@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from z3 import And, Bool, BoolVal, If, Implies, Ints, IntVal, Not, Or
+from z3 import And, Bool, BoolVal, If, Implies, Int, Ints, IntVal, Not, Or
 
 from common import _max0, concrete_values, z3_signed_dollars
 
@@ -22,6 +22,23 @@ def box_dominance_finding_z3(
     active = Not(voided) if respect_voided else BoolVal(True)
     exceeds = If(has_gross, amount > gross, amount > 0)
     return And(active, has_amount, exceeds)
+
+
+def w2_sub_dominance_finding_z3(
+    voided,
+    has_amount,
+    amount,
+    has_sub_wages,
+    sub_wages,
+    has_box1,
+    box1,
+    *,
+    respect_voided: bool = True,
+    fallback_to_box1: bool = True,
+):
+    has_gross = Or(has_sub_wages, has_box1) if fallback_to_box1 else has_sub_wages
+    gross = If(has_sub_wages, sub_wages, box1) if fallback_to_box1 else sub_wages
+    return box_dominance_finding_z3(voided, has_amount, amount, has_gross, gross, respect_voided=respect_voided)
 
 
 def printed_interval_z3(value, rounded, nonnegative, *, exact_half_up: bool = True):
@@ -57,14 +74,38 @@ def pipeline_crossfoot_expected(case: dict) -> dict:
         voided = BoolVal(bool(case.get("voided", False)))
         findings = 0
         if form == "w2":
-            f = box_dominance_finding_z3(
-                voided,
-                BoolVal(case.get("box2") is not None),
-                IntVal(case.get("box2") or 0),
-                BoolVal(case.get("box1") is not None),
-                IntVal(case.get("box1") or 0),
-            )
-            findings = int(concrete_values({"f": f})["f"])
+            has_b1 = BoolVal(case.get("box1") is not None)
+            b1_val = IntVal(case.get("box1") or 0)
+            checks = {
+                "fed": box_dominance_finding_z3(
+                    voided,
+                    BoolVal(case.get("box2") is not None),
+                    IntVal(case.get("box2") or 0),
+                    has_b1,
+                    b1_val,
+                ),
+            }
+            for i, st in enumerate(case.get("states") or []):
+                checks[f"st_{i}"] = w2_sub_dominance_finding_z3(
+                    voided,
+                    BoolVal(st.get("box17") is not None),
+                    IntVal(st.get("box17") or 0),
+                    BoolVal(st.get("box16") is not None),
+                    IntVal(st.get("box16") or 0),
+                    has_b1,
+                    b1_val,
+                )
+            for i, loc in enumerate(case.get("locals") or []):
+                checks[f"loc_{i}"] = w2_sub_dominance_finding_z3(
+                    voided,
+                    BoolVal(loc.get("box19") is not None),
+                    IntVal(loc.get("box19") or 0),
+                    BoolVal(loc.get("box18") is not None),
+                    IntVal(loc.get("box18") or 0),
+                    has_b1,
+                    b1_val,
+                )
+            findings = sum(int(v) for v in concrete_values(checks).values())
         elif form == "1099r":
             f1 = box_dominance_finding_z3(
                 voided,
@@ -165,6 +206,39 @@ def prove_pipeline_crossfoot(prove, expect_counterexample) -> None:
     expect_counterexample(
         "pipeline crossfoot missing dominance check misses withholding > gross",
         [amount >= 0, b1 >= 0, Not(voided), has_amt, has_g, amount > b1, Not(dom_mut)],
+    )
+
+    sub_wages = Int("cfSubWages")
+    has_sub = Bool("cfHasSub")
+    f_sub = w2_sub_dominance_finding_z3(voided, has_amt, amount, has_sub, sub_wages, has_g, b1)
+    prove(
+        "pipeline crossfoot W-2 state/local withholding dominance with Box 1 fallback",
+        [
+            amount >= 0,
+            sub_wages >= 0,
+            b1 >= 0,
+            Not(And(
+                Implies(voided, Not(f_sub)),
+                Implies(And(Not(voided), has_amt, has_sub, amount > sub_wages), f_sub),
+                Implies(And(Not(voided), has_amt, has_sub, amount <= sub_wages), Not(f_sub)),
+                Implies(And(Not(voided), has_amt, Not(has_sub), has_g, amount > b1), f_sub),
+                Implies(And(Not(voided), has_amt, Not(has_sub), has_g, amount <= b1), Not(f_sub)),
+                Implies(And(Not(voided), has_amt, Not(has_sub), Not(has_g), amount > 0), f_sub),
+                Implies(And(Not(voided), has_amt, Not(has_sub), Not(has_g), amount == 0), Not(f_sub)),
+            )),
+        ],
+    )
+    no_fallback_mut = w2_sub_dominance_finding_z3(
+        voided, has_amt, amount, has_sub, sub_wages, has_g, b1, fallback_to_box1=False
+    )
+    expect_counterexample(
+        "pipeline crossfoot omitting Box 1 fallback falsely flags valid W-2 state/local withholding",
+        [amount > 0, b1 >= amount, Not(voided), has_amt, Not(has_sub), has_g, no_fallback_mut != f_sub],
+    )
+    box1_only_mut = box_dominance_finding_z3(voided, has_amt, amount, has_g, b1)
+    expect_counterexample(
+        "pipeline crossfoot ignoring Box 16/18 wages misses swapped state/local withholding",
+        [amount > sub_wages, sub_wages >= 0, b1 >= amount, Not(voided), has_amt, has_sub, has_g, box1_only_mut != f_sub],
     )
 
     x, v = Ints("cfX cfV")

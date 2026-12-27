@@ -25,7 +25,8 @@ def deferral_z3(lot: dict, mode: str, mutant: str | None = None) -> dict:
     latest = days <= (181 if mutant == "window_181_days" else 180)
     in_window = Implies(And(lot["has_sold"], lot["has_invested"]), latest if mutant == "window_before_sale" else And(days >= 0, latest))
     other_adjustment = If(lot["only_z"], 0, If(And(lot["has_z"], requested > 0), lot["adjustment"] + requested, lot["adjustment"]))
-    gain = lot["proceeds"] - lot["basis"] + other_adjustment
+    raw_gain = lot["proceeds"] - lot["basis"] + other_adjustment
+    gain = If(raw_gain > 0, _line_nonneg(raw_gain, mode), 0)
     wanted = _line_nonneg(requested, mode)
     limited = wanted if mutant == "defer_beyond_gain" else _min2(gain, wanted)
     return dict(

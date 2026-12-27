@@ -1,7 +1,9 @@
+import type { EngineWarning } from "../../core/engine-warning.js";
 import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { mulRateHalfUp, sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { StateReturnLine } from "../../core/state-types.js";
 import { ZERO } from "../apportionment-ratio.js";
 import {
   buildCalculatedStateResult,
@@ -19,7 +21,7 @@ import { resolveStateScheduleAComponents } from "../itemized-deductions.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
-import { ohBusinessIncomeCents, ohOwnerBusinessIncomeCents } from "./oh-business-income.js";
+import { ohApportionedIncomeCents, ohBusinessIncome, ohOwnerBusinessIncomeCents } from "./oh-business-income.js";
 
 const FORM_NAME = "Ohio IT 1040";
 
@@ -33,7 +35,11 @@ const BRACKETS: Record<TaxYear, readonly TaxScheduleBand[]> = {
 
 const JOINT_FILING_CREDIT_MAGI_LIMIT: Partial<Record<TaxYear, number>> = { 2025: d(750_000), 2026: d(500_000) };
 
-const BUSINESS_INCOME_CAP: Record<FilingStatus, number> = { single: d(250_000), mfj: d(250_000), hoh: d(250_000), mfs: d(125_000) };
+const OH_BUSINESS_SOURCE_WARNING: EngineWarning = {
+  code: "OH_BUSINESS_SOURCE_REVIEW",
+  message:
+    "Ohio treated business income as earned in Ohio in the same share as total income. Enter the Ohio-apportioned business income from Schedule IT NRC, Section II, line 22, column C in ohioApportionedBusinessIncomeCents on the Ohio residency entry, because the full business income deduction is subtracted from that amount alone.",
+};
 
 function ohRetirementIncomeCents(federal: StateFederalContext, includeSpouse: boolean): number {
   return Math.max(
@@ -114,9 +120,9 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
         -medicalDeductionCents,
       ]),
     );
-    const businessIncomeCents = ohBusinessIncomeCents(input, federal.farmProfit, math);
-    const businessDeductionCents = Math.min(businessIncomeCents, BUSINESS_INCOME_CAP[input.filingStatus]);
-    const excessBusinessIncomeCents = sumSafeCents([businessIncomeCents, -businessDeductionCents]);
+    const business = ohBusinessIncome(input, federal.farmProfit, federal.agiCents, math);
+    const businessIncomeCents = Math.max(0, business.totalCents);
+    const { deductionCents: businessDeductionCents, excessCents: excessBusinessIncomeCents } = business;
     const ohioAgiCents = Math.max(0, sumSafeCents([magiCents, -businessDeductionCents]));
     const exemptions = exemptionCount(input);
     const exemptionCents = personalExemptionCents(magiCents, exemptions, input.taxYear);
@@ -156,38 +162,44 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
     const creditsCents = Math.min(grossTaxCents, sumSafeCents([precedingCreditsCents, jointFilingCreditCents, ohEitcCents]));
     const taxCents = sumSafeCents([grossTaxCents, -creditsCents]);
     const residentTaxCents = math.line(taxCents);
+    const incomeLines: StateReturnLine[] = [
+      { line: "1", label: "Federal AGI", amountCents: federal.agiCents },
+      ...(ptetAddbackCents > 0 ? [{ line: "PTET-ADD", label: "Ohio PTET add-back", amountCents: ptetAddbackCents }] : []),
+      ...(muni.outOfStateMuniInterestCents > 0
+        ? [{ line: "MUNI-ADD", label: "Ohio taxable out-of-state municipal bond interest", amountCents: muni.outOfStateMuniInterestCents }]
+        : []),
+      { line: "2", label: "US Treasury interest/dividends deduction", amountCents: treasuryCents },
+      ...(refundDeductionCents > 0
+        ? [{ line: "2c", label: "State and local income tax refund deduction", amountCents: refundDeductionCents }]
+        : []),
+      ...(medicalDeductionCents > 0
+        ? [{ line: "2d", label: "Unreimbursed medical and long-term care insurance deduction", amountCents: medicalDeductionCents }]
+        : []),
+      ...(businessDeductionCents > 0
+        ? [{ line: "2b", label: "Ohio business income deduction (IT BUS)", amountCents: businessDeductionCents }]
+        : []),
+      { line: "3", label: "Ohio adjusted gross income", amountCents: ohioAgiCents },
+      { line: "4", label: "Ohio personal exemption", amountCents: exemptionCents },
+    ];
+    const creditLines: StateReturnLine[] = [
+      { line: "CR-RET", label: "Retirement income credit", amountCents: retirementCreditCents },
+      { line: "CR-SENIOR", label: "Senior citizen credit", amountCents: seniorCreditCents },
+      { line: "CR-CARE", label: "Child care and dependent care credit", amountCents: ohCdccCents },
+      { line: "CR-EXEMPT", label: "Exemption credit", amountCents: exemptionCreditCents },
+      { line: "CR-JOINT", label: `Joint filing credit (${jfcPct}%)`, amountCents: jointFilingCreditCents },
+      { line: "CR-EIC", label: "Ohio earned income credit", amountCents: ohEitcCents },
+      { line: "9", label: "Ohio nonrefundable credits", amountCents: creditsCents },
+    ].filter((row) => row.amountCents > 0);
     const resident = buildCalculatedStateResult(input, math, {
       code: "OH",
       formName: FORM_NAME,
       taxableIncomeCents,
       totalTaxCents: taxCents,
       lines: [
-        { line: "1", label: "Federal AGI", amountCents: federal.agiCents },
-        ...(ptetAddbackCents > 0 ? [{ line: "PTET-ADD", label: "Ohio PTET add-back", amountCents: ptetAddbackCents }] : []),
-        ...(muni.outOfStateMuniInterestCents > 0
-          ? [
-              {
-                line: "MUNI-ADD",
-                label: "Ohio taxable out-of-state municipal bond interest",
-                amountCents: muni.outOfStateMuniInterestCents,
-              },
-            ]
-          : []),
-        { line: "2", label: "US Treasury interest/dividends deduction", amountCents: treasuryCents },
-        ...(refundDeductionCents > 0
-          ? [{ line: "2c", label: "State and local income tax refund deduction", amountCents: refundDeductionCents }]
-          : []),
-        ...(medicalDeductionCents > 0
-          ? [{ line: "2d", label: "Unreimbursed medical and long-term care insurance deduction", amountCents: medicalDeductionCents }]
-          : []),
-        ...(businessDeductionCents > 0
-          ? [{ line: "2b", label: "Ohio business income deduction (IT BUS)", amountCents: businessDeductionCents }]
-          : []),
-        { line: "3", label: "Ohio adjusted gross income", amountCents: ohioAgiCents },
-        { line: "4", label: "Ohio personal exemption", amountCents: exemptionCents },
+        ...incomeLines,
         { line: "5", label: "Ohio taxable income", amountCents: taxableIncomeCents },
         { line: "8c", label: "Ohio income tax before credits", amountCents: grossTaxCents },
-        ...(creditsCents > 0 ? [{ line: "9", label: "Ohio nonrefundable credits", amountCents: creditsCents }] : []),
+        ...creditLines,
         { line: "6", label: "Ohio income tax", amountCents: taxCents },
       ],
       stateNamedPaymentLines: { withholding: "12", refund: "15", owed: "14" },
@@ -225,12 +237,26 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
         worldwideIncomeCents: () => magiCents,
         ratioScale: 10_000n,
         calculate(entry, ratio) {
+          const roundedLines = (rows: readonly StateReturnLine[]) =>
+            rows.map((row) => ({ ...row, amountCents: math.line(row.amountCents) }));
           const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
-          const totalOhAgiCents = Math.max(0, math.line(magiCents));
-          const ohSourceAgiCents =
+          const incomeBeforeDeductionCents = Math.max(0, math.line(magiCents));
+          const sourceIncomeCents =
             entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
               ? Math.max(0, math.line(entry.stateSourceIncomeCents))
-              : prorate(totalOhAgiCents);
+              : prorate(incomeBeforeDeductionCents);
+          const apportionedBusinessCents =
+            entry.ohioApportionedBusinessIncomeCents !== undefined
+              ? math.line(entry.ohioApportionedBusinessIncomeCents)
+              : incomeBeforeDeductionCents > 0
+                ? math.applyRationalRate(
+                    businessIncomeCents,
+                    BigInt(Math.min(sourceIncomeCents, incomeBeforeDeductionCents)),
+                    BigInt(incomeBeforeDeductionCents),
+                  )
+                : 0;
+          const totalOhAgiCents = math.line(ohioAgiCents);
+          const ohSourceAgiCents = ohApportionedIncomeCents(sourceIncomeCents, apportionedBusinessCents, businessDeductionCents);
           const nonOhAgiCents = Math.max(0, sumSafeCents([totalOhAgiCents, -ohSourceAgiCents]));
           const nonresidentRatio =
             totalOhAgiCents > 0
@@ -238,10 +264,8 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
               : ohSourceAgiCents > 0
                 ? ZERO
                 : { num: ((ratio.den - ratio.num) * 10_000n) / ratio.den, den: 10_000n };
-          const precedingCreditsCents = 0;
-          const taxSubjectToNrcCents = Math.max(0, sumSafeCents([residentTaxCents, -precedingCreditsCents]));
-          const nonresidentCreditCents = math.applyRationalRate(taxSubjectToNrcCents, nonresidentRatio.num, nonresidentRatio.den);
-          const netTaxCents = Math.max(0, sumSafeCents([taxSubjectToNrcCents, -nonresidentCreditCents]));
+          const nonresidentCreditCents = math.applyRationalRate(residentTaxCents, nonresidentRatio.num, nonresidentRatio.den);
+          const netTaxCents = Math.max(0, sumSafeCents([residentTaxCents, -nonresidentCreditCents]));
           const apportionedTaxableCents = prorate(taxableIncomeCents);
           const nrcRatioLabel = (Number(nonresidentRatio.num) / Number(nonresidentRatio.den)).toFixed(4);
           return {
@@ -249,16 +273,25 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
             taxableIncomeCents: apportionedTaxableCents,
             totalTaxCents: netTaxCents,
             paymentLines: { withholding: "12", estimated: "13", refund: "15", owed: "14" },
-            lines: stateLines([
-              ["IT 1040 5", "Total Ohio taxable income", taxableIncomeCents],
-              ["IT 1040 8c", "Ohio income tax before nonresident credit", residentTaxCents],
-              ["NRC 14", "Ohio-source adjusted gross income", ohSourceAgiCents],
-              ["NRC 15", "Total Ohio adjusted gross income", totalOhAgiCents],
-              ["NRC 16", "Non-Ohio portion of Ohio adjusted gross income", nonOhAgiCents],
-              ["NRC 17", "Ohio income tax subject to nonresident credit", taxSubjectToNrcCents],
-              ["NRC 20", `Ohio nonresident credit (ratio ${nrcRatioLabel})`, nonresidentCreditCents],
-              ["IT 1040 9", "Ohio income tax after nonresident credit", netTaxCents],
-            ]),
+            warnings:
+              businessDeductionCents > 0 && entry.ohioApportionedBusinessIncomeCents === undefined ? [OH_BUSINESS_SOURCE_WARNING] : [],
+            lines: [
+              ...roundedLines(incomeLines),
+              ...stateLines([
+                ["IT 1040 5", "Total Ohio taxable income", taxableIncomeCents],
+                ["IT 1040 8c", "Ohio income tax before credits", math.line(grossTaxCents)],
+              ]),
+              ...roundedLines(creditLines),
+              ...stateLines([
+                ...(businessDeductionCents > 0 ? [["NRC BUS", "Ohio-apportioned business income", apportionedBusinessCents] as const] : []),
+                ["NRC 14", "Ohio-source adjusted gross income", ohSourceAgiCents],
+                ["NRC 15", "Total Ohio adjusted gross income", totalOhAgiCents],
+                ["NRC 16", "Non-Ohio portion of Ohio adjusted gross income", nonOhAgiCents],
+                ["NRC 17", "Ohio income tax subject to nonresident credit", residentTaxCents],
+                ["NRC 20", `Ohio nonresident credit (ratio ${nrcRatioLabel})`, nonresidentCreditCents],
+                ["IT 1040 9", "Ohio income tax after nonresident credit", netTaxCents],
+              ]),
+            ],
           };
         },
       },

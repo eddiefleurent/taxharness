@@ -263,6 +263,7 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
             input.taxYear < 2024 ? -ssSubtractionCents : 0,
           ]),
         ),
+        studentLoanInterestCents: math.line(federal.studentLoanInterestDeductionCents ?? 0),
         taxableIncomeCents,
         incomeTaxCents,
         amtCents: mnAmt.amtCents,

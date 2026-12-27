@@ -275,10 +275,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("when rawMortgageInterestCents == 0, Math.min(0, applyRationalRate(0, ...)) equals 0 either way"),
   [`${SCHA}|calculateScheduleA|if (mortgageInsurancePremiumsEnteredCents > 0 && biParams.pmiEligible) {|>->>=#1`]:
     mathEntry("when mortgageInsurancePremiumsEnteredCents == 0, every PMI branch computes 0 either way"),
-  ["src/tax/k1-self-employment.ts|k1HalfSeShareCents|const [, k1Share] = proRataShares(deductibleHalfSeTaxCents, [Math.max(0, otherSeBaseCents), Math.max(0, k1SeBaseCents)]);|0->1#1"]:
-    mathEntry("a 1-cent weight for a nonpositive other base moves round(half / (k1 + 1)) cents, which is 0 because the deductible half of SE tax is below half of the K-1 SE earnings"),
-  ["src/tax/k1-self-employment.ts|k1HalfSeShareCents|const [, k1Share] = proRataShares(deductibleHalfSeTaxCents, [Math.max(0, otherSeBaseCents), Math.max(0, k1SeBaseCents)]);|0->1#2"]:
-    mathEntry("a 1-cent weight for a nonpositive K-1 base takes round(half / (other + 1)) cents, which is 0 because the deductible half of SE tax is below half of the other SE base"),
   [`${F2555}|form2555PersonResult|${F2555_TEST}|0->1#1`]:
     mathEntry("the schema requires physicalPresenceFullDays for the physical presence test, so the default is never read on that branch"),
   [`${F2555}|foreignEarnedIncomeTax|if (taxable <= 0) return { ordinaryTaxCents: 0, preferentialTaxCents: 0, incomeTaxCents: 0 };|<=-><#1`]:

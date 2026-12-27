@@ -213,7 +213,7 @@ export function calculateForm4562(
       bonusClaims.push({ ...bonusResolution, owner: p.owner === "spouse" && params.includesSpouseWages ? "spouse" : "primary" });
       if (bonusResolution.acquisitionDateUnconfirmed) warnings.push(bonusAcquisitionDateWarning(p.asset));
     }
-    const priorExpCents = Math.min(p.asset.priorExpensingCents ?? 0, p.priorDepreciationCents);
+    const priorExpCents = Math.min(line(p.asset.priorExpensingCents ?? 0), p.priorDepreciationCents);
     const macrsBasisCents = Math.max(0, sumSafeCents([p.depreciableBasisCents, -priorExpCents, -rawTentative179Cents, -rawBonusCents]));
     const unrecoveredForMacrsCents = Math.max(0, sumSafeCents([unrecoveredBeforeBonusCents, -rawBonusCents]));
     const rawMacrsCents = p.futurePlaced

@@ -145,6 +145,10 @@ def k1_self_employment_cases() -> list[dict]:
                 "mode": mode, "status": status, "year": 2025, "pOther": p_other, "sOther": s_other,
                 "pBox3": p_box3, "sBox3": s_box3, "k1s": k1s,
             })
+    cases.extend([
+        {"mode": "cents", "status": "single", "year": 2025, "pOther": 0, "sOther": 0, "pExtraSe": 85_000, "pBox3": 0, "sBox3": 0, "k1s": [{"se": 10_000}]},
+        {"mode": "cents", "status": "single", "year": 2025, "pOther": 10_000, "sOther": 0, "pExtraSe": 85_000, "pBox3": 0, "sBox3": 0, "k1s": [{"se": 0}]},
+    ])
     return cases
 
 

@@ -18,7 +18,7 @@ export interface StateAmendmentPlanArgs {
   amendInput: StateAmendmentFieldInput;
 }
 
-import { otherStateCreditCentsOf, stateLineCents, statePaymentsTotal, wholeDollarDigits as w } from "../states/state-field-map-kit.js";
+import { stateLineCents, statePaymentsTotal, wholeDollarDigits as w } from "../states/state-field-map-kit.js";
 import {
   type LineSumCheck,
   type OfficialAmendedFormEntry,
@@ -140,12 +140,13 @@ export function residentAmendment({
     });
     if (ohNet < 0) v.text.L19_NEG = "-";
     else delete v.text.L19_NEG;
+    const filled = (schedule: string): boolean => Object.keys(v.text).some((field) => field.startsWith(schedule));
     v.warnings.push("Complete and attach Ohio IT RE separately. The official 2025 IT RE PDF has no fillable fields.");
     return entry(
       "oh_it1040",
       "OH IT 1040 (Amended)",
       v,
-      otherStateCreditCentsOf(s) > 0 ? [0, 1, 6, 7] : [0, 1],
+      [0, 1, ...(filled("SchedA_") ? [2, 3] : []), ...(filled("SchedITBUS_") ? [4, 5] : []), ...(filled("SchedC_") ? [6, 7] : [])],
       RESIDENT_AMENDMENT_LINE_SUMS.OH,
     );
   }

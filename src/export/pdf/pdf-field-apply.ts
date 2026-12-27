@@ -12,6 +12,7 @@ import {
 import type { FormFieldValues, RadioFieldValue } from "../field-format.js";
 import { checkboxExportValues, type PdfFillDiagnostic, type PdfFillDiagnosticCode, selectRadioGroupValue } from "./pdf-readback.js";
 import { type FitTextResult, fitTextToWidget, isNumericAmountText, sanitizeTextForPdfFont } from "./pdf-text-fit.js";
+import { ensurePopulatedWidgetsVisible } from "./pdf-visual-flatten.js";
 
 export class ExportValidationError extends Error {
   readonly code: PdfFillDiagnosticCode;
@@ -108,6 +109,7 @@ export function applyFieldValuesWithIndex(
       continue;
     }
     hooks?.touchedFields?.add(field);
+    ensurePopulatedWidgetsVisible(field);
     const { truncated, numericTruncation, replacedUnsupported, zeroSizeWidget } = fitResult;
     if (replacedUnsupported) {
       warnings.push(
@@ -174,6 +176,7 @@ export function applyFieldValuesWithIndex(
       field.uncheck();
     }
     hooks?.touchedFields?.add(field);
+    ensurePopulatedWidgetsVisible(field);
     writtenCheckboxes[name] = checked;
     appliedCount++;
   }
@@ -209,6 +212,7 @@ export function applyFieldValuesWithIndex(
       continue;
     }
     hooks?.touchedFields?.add(field);
+    ensurePopulatedWidgetsVisible(field);
     writtenRadios[name] = selection;
     appliedCount++;
   }

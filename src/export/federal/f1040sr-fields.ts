@@ -85,7 +85,7 @@ export function mapScheduleRFields(input: TaxReturnInput, result: TaxCalculation
   const line10Cents = sr.statutoryInitialCents ?? sr.initialAmountCents;
   const line12Cents = sr.initialAmountCents;
   const line13aCents = sr.nontaxableSocialSecurityCents ?? 0;
-  const line13bCents = input.scheduleR.nontaxablePensionAndDisabilityCents;
+  const line13bCents = math.line(input.scheduleR.nontaxablePensionAndDisabilityCents);
   const line13cCents = sumSafeCents([line13aCents, line13bCents]);
   const line14Cents = federal.agiCents;
   const line15Cents = sr.agiLimitCents ?? params.federal.scheduleR.agiLimitCents;

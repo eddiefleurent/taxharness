@@ -26,6 +26,7 @@ export const VA_760PY_FIELDS = {
   standardDeduction: "Line 12 Your Standard Deduction",
   itemizedDeduction: "Line 11 Your Itemized Deductions",
   proratedExemptions: "Line 13 Your Prorated Exemptions",
+  scheduleDeductions: "Line 14 Your Deductions",
   taxableIncome: "Line 16 Your Virginia Taxable Income",
   tax: "Line 17 Your Tax",
   totalTax: "Line 18 Subtotal",
@@ -165,15 +166,12 @@ export function mapVa760PyFields(input: TaxReturnInputDraft, s: StateReturnResul
         ? [[F.itemizedDeduction, w(deductionCents)] as const]
         : [[F.standardDeduction, w(deductionCents)] as const]),
       [F.proratedExemptions, w(line(s, "13"))],
+      ...(line(s, "14") > 0 ? [[F.scheduleDeductions, w(line(s, "14"))] as const] : []),
       [F.tax, w(amounts.grossTaxCents)],
       [F.totalTax, w(amounts.grossTaxCents)],
       ...vaPayments(s, F, amounts),
     ],
   );
-  if ((input.vaScheduleAdj?.deductionsCents ?? 0) > 0)
-    mapped.warnings.push(
-      "VA_760PY_SCHEDULE_ADJ_DEDUCTIONS_NOT_ON_FORM: Virginia Schedule ADJ deductions are not applied on Form 760PY by the engine; review the entered deductions before filing.",
-    );
   if (vagiLineCents === undefined)
     mapped.warnings.push(
       "VA_760PY_VAGI_ESTIMATED: No Virginia AGI line was present on the engine result, so Line 10 VAGI was recomputed without part-year proration; verify Line 10 before filing.",

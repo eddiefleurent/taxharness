@@ -313,7 +313,7 @@ describe("Indiana exemptions and rates", () => {
     });
   });
 
-  it("grants $3,000 instead of $1,500 for an eligible dependent child adopted in the tax year", () => {
+  it("adds $3,000 to the $1,500 child exemption for an eligible adopted child (Schedule 3 lines 3 and 6)", () => {
     const standardChild = calculateReturn(
       makeWageReturn("IN", 2025, "single", d(50_000), 0, {
         federalDependentCredits: { primaryTin: "work_ssn", dependents: [makeDependent(true)] },
@@ -324,9 +324,9 @@ describe("Indiana exemptions and rates", () => {
         federalDependentCredits: { primaryTin: "work_ssn", dependents: [{ ...makeDependent(true), adoptedInTaxYear: true }] },
       }),
     );
-    expect(standardChild.state.taxableIncomeCents - adoptedChild.state.taxableIncomeCents).toBe(d(1_500));
-    expect(adoptedChild.state.taxableIncomeCents).toBe(d(50_000 - 1_000 - 1_000 - 3_000));
-    expect(adoptedChild.state.totalTaxCents).toBe(d(1_350));
+    expect(standardChild.state.taxableIncomeCents - adoptedChild.state.taxableIncomeCents).toBe(d(3_000));
+    expect(adoptedChild.state.taxableIncomeCents).toBe(d(50_000 - 1_000 - 1_000 - 1_500 - 3_000));
+    expect(adoptedChild.state.totalTaxCents).toBe(d(1_305));
 
     const ineligibleAdult = calculateReturn(
       makeWageReturn("IN", 2025, "single", d(50_000), 0, {

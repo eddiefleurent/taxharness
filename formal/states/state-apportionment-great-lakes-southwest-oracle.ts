@@ -400,6 +400,46 @@ function verifyBoundariesAndWarnings(): number {
   if (nrcLine === undefined) throw new Error("Missing NRC 20 line");
   assert.ok(nrcLine.label.includes("0.6666"), `expected truncated 0.6666, got ${nrcLine.label}`);
 
+  for (const businessCents of [10_000_000, 25_000_000, 60_000_000]) {
+    for (const ohioBusinessCents of [-4_000_000, 0, 9_000_000, businessCents]) {
+      const wagesCents = 5_000_000;
+      const deductionCents = Math.min(businessCents, 25_000_000);
+      const agiAfterDeductionCents = wagesCents + businessCents - deductionCents;
+      const taxableCents = agiAfterDeductionCents - 190_000;
+      const taxableBusinessCents = Math.min(taxableCents, businessCents - deductionCents);
+      const taxCents = bigOhTax(taxableCents - taxableBusinessCents, 2025, "wholeDollar")
+        + bigRational(taxableBusinessCents, 3n, 100n, "wholeDollar");
+      const ohioTaxableBusinessCents = ohioBusinessCents <= 0 ? ohioBusinessCents : Math.max(0, ohioBusinessCents - deductionCents);
+      const ohioIncomeCents = Math.max(0, wagesCents + ohioTaxableBusinessCents);
+      const outsideCents = Math.max(0, agiAfterDeductionCents - ohioIncomeCents);
+      const creditCents = bigRational(
+        taxCents,
+        (BigInt(outsideCents) * 10_000n) / BigInt(agiAfterDeductionCents),
+        10_000n,
+        "wholeDollar",
+      );
+      const row = requireStateReturn(calculateReturn({
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "OH",
+        roundingMode: "wholeDollar",
+        w2s: [
+          { id: "a", owner: "primary", employer: "OH", state: "OH", box1WagesCents: wagesCents, box2FedWithheldCents: 0, box17StateWithheldCents: 0 },
+        ],
+        k1s: [{ id: "k", entityType: "S", entityName: "Synthetic S", nonpassiveIncomeCents: businessCents }],
+        ohioScheduleEBusinessCents: businessCents,
+        partYearStates: [{
+          state: "OH",
+          residency: "nonresident",
+          stateSourceIncomeCents: wagesCents + ohioBusinessCents,
+          ohioApportionedBusinessIncomeCents: ohioBusinessCents,
+        }],
+      }));
+      assert.equal(row.totalTaxCents, taxCents - creditCents, `OH business ${businessCents} with Ohio share ${ohioBusinessCents}`);
+      checks += 1;
+    }
+  }
+
   const reciprocalRes = calculateReturn({
     taxYear: 2025,
     filingStatus: "mfj",

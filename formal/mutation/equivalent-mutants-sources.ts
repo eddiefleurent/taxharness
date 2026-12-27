@@ -4,9 +4,7 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
   ["src/tax/federal-income-sources.ts|calculateFederalIncomeSources|qcdEval && qcdEval.result.excludedQcdCents > 0|>->>=#1"]:
     mathEntry("At zero total exclusion both owner amounts are zero, so the second retirement calculation repeats the first with its default exclusions."),
   ["src/tax/federal-income-sources.ts|calculateFederalIncomeSources|spouseQcdExcludedCents: qcdEval.result.spouse?.excludedQcdCents ?? 0,|qcdEval.result.spouse?.excludedQcdCents ?? 0->qcdEval.result.spouse?.excludedQcdCents#1"]:
-    mathEntry("The retirement calculation defaults an omitted spouse exclusion to zero and ignores it on nonjoint returns, the only rows without a spouse result."),
-  ["src/tax/federal-income-sources.ts|calculateFederalIncomeSources|spouseQcdExcludedCents: qcdEval.result.spouse?.excludedQcdCents ?? 0,|0->1#1"]:
-    mathEntry("The retirement calculation defaults an omitted spouse exclusion to zero and ignores it on nonjoint returns, the only rows without a spouse result."),
+    mathEntry("The retirement calculation defaults an omitted spouse exclusion to zero when undefined."),
   ["src/tax/federal-income-sources.ts|calculateFederalIncomeSources|form4684GainOffsetsFor(involuntaryConversionEval?.result, input.involuntaryConversion?.term ?? \"long\"),|input.involuntaryConversion?.term ?? \"long\"->input.involuntaryConversion?.term#1"]:
     mathEntry("A missing term means there is no conversion. All three casualty gain offsets are then zero regardless of term."),
   ["src/tax/federal-income-sources.ts|calculateFederalIncomeSources|suppressHomeSaleOnScheduleD ? 0 : (homeSaleEval?.result.taxableShortTermGainCents ?? 0),|homeSaleEval?.result.taxableShortTermGainCents ?? 0->homeSaleEval?.result.taxableShortTermGainCents#1"]:

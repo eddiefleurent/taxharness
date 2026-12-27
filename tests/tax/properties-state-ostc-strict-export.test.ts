@@ -177,7 +177,7 @@ describe("9-state OSTC mapper and strict readback audit scenario", () => {
     expect(readback.text[KS_K40_FIELDS.totalTaxBalance]).toBe("4396");
   }, 30_000);
 
-  it("Ohio oh_it1040 prints gross tax on L8A/L8C, OSTC on L9 and SchedC_L38/L39, net tax on L10/L13, and warns", async () => {
+  it("Ohio oh_it1040 prints gross tax on L8A/L8C, OSTC on L9 and SchedC_L39/L40, net tax on L10/L13, and warns", async () => {
     const draft = buildOstcDraft("OH");
     const { readback, warnings, unmapped } = await readbackOf("OH", draft, true);
     expect(unmapped).toBe(0);
@@ -385,7 +385,7 @@ describe("Ohio part-year OSTC keeps the Schedule of Credits consistent with IT 1
     ],
   });
 
-  test("prints Schedule of Credits Line 37 + Line 38 = Line 39 = IT 1040 Line 9 on the strict real PDF", async () => {
+  test("prints Schedule of Credits Line 38 + Line 39 = Line 40 = IT 1040 Line 9 on the strict real PDF", async () => {
     const { result, plan } = planFor("OH", draft);
     expect(plan.residency?.residency).toBe("part_year");
     expect(otherStateCreditCentsOf(plan.stateReturn)).toBeGreaterThan(0);
@@ -395,9 +395,9 @@ describe("Ohio part-year OSTC keeps the Schedule of Credits consistent with IT 1
     expect(filled.unmappedFields).toEqual([]);
     const text = filled.entries[0]!.readback.text;
     const dollars = (field: string): number => Number(text[field] ?? "0");
-    expect(dollars("SchedC_L38")).toBe(Math.round(otherStateCreditCentsOf(plan.stateReturn) / 100));
-    expect(dollars("SchedC_L37") + dollars("SchedC_L38")).toBe(dollars("SchedC_L39"));
-    expect(dollars("SchedC_L39")).toBe(dollars(OH_IT1040_FIELDS.creditsLine9));
+    expect(dollars("SchedC_L39")).toBe(Math.round(otherStateCreditCentsOf(plan.stateReturn) / 100));
+    expect(dollars("SchedC_L38") + dollars("SchedC_L39")).toBe(dollars("SchedC_L40"));
+    expect(dollars("SchedC_L40")).toBe(dollars(OH_IT1040_FIELDS.creditsLine9));
     expect(dollars(OH_IT1040_FIELDS.taxBeforeCredits) - dollars(OH_IT1040_FIELDS.creditsLine9)).toBe(
       dollars(OH_IT1040_FIELDS.taxAfterCredits),
     );

@@ -45,6 +45,7 @@ def basis_rows():
         rows += [
             row([asset(1_000_000, businessUsePercent=percent) for percent in (0, 33.3333, 62.5, 80, 100)], mode=mode),
             row([asset(1_000_000, 5, "2021-06-01", priorDepreciationCents=500_000, priorExpensingCents=200_000)], mode=mode),
+            row([asset(1_000_000, 5, "2021-06-01", priorDepreciationCents=500_000, priorExpensingCents=123_45)], mode=mode),
             row([asset(1_000_000, 5, "2021-06-01", priorDepreciationCents=100_000, priorExpensingCents=200_000)], mode=mode),
             row([asset(1_000_000, 5, "2024-06-01", priorDepreciationCents=990_000), asset(1_000_000, 3, "2020-03-01", priorDepreciationCents=9_000_000)], mode=mode),
             row([asset(1_000_000, 5, section179ElectedCents=200_000, **TRANSITION)], mode=mode),

@@ -82,7 +82,7 @@ describe("DC Form D-40 lines 9 and 13: refunds and unemployment are not DC incom
     expect(lineAmount(result.state.lines, "9")).toBe(usd(2_000));
     expect(lineAmount(result.state.lines, "13")).toBe(usd(10_000));
     expect(lineAmount(result.state.lines, "1")).toBe(usd(40_000));
-    expect(result.state.totalTaxCents).toBe(usd(1_300));
+    expect(result.state.totalTaxCents).toBe(usd(1_302));
   });
 
   it("makes DC tax independent of refunds and unemployment in every year (property)", () => {

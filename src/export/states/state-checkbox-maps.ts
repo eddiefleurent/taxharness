@@ -137,7 +137,7 @@ export function wiForm1Checkboxes(input: TaxReturnInputDraft): Record<string, bo
       single: "Single",
       mfj: "Joint",
       mfs: "Married#20Separate",
-      hoh: "Head#20Household#20NOT#20Married",
+      hoh: input.wiMarriedHeadOfHousehold === true ? "Head#20Household#20Married" : "Head#20Household#20NOT#20Married",
       qss: "Head#20Household#20NOT#20Married",
     }),
   };
@@ -146,7 +146,13 @@ export function wiForm1Checkboxes(input: TaxReturnInputDraft): Record<string, bo
 export function wi1NprCheckboxes(input: TaxReturnInputDraft, residency?: StateResidency): Record<string, boolean | string> {
   const resCode = residency?.residency === "part_year" ? "part" : residency?.residency === "full_year" ? "full" : "non";
   return {
-    status: mapStatus(input, { single: "single", mfj: "mfj", mfs: "mfs", hoh: "hoh", qss: "hoh" }),
+    status: mapStatus(input, {
+      single: "single",
+      mfj: "mfj",
+      mfs: "mfs",
+      hoh: input.wiMarriedHeadOfHousehold === true ? "Yes" : "hoh",
+      qss: "hoh",
+    }),
     resident1: resCode,
     residentsp1: isJoint(input) ? resCode : false,
   };

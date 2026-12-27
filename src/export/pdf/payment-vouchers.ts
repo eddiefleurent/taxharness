@@ -14,6 +14,7 @@ import type { FormFieldValues } from "../field-format.js";
 import { reconcilePaymentVoucherFields } from "../reconcile/runtime-reconcile-vouchers.js";
 import { appendDocumentPages, fillTemplateDocument, type PdfFillDiagnostic, UNYIELDING_PDF_SAVE } from "./pdf-merge.js";
 import { createDeterministicPdfDocument } from "./pdf-metadata.js";
+import { flattenDocumentForm } from "./pdf-visual-flatten.js";
 
 export interface PaymentVoucherTemplates {
   f1040v?: Uint8Array;
@@ -97,7 +98,7 @@ async function fillVoucherPages(
 ): Promise<{ pdf: Uint8Array; fieldCount: number; warnings: string[]; diagnostics: PdfFillDiagnostic[]; readback: FormFieldValues }> {
   const filled = await fillTemplateDocument(template, label, values, false, options.strict ?? false, undefined, taxYear);
   const pageIndices = pageIndicesForFields(filled.doc, pageFieldNames);
-  if (options.flatten) filled.doc.getForm().flatten();
+  if (options.flatten) flattenDocumentForm(filled.doc);
   if (pageIndices.length === 0 || pageIndices.length === filled.doc.getPageCount()) {
     return {
       pdf: await filled.doc.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false }),

@@ -142,10 +142,13 @@ describe("Property: taxharness_explain_line NJ line 29, federal 27 & 12e, and OH
           const bidLine = list.lines.find((entry) => /business income deduction/i.test(entry.label));
           expect(bidLine?.line).toBe("2b");
           const cap = filingStatus === "mfs" ? d(125_000) : d(250_000);
-          expect(bidLine?.amountCents).toBe(Math.min(d(businessDollars), cap));
+          const federalAgiCents = list.lines.find((entry) => entry.line === "1")?.amountCents ?? 0;
+          const deductionCents = Math.min(d(businessDollars), federalAgiCents, cap);
+          expect(federalAgiCents).toBeGreaterThan(0);
+          expect(bidLine?.amountCents).toBe(deductionCents);
 
           const explained = explainLine({ input, state: "OH", line: "2b" });
-          expect(explained.line.amountCents).toBe(Math.min(d(businessDollars), cap));
+          expect(explained.line.amountCents).toBe(deductionCents);
         },
       ),
       { numRuns: 15 },

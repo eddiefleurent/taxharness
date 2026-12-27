@@ -12,6 +12,7 @@ import {
 import { stampDeterministicPdfMetadata } from "./pdf-metadata.js";
 import { appendCopiedPagesWithAcroForm, prefixRootAcroFields } from "./pdf-page-copy.js";
 import { type PdfFillDiagnostic, readFormFieldValues, verifyReadbackMatchesWritten } from "./pdf-readback.js";
+import { flattenDocumentForm, prepareVisualWidgets } from "./pdf-visual-flatten.js";
 
 export type { ApplyFieldValuesOptions, ApplyFieldValuesResult } from "./pdf-field-apply.js";
 export { ExportValidationError } from "./pdf-field-apply.js";
@@ -29,8 +30,9 @@ export function applyFieldValuesToDocument(
 ): ApplyFieldValuesResult {
   doc.catalog.getAcroForm()?.dict.delete(PDFName.of("XFA"));
   const form = doc.getForm();
+  stripTemplateCalculations(doc, form.getFields());
+  prepareVisualWidgets(doc, form.getFields());
   const fields = form.getFields();
-  stripTemplateCalculations(doc, fields);
   const byName = new Map<string, PDFField>(fields.map((field) => [field.getName(), field]));
   const helvetica = Object.keys(values.text).length > 0 ? doc.embedStandardFont(StandardFonts.Helvetica) : undefined;
   return applyFieldValuesWithIndex(doc, formLabel, values, byName, helvetica, options);
@@ -64,8 +66,9 @@ export async function fillTemplateDocument(
   if (prepareDocument) prepareDocument(doc);
   doc.catalog.getAcroForm()?.dict.delete(PDFName.of("XFA"));
   const form = doc.getForm();
+  stripTemplateCalculations(doc, form.getFields());
+  prepareVisualWidgets(doc, form.getFields());
   const fields = form.getFields();
-  stripTemplateCalculations(doc, fields);
   const byName = new Map<string, PDFField>(fields.map((field) => [field.getName(), field]));
   const helvetica = Object.keys(values.text).length > 0 ? doc.embedStandardFont(StandardFonts.Helvetica) : undefined;
   const { appliedCount, warnings, diagnostics, expectedText, writtenCheckboxes, writtenRadios } = applyFieldValuesWithIndex(
@@ -109,7 +112,7 @@ export async function fillTemplateDocument(
       warnings.push(`${formLabel}: skipped flattening PDF form fields after appearance update failure.`);
     } else {
       try {
-        form.flatten({ updateFieldAppearances: false });
+        flattenDocumentForm(doc);
       } catch {
         const diagnostic: PdfFillDiagnostic = { code: "pdf_field_error", formLabel, fieldName: "" };
         warnings.push(`${formLabel}: failed to flatten PDF form fields.`);

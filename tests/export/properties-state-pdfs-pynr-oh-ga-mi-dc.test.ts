@@ -6,7 +6,7 @@ import { fillOfficialIrsForms, type OfficialIrsTemplates } from "../../src/expor
 import { OFFICIAL_STATE_FORM_TEMPLATE_KEYS, type OfficialStateTemplateKey } from "../../src/export/acroform-manifest.js";
 import { decryptPdfIfEncrypted } from "../../src/export/pdf/pdf-decrypt.js";
 import { DC_D40_FIELDS } from "../../src/export/states/id-dc-mt-field-maps.js";
-import { GA_500_FIELDS, MI_1040_FIELDS, OH_IT1040_FIELDS } from "../../src/export/states/il-pa-oh-ga-mi-field-maps.js";
+import { GA_500_FIELDS, MI_1040_FIELDS, mapOhIt1040Fields, OH_IT1040_FIELDS } from "../../src/export/states/il-pa-oh-ga-mi-field-maps.js";
 import {
   DC_D40_PART_YEAR_FIELDS,
   DC_D40B_FIELDS,
@@ -19,7 +19,6 @@ import {
 import {
   GA_500_SCH3_FIELDS,
   mapGa500FieldsPyNr,
-  mapOhIt1040FieldsPyNr,
   mapOhItNrcFields,
   OH_ITNRC_FIELDS,
 } from "../../src/export/states/pynr-oh-ga-mi-dc-field-maps.js";
@@ -192,7 +191,7 @@ describe.skipIf(!hasRealAssets)("official 2025 OH GA MI DC PY/NR AcroForm PDFs",
       const s = stateOf(result);
       expect(s.code).toBe("OH");
       expect(s.refundCents).toBeGreaterThan(0);
-      const main = mapOhIt1040FieldsPyNr(input, s, result);
+      const main = mapOhIt1040Fields(input, s, result);
       const nrc = mapOhItNrcFields(input, s, result, input.partYearStates?.[0]);
       expect(main.text[F.taxBeforeCredits]).toBe(whole(lineOf(s, "IT 1040 8c")));
       expect(main.text[F.taxableIncome]).toBe(whole(lineOf(s, "IT 1040 5")));
@@ -224,7 +223,7 @@ describe.skipIf(!hasRealAssets)("official 2025 OH GA MI DC PY/NR AcroForm PDFs",
     const result = calculateReturn(input);
     const s = stateOf(result);
     expect(s.amountOwedCents).toBeGreaterThan(0);
-    const main = mapOhIt1040FieldsPyNr(input, s, result);
+    const main = mapOhIt1040Fields(input, s, result);
     expect(main.text[OH_IT1040_FIELDS.amountDue]).toBe(whole(s.amountOwedCents));
     expect(main.text[OH_IT1040_FIELDS.refund]).toBe("0");
     expectPaymentsIdentity(
@@ -382,7 +381,7 @@ describe.skipIf(!hasRealAssets)("official 2025 OH GA MI DC PY/NR AcroForm PDFs",
         const residency = input.partYearStates?.[0];
         const mappedList =
           state === "OH"
-            ? [mapOhIt1040FieldsPyNr(input, s, result), mapOhItNrcFields(input, s, result, residency)]
+            ? [mapOhIt1040Fields(input, s, result), mapOhItNrcFields(input, s, result, residency)]
             : state === "GA"
               ? [mapGa500FieldsPyNr(input, s, result, residency)]
               : state === "MI"
@@ -410,7 +409,7 @@ describe.skipIf(!hasRealAssets)("official 2025 OH GA MI DC PY/NR AcroForm PDFs",
       expect(s.refundCents, state).toBeGreaterThanOrEqual(0);
       const residency = input.partYearStates?.[0];
       if (state === "OH") {
-        const main = mapOhIt1040FieldsPyNr(input, s, result);
+        const main = mapOhIt1040Fields(input, s, result);
         expectPaymentsIdentity(
           main.text,
           OH_IT1040_FIELDS.totalPayments,
@@ -526,7 +525,7 @@ describe.skipIf(!hasRealAssets)("official 2025 OH GA MI DC PY/NR AcroForm PDFs",
     const G = MI_SCHNR_FIELDS;
     const N = OH_ITNRC_FIELDS;
     const b = run(makeInput("OH", 800_000, 0, "part_year", { scheduleCNetProfitCents: 30_000_000, scheduleCOwner: "primary" }));
-    const bm = mapOhIt1040FieldsPyNr(b.i, b.s, b.r);
+    const bm = mapOhIt1040Fields(b.i, b.s, b.r);
     foot(bm.text, OF.ohioAgi, OF.exemption, OF.taxableIncome);
     foot(bm.text, OF.taxableIncome, OF.businessIncome, OF.nonbusinessIncome);
     const j = run(makeInput("OH", 800_000, 0, "part_year", { filingStatus: "mfj" }));
@@ -534,9 +533,10 @@ describe.skipIf(!hasRealAssets)("official 2025 OH GA MI DC PY/NR AcroForm PDFs",
     expect([jn.text[OH_ITNRC_FIELDS.spouseStart], jn.text[OH_ITNRC_FIELDS.spouseEnd]]).toEqual(["01012025", "06302025"]);
     const os = run(makeInput("OH", 0, 0, "part_year", { partYearStates: srcOver("OH") }));
     const on = mapOhItNrcFields(os.i, os.s, os.r, os.i.partYearStates?.[0]);
-    expect(on.text[N.ohioSourceAgi]).toBe(on.text[N.totalOhioAgi]);
-    expect(num(on.text, N.ohioSourceAgi) + num(on.text, N.nonOhioPortion)).toBe(num(on.text, N.totalOhioAgi));
-    expect(has(on.warnings, "OH_ITNRC_SOURCE_EXCEEDS_TOTAL")).toBe(true);
+    expect(on.text[N.ohioSourceAgi]).toBe("200000");
+    expect(num(on.text, N.totalOhioAgi)).toBeLessThan(200_000);
+    expect(on.text[N.nonOhioPortion]).toBe("0");
+    expect(on.text[N.nonresidentCredit]).toBe("0");
     const mi = run(makeInput("MI", 800_000, 0, "part_year", { primaryAge: 67, form1099Rs: [P] }));
     const mm = mapMi1040FieldsPyNr(mi.i, mi.s, mi.r, mi.i.partYearStates?.[0]);
     foot(mm.text, MF.totalIncome, MF.subtractions, MF.incomeSubjectToTax);
