@@ -317,6 +317,7 @@ describe("CA earned income on Form 540NR credits", () => {
     const secondary = { ...wage(9_000, "TX"), additionalStates: [{ state: "CA", incomeCents: d(9_000), withheldCents: d(100) }] };
     expect(credits([secondary])).toEqual(expected);
     expect(credits([{ ...secondary, additionalStates: [{ state: "CA", withheldCents: d(100) }] }])).toEqual(expected);
+    expect(credits([{ ...secondary, additionalStates: [{ state: "CA", incomeCents: 0, withheldCents: d(100) }] }])[0]).toBe(0);
     expect(credits([wage(9_000, "TX")])[0]).toBe(0);
   });
 
