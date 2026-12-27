@@ -340,12 +340,13 @@ describe("Arkansas AR1000TC Line 2 aggregate three-step calculation across multi
           : {}),
       });
     const full = build(20_000, 20_000);
-    const without = build(0, 0);
     const ar = full.stateReturns!.find((row) => row.code === "AR")!;
-    const step1 = ar.lines.find((line) => line.line === "6")?.amountCents ?? 0;
-    const step2 = without.state.lines.find((line) => line.line === "6")?.amountCents ?? 0;
+    const step1 = arPublishedRegularTaxCents(2024, d(105_000 - 2_410), "cents") * 2;
+    const step2 = arPublishedRegularTaxCents(2024, d(85_000 - 2_410), "cents") * 2;
     expect(full.invariants).toEqual([]);
+    expect(ar.apportionedTaxBeforeCreditsCents).toBe(step1 - d(58));
     expect(ar.otherStateTaxCreditCents).toBe(step1 - step2);
+    expect(ar.totalTaxCents).toBe(step2 - d(58));
   });
 });
 
@@ -468,5 +469,60 @@ describe("Arkansas Filing Status 4 Additional Tax Credit ($60) for one-earner ma
     });
     expect(unattributedRental.invariants).toEqual([]);
     expect(unattributedRental.state.lines.find((line) => line.line === "7")?.amountCents).toBe(d(58));
+  });
+
+  it("assigns the 50% LTCG exemption only to the long-term spouse and splits joint interest 50/50", () => {
+    const mixedGains = calculateReturn({
+      taxYear: 2024,
+      state: "AR",
+      filingStatus: "mfj",
+      primaryAge: 42,
+      spouseAge: 42,
+      capitalLots: [
+        {
+          id: "p-st",
+          source: "1099-b",
+          broker: "Broker",
+          owner: "primary",
+          term: "short",
+          description: "Short-term",
+          dateAcquired: "2024-01-15",
+          dateSold: "2024-06-15",
+          proceedsCents: d(120_000),
+          costBasisCents: 0,
+        },
+        {
+          id: "s-lt",
+          source: "1099-b",
+          broker: "Broker",
+          owner: "spouse",
+          term: "long",
+          description: "Long-term",
+          dateAcquired: "2020-01-15",
+          dateSold: "2024-06-15",
+          proceedsCents: d(120_000),
+          costBasisCents: 0,
+        },
+      ],
+    });
+    expect(mixedGains.invariants).toEqual([]);
+    const expectedMixedBeforeCredits =
+      arPublishedRegularTaxCents(2024, d(120_000 - 2_410), "cents") + arPublishedRegularTaxCents(2024, d(60_000 - 2_410), "cents");
+    expect(mixedGains.state.totalTaxCents).toBe(expectedMixedBeforeCredits - d(58));
+
+    const jointInterest = calculateReturn({
+      taxYear: 2024,
+      state: "AR",
+      filingStatus: "mfj",
+      primaryAge: 42,
+      spouseAge: 42,
+      w2s: [{ id: "w", owner: "primary", employer: "S", box1WagesCents: d(145_000), box2FedWithheldCents: 0 }],
+      form1099Ints: [{ id: "int", payer: "Bank", owner: "joint", box1InterestCents: d(500) }],
+      scheduleA: { stateAndLocalTaxesCents: 0, mortgageInterestCents: d(20_000), realEstateTaxesCents: d(4_000) },
+    });
+    expect(jointInterest.invariants).toEqual([]);
+    const expectedPrimaryTax = arPublishedRegularTaxCents(2024, d(145_250 - 24_000), "cents");
+    const expectedSpouseTax = arPublishedRegularTaxCents(2024, d(250), "cents");
+    expect(jointInterest.state.totalTaxCents).toBe(expectedPrimaryTax + expectedSpouseTax - d(58 + 60));
   });
 });

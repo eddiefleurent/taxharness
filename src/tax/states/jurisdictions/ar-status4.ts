@@ -1,3 +1,4 @@
+import { form8949AdjustmentCents } from "../../core/capital-adjustments.js";
 import { miscOwner } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
@@ -6,7 +7,19 @@ import { filerCount, taxableAfter } from "../brackets.js";
 import { taxBeforeCreditCents } from "./ar-regular-tax.js";
 import { arAdditionalCreditPerPersonCents } from "./ar-tables.js";
 
-function arSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse"): number {
+function ownedOrHalfJointCents(
+  owner: "primary" | "spouse" | "joint" | undefined,
+  target: "primary" | "spouse",
+  amountCents: number,
+  applyRate: ApplyRate,
+): number {
+  if (amountCents <= 0) return 0;
+  if (owner === "primary" || owner === "spouse") return owner === target ? amountCents : 0;
+  const primaryHalf = applyRate(amountCents, 1n, 2n);
+  return target === "primary" ? primaryHalf : sumSafeCents([amountCents, -primaryHalf]);
+}
+
+function arSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse", applyRate: ApplyRate): number {
   const w2 = input.w2s.filter((w) => w.owner === owner).map((w) => w.box1WagesCents);
   const se = scheduleCProfitForOwner(input, owner, filerCount(input) === 2);
   const misc = input.form1099Miscs
@@ -17,9 +30,25 @@ function arSpouseEarnedCents(input: TaxReturnInput, owner: "primary" | "spouse")
         f.box6SubjectToSeTax === false ? f.box6MedicalHealthCarePaymentsCents : 0,
       ]),
     );
-  const interest = input.form1099Ints.filter((f) => f.owner === owner).map((f) => Math.max(0, f.box1InterestCents));
-  const dividends = input.form1099Divs.filter((f) => f.owner === owner).map((f) => Math.max(0, f.box1aOrdinaryDividendsCents));
+  const interest = input.form1099Ints.map((f) => ownedOrHalfJointCents(f.owner, owner, Math.max(0, f.box1InterestCents), applyRate));
+  const dividends = input.form1099Divs.map((f) =>
+    ownedOrHalfJointCents(f.owner, owner, Math.max(0, f.box1aOrdinaryDividendsCents), applyRate),
+  );
   return sumSafeCents([...w2, se, ...misc, ...interest, ...dividends]);
+}
+
+function arSpouseLtcgWeights(input: TaxReturnInput, applyRate: ApplyRate): readonly [number, number] {
+  const lotGain = (lot: TaxReturnInput["capitalLots"][number]) =>
+    sumSafeCents([lot.proceedsCents, -lot.costBasisCents, form8949AdjustmentCents(lot)]);
+  const longFor = (owner: "primary" | "spouse" | "joint") =>
+    sumSafeCents([
+      ...input.capitalLots.filter((lot) => lot.term === "long" && lot.owner === owner).map(lotGain),
+      ...input.form1099Divs.filter((f) => f.owner === owner).map((f) => Math.max(0, f.box2aCapitalGainDistCents)),
+    ]);
+  const jointLong = longFor("joint");
+  const jointPrimary = applyRate(jointLong, 1n, 2n);
+  const jointSpouse = sumSafeCents([jointLong, -jointPrimary]);
+  return [Math.max(0, sumSafeCents([longFor("primary"), jointPrimary])), Math.max(0, sumSafeCents([longFor("spouse"), jointSpouse]))];
 }
 
 function arProrationPercent(primaryAgiCents: number, totalAgiCents: number): number {
@@ -55,19 +84,21 @@ export function status4SplitTaxCents(
   const posPrimaryCap = Math.max(0, primaryCapitalGainLossCents);
   const posSpouseCap = Math.max(0, spouseCapitalGainLossCents);
   const posCapSum = sumSafeCents([posPrimaryCap, posSpouseCap]);
-  const primaryCapExcl =
-    ltcgExemptionCents > 0 && posCapSum > 0
-      ? Math.min(posPrimaryCap, applyRate(ltcgExemptionCents, BigInt(posPrimaryCap), BigInt(posCapSum)))
-      : 0;
-  const spouseCapExcl = Math.min(posSpouseCap, Math.max(0, sumSafeCents([ltcgExemptionCents, -primaryCapExcl])));
+  const [ltcgPrimary, ltcgSpouse] = arSpouseLtcgWeights(input, applyRate);
+  const ltcgSum = sumSafeCents([ltcgPrimary, ltcgSpouse]);
+  const [wPrimary, wSum] = ltcgSum > 0 ? [ltcgPrimary, ltcgSum] : [posPrimaryCap, posCapSum];
+  const basePrimaryExcl =
+    ltcgExemptionCents > 0 && wSum > 0 ? Math.min(posPrimaryCap, applyRate(ltcgExemptionCents, BigInt(wPrimary), BigInt(wSum))) : 0;
+  const spouseCapExcl = Math.min(posSpouseCap, Math.max(0, sumSafeCents([ltcgExemptionCents, -basePrimaryExcl])));
+  const primaryCapExcl = Math.min(posPrimaryCap, Math.max(0, sumSafeCents([ltcgExemptionCents, -spouseCapExcl])));
   const primaryAttributed = sumSafeCents([
-    arSpouseEarnedCents(input, "primary"),
+    arSpouseEarnedCents(input, "primary", applyRate),
     primaryRetirementAfterExemptionCents,
     primaryCapitalGainLossCents,
     -primaryCapExcl,
   ]);
   const spouseAttributed = sumSafeCents([
-    arSpouseEarnedCents(input, "spouse"),
+    arSpouseEarnedCents(input, "spouse", applyRate),
     spouseRetirementAfterExemptionCents,
     spouseCapitalGainLossCents,
     -spouseCapExcl,
