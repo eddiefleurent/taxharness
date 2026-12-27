@@ -93,7 +93,11 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
         ["M1MA", "Minnesota marriage credit", marriageCreditCents],
         ["M1NR 26", "Federal modified adjusted gross income (Column A)", worldwideCents],
         ["M1NR 27", "Minnesota-source income (Column B)", mnSourceCents],
-        ...(belowMinimum ? [["M1NR 28", "Minnesota income below the filing minimum (enter 0)", 0] as const] : []),
+        [
+          "M1NR 28",
+          belowMinimum ? "Minnesota income below the filing minimum (enter 0)" : "Minnesota income (Column B)",
+          belowMinimum ? 0 : Math.min(worldwideCents, mnSourceCents),
+        ],
         [
           "M1NR 32",
           `Apportioned Minnesota regular income tax (ratio ${(Number(ratio.num) / Number(ratio.den)).toFixed(5)})`,

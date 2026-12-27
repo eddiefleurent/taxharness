@@ -25,9 +25,10 @@ export function mapMnM1FieldsPyNr(
   const additions = sumSafeCents([lineOf(s, "M1M-1"), lineOf(s, "PTET-ADD")]);
   const afterAdditions = sumSafeCents([fedAgi, additions]);
   const worldwide = stateLineCents(s, "M1NR 26") ?? Math.max(0, afterAdditions);
-  const subtractions = lineOf(s, "M1 7");
   const stateRefund = lineOf(s, "M1 6");
   const depExemption = mnDependentExemptionCents(input, fedAgi);
+  const exemptByReciprocity = stateLineCents(s, "M1 9") === undefined;
+  const subtractions = exemptByReciprocity ? Math.max(0, sumSafeCents([afterAdditions, -depExemption])) : lineOf(s, "M1 7");
   const fullTaxable = lineOf(s, "M1 9");
   const deduction = lineOf(s, "M1 4");
   const apportionedRegularTax = lineOf(s, "M1NR 32");

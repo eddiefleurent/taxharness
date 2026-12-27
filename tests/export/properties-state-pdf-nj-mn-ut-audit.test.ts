@@ -443,9 +443,10 @@ describe("NJ-1040, MN M1, and UT TC-40B state PDF export audit", () => {
     );
     const nrM1 = nrFilled.entries.find((e) => e.key === "mn_m1")?.readback.text ?? {};
     const nrSch = nrFilled.entries.find((e) => e.key === "mn_m1nr")?.readback.text ?? {};
-    expect(nrM1[MN_M1_FIELDS.amt]).toBe("0");
-    expect(nrM1[MN_M1_FIELDS.afterAmt]).toBe("0");
-    expect(nrSch[MN_M1NR_FIELDS.formM1Line12]).toBe("0");
+    expect(Number(nrM1[MN_M1_FIELDS.amt])).toBeGreaterThan(0);
+    expect(Number(nrM1[MN_M1_FIELDS.tax]) + Number(nrM1[MN_M1_FIELDS.amt])).toBe(Number(nrM1[MN_M1_FIELDS.afterAmt]));
+    expect(nrSch[MN_M1NR_FIELDS.formM1Line12]).toBe(nrM1[MN_M1_FIELDS.afterAmt]);
+    expect(nrSch[MN_M1NR_FIELDS.mnAgi]).toBe("0");
     expect(nrSch[MN_M1NR_FIELDS.apportionedTax]).toBe("0");
 
     const py = TaxReturnInputSchema.parse({

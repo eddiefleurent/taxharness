@@ -251,7 +251,7 @@ export const RESIDENCY_FORM_SOURCES: readonly FormSource[] = [
   ]),
   state("MN", "mn_m1nr", MN_M1NR_FIELDS, [
     ["M1NR 26", "worldwideAgi"],
-    ["M1NR 27", "mnAgi"],
+    ["M1NR 28", "mnAgi"],
     ["M1NR 32", "apportionedTax"],
   ]),
   partYear("UT", "ut_tc40", UT_TC40_FIELDS, [["Base", "taxableIncome"]]),

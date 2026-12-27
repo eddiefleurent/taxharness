@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { RESIDENCY_FORM_SOURCES } from "../../../src/export/states/acroform-packet-residency-sources.js";
 import { mapMnM1FieldsPyNr } from "../../../src/export/states/pynr-mn-ut-field-maps.js";
 import { MN_M1NR_FIELDS, mapMnM1NrFields } from "../../../src/export/states/pynr-wi-mn-ut-field-maps.js";
 import { MN_M1_FIELDS, mapMnM1Fields } from "../../../src/export/states/wi-mn-field-maps.js";
@@ -252,6 +253,35 @@ describe("Minnesota Form M1 parity with the 2022-2026 schedules", () => {
         expect(m1nr[MN_M1NR_FIELDS.mnAgi]).toBe(source === 5_000 ? "0" : "40000");
         expect(Number(m1nr[MN_M1NR_FIELDS.formM1Line12])).toBe(Number(m1[MN_M1_FIELDS.tax]));
       }
+    }
+  });
+
+  it("subtracts all income on Form M1 when a North Dakota resident has only exempt Minnesota wages", () => {
+    const entries = [
+      { state: "ND" as const, residency: "full_year" as const },
+      { state: "MN" as const, residency: "nonresident" as const, stateSourceIncomeCents: d(60_000) },
+    ];
+    const input: TaxReturnInputDraft = { ...draft(2025, { w2s: [wages(60_000)] }), state: "ND", partYearStates: entries };
+    const result = calculateReturn(input);
+    const row = result.stateReturns!.find((item) => item.code === "MN")!;
+    expect(row.totalTaxCents).toBe(0);
+    const m1 = mapMnM1FieldsPyNr(input, row, result, entries[1]).text;
+    expect(m1[MN_M1_FIELDS.afterAdditions]).toBe("60000");
+    expect(m1[MN_M1_FIELDS.subtractions]).toBe("60000");
+    expect(m1[MN_M1_FIELDS.totalSubtractions]).toBe("60000");
+    expect(m1[MN_M1_FIELDS.taxableIncome]).toBe("0");
+  });
+
+  it("compares an imported Schedule M1NR line 28 with the amount that prints there", () => {
+    for (const source of [5_000, 40_000]) {
+      const entry = { state: "MN" as const, residency: "nonresident" as const, stateSourceIncomeCents: d(source) };
+      const input: TaxReturnInputDraft = { ...draft(2025, { w2s: [wages(80_000)] }), partYearStates: [entry] };
+      const result = calculateReturn(input);
+      const row = result.stateReturns!.find((item) => item.code === "MN")!;
+      const imported = RESIDENCY_FORM_SOURCES.find((form) => form.key === "mn_m1nr")!.lines.find(
+        (item) => item.field === MN_M1NR_FIELDS.mnAgi,
+      )!;
+      expect(mapMnM1NrFields(input, row, result, entry).text[MN_M1NR_FIELDS.mnAgi]).toBe(String(line(row, imported.line) / 100));
     }
   });
 
