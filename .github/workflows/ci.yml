@@ -936,7 +936,8 @@ jobs:
           sha=""
           if [ "$EVENT_NAME" = "push" ]; then
             sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=50" \
-              --jq "[.workflow_runs[] | select(.run_number < ${GITHUB_RUN_NUMBER})][0].head_sha // empty")" || sha=""
+              --jq '.workflow_runs[] | "\(.run_number) \(.head_sha)"' \
+              | awk -v own="$GITHUB_RUN_NUMBER" '!found && $1 + 0 < own + 0 { print $2; found = 1 }')" || sha=""
           fi
           echo "last passed main commit: ${sha:-none, running the full sweep}"
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"

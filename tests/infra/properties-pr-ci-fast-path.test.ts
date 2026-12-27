@@ -345,9 +345,13 @@ describe("main runs check everything since the last main commit that passed", ()
   function lookUp(event: string, runNumber: number, passed: readonly MainRun[] | "api error"): string {
     const dir = tempDir("last-passed-");
     const output = join(dir, "output");
-    writeFileSync(join(dir, "runs.json"), JSON.stringify({ workflow_runs: passed === "api error" ? [] : passed }));
-    const answer = passed === "api error" ? 'echo \'{"message":"down"}\'; exit 1' : `jq -r "$4" "${join(dir, "runs.json")}"`;
-    writeFileSync(join(dir, "gh"), `#!/usr/bin/env bash\necho "$2" > "${join(dir, "url")}"\n${answer}\n`, { mode: 0o755 });
+    const failed = passed === "api error";
+    writeFileSync(
+      join(dir, "answer"),
+      failed ? '{"message":"down"}\n' : passed.map((row) => `${row.run_number} ${row.head_sha}\n`).join(""),
+    );
+    const gh = `#!/usr/bin/env bash\necho "$2" > "${join(dir, "url")}"\ncat "${join(dir, "answer")}"\nexit ${failed ? 1 : 0}\n`;
+    writeFileSync(join(dir, "gh"), gh, { mode: 0o755 });
     const run = spawnSync("bash", ["-c", stepRun("last-passed", "Look up the last main run that passed")], {
       cwd: dir,
       encoding: "utf8",
