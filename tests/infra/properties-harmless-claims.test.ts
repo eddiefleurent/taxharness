@@ -6,11 +6,13 @@ import path from "node:path";
 import * as fc from "fast-check";
 import type typescript from "typescript5";
 import { afterAll, describe, expect, it } from "vitest";
-import { type ClaimVerdict, describeDifference, reportClaims } from "../../formal/mutation/claim-check.ts";
+import { type ClaimVerdict, describeDifference, reportClaims, reportWithFallbacks } from "../../formal/mutation/claim-check.ts";
 import { readClaimFinds, writeClaimFinds } from "../../formal/mutation/claim-finds.ts";
+import { createRng, fixedNumberFields, ReturnInputs, RowDomain } from "../../formal/mutation/claim-inputs.ts";
 import { type SwitchSite, switchSource } from "../../formal/mutation/claim-switch.ts";
 import { equivalenceKey, generateMutants, type Mutant } from "../../formal/mutation/mutants.ts";
 import { REPLAY_SECTION_ROOTS } from "../../formal/mutation/replay-sections.ts";
+import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 
 const ts: typeof typescript = createRequire(import.meta.url)("typescript5");
 const directories: string[] = [];
@@ -21,6 +23,23 @@ const RETURN_CLAIM =
 const UNREACHED_CLAIM = "src/pipeline/dedupe.ts|form1098DedupKey|f.box2OutstandingPrincipalCents ?? 0,|0->1#1";
 const TRUE_CLAIM =
   "src/tax/core/money.ts|roundRationalHalfUpToCents|return safeCentsFromBigInt((2n * absNum + den) / (2n * den), num < 0n);|<-><=#1";
+const FUND_WINDOW_CLAIM = "src/tax/opportunity-zones.ts|within180Days|return delta >= 0 && delta <= QOF_WINDOW_DAYS;|<=-><#1";
+const FUND_LOT = {
+  proceedsCents: 9_000_050,
+  costBasisCents: 1_000_000,
+  term: "long",
+  qofDeferredGainCents: 5_000_050,
+  qofEin: "12-3456789",
+};
+const FUND_ROWS = [
+  ["2025-03-01", "2025-05-01"],
+  ["2025-01-15", "2025-12-30"],
+].map(([dateSold, qofInvestmentDate]) => ({
+  mode: "cents",
+  lots: [{ ...FUND_LOT, dateSold, qofInvestmentDate }],
+  oz: null,
+  taxYear: 2025,
+}));
 const FAMILY = {
   year: 2025,
   status: "single",
@@ -155,6 +174,44 @@ describe("harmless claim check", () => {
     expect(testClaims([SOLAR_ONE_CENT], rows)).toEqual([solar]);
   }, 120_000);
 
+  it("moves an input onto the exact limit of a condition that the changed code gets wrong", () => {
+    const [window] = testClaims([FUND_WINDOW_CLAIM], { "extraForms.opportunityZones": FUND_ROWS });
+    expect(window?.status).toBe("false");
+    const [lot] = (JSON.parse(window?.input ?? "{}") as { lots: { dateSold: string; qofInvestmentDate: string }[] }).lots;
+    expect((Date.parse(lot?.qofInvestmentDate ?? "") - Date.parse(lot?.dateSold ?? "")) / 86_400_000).toBe(180);
+    const limit = fc.integer({ min: 100, max: 900_000 });
+    const spread = fc.tuple(limit, limit, limit).filter((amounts) => Math.max(...amounts) - Math.min(...amounts) >= 200);
+    fc.assert(
+      fc.property(spread, ([given, other, target]) => {
+        const rows = [{ cents: given }, { cents: other }, { cents: target }];
+        const domain = new RowDomain(rows, new Set());
+        const tries = Array.from({ length: 80 }, (_, seed) => domain.aim(createRng(seed), rows[0], given - target));
+        expect(tries).toContainEqual({ cents: target });
+      }),
+    );
+  }, 60_000);
+
+  it("never moves a number that can only be one of a few fixed values", () => {
+    const fixed = fixedNumberFields(TaxReturnInputSchema);
+    expect([...fixed]).toContain("qsbsExclusionPercent");
+    expect([...fixed]).not.toContain("proceedsCents");
+    const rows = [50, 75, 100].map((qsbsExclusionPercent) => ({ qsbsExclusionPercent, proceedsCents: qsbsExclusionPercent * 1_000 }));
+    const domain = new RowDomain(rows, fixed);
+    fc.assert(
+      fc.property(fc.integer({ min: -100, max: 100 }), fc.integer(), (gap, seed) => {
+        expect(domain.aim(createRng(seed), rows[1], gap)).toHaveProperty("qsbsExclusionPercent", 75);
+      }),
+    );
+  });
+
+  it("makes returns that carry balances over from the year before", () => {
+    const inputs = new ReturnInputs(TaxReturnInputSchema, []);
+    const returns = Array.from({ length: 400 }, (_, seed) => TaxReturnInputSchema.safeParse(inputs.fresh(createRng(seed))));
+    const carried = returns.flatMap(({ data }) => (data?.carryoverLedger ? [data] : []));
+    expect(carried.length).toBeGreaterThan(3);
+    for (const { taxYear, carryoverLedger } of carried) expect(carryoverLedger?.sourceYear).toBe((taxYear ?? 0) - 1);
+  });
+
   it("fails a claim on a branch that no input entered and counts an unused fallback apart", () => {
     const base = { ran: 5, compared: 0, changed: 0 };
     const yearChecked = "src/tax/form-5695.ts|calculateForm5695PartII|params.taxYear >= 2026|2026->2025#1";
@@ -177,6 +234,19 @@ describe("harmless claim check", () => {
     const unused = numbers.filter((site) => fallbacks.has(site.id)).map((site) => site.mutant.before);
     expect(new Set(unused)).toEqual(new Set(numbers.map((site) => site.mutant.before).filter((value) => ["2", "3", "4"].includes(value))));
     expect(unused.length).toBeGreaterThan(0);
+  });
+
+  it("fails every claim about a fallback that no input needed", () => {
+    const statuses = ["held", "never-changed", "unused-fallback", "never-run"] as const;
+    const claim = fc.tuple(fc.stringMatching(/^[a-z]{1,8}$/), fc.constantFrom(...statuses));
+    fc.assert(
+      fc.property(fc.uniqueArray(claim, { selector: ([key]) => key }), (claims) => {
+        const verdicts = claims.map(([key, status]) => ({ key, status, ran: 5, compared: 0, changed: 0 }));
+        const failed = reportWithFallbacks(verdicts, 1).errors.map((error) => error.split("\n")[0]?.split(": ")[1]);
+        const untested = claims.filter(([, status]) => status === "unused-fallback" || status === "never-run");
+        expect(failed.sort()).toEqual(untested.map(([key]) => key).sort());
+      }),
+    );
   });
 
   it("names the values that differ, whatever part of the result they are in", () => {

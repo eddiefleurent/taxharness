@@ -311,6 +311,17 @@ export async function checkClaims(mutants: readonly Mutant[], options: ClaimOpti
   }
 }
 
+export function reportWithFallbacks(verdicts: readonly ClaimVerdict[], seed: number): ClaimReport {
+  const report = reportClaims(verdicts, seed);
+  const unused = verdicts.filter(({ key, status }) => status === "unused-fallback" && !isYearChecked(key));
+  const errors = unused.map(
+    ({ key }) =>
+      `UNTESTED HARMLESS CLAIM: ${key}\n  no input needed the fallback, so nothing tested it. ` +
+      "Fix: make the type say that the value exists, or read it with expectDefined and remove the claim.",
+  );
+  return { ...report, errors: [...report.errors, ...errors] };
+}
+
 function argValue(name: string): string | undefined {
   const at = process.argv.indexOf(name);
   return at < 0 ? undefined : process.argv[at + 1];
@@ -349,7 +360,7 @@ async function main(): Promise<number> {
     console.log(JSON.stringify(verdicts));
     return 0;
   }
-  const report = reportClaims(verdicts, seed);
+  const report = reportWithFallbacks(verdicts, seed);
   for (const error of report.errors) console.log(error);
   console.log(report.summary);
   return report.errors.length > 0 ? 2 : 0;

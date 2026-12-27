@@ -57,7 +57,7 @@ def cases():
     ):
         for key in ({}, {"symbol": " xy "}, {"symbol": "XY", "cusip": "123"}):
             rows.append(dict(kind="units", q=q, description="abc", **key))
-    for whole, part, amount in ((4, 1, -6), (3, 2, 7), (2, 1, 1), (7, 3, 0), (4, 4, -4), (1, 2, 5)):
+    for whole, part, amount in ((4, 1, -6), (3, 2, 7), (2, 1, 1), (7, 3, 0), (4, 4, -4), (1, 2, 5), (0, 0, 5)):
         piece = dict(units=7, proceedsCents=101, costBasisCents=42, esppCents=9, reductionCents=8, basisAddCents=14, washedCents=21)
         rows.append(dict(kind="split", piece=piece, part=part, amount=amount, whole=whole))
     base = dict(id="x", symbol="X", description="X", broker="B", accountId="A", quantity=2, dateAcquired="1970-01-03")
@@ -171,7 +171,7 @@ def expected(c):
         return dict(
             piece={k: n - t[k] for k, n in piece.items()},
             taken=t,
-            share=share(c["amount"], c["whole"]),
+            share=share(c["amount"], c["whole"]) if c["whole"] else c["amount"],
             gain=t["proceedsCents"] + t["reductionCents"] - t["costBasisCents"] - t["esppCents"] - t["basisAddCents"],
         )
     if c["kind"] == "unknown":

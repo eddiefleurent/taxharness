@@ -64,6 +64,27 @@ function leavesOf(value: unknown, path = "", out: Leaf[] = []): Leaf[] {
 const NUDGES = [1, -1, 50, -50, 99, 100, -100, 5_000, -5_000] as const;
 const MAX_POOL = 2_000;
 
+function movesBy(value: number, gap: number): number[] {
+  return [value - gap, value + gap].flatMap((next) => [next - 1, next, next + 1]).filter((next) => Number.isSafeInteger(next));
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 86_400_000;
+const MOST_DAYS = 40_000;
+
+function datesBy(value: string, gap: number): string[] {
+  const start = Date.parse(value);
+  if (Number.isNaN(start)) return [];
+  const byDays = Math.abs(gap) > MOST_DAYS ? [] : movesBy(0, gap).map((days) => new Date(start + days * DAY_MS).toISOString().slice(0, 10));
+  const byKey = movesBy(Number(value.replaceAll("-", "")), gap).map((key) => String(key).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"));
+  return [...byDays, ...byKey].filter((date) => DATE_RE.test(date) && !Number.isNaN(Date.parse(date)));
+}
+
+function movesOf(value: unknown, gap: number): (number | string)[] {
+  if (typeof value === "number") return Number.isInteger(value) ? movesBy(value, gap) : [];
+  return typeof value === "string" && DATE_RE.test(value) ? datesBy(value, gap) : [];
+}
+
 interface NumberRange {
   min: number;
   max: number;
@@ -93,7 +114,10 @@ export class RowDomain {
     return isRecord(row) ? `${RowDomain.kindOf(row)}|${Object.keys(row).sort().join(",")}` : typeof row;
   }
 
-  constructor(rows: readonly unknown[]) {
+  constructor(
+    rows: readonly unknown[],
+    private readonly fixedNumbers: ReadonlySet<string>,
+  ) {
     for (const row of rows) {
       const shape = RowDomain.shapeOf(row);
       for (const { path, record } of recordsOf(row)) {
@@ -131,6 +155,24 @@ export class RowDomain {
     const raw =
       choice < 6 ? rng.pick(numbers) : choice < 8 ? value + rng.pick(NUDGES) : choice === 8 ? rng.pick([0, 1]) : rng.pick(numbers) + rng.pick(NUDGES);
     return Math.min(range.max, Math.max(Math.min(range.min, 0), Math.trunc(raw)));
+  }
+
+  aim(rng: Rng, row: unknown, gap: number): unknown {
+    const copy: unknown = structuredClone(row);
+    const shape = RowDomain.shapeOf(row);
+    const moves = leavesOf(copy).flatMap((leaf) => {
+      const value = leaf.holder[leaf.key];
+      const key = `${shape}|${leaf.path}`;
+      const range = this.ranges.get(key);
+      const free = range?.whole === true && !this.fixedNumbers.has(String(leaf.key));
+      const fits = (next: number | string): boolean => typeof next === "string" || (free && next >= Math.min(range.min, 0) && next <= range.max);
+      const nexts = movesOf(value, gap).filter(fits);
+      return nexts.length === 0 ? [] : [{ leaf, nexts }];
+    });
+    if (moves.length === 0) return copy;
+    const { leaf, nexts } = rng.pick(moves);
+    leaf.holder[leaf.key] = rng.pick(nexts);
+    return copy;
   }
 
   private swapOptionalField(rng: Rng, kind: string, copy: unknown): void {
@@ -244,6 +286,22 @@ export function coreSchema(schema: z.ZodType): z.ZodType {
   }
 }
 
+export function fixedNumberFields(schema: z.ZodType, found = new Set<string>(), seen = new Set<z.ZodType>()): Set<string> {
+  const core = coreSchema(schema);
+  if (seen.has(core)) return found;
+  seen.add(core);
+  const { shape = {}, element, options = [], items = [], valueType } = defOf(core);
+  const inner = [element, valueType, ...options, ...items].filter((item) => item !== undefined);
+  for (const [name, field] of Object.entries(shape)) {
+    const { type, values = [], options: choices = [] } = defOf(coreSchema(field));
+    const literals = type === "union" ? choices.flatMap((choice) => defOf(coreSchema(choice)).values ?? [undefined]) : values;
+    if (literals.length > 0 && literals.every((value) => typeof value === "number")) found.add(name);
+    inner.push(field);
+  }
+  for (const item of inner) fixedNumberFields(item, found, seen);
+  return found;
+}
+
 const CENT_AMOUNTS = [
   0, 1, 99, 100, 101, 5_000, 10_000, 50_000, 100_000, 250_000, 400_000, 700_000, 1_000_000, 2_000_000, 4_000_000, 7_500_000, 10_000_000, 15_000_000,
   20_000_000, 40_000_000, 100_000_000, 1_000_000_000,
@@ -343,6 +401,8 @@ export class ReturnInputs {
   private repair(input: unknown, rng: Rng): unknown {
     if (!isRecord(input)) return input;
     for (let attempt = 0; attempt < REPAIRS; attempt++) {
+      const { carryoverLedger, taxYear } = input;
+      if (isRecord(carryoverLedger) && typeof taxYear === "number") carryoverLedger.sourceYear = taxYear - 1;
       const result = this.schema.safeParse(input);
       if (result.success) return input;
       const fields = new Set(result.error.issues.map((issue) => issue.path[0]));
@@ -400,6 +460,18 @@ export class ReturnInputs {
       if (match !== undefined) this.slots(value, match, out);
     }
     return out;
+  }
+
+  aim(rng: Rng, input: unknown, gap: number): unknown {
+    const copy: unknown = structuredClone(input);
+    const moves = leavesOf(copy).flatMap(({ holder, key }) => {
+      const nexts = key === "taxYear" ? [] : movesOf(holder[key], gap);
+      return nexts.length === 0 ? [] : [{ holder, key, nexts }];
+    });
+    if (moves.length === 0) return copy;
+    const { holder, key, nexts } = rng.pick(moves);
+    holder[key] = rng.pick(nexts);
+    return copy;
   }
 
   vary(rng: Rng, input: unknown): unknown {
