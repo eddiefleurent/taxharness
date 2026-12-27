@@ -31,6 +31,7 @@ export {
 export { azDeductionOutcome } from "./jurisdictions/az-deductions.js";
 export { caStatedWagesCents } from "./jurisdictions/ca-nr-credits.js";
 export { CA_YEARS } from "./jurisdictions/ca-parameters.js";
+export { gaItemizes } from "./jurisdictions/ga-itemizing.js";
 export { njW2WagesCents } from "./jurisdictions/nj-wages.js";
 export { type OhBusinessIncome, ohBusinessIncome } from "./jurisdictions/oh-business-income.js";
 export { orRegularExemptions } from "./jurisdictions/or-exemptions.js";

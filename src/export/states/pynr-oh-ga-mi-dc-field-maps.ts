@@ -2,8 +2,9 @@ import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import type { StateReturnResult } from "../../tax/states/client.js";
+import { gaItemizes, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
+import { parseExportInput } from "../parse-export-input.js";
 import { GA_500_FIELDS, mapGa500Fields, ohBusinessSplitCents } from "./il-pa-oh-ga-mi-field-maps.js";
 import {
   apportionedCentsByRatio,
@@ -302,7 +303,7 @@ export function mapGa500FieldsPyNr(
     (input.taxYear ?? 2025) >= 2026
       ? sumSafeCents([input.obbbDeductions?.qualifiedTipsCents ?? 0, input.obbbDeductions?.qualifiedOvertimeCents ?? 0])
       : 0;
-  const itemizedGa = r.federal.deductionUsed === "itemized" && Boolean(input.scheduleA ?? r.federal.stateScheduleA);
+  const itemizedGa = gaItemizes(parseExportInput(input), r.federal.deductionUsed === "itemized", r.federal.stateScheduleA);
   const jointGa = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
   const retirementPresentCents =
     (r.federal.taxableIraAndPensionCents ?? 0) > 0 &&

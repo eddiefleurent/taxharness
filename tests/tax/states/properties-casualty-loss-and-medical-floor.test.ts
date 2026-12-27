@@ -154,7 +154,12 @@ describe("casualty and disaster losses on state itemized deductions", () => {
     const arizona = draft("AZ");
     const calculated = calculateReturn(arizona);
     expect(mapAz140Fields(arizona, calculated.state, calculated).text[AZ_140_FIELDS.deduction]).toBe("20000");
-    expect(itemizedDollars(draft("GA"))).toBe(12_000);
+    const georgia = draft("GA");
+    const georgiaResult = calculateReturn(georgia);
+    const form500 = mapGa500Fields(georgia, georgiaResult.state, georgiaResult).text;
+    expect(itemizedDollars(georgia)).toBe(12_000);
+    expect(form500[GA_500_FIELDS.standardDeduction]).toBe("12000");
+    expect(form500[GA_500_FIELDS.itemizedDeduction] || "0").toBe("0");
     expect(calculateReturn(draft("OK")).state.lines.some((line) => line.label === "Oklahoma standard deduction")).toBe(true);
   });
 });

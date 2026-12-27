@@ -12,9 +12,7 @@ import {
   federalObligationCents,
   federalSaltCapCents,
   filerCount,
-  isMfsMandatoryItemized,
   isQss,
-  itemizableScheduleA,
   optionalScheduleA,
   seniorCount,
   stateItemizedDeductionCents,
@@ -25,6 +23,7 @@ import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 import { gaItemizerCreditEligibility } from "./ga-itemizer-credit.js";
+import { gaItemizes } from "./ga-itemizing.js";
 
 const GA_FLAT: Partial<Record<TaxYear, number>> = { 2024: 53_900, 2025: 51_900, 2026: 49_900 };
 
@@ -275,8 +274,7 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
       sumSafeCents([federal.agiCents, muni.outOfStateMuniInterestCents]),
       sumSafeCents([treasuryCents, ssCents, ptetExclusionCents]),
     );
-    const usingItemized =
-      isMfsMandatoryItemized(input) || (federal.usedItemizedDeduction === true && Boolean(itemizableScheduleA(input, federal)));
+    const usingItemized = gaItemizes(input, federal.usedItemizedDeduction === true, federal.scheduleA);
     const deductionCents = usingItemized
       ? gaItemizedDeductionCents(input, federal, math)
       : sumSafeCents([
