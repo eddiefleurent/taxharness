@@ -186,7 +186,7 @@ function oracleCoastalInterior(params: {
   const filers = isJointSpouse ? 2 : 1;
 
   const worldwideCents =
-    state === "ID" || state === "SC" || state === "VA" || state === "WI" ? fedAgi : worldAfterTsy;
+    state === "KY" || state === "SC" || state === "VA" || state === "WI" ? fedAgi : worldAfterTsy;
   const sourceForRatioCents = state === "VA" && residency === "part_year" ? (sourceFedAgiCents ?? sourceCents) : sourceCents;
   const { num: rNum, den: rDen } = resolveOracleRatio({ state, worldwideCents, explicitRatio, sourceForRatioCents });
 
@@ -578,7 +578,7 @@ export function verifyCoastalInteriorApportionmentOracles(
           };
           const resident = calculateReturn(base);
           const fedAgi = resident.federal.agiCents;
-          const worldIncome = state === "ID" || state === "SC" || state === "VA" || state === "WI"
+          const worldIncome = state === "KY" || state === "SC" || state === "VA" || state === "WI"
             ? fedAgi
             : Math.max(0, fedAgi - bigLine(s.treasury, mode));
 

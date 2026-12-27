@@ -264,6 +264,8 @@ STATE_OWN_REFUND_ANCHORS: dict[str, list[str]] = {
         "const totalCents = sumSafeCents(input.form1099Gs.map(refundOf));",
         "const ownCents = sumSafeCents(input.form1099Gs.filter((form) => isOwn(form.state)).map(refundOf));",
         "return totalCents > 0 ? math.applyRationalRate(taxableCents, BigInt(ownCents), BigInt(totalCents)) : 0;",
+        'const fromOtherStates = input.form1099Gs.filter((form) => ![undefined, "", code].includes(form.state?.trim().toUpperCase()));',
+        "return totalCents > 0 ? math.applyRationalRate(taxableCents, BigInt(refundsOf(fromOtherStates)), BigInt(totalCents)) : 0;",
     ],
 }
 STATE_CASUALTY_LOSS_ANCHORS: dict[str, list[str]] = {

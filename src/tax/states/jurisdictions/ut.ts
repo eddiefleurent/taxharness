@@ -14,6 +14,7 @@ import {
   taxableAfter,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
@@ -99,17 +100,18 @@ function utModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
   const subtraction = math.line(federalObligationCents(input, federal.usTreasuryDividendCents, math));
   const ptetAddbackCents = ptetAddbackForStateCents(input, "UT", math);
   const muni = stateMuniInterestSummary(input, "UT", math);
+  const refund = everyStateRefundSubtraction(federal, math);
   const taxableIncomeCents = taxableAfter(
     sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
-    subtraction,
+    sumSafeCents([subtraction, refund.cents]),
   );
-  return { subtraction, ptetAddbackCents, muni, taxableIncomeCents };
+  return { subtraction, refund, ptetAddbackCents, muni, taxableIncomeCents };
 }
 
 const UT_RESIDENT_MODULE: StateModule<"UT"> = {
   code: "UT",
   calculate: (input, federal, math) => {
-    const { subtraction, ptetAddbackCents, muni, taxableIncomeCents } = utModifiedAgiComponents(input, federal, math);
+    const { subtraction, refund, ptetAddbackCents, muni, taxableIncomeCents } = utModifiedAgiComponents(input, federal, math);
     const rate = UT_RATE[input.taxYear];
     const initialTaxCents = computeFlatTaxCents(taxableIncomeCents, rate, input.roundingMode);
     const federalDeductionCents = math.line(federal.deductionCents);
@@ -209,6 +211,7 @@ const UT_RESIDENT_MODULE: StateModule<"UT"> = {
           : []),
         ...(ptetAddbackCents > 0 ? [["PTET-ADD", "Utah PTET add-back", ptetAddbackCents] as const] : []),
         ["2", "U.S. obligation interest subtraction", subtraction],
+        ...refund.rows,
         ["3", "Utah taxable income", taxableIncomeCents],
         ["4", "Taxpayer tax credit", creditCents],
         ...(chosenAgeOrSsCreditCents > 0

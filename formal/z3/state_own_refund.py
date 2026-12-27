@@ -1,7 +1,10 @@
 """Z3 proofs and Bun replay for the resident state's share of taxable state refunds.
 
-Anchored on `src/tax/states/own-state-refund.ts` (IL-1040 line 6, Michigan Schedule 1 line 16):
+Anchored on `src/tax/states/own-state-refund.ts` (IL-1040 line 6, Michigan Schedule 1 line 16, Delaware PIT-RES
+line 7, OR-40 line 12, and Georgia Schedule 1 line 9, which takes other states' refunds instead):
 - A 1099-G naming a state counts only for that state; an unnamed one counts only on a single-state return
+- Georgia counts only refunds that name another state, so no refund is both its own and another state's
+- A subtraction prints one row with its amount, and no row when it is zero
 - The taxable refund is split by box 2 amounts, never below zero and never above the taxable refund
 """
 
@@ -40,6 +43,16 @@ def _round_share(product, total, mode: str):
     return 100 * z3_round_half_up_nonneg(product, 100 * total)
 
 
+def _other_total(forms):
+    return sum((If(kind == PAYER_OTHER, amount, IntVal(0)) for kind, amount in forms), IntVal(0))
+
+
+def _other_share(taxable, forms, mode: str):
+    base = zmax(IntVal(0), z3_line(taxable, mode))
+    total = sum((amount for _, amount in forms), IntVal(0))
+    return If(total > 0, _round_share(base * _other_total(forms), If(total > 0, total, IntVal(1)), mode), IntVal(0))
+
+
 def _share(taxable, forms, states, mode: str, mutant: str | None = None):
     base = zmax(IntVal(0), z3_line(taxable, mode))
     total = sum((amount for _, amount in forms), IntVal(0))
@@ -61,6 +74,9 @@ def prove_state_own_refund() -> None:
     law = And(
         own >= 0,
         own <= amount_a + amount_b,
+        _other_total(forms) >= 0,
+        own + _other_total(forms) <= amount_a + amount_b,
+        Implies(states <= 1, own + _other_total(forms) == amount_a + amount_b),
         Implies(And(kind_a == PAYER_OTHER, kind_b == PAYER_OTHER), own == 0),
         Implies(And(kind_a == PAYER_OWN, kind_b == PAYER_OTHER), own == amount_a),
         Implies(And(kind_a == PAYER_BLANK, kind_b == PAYER_BLANK, states > 1), own == 0),
@@ -87,9 +103,21 @@ def prove_state_own_refund() -> None:
             )
 
 
-def _expected(vector: dict, mutant: str | None = None) -> int:
+def _forms(vector: dict):
     kinds = {"": PAYER_BLANK, vector["code"]: PAYER_OWN}
-    forms = [(IntVal(kinds.get(form["state"].strip().upper(), PAYER_OTHER)), IntVal(form["refund"])) for form in vector["forms"]]
+    return [(IntVal(kinds.get(form["state"].strip().upper(), PAYER_OTHER)), IntVal(form["refund"])) for form in vector["forms"]]
+
+
+def _expected_other(vector: dict) -> int:
+    return concrete_values({"other": _other_share(IntVal(vector["taxable"]), _forms(vector), vector["mode"])})["other"]
+
+
+def _expected_every(vector: dict) -> int:
+    return concrete_values({"every": z3_line(IntVal(vector["taxable"]), vector["mode"])})["every"]
+
+
+def _expected(vector: dict, mutant: str | None = None) -> int:
+    forms = _forms(vector)
     share = _share(IntVal(vector["taxable"]), forms, IntVal(vector["states"]), vector["mode"], mutant)
     return concrete_values({"own": share})["own"]
 
@@ -103,9 +131,13 @@ def replay_state_own_refund() -> None:
         dict(code="MI", taxable=80_000, states=2, forms=[dict(state="", refund=80_000)]),
         dict(code="IL", taxable=0, states=0, forms=[dict(state="IL", refund=80_000)]),
         dict(code="IL", taxable=5_000, states=0, forms=[]),
+        dict(code="GA", taxable=120_051, states=0, forms=[dict(state="GA", refund=70_007), dict(state="pa ", refund=50_044)]),
     )
     vectors = [dict(mode=mode, **scenario) for mode in ROUNDING_MODES for scenario in scenarios]
-    rows = [dict(vector=vector, expected=_expected(vector)) for vector in vectors]
+    rows = [
+        dict(vector=vector, expected=_expected(vector), expectedOther=_expected_other(vector), expectedEvery=_expected_every(vector))
+        for vector in vectors
+    ]
     for mutant in MUTANTS:
         if not any(_expected(row["vector"], mutant) != row["expected"] for row in rows):
             raise CheckError(3, f"Own-state refund replay does not distinguish {mutant} mutant")

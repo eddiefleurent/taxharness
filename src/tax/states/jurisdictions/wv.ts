@@ -11,9 +11,11 @@ import {
   isJointSpouseReturn,
   isQss,
   type ProgressiveBracket,
+  stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { jointSpouseAgiPortionsCents } from "../northeast-helpers.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule, StateModuleOutput } from "../types.js";
@@ -131,9 +133,10 @@ function wvModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
   const ssExemptionCents = line(wvSocialSecurityExemptionCents(input, federal, math));
   const ptetAddbackCents = ptetAddbackForStateCents(input, "WV", math);
   const muni = stateMuniInterestSummary(input, "WV", math);
+  const refund = everyStateRefundSubtraction(federal, math);
   const agiAfterTreasuryCents = Math.max(
     0,
-    sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents, -treasuryCents, -ssExemptionCents]),
+    sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents, -treasuryCents, -ssExemptionCents, -refund.cents]),
   );
   const seniorModificationCents = wvSeniorModificationCents(input, federal, math, treasuryCents, agiAfterTreasuryCents);
   const lowIncomeEarnedLimitCents = input.filingStatus === "mfs" ? d(5_000) : d(10_000);
@@ -149,6 +152,7 @@ function wvModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
   const wvAgiCents = Math.max(0, sumSafeCents([agiAfterTreasuryCents, -seniorModificationCents, -lowIncomeEarnedExclusionCents]));
   return {
     treasuryCents,
+    refund,
     ssExemptionCents,
     ptetAddbackCents,
     muni,
@@ -164,6 +168,7 @@ function calculateWvIt140Output(input: TaxReturnInput, federal: StateFederalCont
   const params = WV_PARAMS[input.taxYear];
   const {
     treasuryCents,
+    refund,
     ssExemptionCents,
     ptetAddbackCents,
     muni,
@@ -212,6 +217,7 @@ function calculateWvIt140Output(input: TaxReturnInput, federal: StateFederalCont
         : []),
       ...(ptetAddbackCents > 0 ? [{ line: "PTET-ADD", label: "West Virginia PTET add-back", amountCents: ptetAddbackCents }] : []),
       { line: "3", label: "U.S. Treasury interest subtraction", amountCents: treasuryCents },
+      ...stateLines(refund.rows),
       ...(ssExemptionCents > 0 ? [{ line: "3s", label: "West Virginia Social Security exemption", amountCents: ssExemptionCents }] : []),
       { line: "M", label: "Senior citizen modification ($8,000 per age 65+)", amountCents: seniorModificationCents },
       ...(lowIncomeEarnedExclusionCents > 0

@@ -116,6 +116,17 @@ function pairs(list: ReadonlyArray<readonly [string, number]>): Record<string, s
   return text;
 }
 
+const MO_FEDERAL_TAX_PERCENTS = [
+  [2_500_000, "35"],
+  [5_000_000, "25"],
+  [10_000_000, "15"],
+  [12_500_000, "5"],
+] as const;
+
+export function moFederalTaxPercent(moAgiCents: number): string {
+  return MO_FEDERAL_TAX_PERCENTS.find(([ceilingCents]) => moAgiCents <= ceilingCents)?.[1] ?? "0";
+}
+
 export function mapMoMo1040Fields(
   input: TaxReturnInputDraft,
   s: StateReturnResult,
@@ -127,6 +138,7 @@ export function mapMoMo1040Fields(
   const joint = isJoint(input);
   const fedAgi = r.federal.agiCents;
   const treasury = lineOf(s, "2");
+  const refund = lineOf(s, "REFUND-SUB");
   const capGain = lineOf(s, "2b");
   const engineDeduction = lineOf(s, "3");
   const fedDeduction = lineOf(s, "13");
@@ -138,7 +150,7 @@ export function mapMoMo1040Fields(
   const totalIncomeY = sumSafeCents([fedAgi, additions]);
   const hohQssExemption = input.filingStatus === "hoh" || isQss(input) ? 140_000 : 0;
   const standardOrItemized = Math.max(0, sumSafeCents([engineDeduction, -hohQssExemption]));
-  const moAgiBeforeExemptions = Math.max(0, sumSafeCents([totalIncomeY, -treasury, -capGain]));
+  const moAgiBeforeExemptions = Math.max(0, sumSafeCents([totalIncomeY, -treasury, -refund, -capGain]));
   const pensionSsExemption = Math.max(
     0,
     sumSafeCents([moAgiBeforeExemptions, -s.taxableIncomeCents, -fedDeduction, -standardOrItemized, -hohQssExemption]),
@@ -154,16 +166,6 @@ export function mapMoMo1040Fields(
   const amendedTotalPayments = isAmended ? sumSafeCents([totalPayments, priorPaidCents, -priorOverpaymentCents]) : 0;
   const settlementOverpayment = isAmended ? Math.max(0, sumSafeCents([amendedTotalPayments, -balance])) : s.refundCents;
   const settlementUnderpayment = isAmended ? Math.max(0, sumSafeCents([balance, -amendedTotalPayments])) : s.amountOwedCents;
-  const fedPct =
-    moAgiBeforeExemptions <= 2_500_000
-      ? 35
-      : moAgiBeforeExemptions <= 5_000_000
-        ? 25
-        : moAgiBeforeExemptions <= 10_000_000
-          ? 15
-          : moAgiBeforeExemptions <= 12_500_000
-            ? 5
-            : 0;
   const fedBase = Math.max(
     0,
     sumSafeCents([
@@ -188,9 +190,9 @@ export function mapMoMo1040Fields(
       "MO_PENSION_SS_BUNDLED: Pension and Social Security exemption amounts are combined on Line 8 of this PDF export so Line 29 equals Missouri taxable income; verify Form MO-A Part 3 before filing.",
     );
   }
-  if (treasury > 0 || capGain > 0) {
+  if (treasury > 0 || refund > 0 || capGain > 0) {
     warnings.push(
-      "MO_SUBTRACTIONS_BUNDLED: U.S. Treasury interest and capital gain subtractions are combined on Line 4 of this PDF export; verify Form MO-A Part 1 before filing.",
+      "MO_SUBTRACTIONS_BUNDLED: U.S. Treasury interest, state tax refund, and capital gain subtractions are combined on Line 4 of this PDF export; verify Form MO-A Part 1 before filing.",
     );
   }
   if (wftc > 0) {
@@ -212,7 +214,7 @@ export function mapMoMo1040Fields(
     [F.additionsS, 0],
     [F.totalIncomeY, totalIncomeY],
     [F.totalIncomeS, 0],
-    [F.subtractionsY, sumSafeCents([treasury, capGain])],
+    [F.subtractionsY, sumSafeCents([treasury, refund, capGain])],
     [F.subtractionsS, 0],
     [F.moAgiY, moAgiBeforeExemptions],
     [F.moAgiS, 0],
@@ -275,7 +277,7 @@ export function mapMoMo1040Fields(
   ]);
   text[F.pctY] = "100";
   text[F.pctS] = "0";
-  text[F.fedTaxPct] = String(fedPct);
+  text[F.fedTaxPct] = moFederalTaxPercent(moAgiBeforeExemptions);
   text[F.moPctY] = "100";
   text[F.moPctS] = "100";
   if (isAmended && amendment.explanation) text[F.amendedReasonText] = amendment.explanation.slice(0, 120);

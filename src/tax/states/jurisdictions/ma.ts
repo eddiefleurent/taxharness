@@ -20,6 +20,7 @@ import {
 } from "../brackets.js";
 import { dayOfYear, parseIsoDate } from "../move-dates.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
 import { maHalfSeTaxAddbackCents, maRetirementContributionAddbackCents } from "./ma-disallowed-deductions.js";
@@ -145,6 +146,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
     const fedCapLossDeductionCents =
       federal.combinedCapitalGainLossCents < 0 ? Math.min(MA_FED_CAPLOSS_LIMIT[status], -federal.combinedCapitalGainLossCents) : 0;
     const muni = stateMuniInterestSummary(input, "MA", math);
+    const refund = everyStateRefundSubtraction(federal, math);
     const nonTreasuryIntDivCents = Math.max(
       0,
       sumSafeCents([federal.taxableInterestCents, federal.ordinaryDividendsCents, muni.outOfStateMuniInterestCents, -subtraction]),
@@ -166,7 +168,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
         ptetAddbackCents,
         muni.outOfStateMuniInterestCents,
       ]),
-      sumSafeCents([subtraction, ssSubtractionCents, maCapLossOffsetCents]),
+      sumSafeCents([subtraction, refund.cents, ssSubtractionCents, maCapLossOffsetCents]),
     );
     const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
     const scheduleACharityCents = scheduleAComponents
@@ -193,8 +195,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
     const surtaxThreshold = SURTAX_THRESHOLD[input.taxYear];
     const cftcEligible = Boolean(MA_CFTC_ELIGIBLE[status]) && input.taxYear >= 2023;
     const cftc = maCftcQualifying(input);
-    const cftcQualifyingPersons = cftc.qualifyingPersons;
-    const cftcCents = cftcEligible ? cftcQualifyingPersons * MA_CFTC_PER_QUALIFYING_PERSON_CENTS[input.taxYear] : 0;
+    const cftcCents = cftcEligible ? cftc.qualifyingPersons * MA_CFTC_PER_QUALIFYING_PERSON_CENTS[input.taxYear] : 0;
     const cftcWarnings =
       cftcEligible && cftc.unknownDependentEligibility
         ? [
@@ -261,6 +262,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
       refundableCreditsCents: full.refundableCreditsCents,
       ...(residentWarnings.length > 0 && { warnings: residentWarnings }),
       lines: stateLines([
+        ...refund.rows,
         ...(ptetAddbackCents > 0 ? [["PTET-ADD", "Massachusetts PTET federal deduction add-back", ptetAddbackCents] as const] : []),
         ...(retirementAddbackCents > 0
           ? [["RET-ADD", "Massachusetts disallowed IRA and self-employed retirement deductions", retirementAddbackCents] as const]

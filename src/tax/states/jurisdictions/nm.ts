@@ -18,8 +18,10 @@ import {
   positiveNetLongTermGainCents,
   seniorCount,
   splitRefundableCredits,
+  stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule, StateModuleOutput } from "../types.js";
@@ -167,21 +169,20 @@ function nmModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
   })();
   const ptetExclusionCents = ptetExclusionForStateCents(input, "NM", math);
   const muni = stateMuniInterestSummary(input, "NM", math);
-  const nmAgiCents = Math.max(
-    0,
-    sumSafeCents([
-      federal.agiCents,
-      muni.outOfStateMuniInterestCents,
-      -treasuryCents,
-      -ssCents,
-      -ptetExclusionCents,
-      -ltcgDeductionCents,
-      -centenarianExemptionCents,
-    ]),
-  );
+  const refund = everyStateRefundSubtraction(federal, math);
+  const subtractionsCents = sumSafeCents([
+    treasuryCents,
+    refund.cents,
+    ssCents,
+    ptetExclusionCents,
+    ltcgDeductionCents,
+    centenarianExemptionCents,
+  ]);
+  const nmAgiCents = Math.max(0, sumSafeCents([federal.agiCents, muni.outOfStateMuniInterestCents, -subtractionsCents]));
   return {
     treasuryCents,
-    ssCents,
+    refund,
+    subtractionsCents,
     separateDivisor,
     netLtcgCents,
     ltcgDeductionCents,
@@ -199,7 +200,8 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
   const params = NM_PARAMS[input.taxYear];
   const {
     treasuryCents,
-    ssCents,
+    refund,
+    subtractionsCents,
     separateDivisor,
     netLtcgCents,
     ltcgDeductionCents,
@@ -238,15 +240,11 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
       federal.agiCents,
       saltAddBackCents,
       muni.outOfStateMuniInterestCents,
-      -treasuryCents,
-      -ssCents,
-      -ptetExclusionCents,
+      -subtractionsCents,
       -federalDeductionCents,
       -certainDepDeductionCents,
       -ageBlindExemptionCents,
       -lowMiddleIncomeExemptionCents,
-      -ltcgDeductionCents,
-      -centenarianExemptionCents,
     ]),
   );
   const taxBeforeCreditsCents = line(computeBracketTaxCents(taxableIncomeCents, params.brackets[input.filingStatus], "cents"));
@@ -362,6 +360,7 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
         : []),
       ...(saltAddBackCents > 0 ? [{ line: "10", label: "Itemized state and local tax add-back", amountCents: saltAddBackCents }] : []),
       { line: "Sub", label: "U.S. Treasury interest subtraction", amountCents: treasuryCents },
+      ...stateLines(refund.rows),
       { line: "CG", label: "New Mexico net capital gain deduction", amountCents: ltcgDeductionCents },
       ...(centenarianExemptionCents > 0
         ? [{ line: "ADJ12", label: "Income of person age 100 or older (Schedule PIT-ADJ line 12)", amountCents: centenarianExemptionCents }]

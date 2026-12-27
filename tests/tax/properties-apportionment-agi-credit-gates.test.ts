@@ -306,7 +306,7 @@ describe("10 ratio-of-tax states use state-modified AGI denominators", () => {
   });
 
   it("excludes Social Security from worldwide denominator for states with full SS exemption", () => {
-    const fullSsExemptStates = ["AR", "KS", "MO", "ND", "NE", "OK"] as const;
+    const fullSsExemptStates = ["AR", "KS", "ND", "NE", "OK"] as const;
     const wagesCents = d(60_000);
     const ssCents = d(24_000);
     const sourceCents = d(30_000);
@@ -328,6 +328,24 @@ describe("10 ratio-of-tax states use state-modified AGI denominators", () => {
 
       expect(withSs.apportionmentRatio).toBeCloseTo(0.5, 4);
     }
+  });
+
+  it("MO-NRI line 2 is MO-1040 line 5, which still counts Social Security because its exemption is line 8", () => {
+    const { row, result } = rowOf(
+      {
+        taxYear: 2025,
+        filingStatus: "single",
+        roundingMode: "cents",
+        state: "MO",
+        primaryAge: 65,
+        w2s: [w2("MO", d(60_000))],
+        ssa1099s: [{ box5NetBenefitsCents: d(24_000), box6FederalTaxWithheldCents: 0 }],
+        partYearStates: [{ state: "MO", residency: "nonresident", stateSourceIncomeCents: d(30_000) }],
+      },
+      "MO",
+    );
+    expect(result.federal.agiCents).toBe(d(60_000) + (d(24_000) * 85) / 100);
+    expect(row.apportionmentRatio).toBeCloseTo(30_000 / 80_400, 6);
   });
 });
 

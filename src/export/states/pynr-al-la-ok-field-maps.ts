@@ -11,7 +11,7 @@ import {
   ok511NrDeductionLines,
   resolvePynrSourceIncomeRatio,
 } from "./pynr-midwest-south-lines.js";
-import { isoDateToMmDdYyyy, stateLineCents, wholeDollarDigits as w } from "./state-field-map-kit.js";
+import { isoDateToMmDdYyyy, stateAdditionsCentsOf, stateLineCents, wholeDollarDigits as w } from "./state-field-map-kit.js";
 
 export const AL_40NR_FIELDS = {
   withholdingLine5a: "LINE5A",
@@ -290,6 +290,7 @@ export function mapOk511NrFields(
   const ratio = resolvePynrSourceIncomeRatio(s, r, residency);
   const okSource = stateLineCents(s, "Ratio") ?? residency?.stateSourceIncomeCents ?? Math.round(r.federal.agiCents * ratio);
   const ok = ok511NrDeductionLines(input, s, r);
+  const subtractions = Math.max(0, sumSafeCents([r.federal.agiCents, stateAdditionsCentsOf(s), -ok.okAgi]));
   const fullTax = stateLineCents(s, "Full") ?? s.totalTaxCents;
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, s.refundableCreditsCents ?? 0]);
@@ -298,7 +299,7 @@ export function mapOk511NrFields(
     text: {
       [F.federalAgiB1]: w(r.federal.agiCents),
       [F.okSourceIncomeB6]: w(okSource),
-      [F.federalAmountA7]: w(r.federal.agiCents),
+      [F.federalAmountA7]: w(ok.okAgi),
       [F.line8]: w(0),
       [F.line9]: w(ok.okAgi),
       [F.line10]: w(ok.deduction),
@@ -310,7 +311,7 @@ export function mapOk511NrFields(
       [F.incomeTax14c]: w(fullTax),
       [F.taxBase16]: w(fullTax),
       [F.pctOk17a]: w(okSource),
-      [F.pctFed17b]: w(r.federal.agiCents),
+      [F.pctFed17b]: w(ok.okAgi),
       [F.taxPct17]: (ratio * 100).toFixed(2),
       [F.okIncomeTax18]: w(s.totalTaxCents),
       [F.afterCredits21]: w(s.totalTaxCents),
@@ -332,6 +333,11 @@ export function mapOk511NrFields(
       [F.age65PrimaryCheckbox]: isPrimaryAtLeastAge(input, 65),
       [F.age65SpouseCheckbox]: joint && isSpouseAtLeastAge(input, 65),
     },
-    warnings: [],
+    warnings:
+      subtractions > 0
+        ? [
+            `OK_511NR_SUBTRACTIONS_LINE_5: Enter Oklahoma subtractions of $${w(subtractions)} in the federal column of Line 5 and on Schedule 511-NR-B; Lines 7, 9 and 17 of this PDF export already use income after them.`,
+          ]
+        : [],
   };
 }

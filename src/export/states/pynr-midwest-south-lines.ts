@@ -8,6 +8,10 @@ import { apportionedCentsByRatio, stateLineCents } from "./state-field-map-kit.j
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
 const isQss = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true;
 
+export function pynrAllSourcesIncomeCents(s: StateReturnResult, r: TaxCalculationResult): number {
+  return stateLineCents(s, "Worldwide") ?? r.federal.agiCents;
+}
+
 export function resolvePynrSourceIncomeRatio(s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency): number {
   if (residency?.apportionmentRatio !== undefined) return Math.min(1, Math.max(0, residency.apportionmentRatio));
   const source =
@@ -16,7 +20,7 @@ export function resolvePynrSourceIncomeRatio(s: StateReturnResult, r: TaxCalcula
     (s.code === "LA" ? stateLineCents(s, "1") : undefined) ??
     residency?.stateSourceIncomeCents ??
     0;
-  const agi = r.federal.agiCents;
+  const agi = pynrAllSourcesIncomeCents(s, r);
   if (agi <= 0) return 0;
   return Math.min(1, Math.max(0, source / agi));
 }
@@ -63,13 +67,11 @@ export function moPyNrIntermediateLines(
   r: TaxCalculationResult,
 ): { fullTaxable: number; pensionSsExemption: number; totalDeductions: number; subtotal: number } {
   const fullTaxable = stateLineCents(s, "Base") ?? s.taxableIncomeCents;
-  const treasury = stateLineCents(s, "2") ?? 0;
-  const capGain = stateLineCents(s, "2b") ?? 0;
   const engineDeduction = stateLineCents(s, "3") ?? 0;
   const fedDeduction = stateLineCents(s, "13") ?? 0;
   const hohQssExemption = input.filingStatus === "hoh" || isQss(input) ? 140_000 : 0;
   const standardOrItemized = Math.max(0, sumSafeCents([engineDeduction, -hohQssExemption]));
-  const moAgiBeforeExemptions = Math.max(0, sumSafeCents([r.federal.agiCents, -treasury, -capGain]));
+  const moAgiBeforeExemptions = Math.max(0, pynrAllSourcesIncomeCents(s, r));
   const pensionSsExemption = Math.max(
     0,
     sumSafeCents([moAgiBeforeExemptions, -fullTaxable, -fedDeduction, -standardOrItemized, -hohQssExemption]),
@@ -95,8 +97,7 @@ export function ksPyNrDeductionLines(
   const blinds = (input.primaryBlind === true ? 1 : 0) + (joint && input.spouseBlind === true ? 1 : 0);
   const addlStd = (ksStatus === "mfj" || ksStatus === "mfs" ? 70_000 : 85_000) * (seniors + blinds);
   const statutoryStd = sumSafeCents([baseStd, addlStd]);
-  const modifications = -sumSafeCents([stateLineCents(s, "2") ?? 0, stateLineCents(s, "2s") ?? 0]);
-  const ksAgi = sumSafeCents([r.federal.agiCents, modifications]);
+  const ksAgi = pynrAllSourcesIncomeCents(s, r);
   if (fullTaxable <= 0) {
     return {
       fullTaxable,
@@ -187,7 +188,8 @@ export function ok511NrDeductionLines(
   r: TaxCalculationResult,
 ): { fullTaxable: number; okAgi: number; deduction: number; exemptionCount: number; exemptions: number; totalDeductions: number } {
   const fullTaxable = stateLineCents(s, "Base") ?? s.taxableIncomeCents;
-  const okAgi = r.federal.agiCents;
+  const okAgi = pynrAllSourcesIncomeCents(s, r);
+  const federalAgi = r.federal.agiCents;
   const joint = isJoint(input);
   const depCount = input.federalDependentCredits?.dependents?.length ?? 0;
   const baseFilers = joint ? 2 : 1;
@@ -195,8 +197,8 @@ export function ok511NrDeductionLines(
   const statusKey = input.filingStatus ?? "single";
   const primaryLimit = statusKey === "mfj" && !joint ? 1_500_000 : (seniorLimits[statusKey] ?? 1_500_000);
   const seniorSpecial =
-    (isPrimaryAtLeastAge(input, 65) && okAgi <= primaryLimit ? 1 : 0) +
-    (joint && isSpouseAtLeastAge(input, 65) && okAgi <= 2_500_000 ? 1 : 0);
+    (isPrimaryAtLeastAge(input, 65) && federalAgi <= primaryLimit ? 1 : 0) +
+    (joint && isSpouseAtLeastAge(input, 65) && federalAgi <= 2_500_000 ? 1 : 0);
   const blind = (input.primaryBlind === true ? 1 : 0) + (joint && input.spouseBlind === true ? 1 : 0);
   const exemptionCount = baseFilers + depCount + seniorSpecial + blind;
   const statutoryExemptions = exemptionCount * 100_000;

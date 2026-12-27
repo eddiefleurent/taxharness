@@ -74,6 +74,7 @@ export const OK_511_FIELDS = {
   schAUsObligations1: "511A 1",
   schASocialSecurity2: "511A 2",
   schAOtherRetirement6: "511A 6",
+  schAIncomeTaxRefund13: "511A 13",
   schAOther17: "511A 17",
   schATotal18: "511A 18",
   useTaxCertifyCheckbox: "Part 3 20 ck",
@@ -104,9 +105,10 @@ export function mapOk511Fields(
   const treasury = lineOf(s, "2");
   const ssSubtraction = lineOf(s, "2b");
   const pensionSubtraction = lineOf(s, "2c");
+  const refund = lineOf(s, "REFUND-SUB");
   const ptetExcl = ptetExclusionCentsOf(s);
   const additions = stateAdditionsCentsOf(s);
-  const subtractions = sumSafeCents([treasury, ssSubtraction, pensionSubtraction, ptetExcl]);
+  const subtractions = sumSafeCents([treasury, ssSubtraction, pensionSubtraction, refund, ptetExcl]);
   const afterSubtractions = Math.max(0, sumSafeCents([fedAgi, -subtractions]));
   const okAgi = sumSafeCents([afterSubtractions, additions]);
   const deduction = lineOf(s, "3");
@@ -145,7 +147,7 @@ export function mapOk511Fields(
   }
   if (subtractions > 0) {
     warnings.push(
-      "OK_SCHEDULE_511A_BUNDLED: Oklahoma subtractions are entered on Schedule 511-A Lines 1 (U.S. obligations), 2 (Social Security), and 6 (other retirement) on this PDF export so Line 2 equals total subtractions; verify Schedule 511-A before filing.",
+      "OK_SCHEDULE_511A_BUNDLED: Oklahoma subtractions are entered on Schedule 511-A Lines 1 (U.S. obligations), 2 (Social Security), 6 (other retirement), and 13 (income tax refund) on this PDF export so Line 2 equals total subtractions; verify Schedule 511-A before filing.",
     );
   }
   if (ostc > 0) {
@@ -232,6 +234,7 @@ export function mapOk511Fields(
           [F.schAUsObligations1, treasury],
           [F.schASocialSecurity2, ssSubtraction],
           [F.schAOtherRetirement6, pensionSubtraction],
+          ...(refund > 0 ? ([[F.schAIncomeTaxRefund13, refund]] as const) : []),
           ...(ptetExcl > 0 ? ([[F.schAOther17, ptetExcl]] as const) : []),
           [F.schATotal18, subtractions],
         ] as const)

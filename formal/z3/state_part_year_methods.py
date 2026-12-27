@@ -3,7 +3,7 @@
 Anchored on `src/tax/states/part-year-methods.ts`:
 - `settleCredits`: refundable-credit conservation, tax-reduction conservation, mutual exclusivity, caps, warning gating
 - `ratioOfTaxApportionment`: full-year identity, zero-ratio identity, post-credit dominance, out-of-state loss override,
-  Kansas newborn exemption line (4n) carried unprorated and only for Kansas
+  Kansas newborn exemption line (4n) carried unprorated and only for Kansas, and the all-source income line unprorated
 - `proratedDeductionApportionment`: taxable non-negativity and end-to-end credit settlement invariants
 """
 
@@ -105,6 +105,7 @@ def _ratio_of_tax_concrete(
         refundableCreditsCents=refundable,
         outOfStateLossWarning=If(out_of_state_loss, IntVal(1), IntVal(0)),
         newbornLineCents=newborn,
+        worldwideLineCents=_prorate_concrete(worldwide, eff_num, eff_den, mode) if mutant == "prorate_worldwide_line" else worldwide,
     )
 
 
@@ -328,6 +329,7 @@ def replay_state_part_year_methods() -> None:
         "prorate_newborn_line",
         "drop_newborn_line",
         "newborn_line_any_state",
+        "prorate_worldwide_line",
     ):
         if not any(_expected_row(v, mutant) != row["expected"] for v, row in zip(vectors, rows, strict=True)):
             raise CheckError(3, f"State part-year methods replay does not distinguish {mutant} mutant")

@@ -153,7 +153,7 @@ export function mapUtTc40Fields(input: TaxReturnInputDraft, s: StateReturnResult
         [F.fedAgi, fedAgi],
         [F.additions, additions],
         [F.totalIncome, totalIncome],
-        [F.stateRefund, 0],
+        [F.stateRefund, line("REFUND-SUB")],
         [F.subtractions, subtraction],
         [F.taxableIncome, taxable],
         [F.tax, grossTax],
@@ -320,7 +320,7 @@ export function mapKsK40Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const additions = stateAdditionsCentsOf(s);
   const ptetApplied = ptetCreditAppliedCentsOf(s);
   const ptetTotal = ptetCreditTotalCentsOf(s);
-  const modifications = sumSafeCents([additions, -line("2"), -line("2s")]);
+  const modifications = sumSafeCents([additions, -line("2"), -line("2s"), -line("REFUND-SUB")]);
   const ksAgi = sumSafeCents([fedAgi, modifications]);
   const deduction = line("3");
   const exemption = line("4");

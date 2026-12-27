@@ -203,6 +203,7 @@ describe("Centralized PTET sourced income alignment in shared apportionment", ()
     const wagesCents = 10_000_000;
     const ptetCents = 1_000_000;
     const expectedMixedRatio = (k1Cents + ptetCents) / (wagesCents + k1Cents + ptetCents);
+    const kentuckyLine34Ratio = (k1Cents + ptetCents) / (wagesCents + k1Cents);
 
     for (const code of ADDBACK_STATES) {
       for (const residency of ["nonresident", "part_year"] as const) {
@@ -236,7 +237,8 @@ describe("Centralized PTET sourced income alignment in shared apportionment", ()
       );
       const mixedState = mixed.stateReturns?.find((r) => r.code === code);
       expect(mixedState?.status, `${code} mixed status`).toBe("calculated");
-      expect(Math.abs((mixedState?.apportionmentRatio ?? 0) - expectedMixedRatio), `${code} mixed parity`).toBeLessThanOrEqual(0.0055);
+      const expectedRatio = code === "KY" ? kentuckyLine34Ratio : expectedMixedRatio;
+      expect(Math.abs((mixedState?.apportionmentRatio ?? 0) - expectedRatio), `${code} mixed parity`).toBeLessThanOrEqual(0.0055);
     }
   });
 
@@ -410,7 +412,9 @@ describe("Centralized PTET sourced income alignment in shared apportionment", ()
           );
           const st = result.stateReturns?.find((r) => r.code === code);
           expect(st?.status).toBe("calculated");
-          const expected = (k1Cents + ptetCents) / (homeWagesCents + k1Cents + ptetCents);
+          const columnAOmitsAddback = code === "KY";
+          const allIncomeCents = homeWagesCents + k1Cents + (columnAOmitsAddback ? 0 : ptetCents);
+          const expected = Math.min(1, (k1Cents + ptetCents) / allIncomeCents);
           expect(Math.abs((st?.apportionmentRatio ?? 0) - expected)).toBeLessThanOrEqual(0.0055);
         },
       ),

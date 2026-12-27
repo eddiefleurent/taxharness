@@ -18,6 +18,7 @@ import {
   taxableAfter,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { otherStatesRefundCents, stateRefundSubtraction } from "../own-state-refund.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 import { gaItemizerCreditEligibility } from "./ga-itemizer-credit.js";
@@ -243,9 +244,10 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
     const ssCents = federal.socialSecurityTaxableCents ?? 0;
     const ptetExclusionCents = ptetExclusionForStateCents(input, "GA", math);
     const muni = stateMuniInterestSummary(input, "GA", math);
+    const refund = stateRefundSubtraction(otherStatesRefundCents(input, federal, "GA", math));
     const gaAgiCents = taxableAfter(
       sumSafeCents([federal.agiCents, muni.outOfStateMuniInterestCents]),
-      sumSafeCents([treasuryCents, ssCents, ptetExclusionCents]),
+      sumSafeCents([treasuryCents, refund.cents, ssCents, ptetExclusionCents]),
     );
     const usingItemized = gaItemizes(input, federal.usedItemizedDeduction === true, federal.scheduleA);
     const deductionCents = usingItemized
@@ -272,7 +274,7 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
           ])
         : 0;
     const totalDedExempCents = sumSafeCents([deductionCents, exemptionCents, retirementExclusionCents, tipsOvertimeExclusionCents]);
-    const subtraction = math.line(sumSafeCents([treasuryCents, ssCents, ptetExclusionCents, totalDedExempCents]));
+    const subtraction = math.line(sumSafeCents([treasuryCents, refund.cents, ssCents, ptetExclusionCents, totalDedExempCents]));
     const taxableIncomeCents = taxableAfter(sumSafeCents([federal.agiCents, muni.outOfStateMuniInterestCents]), subtraction);
     const { totalTaxCents: grossTaxCents, rateLabel } = computeGaTaxCents(
       taxableIncomeCents,
@@ -318,6 +320,7 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
           ? [["MUNI-ADD", "Georgia taxable out-of-state municipal bond interest", muni.outOfStateMuniInterestCents] as const]
           : []),
         ...(ptetExclusionCents > 0 ? [["PTET-EXCL", "Georgia PTET pass-through income exclusion", ptetExclusionCents] as const] : []),
+        ...refund.rows,
         ["2", "Georgia deductions and U.S. obligation subtraction", subtraction],
         ["3", "Georgia taxable income", taxableIncomeCents],
         ["4", rateLabel, totalTaxCents],

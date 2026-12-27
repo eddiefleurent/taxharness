@@ -2,6 +2,20 @@ import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { proratedDeductionApportionment, ratioOfTaxApportionment } from "../../src/tax/states/part-year-methods.ts";
 
 const { rows } = await Bun.stdin.json();
+
+const printedAdditions = { MO: "PTET-ADD 5000, MUNI-ADD 7000", OK: "PTET-ADD 5000, MUNI-ADD 7000", ME: "", KS: "" };
+for (const [code, expected] of Object.entries(printedAdditions)) {
+  const lines = [["1", 90_000], ["PTET-ADD", 5_000], ["MUNI-ADD", 7_000], ["REFUND-SUB", 2_000]];
+  const resident = {
+    state: { code, taxableIncomeCents: 100_000, totalTaxCents: 4_000, lines: lines.map(([line, amountCents]) => ({ line, label: line, amountCents })), warnings: [] },
+    nc: null,
+  };
+  const app = ratioOfTaxApportionment(code, "Part-year form", resident, 100_000, makeLineMath("cents"));
+  const out = app.calculate({ state: code, residency: "nonresident", stateSourceIncomeCents: 40_000 }, { num: 2n, den: 5n });
+  const known = new Set(lines.slice(1).map(([line]) => line));
+  const carried = out.lines.filter((row) => known.has(row.line)).map((row) => `${row.line} ${row.amountCents}`).join(", ");
+  if (carried !== expected) throw new Error(`Part-year additions for ${code}: got "${carried}", expected "${expected}"`);
+}
 let checked = 0;
 
 for (const { vector, expected } of rows) {
@@ -43,6 +57,7 @@ for (const { vector, expected } of rows) {
       absorbedRefundableCreditsCents: out.absorbedRefundableCreditsCents ?? 0,
       refundableCreditsCents: out.refundableCreditsCents ?? 0,
       outOfStateLossWarning: out.warnings.some((w) => w.code === "STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW") ? 1 : 0,
+      worldwideLineCents: out.lines.find((row) => row.line === "Worldwide")?.amountCents,
       newbornLineCents: out.lines.find((row) => row.line === "4n")?.amountCents ?? 0,
     };
     for (const [key, value] of Object.entries(expected)) {

@@ -18,9 +18,11 @@ import {
   seniorCount,
   splitRefundableCredits,
   stateItemizedDeductionCents,
+  stateLines,
   taxableAfter,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
@@ -97,18 +99,19 @@ function ksModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
   const ssCents = input.taxYear >= 2024 || federal.agiCents <= d(75_000) ? (federal.socialSecurityTaxableCents ?? 0) : 0;
   const ptetAddbackCents = ptetAddbackForStateCents(input, "KS", math);
   const muni = stateMuniInterestSummary(input, "KS", math);
+  const refund = everyStateRefundSubtraction(federal, math);
   const ksAgiCents = taxableAfter(
     sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
-    sumSafeCents([treasuryCents, ssCents]),
+    sumSafeCents([treasuryCents, ssCents, refund.cents]),
   );
-  return { treasuryCents, ssCents, ptetAddbackCents, muni, ksAgiCents };
+  return { treasuryCents, ssCents, refund, ptetAddbackCents, muni, ksAgiCents };
 }
 
 const KS_RESIDENT_MODULE: StateModule<"KS"> = {
   code: "KS",
   calculate: (input, federal, math) => {
     const ksStatus = isQss(input) ? "hoh" : input.filingStatus;
-    const { treasuryCents, ssCents, ptetAddbackCents, muni, ksAgiCents } = ksModifiedAgiComponents(input, federal, math);
+    const { treasuryCents, ssCents, refund, ptetAddbackCents, muni, ksAgiCents } = ksModifiedAgiComponents(input, federal, math);
     const blindCount = (input.primaryBlind === true ? 1 : 0) + (isJointSpouseReturn(input) && input.spouseBlind === true ? 1 : 0);
     const standardDeductionCents = sumSafeCents([
       STANDARD_DEDUCTION_CENTS[input.taxYear][ksStatus],
@@ -129,7 +132,7 @@ const KS_RESIDENT_MODULE: StateModule<"KS"> = {
     const newbornCents = newbornExemptionCents(input);
     const taxableIncomeCents = taxableAfter(
       sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
-      sumSafeCents([treasuryCents, ssCents, deductionCents, exemptionCents]),
+      sumSafeCents([treasuryCents, ssCents, refund.cents, deductionCents, exemptionCents]),
     );
     const brackets = ksStatus === "mfj" ? scaledBrackets(BRACKETS[input.taxYear], 2, 1) : BRACKETS[input.taxYear];
     const grossTaxCents = computeBracketTaxCents(taxableIncomeCents, brackets, "perBracket");
@@ -175,6 +178,7 @@ const KS_RESIDENT_MODULE: StateModule<"KS"> = {
           : []),
         { line: "2", label: "US Treasury interest/dividends subtraction", amountCents: treasuryCents },
         { line: "2s", label: "Social Security subtraction", amountCents: ssCents },
+        ...stateLines(refund.rows),
         { line: "3", label: usedItemized ? "Kansas itemized deductions" : "Kansas standard deduction", amountCents: deductionCents },
         ...(newbornCents > 0
           ? [

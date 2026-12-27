@@ -63,15 +63,15 @@ export function mapInIt40Fields(input: TaxReturnInputDraft, s: StateReturnResult
     ptetCreditTotalCentsOf(s),
   ]);
   const totalCredits14 = sumSafeCents([credits12, ostcCents]);
-  const renterDeduction = line("Sch 2 1");
-  const afterDeductions = Math.max(0, sumSafeCents([totalIncome, -renterDeduction]));
-  const exemptions6 = Math.max(0, sumSafeCents([line("2"), -renterDeduction]));
+  const schedule2Deductions = sumSafeCents([line("Sch 2 1"), line("REFUND-SUB")]);
+  const afterDeductions = Math.max(0, sumSafeCents([totalIncome, -schedule2Deductions]));
+  const exemptions6 = Math.max(0, sumSafeCents([line("2"), -schedule2Deductions]));
   return {
     text: pairsToText([
       [F.federalAgi, r.federal.agiCents],
       [F.additions, ptetAddback],
       [F.totalIncome, totalIncome],
-      ...(renterDeduction > 0 ? ([[F.deductions, renterDeduction]] as const) : []),
+      ...(schedule2Deductions > 0 ? ([[F.deductions, schedule2Deductions]] as const) : []),
       [F.afterDeductions, afterDeductions],
       [F.exemptions, exemptions6],
       [F.taxableIncome, s.taxableIncomeCents],

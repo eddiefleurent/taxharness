@@ -3,9 +3,15 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { MO_MO1040_FIELDS, mapMoMo1040Fields } from "./mo-field-map.js";
-import { iaPyNrLines, ksPyNrDeductionLines, moPyNrIntermediateLines, resolvePynrSourceIncomeRatio } from "./pynr-midwest-south-lines.js";
-import { stateLineCents, wholeDollarDigits as w } from "./state-field-map-kit.js";
+import { MO_MO1040_FIELDS, mapMoMo1040Fields, moFederalTaxPercent } from "./mo-field-map.js";
+import {
+  iaPyNrLines,
+  ksPyNrDeductionLines,
+  moPyNrIntermediateLines,
+  pynrAllSourcesIncomeCents,
+  resolvePynrSourceIncomeRatio,
+} from "./pynr-midwest-south-lines.js";
+import { stateAdditionsCentsOf, stateLineCents, wholeDollarDigits as w } from "./state-field-map-kit.js";
 import { IA_1040_FIELDS, KS_K40_FIELDS, mapIa1040Fields, mapKsK40Fields } from "./ut-ia-ks-field-maps.js";
 
 export const MO_NRI_FIELDS = {
@@ -70,6 +76,7 @@ export function mapMoMo1040FieldsPyNr(
   const base = mapMoMo1040Fields(input, s, r);
   const F = MO_MO1040_FIELDS;
   const { fullTaxable, pensionSsExemption, totalDeductions, subtotal } = moPyNrIntermediateLines(input, s, r);
+  const moAgi = pynrAllSourcesIncomeCents(s, r);
   const fullTax = stateLineCents(s, "Full") ?? s.totalTaxCents;
   const ratio = resolvePynrSourceIncomeRatio(s, r, residency);
   const pct = String(Math.round(ratio * 100));
@@ -81,6 +88,10 @@ export function mapMoMo1040FieldsPyNr(
     ...base,
     text: {
       ...base.text,
+      [F.subtractionsY]: w(Math.max(0, sumSafeCents([r.federal.agiCents, stateAdditionsCentsOf(s), -moAgi]))),
+      [F.moAgiY]: w(moAgi),
+      [F.moAgiTotal]: w(moAgi),
+      [F.fedTaxPct]: moFederalTaxPercent(moAgi),
       [F.pensionSsExemption]: w(pensionSsExemption),
       [F.totalDeductions]: w(totalDeductions),
       [F.subtotal]: w(subtotal),
@@ -117,7 +128,7 @@ export function mapMoNriFields(
   return {
     text: {
       [F.moIncomeY]: w(moSource),
-      [F.totalAgiY]: w(r.federal.agiCents),
+      [F.totalAgiY]: w(pynrAllSourcesIncomeCents(s, r)),
       [F.moPercentY]: pct,
       ...(isPartYear && residency?.startDate ? { [F.dateFrom]: formatMmDdYy(residency.startDate) } : {}),
       ...(isPartYear && residency?.endDate ? { [F.dateTo]: formatMmDdYy(residency.endDate) } : {}),
@@ -228,6 +239,8 @@ export function mapKsK40FieldsPyNr(
   const F = KS_K40_FIELDS;
   const isPartYear = residency?.residency === "part_year";
   const { fullTaxable, deduction, exemption, totalDeductions } = ksPyNrDeductionLines(input, s, r);
+  const ksAgi = pynrAllSourcesIncomeCents(s, r);
+  const modifications = sumSafeCents([ksAgi, -r.federal.agiCents]);
   const fullTax = stateLineCents(s, "Full") ?? s.totalTaxCents;
   const ratio = resolvePynrSourceIncomeRatio(s, r, residency);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
@@ -236,6 +249,8 @@ export function mapKsK40FieldsPyNr(
     ...base,
     text: {
       ...base.text,
+      [F.modifications]: w(modifications),
+      [F.ksAgi]: w(ksAgi),
       [F.deduction]: w(deduction),
       [F.exemptionAllowance]: w(exemption),
       [F.totalDeductions]: w(totalDeductions),
@@ -261,6 +276,7 @@ export function mapKsK40FieldsPyNr(
     checkboxes: {
       ...base.checkboxes,
       [F.residentCheckbox]: false,
+      "2 if a negative check this field": modifications < 0,
       "residency status - nonresident": !isPartYear,
       "residency status - part-year resident": isPartYear,
     },
@@ -283,7 +299,7 @@ export function mapKsSPartBFields(
       [F.b12TotalKsIncome]: w(ksSource),
       [F.b19KsAfterAdj]: w(ksSource),
       [F.b21ModifiedKsIncome]: w(ksSource),
-      [F.b22KsAgi]: w(r.federal.agiCents),
+      [F.b22KsAgi]: w(pynrAllSourcesIncomeCents(s, r)),
       [F.b23AllocationPct]: (ratio * 100).toFixed(4),
     },
     checkboxes: {},

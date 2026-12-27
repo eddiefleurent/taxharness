@@ -52,6 +52,8 @@ export function outOfStateLossWarning(code: FilingStateCode): EngineWarning {
   };
 }
 
+const ADDITION_LINES: ReadonlySet<string> = new Set(["PTET-ADD", "MUNI-ADD"]);
+
 export function ratioOfTaxApportionment(
   code: FilingStateCode,
   formName: string,
@@ -118,6 +120,10 @@ export function ratioOfTaxApportionment(
           ...(code === "KS"
             ? state.lines.filter((row) => row.line === "4n").map((row) => [row.line, row.label, row.amountCents] as const)
             : []),
+          ...(code === "MO" || code === "OK"
+            ? state.lines.filter((row) => ADDITION_LINES.has(row.line)).map((row) => [row.line, row.label, row.amountCents] as const)
+            : []),
+          ["Worldwide", `${code} income from all sources`, worldwideIncomeCents],
           ["Full", `${code} tax as if a full-year resident`, state.totalTaxCents],
           [
             "Ratio",

@@ -13,9 +13,11 @@ import {
   seniorCount,
   splitRefundableCredits,
   stateItemizedDeductionCents,
+  stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { filerCount, stateAgiCents, steppedCents, treasuryInterestCents } from "../northeast-helpers.js";
+import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { ratioOfTaxApportionment } from "../part-year-methods.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 
@@ -310,6 +312,7 @@ function calculateMe(
       ...(ssSubtractionCents > 0 ? [{ line: "1s", label: "Social Security benefits subtraction", amountCents: ssSubtractionCents }] : []),
       ...(pensionDeductionCents > 0 ? [{ line: "1p", label: "Pension income deduction", amountCents: pensionDeductionCents }] : []),
       { line: "1t", label: "U.S. Treasury interest subtraction", amountCents: treasuryInterestCents(federal, math) },
+      ...stateLines(everyStateRefundSubtraction(federal, math).rows),
       { line: "2", label: "Maine standard deduction", amountCents: deductionCents },
       { line: "3", label: "Maine personal exemption", amountCents: exemptionCents },
       { line: "4", label: "Maine taxable income", amountCents: taxableCents },
@@ -333,9 +336,16 @@ export const ME_STATE_MODULE: StateModule<"ME"> = {
     const ssSubtractionCents = math.line(federal.socialSecurityTaxableCents ?? 0);
     const pensionDeductionCents = mePensionDeductionCents(input, federal, math);
     const muni = stateMuniInterestSummary(input, "ME", math);
+    const refundCents = everyStateRefundSubtraction(federal, math).cents;
     const worldwideIncomeCents = Math.max(
       0,
-      sumSafeCents([stateAgiCents(federal, math), muni.outOfStateMuniInterestCents, -ssSubtractionCents, -pensionDeductionCents]),
+      sumSafeCents([
+        stateAgiCents(federal, math),
+        muni.outOfStateMuniInterestCents,
+        -ssSubtractionCents,
+        -pensionDeductionCents,
+        -refundCents,
+      ]),
     );
     const resident = calculateMe(
       input,

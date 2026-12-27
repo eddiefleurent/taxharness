@@ -252,7 +252,13 @@ export function mapKy740Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const ptetApplied = ptetCreditAppliedCentsOf(s);
   const ptetTotal = ptetCreditTotalCentsOf(s);
   const prePtetTax = sumSafeCents([s.totalTaxCents, ptetApplied]);
-  const scheduleM = sumSafeCents([treasury, r.federal.socialSecurityTaxableCents ?? 0, pensionFor("primary"), pensionFor("spouse")]);
+  const scheduleM = sumSafeCents([
+    treasury,
+    lineOf(s, "REFUND-SUB"),
+    r.federal.socialSecurityTaxableCents ?? 0,
+    pensionFor("primary"),
+    pensionFor("spouse"),
+  ]);
   const grossTax = computeFlatTaxCents(s.taxableIncomeCents, KY_RATES[input.taxYear ?? 2025] ?? 40_000, r.federal.roundingMode);
   const creditsTotal = Math.max(0, sumSafeCents([grossTax, -prePtetTax]));
   const seniorCount = (isPrimaryAtLeastAge(input, 65) ? 1 : 0) + (joint && isSpouseAtLeastAge(input, 65) ? 1 : 0);
@@ -324,7 +330,7 @@ export function mapKy740Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   }
   if (scheduleM > 0) {
     mapped.warnings.push(
-      `KY_SCHEDULE_M_BUNDLED: Kentucky subtractions of $${w(scheduleM)} (U.S. obligations, Social Security, and pension exclusion) are entered as a single Schedule M total on Line 8 of this PDF export; attach Schedule M before filing.`,
+      `KY_SCHEDULE_M_BUNDLED: Kentucky subtractions of $${w(scheduleM)} (U.S. obligations, state tax refund, Social Security, and pension exclusion) are entered as a single Schedule M total on Line 8 of this PDF export; attach Schedule M before filing.`,
     );
   }
   mapped.checkboxes = ky740Checkboxes(input);

@@ -8,6 +8,7 @@ import {
   apportionmentRatioOf,
   isoDateToMmDdYy,
   otherStateCreditCentsOf,
+  stateAdditionsCentsOf,
   stateLineCents,
   statePaymentsTotal,
   wholeDollarDigits,
@@ -128,10 +129,12 @@ export function mapId43Fields(
   const fedAgi = r.federal.agiCents;
   const ratio = apportionmentRatioOf(s, residency);
   const ratioBps = Math.round(ratio * 10_000);
+  const adjustedIncome = lineOf(s, "31A");
+  const additions = stateAdditionsCentsOf(s);
   const idahoAgi =
     residency?.apportionmentRatio === undefined && residency?.stateSourceIncomeCents !== undefined
       ? Math.max(0, residency.stateSourceIncomeCents)
-      : mulRateHalfUp(Math.max(0, fedAgi), ratioBps, 10_000);
+      : mulRateHalfUp(Math.max(0, adjustedIncome), ratioBps, 10_000);
   const taxable = s.taxableIncomeCents;
   const proratedDed = Math.max(0, sumSafeCents([idahoAgi, -taxable]));
   const fullDed = ratioBps > 0 ? Math.round((proratedDed * 10_000) / ratioBps) : proratedDed;
@@ -162,11 +165,11 @@ export function mapId43Fields(
       [F.idahoAgi27, idahoAgi],
       [F.fedAgi28A, fedAgi],
       [F.idahoAgi28B, idahoAgi],
-      [F.additions29A, 0],
+      [F.additions29A, additions],
       [F.additions29B, 0],
-      [F.subtractions30A, 0],
+      [F.subtractions30A, Math.max(0, sumSafeCents([fedAgi, additions, -adjustedIncome]))],
       [F.subtractions30B, 0],
-      [F.adjustedIncome31A, fedAgi],
+      [F.adjustedIncome31A, adjustedIncome],
       [F.adjustedIncome31B, idahoAgi],
       [F.standardDeduction36, fullDed],
       [F.largerDeduction37, fullDed],
@@ -192,7 +195,7 @@ export function mapId43Fields(
       [F.refund76, s.refundCents],
       [F.applyNextYear76, 0],
     ]),
-    [F.idahoPct38]: pct2(idahoAgi, fedAgi),
+    [F.idahoPct38]: pct2(idahoAgi, adjustedIncome),
     [F.householdYou]: String(you),
     [F.householdSpouse]: String(sp),
     [F.householdDependents]: String(deps),

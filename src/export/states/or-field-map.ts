@@ -79,11 +79,15 @@ export function mapOr40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   const ptetTotal = ptetCreditTotalCentsOf(s);
   const incomeAfterAdditions = sumSafeCents([r.federal.agiCents, additions]);
   const treasuryInput = treasuryObligationCentsOf(input);
+  const refund = lineOf(s, "REFUND-SUB");
   const incomeAfterSubtractions =
     s.taxableIncomeCents === 0
-      ? Math.max(0, sumSafeCents([incomeAfterAdditions, -ssTaxable, -fedTaxSubtraction, -treasuryInput]))
+      ? Math.max(0, sumSafeCents([incomeAfterAdditions, -ssTaxable, -fedTaxSubtraction, -refund, -treasuryInput]))
       : sumSafeCents([s.taxableIncomeCents, deductionUsed]);
-  const treasurySubtraction = Math.max(0, sumSafeCents([incomeAfterAdditions, -ssTaxable, -fedTaxSubtraction, -incomeAfterSubtractions]));
+  const treasurySubtraction = Math.max(
+    0,
+    sumSafeCents([incomeAfterAdditions, -ssTaxable, -fedTaxSubtraction, -refund, -incomeAfterSubtractions]),
+  );
   const grossTax = lineOf(s, "20");
   const exemptionCredit = lineOf(s, "25");
   const ostcCents = otherStateCreditCentsOf(s);
@@ -116,9 +120,9 @@ export function mapOr40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
       [F.incomeAfterAdditions, w(incomeAfterAdditions)],
       [F.federalTaxSubtraction, w(fedTaxSubtraction)],
       [F.socialSecurity, w(ssTaxable)],
-      [F.orRefundSubtraction, "0"],
+      [F.orRefundSubtraction, w(refund)],
       [F.otherSubtractionsAsc, w(treasurySubtraction)],
-      [F.totalSubtractions, w(sumSafeCents([fedTaxSubtraction, ssTaxable, treasurySubtraction]))],
+      [F.totalSubtractions, w(sumSafeCents([fedTaxSubtraction, ssTaxable, refund, treasurySubtraction]))],
       [F.incomeAfterSubtractions, w(incomeAfterSubtractions)],
       [F.itemizedDeduction, w(itemizedPresent ? deductionUsed : 0)],
       [F.standardDeduction, w(itemizedPresent ? 0 : deductionUsed)],
