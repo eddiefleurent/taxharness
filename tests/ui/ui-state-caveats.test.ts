@@ -67,7 +67,7 @@ function renderState(state: StateCode, taxYear: TaxYear, filingStatus: FilingSta
 }
 
 describe("state estimate caveats", () => {
-  it.each(["AR", "CA", "ID", "MD", "NY", "OR"] as const)(
+  it.each(["AR", "CA", "ID", "MD", "OR"] as const)(
     "shows %s registry-derived provisional 2026 notices in setup before calculation and in results only for 2026",
     (state) => {
       const expectedEntries = unconfirmedProvisionalParamsFor(state, 2026);
@@ -92,10 +92,13 @@ describe("state estimate caveats", () => {
     },
   );
 
-  it("emits no provisional 2026 caveat for DC now that its standard deduction is confirmed", () => {
-    expect(unconfirmedProvisionalParamsFor("DC", 2026)).toEqual([]);
-    const current = renderState("DC", 2026);
-    const message = PROVISIONAL_2026_PARAMS.DC_STANDARD_DEDUCTION_2026_ESTIMATE.message;
+  it.each([
+    ["DC", "DC_STANDARD_DEDUCTION_2026_ESTIMATE"],
+    ["NY", "NY_IT214_2026_ESTIMATE"],
+  ] as const)("emits no provisional 2026 caveat for %s now that its only entry is confirmed", (state, code) => {
+    expect(unconfirmedProvisionalParamsFor(state, 2026)).toEqual([]);
+    const current = renderState(state, 2026);
+    const { message } = PROVISIONAL_2026_PARAMS[code];
     expect(current.selector).not.toContain(message);
     expect(current.summary).not.toContain(message);
   });
