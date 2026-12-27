@@ -100,6 +100,16 @@ describe("DR 0104PN line 34 and DR 0104CR line 31: percentages carry four decima
     expect(line(row, "PN 36")).toBe(halfUp(line(row, "PN 35") * 0.333333));
   });
 
+  it("charges the same tax when $100,000 over $80,000 is entered as a ratio of 1.25", () => {
+    const taxFor = (share: { apportionmentRatio: number } | { stateSourceIncomeCents: number }) =>
+      line(
+        calculateReturn(draft(2025, 80_000, { partYearStates: [{ state: "CO", residency: "nonresident", ...share }] })).stateReturns?.[0],
+        "PN 36",
+      );
+    expect(taxFor({ apportionmentRatio: 1.25 })).toBeGreaterThan(0);
+    expect(taxFor({ apportionmentRatio: 1.25 })).toBe(taxFor({ stateSourceIncomeCents: cents(100_000) }));
+  });
+
   it("rounds to a millionth, keeps the refund out of both sides, and may exceed 100%", () => {
     runProperty({
       name: "CO_DR0104PN_LINE_34",

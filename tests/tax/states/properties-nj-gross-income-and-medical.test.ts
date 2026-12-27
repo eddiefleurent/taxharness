@@ -207,6 +207,11 @@ describe("NJ-1040NR line 41: line 29B divided by line 29A, which may exceed 100%
     expect(line(row, "42")).toBe(Math.floor(line(row, "40") * 1.25 + 0.5));
   });
 
+  it("accepts the 125% entered as a ratio and charges the same tax", () => {
+    const byRatio = nj(2025, 40_000, { partYearStates: [{ state: "NJ", residency: "nonresident", apportionmentRatio: 1.25 }] });
+    expect(line(byRatio.stateReturns?.[0], "42")).toBe(line(nj(2025, 40_000, nonresident(50_000)).stateReturns?.[0], "42"));
+  });
+
   it("rounds the percentage to four places for any income mix", () => {
     runProperty({
       name: "NJ_1040NR_LINE_41",
