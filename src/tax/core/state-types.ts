@@ -149,6 +149,13 @@ export interface StateFederalContext {
   combinedCapitalGainLossCents: number;
   allowableCapitalGainLossCents?: number;
   qsbsExcludedGainCents?: number;
+  section1045DeferredGainCents?: number;
+  opportunityFundDeferredGainCents?: number;
+  opportunityFundInclusionGainCents?: number;
+  taxableStateTaxRefundCents?: number;
+  netOperatingLossDeductionCents?: number;
+  section911ExclusionCents?: number;
+  foreignHousingDeductionCents?: number;
   homeSaleExcludedGainCents?: number;
   scheduleEOrdinaryIncomeCents?: number;
   earnedIncomeCreditCents: number;

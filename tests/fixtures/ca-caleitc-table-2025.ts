@@ -1,4 +1,4 @@
-const CA_CALEITC_TABLE_2025: readonly (readonly number[])[] = [
+export const FTB_3514_TABLE_2025: readonly (readonly number[])[] = [
   [
     2, 5, 8, 11, 15, 18, 21, 24, 28, 31, 34, 37, 41, 44, 47, 50, 54, 57, 60, 63, 67, 70, 73, 76, 80, 83, 86, 89, 93, 96, 99, 102, 106, 109,
     112, 115, 119, 122, 125, 128, 132, 135, 138, 141, 145, 148, 151, 154, 158, 161, 164, 167, 171, 174, 177, 180, 184, 187, 190, 193, 197,
@@ -110,26 +110,3 @@ const CA_CALEITC_TABLE_2025: readonly (readonly number[])[] = [
     28, 26, 24, 22, 20, 17, 15, 13, 11, 9, 7, 5, 3, 1,
   ],
 ];
-
-const CA_CALEITC_MAX_LOOKUP_DOLLARS_2025 = 32_900;
-const CA_CALEITC_AGI_THRESHOLD_DOLLARS_2025 = [4_661, 6_998, 9_823, 9_823] as const;
-
-function wholeDollars(cents: number): number {
-  return Math.floor((cents + 50) / 100);
-}
-
-function lookupCents(dollars: number, column: readonly number[]): number {
-  if (dollars <= 0 || dollars > CA_CALEITC_MAX_LOOKUP_DOLLARS_2025) return 0;
-  return (column[Math.ceil(dollars / 50) - 1] ?? 0) * 100;
-}
-
-export function calEitcFromTable2025Cents(earnedIncomeCents: number, agiCents: number, dependents: number): number {
-  const idx = Math.min(3, Math.max(0, dependents));
-  const column = CA_CALEITC_TABLE_2025[idx] ?? [];
-  const earnedDollars = wholeDollars(earnedIncomeCents);
-  const agiDollars = wholeDollars(agiCents);
-  const earnedCredit = lookupCents(earnedDollars, column);
-  if (earnedCredit <= 0 || agiDollars === earnedDollars || agiDollars < (CA_CALEITC_AGI_THRESHOLD_DOLLARS_2025[idx] ?? 0))
-    return earnedCredit;
-  return Math.min(earnedCredit, lookupCents(agiDollars, column));
-}

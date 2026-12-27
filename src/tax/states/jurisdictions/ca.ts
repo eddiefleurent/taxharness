@@ -1,11 +1,4 @@
-import {
-  calculateEducatorExpenses,
-  calculateHsaDeduction,
-  computeForm2441RatePercent,
-  d,
-  sumW2Box12CodeByOwner,
-  taxParamsFor,
-} from "../../core/index.js";
+import { calculateEducatorExpenses, calculateHsaDeduction, d, sumW2Box12CodeByOwner, taxParamsFor } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
 import { roundRatioToFourDecimals } from "../apportionment-ratio.js";
 import {
@@ -20,13 +13,14 @@ import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import { stateFederalObligationSummary } from "../treasury-dividends.js";
 import type { StateModule } from "../types.js";
+import { caFederalDifferences } from "./ca-adjustments.js";
 import { applyCaExemptionAndSectionACredits, calculateCaAmt, caPriorYearAmtCreditWarnings } from "./ca-amt.js";
 import { californiaDeduction, caTableMidpointCents } from "./ca-deductions.js";
+import { caChildCareCreditCents, caNonresidentCareEarnedIncomeCents } from "./ca-dependent-care.js";
 import { caExemptionBreakdown } from "./ca-exemptions.js";
 import {
   ca540NrWarnings,
   caCalEitcYctc2026Warnings,
-  caCdccMultiplierPercent,
   calculateCalEitcCents,
   calculateCaYctcCents,
   caScheduleCNetProfitCents,
@@ -37,7 +31,7 @@ import {
   caQualifyingChildrenUnder6Count,
   caSourcedEarnedIncomeCents,
 } from "./ca-nr-credits.js";
-import { CA_MFS_DISALLOWED, CA_PHASEOUT_STEP_DOLLARS, CA_SCHEDULE, CA_YEARS } from "./ca-parameters.js";
+import { CA_PHASEOUT_STEP_DOLLARS, CA_SCHEDULE, CA_YEARS } from "./ca-parameters.js";
 import { applyCaUseTaxSettlement } from "./ca-payments.js";
 
 const CA_RATES = [10_000, 20_000, 40_000, 60_000, 80_000, 93_000, 103_000, 113_000, 123_000];
@@ -67,8 +61,10 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
       : 0;
     const educatorAddbackCents = calculateEducatorExpenses(input.educatorExpenses, fedParams, math)?.deductionCents ?? 0;
     const ssSubtractionCents = federal.socialSecurityTaxableCents ?? 0;
+    const differences = caFederalDifferences(input.filingStatus, federal);
     const caSubtractionsCents = sumSafeCents([
       treasury.treasuryCents,
+      differences.stateRefundCents,
       ssSubtractionCents,
       math.line(federal.unemploymentCompensationCents ?? 0),
       hsaTaxableDistributionCents,
@@ -79,6 +75,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
     const caAdditionsCents = sumSafeCents([
       hsaAddbackCents,
       educatorAddbackCents,
+      differences.additionsCents,
       math.line(input.caScheduleCaAdditionsCents),
       ptetAddbackCents,
       muni.outOfStateMuniInterestCents,
@@ -142,20 +139,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
     const personalCreditCents = d(Math.max(0, year.personalCredit - reduction) * personalAndSeniorExemptions);
     const dependentCreditCents = d(Math.max(0, year.dependentCredit - reduction) * dependents);
     const allowedCreditCents = sumSafeCents([personalCreditCents, dependentCreditCents]);
-    const cdccPct = caCdccMultiplierPercent(federal.agiCents);
-    const fedCdccRawCents = federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0;
-    const form2441Rate = federal.form2441CreditRatePercent ?? 0;
-    const fedCdccBaseCents =
-      input.taxYear >= 2026 && fedCdccRawCents > 0 && form2441Rate > 0
-        ? math.applyRationalRate(
-            fedCdccRawCents,
-            BigInt(
-              computeForm2441RatePercent(federal.agiCents, taxParamsFor(2025, input.filingStatus).federal.form2441[input.filingStatus]),
-            ),
-            BigInt(form2441Rate),
-          )
-        : fedCdccRawCents;
-    const caCdccCents = math.applyRationalRate(fedCdccBaseCents, cdccPct, 100n);
+    const caCdccCents = caChildCareCreditCents(input, federal, math);
     const caCredits = applyCaExemptionAndSectionACredits(bracketTaxCents, allowedCreditCents, tentativeMinimumTaxCents, caCdccCents);
     const surtaxCents = applyMillionths(Math.max(0, taxableIncomeCents - d(1_000_000)), 10_000, math);
     const taxAfterNonrefundableCents = sumSafeCents([
@@ -189,7 +173,8 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
       (children > 0 ||
         input.primaryAge === undefined ||
         Math.max(input.primaryAge, fedParams.includesSpouseWages ? (input.spouseAge ?? 0) : 0) >= 18) &&
-      !CA_MFS_DISALLOWED[input.filingStatus] &&
+      !differences.claimsSection911 &&
+      (input.filingStatus !== "mfs" || (input.earnedIncomeCredit?.mfsSeparatedSpouseException === true && children > 0)) &&
       investmentIncomeCents <= d(year.calEitcInvestmentLimit);
     const calEitcCents = calEitcEligible
       ? calculateCalEitcCents(earnedIncomeCents, federal.agiCents, children, year, math.applyRationalRate)
@@ -219,6 +204,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
       refundLine: "115",
       amountOwedLine: "114",
       warnings: [
+        ...differences.warnings,
         ...caPriorYearAmtCreditWarnings(input),
         ...muni.muniInterestWarnings,
         ...treasury.warnings,
@@ -234,6 +220,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
             ? [["Sch CA 2b", "Out-of-state municipal bond interest", muni.outOfStateMuniInterestCents] as const]
             : []),
           ...(ptetAddbackCents > 0 ? [["PTET-ADD", "California PTET federal deduction add-back", ptetAddbackCents] as const] : []),
+          ...differences.lines,
           ["16", "California additions to federal AGI", caAdditionsCents],
           ...(hsaAddbackCents > 0 ? [["16a", "California HSA deduction add-back", hsaAddbackCents] as const] : []),
           ...(educatorAddbackCents > 0 ? [["16b", "California educator expense add-back", educatorAddbackCents] as const] : []),
@@ -281,7 +268,12 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
               ? roundRatioToFourDecimals({ num: BigInt(caTaxableCents), den: BigInt(taxableIncomeCents) })
               : { num: 0n, den: 1n };
           const exemptionCreditCents = math.applyRationalRate(allowedCreditCents, exemptionRatio.num, exemptionRatio.den);
-          const apportionedCaCdccCents = math.applyRationalRate(caCdccCents, exemptionRatio.num, exemptionRatio.den);
+          const nrCaCdccCents = caChildCareCreditCents(
+            input,
+            federal,
+            math,
+            caNonresidentCareEarnedIncomeCents(input, federal, fedParams.includesSpouseWages, math, prorate),
+          );
           const creditPercentage = caNrCreditPercentage(
             sumSafeCents([agiCents, -deductionCents]),
             sumSafeCents([sourcedAgiCents, -sourcedDeductionCents]),
@@ -316,12 +308,7 @@ export const CA_STATE_MODULE: StateModule<"CA"> = {
           const apportionedYctcCents = apportionCredit(nrYctcCents);
           const apportionedRefundableCents = sumSafeCents([apportionedCalEitcCents, apportionedYctcCents]);
           const nrTmtCents = math.applyRationalRate(tentativeMinimumTaxCents, exemptionRatio.num, exemptionRatio.den);
-          const nrCredits = applyCaExemptionAndSectionACredits(
-            apportionedBracketCents,
-            exemptionCreditCents,
-            nrTmtCents,
-            apportionedCaCdccCents,
-          );
+          const nrCredits = applyCaExemptionAndSectionACredits(apportionedBracketCents, exemptionCreditCents, nrTmtCents, nrCaCdccCents);
           const regularTaxCents = nrCredits.regularTaxAfterCreditsCents;
           const sourcedSurtaxCents = applyMillionths(Math.max(0, caTaxableCents - d(1_000_000)), 10_000, math);
           const nrAmtCents = math.applyRationalRate(amtCents, exemptionRatio.num, exemptionRatio.den);
