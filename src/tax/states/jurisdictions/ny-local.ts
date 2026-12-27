@@ -1,11 +1,11 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
 import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
-import { sumSafeCents } from "../../core/money.js";
+import { mulRateHalfUp, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
-import { computeProgressiveTaxCents, computeScheduledTaxCents, exemptionCount, taxSchedule } from "../brackets.js";
+import { computeProgressiveTaxCents, computeScheduledTaxCents, taxSchedule } from "../brackets.js";
 import type { PostOstcAdjustmentParams, PostOstcAdjustmentResult, StateFederalContext, StateReturnLine } from "../types.js";
-import { NYC_HOUSEHOLD_FAMILY_BANDS, NYC_HOUSEHOLD_SINGLE_BANDS, nycSchoolPartYearFixedCents } from "./ny-local-tables.js";
+import { nycSchoolPartYearFixedCents } from "./ny-local-tables.js";
 import {
   calculateNyMctmt,
   nyMctmtAllocationEstimateWarning,
@@ -13,9 +13,16 @@ import {
   nyMctmtZoneReviewWarning,
   nyPartYearCityMctmtRatio,
 } from "./ny-mctmt.js";
+import {
+  nycCdccCents,
+  nycEitcCents,
+  nycHouseholdCreditCents,
+  nycSchoolTaxCreditsCents,
+  nycTaxEliminationCreditCents,
+} from "./ny-nyc-credits.js";
+import type { NySchedule } from "./ny-rate-schedule.js";
 import { allocateYonkersIncome } from "./ny-yonkers.js";
 
-type NySchedule = "single" | "mfj" | "hoh";
 const NYC_RATES: readonly number[] = [30_780, 37_620, 38_190, 38_760];
 const NYC_BRACKETS: Record<NySchedule, readonly number[]> = {
   single: [12_000, 25_000, 50_000],
@@ -26,12 +33,6 @@ const NYC_SCHEDULE_BASES_CENTS: Record<NySchedule, readonly number[]> = {
   single: [0, d(369), d(858), d(1_813)],
   mfj: [0, d(665), d(1_545), d(3_264)],
   hoh: [0, d(443), d(1_030), d(2_176)],
-};
-export const NY_HOUSEHOLD_TABLE: Record<FilingStatus, "single" | "family" | "mfs"> = {
-  single: "single",
-  mfj: "family",
-  hoh: "family",
-  mfs: "mfs",
 };
 export const NY_MFS_HOUSEHOLD_WARNING: Partial<Record<FilingStatus, EngineWarning>> = {
   mfs: {
@@ -44,13 +45,6 @@ export const NY_HOUSEHOLD_DEPENDENT_WARNING: EngineWarning = {
   code: "NY_HOUSEHOLD_CREDIT_DEPENDENT_CHECK",
   message: "New York Household Credit requires that you cannot be claimed as a dependent on another person's federal income tax return.",
 };
-const NYC_SCHOOL_FIXED_DOLLARS: Record<FilingStatus, number> = { single: 63, hoh: 63, mfs: 63, mfj: 125 };
-const NYC_SCHOOL_RATE_REDUCTION_PARAMS: Record<NySchedule, { thresholdDollars: number; baseDollars: number }> = {
-  single: { thresholdDollars: 12_000, baseDollars: 21 },
-  mfj: { thresholdDollars: 21_600, baseDollars: 37 },
-  hoh: { thresholdDollars: 14_400, baseDollars: 25 },
-};
-const NYC_EITC_SLOPE_DENOMINATOR = 5_000_000n;
 export function nyTableMidpointCents(taxableIncomeCents: number): number {
   if (taxableIncomeCents <= 0) return 0;
   if (taxableIncomeCents < 1_300) return 650;
@@ -68,110 +62,6 @@ function nycTaxBeforeCreditsCents(taxableIncomeCents: number, schedule: NySchedu
   return math.line(computeScheduledTaxCents(taxableIncomeCents, bands));
 }
 
-function nycHouseholdCreditCents(input: TaxReturnInput, fedAgiCents: number): number {
-  if (input.primaryClaimable === true) return 0;
-  const table = NY_HOUSEHOLD_TABLE[input.filingStatus];
-  if (table === "mfs") return 0;
-  if (table === "single") {
-    for (const [maxDollars, creditDollars] of NYC_HOUSEHOLD_SINGLE_BANDS) {
-      if (fedAgiCents <= d(maxDollars)) return d(creditDollars);
-    }
-    return 0;
-  }
-  const exemptions = Math.max(1, exemptionCount(input));
-  for (const [maxDollars, perPersonDollars] of NYC_HOUSEHOLD_FAMILY_BANDS) {
-    if (fedAgiCents <= d(maxDollars)) return d(exemptions * perPersonDollars);
-  }
-  return 0;
-}
-
-function nycSchoolTaxCreditsCents(
-  input: TaxReturnInput,
-  federal: StateFederalContext,
-  taxableIncomeCents: number,
-  schedule: NySchedule,
-  math: LineMath,
-): { fixedCents: number; rateReductionCents: number } {
-  if (input.primaryClaimable === true) return { fixedCents: 0, rateReductionCents: 0 };
-  const taxableIraCents = federal.taxableIraDistributionsCents ?? 0;
-  const schoolIncomeCents = Math.max(0, sumSafeCents([federal.agiCents, -taxableIraCents]));
-  const fixedCents = schoolIncomeCents <= d(250_000) ? d(NYC_SCHOOL_FIXED_DOLLARS[input.filingStatus]) : 0;
-  if (schoolIncomeCents > d(500_000) || taxableIncomeCents <= 0 || taxableIncomeCents > d(500_000)) {
-    return { fixedCents, rateReductionCents: 0 };
-  }
-  const { thresholdDollars, baseDollars } = NYC_SCHOOL_RATE_REDUCTION_PARAMS[schedule];
-  const thresholdCents = d(thresholdDollars);
-  const rateReductionCents =
-    taxableIncomeCents <= thresholdCents
-      ? math.applyRationalRate(taxableIncomeCents, 1_710n, 1_000_000n)
-      : sumSafeCents([d(baseDollars), math.applyRationalRate(sumSafeCents([taxableIncomeCents, -thresholdCents]), 2_280n, 1_000_000n)]);
-  return { fixedCents, rateReductionCents };
-}
-
-function nycEitcRateNumerator(nyAgiCents: number): bigint {
-  if (nyAgiCents < d(5_000)) return 1_500_000n;
-  if (nyAgiCents < d(7_500)) return 1_500_000n - BigInt(nyAgiCents - d(5_000));
-  if (nyAgiCents < d(15_000)) return 1_250_000n;
-  if (nyAgiCents < d(17_500)) return 1_250_000n - BigInt(nyAgiCents - d(15_000));
-  if (nyAgiCents < d(20_000)) return 1_000_000n;
-  if (nyAgiCents < d(22_500)) return 1_000_000n - BigInt(nyAgiCents - d(20_000));
-  if (nyAgiCents < d(40_000)) return 750_000n;
-  if (nyAgiCents < d(42_500)) return 750_000n - BigInt(nyAgiCents - d(40_000));
-  return 500_000n;
-}
-
-function nycEitcCents(federalEitcCents: number, nyAgiCents: number, math: LineMath): number {
-  if (federalEitcCents <= 0) return 0;
-  return math.applyRationalRate(federalEitcCents, nycEitcRateNumerator(Math.max(0, nyAgiCents)), NYC_EITC_SLOPE_DENOMINATOR);
-}
-
-function dependentAge(input: TaxReturnInput, dep: { age?: number; eicDetails?: { birthYear?: number } }): number | undefined {
-  return dep.age ?? (dep.eicDetails?.birthYear === undefined ? undefined : sumSafeCents([input.taxYear, -dep.eicDetails.birthYear]));
-}
-
-function nycCdccCents(
-  input: TaxReturnInput,
-  federalAgiCents: number,
-  nysCdccCents: number,
-  math: LineMath,
-): { cents: number; warning?: EngineWarning } {
-  if (nysCdccCents <= 0 || federalAgiCents > d(30_000)) return { cents: 0 };
-  const deps = input.federalDependentCredits?.dependents ?? [];
-  const ages = deps.map((dep) => dependentAge(input, dep));
-  const under4Count = ages.filter((age) => age !== undefined && age >= 0 && age < 4).length;
-  if (under4Count === 0) return { cents: 0 };
-  const totalCareCents = input.dependentCareExpensesCents ?? 0;
-  const explicitUnder4Cents = input.nyLocalResidency?.nycUnder4CareExpensesCents;
-  let attributableCdccCents = 0;
-  if (explicitUnder4Cents !== undefined) {
-    if (explicitUnder4Cents <= 0 || totalCareCents <= 0) return { cents: 0 };
-    const capped = Math.min(explicitUnder4Cents, totalCareCents);
-    attributableCdccCents = math.applyRationalRate(nysCdccCents, BigInt(capped), BigInt(totalCareCents));
-  } else {
-    const under13Count = ages.filter((age) => age !== undefined && age >= 0 && age < 13).length;
-    const has4to12 = ages.some((age) => age !== undefined && age >= 4 && age < 13);
-    if (under4Count > 0 && under4Count === under13Count) {
-      attributableCdccCents = nysCdccCents;
-    } else if (has4to12) {
-      return {
-        cents: 0,
-        warning: {
-          code: "NY_NYC_CDCC_UNDER4_EXPENSES_REQUIRED",
-          message:
-            "Enter qualifying child care expenses specifically for children under age 4 to calculate the New York City Child and Dependent Care Credit (Form IT-216).",
-        },
-      };
-    } else {
-      return { cents: 0 };
-    }
-  }
-  if (federalAgiCents <= d(25_000)) {
-    return { cents: math.applyRationalRate(attributableCdccCents, 75n, 100n) };
-  }
-  const remainingCents = sumSafeCents([d(30_000), -federalAgiCents]);
-  return { cents: math.applyRationalRate(attributableCdccCents, 3n * BigInt(remainingCents), 4n * BigInt(d(5_000))) };
-}
-
 interface NyLocalInputs {
   input: TaxReturnInput;
   federal: StateFederalContext;
@@ -183,7 +73,9 @@ interface NyLocalInputs {
   nysEsccCents: number;
   nysCdccCents: number;
   nysEitcCents: number;
+  nysRealPropertyTaxCreditCents: number;
   nysTuitionCreditCents: number;
+  claimsPtetCredit: boolean;
   nycWithholdingCents: number;
   yonkersWithholdingCents: number;
 }
@@ -192,6 +84,7 @@ interface NyLocalResult {
   nycTaxBeforeCreditsCents: number;
   nycHouseholdCreditCents: number;
   netNycTaxCents: number;
+  it203Lines: (readonly [string, string, number])[];
   yonkersTaxCents: number;
   mctmtTaxCents: number;
   totalLocalTaxCents: number;
@@ -219,10 +112,7 @@ export function adjustNyYonkersForOtherStateCredit(params: PostOstcAdjustmentPar
   const yonkersLine = targetLines?.find((row) => row.line === yonkersKey);
   if (!targetLines || !yonkersLine || yonkersLine.amountCents <= 0 || otherStateTaxCreditCents <= 0) return { deltaCents: 0 };
   const amountByLine = (line: string) => state.lines.find((row) => row.line === line)?.amountCents ?? 0;
-  const fullBase = Math.max(
-    0,
-    sumSafeCents([amountByLine("46"), -amountByLine("63"), -amountByLine("64"), -amountByLine("65"), -amountByLine("68")]),
-  );
+  const fullBase = Math.max(0, sumSafeCents([amountByLine("46"), ...["63", "64", "65", "67", "68"].map((line) => -amountByLine(line))]));
   const pyAmount = (line: string) => statutory?.lines.find((row) => row.line === line)?.amountCents ?? 0;
   const partYearBase = Math.max(0, sumSafeCents([pyAmount("44"), -pyAmount("IT-203-ATT-9"), -pyAmount("IT-203-ATT-10")]));
   const pyYonkers =
@@ -244,7 +134,8 @@ export function adjustNyYonkersForOtherStateCredit(params: PostOstcAdjustmentPar
 
 export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
   const { input, federal, math, schedule, nyAgiCents, taxableIncomeCents, nysTaxLine46Cents } = params;
-  const { nysEsccCents, nysCdccCents, nysEitcCents, nysTuitionCreditCents, nycWithholdingCents, yonkersWithholdingCents } = params;
+  const { nysEsccCents, nysCdccCents, nysEitcCents, nysTuitionCreditCents, nysRealPropertyTaxCreditCents } = params;
+  const { nycWithholdingCents, yonkersWithholdingCents } = params;
   const nyEntry = input.partYearStates?.find((entry) => entry.state === "NY");
   const nyFullYearAllowed = !nyEntry || nyEntry.residency === "full_year";
   const nyPartYearAllowed = nyEntry?.residency !== "nonresident";
@@ -265,7 +156,7 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
   const nycHouseholdCreditRaw = nycActive ? nycHouseholdCreditCents(input, federal.agiCents) : 0;
   const nycHouseholdCredit = nycPartYear ? prorateMonths(nycHouseholdCreditRaw, nycMonths) : nycHouseholdCreditRaw;
   const appliedNycHousehold = Math.min(nycTaxBeforeCredits, nycHouseholdCredit);
-  const netNycTaxCents = sumSafeCents([nycTaxBeforeCredits, -appliedNycHousehold]);
+  const nycTaxAfterHousehold = sumSafeCents([nycTaxBeforeCredits, -appliedNycHousehold]);
 
   const schoolRaw = nycActive
     ? nycSchoolTaxCreditsCents(input, federal, nycTaxableIncomeCents, schedule, math)
@@ -279,8 +170,32 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
   const nycEitcRaw = nycActive ? nycEitcCents(federal.earnedIncomeCreditCents ?? 0, nyAgiCents, math) : 0;
   const nycEitc = nycPartYear ? prorateMonths(nycEitcRaw, nycMonths) : nycEitcRaw;
   const nycCdccResult = nycActive ? nycCdccCents(input, federal.agiCents, nysCdccCents, math) : { cents: 0 };
-  const nycCdcc = nycPartYear ? prorateMonths(nycCdccResult.cents, nycMonths) : nycCdccResult.cents;
-  const localRefundableCreditsCents = sumSafeCents([schoolCredits.fixedCents, schoolCredits.rateReductionCents, nycEitc, nycCdcc]);
+  const nycNonrefundableCareCreditCents = nycPartYear ? Math.min(nycCdccResult.cents, nycTaxAfterHousehold) : 0;
+  const nycCareCreditLeftCents = sumSafeCents([nycCdccResult.cents, -nycNonrefundableCareCreditCents]);
+  const nycCdcc = nycPartYear
+    ? math.applyRationalRate(nycCareCreditLeftCents, BigInt(mulRateHalfUp(nycMonths, 10_000, 12)), 10_000n)
+    : nycCareCreditLeftCents;
+  const netNycTaxCents = sumSafeCents([nycTaxAfterHousehold, -nycNonrefundableCareCreditCents]);
+  const nycEliminationCreditCents =
+    nycActive && !params.claimsPtetCredit
+      ? nycTaxEliminationCreditCents(
+          input,
+          federal,
+          {
+            netNycTaxCents: nyEntry?.residency === "part_year" ? nycTaxAfterHousehold : netNycTaxCents,
+            refundableCareCreditCents: nycCdcc,
+            eitcCents: nycEitc,
+          },
+          math,
+        )
+      : 0;
+  const localRefundableCreditsCents = sumSafeCents([
+    schoolCredits.fixedCents,
+    schoolCredits.rateReductionCents,
+    nycEitc,
+    nycCdcc,
+    nycEliminationCreditCents,
+  ]);
 
   const netNysTaxForYonkers = Math.max(
     0,
@@ -290,6 +205,7 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
       -nysCdccCents,
       -nysEitcCents,
       -nysTuitionCreditCents,
+      -nysRealPropertyTaxCreditCents,
       ...(yonkersPartYear ? [-schoolCredits.fixedCents, -schoolCredits.rateReductionCents] : []),
     ]),
   );
@@ -346,8 +262,9 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
           },
           { line: "47a", label: "New York City resident tax before credits", amountCents: nycTaxBeforeCredits },
           ...pos("48", "New York City household credit", nycHouseholdCredit),
-          { line: "49", label: "Subtract line 48 from line 47a", amountCents: netNycTaxCents },
-          { line: "52", label: "New York City tax after credits", amountCents: netNycTaxCents },
+          { line: "49", label: "Subtract line 48 from line 47a", amountCents: nycTaxAfterHousehold },
+          { line: "52", label: "New York City tax after credits", amountCents: nycTaxAfterHousehold },
+          ...pos("53", "New York City nonrefundable child and dependent care credit (Form IT-216)", nycNonrefundableCareCreditCents),
           { line: "54", label: "Net New York City resident tax", amountCents: netNycTaxCents },
         ]
       : []),
@@ -368,12 +285,17 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
     ...pos("69", "New York City school tax credit (fixed amount)", schoolCredits.fixedCents),
     ...pos("69a", "New York City school tax credit (rate reduction amount)", schoolCredits.rateReductionCents),
     ...pos("70", "New York City earned income credit", nycEitc),
+    ...pos("70a", "New York City income tax elimination credit (Form IT-270)", nycEliminationCreditCents),
   ];
 
   return {
     nycTaxBeforeCreditsCents: nycTaxBeforeCredits,
     nycHouseholdCreditCents: nycHouseholdCredit,
     netNycTaxCents,
+    it203Lines: [
+      ["52", "New York City nonrefundable child and dependent care credit (Form IT-216)", nycNonrefundableCareCreditCents] as const,
+      ["60b", "New York City income tax elimination credit (Form IT-270)", nycEliminationCreditCents] as const,
+    ].filter(([, , cents]) => nycPartYear && cents > 0),
     yonkersTaxCents,
     mctmtTaxCents: mctmt.taxCents,
     totalLocalTaxCents,

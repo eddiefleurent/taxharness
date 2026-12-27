@@ -176,8 +176,8 @@ describe("NY Form IT-360.1 part-year NYC and Yonkers", () => {
     expect(row.lines.find((l) => l.line === "360.1-total")).toBeUndefined();
     expect(row.localWithholdingCents).toBeUndefined();
     expect(row.paymentsAdjustmentCents).toBe(100_000);
-    expect(row.totalTaxCents).toBe(314_606);
-    expect(row.amountOwedCents).toBe(211_506);
+    expect(row.totalTaxCents).toBe(314_615);
+    expect(row.amountOwedCents).toBe(211_515);
     expect(summarizeMultiStateReturns(result.stateReturns ?? []).totalPaymentsCents).toBe(
       row.withholdingCents + row.estimatedPaymentsCents + (row.refundableCreditsCents ?? 0) + 100_000,
     );

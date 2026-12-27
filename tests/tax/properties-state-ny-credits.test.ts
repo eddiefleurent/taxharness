@@ -125,7 +125,7 @@ describe("NY Empire State Child Credit, EITC residency, and gross-tax presentati
         taxYear: 2024,
         roundingMode: "cents",
         w2s: [wage(7_550_000)],
-        federalDependentCredits: { primaryTin: "work_ssn", dependents: [child(5)] },
+        federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [child(5)] },
       }),
     );
     expect(lineCents(midBand2024.state.lines, "63")).toBe(31_350);

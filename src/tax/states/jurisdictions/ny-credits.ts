@@ -2,43 +2,10 @@ import type { EngineWarning } from "../../core/engine-warning.js";
 import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
-import { exemptionCount, isJointSpouseReturn, isQss } from "../brackets.js";
+import type { TaxReturnInput } from "../../core/schemas.js";
+import { exemptionCount, isJointSpouseReturn } from "../brackets.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
-import { NY_HOUSEHOLD_TABLE } from "./ny-local.js";
-
-const NY_TUITION_ELIGIBLE: Partial<Record<FilingStatus, boolean>> = { single: true, hoh: true, mfj: true };
-const NY_ESCC_PHASE_START: Record<FilingStatus, number> = { single: d(75_000), hoh: d(75_000), mfj: d(110_000), mfs: d(55_000) };
-
-function nyEsccBaseCents(input: TaxReturnInput): number {
-  let totalCents = 0;
-  for (const dep of input.federalDependentCredits?.dependents ?? []) {
-    if (dep.tin === "none" || dep.meetsCitizenshipRequirement === false) continue;
-    const age = dep.age ?? (dep.eicDetails?.birthYear === undefined ? undefined : sumSafeCents([input.taxYear, -dep.eicDetails.birthYear]));
-    if (input.taxYear === 2022 && age !== undefined && age < 4) continue;
-    const eligible = age !== undefined ? age >= 0 && age < 17 && dep.qualifyingChildUnder17 !== false : dep.qualifyingChildUnder17 === true;
-    if (!eligible) continue;
-    const perChildCents = age !== undefined && age < 4 && input.taxYear >= 2025 ? d(1_000) : input.taxYear >= 2026 ? d(500) : d(330);
-    totalCents = sumSafeCents([totalCents, perChildCents]);
-  }
-  return totalCents;
-}
-
-export function nyEsccCents(input: TaxReturnInput, federalAgiCents: number): number {
-  const baseCents = nyEsccBaseCents(input);
-  if (baseCents <= 0) return 0;
-  const bandCents = d(1_000);
-  const thresholdCents = isQss(input) ? d(75_000) : NY_ESCC_PHASE_START[input.filingStatus];
-  if (input.taxYear >= 2025) {
-    const flooredAgiCents = Math.floor(Math.max(0, federalAgiCents) / bandCents) * bandCents;
-    if (flooredAgiCents <= thresholdCents) return baseCents;
-    const bands = (flooredAgiCents - thresholdCents) / bandCents;
-    return Math.max(0, sumSafeCents([baseCents, -bands * 1_650]));
-  }
-  if (federalAgiCents <= thresholdCents) return baseCents;
-  const bands = Math.ceil((federalAgiCents - thresholdCents) / bandCents);
-  return Math.max(0, sumSafeCents([baseCents, -bands * 1_650]));
-}
+import { NY_HOUSEHOLD_TABLE } from "./ny-nyc-credits.js";
 
 export { nyCdccRatePercent } from "./ny-cdcc.js";
 
@@ -77,14 +44,11 @@ function bandValue<T>(table: readonly (readonly [number, T])[], agiCents: number
 }
 
 export function nyTuitionCreditCents(input: TaxReturnInput, math: LineMath): number {
-  if (!NY_TUITION_ELIGIBLE[input.filingStatus]) return 0;
-  return sumSafeCents(
-    (input.form8863?.students ?? []).map((student) => {
-      const expensesCents = Math.min(d(10_000), student.nyQualifiedTuitionCents ?? 0);
-      if (expensesCents === 0) return 0;
-      return expensesCents < d(5_000) ? Math.min(d(200), expensesCents) : math.applyRationalRate(expensesCents, 4n, 100n);
-    }),
+  if (input.primaryClaimable === true) return 0;
+  const expensesCents = sumSafeCents(
+    (input.form8863?.students ?? []).map((student) => Math.min(d(10_000), math.line(student.nyQualifiedTuitionCents ?? 0))),
   );
+  return expensesCents < d(5_000) ? Math.min(d(200), expensesCents) : math.applyRationalRate(expensesCents, 4n, 100n);
 }
 
 function householdHas65OrOlder(input: TaxReturnInput): boolean {

@@ -473,16 +473,70 @@ function nycOracleSchoolCredits(
   return { fixedCents, rateReductionCents };
 }
 
-function nycOracleEitcNum(nyAgiCents: number): bigint {
-  if (nyAgiCents < 500_000) return 1_500_000n;
-  if (nyAgiCents < 750_000) return 1_500_000n - BigInt(nyAgiCents - 500_000);
-  if (nyAgiCents < 1_500_000) return 1_250_000n;
-  if (nyAgiCents < 1_750_000) return 1_250_000n - BigInt(nyAgiCents - 1_500_000);
-  if (nyAgiCents < 2_000_000) return 1_000_000n;
-  if (nyAgiCents < 2_250_000) return 1_000_000n - BigInt(nyAgiCents - 2_000_000);
-  if (nyAgiCents < 4_000_000) return 750_000n;
-  if (nyAgiCents < 4_250_000) return 750_000n - BigInt(nyAgiCents - 4_000_000);
-  return 500_000n;
+function nycOracleEitcTenThousandths(nyAgiCents: number): bigint {
+  const phased = (tableRate: number, line2Cents: number) =>
+    BigInt(tableRate - bigRational(nyAgiCents - line2Cents, 2n, 1_000n, "cents"));
+  if (nyAgiCents < 500_000) return 3_000n;
+  if (nyAgiCents < 750_000) return phased(3_000, 499_900);
+  if (nyAgiCents < 1_500_000) return 2_500n;
+  if (nyAgiCents < 1_750_000) return phased(2_500, 1_499_900);
+  if (nyAgiCents < 2_000_000) return 2_000n;
+  if (nyAgiCents < 2_250_000) return phased(2_000, 1_999_900);
+  if (nyAgiCents < 4_000_000) return 1_500n;
+  if (nyAgiCents < 4_250_000) return phased(1_500, 3_999_900);
+  return 1_000n;
+}
+
+const NYC_CARE_TABLE_THOUSANDTHS: readonly (readonly [number, number])[] = [
+  [25_000, 750], [25_200, 735], [25_400, 705], [25_600, 675], [25_800, 645], [26_000, 615], [26_200, 585], [26_400, 555], [26_600, 525],
+  [26_800, 495], [27_000, 465], [27_200, 435], [27_400, 405], [27_600, 375], [27_800, 345], [28_000, 315], [28_200, 285], [28_400, 255],
+  [28_600, 225], [28_800, 195], [29_000, 165], [29_200, 135], [29_400, 105], [29_600, 75], [29_800, 45], [30_000, 15],
+];
+
+function nycCareTableThousandths(fedAgiCents: number): number {
+  return NYC_CARE_TABLE_THOUSANDTHS.find(([upTo]) => fedAgiCents <= upTo * 100)?.[1] ?? 0;
+}
+
+const NYC_ELIMINATION_THRESHOLDS: Record<2025 | 2026, { joint: readonly number[]; other: readonly number[] }> = {
+  2025: { joint: [36_789, 46_350, 54_545, 61_071, 68_403, 75_204, 91_902], other: [31_503, 36_824, 46_512, 53_711, 59_928, 65_712, 74_565, 88_361] },
+  2026: { joint: [37_765, 47_580, 55_992, 62_691, 70_218, 77_199, 94_340], other: [32_339, 37_801, 47_746, 55_136, 61_518, 67_455, 76_543, 90_705] },
+};
+
+function verifyNycEliminationCredit(): number {
+  let checks = 0;
+  for (const taxYear of [2024, 2025, 2026] as const) {
+    for (const mode of MODES) {
+      for (const filingStatus of ["mfj", "hoh"] as const) {
+        for (const dependents of [1, 2, 5, 9]) {
+          const table = taxYear === 2024 ? undefined : NYC_ELIMINATION_THRESHOLDS[taxYear][filingStatus === "mfj" ? "joint" : "other"];
+          const thresholdCents = (table?.[Math.min(dependents, table.length) - 1] ?? 40_000) * 100;
+          for (const overCents of [-100_049, 0, 100_049, 250_000, 499_900, 500_000, 600_049]) {
+            const res = calculateReturn({
+              taxYear,
+              filingStatus,
+              state: "NY",
+              roundingMode: mode,
+              w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: thresholdCents + overCents, box2FedWithheldCents: 0, state: "NY", box17StateWithheldCents: 0 }],
+              federalDependentCredits: {
+                primaryTin: "work_ssn",
+                spouseTin: "work_ssn",
+                specialSituations: false,
+                dependents: Array.from({ length: dependents }, () => ({ age: 9, qualifyingChildUnder17: true, tin: "work_ssn" as const, meetsCitizenshipRequirement: true })),
+              },
+              nyLocalResidency: { nycFullYearResident: true },
+            });
+            const leftCents = Math.min(500_000, Math.max(0, 500_000 + thresholdCents - res.federal.agiCents));
+            const share = bigRational(leftCents, 10_000n, 500_000n, "cents");
+            const taxLeft = Math.max(0, lineAmount(res, "54") - lineAmount(res, "70"));
+            const expected = table === undefined ? 0 : bigRational(taxLeft, BigInt(share), 10_000n, mode);
+            assert.equal(lineAmount(res, "70a"), expected, `NYC elimination credit ${taxYear}/${mode}/${filingStatus}/${dependents}/${overCents}`);
+            checks++;
+          }
+        }
+      }
+    }
+  }
+  return checks;
 }
 
 function lineAmount(res: ReturnType<typeof calculateReturn>, lineId: string): number {
@@ -490,7 +544,7 @@ function lineAmount(res: ReturnType<typeof calculateReturn>, lineId: string): nu
 }
 
 function verifyNycAndYonkersOracle(): number {
-  let checks = 0;
+  let checks = verifyNycEliminationCredit();
 
   for (const taxYear of TAX_YEARS) {
     for (const filingStatus of FILING_STATUSES) {
@@ -528,7 +582,7 @@ function verifyNycAndYonkersOracle(): number {
           const nysLine46 = lineAmount(yonkersRes, "46");
           const yonkersBase = Math.max(
             0,
-            nysLine46 - lineAmount(yonkersRes, "63") - lineAmount(yonkersRes, "64") - lineAmount(yonkersRes, "65") - lineAmount(yonkersRes, "68"),
+            nysLine46 - lineAmount(yonkersRes, "63") - lineAmount(yonkersRes, "64") - lineAmount(yonkersRes, "65") - lineAmount(yonkersRes, "67") - lineAmount(yonkersRes, "68"),
           );
           const expectedYonkers = bigRational(yonkersBase, 1_675n, 10_000n, mode);
           assert.equal(lineAmount(yonkersRes, "55"), expectedYonkers, `Yonkers 55 ${taxYear}/${filingStatus}/${mode}/${wagesCents}`);
@@ -559,7 +613,7 @@ function verifyNycAndYonkersOracle(): number {
         const res = calculateReturn(eitcDraft);
         const nyAgi = lineAmount(res, "33");
         const fedEitc = res.federal.earnedIncomeCreditCents ?? 0;
-        const expectedNycEitc = fedEitc > 0 ? bigRational(fedEitc, nycOracleEitcNum(Math.max(0, nyAgi)), 5_000_000n, mode) : 0;
+        const expectedNycEitc = fedEitc > 0 ? bigRational(fedEitc, nycOracleEitcTenThousandths(Math.max(0, nyAgi)), 10_000n, mode) : 0;
         assert.equal(lineAmount(res, "70"), expectedNycEitc, `NYC EITC line 70 ${taxYear}/${mode}/${agiWages}`);
         checks++;
       }
@@ -582,12 +636,7 @@ function verifyNycAndYonkersOracle(): number {
         const nycAllUnder4 = calculateReturn({ ...cdccBase, nyLocalResidency: { nycFullYearResident: true } });
         const nysCdcc = lineAmount(nyNoLocal, "64");
         const fedAgi = nycAllUnder4.federal.agiCents;
-        const expectedNycCdcc =
-          nysCdcc <= 0 || fedAgi > 3_000_000
-            ? 0
-            : fedAgi <= 2_500_000
-              ? bigRational(nysCdcc, 75n, 100n, mode)
-              : bigRational(nysCdcc, 3n * BigInt(3_000_000 - fedAgi), 2_000_000n, mode);
+        const expectedNycCdcc = nysCdcc <= 0 ? 0 : bigRational(nysCdcc, BigInt(nycCareTableThousandths(fedAgi)), 1_000n, mode);
         assert.equal(lineAmount(nycAllUnder4, "64"), nysCdcc + expectedNycCdcc, `NYC CDCC all under-4 ${taxYear}/${mode}/${cdccWages}`);
         checks++;
       }
@@ -615,7 +664,7 @@ function verifyNycAndYonkersOracle(): number {
         nyLocalResidency: { nycFullYearResident: true, nycUnder4CareExpensesCents: 250_000 },
       });
       const mixedNysCdcc = lineAmount(calculateReturn(mixedBase), "64");
-      const attributable = bigRational(mixedNysCdcc, 250_000n, 400_000n, mode);
+      const attributable = bigRational(mixedNysCdcc, 6_250n, 10_000n, mode);
       const expectedMixedNycCdcc = bigRational(attributable, 75n, 100n, mode);
       assert.equal(hasWarningCode(mixedWithSplit, "NY_NYC_CDCC_UNDER4_EXPENSES_REQUIRED"), false, `NYC CDCC split clears warning ${taxYear}/${mode}`);
       assert.equal(lineAmount(mixedWithSplit, "64"), mixedNysCdcc + expectedMixedNycCdcc, `NYC CDCC explicit split ${taxYear}/${mode}`);
@@ -680,7 +729,7 @@ function verifyNycAndYonkersOracle(): number {
       const ostcCents = nyRow.otherStateTaxCreditCents ?? 0;
       assert.ok(ostcCents > 0, `Expected positive NY OSTC for Yonkers adjustment ${taxYear}/${mode}`);
       const rowLine = (id: string) => nyRow.lines.find((line) => line.line === id)?.amountCents ?? 0;
-      const preOstcBase = Math.max(0, rowLine("46") - rowLine("63") - rowLine("64") - rowLine("65") - rowLine("68"));
+      const preOstcBase = Math.max(0, rowLine("46") - rowLine("63") - rowLine("64") - rowLine("65") - rowLine("67") - rowLine("68"));
       const expectedAdjYonkers = bigRational(Math.max(0, preOstcBase - ostcCents), 1_675n, 10_000n, mode);
       assert.equal(rowLine("55"), expectedAdjYonkers, `Yonkers OSTC-adjusted line 55 ${taxYear}/${mode}`);
       assert.equal(rowLine("58"), expectedAdjYonkers, `Yonkers OSTC-adjusted line 58 ${taxYear}/${mode}`);
