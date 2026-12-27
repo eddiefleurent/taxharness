@@ -137,7 +137,7 @@ function buildSecurityGroups(
   return result;
 }
 
-function withOwnIds<T extends { id: string }>(records: readonly T[]): readonly T[] {
+export function withOwnIds<T extends { id: string }>(records: readonly T[]): readonly T[] {
   const given = new Set(records.map((record) => record.id));
   if (given.size === records.length) return records;
   const copies = new Map<string, number>();

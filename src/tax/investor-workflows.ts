@@ -21,6 +21,7 @@ import { applyWashSaleChainsWithContext, type WashSaleChainLink, type WashSaleCh
 
 export interface LotDiffRow {
   rowId: string;
+  lotIndex: number;
   sourceId: string;
   kind: "changed" | "added";
   description: string;
@@ -104,9 +105,10 @@ export function applyEquityCompFixesForReturn<
   return { input: { ...input, capitalLots }, applied: fixes, reconciliation };
 }
 
-function walletDiffRow(before: CapitalLot | undefined, after: CapitalLot, sourceId: string): LotDiffRow {
+function walletDiffRow(before: CapitalLot | undefined, after: CapitalLot, lotIndex: number, sourceId: string): LotDiffRow {
   return {
     rowId: after.id,
+    lotIndex,
     sourceId,
     kind: before ? "changed" : "added",
     description: after.description,
@@ -127,7 +129,7 @@ export function buildWalletBasisDiffRows(beforeLots: readonly CapitalLot[], resu
   return result.lots.flatMap((lot, index) => {
     const before = beforeLots[index];
     if (before === lot) return [];
-    return [walletDiffRow(before, lot, sourceOf.get(lot.id) ?? lot.id)];
+    return [walletDiffRow(before, lot, index, sourceOf.get(lot.id) ?? lot.id)];
   });
 }
 
@@ -157,7 +159,8 @@ export function previewWalletBasisForReturn(
       if (updated !== undefined) reassembled[origIndex] = updated;
     });
     const appended = activeResult.lots.slice(activeLots.length);
-    mergedResult = { ...activeResult, lots: [...reassembled, ...appended] };
+    const shortfalls = activeResult.shortfalls.map((row) => ({ ...row, lotIndex: expectDefined(activeIndices[row.lotIndex]) }));
+    mergedResult = { ...activeResult, shortfalls, lots: [...reassembled, ...appended] };
   }
   const rows = buildWalletBasisDiffRows(capitalLots, mergedResult);
   return {
