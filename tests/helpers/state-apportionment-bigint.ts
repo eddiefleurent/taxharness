@@ -30,13 +30,22 @@ const MD_SINGLE_EDGES = [100_000, 200_000, 300_000, 10_000_000, 12_500_000, 15_0
 const MD_JOINT_EDGES = [100_000, 200_000, 300_000, 15_000_000, 17_500_000, 22_500_000, 30_000_000, 60_000_000, 120_000_000];
 const MD_RATES = [20_000, 30_000, 40_000, 47_500, 50_000, 52_500, 55_000, 57_500, 62_500, 65_000];
 
-export function bigMdTableTax(taxableCents: number, filingStatus: FilingStatus, taxYear: TaxYear, mode: RoundingMode): number {
+const MD_FORM_502_TABLE_END = 10_000_000;
+const MD_FORM_505_TABLE_END = 5_000_000;
+
+export function bigMdTableTax(
+  taxableCents: number,
+  filingStatus: FilingStatus,
+  taxYear: TaxYear,
+  mode: RoundingMode,
+  tableEnd = MD_FORM_502_TABLE_END,
+): number {
   if (taxableCents <= 0) return 0;
   const large = filingStatus === "mfj" || filingStatus === "hoh";
   const recent = taxYear >= 2025;
   const edges = large ? MD_JOINT_EDGES : MD_SINGLE_EDGES;
   const midpoint =
-    taxableCents >= 10_000_000
+    taxableCents >= tableEnd
       ? taxableCents
       : taxableCents < 5_000
         ? 0
@@ -49,7 +58,7 @@ export function bigMdTableTax(taxableCents: number, filingStatus: FilingStatus, 
     midpoint,
     recent ? edges : edges.slice(0, 7),
     recent ? MD_RATES : MD_RATES.slice(0, 8),
-    taxableCents < 10_000_000 ? "wholeDollar" : mode,
+    taxableCents < tableEnd ? "wholeDollar" : mode,
   );
 }
 
@@ -110,8 +119,9 @@ export function bigMdForm505(facts: MdForm505Facts, factor: bigint) {
       : Math.max(phased[joint]!, Math.min(phased[joint + 1]!, bigApply(line8, 150_000n, 1_000_000n, mode)));
   const taxable = Math.max(0, line8 - bigApply(line9, factor, scale, mode) - bigApply(exemptionCents, factor, scale, mode));
   const nonresidentFactor = bigRoundRatio(BigInt(taxable), BigInt(line1), scale);
-  const bracket = bigApply(bigMdTableTax(line1, filingStatus, taxYear, mode), nonresidentFactor, scale, mode);
+  const line15 = bigMdTableTax(line1, filingStatus, taxYear, mode, MD_FORM_505_TABLE_END);
+  const bracket = bigApply(line15, nonresidentFactor, scale, mode);
   const special = bigApply(taxable, 22_500n, 1_000_000n, mode);
-  const ceiling = bigMdTableTax(line1, filingStatus, taxYear, mode) + bigApply(line1, 22_500n, 1_000_000n, mode);
+  const ceiling = line15 + bigApply(line1, 22_500n, 1_000_000n, mode);
   return { taxable, special, tax: bracket + special, ceiling };
 }

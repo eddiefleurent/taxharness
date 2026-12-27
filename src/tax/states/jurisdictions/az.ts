@@ -74,11 +74,7 @@ export const AZ_STATE_MODULE: StateModule<"AZ"> = {
       deductionCents: stdDedCents,
       usedItemized: usingItemizedCents,
       longTermCareSubtractionCents,
-    } = azDeductionOutcome(
-      input,
-      { agiCents: federal.agiCents, federal, casualtyAndDisasterLossCents: federal.casualtyAndDisasterLossCents ?? 0 },
-      math,
-    );
+    } = azDeductionOutcome(input, { agiCents: federal.agiCents, federal }, math);
     const obbbSubtractionCents =
       input.taxYear >= 2025
         ? sumSafeCents([

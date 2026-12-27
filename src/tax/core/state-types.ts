@@ -62,6 +62,9 @@ export interface StateFederalScheduleAContext {
   gamblingLossesCents: number;
   gamblingLossesUncappedBy90PctCents: number;
   otherItemizedCents: number;
+  qualifiedDisasterLossCents?: number;
+  casualtyLossBeforeFloorCents?: number;
+  casualtyAndTheftLossCents?: number;
 }
 
 export interface FarmProfit {

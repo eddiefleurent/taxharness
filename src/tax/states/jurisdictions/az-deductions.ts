@@ -20,7 +20,6 @@ interface AzDeductionFacts {
   agiCents: number;
   federal?: StateFederalContext;
   scheduleA?: StateFederalScheduleAContext;
-  casualtyAndDisasterLossCents: number;
 }
 
 function azStateAndLocalTaxesCents(input: TaxReturnInput, agiCents: number, math: LineMath): number {
@@ -55,11 +54,11 @@ export function azDeductionOutcome(input: TaxReturnInput, facts: AzDeductionFact
       math,
       medicalFloorPercent: 0,
       mortgageUseBeforeMcc: true,
+      includeCasualtyAndTheftLosses: true,
       includeRealEstateTaxes: false,
       includePersonalPropertyTaxes: false,
     }),
     azStateAndLocalTaxesCents(input, facts.agiCents, math),
-    Math.max(0, math.line(facts.casualtyAndDisasterLossCents)),
   ]);
   const premiumsCents = Math.max(0, components?.ltcQualifiedEnteredCents ?? 0);
   const { usedItemized } = resolveStateDeduction(

@@ -2,7 +2,7 @@ import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { mulRateHalfUp, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
-import { federalSaltCapCents, itemizableScheduleA, resolveStateScheduleAComponents } from "../brackets.js";
+import { federalSaltCapCents, optionalScheduleA, resolveStateScheduleAComponents } from "../brackets.js";
 import type { StateFederalContext } from "../types.js";
 
 const VA_LIMITED_ITEMIZED_THRESHOLDS: Record<TaxYear, Record<FilingStatus | "qss", number>> = {
@@ -14,7 +14,7 @@ const VA_LIMITED_ITEMIZED_THRESHOLDS: Record<TaxYear, Record<FilingStatus | "qss
 };
 
 export function virginiaItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
-  const sch = itemizableScheduleA(input, federal);
+  const sch = optionalScheduleA(input, federal);
   if (!sch) return 0;
   const { line, applyRationalRate } = math;
   const agiCents = Math.max(0, line(federal.agiCents));
@@ -34,7 +34,7 @@ export function virginiaItemizedDeductionCents(input: TaxReturnInput, federal: S
   const charityCents = line(
     federal.charitableDeductionCents ?? sumSafeCents([components.charitableCashCents, components.charitableNonCashCents]),
   );
-  const casualtyCents = line(federal.casualtyAndDisasterLossCents ?? input.qualifiedDisasterLossCents ?? 0);
+  const casualtyCents = components.casualtyAndTheftLossCents ?? 0;
   const gamblingCents = components.gamblingLossesCents;
   const otherCents = components.otherItemizedCents;
   const totalLine17Cents = sumSafeCents([

@@ -24,7 +24,6 @@ from common import (
     prove,
     rate_nonnegative,
     read,
-    z3_round_half_up_nonneg,
     zmax,
     zmin,
 )
@@ -32,10 +31,13 @@ from state_anchor_definitions import STATE_ITEMIZED_DEDUCTIONS_ANCHORS
 
 CHARITY_POOLS = ("cash", "nc30", "nc50", "cons")
 CHARITY_MUTANTS = ("skip_floor", "skip_cash_ceiling", "noncash30_ignores_shared_room")
-SUM_MUTANTS = ("drop_investment_interest", "ignore_federal_charity", "require_entered_schedule_a", "skip_total_cap")
+SUM_MUTANTS = (
+    "drop_investment_interest", "ignore_federal_charity", "require_entered_schedule_a", "skip_total_cap",
+    "drop_casualty_loss", "medical_floor_kept_in_cents",
+)
 SUM_FIELDS = (
     "gross", "ltc", "mortgage", "beforeMcc", "interest", "otherTaxes", "charity",
-    "gambling", "gamblingUncapped", "other", "realEstate", "personal", "salt",
+    "gambling", "gamblingUncapped", "other", "casualty", "realEstate", "personal", "salt",
 )
 
 
@@ -64,7 +66,7 @@ def state_charity_model(pools, extra_cash, farmer, floor, agi, mode: str, mutant
 
 def state_itemized_sum_model(v, flags, caps, agi, floor_bps, mutant: str | None = None, mode: str = "cents"):
     has_sch = flags["hasScheduleA"]
-    entered = has_sch if mutant == "require_entered_schedule_a" else Or(has_sch, v["interest"] > 0)
+    entered = has_sch if mutant == "require_entered_schedule_a" else Or(has_sch, v["interest"] > 0, v["casualty"] > 0)
 
     def capped(value, name):
         return zmin(value, caps[name]) if name in caps else value
@@ -73,7 +75,8 @@ def state_itemized_sum_model(v, flags, caps, agi, floor_bps, mutant: str | None 
         return If(has_sch, nonnegative_line(v[name], mode), IntVal(0))
 
     gross = v["gross"] if flags["includeLtc"] else zmax(0, v["gross"] - v["ltc"])
-    medical = zmax(0, gross - z3_round_half_up_nonneg(zmax(0, agi) * floor_bps, 10_000))
+    floor_mode = "cents" if mutant == "medical_floor_kept_in_cents" else mode
+    medical = zmax(0, gross - rate_nonnegative(zmax(0, agi), floor_bps, 10_000, floor_mode))
     mortgage = capped(zmax(0, v["beforeMcc"] if flags["useBeforeMcc"] else v["mortgage"]), "mortgage")
     property_taxes = capped(
         If(flags["includeRealEstate"], tax_line("realEstate"), 0)
@@ -94,6 +97,7 @@ def state_itemized_sum_model(v, flags, caps, agi, floor_bps, mutant: str | None 
         + If(flags["includeCharitable"], zmax(0, charity_source), 0)
         + If(flags["includeGambling"], v["gamblingUncapped"] if flags["uncapped90"] else v["gambling"], 0)
         + If(flags["includeOther"], zmax(0, v["other"]), 0)
+        + (IntVal(0) if mutant == "drop_casualty_loss" else If(flags["includeCasualty"], zmax(0, v["casualty"]), 0))
     )
     if mutant != "skip_total_cap":
         total = capped(total, "total")
@@ -133,7 +137,7 @@ def _symbolic_sum_inputs():
         name: BoolVal(True)
         for name in (
             "includeLtc", "includeRealEstate", "includePersonal", "includeInterest", "includeOtherTaxes",
-            "includeSalt", "includeCharitable", "includeGambling", "includeOther",
+            "includeSalt", "includeCharitable", "includeGambling", "includeOther", "includeCasualty",
         )
     }
     flags.update(useBeforeMcc=BoolVal(False), uncapped90=BoolVal(False), hasScheduleA=BoolVal(True))
@@ -147,6 +151,8 @@ def _prove_sum() -> None:
     base = state_itemized_sum_model(v, flags, {}, agi, 750)
     without = state_itemized_sum_model(v, {**flags, "includeInterest": BoolVal(False)}, {}, agi, 750)
     capped = state_itemized_sum_model(v, flags, {"total": cap}, agi, 750)
+    no_casualty = state_itemized_sum_model(v, {**flags, "includeCasualty": BoolVal(False)}, {}, agi, 750)
+    prove("state itemized sum adds casualty losses exactly once", [*domain, Not(base - no_casualty == v["casualty"])])
     prove("state itemized sum adds investment interest exactly once", [*domain, Not(base - without == v["interest"])])
     prove("state itemized total cap bounds a non-negative deduction", [*domain, Not(And(capped >= 0, capped <= cap, capped <= base))])
     overridden = state_itemized_sum_model(
@@ -160,15 +166,21 @@ def _prove_sum() -> None:
     no_sch = state_itemized_sum_model(v, absent, {}, agi, 750)
     prove(
         "state itemized without entered Schedule A keeps investment interest and drops to zero without it",
-        [*domain, Not(And(Implies(v["interest"] == 0, no_sch == 0), Implies(v["interest"] > 0, no_sch >= v["interest"])))],
+        [*domain, Not(And(Implies(And(v["interest"] == 0, v["casualty"] == 0), no_sch == 0), Implies(v["interest"] > 0, no_sch >= v["interest"])))],
     )
-    fixed = [*domain, v["interest"] == 700, v["charity"] == 900, federal_charity == 400, agi == 0, cap == 100]
+    whole = state_itemized_sum_model(v, flags, {}, agi, 750, mode="wholeDollar")
+    kept = state_itemized_sum_model(v, flags, {}, agi, 750, mutant="medical_floor_kept_in_cents", mode="wholeDollar")
+    worksheet = [agi == 12_530_000, *(v[name] == 0 for name in SUM_FIELDS if name != "gross"), v["gross"] == 1_750_000]
+    prove("state itemized medical floor rounds to whole dollars", [*worksheet, whole != 810_200])
+    expect_counterexample("state itemized mutant medical_floor_kept_in_cents", [*worksheet, kept != 810_200])
+    fixed = [*domain, v["interest"] == 700, v["casualty"] == 800, v["charity"] == 900, federal_charity == 400, agi == 0, cap == 100]
     fed_flags = {**flags, "federalCharity": federal_charity}
     for mutant, use_flags, use_caps in (
         ("drop_investment_interest", flags, {}),
         ("ignore_federal_charity", fed_flags, {}),
         ("require_entered_schedule_a", absent, {}),
         ("skip_total_cap", flags, {"total": cap}),
+        ("drop_casualty_loss", flags, {}),
     ):
         good = state_itemized_sum_model(v, use_flags, use_caps, agi, 750)
         broken = state_itemized_sum_model(v, use_flags, use_caps, agi, 750, mutant=mutant)
@@ -225,13 +237,13 @@ def _charity_vectors() -> list[dict]:
 def _sum_vectors() -> list[dict]:
     values = dict(
         gross=1_200_000, ltc=200_000, mortgage=800_000, beforeMcc=900_000, interest=70_000, otherTaxes=30_000,
-        charity=500_000, gambling=90_000, gamblingUncapped=100_000, other=40_000, realEstate=600_049,
+        charity=500_000, gambling=90_000, gamblingUncapped=100_000, other=40_000, casualty=2_000_000, realEstate=600_049,
         personal=50_050, salt=450_000,
     )
     on = dict(
         hasScheduleA=True, includeLtc=True, includeRealEstate=True, includePersonal=True, includeInterest=True,
         includeOtherTaxes=True, includeSalt=True, includeCharitable=True, includeGambling=True, includeOther=True,
-        useBeforeMcc=False, uncapped90=False,
+        includeCasualty=True, useBeforeMcc=False, uncapped90=False,
     )
     off = {**on, **{name: False for name in on if name.startswith("include")}}
     base = dict(values=values, flags=on, federal={}, caps={}, agi=10_000_000, floorBps=750)
@@ -244,6 +256,8 @@ def _sum_vectors() -> list[dict]:
         {**base, "caps": dict(total=1_000_000)},
         {**base, "flags": {**on, "hasScheduleA": False}},
         {**base, "flags": {**on, "hasScheduleA": False}, "values": {**values, "interest": 0}},
+        {**base, "flags": {**on, "hasScheduleA": False}, "values": {**values, "interest": 0, "casualty": 0}},
+        {**base, "flags": {**on, "includeCasualty": False}, "agi": 12_530_000},
     )
     return [dict(mode=mode, **scenario) for mode in ROUNDING_MODES for scenario in scenarios]
 

@@ -88,14 +88,7 @@ export function azDeductionDetails(input: TaxReturnInputDraft, r: TaxCalculation
   const parsed = parseExportInput(input);
   const outcome = azDeductionOutcome(
     parsed,
-    {
-      agiCents: r.federal.agiCents,
-      scheduleA: r.federal.stateScheduleA,
-      casualtyAndDisasterLossCents: sumSafeCents([
-        r.federal.form4684?.scheduleALine15CasualtyLossCents ?? 0,
-        r.federal.form4684?.netQualifiedDisasterLossCents || (parsed.qualifiedDisasterLossCents ?? 0),
-      ]),
-    },
+    { agiCents: r.federal.agiCents, scheduleA: r.federal.stateScheduleA },
     makeLineMath(parsed.roundingMode),
   );
   return {

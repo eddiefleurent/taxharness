@@ -74,4 +74,30 @@ const dcGainCents =
 if (dcGainCents !== 64_900) {
   throw new Error(`Composed federal earned income handoff to the DC childless credit failed: ${dcGainCents}`);
 }
+const lossEvent = (isQualifiedDisasterLoss, basisCents) => ({
+  isQualifiedDisasterLoss,
+  properties: [{ costOrAdjustedBasisCents: basisCents, fmvBeforeCents: 50_000_000 }],
+});
+const casualty = calculateReturn({
+  taxYear: 2025,
+  filingStatus: "single",
+  state: "GA",
+  primaryAge: 45,
+  roundingMode: "wholeDollar",
+  w2s: [{ id: "w", employer: "Synthetic", owner: "primary", box1WagesCents: 8_000_000, box2FedWithheldCents: 0 }],
+  form4684: {
+    sectionAEvents: [lossEvent(true, 550_000), lossEvent(false, 2_610_000)],
+    sectionBEvents: [{ costOrAdjustedBasisCents: 400_000 }],
+  },
+});
+const { qualifiedDisasterLossCents, casualtyLossBeforeFloorCents, casualtyAndTheftLossCents } = casualty.federal.stateScheduleA ?? {};
+if (
+  casualty.federal.deductionCents !== 2_700_000 ||
+  qualifiedDisasterLossCents !== 500_000 ||
+  casualtyLossBeforeFloorCents !== 2_600_000 ||
+  casualtyAndTheftLossCents !== 2_700_000 ||
+  casualty.state.taxableIncomeCents !== 5_300_000
+) {
+  throw new Error(`Composed casualty loss handoff to state itemized deductions failed: ${JSON.stringify(casualty.federal.stateScheduleA)}`);
+}
 console.log(rows.length);

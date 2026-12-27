@@ -14,7 +14,7 @@ export function dcItemizedDeductionCents(input: TaxReturnInput, dcAgiCents: numb
   const exemptCents = sumSafeCents([
     components.medicalDeductibleCents,
     line(Math.max(0, federal.investmentInterestCents ?? components.investmentInterestCents)),
-    line(federal.casualtyAndDisasterLossCents ?? input.qualifiedDisasterLossCents ?? 0),
+    components.casualtyAndTheftLossCents ?? 0,
   ]);
   const reducibleCents = sumSafeCents([
     line(itemizableScheduleA(input, federal)?.realEstateTaxesCents ?? 0),

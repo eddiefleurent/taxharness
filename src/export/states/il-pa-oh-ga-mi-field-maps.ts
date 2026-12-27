@@ -1,8 +1,9 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
+import { computeFlatTaxCents, gaItemizes, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
+import { parseExportInput } from "../parse-export-input.js";
 import { MI_1040_FIELDS, miExemptionAmounts } from "./mi-year-amounts.js";
 import { il1040Checkboxes } from "./state-checkbox-maps.js";
 import {
@@ -177,7 +178,7 @@ export function mapGa500Fields(input: TaxReturnInputDraft, s: StateReturnResult,
         : input.filingStatus === "hoh" || input.qualifyingSurvivingSpouse === true
           ? "D"
           : "A";
-  const itemized = r.federal.deductionUsed === "itemized" && Boolean(input.scheduleA);
+  const itemized = gaItemizes(parseExportInput(input), r.federal.deductionUsed === "itemized", r.federal.stateScheduleA);
   const treasuryCents = treasuryObligationCentsOf(input);
   const ssCents = r.federal.socialSecurityTaxableCents ?? 0;
   const ptetExclCents = ptetExclusionCentsOf(s);

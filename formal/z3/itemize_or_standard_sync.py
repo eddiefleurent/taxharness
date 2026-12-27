@@ -215,7 +215,8 @@ def itemize_or_standard_sync_expected(case: dict) -> dict:
     cut = _reduction(before, agi - common - limited["qbiDeductionCents"], case) if limited else 0
     itemized = before - cut
     line_3a = before_3a - (min(before_3a, rated(cut * before_3a, 1, before, mode)) if cut and before_3a else 0)
-    base = sched or (_schedule_a({}, {**case, "mcc": 0, "extras": {}}) if losses > 0 and entered == 0 else None)
+    loss_only = _schedule_a({}, {**case, "mcc": 0, "extras": {}}) if not sched and losses > 0 else None
+    base = sched or (loss_only if entered == 0 else None)
     standard, forced = _standard(case) + disaster, status == "mfs" and entry.get("spouseItemizes", False)
     use = bool(entry.get("electItemized") or forced or itemized > standard + gift)
     if scalar(choose_z3(IntVal(itemized), IntVal(standard + gift), BoolVal(bool(entry.get("electItemized"))), BoolVal(forced))) != (itemized if use else standard + gift):
@@ -244,10 +245,14 @@ def itemize_or_standard_sync_expected(case: dict) -> dict:
         ("INVESTMENT_INTEREST_REVIEW", [], False, bool((raw_a or {}).get("investmentInterest") is not None or entry.get("investmentInterestExpenseCents") or entry.get("priorYearInvestmentInterestCarryforwardCents"))),
         ("OBBB_MFS_INELIGIBLE", [], False, ineligible),
     ]
-    source = schedule and {**base, **schedule}
+    source = {**base, **schedule} if schedule else loss_only
+    state = _state_context(adjusted or {}, source, case) if source else None
+    before_floor = form_4684["line16RemainingPersonalLossCents"] if form_4684 else 0
+    if state:
+        state.update(qualifiedDisasterLossCents=disaster, casualtyLossBeforeFloorCents=before_floor, casualtyAndTheftLossCents=losses)
     return {
         "form4684": form_4684, "effectiveQualifiedDisasterLossCents": disaster, "casualtyAndDisasterLossCents": disaster + casualty, "scheduleA": schedule,
-        "stateScheduleA": _state_context(adjusted, source, case) if adjusted is not None else None, "itemizedBeforeSection68Cents": before, "section68ReductionCents": cut, "useItemized": use,
+        "stateScheduleA": state, "itemizedBeforeSection68Cents": before, "section68ReductionCents": cut, "useItemized": use,
         "deductionUsed": "itemized" if use else "standard", "deductionCents": deduction, "form1116Line3aDeductionCents": line_3a if use else standard,
         "form1116Itemized": {"mortgageInterestCents": base["mortgageInterestCents"] + base["mortgageInsurancePremiumsCents"] if base else 0, "investmentInterestCents": interest} if use else None,
         "amtForm1116ExcludedDeductionsCents": (sum(sched[key] for key in AMT_EXCLUDED) if sched else interest + k1_gift) if use else 0,

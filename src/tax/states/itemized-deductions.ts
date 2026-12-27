@@ -1,7 +1,7 @@
 import { calculateSpecializedCharitableGifts } from "../core/charitable-gifts.js";
 import { capLtcPremiumsCents, d, makeLineMath, taxParamsFor } from "../core/index.js";
 import type { LineMath } from "../core/line-math.js";
-import { mulRateHalfUp, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "../core/money.js";
+import { rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "../core/money.js";
 import type { ReturnTaxParams } from "../core/params.js";
 import { type ScheduleAInput, ScheduleAInputSchema, type TaxReturnInput } from "../core/schemas.js";
 import type { SecondHomeBoatOrRvInput } from "../core/schemas-individual-breaks.js";
@@ -29,6 +29,7 @@ export interface StateItemizedOptions {
   includeGamblingLosses?: boolean;
   gamblingMode?: "federal" | "uncapped90";
   includeOtherItemized?: boolean;
+  includeCasualtyAndTheftLosses?: boolean;
   totalCapCents?: number;
 }
 
@@ -220,15 +221,28 @@ function fallbackScheduleAComponents(
     gamblingLossesCents,
     gamblingLossesUncappedBy90PctCents: gamblingUncappedCents,
     otherItemizedCents: line(sch.otherItemizedCents),
+    qualifiedDisasterLossCents: line(input.qualifiedDisasterLossCents ?? 0),
+    casualtyAndTheftLossCents: line(input.qualifiedDisasterLossCents ?? 0),
   };
+}
+
+export function optionalScheduleA(
+  input: TaxReturnInput,
+  federal?: { scheduleA?: StateFederalScheduleAContext },
+): ScheduleAInput | undefined {
+  if (input.scheduleA) return input.scheduleA;
+  const { investmentInterestCents = 0, casualtyAndTheftLossCents = 0, casualtyLossBeforeFloorCents = 0 } = federal?.scheduleA ?? {};
+  return investmentInterestCents > 0 || casualtyAndTheftLossCents > 0 || casualtyLossBeforeFloorCents > 0
+    ? ScheduleAInputSchema.parse({})
+    : undefined;
 }
 
 export function itemizableScheduleA(
   input: TaxReturnInput,
   federal?: { scheduleA?: StateFederalScheduleAContext },
 ): ScheduleAInput | undefined {
-  if (input.scheduleA) return input.scheduleA;
-  return (federal?.scheduleA?.investmentInterestCents ?? 0) > 0 ? ScheduleAInputSchema.parse({}) : undefined;
+  const hasUnknownBreakdown = !input.scheduleA && input.itemizedDeductionsCents > 0;
+  return hasUnknownBreakdown ? undefined : optionalScheduleA(input, federal);
 }
 
 export function resolveStateScheduleAComponents(
@@ -237,7 +251,7 @@ export function resolveStateScheduleAComponents(
   math?: LineMath,
   federal?: StateFederalContext,
 ): StateFederalScheduleAContext | undefined {
-  if (!itemizableScheduleA(input, federal)) return undefined;
+  if (!optionalScheduleA(input, federal)) return undefined;
   if (federal?.scheduleA) return federal.scheduleA;
   return fallbackScheduleAComponents(input, agiCents, math ?? makeLineMath(input.roundingMode), federal);
 }
@@ -298,7 +312,7 @@ export function primaryOnlyFederalMortgageInterestCents(
 }
 
 export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: number, opts?: StateItemizedOptions): number {
-  const sch = itemizableScheduleA(input, { scheduleA: opts?.scheduleA ?? opts?.federal?.scheduleA });
+  const sch = optionalScheduleA(input, { scheduleA: opts?.scheduleA ?? opts?.federal?.scheduleA });
   if (!sch) return 0;
   const resolvedMath = opts?.math ?? makeLineMath(input.roundingMode);
   const components =
@@ -307,7 +321,7 @@ export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: num
   const positiveAgiCents = Math.max(0, agiCents);
   const floorRate = rateToRational(opts?.medicalFloorPercent ?? 7.5);
   const floorBps = roundRationalHalfUpToCents(floorRate.num * 100n, floorRate.den);
-  const medicalFloorCents = floorBps > 0 ? mulRateHalfUp(positiveAgiCents, floorBps, 10_000) : 0;
+  const medicalFloorCents = floorBps > 0 ? resolvedMath.applyRationalRate(positiveAgiCents, BigInt(floorBps), 10_000n) : 0;
   const grossMedicalCents =
     opts?.includeLtcInMedical === false
       ? Math.max(0, sumSafeCents([components.grossMedicalCents, -components.ltcAllowedCents]))
@@ -349,6 +363,7 @@ export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: num
         ? components.gamblingLossesUncappedBy90PctCents
         : components.gamblingLossesCents;
   const otherCents = opts?.includeOtherItemized === false ? 0 : Math.max(0, components.otherItemizedCents);
+  const casualtyCents = opts?.includeCasualtyAndTheftLosses === true ? Math.max(0, components.casualtyAndTheftLossCents ?? 0) : 0;
   return cap(
     sumSafeCents([
       medicalCents,
@@ -359,6 +374,7 @@ export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: num
       charityCents,
       gamblingCents,
       otherCents,
+      casualtyCents,
     ]),
     opts?.totalCapCents,
   );

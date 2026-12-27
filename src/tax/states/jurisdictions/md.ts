@@ -14,7 +14,7 @@ import {
   filerCount,
   isJointSpouseReturn,
   isMfsMandatoryItemized,
-  itemizableScheduleA,
+  optionalScheduleA,
   seniorCount,
   splitRefundableCredits,
   stateItemizedDeductionCents,
@@ -31,6 +31,8 @@ import {
   computeMdLocalCredits,
   formatMdForm502OtherStateCreditLines,
   isMdDependentTaxpayer,
+  MD_NONRESIDENT_TABLE_CEILING_CENTS,
+  MD_RESIDENT_TABLE_CEILING_CENTS,
   mdChildTaxCreditFacts,
   mdDependentCareSubtractionCents,
   mdLocalCreditLines,
@@ -139,12 +141,13 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
       minimum === maximum ? d(minimum) : Math.max(d(minimum), Math.min(d(maximum), applyMillionths(incomeCents, 150_000, math)));
     const standardDeductionCents = standardDeductionFor(agiCents);
     const mustItemize = isMfsMandatoryItemized(input);
-    const mayItemize = mustItemize || (federal.usedItemizedDeduction === true && Boolean(itemizableScheduleA(input, federal)));
+    const mayItemize = mustItemize || (federal.usedItemizedDeduction === true && Boolean(optionalScheduleA(input, federal)));
     const rawItemizedCents = mayItemize
       ? stateItemizedDeductionCents(input, federal.agiCents, {
           federal,
           math,
           realEstateTaxCapCents: federalSaltCapCents(input, federal.agiCents, math),
+          includeCasualtyAndTheftLosses: true,
         })
       : 0;
     const itemPhase = MD_ITEMIZED_PHASE_START[input.filingStatus];
@@ -156,8 +159,12 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const taxableIncomeCents = Math.max(0, sumSafeCents([agiCents, -deductionCents, -exemptionCents]));
     const brackets = largeSchedule ? MD_JOINT_BRACKETS : MD_SINGLE_BRACKETS;
     const stateBracketTable = bracketTable(recentRates ? brackets : brackets.slice(0, 7), recentRates ? MD_RATES : MD_RATES.slice(0, 8));
-    const mdBracketTax = (taxable: number) =>
-      computeBracketTaxCents(mdTableMidpointCents(taxable), stateBracketTable, taxable < d(100_000) ? "wholeDollar" : input.roundingMode);
+    const mdBracketTax = (taxable: number, tableCeilingCents = MD_RESIDENT_TABLE_CEILING_CENTS) =>
+      computeBracketTaxCents(
+        mdTableMidpointCents(taxable, tableCeilingCents),
+        stateBracketTable,
+        taxable < tableCeilingCents ? "wholeDollar" : input.roundingMode,
+      );
     const bracketTaxCents = mdBracketTax(taxableIncomeCents);
     const surtaxCents = mdResidentSurtaxCents(input, federal, math);
     const taxBeforeCreditsCents = sumSafeCents([bracketTaxCents, surtaxCents]);
@@ -347,7 +354,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
             sourceDeductionCents: usingItemized ? deductionCents : standardDeductionFor(mdAgiCents),
             exemptionCents,
             povertyCreditCents: poverty.nonresidentQualifies ? povertyCreditCents : 0,
-            bracketTaxOn: mdBracketTax,
+            bracketTaxOn: (taxable) => mdBracketTax(taxable, MD_NONRESIDENT_TABLE_CEILING_CENTS),
             sourcedSurtaxCents,
             localWithholdingCents: mdLocalWhCents,
             usingItemized,

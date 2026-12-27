@@ -189,7 +189,7 @@ def attachment_expected(c):
     if "investmentInterest" in r.get("scheduleA", {}):
         forms.update(("stateScheduleA", "form4952"))
     if r.get("qualifiedDisasterLossCents"):
-        forms.add("scheduleA")
+        forms.update(("scheduleA", "stateScheduleA"))
     if r.get("isoBargainElementCents"):
         forms.add("form6251")
     if r.get("passiveActivities"):

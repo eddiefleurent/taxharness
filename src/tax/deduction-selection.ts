@@ -21,13 +21,13 @@ import {
 } from "./schedule-a.js";
 
 function buildStateScheduleAContext(
-  scheduleAInput: TaxReturnInput["scheduleA"],
+  scheduleAInput: NonNullable<TaxReturnInput["scheduleA"]>,
   scheduleA: ScheduleAResult | undefined,
   gamblingWinningsCents: number,
   math: LineMath,
   ltcContext?: ScheduleALtcContext,
 ): StateFederalScheduleAContext | undefined {
-  if (!scheduleAInput || !scheduleA) return undefined;
+  if (!scheduleA) return undefined;
   const { line } = math;
   const seHealthLtcUsedTotalCents = sumSafeCents([
     Math.max(0, line(ltcContext?.seHealthLtcUsedPrimaryCents ?? 0)),
@@ -232,11 +232,11 @@ export function selectDeductions(
         )
       : 0;
   const itemizedForm1116Line3aCents = sumSafeCents([itemizedLine3aBeforeSection68Cents, -line3aSection68ReductionCents]);
-  const baseScheduleA =
-    scheduleABeforeLimit ??
-    (totalForm4684ItemizedCents > 0 && enteredItemizedCents === 0
+  const lossOnlyScheduleA =
+    !scheduleABeforeLimit && totalForm4684ItemizedCents > 0
       ? calculateScheduleA(ScheduleAInputSchema.parse({}), agiCents, params, math, agiCents, 0, investmentInterestCents, 0)
-      : undefined);
+      : undefined;
+  const baseScheduleA = scheduleABeforeLimit ?? (enteredItemizedCents === 0 ? lossOnlyScheduleA : undefined);
   const standardDeductionCents = sumSafeCents([
     federalStandardDeductionFor(
       {
@@ -310,7 +310,19 @@ export function selectDeductions(
     useItemized && itemizedQbi
       ? itemizedQbi
       : qbiAt(sumSafeCents([agiCents, -(useItemized ? itemizedBeforeSection68Cents : deductionCents), -obbbDeductionsCents]));
-  const stateScheduleA = buildStateScheduleAContext(adjustedScheduleAInput, scheduleA, gamblingWinningsCents, math, ltcContext);
+  const stateScheduleAComponents = buildStateScheduleAContext(
+    adjustedScheduleAInput ?? ScheduleAInputSchema.parse({}),
+    scheduleA ?? lossOnlyScheduleA,
+    gamblingWinningsCents,
+    math,
+    ltcContext,
+  );
+  const stateScheduleA = stateScheduleAComponents && {
+    ...stateScheduleAComponents,
+    qualifiedDisasterLossCents: disaster,
+    casualtyLossBeforeFloorCents: form4684?.line16RemainingPersonalLossCents ?? 0,
+    casualtyAndTheftLossCents: totalForm4684ItemizedCents,
+  };
   return {
     form4684,
     effectiveQualifiedDisasterLossCents: disaster,

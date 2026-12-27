@@ -14,6 +14,7 @@ import {
   isJointSpouseReturn,
   isMfsMandatoryItemized,
   itemizableScheduleA,
+  optionalScheduleA,
   type ProgressiveBracket,
   resolveStateScheduleAComponents,
   seniorCount,
@@ -120,7 +121,7 @@ function okSalesTaxReliefCreditCents(input: TaxReturnInput, federal: StateFedera
 }
 
 function okItemizedDeductionCents(input: TaxReturnInput, okAgiCents: number, federal: StateFederalContext, math: LineMath): number {
-  const sch = itemizableScheduleA(input, federal);
+  const sch = optionalScheduleA(input, federal);
   if (!sch) return 0;
   const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
   if (!components) return 0;
@@ -147,6 +148,7 @@ function okItemizedDeductionCents(input: TaxReturnInput, okAgiCents: number, fed
       Math.max(0, components.otherTaxesCents),
       Math.max(0, components.gamblingLossesCents),
       Math.max(0, components.otherItemizedCents),
+      Math.max(0, components.casualtyAndTheftLossCents ?? 0),
     ]),
   );
   return sumSafeCents([medicalAndCharityCents, cappedNonCharitableNonMedicalCents]);

@@ -117,6 +117,7 @@ for (const { vector, expected } of itemizedRows) {
       gamblingLossesCents: v.gambling,
       gamblingLossesUncappedBy90PctCents: v.gamblingUncapped,
       otherItemizedCents: v.other,
+      casualtyAndTheftLossCents: v.casualty,
     },
     federal: {
       ...(federal.federalInterest !== undefined ? { investmentInterestCents: federal.federalInterest } : {}),
@@ -132,6 +133,7 @@ for (const { vector, expected } of itemizedRows) {
     includeCharitable: flags.includeCharitable,
     includeGamblingLosses: flags.includeGambling,
     includeOtherItemized: flags.includeOther,
+    includeCasualtyAndTheftLosses: flags.includeCasualty,
     mortgageUseBeforeMcc: flags.useBeforeMcc,
     gamblingMode: flags.uncapped90 ? "uncapped90" : "federal",
     mortgageCapCents: caps.mortgage,
