@@ -121,7 +121,7 @@ describe("Northeast and Midwest statutory fixes (12 states)", () => {
         },
       }),
     ).state;
-    expect(nyItemHigh.lines.find((l) => l.line === "34")?.amountCents).toBe(d(20_000));
+    expect(nyItemHigh.lines.find((l) => l.line === "34")?.amountCents).toBe(1_740_750);
   });
 
   it("OH: $20 exemption credit applies when Ohio taxable income < $30,000 even if MAGI >= $30,000", () => {
@@ -454,7 +454,7 @@ describe("Northeast and Midwest statutory fixes (12 states)", () => {
     });
   });
 
-  it("NY: IT-272 tuition credit is per-student and full-year resident only", () => {
+  it("NY: IT-272 tuition credit totals all students and is full-year resident only", () => {
     const tuition3 = { nyQualifiedTuitionCents: d(3_000) };
     const twoStudents = calculateReturn(
       makeReturn("NY", 2025, "single", d(50_000), 0, {
@@ -469,7 +469,7 @@ describe("Northeast and Midwest statutory fixes (12 states)", () => {
     ).state;
     const base = calculateReturn(makeReturn("NY", 2025, "single", d(50_000))).state;
     expect(base.totalTaxCents - twoStudents.totalTaxCents).toBe(0);
-    expect((twoStudents.refundableCreditsCents ?? 0) - (base.refundableCreditsCents ?? 0)).toBe(d(400));
+    expect((twoStudents.refundableCreditsCents ?? 0) - (base.refundableCreditsCents ?? 0)).toBe(d(240));
 
     const nrBase = calculateReturn(
       makeReturn("NY", 2025, "single", d(50_000), 0, {

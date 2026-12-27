@@ -3,6 +3,7 @@ import { taxParamsFor } from "../../src/tax/core/params.js";
 import { MT_PARAMS } from "../../src/tax/states/jurisdictions/mt.js";
 import type { FilingStatus, TaxYear } from "../../src/tax/core/schemas.js";
 import type { FilingStateCode, StateReturnResult } from "../../src/tax/states/types.js";
+import { nyBandStartCents, nyPublishedTaxCents } from "./ny-published-tax.js";
 export interface StateCase {
   state: FilingStateCode;
   taxYear: TaxYear;
@@ -50,7 +51,7 @@ const sources = {
   SC: "South Carolina 2026 income-adjusted deduction worksheet: https://dor.sc.gov/sites/dor/files/policies/IL26-20.pdf",
   SCTable: "South Carolina SC1040TT, with 2026 bands projected: https://www.dor.sc.gov/find-a-form?search_api_fulltext=sc1040tt",
   CATable: "California Form 540 Tax Table (taxable income $100,000 or less): https://www.ftb.ca.gov/forms/2024/2024-540-booklet.pdf",
-  NYTable: "New York State Tax Table for Form IT-201 (taxable income less than $65,000): https://www.tax.ny.gov/pit/file/tax-tables/it201i-2024.htm",
+  NYTable: "New York State Tax Table for Form IT-201 (taxable income less than $65,000): https://www.tax.ny.gov/pit/file/tax-tables/",
   NJTable: "New Jersey Tax Table for Form NJ-1040 (taxable income less than $100,000): https://www.nj.gov/treasury/taxation/pdf/other_forms/tgi-ee/2024/1040i.pdf",
   MDTable: "Maryland Tax Table in the Form 502 Resident Booklet (taxable income less than $100,000): https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/instructions/2024/Resident-Booklet.pdf",
   RITable: "Rhode Island Tax Table (taxable income less than $100,000): https://tax.ri.gov/sites/g/files/xkgbur541/files/2024-10/2024%20RI%20Tax%20Tables_Complete_d.pdf",
@@ -215,66 +216,6 @@ export function caPublishedTaxCents(taxYear: TaxYear, filingStatus: FilingStatus
   const bounds = CA_PUBLISHED_BOUNDS[taxYear][CA_PUBLISHED_SCHEDULE[filingStatus]];
   const millionths = progressiveMillionths(caMidpointCents(taxableCents), bounds, CA_PUBLISHED_RATES);
   return taxableCents <= 10_000_000 ? wholeDollarTax(millionths) : centsTax(millionths);
-}
-
-const NY_PUBLISHED_SCHEDULE: Record<FilingStatus, "single" | "mfj" | "hoh"> = {
-  single: "single", mfs: "single", mfj: "mfj", hoh: "hoh",
-};
-const NY_PUBLISHED_BOUNDS: Record<"single" | "mfj" | "hoh", readonly number[]> = {
-  single: [850_000, 1_170_000, 1_390_000, 8_065_000, 21_540_000, 107_755_000, 500_000_000, 2_500_000_000],
-  mfj: [1_715_000, 2_360_000, 2_790_000, 16_155_000, 32_320_000, 215_535_000, 500_000_000, 2_500_000_000],
-  hoh: [1_280_000, 1_765_000, 2_090_000, 10_765_000, 26_930_000, 161_645_000, 500_000_000, 2_500_000_000],
-};
-const NY_PUBLISHED_RATES: Record<TaxYear, readonly number[]> = {
-  2022: [40_000, 45_000, 52_500, 58_500, 62_500, 68_500, 96_500, 103_000, 109_000],
-  2023: [40_000, 45_000, 52_500, 55_000, 60_000, 68_500, 96_500, 103_000, 109_000],
-  2024: [40_000, 45_000, 52_500, 55_000, 60_000, 68_500, 96_500, 103_000, 109_000],
-  2025: [40_000, 45_000, 52_500, 55_000, 60_000, 68_500, 96_500, 103_000, 109_000],
-  2026: [39_000, 44_000, 51_500, 54_000, 59_000, 68_500, 96_500, 103_000, 109_000],
-};
-const NY_PUBLISHED_BASES: Record<TaxYear, Record<"single" | "mfj" | "hoh", readonly number[]>> = {
-  2022: { single: [0, 34_000, 48_400, 60_000], mfj: [0, 68_600, 97_625, 120_200], hoh: [0, 51_200, 73_000, 90_100] },
-  2023: { single: [0, 34_000, 48_400, 60_000], mfj: [0, 68_600, 97_625, 120_200], hoh: [0, 51_200, 73_000, 90_100] },
-  2024: { single: [0, 34_000, 48_400, 60_000], mfj: [0, 68_600, 97_625, 120_200], hoh: [0, 51_200, 73_000, 90_100] },
-  2025: { single: [0, 34_000, 48_400, 60_000], mfj: [0, 68_600, 97_625, 120_200], hoh: [0, 51_200, 73_000, 90_100] },
-  2026: { single: [0, 33_200, 47_200, 58_600], mfj: [0, 66_900, 95_265, 117_400], hoh: [0, 49_900, 71_300, 88_000] },
-};
-
-export function nyBandStartCents(taxableCents: number): number {
-  if (taxableCents <= 0 || taxableCents >= 6_500_000) return taxableCents;
-  if (taxableCents < 1_300) return 0;
-  if (taxableCents < 2_500) return 1_300;
-  if (taxableCents < 5_000) return 2_500;
-  return taxableCents - (taxableCents % 5_000);
-}
-
-function nyMidpointCents(taxableCents: number): number {
-  if (taxableCents <= 0) return 0;
-  if (taxableCents < 1_300) return 650;
-  if (taxableCents < 2_500) return 1_900;
-  if (taxableCents < 5_000) return 3_750;
-  return fiftyBandMidpointCents(taxableCents);
-}
-
-export function nyPublishedTaxCents(taxYear: TaxYear, filingStatus: FilingStatus, taxableCents: number): number {
-  const schedule = NY_PUBLISHED_SCHEDULE[filingStatus];
-  const bounds = NY_PUBLISHED_BOUNDS[schedule];
-  const rates = NY_PUBLISHED_RATES[taxYear];
-  if (taxableCents >= 6_500_000) return centsTax(progressiveMillionths(taxableCents, bounds, rates));
-  const midpointCents = nyMidpointCents(taxableCents);
-  const lowersCents = [0, ...bounds.slice(0, 3)];
-  let segment = 0;
-  for (const [index, lowerCents] of lowersCents.entries()) {
-    if (midpointCents >= lowerCents) segment = index;
-  }
-  const baseCents = NY_PUBLISHED_BASES[taxYear][schedule][segment];
-  const lowerCents = lowersCents[segment];
-  const rate = rates[segment];
-  if (baseCents === undefined || lowerCents === undefined || rate === undefined) {
-    throw new Error(`Missing NY published tax segment ${segment}`);
-  }
-  const millionths = baseCents * 1_000_000 + (midpointCents - lowerCents) * rate;
-  return wholeDollarTax(millionths);
 }
 
 const NJ_PUBLISHED: Record<"single" | "joint", { bounds: readonly number[]; rates: readonly number[] }> = {
@@ -740,9 +681,9 @@ export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gai
         : filingStatus === "hoh" ? [269_300, 1_616_450, 5_000_000] : [215_400, 1_077_550, 5_000_000];
       const period = taxYear === 2022 ? 2022 : taxYear === 2026 ? 2026 : 2023;
       const worksheetSteps = {
-        2022: { single: [20_663, 482_736, 520_000, 14_995_205], mfj: [20_722, 62_274, 1_937_203, 1_043_250, 14_990_405], hoh: [36_161, 1_013_846, 728_000, 14_993_257] },
-        2023: { single: [29_271, 482_752, 520_000, 14_995_155], mfj: [25_955, 88_179, 1_937_235, 1_043_250, 14_990_395], hoh: [51_287, 1_013_846, 728_000, 14_993_232] },
-        2026: { single: [32_627, 482_752, 520_000, 14_995_195], mfj: [25_955, 98_579, 1_937_235, 1_043_250, 14_990_315], hoh: [57_335, 1_013_824, 728_000, 14_993_262] },
+        2022: { single: [20_638, 482_808, 519_957, 14_995_200], mfj: [20_769, 62_261, 1_937_175, 1_043_277, 14_990_370], hoh: [36_173, 1_013_868, 727_942, 14_993_280] },
+        2023: { single: [29_296, 482_724, 519_957, 14_995_200], mfj: [25_980, 88_179, 1_937_207, 1_043_277, 14_990_370], hoh: [51_274, 1_013_868, 727_942, 14_993_280] },
+        2026: { single: [32_692, 482_724, 519_957, 14_995_200], mfj: [25_935, 98_544, 1_937_207, 1_043_277, 14_990_370], hoh: [57_252, 1_013_846, 728_042, 14_993_280] },
       }[period][filingStatus === "mfs" ? "single" : filingStatus];
       for (const [index, edge] of edges.entries()) {
         const step = worksheetSteps[index];

@@ -167,7 +167,7 @@ describe("State-agnostic private golden returns", () => {
           },
         ],
       },
-      expected: { stateTaxableIncomeCents: 7200000, stateTotalTaxCents: 379500, stateRefundOrOwedCents: 20500 },
+      expected: { stateTaxableIncomeCents: 7200000, stateTotalTaxCents: 379600, stateRefundOrOwedCents: 20400 },
     });
   });
 });

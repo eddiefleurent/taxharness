@@ -3,7 +3,13 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { applyNyIt201LocalFields, applyNyIt203LocalFields, NY_IT201_LOCAL_FIELDS, NY_IT203_LOCAL_FIELDS } from "./ny-local-field-maps.js";
+import {
+  applyNyIt201LocalFields,
+  applyNyIt203LocalFields,
+  NY_IT201_LOCAL_FIELDS,
+  NY_IT203_LOCAL_FIELDS,
+  nyHandEntryWarnings,
+} from "./ny-local-field-maps.js";
 import { nyIt201Checkboxes, nyIt203Checkboxes, nyUsesItemized } from "./state-checkbox-maps.js";
 import {
   apportionmentRatioOf,
@@ -141,6 +147,7 @@ export function mapNyIt201Fields(input: TaxReturnInputDraft, s: StateReturnResul
     mapped.text[F.yonkersWithholding] = wholeDollarDigits(yonkersWithholding);
   }
   applyNyIt201LocalFields(s, mapped.text);
+  mapped.warnings.push(...nyHandEntryWarnings(s, "IT-201"));
   mapped.checkboxes = nyIt201Checkboxes(input, r.federal.deductionUsed === "itemized", nyUsesItemized(input, s, r));
   const localWithholdingUnsupported = [...s.warnings, ...r.warnings].some((warning) => warning.code === "NY_LOCAL_WITHHOLDING_UNSUPPORTED");
   if (localWithholdingUnsupported) {
@@ -195,6 +202,7 @@ export function mapNyIt203Fields(
     ],
   );
   applyNyIt203LocalFields(s, mapped.text);
+  mapped.warnings.push(...nyHandEntryWarnings(s, "IT-203"));
   mapped.checkboxes = nyIt203Checkboxes(input, nyUsesItemized(input, s, r));
   return mapped;
 }

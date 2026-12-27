@@ -28,6 +28,7 @@ interface Swap {
   readonly mutated: string;
   readonly site: SwitchSite;
   readonly pure: boolean;
+  readonly sides?: string;
 }
 
 interface Wrap {
@@ -107,7 +108,29 @@ function swapFor(sf: ts.SourceFile, source: string, site: SwitchSite): { swap: S
   }
   const start = node.getStart(sf);
   const mutated = source.slice(start, at) + after + source.slice(end, node.getEnd());
-  return { swap: { start, end: node.getEnd(), mutated, site, pure: isPure(node, sf) }, node };
+  return { swap: { start, end: node.getEnd(), mutated, site, pure: isPure(node, sf), ...comparedSides(sf, node) }, node };
+}
+
+const ORDER_TOKENS: ReadonlySet<ts.SyntaxKind> = new Set([
+  tsMod.SyntaxKind.LessThanToken,
+  tsMod.SyntaxKind.LessThanEqualsToken,
+  tsMod.SyntaxKind.GreaterThanToken,
+  tsMod.SyntaxKind.GreaterThanEqualsToken,
+  tsMod.SyntaxKind.EqualsEqualsEqualsToken,
+  tsMod.SyntaxKind.ExclamationEqualsEqualsToken,
+]);
+const CHOICE_CALL_RE = /^Math\.(?:min|max)$/;
+
+function comparedSides(sf: ts.SourceFile, node: ts.Node): { sides: string } | undefined {
+  for (let current = node; current.parent !== undefined && !tsMod.isStatement(current) && !tsMod.isFunctionLike(current); current = current.parent) {
+    if (tsMod.isBinaryExpression(current) && ORDER_TOKENS.has(current.operatorToken.kind) && isPure(current, sf)) {
+      return { sides: `[(${current.left.getText(sf)}),(${current.right.getText(sf)})]` };
+    }
+    if (tsMod.isCallExpression(current) && CHOICE_CALL_RE.test(current.expression.getText(sf)) && current.arguments.length === 2 && !current.arguments.some(tsMod.isSpreadElement) && isPure(current, sf)) {
+      return { sides: `[${current.arguments.map((argument) => `(${argument.getText(sf)})`).join(",")}]` };
+    }
+  }
+  return undefined;
 }
 
 const PURE_CALLEE_RE = /^(?:Math\.\w+|math\.\w+|BigInt|Number)$/;
@@ -199,7 +222,8 @@ function swapWrap(source: string, group: readonly Swap[]): Wrap {
   const { start, end } = required(group[0]);
   const original = source.slice(start, end);
   const arms = group.map((swap) => {
-    const compare = swap.pure ? `,()=>(${swap.mutated}),()=>(${original})` : "";
+    const sides = swap.sides === undefined ? "" : `,()=>${swap.sides}`;
+    const compare = swap.pure ? `,()=>(${swap.mutated}),()=>(${original})${sides}` : "";
     return `globalThis.__eqIs(${swap.site.id}${compare})?(${swap.mutated}):`;
   });
   return { start, end, open: `(${arms.join("")}(`, close: "))", inner: true };

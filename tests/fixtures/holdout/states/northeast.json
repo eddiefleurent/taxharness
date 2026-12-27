@@ -273,7 +273,7 @@
         }
       ]
     },
-    "expected": { "ny.taxableIncomeCents": 8380000, "ny.totalTaxCents": 436000, "ny.refundCents": 44000 }
+    "expected": { "ny.taxableIncomeCents": 8380000, "ny.totalTaxCents": 436100, "ny.refundCents": 43900 }
   },
   {
     "id": "ny-it201-2025-mfs",
@@ -298,7 +298,7 @@
         }
       ]
     },
-    "expected": { "ny.taxableIncomeCents": 7200000, "ny.totalTaxCents": 379500, "ny.refundCents": 20500 }
+    "expected": { "ny.taxableIncomeCents": 7200000, "ny.totalTaxCents": 379600, "ny.refundCents": 20400 }
   },
   {
     "id": "pa-40-2025",

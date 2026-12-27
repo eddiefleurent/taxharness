@@ -3,28 +3,21 @@ import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { mulRateHalfUp, roundRationalToWholeDollarsCents, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxYear } from "../../core/schemas.js";
-import {
-  applyMillionths,
-  buildCalculatedStateResult,
-  computeProgressiveTaxCents,
-  dependentCount,
-  resolveStateDeduction,
-  stateLines,
-} from "../brackets.js";
+import { applyMillionths, buildCalculatedStateResult, dependentCount, resolveStateDeduction, stateLines } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
-import { ptetAddbackForStateCents } from "../ptet-settlement.js";
+import { computeStatePtetSummary } from "../ptet-settlement.js";
 import { stateFederalObligationSummary } from "../treasury-dividends.js";
 import type { StateModule } from "../types.js";
 import { nyCdccCents } from "./ny-cdcc.js";
 import {
   ny2026CreditWarnings,
-  nyEsccCents,
   nyHouseholdCreditCents,
   nyIt203RefundableCredits,
   nyRealPropertyTaxCreditCents,
   nyTuitionBillsWarnings,
   nyTuitionCreditCents,
 } from "./ny-credits.js";
+import { nyEsccCents } from "./ny-escc.js";
 import { nyItemizedDeductionDetail } from "./ny-itemized.js";
 import {
   adjustNyYonkersForOtherStateCredit,
@@ -35,10 +28,10 @@ import {
 } from "./ny-local.js";
 import { calculateNyMctmt, nyMctmtAllocationEstimateWarning, nyMctmtLines, nyMctmtZoneReviewWarning } from "./ny-mctmt.js";
 import { nyPensionAnnuityExclusionCents, nyPensionExclusionWarnings } from "./ny-pension.js";
+import { nyRateScheduleTaxCents, type NySchedule as Schedule } from "./ny-rate-schedule.js";
 import { nyLocalWithholdingSummary } from "./ny-withholding.js";
 import { allocateYonkersIncome } from "./ny-yonkers.js";
 
-type Schedule = "single" | "mfj" | "hoh";
 type RatePeriod = 2022 | 2023 | 2026;
 const NY_SCHEDULE: Record<FilingStatus, Schedule> = { single: "single", mfs: "single", mfj: "mfj", hoh: "hoh" };
 const NY_DEDUCTIONS: Record<Schedule, number> = { single: 8_000, mfj: 16_050, hoh: 11_200 };
@@ -62,7 +55,7 @@ const NY_TABLE_LOWER_DOLLARS: Record<Schedule, readonly number[]> = {
 const NY_TABLE_BASES_CENTS: Record<RatePeriod, Record<Schedule, readonly number[]>> = {
   2022: { single: [0, 34_000, 48_400, 60_000], mfj: [0, 68_600, 97_625, 120_200], hoh: [0, 51_200, 73_000, 90_100] },
   2023: { single: [0, 34_000, 48_400, 60_000], mfj: [0, 68_600, 97_625, 120_200], hoh: [0, 51_200, 73_000, 90_100] },
-  2026: { single: [0, 33_200, 47_200, 58_600], mfj: [0, 66_900, 95_265, 117_400], hoh: [0, 49_900, 71_300, 88_000] },
+  2026: { single: [0, 33_200, 47_300, 58_600], mfj: [0, 66_900, 95_300, 117_400], hoh: [0, 49_900, 71_200, 87_900] },
 };
 function nyTableTaxCents(taxableIncomeCents: number, period: RatePeriod, schedule: Schedule): number {
   const midpointCents = nyTableMidpointCents(taxableIncomeCents);
@@ -129,7 +122,9 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
     const ssSubtractionCents = federal.socialSecurityTaxableCents ?? 0;
     const mods = input.nyModifications;
     const pensionExclusionCents = math.line(nyPensionAnnuityExclusionCents(input, federal.taxableIraAndPensionCents ?? 0));
-    const ptetAddbackCents = ptetAddbackForStateCents(input, "NY", math);
+    const ptet = computeStatePtetSummary(input, "NY", math);
+    const ptetAddbackCents = ptet.addbackCents;
+    const stateRefundCents = math.line(federal.taxableStateTaxRefundCents ?? 0);
     const muni = stateMuniInterestSummary(input, "NY", math);
     const additions = sumSafeCents([
       math.line(mods?.welfareSurchargeCents ?? 0),
@@ -141,6 +136,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
     ]);
     const subtotal = sumSafeCents([federal.agiCents, additions]);
     const subtractions = sumSafeCents([
+      stateRefundCents,
       treasuryCents,
       ssSubtractionCents,
       pensionExclusionCents,
@@ -163,13 +159,13 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
     const useTaxTable = agiCents <= RECAPTURE_START_CENTS && taxableIncomeCents < d(65_000);
     const bracketTaxCents = useTaxTable
       ? nyTableTaxCents(taxableIncomeCents, period, schedule)
-      : computeProgressiveTaxCents(taxableIncomeCents, NY_BRACKETS[schedule], NY_RATES[period], input.roundingMode);
+      : nyRateScheduleTaxCents(taxableIncomeCents, input.taxYear, schedule, NY_BRACKETS[schedule], NY_RATES[period], math);
     const recaptureCents = nyRecaptureCents(agiCents, taxableIncomeCents, bracketTaxCents, period, schedule, math);
     const taxBeforeCreditsCents = sumSafeCents([bracketTaxCents, recaptureCents]);
     const householdCreditCents = input.primaryClaimable ? 0 : nyHouseholdCreditCents(input, federal.agiCents);
     const appliedHousehold = Math.min(taxBeforeCreditsCents, householdCreditCents);
     const taxAfterHouseholdCents = sumSafeCents([taxBeforeCreditsCents, -appliedHousehold]);
-    const esccCents = nyEsccCents(input, federal.agiCents);
+    const esccCents = nyEsccCents(input, federal, math);
     const tentativeEic = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, 30n, 100n);
     const eitcCents = Math.max(0, sumSafeCents([tentativeEic, -appliedHousehold]));
     const cdccCents = nyCdccCents(input, federal, agiCents, math);
@@ -187,7 +183,9 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
       nysEsccCents: esccCents,
       nysCdccCents: cdccCents,
       nysEitcCents: eitcCents,
+      nysRealPropertyTaxCreditCents: realPropertyTaxCreditCents,
       nysTuitionCreditCents: tuitionCreditCents,
+      claimsPtetCredit: ptet.ownerCreditCents > 0,
       nycWithholdingCents: nyc,
       yonkersWithholdingCents: yonkers,
     });
@@ -251,6 +249,9 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
         { line: "32", label: "New York subtractions", amountCents: subtractions },
         { line: "73", label: "New York City tax withheld", amountCents: nyc },
         { line: "74", label: "Yonkers tax withheld", amountCents: yonkers },
+        ...(stateRefundCents > 0
+          ? [{ line: "25", label: "Taxable refunds of state and local income taxes", amountCents: stateRefundCents }]
+          : []),
         { line: "28", label: "U.S. Treasury interest subtraction", amountCents: treasuryCents },
         ...(pensionExclusionCents > 0
           ? [{ line: "29", label: "Pension and annuity income exclusion", amountCents: pensionExclusionCents }]
@@ -356,6 +357,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
             paymentLines: { withholding: "62", estimated: "65", refund: "68", owed: "70" },
             lines: [
               ...stateLines([
+                ...(stateRefundCents > 0 ? ([["24", "Taxable refunds of state and local income taxes", stateRefundCents]] as const) : []),
                 ["31", "Worldwide income after adjustments", agiCents],
                 ["31 NY", "New York income after adjustments", sourcedAgiCents],
                 ["37", "New York taxable income", taxableIncomeCents],
@@ -369,6 +371,7 @@ export const NY_STATE_MODULE: StateModule<"NY"> = {
                       ["360.1-total", "Form IT-360.1 local tax", it3601TotalCents] as const,
                     ]
                   : []),
+                ...local.it203Lines,
               ]),
               ...nyMctmtLines(it203Mctmt),
               ...stateLines([

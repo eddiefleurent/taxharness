@@ -88,7 +88,7 @@ describe("Progressive state returns", () => {
           },
         });
       }
-    expect(calculateReturn(withWages("NY", 2025, "single", 10_765_000)).state.totalTaxCents).toBe(541_075);
+    expect(calculateReturn(withWages("NY", 2025, "single", 10_765_000)).state.totalTaxCents).toBe(541_100);
     expect(calculateReturn(withWages("NY", 2025, "single", 15_765_000)).state.totalTaxCents).toBe(897_900);
   });
 
@@ -365,7 +365,8 @@ describe("Progressive state returns", () => {
     }
   });
 
-  it("keeps New York tax monotone across benefit-recapture boundaries", () => {
+  it("keeps New York tax monotone across benefit-recapture boundaries, apart from the printed whole-dollar bases", () => {
+    const printedBaseDropCents = 100;
     const wagesBoundaries: Record<FilingStatus, number[]> = {
       single: [8_865_000, 22_340_000, 108_555_000],
       mfs: [8_865_000, 22_340_000, 108_555_000],
@@ -384,8 +385,8 @@ describe("Progressive state returns", () => {
               for (const roundingMode of ["cents", "wholeDollar"] as const) {
                 const tax = (wages: number) =>
                   calculateReturn({ ...withWages("NY", taxYear, filingStatus, wages), roundingMode }).state.totalTaxCents;
-                expect(tax(boundary)).toBeGreaterThanOrEqual(tax(boundary - deltaCents));
-                expect(tax(boundary + deltaCents)).toBeGreaterThanOrEqual(tax(boundary));
+                expect(tax(boundary)).toBeGreaterThanOrEqual(tax(boundary - deltaCents) - printedBaseDropCents);
+                expect(tax(boundary + deltaCents)).toBeGreaterThanOrEqual(tax(boundary) - printedBaseDropCents);
               }
             },
           });

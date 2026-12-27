@@ -21,7 +21,7 @@ def proof():
 MASKED = ["last four 9876", "A*B", "xx12345", "xx-12345end", "x1234", "1234", "x x 12345"]
 INVALID = ["", "unknown", "<acct_ab>", "<x_ab>", "__", "redacted"]
 VALID = ["x12345", "ABC", "12345"]
-LOT = dict(source="1099-b", broker="Test", description="Fund", term="short", covered=True, proceedsCents=500, costBasisCents=300)
+LOT = dict(source="1099-b", broker="Test", description="Fund", term="short", covered=True, proceedsCents=500, costBasisCents=300, washSaleDisallowedCents=0)
 
 
 def cases():

@@ -134,6 +134,8 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
   const params = taxParamsFor(input.taxYear, filingStatus, input.qualifyingSurvivingSpouse === true);
   const { line } = makeLineMath(roundingMode);
   const taxableCareCents = f.form2441?.taxableEmployerBenefitsCents ?? 0;
+  const form4137TipsCents = f.form4137?.unreportedTipsIncomeCents ?? 0;
+  const form8919WagesCents = f.form8919?.totalWagesCents ?? 0;
   const clergyExcessCents = f.clergyTax?.taxableExcessHousingAllowanceCents ?? 0;
   const w2Facts = (input.w2s ?? []).flatMap((w2, index) =>
     params.includesSpouseWages || w2.owner !== "spouse"
@@ -172,22 +174,32 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
       line: "1z",
       label: "Total wages",
       amountCents: f.wagesCents,
-      citation: "IRC §61(a)(1); Form 1040, line 1z; Form 2441",
+      citation: [
+        "IRC §61(a)(1); Form 1040, line 1z; Form 2441",
+        ...(form4137TipsCents > 0 ? ["Form 4137"] : []),
+        ...(form8919WagesCents > 0 ? ["Form 8919"] : []),
+      ].join("; "),
       statute: "IRC § 61(a)(1)",
       ruleId: "federal.wages",
       evidenceTier: "statutory_exact",
       inputs: [
         ...w2Facts,
+        ...(form4137TipsCents > 0
+          ? [fact("f4137.unreported_tips", "Unreported tips (Form 4137, line 1c)", form4137TipsCents, "IRC § 3101")]
+          : []),
         fact("f2441.taxable_benefits", "Taxable dependent care benefits", taxableCareCents),
+        ...(form8919WagesCents > 0 ? [fact("f8919.wages", "Wages from Form 8919 (line 1g)", form8919WagesCents, "IRC § 3101")] : []),
         ...(clergyExcessCents > 0 ? [fact("clergy.excess_allowance", "Taxable excess clergy housing allowance", clergyExcessCents)] : []),
       ],
       steps: [
         amount(
           "Included W-2 Box 1 wages after line rounding",
-          sumSafeCents([f.wagesCents, -taxableCareCents, -clergyExcessCents]),
+          sumSafeCents([f.wagesCents, -taxableCareCents, -form4137TipsCents, -form8919WagesCents, -clergyExcessCents]),
           "IRC § 61(a)(1)",
         ),
+        ...(form4137TipsCents > 0 ? [amount("Add unreported tips (Form 4137, line 1c)", form4137TipsCents, "IRC § 3101")] : []),
         amount("Add taxable dependent care benefits", taxableCareCents, "IRC § 129"),
+        ...(form8919WagesCents > 0 ? [amount("Add Form 8919 wages (line 1g)", form8919WagesCents, "IRC § 3101")] : []),
         ...(clergyExcessCents > 0 ? [amount("Add taxable excess clergy housing allowance", clergyExcessCents, "IRC § 107")] : []),
       ],
       notes: ["W-2 references use their one-based positions in the return input."],

@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import { createRng, hashText, isRecord, ReturnInputs, RowDomain } from "./claim-inputs.ts";
+import { createRng, fixedNumberFields, hashText, isRecord, ReturnInputs, RowDomain } from "./claim-inputs.ts";
 import { resolveCandidate } from "./mutant-worker.ts";
 import { loadReplayCapture } from "./oracles.ts";
 
@@ -58,7 +58,7 @@ export interface ClaimWorkerConfig {
 
 declare global {
   var __eqAt: ((...ids: number[]) => void) | undefined;
-  var __eqIs: ((id: number, broken?: () => unknown, normal?: () => unknown) => boolean) | undefined;
+  var __eqIs: ((id: number, broken?: () => unknown, normal?: () => unknown, sides?: () => readonly unknown[]) => boolean) | undefined;
   var __eqWork: ((units: number, wholeReturn?: unknown) => void) | undefined;
 }
 
@@ -66,6 +66,7 @@ export const SEEDS_PER_SECTION = 6;
 const ROW_SEEDS_PER_CLAIM = 60;
 const RETURN_SEEDS_PER_CLAIM = 20;
 const CHANGED_POOL = 40;
+const CLOSE_INPUTS = 6;
 const RETURN_SEED_LIMIT = 1_200;
 const LOOP_LIMIT = 3_000_000;
 const RETURN_COST = 20;
@@ -79,6 +80,7 @@ class Probe {
   readonly evaluated = new Set<number>();
   readonly changed = new Set<number>();
   steps = 0;
+  gap: number | undefined;
   private calls = 0;
   private nested = false;
 
@@ -87,7 +89,7 @@ class Probe {
       this.steps += 1;
       if (this.watching) for (const id of ids) this.reached.add(id);
     };
-    globalThis.__eqIs = (id, broken, normal) => {
+    globalThis.__eqIs = (id, broken, normal, sides) => {
       this.steps += 1;
       if (!this.watching) {
         if (++this.calls > LOOP_LIMIT) throw new Error("the broken code never finishes");
@@ -97,6 +99,7 @@ class Probe {
       this.evaluated.add(id);
       if (this.changed.has(id)) return false;
       if (broken === undefined || normal === undefined || !this.same(broken, normal)) this.changed.add(id);
+      else if (sides !== undefined && id === this.only) this.measure(sides);
       return false;
     };
   }
@@ -112,10 +115,24 @@ class Probe {
     }
   }
 
+  private measure(sides: () => readonly unknown[]): void {
+    this.nested = true;
+    try {
+      const [left, right] = sides();
+      const gap = Number(left) - Number(right);
+      this.gap = Number.isSafeInteger(gap) ? gap : undefined;
+    } catch {
+      this.gap = undefined;
+    } finally {
+      this.nested = false;
+    }
+  }
+
   watch<T>(only: number, task: () => T): T {
     this.reached.clear();
     this.evaluated.clear();
     this.changed.clear();
+    this.gap = undefined;
     this.only = only;
     this.watching = true;
     try {
@@ -197,6 +214,7 @@ interface Source {
   item(index: number): unknown;
   run(input: unknown, index: number): unknown;
   vary(input: unknown, rng: ReturnType<typeof createRng>): unknown;
+  aim(input: unknown, gap: number, rng: ReturnType<typeof createRng>): unknown;
 }
 
 async function load<T>(specifier: string, name: string): Promise<T> {
@@ -222,6 +240,10 @@ function installResolver(dir: string): void {
   Reflect.apply(bun.plugin, bun, [plugin]);
 }
 
+function distanceOf(gap: number): number {
+  return gap === 0 ? Number.POSITIVE_INFINITY : Math.abs(gap);
+}
+
 class ClaimRunner {
   readonly probe = new Probe();
   readonly sources = new Map<string, Source>();
@@ -239,6 +261,7 @@ class ClaimRunner {
     const run = await load<Engine>(path.join(dir, "formal/z3/bun_sync_runner.js"), "runReplayInput");
     const calculate = await load<Engine>(path.join(dir, "src/tax/engine.ts"), "calculateReturn");
     const schema = await load<ReturnInputs["schema"]>(path.join(dir, "src/tax/core/schemas.ts"), "TaxReturnInputSchema");
+    const fixedNumbers = fixedNumberFields(schema);
     for (const [section, rows] of sectionsOf(capture.payload)) {
       if (rows.length === 0) continue;
       let runners: RowRunner[] | undefined;
@@ -250,7 +273,8 @@ class ClaimRunner {
           runners ??= captureRunners(run, capture.payload, section, rows);
           return runners.map((runner) => runner(row, index));
         },
-        vary: (row, rng) => (domain ??= new RowDomain(rows)).vary(rng, row),
+        vary: (row, rng) => (domain ??= new RowDomain(rows, fixedNumbers)).vary(rng, row),
+        aim: (row, gap, rng) => (domain ??= new RowDomain(rows, fixedNumbers)).aim(rng, row, gap),
       });
     }
     const inputs = new ReturnInputs(schema, thresholds);
@@ -274,7 +298,9 @@ class ClaimRunner {
     this.sources.set(RETURN_SECTION, {
       size: captured + budget.freshReturns,
       item: (index) => (returns[index] ??= inputs.fresh(createRng(hashText(`${seed}|${index - captured}`)))),
-      run: (input) => calculate(input), vary: (input, rng) => inputs.vary(rng, input),
+      run: (input) => calculate(input),
+      vary: (input, rng) => inputs.vary(rng, input),
+      aim: (input, gap, rng) => inputs.aim(rng, input, gap),
     });
   }
 
@@ -322,13 +348,19 @@ class ClaimRunner {
     let compared = 0;
     let changed = 0;
     let difference: ClaimDifference | undefined;
+    const close: { section: string; index: number; input: unknown; gap: number }[] = [];
     const compare = (section: string, source: Source, input: unknown, index: number): boolean => {
       const normal = this.probe.watch(id, () => this.attempt(source, input, index, false));
       if (normal === null || !this.probe.reached.has(id)) return false;
       ran += 1;
       if (!this.probe.evaluated.has(id)) return false;
       compared += 1;
-      if (!this.probe.changed.has(id)) return false;
+      if (!this.probe.changed.has(id)) {
+        const { gap } = this.probe;
+        if (gap !== undefined && !close.some((item) => item.gap === gap && item.section === section)) close.push({ section, index, input, gap });
+        close.sort((a, b) => distanceOf(a.gap) - distanceOf(b.gap)).splice(CLOSE_INPUTS);
+        return false;
+      }
       changed += 1;
       const broken = this.probe.withBroken(id, () => this.attempt(source, input, index, true));
       if (broken !== normal) difference = { section, input, normal, broken: broken ?? "nothing" };
@@ -357,14 +389,16 @@ class ClaimRunner {
         if (compare(section, source, input, index)) pool.push({ section, index, input });
         if (difference !== undefined) return { id, ran, compared, changed, difference };
       }
+      close.splice(0, close.length, ...close.filter((item) => starts.some((start) => start.section === item.section)));
       this.units = 0;
       this.probe.steps = 0;
       for (let runs = 0; runs + this.cost() < limit; runs++) {
-        const seed = pool.length > 0 && rng.int(3) > 0 ? rng.pick(pool) : rng.pick(starts);
+        const target = close.length > 0 && rng.int(2) === 0 ? rng.pick(close) : undefined;
+        const seed = target ?? (pool.length > 0 && rng.int(3) > 0 ? rng.pick(pool) : rng.pick(starts));
         const source = this.sources.get(seed.section);
         if (source === undefined) throw new Error(`unknown section ${seed.section}`);
         const base = "input" in seed ? seed.input : source.item(seed.index);
-        const input = source.vary(base, rng);
+        const input = target === undefined ? source.vary(base, rng) : source.aim(base, target.gap, rng);
         if (compare(seed.section, source, input, seed.index) && pool.length < CHANGED_POOL) pool.push({ section: seed.section, index: seed.index, input });
         if (difference !== undefined) return { id, ran, compared, changed, difference };
       }

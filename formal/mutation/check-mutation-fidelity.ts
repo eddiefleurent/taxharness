@@ -4,7 +4,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertSupportedBun } from "./bun-version.ts";
-import { checkClaims, type ClaimReport, DEFAULT_CLAIM_SEED, reportClaims, scaleBudget } from "./claim-check.ts";
+import { checkClaims, type ClaimReport, DEFAULT_CLAIM_SEED, reportWithFallbacks, scaleBudget } from "./claim-check.ts";
 import { readClaimFinds, writeClaimFinds } from "./claim-finds.ts";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
 import { AST_CHECK_KILL_CEILINGS, checkGlobalKillRatchets } from "./manifest-allowlist.ts";
@@ -186,7 +186,7 @@ async function testClaims(claimed: readonly Mutant[], replayPath: string, worker
   const started = performance.now();
   const saved = readClaimFinds(argValue("--claim-finds-in"));
   const added = await claimsAddedSince(argValue("--changed-from"));
-  const report = reportClaims(await checkClaims(claimed, { root: ROOT, replayPath, workers, budget, seed, saved, added }), seed);
+  const report = reportWithFallbacks(await checkClaims(claimed, { root: ROOT, replayPath, workers, budget, seed, saved, added }), seed);
   for (const error of report.errors) console.log(error);
   console.log(`${report.summary} (${((performance.now() - started) / 1000).toFixed(1)}s)`);
   const findsOut = argValue("--claim-finds-out");

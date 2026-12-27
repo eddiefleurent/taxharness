@@ -164,7 +164,7 @@ export function mapNyIt201XFields(
   const nycLine47 = afterState.lines.find((row) => row.line === "47");
   if (nycLine47) {
     if (nycLine47.label.includes("part-year")) {
-      putDefined(text, F.nycPartYearTax, stateLineCents(afterState, "54"));
+      putDefined(text, F.nycPartYearTax, stateLineCents(afterState, "52"));
       putDefined(text, F.nycTaxBeforeCredits, stateLineCents(afterState, "52"));
       putDefined(text, F.nycNetTax, stateLineCents(afterState, "54"));
     } else {

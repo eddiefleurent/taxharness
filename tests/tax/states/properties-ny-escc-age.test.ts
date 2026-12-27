@@ -10,6 +10,7 @@ function resident(taxYear: 2022 | 2023, age: number, useBirthYear = false) {
     w2s: [{ id: "w1", owner: "primary", employer: "Synthetic", box1WagesCents: 5_000_000, box2FedWithheldCents: 0 }],
     federalDependentCredits: {
       primaryTin: "work_ssn",
+      specialSituations: false,
       dependents: [
         {
           qualifyingChildUnder17: true,
