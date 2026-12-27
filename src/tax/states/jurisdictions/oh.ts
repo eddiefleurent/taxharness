@@ -15,6 +15,7 @@ import {
   type TaxScheduleBand,
   taxSchedule,
 } from "../brackets.js";
+import { resolveStateScheduleAComponents } from "../itemized-deductions.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
@@ -84,6 +85,14 @@ function personalExemptionCents(magiCents: number, count: number, year: TaxYear)
   return perExemptionCents * count;
 }
 
+function ohMedicalDeductionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
+  const components = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
+  if (!components) return 0;
+  const floorCents = math.applyRationalRate(Math.max(0, federal.agiCents), 3n, 40n);
+  const careCents = sumSafeCents([components.grossMedicalCents, -components.ltcAllowedCents, -floorCents]);
+  return sumSafeCents([components.ltcQualifiedEnteredCents, Math.max(0, careCents)]);
+}
+
 export const OH_STATE_MODULE: StateModule<"OH"> = {
   code: "OH",
   calculate: (input, federal, math) => {
@@ -92,6 +101,7 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
     const ptetAddbackCents = ptetAddbackForStateCents(input, "OH", math);
     const muni = stateMuniInterestSummary(input, "OH", math);
     const refundDeductionCents = math.line(federal.taxableStateTaxRefundCents ?? 0);
+    const medicalDeductionCents = ohMedicalDeductionCents(input, federal, math);
     const magiCents = Math.max(
       0,
       sumSafeCents([
@@ -101,6 +111,7 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
         -treasuryCents,
         -ssSubtractionCents,
         -refundDeductionCents,
+        -medicalDeductionCents,
       ]),
     );
     const businessIncomeCents = ohBusinessIncomeCents(input, federal.farmProfit, math);
@@ -166,6 +177,9 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
         ...(refundDeductionCents > 0
           ? [{ line: "2c", label: "State and local income tax refund deduction", amountCents: refundDeductionCents }]
           : []),
+        ...(medicalDeductionCents > 0
+          ? [{ line: "2d", label: "Unreimbursed medical and long-term care insurance deduction", amountCents: medicalDeductionCents }]
+          : []),
         ...(businessDeductionCents > 0
           ? [{ line: "2b", label: "Ohio business income deduction (IT BUS)", amountCents: businessDeductionCents }]
           : []),
@@ -184,6 +198,15 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
                 code: "OH_SCHEDULE_E_REVIEW" as const,
                 message:
                   "Ohio treated Schedule E as nonbusiness. Enter the signed net qualifying business portion from IT BUS in ohioScheduleEBusinessCents, including eligible losses. Joint returns attribute it to the primary filer.",
+              },
+            ]
+          : []),
+        ...((input.scheduleA?.medicalExpensesCents ?? 0) > 0
+          ? [
+              {
+                code: "OH_HEALTH_PREMIUMS_REVIEW" as const,
+                message:
+                  "Ohio deducted qualified long-term care premiums in full and other medical expenses above 7.5% of federal AGI. Health insurance premiums paid after tax for months without employer or Medicare eligibility are deductible in full, so check the Ohio medical expense worksheet if any are included.",
               },
             ]
           : []),
