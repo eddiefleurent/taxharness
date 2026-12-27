@@ -115,10 +115,10 @@ is_merged_into_main() {
   [ "$merge_count" = "0" ] || return 1
   local cherry_out
   cherry_out="$(git cherry refs/remotes/origin/main "refs/heads/$branch" 2>/dev/null)" || return 1
-  if [ -z "$cherry_out" ] || ! printf '%s\n' "$cherry_out" | grep -q '^+'; then
-    return 0
-  fi
-  return 1
+  case $'\n'"$cherry_out" in
+    *$'\n+'*) return 1 ;;
+    *) return 0 ;;
+  esac
 }
 
 matches_closed_pr_tip() {

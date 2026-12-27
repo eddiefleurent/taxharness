@@ -211,8 +211,8 @@ describe("cleanup-worktrees.sh", () => {
     expect(res.stdout).toContain("feat/merged");
     expect(res.stdout).toContain("feat/closed-pr");
     expect(res.stdout).toContain("chore/orphan-gone-pr-match");
-    expect(res.stdout).not.toContain("would remove worktree " + fx.worktrees.goneUnpushed);
-    expect(res.stdout).not.toContain("would remove worktree " + fx.worktrees.forkCollision);
+    expect(res.stdout).not.toContain(`would remove worktree ${fx.worktrees.goneUnpushed}`);
+    expect(res.stdout).not.toContain(`would remove worktree ${fx.worktrees.forkCollision}`);
     for (const wt of Object.values(fx.worktrees)) {
       expect(existsSync(wt), `${wt} should remain in dry-run`).toBe(true);
     }
@@ -447,23 +447,36 @@ describe("run-graph root-cause failure reporting", () => {
     expect(captured.stderr).toContain("Cancelled 2 sibling step(s) after root-fail failed");
   });
 
-  it("reports a sibling that already exited non-zero while close was pending as FAIL, not CANCEL", async () => {
+  it("reports a sibling that already exited non-zero while close was pending as FAIL and reaps its descendant", async () => {
+    const syncDir = makeTempDir("taxharness-graph-sync-");
+    const marker = join(syncDir, "exited.marker");
+    const started = Date.now();
     const results = await runGraph(
       [
-        { name: "root-fail", cmd: ["bun", "-e", "setTimeout(() => { console.error('FIRST_FAIL'); process.exit(1); }, 80);"] },
+        {
+          name: "root-fail",
+          cmd: [
+            "bun",
+            "-e",
+            "import { existsSync } from 'node:fs'; const marker = process.env.SYNC_MARKER ?? ''; const wait = () => { if (existsSync(marker)) { setTimeout(() => { console.error('FIRST_FAIL'); process.exit(1); }, 30); } else { setTimeout(wait, 5); } }; wait();",
+          ],
+          env: { SYNC_MARKER: marker },
+        },
         {
           name: "pending-close-fail",
           cmd: [
             "bun",
             "-e",
-            "import { spawn } from 'node:child_process'; console.error('SECOND_FAIL'); spawn('bun', ['-e', 'setTimeout(() => {}, 220)'], { stdio: 'inherit', detached: true }).unref(); process.exit(1);",
+            "import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs'; console.error('SECOND_FAIL'); spawn('bun', ['-e', 'setTimeout(() => {}, 15000)'], { stdio: 'inherit' }).unref(); writeFileSync(process.env.SYNC_MARKER ?? '', '1'); process.exit(1);",
           ],
+          env: { SYNC_MARKER: marker },
         },
         { name: "slow-sibling", cmd: ["bun", "-e", "setTimeout(() => process.exit(0), 15000);"] },
       ],
       { maxConcurrency: 3 },
     );
 
+    expect(Date.now() - started).toBeLessThan(5000);
     const byName = new Map(results.map((r) => [r.name, r]));
     expect(byName.get("root-fail")?.rootFailure).toBe(true);
     expect(byName.get("pending-close-fail")?.aborted).toBeUndefined();

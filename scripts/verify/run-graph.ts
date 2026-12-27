@@ -109,12 +109,13 @@ function launch(step: Step, origin: number, children: Map<ChildProcess, string>)
 function stopAll(children: Map<ChildProcess, string>): Set<string> {
   const signalled = new Set<string>();
   for (const [child, name] of children) {
-    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) continue;
-    signalled.add(name);
+    if (child.pid === undefined) continue;
+    const stillRunning = child.exitCode === null && child.signalCode === null;
+    if (stillRunning) signalled.add(name);
     try {
       process.kill(-child.pid, "SIGTERM");
     } catch {
-      child.kill("SIGTERM");
+      if (stillRunning) child.kill("SIGTERM");
     }
   }
   return signalled;
