@@ -109,27 +109,6 @@ function utModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
   return { subtraction, refund, ptetAddbackCents, muni, taxableIncomeCents };
 }
 
-export function utStateIncomeTaxInItemizedCents(
-  input: TaxReturnInput,
-  usedItemizedDeduction: boolean | undefined,
-  federalAgiCents: number,
-  math: LineMath,
-): number {
-  if (!usedItemizedDeduction || !input.scheduleA) return 0;
-  const sch = input.scheduleA;
-  const incomeTaxCents = math.line(Math.max(0, sch.stateAndLocalTaxesCents));
-  const salesTaxCents = math.line(Math.max(0, sch.stateAndLocalGeneralSalesTaxCents ?? 0));
-  if (salesTaxCents > incomeTaxCents || incomeTaxCents <= 0) return 0;
-  if (input.taxYear <= 2024) {
-    return Math.min(incomeTaxCents, UT_PRE_2025_STATE_TAX_CAP_CENTS);
-  }
-  const realEstateCents = math.line(Math.max(0, sch.realEstateTaxesCents ?? 0));
-  const personalPropertyCents = math.line(Math.max(0, sch.personalPropertyTaxesCents ?? 0));
-  const saltPaidCents = sumSafeCents([incomeTaxCents, realEstateCents, personalPropertyCents]);
-  const saltClaimedCents = Math.min(saltPaidCents, federalSaltCapCents(input, federalAgiCents, math));
-  return Math.min(incomeTaxCents, taxableAfter(saltClaimedCents, sumSafeCents([realEstateCents, personalPropertyCents])));
-}
-
 const UT_RESIDENT_MODULE: StateModule<"UT"> = {
   code: "UT",
   calculate: (input, federal, math) => {
@@ -137,7 +116,24 @@ const UT_RESIDENT_MODULE: StateModule<"UT"> = {
     const rate = UT_RATE[input.taxYear];
     const initialTaxCents = computeFlatTaxCents(taxableIncomeCents, rate, input.roundingMode);
     const federalDeductionCents = math.line(federal.deductionCents);
-    const stateIncomeTaxInItemizedCents = utStateIncomeTaxInItemizedCents(input, federal.usedItemizedDeduction, federal.agiCents, math);
+    let stateIncomeTaxInItemizedCents = 0;
+    if (federal.usedItemizedDeduction && input.scheduleA) {
+      const sch = input.scheduleA;
+      const incomeTaxCents = math.line(Math.max(0, sch.stateAndLocalTaxesCents));
+      const salesTaxCents = math.line(Math.max(0, sch.stateAndLocalGeneralSalesTaxCents ?? 0));
+      if (incomeTaxCents >= salesTaxCents && incomeTaxCents > 0) {
+        if (input.taxYear <= 2024) {
+          stateIncomeTaxInItemizedCents = Math.min(incomeTaxCents, UT_PRE_2025_STATE_TAX_CAP_CENTS);
+        } else {
+          const propCents = sumSafeCents([
+            math.line(Math.max(0, sch.realEstateTaxesCents ?? 0)),
+            math.line(Math.max(0, sch.personalPropertyTaxesCents ?? 0)),
+          ]);
+          const saltClaimedCents = Math.min(sumSafeCents([incomeTaxCents, propCents]), federalSaltCapCents(input, federal.agiCents, math));
+          stateIncomeTaxInItemizedCents = Math.min(incomeTaxCents, taxableAfter(saltClaimedCents, propCents));
+        }
+      }
+    }
     const federalDeductionForCreditCents = Math.max(0, sumSafeCents([federalDeductionCents, -stateIncomeTaxInItemizedCents]));
     const depExemptionCents = utExemptionDependentCount(input) * UT_DEP_EXEMPTION_CENTS[input.taxYear];
     const initialCreditCents = computeFlatTaxCents(

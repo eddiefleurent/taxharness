@@ -1,3 +1,8 @@
+import type { LineMath } from "../../tax/core/line-math.js";
+import { sumSafeCents } from "../../tax/core/money.js";
+import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import type { TaxCalculationResult } from "../../tax/engine.js";
+
 export const UT_TC40_FIELDS = {
   filingStatus: "40 Filing status",
   fedAgi: "40 Line 4",
@@ -34,3 +39,25 @@ export const UT_TC40_FIELDS = {
   refund: "40 Line 42",
   voluntaryFromRefund: "40 Line 43",
 } as const;
+
+export function utExportStateTaxInItemizedCents(
+  input: TaxReturnInputDraft,
+  r: TaxCalculationResult,
+  taxYear: number,
+  math: LineMath,
+): number {
+  const sa = r.federal.deductionUsed === "itemized" && input.scheduleA ? r.federal.scheduleA : undefined;
+  if (sa?.saltElection !== "income" || sa.stateAndLocalIncomeTaxCents <= 0) return 0;
+  if (taxYear <= 2024) return Math.min(sa.stateAndLocalIncomeTaxCents, 1_000_000);
+  return Math.min(
+    sa.stateAndLocalIncomeTaxCents,
+    Math.max(
+      0,
+      sumSafeCents([
+        sa.saltCappedCents,
+        -math.line(input.scheduleA?.realEstateTaxesCents ?? 0),
+        -math.line(input.scheduleA?.personalPropertyTaxesCents ?? 0),
+      ]),
+    ),
+  );
+}

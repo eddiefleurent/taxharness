@@ -4,9 +4,8 @@ import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { computeFlatTaxCents, type StateReturnResult, utStateIncomeTaxInItemizedCents } from "../../tax/states/client.js";
+import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { parseExportInput } from "../parse-export-input.js";
 import {
   mapStandard,
   otherStateCreditCentsOf,
@@ -17,6 +16,7 @@ import {
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
 import { ar1000fRadios } from "./state-radio-maps.js";
+import { utExportStateTaxInItemizedCents } from "./ut-tc40-fields.js";
 
 export const UT_TC40_FIELDS = {
   federalAgi: "40 Line 4",
@@ -101,7 +101,7 @@ export function mapUtTc40Fields(input: TaxReturnInputDraft, s: StateReturnResult
   const federalDeduction = r.federal.deductionCents;
   const math = makeLineMath(r.federal.roundingMode);
   const itemizedUsed = r.federal.deductionUsed === "itemized" && !!input.scheduleA;
-  const stateTaxInItemized = utStateIncomeTaxInItemizedCents(parseExportInput(input), itemizedUsed, r.federal.agiCents, math);
+  const stateTaxInItemized = utExportStateTaxInItemizedCents(input, r, year, math);
   const creditBase = Math.max(0, sumSafeCents([depExemption, federalDeduction, -stateTaxInItemized]));
   const initialCredit = computeFlatTaxCents(creditBase, 60_000, r.federal.roundingMode);
   const taxAfterCredit = Math.max(0, sumSafeCents([grossTax, -taxpayerCredit]));

@@ -36,7 +36,6 @@ export { njW2WagesCents } from "./jurisdictions/nj-wages.js";
 export { type OhBusinessIncome, ohBusinessIncome } from "./jurisdictions/oh-business-income.js";
 export { orRegularExemptions } from "./jurisdictions/or-exemptions.js";
 export { orFederalTaxSubtractionCents } from "./jurisdictions/or-federal-subtraction.js";
-export { utStateIncomeTaxInItemizedCents } from "./jurisdictions/ut.js";
 export { getLoadedStateModule, hasStateModuleLoader, loadStateModule } from "./loader.js";
 export {
   computeMoveDateProration,

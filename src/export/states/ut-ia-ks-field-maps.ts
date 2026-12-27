@@ -3,9 +3,8 @@ import { makeLineMath } from "../../tax/core/line-math.js";
 import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { computeFlatTaxCents, type StateReturnResult, utStateIncomeTaxInItemizedCents } from "../../tax/states/client.js";
+import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { parseExportInput } from "../parse-export-input.js";
 import { KS_K40_FIELDS } from "./ks-k40-fields.js";
 import { ia1040Checkboxes } from "./state-checkbox-maps.js";
 import {
@@ -18,7 +17,7 @@ import {
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
-import { UT_TC40_FIELDS } from "./ut-tc40-fields.js";
+import { UT_TC40_FIELDS, utExportStateTaxInItemizedCents } from "./ut-tc40-fields.js";
 
 export { KS_K40_FIELDS, UT_TC40_FIELDS };
 
@@ -104,7 +103,7 @@ export function mapUtTc40Fields(input: TaxReturnInputDraft, s: StateReturnResult
   const threshold = UT_PHASEOUT_CENTS[taxYear]?.[utStatus] ?? UT_PHASEOUT_CENTS[2025][utStatus] ?? 0;
   const phaseoutIncome = Math.max(0, sumSafeCents([taxable, -threshold]));
   const phaseout = computeFlatTaxCents(phaseoutIncome, 13_000, mode);
-  const stateTaxInItemized = utStateIncomeTaxInItemizedCents(parseExportInput(input), r.federal.deductionUsed === "itemized", fedAgi, math);
+  const stateTaxInItemized = utExportStateTaxInItemizedCents(input, r, taxYear, math);
   const creditBase = Math.max(0, sumSafeCents([afterExemptions, -stateTaxInItemized]));
   const initialCredit = computeFlatTaxCents(creditBase, 60_000, mode);
   const taxpayerCredit = Math.max(0, sumSafeCents([initialCredit, -phaseout]));
