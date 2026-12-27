@@ -232,11 +232,11 @@ export function selectDeductions(
         )
       : 0;
   const itemizedForm1116Line3aCents = sumSafeCents([itemizedLine3aBeforeSection68Cents, -line3aSection68ReductionCents]);
-  const baseScheduleA =
-    scheduleABeforeLimit ??
-    (totalForm4684ItemizedCents > 0 && enteredItemizedCents === 0
+  const lossOnlyScheduleA =
+    !scheduleABeforeLimit && totalForm4684ItemizedCents > 0
       ? calculateScheduleA(ScheduleAInputSchema.parse({}), agiCents, params, math, agiCents, 0, investmentInterestCents, 0)
-      : undefined);
+      : undefined;
+  const baseScheduleA = scheduleABeforeLimit ?? (enteredItemizedCents === 0 ? lossOnlyScheduleA : undefined);
   const standardDeductionCents = sumSafeCents([
     federalStandardDeductionFor(
       {
@@ -311,9 +311,14 @@ export function selectDeductions(
       ? itemizedQbi
       : qbiAt(sumSafeCents([agiCents, -(useItemized ? itemizedBeforeSection68Cents : deductionCents), -obbbDeductionsCents]));
   const casualtyLossBeforeFloorCents = form4684?.line16RemainingPersonalLossCents ?? 0;
-  const stateScheduleAInput =
-    adjustedScheduleAInput ?? (totalForm4684ItemizedCents > 0 && enteredItemizedCents === 0 ? ScheduleAInputSchema.parse({}) : undefined);
-  const stateScheduleAComponents = buildStateScheduleAContext(stateScheduleAInput, scheduleA, gamblingWinningsCents, math, ltcContext);
+  const stateScheduleAInput = adjustedScheduleAInput ?? (totalForm4684ItemizedCents > 0 ? ScheduleAInputSchema.parse({}) : undefined);
+  const stateScheduleAComponents = buildStateScheduleAContext(
+    stateScheduleAInput,
+    scheduleA ?? lossOnlyScheduleA,
+    gamblingWinningsCents,
+    math,
+    ltcContext,
+  );
   const stateScheduleA = stateScheduleAComponents && {
     ...stateScheduleAComponents,
     ...((totalForm4684ItemizedCents > 0 || casualtyLossBeforeFloorCents > 0) && {

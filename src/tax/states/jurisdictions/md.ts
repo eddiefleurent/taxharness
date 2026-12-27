@@ -14,7 +14,7 @@ import {
   filerCount,
   isJointSpouseReturn,
   isMfsMandatoryItemized,
-  itemizableScheduleA,
+  optionalScheduleA,
   seniorCount,
   splitRefundableCredits,
   stateItemizedDeductionCents,
@@ -141,7 +141,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
       minimum === maximum ? d(minimum) : Math.max(d(minimum), Math.min(d(maximum), applyMillionths(incomeCents, 150_000, math)));
     const standardDeductionCents = standardDeductionFor(agiCents);
     const mustItemize = isMfsMandatoryItemized(input);
-    const mayItemize = mustItemize || (federal.usedItemizedDeduction === true && Boolean(itemizableScheduleA(input, federal)));
+    const mayItemize = mustItemize || (federal.usedItemizedDeduction === true && Boolean(optionalScheduleA(input, federal)));
     const rawItemizedCents = mayItemize
       ? stateItemizedDeductionCents(input, federal.agiCents, {
           federal,

@@ -15,6 +15,7 @@ import {
   isMfsMandatoryItemized,
   isQss,
   itemizableScheduleA,
+  optionalScheduleA,
   seniorCount,
   stateItemizedDeductionCents,
   stateLines,
@@ -62,7 +63,7 @@ function gaExemptionCents(input: TaxReturnInput): number {
 }
 
 function gaItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
-  const sch = itemizableScheduleA(input, federal);
+  const sch = optionalScheduleA(input, federal);
   if (!sch) return 0;
   const saltCapCents = federalSaltCapCents(input, federal.agiCents, math);
   const nonSaltCents = stateItemizedDeductionCents(input, federal.agiCents, {

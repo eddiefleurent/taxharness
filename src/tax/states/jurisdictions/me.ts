@@ -8,7 +8,7 @@ import {
   computeProgressiveTaxCents,
   dependentCount,
   isJointSpouseReturn,
-  itemizableScheduleA,
+  optionalScheduleA,
   resolveStateDeduction,
   seniorCount,
   splitRefundableCredits,
@@ -211,7 +211,7 @@ function calculateMe(
     ME_STANDARD[input.taxYear][status],
     ME_SENIOR_ADDL_STD[input.taxYear][status] * (seniorCount(input) + blindCount),
   ]);
-  const medicalCents = itemizableScheduleA(input, federal)
+  const medicalCents = optionalScheduleA(input, federal)
     ? stateItemizedDeductionCents(input, agiCents, {
         federal,
         math,
@@ -224,7 +224,7 @@ function calculateMe(
         includeOtherItemized: false,
       })
     : 0;
-  const rawAllItemized = itemizableScheduleA(input, federal)
+  const rawAllItemized = optionalScheduleA(input, federal)
     ? stateItemizedDeductionCents(input, agiCents, { federal, math, includeCasualtyAndTheftLosses: federal.usedItemizedDeduction === true })
     : 0;
   const nonMedicalCents = Math.max(0, sumSafeCents([rawAllItemized, -medicalCents]));

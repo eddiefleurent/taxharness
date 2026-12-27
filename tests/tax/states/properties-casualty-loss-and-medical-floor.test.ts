@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AZ_140_FIELDS, mapAz140Fields } from "../../../src/export/states/co-az-md-in-field-maps.js";
 import { GA_500_FIELDS, mapGa500Fields } from "../../../src/export/states/il-pa-oh-ga-mi-field-maps.js";
 import type { StateCode, TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
@@ -144,6 +145,17 @@ describe("casualty and disaster losses on state itemized deductions", () => {
     const calculated = calculateReturn(input);
     const mapped = mapGa500Fields(input, calculated.state, calculated);
     expect(mapped.text[GA_500_FIELDS.itemizedDeduction]).toBe("40000");
+  });
+
+  it("keeps the loss when the other federal deductions were entered as one total", () => {
+    const draft = (state: StateCode) =>
+      itemizer(state, 2025, 90_000, { ...loss("qualified", 20_000), scheduleA: undefined, itemizedDeductionsCents: usd(30_000) });
+    for (const state of ["AZ", "DE", "MD", "MS", "OR"] as const) expect(itemizedDollars(draft(state))).toBe(20_000);
+    const arizona = draft("AZ");
+    const calculated = calculateReturn(arizona);
+    expect(mapAz140Fields(arizona, calculated.state, calculated).text[AZ_140_FIELDS.deduction]).toBe("20000");
+    expect(itemizedDollars(draft("GA"))).toBe(12_000);
+    expect(calculateReturn(draft("OK")).state.lines.some((line) => line.label === "Oklahoma standard deduction")).toBe(true);
   });
 });
 

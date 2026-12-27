@@ -226,7 +226,7 @@ function fallbackScheduleAComponents(
   };
 }
 
-export function itemizableScheduleA(
+export function optionalScheduleA(
   input: TaxReturnInput,
   federal?: { scheduleA?: StateFederalScheduleAContext },
 ): ScheduleAInput | undefined {
@@ -237,13 +237,21 @@ export function itemizableScheduleA(
     : undefined;
 }
 
+export function itemizableScheduleA(
+  input: TaxReturnInput,
+  federal?: { scheduleA?: StateFederalScheduleAContext },
+): ScheduleAInput | undefined {
+  const hasUnknownBreakdown = !input.scheduleA && input.itemizedDeductionsCents > 0;
+  return hasUnknownBreakdown ? undefined : optionalScheduleA(input, federal);
+}
+
 export function resolveStateScheduleAComponents(
   input: TaxReturnInput,
   agiCents: number,
   math?: LineMath,
   federal?: StateFederalContext,
 ): StateFederalScheduleAContext | undefined {
-  if (!itemizableScheduleA(input, federal)) return undefined;
+  if (!optionalScheduleA(input, federal)) return undefined;
   if (federal?.scheduleA) return federal.scheduleA;
   return fallbackScheduleAComponents(input, agiCents, math ?? makeLineMath(input.roundingMode), federal);
 }
@@ -304,7 +312,7 @@ export function primaryOnlyFederalMortgageInterestCents(
 }
 
 export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: number, opts?: StateItemizedOptions): number {
-  const sch = itemizableScheduleA(input, { scheduleA: opts?.scheduleA ?? opts?.federal?.scheduleA });
+  const sch = optionalScheduleA(input, { scheduleA: opts?.scheduleA ?? opts?.federal?.scheduleA });
   if (!sch) return 0;
   const resolvedMath = opts?.math ?? makeLineMath(input.roundingMode);
   const components =
