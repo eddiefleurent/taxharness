@@ -122,6 +122,11 @@ export interface StateFederalContext {
   investmentInterestCents?: number;
   charitableDeductionCents?: number;
   casualtyAndDisasterLossCents?: number;
+  form4684?: {
+    sectionAEvents: readonly { federallyDeclaredDisaster: boolean; electPriorYear165i: boolean; line10TotalLossCents: number }[];
+    sectionBEvents: readonly unknown[];
+    line13TotalPersonalGainsCents: number;
+  };
   eicEarnedIncomeCents?: number;
   eicQualifiedEarnedIncomeCents?: number;
   investmentIncomeCents?: number;

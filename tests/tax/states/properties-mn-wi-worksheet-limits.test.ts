@@ -121,9 +121,23 @@ describe("Wisconsin 2026 disaster losses in the itemized deduction credit", () =
     expect(result.invariants).toEqual([]);
     return lineOf(result.state.lines, "13");
   };
-  const event = (federallyDeclaredDisaster: boolean): Omit<TaxReturnInputDraft, "taxYear"> => ({
+  const event = (federallyDeclaredDisaster: boolean, insured = 0): Omit<TaxReturnInputDraft, "taxYear"> => ({
     form4684: {
       sectionAEvents: [
+        ...(insured > 0
+          ? [
+              {
+                properties: [
+                  {
+                    costOrAdjustedBasisCents: d(1_000),
+                    insuranceOrReimbursementCents: d(1_000 + insured),
+                    fmvBeforeCents: d(20_000),
+                    fmvAfterCents: 0,
+                  },
+                ],
+              },
+            ]
+          : []),
         {
           federallyDeclaredDisaster,
           stateDeclaredDisaster: !federallyDeclaredDisaster,
@@ -141,6 +155,11 @@ describe("Wisconsin 2026 disaster losses in the itemized deduction credit", () =
 
   it("allows nothing for a disaster only a state declared", () => {
     expect(credit(2026, event(false))).toBe(0);
+    expect(credit(2026, event(false, 6_000))).toBe(0);
+  });
+
+  it("offsets insurance gains before the 10% limit", () => {
+    expect(credit(2026, event(true, 6_000))).toBe(fivePercent(40_000 - 100 - 6_000 - 10_000, 4_344));
   });
 
   it("restores the federal $500 floor on an entered net qualified loss", () => {
