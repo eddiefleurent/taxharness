@@ -24,7 +24,7 @@ function uncreditedW2StateWithholdingWarnings(input: TaxReturnInput): EngineWarn
     {
       code: "W2_STATE_WITHHOLDING_WITHOUT_STATE",
       message: `${uncredited.length} W-2 with Box 17 state withholding has a missing or invalid Box 15 state (${formatUsd(cents)} not credited). Enter the state code to credit it.`,
-      target: { group: "w2s", index: originalW2Index(first, input.w2s.indexOf(first)), field: "state" },
+      target: { group: "w2s", index: originalW2Index(input, input.w2s.indexOf(first)), field: "state" },
     },
   ];
 }

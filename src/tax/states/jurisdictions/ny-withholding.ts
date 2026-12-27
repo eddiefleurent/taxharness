@@ -20,7 +20,7 @@ export function nyLocalWithholdingSummary(input: TaxReturnInput, math: LineMath)
 
   for (const [position, w] of input.w2s.entries()) {
     if (!joint && w.owner === "spouse") continue;
-    const index = originalW2Index(w, position);
+    const index = originalW2Index(input, position);
     const resolved = resolveW2NyLocalWithholding(w);
     nycAmounts.push(resolved.nycCents);
     yonkersAmounts.push(resolved.yonkersCents);

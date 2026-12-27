@@ -164,12 +164,19 @@ describe("Fix field lands where the named field can be edited", () => {
   it("property: correcting Box 17 on the jumped-to W-2 card clears the withholding-above-wages warning", async () => {
     await fc.assert(
       fc.asyncProperty(fc.integer({ min: 1, max: 2_000 }), async (dollars) => {
-        const view = await mount({ ...BASE, w2s: [{ ...W2, state: "NC", box17StateWithheldCents: 9_000_000 }] });
+        const view = await mount({
+          ...BASE,
+          w2s: [
+            { ...W2, id: "first", state: "NC" },
+            { ...W2, state: "NC", box17StateWithheldCents: 9_000_000 },
+          ],
+        });
+        expect(queuedAnchor(view.input, "WITHHOLDING_EXCEEDS_GROSS_PAYMENT")).toBe("review-field-w2s-1-box17StateWithheldCents");
         const card = jumpForWarning(view.input, "WITHHOLDING_EXCEEDS_GROSS_PAYMENT");
         const field = controlIn(card, "Box 17 state tax withheld");
         expect(field).not.toBeNull();
         type(field!, String(dollars));
-        expect(view.input.w2s?.[0]?.box17StateWithheldCents).toBe(dollars * 100);
+        expect(view.input.w2s?.[1]?.box17StateWithheldCents).toBe(dollars * 100);
         expect(codes(view.input)).not.toContain("WITHHOLDING_EXCEEDS_GROSS_PAYMENT");
       }),
       { numRuns: 4 },

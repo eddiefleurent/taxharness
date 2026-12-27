@@ -181,6 +181,8 @@ def prove_status_limits() -> None:
 
 
 def prove_document_owners() -> None:
+    retained, skipped = Int("w2_retained"), Int("w2_skipped")
+    expect_counterexample("filtered W-2 position misses excluded spouse forms", [retained >= 0, skipped > 0, retained != retained + skipped])
     named, spouse_named, subject, excluded, business = (Bool(f"sp_{key}") for key in ("named", "spouse_named", "subject", "excluded", "business"))
     fishing, medical = Int("sp_fishing"), Int("sp_medical")
     working = self_employment_misc(subject, fishing, medical, excluded)
@@ -260,6 +262,13 @@ def primary_only(given: dict) -> dict:
 
 def expected(case):
     kind = case["kind"]
+    if kind == "w2Warning":
+        owners = case["owners"]
+        before = owners[:case["offender"]]
+        kept = sum((If(BoolVal(owner == "primary"), 1, 0) for owner in before), IntVal(0))
+        skipped = sum((If(BoolVal(owner == "spouse"), 1, 0) for owner in before), IntVal(0))
+        count = sum(If(BoolVal(owner == "primary"), 1, 0) for owner in owners)
+        return concrete_values({"index": kept + skipped, "source": IntVal(case["offender"]), "count": count})
     if kind == "returnParams":
         return return_params(case)
     if kind == "statusTable":
