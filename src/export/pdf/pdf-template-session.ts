@@ -14,7 +14,7 @@ import {
 import type { FormFieldValues } from "../field-format.js";
 import { ExportReconciliationError } from "../reconcile/runtime-reconcile-shared.js";
 import { decryptPdfIfEncrypted } from "./pdf-decrypt.js";
-import { applyFieldValuesWithIndex, ExportValidationError, stripTemplateCalculations } from "./pdf-field-apply.js";
+import { applyFieldValuesWithIndex, ExportValidationError, stripTemplateCalculations, updateRightAlignedComb } from "./pdf-field-apply.js";
 import { stampDeterministicPdfMetadata } from "./pdf-metadata.js";
 import {
   appendCopiedPagesWithAcroForm,
@@ -169,7 +169,7 @@ export class PreparedPdfTemplate {
         }
         if (field.needsAppearancesUpdate()) {
           const origWidgets = this.originalStates.get(field)?.widgets;
-          field.defaultUpdateAppearances(this.helvetica);
+          if (!updateRightAlignedComb(field, this.helvetica)) field.defaultUpdateAppearances(this.helvetica);
           const widgets = field.acroField.getWidgets();
           for (let i = 0; i < widgets.length; i++) {
             const widget = widgets[i];

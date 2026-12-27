@@ -8,6 +8,7 @@ import {
   applyFieldValuesWithIndex,
   ExportValidationError,
   stripTemplateCalculations,
+  updateRightAlignedComb,
 } from "./pdf-field-apply.js";
 import { stampDeterministicPdfMetadata } from "./pdf-metadata.js";
 import { appendCopiedPagesWithAcroForm, prefixRootAcroFields } from "./pdf-page-copy.js";
@@ -81,6 +82,12 @@ export async function fillTemplateDocument(
   );
   let appearanceUpdateFailed = false;
   try {
+    if (helvetica) {
+      for (const name of Object.keys(expectedText)) {
+        const field = byName.get(name);
+        if (field) updateRightAlignedComb(field, helvetica);
+      }
+    }
     form.updateFieldAppearances();
   } catch {
     appearanceUpdateFailed = true;
