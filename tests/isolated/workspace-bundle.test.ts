@@ -190,6 +190,11 @@ describe("workspace production bundle boundary", () => {
       );
       expect(new Set(pdfLibPakoCopies).size, "expected pdf-lib packages to share one bundled pako").toBeLessThanOrEqual(1);
 
+      const pngDecoderStubs = assetFiles.filter(
+        (name) => name.endsWith(".js") && readFileSync(join(outDir, "assets", name), "utf8").includes("PNG embedding is unavailable"),
+      );
+      expect(pngDecoderStubs, "expected pdf-lib's unused PNG decoder to be left out").toHaveLength(1);
+
       const budget = checkBundleBudget(outDir);
       expect(budget.ok).toBe(true);
       expect(budget.emittedAssets.some((asset) => asset.label.endsWith(".mjs"))).toBe(true);
