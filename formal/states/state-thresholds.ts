@@ -4,6 +4,7 @@ import { MT_PARAMS } from "../../src/tax/states/jurisdictions/mt.js";
 import type { FilingStatus, TaxYear } from "../../src/tax/core/schemas.js";
 import type { FilingStateCode, StateReturnResult } from "../../src/tax/states/types.js";
 import { dcBandStartCents, dcPublishedTaxCents } from "./dc-published-tax.js";
+export { dcTableCeilingDropCents } from "./dc-published-tax.js";
 import { nyBandStartCents, nyPublishedTaxCents } from "./ny-published-tax.js";
 import { WI_TABLE_AUTHORITY, wiDeductionRowStartsCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
 export interface StateCase {

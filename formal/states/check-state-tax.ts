@@ -1,4 +1,3 @@
-import { dcTableCeilingDropCents } from "./dc-published-tax.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -38,7 +37,7 @@ import {
   buildStateScheduleProbeBundle, loadStateScheduleProbe, verifySchedule, type Schedule, type StateScheduleProbe,
 } from "./state-schedule-oracle.js";
 import { wiPublishedDeductionCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
-import { arkansas2026AdjustmentBandTaxes, candidateAmounts, cliffAt, scPublishedTaxCents, statutoryCliffs, type StateCase } from "./state-thresholds.js";
+import { arkansas2026AdjustmentBandTaxes, candidateAmounts, cliffAt, dcTableCeilingDropCents, scPublishedTaxCents, statutoryCliffs, type StateCase } from "./state-thresholds.js";
 import { resolveFormalWorkerCount, runWorkerPool } from "./worker-pool.js";
 
 const maxWages = 2_510_000_000;
@@ -299,8 +298,7 @@ function sweep(row: StateCase, schedules: readonly Schedule[], mix: IncomeMix, i
     const current = stateAt(income);
     const next = stateAt(income + 1);
     const diff = next.totalTaxCents - current.totalTaxCents;
-    if (current.totalTaxCents + dcTableCeilingDropCents(row.state, current.taxableIncomeCents) < previousTax ||
-      diff < -dcTableCeilingDropCents(row.state, next.taxableIncomeCents)) issues.push(`non-monotonic tax ${trace} at ${income} (${diff} cents, prior sample ${previousTax}, current ${current.totalTaxCents})`);
+    if (current.totalTaxCents + dcTableCeilingDropCents(row.state, current.taxableIncomeCents) < previousTax || diff < -dcTableCeilingDropCents(row.state, next.taxableIncomeCents)) issues.push(`non-monotonic tax ${trace} at ${income} (${diff} cents, prior sample ${previousTax}, current ${current.totalTaxCents})`);
     if (row.state === "SC") {
       assert.equal(current.totalTaxCents, scPublishedTaxCents(row.taxYear, current.taxableIncomeCents), `SC resident tax ${trace}/${income}`);
     }
