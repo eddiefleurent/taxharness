@@ -46,7 +46,6 @@ export function assembleFederalStateContext(values: {
   stateScheduleA?: StateFederalScheduleAContext;
   charitableDeductionCents?: number;
   casualtyAndDisasterLossCents?: number;
-  form4684?: StateFederalContext["form4684"];
   qbiDeductionCents: number;
   wagesCents: number;
   additionalMedicareTaxCents: number;
@@ -223,7 +222,7 @@ export function assembleFederalStateContext(values: {
     investmentInterestCents: values.investmentInterestCents ?? values.stateScheduleA?.investmentInterestCents,
     ...(values.charitableDeductionCents !== undefined && { charitableDeductionCents: values.charitableDeductionCents }),
     ...(values.casualtyAndDisasterLossCents !== undefined && { casualtyAndDisasterLossCents: values.casualtyAndDisasterLossCents }),
-    ...(values.form4684 && { form4684: values.form4684 }),
+    ...(sources.form4684 && { form4684: sources.form4684 }),
     qbiDeductionCents,
     hasScheduleF: sources.scheduleF !== undefined,
     wagesCents,

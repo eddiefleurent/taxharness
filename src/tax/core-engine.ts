@@ -251,7 +251,6 @@ export function calculateReturnWithState(
     stateScheduleA: ded.stateScheduleA,
     charitableDeductionCents: ded.charitableDeductionCents,
     casualtyAndDisasterLossCents: ded.casualtyAndDisasterLossCents,
-    form4684: ded.form4684,
     qbiDeductionCents,
     wagesCents,
     additionalMedicareTaxCents,
