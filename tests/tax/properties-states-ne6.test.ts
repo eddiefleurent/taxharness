@@ -177,7 +177,7 @@ describe("Northeast and DC resident returns", () => {
   });
 
   it("NE-8: DC deductions stay fixed after federal changes", () => {
-    expect(stateTax(wageReturn("DC", 2025, "single", 10_000_000))).toBe(562_500);
+    expect(stateTax(wageReturn("DC", 2025, "single", 10_000_000))).toBe(562_600);
     for (const year of [2025, 2026] as const) {
       for (const status of FILING_STATUSES) {
         const expected = { single: 1_500_000, mfs: 1_500_000, hoh: 2_250_000, mfj: 3_000_000 }[status];

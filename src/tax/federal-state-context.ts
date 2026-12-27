@@ -266,6 +266,7 @@ export function assembleFederalStateContext(values: {
       sources.scheduleFNetProfitCents,
       -sources.deductibleHalfSeTaxCents,
     ]),
+    eicEffectiveEarnedIncomeCents: earnedIncomeCredit?.effectiveEarnedIncomeCents ?? 0,
     ...(earnedIncomeCredit?.disqualifiedReason === undefined && {
       eicQualifiedEarnedIncomeCents: earnedIncomeCredit?.effectiveEarnedIncomeCents ?? 0,
     }),

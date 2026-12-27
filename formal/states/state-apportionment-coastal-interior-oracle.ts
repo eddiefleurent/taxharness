@@ -1,3 +1,4 @@
+import { dcPublishedTaxCents } from "./dc-published-tax.js";
 import assert from "node:assert/strict";
 import { calculateReturn } from "../../src/tax/engine.js";
 import {
@@ -32,8 +33,6 @@ export const COASTAL_INTERIOR_STATES: readonly CoastalInteriorState[] = [
   "AL", "CA", "DC", "HI", "ID", "KY", "MS", "NJ", "NY", "SC", "VA", "WI",
 ];
 
-const DC_TOPS = [1_000_000, 4_000_000, 6_000_000, 25_000_000, 50_000_000, 100_000_000];
-const DC_RATES = [40_000, 60_000, 65_000, 85_000, 92_500, 97_500, 107_500];
 const DC_STD_DED: Record<TaxYear, Record<FilingStatus, number>> = {
   2022: { single: 1_295_000, mfs: 1_295_000, hoh: 1_940_000, mfj: 2_590_000 },
   2023: { single: 1_385_000, mfs: 1_385_000, hoh: 2_080_000, mfj: 2_770_000 },
@@ -262,7 +261,7 @@ function oracleCoastalInterior(params: {
     const dayShare = bigRoundRatio(dNum, dDen, 10_000n);
     const proratedDed = bigRational(DC_STD_DED[taxYear][filingStatus], dayShare, 10_000n, mode);
     const taxable = bigLine(Math.max(0, sourcedInc - proratedDed), mode);
-    const totalTax = bigLine(bigBrackets(taxable, DC_TOPS, DC_RATES, mode), mode);
+    const totalTax = dcPublishedTaxCents(taxYear, filingStatus, taxable, mode === "wholeDollar");
     return { taxable, totalTax };
   }
 
