@@ -43,9 +43,11 @@ export function caSourcedEarnedIncomeCents(
   const caW2s = w2s.filter((w2) => w2.state === "CA");
   const caBox16Cents = sumSafeCents(caW2s.map((w2) => w2.box16StateWagesCents));
   const caBox1Cents = sumSafeCents(caW2s.map((w2) => w2.box1WagesCents));
-  const splitW2s = caW2s.length > 0 && w2s.some((w2) => w2.state !== "" && w2.state !== "CA");
-  if (caBox16Cents > 0 || splitW2s) {
-    const caWageCents = caBox16Cents > 0 ? caBox16Cents : caBox1Cents;
+  const hasOtherStateW2 = w2s.some((w2) => w2.state !== "" && w2.state !== "CA");
+  if (caBox16Cents > 0 || hasOtherStateW2) {
+    const unassignedCents =
+      caW2s.length > 0 ? 0 : prorate(sumSafeCents(w2s.filter((w2) => w2.state === "").map((w2) => w2.box1WagesCents)));
+    const caWageCents = caBox16Cents > 0 ? caBox16Cents : sumSafeCents([caBox1Cents, unassignedCents]);
     const nonWageRawCents = sumSafeCents([rawEarnedIncomeCents, -federalWagesCents]);
     return sumSafeCents([caWageCents, prorate(nonWageRawCents)]);
   }

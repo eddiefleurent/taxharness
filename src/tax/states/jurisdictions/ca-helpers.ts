@@ -6,7 +6,7 @@ import { taxParamsFor } from "../../core/params.js";
 import type { TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import { summarizeNecAndMisc } from "../../core/self-employment.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
-import { calEitcFromTable2025Cents } from "./ca-caleitc-table-2025.js";
+import { calEitcFromBookletTableCents } from "./ca-caleitc-table.js";
 import { CA_EITC_RATES, type CaliforniaYear } from "./ca-parameters.js";
 
 export function calculateCalEitcCents(
@@ -18,17 +18,18 @@ export function calculateCalEitcCents(
 ): number {
   const maxIncomeCents = d(year.calEitcMaxIncome);
   if (earnedIncomeCents <= 0 || earnedIncomeCents > maxIncomeCents || agiCents > maxIncomeCents) return 0;
-  if (year.calEitcOfficialTable) return calEitcFromTable2025Cents(earnedIncomeCents, agiCents, dependents);
   const idx: 0 | 1 | 2 | 3 = dependents <= 0 ? 0 : dependents === 1 ? 1 : dependents === 2 ? 2 : 3;
-  const maxCreditCents = d(year.calEitcMaxCredits[idx]);
-  const phaseoutStartCents = d(year.calEitcPhaseoutStarts[idx]);
+  const { calEitc } = year;
+  if ("earnedIncomeAmounts" in calEitc) return calEitcFromBookletTableCents(earnedIncomeCents, agiCents, idx, calEitc, maxIncomeCents);
+  const maxCreditCents = d(calEitc.maxCredits[idx]);
+  const phaseoutStartCents = d(calEitc.phaseoutStarts[idx]);
   const incomeForPhaseoutCents = Math.max(earnedIncomeCents, agiCents);
   const rate = CA_EITC_RATES[idx];
   const phaseInCreditCents = Math.min(maxCreditCents, applyRationalRate(earnedIncomeCents, rate, 1_000_000n));
   if (incomeForPhaseoutCents <= phaseoutStartCents) {
     return phaseInCreditCents;
   }
-  const plateauCents = d(idx === 0 ? year.calEitcKinkCredits[0] : year.calEitcKinkCredits[1]);
+  const plateauCents = d(idx === 0 ? calEitc.kinkCredits[0] : calEitc.kinkCredits[1]);
   const kinkOffsetCents = Number((BigInt(maxCreditCents - plateauCents) * 1_000_000n) / rate);
   const kinkCents = phaseoutStartCents + kinkOffsetCents;
   if (incomeForPhaseoutCents <= kinkCents) {
@@ -73,12 +74,12 @@ export function calculateCaYctcCents(
     totalNetLossCents <= d(year.yctcMaxNetLoss);
   if ((calEitcCents <= 0 && !zeroEarnedEligible) || childrenUnder6Count <= 0) return 0;
   const maxCreditCents = d(year.yctcMaxCredit);
-  const phaseoutStartCents = d(year.yctcPhaseoutStart ?? 25_000);
+  const phaseoutStartCents = d(year.yctcPhaseoutStart);
   const incomeForPhaseoutCents = Math.max(0, rawEarnedIncomeCents);
   if (incomeForPhaseoutCents <= phaseoutStartCents) return maxCreditCents;
-  if (year.calEitcOfficialTable) {
-    const excess = BigInt(incomeForPhaseoutCents - phaseoutStartCents) / 100n;
-    const credit = sumSafeCents([maxCreditCents, -Number((excess * 2171n) / 100n)]);
+  if (year.yctcReductionCentsPer100Dollars !== undefined) {
+    const excessDollars = BigInt(incomeForPhaseoutCents - phaseoutStartCents) / 100n;
+    const credit = sumSafeCents([maxCreditCents, -Number((excessDollars * year.yctcReductionCentsPer100Dollars) / 100n)]);
     return credit <= 0 ? 0 : Math.max(100, roundToWholeDollarsCents(credit));
   }
   if (incomeForPhaseoutCents >= maxIncomeCents) return 0;

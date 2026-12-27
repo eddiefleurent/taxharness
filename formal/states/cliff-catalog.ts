@@ -1087,6 +1087,13 @@ function configureRecurringTaxTable(scenario: Scenario, config: RecurringTaxTabl
   scenario.boundaries = [...edges.values()];
 }
 
+const CA_EITC_TABLE_EDGES = {
+  2022: { firstEdge: 4_250, lastEdge: 5_000, maxIncome: 30_000, booklet: "instructions.html" },
+  2023: { firstEdge: 4_400, lastEdge: 5_150, maxIncome: 30_950, booklet: "booklet.html" },
+  2024: { firstEdge: 4_550, lastEdge: 5_300, maxIncome: 31_950, booklet: "booklet.html" },
+  2025: { firstEdge: 4_700, lastEdge: 5_450, maxIncome: 32_900, booklet: "booklet.pdf" },
+} as const;
+
 function configureCaTaxTable(scenario: Scenario): void {
   const { taxYear, filingStatus } = scenario;
   const explicitTargetCents: number[] = [];
@@ -1104,23 +1111,24 @@ function configureCaTaxTable(scenario: Scenario): void {
     explicitTargetCents,
     tax: (taxableCents) => caPublishedTaxCents(taxYear, filingStatus, taxableCents),
   });
-  if (taxYear === 2025 && filingStatus !== "mfs") {
-    const statute = "California Form FTB 3514 2025 Instructions (https://www.ftb.ca.gov/forms/2025/2025-3514-booklet.pdf)";
+  if (taxYear !== 2026 && filingStatus !== "mfs") {
+    const { firstEdge, lastEdge, maxIncome, booklet } = CA_EITC_TABLE_EDGES[taxYear];
+    const statute = `California Form FTB 3514 ${taxYear} Instructions (https://www.ftb.ca.gov/forms/${taxYear}/${taxYear}-3514-${booklet})`;
     const at = cachedCalculator(scenario);
     const edges = new Map(scenario.boundaries.map((edge) => [edge.income, edge]));
-    for (let income = d(4_700) + 50; income <= d(5_450) + 50; income += d(50)) {
+    for (let income = d(firstEdge) + 50; income <= d(lastEdge) + 50; income += d(50)) {
       const increase = netTax(at(income), "CA") - netTax(at(income - 1), "CA");
       if (increase > 1) {
-        const entry = boundary(scenario, "California Form FTB 3514 2025 CalEITC $50 table band", statute, income, increase - 1, "agi", income);
+        const entry = boundary(scenario, `California Form FTB 3514 ${taxYear} CalEITC $50 table band`, statute, income, increase - 1, "agi", income);
         entry.band = true;
         edges.set(income, entry);
       }
     }
-    const maxEdge = d(32_900) + 1;
+    const maxEdge = d(maxIncome) + 1;
     if (!edges.has(maxEdge)) {
       const increase = netTax(at(maxEdge), "CA") - netTax(at(maxEdge - 1), "CA");
       if (increase > 1) {
-        edges.set(maxEdge, boundary(scenario, "California Form FTB 3514 2025 CalEITC $32,900 limit", statute, maxEdge, increase - 1, "agi", maxEdge));
+        edges.set(maxEdge, boundary(scenario, `California Form FTB 3514 ${taxYear} CalEITC $${maxIncome.toLocaleString("en-US")} limit`, statute, maxEdge, increase - 1, "agi", maxEdge));
       }
     }
     scenario.boundaries = [...edges.values()];

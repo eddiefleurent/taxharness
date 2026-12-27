@@ -57,6 +57,7 @@ export const STATE_WARNING_READINESS_POLICY = {
     manualStep:
       "Verify the official 2026 California FTB 3514 $50-band CalEITC table and Young Child Tax Credit phaseout rules before filing.",
   },
+  CA_FEDERAL_DIFFERENCE_REVIEW: ADVISORY,
   CA_MORTGAGE_ORIGINATION_REVIEW: {
     disposition: "blocking",
     reason:

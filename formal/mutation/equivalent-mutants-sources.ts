@@ -65,8 +65,6 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("Both undefined and zero fail the positive wash-basis comparison."),
   ["src/tax/equity-comp-reconciler.ts|reconcileEquityComp|const owned = owners.map((owner, index) => sumSafeCents([income(plan, owner), -planEvidence(byOwner[index] ?? [], plan)]));|byOwner[index] ?? []->byOwner[index]#1"]:
     mathEntry("byOwner is mapped over the same two owners and contains a defined array at each queried index."),
-  ["src/tax/wash-sale-holdings.ts|shareOfCents|if (part >= whole) return cents;|>=->>#1"]:
-    mathEntry("At part equal to whole, integer division of magnitude times whole plus half a unit returns the original magnitude."),
   ["src/tax/wash-sale-holdings.ts|shareOfCents|return cents < 0 ? -share : share;|<-><=#1"]:
     mathEntry("Only zero changes sign and its allocated share is zero, with identical integer-cent value."),
   ["src/tax/wash-sale-holdings.ts|shareOfCents|return cents < 0 ? -share : share;|0->1#1"]:
