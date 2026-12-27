@@ -247,6 +247,8 @@ export const MD_502_PART_YEAR_FIELDS: readonly StateFieldReconcileCheck[] = [
     expectedCents: (_i, s, r, res) => (res?.residency === "part_year" ? md502SubtractionLines(s, r, res).nonresidenceIncome12 : undefined),
   },
   { field: MD_502_FIELDS.otherSubtractions, expectedCents: (_i, s, r, res) => md502SubtractionLines(s, r, res).otherSubtractions13 },
+  { field: MD_502_FIELDS.taxableRefunds, expectedCents: (_i, s) => stateLineCents(s, "8") },
+  { field: MD_502_FIELDS.povertyCredit, expectedCents: (_i, s) => stateLineCents(s, "23") },
 ];
 
 export const MD_502_PART_YEAR_TEXT_CHECKS: readonly StateTextReconcileCheck[] = [

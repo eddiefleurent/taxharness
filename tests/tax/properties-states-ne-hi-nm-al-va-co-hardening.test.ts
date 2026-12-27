@@ -326,7 +326,7 @@ describe("VA Form 760PY nonrefundable credit election", () => {
       ...overrides,
     });
 
-  it("blind part-year filer elects the 20% EITC, forfeiting the blind exemption, with the excess refunded", () => {
+  it("blind part-year filer elects the 20% EITC, forfeiting the blind exemption, up to the tax and never refunded", () => {
     const result = calculateReturn(vaPartYear());
     const row = rowOf(result);
     expect(row.formName).toBe("Form 760PY");
@@ -336,8 +336,9 @@ describe("VA Form 760PY nonrefundable credit election", () => {
     expect(credit).toBeLessThanOrEqual(Math.round((result.federal.earnedIncomeCreditCents * 20) / 100) + 100);
     expect(row.lines.find((line) => line.line === "13")?.amountCents).toBe(d(1_860));
     expect(row.totalTaxCents).toBe(0);
-    expect(row.refundableCreditsCents ?? 0).toBeGreaterThan(0);
-    expect(row.refundableCreditsCents ?? 0).toBeLessThanOrEqual(credit);
+    expect(credit).toBe(row.lines.find((line) => line.line === "18")?.amountCents);
+    expect(row.refundableCreditsCents ?? 0).toBe(0);
+    expect(row.refundCents).toBe(0);
   });
 
   it("part-year filer without a federal EITC or poverty-level income gets no Line 23 credit", () => {

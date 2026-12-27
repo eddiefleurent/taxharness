@@ -181,7 +181,10 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
     estimated: VA_760_FIELDS.estimatedPayments,
     refund: VA_760_FIELDS.refund,
     owed: VA_760_FIELDS.amountOwed,
-    extra: [{ field: VA_760_FIELDS.netTax, expectedCents: (_i, s) => stateLineCents(s, "18") ?? s.totalTaxCents }],
+    extra: [
+      { field: VA_760_FIELDS.netTax, expectedCents: (_i, s) => stateLineCents(s, "18") ?? s.totalTaxCents },
+      { field: VA_760_FIELDS.stateRefund, expectedCents: (_i, s) => stateLineCents(s, "6") },
+    ],
     checkboxes: STATE_CHECKBOX_CHECKS.va_760,
   }),
   va_760py: std({

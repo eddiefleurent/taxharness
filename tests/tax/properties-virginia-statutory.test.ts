@@ -284,7 +284,7 @@ describe("Virginia statutory engine (Form 760, Schedule A, Schedule ADJ)", () =>
     expect(lineCents(result, "11")).toBe(d(60_000));
   });
 
-  it("imposes $0 tax on Form 763 and Form 760PY when resident VAGI is below the zero-tax threshold", () => {
+  it("imposes $0 tax on Form 763 below the full-year VAGI threshold and on Form 760PY below the residency-period threshold", () => {
     const nonresident = calculateReturn(
       vaSingle(11_000, { partYearStates: [{ state: "VA", residency: "nonresident", stateSourceIncomeCents: d(11_000) }] }),
     ).stateReturns![0]!;
@@ -312,7 +312,7 @@ describe("Virginia statutory engine (Form 760, Schedule A, Schedule ADJ)", () =>
     ).stateReturns![0]!;
     expect(partYearLowSourced.formName).toBe("Form 760PY");
     expect(partYearLowSourced.taxableIncomeCents).toBeGreaterThan(0);
-    expect(partYearLowSourced.totalTaxCents).toBeGreaterThan(0);
+    expect(partYearLowSourced.totalTaxCents).toBe(0);
     const partYearSenior = calculateReturn(
       vaSingle(18_000, {
         primaryAge: 68,

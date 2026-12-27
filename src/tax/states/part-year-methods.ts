@@ -30,10 +30,11 @@ function settleCredits(
   credits: { nonrefundableCents: number; refundableCents: number },
   prorate: Prorate,
   math: LineMath,
+  prorateRefundable: Prorate = prorate,
 ) {
   const nonrefundableCents = Math.min(taxBeforeCreditsCents, prorate(credits.nonrefundableCents));
   const afterNonrefundableCents = math.line(Math.max(0, taxBeforeCreditsCents - nonrefundableCents));
-  const refundableCents = math.line(prorate(credits.refundableCents));
+  const refundableCents = math.line(prorateRefundable(credits.refundableCents));
   return {
     nonrefundableCents,
     afterNonrefundableCents,
@@ -163,6 +164,7 @@ interface ProratedDeductionPlan {
   warnings?: EngineWarning[];
   ratioScale?: bigint;
   deductionShare?: (entry: StateResidency, ratio: Rational) => Rational;
+  refundableShare?: (entry: StateResidency, ratio: Rational) => Rational;
   taxBeforeCredits: (taxableCents: number, prorate: Prorate, incomeCents: number, deductionShare: Rational) => number;
   credits:
     | ProratedDeductionCredits
@@ -187,7 +189,10 @@ export function proratedDeductionApportionment(plan: ProratedDeductionPlan, math
       const taxableIncomeCents = math.line(taxableCents);
       const taxCents = math.line(plan.taxBeforeCredits(taxableCents, prorate, incomeCents, share));
       const resolvedCredits = typeof plan.credits === "function" ? plan.credits(taxCents, prorate, entry) : plan.credits;
-      const settled = settleCredits(plan.code, taxCents, resolvedCredits, prorate, math);
+      const refundableShare = plan.refundableShare?.(entry, ratio) ?? ratio;
+      const settled = settleCredits(plan.code, taxCents, resolvedCredits, prorate, math, (cents) =>
+        math.applyRationalRate(cents, refundableShare.num, refundableShare.den),
+      );
       return {
         formName: plan.formName,
         taxableIncomeCents,

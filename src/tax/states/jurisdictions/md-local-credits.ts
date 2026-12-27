@@ -1,10 +1,10 @@
 import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
-import { type Rational, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "../../core/money.js";
+import { type Rational, sumSafeCents } from "../../core/money.js";
 import type { FederalDependent, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import { applyMillionths, exemptionCount } from "../brackets.js";
-import type { StateReturnLine } from "../types.js";
-import { mdFrederickRateMillionths, mdLocalFlatRateMillionths } from "./md-local-rates.js";
+import type { StateFederalContext, StateReturnLine } from "../types.js";
+import { mdLocalCreditRateMillionths } from "./md-local-rates.js";
 
 const MD_POVERTY_BASE_CENTS: Record<TaxYear, { one: number; eachExtra: number }> = {
   2022: { one: d(13_590), eachExtra: d(4_720) },
@@ -14,33 +14,36 @@ const MD_POVERTY_BASE_CENTS: Record<TaxYear, { one: number; eachExtra: number }>
   2026: { one: d(15_960), eachExtra: d(5_680) },
 };
 
-function mdPovertyThresholdCents(taxYear: TaxYear, familySize: number): number {
-  const { one, eachExtra } = MD_POVERTY_BASE_CENTS[taxYear];
-  const extras = Math.max(0, familySize - 1);
-  return sumSafeCents([one, eachExtra * extras]);
+interface MdPovertyLevel {
+  earnedIncomeCents: number;
+  residentQualifies: boolean;
+  nonresidentQualifies: boolean;
 }
 
-function mdEffectiveLocalRateMillionths(
-  input: TaxReturnInput,
-  grossLocalTaxCents: number,
-  taxableIncomeCents: number,
-  largeSchedule: boolean,
-): number {
-  if (input.mdLocalTaxRateOverride !== undefined && input.mdLocalTaxRateOverride > 0) {
-    const overrideRate = rateToRational(input.mdLocalTaxRateOverride);
-    return roundRationalHalfUpToCents(overrideRate.num * 1_000_000n, overrideRate.den);
-  }
-  const flatRate = input.mdCounty ? mdLocalFlatRateMillionths(input.mdCounty, input.taxYear) : undefined;
-  if (flatRate !== undefined) return flatRate;
-  if (input.mdCounty === "Frederick") return mdFrederickRateMillionths(taxableIncomeCents, largeSchedule, input.taxYear);
-  if (taxableIncomeCents <= 0 || grossLocalTaxCents <= 0) return 0;
-  return roundRationalHalfUpToCents(BigInt(grossLocalTaxCents) * 1_000_000n, BigInt(taxableIncomeCents));
+export function isMdDependentTaxpayer(input: TaxReturnInput): boolean {
+  return input.filingStatus === "single" && input.primaryClaimable === true;
+}
+
+export function mdPovertyLevel(input: TaxReturnInput, federal: StateFederalContext, additionsCents: number): MdPovertyLevel {
+  const earnedIncomeCents = sumSafeCents([
+    federal.wagesCents,
+    Math.max(0, federal.primarySeProfitCents ?? 0),
+    Math.max(0, federal.spouseSeProfitCents ?? 0),
+  ]);
+  const { one, eachExtra } = MD_POVERTY_BASE_CENTS[input.taxYear];
+  const guidelineCents = sumSafeCents([one, eachExtra * Math.max(0, exemptionCount(input) - 1)]);
+  const testedCents = Math.max(earnedIncomeCents, sumSafeCents([federal.agiCents, additionsCents]));
+  const canClaim = earnedIncomeCents > 0 && !isMdDependentTaxpayer(input);
+  return {
+    earnedIncomeCents,
+    residentQualifies: canClaim && testedCents < guidelineCents,
+    nonresidentQualifies: canClaim && testedCents <= guidelineCents,
+  };
 }
 
 interface MdLocalCreditsInput {
   input: TaxReturnInput;
-  federalAgiCents: number;
-  earnedIncomeCents: number;
+  poverty: MdPovertyLevel;
   federalEicCents: number;
   taxableIncomeCents: number;
   grossLocalTaxCents: number;
@@ -56,27 +59,15 @@ interface MdLocalCreditsResult {
 }
 
 export function computeMdLocalCredits(params: MdLocalCreditsInput): MdLocalCreditsResult {
-  const {
-    input,
-    federalAgiCents,
-    earnedIncomeCents,
-    federalEicCents,
-    taxableIncomeCents,
-    grossLocalTaxCents,
-    largeSchedule,
-    math,
-    povertyProrationFactor,
-  } = params;
+  const { input, poverty, federalEicCents, taxableIncomeCents, grossLocalTaxCents, largeSchedule, math, povertyProrationFactor } = params;
   if (grossLocalTaxCents <= 0) {
     return { localEitcCents: 0, localPovertyCreditCents: 0, netLocalTaxCents: 0 };
   }
-  const rateMillionths = mdEffectiveLocalRateMillionths(input, grossLocalTaxCents, taxableIncomeCents, largeSchedule);
+  const rateMillionths = mdLocalCreditRateMillionths(input, taxableIncomeCents, largeSchedule);
   const rawLocalEitcCents = federalEicCents > 0 && rateMillionths > 0 ? applyMillionths(federalEicCents, rateMillionths * 10, math) : 0;
   const localEitcCents = Math.min(grossLocalTaxCents, rawLocalEitcCents);
   const afterEitcCents = Math.max(0, sumSafeCents([grossLocalTaxCents, -localEitcCents]));
-  const povertyThresholdCents = mdPovertyThresholdCents(input.taxYear, exemptionCount(input));
-  const qualifiesPoverty = earnedIncomeCents > 0 && federalAgiCents < povertyThresholdCents && earnedIncomeCents < povertyThresholdCents;
-  const unproratedPovertyCents = qualifiesPoverty && rateMillionths > 0 ? applyMillionths(earnedIncomeCents, rateMillionths, math) : 0;
+  const unproratedPovertyCents = poverty.residentQualifies ? applyMillionths(poverty.earnedIncomeCents, rateMillionths, math) : 0;
   const rawPovertyCents =
     povertyProrationFactor && unproratedPovertyCents > 0
       ? math.applyRationalRate(unproratedPovertyCents, povertyProrationFactor.num, povertyProrationFactor.den)
@@ -149,18 +140,26 @@ export function formatMdForm502OtherStateCreditLines(params: {
   return { lines, ...(params.localTaxCents !== undefined ? { localTaxCents: netLocalTaxCents } : {}) };
 }
 
-export function mdChildTaxCreditFacts(input: TaxReturnInput, federalAgiCents: number): { cents: number; disabilityClaim: boolean } {
+export function mdChildTaxCreditFacts(
+  input: TaxReturnInput,
+  federal: Pick<StateFederalContext, "agiCents" | "childTaxCreditAndOdcCents">,
+): { cents: number; disabilityClaim: boolean } {
+  const federalAgiCents = federal.agiCents;
   const ageOf = (dep: FederalDependent) =>
     dep.age ?? (dep.eicDetails?.birthYear === undefined ? undefined : input.taxYear - dep.eicDetails.birthYear);
   const qualified = (input.federalDependentCredits?.dependents ?? []).filter((dep) => {
     const disabled = dep.isDisabled === true || dep.eicDetails?.disabled === true;
     const age = ageOf(dep);
-    return dep.tin !== "none" && age !== undefined && age >= 0 && (age < 6 || (age < 17 && disabled));
+    return dep.tin !== "none" && age !== undefined && age >= 0 && ((input.taxYear >= 2023 && age < 6) || (age < 17 && disabled));
   });
   const disabilityClaim = qualified.some(
     (dep) => (ageOf(dep) ?? 0) >= 6 && (ageOf(dep) ?? 0) < 17 && (dep.isDisabled === true || dep.eicDetails?.disabled === true),
   );
-  if (input.taxYear < 2023 || federalAgiCents < 0 || qualified.length <= 0) return { cents: 0, disabilityClaim: false };
+  if (federalAgiCents < 0 || qualified.length <= 0) return { cents: 0, disabilityClaim: false };
+  if (input.taxYear === 2022) {
+    const creditCents = federalAgiCents <= d(6_000) ? d(500) * qualified.length : 0;
+    return { cents: Math.max(0, sumSafeCents([creditCents, -(federal.childTaxCreditAndOdcCents ?? 0)])), disabilityClaim };
+  }
   if (input.taxYear < 2025 && federalAgiCents > d(15_000)) return { cents: 0, disabilityClaim: false };
   if (input.taxYear < 2025) return { cents: d(500) * qualified.length, disabilityClaim };
   const step = BigInt(d(1_000));

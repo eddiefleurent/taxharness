@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { buildFilingTransferSheet } from "../../src/export/transfer-sheet.js";
-import {
-  FILING_STATUSES,
-  type FilingStatus,
-  type RoundingMode,
-  type TaxReturnInputDraft,
-  type TaxYear,
-} from "../../src/tax/core/schemas.js";
+import { FILING_STATUSES, type FilingStatus, type TaxReturnInputDraft, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { hasWageReciprocity, isReverseCreditPair } from "../../src/tax/states/other-state-credit-warnings.js";
 import { ROUNDING_MODES, runProperty, TAX_YEARS } from "../helpers/property-harness.js";
+import {
+  bigApply,
+  bigBrackets,
+  bigLine,
+  bigMdForm505,
+  bigMdNonresidentPovertyCredit,
+  bigMdTableTax,
+  bigRoundRatio,
+} from "../helpers/state-apportionment-bigint.js";
 
 const STATUTORY_BASELINE_STATES = ["MA", "MD", "IL", "GA", "CO", "OR"] as const;
 type StatutoryBaselineState = (typeof STATUTORY_BASELINE_STATES)[number];
@@ -34,63 +37,6 @@ const RATIO_SCALE: Record<StatutoryBaselineState, bigint> = {
 
 function wage(id: string, state: string, box1WagesCents: number, box17StateWithheldCents = 0) {
   return { id, owner: "primary" as const, employer: "Co", state, box1WagesCents, box2FedWithheldCents: 0, box17StateWithheldCents };
-}
-
-function bigRoundRatio(num: bigint, den: bigint, scale: bigint): bigint {
-  if (den <= 0n || num <= 0n) return 0n;
-  if (num >= den) return scale;
-  return (2n * num * scale + den) / (2n * den);
-}
-
-function bigApply(cents: number, num: bigint, den: bigint, mode: RoundingMode): number {
-  const a = BigInt(cents);
-  if (a === 0n || num === 0n) return 0;
-  if (mode === "wholeDollar") return Number(((a * num + 50n * den) / (100n * den)) * 100n);
-  return Number((2n * a * num + den) / (2n * den));
-}
-
-function bigBrackets(taxableCents: number, edgesCents: readonly number[], rates: readonly number[], mode: RoundingMode): number {
-  if (taxableCents <= 0) return 0;
-  let lower = 0;
-  let total = 0n;
-  for (let i = 0; i < rates.length; i++) {
-    const upper = i < edgesCents.length ? Math.min(taxableCents, edgesCents[i]!) : taxableCents;
-    total += BigInt(upper - lower) * BigInt(rates[i]!);
-    if (upper === taxableCents) break;
-    lower = upper;
-  }
-  return mode === "wholeDollar" ? Number(((total + 50_000_000n) / 100_000_000n) * 100n) : Number((total + 500_000n) / 1_000_000n);
-}
-
-function bigLine(cents: number, mode: RoundingMode): number {
-  return mode === "wholeDollar" ? Math.round(cents / 100) * 100 : cents;
-}
-
-const MD_SINGLE_EDGES = [100_000, 200_000, 300_000, 10_000_000, 12_500_000, 15_000_000, 25_000_000, 50_000_000, 100_000_000];
-const MD_JOINT_EDGES = [100_000, 200_000, 300_000, 15_000_000, 17_500_000, 22_500_000, 30_000_000, 60_000_000, 120_000_000];
-const MD_RATES = [20_000, 30_000, 40_000, 47_500, 50_000, 52_500, 55_000, 57_500, 62_500, 65_000];
-
-function bigMdTableTax(taxableCents: number, filingStatus: FilingStatus, taxYear: TaxYear, mode: RoundingMode): number {
-  if (taxableCents <= 0) return 0;
-  const large = filingStatus === "mfj" || filingStatus === "hoh";
-  const recent = taxYear >= 2025;
-  const edges = large ? MD_JOINT_EDGES : MD_SINGLE_EDGES;
-  const midpoint =
-    taxableCents >= 10_000_000
-      ? taxableCents
-      : taxableCents < 5_000
-        ? 0
-        : taxableCents < 7_500
-          ? 6_250
-          : taxableCents < 10_000
-            ? 8_750
-            : taxableCents - (taxableCents % 5_000) + 2_500;
-  return bigBrackets(
-    midpoint,
-    recent ? edges : edges.slice(0, 7),
-    recent ? MD_RATES : MD_RATES.slice(0, 8),
-    taxableCents < 10_000_000 ? "wholeDollar" : mode,
-  );
 }
 
 const OR_EDGES: Record<TaxYear, readonly number[]> = {
@@ -178,12 +124,34 @@ describe("statutory multi-state part-year and nonresident apportionment", () => 
           });
           expect(fullRow.apportionmentRatio).toBe(1);
           expect(fullRow.taxableIncomeCents).toBe(resident.state.taxableIncomeCents);
+          const residentLine = (code: string) => resident.state.lines.find((l) => l.line === code)?.amountCents ?? 0;
+          const marylandForm505 =
+            state === "MD" && residency === "nonresident"
+              ? bigMdForm505(
+                  {
+                    federalAgiCents: resident.federal.agiCents,
+                    marylandAgiCents: residentLine("16"),
+                    deductionCents: residentLine("17"),
+                    exemptionCents: residentLine("19"),
+                    filingStatus,
+                    taxYear,
+                    mode,
+                  },
+                  1_000_000n,
+                )
+              : undefined;
+          const marylandAfterPovertyCredit =
+            marylandForm505 === undefined
+              ? undefined
+              : Math.max(
+                  0,
+                  marylandForm505.tax - bigMdNonresidentPovertyCredit(taxYear, filingStatus, resident.federal.agiCents, wagesCents, mode),
+                );
           const expectedFullTaxCents =
             state === "CO"
               ? (fullRow.lines.find((rowLine) => rowLine.line === "PN 35")?.amountCents ?? resident.state.totalTaxCents)
-              : state === "MD" && residency === "nonresident"
-                ? resident.state.totalTaxCents + bigApply(resident.state.taxableIncomeCents, 22_500n, 1_000_000n, mode)
-                : resident.state.totalTaxCents;
+              : (marylandAfterPovertyCredit ?? resident.state.totalTaxCents);
+          const highestTaxCents = marylandForm505?.ceiling ?? expectedFullTaxCents;
           expect(fullRow.totalTaxCents).toBe(expectedFullTaxCents);
 
           const clampedHigh = runWith({ state, residency, stateSourceIncomeCents: wagesCents + excessCents });
@@ -192,7 +160,7 @@ describe("statutory multi-state part-year and nonresident apportionment", () => 
           if (state === "OR" && residency === "nonresident") {
             expect(clampedHigh.totalTaxCents).toBeGreaterThanOrEqual(resident.state.totalTaxCents);
           } else {
-            expect(clampedHigh.totalTaxCents).toBeLessThanOrEqual(expectedFullTaxCents);
+            expect(clampedHigh.totalTaxCents).toBeLessThanOrEqual(highestTaxCents);
           }
 
           const lowRow = runWith({
@@ -360,26 +328,27 @@ describe("statutory multi-state part-year and nonresident apportionment", () => 
           const mdAgi = bigApply(lineMap("16"), r, scale, mode);
           const mdDed = bigApply(lineMap("17"), r, scale, mode);
           const mdEx = bigApply(lineMap("19"), r, scale, mode);
-          const mdTaxable = Math.min(resident.state.taxableIncomeCents, Math.max(0, mdAgi - mdDed - mdEx));
-          const nrFactor =
-            resident.state.taxableIncomeCents > 0 ? bigRoundRatio(BigInt(mdTaxable), BigInt(resident.state.taxableIncomeCents), scale) : 0n;
-          const bracketPart = bigApply(
-            bigMdTableTax(resident.state.taxableIncomeCents, filingStatus, taxYear, mode),
-            nrFactor,
-            scale,
-            mode,
+          const partYearTaxable = Math.min(resident.state.taxableIncomeCents, Math.max(0, mdAgi - mdDed - mdEx));
+          const nonresident = bigMdForm505(
+            {
+              federalAgiCents: lineAgi,
+              marylandAgiCents: lineMap("16"),
+              deductionCents: lineMap("17"),
+              exemptionCents: lineMap("19"),
+              filingStatus,
+              taxYear,
+              mode,
+            },
+            r,
           );
           const surtax =
             taxYear >= 2025 && lineAgi > 35_000_000
               ? bigApply(bigApply(bigLine(ltcgCents, mode), r, scale, mode), 20_000n, 1_000_000n, mode)
               : 0;
-          const specialNrTax = residency === "nonresident" ? bigApply(mdTaxable, 22_500n, 1_000_000n, mode) : 0;
-          expect(row.taxableIncomeCents).toBe(mdTaxable);
-          expect(row.localTaxCents).toBe(specialNrTax);
+          expect(row.taxableIncomeCents).toBe(residency === "part_year" ? partYearTaxable : nonresident.taxable);
+          expect(row.localTaxCents).toBe(residency === "part_year" ? 0 : nonresident.special);
           expect(row.totalTaxCents).toBe(
-            residency === "part_year"
-              ? bigMdTableTax(mdTaxable, filingStatus, taxYear, mode) + surtax
-              : bracketPart + specialNrTax + surtax,
+            (residency === "part_year" ? bigMdTableTax(partYearTaxable, filingStatus, taxYear, mode) : nonresident.tax) + surtax,
           );
         } else if (state === "IL") {
           const totalBase = Math.max(0, lineAgi - lineTsy);

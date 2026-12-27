@@ -2,7 +2,6 @@ import type { EngineWarning } from "../../core/engine-warning.js";
 import { countTaxpayersAtLeastAge, d } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
-import { roundStateRatio } from "../apportionment-ratio.js";
 import {
   buildCalculatedStateResult,
   dependentCount,
@@ -10,14 +9,13 @@ import {
   isMfsMandatoryItemized,
   itemizableScheduleA,
   splitRefundableCredits,
-  stateLines,
-  taxableAfter,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
+import { buildVaApportionment } from "./va-apportionment.js";
 import { virginiaItemizedDeductionCents } from "./va-itemized.js";
-import { applyVaSettlement, vaLinesWithOtherStateCredit, vaSettlementLines, vaSettlementParts } from "./va-payments.js";
+import { applyVaSettlement, vaLinesWithOtherStateCredit } from "./va-payments.js";
 import { vaSpouseTaxAdjustmentCents } from "./va-sta.js";
 import { vaTaxTableCents } from "./va-tax-table.js";
 
@@ -98,11 +96,13 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
     const additionsCents = sumSafeCents([adj?.additionsCents ?? 0, ptetAddbackCents, muni.outOfStateMuniInterestCents]);
     const adjSubtractionsCents = adj?.subtractionsCents ?? 0;
     const unemploymentExtraCents = federal.unemploymentCompensationCents ?? 0;
+    const refundSubtractionCents = federal.taxableStateTaxRefundCents ?? 0;
     const preAgeAgiCents = sumSafeCents([
       federal.agiCents,
       additionsCents,
       -treasuryCents,
       -ssSubtractionCents,
+      -refundSubtractionCents,
       -adjSubtractionsCents,
       -unemploymentExtraCents,
     ]);
@@ -133,6 +133,7 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
     const [fplBase, fplStep] = VA_FPL_PARAMS[input.taxYear];
     const fplThresholdCents = sumSafeCents([fplBase, fplStep * Math.max(0, exemptions - 1)]);
     const claimable = Boolean(input.primaryClaimable) || (isJoint && Boolean(input.spouseClaimable));
+    const availableLitcCents = agiCents <= fplThresholdCents ? d(300) * exemptions : 0;
 
     const evaluateOption = (exemptionCents: number, ageDeductionCents: number, creditMode: "none" | "litc" | "eitc") => {
       const vagiCents = sumSafeCents([preAgeAgiCents, -ageDeductionCents]);
@@ -162,8 +163,7 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
       const refEitcCents =
         creditMode === "eitc" && !claimable ? math.applyRationalRate(federalEicCents, input.taxYear >= 2025 ? 20n : 15n, 100n) : 0;
       const eitcCents = creditMode === "eitc" ? Math.max(nonrefEitcCents, refEitcCents) : 0;
-      const litcCents =
-        creditMode === "litc" && !claimable && agiCents <= fplThresholdCents ? Math.min(taxAfterStaCents, d(300) * exemptions) : 0;
+      const litcCents = creditMode === "litc" && !claimable ? Math.min(taxAfterStaCents, availableLitcCents) : 0;
       const chosenCreditCents = Math.max(litcCents, eitcCents);
       const netPositionCents = sumSafeCents([taxAfterStaCents, -chosenCreditCents]);
       return {
@@ -220,6 +220,9 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
         ...(ptetAddbackCents > 0 ? [{ line: "PTET-ADD", label: "Virginia PTET add-back", amountCents: ptetAddbackCents }] : []),
         { line: "4", label: "Total age deduction", amountCents: chosen.ageDeductionCents },
         { line: "5", label: "Social Security benefits subtraction", amountCents: ssSubtractionCents },
+        ...(refundSubtractionCents > 0
+          ? [{ line: "6", label: "State income tax refund subtraction", amountCents: refundSubtractionCents }]
+          : []),
         {
           line: "7",
           label: "Virginia subtractions (Schedule ADJ) including U.S. obligation interest",
@@ -240,153 +243,21 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
     return {
       ...resident,
       state: applyVaSettlement(resident.state, input, math),
-      apportionment: {
-        worldwideIncomeCents: (entry) =>
-          sumSafeCents([
-            entry.residency === "part_year" ? federal.agiCents : (federal.totalIncomeCents ?? federal.agiCents),
-            ptetAddbackCents,
-          ]),
-        ratioScale: 1_000n,
-        calculate(entry, ratio) {
-          const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
-          const paymentLines = { withholding: "19a–19b", estimated: "20", refund: "36", owed: "35" };
-          const settlement = vaSettlementParts(input, math);
-          const settlementLines = vaSettlementLines(settlement);
-          if (entry.residency === "nonresident") {
-            const sourcedTaxableCents = prorate(optionAge.taxableIncomeCents);
-            const apportionedTaxCents = optionAge.vagiCents < VA_ZERO_TAX_THRESHOLDS[vaStatus] ? 0 : taxOn(sourcedTaxableCents);
-            return {
-              formName: "Form 763",
-              taxableIncomeCents: sourcedTaxableCents,
-              totalTaxCents: apportionedTaxCents,
-              paymentsAdjustmentCents: settlement.paymentsAdjustmentCents,
-              paymentLines,
-              lines: [
-                ...stateLines([
-                  ["15", "Virginia taxable income computed as a resident", optionAge.taxableIncomeCents],
-                  ["17", `Virginia nonresident taxable income (${(Number(ratio.num) / 10).toFixed(1)}%)`, sourcedTaxableCents],
-                  ["18", "Virginia nonresident income tax", apportionedTaxCents],
-                ]),
-                ...settlementLines,
-              ],
-            };
-          }
-          const allDays = input.taxYear % 4 === 0 ? 366 : 365;
-          const residencyRatio =
-            entry.residentDays === undefined
-              ? ratio
-              : roundStateRatio({ num: BigInt(Math.min(allDays, entry.residentDays)), den: BigInt(allDays) }, 1_000n);
-          const sourcedAgiCents = entry.stateSourceIncomeCents !== undefined ? math.line(entry.stateSourceIncomeCents) : prorate(agiCents);
-          const sourcedAgeDeductionCents = math.applyRationalRate(optionAge.ageDeductionCents, residencyRatio.num, residencyRatio.den);
-          const partYearVagiCents = Math.max(0, sumSafeCents([sourcedAgiCents, -sourcedAgeDeductionCents]));
-          const sourcedDeductionCents = prorate(deductionCents);
-          const sourcedAdjDeductionsCents = prorate(sumSafeCents([careDeductionCents, adj?.deductionsCents ?? 0]));
-          const sourcedFullExemptionCents = math.applyRationalRate(fullExemptionCents, residencyRatio.num, residencyRatio.den);
-          const sourcedBaseExemptionCents = math.applyRationalRate(baseExemptionCents, residencyRatio.num, residencyRatio.den);
-          const evaluatePyOption = (
-            exemptionCents: number,
-            pyVagiCents: number,
-            fullYearVagiCents: number,
-            pyAgeDeductionCents: number,
-            creditMode: "none" | "litc" | "eitc",
-          ) => {
-            const taxableCents = taxableAfter(
-              pyVagiCents,
-              sumSafeCents([sourcedDeductionCents, exemptionCents, sourcedAdjDeductionsCents]),
-            );
-            const belowThreshold = fullYearVagiCents < VA_ZERO_TAX_THRESHOLDS[vaStatus];
-            const taxBeforeStaCents = belowThreshold ? 0 : taxOn(taxableCents);
-            const staCents = belowThreshold
-              ? 0
-              : vaSpouseTaxAdjustmentCents(
-                  input,
-                  federal,
-                  isJoint,
-                  pyVagiCents,
-                  taxableCents,
-                  taxBeforeStaCents,
-                  taxOn,
-                  math,
-                  pyAgeDeductionCents,
-                  creditMode === "none",
-                  { incomeRatio: ratio, exemptionRatio: residencyRatio },
-                );
-            const taxAfterStaCents = Math.max(0, sumSafeCents([taxBeforeStaCents, -staCents]));
-            const nonrefEitcCents =
-              creditMode === "eitc" && !claimable
-                ? Math.min(taxAfterStaCents, prorate(math.applyRationalRate(federalEicCents, 20n, 100n)))
-                : 0;
-            const refEitcCents =
-              creditMode === "eitc" && !claimable
-                ? prorate(math.applyRationalRate(federalEicCents, input.taxYear >= 2025 ? 20n : 15n, 100n))
-                : 0;
-            const eitcCents = creditMode === "eitc" ? Math.max(nonrefEitcCents, refEitcCents) : 0;
-            const litcCents =
-              creditMode === "litc" && !claimable && agiCents <= fplThresholdCents
-                ? Math.min(taxAfterStaCents, prorate(d(300) * exemptions))
-                : 0;
-            const chosenCreditCents = Math.max(litcCents, eitcCents);
-            return {
-              exemptionCents,
-              taxableCents,
-              staCents,
-              taxAfterStaCents,
-              chosenCreditCents,
-              netPositionCents: sumSafeCents([taxAfterStaCents, -chosenCreditCents]),
-            };
-          };
-          const pyAge = evaluatePyOption(
-            sourcedFullExemptionCents,
-            partYearVagiCents,
-            optionAge.vagiCents,
-            sourcedAgeDeductionCents,
-            "none",
-          );
-          const pyLitc = evaluatePyOption(sourcedBaseExemptionCents, sourcedAgiCents, agiCents, 0, "litc");
-          const pyEitc = evaluatePyOption(sourcedBaseExemptionCents, sourcedAgiCents, agiCents, 0, "eitc");
-          let chosenPy = pyAge;
-          if (pyLitc.netPositionCents < chosenPy.netPositionCents) chosenPy = pyLitc;
-          if (pyEitc.netPositionCents < chosenPy.netPositionCents) chosenPy = pyEitc;
-          const pySplit = splitRefundableCredits(chosenPy.taxAfterStaCents, chosenPy.chosenCreditCents);
-          const pyWarnings: EngineWarning[] = [];
-          if (entry.residentDays === undefined) {
-            pyWarnings.push({
-              code: "VA_RESIDENCY_DAYS_REQUIRED",
-              message: "Enter Virginia residency days to calculate the part-year personal exemption.",
-            });
-          }
-          return {
-            formName: "Form 760PY",
-            taxableIncomeCents: chosenPy.taxableCents,
-            totalTaxCents: pySplit.totalTaxCents,
-            ostcEligibleTaxCents: pySplit.ostcEligibleTaxCents,
-            ...(pySplit.refundableCreditsCents > 0 ? { refundableCreditsCents: pySplit.refundableCreditsCents } : {}),
-            ...(pySplit.absorbedRefundableCreditsCents > 0
-              ? { absorbedRefundableCreditsCents: pySplit.absorbedRefundableCreditsCents }
-              : {}),
-            paymentsAdjustmentCents: settlement.paymentsAdjustmentCents,
-            paymentLines,
-            lines: [
-              ...stateLines([
-                ["10", "Virginia adjusted gross income during residency", sourcedAgiCents],
-                ["12", "Prorated standard deduction", sourcedDeductionCents],
-                ["13", "Prorated personal exemption", chosenPy.exemptionCents],
-                ...(sourcedAdjDeductionsCents > 0
-                  ? [["14", "Prorated Virginia deductions (Schedule ADJ)", sourcedAdjDeductionsCents] as const]
-                  : []),
-                ["16", "Virginia part-year taxable income", chosenPy.taxableCents],
-                ...(chosenPy.staCents > 0 ? [["17", "Spouse tax adjustment", chosenPy.staCents] as const] : []),
-                ...(chosenPy.chosenCreditCents > 0
-                  ? [["23", "Credit for low-income individuals or Virginia EITC", chosenPy.chosenCreditCents] as const]
-                  : []),
-                ["18", "Virginia part-year income tax", pySplit.totalTaxCents],
-              ]),
-              ...settlementLines,
-            ],
-            ...(pyWarnings.length > 0 ? { warnings: pyWarnings } : {}),
-          };
-        },
-      },
+      apportionment: buildVaApportionment({
+        input,
+        federal,
+        math,
+        isJoint,
+        agiCents,
+        ptetAddbackCents,
+        deductionCents,
+        scheduleAdjDeductionsCents: sumSafeCents([careDeductionCents, adj?.deductionsCents ?? 0]),
+        zeroTaxThresholdCents: VA_ZERO_TAX_THRESHOLDS[vaStatus],
+        lowIncomeCreditCents: claimable ? 0 : Math.max(availableLitcCents, math.applyRationalRate(federalEicCents, 20n, 100n)),
+        taxOn,
+        withAgeBenefits: optionAge,
+        withoutAgeBenefits: optionLitc,
+      }),
     };
   },
 };

@@ -76,6 +76,7 @@ export function mapMd505Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const mdExemption = lineOf(s, "505NR 12");
   const bracketTax = lineOf(s, "505NR 16");
   const specialNonresidentTax = s.localTaxCents ?? lineOf(s, "32b");
+  const povertyCredit = lineOf(s, "33");
   const capGainSurtax = lineOf(s, "32d");
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const refundable = s.refundableCreditsCents ?? 0;
@@ -127,10 +128,10 @@ export function mapMd505Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   put(F.surtax32b, specialNonresidentTax);
   put(F.recapture32c, 0);
   put(F.capGainTax32d, capGainSurtax);
-  put(F.totalTax32e, s.totalTaxCents);
-  put(F.povertyCredit33, 0);
+  put(F.totalTax32e, lineOf(s, "32e"));
+  put(F.povertyCredit33, povertyCredit);
   put(F.otherCredits34, 0);
-  put(F.totalCredits36, 0);
+  put(F.totalCredits36, povertyCredit);
   put(F.taxAfterCredits37, s.totalTaxCents);
   put(F.totalTaxContributions43, s.totalTaxCents);
   putSplit(F.withholdingDollars44, F.withholdingCents44, withholding);

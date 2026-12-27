@@ -21,6 +21,7 @@ const w = wholeDollarDigits;
 export const VA_760PY_FIELDS = {
   federalAgi: "Line 1 Your Fed Adj Gross Income",
   subtotal: "Line 3 Your Subtotal",
+  stateRefund: "Line 6 Your refund or overpayment credit",
   vagi: "Line 10 Your VAGI",
   standardDeduction: "Line 12 Your Standard Deduction",
   itemizedDeduction: "Line 11 Your Itemized Deductions",
@@ -46,6 +47,7 @@ export const VA_763_FIELDS = {
   federalAgi: "Line 1 Adjusted Gross Income",
   additions: "Line 2 Additions",
   subtotal: "Line 3 Add Lines 1 and 2",
+  stateRefund: "Line 6 refund or overpayment credit",
   vagi: "Line 9 Virginia Adjusted Gross Income",
   residentTaxable: "Line 15 Virginia Resident Taxable Income",
   allocationPercentage: "Line 16 Percentage Nonresident Allocation",
@@ -112,6 +114,11 @@ function vaPayments(
   ];
 }
 
+function vaStateRefund(fields: Va760PyFields | typeof VA_763_FIELDS, r: TaxCalculationResult): Array<readonly [string, string]> {
+  const refundCents = r.federal.taxableStateTaxRefundCents ?? 0;
+  return refundCents > 0 ? [[fields.stateRefund, w(refundCents)]] : [];
+}
+
 function vaPreAgeAgiCents(input: TaxReturnInputDraft, r: TaxCalculationResult): number {
   return Math.max(
     0,
@@ -122,6 +129,7 @@ function vaPreAgeAgiCents(input: TaxReturnInputDraft, r: TaxCalculationResult): 
       -(input.vaScheduleAdj?.subtractionsCents ?? 0),
       -treasuryObligationCentsOf(input),
       -(r.federal.unemploymentCompensationCents ?? 0),
+      -(r.federal.taxableStateTaxRefundCents ?? 0),
     ]),
   );
 }
@@ -151,6 +159,7 @@ export function mapVa760PyFields(input: TaxReturnInputDraft, s: StateReturnResul
     },
     [
       [F.subtotal, w(sumSafeCents([fedAgi, additionsCents]))],
+      ...vaStateRefund(F, r),
       [F.vagi, w(vagi)],
       ...(line11Cents !== undefined || itemizedUsed
         ? [[F.itemizedDeduction, w(deductionCents)] as const]
@@ -203,6 +212,7 @@ export function mapVa763Fields(
     [
       [F.additions, w(additionsCents)],
       [F.subtotal, w(sumSafeCents([fedAgi, additionsCents]))],
+      ...vaStateRefund(F, r),
       [F.vagi, w(vagi)],
       [F.residentTaxable, w(residentTaxable)],
       [F.allocationPercentage, (Math.max(0, ratio) * 100).toFixed(1)],

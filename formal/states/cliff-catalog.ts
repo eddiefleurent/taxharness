@@ -55,6 +55,7 @@ interface Scenario {
   minimum?: number;
   maximum?: number;
   recurring?: readonly RecurringSteps[];
+  taxFreeThrough?: number;
   calculate?: Calculate;
 }
 
@@ -366,7 +367,10 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
   if (jurisdiction === "CA") configureCaTaxTable(wageScenario);
   if (jurisdiction === "NY") configureNyTaxTable(wageScenario);
   if (jurisdiction === "NJ") configureNjTaxTable(wageScenario);
-  if (jurisdiction === "MD") configureMdTaxTable(wageScenario);
+  if (jurisdiction === "MD") {
+    configureMdPovertyCredit(wageScenario, joint ? 2 : 1);
+    configureMdTaxTable(wageScenario);
+  }
   if (jurisdiction === "RI") configureRiTaxTable(wageScenario);
   if (jurisdiction === "CT") configureCtTaxTable(wageScenario);
   if (jurisdiction === "AR" && wageScenario.taxYear === 2025) configureArTaxTable(wageScenario);
@@ -374,11 +378,13 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
     add("capital-gain", {}, d(2_000));
     const mdGainScenario = scenarios[scenarios.length - 1];
     if (mdGainScenario === undefined) throw new Error("Missing MD capital-gain scenario");
+    configureMdPovertyCredit(mdGainScenario, joint ? 2 : 1);
     configureMdTaxTable(mdGainScenario);
 
 
-    const seniorLimit = joint ? d(150_000) : d(100_000);
-    const seniorCredit = joint ? d(1_750) : d(1_000);
+    const largeSeniorSchedule = joint || filingStatus === "hoh";
+    const seniorLimit = largeSeniorSchedule ? d(150_000) : d(100_000);
+    const seniorCredit = largeSeniorSchedule ? d(1_750) : d(1_000);
     const mdSeniorLaw = "Md. Code, Tax–General § 10-754 (https://mgaleg.maryland.gov/mgawebsite/Laws/StatuteText?article=gtg&section=10-754)";
     const mdSeniorMin = seniorLimit - d(15_000);
     const mdSeniorMax = seniorLimit + d(20_000);
@@ -425,8 +431,8 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
     const mdCdccStart = joint ? d(50_000) : d(30_000);
     const mdCdccCap = {
       2022: { single: d(92_000), mfj: d(143_000) },
-      2023: { single: d(100_400), mfj: d(156_100) },
-      2024: { single: d(105_000), mfj: d(163_200) },
+      2023: { single: d(103_650), mfj: d(161_100) },
+      2024: { single: d(109_300), mfj: d(169_900) },
       2025: { single: d(112_100), mfj: d(174_300) },
       2026: { single: d(112_100), mfj: d(174_300) },
     }[taxYear][joint ? "mfj" : "single"];
@@ -473,8 +479,9 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
         }
       }
     }
-    const mdCdccStep = joint ? d(3_000) : d(2_000);
-    for (let edge = mdCdccStart + 100; edge <= mdCdccCap; edge += mdCdccStep) {
+    const thousandStepsStart = taxYear === 2024 && !joint ? d(103_001) : Infinity;
+    const mdCdccStep = (edge: number) => (edge >= thousandStepsStart ? d(1_000) : joint ? d(3_000) : d(2_000));
+    for (let edge = mdCdccStart + 100; edge <= mdCdccCap; edge += mdCdccStep(edge)) {
       const drop = netTax(mdCdccAt(edge), "MD") - netTax(mdCdccAt(edge - 1), "MD") - 1;
       if (drop > 0) {
         const stepMax = d(12) + (mdCdccAt(edge).state.taxableIncomeCents < d(100_000) ? 300 : 0);
@@ -961,15 +968,41 @@ function configureArTaxTable(scenario: Scenario): void {
   });
 }
 
+const MD_POVERTY_GUIDELINES: Record<TaxYear, readonly [number, number]> = {
+  2022: [13_590, 4_720],
+  2023: [14_580, 5_140],
+  2024: [15_060, 5_380],
+  2025: [15_650, 5_500],
+  2026: [15_960, 5_680],
+};
+
+function configureMdPovertyCredit(scenario: Scenario, persons: number): void {
+  const [first, additional] = MD_POVERTY_GUIDELINES[scenario.taxYear];
+  const guideline = d(first + additional * (persons - 1));
+  if (guideline <= (scenario.minimum ?? 0)) return;
+  scenario.centers = [...(scenario.centers ?? []), guideline];
+  scenario.boundaries = [...scenario.boundaries, boundary(
+    scenario,
+    "Maryland poverty level credit eligibility",
+    "Md. Code, Tax–General § 10-709 (https://mgaleg.maryland.gov/mgawebsite/Laws/StatuteText?article=gtg&section=10-709)",
+    guideline,
+    Math.ceil(guideline / 20),
+  )];
+  scenario.taxFreeThrough = guideline;
+}
+
 function configureMdTaxTable(scenario: Scenario): void {
   const { taxYear, filingStatus } = scenario;
   const statute = "Maryland Tax Table (Form 502 Resident Booklet) (https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/instructions/2024/Resident-Booklet.pdf)";
   const tax = (taxableCents: number) => mdPublishedTaxCents(taxYear, filingStatus, taxableCents);
+  const taxFreeTaxable = scenario.taxFreeThrough === undefined
+    ? 0
+    : cachedCalculator(scenario)(scenario.taxFreeThrough).state.taxableIncomeCents;
   configureRecurringTaxTable(scenario, {
     statute,
     rule: "Maryland tax table band",
     ceilingRule: "Maryland tax table ceiling transition",
-    firstTargetCents: d(150),
+    firstTargetCents: Math.max(d(150), (Math.floor(taxFreeTaxable / d(50)) + 1) * d(50)),
     lastTargetCents: d(99_950),
     strideCents: d(50),
     maxDropCents: 300,

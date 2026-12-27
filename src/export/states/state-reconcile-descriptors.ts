@@ -126,6 +126,7 @@ const STATE_RECONCILE_DESCRIPTORS_B = {
   md_505: {
     fields: [
       { field: MD_505_FIELDS.taxableIncome31, expectedCents: (_i, s) => s.taxableIncomeCents },
+      { field: MD_505_FIELDS.povertyCredit33, expectedCents: (_i, s) => stateLineCents(s, "33") },
       { field: MD_505_FIELDS.totalTaxContributions43, expectedCents: (_i, s) => s.totalTaxCents },
     ],
     dollarCentPairs: [

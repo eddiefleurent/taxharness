@@ -94,9 +94,11 @@ export const MD_502_FIELDS = {
   otherAdditions: "Enter 5",
   additionsTotal: "Enter 6",
   additionsAndAgi: "Enter 7",
+  taxableRefunds: "Enter 8",
   pensionExclusion: "Enter 10a",
   nonresidenceIncome: "Enter 12",
   otherSubtractions: "Enter 13",
+  twoIncomeSubtraction: "Enter 14",
   subtractionsTotal: "Enter 15",
   mdAgi: "Enter 16",
   deduction: "Enter 17",
@@ -300,16 +302,29 @@ export function md502SubtractionLines(s: StateReturnResult, r: TaxCalculationRes
   const otherAdd = ptetAddbackCentsOf(s);
   const additionsTotal = sumSafeCents([muniAdd, otherAdd]);
   const additionsAndAgi = sumSafeCents([r.federal.agiCents, additionsTotal]);
+  const taxableRefunds = line("8");
   const pension = line("10a");
   const twoIncome = line("14");
   const mdAgi = stateLineCents(s, "16") ?? Math.max(0, r.federal.agiCents);
   const subtractions15 = Math.max(0, sumSafeCents([additionsAndAgi, -mdAgi]));
-  const remainingSubtractions = Math.max(0, sumSafeCents([subtractions15, -pension, -twoIncome]));
+  const remainingSubtractions = Math.max(0, sumSafeCents([subtractions15, -taxableRefunds, -pension, -twoIncome]));
   const form502Su = Math.max(0, sumSafeCents([line("502SU ab"), line("502SU hh")]));
   const otherSubtractions13 = residency?.residency === "part_year" ? Math.min(remainingSubtractions, form502Su) : remainingSubtractions;
   const nonresidenceIncome12 =
     residency?.residency === "part_year" ? Math.max(0, sumSafeCents([remainingSubtractions, -otherSubtractions13])) : 0;
-  return { muniAdd, otherAdd, additionsTotal, additionsAndAgi, pension, nonresidenceIncome12, otherSubtractions13, subtractions15, mdAgi };
+  return {
+    muniAdd,
+    otherAdd,
+    additionsTotal,
+    additionsAndAgi,
+    taxableRefunds,
+    pension,
+    nonresidenceIncome12,
+    otherSubtractions13,
+    twoIncome,
+    subtractions15,
+    mdAgi,
+  };
 }
 
 export function mapMd502Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency) {
@@ -328,9 +343,11 @@ export function mapMd502Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     ...(m.otherAdd > 0 ? ([[F.otherAdditions, m.otherAdd]] as const) : []),
     [F.additionsTotal, m.additionsTotal],
     [F.additionsAndAgi, m.additionsAndAgi],
+    ...(m.taxableRefunds > 0 ? ([[F.taxableRefunds, m.taxableRefunds]] as const) : []),
     [F.pensionExclusion, m.pension],
     ...(isPartYear ? ([[F.nonresidenceIncome, m.nonresidenceIncome12]] as const) : []),
     [F.otherSubtractions, m.otherSubtractions13],
+    ...(m.twoIncome > 0 ? ([[F.twoIncomeSubtraction, m.twoIncome]] as const) : []),
     [F.subtractionsTotal, m.subtractions15],
     [F.mdAgi, m.mdAgi],
     [F.deduction, line("17")],
@@ -340,6 +357,7 @@ export function mapMd502Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     [F.bracketTax, t.bracket],
     [F.capitalGainSurtax, t.surtax],
     [F.eitcNonrefundable, t.eitcNonref],
+    ...(t.statePoverty > 0 ? ([[F.povertyCredit, t.statePoverty]] as const) : []),
     ...(t.otherCredits24 > 0 ? ([[F.otherCredits, t.otherCredits24]] as const) : []),
     [F.totalCredits, t.totalCredits26],
     [F.stateTaxAfterCredits, t.stateAfter],
