@@ -233,6 +233,7 @@ export const OH_STATE_MODULE: StateModule<"OH"> = {
     return {
       ...resident,
       ostcIncomeBaseCents: ohioAgiCents,
+      ostcBaseOmitsBusinessIncome: businessDeductionCents > 0,
       apportionment: {
         worldwideIncomeCents: () => magiCents,
         ratioScale: 10_000n,

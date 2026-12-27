@@ -2,11 +2,9 @@ import type { EngineWarning } from "../../core/engine-warning.js";
 import { d, form1099MiscOtherIncomeCents, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, RoundingMode, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import {
   buildCalculatedStateResult,
-  computeFlatTaxCents,
-  computeProgressiveTaxCents,
   dependentCount,
   exemptionCount,
   federalObligationCents,
@@ -24,17 +22,7 @@ import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 import { gaItemizerCreditEligibility } from "./ga-itemizer-credit.js";
 import { gaItemizes } from "./ga-itemizing.js";
-
-const GA_FLAT: Partial<Record<TaxYear, number>> = { 2024: 53_900, 2025: 51_900, 2026: 49_900 };
-
-const GA_JOINT_BOUNDS = [1_000, 3_000, 5_000, 7_000, 10_000];
-const GA_BOUNDS: Record<FilingStatus, readonly number[]> = {
-  single: [750, 2_250, 3_750, 5_250, 7_000],
-  mfj: GA_JOINT_BOUNDS,
-  hoh: GA_JOINT_BOUNDS,
-  mfs: [500, 1_500, 2_500, 3_500, 5_000],
-};
-const GA_PROGRESSIVE_RATES = [10_000, 20_000, 30_000, 40_000, 50_000, 57_500];
+import { computeGaTaxCents, gaTaxOnOtherStateIncomeCents } from "./ga-tax.js";
 
 function gaDeductionCents(year: TaxYear, status: FilingStatus): number {
   if (year >= 2026) return d(status === "mfj" ? 30_000 : 15_000);
@@ -248,21 +236,6 @@ function gaRetirementExclusion(
   return { exclusionCents, warnings };
 }
 
-function computeGaTaxCents(
-  taxableIncomeCents: number,
-  taxYear: TaxYear,
-  filingStatus: FilingStatus,
-  roundingMode: RoundingMode,
-): { totalTaxCents: number; rateLabel: string } {
-  const flatRate = GA_FLAT[taxYear];
-  const totalTaxCents =
-    flatRate === undefined
-      ? computeProgressiveTaxCents(taxableIncomeCents, GA_BOUNDS[filingStatus], GA_PROGRESSIVE_RATES, roundingMode)
-      : computeFlatTaxCents(taxableIncomeCents, flatRate, roundingMode);
-  const rateLabel = flatRate === undefined ? "Georgia income tax" : `Georgia income tax (${(flatRate / 10_000).toFixed(2)}%)`;
-  return { totalTaxCents, rateLabel };
-}
-
 export const GA_STATE_MODULE: StateModule<"GA"> = {
   code: "GA",
   calculate: (input, federal, math) => {
@@ -350,8 +323,12 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
         ["4", rateLabel, totalTaxCents],
       ]),
     });
+    const gaLine10Cents = taxableAfter(gaAgiCents, sumSafeCents([retirementExclusionCents, tipsOvertimeExclusionCents]));
+    const deductionsAndExemptionsCents = sumSafeCents([deductionCents, exemptionCents]);
     return {
       ...resident,
+      otherStateIncomeTaxCents: (incomeCents) =>
+        gaTaxOnOtherStateIncomeCents(incomeCents, gaLine10Cents, deductionsAndExemptionsCents, input, math),
       apportionment: {
         worldwideIncomeCents: () => gaAgiCents,
         ratioScale: 10_000n,

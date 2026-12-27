@@ -5,6 +5,7 @@ import type { TaxReturnInput } from "../../core/schemas.js";
 import type { StateReturnLine } from "../../core/state-types.js";
 import { buildCalculatedStateResult, federalTreasuryIncomeCents, positiveNetLongTermGainCents, taxableAfter } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { prorateCentsByIncome } from "../ostc-income-share.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 import { governmentRetirementWarnings } from "./nc-sc-retirement.js";
@@ -20,6 +21,7 @@ import { incomeAdjustedDeductionCents, scIncomeTaxCents } from "./sc-rate-schedu
 import { scScheduleNrApportionment } from "./sc-schedule-nr.js";
 
 const FORM_NAME = "South Carolina SC1040";
+const SC_OSTC_PERCENT_SCALE = 10_000n;
 
 const nonzero = (rows: readonly (readonly [string, string, number])[]): StateReturnLine[] =>
   rows.filter(([, , amountCents]) => amountCents !== 0).map(([line, label, amountCents]) => ({ line, label, amountCents }));
@@ -163,12 +165,15 @@ export const SC_STATE_MODULE: StateModule<"SC"> = {
       stateNamedPaymentLines: { withholding: "12", refund: "15", owed: "14" },
     });
     const totalIncomeCents = federal.totalIncomeCents ?? federal.agiCents;
+    const ostcIncomeBaseCents = Math.max(
+      0,
+      sumSafeCents([totalIncomeCents, muni.outOfStateMuniInterestCents, math.line(input.scOtherAdditionsCents), -subtractionsCents]),
+    );
     return {
       ...resident,
-      ostcIncomeBaseCents: Math.max(
-        0,
-        sumSafeCents([totalIncomeCents, muni.outOfStateMuniInterestCents, math.line(input.scOtherAdditionsCents), -subtractionsCents]),
-      ),
+      ostcIncomeBaseCents,
+      otherStateIncomeTaxCents: (incomeCents) =>
+        prorateCentsByIncome(math.line(taxBeforeCreditsCents), incomeCents, ostcIncomeBaseCents, math, SC_OSTC_PERCENT_SCALE),
       apportionment: scScheduleNrApportionment(input, federal, math, {
         muniCents: muni.outOfStateMuniInterestCents,
         proratedDeductionCents,

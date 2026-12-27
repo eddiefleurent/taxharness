@@ -5,6 +5,7 @@ import { summarizeMultiStateReturns } from "../../src/tax/states/index.js";
 import { OSTC_RULES } from "../../src/tax/states/ostc-rules.js";
 import { otherStateCreditWarnings } from "../../src/tax/states/other-state-credit-warnings.js";
 import {
+  oracleGeorgiaWorksheetTax,
   oracleProportionalTax,
   RECIPROCAL_TEST_PAIRS,
   REVERSE_CREDIT_TEST_PAIRS,
@@ -140,16 +141,13 @@ describe("other-state tax credit (OSTC) explicit inputs, reciprocity, and revers
         const resRow = result.stateReturns!.find((r) => r.code === resident)!;
         const nrRow = result.stateReturns!.find((r) => r.code === work)!;
         const eligible = resRow.ostcEligibleTaxCents ?? resRow.apportionedTaxBeforeCreditsCents;
-        const residentCap =
-          resident === "IN"
-            ? oracleFlatRateTax(Math.min(doubleTaxedIncomeCents, resRow.taxableIncomeCents), IN_STATUTORY_FLAT_RATES[taxYear], roundingMode)
-            : oracleProportionalTax(
-                eligible,
-                doubleTaxedIncomeCents,
-                result.federal.agiCents,
-                roundingMode,
-                OSTC_RULES[resident]?.ratioScale,
-              );
+        const agi = result.federal.agiCents;
+        const taxable = resRow.taxableIncomeCents;
+        const georgiaCap = () => oracleGeorgiaWorksheetTax(doubleTaxedIncomeCents, agi, taxable, { taxYear, filingStatus, roundingMode });
+        const indianaCap = () =>
+          oracleFlatRateTax(Math.min(doubleTaxedIncomeCents, taxable), IN_STATUTORY_FLAT_RATES[taxYear], roundingMode);
+        const shareCap = () => oracleProportionalTax(eligible, doubleTaxedIncomeCents, agi, roundingMode, OSTC_RULES[resident]?.ratioScale);
+        const residentCap = resident === "IN" ? indianaCap() : resident === "GA" ? georgiaCap() : shareCap();
         const actualPaid = roundLineCents(actualOtherStateTaxPaidCents, roundingMode);
         const expectedCredit = Math.min(residentCap, actualPaid, eligible);
 

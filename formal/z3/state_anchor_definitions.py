@@ -21,8 +21,11 @@ STATE_OSTC_ANCHORS: dict[str, list[str]] = {
         "apportionedTaxBeforeCreditsCents: row.ostcEligibleTaxCents,",
         "taxPaidCents: Math.max(0, sumSafeCents([row.ostcEligibleTaxCents, Math.min(0, deltaCents)])),",
     ],
-    "src/tax/states/other-state-tax-credit.ts": [
+    "src/tax/states/ostc-income-share.ts": [
         "const toScale = options?.truncates === true ? truncateStateRatio : roundStateRatio;",
+        "return Math.min(row.apportionedTaxBeforeCreditsCents, math.line(Math.max(0, row.otherStateIncomeTaxCents(incomeCents, otherState))));",
+    ],
+    "src/tax/states/other-state-tax-credit.ts": [
         "apportionedTaxBeforeCreditsCents: otherDraft.taxPaidCents ?? otherDraft.apportionedTaxBeforeCreditsCents,",
         "if (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(otherRow.entry.state) || rule?.excludedSources?.has(otherRow.entry.state)) return;",
         "const explicitTaxPaid = baseExplicitTaxPaid !== undefined ? sumSafeCents([baseExplicitTaxPaid, eligiblePtetCents]) : undefined;",

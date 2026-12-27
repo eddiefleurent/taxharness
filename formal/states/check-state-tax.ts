@@ -28,6 +28,7 @@ import {
 import { verifyLocalTaxOracles } from "./state-local-tax-oracle.js";
 import { verifyMunicipalBondConformityOracle } from "./state-muni-bond-oracle.js";
 import { ORACLE_FILING_STATUSES, bigRational, bigRoundRatio, type FormalCellExecutionRecord } from "./state-oracle-math.js";
+import { creditFormTaxOnOtherIncome } from "./state-credit-form-oracle.js";
 import { verifyRetirementAndSocialSecurityOracles } from "./state-retirement-ss-oracle.js";
 import { verifyRatioAndOstcOracles } from "./state-ratio-and-ostc-oracle.js";
 import { verifySpecializedCalculatorsOracles } from "./state-specialized-calculators-oracle.js";
@@ -786,7 +787,6 @@ function verifyApportionmentEdgeCasesAndOstcReciprocityForStates(states: readonl
     }
   }
 
-
   const nrPairs: readonly FilingStateCode[] = ["CA", "NY", "NJ", "MA", "OR"];
   let reversePairsChecked = 0;
   let reciprocalPairsChecked = 0;
@@ -846,7 +846,7 @@ function verifyApportionmentEdgeCasesAndOstcReciprocityForStates(states: readonl
           assert.equal(nrRow.totalTaxCents, 0, `Wage-only reciprocal NR tax should be 0 for ${residentState}/${nrState}`);
         } else {
           const overlapBp = nrRatioBp > 10_000n ? 10_000n : nrRatioBp;
-          const expectedResOnOverlap = bigRational(resTax, overlapBp, 10_000n, "cents");
+          const expectedResOnOverlap = creditFormTaxOnOtherIncome(residentRow, nrRow, 10_000_000, nrSource, bigRational(resTax, overlapBp, 10_000n, "cents"));
           const expectedNrOnOverlap = nrRatioBp > 10_000n
             ? bigRational(nrTax, 10_000n, nrRatioBp, "cents")
             : nrTax;
