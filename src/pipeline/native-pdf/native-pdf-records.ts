@@ -10,6 +10,7 @@ import {
   ExtractedForm3921Schema,
   ExtractedForm3922Schema,
   FORM_1099_MISC_SE_TAX_REVIEW_WARNING,
+  RECORD_ARRAY_KEYS,
   TAX_BEARING_PAGE_KINDS,
   toEngine1098,
   toEngine1099Div,
@@ -75,6 +76,12 @@ function hasVoidedNativeRecords(page: NormalizedPage): boolean {
   return Object.values(page).some(
     (value) =>
       Array.isArray(value) && value.some((row) => row !== null && typeof row === "object" && "voided" in row && row.voided === true),
+  );
+}
+
+function hasNonVoidedNativeRecords(page: NormalizedPage): boolean {
+  return RECORD_ARRAY_KEYS.some((key) =>
+    (page[key] ?? []).some((row) => row !== null && typeof row === "object" && !("voided" in row && row.voided === true)),
   );
 }
 
@@ -295,7 +302,8 @@ export function reconcileNativePdfDocuments(
           pageIndex,
           "A detected tax form record on this page had no printed dollar amounts and was not imported. Check for cropped or missing boxes before filing.",
         );
-      const voidStatement = count === 0 && hasVoidedNativeRecords(page) && result.extractionFailure === undefined;
+      const voidStatement =
+        count === 0 && hasVoidedNativeRecords(page) && !hasNonVoidedNativeRecords(page) && result.extractionFailure === undefined;
       if (voidStatement)
         result.importWarnings.push({
           filename: `Document ${documentIndex}`,

@@ -345,6 +345,7 @@ export function inferRecordKind(records: readonly object[]): string | null {
   if ("box1InterestCents" in first) return "1099_int";
   if ("box1aOrdinaryDividendsCents" in first) return "1099_div";
   if ("box2EarningsOnExcessCents" in first) return "1099_sa";
+  if ("box2EarningsCents" in first && "box3BasisCents" in first) return "1099_q";
   if ("box1GrossDistributionCents" in first) return "1099_r";
   if ("box1NonemployeeCompensationCents" in first) return "1099_nec";
   if ("box1RentsCents" in first) return "1099_misc";
@@ -355,6 +356,7 @@ export function inferRecordKind(records: readonly object[]): string | null {
   if ("box1aGrossAmountCents" in first) return "1099_k";
   if ("box1GrossWinningsCents" in first) return "w2_g";
   if ("box1StudentLoanInterestCents" in first) return "form_1098e";
+  if ("box5NetBenefitsCents" in first) return "ssa_1099";
   if ("proceedsCents" in first) return "source" in first && first.source === "crypto" ? "1099_da" : "1099_b";
   return null;
 }

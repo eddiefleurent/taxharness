@@ -242,6 +242,7 @@ export function pickAgreedNativeRead(a: NormalizedPage, b: NormalizedPage): { pa
     const verdict = compareArray(key, base, other);
     return "richer" in verdict && verdict.richer === "b" && other[key] !== undefined;
   });
+  const uncertainFields = [...new Set([...(base.uncertainFields ?? []), ...(other.uncertainFields ?? [])])].sort();
   const merged: NormalizedPage = {
     ...base,
     ...fallbackUnsupportedFormTypes(base, other),
@@ -249,6 +250,8 @@ export function pickAgreedNativeRead(a: NormalizedPage, b: NormalizedPage): { pa
     taxYear: base.taxYear ?? other.taxYear,
     ...Object.fromEntries(richer.map((key) => [key, other[key]])),
   };
+  if (uncertainFields.length > 0) merged.uncertainFields = uncertainFields;
+  else delete merged.uncertainFields;
   for (const key of RECORD_ARRAY_KEYS) {
     const source = richer.includes(key) ? other : base;
     const { rows } = retained(key, source, source === other ? base : other);
