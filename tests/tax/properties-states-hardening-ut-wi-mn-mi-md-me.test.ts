@@ -165,13 +165,10 @@ describe("Wisconsin Act 15 retirement subtraction on Form 1NPR and pooling exclu
     const partYear66 = stateRow(calculateReturn({ ...base, primaryAge: 66, partYearStates: [partYearEntry] }), "WI");
     expect(partYear67.formName).toBe("Wisconsin Form 1NPR");
     expect(partYear67.totalTaxCents).toBeLessThan(partYear66.totalTaxCents);
-    const expectedStdCents = d(13_560) - Math.round(d(30_250 - 19_550) * 0.12);
-    const expectedTaxableCents = d(30_000) - expectedStdCents - d(700) - d(250);
-    const expectedGrossCents = d(Math.round(14_680 * 0.035 + (16_750 - 14_680) * 0.044));
-    const expectedTaxCents = Math.round(expectedGrossCents * 0.1);
-    expect(expectedStdCents).toBe(1_227_600);
-    expect(expectedTaxableCents).toBe(1_677_400);
-    expect(expectedGrossCents).toBe(60_500);
+    const expectedStdCents = d(12_276);
+    const expectedTaxableCents = d(16_774);
+    const expectedGrossCents = d(605);
+    const expectedTaxCents = 6_050;
     expect(partYear67.lines.find((row) => row.line === "33")?.amountCents).toBe(d(30_000));
     expect(partYear67.lines.find((row) => row.line === "Std")?.amountCents).toBe(expectedStdCents);
     expect(partYear67.lines.find((row) => row.line === "RetSub")?.amountCents).toBe(d(12_000));
