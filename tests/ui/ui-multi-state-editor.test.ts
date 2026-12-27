@@ -135,9 +135,9 @@ describe("multi-state validation feedback", () => {
       "3:endDate",
     ]);
     expect(validateResidencies(withVirginia())).toEqual([]);
-    expect(validateResidencies({ ...BASE, partYearStates: [{ state: "NY", residency: "nonresident", apportionmentRatio: 1.2 }] })).toEqual(
-      [],
-    );
+    for (const state of ["CO", "NC", "NJ", "NY"] as const) {
+      expect(validateResidencies({ ...BASE, partYearStates: [{ state, residency: "nonresident", apportionmentRatio: 1.2 }] })).toEqual([]);
+    }
   });
 });
 

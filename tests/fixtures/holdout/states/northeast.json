@@ -75,6 +75,32 @@
     "expected": { "ct.taxableIncomeCents": 5500000, "ct.totalTaxCents": 232600, "ct.refundCents": 17400 }
   },
   {
+    "id": "ct-1040-2025-mfj-property-credit",
+    "sourceCitation": "Connecticut DRS Form CT-1040 Instruction Booklet (2025), Married Filing Jointly Tax Tables B and C and Schedule 3 Property Tax Credit (home and motor vehicle), pages 26-34; https://portal.ct.gov/drs/individuals/individual-income-tax-portal/resident-income-tax-forms",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-27",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "CT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Nutmeg Corp",
+          "box1WagesCents": 9000000,
+          "box2FedWithheldCents": 0,
+          "state": "CT",
+          "box16StateWagesCents": 9000000,
+          "box17StateWithheldCents": 320000
+        }
+      ],
+      "scheduleA": { "realEstateTaxesCents": 20000, "personalPropertyTaxesCents": 15000 }
+    },
+    "expected": { "ct.taxableIncomeCents": 9000000, "ct.totalTaxCents": 298600, "ct.refundCents": 21400 }
+  },
+  {
     "id": "ma-form1-2024",
     "sourceCitation": "Massachusetts Form 1 Resident Income Tax Instructions (2024), Line 15 Exemptions and 5.0% Tax Rate, pages 22–26; https://www.mass.gov/doc/2024-form-1-instructions/download",
     "taxYear": 2024,
@@ -224,6 +250,32 @@
       ]
     },
     "expected": { "nj.taxableIncomeCents": 5900000, "nj.totalTaxCents": 176900, "nj.refundCents": 3100 }
+  },
+  {
+    "id": "nj-1040-2025-mfj-medical",
+    "sourceCitation": "New Jersey Form NJ-1040 Instructions (2025), Worksheet F Deduction for Medical Expenses (line 31), Exemptions, and Tax Rate Schedule B, pages 23-41; https://www.nj.gov/treasury/taxation/pdf/current/1040i.pdf",
+    "taxYear": 2025,
+    "frozenAt": "2026-12-27",
+    "input": {
+      "taxYear": 2025,
+      "filingStatus": "mfj",
+      "state": "NJ",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Garden State Co",
+          "box1WagesCents": 12000000,
+          "box2FedWithheldCents": 0,
+          "state": "NJ",
+          "box16StateWagesCents": 12000000,
+          "box17StateWithheldCents": 400000
+        }
+      ],
+      "scheduleA": { "medicalExpensesCents": 600000 }
+    },
+    "expected": { "nj.taxableIncomeCents": 11440000, "nj.totalTaxCents": 354600, "nj.refundCents": 45400 }
   },
   {
     "id": "ny-it201-2025",

@@ -4,6 +4,8 @@ import { InCountySchema, MdCountySchema } from "./state-counties.js";
 
 export { IN_COUNTIES, type InCounty, InCountySchema, MD_COUNTIES, type MdCounty, MdCountySchema } from "./state-counties.js";
 
+export const RATIO_ABOVE_ONE_STATES: ReadonlySet<string> = new Set(["CO", "NC", "NJ", "NY"]);
+
 const MctmtZoneSchema = z.enum(["zone1", "zone2", "none"]);
 export type MctmtZone = z.infer<typeof MctmtZoneSchema>;
 
@@ -85,9 +87,9 @@ export const StateResidencySchema = z
     path: ["apportionmentRatio"],
     message: "Full-year residency uses an apportionment ratio of 1",
   })
-  .refine((entry) => entry.state === "NY" || entry.state === "NC" || (entry.apportionmentRatio ?? 0) <= 1, {
+  .refine((entry) => RATIO_ABOVE_ONE_STATES.has(entry.state) || (entry.apportionmentRatio ?? 0) <= 1, {
     path: ["apportionmentRatio"],
-    message: "Apportionment ratio must not exceed 1 outside New York and North Carolina",
+    message: "Apportionment ratio must not exceed 1 outside Colorado, New Jersey, New York and North Carolina",
   });
 export type StateResidency = z.infer<typeof StateResidencySchema>;
 

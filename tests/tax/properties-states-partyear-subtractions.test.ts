@@ -52,7 +52,7 @@ describe("part-year and nonresident state subtraction interactions", () => {
           partYearStates: [{ state: "CT", residency, stateSourceIncomeCents: ctSourceCents }],
         });
         const row = withTreasury.stateReturns![0]!;
-        expect(row.apportionmentRatio).toBeCloseTo(ctSourceCents / wagesCents, 12);
+        expect(row.apportionmentRatio).toBe(Math.floor((ctSourceCents * 20_000 + wagesCents) / (2 * wagesCents)) / 10_000);
         expect(withTreasury.invariants).toEqual([]);
 
         const lossy = calculateReturn({

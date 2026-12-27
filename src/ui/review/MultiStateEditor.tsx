@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { sumSafeCents } from "../../tax/core/money.js";
-import { type StateResidency, type TaxReturnInputDraft, US_STATE_CODES } from "../../tax/core/schemas.js";
+import { RATIO_ABOVE_ONE_STATES, type StateResidency, type TaxReturnInputDraft, US_STATE_CODES } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { stateName } from "../../tax/states/client.js";
 import { Button, DataTable } from "../components/primitives.js";
@@ -85,6 +85,7 @@ function OstcFields({ input, index, entry, onChange }: EditorProps & { index: nu
 function SourcedIncomeFields({ input, index, entry, onChange }: EditorProps & { index: number; entry: StateResidency }) {
   if (entry.residency === "full_year") return null;
   const ratio = entry.apportionmentRatio;
+  const allowsAboveOne = RATIO_ABOVE_ONE_STATES.has(entry.state);
   return (
     <div className="multistate-grid">
       {entry.residency === "part_year" &&
@@ -109,11 +110,11 @@ function SourcedIncomeFields({ input, index, entry, onChange }: EditorProps & { 
       />
       <TextInput
         id={`multistate-${entry.state}-ratio`}
-        label="Income share (0 to 1)"
+        label={allowsAboveOne ? "Income share (may exceed 1)" : "Income share (0 to 1)"}
         value={ratio === undefined ? "" : String(ratio)}
         optional
         validate={(text) => ratioIssue(text, entry.state) === null}
-        error={entry.state === "NY" || entry.state === "NC" ? "Enter a decimal share such as 0.25." : "Enter a share from 0 to 1."}
+        error={allowsAboveOne ? "Enter a decimal share such as 0.25." : "Enter a share from 0 to 1."}
         sameValue={(draft) => draft.trim() !== "" && Number(draft) === ratio}
         onChange={(text) => onChange(setResidencyRatio(input, index, text.trim() === "" ? undefined : Number(text)))}
       />

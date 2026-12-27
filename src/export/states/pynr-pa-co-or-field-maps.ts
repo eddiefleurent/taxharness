@@ -99,8 +99,7 @@ const ratio4 = (num: number, den: number): string => {
 const pct4 = (num: number, den: number): string => {
   if (den <= 0) return num > 0 ? "100.0000" : "0.0000";
   const scaled = Number((BigInt(Math.max(0, num)) * 2_000_000n + BigInt(den)) / (2n * BigInt(den)));
-  const clamped = Math.min(1_000_000, scaled);
-  return `${Math.floor(clamped / 10_000)}.${String(clamped % 10_000).padStart(4, "0")}`;
+  return `${Math.floor(scaled / 10_000)}.${String(scaled % 10_000).padStart(4, "0")}`;
 };
 const monthYear = (iso?: string): string | undefined => {
   const m = iso ? /^(\d{4})-(\d{2})/.exec(iso) : null;
@@ -269,7 +268,7 @@ export function mapCoDr0104FieldsPyNr(
   const ratio = apportionmentRatioOf(s, residency);
   const grossUp = (cents: number): number => {
     if (!(ratio > 0)) return cents;
-    const millionths = BigInt(Math.round(Math.min(1, ratio) * 1_000_000));
+    const millionths = BigInt(Math.round(ratio * 1_000_000));
     return millionths <= 0n ? cents : Number((BigInt(Math.max(0, cents)) * 1_000_000n + millionths / 2n) / millionths);
   };
   const fullYearTaxable = stateLineCents(s, "PN 12") ?? grossUp(s.taxableIncomeCents);

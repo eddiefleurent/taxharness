@@ -185,8 +185,8 @@ describe("Arizona itemized deductions", () => {
     expect(result.state.totalTaxCents).toBe(dollars(2_575));
   });
 
-  it("excludes state income taxes from the AZ itemized amount", () => {
-    expect(calculateReturn(itemizedDraft(5_000)).state.taxableIncomeCents).toBe(dollars(103_000));
+  it("counts state income taxes, because Arizona Schedule A line 11 starts from the federal total", () => {
+    expect(calculateReturn(itemizedDraft(5_000)).state.taxableIncomeCents).toBe(dollars(98_000));
   });
 
   it("deducts medical expenses in full for Arizona even when federal itemizing fails", () => {

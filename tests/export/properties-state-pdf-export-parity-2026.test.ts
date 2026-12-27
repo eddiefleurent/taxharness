@@ -149,11 +149,15 @@ describe("AZ Form 140 blind and charitable add-on export parity", () => {
     }
   });
 
-  it("uses Arizona itemized (excluding SALT, no medical floor) not federal itemized for Line 43/44", () => {
-    const saltHeavy = { ...scheduleAWithCharitable(500_000), stateAndLocalTaxesCents: 3_000_000, medicalExpensesCents: 0 };
+  it("uses Arizona itemized (capped taxes, no medical floor) and the charitable add-on only with the standard deduction for Line 43/44", () => {
+    const withTaxes = (stateAndLocalTaxesCents: number) => ({
+      ...scheduleAWithCharitable(500_000),
+      stateAndLocalTaxesCents,
+      medicalExpensesCents: 0,
+    });
+    const saltHeavy = withTaxes(1_000_000);
     const saltInput = makeInput("AZ", 2025, 8_000_000, { scheduleA: saltHeavy });
     const saltResult = calculateReturn(saltInput);
-    expect(saltResult.federal.deductionUsed).toBe("itemized");
     const saltMapped = mapAz140Fields(saltInput, stateOf(saltResult), saltResult);
     const F = AZ_140_FIELDS;
     expect(saltMapped.text[F.deduction]).toBe("15750");
@@ -163,6 +167,13 @@ describe("AZ Form 140 blind and charitable add-on export parity", () => {
       num(saltMapped.text, F.taxableIncome),
     );
     expect(saltMapped.warnings.some((warning) => warning.startsWith("AZ_CHARITABLE_ITEMIZED_BUNDLED:"))).toBe(false);
+
+    const taxedInput = makeInput("AZ", 2025, 8_000_000, { scheduleA: withTaxes(3_000_000) });
+    const taxedResult = calculateReturn(taxedInput);
+    const taxedMapped = mapAz140Fields(taxedInput, stateOf(taxedResult), taxedResult);
+    expect(taxedMapped.text[F.deduction]).toBe("35000");
+    expect(taxedMapped.text[F.charitableAddOn]).toBe("0");
+    expect(num(taxedMapped.text, F.taxableIncome)).toBe(45_000);
 
     const medicalHeavy = { ...scheduleAWithCharitable(500_000), medicalExpensesCents: 2_000_000 };
     const medInput = makeInput("AZ", 2025, 8_000_000, { scheduleA: medicalHeavy });

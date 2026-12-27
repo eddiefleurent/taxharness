@@ -22,6 +22,7 @@ STATE_OSTC_ANCHORS: dict[str, list[str]] = {
         "taxPaidCents: Math.max(0, sumSafeCents([row.ostcEligibleTaxCents, Math.min(0, deltaCents)])),",
     ],
     "src/tax/states/other-state-tax-credit.ts": [
+        "const toScale = options?.truncates === true ? truncateStateRatio : roundStateRatio;",
         "apportionedTaxBeforeCreditsCents: otherDraft.taxPaidCents ?? otherDraft.apportionedTaxBeforeCreditsCents,",
         "if (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(otherRow.entry.state) || rule?.excludedSources?.has(otherRow.entry.state)) return;",
         "const explicitTaxPaid = baseExplicitTaxPaid !== undefined ? sumSafeCents([baseExplicitTaxPaid, eligiblePtetCents]) : undefined;",
@@ -157,6 +158,7 @@ STATE_APPORTIONMENT_RATIO_ANCHORS: dict[str, list[str]] = {
         "export const clampUnit = (r: Rational): Rational => (r.num <= 0n ? ZERO : r.num >= r.den ? ONE : reduce(r.num, r.den));",
         "return roundStateRatio(clampUnit(ratio), 10_000n);",
         "return { num: (2n * ratio.num * scale + ratio.den) / (2n * ratio.den), den: scale };",
+        "return { num: (ratio.num * scale) / ratio.den, den: scale };",
         'if (entry.residency === "full_year") return ONE;',
         "if (source === undefined) return undefined;",
         'if (denominator <= 0 && source > 0) return entry.state === "NY" ? ZERO : roundStateRatio(ONE, scale ?? 1_000n);',

@@ -3,7 +3,7 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { RadioFieldValue } from "../field-format.js";
-import { azDeductionDetails } from "./co-az-md-in-field-maps.js";
+import { azDeductionDetails } from "./az-pynr-field-maps.js";
 import { MD_505_ITEMIZED_CHECKBOX, MD_505_STANDARD_CHECKBOX, mdUsesItemized, nyUsesItemized } from "./state-checkbox-maps.js";
 import { stateLineCents } from "./state-field-map-kit.js";
 import type { StateCheckboxReconcileCheck, StateRadioReconcileCheck } from "./state-pdf-plan.js";

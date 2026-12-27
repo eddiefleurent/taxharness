@@ -112,6 +112,7 @@ export interface StateFederalContext {
   unemploymentCompensationCents?: number;
   taxableStateTaxRefundCents?: number;
   farmProfit?: FarmProfit;
+  taxableCanceledDebtCents?: number;
   gamblingWinningsCents?: number;
   hsaDeductionCents?: number;
   primaryHsaDeductionCents?: number;
@@ -154,6 +155,7 @@ export interface StateFederalContext {
   socialSecurityTaxableCents?: number;
   primarySocialSecurityTaxableCents?: number;
   spouseSocialSecurityTaxableCents?: number;
+  incomeExceptSocialSecurityCents?: number;
   otherIncomeCents?: number;
   taxableInterestCents: number;
   ordinaryDividendsCents: number;

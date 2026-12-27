@@ -27,7 +27,7 @@ describe("Northeast and Plains state credits, exemptions, and senior provisions"
     };
 
     const holdouts: readonly [StateCode, TaxYear, number][] = [
-      ["CT", 2022, 154_920],
+      ["CT", 2022, 113_857],
       ["IL", 2022, 67_194],
       ["MI", 2022, 22_398],
       ["RI", 2022, 55_995],
