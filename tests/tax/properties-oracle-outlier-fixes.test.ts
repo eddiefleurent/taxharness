@@ -203,7 +203,7 @@ describe("Oracle 408-vector triangulation statutory state tax fixes", () => {
           }),
         );
         const calEitc = res.state.lines.find((l) => l.line === "75")?.amountCents ?? 0;
-        expect(Math.abs(calEitc - d(expectedByDeps[deps]!))).toBeLessThanOrEqual(d(2));
+        expect(calEitc).toBe(d(expectedByDeps[deps]!));
       }
     }
 

@@ -264,7 +264,7 @@ export function runFederalGroup(extraForms) {
       form5695PartICreditCents: breaks?.form5695?.partICreditCents ?? 0,
       priorYearAmtCreditUsedCents: f.priorYearAmtCreditUsedCents,
       federalIncomeTaxAfterCreditsCents: f.totalTaxCents,
-      singleEmployerExcessSsWarningCount: result.warnings.filter((w) => w.code === "SINGLE_EMPLOYER_EXCESS_SOCIAL_SECURITY" && w.message.startsWith("For the ")).length,
+      oasdiOvercollectionWarningCount: result.warnings.filter((w) => w.code === "SINGLE_EMPLOYER_EXCESS_SOCIAL_SECURITY" && w.message.startsWith("For the ")).length,
     };
   });
   return { form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall };

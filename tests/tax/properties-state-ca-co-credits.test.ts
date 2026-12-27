@@ -456,7 +456,7 @@ describe("CA Child and Dependent Care Expenses Credit (FTB Form 3506)", () => {
     }
   });
 
-  it("prorates the pre-limit pre-OBBBA CA CDCC on Form 540NR line 41", () => {
+  it("claims the pre-limit pre-OBBBA CA CDCC in full on Form 540NR line 50", () => {
     for (const taxYear of [2025, 2026] as const) {
       const base: TaxReturnInputDraft = {
         ...ret("CA", "single", d(15_000), [4, 7]),
@@ -467,7 +467,7 @@ describe("CA Child and Dependent Care Expenses Credit (FTB Form 3506)", () => {
       };
       const nrRow = calculateReturn(partYear(base, "CA", 0.5)).stateReturns![0]!;
       expect(nrRow.formName).toBe("Form 540NR");
-      expect(line(nrRow.lines, "41")).toBe(d(525));
+      expect(line(nrRow.lines, "41")).toBe(d(1_050));
     }
   });
 

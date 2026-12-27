@@ -303,7 +303,7 @@ _WATERFALL_KEYS = (
 )
 
 
-def _single_employer_excess_ss_warnings(extra_w2s: list[dict], year: int, joint: bool) -> int:
+def _oasdi_overcollection_warning_count(extra_w2s: list[dict], year: int, joint: bool) -> int:
     max_tax = OASDI_BASES[year] * 62 // 1000
     warned = 0
     for owner in ("primary", "spouse") if joint else ("primary",):
@@ -395,5 +395,5 @@ def credit_waterfall_expected(case: dict, table: dict) -> dict[str, int]:
     )
     return {
         **concrete_cents({k: model[k] for k in _WATERFALL_KEYS}),
-        "singleEmployerExcessSsWarningCount": _single_employer_excess_ss_warnings(case.get("extraW2s", []), year, status == "mfj"),
+        "oasdiOvercollectionWarningCount": _oasdi_overcollection_warning_count(case.get("extraW2s", []), year, status == "mfj"),
     }

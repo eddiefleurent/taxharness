@@ -1,7 +1,9 @@
-import { d, type EngineWarning } from "../../core/index.js";
+import { calculateSpecializedCharitableGifts } from "../../core/charitable-gifts.js";
+import { d, type EngineWarning, taxParamsFor } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
+import type { StateFederalScheduleAContext } from "../../core/state-types.js";
 import { itemizableScheduleA, pre2018MortgageInterestDetail, resolveStateScheduleAComponents } from "../itemized-deductions.js";
 import { isMfsMandatoryItemized, resolveStateDeduction } from "../mfs-deduction.js";
 import type { StateFederalContext } from "../types.js";
@@ -19,6 +21,22 @@ function caItemizedTotalCents(
   const subject = sumSafeCents([subjectBaseCents, mortgageCents]);
   const reduction = Math.min(rate(subject, 4n, 5n), rate(Math.max(0, sumSafeCents([agi, -threshold])), 6n, 100n));
   return { total: sumSafeCents([subject, -reduction, medical, investmentInterest, gambling]), reduction };
+}
+
+function caCharitableCents(input: TaxReturnInput, components: StateFederalScheduleAContext, agi: number, math: LineMath): number {
+  const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
+  const halfLimitPropertyCents = input.scheduleA
+    ? calculateSpecializedCharitableGifts(input.scheduleA, params, math).additionalNonCash50Cents
+    : 0;
+  const appreciatedPropertyCents = Math.max(0, sumSafeCents([components.charitableNonCashCents, -halfLimitPropertyCents]));
+  const halfLimitCents = math.applyRationalRate(agi, 1n, 2n);
+  const firstCents = Math.min(halfLimitCents, sumSafeCents([components.charitableCashCents, halfLimitPropertyCents]));
+  const propertyCents = Math.min(
+    appreciatedPropertyCents,
+    math.applyRationalRate(agi, 3n, 10n),
+    Math.max(0, sumSafeCents([halfLimitCents, -firstCents])),
+  );
+  return sumSafeCents([firstCents, propertyCents]);
 }
 
 export function californiaDeduction(
@@ -45,9 +63,7 @@ export function californiaDeduction(
   const agi = Math.max(0, line(federal.agiCents));
   const components = resolveStateScheduleAComponents(input, agi, math, federal);
   const medical = components ? Math.max(0, sumSafeCents([components.grossMedicalCents, -rate(agi, 3n, 40n)])) : 0;
-  const charity = components
-    ? Math.min(rate(agi, 1n, 2n), sumSafeCents([components.charitableCashCents, components.charitableNonCashCents]))
-    : 0;
+  const charity = components ? caCharitableCents(input, components, agi, math) : 0;
   const mortgageDetail = components ? pre2018MortgageInterestDetail(input, components, math, false) : undefined;
   const mortgage = mortgageDetail?.allowedCents ?? 0;
   const otherTaxesCents = components?.otherTaxesCents ?? 0;
