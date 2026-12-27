@@ -98,6 +98,15 @@ function form8962ConsistencyWarnings(input: TaxReturnInput, includesSpouse: bool
       });
     }
   }
+  const marriage = f8962.alternativeMarriageYear;
+  if (marriage?.taxpayerPreMarriageMagiCents !== undefined || marriage?.spousePreMarriageMagiCents !== undefined) {
+    warnings.push({
+      code: "FORM_8962_PRE_MARRIAGE_MAGI_IGNORED",
+      message:
+        "Form 8962 Part V uses half of your actual household income, so the separate pre-marriage income amounts saved in this draft are ignored. You can remove them.",
+      target: { section: "review-section-advanced-forms" },
+    });
+  }
   return warnings;
 }
 

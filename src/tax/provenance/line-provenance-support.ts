@@ -239,7 +239,7 @@ export function addTaxableDependentCare1z(
         "the smaller spouse's earned income limits the exclusion",
       ),
     );
-  if (input.dependentCarePrimaryStudentOrDisabledMonths > 0)
+  if (f.includesSpouse && input.dependentCarePrimaryStudentOrDisabledMonths > 0)
     limits.push(
       t.fact(
         "care-months-primary",

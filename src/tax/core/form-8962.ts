@@ -69,21 +69,20 @@ interface Form8962MonthResult {
   aptcCents: number;
 }
 
-function contributionForIncome(
+function alternativeContribution(
   incomeCents: number,
   familySize: number,
   params: ReturnTaxParams,
   region: Form8962Region,
   math: LineMath,
-): { monthlyContributionCents: number; fplPercent: number; eligible: boolean } {
+): { monthlyContributionCents: number; eligible: boolean } {
   const guide = FORM_8962_YEAR_PARAMS[params.taxYear].fpl[region];
   const fplCents = sumSafeCents([guide.baseCents, (familySize - 1) * guide.incrementCents]);
-  const positive = Math.max(0, incomeCents);
-  const fplPercent = BigInt(positive) > BigInt(fplCents) * 4n ? 401 : Number((BigInt(positive) * 100n) / BigInt(fplCents));
+  const fplPercent = BigInt(incomeCents) > BigInt(fplCents) * 4n ? 401 : Number((BigInt(incomeCents) * 100n) / BigInt(fplCents));
   const bps = applicableFigureBpsFor(params.taxYear, fplPercent);
-  const eligible = bps !== null && fplPercent >= 100;
-  const annual = bps !== null && positive > 0 ? math.applyRationalRate(positive, BigInt(bps), 10_000n) : 0;
-  return { monthlyContributionCents: math.roundRational(BigInt(annual), 12n), fplPercent, eligible };
+  if (bps === null) return { monthlyContributionCents: 0, eligible: false };
+  const annual = math.applyRationalRate(incomeCents, BigInt(bps), 10_000n);
+  return { monthlyContributionCents: math.roundRational(BigInt(annual), 12n), eligible: true };
 }
 
 function periodPtcCents(enrollmentCents: number, slcspCents: number, contributionCents: number, eligible: boolean): number {
@@ -171,11 +170,12 @@ export function calculateForm8962(
     const aptcs: number[] = [];
     const altPtcs: number[] = [];
     const alt = partVEligible ? input.alternativeMarriageYear : undefined;
+    const halfIncomeCents = math.roundRational(BigInt(positiveIncomeCents), 2n);
     const taxpayerAlt = alt
-      ? contributionForIncome(math.line(alt.taxpayerPreMarriageMagiCents), alt.taxpayerPreMarriageFamilySize, params, input.region, math)
+      ? alternativeContribution(halfIncomeCents, alt.taxpayerPreMarriageFamilySize, params, input.region, math)
       : undefined;
     const spouseAlt = alt
-      ? contributionForIncome(math.line(alt.spousePreMarriageMagiCents), alt.spousePreMarriageFamilySize, params, input.region, math)
+      ? alternativeContribution(halfIncomeCents, alt.spousePreMarriageFamilySize, params, input.region, math)
       : undefined;
     input.months.forEach((month, index) => {
       const allocation = input.sharedPolicyAllocations?.find((entry) => entry.month === index + 1);
@@ -191,7 +191,7 @@ export function calculateForm8962(
       const standardPtc = periodPtcCents(enrollment, slcsp, monthlyContributionCents, eligible);
       ptcs.push(standardPtc);
       if (alt && taxpayerAlt && spouseAlt) {
-        if (index + 1 < alt.marriageMonth) {
+        if (index + 1 <= alt.marriageMonth) {
           const taxEnroll = math.applyRationalRate(enrollment, 1n, 2n);
           const taxSlcsp = math.applyRationalRate(slcsp, 1n, 2n);
           altPtcs.push(

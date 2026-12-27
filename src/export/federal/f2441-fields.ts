@@ -106,7 +106,10 @@ export function mapForm2441WithFields(input: TaxReturnInput, result: TaxCalculat
   const exclLimitCents = form2441ExclusionLimitCents(params, input.dependentCareMfsException);
   const spouseEarnedCents = params.includesSpouseWages ? form.spouseEarnedIncomeCents : form.primaryEarnedIncomeCents;
   if (input.filingStatus === "mfs" && input.dependentCareMfsException) out.check(F.mfsException);
-  if (input.dependentCarePrimaryStudentOrDisabledMonths > 0 || input.dependentCareSpouseStudentOrDisabledMonths > 0) {
+  if (
+    params.includesSpouseWages &&
+    (input.dependentCarePrimaryStudentOrDisabledMonths > 0 || input.dependentCareSpouseStudentOrDisabledMonths > 0)
+  ) {
     out.check(F.studentOrDisabled);
   }
   const line3 =
