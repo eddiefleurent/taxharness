@@ -1,4 +1,4 @@
-import { sumSafeCents } from "./core/money.js";
+import { expectDefined, sumSafeCents } from "./core/money.js";
 import type { CapitalLot } from "./core/schemas.js";
 import { isBrokerReportedLot } from "./form-8949-boxes.js";
 import { dayNumber } from "./holding-period.js";
@@ -164,7 +164,7 @@ function reconcileBucket(
       usedRep.add(repIdx);
       usedCsv.add(csvIdx);
       remainingCsvCount--;
-      accepted.push({ repIdx, csvIdx, proceedsDiffCents: sumSafeCents([repProceedsCents, -(csv[csvIdx]?.lot.proceedsCents ?? 0)]) });
+      accepted.push({ repIdx, csvIdx, proceedsDiffCents: sumSafeCents([repProceedsCents, -expectDefined(csv[csvIdx]).lot.proceedsCents]) });
     }
     unmatchedRepIndices = nextUnmatched;
   }

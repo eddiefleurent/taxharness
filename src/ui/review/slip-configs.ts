@@ -27,6 +27,7 @@ export interface SlipConfig<T, F extends string> {
   signed?: readonly F[];
   moneyOf: (item: T) => Partial<Record<F, number>>;
   setMoney: (item: T, field: F, cents: number | undefined) => T;
+  stateCode?: { of: (item: T) => string | undefined; set: (item: T, code: string) => T };
   flagLabel?: string;
   flagOf?: (item: T) => boolean;
   setFlag?: (item: T, on: boolean) => T;
@@ -44,6 +45,12 @@ type IntMoney =
   | "box6ForeignTaxPaidCents"
   | "box4FedWithheldCents"
   | "box17StateWithholdingCents";
+function withStateCode<T extends { state?: string | undefined }>(slip: T, code: string): T {
+  const next = { ...slip, state: code };
+  if (!code) Reflect.deleteProperty(next, "state");
+  return next;
+}
+
 export const INT_SLIPS: SlipConfig<Item<"form1099Ints">, IntMoney> = {
   group: "form1099Ints",
   title: "Interest (1099-INT)",
@@ -67,6 +74,7 @@ export const INT_SLIPS: SlipConfig<Item<"form1099Ints">, IntMoney> = {
     ["box4FedWithheldCents", "Box 4 federal tax withheld"],
     ["box17StateWithholdingCents", "Box 17 state tax withheld"],
   ],
+  stateCode: { of: (slip) => slip.state, set: withStateCode },
   required: ["box1InterestCents"],
   moneyOf: (slip) => slip,
   setMoney: (slip, field, cents) => withField(slip, field, cents),
@@ -108,6 +116,7 @@ export const DIV_SLIPS: SlipConfig<Item<"form1099Divs">, DivMoney> = {
     ["box4FedWithheldCents", "Box 4 federal tax withheld"],
     ["box16StateWithholdingCents", "Box 16 state tax withheld"],
   ],
+  stateCode: { of: (slip) => slip.state, set: withStateCode },
   required: ["box1aOrdinaryDividendsCents"],
   moneyOf: (slip) => slip,
   setMoney: (slip, field, cents) => withField(slip, field, cents),
@@ -135,6 +144,7 @@ export const G_SLIPS: SlipConfig<Item<"form1099Gs">, GMoney> = {
     ["box4FederalWithholdingCents", "Box 4 federal tax withheld"],
     ["box11StateWithholdingCents", "Box 11 state tax withheld"],
   ],
+  stateCode: { of: (slip) => slip.state, set: withStateCode },
   required: [],
   moneyOf: (slip) => slip,
   setMoney: (slip, field, cents) => withField(slip, field, cents),
@@ -161,6 +171,7 @@ export const K_SLIPS: SlipConfig<Item<"form1099Ks">, KMoney> = {
     ["box4FederalWithholdingCents", "Box 4 federal tax withheld"],
     ["box8StateWithholdingCents", "Box 8 state tax withheld"],
   ],
+  stateCode: { of: (slip) => slip.state, set: withStateCode },
   required: [],
   moneyOf: (slip) => slip,
   setMoney: (slip, field, cents) => withField(slip, field, cents),
@@ -262,6 +273,7 @@ export const W2G_SLIPS: SlipConfig<Item<"formW2Gs">, W2gMoney> = {
     ["box4FederalWithholdingCents", "Box 4 federal tax withheld"],
     ["box15StateWithholdingCents", "Box 15 state tax withheld"],
   ],
+  stateCode: { of: (slip) => slip.state, set: withStateCode },
   required: [],
   moneyOf: (slip) => slip,
   setMoney: (slip, field, cents) => withField(slip, field, cents),

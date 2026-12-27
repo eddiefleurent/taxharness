@@ -13,7 +13,7 @@ export function allocateNetMiscRentsCents(
 ): { primaryNetMiscRentsCents: number; spouseNetMiscRentsCents: number } {
   const netScheduleERents = Math.max(0, sumSafeCents([scheduleEOrdinaryIncomeCents, -miscRoyaltiesCents]));
   const totalRawRents = sumSafeCents([rawPrimaryRentsCents, rawSpouseRentsCents]);
-  const [primaryNetMiscRentsCents = 0, spouseNetMiscRentsCents = 0] = allocateProportionally(
+  const [primaryNetMiscRentsCents, spouseNetMiscRentsCents] = allocateProportionally(
     Math.min(totalRawRents, netScheduleERents),
     [rawPrimaryRentsCents, rawSpouseRentsCents],
     math.roundRational,
@@ -27,7 +27,7 @@ export function allocateSocialSecurityTaxableCents(
   socialSecurityTaxableCents: number,
   math: LineMath,
 ): { primarySocialSecurityTaxableCents: number; spouseSocialSecurityTaxableCents: number } {
-  const [primarySocialSecurityTaxableCents = 0, spouseSocialSecurityTaxableCents = 0] = allocateProportionally(
+  const [primarySocialSecurityTaxableCents, spouseSocialSecurityTaxableCents] = allocateProportionally(
     socialSecurityTaxableCents,
     [primarySsGrossCents, spouseSsGrossCents],
     math.roundRational,

@@ -138,7 +138,7 @@ function calculateTableEic(
   const fromAgi = maxScaled - phaseoutScaled(roundedAgi);
   const netScaled = fromEarned < fromAgi ? fromEarned : fromAgi;
   return {
-    creditCents: netScaled <= 0n ? 0 : math.roundRational(netScaled, 10_000n),
+    creditCents: math.roundRational(netScaled, 10_000n),
     phaseInCents: math.roundRational(phaseInScaled, 10_000n),
     phaseoutReductionCents: math.roundRational(phaseoutScaled(Math.max(roundedEarned, roundedAgi)), 10_000n),
   };

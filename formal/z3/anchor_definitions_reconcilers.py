@@ -94,7 +94,7 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "return k1.limitedPartner ? limitedPartnerSe(k1) : generalPartnerSe(k1, allowedSection179Cents);",
             "spouseK1SeEarningsCents: includesSpouse ? line(ownerTotal(k1s, \"spouse\")) : 0,",
             "sumSafeCents([primaryCents, earnings.primaryK1SeEarningsCents]),",
-            "const [, k1Share = 0] = proRataShares(deductibleHalfSeTaxCents, [Math.max(0, otherSeBaseCents), Math.max(0, k1SeBaseCents)]);",
+            "const [, k1Share] = proRataShares(deductibleHalfSeTaxCents, [Math.max(0, otherSeBaseCents), Math.max(0, k1SeBaseCents)]);",
         ],
         "src/tax/k1-qbi.ts": [
             "const trade = k1.qbiIncomeCents !== 0 || k1.qbiW2WagesCents > 0 || k1.qbiUbiaCents > 0;",

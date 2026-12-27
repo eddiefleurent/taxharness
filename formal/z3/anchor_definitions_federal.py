@@ -214,7 +214,7 @@ def _ordered_federal_groups() -> dict[str, list[str]]:
             "const units = quotas.map((quota) => quota / totalWeight);",
             "const leftover = Number(totalUnits - units.reduce((acc, share) => acc + share, 0n));",
             "|| compareTieKeys(a.key, b.key) || a.index - b.index,",
-            "for (const { index } of order.slice(0, leftover)) units[index] = (units[index] ?? 0n) + 1n;",
+            "for (const { index } of order.slice(0, leftover)) units[index] = expectDefined(units[index]) + 1n;",
             "return units.map((share) => Number(share * unit));",
             "function sharedSePools(trades: readonly QbiTradeInput[], q: QbiInputs, { line }: LineMath): SharedSePool[] {",
             "const match = merged.find(({ eligible }) => eligible.every((flag, index) => flag === pool.eligible[index]));",

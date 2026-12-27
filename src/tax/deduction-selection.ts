@@ -33,6 +33,7 @@ function buildStateScheduleAContext(
     Math.max(0, line(ltcContext?.seHealthLtcUsedPrimaryCents ?? 0)),
     Math.max(0, line(ltcContext?.seHealthLtcUsedSpouseCents ?? 0)),
   ]);
+  const qualifiedBoatOrRv = scheduleA.secondHomeBoatOrRvQualified ? scheduleAInput.secondHomeBoatOrRv : undefined;
   return {
     grossMedicalCents: sumSafeCents([line(scheduleAInput.medicalExpensesCents), scheduleA.medicalAdditions.totalAdditionalMedicalCents]),
     ltcAllowedCents: scheduleA.medicalAdditions.ltcAllowedCents,
@@ -51,12 +52,8 @@ function buildStateScheduleAContext(
     mortgageInterestBeforeMccCents: sumSafeCents([scheduleA.mortgageInterestCents, scheduleA.mortgageInterestCreditReductionCents]),
     mortgageInterestCreditReductionCents: scheduleA.mortgageInterestCreditReductionCents,
     secondHomeBoatOrRvQualified: scheduleA.secondHomeBoatOrRvQualified,
-    secondHomeBoatOrRvQualifiedInterestCents: scheduleA.secondHomeBoatOrRvQualified
-      ? line(scheduleAInput.secondHomeBoatOrRv?.interestCents ?? 0)
-      : 0,
-    secondHomeBoatOrRvAverageBalanceCents: scheduleA.secondHomeBoatOrRvQualified
-      ? line(scheduleAInput.secondHomeBoatOrRv?.averageBalanceCents ?? 0)
-      : 0,
+    secondHomeBoatOrRvQualifiedInterestCents: line(qualifiedBoatOrRv?.interestCents ?? 0),
+    secondHomeBoatOrRvAverageBalanceCents: line(qualifiedBoatOrRv?.averageBalanceCents ?? 0),
     investmentInterestCents: scheduleA.investmentInterestCents,
     charitableCashCents: sumSafeCents([line(scheduleAInput.charitableCashCents), scheduleA.specializedCharity.additionalCash60Cents]),
     charitableNonCashCents: sumSafeCents([
@@ -170,9 +167,9 @@ export function selectDeductions(
     });
   }
   const form4684 = preAgiForm4684 ? finalizeForm4684Deductions(preAgiForm4684, agiCents, math) : undefined;
-  const hasStructuredForm4684 = Boolean(form4684 && (form4684.sectionAEvents.length > 0 || form4684.sectionBEvents.length > 0));
-  const legacyDisasterCents = hasStructuredForm4684 ? 0 : line(input.qualifiedDisasterLossCents ?? 0);
-  const disaster = hasStructuredForm4684 ? (form4684?.netQualifiedDisasterLossCents ?? 0) : legacyDisasterCents;
+  const structuredForm4684 = form4684 && (form4684.sectionAEvents.length > 0 || form4684.sectionBEvents.length > 0) ? form4684 : undefined;
+  const legacyDisasterCents = structuredForm4684 ? 0 : line(input.qualifiedDisasterLossCents ?? 0);
+  const disaster = structuredForm4684 ? structuredForm4684.netQualifiedDisasterLossCents : legacyDisasterCents;
   const form4684ScheduleALine15Cents = form4684?.scheduleALine15CasualtyLossCents ?? 0;
   const form4684SectionBTheftCents = form4684?.sectionBScheduleALine16LossCents ?? 0;
   const totalForm4684ItemizedCents = sumSafeCents([disaster, form4684ScheduleALine15Cents, form4684SectionBTheftCents]);

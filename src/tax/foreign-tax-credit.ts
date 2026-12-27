@@ -1,6 +1,6 @@
 import { resolveRegularForm1116RateGroups } from "./brackets.js";
 import type { LineMath } from "./core/line-math.js";
-import { sumSafeCents } from "./core/money.js";
+import { expectDefined, sumSafeCents } from "./core/money.js";
 import { type ReturnTaxParams, STATUTORY_PARAMS_BY_STATUS, type TaxBracket, taxParamsFor } from "./core/params.js";
 import type { FilingStatus, TaxReturnInput } from "./core/schemas.js";
 import type { VintageLedger } from "./form-1116-vintage-ledger.js";
@@ -202,8 +202,8 @@ function applyForm1116QdcgAdjustment(
   const stackingOrdCents = sumSafeCents([stackingBaseCents, -totalWorldwidePrefCents]);
   const qdcgTopCents = sumSafeCents([stackingOrdCents, worldwidePrefCents]);
   const worldwideNonPrefCents = sumSafeCents([worldwideTaxableIncomeCents, -totalWorldwidePrefCents]);
-  const zeroTopCents = qdcg.ltcgBrackets[0]?.upToCents ?? 0;
-  const fifteenTopCents = qdcg.ltcgBrackets[1]?.upToCents ?? 0;
+  const zeroTopCents = expectDefined(qdcg.ltcgBrackets[0]).upToCents;
+  const fifteenTopCents = expectDefined(qdcg.ltcgBrackets[1]).upToCents;
   const worldwide15Cents =
     qdcg.amtRateGroups?.line30 ?? Math.max(0, Math.min(qdcgTopCents, fifteenTopCents) - Math.max(stackingOrdCents, zeroTopCents));
   const worldwide20Cents = qdcg.amtRateGroups?.line33 ?? Math.max(0, qdcgTopCents - Math.max(stackingOrdCents, fifteenTopCents));
@@ -322,7 +322,7 @@ export function buildBasketQdcgInputs(
   const foreignQdcgCents = foreignQdcgByBasket[basket];
   if (foreignQdcgCents === undefined) return undefined;
   const resolvedParams = params ?? taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
-  const ordinaryTop24CeilingCents = resolvedParams.federal.ordinaryBrackets[3]?.upToCents;
+  const ordinaryTop24CeilingCents = expectDefined(resolvedParams.federal.ordinaryBrackets[3]).upToCents;
   const line18Cents = line18TaxableIncomeCents(ctx);
   const rateGroups = resolveRegularForm1116RateGroups(
     line18Cents,
@@ -330,7 +330,7 @@ export function buildBasketQdcgInputs(
     ctx.unrecapturedSection1250GainCents ?? 0,
     ctx.rate28GainCents ?? 0,
     ctx.scheduleDLine10Cents ?? ctx.netCapitalGainCents,
-    ordinaryTop24CeilingCents ?? 0,
+    ordinaryTop24CeilingCents,
   );
   return {
     foreignQdcgCents,

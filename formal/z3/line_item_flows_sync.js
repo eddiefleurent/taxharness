@@ -58,6 +58,7 @@ function preNolIncome(c) {
     nolCarryforward: { pre2018CarryforwardCents: c.pre2018, post2017CarryforwardCents: c.post2017 },
   });
   const nol = federal.nolCarryforward;
+  if (!nol) return null;
   return {
     taxableIncomeBeforeNolCents: nol.taxableIncomeBeforeNolCents, pre2018AllowedCents: nol.pre2018AllowedCents,
     post2017AllowedCents: nol.post2017AllowedCents, schedule1Line8aCents: nol.schedule1Line8aCents, carryforwardOutCents: nol.carryforwardOutCents,

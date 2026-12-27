@@ -175,14 +175,14 @@ def prove_schedule_h_sync() -> None:
 
 def schedule_h_sync_cases() -> list[dict]:
     base = [
-        # Aggregate mode: empty employees array fallback, below/at/above SS threshold, year fallback (2027 -> 2026 = 300k), 2022..2026
+        # Aggregate mode: empty employees array fallback, below/at/above SS threshold for 2022, 2025 and 2026
         {"year": 2025, "cash": 0, "emps": []},
         {"year": 2025, "cash": 500_000, "emps": []},
         {"year": 2025, "cash": 1},
         {"year": 2025, "cash": 279_999},
         {"year": 2025, "cash": 280_000, "ssWh": 10_050, "fedWh": 20_050},
         {"year": 2026, "cash": 299_999},
-        {"year": 2027, "cash": 300_000},
+        {"year": 2026, "cash": 300_000},
         {"year": 2022, "cash": 240_000},
         # Aggregate OASDI cap, FUTA wage cap (699_999, 700_000, 700_001), FUTA quarterly threshold (99_999, 100_000, 399_999, 400_000)
         {"year": 2025, "cash": 18_000_000},
@@ -231,8 +231,8 @@ def _tri(val) -> int:
 
 def schedule_h_sync_expected(case: dict) -> dict:
     year = case["year"]
-    threshold = SCHEDULE_H_THRESHOLDS.get(year, SCHEDULE_H_THRESHOLDS[2026])
-    wage_base = OASDI_BASES.get(year, OASDI_BASES[2026])
+    threshold = SCHEDULE_H_THRESHOLDS[year]
+    wage_base = OASDI_BASES[year]
     emps = case.get("emps") or []
     use_emps = len(emps) > 0
     e1 = emps[0] if len(emps) >= 1 else {}

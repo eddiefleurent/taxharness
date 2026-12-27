@@ -46,7 +46,7 @@ function foldForm1098s(input: TaxReturnInput, warnings: EngineWarning[]): Schedu
   const curBalanceCents = hasSplitBalance
     ? sumSafeCents([base.mortgagePreDec2017AverageBalanceCents ?? 0, base.mortgagePostDec2017AverageBalanceCents ?? 0])
     : (base.mortgageAverageBalanceCents ?? 0);
-  const enteredMortgageInterestCents = base.mortgageInterestCents ?? 0;
+  const enteredMortgageInterestCents = base.mortgageInterestCents;
   const enteredPmiCents = base.mortgageInsurancePremiumsCents ?? 0;
   const enteredPropertyTaxesCents = base.realEstateTaxesCents ?? 0;
   const disagrees =

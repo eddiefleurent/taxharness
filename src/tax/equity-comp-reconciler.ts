@@ -67,6 +67,8 @@ const BOX14_PATTERNS: Record<EquityCompPlan, RegExp> = {
 
 type FactTotals = Pick<EquityCompFact, "actualCostCents" | "acquisitionFmvCents" | "grantFmvCents" | "grantDateOptionPriceCents">;
 
+function scaled(total: number, part: number, whole: number): number;
+function scaled(total: number | undefined, part: number, whole: number): number | undefined;
 function scaled(total: number | undefined, part: number, whole: number): number | undefined {
   if (total === undefined || part === whole) return total;
   return Number((BigInt(total) * BigInt(part) * 2n + BigInt(whole)) / (BigInt(whole) * 2n));
@@ -128,7 +130,7 @@ function factTotals(fact: EquityCompFact, lot: CapitalLot): FactTotals | EquityC
   if (lotUnits === undefined) return "missing_quantity";
   if (lotUnits > factUnits) return "quantity_exceeds_fact";
   return {
-    actualCostCents: scaled(fact.actualCostCents, lotUnits, factUnits) ?? 0,
+    actualCostCents: scaled(fact.actualCostCents, lotUnits, factUnits),
     acquisitionFmvCents: scaled(fact.acquisitionFmvCents, lotUnits, factUnits),
     grantFmvCents: scaled(fact.grantFmvCents, lotUnits, factUnits),
     grantDateOptionPriceCents: scaled(fact.grantDateOptionPriceCents, lotUnits, factUnits),

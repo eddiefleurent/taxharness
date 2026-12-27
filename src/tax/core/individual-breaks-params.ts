@@ -73,7 +73,6 @@ type Form5695PartIIRegime = "pre_ira_2022" | "ira_2023_2025" | "repealed_2026";
 
 export interface Form5695YearParams {
   partIPropertyActive: boolean;
-  partICarryforwardAllowed: boolean;
   partIRatePercent: number;
   batteryStorageEligible: boolean;
   batteryStorageMinKwh: number;
@@ -193,7 +192,6 @@ const STUDENT_LOAN_INTEREST_MAX_CENTS = d(2_500);
 const SAVERS_CONTRIBUTION_BASE_CENTS = d(2_000);
 const FORM_5695_IRA_2023_TO_2025: Form5695YearParams = {
   partIPropertyActive: true,
-  partICarryforwardAllowed: true,
   partIRatePercent: 30,
   batteryStorageEligible: true,
   batteryStorageMinKwh: 3,

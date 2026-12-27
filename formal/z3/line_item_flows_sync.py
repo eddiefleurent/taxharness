@@ -178,6 +178,8 @@ def investment_expected(case):
 def pre_nol_expected(case):
     income = pre_nol_income(*(IntVal(case[key]) for key in ("wages", "tips", "overtime")), case["status"], case["mode"])
     model = nol_carryforward_model(IntVal(case["pre2018"]), IntVal(case["post2017"]), income, case["mode"])
+    if concrete_values(model)["totalCarryforwardInCents"] == 0:
+        return None
     keys = ("taxableIncomeBeforeNolCents", "pre2018AllowedCents", "post2017AllowedCents", "schedule1Line8aCents", "carryforwardOutCents")
     return concrete_values({key: model[key] for key in keys})
 

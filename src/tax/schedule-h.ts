@@ -28,7 +28,7 @@ export interface ScheduleHResult {
 
 export function calculateScheduleH(input: ScheduleHInput, params: ReturnTaxParams, math: LineMath): ScheduleHResult {
   const { line, applyRationalRate } = math;
-  const thresholdCents = SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[params.taxYear] ?? SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[2026] ?? 0;
+  const thresholdCents = SCHEDULE_H_SS_MEDICARE_THRESHOLD_CENTS[params.taxYear];
   const wageBaseCents = params.federal.oasdiWageBaseCents;
   const employees = input.employees && input.employees.length > 0 ? input.employees : undefined;
   const cashWagesCents = employees ? line(sumSafeCents(employees.map((e) => e.cashWagesCents))) : line(input.cashWagesCents);

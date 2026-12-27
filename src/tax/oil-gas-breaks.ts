@@ -1,6 +1,6 @@
 import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
-import { allocateProportionallyExact, formatUsd, sumSafeCents } from "./core/money.js";
+import { allocateProportionallyExact, expectDefined, formatUsd, sumSafeCents } from "./core/money.js";
 import type { OilGasBreaksInput, OilGasPropertyInput } from "./core/schemas.js";
 
 interface AttachedOilGasPropertyInput {
@@ -243,7 +243,7 @@ export function calculateOilGasBreaks(
     let droppedAny = false;
     for (let idx = 0; idx < preliminary.length; idx += 1) {
       const item = preliminary[idx];
-      if (item && activePct[idx] && item.costDepletionCents > 0 && (pctShares[idx] ?? 0) <= item.costDepletionCents) {
+      if (item && activePct[idx] && item.costDepletionCents > 0 && expectDefined(pctShares[idx]) <= item.costDepletionCents) {
         activePct[idx] = false;
         droppedAny = true;
       }
@@ -257,7 +257,7 @@ export function calculateOilGasBreaks(
   );
 
   const depleted = preliminary.map((item, idx) => {
-    const allowedPercentageDepletionCents = pctShares[idx] ?? 0;
+    const allowedPercentageDepletionCents = expectDefined(pctShares[idx]);
     const allowedDepletionCents = Math.max(item.costDepletionCents, allowedPercentageDepletionCents);
     const excessDepletionAmtPreferenceCents = item.prop.isIndependentProducer
       ? 0
@@ -311,8 +311,8 @@ export function calculateOilGasBreaks(
         ? Math.max(0, sumSafeCents([item.availablePercentageDepletionCents, -allowedPercentageDepletionCents]))
         : 0,
       isIndependentProducer: item.prop.isIndependentProducer,
-      idcAmtPreferenceCents: item.prop.isIndependentProducer ? 0 : (idcPreferenceShares[idx] ?? 0),
-      independentProducerExcessIdcCents: item.prop.isIndependentProducer ? (idcPreferenceShares[idx] ?? 0) : 0,
+      idcAmtPreferenceCents: item.prop.isIndependentProducer ? 0 : expectDefined(idcPreferenceShares[idx]),
+      independentProducerExcessIdcCents: item.prop.isIndependentProducer ? expectDefined(idcPreferenceShares[idx]) : 0,
       excessDepletionAmtPreferenceCents,
       netOilGasIncomeCents,
     };

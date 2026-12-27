@@ -1,7 +1,7 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { individualBreakAmounts, makeLineMath } from "../../tax/index.js";
+import { individualBreakAmounts, k1PtpIncomeCents, makeLineMath } from "../../tax/index.js";
 import { allocateWholeDollarsCents, buildTwoColumnContinuation } from "../field-format.js";
 import { positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
@@ -130,7 +130,10 @@ export function mapForm8995Fields(input: TaxReturnInput, result: TaxCalculationR
   const line5Component = applyRationalRate(line4NetQbi, 1n, 5n);
 
   const includedDivs = params.includesSpouseWages ? input.form1099Divs : input.form1099Divs.filter((d) => d.owner !== "spouse");
-  const section199aDividends = line(sumSafeCents(includedDivs.map((d) => d.section199aDividendsCents)));
+  const includedK1s = params.includesSpouseWages ? (input.k1s ?? []) : (input.k1s ?? []).filter((k1) => k1.owner !== "spouse");
+  const section199aDividends = positive(
+    sumSafeCents([line(sumSafeCents(includedDivs.map((d) => d.section199aDividendsCents))), k1PtpIncomeCents(includedK1s)]),
+  );
   const line9ReitComponent = applyRationalRate(section199aDividends, 1n, 5n);
   const line10Combined = sumSafeCents([line5Component, line9ReitComponent]);
 
