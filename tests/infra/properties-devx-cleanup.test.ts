@@ -1,12 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { reportGraph, runGraph, type StepResult } from "../../scripts/verify/run-graph.js";
 import { buildVerifyAllSteps, resolveMaxWorkers } from "../../scripts/verify/verify-all.js";
 
-const REPO_ROOT = resolve(import.meta.dirname, "../..");
+const REPO_ROOT = process.cwd();
 const CLEANUP_SCRIPT = join(REPO_ROOT, "scripts/dev/cleanup-worktrees.sh");
 const BOOTSTRAP_SCRIPT = join(REPO_ROOT, "scripts/dev/bootstrap-worktree.sh");
 
@@ -51,8 +51,8 @@ function setupRepoFixture() {
   git(root, "clone", remote, mainRepo);
   git(mainRepo, "config", "user.name", "Test User");
   git(mainRepo, "config", "user.email", "test@example.com");
-  writeFileSync(join(mainRepo, "README.md"), "base\n");
-  git(mainRepo, "add", "README.md");
+  writeFileSync(join(mainRepo, "init.txt"), "base\n");
+  git(mainRepo, "add", "init.txt");
   git(mainRepo, "commit", "-m", "init");
   git(mainRepo, "push", "-u", "origin", "main");
 
