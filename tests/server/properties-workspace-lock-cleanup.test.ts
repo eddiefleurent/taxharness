@@ -9,6 +9,13 @@ afterEach(cleanupLockTestResources);
 
 const FD_LIMIT = 256;
 
+const LIMIT_SCRIPT = `
+import os, resource, sys
+limit = int(sys.argv[1])
+resource.setrlimit(resource.RLIMIT_NOFILE, (limit, limit))
+os.execvp("bun", ["bun", *sys.argv[2:]])
+`;
+
 const EXHAUSTION_SCRIPT = `
   import { closeSync, existsSync, openSync, unlinkSync, writeFileSync } from "node:fs";
   import { withFileLock } from ${JSON.stringify(LOCK_MODULE_PATH)};
@@ -36,7 +43,7 @@ const EXHAUSTION_SCRIPT = `
 `;
 
 function runUnderFdLimit(args: readonly string[]): Promise<unknown> {
-  const child = spawn("sh", ["-c", 'ulimit -n "$1"; shift; exec "$@"', "_", String(FD_LIMIT), "bun", "-e", EXHAUSTION_SCRIPT, ...args], {
+  const child = spawn("python3", ["-c", LIMIT_SCRIPT, String(FD_LIMIT), "-e", EXHAUSTION_SCRIPT, ...args], {
     stdio: ["ignore", "pipe", "pipe"],
   });
   children.push(child);
