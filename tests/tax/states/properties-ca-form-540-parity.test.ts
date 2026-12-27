@@ -269,4 +269,27 @@ describe("CA 540NR line 50 child and dependent care credit", () => {
   it("limits form FTB 3506 expenses to earned income from California sources", () => {
     expect(care(2_000, 58_000)).toBeLessThanOrEqual(d(172));
   });
+
+  it("allows nothing on a joint return when one spouse earned wages only outside California", () => {
+    const jointCredit = (spouseState: string) => {
+      const result = calculateReturn({
+        taxYear: 2024,
+        filingStatus: "mfj",
+        state: "TX",
+        roundingMode: "wholeDollar",
+        primaryAge: 40,
+        spouseAge: 40,
+        w2s: [wage(58_000), wage(2_000, spouseState, "s", "spouse")],
+        dependentCareExpensesCents: d(3_000),
+        dependentCareQualifyingPersons: 1,
+        partYearStates: [
+          { state: "TX", residency: "part_year", residentDays: 183 },
+          { state: "CA", residency: "part_year", residentDays: 183, stateSourceIncomeCents: d(58_000) },
+        ],
+      });
+      return result.stateReturns?.find((row) => row.code === "CA")?.lines.find((row) => row.line === "41")?.amountCents ?? 0;
+    };
+    expect(jointCredit("CA")).toBe(d(172));
+    expect(jointCredit("TX")).toBe(0);
+  });
 });
