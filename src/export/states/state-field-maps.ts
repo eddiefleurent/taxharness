@@ -349,8 +349,7 @@ export function mapVa760Fields(input: TaxReturnInputDraft, s: StateReturnResult,
       [F.refund, wholeDollarDigits(s.refundCents)],
     ],
   );
-  mapped.checkboxes = va760Checkboxes(input);
-  return mapped;
+  return { ...mapped, checkboxes: va760Checkboxes(input) };
 }
 
 export function mapMaForm1Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
