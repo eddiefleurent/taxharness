@@ -1,28 +1,25 @@
 import type { EngineWarning } from "../core/engine-warning.js";
 import type { LineMath } from "../core/line-math.js";
 import { type Rational, sumSafeCents } from "../core/money.js";
-import type { StateResidency, TaxReturnInput } from "../core/schemas.js";
-import { addR, cmpR, divR, maxR, minR, mulR, ONE, roundStateRatio, subR, truncateStateRatio, ZERO } from "./apportionment-ratio.js";
+import type { TaxReturnInput } from "../core/schemas.js";
+import { addR, cmpR, divR, maxR, minR, mulR, ONE, subR, ZERO } from "./apportionment-ratio.js";
 import { borderStateWorksheetApplies, hasInvestmentOrPassiveIncome, isWageOnlyIncome } from "./ostc-eligibility.js";
-import { EXCISE_ONLY_OSTC_EXCLUDED_SOURCES, flatRateForYear, OSTC_RULES, type OstcRule } from "./ostc-rules.js";
+import {
+  claimingTaxOnIncomeCents,
+  formIncomeCents,
+  type OstcDraftRow,
+  ostcDenominatorCents,
+  prorateCentsByIncome,
+  stateAdjustedIncomeCents,
+  taxOnDoubleTaxedIncomeCents,
+  taxOnOverlapCents,
+} from "./ostc-income-share.js";
+import { EXCISE_ONLY_OSTC_EXCLUDED_SOURCES, flatRateForYear, OSTC_RULES } from "./ostc-rules.js";
 import { hasWageReciprocity, isReverseCreditPair } from "./other-state-credit-warnings.js";
 import { ptetOwnerCreditReceivedCents, resolveOutOfStatePtetForOstc } from "./ptet-settlement.js";
-import type { FilingStateCode, OtherStateTaxCreditItem, StateFederalContext, StateReturnResult } from "./types.js";
+import type { FilingStateCode, OtherStateTaxCreditItem, StateFederalContext } from "./types.js";
 
 export { hasInvestmentOrPassiveIncome, isWageOnlyIncome };
-
-interface OstcDraftRow {
-  entry: StateResidency;
-  ratio: Rational;
-  state: StateReturnResult;
-  taxableIncomeCents: number;
-  stateIncomeCents: number;
-  ostcIncomeBaseCents?: number;
-  apportionedTaxBeforeCreditsCents: number;
-  taxPaidCents?: number;
-  nc?: { usTreasuryDeductionCents: number } | null;
-  reciprocity?: { readonly exempt: boolean };
-}
 
 const WISCONSIN_SHARE_SCALE = 10_000n;
 
@@ -49,68 +46,6 @@ function resolveExplicitOstc(res: OstcDraftRow, nr: OstcDraftRow, singleNr: bool
     (singleNr ? res.entry.actualOtherStateTaxPaidCents : undefined);
   const entityLevelPtetPaidCents = fromResList?.entityLevelPtetPaidCents ?? fromNrList?.entityLevelPtetPaidCents;
   return { doubleTaxedIncomeCents, actualOtherStateTaxPaidCents, entityLevelPtetPaidCents };
-}
-
-function taxOnOverlapCents(row: OstcDraftRow, overlap: Rational, math: LineMath): number {
-  const taxCents = row.apportionedTaxBeforeCreditsCents;
-  if (row.ratio.num <= 0n || cmpR(overlap, row.ratio) >= 0) return taxCents;
-  const share = divR(overlap, row.ratio);
-  return Math.min(taxCents, math.applyRationalRate(taxCents, share.num, share.den));
-}
-
-function ncAdjustedIncomeCents(row: OstcDraftRow, federal: StateFederalContext, math: LineMath): number {
-  const treasury = row.nc?.usTreasuryDeductionCents ?? 0;
-  const ss = math.line(federal.socialSecurityTaxableCents ?? 0);
-  return Math.max(0, sumSafeCents([federal.agiCents, -treasury, -ss]));
-}
-
-function stateAdjustedIncomeCents(row: OstcDraftRow, federal: StateFederalContext, math: LineMath): number {
-  if (row.entry.residency === "full_year") {
-    return row.ostcIncomeBaseCents ?? (row.entry.state === "NC" ? ncAdjustedIncomeCents(row, federal, math) : row.stateIncomeCents);
-  }
-  if (row.ostcIncomeBaseCents !== undefined) return row.ostcIncomeBaseCents;
-  if (row.entry.stateSourceIncomeCents !== undefined) return row.entry.stateSourceIncomeCents;
-  const base = row.entry.state === "NC" ? ncAdjustedIncomeCents(row, federal, math) : federal.agiCents;
-  return math.applyRationalRate(base, row.ratio.num, row.ratio.den);
-}
-
-function ostcDenominatorCents(row: OstcDraftRow, rule: OstcRule | undefined, federal: StateFederalContext, math: LineMath): number {
-  if (rule?.denominator === "taxable_income") return row.taxableIncomeCents;
-  if (rule?.denominator === "federal_agi") {
-    if (row.entry.residency === "full_year") return federal.agiCents;
-    if (row.entry.stateSourceIncomeCents !== undefined) return row.entry.stateSourceIncomeCents;
-    return math.applyRationalRate(federal.agiCents, row.ratio.num, row.ratio.den);
-  }
-  return stateAdjustedIncomeCents(row, federal, math);
-}
-
-interface IncomeShareOptions {
-  scale?: bigint;
-  minimum?: Rational;
-  truncates?: boolean;
-}
-
-function taxOnDoubleTaxedIncomeCents(
-  row: OstcDraftRow,
-  doubleTaxedIncomeCents: number,
-  totalIncomeCents: number,
-  math: LineMath,
-  options?: IncomeShareOptions,
-): number {
-  const taxCents = row.apportionedTaxBeforeCreditsCents;
-  if (taxCents <= 0 || doubleTaxedIncomeCents <= 0 || totalIncomeCents <= 0) return 0;
-  const raw: Rational =
-    doubleTaxedIncomeCents >= totalIncomeCents ? ONE : { num: BigInt(doubleTaxedIncomeCents), den: BigInt(totalIncomeCents) };
-  const toScale = options?.truncates === true ? truncateStateRatio : roundStateRatio;
-  const rounded = options?.scale === undefined ? raw : toScale(raw, options.scale);
-  const share = options?.minimum === undefined ? rounded : maxR(options.minimum, rounded);
-  return Math.min(taxCents, math.applyRationalRate(taxCents, share.num, share.den));
-}
-
-function prorateCentsByIncome(cents: number, shareCents: number, totalCents: number, math: LineMath, scale: bigint): number {
-  if (cents <= 0 || shareCents <= 0 || totalCents <= 0) return 0;
-  const share = shareCents >= totalCents ? ONE : roundStateRatio({ num: BigInt(shareCents), den: BigInt(totalCents) }, scale);
-  return Math.min(cents, math.applyRationalRate(cents, share.num, share.den));
 }
 
 interface FlatClaimLedger {
@@ -189,11 +124,7 @@ function evaluateOstcPair(
   if (explicit.doubleTaxedIncomeCents !== undefined) {
     const doubleTaxed = explicit.doubleTaxedIncomeCents;
     const claimingTotalIncome = ostcDenominatorCents(claimingRow, rule, federal, math);
-    const claimingOptions: IncomeShareOptions | undefined =
-      rule?.ratioScale !== undefined || rule?.minimumShare !== undefined
-        ? { scale: rule.ratioScale, minimum: rule.minimumShare, truncates: rule.ratioRounding === "truncate" }
-        : undefined;
-    claimingTaxOnOverlap = taxOnDoubleTaxedIncomeCents(claimingRow, doubleTaxed, claimingTotalIncome, math, claimingOptions);
+    claimingTaxOnOverlap = claimingTaxOnIncomeCents(claimingRow, otherRow.entry.state, doubleTaxed, rule, input.taxYear, federal, math);
     overlapRatio = claimingTotalIncome > 0 ? Math.min(1, doubleTaxed / claimingTotalIncome) : 0;
     const wiScale = rule?.ratioScale ?? WISCONSIN_SHARE_SCALE;
     if (explicitTaxPaid !== undefined) {
@@ -218,7 +149,11 @@ function evaluateOstcPair(
     }
   } else {
     if (ratioOverlap.num <= 0n) return;
-    claimingTaxOnOverlap = taxOnOverlapCents(claimingRow, ratioOverlap, math);
+    const incomeOnFormCents = formIncomeCents(claimingRow, otherRow, rule, math);
+    claimingTaxOnOverlap =
+      incomeOnFormCents === undefined
+        ? taxOnOverlapCents(claimingRow, ratioOverlap, math)
+        : claimingTaxOnIncomeCents(claimingRow, otherRow.entry.state, incomeOnFormCents, rule, input.taxYear, federal, math);
     otherTaxOnOverlap =
       explicitTaxPaid ?? Math.max(0, sumSafeCents([taxOnOverlapCents(otherRow, ratioOverlap, math), ptetNetAdjustmentCents]));
     overlapRatio = Number(ratioOverlap.num) / Number(ratioOverlap.den);

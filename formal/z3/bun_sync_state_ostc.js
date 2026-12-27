@@ -1,5 +1,6 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { calculateReturn } from "../../src/tax/engine.ts";
+import { prorateCentsByIncome } from "../../src/tax/states/ostc-income-share.ts";
 
 function engine(vector, active, paid) {
   const { resident, nonresident, mode, double, explicit } = vector;
@@ -61,6 +62,12 @@ function facts(vector) {
 const request = await Bun.stdin.json();
 if (request.op === "facts") {
   console.log(JSON.stringify(request.vectors.map(facts)));
+} else if (request.op === "check_share") {
+  for (const { amount, double, income, mode, expected } of request.rows) {
+    const actual = prorateCentsByIncome(amount, double, income, makeLineMath(mode), 10_000n);
+    if (actual !== expected) throw new Error(`OSTC share mismatch: ${JSON.stringify({ amount, double, income, mode, expected, actual })}`);
+  }
+  console.log(JSON.stringify(request.rows.length));
 } else if (request.op === "check") {
   for (const { vector, expected } of request.rows) {
     const base = facts(vector);

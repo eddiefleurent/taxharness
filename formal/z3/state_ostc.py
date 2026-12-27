@@ -1,4 +1,4 @@
-"""One ordinary resident claimant and one nonresident source: NC/SC, PA/NY, WI/NY, OH/NY, CA/WA.
+"""One ordinary resident claimant and one nonresident source: NC/SC, PA/NY, WI/NY, OH/NY, KY/NY, GA/NY, MO/NY, CA/WA.
 
 The proof starts at the worksheet-cap seam, not at the gross-income or
 state-tax computation. Real return facts and independent cap arithmetic
@@ -82,6 +82,22 @@ def _share(amount, double, income, mode, scaled=False, truncated=False):
     return _min2(IntVal(amount), _round_nonneg(IntVal(amount) * numerator, denominator, mode))
 
 
+def _own_form_cap(row):
+    """2025 caps that are not a four-digit share of the tax: KY Worksheet A, GA IT-511, MO-CR line 8."""
+    res, income, taxable, double, mode = (row[k] for k in ("res", "income", "taxable", "double", "mode"))
+    if double <= 0:
+        return IntVal(0)
+    if row["resident"] == "KY":
+        without = _round_nonneg(IntVal(max(0, taxable - double)) * 4, 100, mode)
+        return _min2(IntVal(res), _round_nonneg(IntVal(taxable) * 4, 100, mode) - without)
+    if row["resident"] == "GA":
+        taxed = min(double, income)
+        share = _round_nonneg(IntVal(income - taxable) * taxed, income, mode)
+        return _min2(IntVal(res), _round_nonneg(_max0(taxed - share) * 519, 10_000, mode))
+    percent = _round_nonneg(IntVal(min(double, income)) * 100, income, "cents")
+    return _min2(IntVal(res), _round_nonneg(IntVal(res) * percent, 100, mode))
+
+
 def _expected(row, mutant=None):
     res, nr, income, taxable, source = (row[k] for k in ("res", "nr", "income", "taxable", "source"))
     double, mode, state, paid = (row[k] for k in ("double", "mode", "resident", "paid"))
@@ -90,6 +106,8 @@ def _expected(row, mutant=None):
         raise CheckError(3, "OSTC replay outside paid <= modeled nonresident liability domain")
     if state == "PA":
         resident_cap = _round_nonneg(IntVal(min(double, taxable)) * 307, 10000, mode)
+    elif state in ("KY", "GA", "MO") and mutant != "own_form":
+        resident_cap = _own_form_cap(row)
     else:
         # Ohio IT RC line 4: "Carry to four digits without rounding."
         resident_cap = _share(res, double, income, mode, scaled=True, truncated=state == "OH" and mutant != "ohio_rounds")
@@ -127,6 +145,11 @@ def replay_state_ostc():
         for mode in ROUNDING_MODES
         for d, e in ((0, True), (1_250_900, False), (3_000_999, False), (5_500_100, True))
     ] + [
+        dict(resident=res, nonresident="NY", mode=mode, double=d, explicit=False, fraction=1)
+        for res in ("KY", "GA", "MO")
+        for mode in ROUNDING_MODES
+        for d in (0, 1_250_900, 3_000_999, 5_500_100)
+    ] + [
         dict(resident="CA", nonresident="WA", mode=mode, double=d, explicit=e, fraction=1)
         for mode in ROUNDING_MODES
         for d, e in ((40_000_000, True), (40_000_000, False))
@@ -135,12 +158,21 @@ def replay_state_ostc():
     if len(facts) != len(vectors):
         raise CheckError(3, "OSTC incomplete facts")
     rows = [dict(vector=vector, expected=_expected(fact)) for vector, fact in zip(vectors, facts, strict=True)]
-    for mutant in ("resident", "other", "excise", "ohio_rounds"):
+    for mutant in ("resident", "other", "excise", "ohio_rounds", "own_form"):
         if not any(_expected(fact, mutant)["credit"] != row["expected"]["credit"]
                    for fact, row in zip(facts, rows, strict=True)):
             raise CheckError(3, f"OSTC replay does not distinguish {mutant} cap mutant")
     if _bun(dict(op="check", rows=rows)) != len(vectors):
         raise CheckError(3, "OSTC incomplete engine comparisons")
+    shares = [
+        dict(amount=amount, double=double, income=income, mode=mode,
+             expected=concrete_values(dict(tax=_share(amount, double, income, mode, scaled=True)))["tax"])
+        for mode in ROUNDING_MODES
+        for amount, double, income in ((0, 100, 200), (314_200, 0, 10_924_000), (342_900, 6_800_000, 10_924_000),
+                                       (585_143, 6_603_200, 12_604_500), (99_950, 900, 800))
+    ]
+    if _bun(dict(op="check_share", rows=shares)) != len(shares):
+        raise CheckError(3, "OSTC incomplete share comparisons")
     if _bun(dict(op="check_wa_invariance", modes=list(ROUNDING_MODES))) != len(ROUNDING_MODES):
         raise CheckError(3, "OSTC WA nonresident invariance check failed")
     print(f"  State OSTC replay: {len(vectors)} full-return cases + {len(ROUNDING_MODES)} WA overlap-invariance cases")

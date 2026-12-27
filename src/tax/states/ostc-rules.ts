@@ -9,6 +9,9 @@ export interface OstcRule {
   denominator: OstcDenominatorBasis;
   capMethod: OstcCapMethod;
   ratioScale?: bigint;
+  ratioScaleByYear?: Partial<Record<TaxYear, bigint>>;
+  exactShareBelow?: Rational;
+  comparesTaxableIncome?: boolean;
   ratioRounding?: "truncate";
   minimumShare?: Rational;
   flatRate?: Rational;
@@ -20,6 +23,7 @@ export interface OstcRule {
 
 const VA_BORDER_STATES: ReadonlySet<FilingStateCode> = new Set(["KY", "MD", "NC", "WV"]);
 const VA_MINIMUM_SHARE: Rational = { num: 1n, den: 1_000n };
+const MO_EXACT_SHARE_BELOW: Rational = { num: 5n, den: 1_000n };
 const PA_FLAT_RATE: Rational = { num: 307n, den: 10_000n };
 const IN_FLAT_RATES: Readonly<Record<TaxYear, Rational>> = {
   2022: { num: 323n, den: 10_000n },
@@ -54,11 +58,17 @@ export const OSTC_RULES: Partial<Record<FilingStateCode, OstcRule>> = {
   KY: STATE_AGI_4DP,
   LA: STATE_AGI_4DP,
   MA: STATE_AGI_4DP,
-  MD: STATE_AGI_6DP,
+  MD: { ...STATE_AGI_6DP, comparesTaxableIncome: true },
   ME: STATE_AGI_4DP,
   MI: STATE_AGI_4DP,
   MN: STATE_AGI_5DP,
-  MO: STATE_AGI_4DP,
+  MO: {
+    denominator: "state_agi",
+    capMethod: "proportional",
+    ratioScale: 100n,
+    ratioScaleByYear: { 2026: 1_000n },
+    exactShareBelow: MO_EXACT_SHARE_BELOW,
+  },
   MS: STATE_AGI_4DP,
   MT: STATE_AGI_4DP,
   NC: STATE_AGI_4DP,

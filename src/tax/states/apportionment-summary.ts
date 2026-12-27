@@ -29,6 +29,9 @@ export interface ApportionmentDraftRow {
   taxableIncomeCents: number;
   stateIncomeCents: number;
   ostcIncomeBaseCents: number;
+  hasFormIncomeBase: boolean;
+  enteredShareIncomeCents?: number;
+  otherStateIncomeTaxCents?: (incomeCents: number, otherState: string) => number;
   ostcEligibleTaxCents: number;
   barsOtherStateCredit: boolean;
   ptetCreditEligibleTaxCents?: number;
@@ -128,6 +131,15 @@ export function buildApportionmentDraftRow(
     taxableIncomeCents,
     stateIncomeCents: base?.stateIncomeCents ?? taxableIncomeCents,
     ostcIncomeBaseCents,
+    ...(entry.apportionmentRatio !== undefined && {
+      enteredShareIncomeCents: math.applyRationalRate(
+        base?.apportionment?.worldwideIncomeCents(entry) ?? federal.agiCents,
+        ratio.num,
+        ratio.den,
+      ),
+    }),
+    hasFormIncomeBase: base?.ostcIncomeBaseCents !== undefined && base.ostcBaseOmitsBusinessIncome !== true,
+    ...(isFull && base?.otherStateIncomeTaxCents ? { otherStateIncomeTaxCents: base.otherStateIncomeTaxCents } : {}),
     ostcEligibleTaxCents,
     barsOtherStateCredit: (isFull ? base?.barsOtherStateCredit : statutory?.barsOtherStateCredit) === true,
     ...(ptetCreditEligibleTaxCents !== undefined ? { ptetCreditEligibleTaxCents } : {}),

@@ -474,7 +474,7 @@ function verifyBoundariesAndWarnings(): number {
   const ohRow = requireStateReturn(ostcRes, "OH");
   const mnOstcRow = requireStateReturn(ostcRes, "MN");
   assert.equal(mnOstcRow.otherStateTaxCreditCents, 0);
-  const expectedOhOverlap = bigRational(ohRow.apportionedTaxBeforeCreditsCents, 42_857n, 100_000n, "cents");
+  const expectedOhOverlap = bigRational(ohRow.apportionedTaxBeforeCreditsCents, (6_000_000n * 10_000n) / 14_000_000n, 10_000n, "cents");
   assert.equal(ohRow.otherStateTaxCreditCents, Math.min(expectedOhOverlap, mnOstcRow.totalTaxCents));
   assert.equal(ohRow.totalTaxCents, ohRow.apportionedTaxBeforeCreditsCents - ohRow.otherStateTaxCreditCents);
   checks += 6;
