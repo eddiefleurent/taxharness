@@ -18,6 +18,7 @@ import {
   stateLines,
   taxableAfter,
 } from "../brackets.js";
+import { orRetirementIncomeCreditWarnings } from "../credit-advisory-warnings.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ownStateRefundCents, stateRefundSubtraction } from "../own-state-refund.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
@@ -245,6 +246,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
     ...orLocalSeparateWarnings(orLocal),
     ...orLocal.warnings,
     ...orWfhdcWarnings(input, federal, wfhdcCreditCents),
+    ...orRetirementIncomeCreditWarnings(input, federal, taxAfterExemptionCents),
     ...provisional2026WarningsIf(input.taxYear, true, "OR_TAX_TABLES_2026_ESTIMATE"),
     ...provisional2026WarningsIf(
       input.taxYear,
@@ -341,6 +343,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
             ...(apportionedLocal.specified ? { localTaxCents: apportionedLocal.totalCents } : {}),
             refundableCreditsCents,
             warnings: orLocalSeparateWarnings(apportionedLocal),
+            ...(netTaxCents <= 0 ? { excludeResidentWarningCodes: ["OR_RETIREMENT_INCOME_CREDIT_REVIEW"] as const } : {}),
             paymentLines: { withholding: "58", estimated: "59", refund: "71", owed: "70" },
             lines: stateLines([
               ["34F", "Federal column income after subtractions", orTotalIncomeCents],
@@ -371,6 +374,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
           ...(apportionedLocal.specified ? { localTaxCents: apportionedLocal.totalCents } : {}),
           refundableCreditsCents,
           warnings: orLocalSeparateWarnings(apportionedLocal),
+          ...(netTaxCents <= 0 ? { excludeResidentWarningCodes: ["OR_RETIREMENT_INCOME_CREDIT_REVIEW"] as const } : {}),
           paymentLines: { withholding: "59", estimated: "60", refund: "72", owed: "71" },
           lines: stateLines([
             ["34F", "Federal column income after subtractions", orTotalIncomeCents],

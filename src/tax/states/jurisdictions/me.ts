@@ -15,6 +15,7 @@ import {
   stateItemizedDeductionCents,
   stateLines,
 } from "../brackets.js";
+import { mePropertyTaxFairnessWarnings } from "../credit-advisory-warnings.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { filerCount, stateAgiCents, steppedCents, treasuryInterestCents } from "../northeast-helpers.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
@@ -357,7 +358,7 @@ export const ME_STATE_MODULE: StateModule<"ME"> = {
       refundable,
       false,
       muni.outOfStateMuniInterestCents,
-      muni.muniInterestWarnings,
+      [...muni.muniInterestWarnings, ...mePropertyTaxFairnessWarnings(input, federal)],
     );
     const formName = "Form 1040ME (Schedule NR)";
     const apportionment = ratioOfTaxApportionment("ME", formName, resident, worldwideIncomeCents, math);

@@ -358,6 +358,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
 # loaders, types, metadata, or warning helpers rather than shared computational engines.
 STATE_NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/states/client.ts",
+    "src/tax/states/credit-advisory-warnings.ts",
     "src/tax/states/filing-input.ts",
     "src/tax/states/index.ts",
     "src/tax/states/joint-spouse.ts",

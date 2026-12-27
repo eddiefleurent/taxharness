@@ -194,9 +194,9 @@ describe("State itemized personal property taxes (Schedule A Line 5c)", () => {
     });
   });
 
-  it("keeps statutory exclusions and caps for NC and OK", () => {
+  it("keeps statutory exclusion for NC and includes personal property tax under SALT and $17k caps for OK", () => {
     runProperty({
-      name: "NC and OK exclude personalPropertyTaxesCents",
+      name: "NC excludes and OK Schedule 511-D includes personalPropertyTaxesCents",
       runs: 30,
       baseSeed: 513,
       generate: (r) => ({ personalPropertyCents: r.int(50_000, 400_000) }),
@@ -226,8 +226,9 @@ describe("State itemized personal property taxes (Schedule A Line 5c)", () => {
             scheduleA: { ...okBase, personalPropertyTaxesCents: g.personalPropertyCents },
           }),
         );
-        expect(okWith.state.taxableIncomeCents).toBe(okWithout.state.taxableIncomeCents);
-        expect(okWith.state.totalTaxCents).toBe(okWithout.state.totalTaxCents);
+        const expectedExtra = Math.min(d(3_000), g.personalPropertyCents);
+        expect(okWithout.state.taxableIncomeCents - okWith.state.taxableIncomeCents).toBe(expectedExtra);
+        expect(okWith.state.totalTaxCents).toBeLessThan(okWithout.state.totalTaxCents);
       },
     });
   });

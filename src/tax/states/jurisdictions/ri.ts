@@ -11,6 +11,7 @@ import {
   isMfsMandatoryItemized,
   splitRefundableCredits,
 } from "../brackets.js";
+import { riPropertyTaxReliefWarnings } from "../credit-advisory-warnings.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { exemptionCount, phaseOutAmountCents, stateAgiCents, treasuryInterestCents } from "../northeast-helpers.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
@@ -186,7 +187,7 @@ function riModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
   const pensionSubtractionCents = math.line(rawPensionSubtractionCents);
   const ptetAddbackCents = ptetAddbackForStateCents(input, "RI", math);
   const muni = stateMuniInterestSummary(input, "RI", math);
-  const warnings = [...ssWarnings, ...pensionWarnings, ...muni.muniInterestWarnings];
+  const warnings = [...ssWarnings, ...pensionWarnings, ...muni.muniInterestWarnings, ...riPropertyTaxReliefWarnings(input, federal)];
   const agiCents = Math.max(
     0,
     sumSafeCents([

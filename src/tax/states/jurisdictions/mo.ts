@@ -18,6 +18,7 @@ import {
   type TaxScheduleBand,
   taxSchedule,
 } from "../brackets.js";
+import { moPropertyTaxCreditWarnings } from "../credit-advisory-warnings.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { withRatioOfTaxApportionment } from "../part-year-methods.js";
@@ -347,6 +348,7 @@ const MO_RESIDENT_MODULE: StateModule<"MO"> = {
       ...(splitApproximated ? [COMBINED_SPOUSE_ESTIMATE_WARNING] : []),
       ...(ssWarning ? [ssWarning] : []),
       ...(privatePensionCents > 0 ? [MO_PRIVATE_PENSION_SOURCE_WARNING] : []),
+      ...moPropertyTaxCreditWarnings(input, federal),
       ...muni.muniInterestWarnings,
     ];
     const resident = buildCalculatedStateResult(input, math, {
