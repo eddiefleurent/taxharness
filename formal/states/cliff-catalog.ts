@@ -18,6 +18,7 @@ import {
   type StateCase,
 } from "./state-thresholds.js";
 import { nyPublishedTaxCents } from "./ny-published-tax.js";
+import { WI_TABLE_AUTHORITY, wiDeductionRowStartsCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
 import { resolveFormalWorkerCount, runWorkerPool } from "./worker-pool.js";
 export { resolveFormalWorkerCount, runWorkerPool };
 
@@ -374,6 +375,7 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
   if (jurisdiction === "RI") configureRiTaxTable(wageScenario);
   if (jurisdiction === "CT") configureCtTaxTable(wageScenario);
   if (jurisdiction === "AR" && wageScenario.taxYear === 2025) configureArTaxTable(wageScenario);
+  if (jurisdiction === "WI") configureWiTaxTable(wageScenario);
   if (jurisdiction === "MD") {
     add("capital-gain", {}, d(2_000));
     const mdGainScenario = scenarios[scenarios.length - 1];
@@ -1200,6 +1202,25 @@ function configureNyTaxTable(scenario: Scenario): void {
     explicitTargetCents: lowTargets,
     tax: (taxableCents) => nyPublishedTaxCents(taxYear, filingStatus, taxableCents),
   });
+}
+
+function configureWiTaxTable(scenario: Scenario): void {
+  const { taxYear, filingStatus } = scenario;
+  const at = cachedCalculator(scenario);
+  const taxableAt = (income: number) => at(income).state.taxableIncomeCents;
+  const incomes = new Set(wiDeductionRowStartsCents(taxYear, filingStatus));
+  let low = scenario.minimum ?? 0;
+  for (const target of [d(20), d(40), ...range(1_000).map((row) => d(100 * (row + 1)))]) {
+    low = crossing(target, taxableAt, low);
+    incomes.add(low);
+  }
+  const bands = [...incomes].flatMap((income) => {
+    const target = taxableAt(income);
+    const increase = wiPublishedTaxCents(taxYear, filingStatus, target) - wiPublishedTaxCents(taxYear, filingStatus, taxableAt(income - 1));
+    if (increase <= 1) return [];
+    return [{ ...boundary(scenario, "Wisconsin tax table band", WI_TABLE_AUTHORITY, income, increase - 1, "state taxable income", target), band: true }];
+  });
+  scenario.boundaries = [...scenario.boundaries, ...bands].sort((a, b) => a.income - b.income);
 }
 
 function configureRiTaxTable(scenario: Scenario): void {
