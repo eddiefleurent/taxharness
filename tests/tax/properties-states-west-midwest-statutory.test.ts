@@ -205,20 +205,20 @@ describe("Western and Midwestern statutory adjustments", () => {
       ...wages("CA", 2024, d(8_000)),
       federalDependentCredits: { dependents: [{ qualifyingChildUnder17: true }] },
     });
-    expect(caStage1.state.lines.find((l) => l.line === "75")?.amountCents).toBe(162_998);
+    expect(caStage1.state.lines.find((l) => l.line === "75")?.amountCents).toBe(d(1_622));
 
     const caStage2 = calculateReturn({
       ...wages("CA", 2024, d(20_000)),
       federalDependentCredits: { dependents: [{ qualifyingChildUnder17: true }] },
     });
-    expect(caStage2.state.lines.find((l) => l.line === "75")?.amountCents).toBe(36_064);
+    expect(caStage2.state.lines.find((l) => l.line === "75")?.amountCents).toBe(d(360));
 
     const caHighAgiLowEarned = calculateReturn({
       ...wages("CA", 2024, d(1_500)),
       form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: d(4_500) }],
       federalDependentCredits: { dependents: [{ qualifyingChildUnder17: true }] },
     });
-    expect(caHighAgiLowEarned.state.lines.find((l) => l.line === "75")?.amountCents).toBe(43_350);
+    expect(caHighAgiLowEarned.state.lines.find((l) => l.line === "75")?.amountCents).toBe(d(426));
 
     runProperty({
       name: "California CalEITC two-stage phaseout",

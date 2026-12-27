@@ -20,6 +20,7 @@ import {
   splitJointCapitalCents,
   spouseOwnerShareCents,
 } from "./federal-state-allocations.js";
+import { form2555AgiItems } from "./form-2555.js";
 import type { Form6251Result } from "./form-6251.js";
 import { isIraDistribution, taxableAmountFor1099R } from "./form-8606.js";
 
@@ -202,6 +203,7 @@ export function assembleFederalStateContext(values: {
     rentMath,
   );
   const qsbsExcludedGainCents = sources.qsbs?.totalExcludedGainCents ?? 0;
+  const section911 = form2555AgiItems(input, returnParams, rentMath);
   return {
     ...(input.primaryAge !== undefined && { primaryAge: input.primaryAge }),
     ...(input.spouseAge !== undefined && { spouseAge: input.spouseAge }),
@@ -310,6 +312,15 @@ export function assembleFederalStateContext(values: {
     combinedCapitalGainLossCents: sources.combinedCapitalGainLossCents,
     allowableCapitalGainLossCents: scheduleD.allowableCapitalGainLossCents,
     ...(qsbsExcludedGainCents > 0 && { qsbsExcludedGainCents }),
+    section1045DeferredGainCents: sources.section1045?.totalDeferredGainCents ?? 0,
+    opportunityFundDeferredGainCents: sources.opportunityZones?.totalDeferredGainCents ?? 0,
+    opportunityFundInclusionGainCents: sumSafeCents([
+      sources.opportunityZones?.scheduleDInclusionShortTermGainCents ?? 0,
+      sources.opportunityZones?.scheduleDInclusionLongTermGainCents ?? 0,
+    ]),
+    netOperatingLossDeductionCents: values.adj.nolCarryforward?.allowedDeductionCents ?? 0,
+    section911ExclusionCents: -section911.schedule1Line8dCents,
+    foreignHousingDeductionCents: section911.schedule1Line24jCents,
     ...(sources.homeSale && { homeSaleExcludedGainCents: sources.homeSale.excludedGainCents }),
     scheduleEOrdinaryIncomeCents,
     earnedIncomeCreditCents,

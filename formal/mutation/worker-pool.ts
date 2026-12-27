@@ -19,6 +19,7 @@ import { buildStaticReachability, listPayloadSectionKeys, SLOW_SECTIONS, type St
 const WORKER_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "mutant-worker.ts");
 const REPLAY_TIMEOUT_MS = 120_000;
 const AST_TIMEOUT_MS = 30_000;
+const SLICE_TIMEOUT_MS = 30_000;
 const WORKER_RECYCLE_INTERVAL = 400;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -275,7 +276,7 @@ export class PersistentWorker {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const armTimer = (phase: WorkerPhase) => {
         if (timer !== undefined) clearTimeout(timer);
-        const ms = phase === "ast-check" ? AST_TIMEOUT_MS : REPLAY_TIMEOUT_MS;
+        const ms = phase === "ast-check" ? AST_TIMEOUT_MS : phase === "slice" ? SLICE_TIMEOUT_MS : REPLAY_TIMEOUT_MS;
         timer = setTimeout(() => {
           cleanup();
           this.kill();
