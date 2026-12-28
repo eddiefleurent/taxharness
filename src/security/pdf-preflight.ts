@@ -42,7 +42,6 @@ import { parseXrefAuxDict, resolveXrefStageDecodeParms, validateXRefDictInfo } f
 
 const PDF_HEADER_BYTES = Uint8Array.from("%PDF-", (ch) => ch.charCodeAt(0));
 const PDF_HEADER_SEARCH_LIMIT = 1024;
-
 export const INGEST_MAX_FILES = 100;
 export const INGEST_MAX_FILE_BYTES = 64 * 1024 * 1024;
 export const INGEST_MAX_TOTAL_BYTES = 128 * 1024 * 1024;
@@ -60,15 +59,12 @@ export const INGEST_MAX_PDF_XREF_ENTRIES = 100_000;
 export const INGEST_MAX_PDF_XREF_WIDTH = 8;
 export const INGEST_MAX_PDF_FILTER_STAGES = 4;
 export { INGEST_MAX_PDF_IMAGE_DIMENSION, INGEST_MAX_PDF_IMAGE_PIXELS, INGEST_MAX_PDF_STREAMS, INGEST_MAX_PDF_TOTAL_IMAGE_PIXELS };
-
 export type PdfPageCountErrorReason = "unreadable" | "encrypted" | "too_large" | "too_complex" | "unsupported_xfa";
-
 export class PdfPageCountError extends Error {
   constructor(readonly reason: PdfPageCountErrorReason) {
     super(`pdf_page_count_${reason}`);
   }
 }
-
 function failPreflight(reason: Exclude<PdfPageCountErrorReason, "unsupported_xfa">): never {
   throw new PdfPageCountError(reason);
 }
@@ -360,17 +356,21 @@ function preflightStructureInternal(bytes: Uint8Array, maxTotalBytes: number): P
   if (bytes.byteLength > maxTotalBytes) throw new PdfPageCountError("too_large");
   return scanCompressedStructures(bytes, maxTotalBytes);
 }
-function validateXref(bytes: Uint8Array, structures: PreflightScanResult): Promise<void> {
+function validateXref(bytes: Uint8Array, structures: PreflightScanResult, skipObjStmDecode = false): Promise<void> {
   return validateXrefStreamOffsets({
     bytes,
     excludedRanges: structures.excludedRanges,
     seenStreamStarts: structures.seenStreamStarts,
     maxEntries: INGEST_MAX_PDF_XREF_ENTRIES,
     maxStreamBytes: INGEST_MAX_PDF_STREAM_BYTES,
+    maxObjectStreams: INGEST_MAX_PDF_OBJECT_STREAMS,
+    maxInflatedBytes: INGEST_MAX_PDF_INFLATED_BYTES,
+    skipObjStmDecode,
     resolveDeclaredLength: structures.resolveDeclaredLength,
     validateXRefDict,
     onTooComplex: throwTooComplex,
     onTooLarge: throwTooLarge,
+    onUnreadable: () => failPreflight(hasEncryptDictionary(bytes) ? "encrypted" : "unreadable"),
   });
 }
 export function preflightPdfStructure(bytes: Uint8Array, maxTotalBytes: number): { compressed: boolean } {
@@ -378,7 +378,7 @@ export function preflightPdfStructure(bytes: Uint8Array, maxTotalBytes: number):
 }
 export async function preflightEncryptedPdfStructure(bytes: Uint8Array, maxTotalBytes: number): Promise<{ compressed: boolean }> {
   const structures = preflightStructureInternal(bytes, maxTotalBytes);
-  await validateXref(bytes, structures);
+  await validateXref(bytes, structures, true);
   await inflateSpans(
     bytes,
     structures.spans.filter((span) => span.kind === "XRef"),
