@@ -135,6 +135,7 @@ describe("state and local tax blockers", () => {
     expect(warningAnchor("NY_MCTMT_ZONE_REVIEW", input)).toBe(MCTMT_ZONE_ANCHOR);
     expect(warningAnchor("NY_LOCAL_WITHHOLDING_UNSUPPORTED", input)).toBe(NYC_FULL_YEAR_RESIDENT_ANCHOR);
     expect(warningAnchor("NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY", input)).toBe(NYC_FULL_YEAR_RESIDENT_ANCHOR);
+    expect(warningAnchor("NY_PART_YEAR_LOCAL_INCOME_REQUIRED", input)).toBe(NYC_FULL_YEAR_RESIDENT_ANCHOR);
     expect(warningAnchor("NY_PART_YEAR_LOCAL_MONTHS_REQUIRED", input)).toBe(NYC_FULL_YEAR_RESIDENT_ANCHOR);
     expect(warningAnchor("NY_PART_YEAR_LOCAL_MONTHS_CONFLICT", input)).toBe(NYC_FULL_YEAR_RESIDENT_ANCHOR);
     expect(warningAnchor("OR_LOCAL_TAX_NOT_INCLUDED", input)).toBe(OR_METRO_SHS_RESIDENT_ANCHOR);
@@ -398,7 +399,7 @@ describe("StateLocalFields Oregon PFA and NY local residency controls", () => {
 
     const nycMonths = mounted.container.querySelector("#state-local-nyc-months");
     expect(nycMonths).not.toBeNull();
-    for (const invalid of ["0", "13", "6.5", "-1", "abc"]) {
+    for (const invalid of ["13", "6.5", "-1", "abc"]) {
       setInputValue(mounted.window, nycMonths, invalid);
       expect(mounted.getDraft().nyLocalResidency?.nycMonthsResident).toBeUndefined();
     }
@@ -507,5 +508,62 @@ describe("StateLocalFields Oregon PFA and NY local residency controls", () => {
     setInputValue(joint.window, joint.container.querySelector("#state-local-nyc-months"), "4");
     expect(joint.container.querySelector('[data-testid="state-local-ny-duration-error"]')).toBeNull();
     expect(readiness(joint.getDraft()).gate.status).toBe("ready");
+  });
+
+  it("unblocks Sep 20-30 0-month NYC and Yonkers short stays in the UI with explicit resident-period income", async () => {
+    const shortStay = base("NY", {
+      partYearStates: [
+        {
+          state: "NJ",
+          residency: "part_year",
+          startDate: "2025-01-01",
+          endDate: "2025-09-19",
+          apportionmentRatio: 0.97,
+          residentMonths: 9,
+        },
+        { state: "NY", residency: "part_year", startDate: "2025-09-20", endDate: "2025-09-30", apportionmentRatio: 0.03 },
+      ],
+    });
+    const mounted = await mountStateLocalFields(shortStay);
+    clickControl(mounted.window, mounted.container.querySelector('[data-testid="state-local-nyc-part-year"]'));
+    expect(reasonCodes(mounted.getDraft())).toContain("NY_PART_YEAR_LOCAL_MONTHS_REQUIRED");
+
+    const nycMonths = mounted.container.querySelector("#state-local-nyc-months");
+    setInputValue(mounted.window, nycMonths, "1");
+    expect(reasonCodes(mounted.getDraft())).toContain("NY_PART_YEAR_LOCAL_MONTHS_CONFLICT");
+
+    setInputValue(mounted.window, nycMonths, "0");
+    expect(mounted.getDraft().nyLocalResidency).toEqual({ nycPartYearResident: true, nycMonthsResident: 0 });
+    expect(reasonCodes(mounted.getDraft())).toEqual(["NY_PART_YEAR_LOCAL_INCOME_REQUIRED"]);
+
+    const nycIncome = mounted.container.querySelector("#state-local-nyc-part-year-taxable-income");
+    expect(nycIncome).not.toBeNull();
+    setInputValue(mounted.window, nycIncome, "3600");
+    expect(mounted.getDraft().nyLocalResidency).toEqual({
+      nycPartYearResident: true,
+      nycMonthsResident: 0,
+      nycPartYearTaxableIncomeCents: dollars(3_600),
+    });
+    expect(mounted.container.querySelector('[data-testid="state-local-ny-duration-error"]')).toBeNull();
+    const nycReady = readiness(mounted.getDraft());
+    expect(nycReady.gate.status).toBe("ready");
+    expect(nycReady.result.stateReturns?.find((r) => r.code === "NY")?.localTaxCents).toBeGreaterThan(0);
+
+    setInputValue(mounted.window, nycIncome, "0");
+    expect(readiness(mounted.getDraft()).gate.status).toBe("ready");
+
+    setInputValue(mounted.window, nycIncome, "");
+    expect(reasonCodes(mounted.getDraft())).toEqual(["NY_PART_YEAR_LOCAL_INCOME_REQUIRED"]);
+
+    clickControl(mounted.window, mounted.container.querySelector('[data-testid="state-local-nyc-part-year"]'));
+    expect(mounted.getDraft().nyLocalResidency).toBeUndefined();
+
+    clickControl(mounted.window, mounted.container.querySelector('[data-testid="state-local-yonkers-part-year"]'));
+    setInputValue(mounted.window, mounted.container.querySelector("#state-local-yonkers-months"), "0");
+    expect(reasonCodes(mounted.getDraft())).toEqual(["NY_PART_YEAR_LOCAL_INCOME_REQUIRED"]);
+    setInputValue(mounted.window, mounted.container.querySelector("#state-local-yonkers-part-year-net-tax"), "200");
+    const yonkersReady = readiness(mounted.getDraft());
+    expect(yonkersReady.gate.status).toBe("ready");
+    expect(yonkersReady.result.stateReturns?.find((r) => r.code === "NY")?.localTaxCents).toBeGreaterThan(0);
   });
 });

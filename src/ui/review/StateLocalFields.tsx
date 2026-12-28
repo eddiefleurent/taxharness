@@ -63,14 +63,14 @@ function isValidMonthCount(text: string): boolean {
   if (trimmed === "") return true;
   if (!/^\d+$/.test(trimmed)) return false;
   const parsed = Number(trimmed);
-  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 12;
+  return Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 12;
 }
 
 function parseMonthCount(text: string): number | undefined {
   const trimmed = text.trim();
   if (trimmed === "" || !/^\d+$/.test(trimmed)) return undefined;
   const parsed = Number(trimmed);
-  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 12 ? parsed : undefined;
+  return Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 12 ? parsed : undefined;
 }
 
 function activeStateSet(input: TaxReturnInputDraft): ReadonlySet<string> {
@@ -82,8 +82,16 @@ function activeStateSet(input: TaxReturnInputDraft): ReadonlySet<string> {
 type NyLocalResidency = NonNullable<TaxReturnInputDraft["nyLocalResidency"]>;
 
 const FULL_YEAR_FIELDS: readonly (keyof NyLocalResidency)[] = ["nycFullYearResident", "yonkersFullYearResident"];
-const NYC_PART_YEAR_FIELDS: readonly (keyof NyLocalResidency)[] = ["nycPartYearResident", "nycMonthsResident"];
-const YONKERS_PART_YEAR_FIELDS: readonly (keyof NyLocalResidency)[] = ["yonkersPartYearResident", "yonkersMonthsResident"];
+const NYC_PART_YEAR_FIELDS: readonly (keyof NyLocalResidency)[] = [
+  "nycPartYearResident",
+  "nycMonthsResident",
+  "nycPartYearTaxableIncomeCents",
+];
+const YONKERS_PART_YEAR_FIELDS: readonly (keyof NyLocalResidency)[] = [
+  "yonkersPartYearResident",
+  "yonkersMonthsResident",
+  "yonkersPartYearNetStateTaxCents",
+];
 
 export function StateLocalFields({ input, onChange }: StateLocalProps) {
   const states = activeStateSet(input);
@@ -127,6 +135,10 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
   function setMonths(field: "nycMonthsResident" | "yonkersMonthsResident", text: string) {
     const months = parseMonthCount(text);
     patchNyResidency(months === undefined ? {} : { [field]: months }, [field]);
+  }
+
+  function setOptionalCents(field: "nycPartYearTaxableIncomeCents" | "yonkersPartYearNetStateTaxCents", cents: number | undefined) {
+    patchNyResidency(cents === undefined ? {} : { [field]: cents }, [field]);
   }
 
   function setMctmtZone(value: string) {
@@ -249,16 +261,29 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
                 }
               />
               {input.nyLocalResidency?.nycPartYearResident === true && (
-                <TextInput
-                  id="state-local-nyc-months"
-                  label="Months lived in New York City (1–12)"
-                  value={input.nyLocalResidency.nycMonthsResident === undefined ? "" : String(input.nyLocalResidency.nycMonthsResident)}
-                  optional
-                  validate={isValidMonthCount}
-                  error="Enter a whole number from 1 to 12."
-                  sameValue={(draft) => draft.trim() !== "" && parseMonthCount(draft) === input.nyLocalResidency?.nycMonthsResident}
-                  onChange={(text) => setMonths("nycMonthsResident", text)}
-                />
+                <>
+                  <TextInput
+                    id="state-local-nyc-months"
+                    label="Months lived in New York City (0–12)"
+                    value={input.nyLocalResidency.nycMonthsResident === undefined ? "" : String(input.nyLocalResidency.nycMonthsResident)}
+                    optional
+                    validate={isValidMonthCount}
+                    error="Enter a whole number from 0 to 12."
+                    sameValue={(draft) => draft.trim() !== "" && parseMonthCount(draft) === input.nyLocalResidency?.nycMonthsResident}
+                    onChange={(text) => setMonths("nycMonthsResident", text)}
+                  />
+                  {(nyDuration.nycNeedsShortStayIncome ||
+                    input.nyLocalResidency.nycMonthsResident === 0 ||
+                    input.nyLocalResidency.nycPartYearTaxableIncomeCents !== undefined) && (
+                    <MoneyInput
+                      id="state-local-nyc-part-year-taxable-income"
+                      label="New York City resident-period taxable income (Form IT-360.1 line 47)"
+                      optional
+                      value={input.nyLocalResidency.nycPartYearTaxableIncomeCents}
+                      onChange={(cents) => setOptionalCents("nycPartYearTaxableIncomeCents", cents)}
+                    />
+                  )}
+                </>
               )}
               <CheckboxField
                 label="Part-year Yonkers resident"
@@ -272,22 +297,36 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
                 }
               />
               {input.nyLocalResidency?.yonkersPartYearResident === true && (
-                <TextInput
-                  id="state-local-yonkers-months"
-                  label={
-                    nyDuration.yonkersHasExplicitAllocation
-                      ? "Months lived in Yonkers (1–12, optional with Form IT-360.1 allocation)"
-                      : "Months lived in Yonkers (1–12)"
-                  }
-                  value={
-                    input.nyLocalResidency.yonkersMonthsResident === undefined ? "" : String(input.nyLocalResidency.yonkersMonthsResident)
-                  }
-                  optional
-                  validate={isValidMonthCount}
-                  error="Enter a whole number from 1 to 12."
-                  sameValue={(draft) => draft.trim() !== "" && parseMonthCount(draft) === input.nyLocalResidency?.yonkersMonthsResident}
-                  onChange={(text) => setMonths("yonkersMonthsResident", text)}
-                />
+                <>
+                  <TextInput
+                    id="state-local-yonkers-months"
+                    label={
+                      nyDuration.yonkersHasExplicitAllocation
+                        ? "Months lived in Yonkers (0–12, optional with Form IT-360.1 allocation)"
+                        : "Months lived in Yonkers (0–12)"
+                    }
+                    value={
+                      input.nyLocalResidency.yonkersMonthsResident === undefined ? "" : String(input.nyLocalResidency.yonkersMonthsResident)
+                    }
+                    optional
+                    validate={isValidMonthCount}
+                    error="Enter a whole number from 0 to 12."
+                    sameValue={(draft) => draft.trim() !== "" && parseMonthCount(draft) === input.nyLocalResidency?.yonkersMonthsResident}
+                    onChange={(text) => setMonths("yonkersMonthsResident", text)}
+                  />
+                  {(nyDuration.yonkersNeedsShortStayAllocation ||
+                    (input.nyLocalResidency.yonkersMonthsResident === 0 &&
+                      input.nyLocalResidency.yonkersIncomePercentageBps === undefined) ||
+                    input.nyLocalResidency.yonkersPartYearNetStateTaxCents !== undefined) && (
+                    <MoneyInput
+                      id="state-local-yonkers-part-year-net-tax"
+                      label="Yonkers resident-period net state tax (Form IT-360.1 line 74/75)"
+                      optional
+                      value={input.nyLocalResidency.yonkersPartYearNetStateTaxCents}
+                      onChange={(cents) => setOptionalCents("yonkersPartYearNetStateTaxCents", cents)}
+                    />
+                  )}
+                </>
               )}
               {nyDuration.warnings.map((warning) => (
                 <p key={warning.code} className="field-error" role="alert" data-testid="state-local-ny-duration-error">

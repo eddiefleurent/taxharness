@@ -367,13 +367,24 @@ describe("New York local residency blocker properties", () => {
         filingStatus: rng.pick(statuses),
         nycPart: rng.bool(),
         yonkersPart: rng.bool(),
-        nycMonths: rng.bool(0.75) ? rng.int(1, 12) : undefined,
-        yonkersMonths: rng.bool(0.75) ? rng.int(1, 12) : undefined,
+        nycMonths: rng.bool(0.75) ? rng.int(0, 12) : undefined,
+        yonkersMonths: rng.bool(0.75) ? rng.int(0, 12) : undefined,
+        nycExplicitIncome: rng.bool(),
         yonkersExplicit: rng.pick(["none", "bps", "netTax"] as const),
         stateKind: rng.pick(["full_year", "part_year_unbounded", "part_year_bounded"] as const),
-        nyStateMonths: rng.int(1, 11),
+        nyStateMonths: rng.int(0, 11),
       }),
-      check: ({ filingStatus, nycPart, yonkersPart, nycMonths, yonkersMonths, yonkersExplicit, stateKind, nyStateMonths }) => {
+      check: ({
+        filingStatus,
+        nycPart,
+        yonkersPart,
+        nycMonths,
+        yonkersMonths,
+        nycExplicitIncome,
+        yonkersExplicit,
+        stateKind,
+        nyStateMonths,
+      }) => {
         if (!nycPart && !yonkersPart) return;
         const partYearStates: TaxReturnInputDraft["partYearStates"] =
           stateKind === "full_year"
@@ -390,6 +401,7 @@ describe("New York local residency blocker properties", () => {
         const nyLocalResidency: TaxReturnInputDraft["nyLocalResidency"] = {
           ...(nycPart ? { nycPartYearResident: true } : {}),
           ...(nycPart && nycMonths !== undefined ? { nycMonthsResident: nycMonths } : {}),
+          ...(nycPart && nycExplicitIncome ? { nycPartYearTaxableIncomeCents: dollars(3_600) } : {}),
           ...(yonkersPart ? { yonkersPartYearResident: true } : {}),
           ...(yonkersPart && yonkersMonths !== undefined ? { yonkersMonthsResident: yonkersMonths } : {}),
           ...(yonkersPart && yonkersExplicit === "bps" ? { yonkersIncomePercentageBps: 5_000 } : {}),
@@ -401,6 +413,8 @@ describe("New York local residency blocker properties", () => {
         const codes = gate.reasons.map((r) => r.code);
         const expectedMissing =
           (nycPart && nycMonths === undefined) || (yonkersPart && yonkersMonths === undefined && yonkersExplicit === "none");
+        const expectedIncomeRequired =
+          (nycPart && nycMonths === 0 && !nycExplicitIncome) || (yonkersPart && yonkersMonths === 0 && yonkersExplicit === "none");
         const limit = stateKind === "part_year_bounded" ? nyStateMonths : 12;
         const expectedConflict =
           (nycPart && yonkersPart && nycMonths !== undefined && yonkersMonths !== undefined && nycMonths + yonkersMonths > limit) ||
@@ -409,8 +423,9 @@ describe("New York local residency blocker properties", () => {
               (yonkersPart && yonkersMonths !== undefined && yonkersMonths > limit)));
         expect(result.invariants).toEqual([]);
         expect(codes.includes("NY_PART_YEAR_LOCAL_MONTHS_REQUIRED")).toBe(expectedMissing);
+        expect(codes.includes("NY_PART_YEAR_LOCAL_INCOME_REQUIRED")).toBe(expectedIncomeRequired);
         expect(codes.includes("NY_PART_YEAR_LOCAL_MONTHS_CONFLICT")).toBe(expectedConflict);
-        if (expectedMissing || expectedConflict) {
+        if (expectedMissing || expectedIncomeRequired || expectedConflict) {
           expect(gate.status).toBe("draft");
         } else {
           expect(gate.status).toBe("ready");

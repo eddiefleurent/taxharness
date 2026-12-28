@@ -127,158 +127,78 @@ describe("NY part-year local duration bounds against authoritative state periods
   });
 
   it("enforces NY Form IT-360.1 half-month, leap-year, short-stay, move-between-cities, explicit-month, and resident-day boundaries", () => {
+    const span = (startDate: string, endDate: string): Partial<StateResidency> => ({ startDate, endDate });
+    const nyc = (nycMonthsResident: number): TaxReturnInputDraft["nyLocalResidency"] => ({ nycPartYearResident: true, nycMonthsResident });
+    const both = (nycMonthsResident: number, yonkersMonthsResident: number): TaxReturnInputDraft["nyLocalResidency"] => ({
+      nycPartYearResident: true,
+      nycMonthsResident,
+      yonkersPartYearResident: true,
+      yonkersMonthsResident,
+    });
     const cases: ReadonlyArray<readonly [string, 2024 | 2025, Partial<StateResidency>, TaxReturnInputDraft["nyLocalResidency"], boolean]> =
       [
+        ["sep-dec 4 ok", 2025, span("2025-09-01", "2025-12-31"), nyc(4), false],
+        ["sep-dec 5 conflict", 2025, span("2025-09-01", "2025-12-31"), nyc(5), true],
+        ["sep-dec move 2+2 ok", 2025, span("2025-09-01", "2025-12-31"), both(2, 2), false],
+        ["sep-dec move 3+2 conflict", 2025, span("2025-09-01", "2025-12-31"), both(3, 2), true],
+        ["nov16-dec31 1 ok", 2025, span("2025-11-16", "2025-12-31"), nyc(1), false],
+        ["nov16-dec31 2 conflict", 2025, span("2025-11-16", "2025-12-31"), nyc(2), true],
+        ["nov16-dec31 move 1+1 ok", 2025, span("2025-11-16", "2025-12-31"), both(1, 1), false],
+        ["nov15-dec31 2 ok", 2025, span("2025-11-15", "2025-12-31"), nyc(2), false],
+        ["jan1-mar15 2 ok", 2025, span("2025-01-01", "2025-03-15"), nyc(2), false],
+        ["jan1-mar15 3 conflict", 2025, span("2025-01-01", "2025-03-15"), nyc(3), true],
+        ["jan1-mar16 3 ok", 2025, span("2025-01-01", "2025-03-16"), nyc(3), false],
+        ["nonleap feb14 2 conflict", 2025, span("2025-01-01", "2025-02-14"), nyc(2), true],
+        ["nonleap feb15 2 ok", 2025, span("2025-01-01", "2025-02-15"), nyc(2), false],
+        ["leap feb15-dec31 11 ok", 2024, span("2024-02-15", "2024-12-31"), nyc(11), false],
+        ["leap feb16-dec31 11 conflict", 2024, span("2024-02-16", "2024-12-31"), nyc(11), true],
+        ["cross-month jan20-may10 4 ok", 2025, span("2025-01-20", "2025-05-10"), nyc(4), false],
+        ["sep16-dec31 move 1+3 ok", 2025, span("2025-09-16", "2025-12-31"), both(1, 3), false],
+        ["sep16-dec31 single 4 conflict", 2025, span("2025-09-16", "2025-12-31"), nyc(4), true],
+        ["short stay 11d conflict", 2025, span("2025-09-20", "2025-09-30"), nyc(1), true],
+        ["sep16-30 exact half 15d conflict", 2025, span("2025-09-16", "2025-09-30"), nyc(1), true],
+        ["sep15-30 16d 1 ok", 2025, span("2025-09-15", "2025-09-30"), nyc(1), false],
+        ["jan1-15 15d conflict", 2025, span("2025-01-01", "2025-01-15"), nyc(1), true],
+        ["jan1-16 16d 1 ok", 2025, span("2025-01-01", "2025-01-16"), nyc(1), false],
+        ["nonleap feb1-14 exact half conflict", 2025, span("2025-02-01", "2025-02-14"), nyc(1), true],
+        ["nonleap feb1-15 15d 1 ok", 2025, span("2025-02-01", "2025-02-15"), nyc(1), false],
+        ["leap feb1-14 14d conflict", 2024, span("2024-02-01", "2024-02-14"), nyc(1), true],
+        ["leap feb1-15 15d 1 ok", 2024, span("2024-02-01", "2024-02-15"), nyc(1), false],
+        ["cross-month sep23-oct7 <=half conflict", 2025, span("2025-09-23", "2025-10-07"), nyc(1), true],
+        ["cross-month sep23-oct8 >half 1 ok", 2025, span("2025-09-23", "2025-10-08"), nyc(1), false],
         [
-          "sep-dec 4 ok",
+          "short stay 11d 0m explicit income ok",
           2025,
-          { startDate: "2025-09-01", endDate: "2025-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 4 },
+          span("2025-09-20", "2025-09-30"),
+          { nycPartYearResident: true, nycMonthsResident: 0, nycPartYearTaxableIncomeCents: dollars(4_000) },
           false,
         ],
         [
-          "sep-dec 5 conflict",
+          "short stay 11d 0m yonkers explicit bps ok",
           2025,
-          { startDate: "2025-09-01", endDate: "2025-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 5 },
-          true,
-        ],
-        [
-          "sep-dec move 2+2 ok",
-          2025,
-          { startDate: "2025-09-01", endDate: "2025-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 2, yonkersPartYearResident: true, yonkersMonthsResident: 2 },
+          span("2025-09-20", "2025-09-30"),
+          { yonkersPartYearResident: true, yonkersMonthsResident: 0, yonkersIncomePercentageBps: 300 },
           false,
         ],
         [
-          "sep-dec move 3+2 conflict",
+          "short stay 11d 0m both cities explicit ok",
           2025,
-          { startDate: "2025-09-01", endDate: "2025-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 3, yonkersPartYearResident: true, yonkersMonthsResident: 2 },
-          true,
-        ],
-        [
-          "nov16-dec31 1 ok",
-          2025,
-          { startDate: "2025-11-16", endDate: "2025-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 1 },
+          span("2025-09-20", "2025-09-30"),
+          { ...both(0, 0), nycPartYearTaxableIncomeCents: dollars(2_000), yonkersIncomePercentageBps: 150 },
           false,
         ],
+        ["explicit 0 months conflict", 2025, { residentMonths: 0 }, nyc(1), true],
         [
-          "nov16-dec31 2 conflict",
+          "explicit 0 months 0m explicit income ok",
           2025,
-          { startDate: "2025-11-16", endDate: "2025-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 2 },
-          true,
-        ],
-        [
-          "nov16-dec31 move 1+1 ok",
-          2025,
-          { startDate: "2025-11-16", endDate: "2025-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 1, yonkersPartYearResident: true, yonkersMonthsResident: 1 },
+          { residentMonths: 0 },
+          { nycPartYearResident: true, nycMonthsResident: 0, nycPartYearTaxableIncomeCents: 0 },
           false,
         ],
-        [
-          "nov15-dec31 2 ok",
-          2025,
-          { startDate: "2025-11-15", endDate: "2025-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 2 },
-          false,
-        ],
-        [
-          "jan1-mar15 2 ok",
-          2025,
-          { startDate: "2025-01-01", endDate: "2025-03-15" },
-          { nycPartYearResident: true, nycMonthsResident: 2 },
-          false,
-        ],
-        [
-          "jan1-mar15 3 conflict",
-          2025,
-          { startDate: "2025-01-01", endDate: "2025-03-15" },
-          { nycPartYearResident: true, nycMonthsResident: 3 },
-          true,
-        ],
-        [
-          "jan1-mar16 3 ok",
-          2025,
-          { startDate: "2025-01-01", endDate: "2025-03-16" },
-          { nycPartYearResident: true, nycMonthsResident: 3 },
-          false,
-        ],
-        [
-          "nonleap feb14 2 conflict",
-          2025,
-          { startDate: "2025-01-01", endDate: "2025-02-14" },
-          { nycPartYearResident: true, nycMonthsResident: 2 },
-          true,
-        ],
-        [
-          "nonleap feb15 2 ok",
-          2025,
-          { startDate: "2025-01-01", endDate: "2025-02-15" },
-          { nycPartYearResident: true, nycMonthsResident: 2 },
-          false,
-        ],
-        [
-          "leap feb15-dec31 11 ok",
-          2024,
-          { startDate: "2024-02-15", endDate: "2024-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 11 },
-          false,
-        ],
-        [
-          "leap feb16-dec31 11 conflict",
-          2024,
-          { startDate: "2024-02-16", endDate: "2024-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 11 },
-          true,
-        ],
-        [
-          "cross-month jan20-may10 4 ok",
-          2025,
-          { startDate: "2025-01-20", endDate: "2025-05-10" },
-          { nycPartYearResident: true, nycMonthsResident: 4 },
-          false,
-        ],
-        [
-          "sep16-dec31 move 1+3 ok",
-          2025,
-          { startDate: "2025-09-16", endDate: "2025-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 1, yonkersPartYearResident: true, yonkersMonthsResident: 3 },
-          false,
-        ],
-        [
-          "sep16-dec31 single 4 conflict",
-          2025,
-          { startDate: "2025-09-16", endDate: "2025-12-31" },
-          { nycPartYearResident: true, nycMonthsResident: 4 },
-          true,
-        ],
-        [
-          "short stay 11d conflict",
-          2025,
-          { startDate: "2025-09-20", endDate: "2025-09-30" },
-          { nycPartYearResident: true, nycMonthsResident: 1 },
-          true,
-        ],
-        ["explicit 0 months conflict", 2025, { residentMonths: 0 }, { nycPartYearResident: true, nycMonthsResident: 1 }, true],
-        [
-          "dates beat inflated explicit",
-          2025,
-          { startDate: "2025-09-01", endDate: "2025-12-31", residentMonths: 9 },
-          { nycPartYearResident: true, nycMonthsResident: 6 },
-          true,
-        ],
-        [
-          "explicit tighter than dates",
-          2025,
-          { startDate: "2025-01-01", endDate: "2025-12-31", residentMonths: 4 },
-          { nycPartYearResident: true, nycMonthsResident: 5 },
-          true,
-        ],
-        ["days-only 122 blocks 8", 2025, { residentDays: 122 }, { nycPartYearResident: true, nycMonthsResident: 8 }, true],
-        ["days-only 122 allows 4", 2025, { residentDays: 122 }, { nycPartYearResident: true, nycMonthsResident: 4 }, false],
+        ["dates beat inflated explicit", 2025, { ...span("2025-09-01", "2025-12-31"), residentMonths: 9 }, nyc(6), true],
+        ["explicit tighter than dates", 2025, { ...span("2025-01-01", "2025-12-31"), residentMonths: 4 }, nyc(5), true],
+        ["days-only 122 blocks 8", 2025, { residentDays: 122 }, nyc(8), true],
+        ["days-only 122 allows 4", 2025, { residentDays: 122 }, nyc(4), false],
         ["days-only yonkers 5 conflict", 2025, { residentDays: 122 }, { yonkersPartYearResident: true, yonkersMonthsResident: 5 }, true],
       ];
     for (const [label, taxYear, nyExtra, local, conflict] of cases) {
@@ -326,11 +246,26 @@ describe("NY part-year local duration bounds against authoritative state periods
           residentDays: rng.int(0, total),
           nycPart: rng.bool(),
           yonkersPart: rng.bool(),
-          nycMonths: rng.int(1, 12),
-          yonkersMonths: rng.int(1, 12),
+          nycMonths: rng.int(0, 12),
+          yonkersMonths: rng.int(0, 12),
+          nycExplicitIncome: rng.bool(),
+          yonkersExplicitAlloc: rng.bool(),
         };
       },
-      check: ({ taxYear, mode, startDate, endDate, residentMonths, residentDays, nycPart, yonkersPart, nycMonths, yonkersMonths }) => {
+      check: ({
+        taxYear,
+        mode,
+        startDate,
+        endDate,
+        residentMonths,
+        residentDays,
+        nycPart,
+        yonkersPart,
+        nycMonths,
+        yonkersMonths,
+        nycExplicitIncome,
+        yonkersExplicitAlloc,
+      }) => {
         if (!nycPart && !yonkersPart) return;
         const nyExtra: Partial<StateResidency> =
           mode === "dates_only"
@@ -342,7 +277,9 @@ describe("NY part-year local duration bounds against authoritative state periods
                 : { startDate, endDate, residentMonths };
         const draft = nyPartYearDraft(taxYear, nyExtra, {
           ...(nycPart ? { nycPartYearResident: true, nycMonthsResident: nycMonths } : {}),
+          ...(nycPart && nycExplicitIncome ? { nycPartYearTaxableIncomeCents: dollars(3_600) } : {}),
           ...(yonkersPart ? { yonkersPartYearResident: true, yonkersMonthsResident: yonkersMonths } : {}),
+          ...(yonkersPart && yonkersExplicitAlloc ? { yonkersIncomePercentageBps: 300 } : {}),
         });
         const result = calculateReturn(draft);
         const gate = filingReadiness(draft, result);
@@ -361,10 +298,122 @@ describe("NY part-year local duration bounds against authoritative state periods
           (nycPart && yonkersPart && nycMonths + yonkersMonths > bounds.combined) ||
           (nycPart && nycMonths > bounds.single) ||
           (yonkersPart && yonkersMonths > bounds.single);
+        const expectedIncomeRequired =
+          (nycPart && nycMonths === 0 && !nycExplicitIncome) || (yonkersPart && yonkersMonths === 0 && !yonkersExplicitAlloc);
         expect(result.invariants).toEqual([]);
         expect(gate.reasons.some((r) => r.code === "NY_PART_YEAR_LOCAL_MONTHS_CONFLICT")).toBe(expectedConflict);
-        expect(gate.status).toBe(expectedConflict ? "draft" : "ready");
+        expect(gate.reasons.some((r) => r.code === "NY_PART_YEAR_LOCAL_INCOME_REQUIRED")).toBe(expectedIncomeRequired);
+        expect(gate.reasons.some((r) => r.code === "NY_PART_YEAR_LOCAL_MONTHS_REQUIRED")).toBe(false);
+        expect(gate.status).toBe(expectedConflict || expectedIncomeRequired ? "draft" : "ready");
       },
     });
+  });
+
+  it("handles Sep 20-30 0-month stays safely across readiness, MCP, local income preservation, and no full-year fallback", () => {
+    const nyDates = { startDate: "2025-09-20", endDate: "2025-09-30", apportionmentRatio: 0.03 };
+    const njDates = { startDate: "2025-01-01", endDate: "2025-09-19", apportionmentRatio: 0.97, residentMonths: 9 };
+
+    const missingMonths = nyPartYearDraft(
+      2025,
+      nyDates,
+      { nycPartYearResident: true, nycPartYearTaxableIncomeCents: dollars(4_000) },
+      njDates,
+    );
+    const missingGate = filingReadiness(missingMonths, calculateReturn(missingMonths));
+    expect(missingGate.status).toBe("draft");
+    expect(missingGate.reasons.map((r) => r.code)).toContain("NY_PART_YEAR_LOCAL_MONTHS_REQUIRED");
+    expect(missingGate.reasons.map((r) => r.code)).not.toContain("NY_PART_YEAR_LOCAL_INCOME_REQUIRED");
+    expect(mcpPayload("taxharness_validate", missingMonths).blockingReasons?.map((r) => r.code)).toContain(
+      "NY_PART_YEAR_LOCAL_MONTHS_REQUIRED",
+    );
+
+    const zeroNoIncome = nyPartYearDraft(2025, nyDates, { nycPartYearResident: true, nycMonthsResident: 0 }, njDates);
+    const zeroNoIncomeRes = calculateReturn(zeroNoIncome);
+    const zeroNoIncomeGate = filingReadiness(zeroNoIncome, zeroNoIncomeRes);
+    const nyZeroNoIncome = zeroNoIncomeRes.stateReturns?.find((r) => r.code === "NY");
+    expect(zeroNoIncomeGate.status).toBe("draft");
+    expect(zeroNoIncomeGate.reasons.map((r) => r.code)).toEqual(["NY_PART_YEAR_LOCAL_INCOME_REQUIRED"]);
+    expect(nyZeroNoIncome?.localTaxCents).toBe(0);
+    expect(nyZeroNoIncome?.lines.some((l) => l.line === "60")).toBe(false);
+    for (const tool of ["taxharness_validate", "taxharness_calculate"] as const) {
+      const payload = mcpPayload(tool, zeroNoIncome);
+      expect(payload.filingReadiness).toBe("draft");
+      expect(payload.blockingReasons?.map((r) => r.code)).toEqual(["NY_PART_YEAR_LOCAL_INCOME_REQUIRED"]);
+    }
+
+    const zeroWithIncome = nyPartYearDraft(
+      2025,
+      nyDates,
+      { nycPartYearResident: true, nycMonthsResident: 0, nycPartYearTaxableIncomeCents: dollars(4_000) },
+      njDates,
+    );
+    const zeroWithIncomeRes = calculateReturn(zeroWithIncome);
+    const nyWithIncome = zeroWithIncomeRes.stateReturns?.find((r) => r.code === "NY");
+    const expectedNycTax = Math.round(4_025 * 0.03078) * 100;
+    expect(filingReadiness(zeroWithIncome, zeroWithIncomeRes).status).toBe("ready");
+    expect(nyWithIncome?.localTaxCents).toBe(expectedNycTax);
+    expect(nyWithIncome?.lines.find((l) => l.line === "360.1-nyc")?.amountCents).toBe(expectedNycTax);
+    expect(nyWithIncome?.lines.some((l) => l.line === "60")).toBe(false);
+    expect(nyWithIncome?.lines.find((l) => l.line === "60a")?.amountCents).toBe(Math.round(4_000 * 0.00171) * 100);
+    for (const tool of ["taxharness_validate", "taxharness_calculate"] as const) {
+      expect(mcpPayload(tool, zeroWithIncome).filingReadiness).toBe("ready");
+    }
+
+    const lowAgiShortStay: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "wholeDollar",
+      state: "NY",
+      federalDependentCredits: { primaryTin: "work_ssn", spouseTin: "work_ssn", specialSituations: false, dependents: [] },
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Acme",
+          state: "NY",
+          box1WagesCents: dollars(10_000),
+          box2FedWithheldCents: 0,
+          box16StateWagesCents: dollars(10_000),
+          box17StateWithheldCents: dollars(200),
+          box19NycWithheldCents: dollars(100),
+        },
+      ],
+      earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: true },
+      nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 0, nycPartYearTaxableIncomeCents: dollars(2_000) },
+    };
+    const lowAgiRes = calculateReturn(lowAgiShortStay);
+    expect(lowAgiRes.state.lines.find((l) => l.line === "47")?.amountCents).toBe(dollars(2_000));
+    expect(lowAgiRes.state.lines.some((l) => l.line === "48")).toBe(false);
+    expect(lowAgiRes.state.lines.some((l) => l.line === "69")).toBe(false);
+    expect(lowAgiRes.state.lines.some((l) => l.line === "70")).toBe(false);
+    expect(lowAgiRes.state.lines.find((l) => l.line === "69a")?.amountCents).toBe(Math.round(2_000 * 0.00171) * 100);
+    expect(lowAgiRes.state.localTaxCents).toBe(Math.round(2_025 * 0.03078) * 100);
+    expect(lowAgiRes.state.localWithholdingCents).toBe(dollars(100));
+
+    const seShortStay = calculateReturn({
+      ...lowAgiShortStay,
+      w2s: [],
+      scheduleCNetProfitCents: dollars(80_000),
+      earnedIncomeCredit: undefined,
+    });
+    expect(seShortStay.state.lines.some((l) => l.line === "54b")).toBe(false);
+    expect(seShortStay.warnings.some((w) => w.code === "NY_MCTMT_ALLOCATION_ESTIMATE")).toBe(true);
+
+    const yonkersZeroNoAlloc = nyPartYearDraft(2025, nyDates, { yonkersPartYearResident: true, yonkersMonthsResident: 0 }, njDates);
+    const yonkersZeroNoAllocRes = calculateReturn(yonkersZeroNoAlloc);
+    expect(filingReadiness(yonkersZeroNoAlloc, yonkersZeroNoAllocRes).reasons.map((r) => r.code)).toEqual([
+      "NY_PART_YEAR_LOCAL_INCOME_REQUIRED",
+    ]);
+    expect(yonkersZeroNoAllocRes.stateReturns?.find((r) => r.code === "NY")?.localTaxCents).toBe(0);
+
+    const yonkersZeroWithNetTax = nyPartYearDraft(
+      2025,
+      nyDates,
+      { yonkersPartYearResident: true, yonkersMonthsResident: 0, yonkersPartYearNetStateTaxCents: dollars(200) },
+      njDates,
+    );
+    const yonkersZeroWithNetTaxRes = calculateReturn(yonkersZeroWithNetTax);
+    expect(filingReadiness(yonkersZeroWithNetTax, yonkersZeroWithNetTaxRes).status).toBe("ready");
+    expect(yonkersZeroWithNetTaxRes.stateReturns?.find((r) => r.code === "NY")?.localTaxCents).toBe(Math.round(200 * 0.1675) * 100);
   });
 });

@@ -206,11 +206,14 @@ export const STATE_WARNING_READINESS_POLICY = {
     "Enter nyLocalResidency.nycUnder4CareExpensesCents with the child care expenses attributable to children under age 4 before filing.",
     "New York City Child and Dependent Care Credit (Form IT-216) requires qualifying child care expenses specifically for children under age 4.",
   ),
+  NY_PART_YEAR_LOCAL_INCOME_REQUIRED: blocking(
+    "Enter nyLocalResidency.nycPartYearTaxableIncomeCents (Form IT-360.1 line 47, or 0 if none) for a 0-month New York City stay, and yonkersIncomePercentageBps or yonkersPartYearNetStateTaxCents for a 0-month Yonkers stay.",
+  ),
   NY_PART_YEAR_LOCAL_MONTHS_CONFLICT: blocking(
     "Adjust nyLocalResidency.nycMonthsResident and nyLocalResidency.yonkersMonthsResident so they do not exceed 12 months (or your New York State part-year residency period). For joint filers who changed city residency at different times, compute each spouse's Form IT-360.1 separately.",
   ),
   NY_PART_YEAR_LOCAL_MONTHS_REQUIRED: blocking(
-    "Enter nyLocalResidency.nycMonthsResident (1–12) for part-year New York City residency and nyLocalResidency.yonkersMonthsResident (1–12, or explicit Form IT-360.1 Part 5 allocation) for part-year Yonkers residency.",
+    "Enter nyLocalResidency.nycMonthsResident (0–12) for part-year New York City residency and nyLocalResidency.yonkersMonthsResident (0–12, or explicit Form IT-360.1 Part 5 allocation) for part-year Yonkers residency.",
   ),
   NY_PENSION_EXCLUSION_AGE_CHECK: ADVISORY,
   NY_STAR_CREDIT_NOT_ON_RETURN: ADVISORY,

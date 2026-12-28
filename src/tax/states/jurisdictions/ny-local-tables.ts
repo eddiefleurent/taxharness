@@ -19,6 +19,7 @@ export const NYC_HOUSEHOLD_FAMILY_BANDS: readonly (readonly [number, number])[] 
 ];
 
 export function nycSchoolPartYearFixedCents(status: FilingStatus, months: number): number {
+  if (months <= 0) return 0;
   const table = NYC_SCHOOL_PART_YEAR_DOLLARS[status === "mfj" ? "joint" : "single"];
-  return d(table[Math.min(12, Math.max(1, months)) - 1] ?? 0);
+  return d(table[Math.min(12, months) - 1] ?? 0);
 }

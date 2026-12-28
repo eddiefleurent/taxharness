@@ -25,6 +25,8 @@ interface NyLocalDurationAssessment {
   yonkersHasExplicitAllocation: boolean;
   nycMissingMonths: boolean;
   yonkersMissingMonths: boolean;
+  nycNeedsShortStayIncome: boolean;
+  yonkersNeedsShortStayAllocation: boolean;
   maxMonths: number;
   maxCombinedMonths: number;
   warnings: EngineWarning[];
@@ -38,7 +40,15 @@ interface StateDurationLimit {
 }
 
 function validMonth(value: number | undefined): number | undefined {
-  return value !== undefined && Number.isSafeInteger(value) && value >= 1 && value <= 12 ? value : undefined;
+  return value !== undefined && Number.isSafeInteger(value) && value >= 0 && value <= 12 ? value : undefined;
+}
+
+function validNonNegativeCents(value: number | undefined): boolean {
+  return value !== undefined && Number.isSafeInteger(value) && value >= 0;
+}
+
+function validBps(value: number | undefined): boolean {
+  return value !== undefined && Number.isSafeInteger(value) && value >= 0 && value <= 10_000;
 }
 
 function validStateMonth(value: number | undefined): number | undefined {
@@ -166,31 +176,54 @@ export function assessNyLocalDuration(params: NyLocalDurationInput): NyLocalDura
   const stateLimit = resolveNyStateDurationLimit(params);
   const maxMonths = stateLimit?.singleMax ?? 12;
   const maxCombinedMonths = stateLimit?.combinedMax ?? 12;
+  const nycHasExplicitIncome = validNonNegativeCents(local?.nycPartYearTaxableIncomeCents);
   const yonkersHasExplicitAllocation =
-    local?.yonkersIncomePercentageBps !== undefined || local?.yonkersPartYearNetStateTaxCents !== undefined;
+    validBps(local?.yonkersIncomePercentageBps) || validNonNegativeCents(local?.yonkersPartYearNetStateTaxCents);
   const nycMonths = nycPartYear ? validMonth(local?.nycMonthsResident) : undefined;
   const yonkersMonths = yonkersPartYear ? validMonth(local?.yonkersMonthsResident) : undefined;
   const nycMissingMonths = nycPartYear && nycMonths === undefined;
   const yonkersMissingMonths = yonkersPartYear && yonkersMonths === undefined && !yonkersHasExplicitAllocation;
+  const nycNeedsShortStayIncome = nycPartYear && nycMonths === 0 && !nycHasExplicitIncome;
+  const yonkersNeedsShortStayAllocation = yonkersPartYear && yonkersMonths === 0 && !yonkersHasExplicitAllocation;
   const warnings: EngineWarning[] = [];
 
   if (nycMissingMonths && yonkersMissingMonths) {
     warnings.push({
       code: "NY_PART_YEAR_LOCAL_MONTHS_REQUIRED",
       message:
-        "Part-year New York City and Yonkers residency require residency months (or explicit Form IT-360.1 Part 5 Yonkers allocation). Without them, each city defaults to 12 months. Enter nyLocalResidency.nycMonthsResident and nyLocalResidency.yonkersMonthsResident.",
+        "Part-year New York City and Yonkers residency require residency months (0–12, or explicit Form IT-360.1 Part 5 Yonkers allocation). Without them, each city defaults to 12 months. Enter nyLocalResidency.nycMonthsResident and nyLocalResidency.yonkersMonthsResident.",
     });
   } else if (nycMissingMonths) {
     warnings.push({
       code: "NY_PART_YEAR_LOCAL_MONTHS_REQUIRED",
       message:
-        "Part-year New York City residency requires the number of months lived in New York City (1–12). Without it, New York City tax and credits default to 12 months. Enter nyLocalResidency.nycMonthsResident.",
+        "Part-year New York City residency requires the number of full months lived in New York City (0–12 under Form IT-360.1). Without it, New York City tax and credits default to 12 months. Enter nyLocalResidency.nycMonthsResident.",
     });
   } else if (yonkersMissingMonths) {
     warnings.push({
       code: "NY_PART_YEAR_LOCAL_MONTHS_REQUIRED",
       message:
-        "Part-year Yonkers residency requires the number of months lived in Yonkers (1–12) or an explicit Form IT-360.1 Part 5 allocation (yonkersIncomePercentageBps or yonkersPartYearNetStateTaxCents). Without one, Yonkers tax defaults to 12 months.",
+        "Part-year Yonkers residency requires the number of full months lived in Yonkers (0–12) or an explicit Form IT-360.1 Part 5 allocation (yonkersIncomePercentageBps or yonkersPartYearNetStateTaxCents). Without one, Yonkers tax defaults to 12 months.",
+    });
+  }
+
+  if (nycNeedsShortStayIncome && yonkersNeedsShortStayAllocation) {
+    warnings.push({
+      code: "NY_PART_YEAR_LOCAL_INCOME_REQUIRED",
+      message:
+        "Part-year New York City and Yonkers residencies of 0 full months (one-half month or less under Form IT-360.1) require explicit New York City resident-period taxable income (nyLocalResidency.nycPartYearTaxableIncomeCents, Form IT-360.1 line 47) and an explicit Form IT-360.1 Part 5 Yonkers allocation (yonkersIncomePercentageBps or yonkersPartYearNetStateTaxCents) so local income is not dropped to $0.",
+    });
+  } else if (nycNeedsShortStayIncome) {
+    warnings.push({
+      code: "NY_PART_YEAR_LOCAL_INCOME_REQUIRED",
+      message:
+        "Part-year New York City residency of 0 full months (one-half month or less under Form IT-360.1) requires explicit New York City resident-period taxable income (Form IT-360.1 line 47) so local income is not dropped to $0. Enter nyLocalResidency.nycPartYearTaxableIncomeCents (or 0 if none).",
+    });
+  } else if (yonkersNeedsShortStayAllocation) {
+    warnings.push({
+      code: "NY_PART_YEAR_LOCAL_INCOME_REQUIRED",
+      message:
+        "Part-year Yonkers residency of 0 full months (one-half month or less under Form IT-360.1) requires an explicit Form IT-360.1 Part 5 allocation (yonkersIncomePercentageBps or yonkersPartYearNetStateTaxCents) so local tax is not dropped to $0.",
     });
   }
 
@@ -225,6 +258,8 @@ export function assessNyLocalDuration(params: NyLocalDurationInput): NyLocalDura
     yonkersHasExplicitAllocation,
     nycMissingMonths,
     yonkersMissingMonths,
+    nycNeedsShortStayIncome,
+    yonkersNeedsShortStayAllocation,
     maxMonths,
     maxCombinedMonths,
     warnings,
