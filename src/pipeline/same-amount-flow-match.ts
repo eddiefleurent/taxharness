@@ -6,6 +6,10 @@ interface FlowMatchEntry {
 
 type AccountCategory = "null" | "tokenized" | "plain";
 
+export interface FlowWork {
+  edgeInspections: number;
+}
+
 interface FlowEdge {
   readonly to: number;
   readonly rev: number;
@@ -62,6 +66,7 @@ function dinicAugment(
   owner: Int32Array,
   tag: number,
   nodes: readonly number[] | null,
+  work?: FlowWork,
 ): void {
   const bfs = (): boolean => {
     if (nodes) {
@@ -77,7 +82,9 @@ function dinicAugment(
     while (head < tail) {
       const u = queue[head++] ?? 0;
       const next = (level[u] ?? 0) + 1;
-      for (const e of adj[u] ?? []) {
+      const edges = adj[u] ?? [];
+      if (work) work.edgeInspections += edges.length;
+      for (const e of edges) {
         if (e.cap - e.flow > 0 && owner[e.to] === tag && level[e.to] === -1) {
           level[e.to] = next;
           queue[tail++] = e.to;
@@ -91,18 +98,21 @@ function dinicAugment(
     const edges = adj[u];
     if (!edges) return 0;
     const next = (level[u] ?? 0) + 1;
-    for (let i = iter[u] ?? 0; i < edges.length; i++) {
+    const start = iter[u] ?? 0;
+    for (let i = start; i < edges.length; i++) {
       iter[u] = i;
       const e = edges[i];
       if (!e || owner[e.to] !== tag || level[e.to] !== next || e.cap - e.flow <= 0) continue;
       const tr = dfs(e.to, Math.min(pushed, e.cap - e.flow));
       if (tr > 0) {
+        if (work) work.edgeInspections += i - start + 1;
         e.flow += tr;
         const rev = adj[e.to]?.[e.rev];
         if (rev) rev.flow -= tr;
         return tr;
       }
     }
+    if (work) work.edgeInspections += edges.length - start;
     iter[u] = edges.length;
     return 0;
   };
@@ -178,6 +188,7 @@ function wireKindChain(
 export function matchSameAmountSignature<T extends FlowMatchEntry>(
   originals: readonly T[],
   corrections: readonly T[],
+  work?: FlowWork,
 ): { supersededOriginals: T[]; pairedCorrections: T[] } {
   if (originals.length === 0 || corrections.length === 0) return { supersededOriginals: [], pairedCorrections: [] };
   const adj: FlowEdge[][] = [];
@@ -286,7 +297,7 @@ export function matchSameAmountSignature<T extends FlowMatchEntry>(
     for (let i = 0; i < activeNodes.length; i++) owner[activeNodes[i] ?? 0] = tag;
     owner[superS] = tag;
     owner[superT] = tag;
-    dinicAugment(adj, superS, superT, level, queue, iter, owner, tag, activeNodes);
+    dinicAugment(adj, superS, superT, level, queue, iter, owner, tag, activeNodes, work);
     for (const { run, edge } of leftAdded) {
       if (edge.flow > 0) {
         run.edge.flow += edge.flow;
@@ -342,7 +353,7 @@ export function matchSameAmountSignature<T extends FlowMatchEntry>(
     owner.fill(tag, 0, baseNodeCount);
     owner[superS] = -1;
     owner[superT] = -1;
-    dinicAugment(adj, source, sink, level, queue, iter, owner, tag, null);
+    dinicAugment(adj, source, sink, level, queue, iter, owner, tag, null, work);
     const trimmed = trimContendingRuns(tierEdges);
     if (trimmed.length >= 2) {
       if (!internalNodes) {
