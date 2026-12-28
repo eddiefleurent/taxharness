@@ -244,6 +244,105 @@ describe("MT statutory rules", () => {
     expect(lowGain.state.totalTaxCents).toBeGreaterThan(noGain.state.totalTaxCents);
     expect(lowGain.state.totalTaxCents - noGain.state.totalTaxCents).toBeLessThan(d(900));
   });
+
+  it("computes 2022-2023 Schedule III itemized deductions, uncapped property taxes, and federal tax caps", () => {
+    const mtSevenBracketOracle = (taxYear: 2022 | 2023, taxableCents: number): number => {
+      const edges =
+        taxYear === 2022
+          ? [330_000, 580_000, 890_000, 1_200_000, 1_540_000, 1_980_000]
+          : [360_000, 630_000, 970_000, 1_300_000, 1_680_000, 2_160_000];
+      const rates = [10_000n, 20_000n, 30_000n, 40_000n, 50_000n, 60_000n, 67_500n];
+      let prev = 0;
+      let totalMillionths = 0n;
+      for (let i = 0; i < rates.length; i += 1) {
+        const cap = edges[i] ?? Number.POSITIVE_INFINITY;
+        const slice = Math.max(0, Math.min(taxableCents, cap) - prev);
+        totalMillionths += BigInt(slice) * (rates[i] ?? 0n);
+        if (taxableCents <= cap) break;
+        prev = cap;
+      }
+      return Number((totalMillionths + 500_000n) / 1_000_000n);
+    };
+    const exemptionPerFiler: Record<2022 | 2023, number> = { 2022: d(2_710), 2023: d(2_960) };
+    for (const taxYear of [2022, 2023] as const) {
+      for (const filingStatus of ["single", "mfj"] as const) {
+        runProperty({
+          name: `MT ${taxYear} ${filingStatus} Schedule III`,
+          runs: 12,
+          baseSeed: 0x4d54_0000 + taxYear * 17 + filingStatus.charCodeAt(0),
+          generate: (rng) => ({
+            wagesCents: rng.cents(90_000, 220_000, false),
+            mortgageCents: rng.cents(8_000, 22_000, false),
+            realEstateCents: rng.cents(11_000, 18_000, false),
+            stateTaxCents: rng.cents(4_000, 14_000, false),
+            charityCents: rng.cents(1_000, 6_000, false),
+          }),
+          check: ({ wagesCents, mortgageCents, realEstateCents, stateTaxCents, charityCents }) => {
+            const result = calculateReturn(
+              draft("MT", taxYear, {
+                filingStatus,
+                w2s: [w2("p", "primary", wagesCents)],
+                scheduleA: scheduleA({
+                  stateAndLocalTaxesCents: stateTaxCents,
+                  mortgageInterestCents: mortgageCents,
+                  realEstateTaxesCents: realEstateCents,
+                  charitableCashCents: charityCents,
+                }),
+              }),
+            );
+            const fedCapCents = filingStatus === "mfj" ? d(10_000) : d(5_000);
+            const fedTaxDedCents = Math.min(fedCapCents, Math.max(0, result.federal.incomeTaxCents));
+            const expectedItemizedCents = mortgageCents + realEstateCents + charityCents + fedTaxDedCents;
+            const expectedExemptionCents = (filingStatus === "mfj" ? 2 : 1) * exemptionPerFiler[taxYear];
+            const expectedTaxableCents = Math.max(0, wagesCents - expectedItemizedCents - expectedExemptionCents);
+            const sdLine = result.state.lines.find((row) => row.line === "SD");
+            expect(sdLine?.amountCents).toBe(expectedItemizedCents);
+            expect(sdLine?.label).toContain("Montana itemized deductions");
+            expect(result.state.taxableIncomeCents).toBe(expectedTaxableCents);
+            expect(result.state.totalTaxCents).toBe(mtSevenBracketOracle(taxYear, expectedTaxableCents));
+          },
+        });
+      }
+    }
+  });
+
+  it("allows 2022-2023 Montana itemizing for federal standard-deduction filers, caps QSS and HoH at $5,000, and enforces MFS itemizing", () => {
+    for (const taxYear of [2022, 2023] as const) {
+      const fedStd = calculateReturn(
+        draft("MT", taxYear, {
+          w2s: [w2("p", "primary", d(60_000))],
+          scheduleA: scheduleA({ mortgageInterestCents: d(6_000), realEstateTaxesCents: d(3_000) }),
+        }),
+      );
+      expect(fedStd.federal.deductionUsed).toBe("standard");
+      const fedStdCap = Math.min(d(5_000), fedStd.federal.incomeTaxCents);
+      expect(lineOf(fedStd, "SD")).toBe(d(9_000) + fedStdCap);
+      const qss = calculateReturn(
+        draft("MT", taxYear, {
+          filingStatus: "mfj",
+          qualifyingSurvivingSpouse: true,
+          w2s: [w2("p", "primary", d(150_000))],
+          scheduleA: scheduleA({ mortgageInterestCents: d(15_000) }),
+        }),
+      );
+      expect(lineOf(qss, "SD")).toBe(d(20_000));
+      const hoh = calculateReturn(
+        draft("MT", taxYear, {
+          filingStatus: "hoh",
+          w2s: [w2("p", "primary", d(150_000))],
+          scheduleA: scheduleA({ mortgageInterestCents: d(15_000) }),
+        }),
+      );
+      expect(lineOf(hoh, "SD")).toBe(d(20_000));
+      const mfsForced = calculateReturn(
+        draft("MT", taxYear, { filingStatus: "mfs", spouseItemizes: true, w2s: [w2("p", "primary", d(25_000))] }),
+      );
+      const mfsLine = mfsForced.state.lines.find((row) => row.line === "SD");
+      expect(mfsLine?.label).toBe("Montana itemized deductions (Married filing separately)");
+      expect(mfsLine?.amountCents).toBe(Math.min(d(5_000), mfsForced.federal.incomeTaxCents));
+      expect(mfsLine?.amountCents ?? 0).toBeLessThan(d(5_000));
+    }
+  });
 });
 
 describe("VT statutory rules", () => {
