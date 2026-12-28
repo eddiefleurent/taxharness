@@ -26,12 +26,16 @@ function textField(data: object, key: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+export function draftRecordParty(data: object, defaultParty = ""): string {
+  return PARTY_FIELDS.map((key) => textField(data, key)).find((value) => value !== "") ?? defaultParty;
+}
+
 export function draftRecordScope(
   data: object,
   meta: Pick<RecordLifecycleMeta, "account" | "recipient" | "ownerHint">,
   defaultParty = "",
 ): ScopeKey {
-  const party = normalizeLifecycleParty(PARTY_FIELDS.map((key) => textField(data, key)).find((value) => value !== "") ?? defaultParty);
+  const party = normalizeLifecycleParty(draftRecordParty(data, defaultParty));
   const owner = textField(data, "owner") || textField(data, "recipient");
   const form = isRecord(data) && data.source === "crypto" ? "crypto" : "";
   return {
@@ -65,15 +69,15 @@ export function hasCompatibleCorrectedScope(candidate: ScopeKey, incomingCorrect
   return incomingCorrectedScopes.some((incoming) => scopesCompatible(candidate, incoming));
 }
 
-export function collectSupersedingCorrectedLotScopes<T>(args: {
+export function collectSupersedingCorrectedLotScopes<T, P extends CapitalLotScopeInput = CapitalLotScopeInput>(args: {
   existingCountByKey: ReadonlyMap<string, number>;
   incoming: readonly T[];
   keyOf: (record: T, index: number) => string;
-  parsedOf: (record: T, index: number) => CapitalLotScopeInput | undefined;
+  parsedOf: (record: T, index: number) => P | undefined;
   isCorrected: (record: T, index: number) => boolean;
   isExcluded?: (record: T, index: number) => boolean;
   countOf?: (record: T, index: number) => number;
-  includeUnverified?: (parsed: CapitalLotScopeInput, record: T, index: number) => boolean;
+  includeUnverified?: (parsed: P, record: T, index: number) => boolean;
 }): ScopeKey[] {
   const incomingCountByKey = new Map<string, number>();
   for (let index = 0; index < args.incoming.length; index++) {

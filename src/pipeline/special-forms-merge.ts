@@ -14,7 +14,7 @@ import {
   type Native1099Ltc,
   unionRecords,
 } from "./special-forms-assembly.js";
-import { type RecordLifecycleMeta, type RecordLifecycles, reconcileStatementLifecycle } from "./statement-lifecycle.js";
+import { type RecordLifecycleMeta, type RecordLifecycles, reconcileKind } from "./statement-lifecycle.js";
 
 type AcceleratedDeathBenefitsDraft = z.input<typeof AcceleratedDeathBenefitsInputSchema>;
 type Form982Draft = z.input<typeof Form982InputSchema>;
@@ -44,7 +44,6 @@ interface DraftSpecialFormMergeArgs<TDraft, TRecords> {
   onConflict?: (message: string) => void;
 }
 
-const EMPTY_RECONCILE = { w2s: [], form1099Ints: [], form1099Divs: [], capitalLots: [] };
 const normalizeAdb = (v: AcceleratedDeathBenefitsDraft | undefined) =>
   v ? AcceleratedDeathBenefitsInputSchema.safeParse(v).data : undefined;
 const normalizeForm982 = (v: Form982Draft | undefined) => (v ? Form982InputSchema.safeParse(v).data : undefined);
@@ -277,8 +276,8 @@ export function mergeDraftAcceleratedDeathBenefits(
     keyOf: form1099LtcKey,
     batchKeyOf: dedupe1099LtcKey,
     reconcile: (merged, lifecycles) => {
-      const res = reconcileStatementLifecycle({ ...EMPTY_RECONCILE, form1099Ltcs: merged }, lifecycles);
-      return { kept: res.form1099Ltcs, warnings: res.warnings };
+      const warnings: MergeWarningEntry[] = [];
+      return { kept: reconcileKind(merged, lifecycles, "Form 1099-LTC", (r) => r.payer, undefined, warnings, new Set()).kept, warnings };
     },
     assemble: (records) => {
       const res = assemble1099Ltcs(records);
@@ -317,8 +316,8 @@ export function mergeDraftForm982(
     keyOf: form1099CKey,
     batchKeyOf: dedupe1099CKey,
     reconcile: (merged, lifecycles) => {
-      const res = reconcileStatementLifecycle({ ...EMPTY_RECONCILE, form1099Cs: merged }, lifecycles);
-      return { kept: res.form1099Cs, warnings: res.warnings };
+      const warnings: MergeWarningEntry[] = [];
+      return { kept: reconcileKind(merged, lifecycles, "Form 1099-C", (r) => r.creditor, undefined, warnings, new Set()).kept, warnings };
     },
     assemble: (records) => {
       const res = assemble1099Cs(records);
@@ -343,47 +342,29 @@ export function mergeSpecialFormFields(
   warnings: MergeWarningEntry[],
   options?: AggregateMergeOptions,
 ): { added: number; skipped: number } {
-  const apply = <TValue, TRecord>(
-    outcome: SpecialFormMergeOutcome<TValue, TRecord>,
-    setValue: (value: TValue) => void,
-    setRecords: (records: TRecord[]) => void,
-  ) => {
-    warnings.push(...outcome.warnings);
-    if (outcome.applied && outcome.value) setValue(outcome.value);
-    if (outcome.applied && outcome.records !== undefined) setRecords(outcome.records);
-    return outcome;
-  };
-  const adb = apply(
-    mergeDraftAcceleratedDeathBenefits({
-      existing: base.acceleratedDeathBenefits,
-      existingRecords: base.form1099Ltcs,
-      incoming: incoming.acceleratedDeathBenefits,
-      incomingRecords: incoming.form1099Ltcs,
-      distinctFile: options?.distinctFile,
-      onConflict: (message) => warnings.push({ filename: "Form 1099-LTC", message }),
-    }),
-    (value) => {
-      target.acceleratedDeathBenefits = value;
-    },
-    (records) => {
-      target.form1099Ltcs = records;
-    },
-  );
-  const f982 = apply(
-    mergeDraftForm982({
-      existing: base.form982,
-      existingRecords: base.form1099Cs,
-      incoming: incoming.form982,
-      incomingRecords: incoming.form1099Cs,
-      distinctFile: options?.distinctFile,
-      onConflict: (message) => warnings.push({ filename: "Form 1099-C", message }),
-    }),
-    (value) => {
-      target.form982 = value;
-    },
-    (records) => {
-      target.form1099Cs = records;
-    },
-  );
+  const adb = mergeDraftAcceleratedDeathBenefits({
+    existing: base.acceleratedDeathBenefits,
+    existingRecords: base.form1099Ltcs,
+    incoming: incoming.acceleratedDeathBenefits,
+    incomingRecords: incoming.form1099Ltcs,
+    distinctFile: options?.distinctFile,
+    onConflict: (message) => warnings.push({ filename: "Form 1099-LTC", message }),
+  });
+  warnings.push(...adb.warnings);
+  if (adb.applied && adb.value) target.acceleratedDeathBenefits = adb.value;
+  if (adb.applied && adb.records !== undefined) target.form1099Ltcs = adb.records;
+
+  const f982 = mergeDraftForm982({
+    existing: base.form982,
+    existingRecords: base.form1099Cs,
+    incoming: incoming.form982,
+    incomingRecords: incoming.form1099Cs,
+    distinctFile: options?.distinctFile,
+    onConflict: (message) => warnings.push({ filename: "Form 1099-C", message }),
+  });
+  warnings.push(...f982.warnings);
+  if (f982.applied && f982.value) target.form982 = f982.value;
+  if (f982.applied && f982.records !== undefined) target.form1099Cs = f982.records;
+
   return { added: adb.added + f982.added, skipped: adb.skipped + f982.skipped };
 }

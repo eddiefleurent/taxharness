@@ -20,15 +20,10 @@ import {
 } from "../tax/core/schemas.js";
 import { Form1099QSchema } from "../tax/core/schemas-forms.js";
 import { ScheduleK1DetailSchema } from "../tax/core/schemas-k1.js";
-import { demotePriorCorrectedLifecycles } from "./corrected-supersession.js";
+import { demotePriorCorrectedLifecycles, draftRecordParty } from "./corrected-supersession.js";
 import { isTokenizedAccountId } from "./dedupe-lots.js";
 import { pairSameAmountCorrections } from "./draft-same-amount-match.js";
-import {
-  type LifecycleReconcileResult,
-  type RecordLifecycleMeta,
-  type RecordLifecycles,
-  reconcileStatementLifecycle,
-} from "./statement-lifecycle.js";
+import { type RecordLifecycleMeta, type RecordLifecycles, reconcileKind } from "./statement-lifecycle.js";
 import { normalizeLifecycleParty } from "./statement-scope.js";
 import type { IngestPipelineResult, PdfSource } from "./types.js";
 
@@ -62,7 +57,6 @@ interface CrossBatchReconcileResult<T> {
   warnings: IngestPipelineResult["importWarnings"];
 }
 
-const EMPTY_RECONCILE = { w2s: [], form1099Ints: [], form1099Divs: [], capitalLots: [] };
 const DEDUP_IGNORED_FIELDS = new Set(["id", "accountId", "accountLast4", "recipientName", "ownerHint", "corrected"]);
 
 const MASKED_TOKEN_PREFIX = /^\*+(?=[<[])/;
@@ -163,45 +157,25 @@ function lifecycleMetaFor(
   };
 }
 
-type KindReconcileOutput = { kept: readonly object[]; warnings: IngestPipelineResult["importWarnings"] };
-
-function isKindArray<T extends object>(records: readonly object[], schema: z.ZodType<T>): records is readonly T[] {
-  return records.every((record) => schema.safeParse(record).success);
-}
-
-function kindSpec<T extends object>(schema: z.ZodType<T>, key: keyof Omit<LifecycleReconcileResult, "supersededCount" | "warnings">) {
-  return {
-    schema,
-    run: (parsedRecords: readonly object[], lifecycles: RecordLifecycles): KindReconcileOutput => {
-      if (!isKindArray(parsedRecords, schema)) return { kept: parsedRecords, warnings: [] };
-      const result = reconcileStatementLifecycle({ ...EMPTY_RECONCILE, [key]: parsedRecords }, lifecycles);
-      return { kept: result[key] ?? [], warnings: result.warnings };
-    },
-  };
-}
-
-const KIND_SPECS: Record<
-  LifecycleDraftKind,
-  { schema: z.ZodType; run: (parsedRecords: readonly object[], lifecycles: RecordLifecycles) => KindReconcileOutput }
-> = {
-  w2s: kindSpec(W2Schema, "w2s"),
-  form1099Ints: kindSpec(Form1099IntSchema, "form1099Ints"),
-  form1099Divs: kindSpec(Form1099DivSchema, "form1099Divs"),
-  form1099Rs: kindSpec(Form1099RSchema, "form1099Rs"),
-  form1099Necs: kindSpec(Form1099NecSchema, "form1099Necs"),
-  form1099Miscs: kindSpec(Form1099MiscSchema, "form1099Miscs"),
-  capitalLots: kindSpec(CapitalLotSchema, "capitalLots"),
-  form1099Gs: kindSpec(Form1099GSchema, "form1099Gs"),
-  form1099Ks: kindSpec(Form1099KSchema, "form1099Ks"),
-  formW2Gs: kindSpec(FormW2GSchema, "formW2Gs"),
-  form1098Es: kindSpec(Form1098ESchema, "form1098Es"),
-  form1098s: kindSpec(Form1098Schema, "form1098s"),
-  form1095As: kindSpec(Form1095ASchema, "form1095As"),
-  form1099Qs: kindSpec(Form1099QSchema, "form1099Qs"),
-  form1099SAs: kindSpec(Form1099SaSchema, "form1099SAs"),
-  ssa1099s: kindSpec(FormSSA1099Schema, "ssa1099s"),
-  scheduleK1s: kindSpec(ScheduleK1DetailSchema, "scheduleK1Details"),
-  isoExercises: kindSpec(Form3921ExerciseSchema, "form3921s"),
+const KIND_SPECS: Record<LifecycleDraftKind, readonly [z.ZodType, string]> = {
+  w2s: [W2Schema, "Form W-2"],
+  form1099Ints: [Form1099IntSchema, "Form 1099-INT"],
+  form1099Divs: [Form1099DivSchema, "Form 1099-DIV"],
+  form1099Rs: [Form1099RSchema, "Form 1099-R"],
+  form1099Necs: [Form1099NecSchema, "Form 1099-NEC"],
+  form1099Miscs: [Form1099MiscSchema, "Form 1099-MISC"],
+  capitalLots: [CapitalLotSchema, "Form 1099-B"],
+  form1099Gs: [Form1099GSchema, "Form 1099-G"],
+  form1099Ks: [Form1099KSchema, "Form 1099-K"],
+  formW2Gs: [FormW2GSchema, "Form W-2G"],
+  form1098Es: [Form1098ESchema, "Form 1098-E"],
+  form1098s: [Form1098Schema, "Form 1098"],
+  form1095As: [Form1095ASchema, "Form 1095-A"],
+  form1099Qs: [Form1099QSchema, "Form 1099-Q"],
+  form1099SAs: [Form1099SaSchema, "Form 1099-SA"],
+  ssa1099s: [FormSSA1099Schema, "Form SSA-1099"],
+  scheduleK1s: [ScheduleK1DetailSchema, "Schedule K-1"],
+  isoExercises: [Form3921ExerciseSchema, "Form 3921"],
 };
 
 export function reconcileCrossBatchKind<T>(args: {
@@ -224,7 +198,7 @@ export function reconcileCrossBatchKind<T>(args: {
       warnings: [],
     };
   }
-  const { schema, run } = KIND_SPECS[kind];
+  const [schema, label] = KIND_SPECS[kind];
   const lifecycles: RecordLifecycles = new WeakMap();
   const parsedList: object[] = [];
   const parsedToIndex = new Map<object, number>();
@@ -243,26 +217,63 @@ export function reconcileCrossBatchKind<T>(args: {
     lifecycles.set(parsed.data, meta);
     entries.push({ data: parsed.data, batch, signature: dedupSignature(parsed.data), meta });
   });
+  const defaultParty = kind === "ssa1099s" ? "SSA" : "";
+  const partyFallback = defaultParty || (kind === "form1095As" ? "Marketplace" : "");
+  const eventDatesOf =
+    kind === "isoExercises"
+      ? (record: object) => ({ dateGranted: strProp(record, "dateGranted"), dateExercised: strProp(record, "dateExercised") })
+      : undefined;
   demotePriorCorrectedLifecycles(
     entries.filter((entry) => entry.batch === "existing"),
     entries.filter((entry) => entry.batch === "incoming"),
-    kind === "ssa1099s" ? "SSA" : kind === "form1095As" ? "Marketplace" : "",
-    kind === "isoExercises"
-      ? (record) => ({ dateGranted: strProp(record, "dateGranted"), dateExercised: strProp(record, "dateExercised") })
-      : undefined,
+    partyFallback,
+    eventDatesOf,
   );
   const paired =
     kind === "form1098s" || kind === "scheduleK1s" || kind === "form1095As"
       ? new Set<object>()
-      : pairSameAmountCorrections(entries, kind === "ssa1099s" ? "SSA" : "");
-  const pairedResult = run(
-    parsedList.filter((record) => paired.has(record)),
-    lifecycles,
-  );
-  const openResult = run(
-    parsedList.filter((record) => !paired.has(record)),
-    lifecycles,
-  );
+      : pairSameAmountCorrections(entries, defaultParty);
+  const ownerOf = (record: object) =>
+    isRecord(record) && typeof record.owner === "string"
+      ? record.owner
+      : isRecord(record) && typeof record.recipient === "string"
+        ? record.recipient
+        : undefined;
+  const partyOf = (record: object) => draftRecordParty(record, partyFallback);
+  const run = (parsedRecords: readonly object[]): { kept: readonly object[]; warnings: IngestPipelineResult["importWarnings"] } => {
+    if (!parsedRecords.every((record) => schema.safeParse(record).success)) return { kept: parsedRecords, warnings: [] };
+    const outWarnings: IngestPipelineResult["importWarnings"] = [];
+    const warnedPages = new Set<string>();
+    if (kind === "capitalLots") {
+      const keptLots = new Set([
+        ...reconcileKind(
+          parsedRecords.filter((r) => !(isRecord(r) && r.source === "crypto")),
+          lifecycles,
+          "Form 1099-B",
+          partyOf,
+          ownerOf,
+          outWarnings,
+          warnedPages,
+        ).kept,
+        ...reconcileKind(
+          parsedRecords.filter((r) => isRecord(r) && r.source === "crypto"),
+          lifecycles,
+          "Form 1099-DA",
+          partyOf,
+          ownerOf,
+          outWarnings,
+          warnedPages,
+        ).kept,
+      ]);
+      return { kept: parsedRecords.filter((r) => keptLots.has(r)), warnings: outWarnings };
+    }
+    return {
+      kept: reconcileKind(parsedRecords, lifecycles, label, partyOf, ownerOf, outWarnings, warnedPages, eventDatesOf).kept,
+      warnings: outWarnings,
+    };
+  };
+  const pairedResult = run(parsedList.filter((record) => paired.has(record)));
+  const openResult = run(parsedList.filter((record) => !paired.has(record)));
   const reconciled = { kept: [...pairedResult.kept, ...openResult.kept], warnings: [...pairedResult.warnings, ...openResult.warnings] };
   const keptIndices = new Set<number>(unparsedIndices);
   for (const keptObj of reconciled.kept) {

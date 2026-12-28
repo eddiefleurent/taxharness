@@ -14,7 +14,7 @@ import {
 } from "./corrected-supersession.js";
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "./dedupe-lots.js";
 import { accountsConflict, canonicalBrokerKey } from "./dedupe-payer-index.js";
-import { isCorrectedDraftRecord, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
+import { isCorrectedDraftRecord } from "./draft-lifecycle-merge.js";
 import type { MergeWarningEntry } from "./iso-merge.js";
 import { carryDroppedLotWithholding, LOT_WITHHOLDING_CONFLICT_MESSAGE } from "./lot-withholding-merge.js";
 import type { PageAuditRecord, PdfSource } from "./types.js";
@@ -55,15 +55,7 @@ function lotKeyFromParsed(record: unknown, parsed: CapitalLot | undefined): stri
   return isCorrectedDraftRecord(record) ? JSON.stringify([base, "corrected"]) : base;
 }
 
-const capitalLotKeyOf = withCorrectedDedupKey((record: unknown): string => {
-  const parsed = parseLot(record);
-  if (!parsed) return JSON.stringify(["unparsed", record]);
-  try {
-    return structuredLotKey(parsed);
-  } catch {
-    return JSON.stringify(["unkeyed", record]);
-  }
-});
+const capitalLotKeyOf = (record: unknown): string => lotKeyFromParsed(record, parseLot(record));
 
 function remappedUploadIndex(
   source: PdfSource,
@@ -174,20 +166,25 @@ function mergeCapitalLots(
   });
 
   const survivingExistingCount = records.length;
+  const incomingEntries = incoming.map((rawRecord, index) => {
+    const upgraded = existingPdfVsIncoming.updatedStructured.get(index);
+    const record = upgraded ?? rawRecord;
+    const parsed = upgraded ?? incomingParsed[index];
+    return {
+      record,
+      parsed,
+      key: lotKeyFromParsed(record, parsed),
+      excluded: Boolean(incomingIsReplay[index] || incomingPdfVsExisting.droppedPdfIndices.has(index)),
+    };
+  });
   const supersedingCorrectedScopes = collectSupersedingCorrectedLotScopes({
     existingCountByKey: duplicateAvailable,
-    incoming,
-    keyOf: (rawRecord, index) => {
-      const upgraded = existingPdfVsIncoming.updatedStructured.get(index);
-      return lotKeyFromParsed(upgraded ?? rawRecord, upgraded ?? incomingParsed[index]);
-    },
-    parsedOf: (_rawRecord, index) => existingPdfVsIncoming.updatedStructured.get(index) ?? incomingParsed[index],
-    isCorrected: (rawRecord, index) => isCorrectedDraftRecord(existingPdfVsIncoming.updatedStructured.get(index) ?? rawRecord),
-    isExcluded: (_rawRecord, index) => Boolean(incomingIsReplay[index] || incomingPdfVsExisting.droppedPdfIndices.has(index)),
-    includeUnverified: (_parsed, _rawRecord, index) => {
-      const lot = existingPdfVsIncoming.updatedStructured.get(index) ?? incomingParsed[index];
-      return lot !== undefined && !hasVerifiedLotIdentity(lot);
-    },
+    incoming: incomingEntries,
+    keyOf: (entry) => entry.key,
+    parsedOf: (entry) => entry.parsed,
+    isCorrected: (entry) => isCorrectedDraftRecord(entry.record),
+    isExcluded: (entry) => entry.excluded,
+    includeUnverified: (lot) => !hasVerifiedLotIdentity(lot),
   });
   const taken = new Set(records.flatMap((record) => lotIdOf(record) ?? []));
   let skipped = 0;
@@ -200,12 +197,8 @@ function mergeCapitalLots(
   const skippedKeyOverrides = new WeakMap<object, string>();
   let warningFilename: string | undefined;
 
-  incoming.forEach((rawRecord, index) => {
+  incomingEntries.forEach(({ record, parsed, key }, index) => {
     if (incomingPdfVsExisting.droppedPdfIndices.has(index)) return;
-    const upgraded = existingPdfVsIncoming.updatedStructured.get(index);
-    const record = upgraded ?? rawRecord;
-    const parsed = upgraded ?? incomingParsed[index];
-    const key = lotKeyFromParsed(record, parsed);
     const source = options.incomingSources?.[index];
 
     if (incomingIsReplay[index]) {
