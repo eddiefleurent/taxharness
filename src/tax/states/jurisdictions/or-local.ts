@@ -38,7 +38,7 @@ export interface OrLocalTaxResult {
 }
 
 export function calculateOrLocalTax(input: TaxReturnInput, taxableIncomeCents: number, math?: LineMath): OrLocalTaxResult {
-  const specified = input.orLocalResidency !== undefined;
+  const specified = input.orLocalResidency?.metroShsResident !== undefined && input.orLocalResidency?.multnomahPfaResident !== undefined;
   const { lowerCents, upperCents } = orLocalThresholdsCents(input);
   const overLowerCents = Math.max(0, sumSafeCents([taxableIncomeCents, -lowerCents]));
   const overUpperCents = Math.max(0, sumSafeCents([taxableIncomeCents, -upperCents]));
