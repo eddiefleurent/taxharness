@@ -111,6 +111,7 @@ function parseWorkflow(path: string): Workflow {
 const workflow = parseWorkflow(CI_WORKFLOW);
 const nightlyWorkflow = parseWorkflow(NIGHTLY_WORKFLOW);
 
+const PR_ONLY_JOBS = ["pr-check", "pr-mutation-oracles", "pr-mutation"] as const;
 const PUSH_ONLY_JOBS = [
   "build",
   "static-checks",
@@ -121,11 +122,12 @@ const PUSH_ONLY_JOBS = [
   "mcp-contracts",
   "formal-verify",
   "last-passed",
+  "formal-mutation-oracles",
   "formal-mutation",
 ] as const;
 
 const EVERY_EVENT_JOB = "formal-mutation-summary";
-const VERIFIED_JOBS = ["pr-check", ...PUSH_ONLY_JOBS, EVERY_EVENT_JOB] as const;
+const VERIFIED_JOBS = [...PR_ONLY_JOBS, ...PUSH_ONLY_JOBS, EVERY_EVENT_JOB] as const;
 
 const SHA_PINNED_USES = /^[^@]+@[0-9a-f]{40}$/;
 
@@ -190,12 +192,14 @@ describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", ()
     }
   });
 
-  it("runs exactly one pull_request job, pr-check, on ubuntu-latest", () => {
+  it("runs pull_request jobs (pr-check, pr-mutation-oracles, pr-mutation) on ubuntu-latest", () => {
     const prOnlyJobs = Object.entries(workflow.jobs)
       .filter(([, job]) => job.if === "github.event_name == 'pull_request'")
       .map(([jobId]) => jobId);
-    expect(prOnlyJobs).toEqual(["pr-check"]);
-    expect(workflow.jobs["pr-check"]?.["runs-on"]).toBe("ubuntu-latest");
+    expect(prOnlyJobs).toEqual([...PR_ONLY_JOBS]);
+    for (const jobId of PR_ONLY_JOBS) {
+      expect(workflow.jobs[jobId]?.["runs-on"]).toBe("ubuntu-latest");
+    }
     for (const jobId of PUSH_ONLY_JOBS) {
       expect(workflow.jobs[jobId]?.if, `${jobId} must be skipped on pull_request`).toBe("github.event_name != 'pull_request'");
     }
@@ -261,7 +265,8 @@ describe("verify aggregator behavior: PR accepts only pr-check, full-suite event
     const script = stepRun("verify", "Verify all required checks succeeded");
     const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, EVENT_NAME: eventName };
     for (const jobId of VERIFIED_JOBS) {
-      const runs = jobId === EVERY_EVENT_JOB || (eventName === "pull_request") === (jobId === "pr-check");
+      const isPrJob = (PR_ONLY_JOBS as readonly string[]).includes(jobId);
+      const runs = jobId === EVERY_EVENT_JOB || (eventName === "pull_request") === isPrJob;
       const expected = runs ? "success" : "skipped";
       env[envVarFor(jobId)] = expected;
     }

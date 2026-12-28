@@ -298,6 +298,8 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     const verify = ci.verify!;
     expect(needsList(verify)).toEqual([
       "pr-check",
+      "pr-mutation-oracles",
+      "pr-mutation",
       "build",
       "static-checks",
       "unit-and-acroform",
@@ -307,6 +309,7 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
       "mcp-contracts",
       "formal-verify",
       "last-passed",
+      "formal-mutation-oracles",
       "formal-mutation",
       "formal-mutation-summary",
     ]);
@@ -446,9 +449,11 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(checkout?.with?.["fetch-depth"]).toBe(0);
     const mutationStep = mutationSteps.find((step) => step.run?.includes(FIDELITY));
     expect(mutationStep?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
-    expect(needsList(ci["formal-mutation"]!)).toEqual(["last-passed"]);
+    expect(needsList(ci["formal-mutation"]!)).toEqual(["last-passed", "formal-mutation-oracles"]);
+    expect(needsList(ci["formal-mutation-oracles"]!)).toEqual(["last-passed"]);
     expect(mutationStep?.env?.LAST_PASSED_SHA).toBe("$" + "{{ needs.last-passed.outputs.sha }}");
     expect(mutationStep?.env?.TAXHARNESS_MAIN_JUDGE).toBe("$" + "{{ github.workspace }}");
+    expect(mutationStep?.env?.TAXHARNESS_ORACLE_CAPTURE_DIR).toContain("mutation-oracles");
     expect(ci["formal-mutation"]?.if).toBe("github.event_name != 'pull_request'");
     expect(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8").split("TAXHARNESS_MAIN_JUDGE")).toHaveLength(2);
     const mutationRuns = jobRuns(ci, "formal-mutation");
@@ -470,7 +475,7 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
   });
 
   it.each([
-    [".github/workflows/ci.yml", 2, ["pr-check", "formal-mutation"]],
+    [".github/workflows/ci.yml", 2, ["pr-mutation", "formal-mutation"]],
     [".github/workflows/formal-nightly.yml", 1, ["formal-mutation"]],
   ])("replays every mutant shard exactly once in %s", (file, invocations, summaryNeeds) => {
     const job = workflowJobs(file)["formal-mutation"];
@@ -511,8 +516,10 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
       expect(index, script).toBeGreaterThan(proofIndex);
       expect(steps[index]?.if).toBe("$" + "{{ !cancelled() }}");
     }
-    expect(needsList(nightly["formal-mutation"]!)).toEqual([]);
+    expect(needsList(nightly["formal-mutation"]!)).toEqual(["formal-reference"]);
+    expect(nightly["formal-mutation"]?.if).toBe("$" + "{{ !cancelled() }}");
     expect(jobRuns(nightly, "formal-mutation")).not.toContain("--changed-from");
+    expect(jobRuns(nightly, "formal-mutation")).toContain('--oracle-dir "$RUNNER_TEMP/mutation-oracles"');
     for (const jobId of ["formal-reference", "formal-mutation"]) {
       expect(nightly[jobId]?.env?.TAXHARNESS_FORMAL_NOCACHE).toBe("1");
       expect(nightly[jobId]?.env).not.toHaveProperty("TAXHARNESS_FORMAL_REFERENCE");

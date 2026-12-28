@@ -6,7 +6,9 @@ import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { z } from "zod";
 import { aggregateShardSummaries } from "../../formal/mutation/aggregate-shard-summaries.js";
+import { validateOracleCaptureDir } from "../../formal/mutation/certify-oracles.ts";
 import { AST_CHECK_KILL_CEILINGS } from "../../formal/mutation/manifest-allowlist.js";
+import { CERTIFIED_SIDECAR_RUNNERS, resolveOracleCapturePaths } from "../../formal/mutation/oracles.ts";
 import type { MutationShardSummary } from "../../formal/mutation/report.js";
 import { runProperty } from "../helpers/property-harness.js";
 
@@ -22,7 +24,7 @@ const stepSchema = z.object({
 });
 const jobSchema = z.object({ if: z.string().optional(), needs: z.array(z.string()).optional(), steps: z.array(stepSchema) });
 const workflow = z
-  .object({ jobs: z.object({ "pr-check": jobSchema, "formal-mutation": jobSchema, "formal-mutation-summary": jobSchema }) })
+  .object({ jobs: z.object({ "pr-mutation": jobSchema, "formal-mutation": jobSchema, "formal-mutation-summary": jobSchema }) })
   .parse(parse(readFileSync(".github/workflows/ci.yml", "utf8")));
 
 const directories: string[] = [];
@@ -37,8 +39,8 @@ function tempDir(): string {
 }
 
 function prStep(name: string) {
-  const step = workflow.jobs["pr-check"].steps.find((candidate) => candidate.name === name);
-  if (step === undefined) throw new Error(`missing pr-check step ${name}`);
+  const step = workflow.jobs["pr-mutation"].steps.find((candidate) => candidate.name === name);
+  if (step === undefined) throw new Error(`missing pr-mutation step ${name}`);
   return step;
 }
 
@@ -158,17 +160,84 @@ describe("pull_request mutation lanes enforce whole-module kill ceilings", () =>
 
   it("runs the same aggregation job after either mutation path and downloads what both upload", () => {
     const summary = workflow.jobs["formal-mutation-summary"];
-    expect(summary.needs).toEqual(["pr-check", "formal-mutation"]);
+    expect(summary.needs).toEqual(["pr-mutation", "formal-mutation"]);
     expect(summary.if).toBe(
-      "$" + "{{ !cancelled() && (needs.pr-check.result == 'success' || needs.formal-mutation.result == 'success') }}",
+      "$" + "{{ !cancelled() && (needs.pr-mutation.result == 'success' || needs.formal-mutation.result == 'success') }}",
     );
     const download = summary.steps.find((step) => step.uses?.startsWith("actions/download-artifact@"));
     expect(download?.with?.pattern).toBe("mutation-summary-*");
-    expect(prStep("Upload mutation shard summary").if).toContain("startsWith(matrix.lane, 'mutation:')");
-    for (const job of [workflow.jobs["pr-check"], workflow.jobs["formal-mutation"]]) {
+    expect(prStep("Upload mutation shard summary").if).toBe("$" + "{{ !cancelled() }}");
+    for (const job of [workflow.jobs["pr-mutation"], workflow.jobs["formal-mutation"]]) {
       const upload = job.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
       expect(String(upload?.with?.name)).toMatch(/^mutation-summary-/);
       expect(upload?.with?.overwrite).toBe(true);
     }
+  });
+
+  it("validates complete 4-file oracle capture directories and rejects missing, corrupt, or invalid captures", () => {
+    const writeValid = (dir: string) => {
+      const paths = resolveOracleCapturePaths(dir);
+      writeFileSync(paths.replayPath, JSON.stringify({ payload: { qdcg: [{ id: 1 }] }, certified: { qdcg: [{ tax: 100 }] } }));
+      for (const spec of CERTIFIED_SIDECAR_RUNNERS) {
+        const filePath = paths.sidecarPaths[spec.id];
+        if (filePath !== undefined) writeFileSync(filePath, JSON.stringify([{ runner: spec.id }]));
+      }
+    };
+    const validDir = tempDir();
+    writeValid(validDir);
+    expect(validateOracleCaptureDir(validDir).certified.qdcg).toEqual([{ tax: 100 }]);
+    const cliOk = spawnSync("bun", ["formal/mutation/certify-oracles.ts", "--validate-only", "--out-dir", validDir], { encoding: "utf8" });
+    expect(cliOk.status, `${cliOk.stdout}${cliOk.stderr}`).toBe(0);
+    expect(cliOk.stdout).toContain("RESULT ok");
+    const missingArg = spawnSync("bun", ["formal/mutation/certify-oracles.ts", "--validate-only"], { encoding: "utf8" });
+    expect(missingArg.status).toBe(2);
+
+    const fileNames = ["replay-oracle.json", ...CERTIFIED_SIDECAR_RUNNERS.map((spec) => spec.captureFile)];
+    runProperty({
+      name: "any missing or corrupt oracle capture file fails validation closed",
+      runs: 24,
+      baseSeed: 0x04ac_1e55,
+      generate: (rng) => ({ targetFile: rng.pick(fileNames), mode: rng.pick(["missing", "corrupt", "wrong-shape"] as const) }),
+      check: ({ targetFile, mode }) => {
+        const dir = tempDir();
+        writeValid(dir);
+        const fullPath = join(dir, targetFile);
+        if (mode === "missing") rmSync(fullPath);
+        else if (mode === "corrupt") writeFileSync(fullPath, "{invalid-json");
+        else writeFileSync(fullPath, JSON.stringify({ wrong: true }));
+        expect(() => validateOracleCaptureDir(dir)).toThrow(/invalid or incomplete oracle captures/);
+      },
+    });
+  });
+
+  it("uploads 1-day mutation-oracles artifacts in CI and nightly prep jobs and wires all four nightly captures", () => {
+    type Step = { uses?: string; env?: Record<string, string>; with?: Record<string, unknown>; run?: string };
+    type Job = { env?: Record<string, string>; steps?: Step[] };
+    const ci = parse(readFileSync(".github/workflows/ci.yml", "utf8")) as { jobs: Record<string, Job> };
+    const nightly = parse(readFileSync(".github/workflows/formal-nightly.yml", "utf8")) as { jobs: Record<string, Job> };
+    for (const [label, job] of [
+      ["ci.yml/pr-mutation-oracles", ci.jobs["pr-mutation-oracles"]],
+      ["ci.yml/formal-mutation-oracles", ci.jobs["formal-mutation-oracles"]],
+      ["formal-nightly.yml/formal-reference", nightly.jobs["formal-reference"]],
+    ] as const) {
+      expect(job?.env?.TAXHARNESS_Z3_RETRY_TIMEOUT_MS, label).toBe("0");
+      const upload = (job?.steps ?? []).find(
+        (step) => step.uses?.startsWith("actions/upload-artifact@") && step.with?.name === "mutation-oracles",
+      );
+      expect(upload, `${label} missing mutation-oracles upload`).not.toBeUndefined();
+      expect(upload?.with?.["retention-days"], label).toBe(1);
+    }
+    const z3Step = (nightly.jobs["formal-reference"]?.steps ?? []).find((step) => step.run === "make verify-formal-z3");
+    expect(z3Step?.env).toEqual({
+      TAXHARNESS_BUN_SYNC_CAPTURE: "$" + "{{ runner.temp }}/mutation-oracles/replay-oracle.json",
+      TAXHARNESS_GAPS_SWEEP_CAPTURE: "$" + "{{ runner.temp }}/mutation-oracles/gap-oracle.json",
+      TAXHARNESS_FEDERAL_WORKSHEETS_CAPTURE: "$" + "{{ runner.temp }}/mutation-oracles/federal-worksheets-oracle.json",
+      TAXHARNESS_DEDUCTION_ELECTIONS_CAPTURE: "$" + "{{ runner.temp }}/mutation-oracles/deduction-elections-oracle.json",
+    });
+    expect(
+      (nightly.jobs["formal-reference"]?.steps ?? []).some((step) =>
+        step.run?.includes("formal/mutation/certify-oracles.ts --validate-only"),
+      ),
+    ).toBe(true);
   });
 });
