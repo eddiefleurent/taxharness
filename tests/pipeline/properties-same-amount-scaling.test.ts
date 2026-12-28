@@ -283,6 +283,125 @@ describe("scope-class capacitated flow matching parity and scaling", () => {
     expect(pairedRec.size).toBe(4_000);
   });
 
+  it("property: preserves earlier correction priority across and beyond 33 distinct runs and >256 graph nodes", async () => {
+    await fc.assert(
+      fc.property(
+        fc.constantFrom(0, 1, 30, 31, 32, 33, 64, 140),
+        fc.integer({ min: 1, max: 3 }),
+        fc.boolean(),
+        (fillerCount, origCount, earlyIsSsn) => {
+          const originals = Array.from({ length: origCount }, (_, i) =>
+            makeEntry(`o-${i}`, "normal", null, `<name_${(i + 1).toString(16).padStart(8, "0")}>`),
+          );
+          const earlyRec = (i: number) =>
+            earlyIsSsn ? `<ssn_${(i + 1).toString(16).padStart(8, "0")}>` : `<name_${(i + 1).toString(16).padStart(8, "0")}>`;
+          const lateRec = (i: number) =>
+            earlyIsSsn ? `<name_${(i + 1).toString(16).padStart(8, "0")}>` : `<ssn_${(i + 1).toString(16).padStart(8, "0")}>`;
+          const early = Array.from({ length: origCount }, (_, i) =>
+            makeEntry(`c-early-${i}`, "corrected", `ACCT-${String(1000 + i)}`, earlyRec(i)),
+          );
+          const fillers = Array.from({ length: fillerCount }, (_, i) =>
+            makeEntry(`c-fill-${i}`, "corrected", `ACCT-${String(2000 + i)}`, `unrelated-${i}`),
+          );
+          const late = Array.from({ length: origCount }, (_, i) =>
+            makeEntry(`c-late-${i}`, "corrected", `ACCT-${String(9000 + i)}`, lateRec(i)),
+          );
+          const entries = [...originals, ...early, ...fillers, ...late];
+
+          const expected = bruteForcePairSameAmount(entries);
+          const actualEntries = entries.map((e) => ({ data: e.data, signature: e.signature, meta: { ...e.meta } }));
+          const actualPaired = pairSameAmountCorrections(actualEntries);
+          const actualPairedIds = actualEntries
+            .filter((e) => actualPaired.has(e.data))
+            .map((e) => e.data.id)
+            .sort();
+          const actualStates = actualEntries.map((e) => ({ id: e.data.id, lifecycle: e.meta.lifecycle, matched: Boolean(e.meta.matched) }));
+
+          expect(actualPairedIds).toEqual(expected.pairedIds);
+          expect(actualStates).toEqual(expected.states);
+          for (let i = 0; i < origCount; i++) {
+            expect(actualPairedIds).toContain(`c-early-${i}`);
+            expect(actualPairedIds).not.toContain(`c-late-${i}`);
+          }
+        },
+      ),
+      { numRuns: 48 },
+    );
+  });
+
+  it("property: matches brute-force priority with >32 distinct runs in one tier, multi-tier re-routing, and interleaved classes", async () => {
+    const origArb = fc.record({
+      account: fc.constantFrom(null, "<account_11111111>"),
+      recipient: fc.constantFrom(null, "<name_11111111>", "<name_22222222>", "<ssn_33333333>", "<tin_44444444>"),
+      ownerHint: fc.constantFrom(undefined, "primary", "spouse"),
+    });
+    const tierSixRecArb = fc.constantFrom("<name_11111111>", "<name_22222222>", "<ssn_33333333>", "<tin_44444444>", "<ein_55555555>");
+    const tierSevenArb = fc.record({ recipient: tierSixRecArb, ownerHint: fc.constantFrom("primary", "spouse") });
+
+    await fc.assert(
+      fc.property(
+        fc.array(origArb, { minLength: 2, maxLength: 8 }),
+        fc.array(tierSevenArb, { minLength: 0, maxLength: 4 }),
+        fc.array(
+          fc.oneof(
+            tierSixRecArb,
+            fc.integer({ min: 0, max: 40 }).map((n) => `other-${n}`),
+          ),
+          { minLength: 33, maxLength: 48 },
+        ),
+        (origSpecs, tierSevenSpecs, tierSixRecs) => {
+          const originals = origSpecs.map((spec, i) => makeEntry(`o-${i}`, "normal", spec.account, spec.recipient, spec.ownerHint));
+          const tierSeven = tierSevenSpecs.map((spec, i) => makeEntry(`c7-${i}`, "corrected", "1111", spec.recipient, spec.ownerHint));
+          const tierSix = tierSixRecs.map((rec, i) =>
+            makeEntry(`c6-${i}`, "corrected", "2222", i < 33 && rec.startsWith("other-") ? `other-u-${i}` : rec),
+          );
+          const entries = [...originals, ...tierSeven, ...tierSix];
+
+          const expected = bruteForcePairSameAmount(entries);
+          const actualEntries = entries.map((e) => ({ data: e.data, signature: e.signature, meta: { ...e.meta } }));
+          const actualPaired = pairSameAmountCorrections(actualEntries);
+          const actualPairedIds = actualEntries
+            .filter((e) => actualPaired.has(e.data))
+            .map((e) => e.data.id)
+            .sort();
+          const actualStates = actualEntries.map((e) => ({ id: e.data.id, lifecycle: e.meta.lifecycle, matched: Boolean(e.meta.matched) }));
+
+          expect(actualPairedIds).toEqual(expected.pairedIds);
+          expect(actualStates).toEqual(expected.states);
+        },
+      ),
+      { numRuns: 80 },
+    );
+  });
+
+  it("preserves priority at scale when 4,000 contending corrections have shorter-path later matches under 250 ms", () => {
+    const count = 2_000;
+    const originals = Array.from({ length: count }, (_, i) =>
+      makeEntry(`os-${i}`, "normal", null, `<name_${(i + 1).toString(16).padStart(8, "0")}>`),
+    );
+    const interleaved: RefEntry[] = [];
+    for (let i = 0; i < count; i++) {
+      interleaved.push(
+        makeEntry(`cs-early-${i}`, "corrected", `ACCT-${String(10_000 + i)}`, `<ssn_${(i + 1).toString(16).padStart(8, "0")}>`),
+      );
+      interleaved.push(
+        makeEntry(`cs-late-${i}`, "corrected", `ACCT-${String(20_000 + i)}`, `<name_${(i + 1).toString(16).padStart(8, "0")}>`),
+      );
+    }
+
+    const start = performance.now();
+    const paired = pairSameAmountCorrections([...originals, ...interleaved]);
+    const elapsedMs = performance.now() - start;
+
+    expect(elapsedMs).toBeLessThan(250);
+    expect(originals.every((e) => e.meta.lifecycle === "superseded_original")).toBe(true);
+    const expectedWinners = interleaved.slice(0, count);
+    const expectedLosers = interleaved.slice(count);
+    expect(expectedWinners.every((e) => paired.has(e.data))).toBe(true);
+    expect(expectedLosers.every((e) => !paired.has(e.data))).toBe(true);
+    expect(paired.size).toBe(count * 2);
+  });
+
   it("reconciles 4,000 identical-amount capital lots across batches in milliseconds without stalling", () => {
     const originals = Array.from({ length: 4_000 }, (_, i) => makeSameAmountLot(i));
     const corrections = Array.from({ length: 4_000 }, (_, i) => makeSameAmountLot(4_000 + i, { corrected: true }));

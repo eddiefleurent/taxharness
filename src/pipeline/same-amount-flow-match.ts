@@ -23,6 +23,12 @@ interface ScopeClass<T> {
   readonly entries: T[];
 }
 
+interface RunEdge<T> {
+  readonly classNode: number;
+  readonly entries: readonly T[];
+  readonly edge: FlowEdge;
+}
+
 const INF = 1_000_000_000;
 const TOKEN_KIND_RE = /^<([a-z][a-z0-9_]*)_[a-f0-9]{8}>$/;
 const COMPAT_O_ACC: Record<AccountCategory, readonly AccountCategory[]> = {
@@ -46,9 +52,24 @@ function addEdge(adj: FlowEdge[][], from: number, to: number, cap: number): Flow
   return fwd;
 }
 
-function dinicAugment(adj: FlowEdge[][], source: number, sink: number, level: Int32Array, queue: Int32Array, iter: Int32Array): void {
+function dinicAugment(
+  adj: FlowEdge[][],
+  source: number,
+  sink: number,
+  level: Int32Array,
+  queue: Int32Array,
+  iter: Int32Array,
+  owner: Int32Array,
+  tag: number,
+  nodes: readonly number[] | null,
+): void {
   const bfs = (): boolean => {
-    level.fill(-1);
+    if (nodes) {
+      for (let i = 0; i < nodes.length; i++) level[nodes[i] ?? 0] = -1;
+      level[sink] = -1;
+    } else {
+      level.fill(-1);
+    }
     level[source] = 0;
     let head = 0;
     let tail = 0;
@@ -57,7 +78,7 @@ function dinicAugment(adj: FlowEdge[][], source: number, sink: number, level: In
       const u = queue[head++] ?? 0;
       const next = (level[u] ?? 0) + 1;
       for (const e of adj[u] ?? []) {
-        if (e.cap - e.flow > 0 && level[e.to] === -1) {
+        if (e.cap - e.flow > 0 && owner[e.to] === tag && level[e.to] === -1) {
           level[e.to] = next;
           queue[tail++] = e.to;
         }
@@ -73,7 +94,7 @@ function dinicAugment(adj: FlowEdge[][], source: number, sink: number, level: In
     for (let i = iter[u] ?? 0; i < edges.length; i++) {
       iter[u] = i;
       const e = edges[i];
-      if (!e || level[e.to] !== next || e.cap - e.flow <= 0) continue;
+      if (!e || owner[e.to] !== tag || level[e.to] !== next || e.cap - e.flow <= 0) continue;
       const tr = dfs(e.to, Math.min(pushed, e.cap - e.flow));
       if (tr > 0) {
         e.flow += tr;
@@ -82,13 +103,36 @@ function dinicAugment(adj: FlowEdge[][], source: number, sink: number, level: In
         return tr;
       }
     }
+    iter[u] = edges.length;
     return 0;
   };
   while (bfs()) {
-    iter.fill(0);
+    if (nodes) {
+      for (let i = 0; i < nodes.length; i++) iter[nodes[i] ?? 0] = 0;
+      iter[source] = 0;
+      iter[sink] = 0;
+    } else {
+      iter.fill(0);
+    }
     let pushed = dfs(source, INF);
     while (pushed > 0) pushed = dfs(source, INF);
   }
+}
+
+function trimContendingRuns<T>(runs: readonly RunEdge<T>[]): RunEdge<T>[] {
+  let start = 0;
+  while (start < runs.length) {
+    const run = runs[start];
+    if (!run || run.edge.flow < run.edge.cap) break;
+    start++;
+  }
+  let end = runs.length;
+  while (end > start) {
+    const run = runs[end - 1];
+    if (!run || run.edge.flow > 0) break;
+    end--;
+  }
+  return runs.slice(start, end);
 }
 
 function getOrAddNode(adj: FlowEdge[][], map: Map<string, number>, key: string): number {
@@ -200,19 +244,113 @@ export function matchSameAmountSignature<T extends FlowMatchEntry>(
     wireKindChain(adj, allKinds, oKinds, cKinds);
     wireKindChain(adj, [...allKinds].reverse(), oKinds, cKinds);
   }
+  const baseNodeCount = adj.length;
+  const superS = addNode(adj);
+  const superT = addNode(adj);
   const level = new Int32Array(adj.length);
   const queue = new Int32Array(adj.length);
   const iter = new Int32Array(adj.length);
-  const runEdges: Array<{ classNode: number; entries: T[]; edge: FlowEdge }> = [];
+  const owner = new Int32Array(adj.length);
+  let nextTag = 0;
+  let internalNodes: number[] | null = null;
+
+  const lexOptimize = (rawRuns: readonly RunEdge<T>[], activeNodes: readonly number[]): void => {
+    const runs = trimContendingRuns(rawRuns);
+    if (runs.length <= 1 || activeNodes.length === 0) return;
+    const mid = runs.length >> 1;
+    const left = runs.slice(0, mid);
+    const right = runs.slice(mid);
+    if (!left.some((run) => run.edge.flow < run.edge.cap)) {
+      lexOptimize(right, activeNodes);
+      return;
+    }
+    if (!right.some((run) => run.edge.flow > 0)) {
+      lexOptimize(left, activeNodes);
+      return;
+    }
+    const sAdj = adj[superS];
+    const tAdj = adj[superT];
+    if (!sAdj || !tAdj) return;
+    sAdj.length = 0;
+    tAdj.length = 0;
+    const leftAdded: Array<{ run: RunEdge<T>; edge: FlowEdge }> = [];
+    const rightAdded: Array<{ run: RunEdge<T>; edge: FlowEdge }> = [];
+    for (const run of left) {
+      const slack = run.edge.cap - run.edge.flow;
+      if (slack > 0) leftAdded.push({ run, edge: addEdge(adj, superS, run.classNode, slack) });
+    }
+    for (const run of right) {
+      if (run.edge.flow > 0) rightAdded.push({ run, edge: addEdge(adj, run.classNode, superT, run.edge.flow) });
+    }
+    const tag = ++nextTag;
+    for (let i = 0; i < activeNodes.length; i++) owner[activeNodes[i] ?? 0] = tag;
+    owner[superS] = tag;
+    owner[superT] = tag;
+    dinicAugment(adj, superS, superT, level, queue, iter, owner, tag, activeNodes);
+    for (const { run, edge } of leftAdded) {
+      if (edge.flow > 0) {
+        run.edge.flow += edge.flow;
+        const rev = adj[run.classNode]?.[run.edge.rev];
+        if (rev) rev.flow -= edge.flow;
+      }
+    }
+    for (const { run, edge } of rightAdded) {
+      if (edge.flow > 0) {
+        run.edge.flow -= edge.flow;
+        const rev = adj[run.classNode]?.[run.edge.rev];
+        if (rev) rev.flow += edge.flow;
+      }
+    }
+    const leftNodes: number[] = [];
+    const rightNodes: number[] = [];
+    for (let i = 0; i < activeNodes.length; i++) {
+      const u = activeNodes[i] ?? 0;
+      if ((level[u] ?? -1) !== -1) leftNodes.push(u);
+      else rightNodes.push(u);
+    }
+    const leftRuns = left.filter((run) => (level[run.classNode] ?? -1) !== -1);
+    const rightRuns = right.filter((run) => (level[run.classNode] ?? -1) === -1);
+    for (let i = rightAdded.length - 1; i >= 0; i--) {
+      const item = rightAdded[i];
+      if (item) adj[item.run.classNode]?.pop();
+    }
+    for (let i = leftAdded.length - 1; i >= 0; i--) {
+      const item = leftAdded[i];
+      if (item) adj[item.run.classNode]?.pop();
+    }
+    sAdj.length = 0;
+    tAdj.length = 0;
+    lexOptimize(leftRuns, leftNodes);
+    lexOptimize(rightRuns, rightNodes);
+  };
+
+  const runEdges: RunEdge<T>[] = [];
   for (let rank = 7; rank >= 0; rank--) {
     const runs = tierRuns[rank];
     if (!runs || runs.length === 0) continue;
-    const sequential = runs.length <= 32 && adj.length <= 256;
+    const tierEdges: RunEdge<T>[] = [];
     for (const run of runs) {
-      runEdges.push({ classNode: run.classNode, entries: run.entries, edge: addEdge(adj, source, run.classNode, run.entries.length) });
-      if (sequential) dinicAugment(adj, source, sink, level, queue, iter);
+      const item: RunEdge<T> = {
+        classNode: run.classNode,
+        entries: run.entries,
+        edge: addEdge(adj, source, run.classNode, run.entries.length),
+      };
+      runEdges.push(item);
+      tierEdges.push(item);
     }
-    if (!sequential) dinicAugment(adj, source, sink, level, queue, iter);
+    const tag = ++nextTag;
+    owner.fill(tag, 0, baseNodeCount);
+    owner[superS] = -1;
+    owner[superT] = -1;
+    dinicAugment(adj, source, sink, level, queue, iter, owner, tag, null);
+    const trimmed = trimContendingRuns(tierEdges);
+    if (trimmed.length >= 2) {
+      if (!internalNodes) {
+        internalNodes = [];
+        for (let u = 2; u < baseNodeCount; u++) internalNodes.push(u);
+      }
+      lexOptimize(trimmed, internalNodes);
+    }
   }
   const visited = new Uint8Array(adj.length);
   let head = 0;
