@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { FILING_STATUSES, type TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { makeLineMath } from "../../src/tax/core/line-math.js";
+import { FILING_STATUSES, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { MT_STATE_MODULE } from "../../src/tax/states/jurisdictions/mt.js";
+import type { StateFederalContext } from "../../src/tax/states/types.js";
 import {
   codes,
   draft,
@@ -286,6 +289,123 @@ describe("part-year review findings: out-of-state losses, SC/HI/KY/AL/WI statuto
         else expect(gainCodes).not.toContain("MT_PART_YEAR_LTCG_RATIO_REVIEW");
         expect(codes(withGain.invariants)).not.toContain("MT_PART_YEAR_LTCG_RATIO_REVIEW");
         expect(codes(rowFor(base, entry).warnings)).not.toContain("MT_PART_YEAR_LTCG_RATIO_REVIEW");
+      },
+    });
+  });
+
+  it("MT Schedule III breakdown advisory reaches resident, full-year, part-year, and nonresident returns once with no unrelated warnings", () => {
+    const code = "MT_SCHEDULE_III_BREAKDOWN_REVIEW";
+    const math = makeLineMath("cents");
+    const countCode = (warnings: readonly { code: string }[] | undefined) =>
+      (warnings ?? []).filter((warning) => warning.code === code).length;
+    const federalFrom = (res: ReturnType<typeof calculateReturn>): StateFederalContext => ({
+      agiCents: res.federal.agiCents,
+      taxableIncomeCents: res.federal.taxableIncomeCents,
+      totalFederalTaxCents: res.federal.totalTaxCents,
+      federalIncomeTaxCents: res.federal.incomeTaxCents,
+      federalIncomeTaxAfterCreditsCents: res.federal.incomeTaxCents,
+      federalNetInvestmentIncomeTaxCents: 0,
+      deductionCents: res.federal.deductionCents,
+      qbiDeductionCents: 0,
+      wagesCents: res.federal.agiCents,
+      taxableInterestCents: 0,
+      ordinaryDividendsCents: 0,
+      investmentIncomeCents: 0,
+      netShortTermGainLossCents: 0,
+      netLongTermGainLossCents: 0,
+      combinedCapitalGainLossCents: 0,
+      childTaxCreditAndOdcCents: res.federal.childTaxCreditAndOdcCents ?? 0,
+      additionalChildTaxCreditCents: res.federal.additionalChildTaxCreditCents ?? 0,
+      usTreasuryInterestCents: 0,
+      usTreasuryDividendCents: 0,
+      eicEarnedIncomeCents: res.federal.agiCents,
+      earnedIncomeCreditCents: res.federal.earnedIncomeCreditCents,
+      childAndDependentCareCreditCents: res.federal.childAndDependentCareCreditCents,
+      childAndDependentCareTentativeCreditCents: res.federal.childAndDependentCareCreditCents,
+    });
+    const scheduleA = {
+      stateAndLocalTaxesCents: 0,
+      mortgageInterestCents: 2_000_000,
+      realEstateTaxesCents: 0,
+      charitableCashCents: 500_000,
+      charitableNonCashCents: 0,
+      medicalExpensesCents: 0,
+      otherItemizedCents: 0,
+    };
+    const cases = [
+      { mode: "lump" as const, expectCount: 1 },
+      { mode: "scheduleA" as const, expectCount: 0 },
+      { mode: "scheduleAAndLump" as const, expectCount: 0 },
+      { mode: "none" as const, expectCount: 0 },
+    ];
+    for (const taxYear of TAX_YEARS) {
+      for (const { mode, expectCount } of cases) {
+        const expected = taxYear <= 2023 ? expectCount : 0;
+        const base: TaxReturnInputDraft = {
+          ...draft("MT", taxYear, "single", "cents", 15_000_000),
+          ...(mode === "lump" || mode === "scheduleAAndLump" ? { itemizedDeductionsCents: 3_000_000 } : {}),
+          ...(mode === "scheduleA" || mode === "scheduleAAndLump" ? { scheduleA } : {}),
+        };
+        const resident = calculateReturn(base);
+        expect(countCode(resident.state.warnings)).toBe(expected);
+        expect(countCode(resident.warnings)).toBe(expected);
+        expect(codes(resident.invariants)).not.toContain(code);
+        const residentCodes = new Set(codes(resident.state.warnings));
+        for (const residency of ["full_year", "part_year", "nonresident"] as const) {
+          const entry = { state: "MT" as const, residency, ...(residency !== "full_year" ? { apportionmentRatio: 0.5 } : {}) };
+          const apportioned = calculateReturn({ ...base, partYearStates: [entry] });
+          const row = apportioned.stateReturns![0]!;
+          expect(countCode(row.warnings)).toBe(expected);
+          expect(countCode(apportioned.state.warnings)).toBe(expected);
+          expect(countCode(apportioned.warnings)).toBe(expected);
+          expect(codes(apportioned.invariants)).not.toContain(code);
+          expect(codes(row.warnings).filter((warningCode) => warningCode !== code && !residentCodes.has(warningCode))).toEqual([]);
+          if (residency !== "full_year") {
+            const parsed = TaxReturnInputSchema.parse(base);
+            const direct = MT_STATE_MODULE.calculate(parsed, federalFrom(resident), math).apportionment!.calculate(entry, {
+              num: 1n,
+              den: 2n,
+            });
+            expect(countCode(direct.warnings)).toBe(expected);
+            expect(codes(direct.warnings ?? []).filter((warningCode) => warningCode !== code)).toEqual([]);
+          }
+        }
+      }
+    }
+    runProperty({
+      name: "MT Schedule III advisory ratio-of-tax propagation",
+      runs: 20,
+      baseSeed: 0x4d54_5333,
+      generate: (rng) => ({
+        taxYear: rng.pick(TAX_YEARS),
+        wagesCents: rng.cents(50_000, 250_000, false),
+        lumpCents: rng.cents(1, 50_000, false),
+        bp: rng.int(1, 9_999),
+        residency: rng.pick(["full_year", "part_year", "nonresident"] as const),
+        hasScheduleA: rng.bool(0.35),
+      }),
+      check: ({ taxYear, wagesCents, lumpCents, bp, residency, hasScheduleA }) => {
+        const expected = taxYear <= 2023 && !hasScheduleA ? 1 : 0;
+        const base: TaxReturnInputDraft = {
+          ...draft("MT", taxYear, "single", "cents", wagesCents),
+          itemizedDeductionsCents: lumpCents,
+          ...(hasScheduleA ? { scheduleA } : {}),
+        };
+        const entry = { state: "MT" as const, residency, ...(residency !== "full_year" ? { apportionmentRatio: bp / 10_000 } : {}) };
+        const res = calculateReturn({ ...base, partYearStates: [entry] });
+        expect(countCode(res.stateReturns![0]!.warnings)).toBe(expected);
+        expect(countCode(res.state.warnings)).toBe(expected);
+        expect(countCode(res.warnings)).toBe(expected);
+        expect(codes(res.invariants)).not.toContain(code);
+        if (residency !== "full_year") {
+          const parsed = TaxReturnInputSchema.parse(base);
+          const direct = MT_STATE_MODULE.calculate(parsed, federalFrom(res), math).apportionment!.calculate(entry, {
+            num: BigInt(bp),
+            den: 10_000n,
+          });
+          expect(countCode(direct.warnings)).toBe(expected);
+          expect(codes(direct.warnings ?? []).filter((warningCode) => warningCode !== code)).toEqual([]);
+        }
       },
     });
   });

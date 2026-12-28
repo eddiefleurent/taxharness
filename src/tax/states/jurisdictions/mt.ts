@@ -241,14 +241,11 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
   }
   const mtEitcCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, MT_EITC_PERCENT[input.taxYear], 100n);
   const netTaxCents = Math.max(0, sumSafeCents([taxCents, -mtEitcCents]));
-  const mtWarnings = [...muni.muniInterestWarnings, ...mtElderlyHomeownerRenterWarnings(input, federal)];
-  if (params.standardDeduction && !input.scheduleA && input.itemizedDeductionsCents > 0) {
-    mtWarnings.push({
-      code: "MT_SCHEDULE_III_BREAKDOWN_REVIEW",
-      message:
-        "Montana Schedule III excludes the unallocated federal itemized subtotal because Montana deductions differ. Enter Schedule A details to compare allowable deductions with the Montana standard deduction.",
-    });
-  }
+  const mtWarnings = [
+    ...muni.muniInterestWarnings,
+    ...mtElderlyHomeownerRenterWarnings(input, federal),
+    ...mtScheduleIIIBreakdownWarnings(input),
+  ];
   const built = buildCalculatedStateResult(input, math, {
     code: "MT",
     formName: MT_FORM_NAME,
@@ -301,6 +298,17 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
   };
 }
 
+const MT_SCHEDULE_III_BREAKDOWN_REVIEW: EngineWarning = {
+  code: "MT_SCHEDULE_III_BREAKDOWN_REVIEW",
+  message:
+    "Montana Schedule III excludes the unallocated federal itemized subtotal because Montana deductions differ. Enter Schedule A details to compare allowable deductions with the Montana standard deduction.",
+};
+
+const mtScheduleIIIBreakdownWarnings = (input: TaxReturnInput): EngineWarning[] =>
+  MT_PARAMS[input.taxYear].standardDeduction && !input.scheduleA && input.itemizedDeductionsCents > 0
+    ? [MT_SCHEDULE_III_BREAKDOWN_REVIEW]
+    : [];
+
 const MT_PART_YEAR_LTCG_RATIO_REVIEW: EngineWarning = {
   code: "MT_PART_YEAR_LTCG_RATIO_REVIEW",
   message:
@@ -324,21 +332,21 @@ export const MT_STATE_MODULE: StateModule<"MT"> = {
     const breakdown = computeMtForm2(input, federal, math);
     const resident: StateModuleOutput = { state: breakdown.state, nc: null, ostcEligibleTaxCents: breakdown.ostcEligibleTaxCents };
     const worldwideIncomeCents = sumSafeCents([federal.agiCents, breakdown.ptetAddbackCents]);
-    const fallback = ratioOfTaxApportionment(
-      "MT",
-      "Montana Form 2 (Nonresident/Part-Year Ratio)",
-      resident,
-      worldwideIncomeCents,
-      math,
-      mtPartYearWarnings(input, federal),
-    );
+    const scheduleIIIWarnings = mtScheduleIIIBreakdownWarnings(input);
+    const fallback = ratioOfTaxApportionment("MT", "Montana Form 2 (Nonresident/Part-Year Ratio)", resident, worldwideIncomeCents, math, [
+      ...mtPartYearWarnings(input, federal),
+      ...scheduleIIIWarnings,
+    ]);
     return {
       ...resident,
       apportionment: {
         worldwideIncomeCents: () => worldwideIncomeCents,
         calculate(entry, resolvedRatio) {
           if (input.taxYear < 2024 || entry.stateSourceLongTermCapitalGainCents === undefined) {
-            return fallback.calculate(entry, resolvedRatio);
+            const apportioned = fallback.calculate(entry, resolvedRatio);
+            return scheduleIIIWarnings.length > 0
+              ? { ...apportioned, excludeResidentWarningCodes: ["MT_SCHEDULE_III_BREAKDOWN_REVIEW"] }
+              : apportioned;
           }
           const mtLtcgCents = Math.max(0, math.line(entry.stateSourceLongTermCapitalGainCents));
           const mtTotalIncomeCents =
