@@ -151,6 +151,18 @@ function hasAdbBenefitAmounts(adb: AcceleratedDeathBenefitsInput | undefined): b
   );
 }
 
+function hasCompleteForm8853Override(adb: AcceleratedDeathBenefitsInput | undefined): boolean {
+  if (!adb || adb.grossBenefitsReceivedCents === 0) return false;
+  const { grossLtcPaymentsCents, qualifiedLtcPaymentsCents, acceleratedDeathBenefitsCents } = adb;
+  if (grossLtcPaymentsCents === undefined) return false;
+  if (qualifiedLtcPaymentsCents === undefined) return false;
+  if (acceleratedDeathBenefitsCents === undefined) return false;
+  return (
+    qualifiedLtcPaymentsCents <= grossLtcPaymentsCents &&
+    sumSafeCents([qualifiedLtcPaymentsCents, acceleratedDeathBenefitsCents]) === adb.grossBenefitsReceivedCents
+  );
+}
+
 function foldForm1099Ltcs(input: TaxReturnInput, warnings: EngineWarning[]): AcceleratedDeathBenefitsInput | undefined {
   const form1099Ltcs = input.form1099Ltcs;
   if (!form1099Ltcs || form1099Ltcs.length === 0) return input.acceleratedDeathBenefits;
@@ -160,7 +172,10 @@ function foldForm1099Ltcs(input: TaxReturnInput, warnings: EngineWarning[]): Acc
   );
   const acceleratedDeathBenefitsCents = sumSafeCents(form1099Ltcs.map((r) => r.box2AcceleratedDeathBenefitsCents));
   const grossBenefitsReceivedCents = sumSafeCents([grossLtcPaymentsCents, acceleratedDeathBenefitsCents]);
-  if (form1099Ltcs.some((r) => r.box1GrossLtcBenefitsCents > 0 && !r.box4QualifiedContract)) {
+  if (
+    form1099Ltcs.some((r) => r.box1GrossLtcBenefitsCents > 0 && !r.box4QualifiedContract) &&
+    !hasCompleteForm8853Override(input.acceleratedDeathBenefits)
+  ) {
     warnings.push({
       code: "FORM_1099_LTC_NONQUALIFIED_CONTRACT",
       message:

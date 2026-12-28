@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { evaluateExportGate } from "../../src/export/export-gate.js";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
@@ -10,6 +11,8 @@ import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { cleanReturn } from "../helpers/warning-readiness-fixtures.js";
 
 function payloadOf(result: McpToolCallResult): Record<string, unknown> {
   return JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
@@ -22,6 +25,37 @@ const BASE_SINGLE_2025: TaxReturnInputDraft = {
   state: "none",
   w2s: [{ id: "w2-1", employer: "Acme Corp", owner: "primary", box1WagesCents: 12_000_000, box2FedWithheldCents: 1_800_000 }],
 };
+
+const c1099 = (creditor: string, box2AmountOfDebtDischargedCents: number, box6IdentifiableEventCode?: "A" | "G") => ({
+  creditor,
+  box2AmountOfDebtDischargedCents,
+  box3InterestIncludedCents: 0,
+  box5PersonallyLiable: true,
+  box7FairMarketValueOfPropertyCents: 0,
+  ...(box6IdentifiableEventCode ? { box6IdentifiableEventCode } : {}),
+});
+
+const ltc1099 = (
+  payer: string,
+  box1GrossLtcBenefitsCents: number,
+  overrides: Partial<{
+    box3PerDiem: boolean;
+    box3ReimbursedAmount: boolean;
+    box4QualifiedContract: boolean;
+    box5ChronicallyIll: boolean;
+    box5TerminallyIll: boolean;
+  }> = {},
+) => ({
+  payer,
+  box1GrossLtcBenefitsCents,
+  box2AcceleratedDeathBenefitsCents: 0,
+  box3PerDiem: false,
+  box3ReimbursedAmount: false,
+  box4QualifiedContract: true,
+  box5ChronicallyIll: false,
+  box5TerminallyIll: false,
+  ...overrides,
+});
 
 describe("form collection expansion and double-count guards", () => {
   it("folds form1098s on a 2025 single return to itemize on Schedule A and reduce totalTaxCents below 1786700", () => {
@@ -77,18 +111,7 @@ describe("form collection expansion and double-count guards", () => {
     expect(withIso.federal.form6251?.isoBargainElementCents).toBe(10_000_000);
     expect(withIso.warnings.some((w) => w.code === "AMT_FORM_6251_TRIGGERED")).toBe(true);
 
-    const with1099C = calculateReturn({
-      ...BASE_SINGLE_2025,
-      form1099Cs: [
-        {
-          creditor: "Card Bank",
-          box2AmountOfDebtDischargedCents: 1_500_000,
-          box3InterestIncludedCents: 0,
-          box5PersonallyLiable: true,
-          box7FairMarketValueOfPropertyCents: 0,
-        },
-      ],
-    });
+    const with1099C = calculateReturn({ ...BASE_SINGLE_2025, form1099Cs: [c1099("Card Bank", 1_500_000)] });
     expect(with1099C.invariants).toEqual([]);
     expect(with1099C.federal.totalTaxCents).toBeGreaterThan(baseline.federal.totalTaxCents);
     expect(with1099C.federal.form982?.canceledDebtCents).toBe(1_500_000);
@@ -97,18 +120,7 @@ describe("form collection expansion and double-count guards", () => {
 
     const with1099Ltc = calculateReturn({
       ...BASE_SINGLE_2025,
-      form1099Ltcs: [
-        {
-          payer: "Care Life Insurer",
-          box1GrossLtcBenefitsCents: 2_000_000,
-          box2AcceleratedDeathBenefitsCents: 0,
-          box3PerDiem: true,
-          box3ReimbursedAmount: false,
-          box4QualifiedContract: true,
-          box5ChronicallyIll: true,
-          box5TerminallyIll: false,
-        },
-      ],
+      form1099Ltcs: [ltc1099("Care Life Insurer", 2_000_000, { box3PerDiem: true, box5ChronicallyIll: true })],
     });
     expect(with1099Ltc.invariants).toEqual([]);
     expect(with1099Ltc.federal.totalTaxCents).toBeGreaterThan(baseline.federal.totalTaxCents);
@@ -208,32 +220,13 @@ describe("form collection expansion and double-count guards", () => {
           expect(bothIso.federal.totalTaxCents).toBe(onlyIso.federal.totalTaxCents);
           expect(bothIso.warnings.some((w) => w.code === "ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH")).toBe(!same);
 
-          const form1099Cs = [
-            {
-              creditor: "Bank",
-              box2AmountOfDebtDischargedCents: arrayCents,
-              box3InterestIncludedCents: 0,
-              box5PersonallyLiable: true,
-              box7FairMarketValueOfPropertyCents: 0,
-            },
-          ];
+          const form1099Cs = [c1099("Bank", arrayCents)];
           const only982 = calculateReturn({ ...BASE_SINGLE_2025, form982: { canceledDebtCents: explicitCents } });
           const both982 = calculateReturn({ ...BASE_SINGLE_2025, form1099Cs, form982: { canceledDebtCents: explicitCents } });
           expect(both982.federal.totalTaxCents).toBe(only982.federal.totalTaxCents);
           expect(both982.warnings.some((w) => w.code === "FORM_1099C_FORM_982_MISMATCH")).toBe(!same);
 
-          const form1099Ltcs = [
-            {
-              payer: "Insurer",
-              box1GrossLtcBenefitsCents: arrayCents,
-              box2AcceleratedDeathBenefitsCents: 0,
-              box3PerDiem: false,
-              box3ReimbursedAmount: false,
-              box4QualifiedContract: true,
-              box5ChronicallyIll: false,
-              box5TerminallyIll: false,
-            },
-          ];
+          const form1099Ltcs = [ltc1099("Insurer", arrayCents)];
           const onlyAdb = calculateReturn({ ...BASE_SINGLE_2025, acceleratedDeathBenefits: { grossBenefitsReceivedCents: explicitCents } });
           const bothAdb = calculateReturn({
             ...BASE_SINGLE_2025,
@@ -352,15 +345,7 @@ describe("form collection expansion and double-count guards", () => {
 
     const withInsolvency = calculateReturn({
       ...BASE_SINGLE_2025,
-      form1099Cs: [
-        {
-          creditor: "Bank",
-          box2AmountOfDebtDischargedCents: 1_500_000,
-          box3InterestIncludedCents: 0,
-          box5PersonallyLiable: true,
-          box7FairMarketValueOfPropertyCents: 0,
-        },
-      ],
+      form1099Cs: [c1099("Bank", 1_500_000)],
       form982: { insolvency: true, liabilitiesBeforeDischargeCents: 5_000_000, assetsFmvBeforeDischargeCents: 3_000_000 },
     });
     expect(withInsolvency.federal.form982?.appliedExclusion).toBe("insolvency");
@@ -369,27 +354,10 @@ describe("form collection expansion and double-count guards", () => {
     expect(withInsolvency.warnings.some((w) => w.code === "FORM_1099C_INSOLVENCY_REVIEW")).toBe(false);
   });
 
-  it("emits domain advisory warnings for mixed 1099-C bankruptcy codes and 1099-LTC contract/illness/payment checks", () => {
+  it("emits domain warnings and enforces readiness gating for mixed 1099-C, 1099-LTC, and mismatch records", () => {
     const mixed1099C = calculateReturn({
       ...BASE_SINGLE_2025,
-      form1099Cs: [
-        {
-          creditor: "Bank A",
-          box2AmountOfDebtDischargedCents: 1_000_000,
-          box3InterestIncludedCents: 0,
-          box5PersonallyLiable: true,
-          box6IdentifiableEventCode: "A",
-          box7FairMarketValueOfPropertyCents: 0,
-        },
-        {
-          creditor: "Bank B",
-          box2AmountOfDebtDischargedCents: 500_000,
-          box3InterestIncludedCents: 0,
-          box5PersonallyLiable: true,
-          box6IdentifiableEventCode: "G",
-          box7FairMarketValueOfPropertyCents: 0,
-        },
-      ],
+      form1099Cs: [c1099("Bank A", 1_000_000, "A"), c1099("Bank B", 500_000, "G")],
     });
     expect(mixed1099C.invariants).toEqual([]);
     expect(mixed1099C.federal.form982?.title11Bankruptcy).toBe(false);
@@ -398,26 +366,8 @@ describe("form collection expansion and double-count guards", () => {
     const mixedLtc = calculateReturn({
       ...BASE_SINGLE_2025,
       form1099Ltcs: [
-        {
-          payer: "Insurer A",
-          box1GrossLtcBenefitsCents: 1_000_000,
-          box2AcceleratedDeathBenefitsCents: 0,
-          box3PerDiem: true,
-          box3ReimbursedAmount: false,
-          box4QualifiedContract: false,
-          box5ChronicallyIll: true,
-          box5TerminallyIll: false,
-        },
-        {
-          payer: "Insurer B",
-          box1GrossLtcBenefitsCents: 500_000,
-          box2AcceleratedDeathBenefitsCents: 0,
-          box3PerDiem: false,
-          box3ReimbursedAmount: true,
-          box4QualifiedContract: true,
-          box5ChronicallyIll: false,
-          box5TerminallyIll: true,
-        },
+        ltc1099("Insurer A", 1_000_000, { box3PerDiem: true, box4QualifiedContract: false, box5ChronicallyIll: true }),
+        ltc1099("Insurer B", 500_000, { box3ReimbursedAmount: true, box5TerminallyIll: true }),
       ],
     });
     expect(mixedLtc.invariants).toEqual([]);
@@ -426,23 +376,85 @@ describe("form collection expansion and double-count guards", () => {
     expect(mixedLtc.warnings.some((w) => w.code === "FORM_1099_LTC_MIXED_ILLNESS_STATUS")).toBe(true);
     expect(mixedLtc.warnings.some((w) => w.code === "FORM_1099_LTC_MIXED_PAYMENT_TYPE")).toBe(true);
 
-    const advisoryCodes = [
-      "FORM_1098_MORTGAGE_LIMIT_REVIEW",
+    for (const code of ["FORM_1098_MORTGAGE_LIMIT_REVIEW", "FORM_1099C_INSOLVENCY_REVIEW"]) {
+      expect(warningReadinessPolicy(code)?.disposition, code).toBe("advisory");
+    }
+    for (const code of [
+      "ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH",
+      "ISO_EXERCISES_INCOMPLETE_PRICES",
       "FORM_1098_SCHEDULE_A_MISMATCH",
-      "FORM_1099C_MIXED_BANKRUPTCY_CODES",
-      "FORM_1099C_INSOLVENCY_REVIEW",
       "FORM_1099C_FORM_982_MISMATCH",
+      "FORM_1099_LTC_ADB_MISMATCH",
+    ]) {
+      expect(warningReadinessPolicy(code)?.disposition, code).toBe("confirmable");
+    }
+    for (const code of [
+      "FORM_1099C_MIXED_BANKRUPTCY_CODES",
       "FORM_1099_LTC_NONQUALIFIED_CONTRACT",
       "FORM_1099_LTC_MIXED_ILLNESS_STATUS",
       "FORM_1099_LTC_MIXED_PAYMENT_TYPE",
-      "FORM_1099_LTC_ADB_MISMATCH",
-    ];
-    for (const code of advisoryCodes) {
-      expect(warningReadinessPolicy(code)?.disposition, code).toBe("advisory");
+    ]) {
+      expect(warningReadinessPolicy(code)?.disposition, code).toBe("blocking");
     }
-    for (const code of ["ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH", "ISO_EXERCISES_INCOMPLETE_PRICES"]) {
-      expect(warningReadinessPolicy(code)?.disposition, code).toBe("confirmable");
-    }
+
+    fc.assert(
+      fc.property(fc.integer({ min: 100_000, max: 3_000_000 }), fc.integer({ min: 100_000, max: 3_000_000 }), (a, b) => {
+        const clean1098 = cleanReturn({
+          form1098s: [{ id: "m1", lender: "L", box1MortgageInterestCents: a, box6PointsPaidCents: 0, box10PropertyTaxesCents: 0 }],
+        });
+        expect(filingReadiness(clean1098, calculateReturn(clean1098)).status).toBe("ready");
+        const clean1099C = cleanReturn({ form1099Cs: [c1099("B", a)] });
+        expect(filingReadiness(clean1099C, calculateReturn(clean1099C)).status).toBe("ready");
+        const diff = a === b ? b + 100 : b;
+        const confirmableCases: Array<[string, TaxReturnInputDraft]> = [
+          ["FORM_1098_SCHEDULE_A_MISMATCH", cleanReturn({ scheduleA: { mortgageInterestCents: diff }, form1098s: clean1098.form1098s })],
+          ["FORM_1099C_FORM_982_MISMATCH", cleanReturn({ form982: { canceledDebtCents: diff }, form1099Cs: [c1099("B", a)] })],
+          [
+            "FORM_1099_LTC_ADB_MISMATCH",
+            cleanReturn({
+              acceleratedDeathBenefits: { grossBenefitsReceivedCents: diff, illnessStatus: "chronically_ill", form1099LtcReceived: true },
+              form1099Ltcs: [ltc1099("I", a, { box5ChronicallyIll: true })],
+            }),
+          ],
+        ];
+        for (const [code, draft] of confirmableCases) {
+          const res = calculateReturn(draft);
+          const gate = evaluateExportGate(draft, res);
+          expect(gate.ok, code).toBe(false);
+          expect(gate.readiness.status, code).toBe("draft");
+          expect(gate.readiness.manualSteps.length, code).toBeGreaterThan(0);
+          expect(evaluateExportGate({ ...draft, reviewedWarnings: [code] }, res).ok, code).toBe(true);
+        }
+        const blockingCases: Array<[string, TaxReturnInputDraft]> = [
+          ["FORM_1099C_MIXED_BANKRUPTCY_CODES", cleanReturn({ form1099Cs: [c1099("A", a, "A"), c1099("B", diff, "G")] })],
+          [
+            "FORM_1099_LTC_NONQUALIFIED_CONTRACT",
+            cleanReturn({ form1099Ltcs: [ltc1099("A", a, { box4QualifiedContract: false, box5ChronicallyIll: true })] }),
+          ],
+          [
+            "FORM_1099_LTC_MIXED_ILLNESS_STATUS",
+            cleanReturn({ form1099Ltcs: [ltc1099("A", a, { box5ChronicallyIll: true }), ltc1099("B", diff, { box5TerminallyIll: true })] }),
+          ],
+          [
+            "FORM_1099_LTC_MIXED_PAYMENT_TYPE",
+            cleanReturn({
+              form1099Ltcs: [
+                ltc1099("A", a, { box3PerDiem: true, box5ChronicallyIll: true }),
+                ltc1099("B", diff, { box3ReimbursedAmount: true, box5ChronicallyIll: true }),
+              ],
+            }),
+          ],
+        ];
+        for (const [code, draft] of blockingCases) {
+          const res = calculateReturn(draft);
+          const gate = evaluateExportGate({ ...draft, reviewedWarnings: [code] }, res);
+          expect(gate.ok, code).toBe(false);
+          expect(gate.readiness.status, code).toBe("draft");
+          expect(gate.readiness.manualSteps.length, code).toBeGreaterThan(0);
+        }
+      }),
+      { numRuns: 20 },
+    );
   });
 
   it("persists draft.form1098s with ownerHint, corrected, and accountLast4 in taxharness_submit_extraction without double-counting", async () => {
@@ -547,31 +559,8 @@ describe("form collection expansion and double-count guards", () => {
                   bargainElementCents: 10_000_000,
                 },
               },
-              {
-                op: "add",
-                collection: "form1099Cs",
-                record: {
-                  creditor: "Workspace Bank",
-                  box2AmountOfDebtDischargedCents: 1_500_000,
-                  box3InterestIncludedCents: 0,
-                  box5PersonallyLiable: true,
-                  box7FairMarketValueOfPropertyCents: 0,
-                },
-              },
-              {
-                op: "add",
-                collection: "form1099Ltcs",
-                record: {
-                  payer: "Workspace Insurer",
-                  box1GrossLtcBenefitsCents: 2_000_000,
-                  box2AcceleratedDeathBenefitsCents: 0,
-                  box3PerDiem: false,
-                  box3ReimbursedAmount: false,
-                  box4QualifiedContract: true,
-                  box5ChronicallyIll: true,
-                  box5TerminallyIll: false,
-                },
-              },
+              { op: "add", collection: "form1099Cs", record: c1099("Workspace Bank", 1_500_000) },
+              { op: "add", collection: "form1099Ltcs", record: ltc1099("Workspace Insurer", 2_000_000, { box5ChronicallyIll: true }) },
             ],
           },
           { root: dir },

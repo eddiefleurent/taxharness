@@ -396,4 +396,195 @@ describe("Review anchor resolution properties", () => {
     });
     expect(container.querySelector('[data-testid="review-queue-jump-status"]')).toBeNull();
   });
+
+  it("routes all 1099-C and 1099-LTC warnings to the editable JSON inspector textarea instead of Tax Breaks", async () => {
+    vi.useFakeTimers();
+    const { root, window } = await setupDom();
+    Object.defineProperty(window, "setTimeout", { value: globalThis.setTimeout, configurable: true });
+    renderWorkbench(root, MAXIMAL_DRAFT);
+
+    const missed: string[] = [];
+    window.addEventListener(REVIEW_JUMP_MISSED_EVENT, (event) => {
+      const detail = (event as unknown as { detail?: { anchor?: string } }).detail;
+      missed.push(String(detail?.anchor ?? ""));
+    });
+
+    const jsonTextarea = window.document.getElementById("json-inspector-text");
+    const jsonInspectorSection = window.document.getElementById("json-inspector");
+    const taxBreaksSection = window.document.getElementById("review-section-breaks");
+    expect(jsonTextarea?.tagName).toBe("TEXTAREA");
+    expect(jsonInspectorSection).not.toBeNull();
+    expect(taxBreaksSection).not.toBeNull();
+
+    const baseScenarioInput: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "wholeDollar",
+      state: "none",
+      w2s: [{ id: "w1", owner: "primary", employer: "Acme Corp", box1WagesCents: 9_000_000, box2FedWithheldCents: 1_500_000 }],
+    };
+
+    const scenarios: readonly { code: string; input: TaxReturnInputDraft }[] = [
+      {
+        code: "FORM_1099C_FORM_982_MISMATCH",
+        input: {
+          ...baseScenarioInput,
+          form982: { canceledDebtCents: 1_500_000 },
+          form1099Cs: [
+            {
+              creditor: "Bank A",
+              box2AmountOfDebtDischargedCents: 1_000_000,
+              box3InterestIncludedCents: 0,
+              box5PersonallyLiable: true,
+              box7FairMarketValueOfPropertyCents: 0,
+            },
+          ],
+        },
+      },
+      {
+        code: "FORM_1099C_MIXED_BANKRUPTCY_CODES",
+        input: {
+          ...baseScenarioInput,
+          form1099Cs: [
+            {
+              creditor: "Bank A",
+              box2AmountOfDebtDischargedCents: 1_000_000,
+              box3InterestIncludedCents: 0,
+              box5PersonallyLiable: true,
+              box6IdentifiableEventCode: "A",
+              box7FairMarketValueOfPropertyCents: 0,
+            },
+            {
+              creditor: "Bank B",
+              box2AmountOfDebtDischargedCents: 500_000,
+              box3InterestIncludedCents: 0,
+              box5PersonallyLiable: true,
+              box6IdentifiableEventCode: "G",
+              box7FairMarketValueOfPropertyCents: 0,
+            },
+          ],
+        },
+      },
+      {
+        code: "FORM_1099_LTC_ADB_MISMATCH",
+        input: {
+          ...baseScenarioInput,
+          acceleratedDeathBenefits: {
+            grossBenefitsReceivedCents: 1_500_000,
+            grossLtcPaymentsCents: 1_500_000,
+            qualifiedLtcPaymentsCents: 1_500_000,
+            acceleratedDeathBenefitsCents: 0,
+            illnessStatus: "chronically_ill",
+            form1099LtcReceived: true,
+          },
+          form1099Ltcs: [
+            {
+              payer: "Insurer A",
+              box1GrossLtcBenefitsCents: 1_000_000,
+              box2AcceleratedDeathBenefitsCents: 0,
+              box3PerDiem: false,
+              box3ReimbursedAmount: false,
+              box4QualifiedContract: true,
+              box5ChronicallyIll: true,
+              box5TerminallyIll: false,
+            },
+          ],
+        },
+      },
+      {
+        code: "FORM_1099_LTC_NONQUALIFIED_CONTRACT",
+        input: {
+          ...baseScenarioInput,
+          form1099Ltcs: [
+            {
+              payer: "Insurer A",
+              box1GrossLtcBenefitsCents: 1_000_000,
+              box2AcceleratedDeathBenefitsCents: 0,
+              box3PerDiem: false,
+              box3ReimbursedAmount: false,
+              box4QualifiedContract: false,
+              box5ChronicallyIll: true,
+              box5TerminallyIll: false,
+            },
+          ],
+        },
+      },
+      {
+        code: "FORM_1099_LTC_MIXED_ILLNESS_STATUS",
+        input: {
+          ...baseScenarioInput,
+          form1099Ltcs: [
+            {
+              payer: "Insurer A",
+              box1GrossLtcBenefitsCents: 1_000_000,
+              box2AcceleratedDeathBenefitsCents: 0,
+              box3PerDiem: false,
+              box3ReimbursedAmount: false,
+              box4QualifiedContract: true,
+              box5ChronicallyIll: true,
+              box5TerminallyIll: false,
+            },
+            {
+              payer: "Insurer B",
+              box1GrossLtcBenefitsCents: 500_000,
+              box2AcceleratedDeathBenefitsCents: 0,
+              box3PerDiem: false,
+              box3ReimbursedAmount: false,
+              box4QualifiedContract: true,
+              box5ChronicallyIll: false,
+              box5TerminallyIll: true,
+            },
+          ],
+        },
+      },
+      {
+        code: "FORM_1099_LTC_MIXED_PAYMENT_TYPE",
+        input: {
+          ...baseScenarioInput,
+          form1099Ltcs: [
+            {
+              payer: "Insurer A",
+              box1GrossLtcBenefitsCents: 1_000_000,
+              box2AcceleratedDeathBenefitsCents: 0,
+              box3PerDiem: true,
+              box3ReimbursedAmount: false,
+              box4QualifiedContract: true,
+              box5ChronicallyIll: true,
+              box5TerminallyIll: false,
+            },
+            {
+              payer: "Insurer B",
+              box1GrossLtcBenefitsCents: 500_000,
+              box2AcceleratedDeathBenefitsCents: 0,
+              box3PerDiem: false,
+              box3ReimbursedAmount: true,
+              box4QualifiedContract: true,
+              box5ChronicallyIll: true,
+              box5TerminallyIll: false,
+            },
+          ],
+        },
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      const result = calculateReturn(scenario.input);
+      const warning = result.warnings.find((entry) => entry.code === scenario.code);
+      expect(warning?.code, scenario.code).toBe(scenario.code);
+      const anchor = warningAnchor(scenario.code, scenario.input, warning?.target);
+      expect(anchor, scenario.code).toBe("review-section-json-fields");
+      expect(anchor, scenario.code).not.toBe("review-section-breaks");
+      act(() => {
+        expect(jumpToAnchor(anchor ?? ""), scenario.code).toBe(true);
+      });
+      expect(window.document.activeElement, scenario.code).toBe(jsonTextarea);
+      expect(jsonInspectorSection?.classList.contains("review-target-highlight"), scenario.code).toBe(true);
+      expect(taxBreaksSection?.classList.contains("review-target-highlight"), scenario.code).toBe(false);
+    }
+
+    await act(async () => {
+      vi.advanceTimersByTime(400);
+    });
+    expect(missed).toEqual([]);
+  });
 });

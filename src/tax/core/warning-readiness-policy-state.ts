@@ -202,6 +202,7 @@ export const STATE_WARNING_READINESS_POLICY = {
   MS_UNDER60_RETIREMENT_REVIEW: ADVISORY,
   MT_ELDERLY_HOMEOWNER_RENTER_CREDIT_REVIEW: ADVISORY,
   MT_PART_YEAR_LTCG_RATIO_REVIEW: ADVISORY,
+  MT_SCHEDULE_III_BREAKDOWN_REVIEW: ADVISORY,
   NH_INTEREST_DIVIDENDS_TAX: {
     disposition: "blocking",
     reason: "New Hampshire interest and dividends tax likely applies and is not calculated.",

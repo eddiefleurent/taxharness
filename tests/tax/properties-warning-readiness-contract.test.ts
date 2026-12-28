@@ -192,12 +192,12 @@ describe("typed warning readiness contract", () => {
     }
   });
 
-  it("blocks all 25 audited federal warnings by default, never bypasses 16 hard blockers, and confirms 9 confirmable warnings", async () => {
+  it("blocks all 32 audited federal warnings by default, never bypasses 20 hard blockers, and confirms 12 confirmable warnings", async () => {
     const hardBlockingCases = hardBlockingFederalWarningCases();
     const confirmableCases = confirmableFederalWarningCases();
 
-    expect(hardBlockingCases).toHaveLength(16);
-    expect(confirmableCases).toHaveLength(9);
+    expect(hardBlockingCases).toHaveLength(20);
+    expect(confirmableCases).toHaveLength(12);
 
     for (const { code, draft } of hardBlockingCases) {
       expect(warningReadinessPolicy(code)?.disposition, code).toBe("blocking");
@@ -311,6 +311,7 @@ describe("typed warning readiness contract", () => {
         const expectedCodes = new Set([...activeBlocking, ...activeConfirmable.filter((code) => !reviewedSet.has(code))]);
         expect(new Set(readiness.reasons.map((r) => r.code))).toEqual(expectedCodes);
         expect(readiness.status).toBe(expectedCodes.size === 0 ? "ready" : "draft");
+        expect(readiness.manualSteps.length > 0).toBe(expectedCodes.size > 0);
         expect(evaluateExportGate(draft, synthetic).ok).toBe(expectedCodes.size === 0);
       },
     });

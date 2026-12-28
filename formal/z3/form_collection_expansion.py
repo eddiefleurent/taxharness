@@ -161,7 +161,17 @@ def _fold_1099ltc_model(
     qltc = _z3_sum([If(q, b1, IntVal(0)) for b1, q in zip(b1s, quals, strict=True)])
     adb_sum = _z3_sum(b2s)
     gross = gltc if mutant == "drop_adb_box2" else gltc + adb_sum
-    warn_nonqual = Or(*[And(b1 > 0, Not(q)) for b1, q in zip(b1s, quals, strict=True)])
+    has_nonqual = Or(*[And(b1 > 0, Not(q)) for b1, q in zip(b1s, quals, strict=True)])
+    complete_override = And(
+        has_adb,
+        ent_gross > 0,
+        has_ent_gltc,
+        has_ent_qltc,
+        has_ent_adb,
+        ent_qltc <= ent_gltc,
+        ent_qltc + ent_adb == ent_gross,
+    )
+    warn_nonqual = has_nonqual if mutant == "always_warn_nonqual" else And(has_nonqual, Not(complete_override))
     has_term = Or(*terms)
     has_chron = Or(*chrons)
     all_term_only = And(*[And(t, Not(c)) for t, c in zip(terms, chrons, strict=True)])
@@ -213,6 +223,8 @@ def _fold_1099ltc_model(
         Implies(And(fill, all_chron_only, base_illness == ILLNESS_NONE), out_ill == ILLNESS_CHRONIC),
         Implies(And(fill, warn_mix_ill, base_illness == ILLNESS_NONE), out_ill == ILLNESS_NONE),
         Implies(warn_mix_pay, Not(is_pd)),
+        Implies(And(has_nonqual, complete_override), And(Not(warn_nonqual), warn_mis)),
+        Implies(And(has_nonqual, Not(complete_override)), warn_nonqual),
     )
     return fields, law
 
@@ -274,7 +286,7 @@ def prove_form_collection_expansion() -> None:
         hadb, eg, hegl, egl, heql, eql, head, ead, bill, bpd, brc,
     )
     prove("form-collection foldForm1099Ltcs", [*dom_l, Not(law_l)])
-    for m in ("drop_adb_box2", "ignore_reimbursed"):
+    for m in ("drop_adb_box2", "ignore_reimbursed", "always_warn_nonqual"):
         _, bad_l = _fold_1099ltc_model(
             [l1a, l1b], [l2a, l2b], [q1, q2], [t1, t2], [ch1, ch2], [pd1, pd2], [re1, re2],
             hadb, eg, hegl, egl, heql, eql, head, ead, bill, bpd, brc, mutant=m,
