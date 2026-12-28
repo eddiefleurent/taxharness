@@ -146,7 +146,7 @@ describe("Louisiana Form IT-540 Line 10B excess federal itemized deductions", ()
           makeItemizerInput({ taxYear, filingStatus, wagesCents, mortgageInterestCents, partYearRatio: ratioPct / 100 }),
         );
         const row = res.stateReturns?.[0];
-        expect(row).toBeDefined();
+        expect(res.stateReturns).toHaveLength(1);
         expect(row?.formName).toBe("Form IT-540B");
         const fedStd = FED_STD_CENTS[taxYear][filingStatus];
         const excess = Math.max(0, mortgageInterestCents - fedStd);
