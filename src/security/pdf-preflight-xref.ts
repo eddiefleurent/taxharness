@@ -12,12 +12,17 @@ import {
 } from "./pdf-preflight-lexer.js";
 import { type CompressedXrefEntry, reconcilePdfObjectRevisions } from "./pdf-preflight-objstm.js";
 import { decodeStreamFilters, streamBodyAfter } from "./pdf-preflight-streams.js";
-import { parseXrefAuxDict, readUnsignedInt, resolveXrefStageDecodeParms } from "./pdf-preflight-xref-decode.js";
+import {
+  type ByteRange,
+  isOffsetInRanges,
+  normalizeRanges,
+  parseXrefAuxDict,
+  readUintBE,
+  readUnsignedInt,
+  resolveXrefStageDecodeParms,
+} from "./pdf-preflight-xref-decode.js";
 
-export interface ByteRange {
-  start: number;
-  end: number;
-}
+export type { ByteRange };
 
 interface ValidateXrefOptions {
   bytes: Uint8Array;
@@ -52,35 +57,6 @@ function matchesKeyword(bytes: Uint8Array, offset: number, word: Uint8Array): bo
   const okBefore = before === undefined || isPdfSpace(before) || isPdfDelimiter(before);
   const okAfter = after === undefined || isPdfSpace(after) || isPdfDelimiter(after);
   return okBefore && okAfter;
-}
-
-function normalizeRanges(ranges: readonly ByteRange[]): ByteRange[] {
-  if (ranges.length === 0) return [];
-  const sorted = ranges.filter((r) => r.end > r.start).sort((a, b) => (a.start !== b.start ? a.start - b.start : a.end - b.end));
-  const merged: ByteRange[] = [];
-  for (const range of sorted) {
-    const prev = merged[merged.length - 1];
-    if (prev && range.start <= prev.end) {
-      if (range.end > prev.end) prev.end = range.end;
-    } else {
-      merged.push({ start: range.start, end: range.end });
-    }
-  }
-  return merged;
-}
-
-function isOffsetInRanges(offset: number, ranges: readonly ByteRange[]): boolean {
-  let lo = 0;
-  let hi = ranges.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >>> 1;
-    const range = ranges[mid];
-    if (!range) return false;
-    if (offset < range.start) hi = mid - 1;
-    else if (offset >= range.end) lo = mid + 1;
-    else return true;
-  }
-  return false;
 }
 
 function findPdfHeaderOffset(bytes: Uint8Array): number {
@@ -126,15 +102,6 @@ function findStartXrefOffset(
   return null;
 }
 
-function readUintBE(data: Uint8Array, offset: number, width: number): number | null {
-  let value = 0;
-  for (let i = 0; i < width; i++) {
-    value = value * 256 + (data[offset + i] ?? 0);
-    if (!Number.isSafeInteger(value)) return null;
-  }
-  return value;
-}
-
 function parseIndirectObjHeader(bytes: Uint8Array, offset: number, scanBudget: ScanBudget, onTooComplex: () => never): number {
   let i = skipWsBounded(bytes, offset, scanBudget, onTooComplex);
   const num = readUintBounded(bytes, i, scanBudget, onTooComplex);
@@ -158,32 +125,40 @@ function streamBodyStartAfter(bytes: Uint8Array, dictEnd: number, scanBudget: Sc
   return -1;
 }
 
-interface XrefTables {
+interface HybridRevision {
+  sectionPos: number;
+  plainFree: Set<number>;
+  plainLive: Set<number>;
+}
+
+interface XrefWalkState {
   seenObjNums: Set<number>;
   liveOffsets: Map<number, number>;
   liveCompressed: Map<number, CompressedXrefEntry>;
   freeSectionOffsets: Map<number, number>;
+  scanBudget: ScanBudget;
+  rowBudget: ScanBudget;
+  decodedBudget: ScanBudget;
 }
 
 function parsePlainXrefSection(
-  bytes: Uint8Array,
+  options: ValidateXrefOptions,
   sectionStart: number,
-  tables: XrefTables,
-  maxEntries: number,
+  state: XrefWalkState,
   offsetShift: number,
-  scanBudget: ScanBudget,
-  rowBudget: ScanBudget,
-  onTooComplex: () => never,
-): { prev: number | null; xrefStm: number | null } {
-  const { seenObjNums, liveOffsets, freeSectionOffsets } = tables;
+): { prev: number | null; xrefStm: number | null; hybrid?: HybridRevision } {
+  const { bytes, maxEntries } = options;
+  const onTooComplex: () => never = options.onTooComplex;
+  const { seenObjNums, liveOffsets, freeSectionOffsets, scanBudget, rowBudget } = state;
+  const plainFree = new Set<number>();
+  const plainLive = new Set<number>();
   let i = skipWsBounded(bytes, sectionStart + XREF_WORD.length, scanBudget, onTooComplex);
   while (i < bytes.length && !matchesKeyword(bytes, i, TRAILER_WORD)) {
     const firstObj = readUintBounded(bytes, i, scanBudget, onTooComplex);
     if (!firstObj) onTooComplex();
     i = skipWsBounded(bytes, firstObj.end, scanBudget, onTooComplex);
     const count = readUintBounded(bytes, i, scanBudget, onTooComplex);
-    if (!count) onTooComplex();
-    if (count.value > maxEntries) onTooComplex();
+    if (!count || count.value > maxEntries) onTooComplex();
     i = count.end;
     for (let k = 0; k < count.value; k++) {
       if (--rowBudget.remaining < 0) onTooComplex();
@@ -201,8 +176,13 @@ function parsePlainXrefSection(
       if (!seenObjNums.has(objNum)) {
         if (seenObjNums.size >= maxEntries) onTooComplex();
         seenObjNums.add(objNum);
-        if (flag === 0x6e) liveOffsets.set(objNum, off.value + offsetShift);
-        else freeSectionOffsets.set(objNum, sectionStart);
+        if (flag === 0x6e) {
+          liveOffsets.set(objNum, off.value + offsetShift);
+          plainLive.add(objNum);
+        } else {
+          freeSectionOffsets.set(objNum, sectionStart);
+          plainFree.add(objNum);
+        }
       }
     }
     i = skipWsBounded(bytes, i, scanBudget, onTooComplex);
@@ -214,21 +194,20 @@ function parsePlainXrefSection(
   if (scanBudget.remaining <= 0 || dictEnd < 0) onTooComplex();
   const aux = parseXrefAuxDict(bytes, dictStart, dictEnd);
   if (aux.invalid) onTooComplex();
-  return { prev: aux.prev, xrefStm: aux.xrefStm };
+  const hybrid = aux.xrefStm !== null ? { sectionPos: sectionStart, plainFree, plainLive } : undefined;
+  return { prev: aux.prev, xrefStm: aux.xrefStm, hybrid };
 }
 
 async function parseXrefStreamSection(
   options: ValidateXrefOptions,
   sectionPos: number,
   afterObj: number,
-  tables: XrefTables,
+  state: XrefWalkState,
   offsetShift: number,
-  scanBudget: ScanBudget,
-  rowBudget: ScanBudget,
-  decodedBudget: ScanBudget,
+  hybrid?: HybridRevision,
 ): Promise<{ prev: number | null } | null> {
   const { bytes, maxEntries, maxStreamBytes, onTooComplex } = options;
-  const { seenObjNums, liveOffsets, liveCompressed, freeSectionOffsets } = tables;
+  const { seenObjNums, liveOffsets, liveCompressed, freeSectionOffsets, scanBudget, rowBudget, decodedBudget } = state;
   const dictStart = skipWsBounded(bytes, afterObj, scanBudget, onTooComplex);
   if (bytes[dictStart] !== LT || bytes[dictStart + 1] !== LT) return null;
   const dictEnd = findTopLevelDictEnd(bytes, dictStart, bytes.length, undefined, scanBudget);
@@ -253,8 +232,7 @@ async function parseXrefStreamSection(
     onTooComplex,
     options.onTooLarge,
   );
-  if (scanBudget.remaining <= 0) return onTooComplex();
-  if (!span) return onTooComplex();
+  if (scanBudget.remaining <= 0 || !span) return onTooComplex();
   const decodedRes = await decodeStreamFilters(
     "XRef",
     bytes.subarray(span.start, span.end),
@@ -269,6 +247,7 @@ async function parseXrefStreamSection(
   if (decodedBudget.remaining < 0) return onTooComplex();
   const rawTable = decodedRes.output;
   const index = dictInfo.index ?? [0, dictInfo.size ?? 0];
+  const freePos = hybrid?.sectionPos ?? sectionPos;
   let cursor = 0;
   for (let p = 0; p < index.length; p += 2) {
     const startObj = index[p] ?? 0;
@@ -288,7 +267,17 @@ async function parseXrefStreamSection(
         seenObjNums.add(objNum);
         if (type === 1) liveOffsets.set(objNum, field1 + offsetShift);
         else if (type === 2) liveCompressed.set(objNum, { objStmNum: field1, index: field2 });
-        else freeSectionOffsets.set(objNum, sectionPos);
+        else freeSectionOffsets.set(objNum, freePos);
+      } else if (hybrid?.plainFree.delete(objNum)) {
+        if (type === 1) {
+          freeSectionOffsets.delete(objNum);
+          liveOffsets.set(objNum, field1 + offsetShift);
+        } else if (type === 2) {
+          freeSectionOffsets.delete(objNum);
+          liveCompressed.set(objNum, { objStmNum: field1, index: field2 });
+        }
+      } else if (hybrid?.plainLive.delete(objNum)) {
+        if (type === 2 || (type === 1 && field1 + offsetShift !== liveOffsets.get(objNum))) return onTooComplex();
       }
     }
   }
@@ -298,44 +287,44 @@ async function parseXrefStreamSection(
 export async function validateXrefStreamOffsets(options: ValidateXrefOptions): Promise<void> {
   const { bytes, excludedRanges, seenStreamStarts, maxEntries, maxStreamBytes, onTooComplex } = options;
   const excluded = normalizeRanges(excludedRanges);
-  const scanBudget: ScanBudget = { remaining: bytes.length * 2 + 262_144 };
-  const rowBudget: ScanBudget = { remaining: Math.max(maxEntries * 4, bytes.length) };
-  const decodedBudget: ScanBudget = { remaining: maxStreamBytes * 4 };
-  const startXref = findStartXrefOffset(bytes, excluded, scanBudget, onTooComplex);
-  if (startXref === null) return onTooComplex();
-  const headerOffset = findPdfHeaderOffset(bytes);
-  const offsetShifts = headerOffset > 0 ? [0, headerOffset] : [0];
-  const queue: number[] = [startXref];
-  const visitedSections = new Set<number>();
-  const visitedXrefStreams = new Set<number>();
-  const tables: XrefTables = {
+  const state: XrefWalkState = {
     seenObjNums: new Set<number>(),
     liveOffsets: new Map<number, number>(),
     liveCompressed: new Map<number, CompressedXrefEntry>(),
     freeSectionOffsets: new Map<number, number>(),
+    scanBudget: { remaining: bytes.length * 2 + 262_144 },
+    rowBudget: { remaining: Math.max(maxEntries * 4, bytes.length) },
+    decodedBudget: { remaining: maxStreamBytes * 4 },
   };
-  const { liveOffsets, liveCompressed, freeSectionOffsets } = tables;
+  const { liveOffsets, liveCompressed, freeSectionOffsets, scanBudget, rowBudget } = state;
+  const startXref = findStartXrefOffset(bytes, excluded, scanBudget, onTooComplex);
+  if (startXref === null) return onTooComplex();
+  const headerOffset = findPdfHeaderOffset(bytes);
+  const offsetShifts = headerOffset > 0 ? [0, headerOffset] : [0];
+  const queue: { offset: number; hybrid?: HybridRevision }[] = [{ offset: startXref }];
+  const visitedSections = new Set<number>();
+  const visitedXrefStreams = new Set<number>();
   const sections = new Set<number>();
   let sectionCount = 0;
   while (queue.length > 0) {
-    const rawSectionOffset = queue.shift();
-    if (rawSectionOffset === undefined) break;
+    const item = queue.shift();
+    if (item === undefined) break;
     let parsed = false;
     for (const offsetShift of offsetShifts) {
-      const sectionOffset = rawSectionOffset + offsetShift;
+      const sectionOffset = item.offset + offsetShift;
       if (sectionOffset < 0 || sectionOffset >= bytes.length) continue;
       if (visitedSections.has(sectionOffset)) onTooComplex();
       const pos = skipWsBounded(bytes, sectionOffset, scanBudget, onTooComplex);
       if (visitedSections.has(pos)) onTooComplex();
-      let next: { prev: number | null; xrefStm?: number | null } | null = null;
+      let next: { prev: number | null; xrefStm?: number | null; hybrid?: HybridRevision } | null = null;
       let streamAfterObj = -1;
       if (matchesKeyword(bytes, pos, XREF_WORD)) {
-        next = parsePlainXrefSection(bytes, pos, tables, maxEntries, offsetShift, scanBudget, rowBudget, onTooComplex);
+        if (!item.hybrid) next = parsePlainXrefSection(options, pos, state, offsetShift);
       } else {
         const afterObj = parseIndirectObjHeader(bytes, pos, scanBudget, onTooComplex);
         if (afterObj >= 0) {
           if (visitedXrefStreams.has(afterObj)) onTooComplex();
-          next = await parseXrefStreamSection(options, pos, afterObj, tables, offsetShift, scanBudget, rowBudget, decodedBudget);
+          next = await parseXrefStreamSection(options, pos, afterObj, state, offsetShift, item.hybrid);
           if (next) streamAfterObj = afterObj;
         }
       }
@@ -343,11 +332,11 @@ export async function validateXrefStreamOffsets(options: ValidateXrefOptions): P
       if (isOffsetInRanges(sectionOffset, excluded) || isOffsetInRanges(pos, excluded)) onTooComplex();
       visitedSections.add(sectionOffset);
       visitedSections.add(pos);
-      sections.add(pos);
+      if (!item.hybrid) sections.add(pos);
       if (streamAfterObj >= 0) visitedXrefStreams.add(streamAfterObj);
       if (++sectionCount > MAX_XREF_SECTIONS) onTooComplex();
-      if (next.xrefStm !== null && next.xrefStm !== undefined) queue.unshift(next.xrefStm);
-      if (next.prev !== null) queue.push(next.prev);
+      if (next.xrefStm !== null && next.xrefStm !== undefined) queue.unshift({ offset: next.xrefStm, hybrid: next.hybrid });
+      if (next.prev !== null) queue.push({ offset: next.prev });
       parsed = true;
       break;
     }
