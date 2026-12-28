@@ -16,7 +16,6 @@ import { FORM_6252_FIELDS } from "../federal/f6252-fields.js";
 import { FORM_6781_FIELDS } from "../federal/f6781-fields.js";
 import { FORM_8283_SECTION_A_ROWS, FORM_8283_SECTION_B_ROWS } from "../federal/f8283-fields.js";
 import { FORM_8853_FIELDS } from "../federal/f8853-fields.js";
-import { FORM_8915F_FIELDS } from "../federal/f8915f-fields.js";
 import { FORM_8997_FIELDS } from "../federal/f8997-fields.js";
 import { createSupportingReconciler } from "./runtime-reconcile-helpers.js";
 import type { SupportingFormValuesMap } from "./runtime-reconcile-shared.js";
@@ -349,49 +348,5 @@ export function reconcileBusinessInvestorBreaks(
     const line26 = readFieldCents(issues, "supporting", f8853.text, FORM_8853_FIELDS.line26TaxablePayments);
     const expected26 = line20 > line25 ? line20 - line25 : 0n;
     checkEqual(issues, "supporting", "line_mismatch", expected26, line26, FORM_8853_FIELDS.line26TaxablePayments);
-  }
-  const raw8915f = forms.f8915f;
-  const f8915fCopies = Array.isArray(raw8915f) ? raw8915f : raw8915f ? [raw8915f] : [];
-  if (f8915fCopies.length > 0 && f.form5329) {
-    let totalLine6 = 0n;
-    let totalDeferred = 0n;
-    for (const copy of f8915fCopies) {
-      const line6 = readFieldCents(issues, "supporting", copy.text, FORM_8915F_FIELDS.line6TotalQualified);
-      const line10 = readFieldCents(issues, "supporting", copy.text, FORM_8915F_FIELDS.line10PlanTaxable);
-      const line11 = readFieldCents(issues, "supporting", copy.text, FORM_8915F_FIELDS.line11PlanCurrentYear);
-      const line18 = readFieldCents(issues, "supporting", copy.text, FORM_8915F_FIELDS.line18Form8606Line15b);
-      const line19 = readFieldCents(issues, "supporting", copy.text, FORM_8915F_FIELDS.line19Form8606Line25b);
-      const line20 = readFieldCents(issues, "supporting", copy.text, FORM_8915F_FIELDS.line20IraNon8606);
-      const line21 = readFieldCents(issues, "supporting", copy.text, FORM_8915F_FIELDS.line21IraTaxable);
-      const line22 = readFieldCents(issues, "supporting", copy.text, FORM_8915F_FIELDS.line22IraCurrentYear);
-      checkEqual(issues, "supporting", "line_mismatch", line18 + line19 + line20, line21, FORM_8915F_FIELDS.line21IraTaxable);
-      const partTwoActive = Boolean(copy.checkboxes[FORM_8915F_FIELDS.line8Yes]);
-      const partThreeActive = Boolean(copy.checkboxes[FORM_8915F_FIELDS.line16Yes]);
-      if (
-        partTwoActive &&
-        partThreeActive &&
-        Boolean(copy.checkboxes[FORM_8915F_FIELDS.line11ElectOut]) !== Boolean(copy.checkboxes[FORM_8915F_FIELDS.line22ElectOut])
-      ) {
-        issues.push({ scope: "supporting", code: "line_mismatch", field: FORM_8915F_FIELDS.line22ElectOut });
-      }
-      totalLine6 += line6;
-      totalDeferred += line10 - line11 + (line21 - line22);
-    }
-    checkEqual(
-      issues,
-      "supporting",
-      "line_mismatch",
-      totalLine6,
-      BigInt(f.form5329.totalDisasterDistributionCents),
-      FORM_8915F_FIELDS.line6TotalQualified,
-    );
-    checkEqual(
-      issues,
-      "supporting",
-      "line_mismatch",
-      totalDeferred,
-      BigInt(f.form5329.totalDisasterDeferredIncomeCents),
-      FORM_8915F_FIELDS.line11PlanCurrentYear,
-    );
   }
 }

@@ -4,7 +4,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner } from "../../tax/core/params.js";
 import { computeScheduleCBusinessAmounts, type TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { checkEqual, type ExportReconciliationIssue, roundCents } from "./runtime-reconcile-shared.js";
+import { checkEqual, type ExportReconciliationIssue, reconcile1099RAccountBucket, roundCents } from "./runtime-reconcile-shared.js";
 
 type SectionCheck = (txfCode: number, expected: bigint, issueCode: string) => void;
 
@@ -64,11 +64,12 @@ function reconcile1099RSection(
   issues: ExportReconciliationIssue[],
 ): void {
   const included = includesSpouse ? input.form1099Rs : input.form1099Rs.filter((f) => f.owner !== "spouse");
-  const isSimple = (f: TaxReturnInput["form1099Rs"][number]) => (f.box7DistributionCode ?? "").toUpperCase().startsWith("S");
-  const isIra = (f: TaxReturnInput["form1099Rs"][number]) => f.iraSepSimple || f.isRothConversion || isSimple(f);
-  const simple = included.filter(isSimple);
-  const iraSep = included.filter((f) => isIra(f) && !isSimple(f));
-  const pension = included.filter((f) => !isIra(f));
+  const simple = included.filter((f) => reconcile1099RAccountBucket(f) === "simple_ira");
+  const iraSep = included.filter((f) => {
+    const bucket = reconcile1099RAccountBucket(f);
+    return bucket === "roth_ira" || bucket === "traditional_ira";
+  });
+  const pension = included.filter((f) => reconcile1099RAccountBucket(f) === "non_ira_plan");
 
   check(623, sumBigInt(simple.map((f) => f.box1GrossDistributionCents)), "f1099r_simple_gross_mismatch");
   check(624, sumBigInt(simple.map((f) => taxableAmountFor1099R(f))), "f1099r_simple_taxable_mismatch");

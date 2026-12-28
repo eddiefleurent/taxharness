@@ -32,6 +32,30 @@ export class ExportReconciliationError extends Error {
   }
 }
 
+const RECONCILE_ROTH_IRA_CODES = new Set(["J", "Q", "T"]);
+
+export function reconcileBox7Tokens(raw: string): readonly string[] {
+  const head =
+    raw
+      .trim()
+      .toUpperCase()
+      .split(/\s*(?:\(|[-–—:]\s+)/, 1)[0] ?? "";
+  const compact = head.replace(/[\s,/-]+/g, "");
+  return compact.length >= 1 && compact.length <= 2 && /^[A-Z0-9]+$/.test(compact) ? [...compact] : [];
+}
+
+export function reconcile1099RAccountBucket(form: {
+  iraSepSimple: boolean;
+  isRothConversion: boolean;
+  box7DistributionCode: string;
+}): "roth_ira" | "simple_ira" | "traditional_ira" | "non_ira_plan" {
+  const tokens = reconcileBox7Tokens(form.box7DistributionCode);
+  if (tokens.some((token) => RECONCILE_ROTH_IRA_CODES.has(token))) return "roth_ira";
+  if (tokens.includes("S")) return "simple_ira";
+  if (form.iraSepSimple || form.isRothConversion) return "traditional_ira";
+  return "non_ira_plan";
+}
+
 export function selectFieldsForYear<T>(taxYear: number, defaultFields: T, overrides?: Readonly<Partial<Record<number, T>>>): T {
   return overrides?.[taxYear] ?? defaultFields;
 }

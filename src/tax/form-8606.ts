@@ -3,6 +3,8 @@ import {
   isEarlyDistribution,
   isIraDistribution,
   isIraOrRothExcessReturn,
+  isRothIraDistribution,
+  isSimpleIraDistribution,
   isSubjectToEarlyDistributionPenalty,
   nonRollover1099RGrossCents,
   parseBox7DistributionCodes,
@@ -175,6 +177,7 @@ function evaluateOwnerDistributions(
 
   const separateIra: number[] = [];
   const separateNonConversionIra: number[] = [];
+  const separateQcdEligibleIra: number[] = [];
   const pensions: number[] = [];
   const earlyTaxableParts: number[] = [];
   const simpleEarlyTaxableParts: number[] = [];
@@ -182,7 +185,7 @@ function evaluateOwnerDistributions(
   const coveredSimpleEarlyGrossParts: number[] = [];
   for (const form of form1099Rs) {
     if (form.isRothConversion && form8606) continue;
-    const isSimpleEarly = form.box7DistributionCode.startsWith("S");
+    const isSimpleEarly = isSimpleIraDistribution(form);
     if (form8606 && isCoveredTraditionalDistribution(form)) {
       const nonRollover = nonRollover1099RGrossCents(form);
       if (nonRollover > 0 && isSubjectToEarlyDistributionPenalty(form, recipientAge)) {
@@ -199,7 +202,10 @@ function evaluateOwnerDistributions(
     const taxable = taxableAmountFor1099R(form);
     if (isIraDistribution(form)) {
       separateIra.push(taxable);
-      if (!form.isRothConversion) separateNonConversionIra.push(taxable);
+      if (!form.isRothConversion) {
+        separateNonConversionIra.push(taxable);
+        if (!isRothIraDistribution(form)) separateQcdEligibleIra.push(taxable);
+      }
     } else {
       pensions.push(taxable);
     }
@@ -218,12 +224,12 @@ function evaluateOwnerDistributions(
     simpleEarlyTaxableParts.push(simpleTaxable);
     earlyTaxableParts.push(sumSafeCents([applyRationalRate(taxable, totalEarlyGross, gross), -simpleTaxable]));
   }
-  const separateNonConversionCents = line(sumSafeCents(separateNonConversionIra));
+  const separateQcdEligibleCents = line(sumSafeCents(separateQcdEligibleIra));
   const separateIraQcdExcludedCents = Math.min(
     Math.max(0, sumSafeCents([line(qcdExcludedCents), -form8606QcdExcludedCents])),
-    separateNonConversionCents,
+    separateQcdEligibleCents,
   );
-  const qcdEligibleIraCents = sumSafeCents([form8606QcdCapCents, separateNonConversionCents]);
+  const qcdEligibleIraCents = sumSafeCents([form8606QcdCapCents, separateQcdEligibleCents]);
   return {
     form8606,
     separateIra,
