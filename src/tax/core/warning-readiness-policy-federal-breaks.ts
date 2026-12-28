@@ -50,7 +50,13 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmedSummary: "Statutory tax-free receipt inclusion in gross income confirmed",
   },
   FORM_1098_MORTGAGE_LIMIT_REVIEW: { disposition: "advisory" },
-  FORM_1098_SCHEDULE_A_MISMATCH: { disposition: "advisory" },
+  FORM_1098_SCHEDULE_A_MISMATCH: {
+    disposition: "confirmable",
+    manualStep:
+      "Reconcile explicit scheduleA or itemizedDeductionsCents against your Form 1098 form1098s totals, or confirm that your preserved deduction amount is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 1098 and Schedule A deduction override confirmed",
+  },
   RENTAL_DEPRECIATION_NOT_ENTERED: { disposition: "advisory" },
   SCHEDULE_A_STATE_WITHHOLDING_NOT_ENTERED: { disposition: "advisory" },
   ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH: {
@@ -67,13 +73,41 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Form 3921 ISO exercise prices and AMT bargain element confirmed",
   },
-  FORM_1099C_MIXED_BANKRUPTCY_CODES: { disposition: "advisory" },
+  FORM_1099C_MIXED_BANKRUPTCY_CODES: {
+    disposition: "blocking",
+    manualStep:
+      "Form 1099-C records mixing Title 11 bankruptcy (Box 6 code A) and non-bankruptcy discharges require separate Form 982 handling under IRC section 108(a)(1)(A); separate the discharges or prepare Form 982 outside TaxHarness before filing.",
+  },
   FORM_1099C_INSOLVENCY_REVIEW: { disposition: "advisory" },
-  FORM_1099C_FORM_982_MISMATCH: { disposition: "advisory" },
-  FORM_1099_LTC_NONQUALIFIED_CONTRACT: { disposition: "advisory" },
-  FORM_1099_LTC_MIXED_ILLNESS_STATUS: { disposition: "advisory" },
-  FORM_1099_LTC_MIXED_PAYMENT_TYPE: { disposition: "advisory" },
-  FORM_1099_LTC_ADB_MISMATCH: { disposition: "advisory" },
+  FORM_1099C_FORM_982_MISMATCH: {
+    disposition: "confirmable",
+    manualStep:
+      "Reconcile explicit form982.canceledDebtCents against your Form 1099-C form1099Cs totals, or confirm that your preserved Form 982 amount is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 1099-C and Form 982 canceled debt override confirmed",
+  },
+  FORM_1099_LTC_NONQUALIFIED_CONTRACT: {
+    disposition: "blocking",
+    manualStep:
+      "Nonqualified Form 1099-LTC long-term care payments (Box 4 unchecked) are excluded from Form 8853 line 18 and require manual tax determination; resolve the contract qualification or prepare Form 8853 outside TaxHarness before filing.",
+  },
+  FORM_1099_LTC_MIXED_ILLNESS_STATUS: {
+    disposition: "blocking",
+    manualStep:
+      "Mixed terminal and chronic illness Form 1099-LTC records fall back to illnessStatus none and drop IRC section 101(g) exclusions; resolve the Box 5 illness status or prepare Form 8853 outside TaxHarness before filing.",
+  },
+  FORM_1099_LTC_MIXED_PAYMENT_TYPE: {
+    disposition: "blocking",
+    manualStep:
+      "Mixed per-diem and reimbursed Form 1099-LTC records disable the per-diem cap calculation; separate the Box 3 payment types or prepare Form 8853 outside TaxHarness before filing.",
+  },
+  FORM_1099_LTC_ADB_MISMATCH: {
+    disposition: "confirmable",
+    manualStep:
+      "Reconcile explicit acceleratedDeathBenefits against your Form 1099-LTC form1099Ltcs totals, or confirm that your preserved Form 8853 amounts are accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 1099-LTC and Form 8853 accelerated death benefits override confirmed",
+  },
   FORM_1099_MISC_BOX6_SE_TAX_REVIEW: {
     disposition: "confirmable",
     manualStep:
