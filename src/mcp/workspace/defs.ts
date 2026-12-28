@@ -43,7 +43,12 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
         state: { type: "string", description: "Ignored if partYearStates set" },
         roundingMode: { type: "string", enum: [...RoundingModeSchema.options] },
-        partYearStates: { type: "array", items: { type: "object", required: ["state", "residency"] }, minItems: 1 },
+        partYearStates: {
+          type: "array",
+          description: "Replaces state",
+          items: { type: "object", required: ["state", "residency"] },
+          minItems: 1,
+        },
         repairSidecar: { type: "boolean" },
         intent: INTENT_SCHEMA_PROPERTY,
       },

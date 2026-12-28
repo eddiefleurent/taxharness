@@ -11,7 +11,7 @@ export function withLocalOutputPathSchema(tool: McpToolDefinition): McpToolDefin
   const properties = isRecord(schema.properties) ? schema.properties : {};
   return {
     ...tool,
-    description: `${tool.description}; optional absolute outputPath creates a new file`,
+    description: `${tool.description}; absolute outputPath creates new file`,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: { ...schema, properties: { ...properties, outputPath: { type: "string" } } },
   };
