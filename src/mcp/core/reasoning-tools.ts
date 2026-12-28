@@ -44,7 +44,7 @@ import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schema
 export const EXPLAIN_LINE_TOOL: McpToolDefinition = {
   name: "taxharness_explain_line",
   title: "Explain line",
-  description: 'Line steps/citations/graph; "16"/"16a"/"17"/"amt"',
+  description: "Line steps/citations/graph",
   inputSchema: {
     type: "object",
     properties: {

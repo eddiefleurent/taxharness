@@ -1,7 +1,14 @@
 import { containsUnmaskedTin } from "../../redaction/index.js";
+import type { FilingStatus } from "../../tax/core/schemas.js";
 import { hasExplicitSummaryEvidence } from "../multi-account-summary.js";
 import { ownerForRecipient } from "../owner.js";
 import type { W2OwnerHints } from "../types.js";
+
+export interface UncertainOwnerNotice {
+  formLabel: string;
+  path: string;
+  message: string;
+}
 
 export type NativeIdentity = {
   payerOrEmployerName?: string;
@@ -32,13 +39,13 @@ export function hasPrintedValues(record: object): boolean {
 export function mapNativeRecords<Row extends NativeIdentity & NativeSummaryIdentity, Output extends object>(
   rows: readonly Row[] | undefined,
   idPrefix: string,
-  map: (row: Row, id: string, payer: string) => Output | undefined,
+  map: (row: Row, id: string, payer: string, index: number) => Output | undefined,
   failures?: string[],
 ): Output[] {
   return (rows ?? []).flatMap((row, index) => {
     if (row.voided || !hasPrintedValues(row)) return [];
     try {
-      const result = map(row, `${idPrefix}-${index}`, safePayer(row.payerOrEmployerName, "Unknown payer"));
+      const result = map(row, `${idPrefix}-${index}`, safePayer(row.payerOrEmployerName, "Unknown payer"), index);
       if (!result) return [];
       const recipientName = row.recipientName ?? row.employeeName;
       nativeIdentities.set(result, {
@@ -69,8 +76,33 @@ export function mapNativeRecords<Row extends NativeIdentity & NativeSummaryIdent
   });
 }
 
-export function importedOwner(row: NativeIdentity): "primary" | "spouse" {
-  return row.ownerHint === "spouse" ? "spouse" : "primary";
+export function uncertainOwnerWarningMessage(formLabel: string): string {
+  return `${formLabel} owner could not be matched to primary or spouse on an MFJ return and defaulted to primary. Confirm owner before filing.`;
+}
+
+export function recordUncertainOwner(
+  uncertainOwners: UncertainOwnerNotice[] | undefined,
+  uncertain: boolean,
+  formKey: string,
+  formLabel: string,
+  index: number,
+): void {
+  if (uncertain) {
+    uncertainOwners?.push({ formLabel, path: `${formKey}[${index}]`, message: uncertainOwnerWarningMessage(formLabel) });
+  }
+}
+
+export function resolveIndividualOwner(
+  row: { recipientName?: string; ownerHint?: string },
+  hints: W2OwnerHints | undefined,
+  filingStatus: FilingStatus = "mfj",
+): { owner: "primary" | "spouse"; uncertain: boolean } {
+  const ownership = ownerForRecipient(row.recipientName, hints, row.ownerHint);
+  if (!ownership.uncertain) return { owner: ownership.owner, uncertain: false };
+  if (row.ownerHint === "primary" || row.ownerHint === "spouse") {
+    return { owner: row.ownerHint, uncertain: false };
+  }
+  return { owner: "primary", uncertain: filingStatus === "mfj" };
 }
 
 export function recipientOwner(

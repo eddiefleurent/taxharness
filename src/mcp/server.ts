@@ -20,7 +20,7 @@ function localDefinition(tool: McpToolDefinition): McpToolDefinition {
   if (tool.name !== "taxharness_interview" && tool.name !== "taxharness_check_gaps") return tool;
   return {
     ...tool,
-    description: `${tool.description}. Saves supplied review data in workspace mode.`,
+    description: `${tool.description}. Workspace mode saves review data.`,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   };
 }

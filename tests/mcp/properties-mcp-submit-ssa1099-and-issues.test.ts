@@ -38,9 +38,10 @@ describe("Property: submit_extraction ssa1099s parity and field-level validation
           expect(patched.ok).toBe(true);
 
           const payload = await submit({ taxYear: 2025, filingStatus: "mfj", state: "NJ", documents: [{ ssa1099s: [record] }] });
-          expect(payload.needs_review).toEqual([]);
+          const unstated = recipient === undefined;
+          expect(payload.needs_review.map(({ code, path }) => [code, path])).toEqual(unstated ? [["owner_uncertain", "ssa1099s[0]"]] : []);
           expect(payload.appliedCount).toBe(1);
-          expect(payload.documents[0]?.status).toBe("applied");
+          expect(payload.documents[0]?.status).toBe(unstated ? "needs_review" : "applied");
           expect(payload.documents[0]?.recordCounts.ssa1099s).toBe(1);
           expect(payload.draft.ssa1099s).toHaveLength(1);
           expect(payload.draft.ssa1099s[0]?.box5NetBenefitsCents).toBe(box5NetBenefitsCents);

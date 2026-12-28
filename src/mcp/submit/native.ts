@@ -11,10 +11,13 @@ import {
   type NativeEducationHealth,
 } from "../../pipeline/native-pdf/native-education-health.js";
 import { nativePageRecords, nativePriorReturnSummary } from "../../pipeline/native-pdf/native-pdf-records.js";
+import type { UncertainOwnerNotice } from "../../pipeline/native-pdf/native-record-map.js";
 import { hasSpecialForms, mapNativeSpecialForms, type NativeSpecialForms } from "../../pipeline/native-pdf/native-special-forms.js";
 import { type NativeAssemblyMeta, registerNativeBatchMeta } from "../../pipeline/post-extract-assembly.js";
+import type { W2OwnerHints } from "../../pipeline/types.js";
 import type { PriorYearReturnSummary } from "../../tax/prior-return-summary.js";
 import { centsToNativeRow } from "./cents.js";
+import { reportUncertainOwners, submittedRowPath } from "./owner.js";
 import { type DocState, type Finding, isRecord, KIND_KEYS, NATIVE_ROW_SCHEMAS } from "./records.js";
 import { extractValidationDetails } from "./validation-issues.js";
 
@@ -23,6 +26,7 @@ export function processNativeArrays(args: {
   rawDoc: Record<string, unknown>;
   taxYear: number;
   filingStatus: Parameters<typeof nativePageRecords>[3];
+  ownerHints?: W2OwnerHints;
   scheduleCOwner: "primary" | "spouse";
   docIndex: number;
   documentNumber: number;
@@ -40,6 +44,7 @@ export function processNativeArrays(args: {
     rawDoc,
     taxYear,
     filingStatus,
+    ownerHints,
     scheduleCOwner,
     docIndex,
     documentNumber,
@@ -80,7 +85,7 @@ export function processNativeArrays(args: {
     state.findings.push({
       code: `money_${issue.reason}`,
       message: "A money value could not be used as submitted and was left blank for review; no value was invented.",
-      path: issue.path,
+      path: submittedRowPath(issue.path, state.nativeRowIndexes),
       pathDigest: state.pathDigest,
     });
   }
@@ -103,11 +108,26 @@ export function processNativeArrays(args: {
   for (const [key, indexes] of brokenRows) {
     const rows = normalizedRecord[key];
     if (Array.isArray(rows)) normalizedRecord[key] = rows.filter((_, index) => !indexes.has(index));
+    const submitted = state.nativeRowIndexes?.get(key);
+    if (submitted)
+      state.nativeRowIndexes?.set(
+        key,
+        submitted.filter((_, index) => !indexes.has(index)),
+      );
   }
   const failures: string[] = [];
   const reviewWarnings: string[] = [];
+  const uncertainOwners: UncertainOwnerNotice[] = [];
   const pageIndex = Math.max(0, (state.pageNumber ?? docIndex + 1) - 1);
-  for (const batch of nativePageRecords(normalized, `local-${docIndex}`, undefined, filingStatus, failures, reviewWarnings)) {
+  for (const batch of nativePageRecords(
+    normalized,
+    `local-${docIndex}`,
+    ownerHints,
+    filingStatus,
+    failures,
+    reviewWarnings,
+    uncertainOwners,
+  )) {
     registerNativeBatchMeta(meta, batch, {
       documentIndex: documentNumber,
       pageIndex,
@@ -145,7 +165,13 @@ export function processNativeArrays(args: {
     if (edu.form1098Ts.length > 0) state.counts.form1098Ts = (state.counts.form1098Ts ?? 0) + edu.form1098Ts.length;
     if (edu.form1095As.length > 0) state.counts.form1095As = (state.counts.form1095As ?? 0) + edu.form1095As.length;
   }
-  const special = mapNativeSpecialForms(normalized, { documentIndex: documentNumber, pageIndex });
+  const special = mapNativeSpecialForms(
+    normalized,
+    { documentIndex: documentNumber, pageIndex },
+    ownerHints,
+    filingStatus,
+    uncertainOwners,
+  );
   if (hasSpecialForms(special)) {
     specialPages.push(special);
     if (special.form1099Ltcs.length > 0) state.counts.form1099Ltcs = (state.counts.form1099Ltcs ?? 0) + special.form1099Ltcs.length;
@@ -153,6 +179,11 @@ export function processNativeArrays(args: {
     const k1Count = special.scheduleK1s?.length ?? 0;
     if (k1Count > 0) state.counts.scheduleK1s = (state.counts.scheduleK1s ?? 0) + k1Count;
   }
+  reportUncertainOwners(
+    state,
+    uncertainOwners.map((notice) => ({ ...notice, path: submittedRowPath(notice.path, state.nativeRowIndexes) })),
+    warnings,
+  );
   const prior = nativePriorReturnSummary(normalized, taxYear);
   if (prior) priors.push(prior);
 }
@@ -186,4 +217,8 @@ export function appendValidatedNativeRow(
   }
   nativeArrays[key] ??= [];
   nativeArrays[key].push(accepted);
+  state.nativeRowIndexes ??= new Map();
+  const submitted = state.nativeRowIndexes.get(key);
+  if (submitted) submitted.push(rowIndex);
+  else state.nativeRowIndexes.set(key, [rowIndex]);
 }

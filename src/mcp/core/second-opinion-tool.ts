@@ -13,7 +13,7 @@ const taxInput = { ...COMPACT_TAX_INPUT_PROPERTY, required: ["taxYear", "filingS
 export const SECOND_OPINION_TOOL: McpToolDefinition = {
   name: "taxharness_second_opinion",
   title: "Audit filed packet",
-  description: "Filed lines vs return; packet.taxYear required; replay needs input+inputsConfirmed",
+  description: "Filed lines vs return; replay needs input+inputsConfirmed",
   annotations: READ_ONLY_ANNOTATIONS,
   inputSchema: {
     type: "object",
@@ -26,7 +26,7 @@ export const SECOND_OPINION_TOOL: McpToolDefinition = {
         additionalProperties: false,
         required: ["taxYear", "lines"],
         properties: {
-          taxYear: { type: "integer", description: "Must match workspace year for comparison" },
+          taxYear: { type: "integer", description: "Must match workspace year" },
           input: taxInput,
           inputsConfirmed: { type: "boolean" },
           lines: {
@@ -40,13 +40,12 @@ export const SECOND_OPINION_TOOL: McpToolDefinition = {
               properties: {
                 form: { type: "string", enum: PACKET_FORMS },
                 state: { type: "string" },
-                line: { type: "string", maxLength: 64, description: "Line ID" },
+                line: { type: "string", maxLength: 64 },
                 amountCents: { type: "integer" },
                 evidence: {
                   type: "object",
                   additionalProperties: false,
                   required: ["page", "printedLabel", "legibility"],
-                  description: "Printed evidence",
                   properties: {
                     page: { type: "integer", minimum: 1, maximum: 500 },
                     printedLabel: { type: "string", maxLength: 160 },

@@ -176,7 +176,7 @@ describe("taxharness_submit_extraction disjoint-state merge lineage", () => {
     expect(mergedDivs[1]?.additionalStates?.map((row) => row.state)).toEqual(["NY"]);
   });
 
-  it("reports applied status and count for merged multi-state 1099-R records", async () => {
+  it("counts merged multi-state 1099-R records once and asks for their unstated owner", async () => {
     const payload = await submit({
       documents: [
         {
@@ -202,9 +202,12 @@ describe("taxharness_submit_extraction disjoint-state merge lineage", () => {
         },
       ],
     });
-    expect(payload.needs_review).toEqual([]);
+    expect(payload.needs_review).toMatchObject([
+      { code: "owner_uncertain", path: "form1099Rs[0]" },
+      { code: "owner_uncertain", path: "form1099Rs[1]" },
+    ]);
     expect(payload.appliedCount).toBe(1);
-    expect((payload.documents as Array<{ status: string }>)[0]?.status).toBe("applied");
+    expect((payload.documents as Array<{ status: string }>)[0]?.status).toBe("needs_review");
     const rs = (payload.draft as { form1099Rs: Array<{ state?: string; additionalStates?: Array<{ state: string }> }> }).form1099Rs;
     expect(rs).toHaveLength(1);
     expect(rs[0]?.state).toBe("CA");

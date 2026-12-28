@@ -1,6 +1,7 @@
 import { PAGE_KINDS, RECORD_ARRAY_KEYS } from "../../ai/native-pdf/native-pdf-schema.js";
 import { INTENT_SCHEMA_PROPERTY } from "../core/intent.js";
 import type { McpToolDefinition } from "../core/protocol.js";
+import { OWNER_NAMES_SCHEMA } from "../ingest/metadata.js";
 import { SUBMIT_BATCH_SCHEMA } from "./batch-schema.js";
 
 const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
@@ -39,6 +40,8 @@ export const LOCAL_SUBMIT_EXTRACTION_TOOL: McpToolDefinition = {
       taxYear: { type: "integer" },
       filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
       state: { type: "string" },
+      primaryNames: OWNER_NAMES_SCHEMA,
+      spouseNames: OWNER_NAMES_SCHEMA,
       intent: INTENT_SCHEMA_PROPERTY,
     },
     oneOf: [

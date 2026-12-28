@@ -56,11 +56,7 @@ function withApplySchema(tool: McpToolDefinition): McpToolDefinition {
 function withRevisionSchema(tool: McpToolDefinition): McpToolDefinition {
   const local = withLocalWorkspaceSchema(withLocalInputPathSchema(tool));
   const properties = isRecord(local.inputSchema.properties) ? local.inputSchema.properties : {};
-  return {
-    ...local,
-    description: `${tool.description} inputPath/workspace/revision`,
-    inputSchema: { ...local.inputSchema, properties: { ...properties, revision: { type: "integer", minimum: 1 } } },
-  };
+  return { ...local, inputSchema: { ...local.inputSchema, properties: { ...properties, revision: { type: "integer", minimum: 1 } } } };
 }
 
 const LOCAL_INVESTOR_TOOLS: readonly McpToolDefinition[] = [

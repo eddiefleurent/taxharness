@@ -1,5 +1,5 @@
 import type { NormalizedPage } from "../../ai/index.js";
-import type { Form982Input } from "../../tax/core/schemas.js";
+import type { FilingStatus, Form982Input } from "../../tax/core/schemas.js";
 import type { AcceleratedDeathBenefitsInput } from "../../tax/core/schemas-individual-breaks.js";
 import type { ScheduleK1Detail } from "../../tax/core/schemas-k1.js";
 import {
@@ -11,7 +11,7 @@ import {
   type Native1099Ltc,
 } from "../special-forms-assembly.js";
 import type { NativeSpecialForms, W2OwnerHints } from "../types.js";
-import { hasPrintedValues, safePayer } from "./native-record-map.js";
+import { hasPrintedValues, safePayer, type UncertainOwnerNotice } from "./native-record-map.js";
 import { dedupeScheduleK1s, mapNativeScheduleK1s, type NativeScheduleK1, scheduleK1Details } from "./native-schedule-k1.js";
 
 export type { Native1099C, Native1099Ltc, NativeSpecialForms };
@@ -71,13 +71,15 @@ export function mapNativeSpecialForms(
   page: NormalizedPage,
   location?: { documentIndex: number; pageIndex: number },
   hints?: W2OwnerHints,
+  filingStatus: FilingStatus = "mfj",
+  uncertainOwners?: UncertainOwnerNotice[],
 ): NativeSpecialForms {
   const printed = <T extends object>(rows: readonly T[] | undefined): T[] =>
     (rows ?? []).filter((row) => !("voided" in row && row.voided === true) && hasPrintedValues(row));
   return {
     form1099Ltcs: printed(page.form1099Ltcs).map((row) => map1099Ltc(row, location)),
     form1099Cs: printed(page.form1099Cs).map((row) => map1099C(row, location)),
-    scheduleK1s: mapNativeScheduleK1s(page, location, hints),
+    scheduleK1s: mapNativeScheduleK1s(page, location, hints, filingStatus, uncertainOwners),
   };
 }
 

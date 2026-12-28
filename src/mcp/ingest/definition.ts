@@ -1,12 +1,13 @@
 import { TAX_YEARS } from "../../tax/core/schemas.js";
 import { INTENT_SCHEMA_PROPERTY } from "../core/intent.js";
 import type { McpToolDefinition } from "../core/protocol.js";
+import { OWNER_NAMES_SCHEMA } from "./metadata.js";
 import { PDF_PAGES_SCHEMA } from "./pages.js";
 
 export const LOCAL_INGEST_TOOL: McpToolDefinition = {
   name: "taxharness_ingest_files",
   title: "Ingest local files",
-  description: "Local imports, dryRun and pdfPages (triage/read/render).",
+  description: "Local imports or PDF pages",
   inputSchema: {
     type: "object",
     properties: {
@@ -18,18 +19,8 @@ export const LOCAL_INGEST_TOOL: McpToolDefinition = {
       txfReferenceProfile: { type: "string", enum: ["v042", "alternate-brokerage"] },
       filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
       state: { type: "string" },
-      primaryNames: {
-        oneOf: [
-          { type: "string", maxLength: 8192 },
-          { type: "array", items: { type: "string" } },
-        ],
-      },
-      spouseNames: {
-        oneOf: [
-          { type: "string", maxLength: 8192 },
-          { type: "array", items: { type: "string" } },
-        ],
-      },
+      primaryNames: OWNER_NAMES_SCHEMA,
+      spouseNames: OWNER_NAMES_SCHEMA,
       baseInputPath: { type: "string" },
       workspace: { type: "string" },
       expectedRevision: { type: "integer" },

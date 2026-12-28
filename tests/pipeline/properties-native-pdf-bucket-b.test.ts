@@ -432,8 +432,15 @@ describe("1099-INT ownerHint and refund-only 1099-G extraction properties", () =
       for (const { states, expected } of stateCases) {
         const clean = runReconcile(key, { ...baseRow, states });
         expect(clean.importWarnings.some((w) => w.message.includes("multiple state rows"))).toBe(false);
-        expect(clean.pagesNeedingReview).toBe(0);
-        expect(clean.audit.needsHumanReview).toBe(false);
+        const ownerWarnings = (from: PageStageResult) =>
+          from.importWarnings.filter((w) => w.message.includes("owner could not be matched"));
+        expect(ownerWarnings(clean)).toHaveLength(1);
+        expect(ownerWarnings(clean)[0]?.message).toContain(label);
+        expect(clean.pagesNeedingReview).toBe(1);
+        const hinted = runReconcile(key, { ...baseRow, ownerHint: "primary", states });
+        expect(ownerWarnings(hinted)).toEqual([]);
+        expect(hinted.pagesNeedingReview).toBe(0);
+        expect(hinted.audit.needsHumanReview).toBe(false);
         const [record] = clean.nativeRecords?.[0]?.records ?? [];
         if (expected) expect(record).toMatchObject(expected);
         else expect(record).not.toHaveProperty("stateWithheldCents");

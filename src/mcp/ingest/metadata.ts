@@ -2,7 +2,8 @@ import { RECORD_KINDS } from "../../pipeline/return-merge.js";
 import { MAX_OWNER_NAMES, parseKnownNames } from "../../redaction/index.js";
 import { isRecord } from "../../tax/core/guards.js";
 
-const MAX_NAMES_CHARS = 8192;
+export const MAX_NAMES_CHARS = 8192;
+export const OWNER_NAMES_SCHEMA = { type: ["string", "array"], maxLength: MAX_NAMES_CHARS, items: { type: "string" } };
 
 function parseOwnerNameField(
   raw: unknown,

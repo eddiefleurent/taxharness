@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { WorkspaceBusyError } from "../../workspace/lock.js";
 import { defaultWorkspaceRoot } from "../../workspace/store.js";
 import type { McpToolCallResult } from "../core/protocol.js";
+import { parseOwnerNames } from "../ingest/metadata.js";
 import { control, EXPECTED_REVISION_WORKSPACE_REQUIRED, ID, WORKSPACE_DRAFT_CONFLICT } from "./batch-schema.js";
 import {
   deleteBatchFile,
@@ -106,6 +107,8 @@ export function createStagedSubmit(submitOptions: StagedSubmitOptions = {}) {
     try {
       if (action.action === "start") {
         const { action: _action, documentId, ...storedOptions } = action;
+        const ownerNames = parseOwnerNames(storedOptions);
+        if (!ownerNames.ok) return error(ownerNames.error);
         const options = overrides.includeInput !== undefined ? { ...storedOptions, includeInput: overrides.includeInput } : storedOptions;
         const pageCount = Number(ID.exec(documentId)?.[1]);
         if (pageCount > 200) return error("Invalid document page count.");
