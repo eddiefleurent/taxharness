@@ -184,6 +184,7 @@ describe("taxharness_submit_extraction disjoint-state merge lineage", () => {
           form1099Rs: [
             {
               payerOrEmployerName: "Pension Trust",
+              ownerHint: "primary",
               box1GrossDistribution: "30,000.00",
               box2aTaxableAmount: "30,000.00",
               box4FedWithheld: "3,000.00",
@@ -192,6 +193,7 @@ describe("taxharness_submit_extraction disjoint-state merge lineage", () => {
             },
             {
               payerOrEmployerName: "Pension Trust",
+              ownerHint: "primary",
               box1GrossDistribution: "30,000.00",
               box2aTaxableAmount: "30,000.00",
               box4FedWithheld: "3,000.00",
