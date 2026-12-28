@@ -86,6 +86,7 @@ export type DocState = {
   extracted: object[];
   counts: Record<string, number>;
   findings: Finding[];
+  nativeRowIndexes?: Map<string, number[]>;
 };
 const StrictW2 = W2Schema.extend({ box12: Box12EntrySchema.strict().array().max(50).optional() }).strict();
 type AnySchema = z.ZodTypeAny;
@@ -261,7 +262,7 @@ export function engineRecord(
   _qs?: TaxReturnInput["form1099Qs"],
   meta?: { assembly: NativeAssemblyMeta; documentNumber: number; docId: string; scheduleCOwner: "primary" | "spouse" },
   engineSpecial?: EngineSpecialForms,
-): void {
+): boolean {
   const addFinding = (code: string, message: string) =>
     state.findings.push({ code, message, path: `${key}[${rowIndex}]`, pathDigest: state.pathDigest });
   const clean: Record<string, unknown> = { ...row };
@@ -272,7 +273,7 @@ export function engineRecord(
       "money_unexpected_negative",
       "A money value was submitted as a negative amount and was not imported; no value was invented.",
     );
-    return;
+    return false;
   }
   for (const field of ["copyLabel", "isSummary"]) delete clean[field];
   if (key === "form1099Ltcs" || key === "form1099Cs" || key === "form3922s") {
@@ -334,7 +335,7 @@ export function engineRecord(
   const stored = route?.();
   if (!route) {
     addFinding("unsupported_form", `Form key ${key} has no TaxHarness draft field and was not imported.`);
-    return;
+    return false;
   }
   if (!stored?.ok) {
     const details = extractValidationDetails(stored ? stored.issues : [], key, "engine");
@@ -346,7 +347,7 @@ export function engineRecord(
       ...(details.fields.length > 0 ? { fields: details.fields } : {}),
       ...(details.issues.length > 0 ? { issues: details.issues } : {}),
     });
-    return;
+    return false;
   }
   const { record, batch } = stored;
   if (key === "capitalLots") {
@@ -378,4 +379,5 @@ export function engineRecord(
   }
   if (key !== "form1099Ltcs" && key !== "form1099Cs" && key !== "scheduleK1s") state.extracted.push(record);
   state.counts[key] = (state.counts[key] ?? 0) + 1;
+  return true;
 }

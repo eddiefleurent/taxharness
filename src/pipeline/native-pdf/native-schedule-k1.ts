@@ -87,19 +87,18 @@ export function mapNativeScheduleK1s(
   filingStatus: FilingStatus = "mfj",
   uncertainOwners?: UncertainOwnerNotice[],
 ): NativeScheduleK1[] {
-  return (page.scheduleK1s ?? [])
-    .filter((row) => row.voided !== true && hasPrintedValues(row))
-    .map((row, index) => {
-      const mapped = mapRow(row, location, hints, filingStatus);
-      if (mapped.ownerUncertain) {
-        uncertainOwners?.push({
-          formLabel: "Schedule K-1",
-          path: `scheduleK1s[${index}]`,
-          message: uncertainOwnerWarningMessage("Schedule K-1"),
-        });
-      }
-      return mapped;
-    });
+  return (page.scheduleK1s ?? []).flatMap((row, index) => {
+    if (row.voided === true || !hasPrintedValues(row)) return [];
+    const mapped = mapRow(row, location, hints, filingStatus);
+    if (mapped.ownerUncertain) {
+      uncertainOwners?.push({
+        formLabel: "Schedule K-1",
+        path: `scheduleK1s[${index}]`,
+        message: uncertainOwnerWarningMessage("Schedule K-1"),
+      });
+    }
+    return [mapped];
+  });
 }
 
 const scheduleK1Key = (record: NativeScheduleK1): string =>

@@ -16,35 +16,16 @@ import { hasSpecialForms, mapNativeSpecialForms, type NativeSpecialForms } from 
 import { type NativeAssemblyMeta, registerNativeBatchMeta } from "../../pipeline/post-extract-assembly.js";
 import type { W2OwnerHints } from "../../pipeline/types.js";
 import type { PriorYearReturnSummary } from "../../tax/prior-return-summary.js";
-import { parseOwnerNames } from "../ingest/metadata.js";
 import { centsToNativeRow } from "./cents.js";
+import { reportUncertainOwners, submittedRowPath } from "./owner.js";
 import { type DocState, type Finding, isRecord, KIND_KEYS, NATIVE_ROW_SCHEMAS } from "./records.js";
 import { extractValidationDetails } from "./validation-issues.js";
-
-export function parseSubmitOwnerHints(
-  rawArgs: Record<string, unknown>,
-): { ok: true; ownerHints: W2OwnerHints | undefined } | { ok: false; error: string } {
-  const parsed = parseOwnerNames(rawArgs);
-  if (!parsed.ok) return parsed;
-  const ownerHints =
-    parsed.primaryNames.length > 0 || parsed.spouseNames.length > 0
-      ? { primaryNames: parsed.primaryNames, spouseNames: parsed.spouseNames }
-      : undefined;
-  return { ok: true, ownerHints };
-}
-
-function printsRecipient(page: object, noticePath: string): boolean {
-  const formKey = noticePath.slice(0, noticePath.indexOf("["));
-  const rows: unknown = Object.entries(page).find(([key]) => key === formKey)?.[1];
-  return Array.isArray(rows) && rows.some((row) => isRecord(row) && Boolean(row.recipientName));
-}
 
 export function processNativeArrays(args: {
   nativeArrays: Record<string, unknown[]>;
   rawDoc: Record<string, unknown>;
   taxYear: number;
   filingStatus: Parameters<typeof nativePageRecords>[3];
-  filingStatusDeclared: boolean;
   ownerHints?: W2OwnerHints;
   scheduleCOwner: "primary" | "spouse";
   docIndex: number;
@@ -63,7 +44,6 @@ export function processNativeArrays(args: {
     rawDoc,
     taxYear,
     filingStatus,
-    filingStatusDeclared,
     ownerHints,
     scheduleCOwner,
     docIndex,
@@ -105,7 +85,7 @@ export function processNativeArrays(args: {
     state.findings.push({
       code: `money_${issue.reason}`,
       message: "A money value could not be used as submitted and was left blank for review; no value was invented.",
-      path: issue.path,
+      path: submittedRowPath(issue.path, state.nativeRowIndexes),
       pathDigest: state.pathDigest,
     });
   }
@@ -128,6 +108,12 @@ export function processNativeArrays(args: {
   for (const [key, indexes] of brokenRows) {
     const rows = normalizedRecord[key];
     if (Array.isArray(rows)) normalizedRecord[key] = rows.filter((_, index) => !indexes.has(index));
+    const submitted = state.nativeRowIndexes?.get(key);
+    if (submitted)
+      state.nativeRowIndexes?.set(
+        key,
+        submitted.filter((_, index) => !indexes.has(index)),
+      );
   }
   const failures: string[] = [];
   const reviewWarnings: string[] = [];
@@ -193,15 +179,11 @@ export function processNativeArrays(args: {
     const k1Count = special.scheduleK1s?.length ?? 0;
     if (k1Count > 0) state.counts.scheduleK1s = (state.counts.scheduleK1s ?? 0) + k1Count;
   }
-  const jointEvidence = filingStatusDeclared || ownerHints !== undefined;
-  const flagged = uncertainOwners.filter((notice) => jointEvidence || printsRecipient(normalized, notice.path));
-  const { pageNumber, pathDigest } = state;
-  for (const { message, path } of flagged) {
-    state.findings.push({ code: "owner_uncertain", message, path, pathDigest, pageNumber });
-  }
-  for (const message of new Set(flagged.map((notice) => notice.message))) {
-    warnings?.push({ code: "owner_uncertain", message, pageNumber });
-  }
+  reportUncertainOwners(
+    state,
+    uncertainOwners.map((notice) => ({ ...notice, path: submittedRowPath(notice.path, state.nativeRowIndexes) })),
+    warnings,
+  );
   const prior = nativePriorReturnSummary(normalized, taxYear);
   if (prior) priors.push(prior);
 }
@@ -235,4 +217,8 @@ export function appendValidatedNativeRow(
   }
   nativeArrays[key] ??= [];
   nativeArrays[key].push(accepted);
+  state.nativeRowIndexes ??= new Map();
+  const submitted = state.nativeRowIndexes.get(key);
+  if (submitted) submitted.push(rowIndex);
+  else state.nativeRowIndexes.set(key, [rowIndex]);
 }

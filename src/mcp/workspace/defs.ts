@@ -20,7 +20,7 @@ const OPERATION_SCHEMA = {
     value: { description: "set/merge value (null clears)" },
     collection: { type: "string", description: "Array key e.g. w2s, capitalLots" },
     id: { type: "string", description: "Record id" },
-    index: { type: "integer", minimum: 0, description: "0-based index" },
+    index: { type: "integer", minimum: 0, description: "0-based" },
     record: { description: "Item to add" },
     changes: { description: "Partial merge; null deletes" },
   },
@@ -30,7 +30,7 @@ const OPERATION_SCHEMA = {
 export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_workspace_open",
-    description: "Open or create workspace (one source: input, inputPath, taxYear, rollForwardFrom, rollForwardFromPacket).",
+    description: "Open/create workspace from one: input|inputPath|taxYear|rollForwardFrom|rollForwardFromPacket",
     inputSchema: {
       type: "object",
       properties: {
@@ -43,12 +43,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
         state: { type: "string", description: "Ignored if partYearStates set" },
         roundingMode: { type: "string", enum: [...RoundingModeSchema.options] },
-        partYearStates: {
-          type: "array",
-          description: "Replaces state",
-          items: { type: "object", required: ["state", "residency"] },
-          minItems: 1,
-        },
+        partYearStates: { type: "array", items: { type: "object", required: ["state", "residency"] }, minItems: 1 },
         repairSidecar: { type: "boolean" },
         intent: INTENT_SCHEMA_PROPERTY,
       },
@@ -59,7 +54,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_patch",
-    description: "Apply ops atomically (add: record; update: changes; expectedRevision guards stale edits).",
+    description: "Atomic ops (add: record; update: changes); expectedRevision guards stale edits",
     inputSchema: {
       type: "object",
       properties: {
@@ -185,7 +180,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         confirmWarnings: {
           type: "array",
           items: { type: "string" },
-          description: "Active codes with confirmable: true; EXTRACTION_NEEDS_REVIEW clears needs_review after checking sources",
+          description: "Active confirmable:true codes; EXTRACTION_NEEDS_REVIEW clears needs_review after checking sources",
         },
         unconfirmWarnings: { type: "array", items: { type: "string" } },
         reviewedWarnings: { type: "array", items: { type: "string" } },

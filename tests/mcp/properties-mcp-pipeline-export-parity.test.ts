@@ -101,9 +101,9 @@ describe("Form 1099-Q native and engine parity", () => {
     });
     expect(nativePayload.isError).toBeUndefined();
     const nativeBody = payloadOf(nativePayload);
-    expect(nativeBody.needs_review).toEqual([]);
+    expect(nativeBody.needs_review).toMatchObject([{ code: "owner_uncertain", path: "form1099Qs[0]" }]);
     expect(nativeBody.appliedCount).toBe(1);
-    expect(nativeBody.documents).toMatchObject([{ status: "applied" }]);
+    expect(nativeBody.documents).toMatchObject([{ status: "needs_review" }]);
     const nativeDraft = TaxReturnInputSchema.parse(nativeBody.draft);
     expect(nativeDraft.form1099Qs).toHaveLength(1);
     expect(nativeDraft.form1099Qs?.[0]).toMatchObject({

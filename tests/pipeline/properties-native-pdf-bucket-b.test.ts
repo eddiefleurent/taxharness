@@ -376,13 +376,9 @@ describe("1099-INT ownerHint and refund-only 1099-G extraction properties", () =
 
   it("warns and flags human review on multi-state 1099-R, 1099-NEC, and 1099-MISC without warning on single or empty states", () => {
     const cases: ReadonlyArray<readonly [string, string, Row]> = [
-      [
-        "Form 1099-R",
-        "form1099Rs",
-        { payerOrEmployerName: "Fidelity", ownerHint: "primary", box1GrossDistribution: "1000.00", box7DistributionCode: "7" },
-      ],
-      ["Form 1099-NEC", "form1099Necs", { payerOrEmployerName: "Client", ownerHint: "primary", box1NonemployeeComp: "2000.00" }],
-      ["Form 1099-MISC", "form1099Miscs", { payerOrEmployerName: "Studio", ownerHint: "primary", box3OtherIncome: "3000.00" }],
+      ["Form 1099-R", "form1099Rs", { payerOrEmployerName: "Fidelity", box1GrossDistribution: "1000.00", box7DistributionCode: "7" }],
+      ["Form 1099-NEC", "form1099Necs", { payerOrEmployerName: "Client", box1NonemployeeComp: "2000.00" }],
+      ["Form 1099-MISC", "form1099Miscs", { payerOrEmployerName: "Studio", box3OtherIncome: "3000.00" }],
     ];
     const runReconcile = (key: string, row: Row) => {
       const parsed = NativePageExtractionSchema.parse({ pageKind: "tax_form", taxYear: 2025, legibility: "clear", [key]: [row] });
@@ -436,8 +432,15 @@ describe("1099-INT ownerHint and refund-only 1099-G extraction properties", () =
       for (const { states, expected } of stateCases) {
         const clean = runReconcile(key, { ...baseRow, states });
         expect(clean.importWarnings.some((w) => w.message.includes("multiple state rows"))).toBe(false);
-        expect(clean.pagesNeedingReview).toBe(0);
-        expect(clean.audit.needsHumanReview).toBe(false);
+        const ownerWarnings = (from: PageStageResult) =>
+          from.importWarnings.filter((w) => w.message.includes("owner could not be matched"));
+        expect(ownerWarnings(clean)).toHaveLength(1);
+        expect(ownerWarnings(clean)[0]?.message).toContain(label);
+        expect(clean.pagesNeedingReview).toBe(1);
+        const hinted = runReconcile(key, { ...baseRow, ownerHint: "primary", states });
+        expect(ownerWarnings(hinted)).toEqual([]);
+        expect(hinted.pagesNeedingReview).toBe(0);
+        expect(hinted.audit.needsHumanReview).toBe(false);
         const [record] = clean.nativeRecords?.[0]?.records ?? [];
         if (expected) expect(record).toMatchObject(expected);
         else expect(record).not.toHaveProperty("stateWithheldCents");

@@ -460,7 +460,7 @@ describe("submit extraction MFJ owner hints and uncertain owner findings", () =>
     }
   });
 
-  it("flags an unmatched owner only on evidence of a joint return and always cites the submitted page", async () => {
+  it("flags every unmatched owner on a declared or default joint return and always cites the submitted page", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.constantFrom(...ELEVEN_NON_W2_FORMS),
@@ -480,8 +480,7 @@ describe("submit extraction MFJ owner hints and uncertain owner findings", () =>
           expect(result.isError).toBeUndefined();
           const payload = parsePayload(result);
           const matched = roster && recipient === SPOUSE_NAME;
-          const evidence = declaration !== "implicit" || recipient !== undefined || roster;
-          const expected = declaration !== "single" && !matched && evidence;
+          const expected = declaration !== "single" && !matched;
           for (const list of [payload.needs_review, payload.warnings]) {
             const flagged = (list as Array<{ code: string; pageNumber?: number }>).filter((entry) => entry.code === "owner_uncertain");
             expect(flagged.map((entry) => entry.pageNumber)).toEqual(expected ? [pageNumber] : []);

@@ -37,14 +37,7 @@ export function parseSubmittedDraftBaseline(
   draftRaw: Record<string, unknown>,
   pages: unknown[],
 ):
-  | {
-      ok: true;
-      taxYear: number;
-      draft: TaxReturnInput;
-      filingStatus: TaxReturnInput["filingStatus"];
-      filingStatusDeclared: boolean;
-      scheduleCOwner: "primary" | "spouse";
-    }
+  | { ok: true; taxYear: number; draft: TaxReturnInput; filingStatus: TaxReturnInput["filingStatus"]; scheduleCOwner: "primary" | "spouse" }
   | { ok: false; payload: Record<string, unknown> } {
   const taxYearArg = TAX_YEARS.find((year) => year === args.taxYear);
   if (args.taxYear !== undefined && taxYearArg === undefined)
@@ -68,9 +61,7 @@ export function parseSubmittedDraftBaseline(
     };
   }
   const draft = draftParse.data;
-  const filingStatusDeclared = filingParsed?.success === true || typeof draftRaw.filingStatus === "string";
-  const scheduleCOwner = draft.scheduleCOwner ?? "primary";
-  return { ok: true, taxYear, draft, filingStatus: draft.filingStatus, filingStatusDeclared, scheduleCOwner };
+  return { ok: true, taxYear, draft, filingStatus: draft.filingStatus, scheduleCOwner: draft.scheduleCOwner ?? "primary" };
 }
 
 export function maybeAddEmptyReadFinding(

@@ -1,0 +1,65 @@
+import {
+  resolveIndividualOwner,
+  type UncertainOwnerNotice,
+  uncertainOwnerWarningMessage,
+} from "../../pipeline/native-pdf/native-record-map.js";
+import type { W2OwnerHints } from "../../pipeline/types.js";
+import type { FilingStatus } from "../../tax/core/schemas.js";
+import { parseOwnerNames } from "../ingest/metadata.js";
+import type { DocState, Finding } from "./records.js";
+
+const OWNED_ENGINE_FORMS = new Map<string, string>([
+  ["form1099Rs", "Form 1099-R"],
+  ["form1099Necs", "Form 1099-NEC"],
+  ["form1099Miscs", "Form 1099-MISC"],
+  ["form1099Gs", "Form 1099-G"],
+  ["form1099Ks", "Form 1099-K"],
+  ["formW2Gs", "Form W-2G"],
+  ["form1098Es", "Form 1098-E"],
+  ["form1099Qs", "Form 1099-Q"],
+  ["form1099SAs", "Form 1099-SA"],
+  ["ssa1099s", "Form SSA-1099"],
+  ["scheduleK1s", "Schedule K-1"],
+]);
+
+export function parseSubmitOwnerHints(
+  rawArgs: Record<string, unknown>,
+): { ok: true; ownerHints: W2OwnerHints | undefined } | { ok: false; error: string } {
+  const parsed = parseOwnerNames(rawArgs);
+  if (!parsed.ok) return parsed;
+  const ownerHints =
+    parsed.primaryNames.length > 0 || parsed.spouseNames.length > 0
+      ? { primaryNames: parsed.primaryNames, spouseNames: parsed.spouseNames }
+      : undefined;
+  return { ok: true, ownerHints };
+}
+
+export function attributeEngineRow(
+  key: string,
+  row: Record<string, unknown>,
+  rowIndex: number,
+  hints: W2OwnerHints | undefined,
+  filingStatus: FilingStatus,
+): { row: Record<string, unknown>; notice?: UncertainOwnerNotice } {
+  const formLabel = OWNED_ENGINE_FORMS.get(key);
+  const field = key === "ssa1099s" ? "recipient" : "owner";
+  if (!formLabel || row[field] !== undefined) return { row };
+  const recipientName = typeof row.recipientName === "string" ? row.recipientName : undefined;
+  const ownerHint = typeof row.ownerHint === "string" ? row.ownerHint : undefined;
+  const { owner, uncertain } = resolveIndividualOwner({ recipientName, ownerHint }, hints, filingStatus);
+  if (uncertain) return { row, notice: { formLabel, path: `${key}[${rowIndex}]`, message: uncertainOwnerWarningMessage(formLabel) } };
+  return { row: owner === "spouse" ? { ...row, [field]: owner } : row };
+}
+
+export function submittedRowPath(path: string, rowIndexes: ReadonlyMap<string, readonly number[]> | undefined): string {
+  return path.replace(/^(\w+)\[(\d+)\]/, (prefix, key: string, index: string) => {
+    const submitted = rowIndexes?.get(key)?.[Number(index)];
+    return submitted === undefined ? prefix : `${key}[${submitted}]`;
+  });
+}
+
+export function reportUncertainOwners(state: DocState, notices: readonly UncertainOwnerNotice[], warnings: Finding[] | undefined): void {
+  const { pageNumber, pathDigest } = state;
+  for (const { message, path } of notices) state.findings.push({ code: "owner_uncertain", message, path, pathDigest, pageNumber });
+  for (const message of new Set(notices.map((notice) => notice.message))) warnings?.push({ code: "owner_uncertain", message, pageNumber });
+}

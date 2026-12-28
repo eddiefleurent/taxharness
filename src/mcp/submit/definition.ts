@@ -1,6 +1,7 @@
 import { PAGE_KINDS, RECORD_ARRAY_KEYS } from "../../ai/native-pdf/native-pdf-schema.js";
 import { INTENT_SCHEMA_PROPERTY } from "../core/intent.js";
 import type { McpToolDefinition } from "../core/protocol.js";
+import { OWNER_NAMES_SCHEMA } from "../ingest/metadata.js";
 import { SUBMIT_BATCH_SCHEMA } from "./batch-schema.js";
 
 const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
@@ -22,8 +23,6 @@ const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
     description: "ISO AMT: corporation, exercisePricePerShareMicros, fmvPerShareAtExerciseMicros ($1=1000000), sharesTransferred (count)",
   },
 };
-
-const OWNER_NAMES_SCHEMA = { type: ["string", "array"] };
 
 export const LOCAL_SUBMIT_EXTRACTION_TOOL: McpToolDefinition = {
   name: "taxharness_submit_extraction",

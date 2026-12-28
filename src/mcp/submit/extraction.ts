@@ -34,7 +34,8 @@ import {
 import { mergeSubmittedLots } from "./capital.js";
 import { checkEngineBoxes, reconcileSubmittedPages } from "./crossfoot.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./definition.js";
-import { appendValidatedNativeRow, parseSubmitOwnerHints, processNativeArrays } from "./native.js";
+import { appendValidatedNativeRow, processNativeArrays } from "./native.js";
+import { attributeEngineRow, parseSubmitOwnerHints, reportUncertainOwners } from "./owner.js";
 import {
   createSubmittedPageRegistry,
   paginatedStatementError,
@@ -180,7 +181,9 @@ export async function dispatchLocalSubmitExtraction(
         } else {
           checkEngineBoxes(key, rawRow, rowIndex, state, taxYear);
           const form1099QCount = newSinks.form1099Qs.length;
-          engineRecord(key, rawRow, docIndex, rowIndex, state, newSinks, newLots, undefined, engineMeta, engineSpecial);
+          const { row, notice } = attributeEngineRow(key, rawRow, rowIndex, ownerHintsResult.ownerHints, filingStatus);
+          const stored = engineRecord(key, row, docIndex, rowIndex, state, newSinks, newLots, undefined, engineMeta, engineSpecial);
+          if (stored && notice) reportUncertainOwners(state, [notice], warningsList);
           for (const record of newSinks.form1099Qs.slice(form1099QCount))
             if (form1099QNeedsReview(record)) warningsList.push({ code: "form_1099_q", message: FORM_1099_Q_UNCONFIRMED_REVIEW_WARNING });
         }
@@ -195,7 +198,6 @@ export async function dispatchLocalSubmitExtraction(
         rawDoc,
         taxYear,
         filingStatus,
-        filingStatusDeclared: baseline.filingStatusDeclared,
         ownerHints: ownerHintsResult.ownerHints,
         scheduleCOwner,
         docIndex,

@@ -513,7 +513,8 @@ describe("shared cross-footing", () => {
       ]);
       const boxWarnings = (result: typeof native) => result.warnings.map((entry: { message: string }) => entry.message).sort();
       expect(boxWarnings(engine)).toEqual(boxWarnings(native));
-      expect(boxWarnings(engine)).toHaveLength(withheld === 24 ? 0 : 4);
+      expect(boxWarnings(engine)).toHaveLength(withheld === 24 ? 1 : 5);
+      expect(engine.warnings.filter((entry: { code: string }) => entry.code === "owner_uncertain")).toHaveLength(1);
     }
   });
   it("preserves repeated identical trades within one reconciled statement but not on resubmission", async () => {
@@ -547,15 +548,20 @@ describe("shared cross-footing", () => {
       { pageNumber: 11, form1099Rs: [{ payerOrEmployerName: "Synthetic", box1GrossDistribution: "100", box2bTaxableNotDetermined: true }] },
       { pageNumber: 12, form1099Ints: [{ payerOrEmployerName: "Synthetic", box3UsTreasuryInterest: "100", box4FedWithheld: "10" }] },
     ]);
-    expect(result.warnings.map((entry: { pageNumber: number }) => entry.pageNumber)).toEqual([4, 9]);
-    expect(result.warnings[0].message).toContain("amount for ordinary dividends is missing");
-    expect(result.warnings[1].message).toContain("amount for the gross distribution is missing");
+    const isOwner = (entry: { code: string }) => entry.code === "owner_uncertain";
+    const boxes = result.warnings.filter((entry: { code: string }) => !isOwner(entry));
+    expect(result.warnings.filter(isOwner).map((entry: { pageNumber: number }) => entry.pageNumber)).toEqual([9, 11]);
+    expect(boxes.map((entry: { pageNumber: number }) => entry.pageNumber)).toEqual([4, 9]);
+    expect(boxes[0].message).toContain("amount for ordinary dividends is missing");
+    expect(boxes[1].message).toContain("amount for the gross distribution is missing");
     const engine = await submit([
       { pageNumber: 4, form1099Divs: [{ payer: "Synthetic", box1bQualifiedDividendsCents: 50000 }] },
       { pageNumber: 9, form1099Rs: [{ payer: "Synthetic", box2aTaxableAmountCents: 10000 }] },
     ]);
-    expect(engine.warnings.map((entry: { message: string }) => entry.message)).toEqual(
-      result.warnings.map((entry: { message: string }) => entry.message),
+    expect(engine.draft.form1099Rs).toEqual([]);
+    expect(engine.warnings.filter(isOwner)).toEqual([]);
+    expect(engine.warnings.filter((entry: { code: string }) => !isOwner(entry)).map((entry: { message: string }) => entry.message)).toEqual(
+      boxes.map((entry: { message: string }) => entry.message),
     );
   });
   it("requests a native PDF reread when qualified dividend income cannot be anchored", async () => {

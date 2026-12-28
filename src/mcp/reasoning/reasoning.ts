@@ -45,7 +45,7 @@ const DIFF_SIDE_SCHEMA = {
 
 const LOCAL_DIFF_TOOL: McpToolDefinition = {
   ...DIFF_RETURNS_TOOL,
-  description: "Compare two returns. Each side needs input, inputPath or workspace. Only workspace accepts revision.",
+  description: "Compare two returns; each: input|inputPath|workspace (+revision)",
   inputSchema: {
     ...DIFF_RETURNS_TOOL.inputSchema,
     properties: {

@@ -26,7 +26,7 @@ export const SECOND_OPINION_TOOL: McpToolDefinition = {
         additionalProperties: false,
         required: ["taxYear", "lines"],
         properties: {
-          taxYear: { type: "integer", description: "Must match workspace year for comparison" },
+          taxYear: { type: "integer", description: "Must match workspace year" },
           input: taxInput,
           inputsConfirmed: { type: "boolean" },
           lines: {
@@ -40,13 +40,12 @@ export const SECOND_OPINION_TOOL: McpToolDefinition = {
               properties: {
                 form: { type: "string", enum: PACKET_FORMS },
                 state: { type: "string" },
-                line: { type: "string", maxLength: 64, description: "Line ID" },
+                line: { type: "string", maxLength: 64 },
                 amountCents: { type: "integer" },
                 evidence: {
                   type: "object",
                   additionalProperties: false,
                   required: ["page", "printedLabel", "legibility"],
-                  description: "Printed evidence",
                   properties: {
                     page: { type: "integer", minimum: 1, maximum: 500 },
                     printedLabel: { type: "string", maxLength: 160 },
