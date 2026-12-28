@@ -116,7 +116,7 @@ export function statusPayload(
   };
 }
 
-export function evaluateLoaded(loaded: WorkspaceLoaded): WorkspaceEvaluation | null {
+function evaluateLoaded(loaded: WorkspaceLoaded): WorkspaceEvaluation | null {
   const effective = loadEffectiveWorkspaceInput(loaded);
   const outcome = evaluateWorkspaceInput(effective.input);
   return outcome.ok ? outcome.evaluation : null;
@@ -191,17 +191,16 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
   const after = evaluateWorkspaceInput(candidate);
   if (!after.ok) return fail("Patch rejected; workspace unchanged.", { issues: after.issues, revision: head.head });
   const normalized = inputAfterEdit(record.input, normalizeWorkspaceInput(candidate, after.evaluation.data));
+  const effective = loadEffectiveWorkspaceInput(loaded.loaded);
+  const beforeOutcome = evaluateWorkspaceInput(effective.input);
+  const beforeEval = beforeOutcome.ok ? beforeOutcome.evaluation : null;
+  const includeHistory = args.includeHistory !== false;
   if (same(record.input, normalized)) {
-    const unchangedEval = evaluateLoaded(loaded.loaded) ?? after.evaluation;
-    return toolResult({
-      applied: 0,
-      changes: [],
-      delta: null,
-      ...statusPayload(loaded.loaded, unchangedEval, { historyLimit: 5, includeHistory: args.includeHistory !== false }),
-    });
+    const { input, sidecar, sidecarWarning } = effective;
+    const opts = { historyLimit: 5, includeHistory, input, sidecar, sidecarWarning };
+    return toolResult({ applied: 0, changes: [], delta: null, ...statusPayload(loaded.loaded, beforeEval ?? after.evaluation, opts) });
   }
   try {
-    const beforeInput = loadEffectiveWorkspaceInput(loaded.loaded).input;
     const confirmations = carryForwardConfirmations(record.confirmations, normalized);
     const next = appendWorkspaceEdit(ref, head.head, record, {
       parent: head.head,
@@ -212,13 +211,17 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
       createdAt: now(),
     });
     const nextLoaded: WorkspaceLoaded = { ref, head: { head: next.revision, redo: [] }, record: next };
-    const nextEval = evaluateLoaded(nextLoaded) ?? after.evaluation;
+    const nextEffective = loadEffectiveWorkspaceInput(nextLoaded);
+    const nextOutcome = evaluateWorkspaceInput(nextEffective.input);
+    const nextEval = nextOutcome.ok ? nextOutcome.evaluation : after.evaluation;
+    const { input, sidecar, sidecarWarning } = nextEffective;
+    const opts = { historyLimit: 5, includeHistory, input, sidecar, sidecarWarning };
     return toolResult({
       applied: applied.changes.length,
       changes: applied.changes,
-      ...clearedReviewedWarnings(beforeInput, loadEffectiveWorkspaceInput(nextLoaded).input),
-      delta: deltaPayload(evaluateLoaded(loaded.loaded), nextEval),
-      ...statusPayload(nextLoaded, nextEval, { historyLimit: 5, includeHistory: args.includeHistory !== false }),
+      ...clearedReviewedWarnings(effective.input, nextEffective.input),
+      delta: deltaPayload(beforeEval, nextEval),
+      ...statusPayload(nextLoaded, nextEval, opts),
     });
   } catch (err) {
     return fail(sanitizeStoreError(err), { revision: head.head, ...storeErrorFlags(err) });

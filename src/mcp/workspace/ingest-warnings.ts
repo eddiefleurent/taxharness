@@ -69,18 +69,17 @@ export function sidecarStatusFields(
   report: WorkspaceEvaluation["report"],
   sidecarWarning?: string,
 ) {
-  const ingestWarnings = activeIngestWarnings(sidecar, loaded, input);
   const effective = sidecar === undefined ? loadEffectiveWorkspaceInput(loaded) : null;
   const reviewSource = sidecar === undefined ? (effective?.sidecar ?? null) : sidecar;
   if (reviewSource === null) {
     const message = sidecarWarning ?? effective?.sidecarWarning ?? "Invalid workspace sidecar.";
     return {
-      ...(ingestWarnings.length > 0 ? { ingestWarnings } : {}),
       ...report,
       filingReadiness: "draft" as const,
       blockingReasons: [...report.blockingReasons, { code: "SIDECAR_CORRUPT", message, confirmable: false }],
     };
   }
+  const ingestWarnings = activeIngestWarnings(reviewSource, loaded, input);
   const reviews = isWarningReviewed(input, EXTRACTION_REVIEW_CODE) ? [] : branchExtractionReviews(reviewSource, loaded);
   return { ...(ingestWarnings.length > 0 ? { ingestWarnings } : {}), ...withPendingExtractionReviews(report, reviews) };
 }
