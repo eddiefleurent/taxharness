@@ -233,10 +233,10 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
 
   const warnings: EngineWarning[] = [];
   const warn = (code: EngineWarning["code"], message: string) => warnings.push({ code, message });
-  if (nycFullYear && yonkersFullYear) {
+  if ((nycFullYear && yonkersActive) || (yonkersFullYear && nycActive)) {
     warn(
       "NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY",
-      "New York City and Yonkers cannot both be full-year residences in the same tax year. Set only one of nyLocalResidency.nycFullYearResident or yonkersFullYearResident to true, or use part-year residency if you moved between cities.",
+      "A full-year New York City or Yonkers resident cannot also be a full-year or part-year resident of the other city in the same tax year. Keep only the full-year city in nyLocalResidency, or, if you moved between the cities, set nycPartYearResident and yonkersPartYearResident instead. If spouses filing jointly had different city residency, each spouse's city tax must be computed separately under the Form IT-201 and Form IT-360.1 instructions; the combined amounts here do not do that.",
     );
   }
   if (mctmt.exceedsThresholdWithoutZone) warnings.push(nyMctmtZoneReviewWarning("it201"));

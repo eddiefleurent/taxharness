@@ -55,13 +55,21 @@ export function calculateOrLocalTax(input: TaxReturnInput, taxableIncomeCents: n
   return { metroShsCents, multnomahPfaCents, totalCents: sumSafeCents([metroShsCents, multnomahPfaCents]), specified, warnings };
 }
 
+function orLocalAmountLocation(local: OrLocalTaxResult): string {
+  if (local.specified) return "the local amounts are shown separately in localTaxCents.";
+  const [calculated, line, unanswered, field] =
+    local.metroShsCents > 0
+      ? ["Metro Supportive Housing Services", "or-metro-shs", "Multnomah County Preschool for All", "multnomahPfaResident"]
+      : ["Multnomah County Preschool for All", "or-multnomah-pfa", "Metro Supportive Housing Services", "metroShsResident"];
+  return `only the ${calculated} tax is calculated so far, on state line ${line}. ${unanswered} residency is unanswered, so the combined local total is not final. Set orLocalResidency.${field} to true or false to complete it.`;
+}
+
 export function orLocalSeparateWarnings(local: OrLocalTaxResult): EngineWarning[] {
   return local.totalCents > 0
     ? [
         {
           code: "OR_LOCAL_TAX_SEPARATE_RETURN",
-          message:
-            "Portland Metro Supportive Housing Services and Multnomah County Preschool for All taxes are not on Oregon Form OR-40; they are filed separately with the City of Portland Revenue Division. The Form OR-40 amounts here are Oregon state tax only; the local amounts are shown separately in localTaxCents.",
+          message: `Portland Metro Supportive Housing Services and Multnomah County Preschool for All taxes are not on Oregon Form OR-40; they are filed separately with the City of Portland Revenue Division. The Form OR-40 amounts here are Oregon state tax only; ${orLocalAmountLocation(local)}`,
         },
       ]
     : [];

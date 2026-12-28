@@ -126,6 +126,68 @@ describe("Oregon local residency completeness properties", () => {
       },
     });
   });
+
+  it("points the separate-return advisory at an amount the draft actually shows for every combination of answers", () => {
+    const answers = [undefined, false, true] as const;
+    const fullYear: Partial<TaxReturnInputDraft> = {};
+    const partYear: Partial<TaxReturnInputDraft> = {
+      partYearStates: [
+        { state: "OR", residency: "part_year", apportionmentRatio: 0.7 },
+        { state: "WA", residency: "part_year", apportionmentRatio: 0.3 },
+      ],
+    };
+    runProperty({
+      name: "or-local-advisory-location",
+      baseSeed: 20250913,
+      runs: 30,
+      generate: (rng) => ({
+        status: rng.pick(["single", "mfj", "mfs", "hoh"] as const),
+        wagesCents: dollars(rng.int(400_000, 900_000)),
+        residency: rng.pick([fullYear, partYear]),
+      }),
+      check: ({ status, wagesCents, residency }) => {
+        for (const metro of answers) {
+          for (const pfa of answers) {
+            const input = orDraft(wagesCents, status, {
+              ...residency,
+              orLocalResidency: {
+                ...(metro !== undefined && { metroShsResident: metro }),
+                ...(pfa !== undefined && { multnomahPfaResident: pfa }),
+              },
+            });
+            const result = calculateReturn(input);
+            const label = `${status}/${metro}/${pfa}`;
+            const advisories = result.warnings.filter((w) => w.code === "OR_LOCAL_TAX_SEPARATE_RETURN");
+            const complete = metro !== undefined && pfa !== undefined;
+            expect(result.invariants, label).toEqual([]);
+            expect(advisories, label).toHaveLength(metro || pfa ? 1 : 0);
+            expect(
+              filingReadiness(input, result).reasons.some((r) => r.code === "OR_LOCAL_TAX_NOT_INCLUDED"),
+              label,
+            ).toBe(!complete);
+            const oregon = result.stateReturns?.find((row) => row.code === "OR") ?? result.state;
+            const shownCents = oregon.lines
+              .filter((row) => row.line === "or-metro-shs" || row.line === "or-multnomah-pfa")
+              .reduce((total, row) => total + row.amountCents, 0);
+            if (complete) expect(oregon.localTaxCents, label).toBe(shownCents);
+            else expect(oregon.localTaxCents ?? 0, label).toBe(0);
+            const message = advisories[0]?.message;
+            if (message === undefined) continue;
+            expect(message.includes("localTaxCents"), label).toBe(complete);
+            for (const [line, answer, otherAnswer, otherField] of [
+              ["or-metro-shs", metro, pfa, "multnomahPfaResident"],
+              ["or-multnomah-pfa", pfa, metro, "metroShsResident"],
+            ] as const) {
+              const isOnlyAmount = answer === true && otherAnswer === undefined;
+              expect(message.includes(line), label).toBe(isOnlyAmount);
+              expect(message.includes(otherField), label).toBe(isOnlyAmount);
+              if (isOnlyAmount) expect(oregon.lines.find((row) => row.line === line)?.amountCents, label).toBeGreaterThan(0);
+            }
+          }
+        }
+      },
+    });
+  });
 });
 
 describe("New York local residency blocker properties", () => {
@@ -196,5 +258,47 @@ describe("New York local residency blocker properties", () => {
     const singleCity = nyDraft({ nyLocalResidency: { nycFullYearResident: true } });
     const singleResult = calculateReturn(singleCity);
     expect(filingReadiness(singleCity, singleResult).reasons.map((r) => r.code)).not.toContain("NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY");
+  });
+
+  it("blocks exactly the full-year returns that pair a full-year city with any residency in the other city", () => {
+    const kinds = ["none", "full", "part"] as const;
+    runProperty({
+      name: "ny-cross-city-conflict",
+      baseSeed: 20250914,
+      runs: 30,
+      generate: (rng) => ({
+        nyc: rng.pick(kinds),
+        yonkers: rng.pick(kinds),
+        nycMonths: rng.int(1, 11),
+        filingStatus: rng.pick(["single", "mfj", "hoh"] as const),
+      }),
+      check: ({ nyc, yonkers, nycMonths, filingStatus }) => {
+        const nyLocalResidency = {
+          nycFullYearResident: nyc === "full",
+          yonkersFullYearResident: yonkers === "full",
+          nycPartYearResident: nyc === "part",
+          yonkersPartYearResident: yonkers === "part",
+          ...(nyc === "part" && { nycMonthsResident: nycMonths }),
+          ...(yonkers === "part" && { yonkersMonthsResident: 12 - nycMonths }),
+        };
+        const conflicts = ["full/full", "full/part", "part/full"].includes(`${nyc}/${yonkers}`);
+        const input = nyDraft({ filingStatus, nyLocalResidency });
+        const result = calculateReturn(input);
+        const gate = filingReadiness(input, result);
+        expect(result.invariants).toEqual([]);
+        expect(gate.reasons.some((r) => r.code === "NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY")).toBe(conflicts);
+        if (conflicts) expect(gate.status).toBe("draft");
+
+        const partYearState = nyDraft({
+          filingStatus,
+          nyLocalResidency,
+          partYearStates: [
+            { state: "NY", residency: "part_year", apportionmentRatio: 0.5 },
+            { state: "NJ", residency: "part_year", apportionmentRatio: 0.5, residentMonths: 6 },
+          ],
+        });
+        expect(calculateReturn(partYearState).warnings.map((w) => w.code)).not.toContain("NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY");
+      },
+    });
   });
 });

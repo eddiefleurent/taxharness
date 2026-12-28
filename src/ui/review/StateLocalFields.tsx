@@ -16,7 +16,7 @@ import {
   NYC_FULL_YEAR_RESIDENT_ANCHOR,
   OR_METRO_SHS_RESIDENT_ANCHOR,
 } from "../shared/review-anchor-registry.js";
-import { pruned, setReturnField, withField } from "./editor-patch.js";
+import { isJoint, pruned, setReturnField, withField } from "./editor-patch.js";
 import { residencyEntries } from "./multi-state-edits.js";
 import { MoneyInput, TextInput } from "./ReviewInputs.js";
 import { CheckboxField, ChoiceGroup, SelectField } from "./ReviewSelect.js";
@@ -80,6 +80,10 @@ function activeStateSet(input: TaxReturnInputDraft): ReadonlySet<string> {
 
 type NyLocalResidency = NonNullable<TaxReturnInputDraft["nyLocalResidency"]>;
 
+const FULL_YEAR_FIELDS: readonly (keyof NyLocalResidency)[] = ["nycFullYearResident", "yonkersFullYearResident"];
+const NYC_PART_YEAR_FIELDS: readonly (keyof NyLocalResidency)[] = ["nycPartYearResident", "nycMonthsResident"];
+const YONKERS_PART_YEAR_FIELDS: readonly (keyof NyLocalResidency)[] = ["yonkersPartYearResident", "yonkersMonthsResident"];
+
 export function StateLocalFields({ input, onChange }: StateLocalProps) {
   const states = activeStateSet(input);
   const showMd = states.has("MD") || input.mdCounty !== undefined;
@@ -95,18 +99,22 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
   const nyEntry = residencyEntries(input).find((entry) => entry.state === "NY");
   const nyFullYearAllowed = !nyEntry || nyEntry.residency === "full_year";
   const nyPartYearAllowed = nyEntry?.residency !== "nonresident";
+  const citiesExclusive = !isJoint(input);
   const mctmtValue = input.mctmtZone ?? input.nyLocalResidency?.mctmtZone ?? "";
   const metroShsValue =
     input.orLocalResidency?.metroShsResident === undefined ? undefined : input.orLocalResidency.metroShsResident ? "yes" : "no";
   const multnomahPfaValue =
     input.orLocalResidency?.multnomahPfaResident === undefined ? undefined : input.orLocalResidency.multnomahPfaResident ? "yes" : "no";
 
-  function patchNyResidency(patch: Partial<Record<keyof NyLocalResidency, NyLocalResidency[keyof NyLocalResidency] | undefined>>) {
-    let next: NyLocalResidency = { ...(input.nyLocalResidency ?? {}) };
-    for (const [key, value] of Object.entries(patch) as [keyof NyLocalResidency, NyLocalResidency[keyof NyLocalResidency] | undefined][]) {
-      next = withField(next, key, value);
-    }
-    onChange(setReturnField(input, "nyLocalResidency", pruned(next)));
+  function patchNyResidency(set: NyLocalResidency, clear: readonly (keyof NyLocalResidency)[]) {
+    const next: NyLocalResidency = { ...input.nyLocalResidency };
+    for (const field of clear) Reflect.deleteProperty(next, field);
+    onChange(setReturnField(input, "nyLocalResidency", pruned({ ...next, ...set })));
+  }
+
+  function setMonths(field: "nycMonthsResident" | "yonkersMonthsResident", text: string) {
+    const months = parseMonthCount(text);
+    patchNyResidency(months === undefined ? {} : { [field]: months }, [field]);
   }
 
   function setMctmtZone(value: string) {
@@ -189,9 +197,12 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
                 testId="state-local-nyc-resident"
                 onChange={(checked) =>
                   patchNyResidency(
+                    checked ? { nycFullYearResident: true } : {},
                     checked
-                      ? { nycFullYearResident: true, nycPartYearResident: undefined, nycMonthsResident: undefined }
-                      : { nycFullYearResident: undefined },
+                      ? citiesExclusive
+                        ? ["yonkersFullYearResident", ...NYC_PART_YEAR_FIELDS, ...YONKERS_PART_YEAR_FIELDS]
+                        : NYC_PART_YEAR_FIELDS
+                      : ["nycFullYearResident"],
                   )
                 }
               />
@@ -201,9 +212,12 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
                 testId="state-local-yonkers-resident"
                 onChange={(checked) =>
                   patchNyResidency(
+                    checked ? { yonkersFullYearResident: true } : {},
                     checked
-                      ? { yonkersFullYearResident: true, yonkersPartYearResident: undefined, yonkersMonthsResident: undefined }
-                      : { yonkersFullYearResident: undefined },
+                      ? citiesExclusive
+                        ? ["nycFullYearResident", ...NYC_PART_YEAR_FIELDS, ...YONKERS_PART_YEAR_FIELDS]
+                        : YONKERS_PART_YEAR_FIELDS
+                      : ["yonkersFullYearResident"],
                   )
                 }
               />
@@ -217,9 +231,8 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
                 testId="state-local-nyc-part-year"
                 onChange={(checked) =>
                   patchNyResidency(
-                    checked
-                      ? { nycPartYearResident: true, nycFullYearResident: undefined }
-                      : { nycPartYearResident: undefined, nycMonthsResident: undefined },
+                    checked ? { nycPartYearResident: true } : {},
+                    checked ? (citiesExclusive ? FULL_YEAR_FIELDS : ["nycFullYearResident"]) : NYC_PART_YEAR_FIELDS,
                   )
                 }
               />
@@ -232,7 +245,7 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
                   validate={isValidMonthCount}
                   error="Enter a whole number from 1 to 12, or leave blank."
                   sameValue={(draft) => draft.trim() !== "" && parseMonthCount(draft) === input.nyLocalResidency?.nycMonthsResident}
-                  onChange={(text) => patchNyResidency({ nycMonthsResident: parseMonthCount(text) })}
+                  onChange={(text) => setMonths("nycMonthsResident", text)}
                 />
               )}
               <CheckboxField
@@ -241,9 +254,8 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
                 testId="state-local-yonkers-part-year"
                 onChange={(checked) =>
                   patchNyResidency(
-                    checked
-                      ? { yonkersPartYearResident: true, yonkersFullYearResident: undefined }
-                      : { yonkersPartYearResident: undefined, yonkersMonthsResident: undefined },
+                    checked ? { yonkersPartYearResident: true } : {},
+                    checked ? (citiesExclusive ? FULL_YEAR_FIELDS : ["yonkersFullYearResident"]) : YONKERS_PART_YEAR_FIELDS,
                   )
                 }
               />
@@ -258,7 +270,7 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
                   validate={isValidMonthCount}
                   error="Enter a whole number from 1 to 12, or leave blank."
                   sameValue={(draft) => draft.trim() !== "" && parseMonthCount(draft) === input.nyLocalResidency?.yonkersMonthsResident}
-                  onChange={(text) => patchNyResidency({ yonkersMonthsResident: parseMonthCount(text) })}
+                  onChange={(text) => setMonths("yonkersMonthsResident", text)}
                 />
               )}
             </>

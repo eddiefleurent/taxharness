@@ -226,7 +226,7 @@ export const STATE_WARNING_READINESS_POLICY = {
   NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY: {
     disposition: "blocking",
     manualStep:
-      "Set at most one of nyLocalResidency.nycFullYearResident or yonkersFullYearResident to true, or use part-year residency if you moved between cities.",
+      "Keep only the full-year city in nyLocalResidency, or set both nycPartYearResident and yonkersPartYearResident if you moved between cities. For joint filers with different city residency, compute each spouse's city tax separately under the Form IT-201 and Form IT-360.1 instructions.",
   },
   NY_HOUSEHOLD_CREDIT_DEPENDENT_CHECK: ADVISORY,
   NY_IT214_PRE_2025_MANUAL: ADVISORY,

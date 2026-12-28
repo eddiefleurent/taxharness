@@ -312,6 +312,58 @@ describe("StateLocalFields Oregon PFA and NY local residency controls", () => {
     expect(mounted.getDraft().nyLocalResidency).toBeUndefined();
   });
 
+  const NYC = { full: "nycFullYearResident", part: "nycPartYearResident", months: "nycMonthsResident", testId: "nyc" } as const;
+  const YONKERS = {
+    full: "yonkersFullYearResident",
+    part: "yonkersPartYearResident",
+    months: "yonkersMonthsResident",
+    testId: "yonkers",
+  } as const;
+  const CONFLICT = "NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY";
+
+  it.each([
+    { name: "NYC then Yonkers", first: NYC, second: YONKERS },
+    { name: "Yonkers then NYC", first: YONKERS, second: NYC },
+  ])("replaces the contradictory city answer for one filer but keeps a part-year move: $name", async ({ first, second }) => {
+    const mounted = await mountStateLocalFields(base("NY"));
+    const click = (testId: string) =>
+      clickControl(mounted.window, mounted.container.querySelector(`[data-testid="state-local-${testId}"]`));
+    const expectResidency = (expected: TaxReturnInputDraft["nyLocalResidency"]) => {
+      expect(mounted.getDraft().nyLocalResidency).toEqual(expected);
+      expect(reasonCodes(mounted.getDraft())).not.toContain(CONFLICT);
+    };
+
+    click(`${first.testId}-resident`);
+    click(`${second.testId}-part-year`);
+    expectResidency({ [second.part]: true });
+
+    click(`${first.testId}-part-year`);
+    setInputValue(mounted.window, mounted.container.querySelector(`#state-local-${first.testId}-months`), "5");
+    setInputValue(mounted.window, mounted.container.querySelector(`#state-local-${second.testId}-months`), "7");
+    expectResidency({ [first.part]: true, [first.months]: 5, [second.part]: true, [second.months]: 7 });
+
+    click(`${second.testId}-resident`);
+    expectResidency({ [second.full]: true });
+    click(`${first.testId}-resident`);
+    expectResidency({ [first.full]: true });
+  });
+
+  it.each([
+    { name: "NYC then Yonkers", first: NYC, second: YONKERS },
+    { name: "Yonkers then NYC", first: YONKERS, second: NYC },
+  ])("keeps differing spouse answers on a joint return and blocks filing: $name", async ({ first, second }) => {
+    const mounted = await mountStateLocalFields(base("NY", { filingStatus: "mfj" }));
+    const click = (testId: string) =>
+      clickControl(mounted.window, mounted.container.querySelector(`[data-testid="state-local-${testId}"]`));
+    click(`${first.testId}-resident`);
+    click(`${second.testId}-part-year`);
+    expect(mounted.getDraft().nyLocalResidency).toEqual({ [first.full]: true, [second.part]: true });
+    expect(reasonCodes(mounted.getDraft())).toContain(CONFLICT);
+    click(`${second.testId}-resident`);
+    expect(mounted.getDraft().nyLocalResidency).toEqual({ [first.full]: true, [second.full]: true });
+    expect(reasonCodes(mounted.getDraft())).toContain(CONFLICT);
+  });
+
   it("shows part-year NY controls on part-year returns, validates month bounds 1-12, and clears NY_LOCAL_WITHHOLDING_UNSUPPORTED", async () => {
     const initial = base("NY", {
       partYearStates: [
