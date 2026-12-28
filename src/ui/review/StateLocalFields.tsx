@@ -57,11 +57,28 @@ function isValidIaSurtaxRate(text: string): boolean {
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= 0.2;
 }
 
+function isValidMonthCount(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed === "") return true;
+  if (!/^\d+$/.test(trimmed)) return false;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 12;
+}
+
+function parseMonthCount(text: string): number | undefined {
+  const trimmed = text.trim();
+  if (trimmed === "" || !/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 12 ? parsed : undefined;
+}
+
 function activeStateSet(input: TaxReturnInputDraft): ReadonlySet<string> {
   const entries = residencyEntries(input);
   if (entries.length > 0) return new Set(entries.map((entry) => entry.state));
   return input.state && input.state !== "none" ? new Set([input.state]) : new Set();
 }
+
+type NyLocalResidency = NonNullable<TaxReturnInputDraft["nyLocalResidency"]>;
 
 export function StateLocalFields({ input, onChange }: StateLocalProps) {
   const states = activeStateSet(input);
@@ -75,16 +92,21 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
 
   if (!showMd && !showIn && !showIa && !showNy && !showOr && !showNh && !showForm8958) return null;
 
+  const nyEntry = residencyEntries(input).find((entry) => entry.state === "NY");
+  const nyFullYearAllowed = !nyEntry || nyEntry.residency === "full_year";
+  const nyPartYearAllowed = nyEntry?.residency !== "nonresident";
   const mctmtValue = input.mctmtZone ?? input.nyLocalResidency?.mctmtZone ?? "";
   const metroShsValue =
     input.orLocalResidency?.metroShsResident === undefined ? undefined : input.orLocalResidency.metroShsResident ? "yes" : "no";
+  const multnomahPfaValue =
+    input.orLocalResidency?.multnomahPfaResident === undefined ? undefined : input.orLocalResidency.multnomahPfaResident ? "yes" : "no";
 
-  function setNyField<K extends keyof NonNullable<TaxReturnInputDraft["nyLocalResidency"]>>(
-    field: K,
-    value: NonNullable<TaxReturnInputDraft["nyLocalResidency"]>[K] | undefined,
-  ) {
-    const nextNy = pruned(withField(input.nyLocalResidency ?? {}, field, value));
-    onChange(setReturnField(input, "nyLocalResidency", nextNy));
+  function patchNyResidency(patch: Partial<Record<keyof NyLocalResidency, NyLocalResidency[keyof NyLocalResidency] | undefined>>) {
+    let next: NyLocalResidency = { ...(input.nyLocalResidency ?? {}) };
+    for (const [key, value] of Object.entries(patch) as [keyof NyLocalResidency, NyLocalResidency[keyof NyLocalResidency] | undefined][]) {
+      next = withField(next, key, value);
+    }
+    onChange(setReturnField(input, "nyLocalResidency", pruned(next)));
   }
 
   function setMctmtZone(value: string) {
@@ -94,8 +116,8 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
     onChange(setReturnField(withTop, "nyLocalResidency", nextNy));
   }
 
-  function setMetroShs(choice: string) {
-    const nextOr = pruned(withField(input.orLocalResidency ?? {}, "metroShsResident", choice === "yes"));
+  function setOrField(field: "metroShsResident" | "multnomahPfaResident", choice: string) {
+    const nextOr = pruned(withField(input.orLocalResidency ?? {}, field, choice === "yes"));
     onChange(setReturnField(input, "orLocalResidency", nextOr));
   }
 
@@ -158,27 +180,115 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
         )}
       </div>
       {showNy && (
-        <div id={NYC_FULL_YEAR_RESIDENT_ANCHOR} tabIndex={-1}>
-          <CheckboxField
-            label="Full-year New York City resident"
-            checked={input.nyLocalResidency?.nycFullYearResident === true}
-            testId="state-local-nyc-resident"
-            onChange={(checked) => setNyField("nycFullYearResident", checked ? true : undefined)}
-          />
+        <div id={NYC_FULL_YEAR_RESIDENT_ANCHOR} className="multistate-entries" tabIndex={-1}>
+          {nyFullYearAllowed && (
+            <>
+              <CheckboxField
+                label="Full-year New York City resident"
+                checked={input.nyLocalResidency?.nycFullYearResident === true}
+                testId="state-local-nyc-resident"
+                onChange={(checked) =>
+                  patchNyResidency(
+                    checked
+                      ? { nycFullYearResident: true, nycPartYearResident: undefined, nycMonthsResident: undefined }
+                      : { nycFullYearResident: undefined },
+                  )
+                }
+              />
+              <CheckboxField
+                label="Full-year Yonkers resident"
+                checked={input.nyLocalResidency?.yonkersFullYearResident === true}
+                testId="state-local-yonkers-resident"
+                onChange={(checked) =>
+                  patchNyResidency(
+                    checked
+                      ? { yonkersFullYearResident: true, yonkersPartYearResident: undefined, yonkersMonthsResident: undefined }
+                      : { yonkersFullYearResident: undefined },
+                  )
+                }
+              />
+            </>
+          )}
+          {nyPartYearAllowed && (
+            <>
+              <CheckboxField
+                label="Part-year New York City resident"
+                checked={input.nyLocalResidency?.nycPartYearResident === true}
+                testId="state-local-nyc-part-year"
+                onChange={(checked) =>
+                  patchNyResidency(
+                    checked
+                      ? { nycPartYearResident: true, nycFullYearResident: undefined }
+                      : { nycPartYearResident: undefined, nycMonthsResident: undefined },
+                  )
+                }
+              />
+              {input.nyLocalResidency?.nycPartYearResident === true && (
+                <TextInput
+                  id="state-local-nyc-months"
+                  label="Months lived in New York City (1–12, optional)"
+                  value={input.nyLocalResidency.nycMonthsResident === undefined ? "" : String(input.nyLocalResidency.nycMonthsResident)}
+                  optional
+                  validate={isValidMonthCount}
+                  error="Enter a whole number from 1 to 12, or leave blank."
+                  sameValue={(draft) => draft.trim() !== "" && parseMonthCount(draft) === input.nyLocalResidency?.nycMonthsResident}
+                  onChange={(text) => patchNyResidency({ nycMonthsResident: parseMonthCount(text) })}
+                />
+              )}
+              <CheckboxField
+                label="Part-year Yonkers resident"
+                checked={input.nyLocalResidency?.yonkersPartYearResident === true}
+                testId="state-local-yonkers-part-year"
+                onChange={(checked) =>
+                  patchNyResidency(
+                    checked
+                      ? { yonkersPartYearResident: true, yonkersFullYearResident: undefined }
+                      : { yonkersPartYearResident: undefined, yonkersMonthsResident: undefined },
+                  )
+                }
+              />
+              {input.nyLocalResidency?.yonkersPartYearResident === true && (
+                <TextInput
+                  id="state-local-yonkers-months"
+                  label="Months lived in Yonkers (1–12, optional)"
+                  value={
+                    input.nyLocalResidency.yonkersMonthsResident === undefined ? "" : String(input.nyLocalResidency.yonkersMonthsResident)
+                  }
+                  optional
+                  validate={isValidMonthCount}
+                  error="Enter a whole number from 1 to 12, or leave blank."
+                  sameValue={(draft) => draft.trim() !== "" && parseMonthCount(draft) === input.nyLocalResidency?.yonkersMonthsResident}
+                  onChange={(text) => patchNyResidency({ yonkersMonthsResident: parseMonthCount(text) })}
+                />
+              )}
+            </>
+          )}
         </div>
       )}
       {showOr && (
-        <ChoiceGroup
-          id={OR_METRO_SHS_RESIDENT_ANCHOR}
-          legend="Did you live in the Oregon Portland Metro Supportive Housing Services (SHS) district?"
-          value={metroShsValue}
-          testId="state-local-or-metro-shs"
-          options={[
-            { value: "yes", label: "Yes" },
-            { value: "no", label: "No" },
-          ]}
-          onChange={setMetroShs}
-        />
+        <>
+          <ChoiceGroup
+            id={OR_METRO_SHS_RESIDENT_ANCHOR}
+            legend="Did you live in the Oregon Portland Metro Supportive Housing Services (SHS) district?"
+            value={metroShsValue}
+            testId="state-local-or-metro-shs"
+            options={[
+              { value: "yes", label: "Yes" },
+              { value: "no", label: "No" },
+            ]}
+            onChange={(choice) => setOrField("metroShsResident", choice)}
+          />
+          <ChoiceGroup
+            legend="Did you live in Multnomah County, Oregon (Preschool for All tax)?"
+            value={multnomahPfaValue}
+            testId="state-local-or-multnomah-pfa"
+            options={[
+              { value: "yes", label: "Yes" },
+              { value: "no", label: "No" },
+            ]}
+            onChange={(choice) => setOrField("multnomahPfaResident", choice)}
+          />
+        </>
       )}
       {showForm8958 && (
         <fieldset id={FORM_8958_ANCHOR} className="multistate-ostc" tabIndex={-1} data-testid="state-local-form8958">

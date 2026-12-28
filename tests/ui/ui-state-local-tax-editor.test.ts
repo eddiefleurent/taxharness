@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { Window } from "happy-dom";
+import { act, createElement } from "react";
+import type { Root } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { StateLocalFields } from "../../src/ui/review/StateLocalFields.js";
 import { SCHEDULE_A_ANCHOR } from "../../src/ui/shared/review-anchor-registry.js";
 import {
   FOREIGN_QDCG_ANCHOR,
@@ -9,6 +13,8 @@ import {
   IN_COUNTY_ANCHOR,
   MCTMT_ZONE_ANCHOR,
   MD_COUNTY_ANCHOR,
+  NYC_FULL_YEAR_RESIDENT_ANCHOR,
+  OR_METRO_SHS_RESIDENT_ANCHOR,
   SCHEDULE_D_RATE_GAIN_ANCHOR,
   warningAnchor,
 } from "../../src/ui/shared/review-targets.js";
@@ -127,6 +133,9 @@ describe("state and local tax blockers", () => {
     expect(warningAnchor("IN_COUNTY_INCOME_TAX_NOT_INCLUDED", input)).toBe(IN_COUNTY_ANCHOR);
     expect(warningAnchor("NY_MCTMT_NOT_CALCULATED", input)).toBe(MCTMT_ZONE_ANCHOR);
     expect(warningAnchor("NY_MCTMT_ZONE_REVIEW", input)).toBe(MCTMT_ZONE_ANCHOR);
+    expect(warningAnchor("NY_LOCAL_WITHHOLDING_UNSUPPORTED", input)).toBe(NYC_FULL_YEAR_RESIDENT_ANCHOR);
+    expect(warningAnchor("NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY", input)).toBe(NYC_FULL_YEAR_RESIDENT_ANCHOR);
+    expect(warningAnchor("OR_LOCAL_TAX_NOT_INCLUDED", input)).toBe(OR_METRO_SHS_RESIDENT_ANCHOR);
     expect(warningAnchor("FTC_FORM_1116_QDCG_ADJUSTMENT", input, { section: "review-section-tech" })).toBe(FOREIGN_QDCG_ANCHOR);
     expect(warningAnchor("SCHEDULE_D_RATE_GAIN_REVIEW", input)).toBe(SCHEDULE_D_RATE_GAIN_ANCHOR);
     expect(warningAnchor("ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH", input)).toBe("review-section-tech");
@@ -138,5 +147,226 @@ describe("state and local tax blockers", () => {
     expect(warningAnchor("FORM_1099_LTC_MIXED_ILLNESS_STATUS", input)).toBe("review-section-json-fields");
     expect(warningAnchor("FORM_1099_LTC_MIXED_PAYMENT_TYPE", input)).toBe("review-section-json-fields");
     expect(warningAnchor("FORM_1099_LTC_NONQUALIFIED_CONTRACT", input)).toBe("review-section-json-fields");
+  });
+});
+
+let activeWindow: Window | null = null;
+let activeRoot: Root | null = null;
+let previousGlobals: {
+  window: unknown;
+  document: unknown;
+  HTMLElement: unknown;
+  HTMLInputElement: unknown;
+  Event: unknown;
+  actEnvironment: unknown;
+} | null = null;
+
+async function mountStateLocalFields(initial: TaxReturnInputDraft) {
+  const win = new Window({ url: "http://localhost/" });
+  activeWindow = win;
+  const g = globalThis as Record<string, unknown>;
+  previousGlobals = {
+    window: g.window,
+    document: g.document,
+    HTMLElement: g.HTMLElement,
+    HTMLInputElement: g.HTMLInputElement,
+    Event: g.Event,
+    actEnvironment: g.IS_REACT_ACT_ENVIRONMENT,
+  };
+  g.IS_REACT_ACT_ENVIRONMENT = true;
+  Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "document", { value: win.document, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "HTMLElement", { value: win.HTMLElement, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "HTMLInputElement", { value: win.HTMLInputElement, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "Event", { value: win.Event, configurable: true, writable: true });
+  const container = win.document.createElement("div");
+  win.document.body.appendChild(container);
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(container as unknown as Element);
+  activeRoot = root;
+
+  let current = initial;
+  const render = (draft: TaxReturnInputDraft) => {
+    current = draft;
+    if (!activeRoot) return;
+    act(() => {
+      root.render(
+        createElement(StateLocalFields, {
+          input: current,
+          onChange: (next) => {
+            render(next);
+          },
+        }),
+      );
+    });
+  };
+  render(initial);
+  return { container, window: win, getDraft: () => current, rerender: render };
+}
+
+function setInputValue(win: Window, input: ReturnType<Window["document"]["querySelector"]>, value: string) {
+  if (!input) throw new Error("Expected input element to exist");
+  const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    setter?.call(input, value);
+    input.dispatchEvent(new win.Event("input", { bubbles: true }));
+    input.dispatchEvent(new win.Event("change", { bubbles: true }));
+    input.dispatchEvent(new win.FocusEvent("focusout", { bubbles: true }));
+  });
+}
+
+function clickControl(win: Window, el: ReturnType<Window["document"]["querySelector"]>) {
+  if (!el || !(el instanceof win.HTMLElement)) throw new Error("Expected control element to exist");
+  act(() => {
+    el.click();
+  });
+}
+
+afterEach(() => {
+  if (activeRoot) {
+    act(() => {
+      activeRoot?.unmount();
+    });
+    activeRoot = null;
+  }
+  activeWindow?.close();
+  activeWindow = null;
+  if (previousGlobals) {
+    const g = globalThis as Record<string, unknown>;
+    g.IS_REACT_ACT_ENVIRONMENT = previousGlobals.actEnvironment;
+    Object.defineProperty(globalThis, "window", { value: previousGlobals.window, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "document", { value: previousGlobals.document, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "HTMLElement", { value: previousGlobals.HTMLElement, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "HTMLInputElement", { value: previousGlobals.HTMLInputElement, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "Event", { value: previousGlobals.Event, configurable: true, writable: true });
+    previousGlobals = null;
+  }
+});
+
+describe("StateLocalFields Oregon PFA and NY local residency controls", () => {
+  it("requires both Metro SHS and Multnomah PFA selections in the UI before clearing OR_LOCAL_TAX_NOT_INCLUDED", async () => {
+    const initial = base("OR", {
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Acme",
+          state: "OR",
+          box1WagesCents: dollars(300_000),
+          box2FedWithheldCents: dollars(70_000),
+          box3SsWagesCents: dollars(176_100),
+          box16StateWagesCents: dollars(300_000),
+          box17StateWithheldCents: dollars(25_000),
+        },
+      ],
+    });
+    const mounted = await mountStateLocalFields(initial);
+    expect(reasonCodes(mounted.getDraft())).toContain("OR_LOCAL_TAX_NOT_INCLUDED");
+
+    const metroNo = mounted.container.querySelector('[data-testid="state-local-or-metro-shs"] input[value="no"]');
+    clickControl(mounted.window, metroNo);
+    expect(mounted.getDraft().orLocalResidency).toEqual({ metroShsResident: false });
+    expect(reasonCodes(mounted.getDraft())).toContain("OR_LOCAL_TAX_NOT_INCLUDED");
+
+    const pfaYes = mounted.container.querySelector('[data-testid="state-local-or-multnomah-pfa"] input[value="yes"]');
+    clickControl(mounted.window, pfaYes);
+    expect(mounted.getDraft().orLocalResidency).toEqual({ metroShsResident: false, multnomahPfaResident: true });
+    const after = readiness(mounted.getDraft());
+    expect(after.gate.reasons.map((r) => r.code)).not.toContain("OR_LOCAL_TAX_NOT_INCLUDED");
+    expect(after.gate.status).toBe("ready");
+    expect(after.result.state.localTaxCents).toBeGreaterThan(0);
+  });
+
+  it("exposes Yonkers full-year control, clears mutually exclusive part-year fields, and prunes empty nyLocalResidency", async () => {
+    const initial = base("NY", {
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Acme",
+          state: "NY",
+          box1WagesCents: dollars(90_000),
+          box2FedWithheldCents: dollars(25_000),
+          box3SsWagesCents: dollars(90_000),
+          box16StateWagesCents: dollars(90_000),
+          box17StateWithheldCents: dollars(4_000),
+          box19YonkersWithheldCents: dollars(800),
+        },
+      ],
+    });
+    const mounted = await mountStateLocalFields(initial);
+    expect(reasonCodes(mounted.getDraft())).toContain("NY_LOCAL_WITHHOLDING_UNSUPPORTED");
+
+    clickControl(mounted.window, mounted.container.querySelector('[data-testid="state-local-yonkers-part-year"]'));
+    expect(mounted.getDraft().nyLocalResidency).toEqual({ yonkersPartYearResident: true });
+    const yonkersMonths = mounted.container.querySelector("#state-local-yonkers-months");
+    expect(yonkersMonths).not.toBeNull();
+    setInputValue(mounted.window, yonkersMonths, "7");
+    expect(mounted.getDraft().nyLocalResidency).toEqual({ yonkersPartYearResident: true, yonkersMonthsResident: 7 });
+
+    clickControl(mounted.window, mounted.container.querySelector('[data-testid="state-local-yonkers-resident"]'));
+    expect(mounted.getDraft().nyLocalResidency).toEqual({ yonkersFullYearResident: true });
+    expect(reasonCodes(mounted.getDraft())).not.toContain("NY_LOCAL_WITHHOLDING_UNSUPPORTED");
+
+    clickControl(mounted.window, mounted.container.querySelector('[data-testid="state-local-yonkers-resident"]'));
+    expect(mounted.getDraft().nyLocalResidency).toBeUndefined();
+  });
+
+  it("shows part-year NY controls on part-year returns, validates month bounds 1-12, and clears NY_LOCAL_WITHHOLDING_UNSUPPORTED", async () => {
+    const initial = base("NY", {
+      partYearStates: [
+        { state: "NY", residency: "part_year", apportionmentRatio: 0.5 },
+        { state: "NJ", residency: "part_year", apportionmentRatio: 0.5, residentMonths: 6 },
+      ],
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Acme",
+          state: "NY",
+          box1WagesCents: dollars(90_000),
+          box2FedWithheldCents: dollars(25_000),
+          box3SsWagesCents: dollars(90_000),
+          box16StateWagesCents: dollars(90_000),
+          box17StateWithheldCents: dollars(4_000),
+          box19NycWithheldCents: dollars(1_200),
+        },
+      ],
+    });
+    const mounted = await mountStateLocalFields(initial);
+    expect(mounted.container.querySelector('[data-testid="state-local-nyc-resident"]')).toBeNull();
+    expect(mounted.container.querySelector('[data-testid="state-local-yonkers-resident"]')).toBeNull();
+    expect(reasonCodes(mounted.getDraft())).toContain("NY_LOCAL_WITHHOLDING_UNSUPPORTED");
+
+    clickControl(mounted.window, mounted.container.querySelector('[data-testid="state-local-nyc-part-year"]'));
+    expect(mounted.getDraft().nyLocalResidency).toEqual({ nycPartYearResident: true });
+    expect(reasonCodes(mounted.getDraft())).not.toContain("NY_LOCAL_WITHHOLDING_UNSUPPORTED");
+
+    const nycMonths = mounted.container.querySelector("#state-local-nyc-months");
+    expect(nycMonths).not.toBeNull();
+    for (const invalid of ["0", "13", "6.5", "-1", "abc"]) {
+      setInputValue(mounted.window, nycMonths, invalid);
+      expect(mounted.getDraft().nyLocalResidency?.nycMonthsResident).toBeUndefined();
+    }
+    setInputValue(mounted.window, nycMonths, "6");
+    expect(mounted.getDraft().nyLocalResidency).toEqual({ nycPartYearResident: true, nycMonthsResident: 6 });
+
+    clickControl(mounted.window, mounted.container.querySelector('[data-testid="state-local-nyc-part-year"]'));
+    expect(mounted.getDraft().nyLocalResidency).toBeUndefined();
+  });
+
+  it("hides full-year and part-year local checkboxes on NY nonresident returns while keeping mctmtZone available", async () => {
+    const initial = base("NJ", {
+      partYearStates: [
+        { state: "NJ", residency: "full_year" },
+        { state: "NY", residency: "nonresident", apportionmentRatio: 0.4 },
+      ],
+    });
+    const mounted = await mountStateLocalFields(initial);
+    expect(mounted.container.querySelector('[data-testid="state-local-mctmt-zone"]')).not.toBeNull();
+    expect(mounted.container.querySelector('[data-testid="state-local-nyc-resident"]')).toBeNull();
+    expect(mounted.container.querySelector('[data-testid="state-local-yonkers-resident"]')).toBeNull();
+    expect(mounted.container.querySelector('[data-testid="state-local-nyc-part-year"]')).toBeNull();
+    expect(mounted.container.querySelector('[data-testid="state-local-yonkers-part-year"]')).toBeNull();
   });
 });
