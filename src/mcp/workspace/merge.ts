@@ -8,7 +8,8 @@ import { toolResult } from "../core/result.js";
 import { exceedsComplexityLimits } from "../core/sanitize.js";
 import { appendWorkspaceEdit, inputAfterEdit } from "./binding.js";
 import { evaluateWorkspaceInput } from "./eval.js";
-import { deltaPayload, evaluateLoaded, loadWorkspace, statusPayload, type WorkspaceLoaded } from "./tools.js";
+import { loadEffectiveWorkspaceInput } from "./sidecar.js";
+import { deltaPayload, loadWorkspace, statusPayload, type WorkspaceLoaded } from "./tools.js";
 
 function changedFields(before: Record<string, unknown>, after: Record<string, unknown>) {
   const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
@@ -63,10 +64,13 @@ function editOnce(
   }
   const candidate = inputAfterEdit(record.input, next);
   const changes = changedFields(record.input, candidate);
-  const before = evaluateLoaded(current);
+  const beforeEffective = loadEffectiveWorkspaceInput(current);
+  const beforeOutcome = evaluateWorkspaceInput(beforeEffective.input);
+  const before = beforeOutcome.ok ? beforeOutcome.evaluation : null;
   if (changes.length === 0) {
     if (!before) return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.");
-    return toolResult({ applied: 0, changes, delta: null, ...statusPayload(current, before, { includeInput: true, historyLimit: 5 }) });
+    const opts = { includeInput: true, historyLimit: 5, sidecar: beforeEffective.sidecar, sidecarWarning: beforeEffective.sidecarWarning };
+    return toolResult({ applied: 0, changes, delta: null, ...statusPayload(current, before, opts) });
   }
   const after = evaluateWorkspaceInput(candidate);
   if (!after.ok) return fail("Edit rejected; workspace unchanged.", { issues: after.issues, revision: head.head });
@@ -81,12 +85,15 @@ function editOnce(
       createdAt: now(),
     });
     const nextLoaded: WorkspaceLoaded = { ref, head: { head: appended.revision, redo: [] }, record: appended };
-    const nextEval = evaluateLoaded(nextLoaded) ?? after.evaluation;
+    const nextEffective = loadEffectiveWorkspaceInput(nextLoaded);
+    const nextOutcome = evaluateWorkspaceInput(nextEffective.input);
+    const nextEval = nextOutcome.ok ? nextOutcome.evaluation : after.evaluation;
+    const opts = { includeInput: true, historyLimit: 5, sidecar: nextEffective.sidecar, sidecarWarning: nextEffective.sidecarWarning };
     return toolResult({
       applied: changes.length,
       changes,
       delta: deltaPayload(before, nextEval),
-      ...statusPayload(nextLoaded, nextEval, { includeInput: true, historyLimit: 5 }),
+      ...statusPayload(nextLoaded, nextEval, opts),
     });
   } catch (err) {
     if (err instanceof WorkspaceConflictError && !lastAttempt) return "retry";
