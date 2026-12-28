@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { type Form982Input, Form982InputSchema, type TaxReturnInputDraft, TaxReturnInputSchema } from "../tax/core/schemas.js";
 import { type AcceleratedDeathBenefitsInput, AcceleratedDeathBenefitsInputSchema } from "../tax/core/schemas-individual-breaks.js";
+import { demotePriorCorrectedLifecycles, type LifecycleDemotionEntry } from "./corrected-supersession.js";
 import type { MergeWarningEntry } from "./iso-merge.js";
 import {
   assemble1099Cs,
@@ -13,7 +14,7 @@ import {
   type Native1099Ltc,
   unionRecords,
 } from "./special-forms-assembly.js";
-import { type RecordLifecycles, reconcileStatementLifecycle } from "./statement-lifecycle.js";
+import { type RecordLifecycleMeta, type RecordLifecycles, reconcileStatementLifecycle } from "./statement-lifecycle.js";
 
 type AcceleratedDeathBenefitsDraft = z.input<typeof AcceleratedDeathBenefitsInputSchema>;
 type Form982Draft = z.input<typeof Form982InputSchema>;
@@ -165,21 +166,21 @@ function preserveField<T, K extends keyof T>(cur: T | undefined, baseline: T | u
 
 function buildSpecialFormLifecycles<T extends SpecialFormLifecycleRecord>(existing: readonly T[], added: readonly T[]): RecordLifecycles {
   const lifecycles: RecordLifecycles = new WeakMap();
-  const register = (records: readonly T[], batch: "existing" | "incoming") => {
-    records.forEach((record, index) => {
+  const register = (records: readonly T[], batch: "existing" | "incoming"): LifecycleDemotionEntry<T>[] =>
+    records.map((record, index) => {
       const recipient = record.recipientName?.trim().replace(/\s+/g, " ").toLowerCase() || null;
-      lifecycles.set(record, {
+      const meta: RecordLifecycleMeta = {
         lifecycle: record.corrected ? "corrected" : "normal",
         account: record.accountLast4?.trim() || null,
         recipient,
         documentIndex: record.documentIndex ?? 0,
         pageIndex: record.pageIndex ?? 0,
         statementKey: `${batch}:${record.documentIndex ?? 0}:${record.pageIndex ?? 0}:${index}`,
-      });
+      };
+      lifecycles.set(record, meta);
+      return { data: record, meta };
     });
-  };
-  register(existing, "existing");
-  register(added, "incoming");
+  demotePriorCorrectedLifecycles(register(existing, "existing"), register(added, "incoming"));
   return lifecycles;
 }
 
@@ -201,25 +202,27 @@ function mergeDraftSpecialForm<TValue, TRecord extends SpecialFormLifecycleRecor
   combineValue: (seed: TValue | undefined, cur: TValue | undefined, baseline: TValue | undefined, rebuilt: TValue) => TValue;
 }): SpecialFormMergeOutcome<TValue, TRecord> {
   const { cur, inc, existingRecs, incomingRecs } = args;
+  const unchanged = (
+    records: TRecord[] | undefined,
+    skipped = 0,
+    warnings: MergeWarningEntry[] = [],
+    conflict = false,
+  ): SpecialFormMergeOutcome<TValue, TRecord> => ({ value: cur, records, applied: false, conflict, added: 0, skipped, warnings });
   if (incomingRecs.length === 0) {
     const merged = mergeAggregateSpecialForm(cur, inc, args.isPopulated, args.fieldName, args.formLabel, args.onConflict, {
       distinctFile: args.distinctFile,
     });
     return {
+      ...unchanged(existingRecs.length > 0 ? existingRecs : undefined, 0, [], merged.conflict),
       value: merged.value,
-      records: existingRecs.length > 0 ? existingRecs : undefined,
       applied: merged.applied,
-      conflict: merged.conflict,
-      added: 0,
-      skipped: 0,
-      warnings: [],
     };
   }
   if (existingRecs.length === 0 && args.isPopulated(cur)) {
     args.onConflict?.(
       `The draft ${args.fieldName} already has un-itemized ${args.formLabel} values without per-form source records, so the incoming ${args.formLabel} was not auto-summed or overwritten. Review and reconcile ${args.fieldName} before filing.`,
     );
-    return { value: cur, records: undefined, applied: false, conflict: true, added: 0, skipped: 0, warnings: [] };
+    return unchanged(undefined, 0, [], true);
   }
   const { merged, addedRecords, added, skipped } = unionRecords(existingRecs, incomingRecs, args.keyOf, args.batchKeyOf);
   const warnings: MergeWarningEntry[] =
@@ -231,7 +234,7 @@ function mergeDraftSpecialForm<TValue, TRecord extends SpecialFormLifecycleRecor
           },
         ]
       : [];
-  if (added === 0) return { value: cur, records: existingRecs, applied: false, conflict: false, added: 0, skipped, warnings };
+  if (added === 0) return unchanged(existingRecs, skipped, warnings);
   const lifecycleResult = args.reconcile(merged, buildSpecialFormLifecycles(existingRecs, addedRecords));
   for (const warning of lifecycleResult.warnings) warnings.push({ filename: warning.filename, message: warning.message });
   const reconciled = lifecycleResult.kept;
@@ -239,21 +242,9 @@ function mergeDraftSpecialForm<TValue, TRecord extends SpecialFormLifecycleRecor
   const addedSet = new Set(addedRecords);
   const keptAddedCount = reconciled.filter((record) => addedSet.has(record)).length;
   const supersededExistingCount = existingRecs.filter((record) => !reconciledSet.has(record)).length;
-  if (keptAddedCount === 0 && supersededExistingCount === 0) {
-    return { value: cur, records: existingRecs, applied: false, conflict: false, added: 0, skipped, warnings };
-  }
+  if (keptAddedCount === 0 && supersededExistingCount === 0) return unchanged(existingRecs, skipped, warnings);
   const rebuilt = args.assemble(reconciled);
-  if (!rebuilt.value) {
-    return {
-      value: cur,
-      records: existingRecs.length > 0 ? existingRecs : undefined,
-      applied: false,
-      conflict: false,
-      added: 0,
-      skipped,
-      warnings,
-    };
-  }
+  if (!rebuilt.value) return unchanged(existingRecs.length > 0 ? existingRecs : undefined, skipped, warnings);
   const baseline = existingRecs.length > 0 ? args.assemble(existingRecs).value : undefined;
   const seed = cur && existingRecs.length > 0 ? cur : inc;
   const value = args.combineValue(seed, cur, baseline, rebuilt.value);
@@ -352,29 +343,47 @@ export function mergeSpecialFormFields(
   warnings: MergeWarningEntry[],
   options?: AggregateMergeOptions,
 ): { added: number; skipped: number } {
-  const adb = mergeDraftAcceleratedDeathBenefits({
-    existing: base.acceleratedDeathBenefits,
-    existingRecords: base.form1099Ltcs,
-    incoming: incoming.acceleratedDeathBenefits,
-    incomingRecords: incoming.form1099Ltcs,
-    distinctFile: options?.distinctFile,
-    onConflict: (message) => warnings.push({ filename: "Form 1099-LTC", message }),
-  });
-  warnings.push(...adb.warnings);
-  if (adb.applied && adb.value) target.acceleratedDeathBenefits = adb.value;
-  if (adb.records !== undefined && adb.applied) target.form1099Ltcs = adb.records;
-
-  const f982 = mergeDraftForm982({
-    existing: base.form982,
-    existingRecords: base.form1099Cs,
-    incoming: incoming.form982,
-    incomingRecords: incoming.form1099Cs,
-    distinctFile: options?.distinctFile,
-    onConflict: (message) => warnings.push({ filename: "Form 1099-C", message }),
-  });
-  warnings.push(...f982.warnings);
-  if (f982.applied && f982.value) target.form982 = f982.value;
-  if (f982.records !== undefined && f982.applied) target.form1099Cs = f982.records;
-
+  const apply = <TValue, TRecord>(
+    outcome: SpecialFormMergeOutcome<TValue, TRecord>,
+    setValue: (value: TValue) => void,
+    setRecords: (records: TRecord[]) => void,
+  ) => {
+    warnings.push(...outcome.warnings);
+    if (outcome.applied && outcome.value) setValue(outcome.value);
+    if (outcome.applied && outcome.records !== undefined) setRecords(outcome.records);
+    return outcome;
+  };
+  const adb = apply(
+    mergeDraftAcceleratedDeathBenefits({
+      existing: base.acceleratedDeathBenefits,
+      existingRecords: base.form1099Ltcs,
+      incoming: incoming.acceleratedDeathBenefits,
+      incomingRecords: incoming.form1099Ltcs,
+      distinctFile: options?.distinctFile,
+      onConflict: (message) => warnings.push({ filename: "Form 1099-LTC", message }),
+    }),
+    (value) => {
+      target.acceleratedDeathBenefits = value;
+    },
+    (records) => {
+      target.form1099Ltcs = records;
+    },
+  );
+  const f982 = apply(
+    mergeDraftForm982({
+      existing: base.form982,
+      existingRecords: base.form1099Cs,
+      incoming: incoming.form982,
+      incomingRecords: incoming.form1099Cs,
+      distinctFile: options?.distinctFile,
+      onConflict: (message) => warnings.push({ filename: "Form 1099-C", message }),
+    }),
+    (value) => {
+      target.form982 = value;
+    },
+    (records) => {
+      target.form1099Cs = records;
+    },
+  );
   return { added: adb.added + f982.added, skipped: adb.skipped + f982.skipped };
 }

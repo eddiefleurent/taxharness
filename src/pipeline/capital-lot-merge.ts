@@ -7,6 +7,7 @@ import {
   reconcileCrossFormatPartition,
   resolveCapitalLotFormat,
 } from "./broker-lot-reconcile.js";
+import { capitalLotSupersessionScope, hasCompatibleCorrectedScope } from "./corrected-supersession.js";
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "./dedupe-lots.js";
 import { accountsConflict, canonicalBrokerKey } from "./dedupe-payer-index.js";
 import { isCorrectedDraftRecord, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
@@ -169,6 +170,15 @@ function mergeCapitalLots(
   });
 
   const survivingExistingCount = records.length;
+  const supersedingCorrectedScopes = incoming.flatMap((rawRecord, index) => {
+    if (incomingIsReplay[index] || incomingPdfVsExisting.droppedPdfIndices.has(index)) return [];
+    const upgraded = existingPdfVsIncoming.updatedStructured.get(index);
+    const parsed = upgraded ?? incomingParsed[index];
+    if (!parsed || !isCorrectedDraftRecord(upgraded ?? rawRecord)) return [];
+    return (duplicateAvailable.get(lotKeyFromParsed(upgraded ?? rawRecord, parsed)) ?? 0) === 0 || !hasVerifiedLotIdentity(parsed)
+      ? [capitalLotSupersessionScope(parsed)]
+      : [];
+  });
   const taken = new Set(records.flatMap((record) => lotIdOf(record) ?? []));
   let skipped = 0;
   let verifiedDropped = 0;
@@ -217,15 +227,21 @@ function mergeCapitalLots(
         duplicateAvailable.set(key, remaining - 1);
         const exactCandidate = ambiguousCandidates.find((candidate) => !candidate.claimed && candidate.exactKey === key);
         if (exactCandidate) exactCandidate.claimed = true;
-        warningFilename ??= options.filenameOf?.(record, index) ?? options.filename;
-        if (parsed && hasVerifiedLotIdentity(parsed)) {
-          skipped += 1;
-          verifiedDropped += 1;
-          skippedRecords.push(record);
-          return;
+        const supersedesPriorCorrected =
+          parsed !== undefined &&
+          isCorrectedDraftRecord(record) &&
+          hasCompatibleCorrectedScope(capitalLotSupersessionScope(parsed), supersedingCorrectedScopes);
+        if (!supersedesPriorCorrected) {
+          warningFilename ??= options.filenameOf?.(record, index) ?? options.filename;
+          if (parsed && hasVerifiedLotIdentity(parsed)) {
+            skipped += 1;
+            verifiedDropped += 1;
+            skippedRecords.push(record);
+            return;
+          }
+          if (parsed && isMaskedAccountId(parsed.accountId)) maskedKept += 1;
+          else unverifiedKept += 1;
         }
-        if (parsed && isMaskedAccountId(parsed.accountId)) maskedKept += 1;
-        else unverifiedKept += 1;
       } else if (parsed) {
         const saleKey = fallbackLotKey(parsed);
         const incomingAccount = nonEmptyTrimmed(parsed.accountId) ?? nonEmptyTrimmed(parsed.accountLast4) ?? "";
@@ -285,31 +301,28 @@ function mergeCapitalLots(
   const filename = warningFilename ?? options.filename ?? "Add to current return";
   const label = warningFilename ?? options.filename ?? "the new upload";
   const ambiguousTail = "cannot establish the same account. Compare the source files before filing.";
+  const pushWarn = (message: string) => warnings.push({ filename, message });
   if (maskedKept > 0) {
-    warnings.push({
-      filename,
-      message: `${maskedKept} lot(s) in ${label} match an earlier lot except for a masked account identifier. TaxHarness kept them because a masked identifier ${ambiguousTail}`,
-    });
+    pushWarn(
+      `${maskedKept} lot(s) in ${label} match an earlier lot except for a masked account identifier. TaxHarness kept them because a masked identifier ${ambiguousTail}`,
+    );
   }
   if (unverifiedKept > 0) {
-    warnings.push({
-      filename,
-      message: `${unverifiedKept} lot(s) in ${label} match an earlier lot but have no verified account identifier. TaxHarness kept them because the same account cannot be established. Compare the source files before filing.`,
-    });
+    pushWarn(
+      `${unverifiedKept} lot(s) in ${label} match an earlier lot but have no verified account identifier. TaxHarness kept them because the same account cannot be established. Compare the source files before filing.`,
+    );
   }
   if (renamedKept > 0) {
-    warnings.push({
-      filename,
-      message: `${renamedKept} lot(s) in ${label} may duplicate an earlier lot: one copy identifies the account by name and the other by number. TaxHarness kept both because the name ${ambiguousTail}`,
-    });
+    pushWarn(
+      `${renamedKept} lot(s) in ${label} may duplicate an earlier lot: one copy identifies the account by name and the other by number. TaxHarness kept both because the name ${ambiguousTail}`,
+    );
   }
   if (verifiedDropped > 0) {
-    warnings.push({
-      filename,
-      message: `${verifiedDropped} lot(s) in ${label} duplicate lots from an earlier upload and were dropped. Check that the uploaded files do not overlap.`,
-    });
+    pushWarn(
+      `${verifiedDropped} lot(s) in ${label} duplicate lots from an earlier upload and were dropped. Check that the uploaded files do not overlap.`,
+    );
   }
-  if (conflicts > 0) warnings.push({ filename, message: `${conflicts} ${LOT_WITHHOLDING_CONFLICT_MESSAGE}` });
+  if (conflicts > 0) pushWarn(`${conflicts} ${LOT_WITHHOLDING_CONFLICT_MESSAGE}`);
   warnings.push(...incomingPdfVsExisting.warnings, ...existingPdfVsIncoming.warnings);
 
   const hasSources = options.existingSources !== undefined || Object.keys(sources).length > 0;
@@ -370,15 +383,6 @@ export function mergeDraftCapitalLots(
     },
     resolveId: context.resolveId,
   });
-  return {
-    rows: merged.added > 0 || existing !== undefined ? merged.records : undefined,
-    sources: merged.sources,
-    survivingExistingCount: merged.survivingExistingCount,
-    added: merged.added,
-    skipped: merged.skipped,
-    keptIncoming: merged.keptIncoming,
-    skippedRecords: merged.skippedRecords,
-    stateCarriedCount: merged.stateCarriedCount,
-    warnings: merged.warnings,
-  };
+  const { records, ...rest } = merged;
+  return { rows: merged.added > 0 || existing !== undefined ? records : undefined, ...rest };
 }
