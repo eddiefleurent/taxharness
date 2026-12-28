@@ -306,6 +306,28 @@ describe("MT statutory rules", () => {
     }
   });
 
+  it("counts Schedule III line 18 disaster losses once and identifies unallocated subtotals", () => {
+    for (const year of [2022, 2023] as const) {
+      const wages = { w2s: [w2("p", "primary", d(150_000))] };
+      const subtotal = calculateReturn(draft("MT", year, { ...wages, itemizedDeductionsCents: d(30_000) }));
+      expect(subtotal.state.warnings.map((warning) => warning.code)).toContain("MT_SCHEDULE_III_BREAKDOWN_REVIEW");
+      const expenses = scheduleA({ mortgageInterestCents: d(20_000), charitableCashCents: d(10_000) });
+      expect(lineOf(calculateReturn(draft("MT", year, { ...wages, scheduleA: expenses })), "SD")).toBe(d(35_000));
+      for (const loss of [8_000, 21_000]) {
+        const base = { ...wages, qualifiedDisasterLossCents: d(loss) };
+        const alone = calculateReturn(draft("MT", year, base));
+        const detailed = calculateReturn(draft("MT", year, { ...base, scheduleA: scheduleA({ mortgageInterestCents: d(7_000) }) }));
+        const lump = calculateReturn(draft("MT", year, { ...base, itemizedDeductionsCents: d(30_000) }));
+        expect(lineOf(alone, "SD")).toBe(d(loss + 5_000));
+        expect(lineOf(detailed, "SD")).toBe(d(loss + 12_000));
+        expect(lineOf(lump, "SD")).toBe(lineOf(alone, "SD"));
+        const code = "MT_SCHEDULE_III_BREAKDOWN_REVIEW";
+        expect(lump.state.warnings.map((warning) => warning.code)).toContain(code);
+        expect(detailed.state.warnings.map((warning) => warning.code)).not.toContain(code);
+      }
+    }
+  });
+
   it("allows 2022-2023 Montana itemizing for federal standard-deduction filers, caps QSS and HoH at $5,000, and enforces MFS itemizing", () => {
     for (const taxYear of [2022, 2023] as const) {
       const fedStd = calculateReturn(

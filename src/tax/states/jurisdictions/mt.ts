@@ -192,9 +192,10 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
     const ded = joint || input.filingStatus === "hoh" ? params.standardDeduction.joint : params.standardDeduction.single;
     const standardDeductionCents = Math.min(ded.maximumCents, Math.max(ded.minimumCents, math.applyRationalRate(baseCents, 20n, 100n)));
     const scheduleACents = itemizableScheduleA(input, federal) ? stateItemizedDeductionCents(input, baseCents, { federal, math }) : 0;
+    const disasterCents = federal.scheduleA?.qualifiedDisasterLossCents ?? math.line(input.qualifiedDisasterLossCents ?? 0);
     const federalTaxCapCents = isJointSpouseReturn(input) ? d(10_000) : d(5_000);
     const federalTaxDeductionCents = Math.min(federalTaxCapCents, Math.max(0, federal.federalIncomeTaxAfterCreditsCents));
-    const itemizedDeductionCents = sumSafeCents([scheduleACents, federalTaxDeductionCents]);
+    const itemizedDeductionCents = sumSafeCents([scheduleACents, disasterCents, federalTaxDeductionCents]);
     const resolved = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);
     deductionCents = resolved.deductionCents;
     const exemptions = exemptionCount(input);
@@ -241,6 +242,13 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
   const mtEitcCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, MT_EITC_PERCENT[input.taxYear], 100n);
   const netTaxCents = Math.max(0, sumSafeCents([taxCents, -mtEitcCents]));
   const mtWarnings = [...muni.muniInterestWarnings, ...mtElderlyHomeownerRenterWarnings(input, federal)];
+  if (params.standardDeduction && !input.scheduleA && input.itemizedDeductionsCents > 0) {
+    mtWarnings.push({
+      code: "MT_SCHEDULE_III_BREAKDOWN_REVIEW",
+      message:
+        "Montana Schedule III excludes the unallocated federal itemized subtotal because Montana deductions differ. Enter Schedule A details to compare allowable deductions with the Montana standard deduction.",
+    });
+  }
   const built = buildCalculatedStateResult(input, math, {
     code: "MT",
     formName: MT_FORM_NAME,
