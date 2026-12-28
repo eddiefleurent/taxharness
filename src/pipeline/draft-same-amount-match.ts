@@ -1,8 +1,9 @@
 import { draftRecordScope } from "./corrected-supersession.js";
 import { isTokenizedAccountId } from "./dedupe-lots.js";
+import { matchSameAmountSignature } from "./same-amount-flow-match.js";
 import type { RecordLifecycleMeta } from "./statement-lifecycle.js";
 import { ScopeIndex } from "./statement-lifecycle-index.js";
-import { type ScopeKey, scopesCompatible } from "./statement-scope.js";
+import type { ScopeKey } from "./statement-scope.js";
 
 interface SameAmountEntry {
   data: object;
@@ -16,13 +17,6 @@ function directSignatureScope(meta: RecordLifecycleMeta): ScopeKey {
 
 function strippedSignatureScope(meta: RecordLifecycleMeta): ScopeKey {
   return { party: "same-signature", ownerHint: meta.ownerHint ?? null, recipient: meta.recipient, account: null };
-}
-
-function scopePair(original: RecordLifecycleMeta, corrected: RecordLifecycleMeta): [ScopeKey, ScopeKey] {
-  const mixedTokens = isTokenizedAccountId(original.account ?? undefined) !== isTokenizedAccountId(corrected.account ?? undefined);
-  const scope = (meta: RecordLifecycleMeta): ScopeKey =>
-    mixedTokens && isTokenizedAccountId(meta.account ?? undefined) ? strippedSignatureScope(meta) : directSignatureScope(meta);
-  return [scope(original), scope(corrected)];
 }
 
 class SameSignatureStrongIndex {
@@ -56,42 +50,6 @@ function groupBySignature(entries: readonly SameAmountEntry[]): Map<string, Same
     else grouped.set(entry.signature, [entry]);
   }
   return grouped;
-}
-
-type Matching = Map<SameAmountEntry, SameAmountEntry>;
-type Compatible = (original: SameAmountEntry, corrected: SameAmountEntry) => boolean;
-
-function maximumMatching(originals: readonly SameAmountEntry[], corrections: readonly SameAmountEntry[], compatible: Compatible): Matching {
-  const matching: Matching = new Map();
-  const assign = (corrected: SameAmountEntry, visited: Set<SameAmountEntry>): boolean => {
-    for (const original of originals) {
-      if (visited.has(original) || !compatible(original, corrected)) continue;
-      visited.add(original);
-      const holder = matching.get(original);
-      if (holder === undefined || assign(holder, visited)) {
-        matching.set(original, corrected);
-        return true;
-      }
-    }
-    return false;
-  };
-  for (const corrected of corrections) assign(corrected, new Set());
-  return matching;
-}
-
-function replaceableOriginals(originals: readonly SameAmountEntry[], matching: Matching, compatible: Compatible): SameAmountEntry[] {
-  const interchangeable = new Set(originals.filter((original) => !matching.has(original)));
-  for (const spare of interchangeable) {
-    for (const [original, corrected] of matching) {
-      if (compatible(spare, corrected)) interchangeable.add(original);
-    }
-  }
-  return originals.filter((original) => !interchangeable.has(original));
-}
-
-function bySpecificity(left: SameAmountEntry, right: SameAmountEntry): number {
-  const rank = ({ meta }: SameAmountEntry) => (meta.account ? 4 : 0) + (meta.recipient ? 2 : 0) + (meta.ownerHint ? 1 : 0);
-  return rank(right) - rank(left);
 }
 
 export function pairSameAmountCorrections(entries: readonly SameAmountEntry[], defaultParty = ""): Set<object> {
@@ -137,19 +95,17 @@ export function pairSameAmountCorrections(entries: readonly SameAmountEntry[], d
     else openBySig.set(corrected.signature, [corrected]);
   }
 
-  const compatible: Compatible = (original, corrected) => scopesCompatible(...scopePair(original.meta, corrected.meta));
   const paired = new Set<object>();
   for (const [sig, sigOpen] of openBySig) {
     const sigUnclaimed = unclaimedBySig.get(sig);
     if (!sigUnclaimed || sigUnclaimed.length === 0) continue;
-    sigOpen.sort(bySpecificity);
-    const matching = maximumMatching(sigUnclaimed, sigOpen, compatible);
-    for (const original of replaceableOriginals(sigUnclaimed, matching, compatible)) {
-      const corrected = matching.get(original);
-      if (corrected === undefined) continue;
+    const { supersededOriginals, pairedCorrections } = matchSameAmountSignature(sigUnclaimed, sigOpen);
+    for (const original of supersededOriginals) {
       original.meta.lifecycle = "superseded_original";
-      paired.add(corrected.data);
       paired.add(original.data);
+    }
+    for (const corrected of pairedCorrections) {
+      paired.add(corrected.data);
     }
   }
   for (const { meta } of claimantSet) meta.matched = true;
