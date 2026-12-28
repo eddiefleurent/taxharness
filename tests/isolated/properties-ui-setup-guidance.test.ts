@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DEVICE_OWNER, draftKeyForOwner } from "../../src/ui/draft/draft-keys.js";
 import { saveDraft } from "../../src/ui/draft/draft-store.js";
 import { Workspace } from "../../src/ui/workbench/Workspace.js";
+import { actUntil } from "../helpers/act-settle.js";
 
 interface DomSession {
   win: Window;
@@ -64,12 +65,6 @@ function stubNetwork(): string[] {
   return calls;
 }
 
-async function settle(ms = 10): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-  });
-}
-
 function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
   const found = [...container.querySelectorAll("button")].find((button) => button.textContent?.includes(text));
   if (!found) throw new Error(`Missing button "${text}"`);
@@ -80,7 +75,6 @@ async function click(element: HTMLElement): Promise<void> {
   await act(async () => {
     element.click();
   });
-  await settle();
 }
 
 async function selectValue(win: Window, selector: string, value: string): Promise<void> {
@@ -90,16 +84,10 @@ async function selectValue(win: Window, selector: string, value: string): Promis
     Object.getOwnPropertyDescriptor(win.HTMLSelectElement.prototype, "value")?.set?.call(el, value);
     el.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  await settle();
 }
 
 async function waitForFileInput(container: HTMLElement): Promise<HTMLInputElement> {
-  for (let i = 0; i < 60; i++) {
-    const found = container.querySelector<HTMLInputElement>('.dropzone input[type="file"][multiple]');
-    if (found) return found;
-    await settle();
-  }
-  throw new Error("Missing dropzone file input");
+  return actUntil(() => container.querySelector<HTMLInputElement>('.dropzone input[type="file"][multiple]'));
 }
 
 const workspaceEl = () => createElement(Workspace, { startWithSample: false, focusUpload: false, onHome: () => undefined });
@@ -137,7 +125,7 @@ it.each(["local", "cross-tab", "owner", "resume"])("leaving a return (%s) discar
     await act(async () => {
       input.dispatchEvent(new win.Event("change", { bubbles: true }) as unknown as Event);
     });
-    await settle();
+    await actUntil(() => (container.textContent?.includes("page.pdf") ? true : null));
   }
   await addPage();
   if (mode === "resume") {
@@ -159,7 +147,8 @@ it.each(["local", "cross-tab", "owner", "resume"])("leaving a return (%s) discar
     });
   } else {
     await click(buttonByText(container, "Clear return"));
-    await click(buttonByText(container.querySelector<HTMLElement>('[role="alertdialog"]')!, "Clear return"));
+    const dialog = await actUntil(() => container.querySelector<HTMLElement>('[role="alertdialog"]'));
+    await click(buttonByText(dialog, "Clear return"));
   }
   expect(container.textContent).not.toContain("page.pdf");
   await addPage();

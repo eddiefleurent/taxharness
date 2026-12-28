@@ -6,6 +6,7 @@ import { DEVICE_OWNER, draftKeyForOwner } from "../../src/ui/draft/draft-keys.js
 import { SAMPLE_2025_INPUT } from "../../src/ui/draft/sample-return.js";
 import { Workspace, type WorkspaceProps } from "../../src/ui/workbench/Workspace.js";
 import { serializeSnapshot } from "../../src/workspace/return-snapshot.js";
+import { actUntil } from "../helpers/act-settle.js";
 
 interface DomSession {
   win: Window;
@@ -72,18 +73,10 @@ function buttonByText(dom: DomSession, label: string): HTMLButtonElement {
   );
 }
 
-async function settle() {
-  for (let round = 0; round < 4; round += 1)
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 5));
-    });
-}
-
 async function click(el: HTMLElement) {
   await act(async () => {
     el.click();
   });
-  await settle();
 }
 
 function workspaceProps(over: Partial<WorkspaceProps> = {}): WorkspaceProps {
@@ -108,7 +101,7 @@ afterEach(async () => {
 describe("Results-first workspace and 4-step stepper", () => {
   it("renders UploadPanel and ReturnFileActions expanded when no return is loaded", async () => {
     const dom = await mountDom(createElement(Workspace, workspaceProps()));
-    await settle();
+    await actUntil(() => dom.container.querySelector(".dropzone"));
     expect(dom.container.querySelector(".tabs")).toBeNull();
     expect(q(dom, ".dropzone").tagName).toBe("SECTION");
     expect(q(dom, '[data-testid="upload-privacy-reassurance"]').tagName).toBe("P");
@@ -118,8 +111,9 @@ describe("Results-first workspace and 4-step stepper", () => {
 
   it("shows results first (3. Results & Checks) and renders UploadPanel in Step 1 (1. Documents) after Load Sample Return", async () => {
     const dom = await mountDom(createElement(Workspace, workspaceProps()));
-    await settle();
+    await actUntil(() => dom.container.querySelector(".dropzone"));
     await click(buttonByText(dom, "Load Sample Return"));
+    await actUntil(() => dom.container.querySelector(".tabs"));
 
     expect(q(dom, ".return-bar.return-bar-compact").tagName).toBe("SECTION");
     expect(q(dom, '[data-testid="next-action-bar"]').tagName).toBe("SECTION");
@@ -135,6 +129,7 @@ describe("Results-first workspace and 4-step stepper", () => {
     expect(q(dom, '[data-testid="export-form-8949"]').getAttribute("aria-label")).toContain("Form 8949");
 
     await click(docsTab);
+    await actUntil(() => dom.container.querySelector(".dropzone"));
     expect(docsTab.getAttribute("aria-selected")).toBe("true");
     expect(q(dom, ".dropzone").tagName).toBe("SECTION");
     expect(q(dom, '[data-testid="upload-privacy-reassurance"]').tagName).toBe("P");
@@ -145,14 +140,14 @@ describe("Results-first workspace and 4-step stepper", () => {
 
   it("opens Step 1 (1. Documents) when focusUpload is true on a loaded return", async () => {
     const dom = await mountDom(createElement(Workspace, workspaceProps({ startWithSample: true, focusUpload: true })));
-    await settle();
+    await actUntil(() => dom.container.querySelector(".dropzone"));
     expect(buttonByText(dom, "1. Documents").getAttribute("aria-selected")).toBe("true");
     expect(q(dom, ".dropzone").tagName).toBe("SECTION");
   });
 
   it("switches to Step 1 (1. Documents) when files are dragged onto the window", async () => {
     const dom = await mountDom(createElement(Workspace, workspaceProps({ startWithSample: true })));
-    await settle();
+    await actUntil(() => dom.container.querySelector(".tabs"));
     expect(buttonByText(dom, "1. Documents").getAttribute("aria-selected")).toBe("false");
 
     const dragEvent = new Event("dragenter", { bubbles: true });
@@ -160,7 +155,7 @@ describe("Results-first workspace and 4-step stepper", () => {
     await act(async () => {
       window.dispatchEvent(dragEvent);
     });
-    await settle();
+    await actUntil(() => dom.container.querySelector(".dropzone"));
 
     expect(buttonByText(dom, "1. Documents").getAttribute("aria-selected")).toBe("true");
     expect(q(dom, ".dropzone").tagName).toBe("SECTION");
@@ -168,7 +163,7 @@ describe("Results-first workspace and 4-step stepper", () => {
 
   it("switches to Step 1 (1. Documents) when QuickCheckPanel adds missing files and shows queued count", async () => {
     const dom = await mountDom(createElement(Workspace, workspaceProps({ startWithSample: true })));
-    await settle();
+    await actUntil(() => dom.container.querySelector(".tabs"));
     expect(buttonByText(dom, "3. Results & Checks").getAttribute("aria-selected")).toBe("true");
 
     const input = q<HTMLInputElement>(dom, 'input[aria-label="Add missing documents"]');
@@ -177,7 +172,7 @@ describe("Results-first workspace and 4-step stepper", () => {
     await act(async () => {
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    await settle();
+    await actUntil(() => (buttonByText(dom, "1. Documents").getAttribute("aria-selected") === "true" ? true : null));
 
     const docsTab = buttonByText(dom, "1. Documents");
     expect(docsTab.getAttribute("aria-selected")).toBe("true");
@@ -187,8 +182,9 @@ describe("Results-first workspace and 4-step stepper", () => {
 
   it("switches to Step 2 (2. Review) on snapshot restore", async () => {
     const dom = await mountDom(createElement(Workspace, workspaceProps({ startWithSample: true })));
-    await settle();
+    await actUntil(() => dom.container.querySelector(".tabs"));
     await click(buttonByText(dom, "1. Documents"));
+    await actUntil(() => dom.container.querySelector('[data-testid="snapshot-file-input"]'));
     expect(buttonByText(dom, "1. Documents").getAttribute("aria-selected")).toBe("true");
 
     const options = { taxYear: 2025, filingStatus: "mfj", state: "OH", roundingMode: "cents" } as const;
@@ -201,8 +197,7 @@ describe("Results-first workspace and 4-step stepper", () => {
     await act(async () => {
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    await settle();
-    await settle();
+    await actUntil(() => (buttonByText(dom, "2. Review").getAttribute("aria-selected") === "true" ? true : null));
 
     expect(buttonByText(dom, "2. Review").getAttribute("aria-selected")).toBe("true");
   });
@@ -211,13 +206,14 @@ describe("Results-first workspace and 4-step stepper", () => {
     const win = new Window({ url: "http://localhost:5173/" });
     win.localStorage.removeItem(draftKeyForOwner(DEVICE_OWNER));
     const dom = await mountDom(createElement(Workspace, workspaceProps({ startWithSample: true })), win);
-    await settle();
+    await actUntil(() => dom.container.querySelector(".tabs"));
     expect(dom.container.querySelector(".dropzone")).toBeNull();
 
     await click(buttonByText(dom, "Clear return"));
-    const clearDialog = q<HTMLElement>(dom, '[role="alertdialog"]');
+    const clearDialog = await actUntil(() => dom.container.querySelector<HTMLElement>('[role="alertdialog"]'));
     const confirmClear = [...clearDialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Clear return")!;
     await click(confirmClear);
+    await actUntil(() => dom.container.querySelector(".dropzone"));
     expect(dom.container.querySelector(".tabs")).toBeNull();
     expect(q(dom, ".dropzone").tagName).toBe("SECTION");
   });

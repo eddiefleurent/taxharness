@@ -1,11 +1,11 @@
 import { act } from "react";
 import { vi } from "vitest";
 
-export async function actUntil<T>(read: () => T | null, timeoutMs = 15_000): Promise<T> {
+export async function actUntil<T>(read: () => T | null | undefined | Promise<T | null | undefined>, timeoutMs = 15_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const found = read();
-    if (found !== null) return found;
+    const found = await read();
+    if (found !== null && found !== undefined) return found;
     await act(async () => {
       if (vi.isFakeTimers()) {
         await vi.advanceTimersByTimeAsync(10);
