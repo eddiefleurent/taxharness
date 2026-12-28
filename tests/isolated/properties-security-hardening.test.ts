@@ -179,16 +179,18 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
   });
 
   it("Property H2g: valid multi-stage deflate, /Fl, /Filter [], hex strings, and escaped-paren metadata pass preflight", async () => {
-    const doubleSmall = deflateSync(deflateSync(ascii("1 0 << /Type /Catalog >>")));
+    const doubleSmall = deflateSync(deflateSync(ascii("2 0 << /Type /Catalog >>")));
     const validPreflightCases = [
       appendMinimalXref([
         ascii(
-          `%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /Note (a \\( (>>) \\) \\\\) /ID <ABCD>/Filter [/FlateDecode /Fl] /Length ${doubleSmall.length} >>\r\nstream\r\n`,
+          `%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Note (a \\( (>>) \\) \\\\) /ID <ABCD>/Filter [/FlateDecode /Fl] /Length ${doubleSmall.length} >>\r\nstream\r\n`,
         ),
         doubleSmall,
-        ascii("\r\nendstream\r\nendobj\n"),
+        ascii("\r\nendstream\nendobj\n"),
       ]),
-      appendMinimalXref([`%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /Filter [] /ID <ABCD>>>\nstream\n1 0 << >>\nendstream\nendobj\n`]),
+      appendMinimalXref([
+        `%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter [] /ID <ABCD>>>\nstream\n2 0 << >>\nendstream\nendobj\n`,
+      ]),
     ];
     for (const pdf of validPreflightCases) {
       await expect(preflightPdfBytes(pdf, 1_000_000)).resolves.toEqual({ compressed: true });
@@ -222,7 +224,7 @@ describe("PDF preflight XRef, stream, header, and page size bounds", () => {
     ]);
     const indirectLengthObjStm = appendMinimalXref([
       ascii(
-        `%PDF-1.5\n9 0 obj\n${small.length}\nendobj\n1 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter /FlateDecode /Length 9 0 R >>\nstream\n`,
+        `%PDF-1.5\n9 0 obj\n${small.length}\nendobj\n1 0 obj\n<< /Type /ObjStm /N 0 /First 0 /Filter /FlateDecode /Length 9 0 R >>\nstream\n`,
       ),
       small,
       ascii("\nendstream\nendobj\n"),

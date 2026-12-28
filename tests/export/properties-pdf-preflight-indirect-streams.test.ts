@@ -35,7 +35,7 @@ function indirectStreamPdf(options: {
   position: "before" | "after";
   extraDict?: string;
 }): Uint8Array<ArrayBuffer> {
-  const typeFields = options.kind === "XRef" ? "/Size 10 /W [1 2 1]" : "/N 1 /First 0";
+  const typeFields = options.kind === "XRef" ? "/Size 10 /W [1 2 1]" : "/N 0 /First 0";
   const head = ascii(
     `%PDF-1.5\n1 0 obj\n<< /Type /${options.kind} ${typeFields} /Filter /FlateDecode /Length ${options.lengthRef}${options.extraDict ?? ""} >>\nstream\n`,
   );
@@ -258,7 +258,7 @@ describe("PDF preflight indirect stream references", { timeout: 120_000 }, () =>
     const escaped = appendMinimalXref([
       ascii("%PDF-1.5\n"),
       ascii(singleLengthObject(9, 3, String(body.byteLength))),
-      ascii(`1 0 obj\n<< /Type /ObjStm /N 1 /First 0 /Filter /FlateDecode /Lengt#68 9 3 R >>\nstream\n`),
+      ascii(`1 0 obj\n<< /Type /ObjStm /N 0 /First 0 /Filter /FlateDecode /Lengt#68 9 3 R >>\nstream\n`),
       body,
       ascii("\nendstream\nendobj\n"),
     ]);

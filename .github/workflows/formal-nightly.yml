@@ -77,7 +77,23 @@ jobs:
         run: make verify-formal-states-txf
 
       - name: Verify Z3 and state-graph formal checks (uncached)
+        env:
+          TAXHARNESS_BUN_SYNC_CAPTURE: ${{ runner.temp }}/mutation-oracles/replay-oracle.json
+          TAXHARNESS_GAPS_SWEEP_CAPTURE: ${{ runner.temp }}/mutation-oracles/gap-oracle.json
+          TAXHARNESS_FEDERAL_WORKSHEETS_CAPTURE: ${{ runner.temp }}/mutation-oracles/federal-worksheets-oracle.json
+          TAXHARNESS_DEDUCTION_ELECTIONS_CAPTURE: ${{ runner.temp }}/mutation-oracles/deduction-elections-oracle.json
         run: make verify-formal-z3
+
+      - name: Validate captured Z3 mutation oracles
+        run: bun formal/mutation/certify-oracles.ts --validate-only --out-dir "${RUNNER_TEMP}/mutation-oracles"
+
+      - name: Upload mutation Z3 oracles
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-oracles
+          path: ${{ runner.temp }}/mutation-oracles
+          retention-days: 1
+          overwrite: true
 
       - name: Verify mutation coverage manifest
         if: ${{ !cancelled() }}
@@ -93,6 +109,8 @@ jobs:
 
   formal-mutation:
     name: Nightly full mutation fidelity (shard ${{ matrix.shard }})
+    needs: [formal-reference]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -145,13 +163,20 @@ jobs:
           key: claim-finds-${{ github.run_id }}
           restore-keys: claim-finds-
 
+      - name: Download mutation Z3 oracles
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-oracles
+          path: ${{ runner.temp }}/mutation-oracles
+
       - name: Verify full mutation fidelity
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           SUMMARY_OUT: ${{ runner.temp }}/mutation-summary-${{ matrix.shard }}.json
         run: >-
-          bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
+          bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --oracle-dir "$RUNNER_TEMP/mutation-oracles" --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
           --claim-seed "$GITHUB_RUN_NUMBER" --claim-scale 20 --claim-finds-in formal/.claim-finds --claim-finds-out "$RUNNER_TEMP/claim-finds-${{ matrix.shard }}.json"
 
       - name: Upload claim finds

@@ -197,7 +197,7 @@ function parseArgs(argv: readonly string[]): { python: string; skipDocs: boolean
 function main(): void {
   const { python, skipDocs } = parseArgs(process.argv.slice(2));
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  const { anchoredFiles, anchoredFileVerification, taskModules } = loadZ3ManifestMetadata(python, repoRoot);
+  const { anchoredFiles, anchoredFileVerification, taskModules, pythonImports } = loadZ3ManifestMetadata(python, repoRoot);
   const manifest = evaluateCoverageManifest(anchoredFiles);
   console.log(
     `manifest: ${manifest.coveredAnchoredCount}/${manifest.anchoredCount} anchored modules in MUTATION_TARGETS ` +
@@ -224,7 +224,7 @@ function main(): void {
     }
     process.exit(1);
   }
-  const z3Manifest = evaluateZ3TargetManifest({ repoRoot, anchoredFileVerification, taskModules });
+  const z3Manifest = evaluateZ3TargetManifest({ repoRoot, anchoredFileVerification, taskModules, pythonImports });
   if (!z3Manifest.ok) {
     for (const key of z3Manifest.invalidKeys) {
       console.error(`Z3 MANIFEST INVALID KEY: ${key} must be a canonical formal/z3/ file path`);
@@ -249,6 +249,11 @@ function main(): void {
     }
     for (const { task, file, target } of z3Manifest.omittedTaskTargets) {
       console.error(`Z3 MANIFEST OMITTED TASK TARGET: ${file} (task ${task}) verifies ${target} but omits it from Z3_TARGET_MANIFEST`);
+    }
+    for (const { importer, imported, target } of z3Manifest.omittedPythonImportTargets) {
+      console.error(
+        `Z3 MANIFEST OMITTED PYTHON IMPORT TARGET: ${importer} imports ${imported}, which omits ${target} from Z3_TARGET_MANIFEST`,
+      );
     }
     process.exit(1);
   }

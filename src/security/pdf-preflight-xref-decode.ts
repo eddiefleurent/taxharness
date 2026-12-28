@@ -39,6 +39,49 @@ interface XrefAuxDict {
   invalid: boolean;
 }
 
+export interface ByteRange {
+  start: number;
+  end: number;
+}
+
+export function normalizeRanges(ranges: readonly ByteRange[]): ByteRange[] {
+  if (ranges.length === 0) return [];
+  const sorted = ranges.filter((r) => r.end > r.start).sort((a, b) => (a.start !== b.start ? a.start - b.start : a.end - b.end));
+  const merged: ByteRange[] = [];
+  for (const range of sorted) {
+    const prev = merged[merged.length - 1];
+    if (prev && range.start <= prev.end) {
+      if (range.end > prev.end) prev.end = range.end;
+    } else {
+      merged.push({ start: range.start, end: range.end });
+    }
+  }
+  return merged;
+}
+
+export function isOffsetInRanges(offset: number, ranges: readonly ByteRange[]): boolean {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const range = ranges[mid];
+    if (!range) return false;
+    if (offset < range.start) hi = mid - 1;
+    else if (offset >= range.end) lo = mid + 1;
+    else return true;
+  }
+  return false;
+}
+
+export function readUintBE(data: Uint8Array, offset: number, width: number): number | null {
+  let value = 0;
+  for (let i = 0; i < width; i++) {
+    value = value * 256 + (data[offset + i] ?? 0);
+    if (!Number.isSafeInteger(value)) return null;
+  }
+  return value;
+}
+
 function isDigit(b: number | undefined): boolean {
   return b !== undefined && b >= 0x30 && b <= 0x39;
 }

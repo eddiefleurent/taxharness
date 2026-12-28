@@ -113,7 +113,7 @@ export function HubDrawer({ taxInput, onOpenReturn, store }: HubDrawerProps) {
       <Button variant="outline" size="sm" data-testid="hub-drawer-open" onClick={() => setOpen(true)} aria-haspopup="dialog">
         Returns Hub{hub.active ? `: ${hub.active.label}` : ""}
       </Button>
-      <Dialog open={open} onClose={() => setOpen(false)} labelledBy={titleId} overlayClassName="hub-drawer-overlay">
+      <Dialog open={open} onClose={() => setOpen(false)} labelledBy={titleId} variant="drawer" overlayClassName="hub-drawer-overlay">
         <div className="hub-drawer" data-testid="hub-drawer" ref={drawer}>
           <header className="hub-drawer-header">
             <h2 id={titleId}>Returns Hub</h2>

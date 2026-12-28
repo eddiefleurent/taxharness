@@ -17,6 +17,7 @@ import { dispatchLocalIngestFiles } from "../../src/mcp/ingest/tool.js";
 import { dispatchLocalReasoningTool } from "../../src/mcp/reasoning/reasoning.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { DISCOVERY_TOOLS } from "../../src/mcp/tool-discovery.js";
+import { editWorkspace } from "../../src/mcp/workspace/merge.js";
 import { SIDECAR_FILE } from "../../src/mcp/workspace/sidecar.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 
@@ -360,5 +361,195 @@ describe("MCP ergonomics round 2 polish", () => {
 
     expect(MCP_RESOURCES.find((resource) => resource.uri === "taxharness://catalog")?.description).toMatch(/UI bridge/i);
     expect(LOCAL_MCP_RESOURCES.find((resource) => resource.uri === WORKSPACE_GUIDE_URI)?.description).toMatch(/local browser review/i);
+  });
+
+  it("preserves active, reviewed, and unconfirmed ingestWarnings across applied and no-op patch and edit calls", async () => {
+    const dir = makeTempDir();
+    const root = join(dir, "ws");
+    const wsId = "patch-edit-warnings";
+    const open = parsePayload(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_open",
+        { workspace: wsId, taxYear: 2025, filingStatus: "single", state: "NC" },
+        { root, now: () => NOW },
+      ),
+    );
+    expect(open.isError).toBe(false);
+
+    const csvPath = join(dir, "broker_lots.csv");
+    writeFileSync(
+      csvPath,
+      ["Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Term", "ETF,2023-01-10,2025-06-15,5000.00,4000.00,Long", ""].join("\n"),
+    );
+    const ingested = parsePayload(
+      await dispatchLocalIngestFiles({ workspace: wsId, expectedRevision: 1, paths: [csvPath], taxYear: 2025 }, { root, now: () => NOW }),
+    );
+    expect(ingested.isError, JSON.stringify(ingested.payload)).toBe(false);
+
+    const statusActive = parsePayload(
+      await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: wsId, includeInput: true }, { root, now: () => NOW }),
+    );
+    expect(statusActive.isError).toBe(false);
+    const expectedWarnings = statusActive.payload.ingestWarnings;
+    expect(Array.isArray(expectedWarnings) && expectedWarnings.length > 0).toBe(true);
+
+    const patchApplied = parsePayload(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        { workspace: wsId, operations: [{ op: "set", field: "roundingMode", value: "wholeDollar" }] },
+        { root, now: () => NOW },
+      ),
+    );
+    expect(patchApplied.isError).toBe(false);
+    expect(patchApplied.payload.applied).toBe(1);
+    expect(patchApplied.payload.ingestWarnings).toEqual(expectedWarnings);
+
+    const patchNoop = parsePayload(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        { workspace: wsId, operations: [{ op: "set", field: "roundingMode", value: "wholeDollar" }] },
+        { root, now: () => NOW },
+      ),
+    );
+    expect(patchNoop.isError).toBe(false);
+    expect(patchNoop.payload.applied).toBe(0);
+    expect(patchNoop.payload.ingestWarnings).toEqual(expectedWarnings);
+
+    const beforeEdit = parsePayload(
+      await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: wsId, includeInput: true }, { root, now: () => NOW }),
+    );
+    const revBeforeEdit = Number(beforeEdit.payload.revision);
+    const inputBeforeEdit = asRecord(beforeEdit.payload.input);
+
+    const editNoop = parsePayload(editWorkspace(wsId, { baseRevision: revBeforeEdit, input: inputBeforeEdit }, root, () => NOW));
+    expect(editNoop.isError).toBe(false);
+    expect(editNoop.payload.applied).toBe(0);
+    expect(editNoop.payload.ingestWarnings).toEqual(expectedWarnings);
+
+    const editApplied = parsePayload(
+      editWorkspace(wsId, { baseRevision: revBeforeEdit, input: { ...inputBeforeEdit, roundingMode: "cents" } }, root, () => NOW),
+    );
+    expect(editApplied.isError).toBe(false);
+    expect(editApplied.payload.applied).toBe(1);
+    expect(editApplied.payload.ingestWarnings).toEqual(expectedWarnings);
+
+    const confirmed = parsePayload(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_confirm",
+        { workspace: wsId, confirmWarnings: ["INGEST_WARNING"] },
+        { root, now: () => NOW },
+      ),
+    );
+    expect(confirmed.isError).toBe(false);
+
+    const patchReviewedNoop = parsePayload(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        { workspace: wsId, operations: [{ op: "set", field: "roundingMode", value: "cents" }] },
+        { root, now: () => NOW },
+      ),
+    );
+    expect(patchReviewedNoop.isError).toBe(false);
+    expect(patchReviewedNoop.payload.applied).toBe(0);
+    expect(patchReviewedNoop.payload.ingestWarnings).toBeUndefined();
+
+    const patchReviewedPreserved = parsePayload(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        { workspace: wsId, operations: [{ op: "set", field: "privateActivityBondExcludedCents", value: 0 }] },
+        { root, now: () => NOW },
+      ),
+    );
+    expect(patchReviewedPreserved.isError, JSON.stringify(patchReviewedPreserved.payload)).toBe(false);
+    expect(patchReviewedPreserved.payload.applied).toBe(1);
+    expect(patchReviewedPreserved.payload.ingestWarnings).toBeUndefined();
+
+    const reviewedStatus = parsePayload(
+      await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: wsId, includeInput: true }, { root, now: () => NOW }),
+    );
+    const reviewedRev = Number(reviewedStatus.payload.revision);
+    const reviewedInput = asRecord(reviewedStatus.payload.input);
+
+    const editReviewedNoop = parsePayload(editWorkspace(wsId, { baseRevision: reviewedRev, input: reviewedInput }, root, () => NOW));
+    expect(editReviewedNoop.isError).toBe(false);
+    expect(editReviewedNoop.payload.applied).toBe(0);
+    expect(editReviewedNoop.payload.ingestWarnings).toBeUndefined();
+
+    const editReviewedPreserved = parsePayload(
+      editWorkspace(
+        wsId,
+        { baseRevision: reviewedRev, input: { ...reviewedInput, privateActivityBondExcludedCents: 100 } },
+        root,
+        () => NOW,
+      ),
+    );
+    expect(editReviewedPreserved.isError, JSON.stringify(editReviewedPreserved.payload)).toBe(false);
+    expect(editReviewedPreserved.payload.applied).toBe(1);
+    expect(editReviewedPreserved.payload.ingestWarnings).toBeUndefined();
+
+    const unconfirmed = parsePayload(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_confirm",
+        { workspace: wsId, unconfirmWarnings: ["INGEST_WARNING"] },
+        { root, now: () => NOW },
+      ),
+    );
+    expect(unconfirmed.isError).toBe(false);
+
+    const patchUnconfirmed = parsePayload(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        { workspace: wsId, operations: [{ op: "set", field: "roundingMode", value: "cents" }] },
+        { root, now: () => NOW },
+      ),
+    );
+    expect(patchUnconfirmed.isError).toBe(false);
+    expect(patchUnconfirmed.payload.applied).toBe(0);
+    expect(patchUnconfirmed.payload.ingestWarnings).toEqual(expectedWarnings);
+
+    const reopenedStatus = parsePayload(
+      await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: wsId, includeInput: true }, { root, now: () => NOW }),
+    );
+    const reopenedRev = Number(reopenedStatus.payload.revision);
+    const reopenedInput = asRecord(reopenedStatus.payload.input);
+
+    const editUnconfirmed = parsePayload(
+      editWorkspace(wsId, { baseRevision: reopenedRev, input: { ...reopenedInput, roundingMode: "wholeDollar" } }, root, () => NOW),
+    );
+    expect(editUnconfirmed.isError).toBe(false);
+    expect(editUnconfirmed.payload.applied).toBe(1);
+    expect(editUnconfirmed.payload.ingestWarnings).toEqual(expectedWarnings);
+
+    writeFileSync(join(root, wsId, SIDECAR_FILE), "{corrupt json");
+    const corruptPatch = parsePayload(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        { workspace: wsId, operations: [{ op: "set", field: "roundingMode", value: "wholeDollar" }] },
+        { root, now: () => NOW },
+      ),
+    );
+    expect(corruptPatch.isError).toBe(false);
+    expect(corruptPatch.payload.filingReadiness).toBe("draft");
+    expect(corruptPatch.payload.sidecarStatus).toBe("corrupt");
+    expect(corruptPatch.payload.ingestWarnings).toBeUndefined();
+    const corruptPatchReasons = Array.isArray(corruptPatch.payload.blockingReasons)
+      ? corruptPatch.payload.blockingReasons.map(asRecord)
+      : [];
+    expect(corruptPatchReasons.some((reason) => reason.code === "SIDECAR_CORRUPT")).toBe(true);
+
+    const corruptEdit = parsePayload(
+      editWorkspace(
+        wsId,
+        { baseRevision: Number(editUnconfirmed.payload.revision), input: { ...reopenedInput, roundingMode: "wholeDollar" } },
+        root,
+        () => NOW,
+      ),
+    );
+    expect(corruptEdit.isError).toBe(false);
+    expect(corruptEdit.payload.filingReadiness).toBe("draft");
+    expect(corruptEdit.payload.sidecarStatus).toBe("corrupt");
+    expect(corruptEdit.payload.ingestWarnings).toBeUndefined();
+    const corruptEditReasons = Array.isArray(corruptEdit.payload.blockingReasons) ? corruptEdit.payload.blockingReasons.map(asRecord) : [];
+    expect(corruptEditReasons.some((reason) => reason.code === "SIDECAR_CORRUPT")).toBe(true);
   });
 });
