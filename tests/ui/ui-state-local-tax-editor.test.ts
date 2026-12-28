@@ -135,6 +135,8 @@ describe("state and local tax blockers", () => {
     expect(warningAnchor("NY_MCTMT_ZONE_REVIEW", input)).toBe(MCTMT_ZONE_ANCHOR);
     expect(warningAnchor("NY_LOCAL_WITHHOLDING_UNSUPPORTED", input)).toBe(NYC_FULL_YEAR_RESIDENT_ANCHOR);
     expect(warningAnchor("NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY", input)).toBe(NYC_FULL_YEAR_RESIDENT_ANCHOR);
+    expect(warningAnchor("NY_PART_YEAR_LOCAL_MONTHS_REQUIRED", input)).toBe(NYC_FULL_YEAR_RESIDENT_ANCHOR);
+    expect(warningAnchor("NY_PART_YEAR_LOCAL_MONTHS_CONFLICT", input)).toBe(NYC_FULL_YEAR_RESIDENT_ANCHOR);
     expect(warningAnchor("OR_LOCAL_TAX_NOT_INCLUDED", input)).toBe(OR_METRO_SHS_RESIDENT_ANCHOR);
     expect(warningAnchor("FTC_FORM_1116_QDCG_ADJUSTMENT", input, { section: "review-section-tech" })).toBe(FOREIGN_QDCG_ANCHOR);
     expect(warningAnchor("SCHEDULE_D_RATE_GAIN_REVIEW", input)).toBe(SCHEDULE_D_RATE_GAIN_ANCHOR);
@@ -420,5 +422,65 @@ describe("StateLocalFields Oregon PFA and NY local residency controls", () => {
     expect(mounted.container.querySelector('[data-testid="state-local-yonkers-resident"]')).toBeNull();
     expect(mounted.container.querySelector('[data-testid="state-local-nyc-part-year"]')).toBeNull();
     expect(mounted.container.querySelector('[data-testid="state-local-yonkers-part-year"]')).toBeNull();
+  });
+
+  it("blocks single filer with both part-year NYC and Yonkers missing or exceeding 12 months, clears on valid move, and re-blocks when cleared", async () => {
+    const mounted = await mountStateLocalFields(base("NY"));
+    const click = (testId: string) =>
+      clickControl(mounted.window, mounted.container.querySelector(`[data-testid="state-local-${testId}"]`));
+    const durationAlerts = () =>
+      [...mounted.container.querySelectorAll('[data-testid="state-local-ny-duration-error"]')].map((el) => el.textContent ?? "");
+
+    click("nyc-part-year");
+    click("yonkers-part-year");
+    expect(mounted.getDraft().nyLocalResidency).toEqual({ nycPartYearResident: true, yonkersPartYearResident: true });
+    expect(mounted.container.textContent).not.toContain("(1–12, optional)");
+    expect(durationAlerts()).toHaveLength(1);
+    expect(readiness(mounted.getDraft()).gate.status).toBe("draft");
+    expect(reasonCodes(mounted.getDraft())).toContain("NY_PART_YEAR_LOCAL_MONTHS_REQUIRED");
+
+    setInputValue(mounted.window, mounted.container.querySelector("#state-local-nyc-months"), "5");
+    expect(reasonCodes(mounted.getDraft())).toContain("NY_PART_YEAR_LOCAL_MONTHS_REQUIRED");
+
+    setInputValue(mounted.window, mounted.container.querySelector("#state-local-yonkers-months"), "7");
+    expect(durationAlerts()).toEqual([]);
+    expect(readiness(mounted.getDraft()).gate.status).toBe("ready");
+
+    setInputValue(mounted.window, mounted.container.querySelector("#state-local-nyc-months"), "7");
+    expect(durationAlerts().some((text) => text.includes("14"))).toBe(true);
+    expect(readiness(mounted.getDraft()).gate.status).toBe("draft");
+    expect(reasonCodes(mounted.getDraft())).toContain("NY_PART_YEAR_LOCAL_MONTHS_CONFLICT");
+
+    setInputValue(mounted.window, mounted.container.querySelector("#state-local-yonkers-months"), "");
+    expect(mounted.getDraft().nyLocalResidency).toEqual({ nycPartYearResident: true, nycMonthsResident: 7, yonkersPartYearResident: true });
+    expect(reasonCodes(mounted.getDraft())).toContain("NY_PART_YEAR_LOCAL_MONTHS_REQUIRED");
+    expect(reasonCodes(mounted.getDraft())).not.toContain("NY_PART_YEAR_LOCAL_MONTHS_CONFLICT");
+  });
+
+  it("preserves joint over-12 part-year months with separate-IT-360.1 guidance, checks NY state residentMonths, and honors explicit Yonkers allocation", async () => {
+    const joint = await mountStateLocalFields(
+      base("NY", {
+        filingStatus: "mfj",
+        nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 7, yonkersPartYearResident: true, yonkersMonthsResident: 7 },
+      }),
+    );
+    expect(joint.container.querySelector('[data-testid="state-local-ny-duration-error"]')?.textContent).toContain("Form IT-360.1");
+    expect(reasonCodes(joint.getDraft())).toContain("NY_PART_YEAR_LOCAL_MONTHS_CONFLICT");
+
+    joint.rerender(
+      base("NY", {
+        partYearStates: [
+          { state: "NY", residency: "part_year", apportionmentRatio: 0.5, residentMonths: 6 },
+          { state: "NJ", residency: "part_year", apportionmentRatio: 0.5, residentMonths: 6 },
+        ],
+        nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 4, yonkersPartYearResident: true, yonkersMonthsResident: 4 },
+      }),
+    );
+    expect(joint.container.querySelector('[data-testid="state-local-ny-duration-error"]')?.textContent).toContain("(6)");
+    expect(reasonCodes(joint.getDraft())).toContain("NY_PART_YEAR_LOCAL_MONTHS_CONFLICT");
+
+    joint.rerender(base("NY", { nyLocalResidency: { yonkersPartYearResident: true, yonkersIncomePercentageBps: 5_000 } }));
+    expect(joint.container.querySelector('[data-testid="state-local-ny-duration-error"]')).toBeNull();
+    expect(readiness(joint.getDraft()).gate.status).toBe("ready");
   });
 });

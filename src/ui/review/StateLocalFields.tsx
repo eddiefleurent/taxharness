@@ -6,6 +6,7 @@ import {
   type MdCounty,
   type TaxReturnInputDraft,
 } from "../../tax/core/schemas.js";
+import { assessNyLocalDuration } from "../../tax/states/client.js";
 import {
   FORM_8958_ANCHOR,
   IA_SURTAX_ANCHOR,
@@ -99,6 +100,13 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
   const nyEntry = residencyEntries(input).find((entry) => entry.state === "NY");
   const nyFullYearAllowed = !nyEntry || nyEntry.residency === "full_year";
   const nyPartYearAllowed = nyEntry?.residency !== "nonresident";
+  const nyDuration = assessNyLocalDuration({
+    filingStatus: input.filingStatus,
+    qualifyingSurvivingSpouse: input.qualifyingSurvivingSpouse,
+    nyStateResidency: nyEntry?.residency,
+    nyStateResidentMonths: nyEntry?.residentMonths,
+    nyLocalResidency: input.nyLocalResidency,
+  });
   const citiesExclusive = !isJoint(input);
   const mctmtValue = input.mctmtZone ?? input.nyLocalResidency?.mctmtZone ?? "";
   const metroShsValue =
@@ -239,11 +247,11 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
               {input.nyLocalResidency?.nycPartYearResident === true && (
                 <TextInput
                   id="state-local-nyc-months"
-                  label="Months lived in New York City (1–12, optional)"
+                  label="Months lived in New York City (1–12)"
                   value={input.nyLocalResidency.nycMonthsResident === undefined ? "" : String(input.nyLocalResidency.nycMonthsResident)}
                   optional
                   validate={isValidMonthCount}
-                  error="Enter a whole number from 1 to 12, or leave blank."
+                  error="Enter a whole number from 1 to 12."
                   sameValue={(draft) => draft.trim() !== "" && parseMonthCount(draft) === input.nyLocalResidency?.nycMonthsResident}
                   onChange={(text) => setMonths("nycMonthsResident", text)}
                 />
@@ -262,17 +270,26 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
               {input.nyLocalResidency?.yonkersPartYearResident === true && (
                 <TextInput
                   id="state-local-yonkers-months"
-                  label="Months lived in Yonkers (1–12, optional)"
+                  label={
+                    nyDuration.yonkersHasExplicitAllocation
+                      ? "Months lived in Yonkers (1–12, optional with Form IT-360.1 allocation)"
+                      : "Months lived in Yonkers (1–12)"
+                  }
                   value={
                     input.nyLocalResidency.yonkersMonthsResident === undefined ? "" : String(input.nyLocalResidency.yonkersMonthsResident)
                   }
                   optional
                   validate={isValidMonthCount}
-                  error="Enter a whole number from 1 to 12, or leave blank."
+                  error="Enter a whole number from 1 to 12."
                   sameValue={(draft) => draft.trim() !== "" && parseMonthCount(draft) === input.nyLocalResidency?.yonkersMonthsResident}
                   onChange={(text) => setMonths("yonkersMonthsResident", text)}
                 />
               )}
+              {nyDuration.warnings.map((warning) => (
+                <p key={warning.code} className="field-error" role="alert" data-testid="state-local-ny-duration-error">
+                  {warning.message}
+                </p>
+              ))}
             </>
           )}
         </div>

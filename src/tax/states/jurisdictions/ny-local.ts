@@ -5,6 +5,7 @@ import { mulRateHalfUp, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput } from "../../core/schemas.js";
 import { computeProgressiveTaxCents, taxSchedule } from "../brackets.js";
 import type { PostOstcAdjustmentParams, PostOstcAdjustmentResult, StateFederalContext, StateReturnLine } from "../types.js";
+import { assessNyLocalDuration } from "./ny-local-duration.js";
 import { nycSchoolPartYearFixedCents } from "./ny-local-tables.js";
 import {
   calculateNyMctmt,
@@ -239,6 +240,14 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
       "A full-year New York City or Yonkers resident cannot also be a full-year or part-year resident of the other city in the same tax year. Keep only the full-year city in nyLocalResidency, or, if you moved between the cities, set nycPartYearResident and yonkersPartYearResident instead. If spouses filing jointly had different city residency, each spouse's city tax must be computed separately under the Form IT-201 and Form IT-360.1 instructions; the combined amounts here do not do that.",
     );
   }
+  const duration = assessNyLocalDuration({
+    filingStatus: input.filingStatus,
+    qualifyingSurvivingSpouse: input.qualifyingSurvivingSpouse,
+    nyStateResidency: nyEntry?.residency,
+    nyStateResidentMonths: nyEntry?.residentMonths,
+    nyLocalResidency: input.nyLocalResidency,
+  });
+  warnings.push(...duration.warnings);
   if (mctmt.exceedsThresholdWithoutZone) warnings.push(nyMctmtZoneReviewWarning("it201"));
   if (mctmt.allocationEstimated) warnings.push(nyMctmtAllocationEstimateWarning("it201"));
   if (nycCdccResult.warning) warnings.push(nycCdccResult.warning);

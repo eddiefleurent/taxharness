@@ -25,7 +25,13 @@ import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import { orRegularExemptions } from "./or-exemptions.js";
 import { OR_FEDERAL_TAX_SUBTRACTION_CAP_CENTS, orFederalTaxSubtractionCents } from "./or-federal-subtraction.js";
-import { calculateOrLocalTax, orLocalLineTuples, orLocalSeparateWarnings, orLocalThresholdsCents } from "./or-local.js";
+import {
+  calculateOrLocalTax,
+  orApportionedLocalState,
+  orLocalLineTuples,
+  orLocalNotIncludedWarnings,
+  orLocalSeparateWarnings,
+} from "./or-local.js";
 import { orWfhdcCreditCents, orWfhdcWarnings } from "./or-wfhdc.js";
 
 export { calculateOrLocalTax, type OrLocalTaxResult, orLocalThresholdsCents } from "./or-local.js";
@@ -232,16 +238,8 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
   const kickerCents =
     input.taxYear === 2025 ? roundRationalToWholeDollarsCents(BigInt(input.or2024TaxLiabilityCents ?? 0) * 9863n, 100000n) : 0;
   const orLocal = calculateOrLocalTax(input, taxableIncomeCents, math);
-  const { lowerCents: orLocalLowerCents } = orLocalThresholdsCents(input);
-  const warnings: EngineWarning[] = [];
-  if (!orLocal.specified && taxableIncomeCents > orLocalLowerCents) {
-    warnings.push({
-      code: "OR_LOCAL_TAX_NOT_INCLUDED",
-      message:
-        "Portland Metro Supportive Housing Services and Multnomah County Preschool for All local income taxes may apply above the Oregon taxable-income threshold and are not included. Set orLocalResidency: { metroShsResident: true, multnomahPfaResident: true } (or false for each) to calculate them.",
-    });
-  }
-  warnings.push(
+  const warnings: EngineWarning[] = [
+    ...orLocalNotIncludedWarnings(input, orLocal, taxableIncomeCents),
     ...muni.muniInterestWarnings,
     ...orLocalSeparateWarnings(orLocal),
     ...orLocal.warnings,
@@ -255,7 +253,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
         kidsQualifyingIncomeCents <= sumSafeCents([OR_KIDS_CREDIT_PARAMS[2026].phaseoutEndCents, d(2_000)]),
       "OR_KIDS_CREDIT_2026_ESTIMATE",
     ),
-  );
+  ];
   const orLine8AdditionsCents = sumSafeCents([muni.outOfStateMuniInterestCents, qsbsAddbackCents]);
   const orLine8Label =
     muni.outOfStateMuniInterestCents > 0 && qsbsAddbackCents > 0
@@ -334,16 +332,14 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
         if (entry.residency === "part_year") {
           const orTaxableCents = prorate(taxableIncomeCents);
           const apportionedTaxCents = prorate(taxCents);
-          const apportionedLocal = calculateOrLocalTax(input, orTaxableCents, math);
           const netTaxCents = Math.max(0, sumSafeCents([apportionedTaxCents, -proratedExemptionCreditCents]));
+          const local = orApportionedLocalState(input, orTaxableCents, netTaxCents, math);
           return {
             formName: "Form OR-40-P",
             taxableIncomeCents: orTaxableCents,
             totalTaxCents: netTaxCents,
-            ...(apportionedLocal.specified ? { localTaxCents: apportionedLocal.totalCents } : {}),
             refundableCreditsCents,
-            warnings: orLocalSeparateWarnings(apportionedLocal),
-            ...(netTaxCents <= 0 ? { excludeResidentWarningCodes: ["OR_RETIREMENT_INCOME_CREDIT_REVIEW"] as const } : {}),
+            ...local.fields,
             paymentLines: { withholding: "58", estimated: "59", refund: "71", owed: "70" },
             lines: stateLines([
               ["34F", "Federal column income after subtractions", orTotalIncomeCents],
@@ -352,7 +348,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
               ["45", `Oregon income tax (${pctLabel}%)`, apportionedTaxCents],
               ["51", "Prorated Oregon exemption credit", proratedExemptionCreditCents],
               ["55", "Oregon tax after exemption credit", netTaxCents],
-              ...orLocalLineTuples(input, apportionedLocal, true),
+              ...local.lines,
               ...refundableLines,
             ]),
           };
@@ -365,16 +361,14 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
         const proratedDeductionsCents = prorate(totalDeductionsCents);
         const orTaxableCents = taxableAfter(orSourceIncomeCents, proratedDeductionsCents);
         const orBracketTaxCents = line(orTaxCents(orTaxableCents, brackets));
-        const apportionedLocal = calculateOrLocalTax(input, orTaxableCents, math);
         const netTaxCents = Math.max(0, sumSafeCents([orBracketTaxCents, -proratedExemptionCreditCents]));
+        const local = orApportionedLocalState(input, orTaxableCents, netTaxCents, math);
         return {
           formName: "Form OR-40-N",
           taxableIncomeCents: orTaxableCents,
           totalTaxCents: netTaxCents,
-          ...(apportionedLocal.specified ? { localTaxCents: apportionedLocal.totalCents } : {}),
           refundableCreditsCents,
-          warnings: orLocalSeparateWarnings(apportionedLocal),
-          ...(netTaxCents <= 0 ? { excludeResidentWarningCodes: ["OR_RETIREMENT_INCOME_CREDIT_REVIEW"] as const } : {}),
+          ...local.fields,
           paymentLines: { withholding: "59", estimated: "60", refund: "72", owed: "71" },
           lines: stateLines([
             ["34F", "Federal column income after subtractions", orTotalIncomeCents],
@@ -384,7 +378,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
             ["46", "Oregon income tax", orBracketTaxCents],
             ["52", "Prorated Oregon exemption credit", proratedExemptionCreditCents],
             ["56", "Oregon tax after exemption credit", netTaxCents],
-            ...orLocalLineTuples(input, apportionedLocal, true),
+            ...local.lines,
             ...refundableLines,
           ]),
         };
