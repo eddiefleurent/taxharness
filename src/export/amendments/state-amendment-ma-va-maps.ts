@@ -4,8 +4,9 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { AmendmentReport } from "../../tax/index.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { type StateAmendmentFieldInput, statePaymentsTotal, wholeDollarDigits } from "../states/state-field-map-kit.js";
+import { type StateAmendmentFieldInput, wholeDollarDigits } from "../states/state-field-map-kit.js";
 import { MA_FORM1_FIELDS, mapMaForm1Fields, mapVa760Fields } from "../states/state-field-maps.js";
+import { parseWholeDollarsCents } from "./state-amendment-verify.js";
 
 export const MA_FORM1_AMENDED_FIELDS = {
   amendedCheckbox: "Amended return",
@@ -36,10 +37,16 @@ export function mapMaForm1AmendedFields(
   const F = MA_FORM1_FIELDS;
   const A = MA_FORM1_AMENDED_FIELDS;
   const base = mapMaForm1Fields(input, afterState, after);
+  const line32 = parseWholeDollarsCents(base.text[F.taxAfterCredits]);
   const line36 = wholeCents(Math.max(0, amendment.priorOverpaymentCents));
   const line42 = wholeCents(Math.max(0, amendment.priorPaidCents));
-  const line37 = sumSafeCents([wholeCents(afterState.totalTaxCents), line36]);
-  const line51 = sumSafeCents([wholeCents(statePaymentsTotal(afterState)), line42]);
+  const line37 = sumSafeCents([line32, line36]);
+  const line51 = sumSafeCents([
+    parseWholeDollarsCents(base.text[F.withholding]),
+    parseWholeDollarsCents(base.text[F.estimatedPayments]),
+    line42,
+    parseWholeDollarsCents(base.text[F.totalRefundableCredits]),
+  ]);
   const overpayment = Math.max(0, sumSafeCents([line51, -line37]));
   const taxDue = Math.max(0, sumSafeCents([line37, -line51]));
   return {
