@@ -86,7 +86,8 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
   },
   FORM_1099_LTC_NONQUALIFIED_CONTRACT: {
     disposition: "blocking",
-    manualStep: "Resolve nonqualified Form 1099-LTC payments (Box 4 unchecked) or prepare Form 8853 outside TaxHarness.",
+    manualStep:
+      "Resolve nonqualified Form 1099-LTC payments (Box 4 unchecked), enter complete Form 8853 acceleratedDeathBenefits amounts, or prepare Form 8853 outside TaxHarness.",
   },
   FORM_1099_LTC_MIXED_ILLNESS_STATUS: {
     disposition: "blocking",

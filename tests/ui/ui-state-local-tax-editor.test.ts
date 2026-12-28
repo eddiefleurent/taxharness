@@ -132,11 +132,11 @@ describe("state and local tax blockers", () => {
     expect(warningAnchor("ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH", input)).toBe("review-section-tech");
     expect(warningAnchor("ISO_EXERCISES_INCOMPLETE_PRICES", input)).toBe("review-section-tech");
     expect(warningAnchor("FORM_1098_SCHEDULE_A_MISMATCH", input)).toBe(SCHEDULE_A_ANCHOR);
-    expect(warningAnchor("FORM_1099C_FORM_982_MISMATCH", input)).toBe("review-section-breaks");
-    expect(warningAnchor("FORM_1099C_MIXED_BANKRUPTCY_CODES", input)).toBe("review-section-breaks");
-    expect(warningAnchor("FORM_1099_LTC_ADB_MISMATCH", input)).toBe("review-section-breaks");
-    expect(warningAnchor("FORM_1099_LTC_MIXED_ILLNESS_STATUS", input)).toBe("review-section-breaks");
-    expect(warningAnchor("FORM_1099_LTC_MIXED_PAYMENT_TYPE", input)).toBe("review-section-breaks");
-    expect(warningAnchor("FORM_1099_LTC_NONQUALIFIED_CONTRACT", input)).toBe("review-section-breaks");
+    expect(warningAnchor("FORM_1099C_FORM_982_MISMATCH", input)).toBe("review-section-json-fields");
+    expect(warningAnchor("FORM_1099C_MIXED_BANKRUPTCY_CODES", input)).toBe("review-section-json-fields");
+    expect(warningAnchor("FORM_1099_LTC_ADB_MISMATCH", input)).toBe("review-section-json-fields");
+    expect(warningAnchor("FORM_1099_LTC_MIXED_ILLNESS_STATUS", input)).toBe("review-section-json-fields");
+    expect(warningAnchor("FORM_1099_LTC_MIXED_PAYMENT_TYPE", input)).toBe("review-section-json-fields");
+    expect(warningAnchor("FORM_1099_LTC_NONQUALIFIED_CONTRACT", input)).toBe("review-section-json-fields");
   });
 });
