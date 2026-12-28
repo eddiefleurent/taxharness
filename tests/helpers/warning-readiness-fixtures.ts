@@ -237,6 +237,100 @@ export function hardBlockingFederalWarningCases(): AuditedWarningCase[] {
         },
       }),
     },
+    {
+      code: "FORM_1099C_MIXED_BANKRUPTCY_CODES",
+      draft: cleanReturn({
+        form1099Cs: [
+          {
+            creditor: "Bank A",
+            box2AmountOfDebtDischargedCents: dollars(10_000),
+            box3InterestIncludedCents: 0,
+            box5PersonallyLiable: true,
+            box6IdentifiableEventCode: "A",
+            box7FairMarketValueOfPropertyCents: 0,
+          },
+          {
+            creditor: "Bank B",
+            box2AmountOfDebtDischargedCents: dollars(5_000),
+            box3InterestIncludedCents: 0,
+            box5PersonallyLiable: true,
+            box6IdentifiableEventCode: "G",
+            box7FairMarketValueOfPropertyCents: 0,
+          },
+        ],
+      }),
+    },
+    {
+      code: "FORM_1099_LTC_NONQUALIFIED_CONTRACT",
+      draft: cleanReturn({
+        form1099Ltcs: [
+          {
+            payer: "Insurer A",
+            box1GrossLtcBenefitsCents: dollars(10_000),
+            box2AcceleratedDeathBenefitsCents: 0,
+            box3PerDiem: false,
+            box3ReimbursedAmount: false,
+            box4QualifiedContract: false,
+            box5ChronicallyIll: true,
+            box5TerminallyIll: false,
+          },
+        ],
+      }),
+    },
+    {
+      code: "FORM_1099_LTC_MIXED_ILLNESS_STATUS",
+      draft: cleanReturn({
+        form1099Ltcs: [
+          {
+            payer: "Insurer A",
+            box1GrossLtcBenefitsCents: dollars(10_000),
+            box2AcceleratedDeathBenefitsCents: 0,
+            box3PerDiem: false,
+            box3ReimbursedAmount: false,
+            box4QualifiedContract: true,
+            box5ChronicallyIll: true,
+            box5TerminallyIll: false,
+          },
+          {
+            payer: "Insurer B",
+            box1GrossLtcBenefitsCents: dollars(5_000),
+            box2AcceleratedDeathBenefitsCents: 0,
+            box3PerDiem: false,
+            box3ReimbursedAmount: false,
+            box4QualifiedContract: true,
+            box5ChronicallyIll: false,
+            box5TerminallyIll: true,
+          },
+        ],
+      }),
+    },
+    {
+      code: "FORM_1099_LTC_MIXED_PAYMENT_TYPE",
+      draft: cleanReturn({
+        form1099Ltcs: [
+          {
+            payer: "Insurer A",
+            box1GrossLtcBenefitsCents: dollars(10_000),
+            box2AcceleratedDeathBenefitsCents: 0,
+            box3PerDiem: true,
+            box3ReimbursedAmount: false,
+            box4QualifiedContract: true,
+            box5ChronicallyIll: true,
+            box5TerminallyIll: false,
+          },
+          {
+            payer: "Insurer B",
+            box1GrossLtcBenefitsCents: dollars(5_000),
+            box2AcceleratedDeathBenefitsCents: 0,
+            box3PerDiem: false,
+            box3ReimbursedAmount: true,
+            box4QualifiedContract: true,
+            box5ChronicallyIll: true,
+            box5TerminallyIll: false,
+          },
+        ],
+      }),
+    },
   ];
 }
 
@@ -349,6 +443,58 @@ export function confirmableFederalWarningCases(): AuditedWarningCase[] {
           },
         ],
         scheduleCNetProfitCents: dollars(20_000),
+      }),
+    },
+    {
+      code: "FORM_1098_SCHEDULE_A_MISMATCH",
+      draft: cleanReturn({
+        scheduleA: { mortgageInterestCents: dollars(20_000) },
+        form1098s: [
+          {
+            id: "f1098-1",
+            lender: "First Mortgage",
+            box1MortgageInterestCents: dollars(15_000),
+            box6PointsPaidCents: 0,
+            box10PropertyTaxesCents: 0,
+          },
+        ],
+      }),
+    },
+    {
+      code: "FORM_1099C_FORM_982_MISMATCH",
+      draft: cleanReturn({
+        form982: { canceledDebtCents: dollars(15_000) },
+        form1099Cs: [
+          {
+            creditor: "Bank A",
+            box2AmountOfDebtDischargedCents: dollars(10_000),
+            box3InterestIncludedCents: 0,
+            box5PersonallyLiable: true,
+            box7FairMarketValueOfPropertyCents: 0,
+          },
+        ],
+      }),
+    },
+    {
+      code: "FORM_1099_LTC_ADB_MISMATCH",
+      draft: cleanReturn({
+        acceleratedDeathBenefits: {
+          grossBenefitsReceivedCents: dollars(15_000),
+          illnessStatus: "chronically_ill",
+          form1099LtcReceived: true,
+        },
+        form1099Ltcs: [
+          {
+            payer: "Insurer A",
+            box1GrossLtcBenefitsCents: dollars(10_000),
+            box2AcceleratedDeathBenefitsCents: 0,
+            box3PerDiem: false,
+            box3ReimbursedAmount: false,
+            box4QualifiedContract: true,
+            box5ChronicallyIll: true,
+            box5TerminallyIll: false,
+          },
+        ],
       }),
     },
   ];

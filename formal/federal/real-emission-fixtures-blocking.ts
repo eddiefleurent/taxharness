@@ -39,6 +39,10 @@ function baseDraft(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInput
   };
 }
 
+function stateW2(id: string, state: string, wages: number, fedWh: number, stateWh: number) {
+  return { id, owner: "primary" as const, employer: `${state} Employer`, box1WagesCents: wages, box2FedWithheldCents: fedWh, state, box16StateWagesCents: wages, box17StateWithheldCents: stateWh };
+}
+
 export const REAL_FEDERAL_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
   {
     code: "SE_MULTIPLE_BUSINESSES_REVIEW",
@@ -158,6 +162,45 @@ export const REAL_FEDERAL_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
       ],
     }),
   },
+  {
+    code: "FORM_1099C_MIXED_BANKRUPTCY_CODES",
+    label: "Form 1099-C records mixing Title 11 bankruptcy code A with non-bankruptcy discharge",
+    draft: baseDraft({
+      form1099Cs: [
+        { creditor: "Bank A", box2AmountOfDebtDischargedCents: 1_000_000, box3InterestIncludedCents: 0, box5PersonallyLiable: true, box6IdentifiableEventCode: "A", box7FairMarketValueOfPropertyCents: 0 },
+        { creditor: "Bank B", box2AmountOfDebtDischargedCents: 500_000, box3InterestIncludedCents: 0, box5PersonallyLiable: true, box6IdentifiableEventCode: "G", box7FairMarketValueOfPropertyCents: 0 },
+      ],
+    }),
+  },
+  {
+    code: "FORM_1099_LTC_NONQUALIFIED_CONTRACT",
+    label: "Form 1099-LTC Box 1 long-term care payment without Box 4 qualified contract checked",
+    draft: baseDraft({
+      form1099Ltcs: [
+        { payer: "Insurer A", box1GrossLtcBenefitsCents: 1_000_000, box2AcceleratedDeathBenefitsCents: 0, box3PerDiem: false, box3ReimbursedAmount: false, box4QualifiedContract: false, box5ChronicallyIll: true, box5TerminallyIll: false },
+      ],
+    }),
+  },
+  {
+    code: "FORM_1099_LTC_MIXED_ILLNESS_STATUS",
+    label: "Form 1099-LTC records mixing chronically ill and terminally ill checkboxes",
+    draft: baseDraft({
+      form1099Ltcs: [
+        { payer: "Insurer A", box1GrossLtcBenefitsCents: 1_000_000, box2AcceleratedDeathBenefitsCents: 0, box3PerDiem: false, box3ReimbursedAmount: false, box4QualifiedContract: true, box5ChronicallyIll: true, box5TerminallyIll: false },
+        { payer: "Insurer B", box1GrossLtcBenefitsCents: 500_000, box2AcceleratedDeathBenefitsCents: 0, box3PerDiem: false, box3ReimbursedAmount: false, box4QualifiedContract: true, box5ChronicallyIll: false, box5TerminallyIll: true },
+      ],
+    }),
+  },
+  {
+    code: "FORM_1099_LTC_MIXED_PAYMENT_TYPE",
+    label: "Form 1099-LTC records mixing per-diem and reimbursed payment types",
+    draft: baseDraft({
+      form1099Ltcs: [
+        { payer: "Insurer A", box1GrossLtcBenefitsCents: 1_000_000, box2AcceleratedDeathBenefitsCents: 0, box3PerDiem: true, box3ReimbursedAmount: false, box4QualifiedContract: true, box5ChronicallyIll: true, box5TerminallyIll: false },
+        { payer: "Insurer B", box1GrossLtcBenefitsCents: 500_000, box2AcceleratedDeathBenefitsCents: 0, box3PerDiem: false, box3ReimbursedAmount: true, box4QualifiedContract: true, box5ChronicallyIll: true, box5TerminallyIll: false },
+      ],
+    }),
+  },
 ];
 
 export const REAL_STATE_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
@@ -210,28 +253,7 @@ export const REAL_STATE_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
         { state: "HI", residency: "part_year", apportionmentRatio: 0.5 },
         { state: "TX", residency: "part_year", apportionmentRatio: 0.5 },
       ],
-      w2s: [
-        {
-          id: "w1",
-          owner: "primary",
-          employer: "HI Employer",
-          box1WagesCents: 1_500_000,
-          box2FedWithheldCents: 100_000,
-          state: "HI",
-          box16StateWagesCents: 1_500_000,
-          box17StateWithheldCents: 50_000,
-        },
-        {
-          id: "w2",
-          owner: "primary",
-          employer: "TX Employer",
-          box1WagesCents: 1_500_000,
-          box2FedWithheldCents: 100_000,
-          state: "TX",
-          box16StateWagesCents: 1_500_000,
-          box17StateWithheldCents: 0,
-        },
-      ],
+      w2s: [stateW2("w1", "HI", 1_500_000, 100_000, 50_000), stateW2("w2", "TX", 1_500_000, 100_000, 0)],
     }),
   },
   {
@@ -243,28 +265,7 @@ export const REAL_STATE_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
         { state: "ID", residency: "part_year", apportionmentRatio: 0.5 },
         { state: "TX", residency: "part_year", apportionmentRatio: 0.5 },
       ],
-      w2s: [
-        {
-          id: "w1",
-          owner: "primary",
-          employer: "ID Employer",
-          box1WagesCents: 3_000_000,
-          box2FedWithheldCents: 400_000,
-          state: "ID",
-          box16StateWagesCents: 3_000_000,
-          box17StateWithheldCents: 100_000,
-        },
-        {
-          id: "w2",
-          owner: "primary",
-          employer: "TX Employer",
-          box1WagesCents: 3_000_000,
-          box2FedWithheldCents: 400_000,
-          state: "TX",
-          box16StateWagesCents: 3_000_000,
-          box17StateWithheldCents: 0,
-        },
-      ],
+      w2s: [stateW2("w1", "ID", 3_000_000, 400_000, 100_000), stateW2("w2", "TX", 3_000_000, 400_000, 0)],
       federalDependentCredits: {
         primaryTin: "work_ssn",
         specialSituations: false,
@@ -281,28 +282,7 @@ export const REAL_STATE_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
         { state: "MA", residency: "part_year", apportionmentRatio: 0.5 },
         { state: "TX", residency: "part_year", apportionmentRatio: 0.5 },
       ],
-      w2s: [
-        {
-          id: "w1",
-          owner: "primary",
-          employer: "MA Employer",
-          box1WagesCents: 3_000_000,
-          box2FedWithheldCents: 400_000,
-          state: "MA",
-          box16StateWagesCents: 3_000_000,
-          box17StateWithheldCents: 150_000,
-        },
-        {
-          id: "w2",
-          owner: "primary",
-          employer: "TX Employer",
-          box1WagesCents: 3_000_000,
-          box2FedWithheldCents: 400_000,
-          state: "TX",
-          box16StateWagesCents: 3_000_000,
-          box17StateWithheldCents: 0,
-        },
-      ],
+      w2s: [stateW2("w1", "MA", 3_000_000, 400_000, 150_000), stateW2("w2", "TX", 3_000_000, 400_000, 0)],
     }),
   },
   {
@@ -314,28 +294,7 @@ export const REAL_STATE_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
         { state: "CO", residency: "part_year", apportionmentRatio: 0.5 },
         { state: "TX", residency: "part_year", apportionmentRatio: 0.5 },
       ],
-      w2s: [
-        {
-          id: "w1",
-          owner: "primary",
-          employer: "CO Employer",
-          box1WagesCents: 10_000_000,
-          box2FedWithheldCents: 2_000_000,
-          state: "CO",
-          box16StateWagesCents: 10_000_000,
-          box17StateWithheldCents: 400_000,
-        },
-        {
-          id: "w2",
-          owner: "primary",
-          employer: "TX Employer",
-          box1WagesCents: 10_000_000,
-          box2FedWithheldCents: 2_000_000,
-          state: "TX",
-          box16StateWagesCents: 10_000_000,
-          box17StateWithheldCents: 0,
-        },
-      ],
+      w2s: [stateW2("w1", "CO", 10_000_000, 2_000_000, 400_000), stateW2("w2", "TX", 10_000_000, 2_000_000, 0)],
       isoBargainElementCents: 25_000_000,
     }),
   },
@@ -348,28 +307,7 @@ export const REAL_STATE_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
         { state: "NJ", residency: "part_year", apportionmentRatio: 0.5 },
         { state: "TX", residency: "part_year", apportionmentRatio: 0.5 },
       ],
-      w2s: [
-        {
-          id: "w1",
-          owner: "primary",
-          employer: "NJ Employer",
-          box1WagesCents: 3_000_000,
-          box2FedWithheldCents: 400_000,
-          state: "NJ",
-          box16StateWagesCents: 3_000_000,
-          box17StateWithheldCents: 100_000,
-        },
-        {
-          id: "w2",
-          owner: "primary",
-          employer: "TX Employer",
-          box1WagesCents: 3_000_000,
-          box2FedWithheldCents: 400_000,
-          state: "TX",
-          box16StateWagesCents: 3_000_000,
-          box17StateWithheldCents: 0,
-        },
-      ],
+      w2s: [stateW2("w1", "NJ", 3_000_000, 400_000, 100_000), stateW2("w2", "TX", 3_000_000, 400_000, 0)],
     }),
   },
   {
