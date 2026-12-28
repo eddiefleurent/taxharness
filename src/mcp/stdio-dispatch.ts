@@ -1,4 +1,5 @@
 import { LOCAL_COMPLEXITY_LIMITS } from "../workspace/local-limits.js";
+import { sanitizeStoreError, storeErrorFlags, WorkspaceBusyError, WorkspaceConflictError } from "../workspace/lock.js";
 import { dispatchUiBridgeTool, UI_BRIDGE_TOOL_NAMES } from "./bridge/tools.js";
 import { INTERNAL_ERROR, type JsonRpcError, type McpToolDefinition } from "./core/protocol.js";
 import { handleMcpRequest } from "./core/server.js";
@@ -19,8 +20,15 @@ export type StdioToolDispatcher = (
   signal?: AbortSignal,
 ) => Promise<StdioToolOutcome>;
 
-function toolFailure(error: string) {
-  return { content: [{ type: "text" as const, text: JSON.stringify({ error }) }], isError: true };
+function toolFailure(error: string, extra?: Record<string, unknown>) {
+  return { content: [{ type: "text" as const, text: JSON.stringify({ error, ...extra }) }], isError: true };
+}
+
+export function translateStdioStoreError(err: unknown, fallback: string) {
+  if (err instanceof WorkspaceBusyError || err instanceof WorkspaceConflictError) {
+    return toolFailure(sanitizeStoreError(err), storeErrorFlags(err));
+  }
+  return toolFailure(fallback);
 }
 
 const done = (result: unknown): StdioToolOutcome => ({ kind: "result", result });
@@ -53,8 +61,9 @@ export function createStdioToolDispatcher(headless: boolean, tools: ReadonlyMap<
         return await stagedSubmit.dispatch(batch, includeInput === undefined ? undefined : { includeInput });
       }
       return await dispatchLocalFilingPacket(resolved.args, LOCAL_COMPLEXITY_LIMITS);
-    } catch {
-      return toolFailure(
+    } catch (err) {
+      return translateStdioStoreError(
+        err,
         toolName === LOCAL_INGEST_TOOL.name
           ? "Local ingest tool failed."
           : toolName === LOCAL_SUBMIT_EXTRACTION_TOOL.name
@@ -69,8 +78,8 @@ export function createStdioToolDispatcher(headless: boolean, tools: ReadonlyMap<
       if (WORKSPACE_TOOL_NAMES.has(toolName)) return await dispatchWorkspaceTool(toolName, args);
       if (UI_BRIDGE_TOOL_NAMES.has(toolName)) return await dispatchUiBridgeTool(toolName, args);
       return await dispatchLocalReasoningTool(toolName, args);
-    } catch {
-      return toolFailure("Local tool failed.");
+    } catch (err) {
+      return translateStdioStoreError(err, "Local tool failed.");
     }
   };
 
@@ -85,8 +94,8 @@ export function createStdioToolDispatcher(headless: boolean, tools: ReadonlyMap<
     if (name === "taxharness_interview") {
       try {
         return done(await dispatchLocalInterview(args));
-      } catch {
-        return done(toolFailure("Local interview tool failed."));
+      } catch (err) {
+        return done(translateStdioStoreError(err, "Local interview tool failed."));
       }
     }
     if (WORKSPACE_TOOL_NAMES.has(name) || REASONING_TOOL_NAMES.has(name) || UI_BRIDGE_TOOL_NAMES.has(name)) {
@@ -96,8 +105,8 @@ export function createStdioToolDispatcher(headless: boolean, tools: ReadonlyMap<
     let resolved: Awaited<ReturnType<typeof resolveLocalToolArgs>>;
     try {
       resolved = await resolveLocalToolArgs(name, args);
-    } catch {
-      resolved = { ok: false, error: "Could not read the local input." };
+    } catch (err) {
+      return done(translateStdioStoreError(err, "Could not read the local input."));
     }
     if (!resolved.ok) return done(toolFailure(resolved.error));
     if (name === "taxharness_txf" && resolved.args.outputPath !== undefined) return done(dispatchLocalTxfWithOutputPath(resolved.args));
