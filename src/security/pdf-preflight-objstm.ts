@@ -37,7 +37,7 @@ interface ReconcileObjectRevisionsOptions {
   sections: ReadonlySet<number>;
   liveOffsets: ReadonlyMap<number, number>;
   liveCompressed: ReadonlyMap<number, CompressedXrefEntry>;
-  freeObjNums: ReadonlySet<number>;
+  freeSectionOffsets: ReadonlyMap<number, number>;
   maxEntries: number;
   maxStreamBytes: number;
   maxObjectStreams?: number;
@@ -64,13 +64,14 @@ interface ObjStmDictFields {
   nRef: string | null;
   first: number | null;
   firstRef: string | null;
-  hasUnsupportedExtends: boolean;
+  extendsObjNum: number | null;
   invalid: boolean;
 }
 
 interface DecodedObjStm {
   objNum: number;
   offset: number;
+  extendsObjNum: number | null;
   entries: readonly number[];
 }
 
@@ -95,7 +96,7 @@ function readIntOrIndirectRef(
 }
 
 function parseObjStmDictFields(bytes: Uint8Array, start: number, end: number): ObjStmDictFields {
-  const result: ObjStmDictFields = { n: null, nRef: null, first: null, firstRef: null, hasUnsupportedExtends: false, invalid: false };
+  const result: ObjStmDictFields = { n: null, nRef: null, first: null, firstRef: null, extendsObjNum: null, invalid: false };
   if (start < 0 || end > bytes.length || end - start < 4) return { ...result, invalid: true };
   if (bytes[start] !== LT || bytes[start + 1] !== LT || bytes[end - 2] !== GT || bytes[end - 1] !== GT) {
     return { ...result, invalid: true };
@@ -118,10 +119,14 @@ function parseObjStmDictFields(bytes: Uint8Array, start: number, end: number): O
           i = valStart + NULL_WORD.length;
           continue;
         }
-        result.hasUnsupportedExtends = true;
-        const next = skipPdfValue(bytes, valStart, limit);
-        if (next < 0) return { ...result, invalid: true };
-        i = next;
+        const ref = readIndirectRef(bytes, valStart, limit);
+        if (!ref) return { ...result, invalid: true };
+        const [objStr, genStr] = ref.ref.split(" ");
+        const objNum = Number(objStr);
+        const gen = Number(genStr);
+        if (!Number.isSafeInteger(objNum) || objNum <= 0 || gen !== 0) return { ...result, invalid: true };
+        result.extendsObjNum = objNum;
+        i = ref.end;
         continue;
       }
       const parsed = readIntOrIndirectRef(bytes, valStart, limit);
@@ -189,7 +194,7 @@ async function decodeObjStmCandidate(
   const { dictStart, dictEnd, dictInfo } = candidate;
   if (dictInfo.invalid || dictInfo.typeInvalid || dictInfo.lengthInvalid) onTooComplex();
   const fields = parseObjStmDictFields(bytes, dictStart, dictEnd);
-  if (fields.invalid || fields.hasUnsupportedExtends) onTooComplex();
+  if (fields.invalid) onTooComplex();
   const n = fields.nRef !== null ? resolveIndirectInt(fields.nRef) : fields.n;
   const first = fields.firstRef !== null ? resolveIndirectInt(fields.firstRef) : fields.first;
   if (n === null || first === null || n < 0 || first < 0 || n > maxEntries) return onTooComplex();
@@ -197,7 +202,9 @@ async function decodeObjStmCandidate(
   const aux = parseXrefAuxDict(bytes, dictStart, dictEnd);
   const stageDecodeParms = resolveXrefStageDecodeParms(aux, filters.length, dictInfo.filterIsArray);
   if (!stageDecodeParms) return onTooComplex();
-  if (options.skipObjStmDecode) return { objNum: candidate.objNum, offset: candidate.offset, entries: [] };
+  if (options.skipObjStmDecode) {
+    return { objNum: candidate.objNum, offset: candidate.offset, extendsObjNum: fields.extendsObjNum, entries: [] };
+  }
   const span = streamBodyAfter(
     bytes,
     dictEnd,
@@ -223,11 +230,12 @@ async function decodeObjStmCandidate(
   remainingInflated.bytes -= decodedRes.bytes;
   if (remainingInflated.bytes < 0) return onTooLarge();
   const entries = parseObjStmHeaderTable(decodedRes.output, n, first, scanBudget, rowBudget, onTooComplex, onTooLarge);
-  return { objNum: candidate.objNum, offset: candidate.offset, entries };
+  return { objNum: candidate.objNum, offset: candidate.offset, extendsObjNum: fields.extendsObjNum, entries };
 }
 
 export async function reconcilePdfObjectRevisions(options: ReconcileObjectRevisionsOptions): Promise<void> {
-  const { bytes, streams, sections, liveOffsets, liveCompressed, freeObjNums, maxEntries, scanBudget, onTooComplex, onTooLarge } = options;
+  const { bytes, streams, sections, liveOffsets, liveCompressed, freeSectionOffsets, maxEntries, scanBudget, onTooComplex, onTooLarge } =
+    options;
   const maxObjectStreams = options.maxObjectStreams ?? DEFAULT_MAX_OBJECT_STREAMS;
   const remainingInflated = { bytes: options.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES };
   const physicalNums: number[] = [];
@@ -267,6 +275,23 @@ export async function reconcilePdfObjectRevisions(options: ReconcileObjectRevisi
   for (const candidate of objStmCandidates) {
     const decoded = await decodeObjStmCandidate(candidate, options, resolveIndirectInt, remainingInflated);
     objStmByOffset.set(candidate.offset, decoded);
+  }
+
+  for (const stm of objStmByOffset.values()) {
+    if (stm.extendsObjNum === null) continue;
+    if (stm.extendsObjNum === stm.objNum) return onTooComplex();
+    if (liveOffsets.get(stm.objNum) !== stm.offset) continue;
+    const visited = new Set<number>([stm.objNum]);
+    let targetNum: number | null = stm.extendsObjNum;
+    while (targetNum !== null) {
+      if (visited.has(targetNum)) return onTooComplex();
+      visited.add(targetNum);
+      const targetOffset = liveOffsets.get(targetNum);
+      if (targetOffset === undefined) return onTooComplex();
+      const targetStm = objStmByOffset.get(targetOffset);
+      if (!targetStm || targetStm.objNum !== targetNum) return onTooComplex();
+      targetNum = targetStm.extendsObjNum;
+    }
   }
 
   for (const [objNum, entry] of liveCompressed) {
@@ -337,8 +362,17 @@ export async function reconcilePdfObjectRevisions(options: ReconcileObjectRevisi
     }
   }
 
-  for (const objNum of freeObjNums) {
-    if (finalDef.has(objNum)) onTooLarge();
+  const sectionRev = new Map<number, number>();
+  for (let idx = 0; idx < boundaries.length; idx++) {
+    const boundary = boundaries[idx];
+    if (boundary !== undefined) sectionRev.set(boundary, idx);
+  }
+  for (const [objNum, freeSectionPos] of freeSectionOffsets) {
+    const defRev = seenRevision.get(objNum);
+    if (defRev === undefined) continue;
+    const freeRev = sectionRev.get(freeSectionPos);
+    if (freeRev === undefined || defRev >= freeRev) onTooLarge();
+    repeated.delete(objNum);
   }
 
   if (repeated.size > 0) onTooLarge();

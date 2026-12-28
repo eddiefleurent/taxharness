@@ -303,7 +303,8 @@ function buildMalformedObjStmPdf(
     | "negative_first"
     | "out_of_range_offset"
     | "malformed_header"
-    | "extends_chain"
+    | "extends_cycle"
+    | "extends_bad_target"
     | "bad_type2_target"
     | "bad_type2_index",
 ): Uint8Array<ArrayBuffer> {
@@ -346,8 +347,13 @@ function buildMalformedObjStmPdf(
       { objNum: 4, type: 1, field1: stmOff, field2: 0 },
       { objNum: 5, type: 0, field1: 0, field2: 65535 },
     );
-  } else if (kind === "negative_n" || kind === "negative_first" || kind === "extends_chain") {
-    const extraObjOff = push(ascii("5 0 obj\n<< /Type /ObjStm /N 0 /First 0 /Length 0 >>\nstream\n\nendstream\nendobj\n"));
+  } else if (kind === "negative_n" || kind === "negative_first" || kind === "extends_cycle" || kind === "extends_bad_target") {
+    const extraObjOff =
+      kind === "extends_cycle"
+        ? push(ascii("5 0 obj\n<< /Type /ObjStm /Extends 4 0 R /N 0 /First 0 /Length 0 >>\nstream\n\nendstream\nendobj\n"))
+        : kind === "extends_bad_target"
+          ? push(ascii("5 0 obj\n<< /NotAnObjStm true >>\nendobj\n"))
+          : push(ascii("5 0 obj\n<< /Type /ObjStm /N 0 /First 0 /Length 0 >>\nstream\n\nendstream\nendobj\n"));
     const opts =
       kind === "negative_n" ? { overrideN: "-1" } : kind === "negative_first" ? { overrideFirst: "-4" } : { extraDict: "/Extends 5 0 R" };
     const stmOff = push(buildObjStmObject(4, baseEntries, opts));
@@ -419,12 +425,62 @@ describe("PDF preflight object stream XRef reconciliation", { timeout: 120_000 }
     "negative_first",
     "out_of_range_offset",
     "malformed_header",
-    "extends_chain",
+    "extends_cycle",
+    "extends_bad_target",
     "bad_type2_target",
     "bad_type2_index",
   ] as const)("rejects malformed or shadowed ObjStm variant %s with PdfPageCountError", async (kind) => {
     const pdf = buildMalformedObjStmPdf(kind);
     await expect(preflightPdfBytes(pdf, 20_000_000), kind).rejects.toBeInstanceOf(PdfPageCountError);
+  });
+
+  it("accepts valid acyclic /Extends ObjStm chains and incremental-update object deletions", async () => {
+    const chunks: Uint8Array[] = [];
+    let cursor = 0;
+    const push = (chunk: Uint8Array): number => {
+      const start = cursor;
+      chunks.push(chunk);
+      cursor += chunk.byteLength;
+      return start;
+    };
+    push(ascii("%PDF-1.5\n"));
+    const baseStmOff = push(
+      buildObjStmObject(4, [
+        { objNum: 1, body: "<< /Type /Catalog /Pages 2 0 R >>" },
+        { objNum: 2, body: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+      ]),
+    );
+    const extStmOff = push(
+      buildObjStmObject(5, [{ objNum: 3, body: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>" }], {
+        extraDict: "/Extends 4 0 R",
+      }),
+    );
+    const obsoleteOff = push(ascii("6 0 obj\n<< /Obsolete true >>\nendobj\n"));
+    const xref1Off = cursor;
+    const rev1Rows: XrefRow[] = [
+      { objNum: 1, type: 2, field1: 4, field2: 0 },
+      { objNum: 2, type: 2, field1: 4, field2: 1 },
+      { objNum: 3, type: 2, field1: 5, field2: 0 },
+      { objNum: 4, type: 1, field1: baseStmOff, field2: 0 },
+      { objNum: 5, type: 1, field1: extStmOff, field2: 0 },
+      { objNum: 6, type: 1, field1: obsoleteOff, field2: 0 },
+      { objNum: 7, type: 1, field1: xref1Off, field2: 0 },
+    ];
+    push(buildXrefStreamObject(7, 8, 1, rev1Rows));
+    push(ascii(`startxref\n${xref1Off}\n%%EOF\n`));
+    const xref2Off = cursor;
+    const rev2Rows: XrefRow[] = [
+      ...rev1Rows.filter((row) => row.objNum !== 6),
+      { objNum: 6, type: 0, field1: 0, field2: 65535 },
+      { objNum: 8, type: 1, field1: xref2Off, field2: 0 },
+    ];
+    push(buildXrefStreamObject(8, 9, 1, rev2Rows, xref1Off));
+    push(ascii(`startxref\n${xref2Off}\n%%EOF\n`));
+    const pdf = concatBytes(chunks);
+    await expect(preflightPdfBytes(pdf, 20_000_000)).resolves.toEqual({ compressed: true });
+    expect(await pdfLibPageCount(pdf)).toBe(1);
+    expect(await libpdfPageCount(pdf)).toBe(1);
+    expect(await pdfjsPageCount(pdf)).toBe(1);
   });
 
   it("accepts valid indirect /N and /First ObjStm dictionaries and rejects negative indirect values", async () => {
