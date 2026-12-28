@@ -149,12 +149,13 @@ async function resolveCertifiedOracles(
   firstDir: string,
   scratch: string,
   oracleDir?: string,
-): Promise<{ replay: CertifiedReplay; replayPath: string; gapPath: string; sidecarPaths: Record<string, string> }> {
+): Promise<{ replay: CertifiedReplay; replayPath: string; gapPath: string; sidecarPaths: Record<string, string>; fromCaptureDir?: string }> {
   if (oracleDir !== undefined && oracleDir.length > 0) {
-    const { replayPath, gapPath, sidecarPaths } = resolveOracleCapturePaths(oracleDir);
+    const resolvedDir = path.resolve(oracleDir);
+    const { replayPath, gapPath, sidecarPaths } = resolveOracleCapturePaths(resolvedDir);
     const loaded = loadReplayCapture(replayPath, gapPath, sidecarPaths);
     if (loaded !== null) {
-      return { replay: loaded, replayPath, gapPath, sidecarPaths };
+      return { replay: loaded, replayPath, gapPath, sidecarPaths, fromCaptureDir: resolvedDir };
     }
   }
   const replay = await certify(pythonPath, firstDir, scratch);
@@ -312,7 +313,7 @@ async function main(): Promise<number> {
     const controlDir = path.join(scratch, "control");
     prepareCopy(controlDir);
     const firstDir = required(dirs[0], "first worker dir");
-    const [{ replay, replayPath, gapPath, sidecarPaths }, anchors] = await Promise.all([
+    const [{ replay, replayPath, gapPath, sidecarPaths, fromCaptureDir }, anchors] = await Promise.all([
       resolveCertifiedOracles(pythonPath, firstDir, scratch, oracleDir),
       anchorVerdicts(pythonPath, live),
     ]);
@@ -326,7 +327,8 @@ async function main(): Promise<number> {
     const sidecarSummary = CERTIFIED_SIDECAR_RUNNERS.map(
       (spec) => `${replay.sidecarCases?.[spec.id]?.length ?? (spec.id === "gap-sweep" ? replay.gapCases.length : 0)} ${spec.id}`,
     ).join(", ");
-    console.log(`oracle: ${rows} Z3-certified rows from ${REPLAY_RUNNER} and sidecar rows (${sidecarSummary}); pristine engine agrees`);
+    const oracleSource = fromCaptureDir !== undefined ? ` loaded from ${fromCaptureDir}` : "";
+    console.log(`oracle: ${rows} Z3-certified rows from ${REPLAY_RUNNER} and sidecar rows (${sidecarSummary})${oracleSource}; pristine engine agrees`);
     const outcomes: Outcome[] = live.map((mutant) => ({ mutant, ...required(verdicts.get(mutant.id), `verdict for ${mutant.id}`), anchor: anchors.get(mutant.id) ?? null }));
     const equivalents = outcomes.filter((o) => equivalentIds.has(o.mutant.id));
     const stale = equivalents.filter((o) => o.killer !== null);
