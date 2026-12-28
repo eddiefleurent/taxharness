@@ -376,9 +376,13 @@ describe("1099-INT ownerHint and refund-only 1099-G extraction properties", () =
 
   it("warns and flags human review on multi-state 1099-R, 1099-NEC, and 1099-MISC without warning on single or empty states", () => {
     const cases: ReadonlyArray<readonly [string, string, Row]> = [
-      ["Form 1099-R", "form1099Rs", { payerOrEmployerName: "Fidelity", box1GrossDistribution: "1000.00", box7DistributionCode: "7" }],
-      ["Form 1099-NEC", "form1099Necs", { payerOrEmployerName: "Client", box1NonemployeeComp: "2000.00" }],
-      ["Form 1099-MISC", "form1099Miscs", { payerOrEmployerName: "Studio", box3OtherIncome: "3000.00" }],
+      [
+        "Form 1099-R",
+        "form1099Rs",
+        { payerOrEmployerName: "Fidelity", ownerHint: "primary", box1GrossDistribution: "1000.00", box7DistributionCode: "7" },
+      ],
+      ["Form 1099-NEC", "form1099Necs", { payerOrEmployerName: "Client", ownerHint: "primary", box1NonemployeeComp: "2000.00" }],
+      ["Form 1099-MISC", "form1099Miscs", { payerOrEmployerName: "Studio", ownerHint: "primary", box3OtherIncome: "3000.00" }],
     ];
     const runReconcile = (key: string, row: Row) => {
       const parsed = NativePageExtractionSchema.parse({ pageKind: "tax_form", taxYear: 2025, legibility: "clear", [key]: [row] });

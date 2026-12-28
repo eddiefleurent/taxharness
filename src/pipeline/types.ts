@@ -292,6 +292,7 @@ export interface NativeEducationHealth {
 }
 export interface NativeScheduleK1 {
   owner: "primary" | "spouse" | undefined;
+  ownerUncertain?: boolean;
   ein?: string;
   entityName: string;
   form: ScheduleK1Detail["form"] | undefined;
