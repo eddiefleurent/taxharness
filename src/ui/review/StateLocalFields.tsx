@@ -101,10 +101,14 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
   const nyFullYearAllowed = !nyEntry || nyEntry.residency === "full_year";
   const nyPartYearAllowed = nyEntry?.residency !== "nonresident";
   const nyDuration = assessNyLocalDuration({
+    taxYear: input.taxYear,
     filingStatus: input.filingStatus,
     qualifyingSurvivingSpouse: input.qualifyingSurvivingSpouse,
     nyStateResidency: nyEntry?.residency,
     nyStateResidentMonths: nyEntry?.residentMonths,
+    nyStateResidentDays: nyEntry?.residentDays,
+    nyStateStartDate: nyEntry?.startDate,
+    nyStateEndDate: nyEntry?.endDate,
     nyLocalResidency: input.nyLocalResidency,
   });
   const citiesExclusive = !isJoint(input);

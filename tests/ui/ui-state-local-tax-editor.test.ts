@@ -482,5 +482,30 @@ describe("StateLocalFields Oregon PFA and NY local residency controls", () => {
     joint.rerender(base("NY", { nyLocalResidency: { yonkersPartYearResident: true, yonkersIncomePercentageBps: 5_000 } }));
     expect(joint.container.querySelector('[data-testid="state-local-ny-duration-error"]')).toBeNull();
     expect(readiness(joint.getDraft()).gate.status).toBe("ready");
+
+    joint.rerender(
+      base("NY", {
+        partYearStates: [
+          {
+            state: "NJ",
+            residency: "part_year",
+            startDate: "2025-01-01",
+            endDate: "2025-08-31",
+            apportionmentRatio: 0.67,
+            residentMonths: 8,
+          },
+          { state: "NY", residency: "part_year", startDate: "2025-09-01", endDate: "2025-12-31", apportionmentRatio: 0.33 },
+        ],
+        nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 8 },
+      }),
+    );
+    expect(joint.container.querySelector('[data-testid="state-local-ny-duration-error"]')?.textContent).toContain(
+      "2025-09-01 to 2025-12-31",
+    );
+    expect(reasonCodes(joint.getDraft())).toContain("NY_PART_YEAR_LOCAL_MONTHS_CONFLICT");
+
+    setInputValue(joint.window, joint.container.querySelector("#state-local-nyc-months"), "4");
+    expect(joint.container.querySelector('[data-testid="state-local-ny-duration-error"]')).toBeNull();
+    expect(readiness(joint.getDraft()).gate.status).toBe("ready");
   });
 });

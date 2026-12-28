@@ -241,10 +241,14 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
     );
   }
   const duration = assessNyLocalDuration({
+    taxYear: input.taxYear,
     filingStatus: input.filingStatus,
     qualifyingSurvivingSpouse: input.qualifyingSurvivingSpouse,
     nyStateResidency: nyEntry?.residency,
     nyStateResidentMonths: nyEntry?.residentMonths,
+    nyStateResidentDays: nyEntry?.residentDays,
+    nyStateStartDate: nyEntry?.startDate,
+    nyStateEndDate: nyEntry?.endDate,
     nyLocalResidency: input.nyLocalResidency,
   });
   warnings.push(...duration.warnings);
