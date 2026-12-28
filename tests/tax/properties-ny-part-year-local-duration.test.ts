@@ -381,14 +381,52 @@ describe("NY part-year local duration bounds against authoritative state periods
       earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: true },
       nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 0, nycPartYearTaxableIncomeCents: dollars(2_000) },
     };
-    const lowAgiRes = calculateReturn(lowAgiShortStay);
+    const lowAgiOmittedRes = calculateReturn(lowAgiShortStay);
+    const lowAgiOmittedGate = filingReadiness(lowAgiShortStay, lowAgiOmittedRes);
+    expect(lowAgiOmittedGate.status).toBe("draft");
+    expect(lowAgiOmittedGate.reasons.map((r) => r.code)).toEqual(["NY_PART_YEAR_LOCAL_INCOME_REQUIRED"]);
+    expect(lowAgiOmittedGate.reasons[0]?.message).toContain("nycPartYearNyAgiCents");
+    expect(lowAgiOmittedRes.state.lines.some((l) => l.line === "70")).toBe(false);
+    for (const tool of ["taxharness_validate", "taxharness_calculate"] as const) {
+      const payload = mcpPayload(tool, lowAgiShortStay);
+      expect(payload.filingReadiness).toBe("draft");
+      expect(payload.blockingReasons?.map((r) => r.code)).toEqual(["NY_PART_YEAR_LOCAL_INCOME_REQUIRED"]);
+    }
+
+    const lowAgiWithNycAgi: TaxReturnInputDraft = {
+      ...lowAgiShortStay,
+      nyLocalResidency: {
+        nycPartYearResident: true,
+        nycMonthsResident: 0,
+        nycPartYearTaxableIncomeCents: dollars(2_000),
+        nycPartYearNyAgiCents: dollars(2_500),
+      },
+    };
+    const lowAgiRes = calculateReturn(lowAgiWithNycAgi);
+    expect(filingReadiness(lowAgiWithNycAgi, lowAgiRes).status).toBe("ready");
     expect(lowAgiRes.state.lines.find((l) => l.line === "47")?.amountCents).toBe(dollars(2_000));
     expect(lowAgiRes.state.lines.some((l) => l.line === "48")).toBe(false);
     expect(lowAgiRes.state.lines.some((l) => l.line === "69")).toBe(false);
-    expect(lowAgiRes.state.lines.some((l) => l.line === "70")).toBe(false);
+    expect(lowAgiRes.state.lines.find((l) => l.line === "70")?.amountCents).toBe(dollars(41));
     expect(lowAgiRes.state.lines.find((l) => l.line === "69a")?.amountCents).toBe(Math.round(2_000 * 0.00171) * 100);
     expect(lowAgiRes.state.localTaxCents).toBe(Math.round(2_025 * 0.03078) * 100);
     expect(lowAgiRes.state.localWithholdingCents).toBe(dollars(100));
+    for (const tool of ["taxharness_validate", "taxharness_calculate"] as const) {
+      expect(mcpPayload(tool, lowAgiWithNycAgi).filingReadiness).toBe("ready");
+    }
+
+    const lowAgiZeroNycAgi: TaxReturnInputDraft = {
+      ...lowAgiShortStay,
+      nyLocalResidency: {
+        nycPartYearResident: true,
+        nycMonthsResident: 0,
+        nycPartYearTaxableIncomeCents: dollars(2_000),
+        nycPartYearNyAgiCents: 0,
+      },
+    };
+    const lowAgiZeroRes = calculateReturn(lowAgiZeroNycAgi);
+    expect(filingReadiness(lowAgiZeroNycAgi, lowAgiZeroRes).status).toBe("ready");
+    expect(lowAgiZeroRes.state.lines.some((l) => l.line === "70")).toBe(false);
 
     const seShortStay = calculateReturn({
       ...lowAgiShortStay,

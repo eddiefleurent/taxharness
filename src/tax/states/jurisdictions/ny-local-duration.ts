@@ -17,6 +17,8 @@ interface NyLocalDurationInput {
   nyStateStartDate?: string | undefined;
   nyStateEndDate?: string | undefined;
   nyLocalResidency?: TaxReturnInputDraft["nyLocalResidency"] | undefined;
+  nycEitcEligible?: boolean | undefined;
+  nycCdccRefundableEligible?: boolean | undefined;
 }
 
 interface NyLocalDurationAssessment {
@@ -26,6 +28,8 @@ interface NyLocalDurationAssessment {
   nycMissingMonths: boolean;
   yonkersMissingMonths: boolean;
   nycNeedsShortStayIncome: boolean;
+  nycNeedsShortStayNyAgi: boolean;
+  nycNeedsShortStayFederalAgi: boolean;
   yonkersNeedsShortStayAllocation: boolean;
   maxMonths: number;
   maxCombinedMonths: number;
@@ -45,6 +49,16 @@ function validMonth(value: number | undefined): number | undefined {
 
 function validNonNegativeCents(value: number | undefined): boolean {
   return value !== undefined && Number.isSafeInteger(value) && value >= 0;
+}
+
+function validSignedCents(value: number | undefined): boolean {
+  return value !== undefined && Number.isSafeInteger(value);
+}
+
+function joinList(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
 function validBps(value: number | undefined): boolean {
@@ -177,6 +191,8 @@ export function assessNyLocalDuration(params: NyLocalDurationInput): NyLocalDura
   const maxMonths = stateLimit?.singleMax ?? 12;
   const maxCombinedMonths = stateLimit?.combinedMax ?? 12;
   const nycHasExplicitIncome = validNonNegativeCents(local?.nycPartYearTaxableIncomeCents);
+  const nycHasExplicitNyAgi = validSignedCents(local?.nycPartYearNyAgiCents);
+  const nycHasExplicitFederalAgi = validSignedCents(local?.nycPartYearFederalAgiCents);
   const yonkersHasExplicitAllocation =
     validBps(local?.yonkersIncomePercentageBps) || validNonNegativeCents(local?.yonkersPartYearNetStateTaxCents);
   const nycMonths = nycPartYear ? validMonth(local?.nycMonthsResident) : undefined;
@@ -184,6 +200,9 @@ export function assessNyLocalDuration(params: NyLocalDurationInput): NyLocalDura
   const nycMissingMonths = nycPartYear && nycMonths === undefined;
   const yonkersMissingMonths = yonkersPartYear && yonkersMonths === undefined && !yonkersHasExplicitAllocation;
   const nycNeedsShortStayIncome = nycPartYear && nycMonths === 0 && !nycHasExplicitIncome;
+  const nycNeedsShortStayNyAgi = nycPartYear && nycMonths === 0 && params.nycEitcEligible === true && !nycHasExplicitNyAgi;
+  const nycNeedsShortStayFederalAgi =
+    nycPartYear && nycMonths === 0 && params.nycCdccRefundableEligible === true && !nycHasExplicitFederalAgi;
   const yonkersNeedsShortStayAllocation = yonkersPartYear && yonkersMonths === 0 && !yonkersHasExplicitAllocation;
   const warnings: EngineWarning[] = [];
 
@@ -207,24 +226,41 @@ export function assessNyLocalDuration(params: NyLocalDurationInput): NyLocalDura
     });
   }
 
-  if (nycNeedsShortStayIncome && yonkersNeedsShortStayAllocation) {
-    warnings.push({
-      code: "NY_PART_YEAR_LOCAL_INCOME_REQUIRED",
-      message:
-        "Part-year New York City and Yonkers residencies of 0 full months (one-half month or less under Form IT-360.1) require explicit New York City resident-period taxable income (nyLocalResidency.nycPartYearTaxableIncomeCents, Form IT-360.1 line 47) and an explicit Form IT-360.1 Part 5 Yonkers allocation (yonkersIncomePercentageBps or yonkersPartYearNetStateTaxCents) so local income is not dropped to $0.",
-    });
-  } else if (nycNeedsShortStayIncome) {
-    warnings.push({
-      code: "NY_PART_YEAR_LOCAL_INCOME_REQUIRED",
-      message:
-        "Part-year New York City residency of 0 full months (one-half month or less under Form IT-360.1) requires explicit New York City resident-period taxable income (Form IT-360.1 line 47) so local income is not dropped to $0. Enter nyLocalResidency.nycPartYearTaxableIncomeCents (or 0 if none).",
-    });
-  } else if (yonkersNeedsShortStayAllocation) {
-    warnings.push({
-      code: "NY_PART_YEAR_LOCAL_INCOME_REQUIRED",
-      message:
-        "Part-year Yonkers residency of 0 full months (one-half month or less under Form IT-360.1) requires an explicit Form IT-360.1 Part 5 allocation (yonkersIncomePercentageBps or yonkersPartYearNetStateTaxCents) so local tax is not dropped to $0.",
-    });
+  const missingShortStay: string[] = [];
+  if (nycNeedsShortStayIncome) {
+    missingShortStay.push(
+      "New York City resident-period taxable income (nyLocalResidency.nycPartYearTaxableIncomeCents, Form IT-360.1 line 47, or 0 if none)",
+    );
+  }
+  if (nycNeedsShortStayNyAgi) {
+    missingShortStay.push(
+      "New York City resident-period New York AGI (nyLocalResidency.nycPartYearNyAgiCents, Form IT-360.1 line 20, column B, or 0 if none) for the New York City earned income credit (Form IT-215 Worksheet C)",
+    );
+  }
+  if (nycNeedsShortStayFederalAgi) {
+    missingShortStay.push(
+      "New York City resident-period federal AGI (nyLocalResidency.nycPartYearFederalAgiCents, Form IT-360.1 line 18, column B, or 0 if none) for the refundable New York City child and dependent care credit (Form IT-216 Worksheet 2)",
+    );
+  }
+  if (yonkersNeedsShortStayAllocation) {
+    missingShortStay.push(
+      "an explicit Form IT-360.1 Part 5 Yonkers allocation (yonkersIncomePercentageBps or yonkersPartYearNetStateTaxCents)",
+    );
+  }
+  if (missingShortStay.length > 0) {
+    const nycNeedsAny = nycNeedsShortStayIncome || nycNeedsShortStayNyAgi || nycNeedsShortStayFederalAgi;
+    const bothCities = nycNeedsAny && yonkersNeedsShortStayAllocation;
+    const subject = bothCities
+      ? "Part-year New York City and Yonkers residencies of 0 full months (one-half month or less under Form IT-360.1)"
+      : nycNeedsAny
+        ? "Part-year New York City residency of 0 full months (one-half month or less under Form IT-360.1)"
+        : "Part-year Yonkers residency of 0 full months (one-half month or less under Form IT-360.1)";
+    const verb = bothCities ? "require" : "requires";
+    const impact =
+      !nycNeedsShortStayIncome && !yonkersNeedsShortStayAllocation
+        ? "so part-year New York City credits are not dropped to $0 via a 0/12 fallback."
+        : "so local income, tax, and credits are not dropped to $0 via a 0/12 fallback.";
+    warnings.push({ code: "NY_PART_YEAR_LOCAL_INCOME_REQUIRED", message: `${subject} ${verb} ${joinList(missingShortStay)} ${impact}` });
   }
 
   const joint =
@@ -259,6 +295,8 @@ export function assessNyLocalDuration(params: NyLocalDurationInput): NyLocalDura
     nycMissingMonths,
     yonkersMissingMonths,
     nycNeedsShortStayIncome,
+    nycNeedsShortStayNyAgi,
+    nycNeedsShortStayFederalAgi,
     yonkersNeedsShortStayAllocation,
     maxMonths,
     maxCombinedMonths,

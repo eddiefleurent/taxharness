@@ -250,6 +250,8 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
     nyStateStartDate: nyEntry?.startDate,
     nyStateEndDate: nyEntry?.endDate,
     nyLocalResidency: input.nyLocalResidency,
+    nycEitcEligible: nycEitcRaw > 0,
+    nycCdccRefundableEligible: nycCareCreditLeftCents > 0,
   });
   warnings.push(...duration.warnings);
   if (mctmt.exceedsThresholdWithoutZone) warnings.push(nyMctmtZoneReviewWarning("it201"));
