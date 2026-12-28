@@ -23,6 +23,7 @@ import {
   evaluateZ3TargetManifest,
   listFormalZ3Files,
   loadAnchoredFileVerification,
+  loadZ3PythonImports,
   loadZ3TaskModules,
   type Z3TargetManifestEvaluation,
 } from "../../formal/mutation/z3-manifest-check.ts";
@@ -137,34 +138,31 @@ describe("mutation gate target selection", () => {
     expect(sharedZ3Helper.targets).toHaveLength(MUTATION_TARGETS.length);
     expect(sharedZ3Helper.reason).toBe("full suite (formal harness changed)");
 
-    const scopedZ3Proof = selectTargetsForChangedFiles(["formal/z3/schedule_a.py"], MUTATION_TARGETS, graph);
+    const scopedZ3Proof = selectTargetsForChangedFiles(["formal/z3/federal_worksheet_gaps.py"], MUTATION_TARGETS, graph);
     expect(scopedZ3Proof.reason).toBe("diff-scoped targets");
     expect(scopedZ3Proof.targets.length).toBeGreaterThan(0);
     expect(scopedZ3Proof.targets.length).toBeLessThan(MUTATION_TARGETS.length);
-    expect(scopedZ3Proof.targets.map((t) => t.rel)).toContain("src/tax/schedule-a.ts");
-    expect(scopedZ3Proof.targets.map((t) => t.rel)).toContain("src/tax/core/salt-limit.ts");
+    expect(scopedZ3Proof.targets.map((t) => t.rel)).toContain("src/tax/form-6251.ts");
+    expect(scopedZ3Proof.targets.map((t) => t.rel)).toContain("src/tax/form-1116-vintages.ts");
+
+    const shardSpecEdit = selectTargetsForChangedFiles(["scripts/verify/shard-spec.ts"], MUTATION_TARGETS, graph);
+    expect(shardSpecEdit.reason).toBe("full suite (formal harness changed)");
+    expect(shardSpecEdit.targets).toHaveLength(MUTATION_TARGETS.length);
   });
 
   it("maps collision-prone, multi-module, shared, unmapped, and stale formal/z3 files fail-closed via explicit manifest", () => {
     const graph = buildReverseTaxImportGraph(ROOT);
+    const venvPython = path.join(ROOT, "formal/.venv/bin/python");
+    const python = existsSync(venvPython) ? venvPython : "python3";
+    const pythonImports = loadZ3PythonImports(python, ROOT);
 
-    const washChains = selectTargetsForChangedFiles(["formal/z3/wash_sale_chains.py"], MUTATION_TARGETS, graph);
-    expect(washChains.reason).toBe("diff-scoped targets");
-    expect(washChains.targets.map((t) => t.rel).sort()).toEqual([
-      "src/tax/capital-lot-context.ts",
-      "src/tax/wash-sale-chains.ts",
-      "src/tax/wash-sale-holdings.ts",
-      "src/tax/wash-sale-ledger.ts",
+    const continuity = selectTargetsForChangedFiles(["formal/z3/continuity.py"], MUTATION_TARGETS, graph);
+    expect(continuity.reason).toBe("diff-scoped targets");
+    expect(continuity.targets.map((t) => t.rel).sort()).toEqual([
+      "src/tax/carryover-credits.ts",
+      "src/tax/form-8396.ts",
+      "src/tax/individual-credits.ts",
     ]);
-
-    const washRollover = selectTargetsForChangedFiles(["formal/z3/wash_sale_rollover.py"], MUTATION_TARGETS, graph);
-    expect(washRollover.reason).toBe("diff-scoped targets");
-    expect(washRollover.targets.map((t) => t.rel)).toEqual(["src/tax/wash-sale-rollover.ts"]);
-
-    const nol = selectTargetsForChangedFiles(["formal/z3/nol_carryforward.py"], MUTATION_TARGETS, graph);
-    expect(nol.reason).toBe("diff-scoped targets");
-    expect(nol.targets.map((t) => t.rel).sort()).toEqual(["src/tax/nol-carryforward.ts", "src/tax/pre-nol-deductions.ts"]);
-    expect(nol.targets.map((t) => t.rel)).not.toContain("src/tax/schedule-d.ts");
 
     const businessLossQbi = selectTargetsForChangedFiles(["formal/z3/bun_sync_business_loss_qbi_credit.js"], MUTATION_TARGETS, graph);
     const businessLossRels = businessLossQbi.targets.map((t) => t.rel);
@@ -174,22 +172,22 @@ describe("mutation gate target selection", () => {
     expect(businessLossRels).toContain("src/tax/schedule-8812-worksheet-b.ts");
     expect(businessLossRels).not.toContain("src/tax/form-8995a.ts");
 
-    const hsaAmtPassive = selectTargetsForChangedFiles(["formal/z3/mutation_hsa_amt_passive_cases.py"], MUTATION_TARGETS, graph);
-    expect(hsaAmtPassive.reason).toBe("diff-scoped targets");
-    expect(hsaAmtPassive.targets.map((t) => t.rel).sort()).toEqual([
-      "src/tax/core/form-8889.ts",
-      "src/tax/core/individual-adjustments.ts",
-      "src/tax/core/params.ts",
-      "src/tax/federal-household-credits.ts",
-      "src/tax/form-6251.ts",
-      "src/tax/form-8396.ts",
-      "src/tax/form-8582.ts",
-      "src/tax/schedule-r.ts",
-    ]);
+    const stateOnly = selectTargetsForChangedFiles(["formal/z3/state_brackets.py"], MUTATION_TARGETS, graph);
+    expect(stateOnly.reason).toBe("diff-scoped targets");
+    expect(stateOnly.targets).toEqual([]);
 
-    const stateAnchors = selectTargetsForChangedFiles(["formal/z3/state_anchor_definitions.py"], MUTATION_TARGETS, graph);
-    expect(stateAnchors.reason).toBe("diff-scoped targets");
-    expect(stateAnchors.targets).toEqual([]);
+    const reconcilerTargets = selectTargetsForChangedFiles(["formal/z3/reconciler_tasks.py"], MUTATION_TARGETS, graph).targets.map(
+      (t) => t.rel,
+    );
+    const reconcilerDeps = pythonImports["formal/z3/reconciler_tasks.py"] ?? [];
+    expect(reconcilerDeps.length).toBeGreaterThanOrEqual(7);
+    for (const dep of reconcilerDeps) {
+      const selected = selectTargetsForChangedFiles([dep], MUTATION_TARGETS, graph);
+      const selectedRels = new Set(selected.targets.map((t) => t.rel));
+      for (const target of reconcilerTargets) {
+        expect(selectedRels.has(target), `${dep} -> ${target}`).toBe(true);
+      }
+    }
 
     for (const sharedFile of [
       "formal/z3/export_worksheet_params.js",
@@ -199,6 +197,9 @@ describe("mutation gate target selection", () => {
       "formal/z3/bun_sync_composed.js",
       "formal/z3/bun_sync_payload.py",
       "formal/z3/common.py",
+      "formal/z3/form_2210.py",
+      "formal/z3/mutation_hsa_amt_passive_cases.py",
+      "formal/z3/state_anchor_definitions.py",
       "formal/z3/brand_new_unmapped_proof.py",
     ]) {
       const escalated = selectTargetsForChangedFiles([sharedFile], MUTATION_TARGETS, graph);
@@ -218,6 +219,7 @@ describe("mutation gate target selection", () => {
     const python = existsSync(venvPython) ? venvPython : "python3";
     const anchoredFileVerification = loadAnchoredFileVerification(python, ROOT);
     const taskModules = loadZ3TaskModules(python, ROOT);
+    const pythonImports = loadZ3PythonImports(python, ROOT);
     const diskFiles = listFormalZ3Files(ROOT);
 
     expect(Object.keys(Z3_TARGET_MANIFEST).sort()).toEqual(diskFiles);
@@ -229,6 +231,7 @@ describe("mutation gate target selection", () => {
       diskFiles,
       anchoredFileVerification,
       taskModules,
+      pythonImports,
     });
     expect(liveEval.ok).toBe(true);
     expect(liveEval.invalidKeys).toEqual([]);
@@ -239,6 +242,7 @@ describe("mutation gate target selection", () => {
     expect(liveEval.duplicateTargets).toEqual([]);
     expect(liveEval.omittedRunnerTargets).toEqual([]);
     expect(liveEval.omittedTaskTargets).toEqual([]);
+    expect(liveEval.omittedPythonImportTargets).toEqual([]);
 
     const missingFileEval = evaluateZ3TargetManifest({
       repoRoot: ROOT,
@@ -309,6 +313,36 @@ describe("mutation gate target selection", () => {
       runner: "formal/z3/bun_sync_worksheets.js",
       target: "src/tax/form-1116-vintages.ts",
     });
+    expect(omittedJsEval.omittedRunnerTargets).toContainEqual({
+      runner: "formal/z3/bun_sync_business_loss_qbi_credit.js",
+      target: "src/tax/core/params-years-builders.ts",
+    });
+
+    const pyClosureManifest: Record<string, Z3TargetManifestEntry> = {
+      "formal/z3/witness_cases.py": "full-suite",
+      "formal/z3/form_2210.py": ["src/tax/form-2210.ts"],
+      "formal/z3/federal_worksheet_gaps.py": ["src/tax/form-6251.ts", "src/tax/form-8582.ts"],
+      "formal/z3/federal_worksheet_models.py": ["src/tax/form-6251.ts"],
+    };
+    const pyClosureEval = evaluateZ3TargetManifest({
+      repoRoot: ROOT,
+      manifest: pyClosureManifest,
+      targets: MUTATION_TARGETS,
+      diskFiles: Object.keys(pyClosureManifest),
+      pythonImports: {
+        "formal/z3/witness_cases.py": ["formal/z3/form_2210.py"],
+        "formal/z3/federal_worksheet_gaps.py": ["formal/z3/federal_worksheet_models.py"],
+      },
+    });
+    expect(pyClosureEval.ok).toBe(false);
+    expect(pyClosureEval.omittedPythonImportTargets).toEqual([
+      {
+        importer: "formal/z3/federal_worksheet_gaps.py",
+        imported: "formal/z3/federal_worksheet_models.py",
+        target: "src/tax/form-8582.ts",
+      },
+      { importer: "formal/z3/witness_cases.py", imported: "formal/z3/form_2210.py", target: "full-suite" },
+    ]);
 
     const graduatedStateTargets = [...MUTATION_TARGETS, { rel: "src/tax/states/muni-interest.ts", slice: ["stateMuniInterest"] }];
     const omittedStateEval = evaluateZ3TargetManifest({

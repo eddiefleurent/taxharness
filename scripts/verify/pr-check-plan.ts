@@ -40,12 +40,19 @@ const MCP_LIVE_TRIGGERS: readonly RegExp[] = [
   /^src\/workspace\//,
   /^src\/pipeline\/return-merge[^/]*$/,
 ];
-const FORMAL_Z3_TRIGGERS: readonly RegExp[] = [
+const FORMAL_CORE_TRIGGERS: readonly RegExp[] = [
   /^formal\//,
   /^src\/tax\//,
   /^src\/pipeline\/(?:crossfoot|dedupe|dedupe-info-returns|dedupe-lots)\.ts$/,
   /^src\/ai\/native-pdf\/(?:native-pdf-crossfoot|native-pdf-statement)\.ts$/,
 ];
+const FORMAL_Z3_TRIGGERS: readonly RegExp[] = [
+  ...FORMAL_CORE_TRIGGERS,
+  /^scripts\/verify\/run-formal-z3\.ts$/,
+  /^scripts\/verify\/formal-cache\.ts$/,
+  /^scripts\/verify\/formal-cache-specs\.ts$/,
+];
+const FORMAL_MUTATION_TRIGGERS: readonly RegExp[] = [...FORMAL_CORE_TRIGGERS, /^scripts\/verify\/shard-spec\.ts$/];
 const FORMAL_RETURN_MERGE_TRIGGERS: readonly RegExp[] = [
   /^src\/(?:pipeline\/return-merge[^/]*|ui\/draft\/return-merge\.ts|mcp\/(?:ingest|workspace)\/merge\.ts)$/,
   /^formal\/(?:pipeline|conservation)\//,
@@ -280,7 +287,7 @@ export function planPrCheck(input: PrCheckPlanInput): PrCheckPlan {
     planRuff(changed, root, diffFailed),
     activeStep("semguard", "semguard", [{ command: "semguard", args: ["check", "--no-server"] }]),
     ...planPathGates(changed, diffFailed),
-    ...planFormalMutation(base, changed, diffFailed, FORMAL_Z3_TRIGGERS),
+    ...planFormalMutation(base, changed, diffFailed, FORMAL_MUTATION_TRIGGERS),
     planMutationRules(base),
     ...LINT_STEPS.map((lint) => activeStep(lint.name, "lint", [{ command: "bun", args: [lint.script] }])),
     ...planUiSteps(changed, diffFailed),
