@@ -25,6 +25,7 @@ INFRA_Z3_FILES: frozenset[str] = frozenset({
     "formal/z3/anchor_quality.py",
     "formal/z3/anchors.py",
     "formal/z3/coverage_ratchet.py",
+    "formal/z3/coverage_ratchet_direct.py",
     "formal/z3/coverage_ratchet_map.py",
     "formal/z3/coverage_ratchet_tasks.py",
     "formal/z3/proof_sync_gate.py",
