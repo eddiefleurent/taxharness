@@ -23,12 +23,7 @@ const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
   },
 };
 
-const OWNER_NAMES_SCHEMA = {
-  oneOf: [
-    { type: "string", maxLength: 8192 },
-    { type: "array", items: { type: "string" } },
-  ],
-};
+const OWNER_NAMES_SCHEMA = { type: ["string", "array"] };
 
 export const LOCAL_SUBMIT_EXTRACTION_TOOL: McpToolDefinition = {
   name: "taxharness_submit_extraction",

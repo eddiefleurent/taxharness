@@ -1,7 +1,8 @@
-import { TAX_YEARS } from "../../tax/core/schemas.js";
 import { INTENT_SCHEMA_PROPERTY } from "../core/intent.js";
 import type { McpToolDefinition } from "../core/protocol.js";
 import { PDF_PAGES_SCHEMA } from "./pages.js";
+
+const OWNER_NAMES_SCHEMA = { type: ["string", "array"] };
 
 export const LOCAL_INGEST_TOOL: McpToolDefinition = {
   name: "taxharness_ingest_files",
@@ -14,22 +15,12 @@ export const LOCAL_INGEST_TOOL: McpToolDefinition = {
       paths: { type: "array", items: { type: "string" } },
       directories: { type: "array", items: { type: "string" } },
       recursive: { type: "boolean", default: true },
-      taxYear: { type: "integer", enum: [...TAX_YEARS] },
+      taxYear: { type: "integer" },
       txfReferenceProfile: { type: "string", enum: ["v042", "alternate-brokerage"] },
       filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
       state: { type: "string" },
-      primaryNames: {
-        oneOf: [
-          { type: "string", maxLength: 8192 },
-          { type: "array", items: { type: "string" } },
-        ],
-      },
-      spouseNames: {
-        oneOf: [
-          { type: "string", maxLength: 8192 },
-          { type: "array", items: { type: "string" } },
-        ],
-      },
+      primaryNames: OWNER_NAMES_SCHEMA,
+      spouseNames: OWNER_NAMES_SCHEMA,
       baseInputPath: { type: "string" },
       workspace: { type: "string" },
       expectedRevision: { type: "integer" },

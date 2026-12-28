@@ -7,12 +7,7 @@ export const EXPECTED_REVISION_WORKSPACE_REQUIRED = "expectedRevision requires w
 
 const token = z.uuid();
 const ownerNames = z.union([z.string().max(8192), z.array(z.string())]).optional();
-const OWNER_NAMES_SCHEMA = {
-  oneOf: [
-    { type: "string", maxLength: 8192 },
-    { type: "array", items: { type: "string" } },
-  ],
-};
+const OWNER_NAMES_SCHEMA = { type: ["string", "array"] };
 export const control = z
   .discriminatedUnion("action", [
     z.strictObject({
