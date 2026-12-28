@@ -60,6 +60,12 @@ export function submittedRowPath(path: string, rowIndexes: ReadonlyMap<string, r
 
 export function reportUncertainOwners(state: DocState, notices: readonly UncertainOwnerNotice[], warnings: Finding[] | undefined): void {
   const { pageNumber, pathDigest } = state;
-  for (const { message, path } of notices) state.findings.push({ code: "owner_uncertain", message, path, pathDigest, pageNumber });
-  for (const message of new Set(notices.map((notice) => notice.message))) warnings?.push({ code: "owner_uncertain", message, pageNumber });
+  const warned = new Set(state.findings.filter((finding) => finding.code === "owner_uncertain").map((finding) => finding.message));
+  for (const { message, path } of notices) {
+    state.findings.push({ code: "owner_uncertain", message, path, pathDigest, pageNumber });
+    if (!warned.has(message)) {
+      warned.add(message);
+      warnings?.push({ code: "owner_uncertain", message, pageNumber });
+    }
+  }
 }
