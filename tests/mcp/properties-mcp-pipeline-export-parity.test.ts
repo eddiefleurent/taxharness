@@ -90,6 +90,7 @@ describe("Form 1099-Q native and engine parity", () => {
           form1099Qs: [
             {
               payerOrEmployerName: "State 529 Plan",
+              ownerHint: "primary",
               box1GrossDistribution: "$4,000.00",
               box2Earnings: "$1,200.00",
               box3Basis: "$2,800.00",

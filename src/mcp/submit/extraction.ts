@@ -34,7 +34,7 @@ import {
 import { mergeSubmittedLots } from "./capital.js";
 import { checkEngineBoxes, reconcileSubmittedPages } from "./crossfoot.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./definition.js";
-import { appendValidatedNativeRow, processNativeArrays } from "./native.js";
+import { appendValidatedNativeRow, parseSubmitOwnerHints, processNativeArrays } from "./native.js";
 import {
   createSubmittedPageRegistry,
   paginatedStatementError,
@@ -90,6 +90,8 @@ export async function dispatchLocalSubmitExtraction(
   if (args.draft !== undefined && !isRecord(args.draft)) return localResult({ error: "Invalid draft: expected an object." }, true);
   if (args.includeInput !== undefined && typeof args.includeInput !== "boolean")
     return localResult({ error: "Invalid includeInput: expected a boolean." }, true);
+  const ownerHintsResult = parseSubmitOwnerHints(args);
+  if (!ownerHintsResult.ok) return localResult({ error: ownerHintsResult.error }, true);
   const ws = loadWorkspaceBaseline(args, "draft", options.root);
   if (!ws.ok) return localResult({ error: ws.error, ...(ws.extra ?? {}) }, true);
   const priorProvResult = ws.loaded
@@ -193,6 +195,7 @@ export async function dispatchLocalSubmitExtraction(
         rawDoc,
         taxYear,
         filingStatus,
+        ownerHints: ownerHintsResult.ownerHints,
         scheduleCOwner,
         docIndex,
         documentNumber,
@@ -331,7 +334,7 @@ export async function dispatchLocalSubmitExtraction(
   const priorApplied = applyMergedPriors(merged, priors, taxYear, allFindings, warningsList);
   const mergedDraft = inputAfterEdit(draft, priorApplied.draft);
   const { needsReview, warnings } = sanitizeSubmittedDiagnostics(
-    [draftRaw, pages, mergedDraft],
+    [draftRaw, pages, mergedDraft, ownerHintsResult.ownerHints],
     allFindings,
     warningsList,
     pages,

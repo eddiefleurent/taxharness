@@ -24,7 +24,6 @@ const request = z.union([
 
 export const PDF_PAGES_SCHEMA = {
   type: "object",
-  description: "PDF triage/read/render",
   properties: {
     mode: { type: "string", enum: ["triage", "read", "render"] },
     documentId: { type: "string", maxLength: 100 },

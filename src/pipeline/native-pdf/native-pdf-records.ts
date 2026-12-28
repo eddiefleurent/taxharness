@@ -34,12 +34,13 @@ import type { PageWorkItem } from "./native-pdf-pages.js";
 import { collectDocumentPriorTaxYears, isNativePriorYear1040Candidate, nativePriorReturnSummary } from "./native-prior-return.js";
 import {
   hasPrintedValues,
-  importedOwner,
   mapNativeRecords,
   type NativeIdentity,
   type NativeSummaryIdentity,
   nativeIdentities,
-  recipientOwner,
+  recordUncertainOwner,
+  resolveIndividualOwner,
+  type UncertainOwnerNotice,
 } from "./native-record-map.js";
 import { hasSpecialForms, mapNativeSpecialForms } from "./native-special-forms.js";
 import { reportedStates, withStateRows } from "./native-state-rows.js";
@@ -105,13 +106,13 @@ export function nativePageRecords(
   filingStatus: FilingStatus = "mfj",
   failures?: string[],
   warnings?: string[],
+  uncertainOwners?: UncertainOwnerNotice[],
 ): EngineRecords[] {
-  const own = (row: NativeIdentity) => recipientOwner(row, hints) ?? importedOwner(row);
   const shares = (v: string | undefined) => (v === undefined ? undefined : Number(v));
   const map = <R extends NativeIdentity & NativeSummaryIdentity, O extends object>(
     rows: readonly R[] | undefined,
     suffix: string,
-    fn: (row: R, recId: string, payer: string) => O | undefined,
+    fn: (row: R, recId: string, payer: string, index: number) => O | undefined,
   ) => mapNativeRecords(rows, `${id}-${suffix}`, fn, failures);
   const mapStated = <R extends NativeIdentity & NativeSummaryIdentity & Parameters<typeof withStateRows>[0], P, O extends object>(
     rows: readonly R[] | undefined,
@@ -119,10 +120,17 @@ export function nativePageRecords(
     schema: { parse: (v: unknown) => P },
     toEngine: (p: P, reviewWarnings?: string[]) => O,
     fields: (row: R, st: ReturnType<typeof reportedStates>[number] | undefined) => Record<string, unknown>,
+    owned?: { formKey: string; formLabel: string },
   ) =>
-    map(rows, suffix, (row, recId, payer) => {
+    map(rows, suffix, (row, recId, payer, index) => {
       const st = reportedStates(row)[0];
-      return withStateRows(row, toEngine(schema.parse({ ...row, id: recId, payer, ...fields(row, st) }), warnings));
+      const resolved = owned ? resolveIndividualOwner(row, hints, filingStatus) : undefined;
+      const mapped = withStateRows(
+        row,
+        toEngine(schema.parse({ ...row, id: recId, payer, ...fields(row, st), ...(resolved ? { owner: resolved.owner } : {}) }), warnings),
+      );
+      if (owned) recordUncertainOwner(uncertainOwners, Boolean(resolved?.uncertain), owned.formKey, owned.formLabel, index);
+      return mapped;
     });
   const ints = map(page.form1099Ints, "int", (row, recId, payer) => {
     const st = reportedStates(row)[0];
@@ -145,24 +153,39 @@ export function nativePageRecords(
     state: st?.state ?? null,
     box16StateWithholdingCents: st?.stateTaxWithheldCents ?? null,
   }));
-  const rs = mapStated(page.form1099Rs, "r", ExtractedForm1099RSchema, toEngine1099R, (row, st) => ({
-    owner: own(row),
-    box2bTaxableAmountNotDetermined: row.box2bTaxableNotDetermined,
-    iraSepSimple: row.box7IraSepSimple,
-    state: st?.state,
-    box14StateWithheldCents: st?.stateTaxWithheldCents,
-  }));
-  const necs = mapStated(page.form1099Necs, "nec", ExtractedForm1099NecSchema, toEngine1099Nec, (row, st) => ({
-    owner: own(row),
-    box1NonemployeeCompensationCents: row.box1NonemployeeCompCents,
-    state: st?.state,
-    box5StateWithheldCents: st?.stateTaxWithheldCents,
-  }));
-  const miscs = mapStated(page.form1099Miscs, "misc", ExtractedForm1099MiscSchema, toEngine1099Misc, (row, st) => ({
-    owner: own(row),
-    state: st?.state,
-    box16StateWithheldCents: st?.stateTaxWithheldCents,
-  }));
+  const rs = mapStated(
+    page.form1099Rs,
+    "r",
+    ExtractedForm1099RSchema,
+    toEngine1099R,
+    (row, st) => ({
+      box2bTaxableAmountNotDetermined: row.box2bTaxableNotDetermined,
+      iraSepSimple: row.box7IraSepSimple,
+      state: st?.state,
+      box14StateWithheldCents: st?.stateTaxWithheldCents,
+    }),
+    { formKey: "form1099Rs", formLabel: "Form 1099-R" },
+  );
+  const necs = mapStated(
+    page.form1099Necs,
+    "nec",
+    ExtractedForm1099NecSchema,
+    toEngine1099Nec,
+    (row, st) => ({
+      box1NonemployeeCompensationCents: row.box1NonemployeeCompCents,
+      state: st?.state,
+      box5StateWithheldCents: st?.stateTaxWithheldCents,
+    }),
+    { formKey: "form1099Necs", formLabel: "Form 1099-NEC" },
+  );
+  const miscs = mapStated(
+    page.form1099Miscs,
+    "misc",
+    ExtractedForm1099MiscSchema,
+    toEngine1099Misc,
+    (_row, st) => ({ state: st?.state, box16StateWithheldCents: st?.stateTaxWithheldCents }),
+    { formKey: "form1099Miscs", formLabel: "Form 1099-MISC" },
+  );
   const mortgages = map(page.form1098s, "1098", (row, recId, lender) =>
     toEngine1098(ExtractedForm1098Schema.parse({ ...row, id: recId, lender, box10PropertyTaxesCents: row.propertyTaxCents })),
   );
@@ -173,7 +196,7 @@ export function nativePageRecords(
     toEngine3922(ExtractedForm3922Schema.parse({ ...row, id: recId, corporation, sharesTransferred: shares(row.sharesTransferred) })),
   );
   const batches: EngineRecords[] = [
-    ...mapNativeInfoReturns(page, id, hints, failures, warnings),
+    ...mapNativeInfoReturns(page, id, hints, failures, warnings, filingStatus, uncertainOwners),
     { kind: "w2", records: mapNativeW2s(page, id, hints, filingStatus, failures) },
     { kind: "1099_int", records: ints },
     { kind: "1099_div", records: divs },
@@ -203,7 +226,16 @@ export function reconcileNativePdfDocuments(
     if (!page) continue;
     const failures: string[] = [];
     const reviewWarnings: string[] = [];
-    result.nativeRecords = nativePageRecords(page, `native-${documentIndex}-${pageIndex}`, hints, filingStatus, failures, reviewWarnings);
+    const uncertainOwners: UncertainOwnerNotice[] = [];
+    result.nativeRecords = nativePageRecords(
+      page,
+      `native-${documentIndex}-${pageIndex}`,
+      hints,
+      filingStatus,
+      failures,
+      reviewWarnings,
+      uncertainOwners,
+    );
     for (const message of new Set(reviewWarnings))
       result.importWarnings.push({
         filename:
@@ -212,8 +244,14 @@ export function reconcileNativePdfDocuments(
       });
     const educationHealth = mapNativeEducationHealth(page, { documentIndex, pageIndex });
     if (hasEducationHealth(educationHealth)) result.educationHealth = educationHealth;
-    const specialForms = mapNativeSpecialForms(page, { documentIndex, pageIndex }, hints);
+    const specialForms = mapNativeSpecialForms(page, { documentIndex, pageIndex }, hints, filingStatus, uncertainOwners);
     if (hasSpecialForms(specialForms)) result.specialForms = specialForms;
+    if (uncertainOwners.length > 0) {
+      result.pagesNeedingReview = 1;
+      for (const message of new Set(uncertainOwners.map((notice) => notice.message)))
+        result.importWarnings.push({ filename: `Document ${documentIndex}`, message: `Page ${pageIndex + 1}: ${message}` });
+      result.audit = { ...result.audit, needsHumanReview: true };
+    }
     if (failures.length > 0) {
       result.extractionFailure = "schema_validation";
       result.pagesNeedingReview = 1;

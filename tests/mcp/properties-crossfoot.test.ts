@@ -472,6 +472,7 @@ describe("shared cross-footing", () => {
           form1099Rs: [
             {
               payerOrEmployerName: "Synthetic",
+              ownerHint: "primary",
               box1GrossDistribution: "300",
               box2aTaxableAmount: "200",
               box4FedWithheld: String(withheld),
@@ -537,14 +538,19 @@ describe("shared cross-footing", () => {
   it("reports missing material anchor boxes on the exact local page and preserves legitimate blanks", async () => {
     const result = await submit([
       { pageNumber: 4, form1099Divs: [{ payerOrEmployerName: "Synthetic", box1bQualifiedDividends: "500" }] },
-      { pageNumber: 9, form1099Rs: [{ payerOrEmployerName: "Synthetic", box2aTaxableAmount: "100" }] },
+      { pageNumber: 9, form1099Rs: [{ payerOrEmployerName: "Synthetic", ownerHint: "primary", box2aTaxableAmount: "100" }] },
       {
         pageNumber: 10,
         form1099Divs: [
           { payerOrEmployerName: "Synthetic", box1bQualifiedDividends: "0", box2aCapitalGainDistributions: "60", box4FedWithheld: "10" },
         ],
       },
-      { pageNumber: 11, form1099Rs: [{ payerOrEmployerName: "Synthetic", box1GrossDistribution: "100", box2bTaxableNotDetermined: true }] },
+      {
+        pageNumber: 11,
+        form1099Rs: [
+          { payerOrEmployerName: "Synthetic", ownerHint: "primary", box1GrossDistribution: "100", box2bTaxableNotDetermined: true },
+        ],
+      },
       { pageNumber: 12, form1099Ints: [{ payerOrEmployerName: "Synthetic", box3UsTreasuryInterest: "100", box4FedWithheld: "10" }] },
     ]);
     expect(result.warnings.map((entry: { pageNumber: number }) => entry.pageNumber)).toEqual([4, 9]);

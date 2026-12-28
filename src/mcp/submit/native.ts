@@ -11,18 +11,34 @@ import {
   type NativeEducationHealth,
 } from "../../pipeline/native-pdf/native-education-health.js";
 import { nativePageRecords, nativePriorReturnSummary } from "../../pipeline/native-pdf/native-pdf-records.js";
+import type { UncertainOwnerNotice } from "../../pipeline/native-pdf/native-record-map.js";
 import { hasSpecialForms, mapNativeSpecialForms, type NativeSpecialForms } from "../../pipeline/native-pdf/native-special-forms.js";
 import { type NativeAssemblyMeta, registerNativeBatchMeta } from "../../pipeline/post-extract-assembly.js";
+import type { W2OwnerHints } from "../../pipeline/types.js";
 import type { PriorYearReturnSummary } from "../../tax/prior-return-summary.js";
+import { parseOwnerNames } from "../ingest/metadata.js";
 import { centsToNativeRow } from "./cents.js";
 import { type DocState, type Finding, isRecord, KIND_KEYS, NATIVE_ROW_SCHEMAS } from "./records.js";
 import { extractValidationDetails } from "./validation-issues.js";
+
+export function parseSubmitOwnerHints(
+  rawArgs: Record<string, unknown>,
+): { ok: true; ownerHints: W2OwnerHints | undefined } | { ok: false; error: string } {
+  const parsed = parseOwnerNames(rawArgs);
+  if (!parsed.ok) return parsed;
+  const ownerHints =
+    parsed.primaryNames.length > 0 || parsed.spouseNames.length > 0
+      ? { primaryNames: parsed.primaryNames, spouseNames: parsed.spouseNames }
+      : undefined;
+  return { ok: true, ownerHints };
+}
 
 export function processNativeArrays(args: {
   nativeArrays: Record<string, unknown[]>;
   rawDoc: Record<string, unknown>;
   taxYear: number;
   filingStatus: Parameters<typeof nativePageRecords>[3];
+  ownerHints?: W2OwnerHints;
   scheduleCOwner: "primary" | "spouse";
   docIndex: number;
   documentNumber: number;
@@ -40,6 +56,7 @@ export function processNativeArrays(args: {
     rawDoc,
     taxYear,
     filingStatus,
+    ownerHints,
     scheduleCOwner,
     docIndex,
     documentNumber,
@@ -106,8 +123,17 @@ export function processNativeArrays(args: {
   }
   const failures: string[] = [];
   const reviewWarnings: string[] = [];
+  const uncertainOwners: UncertainOwnerNotice[] = [];
   const pageIndex = Math.max(0, (state.pageNumber ?? docIndex + 1) - 1);
-  for (const batch of nativePageRecords(normalized, `local-${docIndex}`, undefined, filingStatus, failures, reviewWarnings)) {
+  for (const batch of nativePageRecords(
+    normalized,
+    `local-${docIndex}`,
+    ownerHints,
+    filingStatus,
+    failures,
+    reviewWarnings,
+    uncertainOwners,
+  )) {
     registerNativeBatchMeta(meta, batch, {
       documentIndex: documentNumber,
       pageIndex,
@@ -145,13 +171,25 @@ export function processNativeArrays(args: {
     if (edu.form1098Ts.length > 0) state.counts.form1098Ts = (state.counts.form1098Ts ?? 0) + edu.form1098Ts.length;
     if (edu.form1095As.length > 0) state.counts.form1095As = (state.counts.form1095As ?? 0) + edu.form1095As.length;
   }
-  const special = mapNativeSpecialForms(normalized, { documentIndex: documentNumber, pageIndex });
+  const special = mapNativeSpecialForms(
+    normalized,
+    { documentIndex: documentNumber, pageIndex },
+    ownerHints,
+    filingStatus,
+    uncertainOwners,
+  );
   if (hasSpecialForms(special)) {
     specialPages.push(special);
     if (special.form1099Ltcs.length > 0) state.counts.form1099Ltcs = (state.counts.form1099Ltcs ?? 0) + special.form1099Ltcs.length;
     if (special.form1099Cs.length > 0) state.counts.form1099Cs = (state.counts.form1099Cs ?? 0) + special.form1099Cs.length;
     const k1Count = special.scheduleK1s?.length ?? 0;
     if (k1Count > 0) state.counts.scheduleK1s = (state.counts.scheduleK1s ?? 0) + k1Count;
+  }
+  for (const notice of uncertainOwners) {
+    state.findings.push({ code: "owner_uncertain", message: notice.message, path: notice.path, pathDigest: state.pathDigest });
+  }
+  for (const message of new Set(uncertainOwners.map((notice) => notice.message))) {
+    warnings?.push({ code: "owner_uncertain", message });
   }
   const prior = nativePriorReturnSummary(normalized, taxYear);
   if (prior) priors.push(prior);

@@ -1,8 +1,15 @@
 import type { NormalizedPage } from "../../ai/index.js";
+import type { FilingStatus } from "../../tax/core/schemas.js";
 import { type ScheduleK1Detail, ScheduleK1DetailSchema } from "../../tax/core/schemas-k1.js";
 import { dedupeKeyWithDocFallback } from "../special-forms-assembly.js";
 import type { NativeScheduleK1, W2OwnerHints } from "../types.js";
-import { hasPrintedValues, recipientOwner, safePayer } from "./native-record-map.js";
+import {
+  hasPrintedValues,
+  resolveIndividualOwner,
+  safePayer,
+  type UncertainOwnerNotice,
+  uncertainOwnerWarningMessage,
+} from "./native-record-map.js";
 
 export type { NativeScheduleK1 };
 
@@ -51,9 +58,16 @@ function amountsOf(row: RowK1): NativeK1Amounts {
   };
 }
 
-function mapRow(row: RowK1, location?: { documentIndex: number; pageIndex: number }, hints?: W2OwnerHints): NativeScheduleK1 {
+function mapRow(
+  row: RowK1,
+  location?: { documentIndex: number; pageIndex: number },
+  hints?: W2OwnerHints,
+  filingStatus: FilingStatus = "mfj",
+): NativeScheduleK1 {
+  const resolved = resolveIndividualOwner(row, hints, filingStatus);
   return {
-    owner: recipientOwner(row, hints),
+    owner: resolved.uncertain ? undefined : resolved.owner,
+    ...(resolved.uncertain ? { ownerUncertain: true } : {}),
     entityName: safePayer(row.payerOrEmployerName ?? undefined, "Unknown entity"),
     form: row.k1Form ?? undefined,
     ...(row.ein ? { ein: row.ein } : {}),
@@ -70,8 +84,22 @@ export function mapNativeScheduleK1s(
   page: NormalizedPage,
   location?: { documentIndex: number; pageIndex: number },
   hints?: W2OwnerHints,
+  filingStatus: FilingStatus = "mfj",
+  uncertainOwners?: UncertainOwnerNotice[],
 ): NativeScheduleK1[] {
-  return (page.scheduleK1s ?? []).filter((row) => row.voided !== true && hasPrintedValues(row)).map((row) => mapRow(row, location, hints));
+  return (page.scheduleK1s ?? [])
+    .filter((row) => row.voided !== true && hasPrintedValues(row))
+    .map((row, index) => {
+      const mapped = mapRow(row, location, hints, filingStatus);
+      if (mapped.ownerUncertain) {
+        uncertainOwners?.push({
+          formLabel: "Schedule K-1",
+          path: `scheduleK1s[${index}]`,
+          message: uncertainOwnerWarningMessage("Schedule K-1"),
+        });
+      }
+      return mapped;
+    });
 }
 
 const scheduleK1Key = (record: NativeScheduleK1): string =>

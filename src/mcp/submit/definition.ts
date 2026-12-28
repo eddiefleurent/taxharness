@@ -23,6 +23,8 @@ const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
   },
 };
 
+const OWNER_NAMES_SCHEMA = { type: ["string", "array"] };
+
 export const LOCAL_SUBMIT_EXTRACTION_TOOL: McpToolDefinition = {
   name: "taxharness_submit_extraction",
   title: "Submit extraction",
@@ -39,6 +41,8 @@ export const LOCAL_SUBMIT_EXTRACTION_TOOL: McpToolDefinition = {
       taxYear: { type: "integer" },
       filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
       state: { type: "string" },
+      primaryNames: OWNER_NAMES_SCHEMA,
+      spouseNames: OWNER_NAMES_SCHEMA,
       intent: INTENT_SCHEMA_PROPERTY,
     },
     oneOf: [
