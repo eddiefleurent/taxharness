@@ -8,6 +8,7 @@ import {
   communityPropertyMfsStateLines,
   computeBracketTaxCents,
   dependentCount,
+  federalStandardDeductionCents,
   federalTreasuryIncomeCents,
   isJointSpouseReturn,
   type ProgressiveBracket,
@@ -108,8 +109,12 @@ export const LA_STATE_MODULE: StateModule<"LA"> = {
       0,
       sumSafeCents([federal.agiCents, muni.outOfStateMuniInterestCents, -treasuryCents, -ssSubtractionCents, -ptetExclusionCents]),
     );
+    const excessItemizedCents =
+      input.taxYear <= 2024 && federal.usedItemizedDeduction === true
+        ? math.line(Math.max(0, sumSafeCents([federal.deductionCents, -federalStandardDeductionCents(input, federal)])))
+        : 0;
     const totalDeductionAndExemptionCents = sumSafeCents([standardDeductionCents, extraExemptionCents, retirementExemptionCents]);
-    const taxableIncomeCents = Math.max(0, sumSafeCents([laAgiCents, -totalDeductionAndExemptionCents]));
+    const taxableIncomeCents = Math.max(0, sumSafeCents([laAgiCents, -totalDeductionAndExemptionCents, -excessItemizedCents]));
     const jointBrackets = USES_JOINT_BRACKETS[input.filingStatus];
     const brackets = input.taxYear <= 2024 && jointBrackets ? scaledBrackets(BRACKETED[input.taxYear], 2, 1) : BRACKETED[input.taxYear];
     const taxOn = (taxableCents: number, deductionOffsetCents: number) =>
@@ -168,6 +173,9 @@ export const LA_STATE_MODULE: StateModule<"LA"> = {
               : "Louisiana standard deduction and exemption",
           amountCents: totalDeductionAndExemptionCents,
         },
+        ...(excessItemizedCents > 0
+          ? [{ line: "10B", label: "Excess federal itemized personal deductions", amountCents: excessItemizedCents }]
+          : []),
         { line: "4", label: "Louisiana taxable income", amountCents: taxableIncomeCents },
         { line: "5", label: "Louisiana income tax", amountCents: totalTaxCents },
         ...communityPropertyMfsStateLines(input, "LA", federal, math),
@@ -181,7 +189,7 @@ export const LA_STATE_MODULE: StateModule<"LA"> = {
           code: "LA",
           formName: "Form IT-540B",
           totalIncomeCents: laAgiCents,
-          deductionCents: totalDeductionAndExemptionCents,
+          deductionCents: sumSafeCents([totalDeductionAndExemptionCents, excessItemizedCents]),
           taxBeforeCredits: (taxableCents, prorate) => taxOn(taxableCents, prorate(totalDeductionAndExemptionCents)),
           credits: { nonrefundableCents: cdcc.nonrefundableCents, refundableCents: totalRefundableCents },
           lines: { income: "1", deduction: "3", taxable: "4", tax: "5" },
