@@ -390,11 +390,17 @@ export function classify(
 
 function lifecycleSurvivors(observations: Observation[]): Observation[] {
   const nonVoid = observations.filter((o) => o.lifecycle !== "void");
-  const correctedSources = new Set(
-    nonVoid.filter((o) => o.lifecycle === "corrected").map((o) => o.sourceId),
-  );
-  if (correctedSources.size === 0) return nonVoid;
-  return nonVoid.filter((o) => o.lifecycle === "corrected" || !correctedSources.has(o.sourceId));
+  const latestCorrectedKey = new Map<string, string>();
+  const correctedGroupKey = (o: Observation): string => o.statement ?? o.obsId;
+  for (const o of nonVoid) {
+    if (o.lifecycle === "corrected") latestCorrectedKey.set(o.sourceId, correctedGroupKey(o));
+  }
+  if (latestCorrectedKey.size === 0) return nonVoid;
+  return nonVoid.filter((o) => {
+    const latest = latestCorrectedKey.get(o.sourceId);
+    if (latest === undefined) return true;
+    return o.lifecycle === "corrected" && correctedGroupKey(o) === latest;
+  });
 }
 
 export function expectedCounts(kind: Kind, observations: Observation[], recordFor: (o: Observation) => EngineRecord): Map<string, number> {

@@ -1,16 +1,14 @@
-import { isRecord } from "../tax/core/guards.js";
+import { draftRecordScope } from "./corrected-supersession.js";
 import { isTokenizedAccountId } from "./dedupe-lots.js";
 import type { RecordLifecycleMeta } from "./statement-lifecycle.js";
 import { ScopeIndex } from "./statement-lifecycle-index.js";
-import { normalizeLifecycleParty, type ScopeKey, scopesCompatible } from "./statement-scope.js";
+import { type ScopeKey, scopesCompatible } from "./statement-scope.js";
 
 interface SameAmountEntry {
   data: object;
   signature: string;
   meta: RecordLifecycleMeta;
 }
-
-const PARTY_FIELDS = ["employer", "payer", "broker", "payerName", "lenderName", "corporation"];
 
 function directSignatureScope(meta: RecordLifecycleMeta): ScopeKey {
   return { party: "same-signature", ownerHint: meta.ownerHint ?? null, recipient: meta.recipient, account: meta.account };
@@ -58,21 +56,6 @@ function groupBySignature(entries: readonly SameAmountEntry[]): Map<string, Same
     else grouped.set(entry.signature, [entry]);
   }
   return grouped;
-}
-
-function statementScope({ data, meta }: SameAmountEntry, defaultParty: string): ScopeKey {
-  const fields = isRecord(data) ? data : {};
-  const text = (key: string) => (typeof fields[key] === "string" ? fields[key] : "");
-  const party = normalizeLifecycleParty(PARTY_FIELDS.map(text).find((value) => value !== "") ?? defaultParty);
-  const owner = text("owner") || text("recipient");
-  const form = fields.source === "crypto" ? "crypto" : "";
-  return {
-    party: party && `${form}:${party}`,
-    ...(owner ? { owner } : {}),
-    ownerHint: meta.ownerHint ?? null,
-    recipient: meta.recipient,
-    account: meta.account,
-  };
 }
 
 type Matching = Map<SameAmountEntry, SameAmountEntry>;
@@ -141,14 +124,14 @@ export function pairSameAmountCorrections(entries: readonly SameAmountEntry[], d
 
   const unclaimed = originals.filter((original) => !claimedSet.has(original));
   const unclaimedScopeIndex = new ScopeIndex();
-  for (const original of unclaimed) unclaimedScopeIndex.add(statementScope(original, defaultParty));
+  for (const original of unclaimed) unclaimedScopeIndex.add(draftRecordScope(original.data, original.meta, defaultParty));
 
   const unclaimedBySig = groupBySignature(unclaimed);
   const openBySig = new Map<string, SameAmountEntry[]>();
   for (const corrected of corrections) {
     if (claimantSet.has(corrected)) continue;
     if (!unclaimedBySig.has(corrected.signature)) continue;
-    if (unclaimedScopeIndex.hasStrongMatch(statementScope(corrected, defaultParty))) continue;
+    if (unclaimedScopeIndex.hasStrongMatch(draftRecordScope(corrected.data, corrected.meta, defaultParty))) continue;
     const list = openBySig.get(corrected.signature);
     if (list) list.push(corrected);
     else openBySig.set(corrected.signature, [corrected]);

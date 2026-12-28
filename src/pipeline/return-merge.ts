@@ -167,17 +167,17 @@ export function mergeRecordKind<T>(
   incoming: readonly T[],
   options?: {
     keyOf?: (record: T) => string;
+    retainDuplicate?: (record: T) => boolean;
     existingSources?: Partial<Record<number, PdfSource>>;
     incomingSources?: Partial<Record<number, PdfSource>>;
     remap?: (source: PdfSource) => PdfSource;
   },
 ): KindMergeResult<T> {
-  return mergeRecordsWithUniqueIds(existing, incoming, options?.keyOf ?? RECORD_KEYS[kind], {
+  const { keyOf, ...rest } = options ?? {};
+  return mergeRecordsWithUniqueIds(existing, incoming, keyOf ?? RECORD_KEYS[kind], {
     fallbackPrefix: kind,
     preserveIds: kind === "ssa1099s",
-    existingSources: options?.existingSources,
-    incomingSources: options?.incomingSources,
-    remap: options?.remap,
+    ...rest,
   });
 }
 
