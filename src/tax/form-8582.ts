@@ -45,8 +45,8 @@ export interface PassiveLossOutcome {
   form8582?: Form8582Result;
 }
 
-export function form8582AddsBackHalfSeTax(taxYear: number): boolean {
-  return taxYear <= 2025;
+export function form8582AddsBackHalfSeTax(_taxYear: number): boolean {
+  return true;
 }
 
 export function form8582ExclusionAddBackCents(
@@ -72,7 +72,7 @@ interface Form8582MagiInput {
 }
 
 export function computeForm8582MagiCents(args: Form8582MagiInput): number {
-  const halfSeAddBackCents = form8582AddsBackHalfSeTax(args.taxYear) ? args.deductibleHalfSeTaxCents : 0;
+  const halfSeAddBackCents = Number(form8582AddsBackHalfSeTax(args.taxYear)) * args.deductibleHalfSeTaxCents;
   return Math.max(
     0,
     sumSafeCents([

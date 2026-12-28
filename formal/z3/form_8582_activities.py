@@ -66,7 +66,7 @@ def form_8582_activities_model(
     active_net = sum(If(p["pActive"], p["pNet"], IntVal(0)) for p in prepped)
     other_net = sum(If(Not(p["pActive"]), p["pNet"], IntVal(0)) for p in prepped)
     line4 = active_net + other_net
-    half_se_addback = half_se if tax_year <= 2025 else IntVal(0)
+    half_se_addback = half_se
     magi = _max0(income_before + portfolio_royalties + non_passive_se + _max0(line4) - adjustments + half_se_addback)
     raw_allow = _min2(max_allow, _round_nonneg(_max0(zero_at - magi), 2, mode))
     max_spec = If(mfs_gate_ok, raw_allow, IntVal(0))

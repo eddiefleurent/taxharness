@@ -126,8 +126,9 @@ describe("Form 8582 prior-year suspended passive rental loss and full-dispositio
       ),
     ).federal;
     expect(se2025.passiveLossAllowedCents).toBe(500_000);
-    expect(se2026.passiveLossAllowedCents).toBe(Math.round((15_000_000 - (14_000_000 - se2026.deductibleHalfSeTaxCents)) / 2));
-    expect(se2026.passiveLossAllowedCents).toBeGreaterThan(se2025.passiveLossAllowedCents);
+    expect(se2026.deductibleHalfSeTaxCents).toBeGreaterThan(0);
+    expect(se2026.passiveLossAllowedCents).toBe(500_000);
+    expect(se2026.passiveLossAllowedCents).toBe(se2025.passiveLossAllowedCents);
   });
 });
 describe("Form 6251 AMT private-activity-bond preference", () => {

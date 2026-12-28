@@ -54,14 +54,14 @@ def _qbi(values, year, mode, mutant):
 def _rental(values, year, mode, mutant):
     income, adj, half, royalties, rent, k1, section179, loss = [_line_nonneg(x, mode) for x in values]
     other = rent + k1 - section179
-    add = half if (year <= 2025) != mutant else 0
+    add = 0 if mutant else half
     magi = _max0(income + royalties + other - adj + add)
     cap = _min2(2_500_000, _round_nonneg(_max0(15_000_000 - magi), 2, mode))
     allowed = _min2(loss, cap)
     suspended = loss - allowed
     fields = dict(specialAllowanceCents=allowed, passiveLossAllowedCents=allowed,
                   passiveLossDisallowedCents=suspended, scheduleEOrdinaryIncomeCents=other + royalties - allowed)
-    effective = income + royalties + rent + k1 - section179 - (adj - half if year == 2025 else adj)
+    effective = income + royalties + rent + k1 - section179 - (adj - half)
     law = And(allowed >= 0, suspended >= 0, allowed + suspended == loss,
               Implies(effective >= 15_000_000, allowed == 0),
               Implies(effective <= 10_000_000, allowed == _min2(loss, 2_500_000)),
@@ -140,7 +140,8 @@ def prove_federal_worksheet_gaps():
             "const netBusinessQbiCents = sumSafeCents([applicableBusinessQbiCents, -applicablePriorLossCents]);",
         ],
         "src/tax/form-8582.ts": [
-            "return taxYear <= 2025;",
+            "export function form8582AddsBackHalfSeTax(_taxYear: number): boolean {",
+            "return true;",
             "sumSafeCents([args.incomeBeforeScheduleECents, args.portfolioRoyaltiesCents, args.magiScheduleECents, -args.adjustmentsCents, halfSeAddBackCents, form8582ExclusionAddBackCents(args.input, args.math),",
             "const magiScheduleECents = sumSafeCents([additionalRentalCents, Math.max(0, reProNetCents), otherNonPassiveScheduleECents, dispositionLossReleaseCents, Math.max(0, line4NetCents),",
             "const totalAdditionalNonPassiveCents = sumSafeCents([additionalRentalCents, nonPassiveK1NetCents, scalarScheduleECents]);",
