@@ -7,6 +7,7 @@ import {
   reconcileCrossFormatPartition,
   resolveCapitalLotFormat,
 } from "./broker-lot-reconcile.js";
+import { capitalLotSupersessionScope, hasCompatibleCorrectedScope } from "./corrected-supersession.js";
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "./dedupe-lots.js";
 import { accountsConflict, canonicalBrokerKey } from "./dedupe-payer-index.js";
 import { isCorrectedDraftRecord, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
@@ -169,6 +170,14 @@ function mergeCapitalLots(
   });
 
   const survivingExistingCount = records.length;
+  const supersedingCorrectedScopes = incoming.flatMap((rawRecord, index) => {
+    if (incomingIsReplay[index] || incomingPdfVsExisting.droppedPdfIndices.has(index)) return [];
+    const record = existingPdfVsIncoming.updatedStructured.get(index) ?? rawRecord;
+    const parsed = existingPdfVsIncoming.updatedStructured.get(index) ?? incomingParsed[index];
+    if (!parsed || !isCorrectedDraftRecord(record)) return [];
+    const key = lotKeyFromParsed(record, parsed);
+    return (duplicateAvailable.get(key) ?? 0) === 0 || !hasVerifiedLotIdentity(parsed) ? [capitalLotSupersessionScope(parsed)] : [];
+  });
   const taken = new Set(records.flatMap((record) => lotIdOf(record) ?? []));
   let skipped = 0;
   let verifiedDropped = 0;
@@ -217,15 +226,21 @@ function mergeCapitalLots(
         duplicateAvailable.set(key, remaining - 1);
         const exactCandidate = ambiguousCandidates.find((candidate) => !candidate.claimed && candidate.exactKey === key);
         if (exactCandidate) exactCandidate.claimed = true;
-        warningFilename ??= options.filenameOf?.(record, index) ?? options.filename;
-        if (parsed && hasVerifiedLotIdentity(parsed)) {
-          skipped += 1;
-          verifiedDropped += 1;
-          skippedRecords.push(record);
-          return;
+        const supersedesPriorCorrected =
+          parsed !== undefined &&
+          isCorrectedDraftRecord(record) &&
+          hasCompatibleCorrectedScope(capitalLotSupersessionScope(parsed), supersedingCorrectedScopes);
+        if (!supersedesPriorCorrected) {
+          warningFilename ??= options.filenameOf?.(record, index) ?? options.filename;
+          if (parsed && hasVerifiedLotIdentity(parsed)) {
+            skipped += 1;
+            verifiedDropped += 1;
+            skippedRecords.push(record);
+            return;
+          }
+          if (parsed && isMaskedAccountId(parsed.accountId)) maskedKept += 1;
+          else unverifiedKept += 1;
         }
-        if (parsed && isMaskedAccountId(parsed.accountId)) maskedKept += 1;
-        else unverifiedKept += 1;
       } else if (parsed) {
         const saleKey = fallbackLotKey(parsed);
         const incomingAccount = nonEmptyTrimmed(parsed.accountId) ?? nonEmptyTrimmed(parsed.accountLast4) ?? "";

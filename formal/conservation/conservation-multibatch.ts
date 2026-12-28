@@ -116,12 +116,13 @@ function assertCorrectedOutcome(args: {
   importWarnings: readonly { message: string }[];
   obsA: Observation;
   obsACorrected: Observation;
+  supersedesObs?: Observation[];
   recordFor: (o: Observation) => ReturnType<ReturnType<typeof recordCache>>;
   protos: Map<string, ReturnType<ReturnType<typeof recordCache>>>;
 }): void {
-  const { label, kind, spec, taxInput, importWarnings, obsA, obsACorrected, recordFor, protos } = args;
+  const { label, kind, spec, taxInput, importWarnings, obsA, obsACorrected, supersedesObs, recordFor, protos } = args;
   if (spec.crossBatchSupersession === "supersedes") {
-    assertMergedConserved(label, kind, taxInput, [obsACorrected], recordFor, protos);
+    assertMergedConserved(label, kind, taxInput, supersedesObs ?? [obsACorrected], recordFor, protos);
     return;
   }
   if (spec.crossBatchSupersession === "conflict_keeps_existing") {
@@ -170,20 +171,24 @@ function assertCorrectedOutcome(args: {
 async function verifyKindMultiBatch(kind: Kind): Promise<number> {
   const recordFor = recordCache();
   const spec = CONSERVATION_REGISTRY[kind];
+  const secondAltCents = spec.altAmountCents + Math.max(10, spec.altAmountCents - spec.defaultAmountCents);
   const obsA = makeObs(`mb-${kind}-a`, kind, SOURCE_A, PARTY_A, spec.defaultAmountCents);
   const obsB = makeObs(`mb-${kind}-b`, kind, SOURCE_B, PARTY_B, spec.altAmountCents);
   const obsACorrected = makeObs(`mb-${kind}-ac`, kind, SOURCE_A, PARTY_A, spec.altAmountCents, "corrected");
-  const protos = prototypes(kind, [obsA, obsB, obsACorrected], recordFor);
+  const obsACorrected2 = makeObs(`mb-${kind}-ac2`, kind, SOURCE_A, PARTY_A, secondAltCents, "corrected");
+  const protos = prototypes(kind, [obsA, obsB, obsACorrected, obsACorrected2], recordFor);
 
-  const [batchA, batchB, batchACorrected] = await Promise.all([
+  const [batchA, batchB, batchACorrected, batchACorrected2] = await Promise.all([
     ingestObservations([obsA]),
     ingestObservations([obsB]),
     ingestObservations([obsACorrected]),
+    ingestObservations([obsACorrected2]),
   ]);
 
   const fileA = new File([`batch-${kind}-a`], `${kind}-a.pdf`, { lastModified: 1_700_000_000_001 });
   const fileB = new File([`batch-${kind}-b`], `${kind}-b.pdf`, { lastModified: 1_700_000_000_002 });
   const fileACorrected = new File([`batch-${kind}-ac`], `${kind}-a-corrected.pdf`, { lastModified: 1_700_000_000_003 });
+  const fileACorrected2 = new File([`batch-${kind}-ac2`], `${kind}-a-corrected-2.pdf`, { lastModified: 1_700_000_000_004 });
 
   const draftBase = {
     taxInput: batchA.taxInput,
@@ -237,6 +242,30 @@ async function verifyKindMultiBatch(kind: Kind): Promise<number> {
     protos,
   });
 
+  const draftCorrected2 = mergeDraftBatch(
+    { ...draftCorrected, recordSources: draftCorrected.records },
+    {
+      taxInput: batchACorrected2.taxInput,
+      audit: batchACorrected2.audit,
+      fileKeys: [`${kind}-a-corrected-2.pdf:4`],
+      records: batchACorrected2.recordSources,
+      importWarnings: batchACorrected2.importWarnings,
+      totalCostUsd: batchACorrected2.totalCostUsd,
+    },
+  );
+  assertCorrectedOutcome({
+    label: `mergeDraftBatch:corrected2:${kind}`,
+    kind,
+    spec,
+    taxInput: draftCorrected2.taxInput,
+    importWarnings: draftCorrected2.importWarnings,
+    obsA,
+    obsACorrected: obsACorrected2,
+    supersedesObs: [obsACorrected, obsACorrected2],
+    recordFor,
+    protos,
+  });
+
   const uiEmpty = { taxInput: { taxYear: TAX_YEAR, state: "NC" as const }, audit: [], importWarnings: [], totalCostUsd: 0 };
   const uiBatchA = {
     taxInput: batchA.taxInput,
@@ -282,7 +311,28 @@ async function verifyKindMultiBatch(kind: Kind): Promise<number> {
     recordFor,
     protos,
   });
-  return 6;
+
+  const uiCorrected2 = mergeIngestBatch(uiCorrected, {
+    taxInput: batchACorrected2.taxInput,
+    audit: batchACorrected2.audit,
+    files: [fileACorrected2],
+    records: batchACorrected2.recordSources,
+    importWarnings: batchACorrected2.importWarnings,
+    totalCostUsd: batchACorrected2.totalCostUsd,
+  });
+  assertCorrectedOutcome({
+    label: `mergeIngestBatch:corrected2:${kind}`,
+    kind,
+    spec,
+    taxInput: uiCorrected2.taxInput,
+    importWarnings: uiCorrected2.importWarnings,
+    obsA,
+    obsACorrected: obsACorrected2,
+    supersedesObs: [obsACorrected, obsACorrected2],
+    recordFor,
+    protos,
+  });
+  return 8;
 }
 
 function runSequential<T>(items: readonly T[], run: (item: T) => Promise<number>): Promise<number> {
@@ -327,6 +377,7 @@ async function verifyStructuredKind(kind: "1099_int" | "1099_div" | "1099_b"): P
     party: PARTY_B,
     amountCents: spec.altAmountCents,
   };
+  const secondAltCents = spec.altAmountCents + Math.max(10, spec.altAmountCents - spec.defaultAmountCents);
   const obsACorrected: Observation = {
     obsId: `mcp-${kind}-ac`,
     sourceId: SOURCE_A,
@@ -336,9 +387,18 @@ async function verifyStructuredKind(kind: "1099_int" | "1099_div" | "1099_b"): P
     amountCents: spec.altAmountCents,
     lifecycle: "corrected",
   };
-  const protos = prototypes(kind, [obsA, obsB, obsACorrected], recordFor);
+  const obsACorrected2: Observation = {
+    obsId: `mcp-${kind}-ac2`,
+    sourceId: SOURCE_A,
+    kind,
+    channel: "structured",
+    party: PARTY_A,
+    amountCents: secondAltCents,
+    lifecycle: "corrected",
+  };
+  const protos = prototypes(kind, [obsA, obsB, obsACorrected, obsACorrected2], recordFor);
 
-  const [sinkA, sinkB, sinkPartialA, sinkPartialB, sinkReingest, correctedSink] = await Promise.all([
+  const [sinkA, sinkB, sinkPartialA, sinkPartialB, sinkReingest, correctedSink, correctedSink2] = await Promise.all([
     structuredSinkFor(obsA, `${kind}-a.txf`),
     structuredSinkFor(obsB, `${kind}-b.txf`),
     structuredSinkFor(obsB, `${kind}-b.txf`, {
@@ -354,6 +414,7 @@ async function verifyStructuredKind(kind: "1099_int" | "1099_div" | "1099_b"): P
     }),
     structuredSinkFor(obsA, `${kind}-a.txf`),
     structuredSinkFor(obsACorrected, `${kind}-ac.txf`),
+    structuredSinkFor(obsACorrected2, `${kind}-ac2.txf`),
   ]);
 
   const first = mergeStructuredIngest(
@@ -407,16 +468,29 @@ async function verifyStructuredKind(kind: "1099_int" | "1099_div" | "1099_b"): P
   }
   assertMergedConserved(`mcp:mergeStructuredIngest:reingest:${kind}`, kind, reingest.merged, [obsA], recordFor, protos);
 
-  const list =
-    kind === "1099_int"
-      ? correctedSink.structured1099Ints
-      : kind === "1099_div"
-        ? correctedSink.structured1099Divs
-        : correctedSink.capitalLots;
-  for (const item of list) Object.assign(item, { corrected: true });
+  const markCorrected = (sink: Awaited<ReturnType<typeof structuredSinkFor>>) => {
+    const list =
+      kind === "1099_int"
+        ? sink.structured1099Ints
+        : kind === "1099_div"
+          ? sink.structured1099Divs
+          : sink.capitalLots;
+    for (const item of list) Object.assign(item, { corrected: true });
+  };
+  markCorrected(correctedSink);
   const superseded = mergeStructuredIngest(first.merged, correctedSink, [], meta);
   assertMergedConserved(`mcp:mergeStructuredIngest:corrected:${kind}`, kind, superseded.merged, [obsACorrected], recordFor, protos);
-  return 4;
+  markCorrected(correctedSink2);
+  const superseded2 = mergeStructuredIngest(superseded.merged, correctedSink2, [], meta);
+  assertMergedConserved(
+    `mcp:mergeStructuredIngest:corrected2:${kind}`,
+    kind,
+    superseded2.merged,
+    [obsACorrected, obsACorrected2],
+    recordFor,
+    protos,
+  );
+  return 5;
 }
 
 function verifyMcpStructuredIngest(): Promise<number> {

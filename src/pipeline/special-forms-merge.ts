@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { type Form982Input, Form982InputSchema, type TaxReturnInputDraft, TaxReturnInputSchema } from "../tax/core/schemas.js";
 import { type AcceleratedDeathBenefitsInput, AcceleratedDeathBenefitsInputSchema } from "../tax/core/schemas-individual-breaks.js";
+import { demotePriorCorrectedLifecycles, type LifecycleDemotionEntry } from "./corrected-supersession.js";
 import type { MergeWarningEntry } from "./iso-merge.js";
 import {
   assemble1099Cs,
@@ -14,6 +15,7 @@ import {
   unionRecords,
 } from "./special-forms-assembly.js";
 import { type RecordLifecycles, reconcileStatementLifecycle } from "./statement-lifecycle.js";
+import { normalizeLifecycleParty } from "./statement-scope.js";
 
 type AcceleratedDeathBenefitsDraft = z.input<typeof AcceleratedDeathBenefitsInputSchema>;
 type Form982Draft = z.input<typeof Form982InputSchema>;
@@ -163,23 +165,29 @@ function preserveField<T, K extends keyof T>(cur: T | undefined, baseline: T | u
   return cur && baseline && cur[key] !== baseline[key] && rebuilt[key] === baseline[key] ? cur[key] : rebuilt[key];
 }
 
-function buildSpecialFormLifecycles<T extends SpecialFormLifecycleRecord>(existing: readonly T[], added: readonly T[]): RecordLifecycles {
+function buildSpecialFormLifecycles<T extends SpecialFormLifecycleRecord>(
+  existing: readonly T[],
+  added: readonly T[],
+  partyOf: (record: T) => string,
+): RecordLifecycles {
   const lifecycles: RecordLifecycles = new WeakMap();
-  const register = (records: readonly T[], batch: "existing" | "incoming") => {
-    records.forEach((record, index) => {
+  const register = (records: readonly T[], batch: "existing" | "incoming"): LifecycleDemotionEntry<T>[] =>
+    records.map((record, index) => {
       const recipient = record.recipientName?.trim().replace(/\s+/g, " ").toLowerCase() || null;
-      lifecycles.set(record, {
-        lifecycle: record.corrected ? "corrected" : "normal",
+      const meta = {
+        lifecycle: (record.corrected ? "corrected" : "normal") as "corrected" | "normal",
         account: record.accountLast4?.trim() || null,
         recipient,
         documentIndex: record.documentIndex ?? 0,
         pageIndex: record.pageIndex ?? 0,
         statementKey: `${batch}:${record.documentIndex ?? 0}:${record.pageIndex ?? 0}:${index}`,
-      });
+      };
+      lifecycles.set(record, meta);
+      return { data: record, meta };
     });
-  };
-  register(existing, "existing");
-  register(added, "incoming");
+  demotePriorCorrectedLifecycles(register(existing, "existing"), register(added, "incoming"), {
+    scopeOf: (record, meta) => ({ party: normalizeLifecycleParty(partyOf(record)), account: meta.account, recipient: meta.recipient }),
+  });
   return lifecycles;
 }
 
@@ -196,6 +204,7 @@ function mergeDraftSpecialForm<TValue, TRecord extends SpecialFormLifecycleRecor
   isPopulated: (value: TValue | undefined) => boolean;
   keyOf: (record: TRecord) => string;
   batchKeyOf: (record: TRecord) => string;
+  partyOf: (record: TRecord) => string;
   reconcile: (merged: readonly TRecord[], lifecycles: RecordLifecycles) => { kept: TRecord[]; warnings: readonly MergeWarningEntry[] };
   assemble: (records: readonly TRecord[]) => { value: TValue | undefined; warnings: MergeWarningEntry[] };
   combineValue: (seed: TValue | undefined, cur: TValue | undefined, baseline: TValue | undefined, rebuilt: TValue) => TValue;
@@ -232,7 +241,7 @@ function mergeDraftSpecialForm<TValue, TRecord extends SpecialFormLifecycleRecor
         ]
       : [];
   if (added === 0) return { value: cur, records: existingRecs, applied: false, conflict: false, added: 0, skipped, warnings };
-  const lifecycleResult = args.reconcile(merged, buildSpecialFormLifecycles(existingRecs, addedRecords));
+  const lifecycleResult = args.reconcile(merged, buildSpecialFormLifecycles(existingRecs, addedRecords, args.partyOf));
   for (const warning of lifecycleResult.warnings) warnings.push({ filename: warning.filename, message: warning.message });
   const reconciled = lifecycleResult.kept;
   const reconciledSet = new Set(reconciled);
@@ -285,6 +294,7 @@ export function mergeDraftAcceleratedDeathBenefits(
     isPopulated: isAcceleratedDeathBenefitsPopulated,
     keyOf: form1099LtcKey,
     batchKeyOf: dedupe1099LtcKey,
+    partyOf: (record) => record.payer,
     reconcile: (merged, lifecycles) => {
       const res = reconcileStatementLifecycle({ ...EMPTY_RECONCILE, form1099Ltcs: merged }, lifecycles);
       return { kept: res.form1099Ltcs, warnings: res.warnings };
@@ -325,6 +335,7 @@ export function mergeDraftForm982(
     isPopulated: isForm982Populated,
     keyOf: form1099CKey,
     batchKeyOf: dedupe1099CKey,
+    partyOf: (record) => record.creditor,
     reconcile: (merged, lifecycles) => {
       const res = reconcileStatementLifecycle({ ...EMPTY_RECONCILE, form1099Cs: merged }, lifecycles);
       return { kept: res.form1099Cs, warnings: res.warnings };

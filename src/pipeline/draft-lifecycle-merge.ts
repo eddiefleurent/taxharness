@@ -20,6 +20,7 @@ import {
 } from "../tax/core/schemas.js";
 import { Form1099QSchema } from "../tax/core/schemas-forms.js";
 import { ScheduleK1DetailSchema } from "../tax/core/schemas-k1.js";
+import { demotePriorCorrectedDraftEntries } from "./corrected-supersession.js";
 import { isTokenizedAccountId } from "./dedupe-lots.js";
 import { pairSameAmountCorrections } from "./draft-same-amount-match.js";
 import {
@@ -31,7 +32,7 @@ import {
 import { normalizeLifecycleParty } from "./statement-scope.js";
 import type { IngestPipelineResult, PdfSource } from "./types.js";
 
-type LifecycleDraftKind =
+export type LifecycleDraftKind =
   | "w2s"
   | "form1099Ints"
   | "form1099Divs"
@@ -281,9 +282,11 @@ export function reconcileCrossBatchKind<T>(args: {
   });
   const entries = parsedEntries.map((entry) => ({
     data: entry.data,
+    batch: entry.batch,
     signature: entry.signature,
     meta: lifecycleMetaFor(entry.data, kind, entry.batch, entry.batchIndex, sources?.[entry.index]),
   }));
+  demotePriorCorrectedDraftEntries(kind, entries);
   for (const entry of entries) lifecycles.set(entry.data, entry.meta);
   const paired =
     kind === "form1098s" || kind === "scheduleK1s" || kind === "form1095As"

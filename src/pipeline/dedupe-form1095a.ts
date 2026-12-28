@@ -5,7 +5,6 @@ import { deriveForm8962Coverage, type Form8962Coverage } from "./dedupe-form1095
 import { mergeRecordsWithUniqueIds } from "./dedupe-record-merge.js";
 import { isCorrectedDraftRecord, normalizePersistedAccountLast4, reconcileCrossBatchKind } from "./draft-lifecycle-merge.js";
 import type { RecordLifecycles } from "./statement-lifecycle.js";
-import { normalizeLifecycleParty, type ScopeKey, scopesStronglyMatch } from "./statement-scope.js";
 import type { IngestPipelineResult, Native1095A, PdfSource } from "./types.js";
 
 type Form1095ADraft = NonNullable<TaxReturnInputDraft["form1095As"]>[number];
@@ -50,15 +49,6 @@ export function hasRetainedForm1095As(
 
 function ownerHintFromLifecycle(raw: string | null | undefined): Form1095A["ownerHint"] {
   return raw === "primary" || raw === "spouse" || raw === "joint" ? raw : undefined;
-}
-
-function scopeOf1095A(record: Form1095ADraft): ScopeKey {
-  return {
-    party: normalizeLifecycleParty(record.marketplaceIdentifier?.trim() || "Marketplace"),
-    ...(record.ownerHint ? { ownerHint: record.ownerHint } : {}),
-    account: record.policyNumber?.trim() || record.accountLast4?.trim() || null,
-    recipient: record.recipientName?.trim().replace(/\s+/g, " ").toLowerCase() || null,
-  };
 }
 
 export function toPersistedForm1095As(records: readonly Native1095A[], lifecycles?: RecordLifecycles): Form1095A[] {
@@ -111,21 +101,6 @@ export function form1095ARecordKey(record: Form1095ADraft): string {
   ]);
 }
 
-function prepareCorrectedSupersession(records: readonly Form1095ADraft[], existingCount: number): Form1095ADraft[] {
-  const incomingCorrectedScopes = records
-    .slice(existingCount)
-    .filter((record) => isCorrectedDraftRecord(record))
-    .map(scopeOf1095A);
-  if (incomingCorrectedScopes.length === 0) return [...records];
-  return records.map((record, index) => {
-    if (index >= existingCount || !isCorrectedDraftRecord(record)) return record;
-    const priorScope = scopeOf1095A(record);
-    if (!incomingCorrectedScopes.some((incomingScope) => scopesStronglyMatch(priorScope, incomingScope))) return record;
-    const { corrected: _priorCorrected, ...supersedeable } = record;
-    return supersedeable;
-  });
-}
-
 export function reconcilePatchedForm1095As(base: readonly Form1095A[], patched: readonly Form1095A[]): Form1095A[] {
   if (patched.length <= 1 || !patched.some((record) => isCorrectedDraftRecord(record))) return [...patched];
   const baseById = new Map(base.map((record) => [record.id, form1095ARecordKey(record)] as const));
@@ -137,8 +112,7 @@ export function reconcilePatchedForm1095As(base: readonly Form1095A[], patched: 
   }
   const ordered = touched.length > 0 ? [...unchanged, ...touched] : [...patched];
   const existingCount = touched.length > 0 ? unchanged.length : 0;
-  const prepared = prepareCorrectedSupersession(ordered, existingCount);
-  const reconciled = reconcileCrossBatchKind({ kind: "form1095As", existingCount, merged: prepared });
+  const reconciled = reconcileCrossBatchKind({ kind: "form1095As", existingCount, merged: ordered });
   const keptIds = new Set(reconciled.records.map((record) => record.id));
   return patched.filter((record) => keptIds.has(record.id));
 }
@@ -233,11 +207,10 @@ export function mergeDraftForm1095AsAndForm8962(args: {
     incomingSources,
     remap,
   });
-  const preparedRecords = prepareCorrectedSupersession(merged.records, existing.length);
   const reconciled = reconcileCrossBatchKind({
     kind: "form1095As",
     existingCount: existing.length,
-    merged: preparedRecords,
+    merged: merged.records,
     sources: merged.sources,
     keptIncoming: merged.keptIncoming,
   });
