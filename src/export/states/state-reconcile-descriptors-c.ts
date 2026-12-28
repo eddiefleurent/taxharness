@@ -229,23 +229,40 @@ export const STATE_RECONCILE_DESCRIPTORS_C = {
       },
     ],
   }),
-  la_it540b: std({
-    agi: LA_IT540B_FIELDS.federalAgi,
-    taxable: LA_IT540B_FIELDS.taxableIncome,
-    tax: LA_IT540B_FIELDS.totalTax,
-    withholdingWithLocal: LA_IT540B_FIELDS.withholding,
-    estimated: LA_IT540B_FIELDS.estimatedPayments,
-    refund: LA_IT540B_FIELDS.refund,
-    owed: LA_IT540B_FIELDS.balanceDue,
-    extra: [
-      { field: LA_IT540B_FIELDS.laAgi, expectedCents: (_i, s, r, res) => laIt540bSourceAndDeduction(s, r, res).laSource },
+  la_it540b: {
+    ...std({
+      agi: LA_IT540B_FIELDS.federalAgi,
+      taxable: LA_IT540B_FIELDS.taxableIncome,
+      tax: LA_IT540B_FIELDS.totalTax,
+      withholdingWithLocal: LA_IT540B_FIELDS.withholding,
+      estimated: LA_IT540B_FIELDS.estimatedPayments,
+      refund: LA_IT540B_FIELDS.refund,
+      owed: LA_IT540B_FIELDS.balanceDue,
+      extra: [
+        { field: LA_IT540B_FIELDS.laAgi, expectedCents: (_i, s, r, res) => laIt540bSourceAndDeduction(s, r, res).laSource },
+        {
+          field: LA_IT540B_FIELDS.standardDeduction,
+          expectedCents: (_i, s, r, res) => laIt540bSourceAndDeduction(s, r, res).standardDeduction,
+        },
+        { field: LA_IT540B_FIELDS.excessItemized, expectedCents: (_i, s, r, res) => laIt540bSourceAndDeduction(s, r, res).excessItemized },
+        {
+          field: LA_IT540B_FIELDS.allowableDeductions,
+          expectedCents: (_i, s, r, res) => laIt540bSourceAndDeduction(s, r, res).allowableDeductions,
+        },
+      ],
+      checkboxes: STATE_CHECKBOX_CHECKS.la_it540b,
+    }),
+    arithmetic: [
       {
-        field: LA_IT540B_FIELDS.standardDeduction,
-        expectedCents: (_i, s, r, res) => laIt540bSourceAndDeduction(s, r, res).standardDeduction,
+        label: "la_it540b_net_income",
+        add: [LA_IT540B_FIELDS.laAgi],
+        subtract: [LA_IT540B_FIELDS.standardDeduction, LA_IT540B_FIELDS.allowableDeductions],
+        equals: LA_IT540B_FIELDS.taxableIncome,
+        clampMinZero: true,
+        toleranceCents: 100,
       },
     ],
-    checkboxes: STATE_CHECKBOX_CHECKS.la_it540b,
-  }),
+  },
   ok_511nr: std({
     agi: OK_511NR_FIELDS.federalAgiB1,
     tax: OK_511NR_FIELDS.balance23,

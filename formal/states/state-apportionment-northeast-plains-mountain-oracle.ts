@@ -221,7 +221,7 @@ function expectedProratedDeOrLa(params: {
   const stdDed = LA_SINGLE_DED[taxYear] * mult;
   const excessItemized = taxYear <= 2024 ? bigLine(Math.max(0, params.excessItemizedCents ?? 0), mode) : 0;
   const proratedStdDed = bigRational(stdDed, ratio.num, ratio.den, mode);
-  const proratedTotalDed = bigRational(stdDed + excessItemized, ratio.num, ratio.den, mode);
+  const proratedTotalDed = proratedStdDed + bigRational(excessItemized, ratio.num, ratio.den, mode);
   const taxableRaw = Math.max(0, income - proratedTotalDed);
   const taxable = bigLine(taxableRaw, mode);
   if (taxYear <= 2024) {

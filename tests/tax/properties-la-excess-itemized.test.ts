@@ -152,13 +152,21 @@ describe("Louisiana Form IT-540 Line 10B excess federal itemized deductions", ()
         const excess = Math.max(0, mortgageInterestCents - fedStd);
         const laStd = LA_STD_CENTS[filingStatus];
         const laSource = roundHalfUp(BigInt(wagesCents) * BigInt(ratioPct), 100n);
-        const proratedTotalDed = roundHalfUp(BigInt(laStd + excess) * BigInt(ratioPct), 100n);
         const proratedStdDed = roundHalfUp(BigInt(laStd) * BigInt(ratioPct), 100n);
-        const expectedTaxable = Math.max(0, laSource - proratedTotalDed);
+        const proratedExcess = roundHalfUp(BigInt(excess) * BigInt(ratioPct), 100n);
+        const expectedTaxable = Math.max(0, laSource - proratedStdDed - proratedExcess);
         const expectedTax = oracleLaPreRepealTax(expectedTaxable, proratedStdDed, filingStatus);
 
         expect(row?.taxableIncomeCents).toBe(expectedTaxable);
         expect(row?.totalTaxCents).toBe(expectedTax);
+        expect(row?.lines.find((line) => line.line === "3")?.amountCents).toBe(proratedStdDed);
+        if (excess > 0) {
+          expect(row?.lines.find((line) => line.line === "10D")?.amountCents).toBe(excess);
+          expect(row?.lines.find((line) => line.line === "10E")?.amountCents).toBe(proratedExcess);
+        } else {
+          expect(row?.lines.find((line) => line.line === "10D")).toBeUndefined();
+          expect(row?.lines.find((line) => line.line === "10E")).toBeUndefined();
+        }
       },
     });
   });

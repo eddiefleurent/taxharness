@@ -54,6 +54,8 @@ export const LA_IT540B_FIELDS = {
   ratioWhole: "LAAGI_FEDAGI",
   ratioDecimal: "LAAGI_FEDAGI DECIMAL",
   standardDeduction: "LASTDED",
+  excessItemized: "EXCESS",
+  allowableDeductions: "ALWDED",
   taxableIncome: "LANETINC",
   tax: "LATAX",
   liabilityAfterP1: "TLNRP1CRS",
@@ -228,7 +230,7 @@ export function mapLaIt540BFields(
   const statusCode = qss ? "5" : joint ? "2" : input.filingStatus === "mfs" ? "3" : input.filingStatus === "hoh" ? "4" : "1";
   const isPartYear = residency?.residency === "part_year";
   const ratio = resolvePynrSourceIncomeRatio(s, r, residency);
-  const { laSource, standardDeduction } = laIt540bSourceAndDeduction(s, r, residency);
+  const { laSource, standardDeduction, excessItemized, allowableDeductions } = laIt540bSourceAndDeduction(s, r, residency);
   const pctScaled = Math.floor(ratio * 10000);
   const ratioWhole = String(Math.floor(pctScaled / 100));
   const ratioDecimal = String(pctScaled % 100).padStart(2, "0");
@@ -243,6 +245,8 @@ export function mapLaIt540BFields(
       [F.ratioWhole]: ratioWhole,
       [F.ratioDecimal]: ratioDecimal,
       [F.standardDeduction]: w(standardDeduction),
+      [F.excessItemized]: w(excessItemized),
+      [F.allowableDeductions]: w(allowableDeductions),
       [F.taxableIncome]: w(s.taxableIncomeCents),
       [F.tax]: w(s.totalTaxCents),
       [F.liabilityAfterP1]: w(s.totalTaxCents),

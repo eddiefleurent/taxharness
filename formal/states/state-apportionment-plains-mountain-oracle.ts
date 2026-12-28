@@ -725,7 +725,7 @@ function oraclePlainsMountain(params: {
       ? Math.max(0, bigLine(sourceCents, mode))
       : bigRational(baseline.worldwideCents, rNum, rDen, mode);
     const proratedStdDed = bigRational(stdDed, rNum, rDen, mode);
-    const proratedTotalDed = bigRational(stdDed + laExcessItemized, rNum, rDen, mode);
+    const proratedTotalDed = proratedStdDed + bigRational(laExcessItemized, rNum, rDen, mode);
     const taxableRaw = Math.max(0, income - proratedTotalDed);
     const taxable = bigLine(taxableRaw, mode);
     let totalTax: number;
