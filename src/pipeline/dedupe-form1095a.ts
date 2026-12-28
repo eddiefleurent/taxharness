@@ -161,18 +161,25 @@ export function mergeDraftForm1095AsAndForm8962(args: {
   const warnings: IngestPipelineResult["importWarnings"] = [];
   const warn = (message: string) => warnings.push({ filename: "Form 1095-A", message });
   const incomingList = incomingForm1095As ?? [];
+  const finish = (
+    form1095As: TaxReturnInputDraft["form1095As"],
+    form8962: Form8962DraftInput | undefined,
+    sources: Partial<Record<number, PdfSource>> | undefined,
+    added: number,
+    skipped: number,
+    changed: boolean,
+  ): Form1095ADraftMergeResult => ({ form1095As, form8962, sources, added, skipped, changed, warnings });
 
   if (incomingList.length === 0) {
     const form8962 = mergeForm8962(baseForm8962, incomingForm8962, warn, distinctFiles);
-    return {
-      form1095As: baseForm1095As !== undefined ? [...baseForm1095As] : undefined,
+    return finish(
+      baseForm1095As !== undefined ? [...baseForm1095As] : undefined,
       form8962,
-      sources: existingSources,
-      added: 0,
-      skipped: 0,
-      changed: form8962 !== baseForm8962,
-      warnings,
-    };
+      existingSources,
+      0,
+      0,
+      form8962 !== baseForm8962,
+    );
   }
 
   const basePopulated = isForm8962CoveragePopulated(baseForm8962);
@@ -181,7 +188,7 @@ export function mergeDraftForm1095AsAndForm8962(args: {
   if (basePopulated && existing.length === 0) {
     if (incomingList.some((record) => isCorrectedDraftRecord(record))) {
       warn(LEGACY_CORRECTED_1095A_WARNING);
-      return { form1095As: undefined, form8962: baseForm8962, sources: existingSources, added: 0, skipped: 0, changed: false, warnings };
+      return finish(undefined, baseForm8962, existingSources, 0, 0, false);
     }
     const fallbackIncoming =
       incomingForm8962 ??
@@ -190,15 +197,7 @@ export function mergeDraftForm1095AsAndForm8962(args: {
         return cov ? applyDerivedCoverageToForm8962(undefined, undefined, cov) : undefined;
       })();
     const form8962 = mergeForm8962(baseForm8962, fallbackIncoming, warn, distinctFiles);
-    return {
-      form1095As: undefined,
-      form8962,
-      sources: existingSources,
-      added: 0,
-      skipped: 0,
-      changed: form8962 !== baseForm8962,
-      warnings,
-    };
+    return finish(undefined, form8962, existingSources, 0, 0, form8962 !== baseForm8962);
   }
 
   const merged = mergeRecordsWithUniqueIds(existing, incomingList, form1095ARecordKey, {
@@ -215,30 +214,20 @@ export function mergeDraftForm1095AsAndForm8962(args: {
     keptIncoming: merged.keptIncoming,
   });
   warnings.push(...reconciled.warnings);
-  const recordsChanged = reconciled.added > 0 || reconciled.supersededExisting.length > 0;
-  if (!recordsChanged) {
-    return {
-      form1095As: baseForm1095As !== undefined ? [...baseForm1095As] : undefined,
-      form8962: baseForm8962,
-      sources: reconciled.sources,
-      added: 0,
-      skipped: merged.skipped,
-      changed: false,
-      warnings,
-    };
+  if (reconciled.added === 0 && reconciled.supersededExisting.length === 0) {
+    return finish(
+      baseForm1095As !== undefined ? [...baseForm1095As] : undefined,
+      baseForm8962,
+      reconciled.sources,
+      0,
+      merged.skipped,
+      false,
+    );
   }
   const emitCoverageWarnings = existing.length > 0 || reconciled.supersededIncoming.length > 0 || incomingForm8962 === undefined;
   const coverage = deriveForm8962Coverage(reconciled.records, emitCoverageWarnings ? warn : () => undefined, {
     crossBatch: existing.length > 0,
   });
   const form8962 = coverage ? applyDerivedCoverageToForm8962(baseForm8962, incomingForm8962, coverage) : baseForm8962;
-  return {
-    form1095As: reconciled.records,
-    form8962,
-    sources: reconciled.sources,
-    added: reconciled.added,
-    skipped: merged.skipped,
-    changed: true,
-    warnings,
-  };
+  return finish(reconciled.records, form8962, reconciled.sources, reconciled.added, merged.skipped, true);
 }

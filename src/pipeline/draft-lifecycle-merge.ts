@@ -20,7 +20,7 @@ import {
 } from "../tax/core/schemas.js";
 import { Form1099QSchema } from "../tax/core/schemas-forms.js";
 import { ScheduleK1DetailSchema } from "../tax/core/schemas-k1.js";
-import { demotePriorCorrectedDraftEntries } from "./corrected-supersession.js";
+import { demotePriorCorrectedLifecycles } from "./corrected-supersession.js";
 import { isTokenizedAccountId } from "./dedupe-lots.js";
 import { pairSameAmountCorrections } from "./draft-same-amount-match.js";
 import {
@@ -32,7 +32,7 @@ import {
 import { normalizeLifecycleParty } from "./statement-scope.js";
 import type { IngestPipelineResult, PdfSource } from "./types.js";
 
-export type LifecycleDraftKind =
+type LifecycleDraftKind =
   | "w2s"
   | "form1099Ints"
   | "form1099Divs"
@@ -74,27 +74,6 @@ function dedupSignature(record: object): string {
       .sort(([left], [right]) => left.localeCompare(right)),
   );
 }
-
-const KIND_SCHEMAS: Record<LifecycleDraftKind, z.ZodType> = {
-  w2s: W2Schema,
-  form1099Ints: Form1099IntSchema,
-  form1099Divs: Form1099DivSchema,
-  form1099Rs: Form1099RSchema,
-  form1099Necs: Form1099NecSchema,
-  form1099Miscs: Form1099MiscSchema,
-  capitalLots: CapitalLotSchema,
-  form1099Gs: Form1099GSchema,
-  form1099Ks: Form1099KSchema,
-  formW2Gs: FormW2GSchema,
-  form1098Es: Form1098ESchema,
-  form1098s: Form1098Schema,
-  form1095As: Form1095ASchema,
-  form1099Qs: Form1099QSchema,
-  form1099SAs: Form1099SaSchema,
-  ssa1099s: FormSSA1099Schema,
-  scheduleK1s: ScheduleK1DetailSchema,
-  isoExercises: Form3921ExerciseSchema,
-};
 
 function strProp(record: object, key: string): string | undefined {
   if (!isRecord(record) || !(key in record)) return undefined;
@@ -190,44 +169,39 @@ function isKindArray<T extends object>(records: readonly object[], schema: z.Zod
   return records.every((record) => schema.safeParse(record).success);
 }
 
-function makeKindRunner<T extends object>(
-  schema: z.ZodType<T>,
-  patchOf: (records: readonly T[]) => Partial<Parameters<typeof reconcileStatementLifecycle>[0]>,
-  select: (result: LifecycleReconcileResult) => readonly object[] | undefined,
-): (parsedRecords: readonly object[], lifecycles: RecordLifecycles) => KindReconcileOutput {
-  return (parsedRecords, lifecycles) => {
-    if (!isKindArray(parsedRecords, schema)) return { kept: parsedRecords, warnings: [] };
-    const result = reconcileStatementLifecycle({ ...EMPTY_RECONCILE, ...patchOf(parsedRecords) }, lifecycles);
-    return { kept: select(result) ?? [], warnings: result.warnings };
+function kindSpec<T extends object>(schema: z.ZodType<T>, key: keyof Omit<LifecycleReconcileResult, "supersededCount" | "warnings">) {
+  return {
+    schema,
+    run: (parsedRecords: readonly object[], lifecycles: RecordLifecycles): KindReconcileOutput => {
+      if (!isKindArray(parsedRecords, schema)) return { kept: parsedRecords, warnings: [] };
+      const result = reconcileStatementLifecycle({ ...EMPTY_RECONCILE, [key]: parsedRecords }, lifecycles);
+      return { kept: result[key] ?? [], warnings: result.warnings };
+    },
   };
 }
 
-const fieldRunner = <T extends object>(schema: z.ZodType<T>, key: keyof Omit<LifecycleReconcileResult, "supersededCount" | "warnings">) =>
-  makeKindRunner(
-    schema,
-    (rows) => ({ [key]: rows }),
-    (result) => result[key],
-  );
-
-const RECONCILERS: Record<LifecycleDraftKind, (parsedRecords: readonly object[], lifecycles: RecordLifecycles) => KindReconcileOutput> = {
-  w2s: fieldRunner(W2Schema, "w2s"),
-  form1099Ints: fieldRunner(Form1099IntSchema, "form1099Ints"),
-  form1099Divs: fieldRunner(Form1099DivSchema, "form1099Divs"),
-  form1099Rs: fieldRunner(Form1099RSchema, "form1099Rs"),
-  form1099Necs: fieldRunner(Form1099NecSchema, "form1099Necs"),
-  form1099Miscs: fieldRunner(Form1099MiscSchema, "form1099Miscs"),
-  capitalLots: fieldRunner(CapitalLotSchema, "capitalLots"),
-  form1099Gs: fieldRunner(Form1099GSchema, "form1099Gs"),
-  form1099Ks: fieldRunner(Form1099KSchema, "form1099Ks"),
-  formW2Gs: fieldRunner(FormW2GSchema, "formW2Gs"),
-  form1098Es: fieldRunner(Form1098ESchema, "form1098Es"),
-  form1098s: fieldRunner(Form1098Schema, "form1098s"),
-  form1095As: fieldRunner(Form1095ASchema, "form1095As"),
-  form1099Qs: fieldRunner(Form1099QSchema, "form1099Qs"),
-  form1099SAs: fieldRunner(Form1099SaSchema, "form1099SAs"),
-  ssa1099s: fieldRunner(FormSSA1099Schema, "ssa1099s"),
-  scheduleK1s: fieldRunner(ScheduleK1DetailSchema, "scheduleK1Details"),
-  isoExercises: fieldRunner(Form3921ExerciseSchema, "form3921s"),
+const KIND_SPECS: Record<
+  LifecycleDraftKind,
+  { schema: z.ZodType; run: (parsedRecords: readonly object[], lifecycles: RecordLifecycles) => KindReconcileOutput }
+> = {
+  w2s: kindSpec(W2Schema, "w2s"),
+  form1099Ints: kindSpec(Form1099IntSchema, "form1099Ints"),
+  form1099Divs: kindSpec(Form1099DivSchema, "form1099Divs"),
+  form1099Rs: kindSpec(Form1099RSchema, "form1099Rs"),
+  form1099Necs: kindSpec(Form1099NecSchema, "form1099Necs"),
+  form1099Miscs: kindSpec(Form1099MiscSchema, "form1099Miscs"),
+  capitalLots: kindSpec(CapitalLotSchema, "capitalLots"),
+  form1099Gs: kindSpec(Form1099GSchema, "form1099Gs"),
+  form1099Ks: kindSpec(Form1099KSchema, "form1099Ks"),
+  formW2Gs: kindSpec(FormW2GSchema, "formW2Gs"),
+  form1098Es: kindSpec(Form1098ESchema, "form1098Es"),
+  form1098s: kindSpec(Form1098Schema, "form1098s"),
+  form1095As: kindSpec(Form1095ASchema, "form1095As"),
+  form1099Qs: kindSpec(Form1099QSchema, "form1099Qs"),
+  form1099SAs: kindSpec(Form1099SaSchema, "form1099SAs"),
+  ssa1099s: kindSpec(FormSSA1099Schema, "ssa1099s"),
+  scheduleK1s: kindSpec(ScheduleK1DetailSchema, "scheduleK1Details"),
+  isoExercises: kindSpec(Form3921ExerciseSchema, "form3921s"),
 };
 
 export function reconcileCrossBatchKind<T>(args: {
@@ -239,35 +213,23 @@ export function reconcileCrossBatchKind<T>(args: {
 }): CrossBatchReconcileResult<T> {
   const { kind, existingCount, merged, sources, keptIncoming = [] } = args;
   const addedCount = merged.length - existingCount;
-  if (addedCount <= 0) {
+  if (addedCount <= 0 || !merged.some(isCorrectedDraftRecord)) {
     return {
       records: [...merged],
       sources,
-      added: 0,
+      added: Math.max(0, addedCount),
       keptIncoming: [...keptIncoming],
       supersededExisting: [],
       supersededIncoming: [],
       warnings: [],
     };
   }
-  const hasCorrected = merged.some((record) => isCorrectedDraftRecord(record));
-  if (!hasCorrected) {
-    return {
-      records: [...merged],
-      sources,
-      added: addedCount,
-      keptIncoming: [...keptIncoming],
-      supersededExisting: [],
-      supersededIncoming: [],
-      warnings: [],
-    };
-  }
-  const schema = KIND_SCHEMAS[kind];
+  const { schema, run } = KIND_SPECS[kind];
   const lifecycles: RecordLifecycles = new WeakMap();
   const parsedList: object[] = [];
   const parsedToIndex = new Map<object, number>();
   const unparsedIndices = new Set<number>();
-  const parsedEntries: Array<{ data: object; index: number; batch: "existing" | "incoming"; batchIndex: number; signature: string }> = [];
+  const entries: Array<{ data: object; batch: "existing" | "incoming"; signature: string; meta: RecordLifecycleMeta }> = [];
   merged.forEach((record, index) => {
     const parsed = schema.safeParse(record);
     if (!parsed.success || typeof parsed.data !== "object" || parsed.data === null) {
@@ -275,28 +237,29 @@ export function reconcileCrossBatchKind<T>(args: {
       return;
     }
     const batch = index < existingCount ? "existing" : "incoming";
-    const batchIndex = batch === "existing" ? index : index - existingCount;
+    const meta = lifecycleMetaFor(parsed.data, kind, batch, batch === "existing" ? index : index - existingCount, sources?.[index]);
     parsedList.push(parsed.data);
     parsedToIndex.set(parsed.data, index);
-    parsedEntries.push({ data: parsed.data, index, batch, batchIndex, signature: dedupSignature(parsed.data) });
+    lifecycles.set(parsed.data, meta);
+    entries.push({ data: parsed.data, batch, signature: dedupSignature(parsed.data), meta });
   });
-  const entries = parsedEntries.map((entry) => ({
-    data: entry.data,
-    batch: entry.batch,
-    signature: entry.signature,
-    meta: lifecycleMetaFor(entry.data, kind, entry.batch, entry.batchIndex, sources?.[entry.index]),
-  }));
-  demotePriorCorrectedDraftEntries(kind, entries);
-  for (const entry of entries) lifecycles.set(entry.data, entry.meta);
+  demotePriorCorrectedLifecycles(
+    entries.filter((entry) => entry.batch === "existing"),
+    entries.filter((entry) => entry.batch === "incoming"),
+    kind === "ssa1099s" ? "SSA" : kind === "form1095As" ? "Marketplace" : "",
+    kind === "isoExercises"
+      ? (record) => ({ dateGranted: strProp(record, "dateGranted"), dateExercised: strProp(record, "dateExercised") })
+      : undefined,
+  );
   const paired =
     kind === "form1098s" || kind === "scheduleK1s" || kind === "form1095As"
       ? new Set<object>()
       : pairSameAmountCorrections(entries, kind === "ssa1099s" ? "SSA" : "");
-  const pairedResult = RECONCILERS[kind](
+  const pairedResult = run(
     parsedList.filter((record) => paired.has(record)),
     lifecycles,
   );
-  const openResult = RECONCILERS[kind](
+  const openResult = run(
     parsedList.filter((record) => !paired.has(record)),
     lifecycles,
   );
