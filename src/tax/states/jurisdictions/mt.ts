@@ -12,10 +12,13 @@ import {
   federalStandardDeductionCents,
   federalTreasuryIncomeCents,
   isJointSpouseReturn,
+  itemizableScheduleA,
   MILLIONTHS,
   type ProgressiveBracket,
   positiveNetLongTermGainCents,
+  resolveStateDeduction,
   seniorCount,
+  stateItemizedDeductionCents,
   stateLines,
 } from "../brackets.js";
 import { mtElderlyHomeownerRenterWarnings } from "../credit-advisory-warnings.js";
@@ -183,17 +186,25 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
   })();
   const joint = input.filingStatus === "mfj";
   const deductionLines: StateReturnLine[] = [];
-  let standardDeductionCents = 0;
+  let deductionCents = 0;
   let exemptionCents = 0;
   if (params.standardDeduction) {
     const ded = joint || input.filingStatus === "hoh" ? params.standardDeduction.joint : params.standardDeduction.single;
-    standardDeductionCents = Math.min(ded.maximumCents, Math.max(ded.minimumCents, math.applyRationalRate(baseCents, 20n, 100n)));
+    const standardDeductionCents = Math.min(ded.maximumCents, Math.max(ded.minimumCents, math.applyRationalRate(baseCents, 20n, 100n)));
+    const scheduleACents = itemizableScheduleA(input, federal) ? stateItemizedDeductionCents(input, baseCents, { federal, math }) : 0;
+    const federalTaxCapCents = isJointSpouseReturn(input) ? d(10_000) : d(5_000);
+    const federalTaxDeductionCents = Math.min(federalTaxCapCents, Math.max(0, federal.federalIncomeTaxAfterCreditsCents));
+    const itemizedDeductionCents = sumSafeCents([scheduleACents, federalTaxDeductionCents]);
+    const resolved = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);
+    deductionCents = resolved.deductionCents;
     const exemptions = exemptionCount(input);
     exemptionCents = exemptions * (params.exemptionCents ?? 0);
     deductionLines.push({
       line: "SD",
-      label: `Montana standard deduction (${FILING_STATUS_LABELS[input.filingStatus]})`,
-      amountCents: standardDeductionCents,
+      label: resolved.usedItemized
+        ? `Montana itemized deductions (${FILING_STATUS_LABELS[input.filingStatus]})`
+        : `Montana standard deduction (${FILING_STATUS_LABELS[input.filingStatus]})`,
+      amountCents: deductionCents,
     });
     deductionLines.push({ line: "EX", label: `Montana personal exemptions (${exemptions})`, amountCents: exemptionCents });
   }
@@ -203,7 +214,7 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
   }
   const taxableIncomeCents = Math.max(
     0,
-    sumSafeCents([baseCents, -standardDeductionCents, -exemptionCents, -seniorExemptionCents, -pensionExemptionCents]),
+    sumSafeCents([baseCents, -deductionCents, -exemptionCents, -seniorExemptionCents, -pensionExemptionCents]),
   );
   const brackets = params.brackets[input.filingStatus];
   const netLtcgCents = positiveNetLongTermGainCents(federal);
