@@ -43,8 +43,100 @@ const MOBILE_LAYOUT_EXPR = `(() => {
   });
 })()`;
 
+const RectSchema = z.object({
+  left: z.number(),
+  right: z.number(),
+  top: z.number(),
+  bottom: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+
+const DrawerLayoutSchema = z.object({
+  docScrollWidth: z.number(),
+  docClientWidth: z.number(),
+  viewportWidth: z.number(),
+  viewportHeight: z.number(),
+  dialogScrollWidth: z.number(),
+  dialogClientWidth: z.number(),
+  dialogRect: RectSchema,
+  closeRect: RectSchema.nullable(),
+});
+
+const DRAWER_LAYOUT_EXPR = `(() => {
+  const dialog = document.querySelector('.dialog');
+  if (!dialog) return "";
+  const closeButton = [...dialog.querySelectorAll('.hub-drawer-header button')].find(
+    (btn) => (btn.textContent || "").trim() === "Close",
+  );
+  const toRect = (el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+  };
+  return JSON.stringify({
+    docScrollWidth: document.documentElement.scrollWidth,
+    docClientWidth: document.documentElement.clientWidth,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    dialogScrollWidth: dialog.scrollWidth,
+    dialogClientWidth: dialog.clientWidth,
+    dialogRect: toRect(dialog),
+    closeRect: closeButton ? toRect(closeButton) : null,
+  });
+})()`;
+
 function measure(session: BrowserSession) {
   return MobileLayoutSchema.parse(JSON.parse(session.eval(MOBILE_LAYOUT_EXPR)));
+}
+
+function assertDrawerFitsViewport(session: BrowserSession, trigger: string, drawer: string, label: string, tabBeforeOpen?: string): void {
+  if (tabBeforeOpen) {
+    session.clickButton(tabBeforeOpen);
+    session.eval("window.scrollTo(0, 0); 'top'");
+  }
+  session.click(trigger);
+  session.waitFn(`!!document.querySelector(${JSON.stringify(drawer)})`);
+  const raw = session.eval(DRAWER_LAYOUT_EXPR);
+  if (!raw) throw new Error(`FAIL: ${label} did not mount a .dialog container`);
+  const layout = DrawerLayoutSchema.parse(JSON.parse(raw));
+  if (layout.docScrollWidth > layout.docClientWidth) {
+    throw new Error(`FAIL: ${label} causes document horizontal overflow (${layout.docScrollWidth} > ${layout.docClientWidth})`);
+  }
+  if (layout.dialogScrollWidth > layout.dialogClientWidth) {
+    throw new Error(`FAIL: ${label} overflows .dialog horizontally (${layout.dialogScrollWidth} > ${layout.dialogClientWidth})`);
+  }
+  if (!layout.closeRect || layout.closeRect.width <= 0 || layout.closeRect.height <= 0) {
+    throw new Error(`FAIL: ${label} Close button is missing or has zero size`);
+  }
+  const { closeRect, dialogRect, viewportWidth, viewportHeight } = layout;
+  const insideDialog =
+    closeRect.left >= dialogRect.left - 1 &&
+    closeRect.right <= dialogRect.right + 1 &&
+    closeRect.top >= dialogRect.top - 1 &&
+    closeRect.bottom <= dialogRect.bottom + 1;
+  if (!insideDialog) {
+    throw new Error(`FAIL: ${label} Close button escapes .dialog bounds (${JSON.stringify(closeRect)} vs ${JSON.stringify(dialogRect)})`);
+  }
+  const insideViewport =
+    closeRect.left >= -1 && closeRect.right <= viewportWidth + 1 && closeRect.top >= -1 && closeRect.bottom <= viewportHeight + 1;
+  if (!insideViewport) {
+    throw new Error(
+      `FAIL: ${label} Close button is clipped outside viewport ${viewportWidth}x${viewportHeight} (${JSON.stringify(closeRect)})`,
+    );
+  }
+  session.click(`${drawer} .hub-drawer-header button`);
+  session.waitFn(`!document.querySelector(${JSON.stringify(drawer)})`);
+}
+
+function assertDrawersAtViewport(session: BrowserSession, width: string, height: string): void {
+  assertDrawerFitsViewport(session, '[data-testid="hub-drawer-open"]', '[data-testid="hub-drawer"]', `HubDrawer at ${width}x${height}`);
+  assertDrawerFitsViewport(
+    session,
+    '[data-testid="workpaper-open"]',
+    '[data-testid="workpaper-modal"]',
+    `WorkpaperModal at ${width}x${height}`,
+    "1. Documents",
+  );
 }
 
 export function runMobileViewportFlow(session: BrowserSession, baseUrl: string): void {
@@ -70,7 +162,9 @@ export function runMobileViewportFlow(session: BrowserSession, baseUrl: string):
           throw new Error(`FAIL: ${label} shows the full-width blocked PDF button instead of the compact status pill`);
         }
       }
+      assertDrawersAtViewport(session, width, height);
     }
+    session.clickButton("3. Results & Checks");
     session.click('[data-testid="export-blocked-pill"] > summary');
     session.waitFn(`document.querySelector('[data-testid="export-blocked-pill"]')?.open === true`);
     assertAxeWcag21Aa(session, ['[aria-label="Return setup and export"]', ".workspace-status-strip"], "narrow return bar and status strip");
@@ -79,8 +173,11 @@ export function runMobileViewportFlow(session: BrowserSession, baseUrl: string):
     if (!desktop.blockedButtonVisible || desktop.pillVisible) {
       throw new Error("FAIL: desktop lost the blocked filing PDF button or shows the mobile status pill");
     }
+    assertDrawersAtViewport(session, "1280", "900");
   } finally {
     session.run(["set", "viewport", "1280", "900"]);
   }
-  console.log("    Narrow workbench kept tabs above the fold, 16px fields, the compact PDF status pill and zero horizontal overflow.");
+  console.log(
+    "    Narrow workbench kept tabs above the fold, 16px fields, the compact PDF status pill, drawer bounds and zero horizontal overflow.",
+  );
 }

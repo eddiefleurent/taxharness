@@ -64,6 +64,7 @@ export function Dialog({
   role = "dialog",
   initialFocusRef,
   dismissible = true,
+  variant = "modal",
   overlayClassName,
   children,
 }: {
@@ -74,6 +75,7 @@ export function Dialog({
   role?: "dialog" | "alertdialog";
   initialFocusRef?: RefObject<HTMLElement | null>;
   dismissible?: boolean;
+  variant?: "modal" | "drawer";
   overlayClassName?: string;
   children?: ReactNode;
 }) {
@@ -133,16 +135,18 @@ export function Dialog({
   }, [open, onClose, dismissible]);
 
   if (!open) return null;
+  const overlayClass = `dialog-overlay${variant === "drawer" ? " dialog-overlay-drawer" : ""}${overlayClassName ? ` ${overlayClassName}` : ""}`;
+  const panelClass = variant === "drawer" ? "dialog dialog-drawer" : "dialog";
   return (
     <div
-      className={`dialog-overlay${overlayClassName ? ` ${overlayClassName}` : ""}`}
+      className={overlayClass}
       onMouseDown={(event) => {
         if (dismissible && event.target === event.currentTarget) onClose();
       }}
     >
       {role === "alertdialog" ? (
         <div
-          className="dialog"
+          className={panelClass}
           role="alertdialog"
           aria-modal="true"
           aria-labelledby={labelledBy}
@@ -154,7 +158,7 @@ export function Dialog({
         </div>
       ) : (
         <div
-          className="dialog"
+          className={panelClass}
           role="dialog"
           aria-modal="true"
           aria-labelledby={labelledBy}
