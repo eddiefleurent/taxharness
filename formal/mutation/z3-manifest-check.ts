@@ -2,10 +2,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { MUTATION_TARGETS, type MutationTarget } from "./mutants.ts";
+import { extractRuntimeRelativeImports, resolveModuleSpecifier } from "./reachability.ts";
 import { Z3_TARGET_MANIFEST, type Z3TargetManifestEntry } from "./z3-target-manifest.ts";
 
-const JS_IMPORT_RE = /(?:import|export)\s+(?:type\s+)?(?:[^"']*?\s+from\s+)?["'](\.[^"']+)["']|\bimport\(\s*["'](\.[^"']+)["']\s*\)/g;
 const SKIP_DIRS = new Set(["__pycache__"]);
+const INDEXED_RUNNER_SRC_ROOTS = ["src/tax/", "src/pipeline/", "src/ai/native-pdf/"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -69,11 +70,33 @@ function parseZ3TaskModules(parsed: unknown): Record<string, readonly string[]> 
   return result;
 }
 
+function parseZ3PythonImports(parsed: unknown): Record<string, readonly string[]> {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("coverage_ratchet_tasks Python import extraction did not return a JSON object");
+  }
+  const result: Record<string, readonly string[]> = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!isStringArray(value)) {
+      throw new Error(`invalid Python import list for ${key}`);
+    }
+    result[key] = value;
+  }
+  return result;
+}
+
 export interface Z3ManifestMetadata {
   anchoredFiles: string[];
   anchoredFileVerification: Record<string, readonly [string, string]>;
   taskModules: Record<string, readonly string[]>;
+  pythonImports: Record<string, readonly string[]>;
 }
+
+const PY_IMPORT_EDGES_SNIPPET = [
+  "z3_dir = Path('formal/z3').resolve()",
+  "z3_files = list_z3_files(z3_dir)",
+  "py_cache = {}",
+  "py_imports = {f'formal/z3/{f}': sorted(f'formal/z3/{m}.py' for m in _py_module_imports_and_js_refs(z3_dir, f[:-3], py_cache, z3_files)[0] if m != f[:-3]) for f in sorted(x for x in z3_files if x.endswith('.py'))}",
+].join("; ");
 
 export function loadZ3ManifestMetadata(python: string, repoRoot: string): Z3ManifestMetadata {
   const snippet = [
@@ -82,16 +105,17 @@ export function loadZ3ManifestMetadata(python: string, repoRoot: string): Z3Mani
     "sys.path.insert(0, 'formal/z3')",
     "from anchor_definitions import _ordered",
     "from coverage_ratchet_map import ANCHORED_FILE_VERIFICATION",
-    "from coverage_ratchet_tasks import _discover_task_modules",
+    "from coverage_ratchet_tasks import _discover_task_modules, _py_module_imports_and_js_refs, list_z3_files",
     "mods = _discover_task_modules(Path('.').resolve())",
-    "print(json.dumps({'anchoredFiles': sorted(_ordered().keys()), 'anchoredFileVerification': {k: list(v) for k, v in ANCHORED_FILE_VERIFICATION.items()}, 'taskModules': {k: sorted(v) for k, v in mods.items()}}))",
+    PY_IMPORT_EDGES_SNIPPET,
+    "print(json.dumps({'anchoredFiles': sorted(_ordered().keys()), 'anchoredFileVerification': {k: list(v) for k, v in ANCHORED_FILE_VERIFICATION.items()}, 'taskModules': {k: sorted(v) for k, v in mods.items()}, 'pythonImports': py_imports}))",
   ].join("; ");
   const out = execFileSync(python, ["-S", "-c", snippet], { cwd: repoRoot, encoding: "utf8" });
   const parsed: unknown = JSON.parse(out);
   if (!isRecord(parsed)) {
     throw new Error("combined Z3 manifest metadata loader did not return a JSON object");
   }
-  const { anchoredFiles, anchoredFileVerification, taskModules } = parsed;
+  const { anchoredFiles, anchoredFileVerification, taskModules, pythonImports } = parsed;
   if (!isStringArray(anchoredFiles)) {
     throw new Error("anchor_definitions._ordered() did not return a JSON string array");
   }
@@ -99,6 +123,7 @@ export function loadZ3ManifestMetadata(python: string, repoRoot: string): Z3Mani
     anchoredFiles,
     anchoredFileVerification: parseAnchoredFileVerification(anchoredFileVerification),
     taskModules: parseZ3TaskModules(taskModules),
+    pythonImports: parseZ3PythonImports(pythonImports),
   };
 }
 
@@ -126,26 +151,49 @@ export function loadZ3TaskModules(python: string, repoRoot: string): Record<stri
   return parseZ3TaskModules(JSON.parse(out));
 }
 
-function resolveZ3JsImport(repoRoot: string, fromRel: string, specifier: string): string | null {
-  const baseDir = path.dirname(path.resolve(repoRoot, fromRel));
-  const rawPaths = [path.resolve(baseDir, specifier)];
-  if (fromRel.startsWith("formal/z3/") && (specifier.startsWith("./src/") || specifier.startsWith("./formal/"))) {
-    rawPaths.unshift(path.resolve(repoRoot, specifier.slice(2)));
-  }
-  for (const raw of rawPaths) {
-    const candidates = [raw];
-    if (raw.endsWith(".js")) candidates.unshift(`${raw.slice(0, -3)}.ts`);
-    if (!path.extname(raw)) candidates.push(`${raw}.ts`, `${raw}.js`, path.join(raw, "index.ts"), path.join(raw, "index.js"));
-    for (const candidate of candidates) {
-      if (existsSync(candidate)) {
-        return path.relative(repoRoot, candidate).split(path.sep).join("/");
-      }
-    }
-  }
-  return null;
+export function loadZ3PythonImports(python: string, repoRoot: string): Record<string, readonly string[]> {
+  const snippet = [
+    "import json, sys",
+    "from pathlib import Path",
+    "sys.path.insert(0, 'formal/z3')",
+    "from coverage_ratchet_tasks import _py_module_imports_and_js_refs, list_z3_files",
+    PY_IMPORT_EDGES_SNIPPET,
+    "print(json.dumps(py_imports))",
+  ].join("; ");
+  const out = execFileSync(python, ["-S", "-c", snippet], { cwd: repoRoot, encoding: "utf8" });
+  return parseZ3PythonImports(JSON.parse(out));
 }
 
-function collectJsRunnerImportedTargets(repoRoot: string, runnerRel: string, targetSet: ReadonlySet<string>): Set<string> {
+function shouldTraverseRunnerImport(resolved: string): boolean {
+  if (resolved.startsWith("formal/z3/") && resolved.endsWith(".js")) return true;
+  if (resolved.startsWith("src/tax/states/") || resolved.startsWith("src/redaction/")) return false;
+  return INDEXED_RUNNER_SRC_ROOTS.some((prefix) => resolved.startsWith(prefix)) && (resolved.endsWith(".ts") || resolved.endsWith(".js"));
+}
+
+function resolveRuntimeImportsCached(repoRoot: string, rel: string, cache: Map<string, readonly string[]>): readonly string[] {
+  const cached = cache.get(rel);
+  if (cached !== undefined) return cached;
+  const fullPath = path.resolve(repoRoot, rel);
+  if (!existsSync(fullPath)) {
+    cache.set(rel, []);
+    return [];
+  }
+  const text = readFileSync(fullPath, "utf8");
+  const resolvedList: string[] = [];
+  for (const spec of extractRuntimeRelativeImports(rel, text)) {
+    const resolved = resolveModuleSpecifier(repoRoot, rel, spec);
+    if (resolved) resolvedList.push(resolved);
+  }
+  cache.set(rel, resolvedList);
+  return resolvedList;
+}
+
+function collectJsRunnerImportedTargets(
+  repoRoot: string,
+  runnerRel: string,
+  targetSet: ReadonlySet<string>,
+  importCache: Map<string, readonly string[]>,
+): Set<string> {
   const found = new Set<string>();
   const visited = new Set<string>();
   const stack = [runnerRel];
@@ -153,17 +201,9 @@ function collectJsRunnerImportedTargets(repoRoot: string, runnerRel: string, tar
     const current = stack.pop();
     if (!current || visited.has(current)) continue;
     visited.add(current);
-    const fullPath = path.resolve(repoRoot, current);
-    if (!existsSync(fullPath)) continue;
-    const text = readFileSync(fullPath, "utf8");
-    JS_IMPORT_RE.lastIndex = 0;
-    for (let m = JS_IMPORT_RE.exec(text); m !== null; m = JS_IMPORT_RE.exec(text)) {
-      const spec = m[1] ?? m[2];
-      if (!spec) continue;
-      const resolved = resolveZ3JsImport(repoRoot, current, spec);
-      if (!resolved) continue;
+    for (const resolved of resolveRuntimeImportsCached(repoRoot, current, importCache)) {
       if (targetSet.has(resolved)) found.add(resolved);
-      if (resolved.startsWith("formal/z3/") && resolved.endsWith(".js") && !visited.has(resolved)) {
+      if (shouldTraverseRunnerImport(resolved) && !visited.has(resolved)) {
         stack.push(resolved);
       }
     }
@@ -180,6 +220,7 @@ export interface Z3TargetManifestEvaluation {
   duplicateTargets: { file: string; target: string }[];
   omittedRunnerTargets: { runner: string; target: string }[];
   omittedTaskTargets: { task: string; file: string; target: string }[];
+  omittedPythonImportTargets: { importer: string; imported: string; target: string }[];
   ok: boolean;
 }
 
@@ -195,6 +236,7 @@ export function evaluateZ3TargetManifest(options: {
   diskFiles?: readonly string[];
   anchoredFileVerification?: Readonly<Record<string, readonly [string, string]>>;
   taskModules?: Readonly<Record<string, readonly string[]>>;
+  pythonImports?: Readonly<Record<string, readonly string[]>>;
 }): Z3TargetManifestEvaluation {
   const {
     repoRoot,
@@ -203,8 +245,10 @@ export function evaluateZ3TargetManifest(options: {
     diskFiles = listFormalZ3Files(repoRoot),
     anchoredFileVerification = {},
     taskModules = {},
+    pythonImports = {},
   } = options;
   const targetSet = new Set(targets.map((t) => t.rel));
+  const importCache = new Map<string, readonly string[]>();
   const runnerRatchetTargets = new Map<string, Set<string>>();
   for (const [srcRel, tuple] of Object.entries(anchoredFileVerification)) {
     const runner = tuple[1];
@@ -225,6 +269,7 @@ export function evaluateZ3TargetManifest(options: {
   const duplicateTargets: { file: string; target: string }[] = [];
   const omittedRunnerTargets: { runner: string; target: string }[] = [];
   const omittedTaskTargets: { task: string; file: string; target: string }[] = [];
+  const omittedPythonImportTargets: { importer: string; imported: string; target: string }[] = [];
 
   for (const key of Object.keys(manifest).sort()) {
     const entry = manifest[key];
@@ -254,7 +299,7 @@ export function evaluateZ3TargetManifest(options: {
     }
     if (key.startsWith("formal/z3/") && key.endsWith(".js") && existsOnDisk && entry !== "full-suite") {
       const covered = Array.isArray(entry) ? new Set(entry) : new Set<string>();
-      const required = collectJsRunnerImportedTargets(repoRoot, key, targetSet);
+      const required = collectJsRunnerImportedTargets(repoRoot, key, targetSet, importCache);
       const ratchet = runnerRatchetTargets.get(path.basename(key));
       if (ratchet) {
         for (const srcRel of ratchet) required.add(srcRel);
@@ -281,6 +326,28 @@ export function evaluateZ3TargetManifest(options: {
     }
   }
 
+  for (const [importer, importedList] of Object.entries(pythonImports).sort(([a], [b]) => a.localeCompare(b))) {
+    if (!Object.hasOwn(manifest, importer)) continue;
+    const importerEntry = manifest[importer];
+    if (importerEntry === undefined || importerEntry === "none") continue;
+    for (const imported of [...new Set(importedList)].sort()) {
+      if (imported === importer || !Object.hasOwn(manifest, imported)) continue;
+      const importedEntry = manifest[imported];
+      if (importerEntry === "full-suite") {
+        if (importedEntry !== "full-suite") {
+          omittedPythonImportTargets.push({ importer, imported, target: "full-suite" });
+        }
+        continue;
+      }
+      if (importedEntry === "full-suite") continue;
+      for (const target of [...new Set(importerEntry)].sort()) {
+        if (!entryCoversTarget(importedEntry, target)) {
+          omittedPythonImportTargets.push({ importer, imported, target });
+        }
+      }
+    }
+  }
+
   const ok =
     invalidKeys.length === 0 &&
     missingFiles.length === 0 &&
@@ -289,7 +356,8 @@ export function evaluateZ3TargetManifest(options: {
     unknownTargets.length === 0 &&
     duplicateTargets.length === 0 &&
     omittedRunnerTargets.length === 0 &&
-    omittedTaskTargets.length === 0;
+    omittedTaskTargets.length === 0 &&
+    omittedPythonImportTargets.length === 0;
   return {
     invalidKeys,
     missingFiles,
@@ -299,6 +367,7 @@ export function evaluateZ3TargetManifest(options: {
     duplicateTargets,
     omittedRunnerTargets,
     omittedTaskTargets,
+    omittedPythonImportTargets,
     ok,
   };
 }
