@@ -1,8 +1,9 @@
 import { Window } from "happy-dom";
-import { act, createElement } from "react";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { App } from "../../src/ui/App.js";
+import { actUntil } from "../helpers/act-settle.js";
+import { renderPreloadedApp } from "../helpers/app-mount.js";
 
 const DOM_GLOBALS = [
   "window",
@@ -54,14 +55,7 @@ function stubOpenModeFetch() {
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (predicate()) return;
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-  }
-  throw new Error("Timed out waiting for condition");
+  await actUntil(() => (predicate() ? true : null), timeoutMs);
 }
 
 function findButton(dom: DomHandle, text: string): HTMLButtonElement | undefined {
@@ -83,8 +77,7 @@ function undoEnabled(dom: DomHandle): boolean {
 }
 
 async function openEditedWorkspace(dom: DomHandle): Promise<void> {
-  await act(async () => dom.root.render(createElement(App)));
-  await waitFor(() => dom.container.querySelector(".workspace") !== null);
+  await renderPreloadedApp(dom.root, dom.container);
   await click(dom, "Start blank return");
   const reviewTab = () =>
     [...dom.container.querySelectorAll<HTMLButtonElement>(".tabs button")].find((b) => b.textContent?.includes("2. Review"));

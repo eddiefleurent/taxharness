@@ -3,7 +3,6 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
-import { App } from "../../src/ui/App.js";
 import { DEVICE_OWNER, DRAFT_KEY, draftKeyForOwner } from "../../src/ui/draft/draft-keys.js";
 import { readDraftEnvelope } from "../../src/ui/draft/draft-resume.js";
 import { saveDraft } from "../../src/ui/draft/draft-store.js";
@@ -11,6 +10,8 @@ import { SAMPLE_2025_INPUT } from "../../src/ui/draft/sample-return.js";
 import { DRAFT_SAVE_DEBOUNCE_MS } from "../../src/ui/draft/use-debounced-draft-save.js";
 import type { ReturnOptions } from "../../src/ui/review/ReturnBar.js";
 import { Workspace } from "../../src/ui/workbench/Workspace.js";
+import { actUntil } from "../helpers/act-settle.js";
+import { renderPreloadedApp } from "../helpers/app-mount.js";
 
 const OPTIONS: ReturnOptions = { taxYear: 2025, filingStatus: "mfj", state: "NC", roundingMode: "cents" };
 
@@ -73,11 +74,7 @@ async function flushUi(ms = 20): Promise<void> {
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
-  for (let elapsed = 0; elapsed < timeoutMs; elapsed += 20) {
-    if (predicate()) return;
-    await flushUi(20);
-  }
-  throw new Error("Timed out waiting for condition");
+  await actUntil(() => (predicate() ? true : null), timeoutMs);
 }
 
 function buttonByText(container: DomHandle["container"], text: string): HTMLButtonElement {
@@ -167,8 +164,7 @@ describe("Explicit opt-in persistence and cross-tab revocation", () => {
     });
     const beforeA = dom.win.localStorage.getItem(draftKeyForOwner("user-a"));
     expect(beforeA).not.toBeNull();
-    await act(async () => dom.root.render(createElement(App)));
-    await flushUi(30);
+    await renderPreloadedApp(dom.root, dom.container);
     expect(dom.container.querySelector(".tabs")).toBeNull();
     expect(dom.container.textContent).not.toContain("111,000");
     expect(dom.win.localStorage.getItem(draftKeyForOwner("user-a"))).toBe(beforeA);
@@ -183,8 +179,8 @@ describe("Explicit opt-in persistence and cross-tab revocation", () => {
     });
     dom.win.localStorage.setItem(DRAFT_KEY, "{not json");
 
-    await act(async () => dom.root.render(createElement(App)));
-    await waitFor(() => dom.container.querySelector(".tabs") !== null);
+    await renderPreloadedApp(dom.root, dom.container);
+    await actUntil(() => dom.container.querySelector(".tabs"));
     await act(async () => vi.dynamicImportSettled());
 
     expect(dom.container.querySelector('[data-testid="draft-saved-badge"]')?.textContent).toBe("Saved on this device");
@@ -200,8 +196,8 @@ describe("Explicit opt-in persistence and cross-tab revocation", () => {
       isSample: false,
     });
 
-    await act(async () => dom.root.render(createElement(App)));
-    await waitFor(() => dom.container.querySelector(".tabs") !== null);
+    await renderPreloadedApp(dom.root, dom.container);
+    await actUntil(() => dom.container.querySelector(".tabs"));
     await act(async () => vi.dynamicImportSettled());
 
     await act(async () => buttonByText(dom.container, "Clear saved return").click());
@@ -400,10 +396,9 @@ describe("Explicit opt-in persistence and cross-tab revocation", () => {
     await act(async () =>
       dom.root.render(createElement(Workspace, { startWithSample: false, focusUpload: false, onHome: () => undefined })),
     );
-    await flushUi(30);
+    const resume = await actUntil(() => dom.container.querySelector('[data-testid="resume-saved-draft"]'));
     expect(dom.container.textContent).not.toContain("$111,000.00");
     expect(dom.container.querySelector(".tabs")).toBeNull();
-    const resume = dom.container.querySelector('[data-testid="resume-saved-draft"]');
     expect(resume).not.toBeNull();
     expect(resume?.textContent).not.toContain("2025");
     expect(resume?.textContent).not.toContain("111,000");
@@ -420,8 +415,8 @@ describe("Explicit opt-in persistence and cross-tab revocation", () => {
       ownerId: DEVICE_OWNER,
       isSample: true,
     });
-    await act(async () => dom.root.render(createElement(App)));
-    await flushUi(30);
+    await renderPreloadedApp(dom.root, dom.container);
+    await actUntil(() => dom.container.querySelector('[data-testid="sample-return-badge"]'));
     expect(dom.container.querySelector('[data-testid="sample-return-badge"]')?.textContent).toBe("Sample return");
     expect(dom.container.querySelector('[data-testid="draft-saved-badge"]')).toBeNull();
     expect(readDraftEnvelope(DEVICE_OWNER, dom.win.localStorage)?.isSample).toBe(true);
