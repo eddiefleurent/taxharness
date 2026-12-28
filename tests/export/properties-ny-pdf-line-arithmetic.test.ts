@@ -159,6 +159,65 @@ describe("printed Form IT-201 lines add up", () => {
     const fullYear = it201({ ...input, dependentCareExpensesCents: 0, nyLocalResidency: { nycFullYearResident: true } });
     expect(Number(fullYear.text.Line70a)).toBeGreaterThan(0);
   });
+
+  it("prints part-year NYC EIC on Form IT-201 line 70 and Form IT-203 line 61 for 0-month stays with independent NY AGI", () => {
+    const baseShortStay: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "NY",
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { primaryTin: "work_ssn", spouseTin: "work_ssn", specialSituations: false, dependents: [] },
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Synthetic Employer",
+          state: "NY",
+          box1WagesCents: 1_000_000,
+          box2FedWithheldCents: 0,
+          box16StateWagesCents: 1_000_000,
+          box17StateWithheldCents: 20_000,
+          box19NycWithheldCents: 10_000,
+        },
+      ],
+      earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: true },
+      nyLocalResidency: {
+        nycPartYearResident: true,
+        nycMonthsResident: 0,
+        nycPartYearTaxableIncomeCents: 200_000,
+        nycPartYearNyAgiCents: 250_000,
+      },
+    };
+    const mapped201 = it201(baseShortStay);
+    const at201 = numbersOf(mapped201.text);
+    expect(mapped201.text.Line70).toBe("41");
+    expect(mapped201.text.Line69).toBeUndefined();
+    expect(mapped201.text.Line69a).toBe("3");
+    expect(
+      sum(["63", "64", "65", "66", "67", "68", "69", "69a", "70", "70a", "71", "72", "73", "74", "75"].map((k) => at201(`Line${k}`))),
+    ).toBe(at201("Line76"));
+
+    const mapped201Zero = it201({ ...baseShortStay, nyLocalResidency: { ...baseShortStay.nyLocalResidency, nycPartYearNyAgiCents: 0 } });
+    expect(mapped201Zero.text.Line70).toBeUndefined();
+    expect(at201("Line76") - numbersOf(mapped201Zero.text)("Line76")).toBe(41);
+
+    const partYearStates: TaxReturnInputDraft["partYearStates"] = [
+      { state: "NY", residency: "part_year", startDate: "2025-09-20", endDate: "2025-09-30", apportionmentRatio: 0.25 },
+      { state: "NJ", residency: "part_year", startDate: "2025-01-01", endDate: "2025-09-19", apportionmentRatio: 0.75, residentMonths: 9 },
+    ];
+    const mapped203 = it203({ ...baseShortStay, partYearStates });
+    const mapped203Zero = it203({
+      ...baseShortStay,
+      partYearStates,
+      nyLocalResidency: { ...baseShortStay.nyLocalResidency, nycPartYearNyAgiCents: 0 },
+    });
+    const at203 = numbersOf(mapped203.text);
+    const at203Zero = numbersOf(mapped203Zero.text);
+    expect(mapped203.text["60 dollars"]).toBeUndefined();
+    expect(mapped203.text["60a dollars"]).toBe("3");
+    expect(at203("61 dollars") - at203Zero("61 dollars")).toBe(41);
+    expect(sum(["60", "60a", "60b", "61", "62", "63", "64", "65"].map((k) => at203(`${k} dollars`)))).toBe(at203("66 dollars"));
+  });
 });
 
 describe("printed Form IT-203 lines add up", () => {

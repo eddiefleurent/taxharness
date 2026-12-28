@@ -341,6 +341,37 @@ export const REAL_STATE_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
     }),
   },
   {
+    code: "NY_PART_YEAR_LOCAL_INCOME_REQUIRED",
+    label: "NY part-year NYC 0-month short stay missing resident-period taxable income",
+    draft: baseDraft({
+      state: "NY",
+      partYearStates: [
+        { state: "NY", residency: "part_year", startDate: "2025-09-20", endDate: "2025-09-30", apportionmentRatio: 0.03 },
+        { state: "NJ", residency: "part_year", startDate: "2025-01-01", endDate: "2025-09-19", apportionmentRatio: 0.97, residentMonths: 9 },
+      ],
+      w2s: [stateW2("w1", "NY", 9_000_000, 1_500_000, 400_000)],
+      nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 0 },
+    }),
+  },
+  {
+    code: "NY_PART_YEAR_LOCAL_MONTHS_REQUIRED",
+    label: "NY part-year NYC and Yonkers missing residency months",
+    draft: baseDraft({
+      state: "NY",
+      w2s: [stateW2("w1", "NY", 9_000_000, 1_500_000, 400_000)],
+      nyLocalResidency: { nycPartYearResident: true, yonkersPartYearResident: true },
+    }),
+  },
+  {
+    code: "NY_PART_YEAR_LOCAL_MONTHS_CONFLICT",
+    label: "NY part-year NYC and Yonkers residency months exceeding 12",
+    draft: baseDraft({
+      state: "NY",
+      w2s: [stateW2("w1", "NY", 9_000_000, 1_500_000, 400_000)],
+      nyLocalResidency: { nycPartYearResident: true, nycMonthsResident: 7, yonkersPartYearResident: true, yonkersMonthsResident: 7 },
+    }),
+  },
+  {
     code: "STATE_APPORTIONMENT_RATIO_TOTAL",
     label: "Part-year state apportionment ratios summing to 80%",
     draft: baseDraft({

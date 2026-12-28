@@ -295,7 +295,7 @@ export function calculateApportionedStateReturns(
     const resolvedLocalTax =
       postOstc.localTaxCents ??
       presentation.localTaxCents ??
-      (isFull ? fullLocalTax : reciprocalFullExempt ? 0 : (postOstc.statutory?.localTaxCents ?? 0));
+      (isFull ? fullLocalTax : reciprocalFullExempt ? 0 : postOstc.statutory?.localTaxCents);
     const nrLocalWh =
       !reciprocalFullExempt && (postOstc.statutory?.localWithholdingCents ?? 0) > 0 ? postOstc.statutory?.localWithholdingCents : undefined;
     const resolvedLocalWh = isFull ? (statutoryPaymentsAdjustmentCents === undefined ? fullLocalWh : undefined) : nrLocalWh;

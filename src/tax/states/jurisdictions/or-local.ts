@@ -38,7 +38,7 @@ export interface OrLocalTaxResult {
 }
 
 export function calculateOrLocalTax(input: TaxReturnInput, taxableIncomeCents: number, math?: LineMath): OrLocalTaxResult {
-  const specified = input.orLocalResidency !== undefined;
+  const specified = input.orLocalResidency?.metroShsResident !== undefined && input.orLocalResidency?.multnomahPfaResident !== undefined;
   const { lowerCents, upperCents } = orLocalThresholdsCents(input);
   const overLowerCents = Math.max(0, sumSafeCents([taxableIncomeCents, -lowerCents]));
   const overUpperCents = Math.max(0, sumSafeCents([taxableIncomeCents, -upperCents]));
@@ -55,16 +55,57 @@ export function calculateOrLocalTax(input: TaxReturnInput, taxableIncomeCents: n
   return { metroShsCents, multnomahPfaCents, totalCents: sumSafeCents([metroShsCents, multnomahPfaCents]), specified, warnings };
 }
 
+function orLocalAmountLocation(local: OrLocalTaxResult): string {
+  if (local.specified) return "the local amounts are shown separately in localTaxCents.";
+  const [calculated, line, unanswered, field] =
+    local.metroShsCents > 0
+      ? ["Metro Supportive Housing Services", "or-metro-shs", "Multnomah County Preschool for All", "multnomahPfaResident"]
+      : ["Multnomah County Preschool for All", "or-multnomah-pfa", "Metro Supportive Housing Services", "metroShsResident"];
+  return `only the ${calculated} tax is calculated so far, on state line ${line}. ${unanswered} residency is unanswered, so the combined local total is not final. Set orLocalResidency.${field} to true or false to complete it.`;
+}
+
+export function orLocalNotIncludedWarnings(input: TaxReturnInput, local: OrLocalTaxResult, taxableIncomeCents: number): EngineWarning[] {
+  return !local.specified && taxableIncomeCents > orLocalThresholdsCents(input).lowerCents
+    ? [
+        {
+          code: "OR_LOCAL_TAX_NOT_INCLUDED",
+          message:
+            "Portland Metro Supportive Housing Services and Multnomah County Preschool for All local income taxes may apply above the Oregon taxable-income threshold and are not included. Set orLocalResidency: { metroShsResident: true, multnomahPfaResident: true } (or false for each) to calculate them.",
+        },
+      ]
+    : [];
+}
+
 export function orLocalSeparateWarnings(local: OrLocalTaxResult): EngineWarning[] {
   return local.totalCents > 0
     ? [
         {
           code: "OR_LOCAL_TAX_SEPARATE_RETURN",
-          message:
-            "Portland Metro Supportive Housing Services and Multnomah County Preschool for All taxes are not on Oregon Form OR-40; they are filed separately with the City of Portland Revenue Division. The Form OR-40 amounts here are Oregon state tax only; the local amounts are shown separately in localTaxCents.",
+          message: `Portland Metro Supportive Housing Services and Multnomah County Preschool for All taxes are not on Oregon Form OR-40; they are filed separately with the City of Portland Revenue Division. The Form OR-40 amounts here are Oregon state tax only; ${orLocalAmountLocation(local)}`,
         },
       ]
     : [];
+}
+
+export function orApportionedLocalState(
+  input: TaxReturnInput,
+  orTaxableCents: number,
+  netTaxCents: number,
+  math: LineMath,
+): {
+  fields: { localTaxCents?: number; warnings: EngineWarning[]; excludeResidentWarningCodes: readonly EngineWarning["code"][] };
+  lines: Array<[string, string, number]>;
+} {
+  const local = calculateOrLocalTax(input, orTaxableCents, math);
+  return {
+    fields: {
+      ...(local.specified ? { localTaxCents: local.totalCents } : {}),
+      warnings: orLocalSeparateWarnings(local),
+      excludeResidentWarningCodes:
+        netTaxCents <= 0 ? ["OR_LOCAL_TAX_SEPARATE_RETURN", "OR_RETIREMENT_INCOME_CREDIT_REVIEW"] : ["OR_LOCAL_TAX_SEPARATE_RETURN"],
+    },
+    lines: orLocalLineTuples(input, local, true),
+  };
 }
 
 export function orLocalLineTuples(input: TaxReturnInput, local: OrLocalTaxResult, apportioned: boolean): Array<[string, string, number]> {

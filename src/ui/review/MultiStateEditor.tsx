@@ -338,7 +338,7 @@ export function MultiStateEditor({ input, result, onChange }: EditorProps & { re
         </p>
       )}
       <AddStateRow input={input} onChange={onChange} />
-      <StateLocalFields input={input} onChange={onChange} />
+      <StateLocalFields input={input} result={result} onChange={onChange} />
       {hasWashington && <WashingtonCapitalGainsFields input={input} onChange={onChange} />}
       {issues.length > 0 && (
         <p className="field-error" role="alert" data-testid="multistate-issues">

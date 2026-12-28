@@ -13,17 +13,27 @@ const NyLocalResidencyInputSchema = z.object({
   nycFullYearResident: z.boolean().optional(),
   yonkersFullYearResident: z.boolean().optional(),
   nycPartYearResident: z.boolean().optional(),
-  nycMonthsResident: z.number().int().min(1).max(12).optional(),
-  nycPartYearTaxableIncomeCents: NonNegativeCentsSchema.optional(),
+  nycMonthsResident: monthCount
+    .optional()
+    .describe(
+      "Full months lived in New York City during the tax year (0–12; count more than one-half month as 1 month and one-half month or less as 0 under Form IT-360.1). When 0, also provide nycPartYearTaxableIncomeCents, plus nycPartYearNyAgiCents if eligible for NYC EIC and nycPartYearFederalAgiCents if eligible for refundable NYC child and dependent care credit.",
+    ),
+  nycPartYearTaxableIncomeCents: NonNegativeCentsSchema.optional().describe(
+    "New York City resident-period taxable income: Form IT-360.1 line 47.",
+  ),
   nycPartYearFederalAgiCents: CentsSchema.optional().describe(
-    "Federal AGI for the New York City resident period: Form IT-360.1 line 18, column B.",
+    "Federal AGI for the New York City resident period: Form IT-360.1 line 18, column B (used on Form IT-216 Worksheet 2 for refundable part-year NYC child and dependent care credit; required when nycMonthsResident is 0 and eligible).",
   ),
   nycPartYearNyAgiCents: CentsSchema.optional().describe(
-    "New York AGI for the New York City resident period: Form IT-360.1 line 20, column B.",
+    "New York AGI for the New York City resident period: Form IT-360.1 line 20, column B (used on Form IT-215 Worksheet C for part-year NYC earned income credit; required when nycMonthsResident is 0 and eligible).",
   ),
   yonkersPartYearResident: z.boolean().optional(),
   yonkersIncomePercentageBps: z.number().int().min(0).max(10_000).optional(),
-  yonkersMonthsResident: z.number().int().min(1).max(12).optional(),
+  yonkersMonthsResident: monthCount
+    .optional()
+    .describe(
+      "Full months lived in Yonkers during the tax year (0–12; count more than one-half month as 1 month and one-half month or less as 0). When 0, also provide yonkersIncomePercentageBps or yonkersPartYearNetStateTaxCents.",
+    ),
   yonkersPartYearNetStateTaxCents: NonNegativeCentsSchema.optional(),
   mctmtZone: MctmtZoneSchema.optional(),
   mctdNetEarningsCents: NonNegativeCentsSchema.optional(),

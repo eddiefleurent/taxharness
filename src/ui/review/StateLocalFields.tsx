@@ -6,6 +6,7 @@ import {
   type MdCounty,
   type TaxReturnInputDraft,
 } from "../../tax/core/schemas.js";
+import type { TaxCalculationResult } from "../../tax/results.js";
 import {
   FORM_8958_ANCHOR,
   IA_SURTAX_ANCHOR,
@@ -13,16 +14,17 @@ import {
   MCTMT_ZONE_ANCHOR,
   MD_COUNTY_ANCHOR,
   NH_EXEMPT_MUNICIPAL_INTEREST_ANCHOR,
-  NYC_FULL_YEAR_RESIDENT_ANCHOR,
   OR_METRO_SHS_RESIDENT_ANCHOR,
 } from "../shared/review-anchor-registry.js";
 import { pruned, setReturnField, withField } from "./editor-patch.js";
 import { residencyEntries } from "./multi-state-edits.js";
+import { NyLocalFields } from "./NyLocalFields.js";
 import { MoneyInput, TextInput } from "./ReviewInputs.js";
-import { CheckboxField, ChoiceGroup, SelectField } from "./ReviewSelect.js";
+import { ChoiceGroup, SelectField } from "./ReviewSelect.js";
 
 interface StateLocalProps {
   input: TaxReturnInputDraft;
+  result?: TaxCalculationResult | null | undefined;
   onChange: (next: TaxReturnInputDraft) => void;
 }
 
@@ -63,7 +65,7 @@ function activeStateSet(input: TaxReturnInputDraft): ReadonlySet<string> {
   return input.state && input.state !== "none" ? new Set([input.state]) : new Set();
 }
 
-export function StateLocalFields({ input, onChange }: StateLocalProps) {
+export function StateLocalFields({ input, result, onChange }: StateLocalProps) {
   const states = activeStateSet(input);
   const showMd = states.has("MD") || input.mdCounty !== undefined;
   const showIn = states.has("IN") || input.inCounty !== undefined;
@@ -78,14 +80,8 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
   const mctmtValue = input.mctmtZone ?? input.nyLocalResidency?.mctmtZone ?? "";
   const metroShsValue =
     input.orLocalResidency?.metroShsResident === undefined ? undefined : input.orLocalResidency.metroShsResident ? "yes" : "no";
-
-  function setNyField<K extends keyof NonNullable<TaxReturnInputDraft["nyLocalResidency"]>>(
-    field: K,
-    value: NonNullable<TaxReturnInputDraft["nyLocalResidency"]>[K] | undefined,
-  ) {
-    const nextNy = pruned(withField(input.nyLocalResidency ?? {}, field, value));
-    onChange(setReturnField(input, "nyLocalResidency", nextNy));
-  }
+  const multnomahPfaValue =
+    input.orLocalResidency?.multnomahPfaResident === undefined ? undefined : input.orLocalResidency.multnomahPfaResident ? "yes" : "no";
 
   function setMctmtZone(value: string) {
     const zone = isMctmtZone(value) ? value : undefined;
@@ -94,8 +90,8 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
     onChange(setReturnField(withTop, "nyLocalResidency", nextNy));
   }
 
-  function setMetroShs(choice: string) {
-    const nextOr = pruned(withField(input.orLocalResidency ?? {}, "metroShsResident", choice === "yes"));
+  function setOrField(field: "metroShsResident" | "multnomahPfaResident", choice: string) {
+    const nextOr = pruned(withField(input.orLocalResidency ?? {}, field, choice === "yes"));
     onChange(setReturnField(input, "orLocalResidency", nextOr));
   }
 
@@ -157,28 +153,31 @@ export function StateLocalFields({ input, onChange }: StateLocalProps) {
           />
         )}
       </div>
-      {showNy && (
-        <div id={NYC_FULL_YEAR_RESIDENT_ANCHOR} tabIndex={-1}>
-          <CheckboxField
-            label="Full-year New York City resident"
-            checked={input.nyLocalResidency?.nycFullYearResident === true}
-            testId="state-local-nyc-resident"
-            onChange={(checked) => setNyField("nycFullYearResident", checked ? true : undefined)}
-          />
-        </div>
-      )}
+      {showNy && <NyLocalFields input={input} result={result} onChange={onChange} />}
       {showOr && (
-        <ChoiceGroup
-          id={OR_METRO_SHS_RESIDENT_ANCHOR}
-          legend="Did you live in the Oregon Portland Metro Supportive Housing Services (SHS) district?"
-          value={metroShsValue}
-          testId="state-local-or-metro-shs"
-          options={[
-            { value: "yes", label: "Yes" },
-            { value: "no", label: "No" },
-          ]}
-          onChange={setMetroShs}
-        />
+        <>
+          <ChoiceGroup
+            id={OR_METRO_SHS_RESIDENT_ANCHOR}
+            legend="Did you live in the Oregon Portland Metro Supportive Housing Services (SHS) district?"
+            value={metroShsValue}
+            testId="state-local-or-metro-shs"
+            options={[
+              { value: "yes", label: "Yes" },
+              { value: "no", label: "No" },
+            ]}
+            onChange={(choice) => setOrField("metroShsResident", choice)}
+          />
+          <ChoiceGroup
+            legend="Did you live in Multnomah County, Oregon (Preschool for All tax)?"
+            value={multnomahPfaValue}
+            testId="state-local-or-multnomah-pfa"
+            options={[
+              { value: "yes", label: "Yes" },
+              { value: "no", label: "No" },
+            ]}
+            onChange={(choice) => setOrField("multnomahPfaResident", choice)}
+          />
+        </>
       )}
       {showForm8958 && (
         <fieldset id={FORM_8958_ANCHOR} className="multistate-ostc" tabIndex={-1} data-testid="state-local-form8958">

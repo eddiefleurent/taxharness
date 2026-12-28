@@ -350,7 +350,7 @@ describe("statutory multi-state part-year and nonresident apportionment", () => 
               ? bigApply(bigApply(bigLine(ltcgCents, mode), r, scale, mode), 20_000n, 1_000_000n, mode)
               : 0;
           expect(row.taxableIncomeCents).toBe(residency === "part_year" ? partYearTaxable : nonresident.taxable);
-          expect(row.localTaxCents).toBe(residency === "part_year" ? 0 : nonresident.special);
+          expect(row.localTaxCents).toBe(residency === "part_year" ? undefined : nonresident.special);
           expect(row.totalTaxCents).toBe(
             (residency === "part_year" ? bigMdTableTax(partYearTaxable, filingStatus, taxYear, mode) : nonresident.tax) + surtax,
           );
