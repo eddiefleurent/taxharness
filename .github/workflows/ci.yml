@@ -42,12 +42,6 @@ jobs:
           - tests:3/5
           - tests:4/5
           - tests:5/5
-          - mutation:1/6
-          - mutation:2/6
-          - mutation:3/6
-          - mutation:4/6
-          - mutation:5/6
-          - mutation:6/6
     timeout-minutes: 45
     steps:
       - name: Check out repository
@@ -63,7 +57,7 @@ jobs:
 
       - name: Cache IRS form templates
         id: irs-forms-cache
-        if: ${{ matrix.lane != 'cliffs' && !startsWith(matrix.lane, 'mutation:') }}
+        if: ${{ matrix.lane != 'cliffs' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: assets/forms
@@ -71,7 +65,7 @@ jobs:
           restore-keys: irs-forms-${{ runner.os }}-
 
       - name: Fetch IRS form templates
-        if: ${{ matrix.lane != 'cliffs' && !startsWith(matrix.lane, 'mutation:') && steps.irs-forms-cache.outputs.cache-hit != 'true' }}
+        if: ${{ matrix.lane != 'cliffs' && steps.irs-forms-cache.outputs.cache-hit != 'true' }}
         env:
           GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
           REPAIR_CACHED_FORMS: "1"
@@ -172,12 +166,12 @@ jobs:
           echo "$RUNNER_TEMP/taxharness-ruff/bin" >> "$GITHUB_PATH"
 
       - name: Detect Python version for Z3 cache
-        if: ${{ matrix.lane == 'checks' || startsWith(matrix.lane, 'mutation:') }}
+        if: matrix.lane == 'checks'
         id: z3-python-version
         run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
 
       - name: Cache Z3 Python virtualenv
-        if: ${{ matrix.lane == 'checks' || startsWith(matrix.lane, 'mutation:') }}
+        if: matrix.lane == 'checks'
         id: z3-venv-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -185,7 +179,7 @@ jobs:
           key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.z3-python-version.outputs.version }}-z3-solver-5.4.1.0
 
       - name: Install Z3
-        if: ${{ (matrix.lane == 'checks' || startsWith(matrix.lane, 'mutation:')) && steps.z3-venv-cache.outputs.cache-hit != 'true' }}
+        if: matrix.lane == 'checks' && steps.z3-venv-cache.outputs.cache-hit != 'true'
         run: |
           python3 -m venv formal/.venv
           formal/.venv/bin/pip install "z3-solver==5.4.1.0"
@@ -212,18 +206,8 @@ jobs:
             formal-cache-formal-and-eval-${{ runner.os }}-
 
       # Finished Z3 proofs are reused only while every file they opened keeps its hash (formal/z3/proof_cache.py).
-      - name: Restore finished Z3 proofs
-        if: ${{ startsWith(matrix.lane, 'mutation:') }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/taxharness-formal
-          key: formal-cache-pr-checks-${{ runner.os }}-restore-only
-          restore-keys: |
-            formal-cache-pr-checks-${{ runner.os }}-
-            formal-cache-formal-verify-${{ runner.os }}-
-
       - name: Reuse finished Z3 proofs
-        if: ${{ matrix.lane == 'checks' || startsWith(matrix.lane, 'mutation:') }}
+        if: matrix.lane == 'checks'
         run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"
 
       - name: Cache unit test verdicts
@@ -338,8 +322,148 @@ jobs:
           key: claim-finds-${{ github.run_id }}
           restore-keys: claim-finds-
 
+      - name: Run parallel PR check
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          PR_CHECK_LANE: ${{ matrix.lane }}
+          TAXHARNESS_FAIL_ON_STDERR: "1"
+          TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
+          VITEST_FS_MODULE_CACHE: "0"
+          Z3_SOLVER_VERSION: "5.4.1.0"
+        run: bun scripts/verify/pr-check.ts --base "origin/$PR_BASE_REF" --lane "$PR_CHECK_LANE"
+
+  pr-mutation-oracles:
+    name: PR check (mutation-oracles)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      needed: ${{ steps.pr-mutation-plan.outputs.needed }}
+    env:
+      Z3_SOLVER_VERSION: "5.4.1.0"
+      TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Detect whether PR mutation is planned
+        id: pr-mutation-plan
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          plan="$(bun scripts/verify/pr-check.ts --base "origin/${PR_BASE_REF}" --lane "mutation:1/6" --dry-run --json)"
+          needed="$(printf '%s' "${plan}" | bun -e 'const p = JSON.parse(await Bun.stdin.text()); console.log(p.steps.some((s) => s.kind === "formal-mutation" && !s.skipped) ? "true" : "false");')"
+          echo "needed=${needed}" >> "${GITHUB_OUTPUT}"
+
+      - name: Detect Python version for Z3 cache
+        if: steps.pr-mutation-plan.outputs.needed == 'true'
+        id: z3-python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Z3 Python virtualenv
+        if: steps.pr-mutation-plan.outputs.needed == 'true'
+        id: z3-venv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.venv
+          key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.z3-python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
+
+      - name: Install Z3
+        if: steps.pr-mutation-plan.outputs.needed == 'true' && steps.z3-venv-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv formal/.venv
+          formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
+
+      # Finished Z3 proofs are reused only while every file they opened keeps its hash (formal/z3/proof_cache.py).
+      - name: Restore finished Z3 proofs
+        if: steps.pr-mutation-plan.outputs.needed == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-formal
+          key: formal-cache-pr-checks-${{ runner.os }}-restore-only
+          restore-keys: |
+            formal-cache-pr-checks-${{ runner.os }}-
+            formal-cache-formal-verify-${{ runner.os }}-
+
+      - name: Reuse finished Z3 proofs
+        if: steps.pr-mutation-plan.outputs.needed == 'true'
+        run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"
+
+      - name: Certify and validate Z3 mutation oracles
+        if: steps.pr-mutation-plan.outputs.needed == 'true'
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: bun formal/mutation/certify-oracles.ts --python formal/.venv/bin/python --out-dir "${RUNNER_TEMP}/mutation-oracles"
+
+      - name: Upload mutation Z3 oracles
+        if: steps.pr-mutation-plan.outputs.needed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-oracles
+          path: ${{ runner.temp }}/mutation-oracles
+          retention-days: 1
+          overwrite: true
+
+  pr-mutation:
+    name: PR check (${{ matrix.lane }})
+    needs: [pr-mutation-oracles]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lane:
+          - mutation:1/6
+          - mutation:2/6
+          - mutation:3/6
+          - mutation:4/6
+          - mutation:5/6
+          - mutation:6/6
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Detect Python version for Z3 cache
+        if: needs.pr-mutation-oracles.outputs.needed == 'true'
+        id: z3-python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Z3 Python virtualenv
+        if: needs.pr-mutation-oracles.outputs.needed == 'true'
+        id: z3-venv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.venv
+          key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.z3-python-version.outputs.version }}-z3-solver-5.4.1.0
+
+      - name: Install Z3
+        if: needs.pr-mutation-oracles.outputs.needed == 'true' && steps.z3-venv-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv formal/.venv
+          formal/.venv/bin/pip install "z3-solver==5.4.1.0"
+
+      - name: Download mutation Z3 oracles
+        if: needs.pr-mutation-oracles.outputs.needed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-oracles
+          path: ${{ runner.temp }}/mutation-oracles
+
       - name: Prepare mutation shard summary path
-        if: startsWith(matrix.lane, 'mutation:')
         env:
           PR_CHECK_LANE: ${{ matrix.lane }}
         run: |
@@ -354,13 +478,15 @@ jobs:
           PR_BASE_REF: ${{ github.base_ref }}
           PR_CHECK_LANE: ${{ matrix.lane }}
           TAXHARNESS_FAIL_ON_STDERR: "1"
+          TAXHARNESS_ORACLE_CAPTURE_DIR: ${{ needs.pr-mutation-oracles.outputs.needed == 'true' && format('{0}/mutation-oracles', runner.temp) || '' }}
           TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
+          TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
           VITEST_FS_MODULE_CACHE: "0"
           Z3_SOLVER_VERSION: "5.4.1.0"
         run: bun scripts/verify/pr-check.ts --base "origin/$PR_BASE_REF" --lane "$PR_CHECK_LANE"
 
       - name: Upload mutation shard summary
-        if: ${{ !cancelled() && startsWith(matrix.lane, 'mutation:') }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-summary-${{ env.MUTATION_SHARD_INDEX }}
@@ -772,6 +898,8 @@ jobs:
     needs:
       [
         pr-check,
+        pr-mutation-oracles,
+        pr-mutation,
         build,
         static-checks,
         unit-and-acroform,
@@ -781,6 +909,7 @@ jobs:
         mcp-contracts,
         formal-verify,
         last-passed,
+        formal-mutation-oracles,
         formal-mutation,
         formal-mutation-summary,
       ]
@@ -812,6 +941,8 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_CHECK: ${{ needs.pr-check.result }}
+          PR_MUTATION_ORACLES: ${{ needs.pr-mutation-oracles.result }}
+          PR_MUTATION: ${{ needs.pr-mutation.result }}
           BUILD: ${{ needs.build.result }}
           STATIC_CHECKS: ${{ needs.static-checks.result }}
           UNIT_AND_ACROFORM: ${{ needs.unit-and-acroform.result }}
@@ -821,6 +952,7 @@ jobs:
           MCP_CONTRACTS: ${{ needs.mcp-contracts.result }}
           FORMAL_VERIFY: ${{ needs.formal-verify.result }}
           LAST_PASSED: ${{ needs.last-passed.result }}
+          FORMAL_MUTATION_ORACLES: ${{ needs.formal-mutation-oracles.result }}
           FORMAL_MUTATION: ${{ needs.formal-mutation.result }}
           FORMAL_MUTATION_SUMMARY: ${{ needs.formal-mutation-summary.result }}
         run: |
@@ -835,6 +967,8 @@ jobs:
           failed=0
           for pair in \
             "pr-check:${PR_CHECK}" \
+            "pr-mutation-oracles:${PR_MUTATION_ORACLES}" \
+            "pr-mutation:${PR_MUTATION}" \
             "build:${BUILD}" \
             "static-checks:${STATIC_CHECKS}" \
             "unit-and-acroform:${UNIT_AND_ACROFORM}" \
@@ -844,13 +978,14 @@ jobs:
             "mcp-contracts:${MCP_CONTRACTS}" \
             "formal-verify:${FORMAL_VERIFY}" \
             "last-passed:${LAST_PASSED}" \
+            "formal-mutation-oracles:${FORMAL_MUTATION_ORACLES}" \
             "formal-mutation:${FORMAL_MUTATION}" \
             "formal-mutation-summary:${FORMAL_MUTATION_SUMMARY}"; do
             job="${pair%%:*}"
             result="${pair#*:}"
             if [ "${job}" = "formal-mutation-summary" ]; then
               expected="success"
-            elif [ "${job}" = "pr-check" ]; then
+            elif [ "${job}" = "pr-check" ] || [ "${job}" = "pr-mutation-oracles" ] || [ "${job}" = "pr-mutation" ]; then
               expected="${expected_pr}"
             else
               expected="${expected_push}"
@@ -962,11 +1097,104 @@ jobs:
           echo "last passed main commit: ${sha:-none, running the full sweep}"
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
 
+  formal-mutation-oracles:
+    name: Certify mutation Z3 oracles
+    needs: [last-passed]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      needed: ${{ steps.check-needed.outputs.needed }}
+    env:
+      Z3_SOLVER_VERSION: "5.4.1.0"
+      TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
+      TAXHARNESS_FORMAL_NOCACHE: "1"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check whether mutation oracles are needed
+        id: check-needed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
+        run: |
+          set -euo pipefail
+          base_ref="${LAST_PASSED_SHA:-}"
+          if [ "${EVENT_NAME:-}" != "push" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -n "$(git diff --name-only "${base_ref}...HEAD" -- \
+            src/tax/ \
+            formal/ \
+            src/pipeline/crossfoot.ts \
+            src/pipeline/dedupe.ts \
+            src/pipeline/dedupe-info-returns.ts \
+            src/pipeline/dedupe-lots.ts \
+            src/ai/native-pdf/native-pdf-crossfoot.ts \
+            src/ai/native-pdf/native-pdf-statement.ts)" ]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no changes under src/tax/, formal/, or anchored pipeline/native-pdf modules since $base_ref; skipping oracle certification"
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Bun and install dependencies
+        if: steps.check-needed.outputs.needed == 'true'
+        uses: ./.github/actions/setup-bun
+
+      - name: Detect Python version and patch level
+        if: steps.check-needed.outputs.needed == 'true'
+        id: python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Z3 Python virtualenv
+        if: steps.check-needed.outputs.needed == 'true'
+        id: z3-venv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.venv
+          key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
+
+      - name: Cache pip
+        if: steps.check-needed.outputs.needed == 'true' && steps.z3-venv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
+
+      - name: Install Z3
+        if: steps.check-needed.outputs.needed == 'true' && steps.z3-venv-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv formal/.venv
+          formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
+
+      - name: Certify and validate Z3 mutation oracles
+        if: steps.check-needed.outputs.needed == 'true'
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: bun formal/mutation/certify-oracles.ts --python formal/.venv/bin/python --out-dir "${RUNNER_TEMP}/mutation-oracles"
+
+      - name: Upload mutation Z3 oracles
+        if: steps.check-needed.outputs.needed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-oracles
+          path: ${{ runner.temp }}/mutation-oracles
+          retention-days: 1
+          overwrite: true
+
   # A full mutant sweep exceeds one runner's job timeout, so every shard replays a
   # disjoint slice. Add shards here as mutation coverage grows.
   formal-mutation:
     name: Mutation fidelity (shard ${{ matrix.shard }})
-    needs: [last-passed]
+    needs: [last-passed, formal-mutation-oracles]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     strategy:
@@ -1014,12 +1242,20 @@ jobs:
           python3 -m venv formal/.venv
           formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
 
+      - name: Download mutation Z3 oracles
+        if: needs.formal-mutation-oracles.outputs.needed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-oracles
+          path: ${{ runner.temp }}/mutation-oracles
+
       # Main judges with its own current version: main changes only through pull requests, and there the
       # version on main already judged any edit to the judge. An older judge could reject a newer, valid pair.
       - name: Verify diff-scoped mutation fidelity
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           TAXHARNESS_MAIN_JUDGE: ${{ github.workspace }}
+          TAXHARNESS_ORACLE_CAPTURE_DIR: ${{ needs.formal-mutation-oracles.outputs.needed == 'true' && format('{0}/mutation-oracles', runner.temp) || '' }}
           EVENT_NAME: ${{ github.event_name }}
           LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
@@ -1060,8 +1296,8 @@ jobs:
 
   formal-mutation-summary:
     name: Mutation fidelity summary
-    if: ${{ !cancelled() && (needs.pr-check.result == 'success' || needs.formal-mutation.result == 'success') }}
-    needs: [pr-check, formal-mutation]
+    if: ${{ !cancelled() && (needs.pr-mutation.result == 'success' || needs.formal-mutation.result == 'success') }}
+    needs: [pr-mutation, formal-mutation]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -28,6 +28,7 @@ export function mergeRecordsWithUniqueIds<T>(
   options?: {
     fallbackPrefix?: string;
     preserveIds?: boolean;
+    retainDuplicate?: (record: T) => boolean;
     existingSources?: Partial<Record<number, PdfSource>>;
     incomingSources?: Partial<Record<number, PdfSource>>;
     remap?: (source: PdfSource) => PdfSource;
@@ -51,9 +52,11 @@ export function mergeRecordsWithUniqueIds<T>(
     const remaining = available.get(key) ?? 0;
     if (remaining > 0) {
       available.set(key, remaining - 1);
-      skipped += 1;
-      skippedRecords.push(record);
-      return;
+      if (!options?.retainDuplicate?.(record)) {
+        skipped += 1;
+        skippedRecords.push(record);
+        return;
+      }
     }
     const recordId = recordIdOf(record);
     const id = uniqueId(recordId ?? `${prefix}-${records.length}`, taken);

@@ -23,7 +23,7 @@ import {
   type PriorSubmissionProvenance,
 } from "../../workspace/submitted-provenance.js";
 import { readWorkspaceSidecar, type WorkspaceSidecar } from "../workspace/sidecar.js";
-import type { mergeSubmittedLots } from "./crossfoot.js";
+import type { mergeSubmittedLots } from "./capital.js";
 import { applyForm1095AAssembly } from "./form1095a-assembly.js";
 import { applyForm1098ScheduleAAssembly } from "./form1098-assembly.js";
 import type { DocState, Finding } from "./records.js";
@@ -202,7 +202,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
     pdfLots: keptNew(reconciled.capitalLots).filter((lot) => !lotMerge.warnedExisting.has(lot)),
     structuredInts: draft.form1099Ints,
     structuredDivs: draft.form1099Divs,
-    structuredLots: draft.capitalLots,
+    structuredLots: draft.capitalLots.filter((lot) => !lotMerge.supersededExisting.has(lot)),
     pdfLabel: () => "the submitted extraction",
     structuredLabel: () => "the existing draft",
   })) {

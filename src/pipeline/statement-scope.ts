@@ -17,36 +17,18 @@ const CORPORATE_SUFFIXES = new Set([
   "plc",
 ]);
 
-const BROKER_ALIASES = new Map<string, string>([
-  ["fidelity", "fidelity"],
-  ["fidelity investments", "fidelity"],
-  ["fidelity brokerage", "fidelity"],
-  ["fidelity brokerage services", "fidelity"],
+const BROKER_PREFIX_ALIASES: readonly (readonly [string, string, boolean?])[] = [
+  ["vanguard", "vanguard", true],
+  ["robinhood", "robinhood", true],
+  ["wealthfront", "wealthfront", true],
+  ["fidelity", "fidelity", true],
   ["national financial services", "fidelity"],
   ["charles schwab", "schwab"],
-  ["schwab", "schwab"],
-  ["schwab brokerage", "schwab"],
-  ["vanguard", "vanguard"],
-  ["vanguard group", "vanguard"],
-  ["vanguard brokerage", "vanguard"],
-  ["vanguard brokerage services", "vanguard"],
-  ["vanguard marketing", "vanguard"],
-  ["robinhood", "robinhood"],
-  ["robinhood markets", "robinhood"],
-  ["robinhood securities", "robinhood"],
-  ["robinhood financial", "robinhood"],
-  ["robinhood crypto", "robinhood"],
-  ["wealthfront", "wealthfront"],
-  ["wealthfront brokerage", "wealthfront"],
-  ["wealthfront capital market", "wealthfront"],
-  ["etrade", "e trade"],
-  ["e trade", "e trade"],
-  ["e trade securities", "e trade"],
-  ["etrade securities", "e trade"],
+  ["e trade", "e trade", true],
+  ["etrade", "e trade", true],
   ["morgan stanley", "e trade"],
-  ["morgan stanley wealth management", "e trade"],
   ["ally invest", "ally invest"],
-]);
+];
 
 export function normalizeLifecycleParty(text: string): string {
   const withoutAgent = text.replace(/\s+as agent\b.*$/i, "");
@@ -59,17 +41,10 @@ export function normalizeLifecycleParty(text: string): string {
   const words = base.split(" ");
   while (words.length > 1 && CORPORATE_SUFFIXES.has(words.at(-1) ?? "")) words.pop();
   const joined = words.join(" ").replace(/^the /, "");
-  const alias = BROKER_ALIASES.get(joined);
-  if (alias) return alias;
-  if (joined.startsWith("vanguard ")) return "vanguard";
-  if (joined.startsWith("robinhood ")) return "robinhood";
-  if (joined.startsWith("wealthfront ")) return "wealthfront";
-  if (joined.startsWith("fidelity ")) return "fidelity";
-  if (joined.startsWith("national financial services")) return "fidelity";
-  if (joined.startsWith("charles schwab")) return "schwab";
-  if (joined.startsWith("e trade ") || joined.startsWith("etrade ")) return "e trade";
-  if (joined.startsWith("morgan stanley")) return "e trade";
-  if (joined.startsWith("ally invest")) return "ally invest";
+  if (joined === "schwab" || joined === "schwab brokerage") return "schwab";
+  for (const [prefix, canonical, wordBoundary] of BROKER_PREFIX_ALIASES) {
+    if (wordBoundary ? joined === prefix || joined.startsWith(`${prefix} `) : joined.startsWith(prefix)) return canonical;
+  }
   return joined;
 }
 

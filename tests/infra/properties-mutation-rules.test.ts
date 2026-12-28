@@ -5,7 +5,7 @@ import path from "node:path";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EQUIVALENT_MUTANTS } from "../../formal/mutation/equivalent-mutants.ts";
-import { isJudgeFile } from "../../formal/mutation/main-judge.ts";
+import { isJudgeFile, stripOracleDirArgs } from "../../formal/mutation/main-judge.ts";
 import {
   compareRules,
   disprovedClaimErrors,
@@ -398,5 +398,57 @@ process.exitCode = delegated ?? (${verdict} ? 0 : 1);
     expect(status).toBe(0);
     repo.change({ [TOY]: () => toy("!loose"), [LIMITS]: () => "export const LIMIT = 'loose';\n" });
     expect(repo.run(TOY).status).toBe(1);
+  }, 60_000);
+
+  it("clears TAXHARNESS_ORACLE_CAPTURE_DIR and strips --oracle-dir when re-running on base", () => {
+    expect(stripOracleDirArgs(["--python", "py", "--oracle-dir", "/tmp/a", "--oracle-dir=/tmp/b", "--shard", "1/6"])).toEqual([
+      "--python",
+      "py",
+      "--shard",
+      "1/6",
+    ]);
+    const repo = new Repo();
+    const logPath = path.join(repo.dir, "invocations.jsonl");
+    const recorder = `import { appendFileSync } from "node:fs";
+import path from "node:path";
+import { runMainsJudge } from "./main-judge.ts";
+const root = path.resolve(import.meta.dirname, "../..");
+const delegated = await runMainsJudge(root, "${TOY}", "base", process.argv.slice(2));
+if (delegated !== null) {
+  process.exitCode = delegated;
+} else {
+  const isBase = !process.argv.includes("--changed-from");
+  appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({
+    isBase,
+    args: process.argv.slice(2),
+    envOracleDir: process.env.TAXHARNESS_ORACLE_CAPTURE_DIR ?? null,
+  }) + "\\n");
+  process.exitCode = isBase ? 0 : 1;
+}
+`;
+    repo.write("formal/mutation/main-judge.ts", readFileSync(path.join(ROOT, "formal/mutation/main-judge.ts"), "utf8"));
+    repo.write(TOY, recorder);
+    repo.git("init", "-q");
+    repo.commit("base");
+    repo.git("branch", "base");
+    repo.change({ [TOY]: (text) => `${text}\nexport const edited = 1;\n` });
+    const run = spawnSync("bun", [TOY, "--changed-from", "base", "--oracle-dir", "/tmp/head-oracles", "--shard", "1/6"], {
+      cwd: repo.dir,
+      encoding: "utf8",
+      env: { ...GIT_ENV, TAXHARNESS_MAIN_JUDGE: undefined, TAXHARNESS_ORACLE_CAPTURE_DIR: "/tmp/head-env-oracles" },
+    });
+    expect(run.status, `${run.stdout}${run.stderr}`).toBe(1);
+    const records = readFileSync(logPath, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { isBase: boolean; args: string[]; envOracleDir: string | null });
+    expect(records).toEqual([
+      {
+        isBase: false,
+        args: ["--changed-from", "base", "--oracle-dir", "/tmp/head-oracles", "--shard", "1/6"],
+        envOracleDir: "/tmp/head-env-oracles",
+      },
+      { isBase: true, args: ["--shard", "1/6"], envOracleDir: null },
+    ]);
   }, 60_000);
 });

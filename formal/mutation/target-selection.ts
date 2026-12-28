@@ -125,7 +125,7 @@ export function selectTargetsForChangedFiles(
       }
       continue;
     }
-    if (rel.startsWith("formal/mutation/")) {
+    if (rel.startsWith("formal/mutation/") || rel === "scripts/verify/shard-spec.ts") {
       touchedFormalHarness = true;
     }
   }

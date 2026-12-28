@@ -56,14 +56,31 @@ export function changedJudgeFiles(root: string, base: string): string[] {
   return lines(git(root, ["diff", "--name-only", base, "HEAD", "--", JUDGE_DIR])).filter(isJudgeFile);
 }
 
-function runIn(judged: string, dir: string, script: string, args: readonly string[]): number {
-  const run = spawnSync(process.execPath, [path.join(dir, script), ...args], { cwd: dir, stdio: "inherit", env: { ...process.env, [ACTIVE]: judged } });
+function runIn(judged: string, dir: string, script: string, args: readonly string[], clearOracleEnv = false): number {
+  const env: NodeJS.ProcessEnv = { ...process.env, [ACTIVE]: judged };
+  if (clearOracleEnv) delete env.TAXHARNESS_ORACLE_CAPTURE_DIR;
+  const run = spawnSync(process.execPath, [path.join(dir, script), ...args], { cwd: dir, stdio: "inherit", env });
   return run.status ?? 1;
 }
 
 function withoutBase(args: readonly string[]): string[] {
   const at = args.indexOf("--changed-from");
   return at < 0 ? [...args] : [...args.slice(0, at), ...args.slice(at + 2)];
+}
+
+export function stripOracleDirArgs(args: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === undefined) continue;
+    if (arg === "--oracle-dir") {
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith("--oracle-dir=")) continue;
+    out.push(arg);
+  }
+  return out;
 }
 
 export async function runMainsJudge(root: string, script: string, baseRef: string, args: readonly string[]): Promise<number | null> {
@@ -80,7 +97,7 @@ export async function runMainsJudge(root: string, script: string, baseRef: strin
   const code = await withTree(root, "HEAD", { ref: base, files: mainFiles }, (dir) => runIn(root, dir, script, args));
   if (code === 0) return 0;
   console.log("judge: main's version rejects this change. Checking that it still accepts main itself.");
-  if ((await withTree(root, base, null, (dir) => runIn(dir, dir, script, withoutBase(args)))) === 0) {
+  if ((await withTree(root, base, null, (dir) => runIn(dir, dir, script, withoutBase(stripOracleDirArgs(args)), true))) === 0) {
     console.log("judge: main's version accepts main, so its verdict stands. If the judge change is right, merge it on its own first.");
     return code;
   }
