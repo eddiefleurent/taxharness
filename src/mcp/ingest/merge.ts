@@ -1,7 +1,12 @@
 import type { ZipBudget } from "../../parsers/index.js";
 import { type BrokerImportFile, MAX_PREVIEW_ROWS, previewBrokerImport } from "../../pipeline/broker-import-preview.js";
+import {
+  capitalLotSupersessionScope,
+  collectSupersedingCorrectedLotScopes,
+  hasCompatibleCorrectedScope,
+} from "../../pipeline/corrected-supersession.js";
 import { crossFormatDuplicateWarnings } from "../../pipeline/cross-format-warnings.js";
-import { reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
+import { isCorrectedDraftRecord, reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
 import {
   extractCarryforwardDraft,
   mergeCarryforwardFields,
@@ -45,6 +50,7 @@ function partitionIncoming<T>(
   keyOf: (record: unknown) => string,
   existing: readonly unknown[],
   incoming: readonly T[],
+  retainDuplicate?: (record: T) => boolean,
 ): { kept: T[]; unmatched: T[] } {
   if (existing.length === 0) return { kept: [...incoming], unmatched: [...incoming] };
   const available = new Map<string, number>();
@@ -60,7 +66,7 @@ function partitionIncoming<T>(
     const remaining = available.get(key) ?? 0;
     if (remaining > 0) {
       available.set(key, remaining - 1);
-      continue;
+      if (!retainDuplicate?.(record)) continue;
     }
     kept.push(record);
     if (!existingKeys.has(key)) unmatched.push(record);
@@ -121,7 +127,27 @@ export function mergeStructuredIngest(
   const mergedInts = mergeRecordKind("form1099Ints", rawBaseInts, sink.structured1099Ints);
   const mergedDivs = mergeRecordKind("form1099Divs", rawBaseDivs, sink.structured1099Divs);
   const lotKeyOf = lotKeyFor(rawBaseLots);
-  const mergedLots = mergeRecordKind("capitalLots", rawBaseLots, sink.capitalLots, { keyOf: lotKeyOf });
+  const baseLotCounts = new Map<string, number>();
+  for (const record of rawBaseLots) {
+    const key = lotKeyOf(record);
+    baseLotCounts.set(key, (baseLotCounts.get(key) ?? 0) + 1);
+  }
+  const supersedingLotScopes = collectSupersedingCorrectedLotScopes({
+    existingCountByKey: baseLotCounts,
+    incoming: sink.capitalLots,
+    keyOf: (record) => lotKeyOf(record),
+    parsedOf: (record) => record,
+    isCorrected: (record) => isCorrectedDraftRecord(record),
+  });
+  const retainSupersedingLot = (record: unknown): boolean => {
+    if (supersedingLotScopes.length === 0 || !isCorrectedDraftRecord(record)) return false;
+    const parsed = CapitalLotSchema.safeParse(record);
+    return parsed.success && hasCompatibleCorrectedScope(capitalLotSupersessionScope(parsed.data), supersedingLotScopes);
+  };
+  const mergedLots = mergeRecordKind("capitalLots", rawBaseLots, sink.capitalLots, {
+    keyOf: lotKeyOf,
+    retainDuplicate: retainSupersedingLot,
+  });
   const reconciledInts = reconcileCrossBatchKind({
     kind: "form1099Ints",
     existingCount: rawBaseInts.length,
@@ -145,7 +171,7 @@ export function mergeStructuredIngest(
   const keptLots = new Set<unknown>(reconciledLots.keptIncoming);
   const intsPartition = partitionIncoming(RECORD_KEYS.form1099Ints, rawBaseInts, sink.structured1099Ints);
   const divsPartition = partitionIncoming(RECORD_KEYS.form1099Divs, rawBaseDivs, sink.structured1099Divs);
-  const lotsPartition = partitionIncoming(lotKeyOf, rawBaseLots, sink.capitalLots);
+  const lotsPartition = partitionIncoming(lotKeyOf, rawBaseLots, sink.capitalLots, retainSupersedingLot);
   const ints = {
     kept: intsPartition.kept.filter((record) => keptInts.has(record)),
     unmatched: intsPartition.unmatched.filter((record) => keptInts.has(record)),

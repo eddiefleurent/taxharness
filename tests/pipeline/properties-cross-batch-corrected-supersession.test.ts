@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mergeStructuredIngest } from "../../src/mcp/ingest/merge.js";
 import { mergeReconciledWithDraft } from "../../src/mcp/submit/assembly.js";
-import { mergeSubmittedLots } from "../../src/mcp/submit/crossfoot.js";
+import { mergeSubmittedLots } from "../../src/mcp/submit/capital.js";
 import { applyForm1098ScheduleAAssembly } from "../../src/mcp/submit/form1098-assembly.js";
 import type { PostExtractionAssemblyResult } from "../../src/pipeline/post-extract-assembly.js";
 import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";

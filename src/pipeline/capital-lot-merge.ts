@@ -7,7 +7,11 @@ import {
   reconcileCrossFormatPartition,
   resolveCapitalLotFormat,
 } from "./broker-lot-reconcile.js";
-import { capitalLotSupersessionScope, hasCompatibleCorrectedScope } from "./corrected-supersession.js";
+import {
+  capitalLotSupersessionScope,
+  collectSupersedingCorrectedLotScopes,
+  hasCompatibleCorrectedScope,
+} from "./corrected-supersession.js";
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "./dedupe-lots.js";
 import { accountsConflict, canonicalBrokerKey } from "./dedupe-payer-index.js";
 import { isCorrectedDraftRecord, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
@@ -170,14 +174,20 @@ function mergeCapitalLots(
   });
 
   const survivingExistingCount = records.length;
-  const supersedingCorrectedScopes = incoming.flatMap((rawRecord, index) => {
-    if (incomingIsReplay[index] || incomingPdfVsExisting.droppedPdfIndices.has(index)) return [];
-    const upgraded = existingPdfVsIncoming.updatedStructured.get(index);
-    const parsed = upgraded ?? incomingParsed[index];
-    if (!parsed || !isCorrectedDraftRecord(upgraded ?? rawRecord)) return [];
-    return (duplicateAvailable.get(lotKeyFromParsed(upgraded ?? rawRecord, parsed)) ?? 0) === 0 || !hasVerifiedLotIdentity(parsed)
-      ? [capitalLotSupersessionScope(parsed)]
-      : [];
+  const supersedingCorrectedScopes = collectSupersedingCorrectedLotScopes({
+    existingCountByKey: duplicateAvailable,
+    incoming,
+    keyOf: (rawRecord, index) => {
+      const upgraded = existingPdfVsIncoming.updatedStructured.get(index);
+      return lotKeyFromParsed(upgraded ?? rawRecord, upgraded ?? incomingParsed[index]);
+    },
+    parsedOf: (_rawRecord, index) => existingPdfVsIncoming.updatedStructured.get(index) ?? incomingParsed[index],
+    isCorrected: (rawRecord, index) => isCorrectedDraftRecord(existingPdfVsIncoming.updatedStructured.get(index) ?? rawRecord),
+    isExcluded: (_rawRecord, index) => Boolean(incomingIsReplay[index] || incomingPdfVsExisting.droppedPdfIndices.has(index)),
+    includeUnverified: (_parsed, _rawRecord, index) => {
+      const lot = existingPdfVsIncoming.updatedStructured.get(index) ?? incomingParsed[index];
+      return lot !== undefined && !hasVerifiedLotIdentity(lot);
+    },
   });
   const taken = new Set(records.flatMap((record) => lotIdOf(record) ?? []));
   let skipped = 0;
