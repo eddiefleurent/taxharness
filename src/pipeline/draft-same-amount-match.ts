@@ -1,6 +1,6 @@
 import { draftRecordScope } from "./corrected-supersession.js";
 import { isTokenizedAccountId } from "./dedupe-lots.js";
-import { matchSameAmountSignature } from "./same-amount-flow-match.js";
+import { type FlowWork, matchSameAmountSignature } from "./same-amount-flow-match.js";
 import type { RecordLifecycleMeta } from "./statement-lifecycle.js";
 import { ScopeIndex } from "./statement-lifecycle-index.js";
 import type { ScopeKey } from "./statement-scope.js";
@@ -52,7 +52,7 @@ function groupBySignature(entries: readonly SameAmountEntry[]): Map<string, Same
   return grouped;
 }
 
-export function pairSameAmountCorrections(entries: readonly SameAmountEntry[], defaultParty = ""): Set<object> {
+export function pairSameAmountCorrections(entries: readonly SameAmountEntry[], defaultParty = "", work?: FlowWork): Set<object> {
   const originals = entries.filter((entry) => entry.meta.lifecycle === "normal");
   const corrections = entries.filter((entry) => entry.meta.lifecycle === "corrected");
   const originalsBySig = groupBySignature(originals);
@@ -99,7 +99,7 @@ export function pairSameAmountCorrections(entries: readonly SameAmountEntry[], d
   for (const [sig, sigOpen] of openBySig) {
     const sigUnclaimed = unclaimedBySig.get(sig);
     if (!sigUnclaimed || sigUnclaimed.length === 0) continue;
-    const { supersededOriginals, pairedCorrections } = matchSameAmountSignature(sigUnclaimed, sigOpen);
+    const { supersededOriginals, pairedCorrections } = matchSameAmountSignature(sigUnclaimed, sigOpen, work);
     for (const original of supersededOriginals) {
       original.meta.lifecycle = "superseded_original";
       paired.add(original.data);

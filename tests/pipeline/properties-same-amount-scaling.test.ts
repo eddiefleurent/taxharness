@@ -167,6 +167,27 @@ function makeEntry(
   };
 }
 
+function measurePairing(entries: readonly RefEntry[]) {
+  let scopeReads = 0;
+  const observed = entries.map((entry) => ({
+    data: entry.data,
+    signature: entry.signature,
+    get meta() {
+      scopeReads++;
+      return entry.meta;
+    },
+  }));
+  const work = { edgeInspections: 0 };
+  const paired = pairSameAmountCorrections(observed, "", work);
+  const expectLinearWork = () => {
+    expect(scopeReads).toBeGreaterThan(0);
+    expect(scopeReads).toBeLessThanOrEqual(32 * entries.length);
+    expect(work.edgeInspections).toBeGreaterThan(0);
+    expect(work.edgeInspections).toBeLessThanOrEqual(32 * entries.length);
+  };
+  return { paired, expectLinearWork };
+}
+
 function makeSameAmountLot(index: number, overrides: Partial<CapitalLot> = {}): CapitalLot {
   return CapitalLotSchema.parse({
     id: `lot-${index}`,
@@ -238,34 +259,28 @@ describe("scope-class capacitated flow matching parity and scaling", () => {
     );
   });
 
-  it("matches 4,000 identical-scope originals and 6,000 corrections well under 250 ms", () => {
+  it("matches 4,000 identical-scope originals and 6,000 corrections with bounded work", () => {
     const originals = Array.from({ length: 4_000 }, (_, i) => makeEntry(`o-${i}`, "normal", null, null));
     const corrections = Array.from({ length: 6_000 }, (_, i) => makeEntry(`c-${i}`, "corrected", null, null));
     const entries = [...originals, ...corrections];
 
-    const start = performance.now();
-    const paired = pairSameAmountCorrections(entries);
-    const elapsedMs = performance.now() - start;
-
-    expect(elapsedMs).toBeLessThan(250);
+    const { paired, expectLinearWork } = measurePairing(entries);
     expect(originals.every((e) => e.meta.lifecycle === "superseded_original")).toBe(true);
     expect(paired.size).toBe(8_000);
+    expectLinearWork();
   });
 
-  it("handles 5,000 distinct accounts and 5,000 distinct recipients in sub-quadratic time under 250 ms", () => {
+  it("handles 5,000 distinct accounts and 5,000 distinct recipients with bounded work", () => {
     const accountOriginals = Array.from({ length: 4_000 }, (_, i) =>
       makeEntry(`oa-${i}`, "normal", `ACCT-${String(i).padStart(8, "0")}`, null),
     );
     const accountCorrections = Array.from({ length: 6_000 }, (_, i) =>
       makeEntry(`ca-${i}`, "corrected", i < 5_000 ? `<account_${i.toString(16).padStart(8, "0")}>` : null, null),
     );
-    const startAccounts = performance.now();
-    const pairedAccounts = pairSameAmountCorrections([...accountOriginals, ...accountCorrections]);
-    const accountsMs = performance.now() - startAccounts;
-
-    expect(accountsMs).toBeLessThan(250);
+    const accounts = measurePairing([...accountOriginals, ...accountCorrections]);
     expect(accountOriginals.every((e) => e.meta.lifecycle === "superseded_original")).toBe(true);
-    expect(pairedAccounts.size).toBe(8_000);
+    expect(accounts.paired.size).toBe(8_000);
+    accounts.expectLinearWork();
 
     const recOriginals = Array.from({ length: 4_000 }, (_, i) =>
       makeEntry(`or-${i}`, "normal", i % 2 === 0 ? `ACCT-${String(i).padStart(8, "0")}` : null, `recipient-${i}`),
@@ -274,13 +289,10 @@ describe("scope-class capacitated flow matching parity and scaling", () => {
       const rec = i < 4_000 ? `recipient-${i}` : i < 5_000 ? `<name_${i.toString(16).padStart(8, "0")}>` : null;
       return makeEntry(`cr-${i}`, "corrected", i % 2 === 0 ? `<account_${i.toString(16).padStart(8, "0")}>` : null, rec);
     });
-    const startRec = performance.now();
-    const pairedRec = pairSameAmountCorrections([...recOriginals, ...recCorrections]);
-    const recMs = performance.now() - startRec;
-
-    expect(recMs).toBeLessThan(250);
+    const recipients = measurePairing([...recOriginals, ...recCorrections]);
     expect(recOriginals.every((e) => e.meta.lifecycle === "superseded_original")).toBe(true);
-    expect(pairedRec.size).toBe(4_000);
+    expect(recipients.paired.size).toBe(4_000);
+    recipients.expectLinearWork();
   });
 
   it("property: preserves earlier correction priority across and beyond 33 distinct runs and >256 graph nodes", async () => {
@@ -374,7 +386,7 @@ describe("scope-class capacitated flow matching parity and scaling", () => {
     );
   });
 
-  it("preserves priority at scale when 4,000 contending corrections have shorter-path later matches under 250 ms", () => {
+  it("preserves priority with bounded edge inspections for 4,000 contending corrections with shorter-path later matches", () => {
     const count = 2_000;
     const originals = Array.from({ length: count }, (_, i) =>
       makeEntry(`os-${i}`, "normal", null, `<name_${(i + 1).toString(16).padStart(8, "0")}>`),
@@ -389,17 +401,15 @@ describe("scope-class capacitated flow matching parity and scaling", () => {
       );
     }
 
-    const start = performance.now();
-    const paired = pairSameAmountCorrections([...originals, ...interleaved]);
-    const elapsedMs = performance.now() - start;
+    const { paired, expectLinearWork } = measurePairing([...originals, ...interleaved]);
 
-    expect(elapsedMs).toBeLessThan(250);
     expect(originals.every((e) => e.meta.lifecycle === "superseded_original")).toBe(true);
     const expectedWinners = interleaved.slice(0, count);
     const expectedLosers = interleaved.slice(count);
     expect(expectedWinners.every((e) => paired.has(e.data))).toBe(true);
     expect(expectedLosers.every((e) => !paired.has(e.data))).toBe(true);
     expect(paired.size).toBe(count * 2);
+    expectLinearWork();
   });
 
   it("reconciles 4,000 identical-amount capital lots across batches in milliseconds without stalling", () => {
