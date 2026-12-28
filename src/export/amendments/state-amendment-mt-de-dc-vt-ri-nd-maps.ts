@@ -257,12 +257,13 @@ export function planMtDeDcVtRiNdAmendment(args: StateAmendmentPlanArgs): Officia
     const A = RI_RI1040_AMENDED_FIELDS;
     const totalTax13b = parseRiMoneyCents(v.text, F.totalTax13b, F.totalTax13bCents);
     const basePayments = parseRiMoneyCents(v.text, F.totalPayments);
+    const baseOtherPayments = parseRiMoneyCents(v.text, F.otherPayments);
     const totalPayments14g = sumSafeCents([basePayments, paid]);
     const netPayments14i = sumSafeCents([totalPayments14g, -prior]);
     const due15a = Math.max(0, sumSafeCents([totalTax13b, -netPayments14i]));
     const overpaid16 = Math.max(0, sumSafeCents([netPayments14i, -totalTax13b]));
     v.checkboxes[A.amendedCheckbox] = true;
-    setRiMoney(v.text, F.otherPayments, paid);
+    setRiMoney(v.text, F.otherPayments, sumSafeCents([baseOtherPayments, paid]));
     setRiMoney(v.text, F.totalPayments, totalPayments14g);
     setRiMoney(v.text, F.previouslyIssued, prior);
     setRiMoney(v.text, F.netPayments, netPayments14i);

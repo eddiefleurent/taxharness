@@ -28,7 +28,7 @@ import {
 } from "./state-amendment-pa-nc-maps.js";
 import { mandatoryPagesOf, STATE_AMENDMENT_PAGE_MANIFESTS } from "./state-amendment-page-manifests.js";
 import { residentAmendment, type StateAmendmentPlanArgs } from "./state-amendment-resident-maps.js";
-import { type OfficialAmendedFormEntry, reconcilePairs } from "./state-amendment-verify.js";
+import { type OfficialAmendedFormEntry, RESIDENT_AMENDMENT_LINE_SUMS, reconcilePairs } from "./state-amendment-verify.js";
 import { planWiInIaKsKyOrAmendment } from "./state-amendment-wi-in-ia-ks-ky-or-maps.js";
 
 export const MD_502X_2025_TEMPLATE_SHA256 = "d777856c7ca2ac043f7e923383791a1cb3ebbb9d7041578b28e02a91ce3deb86";
@@ -120,6 +120,7 @@ export function planStateAmendmentEntries(args: StateAmendmentPlanArgs): Officia
         pageIndices: [0, 1, 2, 3],
         reconcileFields: reconcilePairs(values, [A.priorOverpayment, F.totalTaxLine37, A.priorPaid, F.totalPayments, F.refund, F.taxDue]),
         reconcileCheckboxes: [A.amendedCheckbox],
+        reconcileLineSums: RESIDENT_AMENDMENT_LINE_SUMS.MA,
       },
     ];
   }
