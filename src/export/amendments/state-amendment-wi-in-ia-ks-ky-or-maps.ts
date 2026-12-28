@@ -3,7 +3,7 @@ import type { FormFieldValues } from "../field-format.js";
 import { IN_IT40_FIELDS, mapInIt40Fields } from "../states/co-az-md-in-field-maps.js";
 import { KY_740_FIELDS, mapKy740Fields } from "../states/la-ky-or-field-maps.js";
 import { mapOr40Fields } from "../states/or-field-map.js";
-import { statePaymentsTotal, wholeDollarDigits as w } from "../states/state-field-map-kit.js";
+import { wholeDollarDigits as w } from "../states/state-field-map-kit.js";
 import { IA_1040_FIELDS, KS_K40_FIELDS, mapIa1040Fields, mapKsK40Fields } from "../states/ut-ia-ks-field-maps.js";
 import { mapWiForm1Fields, WI_FORM1_FIELDS, wiForm1RawPaymentCents } from "../states/wi-mn-field-maps.js";
 import type { StateAmendmentPlanArgs } from "./state-amendment-resident-maps.js";
@@ -86,8 +86,6 @@ export function planWiInIaKsKyOrAmendment({
   if (!settlement) return undefined;
   const paid = round(settlement.priorPaidCents);
   const prior = round(settlement.priorOverpaymentCents);
-  const payments = round(statePaymentsTotal(s));
-  const adjusted = sumSafeCents([payments, paid, -prior]);
   const refund = round(settlement.additionalRefundCents);
   const due = round(settlement.additionalOwedCents);
   const federalChanged = report.rows.some((row) => row.changeCents !== 0);
@@ -257,17 +255,29 @@ export function planWiInIaKsKyOrAmendment({
     const v = mapKsK40Fields(input, s, after);
     const F = KS_K40_FIELDS;
     const A = KS_K40_AMENDED_FIELDS;
+    const ksTax18 = parseWholeDollarsCents(v.text[F.totalTaxBalance]);
+    const ksBasePayments = sumSafeCents([
+      parseWholeDollarsCents(v.text[F.withholding]),
+      parseWholeDollarsCents(v.text[F.estimatedPayments]),
+      parseWholeDollarsCents(v.text[F.extensionPayments]),
+      parseWholeDollarsCents(v.text[F.eitcRefundable]),
+      parseWholeDollarsCents(v.text[F.refundableOther]),
+      parseWholeDollarsCents(v.text[F.ptetCredit]),
+    ]);
+    const ksTotal27 = sumSafeCents([ksBasePayments, paid, -prior]);
+    const ksDue = Math.max(0, sumSafeCents([ksTax18, -ksTotal27]));
+    const ksRefund = Math.max(0, sumSafeCents([ksTotal27, -ksTax18]));
     v.checkboxes[A.amendedFederal] = federalChanged;
     v.checkboxes[A.amendedKansasOnly] = !federalChanged;
-    v.checkboxes[A.totalRefundableNegative] = adjusted < 0;
+    v.checkboxes[A.totalRefundableNegative] = ksTotal27 < 0;
     Object.assign(v.text, {
       [A.priorPaid]: w(paid),
       [A.priorOverpayment]: w(prior),
-      [F.totalRefundable]: w(Math.abs(adjusted)),
-      [F.underpayment]: w(due),
-      [F.amountOwed]: w(due),
-      [F.overpayment]: w(refund),
-      [F.refund]: w(refund),
+      [F.totalRefundable]: w(Math.abs(ksTotal27)),
+      [F.underpayment]: w(ksDue),
+      [F.amountOwed]: w(ksDue),
+      [F.overpayment]: w(ksRefund),
+      [F.refund]: w(ksRefund),
     });
     return [
       makeEntry(
@@ -278,6 +288,8 @@ export function planWiInIaKsKyOrAmendment({
         [federalChanged ? A.amendedFederal : A.amendedKansasOnly],
         RESIDENT_SHA256.ks_k40 ?? "",
         [0, 1],
+        undefined,
+        RESIDENT_AMENDMENT_LINE_SUMS.KS,
       ),
     ];
   }
@@ -286,18 +298,26 @@ export function planWiInIaKsKyOrAmendment({
     const v = mapKy740Fields(input, s, after);
     const F = KY_740_FIELDS;
     const A = KY_740_AMENDED_FIELDS;
-    const taxPlusPrior = sumSafeCents([round(s.totalTaxCents), prior]);
-    const totalPayments = sumSafeCents([payments, paid]);
+    const kyTax28 = parseWholeDollarsCents(v.text[F.line28]);
+    const taxPlusPrior = sumSafeCents([kyTax28, prior]);
+    const kyBasePayments = sumSafeCents([
+      parseWholeDollarsCents(v.text[F.line31a]),
+      parseWholeDollarsCents(v.text[F.line31b]),
+      parseWholeDollarsCents(v.text[F.line31g]),
+    ]);
+    const totalPayments = sumSafeCents([kyBasePayments, paid]);
+    const kyDue = Math.max(0, sumSafeCents([taxPlusPrior, -totalPayments]));
+    const kyRefund = Math.max(0, sumSafeCents([totalPayments, -taxPlusPrior]));
     v.checkboxes[A.amendedCheckbox] = true;
     Object.assign(v.text, {
       [A.priorOverpayment]: w(prior),
       [F.line30]: w(taxPlusPrior),
       [A.priorPaid]: w(paid),
       [F.line32]: w(totalPayments),
-      [F.line33]: w(due),
-      [F.line36]: w(due),
-      [F.line37]: w(refund),
-      [F.line41]: w(refund),
+      [F.line33]: w(kyDue),
+      [F.line36]: w(kyDue),
+      [F.line37]: w(kyRefund),
+      [F.line41]: w(kyRefund),
     });
     v.warnings.push("Attach a written explanation of changes and any amended Kentucky schedules with Form 740.");
     return [
@@ -309,6 +329,8 @@ export function planWiInIaKsKyOrAmendment({
         [A.amendedCheckbox],
         RESIDENT_SHA256.ky_740 ?? "",
         [0, 1, 2],
+        undefined,
+        RESIDENT_AMENDMENT_LINE_SUMS.KY,
       ),
     ];
   }

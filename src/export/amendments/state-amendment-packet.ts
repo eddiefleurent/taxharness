@@ -33,6 +33,7 @@ import {
   NJ_1040X_FORM_PAGE_INDICES,
   NY_IT201X_2025_TEMPLATE_SHA256,
   type OfficialAmendedFormEntry,
+  RESIDENT_AMENDMENT_LINE_SUMS,
   reconcilePairs,
   reconcileRadioPairs,
   verifyReconciliation,
@@ -193,11 +194,12 @@ function planOfficialStateAmendedForms(args: {
           pageIndices: [0, 1],
           reconcileFields: reconcilePairs(
             values,
-            [F.residentsTaxCalc, F.incomeTax, F.totalTax, F.priorPaid, F.priorOverpayment, F.refund, F.amountOwed],
-            [F.eitc, F.childTaxCredit],
+            [F.residentsTaxCalc, F.incomeTax, F.totalTax, F.priorPaid, F.totalPayments, F.priorOverpayment, F.refund, F.amountOwed],
+            [F.ptetCredit, F.eitc, F.childTaxCredit],
           ),
           reconcileCheckboxes: [F.filingStatus],
           reconcileRadios: reconcileRadioPairs(values, [F.filedFederal1040X]),
+          reconcileLineSums: RESIDENT_AMENDMENT_LINE_SUMS.IL,
         },
       ],
     };

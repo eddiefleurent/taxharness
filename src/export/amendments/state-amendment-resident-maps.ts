@@ -119,12 +119,13 @@ export function residentAmendment({
   if (code === "OH") {
     const v = mapOhIt1040Fields(input, s, after);
     v.checkboxes.CHK_AMD = true;
-    const ohWithholding = round(s.withholdingCents);
-    const ohEstimatedAndPrior = sumSafeCents([round(s.estimatedPaymentsCents), paid]);
-    const ohRefundable = round(s.refundableCreditsCents ?? 0);
+    const ohTax = textDollarsToCents(v, "L13");
+    const ohWithholding = textDollarsToCents(v, "L14");
+    const ohEstimatedAndPrior = sumSafeCents([textDollarsToCents(v, "L15"), paid]);
+    const ohBaseRefundable = textDollarsToCents(v, "L16");
+    const ohRefundable = ohBaseRefundable > 0 ? ohBaseRefundable : round(s.refundableCreditsCents ?? 0);
     const ohTotalPayments = sumSafeCents([ohWithholding, ohEstimatedAndPrior, ohRefundable]);
     const ohNet = sumSafeCents([ohTotalPayments, -prior]);
-    const ohTax = round(s.totalTaxCents);
     const ohDue = Math.max(0, sumSafeCents([ohTax, -ohNet]));
     const ohRefund = Math.max(0, sumSafeCents([ohNet, -ohTax]));
     Object.assign(v.text, {

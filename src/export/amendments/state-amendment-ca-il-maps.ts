@@ -1,11 +1,17 @@
-import { sumSafeCents } from "../../tax/core/money.js";
+import { roundToWholeDollarsCents as round, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { AmendmentReport, StateAmendmentReport } from "../../tax/index.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues, RadioFieldValue } from "../field-format.js";
 import { type ResolvedFilingStatus, resolveCheckboxStatus } from "../states/state-checkbox-maps.js";
-import { otherStateCreditCentsOf, stateLineCents, wholeDollarDigits } from "../states/state-field-map-kit.js";
+import {
+  otherStateCreditCentsOf,
+  ptetCreditAppliedCentsOf,
+  ptetCreditTotalCentsOf,
+  stateLineCents,
+  wholeDollarDigits,
+} from "../states/state-field-map-kit.js";
 import { mapCa540Fields } from "../states/state-field-maps.js";
 
 export const CA_SCHX_FIELDS = {
@@ -62,6 +68,7 @@ export const IL_1040X_FIELDS = {
   totalTaxLine24: "Correted total tax from Line 23",
   withholding: "Corrected Illinois Income Tax withheld",
   estimatedPayments: "Corrected estimated payments",
+  ptetCredit: "Corrected pass-through entity tax credit",
   eitc: "Corrected Earned Income Tax Credit",
   childTaxCredit: "Corrected Child Tax credit from Schedule IL-E/EITC",
   priorPaid: "Corrected total amount paid",
@@ -159,19 +166,21 @@ export function mapIl1040XFields(
   const nonrefLine18 = stateLineCents(afterState, "18") ?? 0;
   const totalNonrefCredits = sumSafeCents([nonrefLine18, ostc]);
   const useTax = stateLineCents(afterState, "21") ?? 0;
+  const ptetApplied = ptetCreditAppliedCentsOf(afterState);
+  const ptetTotal = round(ptetCreditTotalCentsOf(afterState));
   const grossTax =
     stateLineCents(afterState, "12") ??
     stateLineCents(afterState, "14") ??
-    sumSafeCents([afterState.totalTaxCents, totalNonrefCredits, -useTax]);
-  const taxAfterCredits = Math.max(0, sumSafeCents([grossTax, -totalNonrefCredits]));
-  const totalTax = sumSafeCents([taxAfterCredits, useTax]);
-  const withholding = sumSafeCents([afterState.withholdingCents, afterState.localWithholdingCents ?? 0]);
-  const estimated = afterState.estimatedPaymentsCents;
-  const eitc = stateLineCents(afterState, "29") ?? 0;
-  const childTaxCredit = stateLineCents(afterState, "30") ?? 0;
-  const priorPaid = settlement?.priorPaidCents ?? 0;
-  const priorOverpayment = settlement?.priorOverpaymentCents ?? 0;
-  const totalPayments = sumSafeCents([withholding, estimated, eitc, childTaxCredit, priorPaid]);
+    sumSafeCents([afterState.totalTaxCents, ptetApplied, totalNonrefCredits, -useTax]);
+  const taxAfterCredits = round(Math.max(0, sumSafeCents([grossTax, -totalNonrefCredits])));
+  const totalTax = sumSafeCents([taxAfterCredits, round(useTax)]);
+  const withholding = round(sumSafeCents([afterState.withholdingCents, afterState.localWithholdingCents ?? 0]));
+  const estimated = round(afterState.estimatedPaymentsCents);
+  const eitc = round(stateLineCents(afterState, "29") ?? 0);
+  const childTaxCredit = round(stateLineCents(afterState, "30") ?? 0);
+  const priorPaid = round(settlement?.priorPaidCents ?? 0);
+  const priorOverpayment = round(settlement?.priorOverpaymentCents ?? 0);
+  const totalPayments = sumSafeCents([withholding, estimated, ptetTotal, eitc, childTaxCredit, priorPaid]);
   const line33 = Math.max(0, sumSafeCents([totalPayments, -totalTax]));
   const line34 = Math.max(0, sumSafeCents([totalTax, -totalPayments]));
   const line36 = Math.max(0, sumSafeCents([line33, -priorOverpayment]));
@@ -201,6 +210,7 @@ export function mapIl1040XFields(
     [F.totalTaxLine24]: w(totalTax),
     [F.withholding]: w(withholding),
     [F.estimatedPayments]: w(estimated),
+    ...(ptetTotal > 0 ? { [F.ptetCredit]: w(ptetTotal) } : {}),
     ...(eitc > 0 ? { [F.eitc]: w(eitc) } : {}),
     ...(childTaxCredit > 0 ? { [F.childTaxCredit]: w(childTaxCredit) } : {}),
     [F.priorPaid]: w(priorPaid),
