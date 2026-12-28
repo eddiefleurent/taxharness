@@ -189,11 +189,11 @@ describe("reusing a finished proof", () => {
     const uses = ci.split("\n").filter((line) => line.includes("TAXHARNESS_PROOF_CACHE"));
     expect(uses.map((line) => line.trim())).toEqual([
       'run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"',
+      'run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"',
       "TAXHARNESS_PROOF_CACHE: $" + "{{ github.event_name == 'push' && 'write-only' || 'read-write' }}",
     ]);
-    expect(ci).toMatch(
-      /if: \$\{\{ matrix\.lane == 'checks' \|\| startsWith\(matrix\.lane, 'mutation:'\) \}\}\n\s+run: echo "TAXHARNESS_PROOF_CACHE/,
-    );
+    expect(ci).toMatch(/if: matrix\.lane == 'checks'\n\s+run: echo "TAXHARNESS_PROOF_CACHE/);
+    expect(ci).toMatch(/if: steps\.pr-mutation-plan\.outputs\.needed == 'true'\n\s+run: echo "TAXHARNESS_PROOF_CACHE/);
     expect(readFileSync(".github/workflows/formal-nightly.yml", "utf8")).not.toContain("TAXHARNESS_PROOF_CACHE");
   });
 });

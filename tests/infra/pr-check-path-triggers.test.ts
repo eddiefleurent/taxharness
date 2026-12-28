@@ -169,6 +169,21 @@ describe("pr-check path triggers", () => {
     expect(step(redactionPlan, "formal-mutation").commands).toEqual([]);
   });
 
+  it("triggers formal-mutation on scripts/verify/shard-spec.ts and formal-z3 on formal runner and cache scripts", () => {
+    const shardFile = "scripts/verify/shard-spec.ts";
+    const shardPlan = planPrCheck({ base: "origin/main", changed: [shardFile], root: workspace([shardFile]) });
+    expect(step(shardPlan, "formal-mutation").skipped).toBe(false);
+    expect(step(shardPlan, "formal-z3").skipped).toBe(true);
+
+    for (const file of ["scripts/verify/run-formal-z3.ts", "scripts/verify/formal-cache.ts", "scripts/verify/formal-cache-specs.ts"]) {
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+      expect(step(plan, "formal-z3").skipped, file).toBe(false);
+      expect(step(plan, "formal-z3").commands, file).toEqual([
+        { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "tax-z3"] },
+      ]);
+    }
+  });
+
   it("fails closed to full check-mutation-fidelity.ts without --changed-from when diffFailed is true or base is empty", () => {
     const expectedFull = [
       { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "formal/.venv/bin/python"] },

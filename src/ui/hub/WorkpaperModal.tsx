@@ -136,7 +136,7 @@ export function WorkpaperModal({ activeReturn }: { activeReturn: { workspaceId: 
       <Button variant="secondary" size="sm" data-testid="workpaper-open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         Audit workpapers
       </Button>
-      <Dialog open={open} onClose={() => setOpen(false)} labelledBy={titleId} overlayClassName="hub-drawer-overlay">
+      <Dialog open={open} onClose={() => setOpen(false)} labelledBy={titleId} variant="drawer" overlayClassName="hub-drawer-overlay">
         <div className="hub-drawer" data-testid="workpaper-modal">
           <header className="hub-drawer-header">
             <h2 id={titleId}>Audit workpapers</h2>

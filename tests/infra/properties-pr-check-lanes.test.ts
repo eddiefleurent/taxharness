@@ -47,14 +47,12 @@ afterAll(() => {
 });
 
 function workflowLanes(): PrCheckLane[] {
-  const workflow = z
-    .object({
-      jobs: z.object({
-        "pr-check": z.object({ strategy: z.object({ "fail-fast": z.literal(false), matrix: z.object({ lane: z.array(z.string()) }) }) }),
-      }),
-    })
-    .parse(parse(readFileSync(".github/workflows/ci.yml", "utf8")));
-  return workflow.jobs["pr-check"].strategy.matrix.lane.map((raw) => {
+  const s = z.object({ "fail-fast": z.literal(false), matrix: z.object({ lane: z.array(z.string()) }) });
+  const j = z.object({ needs: z.array(z.string()).optional(), strategy: s });
+  const w = z.object({ jobs: z.object({ "pr-check": j, "pr-mutation-oracles": z.object({ if: z.string() }), "pr-mutation": j }) });
+  const { jobs } = w.parse(parse(readFileSync(".github/workflows/ci.yml", "utf8")));
+  expect(jobs["pr-mutation"].needs).toEqual(["pr-mutation-oracles"]);
+  return [...jobs["pr-check"].strategy.matrix.lane, ...jobs["pr-mutation"].strategy.matrix.lane].map((raw) => {
     const lane = parseLane(raw);
     if (lane === null) throw new Error(`unparseable CI lane ${raw}`);
     return lane;

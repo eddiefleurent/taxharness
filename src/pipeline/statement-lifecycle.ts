@@ -68,7 +68,7 @@ function addLifecycleWarning(
   warnings.push({ filename: `Document ${meta.documentIndex}`, message, ...(meta.source ? { sources: [meta.source] } : {}) });
 }
 
-function reconcileKind<T extends object>(
+export function reconcileKind<T extends object>(
   records: readonly T[],
   lifecycles: RecordLifecycles | undefined,
   label: string,

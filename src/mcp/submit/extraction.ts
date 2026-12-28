@@ -31,7 +31,8 @@ import {
   mergeReconciledWithDraft,
   mergeSubmittedPathDigests,
 } from "./assembly.js";
-import { checkEngineBoxes, mergeSubmittedLots, reconcileSubmittedPages } from "./crossfoot.js";
+import { mergeSubmittedLots } from "./capital.js";
+import { checkEngineBoxes, reconcileSubmittedPages } from "./crossfoot.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./definition.js";
 import { appendValidatedNativeRow, processNativeArrays } from "./native.js";
 import {
