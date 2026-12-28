@@ -35,9 +35,9 @@ interface ReconcileObjectRevisionsOptions {
   bytes: Uint8Array;
   streams: readonly { start: number; end: number }[];
   sections: ReadonlySet<number>;
+  entrySectionOffsets: ReadonlyMap<number, number>;
   liveOffsets: ReadonlyMap<number, number>;
   liveCompressed: ReadonlyMap<number, CompressedXrefEntry>;
-  freeSectionOffsets: ReadonlyMap<number, number>;
   maxEntries: number;
   maxStreamBytes: number;
   maxObjectStreams?: number;
@@ -234,7 +234,7 @@ async function decodeObjStmCandidate(
 }
 
 export async function reconcilePdfObjectRevisions(options: ReconcileObjectRevisionsOptions): Promise<void> {
-  const { bytes, streams, sections, liveOffsets, liveCompressed, freeSectionOffsets, maxEntries, scanBudget, onTooComplex, onTooLarge } =
+  const { bytes, streams, sections, entrySectionOffsets, liveOffsets, liveCompressed, maxEntries, scanBudget, onTooComplex, onTooLarge } =
     options;
   const maxObjectStreams = options.maxObjectStreams ?? DEFAULT_MAX_OBJECT_STREAMS;
   const remainingInflated = { bytes: options.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES };
@@ -305,6 +305,12 @@ export async function reconcilePdfObjectRevisions(options: ReconcileObjectRevisi
   }
 
   const boundaries = [...sections].sort((a, b) => a - b);
+  const sectionRev = new Map<number, number>();
+  for (let idx = 0; idx < boundaries.length; idx++) {
+    const boundary = boundaries[idx];
+    if (boundary !== undefined) sectionRev.set(boundary, idx);
+  }
+  const maxRev = Math.max(0, boundaries.length - 1);
   const seenRevision = new Map<number, number>();
   const repeated = new Set<number>();
   const finalDef = new Map<number, ObjectDefSource>();
@@ -324,7 +330,7 @@ export async function reconcilePdfObjectRevisions(options: ReconcileObjectRevisi
     const num = physicalNums[i];
     const offset = physicalOffsets[i];
     if (num === undefined || offset === undefined) continue;
-    while ((boundaries[revision] ?? Infinity) < offset) revision++;
+    while (revision < maxRev && (boundaries[revision] ?? Infinity) < offset) revision++;
     recordDef(num, revision, { kind: "physical", offset });
     if (!options.skipObjStmDecode) {
       const stm = objStmByOffset.get(offset);
@@ -339,10 +345,19 @@ export async function reconcilePdfObjectRevisions(options: ReconcileObjectRevisi
     }
   }
 
+  const clearRepeated = (objNum: number): void => {
+    if (!repeated.has(objNum)) return;
+    const defRev = seenRevision.get(objNum);
+    const entryPos = entrySectionOffsets.get(objNum);
+    const entryRev = entryPos !== undefined ? sectionRev.get(entryPos) : undefined;
+    if (defRev === undefined || entryRev === undefined || defRev > entryRev) onTooLarge();
+    repeated.delete(objNum);
+  };
+
   for (const [objNum, targetOffset] of liveOffsets) {
     const def = finalDef.get(objNum);
     if (def !== undefined && (def.kind !== "physical" || def.offset !== targetOffset)) onTooLarge();
-    repeated.delete(objNum);
+    clearRepeated(objNum);
   }
 
   if (!options.skipObjStmDecode) {
@@ -358,16 +373,12 @@ export async function reconcilePdfObjectRevisions(options: ReconcileObjectRevisi
       ) {
         onTooLarge();
       }
-      repeated.delete(objNum);
+      clearRepeated(objNum);
     }
   }
 
-  const sectionRev = new Map<number, number>();
-  for (let idx = 0; idx < boundaries.length; idx++) {
-    const boundary = boundaries[idx];
-    if (boundary !== undefined) sectionRev.set(boundary, idx);
-  }
-  for (const [objNum, freeSectionPos] of freeSectionOffsets) {
+  for (const [objNum, freeSectionPos] of entrySectionOffsets) {
+    if (liveOffsets.has(objNum) || liveCompressed.has(objNum)) continue;
     const defRev = seenRevision.get(objNum);
     if (defRev === undefined) continue;
     const freeRev = sectionRev.get(freeSectionPos);

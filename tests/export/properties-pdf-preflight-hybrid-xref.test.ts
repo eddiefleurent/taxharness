@@ -147,25 +147,18 @@ function buildHybridPdf(options: { pageCount: number; hideMetaInPlain?: boolean;
   nextObjNum: number;
   pageObjNums: number[];
 } {
-  const chunks: Uint8Array[] = [];
-  let cursor = 0;
-  const push = (chunk: Uint8Array): number => {
-    const start = cursor;
-    chunks.push(chunk);
-    cursor += chunk.byteLength;
-    return start;
-  };
+  const b = makeBuilder();
   const corruption = options.corruption ?? "none";
-  push(ascii("%PDF-1.5\n"));
+  b.push(ascii("%PDF-1.5\n"));
   const pageObjNums = Array.from({ length: options.pageCount }, (_, i) => 3 + i);
   const objStmNum = 3 + options.pageCount;
   const xrefStmNum = objStmNum + 1;
   const extraNum = xrefStmNum + 1;
   const size = corruption === "free_shadow_unrevived" || corruption === "plain_free_vs_stm_hidden_type1" ? extraNum + 1 : xrefStmNum + 1;
 
-  const off1 = push(ascii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"));
+  const off1 = b.push(ascii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"));
   const kids = pageObjNums.map((n) => `${n} 0 R`).join(" ");
-  const off2 = push(ascii(`2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${options.pageCount} >>\nendobj\n`));
+  const off2 = b.push(ascii(`2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${options.pageCount} >>\nendobj\n`));
 
   const compressedEntries: ObjStmEntry[] = pageObjNums.map((n) => ({
     objNum: n,
@@ -174,12 +167,12 @@ function buildHybridPdf(options: { pageCount: number; hideMetaInPlain?: boolean;
   if (corruption === "free_shadow_unrevived") {
     compressedEntries.push({ objNum: extraNum, body: "<< /Shadow true >>" });
   }
-  const objStmOff = push(buildObjStm(objStmNum, compressedEntries));
+  const objStmOff = b.push(buildObjStm(objStmNum, compressedEntries));
 
   let hiddenOffset = 0;
   if (corruption === "plain_free_vs_stm_hidden_type1") {
-    push(ascii(`% `));
-    hiddenOffset = push(ascii(`${extraNum} 0 obj << /Length 4 >> stream\nabcd\nendstream endobj\n`));
+    b.push(ascii(`% `));
+    hiddenOffset = b.push(ascii(`${extraNum} 0 obj << /Length 4 >> stream\nabcd\nendstream endobj\n`));
   }
 
   const stmRows: XrefRow[] = [];
@@ -204,7 +197,7 @@ function buildHybridPdf(options: { pageCount: number; hideMetaInPlain?: boolean;
     stmRows.push({ objNum: extraNum, type: 1, field1: hiddenOffset, field2: 0 });
   }
 
-  const xrefStmOff = cursor;
+  const xrefStmOff = b.pos();
   stmRows.push({ objNum: objStmNum, type: 1, field1: objStmOff, field2: 0 });
   stmRows.push({ objNum: xrefStmNum, type: 1, field1: xrefStmOff, field2: 0 });
   const index =
@@ -215,10 +208,10 @@ function buildHybridPdf(options: { pageCount: number; hideMetaInPlain?: boolean;
         : corruption === "plain_free_vs_stm_hidden_type1"
           ? [3, options.pageCount + 3]
           : [3, options.pageCount + 2];
-  push(buildXrefStream(xrefStmNum, size, stmRows, { index }));
+  b.push(buildXrefStream(xrefStmNum, size, stmRows, { index }));
 
   if (corruption === "duplicate_split_around_xrefstm") {
-    push(ascii("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"));
+    b.push(ascii("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"));
   }
 
   const plainEntries = new Map<number, number | "free">([
@@ -233,10 +226,41 @@ function buildHybridPdf(options: { pageCount: number; hideMetaInPlain?: boolean;
     plainEntries.set(extraNum, "free");
   }
 
-  const plainXrefOffset = cursor;
+  const plainXrefOffset = b.pos();
   const xrefStmTarget = corruption === "xrefstm_points_to_plain_xref" ? plainXrefOffset : xrefStmOff;
-  push(buildPlainXref(size, plainEntries, ` /XRefStm ${xrefStmTarget}`, plainXrefOffset));
-  return { bytes: concatBytes(chunks), plainXrefOffset, objStmNum, nextObjNum: size, pageObjNums };
+  b.push(buildPlainXref(size, plainEntries, ` /XRefStm ${xrefStmTarget}`, plainXrefOffset));
+  return { bytes: b.finish(), plainXrefOffset, objStmNum, nextObjNum: size, pageObjNums };
+}
+
+function plainMap(entries: readonly (number | "free")[]): Map<number, number | "free"> {
+  return new Map(entries.map((entry, idx) => [idx, entry]));
+}
+
+function makeBuilder(initial?: Uint8Array) {
+  const chunks: Uint8Array[] = initial ? [initial] : [];
+  let cursor = initial ? initial.byteLength : 0;
+  const push = (chunk: Uint8Array): number => {
+    const start = cursor;
+    chunks.push(chunk);
+    cursor += chunk.byteLength;
+    return start;
+  };
+  return { push, pos: () => cursor, finish: () => concatBytes(chunks) };
+}
+
+function sparseIndex(rows: readonly XrefRow[]): number[] {
+  return [...new Set(rows.map((r) => r.objNum))].sort((a, b) => a - b).flatMap((id) => [id, 1]);
+}
+
+function convergeOffsets<T extends { offsets: readonly number[] }>(count: number, build: (guess: readonly number[]) => T): T {
+  let cur = build(Array.from({ length: count }, () => 500));
+  for (let step = 0; step < 8; step++) {
+    const next = build(cur.offsets);
+    const done = next.offsets.every((val, idx) => val === cur.offsets[idx]);
+    cur = next;
+    if (done) break;
+  }
+  return cur;
 }
 
 describe("PDF preflight hybrid-reference same-revision precedence", { timeout: 120_000 }, () => {
@@ -285,26 +309,18 @@ describe("PDF preflight hybrid-reference same-revision precedence", { timeout: 1
       generate: (rng) => ({ basePages: rng.int(1, 3), updateKind: rng.pick(updateKinds), corruptBaseRef: rng.bool() }),
       check: async ({ basePages, updateKind, corruptBaseRef }) => {
         const base = buildHybridPdf({ pageCount: basePages, corruption: corruptBaseRef ? "wrong_index_oob" : "none" });
-        const chunks: Uint8Array[] = [base.bytes];
-        let cursor = base.bytes.byteLength;
-        const push = (chunk: Uint8Array): number => {
-          const start = cursor;
-          chunks.push(chunk);
-          cursor += chunk.byteLength;
-          return start;
-        };
-
+        const b = makeBuilder(base.bytes);
         let nextObj = base.nextObjNum;
         let expectedPages = basePages;
         const targetPage = base.pageObjNums[0] ?? 3;
         const rev2Rows: XrefRow[] = [];
 
         if (updateKind === "override_physical") {
-          const off = push(ascii(`${targetPage} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 150 150] >>\nendobj\n`));
+          const off = b.push(ascii(`${targetPage} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 150 150] >>\nendobj\n`));
           rev2Rows.push({ objNum: targetPage, type: 1, field1: off, field2: 0 });
         } else if (updateKind === "override_compressed") {
           const newStmNum = nextObj++;
-          const newStmOff = push(
+          const newStmOff = b.push(
             buildObjStm(newStmNum, [{ objNum: targetPage, body: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 160] >>" }]),
           );
           rev2Rows.push({ objNum: targetPage, type: 2, field1: newStmNum, field2: 0 });
@@ -312,9 +328,9 @@ describe("PDF preflight hybrid-reference same-revision precedence", { timeout: 1
         } else if (updateKind === "delete_compressed") {
           const kept = base.pageObjNums.slice(1);
           const extraPage = nextObj++;
-          const extraOff = push(ascii(`${extraPage} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 140 140] >>\nendobj\n`));
+          const extraOff = b.push(ascii(`${extraPage} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 140 140] >>\nendobj\n`));
           const allKids = [...kept, extraPage];
-          const pagesOff = push(
+          const pagesOff = b.push(
             ascii(`2 0 obj\n<< /Type /Pages /Kids [${allKids.map((n) => `${n} 0 R`).join(" ")}] /Count ${allKids.length} >>\nendobj\n`),
           );
           rev2Rows.push({ objNum: 2, type: 1, field1: pagesOff, field2: 0 });
@@ -323,9 +339,9 @@ describe("PDF preflight hybrid-reference same-revision precedence", { timeout: 1
           expectedPages = allKids.length;
         } else {
           const extraPage = nextObj++;
-          const extraOff = push(ascii(`${extraPage} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 140 140] >>\nendobj\n`));
+          const extraOff = b.push(ascii(`${extraPage} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 140 140] >>\nendobj\n`));
           const allKids = [...base.pageObjNums, extraPage];
-          const pagesOff = push(
+          const pagesOff = b.push(
             ascii(`2 0 obj\n<< /Type /Pages /Kids [${allKids.map((n) => `${n} 0 R`).join(" ")}] /Count ${allKids.length} >>\nendobj\n`),
           );
           rev2Rows.push({ objNum: 2, type: 1, field1: pagesOff, field2: 0 });
@@ -334,13 +350,13 @@ describe("PDF preflight hybrid-reference same-revision precedence", { timeout: 1
         }
 
         const xref2Num = nextObj++;
-        const xref2Off = cursor;
+        const xref2Off = b.pos();
         rev2Rows.push({ objNum: xref2Num, type: 1, field1: xref2Off, field2: 0 });
-        const sortedIds = [...new Set(rev2Rows.map((r) => r.objNum))].sort((a, b) => a - b);
-        const index = sortedIds.flatMap((id) => [id, 1]);
-        push(buildXrefStream(xref2Num, nextObj, rev2Rows, { index, rootObjNum: 1, prevOffset: base.plainXrefOffset }));
-        push(ascii(`startxref\n${xref2Off}\n%%EOF\n`));
-        const pdf = concatBytes(chunks);
+        b.push(
+          buildXrefStream(xref2Num, nextObj, rev2Rows, { index: sparseIndex(rev2Rows), rootObjNum: 1, prevOffset: base.plainXrefOffset }),
+        );
+        b.push(ascii(`startxref\n${xref2Off}\n%%EOF\n`));
+        const pdf = b.finish();
 
         if (updateKind === "unrelated_update" && corruptBaseRef) {
           await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
@@ -385,5 +401,193 @@ describe("PDF preflight hybrid-reference same-revision precedence", { timeout: 1
       });
     await expect(runWithLimit(exactMaxEntries)).resolves.toBeUndefined();
     await expect(runWithLimit(exactMaxEntries - 1)).rejects.toMatchObject({ reason: "too_complex" });
+  });
+
+  it("property: rejects conflicting physical and compressed definitions across a single hybrid revision's classic table while accepting non-conflicting layouts", async () => {
+    type CrossMode =
+      | "valid_objstm_after_plain"
+      | "physical_before_compressed_after"
+      | "compressed_before_physical_after_plain_live"
+      | "compressed_before_physical_after_stm_live";
+    const buildCrossTableHybrid = (options: { pageCount: number; xrefStmAfterPlain: boolean; mode: CrossMode }) => {
+      const pageObjNums = Array.from({ length: options.pageCount }, (_, i) => 3 + i);
+      const [objStmNum, xrefStmNum, size] = [3 + options.pageCount, 4 + options.pageCount, 5 + options.pageCount];
+      const kids = pageObjNums.map((n) => `${n} 0 R`).join(" ");
+      const objStmChunk = buildObjStm(
+        objStmNum,
+        pageObjNums.map((n) => ({ objNum: n, body: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 120] >>" })),
+      );
+      const physPage = ascii("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n");
+      return convergeOffsets(3, ([guessObjStmOff = 500, guessPhysAfterOff = 500, guessXrefStmOff = 500]) => {
+        const b = makeBuilder();
+        b.push(ascii("%PDF-1.5\n"));
+        const off1 = b.push(ascii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"));
+        const off2 = b.push(ascii(`2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${options.pageCount} >>\nendobj\n`));
+        let objStmOff = guessObjStmOff;
+        if (options.mode === "physical_before_compressed_after") b.push(physPage);
+        if (options.mode.startsWith("compressed_before_")) objStmOff = b.push(objStmChunk);
+        const makeRows = (stmOff: number, xOff: number, physOff: number): XrefRow[] => {
+          const rows: XrefRow[] = [];
+          for (let idx = 0; idx < pageObjNums.length; idx++) {
+            const objNum = pageObjNums[idx];
+            if (objNum === undefined) continue;
+            if (idx === 0 && options.mode === "compressed_before_physical_after_plain_live") continue;
+            if (idx === 0 && options.mode === "compressed_before_physical_after_stm_live") {
+              rows.push({ objNum, type: 1, field1: physOff, field2: 0 });
+              continue;
+            }
+            rows.push({ objNum, type: 2, field1: objStmNum, field2: idx });
+          }
+          rows.push({ objNum: objStmNum, type: 1, field1: stmOff, field2: 0 }, { objNum: xrefStmNum, type: 1, field1: xOff, field2: 0 });
+          return rows;
+        };
+        let xrefStmOff = guessXrefStmOff;
+        if (!options.xrefStmAfterPlain) {
+          xrefStmOff = b.pos();
+          const rows = makeRows(objStmOff, xrefStmOff, guessPhysAfterOff);
+          b.push(buildXrefStream(xrefStmNum, size, rows, { index: sparseIndex(rows) }));
+        }
+        const plainEntries = plainMap(["free", off1, off2, ...pageObjNums.map((): "free" => "free"), "free", "free"]);
+        if (options.mode === "compressed_before_physical_after_plain_live") plainEntries.set(3, guessPhysAfterOff);
+        b.push(buildPlainXref(size, plainEntries, ` /XRefStm ${xrefStmOff}`, b.pos()));
+        let physAfterOff = guessPhysAfterOff;
+        if (options.mode === "valid_objstm_after_plain" || options.mode === "physical_before_compressed_after") {
+          objStmOff = b.push(objStmChunk);
+        } else physAfterOff = b.push(physPage);
+        if (options.xrefStmAfterPlain) {
+          xrefStmOff = b.pos();
+          const rows = makeRows(objStmOff, xrefStmOff, physAfterOff);
+          b.push(buildXrefStream(xrefStmNum, size, rows, { index: sparseIndex(rows) }));
+        }
+        return { bytes: b.finish(), offsets: [objStmOff, physAfterOff, xrefStmOff] };
+      });
+    };
+    const conflictModes = [
+      "physical_before_compressed_after",
+      "compressed_before_physical_after_plain_live",
+      "compressed_before_physical_after_stm_live",
+    ] as const;
+    await runAsyncProperty({
+      name: "single-revision hybrid cross-table conflict rejection",
+      runs: 18,
+      baseSeed: 0x417c_0001,
+      generate: (rng) => ({ pageCount: rng.int(1, 3), xrefStmAfterPlain: rng.bool(), conflictMode: rng.pick(conflictModes) }),
+      check: async ({ pageCount, xrefStmAfterPlain, conflictMode }) => {
+        const valid = buildCrossTableHybrid({ pageCount, xrefStmAfterPlain, mode: "valid_objstm_after_plain" });
+        await expect(preflightPdfBytes(valid.bytes, 20_000_000)).resolves.toEqual({ compressed: true });
+        expect(await pdfLibPageCount(valid.bytes)).toBe(pageCount);
+        expect(await libpdfPageCount(valid.bytes)).toBe(pageCount);
+        const conflict = buildCrossTableHybrid({ pageCount, xrefStmAfterPlain, mode: conflictMode });
+        await expect(preflightPdfBytes(conflict.bytes, 20_000_000), `${conflictMode}/${xrefStmAfterPlain}`).rejects.toBeInstanceOf(
+          PdfPageCountError,
+        );
+        await expect(preflightPdfBytes(conflict.bytes, 20_000_000), `${conflictMode}/${xrefStmAfterPlain}`).rejects.toMatchObject({
+          reason: "too_large",
+        });
+      },
+    });
+  });
+
+  it("property: rejects same-revision hybrid conflicts across classic tables in multi-revision PDFs while allowing legitimate newer hybrid overrides", async () => {
+    const scenarios = [
+      "older_hybrid_conflict_inherited",
+      "older_hybrid_conflict_full_rev2",
+      "newer_hybrid_conflict",
+      "newer_hybrid_valid",
+    ] as const;
+    await runAsyncProperty({
+      name: "multi-revision hybrid cross-table conflict vs valid override",
+      runs: 16,
+      baseSeed: 0x417c_0002,
+      generate: (rng) => ({ scenario: rng.pick(scenarios), objStmAfterPlain: rng.bool(), xrefStmAfterPlain: rng.bool() }),
+      check: async ({ scenario, objStmAfterPlain, xrefStmAfterPlain }) => {
+        const makeRows = (sOff: number, xOff: number): XrefRow[] => [
+          { objNum: 3, type: 2, field1: 4, field2: 0 },
+          { objNum: 4, type: 1, field1: sOff, field2: 0 },
+          { objNum: 5, type: 1, field1: xOff, field2: 0 },
+        ];
+        const startDoc = () => {
+          const b = makeBuilder();
+          b.push(ascii("%PDF-1.5\n"));
+          const off1 = b.push(ascii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"));
+          const off2 = b.push(ascii("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"));
+          const off3 = b.push(ascii("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n"));
+          return { b, off1, off2, off3 };
+        };
+        if (scenario === "older_hybrid_conflict_inherited" || scenario === "older_hybrid_conflict_full_rev2") {
+          const stmAfterPlain = scenario === "older_hybrid_conflict_full_rev2" ? true : xrefStmAfterPlain;
+          const built = convergeOffsets(2, ([guessObjStmOff = 500, guessXrefStmOff = 500]) => {
+            const { b, off1, off2 } = startDoc();
+            let xrefStmOff = guessXrefStmOff;
+            if (!stmAfterPlain) {
+              xrefStmOff = b.pos();
+              b.push(buildXrefStream(5, 6, makeRows(guessObjStmOff, xrefStmOff), { index: [3, 3] }));
+            }
+            const plainOff = b.pos();
+            b.push(buildPlainXref(6, plainMap(["free", off1, off2, "free", "free", "free"]), ` /XRefStm ${xrefStmOff}`, plainOff));
+            const objStmOff = b.push(buildObjStm(4, [{ objNum: 3, body: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 120] >>" }]));
+            if (stmAfterPlain) {
+              xrefStmOff = b.pos();
+              b.push(buildXrefStream(5, 6, makeRows(objStmOff, xrefStmOff), { index: [3, 3] }));
+            }
+            const off6 = b.push(ascii("6 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 140 140] >>\nendobj\n"));
+            const off2Rev2 = b.push(ascii("2 0 obj\n<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>\nendobj\n"));
+            const xref2Off = b.pos();
+            const rev2Rows: XrefRow[] = [
+              { objNum: 2, type: 1, field1: off2Rev2, field2: 0 },
+              { objNum: 6, type: 1, field1: off6, field2: 0 },
+              { objNum: 7, type: 1, field1: xref2Off, field2: 0 },
+            ];
+            if (scenario === "older_hybrid_conflict_full_rev2") {
+              rev2Rows.push({ objNum: 1, type: 1, field1: off1, field2: 0 }, ...makeRows(objStmOff, xrefStmOff));
+            }
+            b.push(buildXrefStream(7, 8, rev2Rows, { index: sparseIndex(rev2Rows), rootObjNum: 1, prevOffset: plainOff }));
+            b.push(ascii(`startxref\n${xref2Off}\n%%EOF\n`));
+            return { bytes: b.finish(), offsets: [objStmOff, xrefStmOff] };
+          });
+          await expect(preflightPdfBytes(built.bytes, 20_000_000), scenario).rejects.toMatchObject({ reason: "too_large" });
+          return;
+        }
+        const rev2ObjStmAfterPlain = scenario === "newer_hybrid_conflict" ? true : objStmAfterPlain;
+        const built = convergeOffsets(2, ([guessObjStmOff = 500, guessXrefStmOff = 500]) => {
+          const { b, off1, off2, off3 } = startDoc();
+          const rev0XrefOff = b.pos();
+          b.push(buildPlainXref(4, plainMap(["free", off1, off2, off3]), "", rev0XrefOff));
+          if (scenario === "newer_hybrid_conflict") {
+            b.push(ascii("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 110 110] >>\nendobj\n"));
+          }
+          let objStmOff = guessObjStmOff;
+          if (!rev2ObjStmAfterPlain) {
+            objStmOff = b.push(buildObjStm(4, [{ objNum: 3, body: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 130 130] >>" }]));
+          }
+          let xrefStmOff = guessXrefStmOff;
+          if (!xrefStmAfterPlain) {
+            xrefStmOff = b.pos();
+            b.push(buildXrefStream(5, 6, makeRows(objStmOff, xrefStmOff), { index: [3, 3] }));
+          }
+          const plain1Off = b.pos();
+          b.push(
+            ascii(
+              `xref\n3 3\n0000000000 65535 f \n0000000000 65535 f \n0000000000 65535 f \ntrailer\n<< /Size 6 /Root 1 0 R /Prev ${rev0XrefOff} /XRefStm ${xrefStmOff} >>\nstartxref\n${plain1Off}\n%%EOF\n`,
+            ),
+          );
+          if (rev2ObjStmAfterPlain) {
+            objStmOff = b.push(buildObjStm(4, [{ objNum: 3, body: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 130 130] >>" }]));
+          }
+          if (xrefStmAfterPlain) {
+            xrefStmOff = b.pos();
+            b.push(buildXrefStream(5, 6, makeRows(objStmOff, xrefStmOff), { index: [3, 3] }));
+          }
+          return { bytes: b.finish(), offsets: [objStmOff, xrefStmOff] };
+        });
+        if (scenario === "newer_hybrid_conflict") {
+          await expect(preflightPdfBytes(built.bytes, 20_000_000)).rejects.toMatchObject({ reason: "too_large" });
+        } else {
+          await expect(preflightPdfBytes(built.bytes, 20_000_000)).resolves.toEqual({ compressed: true });
+          expect(await pdfLibPageCount(built.bytes)).toBe(1);
+          expect(await libpdfPageCount(built.bytes)).toBe(1);
+        }
+      },
+    });
   });
 });
