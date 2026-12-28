@@ -195,6 +195,7 @@ export async function dispatchLocalSubmitExtraction(
         rawDoc,
         taxYear,
         filingStatus,
+        filingStatusDeclared: baseline.filingStatusDeclared,
         ownerHints: ownerHintsResult.ownerHints,
         scheduleCOwner,
         docIndex,

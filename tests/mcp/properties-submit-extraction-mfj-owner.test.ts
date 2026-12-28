@@ -459,4 +459,36 @@ describe("submit extraction MFJ owner hints and uncertain owner findings", () =>
       expect(single.importWarnings.some((w) => w.message.includes("defaulted to primary"))).toBe(false);
     }
   });
+
+  it("flags an unmatched owner only on evidence of a joint return and always cites the submitted page", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom(...ELEVEN_NON_W2_FORMS),
+        fc.constantFrom("implicit", "argument", "draft", "single"),
+        fc.constantFrom(undefined, "Casey Unlisted", SPOUSE_NAME),
+        fc.boolean(),
+        fc.integer({ min: 1, max: 400 }),
+        async (spec, declaration, recipient, roster, pageNumber) => {
+          const result = await dispatchLocalSubmitExtraction({
+            taxYear: 2025,
+            ...(declaration === "argument" ? { filingStatus: "mfj" } : {}),
+            ...(declaration === "single" ? { filingStatus: "single" } : {}),
+            ...(declaration === "draft" ? { draft: { taxYear: 2025, filingStatus: "mfj", state: "TX" } } : {}),
+            ...(roster ? { primaryNames: [PRIMARY_NAME], spouseNames: [SPOUSE_NAME] } : {}),
+            documents: [{ pageNumber, [spec.key]: [spec.row(recipient)] }],
+          });
+          expect(result.isError).toBeUndefined();
+          const payload = parsePayload(result);
+          const matched = roster && recipient === SPOUSE_NAME;
+          const evidence = declaration !== "implicit" || recipient !== undefined || roster;
+          const expected = declaration !== "single" && !matched && evidence;
+          for (const list of [payload.needs_review, payload.warnings]) {
+            const flagged = (list as Array<{ code: string; pageNumber?: number }>).filter((entry) => entry.code === "owner_uncertain");
+            expect(flagged.map((entry) => entry.pageNumber)).toEqual(expected ? [pageNumber] : []);
+          }
+        },
+      ),
+      { numRuns: 150 },
+    );
+  });
 });

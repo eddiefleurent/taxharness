@@ -33,11 +33,18 @@ export function parseSubmitOwnerHints(
   return { ok: true, ownerHints };
 }
 
+function printsRecipient(page: object, noticePath: string): boolean {
+  const formKey = noticePath.slice(0, noticePath.indexOf("["));
+  const rows: unknown = Object.entries(page).find(([key]) => key === formKey)?.[1];
+  return Array.isArray(rows) && rows.some((row) => isRecord(row) && Boolean(row.recipientName));
+}
+
 export function processNativeArrays(args: {
   nativeArrays: Record<string, unknown[]>;
   rawDoc: Record<string, unknown>;
   taxYear: number;
   filingStatus: Parameters<typeof nativePageRecords>[3];
+  filingStatusDeclared: boolean;
   ownerHints?: W2OwnerHints;
   scheduleCOwner: "primary" | "spouse";
   docIndex: number;
@@ -56,6 +63,7 @@ export function processNativeArrays(args: {
     rawDoc,
     taxYear,
     filingStatus,
+    filingStatusDeclared,
     ownerHints,
     scheduleCOwner,
     docIndex,
@@ -185,11 +193,14 @@ export function processNativeArrays(args: {
     const k1Count = special.scheduleK1s?.length ?? 0;
     if (k1Count > 0) state.counts.scheduleK1s = (state.counts.scheduleK1s ?? 0) + k1Count;
   }
-  for (const notice of uncertainOwners) {
-    state.findings.push({ code: "owner_uncertain", message: notice.message, path: notice.path, pathDigest: state.pathDigest });
+  const jointEvidence = filingStatusDeclared || ownerHints !== undefined;
+  const flagged = uncertainOwners.filter((notice) => jointEvidence || printsRecipient(normalized, notice.path));
+  const { pageNumber, pathDigest } = state;
+  for (const { message, path } of flagged) {
+    state.findings.push({ code: "owner_uncertain", message, path, pathDigest, pageNumber });
   }
-  for (const message of new Set(uncertainOwners.map((notice) => notice.message))) {
-    warnings?.push({ code: "owner_uncertain", message });
+  for (const message of new Set(flagged.map((notice) => notice.message))) {
+    warnings?.push({ code: "owner_uncertain", message, pageNumber });
   }
   const prior = nativePriorReturnSummary(normalized, taxYear);
   if (prior) priors.push(prior);
