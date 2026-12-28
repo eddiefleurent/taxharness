@@ -411,83 +411,53 @@ export const REAL_CONFIRMABLE_FIXTURES: readonly RealEmissionFixture[] = [
     code: "FOREIGN_FORM_8938_REQUIRED",
     label: "Specified foreign financial assets above Form 8938 threshold",
     draft: baseDraft({
-      foreignAssets: {
-        assets: [
-          {
-            id: "fa-1",
-            countryCode: "GB",
-            maxValueCents: 8_000_000,
-            yearEndValueCents: 6_000_000,
-            incomeCents: 0,
-          },
-        ],
-      },
+      foreignAssets: { assets: [{ id: "fa-1", countryCode: "GB", maxValueCents: 8_000_000, yearEndValueCents: 6_000_000, incomeCents: 0 }] },
     }),
   },
   {
     code: "FOREIGN_ACCOUNT_COUNTRY_MISSING",
     label: "Foreign account over FBAR threshold missing countryCode",
     draft: baseDraft({
-      foreignAssets: {
-        assets: [
-          {
-            id: "fa-2",
-            maxValueCents: 1_500_000,
-            yearEndValueCents: 1_200_000,
-            incomeCents: 0,
-          },
-        ],
-      },
+      foreignAssets: { assets: [{ id: "fa-2", maxValueCents: 1_500_000, yearEndValueCents: 1_200_000, incomeCents: 0 }] },
     }),
   },
   {
     code: "FOREIGN_ACCOUNT_INCOME_NOT_ON_RETURN",
     label: "Foreign account income exceeding reported investment income",
     draft: baseDraft({
-      foreignAssets: {
-        assets: [
-          {
-            id: "fa-3",
-            countryCode: "CA",
-            maxValueCents: 500_000,
-            yearEndValueCents: 500_000,
-            incomeCents: 50_000,
-          },
-        ],
-      },
+      foreignAssets: { assets: [{ id: "fa-3", countryCode: "CA", maxValueCents: 500_000, yearEndValueCents: 500_000, incomeCents: 50_000 }] },
     }),
   },
   {
     code: "FORM_8801_ISO_DISPOSITION_ADJUSTMENT",
     label: "ISO shares exercised in prior year and sold in current year",
     draft: baseDraft({
-      capitalLots: [
-        {
-          id: "iso-lot-1",
-          source: "1099-b",
-          broker: "Broker",
-          description: "ACME ISO",
-          quantity: 10,
-          term: "long",
-          covered: true,
-          dateAcquired: "2023-03-01",
-          dateSold: "2025-06-01",
-          proceedsCents: 2_000_000,
-          costBasisCents: 1_000_000,
-          washSaleDisallowedCents: 0,
-        },
-      ],
-      equityCompFacts: [
-        {
-          id: "eq-iso-1",
-          lotId: "iso-lot-1",
-          plan: "iso",
-          quantity: 10,
-          acquiredDate: "2023-03-01",
-          actualCostCents: 1_000_000,
-          acquisitionFmvCents: 1_400_000,
-        },
-      ],
+      capitalLots: [{ id: "iso-lot-1", source: "1099-b", broker: "Broker", description: "ACME ISO", quantity: 10, term: "long", covered: true, dateAcquired: "2023-03-01", dateSold: "2025-06-01", proceedsCents: 2_000_000, costBasisCents: 1_000_000, washSaleDisallowedCents: 0 }],
+      equityCompFacts: [{ id: "eq-iso-1", lotId: "iso-lot-1", plan: "iso", quantity: 10, acquiredDate: "2023-03-01", actualCostCents: 1_000_000, acquisitionFmvCents: 1_400_000 }],
+    }),
+  },
+  {
+    code: "FORM_1098_SCHEDULE_A_MISMATCH",
+    label: "Form 1098 mortgage interest differs from explicit Schedule A mortgage interest",
+    draft: baseDraft({
+      scheduleA: { mortgageInterestCents: 2_000_000 },
+      form1098s: [{ id: "f1098-1", lender: "First Mortgage", box1MortgageInterestCents: 1_500_000, box6PointsPaidCents: 0, box10PropertyTaxesCents: 0 }],
+    }),
+  },
+  {
+    code: "FORM_1099C_FORM_982_MISMATCH",
+    label: "Form 1099-C canceled debt differs from explicit Form 982 canceledDebtCents",
+    draft: baseDraft({
+      form982: { canceledDebtCents: 1_500_000 },
+      form1099Cs: [{ creditor: "Bank A", box2AmountOfDebtDischargedCents: 1_000_000, box3InterestIncludedCents: 0, box5PersonallyLiable: true, box7FairMarketValueOfPropertyCents: 0 }],
+    }),
+  },
+  {
+    code: "FORM_1099_LTC_ADB_MISMATCH",
+    label: "Form 1099-LTC gross benefits differ from explicit acceleratedDeathBenefits",
+    draft: baseDraft({
+      acceleratedDeathBenefits: { grossBenefitsReceivedCents: 1_500_000, illnessStatus: "chronically_ill", form1099LtcReceived: true },
+      form1099Ltcs: [{ payer: "Insurer A", box1GrossLtcBenefitsCents: 1_000_000, box2AcceleratedDeathBenefitsCents: 0, box3PerDiem: false, box3ReimbursedAmount: false, box4QualifiedContract: true, box5ChronicallyIll: true, box5TerminallyIll: false }],
     }),
   },
 ];

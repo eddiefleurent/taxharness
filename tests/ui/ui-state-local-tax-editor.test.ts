@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { SCHEDULE_A_ANCHOR } from "../../src/ui/shared/review-anchor-registry.js";
 import {
   FOREIGN_QDCG_ANCHOR,
   IA_SURTAX_ANCHOR,
@@ -130,5 +131,12 @@ describe("state and local tax blockers", () => {
     expect(warningAnchor("SCHEDULE_D_RATE_GAIN_REVIEW", input)).toBe(SCHEDULE_D_RATE_GAIN_ANCHOR);
     expect(warningAnchor("ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH", input)).toBe("review-section-tech");
     expect(warningAnchor("ISO_EXERCISES_INCOMPLETE_PRICES", input)).toBe("review-section-tech");
+    expect(warningAnchor("FORM_1098_SCHEDULE_A_MISMATCH", input)).toBe(SCHEDULE_A_ANCHOR);
+    expect(warningAnchor("FORM_1099C_FORM_982_MISMATCH", input)).toBe("review-section-json-fields");
+    expect(warningAnchor("FORM_1099C_MIXED_BANKRUPTCY_CODES", input)).toBe("review-section-json-fields");
+    expect(warningAnchor("FORM_1099_LTC_ADB_MISMATCH", input)).toBe("review-section-json-fields");
+    expect(warningAnchor("FORM_1099_LTC_MIXED_ILLNESS_STATUS", input)).toBe("review-section-json-fields");
+    expect(warningAnchor("FORM_1099_LTC_MIXED_PAYMENT_TYPE", input)).toBe("review-section-json-fields");
+    expect(warningAnchor("FORM_1099_LTC_NONQUALIFIED_CONTRACT", input)).toBe("review-section-json-fields");
   });
 });
