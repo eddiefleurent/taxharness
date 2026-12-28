@@ -69,7 +69,8 @@ function editOnce(
   const before = beforeOutcome.ok ? beforeOutcome.evaluation : null;
   if (changes.length === 0) {
     if (!before) return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.");
-    const opts = { includeInput: true, historyLimit: 5, sidecar: beforeEffective.sidecar, sidecarWarning: beforeEffective.sidecarWarning };
+    const { input, sidecar, sidecarWarning } = beforeEffective;
+    const opts = { includeInput: true, historyLimit: 5, input, sidecar, sidecarWarning };
     return toolResult({ applied: 0, changes, delta: null, ...statusPayload(current, before, opts) });
   }
   const after = evaluateWorkspaceInput(candidate);
@@ -88,7 +89,8 @@ function editOnce(
     const nextEffective = loadEffectiveWorkspaceInput(nextLoaded);
     const nextOutcome = evaluateWorkspaceInput(nextEffective.input);
     const nextEval = nextOutcome.ok ? nextOutcome.evaluation : after.evaluation;
-    const opts = { includeInput: true, historyLimit: 5, sidecar: nextEffective.sidecar, sidecarWarning: nextEffective.sidecarWarning };
+    const { input, sidecar, sidecarWarning } = nextEffective;
+    const opts = { includeInput: true, historyLimit: 5, input, sidecar, sidecarWarning };
     return toolResult({
       applied: changes.length,
       changes,

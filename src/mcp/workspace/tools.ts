@@ -196,7 +196,8 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
   const beforeEval = beforeOutcome.ok ? beforeOutcome.evaluation : null;
   const includeHistory = args.includeHistory !== false;
   if (same(record.input, normalized)) {
-    const opts = { historyLimit: 5, includeHistory, sidecar: effective.sidecar, sidecarWarning: effective.sidecarWarning };
+    const { input, sidecar, sidecarWarning } = effective;
+    const opts = { historyLimit: 5, includeHistory, input, sidecar, sidecarWarning };
     return toolResult({ applied: 0, changes: [], delta: null, ...statusPayload(loaded.loaded, beforeEval ?? after.evaluation, opts) });
   }
   try {
@@ -213,7 +214,8 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
     const nextEffective = loadEffectiveWorkspaceInput(nextLoaded);
     const nextOutcome = evaluateWorkspaceInput(nextEffective.input);
     const nextEval = nextOutcome.ok ? nextOutcome.evaluation : after.evaluation;
-    const opts = { historyLimit: 5, includeHistory, sidecar: nextEffective.sidecar, sidecarWarning: nextEffective.sidecarWarning };
+    const { input, sidecar, sidecarWarning } = nextEffective;
+    const opts = { historyLimit: 5, includeHistory, input, sidecar, sidecarWarning };
     return toolResult({
       applied: applied.changes.length,
       changes: applied.changes,
