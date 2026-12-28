@@ -121,6 +121,7 @@ export function mapLaIt540Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const standardDeduction = laSingleStdCents * (joint || input.filingStatus === "hoh" || qss ? 2 : 1);
   const ssTaxable = r.federal.socialSecurityTaxableCents ?? 0;
   const muniAddback = muniAddbackCentsOf(s);
+  const excessItemized = lineOf(s, "10B");
   const laAgi =
     s.taxableIncomeCents === 0
       ? Math.max(
@@ -134,7 +135,7 @@ export function mapLaIt540Fields(input: TaxReturnInputDraft, s: StateReturnResul
             -Math.max(0, sumSafeCents([lineOf(s, "3"), -standardDeduction])),
           ]),
         )
-      : sumSafeCents([s.taxableIncomeCents, standardDeduction]);
+      : sumSafeCents([s.taxableIncomeCents, standardDeduction, excessItemized]);
   const taxYear = input.taxYear ?? 2025;
   const totalDedAndEx = lineOf(s, "3");
   const laBrackets = input.filingStatus === "mfj" ? LA_PRE_2025_MFJ_BRACKETS : LA_PRE_2025_SINGLE_BRACKETS;
@@ -191,7 +192,7 @@ export function mapLaIt540Fields(input: TaxReturnInputDraft, s: StateReturnResul
           ] as const)
         : []),
       [F.standardDeduction, w(standardDeduction)],
-      [F.excessItemized, "0"],
+      [F.excessItemized, w(excessItemized)],
       [F.tax, w(grossTax)],
       [F.nonrefP1, w(nonrefP1)],
       [F.liabilityAfterP1, w(liabilityAfterP1)],

@@ -198,6 +198,7 @@ function expectedProratedDeOrLa(params: {
   ratio: OracleRatio;
   explicitRatio?: number;
   sourceCents?: number;
+  excessItemizedCents?: number;
 }): { taxable: number; totalTax: number } {
   const { state, taxYear, filingStatus, isJointSpouse, mode, worldwideCents, ratio, explicitRatio, sourceCents } = params;
   const income =
@@ -218,17 +219,16 @@ function expectedProratedDeOrLa(params: {
   }
   const mult = filingStatus === "mfj" || filingStatus === "hoh" ? 2 : 1;
   const stdDed = LA_SINGLE_DED[taxYear] * mult;
-  const proratedDed = bigRational(stdDed, ratio.num, ratio.den, mode);
-  const taxableRaw = Math.max(0, income - proratedDed);
+  const excessItemized = taxYear <= 2024 ? bigLine(Math.max(0, params.excessItemizedCents ?? 0), mode) : 0;
+  const proratedStdDed = bigRational(stdDed, ratio.num, ratio.den, mode);
+  const proratedTotalDed = bigRational(stdDed + excessItemized, ratio.num, ratio.den, mode);
+  const taxableRaw = Math.max(0, income - proratedTotalDed);
   const taxable = bigLine(taxableRaw, mode);
   if (taxYear <= 2024) {
     const bMult = filingStatus === "mfj" ? 2 : 1;
     const edges = [1_250_000 * bMult, 5_000_000 * bMult];
     const rates = [18_500, 35_000, 42_500];
-    const totalTax = bigLine(
-      Math.max(0, bigPerBracket(taxableRaw + proratedDed, edges, rates, "cents") - bigPerBracket(proratedDed, edges, rates, "cents")),
-      mode,
-    );
+    const totalTax = bigLine(Math.max(0, bigPerBracket(taxableRaw + proratedStdDed, edges, rates, "cents") - bigPerBracket(proratedStdDed, edges, rates, "cents")), mode);
     return { taxable, totalTax };
   }
   return { taxable, totalTax: bigLine(bigPerBracket(taxableRaw, [], [30_000], "cents"), mode) };
