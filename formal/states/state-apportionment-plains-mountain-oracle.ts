@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { taxParamsFor } from "../../src/tax/core/params.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import {
   TAX_YEARS,
@@ -43,7 +44,6 @@ export type PlainsMountainState =
 export const PLAINS_MOUNTAIN_STATES: readonly PlainsMountainState[] = [
   "AR", "DE", "IA", "KS", "LA", "MO", "MT", "NC", "ND", "NE", "NM", "OK", "RI", "UT", "VT", "WV",
 ];
-
 
 const AR_STD_DED_PER_FILER: Record<TaxYear, number> = {
   2022: 227_000, 2023: 234_000, 2024: 241_000, 2025: 247_000, 2026: 247_000,
@@ -435,6 +435,7 @@ export function computeResidentBaseline(params: {
   fedNiit: number;
   treasuryCents: number;
   ltcgCents: number;
+  excessItemizedCents?: number;
 }): { taxable: number; fullTax: number; worldwideCents: number } {
   const {
     state, taxYear, filingStatus, isJointSpouse = filingStatus === "mfj", mode, fedAgi, fedTaxable, fedDeduction,
@@ -508,15 +509,15 @@ export function computeResidentBaseline(params: {
   if (state === "LA") {
     const mult = filingStatus === "mfj" || filingStatus === "hoh" ? 2 : 1;
     const stdDed = LA_SINGLE_DED[taxYear] * mult;
+    const excessItemized = taxYear <= 2024 ? bigLine(Math.max(0, params.excessItemizedCents ?? 0), mode) : 0;
     const laAgi = Math.max(0, fedAgi - lineTsy);
-    const taxable = bigLine(Math.max(0, laAgi - stdDed), mode);
+    const taxable = bigLine(Math.max(0, laAgi - stdDed - excessItemized), mode);
     let fullTax: number;
     if (taxYear <= 2024) {
       const bMult = filingStatus === "mfj" ? 2 : 1;
       const edges = [1_250_000 * bMult, 5_000_000 * bMult];
       const rates = [18_500, 35_000, 42_500];
-      const raw = Math.max(0, bigPerBracket(taxable + stdDed, edges, rates, "cents") - bigPerBracket(stdDed, edges, rates, "cents"));
-      fullTax = bigLine(raw, mode);
+      fullTax = bigLine(Math.max(0, bigPerBracket(taxable + stdDed, edges, rates, "cents") - bigPerBracket(stdDed, edges, rates, "cents")), mode);
     } else {
       fullTax = bigLine(bigPerBracket(taxable, [], [30_000], "cents"), mode);
     }
@@ -686,20 +687,15 @@ function oraclePlainsMountain(params: {
   sourceCents?: number;
 }): { taxable: number; totalTax: number } {
   const { state, taxYear, filingStatus, isJointSpouse = filingStatus === "mfj", mode, residency, resident, treasuryCents, ltcgCents, explicitRatio, sourceCents } = params;
+  const laExcessItemized =
+    state === "LA" && taxYear <= 2024 && resident.federal.deductionUsed === "itemized"
+      ? bigLine(Math.max(0, resident.federal.deductionCents - taxParamsFor(taxYear, filingStatus, filingStatus === "mfj" && !isJointSpouse).federal.standardDeductionCents), mode)
+      : 0;
   const baseline = computeResidentBaseline({
-    state,
-    taxYear,
-    filingStatus,
-    isJointSpouse,
-    mode,
-    residency,
-    fedAgi: resident.federal.agiCents,
-    fedTaxable: resident.federal.taxableIncomeCents,
-    fedDeduction: resident.federal.deductionCents,
-    fedIncomeTaxAfterCredits: resident.federal.incomeTaxCents,
-    fedNiit: resident.federal.niitCents,
-    treasuryCents,
-    ltcgCents,
+    state, taxYear, filingStatus, isJointSpouse, mode, residency,
+    fedAgi: resident.federal.agiCents, fedTaxable: resident.federal.taxableIncomeCents,
+    fedDeduction: resident.federal.deductionCents, fedIncomeTaxAfterCredits: resident.federal.incomeTaxCents,
+    fedNiit: resident.federal.niitCents, treasuryCents, ltcgCents, excessItemizedCents: laExcessItemized,
   });
   const { num: rNum, den: rDen } = resolveOracleRatio({
     state,
@@ -728,18 +724,16 @@ function oraclePlainsMountain(params: {
     const income = explicitRatio === undefined && sourceCents !== undefined
       ? Math.max(0, bigLine(sourceCents, mode))
       : bigRational(baseline.worldwideCents, rNum, rDen, mode);
-    const proratedDed = bigRational(stdDed, rNum, rDen, mode);
-    const taxableRaw = Math.max(0, income - proratedDed);
+    const proratedStdDed = bigRational(stdDed, rNum, rDen, mode);
+    const proratedTotalDed = proratedStdDed + bigRational(laExcessItemized, rNum, rDen, mode);
+    const taxableRaw = Math.max(0, income - proratedTotalDed);
     const taxable = bigLine(taxableRaw, mode);
     let totalTax: number;
     if (taxYear <= 2024) {
       const bMult = filingStatus === "mfj" ? 2 : 1;
       const edges = [1_250_000 * bMult, 5_000_000 * bMult];
       const rates = [18_500, 35_000, 42_500];
-      totalTax = bigLine(
-        Math.max(0, bigPerBracket(taxableRaw + proratedDed, edges, rates, "cents") - bigPerBracket(proratedDed, edges, rates, "cents")),
-        mode,
-      );
+      totalTax = bigLine(Math.max(0, bigPerBracket(taxableRaw + proratedStdDed, edges, rates, "cents") - bigPerBracket(proratedStdDed, edges, rates, "cents")), mode);
     } else {
       totalTax = bigLine(bigPerBracket(taxableRaw, [], [30_000], "cents"), mode);
     }

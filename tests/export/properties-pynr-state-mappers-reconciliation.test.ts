@@ -1,4 +1,6 @@
+import { PDFDocument, PDFTextField } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { acroformToFiledPacket } from "../../src/export/acroform-to-filed-packet.js";
 import type { FormFieldValues } from "../../src/export/field-format.js";
 import { ExportReconciliationError } from "../../src/export/reconcile/runtime-reconcile-shared.js";
 import { AL_FORM40_FIELDS } from "../../src/export/states/al-hi-field-maps.js";
@@ -6,11 +8,14 @@ import { KS_K40_FIELDS } from "../../src/export/states/ks-k40-fields.js";
 import { MO_MO1040_FIELDS } from "../../src/export/states/mo-field-map.js";
 import { AL_40NR_FIELDS, LA_IT540B_FIELDS, OK_511NR_FIELDS } from "../../src/export/states/pynr-al-la-ok-field-maps.js";
 import { IA_126_FIELDS, MO_NRI_FIELDS } from "../../src/export/states/pynr-ia-ks-mo-field-maps.js";
-import { planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
+import { fillStatePlanSpecs, planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
 import { reconcileStateReadback } from "../../src/export/states/state-reconcile.js";
 import { IA_1040_FIELDS } from "../../src/export/states/ut-ia-ks-field-maps.js";
-import type { FilingStatus, TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { type FilingStatus, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { audit } from "../helpers/filed-pdf-fixtures.js";
+import { runProperty, type SeededRng } from "../helpers/property-harness.js";
+import { defaultSyntheticStateTemplate } from "../helpers/synthetic-templates.js";
 
 type PyNrState = "LA" | "IA" | "MO" | "KS" | "AL" | "OK";
 
@@ -66,7 +71,10 @@ function mapPyNr(state: PyNrState, filingStatus: FilingStatus, residency: "part_
   return { draft, result, plan, mapped };
 }
 
-function expectReconcileError(fn: () => void, expectedCode: "line_mismatch" | "checkbox_mismatch" | "text_mismatch"): void {
+function expectReconcileError(
+  fn: () => void,
+  expectedCode: "line_mismatch" | "checkbox_mismatch" | "text_mismatch" | "arithmetic_mismatch",
+): void {
   let caught: unknown;
   try {
     fn();
@@ -305,5 +313,279 @@ describe("MO, AL, LA, OK, IA, and KS PY/NR mappers and reconciliation checks", (
       () => reconcileStateReadback(ok511Nr.spec, okBlank11, ok.draft, ok.plan.stateReturn, ok.result, ok.plan.residency),
       "line_mismatch",
     );
+  });
+});
+
+const LA_PRE_REPEAL_FED_STD: Record<2022 | 2023 | 2024, Record<FilingStatus, number>> = {
+  2022: { single: 1_295_000, mfs: 1_295_000, hoh: 1_940_000, mfj: 2_590_000 },
+  2023: { single: 1_385_000, mfs: 1_385_000, hoh: 2_080_000, mfj: 2_770_000 },
+  2024: { single: 1_460_000, mfs: 1_460_000, hoh: 2_190_000, mfj: 2_920_000 },
+};
+
+const LA_STD_BY_YEAR_SINGLE: Record<TaxYear, number> = { 2022: 450_000, 2023: 450_000, 2024: 450_000, 2025: 1_250_000, 2026: 1_283_800 };
+
+function roundHalfUpCents(num: bigint, den: bigint): number {
+  return Number((num * 2n + den) / (2n * den));
+}
+
+function makeLaIt540bItemizerDraft(params: {
+  taxYear: TaxYear;
+  filingStatus: FilingStatus;
+  residency: "part_year" | "nonresident";
+  wagesCents: number;
+  itemizedCents: number;
+  ratio: number;
+  roundingMode?: "cents" | "wholeDollar";
+}): TaxReturnInputDraft {
+  const sourceWages = Math.round(params.wagesCents * params.ratio);
+  return {
+    taxYear: params.taxYear,
+    filingStatus: params.filingStatus,
+    state: "LA",
+    roundingMode: params.roundingMode ?? "wholeDollar",
+    w2s: [
+      {
+        id: "w-la-pynr",
+        owner: "primary",
+        employer: "Pelican Corp",
+        box1WagesCents: params.wagesCents,
+        box2FedWithheldCents: 2_000_000,
+        state: "LA",
+        box16StateWagesCents: sourceWages,
+        box17StateWithheldCents: 200_000,
+      },
+    ],
+    ...(params.itemizedCents > 0 ? { scheduleA: { stateAndLocalTaxesCents: 0, mortgageInterestCents: params.itemizedCents } } : {}),
+    partYearStates: [
+      {
+        state: "LA",
+        residency: params.residency,
+        ...(params.residency === "part_year"
+          ? { startDate: `${params.taxYear}-01-01`, endDate: `${params.taxYear}-06-30`, residentDays: 181 }
+          : {}),
+        apportionmentRatio: params.ratio,
+      },
+    ],
+  };
+}
+
+describe("LA Form IT-540B excess itemized deduction separation and export", () => {
+  for (const residency of ["part_year", "nonresident"] as const) {
+    it(`exports 2024 single $120k wages, $45k itemized, 50% share (${residency}) into separate LASTDED, EXCESS, and ALWDED PDF fields without double counting`, async () => {
+      const input = TaxReturnInputSchema.parse(
+        makeLaIt540bItemizerDraft({
+          taxYear: 2024,
+          filingStatus: "single",
+          residency,
+          wagesCents: 12_000_000,
+          itemizedCents: 4_500_000,
+          ratio: 0.5,
+          roundingMode: "wholeDollar",
+        }),
+      );
+      const result = calculateReturn(input);
+      const plan = planStatePdfExports(input, result).find((p) => p.code === "LA");
+      expect(plan === undefined).toBe(false);
+      if (!plan) return;
+      const spec = plan.specs.find((s) => s.key === "la_it540b");
+      expect(spec === undefined).toBe(false);
+      if (!spec) return;
+
+      const mapped = spec.mapFields(input, plan.stateReturn, result, plan.residency);
+      expect(mapped.text[LA_IT540B_FIELDS.federalAgi]).toBe("120000");
+      expect(mapped.text[LA_IT540B_FIELDS.laAgi]).toBe("60000");
+      expect(mapped.text[LA_IT540B_FIELDS.ratioWhole]).toBe("50");
+      expect(mapped.text[LA_IT540B_FIELDS.ratioDecimal]).toBe("00");
+      expect(mapped.text[LA_IT540B_FIELDS.standardDeduction]).toBe("2250");
+      expect(mapped.text[LA_IT540B_FIELDS.excessItemized]).toBe("30400");
+      expect(mapped.text[LA_IT540B_FIELDS.allowableDeductions]).toBe("15200");
+      expect(mapped.text[LA_IT540B_FIELDS.taxableIncome]).toBe("42550");
+      expect(mapped.text[LA_IT540B_FIELDS.tax]).toBe("1320");
+      expect(
+        intField(mapped.text, LA_IT540B_FIELDS.laAgi) -
+          intField(mapped.text, LA_IT540B_FIELDS.standardDeduction) -
+          intField(mapped.text, LA_IT540B_FIELDS.allowableDeductions),
+      ).toBe(intField(mapped.text, LA_IT540B_FIELDS.taxableIncome));
+
+      reconcileStateReadback(spec, mapped, input, plan.stateReturn, result, plan.residency);
+
+      expectReconcileError(
+        () =>
+          reconcileStateReadback(
+            spec,
+            {
+              ...mapped,
+              text: { ...mapped.text, [LA_IT540B_FIELDS.standardDeduction]: "17450", [LA_IT540B_FIELDS.allowableDeductions]: "0" },
+            },
+            input,
+            plan.stateReturn,
+            result,
+            plan.residency,
+          ),
+        "line_mismatch",
+      );
+      expectReconcileError(
+        () =>
+          reconcileStateReadback(
+            spec,
+            {
+              ...mapped,
+              text: { ...mapped.text, [LA_IT540B_FIELDS.standardDeduction]: "17450", [LA_IT540B_FIELDS.allowableDeductions]: "15200" },
+            },
+            input,
+            plan.stateReturn,
+            result,
+            plan.residency,
+          ),
+        "arithmetic_mismatch",
+      );
+
+      const template = await defaultSyntheticStateTemplate("la_it540b");
+      expect(template === undefined).toBe(false);
+      if (!template) return;
+      const filled = await fillStatePlanSpecs(
+        plan,
+        input,
+        result,
+        { la_it540b: template },
+        { includeForms: true, flatten: false, strict: true },
+      );
+      expect(filled.unmappedFields).toEqual([]);
+      const pdfBytes = filled.entries[0]?.savedBytes;
+      expect(pdfBytes === undefined).toBe(false);
+      if (!pdfBytes) return;
+
+      const reloaded = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+      const pdfText: Record<string, string> = {};
+      for (const field of reloaded.getForm().getFields()) {
+        if (field instanceof PDFTextField) pdfText[field.getName()] = field.getText() ?? "";
+      }
+      expect(pdfText[LA_IT540B_FIELDS.laAgi]).toBe("60000");
+      expect(pdfText[LA_IT540B_FIELDS.standardDeduction]).toBe("2250");
+      expect(pdfText[LA_IT540B_FIELDS.excessItemized]).toBe("30400");
+      expect(pdfText[LA_IT540B_FIELDS.allowableDeductions]).toBe("15200");
+      expect(pdfText[LA_IT540B_FIELDS.taxableIncome]).toBe("42550");
+      expect(pdfText[LA_IT540B_FIELDS.tax]).toBe("1320");
+
+      const extracted = await acroformToFiledPacket(pdfBytes);
+      expect(extracted.ok).toBe(true);
+      if (!extracted.ok) return;
+      expect(audit(input, extracted.packet)).toMatchObject({ differences: 0, unresolved: 0 });
+    });
+  }
+
+  it("separates LASTDED, EXCESS, and ALWDED across 2022-2024 filing statuses, residencies, and low-income zero clamps", () => {
+    const years: readonly (2022 | 2023 | 2024)[] = [2022, 2023, 2024];
+    const statuses: readonly FilingStatus[] = ["single", "mfj", "hoh", "mfs"];
+    const residencies: readonly ("part_year" | "nonresident")[] = ["part_year", "nonresident"];
+    runProperty({
+      name: "LA_IT540B_EXCESS_EXPORT_SEPARATION",
+      runs: 36,
+      baseSeed: 0x4c41_4231,
+      generate: (rng: SeededRng) => {
+        const taxYear = rng.pick(years);
+        const filingStatus = rng.pick(statuses);
+        const residency = rng.pick(residencies);
+        const lowIncome = rng.bool(0.2);
+        const wagesCents = (lowIncome ? rng.int(15_000, 30_000) : rng.int(80_000, 260_000)) * 100;
+        const itemizedCents = rng.int(35_000, 65_000) * 100;
+        const ratioPct = rng.int(15, 85);
+        return { taxYear, filingStatus, residency, wagesCents, itemizedCents, ratioPct };
+      },
+      check: ({ taxYear, filingStatus, residency, wagesCents, itemizedCents, ratioPct }) => {
+        const draft = makeLaIt540bItemizerDraft({
+          taxYear,
+          filingStatus,
+          residency,
+          wagesCents,
+          itemizedCents,
+          ratio: ratioPct / 100,
+          roundingMode: "cents",
+        });
+        const result = calculateReturn(draft);
+        const plan = planStatePdfExports(draft, result).find((p) => p.code === "LA");
+        if (!plan) throw new Error("Missing LA plan");
+        const spec = plan.specs[0];
+        if (!spec) throw new Error("Missing LA IT-540B spec");
+        const mapped = spec.mapFields(draft, plan.stateReturn, result, plan.residency);
+
+        const fedStd = LA_PRE_REPEAL_FED_STD[taxYear][filingStatus];
+        const expectedExcess = Math.max(0, itemizedCents - fedStd);
+        const laStd = LA_STD_BY_YEAR_SINGLE[taxYear] * (filingStatus === "mfj" || filingStatus === "hoh" ? 2 : 1);
+        const expectedLaSource = roundHalfUpCents(BigInt(wagesCents) * BigInt(ratioPct), 100n);
+        const expectedStdDed = roundHalfUpCents(BigInt(laStd) * BigInt(ratioPct), 100n);
+        const expectedAlwDed = roundHalfUpCents(BigInt(expectedExcess) * BigInt(ratioPct), 100n);
+        const expectedNetInc = Math.max(0, expectedLaSource - expectedStdDed - expectedAlwDed);
+
+        expect(intField(mapped.text, LA_IT540B_FIELDS.laAgi)).toBe(Math.round(expectedLaSource / 100));
+        expect(intField(mapped.text, LA_IT540B_FIELDS.standardDeduction)).toBe(Math.round(expectedStdDed / 100));
+        expect(intField(mapped.text, LA_IT540B_FIELDS.excessItemized)).toBe(Math.round(expectedExcess / 100));
+        expect(intField(mapped.text, LA_IT540B_FIELDS.allowableDeductions)).toBe(Math.round(expectedAlwDed / 100));
+        expect(intField(mapped.text, LA_IT540B_FIELDS.taxableIncome)).toBe(Math.round(expectedNetInc / 100));
+        expect(
+          Math.abs(
+            Math.max(
+              0,
+              intField(mapped.text, LA_IT540B_FIELDS.laAgi) -
+                intField(mapped.text, LA_IT540B_FIELDS.standardDeduction) -
+                intField(mapped.text, LA_IT540B_FIELDS.allowableDeductions),
+            ) - intField(mapped.text, LA_IT540B_FIELDS.taxableIncome),
+          ),
+        ).toBeLessThanOrEqual(1);
+        reconcileStateReadback(spec, mapped, draft, plan.stateReturn, result, plan.residency);
+      },
+    });
+  });
+
+  it("keeps 2025-2026 LA IT-540B itemizer exports unaffected with zero EXCESS and ALWDED", async () => {
+    const template = await defaultSyntheticStateTemplate("la_it540b");
+    expect(template === undefined).toBe(false);
+    if (!template) return;
+
+    for (const taxYear of [2025, 2026] as const) {
+      for (const residency of ["part_year", "nonresident"] as const) {
+        const itemizedInput = TaxReturnInputSchema.parse(
+          makeLaIt540bItemizerDraft({
+            taxYear,
+            filingStatus: "single",
+            residency,
+            wagesCents: 12_000_000,
+            itemizedCents: 4_500_000,
+            ratio: 0.5,
+          }),
+        );
+        const standardInput = TaxReturnInputSchema.parse(
+          makeLaIt540bItemizerDraft({ taxYear, filingStatus: "single", residency, wagesCents: 12_000_000, itemizedCents: 0, ratio: 0.5 }),
+        );
+        const itemizedRes = calculateReturn(itemizedInput);
+        const standardRes = calculateReturn(standardInput);
+        expect(itemizedRes.federal.deductionUsed).toBe("itemized");
+
+        const itemPlan = planStatePdfExports(itemizedInput, itemizedRes).find((p) => p.code === "LA");
+        const stdPlan = planStatePdfExports(standardInput, standardRes).find((p) => p.code === "LA");
+        if (!itemPlan || !stdPlan) throw new Error("Missing LA plan");
+        const spec = itemPlan.specs[0];
+        if (!spec) throw new Error("Missing LA spec");
+
+        const itemMapped = spec.mapFields(itemizedInput, itemPlan.stateReturn, itemizedRes, itemPlan.residency);
+        const stdMapped = spec.mapFields(standardInput, stdPlan.stateReturn, standardRes, stdPlan.residency);
+        const expectedStd = String(Math.round((LA_STD_BY_YEAR_SINGLE[taxYear] * 0.5) / 100));
+        expect(itemMapped.text[LA_IT540B_FIELDS.standardDeduction]).toBe(expectedStd);
+        expect(itemMapped.text[LA_IT540B_FIELDS.excessItemized]).toBe("0");
+        expect(itemMapped.text[LA_IT540B_FIELDS.allowableDeductions]).toBe("0");
+        expect(itemMapped.text[LA_IT540B_FIELDS.taxableIncome]).toBe(stdMapped.text[LA_IT540B_FIELDS.taxableIncome]);
+        expect(itemMapped.text[LA_IT540B_FIELDS.tax]).toBe(stdMapped.text[LA_IT540B_FIELDS.tax]);
+
+        const filled = await fillStatePlanSpecs(
+          itemPlan,
+          itemizedInput,
+          itemizedRes,
+          { la_it540b: template },
+          { includeForms: true, flatten: false, strict: true },
+        );
+        expect(filled.unmappedFields).toEqual([]);
+        reconcileStateReadback(spec, itemMapped, itemizedInput, itemPlan.stateReturn, itemizedRes, itemPlan.residency);
+      }
+    }
   });
 });

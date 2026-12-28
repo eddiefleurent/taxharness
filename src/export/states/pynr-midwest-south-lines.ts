@@ -29,12 +29,14 @@ export function laIt540bSourceAndDeduction(
   s: StateReturnResult,
   r: TaxCalculationResult,
   residency?: StateResidency,
-): { laSource: number; standardDeduction: number } {
+): { laSource: number; standardDeduction: number; excessItemized: number; allowableDeductions: number } {
   const ratio = resolvePynrSourceIncomeRatio(s, r, residency);
   const laSource =
     stateLineCents(s, "1") ?? stateLineCents(s, "Ratio") ?? residency?.stateSourceIncomeCents ?? Math.round(r.federal.agiCents * ratio);
-  const standardDeduction = Math.max(0, sumSafeCents([laSource, -s.taxableIncomeCents]));
-  return { laSource, standardDeduction };
+  const excessItemized = stateLineCents(s, "10D") ?? 0;
+  const allowableDeductions = stateLineCents(s, "10E") ?? 0;
+  const standardDeduction = stateLineCents(s, "3") ?? Math.max(0, sumSafeCents([laSource, -s.taxableIncomeCents, -allowableDeductions]));
+  return { laSource, standardDeduction, excessItemized, allowableDeductions };
 }
 
 function iaExemptionCreditTotalCents(input: TaxReturnInputDraft): number {

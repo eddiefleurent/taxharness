@@ -37,6 +37,19 @@ function loadRealTemplates(): OfficialIrsTemplates {
   };
 }
 
+function w2(state: SupportedState, wages: number, fedWh: number, stWh: number, owner: "primary" | "spouse" = "primary", id = "w1") {
+  return {
+    id,
+    owner,
+    employer: owner === "spouse" ? "Spouse Employer" : "Synthetic Employer",
+    box1WagesCents: wages,
+    box2FedWithheldCents: fedWh,
+    state,
+    box16StateWagesCents: wages,
+    box17StateWithheldCents: stWh,
+  };
+}
+
 function makeInput(
   state: SupportedState,
   withheldCents: number,
@@ -48,18 +61,7 @@ function makeInput(
     filingStatus: "single",
     state,
     roundingMode: "wholeDollar",
-    w2s: [
-      {
-        id: "w1",
-        owner: "primary",
-        employer: "Synthetic Employer",
-        box1WagesCents: 11_000_000,
-        box2FedWithheldCents: 1_800_000,
-        state,
-        box16StateWagesCents: 11_000_000,
-        box17StateWithheldCents: withheldCents,
-      },
-    ],
+    w2s: [w2(state, 11_000_000, 1_800_000, withheldCents)],
     stateEstimatedPaymentsCents: { [state]: estimatedCents },
     ...extra,
   };
@@ -68,28 +70,7 @@ function makeInput(
 function makeMfjInput(state: SupportedState): TaxReturnInputDraft {
   return makeInput(state, 450_000, 50_000, {
     filingStatus: "mfj",
-    w2s: [
-      {
-        id: "w1",
-        owner: "primary",
-        employer: "Synthetic Employer",
-        box1WagesCents: 11_000_000,
-        box2FedWithheldCents: 1_800_000,
-        state,
-        box16StateWagesCents: 11_000_000,
-        box17StateWithheldCents: 450_000,
-      },
-      {
-        id: "w2",
-        owner: "spouse",
-        employer: "Spouse Employer",
-        box1WagesCents: 4_000_000,
-        box2FedWithheldCents: 600_000,
-        state,
-        box16StateWagesCents: 4_000_000,
-        box17StateWithheldCents: 150_000,
-      },
-    ],
+    w2s: [w2(state, 11_000_000, 1_800_000, 450_000), w2(state, 4_000_000, 600_000, 150_000, "spouse", "w2")],
   });
 }
 
@@ -105,18 +86,7 @@ function makeCreditInput(state: SupportedState): TaxReturnInputDraft {
       specialSituations: false,
       dependents: [{ qualifyingChildUnder17: true, age: 5 }],
     },
-    w2s: [
-      {
-        id: "w1",
-        owner: "primary",
-        employer: "Synthetic Employer",
-        box1WagesCents: 2_500_000,
-        box2FedWithheldCents: 200_000,
-        state,
-        box16StateWagesCents: 2_500_000,
-        box17StateWithheldCents: 150_000,
-      },
-    ],
+    w2s: [w2(state, 2_500_000, 200_000, 150_000)],
     stateEstimatedPaymentsCents: { [state]: 0 },
   };
 }
@@ -212,18 +182,7 @@ describe.skipIf(!hasRealAssets)("official 2025 LA KY OR UT AR AcroForm PDFs", ()
     const input = TaxReturnInputSchema.parse({
       ...makeCreditInput("LA"),
       earnedIncomeCredit: { qualifyingChildrenCount: 1, allRequiredSsnsValidForEmployment: true, meetsAgeAndResidencyRules: true },
-      w2s: [
-        {
-          id: "w1",
-          owner: "primary",
-          employer: "Synthetic Employer",
-          box1WagesCents: 3_000_000,
-          box2FedWithheldCents: 300_000,
-          state: "LA",
-          box16StateWagesCents: 3_000_000,
-          box17StateWithheldCents: 100_000,
-        },
-      ],
+      w2s: [w2("LA", 3_000_000, 300_000, 100_000)],
     });
     const result = calculateReturn(input);
     const s = stateOf(result);
@@ -590,5 +549,37 @@ describe.skipIf(!hasRealAssets)("official 2025 LA KY OR UT AR AcroForm PDFs", ()
         expect(plan?.acroformUnavailableCode).toBeUndefined();
       }
     }
+  });
+});
+
+describe("LA IT-540 Line 10B excess itemized field mapping", () => {
+  it("maps EXCESS, taxable income, and tax for 2022-2024 itemizers and zeroes EXCESS in 2025", () => {
+    const F = LA_IT540_FIELDS;
+    const input2024 = TaxReturnInputSchema.parse(
+      makeInput("LA", 450_000, 0, {
+        taxYear: 2024,
+        w2s: [w2("LA", 12_000_000, 2_000_000, 450_000)],
+        scheduleA: { stateAndLocalTaxesCents: 0, mortgageInterestCents: 4_500_000 },
+      }),
+    );
+    const res2024 = calculateReturn(input2024);
+    const s2024 = stateOf(res2024);
+    const m2024 = mapLaIt540Fields(input2024, s2024, res2024);
+    expect(m2024.text[F.standardDeduction]).toBe("4500");
+    expect(m2024.text[F.excessItemized]).toBe("30400");
+    expect(m2024.text[F.taxableIncome]).toBe("85100");
+    expect(m2024.text[F.tax]).toBe(whole(s2024.totalTaxCents));
+    expect(m2024.checkboxes[F.scheduleECheckbox]).toBe(false);
+
+    const input2025 = TaxReturnInputSchema.parse(
+      makeInput("LA", 450_000, 0, {
+        taxYear: 2025,
+        w2s: [w2("LA", 12_000_000, 2_000_000, 450_000)],
+        scheduleA: { stateAndLocalTaxesCents: 0, mortgageInterestCents: 4_500_000 },
+      }),
+    );
+    const res2025 = calculateReturn(input2025);
+    const m2025 = mapLaIt540Fields(input2025, stateOf(res2025), res2025);
+    expect(m2025.text[F.excessItemized]).toBe("0");
   });
 });

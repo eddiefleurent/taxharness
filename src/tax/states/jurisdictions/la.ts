@@ -1,13 +1,14 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
 import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
-import { sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import { type Rational, sumSafeCents } from "../../core/money.js";
+import type { FilingStatus, StateResidency, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import {
   bracketTable,
   buildCalculatedStateResult,
   communityPropertyMfsStateLines,
   computeBracketTaxCents,
   dependentCount,
+  federalStandardDeductionCents,
   federalTreasuryIncomeCents,
   isJointSpouseReturn,
   type ProgressiveBracket,
@@ -108,8 +109,12 @@ export const LA_STATE_MODULE: StateModule<"LA"> = {
       0,
       sumSafeCents([federal.agiCents, muni.outOfStateMuniInterestCents, -treasuryCents, -ssSubtractionCents, -ptetExclusionCents]),
     );
+    const excessItemizedCents =
+      input.taxYear <= 2024 && federal.usedItemizedDeduction === true
+        ? math.line(Math.max(0, sumSafeCents([federal.deductionCents, -federalStandardDeductionCents(input, federal)])))
+        : 0;
     const totalDeductionAndExemptionCents = sumSafeCents([standardDeductionCents, extraExemptionCents, retirementExemptionCents]);
-    const taxableIncomeCents = Math.max(0, sumSafeCents([laAgiCents, -totalDeductionAndExemptionCents]));
+    const taxableIncomeCents = Math.max(0, sumSafeCents([laAgiCents, -totalDeductionAndExemptionCents, -excessItemizedCents]));
     const jointBrackets = USES_JOINT_BRACKETS[input.filingStatus];
     const brackets = input.taxYear <= 2024 && jointBrackets ? scaledBrackets(BRACKETED[input.taxYear], 2, 1) : BRACKETED[input.taxYear];
     const taxOn = (taxableCents: number, deductionOffsetCents: number) =>
@@ -168,26 +173,57 @@ export const LA_STATE_MODULE: StateModule<"LA"> = {
               : "Louisiana standard deduction and exemption",
           amountCents: totalDeductionAndExemptionCents,
         },
+        ...(excessItemizedCents > 0
+          ? [{ line: "10B", label: "Excess federal itemized personal deductions", amountCents: excessItemizedCents }]
+          : []),
         { line: "4", label: "Louisiana taxable income", amountCents: taxableIncomeCents },
         { line: "5", label: "Louisiana income tax", amountCents: totalTaxCents },
         ...communityPropertyMfsStateLines(input, "LA", federal, math),
       ],
       stateNamedPaymentLines: { withholding: "12", refund: "15", owed: "14" },
     });
+    const baseApportionmentPlan = {
+      code: "LA" as const,
+      formName: "Form IT-540B",
+      totalIncomeCents: laAgiCents,
+      deductionCents: totalDeductionAndExemptionCents,
+      taxBeforeCredits: (taxableCents: number, prorate: (cents: number) => number) =>
+        taxOn(taxableCents, prorate(totalDeductionAndExemptionCents)),
+      credits: { nonrefundableCents: cdcc.nonrefundableCents, refundableCents: totalRefundableCents },
+      lines: { income: "1", deduction: "3", taxable: "4", tax: "5" },
+    };
     return {
       ...resident,
-      apportionment: proratedDeductionApportionment(
-        {
-          code: "LA",
-          formName: "Form IT-540B",
-          totalIncomeCents: laAgiCents,
-          deductionCents: totalDeductionAndExemptionCents,
-          taxBeforeCredits: (taxableCents, prorate) => taxOn(taxableCents, prorate(totalDeductionAndExemptionCents)),
-          credits: { nonrefundableCents: cdcc.nonrefundableCents, refundableCents: totalRefundableCents },
-          lines: { income: "1", deduction: "3", taxable: "4", tax: "5" },
-        },
-        math,
-      ),
+      apportionment:
+        excessItemizedCents <= 0
+          ? proratedDeductionApportionment(baseApportionmentPlan, math)
+          : {
+              worldwideIncomeCents: () => laAgiCents,
+              calculate: (entry: StateResidency, ratio: Rational) => {
+                const proratedStdCents = math.applyRationalRate(totalDeductionAndExemptionCents, ratio.num, ratio.den);
+                const proratedExcessCents = math.applyRationalRate(excessItemizedCents, ratio.num, ratio.den);
+                const inner = proratedDeductionApportionment(
+                  {
+                    ...baseApportionmentPlan,
+                    unproratedDeductionCents: proratedExcessCents,
+                    taxBeforeCredits: (taxableCents) => taxOn(taxableCents, proratedStdCents),
+                  },
+                  math,
+                ).calculate(entry, ratio);
+                return {
+                  ...inner,
+                  lines: inner.lines.flatMap((row) =>
+                    row.line === "3"
+                      ? [
+                          { ...row, amountCents: proratedStdCents },
+                          { line: "10D", label: "Excess federal itemized personal deductions", amountCents: excessItemizedCents },
+                          { line: "10E", label: "Prorated excess federal itemized personal deductions", amountCents: proratedExcessCents },
+                        ]
+                      : [row],
+                  ),
+                };
+              },
+            },
     };
   },
 };
