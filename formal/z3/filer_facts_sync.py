@@ -50,7 +50,8 @@ def investment_interest(expense, carry, election, costs, interest, dividends, qu
 
 
 def rental_magi(income, royalties, schedule_e, adjustments, half_se, add_back, year: int):
-    return _max0(income + royalties + schedule_e - adjustments + (half_se if year <= 2025 else 0) + add_back)
+    _ = year
+    return _max0(income + royalties + schedule_e - adjustments + half_se + add_back)
 
 
 def rental_add_back(bond_ira, bond_rental, adoption, other, form_8815):

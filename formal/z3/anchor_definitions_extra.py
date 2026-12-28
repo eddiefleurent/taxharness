@@ -174,9 +174,9 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "return { qbiDeductionCents, qbiLossCarryforwardOutCents, qbiSstbLossCarryforwardOutCents: strandedPriorSstbCents };",
         ],
         "src/tax/form-8582.ts": [
-            "export function form8582AddsBackHalfSeTax(taxYear: number): boolean {",
-            "return taxYear <= 2025;",
-            "const halfSeAddBackCents = form8582AddsBackHalfSeTax(args.taxYear) ? args.deductibleHalfSeTaxCents : 0;",
+            "export function form8582AddsBackHalfSeTax(_taxYear: number): boolean {",
+            "return true;",
+            "const halfSeAddBackCents = Number(form8582AddsBackHalfSeTax(args.taxYear)) * args.deductibleHalfSeTaxCents;",
             "sumSafeCents([args.incomeBeforeScheduleECents, args.portfolioRoyaltiesCents, args.magiScheduleECents, -args.adjustmentsCents, halfSeAddBackCents, form8582ExclusionAddBackCents(args.input, args.math),",
             "function limitPassiveActivities(",
             "const shortTermNonPassive = isShortTermRentalNonPassive(activity);",

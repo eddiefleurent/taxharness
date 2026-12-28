@@ -34,7 +34,6 @@ def form_8582_model(
     include_prior_suspended: bool = True,
     respect_prior_active_gate: bool = True,
     apply_half_se_rule: bool = True,
-    force_half_se_addback: bool = False,
 ):
     rental = z3_line(rental_raw, mode) + additional_rental
     prior_active_raw = nonnegative_line(prior_suspended, mode) if include_prior_suspended else IntVal(0)
@@ -46,9 +45,7 @@ def form_8582_model(
     passive_income = zmax(0, rental)
     current_loss = zmax(0, -rental)
     net_passive = rental - prior
-    adds_back_half_se = (tax_year <= 2025) if apply_half_se_rule else False
-    if force_half_se_addback:
-        adds_back_half_se = True
+    adds_back_half_se = apply_half_se_rule
     half_se_addback = half_se if adds_back_half_se else IntVal(0)
     magi = zmax(0, income_before + royalties - adjustments + half_se_addback)
     pos_room = zmax(0, zero_at - magi)
@@ -147,11 +144,11 @@ def prove_form_8582() -> None:
             half_se=half_se, tax_year=2026, disposed_all=False,
         )
         prove(
-            f"form-8582 {mode} higher MAGI never increases allowed loss and 2025 half-SE add-back never exceeds 2026 allowance",
+            f"form-8582 {mode} higher MAGI never increases allowed loss and 2025/2026 half-SE add-back matches",
             [domain, Not(And(
                 step["passiveLossAllowedCents"] <= base_nd["passiveLossAllowedCents"],
-                base_nd["magi"] >= base_2026["magi"],
-                base_nd["passiveLossAllowedCents"] <= base_2026["passiveLossAllowedCents"],
+                base_nd["magi"] == base_2026["magi"],
+                base_nd["passiveLossAllowedCents"] == base_2026["passiveLossAllowedCents"],
             ))],
         )
     uncapped = form_8582_model(
@@ -200,18 +197,18 @@ def prove_form_8582() -> None:
         half_se=half_se, tax_year=2025, disposed_all=False, apply_half_se_rule=False,
     )
     expect_counterexample(
-        "form-8582 pre-2026 omitting half-SE MAGI add-back understates MAGI",
+        "form-8582 2025 omitting half-SE MAGI add-back understates MAGI",
         [domain, half_se > 0, inc_before + royalties >= adj,
          no_half_se_2025["magi"] < inc_before + royalties - adj + half_se],
     )
-    forced_half_se_2026 = form_8582_model(
+    no_half_se_2026 = form_8582_model(
         rental_raw, add_rental, royalties, inc_before, adj, max_allow, zero_at, active, "cents",
-        half_se=half_se, tax_year=2026, disposed_all=False, force_half_se_addback=True,
+        half_se=half_se, tax_year=2026, disposed_all=False, apply_half_se_rule=False,
     )
     expect_counterexample(
-        "form-8582 2026 wrongly adding back half-SE to MAGI overstates MAGI",
+        "form-8582 2026 omitting half-SE MAGI add-back understates MAGI",
         [domain, half_se > 0, inc_before + royalties >= adj,
-         forced_half_se_2026["magi"] > inc_before + royalties - adj],
+         no_half_se_2026["magi"] < inc_before + royalties - adj + half_se],
     )
     a_ira, a_8815, a_8582, b_ira, b_8582, f8_proc, f8_int, f8_qual, other_ab = Ints(
         "f8582AIra f8582A8815 f8582A8582 f8582BIra f8582B8582 f8582F8P f8582F8I f8582F8Q f8582Other"

@@ -55,8 +55,7 @@ function oracleForm8582Single(o: OracleForm8582Input) {
   }
 
   const netPassiveLoss = -line4Net;
-  const halfSeAddBack = o.taxYear <= 2025 ? o.deductibleHalfSeTaxCents : 0;
-  const magi = Math.max(0, o.wagesCents + o.unlimitedWorkingNetCents - o.deductibleHalfSeTaxCents + halfSeAddBack);
+  const magi = Math.max(0, o.wagesCents + o.unlimitedWorkingNetCents);
   const phaseoutRemaining = Math.max(0, d(150_000) - magi);
   const maxAllowance = Math.min(d(25_000), Math.floor((phaseoutRemaining + 1) / 2));
   const activeRentalLossForAllowance = Math.min(Math.max(0, -activeNet), netPassiveLoss);

@@ -178,8 +178,7 @@ export function referenceFederal(draft: TaxReturnInputDraft): ReferenceFederal {
     const active = (draft.scheduleEActiveRentalParticipation ?? true) && (!isMfs || (draft.scheduleEMfsLivedApartAllYear ?? false));
     const maxAllowance = isMfs ? 1_250_000 : 2_500_000;
     const zeroAtMagi = isMfs ? 7_500_000 : 15_000_000;
-    const halfSeAddBack = draft.taxYear <= 2025 ? halfSe : 0;
-    const magiBeforeScheduleE = Math.max(0, incomeBeforeScheduleE - adjustmentsBeforeIra + halfSeAddBack);
+    const magiBeforeScheduleE = Math.max(0, incomeBeforeScheduleE - adjustmentsBeforeIra + halfSe);
     const allowance = active ? Math.min(maxAllowance, mulRate(Math.max(0, zeroAtMagi - magiBeforeScheduleE), 1, 2)) : 0;
     const deductibleLoss = Math.min(-reportedScheduleE, allowance);
     scheduleE = deductibleLoss === 0 ? 0 : -deductibleLoss;

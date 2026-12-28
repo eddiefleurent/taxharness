@@ -96,7 +96,7 @@ def _passive(values, year, status, mode, mutant):
     income_l, adj_l, half_l, roy_l, loss_l = [_line_nonneg(x, mode) for x in (income, adj, half, royalties, loss)]
     ira_l, bond_l = _line_nonneg(ira_adopt, mode), _line_nonneg(bond_adopt, mode)
     adoption = If(ira_l >= bond_l, ira_l, bond_l)
-    add_half = half_l if year <= 2025 else IntVal(0)
+    add_half = half_l
     magi = _max0(income_l + roy_l - adj_l + add_half + (0 if mutant else adoption))
     allowed = _min2(loss_l, _passive_allowance(magi, status, mode))
     suspended = loss_l - allowed
