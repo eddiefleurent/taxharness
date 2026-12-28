@@ -27,6 +27,7 @@ import { reviewFindingsForW2s } from "../../src/ui/shared/review-findings.js";
 import { buildRecordAnchorIndex, lookupRecordAnchor, recordAnchorForSource, recordAnchorId } from "../../src/ui/shared/review-targets.js";
 import { useWorkspacePrefs } from "../../src/ui/workbench/use-workspace-prefs.js";
 import { Workspace } from "../../src/ui/workbench/Workspace.js";
+import { actUntil } from "../helpers/act-settle.js";
 
 interface DomSession {
   win: Window;
@@ -420,14 +421,10 @@ describe("ReviewEditor conditional mounting and record jump focus", () => {
     await act(async () => {
       jumpBtn.click();
     });
-    for (let i = 0; i < 150; i++) {
+    const target = await actUntil(() => {
       const el = container.querySelector(`#${anchorId}`);
-      if (el && document.activeElement === el) break;
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      });
-    }
-    const target = container.querySelector(`#${anchorId}`);
+      return el && document.activeElement === el ? el : null;
+    });
     expect(target).not.toBeNull();
     expect(document.activeElement).toBe(target);
 
@@ -437,12 +434,7 @@ describe("ReviewEditor conditional mounting and record jump focus", () => {
     await act(async () => {
       sheetTab.click();
     });
-    for (let i = 0; i < 150; i++) {
-      if (container.querySelector(".sheet-table")) break;
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      });
-    }
+    await actUntil(() => container.querySelector(".sheet-table"));
     expect(container.querySelector(`#${anchorId}`)).toBeNull();
   });
 });

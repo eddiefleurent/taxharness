@@ -88,6 +88,7 @@ const LINT_STEPS: readonly { name: string; script: string }[] = [
   { name: "lint-secrets", script: "scripts/lint/lint-secrets.ts" },
   { name: "lint-exports", script: "scripts/lint/lint-exports.ts" },
   { name: "lint-schema-reachability", script: "scripts/lint/lint-schema-reachability.ts" },
+  { name: "lint-app-mount", script: "scripts/lint/lint-app-mount.ts" },
   { name: "lint-duplicates", script: "scripts/lint/lint-duplicates.ts" },
   { name: "lint-semguard-baseline", script: "scripts/lint/lint-semguard-baseline.ts" },
 ];

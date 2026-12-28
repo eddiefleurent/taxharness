@@ -5,7 +5,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { unpackZip, ZipSafetyError } from "../../src/parsers/zip.js";
 import type { IngestProgress } from "../../src/pipeline/types.js";
-import { App, WORKBENCH_TITLE } from "../../src/ui/App.js";
+import { WORKBENCH_TITLE } from "../../src/ui/App.js";
 import { DEVICE_OWNER, draftKeyForOwner } from "../../src/ui/draft/draft-keys.js";
 import { SAMPLE_2025_INPUT } from "../../src/ui/draft/sample-return.js";
 import { DRAFT_SAVE_DEBOUNCE_MS } from "../../src/ui/draft/use-debounced-draft-save.js";
@@ -13,6 +13,8 @@ import { ingestProgressText } from "../../src/ui/upload/ingest-request.js";
 import { MAX_LOCAL_FILE_BYTES } from "../../src/ui/upload/local-ingest.js";
 import { Workspace } from "../../src/ui/workbench/Workspace.js";
 import { serializeSnapshot } from "../../src/workspace/return-snapshot.js";
+import { actUntil } from "../helpers/act-settle.js";
+import { renderPreloadedApp } from "../helpers/app-mount.js";
 
 interface DomSession {
   win: Window;
@@ -23,7 +25,7 @@ interface DomSession {
 
 const sessions: DomSession[] = [];
 
-async function mount(el: ReactElement): Promise<DomSession> {
+async function mount(el?: ReactElement): Promise<DomSession> {
   const win = new Window({ url: "http://localhost:5173/" });
   const globals: Record<string, unknown> = {
     window: win,
@@ -59,8 +61,10 @@ async function mount(el: ReactElement): Promise<DomSession> {
     },
   };
   sessions.push(session);
-  await session.render(el);
-  await settle();
+  if (el) {
+    await session.render(el);
+    await settle();
+  }
   return session;
 }
 
@@ -72,13 +76,8 @@ async function settle(turns = 3) {
   }
 }
 
-async function settleUntil(check: () => boolean, maxTurns = 30) {
-  for (let i = 0; i < maxTurns; i++) {
-    if (check()) return;
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-  }
+async function settleUntil(check: () => boolean) {
+  await actUntil(() => (check() ? true : null));
 }
 
 function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
@@ -269,8 +268,9 @@ describe("signed-out workspace entry and browser-local parsing", () => {
       vi.fn(async () => new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } })),
     );
 
-    const dom = await mount(createElement(App));
-    await settleUntil(() => dom.container.querySelector("#browse-files") !== null);
+    const dom = await mount();
+    await renderPreloadedApp(dom.root, dom.container);
+    await actUntil(() => dom.container.querySelector("#browse-files"));
 
     expect(dom.win.location.pathname).toBe("/");
     expect(dom.win.document.body.dataset.view).toBe("workspace");

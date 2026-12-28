@@ -2,10 +2,11 @@ import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { App } from "../../src/ui/App.js";
 import { Dialog } from "../../src/ui/components/Dialog.js";
 import { DRAFT_KEY_PREFIX } from "../../src/ui/draft/draft-keys.js";
 import { DRAFT_SAVE_DEBOUNCE_MS } from "../../src/ui/draft/use-debounced-draft-save.js";
+import { actUntil } from "../helpers/act-settle.js";
+import { renderPreloadedApp } from "../helpers/app-mount.js";
 
 const DOM_GLOBALS = [
   "window",
@@ -70,12 +71,7 @@ async function flushUi(ms = 20): Promise<void> {
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (predicate()) return;
-    await flushUi(20);
-  }
-  throw new Error("Timed out waiting for condition");
+  await actUntil(() => (predicate() ? true : null), timeoutMs);
 }
 
 function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
@@ -98,8 +94,7 @@ function storedDraftKeys(dom: DomHandle): string[] {
 }
 
 async function keepBlankReturnOnDevice(dom: DomHandle): Promise<void> {
-  await act(async () => dom.root.render(createElement(App)));
-  await waitFor(() => dom.container.querySelector(".workspace") !== null);
+  await renderPreloadedApp(dom.root, dom.container);
   await act(async () => buttonByText(dom.container, "Start blank return").click());
   await waitFor(() =>
     [...dom.container.querySelectorAll("button")].some((b) => b.textContent?.includes("Keep this return on this device")),

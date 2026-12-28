@@ -8,6 +8,7 @@ import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import type { ReturnDocumentAction } from "../../src/ui/draft/return-state.js";
 import { BRIDGE_LINK_STORAGE_KEY, forgetBridgeLink } from "../../src/ui/workbench/bridge-link-storage.js";
 import { bridgeDraftPolicy, type LiveBridge, useLocalBridge } from "../../src/ui/workbench/use-local-bridge.js";
+import { actUntil } from "../helpers/act-settle.js";
 import { bridgeFor, cleanupBridges, headInput, ORIGIN, workspace } from "../helpers/mcp-ui-bridge.js";
 
 const opened: Array<{ root: Root; win: Window }> = [];
@@ -121,7 +122,7 @@ describe("live bridge hook", () => {
     const probe: Probe = { live: null, seen: [] };
     const win = await openAt(bridgeLaunchUrl(bridge, ORIGIN), probe);
     expect(win.location.hash).toBe("");
-    for (let tries = 0; tries < 30 && probe.seen.length === 0; tries += 1) await settle(100);
+    await actUntil(() => (probe.seen.length > 0 ? true : null));
     expect(probe.seen).toHaveLength(1);
     expect(probe.live?.notice).toMatchObject({ tone: "info", text: expect.stringContaining("Live-linked") });
     expect(probe.live?.holdsWorkspaceReturn).toBe(true);
@@ -142,10 +143,10 @@ describe("live bridge hook", () => {
     const bridge = await bridgeFor(ws);
     const probe: Probe = { live: null, seen: [] };
     const win = await openAt(bridgeLaunchUrl(bridge, ORIGIN), probe);
-    for (let tries = 0; tries < 30 && probe.seen.length === 0; tries += 1) await settle(100);
+    await actUntil(() => (probe.seen.length > 0 ? true : null));
     const reloaded: Probe = { live: null, seen: [] };
     await remount(win, reloaded);
-    for (let tries = 0; tries < 30 && reloaded.seen.length === 0; tries += 1) await settle(100);
+    await actUntil(() => (reloaded.seen.length > 0 ? true : null));
     expect(win.location.hash).toBe("");
     expect(reloaded.seen).toHaveLength(1);
     expect(reloaded.live?.notice.text).toContain("Live-linked");
@@ -162,10 +163,10 @@ describe("live bridge hook", () => {
     const bridge = await bridgeFor(ws);
     const probe: Probe = { live: null, seen: [], errors: [] };
     await openAt(bridgeLaunchUrl(bridge, ORIGIN), probe);
-    for (let tries = 0; tries < 30 && probe.seen.length === 0; tries += 1) await settle(100);
+    await actUntil(() => (probe.seen.length > 0 ? true : null));
     expect(probe.seen).toHaveLength(1);
     await bridge.close();
-    for (let tries = 0; tries < 60 && !probe.live?.notice.text.includes("ended"); tries += 1) await settle(100);
+    await actUntil(() => (probe.live?.notice.text.includes("ended") ? true : null));
     expect(probe.live?.notice).toMatchObject({ tone: "warning", text: expect.stringContaining("no longer saved") });
     expect(probe.live?.holdsWorkspaceReturn).toBe(true);
     expect(bridgeDraftPolicy(probe.live, { canAutoRestore: true })).toEqual({
@@ -183,7 +184,7 @@ describe("live bridge hook", () => {
     const first = await bridgeFor(ws);
     const probe: Probe = { live: null, seen: [] };
     const win = await openAt(bridgeLaunchUrl(first, ORIGIN), probe);
-    for (let tries = 0; tries < 30 && probe.seen.length === 0; tries += 1) await settle(100);
+    await actUntil(() => (probe.seen.length > 0 ? true : null));
     const originalLink = win.sessionStorage.getItem(BRIDGE_LINK_STORAGE_KEY);
     expect(probe.live?.holdsWorkspaceReturn).toBe(true);
     expect(probe.current?.filingStatus).toBe("single");
@@ -203,7 +204,7 @@ describe("live bridge hook", () => {
     await act(async () => {
       win.location.hash = newHash;
     });
-    for (let tries = 0; tries < 30 && confirm.mock.calls.length === 0; tries += 1) await settle(100);
+    await actUntil(() => (confirm.mock.calls.length > 0 ? true : null));
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(win.location.hash).toBe("");
     expect(win.sessionStorage.getItem(BRIDGE_LINK_STORAGE_KEY)).toBe(originalLink);
@@ -213,7 +214,7 @@ describe("live bridge hook", () => {
     await act(async () => {
       win.location.hash = newHash;
     });
-    for (let tries = 0; tries < 30 && probe.seen.length < 2; tries += 1) await settle(100);
+    await actUntil(() => (probe.seen.length >= 2 ? true : null));
     expect(win.location.hash).toBe("");
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(win.sessionStorage.getItem(BRIDGE_LINK_STORAGE_KEY)).toBe(newHash);
@@ -250,7 +251,7 @@ describe("live bridge hook", () => {
     expect(policy()).toEqual(normal);
     await settle(250);
     expect(policy()).toEqual(normal);
-    for (let tries = 0; tries < 60 && !probe.live?.notice.text.includes("ended"); tries += 1) await settle(100);
+    await actUntil(() => (probe.live?.notice.text.includes("ended") ? true : null));
     expect(probe.live?.notice.text).toContain("ended");
     expect(policy()).toEqual(normal);
     expect(probe.seen).toEqual([]);
@@ -261,7 +262,7 @@ describe("live bridge hook", () => {
     const bridge = await bridgeFor(ws);
     const probe: Probe = { live: null, seen: [] };
     const win = await openAt(bridgeLaunchUrl(bridge, ORIGIN), probe);
-    for (let tries = 0; tries < 30 && probe.seen.length === 0; tries += 1) await settle(100);
+    await actUntil(() => (probe.seen.length > 0 ? true : null));
     expect(bridgeDraftPolicy(probe.live, { canAutoRestore: true }).persist).toBe(false);
 
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -273,7 +274,7 @@ describe("live bridge hook", () => {
       ([url, init]) => String(url).endsWith("/v1/workspace/edit") && (init as RequestInit | undefined)?.keepalive === true,
     );
     expect(keepaliveCall).not.toBeUndefined();
-    for (let tries = 0; tries < 20 && (await headInput(ws)).filingStatus !== "hoh"; tries += 1) await settle(50);
+    await actUntil(async () => ((await headInput(ws)).filingStatus === "hoh" ? true : null));
     expect((await headInput(ws)).filingStatus).toBe("hoh");
   });
 
@@ -282,7 +283,7 @@ describe("live bridge hook", () => {
     const bridge = await bridgeFor(ws);
     const probe: Probe = { live: null, seen: [] };
     const win = await openAt(bridgeLaunchUrl(bridge, ORIGIN), probe);
-    for (let tries = 0; tries < 30 && probe.seen.length === 0; tries += 1) await settle(100);
+    await actUntil(() => (probe.seen.length > 0 ? true : null));
 
     const cleanEvent = new win.Event("beforeunload", { cancelable: true });
     win.dispatchEvent(cleanEvent);
@@ -309,7 +310,7 @@ describe("live bridge hook", () => {
       ([url, init]) => String(url).endsWith("/v1/workspace/edit") && (init as RequestInit | undefined)?.keepalive === true,
     );
     expect(keepaliveCall).not.toBeUndefined();
-    for (let tries = 0; tries < 20 && (await headInput(ws)).filingStatus !== "mfj"; tries += 1) await settle(50);
+    await actUntil(async () => ((await headInput(ws)).filingStatus === "mfj" ? true : null));
     expect((await headInput(ws)).filingStatus).toBe("mfj");
   });
 
@@ -318,7 +319,7 @@ describe("live bridge hook", () => {
     const bridge = await bridgeFor(ws);
     const probe: Probe = { live: null, seen: [], errors: [] };
     const win = await openAt(bridgeLaunchUrl(bridge, ORIGIN), probe);
-    for (let tries = 0; tries < 30 && probe.seen.length === 0; tries += 1) await settle(100);
+    await actUntil(() => (probe.seen.length > 0 ? true : null));
     expect(win.sessionStorage.getItem(BRIDGE_LINK_STORAGE_KEY)).not.toBeNull();
 
     const realFetch = globalThis.fetch;
@@ -336,7 +337,7 @@ describe("live bridge hook", () => {
     await act(async () => {
       if (probe.current) probe.editValid?.({ ...probe.current, filingStatus: "hoh" });
     });
-    for (let tries = 0; tries < 40 && !probe.live?.notice.text.includes("ended"); tries += 1) await settle(50);
+    await actUntil(() => (probe.live?.notice.text.includes("ended") ? true : null));
     expect(probe.live?.notice).toMatchObject({ tone: "warning", text: expect.stringContaining("ended") });
     expect(win.sessionStorage.getItem(BRIDGE_LINK_STORAGE_KEY)).toBeNull();
     expect(probe.current?.filingStatus).toBe("hoh");
@@ -351,7 +352,7 @@ describe("live bridge hook", () => {
     const bridge = await bridgeFor(ws);
     const probe: Probe = { live: null, seen: [], errors: [] };
     const win = await openAt(bridgeLaunchUrl(bridge, ORIGIN), probe);
-    for (let tries = 0; tries < 30 && probe.seen.length === 0; tries += 1) await settle(100);
+    await actUntil(() => (probe.seen.length > 0 ? true : null));
     expect(win.sessionStorage.getItem(BRIDGE_LINK_STORAGE_KEY)).not.toBeNull();
 
     const realFetch = globalThis.fetch;
@@ -372,7 +373,7 @@ describe("live bridge hook", () => {
     await act(async () => {
       if (probe.current) probe.editValid?.({ ...probe.current, filingStatus: "hoh" });
     });
-    for (let tries = 0; tries < 40 && !probe.live?.notice.text.includes("ended"); tries += 1) await settle(50);
+    await actUntil(() => (probe.live?.notice.text.includes("ended") ? true : null));
     expect(probe.live?.notice).toMatchObject({ tone: "warning", text: expect.stringContaining("ended") });
     expect(win.sessionStorage.getItem(BRIDGE_LINK_STORAGE_KEY)).toBeNull();
     expect(probe.current?.filingStatus).toBe("hoh");

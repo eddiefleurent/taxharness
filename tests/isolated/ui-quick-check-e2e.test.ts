@@ -8,6 +8,7 @@ import { SAMPLE_2025_INPUT } from "../../src/ui/draft/sample-return.js";
 import { parseReturnJson } from "../../src/ui/review/QuickEditInspector.js";
 import { Workspace, type WorkspaceProps } from "../../src/ui/workbench/Workspace.js";
 import { serializeSnapshot } from "../../src/workspace/return-snapshot.js";
+import { actUntil } from "../helpers/act-settle.js";
 
 interface DomSession {
   win: Window;
@@ -77,18 +78,10 @@ function buttonByText(dom: DomSession, label: string, scope: HTMLElement = dom.c
   );
 }
 
-async function settle() {
-  for (let round = 0; round < 4; round += 1)
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 5));
-    });
-}
-
 async function click(el: HTMLElement) {
   await act(async () => {
     el.click();
   });
-  await settle();
 }
 
 async function setValue(el: Element, value: string, tag: "input" | "select" = "input") {
@@ -122,7 +115,6 @@ async function drop(dom: DomSession, files: File[]) {
   await act(async () => {
     q(dom, ".dropzone").dispatchEvent(event);
   });
-  await settle();
 }
 
 async function pickMissing(dom: DomSession, files: File[]) {
@@ -131,7 +123,6 @@ async function pickMissing(dom: DomSession, files: File[]) {
   await act(async () => {
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  await settle();
 }
 
 const NO_RECORDS = { w2s: {}, form1099Ints: {}, form1099Divs: {}, capitalLots: {} };
@@ -224,12 +215,9 @@ async function confirmSetup(dom: DomSession, filingStatus = "mfj", state = "NC")
 async function processCsv(dom: DomSession, name = "statement.txt") {
   await confirmSetup(dom);
   await drop(dom, [fileOf(name, "Form W-2 summary\n", "text/plain")]);
+  await actUntil(() => (queuedNames(dom).includes(name) ? true : null));
   await click(buttonByText(dom, "Process 1 file"));
-  for (let i = 0; i < 20 && queuedNames(dom).length > 0; i++) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 15));
-    });
-  }
+  await actUntil(() => (queuedNames(dom).length === 0 && dom.container.querySelector(".tabs") !== null ? true : null));
 }
 
 const stateValue = (dom: DomSession): string => String(Reflect.get(q(dom, 'select[aria-label="State"]'), "value"));
@@ -248,8 +236,8 @@ const clueTitles = (dom: DomSession) => all(dom, "li.quick-check-clue strong").m
 const isOpen = (dom: DomSession, selector: string) => q<HTMLDetailsElement>(dom, selector).open;
 const queuedNames = (dom: DomSession) => all(dom, ".file-chip-name").map((el) => el.textContent ?? "");
 async function reviewedInput(dom: DomSession): Promise<TaxReturnInputDraft> {
-  for (let i = 0; i < 60 && !dom.container.querySelector('[data-testid="json-inspector-text"]'); i++) await settle();
-  const parsed = parseReturnJson(q<HTMLTextAreaElement>(dom, '[data-testid="json-inspector-text"]').value);
+  const textarea = await actUntil(() => dom.container.querySelector<HTMLTextAreaElement>('[data-testid="json-inspector-text"]'));
+  const parsed = parseReturnJson(textarea.value);
   if (!parsed.ok) throw new Error(parsed.errors.join("; "));
   return parsed.input;
 }
@@ -287,12 +275,12 @@ describe("Quick Check e2e: decluttered entry and rounding", () => {
 
     await click(buttonByText(dom, "Load Sample Return"));
     await click(tabButton(dom, "4. File"));
-    for (let i = 0; i < 60 && !dom.container.querySelector(".sheet-table"); i++) await settle();
+    await actUntil(() => dom.container.querySelector(".sheet-table"));
     const sheetAmounts = () => (q(dom, ".sheet-table").textContent ?? "").match(/-?\$[\d,]+\.\d{2}/g) ?? [];
     const wholeAmounts = sheetAmounts();
     expect(wholeAmounts.every((amount) => amount.endsWith(".00"))).toBe(true);
     await setValue(q(dom, 'select[aria-label="Calculation mode"]'), "cents", "select");
-    await settle();
+    await actUntil(() => (q(dom, ".control-advanced summary").textContent === "Rounding: Cents" ? true : null));
     expect(q(dom, ".control-advanced summary").textContent).toBe("Rounding: Cents");
     expect(dom.container.textContent).not.toContain("Calculating return");
     const centsAmounts = sheetAmounts();
@@ -309,10 +297,11 @@ describe("Quick Check e2e: prior-year Form 1040 text drop", () => {
     const calls = stubNetwork();
     const dom = await mountWorkspace();
     await drop(dom, [fileOf("prior-2024-1040.md", priorMd(agi), "text/markdown")]);
+    await actUntil(() => dom.container.querySelector(".tabs"));
 
     expect(calls.filter((url) => url === "/api/ingest")).toEqual([]);
     await click(tabButton(dom, "1. Documents"));
-    const status = q(dom, '[data-testid="carryforward-import-status"]').textContent ?? "";
+    const status = (await actUntil(() => dom.container.querySelector('[data-testid="carryforward-import-status"]'))).textContent ?? "";
     expect(status).toContain("Imported 2024 Form 1040 summary");
     expect(status).toContain("ST loss $3,000.00");
     expect(status).toContain("LT loss $7,500.00");
@@ -338,7 +327,13 @@ describe("Quick Check e2e: prior-year Form 1040 text drop", () => {
     const calls = stubNetwork();
     const dom = await mountWorkspace();
     await drop(dom, [PRIOR_MD_FILE(), fileOf("w2-acme.pdf", "%PDF-1.4", "application/pdf")]);
+    await actUntil(() => dom.container.querySelector(".tabs"));
     await click(tabButton(dom, "1. Documents"));
+    await actUntil(() =>
+      dom.container.querySelector('[data-testid="carryforward-import-status"]')?.textContent?.includes("Imported 2024 Form 1040 summary")
+        ? true
+        : null,
+    );
     expect(queuedNames(dom)).toEqual(["w2-acme.pdf"]);
     expect(q(dom, '[data-testid="carryforward-import-status"]').textContent).toContain("Imported 2024 Form 1040 summary");
     expect(buttonByText(dom, "Process 1 file").disabled).toBe(false);
@@ -357,7 +352,13 @@ describe("Quick Check e2e: prior-year Form 1040 text drop", () => {
       "application/json",
     );
     await drop(dom, [json, slowFile("prior-2024-1040.md", priorMd(), "text/markdown")]);
+    await actUntil(() => dom.container.querySelector(".tabs"));
     await click(tabButton(dom, "1. Documents"));
+    await actUntil(() =>
+      dom.container.querySelector('[data-testid="carryforward-import-status"]')?.textContent?.includes("Imported 2024 Form 1040 summary")
+        ? true
+        : null,
+    );
     expect(q(dom, '[data-testid="carryforward-import-status"]').textContent).toContain("Imported 2024 Form 1040 summary");
     expect(queuedNames(dom)).toEqual([]);
     await click(tabButton(dom, "2. Review"));
@@ -382,6 +383,7 @@ describe("Quick Check e2e: fresh ingest → Quick Check → Review → Transfer 
     expect(q(dom, ".topbar .badge, .topbar [class*=badge]").textContent).toContain("NC");
 
     await drop(dom, [PRIOR_MD_FILE()]);
+    await actUntil(() => (tabButton(dom, "3. Results & Checks").textContent?.includes("6 clues") ? true : null));
     await click(tabButton(dom, "3. Results & Checks"));
     expect(activeTab(dom)).toContain("6 clues");
     expect(calls.filter((url) => url === "/api/ingest")).toHaveLength(1);
@@ -479,6 +481,7 @@ describe("Quick Check e2e: prior-year summary isolation", () => {
   async function importPriorAndOpenQuickCheck(): Promise<DomSession> {
     const dom = await mountWorkspace();
     await drop(dom, [PRIOR_MD_FILE()]);
+    await actUntil(() => dom.container.querySelector(".tabs"));
     await click(tabButton(dom, "3. Results & Checks"));
     for (const title of PRIOR_CLUES) expect(clueTitles(dom)).toContain(title);
     expect(
@@ -512,6 +515,7 @@ describe("Quick Check e2e: prior-year summary isolation", () => {
     const saved = await serializeSnapshot({ options, taxInput: SAMPLE_2025_INPUT, confirmations: {}, importWarnings: [] });
     if (!saved.ok) throw new Error(saved.error);
     await drop(dom, [fileOf("sample.taxharness.json", saved.value, "application/json")]);
+    await actUntil(() => (activeTab(dom).includes("2. Review") ? true : null));
     expect(activeTab(dom)).toContain("2. Review");
     await click(tabButton(dom, "3. Results & Checks"));
     expectNoPriorLeak(dom);

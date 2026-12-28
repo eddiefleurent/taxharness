@@ -2,9 +2,11 @@ import { Window } from "happy-dom";
 import { act, createElement, type ReactElement, StrictMode } from "react";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { App, WORKBENCH_TITLE } from "../../src/ui/App.js";
+import { WORKBENCH_TITLE } from "../../src/ui/App.js";
 import { Dialog } from "../../src/ui/components/primitives.js";
 import { Workspace } from "../../src/ui/workbench/Workspace.js";
+import { actUntil } from "../helpers/act-settle.js";
+import { renderPreloadedApp } from "../helpers/app-mount.js";
 
 interface DomSession {
   win: Window;
@@ -19,7 +21,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-async function mountDom(element: ReactElement, url = "http://localhost:5173/"): Promise<DomSession> {
+async function mountDom(element?: ReactElement, url = "http://localhost:5173/"): Promise<DomSession> {
   const win = new Window({ url });
   const keys = [
     "window",
@@ -70,17 +72,8 @@ async function mountDom(element: ReactElement, url = "http://localhost:5173/"): 
     },
   };
   sessions.push(session);
-  await act(async () => root.render(createElement(StrictMode, null, element)));
+  if (element) await act(async () => root.render(createElement(StrictMode, null, element)));
   return session;
-}
-
-async function flush(rounds = 8) {
-  for (let i = 0; i < rounds; i += 1) {
-    await act(async () => {
-      await Promise.resolve();
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    });
-  }
 }
 
 function buttonByText(scope: HTMLElement, label: string): HTMLButtonElement {
@@ -107,8 +100,8 @@ describe("workbench title and account-free mount", () => {
   it("renders the local workbench directly without an account request", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-    const dom = await mountDom(createElement(App));
-    await flush();
+    const dom = await mountDom();
+    await renderPreloadedApp(dom.root, dom.container, { strictMode: true });
     expect(dom.win.document.title).toBe(WORKBENCH_TITLE);
     expect(dom.container.querySelector(".workspace")).not.toBeNull();
     expect(dom.container.querySelector(".landing")).toBeNull();
@@ -120,9 +113,13 @@ describe("Clear return ConfirmDialog", () => {
   it("focuses Cancel by default, has no auto-dismiss timer, traps Tab focus, restores trigger on cancel/Escape, and focuses workspace main on confirm", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(jsonResponse({ ok: true })));
     const dom = await mountDom(createElement(Workspace, { startWithSample: true, focusUpload: false, onHome: () => undefined }));
-    await flush();
 
-    const clearTrigger = buttonByText(dom.container, "Clear return");
+    const clearTrigger = await actUntil(
+      () =>
+        [...dom.container.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Clear return") as
+          | HTMLButtonElement
+          | undefined,
+    );
     clearTrigger.focus();
     expect(dom.win.document.activeElement).toBe(clearTrigger);
 

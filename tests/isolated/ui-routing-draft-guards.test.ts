@@ -3,13 +3,14 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
-import { App } from "../../src/ui/App.js";
 import { DEVICE_OWNER, DRAFT_SCHEMA_VERSION, draftKeyForOwner, LEGACY_DRAFT_KEY } from "../../src/ui/draft/draft-keys.js";
 import { loadDraft, saveDraft } from "../../src/ui/draft/draft-store.js";
 import { SAMPLE_2025_INPUT } from "../../src/ui/draft/sample-return.js";
 import { DRAFT_SAVE_DEBOUNCE_MS } from "../../src/ui/draft/use-debounced-draft-save.js";
 import type { ReturnOptions } from "../../src/ui/review/ReturnBar.js";
 import { Workspace } from "../../src/ui/workbench/Workspace.js";
+import { actUntil } from "../helpers/act-settle.js";
+import { renderPreloadedApp } from "../helpers/app-mount.js";
 
 const OPTIONS: ReturnOptions = { taxYear: 2025, filingStatus: "mfj", state: "OH", roundingMode: "cents" };
 
@@ -70,11 +71,7 @@ async function flushUi(ms = 20): Promise<void> {
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 15_000): Promise<void> {
-  for (let elapsed = 0; elapsed < timeoutMs; elapsed += 20) {
-    if (predicate()) return;
-    await flushUi(20);
-  }
-  throw new Error("Timed out waiting for condition");
+  await actUntil(() => (predicate() ? true : null), timeoutMs);
 }
 
 function buttonByText(container: DomHandle["container"], text: string): HTMLButtonElement {
@@ -103,8 +100,7 @@ describe("App draft restore and legacy draft purge", () => {
       isSample: false,
     });
 
-    await act(async () => dom.root.render(createElement(App)));
-    await waitFor(() => dom.container.querySelector(".workspace") !== null);
+    await renderPreloadedApp(dom.root, dom.container);
     await waitFor(() => dom.container.textContent.includes("$119,500.00"));
     expect(dom.container.textContent).toContain("Saved on this device");
     expect(dom.container.querySelector('[data-testid="resume-draft-card"]')).toBeNull();
@@ -118,8 +114,7 @@ describe("App draft restore and legacy draft purge", () => {
     dom.win.localStorage.setItem(LEGACY_DRAFT_KEY, plaintext);
     dom.win.sessionStorage.setItem(LEGACY_DRAFT_KEY, plaintext);
 
-    await act(async () => dom.root.render(createElement(App)));
-    await waitFor(() => dom.container.querySelector(".workspace") !== null);
+    await renderPreloadedApp(dom.root, dom.container);
 
     expect(dom.win.localStorage.getItem(LEGACY_DRAFT_KEY)).toBeNull();
     expect(dom.win.sessionStorage.getItem(LEGACY_DRAFT_KEY)).toBeNull();
