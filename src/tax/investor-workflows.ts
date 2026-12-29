@@ -17,6 +17,7 @@ import {
   fixedEquityLot,
   reconcileEquityComp,
 } from "./equity-comp-reconciler.js";
+import { dayNumber } from "./holding-period.js";
 import {
   applyWashSaleChainsWithContext,
   type WashSaleChainLink,
@@ -24,6 +25,7 @@ import {
   withoutLossLots,
   withWashSaleChains,
 } from "./wash-sale-chains.js";
+import { shareUnits } from "./wash-sale-ledger.js";
 
 export interface LotDiffRow {
   rowId: string;
@@ -42,6 +44,13 @@ export interface LotDiffRow {
   termAfter: CapitalLot["term"];
 }
 
+interface SkippedWalletLot {
+  lotId: string;
+  lotIndex: number;
+  reason: string;
+  message: string;
+}
+
 export interface WalletBasisPreviewData {
   method: WalletLotMethod;
   excludesSpouse: boolean;
@@ -50,6 +59,7 @@ export interface WalletBasisPreviewData {
   shortfallCount: number;
   assignments: WalletBasisAssignment[];
   shortfalls: WalletShortfall[];
+  skippedLots?: SkippedWalletLot[];
   lots: CapitalLot[];
 }
 
@@ -139,6 +149,56 @@ export function buildWalletBasisDiffRows(beforeLots: readonly CapitalLot[], resu
   });
 }
 
+function formatActionList(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+}
+
+function collectSkippedWalletLots(
+  beforeLots: readonly CapitalLot[],
+  afterLots: readonly CapitalLot[],
+  spouseOut: boolean,
+): SkippedWalletLot[] {
+  const skipped: SkippedWalletLot[] = [];
+  beforeLots.forEach((lot, lotIndex) => {
+    if (lot.source !== "crypto") return;
+    if (spouseOut && lot.owner === "spouse") return;
+    if (afterLots[lotIndex] !== lot) return;
+    if (lot.proceedsCents <= 0 || lot.costBasisCents !== 0 || lot.basisAcquisitionId !== undefined) return;
+    const reasons: string[] = [];
+    const actions: string[] = [];
+    if (!lot.symbol?.trim()) {
+      reasons.push("missing_symbol");
+      actions.push("capitalLots[].symbol");
+    }
+    if (shareUnits(lot.quantity) === undefined) {
+      reasons.push("missing_quantity");
+      actions.push("capitalLots[].quantity");
+    }
+    if (lot.covered) {
+      reasons.push("covered");
+      actions.push("covered: false");
+    }
+    const unreported = lot.reportedOn1099B === false;
+    if (unreported) reasons.push("unreported_on_1099");
+    if (dayNumber(lot.dateSold) === undefined) {
+      reasons.push("missing_date_sold");
+      actions.push("capitalLots[].dateSold");
+    }
+    if (reasons.length === 0) return;
+    const messageParts: string[] = [];
+    if (actions.length > 0) messageParts.push(`Set ${formatActionList(actions)} to match against capitalAcquisitions.`);
+    if (unreported) {
+      messageParts.push(
+        "Only set reportedOn1099B: true if the broker reported proceeds to the IRS on Form 1099-DA (Box H/K); for unreported sales (Box I/L), patch costBasisCents and dateAcquired directly via taxharness_workspace_patch.",
+      );
+    }
+    skipped.push({ lotId: lot.id, lotIndex, reason: reasons.join(","), message: messageParts.join(" ") });
+  });
+  return skipped;
+}
+
 export function previewWalletBasisForReturn(
   capitalLots: readonly CapitalLot[],
   capitalAcquisitions: readonly CapitalAcquisition[],
@@ -169,6 +229,7 @@ export function previewWalletBasisForReturn(
     mergedResult = { ...activeResult, shortfalls, lots: [...reassembled, ...appended] };
   }
   const rows = buildWalletBasisDiffRows(capitalLots, mergedResult);
+  const skippedLots = collectSkippedWalletLots(capitalLots, mergedResult.lots, spouseOut);
   return {
     method,
     excludesSpouse: spouseOut,
@@ -177,6 +238,7 @@ export function previewWalletBasisForReturn(
     shortfallCount: mergedResult.shortfalls.length,
     assignments: mergedResult.assignments,
     shortfalls: mergedResult.shortfalls,
+    skippedLots,
     lots: mergedResult.lots,
   };
 }

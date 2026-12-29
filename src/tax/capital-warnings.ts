@@ -8,6 +8,7 @@ import {
   type Form1099DADuplicateDisposal,
   type Form1099DAMissingBasisLot,
   type Form1099DAProceedsMismatch,
+  form1099DAAssetKey,
   reconcileForm1099DA,
 } from "./form-1099-da-reconcile.js";
 import { dayNumber } from "./holding-period.js";
@@ -134,6 +135,15 @@ function form1099DAMissingBasisWarning(entry: Form1099DAMissingBasisLot, lotInde
   };
 }
 
+function unreportedCryptoMissingBasisWarning(entry: Form1099DAMissingBasisLot, lotIndexById: ReadonlyMap<string, number>): EngineWarning {
+  const sold = entry.dateSold ? ` sold ${entry.dateSold}` : "";
+  return {
+    code: "FORM_1099_DA_MISSING_BASIS",
+    message: `Digital-asset lot ${entry.lotId} (${entry.assetKey}, ${entry.broker}${sold}) reports ${formatUsd(entry.proceedsCents)} in gross proceeds with zero cost basis and missing acquisition date. Supply the acquisition date and cost basis so 100% of proceeds are not taxed as short-term gain.`,
+    target: lotTarget(lotIndexById, entry.lotId, "costBasisCents"),
+  };
+}
+
 export function nondividendDistributionWarnings(form1099Divs: TaxReturnInput["form1099Divs"], excludesSpouse = false): EngineWarning[] {
   return form1099Divs.flatMap((form, index) => {
     const cents = form.box3NondividendDistributionsCents ?? 0;
@@ -235,6 +245,34 @@ export function capitalWarningsWithContext(
     for (const entry of form1099DA.duplicateDisposals) warnings.push(form1099DADuplicateWarning(entry, lotIndexById));
     for (const entry of form1099DA.proceedsMismatches) warnings.push(form1099DAMismatchWarning(entry, lotIndexById));
     for (const entry of form1099DA.missingBasisLots) warnings.push(form1099DAMissingBasisWarning(entry, lotIndexById));
+    const missingBasisIds = new Set(form1099DA.missingBasisLots.map((entry) => entry.lotId));
+    const unreportedMissingBasis = context.rawLots
+      .filter(
+        (lot) =>
+          (!excludesSpouse || lot.owner !== "spouse") &&
+          lot.source === "crypto" &&
+          lot.reportedOn1099B === false &&
+          lot.proceedsCents > 0 &&
+          lot.costBasisCents === 0 &&
+          lot.basisAcquisitionId === undefined &&
+          !lot.dateAcquired?.trim() &&
+          !missingBasisIds.has(lot.id),
+      )
+      .map((lot) => ({
+        assetKey: form1099DAAssetKey(lot),
+        dateSold: lot.dateSold ?? "",
+        lotId: lot.id,
+        broker: lot.broker,
+        proceedsCents: lot.proceedsCents,
+      }))
+      .sort(
+        (a, b) =>
+          compareText(a.assetKey, b.assetKey) ||
+          compareText(a.dateSold, b.dateSold) ||
+          a.proceedsCents - b.proceedsCents ||
+          compareText(a.lotId, b.lotId),
+      );
+    for (const entry of unreportedMissingBasis) warnings.push(unreportedCryptoMissingBasisWarning(entry, lotIndexById));
   }
   return warnings;
 }

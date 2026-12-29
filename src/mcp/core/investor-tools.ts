@@ -187,6 +187,11 @@ export function buildWalletBasisPayload(preview: WalletBasisPreviewData, labels:
         ...(entry.missingBasisAcquisitionId !== undefined ? { missingBasisAcquisitionId: entry.missingBasisAcquisitionId } : {}),
       };
     }),
+    skippedLots: (preview.skippedLots ?? []).map((entry) => {
+      const lot = preview.lots[entry.lotIndex];
+      const sanitize = lot !== undefined ? sanitizerFor(lot.broker, lot.accountId) : sanitizeLabels;
+      return { lotId: entry.lotId, lotIndex: entry.lotIndex, reason: entry.reason, message: sanitize(entry.message) };
+    }),
   };
 }
 
