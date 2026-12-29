@@ -35,7 +35,6 @@ const MUTATING_TOOLS = [
   "taxharness_ingest_files",
   "taxharness_submit_extraction",
   "taxharness_filing_packet",
-  "taxharness_check_gaps",
 ] as const;
 
 const tempDirs: string[] = [];
@@ -288,6 +287,12 @@ describe("MCP Code Mode clean-agent eval invariants", () => {
         expect(res.isError).toBe(true);
         expect(JSON.stringify(res.payload)).toContain("taxharness_tool_call");
       }
+
+      const workspaceGapsRes = await server.callTool("taxharness_code_execute", {
+        code: 'return await taxharness.call("taxharness_check_gaps", { workspace: "demo" });',
+      });
+      expect(workspaceGapsRes.isError).toBe(true);
+      expect(JSON.stringify(workspaceGapsRes.payload)).toContain("taxharness_tool_call");
     } finally {
       await server.stop();
     }
