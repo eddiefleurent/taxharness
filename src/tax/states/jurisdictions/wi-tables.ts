@@ -69,6 +69,27 @@ export function wiStandardDeductionTableCents(incomeCents: number, filingStatus:
   return filingStatus === "hoh" ? Math.max(ownColumnCents, deductionTableColumnCents(incomeCents, "single", taxYear)) : ownColumnCents;
 }
 
+export const WI_SCHOOL_CREDIT_CAP_CENTS: Record<FilingStatus, number> = { single: d(300), mfj: d(300), hoh: d(300), mfs: d(150) };
+
+export const WI_MARRIED_HOH_SCHOOL_CREDIT_CAP_CENTS = d(150);
+
+const RENTER_BAND_WIDTH_CENTS = d(100);
+const RENTER_HALF_BAND_CENTS = d(50);
+const RENTER_TABLE_MAX_CENTS = d(300);
+const RENTER_HEAT_INCLUDED_CEILING_CENTS = d(12_500);
+const RENTER_HEAT_NOT_INCLUDED_CEILING_CENTS = d(10_000);
+
+export function wiRenterSchoolPropertyTaxCreditCents(rentPaidCents: number, heatIncluded: boolean, capCents: number): number {
+  if (rentPaidCents < d(1) || capCents <= 0) return 0;
+  const ceilingCents = heatIncluded ? RENTER_HEAT_INCLUDED_CEILING_CENTS : RENTER_HEAT_NOT_INCLUDED_CEILING_CENTS;
+  if (rentPaidCents >= ceilingCents) return Math.min(RENTER_TABLE_MAX_CENTS, capCents);
+  const bandStartCents = Math.floor(rentPaidCents / RENTER_BAND_WIDTH_CENTS) * RENTER_BAND_WIDTH_CENTS;
+  const midpointCents = sumSafeCents([bandStartCents, RENTER_HALF_BAND_CENTS]);
+  const rateNum = heatIncluded ? 24n : 30n;
+  const tableCreditCents = Math.min(RENTER_TABLE_MAX_CENTS, roundRationalToWholeDollarsCents(BigInt(midpointCents) * rateNum, 1000n));
+  return Math.min(tableCreditCents, capCents);
+}
+
 export function wiFormTaxCents(taxableIncomeCents: number, filingStatus: FilingStatus, taxYear: TaxYear): number {
   const openingRow = OPENING_TAX_ROWS.find((row) => taxableIncomeCents < row.belowCents);
   if (openingRow) return openingRow.taxCents;

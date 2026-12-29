@@ -28,7 +28,13 @@ import {
   wiRetirementSubtractionOptions,
 } from "./wi-itemized.js";
 import { wiForm1Npr } from "./wi-retirement.js";
-import { wiFormTaxCents, wiStandardDeductionTableCents } from "./wi-tables.js";
+import {
+  WI_MARRIED_HOH_SCHOOL_CREDIT_CAP_CENTS,
+  WI_SCHOOL_CREDIT_CAP_CENTS,
+  wiFormTaxCents,
+  wiRenterSchoolPropertyTaxCreditCents,
+  wiStandardDeductionTableCents,
+} from "./wi-tables.js";
 
 const FORM_NAME = "Wisconsin Form 1";
 
@@ -161,11 +167,25 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
     );
     const wiCdccCents = wiCdccCreditCents(input, federal, math);
     const wiResidency = input.partYearStates?.find((entry) => entry.state === "WI")?.residency ?? "full_year";
+    const schoolCreditCapCents =
+      input.filingStatus === "hoh" && input.wiMarriedHeadOfHousehold === true
+        ? WI_MARRIED_HOH_SCHOOL_CREDIT_CAP_CENTS
+        : WI_SCHOOL_CREDIT_CAP_CENTS[isQss(input) ? "hoh" : input.filingStatus];
     const realEstateCents = Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0);
-    const schoolPropBaseCents =
+    const rentPaidCents = math.line(Math.max(0, input.wiRentPaidCents ?? 0));
+    const renterCreditBaseCents =
+      wiResidency !== "nonresident" && rentPaidCents > 0
+        ? wiRenterSchoolPropertyTaxCreditCents(rentPaidCents, input.wiRentHeatIncluded === true, schoolCreditCapCents)
+        : 0;
+    const homeownerRawBaseCents =
       wiResidency !== "nonresident" && realEstateCents > 0
         ? math.applyRationalRate(Math.min(realEstateCents, propertyTaxCapCents), 12n, 100n)
         : 0;
+    const homeownerCreditBaseCents = Math.min(
+      homeownerRawBaseCents,
+      Math.max(0, sumSafeCents([schoolCreditCapCents, -renterCreditBaseCents])),
+    );
+    const schoolPropBaseCents = sumSafeCents([renterCreditBaseCents, homeownerCreditBaseCents]);
     const eitcChildren = input.earnedIncomeCredit?.qualifyingChildrenCount ?? qualifyingChildUnder17Count(input);
     const wiEitcPct = eitcChildren >= 3 ? 34n : eitcChildren === 2 ? 11n : eitcChildren === 1 ? 4n : 0n;
     const wiEitcCents = wiEitcPct > 0n ? math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, wiEitcPct, 100n) : 0;
@@ -176,6 +196,8 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
       );
       const base = wiTaxBase(input, incomeCents, exemptionCents, math, deductionLimitCents);
       const creditsAllowed = !option.creditsRestricted;
+      const renterCreditCents = creditsAllowed ? renterCreditBaseCents : 0;
+      const homeownerCreditCents = creditsAllowed ? homeownerCreditBaseCents : 0;
       const schoolPropTaxCreditCents = creditsAllowed ? schoolPropBaseCents : 0;
       const itemizedCreditCents = creditsAllowed ? wiItemizedDeductionCreditCents(input, federal, math, base.standardDeductionCents) : 0;
       const creditTotalCents = creditsAllowed
@@ -190,6 +212,8 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
         standardDeductionCents: base.standardDeductionCents,
         taxableIncomeCents: base.taxableIncomeCents,
         grossTaxCents: base.grossTaxCents,
+        renterCreditCents,
+        homeownerCreditCents,
         schoolPropTaxCreditCents,
         itemizedCreditCents,
         nonrefundableCents,
@@ -222,7 +246,8 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
       incomeCents: agiCents,
       standardDeductionCents,
       taxableIncomeCents,
-      schoolPropTaxCreditCents,
+      renterCreditCents,
+      homeownerCreditCents,
       itemizedCreditCents,
       eitcCents: chosenEitcCents,
       taxCents,
@@ -245,7 +270,7 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
           "The $24,000 Wisconsin retirement income subtraction bars every credit on Form 1 lines 13 through 20, including the credit for net tax paid to another state; compare the return without that subtraction before filing.",
       });
     }
-    if (schoolPropTaxCreditCents > 0) {
+    if (homeownerCreditCents > 0) {
       warnings.push({
         code: "WI_PROP_TAX_PRINCIPAL_RESIDENCE_CHECK",
         message: `WI school property tax credit used Schedule A real-estate taxes; only eligible WI principal residence taxes qualify.${
@@ -302,25 +327,40 @@ export const WI_STATE_MODULE: StateModule<"WI"> = {
               },
             ]
           : []),
-        { line: "5", label: "Wisconsin sliding-scale standard deduction", amountCents: standardDeductionCents },
-        { line: "6", label: "Wisconsin personal and senior exemptions", amountCents: exemptionCents },
-        { line: "7", label: "Wisconsin taxable income", amountCents: taxableIncomeCents },
-        { line: "TAX", label: "Wisconsin tax from the Tax Table or worksheet (Form 1 line 12)", amountCents: chosen.grossTaxCents },
-        ...(schoolPropTaxCreditCents > 0
-          ? [{ line: "12", label: "School property tax credit", amountCents: schoolPropTaxCreditCents }]
-          : []),
+        { line: "8", label: "Wisconsin sliding-scale standard deduction", amountCents: standardDeductionCents },
+        { line: "10c", label: "Wisconsin personal and senior exemptions", amountCents: exemptionCents },
+        { line: "11", label: "Wisconsin taxable income", amountCents: taxableIncomeCents },
+        { line: "12", label: "Wisconsin tax from the Tax Table or worksheet", amountCents: chosen.grossTaxCents },
+        ...(itemizedCreditCents > 0 ? [{ line: "13", label: "Itemized deduction credit", amountCents: itemizedCreditCents }] : []),
         ...(!creditsRestricted && wiCdccCents > 0
           ? [{ line: "14", label: "Child and dependent care expenses credit", amountCents: wiCdccCents }]
+          : []),
+        ...(renterCreditCents > 0 ? [{ line: "16a", label: "Renter's school property tax credit", amountCents: renterCreditCents }] : []),
+        ...(homeownerCreditCents > 0
+          ? [{ line: "16b", label: "Homeowner's school property tax credit", amountCents: homeownerCreditCents }]
           : []),
         ...(!creditsRestricted && coupleCreditCents > 0
           ? [{ line: "18", label: "Married couple credit (Schedule 2)", amountCents: coupleCreditCents }]
           : []),
-        ...(itemizedCreditCents > 0 ? [{ line: "13", label: "Itemized deduction credit", amountCents: itemizedCreditCents }] : []),
-        { line: "8", label: "Wisconsin income tax", amountCents: taxCents },
+        { line: "22", label: "Wisconsin net tax", amountCents: chosen.ostcEligibleTaxCents },
+        { line: "27", label: "Wisconsin total tax", amountCents: chosen.ostcEligibleTaxCents },
         ...communityPropertyMfsStateLines(input, "WI", federal, math),
       ],
-      stateNamedPaymentLines: { withholding: "20", refund: "23", owed: "22" },
+      stateNamedPaymentLines: { withholding: "28", refund: "41", owed: "45" },
     });
+    const roundedEitcCents = math.line(chosenEitcCents);
+    const totalPayments37Cents = sumSafeCents([resident.state.withholdingCents, resident.state.estimatedPaymentsCents, roundedEitcCents]);
+    const finalBalanceLine = resident.state.lines.at(-1);
+    const linesBeforeBalance = finalBalanceLine ? resident.state.lines.slice(0, -1) : resident.state.lines;
+    resident.state = {
+      ...resident.state,
+      lines: [
+        ...linesBeforeBalance,
+        ...(roundedEitcCents > 0 ? [{ line: "30", label: "Wisconsin earned income credit", amountCents: roundedEitcCents }] : []),
+        { line: "37", label: "Wisconsin total payments", amountCents: totalPayments37Cents },
+        ...(finalBalanceLine ? [finalBalanceLine] : []),
+      ],
+    };
     const apportionment = wiForm1Npr(
       {
         federalIncomeCents: Math.max(0, sumSafeCents([federal.agiCents, -ptetExclusionCents])),

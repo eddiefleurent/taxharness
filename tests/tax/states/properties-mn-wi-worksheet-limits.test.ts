@@ -185,7 +185,7 @@ describe("Wisconsin head of household who is married", () => {
   it("limits the school property tax credit to $150 instead of $300", () => {
     for (const taxYear of YEARS) {
       const credit = (realEstate: number, married?: boolean) =>
-        lineOf(calculateReturn(household(taxYear, realEstate, married)).state.lines, "12");
+        lineOf(calculateReturn(household(taxYear, realEstate, married)).state.lines, "16b");
       expect(credit(5_000)).toBe(d(300));
       expect(credit(5_000, false)).toBe(d(300));
       expect(credit(5_000, true)).toBe(d(150));
