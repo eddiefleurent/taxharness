@@ -60,7 +60,7 @@ export const WI_FORM1_FIELDS = {
   estimatedPayments: "line29",
   eitcChildren: "30",
   eitcFederal: "30a",
-  eitcPercent: "30percent",
+  eitcPercentage: "30percent",
   eitc: "line30",
   farmlandA: "line31a",
   farmlandB: "line31b",
@@ -299,7 +299,7 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
         ? {
             [F.eitcChildren]: String(eitcDetail.children),
             [F.eitcFederal]: wholeDollarDigits(eitcDetail.federalCents),
-            [F.eitcPercent]: String(eitcDetail.pct),
+            [F.eitcPercentage]: String(eitcDetail.pct),
           }
         : {}),
       [F.exemptionCount]: String(exemptionCountTotal),

@@ -260,7 +260,7 @@ describe.skipIf(!hasWiForm1Asset)("Property: WI Form 1 PDF read-back completenes
           const wiEicDollars = Math.round((fedEicDollars * expectedPct) / 100);
           expect(text[WI_FORM1_FIELDS.eitcChildren]).toBe(String(children));
           expect(text[WI_FORM1_FIELDS.eitcFederal]).toBe(String(fedEicDollars));
-          expect(text[WI_FORM1_FIELDS.eitcPercent]).toBe(String(expectedPct));
+          expect(text[WI_FORM1_FIELDS.eitcPercentage]).toBe(String(expectedPct));
           expect(Math.abs(Number(text[WI_FORM1_FIELDS.eitc]) - wiEicDollars)).toBeLessThanOrEqual(1);
           expect(Number(text[WI_FORM1_FIELDS.tax]) - Number(text[WI_FORM1_FIELDS.totalCredits])).toBe(Number(text[WI_FORM1_FIELDS.netTax]));
         },
@@ -278,7 +278,7 @@ describe.skipIf(!hasWiForm1Asset)("Property: WI Form 1 PDF read-back completenes
     expect(mapped.text[WI_FORM1_FIELDS.eitc]).toBe("0");
     expect(mapped.text[WI_FORM1_FIELDS.eitcChildren]).toBeUndefined();
     expect(mapped.text[WI_FORM1_FIELDS.eitcFederal]).toBeUndefined();
-    expect(mapped.text[WI_FORM1_FIELDS.eitcPercent]).toBeUndefined();
+    expect(mapped.text[WI_FORM1_FIELDS.eitcPercentage]).toBeUndefined();
 
     const bytes = await decryptPdfIfEncrypted(new Uint8Array(readFileSync(resolve(FORMS_DIR, "states/wi_form1.pdf"))));
     const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
