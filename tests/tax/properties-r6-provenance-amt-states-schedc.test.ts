@@ -208,3 +208,78 @@ describe("Schedule C expense and home office provenance", () => {
     );
   });
 });
+
+describe("Schedule C and MD provenance completeness", () => {
+  const dollars = fc.integer({ min: 100, max: 4_000 });
+  const business = (extra: Record<string, number>) => ({ id: "b", owner: "primary", businessName: "B", ...extra });
+  const given = (line: LineProvenance, source: string) => line.given.filter((g) => g.source === source).map((g) => g.amountCents);
+
+  it("includes half of gross meals and reportable 1099-K receipts", async () => {
+    await fc.assert(
+      fc.asyncProperty(dollars, dollars, dollars, async (meals, business1099, personal1099) => {
+        const k = (id: string, amount: number, personal: boolean) => ({
+          id,
+          owner: "primary",
+          box1aGrossAmountCents: amount * 100,
+          isPersonalOrNonBusiness: personal,
+        });
+        const { prov } = explain({
+          taxYear: 2025,
+          filingStatus: "single",
+          scheduleCBusinesses: [business({ grossReceiptsCents: 6_000_000, grossMealsCents: meals * 200 })],
+          form1099Ks: [k("b", business1099, false), k("p", personal1099, true)],
+        });
+        const line28 = find(prov.federal, "28", "Schedule C");
+        expect(line28.amountCents).toBe(meals * 100);
+        expect(given(line28, "input.scheduleCBusinesses[0]")).toEqual([meals * 100]);
+        const line31 = find(prov.federal, "31", "Schedule C");
+        expect(line31.amountCents).toBe((60_000 - meals + business1099) * 100);
+        expect(given(line31, "input.form1099Ks[0]")).toEqual([business1099 * 100]);
+        expect(sources(line31)).not.toContain("input.form1099Ks[1]");
+      }),
+      { numRuns: 15 },
+    );
+  });
+
+  it("does not count interest twice in the line 28 breakdown", async () => {
+    await fc.assert(
+      fc.asyncProperty(dollars, dollars, async (interest, supplies) => {
+        const { prov } = explain({
+          taxYear: 2025,
+          filingStatus: "single",
+          scheduleCBusinesses: [
+            business({ grossReceiptsCents: 6_000_000, interestOtherCents: interest * 100, suppliesCents: supplies * 100 }),
+          ],
+        });
+        expect(given(find(prov.federal, "28", "Schedule C"), "input.scheduleCBusinesses[0]")).toEqual([supplies * 100]);
+      }),
+      { numRuns: 15 },
+    );
+  });
+
+  it("traces MD line 1b to self-employment income and line 9 to care expenses", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 5_000, max: 20_000 }), dollars, async (profit, care) => {
+        const { prov } = explain({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "MD",
+          mdCounty: "Howard",
+          w2s: [w2("MD", 20_000)],
+          scheduleCNetProfitCents: profit * 100,
+          dependentCareExpensesCents: care * 100,
+          dependentCareQualifyingPersons: 1,
+        });
+        const md = prov.states.MD!;
+        const earned = find(md, "1b");
+        expect(linksTo(earned, find(prov.federal, "31", "Schedule C"))).toBe(true);
+        expect(linksTo(earned, find(prov.federal, "13", "Schedule SE"))).toBe(true);
+        const nine = find(md, "9");
+        expect(given(nine, "input.dependentCareExpensesCents")).toEqual([care * 100]);
+        const creditSteps = prov.federal.filter((l) => l.form === "Schedule 3" && l.line === "2").map(finalStep);
+        expect(allFrom(nine).filter((ref) => creditSteps.includes(ref))).toEqual([]);
+      }),
+      { numRuns: 15 },
+    );
+  });
+});

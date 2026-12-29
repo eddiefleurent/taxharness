@@ -2,6 +2,7 @@ import { form1040LineLabels, miscOwner, taxParamsFor } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
 import { form1040BalanceLines } from "../form-1040-balance.js";
+import { seSlipFacts } from "./line-provenance-schedule-c.js";
 import {
   absentDocs,
   type Ctx,
@@ -10,7 +11,6 @@ import {
   infoReturnWithholdingFacts,
   nonEmptyOr,
   priorLine,
-  seSlipFacts,
   trace,
   w2DocFacts,
   w2Withheld,

@@ -1,8 +1,10 @@
-import { computeScheduleCBusinessAmounts } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
-import { taxParamsFor } from "../core/params.js";
-import { type Ctx, finish, formTrace, seSlipFacts } from "./line-provenance-support.js";
+import { miscOwner, taxParamsFor } from "../core/params.js";
+import type { TaxReturnInput } from "../core/schemas.js";
+import { form1099MiscSeCents } from "../core/self-employment.js";
+import { resolveScheduleCBusinessForYear } from "../schedule-c-breaks.js";
+import { type Ctx, finish, formTrace } from "./line-provenance-support.js";
 import type { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
@@ -11,14 +13,41 @@ type Business = NonNullable<Ctx["input"]["scheduleCBusinesses"]>[number];
 interface Entry {
   business: Business;
   index: number;
-  amounts: ReturnType<typeof computeScheduleCBusinessAmounts>;
+  amounts: ReturnType<typeof resolveScheduleCBusinessForYear>["amounts"];
+}
+
+export function seSlipFacts(t: LineTrace, input: TaxReturnInput, joint: boolean): string[] {
+  const necs = input.form1099Necs.flatMap((f, i) =>
+    !joint && f.owner === "spouse"
+      ? []
+      : [t.fact(`form1099Necs.${i + 1}`, `1099-NEC #${i + 1}`, `input.form1099Necs[${i}]`, f.box1NonemployeeCompensationCents, "box 1")],
+  );
+  const miscs = input.form1099Miscs.flatMap((f, i) => {
+    const seCents = form1099MiscSeCents(f);
+    if ((!joint && miscOwner(f, input) === "spouse") || seCents === 0) return [];
+    const boxes = [
+      ...(f.box5FishingBoatProceedsCents > 0 ? ["box 5"] : []),
+      ...(f.box6MedicalHealthCarePaymentsCents > 0 && f.box6SubjectToSeTax !== false ? ["box 6"] : []),
+      ...(f.subjectToSeTax ? ["SE boxes"] : []),
+    ].join(", ");
+    return [t.fact(`form1099Miscs.${i + 1}`, `1099-MISC #${i + 1}`, `input.form1099Miscs[${i}]`, seCents, boxes || "SE income")];
+  });
+  const ks = input.form1099Ks.flatMap((f, i) =>
+    f.isPersonalOrNonBusiness || (!joint && f.owner === "spouse")
+      ? []
+      : [t.fact(`form1099Ks.${i + 1}`, `1099-K #${i + 1}`, `input.form1099Ks[${i}]`, f.box1aGrossAmountCents, "box 1a")],
+  );
+  return [...necs, ...miscs, ...ks];
 }
 
 function includedBusinesses(ctx: Ctx, joint: boolean): Entry[] {
-  const { line } = makeLineMath(ctx.fed.roundingMode);
-  return (ctx.input.scheduleCBusinesses ?? []).flatMap((business, index) =>
-    !joint && business.owner === "spouse" ? [] : [{ business, index, amounts: computeScheduleCBusinessAmounts(business, line) }],
-  );
+  const math = makeLineMath(ctx.fed.roundingMode);
+  const { taxYear, scheduleEProperties } = ctx.input;
+  return (ctx.input.scheduleCBusinesses ?? []).flatMap((business, index) => {
+    if (!joint && business.owner === "spouse") return [];
+    const { amounts } = resolveScheduleCBusinessForYear(business, taxYear, math, index, scheduleEProperties);
+    return [{ business, index, amounts }];
+  });
 }
 
 function businessFacts(t: LineTrace, entries: readonly Entry[], key: string, summary: string, amount: (e: Entry) => number): string[] {
@@ -53,7 +82,8 @@ export function buildScheduleC(ctx: Ctx): LineProvenance[] {
     fed.form4562?.primaryScheduleCDepreciationCents ?? 0,
     joint ? (fed.form4562?.spouseScheduleCDepreciationCents ?? 0) : 0,
   ]);
-  const interestOf = (e: Entry) => sumSafeCents([e.business.interestMortgageCents, e.business.interestOtherCents]);
+  const { line } = makeLineMath(fed.roundingMode);
+  const interestOf = (e: Entry) => sumSafeCents([line(e.business.interestMortgageCents), line(e.business.interestOtherCents)]);
   const interestCents = sumSafeCents(entries.map(interestOf));
   const expensesCents = sumSafeCents([...entries.map((e) => e.amounts.totalExpensesCents), scalarExpensesCents, depreciationCents]);
   const form8829Cents = fed.individualBreaks?.form8829?.deductionCents ?? 0;
@@ -74,7 +104,9 @@ export function buildScheduleC(ctx: Ctx): LineProvenance[] {
     "Schedule C line 28; IRC §162",
     (t) => [
       ...(line16 ? [ctx.final.get("Schedule C::16") ?? ""] : []),
-      ...businessFacts(t, entries, "expenses", "total expenses", (e) => e.amounts.totalExpensesCents),
+      ...businessFacts(t, entries, "expenses", "expenses other than interest", (e) =>
+        sumSafeCents([e.amounts.totalExpensesCents, -interestOf(e)]),
+      ),
       ...(scalarExpensesCents !== 0
         ? [t.fact("expenses", "Schedule C expenses", "input.scheduleCExpensesCents", scalarExpensesCents)]
         : []),

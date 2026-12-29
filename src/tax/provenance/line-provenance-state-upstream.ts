@@ -27,6 +27,8 @@ interface Sources {
   ssa: () => string[];
   pensions: () => string[];
   wages: () => string[];
+  selfEmployment: () => string[];
+  careExpenses: () => string[];
   scheduleA: () => string;
   dependents: () => string[];
   ga529: () => string[];
@@ -67,9 +69,9 @@ const RULES: Partial<Record<StateReturnResult["code"], Readonly<Record<string, R
   },
   MD: {
     "1": (s) => s.federal("agi"),
-    "1b": (s) => s.wages(),
+    "1b": (s) => [...s.wages(), ...s.selfEmployment()],
     "502SU hh": (s) => s.printed("502SU ab"),
-    "9": (s) => s.federal("careCredit"),
+    "9": (s) => s.careExpenses(),
     "10a": (s) => s.pensions(),
     "11": (s) => s.federal("ssTaxable"),
     "14": (s) => [...s.wages(), s.status()],
@@ -142,6 +144,11 @@ function sourcesFor(t: LineTrace, input: TaxReturnInput, refs: UpstreamRefs): So
       includedW2Entries(input).map(({ w2, index }) =>
         t.fact(`w2.${index + 1}`, `W-2 #${index + 1}`, `input.w2s[${index}]`, w2.box1WagesCents, "box 1 wages"),
       ),
+    selfEmployment: () => pick(refs.federal, ["Schedule C::31", "Schedule SE::13"]),
+    careExpenses: () =>
+      input.dependentCareExpensesCents > 0
+        ? [t.fact("care-expenses", "Dependent care expenses", "input.dependentCareExpensesCents", input.dependentCareExpensesCents)]
+        : [],
     scheduleA: () =>
       input.scheduleA
         ? t.fact("schedule-a", "Schedule A itemized deductions entered", "input.scheduleA")
