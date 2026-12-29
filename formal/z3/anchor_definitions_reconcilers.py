@@ -20,14 +20,16 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "export function computeWashSaleEligibleIds(context: CapitalLotContext): ReadonlySet<string> {",
             "lot.isMarkToMarket !== true &&",
         ],
-        "src/tax/wash-sale-chains.ts": [
+        "src/tax/wash-sale-revisions.ts": [
             "function proRata(cents: number, part: number, whole: number): number {",
             "return Number((BigInt(cents) * BigInt(part) + BigInt(whole) / 2n) / BigInt(whole));",
+        ],
+        "src/tax/wash-sale-chains.ts": [
             "const maxDay = soldDay + WASH_SALE_WINDOW_DAYS;",
             "if (rep.acquiredDay > maxDay || matched >= piece.units) break;",
             "if (rep.unused <= 0) {",
             "if (rep.account === loss.account) {",
-            "if (rep.id === piece.washedBy) {",
+            'if (rep.source === "lot" && rep.id === piece.washedBy) {',
             "matched += part.units;",
             "const disallowed = sumSafeCents([proRata(lossCents, matched, piece.units), -allocated]);",
             "allocated = sumSafeCents([allocated, disallowed]);",

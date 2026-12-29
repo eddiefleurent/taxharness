@@ -23,6 +23,7 @@ import {
   windowStart,
 } from "./wash-sale-holdings.js";
 import { SHARE_SCALE, WASH_SALE_WINDOW_DAYS } from "./wash-sale-ledger.js";
+import { closesCycle, isSale, proRata, revise, type Sale } from "./wash-sale-revisions.js";
 import { applyWashSaleRollover, priorDeferredWash, type WashSaleRolloverSummary } from "./wash-sale-rollover.js";
 
 export { shareOfCents } from "./wash-sale-holdings.js";
@@ -61,12 +62,6 @@ export interface WashSaleChainResult {
   permanentIraDisallowedCents: number;
   eligibleIds: ReadonlySet<string>;
   rollover?: WashSaleRolloverSummary;
-}
-
-type Sale = Holding & { soldDay: number };
-
-function isSale(holding: Holding): holding is Sale {
-  return holding.soldDay !== undefined;
 }
 
 function compareSales(a: Sale, b: Sale): number {
@@ -116,10 +111,6 @@ function orderedPieces(holding: Holding): Piece[] {
   return first === undefined ? [] : [first, ...rest.reverse()];
 }
 
-function proRata(cents: number, part: number, whole: number): number {
-  return Number((BigInt(cents) * BigInt(part) + BigInt(whole) / 2n) / BigInt(whole));
-}
-
 function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSaleChainLink[], pending: Set<Sale>): void {
   const lossCents = -pieceGainCents(piece);
   if (lossCents <= 0) return;
@@ -142,11 +133,15 @@ function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSa
       i = findNextDiffAcct(holdings, nextDiffAcct, nextLive, i);
       continue;
     }
-    if (rep.id === piece.washedBy) {
+    if (rep.source === "lot" && rep.id === piece.washedBy) {
       i = findLive(nextLive, len, i + 1);
       continue;
     }
     if (rep.blocker) break;
+    if (rep.pieces.some((part) => !part.used && part.allocation && closesCycle(piece, part))) {
+      i = findLive(nextLive, len, i + 1);
+      continue;
+    }
     const wanted = Math.min(piece.units - matched, rep.unused);
     if (wanted > 0) {
       for (const part of takeReplacementUnits(rep, wanted)) {
@@ -160,9 +155,10 @@ function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSa
           part.tacked = true;
           part.longHeld = part.longHeld || piece.longHeld;
           part.washedBy = loss.id;
+          if (part.allocation) revise(part, disallowed, pending);
           if (isSale(rep)) pending.add(rep);
         }
-        links.push({
+        const link: WashSaleChainLink = {
           securityKey: loss.security,
           lossLotId: loss.id,
           replacementId: rep.id,
@@ -174,7 +170,10 @@ function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSa
           disallowedLossCents: disallowed,
           basisAdjustmentCents: rep.ira ? 0 : disallowed,
           permanentDisallowance: rep.ira,
-        });
+        };
+        links.push(link);
+        piece.allocation ??= { units: piece.units, loss: lossCents, matches: [] };
+        piece.allocation.matches.push({ target: part, holding: rep, link });
       }
       if (rep.unused <= 0) nextLive[i] = i + 1;
     }
@@ -283,7 +282,7 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext): Wash
     const group = groups.get(sale.security);
     if (!group || hasUndatedReplacement(undatedIndex, sale)) return;
     for (const piece of orderedPieces(sale)) {
-      if (piece.washedCents === 0) washPiece(sale, piece, group, links, pending);
+      if (!piece.allocation) washPiece(sale, piece, group, links, pending);
     }
   };
   for (const sale of sales) washSale(sale);

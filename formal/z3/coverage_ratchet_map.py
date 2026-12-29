@@ -135,6 +135,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/statutory-exclusions.ts": ("deduction_election_calculators", "bun_sync_deduction_elections.js"),
     "src/tax/trader-mtm.ts": ("deduction_election_calculators", "bun_sync_deduction_elections.js"),
     "src/tax/wash-sale-chains.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
+    "src/tax/wash-sale-revisions.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
     "src/tax/wash-sale-holdings.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
     "src/tax/wash-sale-ledger.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
     "src/tax/wash-sale-rollover.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_rollover.js"),

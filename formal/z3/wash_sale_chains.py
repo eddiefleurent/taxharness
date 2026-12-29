@@ -189,7 +189,14 @@ def prove_wash_sale_chains(prove, expect_counterexample) -> None:
     loss_cents, u1, u2, u3 = Ints("wsLossCents wsU1 wsU2 wsU3")
     for whole in (3, 7, 10):
         m = wash_sale_3lot_model(loss_cents, u1, u2, u3, whole)
+        extra = Int("wsAdditionalBasis")
+        revised = wash_sale_3lot_model(loss_cents + extra, u1, u2, u3, whole)
         total_u = u1 + u2 + u3
+        prove(
+            f"wash-sale fully matched loss passes added basis through existing shares (whole={whole})",
+            [loss_cents >= 0, extra >= 0, u1 >= 0, u2 >= 0, u3 >= 0, total_u == whole,
+             revised["total"] - m["total"] != extra],
+        )
         dom = [loss_cents >= 0, u1 >= 0, u2 >= 0, u3 >= 0, total_u <= whole]
         prove(
             f"wash-sale 3-lot cumulative pro-rata conservation (whole={whole})",

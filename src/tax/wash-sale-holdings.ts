@@ -16,6 +16,11 @@ export interface Piece {
   longHeld: boolean;
   used: boolean;
   washedBy?: string;
+  allocation?: {
+    units: number;
+    loss: number;
+    matches: { target: Piece; holding: Holding; link: import("./wash-sale-chains.js").WashSaleChainLink }[];
+  };
 }
 
 export interface Holding {

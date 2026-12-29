@@ -142,6 +142,7 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/schedule-r.ts": ("formal/z3/filer_facts_sync.py", "formal/z3/credit_waterfall.py"),
     "src/tax/trader-mtm.ts": ("formal/z3/trader_election_sync.py",),
     "src/tax/wash-sale-chains.ts": WASH_MATCHING_PROOFS,
+    "src/tax/wash-sale-revisions.ts": WASH_MATCHING_PROOFS,
     "src/tax/wash-sale-holdings.ts": WASH_MATCHING_PROOFS,
     "src/tax/wash-sale-ledger.ts": WASH_MATCHING_PROOFS,
     "src/tax/wash-sale-rollover.ts": ("formal/z3/wash_rollover_sync.py",),

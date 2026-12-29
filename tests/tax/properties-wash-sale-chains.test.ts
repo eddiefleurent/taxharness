@@ -5,6 +5,7 @@ import { exportTxf } from "../../src/export/txf/txf-export.js";
 import { type CapitalAcquisition, type CapitalLot, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { applyWashSaleChains, type WashSaleChainResult } from "../../src/tax/wash-sale-chains.js";
+import { analyzeCrossAccountWashSales } from "../../src/tax/wash-sale-ledger.js";
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
 const MICRO = 1_000_000;
@@ -557,6 +558,9 @@ describe("Broker-Zero exact wash-sale basis chains", () => {
     expect(chain.lots.find((l) => l.id === "rep-2")!.washBasisAdjustmentCents).toBe(40_000);
     checkConservation({ lots: [preSoldGain, laterLoss, thirdRep], acquisitions: [] }, chain);
 
+    const shared = applyWashSaleChains([preSoldGain, laterLoss], [buy(laterLoss.id, ACCOUNTS[2], dayOf("2025-05-25"), 10)]);
+    expect(shared.deferred).toMatchObject([{ acquisitionId: laterLoss.id, lossLotId: preSoldGain.id, basisAdjustmentCents: 40_000 }]);
+
     const noCycle = applyWashSaleChains([preSoldGain, laterLoss]);
     expect(noCycle.links.map((l) => [l.lossLotId, l.replacementId, l.disallowedLossCents])).toEqual([["loss-1", "rep-1", 50_000]]);
     checkConservation({ lots: [preSoldGain, laterLoss], acquisitions: [] }, noCycle);
@@ -568,19 +572,27 @@ describe("Broker-Zero exact wash-sale basis chains", () => {
       proceedsCents: 90_000,
       costBasisCents: 100_000,
     });
-    const extraRep = lot("rep-3", ACCOUNTS[2], {
-      quantity: 10,
-      dateAcquired: "2025-05-28",
-      dateSold: "2025-09-10",
-      proceedsCents: 200_000,
-      costBasisCents: 100_000,
-    });
+    const extraRep = { ...thirdRep, id: "rep-3", dateAcquired: "2025-05-28", dateSold: "2025-09-10" };
     const olderLoss = { ...laterLoss, dateAcquired: "2025-01-15" };
     const noDouble = applyWashSaleChains([alreadyWashedLoss, olderLoss, thirdRep, extraRep]);
     expect(noDouble.links.filter((l) => l.lossLotId === "pre-loss").map((l) => [l.replacementId, l.disallowedLossCents])).toEqual([
-      ["rep-2", 10_000],
+      ["rep-2", 60_000],
     ]);
+    expect(noDouble.lots.find((l) => l.id === "rep-2")?.washBasisAdjustmentCents).toBe(60_000);
+    expect(noDouble.lots.find((l) => l.id === "pre-loss")?.washSaleDisallowedCents).toBe(60_000);
     checkConservation({ lots: [alreadyWashedLoss, olderLoss, thirdRep, extraRep], acquisitions: [] }, noDouble);
     checkLinks({ lots: [alreadyWashedLoss, olderLoss, thirdRep, extraRep], acquisitions: [] }, noDouble);
+  });
+
+  it("keeps overlapping losses from replacing one another in either input order", () => {
+    const a = lot("a", ACCOUNTS[0], { quantity: 10, dateAcquired: iso(0), dateSold: iso(9), costBasisCents: 100_000 });
+    const b = lot("b", ACCOUNTS[1], { quantity: 10, dateAcquired: iso(4), dateSold: iso(19), costBasisCents: 50_000 });
+    for (const lots of [
+      [a, b],
+      [b, a],
+    ]) {
+      expect(analyzeCrossAccountWashSales(lots).totalEstimatedDisallowedCents).toBe(100_000);
+      expect(applyWashSaleChains(lots).appliedDisallowedCents).toBe(100_000);
+    }
   });
 });
