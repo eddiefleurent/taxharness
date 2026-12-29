@@ -5,6 +5,7 @@ import { sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { FederalDependent, TaxReturnInput } from "./core/schemas.js";
 import { hasPositiveW2Box12Code, sumW2Box12CodeByOwner } from "./core/w2-box12-evidence.js";
+import { missingDependentFactsMessage, missingTaxpayerTinMessage } from "./credit-readiness.js";
 import {
   schedule8812Exclusions,
   schedule8812UncollectedFicaAndRrtaCents,
@@ -174,18 +175,16 @@ export function calculateDependentCredits(
     result.finding = {
       kind: "missing",
       code: "taxpayer_tin",
-      message: "Confirm the taxpayer identification eligibility of everyone filing this return.",
+      message: missingTaxpayerTinMessage(primaryTin, spouseTin, params.includesSpouseWages),
     };
     return result;
   }
   const filerHasWorkSsn = !law.filerWorkSsnRequired || primaryTin === "work_ssn" || spouseTin === "work_ssn";
-  for (const [index, dependent] of dependents.entries()) {
+  for (const dependent of dependents) {
     const creditClass = classifyDependent(dependent, filerHasWorkSsn);
     if (creditClass === undefined) {
-      return {
-        ...zeroCredits(),
-        finding: { kind: "missing", code: "dependent_facts", message: `Complete the eligibility facts for dependent ${index + 1}.` },
-      };
+      const message = missingDependentFactsMessage(dependents, filerHasWorkSsn);
+      return { ...zeroCredits(), finding: { kind: "missing", code: "dependent_facts", message } };
     }
     result.dependentClasses.push(creditClass);
   }

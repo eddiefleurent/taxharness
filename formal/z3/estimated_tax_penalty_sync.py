@@ -125,7 +125,7 @@ def _installments(case: dict, annual: int, dues: list[str] | None, annualized: l
 
 def _evaluate(case: dict) -> dict | None:
     entry, values, mode = case["input"], case["values"], case["mode"]
-    if entry is None:
+    if entry is None or entry.get("priorYearTaxCents") is None:
         return None
     joint = case["status"] == "mfj" and not case.get("survivingSpouse", False)
     prior_joint = entry["priorYearFilingStatus"] == "mfj" if entry.get("priorYearFilingStatus") else joint

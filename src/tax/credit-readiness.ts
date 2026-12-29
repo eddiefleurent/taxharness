@@ -1,4 +1,4 @@
-import type { TaxReturnInputDraft } from "./core/schemas.js";
+import type { FederalDependent, FederalDependentCreditsInput, TaxReturnInputDraft } from "./core/schemas.js";
 
 export type Form8962ReadinessIssue = "part_iv_v" | "incomplete";
 
@@ -87,4 +87,33 @@ export function form8962ReadinessIssue(input: TaxReturnInputDraft | undefined): 
   if (wantsPartV && data.alternativeMarriageCalculation === true && data.alternativeMarriageYear === undefined) return "part_iv_v";
   if (!hasAnnual && !hasMonths) return "incomplete";
   return null;
+}
+
+type FilerTin = NonNullable<FederalDependentCreditsInput["primaryTin"]> | undefined;
+
+export function missingTaxpayerTinMessage(primaryTin: FilerTin, spouseTin: FilerTin, includesSpouse: boolean): string {
+  const fields = [
+    primaryTin === undefined ? "federalDependentCredits.primaryTin" : "",
+    includesSpouse && spouseTin === undefined ? "federalDependentCredits.spouseTin" : "",
+  ].filter(Boolean);
+  return `Confirm the taxpayer identification eligibility of everyone filing this return: set ${fields.join(" and ")}.`;
+}
+
+function missingFactFields(dependent: Partial<FederalDependent>, filerCouldHaveWorkSsn: boolean): string[] {
+  const { tin, meetsCitizenshipRequirement, qualifyingChildUnder17 } = dependent;
+  if (tin === "none" || meetsCitizenshipRequirement === false) return [];
+  const needsAge = filerCouldHaveWorkSsn && (tin === undefined || tin === "work_ssn") && qualifyingChildUnder17 === undefined;
+  return [
+    tin === undefined ? "tin" : "",
+    meetsCitizenshipRequirement === undefined ? "meetsCitizenshipRequirement" : "",
+    needsAge ? "qualifyingChildUnder17" : "",
+  ].filter(Boolean);
+}
+
+export function missingDependentFactsMessage(dependents: readonly Partial<FederalDependent>[], filerCouldHaveWorkSsn: boolean): string {
+  const missing = dependents.flatMap((dependent, index) => {
+    const fields = missingFactFields(dependent, filerCouldHaveWorkSsn);
+    return fields.length > 0 ? [`dependent ${index + 1} (${fields.join(", ")})`] : [];
+  });
+  return missing.length > 0 ? `Complete the eligibility facts for ${missing.join("; ")}.` : "";
 }

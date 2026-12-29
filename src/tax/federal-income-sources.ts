@@ -1,5 +1,9 @@
 import { businessLossLimitationWarnings } from "./business-consistency-warnings.js";
-import { evaluateBusinessInvestorSources, seEligibleScheduleCProfits } from "./business-investor-breaks.js";
+import {
+  applySingleBusinessScheduleCAdjustments,
+  evaluateBusinessInvestorSources,
+  seEligibleScheduleCProfits,
+} from "./business-investor-breaks.js";
 import { calculateCapitalLossSpecial } from "./capital-loss-special.js";
 import { resolveGiftAnnuityScheduleDGain } from "./core/charitable-gifts.js";
 import { evaluateForm2441Benefits } from "./core/form-2441.js";
@@ -43,7 +47,6 @@ import { buildSeEarningsSnapshot } from "./se-benefits.js";
 import { evaluateStatutoryExclusions } from "./statutory-exclusions.js";
 import { evaluateTraderMtm } from "./trader-mtm.js";
 import type { WashSaleChainResult } from "./wash-sale-chains.js";
-
 export function calculateFederalIncomeSources(
   input: TaxReturnInput,
   params: ReturnTaxParams,
@@ -89,8 +92,6 @@ export function calculateFederalIncomeSources(
           spouseQcdExcludedCents: qcdEval.result.spouse?.excludedQcdCents ?? 0,
         })
       : preQcdRetirement;
-  const { taxableIraAndPensionCents, earlyDistributionPenaltyCents, earlyDistribution10PctBaseCents } = retirement;
-  const { earlyDistribution25PctBaseCents, form8606, spouseForm8606, form5329 } = retirement;
   const necMisc = summarizeNecAndMisc(input, params, math);
   const biSources = evaluateBusinessInvestorSources(
     input,
@@ -142,7 +143,8 @@ export function calculateFederalIncomeSources(
   const primarySeProfitCents = sumSafeCents([primaryProfitAfterDepCents, -(form8829?.owner === "primary" ? form8829.deductionCents : 0)]);
   const spouseSeProfitCents = sumSafeCents([spouseProfitAfterDepCents, -(form8829?.owner === "spouse" ? form8829.deductionCents : 0)]);
   const scheduleCNetProfitCents = sumSafeCents([primarySeProfitCents, spouseSeProfitCents]);
-
+  const { scheduleCBusinessProfits: unadjusted } = biSources;
+  const businessProfits = applySingleBusinessScheduleCAdjustments(unadjusted, primarySeProfitCents, spouseSeProfitCents, dep, form8829);
   const form1099FedWithheldCents = line(
     sumSafeCents([
       sumSafeCents(input.form1099Ints.map((f) => f.box4FedWithheldCents)),
@@ -153,7 +155,6 @@ export function calculateFederalIncomeSources(
       ...includedSsa1099s(input.ssa1099s, params.includesSpouseWages).map((s) => s.box6FederalTaxWithheldCents),
     ]),
   );
-
   const homeSaleEval = calculateHomeSaleExclusion(input.homeSale, params, math);
   const involuntaryConversionEval = calculateInvoluntaryConversion(input.involuntaryConversion, params, math, homeSaleEval?.result);
   const form4684Eval = calculateForm4684Income(
@@ -241,7 +242,6 @@ export function calculateFederalIncomeSources(
     form6252Eval?.result.ordinaryRecaptureCents ?? 0,
     form8824Eval?.result.ordinaryRecaptureCents ?? 0,
   ]);
-
   const clergyEval = evaluateClergyTax(input.clergyTax, params.includesSpouseWages, math);
   const statutoryExclusionsEval = evaluateStatutoryExclusions(input.statutoryExclusions, math);
   const primaryFarmProfitCents = scheduleFEval?.result.owner === "primary" ? scheduleFNetProfitCents : 0;
@@ -271,7 +271,7 @@ export function calculateFederalIncomeSources(
     { primarySeProfitCents, spouseSeProfitCents, primaryFarmProfitCents, spouseFarmProfitCents, ...k1Se },
     se,
     params.includesSpouseWages,
-    biSources.scheduleCBusinessProfits,
+    businessProfits,
   );
   const care = evaluateForm2441Benefits(
     input,
@@ -315,7 +315,7 @@ export function calculateFederalIncomeSources(
       ...(capLossSpecialEval?.warnings ?? []),
       ...traderMtmEval.warnings,
       ...biSources.warnings,
-      ...businessLossLimitationWarnings(input, biSources.scheduleCBusinessProfits, scheduleFNetProfitCents, params.includesSpouseWages),
+      ...businessLossLimitationWarnings(input, businessProfits, scheduleFNetProfitCents, params.includesSpouseWages),
       ...(scheduleFEval?.warnings ?? []),
       ...(clergyEval?.warnings ?? []),
       ...(statutoryExclusionsEval?.warnings ?? []),
@@ -336,14 +336,14 @@ export function calculateFederalIncomeSources(
     primaryTaxableIraDistributionCents: retirement.primaryTaxableIraDistributionCents,
     spouseTaxableIraDistributionCents: retirement.spouseTaxableIraDistributionCents,
     qcdEval,
-    taxableIraAndPensionCents,
-    earlyDistributionPenaltyCents,
-    earlyDistribution10PctBaseCents,
-    earlyDistribution25PctBaseCents,
-    form8606,
-    spouseForm8606,
+    taxableIraAndPensionCents: retirement.taxableIraAndPensionCents,
+    earlyDistributionPenaltyCents: retirement.earlyDistributionPenaltyCents,
+    earlyDistribution10PctBaseCents: retirement.earlyDistribution10PctBaseCents,
+    earlyDistribution25PctBaseCents: retirement.earlyDistribution25PctBaseCents,
+    form8606: retirement.form8606,
+    spouseForm8606: retirement.spouseForm8606,
     publicSafety402l: retirement.publicSafety402l,
-    form5329,
+    form5329: retirement.form5329,
     necMisc,
     scheduleF: scheduleFEval?.result,
     scheduleFNetProfitCents,

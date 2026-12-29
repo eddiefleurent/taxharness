@@ -51,7 +51,7 @@ function foldForm1098s(input: TaxReturnInput, warnings: EngineWarning[]): Schedu
   const enteredPropertyTaxesCents = base.realEstateTaxesCents ?? 0;
   const disagrees =
     (enteredMortgageInterestCents > 0 && enteredMortgageInterestCents !== mortgageInterestCents) ||
-    (enteredPropertyTaxesCents > 0 && enteredPropertyTaxesCents !== propertyTaxesCents) ||
+    (enteredPropertyTaxesCents > 0 && propertyTaxesCents > 0 && enteredPropertyTaxesCents !== propertyTaxesCents) ||
     (enteredPmiCents > 0 && enteredPmiCents !== box5PmiCents) ||
     (curBalanceCents > 0 && curBalanceCents !== box2PrincipalCents);
   if (disagrees) {

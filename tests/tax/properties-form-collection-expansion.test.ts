@@ -320,7 +320,7 @@ describe("form collection expansion and double-count guards", () => {
           expect(partial.federal.scheduleA?.mortgageInterestCents).toBe(expectedInterestCents);
           const disagrees =
             (enteredInterestCents > 0 && enteredInterestCents !== formInterestCents) ||
-            (enteredTaxCents > 0 && enteredTaxCents !== formTaxCents);
+            (enteredTaxCents > 0 && formTaxCents > 0 && enteredTaxCents !== formTaxCents);
           expect(partial.warnings.some((w) => w.code === "FORM_1098_SCHEDULE_A_MISMATCH")).toBe(disagrees);
         },
       ),

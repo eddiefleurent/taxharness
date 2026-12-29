@@ -721,7 +721,11 @@ function assertMatrixB(row: MatrixBRow, observed: ObservedOutcome): void {
     assert.equal(dc.additionalChildTaxCreditCents, 0);
     assert.equal(dc.schedule8812, undefined);
     assert.equal(observed.readiness.status, "draft");
-    assert.deepEqual(codes, ["DEPENDENT_CREDIT_TAXPAYER_TIN"]);
+    const factsMissing = expectedDependentClass(row.depTin, row.depCitizenship, row.depUnder17, true) === undefined;
+    assert.deepEqual(
+      [...codes].sort(),
+      factsMissing ? ["DEPENDENT_CREDIT_DEPENDENT_FACTS", "DEPENDENT_CREDIT_TAXPAYER_TIN"] : ["DEPENDENT_CREDIT_TAXPAYER_TIN"],
+    );
     return;
   }
 

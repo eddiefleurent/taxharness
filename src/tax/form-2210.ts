@@ -252,7 +252,7 @@ export function evaluateForm2210SafeHarbor(
   params: ReturnTaxParams,
   math: LineMath,
 ): Form2210Evaluation | undefined {
-  if (!input) return undefined;
+  if (!input || input.priorYearTaxCents === undefined) return undefined;
   const { line, applyRate, applyRationalRate } = math;
 
   const currentYearTaxCents = Math.max(
