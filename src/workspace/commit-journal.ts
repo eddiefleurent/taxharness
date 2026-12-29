@@ -36,7 +36,7 @@ export function hasPendingWorkspaceRecovery(dir: string): boolean {
   return hasJournalFile(join(dir, WORKSPACE_COMMIT_JOURNAL_FILE), "workspace commit journal");
 }
 
-export function hasPendingHubRecovery(root: string): boolean {
+export function hasPendingHubRecovery(root: string, hasReturn?: (id: string) => boolean): boolean {
   if (hasJournalFile(join(root, HUB_COMMIT_JOURNAL_FILE), "hub commit journal")) return true;
   let entries: string[];
   try {
@@ -50,7 +50,9 @@ export function hasPendingHubRecovery(root: string): boolean {
     if (!match?.[1] || !match[2] || !isPidDead(Number(match[1]))) continue;
     try {
       const stat = lstatSync(join(root, name));
-      if (stat.isDirectory() && !stat.isSymbolicLink()) return true;
+      if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
+      if (hasReturn?.(match[2]) && lstatSync(join(root, match[2]), { throwIfNoEntry: false })) continue;
+      return true;
     } catch (err) {
       if (errorCode(err) !== "ENOENT") throw err;
     }

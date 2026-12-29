@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
@@ -13,7 +13,8 @@ import {
   WORKSPACE_COMMIT_JOURNAL_FILE,
 } from "../../src/workspace/commit-journal.js";
 import { errorCode, syncDir } from "../../src/workspace/fs-safe.js";
-import { sanitizeStoreError } from "../../src/workspace/lock.js";
+import { createHousehold, createHubReturn, listHub } from "../../src/workspace/hub.js";
+import { sanitizeStoreError, withFileLock } from "../../src/workspace/lock.js";
 import {
   readWorkspaceSidecar,
   readWorkspaceSidecarUnlocked,
@@ -81,7 +82,7 @@ function expectEloop(fn: () => unknown): void {
   } catch (err) {
     caught = err;
   }
-  expect(caught).toBeDefined();
+  expect(caught).toBeInstanceOf(Error);
   expect(errorCode(caught)).toBe("ELOOP");
   expect(sanitizeStoreError(caught)).toBe("Symlink rejected inside the workspace.");
 }
@@ -109,6 +110,39 @@ afterEach(() => {
 });
 
 describe("workspace directory symlink containment", () => {
+  it.each(["file", "symlink"])("defers indexed trash recovery without locking while a %s blocks restoration", (mode) => {
+    const deadPid = getDeadPid();
+    fc.assert(
+      fc.property(fc.uuid(), (uuid) => {
+        const root = tempBase();
+        const outside = tempBase();
+        writeFileSync(join(outside, "sentinel"), uuid);
+        const before = snapshotTree(outside);
+        const household = createHousehold(root, "Home", NOW);
+        const { workspaceId } = createHubReturn(root, {
+          householdId: household.id,
+          taxYear: 2025,
+          label: "Return",
+          input: { taxYear: 2025, filingStatus: "single", state: "TX", roundingMode: "cents" },
+          now: NOW,
+        });
+        const live = join(root, workspaceId);
+        const trash = `.trash-${deadPid}-${uuid}.${workspaceId}`;
+        renameSync(live, join(root, trash));
+        if (mode === "file") writeFileSync(live, uuid);
+        else symlinkSync(outside, live);
+        const state = () => listHub(root).households[0]?.returns[0]?.state;
+        expect(state()).toBe("corrupt");
+        withFileLock(join(root, ".hub-index.lock"), () => expect(state()).toBe("corrupt"));
+        expect(snapshotTree(outside)).toEqual(before);
+        rmSync(live);
+        expect(state()).toBe("workspace");
+        expect(readdirSync(root)).not.toContain(trash);
+      }),
+      { numRuns: 3 },
+    );
+  });
+
   it("rejects symlinked workspace IDs in resolveWorkspaceRef while allowing missing and real directories", () => {
     fc.assert(
       fc.property(workspaceIdArb, fc.boolean(), (id, dangling) => {
