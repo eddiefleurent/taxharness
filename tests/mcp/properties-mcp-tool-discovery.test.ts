@@ -426,6 +426,7 @@ describe("compact tool discovery", () => {
     const matrix = asRecord(report.matrix);
     const expectedAllowed = [
       "taxharness_calculate",
+      "taxharness_check_gaps",
       "taxharness_cross_check",
       "taxharness_diff_returns",
       "taxharness_explain_line",
