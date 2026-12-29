@@ -148,3 +148,59 @@ describe("template field-schema lookup limit", () => {
     expect(dispatchTemplateCall({ fields: fieldsOf(51) }).isError).toBe(true);
   });
 });
+
+describe("explain_line QBI and Schedule SE source fidelity", () => {
+  const given = (line: ExplainedLine["line"], suffix: string) =>
+    (line.given as Array<{ id: string; source?: string; amountCents?: number }>).find((fact) => fact.id.endsWith(suffix));
+
+  const dividend = (id: string, qualifiedCents: number, reitCents: number) => ({
+    id,
+    payer: "Fund",
+    box1aOrdinaryDividendsCents: Math.max(qualifiedCents, reitCents),
+    box1bQualifiedDividendsCents: qualifiedCents,
+    section199aDividendsCents: reitCents,
+  });
+
+  it("attributes net capital gain to dividends rather than business income", () => {
+    const input: TaxReturnInputDraft = { ...selfEmployed(60_000, 0), form1099Divs: [dividend("d1", 500_000, 0)] };
+    const { line } = explain<ExplainedLine>({ input, form: "Form 8995", line: "15" });
+    const fact = given(line, "net-capital-gain");
+    expect(fact?.amountCents).toBe(500_000);
+    expect(fact?.source).toBe("input.form1099Divs");
+  });
+
+  it("sums section 199A dividends before whole-dollar rounding", () => {
+    const input: TaxReturnInputDraft = { ...selfEmployed(10_000, 100_000), form1099Divs: [dividend("d1", 0, 149), dividend("d2", 0, 149)] };
+    const { line } = explain<ExplainedLine>({ input, form: "Form 8995", line: "15" });
+    expect(stepDollars(line, "8995.10.qbi-component")).toBe(1_860);
+    expect(line.amountCents).toBe(186_000);
+  });
+
+  it("cites Form 8995-A lines above the threshold", () => {
+    const input: TaxReturnInputDraft = { ...selfEmployed(300_000, 0), qbiW2WagesCents: 10_000_000 };
+    const { line } = explain<ExplainedLine>({ input, form: "Form 8995-A", line: "39" });
+    const citations = (line.steps as Array<{ citation?: string }>).map((step) => step.citation ?? "");
+    expect(citations.join("|")).toContain("Form 8995-A lines 34-36");
+    for (const citation of citations) expect(citation).toContain("Form 8995-A");
+  });
+
+  it("rounds each spouse's Schedule SE separately on a joint return", () => {
+    const nec = (owner: "primary" | "spouse") => ({ id: owner, owner, payer: "Client", box1NonemployeeCompensationCents: 2_000_000 });
+    const input: TaxReturnInputDraft = {
+      ...selfEmployed(0, 0),
+      filingStatus: "mfj",
+      form1099Necs: [nec("primary"), nec("spouse")],
+      federalDependentCredits: { primaryTin: "work_ssn", spouseTin: "work_ssn", specialSituations: false, dependents: [] },
+    };
+    const { line } = explain<ExplainedLine>({ input, form: "Schedule SE", line: "12" });
+    expect(stepDollars(line, "schedule-se.11.primary")).toBe(536);
+    expect(stepDollars(line, "schedule-se.11.spouse")).toBe(536);
+    expect(stepDollars(line, "schedule-se.11")).toBe(1_072);
+    expect(stepDollars(line, "schedule-se.10") + stepDollars(line, "schedule-se.11")).toBe(line.amountCents / 100);
+    const amounts = new Map(line.steps.map((step) => [step.id, step.amountCents]));
+    for (const step of line.steps) {
+      if (!step.ruleId.match(/^schedule-se\.(6|10|11)$/)) continue;
+      expect(step.from.reduce((total, ref) => total + (amounts.get(ref) ?? 0), 0)).toBe(step.amountCents);
+    }
+  });
+});

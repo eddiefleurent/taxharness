@@ -33,12 +33,48 @@ export function form1099MiscOtherIncomeCents(f: MiscAmountFields): number {
   return sumSafeCents([generalOtherCents, box6OtherCents]);
 }
 
+export interface SeOwnerTax {
+  owner: "primary" | "spouse";
+  seNetEarningsCents: number;
+  socialSecurityTaxCents: number;
+  medicareTaxCents: number;
+}
+
+interface OwnerAmounts {
+  seNetEarningsCents: number;
+  seOasdiTaxCents: number;
+  seMedicareTaxCents: number;
+  seTaxCents: number;
+}
+
+function seOwnersWhenBothTaxed(primary: OwnerAmounts, spouse: OwnerAmounts): { seOwners?: SeOwnerTax[] } {
+  if (primary.seTaxCents === 0 || spouse.seTaxCents === 0) return {};
+  const entry = (owner: SeOwnerTax["owner"], tax: OwnerAmounts): SeOwnerTax => ({
+    owner,
+    seNetEarningsCents: tax.seNetEarningsCents,
+    socialSecurityTaxCents: tax.seOasdiTaxCents,
+    medicareTaxCents: tax.seMedicareTaxCents,
+  });
+  return { seOwners: [entry("primary", primary), entry("spouse", spouse)] };
+}
+
+export function seResultFields(se: {
+  seNetEarningsCents: number;
+  seTaxCents: number;
+  deductibleHalfSeTaxCents: number;
+  seOwners?: SeOwnerTax[];
+}): { seNetEarningsCents: number; seTaxCents: number; deductibleHalfSeTaxCents: number; seOwners?: SeOwnerTax[] } {
+  const { seNetEarningsCents, seTaxCents, deductibleHalfSeTaxCents, seOwners } = se;
+  return { seNetEarningsCents, seTaxCents, deductibleHalfSeTaxCents, ...(seOwners && { seOwners }) };
+}
+
 interface SelfEmploymentTax {
   seNetEarningsCents: number;
   seTaxCents: number;
   deductibleHalfSeTaxCents: number;
   primaryDeductibleHalfSeTaxCents: number;
   spouseDeductibleHalfSeTaxCents: number;
+  seOwners?: SeOwnerTax[];
 }
 
 export function scheduleCProfitForOwner(
@@ -197,7 +233,14 @@ function calculateOwnerSelfEmploymentTax(
   params: ReturnTaxParams,
   { line, applyRationalRate }: LineMath,
   priorSsWagesCents: number,
-): { seNetEarningsCents: number; seOasdiBaseCents: number; seTaxCents: number; deductibleHalfSeTaxCents: number } {
+): {
+  seNetEarningsCents: number;
+  seOasdiBaseCents: number;
+  seOasdiTaxCents: number;
+  seMedicareTaxCents: number;
+  seTaxCents: number;
+  deductibleHalfSeTaxCents: number;
+} {
   const ownerSsWagesCents = line(sumSafeCents([w2SsWagesTipsAndRrtaCents(w2s, owner), priorSsWagesCents]));
   const rawSeNetEarningsCents = profitCents > 0 ? applyRationalRate(profitCents, 9235n, 10000n) : 0;
   const hasSeTax = rawSeNetEarningsCents >= 400_00;
@@ -208,7 +251,7 @@ function calculateOwnerSelfEmploymentTax(
   const seMedicareTaxCents = hasSeTax ? applyRationalRate(seNetEarningsCents, 29n, 1000n) : 0;
   const seTaxCents = seOasdiTaxCents + seMedicareTaxCents;
   const deductibleHalfSeTaxCents = hasSeTax ? applyRationalRate(seTaxCents, 1n, 2n) : 0;
-  return { seNetEarningsCents, seOasdiBaseCents, seTaxCents, deductibleHalfSeTaxCents };
+  return { seNetEarningsCents, seOasdiBaseCents, seOasdiTaxCents, seMedicareTaxCents, seTaxCents, deductibleHalfSeTaxCents };
 }
 
 interface SelfEmploymentAdjustments {
@@ -284,6 +327,7 @@ export function calculateSelfEmploymentTax(
     deductibleHalfSeTaxCents: sumSafeCents([primary.deductibleHalfSeTaxCents, spouse.deductibleHalfSeTaxCents]),
     primaryDeductibleHalfSeTaxCents: primary.deductibleHalfSeTaxCents,
     spouseDeductibleHalfSeTaxCents: spouse.deductibleHalfSeTaxCents,
+    ...seOwnersWhenBothTaxed(primary, spouse),
   };
 }
 

@@ -1,3 +1,4 @@
+import type { SeOwnerTax } from "../core/index.js";
 import { form1040LineLabels } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
@@ -5,11 +6,16 @@ import { type Ctx, finish, formTrace, priorLine } from "./line-provenance-suppor
 import type { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
-function netCapitalGainCents({ fed }: Ctx): number {
+function netCapitalGain({ fed }: Ctx): { cents: number; source: string } {
   const { netLongTermGainLossCents: longTerm, combinedCapitalGainLossCents: combined } = fed.scheduleD;
   const gainCents = longTerm > 0 && combined > 0 ? Math.min(longTerm, combined) : 0;
   const electedCents = fed.deductionUsed === "itemized" ? (fed.form4952?.electedQualifiedDividendsAndLtcgCents ?? 0) : 0;
-  return sumSafeCents([fed.qualifiedDividendsCents, gainCents, -electedCents]);
+  const sources = [
+    ...(fed.qualifiedDividendsCents !== 0 ? ["input.form1099Divs"] : []),
+    ...(gainCents !== 0 ? ["Schedule D"] : []),
+    ...(electedCents !== 0 ? ["Form 4952"] : []),
+  ];
+  return { cents: sumSafeCents([fed.qualifiedDividendsCents, gainCents, -electedCents]), source: sources.join(" / ") };
 }
 
 interface QbiParts {
@@ -21,7 +27,7 @@ interface QbiParts {
 function qbiParts({ input, fed }: Ctx): QbiParts | null {
   if (input.k1s?.length || input.scheduleK1s?.length) return null;
   const { line, applyRationalRate } = makeLineMath(fed.roundingMode);
-  const reitCents = applyRationalRate(sumSafeCents(input.form1099Divs.map((f) => line(f.section199aDividendsCents))), 1n, 5n);
+  const reitCents = applyRationalRate(line(sumSafeCents(input.form1099Divs.map((f) => f.section199aDividendsCents))), 1n, 5n);
   if (fed.qbiTrades) {
     return {
       baseCents: sumSafeCents(fed.qbiTrades.map((t) => t.netQbiCents)),
@@ -41,10 +47,25 @@ function qbiParts({ input, fed }: Ctx): QbiParts | null {
   return { baseCents, businessCents: applyRationalRate(Math.max(0, baseCents), 1n, 5n), reitCents };
 }
 
+const QBI_FORM_8995 = {
+  before: { ruleId: "8995.11.taxable-before-qbi", citation: "Form 8995 line 11; IRC §199A(e)(1)" },
+  cap: { ruleId: "8995.14.income-limitation", citation: "Form 8995 lines 12-14; IRC §199A(a)" },
+  base: { ruleId: "8995.4.qbi-base", citation: "Form 8995 lines 2-4; Treas. Reg. §1.199A-3(b)" },
+  component: { ruleId: "8995.10.qbi-component", citation: "Form 8995 lines 5-10; IRC §199A(b)" },
+};
+
+const QBI_FORM_8995A: typeof QBI_FORM_8995 = {
+  before: { ruleId: "8995a.33.taxable-before-qbi", citation: "Form 8995-A line 33; IRC §199A(e)(1)" },
+  cap: { ruleId: "8995a.36.income-limitation", citation: "Form 8995-A lines 34-36; IRC §199A(a)" },
+  base: { ruleId: "8995a.2.qbi-base", citation: "Form 8995-A line 2; Treas. Reg. §1.199A-3(b)" },
+  component: { ruleId: "8995a.32.qbi-component", citation: "Form 8995-A lines 27-32; IRC §199A(b)" },
+};
+
 export function traceQbiDeduction(t: LineTrace, ctx: Ctx, ruleId: string, citation: string, source: string): void {
   const { fed, final } = ctx;
   const { applyRationalRate } = makeLineMath(fed.roundingMode);
   const lines = form1040LineLabels(fed.taxYear);
+  const rules = fed.qbiAboveThreshold ? QBI_FORM_8995A : QBI_FORM_8995;
   const beforeQbiCents = Math.max(0, sumSafeCents([fed.agiCents, -fed.deductionCents, -fed.obbbDeductionsCents]));
   const beforeFrom = [priorLine(final, lines.agi), priorLine(final, lines.deduction)];
   if (fed.obbbDeductionsCents !== 0) {
@@ -52,20 +73,23 @@ export function traceQbiDeduction(t: LineTrace, ctx: Ctx, ruleId: string, citati
   }
   const before = t.step(
     "before-qbi",
-    "8995.11.taxable-before-qbi",
-    "Form 8995 line 11; IRC §199A(e)(1)",
+    rules.before.ruleId,
+    rules.before.citation,
     "Taxable income before the QBI deduction (AGI less deductions, not below zero)",
     beforeFrom,
     beforeQbiCents,
   );
-  const gainCents = netCapitalGainCents(ctx);
+  const { cents: gainCents, source: gainSource } = netCapitalGain(ctx);
   const capCents = applyRationalRate(Math.max(0, sumSafeCents([beforeQbiCents, -gainCents])), 1n, 5n);
   const cap = t.step(
     "income-cap",
-    "8995.14.income-limitation",
-    "Form 8995 lines 12-14; IRC §199A(a)",
+    rules.cap.ruleId,
+    rules.cap.citation,
     "Taxable-income cap: 20% of taxable income before QBI less net capital gain (including qualified dividends)",
-    [before, ...(gainCents !== 0 ? [t.fact("net-capital-gain", "Net capital gain", source, gainCents)] : [])],
+    [
+      before,
+      ...(gainCents !== 0 ? [t.fact("net-capital-gain", "Net capital gain (including qualified dividends)", gainSource, gainCents)] : []),
+    ],
     capCents,
   );
   const from = [cap];
@@ -74,8 +98,8 @@ export function traceQbiDeduction(t: LineTrace, ctx: Ctx, ruleId: string, citati
   if (parts && Math.min(componentCents, capCents) === fed.qbiDeductionCents) {
     const base = t.step(
       "qbi-base",
-      "8995.4.qbi-base",
-      "Form 8995 lines 2-4; Treas. Reg. §1.199A-3(b)",
+      rules.base.ruleId,
+      rules.base.citation,
       "Qualified business income after SE tax, retirement, health insurance and prior-loss reductions",
       [t.fact("qbi-source", "Business income", source)],
       parts.baseCents,
@@ -83,8 +107,8 @@ export function traceQbiDeduction(t: LineTrace, ctx: Ctx, ruleId: string, citati
     from.push(
       t.step(
         "qbi-component",
-        "8995.10.qbi-component",
-        "Form 8995 lines 5-10; IRC §199A(b)",
+        rules.component.ruleId,
+        rules.component.citation,
         "20% QBI component (business QBI after any limits, plus 20% of section 199A REIT dividends)",
         [base],
         componentCents,
@@ -101,47 +125,91 @@ export function traceQbiDeduction(t: LineTrace, ctx: Ctx, ruleId: string, citati
   );
 }
 
-export function buildScheduleSE(ctx: Ctx): LineProvenance[] {
-  const { fed } = ctx;
-  if (fed.seTaxCents === 0) return [];
+const SE_PORTIONS = {
+  net: {
+    key: "net-earnings",
+    ruleId: "schedule-se.6",
+    citation: "Schedule SE lines 4a-6; IRC §1402(a)(12)",
+    statement: "Net earnings from self-employment (92.35% of net profit)",
+  },
+  socialSecurity: {
+    key: "social-security",
+    ruleId: "schedule-se.10",
+    citation: "Schedule SE line 10; IRC §1401(a)",
+    statement: "12.4% Social Security portion (limited to the wage base remaining after W-2 wages)",
+  },
+  medicare: {
+    key: "medicare",
+    ruleId: "schedule-se.11",
+    citation: "Schedule SE line 11; IRC §1401(b)",
+    statement: "2.9% Medicare portion",
+  },
+};
+
+interface SePortionSteps {
+  net: string;
+  socialSecurity: string;
+  medicare: string;
+}
+
+function seStep(t: LineTrace, portion: keyof SePortionSteps, from: readonly string[], cents: number, owner?: string): string {
+  const { key, ruleId, citation, statement } = SE_PORTIONS[portion];
+  return owner === undefined
+    ? t.step(key, ruleId, citation, statement, from, cents)
+    : t.step(`${key}.${owner}`, `${ruleId}.${owner}`, citation, `${statement}, ${owner} spouse's Schedule SE`, from, cents);
+}
+
+function traceOwnerSe(t: LineTrace, owners: readonly SeOwnerTax[], fed: Ctx["fed"]): SePortionSteps {
+  const perOwner = owners.map(({ owner, seNetEarningsCents, socialSecurityTaxCents, medicareTaxCents }) => {
+    const income = t.fact(`se-sources.${owner}`, `Self-employment income (${owner} spouse)`, "input", undefined, "separate Schedule SE");
+    const net = seStep(t, "net", [income], seNetEarningsCents, owner);
+    return {
+      net,
+      socialSecurity: seStep(t, "socialSecurity", [net], socialSecurityTaxCents, owner),
+      medicare: seStep(t, "medicare", [net], medicareTaxCents, owner),
+    };
+  });
+  const combine = (portion: keyof SePortionSteps, cents: number): string =>
+    seStep(
+      t,
+      portion,
+      perOwner.map((steps) => steps[portion]),
+      cents,
+    );
+  return {
+    net: combine("net", fed.seNetEarningsCents),
+    socialSecurity: combine("socialSecurity", sumSafeCents(owners.map((o) => o.socialSecurityTaxCents))),
+    medicare: combine("medicare", sumSafeCents(owners.map((o) => o.medicareTaxCents))),
+  };
+}
+
+function traceSingleSe(t: LineTrace, { fed }: Ctx): SePortionSteps {
   const { applyRationalRate } = makeLineMath(fed.roundingMode);
-  const tSe12 = formTrace("schedSE", "Schedule SE", "12", "Self-employment tax across filers");
   const profitReconciles = applyRationalRate(Math.max(0, fed.scheduleCNetProfitCents), 9235n, 10_000n) === fed.seNetEarningsCents;
   const profit = profitReconciles
-    ? tSe12.step(
+    ? t.step(
         "profit",
         "schedule-se.3",
         "Schedule SE lines 2-3; IRC §1402(a)",
         "Schedule C / self-employment net profit",
-        [tSe12.fact("se-net", "Self-employment profit", "input.scheduleCNetProfitCents", fed.scheduleCNetProfitCents)],
+        [t.fact("se-net", "Self-employment profit", "input.scheduleCNetProfitCents", fed.scheduleCNetProfitCents)],
         fed.scheduleCNetProfitCents,
       )
-    : tSe12.fact("se-sources", "Self-employment income", "input", undefined, "Schedule C, farm, partnership or other SE income");
-  const net = tSe12.step(
-    "net-earnings",
-    "schedule-se.6",
-    "Schedule SE lines 4a-6; IRC §1402(a)(12)",
-    "Net earnings from self-employment (92.35% of net profit)",
-    [profit],
-    fed.seNetEarningsCents,
-  );
+    : t.fact("se-sources", "Self-employment income", "input", undefined, "Schedule C, farm, partnership or other SE income");
+  const net = seStep(t, "net", [profit], fed.seNetEarningsCents);
   const medicareCents = Math.min(fed.seTaxCents, applyRationalRate(fed.seNetEarningsCents, 29n, 1_000n));
-  const socialSecurity = tSe12.step(
-    "social-security",
-    "schedule-se.10",
-    "Schedule SE line 10; IRC §1401(a)",
-    "12.4% Social Security portion (limited to the wage base remaining after W-2 wages)",
-    [net],
-    sumSafeCents([fed.seTaxCents, -medicareCents]),
-  );
-  const medicare = tSe12.step(
-    "medicare",
-    "schedule-se.11",
-    "Schedule SE line 11; IRC §1401(b)",
-    "2.9% Medicare portion",
-    [net],
-    medicareCents,
-  );
+  return {
+    net,
+    socialSecurity: seStep(t, "socialSecurity", [net], sumSafeCents([fed.seTaxCents, -medicareCents])),
+    medicare: seStep(t, "medicare", [net], medicareCents),
+  };
+}
+
+export function buildScheduleSE(ctx: Ctx): LineProvenance[] {
+  const { fed } = ctx;
+  if (fed.seTaxCents === 0) return [];
+  const tSe12 = formTrace("schedSE", "Schedule SE", "12", "Self-employment tax across filers");
+  const { socialSecurity, medicare } = fed.seOwners ? traceOwnerSe(tSe12, fed.seOwners, fed) : traceSingleSe(tSe12, ctx);
   tSe12.step(
     "deductible-half",
     "schedule-se.13.preview",
