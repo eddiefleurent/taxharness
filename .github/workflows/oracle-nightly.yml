@@ -1,0 +1,183 @@
+name: Oracle Nightly
+
+on:
+  schedule:
+    - cron: "0 5 * * 0"
+  workflow_dispatch:
+    inputs:
+      run_policyengine:
+        description: Run PolicyEngine-US external oracle sweeps
+        type: boolean
+        default: true
+      run_state_rich:
+        description: Also run the full state-rich PolicyEngine-US sweep (1,680 cases)
+        type: boolean
+        default: false
+      run_taxcalcbench:
+        description: Run TaxCalcBench TY2025 evaluation
+        type: boolean
+        default: true
+      tcb_ref:
+        description: Pinned column-tax/tax-calc-bench commit ref
+        type: string
+        default: c18e71ca1
+      tcb_baseline:
+        description: Optional path to a TaxCalcBench baseline JSON file in the workspace
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-nightly
+  cancel-in-progress: false
+
+jobs:
+  policyengine-oracle:
+    name: PolicyEngine-US external oracle sweeps
+    if: ${{ github.event_name == 'schedule' || inputs.run_policyengine != false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      POLICYENGINE_US_VERSION: "2.178.0"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Detect Python version and patch level
+        id: python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache PolicyEngine Python virtualenv
+        id: oracle-venv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/oracle-venv
+          key: oracle-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-policyengine-us-${{ env.POLICYENGINE_US_VERSION }}
+
+      - name: Cache pip
+        if: steps.oracle-venv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-policyengine-us-${{ env.POLICYENGINE_US_VERSION }}
+
+      - name: Install PolicyEngine-US
+        if: steps.oracle-venv-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv reports/oracle-venv
+          reports/oracle-venv/bin/pip install "policyengine-us==${POLICYENGINE_US_VERSION}"
+
+      - name: Prepare oracle report directories
+        run: mkdir -p "$RUNNER_TEMP/oracle-reports/external" "$RUNNER_TEMP/oracle-reports/pass-through" "$RUNNER_TEMP/oracle-reports/multi-state" "$RUNNER_TEMP/oracle-reports/state-rich"
+
+      - name: Run external oracle sweep (PolicyEngine-US live)
+        run: bun scripts/oracles/oracle-external.ts --live --python reports/oracle-venv/bin/python --out "$RUNNER_TEMP/oracle-reports/external"
+
+      - name: Run pass-through and QBI oracle sweep (PolicyEngine-US live)
+        if: ${{ !cancelled() }}
+        run: bun scripts/oracles/oracle-external.ts --pass-through --live --python reports/oracle-venv/bin/python --out "$RUNNER_TEMP/oracle-reports/pass-through"
+
+      - name: Run multi-state nonresident and part-year sweep (PolicyEngine-US live)
+        if: ${{ !cancelled() }}
+        run: bun scripts/oracles/oracle-multi-state.ts --live --python reports/oracle-venv/bin/python --jobs 2 --out "$RUNNER_TEMP/oracle-reports/multi-state"
+
+      - name: Run state-rich oracle sweep (PolicyEngine-US live)
+        if: ${{ !cancelled() && inputs.run_state_rich == true }}
+        run: bun scripts/oracles/oracle-external.ts --state-rich --live --python reports/oracle-venv/bin/python --out "$RUNNER_TEMP/oracle-reports/state-rich"
+
+      - name: Upload PolicyEngine-US oracle reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: policyengine-oracle-reports
+          path: ${{ runner.temp }}/oracle-reports
+          retention-days: 14
+          if-no-files-found: warn
+          overwrite: true
+
+  taxcalcbench-eval:
+    name: TaxCalcBench TY2025 evaluation
+    if: ${{ github.event_name == 'schedule' || inputs.run_taxcalcbench != false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      TCB_REF: ${{ inputs.tcb_ref || 'c18e71ca1' }}
+      TCB_BASELINE_INPUT: ${{ inputs.tcb_baseline || '' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Restore cached TaxCalcBench baseline
+        id: tcb-baseline-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tcb-baseline-cache
+          key: tcb-baseline-${{ runner.os }}-${{ env.TCB_REF }}-${{ github.run_id }}
+          restore-keys: |
+            tcb-baseline-${{ runner.os }}-${{ env.TCB_REF }}-
+
+      - name: Check out pinned TaxCalcBench dataset
+        run: |
+          set -euo pipefail
+          tcb_dir="${RUNNER_TEMP}/tax-calc-bench"
+          rm -rf "$tcb_dir"
+          git clone --filter=blob:none --no-checkout https://github.com/column-tax/tax-calc-bench.git "$tcb_dir"
+          git -C "$tcb_dir" checkout --detach "$TCB_REF"
+          test -d "$tcb_dir/tax_calc_bench/ty25/test_data"
+
+      - name: Run TaxCalcBench TY2025 evaluation
+        id: tcb-eval
+        run: |
+          set -euo pipefail
+          tcb_dir="${RUNNER_TEMP}/tax-calc-bench"
+          out_dir="${RUNNER_TEMP}/taxcalcbench-reports"
+          cache_dir="${RUNNER_TEMP}/tcb-baseline-cache"
+          mkdir -p "$out_dir" "$cache_dir"
+          if [ -n "$TCB_BASELINE_INPUT" ]; then
+            if [ ! -f "$TCB_BASELINE_INPUT" ]; then
+              echo "TaxCalcBench baseline file not found: $TCB_BASELINE_INPUT" >&2
+              exit 1
+            fi
+            echo "recorded=false" >> "$GITHUB_OUTPUT"
+            bun scripts/eval/taxcalcbench/run-tcb.ts --tcb "$tcb_dir" --no-pdf --baseline "$TCB_BASELINE_INPUT" | tee "$out_dir/summary.txt"
+          elif [ -f "$cache_dir/baseline.json" ]; then
+            echo "recorded=false" >> "$GITHUB_OUTPUT"
+            bun scripts/eval/taxcalcbench/run-tcb.ts --tcb "$tcb_dir" --no-pdf --baseline "$cache_dir/baseline.json" | tee "$out_dir/summary.txt"
+          else
+            bun scripts/eval/taxcalcbench/run-tcb.ts --tcb "$tcb_dir" --no-pdf --record-baseline "$out_dir/baseline.json" | tee "$out_dir/summary.txt"
+            cp "$out_dir/baseline.json" "$cache_dir/baseline.json"
+            echo "recorded=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save recorded TaxCalcBench baseline
+        if: steps.tcb-eval.outputs.recorded == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tcb-baseline-cache
+          key: tcb-baseline-${{ runner.os }}-${{ env.TCB_REF }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload TaxCalcBench evaluation reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: taxcalcbench-reports
+          path: ${{ runner.temp }}/taxcalcbench-reports
+          retention-days: 14
+          if-no-files-found: warn
+          overwrite: true

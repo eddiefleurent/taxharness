@@ -23,6 +23,14 @@ const SCHEMA_PARITY_2026_INPUTS = [
   "scripts/dev/form-manifest.ts",
 ] as const;
 
+const PDF_VISUAL_AUDIT_INPUTS = [
+  "assets/forms/2025/*.pdf",
+  "assets/forms/2025/states/*.pdf",
+  "src/export/acroform-manifest.ts",
+  "src/export/**/*.ts",
+  "scripts/verify/audit-pdf-visuals*.ts",
+] as const;
+
 export function exportGateCacheMap(formalDir: string): Record<string, Omit<FormalCacheSpec, "name" | "cwd">> {
   const formal = (file: string) => path.join(formalDir, file);
   const commonInputs = ["tsconfig.json", "package.json", path.join(formalDir, "**/*.ts")];
@@ -39,6 +47,10 @@ export function exportGateCacheMap(formalDir: string): Record<string, Omit<Forma
     "schema-parity-2026": {
       entrypoints: ["scripts/verify/check-2026-schema-parity.ts"],
       extraInputs: ["tsconfig.json", "package.json", ...SCHEMA_PARITY_2026_INPUTS],
+    },
+    "pdf-visual-audit": {
+      entrypoints: ["scripts/verify/audit-pdf-visuals.ts"],
+      extraInputs: ["tsconfig.json", "package.json", ...PDF_VISUAL_AUDIT_INPUTS],
     },
   };
 }
@@ -67,6 +79,13 @@ export function defaultExportGateChecks(options: Pick<RunnerOptions, "formalDir"
       args: ["scripts/verify/check-2026-schema-parity.ts"],
       env: { TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1" },
       cache: caches["schema-parity-2026"],
+    },
+    {
+      name: "pdf-visual-audit",
+      command: options.bunPath,
+      args: ["scripts/verify/audit-pdf-visuals.ts"],
+      env: { TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1" },
+      cache: caches["pdf-visual-audit"],
     },
   ];
 }

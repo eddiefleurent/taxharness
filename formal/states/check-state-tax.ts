@@ -1613,7 +1613,7 @@ export async function verifyStateTax(options: {
           schemaVersion: "1.0.0",
           source: "formal_statutory_bigint",
           gitSha,
-          generatedAt: new Date().toISOString(),
+          generatedAt: new Date().toISOString(), taxYears: [...taxYears], roundingModes: [...modes],
           cells: sortedCells,
         }, null, 2)}\n`,
       );

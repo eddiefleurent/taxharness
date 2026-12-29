@@ -162,6 +162,8 @@ function runStateRich(values: {
     source: "external_state_rich" as const,
     gitSha,
     generatedAt: new Date().toISOString(),
+    taxYear: year,
+    roundingMode: "cents" as const,
     cells: executionCells,
   };
   writeFileSync(join(outDir, "execution-manifest.json"), JSON.stringify(executionManifest, null, 2));

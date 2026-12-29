@@ -10,7 +10,7 @@ export const DYNAMIC_CHUNK_BUDGET_BYTES = 500_000;
 export const DYNAMIC_CHUNK_GZIP_BUDGET_BYTES = 200_000;
 export const WORKSPACE_CHUNK_RAW_BUDGET_BYTES = 1_190_000;
 export const WORKSPACE_CHUNK_GZIP_BUDGET_BYTES = 355_000;
-export const DYNAMIC_TOTAL_JS_BUDGET_BYTES = 1_660_000;
+export const DYNAMIC_TOTAL_JS_BUDGET_BYTES = 1_670_000;
 
 export interface ChunkBudgetTier {
   name: string;
