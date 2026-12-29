@@ -30,12 +30,12 @@ function capLot(id: string, term: "short" | "long", gainLossCents: number) {
   };
 }
 
-const FULL_OFFSET_SINGLE_150K: Record<TaxYear, { taxableCents: number; taxCents: number; uncappedUnderstatementCents: number }> = {
-  2022: { taxableCents: d(137_050), taxCents: 396_088, uncappedUnderstatementCents: d(745) },
-  2023: { taxableCents: d(136_150), taxCents: 340_375, uncappedUnderstatementCents: d(625) },
-  2024: { taxableCents: d(135_400), taxCents: 338_500, uncappedUnderstatementCents: d(625) },
-  2025: { taxableCents: d(134_250), taxCents: 335_625, uncappedUnderstatementCents: d(625) },
-  2026: { taxableCents: d(133_900), taxCents: 334_750, uncappedUnderstatementCents: d(625) },
+const FULL_OFFSET_SINGLE_150K: Record<TaxYear, { taxableCents: number; taxCents: number }> = {
+  2022: { taxableCents: d(137_050), taxCents: 396_088 },
+  2023: { taxableCents: d(136_150), taxCents: 340_375 },
+  2024: { taxableCents: d(135_400), taxCents: 338_500 },
+  2025: { taxableCents: d(134_250), taxCents: 335_625 },
+  2026: { taxableCents: d(133_900), taxCents: 334_750 },
 };
 
 const PARTIAL_OFFSET_SINGLE_190K: Record<TaxYear, { taxableCents: number; taxCents: number }> = {
@@ -123,7 +123,8 @@ describe("Arizona LTCG subtraction cap (A.R.S. 43-1022(25) / Form 140 Line 24 Wo
       expect(result.state.taxableIncomeCents).toBe(expected.taxableCents);
       expect(result.state.totalTaxCents).toBe(expected.taxCents);
       expect(result.state.totalTaxCents).toBe(wagesOnly.state.totalTaxCents);
-      expect(expected.uncappedUnderstatementCents).toBe(taxYear === 2022 ? d(745) : d(625));
+      const uncapped = calculateReturn({ ...input, capitalLots: [], w2s: [azW2(d(125_000))] });
+      expect(result.state.totalTaxCents - uncapped.state.totalTaxCents).toBe(taxYear === 2022 ? d(745) : d(625));
       const pdf = mapAz140Fields(input, result.state, result);
       expect(pdf.text[AZ_140_FIELDS.ltcgSubtraction]).toBe("0");
     }
