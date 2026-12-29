@@ -68,6 +68,8 @@ def form_collection_expansion_sync_cases() -> list[dict]:
         {"name": "1098-schA-all-match", "scheduleA": {"mortgageInterestCents": 550_000, "mortgageAverageBalanceCents": 30_000_000, "mortgageInsurancePremiumsCents": 20_000, "realEstateTaxesCents": 250_000}, "form1098s": [_rec1098(b1=500_000, b6=50_000, b2=30_000_000, b5=20_000, b10=250_000)]},
         {"name": "1098-schA-interest-mismatch", "scheduleA": {"mortgageInterestCents": 1}, "form1098s": [_rec1098(b1=500_000, b10=200_000)]},
         {"name": "1098-schA-tax-mismatch", "scheduleA": {"realEstateTaxesCents": 1}, "form1098s": [_rec1098(b10=200_000)]},
+        {"name": "1098-schA-tax-zero-box10", "scheduleA": {"realEstateTaxesCents": 500_000}, "form1098s": [_rec1098(b1=500_000)]},
+        {"name": "1098-schA-tax-one-cent-box10", "scheduleA": {"realEstateTaxesCents": 2}, "form1098s": [_rec1098(b10=1)]},
         {"name": "1098-schA-pmi-mismatch", "scheduleA": {"mortgageInsurancePremiumsCents": 1}, "form1098s": [_rec1098(b5=25_000)]},
         {"name": "1098-schA-balance-mismatch", "scheduleA": {"mortgageAverageBalanceCents": 1}, "form1098s": [_rec1098(b2=30_000_000)]},
         {"name": "1098-split-pre-zero-blocks-fill", "scheduleA": {"mortgagePreDec2017AverageBalanceCents": 0}, "form1098s": [_rec1098(b2=30_000_000)]},

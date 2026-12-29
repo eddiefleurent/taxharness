@@ -382,7 +382,7 @@ function evalDependentCredits(c) {
   });
   const l = res.schedule8812?.lines;
   const warns = res.warnings ?? [];
-  const missingDepMatch = res.finding?.code === "dependent_facts" ? /dependent (-?\d+)\./.exec(res.finding.message) : null;
+  const missingDepMatch = res.finding?.code === "dependent_facts" ? /dependent (-?\d+)/.exec(res.finding.message) : null;
   return {
     finding: res.finding ? `${res.finding.kind}:${res.finding.code}` : null,
     missingDepNum: missingDepMatch ? Number(missingDepMatch[1]) : 0,

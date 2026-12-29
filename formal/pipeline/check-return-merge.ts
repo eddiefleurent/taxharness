@@ -147,7 +147,7 @@ function verifyExhaustiveness(schemaSource: string, healthGivingSchemaSource: st
   const form2210RuntimeKeys = Object.keys(Form2210InputSchema.shape).sort((a, b) => a.localeCompare(b));
   const form2210SourceKeys = extractObjectKeys(
     schemaSource,
-    "export const Form2210InputSchema = z.object({",
+    "const Form2210InputBaseSchema = z.object({",
     "Form2210InputSchema in src/tax/core/schemas-forms.ts",
   ).sort((a, b) => a.localeCompare(b));
   assert(JSON.stringify(form2210RuntimeKeys) === JSON.stringify(form2210SourceKeys), `exhaustiveness: Form2210InputSchema keys mismatch`);

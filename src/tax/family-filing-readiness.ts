@@ -2,6 +2,7 @@ import type { AttachedIrsForm, AttachedIrsForms } from "./attached-irs-forms.js"
 import { form1040LineLabels, sumSafeCents } from "./core/index.js";
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import { hasPositiveW2Box12Code } from "./core/w2-box12-evidence.js";
+import { missingDependentFactsMessage } from "./credit-readiness.js";
 import { earnedIncomeCreditReviewMessage, needsEarnedIncomeCreditReview } from "./earned-income-credit-review.js";
 import { individualBreakSteps, publicSafetyOfficerSteps } from "./individual-break-steps.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
@@ -367,6 +368,9 @@ export function familyFilingReadiness(
   }
   const finding = federal.dependentCredits.finding;
   if (finding) reasons.push({ code: `DEPENDENT_CREDIT_${finding.code.toUpperCase()}`, message: finding.message });
+  const dependents = input?.federalDependentCredits?.dependents ?? [];
+  const otherFacts = finding?.code === "taxpayer_tin" ? missingDependentFactsMessage(dependents, true) : "";
+  if (otherFacts) reasons.push({ code: "DEPENDENT_CREDIT_DEPENDENT_FACTS", message: otherFacts });
   if (
     finding?.code !== "medicaid_waiver" &&
     input?.includeMedicaidWaiverInEarnedIncome === undefined &&
@@ -387,7 +391,6 @@ export function familyFilingReadiness(
   if (needsEarnedIncomeCreditReview(input, result)) {
     reasons.push({ code: "EARNED_INCOME_CREDIT_REVIEW", message: earnedIncomeCreditReviewMessage(input, result) });
   }
-
   const dependentCount = input?.federalDependentCredits?.dependents?.length ?? federal.dependentCredits.dependentClasses.length;
   const manualSteps = form1040ManualSteps(dependentCount, federal, attached);
   if (!attached) manualSteps.push(...publicSafetyOfficerSteps(federal));

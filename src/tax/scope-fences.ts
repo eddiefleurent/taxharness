@@ -150,7 +150,7 @@ export function scopeFences(
           "Form 2210 safe harbor is not met and the estimated-tax penalty is unresolved. Enter dated payments in form2210.penaltyTiming to compute the penalty, or set form2210.letIrsCalculatePenalty: true to let the IRS bill it.",
       });
     }
-  } else {
+  } else if (input?.form2210?.letIrsCalculatePenalty !== true) {
     const balanceDueCents = Math.max(0, -federal.refundOrOwedCents);
     const totalPaidCents = sumSafeCents([federal.totalWithheldCents, federal.estimatedPaymentsCents]);
     if (balanceDueCents >= FORM_2210_BALANCE_DUE_CENTS && totalPaidCents * 10 < federal.totalTaxCents * 9) {

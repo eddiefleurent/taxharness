@@ -45,7 +45,7 @@ def _fold_1098_model(
     cur_bal = If(has_split, pre_bal + post_bal, ent_bal)
     disagrees = Or(
         And(ent_int > 0, ent_int != m_int),
-        And(ent_tax > 0, ent_tax != ptax),
+        And(ent_tax > 0, ptax > 0, ent_tax != ptax),
         And(ent_pmi > 0, ent_pmi != b5),
         And(cur_bal > 0, cur_bal != b2),
     )
@@ -74,6 +74,7 @@ def _fold_1098_model(
         Implies(ent_bal > 0, out_bal == ent_bal),
         Implies(ent_pmi > 0, out_pmi == ent_pmi),
         Implies(ent_tax > 0, out_tax == ent_tax),
+        Implies(And(can_fill, ptax == 0, ent_int == 0, ent_pmi == 0, cur_bal == 0), Not(warn_mismatch)),
         Implies(has_split, Not(f_bal)),
         Implies(And(can_fill, ent_int == 0, m_int > 0), out_int == _z3_sum(b1s) + _z3_sum(b6s)),
         Implies(And(can_fill, Not(has_split), ent_bal == 0, b2 > 0), out_bal == b2),
