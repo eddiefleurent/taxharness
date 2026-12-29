@@ -136,8 +136,11 @@ export async function buildCoverChecklistPdf(
     drawWrapped("5. STATE SUMMARY", 10.5, true, rgb(0.15, 0.25, 0.55));
     for (const output of stateOutputs) {
       const totals = plan.expectedTotals.states.find((entry) => entry.code === output.code);
+      const refundableCreditsCents = totals?.refundableCreditsCents ?? 0;
       const money = totals
-        ? `Tax: ${formatUsd(totals.totalTaxCents)} | Withheld: ${formatUsd(totals.withholdingCents)} | Refund/(Owed): ${formatUsd(totals.refundOrOwedCents)}`
+        ? refundableCreditsCents > 0
+          ? `Form Tax: ${formatUsd(totals.taxBeforeRefundableCreditsCents ?? totals.totalTaxCents)} | Refundable Credits: ${formatUsd(refundableCreditsCents)} | Net Tax: ${formatUsd(totals.totalTaxCents)} | Withheld: ${formatUsd(totals.withholdingCents)} | Refund/(Owed): ${formatUsd(totals.refundOrOwedCents)}`
+          : `Tax: ${formatUsd(totals.totalTaxCents)} | Withheld: ${formatUsd(totals.withholdingCents)} | Refund/(Owed): ${formatUsd(totals.refundOrOwedCents)}`
         : "Totals not available";
       drawWrapped(`${output.code}: ${money}`, 9.5, true);
       drawWrapped(

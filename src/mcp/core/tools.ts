@@ -1,3 +1,4 @@
+import { stateRefundableCreditSummary } from "../../export/filing-plan/filing-plan.js";
 import { calculateReturn } from "../../tax/engine.js";
 import { buildCalculationReceipts } from "../../tax/index.js";
 import type { ApportionedStateReturn, StateReturnResult } from "../../tax/states/client.js";
@@ -85,6 +86,7 @@ function summarizeState(state: StateReturnResult | ApportionedStateReturn) {
     formName: state.formName,
     taxableIncomeCents: state.taxableIncomeCents,
     totalTaxCents: state.totalTaxCents,
+    ...stateRefundableCreditSummary(state),
     withholdingCents: state.withholdingCents,
     estimatedPaymentsCents: state.estimatedPaymentsCents,
     refundCents: state.refundCents,
