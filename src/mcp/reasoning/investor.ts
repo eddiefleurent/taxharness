@@ -2,6 +2,7 @@ import { applyEquityCompFixesForReturn, excludesSpouseForInput, previewWalletBas
 import { carryForwardConfirmations } from "../../workspace/confirmations.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
 import { sanitizeStoreError, storeErrorFlags } from "../../workspace/lock.js";
+import { clearedReviewedWarnings } from "../../workspace/return-edits.js";
 import { defaultWorkspaceRoot } from "../../workspace/store.js";
 import { same } from "../../workspace/three-way-merge.js";
 import {
@@ -22,11 +23,13 @@ import { exceedsComplexityLimits } from "../core/sanitize.js";
 import { withLocalInputPathSchema } from "../io/local-input.js";
 import { appendWorkspaceEdit, inputAfterEdit, normalizeWorkspaceInput } from "../workspace/binding.js";
 import { evaluateWorkspaceInput, totalsOf } from "../workspace/eval.js";
+import { loadEffectiveWorkspaceInput } from "../workspace/sidecar.js";
 import {
   deltaPayload,
   loadWorkspace,
   readWorkspaceInput,
   resolveLocalToolArgs,
+  type WorkspaceLoaded,
   type WorkspaceToolOptions,
   withLocalWorkspaceSchema,
 } from "../workspace/tools.js";
@@ -99,11 +102,15 @@ function applyToWorkspace(name: string, args: Record<string, unknown>, root: str
   if (expectedRevision !== head.head) {
     return fail("Workspace is not at expectedRevision; read status and retry.", { revision: head.head, conflict: true });
   }
-  const before = evaluateWorkspaceInput(record.input);
+  const effective = loadEffectiveWorkspaceInput(loaded.loaded);
+  if (!effective.sidecar) {
+    return fail(effective.sidecarWarning ?? "Invalid workspace sidecar.", { revision: head.head });
+  }
+  const before = evaluateWorkspaceInput(effective.input);
   if (!before.ok) {
     return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.", { revision: head.head });
   }
-  const labels = labelsFrom(record.input);
+  const labels = labelsFrom(effective.input);
   const unchangedMeta = {
     delta: null,
     workspace: ref.id,
@@ -149,15 +156,20 @@ function applyToWorkspace(name: string, args: Record<string, unknown>, root: str
       ...(confirmations ? { confirmations } : {}),
       createdAt: now(),
     });
+    const nextLoaded: WorkspaceLoaded = { ref, head: { head: next.revision, redo: [] }, record: next };
+    const nextEffective = loadEffectiveWorkspaceInput(nextLoaded);
+    const nextOutcome = evaluateWorkspaceInput(nextEffective.input);
+    const nextEval = nextOutcome.ok ? nextOutcome.evaluation : after.evaluation;
     return toolResult({
-      ...buildEquityCompPayload(after.evaluation.data, reconciliation, labels, true),
+      ...buildEquityCompPayload(nextEval.data, reconciliation, labels, true),
       appliedCount: applied.length,
-      delta: deltaPayload(before.evaluation, after.evaluation),
+      ...clearedReviewedWarnings(effective.input, nextEffective.input),
+      delta: deltaPayload(before.evaluation, nextEval),
       workspace: ref.id,
       revision: next.revision,
       canUndo: next.parent !== null,
       canRedo: false,
-      totals: totalsOf(after.evaluation),
+      totals: totalsOf(nextEval),
     });
   }
 
@@ -188,14 +200,19 @@ function applyToWorkspace(name: string, args: Record<string, unknown>, root: str
     ...(confirmations ? { confirmations } : {}),
     createdAt: now(),
   });
+  const nextLoaded: WorkspaceLoaded = { ref, head: { head: next.revision, redo: [] }, record: next };
+  const nextEffective = loadEffectiveWorkspaceInput(nextLoaded);
+  const nextOutcome = evaluateWorkspaceInput(nextEffective.input);
+  const nextEval = nextOutcome.ok ? nextOutcome.evaluation : after.evaluation;
   return toolResult({
     ...buildWalletBasisPayload(preview, labels, true),
-    delta: deltaPayload(before.evaluation, after.evaluation),
+    ...clearedReviewedWarnings(effective.input, nextEffective.input),
+    delta: deltaPayload(before.evaluation, nextEval),
     workspace: ref.id,
     revision: next.revision,
     canUndo: next.parent !== null,
     canRedo: false,
-    totals: totalsOf(after.evaluation),
+    totals: totalsOf(nextEval),
   });
 }
 

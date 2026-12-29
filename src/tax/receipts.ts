@@ -36,6 +36,11 @@ function totalFederalTaxReceipt(f: Federal1040Result): CalculationReceipt {
   const tradIraExciseCents = f.form5329?.totalPartThreeTaxCents ?? 0;
   const rothIraExciseCents = f.form5329?.totalPartFourTaxCents ?? 0;
   const rmdExciseCents = f.form5329?.totalPartNineTaxCents ?? 0;
+  const scheduleRCreditCents = f.scheduleRCreditCents ?? 0;
+  const scheduleHTaxCents = f.scheduleH?.totalTaxCents ?? 0;
+  const form1099QTaxCents = f.form1099Q?.totalAdditionalTaxCents ?? 0;
+  const form4137TaxCents = f.form4137?.totalTaxCents ?? 0;
+  const form8919TaxCents = f.form8919?.totalTaxCents ?? 0;
   const incomeTaxStatute = f.preferentialTaxCents > 0 ? "IRC § 1(j), § 1(h)" : "IRC § 1(j)";
   const incomeTaxes = [
     fact("f1040.16", "Federal income tax", f.incomeTaxCents, incomeTaxStatute),
@@ -49,6 +54,9 @@ function totalFederalTaxReceipt(f: Federal1040Result): CalculationReceipt {
     fact("f2441.credit", "Child and dependent care credit (Form 2441)", f.childAndDependentCareCreditCents, "IRC § 21"),
     ...(f.educationNonrefundableCreditCents > 0
       ? [fact("f8863.nonrefundable", "Education credits (Form 8863)", f.educationNonrefundableCreditCents, "IRC § 25A")]
+      : []),
+    ...(scheduleRCreditCents > 0
+      ? [fact("schedule_r.credit", "Credit for the elderly or the disabled (Schedule R)", scheduleRCreditCents, "IRC § 22")]
       : []),
     ...(breaks.saversCreditCents > 0
       ? [fact("f8880.credit", "Retirement savings contributions credit (Form 8880)", breaks.saversCreditCents, "IRC § 25B")]
@@ -101,6 +109,16 @@ function totalFederalTaxReceipt(f: Federal1040Result): CalculationReceipt {
     ...(rmdExciseCents > 0 ? [fact("f5329.rmd_excise", "Missed RMD excise tax (Form 5329, Part IX)", rmdExciseCents, "IRC § 4974")] : []),
     fact("f5329.hsa_excise", "HSA excess contribution excise tax (Form 5329)", hsaExciseCents, "IRC § 4973"),
     fact("f8889.additional_tax", "HSA distributions and other additional tax (Form 8889)", hsaAdditionalTaxCents, "IRC § 223(f)(4)"),
+    ...(scheduleHTaxCents > 0 ? [fact("schedule_h.tax", "Household employment taxes (Schedule H)", scheduleHTaxCents, "IRC § 3121")] : []),
+    ...(form1099QTaxCents > 0
+      ? [fact("f1099q.additional_tax", "Additional tax on education distributions (Form 1099-Q)", form1099QTaxCents, "IRC § 529(c)(6)")]
+      : []),
+    ...(form4137TaxCents > 0
+      ? [fact("f4137.tax", "Social security and Medicare tax on unreported tips (Form 4137)", form4137TaxCents, "IRC § 3101")]
+      : []),
+    ...(form8919TaxCents > 0
+      ? [fact("f8919.tax", "Uncollected social security and Medicare tax on wages (Form 8919)", form8919TaxCents, "IRC § 3101")]
+      : []),
     fact(
       "schedule2.line13_uncollected_fica",
       "Uncollected social security and Medicare tax (Schedule 2 line 13)",
@@ -136,6 +154,7 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
   const taxableCareCents = f.form2441?.taxableEmployerBenefitsCents ?? 0;
   const form4137TipsCents = f.form4137?.unreportedTipsIncomeCents ?? 0;
   const form8919WagesCents = f.form8919?.totalWagesCents ?? 0;
+  const excessDeferralsCents = f.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0;
   const clergyExcessCents = f.clergyTax?.taxableExcessHousingAllowanceCents ?? 0;
   const w2Facts = (input.w2s ?? []).flatMap((w2, index) =>
     params.includesSpouseWages || w2.owner !== "spouse"
@@ -189,17 +208,30 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
           : []),
         fact("f2441.taxable_benefits", "Taxable dependent care benefits", taxableCareCents),
         ...(form8919WagesCents > 0 ? [fact("f8919.wages", "Wages from Form 8919 (line 1g)", form8919WagesCents, "IRC § 3101")] : []),
+        ...(excessDeferralsCents > 0
+          ? [fact("f1040.1h.excess_deferrals", "Excess elective deferrals add-back (IRC § 402(g))", excessDeferralsCents, "IRC § 402(g)")]
+          : []),
         ...(clergyExcessCents > 0 ? [fact("clergy.excess_allowance", "Taxable excess clergy housing allowance", clergyExcessCents)] : []),
       ],
       steps: [
         amount(
           "Included W-2 Box 1 wages after line rounding",
-          sumSafeCents([f.wagesCents, -taxableCareCents, -form4137TipsCents, -form8919WagesCents, -clergyExcessCents]),
+          sumSafeCents([
+            f.wagesCents,
+            -taxableCareCents,
+            -form4137TipsCents,
+            -form8919WagesCents,
+            -excessDeferralsCents,
+            -clergyExcessCents,
+          ]),
           "IRC § 61(a)(1)",
         ),
         ...(form4137TipsCents > 0 ? [amount("Add unreported tips (Form 4137, line 1c)", form4137TipsCents, "IRC § 3101")] : []),
         amount("Add taxable dependent care benefits", taxableCareCents, "IRC § 129"),
         ...(form8919WagesCents > 0 ? [amount("Add Form 8919 wages (line 1g)", form8919WagesCents, "IRC § 3101")] : []),
+        ...(excessDeferralsCents > 0
+          ? [amount("Add taxable excess elective deferrals (line 1h)", excessDeferralsCents, "IRC § 402(g)")]
+          : []),
         ...(clergyExcessCents > 0 ? [amount("Add taxable excess clergy housing allowance", clergyExcessCents, "IRC § 107")] : []),
       ],
       notes: ["W-2 references use their one-based positions in the return input."],

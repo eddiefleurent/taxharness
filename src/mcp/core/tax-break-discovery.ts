@@ -48,6 +48,7 @@ interface Ctx {
   rateNum: bigint;
   rateDen: bigint;
   f2555AddBack: number;
+  hasSection911Benefit: boolean;
   obbbMagiCents: number;
   iraMagiCents: number;
   studentLoanMagiCents: number;
@@ -66,7 +67,8 @@ function deductionBenefit(cents: number, ctx: Ctx): number | null {
 function buildCtx(input: TaxReturnInput, result: TaxCalculationResult): Ctx {
   const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
   const math = makeLineMath(input.roundingMode);
-  const f2555 = resolveForm2555MagiContext(input, math, result.federal.form2555).totalSection911AddBackCents;
+  const f2555Ctx = resolveForm2555MagiContext(input, math, result.federal.form2555);
+  const f2555 = f2555Ctx.totalSection911AddBackCents;
   const terr = resolveTerritoryExclusionMagiContext(input, math).totalTerritoryAddBackCents;
   const taxableIncomeCents = Math.max(0, result.federal.taxableIncomeCents);
   const hit = params.federal.ordinaryBrackets.find((b) => taxableIncomeCents <= b.upToCents) ?? params.federal.ordinaryBrackets.at(-1);
@@ -111,6 +113,7 @@ function buildCtx(input: TaxReturnInput, result: TaxCalculationResult): Ctx {
     rateNum: rate.num,
     rateDen: rate.den,
     f2555AddBack: f2555,
+    hasSection911Benefit: f2555Ctx.hasSection911Benefit,
     obbbMagiCents: result.federal.obbbDeductions?.magiCents ?? sumSafeCents([agiCents, f2555, terr]),
     iraMagiCents:
       result.federal.individualBreaks?.iraDeduction?.magiCents ??
@@ -136,6 +139,7 @@ function bothClaimable(ctx: Ctx): boolean {
 function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
   const breaks: EligibleTaxBreak[] = [];
   const { input, result, params, nonJointStatus, joint, agiCents } = ctx;
+  const anyClaimable = input.primaryClaimable === true || (joint && input.spouseClaimable === true);
   const yearParams = individualBreaksParamsFor(input.taxYear);
   const rounding = taperRoundingFor(makeLineMath(input.roundingMode));
   const add = (id: string, title: string, question: string, inputField: string, maxPotentialBenefitCents: number | null) =>
@@ -156,9 +160,10 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
       (input.primaryAge < 25 || input.primaryAge > 64) &&
       (!joint || (input.spouseAge !== undefined && (input.spouseAge < 25 || input.spouseAge > 64)));
     if (
+      !ctx.hasSection911Benefit &&
       !mfsBlocked &&
       !ageBlocked &&
-      !(tier === 0 && bothClaimable(ctx)) &&
+      !(tier === 0 && anyClaimable) &&
       ctx.eicInvIncomeCents <= eicParams.investmentIncomeLimitCents &&
       agiCents < completed &&
       ctx.earnedIncomeCents < completed
@@ -174,10 +179,13 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
   }
 
   if (input.saversCredit === undefined && ctx.taxLimitCents > 0 && !bothClaimable(ctx)) {
-    const under18 = input.primaryAge !== undefined && input.primaryAge < 18 && (!joint || (input.spouseAge ?? 0) < 18);
+    const primaryIneligible = input.primaryClaimable === true || (input.primaryAge !== undefined && input.primaryAge < 18);
+    const spouseIneligible = !joint || input.spouseClaimable === true || (input.spouseAge !== undefined && input.spouseAge < 18);
     const lim = yearParams.saversCredit[nonJointStatus];
-    const pct = agiCents <= lim.fiftyPercentCents ? 50 : agiCents <= lim.twentyPercentCents ? 20 : agiCents <= lim.tenPercentCents ? 10 : 0;
-    if (!under18 && pct > 0) {
+    const saversMagi = ctx.obbbMagiCents;
+    const pct =
+      saversMagi <= lim.fiftyPercentCents ? 50 : saversMagi <= lim.twentyPercentCents ? 20 : saversMagi <= lim.tenPercentCents ? 10 : 0;
+    if (!(primaryIneligible && spouseIneligible) && pct > 0) {
       const base = yearParams.saversContributionBaseCents * (joint ? 2 : 1);
       add(
         "savers_credit",
@@ -209,8 +217,8 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
   }
 
   const eduRow = EDU_PHASEOUT_BY_STATUS[nonJointStatus];
-  if ((!input.form8863 || input.form8863.students.length === 0) && eduRow.eligible) {
-    const eduMagi = sumSafeCents([agiCents, ctx.f2555AddBack]);
+  if ((!input.form8863 || input.form8863.students.length === 0) && eduRow.eligible && !anyClaimable) {
+    const eduMagi = ctx.obbbMagiCents;
     if (eduMagi < eduRow.endCents) {
       const maxAotc = ratioPhaseoutCents({
         maxCents: AOTC_MAX_CENTS,
@@ -242,25 +250,45 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     const rawRules = ira.byStatus[params.filingStatus];
     const rules = rawRules.mfsLivedApartUsesSingleRules && input.mfsLivedApartAllYear === true ? ira.byStatus.single : rawRules;
     const w2Cov = (owner: "primary" | "spouse") => input.w2s.some((w) => w.owner === owner && w.box13?.retirementPlan === true);
-    const seRet = (result.federal.individualBreaks?.seRetirement?.deductionCents ?? 0) > 0;
-    const pCov = Boolean(input.iraDeduction?.primary?.coveredByWorkplacePlan || w2Cov("primary") || seRet);
+    const seRet = result.federal.individualBreaks?.seRetirement;
+    const seRetPrimary =
+      (seRet !== undefined && seRet.owner !== "spouse" && seRet.deductionCents > 0) ||
+      (input.iraDeduction?.primary?.seRetirementDeductionCents ?? 0) > 0;
+    const seRetSpouse =
+      (joint && seRet !== undefined && seRet.owner === "spouse" && seRet.deductionCents > 0) ||
+      (input.iraDeduction?.spouse?.seRetirementDeductionCents ?? 0) > 0;
+    const pCov = Boolean(input.iraDeduction?.primary?.coveredByWorkplacePlan || w2Cov("primary") || seRetPrimary);
     const sCov =
       !params.isQualifyingSurvivingSpouse &&
-      Boolean(input.iraDeduction?.spouse?.coveredByWorkplacePlan || input.iraDeduction?.spouseCoveredByWorkplacePlan || w2Cov("spouse"));
+      Boolean(
+        input.iraDeduction?.spouse?.coveredByWorkplacePlan ||
+          input.iraDeduction?.spouseCoveredByWorkplacePlan ||
+          (joint && w2Cov("spouse")) ||
+          seRetSpouse,
+      );
     const pRange = pCov ? rules.coveredPhaseout : sCov ? rules.nonCoveredSpouseCoveredPhaseout : null;
     const sRange = joint ? (sCov ? rules.coveredPhaseout : pCov ? rules.nonCoveredSpouseCoveredPhaseout : null) : null;
     const pOk = pRange === null || ctx.iraMagiCents < pRange.endCents;
     const sOk = joint && (sRange === null || ctx.iraMagiCents < sRange.endCents);
     if (pOk || sOk) {
-      const pCap = pOk ? sumSafeCents([ira.contributionLimitCents, isPrimaryAtLeastAge(input, 50) ? ira.catchUpLimitCents : 0]) : 0;
-      const sCap = sOk ? sumSafeCents([ira.contributionLimitCents, isSpouseAtLeastAge(input, 50) ? ira.catchUpLimitCents : 0]) : 0;
-      pushDed(
-        "traditional_ira",
-        "Traditional IRA Deduction",
-        "Did you make (or plan to make before the filing deadline) deductible traditional IRA contributions for this tax year?",
-        "iraDeduction.primary.traditionalContributionCents",
-        Math.min(ctx.earnedIncomeCents, sumSafeCents([pCap, sCap])),
-      );
+      const pRoth = input.iraDeduction?.primary?.rothContributionCents ?? 0;
+      const sRoth = input.iraDeduction?.spouse?.rothContributionCents ?? 0;
+      const pCap = pOk
+        ? Math.max(0, sumSafeCents([ira.contributionLimitCents, isPrimaryAtLeastAge(input, 50) ? ira.catchUpLimitCents : 0, -pRoth]))
+        : 0;
+      const sCap = sOk
+        ? Math.max(0, sumSafeCents([ira.contributionLimitCents, isSpouseAtLeastAge(input, 50) ? ira.catchUpLimitCents : 0, -sRoth]))
+        : 0;
+      const iraCap = Math.min(ctx.earnedIncomeCents, sumSafeCents([pCap, sCap]));
+      if (iraCap > 0) {
+        pushDed(
+          "traditional_ira",
+          "Traditional IRA Deduction",
+          "Did you make (or plan to make before the filing deadline) deductible traditional IRA contributions for this tax year?",
+          "iraDeduction.primary.traditionalContributionCents",
+          iraCap,
+        );
+      }
     }
   }
 
@@ -281,7 +309,13 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     );
   }
 
-  if ((input.studentLoanInterest?.interestPaidCents ?? 0) <= 0 && !bothClaimable(ctx)) {
+  if (
+    (input.studentLoanInterest?.interestPaidCents ?? 0) <= 0 &&
+    (input.studentLoanInterest?.spouseInterestPaidCents ?? 0) <= 0 &&
+    (input.form1098Es?.length ?? 0) === 0 &&
+    (result.federal.individualBreaks?.studentLoanInterest?.deductionCents ?? 0) <= 0 &&
+    !anyClaimable
+  ) {
     const po = yearParams.studentLoanPhaseout[nonJointStatus];
     if (po && ctx.studentLoanMagiCents < po.endCents) {
       const cap = ratioPhaseoutCents({
@@ -343,6 +377,12 @@ function compareBreaks(a: EligibleTaxBreak, b: EligibleTaxBreak): number {
 
 export function discoverEligibleTaxBreaks(input: TaxReturnInput, result: TaxCalculationResult): EligibleTaxBreak[] {
   const ctx = buildCtx(input, result);
-  const stateBreaks = discoverStateTaxBreaks({ input, agiCents: ctx.agiCents, joint: ctx.joint, nonJointStatus: ctx.nonJointStatus });
+  const stateBreaks = discoverStateTaxBreaks({
+    input,
+    result,
+    agiCents: ctx.agiCents,
+    joint: ctx.joint,
+    nonJointStatus: ctx.nonJointStatus,
+  });
   return [...discoverFederalBreaks(ctx), ...stateBreaks].sort(compareBreaks);
 }

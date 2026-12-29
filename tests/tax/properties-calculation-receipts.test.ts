@@ -294,4 +294,83 @@ describe("calculation receipts", () => {
     expect(ny.notes).toContain("Applied apportionment ratio (shown to seven significant digits): 0.4000000.");
     expect(ny.inputs).toContainEqual({ factId: "state.NY.source_income", label: "Entered state-source income", amountCents: 4_000_000 });
   });
+
+  it("reconciles f1040.24 with Schedule R credit and Schedule H / 1099-Q / 4137 / 8919 taxes and f1040.1z with excess elective deferrals", () => {
+    runProperty({
+      name: "f1040.24 Sch R + Sch 2 Part II taxes and f1040.1z excess deferrals reconcile",
+      runs: 25,
+      baseSeed: 0xc4_2025,
+      generate: (rng) => ({
+        wagesCents: rng.cents(16_700, 17_400),
+        hhWagesCents: rng.cents(3_000, 8_000),
+        qEarningsCents: rng.cents(500, 3_000),
+        tipsCents: rng.cents(300, 1_500),
+        uncollectedWagesCents: rng.cents(400, 1_500),
+        extraDeferralCents: rng.cents(500, 4_000),
+      }),
+      check: ({ wagesCents, hhWagesCents, qEarningsCents, tipsCents, uncollectedWagesCents, extraDeferralCents }) => {
+        const schRInput: TaxReturnInputDraft = {
+          ...base,
+          taxYear: 2024,
+          primaryAge: 68,
+          w2s: [{ id: "w-sr", owner: "primary", employer: "Shop", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }],
+          scheduleR: {},
+        };
+        const schRResult = calculateReturn(schRInput);
+        const schRBundle = buildCalculationReceipts(schRInput, schRResult);
+        expect(schRResult.federal.scheduleRCreditCents ?? 0).toBeGreaterThan(0);
+        const schRReceipt = getReceipt(schRBundle, "f1040.24");
+        expect(schRReceipt.inputs.some((item) => item.factId === "schedule_r.credit")).toBe(true);
+        expect(sumSafeCents(schRReceipt.steps.slice(0, -1).map((step) => step.amountCents))).toBe(schRReceipt.amountCents);
+
+        const fullInput: TaxReturnInputDraft = {
+          ...base,
+          primaryAge: 40,
+          w2s: [
+            {
+              id: "w-1",
+              owner: "primary",
+              employer: "Employer One",
+              box1WagesCents: 4_000_000,
+              box2FedWithheldCents: 0,
+              box12: [{ code: "D", amountCents: 2_350_000 }],
+            },
+            {
+              id: "w-2",
+              owner: "primary",
+              employer: "Employer Two",
+              box1WagesCents: 2_000_000,
+              box2FedWithheldCents: 0,
+              box12: [{ code: "D", amountCents: extraDeferralCents }],
+            },
+          ],
+          scheduleH: { cashWagesCents: hhWagesCents },
+          form1099Qs: [
+            { box1GrossDistributionCents: qEarningsCents + 100_000, box2EarningsCents: qEarningsCents, box3BasisCents: 100_000 },
+          ],
+          form4137: { cashTipsReceivedCents: tipsCents },
+          form8919: { reasonCode: "H", totalWagesCents: uncollectedWagesCents },
+        };
+        const fullResult = calculateReturn(fullInput);
+        const fullBundle = buildCalculationReceipts(fullInput, fullResult);
+        expect(fullResult.federal.scheduleH?.totalTaxCents ?? 0).toBeGreaterThan(0);
+        expect(fullResult.federal.form1099Q?.totalAdditionalTaxCents ?? 0).toBeGreaterThan(0);
+        expect(fullResult.federal.form4137?.totalTaxCents ?? 0).toBeGreaterThan(0);
+        expect(fullResult.federal.form8919?.totalTaxCents ?? 0).toBeGreaterThan(0);
+        expect(fullResult.federal.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0).toBe(extraDeferralCents);
+
+        const tax24 = getReceipt(fullBundle, "f1040.24");
+        const taxFacts = new Set(tax24.inputs.map((item) => item.factId));
+        expect(taxFacts.has("schedule_h.tax")).toBe(true);
+        expect(taxFacts.has("f1099q.additional_tax")).toBe(true);
+        expect(taxFacts.has("f4137.tax")).toBe(true);
+        expect(taxFacts.has("f8919.tax")).toBe(true);
+        expect(sumSafeCents(tax24.steps.slice(0, -1).map((step) => step.amountCents))).toBe(tax24.amountCents);
+
+        const wages1z = getReceipt(fullBundle, "f1040.1z");
+        expect(wages1z.inputs.some((item) => item.factId === "f1040.1h.excess_deferrals")).toBe(true);
+        expect(sumSafeCents(wages1z.steps.slice(0, -1).map((step) => step.amountCents))).toBe(wages1z.amountCents);
+      },
+    });
+  });
 });

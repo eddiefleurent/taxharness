@@ -170,18 +170,23 @@ function sanitizeLine(line: LineProvenance, sanitize: (message: string) => strin
   };
 }
 
+const MAX_TRANSITIVE_FACTS = 50;
+
 function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, includeLocalRecordIds = false): McpToolCallResult {
+  if (args.state !== undefined && typeof args.state !== "string") return toolResult({ error: "state must be a string." }, true);
+  if (args.form !== undefined && typeof args.form !== "string") return toolResult({ error: "form must be a string." }, true);
   if (args.includeGraph !== undefined && typeof args.includeGraph !== "boolean") {
     return toolResult({ error: "includeGraph must be a boolean." }, true);
   }
   const computed = compute(args.input, limits, "input");
   if (!computed.ok) return computed.error;
   const { data, result, labels } = computed.value;
+  const sanitize = createDiagnosticSanitizer(labels);
   const provenance = buildReturnProvenance(data, result);
   const stateCode = (typeof args.state === "string" ? args.state.trim().toUpperCase() : "") || null;
   const scope = stateCode ?? "federal";
   const pool = stateCode ? (provenance.states[stateCode] ?? []) : provenance.federal;
-  const available = pool.map((line) => ({ form: line.form, line: line.line, label: line.label, amountCents: line.amountCents }));
+  const available = pool.map((line) => ({ form: line.form, line: line.line, label: sanitize(line.label), amountCents: line.amountCents }));
   if (stateCode && !(stateCode in provenance.states)) {
     return toolResult({ error: "No explainable lines for that state on this return.", states: Object.keys(provenance.states) }, true);
   }
@@ -192,10 +197,17 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
   const resolved = resolveExplainLine({ pool, available, result, provenance, stateCode, rawLine: args.line, rawForm: args.form, labels });
   if (!resolved.ok) return toolResult({ error: resolved.error, scope, available: resolved.available }, true);
   const { selected, note } = resolved;
-  const sanitize = createDiagnosticSanitizer(labels);
   const localInput = includeLocalRecordIds ? data : undefined;
   const includeGraph = args.includeGraph !== false;
-  let graph: { upstream: LineAmount[]; downstream: LineAmount[]; transitiveFacts: ReturnType<typeof sanitizeFact>[] } | undefined;
+  let graph:
+    | {
+        upstream: LineAmount[];
+        downstream: LineAmount[];
+        transitiveFacts: ReturnType<typeof sanitizeFact>[];
+        transitiveFactsTruncatedCount?: number;
+        transitiveFactsHint?: string;
+      }
+    | undefined;
   if (includeGraph) {
     const scopeByLine = new Map<LineProvenance, string>();
     for (const entry of provenance.federal) scopeByLine.set(entry, "federal");
@@ -212,10 +224,17 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
       label: sanitize(entry.label),
       amountCents: entry.amountCents,
     });
+    const truncated = Math.max(0, relations.facts.length - MAX_TRANSITIVE_FACTS);
     graph = {
       upstream: relations.upstream.map(compactLine),
       downstream: relations.downstream.map(compactLine),
-      transitiveFacts: relations.facts.map((fact) => sanitizeFact(fact, sanitize, localInput)),
+      transitiveFacts: relations.facts.slice(0, MAX_TRANSITIVE_FACTS).map((fact) => sanitizeFact(fact, sanitize, localInput)),
+      ...(truncated > 0
+        ? {
+            transitiveFactsTruncatedCount: truncated,
+            transitiveFactsHint: `Showing first ${MAX_TRANSITIVE_FACTS} of ${relations.facts.length} transitive facts; pass includeGraph: false to omit graph.`,
+          }
+        : {}),
     };
   }
   const supersession = partYearStateSupersessionWarning(data, result.warnings);
@@ -236,11 +255,12 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
 function diffComputedReturns(before: Computed, after: Computed, includeUnchanged = false) {
   const a = snapshotReturn(before.result);
   const b = snapshotReturn(after.result);
+  const sanitize = createDiagnosticSanitizer([...new Set([...before.labels, ...after.labels])].sort((x, y) => y.length - x.length));
   const lines = diffLines(
     provenanceLines(buildReturnProvenance(before.data, before.result)),
     provenanceLines(buildReturnProvenance(after.data, after.result)),
     includeUnchanged,
-  );
+  ).map((entry) => ({ ...entry, label: sanitize(entry.label) }));
   const rateBefore = effectiveRateBasisPoints(a.federal.totalTaxCents, a.federal.agiCents);
   const rateAfter = effectiveRateBasisPoints(b.federal.totalTaxCents, b.federal.agiCents);
   return {
@@ -258,6 +278,9 @@ function diffComputedReturns(before: Computed, after: Computed, includeUnchanged
 }
 
 function diffReturns(args: Record<string, unknown>, limits?: ComplexityLimits): McpToolCallResult {
+  if (args.includeUnchanged !== undefined && typeof args.includeUnchanged !== "boolean") {
+    return toolResult({ error: "includeUnchanged must be a boolean." }, true);
+  }
   if (!isRecord(args.before) || !isRecord(args.after)) return toolResult({ error: "before and after must each be { input }." }, true);
   const before = compute(args.before.input, limits, "before.input");
   if (!before.ok) return before.error;

@@ -1,5 +1,6 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge, mulRateHalfUp } from "../../tax/core/index.js";
 import type { FilingStatus, StateCode, StateResidency, TaxReturnInput, TaxYear } from "../../tax/core/schemas.js";
+import type { TaxCalculationResult } from "../../tax/results.js";
 
 export interface EligibleTaxBreak {
   id: string;
@@ -12,6 +13,7 @@ export interface EligibleTaxBreak {
 
 interface StateDiscoveryInput {
   input: TaxReturnInput;
+  result: TaxCalculationResult;
   agiCents: number;
   joint: boolean;
   nonJointStatus: FilingStatus;
@@ -51,7 +53,12 @@ function activeStateResidencies(input: TaxReturnInput): Map<StateCode, StateResi
   return states;
 }
 
-export function discoverStateTaxBreaks({ input, agiCents, joint, nonJointStatus }: StateDiscoveryInput): EligibleTaxBreak[] {
+function calculatedState(result: TaxCalculationResult, code: StateCode) {
+  const list = result.stateReturns ?? (result.state.status === "calculated" ? [result.state] : []);
+  return list.find((entry) => entry.code === code && entry.status === "calculated");
+}
+
+export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJointStatus }: StateDiscoveryInput): EligibleTaxBreak[] {
   const breaks: EligibleTaxBreak[] = [];
   const residencies = activeStateResidencies(input);
   const resident = (code: StateCode) => {
@@ -80,7 +87,9 @@ export function discoverStateTaxBreaks({ input, agiCents, joint, nonJointStatus 
   }
 
   if (resident("CA") && input.caRentersCredit === undefined) {
-    if (agiCents <= CA_RENTER_SINGLE_AGI_LIMIT[input.taxYear] * CA_RENTER_MULTIPLIER[input.filingStatus]) {
+    const caReturn = calculatedState(result, "CA");
+    const caAgiCents = caReturn?.lines.find((line) => line.line === "17")?.amountCents ?? agiCents;
+    if (caAgiCents <= CA_RENTER_SINGLE_AGI_LIMIT[input.taxYear] * CA_RENTER_MULTIPLIER[input.filingStatus]) {
       push(
         "ca_renters_credit",
         "California Renter's Credit (Form 540)",
@@ -95,7 +104,13 @@ export function discoverStateTaxBreaks({ input, agiCents, joint, nonJointStatus 
   if (resident("NJ") && !realEstatePaid) {
     const isSenior = isPrimaryAtLeastAge(input, 65) || (joint && isSpouseAtLeastAge(input, 65));
     const isBlind = input.primaryBlind === true || (joint && input.spouseBlind === true);
-    if (agiCents > (joint ? d(20_000) : d(10_000)) || isSenior || isBlind) {
+    const njReturn = calculatedState(result, "NJ");
+    const njGrossCents =
+      njReturn?.lines.find((line) => line.line === "29")?.amountCents ??
+      njReturn?.lines.find((line) => line.line === "29 A")?.amountCents ??
+      agiCents;
+    const njThresholdCents = input.filingStatus === "mfj" || input.filingStatus === "hoh" ? d(20_000) : d(10_000);
+    if (njGrossCents > njThresholdCents || isSenior || isBlind) {
       push(
         "nj_property_tax_benefit",
         "New Jersey Property Tax Deduction/Credit",
@@ -107,9 +122,16 @@ export function discoverStateTaxBreaks({ input, agiCents, joint, nonJointStatus 
     }
   }
 
+  const mnReturn = resident("MN") ? calculatedState(result, "MN") : undefined;
+  const mnItemizing =
+    (input.filingStatus === "mfs" && input.spouseItemizes === true) ||
+    (mnReturn?.lines.some((line) => line.line === "4" && line.label.toLowerCase().includes("itemized")) ?? false);
   if (
     resident("MN") &&
+    !mnItemizing &&
+    !(mnReturn?.lines.some((line) => line.line === "3b") ?? false) &&
     (input.scheduleA?.charitableCashCents ?? 0) <= 0 &&
+    (input.scheduleA?.charitableNonCashCents ?? 0) <= 0 &&
     (input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0) <= 0
   ) {
     push(
@@ -169,7 +191,7 @@ export function discoverStateTaxBreaks({ input, agiCents, joint, nonJointStatus 
   }
 
   if (
-    resident("NY") &&
+    residencies.get("NY") === "full_year" &&
     input.taxYear >= 2025 &&
     input.nyRealPropertyTaxCredit === undefined &&
     !input.primaryClaimable &&
