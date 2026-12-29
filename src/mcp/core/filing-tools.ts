@@ -143,7 +143,7 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_reconcile_external",
     title: "Reconcile provider totals",
-    description: "Compare provider totals (toleranceCents default 100)",
+    description: "Compare totals (toleranceCents default 100, 0 for exact)",
     inputSchema: {
       type: "object",
       properties: {
