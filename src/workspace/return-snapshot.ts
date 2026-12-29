@@ -7,6 +7,7 @@ import type { Answers, Inventory, PriorYearReturnSummary } from "../tax/index.js
 import type { ArchivedFiledReturn } from "./filed-archive-schema.js";
 import { type PersistedImportSources, sanitizeImportSources } from "./import-sources.js";
 import type { ReturnOptions } from "./return-options.js";
+import type { PriorYearsByDigest } from "./return-snapshot-schemas.js";
 import {
   MAX_SNAPSHOT_BYTES,
   OPTIONS_MISMATCH_MESSAGE,
@@ -41,6 +42,7 @@ interface ReturnSnapshotInput {
   prior?: SnapshotPriorHints;
   priorSummary?: PriorYearReturnSummary;
   ingestWarnings?: readonly SnapshotIngestWarning[];
+  priorYearsByDigest?: PriorYearsByDigest;
   submittedPathDigests?: string[];
   submittedProvenance?: readonly SnapshotSubmittedProvenanceEntry[];
   expected?: string[];
@@ -68,6 +70,7 @@ export interface ReturnSnapshot {
   prior?: SnapshotPriorHints;
   priorSummary?: PriorYearReturnSummary;
   ingestWarnings?: readonly SnapshotIngestWarning[];
+  priorYearsByDigest?: PriorYearsByDigest;
   submittedPathDigests?: string[];
   submittedProvenance?: SnapshotSubmittedProvenanceEntry[];
   expected?: string[];
@@ -148,6 +151,7 @@ function validateV2Body(raw: unknown): SnapshotResult<Omit<ReturnSnapshot, "save
       ...(parsed.data.prior !== undefined ? { prior: parsed.data.prior } : {}),
       ...(parsed.data.priorSummary !== undefined ? { priorSummary: parsed.data.priorSummary } : {}),
       ...(parsed.data.ingestWarnings !== undefined ? { ingestWarnings: parsed.data.ingestWarnings } : {}),
+      ...(parsed.data.priorYearsByDigest !== undefined ? { priorYearsByDigest: parsed.data.priorYearsByDigest } : {}),
       ...(parsed.data.submittedPathDigests !== undefined ? { submittedPathDigests: parsed.data.submittedPathDigests } : {}),
       ...(parsed.data.submittedProvenance !== undefined ? { submittedProvenance: parsed.data.submittedProvenance } : {}),
       ...(parsed.data.expected !== undefined ? { expected: parsed.data.expected } : {}),
@@ -186,6 +190,7 @@ export async function serializeSnapshot(snapshot: ReturnSnapshotInput, now: Date
           })),
         }
       : {}),
+    ...(snapshot.priorYearsByDigest !== undefined ? { priorYearsByDigest: snapshot.priorYearsByDigest } : {}),
     ...(snapshot.submittedPathDigests !== undefined ? { submittedPathDigests: snapshot.submittedPathDigests } : {}),
     ...(snapshot.submittedProvenance !== undefined ? { submittedProvenance: snapshot.submittedProvenance } : {}),
     ...(snapshot.expected !== undefined ? { expected: snapshot.expected } : {}),

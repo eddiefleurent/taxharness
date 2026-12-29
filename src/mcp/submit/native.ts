@@ -18,6 +18,7 @@ import { hasSpecialForms, mapNativeSpecialForms, type NativeSpecialForms } from 
 import { type NativeAssemblyMeta, registerNativeBatchMeta } from "../../pipeline/post-extract-assembly.js";
 import type { W2OwnerHints } from "../../pipeline/types.js";
 import type { PriorYearReturnSummary } from "../../tax/prior-return-summary.js";
+import type { PriorYearsByDigest } from "../../workspace/return-snapshot-schemas.js";
 import { centsToNativeRow } from "./cents.js";
 import { reportUncertainOwners, submittedRowPath } from "./owner.js";
 import { priorPageUsable } from "./pages.js";
@@ -198,7 +199,7 @@ export function resolveSubmittedPriors(
   docStates: readonly DocState[],
   taxYear: number,
   priors: PriorYearReturnSummary[],
-  yearsByDigest: Record<string, number[]>,
+  yearsByDigest: PriorYearsByDigest,
 ): { error: string; pageNumber?: number; needs_review?: Finding[] } | undefined {
   const groups = new Map<string, { index: number; state: DocState; page: NormalizedPage }[]>();
   for (const [index, state] of docStates.entries()) {
@@ -213,8 +214,19 @@ export function resolveSubmittedPriors(
     const priorTaxYears = collectDocumentPriorTaxYears(group, taxYear);
     const digest = group[0]?.state.pathDigest;
     if (digest) {
-      for (const year of yearsByDigest[digest] ?? []) priorTaxYears.add(year);
-      if (priorTaxYears.size) yearsByDigest[digest] = [...priorTaxYears];
+      const saved = yearsByDigest[digest];
+      const byPage: Record<string, number> = Array.isArray(saved)
+        ? Object.fromEntries(saved.map((year) => [`year:${year}`, year]))
+        : { ...saved };
+      for (const entry of group) {
+        const [year] = collectDocumentPriorTaxYears([entry], taxYear);
+        if (year === undefined) continue;
+        const raw = pages[entry.index];
+        const key = isRecord(raw) && typeof raw.pageNumber === "number" ? `page:${entry.state.pageNumber}` : `year:${year}`;
+        byPage[key] = year;
+      }
+      for (const year of Object.values(byPage)) priorTaxYears.add(year);
+      if (priorTaxYears.size) yearsByDigest[digest] = byPage;
     }
     const [onlyPriorTaxYear] = priorTaxYears;
     const fallbackPriorTaxYear = priorTaxYears.size === 1 ? onlyPriorTaxYear : undefined;

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { isRecord } from "./fs-safe.js";
 import { isScheduleAPopulated } from "./return-edits.js";
+import type { PriorYearsByDigest } from "./return-snapshot-schemas.js";
 
 export { isScheduleAPopulated };
 
@@ -23,7 +24,7 @@ const SubmittedProvenanceListSchema = z.array(SubmittedProvenanceEntrySchema).ma
 
 export interface PriorSubmissionProvenance {
   entries: readonly SubmittedProvenanceEntry[];
-  priorYearsByDigest?: Record<string, number[]>;
+  priorYearsByDigest?: PriorYearsByDigest;
   legacyPathDigests: ReadonlySet<string>;
 }
 

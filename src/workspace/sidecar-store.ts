@@ -9,6 +9,7 @@ import { applyWorkspaceConfirmations, WorkspaceConfirmationsSchema } from "./con
 import { ArchivedFiledReturnSchema } from "./filed-archive-schema.js";
 import { readFileRegularNoFollow, type StoreResult, writeAtomicReplace } from "./fs-safe.js";
 import { LOCAL_COMPLEXITY_LIMITS, LOCAL_STDIO_MAX_FILE_BYTES } from "./local-limits.js";
+import { PriorYearsByDigestSchema } from "./return-snapshot-schemas.js";
 import { type WorkspaceRef, withWorkspaceReadRecovery } from "./store.js";
 
 export const SIDECAR_FILE = "sidecar.json";
@@ -39,7 +40,7 @@ export const WorkspaceSidecarSchema = z.strictObject({
   confirmations: WorkspaceConfirmationsSchema.optional(),
   filingProgress: ProgressSchema.optional(),
   ingestWarnings: z.array(IngestWarningEntrySchema).max(500).optional(),
-  priorYearsByDigest: z.record(z.string().regex(/^[0-9a-f]{64}$/), z.array(z.number().int())).optional(),
+  priorYearsByDigest: PriorYearsByDigestSchema.optional(),
   submittedPathDigests: z
     .array(z.string().regex(/^[0-9a-f]{64}$/))
     .max(10_000)

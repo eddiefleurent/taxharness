@@ -170,10 +170,10 @@ describe("taxharness_submit_extraction prior-year Form 1040 taxYear resolution",
     });
   });
 
-  it("uses only unambiguous years from the same workspace source across calls", async () => {
+  it.each(["correction", "snapshot"])("uses only unambiguous years from the same workspace source after %s", async (scenario) => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "prior-pages-")));
     const options = { root, now: () => "2026-03-15T12:00:00.000Z" };
-    const workspace = "prior-pages";
+    let workspace = "prior-pages";
     const sourcePath = "/docs/prior.pdf";
     try {
       const opened = await dispatchWorkspaceTool(
@@ -192,7 +192,17 @@ describe("taxharness_submit_extraction prior-year Form 1040 taxYear resolution",
       }
       const first = { sourcePath, pageNumber: 1, taxYear: 2024, priorYearForm1040: { adjustedGrossIncome: "130000.00" } };
       const second = { sourcePath, pageNumber: 2, priorYearForm1040: { longTermLossCarryforward: "4000.00" } };
+      if (scenario === "correction") await page({ ...first, taxYear: 2023 });
       await page(first);
+      if (scenario === "snapshot") {
+        const outputPath = join(root, "snapshot.taxharness.json");
+        const exported = await dispatchWorkspaceTool("taxharness_workspace_export_snapshot", { workspace, outputPath }, options);
+        expect(exported.isError, exported.content[0]?.text).toBeUndefined();
+        workspace = "restored";
+        const restored = await dispatchWorkspaceTool("taxharness_workspace_open", { workspace, inputPath: outputPath }, options);
+        expect(restored.isError, restored.content[0]?.text).toBeUndefined();
+        expectedRevision = 1;
+      }
       const missing = expect.objectContaining({ code: "prior_year_missing_tax_year" });
       expect((await page({ ...second, sourcePath: "/docs/other.pdf" })).needs_review).toContainEqual(missing);
       const applied = await page(second);
