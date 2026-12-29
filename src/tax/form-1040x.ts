@@ -118,10 +118,11 @@ function stateChanges(
   before: FiledValues,
   after: FiledValues,
   statePayments?: Record<string, { paidCents: number; overpaymentCents: number }>,
-): StateAmendmentReport[] {
+): { states: StateAmendmentReport[]; warnings: string[] } {
   const a = new Map(before.states.map((s) => [s.code, s]));
   const c = new Map(after.states.map((s) => [s.code, s]));
-  return Array.from(new Set([...a.keys(), ...c.keys()]), (code) => {
+  const warnings: string[] = [];
+  const states = Array.from(new Set([...a.keys(), ...c.keys()]), (code) => {
     const old = a.get(code);
     const next = c.get(code);
     const residency = corrected.partYearStates?.find((i) => i.state === code)?.residency ?? "full_year";
@@ -133,12 +134,27 @@ function stateChanges(
     const rows = diffStateLines(old.lines, next.lines);
     const taxChangeCents = sumSafeCents([next.totalTaxCents, -old.totalTaxCents]);
     const netChangeCents = sumSafeCents([next.refundCents, -next.amountOwedCents, -old.refundCents, old.amountOwedCents]);
+    const hasStatePaymentEntry = statePayments !== undefined && Object.hasOwn(statePayments, code);
     const priorPaidCents = roundForSettlement(statePayments?.[code]?.paidCents ?? 0, corrected.roundingMode);
     const priorOverpaymentCents = roundForSettlement(statePayments?.[code]?.overpaymentCents ?? 0, corrected.roundingMode);
     const correctedPaymentsCents = sumSafeCents([next.totalTaxCents, next.refundCents, -next.amountOwedCents]);
     const netPaymentsCents = sumSafeCents([correctedPaymentsCents, priorPaidCents, -priorOverpaymentCents]);
     const net = sumSafeCents([netPaymentsCents, -next.totalTaxCents]);
     const changed = taxChangeCents !== 0 || netChangeCents !== 0 || priorResidency !== residency || rows.some((r) => r.changeCents !== 0);
+    const hasTaxOrRefund =
+      old.totalTaxCents !== 0 ||
+      next.totalTaxCents !== 0 ||
+      old.refundCents !== 0 ||
+      next.refundCents !== 0 ||
+      old.amountOwedCents !== 0 ||
+      next.amountOwedCents !== 0 ||
+      taxChangeCents !== 0 ||
+      netChangeCents !== 0;
+    if (changed && hasTaxOrRefund && !hasStatePaymentEntry) {
+      warnings.push(
+        `Missing amendment.statePayments.${code}: ${code} state settlement assumes $0 previously paid and $0 previously refunded. Provide amendment.statePayments.${code} = { paidCents, overpaymentCents } to match the original ${code} filing.`,
+      );
+    }
     const settlement: StateAmendmentSettlement = {
       correctedTaxCents: next.totalTaxCents,
       correctedPaymentsCents,
@@ -150,6 +166,7 @@ function stateChanges(
     };
     return { code, residency, changed, taxChangeCents, netChangeCents, rows, settlement };
   });
+  return { states, warnings };
 }
 
 function computeTaxMethod(f: Federal1040Result): string {
@@ -243,6 +260,7 @@ export function calculateAmendment(
   const net = sumSafeCents([nineteen, -totalTaxCents]);
   const basis = args.previouslyAdjusted ? "previously adjusted return" : "original return";
   const description = changed.length ? `Changed lines: ${changed.join(", ")}.` : "No net change to lines 1 through 15.";
+  const stateDiff = stateChanges(baseline, input, before, current, args.statePayments);
   return {
     taxYear: input.taxYear,
     filingStatus: input.filingStatus,
@@ -265,7 +283,7 @@ export function calculateAmendment(
       "23": 0,
     },
     explanation: `Correction category: ${args.reason}. Compared with the ${basis}. ${description} Provide the specific reason and supporting documents before filing.`,
-    states: stateChanges(baseline, input, before, current, args.statePayments),
+    states: stateDiff.states,
     warnings: [
       "Incomplete draft only. Verify every baseline amount against your filed return and adjustment notices; review all original and corrected return warnings.",
       "Complete taxpayer details, dependents, tax method, credit sources, Part II reasons and signatures. Attach the completed corrected return and applicable changed schedules and evidence.",
@@ -273,6 +291,7 @@ export function calculateAmendment(
       ...(before.hasWarnings || after.warnings.length
         ? ["One or both calculations have unresolved warnings; review them before relying on this draft."]
         : []),
+      ...stateDiff.warnings,
     ],
   };
 }

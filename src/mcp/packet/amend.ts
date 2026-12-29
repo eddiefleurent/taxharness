@@ -59,7 +59,7 @@ export const amendmentSchema = {
         previouslyAdjusted: { type: "boolean" },
         paidCents: amount,
         overpaymentCents: amount,
-        statePayments: { type: "object", description: "{ST:{paidCents,overpaymentCents}}" },
+        statePayments: { type: "object", description: "{ST:{paidCents,overpaymentCents}}; required per changed state for packet:true" },
         filedValues: filedValueProperty,
         reason: { type: "string", enum: ["income", "deductions", "credits", "payments", "other"] },
         confirmed: { type: "boolean", const: true },
@@ -273,6 +273,16 @@ export async function amendReturn(
           buildAmendmentBlockedPayload(preflight, (items) => attachBlockerFieldPaths(sanitizeDiagnostics(items, sanitize)), "packet"),
           true,
         );
+      }
+      const g = preflight.gate;
+      const preview = calculateAmendment(input.data, amendment, (c) => (c === input.data ? g.after : g.before), frozen.values);
+      const missingStates = preview.states
+        .filter((s) => s.changed && s.settlement !== null && !Object.hasOwn(parsedAmendment.data.statePayments ?? {}, s.code))
+        .map((s) => s.code);
+      if (missingStates.length > 0) {
+        const needed = missingStates.map((st) => `amendment.statePayments.${st} = { paidCents, overpaymentCents }`).join("; ");
+        const message = `Packet 1040-X export blocked: missing prior state payment history for changed state(s) ${missingStates.join(", ")}. Provide ${needed} (even if both are 0).`;
+        return toolResult({ error: "missing_state_payments", missingStates, message }, true);
       }
       const scopedTemplateLoader = createScopedTemplateLoader(input.data.taxYear, options?.templatesDir, options?.packageRoot);
       const packet = "f1040x-packet.pdf";
