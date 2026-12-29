@@ -9,8 +9,15 @@ function payloadOf<T>(result: { content: Array<{ text?: string }>; isError?: boo
   return JSON.parse(result.content[0]?.text ?? "{}") as T;
 }
 
-function checkStateDagAndSources(input: TaxReturnInput, lines: readonly LineProvenance[]): void {
+function checkStateDagAndSources(
+  input: TaxReturnInput,
+  lines: readonly LineProvenance[],
+  federalLines: readonly LineProvenance[] = [],
+): void {
   const known = new Set<string>();
+  for (const fedLine of federalLines) {
+    for (const step of fedLine.steps) known.add(step.id);
+  }
   const doc = input as unknown as Record<string, unknown>;
   for (const line of lines) {
     for (const fact of line.given) {
@@ -43,6 +50,24 @@ function lineByKey(lines: readonly LineProvenance[], key: string): LineProvenanc
 function stepRefs(line: LineProvenance): string[] {
   return line.steps.flatMap((s) => s.from);
 }
+
+const WI_EITC_RATE_CASES: ReadonlyArray<readonly [number, string]> = [
+  [1, "4%"],
+  [2, "11%"],
+  [3, "34%"],
+  [4, "34%"],
+];
+
+const WI_RENTER_CAP_TABLE: ReadonlyArray<readonly [TaxReturnInput["filingStatus"], boolean, string]> = [
+  ["single", false, "$300"],
+  ["single", true, "$300"],
+  ["mfj", false, "$300"],
+  ["mfj", true, "$300"],
+  ["hoh", false, "$300"],
+  ["hoh", true, "$150"],
+  ["mfs", false, "$150"],
+  ["mfs", true, "$150"],
+];
 
 describe("VA, MD, and WI state line provenance", () => {
   it("resolves VA explain_line('agi') to Form 760 line 9 instead of spouse STA line 17a", async () => {
@@ -146,15 +171,36 @@ describe("VA, MD, and WI state line provenance", () => {
     );
   });
 
-  it("cites federal EIC (f1040.27a) and child percentage for WI line 30", async () => {
+  it("excludes spouse 1099-INT Box 3 on MFS MD 502SU ab to match stateFilingInput", () => {
+    const input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "mfs",
+      state: "MD",
+      w2s: [{ id: "w1", owner: "primary", employer: "E", box1WagesCents: 60_000_00, box2FedWithheldCents: 0, state: "MD" }],
+      form1099Ints: [
+        { id: "i-p", owner: "primary", payer: "T1", box1InterestCents: 0, box3UsTreasuryInterestCents: 1_200_00 },
+        { id: "i-s", owner: "spouse", payer: "T2", box1InterestCents: 0, box3UsTreasuryInterestCents: 2_500_00 },
+      ],
+    });
+    const result = calculateReturn(input);
+    const prov = buildReturnProvenance(input, result);
+    const mdProv = prov.states.MD!;
+    checkStateDagAndSources(input, mdProv, prov.federal);
+    const line = lineByKey(mdProv, "502SU ab");
+    expect(line.amountCents).toBe(1_200_00);
+    expect(line.given.some((g) => g.source === "input.form1099Ints[0]" && g.amountCents === 1_200_00)).toBe(true);
+    expect(line.given.some((g) => g.source === "input.form1099Ints[1]")).toBe(false);
+  });
+
+  it("links WI line 30 to Form 1040 line 27a and matches statutory child tiers", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.record({
           taxYear: fc.constantFrom(2023 as const, 2024 as const, 2025 as const),
-          children: fc.integer({ min: 1, max: 4 }),
+          rateCase: fc.constantFrom(...WI_EITC_RATE_CASES),
           wagesDollars: fc.integer({ min: 14_000, max: 30_000 }),
         }),
-        async ({ taxYear, children, wagesDollars }) => {
+        async ({ taxYear, rateCase: [children, expectedPct], wagesDollars }) => {
           const dependents = Array.from({ length: children }, () => ({
             qualifyingChildUnder17: true,
             meetsCitizenshipRequirement: true,
@@ -171,12 +217,15 @@ describe("VA, MD, and WI state line provenance", () => {
           const result = calculateReturn(input);
           const fedEic = result.federal.earnedIncomeCreditCents ?? 0;
           expect(fedEic).toBeGreaterThan(0);
-          const wiProv = buildReturnProvenance(input, result).states.WI!;
-          checkStateDagAndSources(input, wiProv);
+          const prov = buildReturnProvenance(input, result);
+          const wiProv = prov.states.WI!;
+          checkStateDagAndSources(input, wiProv, prov.federal);
+          const fedLine27a = prov.federal.find((l) => l.form === "Form 1040" && l.line === "27a")!;
           const line30 = lineByKey(wiProv, "30");
-          const expectedPct = children >= 3 ? "34%" : children === 2 ? "11%" : "4%";
           expect(stepRefs(line30).join("|")).not.toContain("taxable-income");
-          expect(line30.given.some((g) => g.amountCents === fedEic && g.summary?.includes("f1040.27a"))).toBe(true);
+          expect(stepRefs(line30)).toContain(fedLine27a.steps.at(-1)!.id);
+          expect(line30.given.some((g) => g.source === "input.earnedIncomeCredit")).toBe(false);
+          expect(line30.given.some((g) => g.amountCents === fedEic)).toBe(false);
           expect(line30.steps[0]!.statement).toContain(expectedPct);
           expect(line30.steps[0]!.statement).toContain("f1040.27a");
           expect(line30.steps[0]!.citation).toContain("Form 1040 line 27a");
@@ -186,16 +235,15 @@ describe("VA, MD, and WI state line provenance", () => {
     );
   });
 
-  it("explains the 12% rate, heat factor, and cap for WI line 16a renter credit", async () => {
+  it("explains the 12% rate, heat factor, and statutory cap for WI line 16a renter credit", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.record({
-          filingStatus: fc.constantFrom("single" as const, "mfj" as const, "mfs" as const, "hoh" as const),
+          capCase: fc.constantFrom(...WI_RENTER_CAP_TABLE),
           wiRentHeatIncluded: fc.boolean(),
-          wiMarriedHeadOfHousehold: fc.boolean(),
           rentDollars: fc.integer({ min: 3_000, max: 18_000 }),
         }),
-        async ({ filingStatus, wiRentHeatIncluded, wiMarriedHeadOfHousehold, rentDollars }) => {
+        async ({ capCase: [filingStatus, wiMarriedHeadOfHousehold, expectedCap], wiRentHeatIncluded, rentDollars }) => {
           const input = TaxReturnInputSchema.parse({
             taxYear: 2025,
             filingStatus,
@@ -211,7 +259,6 @@ describe("VA, MD, and WI state line provenance", () => {
           const line16a = lineByKey(wiProv, "16a");
           const expectedPct = wiRentHeatIncluded ? "20%" : "25%";
           const expectedHeat = wiRentHeatIncluded ? "heat included" : "heat not included";
-          const expectedCap = filingStatus === "mfs" || (filingStatus === "hoh" && wiMarriedHeadOfHousehold) ? "$150" : "$300";
           const stmt = line16a.steps[0]!.statement;
           expect(stmt).toContain("12%");
           expect(stmt).toContain(expectedPct);
@@ -224,7 +271,7 @@ describe("VA, MD, and WI state line provenance", () => {
     );
   });
 
-  it("explains AFAGI phaseout for VA line 4 age deduction when age 65+ is reduced or $0", async () => {
+  it("links VA line 4 AFAGI upstream to Form 1040 AGI and Social Security instead of filingStatus", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.record({
@@ -246,10 +293,15 @@ describe("VA, MD, and WI state line provenance", () => {
             w2s: [{ id: "w1", owner: "primary", employer: "E", box1WagesCents: wagesDollars * 100, box2FedWithheldCents: 0, state: "VA" }],
           });
           const result = calculateReturn(input);
-          const vaProv = buildReturnProvenance(input, result).states.VA!;
-          checkStateDagAndSources(input, vaProv);
+          const prov = buildReturnProvenance(input, result);
+          const vaProv = prov.states.VA!;
+          checkStateDagAndSources(input, vaProv, prov.federal);
+          const fedAgi = prov.federal.find((l) => l.form === "Form 1040" && (l.line === "11a" || l.line === "11"))!;
           const line4 = lineByKey(vaProv, "4");
           expect(stepRefs(line4).join("|")).not.toContain("taxable-income");
+          expect(stepRefs(line4)).toContain(fedAgi.steps.at(-1)!.id);
+          const filingStatusFact = line4.given.find((g) => g.source === "input.filingStatus");
+          expect(filingStatusFact?.amountCents).toBeUndefined();
           const stmt = line4.steps[0]!.statement;
           expect(stmt).toContain("AFAGI");
           expect(stmt).toContain(isMfj ? "$75,000" : "$50,000");
@@ -262,6 +314,22 @@ describe("VA, MD, and WI state line provenance", () => {
       { numRuns: 20 },
     );
 
+    const ssInput = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "VA",
+      primaryAge: 68,
+      w2s: [{ id: "w1", owner: "primary", employer: "E", box1WagesCents: 55_000_00, box2FedWithheldCents: 0, state: "VA" }],
+      ssa1099s: [{ id: "ss1", owner: "primary", box5NetBenefitsCents: 20_000_00 }],
+    });
+    const ssResult = calculateReturn(ssInput);
+    expect(ssResult.federal.socialSecurityTaxableCents).toBeGreaterThan(0);
+    const ssProv = buildReturnProvenance(ssInput, ssResult);
+    checkStateDagAndSources(ssInput, ssProv.states.VA!, ssProv.federal);
+    const fed6b = ssProv.federal.find((l) => l.form === "Form 1040" && l.line === "6b")!;
+    const ssLine4 = lineByKey(ssProv.states.VA!, "4");
+    expect(stepRefs(ssLine4)).toContain(fed6b.steps.at(-1)!.id);
+
     const youngInput = TaxReturnInputSchema.parse({
       taxYear: 2025,
       filingStatus: "single",
@@ -272,6 +340,31 @@ describe("VA, MD, and WI state line provenance", () => {
     const youngLine4 = lineByKey(buildReturnProvenance(youngInput, calculateReturn(youngInput)).states.VA!, "4");
     expect(stepRefs(youngLine4).join("|")).not.toContain("taxable-income");
     expect(youngLine4.assumed.some((a) => a.statement.includes("No qualifying taxpayer age 65+"))).toBe(true);
+  });
+
+  it("cites spouse 1099-R pension income directly on VA line 17a", () => {
+    const input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "mfj",
+      state: "VA",
+      w2s: [{ id: "w-p", owner: "primary", employer: "P", box1WagesCents: 80_000_00, box2FedWithheldCents: 0, state: "VA" }],
+      form1099Rs: [
+        {
+          id: "r-s",
+          owner: "spouse",
+          payer: "Pension Plan",
+          box1GrossDistributionCents: 24_000_00,
+          box2aTaxableAmountCents: 24_000_00,
+          box7DistributionCode: "7",
+        },
+      ],
+    });
+    const result = calculateReturn(input);
+    const prov = buildReturnProvenance(input, result);
+    const vaProv = prov.states.VA!;
+    checkStateDagAndSources(input, vaProv, prov.federal);
+    const line17a = lineByKey(vaProv, "17a");
+    expect(line17a.given.some((g) => g.source === "input.form1099Rs[0]" && g.amountCents === 24_000_00)).toBe(true);
   });
 
   it("attributes spouse income and 50/50 joint split on VA line 17a", async () => {

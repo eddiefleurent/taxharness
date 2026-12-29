@@ -1,4 +1,12 @@
-import { countTaxpayersAtLeastAge, formatUsd, isPrimaryAtLeastAge, isSpouseAtLeastAge, sumSafeCents, taxParamsFor } from "../core/index.js";
+import {
+  countTaxpayersAtLeastAge,
+  form1040LineLabels,
+  formatUsd,
+  isPrimaryAtLeastAge,
+  isSpouseAtLeastAge,
+  sumSafeCents,
+  taxParamsFor,
+} from "../core/index.js";
 import type { TaxReturnInput } from "../core/schemas.js";
 import type { StateReturnLine, StateReturnResult } from "../core/state-types.js";
 import type { TaxCalculationResult } from "../results.js";
@@ -90,16 +98,12 @@ function wiEitcLine(
   lineKey: string,
   row: StateReturnLine,
   federal?: TaxCalculationResult["federal"],
+  federalFinals?: ReadonlyMap<string, string>,
 ): SpecialStateLine {
   const kids = wiQualifyingChildCount(input);
   const pct = kids >= 3 ? 34 : kids === 2 ? 11 : kids === 1 ? 4 : 0;
   const fedEicCents = federal?.earnedIncomeCreditCents ?? 0;
-  const eicSource =
-    input.earnedIncomeCredit !== undefined
-      ? "input.earnedIncomeCredit"
-      : input.federalDependentCredits !== undefined
-        ? "input.federalDependentCredits"
-        : "input.filingStatus";
+  const fedEicRef = federalFinals?.get("27a");
   const childSource =
     input.earnedIncomeCredit?.qualifyingChildrenCount !== undefined
       ? "input.earnedIncomeCredit.qualifyingChildrenCount"
@@ -108,23 +112,30 @@ function wiEitcLine(
         : "input.filingStatus";
   const noun = kids === 1 ? "child" : "children";
   const kidLabel = kids >= 3 ? "3+" : String(kids);
+  const from: string[] = [
+    fedEicRef ?? t.assume("no-fed-eic", "No federal EIC (Form 1040 line 27a) -> $0", "Federal earned income credit is $0", fedEicCents),
+    t.fact(
+      "wi-eitc-children",
+      `${kids} qualifying ${noun} (${pct}% rate)`,
+      childSource,
+      undefined,
+      `${pct}% of federal EIC under Wis. Stat. § 71.07(9e)`,
+    ),
+  ];
   return {
-    from: [
-      t.fact("wi-fed-eic", "Federal EIC (Form 1040 line 27a)", eicSource, fedEicCents, "f1040.27a federal earned income credit base"),
-      t.fact(
-        "wi-eitc-children",
-        `${kids} qualifying ${noun} (${pct}% rate)`,
-        childSource,
-        undefined,
-        `${pct}% of federal EIC under Wis. Stat. § 71.07(9e)`,
-      ),
-    ],
+    from,
     citation: `${t.form} line ${lineKey}; Form 1040 line 27a; Wis. Stat. § 71.07(9e)`,
     statement: `${row.label}: ${pct}% of federal EIC (${formatUsd(fedEicCents)}) for ${kidLabel} qualifying ${noun} (f1040.27a)`,
   };
 }
 
-function vaAgeLine(t: LineTrace, input: TaxReturnInput, row: StateReturnLine, federal?: TaxCalculationResult["federal"]): SpecialStateLine {
+function vaAgeLine(
+  t: LineTrace,
+  input: TaxReturnInput,
+  row: StateReturnLine,
+  federal?: TaxCalculationResult["federal"],
+  federalFinals?: ReadonlyMap<string, string>,
+): SpecialStateLine {
   const isJoint = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   const primarySenior = isPrimaryAtLeastAge(input, 65);
   const spouseSenior = isJoint && isSpouseAtLeastAge(input, 65);
@@ -139,7 +150,8 @@ function vaAgeLine(t: LineTrace, input: TaxReturnInput, row: StateReturnLine, fe
   const pre1939 = countTaxpayersAtLeastAge(input, input.taxYear - 1938, isJoint);
   const incomeBasedCount = Math.max(0, seniors - pre1939);
   const thresholdCents = vaThreshold.cents;
-  const afagiCents = federal ? Math.max(0, sumSafeCents([federal.agiCents, -(federal.socialSecurityTaxableCents ?? 0)])) : 0;
+  const taxableSsCents = federal?.socialSecurityTaxableCents ?? 0;
+  const afagiCents = federal ? Math.max(0, sumSafeCents([federal.agiCents, -taxableSsCents])) : 0;
   const excessCents = Math.max(0, sumSafeCents([afagiCents, -thresholdCents]));
   const baseCents = 1_200_000 * incomeBasedCount;
   const fullCents = sumSafeCents([1_200_000 * pre1939, baseCents]);
@@ -168,14 +180,13 @@ function vaAgeLine(t: LineTrace, input: TaxReturnInput, row: StateReturnLine, fe
     );
   }
   if (federal) {
+    const agiLine = form1040LineLabels(input.taxYear).agi;
+    const fedAgiRef = federalFinals?.get(agiLine) ?? federalFinals?.get("11a") ?? federalFinals?.get("11");
+    const fedSsRef = taxableSsCents > 0 ? federalFinals?.get("6b") : undefined;
+    if (fedAgiRef) from.push(fedAgiRef);
+    if (fedSsRef) from.push(fedSsRef);
     from.push(
-      t.fact(
-        "va-afagi",
-        "Virginia AFAGI",
-        "input.filingStatus",
-        afagiCents,
-        `federal AGI minus taxable Social Security; ${vaThreshold.label} threshold`,
-      ),
+      t.fact("va-afagi-threshold", "Filing status threshold", "input.filingStatus", undefined, `${vaThreshold.label} AFAGI threshold`),
     );
   }
   let note: string;
@@ -232,6 +243,46 @@ function vaSpouseVagiLine(
       );
     }
   });
+  input.form1099Rs.forEach((f, i) => {
+    const cents = f.box2aTaxableAmountCents ?? f.box1GrossDistributionCents;
+    if (f.owner === "spouse" && cents !== 0) {
+      facts.push(
+        t.fact(
+          `va-sta-1099r.${i + 1}`,
+          `1099-R #${i + 1} (spouse)`,
+          `input.form1099Rs[${i}]`,
+          cents,
+          f.box2aTaxableAmountCents !== undefined ? "spouse box 2a taxable pension/IRA" : "spouse box 1 gross pension/IRA",
+        ),
+      );
+    }
+  });
+  input.form1099Necs.forEach((f, i) => {
+    if (f.owner === "spouse" && f.box1NonemployeeCompensationCents !== 0) {
+      facts.push(
+        t.fact(
+          `va-sta-nec.${i + 1}`,
+          `1099-NEC #${i + 1} (spouse)`,
+          `input.form1099Necs[${i}]`,
+          f.box1NonemployeeCompensationCents,
+          "spouse box 1 nonemployee compensation",
+        ),
+      );
+    }
+  });
+  (input.scheduleCBusinesses ?? []).forEach((b, i) => {
+    if (b.owner === "spouse" && b.grossReceiptsCents !== 0) {
+      facts.push(
+        t.fact(
+          `va-sta-schc.${i + 1}`,
+          `Schedule C #${i + 1} (spouse)`,
+          `input.scheduleCBusinesses[${i}]`,
+          b.grossReceiptsCents,
+          "spouse Schedule C gross receipts",
+        ),
+      );
+    }
+  });
   const agiRef = summaryFinals.get("agi");
   return {
     from: facts.length > 0 ? facts : agiRef ? [agiRef] : [],
@@ -247,6 +298,7 @@ export function resolveSpecialStateLine(
   row: StateReturnLine,
   summaryFinals: ReadonlyMap<string, string>,
   federal?: TaxCalculationResult["federal"],
+  federalFinals?: ReadonlyMap<string, string>,
 ): SpecialStateLine | undefined {
   if (code === "MD" && lineKey === "502SU ab") {
     return {
@@ -255,8 +307,8 @@ export function resolveSpecialStateLine(
     };
   }
   if (code === "WI" && lineKey === "16a") return wiRenterLine(t, input, lineKey, row);
-  if (code === "WI" && lineKey === "30") return wiEitcLine(t, input, lineKey, row, federal);
-  if (code === "VA" && lineKey === "4") return vaAgeLine(t, input, row, federal);
+  if (code === "WI" && lineKey === "30") return wiEitcLine(t, input, lineKey, row, federal, federalFinals);
+  if (code === "VA" && lineKey === "4") return vaAgeLine(t, input, row, federal, federalFinals);
   if (code === "VA" && lineKey === "17a") return vaSpouseVagiLine(t, input, row, summaryFinals);
   return undefined;
 }

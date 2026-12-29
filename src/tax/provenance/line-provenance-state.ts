@@ -89,7 +89,12 @@ function refundableCreditParts(t: LineTrace, s: StateRet, form: string, totalCen
   return [...parts, { id, amountCents: remainderCents }];
 }
 
-function stateLines(input: TaxReturnInput, s: StateRet, federal?: TaxCalculationResult["federal"]): LineProvenance[] {
+function stateLines(
+  input: TaxReturnInput,
+  s: StateRet,
+  federal?: TaxCalculationResult["federal"],
+  federalFinals?: ReadonlyMap<string, string>,
+): LineProvenance[] {
   const code = s.code;
   const form = s.formName ?? `${code} return`;
   const mk = (line: string, label: string): LineTrace => new LineTrace(`state.${code}`, form, line, label);
@@ -325,16 +330,20 @@ function stateLines(input: TaxReturnInput, s: StateRet, federal?: TaxCalculation
     );
     done(t);
   }
-  out.push(...buildPrintedStateLines(input, s, finals, federal));
+  out.push(...buildPrintedStateLines(input, s, finals, federal, federalFinals));
   return out;
 }
 
-export function buildStateLines(input: TaxReturnInput, result: TaxCalculationResult): Record<string, LineProvenance[]> {
+export function buildStateLines(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  federalFinals?: ReadonlyMap<string, string>,
+): Record<string, LineProvenance[]> {
   const returns: readonly StateRet[] = result.stateReturns && result.stateReturns.length > 0 ? result.stateReturns : [result.state];
   const states: Record<string, LineProvenance[]> = {};
   for (const s of returns) {
     if (s.status !== "calculated" && !isApportioned(s)) continue;
-    states[s.code] = stateLines(input, s, result.federal);
+    states[s.code] = stateLines(input, s, result.federal, federalFinals);
   }
   if (result.stateReturns && result.stateReturns.length > 1) {
     states.MULTI = buildMultiStateSummaryLines(result.stateReturns);

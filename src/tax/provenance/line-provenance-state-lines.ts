@@ -150,6 +150,7 @@ export function buildPrintedStateLines(
   s: StateRet,
   summaryFinals: ReadonlyMap<string, string>,
   federal?: TaxCalculationResult["federal"],
+  federalFinals?: ReadonlyMap<string, string>,
 ): LineProvenance[] {
   const code = s.code;
   const form = s.formName ?? `${code} return`;
@@ -168,7 +169,7 @@ export function buildPrintedStateLines(
     const isInRenterLine = code === "IN" && (lineKey === "Sch 2 1" || lineKey === "Sch C 1");
     const isNjWagesLine = code === "NJ" && lineKey === "15" && /\bwages\b/i.test(row.label);
     const isPaRentalLine = code === "PA" && (lineKey === "6" || lineKey === "6-E");
-    const special = resolveSpecialStateLine(t, input, code, lineKey, row, summaryFinals, federal);
+    const special = resolveSpecialStateLine(t, input, code, lineKey, row, summaryFinals, federal, federalFinals);
     const ncScheduleSRefs = [...printedFinals].filter(([key]) => /^S\d|^S-OTHER$|^PTET-EXCL$/.test(key)).map(([, id]) => id);
     if (special) {
       from = special.from;
