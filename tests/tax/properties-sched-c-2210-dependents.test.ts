@@ -117,38 +117,56 @@ describe("Form 1098 property tax comparison", () => {
 });
 
 describe("dependent facts are reported in one round", () => {
+  const tinArb = fc.constantFrom("work_ssn" as const, "other_timely_tin" as const, "none" as const);
   const dependentArb = fc.record(
-    {
-      tin: fc.constantFrom("work_ssn" as const, "other_timely_tin" as const, "none" as const),
-      meetsCitizenshipRequirement: fc.boolean(),
-      qualifyingChildUnder17: fc.boolean(),
-    },
+    { tin: tinArb, meetsCitizenshipRequirement: fc.boolean(), qualifyingChildUnder17: fc.boolean() },
     { requiredKeys: [] },
   );
+  const answersArb = fc.record({ tin: tinArb, meetsCitizenshipRequirement: fc.boolean(), qualifyingChildUnder17: fc.boolean() });
 
-  it("names every missing field for every dependent, even while the filer TIN is missing", async () => {
+  type Credits = NonNullable<TaxReturnInputDraft["federalDependentCredits"]>;
+
+  const dependentBlockers = (credits: Credits) => {
+    const input: TaxReturnInputDraft = { ...BASE, federalDependentCredits: credits };
+    const reasons = familyFilingReadiness(input, calculateReturn(input)).reasons;
+    const messageOf = (code: string) => reasons.find((r) => r.code === code)?.message;
+    return { facts: messageOf("DEPENDENT_CREDIT_DEPENDENT_FACTS"), tin: messageOf("DEPENDENT_CREDIT_TAXPAYER_TIN") };
+  };
+
+  const requestedFields = (message: string) =>
+    new Map([...message.matchAll(/dependent (\d+) \(([^)]*)\)/g)].map((m) => [Number(m[1]) - 1, (m[2] ?? "").split(", ")]));
+
+  it("clears both blockers after answering only what they ask for", async () => {
     await fc.assert(
-      fc.property(fc.array(dependentArb, { minLength: 1, maxLength: 4 }), fc.boolean(), (dependents, filerKnown) => {
-        const input: TaxReturnInputDraft = {
-          ...BASE,
-          federalDependentCredits: { ...(filerKnown ? { primaryTin: "work_ssn" } : {}), specialSituations: false, dependents },
+      fc.property(fc.array(fc.tuple(dependentArb, answersArb), { minLength: 1, maxLength: 4 }), fc.boolean(), (entries, filerKnown) => {
+        const credits: Credits = {
+          ...(filerKnown ? { primaryTin: "work_ssn" } : {}),
+          specialSituations: false,
+          dependents: entries.map(([dependent]) => dependent),
         };
-        const reasons = familyFilingReadiness(input, calculateReturn(input)).reasons;
-        const facts = reasons.find((r) => r.code === "DEPENDENT_CREDIT_DEPENDENT_FACTS")?.message ?? "";
-        const expected = dependents.flatMap((d, index) => {
-          if (d.tin === "none" || d.meetsCitizenshipRequirement === false) return [];
-          const fields = [
-            d.tin === undefined ? "tin" : "",
-            d.meetsCitizenshipRequirement === undefined ? "meetsCitizenshipRequirement" : "",
-            (d.tin ?? "work_ssn") === "work_ssn" && d.qualifyingChildUnder17 === undefined ? "qualifyingChildUnder17" : "",
-          ].filter(Boolean);
-          return fields.length > 0 ? [`dependent ${index + 1} (${fields.join(", ")})`] : [];
+        const first = dependentBlockers(credits);
+        const requested = requestedFields(first.facts ?? "");
+        const answered = entries.map(([dependent, answers], index) => ({
+          ...dependent,
+          ...Object.fromEntries(Object.entries(answers).filter(([field]) => requested.get(index)?.includes(field))),
+        }));
+        const second = dependentBlockers({
+          ...credits,
+          ...(first.tin === undefined ? {} : { primaryTin: "work_ssn" }),
+          dependents: answered,
         });
-        expect(facts).toBe(expected.length > 0 ? `Complete the eligibility facts for ${expected.join("; ")}.` : "");
-        const tin = reasons.find((r) => r.code === "DEPENDENT_CREDIT_TAXPAYER_TIN")?.message ?? "";
-        expect(tin.includes("federalDependentCredits.primaryTin")).toBe(!filerKnown);
+        expect(second).toEqual({ facts: undefined, tin: undefined });
       }),
-      { numRuns: 60 },
+      { numRuns: 100 },
     );
+  });
+
+  it("reports every dependent and missing field alongside the missing filer TIN", () => {
+    const { facts, tin } = dependentBlockers({ specialSituations: false, dependents: [{}, { qualifyingChildUnder17: true }] });
+    const requested = requestedFields(facts ?? "");
+    expect([...requested.keys()]).toEqual([0, 1]);
+    expect(requested.get(0)?.sort()).toEqual(["meetsCitizenshipRequirement", "qualifyingChildUnder17", "tin"]);
+    expect(requested.get(1)?.sort()).toEqual(["meetsCitizenshipRequirement", "tin"]);
+    expect(tin).toContain("federalDependentCredits.primaryTin");
   });
 });
