@@ -254,13 +254,25 @@ export async function resolveInitialWorkspaceInput(
   const sources = ["input", "inputPath", "taxYear", "rollForwardFrom", "rollForwardFromPacket"].filter((key) => args[key] !== undefined);
   const packetWithSetup = args.rollForwardFromPacket !== undefined && sources.length === 2 && args.taxYear !== undefined;
   if (sources.length > 1 && !packetWithSetup)
-    return { ok: false, error: "Provide only one of input, inputPath, taxYear, rollForwardFrom, or rollForwardFromPacket." };
+    return {
+      ok: false,
+      error:
+        'Provide only one of input, inputPath, taxYear, rollForwardFrom, or rollForwardFromPacket. Example: { workspace: "my-return", taxYear: 2025, filingStatus: "single", state: "none" } or { workspace: "my-return", input: { taxYear: 2025, filingStatus: "single", state: "none" } }.',
+    };
   const setupFields = ["filingStatus", "state", "partYearStates", "roundingMode"];
   if (args.rollForwardFromPacket !== undefined) return rollForwardPacket(args, setupFields);
   if (setupFields.some((field) => args[field] !== undefined) && args.taxYear === undefined)
-    return { ok: false, error: "Blank-return setup fields go with taxYear; put them inside input instead." };
+    return {
+      ok: false,
+      error:
+        'Blank-return setup fields go with taxYear; put them inside input instead. Example: { workspace: "my-return", taxYear: 2025, filingStatus: "single", state: "none" }.',
+    };
   if (args.taxYear !== undefined && (args.filingStatus === undefined || (args.state === undefined && args.partYearStates === undefined)))
-    return { ok: false, error: "A blank return needs taxYear, filingStatus and state (or partYearStates) together." };
+    return {
+      ok: false,
+      error:
+        'A blank return needs taxYear, filingStatus and state (or partYearStates) together. Example: { workspace: "my-return", taxYear: 2025, filingStatus: "single", state: "none" }.',
+    };
   if (args.rollForwardFrom !== undefined) {
     const from = loadWorkspaceState(args.rollForwardFrom, root);
     if (!from.ok) return from;

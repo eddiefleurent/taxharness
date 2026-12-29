@@ -336,7 +336,7 @@ export function calculateFederalAdjustedIncome(
   if (manualSliCents > 0 && form1098EInterestCents > 0)
     warn(
       "STUDENT_LOAN_INTEREST_OVERLAP_REVIEW",
-      `Student loan interest was entered manually (${formatUsd(manualSliCents)}) and also reported on Form 1098-E (${formatUsd(form1098EInterestCents)}). Confirm they are distinct payments before filing; the overlap may double-count the same interest.`,
+      `Student loan interest was entered manually (${formatUsd(manualSliCents)}) and also reported on Form 1098-E (${formatUsd(form1098EInterestCents)}). Confirm they are distinct payments before filing; the overlap may double-count the same interest. If both represent the same 1098-E interest, clear studentLoanInterest (set to null) and keep form1098Es.`,
     );
   warnings.push(...f8815.warnings, ...special.warnings, ...nolEval.warnings, ...form461Eval.warnings);
   if (hsa && hsa.excessContributionCents > 0)

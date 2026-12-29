@@ -17,6 +17,7 @@ import { READ_ONLY_ANNOTATIONS, SCHEMA_URI } from "./tool-schemas.js";
 
 const MAX_SCHEMA_FIELDS = 20;
 const FIELD_LIKE_KEY = /^(?=.*[A-Za-z])[A-Za-z0-9_.-]{1,64}$/;
+const SENSITIVE_ID_PATTERN = /\d{3}-\d{2}-\d{4}|\d{2}-\d{7}|\d{9}/;
 
 export const TEMPLATE_TOOL: McpToolDefinition = {
   name: "taxharness_template",
@@ -47,6 +48,7 @@ const TemplateArgsSchema = z.object({
 });
 
 function unknownFieldLabel(field: string): string {
+  if (SENSITIVE_ID_PATTERN.test(field)) return "<non-identifier key>";
   return FIELD_LIKE_KEY.test(field) ? field : safeKeyLabel(field);
 }
 
@@ -57,9 +59,14 @@ function lookupFieldSchemas(fields: readonly string[]): Record<string, unknown> 
   const unknownFields: string[] = [];
   const seenFields = new Set<string>();
   const seenUnknown = new Set<string>();
+  let listAll = false;
   for (const field of fields) {
     if (seenFields.has(field)) continue;
     seenFields.add(field);
+    if (field === "*") {
+      listAll = true;
+      continue;
+    }
     if (Object.hasOwn(props, field)) {
       fieldSchemas[field] = props[field];
       continue;
@@ -73,7 +80,8 @@ function lookupFieldSchemas(fields: readonly string[]): Record<string, unknown> 
     $schema: SCHEMA_URI,
     units: "All *Cents fields are integer cents ($1 = 100); *Micros fields are micro-dollars ($1 = 1000000).",
     fieldSchemas,
-    ...(unknownFields.length > 0 ? { unknownFields, availableFields: Object.keys(props).sort() } : {}),
+    ...(unknownFields.length > 0 ? { unknownFields } : {}),
+    ...(listAll || unknownFields.length > 0 ? { availableFields: Object.keys(props).sort() } : {}),
   };
 }
 
