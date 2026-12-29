@@ -17,11 +17,13 @@ const TAX_INPUT_PROPERTIES = {
   filingStatus: { type: "string" },
   state: { type: "string", description: "Ignored if partYearStates set" },
   partYearStates: { type: "array", description: "Replaces state" },
+  roundingMode: { type: "string", enum: ["cents", "wholeDollar"] },
   w2s: ARRAY_SCHEMA,
   form1099Ints: ARRAY_SCHEMA,
   form1099Divs: ARRAY_SCHEMA,
   capitalLots: ARRAY_SCHEMA,
   scheduleCNetProfitCents: { type: "integer" },
+  federalDependentCredits: { type: "object" },
 };
 
 export const COMPACT_TAX_INPUT_PROPERTY = { type: "object", additionalProperties: true };
