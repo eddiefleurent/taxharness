@@ -2,9 +2,15 @@ import type { EngineWarningCode } from "../tax/core/engine-warning.js";
 import type { TaxReturnInput, TaxReturnInputDraft } from "../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../tax/engine.js";
 import { type FilingReadinessOptions, type FilingReadinessReason, warningReadinessPolicy } from "../tax/index.js";
+import { hasFormTemplateForYear } from "./acroform-manifest.js";
 import { hasOfficialAcroFormTemplates } from "./acroform-years.js";
 import { type ExportGateResult, evaluateExportGate } from "./export-gate.js";
-import { supportingFormDivergenceReasons } from "./federal/supporting-forms.js";
+import {
+  attachedIrsFormSet,
+  supportingFormDivergenceReasons,
+  supportingTemplateKey,
+  triggeredSupportingForms,
+} from "./federal/supporting-forms.js";
 
 const MAX_PAGES_IN_MESSAGE = 5;
 
@@ -62,5 +68,18 @@ export function evaluateExportReadiness(
   const officialAcroFormApplies = hasOfficialAcroFormTemplates(input.taxYear) && options?.mode !== "transfer-sheet";
   const divergenceReasons = officialAcroFormApplies ? supportingFormDivergenceReasons(input, result, options?.parsedInput) : [];
   const additionalReasons = [...(options?.additionalReasons ?? []), ...divergenceReasons];
-  return evaluateExportGate(input, result, additionalReasons, options);
+  const attachedForms =
+    options?.attachedForms !== undefined
+      ? options.attachedForms
+      : officialAcroFormApplies
+        ? new Set([
+            "f1040" as const,
+            ...attachedIrsFormSet(
+              triggeredSupportingForms(input, result, { parsedInput: options?.parsedInput }).filter((key) =>
+                hasFormTemplateForYear(input.taxYear, supportingTemplateKey(key)),
+              ),
+            ),
+          ])
+        : undefined;
+  return evaluateExportGate(input, result, additionalReasons, { ...options, attachedForms });
 }

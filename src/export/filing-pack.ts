@@ -53,12 +53,14 @@ export function packetReadiness(
   input: TaxReturnInputDraft,
   res: TaxCalculationResult,
   filled: Pick<FilledIrsFormsResult, "attachedForms" | "manualSteps"> & {
+    fieldCounts?: FilledIrsFormsResult["fieldCounts"];
     reasons?: readonly FilingReadinessReason[];
     stateExports?: readonly StatePdfExportSummary[];
   },
 ): FilingReadiness {
+  const attachedForms: readonly string[] = (filled.fieldCounts?.f1040 ?? 0) > 0 ? [...filled.attachedForms, "f1040"] : filled.attachedForms;
   return filingReadiness(input, res, [...(filled.reasons ?? [])], {
-    attachedForms: attachedIrsFormSet(filled.attachedForms),
+    attachedForms: attachedIrsFormSet(attachedForms),
     manualSteps: [...filled.manualSteps, ...stateExportManualSteps(filled.stateExports)],
   });
 }
@@ -349,6 +351,7 @@ export async function generateValidatedFilingPacket(
   });
   const finalReadiness = packetReadiness(options.input, res, {
     attachedForms: assembled.attachedForms,
+    fieldCounts: assembled.fieldCounts,
     manualSteps: assembled.manualSteps,
     reasons: plan.reasons,
     stateExports: assembled.stateExports,

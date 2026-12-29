@@ -93,7 +93,7 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
     "Reconcile Form 1099-DA gross proceeds against your CSV/wallet disposal records before filing.",
   ),
   FORM_1099_STATE_MISSING: blockStep(
-    "Enter the 2-letter state code for each Form 1099 or Form W-2G record with state withholding in Review & Fix.",
+    "Set state to a 2-letter state code on each Form 1099, Form W-2G, or capital lot record with state withholding (for example, form1099Rs[0].state).",
   ),
   FORM_1099DIV_NONDIVIDEND_DISTRIBUTION: ADVISORY,
   FORM_1099G_STATE_REFUND_REVIEW: blockStep(
@@ -367,8 +367,8 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
   W2_CODE_W_HSA_COVERAGE_MISSING: blockStep(
     "Enter your HDHP coverage type (self-only or family) and eligible months in HSA settings so Form 8889 applies the statutory contribution limit for W-2 Box 12 Code W employer HSA contributions.",
   ),
-  W2_OWNER_UNCONFIRMED: { disposition: "blocking", reason: "Confirm the owner of each W-2 in Review & Fix." },
-  W2_STATE_MISSING: { disposition: "blocking", reason: "Enter the state for each W-2 with state withholding in Review & Fix." },
+  W2_OWNER_UNCONFIRMED: { disposition: "blocking", reason: "Confirm w2s[i].owner and set w2s[i].ownerUncertain to false on each W-2." },
+  W2_STATE_MISSING: { disposition: "blocking", reason: "Set w2s[i].state to a 2-letter state code for each W-2 with state withholding." },
   WASH_SALE_CHAIN_APPLIED: ADVISORY,
   WASH_SALE_ROLLOVER_APPLIED: ADVISORY,
   WASH_SALE_ROLLOVER_REVIEW: ADVISORY,

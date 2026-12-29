@@ -1,6 +1,7 @@
 export { findUnknownKeys, safeKeyLabel, taxInputJsonSchema, unknownKeyIssues } from "../../pipeline/input/unknown-keys.js";
 
 import { evaluateExportReadiness } from "../../export/index.js";
+import type { EngineWarning } from "../../tax/core/engine-warning.js";
 import { formatUsd } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
@@ -227,9 +228,29 @@ export function fieldPathFor(code: string): string | undefined {
   return undefined;
 }
 
-export function attachBlockerFieldPaths(items: readonly SanitizedDiagnostic[]): BlockingReason[] {
+function warningTargetFieldPath(warning: EngineWarning): string | undefined {
+  const target = warning.target;
+  if (!target?.group) return undefined;
+  const base = target.index !== undefined ? `${target.group}[${target.index}]` : target.group;
+  return target.field ? `${base}.${target.field}` : base;
+}
+
+function warningFieldPathsByCode(warnings: readonly EngineWarning[]): Map<string, string> {
+  const paths = new Map<string, string>();
+  for (const warning of warnings) {
+    if (paths.has(warning.code)) continue;
+    const path = warningTargetFieldPath(warning);
+    if (path) paths.set(warning.code, path);
+  }
+  return paths;
+}
+
+export function attachBlockerFieldPaths(
+  items: readonly SanitizedDiagnostic[],
+  warningPaths?: ReadonlyMap<string, string>,
+): BlockingReason[] {
   return items.map((item) => {
-    const fieldPath = fieldPathFor(item.code);
+    const fieldPath = BLOCKER_FIELD_PATHS.get(item.code) ?? warningPaths?.get(item.code) ?? fieldPathFor(item.code);
     return { ...item, ...(fieldPath ? { fieldPath } : {}) };
   });
 }
@@ -240,7 +261,8 @@ export function readinessReport(
   sanitize: (message: string) => string,
 ): ReadinessReport {
   const { readiness } = evaluateExportReadiness(input, result, { parsedInput: input });
-  const blockingReasons = attachBlockerFieldPaths(sanitizeDiagnostics(readiness.reasons, sanitize));
-  const manualSteps = attachBlockerFieldPaths(sanitizeDiagnostics(readiness.manualSteps, sanitize));
+  const warningPaths = warningFieldPathsByCode(result.warnings);
+  const blockingReasons = attachBlockerFieldPaths(sanitizeDiagnostics(readiness.reasons, sanitize), warningPaths);
+  const manualSteps = attachBlockerFieldPaths(sanitizeDiagnostics(readiness.manualSteps, sanitize), warningPaths);
   return { filingReadiness: readiness.status, blockingReasons, manualSteps };
 }

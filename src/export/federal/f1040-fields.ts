@@ -22,6 +22,7 @@ import {
 import { type FormFieldValues, formatIrsDollarString, lineRound } from "../field-format.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { isScheduleDNotRequired } from "./capital-form-amounts.js";
+import { prefillForm1040Dependents } from "./f1040-dependents.js";
 
 export const FORM_1040_FIELDS = {
   filingStatusSingle: "topmostSubform[0].Page1[0].Checkbox_ReadOrder[0].c1_8[0]",
@@ -303,14 +304,16 @@ export function mapForm1040Fields(
 
   const dependents = input.federalDependentCredits?.dependents ?? [];
   const attachedForms: AttachedIrsForms | undefined = attached ? new Set(ATTACHED_IRS_FORMS.filter((id) => attached.has(id))) : undefined;
-  const warnings = form1040ManualSteps(dependents.length, federal, attachedForms).map((step) => step.message);
+  let dependentsPrefilled = false;
+  if (dependents.length > 0) {
+    checkboxes["topmostSubform[0].Page1[0].Dependents_ReadOrder[0].c1_11[0]"] = dependents.length > 4;
+    dependentsPrefilled = prefillForm1040Dependents(dependents, 12, 20, text, checkboxes);
+  }
+  const warnings = form1040ManualSteps(dependents.length, federal, attachedForms, dependentsPrefilled).map((step) => step.message);
   const line16Box3 = form1040Line16Box3(federal);
   if (line16Box3.checked && line16Box3.formLabel) {
     checkboxes[FORM_1040_FIELDS.line16Form8615] = true;
     text[FORM_1040_FIELDS.line16OtherFormNumber] = line16Box3.formLabel;
-  }
-  if (dependents.length > 0) {
-    checkboxes["topmostSubform[0].Page1[0].Dependents_ReadOrder[0].c1_11[0]"] = dependents.length > 4;
   }
   federal.dependentCredits.dependentClasses.slice(0, 4).forEach((creditClass, index) => {
     const row = `topmostSubform[0].Page1[0].Table_Dependents[0].Row7[0].Dependent${index + 1}[0].c1_${index + 28}`;
