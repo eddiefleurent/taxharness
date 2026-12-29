@@ -532,7 +532,32 @@ describe("MCP clean-agent polish: explain_line labels, workspace_open hints, and
     const warnings = Array.isArray(payloadOf(res).warnings) ? (payloadOf(res).warnings as unknown[]).map(asRecord) : [];
     const overlap = warnings.find((w) => w.code === "STUDENT_LOAN_INTEREST_OVERLAP_REVIEW");
     expect(String(overlap?.message)).toContain("interestPaidCents");
+    expect(String(overlap?.message)).toContain("spouseInterestPaidCents");
     expect(String(overlap?.message)).toContain("form1098Es");
     expect(String(overlap?.message)).not.toContain("set to null");
+  });
+
+  it("suppresses STUDENT_LOAN_INTEREST_POSSIBLE when form1098Es or spouse manual interest is entered", () => {
+    const with1098E = {
+      ...BASE_INPUT,
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 6_000_000, box2FedWithheldCents: 600_000 }],
+      studentLoanInterest: { interestPaidCents: 0, form1098EReceived: true },
+      form1098Es: [{ id: "e-1", lenderName: "EduLoan", box1StudentLoanInterestCents: 120_000 }],
+    };
+    const res1098E = dispatchToolCall("taxharness_calculate", { input: with1098E });
+    expect(res1098E.isError).toBeUndefined();
+    const warnings1098E = Array.isArray(payloadOf(res1098E).warnings) ? (payloadOf(res1098E).warnings as unknown[]).map(asRecord) : [];
+    expect(warnings1098E.some((w) => w.code === "STUDENT_LOAN_INTEREST_POSSIBLE")).toBe(false);
+
+    const withSpouseManual = {
+      ...BASE_INPUT,
+      filingStatus: "mfj",
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 6_000_000, box2FedWithheldCents: 600_000 }],
+      studentLoanInterest: { interestPaidCents: 0, spouseInterestPaidCents: 80_000, form1098EReceived: true },
+    };
+    const resSpouse = dispatchToolCall("taxharness_calculate", { input: withSpouseManual });
+    expect(resSpouse.isError).toBeUndefined();
+    const warningsSpouse = Array.isArray(payloadOf(resSpouse).warnings) ? (payloadOf(resSpouse).warnings as unknown[]).map(asRecord) : [];
+    expect(warningsSpouse.some((w) => w.code === "STUDENT_LOAN_INTEREST_POSSIBLE")).toBe(false);
   });
 });
