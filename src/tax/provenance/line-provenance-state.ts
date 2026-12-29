@@ -89,7 +89,7 @@ function refundableCreditParts(t: LineTrace, s: StateRet, form: string, totalCen
   return [...parts, { id, amountCents: remainderCents }];
 }
 
-function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
+function stateLines(input: TaxReturnInput, s: StateRet, federal?: TaxCalculationResult["federal"]): LineProvenance[] {
   const code = s.code;
   const form = s.formName ?? `${code} return`;
   const mk = (line: string, label: string): LineTrace => new LineTrace(`state.${code}`, form, line, label);
@@ -112,7 +112,10 @@ function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
     out.push(b);
   };
 
-  const agiLine = printed(s.lines, /adjusted gross income/i);
+  const agiLine =
+    printed(s.lines, /^(?!.*\bspouse(?:'s)?\b)(?!.*\badjustment\b)(?!federal\b).*adjusted gross income/i) ??
+    printed(s.lines, /^(?!.*\bspouse(?:'s)?\b)(?!.*\badjustment\b).*adjusted gross income/i) ??
+    printed(s.lines, /adjusted gross income/i);
   if (agiLine) {
     const t = mk("agi", "State adjusted gross income");
     t.step(
@@ -322,7 +325,7 @@ function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
     );
     done(t);
   }
-  out.push(...buildPrintedStateLines(input, s, finals));
+  out.push(...buildPrintedStateLines(input, s, finals, federal));
   return out;
 }
 
@@ -331,7 +334,7 @@ export function buildStateLines(input: TaxReturnInput, result: TaxCalculationRes
   const states: Record<string, LineProvenance[]> = {};
   for (const s of returns) {
     if (s.status !== "calculated" && !isApportioned(s)) continue;
-    states[s.code] = stateLines(input, s);
+    states[s.code] = stateLines(input, s, result.federal);
   }
   if (result.stateReturns && result.stateReturns.length > 1) {
     states.MULTI = buildMultiStateSummaryLines(result.stateReturns);
