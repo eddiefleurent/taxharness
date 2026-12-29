@@ -13,9 +13,12 @@ type OracleAccountBucket = "roth_ira" | "simple_ira" | "traditional_ira" | "non_
 
 function oracleBox7Tokens(raw: string): string[] {
   const cleaned = raw.trim().toUpperCase();
-  const sep = cleaned.search(/\s*(?:\(|[-–—:]\s+)/);
-  const lead = (sep >= 0 ? cleaned.slice(0, sep) : cleaned).replace(/[\s,/-]+/g, "");
-  return lead.length >= 1 && lead.length <= 2 && /^[A-Z0-9]+$/.test(lead) ? [...lead] : [];
+  const compact = cleaned.replace(/[\s,/-]+/g, "");
+  if (compact.length >= 1 && compact.length <= 2 && /^[A-Z0-9]+$/.test(compact)) return [...compact];
+  const labeled = /^([A-Z0-9](?:(?:\s*[,/-]\s*|\s+)?[A-Z0-9])?)\s*(?:\(|[-–—:]\s+)/.exec(cleaned);
+  if (!labeled?.[1]) return [];
+  const prefix = labeled[1].replace(/[\s,/-]+/g, "");
+  return prefix.length >= 1 && prefix.length <= 2 && /^[A-Z0-9]+$/.test(prefix) ? [...prefix] : [];
 }
 
 function oracleBucket(code: string, iraSepSimple: boolean, isRothConversion: boolean): OracleAccountBucket {
@@ -48,10 +51,24 @@ function txfCodeTotals(txf: string): Map<number, number> {
   return totals;
 }
 
-const ROTH_CODES = ["J", "Q", "T", "1J", "4J", "8J", "PJ", "J - Early Roth", "1J (Early Roth)", "Q: Qualified Roth"] as const;
-const SIMPLE_CODES = ["S", "1S", "2S", "1/S", "1S (SIMPLE IRA)", "2S - SIMPLE exception"] as const;
-const DESIGNATED_ROTH_CODES = ["B", "1B", "4B", "B - Designated Roth", "1B (Designated Roth 401k)"] as const;
-const TRADITIONAL_CODES = ["1", "2", "7", "7 - Normal distribution"] as const;
+const ROTH_CODES = [
+  "J",
+  "Q",
+  "T",
+  "1J",
+  "4J",
+  "8J",
+  "PJ",
+  "1 - J",
+  "4 - J",
+  "1-J",
+  "J - Early Roth",
+  "1J (Early Roth)",
+  "Q: Qualified Roth",
+] as const;
+const SIMPLE_CODES = ["S", "1S", "2S", "1/S", "1 - S", "2 - S", "1-S", "1S (SIMPLE IRA)", "2S - SIMPLE exception"] as const;
+const DESIGNATED_ROTH_CODES = ["B", "1B", "4B", "1 - B", "4 - B", "B - Designated Roth", "1B (Designated Roth 401k)"] as const;
+const TRADITIONAL_CODES = ["1", "2", "7", "1 - 2", "7 - Normal distribution"] as const;
 
 function baseReturn(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInputDraft {
   return {

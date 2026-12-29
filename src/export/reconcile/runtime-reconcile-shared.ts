@@ -33,15 +33,18 @@ export class ExportReconciliationError extends Error {
 }
 
 const RECONCILE_ROTH_IRA_CODES = new Set(["J", "Q", "T"]);
+const RECONCILE_LABELED_BOX7_PREFIX_RE = /^([A-Z0-9](?:(?:\s*[,/-]\s*|\s+)?[A-Z0-9])?)\s*(?:\(|[-–—:]\s+)/;
 
 export function reconcileBox7Tokens(raw: string): readonly string[] {
-  const head =
-    raw
-      .trim()
-      .toUpperCase()
-      .split(/\s*(?:\(|[-–—:]\s+)/, 1)[0] ?? "";
-  const compact = head.replace(/[\s,/-]+/g, "");
-  return compact.length >= 1 && compact.length <= 2 && /^[A-Z0-9]+$/.test(compact) ? [...compact] : [];
+  const trimmed = raw.trim().toUpperCase();
+  const compact = trimmed.replace(/[\s,/-]+/g, "");
+  if (compact.length >= 1 && compact.length <= 2 && /^[A-Z0-9]+$/.test(compact)) {
+    return [...compact];
+  }
+  const labeled = RECONCILE_LABELED_BOX7_PREFIX_RE.exec(trimmed);
+  if (!labeled?.[1]) return [];
+  const prefix = labeled[1].replace(/[\s,/-]+/g, "");
+  return prefix.length >= 1 && prefix.length <= 2 && /^[A-Z0-9]+$/.test(prefix) ? [...prefix] : [];
 }
 
 export function reconcile1099RAccountBucket(form: {
