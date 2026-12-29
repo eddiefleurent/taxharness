@@ -295,5 +295,8 @@ export function classifyMultiState(
   }
   const defect = defects.find((entry) => entry.state === state && entry.residencies.some((value) => value === residency));
   if (defect) return { ...amounts, category: "reported_engine_defect", reason: `${defect.summary} (${defect.citation})` };
+  if (method.kind === "resident" && method.scopeGapReason) {
+    return { ...amounts, category: "scope_gap", reason: method.scopeGapReason };
+  }
   return { ...amounts, category: "unexplained" };
 }
