@@ -283,4 +283,59 @@ describe("GA Form 500 official line numbers and settlement invariants", () => {
       { numRuns: 30, seed: 20250545 },
     );
   });
+
+  it("preserves numbered withholding, estimated, prepayment, and settlement lines for full-year GA resident with AL OSTC", () => {
+    const res = calculateReturn(
+      gaBaseDraft({
+        filingStatus: "single",
+        roundingMode: "wholeDollar",
+        w2s: [
+          {
+            id: "w-ga",
+            owner: "primary",
+            employer: "GA Co",
+            state: "GA",
+            box1WagesCents: d(80_000),
+            box2FedWithheldCents: d(10_000),
+            box16StateWagesCents: d(80_000),
+            box17StateWithheldCents: d(3_000),
+          },
+          {
+            id: "w-al",
+            owner: "primary",
+            employer: "AL Co",
+            state: "AL",
+            box1WagesCents: d(40_000),
+            box2FedWithheldCents: d(5_000),
+            box16StateWagesCents: d(40_000),
+            box17StateWithheldCents: d(1_500),
+          },
+        ],
+        stateEstimatedPaymentsCents: { GA: d(500) },
+        partYearStates: [
+          { state: "GA", residency: "full_year" },
+          { state: "AL", residency: "nonresident", stateSourceIncomeCents: d(40_000) },
+        ],
+      }),
+    );
+    expect(res.invariants).toEqual([]);
+    const ga = res.stateReturns?.find((s) => s.code === "GA");
+    if (!ga) throw new Error("Expected GA state return");
+    const gaLine = (line: string) => ga.lines.find((row) => row.line === line)?.amountCents;
+    expect(ga.otherStateTaxCreditCents).toBeGreaterThan(0);
+    expect(gaLine("18")).toBe(ga.otherStateTaxCreditCents);
+    expect(gaLine("22")).toBe(ga.otherStateTaxCreditCents);
+    expect(gaLine("23")).toBe(ga.totalTaxCents);
+    expect(gaLine("24")).toBe(d(3_000));
+    expect(gaLine("26") ?? gaLine("est")).toBe(d(500));
+    expect(gaLine("28")).toBe(d(3_500));
+    const expectedBalance = d(3_500) - ga.totalTaxCents;
+    if (expectedBalance < 0) {
+      expect(gaLine("29")).toBe(-expectedBalance);
+      expect(gaLine("45")).toBe(-expectedBalance);
+    } else {
+      expect(gaLine("30")).toBe(expectedBalance);
+      expect(gaLine("46")).toBe(expectedBalance);
+    }
+  });
 });

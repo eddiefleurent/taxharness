@@ -324,4 +324,5 @@ export const COLLECTION_FIXTURES: Record<WorkspaceCollection, CollectionFixture>
     record: { datePlacedInService: "2024-01-15", method: "standard_mileage", totalMiles: 12_000, businessMiles: 6_000 },
     changes: { businessMiles: 7_500 },
   },
+  ga529Contributions: { record: { beneficiaryName: "Alex", amountCents: 300_000 }, changes: { amountCents: 400_000 } },
 };

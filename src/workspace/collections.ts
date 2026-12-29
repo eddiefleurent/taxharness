@@ -74,6 +74,7 @@ export const WORKSPACE_COLLECTIONS = {
   scheduleALongTermCarePremiums: ["scheduleA", "longTermCarePremiums"],
   scheduleAMedicalHomeImprovements: ["scheduleA", "medicalHomeImprovements"],
   form2106Vehicles: ["form2106", "vehicleExpenses", "vehicles"],
+  ga529Contributions: ["ga529Contributions"],
 } as const satisfies Record<string, readonly string[]>;
 
 export type WorkspaceCollection = keyof typeof WORKSPACE_COLLECTIONS;

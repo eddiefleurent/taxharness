@@ -193,15 +193,24 @@ function gaRetirementExclusion(
 
 export const GA_STATE_MODULE: StateModule<"GA"> = {
   code: "GA",
-  formatFullYearOtherStateCreditLines({ baseLines, creditCents, creditStatesLabel, apportionedTaxBeforeCreditsCents }) {
-    const grossTaxCents = baseLines.find((row) => row.line === "16")?.amountCents ?? apportionedTaxBeforeCreditsCents;
-    const netCents = Math.max(0, sumSafeCents([apportionedTaxBeforeCreditsCents, -creditCents]));
+  formatFullYearOtherStateCreditLines(p) {
+    const grossTaxCents = p.baseLines.find((row) => row.line === "16")?.amountCents ?? p.apportionedTaxBeforeCreditsCents;
+    const netCents = Math.max(0, sumSafeCents([p.apportionedTaxBeforeCreditsCents, -p.creditCents]));
     const totalCreditsUsedCents = Math.max(0, sumSafeCents([grossTaxCents, -netCents]));
+    const paymentRows = p.baseLines.filter((row) => row.line === "24" || row.line === "26" || row.line === "est");
+    const totalPrepaymentsCents = sumSafeCents([p.totalPaymentsCents, p.state.paymentsAdjustmentCents ?? 0]);
+    const balanceCents = sumSafeCents([totalPrepaymentsCents, -netCents]);
+    const owed = balanceCents < 0;
+    const absBalance = Math.abs(balanceCents);
     return [
-      ...baseLines.filter((row) => !GA_OSTC_REBUILT_LINES.has(row.line)),
-      { line: "18", label: `Other state(s) tax credit (${creditStatesLabel})`, amountCents: creditCents },
+      ...p.baseLines.filter((row) => !GA_OSTC_REBUILT_LINES.has(row.line)),
+      { line: "18", label: `Other state(s) tax credit (${p.creditStatesLabel})`, amountCents: p.creditCents },
       { line: "22", label: "Total credits used", amountCents: totalCreditsUsedCents },
       { line: "23", label: "Georgia balance after credits", amountCents: netCents },
+      ...paymentRows,
+      { line: "28", label: "Total prepayment credits", amountCents: totalPrepaymentsCents },
+      { line: owed ? "29" : "30", label: owed ? "Georgia balance due" : "Georgia overpayment", amountCents: absBalance },
+      { line: owed ? "45" : "46", label: owed ? "Georgia amount owed" : "Georgia refund", amountCents: absBalance },
     ];
   },
   calculate: (input, federal, math) => {
