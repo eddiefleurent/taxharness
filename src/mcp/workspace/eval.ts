@@ -1,4 +1,4 @@
-import { sumSafeCents } from "../../tax/core/money.js";
+import { stateRefundableCreditSummary } from "../../export/filing-plan/filing-plan.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { ApportionedStateReturn, StateReturnResult } from "../../tax/core/state-types.js";
 import { calculateReturn } from "../../tax/engine.js";
@@ -78,15 +78,6 @@ export function evaluateWorkspaceInput(raw: unknown): EvaluationOutcome {
   };
 }
 
-function stateRefundableCreditSummary(state: StateReturnResult | ApportionedStateReturn | undefined) {
-  if (!state) return {};
-  const absorbed = state.absorbedRefundableCreditsCents ?? 0;
-  const refundableCreditsCents = sumSafeCents([state.refundableCreditsCents ?? 0, absorbed]);
-  return refundableCreditsCents > 0
-    ? { taxBeforeRefundableCreditsCents: sumSafeCents([state.totalTaxCents, absorbed]), refundableCreditsCents }
-    : {};
-}
-
 export function totalsOf(evaluation: WorkspaceEvaluation): Record<string, unknown> | null {
   const snapshot = evaluation.snapshot;
   if (!snapshot) return null;
@@ -106,11 +97,14 @@ export function totalsOf(evaluation: WorkspaceEvaluation): Record<string, unknow
       totalPaymentsCents: snapshot.federal.totalPaymentsCents,
       refundOrOwedCents: snapshot.federal.refundOrOwedCents,
     },
-    states: Object.entries(snapshot.states).map(([code, state]) => ({
-      code,
-      totalTaxCents: state.totalTaxCents,
-      ...stateRefundableCreditSummary(rawByCode.get(code)),
-      refundOrOwedCents: state.refundOrOwedCents,
-    })),
+    states: Object.entries(snapshot.states).map(([code, state]) => {
+      const raw = rawByCode.get(code);
+      return {
+        code,
+        totalTaxCents: state.totalTaxCents,
+        ...(raw ? stateRefundableCreditSummary(raw) : {}),
+        refundOrOwedCents: state.refundOrOwedCents,
+      };
+    }),
   };
 }

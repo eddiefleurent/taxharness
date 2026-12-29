@@ -6,6 +6,7 @@ import * as fc from "fast-check";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
+import { reconcileExternalTotals } from "../../src/export/reconcile/reconcile-external.js";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 import { buildCoverChecklistPdf } from "../../src/mcp/packet/cover-checklist.js";
@@ -14,6 +15,7 @@ import { pdfTextPages } from "../../src/parsers/pdf-text-pages.js";
 import { formatUsd } from "../../src/tax/core/money.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { form1040NetBalanceCents } from "../../src/tax/index.js";
 
 const tempDirs: string[] = [];
 
@@ -211,13 +213,116 @@ describe("state summary refundable-credits clarity", () => {
 
           const plan = buildFilingPlan(input, result);
           const coverText = await pdfTextOf(await buildCoverChecklistPdf(input.taxYear, plan, [{ code: "WI", isOfficialForm: true }]));
-          expect(coverText).toContain(`WI: Tax: ${formatUsd(explainedTax)} | Refundable Credits: ${formatUsd(explainedCredits)}`);
+          expect(coverText).toContain(
+            `WI: Form Tax: ${formatUsd(explainedTax)} | Refundable Credits: ${formatUsd(explainedCredits)} | Net Tax: ${formatUsd(settlementTax)}`,
+          );
           if (explainedTax !== settlementTax) {
-            expect(coverText).not.toContain(`WI: Tax: ${formatUsd(settlementTax)} |`);
+            expect(coverText).not.toContain(`WI: Tax: ${formatUsd(explainedTax)} |`);
           }
         },
       ),
       { numRuns: 10 },
+    );
+  });
+
+  it("matches reconciliation Net Tax and Form Tax labels on WI returns with refundable EIC", async () => {
+    const input = wiInput(30_000, 1, 200);
+    const parsed = TaxReturnInputSchema.parse(input);
+    const result = calculateReturn(parsed);
+    const explainedTax = explainAmount(input, "WI", "total-tax");
+    const explainedCredits = explainAmount(input, "WI", "credits");
+    const settlementTax = result.state.totalTaxCents;
+    const netBalance = result.state.refundCents - result.state.amountOwedCents;
+    expect(explainedCredits).toBeGreaterThan(0);
+    expect(explainedTax).toBeGreaterThan(settlementTax);
+
+    const plan = buildFilingPlan(input, result);
+    const coverText = await pdfTextOf(await buildCoverChecklistPdf(input.taxYear, plan, [{ code: "WI", isOfficialForm: true }]));
+    expect(coverText).toContain(
+      `WI: Form Tax: ${formatUsd(explainedTax)} | Refundable Credits: ${formatUsd(explainedCredits)} | Net Tax: ${formatUsd(settlementTax)}`,
+    );
+
+    const reconciledNet = reconcileExternalTotals(
+      parsed,
+      result,
+      {
+        federal: {
+          agiCents: result.federal.agiCents,
+          taxableIncomeCents: result.federal.taxableIncomeCents,
+          totalTaxCents: result.federal.totalTaxCents,
+          refundOrOwedCents: form1040NetBalanceCents(result.federal),
+        },
+        states: [{ code: "WI", totalTaxCents: settlementTax, refundOrOwedCents: netBalance }],
+      },
+      0,
+    );
+    expect(reconciledNet.matched).toBe(true);
+    expect(reconciledNet.exactMatched).toBe(true);
+  });
+
+  it("preserves absorbed refundable credits on part-year MN returns when credits exceed positive tax", async () => {
+    const input: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "hoh",
+      state: "MN",
+      roundingMode: "wholeDollar",
+      primaryAge: 34,
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Northstar Co",
+          box1WagesCents: 3_500_000,
+          box2FedWithheldCents: 150_000,
+          state: "MN",
+          box16StateWagesCents: 2_500_000,
+          box17StateWithheldCents: 50_000,
+        },
+      ],
+      federalDependentCredits: {
+        primaryTin: "work_ssn",
+        specialSituations: false,
+        dependents: [
+          { age: 4, qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" },
+          { age: 7, qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" },
+        ],
+      },
+      earnedIncomeCredit: {
+        qualifyingChildrenCount: 2,
+        meetsAgeAndResidencyRules: true,
+        canBeClaimedAsDependent: false,
+        isQualifyingChildOfAnother: false,
+      },
+      partYearStates: [{ state: "MN", residency: "part_year", residentDays: 200, stateSourceIncomeCents: 2_500_000 }],
+    };
+    const parsed = TaxReturnInputSchema.parse(input);
+    const result = calculateReturn(parsed);
+    const mn = result.stateReturns?.find((entry) => entry.code === "MN");
+    expect(mn !== undefined).toBe(true);
+    if (!mn) return;
+    expect(mn.totalTaxCents).toBe(0);
+    expect(mn.absorbedRefundableCreditsCents ?? 0).toBeGreaterThan(0);
+    expect(mn.preCreditAbsorbedRefundableCreditsCents).toBe(mn.absorbedRefundableCreditsCents);
+
+    const explainedTax = explainAmount(input, "MN", "total-tax");
+    const explainedCredits = explainAmount(input, "MN", "credits");
+    expect(explainedTax).toBe(mn.absorbedRefundableCreditsCents);
+    expect(explainedCredits).toBe((mn.refundableCreditsCents ?? 0) + (mn.absorbedRefundableCreditsCents ?? 0));
+
+    const calcState = calculateStateSummary(input, "MN");
+    const wsState = await workspaceStateSummary(input, "MN");
+    const planState = filingPlanStateSummary(input, "MN", false);
+    const compactPlanState = filingPlanStateSummary(input, "MN", true);
+    for (const summary of [calcState, wsState, planState, compactPlanState]) {
+      expect(summary.totalTaxCents).toBe(0);
+      expect(summary.taxBeforeRefundableCreditsCents).toBe(explainedTax);
+      expect(summary.refundableCreditsCents).toBe(explainedCredits);
+    }
+
+    const plan = buildFilingPlan(input, result);
+    const coverText = await pdfTextOf(await buildCoverChecklistPdf(input.taxYear, plan, [{ code: "MN", isOfficialForm: true }]));
+    expect(coverText).toContain(
+      `MN: Form Tax: ${formatUsd(explainedTax)} | Refundable Credits: ${formatUsd(explainedCredits)} | Net Tax: ${formatUsd(0)}`,
     );
   });
 
@@ -255,7 +360,9 @@ describe("state summary refundable-credits clarity", () => {
 
             const plan = buildFilingPlan(input, result);
             const coverText = await pdfTextOf(await buildCoverChecklistPdf(input.taxYear, plan, [{ code: "NY", isOfficialForm: true }]));
-            expect(coverText).toContain(`NY: Tax: ${formatUsd(explainedTax)} | Refundable Credits: ${formatUsd(explainedCredits)}`);
+            expect(coverText).toContain(
+              `NY: Form Tax: ${formatUsd(explainedTax)} | Refundable Credits: ${formatUsd(explainedCredits)} | Net Tax: ${formatUsd(nyState.totalTaxCents)}`,
+            );
           },
         ),
         { numRuns: 5 },

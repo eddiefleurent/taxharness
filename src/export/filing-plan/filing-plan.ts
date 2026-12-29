@@ -52,7 +52,7 @@ interface ExpectedStateTotals {
   refundOrOwedCents: number;
 }
 
-function stateRefundableCreditSummary(state: {
+export function stateRefundableCreditSummary(state: {
   totalTaxCents: number;
   refundableCreditsCents?: number;
   absorbedRefundableCreditsCents?: number;
