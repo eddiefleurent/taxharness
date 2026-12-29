@@ -1,6 +1,6 @@
 import { states as MANIFEST_STATES_2025, taxYear as MANIFEST_TAX_YEAR } from "../../../config/forms-2025.manifest.json";
 import { states as MANIFEST_STATES_2026, taxYear as MANIFEST_TAX_YEAR_2026 } from "../../../config/forms-2026.manifest.json";
-import { hasOfficialAcroFormTemplates } from "../core/acroform-years.js";
+import { hasOfficialAcroFormTemplates } from "../../shared/acroform-years.js";
 import type { StateResidency } from "../core/schemas.js";
 import type { FilingStateCode } from "./registry.js";
 

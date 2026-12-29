@@ -1,1 +1,1 @@
-export { hasOfficialAcroFormTemplates, SUPPORTED_ACROFORM_YEARS } from "../tax/core/acroform-years.js";
+export { hasOfficialAcroFormTemplates, SUPPORTED_ACROFORM_YEARS } from "../shared/acroform-years.js";
