@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { MD_505_FIELDS, mapMd505Fields } from "../../src/export/states/az-md-pynr-field-maps.js";
-import { MD_502_FIELDS, mapMd502Fields } from "../../src/export/states/co-az-md-in-field-maps.js";
+import { MD_502_FIELDS, mapMd502Fields } from "../../src/export/states/md-502-field-map.js";
 import { CA_540NR_FIELDS, mapCa540NrFields } from "../../src/export/states/state-field-maps.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";

@@ -107,7 +107,7 @@ function stateCalculator(row: StateCase) {
       k1LongTermCapitalGainCents: mix.gain,
     };
     const federal: StateFederalContext = {
-      agiCents, wagesCents, taxableInterestCents, deductionCents, taxableIncomeCents: Math.max(0, agiCents - deductionCents),
+      agiCents, wagesCents, eicEarnedIncomeCents: wagesCents, taxableInterestCents, deductionCents, taxableIncomeCents: Math.max(0, agiCents - deductionCents),
       netLongTermGainLossCents: gains, combinedCapitalGainLossCents: gains, usTreasuryInterestCents: mix.treasury,
       totalFederalTaxCents: 0, federalIncomeTaxCents: 0, federalIncomeTaxAfterCreditsCents: 0,
       federalNetInvestmentIncomeTaxCents: 0, qbiDeductionCents: 0, ordinaryDividendsCents: 0,

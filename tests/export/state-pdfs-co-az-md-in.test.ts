@@ -9,12 +9,11 @@ import {
   AZ_140_FIELDS,
   CO_DR0104_FIELDS,
   IN_IT40_FIELDS,
-  MD_502_FIELDS,
   mapAz140Fields,
   mapCoDr0104Fields,
   mapInIt40Fields,
-  mapMd502Fields,
 } from "../../src/export/states/co-az-md-in-field-maps.js";
+import { MD_502_FIELDS, mapMd502Fields } from "../../src/export/states/md-502-field-map.js";
 import { type OfficialStateTemplates, planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";

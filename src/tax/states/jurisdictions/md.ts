@@ -8,7 +8,6 @@ import {
   bracketTable,
   buildCalculatedStateResult,
   computeBracketTaxCents,
-  exemptionCount,
   federalObligationCents,
   federalSaltCapCents,
   filerCount,
@@ -27,10 +26,10 @@ import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
 import { mdCareCredit } from "./md-care-credit.js";
 import { mdEicBaseCents } from "./md-eic-base.js";
+import { MD_LARGE_SCHEDULE, mdExemptionBreakdown } from "./md-exemptions.js";
 import {
   computeMdLocalCredits,
   formatMdForm502OtherStateCreditLines,
-  isMdDependentTaxpayer,
   MD_NONRESIDENT_TABLE_CEILING_CENTS,
   MD_RESIDENT_TABLE_CEILING_CENTS,
   mdChildTaxCreditFacts,
@@ -54,7 +53,6 @@ const MD_DEDUCTIONS: Record<TaxYear, readonly [number, number, number, number]> 
   2025: [3_350, 3_350, 6_700, 6_700],
   2026: [3_400, 3_400, 6_850, 6_850],
 };
-const MD_LARGE_SCHEDULE: Record<FilingStatus, boolean> = { single: false, mfs: false, hoh: true, mfj: true };
 const MD_SENIOR_CREDIT_LIMIT: Record<FilingStatus, number> = { single: d(100_000), mfs: d(100_000), hoh: d(150_000), mfj: d(150_000) };
 const MD_ITEMIZED_PHASE_START: Record<FilingStatus, number> = { single: d(200_000), hoh: d(200_000), mfj: d(200_000), mfs: d(100_000) };
 function mdSeniorCreditCents(input: TaxReturnInput, seniors: number, federalAgiCents: number): number {
@@ -62,19 +60,11 @@ function mdSeniorCreditCents(input: TaxReturnInput, seniors: number, federalAgiC
   const onlyOneSpouse = isJointSpouseReturn(input) && seniors === 1;
   return d(MD_LARGE_SCHEDULE[input.filingStatus] && !onlyOneSpouse ? 1_750 : 1_000);
 }
-function exemptionPerFilerCents(agiCents: number, largeSchedule: boolean): number {
-  const fullExemptionLimit = largeSchedule ? 150_000 : 100_000;
-  if (agiCents <= d(fullExemptionLimit)) return d(3_200);
-  if (agiCents <= d(fullExemptionLimit + 25_000)) return d(1_600);
-  if (agiCents <= d(fullExemptionLimit + 50_000)) return d(800);
-  return 0;
-}
 export const MD_STATE_MODULE: StateModule<"MD"> = {
   code: "MD",
   formatOtherStateCreditPresentation: formatMdForm502OtherStateCreditLines,
   calculate(input, federal, math) {
     const warnIf = (cond: boolean, warning: EngineWarning) => (cond ? [warning] : []);
-    const exemptions = exemptionCount(input) - Number(isMdDependentTaxpayer(input));
     const seniors = seniorCount(input);
     const recentRates = input.taxYear >= 2025;
     const largeSchedule = MD_LARGE_SCHEDULE[input.filingStatus];
@@ -84,15 +74,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const additionsCents = sumSafeCents([ptetAddbackCents, muni.outOfStateMuniInterestCents]);
     const stateRefundCents = federal.taxableStateTaxRefundCents ?? 0;
     const agiBeforeExemptionAdjustmentCents = sumSafeCents([federal.agiCents, additionsCents, -stateRefundCents, -treasuryCents]);
-    const blindFilers = Number(input.primaryBlind === true) + Number(filerCount(input) === 2 && input.spouseBlind === true);
-    const seniorDependentCount = (input.federalDependentCredits?.dependents ?? []).filter((dep) => {
-      const age = dep.age ?? (dep.eicDetails?.birthYear === undefined ? undefined : input.taxYear - dep.eicDetails.birthYear);
-      return age !== undefined && age >= 65;
-    }).length;
-    const mdExemptionCentsFor = (agiCents: number) => {
-      const perFilerCents = exemptionPerFilerCents(agiCents, largeSchedule);
-      return sumSafeCents([perFilerCents * (exemptions + seniorDependentCount), d(1_000) * (seniors + blindFilers)]);
-    };
+    const mdExemptionCentsFor = (agiCents: number) => mdExemptionBreakdown(input, agiCents).totalCents;
     const exemptionCents = mdExemptionCentsFor(federal.agiCents);
     const agiWithoutTreasuryCents = sumSafeCents([federal.agiCents, -treasuryCents]);
     const exemptionAdjustmentCents = sumSafeCents([mdExemptionCentsFor(agiWithoutTreasuryCents), -exemptionCents]);
@@ -196,6 +178,11 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const mdLocalWhCents = w2LocalWithholdingForState(input, "MD", math);
     const posLine = (line: string, label: string, amountCents: number) => (amountCents > 0 ? [{ line, label, amountCents }] : []);
     const additionLines = mdAdditionLines(muni.outOfStateMuniInterestCents, ptetAddbackCents);
+    const detailLines = [
+      ...posLine("1b", "Earned income", federal.eicEarnedIncomeCents ?? 0),
+      ...posLine("17 gross", "Maryland itemized deductions before phaseout", usingItemized ? rawItemizedCents : 0),
+      ...posLine("17c", "Maryland itemized deduction phaseout", usingItemized ? Math.min(itemReduction, rawItemizedCents) : 0),
+    ];
     const localCreditsFor = (
       localTaxInfo: { localTaxCents: number } | undefined,
       taxableCents: number,
@@ -253,10 +240,13 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
       lines: [
         { line: "1", label: "Federal adjusted gross income", amountCents: federal.agiCents },
         ...additionLines,
+        ...detailLines,
         ...posLine("8", "Taxable refunds of state or local income taxes", stateRefundCents),
         { line: "502SU ab", label: "U.S. Treasury interest subtraction", amountCents: treasuryCents },
         { line: "502SU hh", label: "Treasury interest exemption adjustment", amountCents: exemptionAdjustmentCents },
+        ...posLine("9", "Child and dependent care expenses", depCareSubCents),
         { line: "10a", label: "Pension exclusion (Worksheet 13A)", amountCents: pensionExclusionCents },
+        ...posLine("11", "Taxable Social Security and railroad retirement benefits", ssSubtractionCents),
         { line: "14", label: "Two-income married couple subtraction", amountCents: twoIncomeCents },
         { line: "16", label: "Maryland adjusted gross income", amountCents: agiCents },
         { line: "17", label: usingItemized ? "Maryland itemized deduction" : "Maryland standard deduction", amountCents: deductionCents },
@@ -339,6 +329,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
               paymentLines: { withholding: "41", estimated: "43", refund: "50", owed: "47" },
               lines: [
                 ...additionLines,
+                ...detailLines,
                 { line: "16", label: "Maryland adjusted gross income", amountCents: mdAgiCents },
                 { line: "17", label: dedLabel, amountCents: mdDeduction26ACents },
                 { line: "19", label: "Prorated personal exemptions", amountCents: mdExemption26ACents },
