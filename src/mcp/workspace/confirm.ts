@@ -115,7 +115,8 @@ export function confirmWorkspaceFindings(
   const merged = buildNextConfirmations(baseInput, loaded.head.head, confirmArgs, baseConfirmations);
   if (!merged.ok) return toolResult({ error: merged.error }, true);
   const applied = applyWorkspaceConfirmations(baseInput, merged.confirmations, loaded.head.head);
-  const edited = inputAfterEdit(effective.input, applied);
+  const afterEdit = inputAfterEdit(effective.input, applied);
+  const edited = ledgerReview ? { ...afterEdit, carryoverLedger: ledgerReview.input.carryoverLedger } : afterEdit;
   const reset = applied.reviewedWarnings !== undefined && edited.reviewedWarnings === undefined;
   const nextInput = reset && toConfirm.length ? { ...edited, reviewedWarnings: [...new Set(toConfirm)] } : edited;
   const { reviewedWarnings: _previous, ...otherConfirmations } = merged.confirmations;
