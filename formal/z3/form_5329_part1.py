@@ -6,7 +6,7 @@ from z3 import And, If, Ints, IntVal, Not
 
 from common import ROUNDING_MODES, _line_nonneg, _max0, _min2, _round_nonneg, concrete_cents
 from form_1099r_facts import (
-    NON_PENALTY_CODES, NON_TRADITIONAL_CODES, any_ira, is_covered, is_early, net_gross, omitted_box2a_is_zero, parse_box7_codes,
+    NON_PENALTY_CODES, NON_TRADITIONAL_CODES, any_ira, is_covered, is_early, is_simple_ira, net_gross, omitted_box2a_is_zero, parse_box7_codes,
 )
 
 FORM_5329_PARAMS: dict[int, dict[str, int | bool]] = {
@@ -72,7 +72,7 @@ def _rate_val(x: int, num: int, den: int, mode: str) -> int:
 def share_disaster_limit(forms: list[dict], paid: dict[int, int], taxable_of, limit: int, age: int | None, mode: str) -> dict[int, int]:
     """One $22,000 limit per disaster, given first to the payments with the least after-tax money, so entry order never matters."""
     def rank(idx: int) -> tuple[int, int, int]:
-        rate = (25 if forms[idx]["box7DistributionCode"].startswith("S") else 10) if is_early(forms[idx], age) else 0
+        rate = (25 if is_simple_ira(forms[idx]) else 10) if is_early(forms[idx], age) else 0
         return paid[idx] - taxable_of(forms[idx]), -paid[idx], -rate
 
     used: dict[str, int] = {}
@@ -129,7 +129,7 @@ def evaluate_owner_part1_concrete(
                 continue
             taxable = form_taxable(f)
             elig = min(taxable, per_cap(f, taxable))
-            cands.append((idx, f["box7DistributionCode"].startswith("S"), f["id"], elig))
+            cands.append((idx, is_simple_ira(f), f["id"], elig))
         cands.sort(key=lambda c: (0 if c[1] else 1, c[2], -c[3]))
         rem = max(0, total_cap)
         for idx, _s, _fid, elig in cands:
@@ -181,7 +181,7 @@ def evaluate_owner_part1_concrete(
     for idx, f in enumerate(forms):
         if f.get("isRothConversion"):
             continue
-        is_simple = f["box7DistributionCode"].startswith("S")
+        is_simple = is_simple_ira(f)
         is_ira = any_ira(f)
         early = is_early(f, age)
         taxable = form_taxable(f)

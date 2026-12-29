@@ -6,6 +6,7 @@ import re
 
 NON_PENALTY_CODES = frozenset({"2", "3", "4", "7", "8", "G", "H", "N", "P", "Q", "R"})
 NON_TRADITIONAL_CODES = frozenset({"4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"})
+ROTH_IRA_CODES = frozenset({"J", "Q", "T"})
 _ROLLOVER_CODES, _EXCESS_RETURN_CODES = frozenset("GHNR"), frozenset("8P")
 _LABELED_BOX7_RE = re.compile(r"^([A-Z0-9](?:(?:\s*[,/-]\s*|\s+)?[A-Z0-9])?)\s*(?:\(|[-–—:]\s+)")
 
@@ -41,8 +42,18 @@ def net_gross(f: dict) -> int:
     return max(0, int(f["box1GrossDistributionCents"]) - int(f.get("rolloverCents", 0)))
 
 
+def is_roth_ira(f: dict) -> bool:
+    return any(c in ROTH_IRA_CODES for c in parse_box7_codes(f["box7DistributionCode"]))
+
+
+def is_simple_ira(f: dict) -> bool:
+    codes = parse_box7_codes(f["box7DistributionCode"])
+    return not any(c in ROTH_IRA_CODES for c in codes) and "S" in codes
+
+
 def any_ira(f: dict) -> bool:
-    return bool(f.get("iraSepSimple")) or bool(f.get("isRothConversion")) or f["box7DistributionCode"].startswith("S")
+    codes = parse_box7_codes(f["box7DistributionCode"])
+    return any(c in ROTH_IRA_CODES for c in codes) or "S" in codes or bool(f.get("iraSepSimple")) or bool(f.get("isRothConversion"))
 
 
 def is_covered(f: dict) -> bool:

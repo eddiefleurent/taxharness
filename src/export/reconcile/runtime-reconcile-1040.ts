@@ -1,4 +1,6 @@
+import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { sumW2Box12CodeByOwner } from "../../tax/core/index.js";
+import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
@@ -16,9 +18,64 @@ import {
 } from "../../tax/index.js";
 import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { isScheduleDNotRequired } from "../federal/capital-form-amounts.js";
-import { form1040Line1h, form1040WithholdingAmounts, retirementLines, standardDeductionCheckboxStates } from "../federal/f1040-fields.js";
+import { form1040Line1h, form1040WithholdingAmounts, standardDeductionCheckboxStates } from "../federal/f1040-fields.js";
 import type { FormFieldValues } from "../field-format.js";
-import { checkEqual, type ExportReconciliationIssue, readFieldCents, roundCents } from "./runtime-reconcile-shared.js";
+import {
+  checkEqual,
+  type ExportReconciliationIssue,
+  readFieldCents,
+  reconcile1099RAccountBucket,
+  reconcileBox7Tokens,
+  roundCents,
+} from "./runtime-reconcile-shared.js";
+
+const NON_TRADITIONAL_BOX7_TOKENS = new Set(["4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"]);
+
+function expectedRetirementLines(input: TaxReturnInput, f: TaxCalculationResult["federal"], includesSpouse: boolean) {
+  const { line } = makeLineMath(f.roundingMode);
+  let pensionGrossRaw = 0;
+  let pensionTaxableRaw = 0;
+  let separateIraGrossRaw = 0;
+  let coveredRolloverRaw = 0;
+  for (const form of input.form1099Rs) {
+    if (!includesSpouse && form.owner === "spouse") continue;
+    const bucket = reconcile1099RAccountBucket(form);
+    if (bucket === "non_ira_plan") {
+      pensionGrossRaw = sumSafeCents([pensionGrossRaw, form.box1GrossDistributionCents]);
+      pensionTaxableRaw = sumSafeCents([pensionTaxableRaw, taxableAmountFor1099R(form)]);
+      continue;
+    }
+    const owner8606 = form.owner === "spouse" ? f.spouseForm8606 : f.form8606;
+    const covered =
+      Boolean(owner8606) &&
+      !form.isRothConversion &&
+      !reconcileBox7Tokens(form.box7DistributionCode).some((token) => NON_TRADITIONAL_BOX7_TOKENS.has(token));
+    if (covered) {
+      coveredRolloverRaw = sumSafeCents([coveredRolloverRaw, Math.min(form.box1GrossDistributionCents, form.rolloverCents ?? 0)]);
+    } else if (!owner8606 || !form.isRothConversion) {
+      separateIraGrossRaw = sumSafeCents([separateIraGrossRaw, form.box1GrossDistributionCents]);
+    }
+  }
+  const deferredIra = sumSafeCents([f.form5329?.primaryDisasterDeferredIraCents ?? 0, f.form5329?.spouseDisasterDeferredIraCents ?? 0]);
+  const deferredPension = Math.max(0, sumSafeCents([f.form5329?.totalDisasterDeferredIncomeCents ?? 0, -deferredIra]));
+  const pensionTaxableCents = Math.max(
+    0,
+    sumSafeCents([line(pensionTaxableRaw), -deferredPension, -(f.publicSafety402l?.totalExcludedCents ?? 0)]),
+  );
+  const pensionGrossCents = line(pensionGrossRaw);
+  const iraTaxableCents = sumSafeCents([f.taxableIraAndPensionCents, -pensionTaxableCents]);
+  const qcd = f.individualBreaks?.qcd;
+  const form8606Gross = sumSafeCents([
+    f.form8606?.traditionalIraDistributionsCents ?? 0,
+    f.form8606 ? (qcd?.primary.excludedQcdCents ?? 0) : 0,
+    f.form8606?.rothConversionCents ?? 0,
+    f.spouseForm8606?.traditionalIraDistributionsCents ?? 0,
+    f.spouseForm8606 ? (qcd?.spouse?.excludedQcdCents ?? 0) : 0,
+    f.spouseForm8606?.rothConversionCents ?? 0,
+  ]);
+  const iraGrossCents = Math.max(sumSafeCents([line(separateIraGrossRaw), form8606Gross, line(coveredRolloverRaw)]), iraTaxableCents);
+  return { iraGrossCents, iraTaxableCents, pensionGrossCents, pensionTaxableCents };
+}
 
 export function reconcileForm1040(
   input: TaxReturnInput,
@@ -41,7 +98,8 @@ export function reconcileForm1040(
       : 0n;
   const overpayment = balance > 0n ? balance : 0n;
   const owed = expectedLine38 > balance ? expectedLine38 - balance : 0n;
-  const retirement = retirementLines(input, f);
+  const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
+  const retirement = expectedRetirementLines(input, f, includesSpouse);
   const schedule3Payments = scheduleThreePaymentsCents(f);
   const otherPayments = form1040Line32OtherPaymentsCents(f);
   const withholding = form1040WithholdingAmounts(input, f);
@@ -50,7 +108,6 @@ export function reconcileForm1040(
   const line18TaxPlusSch2Cents = sumSafeCents([f.incomeTaxCents, f.amtCents, f.excessAptcRepaymentCents]);
   const line21TotalCreditsCents = sumSafeCents([scheduleThreeCreditsCents(f), f.childTaxCreditAndOdcCents]);
   const line22TaxAfterCreditsCents = Math.max(0, sumSafeCents([line18TaxPlusSch2Cents, -line21TotalCreditsCents]));
-  const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   const combatPayElectionCents =
     input.includeCombatPayInEarnedIncome === true
       ? sumSafeCents([

@@ -88,6 +88,10 @@ function sidecarCandidate(snapshot: ReturnSnapshot): { candidate: Record<string,
     candidate.filingProgress = snapshot.filingProgress;
     hasMetadata = true;
   }
+  if (snapshot.priorYearsByDigest !== undefined) {
+    candidate.priorYearsByDigest = snapshot.priorYearsByDigest;
+    hasMetadata = true;
+  }
   if (snapshot.submittedPathDigests !== undefined) {
     candidate.submittedPathDigests = snapshot.submittedPathDigests;
     hasMetadata = true;

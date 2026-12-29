@@ -217,9 +217,18 @@ const IGNORED_SYNC_DIR_CODES = new Set(["EINVAL", "EBADF", "EPERM", "ENOSYS", "E
 export function syncDir(dir: string): void {
   let fd: number;
   try {
-    fd = openSync(dir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NONBLOCK ?? 0));
+    fd = openSync(dir, constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   } catch (err) {
     const code = errorCode(err);
+    if (code === "ENOTDIR") {
+      try {
+        if (lstatSync(dir).isSymbolicLink()) {
+          throw Object.assign(new Error("Invalid directory: symlinks are not allowed in the path."), { code: "ELOOP" });
+        }
+      } catch (statErr) {
+        if (errorCode(statErr) === "ELOOP") throw statErr;
+      }
+    }
     if (code !== undefined && (IGNORED_SYNC_DIR_CODES.has(code) || code === "EACCES")) return;
     throw err;
   }

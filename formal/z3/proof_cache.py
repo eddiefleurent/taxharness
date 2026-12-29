@@ -27,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 CACHE_DIR = Path(os.environ.get("TAXHARNESS_FORMAL_CACHE_DIR") or Path.home() / ".cache" / "taxharness-formal").resolve() / "proofs"
 _OWN_DIRS = (ROOT / "formal" / ".venv", CACHE_DIR)
-UNTRACKED_MODULES = frozenset({"allowlist_audit", "coverage_ratchet", "coverage_ratchet_tasks", "proof_sync_gate"})
+UNTRACKED_MODULES = frozenset({"allowlist_audit", "coverage_ratchet", "coverage_ratchet_direct", "coverage_ratchet_tasks", "proof_sync_gate"})
 SOLVER_ENV = ("TAXHARNESS_Z3_TIMEOUT_MS", "TAXHARNESS_Z3_MUTANT_TIMEOUT_MS", "TAXHARNESS_Z3_FAST_PATH_MS")
 MODES = ("read-write", "write-only")
 

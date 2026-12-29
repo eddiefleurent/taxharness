@@ -25,6 +25,7 @@ import { FORM_8995_FIELDS } from "../federal/f8995-fields.js";
 import { FORM_8995A_FIELDS } from "../federal/f8995a-fields.js";
 import type { SupportingIrsFormKey } from "../federal/supporting-forms.js";
 import { formatIrsDollarString } from "../field-format.js";
+import { reconcileForm8915F } from "./runtime-reconcile-8915f.js";
 import { reconcileBusinessInvestorBreaks, reconcileScheduleCForms } from "./runtime-reconcile-breaks.js";
 import { reconcileSupportingContinuations } from "./runtime-reconcile-continuations.js";
 import { reconcileScheduleEicAndForm8958 } from "./runtime-reconcile-eic-8958.js";
@@ -314,6 +315,7 @@ export function reconcileSupportingForms(
   const f8824 = primary("f8824");
   if (f8824 && f.form8824) check(f8824, yearSupporting.f8824.line23RecognizedGain, f.form8824.recognizedGainCents);
   reconcileBusinessInvestorBreaks(result, forms, issues);
+  reconcileForm8915F(result, forms, issues, input);
   reconcileOverflowAndMultiCopyForms(result, forms, issues);
   reconcileSupportingContinuations(forms, issues);
   reconcileScheduleHAndForm8615(result, forms, issues);

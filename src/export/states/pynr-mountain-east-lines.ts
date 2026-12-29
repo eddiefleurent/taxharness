@@ -59,7 +59,7 @@ export function mtPyNrLines(input: TaxReturnInputDraft, s: StateReturnResult, r:
   const fedAgi = r.federal.agiCents;
   const fullTaxable = stateLineCents(s, "Base") ?? s.taxableIncomeCents;
   const usesFedTaxableBase = year >= 2024;
-  const startingBase = usesFedTaxableBase ? Math.max(0, sumSafeCents([r.federal.taxableIncomeCents, r.federal.qbiDeductionCents])) : fedAgi;
+  const startingBase = usesFedTaxableBase ? Math.max(0, r.federal.taxableIncomeCents) : fedAgi;
   const deductionPlusQbi = Math.max(0, sumSafeCents([fedAgi, -startingBase]));
   const seniorExemption = countTaxpayersAtLeastAge(input, 65, isJoint(input)) * MT_SENIOR_EXEMPTION_CENTS[year];
   const additions = fullTaxable > 0 ? Math.max(0, sumSafeCents([fullTaxable, seniorExemption, -startingBase])) : 0;
