@@ -84,12 +84,13 @@ function sharePdfLibPakoPlugin(): Plugin {
   };
 }
 
-function stripPdfLibPngDecoderPlugin(): Plugin {
+function stripUnusedPdfLibAssetsPlugin(): Plugin {
   return {
-    name: "strip-pdf-lib-png-decoder",
+    name: "strip-unused-pdf-lib-assets",
     apply: "build",
     load(id) {
       const cleanId = id.split("?", 1)[0]?.replaceAll("\\", "/") ?? "";
+      if (/\/@pdf-lib\/standard-fonts\/es\/Times-[^/]+\.compressed\.json$/.test(cleanId)) return "null";
       return cleanId.endsWith("/@pdf-lib/upng/UPNG.js") ? PDF_LIB_PNG_DECODER_STUB : null;
     },
   };
@@ -140,7 +141,7 @@ export default defineConfig({
   define: { __TAXHARNESS_BUILD__: JSON.stringify(process.env.GITHUB_SHA || new Date().toISOString()) },
 
   envDir: process.env.TAXHARNESS_DISABLE_DOTENV === "1" ? false : undefined,
-  plugins: [react(), sharePdfLibPakoPlugin(), stripPdfLibPngDecoderPlugin(), stripBrowserZodJsonSchemaPlugin()],
+  plugins: [react(), sharePdfLibPakoPlugin(), stripUnusedPdfLibAssetsPlugin(), stripBrowserZodJsonSchemaPlugin()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

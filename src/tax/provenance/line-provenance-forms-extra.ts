@@ -144,60 +144,6 @@ export function buildForm8889(ctx: Ctx): LineProvenance[] {
   return out;
 }
 
-export function buildForm8582(ctx: Ctx): LineProvenance[] {
-  const { input, fed } = ctx;
-  if (fed.passiveLossDisallowedCents <= 0 && !fed.form8582) return [];
-  const out: LineProvenance[] = [];
-  const src = input.scheduleEProperties?.length ? "input.scheduleEProperties" : "input.scheduleEOrdinaryIncomeCents";
-  if (fed.form8582 && fed.form8582.specialAllowanceCents > 0) {
-    out.push(
-      singleFactLine(
-        ctx,
-        "f8582",
-        "Form 8582",
-        "9",
-        "Special allowance for active rental real estate",
-        "8582.9",
-        "Form 8582 line 9; IRC §469(i)",
-        "Special allowance for rental real estate with active participation",
-        src,
-        fed.form8582.specialAllowanceCents,
-      ),
-    );
-  }
-  out.push(
-    singleFactLine(
-      ctx,
-      "f8582",
-      "Form 8582",
-      "11",
-      "Passive activity losses allowed (Form 8582 / Schedule E)",
-      "8582.11",
-      "Form 8582 line 11; IRC §469",
-      "Total passive activity losses allowed for the current tax year",
-      src,
-      fed.passiveLossAllowedCents,
-    ),
-  );
-  if (fed.passiveLossDisallowedCents > 0) {
-    out.push(
-      singleFactLine(
-        ctx,
-        "f8582",
-        "Form 8582",
-        "Carryfwd",
-        "Disallowed passive activity loss carryforward",
-        "8582.carryfwd",
-        "Form 8582; IRC §469(b)",
-        "Suspended passive activity losses carried forward to future tax years",
-        src,
-        fed.passiveLossDisallowedCents,
-      ),
-    );
-  }
-  return out;
-}
-
 export function buildForm4684And5695(ctx: Ctx): LineProvenance[] {
   const { fed } = ctx;
   const out: LineProvenance[] = [];

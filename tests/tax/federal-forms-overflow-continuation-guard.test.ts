@@ -32,7 +32,7 @@ const CASES: readonly OverflowCase[] = [
   {
     key: "f8582",
     map: mapForm8582Fields,
-    statements: 1,
+    statements: 3,
     overrides: {
       passiveActivities: Array.from({ length: 7 }, (_, idx) => ({
         id: `p${idx + 1}`,
