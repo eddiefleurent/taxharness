@@ -6,6 +6,7 @@ from z3 import And, If, Ints, IntVal, Not
 
 from capital_assets_sync_common import bounded
 from common import _max0, _min2, concrete_values, expect_counterexample, prove
+from form_1099r_facts import parse_box7_codes
 from form_8606 import FORM_8606_OUTPUT_KEYS, form_8606_model
 from individual_return_sync_common import line, rated
 from retirement_distributions_sync_cases import retirement_distributions_sync_cases as retirement_distributions_sync_cases
@@ -14,6 +15,7 @@ OUTSIDE_TRADITIONAL_IRA = set("48GHJNPQRT")
 NO_PENALTY = set("23478GHNPQR")
 NOT_TAXED_BY_DEFAULT = set("GHNR")
 RETURNED_EXCESS = set("8P")
+ROTH_IRA = set("JQT")
 ROTH_ACCOUNT = set("BJQT")
 OFFICER_CAP = 300_000
 SPLIT_MUTANTS = ("ignore_taxable_pool", "double_exclusion")
@@ -41,11 +43,19 @@ def prove_retirement_distributions_sync() -> None:
 
 
 def _codes(form: dict) -> set[str]:
-    return set(form["box7DistributionCode"])
+    return set(parse_box7_codes(form["box7DistributionCode"]))
+
+
+def _is_roth_ira(form: dict) -> bool:
+    return bool(_codes(form) & ROTH_IRA)
+
+
+def _is_simple_ira(form: dict) -> bool:
+    return not _is_roth_ira(form) and "S" in _codes(form)
 
 
 def _is_ira(form: dict) -> bool:
-    return form["iraSepSimple"] or form["isRothConversion"] or form["box7DistributionCode"][0] == "S"
+    return _is_roth_ira(form) or "S" in _codes(form) or form["iraSepSimple"] or form["isRothConversion"]
 
 
 def _covered(form: dict) -> bool:
@@ -99,7 +109,7 @@ def _owner(forms: list[dict], entry: dict | None, donated: int, age: int | None,
             warnings.append(("FORM_8606_POTENTIAL_CONVERSION_DOUBLE_COUNT", [gross, entered, converted, reported]))
         line_7 = result["traditionalIraDistributionsCents"]
         if line_7:
-            sums = {flag: sum(_net(form) for form in covered if _penalized(form, age) and (form["box7DistributionCode"][0] == "S") == flag) for flag in (True, False)}
+            sums = {flag: sum(_net(form) for form in covered if _penalized(form, age) and _is_simple_ira(form) == flag) for flag in (True, False)}
             taxed = result["taxableTraditionalIraDistributionsCents"]
             simple = rated(taxed, min(line_7, sums[True]), line_7, mode)
             early = rated(taxed, min(line_7, sums[True] + sums[False]), line_7, mode) - simple
@@ -110,11 +120,12 @@ def _owner(forms: list[dict], entry: dict | None, donated: int, age: int | None,
     ]
     for form in separate:
         if _penalized(form, age):
-            simple, early = (simple + _taxable(form), early) if form["box7DistributionCode"][0] == "S" else (simple, early + _taxable(form))
+            simple, early = (simple + _taxable(form), early) if _is_simple_ira(form) else (simple, early + _taxable(form))
     other_ira = line(sum(_taxable(form) for form in separate if _is_ira(form) and not form["isRothConversion"]), mode)
+    other_qcd_ira = line(sum(_taxable(form) for form in separate if _is_ira(form) and not form["isRothConversion"] and not _is_roth_ira(form)), mode)
     return {
         "form8606": result, "iraRaw": sum(_taxable(form) for form in separate if _is_ira(form)), "pension": sum(_taxable(form) for form in separate if not _is_ira(form)),
-        "otherIra": other_ira, "otherQcd": min(line(donated, mode) - on_form, other_ira), "eligible": pool + other_ira, "early": early, "simple": simple, "warnings": warnings,
+        "otherIra": other_ira, "otherQcd": min(line(donated, mode) - on_form, other_qcd_ira), "eligible": pool + other_qcd_ira, "early": early, "simple": simple, "warnings": warnings,
     }
 
 

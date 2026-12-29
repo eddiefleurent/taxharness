@@ -1,5 +1,5 @@
 import type { EngineWarning } from "./core/engine-warning.js";
-import { nonRollover1099RGrossCents } from "./core/form-1099r-helpers.js";
+import { isSimpleIraDistribution, nonRollover1099RGrossCents } from "./core/form-1099r-helpers.js";
 import type { LineMath } from "./core/line-math.js";
 import { expectDefined, formatUsd, sumSafeCents } from "./core/money.js";
 import type { Form5329YearParams } from "./core/params.js";
@@ -110,7 +110,7 @@ export function evaluateOwnerPartOne(
       const formTaxable = taxableForForm(form);
       candidates.push({
         index,
-        isSimple: form.box7DistributionCode.startsWith("S"),
+        isSimple: isSimpleIraDistribution(form),
         id: form.id,
         eligible: Math.min(formTaxable, perFormCap(form, formTaxable)),
       });
@@ -168,7 +168,7 @@ export function evaluateOwnerPartOne(
       a.costCents - b.costCents ||
       b.paidCents - a.paidCents ||
       Number(b.early) - Number(a.early) ||
-      Number(b.form.box7DistributionCode.startsWith("S")) - Number(a.form.box7DistributionCode.startsWith("S")),
+      Number(isSimpleIraDistribution(b.form)) - Number(isSimpleIraDistribution(a.form)),
   );
   for (const share of leastCostFirst) {
     const key = share.form.disasterId ?? "default";
@@ -190,7 +190,7 @@ export function evaluateOwnerPartOne(
     const form = ownerForms[formIndex];
     if (!form) continue;
     if (form.isRothConversion) continue;
-    const isSimple = form.box7DistributionCode.startsWith("S");
+    const isSimple = isSimpleIraDistribution(form);
     const isIra = isIraDistribution(form);
     const early = isEarlyDistribution(form, recipientAge);
 

@@ -93,6 +93,7 @@ export const BOUNDARY_RESIDUES = [0, 1, 24, 25, 49, 50, 51, 74, 75, 99] as const
 export const SWEEP_RESIDUES = [0, 49, 50, 51, 99] as const;
 export const ROLLOVER_1099R_CODES = new Set(["G", "H", "N", "R"]);
 export const NON_TRADITIONAL_1099R_CODES = new Set(["4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"]);
+const ROTH_IRA_1099R_CODES = new Set(["J", "Q", "T"]);
 const LABELED_BOX7_PREFIX_RE = /^([A-Z0-9](?:(?:\s*[,/-]\s*|\s+)?[A-Z0-9])?)\s*(?:\(|[-–—:]\s+)/;
 
 function box7CodeTokens(raw: string): readonly string[] {
@@ -108,7 +109,8 @@ function box7CodeTokens(raw: string): readonly string[] {
 }
 
 export function isIra1099R(form: Form1099R): boolean {
-  return form.iraSepSimple || form.isRothConversion || form.box7DistributionCode.startsWith("S");
+  const codes = box7CodeTokens(form.box7DistributionCode);
+  return form.iraSepSimple || form.isRothConversion || codes.some((code) => code === "S" || ROTH_IRA_1099R_CODES.has(code));
 }
 
 export function isCoveredTraditional1099R(form: Form1099R): boolean {

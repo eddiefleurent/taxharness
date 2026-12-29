@@ -29,9 +29,7 @@ export function disabilityPensionReview(input: TaxReturnInputDraft) {
   return input.form1099Rs?.some(
     (row) =>
       (includesSpouseWages || row.owner !== "spouse") &&
-      !row.iraSepSimple &&
-      !row.isRothConversion &&
-      !row.box7DistributionCode?.trim().toUpperCase().startsWith("S") &&
+      !isIraDistribution(row) &&
       row.disabilityBeforeMinimumRetirementAge === undefined &&
       row.box7DistributionCode?.trim().startsWith("3") &&
       row.box1GrossDistributionCents > 0,

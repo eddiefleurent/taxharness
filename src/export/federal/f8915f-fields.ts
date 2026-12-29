@@ -1,9 +1,10 @@
+import { classify1099RDistributionAccount } from "../../tax/core/form-1099r-helpers.js";
 import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { FEDERAL_YEAR_TABLES } from "../../tax/core/params.js";
-import type { Form1099R, TaxReturnInput } from "../../tax/core/schemas.js";
+import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { isCoveredTraditionalDistribution, isIraDistribution } from "../../tax/form-8606.js";
+import { isCoveredTraditionalDistribution } from "../../tax/form-8606.js";
 import { divergence, positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
 const p1 = (path: string) => `topmostSubform[0].Page1[0].${path}`;
@@ -31,8 +32,6 @@ const ITEM_B_YEAR_BOXES: Readonly<Record<number, string>> = {
   2026: p1("c1_2[6]"),
   2027: p1("c1_2[7]"),
 };
-
-const ROTH_DISTRIBUTION_CODES = new Set(["B", "J", "Q", "T"]);
 
 export const FORM_8915F_FIELDS = {
   name: p1("f1_01[0]"),
@@ -103,10 +102,6 @@ const ITEM_C_FIELDS = [
   FORM_8915F_FIELDS.itemCFema5,
   FORM_8915F_FIELDS.itemCFema6,
 ] as const;
-
-function isRothIraForm(form: Form1099R): boolean {
-  return isIraDistribution(form) && ROTH_DISTRIBUTION_CODES.has(form.box7DistributionCode.charAt(0));
-}
 
 interface Owner8915FMapping {
   owner: "primary" | "spouse";
@@ -212,12 +207,13 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
 
   for (const { form, line } of active) {
     const { paidCents: paid, qualifiedCents: qualified, qualifiedTaxableCents: eligible, deferredCents: deferred } = line;
-    if (!isIraDistribution(form)) {
+    const account = classify1099RDistributionAccount(form);
+    if (account === "non_ira_plan") {
       nonIraColACents = sumSafeCents([nonIraColACents, paid]);
       nonIraColBCents = sumSafeCents([nonIraColBCents, qualified]);
       nonIraTaxableCents = sumSafeCents([nonIraTaxableCents, eligible]);
       nonIraDeferredCents = sumSafeCents([nonIraDeferredCents, deferred]);
-    } else if (isRothIraForm(form)) {
+    } else if (account === "roth_ira") {
       rothIraColACents = sumSafeCents([rothIraColACents, paid]);
       rothIraColBCents = sumSafeCents([rothIraColBCents, qualified]);
       rothIraTaxableCents = sumSafeCents([rothIraTaxableCents, eligible]);
