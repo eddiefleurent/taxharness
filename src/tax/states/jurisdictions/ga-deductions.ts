@@ -72,6 +72,31 @@ export function gaItemizedDeductionDetail(input: TaxReturnInput, federal: StateF
   return { federalItemizedCents, adjustmentCents, gaItemizedCents };
 }
 
+export const GA_LINE_20_CREDITS = {
+  care: {
+    lineLabel: "IND-CR child and dependent care credit",
+    receiptName: "child and dependent care credit",
+    statute: "O.C.G.A. § 48-7-29.10",
+  },
+  youngChild: { lineLabel: "IND-CR young child credit", receiptName: "young child credit", statute: "O.C.G.A. § 48-7-29.27" },
+  combined: {
+    lineLabel: "IND-CR child and dependent care and young child credits",
+    receiptName: "child and dependent care and young child credits",
+    statute: "O.C.G.A. §§ 48-7-29.10, 48-7-29.27",
+  },
+} as const;
+
+export function gaLine20Credit(careCents: number, youngChildCents: number) {
+  if (youngChildCents <= 0) return GA_LINE_20_CREDITS.care;
+  return careCents > 0 ? GA_LINE_20_CREDITS.combined : GA_LINE_20_CREDITS.youngChild;
+}
+
+export function gaYoungChildCreditCents(input: TaxReturnInput): number {
+  if (input.taxYear < 2026) return 0;
+  const dependents = input.federalDependentCredits?.dependents ?? [];
+  return d(250) * dependents.filter((dep) => dep.age !== undefined && dep.age < 6).length;
+}
+
 export function ga529DeductionCents(input: TaxReturnInput, math: LineMath): number {
   const capCents = GA_529_CAP_PER_BENEFICIARY_CENTS[isQss(input) ? "hoh" : input.filingStatus];
   const entries = input.ga529Contributions;
