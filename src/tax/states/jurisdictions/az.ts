@@ -10,6 +10,7 @@ import {
   exemptionCount,
   federalObligationCents,
   isQss,
+  positiveNetLongTermGainCents,
   qualifyingChildUnder17Count,
   seniorCount,
   splitRefundableCredits,
@@ -59,7 +60,7 @@ export const AZ_STATE_MODULE: StateModule<"AZ"> = {
   calculate: (input, federal, math) => {
     const status = isQss(input) ? "hoh" : input.filingStatus;
     const treasuryCents = math.line(federalObligationCents(input, federal.usTreasuryDividendCents, math));
-    const ltcgSubtractionCents = math.applyRationalRate(Math.max(0, federal.netLongTermGainLossCents), 25n, 100n);
+    const ltcgSubtractionCents = math.applyRationalRate(positiveNetLongTermGainCents(federal), 25n, 100n);
     const seniorExemptionCents = seniorCount(input) * d(2_100);
     const blindCount = Number(!!input.primaryBlind) + Number(status === "mfj" && !!input.spouseBlind);
     const blindExemptionCents = blindCount * d(1_500);
