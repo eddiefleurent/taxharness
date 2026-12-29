@@ -1,6 +1,7 @@
 import { form1040LineLabels, form1099MiscSeCents } from "../core/index.js";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../obbb-deductions.js";
 import { seniorDeductionLine, seniorWorksheet } from "./line-provenance-benefits.js";
+import { traceQbiDeduction } from "./line-provenance-business.js";
 import { type Ctx, finish, formTrace, includedW2Entries, priorLine, trace } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
@@ -125,18 +126,9 @@ export function buildForm8995AndLine13(ctx: Ctx): LineProvenance[] {
   const form = fed.qbiAboveThreshold ? "Form 8995-A" : "Form 8995";
   const lineNum = fed.qbiAboveThreshold ? "39" : "15";
   const qbiSource = qbiSourceFor(input);
-  const qbiFormLine = singleFactLine(
-    ctx,
-    fed.qbiAboveThreshold ? "f8995a" : "f8995",
-    form,
-    lineNum,
-    "Qualified business income deduction",
-    `${fed.qbiAboveThreshold ? "8995a.39" : "8995.15"}.qbi`,
-    `${form} line ${lineNum}; IRC §199A`,
-    "Qualified business income deduction (up to 20% of qualified business income subject to taxable income and W-2/UBIA limits)",
-    qbiSource,
-    fed.qbiDeductionCents,
-  );
+  const tForm = formTrace(fed.qbiAboveThreshold ? "f8995a" : "f8995", form, lineNum, "Qualified business income deduction");
+  traceQbiDeduction(tForm, ctx, `${fed.qbiAboveThreshold ? "8995a.39" : "8995.15"}.qbi`, `${form} line ${lineNum}; IRC §199A`, qbiSource);
+  const qbiFormLine = finish(ctx, tForm);
   out.push(qbiFormLine);
 
   if (fed.qbiDeductionCents !== 0) {

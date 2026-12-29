@@ -1,0 +1,173 @@
+import { form1040LineLabels } from "../core/index.js";
+import { makeLineMath } from "../core/line-math.js";
+import { sumSafeCents } from "../core/money.js";
+import { type Ctx, finish, formTrace, priorLine } from "./line-provenance-support.js";
+import type { LineTrace } from "./line-provenance-trace.js";
+import type { LineProvenance } from "./line-provenance-types.js";
+
+function netCapitalGainCents({ fed }: Ctx): number {
+  const { netLongTermGainLossCents: longTerm, combinedCapitalGainLossCents: combined } = fed.scheduleD;
+  const gainCents = longTerm > 0 && combined > 0 ? Math.min(longTerm, combined) : 0;
+  const electedCents = fed.deductionUsed === "itemized" ? (fed.form4952?.electedQualifiedDividendsAndLtcgCents ?? 0) : 0;
+  return sumSafeCents([fed.qualifiedDividendsCents, gainCents, -electedCents]);
+}
+
+interface QbiParts {
+  baseCents: number;
+  businessCents: number;
+  reitCents: number;
+}
+
+function qbiParts({ input, fed }: Ctx): QbiParts | null {
+  if (input.k1s?.length || input.scheduleK1s?.length) return null;
+  const { line, applyRationalRate } = makeLineMath(fed.roundingMode);
+  const reitCents = applyRationalRate(sumSafeCents(input.form1099Divs.map((f) => line(f.section199aDividendsCents))), 1n, 5n);
+  if (fed.qbiTrades) {
+    return {
+      baseCents: sumSafeCents(fed.qbiTrades.map((t) => t.netQbiCents)),
+      businessCents: sumSafeCents(fed.qbiTrades.map((t) => t.componentCents)),
+      reitCents,
+    };
+  }
+  if (fed.qbiAboveThreshold || input.priorQbiSstbLossCarryforwardCents > 0) return null;
+  const baseCents = sumSafeCents([
+    fed.scheduleCNetProfitCents,
+    fed.scheduleF?.line34NetFarmProfitCents ?? 0,
+    -fed.deductibleHalfSeTaxCents,
+    -(fed.individualBreaks?.seRetirement?.deductionCents ?? 0),
+    -(fed.individualBreaks?.seHealthInsurance?.deductionCents ?? 0),
+    -line(input.priorQbiLossCarryforwardCents),
+  ]);
+  return { baseCents, businessCents: applyRationalRate(Math.max(0, baseCents), 1n, 5n), reitCents };
+}
+
+export function traceQbiDeduction(t: LineTrace, ctx: Ctx, ruleId: string, citation: string, source: string): void {
+  const { fed, final } = ctx;
+  const { applyRationalRate } = makeLineMath(fed.roundingMode);
+  const lines = form1040LineLabels(fed.taxYear);
+  const beforeQbiCents = Math.max(0, sumSafeCents([fed.agiCents, -fed.deductionCents, -fed.obbbDeductionsCents]));
+  const beforeFrom = [priorLine(final, lines.agi), priorLine(final, lines.deduction)];
+  if (fed.obbbDeductionsCents !== 0) {
+    beforeFrom.push(t.fact("obbb", "Schedule 1-A deductions", "input.obbbDeductions", fed.obbbDeductionsCents));
+  }
+  const before = t.step(
+    "before-qbi",
+    "8995.11.taxable-before-qbi",
+    "Form 8995 line 11; IRC §199A(e)(1)",
+    "Taxable income before the QBI deduction (AGI less deductions, not below zero)",
+    beforeFrom,
+    beforeQbiCents,
+  );
+  const gainCents = netCapitalGainCents(ctx);
+  const capCents = applyRationalRate(Math.max(0, sumSafeCents([beforeQbiCents, -gainCents])), 1n, 5n);
+  const cap = t.step(
+    "income-cap",
+    "8995.14.income-limitation",
+    "Form 8995 lines 12-14; IRC §199A(a)",
+    "Taxable-income cap: 20% of taxable income before QBI less net capital gain (including qualified dividends)",
+    [before, ...(gainCents !== 0 ? [t.fact("net-capital-gain", "Net capital gain", source, gainCents)] : [])],
+    capCents,
+  );
+  const from = [cap];
+  const parts = qbiParts(ctx);
+  const componentCents = parts ? sumSafeCents([parts.businessCents, parts.reitCents]) : 0;
+  if (parts && Math.min(componentCents, capCents) === fed.qbiDeductionCents) {
+    const base = t.step(
+      "qbi-base",
+      "8995.4.qbi-base",
+      "Form 8995 lines 2-4; Treas. Reg. §1.199A-3(b)",
+      "Qualified business income after SE tax, retirement, health insurance and prior-loss reductions",
+      [t.fact("qbi-source", "Business income", source)],
+      parts.baseCents,
+    );
+    from.push(
+      t.step(
+        "qbi-component",
+        "8995.10.qbi-component",
+        "Form 8995 lines 5-10; IRC §199A(b)",
+        "20% QBI component (business QBI after any limits, plus 20% of section 199A REIT dividends)",
+        [base],
+        componentCents,
+      ),
+    );
+  }
+  t.step(
+    "val",
+    ruleId,
+    citation,
+    "Qualified business income deduction (up to 20% of qualified business income subject to taxable income and W-2/UBIA limits)",
+    from,
+    fed.qbiDeductionCents,
+  );
+}
+
+export function buildScheduleSE(ctx: Ctx): LineProvenance[] {
+  const { fed } = ctx;
+  if (fed.seTaxCents === 0) return [];
+  const { applyRationalRate } = makeLineMath(fed.roundingMode);
+  const tSe12 = formTrace("schedSE", "Schedule SE", "12", "Self-employment tax across filers");
+  const profitReconciles = applyRationalRate(Math.max(0, fed.scheduleCNetProfitCents), 9235n, 10_000n) === fed.seNetEarningsCents;
+  const profit = profitReconciles
+    ? tSe12.step(
+        "profit",
+        "schedule-se.3",
+        "Schedule SE lines 2-3; IRC §1402(a)",
+        "Schedule C / self-employment net profit",
+        [tSe12.fact("se-net", "Self-employment profit", "input.scheduleCNetProfitCents", fed.scheduleCNetProfitCents)],
+        fed.scheduleCNetProfitCents,
+      )
+    : tSe12.fact("se-sources", "Self-employment income", "input", undefined, "Schedule C, farm, partnership or other SE income");
+  const net = tSe12.step(
+    "net-earnings",
+    "schedule-se.6",
+    "Schedule SE lines 4a-6; IRC §1402(a)(12)",
+    "Net earnings from self-employment (92.35% of net profit)",
+    [profit],
+    fed.seNetEarningsCents,
+  );
+  const medicareCents = Math.min(fed.seTaxCents, applyRationalRate(fed.seNetEarningsCents, 29n, 1_000n));
+  const socialSecurity = tSe12.step(
+    "social-security",
+    "schedule-se.10",
+    "Schedule SE line 10; IRC §1401(a)",
+    "12.4% Social Security portion (limited to the wage base remaining after W-2 wages)",
+    [net],
+    sumSafeCents([fed.seTaxCents, -medicareCents]),
+  );
+  const medicare = tSe12.step(
+    "medicare",
+    "schedule-se.11",
+    "Schedule SE line 11; IRC §1401(b)",
+    "2.9% Medicare portion",
+    [net],
+    medicareCents,
+  );
+  tSe12.step(
+    "deductible-half",
+    "schedule-se.13.preview",
+    "Schedule SE line 13; Schedule 1 line 15; IRC §164(f)",
+    "Deductible one-half of self-employment tax, carried to Schedule 1 line 15",
+    [socialSecurity, medicare],
+    fed.deductibleHalfSeTaxCents,
+  );
+  const total = tSe12.step(
+    "se-tax",
+    "schedule-se.12",
+    "Schedule SE line 12; IRC §1401",
+    "Self-employment tax (Social Security plus Medicare portions)",
+    [socialSecurity, medicare],
+    fed.seTaxCents,
+  );
+  const line12 = finish(ctx, tSe12);
+
+  const tSe13 = formTrace("schedSE", "Schedule SE", "13", "Deductible part across filers");
+  tSe13.step(
+    "se-half",
+    "schedule-se.13",
+    "Schedule SE line 13; IRC §164(f)",
+    "Deductible one-half of self-employment tax",
+    [total],
+    fed.deductibleHalfSeTaxCents,
+  );
+  return [line12, finish(ctx, tSe13)];
+}

@@ -1,7 +1,31 @@
+const COMMON_TAX_CONCEPTS: readonly string[] = [
+  "qbi",
+  "8995",
+  "home office",
+  "8829",
+  "sep",
+  "sep ira",
+  "self-employed",
+  "schedule c",
+  "business expenses",
+  "educator",
+  "529",
+];
+
 export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   taxharness_workspace_open: ["create workspace", "new workspace"],
   taxharness_workspace_patch: ["edit", "update", "modify", "hsa", "student loan", "adjustments", "itemized", "dependents"],
-  taxharness_template: ["hsa", "8889", "health savings", "student loan", "1098-e", "adjustments", "itemized", "dependents"],
+  taxharness_template: [
+    "hsa",
+    "8889",
+    "health savings",
+    "student loan",
+    "1098-e",
+    "adjustments",
+    "itemized",
+    "dependents",
+    ...COMMON_TAX_CONCEPTS,
+  ],
   taxharness_workspace_confirm: ["w-2", "confirm", "approve", "signoff"],
   taxharness_workspace_export_snapshot: ["backup"],
   taxharness_roll_forward: ["carryover", "prior year"],
@@ -93,7 +117,7 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     "how to file",
     "extension",
   ],
-  taxharness_calculate: ["1040", "federal", "state", "refund", "owe", "nonresident", "part-year"],
+  taxharness_calculate: ["1040", "federal", "state", "refund", "owe", "nonresident", "part-year", ...COMMON_TAX_CONCEPTS],
   taxharness_cross_check: ["transcript", "verify", "compare"],
   taxharness_second_opinion: ["audit", "review", "filed"],
   taxharness_check_gaps: [
@@ -117,6 +141,7 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     "adjustments",
     "itemized",
     "dependents",
+    ...COMMON_TAX_CONCEPTS,
   ],
   taxharness_explain_line: [
     "schedule",

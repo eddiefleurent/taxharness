@@ -9,6 +9,14 @@ type ExplainLineResolution =
 
 const FORM_1040_PREFIX = /^(?:(?:form\s*|f)?1040)(?:\.(?:line\s*)?|[\s-]+(?:line\s*)?)([a-z0-9]+)$/i;
 
+const lineKey = (line: string): string => line.toLowerCase().replaceAll("_", "-");
+
+export function filterByForm<T extends { form: string }>(lines: T[], rawForm: string | undefined): T[] {
+  const wanted = rawForm?.trim().toLowerCase() ?? "";
+  const filtered = lines.filter((line) => line.form.toLowerCase().includes(wanted));
+  return filtered.length > 0 ? filtered : lines;
+}
+
 function finalStepId(line: LineProvenance | undefined): string | undefined {
   return line?.steps.at(-1)?.id;
 }
@@ -237,10 +245,11 @@ export function resolveExplainLine(args: {
   const explicitForm = typeof rawForm === "string" && rawForm.trim().length > 0 ? rawForm.trim().toLowerCase() : null;
   const form1040Match = !stateCode && (explicitForm === null || "form 1040".includes(explicitForm)) ? FORM_1040_PREFIX.exec(trimmed) : null;
   const rawWanted = form1040Match ? (form1040Match[1] ?? "") : trimmed.replace(/^line\s*/i, "");
-  const wanted = rawWanted.toLowerCase();
+  const wanted = lineKey(rawWanted);
   const form = explicitForm ?? (form1040Match ? "form 1040" : null);
-  const rawMatches = pool.filter((line) => line.line.toLowerCase() === wanted && (form === null || line.form.toLowerCase().includes(form)));
-  const exactCase = rawMatches.length > 1 ? rawMatches.filter((line) => line.line === rawWanted) : rawMatches;
+  const rawMatches = pool.filter((line) => lineKey(line.line) === wanted && (form === null || line.form.toLowerCase().includes(form)));
+  const exactCase =
+    rawMatches.length > 1 ? rawMatches.filter((line) => line.line.replaceAll("_", "-") === rawWanted.replaceAll("_", "-")) : rawMatches;
   const byCase = exactCase.length > 0 ? exactCase : rawMatches;
   const exactForm = byCase.length > 1 && form !== null ? byCase.filter((line) => line.form.toLowerCase() === form) : byCase;
   const matches = exactForm.length > 0 ? exactForm : byCase;
@@ -282,7 +291,7 @@ export function resolveExplainLine(args: {
     }
     if (stateCode && wanted === "tax summary") {
       const summaryMatches = pool.filter(
-        (line) => line.line.toLowerCase() === "total-tax" && (form === null || line.form.toLowerCase().includes(form)),
+        (line) => lineKey(line.line) === "total-tax" && (form === null || line.form.toLowerCase().includes(form)),
       );
       const [summaryMatch] = summaryMatches;
       if (summaryMatches.length === 1 && summaryMatch) {
