@@ -13,6 +13,7 @@ import {
   ratioPhaseoutCents,
   resolveForm2555MagiContext,
   resolveTerritoryExclusionMagiContext,
+  studentLoanExclusionAddBackCents,
   sumSafeCents,
   taperRoundingFor,
   taxParamsFor,
@@ -65,7 +66,7 @@ function deductionBenefit(cents: number, ctx: Ctx): number | null {
 function buildCtx(input: TaxReturnInput, result: TaxCalculationResult): Ctx {
   const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
   const math = makeLineMath(input.roundingMode);
-  const f2555 = resolveForm2555MagiContext(input, math).totalSection911AddBackCents;
+  const f2555 = resolveForm2555MagiContext(input, math, result.federal.form2555).totalSection911AddBackCents;
   const terr = resolveTerritoryExclusionMagiContext(input, math).totalTerritoryAddBackCents;
   const taxableIncomeCents = Math.max(0, result.federal.taxableIncomeCents);
   const hit = params.federal.ordinaryBrackets.find((b) => taxableIncomeCents <= b.upToCents) ?? params.federal.ordinaryBrackets.at(-1);
@@ -91,6 +92,9 @@ function buildCtx(input: TaxReturnInput, result: TaxCalculationResult): Ctx {
   }
   if (params.includesSpouseWages && input.spouseIncapableOfSelfCare === true) carePersons += 1;
   const agiCents = result.federal.agiCents;
+  const beforeStudentLoan = sumSafeCents([agiCents, result.federal.individualBreaks?.studentLoanInterest?.deductionCents ?? 0]);
+  const appliedBond = result.federal.form8815?.appliedExclusionCents ?? 0;
+  const scheduleD = result.federal.scheduleD;
   return {
     input,
     result,
@@ -108,13 +112,15 @@ function buildCtx(input: TaxReturnInput, result: TaxCalculationResult): Ctx {
     rateDen: rate.den,
     f2555AddBack: f2555,
     obbbMagiCents: result.federal.obbbDeductions?.magiCents ?? sumSafeCents([agiCents, f2555, terr]),
-    iraMagiCents: sumSafeCents([agiCents, f2555, bondAdd, adoptAdd]),
-    studentLoanMagiCents: sumSafeCents([agiCents, bondAdd, adoptAdd]),
+    iraMagiCents:
+      result.federal.individualBreaks?.iraDeduction?.magiCents ??
+      sumSafeCents([beforeStudentLoan, f2555, Math.max(appliedBond, bondAdd), adoptAdd]),
+    studentLoanMagiCents: sumSafeCents([beforeStudentLoan, f2555, terr, studentLoanExclusionAddBackCents(input, appliedBond, math)]),
     eicInvIncomeCents: sumSafeCents([
       Math.max(0, result.federal.taxableInterestCents),
       Math.max(0, result.federal.taxExemptInterestCents),
       Math.max(0, result.federal.ordinaryDividendsCents),
-      Math.max(0, result.federal.scheduleD.allowableCapitalGainLossCents),
+      Math.max(0, sumSafeCents([scheduleD.allowableCapitalGainLossCents, -Math.max(0, scheduleD.form4797Section1231GainLossCents)])),
       Math.max(0, result.federal.eicScheduleEInvestmentIncomeCents ?? 0),
     ]),
     eicKids,
@@ -139,7 +145,7 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
 
   if (input.earnedIncomeCredit === undefined && ctx.earnedIncomeCents > 0) {
     const eicParams = EIC_YEAR_PARAMS[input.taxYear];
-    const eicRules = EIC_FILING_STATUS_RULES[input.filingStatus];
+    const eicRules = EIC_FILING_STATUS_RULES[nonJointStatus];
     const rawTier = ctx.hasDepRoster ? ctx.eicKids : 0;
     const tier: 0 | 1 | 2 | 3 = rawTier >= 3 ? 3 : rawTier === 2 ? 2 : rawTier === 1 ? 1 : 0;
     const completed = (eicRules.jointThresholds ? eicParams.completedPhaseoutJointCents : eicParams.completedPhaseoutOtherCents)[tier];

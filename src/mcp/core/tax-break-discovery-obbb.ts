@@ -60,13 +60,9 @@ export function discoverObbbTaxBreaks(arg: ObbbDiscoveryInput): void {
       otCap,
     );
   }
-  const seniorApplied =
-    (result.federal.obbbDeductions?.seniorDeductionCents ?? 0) > 0 ||
-    isPrimaryAtLeastAge(input, 65) ||
-    (joint && isSpouseAtLeastAge(input, 65));
-  const unknownP = input.primaryAge === undefined;
-  const unknownS = joint && input.spouseAge === undefined;
-  if (obbb.senior.ok && !seniorApplied && (unknownP || unknownS)) {
+  const unknownP = input.primaryAge === undefined && !isPrimaryAtLeastAge(input, 65);
+  const unknownS = joint && input.spouseAge === undefined && !isSpouseAtLeastAge(input, 65);
+  if (obbb.senior.ok && (unknownP || unknownS)) {
     const { num: rateNum, den: rateDen } = rateToRational(obbb.senior.rate);
     const per = linearPhaseoutCents({
       maxCents: obbb.senior.per,

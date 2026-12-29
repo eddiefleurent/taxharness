@@ -146,7 +146,7 @@ export function discoverStateTaxBreaks({ input, agiCents, joint, nonJointStatus 
   }
 
   if (resident("IL") && agiCents <= IL_PHASEOUT_CENTS[nonJointStatus]) {
-    if ((input.ilCredits?.propertyTaxCents ?? 0) <= 0) {
+    if ((input.ilCredits?.propertyTaxCents ?? 0) <= 0 && (input.scheduleA?.realEstateTaxesCents ?? 0) <= 0) {
       push(
         "il_property_tax_credit",
         "Illinois Property Tax Credit",

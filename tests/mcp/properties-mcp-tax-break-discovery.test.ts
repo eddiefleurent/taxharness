@@ -308,3 +308,69 @@ describe("Property: deterministic tax-break eligibility discovery", () => {
     expect(blocked.result?.content?.[0]?.text ?? "").toContain("read-only local tools only");
   }, 30_000);
 });
+
+describe("Property: discovery respects income adjustments and already credited inputs", () => {
+  function discover(wages: number, overrides: Partial<TaxReturnInputDraft> = {}) {
+    return byId(
+      parseAndDiscover({
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "TX",
+        primaryAge: 35,
+        w2s: [
+          {
+            id: "w1",
+            owner: "primary",
+            employer: "Corp",
+            box1WagesCents: dollars(wages),
+            box2FedWithheldCents: 0,
+            box13: { retirementPlan: true },
+          },
+        ],
+        ...overrides,
+      }),
+    );
+  }
+
+  it("suppresses the Illinois prompt when Schedule A supplies the credit base", () => {
+    expect(discover(60000, { state: "IL" }).has("il_property_tax_credit")).toBe(true);
+    expect(discover(60000, { state: "IL", scheduleA: { realEstateTaxesCents: dollars(3000) } }).has("il_property_tax_credit")).toBe(false);
+  });
+
+  it("restores foreign earnings and housing exclusions for student loan eligibility", () => {
+    expect(discover(60000).has("student_loan_interest")).toBe(true);
+    for (const housing of [0, 45000]) {
+      expect(
+        discover(60000, {
+          form2555: { foreignEarnedIncomeExclusionCents: dollars(60000 - housing), foreignHousingExclusionCents: dollars(housing) },
+        }).has("student_loan_interest"),
+      ).toBe(false);
+    }
+  });
+
+  it("uses the one-child nonjoint EITC cutoff for surviving spouses", () => {
+    const joint: Partial<TaxReturnInputDraft> = {
+      filingStatus: "mfj",
+      federalDependentCredits: { dependents: [{ age: 6, qualifyingChildUnder17: true }] },
+    };
+    expect(discover(52000, joint).has("eitc")).toBe(true);
+    expect(discover(52000, { ...joint, qualifyingSurvivingSpouse: true }).has("eitc")).toBe(false);
+  });
+
+  it("asks for the other spouse's age after one senior deduction", () => {
+    const senior = { filingStatus: "mfj", primaryAge: 70 } as const;
+    expect(discover(80000, senior).get("obbb_senior")).toMatchObject({ inputField: "spouseAge", maxPotentialBenefitCents: dollars(720) });
+    expect(discover(80000, { ...senior, spouseAge: 70 }).has("obbb_senior")).toBe(false);
+  });
+
+  it("keeps EITC available for business gains below the AGI cutoff", () => {
+    expect(discover(5000, { form4797Section1231GainCents: dollars(12500) }).has("eitc")).toBe(true);
+    expect(discover(5000, { form4797Section1231GainCents: dollars(20000) }).has("eitc")).toBe(false);
+  });
+
+  it("tests workplace IRA eligibility before deducting student loan interest", () => {
+    const loan = { studentLoanInterest: { interestPaidCents: dollars(2500) } };
+    expect(discover(88999, loan).has("traditional_ira")).toBe(true);
+    expect(discover(89000, loan).has("traditional_ira")).toBe(false);
+  });
+});
