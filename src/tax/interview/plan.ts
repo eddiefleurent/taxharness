@@ -88,7 +88,8 @@ export function planInterview(
     return answer;
   }
   const wages = input.w2s ?? [];
-  const joint = input.filingStatus && taxParamsFor(input.taxYear, input.filingStatus).includesSpouseWages;
+  const joint =
+    input.filingStatus && taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   const certain = wages.filter((w) => !w.ownerUncertain);
   if (certain.length !== wages.length || (!joint && certain.some((w) => w.owner === "spouse")))
     review.push("Check who earned each W-2 before counting it.");

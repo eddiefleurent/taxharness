@@ -76,6 +76,7 @@ interface SanitizedCrossCheckReport {
 interface LineSpec {
   key: Filed1040LineKey;
   line: string;
+  aliases?: readonly string[];
   label: string;
   taxharness: (federal: TaxCalculationResult["federal"]) => number;
 }
@@ -87,13 +88,20 @@ export const FILED_1040_LINE_SPECS: readonly LineSpec[] = [
   {
     key: "line7CapitalGainLossCents",
     line: "7",
+    aliases: ["7a"],
     label: "Capital gain or (loss)",
     taxharness: (f) => f.scheduleD.allowableCapitalGainLossCents,
   },
   { key: "line9TotalIncomeCents", line: "9", label: "Total income", taxharness: (f) => f.totalIncomeCents },
   { key: "line10AdjustmentsCents", line: "10", label: "Adjustments to income", taxharness: (f) => f.adjustmentsCents },
-  { key: "line11AgiCents", line: "11", label: "Adjusted gross income", taxharness: (f) => f.agiCents },
-  { key: "line12DeductionCents", line: "12", label: "Standard or itemized deduction", taxharness: (f) => f.deductionCents },
+  { key: "line11AgiCents", line: "11", aliases: ["11a", "11b"], label: "Adjusted gross income", taxharness: (f) => f.agiCents },
+  {
+    key: "line12DeductionCents",
+    line: "12",
+    aliases: ["12e"],
+    label: "Standard or itemized deduction",
+    taxharness: (f) => f.deductionCents,
+  },
   { key: "line15TaxableIncomeCents", line: "15", label: "Taxable income", taxharness: (f) => f.taxableIncomeCents },
   { key: "line16TaxCents", line: "16", label: "Tax", taxharness: (f) => f.incomeTaxCents },
   { key: "line24TotalTaxCents", line: "24", label: "Total tax", taxharness: (f) => f.totalTaxCents },

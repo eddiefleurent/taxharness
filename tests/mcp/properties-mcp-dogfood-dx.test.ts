@@ -96,8 +96,9 @@ describe("schema annotations surfaced in taxharness://schema/tax-return-input", 
 
   it("explains the neededAdjustmentCents sign convention in the equity-comp tool description and payload", () => {
     const description = RECONCILE_EQUITY_COMP_TOOL.description ?? "";
-    expect(description).toContain("capitalLots[].adjustmentCents");
-    expect(description).toContain("negative increases basis");
+    expect(description).toContain("apply:true");
+    expect(description).toContain("esppOrdinaryIncomeCents");
+    expect(description).toContain("basisReductionCents");
     const input: TaxReturnInputDraft = {
       ...READY_BASE,
       capitalLots: [
@@ -121,8 +122,11 @@ describe("schema annotations surfaced in taxharness://schema/tax-return-input", 
     const result = dispatchInvestorTool("taxharness_reconcile_equity_comp", { input });
     expect(result.isError).toBeUndefined();
     const payload = payloadOf(result);
-    expect(z.string().parse(payload.adjustmentConvention)).toContain("capitalLots[].adjustmentCents");
-    expect(z.string().parse(payload.adjustmentConvention)).toContain("negative increases basis");
+    const convention = z.string().parse(payload.adjustmentConvention);
+    expect(convention).toContain("apply: true");
+    expect(convention).toContain("esppOrdinaryIncomeCents");
+    expect(convention).toContain("basisReductionCents");
+    expect(convention).toContain("'W'");
     const fixes = z.array(z.object({ lotId: z.string(), neededAdjustmentCents: z.number() })).parse(payload.fixes);
     expect(fixes[0]?.neededAdjustmentCents).toBe(-1_800_000);
   });

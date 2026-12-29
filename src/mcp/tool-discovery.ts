@@ -168,7 +168,9 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
     return fail(`query must be at most ${MAX_SEARCH_QUERY_LENGTH} characters.`);
   }
   const categories = activeCategories(registered);
-  if (category !== undefined && !categories.some((known) => known === category)) return fail("Unknown category.");
+  if (category !== undefined && !categories.some((known) => known === category)) {
+    return fail(`Unknown category. Allowed: ${categories.join(", ")}.`);
+  }
   if (includeSchema !== undefined && typeof includeSchema !== "boolean") return fail("includeSchema must be a boolean.");
   const tools = compactToolDefinitions(registered);
   if (names !== undefined) {
@@ -208,7 +210,11 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
   return toolResult({
     total: ranked.length,
     matches: shown.map((tool) => formatSearchMatch(tool, withSchema)),
-    ...(ranked.length === 0 && { next: "No tools matched. Omit query to browse every tool by area." }),
+    ...(ranked.length === 0
+      ? { next: "No tools matched. Omit query to browse every tool by area." }
+      : !withSchema
+        ? { next: "Pass names: [...] or includeSchema: true for input schemas." }
+        : {}),
   });
 }
 
@@ -258,9 +264,30 @@ function hostOutcome(result: unknown): HostOutcome {
 }
 
 function isSandboxCallableTool(tool: McpToolDefinition, args: Record<string, unknown>): boolean {
-  if (tool.annotations?.openWorldHint === true) return false;
+  if (tool.annotations?.openWorldHint !== false) return false;
   if (tool.annotations?.readOnlyHint === true) return true;
-  return tool.name === "taxharness_check_gaps" && args.workspace === undefined;
+  if (tool.name === "taxharness_check_gaps") {
+    return (
+      args.workspace === undefined || (args.priorSummary === undefined && args.prior1040Text === undefined && args.inventory === undefined)
+    );
+  }
+  if (tool.name === "taxharness_interview") {
+    return (
+      args.workspace === undefined ||
+      (args.answers === undefined &&
+        args.inventory === undefined &&
+        args.expected === undefined &&
+        args.prior === undefined &&
+        args.prior1040Text === undefined)
+    );
+  }
+  if (tool.name === "taxharness_reconcile_equity_comp" || tool.name === "taxharness_fill_wallet_basis") {
+    return args.apply !== true && args.expectedRevision === undefined;
+  }
+  if (tool.name === "taxharness_txf") {
+    return args.outputPath === undefined;
+  }
+  return false;
 }
 
 function hasFileWriteArgs(args: Record<string, unknown>): boolean {
@@ -275,10 +302,19 @@ export function createDiscoveryDispatcher(
   const discoveryTools = discoveryToolsFor(registered);
   const toolSearch = discoveryTools[0];
   const byName = new Map(registered.map((tool) => [tool.name, tool]));
+  const unknownToolError = (target: unknown): McpToolCallResult => {
+    if (typeof target === "string" && target.length <= MAX_TOOL_NAME_LENGTH) {
+      const full = `taxharness_${target}`;
+      if (byName.has(full)) {
+        return fail(`Unknown TaxHarness tool "${target}". Did you mean "${full}"?`);
+      }
+    }
+    return fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names.");
+  };
   const runTool = async (target: unknown, args: unknown, signal?: AbortSignal): Promise<unknown> => {
     if (signal?.aborted) return fail("Tool call aborted.");
     if (typeof target !== "string" || target.length > MAX_TOOL_NAME_LENGTH || META_NAMES.has(target) || !byName.has(target)) {
-      return fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names.");
+      return unknownToolError(target);
     }
     if (!isPlainRecord(args)) return fail("arguments must be an object.");
     return outcomeResult(await dispatch(target, args, undefined, signal));
@@ -287,11 +323,11 @@ export function createDiscoveryDispatcher(
     call: async (target: string, args: Record<string, unknown>, signal?: AbortSignal) => {
       if (signal?.aborted) return hostOutcome(fail("Tool call aborted."));
       if (typeof target !== "string" || target.length > MAX_TOOL_NAME_LENGTH || META_NAMES.has(target)) {
-        return hostOutcome(fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names."));
+        return hostOutcome(unknownToolError(target));
       }
       const tool = byName.get(target);
       if (!tool) {
-        return hostOutcome(fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names."));
+        return hostOutcome(unknownToolError(target));
       }
       if (!isPlainRecord(args)) return hostOutcome(fail("arguments must be an object."));
       if (!isSandboxCallableTool(tool, args)) {
@@ -312,6 +348,14 @@ export function createDiscoveryDispatcher(
     },
     search: async (query: unknown, category: unknown, signal?: AbortSignal) => {
       if (signal?.aborted) return hostOutcome(fail("Tool call aborted."));
+      if (isPlainRecord(query)) {
+        if (category !== undefined) {
+          return hostOutcome(fail("Pass either (query, category) or a single search options object."));
+        }
+        const envelope = toolSearch ? validateStdioToolArgs(toolSearch, query) : { ok: true as const, args: query };
+        if (!envelope.ok) return hostOutcome(envelope.result);
+        return hostOutcome(searchTools(registered, envelope.args));
+      }
       return hostOutcome(searchTools(registered, { ...(query !== undefined && { query }), ...(category !== undefined && { category }) }));
     },
   };
@@ -328,6 +372,9 @@ export function createDiscoveryDispatcher(
       }
       return { kind: "result", result: await runCodeInWorker(code, codeHost, codeLimits, signal) };
     }
-    return { kind: "result", result: await runTool(envelope.args.name, envelope.args.arguments ?? {}, signal) };
+    return {
+      kind: "result",
+      result: await runTool(envelope.args.name, envelope.args.arguments === undefined ? {} : envelope.args.arguments, signal),
+    };
   };
 }

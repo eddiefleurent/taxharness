@@ -7,7 +7,7 @@ type ExplainLineResolution =
   | { ok: true; selected: LineProvenance; note?: string }
   | { ok: false; error: string; available: Array<{ form: string; line: string; label: string; amountCents?: number }> };
 
-const FORM_1040_PREFIX = /^(?:form\s*)?1040(?:\.|[\s-]+(?:line\s*)?)([a-z0-9]+)$/i;
+const FORM_1040_PREFIX = /^(?:(?:form\s*|f)?1040)(?:\.(?:line\s*)?|[\s-]+(?:line\s*)?)([a-z0-9]+)$/i;
 
 function finalStepId(line: LineProvenance | undefined): string | undefined {
   return line?.steps.at(-1)?.id;
