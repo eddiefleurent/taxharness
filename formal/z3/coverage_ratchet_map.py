@@ -189,9 +189,8 @@ ENGINE_FACADE_INDIRECT_ALLOWLIST: frozenset[str] = frozenset({
 })
 
 
-# Non-state src/tax/ files that are schemas, parameter tables, warning/readiness helpers,
-# provenance formatters, orchestrators, or support utilities rather than standalone federal
-# calculators. New computational src/tax/ files must add anchors or be justified here.
+# Non-state src/tax/ files that are schemas, parameter tables, warning/readiness helpers, provenance formatters, orchestrators, or support utilities
+# rather than standalone federal calculators. New computational src/tax/ files must add anchors or be justified here.
 NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     # Barrel / orchestrator / engine plumbing
     "src/tax/attached-irs-forms.ts",
@@ -281,6 +280,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/provenance/line-provenance-schedule1.ts",
     "src/tax/provenance/line-provenance-schedules.ts",
     "src/tax/provenance/line-provenance-state-lines.ts",
+    "src/tax/provenance/line-provenance-state-special.ts",
     "src/tax/provenance/line-provenance-state.ts",
     "src/tax/provenance/line-provenance-support.ts",
     "src/tax/provenance/line-provenance-tax.ts",

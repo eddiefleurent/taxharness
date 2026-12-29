@@ -1,9 +1,11 @@
 import { formatUsd, sumSafeCents } from "../core/index.js";
 import type { TaxReturnInput } from "../core/schemas.js";
 import type { ApportionedStateReturn, StateReturnLine, StateReturnResult } from "../core/state-types.js";
+import type { TaxCalculationResult } from "../results.js";
 import { summarizeMultiStateReturns } from "../states/apportionment.js";
 import { njW2WagesCents } from "../states/client.js";
-import { includedDivEntries, includedIntEntries, includedW2Entries } from "./line-provenance-support.js";
+import { resolveSpecialStateLine, treasuryInterestFacts } from "./line-provenance-state-special.js";
+import { includedW2Entries } from "./line-provenance-support.js";
 import { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
@@ -13,39 +15,7 @@ function ncLineFacts(t: LineTrace, input: TaxReturnInput, row: StateReturnLine, 
   if (row.line === "6") {
     return [t.fact("filing-state", "Federal AGI carried to NC D-400", "input.state", row.amountCents, "NC D-400 line 6")];
   }
-  if (row.line === "9" || row.line === "S18") {
-    const facts = [
-      ...includedIntEntries(input).flatMap(({ int: f, index: i }) =>
-        f.box3UsTreasuryInterestCents > 0
-          ? [
-              t.fact(
-                `int.${i + 1}.b3`,
-                `1099-INT #${i + 1}`,
-                `input.form1099Ints[${i}]`,
-                f.box3UsTreasuryInterestCents,
-                "box 3 U.S. Treasury interest",
-              ),
-            ]
-          : [],
-      ),
-      ...includedDivEntries(input).flatMap(({ div: f, index: i }) =>
-        (f.usTreasuryDividendCents ?? 0) > 0
-          ? [
-              t.fact(
-                `div.${i + 1}.usgov`,
-                `1099-DIV #${i + 1}`,
-                `input.form1099Divs[${i}]`,
-                f.usTreasuryDividendCents,
-                "U.S. government obligations dividends",
-              ),
-            ]
-          : [],
-      ),
-    ];
-    return facts.length > 0
-      ? facts
-      : [t.assume("no-ust", "No U.S. Treasury interest or dividends -> $0", "No U.S. government obligation interest reported", 0)];
-  }
+  if (row.line === "9" || row.line === "S18") return treasuryInterestFacts(t, input);
   if (row.line === "10b") {
     return row.amountCents > 0
       ? [t.fact("nc-children", "NC child deduction", "input.ncQualifyingChildren", row.amountCents)]
@@ -175,7 +145,13 @@ const IN_RENTER_CAP_LABEL: Record<TaxReturnInput["filingStatus"], string> = {
   mfs: "$1,500",
 };
 
-export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summaryFinals: ReadonlyMap<string, string>): LineProvenance[] {
+export function buildPrintedStateLines(
+  input: TaxReturnInput,
+  s: StateRet,
+  summaryFinals: ReadonlyMap<string, string>,
+  federal?: TaxCalculationResult["federal"],
+  federalFinals?: ReadonlyMap<string, string>,
+): LineProvenance[] {
   const code = s.code;
   const form = s.formName ?? `${code} return`;
   const existingSummaryKeys = new Set(summaryFinals.keys());
@@ -191,11 +167,13 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
     let from: string[] = [];
 
     const isInRenterLine = code === "IN" && (lineKey === "Sch 2 1" || lineKey === "Sch C 1");
-    const isWiRenterLine = code === "WI" && lineKey === "16a";
     const isNjWagesLine = code === "NJ" && lineKey === "15" && /\bwages\b/i.test(row.label);
     const isPaRentalLine = code === "PA" && (lineKey === "6" || lineKey === "6-E");
+    const special = resolveSpecialStateLine(t, input, code, lineKey, row, summaryFinals, federal, federalFinals);
     const ncScheduleSRefs = [...printedFinals].filter(([key]) => /^S\d|^S-OTHER$|^PTET-EXCL$/.test(key)).map(([, id]) => id);
-    if (code === "NC" && lineKey === "9" && ncScheduleSRefs.length > 0) {
+    if (special) {
+      from = special.from;
+    } else if (code === "NC" && lineKey === "9" && ncScheduleSRefs.length > 0) {
       from = ncScheduleSRefs;
     } else if (code === "NC" && lineKey === "12a") {
       const dedRefs = ["9", "10b", "11"].map((k) => printedFinals.get(k)).filter((id): id is string => id !== undefined);
@@ -212,18 +190,6 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
           `${IN_RENTER_CAP_LABEL[input.filingStatus]} cap under Ind. Code § 6-3-2-6`,
         ),
       ];
-    } else if (isWiRenterLine) {
-      from = [
-        t.fact(
-          "wi-rent-paid",
-          "Wisconsin principal residence rent paid",
-          "input.wiRentPaidCents",
-          input.wiRentPaidCents ?? 0,
-          input.wiRentHeatIncluded === true
-            ? "heat included (Column 1, 20% rent constituting property tax; Wis. Stat. § 71.07(9))"
-            : "heat not included (Column 2, 25% rent constituting property tax; Wis. Stat. § 71.07(9))",
-        ),
-      ];
     } else if (isNjWagesLine) {
       from = njLine15Facts(t, input, row);
     } else if (isPaRentalLine) {
@@ -238,16 +204,16 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
       from = fallbackRef ? [fallbackRef] : [t.fact("state", "Filing state", "input.state", undefined, code)];
     }
 
-    const citation = isInRenterLine
-      ? `${form} ${lineKey}; Ind. Code § 6-3-2-6`
-      : isWiRenterLine
-        ? `${form} line ${lineKey}; Wis. Stat. § 71.07(9)`
+    const citation =
+      special?.citation ??
+      (isInRenterLine
+        ? `${form} ${lineKey}; Ind. Code § 6-3-2-6`
         : isNjWagesLine
           ? `${form} line ${lineKey}; N.J.S.A. 54A:5-1(a)`
           : isPaRentalLine
             ? `${form} line ${lineKey}; 72 P.S. § 7303(a)(4)`
-            : `${form} line ${lineKey}`;
-    const stepId = t.step("line", `${code}.line.${lineKey}`, citation, row.label, from, row.amountCents);
+            : `${form} line ${lineKey}`);
+    const stepId = t.step("line", `${code}.line.${lineKey}`, citation, special?.statement ?? row.label, from, row.amountCents);
     printedFinals.set(lineKey, stepId);
     out.push(t.build());
   }
