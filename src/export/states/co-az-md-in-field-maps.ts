@@ -2,7 +2,7 @@ import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import type { StateReturnResult } from "../../tax/states/client.js";
+import { positiveNetLongTermGainCents, type StateReturnResult } from "../../tax/states/client.js";
 import { azDeductionDetails } from "./az-pynr-field-maps.js";
 import { md502Checkboxes, mdUsesItemized } from "./state-checkbox-maps.js";
 import {
@@ -203,7 +203,7 @@ export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const F = AZ_140_FIELDS;
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
   const fedAgi = r.federal.agiCents;
-  const ltcg = Math.round(Math.max(0, r.federal.scheduleD?.netLongTermGainLossCents ?? 0) / 4);
+  const ltcg = Math.round((r.federal.scheduleD ? positiveNetLongTermGainCents(r.federal.scheduleD) : 0) / 4);
   const { basicStd, azItemized, charitablePotential, usingItemized } = azDeductionDetails(input, r);
   const joint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
   const seniorCount = (isPrimaryAtLeastAge(input, 65) ? 1 : 0) + (joint && isSpouseAtLeastAge(input, 65) ? 1 : 0);
