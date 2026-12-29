@@ -65,11 +65,18 @@ describe("compact tool discovery", () => {
     const categoryEnum = asRecord(schemaProps.category).enum;
     expect(Array.isArray(categoryEnum)).toBe(true);
     expect(categoryEnum).not.toContain("ui");
-    expect(asRecord(searchTools(headlessRegistered, { category: "ui" })).isError).toBe(true);
+    const headlessBadCat = searchTools(headlessRegistered, { category: "ui" });
+    expect(asRecord(headlessBadCat).isError).toBe(true);
+    const headlessBadCatErr = String(asRecord(JSON.parse(headlessBadCat.content[0]?.text ?? "{}")).error);
+    expect(headlessBadCatErr).toContain("Allowed:");
+    expect(headlessBadCatErr).not.toMatch(/\bui\b/);
     const base = async (): Promise<StdioToolOutcome> => ({ kind: "result", result: { structuredContent: {} } });
     const dispatch = createDiscoveryDispatcher(headlessRegistered, base);
     const outcome = await dispatch("taxharness_tool_search", { category: "ui" });
     expect(outcome.kind === "result" && asRecord(outcome.result).isError).toBe(true);
+    const headlessShort = await dispatch("taxharness_tool_call", { name: "ui_bridge_start", arguments: {} });
+    expect(headlessShort.kind === "result" && asRecord(headlessShort.result).isError).toBe(true);
+    expect(JSON.stringify(headlessShort)).not.toContain("taxharness_ui_bridge_start");
   });
 
   it("browses every tool by area and returns schemas for small or requested result sets", () => {
@@ -88,11 +95,13 @@ describe("compact tool discovery", () => {
     expect(exact[0]?.inputSchema).toEqual(compactedCalculate?.inputSchema);
     expect(exact[0]?.outputSchema).toEqual(compactedCalculate?.outputSchema);
     expect(asRecord(exact[0]?.outputSchema).type).toBe("object");
-    const workspace = matches(searchTools(registered, { category: "workspace" }));
+    const workspaceRes = searchTools(registered, { category: "workspace" });
+    const workspace = matches(workspaceRes);
     expect(workspace.length).toBeGreaterThan(3);
     expect(
       workspace.every((match) => match.area === "workspace" && match.inputSchema === undefined && match.outputSchema === undefined),
     ).toBe(true);
+    expect(structured(workspaceRes).next).toBe("Pass names: [...] or includeSchema: true for input schemas.");
     expect(matches(searchTools(registered, { category: "workspace", includeSchema: true })).every((match) => match.inputSchema)).toBe(true);
     const calcAreaWithoutSchema = matches(searchTools(registered, { category: "calculate" }));
     expect(calcAreaWithoutSchema.length).toBeGreaterThan(3);
@@ -114,7 +123,9 @@ describe("compact tool discovery", () => {
     expect(byNamesNoSchema[0]?.inputSchema).toBeUndefined();
     expect(byNamesNoSchema[0]?.outputSchema).toBeUndefined();
     expect(structured(searchTools(registered, { query: "zzzz qqqq" }))).toMatchObject({ total: 0, matches: [] });
-    expect(asRecord(searchTools(registered, { category: "eval" })).isError).toBe(true);
+    const badCategory = searchTools(registered, { category: "eval" });
+    expect(asRecord(badCategory).isError).toBe(true);
+    expect(String(asRecord(JSON.parse(badCategory.content[0]?.text ?? "{}")).error)).toContain(`Allowed: ${TOOL_CATEGORIES.join(", ")}.`);
   });
 
   it("only ever returns registered tools, at most ten, with a consistent total", () => {
@@ -278,12 +289,18 @@ describe("compact tool discovery", () => {
       { name: "taxharness_tool_call", arguments: {} },
       { name: "taxharness_tool_search" },
       { name: "taxharness_nope" },
+      { name: "taxharness_calculate", arguments: null },
       { name: "taxharness_calculate", arguments: [] },
       { name: "taxharness_calculate", extra: true },
     ]) {
       const outcome = await dispatch("taxharness_tool_call", args);
       expect(outcome.kind === "result" && asRecord(outcome.result).isError).toBe(true);
     }
+    const nullArgs = await dispatch("taxharness_tool_call", { name: "taxharness_calculate", arguments: null });
+    expect(JSON.stringify(nullArgs)).toContain("arguments must be an object.");
+    const shortName = await dispatch("taxharness_tool_call", { name: "calculate", arguments: {} });
+    expect(shortName.kind === "result" && asRecord(shortName.result).isError).toBe(true);
+    expect(JSON.stringify(shortName)).toContain("taxharness_calculate");
     expect(seen).toHaveLength(2);
     expect(await dispatch("taxharness_txf", { input: {} })).toEqual({
       kind: "result",
@@ -298,23 +315,15 @@ describe("compact tool discovery", () => {
 
       const registered = [
         ...resolveStdioTools(false),
-        {
-          name: "taxharness_mock_open_world_read",
-          description: "Read-only open-world mock",
-          inputSchema: { type: "object", properties: {}, additionalProperties: false },
-          annotations: { readOnlyHint: true, openWorldHint: true },
-        },
+        { name: "taxharness_mock_open_world_read", description: "Read-only open-world mock", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true, openWorldHint: true } },
+        { name: "taxharness_mock_omitted_open_world", description: "Read-only omitted openWorldHint mock", inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true } },
       ];
       const seen = [];
       const dispatch = createDiscoveryDispatcher(registered, async (name, args) => {
         seen.push([name, args]);
         return { kind: "result", result: { structuredContent: { ok: name } } };
       });
-      const runCode = async (code) => {
-        const out = await dispatch("taxharness_code_execute", { code });
-        return out.kind === "result" ? out.result : {};
-      };
-
+      const runCode = async (code) => { const out = await dispatch("taxharness_code_execute", { code }); return out.kind === "result" ? out.result : {}; };
       const allowedCalc = await runCode('return await taxharness.call("taxharness_calculate", { input: { taxYear: 2025 } });');
       const blockedTargets = [
         ["taxharness_ingest_files", { paths: ["/tmp/a.pdf"] }],
@@ -323,62 +332,62 @@ describe("compact tool discovery", () => {
         ["taxharness_txf", { input: {}, outputPath: "/tmp/out.txf" }],
         ["taxharness_filing_packet", { input: {}, outputDir: "/tmp/out" }],
         ["taxharness_mock_open_world_read", {}],
+        ["taxharness_mock_omitted_open_world", {}],
+        ["taxharness_check_gaps", { workspace: "demo", priorSummary: {} }],
+        ["taxharness_check_gaps", { workspace: "demo", prior1040Text: "1040" }],
+        ["taxharness_check_gaps", { workspace: "demo", inventory: [] }],
+        ["taxharness_interview", { workspace: "demo", answers: {} }],
+        ["taxharness_interview", { workspace: "demo", inventory: [] }],
+        ["taxharness_interview", { workspace: "demo", expected: [] }],
+        ["taxharness_interview", { workspace: "demo", prior: {} }],
+        ["taxharness_interview", { workspace: "demo", prior1040Text: "1040" }],
+        ["taxharness_reconcile_equity_comp", { workspace: "demo", apply: true }],
+        ["taxharness_reconcile_equity_comp", { workspace: "demo", expectedRevision: 1 }],
+        ["taxharness_fill_wallet_basis", { workspace: "demo", apply: true }],
+        ["taxharness_fill_wallet_basis", { workspace: "demo", expectedRevision: 1 }],
         ["taxharness_tool_call", { name: "taxharness_calculate", arguments: {} }],
         ["taxharness_tool_search", {}],
         ["taxharness_code_execute", { code: "return 1;" }],
       ];
-      const blockedResults = [];
-      for (const [name, args] of blockedTargets) {
-        const res = await runCode(\`try { await taxharness.call(\${JSON.stringify(name)}, \${JSON.stringify(args)}); return { ok: true }; } catch (e) { return { ok: false, message: e.message }; }\`);
-        blockedResults.push({ name, result: res.structuredContent?.result });
-      }
-
-      const fileArgResults = [];
+      const dualReadOnlyAllowed = [];
       for (const [name, args] of [
+        ["taxharness_check_gaps", { workspace: "demo" }],
+        ["taxharness_check_gaps", { input: {}, priorSummary: {} }],
+        ["taxharness_interview", { workspace: "demo" }],
+        ["taxharness_interview", { input: {}, answers: {} }],
+        ["taxharness_reconcile_equity_comp", { workspace: "demo", apply: false }],
+        ["taxharness_fill_wallet_basis", { workspace: "demo", apply: false }],
+        ["taxharness_txf", { input: {} }],
+      ]) {
+        const res = await runCode(\`return await taxharness.call(\${JSON.stringify(name)}, \${JSON.stringify(args)});\`);
+        dualReadOnlyAllowed.push({ name, isError: Boolean(res.isError) });
+      }
+      const runBlocked = async (pairs) => {
+        const out = [];
+        for (const [name, args] of pairs) {
+          const res = await runCode(\`try { await taxharness.call(\${JSON.stringify(name)}, \${JSON.stringify(args)}); return { ok: true }; } catch (e) { return { ok: false, message: e.message }; }\`);
+          out.push({ name, result: res.structuredContent?.result });
+        }
+        return out;
+      };
+      const blockedResults = await runBlocked(blockedTargets);
+      const fileArgResults = await runBlocked([
         ["taxharness_transfer_sheet", { input: {}, outputPath: "/tmp/sheet.txt" }],
         ["taxharness_filing_plan", { input: {}, outputDir: "/tmp/plan" }],
         ["taxharness_calculate", { input: {}, outputPath: "/tmp/calc.json" }],
-      ]) {
-        const res = await runCode(\`try { await taxharness.call(\${JSON.stringify(name)}, \${JSON.stringify(args)}); return { ok: true }; } catch (e) { return { ok: false, message: e.message }; }\`);
-        fileArgResults.push({ name, result: res.structuredContent?.result });
-      }
-
+      ]);
       const seenAfterSandbox = [...seen];
       seen.length = 0;
-
       const allNames = resolveStdioTools(false).map((t) => t.name);
-      const matrixRes = await runCode(\`
-        const names = \${JSON.stringify(allNames)};
-        const out = {};
-        for (const name of names) {
-          try {
-            await taxharness.call(name, {});
-            out[name] = true;
-          } catch {
-            out[name] = false;
-          }
-        }
-        return out;
-      \`);
+      const matrixRes = await runCode(\`const out = {}; for (const name of \${JSON.stringify(allNames)}) { try { await taxharness.call(name, {}); out[name] = true; } catch { out[name] = false; } } return out;\`);
       const matrixDispatched = [...seen.map(([name]) => name)];
       seen.length = 0;
-
       const directAllowed = [];
       for (const name of ["taxharness_ingest_files", "taxharness_ui_bridge_start", "taxharness_hub_manage", "taxharness_txf"]) {
         const out = await dispatch("taxharness_tool_call", { name, arguments: {} });
         directAllowed.push({ name, isError: Boolean(out.kind === "result" && out.result?.isError) });
       }
-
-      process.stdout.write(JSON.stringify({
-        allowedCalc: { isError: Boolean(allowedCalc.isError), result: allowedCalc.structuredContent?.result },
-        blockedResults,
-        fileArgResults,
-        seenAfterSandbox,
-        matrix: matrixRes.structuredContent?.result,
-        matrixDispatched,
-        directAllowed,
-        directSeen: seen.map(([name]) => name),
-      }));
+      process.stdout.write(JSON.stringify({ allowedCalc: { isError: Boolean(allowedCalc.isError), result: allowedCalc.structuredContent?.result }, dualReadOnlyAllowed, blockedResults, fileArgResults, seenAfterSandbox, matrix: matrixRes.structuredContent?.result, matrixDispatched, directAllowed, directSeen: seen.map(([name]) => name) }));
     `;
     const stdout = await new Promise<string>((done, fail) => {
       const child = spawn("bun", ["-e", script], { cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe"] });
@@ -400,10 +409,22 @@ describe("compact tool discovery", () => {
     });
     const report = asRecord(JSON.parse(stdout));
     expect(report.allowedCalc).toEqual({ isError: false, result: { ok: "taxharness_calculate" } });
-    expect(report.seenAfterSandbox).toEqual([["taxharness_calculate", { input: { taxYear: 2025 } }]]);
+    const dualAllowed = Array.isArray(report.dualReadOnlyAllowed) ? report.dualReadOnlyAllowed.map(asRecord) : [];
+    expect(dualAllowed).toHaveLength(7);
+    expect(dualAllowed.every((entry) => entry.isError === false)).toBe(true);
+    expect(report.seenAfterSandbox).toEqual([
+      ["taxharness_calculate", { input: { taxYear: 2025 } }],
+      ["taxharness_check_gaps", { workspace: "demo" }],
+      ["taxharness_check_gaps", { input: {}, priorSummary: {} }],
+      ["taxharness_interview", { workspace: "demo" }],
+      ["taxharness_interview", { input: {}, answers: {} }],
+      ["taxharness_reconcile_equity_comp", { workspace: "demo", apply: false }],
+      ["taxharness_fill_wallet_basis", { workspace: "demo", apply: false }],
+      ["taxharness_txf", { input: {} }],
+    ]);
 
     const blockedResults = Array.isArray(report.blockedResults) ? report.blockedResults.map(asRecord) : [];
-    expect(blockedResults).toHaveLength(9);
+    expect(blockedResults).toHaveLength(22);
     for (const entry of blockedResults) {
       const name = String(entry.name);
       const res = asRecord(entry.result);
@@ -431,14 +452,18 @@ describe("compact tool discovery", () => {
       "taxharness_diff_returns",
       "taxharness_explain_line",
       "taxharness_filing_plan",
+      "taxharness_fill_wallet_basis",
       "taxharness_hub_lineage",
       "taxharness_hub_list",
       "taxharness_inspect_wash_sales",
+      "taxharness_interview",
       "taxharness_receipts",
+      "taxharness_reconcile_equity_comp",
       "taxharness_reconcile_external",
       "taxharness_second_opinion",
       "taxharness_template",
       "taxharness_transfer_sheet",
+      "taxharness_txf",
       "taxharness_validate",
       "taxharness_workpaper_verify",
       "taxharness_workspace_status",

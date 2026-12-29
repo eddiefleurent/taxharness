@@ -292,7 +292,10 @@ describe("Property: deterministic tax-break eligibility discovery", () => {
       jsonrpc: "2.0",
       id: 2,
       method: "tools/call",
-      params: { name: "taxharness_code_execute", arguments: { code: 'return await taxharness.check_gaps({ workspace: "demo" });' } },
+      params: {
+        name: "taxharness_code_execute",
+        arguments: { code: 'return await taxharness.check_gaps({ workspace: "demo", inventory: [] });' },
+      },
     });
     const blockedOut = await new Promise<string>((done, fail) => {
       const child = spawn("bun", [MCP_LOCAL_SERVER], { stdio: ["pipe", "pipe", "pipe"] });

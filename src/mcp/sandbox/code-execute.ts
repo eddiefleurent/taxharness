@@ -73,7 +73,7 @@ const PRELUDE = `(() => {
   globalThis.taxharness = new Proxy(base, {
     get(target, key) {
       if (key in target) return target[key];
-      if (typeof key !== "string") return undefined;
+      if (typeof key !== "string" || key === "then" || key === "catch" || key === "finally") return undefined;
       const name = key.startsWith("taxharness_") ? key : "taxharness_" + key;
       return (args = {}) => target.call(name, args);
     },
