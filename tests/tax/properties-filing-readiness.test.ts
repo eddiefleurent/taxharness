@@ -64,7 +64,7 @@ describe("filing readiness", () => {
       expect(readiness.reasons.map((reason) => reason.code)).toEqual(["W2_OWNER_UNCONFIRMED", "W2_STATE_MISSING"]);
       const pdf = await PDFDocument.load((await generateValidatedFilingPacket(result, { input })).pdf, { parseSpeed: ParseSpeeds.Fastest });
       expect(textOnPage(pdf, 0)).toContain("DRAFT - NOT READY TO FILE");
-      expect(textOnPage(pdf, 0)).toContain("Confirm the owner");
+      expect(textOnPage(pdf, 0)).toContain("w2s[i].owner");
       const resolved = { ...input, w2s: input.w2s!.map((w2) => ({ ...w2, ownerUncertain: false, state: "NC" })) };
       const resolvedReadiness = filingReadiness(resolved, calculateReturn(resolved));
       expect([resolvedReadiness.status, resolvedReadiness.reasons]).toEqual(["ready", []]);

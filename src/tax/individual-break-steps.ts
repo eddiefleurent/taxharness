@@ -38,7 +38,7 @@ export function individualBreakSteps(federal: TaxCalculationResult["federal"], a
         "Report the gross IRA distribution on Form 1040, line 4a, the reduced taxable amount on line 4b, and check box 2 on line 4c (QCD) for 2025+ returns.",
     });
   }
-  if (amounts.studentLoanInterestDeductionCents > 0) {
+  if (amounts.studentLoanInterestDeductionCents > 0 && !attached.has("f1040s1")) {
     steps.push({
       code: "SCHEDULE_1_LINE_21",
       message: "Complete the Student Loan Interest Deduction Worksheet and report the deduction on Schedule 1, line 21.",

@@ -2,7 +2,7 @@ import type { AttachedIrsForm, AttachedIrsForms } from "./attached-irs-forms.js"
 import { form1040LineLabels, sumSafeCents } from "./core/index.js";
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import { hasPositiveW2Box12Code } from "./core/w2-box12-evidence.js";
-import { missingDependentFactsMessage } from "./credit-readiness.js";
+import { areForm1040DependentsPrefilled, missingDependentFactsMessage } from "./credit-readiness.js";
 import { earnedIncomeCreditReviewMessage, needsEarnedIncomeCreditReview } from "./earned-income-credit-review.js";
 import { individualBreakSteps, publicSafetyOfficerSteps } from "./individual-break-steps.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
@@ -227,9 +227,10 @@ export function form1040ManualSteps(
   dependentCount: number,
   federal: TaxCalculationResult["federal"],
   attached: AttachedIrsForms = NO_ATTACHED_FORMS,
+  dependentDetailsPrefilled = false,
 ): FamilyFilingItem[] {
   const steps: FamilyFilingItem[] = [];
-  if (dependentCount > 0) {
+  if (dependentCount > 0 && !dependentDetailsPrefilled) {
     steps.push({
       code: "FORM_1040_DEPENDENT_DETAILS",
       message:
@@ -392,7 +393,7 @@ export function familyFilingReadiness(
     reasons.push({ code: "EARNED_INCOME_CREDIT_REVIEW", message: earnedIncomeCreditReviewMessage(input, result) });
   }
   const dependentCount = input?.federalDependentCredits?.dependents?.length ?? federal.dependentCredits.dependentClasses.length;
-  const manualSteps = form1040ManualSteps(dependentCount, federal, attached);
+  const manualSteps = form1040ManualSteps(dependentCount, federal, attached, areForm1040DependentsPrefilled(dependents));
   if (!attached) manualSteps.push(...publicSafetyOfficerSteps(federal));
   if (federal.dependentCredits.schedule8812) manualSteps.push(SCHEDULE_8812_IDENTITY);
   return { reasons, manualSteps };

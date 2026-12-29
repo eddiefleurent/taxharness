@@ -42,10 +42,27 @@ function suggestionFor(key: string, known: readonly string[]): string | undefine
   if (mapped !== undefined && known.includes(mapped)) return mapped;
   const needle = letters(key);
   if (needle.length < 3) return undefined;
-  return known.find((candidate) => {
+  let bestCandidate: string | undefined;
+  let bestTier = Number.POSITIVE_INFINITY;
+  let bestGap = Number.POSITIVE_INFINITY;
+  for (const candidate of known) {
     const hay = letters(candidate);
-    return hay.includes(needle) || needle.includes(hay);
-  });
+    let tier = Number.POSITIVE_INFINITY;
+    let gap = Number.POSITIVE_INFINITY;
+    if (hay.includes(needle)) {
+      tier = 0;
+      gap = hay.length - needle.length;
+    } else if (needle.includes(hay)) {
+      tier = 1;
+      gap = needle.length - hay.length;
+    }
+    if (tier < bestTier || (tier === bestTier && gap < bestGap)) {
+      bestCandidate = candidate;
+      bestTier = tier;
+      bestGap = gap;
+    }
+  }
+  return bestCandidate;
 }
 
 export function safeKeyLabel(key: string): string {

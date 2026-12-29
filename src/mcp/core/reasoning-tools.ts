@@ -157,7 +157,8 @@ function recordIdForSource(input: TaxReturnInput, source: string): string | unde
 
 function sanitizeFact(fact: LineProvenance["given"][number], sanitize: (message: string) => string, localInput?: TaxReturnInput) {
   const recordId = localInput && recordIdForSource(localInput, fact.source);
-  return { ...fact, ...(fact.summary ? { summary: sanitize(fact.summary) } : {}), ...(recordId !== undefined && { recordId }) };
+  const summary = fact.summary ? { summary: sanitize(fact.summary) } : undefined;
+  return { ...fact, label: sanitize(fact.label), ...summary, ...(recordId !== undefined && { recordId }) };
 }
 
 function sanitizeLine(line: LineProvenance, sanitize: (message: string) => string, localInput?: TaxReturnInput) {

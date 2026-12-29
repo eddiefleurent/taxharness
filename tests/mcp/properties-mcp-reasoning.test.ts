@@ -405,11 +405,19 @@ describe("local reasoning over workspace revisions", () => {
       afterCents: 500_000,
       deltaCents: 500_000,
     });
-    expect(patched.manualSteps.map((step) => step.code)).toContain("SCHEDULE_1A_LINE_13B");
+    expect(patched.manualSteps.map((step) => step.code)).not.toContain("SCHEDULE_1A_LINE_13B");
     const status = ok<{ manualSteps: Array<{ code: string }> }>(
       await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: "obbb" }, { root }),
     );
-    expect(status.manualSteps.map((step) => step.code)).toContain("SCHEDULE_1A_LINE_13B");
+    expect(status.manualSteps.map((step) => step.code)).not.toContain("SCHEDULE_1A_LINE_13B");
+    const autoLoan = ok<{ manualSteps: Array<{ code: string }> }>(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        { workspace: "obbb", operations: [{ op: "set", field: "obbbDeductions", value: { qualifiedAutoLoanInterestCents: 100_000 } }] },
+        { root },
+      ),
+    );
+    expect(autoLoan.manualSteps.map((step) => step.code)).toContain("SCHEDULE_1A_VEHICLE_VIN");
   });
 });
 
