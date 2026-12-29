@@ -8,27 +8,24 @@ import {
 } from "../../export/index.js";
 import { StateCodeSchema } from "../../tax/core/schemas.js";
 import { calculateReturn } from "../../tax/engine.js";
-import { fieldPathFor } from "./input-diagnostics.js";
+import { attachBlockerFieldPaths, mcpReturnWarnings } from "./input-diagnostics.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import { prepare } from "./parse-input.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { isRecord, toolResult } from "./result.js";
-import {
-  EXTRACTION_REVIEW_CODE,
-  extractionReviewsOf,
-  isWarningReviewed,
-  withConfirmable,
-  withPendingExtractionReviews,
-} from "./review-queue.js";
-import { type ComplexityLimits, createDiagnosticSanitizer, type SanitizedDiagnostic, sanitizeDiagnostics } from "./sanitize.js";
+import { EXTRACTION_REVIEW_CODE, pendingExtractionReviews, withConfirmable, withPendingExtractionReviews } from "./review-queue.js";
+import { type ComplexityLimits, createDiagnosticSanitizer, sanitizeDiagnostics, sanitizeIssues } from "./sanitize.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
 const INT = { type: "integer" };
 const REASON_ITEMS = { type: "array" };
+const LEGACY_TXF_CON = "Exports the TXF record types listed above; state returns entered separately";
+const SELF_CONTAINED_TXF_CON =
+  "Exports supported federal TXF records only (W-2, 1099-INT/DIV/R/NEC/MISC/G, SSA-1099, 1098-E, 1099-B/8949, Schedule A/C/E, K-1); state returns entered separately";
 
-const ExternalReturnTotalsSchema = z.object({
+const ExternalReturnTotalsSchema = z.strictObject({
   federal: z
-    .object({
+    .strictObject({
       wagesCents: z.number().int().optional(),
       totalIncomeCents: z.number().int().optional(),
       agiCents: z.number().int().optional(),
@@ -42,7 +39,7 @@ const ExternalReturnTotalsSchema = z.object({
     .optional(),
   states: z
     .array(
-      z.object({
+      z.strictObject({
         code: StateCodeSchema,
         taxableIncomeCents: z.number().int().optional(),
         totalTaxCents: z.number().int().optional(),
@@ -190,21 +187,21 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
   }
 
   if (name === "taxharness_filing_plan") {
-    const agiLimit =
-      isRecord(rawArgs) && typeof rawArgs.irsFreeFileAgiLimitCents === "number" && Number.isFinite(rawArgs.irsFreeFileAgiLimitCents)
-        ? Math.max(0, Math.trunc(rawArgs.irsFreeFileAgiLimitCents))
-        : undefined;
+    let agiLimit: number | undefined;
+    if (isRecord(rawArgs) && rawArgs.irsFreeFileAgiLimitCents !== undefined) {
+      const rawLimit = rawArgs.irsFreeFileAgiLimitCents;
+      if (typeof rawLimit !== "number" || !Number.isSafeInteger(rawLimit) || rawLimit < 0) {
+        return toolResult({ error: "Invalid params: irsFreeFileAgiLimitCents must be a non-negative integer." }, true);
+      }
+      agiLimit = rawLimit;
+    }
     const plan = buildFilingPlan(input, result, agiLimit !== undefined ? { irsFreeFileAgiLimitCents: agiLimit } : undefined);
-    const attachFieldPath = (item: SanitizedDiagnostic) => {
-      const fieldPath = fieldPathFor(item.code);
-      return { ...item, ...(fieldPath ? { fieldPath } : {}) };
-    };
-    const pendingReviews = isRecord(rawArgs) && !isWarningReviewed(input, EXTRACTION_REVIEW_CODE) ? extractionReviewsOf(rawArgs.input) : [];
+    const pendingReviews = pendingExtractionReviews(isRecord(rawArgs) ? rawArgs.input : undefined, input);
     const { filingReadiness, ...reasons } = withPendingExtractionReviews(
       {
         filingReadiness: plan.readinessStatus,
-        blockingReasons: sanitizeDiagnostics(plan.blockingReasons, sanitize).map(attachFieldPath),
-        manualSteps: sanitizeDiagnostics(plan.manualSteps, sanitize).map(attachFieldPath),
+        blockingReasons: attachBlockerFieldPaths(sanitizeDiagnostics(plan.blockingReasons, sanitize)),
+        manualSteps: attachBlockerFieldPaths(sanitizeDiagnostics(plan.manualSteps, sanitize)),
       },
       pendingReviews,
     );
@@ -213,9 +210,11 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
       ...reasons,
       readyToFile: plan.readyToFile && pendingReviews.length === 0,
       readinessStatus: filingReadiness,
-      warnings: withConfirmable(sanitizeDiagnostics(result.warnings, sanitize)),
+      warnings: withConfirmable(sanitizeDiagnostics(mcpReturnWarnings(input, result.warnings), sanitize)),
     };
     if (isRecord(rawArgs) && rawArgs.compact === true) {
+      const compactConsFor = (id: string, cons: readonly string[]) =>
+        id === "txf" ? cons.map((con) => (con === LEGACY_TXF_CON ? SELF_CONTAINED_TXF_CON : con)) : cons;
       return toolResult({
         taxYear: payload.taxYear,
         filingStatus: payload.filingStatus,
@@ -232,7 +231,7 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
           recommended,
           estimatedCostUsd,
           ...(disqualifiers.length ? { disqualifiers } : {}),
-          ...(id === "txf" && cons.length ? { cons } : {}),
+          ...((eligible || id === "txf") && cons.length ? { cons: compactConsFor(id, cons) } : {}),
         })),
         officialChannels: payload.officialChannels.map(({ id, name, status, guidance }) => ({ id, name, status, guidance })),
         statePortals: payload.statePortals,
@@ -255,7 +254,31 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
 
   const parsedExternal = isRecord(rawArgs) ? ExternalReturnTotalsSchema.safeParse(rawArgs.external) : null;
   if (!parsedExternal?.success) {
-    return toolResult({ error: "Invalid params: external must contain valid federal or states totals in integer cents." }, true);
+    return toolResult(
+      {
+        error: "Invalid params: external must contain valid federal or states totals in integer cents.",
+        ...(parsedExternal
+          ? {
+              issues: sanitizeIssues(
+                parsedExternal.error.issues.map((issue) => ({ path: ["external", ...issue.path].join("."), message: issue.message })),
+                labels,
+              ),
+            }
+          : {}),
+      },
+      true,
+    );
+  }
+  let toleranceCents = DEFAULT_EXTERNAL_RECONCILE_TOLERANCE_CENTS;
+  if (isRecord(rawArgs) && rawArgs.toleranceCents !== undefined) {
+    const rawTol = rawArgs.toleranceCents;
+    if (typeof rawTol !== "number" || !Number.isSafeInteger(rawTol) || rawTol < 0 || rawTol > MAX_EXTERNAL_RECONCILE_TOLERANCE_CENTS) {
+      return toolResult(
+        { error: `Invalid params: toleranceCents must be an integer between 0 and ${MAX_EXTERNAL_RECONCILE_TOLERANCE_CENTS}.` },
+        true,
+      );
+    }
+    toleranceCents = rawTol;
   }
   const missing = findMissingExternalCheckpoints(input, result, parsedExternal.data);
   if (missing) {
@@ -272,10 +295,16 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
       true,
     );
   }
-  const toleranceCents =
-    isRecord(rawArgs) && typeof rawArgs.toleranceCents === "number" && Number.isFinite(rawArgs.toleranceCents)
-      ? Math.max(0, Math.trunc(rawArgs.toleranceCents))
-      : DEFAULT_EXTERNAL_RECONCILE_TOLERANCE_CENTS;
   const reconciled = reconcileExternalTotals(input, result, parsedExternal.data, toleranceCents);
-  return toolResult({ ...reconciled, likelyCauses: reconciled.likelyCauses.map((cause) => sanitize(cause)) });
+  const pendingReviews = pendingExtractionReviews(isRecord(rawArgs) ? rawArgs.input : undefined, input);
+  const readyToSubmit = reconciled.readyToSubmit && pendingReviews.length === 0;
+  const likelyCauses = [
+    ...reconciled.likelyCauses.map((cause) => sanitize(cause)),
+    ...(pendingReviews.length > 0
+      ? [
+          `Pending extraction review items (${EXTRACTION_REVIEW_CODE}) must be resolved or confirmed via reviewedWarnings before submitting.`,
+        ]
+      : []),
+  ];
+  return toolResult({ ...reconciled, readyToSubmit, likelyCauses });
 }

@@ -20,6 +20,7 @@ import { COMPACT_TAX_INPUT_PROPERTY } from "../core/tool-schemas.js";
 import { applyFilerToStateDocument } from "../filer/fields.js";
 import type { FilerIdentity } from "../filer/input.js";
 import { writePdfExclusive } from "../io/local-fs.js";
+import { wrapTemplateLoad } from "./template-error.js";
 
 export interface StatePacketFile {
   kind: string;
@@ -111,7 +112,7 @@ export const LOCAL_FILING_PACKET_TOOL: McpToolDefinition = {
       vouchers: { type: "object" },
     },
   },
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 };
 
 export async function writeStatePackets(args: {
@@ -139,9 +140,13 @@ export async function writeStatePackets(args: {
     const loadedTemplates: OfficialStateTemplates = {};
     if (templatesRoot !== null) {
       for (const spec of statePlan.specs) {
-        const bytes = args.repoRoot
-          ? await loadLocalTemplate(args.repoRoot, input.taxYear, spec.key, true)
-          : await readLocalPdfTemplate(join(templatesRoot, "states", `${spec.key}.pdf`));
+        const bytes = await wrapTemplateLoad(
+          () =>
+            args.repoRoot
+              ? loadLocalTemplate(args.repoRoot, input.taxYear, spec.key, true)
+              : readLocalPdfTemplate(join(templatesRoot, "states", `${spec.key}.pdf`)),
+          spec.key,
+        );
         if (bytes) loadedTemplates[spec.key] = bytes;
       }
     }

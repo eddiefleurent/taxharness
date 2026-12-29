@@ -11,6 +11,7 @@ import { isUnpinnedNextYearTemplate, loadLocalTemplate, readLocalPdfTemplate } f
 import type { FilerIdentity } from "../filer/input.js";
 import { writePdfExclusive } from "../io/local-fs.js";
 import type { StatePacketFile } from "./states.js";
+import { LocalTemplateError, wrapTemplateLoad } from "./template-error.js";
 
 interface VoucherPacketOptions {
   includeVouchers: boolean;
@@ -94,9 +95,13 @@ export async function writeVoucherPackets(args: {
   const templates: PaymentVoucherTemplates = {};
   if (templatesRoot !== null) {
     for (const voucher of VOUCHER_FILES) {
-      const bytes = args.repoRoot
-        ? await loadLocalTemplate(args.repoRoot, input.taxYear, voucher.key)
-        : await readLocalPdfTemplate(join(templatesRoot, voucher.template));
+      const bytes = await wrapTemplateLoad(
+        () =>
+          args.repoRoot
+            ? loadLocalTemplate(args.repoRoot, input.taxYear, voucher.key)
+            : readLocalPdfTemplate(join(templatesRoot, voucher.template)),
+        voucher.key,
+      );
       if (bytes) templates[voucher.key] = bytes;
     }
   }
@@ -114,7 +119,9 @@ export async function writeVoucherPackets(args: {
     const missing = packet.warnings.find(
       (warning) => /template not provided; skipped\.$/.test(warning) && !isAwaitingOptionalVoucher(warning, manifestRoot, input.taxYear),
     );
-    if (missing) throw new Error("Export blocked: required IRS PDF template is missing locally. Run make fetch-forms.");
+    if (missing) {
+      throw new LocalTemplateError("Export blocked: required IRS PDF template is missing locally. Run make fetch-forms.");
+    }
   }
   for (const voucher of VOUCHER_FILES) {
     const bytes = packet.forms[voucher.key];

@@ -104,7 +104,7 @@ describe("local filing packet identity fill", () => {
     const { res, outputDir, payload } = await runPacket({ input: SCHEDULES_INPUT, filer: FILER });
     if (res.isError) throw new Error(JSON.stringify(payload));
     expect(payload.identityPrefilled).toBe(true);
-    expect(payload.handFillPiiFields).toEqual([]);
+    expect(payload.handFillPiiFields).toEqual(["Signature(s), date, and occupation(s) (both spouses must sign if MFJ)"]);
     expect(JSON.stringify(payload)).not.toContain("900-12-3456");
     expect(JSON.stringify(payload)).not.toContain("Syntheticson");
 

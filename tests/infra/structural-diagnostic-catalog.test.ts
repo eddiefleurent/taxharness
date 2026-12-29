@@ -74,7 +74,7 @@ describe("structural invariant: shared sanitizer diagnostic catalog", () => {
     expect(runtimeSpecifiers(filingTools)).toContain("./sanitize.js");
     expect(filingTools).toMatch(/\bsanitizeDiagnostics\(\s*plan\.blockingReasons\b/);
     expect(filingTools).toMatch(/\bsanitizeDiagnostics\(\s*plan\.manualSteps\b/);
-    expect(filingTools).toMatch(/\bsanitizeDiagnostics\(\s*result\.warnings\b/);
+    expect(filingTools).toMatch(/\bsanitizeDiagnostics\(\s*mcpReturnWarnings\(\s*input\s*,\s*result\.warnings\s*\)/);
 
     const exportTools = read("src/mcp/core/export-tools.ts");
     expect(exportTools).toMatch(/\bsanitizeDiagnostics\(\s*gate\.readiness\.reasons\b/);

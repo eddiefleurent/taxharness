@@ -211,6 +211,10 @@ const BLOCKER_FIELD_PATHS: ReadonlyMap<string, string> = new Map([
   ["FORM_1099G_STATE_REFUND_REVIEW", "priorYearStateRefundWorksheet"],
   ["FORM_8615_PARENT_INFO_MISSING", "form8615"],
   ["FORM_8615_SIBLING_PREFERENTIAL_REVIEW", "form8615.otherChildrenPreferentialIncome"],
+  ["FORM_2210_UNDERPAYMENT_REVIEW", "form2210"],
+  ["FORM_2210_PENALTY_UNRESOLVED", "form2210"],
+  ["MFS_SPOUSE_ITEMIZING_CHECK", "spouseItemizes"],
+  ["FORM_6251_PRIVATE_ACTIVITY_BOND_REVIEW", "privateActivityBondAmtConfirmed"],
 ]);
 
 export function fieldPathFor(code: string): string | undefined {
@@ -223,17 +227,20 @@ export function fieldPathFor(code: string): string | undefined {
   return undefined;
 }
 
+export function attachBlockerFieldPaths(items: readonly SanitizedDiagnostic[]): BlockingReason[] {
+  return items.map((item) => {
+    const fieldPath = fieldPathFor(item.code);
+    return { ...item, ...(fieldPath ? { fieldPath } : {}) };
+  });
+}
+
 export function readinessReport(
   input: TaxReturnInput,
   result: TaxCalculationResult,
   sanitize: (message: string) => string,
 ): ReadinessReport {
   const { readiness } = evaluateExportReadiness(input, result, { parsedInput: input });
-  const attachFieldPath = (reason: SanitizedDiagnostic): BlockingReason => {
-    const fieldPath = fieldPathFor(reason.code);
-    return { ...reason, ...(fieldPath ? { fieldPath } : {}) };
-  };
-  const blockingReasons = sanitizeDiagnostics(readiness.reasons, sanitize).map(attachFieldPath);
-  const manualSteps = sanitizeDiagnostics(readiness.manualSteps, sanitize).map(attachFieldPath);
+  const blockingReasons = attachBlockerFieldPaths(sanitizeDiagnostics(readiness.reasons, sanitize));
+  const manualSteps = attachBlockerFieldPaths(sanitizeDiagnostics(readiness.manualSteps, sanitize));
   return { filingReadiness: readiness.status, blockingReasons, manualSteps };
 }
