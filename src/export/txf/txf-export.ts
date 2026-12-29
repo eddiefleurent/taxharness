@@ -1,5 +1,5 @@
 import { foldForDetection } from "../../redaction/index.js";
-import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
+import { classify1099RDistributionAccount, taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { isCalendarDate } from "../../tax/core/guards.js";
 import { w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
@@ -205,28 +205,28 @@ function retirementRecords(input: TaxReturnInput): TxfRecord[] {
   const included = includesSpouse ? input.form1099Rs : input.form1099Rs.filter((f) => f.owner !== "spouse");
   return included.flatMap((form, index) => {
     const taxableCents = taxableAmountFor1099R(form);
-    const isSimple = (form.box7DistributionCode ?? "").toUpperCase().startsWith("S");
-    const isIra = form.iraSepSimple || form.isRothConversion || isSimple;
-    const boxes: Array<[number, number]> = isSimple
-      ? [
-          [623, form.box1GrossDistributionCents],
-          [624, taxableCents],
-          [625, form.box4FedWithheldCents],
-          [626, form.stateWithheldCents ?? 0],
-        ]
-      : isIra
+    const account = classify1099RDistributionAccount(form);
+    const boxes: Array<[number, number]> =
+      account === "simple_ira"
         ? [
-            [477, form.box1GrossDistributionCents],
-            [478, taxableCents],
-            [532, form.box4FedWithheldCents],
-            [533, form.stateWithheldCents ?? 0],
+            [623, form.box1GrossDistributionCents],
+            [624, taxableCents],
+            [625, form.box4FedWithheldCents],
+            [626, form.stateWithheldCents ?? 0],
           ]
-        : [
-            [475, form.box1GrossDistributionCents],
-            [476, taxableCents],
-            [529, form.box4FedWithheldCents],
-            [530, form.stateWithheldCents ?? 0],
-          ];
+        : account === "non_ira_plan"
+          ? [
+              [475, form.box1GrossDistributionCents],
+              [476, taxableCents],
+              [529, form.box4FedWithheldCents],
+              [530, form.stateWithheldCents ?? 0],
+            ]
+          : [
+              [477, form.box1GrossDistributionCents],
+              [478, taxableCents],
+              [532, form.box4FedWithheldCents],
+              [533, form.stateWithheldCents ?? 0],
+            ];
     return summaryRecords(boxes, index + 1, "Retirement distribution");
   });
 }

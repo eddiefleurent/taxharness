@@ -92,6 +92,7 @@ export async function exportWorkspaceSnapshot(args: Record<string, unknown>, roo
       ...(sidecar?.prior !== undefined ? { prior: sidecar.prior } : {}),
       ...(sidecar?.priorSummary !== undefined ? { priorSummary: sidecar.priorSummary } : {}),
       ...(ingestWarnings.length > 0 ? { ingestWarnings } : {}),
+      ...(sidecar?.priorYearsByDigest !== undefined ? { priorYearsByDigest: sidecar.priorYearsByDigest } : {}),
       ...(sidecar?.submittedPathDigests !== undefined ? { submittedPathDigests: sidecar.submittedPathDigests } : {}),
       ...(submittedProvenance !== undefined ? { submittedProvenance } : {}),
       ...snapshotArchiveFieldsFromSidecar(sidecar),

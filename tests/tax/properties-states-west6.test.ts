@@ -232,7 +232,7 @@ describe("West six state support", () => {
             const result = calculateReturn(w2Return(year, status, "MT", wages, 0, treasury));
             const lines = result.state.lines;
             const amount = (id: string) => lines.find((line) => line.line === id)?.amountCents ?? 0;
-            const starting = year >= 2024 ? result.federal.taxableIncomeCents + result.federal.qbiDeductionCents : result.federal.agiCents;
+            const starting = year >= 2024 ? result.federal.taxableIncomeCents : result.federal.agiCents;
             expect(amount("1")).toBe(starting);
             expect(amount("2")).toBe(treasury);
             expect(amount("TI")).toBe(Math.max(0, starting - treasury - amount("SD") - amount("EX")));
@@ -339,5 +339,77 @@ describe("West six state support", () => {
     expect(anchor.state.lines.find((line) => line.line === "6")?.amountCents).toBe(4_000_000);
     expect(anchor.state.taxableIncomeCents).toBe(14_425_000);
     expect(anchor.state.totalTaxCents).toBe(186_761);
+  });
+
+  it("W6-16: Montana Form 2 (2024-2026) starts from federal taxable income without a QBI add-back", () => {
+    const mtEdgesCents: Record<2024 | 2025 | 2026, Record<FilingStatus, number>> = {
+      2024: { single: 2_050_000, mfs: 2_050_000, hoh: 3_075_000, mfj: 4_100_000 },
+      2025: { single: 2_110_000, mfs: 2_110_000, hoh: 3_170_000, mfj: 4_220_000 },
+      2026: { single: 4_750_000, mfs: 4_750_000, hoh: 7_125_000, mfj: 9_500_000 },
+    };
+    const mtTopRateMillionths: Record<2024 | 2025 | 2026, number> = { 2024: 59_000, 2025: 59_000, 2026: 56_500 };
+    const halfUpMillionths = (cents: number, rateMillionths: number): number => Math.floor((cents * rateMillionths + 500_000) / 1_000_000);
+    const oracleMtTax = (taxableCents: number, year: 2024 | 2025 | 2026, status: FilingStatus): number => {
+      const edge = mtEdgesCents[year][status];
+      const lower = Math.min(taxableCents, edge);
+      const upper = Math.max(0, taxableCents - edge);
+      return halfUpMillionths(lower, 47_000) + halfUpMillionths(upper, mtTopRateMillionths[year]);
+    };
+    for (const taxYear of [2024, 2025, 2026] as const) {
+      for (const filingStatus of FILING_STATUSES) {
+        runProperty({
+          name: `W6-16 MT no QBI add-back ${taxYear} ${filingStatus}`,
+          runs: 15,
+          baseSeed: (0x6a_1600 + taxYear * 29 + filingStatus.charCodeAt(0)) >>> 0,
+          generate: (rng) => ({ profitCents: rng.cents(40_000, 150_000), treasuryCents: rng.bool() ? rng.cents(0, 10_000) : 0 }),
+          check: ({ profitCents, treasuryCents }) => {
+            const result = calculateReturn({
+              taxYear,
+              filingStatus,
+              state: "MT",
+              roundingMode: "cents",
+              scheduleCNetProfitCents: profitCents,
+              form1099Ints:
+                treasuryCents > 0
+                  ? [{ id: "int", payer: "Treasury", box1InterestCents: 0, box3UsTreasuryInterestCents: treasuryCents }]
+                  : [],
+            });
+            expect(result.federal.qbiDeductionCents).toBeGreaterThan(0);
+            const line1 = result.state.lines.find((line) => line.line === "1");
+            expect(line1?.label).toBe("Federal taxable income");
+            const expectedBase = Math.max(0, result.federal.taxableIncomeCents);
+            const expectedTaxable = Math.max(0, expectedBase - treasuryCents);
+            expect(line1?.amountCents).toBe(expectedBase);
+            expect(result.state.taxableIncomeCents).toBe(expectedTaxable);
+            expect(result.state.totalTaxCents).toBe(oracleMtTax(expectedTaxable, taxYear, filingStatus));
+          },
+        });
+      }
+    }
+    for (const [taxYear, wholeDollarTax, centsTax] of [
+      [2024, 345_100, 345_142],
+      [2025, 339_000, 338_994],
+      [2026, 302_200, 302_170],
+    ] as const) {
+      const whole = calculateReturn({
+        taxYear,
+        filingStatus: "single",
+        state: "MT",
+        roundingMode: "wholeDollar",
+        scheduleCNetProfitCents: 10_000_000,
+      });
+      expect(whole.federal.qbiDeductionCents).toBeGreaterThan(0);
+      expect(whole.state.taxableIncomeCents).toBe(whole.federal.taxableIncomeCents);
+      expect(whole.state.totalTaxCents).toBe(wholeDollarTax);
+      const exact = calculateReturn({
+        taxYear,
+        filingStatus: "single",
+        state: "MT",
+        roundingMode: "cents",
+        scheduleCNetProfitCents: 10_000_000,
+      });
+      expect(exact.state.taxableIncomeCents).toBe(exact.federal.taxableIncomeCents);
+      expect(exact.state.totalTaxCents).toBe(centsTax);
+    }
   });
 });

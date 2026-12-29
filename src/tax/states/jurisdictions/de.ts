@@ -1,5 +1,5 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
-import { taxableAmountFor1099R } from "../../core/form-1099r-helpers.js";
+import { isIraDistribution, taxableAmountFor1099R } from "../../core/form-1099r-helpers.js";
 import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
@@ -67,7 +67,6 @@ function splitOwnerRetirement(
 
 function deTaxableRetirementByOwner(input: TaxReturnInput, federal: StateFederalContext, joint: boolean, math: LineMath) {
   const activeForms = joint ? input.form1099Rs : input.form1099Rs.filter((r) => r.owner !== "spouse");
-  const isIra = (r: TaxReturnInput["form1099Rs"][number]) => r.iraSepSimple || r.isRothConversion || r.box7DistributionCode.startsWith("S");
   const sumRaw = (pred: (r: TaxReturnInput["form1099Rs"][number]) => boolean) =>
     sumSafeCents(activeForms.filter(pred).map((r) => taxableAmountFor1099R(r)));
   const totalRetFed = Math.max(0, federal.taxableIraAndPensionCents ?? 0);
@@ -108,17 +107,19 @@ function deTaxableRetirementByOwner(input: TaxReturnInput, federal: StateFederal
         (r) =>
           (isSpouse ? r.owner === "spouse" : r.owner === "primary") &&
           !r.isRothConversion &&
-          isIra(r) === iraBucket &&
+          isIraDistribution(r) === iraBucket &&
           r.box7DistributionCode !== "1",
       ),
       isSpouse
         ? 0
-        : sumRaw((r) => r.owner === undefined && !r.isRothConversion && isIra(r) === iraBucket && r.box7DistributionCode !== "1"),
+        : sumRaw(
+            (r) => r.owner === undefined && !r.isRothConversion && isIraDistribution(r) === iraBucket && r.box7DistributionCode !== "1",
+          ),
       sumRaw(
         (r) =>
           (isSpouse ? r.owner === "spouse" : r.owner !== "spouse") &&
           !r.isRothConversion &&
-          isIra(r) === iraBucket &&
+          isIraDistribution(r) === iraBucket &&
           r.box7DistributionCode === "1",
       ),
       math,

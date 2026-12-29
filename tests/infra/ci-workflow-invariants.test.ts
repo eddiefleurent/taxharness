@@ -317,6 +317,8 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     expect(checkStep, "verify result-check step missing").not.toBeUndefined();
     expect(checkStep?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
     expect(checkStep?.env?.PR_CHECK).toBe("$" + "{{ needs.pr-check.result }}");
+    expect(checkStep?.env?.PR_MUTATION_NEEDED).toBe("$" + "{{ needs.pr-mutation-oracles.outputs.needed }}");
+    expect(checkStep?.env?.FORMAL_MUTATION_NEEDED).toBe("$" + "{{ needs.formal-mutation-oracles.outputs.needed }}");
     expect(checkStep?.env?.BUILD).toBe("$" + "{{ needs.build.result }}");
     expect(checkStep?.env?.STATIC_CHECKS).toBe("$" + "{{ needs.static-checks.result }}");
     expect(checkStep?.env?.MCP_CONTRACTS).toBe("$" + "{{ needs.mcp-contracts.result }}");
@@ -454,7 +456,7 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(mutationStep?.env?.LAST_PASSED_SHA).toBe("$" + "{{ needs.last-passed.outputs.sha }}");
     expect(mutationStep?.env?.TAXHARNESS_MAIN_JUDGE).toBe("$" + "{{ github.workspace }}");
     expect(mutationStep?.env?.TAXHARNESS_ORACLE_CAPTURE_DIR).toContain("mutation-oracles");
-    expect(ci["formal-mutation"]?.if).toBe("github.event_name != 'pull_request'");
+    expect(ci["formal-mutation"]?.if).toBe("github.event_name != 'pull_request' && needs.formal-mutation-oracles.outputs.needed == 'true'");
     expect(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8").split("TAXHARNESS_MAIN_JUDGE")).toHaveLength(2);
     const mutationRuns = jobRuns(ci, "formal-mutation");
     expect(mutationRuns).toContain("--changed-from");

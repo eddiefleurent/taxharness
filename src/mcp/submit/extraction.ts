@@ -3,6 +3,7 @@ import { FORM_1099_Q_UNCONFIRMED_REVIEW_WARNING, form1099QNeedsReview, sanitizeS
 import { hasRetainedForm1095As } from "../../pipeline/dedupe-form1095a.js";
 import { createNativeRecordSinks } from "../../pipeline/ingest-records.js";
 import { assembleEducationHealth, type NativeEducationHealth } from "../../pipeline/native-pdf/native-education-health.js";
+import { isNativePriorYear1040Candidate } from "../../pipeline/native-pdf/native-prior-return.js";
 import type { NativeSpecialForms } from "../../pipeline/native-pdf/native-special-forms.js";
 import { assemblePostExtractionRecords, createNativeAssemblyMeta } from "../../pipeline/post-extract-assembly.js";
 import { mergeDraftIso } from "../../pipeline/return-merge.js";
@@ -34,15 +35,9 @@ import {
 import { mergeSubmittedLots } from "./capital.js";
 import { checkEngineBoxes, reconcileSubmittedPages } from "./crossfoot.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./definition.js";
-import { appendValidatedNativeRow, processNativeArrays } from "./native.js";
+import { appendValidatedNativeRow, processNativeArrays, resolveSubmittedPriors } from "./native.js";
 import { attributeEngineRow, parseSubmitOwnerHints, reportUncertainOwners } from "./owner.js";
-import {
-  createSubmittedPageRegistry,
-  paginatedStatementError,
-  priorPageUsable,
-  unknownDocumentKeysError,
-  validatePaginatedPage,
-} from "./pages.js";
+import { createSubmittedPageRegistry, paginatedStatementError, unknownDocumentKeysError, validatePaginatedPage } from "./pages.js";
 import { type DocState, engineRecord, type Finding, isNativeRow, isRecord, NATIVE_ONLY_KEYS, rowsForDocument } from "./records.js";
 import type { EngineSpecialForms, SpecialContrib } from "./special.js";
 import {
@@ -191,7 +186,6 @@ export async function dispatchLocalSubmitExtraction(
     }
     const eduBefore = eduPages.length;
     const specialBefore = specialPages.length;
-    const priorsBefore = priors.length;
     if (Object.keys(nativeArrays).length > 0 || isRecord(rawDoc.priorYearForm1040)) {
       processNativeArrays({
         nativeArrays,
@@ -208,12 +202,9 @@ export async function dispatchLocalSubmitExtraction(
         meta: assemblyMeta,
         eduPages,
         specialPages,
-        priors,
         warnings: warningsList,
       });
     }
-    if (!priorPageUsable(rawDoc, state, priors.length > priorsBefore))
-      return localResult({ error: "Prior-year Form 1040 page contains no usable prior-return data.", pageNumber: state.pageNumber }, true);
     const eduPage = eduPages.length > eduBefore ? eduPages[eduPages.length - 1] : undefined;
     const specialPage = specialPages.length > specialBefore ? specialPages[specialPages.length - 1] : undefined;
     const hasPersisted1095A = hasRetainedForm1095As(draft.form8962, draft.form1095As);
@@ -245,10 +236,14 @@ export async function dispatchLocalSubmitExtraction(
       rawDoc,
       state,
       arrays,
-      eduPage !== undefined || specialPage !== undefined || hasSpecialContrib || priors.length > priorsBefore,
+      eduPage !== undefined || specialPage !== undefined || hasSpecialContrib || isNativePriorYear1040Candidate(state.page, taxYear),
       addFinding,
     );
   }
+
+  const yearsByDigest = { ...priorProvenance.priorYearsByDigest };
+  const priorError = resolveSubmittedPriors(pages, docStates, taxYear, priors, yearsByDigest);
+  if (priorError) return localResult(priorError, true);
 
   const allFindings = reconcileSubmittedPages(docStates, newLots, taxYear, warningsList, assemblyMeta.lifecycles);
   const assembled = assemblePostExtractionRecords({
@@ -364,9 +359,10 @@ export async function dispatchLocalSubmitExtraction(
     : [];
   const commitInput = newReviews.length > 0 ? stripReviewedWarning(finalParse.data, EXTRACTION_REVIEW_CODE) : finalParse.data;
   const updateSidecar: SidecarUpdater | undefined =
-    newlyAppliedDigests.length > 0 || priorApplied.priorReturnSummary || newReviews.length > 0
+    newlyAppliedDigests.length > 0 || priors.length > 0 || newReviews.length > 0
       ? (current, nextRevision) => {
-          const withPrior = withPriorSummary(current, priorApplied.priorReturnSummary);
+          const withPrior = { ...withPriorSummary(current, priorApplied.priorReturnSummary) };
+          if (Object.keys(yearsByDigest).length) withPrior.priorYearsByDigest = yearsByDigest;
           return withExtractionReviewEntries(mergeSubmittedPathDigests(withPrior, newlyAppliedDigests), newReviews, nextRevision);
         }
       : undefined;

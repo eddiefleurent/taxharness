@@ -125,9 +125,7 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
   const { line } = math;
   const params = MT_PARAMS[input.taxYear];
   const treasuryCents = federalTreasuryIncomeCents(federal, math);
-  const startingBaseCents = params.federalTaxableIncomeBase
-    ? Math.max(0, sumSafeCents([federal.taxableIncomeBeforeFloorCents ?? federal.taxableIncomeCents, federal.qbiDeductionCents]))
-    : federal.agiCents;
+  const startingBaseCents = params.federalTaxableIncomeBase ? Math.max(0, federal.taxableIncomeCents) : federal.agiCents;
   const saltAddBackCents =
     params.federalTaxableIncomeBase && federal.usedItemizedDeduction === true && input.scheduleA
       ? (() => {
@@ -254,11 +252,7 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
     refundableCreditsCents: mtEitcCents,
     ...(mtWarnings.length > 0 ? { warnings: mtWarnings } : {}),
     lines: [
-      {
-        line: "1",
-        label: params.federalTaxableIncomeBase ? "Federal taxable income (with QBI add-back)" : "Federal AGI",
-        amountCents: startingBaseCents,
-      },
+      { line: "1", label: params.federalTaxableIncomeBase ? "Federal taxable income" : "Federal AGI", amountCents: startingBaseCents },
       { line: "2", label: "U.S. Treasury interest subtraction", amountCents: treasuryCents },
       ...stateLines(refund.rows),
       ...(ptetAddbackCents > 0 ? [{ line: "PTET-ADD", label: "Montana PTET add-back", amountCents: ptetAddbackCents }] : []),
