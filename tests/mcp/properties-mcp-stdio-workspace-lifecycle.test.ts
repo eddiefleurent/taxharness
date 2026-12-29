@@ -293,13 +293,9 @@ describe("unified stdio MCP workspace lifecycle and argument validation", () => 
 
       expect(snapshotTree(wsDir)).toEqual(before);
 
-      const withOutput = await client.call("taxharness_ingest_files", { workspace: "ws", outputPath, paths: [csvPath] });
-      expect(withOutput.outputPath).toBe(outputPath);
-      expect(withOutput.revision).toBeUndefined();
+      const withOutput = await client.error("taxharness_ingest_files", { workspace: "ws", outputPath, paths: [csvPath] });
+      expect(String(withOutput.error)).toContain("not both");
       expect(snapshotTree(wsDir)).toEqual(before);
-      const written = JSON.parse(readFileSync(outputPath, "utf8")) as Record<string, unknown>;
-      expect(written.state).toBe("CA");
-      expect(written.capitalLots as unknown[]).toHaveLength(1);
 
       const directList = handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" }) as {
         result: { tools: Array<{ name: string; inputSchema: { properties?: Record<string, unknown> } }> };

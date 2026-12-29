@@ -4,6 +4,7 @@ import type { NativeRecordSinks } from "../../pipeline/ingest-records.js";
 import type { RecordMergeLineage } from "../../pipeline/types.js";
 import { FilingStatusSchema, StateCodeSchema, TAX_YEARS, type TaxReturnInput, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { collectCallerLabels, createDiagnosticSanitizer } from "../core/sanitize.js";
+import { PERSISTED_SUBMIT_WARNING_CODES } from "../workspace/extraction-review.js";
 import { COUNTED_SUBMIT_KEYS } from "./definition.js";
 import { isPaginatedPage, paginatedTaxYear } from "./pages.js";
 import { type DocState, type Finding, isRecord } from "./records.js";
@@ -46,6 +47,32 @@ export function parseSubmittedDraftBaseline(
   if (filingParsed && !filingParsed.success) return { ok: false, payload: { error: "Invalid filingStatus." } };
   const stateParsed = args.state !== undefined ? StateCodeSchema.safeParse(args.state) : undefined;
   if (stateParsed && !stateParsed.success) return { ok: false, payload: { error: "Invalid state." } };
+  if (args.workspace !== undefined) {
+    if (taxYearArg !== undefined && typeof draftRaw.taxYear === "number" && taxYearArg !== draftRaw.taxYear) {
+      return {
+        ok: false,
+        payload: {
+          error: `taxYear (${taxYearArg}) does not match workspace taxYear (${draftRaw.taxYear}). Use taxharness_workspace_patch to change workspace return metadata.`,
+        },
+      };
+    }
+    if (filingParsed?.success && typeof draftRaw.filingStatus === "string" && filingParsed.data !== draftRaw.filingStatus) {
+      return {
+        ok: false,
+        payload: {
+          error: `filingStatus (${filingParsed.data}) does not match workspace filingStatus (${draftRaw.filingStatus}). Use taxharness_workspace_patch to change workspace return metadata.`,
+        },
+      };
+    }
+    if (stateParsed?.success && typeof draftRaw.state === "string" && stateParsed.data !== draftRaw.state) {
+      return {
+        ok: false,
+        payload: {
+          error: `state (${stateParsed.data}) does not match workspace state (${draftRaw.state}). Use taxharness_workspace_patch to change workspace return metadata.`,
+        },
+      };
+    }
+  }
   const taxYear = taxYearArg ?? (typeof draftRaw.taxYear === "number" ? draftRaw.taxYear : undefined) ?? paginatedTaxYear(pages) ?? 2025;
   const requestedStatus = filingParsed?.success
     ? filingParsed.data
@@ -201,4 +228,41 @@ export function pushIsoMergeWarnings(
   for (const w of iso.warnings) {
     warningsList.push({ code: lifecycle.has(w) ? "statement_lifecycle" : "iso_bargain_element_conflict", message: w.message });
   }
+}
+
+export function persistedSubmitReviewFindings(needsReview: readonly Finding[], warnings: readonly Finding[]) {
+  const persistedWarnings = warnings.filter((warning) => PERSISTED_SUBMIT_WARNING_CODES.has(warning.code));
+  return [...needsReview, ...persistedWarnings].map(({ code, message, pathDigest, pageNumber }) => ({
+    code,
+    message,
+    pathDigest: pathDigest ?? null,
+    ...(pageNumber !== undefined ? { pageNumber } : {}),
+  }));
+}
+
+export function checkDocumentTaxYearMismatch(
+  rawDoc: Record<string, unknown>,
+  arrays: Partial<Record<string, unknown[]>>,
+  state: DocState,
+  taxYear: number,
+  addFinding: (f: Finding) => void,
+): boolean {
+  if (typeof rawDoc.taxYear !== "number" || rawDoc.taxYear === taxYear) return false;
+  if (!isRecord(rawDoc.priorYearForm1040)) {
+    addFinding({
+      code: "tax_year_mismatch",
+      message: `Document tax year (${rawDoc.taxYear}) does not match return tax year (${taxYear}) and was not imported.`,
+      pathDigest: state.pathDigest,
+    });
+    return true;
+  }
+  if (Object.values(arrays).some((rows) => (rows?.length ?? 0) > 0)) {
+    addFinding({
+      code: "tax_year_mismatch",
+      message: `Document tax year (${rawDoc.taxYear}) does not match return tax year (${taxYear}); non-prior records were not imported.`,
+      pathDigest: state.pathDigest,
+    });
+    for (const key of Object.keys(arrays)) delete arrays[key];
+  }
+  return false;
 }

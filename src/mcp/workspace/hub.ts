@@ -356,6 +356,7 @@ export async function dispatchHubTool(
       case "taxharness_hub_list": {
         const bad = checkArgs(args, ["archived"], "taxharness_hub_list");
         if (bad) return bad;
+        if (args.archived !== undefined && typeof args.archived !== "boolean") return fail("archived must be a boolean.");
         return toolResult(withWorkspaceRevisions(root, listHub(root, { includeArchived: args.archived === true })));
       }
       case "taxharness_hub_manage":

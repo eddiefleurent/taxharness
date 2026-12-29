@@ -81,6 +81,29 @@ function mergeBatchDocuments(batch: PersistedBatch): Record<string, unknown>[] {
     });
 }
 
+function boundedFailurePayload(failure: Record<string, unknown>): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    error: typeof failure.error === "string" ? failure.error : "Batch rejected.",
+    ...(typeof failure.pageNumber === "number" ? { pageNumber: failure.pageNumber } : {}),
+    ...(typeof failure.revision === "number" ? { revision: failure.revision } : {}),
+    ...(typeof failure.conflict === "boolean" ? { conflict: failure.conflict } : {}),
+    ...(typeof failure.busy === "boolean" ? { busy: failure.busy } : {}),
+  };
+  let issues = Array.isArray(failure.issues) ? failure.issues.slice(0, 10) : undefined;
+  let needsReview = Array.isArray(failure.needs_review) ? failure.needs_review.slice(0, 10) : undefined;
+  for (;;) {
+    const candidate: Record<string, unknown> = {
+      ...base,
+      ...(issues && issues.length > 0 ? { issues } : {}),
+      ...(needsReview && needsReview.length > 0 ? { needs_review: needsReview } : {}),
+    };
+    if (Buffer.byteLength(JSON.stringify(candidate)) <= RESPONSE_BUDGET) return candidate;
+    if (needsReview && needsReview.length > 0) needsReview = needsReview.slice(0, needsReview.length - 1);
+    else if (issues && issues.length > 0) issues = issues.slice(0, issues.length - 1);
+    else return base;
+  }
+}
+
 export function createStagedSubmit(submitOptions: StagedSubmitOptions = {}) {
   const getRoot = () => submitOptions.root ?? defaultWorkspaceRoot();
   const getNow = () => (submitOptions.now ?? Date.now)();
@@ -211,14 +234,13 @@ export function createStagedSubmit(submitOptions: StagedSubmitOptions = {}) {
               (complete === false && fragmentIndex === undefined)
             )
               return error("Missing, repeated or out-of-order fragmentIndex. Resend the identical append to retry.");
-            const singleton = "record" in doc;
-            const grouped = "records" in doc || "kind" in doc;
+            const hasRecord = "record" in doc;
+            const hasRecords = "records" in doc;
+            const hasFormType = "formType" in doc;
+            const hasKind = "kind" in doc;
+            const wrapper = hasRecord || hasRecords || hasKind;
             const arrays = ALL_ARRAY_KEYS.some((key) => Object.hasOwn(doc, key));
-            if (
-              (singleton && grouped) ||
-              ((singleton || grouped) && (arrays || "priorYearForm1040" in doc)) ||
-              (grouped && "formType" in doc)
-            )
+            if ((hasRecord && hasRecords) || (hasFormType && hasKind) || (wrapper && (arrays || "priorYearForm1040" in doc)))
               return error("Do not mix page record selector shapes.");
             if ((complete === false || previous.length > 0) && Object.keys(doc).some((key) => !MULTIPART_KEYS.has(key)))
               return error("Multipart pages require named record arrays and page metadata, not singleton or kind selectors.");
@@ -304,16 +326,7 @@ export function createStagedSubmit(submitOptions: StagedSubmitOptions = {}) {
           if (content === undefined) return error("Batch rejected.");
           const failure: unknown = JSON.parse(content.text);
           if (!isRecord(failure)) return error("Batch rejected.");
-          return result(
-            {
-              error: typeof failure.error === "string" ? failure.error : "Batch rejected.",
-              ...(typeof failure.pageNumber === "number" ? { pageNumber: failure.pageNumber } : {}),
-              ...(typeof failure.revision === "number" ? { revision: failure.revision } : {}),
-              ...(typeof failure.conflict === "boolean" ? { conflict: failure.conflict } : {}),
-              ...(typeof failure.busy === "boolean" ? { busy: failure.busy } : {}),
-            },
-            true,
-          );
+          return result(boundedFailurePayload(failure), true);
         }
         const structured = response.structuredContent;
         if (structured === undefined) {

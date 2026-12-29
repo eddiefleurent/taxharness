@@ -1,6 +1,3 @@
-import { randomUUID } from "node:crypto";
-import { linkSync, lstatSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
 import { summarizeFilingProgress } from "../../pipeline/filing-progress.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
@@ -20,7 +17,7 @@ import {
   reconcileSidecarConfirmations,
   type WorkspaceConfirmations,
 } from "../../workspace/confirmations.js";
-import { errorCode, isRecord, type StoreResult } from "../../workspace/fs-safe.js";
+import { isRecord, type StoreResult } from "../../workspace/fs-safe.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
 import { sanitizeStoreError, storeErrorFlags } from "../../workspace/lock.js";
 import type { RevisionRecord } from "../../workspace/revisions.js";
@@ -28,7 +25,6 @@ import {
   PriorHintsSchema,
   readWorkspaceSidecar,
   readWorkspaceSidecarUnlocked,
-  SIDECAR_FILE,
   type WorkspaceSidecar,
   withSidecarRollback,
   writeWorkspaceSidecarUnlocked,
@@ -44,6 +40,7 @@ import { loadWorkspaceState, type WorkspaceLoadedState } from "./binding.js";
 import { branchExtractionReviews } from "./extraction-review.js";
 
 export { readWorkspaceSidecar, SIDECAR_FILE, type WorkspaceSidecar, WorkspaceSidecarSchema } from "../../workspace/sidecar-store.js";
+export { repairWorkspaceSidecar } from "./extraction-review.js";
 
 const REPAIR_HINT =
   "Call taxharness_workspace_open with repairSidecar: true to back up malformed metadata as sidecar.json.*.bak and reset it.";
@@ -54,28 +51,6 @@ function inspectWorkspaceSidecar(
   const read = readWorkspaceSidecar(ref);
   if (read.ok) return { ok: true, sidecar: read.value };
   return { ok: false, error: read.error, warning: `${read.error} ${REPAIR_HINT}` };
-}
-
-export function repairWorkspaceSidecar(ref: WorkspaceRef): StoreResult<WorkspaceSidecar> {
-  try {
-    return withWorkspaceLock(ref, () => {
-      const current = readWorkspaceSidecarUnlocked(ref);
-      if (current.ok) return current;
-      const path = join(ref.dir, SIDECAR_FILE);
-      try {
-        const stat = lstatSync(path);
-        if (stat.isSymbolicLink() || !stat.isFile()) {
-          return { ok: false, error: "Refusing to repair workspace sidecar: symlink or non-regular file." };
-        }
-      } catch (err) {
-        if (errorCode(err) !== "ENOENT") return { ok: false, error: sanitizeStoreError(err) };
-      }
-      linkSync(path, `${path}.${randomUUID()}.bak`);
-      return writeWorkspaceSidecarUnlocked(ref, { schemaVersion: 1 });
-    });
-  } catch (err) {
-    return { ok: false, error: sanitizeStoreError(err) };
-  }
 }
 
 export function updateWorkspaceSidecar(

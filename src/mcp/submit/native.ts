@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   FORM_1099_MISC_SE_TAX_REVIEW_WARNING,
   type NativePageExtraction,
@@ -12,7 +13,11 @@ import {
   type NativeEducationHealth,
 } from "../../pipeline/native-pdf/native-education-health.js";
 import { nativePageRecords, nativePriorReturnSummary } from "../../pipeline/native-pdf/native-pdf-records.js";
-import { collectDocumentPriorTaxYears, isNativePriorYear1040Candidate } from "../../pipeline/native-pdf/native-prior-return.js";
+import {
+  collectDocumentPriorTaxYears,
+  isInvalidPriorYear1040TaxYear,
+  isNativePriorYear1040Candidate,
+} from "../../pipeline/native-pdf/native-prior-return.js";
 import type { UncertainOwnerNotice } from "../../pipeline/native-pdf/native-record-map.js";
 import { hasSpecialForms, mapNativeSpecialForms, type NativeSpecialForms } from "../../pipeline/native-pdf/native-special-forms.js";
 import { type NativeAssemblyMeta, registerNativeBatchMeta } from "../../pipeline/post-extract-assembly.js";
@@ -24,6 +29,8 @@ import { reportUncertainOwners, submittedRowPath } from "./owner.js";
 import { priorPageUsable } from "./pages.js";
 import { type DocState, type Finding, isRecord, KIND_KEYS, NATIVE_ROW_SCHEMAS } from "./records.js";
 import { extractValidationDetails } from "./validation-issues.js";
+
+const StrictPriorYearForm1040 = PriorYearForm1040Extract.extend({ taxYear: z.number().int().min(1900).max(2100).optional() }).strict();
 
 export function processNativeArrays(args: {
   nativeArrays: Record<string, unknown[]>;
@@ -78,15 +85,21 @@ export function processNativeArrays(args: {
     ...nativeArrays,
   };
   if (isRecord(rawDoc.priorYearForm1040)) {
-    const prior = PriorYearForm1040Extract.loose().safeParse(rawDoc.priorYearForm1040);
-    if (prior.success) page.priorYearForm1040 = prior.data;
-    else
+    const prior = StrictPriorYearForm1040.safeParse(rawDoc.priorYearForm1040);
+    if (prior.success) {
+      const { taxYear: _nestedTaxYear, ...priorFields } = prior.data;
+      page.priorYearForm1040 = priorFields;
+    } else {
+      const details = extractValidationDetails(prior.error.issues, "priorYearForm1040", "native");
       state.findings.push({
         code: "schema_validation",
-        message: "Prior-year record failed validation and was not imported.",
+        message: details.message,
         path: "priorYearForm1040",
         pathDigest: state.pathDigest,
+        ...(details.fields.length > 0 ? { fields: details.fields } : {}),
+        ...(details.issues.length > 0 ? { issues: details.issues } : {}),
       });
+    }
   }
   const { page: normalized, issues } = normalizePageToCents(page);
   for (const issue of issues) {
@@ -200,6 +213,7 @@ export function resolveSubmittedPriors(
   taxYear: number,
   priors: PriorYearReturnSummary[],
   yearsByDigest: PriorYearsByDigest,
+  appliedPriorPages?: Set<number>,
 ): { error: string; pageNumber?: number; needs_review?: Finding[] } | undefined {
   const groups = new Map<string, { index: number; state: DocState; page: NormalizedPage }[]>();
   for (const [index, state] of docStates.entries()) {
@@ -235,6 +249,17 @@ export function resolveSubmittedPriors(
       if (prior) {
         priors.push(prior);
         acceptedPriorPages.add(index);
+        if (prior.priorTaxYear === taxYear - 1) {
+          appliedPriorPages?.add(index);
+          state.counts.priorYearForm1040 = (state.counts.priorYearForm1040 ?? 0) + 1;
+        }
+      } else if (isInvalidPriorYear1040TaxYear(page, taxYear)) {
+        state.findings.push({
+          code: "prior_year_mismatch",
+          message: `Prior-year Form 1040 tax year (${page.taxYear}) must be earlier than the filing tax year (${taxYear}) and was not applied.`,
+          path: "priorYearForm1040",
+          pathDigest: state.pathDigest,
+        });
       } else if (page.taxYear == null && isNativePriorYear1040Candidate(page, taxYear)) {
         const yearsList = [...priorTaxYears].sort((a, b) => a - b).join(", ");
         state.findings.push({

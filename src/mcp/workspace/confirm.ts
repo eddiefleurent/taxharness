@@ -129,6 +129,9 @@ export function confirmWorkspaceFindings(
   }
   const normalized = normalizeWorkspaceInput(nextInput, evaluated.evaluation.data);
   if (same(loaded.record.input, normalized)) {
+    const currentProgress = effective.sidecar?.filingProgress ?? {};
+    const filingProgressChanged = hasFilingProgress && !same(currentProgress, { ...currentProgress, ...filingProgress });
+    if (filingProgressChanged) return recordFilingProgressOnly(loaded.ref, loaded.head.head, effective.input, filingProgress);
     return toolResult({ error: "Confirmation made no changes to the workspace.", revision: loaded.head.head }, true);
   }
   const editChanges = warningEdited

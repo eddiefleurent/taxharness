@@ -36,14 +36,16 @@ import { mergeSubmittedLots } from "./capital.js";
 import { checkEngineBoxes, reconcileSubmittedPages } from "./crossfoot.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./definition.js";
 import { appendValidatedNativeRow, processNativeArrays, resolveSubmittedPriors } from "./native.js";
-import { attributeEngineRow, parseSubmitOwnerHints, reportUncertainOwners } from "./owner.js";
+import { attributeEngineRow, parseSubmitOwnerHints, reportOwnerConflict, reportUncertainOwners } from "./owner.js";
 import { createSubmittedPageRegistry, paginatedStatementError, unknownDocumentKeysError, validatePaginatedPage } from "./pages.js";
 import { type DocState, engineRecord, type Finding, isNativeRow, isRecord, NATIVE_ONLY_KEYS, rowsForDocument } from "./records.js";
 import type { EngineSpecialForms, SpecialContrib } from "./special.js";
 import {
+  checkDocumentTaxYearMismatch,
   computeDeduplicatedCount,
   maybeAddEmptyReadFinding,
   parseSubmittedDraftBaseline,
+  persistedSubmitReviewFindings,
   pushIsoMergeWarnings,
   sanitizeSubmittedDiagnostics,
   summarizeSubmittedDocs,
@@ -155,6 +157,7 @@ export async function dispatchLocalSubmitExtraction(
       Object.values(arrays).some((rows) => rows?.length),
     );
     if (pageError) return localResult({ error: pageError, pageNumber: state.pageNumber }, true);
+    if (checkDocumentTaxYearMismatch(rawDoc, arrays, state, taxYear, addFinding)) continue;
     const engineMeta = { assembly: assemblyMeta, documentNumber, docId, scheduleCOwner };
     const nativeArrays: Record<string, unknown[]> = {};
     for (const [key, rows] of Object.entries(arrays)) {
@@ -176,9 +179,10 @@ export async function dispatchLocalSubmitExtraction(
         } else {
           checkEngineBoxes(key, rawRow, rowIndex, state, taxYear);
           const form1099QCount = newSinks.form1099Qs.length;
-          const { row, notice } = attributeEngineRow(key, rawRow, rowIndex, ownerHintsResult.ownerHints, filingStatus);
+          const { row, notice, conflict } = attributeEngineRow(key, rawRow, rowIndex, ownerHintsResult.ownerHints, filingStatus);
           const stored = engineRecord(key, row, docIndex, rowIndex, state, newSinks, newLots, undefined, engineMeta, engineSpecial);
           if (stored && notice) reportUncertainOwners(state, [notice], warningsList);
+          if (stored && conflict) reportOwnerConflict(state, conflict, warningsList);
           for (const record of newSinks.form1099Qs.slice(form1099QCount))
             if (form1099QNeedsReview(record)) warningsList.push({ code: "form_1099_q", message: FORM_1099_Q_UNCONFIRMED_REVIEW_WARNING });
         }
@@ -242,7 +246,8 @@ export async function dispatchLocalSubmitExtraction(
   }
 
   const yearsByDigest = { ...priorProvenance.priorYearsByDigest };
-  const priorError = resolveSubmittedPriors(pages, docStates, taxYear, priors, yearsByDigest);
+  const appliedPriorPages = new Set<number>();
+  const priorError = resolveSubmittedPriors(pages, docStates, taxYear, priors, yearsByDigest, appliedPriorPages);
   if (priorError) return localResult(priorError, true);
 
   const allFindings = reconcileSubmittedPages(docStates, newLots, taxYear, warningsList, assemblyMeta.lifecycles);
@@ -306,8 +311,8 @@ export async function dispatchLocalSubmitExtraction(
     docStates,
     keptObjects,
     excluded: assembly.excluded,
-    assemblyAppliedByDoc: assembly.assemblyAppliedByDoc,
-    assemblyAppliedCount: assembly.assemblyAppliedCount,
+    assemblyAppliedByDoc: assembly.assemblyAppliedByDoc.map((applied, index) => applied || appliedPriorPages.has(index)),
+    assemblyAppliedCount: assembly.assemblyAppliedCount + appliedPriorPages.size,
     replayedDocByIndex: assembly.replayedDocByIndex,
     provenanceTrackedDocs: assembly.provenanceTrackedDocs,
     priorLegacyDigests: priorProvenance.legacyPathDigests,
@@ -346,17 +351,7 @@ export async function dispatchLocalSubmitExtraction(
   const nextProvenance = ws.loaded
     ? mergeSubmittedProvenance(carryForwardProvenance(ws.loaded.record.submittedProvenance, finalParse.data), assembly.appliedProvenance)
     : undefined;
-  const newReviews = ws.loaded
-    ? unrecordedExtractionReviews(
-        ws.loaded,
-        needsReview.map(({ code, message, pathDigest, pageNumber }) => ({
-          code,
-          message,
-          pathDigest: pathDigest ?? null,
-          ...(pageNumber !== undefined ? { pageNumber } : {}),
-        })),
-      )
-    : [];
+  const newReviews = ws.loaded ? unrecordedExtractionReviews(ws.loaded, persistedSubmitReviewFindings(needsReview, warnings)) : [];
   const commitInput = newReviews.length > 0 ? stripReviewedWarning(finalParse.data, EXTRACTION_REVIEW_CODE) : finalParse.data;
   const updateSidecar: SidecarUpdater | undefined =
     newlyAppliedDigests.length > 0 || priors.length > 0 || newReviews.length > 0

@@ -65,6 +65,9 @@ export async function dispatchLocalIngestFiles(
   if (dryRun && rawArgs.outputPath !== undefined) {
     return localResult({ error: "dryRun cannot be combined with outputPath." }, true);
   }
+  if (rawArgs.workspace !== undefined && rawArgs.outputPath !== undefined) {
+    return localResult({ error: "Provide either workspace or outputPath, not both." }, true);
+  }
   if (dryRun && rawArgs.pdfPages !== undefined) {
     return localResult({ error: "dryRun cannot be combined with pdfPages." }, true);
   }
@@ -104,6 +107,32 @@ export async function dispatchLocalIngestFiles(
   const state = rawArgs.state !== undefined ? StateCodeSchema.safeParse(rawArgs.state) : undefined;
   if (state && !state.success) return localResult({ error: "Invalid state." }, true);
   const baseTaxYear = TAX_YEARS.find((year) => year === base.taxYear);
+  if (ws.loaded) {
+    if (taxYearArg !== undefined && baseTaxYear !== undefined && taxYearArg !== baseTaxYear) {
+      return localResult(
+        {
+          error: `taxYear (${taxYearArg}) does not match workspace taxYear (${baseTaxYear}). Use taxharness_workspace_patch to change workspace return metadata.`,
+        },
+        true,
+      );
+    }
+    if (filingStatus?.success && typeof base.filingStatus === "string" && filingStatus.data !== base.filingStatus) {
+      return localResult(
+        {
+          error: `filingStatus (${filingStatus.data}) does not match workspace filingStatus (${base.filingStatus}). Use taxharness_workspace_patch to change workspace return metadata.`,
+        },
+        true,
+      );
+    }
+    if (state?.success && typeof base.state === "string" && state.data !== base.state) {
+      return localResult(
+        {
+          error: `state (${state.data}) does not match workspace state (${base.state}). Use taxharness_workspace_patch to change workspace return metadata.`,
+        },
+        true,
+      );
+    }
+  }
   const taxYear = taxYearArg ?? baseTaxYear ?? 2025;
 
   const loaded = readIngestDocuments(discovery.paths, limits, txfReferenceProfile);
