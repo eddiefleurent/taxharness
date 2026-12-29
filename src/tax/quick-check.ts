@@ -1,3 +1,4 @@
+import { form8949AdjustmentCents } from "./core/capital-adjustments.js";
 import { mulRateHalfUp, rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "./core/money.js";
 import { type ReturnTaxParams, taxParamsFor } from "./core/params.js";
 import type { StateCode, TaxReturnInputDraft } from "./core/schemas.js";
@@ -192,7 +193,9 @@ function buildClues(
 
   const zeroBasisLots = capitalLots.filter(
     (lot) =>
-      lot.proceedsCents > 0 && lot.costBasisCents === 0 && (lot.adjustmentCents ?? 0) === 0 && (lot.esppOrdinaryIncomeCents ?? 0) === 0,
+      lot.proceedsCents > 0 &&
+      lot.costBasisCents === 0 &&
+      form8949AdjustmentCents({ ...lot, covered: lot.covered ?? true, washSaleDisallowedCents: lot.washSaleDisallowedCents ?? 0 }) === 0,
   );
   if (zeroBasisLots.length > 0) {
     const ordRate = rateToRational(findMarginalOrdinaryRate(result, params));

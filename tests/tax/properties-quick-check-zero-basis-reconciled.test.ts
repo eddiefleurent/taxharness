@@ -6,6 +6,7 @@ import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { analyzeReturnGaps } from "../../src/tax/quick-check.js";
 
 const cents = fc.integer({ min: 1, max: 5_000_000 });
+const wholeDollarCents = fc.integer({ min: 1, max: 50_000 }).map((dollars) => dollars * 100);
 const OVERLAP = "STUDENT_LOAN_INTEREST_OVERLAP_REVIEW";
 
 function draft(overrides: Partial<TaxReturnInputDraft>, wagesCents = 6_000_000): TaxReturnInputDraft {
@@ -35,27 +36,72 @@ function draft(overrides: Partial<TaxReturnInputDraft>, wagesCents = 6_000_000):
 const analyze = (input: TaxReturnInputDraft) => analyzeReturnGaps(input, calculateReturn(input));
 
 describe("quick check and overlap readiness", () => {
-  it("flags a $0-basis lot only while no basis has been supplied for it", async () => {
+  it("flags a $0-basis lot only while computed federal gain still equals full proceeds", async () => {
     const basis = fc.record({
-      esppOrdinaryIncomeCents: fc.option(fc.oneof(fc.constant(0), cents), { nil: undefined }),
+      esppOrdinaryIncomeCents: fc.option(fc.oneof(fc.constant(0), wholeDollarCents), { nil: undefined }),
       adjustmentCents: fc.option(
         fc.oneof(
           fc.constant(0),
-          cents.map((value) => -value),
+          wholeDollarCents.map((value) => -value),
         ),
         { nil: undefined },
       ),
-      costBasisCents: fc.oneof(fc.constant(0), cents),
+      costBasisCents: fc.oneof(fc.constant(0), wholeDollarCents),
     });
     await fc.assert(
-      fc.asyncProperty(basis, cents, async (fields, proceedsCents) => {
+      fc.asyncProperty(basis, wholeDollarCents, async (fields, proceedsCents) => {
         const input = draft({
           capitalLots: [{ id: "lot", source: "1099-b", broker: "Broker", description: "RSU", term: "short", proceedsCents, ...fields }],
         });
-        const supplied = [fields.esppOrdinaryIncomeCents, fields.adjustmentCents, fields.costBasisCents].some((value) => Boolean(value));
-        expect(analyze(input).clues.some((clue) => clue.id === "zero_basis_lots")).toBe(!supplied);
+        const result = calculateReturn(input);
+        const gainEqualsFullProceeds = result.federal.scheduleD.netShortTermGainLossCents === proceedsCents;
+        expect(analyzeReturnGaps(input, result).clues.some((clue) => clue.id === "zero_basis_lots")).toBe(gainEqualsFullProceeds);
       }),
       { numRuns: 60 },
+    );
+  });
+
+  it("clears zero_basis_lots for Code B esppOrdinaryIncomeCents and keeps it when adjustmentCents: 0 ignores it", async () => {
+    await fc.assert(
+      fc.asyncProperty(wholeDollarCents, wholeDollarCents, async (proceedsCents, esppOrdinaryIncomeCents) => {
+        const applied = draft({
+          capitalLots: [
+            {
+              id: "lot-applied",
+              source: "1099-b",
+              broker: "Broker",
+              description: "ESPP",
+              term: "short",
+              proceedsCents,
+              costBasisCents: 0,
+              esppOrdinaryIncomeCents,
+            },
+          ],
+        });
+        const appliedResult = calculateReturn(applied);
+        expect(appliedResult.federal.scheduleD.netShortTermGainLossCents).toBeLessThan(proceedsCents);
+        expect(analyzeReturnGaps(applied, appliedResult).clues.some((clue) => clue.id === "zero_basis_lots")).toBe(false);
+
+        const ignored = draft({
+          capitalLots: [
+            {
+              id: "lot-ignored",
+              source: "1099-b",
+              broker: "Broker",
+              description: "ESPP",
+              term: "short",
+              proceedsCents,
+              costBasisCents: 0,
+              adjustmentCents: 0,
+              esppOrdinaryIncomeCents,
+            },
+          ],
+        });
+        const ignoredResult = calculateReturn(ignored);
+        expect(ignoredResult.federal.scheduleD.netShortTermGainLossCents).toBe(proceedsCents);
+        expect(analyzeReturnGaps(ignored, ignoredResult).clues.some((clue) => clue.id === "zero_basis_lots")).toBe(true);
+      }),
+      { numRuns: 40 },
     );
   });
 
