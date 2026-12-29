@@ -236,11 +236,11 @@ describe("Property tax, age, and Social Security rules", () => {
 
   it("enforces WI School Property Tax Credit 12% up to $2,500 ($1,250 MFS) cap", () => {
     const single = calculateReturn(w2Input("WI", 2025, "single", 6_000_000, { scheduleA: { realEstateTaxesCents: 500_000 } }));
-    expect(lineCents(single.state.lines, "12")).toBe(30_000);
+    expect(lineCents(single.state.lines, "16b")).toBe(30_000);
     expect(single.state.warnings.some((w) => w.code === "WI_PROP_TAX_PRINCIPAL_RESIDENCE_CHECK")).toBe(true);
 
     const mfs = calculateReturn(w2Input("WI", 2025, "mfs", 6_000_000, { scheduleA: { realEstateTaxesCents: 500_000 } }));
-    expect(lineCents(mfs.state.lines, "12")).toBe(15_000);
+    expect(lineCents(mfs.state.lines, "16b")).toBe(15_000);
 
     const partYear = calculateReturn(
       w2Input("WI", 2025, "single", 6_000_000, {

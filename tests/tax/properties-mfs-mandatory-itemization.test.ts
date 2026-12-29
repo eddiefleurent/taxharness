@@ -179,9 +179,9 @@ describe("cross-state MFS mandatory itemization across 2022-2026", () => {
       const unforcedZero = calculateReturn(interestIncomeDraft("WI", taxYear, { spouseItemizes: false }));
       const forcedSmall = calculateReturn(interestIncomeDraft("WI", taxYear, { spouseItemizes: true, scheduleA: smallScheduleA }));
       const unforcedSmall = calculateReturn(interestIncomeDraft("WI", taxYear, { spouseItemizes: false, scheduleA: smallScheduleA }));
-      expect(stateLineCents(forcedZero, "5")).toBe(stateLineCents(unforcedZero, "5"));
-      expect(stateLineCents(forcedZero, "5")).toBeGreaterThan(0);
-      expect(stateLineCents(forcedSmall, "5")).toBe(stateLineCents(unforcedZero, "5"));
+      expect(stateLineCents(forcedZero, "8")).toBe(stateLineCents(unforcedZero, "8"));
+      expect(stateLineCents(forcedZero, "8")).toBeGreaterThan(0);
+      expect(stateLineCents(forcedSmall, "8")).toBe(stateLineCents(unforcedZero, "8"));
       expect(forcedSmall.state.lines.find((row) => row.line === "13")?.amountCents ?? 0).toBe(
         unforcedSmall.state.lines.find((row) => row.line === "13")?.amountCents ?? 0,
       );

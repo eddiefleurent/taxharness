@@ -1,4 +1,4 @@
-import { isPrimaryAtLeastAge, isSpouseAtLeastAge, mulRateHalfUp } from "../../tax/core/index.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge, mulRateHalfUp, sumSafeCents } from "../../tax/core/index.js";
 import type { FilingStatus, StateCode, StateResidency, TaxReturnInput, TaxYear } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
@@ -37,8 +37,8 @@ const CA_RENTER_SINGLE_AGI_LIMIT: Record<TaxYear, number> = {
 };
 const CA_RENTER_CREDIT: Record<FilingStatus, number> = { single: d(60), mfs: d(60), mfj: d(120), hoh: d(120) };
 const CA_RENTER_MULTIPLIER: Record<FilingStatus, number> = { single: 1, mfs: 1, mfj: 2, hoh: 2 };
-const WI_PROP_TAX_CAP: Record<FilingStatus, number> = { single: d(2_500), mfj: d(2_500), hoh: d(2_500), mfs: d(1_250) };
-const WI_MARRIED_HOH_CAP: Record<FilingStatus, number> = { single: d(2_500), mfj: d(2_500), hoh: d(1_250), mfs: d(1_250) };
+const WI_SCHOOL_CREDIT_CAP: Record<FilingStatus, number> = { single: d(300), mfj: d(300), hoh: d(300), mfs: d(150) };
+const WI_MARRIED_HOH_CREDIT_CAP: Record<FilingStatus, number> = { single: d(300), mfj: d(300), hoh: d(150), mfs: d(150) };
 const IN_RENTER_CAP: Record<FilingStatus, number> = { single: d(3_000), hoh: d(3_000), mfj: d(3_000), mfs: d(1_500) };
 const IN_RATE_MILLIONTHS: Record<TaxYear, number> = { 2022: 32_300, 2023: 31_500, 2024: 30_500, 2025: 30_000, 2026: 29_500 };
 const IL_PHASEOUT_CENTS: Record<FilingStatus, number> = { single: d(250_000), mfs: d(250_000), hoh: d(250_000), mfj: d(500_000) };
@@ -144,16 +144,37 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
     );
   }
 
-  if (resident("WI") && !realEstatePaid) {
-    const propCap = input.wiMarriedHeadOfHousehold === true ? WI_MARRIED_HOH_CAP[input.filingStatus] : WI_PROP_TAX_CAP[input.filingStatus];
-    push(
-      "wi_school_property_tax_credit",
-      "Wisconsin School Property Tax Credit",
-      "WI",
-      "Did you pay property taxes on your principal residence in Wisconsin during the tax year?",
-      "scheduleA.realEstateTaxesCents",
-      mulRateHalfUp(propCap, 12, 100),
-    );
+  if (resident("WI")) {
+    const wiMaxCredit =
+      input.wiMarriedHeadOfHousehold === true ? WI_MARRIED_HOH_CREDIT_CAP[input.filingStatus] : WI_SCHOOL_CREDIT_CAP[input.filingStatus];
+    const wiReturn = calculatedState(result, "WI");
+    const wiSchoolClaimed = sumSafeCents([
+      wiReturn?.lines.find((line) => line.line === "16a")?.amountCents ?? 0,
+      wiReturn?.lines.find((line) => line.line === "16b")?.amountCents ?? 0,
+    ]);
+    const wiSchoolRemaining = Math.max(0, sumSafeCents([wiMaxCredit, -wiSchoolClaimed]));
+    if (wiSchoolRemaining > 0) {
+      if (!realEstatePaid) {
+        push(
+          "wi_school_property_tax_credit",
+          "Wisconsin School Property Tax Credit",
+          "WI",
+          "Did you pay property taxes on your principal residence in Wisconsin during the tax year?",
+          "scheduleA.realEstateTaxesCents",
+          wiSchoolRemaining,
+        );
+      }
+      if ((input.wiRentPaidCents ?? 0) <= 0) {
+        push(
+          "wi_renters_school_property_tax_credit",
+          "Wisconsin Renter's School Property Tax Credit",
+          "WI",
+          "Did you pay rent on your principal residence in Wisconsin during the tax year (and was heat included in rent)?",
+          "wiRentPaidCents",
+          wiSchoolRemaining,
+        );
+      }
+    }
   }
 
   if (resident("IN") && (input.inRentPaidCents ?? 0) <= 0) {
@@ -165,6 +186,32 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
       "inRentPaidCents",
       mulRateHalfUp(IN_RENTER_CAP[input.filingStatus], IN_RATE_MILLIONTHS[input.taxYear], 1_000_000),
     );
+  }
+
+  if (residencies.has("IL")) {
+    const ilEdCap = input.taxYear === 2022 ? d(250) : d(500);
+    const ilEdCapLabel = input.taxYear === 2022 ? "$250" : "$500";
+    const primaryIlEd = input.ilCredits?.primaryEducatorCents ?? 0;
+    const spouseIlEd = joint ? (input.ilCredits?.spouseEducatorCents ?? 0) : 0;
+    const primaryFedEd = input.educatorExpenses?.primaryExpensesCents ?? 0;
+    const spouseFedEd = joint ? (input.educatorExpenses?.spouseExpensesCents ?? 0) : 0;
+    const hasFedEd = primaryFedEd > 0 || spouseFedEd > 0;
+    const primaryNeeded = primaryIlEd <= 0 && (hasFedEd ? primaryFedEd > 0 : result.federal.wagesCents > 0);
+    const spouseNeeded = joint && spouseIlEd <= 0 && (hasFedEd ? spouseFedEd > 0 : result.federal.wagesCents > 0);
+    if (primaryNeeded || spouseNeeded) {
+      const onlySpouse = !primaryNeeded && spouseNeeded;
+      const slots = (primaryNeeded ? 1 : 0) + (spouseNeeded ? 1 : 0);
+      push(
+        "il_educator_expense_credit",
+        "Illinois Schedule 1299-C Educator Expense Credit",
+        "IL",
+        hasFedEd
+          ? `You reported federal educator expenses; did you pay qualified Illinois K-12 instructional materials and supplies expenses (up to ${ilEdCapLabel} credit per eligible educator)?`
+          : `Are you (or your spouse, if joint) an eligible Illinois K-12 educator with qualified classroom instructional materials and supplies expenses (up to ${ilEdCapLabel} credit per eligible educator)?`,
+        onlySpouse ? "ilCredits.spouseEducatorCents" : "ilCredits.primaryEducatorCents",
+        ilEdCap * slots,
+      );
+    }
   }
 
   if (resident("IL") && agiCents <= IL_PHASEOUT_CENTS[nonJointStatus]) {

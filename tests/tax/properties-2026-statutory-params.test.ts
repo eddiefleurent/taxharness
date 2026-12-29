@@ -103,7 +103,7 @@ describe("2026 state rate and deduction schedules", () => {
     ["mfj", 2_584_000],
   ] as const)("Wisconsin applies the maximum 2026 deduction for %s at $12,000 of income", (status, deduction) => {
     const state = calculateReturn(stateWageReturn("WI", 2026, status, 1_200_000)).state;
-    expect(state.lines.find((line) => line.line === "5")?.amountCents).toBe(deduction);
+    expect(state.lines.find((line) => line.line === "8")?.amountCents).toBe(deduction);
   });
 
   it.each([

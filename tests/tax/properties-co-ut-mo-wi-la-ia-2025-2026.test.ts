@@ -412,7 +412,7 @@ describe("Wisconsin 2025-2026 statutory audit", () => {
       roundingMode: "cents",
       w2s: [w2("primary", d(60_000), "WI")],
     });
-    expect(lineAt(r.state.lines, "5")).toBe(d(8_676));
+    expect(lineAt(r.state.lines, "8")).toBe(d(8_676));
     expect(r.state.taxableIncomeCents).toBe(d(50_624));
     expect(r.state.totalTaxCents).toBe(d(2_098));
   });
@@ -425,7 +425,7 @@ describe("Wisconsin 2025-2026 statutory audit", () => {
       roundingMode: "cents",
       w2s: [w2("primary", d(60_000), "WI")],
     });
-    expect(lineAt(r.state.lines, "5")).toBe(d(9_144));
+    expect(lineAt(r.state.lines, "8")).toBe(d(9_144));
     expect(r.state.taxableIncomeCents).toBe(d(50_156));
     expect(r.state.totalTaxCents).toBe(d(2_071));
   });
@@ -442,8 +442,8 @@ describe("Wisconsin 2025-2026 statutory audit", () => {
       form1099Rs: [pension("primary", d(60_000))],
     });
     expect(lineAt(r.state.lines, "4d")).toBe(d(48_000));
-    expect(lineAt(r.state.lines, "5")).toBe(d(24_311));
-    expect(lineAt(r.state.lines, "6")).toBe(d(1_900));
+    expect(lineAt(r.state.lines, "8")).toBe(d(24_311));
+    expect(lineAt(r.state.lines, "10c")).toBe(d(1_900));
     expect(r.state.taxableIncomeCents).toBe(d(5_789));
     expect(r.state.totalTaxCents).toBe(d(201));
   });
@@ -472,7 +472,7 @@ describe("Wisconsin 2025-2026 statutory audit", () => {
       roundingMode: "cents",
       w2s: [w2("primary", d(50_000), "WI")],
     });
-    expect(lineAt(qss.state.lines, "5")).toBe(d(10_608));
+    expect(lineAt(qss.state.lines, "8")).toBe(d(10_608));
     expect(qss.state.taxableIncomeCents).toBe(d(38_692));
     expect(qss.state.totalTaxCents).toBe(d(1_568));
     const hoh = calculateReturn({

@@ -306,8 +306,8 @@ function sweep(row: StateCase, schedules: readonly Schedule[], mix: IncomeMix, i
     if (row.state === "WI") {
       const amount = (line: string) => current.lines.find((entry) => entry.line === line)?.amountCents ?? 0;
       const wisconsinIncome = Math.max(0, amount("1") - amount("4") - amount("4b"));
-      assert.equal(amount("5"), wiPublishedDeductionCents(row.taxYear, row.filingStatus, wisconsinIncome), `WI deduction table ${trace}/${income}`);
-      assert.equal(amount("TAX"), wiPublishedTaxCents(row.taxYear, row.filingStatus, current.taxableIncomeCents), `WI tax table ${trace}/${income}`);
+      assert.equal(amount("8"), wiPublishedDeductionCents(row.taxYear, row.filingStatus, wisconsinIncome), `WI deduction table ${trace}/${income}`);
+      assert.equal(amount("12"), wiPublishedTaxCents(row.taxYear, row.filingStatus, current.taxableIncomeCents), `WI tax table ${trace}/${income}`);
     }
     const cliff = cliffAt(cliffs, income + 1, current, next, row.taxYear, row.filingStatus);
     if (cliff) {

@@ -151,8 +151,11 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
     ["4", "stateTax"],
   ]),
   state("WI", "wi_form1", WI_FORM1_FIELDS, [
-    ["7", "taxableIncome"],
-    ["8", "tax"],
+    ["1", "fedAgi"],
+    ["11", "taxableIncome"],
+    ["12", "tax"],
+    ["22", "netTax"],
+    ["27", "totalTax"],
   ]),
   state(
     "MN",

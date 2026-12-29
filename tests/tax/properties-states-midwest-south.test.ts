@@ -259,8 +259,8 @@ describe("Midwest and South statutory schedules", () => {
           const maxDed = d(maxByYear[year][FILING_STATUSES.indexOf(status)]!);
           const low = calculateReturn(wageReturn("WI", year, status, lowIncome));
           const high = calculateReturn(wageReturn("WI", year, status, lowIncome + delta));
-          const lowDed = stateLine(low, "5");
-          const highDed = stateLine(high, "5");
+          const lowDed = stateLine(low, "8");
+          const highDed = stateLine(high, "8");
           expect(lowDed).toBeGreaterThanOrEqual(0);
           expect(lowDed).toBeLessThanOrEqual(maxDed);
           expect(highDed).toBeLessThanOrEqual(lowDed);
@@ -269,14 +269,14 @@ describe("Midwest and South statutory schedules", () => {
           expect(low.state.totalTaxCents).toBeLessThanOrEqual(Math.ceil(low.state.taxableIncomeCents * 0.0765) + 450);
           if (status === "hoh") {
             const singleSame = calculateReturn(wageReturn("WI", year, "single", lowIncome));
-            expect(lowDed).toBeGreaterThanOrEqual(stateLine(singleSame, "5"));
+            expect(lowDed).toBeGreaterThanOrEqual(stateLine(singleSame, "8"));
           }
         },
       });
     }
     expect(calculateReturn(wageReturn("WI", 2025, "single", d(50_000))).state.totalTaxCents).toBe(d(1_604));
-    expect(stateLine(calculateReturn(wageReturn("WI", 2025, "single", d(10_000))), "5")).toBe(d(13_560));
-    expect(stateLine(calculateReturn(wageReturn("WI", 2025, "single", d(200_000))), "5")).toBe(0);
+    expect(stateLine(calculateReturn(wageReturn("WI", 2025, "single", d(10_000))), "8")).toBe(d(13_560));
+    expect(stateLine(calculateReturn(wageReturn("WI", 2025, "single", d(200_000))), "8")).toBe(0);
   });
 
   it("MS-11: Missouri uses one indexed tax chart and flags combined spouse estimates", () => {

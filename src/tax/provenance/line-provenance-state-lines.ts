@@ -191,6 +191,7 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
     let from: string[] = [];
 
     const isInRenterLine = code === "IN" && (lineKey === "Sch 2 1" || lineKey === "Sch C 1");
+    const isWiRenterLine = code === "WI" && lineKey === "16a";
     const isNjWagesLine = code === "NJ" && lineKey === "15" && /\bwages\b/i.test(row.label);
     const isPaRentalLine = code === "PA" && (lineKey === "6" || lineKey === "6-E");
     const ncScheduleSRefs = [...printedFinals].filter(([key]) => /^S\d|^S-OTHER$|^PTET-EXCL$/.test(key)).map(([, id]) => id);
@@ -211,6 +212,18 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
           `${IN_RENTER_CAP_LABEL[input.filingStatus]} cap under Ind. Code § 6-3-2-6`,
         ),
       ];
+    } else if (isWiRenterLine) {
+      from = [
+        t.fact(
+          "wi-rent-paid",
+          "Wisconsin principal residence rent paid",
+          "input.wiRentPaidCents",
+          input.wiRentPaidCents ?? 0,
+          input.wiRentHeatIncluded === true
+            ? "heat included (Column 1, 20% rent constituting property tax; Wis. Stat. § 71.07(9))"
+            : "heat not included (Column 2, 25% rent constituting property tax; Wis. Stat. § 71.07(9))",
+        ),
+      ];
     } else if (isNjWagesLine) {
       from = njLine15Facts(t, input, row);
     } else if (isPaRentalLine) {
@@ -227,11 +240,13 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
 
     const citation = isInRenterLine
       ? `${form} ${lineKey}; Ind. Code § 6-3-2-6`
-      : isNjWagesLine
-        ? `${form} line ${lineKey}; N.J.S.A. 54A:5-1(a)`
-        : isPaRentalLine
-          ? `${form} line ${lineKey}; 72 P.S. § 7303(a)(4)`
-          : `${form} line ${lineKey}`;
+      : isWiRenterLine
+        ? `${form} line ${lineKey}; Wis. Stat. § 71.07(9)`
+        : isNjWagesLine
+          ? `${form} line ${lineKey}; N.J.S.A. 54A:5-1(a)`
+          : isPaRentalLine
+            ? `${form} line ${lineKey}; 72 P.S. § 7303(a)(4)`
+            : `${form} line ${lineKey}`;
     const stepId = t.step("line", `${code}.line.${lineKey}`, citation, row.label, from, row.amountCents);
     printedFinals.set(lineKey, stepId);
     out.push(t.build());
