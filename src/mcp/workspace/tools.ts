@@ -46,6 +46,7 @@ import { evaluateWorkspaceInput, totalsOf, type WorkspaceEvaluation } from "./ev
 import { exportWorkspaceCarryforward, exportWorkspaceSnapshot } from "./export.js";
 import { dispatchHubTool, HUB_TOOL_NAMES } from "./hub.js";
 import { sidecarStatusFields } from "./ingest-warnings.js";
+import { applyFailureExtra, invalidOperationsExtra, validationFailureExtra } from "./patch-diagnostics.js";
 import {
   commitSidecarReconciliationUnlocked,
   dispatchLocalInterviewTool,
@@ -176,17 +177,12 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
   const revError = checkExpectedRevision(args.expectedRevision, head.head);
   if (revError) return fail(revError.error, revError.extra);
   const operations = parseOperations(args.operations);
-  if (!operations.ok)
-    return fail("Invalid operations", {
-      issues: operations.issues,
-      revision: head.head,
-      hint: "Call taxharness_workspace_status with includeFields:true to list settableFields and collections.",
-    });
+  if (!operations.ok) return fail("Invalid operations", invalidOperationsExtra(operations.issues, head.head));
   const applied = applyOperations(record.input, operations.operations);
-  if (!applied.ok) return fail("Patch rejected; workspace unchanged.", { issues: applied.issues, revision: head.head });
+  if (!applied.ok) return fail("Patch rejected; workspace unchanged.", applyFailureExtra(applied.issues, head.head));
   const candidate = inputAfterEdit(record.input, restoreMaskedAccountIds(record.input, applied.input));
   const after = evaluateWorkspaceInput(candidate);
-  if (!after.ok) return fail("Patch rejected; workspace unchanged.", { issues: after.issues, revision: head.head });
+  if (!after.ok) return fail("Patch rejected; workspace unchanged.", validationFailureExtra(after.issues, head.head));
   const hubTaxYear = hubTaxYearForWorkspace(root, ref);
   if (hubTaxYear !== undefined && after.evaluation.data.taxYear !== hubTaxYear)
     return fail("Cannot change taxYear on a hub-indexed workspace; create a new return instead.", { revision: head.head });

@@ -62,6 +62,17 @@ function activeIngestWarnings(
   return isWarningReviewed(input, INGEST_WARNING_CODE) ? [] : branchIngestWarnings(sidecar, loaded);
 }
 
+function collectConfirmableWarningCodes(
+  input: Record<string, unknown>,
+  ingestWarnings: readonly IngestWarningEntry[] | undefined,
+  blockingReasons: readonly { code: string; confirmable?: boolean }[],
+  warnings: readonly { code: string; confirmable?: boolean }[],
+): string[] {
+  const codes = [...blockingReasons, ...warnings].filter(({ confirmable }) => confirmable).map(({ code }) => code);
+  if (ingestWarnings && ingestWarnings.length > 0) codes.push(INGEST_WARNING_CODE);
+  return [...new Set(codes)].filter((code) => !isWarningReviewed(input, code)).sort();
+}
+
 export function sidecarStatusFields(
   sidecar: WorkspaceSidecar | null | undefined,
   loaded: WorkspaceLoadedState,
@@ -73,15 +84,24 @@ export function sidecarStatusFields(
   const reviewSource = sidecar === undefined ? (effective?.sidecar ?? null) : sidecar;
   if (reviewSource === null) {
     const message = sidecarWarning ?? effective?.sidecarWarning ?? "Invalid workspace sidecar.";
+    const blockingReasons = [...report.blockingReasons, { code: "SIDECAR_CORRUPT", message, confirmable: false }];
+    const confirmableWarnings = collectConfirmableWarningCodes(input, undefined, blockingReasons, report.warnings);
     return {
       ...report,
       filingReadiness: "draft" as const,
-      blockingReasons: [...report.blockingReasons, { code: "SIDECAR_CORRUPT", message, confirmable: false }],
+      blockingReasons,
+      ...(confirmableWarnings.length > 0 ? { confirmableWarnings } : {}),
     };
   }
   const ingestWarnings = activeIngestWarnings(reviewSource, loaded, input);
   const reviews = isWarningReviewed(input, EXTRACTION_REVIEW_CODE) ? [] : branchExtractionReviews(reviewSource, loaded);
-  return { ...(ingestWarnings.length > 0 ? { ingestWarnings } : {}), ...withPendingExtractionReviews(report, reviews) };
+  const merged = withPendingExtractionReviews(report, reviews);
+  const confirmableWarnings = collectConfirmableWarningCodes(input, ingestWarnings, merged.blockingReasons, merged.warnings);
+  return {
+    ...(ingestWarnings.length > 0 ? { ingestWarnings } : {}),
+    ...merged,
+    ...(confirmableWarnings.length > 0 ? { confirmableWarnings } : {}),
+  };
 }
 
 export function activeConfirmableWarnings(
@@ -90,10 +110,7 @@ export function activeConfirmableWarnings(
   input: Record<string, unknown>,
   report: WorkspaceEvaluation["report"],
 ): string[] {
-  const { ingestWarnings, blockingReasons, warnings } = sidecarStatusFields(sidecar, loaded, input, report);
-  const codes = [...blockingReasons, ...warnings].filter(({ confirmable }) => confirmable).map(({ code }) => code);
-  if (ingestWarnings) codes.push(INGEST_WARNING_CODE);
-  return [...new Set(codes)].filter((code) => !isWarningReviewed(input, code)).sort();
+  return sidecarStatusFields(sidecar, loaded, input, report).confirmableWarnings ?? [];
 }
 
 export function appendIngestWarningsToGaps(result: McpToolCallResult, workspace: unknown, root: string): McpToolCallResult {
