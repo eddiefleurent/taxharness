@@ -140,6 +140,26 @@ function validateInput(rawArgs: unknown, limits?: ComplexityLimits): McpToolCall
   }
 }
 
+function receiptSelectors(receipt: { line: string; id: string }): Set<string> {
+  const label = receipt.line.toLowerCase();
+  const key = receipt.id.toLowerCase();
+  const dot = key.lastIndexOf(".");
+  const prefix = key.slice(0, dot + 1);
+  const suffix = key.slice(dot + 1);
+  const selectors = new Set<string>([label, key, prefix + label]);
+  if (suffix) selectors.add(suffix);
+  if (label.includes("/")) {
+    for (const part of label.split("/")) {
+      const trimmed = part.trim();
+      if (trimmed) {
+        selectors.add(trimmed);
+        selectors.add(prefix + trimmed);
+      }
+    }
+  }
+  return selectors;
+}
+
 function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult {
   const rawInput = isRecord(rawArgs) ? rawArgs.input : undefined;
   const parsed = parseTaxInput(rawInput, limits);
@@ -149,19 +169,24 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
     const bundle = buildCalculationReceipts(parsed.data, result);
     const linesArg = isRecord(rawArgs) ? rawArgs.lines : undefined;
     if (linesArg === undefined) return toolResult(bundle);
-    if (!Array.isArray(linesArg) || !linesArg.every((entry) => typeof entry === "string")) {
-      return toolResult({ error: "Invalid params: lines must be an array of line or receipt identifiers." }, true);
+    if (
+      !Array.isArray(linesArg) ||
+      linesArg.length === 0 ||
+      !linesArg.every((entry) => typeof entry === "string" && entry.trim().length > 0)
+    ) {
+      return toolResult({ error: "Invalid params: lines must be a non-empty array of non-empty strings." }, true);
     }
-    const wanted = new Set(linesArg.map((entry) => entry.trim().toLowerCase()));
-    const receipts = bundle.receipts.filter(({ line, id }) => {
-      const label = line.toLowerCase();
-      const key = id.toLowerCase();
-      if (wanted.has(label) || wanted.has(key)) return true;
-      if (!label.includes("/")) return false;
-      const prefix = key.slice(0, key.lastIndexOf(".") + 1);
-      return label.split("/").some((part) => wanted.has(part.trim()) || wanted.has(prefix + part.trim()));
+    const normalizedLines = linesArg.map((entry) => entry.trim().toLowerCase());
+    const wanted = new Set(normalizedLines);
+    const perReceipt = bundle.receipts.map((receipt) => ({ receipt, selectors: receiptSelectors(receipt) }));
+    const receipts = perReceipt.filter(({ selectors }) => [...wanted].some((entry) => selectors.has(entry))).map(({ receipt }) => receipt);
+    const allSelectors = new Set(perReceipt.flatMap(({ selectors }) => [...selectors]));
+    const unmatchedLines = linesArg.filter((entry) => !allSelectors.has(entry.trim().toLowerCase()));
+    return toolResult({
+      ...bundle,
+      receipts,
+      ...(unmatchedLines.length > 0 ? { unmatchedLines, available: bundle.receipts.map((r) => ({ id: r.id, line: r.line })) } : {}),
     });
-    return toolResult({ ...bundle, receipts });
   }
   const f = result.federal;
   const states = (result.stateReturns ?? (result.state.status !== "federal_only" ? [result.state] : [])).map(summarizeState);

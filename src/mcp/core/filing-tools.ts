@@ -177,6 +177,9 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
   const prepared = prepare(rawArgs, limits);
   if (!prepared.ok) return prepared.result;
   const { input, labels } = prepared;
+  if (name === "taxharness_filing_plan" && isRecord(rawArgs) && rawArgs.compact !== undefined && typeof rawArgs.compact !== "boolean") {
+    return toolResult({ error: "Invalid params: compact must be a boolean." }, true);
+  }
   const sanitize = createDiagnosticSanitizer(labels);
 
   let result: ReturnType<typeof calculateReturn>;
@@ -220,22 +223,30 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
         readinessStatus: payload.readinessStatus,
         blockingReasons: payload.blockingReasons,
         manualSteps: payload.manualSteps,
+        ...(payload.needs_review ? { needs_review: payload.needs_review } : {}),
         warnings: payload.warnings,
-        options: payload.options.map(({ id, name, eligible, recommended, estimatedCostUsd }) => ({
+        options: payload.options.map(({ id, name, eligible, recommended, estimatedCostUsd, disqualifiers, cons }) => ({
           id,
           name,
           eligible,
           recommended,
           estimatedCostUsd,
+          ...(disqualifiers.length ? { disqualifiers } : {}),
+          ...(id === "txf" && cons.length ? { cons } : {}),
         })),
-        officialChannels: payload.officialChannels.map(({ id, name, status }) => ({ id, name, status })),
+        officialChannels: payload.officialChannels.map(({ id, name, status, guidance }) => ({ id, name, status, guidance })),
         statePortals: payload.statePortals,
-        exportReadiness2026: payload.exportReadiness2026,
+        ...(payload.exportReadiness2026 !== undefined ? { exportReadiness2026: payload.exportReadiness2026 } : {}),
         sections: payload.sections
           .filter((section) => section.present)
-          .map(({ id, title, present, notes }) => ({ id, title, present, ...(id === "states" && notes.length ? { notes } : {}) })),
+          .map(({ id, title, present, notes }) => ({ id, title, present, ...(notes.length ? { notes } : {}) })),
         expectedTotals: payload.expectedTotals,
-        paperPacket: { supported: payload.paperPacket.supported, requiredAttachments: payload.paperPacket.requiredAttachments },
+        paperPacket: {
+          supported: payload.paperPacket.supported,
+          irsMailingAddress: payload.paperPacket.irsMailingAddress,
+          requiredAttachments: payload.paperPacket.requiredAttachments,
+          handFillPiiFields: payload.paperPacket.handFillPiiFields,
+        },
         compact: true,
       });
     }
