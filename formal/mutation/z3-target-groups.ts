@@ -128,6 +128,7 @@ export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/statutory-exclusions.ts",
   "src/tax/trader-mtm.ts",
   "src/tax/wash-sale-chains.ts",
+  "src/tax/wash-sale-revisions.ts",
   "src/tax/wash-sale-holdings.ts",
   "src/tax/wash-sale-ledger.ts",
   "src/tax/wash-sale-rollover.ts",

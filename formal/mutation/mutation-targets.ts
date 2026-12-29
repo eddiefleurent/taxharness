@@ -342,6 +342,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/federal-income-sources.ts", slice: ["extraForms.incomeRouting"] },
   { rel: "src/tax/equity-comp-reconciler.ts", slice: ["extraForms.equityReview", "extraForms.equityCompReconciler"] },
   { rel: "src/tax/wash-sale-chains.ts", slice: ["extraForms.washMatching", "extraForms.washSaleChains"] },
+  { rel: "src/tax/wash-sale-revisions.ts", slice: ["extraForms.washMatching", "extraForms.washSaleChains"] },
   { rel: "src/tax/wash-sale-holdings.ts", slice: ["extraForms.washIndex"] },
   { rel: "src/tax/wash-sale-ledger.ts", slice: ["extraForms.washIndex", "extraForms.washMatching"] },
   { rel: "src/tax/form-8615.ts", slice: ["extraForms.kiddieTax"] },

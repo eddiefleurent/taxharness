@@ -150,6 +150,7 @@ def wash_sale_chains_expected(case: dict) -> dict:
         )
         return {
             "disallowed": [vals["d1"], vals["d2"], vals["d3"]],
+            "firstShare": vals["d1"],
             "ledgerDisallowed": [vals["d1"], vals["d2"], vals["d3"]],
             "totalDisallowedCents": vals["total"],
         }

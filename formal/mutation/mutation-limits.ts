@@ -125,6 +125,7 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/federal-income-sources.ts": 0,
   "src/tax/equity-comp-reconciler.ts": 0,
   "src/tax/wash-sale-chains.ts": 0,
+  "src/tax/wash-sale-revisions.ts": 0,
   "src/tax/wash-sale-holdings.ts": 0,
   "src/tax/wash-sale-ledger.ts": 0,
   "src/tax/form-8615.ts": 0,

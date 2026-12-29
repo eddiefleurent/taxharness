@@ -155,7 +155,7 @@ function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSa
           part.tacked = true;
           part.longHeld = part.longHeld || piece.longHeld;
           part.washedBy = loss.id;
-          if (part.allocation) revise(part, disallowed, pending);
+          if (part.allocation) revise(part, disallowed, rep.acquiredDay - tackedDay, pending);
           if (isSale(rep)) pending.add(rep);
         }
         const link: WashSaleChainLink = {

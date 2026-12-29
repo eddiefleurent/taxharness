@@ -1,5 +1,5 @@
 import { sumSafeCents } from "./core/money.js";
-import type { Holding, Piece } from "./wash-sale-holdings.js";
+import { type Holding, isoDay, type Piece } from "./wash-sale-holdings.js";
 
 export type Sale = Holding & { soldDay: number };
 
@@ -20,11 +20,11 @@ export function closesCycle(piece: Piece, target: Piece): boolean {
   return false;
 }
 
-export function revise(piece: Piece, extra: number, pending: Set<Sale>): void {
+export function revise(piece: Piece, extra: number, addedDays: number, pending: Set<Sale>): void {
   const queue = [{ piece, extra }];
   for (const item of queue) {
     const allocation = item.piece.allocation;
-    if (!allocation || !item.extra) continue;
+    if (!allocation) continue;
     allocation.loss = sumSafeCents([allocation.loss, item.extra]);
     let matched = 0;
     let allocated = 0;
@@ -37,6 +37,9 @@ export function revise(piece: Piece, extra: number, pending: Set<Sale>): void {
       link.disallowedLossCents = revised;
       item.piece.washedCents = sumSafeCents([item.piece.washedCents, delta]);
       if (holding.ira) continue;
+      target.acquiredDay -= addedDays;
+      target.longHeld ||= item.piece.longHeld;
+      link.tackedAcquiredDate = isoDay(target.acquiredDay);
       link.basisAdjustmentCents = revised;
       target.basisAddCents = sumSafeCents([target.basisAddCents, delta]);
       if (target.allocation) queue.push({ piece: target, extra: delta });

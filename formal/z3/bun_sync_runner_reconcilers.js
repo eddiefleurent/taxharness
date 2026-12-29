@@ -48,9 +48,8 @@ export function runReconcilers(extraForms) {
       const chain = applyWashSaleChains([lossLot, ...reps]);
       const ledger = analyzeCrossAccountWashSales([lossLot, ...reps]);
       const disallowed = [0, 1, 2].map((idx) => chain.links.find((l) => l.replacementId === `rep-${idx + 1}`)?.disallowedLossCents ?? 0);
-      if (disallowed[0] !== proRata(c.lossCents, c.u1, c.whole)) throw new Error("First wash-sale allocation disagrees with proRata");
       const ledgerDis = [0, 1, 2].map((idx) => ledger.matches.find((m) => m.replacementLotId === `rep-${idx + 1}`)?.disallowedLossCents ?? 0);
-      return { disallowed, ledgerDisallowed: ledgerDis, totalDisallowedCents: chain.appliedDisallowedCents };
+      return { firstShare: proRata(c.lossCents, c.u1, c.whole), disallowed, ledgerDisallowed: ledgerDis, totalDisallowedCents: chain.appliedDisallowedCents };
     }
     if (c.kind === "eligibility") {
       const src = c.isCrypto ? "crypto" : "1099-b";
