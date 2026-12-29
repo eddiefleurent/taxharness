@@ -1,6 +1,6 @@
 import { buildCapitalLotContext } from "../capital-lot-context.js";
 import { taxParamsFor } from "../core/params.js";
-import type { CapitalLot } from "../core/schemas.js";
+import type { CapitalLot, EquityCompPlan, TaxReturnInput } from "../core/schemas.js";
 import {
   allocateForm8949Lots,
   FORM_8949_LONG_BOXES,
@@ -9,8 +9,41 @@ import {
   form8949Lots,
   sumColumns,
 } from "../form-8949-allocation.js";
+import { EQUITY_PLAN_LABEL } from "../section-83i.js";
 import { type Ctx, finish, formTrace, includedDivEntries } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
+
+const RSU_PLAN_RE = /\b(rsu|rsus|restricted\s*stock)\b/i;
+const ESPP_PLAN_RE = /\b(espp|423)\b/i;
+
+export function equityPlansByLotId(input: Pick<TaxReturnInput, "equityCompFacts">): Map<string, Set<EquityCompPlan>> {
+  const map = new Map<string, Set<EquityCompPlan>>();
+  for (const fact of input.equityCompFacts) {
+    const existing = map.get(fact.lotId);
+    if (existing) existing.add(fact.plan);
+    else map.set(fact.lotId, new Set([fact.plan]));
+  }
+  return map;
+}
+
+export function equityOrdinaryIncomeBasisLabel(
+  lot: CapitalLot,
+  baseLotId: string,
+  plansByLotId: ReadonlyMap<string, ReadonlySet<EquityCompPlan>>,
+): string {
+  const plans = plansByLotId.get(baseLotId);
+  if (plans && plans.size === 1) {
+    const [plan] = plans;
+    if (plan) return `${EQUITY_PLAN_LABEL[plan]} ordinary income added to basis (Form 8949 code B)`;
+  }
+  if (!plans || plans.size === 0) {
+    const isRsu = RSU_PLAN_RE.test(lot.description);
+    const isEspp = ESPP_PLAN_RE.test(lot.description);
+    if (isRsu && !isEspp) return "RSU ordinary income added to basis (Form 8949 code B)";
+    if (isEspp && !isRsu) return "ESPP ordinary income added to basis (Form 8949 code B)";
+  }
+  return "Equity comp ordinary income added to basis (Form 8949 code B)";
+}
 
 function passThroughBasisLot(term: "short" | "long", cents: number, taxYear: number): CapitalLot {
   return {
