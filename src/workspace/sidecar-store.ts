@@ -6,6 +6,7 @@ import { parseReturnJson } from "../security/json-guard.js";
 import { AnswersSchema, EXPECTED_CATEGORIES, InventorySchema, PriorYearReturnSummarySchema } from "../tax/index.js";
 import { inferNextTargetHead, removeWorkspaceCommitJournal, stageWorkspaceCommitJournal } from "./commit-journal.js";
 import { applyWorkspaceConfirmations, WorkspaceConfirmationsSchema } from "./confirmations.js";
+import { assertNonSymlinkDir, checkNonSymlinkDir } from "./dir-guard.js";
 import { ArchivedFiledReturnSchema } from "./filed-archive-schema.js";
 import { readFileRegularNoFollow, type StoreResult, writeAtomicReplace } from "./fs-safe.js";
 import { LOCAL_COMPLEXITY_LIMITS, LOCAL_STDIO_MAX_FILE_BYTES } from "./local-limits.js";
@@ -53,6 +54,8 @@ export const WorkspaceSidecarSchema = z.strictObject({
 export type WorkspaceSidecar = z.infer<typeof WorkspaceSidecarSchema>;
 
 export function readWorkspaceSidecarUnlocked(ref: WorkspaceRef): StoreResult<WorkspaceSidecar> {
+  const checked = checkNonSymlinkDir(ref.dir, "workspace", { allowMissing: true });
+  if (!checked.ok) return { ok: false, error: checked.error };
   const path = join(ref.dir, SIDECAR_FILE);
   const read = readFileRegularNoFollow(path, LOCAL_STDIO_MAX_FILE_BYTES, "workspace sidecar");
   if (!read.ok) {
@@ -103,6 +106,7 @@ function prepareWorkspaceSidecar(next: WorkspaceSidecar): StoreResult<{ value: W
 }
 
 export function writeWorkspaceSidecarUnlocked(ref: WorkspaceRef, next: WorkspaceSidecar): StoreResult<WorkspaceSidecar> {
+  assertNonSymlinkDir(ref.dir, "workspace");
   const prepared = prepareWorkspaceSidecar(next);
   if (!prepared.ok) return prepared;
   writeAtomicReplace(join(ref.dir, SIDECAR_FILE), prepared.value.bytes);
@@ -115,6 +119,7 @@ export function withSidecarRollback<T>(
   append: (value: WorkspaceSidecar) => T,
   targetHead?: number,
 ): T {
+  assertNonSymlinkDir(ref.dir, "workspace");
   const prepared = prepareWorkspaceSidecar(next);
   if (!prepared.ok) throw new Error(prepared.error);
   const resolvedTarget = targetHead ?? inferNextTargetHead(ref.dir);

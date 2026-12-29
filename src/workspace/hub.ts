@@ -68,7 +68,8 @@ function workspaceRef(root: string, id: string): WorkspaceRef {
 }
 
 function returnState(root: string, id: string): HubReturnView["state"] {
-  const state = workspaceState(workspaceRef(root, id));
+  const ref = resolveWorkspaceRef(id, root);
+  const state = ref.ok ? workspaceState(ref.value) : "corrupt";
   return state === "workspace" || state === "missing" ? state : "corrupt";
 }
 
@@ -90,8 +91,8 @@ function withExistingHubLock<T>(root: string, fn: (root: string) => T): T {
     sweepStaleHubTrash(root, {
       hasReturn: (id) => loadIndex(root).returns.some((entry) => entry.workspaceId === id),
       restoreTarget: (id) => {
-        const ref = workspaceRef(root, id);
-        return { dir: ref.dir, missing: workspaceState(ref) === "missing" };
+        const ref = resolveWorkspaceRef(id, root);
+        return ref.ok ? { dir: ref.value.dir, missing: workspaceState(ref.value) === "missing" } : null;
       },
     });
     recoverHubCommitJournal(root, {
@@ -285,8 +286,8 @@ export function patchHubReturn(rawRoot: string, id: string, request: PatchHubRet
     const current = loadIndex(root);
     const next = structuredClone(current);
     const entry = findReturn(next, id, request.expectedRevision);
-    const ref = workspaceRef(root, id);
-    if (workspaceState(ref) !== "workspace") throw new HubNotFoundError("Return workspace is missing or corrupted.");
+    const ref = resolveWorkspaceRef(id, root);
+    if (!ref.ok || workspaceState(ref.value) !== "workspace") throw new HubNotFoundError("Return workspace is missing or corrupted.");
     if (entry.status === "filed" && request.input?.automatic) throw new FiledAutosaveError();
     if (request.input !== undefined) assertValidHubReturnInput(request.input.value, entry.taxYear);
     const metadataChanged = applyReturnMetadataPatch(entry, request.patch, request.now);
@@ -301,15 +302,15 @@ export function patchHubReturn(rawRoot: string, id: string, request: PatchHubRet
     let journalStaged = false;
     if (request.input !== undefined) {
       const { expectedHead, value } = request.input;
-      const record = withLock(ref, expectedHead, () => {
-        const previous = readRevision(ref, expectedHead);
+      const record = withLock(ref.value, expectedHead, () => {
+        const previous = readRevision(ref.value, expectedHead);
         if (!previous.ok) throw new HubNotFoundError(previous.error);
         const nextInput = inputAfterEdit(previous.value.input, value);
-        const targetHead = (listRevisionNumbers(ref).at(-1) ?? 0) + 1;
+        const targetHead = (listRevisionNumbers(ref.value).at(-1) ?? 0) + 1;
         stageHubCommitJournal(root, id, targetHead, entry);
         journalStaged = true;
         try {
-          return appendWorkspaceEditUnlocked(ref, previous.value, {
+          return appendWorkspaceEditUnlocked(ref.value, previous.value, {
             parent: expectedHead,
             op: "edit",
             changes: [],
@@ -317,7 +318,7 @@ export function patchHubReturn(rawRoot: string, id: string, request: PatchHubRet
             createdAt: request.now,
           });
         } catch (err) {
-          const currentHead = readHead(ref);
+          const currentHead = readHead(ref.value);
           if (!currentHead.ok || currentHead.value.head !== targetHead) removeHubCommitJournal(root);
           throw err;
         }
@@ -325,7 +326,7 @@ export function patchHubReturn(rawRoot: string, id: string, request: PatchHubRet
       head = record.revision;
       adjusted = record.input !== value;
     } else {
-      const currentHead = readHead(ref);
+      const currentHead = readHead(ref.value);
       if (!currentHead.ok) throw new HubNotFoundError(currentHead.error);
       head = currentHead.value.head;
     }
@@ -379,15 +380,15 @@ export function readHubReturnInput(rawRoot: string, id: string): StoreResult<Hub
   return withHubReadRecovery(rawRoot, (root) => {
     const entry = loadIndex(root).returns.find((candidate) => candidate.workspaceId === id);
     if (!entry) return { ok: false, error: "Return not found." };
-    const ref = workspaceRef(root, id);
-    if (workspaceState(ref) !== "workspace") return { ok: false, error: "Return workspace is missing or corrupted." };
-    return withWorkspaceReadRecovery(ref, () => {
-      const head = readHead(ref);
+    const ref = resolveWorkspaceRef(id, root);
+    if (!ref.ok || workspaceState(ref.value) !== "workspace") return { ok: false, error: "Return workspace is missing or corrupted." };
+    return withWorkspaceReadRecovery(ref.value, () => {
+      const head = readHead(ref.value);
       if (!head.ok) return head;
-      const revision = readRevisionBase(ref, head.value.head);
+      const revision = readRevisionBase(ref.value, head.value.head);
       if (!revision.ok) return revision;
-      const effective = readEffectiveRevisionInputUnlocked(ref, revision.value);
-      return { ok: true, value: { entry, head: head.value.head, ref, parent: revision.value.parent, ...effective } };
+      const effective = readEffectiveRevisionInputUnlocked(ref.value, revision.value);
+      return { ok: true, value: { entry, head: head.value.head, ref: ref.value, parent: revision.value.parent, ...effective } };
     });
   });
 }

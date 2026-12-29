@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve, win32 } from "node:path";
 import { z } from "zod";
 import { hasPendingWorkspaceRecovery, recoverWorkspaceOnLock } from "./commit-journal.js";
+import { assertNonSymlinkDir, assertWorkspaceRevisionsDir, checkNonSymlinkDir, checkWorkspaceRevisionsDir } from "./dir-guard.js";
 import {
   entryKind,
   errorCode,
@@ -110,7 +111,9 @@ export function resolveWorkspaceRef(raw: unknown, root: string): StoreResult<Wor
   }
   const checkedRoot = resolveWorkspaceRoot(root);
   if (!checkedRoot.ok) return checkedRoot;
-  return { ok: true, value: { id: trimmed, dir: join(checkedRoot.value, trimmed) } };
+  const checkedDir = validateOutputDir(join(checkedRoot.value, trimmed));
+  if (!checkedDir.ok) return { ok: false, error: checkedDir.error.replaceAll("outputDir", "workspace") };
+  return { ok: true, value: { id: trimmed, dir: checkedDir.dir } };
 }
 
 function revisionPath(ref: WorkspaceRef, revision: number): string {
@@ -125,7 +128,8 @@ export function workspaceState(ref: WorkspaceRef): "missing" | "workspace" | "em
   if (entries.length === 0) return "empty";
   if (!entries.includes(META_FILE)) return entries.includes(HEAD_FILE) || entries.includes(REVISIONS_DIR) ? "corrupt" : "foreign";
   const meta = readJson(join(ref.dir, META_FILE), "workspace metadata");
-  return meta.ok && meta.value.kind === WORKSPACE_KIND ? "workspace" : "corrupt";
+  if (!meta.ok || meta.value.kind !== WORKSPACE_KIND) return "corrupt";
+  return entryKind(join(ref.dir, REVISIONS_DIR)) === "dir" ? "workspace" : "corrupt";
 }
 
 function writeMeta(ref: WorkspaceRef, createdAt: string): void {
@@ -138,6 +142,7 @@ export function initWorkspaceEntry<Extras extends object>(
   entry: RevisionEntryOf<Extras>,
   beforePublish?: (target: WorkspaceRef) => void,
 ): RevisionRecordOf<Extras> {
+  assertNonSymlinkDir(ref.dir, "workspace", { allowMissing: true });
   const parentDir = dirname(ref.dir);
   mkdirSync(parentDir, { recursive: true, mode: 0o700 });
   const staging: WorkspaceRef = { id: ref.id, dir: join(parentDir, `.tmp-ws-${process.pid}-${randomUUID()}`) };
@@ -160,6 +165,7 @@ export function initWorkspaceEntry<Extras extends object>(
 }
 
 export function listRevisionNumbers(ref: WorkspaceRef): number[] {
+  assertWorkspaceRevisionsDir(ref.dir, REVISIONS_DIR);
   return readdirSync(join(ref.dir, REVISIONS_DIR))
     .map((name) => REVISION_FILE_PATTERN.exec(name)?.[1])
     .filter((value): value is string => value !== undefined)
@@ -168,6 +174,8 @@ export function listRevisionNumbers(ref: WorkspaceRef): number[] {
 }
 
 export function readHead(ref: WorkspaceRef): StoreResult<WorkspaceHead> {
+  const checked = checkNonSymlinkDir(ref.dir, "workspace", { allowMissing: true });
+  if (!checked.ok) return { ok: false, error: checked.error };
   const read = readJson(join(ref.dir, HEAD_FILE), "workspace head");
   if (!read.ok) return read;
   const { head, redo } = read.value;
@@ -179,6 +187,7 @@ export function readHead(ref: WorkspaceRef): StoreResult<WorkspaceHead> {
 }
 
 export function writeHead(ref: WorkspaceRef, head: WorkspaceHead): void {
+  assertNonSymlinkDir(ref.dir, "workspace");
   writeAtomicReplace(join(ref.dir, HEAD_FILE), `${JSON.stringify(head)}\n`);
 }
 
@@ -191,6 +200,8 @@ function isRevisionOp(value: unknown): value is RevisionOp {
 }
 
 function readRawRevision(ref: WorkspaceRef, revision: number): StoreResult<{ raw: Record<string, unknown>; base: BaseRevision }> {
+  const checked = checkWorkspaceRevisionsDir(ref.dir, REVISIONS_DIR, { allowMissing: true });
+  if (!checked.ok) return { ok: false, error: checked.error };
   const read = readJson(revisionPath(ref, revision), "workspace revision");
   if (!read.ok) return read;
   const { schemaVersion, parent, op, createdAt, changes, input } = read.value;
@@ -232,6 +243,7 @@ function parentOf(ref: WorkspaceRef, revision: number): number | null {
 }
 
 function pruneRevisions(ref: WorkspaceRef, head: WorkspaceHead, maxRevisions: number): void {
+  assertWorkspaceRevisionsDir(ref.dir, REVISIONS_DIR);
   const all = listRevisionNumbers(ref);
   if (all.length <= Math.max(1, maxRevisions)) return;
   const keep = selectRetainedRevisions(head, (rev) => parentOf(ref, rev), Math.max(1, maxRevisions));
@@ -255,6 +267,7 @@ export function appendRevisionUnlocked<Extras extends object>(
   entry: RevisionEntryOf<Extras>,
   maxRevisions = DEFAULT_MAX_REVISIONS,
 ): RevisionRecordOf<Extras> {
+  assertWorkspaceRevisionsDir(ref.dir, REVISIONS_DIR);
   const existing = listRevisionNumbers(ref);
   const revision = (existing.at(-1) ?? 0) + 1;
   const record: RevisionRecordOf<Extras> = { ...entry, schemaVersion: WORKSPACE_SCHEMA_VERSION, revision };
@@ -292,6 +305,7 @@ function recoverThen<T>(ref: WorkspaceRef, fn: () => T): () => T {
 }
 
 export function withWorkspaceLock<T>(ref: WorkspaceRef, fn: () => T): T {
+  assertNonSymlinkDir(ref.dir, "workspace");
   return withFileLock(join(ref.dir, LOCK_FILE), recoverThen(ref, fn));
 }
 
@@ -300,6 +314,7 @@ export function withWorkspaceReadRecovery<T>(ref: WorkspaceRef, fn: () => T): T 
 }
 
 export function tryWithWorkspaceReadRecovery<T>(ref: WorkspaceRef, fn: () => T): TryLockResult<T> {
+  assertNonSymlinkDir(ref.dir, "workspace", { allowMissing: true });
   if (!hasPendingWorkspaceRecovery(ref.dir)) return { acquired: true, value: fn() };
   return tryWithFileLock(join(ref.dir, LOCK_FILE), recoverThen(ref, fn));
 }
@@ -337,6 +352,7 @@ export const RunnerDeltaSchema = z
 const RunnerCheckoffsSchema = z.partialRecord(z.enum(RUNNER_PROVIDER_IDS), CheckoffEntries);
 
 export function readRunnerCheckoffs(ref: WorkspaceRef): z.infer<typeof RunnerCheckoffsSchema> {
+  assertNonSymlinkDir(ref.dir, "workspace", { allowMissing: true });
   const read = readJson(join(ref.dir, CHECKOFF_FILE), "runner checkoffs");
   if (!read.ok) return {};
   const parsed = RunnerCheckoffsSchema.safeParse(read.value);
@@ -344,6 +360,7 @@ export function readRunnerCheckoffs(ref: WorkspaceRef): z.infer<typeof RunnerChe
 }
 
 export function saveRunnerDelta(ref: WorkspaceRef, delta: z.infer<typeof RunnerDeltaSchema>): z.infer<typeof RunnerCheckoffsSchema> {
+  assertNonSymlinkDir(ref.dir, "workspace");
   return withWorkspaceLock(ref, () => {
     const current = readRunnerCheckoffs(ref);
     const removed = new Set([...delta.remove, ...Object.keys(delta.set)]);
