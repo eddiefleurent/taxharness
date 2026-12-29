@@ -5,6 +5,7 @@ import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
 import { MCP_TOOLS } from "../../src/mcp/core/tools.js";
 import { resolveStdioTools } from "../../src/mcp/server.js";
 import { createStdioToolDispatcher } from "../../src/mcp/stdio-dispatch.js";
+import { DISCOVERY_TOOLS } from "../../src/mcp/tool-discovery.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { AuditInputSchema } from "../../src/tax/index.js";
 import { createArchive } from "../../src/ui/amend/filed-archive.js";
@@ -122,6 +123,11 @@ describe("MCP tools/list compaction", () => {
     expect(listed).toHaveLength(38);
     const bytes = Buffer.byteLength(JSON.stringify(listed));
     expect(bytes).toBeLessThan(30_000);
+    const compactBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(DISCOVERY_TOOLS)));
+    expect(compactBytes).toBeLessThanOrEqual(2_200);
+    const templateTool = listed.find((candidate) => candidate.name === "taxharness_template");
+    const fieldsProp = record(record(record(templateTool?.inputSchema).properties).fields);
+    expect(String(fieldsProp.description)).toContain('["*"]');
     const trivialTools = raw
       .filter((tool) => tool.outputSchema !== undefined)
       .filter((tool) => {

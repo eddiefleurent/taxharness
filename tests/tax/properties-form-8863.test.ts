@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 import { calculateForm8863, type Form8863Input } from "../../src/tax/core/form-8863.js";
 import { makeLineMath } from "../../src/tax/core/line-math.js";
 import { taxParamsFor } from "../../src/tax/core/params.js";
-import { FILING_STATUSES, type FilingStatus, type RoundingMode, type TaxYear } from "../../src/tax/core/schemas.js";
+import {
+  FILING_STATUSES,
+  type FilingStatus,
+  type RoundingMode,
+  type TaxReturnInputDraft,
+  type TaxYear,
+} from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { ROUNDING_MODES, runProperty, type SeededRng, TAX_YEARS } from "../helpers/property-harness.js";
 
 interface Scenario {
@@ -231,5 +239,78 @@ describe("Form 8863 education credits", () => {
     expect(result.llcQualifiedExpensesCents).toBe(1_000_000);
     expect(result.phasedOutLlcCents).toBe(200_000);
     expect(result.nonrefundableCreditCents).toBe(200_000);
+  });
+
+  it("names every incomplete claimed student index and missing field without leaking PII", () => {
+    const aotcComplete = {
+      name: "Jordan Secret",
+      ssn: "111-22-3333",
+      institution: "Secret State U",
+      address: "99 Private Way",
+      ein: "12-3456789",
+      noSecondInstitution: true,
+      received1098T: true,
+      prior1098TBox7: false,
+      fourPriorYears: false,
+      halfTime: true,
+      completedFourYears: false,
+      felony: false,
+    };
+    const fieldNames = Object.keys(aotcComplete) as Array<keyof typeof aotcComplete>;
+    const messageFor = (students: NonNullable<TaxReturnInputDraft["form8863"]>["students"]) => {
+      const input: TaxReturnInputDraft = {
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "none",
+        roundingMode: "cents",
+        form8863: { underAge24KiddieTaxIneligible: false, students },
+      };
+      return filingReadiness(input, calculateReturn(input)).reasons.find((r) => r.code === "FORM_8863_DETAILS_INCOMPLETE")?.message;
+    };
+
+    runProperty({
+      name: "form-8863-missing-fields-one-round",
+      runs: 60,
+      baseSeed: 0x8863_0009,
+      generate: (rng) => ({ omitted: fieldNames.filter(() => rng.bool(0.45)), includeUnclaimed: rng.bool() }),
+      check: ({ omitted, includeUnclaimed }) => {
+        const partial = Object.fromEntries(
+          Object.entries(aotcComplete).filter(([key]) => !omitted.includes(key as keyof typeof aotcComplete)),
+        );
+        const claimedIndex = includeUnclaimed ? 1 : 0;
+        const students: NonNullable<TaxReturnInputDraft["form8863"]>["students"] = [
+          ...(includeUnclaimed
+            ? [{ id: "unclaimed", creditType: "aotc" as const, qualifiedExpensesCents: 0, meetsAotcEligibility: true }]
+            : []),
+          { id: "target", creditType: "aotc", qualifiedExpensesCents: 400_000, meetsAotcEligibility: true, details: partial },
+        ];
+        const msg = messageFor(students);
+        if (omitted.length === 0) {
+          expect(msg).toBeUndefined();
+          return;
+        }
+        expect(typeof msg).toBe("string");
+        expect(msg).toContain(`form8863.students[${claimedIndex}]: missing `);
+        if (includeUnclaimed) expect(msg).not.toContain("form8863.students[0]:");
+        for (const field of omitted) expect(msg).toContain(`details.${field}`);
+        for (const secret of ["Jordan Secret", "111-22-3333", "Secret State U", "99 Private Way", "12-3456789"]) {
+          expect(msg).not.toContain(secret);
+        }
+        const fixed = { ...partial, ...Object.fromEntries(omitted.map((field) => [field, aotcComplete[field]])) };
+        const fixedStudents = students.map((student, idx) => (idx === claimedIndex ? { ...student, details: fixed } : student));
+        expect(messageFor(fixedStudents)).toBeUndefined();
+      },
+    });
+
+    const llcMsg = messageFor([
+      {
+        id: "llc-1",
+        creditType: "llc",
+        qualifiedExpensesCents: 500_000,
+        meetsAotcEligibility: true,
+        details: { ...aotcComplete, received1098T: false, prior1098TBox7: false, ein: undefined },
+      },
+    ]);
+    expect(llcMsg).toContain("form8863.students[0]: missing creditType");
   });
 });

@@ -29,41 +29,70 @@ export function isScheduleEicComplete(input: TaxReturnInputDraft | undefined, ta
     );
 }
 
-export function claimedForm8863Students(input: TaxReturnInputDraft | undefined) {
-  return (input?.form8863?.students ?? []).filter(
-    (student) => student.qualifiedExpensesCents > 0 && (student.creditType === "llc" || student.meetsAotcEligibility !== false),
-  );
+type Form8863StudentDraft = NonNullable<TaxReturnInputDraft["form8863"]>["students"][number];
+
+function isClaimedForm8863Student(student: Form8863StudentDraft): boolean {
+  return student.qualifiedExpensesCents > 0 && (student.creditType === "llc" || student.meetsAotcEligibility !== false);
 }
 
-export function isForm8863StudentComplete(student: NonNullable<TaxReturnInputDraft["form8863"]>["students"][number] | undefined): boolean {
-  const d = student?.details;
-  if (!student || !d) return false;
-  return (
-    !!d.name?.trim() &&
-    /^\d{9}$/.test((d.ssn ?? "").replace(/-/g, "")) &&
-    !!d.institution?.trim() &&
-    !!d.address?.trim() &&
-    d.noSecondInstitution === true &&
-    d.received1098T !== undefined &&
-    d.prior1098TBox7 !== undefined &&
-    (!(student.creditType === "aotc" || d.received1098T || d.prior1098TBox7) || /^\d{9}$/.test((d.ein ?? "").replace(/-/g, ""))) &&
-    d.fourPriorYears !== undefined &&
-    (d.fourPriorYears ||
-      (d.halfTime !== undefined &&
-        (!d.halfTime || (d.completedFourYears !== undefined && (d.completedFourYears || d.felony !== undefined))))) &&
-    (student.creditType !== "llc" ||
-      d.fourPriorYears === true ||
-      d.halfTime === false ||
-      d.completedFourYears === true ||
-      d.felony === true) &&
-    (student.creditType !== "aotc" ||
-      (d.fourPriorYears === false && d.halfTime === true && d.completedFourYears === false && d.felony === false))
-  );
+export function claimedForm8863Students(input: TaxReturnInputDraft | undefined) {
+  return (input?.form8863?.students ?? []).filter(isClaimedForm8863Student);
+}
+
+function form8863StudentMissingFields(student: Form8863StudentDraft | undefined): string[] {
+  if (!student) return ["details"];
+  const d = student.details ?? {};
+  const missing: string[] = [];
+  if (!d.name?.trim()) missing.push("details.name");
+  if (!/^\d{9}$/.test((d.ssn ?? "").replace(/-/g, ""))) missing.push("details.ssn");
+  if (!d.institution?.trim()) missing.push("details.institution");
+  if (!d.address?.trim()) missing.push("details.address");
+  if (d.noSecondInstitution !== true) {
+    missing.push(d.noSecondInstitution === false ? "details.noSecondInstitution (must be true)" : "details.noSecondInstitution");
+  }
+  if (d.received1098T === undefined) missing.push("details.received1098T");
+  if (d.prior1098TBox7 === undefined) missing.push("details.prior1098TBox7");
+  const needsEin = student.creditType === "aotc" || d.received1098T === true || d.prior1098TBox7 === true;
+  if (needsEin && !/^\d{9}$/.test((d.ein ?? "").replace(/-/g, ""))) missing.push("details.ein");
+  if (student.creditType === "aotc") {
+    if (d.fourPriorYears !== false) missing.push("details.fourPriorYears (must be false for aotc)");
+    if (d.halfTime !== true) missing.push("details.halfTime (must be true for aotc)");
+    if (d.completedFourYears !== false) missing.push("details.completedFourYears (must be false for aotc)");
+    if (d.felony !== false) missing.push("details.felony (must be false for aotc)");
+  } else {
+    if (d.fourPriorYears === undefined) missing.push("details.fourPriorYears");
+    else if (!d.fourPriorYears) {
+      if (d.halfTime === undefined) missing.push("details.halfTime");
+      else if (d.halfTime) {
+        if (d.completedFourYears === undefined) missing.push("details.completedFourYears");
+        else if (!d.completedFourYears) {
+          if (d.felony === undefined) missing.push("details.felony");
+          else if (!d.felony) missing.push("creditType (use aotc when eligible)");
+        }
+      }
+    }
+  }
+  return missing;
+}
+
+export function isForm8863StudentComplete(student: Form8863StudentDraft | undefined): boolean {
+  return !!student && !!student.details && form8863StudentMissingFields(student).length === 0;
 }
 
 export function isForm8863Complete(input: TaxReturnInputDraft | undefined): boolean {
   const students = claimedForm8863Students(input);
   return students.length > 0 && students.every((student) => isForm8863StudentComplete(student));
+}
+
+export function missingForm8863DetailsMessage(input: TaxReturnInputDraft | undefined): string {
+  const missing = (input?.form8863?.students ?? []).flatMap((student, index) => {
+    if (!isClaimedForm8863Student(student)) return [];
+    const fields = form8863StudentMissingFields(student);
+    return fields.length > 0 ? [`form8863.students[${index}]: missing ${fields.join(", ")}`] : [];
+  });
+  return missing.length > 0
+    ? `Form 8863 is missing required Part III student, school, or eligibility details: ${missing.join("; ")}. Complete Form 8863 details before filing.`
+    : "Form 8863 is missing required Part III student, school, or eligibility details for one or more claimed students. Complete Form 8863 details before filing.";
 }
 
 export function form8962ReadinessIssue(input: TaxReturnInputDraft | undefined): Form8962ReadinessIssue | null {
