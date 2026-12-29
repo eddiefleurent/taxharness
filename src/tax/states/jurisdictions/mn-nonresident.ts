@@ -6,10 +6,12 @@ import { stateLines } from "../brackets.js";
 import { MN_STANDARD_DEDUCTION_CENTS, mnSpouseEarnedCents } from "../mn-tables.js";
 import type { StateApportionment } from "../part-year-methods.js";
 import type { StateReturnLine } from "../types.js";
+import { mnRentersCreditCents } from "./mn-credits.js";
 
 const RATIO_SCALE = 100_000n;
 
 interface MnScheduleM1NrInputs {
+  federalAgiCents: number;
   columnAIncomeCents: number;
   studentLoanInterestCents: number;
   taxableIncomeCents: number;
@@ -81,12 +83,21 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
       const marriageCreditCents = prorateTax(mn.marriageCreditCents);
       const taxAfterMarriageCents = Math.max(0, sumSafeCents([regularTaxCents, amtCents, surtaxCents, -marriageCreditCents]));
       const careRatio = mn.dependentCareCreditCents > 0 ? dependentCareRatio(input, prorate) : ZERO;
+      const residentPeriodAgiCents =
+        entry.stateSourceFederalAgiCents !== undefined
+          ? math.line(entry.stateSourceFederalAgiCents)
+          : entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
+            ? math.line(entry.stateSourceIncomeCents)
+            : prorate(mn.federalAgiCents);
+      const rentersCreditCents = entry.residency === "part_year" ? mnRentersCreditCents(input, residentPeriodAgiCents, math) : 0;
       const refundableTotalCents = sumSafeCents([
         entry.residency === "part_year" ? prorate(mn.workingFamilyCreditCents) : 0,
         math.applyRationalRate(mn.dependentCareCreditCents, careRatio.num, careRatio.den),
+        rentersCreditCents,
       ]);
       const totalTaxCents = Math.max(0, sumSafeCents([taxAfterMarriageCents, -refundableTotalCents]));
       const refundableCreditsCents = Math.max(0, sumSafeCents([refundableTotalCents, -taxAfterMarriageCents]));
+      const absorbedRefundableCreditsCents = Math.min(taxAfterMarriageCents, refundableTotalCents);
       const lines: StateReturnLine[] = stateLines([
         ...mn.additionLines,
         ["M1 4", "Full-year Minnesota deduction (Form M1 line 4)", mn.formM1.deductionCents],
@@ -116,6 +127,8 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
         ...(mn.excessNiiCents > 0
           ? [["M1NI 12", "Minnesota net investment income tax (1% on MN-allocable NII)", surtaxCents] as const]
           : []),
+        ...(rentersCreditCents > 0 ? [["M1RENT", "Minnesota renter's credit (Schedule M1RENT)", rentersCreditCents] as const] : []),
+        ...(refundableTotalCents > 0 ? [["22", "Minnesota refundable credits (Schedule M1REF)", refundableTotalCents] as const] : []),
         ["M1 12", "Minnesota total income tax", totalTaxCents],
       ]);
       return {
@@ -124,7 +137,8 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
         totalTaxCents,
         ostcEligibleTaxCents: taxAfterMarriageCents,
         ...(refundableCreditsCents > 0 ? { refundableCreditsCents } : {}),
-        paymentLines: { withholding: "18", estimated: "19", refund: "24", owed: "23" },
+        ...(absorbedRefundableCreditsCents > 0 ? { absorbedRefundableCreditsCents } : {}),
+        paymentLines: { withholding: "20", estimated: "21", refund: "24", owed: "26" },
         lines,
         ...(mn.excessNiiCents > 0 &&
           ratio.num > 0n && {

@@ -108,7 +108,7 @@ describe("state audit regressions", () => {
       HI: "TI",
       KS: "5",
       LA: "4",
-      MN: "6",
+      MN: "9",
       MO: "6",
       MS: "5",
       MT: "TI",
@@ -186,7 +186,7 @@ describe("state audit regressions", () => {
           roundingMode: "wholeDollar",
           k1LongTermCapitalGainCents: gain,
         });
-        const [incomeTax, surtax] = ["7", "8"].map((line) => state.lines.find((row) => row.line === line)!.amountCents);
+        const [incomeTax, surtax] = ["10", "8"].map((line) => state.lines.find((row) => row.line === line)!.amountCents);
         expect(state.totalTaxCents).toBe(incomeTax! + surtax!);
       },
     });

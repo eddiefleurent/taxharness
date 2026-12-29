@@ -443,24 +443,24 @@ describe("Minnesota Form M1 <$100,000 Tax Table integration", () => {
         const r1 = runAtWages(stdDed + bandStart + o1);
         const r2 = runAtWages(stdDed + bandStart + o2);
         const rNextBand = runAtWages(stdDed + bandStart + 10_000);
-        const line7 = (res: ReturnType<typeof runAtWages>) => res.state.lines.find((l) => l.line === "7")!.amountCents;
-        expect(line7(r1)).toBe(line7(r2));
-        expect(line7(r1) % 100).toBe(0);
-        expect(line7(rNextBand)).toBeGreaterThanOrEqual(line7(r1));
-        expect(line7(r1)).toBeGreaterThanOrEqual(Math.floor(bandStart * 0.0535) - 100);
-        expect(line7(r1)).toBeLessThanOrEqual(Math.ceil((bandStart + 10_000) * 0.0985) + 100);
+        const line10 = (res: ReturnType<typeof runAtWages>) => res.state.lines.find((l) => l.line === "10")!.amountCents;
+        expect(line10(r1)).toBe(line10(r2));
+        expect(line10(r1) % 100).toBe(0);
+        expect(line10(rNextBand)).toBeGreaterThanOrEqual(line10(r1));
+        expect(line10(r1)).toBeGreaterThanOrEqual(Math.floor(bandStart * 0.0535) - 100);
+        expect(line10(r1)).toBeLessThanOrEqual(Math.ceil((bandStart + 10_000) * 0.0985) + 100);
 
         const aboveOffset = roundingMode === "wholeDollar" ? Math.floor(aboveExcessCents / 100) * 100 : aboveExcessCents;
         const rAtCeil = runAtWages(stdDed + 10_000_000);
         const rAbove = runAtWages(stdDed + 10_000_000 + aboveOffset);
         const rAbovePlus1k = runAtWages(stdDed + 10_000_000 + aboveOffset + 100_000);
-        expect(line7(rAtCeil)).toBeGreaterThanOrEqual(line7(r1));
-        expect(line7(rAbove)).toBeGreaterThanOrEqual(line7(rAtCeil));
+        expect(line10(rAtCeil)).toBeGreaterThanOrEqual(line10(r1));
+        expect(line10(rAbove)).toBeGreaterThanOrEqual(line10(rAtCeil));
         const tiDelta = rAbovePlus1k.state.taxableIncomeCents - rAbove.state.taxableIncomeCents;
-        expect(line7(rAbovePlus1k) - line7(rAbove)).toBeGreaterThanOrEqual(Math.floor(tiDelta * 0.0535) - 100);
-        expect(line7(rAbovePlus1k) - line7(rAbove)).toBeLessThanOrEqual(Math.ceil(tiDelta * 0.0985) + 100);
+        expect(line10(rAbovePlus1k) - line10(rAbove)).toBeGreaterThanOrEqual(Math.floor(tiDelta * 0.0535) - 100);
+        expect(line10(rAbovePlus1k) - line10(rAbove)).toBeLessThanOrEqual(Math.ceil(tiDelta * 0.0985) + 100);
         if (roundingMode === "wholeDollar") {
-          expect(line7(rAbove) % 100).toBe(0);
+          expect(line10(rAbove) % 100).toBe(0);
         }
       },
     });

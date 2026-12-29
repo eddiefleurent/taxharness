@@ -374,7 +374,7 @@ describe("Midwest and South statutory schedules", () => {
               };
             }),
           });
-          const baseTax = stateLine(result, "7");
+          const baseTax = stateLine(result, "10");
           const niit = stateLine(result, "8");
           expect(baseTax).toBeGreaterThanOrEqual(Math.floor(result.state.taxableIncomeCents * 0.0535) - 100);
           expect(baseTax).toBeLessThanOrEqual(Math.ceil(result.state.taxableIncomeCents * 0.0985) + 100);

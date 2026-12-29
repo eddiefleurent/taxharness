@@ -170,8 +170,8 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
     MN_M1_FIELDS,
     [
       ["1", "fedAgi"],
-      ["6", "taxableIncome"],
-      ["7", "tax"],
+      ["9", "taxableIncome"],
+      ["10", "tax"],
     ],
     { residency: fullYearUnless(RESIDENCY_MARKERS.mn_m1) },
   ),

@@ -321,7 +321,7 @@ export function mapMnM1Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   const depExemption = mnDependentExemptionCents(input, fedAgi);
   const stateRefund = line("3c");
   const totalSubtractions = sumSafeCents([deduction, depExemption, stateRefund, subtractions]);
-  const tax = line("7");
+  const tax = line("10");
   const amt = line("M1MT");
   const afterAmt = sumSafeCents([tax, amt]);
   const niit = line("8");
@@ -331,7 +331,7 @@ export function mapMnM1Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   const marriageCredit = line("M1MA");
   const nonrefundable = sumSafeCents([marriageCredit, ostcCents]);
   const taxAfterNonrefundable = Math.max(0, sumSafeCents([taxBeforeCredits, -nonrefundable]));
-  const refundableFull = Math.max(0, sumSafeCents([taxBeforeCredits, -nonrefundable, -s.totalTaxCents, refundableExcess]));
+  const refundableFull = Math.max(0, sumSafeCents([taxAfterNonrefundable, -s.totalTaxCents, refundableExcess]));
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, refundableFull]);
   return {

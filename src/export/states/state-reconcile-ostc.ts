@@ -306,7 +306,7 @@ function mnM1TotalTaxCents(s: StateReturnResult, res?: StateResidency): number {
     const marriage = stateLineCents(s, "M1MA") ?? 0;
     return Math.max(0, sumSafeCents([taxBeforeCredits, -marriage, -ostcCents]));
   }
-  const regular = stateLineCents(s, "7") ?? 0;
+  const regular = stateLineCents(s, "10") ?? 0;
   const taxBeforeCredits = sumSafeCents([regular, stateLineCents(s, "M1MT") ?? 0, stateLineCents(s, "8") ?? 0]);
   const marriage = stateLineCents(s, "M1MA") ?? 0;
   return Math.max(0, sumSafeCents([taxBeforeCredits, -marriage, -ostcCents]));
