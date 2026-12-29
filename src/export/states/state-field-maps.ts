@@ -52,6 +52,8 @@ function setNjDigitBoxes(text: Record<string, string>, boxes: readonly string[],
   }
 }
 
+export const CA_540_TAX_METHOD = { table: "540_form_2026 CB", rateSchedule: "540_form_2027 CB" } as const;
+
 export const CA_540_FIELDS = {
   federalAgi: "540_form_2019",
   taxableIncome: "540_form_2025",
@@ -138,6 +140,8 @@ export function mapCa540Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     [...settlement, ...ca540LinePairs(input, s, settlement)],
   );
   mapped.radios = ca540Radios(input);
+  const usesTable = s.taxableIncomeCents <= 10_000_000;
+  mapped.checkboxes = { [CA_540_TAX_METHOD.table]: usesTable, [CA_540_TAX_METHOD.rateSchedule]: !usesTable };
   const ptetCf = ptetCreditCarryforwardCentsOf(s);
   if (ptetCf > 0)
     mapped.warnings.push(`CA_PTET_CARRYFORWARD: $${wholeDollarDigits(ptetCf)} unused PTET credit (FTB 3804) carries forward.`);

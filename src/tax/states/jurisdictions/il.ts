@@ -5,8 +5,9 @@ import type { FilingStatus, TaxYear } from "../../core/schemas.js";
 import {
   buildCalculatedStateResult,
   computeFlatTaxCents,
-  exemptionCount,
+  dependentCount,
   federalObligationCents,
+  filerCount,
   isJointSpouseReturn,
   isQss,
   qualifyingChildUnder17Count,
@@ -44,14 +45,25 @@ export const IL_STATE_MODULE: StateModule<"IL"> = {
     const totalBaseCents = taxableAfter(totalIncomeCents, incomeSubtractionsCents);
     const joint = isJointSpouseReturn(input);
     const claimable = Number(!!input.primaryClaimable) + Number(joint && !!input.spouseClaimable);
-    const extras = countTaxpayersAtLeastAge(input, 65, joint) + Number(!!input.primaryBlind) + Number(joint && !!input.spouseBlind);
     const limit = PHASEOUT_CENTS[isQss(input) ? "single" : input.filingStatus];
+    const exemption = federal.agiCents > limit ? 0 : EXEMPTION_CENTS[input.taxYear];
+    const senior = exemption ? d(1_000) * countTaxpayersAtLeastAge(input, 65, joint) : 0;
+    const blind = exemption ? d(1_000) * (Number(!!input.primaryBlind) + Number(joint && !!input.spouseBlind)) : 0;
+    const dependents = exemption * dependentCount(input);
     const allowanceForBaseCents = (illinoisBaseCents: number) => {
-      const lost = illinoisBaseCents > EXEMPTION_CENTS[input.taxYear] * claimable ? claimable : 0;
-      const count = exemptionCount(input) - lost;
-      return federal.agiCents > limit ? 0 : sumSafeCents([EXEMPTION_CENTS[input.taxYear] * count, d(1_000) * extras]);
+      const lost = illinoisBaseCents > exemption * claimable ? claimable : 0;
+      const personal = exemption * (filerCount(input) - lost);
+      return {
+        total: sumSafeCents([personal, senior, blind, dependents]),
+        lines: [
+          ["10a", "Personal exemption", personal],
+          ["10b", "Age 65 or older exemption", senior],
+          ["10c", "Blind exemption", blind],
+          ["10d", "Dependent exemption", dependents],
+        ] as const,
+      };
     };
-    const allowance = allowanceForBaseCents(totalBaseCents);
+    const { total: allowance, lines: exemptionLines } = allowanceForBaseCents(totalBaseCents);
     const subtraction = math.line(sumSafeCents([incomeSubtractionsCents, allowance]));
     const taxableIncomeCents = taxableAfter(totalIncomeCents, subtraction);
     const taxBeforeCreditsCents = computeFlatTaxCents(taxableIncomeCents, RATE, input.roundingMode);
@@ -155,6 +167,13 @@ export const IL_STATE_MODULE: StateModule<"IL"> = {
           )
         : 0;
     const nonrefundable = Math.min(taxBeforeCreditsCents, sumSafeCents([property, educator, educationExpenseCents]));
+    const creditLines = (applied: number, nonresident = false) => {
+      const icr = nonresident ? 0 : Math.min(applied, sumSafeCents([property, educationExpenseCents]));
+      return [
+        ["16", "Schedule ICR credits", icr],
+        ["17", "Schedule 1299-C educator credit", sumSafeCents([applied, -icr])],
+      ] as const;
+    };
     const totalTaxCents = sumSafeCents([taxBeforeCreditsCents, -nonrefundable, reportableUseTaxCents]);
     const refundableCreditsCents = sumSafeCents([eitcCents, ilCtcCents]);
     const payments = sumSafeCents([
@@ -180,10 +199,12 @@ export const IL_STATE_MODULE: StateModule<"IL"> = {
         ["5", "Retirement income subtraction", sumSafeCents([ssSubtractionCents, retirementSubtractionCents])],
         ...(refundSubtractionCents > 0 ? [["6", "Illinois income tax overpayment subtraction", refundSubtractionCents] as const] : []),
         ["9", "Illinois base income", totalBaseCents],
+        ...exemptionLines,
         ["10", "Exemption allowance", allowance],
         ["11", "Illinois net income", taxableIncomeCents],
         ["12", "Tax on net income", taxBeforeCreditsCents],
         ["14", "Total income tax", taxBeforeCreditsCents],
+        ...creditLines(nonrefundable),
         ["18", "Nonrefundable credits", nonrefundable],
         ...(reportableUseTaxCents > 0 ? [["21", "Use tax", reportableUseTaxCents] as const] : []),
         ["23", "Total tax", totalTaxCents],
@@ -203,7 +224,7 @@ export const IL_STATE_MODULE: StateModule<"IL"> = {
             entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
               ? Math.min(totalBaseCents, Math.max(0, math.line(entry.stateSourceIncomeCents)))
               : prorate(totalBaseCents);
-          const nrAllowanceCents = allowanceForBaseCents(ilBaseCents);
+          const { total: nrAllowanceCents, lines: nrExemptionLines } = allowanceForBaseCents(ilBaseCents);
           const proratedAllowanceCents = prorate(nrAllowanceCents);
           const ilNetIncomeCents = Math.min(taxableIncomeCents, taxableAfter(ilBaseCents, proratedAllowanceCents));
           const ilTaxCents = computeFlatTaxCents(ilNetIncomeCents, RATE, input.roundingMode);
@@ -225,6 +246,7 @@ export const IL_STATE_MODULE: StateModule<"IL"> = {
             lines: stateLines([
               ["NR 46", "Illinois base income", ilBaseCents],
               ["NR 47", "Total base income", totalBaseCents],
+              ...nrExemptionLines,
               ["NR 49", "Total exemption allowance", nrAllowanceCents],
               ["NR 50", `Prorated Illinois exemption allowance (factor ${(Number(ratio.num) / 1_000).toFixed(3)})`, proratedAllowanceCents],
               ["NR 51", "Illinois net income", ilNetIncomeCents],
@@ -233,6 +255,7 @@ export const IL_STATE_MODULE: StateModule<"IL"> = {
                 : []),
               ...(proratedCtcCents > 0 ? [["30", "Illinois child tax credit (apportioned)", proratedCtcCents] as const] : []),
               ["IL 13", "Illinois income tax (4.95%)", ilTaxCents],
+              ...creditLines(proratedNonrefundableCents, entry.residency === "nonresident"),
               ...(proratedNonrefundableCents > 0
                 ? [["NR 18", "Nonrefundable credits (apportioned)", proratedNonrefundableCents] as const]
                 : []),

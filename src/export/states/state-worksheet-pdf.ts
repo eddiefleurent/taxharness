@@ -9,6 +9,7 @@ import { stateFilingPortalsFor } from "../state-filing-portals.js";
 import { FILING_STATUS_LABELS, formatUsd, TAX_DISCLAIMER } from "../transfer-sheet.js";
 import { ostcAttachmentName } from "./ostc-schedule-names.js";
 import type { PlannedStatePdfExport } from "./state-pdf-plan.js";
+import { stateScheduleAttachments } from "./state-schedule-attachments.js";
 
 function isApportionedState(s: StateReturnResult): s is ApportionedStateReturn {
   return "apportionmentRatio" in s || "otherStateTaxCredits" in s;
@@ -91,6 +92,7 @@ function buildAttachmentChecklist(
   credits: readonly OtherStateTaxCreditItem[],
 ): string[] {
   const items: string[] = ["[ ] Copy of your completed federal Form 1040 and all applicable federal schedules."];
+  for (const item of stateScheduleAttachments(plan.stateReturn)) items.push(`[ ] ${item.message}`);
   const w2Count = input?.w2s?.length ?? 0;
   if (w2Count > 0) {
     items.push(

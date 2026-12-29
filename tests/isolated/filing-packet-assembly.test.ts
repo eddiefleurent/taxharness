@@ -17,7 +17,7 @@ import {
 } from "../../src/export/federal/irs-field-maps.js";
 import { generateForm8949Pdf, generateValidatedFilingPacket, markDraftDocument } from "../../src/export/filing-pack.js";
 import { CA_540_LINE_FIELDS } from "../../src/export/states/ca540-line-map.js";
-import { CA_540_FIELDS } from "../../src/export/states/state-field-maps.js";
+import { CA_540_FIELDS, CA_540_TAX_METHOD } from "../../src/export/states/state-field-maps.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
@@ -43,7 +43,7 @@ function textOnPage(pdf: PDFDocument, index: number): string {
 }
 
 async function makeSyntheticTemplate(
-  pages: Array<{ label: string; textFields?: string[]; radioGroups?: Array<{ name: string; options: string[] }> }>,
+  pages: Array<{ label: string; textFields?: string[]; checkboxes?: string[]; radioGroups?: Array<{ name: string; options: string[] }> }>,
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -54,6 +54,7 @@ async function makeSyntheticTemplate(
     for (const [idx, fieldName] of (spec.textFields ?? []).entries()) {
       form.createTextField(fieldName).addToPage(page, { x: 40, y: 680 - idx * 24, width: 160, height: 18 });
     }
+    for (const name of spec.checkboxes ?? []) form.createCheckBox(name).addToPage(page);
     for (const [gIdx, groupSpec] of (spec.radioGroups ?? []).entries()) {
       const group = form.createRadioGroup(groupSpec.name);
       for (const [oIdx, option] of groupSpec.options.entries()) {
@@ -294,6 +295,7 @@ describe("single-pass in-memory filing packet PDF assembly", () => {
     const caTemplate = await makeSyntheticTemplate([
       {
         label: "SYNTH-CA540",
+        checkboxes: Object.values(CA_540_TAX_METHOD),
         textFields: [...Object.values(CA_540_FIELDS), ...Object.values(CA_540_LINE_FIELDS)],
         radioGroups: [{ name: "540_form_1036 RB", options: ["1 . Single."] }],
       },

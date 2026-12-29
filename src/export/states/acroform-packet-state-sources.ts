@@ -77,7 +77,8 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
     [
       ["1", "federalAgi"],
       ["11", "netIncome"],
-      ["12", "incomeTax"],
+      ["12", "taxOnNetIncome"],
+      ["14", "incomeTax"],
     ],
     { residency: fullYearUnless(RESIDENCY_MARKERS.il_1040) },
   ),

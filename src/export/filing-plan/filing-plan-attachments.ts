@@ -10,6 +10,7 @@ import { isScheduleDTriggered, scheduleDForm8949Lots } from "../federal/capital-
 import { type AttachableFederalFormKey, FEDERAL_ATTACHMENT_ORDER, isCoreAttachedFormKey } from "../federal/irs-attachment-order.js";
 import { CORE_FORM_LABELS, SUPPORTING_FORMS, triggeredSupportingForms } from "../federal/supporting-forms.js";
 import { type PlannedStatePdfMetadata, planStatePdfExportMetadata } from "../states/state-pdf-plan.js";
+import { stateScheduleAttachments } from "../states/state-schedule-attachments.js";
 
 const SCHEDULE_B_THRESHOLD_CENTS = 150_000;
 const FORM_8283_SECTION_B_THRESHOLD_CENTS = 500_000;
@@ -207,6 +208,7 @@ export function buildPaperPacketAttachments(
 
   for (const statePlan of planStatePdfExportMetadata(input, result)) {
     attachments.push(stateReturnAttachment(statePlan, input.taxYear, paperSupported));
+    attachments.push(...stateScheduleAttachments(statePlan.stateReturn).map((item) => item.message));
     attachments.push(...stateWithholdingAttachments(input, reportedW2s, statePlan.code, includesSpouse));
   }
 
