@@ -3,12 +3,14 @@ import {
   type UncertainOwnerNotice,
   uncertainOwnerWarningMessage,
 } from "../../pipeline/native-pdf/native-record-map.js";
+import { ownerForRecipient } from "../../pipeline/owner.js";
 import type { W2OwnerHints } from "../../pipeline/types.js";
 import type { FilingStatus } from "../../tax/core/schemas.js";
 import { parseOwnerNames } from "../ingest/metadata.js";
 import type { DocState, Finding } from "./records.js";
 
 const OWNED_ENGINE_FORMS = new Map<string, string>([
+  ["w2s", "Form W-2"],
   ["form1099Rs", "Form 1099-R"],
   ["form1099Necs", "Form 1099-NEC"],
   ["form1099Miscs", "Form 1099-MISC"],
@@ -21,6 +23,8 @@ const OWNED_ENGINE_FORMS = new Map<string, string>([
   ["ssa1099s", "Form SSA-1099"],
   ["scheduleK1s", "Schedule K-1"],
 ]);
+
+type OwnerConflictNotice = { path: string; message: string };
 
 export function parseSubmitOwnerHints(
   rawArgs: Record<string, unknown>,
@@ -40,13 +44,36 @@ export function attributeEngineRow(
   rowIndex: number,
   hints: W2OwnerHints | undefined,
   filingStatus: FilingStatus,
-): { row: Record<string, unknown>; notice?: UncertainOwnerNotice } {
+): { row: Record<string, unknown>; notice?: UncertainOwnerNotice; conflict?: OwnerConflictNotice } {
   const formLabel = OWNED_ENGINE_FORMS.get(key);
+  if (!formLabel) return { row };
   const field = key === "ssa1099s" ? "recipient" : "owner";
-  if (!formLabel || row[field] !== undefined) return { row };
   const recipientName = typeof row.recipientName === "string" ? row.recipientName : undefined;
   const ownerHint = typeof row.ownerHint === "string" ? row.ownerHint : undefined;
+  const declared = row[field];
+  if (declared !== undefined) {
+    if (declared === "primary" || declared === "spouse") {
+      const matched = recipientName && hints ? ownerForRecipient(recipientName, hints) : undefined;
+      const hintOwner = ownerHint === "primary" || ownerHint === "spouse" ? ownerHint : undefined;
+      const expectedOwner = matched && !matched.uncertain ? matched.owner : hintOwner;
+      if (expectedOwner && expectedOwner !== declared) {
+        return {
+          row,
+          conflict: {
+            path: `${key}[${rowIndex}]`,
+            message: `${formLabel} owner (${declared}) conflicts with recipient name or owner hints (${expectedOwner}). Confirm owner before filing.`,
+          },
+        };
+      }
+    }
+    return { row };
+  }
   const { owner, uncertain } = resolveIndividualOwner({ recipientName, ownerHint }, hints, filingStatus);
+  if (key === "w2s") {
+    if (filingStatus !== "mfj") return { row: { ...row, owner: "primary" } };
+    if (uncertain) return { row: { ...row, owner: "primary", ownerUncertain: true } };
+    return { row: { ...row, owner } };
+  }
   if (uncertain) return { row, notice: { formLabel, path: `${key}[${rowIndex}]`, message: uncertainOwnerWarningMessage(formLabel) } };
   return { row: owner === "spouse" ? { ...row, [field]: owner } : row };
 }
@@ -68,4 +95,10 @@ export function reportUncertainOwners(state: DocState, notices: readonly Uncerta
       warnings?.push({ code: "owner_uncertain", message, pageNumber });
     }
   }
+}
+
+export function reportOwnerConflict(state: DocState, conflict: OwnerConflictNotice, warnings: Finding[] | undefined): void {
+  const { pageNumber, pathDigest } = state;
+  state.findings.push({ code: "owner_conflict", message: conflict.message, path: conflict.path, pathDigest, pageNumber });
+  warnings?.push({ code: "owner_conflict", message: conflict.message, path: conflict.path, pathDigest, pageNumber });
 }

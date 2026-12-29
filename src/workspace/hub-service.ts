@@ -1,6 +1,7 @@
 import { stripRootSchema } from "../pipeline/input/parse-input.js";
 import { TAX_YEARS } from "../tax/core/schemas.js";
 import { diffReturns } from "./diff.js";
+import { branchSidecarEntries } from "./extraction-review.js";
 import {
   createHouseholdWithReturn,
   createHubReturn,
@@ -13,6 +14,7 @@ import {
 } from "./hub.js";
 import type { HubReturn, HubStatus } from "./hub-index.js";
 import { type ValidationIssue, validateHubReturnInput } from "./hub-input.js";
+import { writeWorkspaceSidecarUnlocked } from "./sidecar-store.js";
 import { RunnerDeltaSchema, readRunnerCheckoffs, saveRunnerDelta, type WorkspaceRef, workspaceState } from "./store.js";
 
 export type { ValidationIssue } from "./hub-input.js";
@@ -136,6 +138,11 @@ export function createHubAmendmentValidated(root: string, request: CreateHubAmen
     }
     input = { ...checked.data };
   }
+  const inheritedWarnings = branchSidecarEntries(parent.value.sidecar, {
+    ref: parent.value.ref,
+    head: { head: parent.value.head },
+    record: { revision: parent.value.head, parent: parent.value.parent },
+  }).map(({ revision: _revision, ...entry }) => ({ ...entry, revision: 1 }));
   const entry = createHubReturn(root, {
     householdId: parent.value.entry.householdId,
     taxYear: parentTaxYear,
@@ -143,6 +150,14 @@ export function createHubAmendmentValidated(root: string, request: CreateHubAmen
     input,
     ...(request.status !== undefined && { status: request.status }),
     amendedFrom: request.workspaceId,
+    ...(inheritedWarnings.length > 0
+      ? {
+          beforePublish: (target) => {
+            const written = writeWorkspaceSidecarUnlocked(target, { schemaVersion: 1, ingestWarnings: inheritedWarnings });
+            if (!written.ok) throw new HubRuleError(written.error);
+          },
+        }
+      : {}),
     now: request.now,
   });
   return { ok: true, householdId: parent.value.entry.householdId, entry };

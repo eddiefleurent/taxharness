@@ -31,6 +31,7 @@ import {
   appendWorkspaceEdit,
   CORRUPT_WORKSPACE_ERROR,
   checkExpectedRevision,
+  hubTaxYearForWorkspace,
   inputAfterEdit,
   loadWorkspaceState,
   normalizeWorkspaceInput,
@@ -117,9 +118,12 @@ export function statusPayload(
 }
 
 function evaluateLoaded(loaded: WorkspaceLoaded): WorkspaceEvaluation | null {
-  const effective = loadEffectiveWorkspaceInput(loaded);
-  const outcome = evaluateWorkspaceInput(effective.input);
+  const outcome = evaluateWorkspaceInput(loadEffectiveWorkspaceInput(loaded).input);
   return outcome.ok ? outcome.evaluation : null;
+}
+
+export function deltaPayload(before: WorkspaceEvaluation | null, after: WorkspaceEvaluation) {
+  return before?.snapshot && after.snapshot ? diffSnapshots(before.snapshot, after.snapshot) : null;
 }
 
 async function openWorkspace(args: Record<string, unknown>, root: string, now: () => string): Promise<McpToolCallResult> {
@@ -133,21 +137,19 @@ async function openWorkspace(args: Record<string, unknown>, root: string, now: (
   if (state === "foreign") return fail("Path exists and is not a TaxHarness workspace; choose an empty or new directory.");
   if (state === "workspace") {
     if (initial.input !== null) return fail("Workspace already exists; change it with taxharness_workspace_patch.");
-    const loaded = loadWorkspace(args.workspace, root);
+    let loaded = loadWorkspace(args.workspace, root);
     if (!loaded.ok) return fail(loaded.error);
     if (args.repairSidecar === true) {
-      const repaired = repairWorkspaceSidecar(loaded.loaded.ref);
+      const repaired = repairWorkspaceSidecar(loaded.loaded.ref, now);
       if (!repaired.ok) return fail(repaired.error);
+      loaded = loadWorkspace(args.workspace, root);
+      if (!loaded.ok) return fail(loaded.error);
     }
-    const effective = loadEffectiveWorkspaceInput(loaded.loaded);
-    const outcome = evaluateWorkspaceInput(effective.input);
+    const { input, sidecar, sidecarWarning } = loadEffectiveWorkspaceInput(loaded.loaded);
+    const outcome = evaluateWorkspaceInput(input);
     if (!outcome.ok) return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.", { issues: outcome.issues });
-    const repairedFlag = args.repairSidecar === true ? { sidecarRepaired: true } : {};
-    return toolResult({
-      created: false,
-      ...repairedFlag,
-      ...statusPayload(loaded.loaded, outcome.evaluation, { sidecarWarning: effective.sidecarWarning, sidecar: effective.sidecar }),
-    });
+    const flag = args.repairSidecar === true ? { sidecarRepaired: true } : {};
+    return toolResult({ created: false, ...flag, ...statusPayload(loaded.loaded, outcome.evaluation, { sidecarWarning, sidecar, input }) });
   }
   if (initial.input === null)
     return fail("Workspace does not exist; pass input, inputPath, taxYear, or rollForwardFromPacket to create it.");
@@ -164,11 +166,6 @@ async function openWorkspace(args: Record<string, unknown>, root: string, now: (
   } catch (err) {
     return fail(sanitizeStoreError(err), storeErrorFlags(err));
   }
-}
-
-export function deltaPayload(before: WorkspaceEvaluation | null, after: WorkspaceEvaluation) {
-  if (!before?.snapshot || !after.snapshot) return null;
-  return diffSnapshots(before.snapshot, after.snapshot);
 }
 
 function patchWorkspace(args: Record<string, unknown>, root: string, now: () => string): McpToolCallResult {
@@ -190,6 +187,9 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
   const candidate = inputAfterEdit(record.input, restoreMaskedAccountIds(record.input, applied.input));
   const after = evaluateWorkspaceInput(candidate);
   if (!after.ok) return fail("Patch rejected; workspace unchanged.", { issues: after.issues, revision: head.head });
+  const hubTaxYear = hubTaxYearForWorkspace(root, ref);
+  if (hubTaxYear !== undefined && after.evaluation.data.taxYear !== hubTaxYear)
+    return fail("Cannot change taxYear on a hub-indexed workspace; create a new return instead.", { revision: head.head });
   const normalized = inputAfterEdit(record.input, normalizeWorkspaceInput(candidate, after.evaluation.data));
   const effective = loadEffectiveWorkspaceInput(loaded.loaded);
   const beforeOutcome = evaluateWorkspaceInput(effective.input);
@@ -324,14 +324,14 @@ export async function dispatchWorkspaceTool(
               const label = LabelSchema.safeParse(cleanArgs.workspace);
               if (!label.success) return fail("Invalid label for rolled-forward hub return.");
               const { entry, preview } = rollForwardHubReturn(root, parentId, { label: label.data, now: now() });
+              const { sourceYear, targetYear, rows, totals, warnings, digest, seed } = preview;
               const continuity = {
-                sourceYear: preview.sourceYear,
+                sourceYear,
                 provenance: "prior_workspace",
-                expectedDocuments: preview.seed.carryoverLedger?.expectedDocuments?.length ?? 0,
-                warningCount: preview.warnings.length,
+                expectedDocuments: seed.carryoverLedger?.expectedDocuments?.length ?? 0,
+                warningCount: warnings.length,
                 review: LEDGER_REVIEW,
               };
-              const { sourceYear, targetYear, rows, totals, warnings, digest } = preview;
               const summary = { sourceYear, targetYear, rows, totals, warnings, digest };
               return toolResult({ created: true, workspace: entry.workspaceId, revision: 1, entry, preview: summary, continuity });
             }

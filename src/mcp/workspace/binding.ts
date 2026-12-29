@@ -4,6 +4,7 @@ import { type TaxReturnInput, type TaxReturnInputDraft, TaxYearSchema } from "..
 import { FiledPacketDraftSchema, type PacketSafeHarbor, rollForwardFromFiledPacket } from "../../tax/index.js";
 import { carryForwardConfirmations } from "../../workspace/confirmations.js";
 import { isRecord } from "../../workspace/fs-safe.js";
+import { readHubIndexAt } from "../../workspace/hub.js";
 import { sanitizeStoreError, storeErrorFlags } from "../../workspace/lock.js";
 import { inputAfterEdit } from "../../workspace/return-edits.js";
 import type { ReturnSnapshot } from "../../workspace/return-snapshot.js";
@@ -26,6 +27,7 @@ import {
   listRevisionNumbers,
   readHead,
   resolveWorkspaceRef,
+  WORKSPACE_ID_PATTERN,
   type WorkspaceHead,
   type WorkspaceRef,
   withLock,
@@ -93,6 +95,18 @@ export function workspaceHistory(loaded: WorkspaceLoadedState, limit: number) {
     current = parent.value;
   }
   return { entries, canUndo, missingParent };
+}
+
+export function hubTaxYearForWorkspace(root: string, ref: WorkspaceRef): number | undefined {
+  if (!WORKSPACE_ID_PATTERN.test(ref.id)) return undefined;
+  try {
+    const entry = readHubIndexAt(root).returns.find((candidate) => candidate.workspaceId === ref.id);
+    if (!entry) return undefined;
+    const expected = resolveWorkspaceRef(entry.workspaceId, root);
+    return expected.ok && expected.value.dir === ref.dir ? entry.taxYear : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function resolveExistingWorkspaceRef(raw: unknown, root: string): { ok: true; ref: WorkspaceRef } | { ok: false; error: string } {

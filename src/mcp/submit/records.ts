@@ -61,7 +61,14 @@ import { Form1099QSchema, Form1099SaSchema } from "../../tax/core/schemas-forms.
 import type { SubmittedFormKind } from "../../workspace/submitted-provenance.js";
 import { applyBrokerWrapperSource, type EngineSaleEvidence, engineSaleEvidence, prepareEngineCapitalBox } from "./capital.js";
 import { strictSchema } from "./cents.js";
-import { DOCUMENT_METADATA_KEYS } from "./document-keys.js";
+import {
+  ACCEPTED_FORM_TYPES,
+  ACCEPTED_KINDS,
+  canonicalBrokerFormType,
+  DOCUMENT_METADATA_KEYS,
+  KIND_KEYS,
+  resolveFormTarget,
+} from "./document-keys.js";
 import { type EngineSpecialForms, isNativeSpecialRow, storeEngineSpecial } from "./special.js";
 import { extractValidationDetails, hasUnexpectedNegativeCents, type SchemaValidationIssue } from "./validation-issues.js";
 
@@ -93,59 +100,12 @@ type AnySchema = z.ZodTypeAny;
 
 const MONEY_BASES = new Set<string>([...MONEY_KEYS, ...PER_SHARE_MONEY_KEYS]);
 export const ALL_ARRAY_KEYS: readonly string[] = [...RECORD_ARRAY_KEYS];
+const RECORD_BEARING_KEYS: readonly string[] = ["record", "records", ...ALL_ARRAY_KEYS];
 const DOCUMENT_METADATA_KEY_SET: ReadonlySet<string> = new Set<string>(DOCUMENT_METADATA_KEYS);
 export const NATIVE_ONLY_KEYS = new Set<string>(["form1099BSummaries", "form1098Ts", "form1095As"]);
 const SPECIAL_ENGINE_KEYS = new Set<string>(["form3921s", "form3922s", "form1098s", "form1099Ltcs", "form1099Cs", "scheduleK1s"]);
-const FORM_TYPE_KEYS = new Map<string, string>([
-  ["w-2", "w2s"],
-  ["1099-int", "form1099Ints"],
-  ["1099-div", "form1099Divs"],
-  ["1099-b", "capitalLots"],
-  ["1099-da", "capitalLots"],
-  ["1099-r", "form1099Rs"],
-  ["1099-nec", "form1099Necs"],
-  ["1099-misc", "form1099Miscs"],
-  ["1099-g", "form1099Gs"],
-  ["1099-k", "form1099Ks"],
-  ["1099-q", "form1099Qs"],
-  ["1099-sa", "form1099SAs"],
-  ["1099-ltc", "form1099Ltcs"],
-  ["1099-c", "form1099Cs"],
-  ["k-1", "scheduleK1s"],
-  ["1098", "form1098s"],
-  ["1098-e", "form1098Es"],
-  ["1098-t", "form1098Ts"],
-  ["1095-a", "form1095As"],
-  ["ssa-1099", "ssa1099s"],
-  ["w-2g", "formW2Gs"],
-  ["3921", "form3921s"],
-  ["3922", "form3922s"],
-]);
-export const KIND_KEYS = new Map<string, string>([
-  ["w2", "w2s"],
-  ["1099_int", "form1099Ints"],
-  ["1099_div", "form1099Divs"],
-  ["1099_b", "capitalLots"],
-  ["crypto", "capitalLots"],
-  ["1099_r", "form1099Rs"],
-  ["1099_nec", "form1099Necs"],
-  ["1099_misc", "form1099Miscs"],
-  ["1099_g", "form1099Gs"],
-  ["1099_k", "form1099Ks"],
-  ["1099_q", "form1099Qs"],
-  ["1099_sa", "form1099SAs"],
-  ["1099_ltc", "form1099Ltcs"],
-  ["1099_c", "form1099Cs"],
-  ["schedule_k1", "scheduleK1s"],
-  ["form_1098", "form1098s"],
-  ["1098_e", "form1098Es"],
-  ["1098_t", "form1098Ts"],
-  ["1095_a", "form1095As"],
-  ["ssa_1099", "ssa1099s"],
-  ["w2_g", "formW2Gs"],
-  ["form_3921", "form3921s"],
-  ["form_3922", "form3922s"],
-]);
+
+export { KIND_KEYS };
 export const NATIVE_ROW_SCHEMAS: Partial<Record<string, AnySchema>> = Object.fromEntries(
   Object.entries({
     w2s: W2Extract,
@@ -227,28 +187,71 @@ export function rowsForDocument(
   addFinding: (f: Finding) => void,
 ): Partial<Record<string, unknown[]>> {
   const arrays: Partial<Record<string, unknown[]>> = {};
+  const unroutedKeys: string[] = [];
   for (const key of ALL_ARRAY_KEYS) {
     if (Array.isArray(doc[key])) arrays[key] = doc[key];
+    else if (doc[key] !== undefined) unroutedKeys.push(key);
   }
-  const formType = typeof doc.formType === "string" ? doc.formType.trim().toLowerCase() : undefined;
-  const target = formType ? (FORM_TYPE_KEYS.get(formType) ?? (formType === "5498" ? "unsupported" : undefined)) : undefined;
-  const unsupported = (message: string) => addFinding({ code: "unsupported_form", message, pathDigest: state.pathDigest });
-  if (isRecord(doc.record) && formType) {
-    if (target && target !== "unsupported") arrays[target] = [...(arrays[target] ?? []), doc.record];
-    else unsupported("Form type has no TaxHarness draft field and was not imported.");
-  } else if (Array.isArray(doc.records) && typeof doc.kind === "string") {
-    const kindTarget = KIND_KEYS.get(doc.kind.trim().toLowerCase());
-    if (kindTarget) arrays[kindTarget] = [...(arrays[kindTarget] ?? []), ...doc.records];
-    else unsupported("Document kind has no TaxHarness draft field and was not imported.");
-  } else if (formType && !target && Object.keys(arrays).length === 0) {
-    unsupported("Form type has no TaxHarness draft field and was not imported.");
-  } else if (formType && target === "unsupported") {
-    unsupported("Form type has no TaxHarness draft field and was not imported.");
-  } else if (formType && target && target !== "unsupported" && Object.keys(arrays).length === 0) {
-    const rest = Object.fromEntries(Object.entries(doc).filter(([key]) => key !== "formType" && !DOCUMENT_METADATA_KEY_SET.has(key)));
-    if (Object.keys(rest).length > 0) arrays[target] = [rest];
+  const rawFormType = typeof doc.formType === "string" && doc.formType.trim() ? doc.formType.trim() : undefined;
+  const rawKind = typeof doc.kind === "string" && doc.kind.trim() ? doc.kind.trim() : undefined;
+  const formTarget = rawFormType ? resolveFormTarget(rawFormType) : undefined;
+  const kindTarget = rawKind ? resolveFormTarget(rawKind) : undefined;
+  const unsupportedForm = () =>
+    addFinding({
+      code: "unsupported_form",
+      message: `Form type has no TaxHarness draft field and was not imported. Accepted values: ${ACCEPTED_FORM_TYPES}.`,
+      pathDigest: state.pathDigest,
+    });
+  const unsupportedKind = () =>
+    addFinding({
+      code: "unsupported_form",
+      message: `Document kind has no TaxHarness draft field and was not imported. Accepted values: ${ACCEPTED_KINDS}.`,
+      pathDigest: state.pathDigest,
+    });
+  const selectorTarget =
+    rawFormType && formTarget && formTarget !== "unsupported"
+      ? formTarget
+      : rawKind && kindTarget && kindTarget !== "unsupported"
+        ? kindTarget
+        : undefined;
+  const hasUnsupportedForm = Boolean(rawFormType && (!formTarget || formTarget === "unsupported"));
+  const hasUnsupportedKind = Boolean(rawKind && (!kindTarget || kindTarget === "unsupported"));
+  if (doc.record !== undefined) {
+    if (isRecord(doc.record) && selectorTarget) arrays[selectorTarget] = [...(arrays[selectorTarget] ?? []), doc.record];
+    else if (hasUnsupportedForm) unsupportedForm();
+    else if (hasUnsupportedKind) unsupportedKind();
+    else unroutedKeys.push("record");
   }
-  return applyBrokerWrapperSource(arrays, formType);
+  if (doc.records !== undefined) {
+    if (Array.isArray(doc.records) && selectorTarget) arrays[selectorTarget] = [...(arrays[selectorTarget] ?? []), ...doc.records];
+    else if (hasUnsupportedForm) unsupportedForm();
+    else if (hasUnsupportedKind) unsupportedKind();
+    else unroutedKeys.push("records");
+  }
+  if (doc.record === undefined && doc.records === undefined) {
+    if (hasUnsupportedForm && Object.keys(arrays).length === 0) unsupportedForm();
+    else if (hasUnsupportedKind && Object.keys(arrays).length === 0) unsupportedKind();
+    else if (rawFormType && formTarget && formTarget !== "unsupported" && Object.keys(arrays).length === 0) {
+      const rest = Object.fromEntries(
+        Object.entries(doc).filter(([key]) => key !== "formType" && key !== "kind" && !DOCUMENT_METADATA_KEY_SET.has(key)),
+      );
+      if (Object.keys(rest).length > 0) arrays[formTarget] = [rest];
+    }
+  }
+  const routedCount = Object.values(arrays).reduce((sum, rows) => sum + (rows?.length ?? 0), 0);
+  const hasRecordKey = unroutedKeys.length > 0 || RECORD_BEARING_KEYS.some((key) => doc[key] !== undefined);
+  if (
+    (unroutedKeys.length > 0 || (hasRecordKey && routedCount === 0)) &&
+    !state.findings.some((finding) => finding.code === "unsupported_form")
+  ) {
+    const label = unroutedKeys.length > 0 ? unroutedKeys.join(", ") : "submitted records";
+    addFinding({
+      code: "unrouted_records",
+      message: `Document contained record data (${label}) that could not be routed; verify the shape before filing.`,
+      pathDigest: state.pathDigest,
+    });
+  }
+  return applyBrokerWrapperSource(arrays, canonicalBrokerFormType(rawFormType));
 }
 
 export function engineRecord(

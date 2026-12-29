@@ -513,7 +513,7 @@ describe("Unified sidecar confirmation readiness across all workspace tools", ()
     expect(repaired.body.sidecarStatus).toBeUndefined();
     expect(repaired.body.sidecarWarning).toBeUndefined();
     expect(repaired.body.revision).toBe(2);
-    expect(repaired.body.filingReadiness).toBe("ready");
+    expect(repaired.body.filingReadiness).toBe("draft");
     expect(listRevisionNumbers(ref.value)).toEqual([1, 2]);
 
     const interviewAfterRepair = parseTool(await dispatchLocalInterview({ workspace: ws, answers: { states: "no" } }, root));
@@ -523,6 +523,14 @@ describe("Unified sidecar confirmation readiness across all workspace tools", ()
     expect(readFileSync(join(ref.value.dir, String(backup)), "utf8")).toBe("{not valid json");
     await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, repairSidecar: true }, { root });
     expect(readWorkspaceSidecar(ref.value)).toMatchObject({ ok: true, value: { answers: { states: "no" } } });
+    const confirmedRepair = parseTool(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_confirm",
+        { workspace: ws, expectedRevision: 2, confirmWarnings: ["EXTRACTION_NEEDS_REVIEW"] },
+        { root },
+      ),
+    );
+    expect(confirmedRepair.error).toBe(false);
     const statusClean = parseTool(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
     expect(statusClean.error).toBe(false);
     expect(statusClean.body.sidecarWarning).toBeUndefined();

@@ -14,6 +14,12 @@ export function isNativePriorYear1040Candidate(page: NormalizedPage | undefined,
   return page.taxYear == null || page.taxYear < filingTaxYear;
 }
 
+export function isInvalidPriorYear1040TaxYear(page: NormalizedPage | undefined, filingTaxYear: number): boolean {
+  const prior = page?.priorYearForm1040;
+  if (!prior || !isAllowedPrior1040Variant(prior.variant)) return false;
+  return page.taxYear != null && page.taxYear >= filingTaxYear;
+}
+
 export function collectDocumentPriorTaxYears(entries: ReadonlyArray<{ page: NormalizedPage }>, filingTaxYear: number): Set<number> {
   const years = new Set<number>();
   for (const { page } of entries) {

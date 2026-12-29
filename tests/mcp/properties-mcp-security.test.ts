@@ -513,7 +513,7 @@ describe("MCP security hardening", () => {
     };
     expect(submitPayload.needs_review.filter((f) => f.code === "unsupported_form")).toHaveLength(2);
     for (const finding of submitPayload.needs_review) {
-      expect(finding.message).toBe("Form type has no TaxHarness draft field and was not imported.");
+      expect(finding.message).toContain("Form type has no TaxHarness draft field and was not imported.");
     }
     const submitDiagText = JSON.stringify({ needs_review: submitPayload.needs_review, warnings: submitPayload.warnings });
     for (const secret of [ssn, email, submitLabel]) expect(submitDiagText).not.toContain(secret);
