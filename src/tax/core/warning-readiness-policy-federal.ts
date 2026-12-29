@@ -296,7 +296,13 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
     "Remove spouse income records (W-2, Schedule C, 1099, W-2G, SSA-1099, or capital lots) from this non-joint return, correct their owner or recipient to primary, or switch filingStatus to mfj.",
   ),
   STUDENT_LOAN_INTEREST_MFS_DISALLOWED: ADVISORY,
-  STUDENT_LOAN_INTEREST_OVERLAP_REVIEW: ADVISORY,
+  STUDENT_LOAN_INTEREST_OVERLAP_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Remove the manually entered student loan interest if it repeats a Form 1098-E, or confirm that the two are distinct payments.",
+    confirmLabel: "Confirm payments are distinct",
+    confirmedSummary: "Manual and Form 1098-E student loan interest confirmed as distinct",
+  },
   STUDENT_LOAN_INTEREST_POSSIBLE: ADVISORY,
   FORM_982_ATTRIBUTE_REDUCTION_REVIEW: blockStep(
     "Complete Form 982 Part II tax attribute reductions under IRC section 108(b) (or Line 10b principal residence basis reduction under IRC section 108(h)(1)) before filing.",

@@ -125,11 +125,6 @@ export function mapScheduleAFields(input: TaxReturnInput, result: TaxCalculation
     out.amount(F.line5dStateAndLocalTaxes, saltCents);
     out.amount(F.line5eSaltDeduction, engine.saltCappedCents);
     out.amount(F.line7Taxes, engine.saltCappedCents);
-    out.step({
-      code: "SCHEDULE_A_SALT_DETAIL",
-      message:
-        "Schedule A, lines 5a-5c: split the state and local taxes on line 5d into income or sales taxes, real estate taxes, and personal property taxes.",
-    });
   }
   const homeMortgageTotalCents = sumSafeCents([engine.mortgageInterestCents, engine.mortgageInsurancePremiumsCents]);
   if (engine.mortgageInterestCents > 0) {
