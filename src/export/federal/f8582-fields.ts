@@ -10,56 +10,43 @@ import { divergence, minus, type SupportingFormFields, supportingFieldWriter } f
 const p1 = (path: string) => `topmostSubform[0].Page1[0].${path}`;
 const p2 = (path: string) => `topmostSubform[0].Page2[0].${path}`;
 
-export const FORM_8582_FIELDS = {
-  line1aActiveIncome: p1("f1_03[0]"),
-  line1bActiveLoss: p1("f1_04[0]"),
-  line1cActivePriorLoss: p1("f1_05[0]"),
-  line1dActiveNet: p1("f1_06[0]"),
-  line2aOtherIncome: p1("f1_07[0]"),
-  line2bOtherLoss: p1("f1_08[0]"),
-  line2cOtherPriorLoss: p1("f1_09[0]"),
-  line2dOtherNet: p1("f1_10[0]"),
-  line3CombinedNet: p1("f1_11[0]"),
-  line4SmallerLoss: p1("f1_12[0]"),
-  line5MagiLimit: p1("f1_13[0]"),
-  line6Magi: p1("f1_14[0]"),
-  line7MagiExcess: p1("f1_15[0]"),
-  line8HalfMagiExcess: p1("f1_16[0]"),
-  line9SpecialAllowance: p1("f1_17[0]"),
-  line10TotalIncome: p1("f1_18[0]"),
-  line11TotalLossesAllowed: p1("f1_19[0]"),
-  partFourTotalIncome: p1("Table_Part4[0].Row6[0].f1_50[0]"),
-  partFourTotalLoss: p1("Table_Part4[0].Row6[0].f1_51[0]"),
-  partFourTotalPriorLoss: p1("Table_Part4[0].Row6[0].f1_52[0]"),
-  partFourTotalGain: p1("Table_Part4[0].Row6[0].f1_53[0]"),
-  partFourTotalOverallLoss: p1("Table_Part4[0].Row6[0].f1_54[0]"),
-  partFiveTotalIncome: p2("Table_Part5[0].Total[0].f2_31[0]"),
-  partFiveTotalLoss: p2("Table_Part5[0].Total[0].f2_32[0]"),
-  partFiveTotalPriorLoss: p2("Table_Part5[0].Total[0].f2_33[0]"),
-  partFiveTotalGain: p2("Table_Part5[0].Total[0].f2_34[0]"),
-  partFiveTotalOverallLoss: p2("Table_Part5[0].Total[0].f2_35[0]"),
-} as const;
+function makeForm8582Fields(taxYear: number) {
+  const line = (n: number) => p1(`f1_${taxYear >= 2026 ? n : String(n).padStart(2, "0")}[0]`);
+  const four = (n: number) => p1(`Table_Part${taxYear >= 2026 ? "IV" : "4"}[0].Row6[0].f1_${n}[0]`);
+  const five = (n: number) => p2(`Table_Part${taxYear >= 2026 ? "V" : "5"}[0].Total[0].f2_${n}[0]`);
+  return {
+    line1aActiveIncome: line(3),
+    line1bActiveLoss: line(4),
+    line1cActivePriorLoss: line(5),
+    line1dActiveNet: line(6),
+    line2aOtherIncome: line(7),
+    line2bOtherLoss: line(8),
+    line2cOtherPriorLoss: line(9),
+    line2dOtherNet: line(10),
+    line3CombinedNet: line(11),
+    line4SmallerLoss: line(12),
+    line5MagiLimit: line(13),
+    line6Magi: line(14),
+    line7MagiExcess: line(15),
+    line8HalfMagiExcess: line(16),
+    line9SpecialAllowance: line(17),
+    line10TotalIncome: line(18),
+    line11TotalLossesAllowed: line(19),
+    partFourTotalIncome: four(50),
+    partFourTotalLoss: four(51),
+    partFourTotalPriorLoss: four(52),
+    partFourTotalGain: four(53),
+    partFourTotalOverallLoss: four(54),
+    partFiveTotalIncome: five(31),
+    partFiveTotalLoss: five(32),
+    partFiveTotalPriorLoss: five(33),
+    partFiveTotalGain: five(34),
+    partFiveTotalOverallLoss: five(35),
+  } as const;
+}
 
-const FORM_8582_FIELDS_2026 = {
-  ...FORM_8582_FIELDS,
-  line1aActiveIncome: p1("f1_3[0]"),
-  line1bActiveLoss: p1("f1_4[0]"),
-  line1cActivePriorLoss: p1("f1_5[0]"),
-  line1dActiveNet: p1("f1_6[0]"),
-  line2aOtherIncome: p1("f1_7[0]"),
-  line2bOtherLoss: p1("f1_8[0]"),
-  line2cOtherPriorLoss: p1("f1_9[0]"),
-  partFourTotalIncome: p1("Table_PartIV[0].Row6[0].f1_50[0]"),
-  partFourTotalLoss: p1("Table_PartIV[0].Row6[0].f1_51[0]"),
-  partFourTotalPriorLoss: p1("Table_PartIV[0].Row6[0].f1_52[0]"),
-  partFourTotalGain: p1("Table_PartIV[0].Row6[0].f1_53[0]"),
-  partFourTotalOverallLoss: p1("Table_PartIV[0].Row6[0].f1_54[0]"),
-  partFiveTotalIncome: p2("Table_PartV[0].Total[0].f2_31[0]"),
-  partFiveTotalLoss: p2("Table_PartV[0].Total[0].f2_32[0]"),
-  partFiveTotalPriorLoss: p2("Table_PartV[0].Total[0].f2_33[0]"),
-  partFiveTotalGain: p2("Table_PartV[0].Total[0].f2_34[0]"),
-  partFiveTotalOverallLoss: p2("Table_PartV[0].Total[0].f2_35[0]"),
-} as const;
+export const FORM_8582_FIELDS = makeForm8582Fields(2025);
+const FORM_8582_FIELDS_2026 = makeForm8582Fields(2026);
 
 export const form8582FieldsForYear = (taxYear: number) => (taxYear >= 2026 ? FORM_8582_FIELDS_2026 : FORM_8582_FIELDS);
 export const FORM_8582_MAX_TABLE_ROWS = 5;
@@ -95,7 +82,7 @@ export function mapForm8582Fields(input: TaxReturnInput, result: TaxCalculationR
   const { federal } = result;
   const out = supportingFieldWriter(federal.roundingMode);
   const math = makeLineMath(federal.roundingMode);
-  const F = federal.taxYear >= 2026 ? FORM_8582_FIELDS_2026 : FORM_8582_FIELDS;
+  const F = form8582FieldsForYear(federal.taxYear);
   const s = summarizeForm8582(input, result);
   const totalFormLosses = sumSafeCents([s.line1b, s.line1c, s.line2b, s.line2c]);
   if (totalFormLosses === 0 && federal.passiveLossDisallowedCents === 0) return out.done();

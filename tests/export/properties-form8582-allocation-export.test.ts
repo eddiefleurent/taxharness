@@ -4,6 +4,7 @@ import * as fc from "fast-check";
 import { ParseSpeeds, PDFDocument, type PDFForm } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { fillOfficialIrsForms, type OfficialIrsTemplates } from "../../src/export/acroform-filler.js";
+import { form8582FieldsForYear } from "../../src/export/federal/f8582-fields.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
@@ -40,6 +41,17 @@ const partSeven = (form: PDFForm, row: number, column: number) =>
   field(form, `Table_Part7[0].Row${row + 1}[0].f2_${70 + row * 5 + column}[0]`);
 const partEight = (form: PDFForm, row: number, column: number) =>
   field(form, `Table_PartVIII[0].Row${row + 1}[0].f2_${98 + row * 5 + column}[0]`);
+
+it.each([
+  [2025, "f1_03", "Table_Part4", "Table_Part5"],
+  [2026, "f1_3", "Table_PartIV", "Table_PartV"],
+] as const)("uses the printed Form 8582 field layout for %i", (year, income, active, other) => {
+  const fields = form8582FieldsForYear(year);
+  expect(fields.line1aActiveIncome).toBe(`topmostSubform[0].Page1[0].${income}[0]`);
+  expect(fields.line11TotalLossesAllowed).toBe("topmostSubform[0].Page1[0].f1_19[0]");
+  expect(fields.partFourTotalIncome).toBe(`topmostSubform[0].Page1[0].${active}[0].Row6[0].f1_50[0]`);
+  expect(fields.partFiveTotalOverallLoss).toBe(`topmostSubform[0].Page2[0].${other}[0].Total[0].f2_35[0]`);
+});
 
 describe.skipIf(!HAS_TEMPLATES)("Form 8582 Parts VI-VIII on the official 2025 PDF", () => {
   it("fills the unallowed and allowed loss rows for a fully disallowed rental loss", async () => {
