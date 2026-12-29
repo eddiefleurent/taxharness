@@ -1,5 +1,6 @@
 import {
   buildFilingTransferSheet,
+  describeTxfCoverage,
   ExportReconciliationError,
   evaluateExportReadiness,
   exportTxf,
@@ -9,6 +10,7 @@ import { formatUsd } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import { calculateReturn } from "../../tax/engine.js";
 import { dispatchFilingToolCall, FILING_TOOLS } from "./filing-tools.js";
+import { attachBlockerFieldPaths } from "./input-diagnostics.js";
 import { prepare } from "./parse-input.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { isRecord, toolResult } from "./result.js";
@@ -20,7 +22,7 @@ export const EXPORT_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_transfer_sheet",
     title: "Transfer sheet",
-    description: "Reconciled transfer sheet; no PII",
+    description: "Transfer sheet; no PII",
     inputSchema: COMPACT_TAX_INPUT_OBJECT_SCHEMA,
     outputSchema: {
       type: "object",
@@ -50,6 +52,7 @@ export const EXPORT_TOOLS: readonly McpToolDefinition[] = [
         path: { type: "string" },
         bytes: { type: "integer" },
         warnings: { type: "array" },
+        manualEntryNotices: { type: "array" },
       },
     },
     annotations: READ_ONLY_ANNOTATIONS,
@@ -166,7 +169,7 @@ export function dispatchExportToolCall(name: string, rawArgs: unknown, limits?: 
     parsedInput: input,
   });
   if (invariants.length > 0 || !gate.ok) {
-    const reasons = sanitizeDiagnostics(gate.readiness.reasons, sanitize);
+    const reasons = attachBlockerFieldPaths(sanitizeDiagnostics(gate.readiness.reasons, sanitize));
     return toolResult(
       {
         error: invariants.length > 0 ? "Export blocked: unresolved tax invariants." : "Export blocked: return is not filing-ready.",
@@ -209,9 +212,18 @@ export function dispatchExportToolCall(name: string, rawArgs: unknown, limits?: 
     }
   }
   try {
-    const txf = exportTxf(anonymizeTxfInput(input), result);
+    const anonymized = anonymizeTxfInput(input);
+    const txf = exportTxf(anonymized, result);
     const recordCount = Math.max(0, txf.split(/\r?\n/).filter((line) => line === "^").length - 1);
-    return toolResult({ taxYear: result.federal.taxYear, filingStatus: result.filingStatus, recordCount, txf, warnings });
+    const manualEntryNotices = describeTxfCoverage(anonymized, result).manualEntryNotices.map((notice) => sanitize(notice));
+    return toolResult({
+      taxYear: result.federal.taxYear,
+      filingStatus: result.filingStatus,
+      recordCount,
+      txf,
+      warnings,
+      manualEntryNotices,
+    });
   } catch (error) {
     if (error instanceof ExportReconciliationError) {
       return toolResult({ error: "Export reconciliation failed.", code: sanitize(error.code) }, true);

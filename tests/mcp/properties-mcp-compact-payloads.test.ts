@@ -201,10 +201,14 @@ describe("MCP compact payloads and line-filtered receipts", () => {
               expect(match.disqualifiers).toEqual(option.disqualifiers);
             }
             if (option.id === "txf" && option.cons && option.cons.length > 0) {
-              expect(match.cons).toEqual(option.cons);
+              expect(match.cons).toHaveLength(option.cons.length);
+              expect(match.cons?.slice(1)).toEqual(option.cons.slice(1));
+              expect((match.cons ?? []).join(" ")).not.toContain("listed above");
               if (balanceMode !== "zero") {
                 expect(JSON.stringify(match.cons)).toContain("199A");
               }
+            } else if (option.eligible && option.cons && option.cons.length > 0) {
+              expect(match.cons).toEqual(option.cons);
             }
           }
 

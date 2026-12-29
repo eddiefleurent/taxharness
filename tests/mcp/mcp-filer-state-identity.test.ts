@@ -57,7 +57,10 @@ describe("federal filer identity on Form 8801 and Schedule R", () => {
     const { payload, outputDir, isError } = await runPacket({ input, filer: FILER }, dirs);
     expect(isError).toBe(false);
     expect(payload.attachedForms).toContain("f8801");
-    expect(payload.handFillPiiFields).toEqual([]);
+    expect(payload.handFillPiiFields).toEqual([
+      "Bank routing & account number (for direct deposit or debit)",
+      "Signature(s), date, and occupation(s) (both spouses must sign if MFJ)",
+    ]);
     const federal = await loadPdf(outputDir, "01-federal-1040-packet.pdf");
     expect(fieldText(federal, "f8801", "topmostSubform[0].Page1[0].f1_1[0]")).toBe("Testa Syntheticson");
     expect(fieldText(federal, "f8801", "topmostSubform[0].Page1[0].f1_2[0]")).toBe("900-12-3456");

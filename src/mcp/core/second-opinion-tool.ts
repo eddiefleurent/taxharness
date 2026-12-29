@@ -66,9 +66,21 @@ export const SECOND_OPINION_TOOL: McpToolDefinition = {
 export function auditPacket(args: Record<string, unknown>, limits?: ComplexityLimits) {
   try {
     const rawInput = isRecord(args.input) ? stripRootSchema(args.input) : args.input;
+    const inputLabels = labelsFrom(args.input);
     const parsed = parseTaxInput(rawInput, limits);
-    if (!parsed.ok || !AuditInputSchema.safeParse(rawInput).success)
-      return toolResult({ error: "Supply a valid return with explicit taxYear, filingStatus, state and roundingMode." }, true);
+    if (!parsed.ok) return toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, inputLabels) }, true);
+    const auditInput = AuditInputSchema.safeParse(rawInput);
+    if (!auditInput.success)
+      return toolResult(
+        {
+          error: "Supply a valid return with explicit taxYear, filingStatus, state and roundingMode.",
+          issues: sanitizeIssues(
+            auditInput.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+            inputLabels,
+          ),
+        },
+        true,
+      );
     const rawPacket =
       isRecord(args.packet) && isRecord(args.packet.input) ? { ...args.packet, input: stripRootSchema(args.packet.input) } : args.packet;
     const packet = FiledPacketSchema.safeParse(rawPacket);

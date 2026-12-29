@@ -432,6 +432,11 @@ export async function runStatePacket(
 
 const END_TO_END_KEYS = new Set(["nj_1040", "ga_500", "ca_540"]);
 
+export const HAND_FILL_NO_BANK = [
+  "Bank routing & account number (for direct deposit or debit)",
+  "Signature(s), date, and occupation(s) (both spouses must sign if MFJ)",
+] as const;
+
 export async function loadPdf(dir: string, name: string): Promise<PDFDocument> {
   return PDFDocument.load(readFileSync(join(dir, name)), { ignoreEncryption: true });
 }
@@ -459,14 +464,16 @@ export function expectEmpty(doc: PDFDocument, key: string, field: string): void 
 
 export async function verifyStateIdentityCase(stateCase: StateCase): Promise<void> {
   const dirs: string[] = [];
-  const run = END_TO_END_KEYS.has(stateCase.key) ? runPacket : runStatePacket;
+  const isFullPacket = END_TO_END_KEYS.has(stateCase.key);
+  const expectedHandFill = isFullPacket ? [...HAND_FILL_NO_BANK] : [];
+  const run = isFullPacket ? runPacket : runStatePacket;
   try {
     const [single, joint] = await Promise.all([
       run({ input: stateInput(stateCase.code, "single", stateCase.partYear === true), filer: FILER }, dirs),
       run({ input: stateInput(stateCase.code, "mfj", stateCase.partYear === true), filer: { ...FILER, ...SPOUSE } }, dirs),
     ]);
     if (single.isError) throw new Error(JSON.stringify(single.payload));
-    expect(single.payload.handFillPiiFields, `${stateCase.key} single`).toEqual([]);
+    expect(single.payload.handFillPiiFields, `${stateCase.key} single`).toEqual(expectedHandFill);
     expect(single.payload.stateExports).toEqual([
       expect.objectContaining({
         code: stateCase.code,
@@ -487,7 +494,7 @@ export async function verifyStateIdentityCase(stateCase: StateCase): Promise<voi
     for (const field of stateCase.absentOnJoint ?? []) expectEmpty(singleDoc, stateCase.key, field);
 
     if (joint.isError) throw new Error(JSON.stringify(joint.payload));
-    expect(joint.payload.handFillPiiFields, `${stateCase.key} mfj`).toEqual([]);
+    expect(joint.payload.handFillPiiFields, `${stateCase.key} mfj`).toEqual(expectedHandFill);
     expect(JSON.stringify(joint.payload)).not.toContain("900-98-7654");
     expect(JSON.stringify(joint.payload)).not.toContain("Syntheticson");
     for (const [field, expected] of stateCase.primary) {

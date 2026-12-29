@@ -14,7 +14,7 @@ import { dispatchLocalFilingPacket } from "../../src/mcp/packet/filing-packet.js
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { form8958Case } from "../helpers/acroform-deferral-case.js";
-import { runStatePacket } from "../helpers/mcp-filer-state-identity-harness.js";
+import { HAND_FILL_NO_BANK, runStatePacket } from "../helpers/mcp-filer-state-identity-harness.js";
 import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const dirs: string[] = [];
@@ -448,10 +448,11 @@ describe("state filer identity auto-fill over real 2025 PDFs", () => {
         await expectKyDirectFill(stateCase);
         return;
       }
+      const expectedHandFill = stateCase.key === "nj_1040nr" ? [...HAND_FILL_NO_BANK] : [];
       const run = (args: Record<string, unknown>) => (stateCase.key === "nj_1040nr" ? runPacket(args) : runStatePacket(args, dirs));
       const single = await run({ input: stateInput(stateCase.code, "single", stateCase.residency), filer: FILER });
       if (single.isError) throw new Error(JSON.stringify(single.payload));
-      expect(single.payload.handFillPiiFields, `${stateCase.key} single`).toEqual([]);
+      expect(single.payload.handFillPiiFields, `${stateCase.key} single`).toEqual(expectedHandFill);
       expect(single.payload.stateExports).toEqual([
         expect.objectContaining({
           code: stateCase.code,
@@ -467,7 +468,7 @@ describe("state filer identity auto-fill over real 2025 PDFs", () => {
       }
       const joint = await run({ input: stateInput(stateCase.code, "mfj", stateCase.residency), filer: { ...FILER, ...SPOUSE } });
       if (joint.isError) throw new Error(JSON.stringify(joint.payload));
-      expect(joint.payload.handFillPiiFields, `${stateCase.key} mfj`).toEqual([]);
+      expect(joint.payload.handFillPiiFields, `${stateCase.key} mfj`).toEqual(expectedHandFill);
       expect(JSON.stringify(joint.payload)).not.toContain("900-98-7654");
       const jointDoc = await loadPdf(joint.outputDir, `02-state-${stateCase.code}-packet.pdf`);
       for (const [field, expected] of stateCase.primary) {
@@ -550,14 +551,11 @@ describe("federal filer identity on extra Schedule C copies and Form 8958", () =
 
   test("fills Form 8958 spouse identity on MFS community-property returns without leaking spouse onto Form 1040", async () => {
     const merged = await PDFDocument.create();
-    for (const [key, prefix] of [
-      ["f8958", "f8958"],
-      ["f1040", "f1040"],
-    ] as const) {
+    for (const key of ["f8958", "f1040"] as const) {
       const source = await PDFDocument.load(readFileSync(resolve(process.cwd(), `assets/forms/2025/${key}.pdf`)), {
         ignoreEncryption: true,
       });
-      await appendDocumentPages(merged, source, source.getPageIndices(), { flatten: false, fieldPrefix: prefix });
+      await appendDocumentPages(merged, source, source.getPageIndices(), { flatten: false, fieldPrefix: key });
     }
     const mergedBytes = await merged.save();
     const jointParse = parseFiler({ ...FILER, ...SPOUSE });

@@ -20,7 +20,9 @@ import { isCommunityPropertyMfsReturn } from "../../tax/scope-fences.js";
 import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { validateOutputDir } from "../../workspace/fs-safe.js";
 import { findLocalFormsDir, loadLocalTemplate } from "../../workspace/local-templates.js";
+import { attachBlockerFieldPaths } from "../core/input-diagnostics.js";
 import type { McpToolCallResult } from "../core/protocol.js";
+import { toolResult } from "../core/result.js";
 import {
   type ExtractionReview,
   extractionReviewManualSteps,
@@ -41,18 +43,12 @@ import { type FilerIdentity, parseFiler } from "../filer/input.js";
 import { cleanupWrittenFiles, sanitizePacketError, writePdfExclusive } from "../io/local-fs.js";
 import { buildCoverChecklistPdf } from "./cover-checklist.js";
 import { writeStatePackets } from "./states.js";
+import { isTemplateFailureError, LocalTemplateError, templateErrorMessage, wrapTemplateLoad } from "./template-error.js";
 import { parseVoucherOptions, writeVoucherPackets } from "./vouchers.js";
 
 export { LOCAL_FILING_PACKET_TOOL } from "./states.js";
 
 const CORE_ATTACHABLE_FORMS = ["f1040sb", "f1040sd", "f1040s8", "f8949"] as const;
-
-function localResult(payload: unknown, isError = false): McpToolCallResult {
-  const result: McpToolCallResult = { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
-  if (!isError && isRecord(payload)) result.structuredContent = payload;
-  if (isError) result.isError = true;
-  return result;
-}
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -100,44 +96,55 @@ export async function renderLocalFilingPacketPdf(
     if (!rendered.ok) return { ok: false, error: rendered.message };
     return { ok: true, pdf: rendered.pdf };
   } catch (err) {
+    if (err instanceof LocalTemplateError) return { ok: false, error: err.message };
+    if (isTemplateFailureError(err)) {
+      return { ok: false, error: templateErrorMessage("Official IRS PDF template is missing or corrupt locally.") };
+    }
     return { ok: false, error: sanitizePacketError(err) };
   }
 }
 
 export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: ComplexityLimits): Promise<McpToolCallResult> {
   if (exceedsComplexityLimits(rawArgs, limits)) {
-    return localResult({ error: "Input exceeds maximum allowed length or complexity limits." }, true);
+    return toolResult({ error: "Input exceeds maximum allowed length or complexity limits." }, true);
   }
-  if (!isRecord(rawArgs)) return localResult({ error: "Invalid params: expected object." }, true);
+  if (!isRecord(rawArgs)) return toolResult({ error: "Invalid params: expected object." }, true);
 
   const rawLabelSet = new Set<string>();
   collectCallerLabels(rawArgs.input, rawLabelSet);
   const rawLabels = [...rawLabelSet].sort((a, b) => b.length - a.length);
   const parsed = parseTaxInput(rawArgs.input, limits);
   if (!parsed.ok) {
-    return localResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, rawLabels) }, true);
+    return toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, rawLabels) }, true);
   }
 
   const filerParse = parseFiler(rawArgs.filer);
-  if (!filerParse.ok) return localResult({ error: filerParse.error }, true);
+  if (!filerParse.ok) return toolResult({ error: filerParse.error }, true);
   const filer: FilerIdentity | undefined = filerParse.filer;
   if (filer) {
     if (isJointSpouseReturn(parsed.data) && !filer.spouse) {
-      return localResult(
+      return toolResult(
         { error: "Invalid filer: spouseFirstName, spouseLastName, and spouseSsn are required for a joint (mfj) return." },
         true,
       );
     }
     if (!isJointSpouseReturn(parsed.data) && filer.spouse && !isCommunityPropertyMfsReturn(parsed.data)) {
-      return localResult({ error: "Invalid filer: spouse fields cannot be provided for a non-joint return." }, true);
+      return toolResult({ error: "Invalid filer: spouse fields cannot be provided for a non-joint return." }, true);
     }
   }
 
+  if (rawArgs.flatten !== undefined && typeof rawArgs.flatten !== "boolean") {
+    return toolResult({ error: "Invalid flatten: must be a boolean." }, true);
+  }
+  if (rawArgs.includeState !== undefined && typeof rawArgs.includeState !== "boolean") {
+    return toolResult({ error: "Invalid includeState: must be a boolean." }, true);
+  }
+
   const voucherOptions = parseVoucherOptions(rawArgs);
-  if (!voucherOptions.ok) return localResult({ error: voucherOptions.error }, true);
+  if (!voucherOptions.ok) return toolResult({ error: voucherOptions.error }, true);
 
   const dirCheck = validateOutputDir(rawArgs.outputDir);
-  if (!dirCheck.ok) return localResult({ error: dirCheck.error }, true);
+  if (!dirCheck.ok) return toolResult({ error: dirCheck.error }, true);
 
   const input = parsed.data;
   const labelSet = new Set<string>();
@@ -150,11 +157,11 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     parsedInput: input,
   });
   if (result.invariants.length > 0 || !gate.ok) {
-    return localResult(
+    return toolResult(
       {
         error: result.invariants.length > 0 ? "Export blocked: unresolved tax invariants." : "Export blocked: return is not filing-ready.",
         status: gate.readiness.status,
-        reasons: sanitizeDiagnostics(gate.readiness.reasons, sanitize),
+        reasons: attachBlockerFieldPaths(sanitizeDiagnostics(gate.readiness.reasons, sanitize)),
         invariants: sanitizeDiagnostics(result.invariants, sanitize),
       },
       true,
@@ -164,15 +171,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
   const hasOfficialTemplates = hasOfficialAcroFormTemplates(input.taxYear);
   const templatesRoot = hasOfficialTemplates ? findTemplatesRoot(input.taxYear) : null;
   if (hasOfficialTemplates && !templatesRoot) {
-    return localResult({ error: `Official IRS templates not found locally for ${input.taxYear}. Run make fetch-forms.` }, true);
-  }
-
-  const officialTemplates: OfficialIrsTemplates = {};
-  if (templatesRoot !== null) {
-    for (const key of CORE_IRS_FORM_KEYS) {
-      const bytes = await loadLocalTemplate(REPO_ROOT, input.taxYear, key);
-      if (bytes) officialTemplates[key] = bytes;
-    }
+    return toolResult({ error: `Official IRS templates not found locally for ${input.taxYear}. Run make fetch-forms.` }, true);
   }
 
   const flatten = rawArgs.flatten === true;
@@ -181,12 +180,19 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
 
   const writtenPaths: string[] = [];
   try {
+    const officialTemplates: OfficialIrsTemplates = {};
+    if (templatesRoot !== null) {
+      for (const key of CORE_IRS_FORM_KEYS) {
+        const bytes = await wrapTemplateLoad(() => loadLocalTemplate(REPO_ROOT, input.taxYear, key), key);
+        if (bytes) officialTemplates[key] = bytes;
+      }
+    }
     const federalPacket =
       templatesRoot !== null
         ? await generateValidatedFilingPacket(result, {
             input,
             officialTemplates,
-            loadSupportingTemplate: (key) => loadLocalTemplate(REPO_ROOT, input.taxYear, key),
+            loadSupportingTemplate: (key) => wrapTemplateLoad(() => loadLocalTemplate(REPO_ROOT, input.taxYear, key), key),
             flatten: filer ? false : flatten,
             identityPrefilled,
             includeTransferSheet: false,
@@ -198,13 +204,13 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       templatesRoot !== null &&
       (federalPacket.missingTemplates.length > 0 || federalPacket.diagnostics.some((diagnostic) => diagnostic.code === "missing_field"));
     if (federalPacket.readiness.status !== "ready" || federalPacket.pdf.byteLength === 0 || hasMissingTemplate) {
-      return localResult(
+      return toolResult(
         {
           error: hasMissingTemplate
             ? "Export blocked: required IRS PDF template is missing locally. Run make fetch-forms."
             : "Export blocked: generated federal packet fell back to draft and is not filing-ready.",
           status: federalPacket.readiness.status,
-          reasons: sanitizeDiagnostics(federalPacket.readiness.reasons, sanitize),
+          reasons: attachBlockerFieldPaths(sanitizeDiagnostics(federalPacket.readiness.reasons, sanitize)),
         },
         true,
       );
@@ -212,11 +218,11 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
 
     const plan = buildFilingPlan(input, result);
     const recheck = validateOutputDir(dirCheck.dir);
-    if (!recheck.ok) return localResult({ error: recheck.error }, true);
+    if (!recheck.ok) return toolResult({ error: recheck.error }, true);
     await mkdir(recheck.dir, { recursive: true, mode: 0o700 });
     const dirStat = lstatSync(recheck.dir);
     if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
-      return localResult({ error: "Invalid outputDir: target is not a real directory." }, true);
+      return toolResult({ error: "Invalid outputDir: target is not a real directory." }, true);
     }
 
     const files: Array<{ kind: string; path: string; bytes: number; isOfficialForm: boolean }> = [];
@@ -239,7 +245,9 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       }
     } else if ((input.capitalLots?.length ?? 0) > 0) {
       const template8949 = officialTemplates.f8949;
-      if (!template8949) throw new Error("Export blocked: required IRS PDF template is missing locally. Run make fetch-forms.");
+      if (!template8949) {
+        throw new LocalTemplateError("Export blocked: required IRS PDF template (f8949) is missing locally. Run make fetch-forms.");
+      }
       const raw8949 = await generateForm8949Pdf(input, result, template8949, { flatten: filer ? false : flatten, strict: true });
       const form8949Bytes = filer ? await applyFilerToFederalPacket(raw8949, filer, flatten, input, result) : raw8949;
       const form8949Path = join(dirCheck.dir, "03-form-8949-freetaxusa.pdf");
@@ -302,7 +310,15 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     files.unshift({ kind: "cover_checklist", path: coverPath, bytes: coverBytes.byteLength, isOfficialForm: false });
     const hasWorksheet = stateExports.some((s) => !s.isOfficialForm);
     const warnings = [...packetWarnings, ...federalPacket.warnings, ...voucherWarnings, ...stateWarnings];
-    return localResult({
+    const handFillPiiFields = identityPrefilled
+      ? [
+          ...plan.paperPacket.handFillPiiFields.filter(
+            (field) => /signature/i.test(field) || (!filer?.bank && /bank routing/i.test(field)),
+          ),
+          ...unfilledStatePii,
+        ]
+      : [...plan.paperPacket.handFillPiiFields];
+    return toolResult({
       outputDir: dirCheck.dir,
       files,
       attachedForms,
@@ -312,7 +328,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       mailingAddress: plan.paperPacket.irsMailingAddress,
       directPayUrl: plan.paperPacket.directPayUrl,
       requiredAttachments: plan.paperPacket.requiredAttachments,
-      handFillPiiFields: identityPrefilled ? unfilledStatePii : plan.paperPacket.handFillPiiFields,
+      handFillPiiFields,
       ...(warnings.length > 0 ? { warnings } : {}),
       ...(hasWorksheet
         ? {
@@ -323,6 +339,10 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     });
   } catch (err) {
     cleanupWrittenFiles(writtenPaths);
-    return localResult({ error: sanitizePacketError(err) }, true);
+    if (err instanceof LocalTemplateError) return toolResult({ error: err.message }, true);
+    if (isTemplateFailureError(err)) {
+      return toolResult({ error: templateErrorMessage("Official IRS PDF template is missing or corrupt locally.") }, true);
+    }
+    return toolResult({ error: sanitizePacketError(err) }, true);
   }
 }

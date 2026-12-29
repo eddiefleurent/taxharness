@@ -62,18 +62,18 @@ describe("local MCP amendment packet opt-in", () => {
         const request = { packet: true, outputDir: root };
         const result = await call(request);
         const file = "f1040x-packet.pdf";
+        const path = join(root, file);
         expect(result.isError).toBeUndefined();
         expect(result.structuredContent).toMatchObject({
           packet: file,
+          path,
           forms: ["f1040x", "f1040", "f1040sb"],
           removedForms: [],
           pageCount: 6,
           report: { draft: true, taxYear: 2025 },
         });
         expect(JSON.stringify(result)).not.toMatch(/Private Example Bank|synthetic-private-id|%PDF-/i);
-        expect(JSON.stringify(result)).not.toContain(root);
         expect(readdirSync(root)).toEqual([file]);
-        const path = join(root, file);
         expect(statSync(path).mode & 0o777).toBe(0o600);
         const saved = readFileSync(path);
         const pdf = await PDFDocument.load(saved);
