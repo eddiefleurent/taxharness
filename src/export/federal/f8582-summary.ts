@@ -37,11 +37,12 @@ interface Form8582Summary {
   releasedOutsideFormCents: number;
 }
 
-function makeRow(name: string, cur: number, priorLoss: number, reportedOn = "Sch E"): Form8582ActivityRow {
+function makeRow(name: string, cur: number, priorLoss: number, reportedOn = "Sch E", order = 0): Form8582ActivityRow {
   const net = minus(cur, priorLoss);
   return {
     name,
     reportedOn,
+    order,
     income: positive(cur),
     loss: positive(-cur),
     priorLoss,
@@ -144,7 +145,7 @@ export function summarizeForm8582(input: TaxReturnInput, result: TaxCalculationR
       if (passiveCur === 0 && passivePrior === 0) continue;
       const isRental = act.activityKind === "rental" || act.activeRentalParticipation;
       const reportedOn = act.activityKind?.startsWith("k1_") ? "Sch E, line 28" : isRental ? "Sch E, line 22" : undefined;
-      const row = makeRow(act.name ?? act.id ?? `Passive activity ${i + 1}`, passiveCur, passivePrior, reportedOn);
+      const row = makeRow(act.name ?? act.id ?? `Passive activity ${i + 1}`, passiveCur, passivePrior, reportedOn, i);
       (!treatedAsNonPassive && !edpaLossRelease && act.activeRentalParticipation && !isShortTermRentalActivity(act)
         ? activeRows
         : otherRows

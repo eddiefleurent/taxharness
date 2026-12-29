@@ -63,4 +63,75 @@ describe("explain_line for Form 8582", () => {
       { numRuns: 40 },
     );
   });
+
+  it("rounds the phaseout limit up to a whole dollar at $100,001 of MAGI", () => {
+    const line = explain(
+      {
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "none",
+        roundingMode: "wholeDollar",
+        w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: 10_000_100, box2FedWithheldCents: 0 }],
+        scheduleEProperties: [{ rentsReceivedCents: 0, expensesCents: 3_000_000, activeRentalParticipation: true }],
+      },
+      "11",
+    );
+    expect(line.amountCents).toBe(2_500_000);
+    expect(line.steps.map((step) => step.statement).join("\n")).toContain(`leaves ${usd(25_000)}`);
+  });
+
+  it("separates disposition releases from Form 8582 totals and shows how line 11 is formed", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 20_000 }), fc.integer({ min: 100, max: 20_000 }), (limited, released) => {
+        const input = {
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: 25_000_000, box2FedWithheldCents: 0 }],
+          scheduleEProperties: [
+            { rentsReceivedCents: 0, expensesCents: limited * 100, activeRentalParticipation: true },
+            { rentsReceivedCents: 0, expensesCents: released * 100, activeRentalParticipation: true, disposedInFull: true },
+          ],
+        };
+        const line11 = explain(input, "11");
+        expect(line11.amountCents).toBe(released * 100);
+        expect(line11.steps.map((step) => step.amountCents)).toEqual(expect.arrayContaining([released * 100, -limited * 100, 0]));
+        expect(line11.steps.at(-1)!.statement).toContain(`${usd(released)} released outside`);
+        const carry = explain(input, "Carryfwd");
+        expect(carry.amountCents).toBe(limited * 100);
+        expect(carry.steps[0]!.amountCents).toBe(limited * 100);
+        expect(carry.steps.at(-1)!.statement).toContain(`Total losses ${usd(limited)} less allowed ${usd(0)}`);
+      }),
+      { numRuns: 20 },
+    );
+  });
+
+  it("keeps prior suspended losses of activities that turned nonpassive", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 20_000 }), (prior) => {
+        const input = {
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          realEstateProfessional: true,
+          w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: 16_000_000, box2FedWithheldCents: 0 }],
+          scheduleEProperties: [
+            {
+              rentsReceivedCents: 0,
+              expensesCents: 0,
+              priorSuspendedLossCents: prior * 100,
+              materialParticipation: true,
+              activeRentalParticipation: true,
+            },
+          ],
+        };
+        const line11 = explain(input, "11");
+        expect(line11.steps.map((step) => step.amountCents)).toContain(-prior * 100);
+        const carry = explain(input, "Carryfwd");
+        expect(carry.amountCents).toBe(prior * 100);
+        expect(carry.steps[0]!.amountCents).toBe(prior * 100);
+      }),
+      { numRuns: 10 },
+    );
+  });
 });

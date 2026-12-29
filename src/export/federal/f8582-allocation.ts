@@ -130,6 +130,16 @@ function writePart(ctx: PartContext, part: Form8582AllocationPart, rows: readonl
   });
 }
 
+function allocateInOrder(
+  rows: readonly Form8582ActivityRow[],
+  totalCents: number,
+  weight: (row: Form8582ActivityRow) => number,
+  roundRational: (num: bigint, den: bigint) => number,
+): Map<Form8582ActivityRow, number> {
+  const shares = allocateProportionally(totalCents, rows.map(weight), roundRational);
+  return new Map(rows.map((row, i) => [row, shares[i] ?? 0]));
+}
+
 export function writeForm8582Allocations(
   params: PartContext & {
     activeRows: readonly Form8582ActivityRow[];
@@ -141,40 +151,37 @@ export function writeForm8582Allocations(
 ): void {
   const { activeRows, otherRows, specialAllowanceCents, unallowedCents, roundRational } = params;
   const activeLosses = activeRows.filter((r) => r.overallLoss > 0);
-  const shares = allocateProportionally(
-    specialAllowanceCents,
-    activeLosses.map((r) => r.overallLoss),
-    roundRational,
-  );
+  const losses = [...activeRows, ...otherRows].filter((r) => sumSafeCents([r.loss, r.priorLoss]) > 0);
+  const engineOrder = [...losses].sort((a, b) => a.order - b.order);
+  const shares = allocateInOrder(engineOrder, specialAllowanceCents, (r) => (activeLosses.includes(r) ? r.overallLoss : 0), roundRational);
   if (specialAllowanceCents > 0) {
     writePart(
       params,
       "six",
-      activeLosses.map((r, i) => {
-        const share = shares[i] ?? 0;
+      activeLosses.map((r) => {
+        const share = shares.get(r) ?? 0;
         return { name: r.name, schedule: r.reportedOn, amounts: [r.overallLoss, share, minus(r.overallLoss, share)] };
       }),
     );
   }
   if (unallowedCents <= 0) return;
 
-  const losses = [...activeLosses, ...otherRows.filter((r) => r.overallLoss > 0)];
-  const remaining = losses.map((r, i) => minus(r.overallLoss, shares[i] ?? 0));
-  const unallowed = allocateProportionally(unallowedCents, remaining, roundRational);
+  const remaining = (r: Form8582ActivityRow) => minus(r.overallLoss, shares.get(r) ?? 0);
+  const unallowed = allocateInOrder(engineOrder, unallowedCents, remaining, roundRational);
   writePart(
     params,
     "seven",
-    losses.flatMap((r, i) => {
-      const loss = remaining[i] ?? 0;
-      return loss > 0 ? [{ name: r.name, schedule: r.reportedOn, amounts: [loss, unallowed[i] ?? 0] }] : [];
+    losses.flatMap((r) => {
+      const loss = remaining(r);
+      return loss > 0 ? [{ name: r.name, schedule: r.reportedOn, amounts: [loss, unallowed.get(r) ?? 0] }] : [];
     }),
   );
   writePart(
     params,
     "eight",
-    losses.map((r, i) => {
+    losses.map((r) => {
       const loss = sumSafeCents([r.loss, r.priorLoss]);
-      const disallowed = unallowed[i] ?? 0;
+      const disallowed = unallowed.get(r) ?? 0;
       return { name: r.name, schedule: r.reportedOn, amounts: [loss, disallowed, minus(loss, disallowed)] };
     }),
   );

@@ -12,13 +12,61 @@ const FORM = "Form 8582";
 const LINE11_LABEL = "Passive activity losses allowed (Form 8582 / Schedule E)";
 const CARRY_LABEL = "Disallowed passive activity loss carryforward";
 
-const netOf = (a: PassiveActivityResult): number => sumSafeCents([a.currentIncomeOrLossCents, -a.priorSuspendedLossCents]);
+interface Form8582PassivePortion {
+  currentCents: number;
+  priorCents: number;
+  releasedOutsideCents: number;
+}
 
-const isLimited = (a: PassiveActivityResult): boolean => !a.treatedAsNonPassive && !(a.disposedInFull && netOf(a) < 0);
+function form8582PassivePortion(activity: PassiveActivityResult): Form8582PassivePortion {
+  const { currentIncomeOrLossCents: current, priorSuspendedLossCents: prior, treatedAsNonPassive, disposedInFull } = activity;
+  const currentLoss = Math.max(0, -current);
+  if (treatedAsNonPassive) {
+    const priorUsed = Math.min(prior, Math.max(0, current));
+    const priorCents = disposedInFull ? 0 : sumSafeCents([prior, -priorUsed]);
+    return { currentCents: 0, priorCents, releasedOutsideCents: sumSafeCents([currentLoss, prior, -priorCents]) };
+  }
+  if (disposedInFull && sumSafeCents([current, -prior]) < 0) {
+    return { currentCents: 0, priorCents: 0, releasedOutsideCents: sumSafeCents([currentLoss, prior]) };
+  }
+  return { currentCents: current, priorCents: prior, releasedOutsideCents: 0 };
+}
 
-function activitySteps(t: LineTrace, ctx: Ctx, activity: PassiveActivityResult, index: number): string {
+interface FormActivity {
+  activity: PassiveActivityResult;
+  index: number;
+  label: string;
+  portion: Form8582PassivePortion;
+}
+
+interface FormTotals {
+  activities: FormActivity[];
+  incomeCents: number;
+  priorCents: number;
+  lossCents: number;
+  allowedCents: number;
+  releasedCents: number;
+}
+
+const netOf = (p: Form8582PassivePortion): number => sumSafeCents([p.currentCents, -p.priorCents]);
+
+function formTotals(f8582: Form8582Result): FormTotals {
+  const activities = f8582.activities.map((activity, index) => ({
+    activity,
+    index,
+    label: activity.name ?? activity.id ?? `Passive activity ${index + 1}`,
+    portion: form8582PassivePortion(activity),
+  }));
+  const incomeCents = sumSafeCents(activities.map((a) => Math.max(0, a.portion.currentCents)));
+  const priorCents = sumSafeCents(activities.map((a) => a.portion.priorCents));
+  const lossCents = sumSafeCents([priorCents, ...activities.map((a) => Math.max(0, -a.portion.currentCents))]);
+  const allowedCents = sumSafeCents([lossCents, -f8582.passiveLossDisallowedCents]);
+  const releasedCents = sumSafeCents([f8582.passiveLossAllowedCents, -allowedCents]);
+  return { activities, incomeCents, priorCents, lossCents, allowedCents, releasedCents };
+}
+
+function activitySteps(t: LineTrace, ctx: Ctx, { activity, index, label, portion }: FormActivity): string {
   const key = `activity.${index + 1}`;
-  const label = activity.name ?? activity.id ?? `Passive activity ${index + 1}`;
   const current = activity.currentIncomeOrLossCents;
   const prop =
     activity.sourceKind === "schedule_e_property" && activity.sourceIndex !== undefined
@@ -36,14 +84,10 @@ function activitySteps(t: LineTrace, ctx: Ctx, activity: PassiveActivityResult, 
   if (activity.priorSuspendedLossCents > 0) {
     from.push(t.fact(`${key}.prior`, `${label} prior suspended loss`, "federal.form8582.activities", activity.priorSuspendedLossCents));
   }
-  return t.step(
-    key,
-    "8582.activity-net",
-    "Form 8582 Parts IV-V",
-    `${label}: rents or income minus expenses, less prior suspended loss = ${formatUsd(netOf(activity))}`,
-    from,
-    netOf(activity),
-  );
+  const statement = activity.treatedAsNonPassive
+    ? `${label}: nonpassive this year; prior suspended loss still subject to the passive limitation = ${formatUsd(netOf(portion))}`
+    : `${label}: rents or income minus expenses, less prior suspended loss = ${formatUsd(netOf(portion))}`;
+  return t.step(key, "8582.activity-net", "Form 8582 Parts IV-V", statement, from, netOf(portion));
 }
 
 function allowanceSteps(t: LineTrace, ctx: Ctx, f8582: Form8582Result, netStep: string): string {
@@ -77,11 +121,25 @@ function allowanceSteps(t: LineTrace, ctx: Ctx, f8582: Form8582Result, netStep: 
   );
 }
 
-function line11(ctx: Ctx, f8582: Form8582Result): LineProvenance {
+function allowedStatement(f8582: Form8582Result, totals: FormTotals, netCents: number): string {
+  const { incomeCents, priorCents, lossCents, allowedCents, releasedCents } = totals;
+  const losses = `${formatUsd(lossCents)} of Form 8582 losses (including ${formatUsd(priorCents)} prior suspended)`;
+  const form =
+    netCents < 0
+      ? `passive income ${formatUsd(incomeCents)} plus special allowance ${formatUsd(f8582.specialAllowanceCents)} allows ${formatUsd(allowedCents)} of ${losses}`
+      : `passive income ${formatUsd(incomeCents)} covers all ${losses}`;
+  const outside =
+    releasedCents > 0
+      ? `; plus ${formatUsd(releasedCents)} released outside the Form 8582 limitation (full disposition or nonpassive treatment) = ${formatUsd(f8582.passiveLossAllowedCents)} allowed`
+      : "";
+  return `Losses allowed this year: ${form}${outside}`;
+}
+
+function line11(ctx: Ctx, f8582: Form8582Result, totals: FormTotals): LineProvenance {
   const t = formTrace(SCOPE, FORM, "11", LINE11_LABEL);
-  const activitySum = f8582.activities.flatMap((activity, index) =>
-    isLimited(activity) ? [{ id: activitySteps(t, ctx, activity, index), amountCents: netOf(activity) }] : [],
-  );
+  const included = totals.activities.filter((a) => a.portion.currentCents !== 0 || a.portion.priorCents !== 0);
+  const activitySum = included.map((a) => ({ id: activitySteps(t, ctx, a), amountCents: netOf(a.portion) }));
+  const netCents = sumSafeCents(activitySum.map((a) => a.amountCents));
   const netStep = t.total(
     "net-passive",
     "8582.3",
@@ -89,34 +147,67 @@ function line11(ctx: Ctx, f8582: Form8582Result): LineProvenance {
     "Net passive activity income or loss before the Form 8582 limitation",
     activitySum,
   );
-  const used = allowanceSteps(t, ctx, f8582, netStep);
+  const from = [
+    netStep,
+    t.step(
+      "passive-income",
+      "8582.10",
+      "Form 8582 lines 1a, 2a and 10",
+      "Passive income available to offset losses",
+      [t.fact("income", "Passive activity income", "federal.form8582.activities", totals.incomeCents)],
+      totals.incomeCents,
+    ),
+    t.step(
+      "form-losses",
+      "8582.losses",
+      "Form 8582 lines 1b-1c and 2b-2c",
+      `Current year and prior suspended losses, of which ${formatUsd(totals.priorCents)} is prior suspended`,
+      [t.fact("losses", "Passive activity losses", "federal.form8582.activities", totals.lossCents)],
+      totals.lossCents,
+    ),
+    allowanceSteps(t, ctx, f8582, netStep),
+  ];
+  const released = totals.activities.filter((a) => a.portion.releasedOutsideCents > 0);
+  if (released.length > 0) {
+    const parts = released.map((a) => ({
+      id: t.fact(
+        `released.${a.index + 1}`,
+        `${a.label} loss released outside Form 8582`,
+        "federal.form8582.activities",
+        a.portion.releasedOutsideCents,
+      ),
+      amountCents: a.portion.releasedOutsideCents,
+    }));
+    from.push(t.total("released", "8582.release", "IRC §469(g)(1), (c)(7)", "Losses released outside the limitation", parts));
+  }
   t.step(
     "allowed",
     "8582.11",
     "Form 8582 line 11; IRC §469",
-    "Losses allowed this year: passive income offsets, plus the special allowance, plus losses released outside the limitation",
-    [netStep, used],
+    allowedStatement(f8582, totals, netCents),
+    from,
     f8582.passiveLossAllowedCents,
   );
   return finish(ctx, t);
 }
 
-function carryforward(ctx: Ctx, f8582: Form8582Result, allowed: LineProvenance): LineProvenance {
+function carryforward(ctx: Ctx, f8582: Form8582Result, totals: FormTotals, allowed: LineProvenance): LineProvenance {
   const t = formTrace(SCOPE, FORM, "Carryfwd", CARRY_LABEL);
-  const totalLossCents = sumSafeCents([f8582.passiveLossAllowedCents, f8582.passiveLossDisallowedCents]);
   const total = t.step(
     "total-losses",
     "8582.losses",
     "Form 8582 lines 1b-1c and 2b-2c",
     "Total current year and prior suspended activity losses",
-    [t.fact("activities", "Passive activity losses", "federal.form8582.activities", totalLossCents)],
-    totalLossCents,
+    [t.fact("activities", "Passive activity losses", "federal.form8582.activities", totals.lossCents)],
+    totals.lossCents,
   );
+  const released =
+    totals.releasedCents > 0 ? `; ${formatUsd(totals.releasedCents)} released outside Form 8582 is excluded from both amounts` : "";
   t.step(
     "carryforward",
     "8582.carryfwd",
     "Form 8582 Part VII; IRC §469(b)",
-    `Total losses ${formatUsd(totalLossCents)} less allowed ${formatUsd(f8582.passiveLossAllowedCents)} are suspended and carried forward`,
+    `Total losses ${formatUsd(totals.lossCents)} less allowed ${formatUsd(totals.allowedCents)} are suspended and carried forward${released}`,
     [total, lastStepId(allowed)],
     f8582.passiveLossDisallowedCents,
   );
@@ -142,14 +233,16 @@ export function buildForm8582(ctx: Ctx): LineProvenance[] {
       ),
     );
   }
-  const allowed = f8582
-    ? line11(ctx, f8582)
-    : fallback("11", LINE11_LABEL, "8582.11", "Form 8582 line 11; IRC §469", fed.passiveLossAllowedCents);
+  const totals = f8582 ? formTotals(f8582) : undefined;
+  const allowed =
+    f8582 && totals
+      ? line11(ctx, f8582, totals)
+      : fallback("11", LINE11_LABEL, "8582.11", "Form 8582 line 11; IRC §469", fed.passiveLossAllowedCents);
   out.push(allowed);
   if (fed.passiveLossDisallowedCents > 0) {
     out.push(
-      f8582
-        ? carryforward(ctx, f8582, allowed)
+      f8582 && totals
+        ? carryforward(ctx, f8582, totals, allowed)
         : fallback("Carryfwd", CARRY_LABEL, "8582.carryfwd", "Form 8582; IRC §469(b)", fed.passiveLossDisallowedCents),
     );
   }

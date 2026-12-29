@@ -95,4 +95,44 @@ describe.skipIf(!HAS_TEMPLATES)("Form 8582 Parts VI-VIII on the official 2025 PD
       { numRuns: 25 },
     );
   }, 120_000);
+
+  it("lists a deductible prior loss on Part VIII when current income leaves no net loss", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.record({ prior: fc.integer({ min: 1, max: 5_000 }), surplus: fc.integer({ min: 1, max: 3_000 }) }),
+        fc.integer({ min: 9_000, max: 12_000 }),
+        async ({ prior, surplus }, otherLoss) => {
+          const income = prior + surplus;
+          const input = draft(20_000_000, [], "cents");
+          input.scheduleEProperties = [
+            { rentsReceivedCents: income * 100, expensesCents: 0, priorSuspendedLossCents: prior * 100, activeRentalParticipation: true },
+            { rentsReceivedCents: 0, expensesCents: otherLoss * 100, activeRentalParticipation: true },
+          ];
+          const form = await exportForm8582(input);
+          expect([2, 3, 4].map((c) => cents(partEight(form, 0, c)))).toEqual([prior * 100, 0, prior * 100]);
+          expect(cents(field(form, "f2_125[0]"))).toBe(income * 100);
+          expect(cents(form.getTextField("topmostSubform[0].Page1[0].f1_19[0]").getText() ?? "")).toBe(income * 100);
+        },
+      ),
+      { numRuns: 8 },
+    );
+  }, 120_000);
+
+  it("suspends the same activity as the calculation under whole-dollar rounding", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.boolean(), async (activeFirst) => {
+        const input = draft(20_000_000, [], "wholeDollar");
+        const active = { rentsReceivedCents: 0, expensesCents: 100, activeRentalParticipation: true };
+        const passive = { rentsReceivedCents: 0, expensesCents: 100, activeRentalParticipation: false };
+        const gain = { rentsReceivedCents: 100, expensesCents: 0, activeRentalParticipation: false };
+        input.scheduleEProperties = activeFirst ? [active, passive, gain] : [passive, active, gain];
+        const expected = calculateReturn(input).federal.form8582!.activities;
+        const suspended = expected.findIndex((activity) => activity.disallowedCarryforwardOutCents > 0);
+        const form = await exportForm8582(input);
+        const rows = [0, 1].map((row) => ({ name: partEight(form, row, 0), unallowed: cents(partEight(form, row, 3)) }));
+        expect(rows.find((row) => row.unallowed > 0)?.name).toBe(expected[suspended]!.name);
+      }),
+      { numRuns: 4 },
+    );
+  }, 120_000);
 });
