@@ -1,5 +1,5 @@
 import { sumSafeCents } from "./core/money.js";
-import { type Holding, isoDay, type Piece } from "./wash-sale-holdings.js";
+import { type Holding, isoDay, type Piece, splitPiece } from "./wash-sale-holdings.js";
 
 export type Sale = Holding & { soldDay: number };
 
@@ -18,6 +18,50 @@ export function closesCycle(piece: Piece, target: Piece): boolean {
     for (const match of current.allocation?.matches ?? []) reachable.add(match.target);
   }
   return false;
+}
+
+type Allocation = NonNullable<Piece["allocation"]>;
+type Link = Allocation["matches"][number]["link"];
+
+export function splitReplacement(piece: Piece, units: number, links: Link[]): Piece {
+  const taken = splitPiece(piece, units);
+  const queue = [{ original: piece, part: taken }];
+  for (const { original, part } of queue) {
+    const plan = original.allocation;
+    if (!plan) continue;
+    const loss = proRata(plan.loss, part.units, plan.units);
+    const prefix: Allocation = { units: part.units, loss, matches: [] };
+    part.allocation = prefix;
+    plan.units -= part.units;
+    plan.loss = sumSafeCents([plan.loss, -loss]);
+    let left = part.units;
+    let consumed = 0;
+    for (const match of plan.matches) {
+      if (!left) break;
+      const { target, holding, link } = match;
+      if (link.matchedMicroShares <= left) {
+        prefix.matches.push(match);
+        consumed++;
+        left -= link.matchedMicroShares;
+        continue;
+      }
+      const child = splitPiece(target, left);
+      holding.pieces.push(child);
+      queue.push({ original: target, part: child });
+      const cents = proRata(link.disallowedLossCents, left, link.matchedMicroShares);
+      const split = { ...link, matchedMicroShares: left, disallowedLossCents: cents, basisAdjustmentCents: holding.ira ? 0 : cents };
+      link.matchedMicroShares -= left;
+      link.disallowedLossCents = sumSafeCents([link.disallowedLossCents, -cents]);
+      if (!holding.ira) link.basisAdjustmentCents = link.disallowedLossCents;
+      links.push(split);
+      prefix.matches.push({ target: child, holding, link: split });
+      break;
+    }
+    plan.matches.splice(0, consumed);
+    part.washedCents = sumSafeCents(prefix.matches.map(({ link }) => link.disallowedLossCents));
+    original.washedCents = sumSafeCents(plan.matches.map(({ link }) => link.disallowedLossCents));
+  }
+  return taken;
 }
 
 export function revise(piece: Piece, extra: number, addedDays: number, pending: Set<Sale>): void {

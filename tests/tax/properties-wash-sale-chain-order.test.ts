@@ -317,3 +317,22 @@ it("carries a later long-term loss through an already matched sale to open and s
     },
   });
 });
+
+it("tacks a later five-share loss onto only five of ten downstream shares", () => {
+  runProperty({
+    name: "wash-partial-revised-holding-period",
+    runs: 40,
+    baseSeed: 469,
+    generate: (rng) => rng.int(370, 700),
+    check: (days) => {
+      const early = lot("early", A, { dateAcquired: iso(14), dateSold: iso(19), costBasisCents: 100 });
+      const late = lot("late", B, { quantity: 5, dateAcquired: iso(22 - days), dateSold: iso(22), term: "long", costBasisCents: 200 });
+      const end = lot("end", B, { dateAcquired: iso(24), dateSold: iso(50), proceedsCents: 500 });
+      const sold = applyWashSaleChains([early, late, end]);
+      expect(sold.lots.filter((row) => row.id.startsWith("end"))).toEqual([
+        expect.objectContaining({ quantity: 5, dateAcquired: iso(19), term: "short", washBasisAdjustmentCents: 50 }),
+        expect.objectContaining({ quantity: 5, dateAcquired: iso(19 - days), term: "long", washBasisAdjustmentCents: 250 }),
+      ]);
+    },
+  });
+});

@@ -55,3 +55,50 @@ def reaches(matches, start, end):
             return False
         seen.update(following)
     return True
+
+
+def split_sale(row, key, take, allocations, pieces, result, deferred, washed_by):
+    size = round(row["quantity"] * 1000000)
+    changed = dict(row, quantity=take / 1000000)
+    row["quantity"] = (size - take) / 1000000
+    pieces[key].append(changed)
+    if id(row) in washed_by:
+        washed_by[id(changed)] = washed_by[id(row)]
+    for name in ("proceedsCents", "costBasisCents", "esppOrdinaryIncomeCents", "basisReductionCents",
+                 "washBasisAdjustmentCents", "washSaleDisallowedCents"):
+        if name in row:
+            changed[name] = share(row[name], take, size)
+            row[name] -= changed[name]
+    if id(row) not in allocations:
+        return changed
+    plan = allocations[id(row)]
+    loss = share(plan["loss"], take, size)
+    plan["loss"] -= loss
+    plan["units"] -= take
+    selected = []
+    allocations[id(changed)] = dict(units=take, loss=loss, links=selected)
+    while take and plan["links"]:
+        link, target = plan["links"][0]
+        count = link["matchedMicroShares"]
+        if take >= count:
+            selected.append(plan["links"].pop(0))
+            take -= count
+            continue
+        part = dict(link, matchedMicroShares=take)
+        link["matchedMicroShares"] -= take
+        for name in ("disallowedLossCents", "basisAdjustmentCents"):
+            part[name] = share(link[name], take, count)
+            link[name] -= part[name]
+        result.append(part)
+        if target is not None and "microShares" in target:
+            target["microShares"] -= take
+            target["basisAdjustmentCents"] -= part["basisAdjustmentCents"]
+            target = dict(target, microShares=take, basisAdjustmentCents=part["basisAdjustmentCents"])
+            deferred.append(target)
+        elif target is not None:
+            target = split_sale(target, link["replacementId"], take, allocations, pieces, result, deferred, washed_by)
+        selected.append((part, target))
+        break
+    for piece in (row, changed):
+        piece["washSaleDisallowedCents"] = sum(m["disallowedLossCents"] for m, _ in allocations[id(piece)]["links"])
+    return changed

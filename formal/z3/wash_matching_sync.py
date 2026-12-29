@@ -5,7 +5,7 @@ from z3 import BoolVal, IntVal, Ints, Or
 
 from capital_assets_sync_common import economic_loss, scalar
 from common import expect_counterexample, prove
-from wash_revisions_sync import daynum, reaches, revise, share
+from wash_revisions_sync import daynum, reaches, revise, share, split_sale
 from wash_sale_chains import wash_match_eligibility_model, pro_rata_z3
 from wash_sale_ledger_shared_ids import prove_shared_purchase_ids, shared_id_rows, with_own_ids
 
@@ -42,6 +42,9 @@ def cases():
             rows.append(dict(lots=lots, buys=list(buys), ledger=raw))
 
     add([])
+    partial = [lot("early", "A", -5, 0, 10, 100), lot("late", "B", -400, 3, 5, 200, term="long")]
+    add([*partial, lot("end", "B", 5, 31, 10, -500)], ledger=False)
+    add(partial, [lot("end", "B", 5, None, 10)], ledger=False)
     add([lot("a", "A", -1, 0), lot("b", "B", -3, 1), lot("c", "C", -2, 2)])
     add([lot("early", "A", -5, 0), lot("late", "B", -400, 3, term="long")], [lot("open", "B", 5, None)])
     add([a])
@@ -276,7 +279,7 @@ def matched(c):
                     take = min(left, capacity[id(b)])
                     capacity[id(b)] -= take
                     left -= take
-    result, deferred, extras = [], [], []
+    result, deferred, originals = [], [], set()
     out = {r["id"]: dict(r) for r in c["lots"]}
     sale_pieces = {r["id"]: [out[r["id"]]] for r in sales}
     allocations, incoming = {}, {}
@@ -337,20 +340,13 @@ def matched(c):
                     piece["washSaleDisallowedCents"] = total
                     if not ira and acquisition:
                         deferred.append(dict(acquisitionId=k, lossLotId=sale["id"], securityKey="X", microShares=take, basisAdjustmentCents=amount, tackedAcquiredDate=tacked, replacementAcquiredDate=r["dateAcquired"]))
+                        if not capacity[id(r)]:
+                            originals.add(id(deferred[-1]))
                     elif not ira and not acquisition:
                         changed = out[k]
                         size = round(changed["quantity"] * 1000000)
                         if take < size:
-                            changed = dict(out[k], id=f"{k}#wash-{len(sale_pieces[k]) + 1}", quantity=take / 1000000)
-                            out[k]["quantity"] = (size - take) / 1000000
-                            for name in ("proceedsCents", "costBasisCents", "esppOrdinaryIncomeCents", "basisReductionCents", "washBasisAdjustmentCents", "washSaleDisallowedCents"):
-                                if name in changed and (name in r or changed[name]):
-                                    changed[name] = share(out[k][name], take, size)
-                                    out[k][name] -= changed[name]
-                            if id(out[k]) in allocations:
-                                allocations[id(changed)] = allocations[id(out[k])]
-                            extras.append(changed)
-                            sale_pieces[k].append(changed)
+                            changed = split_sale(out[k], k, take, allocations, sale_pieces, result, deferred, washed_by)
                         changed["dateAcquired"] = tacked
                         if amount or "washBasisAdjustmentCents" in changed:
                             changed["washBasisAdjustmentCents"] = changed.get("washBasisAdjustmentCents", 0) + amount
@@ -377,10 +373,13 @@ def matched(c):
     permanent = sum(m["disallowedLossCents"] for m in result if m["permanentDisallowance"])
     if ledger:
         return dict(direct=dict(matches=result, totalEstimatedDisallowedCents=total, permanentDisallowanceCents=permanent), parsed=result)
-    ordered = [d for r in c["buys"] for d in reversed(deferred) if d["acquisitionId"] == r["id"] and d["basisAdjustmentCents"]]
+    ordered = [d for r in c["buys"] for d in sorted(reversed(deferred), key=lambda entry: id(entry) not in originals) if d["acquisitionId"] == r["id"] and d["basisAdjustmentCents"]]
     summary = dict(links=result, deferred=ordered, appliedDisallowedCents=total, permanentIraDisallowedCents=permanent, deferredBasisCarryforwardCents=sum(d["basisAdjustmentCents"] for d in deferred)) if result else None
     eligible = [("lot:" if r in lots else "acquisition:") + r["id"] for r in all_rows if not blocked(r) and "dateAcquired" in r]
-    final = list(out.values()) + extras
+    final = list(out.values())
+    for key in out:
+        for index, part in enumerate(reversed(sale_pieces.get(key, [])[1:]), 2):
+            final.append(dict(part, id=f"{key}#wash-{index}"))
     return dict(
         raw=True,
         reused=[out[r["id"]] == r and not r.get("washBasisAdjustmentCents") for r in c["lots"]],

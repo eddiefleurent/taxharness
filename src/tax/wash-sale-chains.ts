@@ -18,12 +18,11 @@ import {
   parsedUndated,
   pieceGainCents,
   type SecurityGroup,
-  splitPiece,
   type Undated,
   windowStart,
 } from "./wash-sale-holdings.js";
 import { SHARE_SCALE, WASH_SALE_WINDOW_DAYS } from "./wash-sale-ledger.js";
-import { closesCycle, isSale, proRata, revise, type Sale } from "./wash-sale-revisions.js";
+import { closesCycle, isSale, proRata, revise, type Sale, splitReplacement } from "./wash-sale-revisions.js";
 import { applyWashSaleRollover, priorDeferredWash, type WashSaleRolloverSummary } from "./wash-sale-rollover.js";
 
 export { shareOfCents } from "./wash-sale-holdings.js";
@@ -88,7 +87,7 @@ function reserve(loss: Sale, units: number, group: SecurityGroup): void {
   }
 }
 
-function takeReplacementUnits(holding: Holding, wanted: number): Piece[] {
+function takeReplacementUnits(holding: Holding, wanted: number, links: WashSaleChainLink[]): Piece[] {
   const taken: Piece[] = [];
   let remaining = wanted;
   for (let i = 0; i < holding.pieces.length && remaining > 0; i++) {
@@ -96,7 +95,7 @@ function takeReplacementUnits(holding: Holding, wanted: number): Piece[] {
     if (piece === undefined) throw new Error("Wash-sale piece is missing");
     if (piece.used) continue;
     const units = Math.min(remaining, piece.units);
-    const part = units === piece.units ? piece : splitPiece(piece, units);
+    const part = units === piece.units ? piece : splitReplacement(piece, units, links);
     if (part !== piece) holding.pieces.push(part);
     part.used = true;
     taken.push(part);
@@ -144,7 +143,7 @@ function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSa
     }
     const wanted = Math.min(piece.units - matched, rep.unused);
     if (wanted > 0) {
-      for (const part of takeReplacementUnits(rep, wanted)) {
+      for (const part of takeReplacementUnits(rep, wanted, links)) {
         matched += part.units;
         const disallowed = sumSafeCents([proRata(lossCents, matched, piece.units), -allocated]);
         allocated = sumSafeCents([allocated, disallowed]);
