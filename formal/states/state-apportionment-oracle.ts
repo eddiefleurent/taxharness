@@ -320,88 +320,89 @@ export function verifyStatutoryApportionmentOracleState(
     for (const oracleStatus of ORACLE_FILING_STATUSES) {
       const filingStatus = state === "MA" && oracleStatus === "qss" ? "single" : oracleSchemaFilingStatus(oracleStatus);
       const isJointSpouse = isOracleJointSpouse(oracleStatus);
-      const mode = modes[idx % 2] ?? "cents";
       const s = scenarios[idx % scenarios.length];
       if (s === undefined) throw new Error(`Missing scenario at index ${idx}`);
-      const base: TaxReturnInputDraft = {
-        taxYear,
-        ...oracleFilingInput(oracleStatus),
-        state,
-        roundingMode: mode,
-        w2s: [{ id: "w", owner: "primary", employer: "Co", state, box1WagesCents: s.wages, box2FedWithheldCents: 0, box17StateWithheldCents: 400_000 }],
-        ...(s.treasury > 0 ? { form1099Ints: [{ id: "i", payer: "Tsy", box1InterestCents: 0, box3UsTreasuryInterestCents: s.treasury }] } : {}),
-        capitalLots: [
-          ...(s.stcg !== 0 ? [{ id: "st", source: "1099-b" as const, broker: "B", description: "ST", term: "short" as const, proceedsCents: Math.max(0, s.stcg), costBasisCents: Math.max(0, -s.stcg) }] : []),
-          ...(s.ltcg !== 0 ? [{ id: "lt", source: "1099-b" as const, broker: "B", description: "LT", term: "long" as const, proceedsCents: Math.max(0, s.ltcg), costBasisCents: Math.max(0, -s.ltcg) }] : []),
-        ],
-      };
-      const resident = calculateReturn(base);
-      const fedAgi = resident.federal.agiCents;
-      const fedIncTax = resident.federal.totalTaxCents - resident.federal.seTaxCents;
-      const allDays = taxYear % 4 === 0 ? 366 : 365;
-      for (const residency of ["part_year", "nonresident"] as const) {
-        const bp = [3487, 5000, 6513, 10000][idx % 4] ?? 3487;
-        const residentDays = state === "MA" && residency === "part_year" ? Math.floor((allDays * bp) / 10_000) : undefined;
-        const res = calculateReturn({
-          ...base,
-          partYearStates: [{ state, residency, apportionmentRatio: bp / 10_000, ...(residentDays !== undefined ? { residentDays } : {}) }],
-        });
-        const row = requireFirstStateReturn(res);
-        assert.equal(row.formName, expectedFormName(state, residency));
-        assert.ok(row.apportionmentRatio >= 0 && row.apportionmentRatio <= 1);
-        const oracle = oracleStatutoryBaseline({
-          state, taxYear, filingStatus, isJointSpouse, mode, residency, federalAgi: fedAgi, federalIncomeTax: fedIncTax,
-          treasuryCents: s.treasury, wagesCents: s.wages, stcgCents: bigLine(s.stcg, mode), ltcgCents: bigLine(s.ltcg, mode),
-          residentTaxable: resident.state.taxableIncomeCents, residentTax: resident.state.totalTaxCents,
-          ratioNum: BigInt(bp), ratioDen: 10_000n, residentDays,
-        });
-        assert.equal(row.taxableIncomeCents, oracle.taxable, `oracle taxable ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
-        assert.equal(row.totalTaxCents, oracle.totalTax, `oracle tax ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
+      for (const mode of modes) {
+        const base: TaxReturnInputDraft = {
+          taxYear,
+          ...oracleFilingInput(oracleStatus),
+          state,
+          roundingMode: mode,
+          w2s: [{ id: "w", owner: "primary", employer: "Co", state, box1WagesCents: s.wages, box2FedWithheldCents: 0, box17StateWithheldCents: 400_000 }],
+          ...(s.treasury > 0 ? { form1099Ints: [{ id: "i", payer: "Tsy", box1InterestCents: 0, box3UsTreasuryInterestCents: s.treasury }] } : {}),
+          capitalLots: [
+            ...(s.stcg !== 0 ? [{ id: "st", source: "1099-b" as const, broker: "B", description: "ST", term: "short" as const, proceedsCents: Math.max(0, s.stcg), costBasisCents: Math.max(0, -s.stcg) }] : []),
+            ...(s.ltcg !== 0 ? [{ id: "lt", source: "1099-b" as const, broker: "B", description: "LT", term: "long" as const, proceedsCents: Math.max(0, s.ltcg), costBasisCents: Math.max(0, -s.ltcg) }] : []),
+          ],
+        };
+        const resident = calculateReturn(base);
+        const fedAgi = resident.federal.agiCents;
+        const fedIncTax = resident.federal.totalTaxCents - resident.federal.seTaxCents;
+        const allDays = taxYear % 4 === 0 ? 366 : 365;
+        for (const residency of ["part_year", "nonresident"] as const) {
+          const bp = [3487, 5000, 6513, 10000][idx % 4] ?? 3487;
+          const residentDays = state === "MA" && residency === "part_year" ? Math.floor((allDays * bp) / 10_000) : undefined;
+          const res = calculateReturn({
+            ...base,
+            partYearStates: [{ state, residency, apportionmentRatio: bp / 10_000, ...(residentDays !== undefined ? { residentDays } : {}) }],
+          });
+          const row = requireFirstStateReturn(res);
+          assert.equal(row.formName, expectedFormName(state, residency));
+          assert.ok(row.apportionmentRatio >= 0 && row.apportionmentRatio <= 1);
+          const oracle = oracleStatutoryBaseline({
+            state, taxYear, filingStatus, isJointSpouse, mode, residency, federalAgi: fedAgi, federalIncomeTax: fedIncTax,
+            treasuryCents: s.treasury, wagesCents: s.wages, stcgCents: bigLine(s.stcg, mode), ltcgCents: bigLine(s.ltcg, mode),
+            residentTaxable: resident.state.taxableIncomeCents, residentTax: resident.state.totalTaxCents,
+            ratioNum: BigInt(bp), ratioDen: 10_000n, residentDays,
+          });
+          assert.equal(row.taxableIncomeCents, oracle.taxable, `oracle taxable ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
+          assert.equal(row.totalTaxCents, oracle.totalTax, `oracle tax ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
 
-        const worldIncome = Math.max(0, fedAgi - bigLine(s.treasury, mode));
-        const srcVal = Math.floor((worldIncome * 4123) / 10_000);
-        const srcRes = requireFirstStateReturn(calculateReturn({
-          ...base,
-          partYearStates: [{ state, residency, stateSourceIncomeCents: srcVal, ...(residentDays !== undefined ? { residentDays } : {}) }],
-        }));
-        const srcOracle = oracleStatutoryBaseline({
-          state, taxYear, filingStatus, isJointSpouse, mode, residency, federalAgi: fedAgi, federalIncomeTax: fedIncTax,
-          treasuryCents: s.treasury, wagesCents: s.wages, stcgCents: bigLine(s.stcg, mode), ltcgCents: bigLine(s.ltcg, mode),
-          residentTaxable: resident.state.taxableIncomeCents, residentTax: resident.state.totalTaxCents,
-          ratioNum: 0n, ratioDen: 1n, sourceCents: srcVal, residentDays,
-        });
-        assert.equal(srcRes.taxableIncomeCents, srcOracle.taxable, `source oracle taxable ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
-        assert.equal(srcRes.totalTaxCents, srcOracle.totalTax, `source oracle tax ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
+          const worldIncome = Math.max(0, fedAgi - bigLine(s.treasury, mode));
+          const srcVal = Math.floor((worldIncome * 4123) / 10_000);
+          const srcRes = requireFirstStateReturn(calculateReturn({
+            ...base,
+            partYearStates: [{ state, residency, stateSourceIncomeCents: srcVal, ...(residentDays !== undefined ? { residentDays } : {}) }],
+          }));
+          const srcOracle = oracleStatutoryBaseline({
+            state, taxYear, filingStatus, isJointSpouse, mode, residency, federalAgi: fedAgi, federalIncomeTax: fedIncTax,
+            treasuryCents: s.treasury, wagesCents: s.wages, stcgCents: bigLine(s.stcg, mode), ltcgCents: bigLine(s.ltcg, mode),
+            residentTaxable: resident.state.taxableIncomeCents, residentTax: resident.state.totalTaxCents,
+            ratioNum: 0n, ratioDen: 1n, sourceCents: srcVal, residentDays,
+          });
+          assert.equal(srcRes.taxableIncomeCents, srcOracle.taxable, `source oracle taxable ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
+          assert.equal(srcRes.totalTaxCents, srcOracle.totalTax, `source oracle tax ${state}/${taxYear}/${oracleStatus}/${residency}/${mode}`);
 
-        const fullRes = requireFirstStateReturn(calculateReturn({
-          ...base,
-          partYearStates: [{ state, residency, apportionmentRatio: 1, ...(state === "MA" && residency === "part_year" ? { residentDays: allDays } : {}) }],
-        }));
-        assert.equal(fullRes.apportionmentRatio, 1);
-        assert.equal(fullRes.taxableIncomeCents, resident.state.taxableIncomeCents, `ratio=1 taxable ${state}/${taxYear}/${oracleStatus}/${residency}`);
-        const fullOracle = oracleStatutoryBaseline({
-          state, taxYear, filingStatus, isJointSpouse, mode, residency, federalAgi: fedAgi, federalIncomeTax: fedIncTax,
-          treasuryCents: s.treasury, wagesCents: s.wages, stcgCents: bigLine(s.stcg, mode), ltcgCents: bigLine(s.ltcg, mode),
-          residentTaxable: resident.state.taxableIncomeCents, residentTax: resident.state.totalTaxCents,
-          ratioNum: 1n, ratioDen: 1n, ...(state === "MA" && residency === "part_year" ? { residentDays: allDays } : {}),
-        });
-        assert.equal(
-          fullRes.totalTaxCents,
-          state === "GA" || state === "CO" || (state === "MD" && residency === "nonresident")
-            ? fullOracle.totalTax
-            : resident.state.totalTaxCents,
-          `ratio=1 tax ${state}/${taxYear}/${oracleStatus}/${residency}`,
-        );
+          const fullRes = requireFirstStateReturn(calculateReturn({
+            ...base,
+            partYearStates: [{ state, residency, apportionmentRatio: 1, ...(state === "MA" && residency === "part_year" ? { residentDays: allDays } : {}) }],
+          }));
+          assert.equal(fullRes.apportionmentRatio, 1);
+          assert.equal(fullRes.taxableIncomeCents, resident.state.taxableIncomeCents, `ratio=1 taxable ${state}/${taxYear}/${oracleStatus}/${residency}`);
+          const fullOracle = oracleStatutoryBaseline({
+            state, taxYear, filingStatus, isJointSpouse, mode, residency, federalAgi: fedAgi, federalIncomeTax: fedIncTax,
+            treasuryCents: s.treasury, wagesCents: s.wages, stcgCents: bigLine(s.stcg, mode), ltcgCents: bigLine(s.ltcg, mode),
+            residentTaxable: resident.state.taxableIncomeCents, residentTax: resident.state.totalTaxCents,
+            ratioNum: 1n, ratioDen: 1n, ...(state === "MA" && residency === "part_year" ? { residentDays: allDays } : {}),
+          });
+          assert.equal(
+            fullRes.totalTaxCents,
+            state === "GA" || state === "CO" || (state === "MD" && residency === "nonresident")
+              ? fullOracle.totalTax
+              : resident.state.totalTaxCents,
+            `ratio=1 tax ${state}/${taxYear}/${oracleStatus}/${residency}`,
+          );
 
-        const zeroRes = requireFirstStateReturn(calculateReturn({
-          ...base,
-          partYearStates: [{ state, residency, apportionmentRatio: 0 }],
-        }));
-        assert.equal(zeroRes.apportionmentRatio, 0);
-        assert.equal(zeroRes.taxableIncomeCents, 0);
-        assert.equal(zeroRes.totalTaxCents, 0);
-        checks += 4;
-        recordFormalCellPass(cellCollector, state, oracleStatus, residency, "formal/states/state-apportionment-oracle.ts", 4);
+          const zeroRes = requireFirstStateReturn(calculateReturn({
+            ...base,
+            partYearStates: [{ state, residency, apportionmentRatio: 0 }],
+          }));
+          assert.equal(zeroRes.apportionmentRatio, 0);
+          assert.equal(zeroRes.taxableIncomeCents, 0);
+          assert.equal(zeroRes.totalTaxCents, 0);
+          checks += 4;
+          recordFormalCellPass(cellCollector, state, oracleStatus, residency, "formal/states/state-apportionment-oracle.ts", 4);
+        }
       }
       idx++;
     }
