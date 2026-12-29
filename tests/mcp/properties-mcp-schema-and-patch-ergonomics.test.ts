@@ -75,7 +75,7 @@ describe("taxharness_template callable field-schema lookup", () => {
     const lookupResult = dispatchToolCall("taxharness_template", { fields: ["w2s", "hsa", "studentLoanInterest", "form1099Divs"] });
     expect(lookupResult.isError).toBeUndefined();
     const body = payloadOf(lookupResult);
-    expect(body.unknownFields).toBeUndefined();
+    expect(body.unknownFieldCount).toBeUndefined();
     expect(body.availableFields).toBeUndefined();
     expect(typeof body.units).toBe("string");
     expect(String(body.units)).toContain("integer cents");
@@ -99,7 +99,7 @@ describe("taxharness_template callable field-schema lookup", () => {
     expect(asRecord(divProps.box1bQualifiedDividendsCents).type).toBe("integer");
   });
 
-  it("validates fields bounds and reports unknownFields alongside availableFields", () => {
+  it("validates fields bounds and reports unknownFieldCount alongside availableFields without echoing unknown strings", () => {
     for (const invalid of [[], ["   "], [123], "w2s", Array.from({ length: 21 }, (_, idx) => `field${idx}`)]) {
       const result = dispatchToolCall("taxharness_template", { fields: invalid });
       expect(result.isError).toBe(true);
@@ -109,8 +109,12 @@ describe("taxharness_template callable field-schema lookup", () => {
     const mixed = dispatchToolCall("taxharness_template", { fields: ["hsa", "notARealTaxField", "constructor"] });
     expect(mixed.isError).toBeUndefined();
     const payload = payloadOf(mixed);
+    const mixedText = JSON.stringify(payload);
     expect(Object.keys(asRecord(payload.fieldSchemas))).toEqual(["hsa"]);
-    expect(StringArray.parse(payload.unknownFields)).toEqual(["notARealTaxField", "constructor"]);
+    expect(payload.unknownFieldCount).toBe(2);
+    expect(payload.unknownFields).toBeUndefined();
+    expect(mixedText).not.toContain("notARealTaxField");
+    expect(mixedText).not.toContain("constructor");
     const available = StringArray.parse(payload.availableFields);
     expect(available).toContain("w2s");
     expect(available).toContain("hsa");
@@ -118,28 +122,40 @@ describe("taxharness_template callable field-schema lookup", () => {
     expect(available).toContain("form1099Divs");
     expect(available).not.toContain("constructor");
 
-    const distinctUnknown = dispatchToolCall("taxharness_template", { fields: ["hsa", "student-loan", "1098-E"] });
+    const distinctUnknown = dispatchToolCall("taxharness_template", { fields: ["hsa", "student-loan", "1098-E", "student-loan"] });
     expect(distinctUnknown.isError).toBeUndefined();
     const distinctPayload = payloadOf(distinctUnknown);
+    const distinctText = JSON.stringify(distinctPayload);
     expect(Object.keys(asRecord(distinctPayload.fieldSchemas))).toEqual(["hsa"]);
-    expect(StringArray.parse(distinctPayload.unknownFields)).toEqual(["student-loan", "1098-E"]);
+    expect(distinctPayload.unknownFieldCount).toBe(2);
+    expect(distinctText).not.toContain("student-loan");
+    expect(distinctText).not.toContain("1098-E");
 
-    const dedupedSanitized = dispatchToolCall("taxharness_template", { fields: ["hsa", "bad field!", "123-45-6789", "$$$"] });
-    expect(dedupedSanitized.isError).toBeUndefined();
-    expect(StringArray.parse(payloadOf(dedupedSanitized).unknownFields)).toEqual(["<non-identifier key>"]);
+    const arbitraryUnknown = dispatchToolCall("taxharness_template", { fields: ["hsa", "bad field!", "123-45-6789", "$$$"] });
+    expect(arbitraryUnknown.isError).toBeUndefined();
+    const arbitraryPayload = payloadOf(arbitraryUnknown);
+    const arbitraryText = JSON.stringify(arbitraryPayload);
+    expect(arbitraryPayload.unknownFieldCount).toBe(3);
+    expect(arbitraryText).not.toContain("bad field!");
+    expect(arbitraryText).not.toContain("123-45-6789");
+    expect(arbitraryText).not.toContain("$$$");
 
     const sensitiveIds = dispatchToolCall("taxharness_template", { fields: ["SSN-123-45-6789", "EIN-12-3456789", "SSN123456789", "hsa"] });
     expect(sensitiveIds.isError).toBeUndefined();
-    const sensitiveText = JSON.stringify(payloadOf(sensitiveIds));
-    expect(StringArray.parse(payloadOf(sensitiveIds).unknownFields)).toEqual(["<non-identifier key>"]);
+    const sensitivePayload = payloadOf(sensitiveIds);
+    const sensitiveText = JSON.stringify(sensitivePayload);
+    expect(sensitivePayload.unknownFieldCount).toBe(3);
+    expect(sensitiveText).not.toContain("SSN-123-45-6789");
     expect(sensitiveText).not.toContain("123-45-6789");
+    expect(sensitiveText).not.toContain("EIN-12-3456789");
     expect(sensitiveText).not.toContain("12-3456789");
+    expect(sensitiveText).not.toContain("SSN123456789");
     expect(sensitiveText).not.toContain("123456789");
 
     const wildcard = dispatchToolCall("taxharness_template", { fields: ["*"] });
     expect(wildcard.isError).toBeUndefined();
     const wildcardPayload = payloadOf(wildcard);
-    expect(wildcardPayload.unknownFields).toBeUndefined();
+    expect(wildcardPayload.unknownFieldCount).toBeUndefined();
     expect(Object.keys(asRecord(wildcardPayload.fieldSchemas))).toEqual([]);
     const wildcardAvailable = StringArray.parse(wildcardPayload.availableFields);
     expect(wildcardAvailable).toContain("w2s");
@@ -149,7 +165,7 @@ describe("taxharness_template callable field-schema lookup", () => {
     const wildcardMixed = dispatchToolCall("taxharness_template", { fields: ["*", "hsa"] });
     expect(wildcardMixed.isError).toBeUndefined();
     const wildcardMixedPayload = payloadOf(wildcardMixed);
-    expect(wildcardMixedPayload.unknownFields).toBeUndefined();
+    expect(wildcardMixedPayload.unknownFieldCount).toBeUndefined();
     expect(Object.keys(asRecord(wildcardMixedPayload.fieldSchemas))).toEqual(["hsa"]);
     expect(StringArray.parse(wildcardMixedPayload.availableFields)).toEqual(wildcardAvailable);
 
