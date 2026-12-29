@@ -194,14 +194,18 @@ describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", ()
 
   it("runs pull_request jobs (pr-check, pr-mutation-oracles, pr-mutation) on ubuntu-latest", () => {
     const prOnlyJobs = Object.entries(workflow.jobs)
-      .filter(([, job]) => job.if === "github.event_name == 'pull_request'")
+      .filter(([, job]) => job.if?.startsWith("github.event_name == 'pull_request'") ?? false)
       .map(([jobId]) => jobId);
     expect(prOnlyJobs).toEqual([...PR_ONLY_JOBS]);
     for (const jobId of PR_ONLY_JOBS) {
       expect(workflow.jobs[jobId]?.["runs-on"]).toBe("ubuntu-latest");
     }
     for (const jobId of PUSH_ONLY_JOBS) {
-      expect(workflow.jobs[jobId]?.if, `${jobId} must be skipped on pull_request`).toBe("github.event_name != 'pull_request'");
+      const expected =
+        jobId === "formal-mutation"
+          ? "github.event_name != 'pull_request' && needs.formal-mutation-oracles.outputs.needed == 'true'"
+          : "github.event_name != 'pull_request'";
+      expect(workflow.jobs[jobId]?.if, `${jobId} must be skipped on pull_request`).toBe(expected);
     }
   });
 
