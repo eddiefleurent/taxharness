@@ -5,6 +5,7 @@ import { taxParamsFor } from "./core/params.js";
 import type { FilingStatus, RoundingMode, TaxReturnInputDraft } from "./core/schemas.js";
 import { federalStandardDeductionFor } from "./core/standard-deduction.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
+import { benefitReceipts, standardDeductionReceiptSteps } from "./receipts-benefits.js";
 import type { Federal1040Result, TaxCalculationResult } from "./results.js";
 import { type CalculationReceipt, type ReceiptAmount, type ReceiptFact, stateReceipt } from "./state-receipt.js";
 
@@ -286,12 +287,13 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
           ? fact("schedule_a.itemized_before_section_68", "Schedule A deductions before IRC §68", f.scheduleA.itemizedBeforeSection68Cents)
           : fact("input.itemized_deductions", "Entered itemized deduction subtotal after line rounding", enteredItemizedCents),
       ],
-      steps: f.scheduleA
-        ? [
-            amount("Subtract IRC §68 reduction from Schedule A deductions", 0 - f.scheduleA.section68ReductionCents, "IRC § 68"),
-            amount("Schedule A deduction after limits", f.scheduleA.itemizedDeductionsCents, "IRC § 63(d)"),
-          ]
-        : [],
+      steps:
+        f.scheduleA && !(standard && f.qualifiedDisasterLossCents)
+          ? [
+              amount("Subtract IRC §68 reduction from Schedule A deductions", 0 - f.scheduleA.section68ReductionCents, "IRC § 68"),
+              amount("Schedule A deduction after limits", f.scheduleA.itemizedDeductionsCents, "IRC § 63(d)"),
+            ]
+          : standardDeductionReceiptSteps({ ...input, filingStatus }, f),
       notes: [
         standard ? "The standard deduction applies." : spouseZero ? ZERO_STD_TEXT : "Itemized deductions apply.",
         ...(f.scheduleA
@@ -356,6 +358,7 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
       ],
     }),
     totalFederalTaxReceipt(f),
+    ...benefitReceipts({ ...input, filingStatus }, f),
     federalReceipt({
       id: "f1040.34_or_37",
       line: balanceLine,

@@ -11,6 +11,7 @@ import {
   line26,
   line35aIfActive,
 } from "./line-provenance-1040-extra.js";
+import { socialSecurityLine } from "./line-provenance-benefits.js";
 import { buildForm8949AndScheduleD } from "./line-provenance-capital.js";
 import {
   buildForm6251,
@@ -46,6 +47,7 @@ export function buildFederalLines(
     line2b(ctx),
     line3a(ctx),
     line3b(ctx),
+    ...socialSecurityLine(ctx),
     line7(ctx),
     ...buildSchedule1(ctx),
     ...line8IfActive(ctx),

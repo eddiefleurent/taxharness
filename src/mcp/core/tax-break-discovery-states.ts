@@ -211,6 +211,17 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
     );
   }
 
+  if (resident("NY") && input.taxYear < 2026 && input.nyStarCreditCents <= 0 && input.nyRealPropertyTaxCredit?.tenure !== "renter") {
+    push(
+      "ny_star_credit",
+      "New York STAR Credit Adjustment (IT-201-ATT)",
+      "NY",
+      "Do you own your New York primary residence and have a STAR credit adjustment to claim for this year?",
+      "nyStarCreditCents",
+      null,
+    );
+  }
+
   if (resident("SC") && (input.scOtherSubtractionsCents ?? 0) <= 0) {
     push(
       "sc_529_deduction",

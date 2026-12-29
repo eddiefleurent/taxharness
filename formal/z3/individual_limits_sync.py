@@ -107,8 +107,9 @@ def benefits_expected(case):
     v = concrete_values({"grossCents": gross, "taxableCents": taxed["taxableCents"], "withholdingCents": withheld})
     received, separate = v["grossCents"] > 0, status == "mfs"
     notes = ["SSA_1099_NEGATIVE_NET_BENEFITS_REVIEW"] if v["grossCents"] < 0 else []
+    sheet = {key: taxed[key] for key in ("provisionalIncomeCents", "baseCents", "adjustedBaseCents")}
     return {
-        **v, "mfsLivedApart": received and separate and apart is True,
+        **v, **({"worksheet": concrete_values(sheet)} if received else {}), "mfsLivedApart": received and separate and apart is True,
         "warnings": notes + (["MFS_SOCIAL_SECURITY_LIVED_APART_CHECK"] if received and separate and apart is None else []),
     }
 

@@ -53,6 +53,42 @@ function stateInputFacts(
   return { withholding, estimated };
 }
 
+const NY_REFUNDABLE_LINES: Readonly<Record<string, readonly string[]>> = {
+  "Form IT-201": ["63", "64", "65", "67", "68", "69", "69a", "70", "70a", "71"],
+  "Form IT-203": ["60", "60a", "60b", "61"],
+};
+
+function refundableCreditParts(t: LineTrace, s: StateRet, form: string, totalCents: number): { id: string; amountCents: number }[] {
+  const wanted = s.code === "NY" ? (NY_REFUNDABLE_LINES[form] ?? []) : [];
+  const rows = totalCents > 0 ? s.lines.filter((row) => wanted.includes(row.line) && row.amountCents !== 0) : [];
+  const parts = rows.map((row, index) => ({
+    id: t.step(
+      `refundable-${row.line}-${index}`,
+      `${s.code}.refundable-credit.${row.line}`,
+      cite(form, row, "refundable credit"),
+      row.label,
+      [],
+      row.amountCents,
+    ),
+    amountCents: row.amountCents,
+  }));
+  const remainderCents = sumSafeCents([totalCents, ...parts.map((part) => -part.amountCents)]);
+  if (parts.length > 0 && remainderCents === 0) return parts;
+  const id = t.component(
+    "refundable",
+    {
+      ruleId: `${s.code}.refundable-credits`,
+      citation: `${form} refundable credits`,
+      statement: parts.length > 0 ? "Other refundable credits" : "Refundable credits",
+      zeroStatement: "No refundable state credits -> $0",
+      zeroReason: "Engine reported none",
+    },
+    [],
+    remainderCents,
+  );
+  return [...parts, { id, amountCents: remainderCents }];
+}
+
 function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
   const code = s.code;
   const form = s.formName ?? `${code} return`;
@@ -137,19 +173,8 @@ function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
     );
     parts.push({ id: otherStateId, amountCents: s.otherStateTaxCreditCents });
   }
-  const refundableId = credits.component(
-    "refundable",
-    {
-      ruleId: `${code}.refundable-credits`,
-      citation: `${form} refundable credits`,
-      statement: "Refundable credits",
-      zeroStatement: "No refundable state credits -> $0",
-      zeroReason: "Engine reported none",
-    },
-    [],
-    refundable,
-  );
-  parts.push({ id: refundableId, amountCents: refundable });
+  const refundableParts = refundableCreditParts(credits, s, form, refundable);
+  parts.push(...refundableParts);
   credits.total(
     "credits",
     `${code}.credits-total`,
@@ -272,7 +297,7 @@ function stateLines(input: TaxReturnInput, s: StateRet): LineProvenance[] {
     [
       { id: finalId("withholding"), amountCents: s.withholdingCents },
       { id: est, amountCents: s.estimatedPaymentsCents },
-      { id: refundableId, amountCents: refundable },
+      ...refundableParts,
       ...(localWithholding ? [{ id: localWithholding, amountCents: localWithholdingCents }] : []),
       ...(vaSettlement ? [{ id: vaSettlement, amountCents: vaSettlementCents }] : []),
     ],
