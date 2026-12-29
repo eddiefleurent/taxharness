@@ -198,7 +198,8 @@ export function resolveSubmittedPriors(
   docStates: readonly DocState[],
   taxYear: number,
   priors: PriorYearReturnSummary[],
-): { error: string; pageNumber?: number } | undefined {
+  yearsByDigest: Record<string, number[]>,
+): { error: string; pageNumber?: number; needs_review?: Finding[] } | undefined {
   const groups = new Map<string, { index: number; state: DocState; page: NormalizedPage }[]>();
   for (const [index, state] of docStates.entries()) {
     if (!state.page) continue;
@@ -210,6 +211,11 @@ export function resolveSubmittedPriors(
   const acceptedPriorPages = new Set<number>();
   for (const group of groups.values()) {
     const priorTaxYears = collectDocumentPriorTaxYears(group, taxYear);
+    const digest = group[0]?.state.pathDigest;
+    if (digest) {
+      for (const year of yearsByDigest[digest] ?? []) priorTaxYears.add(year);
+      if (priorTaxYears.size) yearsByDigest[digest] = [...priorTaxYears];
+    }
     const [onlyPriorTaxYear] = priorTaxYears;
     const fallbackPriorTaxYear = priorTaxYears.size === 1 ? onlyPriorTaxYear : undefined;
     for (const { index, state, page } of group) {
@@ -234,7 +240,12 @@ export function resolveSubmittedPriors(
   for (const [index, state] of docStates.entries()) {
     const rawDoc = pages[index];
     if (isRecord(rawDoc) && state.page && !priorPageUsable(rawDoc, state, acceptedPriorPages.has(index))) {
-      return { error: "Prior-year Form 1040 page contains no usable prior-return data.", pageNumber: state.pageNumber };
+      const missing = state.findings.find((finding) => finding.code === "prior_year_missing_tax_year");
+      return {
+        error: "Prior-year Form 1040 page contains no usable prior-return data.",
+        pageNumber: state.pageNumber,
+        ...(missing ? { needs_review: [missing] } : {}),
+      };
     }
   }
   return undefined;

@@ -241,7 +241,8 @@ export async function dispatchLocalSubmitExtraction(
     );
   }
 
-  const priorError = resolveSubmittedPriors(pages, docStates, taxYear, priors);
+  const yearsByDigest = { ...priorProvenance.priorYearsByDigest };
+  const priorError = resolveSubmittedPriors(pages, docStates, taxYear, priors, yearsByDigest);
   if (priorError) return localResult(priorError, true);
 
   const allFindings = reconcileSubmittedPages(docStates, newLots, taxYear, warningsList, assemblyMeta.lifecycles);
@@ -358,9 +359,10 @@ export async function dispatchLocalSubmitExtraction(
     : [];
   const commitInput = newReviews.length > 0 ? stripReviewedWarning(finalParse.data, EXTRACTION_REVIEW_CODE) : finalParse.data;
   const updateSidecar: SidecarUpdater | undefined =
-    newlyAppliedDigests.length > 0 || priorApplied.priorReturnSummary || newReviews.length > 0
+    newlyAppliedDigests.length > 0 || priors.length > 0 || newReviews.length > 0
       ? (current, nextRevision) => {
-          const withPrior = withPriorSummary(current, priorApplied.priorReturnSummary);
+          const withPrior = { ...withPriorSummary(current, priorApplied.priorReturnSummary) };
+          if (Object.keys(yearsByDigest).length) withPrior.priorYearsByDigest = yearsByDigest;
           return withExtractionReviewEntries(mergeSubmittedPathDigests(withPrior, newlyAppliedDigests), newReviews, nextRevision);
         }
       : undefined;

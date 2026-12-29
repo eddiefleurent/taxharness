@@ -39,6 +39,7 @@ export const WorkspaceSidecarSchema = z.strictObject({
   confirmations: WorkspaceConfirmationsSchema.optional(),
   filingProgress: ProgressSchema.optional(),
   ingestWarnings: z.array(IngestWarningEntrySchema).max(500).optional(),
+  priorYearsByDigest: z.record(z.string().regex(/^[0-9a-f]{64}$/), z.array(z.number().int())).optional(),
   submittedPathDigests: z
     .array(z.string().regex(/^[0-9a-f]{64}$/))
     .max(10_000)

@@ -1,8 +1,12 @@
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { type DocState, engineRecord } from "../../src/mcp/submit/records.js";
+import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { ingestDocuments } from "../../src/pipeline/ingest.js";
 import { createNativeRecordSinks } from "../../src/pipeline/ingest-records.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
@@ -150,6 +154,57 @@ async function ingestPriorPdfPages(pages: readonly Record<string, unknown>[]) {
 }
 
 describe("taxharness_submit_extraction prior-year Form 1040 taxYear resolution", () => {
+  it("explains a missing tax year on an unusable paginated 1040", async () => {
+    const documentId = `taxharness-pdf-v1:2:${"a".repeat(64)}`;
+    const result = await dispatchLocalSubmitExtraction({
+      taxYear: 2025,
+      documents: [
+        { documentId, pageNumber: 1, pageKind: "noise" },
+        { documentId, pageNumber: 2, priorYearForm1040: { totalTax: "19500.00" } },
+      ],
+    });
+    expect(result.isError).toBe(true);
+    expect(payloadOf(result)).toMatchObject({
+      pageNumber: 2,
+      needs_review: [{ code: "prior_year_missing_tax_year", message: expect.stringContaining("no printed tax year") }],
+    });
+  });
+
+  it("uses only unambiguous years from the same workspace source across calls", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "prior-pages-")));
+    const options = { root, now: () => "2026-03-15T12:00:00.000Z" };
+    const workspace = "prior-pages";
+    const sourcePath = "/docs/prior.pdf";
+    try {
+      const opened = await dispatchWorkspaceTool(
+        "taxharness_workspace_open",
+        { workspace, input: { taxYear: 2025, filingStatus: "single", state: "CA" } },
+        options,
+      );
+      expect(opened.isError).toBeUndefined();
+      let expectedRevision: unknown = 1;
+      async function page(doc: Record<string, unknown>) {
+        const result = await dispatchLocalSubmitExtraction({ workspace, expectedRevision, documents: [doc] }, options);
+        expect(result.isError, result.content[0]?.text).toBeUndefined();
+        const payload = payloadOf(result);
+        expectedRevision = payload.revision;
+        return payload;
+      }
+      const first = { sourcePath, pageNumber: 1, taxYear: 2024, priorYearForm1040: { adjustedGrossIncome: "130000.00" } };
+      const second = { sourcePath, pageNumber: 2, priorYearForm1040: { longTermLossCarryforward: "4000.00" } };
+      await page(first);
+      const missing = expect.objectContaining({ code: "prior_year_missing_tax_year" });
+      expect((await page({ ...second, sourcePath: "/docs/other.pdf" })).needs_review).toContainEqual(missing);
+      const applied = await page(second);
+      expect(TaxReturnInputSchema.parse(applied.draft).priorLongTermLossCarryforwardCents).toBe(400_000);
+      expect(applied.needs_review).not.toContainEqual(missing);
+      await page({ ...first, taxYear: 2023, pageNumber: 3 });
+      expect((await page({ ...second, pageNumber: 4 })).needs_review).toContainEqual(missing);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("withholds standalone undated priorYearForm1040 pages and matches ingestDocuments", async () => {
     const undatedPrior = { shortTermLossCarryforward: "10000.00", longTermLossCarryforward: "7500.00", qbiLossCarryforward: "2500.00" };
     const payload = await submit({ taxYear: 2025, documents: [{ pageKind: "tax_form", priorYearForm1040: undatedPrior }] });

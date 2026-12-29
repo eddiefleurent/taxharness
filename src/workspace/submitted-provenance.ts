@@ -23,6 +23,7 @@ const SubmittedProvenanceListSchema = z.array(SubmittedProvenanceEntrySchema).ma
 
 export interface PriorSubmissionProvenance {
   entries: readonly SubmittedProvenanceEntry[];
+  priorYearsByDigest?: Record<string, number[]>;
   legacyPathDigests: ReadonlySet<string>;
 }
 
