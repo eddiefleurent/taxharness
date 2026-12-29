@@ -21,6 +21,10 @@ const TAX_TABLE_BOUNDS: Readonly<Record<string, { maxDelta: number; reason: stri
     maxDelta: 5,
     reason: "2025 CA Form 540 Tax Table (taxable income <= $100,000) uses band midpoints; PolicyEngine uses continuous brackets",
   },
+  DC: {
+    maxDelta: 2.5,
+    reason: "2025 DC Form D-40 Tax Table ($50 bands under $100,000) uses band midpoints; PolicyEngine uses continuous brackets",
+  },
   MD: {
     maxDelta: 2.5,
     reason: "2025 MD Form 502 Tax Table ($50 bands under $100,000) uses band midpoints; PolicyEngine uses continuous brackets",

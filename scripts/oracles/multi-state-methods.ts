@@ -174,6 +174,10 @@ export function methodFor(state: FilingStateCode, residency: ApportionedResidenc
 }
 
 const RESIDENT_CREDIT_METHODS: Partial<Record<FilingStateCode, CitedMethod>> = {
+  AR: gap(
+    "Arkansas Form AR1000F aggregates out-of-state income and computes Arkansas tax on the combined out-of-state income rather than prorating resident tax per state",
+    "Ark. Code § 26-51-504; 2025 Form AR1000F Line 37 instructions",
+  ),
   CO: {
     method: { kind: "resident", refundableCredits: ["co_sales_tax_refund"] },
     citation: "Colorado DOR Income Tax Topics: the State Sales Tax Refund is a refundable credit, so it does not reduce the credit limit",
@@ -182,6 +186,18 @@ const RESIDENT_CREDIT_METHODS: Partial<Record<FilingStateCode, CitedMethod>> = {
     method: { kind: "resident", refundableCredits: ["id_grocery_credit"], unproratedTaxes: ["id_pbf"] },
     citation: "2025 Idaho Form 39R Part C line 1 limits the credit to Form 40 line 20 tax; the permanent building fund tax is line 31",
   },
+  KY: gap(
+    "Kentucky Form 740 Worksheet A computes Kentucky tax directly on the double-taxed income rather than prorating resident tax by the AGI share",
+    "KRS § 141.070; 2025 Kentucky Form 740 Worksheet A instructions",
+  ),
+  MD: gap(
+    "Maryland Form 502CR Part A compares the other state's taxable income against Maryland taxable income and applies the state-tax-only formula rather than prorating total resident tax by AGI",
+    "Md. Code, Tax-Gen. § 10-703; 2025 Form 502CR Part A instructions",
+  ),
+  VA: gap(
+    "Virginia Schedule OSC uses Virginia taxable income (rounded to 3 decimals) and compares taxable incomes rather than prorating resident tax by the AGI share",
+    "Va. Code § 58.1-332; 2025 Virginia Schedule OSC instructions",
+  ),
 };
 
 export function residentCreditMethodFor(state: FilingStateCode): CitedMethod {
