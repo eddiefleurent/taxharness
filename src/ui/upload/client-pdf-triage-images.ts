@@ -205,6 +205,37 @@ export async function renderPdfTriageImages(file: File): Promise<RenderedTriageI
   return images;
 }
 
+async function unlockPdfFiles(files: File[], signal?: AbortSignal, onUnlocked?: (files: File[]) => void): Promise<boolean> {
+  let unlocked = false;
+  for (const [i, file] of files.entries()) {
+    if (!isPdfFile(file) && file.type !== "application/pdf") continue;
+    const { prepareBrowserPdf } = await import("./pdf-unlock.js");
+    const ready = await prepareBrowserPdf(file, true, signal);
+    if (ready !== file) {
+      files[i] = ready;
+      unlocked = true;
+    }
+  }
+  if (unlocked) onUnlocked?.(files);
+  return unlocked;
+}
+
+function cloneFormWithFiles(form: FormData, files: readonly File[]): FormData {
+  const copy = new FormData();
+  for (const [key, value] of form.entries()) {
+    if (key !== "files") copy.append(key, value);
+  }
+  for (const file of files) copy.append("files", file);
+  return copy;
+}
+
+export async function withUnlockedPdfs(form: FormData, signal?: AbortSignal, onUnlocked?: (files: File[]) => void): Promise<FormData> {
+  signal?.throwIfAborted();
+  const files = form.getAll("files").filter((item): item is File => typeof item !== "string");
+  if (!(await unlockPdfFiles(files, signal, onUnlocked))) return form;
+  return cloneFormWithFiles(form, files);
+}
+
 export async function withTriageImages(
   form: FormData,
   render: (file: File) => Promise<RenderedTriageImage[]> = renderPdfTriageImages,
@@ -218,22 +249,8 @@ export async function withTriageImages(
   } catch {
     files = originalFiles;
   }
-  let unlocked = false;
-  for (const [i, file] of files.entries()) {
-    if (!isPdfFile(file) && file.type !== "application/pdf") continue;
-    const { prepareBrowserPdf } = await import("./pdf-unlock.js");
-    const ready = await prepareBrowserPdf(file, true, signal);
-    if (ready !== file) {
-      files[i] = ready;
-      unlocked = true;
-    }
-  }
-  if (unlocked) onUnlocked?.(files);
-  const copy = new FormData();
-  for (const [key, value] of form.entries()) {
-    if (key !== "files") copy.append(key, value);
-  }
-  for (const file of files) copy.append("files", file);
+  await unlockPdfFiles(files, signal, onUnlocked);
+  const copy = cloneFormWithFiles(form, files);
   let totalBytes = 0;
   outer: for (const [fileIndex, file] of files.entries()) {
     if (totalBytes >= MAX_TRIAGE_IMAGES_TOTAL_BYTES) break;
