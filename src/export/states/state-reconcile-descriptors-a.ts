@@ -1,10 +1,11 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
-import { AZ_140_FIELDS, CO_DR0104_FIELDS, IN_IT40_FIELDS, MD_502_FIELDS } from "./co-az-md-in-field-maps.js";
+import { AZ_140_FIELDS, CO_DR0104_FIELDS, IN_IT40_FIELDS } from "./co-az-md-in-field-maps.js";
 import { GA_500_FIELDS, IL_1040_FIELDS, MI_1040_FIELDS, OH_IT1040_FIELDS, PA_40_FIELDS } from "./il-pa-oh-ga-mi-field-maps.js";
 import { KS_K40_FIELDS } from "./ks-k40-fields.js";
 import { KY_740_FIELDS, LA_IT540_FIELDS } from "./la-ky-or-field-maps.js";
+import { MD_502_FIELDS } from "./md-502-field-map.js";
 import { NC_D400_FIELDS, NC_SCHEDULE_PN_FIELDS } from "./nc-field-maps.js";
 import { NJ_1040_DIGIT_BOXES } from "./nj-1040-digit-boxes.js";
 import { NY_IT201_FIELDS, NY_IT203_FIELDS } from "./ny-field-maps.js";

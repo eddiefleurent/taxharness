@@ -1,13 +1,10 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
-import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { positiveNetLongTermGainCents, type StateReturnResult } from "../../tax/states/client.js";
 import { azDeductionDetails } from "./az-pynr-field-maps.js";
-import { md502Checkboxes, mdUsesItemized } from "./state-checkbox-maps.js";
 import {
-  isoDateToMmDdYyyy,
-  md502TaxSummary,
   otherStateCreditCentsOf,
   ptetAddbackCentsOf,
   ptetCreditAppliedCentsOf,
@@ -18,6 +15,7 @@ import {
   stateLineCents,
   treasuryObligationCentsOf,
   wholeDollarDigits,
+  wholeDollarPairs,
 } from "./state-field-map-kit.js";
 import { az140Radios, coDr0104Radios } from "./state-radio-maps.js";
 
@@ -86,61 +84,6 @@ export const AZ_140_FIELDS = {
     "AMOUNT OWED:  Add lines 60 and 78. Make check payable to Arizona Department of Revenue; write your SSN on payment; and include with your return",
 } as const;
 
-export const MD_502_FIELDS = {
-  partYearIndicator: "If you began or ended legal residence in Maryland in 2023 place a P in the box",
-  residenceFrom: "Enter dates of Maryland Residence from MM/DD/YYYY",
-  residenceTo: "Enter dates of Maryland Residence  beginning MM/DD/YYYY",
-  federalAgi: "Enter 1",
-  muniInterestAddition: "Enter 2",
-  otherAdditions: "Enter 5",
-  additionsTotal: "Enter 6",
-  additionsAndAgi: "Enter 7",
-  taxableRefunds: "Enter 8",
-  pensionExclusion: "Enter 10a",
-  nonresidenceIncome: "Enter 12",
-  otherSubtractions: "Enter 13",
-  twoIncomeSubtraction: "Enter 14",
-  subtractionsTotal: "Enter 15",
-  mdAgi: "Enter 16",
-  deduction: "Enter 17",
-  netIncome: "Enter 18",
-  exemptions: "Enter 19 ",
-  taxableIncome: "Enter 20",
-  capitalGainSurtaxBase: "Enter 19",
-  bracketTax: "Text Box 30",
-  recapture: "Text Box 32",
-  capitalGainSurtax: "Enter 17a  6",
-  eitcNonrefundable: "Text Box 34",
-  povertyCredit: "Text Box 36",
-  otherCredits: "Text Box 38",
-  totalCredits: "Text Box 40",
-  stateTaxAfterCredits: "Text Box 42",
-  localTax: "Text Box 44",
-  localEitc: "Text Box 46",
-  localPovertyCredit: "Text Box 48",
-  localOtherCredits: "Text Box 50",
-  totalLocalCredits: "Text Box 52",
-  localAfterCredits: "Text Box 54",
-  totalTax: "Text Box 56",
-  totalWithContributions: "Text Box 66",
-  withholding: "Text Box 68",
-  otherWithholding: "Text Box 114",
-  estimatedPayments: "Text Box 70",
-  eitcRefundable: "Text Box 72",
-  refundableCredits: "Text Box 74",
-  totalPayments: "Text Box 76",
-  balanceDue: "Text Box 78",
-  overpayment: "Text Box 80",
-  refund: "Text Box 84",
-  totalAmountDue: "Text Box 91",
-} as const;
-
-function pairsToText(pairs: ReadonlyArray<readonly [string, number]>): Record<string, string> {
-  const text: Record<string, string> = {};
-  for (const [field, cents] of pairs) text[field] = wholeDollarDigits(cents);
-  return text;
-}
-
 export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult) {
   void input;
   const F = CO_DR0104_FIELDS;
@@ -169,7 +112,7 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
   const payments33 = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0, s.estimatedPaymentsCents, refundable31]);
   const total39 = sumSafeCents([payments33, tabor]);
   return {
-    text: pairsToText([
+    text: wholeDollarPairs([
       [F.federalTaxableIncome, federalTaxable],
       [F.otherAdditions, additions],
       [F.subtotalAdditions, sumSafeCents([federalTaxable, additions])],
@@ -231,7 +174,7 @@ export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const balance52 = Math.max(0, sumSafeCents([grossTax, -depCredit, -form301Credits]));
   const excise = line("56");
   const totalPayments = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0, s.estimatedPaymentsCents, excise]);
-  const text = pairsToText([
+  const text = wholeDollarPairs([
     [F.federalAgi, fedAgi],
     [F.modifiedFederalAgi, fedAgi],
     ...(additions > 0 ? ([[F.otherAdditions, additions]] as const) : []),
@@ -280,103 +223,4 @@ export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   if (azPtetCf > 0)
     warnings.push(`AZ_PTET_CARRYFORWARD: $${wholeDollarDigits(azPtetCf)} unused Arizona PTET credit (Form 355) carries forward.`);
   return { text, checkboxes: { [F.charitableCheckbox]: charitableAddOn > 0 }, radios: az140Radios(input, usingItemized), warnings };
-}
-
-export function md502SubtractionLines(s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency) {
-  const line = (n: string): number => stateLineCents(s, n) ?? 0;
-  const muniAdd = line("3");
-  const otherAdd = ptetAddbackCentsOf(s);
-  const additionsTotal = sumSafeCents([muniAdd, otherAdd]);
-  const additionsAndAgi = sumSafeCents([r.federal.agiCents, additionsTotal]);
-  const taxableRefunds = line("8");
-  const pension = line("10a");
-  const twoIncome = line("14");
-  const mdAgi = stateLineCents(s, "16") ?? Math.max(0, r.federal.agiCents);
-  const subtractions15 = Math.max(0, sumSafeCents([additionsAndAgi, -mdAgi]));
-  const remainingSubtractions = Math.max(0, sumSafeCents([subtractions15, -taxableRefunds, -pension, -twoIncome]));
-  const form502Su = Math.max(0, sumSafeCents([line("502SU ab"), line("502SU hh")]));
-  const otherSubtractions13 = residency?.residency === "part_year" ? Math.min(remainingSubtractions, form502Su) : remainingSubtractions;
-  const nonresidenceIncome12 =
-    residency?.residency === "part_year" ? Math.max(0, sumSafeCents([remainingSubtractions, -otherSubtractions13])) : 0;
-  return {
-    muniAdd,
-    otherAdd,
-    additionsTotal,
-    additionsAndAgi,
-    taxableRefunds,
-    pension,
-    nonresidenceIncome12,
-    otherSubtractions13,
-    twoIncome,
-    subtractions15,
-    mdAgi,
-  };
-}
-
-export function mapMd502Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency) {
-  const F = MD_502_FIELDS;
-  const line = (n: string): number => stateLineCents(s, n) ?? 0;
-  const m = md502SubtractionLines(s, r, residency);
-  const t = md502TaxSummary(s);
-  const eitcRefundable = line("44");
-  const totalRefundable = Math.max(0, sumSafeCents([t.totalTax34, -s.totalTaxCents, s.refundableCreditsCents ?? 0]));
-  const otherRefundable45 = Math.max(0, sumSafeCents([totalRefundable, -eitcRefundable]));
-  const totalPayments46 = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0, s.estimatedPaymentsCents, totalRefundable]);
-  const isPartYear = residency?.residency === "part_year";
-  const text = pairsToText([
-    [F.federalAgi, r.federal.agiCents],
-    ...(m.muniAdd > 0 ? ([[F.muniInterestAddition, m.muniAdd]] as const) : []),
-    ...(m.otherAdd > 0 ? ([[F.otherAdditions, m.otherAdd]] as const) : []),
-    [F.additionsTotal, m.additionsTotal],
-    [F.additionsAndAgi, m.additionsAndAgi],
-    ...(m.taxableRefunds > 0 ? ([[F.taxableRefunds, m.taxableRefunds]] as const) : []),
-    [F.pensionExclusion, m.pension],
-    ...(isPartYear ? ([[F.nonresidenceIncome, m.nonresidenceIncome12]] as const) : []),
-    [F.otherSubtractions, m.otherSubtractions13],
-    ...(m.twoIncome > 0 ? ([[F.twoIncomeSubtraction, m.twoIncome]] as const) : []),
-    [F.subtractionsTotal, m.subtractions15],
-    [F.mdAgi, m.mdAgi],
-    [F.deduction, line("17")],
-    [F.netIncome, Math.max(0, sumSafeCents([m.mdAgi, -line("17")]))],
-    [F.exemptions, line("19")],
-    [F.taxableIncome, s.taxableIncomeCents],
-    [F.bracketTax, t.bracket],
-    [F.capitalGainSurtax, t.surtax],
-    [F.eitcNonrefundable, t.eitcNonref],
-    ...(t.statePoverty > 0 ? ([[F.povertyCredit, t.statePoverty]] as const) : []),
-    ...(t.otherCredits24 > 0 ? ([[F.otherCredits, t.otherCredits24]] as const) : []),
-    [F.totalCredits, t.totalCredits26],
-    [F.stateTaxAfterCredits, t.stateAfter],
-    [F.localTax, t.grossLocal],
-    ...(t.localEitc > 0 ? ([[F.localEitc, t.localEitc]] as const) : []),
-    ...(t.localPoverty > 0 ? ([[F.localPovertyCredit, t.localPoverty]] as const) : []),
-    ...(t.localOstc > 0 ? ([[F.localOtherCredits, t.localOstc]] as const) : []),
-    ...(t.totalLocalCredits > 0 ? ([[F.totalLocalCredits, t.totalLocalCredits]] as const) : []),
-    [F.localAfterCredits, t.localAfter],
-    [F.totalTax, t.totalTax34],
-    [F.totalWithContributions, t.totalTax34],
-    [F.withholding, sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0])],
-    [F.estimatedPayments, s.estimatedPaymentsCents],
-    [F.eitcRefundable, eitcRefundable],
-    [F.refundableCredits, otherRefundable45],
-    [F.totalPayments, totalPayments46],
-    [F.balanceDue, s.amountOwedCents],
-    [F.overpayment, Math.max(0, sumSafeCents([totalPayments46, -t.totalTax34]))],
-    [F.refund, s.refundCents],
-    [F.totalAmountDue, s.amountOwedCents],
-  ]);
-  const warnings: string[] = [];
-  if (isPartYear) {
-    text[F.partYearIndicator] = "P";
-    const fromDate = isoDateToMmDdYyyy(residency.startDate);
-    const toDate = isoDateToMmDdYyyy(residency.endDate);
-    if (fromDate) text[F.residenceFrom] = fromDate;
-    if (toDate) text[F.residenceTo] = toDate;
-    if (!fromDate || !toDate) {
-      warnings.push(
-        "MD_PART_YEAR_DATES_MISSING: Maryland part-year residency dates (startDate/endDate) are incomplete; enter the FROM and TO dates of Maryland residence on Form 502 before filing.",
-      );
-    }
-  }
-  return { text, checkboxes: md502Checkboxes(input, mdUsesItemized(s, "17")), warnings };
 }

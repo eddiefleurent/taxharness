@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MD_502_FIELDS, mapMd502Fields } from "../../src/export/states/co-az-md-in-field-maps.js";
+import { MD_502_FIELDS, mapMd502Fields } from "../../src/export/states/md-502-field-map.js";
 import type { MdCounty, TaxReturnInputDraft, TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import type { FilingStateCode } from "../../src/tax/states/index.js";

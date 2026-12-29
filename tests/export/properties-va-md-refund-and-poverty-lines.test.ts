@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MD_505_FIELDS, mapMd505Fields } from "../../src/export/states/az-md-pynr-field-maps.js";
-import { MD_502_FIELDS, mapMd502Fields } from "../../src/export/states/co-az-md-in-field-maps.js";
+import { MD_502_FIELDS, mapMd502Fields } from "../../src/export/states/md-502-field-map.js";
 import { planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
 import { mapVa760Fields, VA_760_FIELDS } from "../../src/export/states/state-field-maps.js";
 import { reconcileStateReadback } from "../../src/export/states/state-reconcile.js";
