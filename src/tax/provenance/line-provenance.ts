@@ -12,10 +12,16 @@ export function buildReturnProvenance(
   result: TaxReturnResult,
   chainedLots?: readonly CapitalLot[],
 ): ReturnProvenance {
+  const federal = buildFederalLines(input, result, chainedLots);
+  const federalFinals = new Map<string, string>();
+  for (const line of federal) {
+    const last = line.steps.at(-1);
+    if (line.form === "Form 1040" && last) federalFinals.set(line.line, last.id);
+  }
   return {
     taxYear: result.federal.taxYear,
     filingStatus: result.filingStatus,
-    federal: buildFederalLines(input, result, chainedLots),
-    states: buildStateLines(input, result),
+    federal,
+    states: buildStateLines(input, result, federalFinals),
   };
 }
