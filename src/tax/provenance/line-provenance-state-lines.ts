@@ -150,6 +150,7 @@ function paRentalLineFacts(t: LineTrace, input: TaxReturnInput, lineKey: string)
     );
   }
   input.form1099Miscs.forEach((misc, index) => {
+    if (misc.subjectToSeTax === true) return;
     const cents = sumSafeCents([misc.box1RentsCents, misc.box2RoyaltiesCents]);
     if (cents !== 0) {
       facts.push(t.fact(`pa.misc.${index + 1}`, `1099-MISC #${index + 1} rents and royalties`, `input.form1099Miscs[${index}]`, cents));

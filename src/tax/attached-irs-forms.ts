@@ -1,4 +1,5 @@
 export type AttachedIrsForm =
+  | "f1040"
   | "f1040sei"
   | "f1040s1"
   | "f1040s1a"

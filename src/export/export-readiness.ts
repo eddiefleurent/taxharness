@@ -72,11 +72,14 @@ export function evaluateExportReadiness(
     options?.attachedForms !== undefined
       ? options.attachedForms
       : officialAcroFormApplies
-        ? attachedIrsFormSet(
-            triggeredSupportingForms(input, result, { parsedInput: options?.parsedInput }).filter((key) =>
-              hasFormTemplateForYear(input.taxYear, supportingTemplateKey(key)),
+        ? new Set([
+            "f1040" as const,
+            ...attachedIrsFormSet(
+              triggeredSupportingForms(input, result, { parsedInput: options?.parsedInput }).filter((key) =>
+                hasFormTemplateForYear(input.taxYear, supportingTemplateKey(key)),
+              ),
             ),
-          )
+          ])
         : undefined;
   return evaluateExportGate(input, result, additionalReasons, { ...options, attachedForms });
 }

@@ -1,13 +1,6 @@
 export { findUnknownKeys, safeKeyLabel, taxInputJsonSchema, unknownKeyIssues } from "../../pipeline/input/unknown-keys.js";
 
-import {
-  attachedIrsFormSet,
-  evaluateExportReadiness,
-  hasFormTemplateForYear,
-  SUPPORTING_FORMS,
-  supportingTemplateKey,
-  triggeredSupportingForms,
-} from "../../export/index.js";
+import { evaluateExportReadiness } from "../../export/index.js";
 import type { EngineWarning } from "../../tax/core/engine-warning.js";
 import { formatUsd } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
@@ -257,21 +250,9 @@ export function attachBlockerFieldPaths(
   warningPaths?: ReadonlyMap<string, string>,
 ): BlockingReason[] {
   return items.map((item) => {
-    const fieldPath = warningPaths?.get(item.code) ?? fieldPathFor(item.code);
+    const fieldPath = BLOCKER_FIELD_PATHS.get(item.code) ?? warningPaths?.get(item.code) ?? fieldPathFor(item.code);
     return { ...item, ...(fieldPath ? { fieldPath } : {}) };
   });
-}
-
-function autoAttachedManualSteps(input: TaxReturnInput, result: TaxCalculationResult, triggered: readonly string[]): SanitizedDiagnostic[] {
-  const steps: SanitizedDiagnostic[] = [];
-  if (triggered.includes("f1040s1a")) {
-    const def = SUPPORTING_FORMS.f1040s1a;
-    const mapper = def.mapByYear?.[input.taxYear] ?? def.map;
-    for (const step of mapper(input, result).manualSteps) {
-      if (step.code.startsWith("SCHEDULE_1A_VEHICLE_VIN")) steps.push(step);
-    }
-  }
-  return steps;
 }
 
 export function readinessReport(
@@ -279,13 +260,9 @@ export function readinessReport(
   result: TaxCalculationResult,
   sanitize: (message: string) => string,
 ): ReadinessReport {
-  const triggered = triggeredSupportingForms(input, result, { parsedInput: input }).filter((key) =>
-    hasFormTemplateForYear(input.taxYear, supportingTemplateKey(key)),
-  );
-  const { readiness } = evaluateExportReadiness(input, result, { parsedInput: input, attachedForms: attachedIrsFormSet(triggered) });
+  const { readiness } = evaluateExportReadiness(input, result, { parsedInput: input });
   const warningPaths = warningFieldPathsByCode(result.warnings);
   const blockingReasons = attachBlockerFieldPaths(sanitizeDiagnostics(readiness.reasons, sanitize), warningPaths);
-  const baseSteps = [...readiness.manualSteps, ...autoAttachedManualSteps(input, result, triggered)];
-  const manualSteps = attachBlockerFieldPaths(sanitizeDiagnostics(baseSteps, sanitize), warningPaths);
+  const manualSteps = attachBlockerFieldPaths(sanitizeDiagnostics(readiness.manualSteps, sanitize), warningPaths);
   return { filingReadiness: readiness.status, blockingReasons, manualSteps };
 }

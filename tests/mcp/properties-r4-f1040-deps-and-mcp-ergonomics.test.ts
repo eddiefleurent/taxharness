@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { evaluateExportReadiness } from "../../src/export/export-readiness.js";
 import { mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
 import { mapForm10402026Fields } from "../../src/export/federal/f1040-fields-2026.js";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
@@ -87,10 +88,21 @@ describe("Round 4 Fix C: Form 1040 dependents, stale steps, PA-40 provenance, an
             );
           });
 
-          const codes = familyFilingReadiness(input, result).manualSteps.map((s) => s.code);
+          const transferCodes = familyFilingReadiness(input, result).manualSteps.map((s) => s.code);
+          expect(transferCodes).toContain("FORM_1040_DEPENDENT_DETAILS");
+          expect(transferCodes.includes("FORM_1040_DEPENDENT_CONTINUATION")).toBe(dependents.length > 4);
+
+          const officialCodes = familyFilingReadiness(input, result, new Set(["f1040"])).manualSteps.map((s) => s.code);
           const allPrefilled = !dropOneField && dependents.length <= 4;
-          expect(codes.includes("FORM_1040_DEPENDENT_DETAILS")).toBe(!allPrefilled);
-          expect(codes.includes("FORM_1040_DEPENDENT_CONTINUATION")).toBe(dependents.length > 4);
+          expect(officialCodes.includes("FORM_1040_DEPENDENT_DETAILS")).toBe(!allPrefilled);
+          expect(officialCodes.includes("FORM_1040_DEPENDENT_CONTINUATION")).toBe(dependents.length > 4);
+
+          if (taxYear === 2025) {
+            const tsExport = evaluateExportReadiness(input, result, { mode: "transfer-sheet" }).readiness.manualSteps.map((s) => s.code);
+            expect(tsExport).toContain("FORM_1040_DEPENDENT_DETAILS");
+            const offExport = evaluateExportReadiness(input, result, { mode: "official" }).readiness.manualSteps.map((s) => s.code);
+            expect(offExport.includes("FORM_1040_DEPENDENT_DETAILS")).toBe(!allPrefilled);
+          }
         },
       ),
       { numRuns: 40 },
@@ -124,7 +136,12 @@ describe("Round 4 Fix C: Form 1040 dependents, stale steps, PA-40 provenance, an
           expect(codes).not.toContain("SCHEDULE_1A_LINE_13B");
           expect(codes).not.toContain("SCHEDULE_3_LINE_20");
           expect(codes).not.toContain("SCHEDULE_1_LINE_21");
-          expect(codes.includes("SCHEDULE_1A_VEHICLE_VIN")).toBe(autoLoanCents > 0);
+          expect(codes.filter((c) => c === "SCHEDULE_1A_VEHICLE_VIN")).toHaveLength(autoLoanCents > 0 ? 1 : 0);
+          const webCodes = evaluateExportReadiness(input, calculateReturn(input), { mode: "official" }).readiness.manualSteps.map(
+            (s) => s.code,
+          );
+          expect(webCodes).not.toContain("SCHEDULE_1A_LINE_13B");
+          expect(webCodes.filter((c) => c === "SCHEDULE_1A_VEHICLE_VIN")).toHaveLength(autoLoanCents > 0 ? 1 : 0);
         },
       ),
       { numRuns: 24 },
@@ -296,5 +313,56 @@ describe("Round 4 Fix C: Form 1040 dependents, stale steps, PA-40 provenance, an
         },
       ),
     );
+  });
+
+  it("excludes subjectToSeTax 1099-MISC rents from PA-40 line 6 and 6-E provenance", () => {
+    fc.assert(
+      fc.property(fc.constantFrom("6", "6-E"), fc.integer({ min: 100_000, max: 1_000_000 }), (line, cents) => {
+        const input = {
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "PA",
+          form1099Miscs: [
+            { id: "m0", owner: "primary", payer: "Biz", box1RentsCents: cents, subjectToSeTax: true },
+            { id: "m1", owner: "primary", payer: "Rental", box1RentsCents: cents, subjectToSeTax: false },
+          ],
+        };
+        const res = dispatchReasoningTool("taxharness_explain_line", { input, state: "PA", line });
+        expect(res.isError).toBeUndefined();
+        const given = (parseJson(res).line as { given: Array<{ source: string }> }).given.map((g) => g.source);
+        expect(given).not.toContain("input.form1099Miscs[0]");
+        expect(given).toContain("input.form1099Miscs[1]");
+      }),
+      { numRuns: 10 },
+    );
+  });
+
+  it("keeps FORM_1040_LINE_5_PSO on 2026 MCP returns and empty attached sets", () => {
+    const input = {
+      taxYear: 2026 as const,
+      filingStatus: "single" as const,
+      state: "none" as const,
+      roundingMode: "wholeDollar" as const,
+      form1099Rs: [
+        {
+          id: "r1",
+          owner: "primary" as const,
+          payer: "Pension",
+          box1GrossDistributionCents: 2_000_000,
+          box2aTaxableAmountCents: 2_000_000,
+          box7DistributionCode: "7",
+          retiredPublicSafetyOfficer: true,
+          publicSafetyHealthInsurancePremiumsCents: 200_000,
+        },
+      ],
+    };
+    const response = dispatchToolCall("taxharness_calculate", { input });
+    expect(response.isError).not.toBe(true);
+    const mcpCodes = (parseJson(response).manualSteps as Array<{ code: string }>).map((s) => s.code);
+    expect(mcpCodes).toContain("FORM_1040_LINE_5_PSO");
+
+    const result = calculateReturn(input);
+    expect(familyFilingReadiness(input, result, new Set()).manualSteps.map((s) => s.code)).toContain("FORM_1040_LINE_5_PSO");
+    expect(familyFilingReadiness(input, result, new Set(["f1040"])).manualSteps.map((s) => s.code)).not.toContain("FORM_1040_LINE_5_PSO");
   });
 });

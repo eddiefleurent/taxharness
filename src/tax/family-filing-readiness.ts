@@ -11,10 +11,7 @@ import { scheduleOneADeductionsCents } from "./obbb-deductions.js";
 import { passThroughFilingSteps } from "./pass-through-filing-steps.js";
 import type { TaxCalculationResult } from "./results.js";
 
-export interface FamilyFilingItem {
-  code: string;
-  message: string;
-}
+export type FamilyFilingItem = { code: string; message: string };
 
 interface FamilyFilingReadiness {
   reasons: FamilyFilingItem[];
@@ -393,8 +390,9 @@ export function familyFilingReadiness(
     reasons.push({ code: "EARNED_INCOME_CREDIT_REVIEW", message: earnedIncomeCreditReviewMessage(input, result) });
   }
   const dependentCount = input?.federalDependentCredits?.dependents?.length ?? federal.dependentCredits.dependentClasses.length;
-  const manualSteps = form1040ManualSteps(dependentCount, federal, attached, areForm1040DependentsPrefilled(dependents));
-  if (!attached) manualSteps.push(...publicSafetyOfficerSteps(federal));
+  const hasF1040 = attached?.has("f1040") === true;
+  const manualSteps = form1040ManualSteps(dependentCount, federal, attached, hasF1040 && areForm1040DependentsPrefilled(dependents));
+  if (!hasF1040) manualSteps.push(...publicSafetyOfficerSteps(federal));
   if (federal.dependentCredits.schedule8812) manualSteps.push(SCHEDULE_8812_IDENTITY);
   return { reasons, manualSteps };
 }
