@@ -442,15 +442,9 @@ if (delegated !== null) {
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line) as { isBase: boolean; args: string[]; envOracleDir: string | null });
-    expect(records).toHaveLength(2);
-    expect([
-      {
-        isBase: false,
-        args: ["--changed-from", "base", "--oracle-dir", "/tmp/head-oracles", "--shard", "1/6"],
-        envOracleDir: "/tmp/head-env-oracles",
-      },
+    expect(records).toEqual([
       { isBase: false, args: ["--changed-from", "base", "--shard", "1/6"], envOracleDir: null },
-    ]).toContainEqual(records[0]);
-    expect(records[1]).toEqual({ isBase: true, args: ["--shard", "1/6"], envOracleDir: null });
+      { isBase: true, args: ["--shard", "1/6"], envOracleDir: null },
+    ]);
   }, 60_000);
 });
