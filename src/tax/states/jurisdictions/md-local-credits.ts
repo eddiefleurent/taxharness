@@ -1,7 +1,7 @@
 import { d } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { type Rational, sumSafeCents } from "../../core/money.js";
-import type { FederalDependent, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { FederalDependent, TaxReturnInput, TaxReturnInputDraft, TaxYear } from "../../core/schemas.js";
 import { applyMillionths, exemptionCount } from "../brackets.js";
 import type { StateFederalContext, StateReturnLine } from "../types.js";
 import { mdLocalCreditRateMillionths } from "./md-local-rates.js";
@@ -20,7 +20,7 @@ interface MdPovertyLevel {
   nonresidentQualifies: boolean;
 }
 
-export function isMdDependentTaxpayer(input: TaxReturnInput): boolean {
+export function isMdDependentTaxpayer(input: Pick<TaxReturnInputDraft, "filingStatus" | "primaryClaimable">): boolean {
   return input.filingStatus === "single" && input.primaryClaimable === true;
 }
 

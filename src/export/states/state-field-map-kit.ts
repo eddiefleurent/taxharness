@@ -13,6 +13,11 @@ export interface StateAmendmentFieldInput {
 }
 
 export const wholeDollarDigits = (cents: number): string => String(Math.round(roundToWholeDollarsCents(cents) / 100));
+export function wholeDollarPairs(pairs: ReadonlyArray<readonly [string, number]>): Record<string, string> {
+  const text: Record<string, string> = {};
+  for (const [field, cents] of pairs) text[field] = wholeDollarDigits(cents);
+  return text;
+}
 export const formatRatio4 = (ratio: number, aboveOne = false): string => Math.max(0, aboveOne ? ratio : Math.min(1, ratio)).toFixed(4);
 export const productMatchesRatio4 = (baseCents: number, ratioText: string, productCents: number): boolean =>
   Math.abs(baseCents * Number(ratioText) - productCents) <= Math.abs(baseCents) * 0.0001 + 200;
