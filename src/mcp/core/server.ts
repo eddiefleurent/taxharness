@@ -48,6 +48,9 @@ const CAPABILITIES = { tools: {}, resources: {}, prompts: {} } as const;
 const INSTRUCTIONS =
   "Use taxharness_template to start and keep all tax arithmetic in TaxHarness tools. Tax-math tools never need SSNs or taxpayer identity; only the local stdio taxharness_filing_packet accepts an optional filer object to pre-fill PDFs. Treat results as provisional until the taxpayer files. TaxReturnInput uses integer cents; omitted filingStatus/state/roundingMode default to mfj/none/cents when parsing a return. The starter template explicitly uses single/none/wholeDollar. Full schema: taxharness://schema/tax-return-input.";
 const LOCAL_INSTRUCTIONS = `${INSTRUCTIONS} Read ${WORKSPACE_GUIDE_URI} for the local workspace flow: open with taxharness_workspace_open, patch with taxharness_workspace_patch and expectedRevision, then use { workspace } to explain, diff, check gaps, validate and calculate. When all three sources are offered, choose exactly one of input, inputPath (absolute TaxReturnInput JSON or snapshot path), or workspace (ID or absolute path).`;
+const COMPACT_DISPATCH_INSTRUCTIONS =
+  "Compact tool mode is active: tools/list exposes only taxharness_tool_search, taxharness_tool_call, and taxharness_code_execute. Batch-fetch input schemas with taxharness_tool_search (e.g. names: [...]), invoke any domain tool by name through taxharness_tool_call, or chain read-only local tools in taxharness_code_execute (mutating and file-writing tools must use taxharness_tool_call).";
+const COMPACT_LOCAL_INSTRUCTIONS = `${COMPACT_DISPATCH_INSTRUCTIONS} ${LOCAL_INSTRUCTIONS}`;
 const CACHE_FIELDS = { ttlMs: 3600000 } as const;
 
 type McpToolDispatchOutcome = { kind: "result"; result: unknown } | { kind: "error"; error: JsonRpcError };
@@ -57,12 +60,18 @@ interface McpRequestContext {
   complexityLimits?: ComplexityLimits;
   localStdio?: boolean;
   headless?: boolean;
+  compact?: boolean;
   listedTools?: readonly McpToolDefinition[];
   dispatchTool?: (
     name: string,
     rawArgs: Record<string, unknown>,
     requestParams?: Record<string, unknown>,
   ) => Promise<McpToolDispatchOutcome>;
+}
+
+function instructionsFor(context?: McpRequestContext): string {
+  if (!context?.localStdio) return INSTRUCTIONS;
+  return context.compact ? COMPACT_LOCAL_INSTRUCTIONS : LOCAL_INSTRUCTIONS;
 }
 
 function isValidId(value: unknown): value is JsonRpcId {
@@ -137,7 +146,7 @@ function parseToolCall(
         protocolVersion,
         capabilities: CAPABILITIES,
         serverInfo: SERVER_INFO,
-        instructions: context?.localStdio ? LOCAL_INSTRUCTIONS : INSTRUCTIONS,
+        instructions: instructionsFor(context),
       }),
     };
   }
@@ -149,7 +158,7 @@ function parseToolCall(
         supportedVersions: [...SUPPORTED_PROTOCOL_VERSIONS],
         capabilities: CAPABILITIES,
         serverInfo: SERVER_INFO,
-        instructions: context?.localStdio ? LOCAL_INSTRUCTIONS : INSTRUCTIONS,
+        instructions: instructionsFor(context),
         ttlMs: 3600000,
         _meta: { [MCP_SERVER_INFO_META]: SERVER_INFO },
       }),
@@ -174,7 +183,7 @@ function parseToolCall(
     };
   if (method === "resources/read") {
     const uri = isRecord(params) ? params.uri : undefined;
-    const read = readMcpResource(uri, context?.localStdio, context?.headless);
+    const read = readMcpResource(uri, context?.localStdio, context?.headless, context?.compact);
     if (!read.ok) return { kind: "done", response: errResponse(responseId, INVALID_PARAMS, "Resource not found.") };
     return { kind: "done", response: okResponse(responseId, cacheable({ contents: [read.content] }, stateless2026)) };
   }
@@ -182,7 +191,7 @@ function parseToolCall(
     return { kind: "done", response: okResponse(responseId, cacheable({ prompts: MCP_PROMPTS }, stateless2026)) };
   if (method === "prompts/get") {
     const name = isRecord(params) ? params.name : undefined;
-    const prompt = getMcpPrompt(name, isRecord(params) ? params.arguments : undefined);
+    const prompt = getMcpPrompt(name, isRecord(params) ? params.arguments : undefined, context?.compact);
     if (!prompt.ok) return { kind: "done", response: errResponse(responseId, INVALID_PARAMS, `Invalid params: ${prompt.error}`) };
     return { kind: "done", response: okResponse(responseId, prompt.prompt) };
   }

@@ -300,16 +300,32 @@ const EXTRACTION_RECORDS_GUIDE = [
   "",
 ].join("\n");
 
+const COMPACT_GUIDE_PREFIX = [
+  "## Compact tool mode",
+  "",
+  "This session exposes only `taxharness_tool_search`, `taxharness_tool_call`, and `taxharness_code_execute` in `tools/list`. Batch-fetch input schemas with `taxharness_tool_search` (`names: [...]`), run any tool named below through `taxharness_tool_call`, or chain read-only local tools in `taxharness_code_execute` (mutating and file-writing tools must use `taxharness_tool_call`).",
+  "",
+].join("\n");
+
+function withCompactGuidePrefix(text: string, compact: boolean): string {
+  return compact ? `${COMPACT_GUIDE_PREFIX}\n${text}` : text;
+}
+
 export function readMcpResource(
   uri: unknown,
   localStdio = false,
   headless = false,
+  compact = false,
 ): { ok: true; content: McpResourceContent } | { ok: false } {
   if (typeof uri !== "string") return { ok: false };
   if (localStdio && uri === WORKSPACE_GUIDE_URI)
     return {
       ok: true,
-      content: { uri, mimeType: WORKSPACE_RESOURCE.mimeType, text: headless ? HEADLESS_WORKSPACE_GUIDE : WORKSPACE_GUIDE },
+      content: {
+        uri,
+        mimeType: WORKSPACE_RESOURCE.mimeType,
+        text: withCompactGuidePrefix(headless ? HEADLESS_WORKSPACE_GUIDE : WORKSPACE_GUIDE, compact),
+      },
     };
   if (localStdio && uri === EXTRACTION_RECORDS_GUIDE_URI)
     return { ok: true, content: { uri, mimeType: EXTRACTION_RECORDS_RESOURCE.mimeType, text: EXTRACTION_RECORDS_GUIDE } };
@@ -321,7 +337,7 @@ export function readMcpResource(
       : uri === "taxharness://schema/tax-return-input"
         ? schemaText()
         : uri === "taxharness://guides/filing"
-          ? FILING_GUIDE
-          : INTERVIEW_GUIDE;
+          ? withCompactGuidePrefix(FILING_GUIDE, compact)
+          : withCompactGuidePrefix(INTERVIEW_GUIDE, compact);
   return { ok: true, content: { uri: resource.uri, mimeType: resource.mimeType, text } };
 }
