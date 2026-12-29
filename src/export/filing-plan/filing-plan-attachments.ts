@@ -7,12 +7,12 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { FilingStateCode } from "../../tax/states/client.js";
 import { hasOfficialAcroFormTemplates } from "../acroform-years.js";
 import { isScheduleDTriggered, scheduleDForm8949Lots } from "../federal/capital-form-amounts.js";
+import { shouldAttachScheduleB } from "../federal/f1040sb-fields.js";
 import { type AttachableFederalFormKey, FEDERAL_ATTACHMENT_ORDER, isCoreAttachedFormKey } from "../federal/irs-attachment-order.js";
 import { CORE_FORM_LABELS, SUPPORTING_FORMS, triggeredSupportingForms } from "../federal/supporting-forms.js";
 import { type PlannedStatePdfMetadata, planStatePdfExportMetadata } from "../states/state-pdf-plan.js";
 import { stateScheduleAttachments } from "../states/state-schedule-attachments.js";
 
-const SCHEDULE_B_THRESHOLD_CENTS = 150_000;
 const FORM_8283_SECTION_B_THRESHOLD_CENTS = 500_000;
 
 function form8283AppraisalAttachment(result: TaxCalculationResult): string | undefined {
@@ -88,25 +88,11 @@ function federalWithholdingAttachments(input: TaxReturnInput, includesSpouse: bo
   return attachments;
 }
 
-function isScheduleBTriggered(result: TaxCalculationResult): boolean {
-  const { federal } = result;
-  const appliedExclusionCents = federal.form8815?.appliedExclusionCents ?? 0;
-  const grossInterestCents = sumSafeCents([federal.taxableInterestCents, appliedExclusionCents]);
-  const foreignScheduleB = federal.foreignAssets?.scheduleB;
-  return (
-    grossInterestCents > SCHEDULE_B_THRESHOLD_CENTS ||
-    federal.ordinaryDividendsCents > SCHEDULE_B_THRESHOLD_CENTS ||
-    appliedExclusionCents > 0 ||
-    foreignScheduleB?.line7aAccount === true ||
-    foreignScheduleB?.line8ForeignTrust === true
-  );
-}
-
 function activeFederalFormKeys(input: TaxReturnInput, result: TaxCalculationResult): Set<AttachableFederalFormKey> {
   const active = new Set<AttachableFederalFormKey>(
     triggeredSupportingForms(input, result, { parsedInput: input, includeUnsupportedYears: true }),
   );
-  if (isScheduleBTriggered(result)) active.add("f1040sb");
+  if (shouldAttachScheduleB(input, result)) active.add("f1040sb");
   if (isScheduleDTriggered(input, result)) active.add("f1040sd");
   if (scheduleDForm8949Lots(input, result.federal).length > 0) active.add("f8949");
   if (result.federal.dependentCredits.schedule8812) active.add("f1040s8");

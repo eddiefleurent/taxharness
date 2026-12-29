@@ -391,7 +391,7 @@ describe("Continuation statements and overflow reconciliation", () => {
         form1099Ints: Array.from({ length: 18 }, (_, idx) => ({
           id: `int-${idx}`,
           payer: `Overflow Bank ${idx + 1}`,
-          box1InterestCents: 1_000,
+          box1InterestCents: 10_000,
         })),
       });
       const result = calculateReturn(input);
