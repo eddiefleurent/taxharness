@@ -4,6 +4,7 @@ import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { FORM_4137_FIELDS, FORM_4137_MAX_EMPLOYER_ROWS, form4137EmployerRowFields } from "../federal/f4137-fields.js";
 import { FORM_4562_MAX_SECTION_179_ROWS, form4562GdsRealRowFields, form4562Section179RowFields } from "../federal/f4562-fields.js";
 import { FORM_4797_PART2_LINE10_ROWS } from "../federal/f4797-fields.js";
+import { FORM_8582_ALLOCATION_MAX_ROWS, form8582AllocationRow } from "../federal/f8582-allocation.js";
 import { FORM_8582_MAX_TABLE_ROWS } from "../federal/f8582-fields.js";
 import { FORM_8839_FIELDS, FORM_8839_MAX_CHILDREN_PER_COPY, type Form8839FieldMap } from "../federal/f8839-fields.js";
 import { FORM_8839_2026_FIELDS } from "../federal/f8839-fields-2026.js";
@@ -144,7 +145,15 @@ function reconcileSummaryRowContinuations(
     amounts: [r.netIncome, r.netLoss, r.priorLoss, r.gain, r.loss],
   });
   for (const copy of copiesOf(forms, "f8582") ?? []) {
-    requireMarkedContinuations(copy, [tableRow(f8582Year.partFourRow(last8582)), tableRow(f8582Year.partFiveRow(last8582))], issues);
+    const allocationRows = (["six", "seven", "eight"] as const).map((part) => {
+      const row = form8582AllocationRow(part, FORM_8582_ALLOCATION_MAX_ROWS - 1, f.taxYear);
+      return { label: row.name, amounts: row.amounts };
+    });
+    requireMarkedContinuations(
+      copy,
+      [tableRow(f8582Year.partFourRow(last8582)), tableRow(f8582Year.partFiveRow(last8582)), ...allocationRows],
+      issues,
+    );
   }
   for (const copy of copiesOf(forms, "f4137") ?? []) {
     const r = form4137EmployerRowFields(FORM_4137_MAX_EMPLOYER_ROWS - 1);

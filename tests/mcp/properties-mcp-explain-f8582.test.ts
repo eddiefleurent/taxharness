@@ -1,0 +1,45 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
+
+interface Explained {
+  line: { amountCents: number; steps: Array<{ statement: string; amountCents: number; from: string[] }> };
+}
+
+const usd = (dollars: number) => `$${dollars.toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
+
+function explain(input: Record<string, unknown>, line: string): Explained["line"] {
+  const result = dispatchReasoningTool("taxharness_explain_line", { input, form: "Form 8582", line });
+  expect(result.isError).toBeUndefined();
+  return (JSON.parse((result.content[0] as { text: string }).text) as Explained).line;
+}
+
+describe("explain_line for Form 8582", () => {
+  it("derives the allowed loss and carryforward through the MAGI phaseout", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100_000, max: 180_000 }), fc.integer({ min: 100, max: 30_000 }), (wages, loss) => {
+        const input = {
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: wages * 100, box2FedWithheldCents: 0 }],
+          scheduleEProperties: [{ rentsReceivedCents: 4_000_000, expensesCents: 4_000_000 + loss * 100, activeRentalParticipation: true }],
+        };
+        const limit = Math.max(0, Math.min(25_000, (150_000 - wages) / 2));
+        const allowed = Math.min(loss, limit);
+        const line11 = explain(input, "11");
+        expect(line11.amountCents).toBe(allowed * 100);
+        expect(line11.steps.map((step) => step.amountCents)).toEqual(expect.arrayContaining([-loss * 100, limit * 100]));
+        const text = line11.steps.map((step) => step.statement).join("\n");
+        expect(text).toContain(`MAGI ${usd(wages)} leaves ${usd(limit)}`);
+        expect(text).toContain("eliminated at $150,000.00");
+        if (loss === allowed) return;
+        const carry = explain(input, "Carryfwd");
+        expect(carry.amountCents).toBe((loss - allowed) * 100);
+        expect(carry.steps.length).toBeGreaterThan(1);
+        expect(carry.steps.at(-1)!.from.some((id) => id.startsWith("f8582.11:"))).toBe(true);
+      }),
+      { numRuns: 40 },
+    );
+  });
+});

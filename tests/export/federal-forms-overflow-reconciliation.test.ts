@@ -96,7 +96,11 @@ describe("Federal forms continuation statements and multi-copy reconciliation", 
         expect(mapped.text[form8582PartFourRow(4).netLoss]).toBe(mode === "wholeDollar" ? "9,000" : "9,000.00");
         expect(mapped.text[FORM_8582_FIELDS.partFourTotalLoss]).toBe(mode === "wholeDollar" ? "21,000" : "21,000.00");
         expect(mapped.text[form8582PartFiveRow(4).name]).toContain("Additional activities (2)");
-        expect(mapped.continuations?.length).toBe(2);
+        expect(mapped.continuations?.map((c) => c.partLabel.split(" - ")[0])).toEqual(
+          expect.arrayContaining(["Part IV", "Part V", "Part VII", "Part VIII"]),
+        );
+        const listed = mapped.continuations?.find((c) => c.partLabel.startsWith("Part VIII"))?.rows.map((r) => r[0]);
+        expect(listed).toHaveLength(9);
         expect(mapped.continuations?.[0]?.rows.map((r) => r[0])).toEqual(["Property 5", "Property 6", "Property 7"]);
         expect(mapped.continuations?.[1]?.rows.map((r) => r[0])).toEqual(["Partnership 5", "Partnership 6"]);
 

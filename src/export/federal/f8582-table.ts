@@ -5,6 +5,7 @@ import type { SupportingFieldWriter } from "./supporting-kit.js";
 
 export interface Form8582ActivityRow {
   name: string;
+  reportedOn: string;
   income: number;
   loss: number;
   priorLoss: number;
