@@ -196,8 +196,8 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
     const primaryFedEd = input.educatorExpenses?.primaryExpensesCents ?? 0;
     const spouseFedEd = joint ? (input.educatorExpenses?.spouseExpensesCents ?? 0) : 0;
     const hasFedEd = primaryFedEd > 0 || spouseFedEd > 0;
-    const primaryNeeded = primaryIlEd <= 0 && (hasFedEd ? primaryFedEd > 0 : spouseIlEd <= 0 && result.federal.wagesCents > 0);
-    const spouseNeeded = joint && spouseIlEd <= 0 && (hasFedEd ? spouseFedEd > 0 : primaryIlEd <= 0 && result.federal.wagesCents > 0);
+    const primaryNeeded = primaryIlEd <= 0 && (hasFedEd ? primaryFedEd > 0 : result.federal.wagesCents > 0);
+    const spouseNeeded = joint && spouseIlEd <= 0 && (hasFedEd ? spouseFedEd > 0 : result.federal.wagesCents > 0);
     if (primaryNeeded || spouseNeeded) {
       const onlySpouse = !primaryNeeded && spouseNeeded;
       const slots = (primaryNeeded ? 1 : 0) + (spouseNeeded ? 1 : 0);

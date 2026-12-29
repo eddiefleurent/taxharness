@@ -214,7 +214,7 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const schoolRentCredit = line("16a");
   const schoolPropCredit = line("16b");
   const rentPaidCents = schoolRentCredit > 0 ? Math.max(0, input.wiRentPaidCents ?? 0) : 0;
-  const propertyTaxesPaidCents = schoolPropCredit > 0 ? Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0) : 0;
+  const propertyTaxesPaidCents = Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0);
   const eitcDetail = wiEitcDetails(input, s, r);
   const [withholding, estimatedPayments, eitcFull] = wiForm1RawPaymentCents(input, s, r);
   const eitcExcess = s.refundableCreditsCents ?? 0;

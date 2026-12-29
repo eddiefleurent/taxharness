@@ -50,6 +50,7 @@ const DEPENDENT_FILER_DEDUCTION: Record<TaxYear, readonly [earnedAddonDollars: n
 };
 const WI_PROP_TAX_CAP_CENTS = d(2_500);
 const WI_SEPARATE_SPOUSE_PROP_TAX_CAP_CENTS = d(1_250);
+const WI_PAYMENT_LINES = new Set(["28", "est", "30", "37"]);
 
 function claimableFilers(input: TaxReturnInput): { primary: boolean; spouse: boolean } {
   return { primary: input.primaryClaimable === true, spouse: filerCount(input) === 2 && input.spouseClaimable === true };
@@ -142,6 +143,14 @@ function wiTaxBase(
 
 export const WI_STATE_MODULE: StateModule<"WI"> = {
   code: "WI",
+  formatFullYearOtherStateCreditLines({ baseLines, creditCents, creditStatesLabel, apportionedTaxBeforeCreditsCents }) {
+    const netCents = Math.max(0, sumSafeCents([apportionedTaxBeforeCreditsCents, -creditCents]));
+    return [
+      ...baseLines.filter((line) => !WI_PAYMENT_LINES.has(line.line)),
+      { line: "Credit", label: `Other-state tax credit (${creditStatesLabel})`, amountCents: creditCents },
+      { line: "Net Tax", label: "Net WI income tax after credits", amountCents: netCents },
+    ];
+  },
   calculate: (input, federalReturn, math) => {
     const scheduleICents = wiDependentCareAdditionCents(input, federalReturn, math);
     const federal = { ...federalReturn, agiCents: sumSafeCents([federalReturn.agiCents, scheduleICents]) };

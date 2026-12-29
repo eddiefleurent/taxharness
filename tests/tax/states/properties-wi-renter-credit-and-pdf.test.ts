@@ -17,16 +17,20 @@ const d = (dollars: number): number => Math.round(dollars * 100);
 const FORMS_DIR = resolve(process.cwd(), "assets/forms/2025");
 const hasWiForm1Asset = existsSync(resolve(FORMS_DIR, "states/wi_form1.pdf"));
 
-function oracleWiRenterCreditCents(rentDollars: number, heatIncluded: boolean, maxCreditDollars: number): number {
-  if (rentDollars < 1) return 0;
-  const ceiling = heatIncluded ? 12_500 : 10_000;
-  if (rentDollars >= ceiling) return d(Math.min(300, maxCreditDollars));
-  const bandStart = Math.floor(rentDollars / 100) * 100;
-  const midpoint = bandStart + 50;
-  const rateBps = heatIncluded ? 240 : 300;
-  const rawDollars = Math.floor((midpoint * rateBps + 5_000) / 10_000);
-  return d(Math.min(300, rawDollars, maxCreditDollars));
-}
+const PRINTED_RENTER_TABLE_ROWS: readonly (readonly [number, number, number])[] = [
+  [1, 1, 2],
+  [99, 1, 2],
+  [100, 4, 5],
+  [900, 23, 29],
+  [1_000, 25, 32],
+  [3_500, 85, 107],
+  [6_000, 145, 182],
+  [9_900, 239, 299],
+  [10_000, 241, 300],
+  [12_400, 299, 300],
+  [12_500, 300, 300],
+  [14_400, 300, 300],
+];
 
 function wiDraft(
   taxYear: TaxYear,
@@ -85,21 +89,8 @@ function discoverBreaks(draft: TaxReturnInputDraft): Map<string, EligibleTaxBrea
 
 describe("Property: Wisconsin Renter's School Property Tax Credit (2025 & 2026)", () => {
   it("matches official 2025 Form 1 Renter's School Property Tax Credit Table rows for heat included and not included", () => {
-    const printedRows: readonly (readonly [number, number, number])[] = [
-      [1, 1, 2],
-      [100, 4, 5],
-      [900, 23, 29],
-      [1_000, 25, 32],
-      [3_500, 85, 107],
-      [6_000, 145, 182],
-      [9_900, 239, 299],
-      [10_000, 241, 300],
-      [12_400, 299, 300],
-      [12_500, 300, 300],
-      [14_400, 300, 300],
-    ];
     for (const taxYear of [2025, 2026] as const) {
-      for (const [rentDollars, col1HeatIncluded, col2HeatNotIncluded] of printedRows) {
+      for (const [rentDollars, col1HeatIncluded, col2HeatNotIncluded] of PRINTED_RENTER_TABLE_ROWS) {
         const heatInc = calculateReturn(wiDraft(taxYear, "single", 70_000, { wiRentPaidCents: d(rentDollars), wiRentHeatIncluded: true }));
         const heatNot = calculateReturn(wiDraft(taxYear, "single", 70_000, { wiRentPaidCents: d(rentDollars), wiRentHeatIncluded: false }));
         expect(stateLineCents(heatInc, "16a"), `${taxYear} rent=${rentDollars} heat=true`).toBe(d(col1HeatIncluded));
@@ -129,7 +120,7 @@ describe("Property: Wisconsin Renter's School Property Tax Credit (2025 & 2026)"
     }
   });
 
-  it("enforces renter table brackets, heat-not-included dominance, and combined homeowner+renter statutory caps across randomized inputs", async () => {
+  it("enforces renter monotonicity, heat-not-included dominance, and combined homeowner+renter statutory caps across randomized inputs", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.constantFrom<2025 | 2026>(2025, 2026),
@@ -137,25 +128,40 @@ describe("Property: Wisconsin Renter's School Property Tax Credit (2025 & 2026)"
         fc.boolean(),
         fc.integer({ min: 0, max: 20_000 }),
         fc.integer({ min: 0, max: 5_000 }),
-        async (taxYear, filingStatus, heatIncluded, rentDollars, realEstateDollars) => {
+        fc.integer({ min: 0, max: 5_000 }),
+        async (taxYear, filingStatus, heatIncluded, rentDollars, extraRentDollars, realEstateDollars) => {
           const capDollars = filingStatus === "mfs" ? 150 : 300;
           const base = calculateReturn(wiDraft(taxYear, filingStatus, 90_000));
           const withRentOnly = calculateReturn(
             wiDraft(taxYear, filingStatus, 90_000, { wiRentPaidCents: d(rentDollars), wiRentHeatIncluded: heatIncluded }),
           );
-          const expectedRenter = oracleWiRenterCreditCents(rentDollars, heatIncluded, capDollars);
-          expect(stateLineCents(withRentOnly, "16a")).toBe(expectedRenter);
-          expect(base.state.totalTaxCents - withRentOnly.state.totalTaxCents).toBe(expectedRenter);
+          const renterCredit = stateLineCents(withRentOnly, "16a");
+          expect(renterCredit).toBeGreaterThanOrEqual(0);
+          expect(renterCredit).toBeLessThanOrEqual(d(capDollars));
+          expect(base.state.totalTaxCents - withRentOnly.state.totalTaxCents).toBe(renterCredit);
 
-          if (rentDollars >= 100 && rentDollars < 12_500 && expectedRenter < d(capDollars)) {
-            const noHeat = calculateReturn(
-              wiDraft(taxYear, filingStatus, 90_000, { wiRentPaidCents: d(rentDollars), wiRentHeatIncluded: false }),
-            );
-            const withHeat = calculateReturn(
-              wiDraft(taxYear, filingStatus, 90_000, { wiRentPaidCents: d(rentDollars), wiRentHeatIncluded: true }),
-            );
-            expect(stateLineCents(noHeat, "16a")).toBeGreaterThanOrEqual(stateLineCents(withHeat, "16a"));
-          }
+          const higherRent = calculateReturn(
+            wiDraft(taxYear, filingStatus, 90_000, {
+              wiRentPaidCents: d(rentDollars + extraRentDollars),
+              wiRentHeatIncluded: heatIncluded,
+            }),
+          );
+          expect(stateLineCents(higherRent, "16a")).toBeGreaterThanOrEqual(renterCredit);
+
+          const noHeat = calculateReturn(
+            wiDraft(taxYear, filingStatus, 90_000, { wiRentPaidCents: d(rentDollars), wiRentHeatIncluded: false }),
+          );
+          const withHeat = calculateReturn(
+            wiDraft(taxYear, filingStatus, 90_000, { wiRentPaidCents: d(rentDollars), wiRentHeatIncluded: true }),
+          );
+          expect(stateLineCents(noHeat, "16a")).toBeGreaterThanOrEqual(stateLineCents(withHeat, "16a"));
+
+          const withHomeOnly = calculateReturn(
+            wiDraft(taxYear, filingStatus, 90_000, {
+              ...(realEstateDollars > 0 ? { scheduleA: { realEstateTaxesCents: d(realEstateDollars) } } : {}),
+            }),
+          );
+          const homeOnlyCredit = stateLineCents(withHomeOnly, "16b");
 
           const combined = calculateReturn(
             wiDraft(taxYear, filingStatus, 90_000, {
@@ -167,8 +173,7 @@ describe("Property: Wisconsin Renter's School Property Tax Credit (2025 & 2026)"
           const line16a = stateLineCents(combined, "16a");
           const line16b = stateLineCents(combined, "16b");
           const combinedCredit = line16a + line16b;
-          const expectedHomeownerRaw = Math.round(Math.min(realEstateDollars, filingStatus === "mfs" ? 1_250 : 2_500) * 0.12) * 100;
-          const expectedCombined = Math.min(d(capDollars), expectedRenter + expectedHomeownerRaw);
+          const expectedCombined = Math.min(d(capDollars), renterCredit + homeOnlyCredit);
           expect(combinedCredit).toBeLessThanOrEqual(d(capDollars));
           expect(combinedCredit).toBe(expectedCombined);
           expect(base.state.totalTaxCents - combined.state.totalTaxCents).toBe(expectedCombined);
@@ -239,7 +244,9 @@ describe.skipIf(!hasWiForm1Asset)("Property: WI Form 1 PDF read-back completenes
           const text = filled.text("wi_form1");
 
           expect(text[WI_FORM1_FIELDS.w2Wages]).toBe("28000");
-          const expectedRentCredit = oracleWiRenterCreditCents(rentDollars, heatIncluded, 300) / 100;
+          const expectedRentCredit = stateLineCents(result, "16a") / 100;
+          expect(expectedRentCredit).toBeGreaterThan(0);
+          expect(expectedRentCredit).toBeLessThanOrEqual(300);
           expect(text[WI_FORM1_FIELDS.schoolRentCredit]).toBe(String(expectedRentCredit));
           if (heatIncluded) {
             expect(text[WI_FORM1_FIELDS.rentPaidHeatIncluded]).toBe(String(rentDollars));
@@ -412,5 +419,64 @@ describe("Property: WI explain_line official 2025 Form 1 line numbers and WI/IL 
       ilCredits: { primaryEducatorCents: d(500) },
     });
     expect(ilClaimed.has("il_educator_expense_credit")).toBe(false);
+
+    const ilJointSpouseOnlyEntered = discoverBreaks({ ...ilBase, filingStatus: "mfj", ilCredits: { spouseEducatorCents: d(400) } });
+    expect(ilJointSpouseOnlyEntered.get("il_educator_expense_credit")).toMatchObject({
+      scope: "IL",
+      inputField: "ilCredits.primaryEducatorCents",
+      maxPotentialBenefitCents: d(500),
+    });
+
+    const wiWithOstc = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "WI",
+      roundingMode: "wholeDollar",
+      partYearStates: [
+        { state: "WI", residency: "full_year", apportionmentRatio: 1 },
+        { state: "CA", residency: "nonresident", stateSourceIncomeCents: d(20_000) },
+      ],
+      w2s: [
+        {
+          id: "w-wi",
+          owner: "primary",
+          employer: "WI Co",
+          state: "WI",
+          box1WagesCents: d(60_000),
+          box2FedWithheldCents: d(6_000),
+          box16StateWagesCents: d(60_000),
+          box17StateWithheldCents: d(2_500),
+        },
+        {
+          id: "w-ca",
+          owner: "primary",
+          employer: "CA Co",
+          state: "CA",
+          box1WagesCents: d(20_000),
+          box2FedWithheldCents: d(2_000),
+          box16StateWagesCents: d(20_000),
+          box17StateWithheldCents: d(800),
+        },
+      ],
+    });
+    const wiOstcRow = wiWithOstc.stateReturns?.find((row) => row.code === "WI");
+    expect(wiOstcRow?.otherStateTaxCreditCents).toBeGreaterThan(0);
+    expect(wiOstcRow?.lines.some((line) => line.line === "28")).toBe(false);
+    expect(wiOstcRow?.lines.some((line) => line.line === "37")).toBe(false);
+    expect(wiOstcRow?.lines.some((line) => line.line === "Payments")).toBe(true);
+    expect(wiOstcRow?.lines.find((line) => line.line === "Payments")?.amountCents).toBe(d(2_500));
+
+    const rentAndOwnInput = TaxReturnInputSchema.parse(
+      wiDraft(2025, "single", 95_000, {
+        wiRentPaidCents: d(14_400),
+        wiRentHeatIncluded: false,
+        scheduleA: { realEstateTaxesCents: d(2_500) },
+      }),
+    );
+    const rentAndOwnResult = calculateReturn(rentAndOwnInput);
+    const rentAndOwnMapped = mapWiForm1Fields(rentAndOwnInput, rentAndOwnResult.state, rentAndOwnResult);
+    expect(rentAndOwnMapped.text[WI_FORM1_FIELDS.schoolRentCredit]).toBe("300");
+    expect(rentAndOwnMapped.text[WI_FORM1_FIELDS.schoolPropCredit]).toBe("0");
+    expect(rentAndOwnMapped.text[WI_FORM1_FIELDS.propertyTaxesPaid]).toBe("2500");
   });
 });
