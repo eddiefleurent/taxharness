@@ -18,12 +18,10 @@ import {
 export * from "./schemas-form-8615.js";
 export * from "./schemas-form-8958.js";
 export * from "./schemas-primitives.js";
-
 export const additionalStates = z
   .array(z.object({ state: z.string(), withheldCents: NonNegativeCentsSchema, incomeCents: NonNegativeCentsSchema.optional() }))
   .max(4)
   .optional();
-
 export const Form8606InputSchema = z.object({
   nondeductibleBasisCents: zeroCents,
   priorBasisCents: zeroCents,
@@ -92,8 +90,8 @@ export const Form1099QSchema = z.object({
 });
 export type Form1099Q = z.infer<typeof Form1099QSchema>;
 
-export const Form2210InputSchema = z.object({
-  priorYearTaxCents: NonNegativeCentsSchema,
+const Form2210InputBaseSchema = z.object({
+  priorYearTaxCents: NonNegativeCentsSchema.optional(),
   priorYearAgiCents: CentsSchema.default(0),
   priorYearFilingStatus: FilingStatusSchema.optional(),
   priorYearJointTaxAllocationRatio: z.number().min(0).max(1).optional(),
@@ -132,11 +130,13 @@ export const Form2210InputSchema = z.object({
     })
     .optional(),
 });
+export const Form2210InputSchema = Form2210InputBaseSchema.refine(
+  (v) => v.priorYearTaxCents !== undefined || v.letIrsCalculatePenalty === true,
+  { message: "priorYearTaxCents is required unless letIrsCalculatePenalty is true", path: ["priorYearTaxCents"] },
+);
 export type Form2210Input = z.infer<typeof Form2210InputSchema>;
-
 export const TimelyTinSchema = z.enum(["work_ssn", "other_timely_tin", "none"]);
 export type TimelyTin = z.infer<typeof TimelyTinSchema>;
-
 export const FederalDependentSchema = z.object({
   eicDetails: z
     .object({

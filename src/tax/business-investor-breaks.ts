@@ -66,6 +66,55 @@ export function seEligibleScheduleCProfits(
   ];
 }
 
+function onlyNonExemptIndex(profits: readonly ScheduleCBusinessProfit[], owner: "primary" | "spouse"): number {
+  const indexes = profits.flatMap((b, i) => (b.owner === owner && !b.statutoryEmployee && !b.isTraderBusiness ? [i] : []));
+  return indexes.length === 1 ? (indexes[0] ?? -1) : -1;
+}
+
+export function applySingleBusinessScheduleCAdjustments(
+  profits: readonly ScheduleCBusinessProfit[],
+  primarySeProfitCents: number,
+  spouseSeProfitCents: number,
+  dep: { primaryScheduleCDepreciationCents: number; spouseScheduleCDepreciationCents: number } | undefined,
+  form8829: { owner: "primary" | "spouse"; deductionCents: number } | undefined,
+): ScheduleCBusinessProfit[] {
+  const adjusted = [...profits];
+  const owners = [
+    { owner: "primary", seProfitCents: primarySeProfitCents, depreciationCents: dep?.primaryScheduleCDepreciationCents ?? 0 },
+    { owner: "spouse", seProfitCents: spouseSeProfitCents, depreciationCents: dep?.spouseScheduleCDepreciationCents ?? 0 },
+  ] as const;
+  for (const { owner, seProfitCents, depreciationCents } of owners) {
+    const index = onlyNonExemptIndex(profits, owner);
+    const biz = profits[index];
+    if (!biz) continue;
+    const homeCents = form8829?.owner === owner ? form8829.deductionCents : 0;
+    const profitCents = sumSafeCents([biz.profitCents, -depreciationCents, -homeCents]);
+    if (profitCents === seProfitCents) adjusted[index] = { ...biz, profitCents };
+  }
+  return adjusted;
+}
+
+function addNecReceiptsToSoleBusinesses(
+  profits: readonly ScheduleCBusinessProfit[],
+  businesses: NonNullable<TaxReturnInput["scheduleCBusinesses"]>,
+  input: TaxReturnInput,
+  includesSpouse: boolean,
+  math: LineMath,
+): void {
+  const owners: Array<"primary" | "spouse"> = includesSpouse ? ["primary", "spouse"] : ["primary"];
+  for (const owner of owners) {
+    const indexes = businesses.flatMap((b, i) => (b.owner === owner ? [i] : []));
+    if (indexes.length !== 1) continue;
+    const biz = businesses[indexes[0] ?? -1];
+    const target = profits[indexes[0] ?? -1];
+    if (!biz || !target || biz.statutoryEmployee || biz.isTraderBusiness || biz.grossReceiptsCents !== 0) continue;
+    const necCents = math.line(
+      sumSafeCents(input.form1099Necs.filter((f) => f.owner === owner).map((f) => f.box1NonemployeeCompensationCents)),
+    );
+    target.profitCents = sumSafeCents([target.profitCents, necCents]);
+  }
+}
+
 interface BusinessInvestorSourcesEval {
   scheduleCBreaks?: ScheduleCBreaksSummary;
   scheduleCBusinessProfits: ScheduleCBusinessProfit[];
@@ -203,6 +252,7 @@ export function evaluateBusinessInvestorSources(
       });
     }
   }
+  addNecReceiptsToSoleBusinesses(scheduleCBusinessProfits, includedBusinesses, input, params.includesSpouseWages, math);
   return {
     ...(scheduleCBreaks && { scheduleCBreaks }),
     scheduleCBusinessProfits,
