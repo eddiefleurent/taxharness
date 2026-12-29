@@ -8,6 +8,7 @@ export async function actUntil<T>(read: () => T | null | undefined | Promise<T |
     if (found !== null && found !== undefined) return found;
     await act(async () => {
       if (vi.isFakeTimers()) {
+        await vi.dynamicImportSettled();
         await vi.advanceTimersByTimeAsync(10);
       } else {
         await new Promise((resolve) => setTimeout(resolve, 10));
