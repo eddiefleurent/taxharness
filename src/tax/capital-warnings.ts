@@ -249,6 +249,7 @@ export function capitalWarningsWithContext(
     const unreportedMissingBasis = context.rawLots
       .filter(
         (lot) =>
+          (!excludesSpouse || lot.owner !== "spouse") &&
           lot.source === "crypto" &&
           lot.reportedOn1099B === false &&
           lot.proceedsCents > 0 &&

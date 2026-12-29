@@ -131,9 +131,18 @@ describe("taxharness_fill_wallet_basis skippedLots diagnostics", () => {
             if (!hasSymbol) expect(entry?.message).toContain("capitalLots[].symbol");
             if (!hasQuantity) expect(entry?.message).toContain("capitalLots[].quantity");
             if (covered) expect(entry?.message).toContain("covered: false");
-            if (!reportedOn1099B) expect(entry?.message).toContain("reportedOn1099B: true");
+            if (!reportedOn1099B) {
+              expect(entry?.message).toContain(
+                "Only set reportedOn1099B: true if the broker reported proceeds to the IRS on Form 1099-DA (Box H/K)",
+              );
+              expect(entry?.message).toContain(
+                "for unreported sales (Box I/L), patch costBasisCents and dateAcquired directly via taxharness_workspace_patch.",
+              );
+            }
             if (!hasDateSold) expect(entry?.message).toContain("capitalLots[].dateSold");
-            expect(entry?.message).toContain("capitalAcquisitions");
+            if (!hasSymbol || !hasQuantity || covered || !hasDateSold) {
+              expect(entry?.message).toContain("capitalAcquisitions");
+            }
           }
         },
       ),
@@ -184,6 +193,63 @@ describe("taxharness_fill_wallet_basis skippedLots diagnostics", () => {
     );
     expect(payload.rows).toEqual([]);
     expect(payload.skippedLots.map((entry) => entry.lotId)).toEqual(["primary-skip"]);
+  });
+
+  it("omits nonzero costBasisCents crypto lots even when dateAcquired is blank", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 5_000_000 }), fc.boolean(), (costBasisCents, covered) => {
+        const input: TaxReturnInputDraft = {
+          ...baseDraft(),
+          capitalLots: [
+            {
+              id: "has-basis-blank-date",
+              source: "crypto",
+              broker: "Exchange",
+              description: "BTC sale with known basis",
+              term: "short",
+              covered,
+              reportedOn1099B: false,
+              dateSold: "2025-07-15",
+              proceedsCents: d(10_000),
+              costBasisCents,
+            },
+          ],
+          capitalAcquisitions: [],
+        };
+        const payload = parseJson(dispatchInvestorTool("taxharness_fill_wallet_basis", { input, method: "fifo" }), WalletPayloadSchema);
+        expect(payload.skippedLots).toEqual([]);
+      }),
+      { numRuns: 16 },
+    );
+  });
+
+  it("distinguishes Box H/K from Box I/L when reportedOn1099B is false with no other blockers", () => {
+    const input: TaxReturnInputDraft = {
+      ...baseDraft(),
+      capitalLots: [
+        {
+          id: "unreported-only",
+          source: "crypto",
+          broker: "Exchange",
+          description: "BTC sale",
+          symbol: "BTC",
+          quantity: 1,
+          term: "short",
+          covered: false,
+          reportedOn1099B: false,
+          dateSold: "2025-07-15",
+          proceedsCents: d(10_000),
+          costBasisCents: 0,
+        },
+      ],
+      capitalAcquisitions: [],
+    };
+    const payload = parseJson(dispatchInvestorTool("taxharness_fill_wallet_basis", { input, method: "fifo" }), WalletPayloadSchema);
+    expect(payload.skippedLots).toHaveLength(1);
+    expect(payload.skippedLots[0]?.reason).toBe("unreported_on_1099");
+    expect(payload.skippedLots[0]?.message).toBe(
+      "Only set reportedOn1099B: true if the broker reported proceeds to the IRS on Form 1099-DA (Box H/K); for unreported sales (Box I/L), patch costBasisCents and dateAcquired directly via taxharness_workspace_patch.",
+    );
   });
 });
 
@@ -287,6 +353,45 @@ describe("FORM_1099_DA_MISSING_BASIS on imported unreported crypto lots", () => 
     const reverse = capitalWarnings([unreported, reported]).map((w) => [w.code, w.message]);
     expect(reverse).toEqual(forward);
     expect(forward.filter(([code]) => code === "FORM_1099_DA_MISSING_BASIS")).toHaveLength(2);
+  });
+
+  it("excludes spouse unreported crypto lots from FORM_1099_DA_MISSING_BASIS when excludesSpouse is true", () => {
+    const spouseLot: CapitalLot = {
+      id: "spouse-unreported-1",
+      owner: "spouse",
+      source: "crypto",
+      broker: "Self-Custody",
+      description: "ETH sale",
+      symbol: "ETH",
+      term: "short",
+      covered: false,
+      reportedOn1099B: false,
+      dateSold: "2025-08-01",
+      proceedsCents: d(5_000),
+      costBasisCents: 0,
+      washSaleDisallowedCents: 0,
+    };
+    const primaryLot: CapitalLot = { ...spouseLot, id: "primary-unreported-1", owner: "primary" };
+
+    const mfsWarnings = capitalWarnings([spouseLot, primaryLot], [], true).filter(
+      (warning) => warning.code === "FORM_1099_DA_MISSING_BASIS",
+    );
+    expect(mfsWarnings).toHaveLength(1);
+    expect(mfsWarnings[0]?.message).toContain("primary-unreported-1");
+    expect(mfsWarnings[0]?.message).not.toContain("spouse-unreported-1");
+
+    const spouseOnlyMfs = capitalWarnings([spouseLot], [], true).filter((warning) => warning.code === "FORM_1099_DA_MISSING_BASIS");
+    expect(spouseOnlyMfs).toEqual([]);
+
+    const mfjWarnings = capitalWarnings([spouseLot, primaryLot], [], false).filter(
+      (warning) => warning.code === "FORM_1099_DA_MISSING_BASIS",
+    );
+    expect(mfjWarnings).toHaveLength(2);
+
+    const mfsDraft: TaxReturnInputDraft = { ...baseDraft(), filingStatus: "mfs", capitalLots: [spouseLot] };
+    const result = calculateReturn(mfsDraft);
+    expect(result.invariants).toEqual([]);
+    expect(filingReadiness(mfsDraft, result).reasons.map((r) => r.code)).not.toContain("FORM_1099_DA_MISSING_BASIS");
   });
 });
 

@@ -165,8 +165,7 @@ function collectSkippedWalletLots(
     if (lot.source !== "crypto") return;
     if (spouseOut && lot.owner === "spouse") return;
     if (afterLots[lotIndex] !== lot) return;
-    if (lot.proceedsCents <= 0 || lot.basisAcquisitionId !== undefined) return;
-    if (lot.costBasisCents !== 0 && lot.dateAcquired?.trim()) return;
+    if (lot.proceedsCents <= 0 || lot.costBasisCents !== 0 || lot.basisAcquisitionId !== undefined) return;
     const reasons: string[] = [];
     const actions: string[] = [];
     if (!lot.symbol?.trim()) {
@@ -181,21 +180,21 @@ function collectSkippedWalletLots(
       reasons.push("covered");
       actions.push("covered: false");
     }
-    if (lot.reportedOn1099B === false) {
-      reasons.push("unreported_on_1099");
-      actions.push("reportedOn1099B: true");
-    }
+    const unreported = lot.reportedOn1099B === false;
+    if (unreported) reasons.push("unreported_on_1099");
     if (dayNumber(lot.dateSold) === undefined) {
       reasons.push("missing_date_sold");
       actions.push("capitalLots[].dateSold");
     }
     if (reasons.length === 0) return;
-    skipped.push({
-      lotId: lot.id,
-      lotIndex,
-      reason: reasons.join(","),
-      message: `Set ${formatActionList(actions)} to match against capitalAcquisitions.`,
-    });
+    const messageParts: string[] = [];
+    if (actions.length > 0) messageParts.push(`Set ${formatActionList(actions)} to match against capitalAcquisitions.`);
+    if (unreported) {
+      messageParts.push(
+        "Only set reportedOn1099B: true if the broker reported proceeds to the IRS on Form 1099-DA (Box H/K); for unreported sales (Box I/L), patch costBasisCents and dateAcquired directly via taxharness_workspace_patch.",
+      );
+    }
+    skipped.push({ lotId: lot.id, lotIndex, reason: reasons.join(","), message: messageParts.join(" ") });
   });
   return skipped;
 }
