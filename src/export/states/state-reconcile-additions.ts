@@ -17,7 +17,7 @@ import { NE_1040N_FIELDS } from "./ne-ky-in-field-maps.js";
 import { NY_IT201_FIELDS } from "./ny-field-maps.js";
 import { OK_511_FIELDS } from "./ok-sc-wv-field-maps.js";
 import { OR_40_FIELDS } from "./or-field-map.js";
-import { muniAddbackCentsOf, stateAdditionsCentsOf, stateLineCents } from "./state-field-map-kit.js";
+import { muniAddbackCentsOf, stateLineCents } from "./state-field-map-kit.js";
 import { VA_760_FIELDS } from "./state-field-maps.js";
 import type { StateArithmeticReconcileCheck, StateFieldRef } from "./state-pdf-plan.js";
 import { UT_TC40_FIELDS } from "./ut-tc40-fields.js";
@@ -272,15 +272,7 @@ export const STATE_ADDITIONS_CHECKS: Partial<Record<BaseOfficialStateTemplateKey
     nonNeg("ut_subtractions", UT_TC40_FIELDS.subtractions),
     muniMin("ut_muni_add", UT_TC40_FIELDS.additions),
   ],
-  va_760: [
-    addCheck(
-      "va_additions",
-      VA_760_FIELDS.federalAgi,
-      VA_760_FIELDS.additions,
-      VA_760_FIELDS.line3Subtotal,
-      (i, s, r, res) => isFullYearState(i, s, r, res) && Math.max(stateLineCents(s, "2") ?? 0, stateAdditionsCentsOf(s)) > 0,
-    ),
-  ],
+  va_760: [addCheck("va_additions", VA_760_FIELDS.federalAgi, VA_760_FIELDS.additions, VA_760_FIELDS.line3Subtotal)],
   wi_form1: [
     addCheck("wi_additions", WI_FORM1_FIELDS.fedAgi, WI_FORM1_FIELDS.additions, WI_FORM1_FIELDS.afterAdditions),
     subCheck(

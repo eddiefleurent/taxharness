@@ -38,6 +38,7 @@ import {
 import { STATE_CHECKBOX_CHECKS, STATE_RADIO_CHECKS } from "./state-reconcile-selections.js";
 import { AR_AR1000F_FIELDS } from "./ut-ar-field-maps.js";
 import { UT_TC40_FIELDS } from "./ut-ia-ks-field-maps.js";
+import { VA_760_RECONCILE_FIELDS, VA_760_RECONCILE_TEXT } from "./va-760-reconcile.js";
 import { VA_760PY_FIELDS, VA_763_FIELDS } from "./va-pynr-field-maps.js";
 import { MN_M1_FIELDS, WI_FORM1_FIELDS, wiForm1AllocatedPaymentCents } from "./wi-mn-field-maps.js";
 
@@ -175,15 +176,12 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
   },
   va_760: std({
     agi: VA_760_FIELDS.federalAgi,
-    withholding: VA_760_FIELDS.withholding,
     estimated: VA_760_FIELDS.estimatedPayments,
     refund: VA_760_FIELDS.refund,
     owed: VA_760_FIELDS.amountOwed,
-    extra: [
-      { field: VA_760_FIELDS.netTax, expectedCents: (_i, s) => stateLineCents(s, "18") ?? s.totalTaxCents },
-      { field: VA_760_FIELDS.stateRefund, expectedCents: (_i, s) => stateLineCents(s, "6") },
-    ],
+    extra: VA_760_RECONCILE_FIELDS,
     checkboxes: STATE_CHECKBOX_CHECKS.va_760,
+    textFields: VA_760_RECONCILE_TEXT,
   }),
   va_760py: std({
     agi: VA_760PY_FIELDS.federalAgi,

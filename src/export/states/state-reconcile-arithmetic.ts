@@ -25,6 +25,7 @@ import { isFullYearState, STATE_ADDITIONS_CHECKS, STATE_FED_AGI_FIELDS } from ".
 import { AR_AR1000F_FIELDS } from "./ut-ar-field-maps.js";
 import { IA_1040_FIELDS } from "./ut-ia-ks-field-maps.js";
 import { UT_TC40_FIELDS } from "./ut-tc40-fields.js";
+import { VA_760_ARITHMETIC_CHECKS } from "./va-760-reconcile.js";
 import { MN_M1_FIELDS, WI_FORM1_FIELDS } from "./wi-mn-field-maps.js";
 
 const pair = (dollarsField: string, centsField: string): StateFieldRef => ({ dollarsField, centsField });
@@ -159,6 +160,7 @@ const STATE_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonl
   ],
   ut_tc40: [bal(UT_TC40_FIELDS.totalWithholdingRefundable, UT_TC40_FIELDS.totalTaxUseTax, UT_TC40_FIELDS.refund, UT_TC40_FIELDS.totalDue)],
   va_760: [
+    ...VA_760_ARITHMETIC_CHECKS,
     {
       label: "return_balance",
       add: [VA_760_FIELDS.totalPayments, VA_760_FIELDS.amountOwed],

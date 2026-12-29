@@ -7,7 +7,7 @@ import { stateLines, taxableAfter } from "../brackets.js";
 import type { StateApportionment } from "../part-year-methods.js";
 import type { StateFederalContext, StatutoryStateApportionment } from "../types.js";
 import { vaSettlementLines, vaSettlementParts } from "./va-payments.js";
-import { vaSpouseTaxAdjustmentCents } from "./va-sta.js";
+import { vaSpouseTaxAdjustment } from "./va-sta.js";
 
 const VA_PAYMENT_LINES = { withholding: "19a–19b", estimated: "20", refund: "36", owed: "35" };
 const VA_CREDIT_LABEL = "Credit for low-income individuals or Virginia EITC";
@@ -99,7 +99,7 @@ export function buildVaApportionment(facts: VaApportionmentFacts): StateApportio
         const exemptionCents = math.applyRationalRate(option.exemptionCents, exemptionRatio.num, exemptionRatio.den);
         const taxableCents = taxableAfter(vagiCents, sumSafeCents([sourcedDeductionCents, exemptionCents, sourcedAdjDeductionsCents]));
         const taxBeforeStaCents = vagiCents < zeroTaxThresholdCents ? 0 : taxOn(taxableCents);
-        const staCents = vaSpouseTaxAdjustmentCents(
+        const { staCents } = vaSpouseTaxAdjustment(
           input,
           federal,
           facts.isJoint,
