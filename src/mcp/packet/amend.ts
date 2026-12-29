@@ -29,6 +29,7 @@ import { LEGACY_FILED_VALUE_KEYS, toolResult } from "../core/result.js";
 import { extractionReviewReasons, pendingExtractionReviews } from "../core/review-queue.js";
 import { collectCallerLabels, createDiagnosticSanitizer, sanitizeDiagnostics, sanitizeIssues } from "../core/sanitize.js";
 import { cleanupWrittenFiles, writePdfExclusive } from "../io/local-fs.js";
+import { AMENDMENT_HINT } from "./amend-hint.js";
 import { isTemplateFailureError, LocalTemplateError, templateErrorMessage } from "./template-error.js";
 
 const taxInput = { type: "object" };
@@ -254,6 +255,7 @@ export async function amendReturn(
       return toolResult(
         {
           error: "Invalid amendment details.",
+          hint: AMENDMENT_HINT,
           issues: sanitizeIssues(
             parsedAmendment.error.issues.map((issue) => ({ path: ["amendment", ...issue.path].join("."), message: issue.message })),
             callerLabels,

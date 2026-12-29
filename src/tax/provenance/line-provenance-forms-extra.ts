@@ -289,7 +289,6 @@ export function buildSupplementalFederalLines(ctx: Ctx): LineProvenance[] {
     "Form 1040 lines 4b/5b; IRC §408",
   );
   add1040("6a", "Social security benefits (gross)", fed.socialSecurityGrossCents ?? 0, "input.ssa1099s", "Form 1040 line 6a; IRC §86");
-  add1040("6b", "Taxable social security benefits", fed.socialSecurityTaxableCents ?? 0, "input.ssa1099s", "Form 1040 line 6b; IRC §86");
   if (fed.earnedIncomeCredit)
     add1040("27a", "Earned income credit", fed.earnedIncomeCreditCents, "input.earnedIncomeCredit", "Form 1040 line 27a; IRC §32", true);
   if (fed.dependentCredits.schedule8812?.lines[27] !== undefined)

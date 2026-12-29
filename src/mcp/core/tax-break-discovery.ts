@@ -303,7 +303,11 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     pushDed(
       "hsa_contribution",
       "HSA Contribution Deduction (Form 8889)",
-      "Were you covered by an HSA-eligible high-deductible health plan and able to make direct HSA contributions?",
+      `Were you covered by an HSA-eligible high-deductible health plan and able to make direct HSA contributions?${
+        isPrimaryAtLeastAge(input, 65) || (joint && isSpouseAtLeastAge(input, 65))
+          ? " Note: enrolling in Medicare (typical at age 65+) disqualifies new HSA contributions."
+          : ""
+      }`,
       "hsa",
       sumSafeCents([base, catchUps * params.federal.hsa.catchUpCents]),
     );

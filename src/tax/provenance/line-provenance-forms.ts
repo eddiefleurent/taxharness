@@ -1,5 +1,6 @@
 import { form1040LineLabels, form1099MiscSeCents } from "../core/index.js";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../obbb-deductions.js";
+import { seniorDeductionLine, seniorWorksheet } from "./line-provenance-benefits.js";
 import { type Ctx, finish, formTrace, includedW2Entries, priorLine, trace } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
@@ -30,7 +31,7 @@ export function singleFactLine(
 
 export function buildSchedule1AAndLine13b(ctx: Ctx): LineProvenance[] {
   const { fed } = ctx;
-  if (fed.obbbDeductionsCents === 0) return [];
+  if (fed.obbbDeductionsCents === 0 && !seniorWorksheet(ctx.input, fed)) return [];
   const lines = form1040LineLabels(fed.taxYear);
   const charitableLine = lines.nonItemizerCharitable;
   const out: LineProvenance[] = [];
@@ -41,7 +42,6 @@ export function buildSchedule1AAndLine13b(ctx: Ctx): LineProvenance[] {
       ["Part II", "Qualified tips deduction", o.tipsDeductionCents, "Schedule 1-A Part II; IRC §224"],
       ["Part III", "Qualified overtime deduction", o.overtimeDeductionCents, "Schedule 1-A Part III; IRC §225"],
       ["Part IV", "Qualified auto loan interest deduction", o.autoLoanInterestDeductionCents, "Schedule 1-A Part IV; IRC §163(h)(4)"],
-      ["Part V", "Senior deduction (age 65+)", o.seniorDeductionCents, "Schedule 1-A Part V; IRC §151(d)(5)"],
       [
         "Charitable",
         "Non-itemizer charitable deduction",
@@ -68,6 +68,11 @@ export function buildSchedule1AAndLine13b(ctx: Ctx): LineProvenance[] {
       if (last) partSteps.push(last.id);
     }
   }
+  const senior = seniorDeductionLine(ctx);
+  if (senior) {
+    out.push(senior);
+    partSteps.push(lastStepId(senior));
+  }
   const charityCents = charitableLine ? nonItemizerCharitableDeductionCents(fed) : 0;
   if (charitableLine && charityCents !== 0) {
     const t12f = trace(charitableLine, "Charitable contributions deduction for non-itemizers");
@@ -82,7 +87,7 @@ export function buildSchedule1AAndLine13b(ctx: Ctx): LineProvenance[] {
     out.push(finish(ctx, t12f));
   }
   const scheduleOneACents = charitableLine ? scheduleOneADeductionsCents(fed) : fed.obbbDeductionsCents;
-  if (scheduleOneACents === 0) return out;
+  if (scheduleOneACents === 0 && !senior) return out;
   const line = lines.scheduleOneA;
   const tLine = trace(line, "Additional deductions (Schedule 1-A)");
   const fromParts =

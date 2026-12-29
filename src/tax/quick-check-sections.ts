@@ -1,5 +1,5 @@
 import { individualBreaksParamsFor } from "./core/individual-breaks-params.js";
-import { sumSafeCents } from "./core/money.js";
+import { formatUsd, sumSafeCents } from "./core/money.js";
 import { nonJointFilingStatus, type ReturnTaxParams, taxParamsFor } from "./core/params.js";
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import { federalStandardDeductionFor } from "./core/standard-deduction.js";
@@ -97,6 +97,14 @@ export function computeItemizedGap(
   };
 }
 
+function obbbReason(result: TaxCalculationResult | null): string {
+  const base = "New deductions for qualified tips, overtime, auto loan interest, and seniors 65+.";
+  const seniorCents = result?.federal.obbbDeductions?.seniorDeductionCents ?? 0;
+  return seniorCents > 0
+    ? `The ${formatUsd(seniorCents)} senior 65+ deduction is already applied. Tips, overtime, and auto loan interest are separate; enter them only if they apply.`
+    : base;
+}
+
 export function buildOpportunities(
   input: TaxReturnInputDraft,
   result: TaxCalculationResult | null,
@@ -153,7 +161,7 @@ export function buildOpportunities(
     addOpp(
       "obbb",
       "2025+ OBBB Deductions (Tips, Overtime, Auto, Senior)",
-      "New deductions for qualified tips, overtime, auto loan interest, and seniors 65+.",
+      obbbReason(result),
       "#review-section-obbb",
       Boolean(input.obbbDeductions),
     );

@@ -23,12 +23,19 @@ export function includedSsa1099s<T extends { recipient?: "primary" | "spouse" }>
   return ssa1099s.filter((s) => includesSpouse || s.recipient !== "spouse");
 }
 
+export interface SocialSecurityWorksheet {
+  provisionalIncomeCents: number;
+  baseCents: number;
+  adjustedBaseCents: number;
+}
+
 interface SocialSecurityBenefitsResult {
   grossCents: number;
   taxableCents: number;
   withholdingCents: number;
   mfsLivedApart: boolean;
   warnings: EngineWarning[];
+  worksheet?: SocialSecurityWorksheet;
 }
 
 export function calculateSocialSecurityBenefits(
@@ -76,20 +83,21 @@ export function calculateSocialSecurityBenefits(
   const halfGrossCents = applyRationalRate(grossCents, 1n, 2n);
   const provisionalIncomeCents = sumSafeCents([halfGrossCents, magiExSocialSecurityCents, taxExemptInterestCents]);
 
+  const worksheet = { provisionalIncomeCents, baseCents, adjustedBaseCents };
   if (provisionalIncomeCents <= baseCents) {
-    return { grossCents, taxableCents: 0, withholdingCents, mfsLivedApart, warnings };
+    return { grossCents, taxableCents: 0, withholdingCents, mfsLivedApart, warnings, worksheet };
   }
 
   const maxTaxableCents = applyRationalRate(grossCents, 85n, 100n);
   if (adjustedBaseCents === 0) {
     const taxableCents = Math.min(maxTaxableCents, applyRationalRate(provisionalIncomeCents, 85n, 100n));
-    return { grossCents, taxableCents, withholdingCents, mfsLivedApart, warnings };
+    return { grossCents, taxableCents, withholdingCents, mfsLivedApart, warnings, worksheet };
   }
 
   const excessOverBaseCents = sumSafeCents([provisionalIncomeCents, -baseCents]);
   const tier1Cents = Math.min(halfGrossCents, applyRationalRate(excessOverBaseCents, 1n, 2n));
   if (provisionalIncomeCents <= adjustedBaseCents) {
-    return { grossCents, taxableCents: tier1Cents, withholdingCents, mfsLivedApart, warnings };
+    return { grossCents, taxableCents: tier1Cents, withholdingCents, mfsLivedApart, warnings, worksheet };
   }
 
   const tier1CapCents = applyRationalRate(sumSafeCents([adjustedBaseCents, -baseCents]), 1n, 2n);
@@ -97,5 +105,5 @@ export function calculateSocialSecurityBenefits(
   const excessOverAdjustedBaseCents = sumSafeCents([provisionalIncomeCents, -adjustedBaseCents]);
   const tier2Cents = applyRationalRate(excessOverAdjustedBaseCents, 85n, 100n);
   const taxableCents = Math.min(maxTaxableCents, sumSafeCents([cappedTier1Cents, tier2Cents]));
-  return { grossCents, taxableCents, withholdingCents, mfsLivedApart, warnings };
+  return { grossCents, taxableCents, withholdingCents, mfsLivedApart, warnings, worksheet };
 }

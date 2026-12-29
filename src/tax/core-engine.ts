@@ -298,6 +298,7 @@ export function calculateReturnWithState(
         socialSecurityGrossCents: adj.socialSecurityGrossCents,
         socialSecurityTaxableCents: adj.socialSecurityTaxableCents,
         ...(adj.socialSecurity.mfsLivedApart && { socialSecurityMfsLivedApart: true }),
+        ...(adj.socialSecurity.worksheet && { socialSecurityWorksheet: adj.socialSecurity.worksheet }),
       }),
       ...(sources.gamblingWinningsTotalCents > 0 && { gamblingWinningsCents: sources.gamblingWinningsTotalCents }),
       ...(sources.unemploymentCompensationCents > 0 && { unemploymentCompensationCents: sources.unemploymentCompensationCents }),

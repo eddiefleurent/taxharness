@@ -4,6 +4,7 @@ import type { CapitalLot } from "../core/schemas.js";
 import { form1040DeductionLines } from "../obbb-deductions.js";
 import { chainedCapitalLots } from "../wash-sale-chains.js";
 import { line1zExtraSteps } from "./line-provenance-1040-extra.js";
+import { standardDeductionSteps } from "./line-provenance-benefits.js";
 import {
   absentDocs,
   type Ctx,
@@ -337,6 +338,7 @@ export function line12(ctx: Ctx): LineProvenance {
   const dedLine = form1040LineLabels(fed.taxYear).deduction;
   const t = trace(dedLine, "Standard deduction or itemized deductions");
   const { from, statement } = line12ProvenanceInputs(t, input, fed);
+  from.push(...standardDeductionSteps(t, input, fed));
   t.step(
     "deduction",
     fed.deductionUsed === "itemized" ? "1040.12.itemized" : "1040.12.standard",
