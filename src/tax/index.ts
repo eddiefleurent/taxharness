@@ -1,6 +1,6 @@
 export { ATTACHED_IRS_FORMS } from "./attached-irs-forms.js";
 export { computePreferentialBracketTax, computeScheduleBracketTax } from "./brackets.js";
-export { standaloneOilGasRoyaltiesFor } from "./business-investor-breaks.js";
+export { soleBusinessNecReceipts, standaloneOilGasRoyaltiesFor } from "./business-investor-breaks.js";
 export {
   type CapitalLossSpecialEvaluation,
   type CapitalLossSpecialResult,

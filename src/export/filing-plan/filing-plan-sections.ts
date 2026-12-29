@@ -5,6 +5,7 @@ import { includedSsa1099s } from "../../tax/core/social-security.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { FILING_STATUS_LABELS, form8949AdjustmentCents, form8949Box, individualBreakAmounts, type ReportingBox } from "../../tax/index.js";
 import { scheduleDForm8949Lots } from "../federal/capital-form-amounts.js";
+import { scheduleCExportSources } from "../federal/schedule-c-sources.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { buildExtraFilingPlanSections } from "./filing-plan-sections-extra.js";
 import {
@@ -125,10 +126,14 @@ export function buildFilingPlanSections(
     ...filterOwner(input.form1099Necs).flatMap(nonemployeeSlipFields),
     ...filterOwner(input.form1099Ks).flatMap(paymentCardSlipFields),
   ];
-  filterOwner(parsedInput.scheduleCBusinesses).forEach((business, idx) => {
-    const label = `Schedule C business #${idx + 1} (${business.owner})`;
-    seItems.push(moneyField(`${label} Gross receipts`, computeScheduleCBusinessAmounts(business).grossReceiptsCents));
-    seItems.push(moneyField(`${label} Net profit`, computeScheduleCBusinessAmounts(business).netProfitCents));
+  const businesses = parsedInput.scheduleCBusinesses?.length ? scheduleCExportSources(parsedInput, result).businesses : [];
+  businesses.forEach(({ biz, paired, resolved, netProfitCents }, idx) => {
+    const label = `Schedule C business #${idx + 1} (${biz.owner})`;
+    const amounts = paired
+      ? { grossReceiptsCents: resolved.amounts.grossReceiptsCents, netProfitCents }
+      : computeScheduleCBusinessAmounts(biz);
+    seItems.push(moneyField(`${label} Gross receipts`, amounts.grossReceiptsCents));
+    seItems.push(moneyField(`${label} Net profit`, amounts.netProfitCents));
   });
   if (f.scheduleCNetProfitCents !== 0) seItems.push(moneyField("Schedule C net profit", f.scheduleCNetProfitCents));
   if (f.seTaxCents > 0) seItems.push(moneyField("Self-employment tax (Schedule SE)", f.seTaxCents));

@@ -58,6 +58,23 @@ function includedPayers(input: TaxReturnInput) {
   return { includedInts, includedDivs };
 }
 
+export function shouldAttachScheduleB(input: TaxReturnInputDraft, { federal }: TaxCalculationResult): boolean {
+  const part3 = federal.foreignAssets?.scheduleB;
+  if (
+    federal.taxableInterestCents !== 0 ||
+    federal.taxExemptInterestCents !== 0 ||
+    federal.ordinaryDividendsCents !== 0 ||
+    federal.qualifiedDividendsCents !== 0 ||
+    (federal.form8815?.appliedExclusionCents ?? 0) > 0 ||
+    part3?.line7aAccount ||
+    part3?.line8ForeignTrust
+  )
+    return true;
+  if (!input.form1099Ints?.length && !input.form1099Divs?.length && !input.scheduleK1s?.length) return false;
+  const { includedInts, includedDivs } = includedPayers(parseExportInput(input));
+  return includedInts.length > 0 || includedDivs.length > 0;
+}
+
 function scheduleBOverflowRows(
   payers: readonly { payer: string; amountCents: number }[],
   maxRows: number,

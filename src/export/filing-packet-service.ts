@@ -2,10 +2,11 @@ import type { TaxReturnInput } from "../tax/core/schemas.js";
 import { calculateReturn } from "../tax/engine.js";
 import type { FilingReadiness, FilingReadinessReason } from "../tax/index.js";
 import { ExportValidationError, Form8949SheetLimitError, MAX_FORM_8949_PDF_SHEETS, type OfficialIrsFormKey } from "./acroform-filler.js";
-import type { OfficialStateTemplateKey } from "./acroform-manifest.js";
+import { CORE_IRS_FORM_KEYS, type OfficialStateTemplateKey } from "./acroform-manifest.js";
 import { hasOfficialAcroFormTemplates } from "./acroform-years.js";
 import { EXPORT_BLOCKED_ERROR } from "./export-gate.js";
 import { evaluateExportReadiness } from "./export-readiness.js";
+import { shouldAttachScheduleB } from "./federal/f1040sb-fields.js";
 import { countForm8949Sheets } from "./federal/f8949-fields.js";
 import { loadSupportingTemplates } from "./federal/supporting-forms.js";
 import { generateValidatedFilingPacket } from "./filing-pack.js";
@@ -109,19 +110,12 @@ export async function renderFullFilingPacketPdf(
     const loadSupporting = loaders.loadSupportingTemplate
       ? (key: OfficialIrsFormKey) => loaders.loadSupportingTemplate?.(key, input.taxYear) ?? Promise.resolve(undefined)
       : loadIrs;
+    const needsScheduleB = shouldAttachScheduleB(input, result);
     const needsSchedule8812 = Boolean(result.federal.dependentCredits.schedule8812);
     const loadCore = gate.ok ? loadIrs : (key: OfficialIrsFormKey) => loadIrs(key).catch(() => undefined);
-    const [f1040, f1040sb, f1040sd, f8949, f1040s8] = await Promise.all([
-      loadCore("f1040"),
-      loadCore("f1040sb"),
-      loadCore("f1040sd"),
-      loadCore("f8949"),
-      needsSchedule8812 ? loadCore("f1040s8") : undefined,
-    ]);
-    const missingCore: OfficialIrsFormKey[] = (["f1040", "f1040sb", "f1040sd", "f8949"] as const).filter(
-      (_key, index) => ![f1040, f1040sb, f1040sd, f8949][index],
-    );
-    if (needsSchedule8812 && !f1040s8) missingCore.push("f1040s8");
+    const required = CORE_IRS_FORM_KEYS.filter((key) => (key !== "f1040sb" || needsScheduleB) && (key !== "f1040s8" || needsSchedule8812));
+    const officialTemplates = Object.fromEntries(await Promise.all(required.map(async (key) => [key, await loadCore(key)] as const)));
+    const missingCore = required.filter((key) => !officialTemplates[key]);
     if (missingCore.length === 0 && sheetCount > MAX_FORM_8949_PDF_SHEETS) return tooMany8949();
     if (!gate.ok) {
       return {
@@ -133,7 +127,7 @@ export async function renderFullFilingPacketPdf(
           result.invariants.length > 0 ? "Export blocked: unresolved tax invariants." : "Export blocked: return is not filing-ready.",
       };
     }
-    if (needsSchedule8812 && !f1040s8 && missingCore.length === 1) {
+    if (missingCore.length === 1 && missingCore[0] === "f1040s8") {
       return {
         ok: false,
         code: "schedule_8812_template_missing",
@@ -141,7 +135,7 @@ export async function renderFullFilingPacketPdf(
         message: `Official IRS Schedule 8812 template not found for ${input.taxYear}.`,
       };
     }
-    if (!f1040 || !f1040sb || !f1040sd || !f8949) {
+    if (missingCore.length > 0) {
       return {
         ok: false,
         code: "irs_template_unavailable",
@@ -155,7 +149,7 @@ export async function renderFullFilingPacketPdf(
     const stateTemplates = await loadStateTemplatesForReturn(input, result, (key) => loaders.loadStateTemplate(key, input.taxYear));
     const packet = await generateValidatedFilingPacket(result, {
       input,
-      officialTemplates: { f1040, f1040sb, f1040sd, f8949, f1040s8 },
+      officialTemplates,
       supportingTemplates: supportingLoad.templates,
       supportingTemplateFailures: supportingLoad.failures,
       stateTemplates,

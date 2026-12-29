@@ -1,23 +1,17 @@
-import { type LineMath, makeLineMath } from "../../tax/core/line-math.js";
+import type { LineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
-import type { RoundingMode, ScheduleCBusiness, ScheduleCOtherExpense, TaxReturnInput } from "../../tax/core/schemas.js";
-import { summarizeNecAndMisc } from "../../tax/core/self-employment.js";
+import type { RoundingMode, ScheduleCOtherExpense, TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { type OilGasPropertyResult, resolveScheduleCBusinessForYear, type ScheduleCBusinessBreakResult } from "../../tax/index.js";
 import type { FormFieldValues } from "../field-format.js";
 import { fillOilGasScheduleCCopy, fillScalarScheduleCCopy, scheduleCFieldsForYear, writePartVExpenses } from "./f1040sc-copies.js";
-import { divergence, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
+import { type ItemizedScheduleC, scheduleCExportSources } from "./schedule-c-sources.js";
+import { divergence, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
 export { scheduleCFieldsForYear, scheduleCPartVRowsForYear } from "./f1040sc-copies.js";
 export { SCHEDULE_C_FIELDS, SCHEDULE_C_PART_V_ROWS } from "./f1040sc-field-defs.js";
 
 function fillItemizedScheduleCCopy(
-  biz: ScheduleCBusiness,
-  resolved: ScheduleCBusinessBreakResult,
-  attachedOilGas: OilGasPropertyResult | undefined,
-  extraDepCents: number,
-  extraHomeOfficeCents: number,
-  extraHomeOfficeSqFt: number,
+  entry: ItemizedScheduleC,
   mode: RoundingMode,
   taxYear: TaxReturnInput["taxYear"],
   math: LineMath,
@@ -25,9 +19,19 @@ function fillItemizedScheduleCCopy(
   const { line } = math;
   const out = supportingFieldWriter(mode);
   const F = scheduleCFieldsForYear(taxYear);
+  const {
+    biz,
+    resolved,
+    area,
+    oilGasDepletionCents,
+    oilGasIdcCents,
+    extraDepCents,
+    totalExpensesCents,
+    tentativeProfitCents,
+    homeOfficeCents,
+    netProfitCents,
+  } = entry;
   const calc = resolved.amounts;
-  const oilGasDepletionCents = attachedOilGas?.allowedDepletionCents ?? 0;
-  const oilGasIdcCents = attachedOilGas?.idcDeductionCents ?? 0;
   const depletionCents = sumSafeCents([line(biz.depletionCents), oilGasDepletionCents]);
   const depCents = sumSafeCents([line(biz.depreciationCents), extraDepCents]);
   const partVItems: ScheduleCOtherExpense[] = [
@@ -35,10 +39,6 @@ function fillItemizedScheduleCCopy(
     ...(oilGasIdcCents > 0 ? [{ description: "Intangible drilling costs (IRC 263(c))", amountCents: oilGasIdcCents }] : []),
   ];
   const otherExpensesTotalCents = sumSafeCents([calc.otherExpensesTotalCents, oilGasIdcCents]);
-  const totalExpensesCents = sumSafeCents([calc.totalExpensesCents, extraDepCents, oilGasDepletionCents, oilGasIdcCents]);
-  const tentativeProfitCents = sumSafeCents([calc.grossIncomeCents, -totalExpensesCents]);
-  const homeOfficeCents = sumSafeCents([calc.homeOfficeCents, extraHomeOfficeCents]);
-  const netProfitCents = sumSafeCents([tentativeProfitCents, -homeOfficeCents]);
 
   if (biz.principalBusiness) out.note(F.lineAPrincipalBusiness, biz.principalBusiness);
   if (biz.businessCode) out.note(F.lineBBusinessCode, biz.businessCode.replace(/\D/g, "").slice(0, 6));
@@ -118,8 +118,9 @@ function fillItemizedScheduleCCopy(
   out.nonZero(F.line28TotalExpenses, totalExpensesCents);
   out.amount(F.line29TentativeProfit, tentativeProfitCents);
   if (homeOfficeCents > 0) {
-    if ((biz.homeTotalSquareFeet ?? 0) > 0) out.note(F.line30aTotalSqFt, String(biz.homeTotalSquareFeet));
-    const bizSqFt = biz.homeBusinessSquareFeet ?? extraHomeOfficeSqFt;
+    const totalSqFt = biz.homeTotalSquareFeet ?? area?.totalHomeSquareFeet ?? 0;
+    if (totalSqFt > 0) out.note(F.line30aTotalSqFt, String(totalSqFt));
+    const bizSqFt = biz.homeBusinessSquareFeet ?? area?.squareFeet ?? 0;
     if (bizSqFt > 0) out.note(F.line30bBusinessSqFt, String(bizSqFt));
     out.amount(F.line30HomeOffice, homeOfficeCents);
   }
@@ -139,58 +140,34 @@ export function mapScheduleCFields(input: TaxReturnInput, result: TaxCalculation
   const out = supportingFieldWriter(mode);
   if (!scheduleCTriggered(input, result)) return out.done();
 
-  const params = returnParams(input);
-  const math = makeLineMath(mode);
-  const necMisc = summarizeNecAndMisc(input, params, math);
-  const homeOffice = federal.individualBreaks?.form8829;
-  const sqFt = homeOffice?.method === "simplified" ? (input.homeOffice?.squareFeet ?? 0) : 0;
-
-  const allBusinesses = input.scheduleCBusinesses ?? [];
-  const includedBusinesses = params.includesSpouseWages ? allBusinesses : allBusinesses.filter((b) => b.owner !== "spouse");
-  const attachedOilGasByBusinessIndex = new Map<number, OilGasPropertyResult>();
-  const standaloneWorkingWells: OilGasPropertyResult[] = [];
-  for (const prop of federal.oilGasBreaks?.properties ?? []) {
-    if (prop.source === "schedule_c" && prop.businessIndex !== undefined) {
-      attachedOilGasByBusinessIndex.set(prop.businessIndex, prop);
-    } else if (prop.source === "standalone" && prop.nonpassiveWorkingInterest) {
-      standaloneWorkingWells.push(prop);
-    }
-  }
+  const { params, math, necMisc, businesses, adjustments } = scheduleCExportSources(input, result);
+  const standaloneWorkingWells = (federal.oilGasBreaks?.properties ?? []).filter(
+    (prop) => prop.source === "standalone" && prop.nonpassiveWorkingInterest,
+  );
   const copies: Array<{ suffix: string; label: string; values: FormFieldValues; netProfitCents: number; hasUnitemizedOther: boolean }> = [];
 
   let hasWellLoss = false;
   const appendOwner = (owner: "primary" | "spouse") => {
     if (owner === "spouse" && !params.includesSpouseWages) return;
-    const ownerBusinesses = includedBusinesses
-      .map((biz, includedIndex) => ({ biz, includedIndex }))
-      .filter((entry) => entry.biz.owner === owner);
+    const ownerBusinesses = businesses.filter((entry) => entry.biz.owner === owner);
     const ownerWells = standaloneWorkingWells.filter((well) => well.owner === owner);
     const ownerScalarRaw = owner === "primary" ? necMisc.primaryScalarSeProfitCents : necMisc.spouseScalarSeProfitCents;
     const ownerHasScalar = owner === "primary" ? necMisc.primaryHasScalarActivity : necMisc.spouseHasScalarActivity;
     const ownerExpenses = owner === "primary" ? necMisc.primaryExpensesCents : necMisc.spouseExpensesCents;
-    const ownerDep =
-      owner === "primary"
-        ? (federal.form4562?.primaryScheduleCDepreciationCents ?? 0)
-        : (federal.form4562?.spouseScheduleCDepreciationCents ?? 0);
-    const ownerHome = homeOffice?.owner === owner ? homeOffice.deductionCents : 0;
-    const ownerSqFt = homeOffice?.owner === owner ? sqFt : 0;
+    const { depreciationCents, homeOfficeCents, area } = adjustments(owner);
     const hasScalarActivity =
-      ownerHasScalar || (ownerBusinesses.length === 0 && ownerWells.length === 0 && (ownerDep > 0 || ownerHome > 0));
-
-    let extraDepLeft = ownerDep;
-    let extraHomeLeft = ownerHome;
-    let extraSqFtLeft = ownerSqFt;
+      ownerHasScalar || (ownerBusinesses.length === 0 && ownerWells.length === 0 && (depreciationCents > 0 || homeOfficeCents > 0));
 
     if (hasScalarActivity) {
-      const scalarNet = sumSafeCents([ownerScalarRaw, -extraDepLeft, -extraHomeLeft]);
+      const scalarNet = sumSafeCents([ownerScalarRaw, -depreciationCents, -homeOfficeCents]);
       const values = fillScalarScheduleCCopy(
         {
           owner,
           rawProfitCents: ownerScalarRaw,
           expensesCents: ownerExpenses,
-          depreciationCents: extraDepLeft,
-          homeOfficeCents: extraHomeLeft,
-          homeOfficeSqFt: extraSqFtLeft,
+          depreciationCents,
+          homeOfficeCents,
+          area,
           netProfitCents: scalarNet,
         },
         mode,
@@ -204,30 +181,11 @@ export function mapScheduleCFields(input: TaxReturnInput, result: TaxCalculation
         netProfitCents: scalarNet,
         hasUnitemizedOther: hasUnitemized,
       });
-      extraDepLeft = 0;
-      extraHomeLeft = 0;
-      extraSqFtLeft = 0;
     }
 
-    ownerBusinesses.forEach(({ biz, includedIndex }, idx) => {
-      const resolved =
-        federal.scheduleCBreaks?.businesses[includedIndex] ??
-        resolveScheduleCBusinessForYear(biz, input.taxYear, math, includedIndex, input.scheduleEProperties);
-      const attachedOilGas = attachedOilGasByBusinessIndex.get(includedIndex);
-      const filled = fillItemizedScheduleCCopy(
-        biz,
-        resolved,
-        attachedOilGas,
-        extraDepLeft,
-        extraHomeLeft,
-        extraSqFtLeft,
-        mode,
-        input.taxYear,
-        math,
-      );
-      extraDepLeft = 0;
-      extraHomeLeft = 0;
-      extraSqFtLeft = 0;
+    ownerBusinesses.forEach((entry, idx) => {
+      const { biz } = entry;
+      const filled = fillItemizedScheduleCCopy(entry, mode, input.taxYear, math);
       const nameLabel = biz.businessName ?? biz.principalBusiness ?? `Business ${idx + 1}`;
       copies.push({
         suffix: `${owner}_biz${idx + 1}`,
@@ -239,11 +197,16 @@ export function mapScheduleCFields(input: TaxReturnInput, result: TaxCalculation
     });
 
     ownerWells.forEach((well, idx) => {
-      const filled = fillOilGasScheduleCCopy(well, extraDepLeft, extraHomeLeft, extraSqFtLeft, mode, input.taxYear);
+      const first = !hasScalarActivity && !ownerBusinesses.length && idx === 0;
+      const filled = fillOilGasScheduleCCopy(
+        well,
+        first ? depreciationCents : 0,
+        first ? homeOfficeCents : 0,
+        first ? area : undefined,
+        mode,
+        input.taxYear,
+      );
       if (filled.netProfitCents < 0) hasWellLoss = true;
-      extraDepLeft = 0;
-      extraHomeLeft = 0;
-      extraSqFtLeft = 0;
       const nameLabel = well.propertyName || `Oil & Gas Working Interest ${idx + 1}`;
       copies.push({
         suffix: `${owner}_oilgas${idx + 1}`,
