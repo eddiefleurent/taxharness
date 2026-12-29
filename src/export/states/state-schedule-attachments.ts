@@ -19,7 +19,6 @@ export function stateScheduleAttachments(
     s.code === "PA" &&
     ((input?.scheduleEProperties?.length ?? 0) > 0 ||
       (input?.scheduleEOrdinaryIncomeCents ?? 0) !== 0 ||
-      (stateLineCents(s, "6") ?? 0) !== 0 ||
       (stateLineCents(s, "6-E") ?? 0) !== 0)
   )
     items.push({

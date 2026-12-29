@@ -154,3 +154,17 @@ describe("part-year PA filing plan", () => {
     expect(attachments.filter((item) => item.includes("PA Schedule E"))).toHaveLength(count);
   });
 });
+
+it("omits PA Schedule E when full-year PA-40 line 6 contains only K-1 income", () => {
+  const input = TaxReturnInputSchema.parse({
+    taxYear: 2025,
+    state: "PA",
+    filingStatus: "single",
+    k1s: [{ entityName: "Synthetic LP", entityType: "P", nonpassiveIncomeCents: 150_000 }],
+  });
+  const result = calculateReturn(input);
+  const pa = result.stateReturns?.[0] ?? result.state;
+  expect(pa?.lines.find((row) => row.line === "6")?.amountCents).toBe(150_000);
+  const attachments = buildFilingPlan(input, result).paperPacket.requiredAttachments;
+  expect(attachments.filter((item) => item.includes("PA Schedule E"))).toHaveLength(0);
+});
