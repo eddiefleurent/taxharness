@@ -23,8 +23,10 @@ import {
   gaDeductionCents,
   gaExemptionCents,
   gaItemizedDeductionDetail,
+  gaLine20Credit,
   gaLowIncomeCreditPerExemptionCents,
   gaTipsOvertimeExclusionCents,
+  gaYoungChildCreditCents,
 } from "./ga-deductions.js";
 import { gaItemizerCreditEligibility } from "./ga-itemizer-credit.js";
 import { gaItemizes } from "./ga-itemizing.js";
@@ -261,12 +263,9 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
     );
     const cdccPct = input.taxYear >= 2025 ? 50n : 30n;
     const gaCdccCents = math.applyRationalRate(federal.childAndDependentCareCreditCents ?? 0, cdccPct, 100n);
-    const youngChildCount =
-      input.taxYear >= 2026
-        ? (input.federalDependentCredits?.dependents?.filter((dep) => dep.age !== undefined && dep.age < 6).length ?? 0)
-        : 0;
-    const youngChildCreditCents = d(250) * youngChildCount;
+    const youngChildCreditCents = gaYoungChildCreditCents(input);
     const indCrCreditsCents = sumSafeCents([gaCdccCents, youngChildCreditCents]);
+    const line20Label = gaLine20Credit(gaCdccCents, youngChildCreditCents).lineLabel;
     const gaEntry = input.partYearStates?.find((entry) => entry.state === "GA");
     const gaResidency = gaEntry?.residency ?? "full_year";
     const isFullYear = gaResidency === "full_year";
@@ -319,7 +318,7 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
         ["16", rateLabel, grossTaxCents],
         ...(lowIncomeCreditCents > 0 ? [["17", "Georgia low-income credit", lowIncomeCreditCents] as const] : []),
         ...(itemizerCreditCents > 0 ? [["19", "Georgia eligible itemizer tax credit", itemizerCreditCents] as const] : []),
-        ...(indCrCreditsCents > 0 ? [["20", "IND-CR child and dependent care credits", indCrCreditsCents] as const] : []),
+        ...(indCrCreditsCents > 0 ? [["20", line20Label, indCrCreditsCents] as const] : []),
         ["22", "Total credits used", totalCreditsUsedCents],
         ["23", "Georgia balance after credits", totalTaxCents],
       ]),
@@ -378,6 +377,7 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
             totalTaxCents: gaTaxCents,
             paymentLines: { withholding: "24", estimated: "26", refund: "46", owed: "45" },
             lines: stateLines([
+              ...(ga529Cents > 0 ? [["Sch 3 S1 9", "Path2College 529 plan deduction", ga529Cents] as const] : []),
               ["Sch 3 8A", "Total adjusted gross income", gaAgiCents],
               ["Sch 3 8C", "Georgia adjusted gross income", gaSourceAgiCents],
               ["Sch 3 10", "Total Georgia standard deduction and exemptions", totalDedExempCents],
@@ -387,7 +387,7 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
               ...(partYearItemizerCreditCents > 0
                 ? [["19", "Georgia eligible itemizer tax credit", partYearItemizerCreditCents] as const]
                 : []),
-              ...(proratedIndCrCents > 0 ? [["20", "IND-CR child and dependent care credits", proratedIndCrCents] as const] : []),
+              ...(proratedIndCrCents > 0 ? [["20", line20Label, proratedIndCrCents] as const] : []),
               ...(gaCreditsUsedCents > 0 ? [["22", "Total credits used", gaCreditsUsedCents] as const] : []),
               ["23", "Georgia balance after credits", gaTaxCents],
             ]),
