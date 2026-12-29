@@ -277,4 +277,34 @@ describe("year readiness scorecard", () => {
     expect(scorecard.verifiedAccuracy.holdoutByRoundingMode.cents.statesCovered).toEqual(["CA"]);
     expect(scorecard.verifiedAccuracy.latestHoldoutFrozenAt).toBe("2026-12-25");
   });
+
+  it("credits multi-year/multi-rounding formal manifests alongside single-mode external sweeps without crediting unchecked modes", () => {
+    const root = makeTempRoot();
+    const now = "2026-12-28T12:00:00.000Z";
+    writeManifests(root, {
+      external: {
+        schemaVersion: "1.0.0",
+        source: "external_state_rich",
+        generatedAt: now,
+        taxYear: 2025,
+        roundingMode: "cents",
+        cells: makeAllRecords("external_state_rich"),
+      },
+      formal: {
+        schemaVersion: "1.0.0",
+        source: "formal_statutory_bigint",
+        generatedAt: now,
+        taxYears: [2022, 2023, 2024, 2025, 2026],
+        roundingModes: ["cents", "wholeDollar"],
+        cells: makeAllRecords("formal_statutory_bigint"),
+      },
+    });
+    const scorecard = buildYearReadinessScorecard({ taxYear: 2025, root, now, maxAgeDays: 7 });
+    expect(scorecard.verifiedAccuracy.residencyByRoundingMode.cents.coveredCells).toBe(scorecard.verifiedAccuracy.totalResidencyCells);
+    expect(scorecard.verifiedAccuracy.residencyByRoundingMode.cents.stale).toBe(false);
+    expect(scorecard.verifiedAccuracy.residencyByRoundingMode.wholeDollar.coveredCells).toBe(
+      scorecard.verifiedAccuracy.residencyByRoundingMode.wholeDollar.formalStatutoryCells,
+    );
+    expect(scorecard.verifiedAccuracy.residencyByRoundingMode.wholeDollar.stale).toBe(true);
+  });
 });

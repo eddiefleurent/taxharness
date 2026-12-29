@@ -20,6 +20,28 @@ function document({ kid = 3, extra = "", content = "<< /Length 3 >>\nstream\nq Q
 const valid = document();
 const check = (pdf: string) => preflightPdfBytes(new TextEncoder().encode(pdf), 2000000);
 
+async function runQuietPdfLib<T>(fn: () => Promise<T>): Promise<T> {
+  const origWarn = console.warn;
+  const origError = console.error;
+  const wrap =
+    (orig: (...args: unknown[]) => void) =>
+    (...args: unknown[]) => {
+      const first = args[0];
+      if (typeof first === "string" && (first.startsWith("Trying to parse invalid object:") || first.startsWith("Invalid object ref:"))) {
+        return;
+      }
+      orig(...args);
+    };
+  console.warn = wrap(origWarn);
+  console.error = wrap(origError);
+  try {
+    return await fn();
+  } finally {
+    console.warn = origWarn;
+    console.error = origError;
+  }
+}
+
 it("accepts a one-page PDF with a classic cross-reference table", async () => {
   await expect(check(valid)).resolves.toEqual({ compressed: false });
 });
@@ -37,6 +59,6 @@ it.each([
   ["encrypted trailer", document({ trailer: "/Encrypt << /Filter /Standard /V 2 >>" })],
 ])("rejects %s within the preflight budget", async (_, pdf) => {
   const start = performance.now();
-  await expect(check(pdf)).rejects.toBeInstanceOf(PdfPageCountError);
+  await expect(runQuietPdfLib(() => check(pdf))).rejects.toBeInstanceOf(PdfPageCountError);
   expect(performance.now() - start).toBeLessThan(1000);
 });

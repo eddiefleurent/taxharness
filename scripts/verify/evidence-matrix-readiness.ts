@@ -227,3 +227,25 @@ export function assembleYearReadinessScorecard(params: {
     officialPacketAvailability: summarizeOfficialPacketAvailability(params.taxYear),
   };
 }
+
+export function matchesEvidenceTag<T>(
+  filter: T | undefined,
+  recSingle: T | undefined,
+  recList: readonly T[] | undefined,
+  manSingle: T | undefined,
+  manList: readonly T[] | undefined,
+): boolean {
+  if (filter === undefined) return true;
+  if (recSingle !== undefined || recList !== undefined) {
+    return recSingle === filter || (recList?.includes(filter) ?? false);
+  }
+  return manSingle === filter || (manList?.includes(filter) ?? false);
+}
+
+export function oldestEvidenceTimestamp(a: string | undefined, b: string | undefined): string | undefined {
+  if (!a || !b) return undefined;
+  const aMs = Date.parse(a);
+  const bMs = Date.parse(b);
+  if (!Number.isFinite(aMs) || !Number.isFinite(bMs)) return undefined;
+  return aMs <= bMs ? a : b;
+}

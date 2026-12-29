@@ -12,8 +12,10 @@ import {
   HOLDOUT_FIXTURES_RELATIVE_DIR,
   type HoldoutRoundingCoverage,
   isEvidenceTimestampStale,
+  matchesEvidenceTag,
   normalizeNowMs,
   type OfficialPacketAvailabilityDenominator,
+  oldestEvidenceTimestamp,
   type ResidencyRoundingCoverage,
   type VerifiedAccuracyDenominator,
   type YearReadinessScorecard,
@@ -54,7 +56,9 @@ export interface OracleCellExecutionRecord {
   readonly status: "passed" | "failed";
   readonly checks: number;
   readonly taxYear?: TaxYear;
+  readonly taxYears?: readonly TaxYear[];
   readonly roundingMode?: RoundingMode;
+  readonly roundingModes?: readonly RoundingMode[];
   readonly failures?: readonly string[];
 }
 
@@ -64,7 +68,9 @@ export interface OracleExecutionManifest {
   readonly generatedAt: string;
   readonly gitSha?: string;
   readonly taxYear?: TaxYear;
+  readonly taxYears?: readonly TaxYear[];
   readonly roundingMode?: RoundingMode;
+  readonly roundingModes?: readonly RoundingMode[];
   readonly cells: readonly OracleCellExecutionRecord[];
 }
 
@@ -122,7 +128,9 @@ const ExecutionCellSchema = z.object({
   status: z.enum(["passed", "failed"]),
   checks: z.number().int().nonnegative(),
   taxYear: TaxYearSchema.optional(),
+  taxYears: z.array(TaxYearSchema).optional(),
   roundingMode: RoundingModeSchema.optional(),
+  roundingModes: z.array(RoundingModeSchema).optional(),
   failures: z.array(z.string()).optional(),
 });
 
@@ -132,7 +140,9 @@ const ExecutionManifestSchema = z.object({
   generatedAt: z.string().min(1),
   gitSha: z.string().optional(),
   taxYear: TaxYearSchema.optional(),
+  taxYears: z.array(TaxYearSchema).optional(),
   roundingMode: RoundingModeSchema.optional(),
+  roundingModes: z.array(RoundingModeSchema).optional(),
   cells: z.array(ExecutionCellSchema),
 });
 
@@ -147,9 +157,10 @@ function matchesFilters(
   taxYear: TaxYear | undefined,
   roundingMode: RoundingMode | undefined,
 ): boolean {
-  if (taxYear !== undefined && (record.taxYear ?? manifest?.taxYear) !== taxYear) return false;
-  if (roundingMode !== undefined && (record.roundingMode ?? manifest?.roundingMode) !== roundingMode) return false;
-  return true;
+  return (
+    matchesEvidenceTag(taxYear, record.taxYear, record.taxYears, manifest?.taxYear, manifest?.taxYears) &&
+    matchesEvidenceTag(roundingMode, record.roundingMode, record.roundingModes, manifest?.roundingMode, manifest?.roundingModes)
+  );
 }
 
 function loadExecutionManifest(root: string, relativePath: string, expectedSource: OracleSourceKind): ManifestLoadResult {
@@ -171,14 +182,6 @@ function loadExecutionManifest(root: string, relativePath: string, expectedSourc
   return { state: "ok", manifest: parsed.data, byId };
 }
 
-function oldestTimestamp(a: string | undefined, b: string | undefined): string | undefined {
-  if (!a || !b) return undefined;
-  const aMs = Date.parse(a);
-  const bMs = Date.parse(b);
-  if (!Number.isFinite(aMs) || !Number.isFinite(bMs)) return undefined;
-  return aMs <= bMs ? a : b;
-}
-
 function evaluateCell(
   state: FilingStateCode,
   filingStatus: OracleFilingStatus,
@@ -197,8 +200,8 @@ function evaluateCell(
     record.residency === residency &&
     matchesFilters(record, manifest, options.taxYear, options.roundingMode);
   const covered = valid && record.status === "passed" && isCheckCountValid(record.checks) && !record.failures?.length;
-  const effectiveYear = valid ? (record.taxYear ?? manifest?.taxYear) : options.taxYear;
-  const effectiveRounding = valid ? (record.roundingMode ?? manifest?.roundingMode) : options.roundingMode;
+  const effectiveYear = options.taxYear ?? (valid ? (record.taxYear ?? manifest?.taxYear) : undefined);
+  const effectiveRounding = options.roundingMode ?? (valid ? (record.roundingMode ?? manifest?.roundingMode) : undefined);
   return {
     matched: valid,
     cell: {
@@ -254,7 +257,7 @@ export function buildOracleResidencyCoverageManifest(options: OracleResidencyCov
         extManifest,
         options,
         extTsStale,
-        (checks) => checks === STATE_RICH_PROFILES.length,
+        (c) => c === STATE_RICH_PROFILES.length,
       );
       if (ext.matched) extMatched += 1;
       cells.push(ext.cell);
@@ -268,7 +271,7 @@ export function buildOracleResidencyCoverageManifest(options: OracleResidencyCov
           formalManifest,
           options,
           formalTsStale,
-          (checks) => checks > 0,
+          (c) => c > 0,
         );
         if (formal.matched) formalMatched += 1;
         cells.push(formal.cell);
@@ -278,7 +281,7 @@ export function buildOracleResidencyCoverageManifest(options: OracleResidencyCov
 
   const externalStale = extTsStale || (hasFilter && extMatched === 0);
   const formalStale = formalTsStale || (hasFilter && formalMatched === 0);
-  const generatedAt = oldestTimestamp(extManifest?.generatedAt, formalManifest?.generatedAt);
+  const generatedAt = oldestEvidenceTimestamp(extManifest?.generatedAt, formalManifest?.generatedAt);
 
   return {
     schemaVersion: "1.0.0",
