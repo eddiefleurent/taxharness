@@ -133,8 +133,7 @@ export function calculateFederalDeductions(
       : selected.qbi;
 
   const { qbiDeductionCents, qbiLossCarryforwardOutCents, qbiSstbLossCarryforwardOutCents, tradeResults: qbiTrades } = qbi;
-  const deductionForQbiCents = useItemized ? selected.itemizedBeforeSection68Cents : deductionCents;
-  const taxableIncomeBeforeQbiCents = Math.max(0, sumSafeCents([agiCents, -deductionForQbiCents, -obbbDeductionsCents]));
+  const taxableIncomeBeforeQbiCents = Math.max(0, sumSafeCents([agiCents, -deductionCents, -obbbDeductionsCents]));
   const qbiAboveThreshold = taxableIncomeBeforeQbiCents > params.federal.qbiThresholdCents;
 
   return {

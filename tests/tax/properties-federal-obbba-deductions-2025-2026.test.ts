@@ -1,4 +1,7 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { FORM_8995A_FIELDS, mapForm8995AFields } from "../../src/export/federal/f8995a-fields.js";
+import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
 const d = (dollars: number) => Math.round(dollars * 100);
@@ -387,8 +390,8 @@ describe("Schedule A floors and MFS forced itemizing", () => {
     expect(f.deductionCents).toBe(d(1_000));
   });
 
-  it("computes 2026 QBI without regard to section 68 per IRC 199A(e)(1)", () => {
-    const f = run({
+  it("computes 2026 QBI from post-section-68 deductions and matches Form 8995-A", () => {
+    const input = TaxReturnInputSchema.parse({
       taxYear: 2026,
       filingStatus: "single",
       state: "none",
@@ -396,9 +399,74 @@ describe("Schedule A floors and MFS forced itemizing", () => {
       qbiTrades: [{ name: "Active Trade", qbiCents: d(1_000_000), w2WagesCents: d(500_000), ubiaCents: 0, isSstb: false }],
       scheduleA: { otherItemizedCents: d(100_000) },
     });
+    const result = calculateReturn(input);
+    const f = result.federal;
     expect(f.agiCents).toBe(d(1_000_000));
-    expect(f.qbiDeductionCents).toBe(d(180_000));
+    expect(f.qbiDeductionCents).toBe(18_108_108);
     expect(f.scheduleA?.section68ReductionCents).toBe(540_541);
     expect(f.deductionCents).toBe(d(100_000) - 540_541);
+    const f8995a = mapForm8995AFields(input, result);
+    expect(f8995a.divergence).toBeUndefined();
+    expect(f8995a.text[FORM_8995A_FIELDS.line39TotalQbiDeduction]).toBe("181,081.08");
+  });
+
+  it("satisfies post-section-68 QBI cap and Form 8995-A parity across 2026 section 68 itemizers", () => {
+    const roundHalfUp = (num: bigint, den: bigint) => Number((2n * num + den) / (2n * den));
+    const topBracketStart = { single: 64_060_000, mfj: 76_870_000 } as const;
+    const qbiThreshold = { single: 20_175_000, mfj: 40_350_000 } as const;
+    fc.assert(
+      fc.property(
+        fc.constantFrom("single" as const, "mfj" as const),
+        fc.integer({ min: 950_000, max: 2_500_000 }),
+        fc.integer({ min: 50_000, max: 250_000 }),
+        (filingStatus, qbiDollars, itemizedDollars) => {
+          const agiCents = d(qbiDollars);
+          const itemizedBeforeCents = d(itemizedDollars);
+          const input = TaxReturnInputSchema.parse({
+            taxYear: 2026,
+            filingStatus,
+            state: "none",
+            scheduleEOrdinaryIncomeCents: agiCents,
+            qbiTrades: [{ name: "Active Trade", qbiCents: agiCents, w2WagesCents: Math.floor(agiCents / 2), ubiaCents: 0, isSstb: false }],
+            scheduleA: { otherItemizedCents: itemizedBeforeCents },
+          });
+          const result = calculateReturn(input);
+          const f = result.federal;
+          const topStart = topBracketStart[filingStatus];
+          const prelimBase = Math.min(itemizedBeforeCents, Math.max(0, agiCents - topStart));
+          const prelimReduction = roundHalfUp(BigInt(prelimBase) * 2n, 37n);
+          const prelimQbi = prelimReduction > 0 ? roundHalfUp(BigInt(Math.max(0, agiCents - itemizedBeforeCents)), 5n) : 0;
+          const sec68Base = prelimReduction > 0 ? Math.min(itemizedBeforeCents, Math.max(0, agiCents - prelimQbi - topStart)) : 0;
+          const expectedReduction = prelimReduction > 0 ? roundHalfUp(BigInt(sec68Base) * 2n, 37n) : 0;
+          const expectedDeduction = itemizedBeforeCents - expectedReduction;
+          const expectedTaxableBeforeQbi = Math.max(0, agiCents - expectedDeduction);
+          const expectedQbi = roundHalfUp(BigInt(expectedTaxableBeforeQbi), 5n);
+          expect(f.scheduleA?.section68ReductionCents).toBe(expectedReduction);
+          expect(f.deductionCents).toBe(expectedDeduction);
+          expect(f.qbiDeductionCents).toBe(expectedQbi);
+          expect(f.qbiAboveThreshold).toBe(expectedTaxableBeforeQbi > qbiThreshold[filingStatus]);
+          expect(mapForm8995AFields(input, result).divergence).toBeUndefined();
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  it("evaluates qbiAboveThreshold from post-section-68 deductionCents when section 68 crosses the QBI threshold", () => {
+    const input = TaxReturnInputSchema.parse({
+      taxYear: 2026,
+      filingStatus: "single",
+      state: "none",
+      w2s: [wage(d(690_000))],
+      scheduleEOrdinaryIncomeCents: d(10_000),
+      qbiTrades: [{ name: "Consulting", qbiCents: d(10_000), w2WagesCents: d(5_000), ubiaCents: 0, isSstb: false }],
+      scheduleA: { otherItemizedCents: d(500_000) },
+    });
+    const result = calculateReturn(input);
+    const f = result.federal;
+    expect(f.scheduleA?.section68ReductionCents).toBe(310_270);
+    expect(f.deductionCents).toBe(d(500_000) - 310_270);
+    expect(f.qbiAboveThreshold).toBe(true);
+    expect(mapForm8995AFields(input, result).divergence).toBeUndefined();
   });
 });

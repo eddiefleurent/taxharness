@@ -306,10 +306,7 @@ export function selectDeductions(
       : obbbEval.result;
   const obbbDeductionsCents = obbbDeductions?.totalDeductionCents ?? 0;
   warnings.push(...obbbEval.warnings);
-  const qbi =
-    useItemized && itemizedQbi
-      ? itemizedQbi
-      : qbiAt(sumSafeCents([agiCents, -(useItemized ? itemizedBeforeSection68Cents : deductionCents), -obbbDeductionsCents]));
+  const qbi = qbiAt(sumSafeCents([agiCents, -deductionCents, -obbbDeductionsCents]));
   const stateScheduleAComponents = buildStateScheduleAContext(
     adjustedScheduleAInput ?? ScheduleAInputSchema.parse({}),
     scheduleA ?? lossOnlyScheduleA,
