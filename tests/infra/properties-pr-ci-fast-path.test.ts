@@ -357,7 +357,7 @@ describe("main runs check everything since the last main commit that passed", ()
     );
     const gh = `#!/usr/bin/env bash\necho "$2" > "${join(dir, "url")}"\ncat "${join(dir, "answer")}"\nexit ${failed ? 1 : 0}\n`;
     writeFileSync(join(dir, "gh"), gh, { mode: 0o755 });
-    const run = spawnSync("bash", ["-c", stepRun("last-passed", "Look up the last main run that passed")], {
+    const run = spawnSync("bash", ["--norc", "--noprofile", "-c", stepRun("last-passed", "Look up the last main run that passed")], {
       cwd: dir,
       encoding: "utf8",
       env: {
@@ -406,11 +406,11 @@ describe("a failed or missing nightly run shows as a warning and never fails a c
     const dir = tempDir("nightly-warning-");
     writeFileSync(join(dir, "answer"), answer);
     writeFileSync(join(dir, "gh"), `#!/usr/bin/env bash\ncat "${join(dir, "answer")}"\nexit ${exitCode}\n`, { mode: 0o755 });
-    const run = spawnSync("bash", ["-e", "-c", stepRun("verify", "Warn when the last nightly run failed or is missing")], {
-      cwd: dir,
-      encoding: "utf8",
-      env: { PATH: `${dir}:${process.env.PATH ?? ""}`, GITHUB_REPOSITORY: "owner/repo" },
-    });
+    const run = spawnSync(
+      "bash",
+      ["--norc", "--noprofile", "-e", "-c", stepRun("verify", "Warn when the last nightly run failed or is missing")],
+      { cwd: dir, encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH ?? ""}`, GITHUB_REPOSITORY: "owner/repo" } },
+    );
     expect(run.status, run.stderr).toBe(0);
     return run.stdout;
   }

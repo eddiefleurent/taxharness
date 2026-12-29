@@ -29,7 +29,7 @@ it.each([
   ["truncated signature", "%PD"],
   ["truncated header", "%PDF-1."],
   ["corrupt xref offset", valid.replace("0000000009", "9999999999")],
-  ["nested arrays", document({ extra: `/Data ${"[".repeat(16000)}0${"]".repeat(16000)}` })],
+  ["nested arrays", document({ extra: `/Data ${"[".repeat(32000)}0${"]".repeat(32000)}` })],
   ["nested dictionaries", document({ extra: `/Data ${"<< /D ".repeat(16000)}0${" >>".repeat(16000)}` })],
   ["oversized length", document({ content: "<< /Length 2147483647 >>\nstream\nq Q\nendstream" })],
   ["cyclic page tree", document({ kid: 2 })],
