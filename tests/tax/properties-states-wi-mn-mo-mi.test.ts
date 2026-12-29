@@ -103,7 +103,7 @@ describe("WI itemized deduction credit and retirement subtractions", () => {
     };
     const result = calculateReturn(base);
     expect(stateLine(result, "4d")).toBe(d(24_000));
-    expect(stateLine(result, "12")).toBe(0);
+    expect(stateLine(result, "16b")).toBe(0);
     const younger = calculateReturn({ ...base, primaryAge: 66 });
     expect(stateLine(younger, "4d")).toBe(0);
     expect(result.state.totalTaxCents).toBeLessThan(younger.state.totalTaxCents);

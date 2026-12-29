@@ -24,6 +24,7 @@ export const WI_FORM1_FIELDS = {
   fedAgi: "line1",
   adjustments: "2",
   wiAgi: "3",
+  w2Wages: "3wages",
   additions: "4",
   afterAdditions: "5",
   subtractions: "6",
@@ -40,6 +41,9 @@ export const WI_FORM1_FIELDS = {
   itemizedCredit: "13",
   cdccCredit: "14",
   blindCredit: "15b",
+  rentPaidHeatIncluded: "16a",
+  rentPaidHeatNotIncluded: "16aa",
+  propertyTaxesPaid: "16b",
   schoolRentCredit: "Line16aaa",
   schoolPropCredit: "16bb",
   marriedCoupleCredit: "18",
@@ -54,6 +58,9 @@ export const WI_FORM1_FIELDS = {
   totalTax: "27",
   withholding: "line28",
   estimatedPayments: "line29",
+  eitcChildren: "30",
+  eitcFederal: "30a",
+  eitcPercentage: "30percent",
   eitc: "line30",
   farmlandA: "line31a",
   farmlandB: "line31b",
@@ -130,18 +137,33 @@ export function wiExemptionCounts(input: TaxReturnInputDraft): { exemptionCount:
   };
 }
 
-export function wiForm1RawPaymentCents(
+function wiW2WagesCents(input: TaxReturnInputDraft): number {
+  const includesSpouse = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
+  return sumSafeCents((input.w2s ?? []).filter((w) => includesSpouse || w.owner !== "spouse").map((w) => w.box1WagesCents ?? 0));
+}
+
+function wiEitcDetails(
   input: TaxReturnInputDraft,
   s: StateReturnResult,
   r: TaxCalculationResult,
-): [number, number, number] {
+): { children: number; pct: number; federalCents: number; creditCents: number } {
   const restricted = (s.lines.find((row) => row.line === "4d")?.label ?? "").includes("credits restricted");
   const children =
     input.earnedIncomeCredit?.qualifyingChildrenCount ??
     input.federalDependentCredits?.dependents?.filter((dep) => dep.qualifyingChildUnder17 === true).length ??
     0;
-  const eitcPct = restricted ? 0 : children >= 3 ? 34 : children === 2 ? 11 : children === 1 ? 4 : 0;
-  const eitcFull = mulRateHalfUp(r.federal.earnedIncomeCreditCents ?? 0, eitcPct, 100);
+  const pct = restricted ? 0 : children >= 3 ? 34 : children === 2 ? 11 : children === 1 ? 4 : 0;
+  const federalCents = r.federal.earnedIncomeCreditCents ?? 0;
+  const creditCents = pct > 0 ? mulRateHalfUp(federalCents, pct, 100) : 0;
+  return { children, pct, federalCents, creditCents };
+}
+
+export function wiForm1RawPaymentCents(
+  input: TaxReturnInputDraft,
+  s: StateReturnResult,
+  r: TaxCalculationResult,
+): [number, number, number] {
+  const eitcFull = wiEitcDetails(input, s, r).creditCents;
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   return [withholding, s.estimatedPaymentsCents, eitcFull];
 }
@@ -180,21 +202,25 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const afterAdditions = sumSafeCents([fedAgi, additions]);
   const subtractions = sumSafeCents([line("4"), line("4b"), line("4c"), line("4d"), line("4e"), ptetExclusionCentsOf(s)]);
   const wiIncome = Math.max(0, sumSafeCents([afterAdditions, -subtractions]));
-  const standardDeduction = line("5");
+  const standardDeduction = line("8");
   const { exemptionCount: exemptionCountTotal, primarySenior, spouseSenior } = wiExemptionCounts(input);
   const seniorTotal = Number(primarySenior) + Number(spouseSenior);
   const exemptionAmount = exemptionCountTotal * 70_000;
   const seniorAmount = seniorTotal * 25_000;
   const exemptions = sumSafeCents([exemptionAmount, seniorAmount]);
   const afterStandard = Math.max(0, sumSafeCents([wiIncome, -standardDeduction]));
-  const grossTax = line("TAX");
+  const grossTax = line("12");
   const itemizedCredit = line("13");
-  const schoolCredit = line("12");
+  const schoolRentCredit = line("16a");
+  const schoolPropCredit = line("16b");
+  const rentPaidCents = schoolRentCredit > 0 ? Math.max(0, input.wiRentPaidCents ?? 0) : 0;
+  const propertyTaxesPaidCents = Math.max(0, input.scheduleA?.realEstateTaxesCents ?? 0);
+  const eitcDetail = wiEitcDetails(input, s, r);
   const [withholding, estimatedPayments, eitcFull] = wiForm1RawPaymentCents(input, s, r);
   const eitcExcess = s.refundableCreditsCents ?? 0;
   const taxBeforeEitc = sumSafeCents([s.totalTaxCents, eitcFull, -eitcExcess]);
   const ostcCents = otherStateCreditCentsOf(s);
-  const knownCredits = sumSafeCents([itemizedCredit, schoolCredit, ostcCents]);
+  const knownCredits = sumSafeCents([itemizedCredit, schoolRentCredit, schoolPropCredit, ostcCents]);
   const totalCredits = Math.max(knownCredits, sumSafeCents([grossTax, -taxBeforeEitc]));
   const cdccFull = line("14");
   const marriedFull = line("18");
@@ -215,6 +241,7 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
         [F.fedAgi, fedAgi],
         [F.adjustments, 0],
         [F.wiAgi, fedAgi],
+        [F.w2Wages, wiW2WagesCents(input)],
         [F.additions, additions],
         [F.afterAdditions, afterAdditions],
         [F.subtractions, subtractions],
@@ -229,8 +256,8 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
         [F.itemizedCredit, itemizedCredit],
         [F.cdccCredit, cdccCredit],
         [F.blindCredit, 0],
-        [F.schoolRentCredit, 0],
-        [F.schoolPropCredit, schoolCredit],
+        [F.schoolRentCredit, schoolRentCredit],
+        [F.schoolPropCredit, schoolPropCredit],
         [F.marriedCoupleCredit, marriedCredit],
         [F.scheduleCrNonrefundable, residualCredits],
         [F.otherStateCredit, ostcCents],
@@ -262,6 +289,19 @@ export function mapWiForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
         [F.amountOwed, s.amountOwedCents],
         [F.interest, 0],
       ]),
+      ...(rentPaidCents > 0
+        ? input.wiRentHeatIncluded === true
+          ? { [F.rentPaidHeatIncluded]: wholeDollarDigits(rentPaidCents) }
+          : { [F.rentPaidHeatNotIncluded]: wholeDollarDigits(rentPaidCents) }
+        : {}),
+      ...(propertyTaxesPaidCents > 0 ? { [F.propertyTaxesPaid]: wholeDollarDigits(propertyTaxesPaidCents) } : {}),
+      ...(allocatedEitc > 0
+        ? {
+            [F.eitcChildren]: String(eitcDetail.children),
+            [F.eitcFederal]: wholeDollarDigits(eitcDetail.federalCents),
+            [F.eitcPercentage]: String(eitcDetail.pct),
+          }
+        : {}),
       [F.exemptionCount]: String(exemptionCountTotal),
       [F.seniorCount]: String(seniorTotal),
     },

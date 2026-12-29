@@ -312,6 +312,7 @@ describe.skipIf(!hasRealAssets)("official 2025 WI MN UT IA KS AcroForm PDFs", ()
         expect(
           num(mapped.text, WI_FORM1_FIELDS.itemizedCredit) +
             num(mapped.text, WI_FORM1_FIELDS.cdccCredit) +
+            num(mapped.text, WI_FORM1_FIELDS.schoolRentCredit) +
             num(mapped.text, WI_FORM1_FIELDS.schoolPropCredit) +
             num(mapped.text, WI_FORM1_FIELDS.marriedCoupleCredit) +
             num(mapped.text, WI_FORM1_FIELDS.scheduleCrNonrefundable),

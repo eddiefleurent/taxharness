@@ -871,7 +871,7 @@ export function cliffAt(
   if (current.code === "WI") {
     const expectedIncrease =
       wiPublishedTaxCents(taxYear, filingStatus, next.taxableIncomeCents) - wiPublishedTaxCents(taxYear, filingStatus, current.taxableIncomeCents);
-    const deduction = ({ lines }: StateReturnResult) => lines.find(({ line }) => line === "5")?.amountCents ?? 0;
+    const deduction = ({ lines }: StateReturnResult) => lines.find(({ line }) => line === "8")?.amountCents ?? 0;
     const nextRow = deduction(next) !== deduction(current)
       || Math.floor(next.taxableIncomeCents / 10_000) !== Math.floor(current.taxableIncomeCents / 10_000)
       || next.taxableIncomeCents < 10_000;

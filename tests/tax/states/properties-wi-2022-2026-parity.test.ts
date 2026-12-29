@@ -139,7 +139,7 @@ describe("Wisconsin Form 1 and Form 1NPR parity with the 2022-2026 forms", () =>
         });
         const result = calculateReturn(input);
         const deduction = Math.max(minimum, earned + addon);
-        expect(line(result.state, "5")).toBe(d(deduction));
+        expect(line(result.state, "8")).toBe(d(deduction));
         expect(result.state.taxableIncomeCents).toBe(d(9_000 + earned - deduction));
         const text = mapWiForm1Fields(input, result.state, result).text;
         expect(text[WI_FORM1_FIELDS.exemptionCount]).toBe("0");

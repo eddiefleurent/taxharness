@@ -247,7 +247,7 @@ describe("part-year review findings: out-of-state losses, SC/HI/KY/AL/WI statuto
         );
         expect(npr.lines.find((l) => l.line === "33")!.amountCents).toBe(wagesCents);
         const lossyResident = calculateReturn({ ...base, scheduleCNetProfitCents: -lossCents }).state;
-        expect(npr.lines.find((l) => l.line === "Std")!.amountCents).toBe(lossyResident.lines.find((l) => l.line === "5")!.amountCents);
+        expect(npr.lines.find((l) => l.line === "Std")!.amountCents).toBe(lossyResident.lines.find((l) => l.line === "8")!.amountCents);
         expect(npr.totalTaxCents).toBeLessThanOrEqual(calculateReturn(base).state.totalTaxCents);
       },
     });
@@ -260,7 +260,7 @@ describe("part-year review findings: out-of-state losses, SC/HI/KY/AL/WI statuto
     );
     expect(codes(withTreasury.warnings)).toContain("WI_1NPR_SUBTRACTION_SOURCING_REVIEW");
     expect(withTreasury.lines.find((l) => l.line === "Std")!.amountCents).toBe(
-      calculateReturn(draft("WI", 2025, "single", "cents", 3_500_000)).state.lines.find((l) => l.line === "5")!.amountCents,
+      calculateReturn(draft("WI", 2025, "single", "cents", 3_500_000)).state.lines.find((l) => l.line === "8")!.amountCents,
     );
   });
 

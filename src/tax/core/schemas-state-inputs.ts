@@ -201,6 +201,15 @@ export const STATE_ADJUSTMENT_INPUT_FIELDS = {
     .describe(
       "Wisconsin head of household filers only: true when still married (Form 1 box Head of household, married), which limits the school property tax credit to $150 instead of $300.",
     ),
+  wiRentPaidCents: NonNegativeCentsSchema.optional().describe(
+    "Total qualified rent paid during the tax year for a principal residence in Wisconsin, in integer cents (Form 1 Line 16a Renter's School Property Tax Credit; 20% with heat included or 25% without heat, capped at $300 / $150 MFS or married HoH under Wis. Stat. § 71.07(9)).",
+  ),
+  wiRentHeatIncluded: z
+    .boolean()
+    .optional()
+    .describe(
+      "Wisconsin renter's school property tax credit only: true when heat was included in rent (Column 1, 20% of rent); false or omitted when heat was not included (Column 2, 25% of rent).",
+    ),
   iaSchoolDistrictCode: z
     .string()
     .trim()

@@ -119,7 +119,7 @@ describe("state audit regressions", () => {
       OK: "5",
       OR: "19",
       SC: "3",
-      WI: "7",
+      WI: "11",
       WV: "7",
     } as const;
     for (const state of Object.keys(taxableLines) as (keyof typeof taxableLines)[]) {
