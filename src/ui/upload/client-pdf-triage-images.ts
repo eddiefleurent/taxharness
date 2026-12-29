@@ -34,7 +34,10 @@ function memberFile(filename: string, content: Uint8Array, usedNames: Set<string
   return new File([new Uint8Array(content)], name, { type: /\.pdf$/i.test(name) ? "application/pdf" : "" });
 }
 
-export async function expandZipFiles(files: readonly File[]): Promise<{ expanded: File[]; replacedZip: boolean }> {
+export async function expandZipFiles(
+  files: readonly File[],
+  sourceIndices?: Map<File, number>,
+): Promise<{ expanded: File[]; replacedZip: boolean }> {
   if (!files.some(isZipFile)) return { expanded: [...files], replacedZip: false };
   const {
     createZipBudget,
@@ -109,7 +112,9 @@ export async function expandZipFiles(files: readonly File[]): Promise<{ expanded
     replacedZip = true;
     const usedNames = new Set<string>();
     for (const member of supported) {
-      expanded.push(memberFile(member.filename, member.content, usedNames));
+      const entry = memberFile(member.filename, member.content, usedNames);
+      sourceIndices?.set(entry, fileIndex);
+      expanded.push(entry);
     }
   }
   return { expanded, replacedZip };
@@ -205,12 +210,17 @@ export async function renderPdfTriageImages(file: File): Promise<RenderedTriageI
   return images;
 }
 
-async function unlockPdfFiles(files: File[], signal?: AbortSignal, onUnlocked?: (files: File[]) => void): Promise<boolean> {
+async function unlockPdfFiles(
+  files: File[],
+  signal?: AbortSignal,
+  onUnlocked?: (files: File[]) => void,
+  sourceIndices?: ReadonlyMap<File, number>,
+): Promise<boolean> {
   let unlocked = false;
   for (const [i, file] of files.entries()) {
     if (!isPdfFile(file) && file.type !== "application/pdf") continue;
     const { prepareBrowserPdf } = await import("./pdf-unlock.js");
-    const ready = await prepareBrowserPdf(file, true, signal);
+    const ready = await prepareBrowserPdf(file, true, signal, sourceIndices?.get(file) ?? i);
     if (ready !== file) {
       files[i] = ready;
       unlocked = true;
@@ -243,13 +253,14 @@ export async function withTriageImages(
   onUnlocked?: (files: File[]) => void,
 ): Promise<FormData> {
   const originalFiles = form.getAll("files").filter((item): item is File => typeof item !== "string");
+  const sourceIndices = new Map(originalFiles.map((file, index) => [file, index]));
   let files = originalFiles;
   try {
-    files = (await expandZipFiles(originalFiles)).expanded;
+    files = (await expandZipFiles(originalFiles, sourceIndices)).expanded;
   } catch {
     files = originalFiles;
   }
-  await unlockPdfFiles(files, signal, onUnlocked);
+  await unlockPdfFiles(files, signal, onUnlocked, sourceIndices);
   const copy = cloneFormWithFiles(form, files);
   let totalBytes = 0;
   outer: for (const [fileIndex, file] of files.entries()) {
