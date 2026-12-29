@@ -272,7 +272,17 @@ export function classifyMultiState(
     };
   }
   const expected = expectedDollars(vector, rows);
-  if (expected === undefined) throw new Error(`Missing PolicyEngine result for ${id}`);
+  if (expected === undefined) {
+    if (method.kind === "resident" && method.scopeGapReason) {
+      return {
+        ...identity,
+        category: "scope_gap",
+        reason: method.scopeGapReason,
+        ...(taxharness.stateNet === undefined ? {} : { taxharness: taxharness.stateNet }),
+      };
+    }
+    throw new Error(`Missing PolicyEngine result for ${id}`);
+  }
   if (taxharness.stateNet === undefined)
     return { ...identity, category: "unexplained", expected, reason: "TaxHarness returned no state result" };
 
@@ -295,5 +305,8 @@ export function classifyMultiState(
   }
   const defect = defects.find((entry) => entry.state === state && entry.residencies.some((value) => value === residency));
   if (defect) return { ...amounts, category: "reported_engine_defect", reason: `${defect.summary} (${defect.citation})` };
+  if (method.kind === "resident" && method.scopeGapReason) {
+    return { ...amounts, category: "scope_gap", reason: method.scopeGapReason };
+  }
   return { ...amounts, category: "unexplained" };
 }
