@@ -164,7 +164,11 @@ export function filingReadiness(
     result.warnings.some((item) => item.code === "W2_OWNER_UNCONFIRMED")
   ) {
     const policy = warningReadinessPolicy("W2_OWNER_UNCONFIRMED");
-    addReason("W2_OWNER_UNCONFIRMED", policy?.reason ?? "Confirm the owner of each W-2 in Review & Fix.", policy?.manualStep);
+    addReason(
+      "W2_OWNER_UNCONFIRMED",
+      policy?.reason ?? "Confirm w2s[i].owner and set w2s[i].ownerUncertain to false on each W-2.",
+      policy?.manualStep,
+    );
   }
   if (
     (input?.w2s ?? []).some((w2) => (w2.box17StateWithheldCents ?? 0) > 0 && !isW2Jurisdiction(w2.state)) ||
@@ -173,7 +177,7 @@ export function filingReadiness(
     const policy = warningReadinessPolicy("W2_STATE_MISSING");
     addReason(
       "W2_STATE_MISSING",
-      policy?.reason ?? "Enter the state for each W-2 with state withholding in Review & Fix.",
+      policy?.reason ?? "Set w2s[i].state to a 2-letter state code for each W-2 with state withholding.",
       policy?.manualStep,
     );
   }

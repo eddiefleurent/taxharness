@@ -2,7 +2,7 @@ import type { AttachedIrsForm } from "../../tax/index.js";
 
 export type CoreAttachedFormKey = "f1040sb" | "f1040sd" | "f8949" | "f1040s8";
 
-export type SupportingIrsFormKey = AttachedIrsForm | "f1040sh" | "f8615" | "f4137" | "f8919";
+export type SupportingIrsFormKey = Exclude<AttachedIrsForm, "f1040"> | "f1040sh" | "f8615" | "f4137" | "f8919";
 
 export type AttachableFederalFormKey = CoreAttachedFormKey | SupportingIrsFormKey;
 

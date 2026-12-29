@@ -167,12 +167,13 @@ describe("taxharness_validate strictness", () => {
     const tippedInput = {
       ...template({ taxYear: 2025, filingStatus: "single", state: "NC", includeExamples: false }),
       w2s: [{ id: "w2-1", owner: "primary", employer: "Secret Bistro LLC", box1WagesCents: 6_000_000, box2FedWithheldCents: 0 }],
-      obbbDeductions: { qualifiedTipsCents: 500_000 },
+      obbbDeductions: { qualifiedTipsCents: 500_000, qualifiedAutoLoanInterestCents: 100_000 },
     };
     const validated = call("taxharness_validate", { input: tippedInput }).payload;
     const calculated = call("taxharness_calculate", { input: tippedInput }).payload;
     const stepCodes = (payload: Payload) => payload.manualSteps.map((step: Payload) => step.code);
-    expect(stepCodes(validated)).toContain("SCHEDULE_1A_LINE_13B");
+    expect(stepCodes(validated)).not.toContain("SCHEDULE_1A_LINE_13B");
+    expect(stepCodes(validated)).toContain("SCHEDULE_1A_VEHICLE_VIN");
     expect(stepCodes(calculated)).toEqual(stepCodes(validated));
     expect(JSON.stringify(validated.manualSteps)).not.toContain("Secret Bistro LLC");
     expect(JSON.stringify(calculated.manualSteps)).not.toContain("Secret Bistro LLC");

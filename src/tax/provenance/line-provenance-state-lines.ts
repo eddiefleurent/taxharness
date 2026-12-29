@@ -126,6 +126,48 @@ function njLine15Facts(t: LineTrace, input: TaxReturnInput, row: StateReturnLine
   return w2Facts;
 }
 
+function paRentalLineFacts(t: LineTrace, input: TaxReturnInput, lineKey: string): string[] {
+  const facts: string[] = [];
+  (input.scheduleEProperties ?? []).forEach((prop, index) => {
+    facts.push(
+      t.fact(
+        `pa.prop.${index + 1}`,
+        `Schedule E rental property #${index + 1}`,
+        `input.scheduleEProperties[${index}]`,
+        sumSafeCents([prop.rentsReceivedCents, -prop.expensesCents]),
+        "rental net income or loss (PA Schedule E)",
+      ),
+    );
+  });
+  if (input.scheduleEOrdinaryIncomeCents !== 0) {
+    facts.push(
+      t.fact(
+        "pa.sch-e-ordinary",
+        "Schedule E ordinary income or loss",
+        "input.scheduleEOrdinaryIncomeCents",
+        input.scheduleEOrdinaryIncomeCents,
+      ),
+    );
+  }
+  input.form1099Miscs.forEach((misc, index) => {
+    if (misc.subjectToSeTax === true) return;
+    const cents = sumSafeCents([misc.box1RentsCents, misc.box2RoyaltiesCents]);
+    if (cents !== 0) {
+      facts.push(t.fact(`pa.misc.${index + 1}`, `1099-MISC #${index + 1} rents and royalties`, `input.form1099Miscs[${index}]`, cents));
+    }
+  });
+  if (lineKey === "6") {
+    (input.k1s ?? []).forEach((_k1, index) => {
+      facts.push(
+        t.fact(`pa.k1.${index + 1}`, `Schedule K-1 #${index + 1}`, `input.k1s[${index}]`, undefined, "PA-40 class 6 pass-through"),
+      );
+    });
+  }
+  return facts.length > 0
+    ? facts
+    : [t.assume("no-pa-rental", "No Schedule E rental or pass-through income reported -> $0", "No PA-40 line 6 inputs", 0)];
+}
+
 const IN_RENTER_CAP_LABEL: Record<TaxReturnInput["filingStatus"], string> = {
   single: "$3,000",
   mfj: "$3,000",
@@ -150,6 +192,7 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
 
     const isInRenterLine = code === "IN" && (lineKey === "Sch 2 1" || lineKey === "Sch C 1");
     const isNjWagesLine = code === "NJ" && lineKey === "15" && /\bwages\b/i.test(row.label);
+    const isPaRentalLine = code === "PA" && (lineKey === "6" || lineKey === "6-E");
     const ncScheduleSRefs = [...printedFinals].filter(([key]) => /^S\d|^S-OTHER$|^PTET-EXCL$/.test(key)).map(([, id]) => id);
     if (code === "NC" && lineKey === "9" && ncScheduleSRefs.length > 0) {
       from = ncScheduleSRefs;
@@ -170,6 +213,8 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
       ];
     } else if (isNjWagesLine) {
       from = njLine15Facts(t, input, row);
+    } else if (isPaRentalLine) {
+      from = paRentalLineFacts(t, input, lineKey);
     } else {
       const ref = genericStateRef(row, summaryFinals);
       if (ref) from = [ref];
@@ -184,7 +229,9 @@ export function buildPrintedStateLines(input: TaxReturnInput, s: StateRet, summa
       ? `${form} ${lineKey}; Ind. Code § 6-3-2-6`
       : isNjWagesLine
         ? `${form} line ${lineKey}; N.J.S.A. 54A:5-1(a)`
-        : `${form} line ${lineKey}`;
+        : isPaRentalLine
+          ? `${form} line ${lineKey}; 72 P.S. § 7303(a)(4)`
+          : `${form} line ${lineKey}`;
     const stepId = t.step("line", `${code}.line.${lineKey}`, citation, row.label, from, row.amountCents);
     printedFinals.set(lineKey, stepId);
     out.push(t.build());

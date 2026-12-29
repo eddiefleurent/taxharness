@@ -38,7 +38,7 @@ export function individualBreakSteps(federal: TaxCalculationResult["federal"], a
         "Report the gross IRA distribution on Form 1040, line 4a, the reduced taxable amount on line 4b, and check box 2 on line 4c (QCD) for 2025+ returns.",
     });
   }
-  if (amounts.studentLoanInterestDeductionCents > 0) {
+  if (amounts.studentLoanInterestDeductionCents > 0 && !attached.has("f1040s1")) {
     steps.push({
       code: "SCHEDULE_1_LINE_21",
       message: "Complete the Student Loan Interest Deduction Worksheet and report the deduction on Schedule 1, line 21.",
@@ -107,6 +107,21 @@ export function individualBreakSteps(federal: TaxCalculationResult["federal"], a
       message:
         "Complete and attach Form 8396 for the mortgage interest credit on Schedule 3, line 6g, and retain carryforward records for up to 3 years.",
     });
+  }
+  if ((federal.obbbDeductions?.autoLoanInterestDeductionCents ?? 0) > 0 && attached.has("f1040s1a")) {
+    steps.push(
+      federal.taxYear >= 2026
+        ? {
+            code: "SCHEDULE_1A_VEHICLE_VIN_2026",
+            message:
+              "Schedule 1-A, lines 28a–28b: enter each qualifying vehicle's VIN and answer the original-use and final-assembly questions, splitting interest between lines 28a and 28b if there are two vehicles.",
+          }
+        : {
+            code: "SCHEDULE_1A_VEHICLE_VIN",
+            message:
+              "Schedule 1-A, line 22: enter the vehicle identification number for each qualifying vehicle loan, splitting the interest between lines 22a and 22b if there are two vehicles.",
+          },
+    );
   }
   return steps;
 }

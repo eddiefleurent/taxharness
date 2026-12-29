@@ -79,6 +79,7 @@ const QUEUE_RETURN = {
   form1099SAs: [{ id: "sa-1", payerName: "Zebulon Trust", owner: "primary", box1GrossDistributionCents: 90_000 }],
   adjustmentsToIncomeCents: 20_000,
   scheduleCNetProfitCents: 1_500_000,
+  obbbDeductions: { qualifiedAutoLoanInterestCents: 50_000 },
   unreadPages: [
     { document: 3, page: 7, reason: "unverified_read" },
     { document: 1, page: 2, reason: "timeout" },

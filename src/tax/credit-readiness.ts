@@ -146,3 +146,15 @@ export function missingDependentFactsMessage(dependents: readonly Partial<Federa
   });
   return missing.length > 0 ? `Complete the eligibility facts for ${missing.join("; ")}.` : "";
 }
+
+export function areForm1040DependentsPrefilled(dependents: readonly FederalDependent[]): boolean {
+  return (
+    dependents.length > 0 &&
+    dependents.length <= 4 &&
+    dependents.every((d) => {
+      const e = d.eicDetails;
+      const ssnDigits = (e?.ssn ?? "").replace(/[-\s]/g, "").trim();
+      return Boolean(e?.firstName?.trim() && e?.lastName?.trim() && /^\d{9}$/.test(ssnDigits) && e?.relationship?.trim());
+    })
+  );
+}

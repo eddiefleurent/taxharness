@@ -266,6 +266,7 @@ export async function generateAmendmentPacket(corrected: TaxReturnInput, raw: un
   });
   const readiness = packetReadiness(input, after, {
     attachedForms: built.attachedForms,
+    fieldCounts: built.fieldCounts,
     manualSteps: built.manualSteps,
     reasons: current.plan.reasons,
   });

@@ -115,7 +115,7 @@ export function scopeFences(
       reasons.push({
         code: "MFS_SPOUSE_ITEMIZING_CHECK",
         message:
-          "Married filing separately with the standard deduction requires confirming whether your spouse itemizes deductions (IRC § 63(c)(6)(A)). Confirm in Review & Fix before exporting.",
+          "Married filing separately with the standard deduction requires confirming whether your spouse itemizes deductions (IRC § 63(c)(6)(A)). Set spouseItemizes (true or false) before exporting.",
       });
     }
   }
@@ -166,7 +166,7 @@ export function scopeFences(
     reasons.push({
       code: "FORM_6251_PRIVATE_ACTIVITY_BOND_REVIEW",
       message:
-        "Specified private activity bond interest (Form 1099-INT box 9 and Form 1099-DIV box 13) is included as an AMT preference on Form 6251, line 2g. Confirm AMT inclusion or enter any IRC § 57(a)(5)(C) exclusion in Review & Fix before exporting.",
+        "Specified private activity bond interest (Form 1099-INT box 9 and Form 1099-DIV box 13) is included as an AMT preference on Form 6251, line 2g. Set privateActivityBondAmtConfirmed: true or enter any IRC § 57(a)(5)(C) exclusion before exporting.",
     });
   }
   const form2555Magi = resolveForm2555MagiContext(input, makeLineMath(federal.roundingMode), federal.form2555);

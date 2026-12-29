@@ -69,6 +69,11 @@ function lookupFieldSchemas(fields: readonly string[]): Record<string, unknown> 
     $schema: SCHEMA_URI,
     units: "All *Cents fields are integer cents ($1 = 100); *Micros fields are micro-dollars ($1 = 1000000).",
     fieldSchemas,
+    ...(listAll
+      ? {
+          hint: 'fields: ["*"] lists all available field names in availableFields with empty fieldSchemas. Call taxharness_template with specific names (e.g. fields: ["w2s", "form1099Rs"]) to inspect their schemas.',
+        }
+      : {}),
     ...(unknownFieldCount > 0 ? { unknownFieldCount } : {}),
     ...(listAll || unknownFieldCount > 0 ? { availableFields: Object.keys(props).sort() } : {}),
   };

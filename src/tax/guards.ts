@@ -99,7 +99,7 @@ function socialSecurityWarnings(input: TaxReturnInput, includedW2s: W2[]): Engin
     const index = input.w2s.findIndex((w) => w.ownerUncertain && w.owner === owner.owner);
     warnings.push({
       code: "EXCESS_SOCIAL_SECURITY_UNCONFIRMED",
-      message: `${owner.owner} W-2 ownership is unconfirmed. The excess Social Security credit of ${formatUsd(owner.suppressedCents)} is not claimed. Confirm each W-2 owner in Review & Fix.`,
+      message: `${owner.owner} W-2 ownership is unconfirmed. The excess Social Security credit of ${formatUsd(owner.suppressedCents)} is not claimed. Confirm w2s[i].owner and set w2s[i].ownerUncertain to false.`,
       target: index >= 0 ? { group: "w2s", index } : { section: "review-group-w2s" },
     });
   }
@@ -107,7 +107,7 @@ function socialSecurityWarnings(input: TaxReturnInput, includedW2s: W2[]): Engin
     if (!w2.ownerUncertain) return;
     warnings.push({
       code: "W2_OWNER_UNCONFIRMED",
-      message: `W-2 record ${index + 1} has unconfirmed ownership (${w2.owner}). Confirm the owner in Review & Fix before claiming excess Social Security credit.`,
+      message: `W-2 record ${index + 1} has unconfirmed ownership (${w2.owner}). Confirm w2s[${index}].owner and set w2s[${index}].ownerUncertain to false before claiming excess Social Security credit.`,
       target: { group: "w2s", index },
     });
   });
@@ -139,7 +139,7 @@ function form1099StateWithholdingWarnings(input: TaxReturnInput): EngineWarning[
       if ((row.stateWithheldCents ?? 0) > 0 && !isW2Jurisdiction(row.state)) {
         warnings.push({
           code: "FORM_1099_STATE_MISSING",
-          message: `${label} record ${index + 1} has state withholding (${formatUsd(row.stateWithheldCents ?? 0)}) without a 2-letter state code. Enter the state in Review & Fix so the withholding is credited.`,
+          message: `${label} record ${index + 1} has state withholding (${formatUsd(row.stateWithheldCents ?? 0)}) without a 2-letter state code. Set ${group}[${index}].state to a 2-letter state code so the withholding is credited.`,
           target: { group, index, field: "state" },
         });
       }
