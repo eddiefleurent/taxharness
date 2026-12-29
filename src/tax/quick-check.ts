@@ -294,3 +294,5 @@ export function analyzeReturnGaps(
   const opportunities = buildOpportunities(input, result, params, itemizedGap);
   return { inferred, clues, missingDocRadar, itemizedGap, opportunities };
 }
+
+export { discoverEligibleTaxBreaks, type EligibleTaxBreak } from "./tax-break-discovery.js";

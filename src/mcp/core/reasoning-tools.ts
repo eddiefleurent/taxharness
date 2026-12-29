@@ -3,6 +3,7 @@ import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import { buildReturnProvenance, calculateReturn, type LineProvenance, type ReturnProvenance } from "../../tax/engine.js";
 import {
   analyzeReturnGaps,
+  discoverEligibleTaxBreaks,
   type Inventory,
   InventorySchema,
   MAX_PRIOR_1040_TEXT_CHARS,
@@ -341,6 +342,7 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
     })),
     itemizedGap: analysis.itemizedGap,
     opportunities: analysis.opportunities.map(({ targetAnchor: _anchor, ...opportunity }) => opportunity),
+    eligibleTaxBreaks: discoverEligibleTaxBreaks(data, result),
     inferred: analysis.inferred,
   });
 }

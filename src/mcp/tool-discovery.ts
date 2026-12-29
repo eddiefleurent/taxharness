@@ -257,8 +257,10 @@ function hostOutcome(result: unknown): HostOutcome {
   return { ok: true, data: result.structuredContent ?? firstText(result) };
 }
 
-function isSandboxCallableTool(tool: McpToolDefinition): boolean {
-  return tool.annotations?.readOnlyHint === true && tool.annotations?.openWorldHint !== true;
+function isSandboxCallableTool(tool: McpToolDefinition, args: Record<string, unknown>): boolean {
+  if (tool.annotations?.openWorldHint === true) return false;
+  if (tool.annotations?.readOnlyHint === true) return true;
+  return tool.name === "taxharness_check_gaps" && args.workspace === undefined;
 }
 
 function hasFileWriteArgs(args: Record<string, unknown>): boolean {
@@ -291,14 +293,14 @@ export function createDiscoveryDispatcher(
       if (!tool) {
         return hostOutcome(fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names."));
       }
-      if (!isSandboxCallableTool(tool)) {
+      if (!isPlainRecord(args)) return hostOutcome(fail("arguments must be an object."));
+      if (!isSandboxCallableTool(tool, args)) {
         return hostOutcome(
           fail(
             `${target} is not allowed in taxharness_code_execute (read-only local tools only). Call mutating or network tools directly via taxharness_tool_call.`,
           ),
         );
       }
-      if (!isPlainRecord(args)) return hostOutcome(fail("arguments must be an object."));
       if (hasFileWriteArgs(args)) {
         return hostOutcome(
           fail(
