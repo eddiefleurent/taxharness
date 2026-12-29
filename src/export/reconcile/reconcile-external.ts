@@ -166,6 +166,7 @@ function impliedDeductionCause(
   taxableDiff: ExternalReconcileDiff,
   toleranceCents: number,
 ): string | null {
+  if (taxableDiff.taxHarnessCents <= 0 || taxableDiff.externalCents <= 0) return null;
   const thImplied = sumSafeCents([agiDiff.taxHarnessCents, -taxableDiff.taxHarnessCents]);
   const extImplied = sumSafeCents([agiDiff.externalCents, -taxableDiff.externalCents]);
   const gapCents = sumSafeCents([extImplied, -thImplied]);

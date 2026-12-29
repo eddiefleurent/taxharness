@@ -224,6 +224,28 @@ describe("IRS mailing address derives year-end state from partYearStates", () =>
     });
     if (!nonresRes || nonresRes.isError) throw new Error("expected plan result");
     expect(PlanSchema.parse(parseJson(nonresRes)).paperPacket.irsMailingAddress.state).toBe("none");
+
+    const fullYearWinsRes = dispatchFilingToolCall("taxharness_filing_plan", {
+      input: {
+        ...W2_BASE,
+        state: "none",
+        partYearStates: [
+          { state: "CA", residency: "full_year", apportionmentRatio: 1, stateSourceIncomeCents: 8_500_000 },
+          {
+            state: "NY",
+            residency: "part_year",
+            apportionmentRatio: 0.2,
+            startDate: "2025-01-01",
+            endDate: "2025-03-31",
+            stateSourceIncomeCents: 1_500_000,
+          },
+        ],
+      },
+    });
+    if (!fullYearWinsRes || fullYearWinsRes.isError) throw new Error("expected plan result");
+    const fullYearAddr = PlanSchema.parse(parseJson(fullYearWinsRes)).paperPacket.irsMailingAddress;
+    expect(fullYearAddr.state).toBe("CA");
+    expect(fullYearAddr.mailWithoutPaymentEnclosed).toContain("Ogden, UT");
   });
 
   testWithOfficialForms("propagates derived partYearStates residence state into filing packet mailingAddress", async () => {
@@ -343,6 +365,29 @@ describe("filing plan totals and reconcile_external implied deduction causes", (
         expect(hasDeductionCause).toBe(Math.abs(gap) > tol);
       },
     });
+  });
+
+  it("skips implied deduction cause when taxable income is zero on both sides despite an AGI gap", () => {
+    const lowIncomeInput = {
+      taxYear: 2025 as const,
+      filingStatus: "single" as const,
+      state: "none" as const,
+      w2s: [{ id: "w1", owner: "primary" as const, employer: "Acme", box1WagesCents: 500_000, box2FedWithheldCents: 0 }],
+      form2210: { priorYearTaxCents: 0, letIrsCalculatePenalty: true },
+    };
+    const calc = calculateReturn(lowIncomeInput).federal;
+    expect(calc.taxableIncomeCents).toBe(0);
+    const res = dispatchFilingToolCall("taxharness_reconcile_external", {
+      input: lowIncomeInput,
+      toleranceCents: 0,
+      external: {
+        federal: { agiCents: sumSafeCents([calc.agiCents, 100_000]), taxableIncomeCents: 0, totalTaxCents: 0, refundOrOwedCents: 0 },
+      },
+    });
+    if (!res || res.isError) throw new Error("expected reconcile result");
+    const out = ReconcileSchema.parse(parseJson(res));
+    expect(out.matched).toBe(false);
+    expect(out.likelyCauses.some((cause) => cause.includes("Implied total deductions"))).toBe(false);
   });
 });
 
