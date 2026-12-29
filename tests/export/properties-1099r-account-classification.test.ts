@@ -9,25 +9,174 @@ import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/co
 import { calculateReturn } from "../../src/tax/engine.js";
 import { runProperty } from "../helpers/property-harness.js";
 
-type OracleAccountBucket = "roth_ira" | "simple_ira" | "traditional_ira" | "non_ira_plan";
+type AccountType = "roth_ira" | "simple_ira" | "traditional_ira" | "non_ira_plan";
 
-function oracleBox7Tokens(raw: string): string[] {
-  const cleaned = raw.trim().toUpperCase();
-  const compact = cleaned.replace(/[\s,/-]+/g, "");
-  if (compact.length >= 1 && compact.length <= 2 && /^[A-Z0-9]+$/.test(compact)) return [...compact];
-  const labeled = /^([A-Z0-9](?:(?:\s*[,/-]\s*|\s+)?[A-Z0-9])?)\s*(?:\(|[-–—:]\s+)/.exec(cleaned);
-  if (!labeled?.[1]) return [];
-  const prefix = labeled[1].replace(/[\s,/-]+/g, "");
-  return prefix.length >= 1 && prefix.length <= 2 && /^[A-Z0-9]+$/.test(prefix) ? [...prefix] : [];
+interface ClassificationScenario {
+  code: string;
+  iraSepSimple: boolean;
+  isRothConversion: boolean;
+  accountType: AccountType;
+  isIra: boolean;
+  isRoth: boolean;
+  isSimple: boolean;
 }
 
-function oracleBucket(code: string, iraSepSimple: boolean, isRothConversion: boolean): OracleAccountBucket {
-  const tokens = oracleBox7Tokens(code);
-  if (tokens.includes("J") || tokens.includes("Q") || tokens.includes("T")) return "roth_ira";
-  if (tokens.includes("S")) return "simple_ira";
-  if (iraSepSimple || isRothConversion) return "traditional_ira";
-  return "non_ira_plan";
-}
+const SCENARIOS: readonly ClassificationScenario[] = [
+  { code: "J", iraSepSimple: false, isRothConversion: false, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "Q", iraSepSimple: false, isRothConversion: false, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "T", iraSepSimple: false, isRothConversion: false, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "1J", iraSepSimple: false, isRothConversion: false, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "4J", iraSepSimple: false, isRothConversion: false, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "8J", iraSepSimple: false, isRothConversion: false, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "PJ", iraSepSimple: false, isRothConversion: false, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "1 - J", iraSepSimple: false, isRothConversion: false, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "4 - J", iraSepSimple: false, isRothConversion: false, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "1-J", iraSepSimple: false, isRothConversion: false, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  {
+    code: "J - Early Roth",
+    iraSepSimple: false,
+    isRothConversion: false,
+    accountType: "roth_ira",
+    isIra: true,
+    isRoth: true,
+    isSimple: false,
+  },
+  {
+    code: "1J (Early Roth)",
+    iraSepSimple: false,
+    isRothConversion: false,
+    accountType: "roth_ira",
+    isIra: true,
+    isRoth: true,
+    isSimple: false,
+  },
+  {
+    code: "Q: Qualified Roth",
+    iraSepSimple: false,
+    isRothConversion: false,
+    accountType: "roth_ira",
+    isIra: true,
+    isRoth: true,
+    isSimple: false,
+  },
+  { code: "J", iraSepSimple: true, isRothConversion: false, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "1J", iraSepSimple: false, isRothConversion: true, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "Q", iraSepSimple: true, isRothConversion: true, accountType: "roth_ira", isIra: true, isRoth: true, isSimple: false },
+  { code: "S", iraSepSimple: false, isRothConversion: false, accountType: "simple_ira", isIra: true, isRoth: false, isSimple: true },
+  { code: "1S", iraSepSimple: false, isRothConversion: false, accountType: "simple_ira", isIra: true, isRoth: false, isSimple: true },
+  { code: "2S", iraSepSimple: false, isRothConversion: false, accountType: "simple_ira", isIra: true, isRoth: false, isSimple: true },
+  { code: "1/S", iraSepSimple: false, isRothConversion: false, accountType: "simple_ira", isIra: true, isRoth: false, isSimple: true },
+  { code: "1 - S", iraSepSimple: false, isRothConversion: false, accountType: "simple_ira", isIra: true, isRoth: false, isSimple: true },
+  { code: "2 - S", iraSepSimple: false, isRothConversion: false, accountType: "simple_ira", isIra: true, isRoth: false, isSimple: true },
+  { code: "1-S", iraSepSimple: false, isRothConversion: false, accountType: "simple_ira", isIra: true, isRoth: false, isSimple: true },
+  {
+    code: "1S (SIMPLE IRA)",
+    iraSepSimple: false,
+    isRothConversion: false,
+    accountType: "simple_ira",
+    isIra: true,
+    isRoth: false,
+    isSimple: true,
+  },
+  {
+    code: "2S - SIMPLE exception",
+    iraSepSimple: false,
+    isRothConversion: false,
+    accountType: "simple_ira",
+    isIra: true,
+    isRoth: false,
+    isSimple: true,
+  },
+  { code: "S", iraSepSimple: true, isRothConversion: false, accountType: "simple_ira", isIra: true, isRoth: false, isSimple: true },
+  { code: "1S", iraSepSimple: false, isRothConversion: true, accountType: "simple_ira", isIra: true, isRoth: false, isSimple: true },
+  { code: "2S", iraSepSimple: true, isRothConversion: true, accountType: "simple_ira", isIra: true, isRoth: false, isSimple: true },
+  { code: "B", iraSepSimple: false, isRothConversion: false, accountType: "non_ira_plan", isIra: false, isRoth: false, isSimple: false },
+  { code: "1B", iraSepSimple: false, isRothConversion: false, accountType: "non_ira_plan", isIra: false, isRoth: false, isSimple: false },
+  { code: "4B", iraSepSimple: false, isRothConversion: false, accountType: "non_ira_plan", isIra: false, isRoth: false, isSimple: false },
+  {
+    code: "1 - B",
+    iraSepSimple: false,
+    isRothConversion: false,
+    accountType: "non_ira_plan",
+    isIra: false,
+    isRoth: false,
+    isSimple: false,
+  },
+  {
+    code: "4 - B",
+    iraSepSimple: false,
+    isRothConversion: false,
+    accountType: "non_ira_plan",
+    isIra: false,
+    isRoth: false,
+    isSimple: false,
+  },
+  {
+    code: "B - Designated Roth",
+    iraSepSimple: false,
+    isRothConversion: false,
+    accountType: "non_ira_plan",
+    isIra: false,
+    isRoth: false,
+    isSimple: false,
+  },
+  {
+    code: "1B (Designated Roth 401k)",
+    iraSepSimple: false,
+    isRothConversion: false,
+    accountType: "non_ira_plan",
+    isIra: false,
+    isRoth: false,
+    isSimple: false,
+  },
+  { code: "B", iraSepSimple: true, isRothConversion: false, accountType: "traditional_ira", isIra: true, isRoth: false, isSimple: false },
+  { code: "1B", iraSepSimple: false, isRothConversion: true, accountType: "traditional_ira", isIra: true, isRoth: false, isSimple: false },
+  { code: "4B", iraSepSimple: true, isRothConversion: true, accountType: "traditional_ira", isIra: true, isRoth: false, isSimple: false },
+  { code: "1", iraSepSimple: false, isRothConversion: false, accountType: "non_ira_plan", isIra: false, isRoth: false, isSimple: false },
+  { code: "2", iraSepSimple: false, isRothConversion: false, accountType: "non_ira_plan", isIra: false, isRoth: false, isSimple: false },
+  { code: "7", iraSepSimple: false, isRothConversion: false, accountType: "non_ira_plan", isIra: false, isRoth: false, isSimple: false },
+  {
+    code: "1 - 2",
+    iraSepSimple: false,
+    isRothConversion: false,
+    accountType: "non_ira_plan",
+    isIra: false,
+    isRoth: false,
+    isSimple: false,
+  },
+  {
+    code: "7 - Normal distribution",
+    iraSepSimple: false,
+    isRothConversion: false,
+    accountType: "non_ira_plan",
+    isIra: false,
+    isRoth: false,
+    isSimple: false,
+  },
+  { code: "1", iraSepSimple: true, isRothConversion: false, accountType: "traditional_ira", isIra: true, isRoth: false, isSimple: false },
+  { code: "2", iraSepSimple: true, isRothConversion: false, accountType: "traditional_ira", isIra: true, isRoth: false, isSimple: false },
+  { code: "7", iraSepSimple: true, isRothConversion: false, accountType: "traditional_ira", isIra: true, isRoth: false, isSimple: false },
+  {
+    code: "1 - 2",
+    iraSepSimple: true,
+    isRothConversion: false,
+    accountType: "traditional_ira",
+    isIra: true,
+    isRoth: false,
+    isSimple: false,
+  },
+  {
+    code: "7 - Normal distribution",
+    iraSepSimple: true,
+    isRothConversion: false,
+    accountType: "traditional_ira",
+    isIra: true,
+    isRoth: false,
+    isSimple: false,
+  },
+  { code: "1", iraSepSimple: false, isRothConversion: true, accountType: "traditional_ira", isIra: true, isRoth: false, isSimple: false },
+  { code: "2", iraSepSimple: true, isRothConversion: true, accountType: "traditional_ira", isIra: true, isRoth: false, isSimple: false },
+];
 
 function fieldCents(text: Record<string, string>, field: string): number {
   const raw = text[field];
@@ -51,25 +200,6 @@ function txfCodeTotals(txf: string): Map<number, number> {
   return totals;
 }
 
-const ROTH_CODES = [
-  "J",
-  "Q",
-  "T",
-  "1J",
-  "4J",
-  "8J",
-  "PJ",
-  "1 - J",
-  "4 - J",
-  "1-J",
-  "J - Early Roth",
-  "1J (Early Roth)",
-  "Q: Qualified Roth",
-] as const;
-const SIMPLE_CODES = ["S", "1S", "2S", "1/S", "1 - S", "2 - S", "1-S", "1S (SIMPLE IRA)", "2S - SIMPLE exception"] as const;
-const DESIGNATED_ROTH_CODES = ["B", "1B", "4B", "1 - B", "4 - B", "B - Designated Roth", "1B (Designated Roth 401k)"] as const;
-const TRADITIONAL_CODES = ["1", "2", "7", "1 - 2", "7 - Normal distribution"] as const;
-
 function baseReturn(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInputDraft {
   return {
     taxYear: 2025,
@@ -82,21 +212,13 @@ function baseReturn(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInpu
 }
 
 describe("1099-R unified account classification across federal 1040, 8915-F, NY IT-112-R, TXF, and engine", () => {
-  it("routes single-code, multi-code, and labeled Box 7 forms identically to the independent IRS oracle across all exports", () => {
-    const scenarios = [
-      ...ROTH_CODES.map((code) => ({ code, iraSepSimple: false, isRothConversion: false })),
-      ...SIMPLE_CODES.map((code) => ({ code, iraSepSimple: false, isRothConversion: false })),
-      ...DESIGNATED_ROTH_CODES.map((code) => ({ code, iraSepSimple: false, isRothConversion: false })),
-      ...TRADITIONAL_CODES.map((code) => ({ code, iraSepSimple: true, isRothConversion: false })),
-      ...TRADITIONAL_CODES.map((code) => ({ code, iraSepSimple: false, isRothConversion: false })),
-    ] as const;
-
+  it("routes single-code, multi-code, and labeled Box 7 forms per explicit ground-truth scenarios across all exports", () => {
     runProperty({
       name: "1099-R bucket routing across 1040 (2025/2026), 8915-F, NY IT-112-R, and TXF",
       runs: 80,
       baseSeed: 0x1099_7001,
       generate: (rng) => ({
-        scenario: rng.pick(scenarios),
+        scenario: rng.pick(SCENARIOS),
         taxYear: rng.pick([2025, 2026] as const),
         grossDollars: rng.int(3_000, 18_000),
         taxableRatio: rng.pick([1, 0.5] as const),
@@ -108,8 +230,7 @@ describe("1099-R unified account classification across federal 1040, 8915-F, NY 
         const taxableCents = Math.round(grossDollars * taxableRatio) * 100;
         const fedWithheldCents = fedWithheldDollars * 100;
         const stateWithheldCents = stateWithheldDollars * 100;
-        const expected = oracleBucket(scenario.code, scenario.iraSepSimple, scenario.isRothConversion);
-        const isIra = expected !== "non_ira_plan";
+        const isIra = scenario.isIra;
 
         const input = TaxReturnInputSchema.parse(
           baseReturn({
@@ -161,8 +282,11 @@ describe("1099-R unified account classification across federal 1040, 8915-F, NY 
         const txf = exportTxf(input, result);
         reconcileTxfExport(input, result, txf);
         const totals = txfCodeTotals(txf);
-        const [grossCode, taxableCode, fedCode, stateCode] =
-          expected === "simple_ira" ? [623, 624, 625, 626] : expected === "non_ira_plan" ? [475, 476, 529, 530] : [477, 478, 532, 533];
+        const [grossCode, taxableCode, fedCode, stateCode] = scenario.isSimple
+          ? [623, 624, 625, 626]
+          : scenario.isIra
+            ? [477, 478, 532, 533]
+            : [475, 476, 529, 530];
         expect(totals.get(grossCode)).toBe(grossCents);
         expect(totals.get(taxableCode)).toBe(taxableCents);
         expect(totals.get(fedCode)).toBe(-fedWithheldCents);
@@ -172,7 +296,7 @@ describe("1099-R unified account classification across federal 1040, 8915-F, NY 
   });
 
   it("routes Form 8915-F Part I Lines 2-4, Part II/III, Roth warning, and disasterDeferredIraIncomeCents accurately", () => {
-    const cases: ReadonlyArray<{ code: string; bucket: OracleAccountBucket }> = [
+    const cases: ReadonlyArray<{ code: string; bucket: AccountType }> = [
       { code: "J", bucket: "roth_ira" },
       { code: "Q", bucket: "roth_ira" },
       { code: "T", bucket: "roth_ira" },
@@ -284,16 +408,15 @@ describe("1099-R unified account classification across federal 1040, 8915-F, NY 
   });
 
   it("fails all three runtime reconcilers when Roth, SIMPLE, or designated Roth distributions are mutated into the wrong bucket", () => {
-    const mutationCases = [
-      { code: "J", label: "roth" },
-      { code: "1J", label: "roth-multi" },
-      { code: "1S", label: "simple-multi" },
-      { code: "B", label: "designated-roth" },
-      { code: "1B", label: "designated-roth-multi" },
-    ] as const;
+    const mutationCases: ReadonlyArray<{ code: string; label: string; bucket: AccountType }> = [
+      { code: "J", label: "roth", bucket: "roth_ira" },
+      { code: "1J", label: "roth-multi", bucket: "roth_ira" },
+      { code: "1S", label: "simple-multi", bucket: "simple_ira" },
+      { code: "B", label: "designated-roth", bucket: "non_ira_plan" },
+      { code: "1B", label: "designated-roth-multi", bucket: "non_ira_plan" },
+    ];
 
-    for (const { code } of mutationCases) {
-      const bucket = oracleBucket(code, false, false);
+    for (const { code, bucket } of mutationCases) {
       const input = TaxReturnInputSchema.parse(
         baseReturn({
           form1099Rs: [
