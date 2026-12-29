@@ -61,7 +61,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_receipts",
-    title: "Calculation receipts",
+    title: "Receipts",
     description: "Receipts; citations/steps",
     inputSchema: RECEIPTS_INPUT_SCHEMA,
     outputSchema: {
@@ -153,7 +153,14 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
       return toolResult({ error: "Invalid params: lines must be an array of line or receipt identifiers." }, true);
     }
     const wanted = new Set(linesArg.map((entry) => entry.trim().toLowerCase()));
-    const receipts = bundle.receipts.filter((receipt) => wanted.has(receipt.line.toLowerCase()) || wanted.has(receipt.id.toLowerCase()));
+    const receipts = bundle.receipts.filter(({ line, id }) => {
+      const label = line.toLowerCase();
+      const key = id.toLowerCase();
+      if (wanted.has(label) || wanted.has(key)) return true;
+      if (!label.includes("/")) return false;
+      const prefix = key.slice(0, key.lastIndexOf(".") + 1);
+      return label.split("/").some((part) => wanted.has(part.trim()) || wanted.has(prefix + part.trim()));
+    });
     return toolResult({ ...bundle, receipts });
   }
   const f = result.federal;

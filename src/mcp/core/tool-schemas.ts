@@ -45,7 +45,7 @@ export const COMPACT_TAX_INPUT_OBJECT_SCHEMA = {
 
 export const RECEIPTS_INPUT_SCHEMA = {
   type: "object",
-  properties: { input: COMPACT_TAX_INPUT_PROPERTY, intent: INTENT_SCHEMA_PROPERTY, lines: { type: "array", description: "Line ids" } },
+  properties: { input: COMPACT_TAX_INPUT_PROPERTY, intent: INTENT_SCHEMA_PROPERTY, lines: { type: "array", items: { type: "string" } } },
   required: ["input"],
   additionalProperties: false,
 };

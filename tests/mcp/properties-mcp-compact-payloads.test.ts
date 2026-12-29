@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { dispatchToolCall } from "../../src/mcp/core/tools.js";
+import { dispatchToolCall, MCP_TOOLS } from "../../src/mcp/core/tools.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 
 function responseText(result: ReturnType<typeof dispatchToolCall>): string {
@@ -110,6 +110,46 @@ describe("MCP compact payloads and line-filtered receipts", () => {
         }
       }),
       { numRuns: 8 },
+    );
+  });
+
+  it("advertises string line selectors and exact reconciliation", () => {
+    expect(MCP_TOOLS.find((tool) => tool.name === "taxharness_receipts")?.inputSchema).toMatchObject({
+      properties: { lines: { type: "array", items: { type: "string" } } },
+    });
+    expect(MCP_TOOLS.find((tool) => tool.name === "taxharness_reconcile_external")?.description).toContain("0 for exact");
+    expect(dispatchToolCall("taxharness_receipts", { input: realisticInput(0), lines: [11, 15] }).isError).toBe(true);
+  });
+
+  it.each(["34", "37", "34 / 37", "f1040.34", "f1040.37", "f1040.34_or_37"])("returns the zero balance for %s", (line) => {
+    const input = { taxYear: 2025, filingStatus: "single", state: "none" };
+    const result = dispatchToolCall("taxharness_receipts", { input, lines: [line] });
+    expect(result.structuredContent).toMatchObject({ receipts: [{ id: "f1040.34_or_37", line: "34 / 37", amountCents: 0 }] });
+  });
+
+  it.each([
+    ["NC", "CA"],
+    ["CA", "NC"],
+  ])("keeps provisional rules and filing order for %s and %s", (first, second) => {
+    const input = {
+      taxYear: 2026,
+      filingStatus: "single",
+      partYearStates: [first, second].map((state) => ({
+        state,
+        residency: "part_year",
+        residentDays: 180,
+        stateSourceIncomeCents: 100_000,
+      })),
+    };
+    const full = dispatchToolCall("taxharness_filing_plan", { input }).structuredContent;
+    const result = dispatchToolCall("taxharness_filing_plan", { input, compact: true });
+    expect(Buffer.byteLength(responseText(result))).toBeLessThanOrEqual(6_144);
+    expect(full?.exportReadiness2026).toMatchObject({
+      provisionalStateParams: expect.arrayContaining([expect.objectContaining({ state: "CA" })]),
+    });
+    expect(result.structuredContent?.exportReadiness2026).toEqual(full?.exportReadiness2026);
+    expect(result.structuredContent?.sections).toContainEqual(
+      expect.objectContaining({ id: "states", notes: [expect.stringContaining("before your resident")] }),
     );
   });
 

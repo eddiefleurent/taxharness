@@ -98,12 +98,12 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_filing_plan",
     title: "Filing plan",
-    description: "Readiness/options/sections/totals/paper",
+    description: "Readiness/options/totals",
     inputSchema: {
       type: "object",
       properties: {
         input: COMPACT_TAX_INPUT_PROPERTY,
-        irsFreeFileAgiLimitCents: { type: "integer", minimum: 0, description: "Default 5100000" },
+        irsFreeFileAgiLimitCents: { type: "integer", minimum: 0, default: 5100000 },
         compact: { type: "boolean" },
         intent: INTENT_SCHEMA_PROPERTY,
       },
@@ -143,8 +143,8 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_reconcile_external",
-    title: "Reconcile provider totals",
-    description: "Totals (tolerance default 100)",
+    title: "Reconcile",
+    description: "Tolerance default 100¢, 0 for exact",
     inputSchema: {
       type: "object",
       properties: {
@@ -230,7 +230,10 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
         })),
         officialChannels: payload.officialChannels.map(({ id, name, status }) => ({ id, name, status })),
         statePortals: payload.statePortals,
-        sections: payload.sections.map(({ id, title, present }) => ({ id, title, present })),
+        exportReadiness2026: payload.exportReadiness2026,
+        sections: payload.sections
+          .filter((section) => section.present)
+          .map(({ id, title, present, notes }) => ({ id, title, present, ...(id === "states" && notes.length ? { notes } : {}) })),
         expectedTotals: payload.expectedTotals,
         paperPacket: { supported: payload.paperPacket.supported, requiredAttachments: payload.paperPacket.requiredAttachments },
         compact: true,
