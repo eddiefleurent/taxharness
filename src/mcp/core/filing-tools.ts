@@ -56,7 +56,7 @@ const ExternalReturnTotalsSchema = z.object({
 
 const EXTERNAL_INPUT_SCHEMA = {
   type: "object",
-  description: "Provider cents; refundOrOwedCents +refund/-owed",
+  description: "Cents: +refund/-owed",
   properties: {
     federal: {
       type: "object",
@@ -103,7 +103,7 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
       type: "object",
       properties: {
         input: COMPACT_TAX_INPUT_PROPERTY,
-        irsFreeFileAgiLimitCents: { type: "integer", minimum: 0, default: 5100000 },
+        irsFreeFileAgiLimitCents: { type: "integer", minimum: 0, description: "Default 5100000" },
         compact: { type: "boolean" },
         intent: INTENT_SCHEMA_PROPERTY,
       },
