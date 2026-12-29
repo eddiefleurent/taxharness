@@ -2,9 +2,9 @@ import { spawn } from "node:child_process";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
+import { discoverEligibleTaxBreaks, type EligibleTaxBreak } from "../../src/mcp/core/tax-break-discovery.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { discoverEligibleTaxBreaks, type EligibleTaxBreak } from "../../src/tax/tax-break-discovery.js";
 import { MCP_LOCAL_SERVER } from "../helpers/mcp-server.js";
 
 const dollars = (amount: number): number => amount * 100;

@@ -7,9 +7,9 @@ import {
   resolvedObbbOvertimeCents,
   steppedPhaseoutCents,
   type TaperRounding,
-} from "./core/index.js";
-import type { TaxReturnInput } from "./core/schemas.js";
-import type { TaxCalculationResult } from "./results.js";
+} from "../../tax/core/index.js";
+import type { TaxReturnInput } from "../../tax/core/schemas.js";
+import type { TaxCalculationResult } from "../../tax/results.js";
 
 interface ObbbDiscoveryInput {
   input: TaxReturnInput;

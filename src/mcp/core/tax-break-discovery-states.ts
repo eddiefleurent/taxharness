@@ -1,5 +1,5 @@
-import { isPrimaryAtLeastAge, isSpouseAtLeastAge, mulRateHalfUp } from "./core/index.js";
-import type { FilingStatus, StateCode, StateResidency, TaxReturnInput, TaxYear } from "./core/schemas.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge, mulRateHalfUp } from "../../tax/core/index.js";
+import type { FilingStatus, StateCode, StateResidency, TaxReturnInput, TaxYear } from "../../tax/core/schemas.js";
 
 export interface EligibleTaxBreak {
   id: string;

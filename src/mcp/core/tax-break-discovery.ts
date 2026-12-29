@@ -16,9 +16,9 @@ import {
   sumSafeCents,
   taperRoundingFor,
   taxParamsFor,
-} from "./core/index.js";
-import type { FilingStatus, TaxReturnInput } from "./core/schemas.js";
-import type { TaxCalculationResult } from "./results.js";
+} from "../../tax/core/index.js";
+import type { FilingStatus, TaxReturnInput } from "../../tax/core/schemas.js";
+import type { TaxCalculationResult } from "../../tax/results.js";
 import { discoverObbbTaxBreaks } from "./tax-break-discovery-obbb.js";
 import { discoverStateTaxBreaks, type EligibleTaxBreak } from "./tax-break-discovery-states.js";
 

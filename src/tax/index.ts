@@ -325,7 +325,7 @@ export {
 } from "./provenance/line-provenance.js";
 export { extractQbiWagesAndUbia, resolveTradeW2AndUbia } from "./qbi-inputs.js";
 export { applyQsbsToLots, type QsbsLotResult, type QsbsSummaryResult } from "./qsbs.js";
-export { analyzeReturnGaps, discoverEligibleTaxBreaks, type EligibleTaxBreak, type PriorReturnDiffContext } from "./quick-check.js";
+export { analyzeReturnGaps, type PriorReturnDiffContext } from "./quick-check.js";
 export { buildCalculationReceipts, type CalculationReceipt } from "./receipts.js";
 export {
   evaluateRentalSafeHarbors,

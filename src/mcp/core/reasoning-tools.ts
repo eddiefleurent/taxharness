@@ -3,7 +3,6 @@ import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import { buildReturnProvenance, calculateReturn, type LineProvenance, type ReturnProvenance } from "../../tax/engine.js";
 import {
   analyzeReturnGaps,
-  discoverEligibleTaxBreaks,
   type Inventory,
   InventorySchema,
   MAX_PRIOR_1040_TEXT_CHARS,
@@ -40,6 +39,7 @@ import {
   sanitizeIssues,
 } from "./sanitize.js";
 import { auditPacket, SECOND_OPINION_TOOL } from "./second-opinion-tool.js";
+import { discoverEligibleTaxBreaks } from "./tax-break-discovery.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
 export const EXPLAIN_LINE_TOOL: McpToolDefinition = {
