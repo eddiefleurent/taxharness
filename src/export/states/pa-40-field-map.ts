@@ -117,7 +117,7 @@ export function mapPa40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   );
   mapped.checkboxes = { ...pa40Checkboxes(input), [F.rentsLossCheckbox]: rents < 0 };
   applyPa40Credits(mapped, input, s);
-  for (const item of stateScheduleAttachments(s)) mapped.warnings.push(`${item.code}: ${item.message}`);
+  for (const item of stateScheduleAttachments(s, input)) mapped.warnings.push(`${item.code}: ${item.message}`);
   if (line(s, "8") > 0) {
     mapped.warnings.push(
       "PA_OTHER_INCOME_MANUAL_LINE: Pennsylvania other taxable income is included in the Line 9 total on this PDF export but is not entered on a separate PA-40 income line (Lines 7-8 cover estate/trust and gambling income); enter it on the correct line before filing.",

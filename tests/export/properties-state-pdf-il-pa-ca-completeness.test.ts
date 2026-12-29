@@ -1,5 +1,5 @@
 import { PDFDocument } from "pdf-lib";
-import { describe, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
 import { fillStatePlanSpecs, planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
@@ -135,4 +135,22 @@ describe("2025 official state PDF readback and attachment lists", () => {
       expect(checked("540_form_2029 CB")).toBe(false);
     });
   }
+});
+
+describe("part-year PA filing plan", () => {
+  it.each([
+    ["profitable rental", { scheduleEProperties: [{ id: "r", name: "Synthetic Rental", rentsReceivedCents: 850_000 }] }, 1],
+    ["ordinary Schedule E income", { scheduleEOrdinaryIncomeCents: 150_000 }, 1],
+    ["no rental activity", {}, 0],
+  ] as const)("lists the expected PA Schedule E attachments for %s", (_, extra, count) => {
+    const input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      state: "PA",
+      filingStatus: "single",
+      partYearStates: [{ state: "PA", residency: "part_year", residentDays: 181, apportionmentRatio: 0.5 }],
+      ...extra,
+    });
+    const attachments = buildFilingPlan(input, calculateReturn(input)).paperPacket.requiredAttachments;
+    expect(attachments.filter((item) => item.includes("PA Schedule E"))).toHaveLength(count);
+  });
 });

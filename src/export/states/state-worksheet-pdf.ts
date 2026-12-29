@@ -92,7 +92,7 @@ function buildAttachmentChecklist(
   credits: readonly OtherStateTaxCreditItem[],
 ): string[] {
   const items: string[] = ["[ ] Copy of your completed federal Form 1040 and all applicable federal schedules."];
-  for (const item of stateScheduleAttachments(plan.stateReturn)) items.push(`[ ] ${item.message}`);
+  for (const item of stateScheduleAttachments(plan.stateReturn, input)) items.push(`[ ] ${item.message}`);
   const w2Count = input?.w2s?.length ?? 0;
   if (w2Count > 0) {
     items.push(

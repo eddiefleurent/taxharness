@@ -181,7 +181,7 @@ export function mapIl1040Fields(input: Draft, s: StateRes, r: Calc, residency?: 
     ],
   );
   mapped.checkboxes = il1040Checkboxes(input, residency);
-  for (const item of stateScheduleAttachments(s)) mapped.warnings.push(`${item.code}: ${item.message}`);
+  for (const item of stateScheduleAttachments(s, input)) mapped.warnings.push(`${item.code}: ${item.message}`);
   return mapped;
 }
 

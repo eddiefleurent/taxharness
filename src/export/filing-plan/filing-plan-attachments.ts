@@ -208,7 +208,7 @@ export function buildPaperPacketAttachments(
 
   for (const statePlan of planStatePdfExportMetadata(input, result)) {
     attachments.push(stateReturnAttachment(statePlan, input.taxYear, paperSupported));
-    attachments.push(...stateScheduleAttachments(statePlan.stateReturn).map((item) => item.message));
+    attachments.push(...stateScheduleAttachments(statePlan.stateReturn, input).map((item) => item.message));
     attachments.push(...stateWithholdingAttachments(input, reportedW2s, statePlan.code, includesSpouse));
   }
 
