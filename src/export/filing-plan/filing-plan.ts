@@ -15,6 +15,7 @@ import {
   IRS_DIRECT_PAY_URL,
   type IrsMailingAddress,
   irsMailingAddressFor,
+  residenceStateForMailing,
 } from "./filing-plan-data.js";
 import { buildFilingPlanSections, type FilingPlanSection } from "./filing-plan-sections.js";
 import { describeTxfCoverage as computeTxfCoverage } from "./filing-plan-txf.js";
@@ -30,6 +31,8 @@ export interface ExpectedFederalTotals {
   agiCents: number;
   deductionUsed: "standard" | "itemized";
   deductionCents: number;
+  obbbDeductionsCents?: number;
+  qbiDeductionCents?: number;
   taxableIncomeCents: number;
   totalTaxCents: number;
   totalWithheldCents: number;
@@ -289,7 +292,7 @@ export function buildFilingPlan(input: TaxReturnInputDraft, result: TaxCalculati
   const requiredAttachments = buildPaperPacketAttachments(parsedInput, result, reportedInput.w2s);
 
   const owesTax = form1040BalanceLines(f).owedCents > 0;
-  const primaryState: StateCode = input.state ?? "none";
+  const primaryState: StateCode = residenceStateForMailing(input.state, input.partYearStates);
   const statePortals = stateFilingPortalsFor(activeIncomeStates(input, result));
   const officialChannelsWithPortals: OfficialFilingChannel[] = OFFICIAL_FILING_CHANNELS.map((channel) =>
     channel.id === "state_revenue_portal" ? { ...channel, statePortals } : channel,
@@ -313,6 +316,8 @@ export function buildFilingPlan(input: TaxReturnInputDraft, result: TaxCalculati
         agiCents: f.agiCents,
         deductionUsed: f.deductionUsed,
         deductionCents: f.deductionCents,
+        ...(f.obbbDeductionsCents > 0 ? { obbbDeductionsCents: f.obbbDeductionsCents } : {}),
+        ...(f.qbiDeductionCents > 0 ? { qbiDeductionCents: f.qbiDeductionCents } : {}),
         taxableIncomeCents: f.taxableIncomeCents,
         totalTaxCents: f.totalTaxCents,
         totalWithheldCents: f.totalWithheldCents,

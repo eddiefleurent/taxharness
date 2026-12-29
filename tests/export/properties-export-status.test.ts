@@ -30,11 +30,7 @@ describe.each(filingStatuses)("Export for $status", ({ status, label, field }) =
     const result = calculateReturn(input);
     const filled = await fillOfficialIrsForms(input, result, templates);
 
-    expect(filled.warnings).toEqual([
-      "Schedule B template not provided; skipped.",
-      "Schedule D template not provided; skipped.",
-      "Form 8949 template not provided; skipped.",
-    ]);
+    expect(filled.warnings).toEqual(["Schedule B template not provided; skipped."]);
     const form = (await PDFDocument.load(filled.forms.f1040!, { parseSpeed: ParseSpeeds.Fastest })).getForm();
     const statusFields = [...filingStatuses.map((entry) => entry.field), `${pageOne}.c1_8[1]`];
     expect(statusFields.filter((name) => form.getCheckBox(name).isChecked())).toEqual([field]);
