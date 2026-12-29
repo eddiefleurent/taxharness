@@ -101,6 +101,11 @@ type AnySchema = z.ZodTypeAny;
 const MONEY_BASES = new Set<string>([...MONEY_KEYS, ...PER_SHARE_MONEY_KEYS]);
 export const ALL_ARRAY_KEYS: readonly string[] = [...RECORD_ARRAY_KEYS];
 const RECORD_BEARING_KEYS: readonly string[] = ["record", "records", ...ALL_ARRAY_KEYS];
+function hasRecordData(value: unknown): boolean {
+  if (value === undefined || value === null) return false;
+  if (Array.isArray(value)) return value.length > 0;
+  return true;
+}
 const DOCUMENT_METADATA_KEY_SET: ReadonlySet<string> = new Set<string>(DOCUMENT_METADATA_KEYS);
 export const NATIVE_ONLY_KEYS = new Set<string>(["form1099BSummaries", "form1098Ts", "form1095As"]);
 const SPECIAL_ENGINE_KEYS = new Set<string>(["form3921s", "form3922s", "form1098s", "form1099Ltcs", "form1099Cs", "scheduleK1s"]);
@@ -190,7 +195,7 @@ export function rowsForDocument(
   const unroutedKeys: string[] = [];
   for (const key of ALL_ARRAY_KEYS) {
     if (Array.isArray(doc[key])) arrays[key] = doc[key];
-    else if (doc[key] !== undefined) unroutedKeys.push(key);
+    else if (doc[key] !== undefined && doc[key] !== null) unroutedKeys.push(key);
   }
   const rawFormType = typeof doc.formType === "string" && doc.formType.trim() ? doc.formType.trim() : undefined;
   const rawKind = typeof doc.kind === "string" && doc.kind.trim() ? doc.kind.trim() : undefined;
@@ -216,19 +221,25 @@ export function rowsForDocument(
         : undefined;
   const hasUnsupportedForm = Boolean(rawFormType && (!formTarget || formTarget === "unsupported"));
   const hasUnsupportedKind = Boolean(rawKind && (!kindTarget || kindTarget === "unsupported"));
-  if (doc.record !== undefined) {
+  if (doc.record !== undefined && doc.record !== null) {
     if (isRecord(doc.record) && selectorTarget) arrays[selectorTarget] = [...(arrays[selectorTarget] ?? []), doc.record];
     else if (hasUnsupportedForm) unsupportedForm();
     else if (hasUnsupportedKind) unsupportedKind();
-    else unroutedKeys.push("record");
+    else if (!(Array.isArray(doc.record) && doc.record.length === 0)) unroutedKeys.push("record");
   }
-  if (doc.records !== undefined) {
-    if (Array.isArray(doc.records) && selectorTarget) arrays[selectorTarget] = [...(arrays[selectorTarget] ?? []), ...doc.records];
-    else if (hasUnsupportedForm) unsupportedForm();
+  if (doc.records !== undefined && doc.records !== null) {
+    if (Array.isArray(doc.records)) {
+      if (selectorTarget) arrays[selectorTarget] = [...(arrays[selectorTarget] ?? []), ...doc.records];
+      else if (doc.records.length > 0) {
+        if (hasUnsupportedForm) unsupportedForm();
+        else if (hasUnsupportedKind) unsupportedKind();
+        else unroutedKeys.push("records");
+      }
+    } else if (hasUnsupportedForm) unsupportedForm();
     else if (hasUnsupportedKind) unsupportedKind();
     else unroutedKeys.push("records");
   }
-  if (doc.record === undefined && doc.records === undefined) {
+  if ((doc.record === undefined || doc.record === null) && (doc.records === undefined || doc.records === null)) {
     if (hasUnsupportedForm && Object.keys(arrays).length === 0) unsupportedForm();
     else if (hasUnsupportedKind && Object.keys(arrays).length === 0) unsupportedKind();
     else if (rawFormType && formTarget && formTarget !== "unsupported" && Object.keys(arrays).length === 0) {
@@ -239,7 +250,7 @@ export function rowsForDocument(
     }
   }
   const routedCount = Object.values(arrays).reduce((sum, rows) => sum + (rows?.length ?? 0), 0);
-  const hasRecordKey = unroutedKeys.length > 0 || RECORD_BEARING_KEYS.some((key) => doc[key] !== undefined);
+  const hasRecordKey = unroutedKeys.length > 0 || RECORD_BEARING_KEYS.some((key) => hasRecordData(doc[key]));
   if (
     (unroutedKeys.length > 0 || (hasRecordKey && routedCount === 0)) &&
     !state.findings.some((finding) => finding.code === "unsupported_form")

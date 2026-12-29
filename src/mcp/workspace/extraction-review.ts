@@ -47,14 +47,24 @@ function reviewEntryCode({ code, pathDigest, pageNumber }: SubmittedFinding): st
   return `nr:${pathDigest ?? "-"}:${page}:${code}`.slice(0, MAX_ENTRY_CODE_LENGTH);
 }
 
+export const PERSISTED_SUBMIT_WARNING_CODES: ReadonlySet<string> = new Set([
+  "cross_format_duplicate",
+  "native_duplicate",
+  "ambiguous_duplicate_lot",
+  "duplicate_lot",
+  "prior_return_conflict",
+  "iso_bargain_element_conflict",
+]);
+
 export function unrecordedExtractionReviews(loaded: WorkspaceLoadedState, findings: readonly SubmittedFinding[]): SubmittedFinding[] {
   const sidecar = readWorkspaceSidecar(loaded.ref);
   const recorded = new Set(
     (sidecar.ok ? branchSidecarEntries(sidecar.value, loaded) : []).map((entry) => JSON.stringify([entry.code, entry.message])),
   );
-  return findings.filter(
-    (finding) => finding.pathDigest === null || !recorded.has(JSON.stringify([reviewEntryCode(finding), finding.message.slice(0, 2000)])),
-  );
+  return findings.filter((finding) => {
+    const canDeduplicate = finding.pathDigest !== null || PERSISTED_SUBMIT_WARNING_CODES.has(finding.code);
+    return !canDeduplicate || !recorded.has(JSON.stringify([reviewEntryCode(finding), finding.message.slice(0, 2000)]));
+  });
 }
 
 export function withExtractionReviewEntries(

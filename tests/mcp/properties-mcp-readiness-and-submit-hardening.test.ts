@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
@@ -9,6 +9,8 @@ import { dispatchLocalIngestFiles } from "../../src/mcp/ingest/tool.js";
 import { resolveLocalInputPathArgs } from "../../src/mcp/io/local-input.js";
 import { createStagedSubmit } from "../../src/mcp/submit/batch.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
+import { loadWorkspaceState } from "../../src/mcp/workspace/binding.js";
+import { unrecordedExtractionReviews } from "../../src/mcp/workspace/extraction-review.js";
 import { SIDECAR_FILE } from "../../src/mcp/workspace/sidecar.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { resolveWorkspaceRef } from "../../src/workspace/store.js";
@@ -501,5 +503,90 @@ describe("MCP audit readiness, workspace, submit, and ingest hardening", () => {
     const badHubList = await dispatchWorkspaceTool("taxharness_hub_list", { archived: "true" }, { root, now: NOW });
     expect(badHubList.isError).toBe(true);
     expect(String(parseBody(badHubList).error)).toContain("boolean");
+  });
+
+  it("ignores empty arrays and null values on record-bearing keys for blank noise pages", async () => {
+    const root = tempRoot();
+    const ws = "ws-blank-noise";
+    await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: READY_BASE_INPUT }, { root, now: NOW });
+    const blankCases = [
+      { pageKind: "noise", w2s: [] },
+      { pageKind: "noise", w2s: null },
+      { pageKind: "noise", records: [] },
+      { pageKind: "noise", record: null },
+    ];
+    for (const doc of blankCases) {
+      const res = parseBody(await dispatchLocalSubmitExtraction({ workspace: ws, documents: [doc] }, { root, now: NOW }));
+      expect(res.appliedCount).toBe(0);
+      expect(res.needs_review).toEqual([]);
+      expect((res.documents as Array<{ status: string }>)[0]?.status).toBe("empty");
+    }
+    const status = parseBody(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    expect(status.filingReadiness).toBe("ready");
+    expect(status.needs_review).toBeUndefined();
+  });
+
+  it("does not reopen confirmed persisted submit warnings when unchanged documents are resubmitted", async () => {
+    const root = tempRoot();
+    const ws = "ws-confirm-retry";
+    await dispatchWorkspaceTool(
+      "taxharness_workspace_open",
+      { workspace: ws, input: { ...READY_BASE_INPUT, form1099Ints: [{ id: "int-1", payer: "Ally Bank", box1InterestCents: 25_000 }] } },
+      { root, now: NOW },
+    );
+    const docs = [
+      { form1099Ints: [{ payer: "Ally Bank Online", box1InterestCents: 25_000 }] },
+      { form1099Ints: [{ payer: "Ally Bank Online", box1InterestCents: 25_000 }] },
+    ];
+    const first = parseBody(await dispatchLocalSubmitExtraction({ workspace: ws, documents: docs }, { root, now: NOW }));
+    const firstCrossWarn = (first.warnings as Array<{ code: string; message: string }>).find((w) => w.code === "cross_format_duplicate");
+    expect(firstCrossWarn?.code).toBe("cross_format_duplicate");
+    expect((first.warnings as Array<{ code: string }>).some((w) => w.code === "native_duplicate")).toBe(true);
+
+    const beforeConfirm = parseBody(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    expect(beforeConfirm.filingReadiness).toBe("draft");
+    expect((beforeConfirm.needs_review as Array<{ code: string }>).map((r) => r.code)).toEqual(
+      expect.arrayContaining(["cross_format_duplicate", "native_duplicate"]),
+    );
+
+    const confirmed = await dispatchWorkspaceTool(
+      "taxharness_workspace_confirm",
+      { workspace: ws, confirmWarnings: ["EXTRACTION_NEEDS_REVIEW"] },
+      { root, now: NOW },
+    );
+    expect(confirmed.isError).toBeUndefined();
+    expect(parseBody(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root })).filingReadiness).toBe(
+      "ready",
+    );
+
+    const retry = parseBody(await dispatchLocalSubmitExtraction({ workspace: ws, documents: docs }, { root, now: NOW }));
+    expect((retry.warnings as Array<{ code: string }>).some((w) => w.code === "native_duplicate")).toBe(true);
+
+    const afterRetry = parseBody(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    expect(afterRetry.filingReadiness).toBe("ready");
+    expect(afterRetry.blockingReasons).toEqual([]);
+    expect(afterRetry.needs_review).toBeUndefined();
+
+    const ref = resolveWorkspaceRef(ws, root);
+    if (!ref.ok) throw new Error(ref.error);
+    const sidecar = JSON.parse(readFileSync(join(ref.value.dir, SIDECAR_FILE), "utf8")) as {
+      ingestWarnings: Array<{ code?: string; message: string }>;
+    };
+    expect(sidecar.ingestWarnings.filter((entry) => entry.code === "nr:-:-:native_duplicate")).toHaveLength(1);
+    expect(sidecar.ingestWarnings.filter((entry) => entry.code === "nr:-:-:cross_format_duplicate")).toHaveLength(1);
+
+    const loaded = loadWorkspaceState(ws, root);
+    if (!loaded.ok) throw new Error(loaded.error);
+    expect(
+      unrecordedExtractionReviews(loaded.loaded, [
+        { code: "cross_format_duplicate", message: firstCrossWarn?.message ?? "", pathDigest: null },
+      ]),
+    ).toEqual([]);
+    expect(
+      unrecordedExtractionReviews(loaded.loaded, [
+        { code: "cross_format_duplicate", message: "Different duplicate warning message.", pathDigest: null },
+      ]),
+    ).toHaveLength(1);
+    expect(unrecordedExtractionReviews(loaded.loaded, [{ code: "legibility", message: "Blurry page.", pathDigest: null }])).toHaveLength(1);
   });
 });

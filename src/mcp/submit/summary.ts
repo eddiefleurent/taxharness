@@ -4,6 +4,7 @@ import type { NativeRecordSinks } from "../../pipeline/ingest-records.js";
 import type { RecordMergeLineage } from "../../pipeline/types.js";
 import { FilingStatusSchema, StateCodeSchema, TAX_YEARS, type TaxReturnInput, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { collectCallerLabels, createDiagnosticSanitizer } from "../core/sanitize.js";
+import { PERSISTED_SUBMIT_WARNING_CODES } from "../workspace/extraction-review.js";
 import { COUNTED_SUBMIT_KEYS } from "./definition.js";
 import { isPaginatedPage, paginatedTaxYear } from "./pages.js";
 import { type DocState, type Finding, isRecord } from "./records.js";
@@ -228,15 +229,6 @@ export function pushIsoMergeWarnings(
     warningsList.push({ code: lifecycle.has(w) ? "statement_lifecycle" : "iso_bargain_element_conflict", message: w.message });
   }
 }
-
-const PERSISTED_SUBMIT_WARNING_CODES = new Set([
-  "cross_format_duplicate",
-  "native_duplicate",
-  "ambiguous_duplicate_lot",
-  "duplicate_lot",
-  "prior_return_conflict",
-  "iso_bargain_element_conflict",
-]);
 
 export function persistedSubmitReviewFindings(needsReview: readonly Finding[], warnings: readonly Finding[]) {
   const persistedWarnings = warnings.filter((warning) => PERSISTED_SUBMIT_WARNING_CODES.has(warning.code));
