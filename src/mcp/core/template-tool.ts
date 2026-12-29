@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isRecord } from "../../tax/core/guards.js";
 import {
   FILING_STATUSES,
   STATE_CODES,
@@ -8,15 +9,18 @@ import {
   TaxReturnInputSchema,
   TaxYearSchema,
 } from "../../tax/core/schemas.js";
+import { safeKeyLabel, taxInputJsonSchema } from "./input-diagnostics.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { toolResult } from "./result.js";
 import { READ_ONLY_ANNOTATIONS, SCHEMA_URI } from "./tool-schemas.js";
 
+const MAX_SCHEMA_FIELDS = 20;
+
 export const TEMPLATE_TOOL: McpToolDefinition = {
   name: "taxharness_template",
   title: "Tax return template",
-  description: `Starter TaxReturnInput; schema ${SCHEMA_URI}`,
+  description: `Starter TaxReturnInput or fields; ${SCHEMA_URI}`,
   inputSchema: {
     type: "object",
     properties: {
@@ -24,6 +28,7 @@ export const TEMPLATE_TOOL: McpToolDefinition = {
       filingStatus: { type: "string", enum: [...FILING_STATUSES], default: "single" },
       state: { type: "string", description: "State code", default: "none" },
       includeExamples: { type: "boolean", default: true },
+      fields: { type: "array", items: { type: "string" } },
       intent: INTENT_SCHEMA_PROPERTY,
     },
     additionalProperties: false,
@@ -37,7 +42,28 @@ const TemplateArgsSchema = z.object({
   filingStatus: z.enum(FILING_STATUSES).optional(),
   state: StateCodeSchema.optional(),
   includeExamples: z.boolean().optional(),
+  fields: z.array(z.string().trim().min(1).max(120)).min(1).max(MAX_SCHEMA_FIELDS).optional(),
 });
+
+function lookupFieldSchemas(fields: readonly string[]): Record<string, unknown> {
+  const schema = taxInputJsonSchema();
+  const props = isRecord(schema.properties) ? schema.properties : {};
+  const fieldSchemas: Record<string, unknown> = {};
+  const unknownFields: string[] = [];
+  const seen = new Set<string>();
+  for (const field of fields) {
+    if (seen.has(field)) continue;
+    seen.add(field);
+    if (Object.hasOwn(props, field)) fieldSchemas[field] = props[field];
+    else unknownFields.push(safeKeyLabel(field));
+  }
+  return {
+    $schema: SCHEMA_URI,
+    units: "All *Cents fields are integer cents ($1 = 100); *Micros fields are micro-dollars ($1 = 1000000).",
+    fieldSchemas,
+    ...(unknownFields.length > 0 ? { unknownFields, availableFields: Object.keys(props).sort() } : {}),
+  };
+}
 
 function exampleRecords(): Record<string, unknown> {
   return {
@@ -75,8 +101,14 @@ function buildStarterTemplate(options: z.infer<typeof TemplateArgsSchema> = {}):
 
 export function dispatchTemplateCall(rawArgs: unknown): McpToolCallResult {
   const parsed = TemplateArgsSchema.safeParse(rawArgs ?? {});
-  if (parsed.success) return toolResult(buildStarterTemplate(parsed.data));
+  if (parsed.success) {
+    if (parsed.data.fields !== undefined) return toolResult(lookupFieldSchemas(parsed.data.fields));
+    return toolResult(buildStarterTemplate(parsed.data));
+  }
   const field = String(parsed.error.issues[0]?.path[0] ?? "arguments");
+  if (field === "fields") {
+    return toolResult({ error: `Invalid fields: expected an array of 1 to ${MAX_SCHEMA_FIELDS} non-empty field name strings.` }, true);
+  }
   const choices: Record<string, string> = {
     taxYear: TAX_YEARS.join(", "),
     filingStatus: FILING_STATUSES.join(", "),
