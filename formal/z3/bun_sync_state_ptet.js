@@ -143,7 +143,7 @@ for (const { vector, expected } of outOfStateRows) {
       federalDeductionAddbackCents: vector.k1InStateCents,
     });
   }
-  if (vector.k1APrimaryCents > 0) {
+  if (vector.k1APrimaryCents > 0 || vector.k1APrimaryPresent) {
     primaryElections.push({
       state: vector.sourceAElectionState ?? vector.sourceA,
       entityPtetPaidCents: vector.k1APrimaryCents,
@@ -151,7 +151,7 @@ for (const { vector, expected } of outOfStateRows) {
       federalDeductionAddbackCents: vector.k1APrimaryCents,
     });
   }
-  if (vector.k1BPrimaryCents > 0) {
+  if (vector.k1BPrimaryCents > 0 || vector.k1BPrimaryPresent) {
     primaryElections.push({
       state: vector.sourceB,
       entityPtetPaidCents: vector.k1BPrimaryCents,
@@ -161,7 +161,7 @@ for (const { vector, expected } of outOfStateRows) {
   }
   const k1s = [];
   if (primaryElections.length > 0) k1s.push(makeK1("k1-p", "primary", primaryElections));
-  if (vector.k1ASpouseCents > 0) {
+  if (vector.k1ASpouseCents > 0 || vector.k1ASpousePresent) {
     k1s.push(
       makeK1("k1-s", "spouse", [
         {

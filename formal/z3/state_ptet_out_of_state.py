@@ -45,6 +45,7 @@ OOS_REPLAY_MUTANTS = (
     "double_count_ostc",
     "include_spouse_nonjoint",
     "include_in_state_k1",
+    "ignore_zero_k1_election",
 )
 RECONCILE_MUTANTS = ("reconcile_drop_in_state_priority",)
 
@@ -58,6 +59,9 @@ def _oos_ptet_model(
     k1_a_primary,
     k1_a_spouse,
     k1_b_primary,
+    k1_a_primary_present,
+    k1_a_spouse_present,
+    k1_b_primary_present,
     ostc_a,
     ostc_b,
     confirmed_a,
@@ -90,8 +94,12 @@ def _oos_ptet_model(
     k1_a_amt = If(elig_a, k1_ap_l + If(spouse_ok, k1_as_l, IntVal(0)), IntVal(0))
     k1_b_amt = If(elig_b, k1_bp_l, IntVal(0))
 
-    k1_cov_a = And(elig_a, Or(k1_a_primary > 0, And(spouse_ok, k1_a_spouse > 0)))
-    k1_cov_b = And(elig_b, k1_b_primary > 0)
+    if mutant == "ignore_zero_k1_election":
+        k1_cov_a = And(elig_a, Or(k1_a_primary > 0, And(spouse_ok, k1_a_spouse > 0)))
+        k1_cov_b = And(elig_b, k1_b_primary > 0)
+    else:
+        k1_cov_a = And(elig_a, Or(k1_a_primary_present == 1, And(spouse_ok, k1_a_spouse_present == 1)))
+        k1_cov_b = And(elig_b, k1_b_primary_present == 1)
 
     ostc_a_l = _line_nonneg(ostc_a, mode)
     ostc_b_l = _line_nonneg(ostc_b, mode)
@@ -133,13 +141,17 @@ def prove_state_ptet_out_of_state() -> None:
         k1_ap,
         k1_as,
         k1_bp,
+        k1_ap_pres,
+        k1_as_pres,
+        k1_bp_pres,
         ostc_a,
         ostc_b,
         conf_a,
         conf_b,
     ) = Ints(
         "oos_treatment oos_ostc_cred oos_is_res oos_inc_spouse "
-        "oos_k1_in oos_k1_ap oos_k1_as oos_k1_bp oos_ostc_a oos_ostc_b oos_conf_a oos_conf_b"
+        "oos_k1_in oos_k1_ap oos_k1_as oos_k1_bp oos_k1_ap_pres oos_k1_as_pres oos_k1_bp_pres "
+        "oos_ostc_a oos_ostc_b oos_conf_a oos_conf_b"
     )
     domain = [
         Or(treatment == OOS_NONE, treatment == OOS_WHEN_OSTC, treatment == OOS_ALL),
@@ -150,12 +162,21 @@ def prove_state_ptet_out_of_state() -> None:
         k1_ap >= 0,
         k1_as >= 0,
         k1_bp >= 0,
+        Or(k1_ap_pres == 0, k1_ap_pres == 1),
+        Or(k1_as_pres == 0, k1_as_pres == 1),
+        Or(k1_bp_pres == 0, k1_bp_pres == 1),
+        Implies(k1_ap > 0, k1_ap_pres == 1),
+        Implies(k1_as > 0, k1_as_pres == 1),
+        Implies(k1_bp > 0, k1_bp_pres == 1),
         ostc_a >= 0,
         ostc_b >= 0,
         Or(conf_a == 0, conf_a == 1),
         Or(conf_b == 0, conf_b == 1),
     ]
-    args = (treatment, ostc_cred, is_res, inc_spouse, k1_in, k1_ap, k1_as, k1_bp, ostc_a, ostc_b, conf_a, conf_b)
+    args = (
+        treatment, ostc_cred, is_res, inc_spouse, k1_in, k1_ap, k1_as, k1_bp,
+        k1_ap_pres, k1_as_pres, k1_bp_pres, ostc_a, ostc_b, conf_a, conf_b,
+    )
 
     def oos_law(m, mode: str):
         ap_l = _line_nonneg(k1_ap, mode)
@@ -173,10 +194,15 @@ def prove_state_ptet_out_of_state() -> None:
             And(m["ostcOnlyB"] == 0, m["outOfStateAddbackCents"] <= ap_l + as_l + oa_l),
         )
         all_oos_unconditional = Implies(
-            And(treatment == OOS_ALL, is_res == 1, inc_spouse == 1, k1_ap == 0, k1_as == 0, k1_bp == 0, ostc_a > 0, ostc_b == 0),
+            And(
+                treatment == OOS_ALL, is_res == 1, inc_spouse == 1,
+                k1_ap == 0, k1_as == 0, k1_bp == 0,
+                k1_ap_pres == 0, k1_as_pres == 0, k1_bp_pres == 0,
+                ostc_a > 0, ostc_b == 0,
+            ),
             m["outOfStateAddbackCents"] == oa_l,
         )
-        dedupe_a = Implies(k1_ap > 0, m["ostcOnlyA"] == 0)
+        dedupe_a = Implies(Or(k1_ap_pres == 1, And(inc_spouse == 1, k1_as_pres == 1)), m["ostcOnlyA"] == 0)
         spouse_filtered = Implies(
             And(inc_spouse == 0, k1_ap == 0, k1_bp == 0, ostc_a == 0, ostc_b == 0),
             m["outOfStateAddbackCents"] == 0,
@@ -234,6 +260,10 @@ def prove_state_ptet_out_of_state() -> None:
         "OOS PTET includes in-state K-1 in out-of-state addback",
         [*domain, treatment == OOS_ALL, is_res == 1, k1_ap == 0, k1_as == 0, k1_bp == 0, ostc_a == 0, ostc_b == 0, k1_in > 0, Not(oos_law(_oos_ptet_model(*args, mutant="include_in_state_k1"), "cents"))],
     )
+    expect_counterexample(
+        "OOS PTET ignores zero-dollar K-1 election when deduplicating OSTC",
+        [*domain, treatment == OOS_ALL, is_res == 1, k1_ap_pres == 1, k1_ap == 0, ostc_a > 0, Not(oos_law(_oos_ptet_model(*args, mutant="ignore_zero_k1_election"), "cents"))],
+    )
 
     applied_add, in_add, oos_add, has_ostc_only = Ints("rec_applied rec_in rec_oos rec_has_ostc_only")
     rec_domain = [applied_add >= 0, in_add >= 0, oos_add >= 0, Or(has_ostc_only == 0, has_ostc_only == 1)]
@@ -268,6 +298,9 @@ def _expected_oos(vec: dict, mutant: str | None = None) -> dict[str, int]:
             IntVal(vec["k1APrimaryCents"]),
             IntVal(vec["k1ASpouseCents"]),
             IntVal(vec["k1BPrimaryCents"]),
+            IntVal(1 if (vec.get("k1APrimaryPresent") or vec["k1APrimaryCents"] > 0) else 0),
+            IntVal(1 if (vec.get("k1ASpousePresent") or vec["k1ASpouseCents"] > 0) else 0),
+            IntVal(1 if (vec.get("k1BPrimaryPresent") or vec["k1BPrimaryCents"] > 0) else 0),
             IntVal(vec["ostcACents"]),
             IntVal(vec["ostcBCents"]),
             IntVal(1 if vec["confirmedA"] else 0),
@@ -294,7 +327,8 @@ def _oos_vectors() -> list[dict]:
     base = dict(
         sourceA="NJ", sourceAElectionState="NJ", sourceB="CT", inStateElectionState=None,
         residency="full_year", filingStatus="mfj", k1InStateCents=0, k1APrimaryCents=0,
-        k1ASpouseCents=0, k1BPrimaryCents=0, ostcACents=0, ostcBCents=0,
+        k1ASpouseCents=0, k1BPrimaryCents=0, k1APrimaryPresent=False, k1ASpousePresent=False,
+        k1BPrimaryPresent=False, ostcACents=0, ostcBCents=0,
         confirmedA=False, confirmedB=False, useHelper=True,
     )
     scenarios = (
@@ -307,6 +341,8 @@ def _oos_vectors() -> list[dict]:
         {**base, "state": "NY", "treatment": OOS_WHEN_OSTC, "ostcCreditability": OSTC_SIMILAR, "k1APrimaryCents": 210_050, "ostcBCents": 140_050, "confirmedA": False, "confirmedB": False},
         {**base, "state": "CO", "treatment": OOS_WHEN_OSTC, "ostcCreditability": OSTC_ALLOWED, "residency": "part_year", "k1APrimaryCents": 150_050, "ostcACents": 150_050, "ostcBCents": 95_050, "confirmedA": True, "confirmedB": True, "useHelper": False},
         {**base, "state": "MI", "treatment": OOS_NONE, "ostcCreditability": OSTC_DISALLOWED, "k1APrimaryCents": 200_050, "ostcBCents": 100_050, "confirmedA": True, "confirmedB": True},
+        {**base, "state": "CA", "treatment": OOS_ALL, "ostcCreditability": OSTC_SIMILAR, "k1APrimaryPresent": True, "ostcACents": 50_000},
+        {**base, "state": "CA", "treatment": OOS_ALL, "ostcCreditability": OSTC_SIMILAR, "filingStatus": "single", "k1ASpousePresent": True, "ostcACents": 50_000},
     )
     return [dict(mode=mode, **sc) for mode in ROUNDING_MODES for sc in scenarios]
 
