@@ -133,8 +133,8 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("Leaving an exhausted or already sold holding in the index only defers its removal. The next scan checks availability and sale date before taking units."),
   ["src/tax/wash-sale-chains.ts|washPiece|if (matched >= piece.units) break;|>=->>#1"]:
     mathEntry("The loop checks completion both before taking units and after the allocation. Equality stops at the other guard with no further allocation."),
-  ["src/tax/wash-sale-chains.ts|washPiece|i = findLive(nextLive, len, i + 1);|1->0#3"]:
-    mathEntry("Before continuing the scan this holding is exhausted or already sold and its successor has been installed, so findLive(i) equals findLive(i+1)."),
+  ["src/tax/wash-sale-chains.ts|washPiece|i = findLive(nextLive, len, i + 1);|1->0#4"]:
+    mathEntry("Demand remains only after consuming all unused units. The exhausted holding already points to its successor, so findLive(i) equals findLive(i+1)."),
   ["src/tax/wash-sale-chains.ts|pieceLot|const soldDate = lot.dateSold ?? \"\";|lot.dateSold ?? \"\"->lot.dateSold#1"]:
     mathEntry("The sales filter and lot builder require a defined sale day from a dated lot before sorting, matching or emitting its pieces."),
   ["src/tax/wash-sale-chains.ts|pieceLot|const inferred = piece.tacked ? (inferHoldingPeriod(dateAcquired ?? \"\", soldDate) ?? lot.term) : lot.term;|inferHoldingPeriod(dateAcquired ?? \"\", soldDate) ?? lot.term->inferHoldingPeriod(dateAcquired ?? \"\", soldDate)#1"]:
@@ -225,8 +225,6 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("For an exact final match cumulative units equal the whole loss, so the pro rata amount less previous allocations equals the remaining cents. Inexact matches have no leftover units."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|lossSoldDate: loss.lot.dateSold ?? \"\",|loss.lot.dateSold ?? \"\"->loss.lot.dateSold#1"]:
     mathEntry("A parsed day is required for this entry and is constructed only from a defined date, so the empty date fallback cannot run."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|i = findLive(i + 1);|1->0#2"]:
-    mathEntry("The current entry has already been linked to its successor. If demand remains after matching, the entire replacement was consumed."),
   ["src/tax/wash-sale-ledger.ts|matchParsedCrossAccountGroup|dateAcquired: lot.dateAcquired ?? \"\",|lot.dateAcquired ?? \"\"->lot.dateAcquired#1"]:
     mathEntry("A parsed day is required for this entry and is constructed only from a defined date, so the empty date fallback cannot run."),
   ["src/tax/wash-sale-ledger.ts|matchGroup|let singlePair = group.length + acquisitions.length > 0;|+->-#1"]:

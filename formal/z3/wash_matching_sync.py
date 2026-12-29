@@ -5,7 +5,7 @@ from z3 import BoolVal, IntVal, Ints, Or
 
 from capital_assets_sync_common import economic_loss, scalar
 from common import expect_counterexample, prove
-from wash_revisions_sync import daynum, reaches, revise, share, split_sale
+from wash_revisions_sync import daynum, reaches, revision_cases, revise, share, split_sale
 from wash_sale_chains import wash_match_eligibility_model, pro_rata_z3
 from wash_sale_ledger_shared_ids import prove_shared_purchase_ids, shared_id_rows, with_own_ids
 
@@ -41,11 +41,11 @@ def cases():
         for raw in [True, False] if ledger and chain else [ledger]:
             rows.append(dict(lots=lots, buys=list(buys), ledger=raw))
 
+    revision_cases(add, lot)
     add([])
     partial = [lot("early", "A", -5, 0, 10, 100), lot("late", "B", -400, 3, 5, 200, term="long")]
     add([*partial, lot("end", "B", 5, 31, 10, -500)], ledger=False)
     add(partial, [lot("end", "B", 5, None, 10)], ledger=False)
-    add([lot("a", "A", -1, 0), lot("b", "B", -3, 1), lot("c", "C", -2, 2)])
     add([lot("early", "A", -5, 0), lot("late", "B", -400, 3, term="long")], [lot("open", "B", 5, None)])
     add([a])
     add([], [buy])
