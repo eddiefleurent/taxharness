@@ -287,12 +287,13 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
           ? fact("schedule_a.itemized_before_section_68", "Schedule A deductions before IRC §68", f.scheduleA.itemizedBeforeSection68Cents)
           : fact("input.itemized_deductions", "Entered itemized deduction subtotal after line rounding", enteredItemizedCents),
       ],
-      steps: f.scheduleA
-        ? [
-            amount("Subtract IRC §68 reduction from Schedule A deductions", 0 - f.scheduleA.section68ReductionCents, "IRC § 68"),
-            amount("Schedule A deduction after limits", f.scheduleA.itemizedDeductionsCents, "IRC § 63(d)"),
-          ]
-        : standardDeductionReceiptSteps({ ...input, filingStatus }, f),
+      steps:
+        f.scheduleA && !(standard && f.qualifiedDisasterLossCents)
+          ? [
+              amount("Subtract IRC §68 reduction from Schedule A deductions", 0 - f.scheduleA.section68ReductionCents, "IRC § 68"),
+              amount("Schedule A deduction after limits", f.scheduleA.itemizedDeductionsCents, "IRC § 63(d)"),
+            ]
+          : standardDeductionReceiptSteps({ ...input, filingStatus }, f),
       notes: [
         standard ? "The standard deduction applies." : spouseZero ? ZERO_STD_TEXT : "Itemized deductions apply.",
         ...(f.scheduleA

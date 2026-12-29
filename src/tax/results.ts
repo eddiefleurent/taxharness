@@ -212,6 +212,7 @@ export interface Federal1040Result {
   agiCents: number;
   deductionUsed: "standard" | "itemized";
   deductionCents: number;
+  qualifiedDisasterLossCents?: number;
   obbbDeductionsCents: number;
   qbiDeductionCents: number;
   qbiLossCarryforwardOutCents: number;

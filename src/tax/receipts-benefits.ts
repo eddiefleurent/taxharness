@@ -1,6 +1,7 @@
 import { form1040LineLabels } from "./core/index.js";
 import { scheduleOneADeductionsCents } from "./obbb-deductions.js";
 import {
+  DISASTER_LOSS_LABEL,
   type StatusedInput,
   seniorSteps,
   seniorWorksheet,
@@ -16,6 +17,9 @@ export function standardDeductionReceiptSteps(input: StatusedInput, fed: Federal
   return [
     { label: "Base standard deduction", amountCents: breakdown.baseCents, statute: "IRC § 63(c)(2)" },
     { label: breakdown.additionalLabel, amountCents: breakdown.additionalCents, statute: "IRC § 63(f)" },
+    ...(breakdown.disasterLossCents > 0
+      ? [{ label: DISASTER_LOSS_LABEL, amountCents: breakdown.disasterLossCents, statute: "IRC § 63(c)(1)" }]
+      : []),
   ];
 }
 

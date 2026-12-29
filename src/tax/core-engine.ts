@@ -359,6 +359,7 @@ export function calculateReturnWithState(
       agiCents,
       deductionUsed: ded.deductionUsed,
       deductionCents,
+      ...(ded.effectiveQualifiedDisasterLossCents > 0 && { qualifiedDisasterLossCents: ded.effectiveQualifiedDisasterLossCents }),
       obbbDeductionsCents,
       qbiDeductionCents,
       qbiLossCarryforwardOutCents: ded.qbiLossCarryforwardOutCents,

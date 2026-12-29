@@ -88,6 +88,52 @@ describe("benefit explanations", () => {
     expect(payments?.steps.at(-1)?.from).toContain(child?.id);
     expect(credits?.steps.at(-1)?.amountCents).toBe(result.state.status === "calculated" ? result.state.refundableCreditsCents : -1);
   });
+  it("keeps the age-65 split when a qualified disaster loss is added to the standard deduction", () => {
+    runProperty({
+      name: "standard deduction split with disaster loss",
+      baseSeed: 0x6b13,
+      runs: 20,
+      generate: (rng) => ({ wages: rng.int(40_000, 90_000), loss: rng.int(1_000, 30_000) }),
+      check: ({ wages, loss }) => {
+        const { line, receipt } = explain(senior(d(wages), 0, 70, { ssa1099s: [], qualifiedDisasterLossCents: d(loss) }));
+        const expected = [d(15_750), d(2_000), d(loss)];
+        expect(amounts(line("Form 1040", "12e").steps)).toEqual([...expected, d(17_750 + loss)]);
+        expect(amounts(receipt("12e").steps).slice(0, 3)).toEqual(expected);
+      },
+    });
+  });
+
+  it("counts part-year New York care credit once", () => {
+    runProperty({
+      name: "IT-203 refundable credits are not double counted",
+      baseSeed: 0x6b14,
+      runs: 20,
+      generate: (rng) => ({ wages: rng.int(8_000, 14_000), expenses: rng.int(2_000, 3_000) }),
+      check: ({ wages, expenses }) => {
+        const input = senior(d(wages), 0, 35, {
+          filingStatus: "hoh",
+          state: "NY",
+          ssa1099s: [],
+          partYearStates: [{ state: "NY", residency: "part_year", apportionmentRatio: 0.6 }],
+          dependentCareExpensesCents: d(expenses),
+          dependentCareQualifyingPersons: 1,
+          federalDependentCredits: {
+            primaryTin: "work_ssn",
+            specialSituations: false,
+            dependents: [{ qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn", age: 5 }],
+          },
+        });
+        const result = calculateReturn(input);
+        const printed = result.stateReturns?.[0]?.lines.map((row) => row.line) ?? [];
+        expect(printed).toEqual(expect.arrayContaining(["IT-203-ATT-9", "61"]));
+        const lines = buildReturnProvenance(calculateInput(input), result).states.NY ?? [];
+        const steps = lines.find((row) => row.line === "credits")?.steps ?? [];
+        const parts = steps.slice(0, -1);
+        expect(parts.every((step) => step.amountCents >= 0)).toBe(true);
+        expect(parts.reduce((sum, step) => sum + step.amountCents, 0)).toBe(steps.at(-1)?.amountCents);
+      },
+    });
+  });
 });
 
 function gaps(input: TaxReturnInputDraft) {

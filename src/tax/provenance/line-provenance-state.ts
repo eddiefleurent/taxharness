@@ -55,7 +55,7 @@ function stateInputFacts(
 
 const NY_REFUNDABLE_LINES: Readonly<Record<string, readonly string[]>> = {
   "Form IT-201": ["63", "64", "65", "67", "68", "69", "69a", "70", "70a", "71"],
-  "Form IT-203": ["IT-203-ATT-9", "IT-203-ATT-10", "60", "60a", "60b", "61"],
+  "Form IT-203": ["60", "60a", "60b", "61"],
 };
 
 function refundableCreditParts(t: LineTrace, s: StateRet, form: string, totalCents: number): { id: string; amountCents: number }[] {
