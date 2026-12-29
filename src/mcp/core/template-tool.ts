@@ -28,7 +28,7 @@ export const TEMPLATE_TOOL: McpToolDefinition = {
       filingStatus: { type: "string", enum: [...FILING_STATUSES], default: "single" },
       state: { type: "string", description: "State code", default: "none" },
       includeExamples: { type: "boolean", default: true },
-      fields: { type: "array", items: { type: "string" } },
+      fields: { type: "array", items: { type: "string" }, description: 'Names or ["*"]' },
       intent: INTENT_SCHEMA_PROPERTY,
     },
     additionalProperties: false,
@@ -116,7 +116,12 @@ export function dispatchTemplateCall(rawArgs: unknown): McpToolCallResult {
   }
   const field = String(parsed.error.issues[0]?.path[0] ?? "arguments");
   if (field === "fields") {
-    return toolResult({ error: `Invalid fields: expected an array of 1 to ${MAX_SCHEMA_FIELDS} non-empty field name strings.` }, true);
+    return toolResult(
+      {
+        error: `Invalid fields: expected an array of 1 to ${MAX_SCHEMA_FIELDS} non-empty field name strings (or ["*"] to list all fields).`,
+      },
+      true,
+    );
   }
   const choices: Record<string, string> = {
     taxYear: TAX_YEARS.join(", "),

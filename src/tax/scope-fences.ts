@@ -1,7 +1,7 @@
 import { COMMUNITY_PROPERTY_STATES, isCommunityPropertyDomiciled, makeLineMath, resolveForm2555MagiContext } from "./core/index.js";
 import { sumSafeCents } from "./core/money.js";
 import { type TaxReturnInputDraft, W2_STATE_POSTAL_CODES } from "./core/schemas.js";
-import { form8962ReadinessIssue, isForm8863Complete, isScheduleEicComplete } from "./credit-readiness.js";
+import { form8962ReadinessIssue, isForm8863Complete, isScheduleEicComplete, missingForm8863DetailsMessage } from "./credit-readiness.js";
 import type { TaxCalculationResult } from "./results.js";
 import { SUPPORTING_FORMS, type SupportingFormDefinition, unmappedRequiredSupportingForms } from "./supporting-forms.js";
 
@@ -51,11 +51,7 @@ export function scopeFences(
     (federal.form8863.tentativeAotcCents > 0 || federal.form8863.tentativeLlcCents > 0) &&
     !isForm8863Complete(input)
   ) {
-    reasons.push({
-      code: "FORM_8863_DETAILS_INCOMPLETE",
-      message:
-        "Form 8863 is missing required Part III student, school, or eligibility details for one or more claimed students. Complete Form 8863 details before filing.",
-    });
+    reasons.push({ code: "FORM_8863_DETAILS_INCOMPLETE", message: missingForm8863DetailsMessage(input) });
   }
   if (federal.form8962) {
     const form8962Issue = form8962ReadinessIssue(input);
@@ -157,7 +153,7 @@ export function scopeFences(
       reasons.push({
         code: "FORM_2210_UNDERPAYMENT_REVIEW",
         message:
-          "Balance due is $1,000 or more and withholding plus estimated payments are under 90% of total tax. Enter prior-year tax/AGI, select IRS penalty billing, or enter dated estimated payments in Review & Fix before exporting.",
+          "Balance due is $1,000 or more and withholding plus estimated payments are under 90% of total tax. Enter form2210.priorYearTaxCents and form2210.priorYearAgiCents, set form2210.letIrsCalculatePenalty: true for IRS penalty billing, or enter dated estimated payments.",
       });
     }
   }

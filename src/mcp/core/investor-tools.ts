@@ -173,6 +173,7 @@ export function buildWalletBasisPayload(preview: WalletBasisPreviewData, labels:
     basisAddedCents: preview.basisAddedCents,
     assignmentCount: preview.assignments.length,
     shortfallCount: preview.shortfallCount,
+    ...(preview.mismatchHint !== undefined ? { mismatchHint: preview.mismatchHint } : {}),
     shortfalls: preview.shortfalls.map((entry) => {
       const [broker = "", account = ""] = entry.wallet.split("\0");
       const sanitize = sanitizerFor(broker, account || undefined);
