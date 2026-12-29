@@ -2,6 +2,7 @@ import { lstatSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { shouldAttachScheduleB } from "../../export/federal/f1040sb-fields.js";
 import {
   buildFilingPlan,
   CORE_IRS_FORM_KEYS,
@@ -183,6 +184,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     const officialTemplates: OfficialIrsTemplates = {};
     if (templatesRoot !== null) {
       for (const key of CORE_IRS_FORM_KEYS) {
+        if (key === "f1040sb" && !shouldAttachScheduleB(input, result)) continue;
         const bytes = await wrapTemplateLoad(() => loadLocalTemplate(REPO_ROOT, input.taxYear, key), key);
         if (bytes) officialTemplates[key] = bytes;
       }

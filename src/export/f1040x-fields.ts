@@ -17,7 +17,7 @@ import { hasOfficialAcroFormTemplates, SUPPORTED_ACROFORM_YEARS } from "./acrofo
 import { buildStateAmendmentPackets, type GeneratedStateAmendmentPacket } from "./amendments/state-amendment-packet.js";
 import { evaluateExportReadiness } from "./export-readiness.js";
 import { printedScheduleD } from "./federal/capital-form-amounts.js";
-import { scheduleBContinuation } from "./federal/f1040sb-fields.js";
+import { scheduleBContinuation, shouldAttachScheduleB } from "./federal/f1040sb-fields.js";
 import { type Form1040XDraftReport, mapForm1040XFields } from "./federal/f1040x-field-map.js";
 import { FEDERAL_ATTACHMENT_ORDER, isAttachableFederalFormKey } from "./federal/irs-attachment-order.js";
 import {
@@ -109,9 +109,11 @@ export function amendmentExportReadiness(
 
 async function prepare(input: TaxReturnInput, result: TaxCalculationResult, load: TemplateLoader) {
   const supporting = await loadSupportingTemplates(input, result, load);
+  const needsScheduleB = shouldAttachScheduleB(input, result);
   const templates: OfficialIrsTemplates = { ...supporting.templates };
   await Promise.all(
     CORE_IRS_FORM_KEYS.map(async (key) => {
+      if (key === "f1040sb" && !needsScheduleB) return;
       if (key === "f1040s8" && !result.federal.dependentCredits.schedule8812) return;
       const template = await load(key);
       if (!template) throw new Error(`Missing ${key} template.`);
@@ -123,14 +125,18 @@ async function prepare(input: TaxReturnInput, result: TaxCalculationResult, load
   const identities = new Map<OfficialIrsFormKey, string>();
   const continuationForms = new Map<OfficialIrsFormKey, string>();
   const prefixedForms = new Set<OfficialIrsFormKey>();
-  const b = mapScheduleBFields(input, result);
-  const appliedExclusionCents = result.federal.form8815?.appliedExclusionCents ?? 0;
-  const grossInterestCents = sumSafeCents([result.federal.taxableInterestCents, appliedExclusionCents]);
-  const continuation = scheduleBContinuation(input, { grossInterestCents, ordinaryDividendsCents: result.federal.ordinaryDividendsCents });
-  if (Object.keys(b.text).length > 3 || Object.keys(b.checkboxes).length > 0 || grossInterestCents || result.federal.ordinaryDividendsCents)
+  if (needsScheduleB) {
+    const b = mapScheduleBFields(input, result);
+    const appliedExclusionCents = result.federal.form8815?.appliedExclusionCents ?? 0;
+    const grossInterestCents = sumSafeCents([result.federal.taxableInterestCents, appliedExclusionCents]);
+    const continuation = scheduleBContinuation(input, {
+      grossInterestCents,
+      ordinaryDividendsCents: result.federal.ordinaryDividendsCents,
+    });
     identities.set("f1040sb", JSON.stringify([signature(b), continuation]));
-  if ((b.continuations?.length ?? 0) > 0 || continuation.interest.length > 0 || continuation.dividends.length > 0) {
-    continuationForms.set("f1040sb", "Schedule B");
+    if ((b.continuations?.length ?? 0) > 0 || continuation.interest.length > 0 || continuation.dividends.length > 0) {
+      continuationForms.set("f1040sb", "Schedule B");
+    }
   }
   const d = printedScheduleD(input, result.federal);
   if (Object.values(d).some((value) => (typeof value === "number" ? value !== 0 : value.count > 0))) {

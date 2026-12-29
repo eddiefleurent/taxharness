@@ -20,7 +20,7 @@ interface ScalarScheduleC {
   expensesCents: number;
   depreciationCents: number;
   homeOfficeCents: number;
-  homeOfficeSqFt: number;
+  area: TaxReturnInput["homeOffice"];
   netProfitCents: number;
 }
 
@@ -49,7 +49,8 @@ export function fillScalarScheduleCCopy(entry: ScalarScheduleC, mode: RoundingMo
   out.nonZero(F.line28TotalExpenses, totalExpensesCents);
   out.amount(F.line29TentativeProfit, tentativeProfitCents);
   if (entry.homeOfficeCents > 0) {
-    if (entry.homeOfficeSqFt > 0) out.note(F.line30bBusinessSqFt, String(entry.homeOfficeSqFt));
+    if (entry.area?.totalHomeSquareFeet) out.note(F.line30aTotalSqFt, String(entry.area.totalHomeSquareFeet));
+    if (entry.area?.squareFeet) out.note(F.line30bBusinessSqFt, String(entry.area.squareFeet));
     out.amount(F.line30HomeOffice, entry.homeOfficeCents);
   }
   out.amount(F.line31NetProfit, entry.netProfitCents);
@@ -110,7 +111,7 @@ export function fillOilGasScheduleCCopy(
   prop: OilGasPropertyResult,
   extraDepCents: number,
   extraHomeOfficeCents: number,
-  extraHomeOfficeSqFt: number,
+  area: TaxReturnInput["homeOffice"],
   mode: RoundingMode,
   taxYear: TaxReturnInput["taxYear"],
 ): { values: FormFieldValues; netProfitCents: number; hasUnitemizedOther: boolean } {
@@ -144,7 +145,8 @@ export function fillOilGasScheduleCCopy(
   out.nonZero(F.line28TotalExpenses, totalExpensesCents);
   out.amount(F.line29TentativeProfit, tentativeProfitCents);
   if (extraHomeOfficeCents > 0) {
-    if (extraHomeOfficeSqFt > 0) out.note(F.line30bBusinessSqFt, String(extraHomeOfficeSqFt));
+    if (area?.totalHomeSquareFeet) out.note(F.line30aTotalSqFt, String(area.totalHomeSquareFeet));
+    if (area?.squareFeet) out.note(F.line30bBusinessSqFt, String(area.squareFeet));
     out.amount(F.line30HomeOffice, extraHomeOfficeCents);
   }
   out.amount(F.line31NetProfit, netProfitCents);

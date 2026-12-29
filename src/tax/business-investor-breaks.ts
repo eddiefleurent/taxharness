@@ -94,25 +94,22 @@ export function applySingleBusinessScheduleCAdjustments(
   return adjusted;
 }
 
-function addNecReceiptsToSoleBusinesses(
-  profits: readonly ScheduleCBusinessProfit[],
+export function soleBusinessNecReceipts(
   businesses: NonNullable<TaxReturnInput["scheduleCBusinesses"]>,
   input: TaxReturnInput,
-  includesSpouse: boolean,
   math: LineMath,
-): void {
-  const owners: Array<"primary" | "spouse"> = includesSpouse ? ["primary", "spouse"] : ["primary"];
-  for (const owner of owners) {
-    const indexes = businesses.flatMap((b, i) => (b.owner === owner ? [i] : []));
-    if (indexes.length !== 1) continue;
-    const biz = businesses[indexes[0] ?? -1];
-    const target = profits[indexes[0] ?? -1];
-    if (!biz || !target || biz.statutoryEmployee || biz.isTraderBusiness || biz.grossReceiptsCents !== 0) continue;
+): Map<"primary" | "spouse", number> {
+  const receipts = new Map<"primary" | "spouse", number>();
+  for (const owner of ["primary", "spouse"] as const) {
+    const owned = businesses.filter((b) => b.owner === owner);
+    const biz = owned[0];
+    if (owned.length !== 1 || !biz || biz.statutoryEmployee || biz.isTraderBusiness || biz.grossReceiptsCents !== 0) continue;
     const necCents = math.line(
       sumSafeCents(input.form1099Necs.filter((f) => f.owner === owner).map((f) => f.box1NonemployeeCompensationCents)),
     );
-    target.profitCents = sumSafeCents([target.profitCents, necCents]);
+    if (necCents > 0) receipts.set(owner, necCents);
   }
+  return receipts;
 }
 
 interface BusinessInvestorSourcesEval {
@@ -252,7 +249,11 @@ export function evaluateBusinessInvestorSources(
       });
     }
   }
-  addNecReceiptsToSoleBusinesses(scheduleCBusinessProfits, includedBusinesses, input, params.includesSpouseWages, math);
+  const receipts = soleBusinessNecReceipts(includedBusinesses, input, math);
+  for (const target of scheduleCBusinessProfits) {
+    const necCents = receipts.get(target.owner);
+    if (necCents !== undefined) target.profitCents = sumSafeCents([target.profitCents, necCents]);
+  }
   return {
     ...(scheduleCBreaks && { scheduleCBreaks }),
     scheduleCBusinessProfits,

@@ -337,8 +337,8 @@ describe("Returns Hub cross-transport parity (MCP vs HTTP)", () => {
     const httpPdf = await PDFDocument.load(httpPdfEntry.bytes);
     expect(mcpPdf.getPageCount()).toBe(httpPdf.getPageCount());
     if (taxYear === 2025) {
-      expect(mcpPdf.getPageCount()).toBe(10);
-      expect(httpPdf.getPageCount()).toBe(10);
+      expect(mcpPdf.getPageCount()).toBe(9);
+      expect(httpPdf.getPageCount()).toBe(9);
     }
 
     const mcpVerify = await callMcp(root, "taxharness_workpaper_verify", { bundlePath: String(mcpExport.payload.path) });
