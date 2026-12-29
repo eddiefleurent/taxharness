@@ -97,33 +97,42 @@ async function fillReadbackAndReconcile(
 }
 
 describe("2026 readiness promotion, f1040es fetchMode parity, and schema-parity gate", () => {
-  it("reports 52 released staged 2026 federal templates as mapped while f1040es awaits release", () => {
+  it("keeps new templates pending until their draft mappings are verified", () => {
     const stagedFederalKeys = [
       ...Object.keys(manifest2026.federal.core),
       ...Object.keys(manifest2026.federal.supporting),
       ...Object.keys(manifest2026.federal.paymentVoucher),
       ...Object.keys(manifest2026.federal.amendment),
     ];
-    expect(stagedFederalKeys).toHaveLength(53);
+    expect(stagedFederalKeys).toHaveLength(54);
 
     const byKey = new Map(READINESS_MATRIX_2026.map((entry) => [entry.formKey, entry]));
     for (const key of stagedFederalKeys) {
       const entry = byKey.get(key);
       expect(entry?.formKey, `missing matrix entry for ${key}`).toBe(key);
-      const awaitingVoucher = key === "f1040es";
-      expect(entry?.mappingStatus, `${key} mappingStatus`).toBe(awaitingVoucher ? "pending" : "mapped");
-      expect(entry?.draftReadbackCovered, `${key} draftReadbackCovered`).toBe(!awaitingVoucher);
+      const pendingVoucher = key === "f1040es" || key === "f4868";
+      expect(entry?.mappingStatus, `${key} mappingStatus`).toBe(pendingVoucher ? "pending" : "mapped");
+      expect(entry?.draftReadbackCovered, `${key} draftReadbackCovered`).toBe(!pendingVoucher);
     }
 
     const summary = summarize2026Readiness();
-    const stagedStateCount =
-      Object.keys(manifest2026.stateTemplates.official).length +
-      Object.keys(manifest2026.stateTemplates.creditSchedules).length +
-      Object.keys(manifest2026.stateTemplates.amendment).length;
-    const mappedCount = stagedFederalKeys.length - 1 + stagedStateCount;
+    const mappedStates = ["nj_1040", "nj_1040nr", "va_760", "va_760py", "va_763"];
+    for (const key of [...Object.keys(manifest2026.stateTemplates.official), ...Object.keys(manifest2026.stateTemplates.amendment)]) {
+      expect(byKey.get(key)?.mappingStatus, key).toBe(mappedStates.includes(key) ? "mapped" : "pending");
+    }
+    const mappedCount = stagedFederalKeys.length - 2 + mappedStates.length;
     expect(summary.formsByMappingStatus.mapped).toBe(mappedCount);
     expect(summary.draftReadbackCoveredCount).toBe(mappedCount);
   });
+
+  it.skipIf(![DIR_2025, DIR_2026].every((dir) => existsSync(join(dir, "f4868.pdf"))))(
+    "retains every Form 4868 field and adds only the new page one checkbox",
+    async () => {
+      const expected = await extractAcroFormSchema(readFileSync(join(DIR_2025, "f4868.pdf")));
+      expected.set("topmostSubform[0].Page1[0].c1_3[0]", "PDFCheckBox");
+      expect(await extractAcroFormSchema(readFileSync(join(DIR_2026, "f4868.pdf")))).toEqual(expected);
+    },
+  );
 
   it("configures f1040es in 2026 manifest with fetchMode next_year and without duplicating the 2025 voucher hash", () => {
     expect(manifest2026.downloads.f1040es.fetchMode).toBe("next_year");
@@ -131,11 +140,11 @@ describe("2026 readiness promotion, f1040es fetchMode parity, and schema-parity 
     expect(manifest2026.downloads.f1040es.sha256).toBe("");
   });
 
-  it("partitions all 53 staged 2026 federal forms cleanly into 29 zero-drift and 24 dedicated keys", () => {
+  it("partitions all 54 staged 2026 federal forms cleanly into 29 zero-drift and 25 dedicated keys", () => {
     expect(ZERO_DRIFT_2026_FEDERAL_KEYS).toHaveLength(29);
-    expect(DEDICATED_2026_FEDERAL_KEYS).toHaveLength(24);
+    expect(DEDICATED_2026_FEDERAL_KEYS).toHaveLength(25);
     const union = new Set<string>([...ZERO_DRIFT_2026_FEDERAL_KEYS, ...DEDICATED_2026_FEDERAL_KEYS]);
-    expect(union.size).toBe(53);
+    expect(union.size).toBe(54);
     expect(SUPPORTING_FORMS.f1040s1.mapByYear?.[2026]).toBe(mapSchedule12026Fields);
     expect(SUPPORTING_FORMS.f2441.mapByYear?.[2026]).toBe(mapForm24412026Fields);
     expect(SUPPORTING_FORMS.f8839.mapByYear?.[2026]).toBe(mapForm88392026Fields);
@@ -146,7 +155,7 @@ describe("2026 readiness promotion, f1040es fetchMode parity, and schema-parity 
     expect(report.ok, JSON.stringify(report.failures)).toBe(true);
     expect(report.failures).toEqual([]);
     expect(report.checked.length + report.awaitingRelease.length).toBe(29);
-    expect(report.dedicated).toHaveLength(24);
+    expect(report.dedicated).toHaveLength(25);
   });
 
   it("fails schema-parity gate when a test fixture introduces a field rename or a field type change", async () => {
