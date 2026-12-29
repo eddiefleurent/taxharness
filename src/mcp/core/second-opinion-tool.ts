@@ -13,7 +13,7 @@ const taxInput = { ...COMPACT_TAX_INPUT_PROPERTY, required: ["taxYear", "filingS
 export const SECOND_OPINION_TOOL: McpToolDefinition = {
   name: "taxharness_second_opinion",
   title: "Audit filed packet",
-  description: "Filed lines vs return; replay needs input+inputsConfirmed",
+  description: "Audit filed lines vs return; replay needs input+inputsConfirmed",
   annotations: READ_ONLY_ANNOTATIONS,
   inputSchema: {
     type: "object",

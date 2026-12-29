@@ -45,16 +45,12 @@ import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schema
 export const EXPLAIN_LINE_TOOL: McpToolDefinition = {
   name: "taxharness_explain_line",
   title: "Explain line",
-  description: "Line steps/citations/graph",
+  description: "Explain line: steps, citations, graph",
   inputSchema: {
     type: "object",
     properties: {
       input: COMPACT_TAX_INPUT_PROPERTY,
-      line: {
-        type: "string",
-        description: 'Line string "16"/"16a"/"17"/"amt"; omit lists lines',
-        examples: ["16", "16a", "11a", "17", "amt"],
-      },
+      line: { type: "string", description: "string; omit lists all", examples: ["16", "16a", "11a", "17", "amt"] },
       form: { type: "string" },
       state: { type: "string" },
       includeGraph: { type: "boolean" },
@@ -87,7 +83,7 @@ export const DIFF_RETURNS_TOOL: McpToolDefinition = {
 const CHECK_GAPS_TOOL: McpToolDefinition = {
   name: "taxharness_check_gaps",
   title: "Check gaps",
-  description: "Missing-doc radar/opportunities/blockers/queue",
+  description: "Find missing documents, deductions, credits",
   inputSchema: {
     type: "object",
     properties: {

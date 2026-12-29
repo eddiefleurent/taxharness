@@ -27,7 +27,7 @@ const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
 export const LOCAL_SUBMIT_EXTRACTION_TOOL: McpToolDefinition = {
   name: "taxharness_submit_extraction",
   title: "Submit extraction",
-  description: "Validate/dedupe/merge pages or batch",
+  description: "Validate/dedupe/merge extracted form pages or batch",
   inputSchema: {
     type: "object",
     properties: {

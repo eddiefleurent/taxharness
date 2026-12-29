@@ -56,7 +56,7 @@ const ExternalReturnTotalsSchema = z.object({
 
 const EXTERNAL_INPUT_SCHEMA = {
   type: "object",
-  description: "Cents: +refund/-owed",
+  description: "refundOrOwedCents (+refund/-owed)",
   properties: {
     federal: {
       type: "object",
@@ -98,7 +98,7 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_filing_plan",
     title: "Filing plan",
-    description: "Readiness/options/totals",
+    description: "Filing readiness, channels, forms",
     inputSchema: {
       type: "object",
       properties: {
@@ -143,8 +143,8 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_reconcile_external",
-    title: "Reconcile",
-    description: "Tolerance default 100¢, 0 for exact",
+    title: "Reconcile provider totals",
+    description: "Compare totals (toleranceCents default 100, 0 for exact)",
     inputSchema: {
       type: "object",
       properties: {

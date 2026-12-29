@@ -25,7 +25,7 @@ export const MANAGE_ACTIONS = [
 export const HUB_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_hub_list",
-    description: "List hub",
+    description: "Households and returns",
     inputSchema: { type: "object", properties: { archived: BOOL, intent: INTENT_SCHEMA_PROPERTY }, additionalProperties: false },
     annotations: READ_ONLY,
   },
@@ -66,7 +66,7 @@ export const HUB_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_hub_lineage",
-    description: "Timeline/stale/diff",
+    description: "Return timeline, stale data, diff",
     inputSchema: {
       type: "object",
       properties: { workspace: WORKSPACE, against: WORKSPACE, intent: INTENT_SCHEMA_PROPERTY },

@@ -44,7 +44,7 @@ function withApplySchema(tool: McpToolDefinition): McpToolDefinition {
   const properties = isRecord(local.inputSchema.properties) ? local.inputSchema.properties : {};
   return {
     ...local,
-    description: `${tool.description} local/apply`,
+    description: `${tool.description}; local/apply`,
     inputSchema: {
       ...local.inputSchema,
       properties: { ...properties, apply: { type: "boolean" }, expectedRevision: { type: "integer", minimum: 1 } },

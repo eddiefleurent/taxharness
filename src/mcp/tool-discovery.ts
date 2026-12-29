@@ -65,7 +65,7 @@ function buildToolSearchTool(categories: readonly ToolCategory[]): McpToolDefini
   return {
     name: "taxharness_tool_search",
     title: "Search TaxHarness tools",
-    description: `Find TaxHarness tax tools. Areas: ${categories.join(", ")}. No query: browse every tool by area. Gives input schemas for names, includeSchema or <=3 matches. Run one with taxharness_tool_call, or chain several in taxharness_code_execute.`,
+    description: `Search TaxHarness tools by question or keyword. Areas: ${categories.join(", ")}. No query: browse every tool by area. Gives input schemas for names, includeSchema or <=3 matches. Run one with taxharness_tool_call, or chain several in taxharness_code_execute.`,
     inputSchema: {
       type: "object",
       properties: {

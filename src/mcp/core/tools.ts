@@ -46,7 +46,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_validate",
     title: "Validate input",
-    description: "Unknown keys/hints/readiness",
+    description: "Validate fields, readiness",
     inputSchema: TAX_INPUT_OBJECT_SCHEMA,
     outputSchema: VALIDATE_OUTPUT_SCHEMA,
     annotations: READ_ONLY_ANNOTATIONS,
@@ -54,15 +54,15 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_calculate",
     title: "Calculate return",
-    description: "Integer-cent engine; sanitized federal/state summary+readiness",
+    description: "Calculate federal/state tax (cents)",
     inputSchema: TAX_INPUT_OBJECT_SCHEMA,
     outputSchema: CALCULATION_OUTPUT_SCHEMA,
     annotations: READ_ONLY_ANNOTATIONS,
   },
   {
     name: "taxharness_receipts",
-    title: "Receipts",
-    description: "Receipts; citations/steps",
+    title: "Calculation receipts",
+    description: "Receipts: citations, steps",
     inputSchema: RECEIPTS_INPUT_SCHEMA,
     outputSchema: {
       type: "object",

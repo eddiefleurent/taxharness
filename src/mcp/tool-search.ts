@@ -1,35 +1,7 @@
 import type { McpToolDefinition } from "./core/protocol.js";
+import { INTENT_SYNONYMS, QUERY_STOPWORDS, TOOL_SEARCH_ALIASES } from "./tool-search-aliases.js";
 
-export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  taxharness_workspace_confirm: ["w-2", "confirm", "approve", "signoff"],
-  taxharness_reconcile_equity_comp: ["w-2", "1099-b", "rsu", "espp", "iso", "nso", "equity", "stock options", "3921", "3922"],
-  taxharness_fill_wallet_basis: [
-    "1099-da",
-    "crypto",
-    "bitcoin",
-    "btc",
-    "eth",
-    "ethereum",
-    "digital asset",
-    "wallet",
-    "cost basis",
-    "fifo",
-    "hifo",
-  ],
-  taxharness_amend_return: ["1040-x", "amend", "amended", "amendment", "superseding"],
-  taxharness_ingest_files: ["w-2", "k-1", "schedule k-1", "1099", "1098", "pdf", "csv", "upload", "import", "extract"],
-  taxharness_submit_extraction: ["k-1", "schedule k-1", "1099-c", "1099-ltc", "partnership", "s-corp", "ocr", "extract"],
-  taxharness_txf: ["turbotax", "hrblock", "taxact", "txf"],
-  taxharness_transfer_sheet: ["turbotax", "freetaxusa", "hrblock", "manual entry"],
-  taxharness_reconcile_external: ["turbotax", "freetaxusa", "hrblock", "cpa", "provider"],
-  taxharness_inspect_wash_sales: ["1099-b", "8949", "wash sale", "wash-sale", "capital loss"],
-  taxharness_filing_packet: ["8949", "schedule d", "schedule b", "pdf", "paper", "mail", "freetaxusa"],
-  taxharness_calculate: ["1040", "federal", "state", "refund", "owe", "nonresident", "part-year"],
-  taxharness_cross_check: ["transcript", "verify", "compare"],
-  taxharness_second_opinion: ["audit", "review", "filed"],
-  taxharness_check_gaps: ["missing", "opportunities", "deductions", "credits", "military", "retirement", "pension", "rental"],
-  taxharness_explain_line: ["schedule", "worksheet", "citation", "trace"],
-};
+export { TOOL_SEARCH_ALIASES };
 
 const SEGMENT_RE = /[a-z0-9]+(?:-[a-z0-9]+)*/g;
 const HYPHENATED_FORM_RE = /^(?:[a-z]+-\d+[a-z]?|\d+[a-z]?-[a-z0-9]+)$/;
@@ -168,6 +140,25 @@ function tokenizeQuery(query: string): string[] {
   return collectTokens(splitCamelCase(query), false, MAX_QUERY_TOKENS);
 }
 
+function expandQueryWords(text: string, words: readonly string[]): string[] {
+  const padded = ` ${text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()} `;
+  const seen = new Set(words);
+  const out = [...words];
+  for (const [trigger, additions] of Object.entries(INTENT_SYNONYMS)) {
+    const matched = trigger.includes(" ") ? padded.includes(` ${trigger} `) : words.includes(trigger);
+    if (!matched) continue;
+    for (const addition of additions) {
+      if (seen.has(addition) || out.length >= MAX_QUERY_TOKENS * 2) continue;
+      seen.add(addition);
+      out.push(addition);
+    }
+  }
+  return out;
+}
+
 function indexField(text: string): Set<string> {
   const set = new Set<string>();
   for (const token of collectTokens(text, true)) set.add(token);
@@ -175,40 +166,92 @@ function indexField(text: string): Set<string> {
   return set;
 }
 
-function fieldPoints(field: ReadonlySet<string>, word: string, exactWeight: number, boundaryWeight: number): number {
-  if (field.has(word)) return exactWeight;
-  if (isFormToken(word) || !ALPHA_RE.test(word)) return 0;
-  if (word.length >= 3 && (field.has(`${word}s`) || field.has(`${word}es`))) return boundaryWeight;
+function fieldMatch(
+  field: ReadonlySet<string>,
+  word: string,
+  exactWeight: number,
+  boundaryWeight: number,
+): { points: number; strong: boolean } {
+  if (field.has(word)) return { points: exactWeight, strong: true };
+  if (isFormToken(word) || !ALPHA_RE.test(word)) return { points: 0, strong: false };
+  if (word.length >= 3 && (field.has(`${word}s`) || field.has(`${word}es`))) return { points: boundaryWeight, strong: true };
   if (word.length >= 4) {
     for (const token of field) {
-      if (token.startsWith(word)) return boundaryWeight;
+      if (token.startsWith(word)) return { points: boundaryWeight, strong: false };
     }
   }
-  return 0;
+  return { points: 0, strong: false };
 }
 
-function scoreTool(tool: McpToolDefinition, category: string, words: readonly string[]): number {
+function normalizePhrase(text: string): string {
+  const words = splitCamelCase(text)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter((w) => w.length > 0 && w !== "taxharness")
+    .slice(0, MAX_QUERY_TOKENS);
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const cur = words[i] ?? "";
+    const next = words[i + 1];
+    if (next !== undefined) {
+      const spaced = spacedFormToken(cur, next);
+      if (spaced) {
+        out.push(spaced);
+        i++;
+        continue;
+      }
+    }
+    out.push(normalizeFormToken(cur) ?? cur);
+  }
+  return out.join(" ");
+}
+
+function scoreTool(
+  tool: McpToolDefinition,
+  category: string,
+  words: readonly string[],
+  direct: ReadonlySet<string>,
+  paddedQuery: string,
+): number {
+  const aliases = TOOL_SEARCH_ALIASES[tool.name] ?? [];
+  const singleAliases = aliases.filter((alias) => !alias.includes(" "));
+  const phraseAliases = aliases.filter((alias) => alias.includes(" "));
+  const exactAliases = new Set(singleAliases.map((alias) => normalizeFormToken(alias.toLowerCase()) ?? alias.toLowerCase()));
   const nameTokens = indexField(tool.name.replace(/^taxharness_/, "").replaceAll("_", " "));
   const categoryTokens = indexField(category);
   const titleTokens = indexField(tool.title ?? "");
-  const aliasTokens = indexField((TOOL_SEARCH_ALIASES[tool.name] ?? []).join(" "));
+  const aliasTokens = indexField(singleAliases.join(" "));
   const descriptionTokens = indexField(tool.description);
   let total = 0;
-  let matchedWords = 0;
-  for (const word of words) {
-    const form = isFormToken(word);
-    const points =
-      fieldPoints(nameTokens, word, form ? 10 : 5, 2) +
-      fieldPoints(categoryTokens, word, form ? 6 : 4, 2) +
-      fieldPoints(titleTokens, word, form ? 8 : 4, 2) +
-      fieldPoints(aliasTokens, word, form ? 8 : 4, 2) +
-      fieldPoints(descriptionTokens, word, form ? 6 : 2, 1);
-    if (points > 0) {
-      total += points;
-      matchedWords++;
+  const covered = new Set<string>();
+  const required = new Set([...direct].filter((word) => !QUERY_STOPWORDS.has(word)));
+  for (const phrase of phraseAliases) {
+    const norm = normalizePhrase(phrase);
+    if (norm.length > 0 && paddedQuery.includes(` ${norm} `)) {
+      total += 8;
+      for (const token of collectTokens(norm, false)) {
+        if (required.has(token)) covered.add(token);
+      }
     }
   }
-  if (words.length > 1 && matchedWords === words.length) total += 3;
+  for (const word of words) {
+    if (QUERY_STOPWORDS.has(word)) continue;
+    const form = isFormToken(word);
+    const literalNumeric = /^\d+$/.test(word) && exactAliases.has(word);
+    const name = fieldMatch(nameTokens, word, form ? 10 : 5, 2);
+    const cat = fieldMatch(categoryTokens, word, form ? 6 : 4, 2);
+    const title = fieldMatch(titleTokens, word, form ? 8 : 4, 2);
+    const alias = literalNumeric ? { points: 8, strong: true } : fieldMatch(aliasTokens, word, form ? 8 : 6, 2);
+    const desc = fieldMatch(descriptionTokens, word, form ? 6 : 2, 1);
+    const points = Math.min(name.points + cat.points + title.points + alias.points + desc.points, form ? 10 : 8);
+    if (points > 0) {
+      total += direct.has(word) ? points : points / 4;
+      if (required.has(word) && (name.strong || cat.strong || title.strong || alias.strong || desc.strong)) covered.add(word);
+    }
+  }
+  if (required.size > 1 && covered.size === required.size) total += 8;
   return total;
 }
 
@@ -221,11 +264,16 @@ export function rankTools(
   const lower = text.toLowerCase();
   const exact = inArea.filter((tool) => tool.name === lower);
   if (exact.length > 0) return exact;
-  const words = tokenizeQuery(text);
-  if (words.length === 0) return [];
-  return inArea
-    .map((tool) => ({ tool, points: scoreTool(tool, categoryOf(tool.name) ?? "", words) }))
+  const tokens = tokenizeQuery(text);
+  if (tokens.length === 0) return [];
+  const words = expandQueryWords(text, tokens);
+  const direct = new Set(tokens);
+  const paddedQuery = ` ${normalizePhrase(text)} `;
+  const scored = inArea
+    .map((tool) => ({ tool, points: scoreTool(tool, categoryOf(tool.name) ?? "", words, direct, paddedQuery) }))
     .filter((entry) => entry.points > 0)
-    .sort((a, b) => b.points - a.points || a.tool.name.localeCompare(b.tool.name))
-    .map((entry) => entry.tool);
+    .sort((a, b) => b.points - a.points || a.tool.name.localeCompare(b.tool.name));
+  const top = scored[0]?.points ?? 0;
+  const floor = top >= 8 ? top * 0.3 : 0;
+  return scored.filter((entry) => entry.points >= floor).map((entry) => entry.tool);
 }
