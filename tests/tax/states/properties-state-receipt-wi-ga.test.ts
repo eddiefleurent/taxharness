@@ -228,7 +228,7 @@ describe("Property: WI and GA statutory calculation receipt steps", () => {
     );
   });
 
-  it("records the prorated school property tax credit from WI Form 1NPR line 43c", () => {
+  it("records the prorated school property tax credit from WI Form 1NPR line 43c without double-subtracting", () => {
     fc.assert(
       fc.property(fc.constantFrom<TaxYear>(2025, 2026), fc.integer({ min: 3_000, max: 14_000 }), (taxYear, rentDollars) => {
         const draft = wiDraft(taxYear, "single", 60_000, {
@@ -236,13 +236,25 @@ describe("Property: WI and GA statutory calculation receipt steps", () => {
           partYearStates: [{ state: "WI", residency: "part_year", apportionmentRatio: 0.5 }],
         });
         const result = calculateReturn(draft);
-        const credit = result.stateReturns?.find((row) => row.code === "WI")?.lines.find((line) => line.line === "43c")?.amountCents;
+        const wi = result.stateReturns?.find((row) => row.code === "WI");
+        const credit = wi?.lines.find((line) => line.line === "43c")?.amountCents;
         expect(credit).toBeGreaterThan(0);
-        expect(stateReceiptById(draft, "state.WI").steps.find((step) => step.statute === "Wis. Stat. § 71.07(9)")).toEqual({
-          label: "Subtract school property tax credit (Form 1NPR Line 43c)",
-          amountCents: 0 - (credit ?? 0),
+        const receipt = stateReceiptById(draft, "state.WI");
+        expect(receipt.inputs.find((item) => item.factId === "state.WI.school_property_tax_credit")).toEqual({
+          factId: "state.WI.school_property_tax_credit",
+          label: "Prorated school property tax credit (Form 1NPR Line 43c)",
+          amountCents: credit,
           statute: "Wis. Stat. § 71.07(9)",
         });
+        expect(receipt.steps.some((step) => step.statute === "Wis. Stat. § 71.07(9)")).toBe(false);
+        const before = receipt.steps.find((step) => step.label.startsWith("Apportioned"))?.amountCents ?? 0;
+        const subtractions = receipt.steps.filter((step) => step.label.startsWith("Subtract"));
+        expect(
+          Math.max(
+            0,
+            subtractions.reduce((sum, step) => sum + step.amountCents, before),
+          ),
+        ).toBe(wi?.totalTaxCents);
       }),
       { numRuns: 10 },
     );

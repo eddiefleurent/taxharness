@@ -1,4 +1,3 @@
-import { sumSafeCents } from "./core/money.js";
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import type { ApportionedStateReturn, StateReturnResult } from "./core/state-types.js";
 import { stateTaxStatutes } from "./state-citations.js";
@@ -42,19 +41,23 @@ function wiCredits(state: StateReturnResult | ApportionedStateReturn, fullYear: 
   const partYearSchoolCents = lineAmountCents(state, "43c");
   const schoolClaimedCents = partYearSchoolCents || lineAmountCents(state, "16a");
   const usedNonrefundableCents = partYearSchoolCents
-    ? sumSafeCents([lineAmountCents(state, "Apportioned"), -lineAmountCents(state, "Tax")])
-    : sumSafeCents([lineAmountCents(state, "12"), -lineAmountCents(state, "22")]);
+    ? lineAmountCents(state, "Apportioned") - lineAmountCents(state, "Tax")
+    : lineAmountCents(state, "12") - lineAmountCents(state, "22");
+  let schoolReductionCents = schoolClaimedCents;
+  if (usedNonrefundableCents < schoolReductionCents) schoolReductionCents = usedNonrefundableCents;
+  if (schoolReductionCents < 0) schoolReductionCents = 0;
   const eicReductionCents = fullYear ? (state.absorbedRefundableCreditsCents ?? 0) : 0;
-  const eicClaimedCents = fullYear ? sumSafeCents([eicReductionCents, state.refundableCreditsCents ?? 0]) : 0;
+  const eicClaimedCents = fullYear ? eicReductionCents + (state.refundableCreditsCents ?? 0) : 0;
   return {
+    isPartYearSchool: partYearSchoolCents > 0,
     schoolLabel: partYearSchoolCents
       ? "Subtract school property tax credit (Form 1NPR Line 43c)"
       : "Subtract renter's school property tax credit (Form 1 Line 16a)",
     schoolClaimedCents,
-    schoolReductionCents: Math.max(0, Math.min(schoolClaimedCents, usedNonrefundableCents)),
+    schoolReductionCents,
     eicReductionCents,
     eicClaimedCents,
-    eicExcessCents: sumSafeCents([eicClaimedCents, -eicReductionCents]),
+    eicExcessCents: eicClaimedCents - eicReductionCents,
   };
 }
 
@@ -84,11 +87,21 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
       fact("state.GA.path2college_529", "Path2College 529 plan deduction (Schedule 1 Line 9)", ga529Cents, "O.C.G.A. § 48-7-27(a)(11.1)"),
     );
   }
+  if (wi?.isPartYearSchool && apportioned) {
+    inputs.push(
+      fact(
+        "state.WI.school_property_tax_credit",
+        "Prorated school property tax credit (Form 1NPR Line 43c)",
+        wi.schoolClaimedCents,
+        "Wis. Stat. § 71.07(9)",
+      ),
+    );
+  }
   if (wi && wi.eicClaimedCents > 0) {
     inputs.push(fact("state.WI.earned_income_credit", "Wisconsin earned income credit", wi.eicClaimedCents, "Wis. Stat. § 71.07(9e)"));
   }
   const steps = [amount("State taxable income", state.taxableIncomeCents, statutes?.statute)];
-  if (wi && wi.schoolReductionCents > 0) {
+  if (wi && wi.schoolReductionCents > 0 && !(wi.isPartYearSchool && apportioned)) {
     steps.push(amount(wi.schoolLabel, 0 - wi.schoolReductionCents, "Wis. Stat. § 71.07(9)"));
   }
   if (apportioned) {
@@ -154,6 +167,11 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
             residency === "full_year"
               ? "Path2College 529 plan deduction (Schedule 1 Line 9, O.C.G.A. § 48-7-27(a)(11.1)) reduces Georgia AGI and taxable income."
               : "Path2College 529 plan deduction (Schedule 1 Line 9, O.C.G.A. § 48-7-27(a)(11.1)) is taken into total Georgia AGI before Schedule 3 income allocation.",
+          ]
+        : []),
+      ...(wi?.isPartYearSchool && apportioned
+        ? [
+            "The prorated school property tax credit (Form 1NPR Line 43c, Wis. Stat. § 71.07(9)) is already reflected in apportioned state tax before other-state credit.",
           ]
         : []),
       ...(wi && wi.schoolReductionCents < wi.schoolClaimedCents
