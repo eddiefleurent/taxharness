@@ -15,6 +15,7 @@ import { mergeForm8863 } from "../../src/tax/form-8863-merge.ts";
 import { allocateForm8949Lots, exactLotColumns, partitionForm8949, roundColumnTotals, sumColumns } from "../../src/tax/form-8949-allocation.ts";
 import { applyWashSaleChains } from "../../src/tax/wash-sale-chains.ts";
 import { analyzeCrossAccountWashSales } from "../../src/tax/wash-sale-ledger.ts";
+import { proRata } from "../../src/tax/wash-sale-revisions.ts";
 import { runPassThroughGains, runSection904j } from "./bun_sync_runner_gains.js";
 import { runInternational } from "./bun_sync_runner_intl.js";
 import { runScheduleK1 } from "./bun_sync_runner_k1.js";
@@ -48,7 +49,7 @@ export function runReconcilers(extraForms) {
       const ledger = analyzeCrossAccountWashSales([lossLot, ...reps]);
       const disallowed = [0, 1, 2].map((idx) => chain.links.find((l) => l.replacementId === `rep-${idx + 1}`)?.disallowedLossCents ?? 0);
       const ledgerDis = [0, 1, 2].map((idx) => ledger.matches.find((m) => m.replacementLotId === `rep-${idx + 1}`)?.disallowedLossCents ?? 0);
-      return { disallowed, ledgerDisallowed: ledgerDis, totalDisallowedCents: chain.appliedDisallowedCents };
+      return { firstShare: proRata(c.lossCents, c.u1, c.whole), disallowed, ledgerDisallowed: ledgerDis, totalDisallowedCents: chain.appliedDisallowedCents };
     }
     if (c.kind === "eligibility") {
       const src = c.isCrypto ? "crypto" : "1099-b";

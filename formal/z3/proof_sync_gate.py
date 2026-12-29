@@ -144,6 +144,7 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/states/ptet-out-of-state.ts": ("formal/z3/state_ptet_out_of_state.py",),
     "src/tax/trader-mtm.ts": ("formal/z3/trader_election_sync.py",),
     "src/tax/wash-sale-chains.ts": WASH_MATCHING_PROOFS,
+    "src/tax/wash-sale-revisions.ts": WASH_MATCHING_PROOFS,
     "src/tax/wash-sale-holdings.ts": WASH_MATCHING_PROOFS,
     "src/tax/wash-sale-ledger.ts": WASH_MATCHING_PROOFS,
     "src/tax/wash-sale-rollover.ts": ("formal/z3/wash_rollover_sync.py",),

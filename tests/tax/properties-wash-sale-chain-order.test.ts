@@ -3,6 +3,7 @@ import { capitalWarnings } from "../../src/tax/capital-warnings.js";
 import type { CapitalAcquisition, CapitalLot, TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { applyWashSaleChains } from "../../src/tax/wash-sale-chains.js";
+import { analyzeCrossAccountWashSales } from "../../src/tax/wash-sale-ledger.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const A = { broker: "Schwab", accountId: "S-1", accountType: "Individual" };
@@ -227,7 +228,11 @@ describe("Broker-Zero wash-sale chain replacement order", () => {
     );
     expect(applyWashSaleChains([loss, various, later]).links).toEqual([]);
     const earlier = lot("V", B, { dateAcquired: "Various", dateSold: iso(90), proceedsCents: 90_000, costBasisCents: 60_000 });
-    expect(applyWashSaleChains([loss, earlier, later]).links.map((link) => link.replacementId)).toEqual(["R"]);
+    expect(applyWashSaleChains([loss, earlier, later]).links).toEqual([]);
+    const boundary = lot("V", B, { dateAcquired: "Various", dateSold: iso(70), proceedsCents: 90_000, costBasisCents: 60_000 });
+    expect(applyWashSaleChains([loss, boundary, later]).links).toEqual([]);
+    const outside = lot("V", B, { dateAcquired: "Various", dateSold: iso(69), proceedsCents: 90_000, costBasisCents: 60_000 });
+    expect(applyWashSaleChains([loss, outside, later]).links.map((link) => link.replacementId)).toEqual(["R"]);
   });
 
   it("keeps newest-first split order so a re-sold replacement washes its pieces in the original sequence", () => {
@@ -266,5 +271,68 @@ describe("Broker-Zero wash-sale chain replacement order", () => {
         expect(chain.appliedDisallowedCents).toBe(2 * d1 + 3 * d2 + 5 * (1_000 - pr) + 2 * (1_000 - pr + d2));
       },
     });
+  });
+});
+
+it("stops both matchers before a third sale closes a three-lot cycle", () => {
+  runProperty({
+    name: "wash-three-lot-cycle",
+    runs: 40,
+    baseSeed: 467,
+    generate: (rng) => rng.int(1, 100_000),
+    check: (costBasisCents) => {
+      const lots = [
+        lot("a", A, { dateAcquired: iso(9), dateSold: iso(10), costBasisCents }),
+        lot("b", B, { dateAcquired: iso(7), dateSold: iso(11), costBasisCents }),
+        lot("c", { ...B, accountId: "C" }, { dateAcquired: iso(8), dateSold: iso(12), costBasisCents }),
+      ];
+      const ledger = analyzeCrossAccountWashSales(lots);
+      const edges = [
+        ["a", "b"],
+        ["b", "c"],
+      ];
+      expect(ledger.matches.map((m) => [m.lossLotId, m.replacementLotId])).toEqual(edges);
+      expect(applyWashSaleChains(lots).links.map((m) => [m.lossLotId, m.replacementId])).toEqual(edges);
+      expect(ledger.totalEstimatedDisallowedCents).toBe(2 * costBasisCents);
+    },
+  });
+});
+
+it("carries a later long-term loss through an already matched sale to open and sold replacements", () => {
+  runProperty({
+    name: "wash-revised-holding-period",
+    runs: 40,
+    baseSeed: 468,
+    generate: (rng) => rng.int(370, 700),
+    check: (days) => {
+      const early = lot("early", A, { dateAcquired: iso(14), dateSold: iso(19), costBasisCents: 100 });
+      const late = lot("late", B, { dateAcquired: iso(22 - days), dateSold: iso(22), term: "long", costBasisCents: 200 });
+      const buy = { id: "end", ...B, description: "ACME", symbol: "ACME", quantity: 10, dateAcquired: iso(24) };
+      const open = applyWashSaleChains([early, late], [buy]);
+      const expected = iso(19 - days);
+      expect(open.links[0]).toMatchObject({ tackedAcquiredDate: expected, basisAdjustmentCents: 300 });
+      expect(open.deferred[0]).toMatchObject({ tackedAcquiredDate: expected, basisAdjustmentCents: 300 });
+      const sold = applyWashSaleChains([early, late, lot("end", B, { ...buy, dateSold: iso(50), proceedsCents: 500 })]);
+      expect(sold.lots.find((row) => row.id === "end")).toMatchObject({ dateAcquired: expected, term: "long" });
+    },
+  });
+});
+
+it("tacks a later five-share loss onto only five of ten downstream shares", () => {
+  runProperty({
+    name: "wash-partial-revised-holding-period",
+    runs: 40,
+    baseSeed: 469,
+    generate: (rng) => rng.int(370, 700),
+    check: (days) => {
+      const early = lot("early", A, { dateAcquired: iso(14), dateSold: iso(19), costBasisCents: 100 });
+      const late = lot("late", B, { quantity: 5, dateAcquired: iso(22 - days), dateSold: iso(22), term: "long", costBasisCents: 200 });
+      const end = lot("end", B, { dateAcquired: iso(24), dateSold: iso(50), proceedsCents: 500 });
+      const sold = applyWashSaleChains([early, late, end]);
+      expect(sold.lots.filter((row) => row.id.startsWith("end"))).toEqual([
+        expect.objectContaining({ quantity: 5, dateAcquired: iso(19), term: "short", washBasisAdjustmentCents: 50 }),
+        expect.objectContaining({ quantity: 5, dateAcquired: iso(19 - days), term: "long", washBasisAdjustmentCents: 250 }),
+      ]);
+    },
   });
 });

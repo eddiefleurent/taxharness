@@ -28,7 +28,7 @@ def cases():
             holdings.append(dict(account="B", id="0", source="acquisition", acquiredDay=0))
         for dead in ([], [1, 3, 5] if len(accounts) > 3 else list(range(len(accounts))), [0, len(holdings)]):
             rows.append(dict(kind="index", rows=holdings[::-1], dead=dead, days=list(range(-1, 6))))
-    losses = [dict(security=s, account=a, soldDay=d) for s, a, d in product("XY", "ABC", range(1, 6))]
+    losses = [dict(security=s, account=a, soldDay=d) for s, a, d in product("XY", "ABC", (1, 2, 3, 4, 5, 32, 33, 34, 35, 36))]
     losses.append(dict(security="X", account="B"))
     for accounts in ("A", "AA", "ABC", "ABBA", "ABBAC", "ABCCB"):
         for days in ([3, 2, 5, 4, 1], [3, 2, 1, 5, 4], [1, 2, 3, 4, 5], [4, 1, 2, 3, 5], [2, 2, 2, 2, 2]):
@@ -177,7 +177,12 @@ def expected(c):
     if c["kind"] == "unknown":
         return dict(
             eligible=[
-                any(e["security"] == loss["security"] and e["account"] != loss["account"] and e.get("soldDay", 99) > loss.get("soldDay", 0) for e in c["entries"])
+                any(
+                    e["security"] == loss["security"]
+                    and e["account"] != loss["account"]
+                    and ("soldDay" not in loss or "soldDay" not in e or e["soldDay"] >= loss["soldDay"] - 30)
+                    for e in c["entries"]
+                )
                 for loss in c["losses"]
             ]
         )

@@ -167,6 +167,21 @@ function proRataCents(lossCents: number, matchedUnits: number, lossUnits: number
   return Number((loss * BigInt(matchedUnits) + total / 2n) / total);
 }
 
+function blockedUnits(incoming: Map<string, Map<string, number>>, loss: string, replacement: string): number {
+  let blocked = 0;
+  for (const [source, units] of incoming.get(loss) ?? []) {
+    const ancestors = new Set([source]);
+    for (const ancestor of ancestors) {
+      if (ancestor === replacement) {
+        blocked += units;
+        break;
+      }
+      for (const parent of incoming.get(ancestor)?.keys() ?? []) ancestors.add(parent);
+    }
+  }
+  return blocked;
+}
+
 function matchEntries(key: string, losses: LossEntry[], replacements: ReplacementEntry[]): CrossAccountWashSaleMatch[] {
   if (losses.length === 0 || replacements.length === 0) return [];
   losses.sort(compareLoss);
@@ -208,6 +223,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
     return cur;
   };
   const matches: CrossAccountWashSaleMatch[] = [];
+  const incoming = new Map<string, Map<string, number>>();
   let windowStart = 0;
   for (const loss of losses) {
     const minDay = loss.soldDay - WINDOW_DAYS;
@@ -233,17 +249,22 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
       if (rep === undefined) break;
       if (rep.acquiredDay > maxDay) break;
       const available = expectDefined(capacity[i]);
-      if (available <= 0 || (rep.soldDay !== undefined && rep.soldDay <= loss.soldDay)) {
-        nextLive[i] = i + 1;
-        i = findLive(i + 1);
-        continue;
-      }
       if (sameAccount(loss.lot, rep)) {
         i = findNextDiffAcct(i);
         continue;
       }
+      if (rep.source === "lot" && rep.id === loss.lot.id) {
+        i = findLive(i + 1);
+        continue;
+      }
+      const blocked = rep.source === "lot" ? blockedUnits(incoming, loss.lot.id, rep.id) : 0;
+      const eligible = Math.min(remainingUnits, lossUnits - blocked);
+      if (eligible <= 0) {
+        i = findLive(i + 1);
+        continue;
+      }
       const exact = loss.units !== undefined && rep.units !== undefined;
-      const matchedUnits = exact ? Math.min(remainingUnits, available) : available;
+      const matchedUnits = exact ? Math.min(eligible, available) : available;
       const leftoverUnits = exact ? remainingUnits - matchedUnits : 0;
       matchedUnitsTotal += matchedUnits;
       const remainingCents = sumSafeCents([loss.lossCents, -allocatedCentsTotal]);
@@ -257,6 +278,11 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
       if (updatedCapacity <= 0) nextLive[i] = i + 1;
       remainingUnits = leftoverUnits;
       const permanent = isIraAccountType(rep.accountType);
+      if (rep.source === "lot" && !permanent) {
+        const sources = incoming.get(rep.id) ?? new Map<string, number>();
+        sources.set(loss.lot.id, exact ? matchedUnits : Number.MAX_SAFE_INTEGER);
+        incoming.set(rep.id, sources);
+      }
       matches.push({
         securityKey: key,
         lossLotId: loss.lot.id,

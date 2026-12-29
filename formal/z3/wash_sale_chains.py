@@ -52,15 +52,14 @@ def wash_match_eligibility_model(
     is_mtm=BoolVal(False),
     *,
     window_days: int = WASH_WINDOW_DAYS,
-    guard_already_sold: bool = True,
     exclude_crypto: bool = True,
     exclude_mtm: bool = True,
 ):
+    del rep_sold, has_rep_sold
     in_window = And(rep_acq >= loss_sold - window_days, rep_acq <= loss_sold + window_days)
-    not_already_sold = Not(And(has_rep_sold, rep_sold <= loss_sold)) if guard_already_sold else BoolVal(True)
     not_crypto = Not(is_crypto) if exclude_crypto else BoolVal(True)
     not_mtm = Not(is_mtm) if exclude_mtm else BoolVal(True)
-    return And(not_crypto, not_mtm, Not(same_acct), in_window, not_already_sold)
+    return And(not_crypto, not_mtm, Not(same_acct), in_window)
 
 
 def single_account_short_circuit_model(
@@ -151,6 +150,7 @@ def wash_sale_chains_expected(case: dict) -> dict:
         )
         return {
             "disallowed": [vals["d1"], vals["d2"], vals["d3"]],
+            "firstShare": vals["d1"],
             "ledgerDisallowed": [vals["d1"], vals["d2"], vals["d3"]],
             "totalDisallowedCents": vals["total"],
         }
@@ -190,7 +190,14 @@ def prove_wash_sale_chains(prove, expect_counterexample) -> None:
     loss_cents, u1, u2, u3 = Ints("wsLossCents wsU1 wsU2 wsU3")
     for whole in (3, 7, 10):
         m = wash_sale_3lot_model(loss_cents, u1, u2, u3, whole)
+        extra = Int("wsAdditionalBasis")
+        revised = wash_sale_3lot_model(loss_cents + extra, u1, u2, u3, whole)
         total_u = u1 + u2 + u3
+        prove(
+            f"wash-sale fully matched loss passes added basis through existing shares (whole={whole})",
+            [loss_cents >= 0, extra >= 0, u1 >= 0, u2 >= 0, u3 >= 0, total_u == whole,
+             revised["total"] - m["total"] != extra],
+        )
         dom = [loss_cents >= 0, u1 >= 0, u2 >= 0, u3 >= 0, total_u <= whole]
         prove(
             f"wash-sale 3-lot cumulative pro-rata conservation (whole={whole})",
@@ -229,21 +236,30 @@ def prove_wash_sale_chains(prove, expect_counterexample) -> None:
     )
     elig = wash_match_eligibility_model(loss_sold, rep_acq, rep_sold, has_rep_sold, same_acct, is_crypto, is_mtm)
     prove(
-        "wash-sale 30-day window, crypto/MTM exclusion, same-account, and already-sold guard",
+        "wash-sale 30-day window, crypto/MTM exclusion, same-account, and pre-sold eligibility",
         [
             Not(And(
                 Implies(elig, _abs(rep_acq - loss_sold) <= WASH_WINDOW_DAYS),
                 Implies(elig, Not(same_acct)),
                 Implies(elig, Not(is_crypto)),
                 Implies(elig, Not(is_mtm)),
-                Implies(elig, Or(Not(has_rep_sold), rep_sold > loss_sold)),
                 Implies(
                     And(
                         Not(is_crypto),
                         Not(is_mtm),
                         Not(same_acct),
                         _abs(rep_acq - loss_sold) == WASH_WINDOW_DAYS,
-                        Or(Not(has_rep_sold), rep_sold > loss_sold),
+                    ),
+                    elig,
+                ),
+                Implies(
+                    And(
+                        Not(is_crypto),
+                        Not(is_mtm),
+                        Not(same_acct),
+                        _abs(rep_acq - loss_sold) <= WASH_WINDOW_DAYS,
+                        has_rep_sold,
+                        rep_sold <= loss_sold,
                     ),
                     elig,
                 ),
@@ -257,10 +273,10 @@ def prove_wash_sale_chains(prove, expect_counterexample) -> None:
         "wash-sale 31-day window mutant accepts out-of-window replacement",
         [win31_mut, Not(_abs(rep_acq - loss_sold) <= WASH_WINDOW_DAYS)],
     )
-    sold_mut = wash_match_eligibility_model(loss_sold, rep_acq, rep_sold, has_rep_sold, same_acct, is_crypto, is_mtm, guard_already_sold=False)
+    sold_mut = And(elig, Or(Not(has_rep_sold), rep_sold > loss_sold))
     expect_counterexample(
-        "wash-sale missing already-sold guard accepts replacement sold on or before loss sale",
-        [sold_mut, has_rep_sold, rep_sold <= loss_sold],
+        "wash-sale already-sold guard mutant rejects replacement sold on or before loss sale",
+        [elig, has_rep_sold, rep_sold <= loss_sold, Not(sold_mut)],
     )
     crypto_mut = wash_match_eligibility_model(loss_sold, rep_acq, rep_sold, has_rep_sold, same_acct, is_crypto, is_mtm, exclude_crypto=False)
     expect_counterexample(

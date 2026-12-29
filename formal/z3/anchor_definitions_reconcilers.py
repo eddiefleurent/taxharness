@@ -20,13 +20,16 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "export function computeWashSaleEligibleIds(context: CapitalLotContext): ReadonlySet<string> {",
             "lot.isMarkToMarket !== true &&",
         ],
-        "src/tax/wash-sale-chains.ts": [
+        "src/tax/wash-sale-revisions.ts": [
             "function proRata(cents: number, part: number, whole: number): number {",
             "return Number((BigInt(cents) * BigInt(part) + BigInt(whole) / 2n) / BigInt(whole));",
+        ],
+        "src/tax/wash-sale-chains.ts": [
             "const maxDay = soldDay + WASH_SALE_WINDOW_DAYS;",
             "if (rep.acquiredDay > maxDay || matched >= piece.units) break;",
-            "if (rep.unused <= 0 || (rep.soldDay !== undefined && rep.soldDay <= soldDay)) {",
+            "if (rep.unused <= 0) {",
             "if (rep.account === loss.account) {",
+            'if (rep.source === "lot" && rep.id === piece.washedBy) {',
             "matched += part.units;",
             "const disallowed = sumSafeCents([proRata(lossCents, matched, piece.units), -allocated]);",
             "allocated = sumSafeCents([allocated, disallowed]);",
@@ -204,7 +207,7 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "soldDay: dayNumber(lot.dateSold),",
             "function proRataCents(lossCents: number, matchedUnits: number, lossUnits: number): number {",
             "return Number((loss * BigInt(matchedUnits) + total / 2n) / total);",
-            "if (available <= 0 || (rep.soldDay !== undefined && rep.soldDay <= loss.soldDay)) {",
+            "if (rep.source === \"lot\" && rep.id === loss.lot.id) {",
             "matchedUnitsTotal += matchedUnits;",
             "sumSafeCents([proRataCents(loss.lossCents, matchedUnitsTotal, lossUnits), -allocatedCentsTotal])",
             "const permanent = isIraAccountType(rep.accountType);",

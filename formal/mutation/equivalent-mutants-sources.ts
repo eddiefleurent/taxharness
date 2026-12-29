@@ -97,17 +97,11 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("At the sentinel the optional account is undefined and cannot equal the starting holding account."),
   ["src/tax/wash-sale-chains.ts|reserve|for (let i = findLive(nextLive, len, windowStart(holdings, soldDay - WASH_SALE_WINDOW_DAYS)); i < len; ) {|<-><=#1"]:
     mathEntry("At the end sentinel the holding is undefined and the first guard exits without allocating anything."),
-  ["src/tax/wash-sale-chains.ts|reserve|if (rep.unused <= 0 || (rep.soldDay !== undefined && rep.soldDay <= soldDay)) {|<=-><#1"]:
-    mathEntry("Zero unused capacity contributes no units even if visited. Exhausted entries either have a successor or take a zero minimum."),
-  ["src/tax/wash-sale-chains.ts|reserve|nextLive[i] = i + 1;|1->0#1"]:
-    mathEntry("Leaving an exhausted or already sold holding in the index only defers its removal. The next scan checks availability and sale date before taking units."),
-  ["src/tax/wash-sale-chains.ts|reserve|i = findLive(nextLive, len, i + 1);|1->0#1"]:
-    mathEntry("Before continuing the scan this holding is exhausted or already sold and its successor has been installed, so findLive(i) equals findLive(i+1)."),
   ["src/tax/wash-sale-chains.ts|reserve|if (rep.unused <= 0) nextLive[i] = i + 1;|<=-><#1"]:
     mathEntry("Leaving an exhausted or already sold holding in the index only defers its removal. The next scan checks availability and sale date before taking units."),
   ["src/tax/wash-sale-chains.ts|reserve|if (rep.unused <= 0) nextLive[i] = i + 1;|1->0#1"]:
     mathEntry("Leaving an exhausted or already sold holding in the index only defers its removal. The next scan checks availability and sale date before taking units."),
-  ["src/tax/wash-sale-chains.ts|reserve|i = findLive(nextLive, len, i + 1);|1->0#2"]:
+  ["src/tax/wash-sale-chains.ts|reserve|i = findLive(nextLive, len, i + 1);|1->0#1"]:
     mathEntry("Before continuing the scan this holding is exhausted or already sold and its successor has been installed, so findLive(i) equals findLive(i+1)."),
   ["src/tax/wash-sale-chains.ts|takeReplacementUnits|for (let i = 0; i < holding.pieces.length && remaining > 0; i++) {|<-><=#1"]:
     mathEntry("Only the first piece can be unused. Each split appends a taken piece and leaves all remaining units first. The requested amount fits that first piece, so later iterations cannot take more."),
@@ -123,7 +117,7 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("At the end sentinel the holding is undefined and the first guard exits without allocating anything."),
   ["src/tax/wash-sale-chains.ts|washPiece|if (rep.acquiredDay > maxDay || matched >= piece.units) break;|>=->>#1"]:
     mathEntry("The loop checks completion both before taking units and after the allocation. Equality stops at the other guard with no further allocation."),
-  ["src/tax/wash-sale-chains.ts|washPiece|if (rep.unused <= 0 || (rep.soldDay !== undefined && rep.soldDay <= soldDay)) {|<=-><#1"]:
+  ["src/tax/wash-sale-chains.ts|washPiece|if (rep.unused <= 0) {|<=-><#1"]:
     mathEntry("Zero unused capacity contributes no units even if visited. Exhausted entries either have a successor or take a zero minimum."),
   ["src/tax/wash-sale-chains.ts|washPiece|nextLive[i] = i + 1;|1->0#1"]:
     mathEntry("Leaving an exhausted or already sold holding in the index only defers its removal. The next scan checks availability and sale date before taking units."),
@@ -139,8 +133,8 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("Leaving an exhausted or already sold holding in the index only defers its removal. The next scan checks availability and sale date before taking units."),
   ["src/tax/wash-sale-chains.ts|washPiece|if (matched >= piece.units) break;|>=->>#1"]:
     mathEntry("The loop checks completion both before taking units and after the allocation. Equality stops at the other guard with no further allocation."),
-  ["src/tax/wash-sale-chains.ts|washPiece|i = findLive(nextLive, len, i + 1);|1->0#2"]:
-    mathEntry("Before continuing the scan this holding is exhausted or already sold and its successor has been installed, so findLive(i) equals findLive(i+1)."),
+  ["src/tax/wash-sale-chains.ts|washPiece|i = findLive(nextLive, len, i + 1);|1->0#4"]:
+    mathEntry("Demand remains only after consuming all unused units. The exhausted holding already points to its successor, so findLive(i) equals findLive(i+1)."),
   ["src/tax/wash-sale-chains.ts|pieceLot|const soldDate = lot.dateSold ?? \"\";|lot.dateSold ?? \"\"->lot.dateSold#1"]:
     mathEntry("The sales filter and lot builder require a defined sale day from a dated lot before sorting, matching or emitting its pieces."),
   ["src/tax/wash-sale-chains.ts|pieceLot|const inferred = piece.tacked ? (inferHoldingPeriod(dateAcquired ?? \"\", soldDate) ?? lot.term) : lot.term;|inferHoldingPeriod(dateAcquired ?? \"\", soldDate) ?? lot.term->inferHoldingPeriod(dateAcquired ?? \"\", soldDate)#1"]:
@@ -225,24 +219,12 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("Without a measured loss quantity exact is false, so matching consumes all available capacity, allocates all remaining cents and sets leftover units to zero."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|for (let i = findLive(windowStart); i < replacements.length; ) {|<-><=#1"]:
     mathEntry("At the length sentinel the replacement is undefined and the next guard breaks before any match or capacity update."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|if (available <= 0 || (rep.soldDay !== undefined && rep.soldDay <= loss.soldDay)) {|<=-><#1"]:
-    mathEntry("Exhausting a replacement immediately advances its nextLive pointer. A later lookup cannot return that zero-capacity entry."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|nextLive[i] = i + 1;|1->0#1"]:
-    mathEntry("Omitting the shortcut for an exhausted or sold replacement only revisits it at the explicit availability and sale-date guard, which advances to the following index."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|i = findLive(i + 1);|1->0#1"]:
-    mathEntry("The current entry has already been linked to its successor. If demand remains after matching, the entire replacement was consumed."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|exact && leftoverUnits > 0|&&->||#1"]:
     mathEntry("For an exact final match cumulative units equal the whole loss, so the pro rata amount less previous allocations equals the remaining cents. Inexact matches have no leftover units."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|exact && leftoverUnits > 0|>->>=#1"]:
     mathEntry("For an exact final match cumulative units equal the whole loss, so the pro rata amount less previous allocations equals the remaining cents. Inexact matches have no leftover units."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|if (updatedCapacity <= 0) nextLive[i] = i + 1;|<=-><#1"]:
-    mathEntry("Omitting the shortcut for an exhausted or sold replacement only revisits it at the explicit availability and sale-date guard, which advances to the following index."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|if (updatedCapacity <= 0) nextLive[i] = i + 1;|1->0#1"]:
-    mathEntry("Omitting the shortcut for an exhausted or sold replacement only revisits it at the explicit availability and sale-date guard, which advances to the following index."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|lossSoldDate: loss.lot.dateSold ?? \"\",|loss.lot.dateSold ?? \"\"->loss.lot.dateSold#1"]:
     mathEntry("A parsed day is required for this entry and is constructed only from a defined date, so the empty date fallback cannot run."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|i = findLive(i + 1);|1->0#2"]:
-    mathEntry("The current entry has already been linked to its successor. If demand remains after matching, the entire replacement was consumed."),
   ["src/tax/wash-sale-ledger.ts|matchParsedCrossAccountGroup|dateAcquired: lot.dateAcquired ?? \"\",|lot.dateAcquired ?? \"\"->lot.dateAcquired#1"]:
     mathEntry("A parsed day is required for this entry and is constructed only from a defined date, so the empty date fallback cannot run."),
   ["src/tax/wash-sale-ledger.ts|matchGroup|let singlePair = group.length + acquisitions.length > 0;|+->-#1"]:

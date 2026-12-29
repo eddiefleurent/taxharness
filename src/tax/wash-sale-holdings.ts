@@ -1,7 +1,7 @@
 import type { ParsedCapitalAcquisition, ParsedCapitalLot } from "./capital-lot-context.js";
 import { expectDefined, sumSafeCents } from "./core/money.js";
 import type { CapitalAcquisition, CapitalLot } from "./core/schemas.js";
-import { isIraAccountType, washSaleSecurityKey } from "./wash-sale-ledger.js";
+import { isIraAccountType, WASH_SALE_WINDOW_DAYS, washSaleSecurityKey } from "./wash-sale-ledger.js";
 
 export interface Piece {
   units: number;
@@ -16,6 +16,11 @@ export interface Piece {
   longHeld: boolean;
   used: boolean;
   washedBy?: string;
+  allocation?: {
+    units: number;
+    loss: number;
+    matches: { target: Piece; holding: Holding; link: import("./wash-sale-chains.js").WashSaleChainLink }[];
+  };
 }
 
 export interface Holding {
@@ -263,9 +268,9 @@ export function buildUndatedIndex(entries: readonly Undated[]): Map<string, Unda
 export function hasUndatedReplacement(index: ReadonlyMap<string, UndatedSecurityTop>, loss: Holding): boolean {
   const top = index.get(loss.security);
   if (!top) return false;
-  const maxSold =
-    top.firstAccount !== loss.account ? top.firstMaxSold : top.secondAccount !== undefined ? top.secondMaxSold : Number.NEGATIVE_INFINITY;
-  return maxSold > (loss.soldDay ?? Number.NEGATIVE_INFINITY);
+  const maxSold = top.firstAccount !== loss.account ? top.firstMaxSold : top.secondAccount !== undefined ? top.secondMaxSold : undefined;
+  if (maxSold === undefined) return false;
+  return loss.soldDay === undefined || maxSold >= loss.soldDay - WASH_SALE_WINDOW_DAYS;
 }
 
 interface AccountReserveIndex {
