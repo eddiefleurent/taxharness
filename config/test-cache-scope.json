@@ -3,6 +3,7 @@
   "rootDocFiles": ["README.md", "AGENTS.md", "LICENSE"],
   "globalDirs": [".github", ".githooks", "assets", "config", "data", "skills"],
   "conditionalTreeDirs": [
+    ".agents",
     "src",
     "dist",
     "docs",
