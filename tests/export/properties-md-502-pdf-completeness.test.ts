@@ -153,6 +153,27 @@ describe("Maryland Form 502 PDF completeness", () => {
     );
   });
 
+  test("itemizers keep line 17b non-negative and reconcile 17a - 17b - 17c to 17 in cents mode at a half-dollar phaseout", async () => {
+    const md = await fillMd(
+      wageDraft(20_000_667, {
+        filingStatus: "mfj",
+        roundingMode: "cents",
+        scheduleA: {
+          stateAndLocalTaxesCents: 0,
+          realEstateTaxesCents: 800_000,
+          mortgageInterestCents: 2_000_000,
+          charitableCashCents: 500_000,
+        },
+      }),
+    );
+    const line17a = Number(md.text("Enter 17a "));
+    const line17b = Number(md.text("Enter 17a  2"));
+    const line17c = Number(md.text("Enter 17a  3"));
+    const line17 = Number(md.text("Enter 17"));
+    expect(line17b).toBeGreaterThanOrEqual(0);
+    expect(line17a - line17b - line17c).toBe(line17);
+  });
+
   test("Social Security benefits are reported on line 11 and do not call for Form 502SU", async () => {
     const md = await fillMd(wageDraft(5_000_000, { ssa1099s: [{ box5NetBenefitsCents: 2_000_000, box6FederalTaxWithheldCents: 0 }] }));
     expect(md.text("Enter 11")).toBe("17000");

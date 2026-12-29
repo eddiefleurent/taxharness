@@ -129,11 +129,12 @@ function md502ItemizedLines(s: StateReturnResult, r: TaxCalculationResult) {
   if (federalCents === undefined || federalCents < grossCents) return undefined;
   const phaseoutCents = stateLineCents(s, "17c") ?? 0;
   const dollars = (cents: number) => Number(wholeDollarDigits(cents));
-  return {
-    federal17a: wholeDollarDigits(federalCents),
-    incomeTaxes17b: String(dollars(federalCents) - dollars(phaseoutCents) - dollars(sumSafeCents([grossCents, -phaseoutCents]))),
-    phaseout17c: wholeDollarDigits(phaseoutCents),
-  };
+  const federal17a = dollars(federalCents);
+  const line17 = dollars(sumSafeCents([grossCents, -phaseoutCents]));
+  const rawPhaseout17c = dollars(phaseoutCents);
+  const incomeTaxes17b = Math.max(0, federal17a - rawPhaseout17c - line17);
+  const phaseout17c = federal17a - incomeTaxes17b - line17;
+  return { federal17a: String(federal17a), incomeTaxes17b: String(incomeTaxes17b), phaseout17c: String(phaseout17c) };
 }
 
 export function mapMd502Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency) {
