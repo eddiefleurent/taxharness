@@ -47,6 +47,7 @@ def reconciler_extra_cases() -> dict[str, list[dict]]:
             {"kind": "eligibility", "lossSoldDay": 20_200, "repAcqDay": 20_230, "repSoldDay": 20_250, "sameAccount": False, "isCrypto": False},
             {"kind": "eligibility", "lossSoldDay": 20_200, "repAcqDay": 20_231, "repSoldDay": 20_250, "sameAccount": False, "isCrypto": False},
             {"kind": "eligibility", "lossSoldDay": 20_200, "repAcqDay": 20_190, "repSoldDay": 20_200, "sameAccount": False, "isCrypto": False},
+            {"kind": "eligibility", "lossSoldDay": 20_200, "repAcqDay": 20_180, "repSoldDay": 20_190, "sameAccount": False, "isCrypto": False},
             {"kind": "eligibility", "lossSoldDay": 20_200, "repAcqDay": 20_210, "repSoldDay": 20_250, "sameAccount": False, "isCrypto": True},
             {"kind": "eligibility", "lossSoldDay": 20_200, "repAcqDay": 20_210, "repSoldDay": 20_250, "sameAccount": False, "isCrypto": False, "isMarkToMarket": True},
             {"kind": "eligibility", "lossSoldDay": 20_200, "repAcqDay": 20_210, "repSoldDay": 20_250, "sameAccount": False, "isCrypto": False, "lossIsMarkToMarket": True},

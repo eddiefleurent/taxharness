@@ -136,7 +136,6 @@ function checkLinks({ lots, acquisitions }: Portfolio, chain: WashSaleChainResul
     expect(`${replacement.broker}/${replacement.accountId}`).not.toBe(`${loss.broker}/${loss.accountId}`);
     expect(replacement.symbol).toBe(loss.symbol);
     expect(Math.abs(dayOf(replacement.dateAcquired!) - dayOf(loss.dateSold!))).toBeLessThanOrEqual(30);
-    if (link.replacementSource === "lot") expect(dayOf((replacement as CapitalLot).dateSold!)).toBeGreaterThan(dayOf(loss.dateSold!));
     expect(link.permanentDisallowance).toBe(/ira|roth/i.test(replacement.accountType ?? ""));
     expect(link.basisAdjustmentCents).toBe(link.permanentDisallowance ? 0 : link.disallowedLossCents);
     const key = `${link.replacementSource}:${link.replacementId}`;
@@ -413,5 +412,175 @@ describe("Broker-Zero exact wash-sale basis chains", () => {
     const chain = applyWashSaleChains(lots);
     expect(performance.now() - start).toBeLessThan(1_500);
     checkConservation({ lots, acquisitions: [] }, chain);
+  });
+
+  it("permanently disallows pre-sold IRA replacements and reflects the disallowance in federal tax", () => {
+    runProperty({
+      name: "wash-chain-presold-ira-oracle",
+      runs: 60,
+      baseSeed: 0xb0e0_3106,
+      generate: (rng) => ({ gapBefore: rng.int(1, 30), soldOffset: rng.int(0, 15), lossCents: rng.int(10_000, 300_000) }),
+      check: ({ gapBefore, soldOffset, lossCents }) => {
+        const lossSold = dayOf("2025-05-15");
+        const repAcq = lossSold - gapBefore;
+        const repSold = Math.min(lossSold, repAcq + soldOffset);
+        const lossLot = lot("loss-ira", ACCOUNTS[0], {
+          quantity: 10,
+          dateAcquired: iso(lossSold - 90),
+          dateSold: iso(lossSold),
+          proceedsCents: 1_000_000 - lossCents,
+          costBasisCents: 1_000_000,
+        });
+        const iraRep = lot("rep-ira", ACCOUNTS[3], {
+          quantity: 10,
+          dateAcquired: iso(repAcq),
+          dateSold: iso(repSold),
+          proceedsCents: 1_050_000,
+          costBasisCents: 1_000_000,
+        });
+        const chain = applyWashSaleChains([lossLot, iraRep]);
+        expect(chain.links).toHaveLength(1);
+        expect(chain.links[0]).toMatchObject({
+          lossLotId: "loss-ira",
+          replacementId: "rep-ira",
+          disallowedLossCents: lossCents,
+          basisAdjustmentCents: 0,
+          permanentDisallowance: true,
+        });
+        expect(chain.permanentIraDisallowedCents).toBe(lossCents);
+        expect(chain.deferredBasisCarryforwardCents).toBe(0);
+        checkConservation({ lots: [lossLot, iraRep], acquisitions: [] }, chain);
+      },
+    });
+
+    const lossLot = lot("ira-loss-tax", ACCOUNTS[0], {
+      quantity: 10,
+      dateAcquired: "2025-01-10",
+      dateSold: "2025-05-15",
+      proceedsCents: 700_000,
+      costBasisCents: 1_000_000,
+    });
+    const iraRep = lot("ira-rep-tax", ACCOUNTS[3], {
+      quantity: 10,
+      dateAcquired: "2025-05-01",
+      dateSold: "2025-05-10",
+      proceedsCents: 1_000_000,
+      costBasisCents: 1_000_000,
+    });
+    const baseDraft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 15_000_000, box2FedWithheldCents: 0 }],
+      capitalLots: [lossLot],
+    };
+    const withoutIra = calculateReturn(baseDraft);
+    const withIra = calculateReturn({ ...baseDraft, capitalLots: [lossLot, iraRep] });
+    expect(withIra.invariants).toEqual([]);
+    expect(withIra.federal.scheduleD.netShortTermGainLossCents).toBe(0);
+    expect(withIra.federal.totalTaxCents - withoutIra.federal.totalTaxCents).toBe(72_000);
+  });
+
+  it("shifts basis and tacks holding period onto pre-sold taxable replacements", () => {
+    const lossLot = lot("tax-loss", ACCOUNTS[0], {
+      quantity: 10,
+      term: "long",
+      dateAcquired: "2024-01-01",
+      dateSold: "2025-05-15",
+      proceedsCents: 600_000,
+      costBasisCents: 1_000_000,
+    });
+    const preSoldGain = lot("tax-rep", ACCOUNTS[1], {
+      quantity: 10,
+      term: "short",
+      dateAcquired: "2025-05-01",
+      dateSold: "2025-05-10",
+      proceedsCents: 1_800_000,
+      costBasisCents: 1_000_000,
+    });
+    const chain = applyWashSaleChains([lossLot, preSoldGain]);
+    expect(chain.links).toHaveLength(1);
+    expect(chain.links[0]).toMatchObject({
+      lossLotId: "tax-loss",
+      replacementId: "tax-rep",
+      disallowedLossCents: 400_000,
+      basisAdjustmentCents: 400_000,
+      permanentDisallowance: false,
+    });
+    const adjustedRep = chain.lots.find((row) => row.id === "tax-rep")!;
+    expect(adjustedRep.washBasisAdjustmentCents).toBe(400_000);
+    expect(adjustedRep.term).toBe("long");
+    expect(adjustedRep.dateAcquired).toBe(iso(dayOf("2025-05-01") - (dayOf("2025-05-15") - dayOf("2024-01-01"))));
+    checkConservation({ lots: [lossLot, preSoldGain], acquisitions: [] }, chain);
+
+    const ret = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      w2s: [{ id: "w2-2", owner: "primary", employer: "Acme", box1WagesCents: 12_000_000, box2FedWithheldCents: 0 }],
+      capitalLots: [lossLot, preSoldGain],
+    });
+    expect(ret.invariants).toEqual([]);
+    expect(ret.federal.scheduleD.netShortTermGainLossCents).toBe(0);
+    expect(ret.federal.scheduleD.netLongTermGainLossCents).toBe(400_000);
+  });
+
+  it("cascades 3-lot losses when basis shifting flips a pre-sold gain without washing back or double-washing", () => {
+    const preSoldGain = lot("rep-1", ACCOUNTS[1], {
+      quantity: 10,
+      dateAcquired: "2025-05-05",
+      dateSold: "2025-05-10",
+      proceedsCents: 110_000,
+      costBasisCents: 100_000,
+    });
+    const laterLoss = lot("loss-1", ACCOUNTS[0], {
+      quantity: 10,
+      dateAcquired: "2025-04-20",
+      dateSold: "2025-05-20",
+      proceedsCents: 50_000,
+      costBasisCents: 100_000,
+    });
+    const thirdRep = lot("rep-2", ACCOUNTS[2], {
+      quantity: 10,
+      dateAcquired: "2025-05-25",
+      dateSold: "2025-09-01",
+      proceedsCents: 200_000,
+      costBasisCents: 100_000,
+    });
+    const chain = applyWashSaleChains([preSoldGain, laterLoss, thirdRep]);
+    expect(chain.links.map((l) => [l.lossLotId, l.replacementId, l.disallowedLossCents])).toEqual([
+      ["loss-1", "rep-1", 50_000],
+      ["rep-1", "rep-2", 40_000],
+    ]);
+    expect(chain.lots.find((l) => l.id === "loss-1")!.washSaleDisallowedCents).toBe(50_000);
+    expect(chain.lots.find((l) => l.id === "rep-1")!.washSaleDisallowedCents).toBe(40_000);
+    expect(chain.lots.find((l) => l.id === "rep-2")!.washBasisAdjustmentCents).toBe(40_000);
+    checkConservation({ lots: [preSoldGain, laterLoss, thirdRep], acquisitions: [] }, chain);
+
+    const noCycle = applyWashSaleChains([preSoldGain, laterLoss]);
+    expect(noCycle.links.map((l) => [l.lossLotId, l.replacementId, l.disallowedLossCents])).toEqual([["loss-1", "rep-1", 50_000]]);
+    checkConservation({ lots: [preSoldGain, laterLoss], acquisitions: [] }, noCycle);
+
+    const alreadyWashedLoss = lot("pre-loss", ACCOUNTS[1], {
+      quantity: 10,
+      dateAcquired: "2025-05-05",
+      dateSold: "2025-05-10",
+      proceedsCents: 90_000,
+      costBasisCents: 100_000,
+    });
+    const extraRep = lot("rep-3", ACCOUNTS[2], {
+      quantity: 10,
+      dateAcquired: "2025-05-28",
+      dateSold: "2025-09-10",
+      proceedsCents: 200_000,
+      costBasisCents: 100_000,
+    });
+    const olderLoss = { ...laterLoss, dateAcquired: "2025-01-15" };
+    const noDouble = applyWashSaleChains([alreadyWashedLoss, olderLoss, thirdRep, extraRep]);
+    expect(noDouble.links.filter((l) => l.lossLotId === "pre-loss").map((l) => [l.replacementId, l.disallowedLossCents])).toEqual([
+      ["rep-2", 10_000],
+    ]);
+    checkConservation({ lots: [alreadyWashedLoss, olderLoss, thirdRep, extraRep], acquisitions: [] }, noDouble);
+    checkLinks({ lots: [alreadyWashedLoss, olderLoss, thirdRep, extraRep], acquisitions: [] }, noDouble);
   });
 });

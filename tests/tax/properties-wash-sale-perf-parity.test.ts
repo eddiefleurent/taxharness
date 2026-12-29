@@ -286,7 +286,7 @@ describe("Wash-sale chain sharing and date parsing parity", () => {
             (entry) =>
               entry.security === sale.security &&
               entry.account !== sale.account &&
-              (entry.soldDay === undefined || sale.soldDay === undefined || entry.soldDay > sale.soldDay),
+              (entry.soldDay === undefined || sale.soldDay === undefined || entry.soldDay >= sale.soldDay - 30),
           );
           const actual = hasUndatedReplacement(index, sale as Holding);
           expect(actual).toBe(expected);
@@ -570,7 +570,8 @@ describe("Wash-sale chain sharing and date parsing parity", () => {
   });
 
   it("path-compresses interleaved dead cross-account lots in chains and ledger without skipping missing-account entries", () => {
-    const lots: CapitalLot[] = [];
+    const drainer = perfLot("0000-drain", "A-1", "2024-12-01", "2025-01-05", 1_000, 10_000, 2_000);
+    const lots: CapitalLot[] = [drainer];
     for (let i = 0; i < 2_000; i++) {
       const tag = String(i).padStart(4, "0");
       lots.push(
@@ -578,17 +579,19 @@ describe("Wash-sale chain sharing and date parsing parity", () => {
         perfLot(`${tag}-b`, "B-1", "2025-02-01", "2025-02-10", 12_000, 10_000),
       );
     }
-    const midUnacct = perfLot("1000-u", undefined, "2025-02-01", "2025-06-01", 12_000, 10_000);
+    const midUnacct = perfLot("1000-u", undefined, "2025-02-10", "2025-06-01", 12_000, 10_000);
     const tailRep = perfLot("9999-z", "B-1", "2025-02-20", "2025-06-01", 12_000, 10_000);
     const t0 = performance.now();
     const chain = applyWashSaleChains([...lots, tailRep]);
     expect(performance.now() - t0).toBeLessThan(1_500);
-    expect(chain.links.map((l) => [l.lossLotId, l.replacementId])).toEqual([["0000-a", "9999-z"]]);
+    expect(chain.links.filter((l) => l.lossLotId !== "0000-drain").map((l) => [l.lossLotId, l.replacementId])).toEqual([
+      ["0000-a", "9999-z"],
+    ]);
 
     const t1 = performance.now();
     const ledger = analyzeCrossAccountWashSales([...lots, midUnacct, tailRep]);
     expect(performance.now() - t1).toBeLessThan(1_500);
-    expect(ledger.matches.map((m) => [m.lossLotId, m.replacementLotId])).toEqual([
+    expect(ledger.matches.filter((m) => m.lossLotId !== "0000-drain").map((m) => [m.lossLotId, m.replacementLotId])).toEqual([
       ["0000-a", "1000-u"],
       ["0001-a", "9999-z"],
     ]);

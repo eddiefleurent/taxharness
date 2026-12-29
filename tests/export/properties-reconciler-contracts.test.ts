@@ -38,7 +38,7 @@ function baseLot(overrides: Partial<CapitalLot>): CapitalLot {
 }
 
 describe("Reconciler cross-module contracts", () => {
-  it("aligns wash-sale-ledger with wash-sale-chains on cumulative pro-rata rounding, crypto exclusion, and already-sold guards", () => {
+  it("aligns wash-sale-ledger with wash-sale-chains on cumulative pro-rata rounding, crypto exclusion, and pre-sold replacements", () => {
     runProperty({
       name: "wash-sale-cumulative-rounding-parity",
       runs: 150,
@@ -103,8 +103,14 @@ describe("Reconciler cross-module contracts", () => {
       proceedsCents: 120_000,
       costBasisCents: 100_000,
     });
-    expect(applyWashSaleChains([stockLoss, alreadySoldRep]).links).toEqual([]);
-    expect(analyzeCrossAccountWashSales([stockLoss, alreadySoldRep]).matches).toEqual([]);
+    const preSoldChain = applyWashSaleChains([stockLoss, alreadySoldRep]);
+    const preSoldLedger = analyzeCrossAccountWashSales([stockLoss, alreadySoldRep]);
+    expect(preSoldChain.links.map((l) => [l.lossLotId, l.replacementId, l.disallowedLossCents])).toEqual([
+      ["s-loss", "s-rep-sold", 60_000],
+    ]);
+    expect(preSoldLedger.matches.map((m) => [m.lossLotId, m.replacementLotId, m.disallowedLossCents])).toEqual([
+      ["s-loss", "s-rep-sold", 60_000],
+    ]);
   });
 
   it("aligns form-1099-da-reconcile and crypto-1099da-lots missing-basis predicates on basisAcquisitionId", () => {

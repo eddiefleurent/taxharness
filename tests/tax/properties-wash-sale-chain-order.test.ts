@@ -227,7 +227,11 @@ describe("Broker-Zero wash-sale chain replacement order", () => {
     );
     expect(applyWashSaleChains([loss, various, later]).links).toEqual([]);
     const earlier = lot("V", B, { dateAcquired: "Various", dateSold: iso(90), proceedsCents: 90_000, costBasisCents: 60_000 });
-    expect(applyWashSaleChains([loss, earlier, later]).links.map((link) => link.replacementId)).toEqual(["R"]);
+    expect(applyWashSaleChains([loss, earlier, later]).links).toEqual([]);
+    const boundary = lot("V", B, { dateAcquired: "Various", dateSold: iso(70), proceedsCents: 90_000, costBasisCents: 60_000 });
+    expect(applyWashSaleChains([loss, boundary, later]).links).toEqual([]);
+    const outside = lot("V", B, { dateAcquired: "Various", dateSold: iso(69), proceedsCents: 90_000, costBasisCents: 60_000 });
+    expect(applyWashSaleChains([loss, outside, later]).links.map((link) => link.replacementId)).toEqual(["R"]);
   });
 
   it("keeps newest-first split order so a re-sold replacement washes its pieces in the original sequence", () => {

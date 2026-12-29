@@ -218,6 +218,8 @@ def cases():
     add([lot("a", account=None)], [lot("b", None, 1, None)], chain=False)
     add([lot("a", account=None, broker="")], [lot("b", None, 1, None, broker="")], chain=False)
     add([lot("a", q=1), lot("d", "D", -90, 1, 2), lot("r", "B", -100, 0, 1, 3, washSaleDisallowedCents=3)], [lot("x", "B", 1, None, 2), buy], ledger=False)
+    add([lot("a", q=1), lot("x", "B", -5, -1, 1, -4)], [buy], ledger=False)
+    add([lot("a", q=1), lot("d", "A", -70, 1, 1), lot("r", "B", -100, 0, 1, 3, washSaleDisallowedCents=3)], [lot("w", "D", -31, None, 1), lot("x", "B", 1, None, 1), lot("z", "C", 2, None, 2)], ledger=False)
     return rows
 
 
@@ -274,111 +276,104 @@ def matched(c):
                 continue
             left = round(r["quantity"] * 1000000)
             for b in pool:
-                if b["accountId"] != r["accountId"] or blocked(b) or b.get("dateSold", "Z") <= r["dateSold"]:
+                if b["accountId"] != r["accountId"] or blocked(b):
                     continue
                 if abs(daynum(r, "dateSold") - daynum(b, "dateAcquired")) <= 30:
                     take = min(left, capacity[id(b)])
                     capacity[id(b)] -= take
                     left -= take
-    result = []
-    deferred = []
+    result, deferred, extras = [], [], []
     out = {r["id"]: dict(r) for r in c["lots"]}
-    extras = []
-    for sale in sales:
-        loss = economic_loss(sale)
-        if loss <= 0 or blocked(sale) or (not ledger and sale.get("accountType") == "IRA"):
-            continue
-        if not ledger and any("dateAcquired" not in r and r["accountId"] != sale["accountId"] and r.get("dateSold", "Z") > sale["dateSold"] for r in all_rows):
-            continue
-        whole = round(sale.get("quantity", 1) * 1000000)
-        allocated = used = 0
-        for r in pool:
-            k = r["id"]
-            available = capacity[id(r)]
-            same = bool(sale.get("accountId") and r.get("accountId") == sale["accountId"] and r["broker"] == sale["broker"])
-            sold = daynum(r, "dateSold")
-            start = daynum(r, "dateAcquired")
-            end = daynum(sale, "dateSold")
-            eligible = wash_match_eligibility_model(IntVal(end), IntVal(start), IntVal(sold or 0), BoolVal(sold is not None), BoolVal(same), BoolVal(False))
-            if not available or not scalar(eligible):
+    sale_pieces = {r["id"]: [out[r["id"]]] for r in sales}
+    washed_by, processed, pending = {}, set(), set()
+
+    def wash_sale(sale):
+        if blocked(sale) or (not ledger and sale.get("accountType") == "IRA"):
+            return
+        if not ledger and any("dateAcquired" not in r and r["accountId"] != sale["accountId"] and ("dateSold" not in r or daynum(r, "dateSold") >= daynum(sale, "dateSold") - 30) for r in all_rows):
+            return
+        pieces = [sale] if ledger else [sale_pieces[sale["id"]][0], *reversed(sale_pieces[sale["id"]][1:])]
+        for piece in pieces:
+            if not ledger and piece["washSaleDisallowedCents"] != 0:
                 continue
-            if not ledger and blocked(r):
-                break
-            exact = "quantity" in r and "quantity" in sale
-            take = min(whole - used, available) if exact else available
-            capacity[id(r)] -= take
-            used += take
-            total = share(loss, used, whole) if exact else loss
-            amount = total - allocated
-            allocated = total
-            ira = r.get("accountType") == "IRA"
-            acquisition = r in c["buys"]
-            match = dict(
-                securityKey="X",
-                lossLotId=sale["id"],
-                replacementSource="acquisition" if acquisition else "lot",
-                lossSoldDate=sale["dateSold"],
-                replacementAcquiredDate=r["dateAcquired"],
-                disallowedLossCents=amount,
-                basisAdjustmentCents=0 if ira else amount,
-                permanentDisallowance=ira,
-            )
-            if "quantity" in r:
-                match["matchedMicroShares"] = take
-            if ledger:
-                match.update(replacementLotId=k, quantityEstimated=not exact)
-            else:
-                tacked = day(start - end + daynum(sale, "dateAcquired"))
-                match.update(replacementId=k, tackedAcquiredDate="" if ira else tacked)
-                out[sale["id"]]["washSaleDisallowedCents"] = total
-                if not ira and acquisition and amount:
-                    deferred.append(
-                        dict(
-                            acquisitionId=k,
-                            lossLotId=sale["id"],
-                            securityKey="X",
-                            microShares=take,
-                            basisAdjustmentCents=amount,
-                            tackedAcquiredDate=tacked,
-                            replacementAcquiredDate=r["dateAcquired"],
-                        )
-                    )
-                elif not ira and not acquisition:
-                    changed = out[k]
-                    size = round(changed["quantity"] * 1000000)
-                    if take < size:
-                        changed = dict(out[k], id=k + "#wash-2", quantity=take / 1000000)
-                        out[k]["quantity"] = (size - take) / 1000000
-                        for name in ("proceedsCents", "costBasisCents", "esppOrdinaryIncomeCents", "basisReductionCents", "washBasisAdjustmentCents"):
-                            if name in r:
-                                changed[name] = share(out[k][name], take, size)
-                                out[k][name] -= changed[name]
-                        extras.append(changed)
-                    changed["dateAcquired"] = tacked
-                    if amount or "washBasisAdjustmentCents" in changed:
-                        changed["washBasisAdjustmentCents"] = changed.get("washBasisAdjustmentCents", 0) + amount
-                    changed["term"] = "short"
-                    if r["term"] == "long" or sale["term"] == "long" or daynum(r, "dateSold") - start + end - daynum(sale, "dateAcquired") > 365:
-                        changed["term"] = "long"
-            result.append(match)
-            if not exact or used >= whole:
-                break
+            loss = economic_loss(piece)
+            if loss <= 0:
+                continue
+            whole = round(piece.get("quantity", 1) * 1000000)
+            allocated = used = 0
+            for r in pool:
+                k = r["id"]
+                available = capacity[id(r)]
+                same = bool(sale.get("accountId") and r.get("accountId") == sale["accountId"] and r["broker"] == sale["broker"])
+                sold = daynum(r, "dateSold")
+                start = daynum(r, "dateAcquired")
+                end = daynum(sale, "dateSold")
+                eligible = wash_match_eligibility_model(IntVal(end), IntVal(start), IntVal(sold or 0), BoolVal(sold is not None), BoolVal(same), BoolVal(False))
+                if not available or not scalar(eligible):
+                    continue
+                if ledger and r not in c["buys"] and k == sale["id"]:
+                    continue
+                if not ledger and k == washed_by.get(id(piece)):
+                    continue
+                if not ledger and blocked(r):
+                    break
+                exact = "quantity" in r and "quantity" in piece
+                take = min(whole - used, available) if exact else available
+                capacity[id(r)] -= take
+                used += take
+                total = share(loss, used, whole) if exact else loss
+                amount = total - allocated
+                allocated = total
+                ira = r.get("accountType") == "IRA"
+                acquisition = r in c["buys"]
+                match = dict(securityKey="X", lossLotId=sale["id"], replacementSource="acquisition" if acquisition else "lot", lossSoldDate=sale["dateSold"], replacementAcquiredDate=r["dateAcquired"], disallowedLossCents=amount, basisAdjustmentCents=0 if ira else amount, permanentDisallowance=ira)
+                if "quantity" in r:
+                    match["matchedMicroShares"] = take
+                if ledger:
+                    match.update(replacementLotId=k, quantityEstimated=not exact)
+                else:
+                    tacked = day(start - end + daynum(piece, "dateAcquired"))
+                    match.update(replacementId=k, tackedAcquiredDate="" if ira else tacked)
+                    piece["washSaleDisallowedCents"] = total
+                    if not ira and acquisition and amount:
+                        deferred.append(dict(acquisitionId=k, lossLotId=sale["id"], securityKey="X", microShares=take, basisAdjustmentCents=amount, tackedAcquiredDate=tacked, replacementAcquiredDate=r["dateAcquired"]))
+                    elif not ira and not acquisition:
+                        changed = out[k]
+                        size = round(changed["quantity"] * 1000000)
+                        if take < size:
+                            changed = dict(out[k], id=f"{k}#wash-{len(sale_pieces[k]) + 1}", quantity=take / 1000000)
+                            out[k]["quantity"] = (size - take) / 1000000
+                            for name in ("proceedsCents", "costBasisCents", "esppOrdinaryIncomeCents", "basisReductionCents", "washBasisAdjustmentCents", "washSaleDisallowedCents"):
+                                if name in changed and (name in r or changed[name]):
+                                    changed[name] = share(out[k][name], take, size)
+                                    out[k][name] -= changed[name]
+                            extras.append(changed)
+                            sale_pieces[k].append(changed)
+                        changed["dateAcquired"] = tacked
+                        if amount or "washBasisAdjustmentCents" in changed:
+                            changed["washBasisAdjustmentCents"] = changed.get("washBasisAdjustmentCents", 0) + amount
+                        changed["term"] = "long" if (r["term"] == "long" or piece["term"] == "long" or daynum(r, "dateSold") - start + end - daynum(piece, "dateAcquired") > 365) else "short"
+                        washed_by[id(changed)] = sale["id"]
+                        if amount > 0 and k in processed:
+                            pending.add(k)
+                result.append(match)
+                if not exact or used >= whole:
+                    break
+
+    for sale in sales:
+        processed.add(sale["id"])
+        wash_sale(sale)
+    while not ledger and pending:
+        batch = [s for s in sales if s["id"] in pending]
+        pending.clear()
+        for sale in batch:
+            wash_sale(sale)
     total = sum(m["disallowedLossCents"] for m in result)
     permanent = sum(m["disallowedLossCents"] for m in result if m["permanentDisallowance"])
     if ledger:
         return dict(direct=dict(matches=result, totalEstimatedDisallowedCents=total, permanentDisallowanceCents=permanent), parsed=result)
     ordered = [d for r in c["buys"] for d in reversed(deferred) if d["acquisitionId"] == r["id"]]
-    summary = (
-        dict(
-            links=result,
-            deferred=ordered,
-            appliedDisallowedCents=total,
-            permanentIraDisallowedCents=permanent,
-            deferredBasisCarryforwardCents=sum(d["basisAdjustmentCents"] for d in deferred),
-        )
-        if result
-        else None
-    )
+    summary = dict(links=result, deferred=ordered, appliedDisallowedCents=total, permanentIraDisallowedCents=permanent, deferredBasisCarryforwardCents=sum(d["basisAdjustmentCents"] for d in deferred)) if result else None
     eligible = [("lot:" if r in lots else "acquisition:") + r["id"] for r in all_rows if not blocked(r) and "dateAcquired" in r]
     final = list(out.values()) + extras
     return dict(

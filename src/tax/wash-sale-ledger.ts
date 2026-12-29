@@ -233,13 +233,12 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
       if (rep === undefined) break;
       if (rep.acquiredDay > maxDay) break;
       const available = expectDefined(capacity[i]);
-      if (available <= 0 || (rep.soldDay !== undefined && rep.soldDay <= loss.soldDay)) {
-        nextLive[i] = i + 1;
-        i = findLive(i + 1);
-        continue;
-      }
       if (sameAccount(loss.lot, rep)) {
         i = findNextDiffAcct(i);
+        continue;
+      }
+      if (rep.source === "lot" && rep.id === loss.lot.id) {
+        i = findLive(i + 1);
         continue;
       }
       const exact = loss.units !== undefined && rep.units !== undefined;

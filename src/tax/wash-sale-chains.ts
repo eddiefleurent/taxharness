@@ -84,11 +84,6 @@ function reserve(loss: Sale, units: number, group: SecurityGroup): void {
   for (let i = findLive(nextLive, len, windowStart(holdings, soldDay - WASH_SALE_WINDOW_DAYS)); i < len; ) {
     const rep = holdings[i];
     if (rep === undefined || rep.acquiredDay > maxDay) return;
-    if (rep.unused <= 0 || (rep.soldDay !== undefined && rep.soldDay <= soldDay)) {
-      nextLive[i] = i + 1;
-      i = findLive(nextLive, len, i + 1);
-      continue;
-    }
     const units = Math.min(left, rep.unused);
     rep.unused -= units;
     if (rep.unused <= 0) nextLive[i] = i + 1;
@@ -125,7 +120,7 @@ function proRata(cents: number, part: number, whole: number): number {
   return Number((BigInt(cents) * BigInt(part) + BigInt(whole) / 2n) / BigInt(whole));
 }
 
-function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSaleChainLink[]): void {
+function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSaleChainLink[], pending: Set<Sale>): void {
   const lossCents = -pieceGainCents(piece);
   if (lossCents <= 0) return;
   const { soldDay } = loss;
@@ -138,13 +133,17 @@ function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSa
     const rep = holdings[i];
     if (rep === undefined) break;
     if (rep.acquiredDay > maxDay || matched >= piece.units) break;
-    if (rep.unused <= 0 || (rep.soldDay !== undefined && rep.soldDay <= soldDay)) {
+    if (rep.unused <= 0) {
       nextLive[i] = i + 1;
       i = findLive(nextLive, len, i + 1);
       continue;
     }
     if (rep.account === loss.account) {
       i = findNextDiffAcct(holdings, nextDiffAcct, nextLive, i);
+      continue;
+    }
+    if (rep.id === piece.washedBy) {
+      i = findLive(nextLive, len, i + 1);
       continue;
     }
     if (rep.blocker) break;
@@ -161,6 +160,7 @@ function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSa
           part.tacked = true;
           part.longHeld = part.longHeld || piece.longHeld;
           part.washedBy = loss.id;
+          if (isSale(rep)) pending.add(rep);
         }
         links.push({
           securityKey: loss.security,
@@ -277,11 +277,20 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext): Wash
     const group = groups.get(sale.security);
     if (group) reserve(sale, sale.reserves, group);
   }
-  for (const sale of sales) {
-    if (sale.blocker) continue;
+  const pending = new Set<Sale>();
+  const washSale = (sale: Sale) => {
+    if (sale.blocker) return;
     const group = groups.get(sale.security);
-    if (!group || hasUndatedReplacement(undatedIndex, sale)) continue;
-    for (const piece of orderedPieces(sale)) washPiece(sale, piece, group, links);
+    if (!group || hasUndatedReplacement(undatedIndex, sale)) return;
+    for (const piece of orderedPieces(sale)) {
+      if (piece.washedCents === 0) washPiece(sale, piece, group, links, pending);
+    }
+  };
+  for (const sale of sales) washSale(sale);
+  while (pending.size > 0) {
+    const batch = [...pending].sort(compareSales);
+    pending.clear();
+    for (const sale of batch) washSale(sale);
   }
   const byLot = new Map<CapitalLot, Holding>();
   for (const holding of holdings) if (holding.lot) byLot.set(holding.lot, holding);
