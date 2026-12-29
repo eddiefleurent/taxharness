@@ -28,8 +28,8 @@ const BASE_INPUT = {
 const EXPECTED_OP_EXAMPLES = {
   set: { op: "set", field: "hsa", value: {} },
   add: { op: "add", collection: "w2s", record: {} },
-  update: { op: "update", collection: "w2s", index: 0, changes: {} },
-  remove: { op: "remove", collection: "w2s", index: 0 },
+  update: { op: "update", collection: "w2s", id: "w2-1", changes: {} },
+  remove: { op: "remove", collection: "w2s", id: "w2-1" },
 };
 
 const roots: string[] = [];
@@ -116,6 +116,16 @@ describe("taxharness_template callable field-schema lookup", () => {
     expect(available).toContain("studentLoanInterest");
     expect(available).toContain("form1099Divs");
     expect(available).not.toContain("constructor");
+
+    const distinctUnknown = dispatchToolCall("taxharness_template", { fields: ["hsa", "student-loan", "1098-E"] });
+    expect(distinctUnknown.isError).toBeUndefined();
+    const distinctPayload = payloadOf(distinctUnknown);
+    expect(Object.keys(asRecord(distinctPayload.fieldSchemas))).toEqual(["hsa"]);
+    expect(StringArray.parse(distinctPayload.unknownFields)).toEqual(["student-loan", "1098-E"]);
+
+    const dedupedSanitized = dispatchToolCall("taxharness_template", { fields: ["hsa", "bad field!", "123-45-6789", "$$$"] });
+    expect(dedupedSanitized.isError).toBeUndefined();
+    expect(StringArray.parse(payloadOf(dedupedSanitized).unknownFields)).toEqual(["<non-identifier key>"]);
 
     const twentyFields = available.slice(0, 20);
     const atCap = dispatchToolCall("taxharness_template", { fields: twentyFields });

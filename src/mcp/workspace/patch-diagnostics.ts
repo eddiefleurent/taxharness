@@ -9,8 +9,8 @@ interface PatchIssue {
 const PATCH_OP_EXAMPLES = {
   set: { op: "set", field: "hsa", value: {} },
   add: { op: "add", collection: "w2s", record: {} },
-  update: { op: "update", collection: "w2s", index: 0, changes: {} },
-  remove: { op: "remove", collection: "w2s", index: 0 },
+  update: { op: "update", collection: "w2s", id: "w2-1", changes: {} },
+  remove: { op: "remove", collection: "w2s", id: "w2-1" },
 } as const;
 
 const MAX_DIAGNOSTIC_FIELDS = 10;
@@ -95,7 +95,7 @@ export function invalidOperationsExtra(issues: readonly PatchIssue[], revision: 
     issues,
     revision,
     opExamples: PATCH_OP_EXAMPLES,
-    hint: "Call taxharness_workspace_status with includeFields:true to list settableFields and collections.",
+    hint: "Select records with ids by id (use index only for collections without ids). Call taxharness_workspace_status with includeFields:true to list settableFields and collections.",
   };
 }
 

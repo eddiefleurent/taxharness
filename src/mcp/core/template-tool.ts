@@ -16,6 +16,7 @@ import { toolResult } from "./result.js";
 import { READ_ONLY_ANNOTATIONS, SCHEMA_URI } from "./tool-schemas.js";
 
 const MAX_SCHEMA_FIELDS = 20;
+const FIELD_LIKE_KEY = /^(?=.*[A-Za-z])[A-Za-z0-9_.-]{1,64}$/;
 
 export const TEMPLATE_TOOL: McpToolDefinition = {
   name: "taxharness_template",
@@ -45,17 +46,28 @@ const TemplateArgsSchema = z.object({
   fields: z.array(z.string().trim().min(1).max(120)).min(1).max(MAX_SCHEMA_FIELDS).optional(),
 });
 
+function unknownFieldLabel(field: string): string {
+  return FIELD_LIKE_KEY.test(field) ? field : safeKeyLabel(field);
+}
+
 function lookupFieldSchemas(fields: readonly string[]): Record<string, unknown> {
   const schema = taxInputJsonSchema();
   const props = isRecord(schema.properties) ? schema.properties : {};
   const fieldSchemas: Record<string, unknown> = {};
   const unknownFields: string[] = [];
-  const seen = new Set<string>();
+  const seenFields = new Set<string>();
+  const seenUnknown = new Set<string>();
   for (const field of fields) {
-    if (seen.has(field)) continue;
-    seen.add(field);
-    if (Object.hasOwn(props, field)) fieldSchemas[field] = props[field];
-    else unknownFields.push(safeKeyLabel(field));
+    if (seenFields.has(field)) continue;
+    seenFields.add(field);
+    if (Object.hasOwn(props, field)) {
+      fieldSchemas[field] = props[field];
+      continue;
+    }
+    const label = unknownFieldLabel(field);
+    if (seenUnknown.has(label)) continue;
+    seenUnknown.add(label);
+    unknownFields.push(label);
   }
   return {
     $schema: SCHEMA_URI,
