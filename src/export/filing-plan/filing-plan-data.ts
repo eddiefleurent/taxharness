@@ -94,6 +94,22 @@ function paymentGuidance(owesTax: boolean): string {
     : "This return has no balance due: use mailWithoutPaymentEnclosed and do not enclose a payment.";
 }
 
+export function residenceStateForMailing(
+  state: StateCode | undefined,
+  partYearStates: ReadonlyArray<{ state: StateCode; residency: "full_year" | "part_year" | "nonresident"; endDate?: string }> | undefined,
+): StateCode {
+  if (state && state !== "none") return state;
+  const fullYearEntries = (partYearStates ?? []).filter((entry) => entry.residency === "full_year");
+  if (fullYearEntries.length > 0) return fullYearEntries[fullYearEntries.length - 1]?.state ?? "none";
+  const partYearEntries = (partYearStates ?? []).filter((entry) => entry.residency === "part_year");
+  if (partYearEntries.length === 0) return "none";
+  const withEndDate = partYearEntries.filter((entry): entry is typeof entry & { endDate: string } => Boolean(entry.endDate));
+  if (withEndDate.length > 0) {
+    return withEndDate.reduce((latest, entry) => (entry.endDate >= latest.endDate ? entry : latest)).state;
+  }
+  return partYearEntries[partYearEntries.length - 1]?.state ?? "none";
+}
+
 export function irsMailingAddressFor(state: StateCode, owesTax: boolean, taxYear: number): IrsMailingAddress {
   if (state === "none") {
     return {

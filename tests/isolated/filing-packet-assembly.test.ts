@@ -239,7 +239,7 @@ describe("single-pass in-memory filing packet PDF assembly", () => {
     try {
       emptyLotsBytes = (await generateValidatedFilingPacket(result, { input, officialTemplates: templates })).pdf;
       expect(saveSpy).toHaveBeenCalledTimes(1);
-      expect(loadSpy).toHaveBeenCalledTimes(4);
+      expect(loadSpy).toHaveBeenCalledTimes(2);
 
       loadSpy.mockClear();
       saveSpy.mockClear();
@@ -251,16 +251,16 @@ describe("single-pass in-memory filing packet PDF assembly", () => {
         })
       ).pdf;
       expect(saveSpy).toHaveBeenCalledTimes(1);
-      expect(loadSpy).toHaveBeenCalledTimes(3);
+      expect(loadSpy).toHaveBeenCalledTimes(1);
     } finally {
       loadSpy.mockRestore();
       saveSpy.mockRestore();
     }
 
     const emptyLotsDoc = await PDFDocument.load(emptyLotsBytes, { parseSpeed: ParseSpeeds.Fastest });
-    expect(emptyLotsDoc.getPageCount()).toBe(7);
+    expect(emptyLotsDoc.getPageCount()).toBe(4);
     const no1040Doc = await PDFDocument.load(no1040Bytes, { parseSpeed: ParseSpeeds.Fastest });
-    expect(no1040Doc.getPageCount()).toBe(5);
+    expect(no1040Doc.getPageCount()).toBe(2);
     expect(textOnPage(no1040Doc, 1)).toContain("SYNTH-SCHB-P1");
   });
 

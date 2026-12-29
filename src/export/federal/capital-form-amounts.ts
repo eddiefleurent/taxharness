@@ -1,6 +1,6 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import { taxParamsFor } from "../../tax/core/params.js";
-import type { CapitalLot, RoundingMode, TaxReturnInput } from "../../tax/core/schemas.js";
+import type { CapitalLot, RoundingMode, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import {
   type AllocatedForm8949Lot,
@@ -22,6 +22,7 @@ import {
 } from "../../tax/index.js";
 import type { Federal1040Result, ScheduleDSummary } from "../../tax/results.js";
 import { lineRound } from "../field-format.js";
+import { parseExportInput } from "../parse-export-input.js";
 
 export {
   type AllocatedForm8949Lot,
@@ -238,4 +239,23 @@ export function isScheduleDTriggered(input: TaxReturnInput, result: TaxCalculati
 
 export function isScheduleDNotRequired(input: TaxReturnInput, result: TaxCalculationResult): boolean {
   return result.federal.scheduleD.capitalGainDistributionsCents > 0 && !isScheduleDTriggered(input, result);
+}
+
+export function shouldAttachScheduleD(input: TaxReturnInput, result: TaxCalculationResult): boolean {
+  const sd = result.federal.scheduleD;
+  return (
+    isScheduleDTriggered(input, result) ||
+    sd.capitalGainDistributionsCents !== 0 ||
+    sd.allowableCapitalGainLossCents !== 0 ||
+    sd.combinedCapitalGainLossCents !== 0
+  );
+}
+
+export function shouldAttachForm8949(input: TaxReturnInput, result: TaxCalculationResult): boolean {
+  return scheduleDForm8949Lots(input, result.federal).length > 0;
+}
+
+export function capitalFormsNeeded(rawInput: TaxReturnInputDraft, result: TaxCalculationResult): { scheduleD: boolean; form8949: boolean } {
+  const input = parseExportInput(rawInput);
+  return { scheduleD: shouldAttachScheduleD(input, result), form8949: shouldAttachForm8949(input, result) };
 }

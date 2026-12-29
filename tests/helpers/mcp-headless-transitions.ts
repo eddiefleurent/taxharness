@@ -187,7 +187,7 @@ export async function secondOpinion(client: HeadlessClient, dir: string): Promis
     differences: 0,
     unresolved: 0,
     replayed: false,
-    extractedFormCount: 3,
+    extractedFormCount: 2,
     rows: expect.arrayContaining([
       expect.objectContaining({ form: "Form 1040", line: "11", status: "match", workspaceCents: 228_000, filedCents: 228_000 }),
       expect.objectContaining({ form: "Schedule B", line: "4", status: "match", workspaceCents: 228_000, filedCents: 228_000 }),

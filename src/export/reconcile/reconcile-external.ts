@@ -160,6 +160,37 @@ function makeDiff(
   };
 }
 
+function impliedDeductionCause(
+  federal: TaxCalculationResult["federal"],
+  agiDiff: ExternalReconcileDiff,
+  taxableDiff: ExternalReconcileDiff,
+  toleranceCents: number,
+): string | null {
+  if (taxableDiff.taxHarnessCents <= 0 || taxableDiff.externalCents <= 0) return null;
+  const thImplied = sumSafeCents([agiDiff.taxHarnessCents, -taxableDiff.taxHarnessCents]);
+  const extImplied = sumSafeCents([agiDiff.externalCents, -taxableDiff.externalCents]);
+  const gapCents = sumSafeCents([extImplied, -thImplied]);
+  if (Math.abs(gapCents) <= toleranceCents) return null;
+  const active = [`${federal.deductionUsed} deductionCents (${formatUsd(federal.deductionCents)})`];
+  if (federal.obbbDeductionsCents > 0) {
+    const obbb = federal.obbbDeductions;
+    const parts = [
+      ...(obbb && obbb.seniorDeductionCents > 0 ? [`Senior 65+ deduction ${formatUsd(obbb.seniorDeductionCents)}`] : []),
+      ...(obbb && obbb.tipsDeductionCents > 0 ? [`tips ${formatUsd(obbb.tipsDeductionCents)}`] : []),
+      ...(obbb && obbb.overtimeDeductionCents > 0 ? [`overtime ${formatUsd(obbb.overtimeDeductionCents)}`] : []),
+      ...(obbb && obbb.autoLoanInterestDeductionCents > 0 ? [`auto loan interest ${formatUsd(obbb.autoLoanInterestDeductionCents)}`] : []),
+      ...(obbb && obbb.nonItemizerCharitableDeductionCents > 0
+        ? [`non-itemizer charitable ${formatUsd(obbb.nonItemizerCharitableDeductionCents)}`]
+        : []),
+    ];
+    active.push(
+      `obbbDeductionsCents / Schedule 1-A (${formatUsd(federal.obbbDeductionsCents)}${parts.length ? `: ${parts.join(", ")}` : ""})`,
+    );
+  }
+  if (federal.qbiDeductionCents > 0) active.push(`qbiDeductionCents / Form 8995 (${formatUsd(federal.qbiDeductionCents)})`);
+  return `Implied total deductions (agiCents - taxableIncomeCents) differ by ${formatUsd(gapCents)} (TaxHarness ${formatUsd(thImplied)} vs external ${formatUsd(extImplied)}). Check active TaxHarness deductions: ${active.join("; ")}.`;
+}
+
 export function reconcileExternalTotals(
   input: TaxReturnInputDraft,
   result: TaxCalculationResult,
@@ -298,6 +329,11 @@ export function reconcileExternalTotals(
       likelyCauses.push(
         "Deduction differs: check standard vs. itemized deduction selection, age 65+/blind additional standard deduction, or SALT cap.",
       );
+    }
+    const taxableDiff = federalDiffs.find((d) => d.field === "taxableIncomeCents");
+    if (agiDiff && taxableDiff) {
+      const cause = impliedDeductionCause(result.federal, agiDiff, taxableDiff, tol);
+      if (cause) likelyCauses.push(cause);
     }
     const penaltyCents = form1040Line38PenaltyCents(result.federal);
     const balanceDiffCents = federalDiffs.find((d) => d.field === "refundOrOwedCents")?.diffCents ?? 0;
