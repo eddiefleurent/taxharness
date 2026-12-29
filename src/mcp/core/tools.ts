@@ -1,3 +1,4 @@
+import { sumSafeCents } from "../../tax/core/money.js";
 import { calculateReturn } from "../../tax/engine.js";
 import { buildCalculationReceipts } from "../../tax/index.js";
 import type { ApportionedStateReturn, StateReturnResult } from "../../tax/states/client.js";
@@ -78,6 +79,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
 ];
 
 function summarizeState(state: StateReturnResult | ApportionedStateReturn) {
+  const absorbed = state.absorbedRefundableCreditsCents ?? 0;
+  const refundableCreditsCents = sumSafeCents([state.refundableCreditsCents ?? 0, absorbed]);
   const base = {
     code: state.code,
     name: state.name,
@@ -85,6 +88,9 @@ function summarizeState(state: StateReturnResult | ApportionedStateReturn) {
     formName: state.formName,
     taxableIncomeCents: state.taxableIncomeCents,
     totalTaxCents: state.totalTaxCents,
+    ...(refundableCreditsCents > 0
+      ? { taxBeforeRefundableCreditsCents: sumSafeCents([state.totalTaxCents, absorbed]), refundableCreditsCents }
+      : {}),
     withholdingCents: state.withholdingCents,
     estimatedPaymentsCents: state.estimatedPaymentsCents,
     refundCents: state.refundCents,

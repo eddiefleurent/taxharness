@@ -1,4 +1,6 @@
+import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
+import type { ApportionedStateReturn, StateReturnResult } from "../../tax/core/state-types.js";
 import { calculateReturn } from "../../tax/engine.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { findDuplicateCollectionIdIssues } from "../../workspace/hub-service.js";
@@ -76,9 +78,24 @@ export function evaluateWorkspaceInput(raw: unknown): EvaluationOutcome {
   };
 }
 
+function stateRefundableCreditSummary(state: StateReturnResult | ApportionedStateReturn | undefined) {
+  if (!state) return {};
+  const absorbed = state.absorbedRefundableCreditsCents ?? 0;
+  const refundableCreditsCents = sumSafeCents([state.refundableCreditsCents ?? 0, absorbed]);
+  return refundableCreditsCents > 0
+    ? { taxBeforeRefundableCreditsCents: sumSafeCents([state.totalTaxCents, absorbed]), refundableCreditsCents }
+    : {};
+}
+
 export function totalsOf(evaluation: WorkspaceEvaluation): Record<string, unknown> | null {
   const snapshot = evaluation.snapshot;
   if (!snapshot) return null;
+  const rawStates: ReadonlyArray<StateReturnResult | ApportionedStateReturn> = evaluation.result
+    ? evaluation.result.stateReturns && evaluation.result.stateReturns.length > 0
+      ? evaluation.result.stateReturns
+      : [evaluation.result.state]
+    : [];
+  const rawByCode = new Map<string, StateReturnResult | ApportionedStateReturn>(rawStates.map((state) => [state.code, state]));
   return {
     taxYear: snapshot.taxYear,
     filingStatus: snapshot.filingStatus,
@@ -92,6 +109,7 @@ export function totalsOf(evaluation: WorkspaceEvaluation): Record<string, unknow
     states: Object.entries(snapshot.states).map(([code, state]) => ({
       code,
       totalTaxCents: state.totalTaxCents,
+      ...stateRefundableCreditSummary(rawByCode.get(code)),
       refundOrOwedCents: state.refundOrOwedCents,
     })),
   };

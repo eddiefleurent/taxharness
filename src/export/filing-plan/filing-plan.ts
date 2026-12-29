@@ -46,8 +46,22 @@ interface ExpectedStateTotals {
   residency: string;
   taxableIncomeCents: number;
   totalTaxCents: number;
+  taxBeforeRefundableCreditsCents?: number;
+  refundableCreditsCents?: number;
   withholdingCents: number;
   refundOrOwedCents: number;
+}
+
+function stateRefundableCreditSummary(state: {
+  totalTaxCents: number;
+  refundableCreditsCents?: number;
+  absorbedRefundableCreditsCents?: number;
+}) {
+  const absorbed = state.absorbedRefundableCreditsCents ?? 0;
+  const refundableCreditsCents = sumSafeCents([state.refundableCreditsCents ?? 0, absorbed]);
+  return refundableCreditsCents > 0
+    ? { taxBeforeRefundableCreditsCents: sumSafeCents([state.totalTaxCents, absorbed]), refundableCreditsCents }
+    : {};
 }
 
 interface PaperPacketMetadata {
@@ -272,6 +286,7 @@ export function buildFilingPlan(input: TaxReturnInputDraft, result: TaxCalculati
           residency: s.residency,
           taxableIncomeCents: s.taxableIncomeCents,
           totalTaxCents: s.totalTaxCents,
+          ...stateRefundableCreditSummary(s),
           withholdingCents: s.withholdingCents,
           refundOrOwedCents: sumSafeCents([s.refundCents, -s.amountOwedCents]),
         }))
@@ -283,6 +298,7 @@ export function buildFilingPlan(input: TaxReturnInputDraft, result: TaxCalculati
               residency: "full_year",
               taxableIncomeCents: result.state.taxableIncomeCents,
               totalTaxCents: result.state.totalTaxCents,
+              ...stateRefundableCreditSummary(result.state),
               withholdingCents: result.state.withholdingCents,
               refundOrOwedCents: sumSafeCents([result.state.refundCents, -result.state.amountOwedCents]),
             },
