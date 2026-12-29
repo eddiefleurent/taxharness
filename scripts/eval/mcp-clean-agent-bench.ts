@@ -123,17 +123,17 @@ const CHAIN_SCRIPT = [
   "};",
 ].join("\n");
 
-async function runBench() {
-  const workDir = realpathSync(mkdtempSync(join(tmpdir(), "taxharness-clean-agent-bench-")));
+async function runBench(workDir: string) {
   const csvPath = join(workDir, "consolidated-1099.csv");
   const w2Path = join(workDir, "w2.pdf");
   const outDir = join(workDir, "packet");
   writeFileSync(csvPath, CONSOLIDATED_CSV);
-  const child = spawn("bun", [SERVER_PATH], {
+  const child = spawn(process.execPath || "bun", [SERVER_PATH], {
     cwd: REPO_ROOT,
     env: { PATH: process.env.PATH, HOME: workDir, TMPDIR: workDir, TAXHARNESS_WORKSPACE_DIR: join(workDir, "workspaces") },
     stdio: ["pipe", "pipe", "pipe"],
   });
+  await new Promise<void>((done, fail) => child.once("error", fail).once("spawn", done));
   const lines = createInterface({ input: child.stdout });
   const reader = lines[Symbol.asyncIterator]();
   const closed = new Promise<void>((done) => child.once("close", () => done()));
@@ -337,9 +337,13 @@ async function runBench() {
   } finally {
     child.stdin.end();
     lines.close();
-    await closed.catch(() => undefined);
-    rmSync(workDir, { recursive: true, force: true });
+    await closed;
   }
 }
 
-await runBench();
+const workDir = mkdtempSync(join(tmpdir(), "taxharness-clean-agent-bench-"));
+try {
+  await runBench(realpathSync(workDir));
+} finally {
+  rmSync(workDir, { recursive: true, force: true });
+}

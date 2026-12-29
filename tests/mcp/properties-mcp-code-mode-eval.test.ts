@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -132,6 +132,26 @@ async function startCompactServer(headless: boolean) {
 
   return { dir, listResult, callTool, stop };
 }
+
+it.each([true, false])(
+  "cleans the benchmark directory with Bun off PATH and executable available=%s",
+  (available) => {
+    const root = mkdtempSync(join(tmpdir(), "bench-test-"));
+    try {
+      const script = "./scripts/eval/mcp-clean-agent-bench.ts";
+      const setup = available ? "" : 'Object.defineProperty(process, "execPath", { value: process.env.TMPDIR + "/missing-bun" });';
+      const code = `process.env.PATH = process.env.TMPDIR; ${setup} await import("${script}")`;
+      const result = spawnSync("bun", ["-e", code], { env: { ...process.env, TMPDIR: root }, encoding: "utf8", timeout: 20000 });
+      expect(result.error).toBeUndefined();
+      expect(result.status, result.stderr).toBe(available ? 0 : 1);
+      if (!available) expect(result.stderr).toContain("missing-bun");
+      expect(readdirSync(root).filter((name) => name.startsWith("taxharness-clean-agent-bench-"))).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+  25000,
+);
 
 describe("MCP Code Mode clean-agent eval invariants", () => {
   it("lists exactly the three compact meta-tools within 2,200 bytes in default and headless modes", async () => {
