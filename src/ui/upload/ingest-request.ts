@@ -3,7 +3,7 @@ import type { IngestPipelineResult, IngestProgress } from "../../pipeline/types.
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { apiFetch, readJsonSafe } from "../shared/api.js";
-import { type RenderedTriageImage, withTriageImages } from "./client-pdf-triage-images.js";
+import { type RenderedTriageImage, withTriageImages, withUnlockedPdfs } from "./client-pdf-triage-images.js";
 import { type IngestErrorMeta, IngestRequestError } from "./ingest-errors.js";
 
 export { type RenderedTriageImage, triageImageFieldName, withTriageImages } from "./client-pdf-triage-images.js";
@@ -170,7 +170,7 @@ export async function requestIngest(
   const upload =
     options.triageImages || options.renderTriageImages
       ? await withTriageImages(form, options.renderTriageImages, signal, options.onUnlocked)
-      : form;
+      : await withUnlockedPdfs(form, signal, options.onUnlocked);
   signal?.throwIfAborted();
   return requestMonolithicIngest(upload, onProgress, signal);
 }

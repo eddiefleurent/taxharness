@@ -1,5 +1,6 @@
 import { INGEST_MAX_FILE_BYTES } from "../../security/pdf-preflight.js";
 import { INGEST_MAX_PAGES, unlockLocalPdf } from "../../security/pdf-unlock.js";
+import { IngestRequestError } from "./ingest-errors.js";
 
 function promptForPassword(file: File, upload: boolean, retry: boolean, signal?: AbortSignal): Promise<string | null> {
   return new Promise((resolve) => {
@@ -60,7 +61,7 @@ function promptForPassword(file: File, upload: boolean, retry: boolean, signal?:
   });
 }
 
-export async function prepareBrowserPdf(file: File, upload: boolean, signal?: AbortSignal): Promise<File> {
+export async function prepareBrowserPdf(file: File, upload: boolean, signal?: AbortSignal, documentIndex?: number): Promise<File> {
   signal?.throwIfAborted();
   const limit = INGEST_MAX_FILE_BYTES;
   const limitMb = Math.round(limit / (1024 * 1024));
@@ -78,6 +79,7 @@ export async function prepareBrowserPdf(file: File, upload: boolean, signal?: Ab
     case "locked":
       throw new Error("Incorrect PDF password. Retry the import.");
     case "unsupported":
+      if (documentIndex !== undefined) throw new IngestRequestError("encrypted_pdf", 400, { filename: file.name, documentIndex });
       throw new Error("Couldn’t unlock this PDF locally. Use an unrestricted copy or a CSV export.");
   }
 }
