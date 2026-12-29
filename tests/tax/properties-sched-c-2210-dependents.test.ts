@@ -73,7 +73,10 @@ describe("Form 2210 without prior-year tax", () => {
     await fc.assert(
       fc.property(fc.integer({ min: 5_000_000, max: 30_000_000 }), (necCents) => {
         const input: TaxReturnInputDraft = { ...BASE, form1099Necs: [necFor(necCents)] };
-        expect(blockersOf(input)).toContain("FORM_2210_UNDERPAYMENT_REVIEW");
+        const blocker = filingReadiness(input, calculateReturn(input)).reasons.find((r) => r.code === "FORM_2210_UNDERPAYMENT_REVIEW");
+        expect(blocker?.message).toContain("form2210.letIrsCalculatePenalty: true");
+        expect(blocker?.message).toContain("form2210.priorYearTaxCents");
+        expect(blocker?.message).not.toContain("Review & Fix");
         const billedInput: TaxReturnInputDraft = { ...input, form2210: { letIrsCalculatePenalty: true } };
         const reasons = blockersOf(billedInput);
         expect(reasons).not.toContain("FORM_2210_UNDERPAYMENT_REVIEW");
