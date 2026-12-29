@@ -9,7 +9,7 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 export const WORKPAPER_VERIFY_TOOL: McpToolDefinition = {
   name: "taxharness_workpaper_verify",
   title: "Verify workpapers",
-  description: "Check ZIP hashes, names and 0-cent recompute",
+  description: "Verify workpaper ZIP hashes and 0-cent totals",
   inputSchema: {
     type: "object",
     properties: { bundleBase64: { type: "string", description: "Workpaper ZIP, base64" }, intent: INTENT_SCHEMA_PROPERTY },

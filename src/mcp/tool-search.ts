@@ -17,18 +17,120 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     "hifo",
   ],
   taxharness_amend_return: ["1040-x", "amend", "amended", "amendment", "superseding"],
-  taxharness_ingest_files: ["w-2", "k-1", "schedule k-1", "1099", "1098", "pdf", "csv", "upload", "import", "extract"],
-  taxharness_submit_extraction: ["k-1", "schedule k-1", "1099-c", "1099-ltc", "partnership", "s-corp", "ocr", "extract"],
-  taxharness_txf: ["turbotax", "hrblock", "taxact", "txf"],
+  taxharness_ingest_files: [
+    "w-2",
+    "k-1",
+    "schedule k-1",
+    "1099",
+    "1098",
+    "pdf",
+    "csv",
+    "upload",
+    "import",
+    "extract",
+    "files",
+    "documents",
+  ],
+  taxharness_submit_extraction: [
+    "k-1",
+    "schedule k-1",
+    "1099-c",
+    "1099-ltc",
+    "partnership",
+    "s-corp",
+    "ocr",
+    "extract",
+    "upload",
+    "pdf",
+    "submit",
+    "extraction",
+    "documents",
+    "pages",
+    "validate",
+    "merge",
+  ],
+  taxharness_txf: ["turbotax", "hrblock", "taxact", "txf", "file", "export", "print"],
   taxharness_transfer_sheet: ["turbotax", "freetaxusa", "hrblock", "manual entry"],
   taxharness_reconcile_external: ["turbotax", "freetaxusa", "hrblock", "cpa", "provider"],
   taxharness_inspect_wash_sales: ["1099-b", "8949", "wash sale", "wash-sale", "capital loss"],
-  taxharness_filing_packet: ["8949", "schedule d", "schedule b", "pdf", "paper", "mail", "freetaxusa"],
+  taxharness_filing_packet: [
+    "8949",
+    "schedule d",
+    "schedule b",
+    "pdf",
+    "paper",
+    "mail",
+    "freetaxusa",
+    "file",
+    "filing",
+    "export",
+    "print",
+    "printable",
+    "voucher",
+  ],
+  taxharness_filing_plan: ["file", "filing", "export", "print", "paper", "readiness", "channels", "options", "how to file"],
   taxharness_calculate: ["1040", "federal", "state", "refund", "owe", "nonresident", "part-year"],
   taxharness_cross_check: ["transcript", "verify", "compare"],
   taxharness_second_opinion: ["audit", "review", "filed"],
-  taxharness_check_gaps: ["missing", "opportunities", "deductions", "credits", "military", "retirement", "pension", "rental"],
-  taxharness_explain_line: ["schedule", "worksheet", "citation", "trace"],
+  taxharness_check_gaps: [
+    "missing",
+    "opportunities",
+    "deductions",
+    "credits",
+    "tax breaks",
+    "qualify",
+    "military",
+    "retirement",
+    "pension",
+    "rental",
+    "missing documents",
+    "gaps",
+  ],
+  taxharness_explain_line: [
+    "schedule",
+    "worksheet",
+    "citation",
+    "trace",
+    "why",
+    "formula",
+    "audit",
+    "explain",
+    "steps",
+    "breakdown",
+    "line",
+    "calculated",
+  ],
+  taxharness_receipts: ["receipts", "why", "formula", "audit", "citations", "steps", "explain", "how calculated", "source"],
+  taxharness_interview: ["tax breaks", "deductions", "credits", "qualify", "questions", "checklist", "missing facts", "interview"],
+  taxharness_diff_returns: [
+    "compare",
+    "comparison",
+    "what if",
+    "scenario",
+    "versus",
+    "vs",
+    "before after",
+    "deductions",
+    "credits",
+    "qualify",
+    "tax breaks",
+  ],
+};
+const INTENT_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
+  "tax breaks": ["deductions", "credits", "qualify"],
+  deductions: ["credits", "qualify"],
+  credits: ["deductions", "qualify"],
+  qualify: ["deductions", "credits"],
+  upload: ["ingest", "pdf", "documents"],
+  pdf: ["upload", "documents"],
+  file: ["filing", "export", "print"],
+  export: ["filing", "print"],
+  print: ["file", "filing", "export"],
+  compare: ["diff"],
+  "what if": ["compare", "scenario"],
+  audit: ["explain", "why", "formula"],
+  why: ["explain", "formula"],
+  formula: ["why", "explain"],
 };
 
 const SEGMENT_RE = /[a-z0-9]+(?:-[a-z0-9]+)*/g;
@@ -168,6 +270,25 @@ function tokenizeQuery(query: string): string[] {
   return collectTokens(splitCamelCase(query), false, MAX_QUERY_TOKENS);
 }
 
+function expandQueryWords(text: string, words: readonly string[]): string[] {
+  const padded = ` ${text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()} `;
+  const seen = new Set(words);
+  const out = [...words];
+  for (const [trigger, additions] of Object.entries(INTENT_SYNONYMS)) {
+    const matched = trigger.includes(" ") ? padded.includes(` ${trigger} `) : words.includes(trigger);
+    if (!matched) continue;
+    for (const addition of additions) {
+      if (seen.has(addition) || out.length >= MAX_QUERY_TOKENS * 2) continue;
+      seen.add(addition);
+      out.push(addition);
+    }
+  }
+  return out;
+}
+
 function indexField(text: string): Set<string> {
   const set = new Set<string>();
   for (const token of collectTokens(text, true)) set.add(token);
@@ -201,7 +322,7 @@ function scoreTool(tool: McpToolDefinition, category: string, words: readonly st
       fieldPoints(nameTokens, word, form ? 10 : 5, 2) +
       fieldPoints(categoryTokens, word, form ? 6 : 4, 2) +
       fieldPoints(titleTokens, word, form ? 8 : 4, 2) +
-      fieldPoints(aliasTokens, word, form ? 8 : 4, 2) +
+      fieldPoints(aliasTokens, word, form ? 8 : 6, 2) +
       fieldPoints(descriptionTokens, word, form ? 6 : 2, 1);
     if (points > 0) {
       total += points;
@@ -221,8 +342,9 @@ export function rankTools(
   const lower = text.toLowerCase();
   const exact = inArea.filter((tool) => tool.name === lower);
   if (exact.length > 0) return exact;
-  const words = tokenizeQuery(text);
-  if (words.length === 0) return [];
+  const tokens = tokenizeQuery(text);
+  if (tokens.length === 0) return [];
+  const words = expandQueryWords(text, tokens);
   return inArea
     .map((tool) => ({ tool, points: scoreTool(tool, categoryOf(tool.name) ?? "", words) }))
     .filter((entry) => entry.points > 0)

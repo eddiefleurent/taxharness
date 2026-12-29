@@ -38,7 +38,7 @@ export const EXPORT_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_txf",
     title: "Export TXF",
-    description: "Anonymized V042 TXF",
+    description: "Anonymized V042 TXF export",
     inputSchema: COMPACT_TAX_INPUT_OBJECT_SCHEMA,
     outputSchema: {
       type: "object",

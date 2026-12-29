@@ -62,7 +62,7 @@ function applyCreditScheduleFiler(doc: PDFDocument, key: string, filer: FilerIde
 export const LOCAL_FILING_PACKET_TOOL: McpToolDefinition = {
   name: "taxharness_filing_packet",
   title: "Paper filing packet",
-  description: "Write 1040/state/voucher/checklist PDFs; filer unstored",
+  description: "Write 1040/state/voucher/checklist PDFs",
   inputSchema: {
     type: "object",
     properties: {

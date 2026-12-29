@@ -21,7 +21,7 @@ import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schema
 export const INTERVIEW_TOOL: McpToolDefinition = {
   name: "taxharness_interview",
   title: "Plan interview",
-  description: "Checklist: input/prior/inventory/answers",
+  description: "Interview questions on deductions, credits and gaps",
   inputSchema: {
     type: "object",
     properties: {

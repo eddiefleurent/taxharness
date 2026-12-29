@@ -17,8 +17,8 @@ const OPERATION_SCHEMA = {
       description: "set/merge: field+value; add: collection+record; update: collection+id|index+changes; remove: collection+id|index",
     },
     field: { type: "string", description: "Top-level key; no dots" },
-    value: { description: "set/merge value (null clears)" },
-    collection: { type: "string", description: "Array key e.g. w2s, capitalLots" },
+    value: { description: "Value (null clears)" },
+    collection: { type: "string", description: "Array key e.g. w2s" },
     id: { type: "string", description: "Record id" },
     index: { type: "integer", minimum: 0, description: "0-based" },
     record: { description: "Item to add" },
@@ -30,7 +30,7 @@ const OPERATION_SCHEMA = {
 export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_workspace_open",
-    description: "Open/create workspace from one: input|inputPath|taxYear|rollForwardFrom|rollForwardFromPacket",
+    description: "Open workspace from input or inputPath",
     inputSchema: {
       type: "object",
       properties: {
@@ -41,7 +41,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         inputPath: { type: "string" },
         taxYear: { type: "integer", enum: [...TAX_YEARS] },
         filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
-        state: { type: "string", description: "Ignored if partYearStates set" },
+        state: { type: "string", description: "Use partYearStates instead" },
         roundingMode: { type: "string", enum: [...RoundingModeSchema.options] },
         partYearStates: {
           type: "array",
@@ -59,7 +59,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_patch",
-    description: "Atomic ops (add: record; update: changes); expectedRevision guards stale edits",
+    description: "Atomic ops (record/changes); expectedRevision guards stale edits",
     inputSchema: {
       type: "object",
       properties: {
@@ -76,7 +76,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_undo",
-    description: "Undo revisions (expectedRevision guards).",
+    description: "Undo workspace edits (expectedRevision guards)",
     inputSchema: {
       type: "object",
       properties: {
@@ -92,7 +92,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_redo",
-    description: "Redo revisions (expectedRevision guards).",
+    description: "Redo workspace edits (expectedRevision guards)",
     inputSchema: {
       type: "object",
       properties: {
@@ -108,7 +108,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_status",
-    description: "Status/readiness/totals",
+    description: "Workspace status, readiness and totals",
     inputSchema: {
       type: "object",
       properties: {
@@ -126,7 +126,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_export_snapshot",
-    description: "Write .taxharness.json",
+    description: "Save .taxharness.json snapshot",
     inputSchema: {
       type: "object",
       properties: {
@@ -143,7 +143,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_export_carryforward",
-    description: "Carryforward JSON",
+    description: "Export next-year carryforward JSON",
     inputSchema: {
       type: "object",
       properties: {
@@ -160,7 +160,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_confirm",
-    description: "Confirm pages/W-2s/warnings/filing",
+    description: "Confirm pages, W-2s, warnings, filing",
     inputSchema: {
       type: "object",
       properties: {
@@ -185,7 +185,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         confirmWarnings: {
           type: "array",
           items: { type: "string" },
-          description: "Active confirmable:true codes; EXTRACTION_NEEDS_REVIEW clears needs_review after checking sources",
+          description: "Confirmable codes; EXTRACTION_NEEDS_REVIEW clears after review",
         },
         unconfirmWarnings: { type: "array", items: { type: "string" } },
         reviewedWarnings: { type: "array", items: { type: "string" } },
@@ -209,7 +209,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_roll_forward",
-    description: "Seed next-year",
+    description: "Roll return into next tax year",
     inputSchema: {
       type: "object",
       properties: { workspace: WORKSPACE_PROPERTY, rollForwardFrom: { type: "string" }, intent: INTENT_SCHEMA_PROPERTY },
@@ -218,7 +218,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
     },
     annotations: MUTATING,
   },
-  { name: "taxharness_amend_return", description: "1040-X vs filed", inputSchema: amendmentSchema, annotations: MUTATING },
+  { name: "taxharness_amend_return", description: "Amend return with Form 1040-X", inputSchema: amendmentSchema, annotations: MUTATING },
   ...HUB_TOOLS,
 ];
 
