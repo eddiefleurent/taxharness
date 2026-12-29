@@ -177,17 +177,23 @@ function buildClues(
 
   const totalW2WagesCents = sumSafeCents(w2s.map((w2) => w2.box1WagesCents));
   const capitalLots = input.capitalLots ?? [];
-  if ((hasW2Box12Code(input, "V") || totalW2WagesCents >= EQUITY_COMP_WAGE_THRESHOLD_CENTS) && capitalLots.length === 0) {
+  const hasOptionExercise = hasW2Box12Code(input, "V");
+  if ((hasOptionExercise || totalW2WagesCents >= EQUITY_COMP_WAGE_THRESHOLD_CENTS) && capitalLots.length === 0) {
     addClue(
       "equity_comp_no_brokerage",
       "info",
       "Check for RSU, ESPP, or stock sales",
-      "W-2 wages or Box 12 code V indicate equity compensation. Add any 1099-B brokerage sales if shares were sold this year.",
+      hasOptionExercise
+        ? "W-2 Box 12 code V shows a stock option exercise. Add any 1099-B brokerage sales if shares were sold this year."
+        : "At this W-2 wage level, pay may include RSU or ESPP shares. Add any 1099-B brokerage sales if shares were sold this year.",
       "#review-group-capitalLots",
     );
   }
 
-  const zeroBasisLots = capitalLots.filter((lot) => lot.proceedsCents > 0 && lot.costBasisCents === 0 && (lot.adjustmentCents ?? 0) === 0);
+  const zeroBasisLots = capitalLots.filter(
+    (lot) =>
+      lot.proceedsCents > 0 && lot.costBasisCents === 0 && (lot.adjustmentCents ?? 0) === 0 && (lot.esppOrdinaryIncomeCents ?? 0) === 0,
+  );
   if (zeroBasisLots.length > 0) {
     const ordRate = rateToRational(findMarginalOrdinaryRate(result, params));
     const ordRateBps = roundRationalHalfUpToCents(ordRate.num * 10_000n, ordRate.den);
