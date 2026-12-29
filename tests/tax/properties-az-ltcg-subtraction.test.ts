@@ -228,8 +228,7 @@ describe("Arizona LTCG subtraction cap (A.R.S. 43-1022(25) / Form 140 Line 24 Wo
         };
         const fullOffsetResult = calculateReturn(fullOffsetInput);
         const fullOffsetRow = fullOffsetResult.stateReturns?.[0];
-        expect(fullOffsetRow).toBeDefined();
-        if (!fullOffsetRow) continue;
+        if (!fullOffsetRow) throw new Error("Missing Arizona return for fullOffsetRow");
         const fullExpected = residency === "part_year" ? PY_FULL_OFFSET_HALF_100K[taxYear] : NR_FULL_OFFSET_HALF_100K[taxYear];
         expect(fullOffsetRow.formName).toBe(residency === "part_year" ? "Form 140PY" : "Form 140NR");
         expect(fullOffsetRow.taxableIncomeCents).toBe(fullExpected.taxableCents);
@@ -246,8 +245,7 @@ describe("Arizona LTCG subtraction cap (A.R.S. 43-1022(25) / Form 140 Line 24 Wo
         };
         const partialOffsetResult = calculateReturn(partialOffsetInput);
         const partialOffsetRow = partialOffsetResult.stateReturns?.[0];
-        expect(partialOffsetRow).toBeDefined();
-        if (!partialOffsetRow) continue;
+        if (!partialOffsetRow) throw new Error("Missing Arizona return for partialOffsetRow");
         const partialExpected = residency === "part_year" ? PY_PARTIAL_OFFSET_HALF_140K[taxYear] : NR_PARTIAL_OFFSET_HALF_140K[taxYear];
         expect(partialOffsetRow.taxableIncomeCents).toBe(partialExpected.taxableCents);
         expect(partialOffsetRow.totalTaxCents).toBe(partialExpected.taxCents);
@@ -289,7 +287,7 @@ describe("Arizona LTCG subtraction cap (A.R.S. 43-1022(25) / Form 140 Line 24 Wo
     const pyInput: TaxReturnInputDraft = { ...input, partYearStates: [pyEntry] };
     const pyResult = calculateReturn(pyInput);
     const pyRow = pyResult.stateReturns?.[0];
-    expect(pyRow).toBeDefined();
+    expect(pyRow?.formName).toBe("Form 140PY");
     if (pyRow) {
       const pyWithoutScheduleD: TaxCalculationResult = Object.assign({}, pyResult, {
         federal: Object.assign({}, pyResult.federal, { scheduleD: undefined }),
@@ -301,7 +299,7 @@ describe("Arizona LTCG subtraction cap (A.R.S. 43-1022(25) / Form 140 Line 24 Wo
     const nrInput: TaxReturnInputDraft = { ...input, partYearStates: [nrEntry] };
     const nrResult = calculateReturn(nrInput);
     const nrRow = nrResult.stateReturns?.[0];
-    expect(nrRow).toBeDefined();
+    expect(nrRow?.formName).toBe("Form 140NR");
     if (nrRow) {
       const nrWithoutScheduleD: TaxCalculationResult = Object.assign({}, nrResult, {
         federal: Object.assign({}, nrResult.federal, { scheduleD: undefined }),
