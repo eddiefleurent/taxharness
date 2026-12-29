@@ -1,4 +1,5 @@
 import { type OfficialIrsTemplates, fillOfficialIrsForms } from "../../../src/export/acroform-filler.js";
+import { capitalFormsNeeded } from "../../../src/export/federal/capital-form-amounts.js";
 import { mapForm1040Fields, mapForm8949Sheets, mapScheduleDFields } from "../../../src/export/federal/irs-field-maps.js";
 import { type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
@@ -446,8 +447,13 @@ export async function readBackPdf(draft: TaxReturnInputDraft, label: string, tem
   const form = (await PDFDocument.load(filled.pdf, { parseSpeed: ParseSpeeds.Fastest })).getForm();
   const names = form.getFields().map((field) => field.getName());
   if (new Set(names).size !== names.length) throw new Error(`${label}: duplicate AcroForm field names`);
+  const capital = capitalFormsNeeded(input, result);
   let compared = compareValues(form, "f1040", mapForm1040Fields(input, result), label);
-  compared += compareValues(form, "f1040sd", mapScheduleDFields(input, result), label);
+  if (capital.scheduleD) {
+    compared += compareValues(form, "f1040sd", mapScheduleDFields(input, result), label);
+  } else if (names.some((name) => name.startsWith("f1040sd."))) {
+    throw new Error(`${label}: unexpected f1040sd`);
+  }
   plan.sheets.forEach((sheet, index) => {
     const prefix = index === 0 ? "f8949" : `f8949_${index + 1}`;
     if (!names.some((name) => name.startsWith(`${prefix}.`))) throw new Error(`${label}: missing ${prefix}`);
@@ -455,7 +461,12 @@ export async function readBackPdf(draft: TaxReturnInputDraft, label: string, tem
   });
   const extra = `f8949_${plan.sheets.length + 1}.`;
   if (names.some((name) => name.startsWith(extra))) throw new Error(`${label}: unexpected ${extra}`);
-  if (!names.some((name) => name.startsWith("f8949."))) throw new Error(`${label}: Form 8949 page was not copied`);
+  if (capital.form8949 && !names.some((name) => name.startsWith("f8949."))) {
+    throw new Error(`${label}: Form 8949 page was not copied`);
+  }
+  if (!capital.form8949 && names.some((name) => name.startsWith("f8949."))) {
+    throw new Error(`${label}: unexpected f8949`);
+  }
   return compared;
 }
 
