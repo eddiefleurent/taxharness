@@ -4,7 +4,6 @@ import * as fc from "fast-check";
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import manifest2025 from "../../config/forms-2025.manifest.json";
-import manifest2026 from "../../config/forms-2026.manifest.json";
 import { collectMapperSharedFieldEntries, detectSharedFieldCollisions } from "../../scripts/verify/audit-pdf-visuals-mappers.js";
 import { fillOfficialIrsForms, type OfficialIrsTemplates } from "../../src/export/acroform-filler.js";
 import { acroformToFiledPacket } from "../../src/export/acroform-to-filed-packet.js";
@@ -495,18 +494,12 @@ describe("Unified tax-year AcroForm pipeline registry", () => {
     );
   }, 60_000);
 
-  it("classifies 2026 NJ and VA states as official while keeping unmapped 2026 states as worksheet and preserving 2025 tiers", () => {
+  it("labels staged 2026 state forms as worksheets and preserves mapped 2025 tiers", () => {
     const states2025 = new Set(Object.keys(manifest2025.states));
-    const states2026 = new Set(Object.keys(manifest2026.states));
-
-    expect(statePdfExportTier("NJ", undefined, 2026)).toBe("official");
-    expect(statePdfExportTier("VA", undefined, 2026)).toBe("official");
-    expect(statePdfExportLabel("NJ", undefined, 2026)).toBe("Official PDF");
-    expect(statePdfExportLabel("VA", undefined, 2026)).toBe("Official PDF");
-
     for (const code of US_STATE_CODES) {
       expect(statePdfExportTier(code, undefined, 2025)).toBe(states2025.has(code) ? "official" : "worksheet");
-      expect(statePdfExportTier(code, undefined, 2026)).toBe(states2026.has(code) ? "official" : "worksheet");
+      expect(statePdfExportTier(code, undefined, 2026)).toBe("worksheet");
+      expect(statePdfExportLabel(code, undefined, 2026)).toBe("Filing worksheet PDF");
       expect(statePdfExportTier(code, undefined, 2024)).toBe("worksheet");
     }
   });

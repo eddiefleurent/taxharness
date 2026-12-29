@@ -37,6 +37,7 @@ describe("single declarative PDF form manifest invariants", () => {
         "scripts/dev/fetch-browser-download.sh",
         "scripts/dev/form-manifest.ts",
         "src/export/acroform-years.ts",
+        "src/tax/core/acroform-years.ts",
       ]) {
         cpSync(file, join(dir, file));
       }
