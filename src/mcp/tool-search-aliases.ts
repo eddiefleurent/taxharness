@@ -1,6 +1,6 @@
 export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   taxharness_workspace_confirm: ["w-2", "confirm", "approve", "signoff"],
-  taxharness_reconcile_equity_comp: ["w-2", "1099-b", "rsu", "espp", "iso", "nso", "equity", "stock options", "3921", "3922"],
+  taxharness_reconcile_equity_comp: ["w-2", "1099-b", "rsu", "espp", "iso", "nso", "equity", "stock", "stock options", "3921", "3922"],
   taxharness_fill_wallet_basis: [
     "1099-da",
     "crypto",
@@ -8,6 +8,7 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     "btc",
     "eth",
     "ethereum",
+    "digital",
     "digital asset",
     "wallet",
     "cost basis",
@@ -49,9 +50,9 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     "merge",
   ],
   taxharness_txf: ["turbotax", "hrblock", "taxact", "txf", "file", "print"],
-  taxharness_transfer_sheet: ["turbotax", "freetaxusa", "hrblock", "manual entry"],
+  taxharness_transfer_sheet: ["turbotax", "freetaxusa", "hrblock", "manual", "manual entry"],
   taxharness_reconcile_external: ["turbotax", "freetaxusa", "hrblock", "cpa", "provider", "totals"],
-  taxharness_inspect_wash_sales: ["1099-b", "8949", "wash sale", "wash-sale", "capital loss"],
+  taxharness_inspect_wash_sales: ["1099-b", "8949", "wash sale", "wash-sale", "capital loss", "loss"],
   taxharness_filing_packet: [
     "8949",
     "schedule d",

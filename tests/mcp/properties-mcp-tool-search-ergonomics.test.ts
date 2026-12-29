@@ -191,10 +191,14 @@ describe("clean-agent MCP tool search ergonomics", () => {
     expect(topMatches("audit my return", 1)).toEqual(["taxharness_second_opinion"]);
     expect(topMatches("reconcile totals", 1)).toEqual(["taxharness_reconcile_external"]);
     expect(topMatches("totals", 1)).toEqual(["taxharness_reconcile_external"]);
+    expect(topMatches("manual", 1)).toEqual(["taxharness_transfer_sheet"]);
+    expect(topMatches("stock", 1)).toEqual(["taxharness_reconcile_equity_comp"]);
+    expect(topMatches("digital", 1)).toEqual(["taxharness_fill_wallet_basis"]);
+    expect(topMatches("loss", 1)).toEqual(["taxharness_inspect_wash_sales"]);
   });
 
   it("delivers inline schemas for high-precision short queries", () => {
-    for (const query of ["upload csv", "upload pdf", "pdf", "missing documents", "compare", "equity comp", "reconcile totals"]) {
+    for (const query of ["upload csv", "upload pdf", "pdf", "missing documents", "compare", "equity comp", "reconcile totals", "manual"]) {
       const meta = searchMeta(query);
       expect(meta.total, query).toBeGreaterThan(0);
       expect(meta.total, query).toBeLessThanOrEqual(3);
@@ -221,7 +225,9 @@ describe("clean-agent MCP tool search ergonomics", () => {
     expect(interview?.description).toMatch(/interview questions/i);
     expect(interview?.description).toMatch(/deductions/i);
     expect(interview?.description).toMatch(/credits/i);
+    expect(ingest?.description).toMatch(/Local imports/);
     expect(ingest?.description).toMatch(/upload/i);
     expect(ingest?.description).toMatch(/pdf/i);
+    expect(ingest?.description).not.toMatch(/image\s+triage|pdf\/image/i);
   });
 });
