@@ -15,7 +15,7 @@ import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { toolResult } from "./result.js";
 import { READ_ONLY_ANNOTATIONS, SCHEMA_URI } from "./tool-schemas.js";
 
-const MAX_SCHEMA_FIELDS = 20;
+const MAX_SCHEMA_FIELDS = 50;
 
 export const TEMPLATE_TOOL: McpToolDefinition = {
   name: "taxharness_template",

@@ -2,6 +2,7 @@ import { form1040LineLabels } from "../core/index.js";
 import { sumSafeCents } from "../core/money.js";
 import { scheduleThreeCreditsCents } from "../family-filing-readiness.js";
 import { individualBreakAmounts } from "../individual-breaks.js";
+import { buildScheduleSE } from "./line-provenance-business.js";
 import { buildSchedule1 } from "./line-provenance-schedule1.js";
 import {
   type Ctx,
@@ -366,22 +367,6 @@ export function buildOtherSchedules(ctx: Ctx): LineProvenance[] {
     );
     out.push(finish(ctx, tE));
   }
-  if (fed.seTaxCents !== 0) {
-    const tSe12 = formTrace("schedSE", "Schedule SE", "12", "Self-employment tax across filers");
-    const f12 = tSe12.fact("se-net", "Self-employment profit", "input.scheduleCNetProfitCents", fed.scheduleCNetProfitCents);
-    const s12 = tSe12.step("se-tax", "schedule-se.12", "Schedule SE line 12; IRC §1401", "Self-employment tax", [f12], fed.seTaxCents);
-    out.push(finish(ctx, tSe12));
-
-    const tSe13 = formTrace("schedSE", "Schedule SE", "13", "Deductible part across filers");
-    tSe13.step(
-      "se-half",
-      "schedule-se.13",
-      "Schedule SE line 13; IRC §164(f)",
-      "Deductible one-half of self-employment tax",
-      [s12],
-      fed.deductibleHalfSeTaxCents,
-    );
-    out.push(finish(ctx, tSe13));
-  }
+  out.push(...buildScheduleSE(ctx));
   return out;
 }

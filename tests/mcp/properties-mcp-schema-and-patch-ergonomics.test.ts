@@ -100,7 +100,7 @@ describe("taxharness_template callable field-schema lookup", () => {
   });
 
   it("validates fields bounds and reports unknownFieldCount alongside availableFields without echoing unknown strings", () => {
-    for (const invalid of [[], ["   "], [123], "w2s", Array.from({ length: 21 }, (_, idx) => `field${idx}`)]) {
+    for (const invalid of [[], ["   "], [123], "w2s", Array.from({ length: 51 }, (_, idx) => `field${idx}`)]) {
       const result = dispatchToolCall("taxharness_template", { fields: invalid });
       expect(result.isError).toBe(true);
       expect(String(payloadOf(result).error)).toContain("fields");

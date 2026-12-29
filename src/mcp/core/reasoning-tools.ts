@@ -15,7 +15,7 @@ import {
   reconcileInventory,
 } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
-import { resolveExplainLine } from "./explain-line-resolver.js";
+import { filterByForm, resolveExplainLine } from "./explain-line-resolver.js";
 import { partYearStateSupersessionWarning, readinessReport } from "./input-diagnostics.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import { dispatchInvestorTool, INVESTOR_TOOL_NAMES, INVESTOR_TOOLS } from "./investor-tools.js";
@@ -190,8 +190,10 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
   if (stateCode && !(stateCode in provenance.states)) {
     return toolResult({ error: "No explainable lines for that state on this return.", states: Object.keys(provenance.states) }, true);
   }
-  if (args.line === undefined)
-    return toolResult({ taxYear: provenance.taxYear, filingStatus: provenance.filingStatus, scope, lines: available });
+  if (args.line === undefined) {
+    const lines = filterByForm(available, args.form);
+    return toolResult({ taxYear: provenance.taxYear, filingStatus: provenance.filingStatus, scope, lines });
+  }
   if (typeof args.line !== "string" || args.line.trim().length === 0)
     return toolResult({ error: 'Pass line as a string, e.g. "16" or "16a".' }, true);
   const resolved = resolveExplainLine({ pool, available, result, provenance, stateCode, rawLine: args.line, rawForm: args.form, labels });
