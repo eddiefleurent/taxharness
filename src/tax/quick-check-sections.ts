@@ -8,6 +8,23 @@ import { combinedScheduleCProfit } from "./quick-check-schedule-c.js";
 import type { DeductionOpportunity, ItemizedGapSummary, MissingDocCategory, PriorReturnDiffContext } from "./quick-check-types.js";
 import type { TaxCalculationResult } from "./results.js";
 
+function hasIraContribution(input: TaxReturnInputDraft): boolean {
+  const ira = input.iraDeduction;
+  if (!ira) return false;
+  return (
+    (ira.primary?.traditionalContributionCents ?? 0) > 0 ||
+    (ira.primary?.rothContributionCents ?? 0) > 0 ||
+    (ira.spouse?.traditionalContributionCents ?? 0) > 0 ||
+    (ira.spouse?.rothContributionCents ?? 0) > 0
+  );
+}
+
+function hasSeRetirementContribution(input: TaxReturnInputDraft): boolean {
+  const se = input.seRetirement;
+  if (!se) return false;
+  return (se.employerContributionCents ?? 0) > 0 || (se.employeeDeferralCents ?? 0) > 0;
+}
+
 function radarEntry(
   id: MissingDocCategory["id"],
   label: string,
@@ -41,7 +58,9 @@ export function buildMissingDocRadar(input: TaxReturnInputDraft, prior: PriorRet
     (input.hsa ? 1 : 0) +
     (input.form1099SAs?.length ?? 0) +
     (input.form8606 ? 1 : 0) +
-    (hasW2Box12Code(input, "W") ? 1 : 0);
+    (hasW2Box12Code(input, "W") ? 1 : 0) +
+    (hasIraContribution(input) ? 1 : 0) +
+    (hasSeRetirementContribution(input) ? 1 : 0);
   const schA = input.scheduleA;
   const homeEduCount =
     ((schA?.mortgageInterestCents ?? 0) > 0 ? 1 : 0) +
@@ -136,7 +155,7 @@ export function buildOpportunities(
       (input.dependentCareExpensesCents ?? 0) > 0,
     );
   }
-  const hasHsaOrIra = Boolean(input.hsa) || Boolean(input.form8606);
+  const hasHsaOrIra = Boolean(input.hsa) || Boolean(input.form8606) || hasIraContribution(input) || hasSeRetirementContribution(input);
   addOpp(
     "hsa_ira",
     "HSA & IRA Contributions",
