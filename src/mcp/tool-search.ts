@@ -74,7 +74,7 @@ function splitCamelCase(text: string): string {
   return text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z]{2})/g, "$1 $2");
 }
 
-function collectTokens(text: string, includeWholeHyphenated: boolean, maxUnique?: number): string[] {
+function collectTokens(text: string, includeWholeHyphenated: boolean, maxUnique?: number, derivedOut?: Set<string>): string[] {
   const out: string[] = [];
   const seen = maxUnique === undefined ? undefined : new Set<string>();
   const emit = (token: string): boolean => {
@@ -93,8 +93,14 @@ function collectTokens(text: string, includeWholeHyphenated: boolean, maxUnique?
     if (emit(form)) return true;
     const parts = form.split("-");
     const base = parts.find((part) => NUMERIC_PART_RE.test(part) && part.length > 1) ?? parts[0];
-    if (base && base.length > 1 && base !== form && (includeWholeHyphenated || !SPECIFIC_FORM_TOKENS.has(form))) {
-      return emit(base);
+    if (base && base.length > 1 && base !== form) {
+      if (derivedOut !== undefined) {
+        derivedOut.add(base);
+        return false;
+      }
+      if (includeWholeHyphenated || !SPECIFIC_FORM_TOKENS.has(form)) {
+        return emit(base);
+      }
     }
     return false;
   };
@@ -159,11 +165,18 @@ function expandQueryWords(text: string, words: readonly string[]): string[] {
   return out;
 }
 
-function indexField(text: string): Set<string> {
-  const set = new Set<string>();
-  for (const token of collectTokens(text, true)) set.add(token);
-  for (const token of collectTokens(splitCamelCase(text), true)) set.add(token);
-  return set;
+interface FieldIndex {
+  direct: Set<string>;
+  derived: Set<string>;
+}
+
+function indexField(text: string): FieldIndex {
+  const direct = new Set<string>();
+  const derived = new Set<string>();
+  for (const token of collectTokens(text, true, undefined, derived)) direct.add(token);
+  for (const token of collectTokens(splitCamelCase(text), true, undefined, derived)) direct.add(token);
+  for (const token of direct) derived.delete(token);
+  return { direct, derived };
 }
 
 function fieldMatch(
@@ -176,6 +189,9 @@ function fieldMatch(
   if (isFormToken(word) || !ALPHA_RE.test(word)) return { points: 0, strong: false };
   if (word.length >= 3 && (field.has(`${word}s`) || field.has(`${word}es`))) return { points: boundaryWeight, strong: true };
   if (word.length >= 4) {
+    const singular =
+      (word.endsWith("es") && word.length >= 5 && field.has(word.slice(0, -2))) || (word.endsWith("s") && field.has(word.slice(0, -1)));
+    if (singular) return { points: boundaryWeight, strong: true };
     for (const token of field) {
       if (token.startsWith(word)) return { points: boundaryWeight, strong: false };
     }
@@ -240,12 +256,22 @@ function scoreTool(
     if (QUERY_STOPWORDS.has(word)) continue;
     const form = isFormToken(word);
     const literalNumeric = /^\d+$/.test(word) && exactAliases.has(word);
-    const name = fieldMatch(nameTokens, word, form ? 10 : 5, 2);
-    const cat = fieldMatch(categoryTokens, word, form ? 6 : 4, 2);
-    const title = fieldMatch(titleTokens, word, form ? 8 : 4, 2);
-    const alias = literalNumeric ? { points: 8, strong: true } : fieldMatch(aliasTokens, word, form ? 8 : 6, 2);
-    const desc = fieldMatch(descriptionTokens, word, form ? 6 : 2, 1);
-    const points = Math.min(name.points + cat.points + title.points + alias.points + desc.points, form ? 10 : 8);
+    const name = fieldMatch(nameTokens.direct, word, form ? 10 : 5, 2);
+    const cat = fieldMatch(categoryTokens.direct, word, form ? 6 : 4, 2);
+    const title = fieldMatch(titleTokens.direct, word, form ? 8 : 4, 2);
+    const alias = literalNumeric ? { points: 8, strong: true } : fieldMatch(aliasTokens.direct, word, form ? 8 : 6, 2);
+    const desc = fieldMatch(descriptionTokens.direct, word, form ? 6 : 2, 1);
+    let points = Math.min(name.points + cat.points + title.points + alias.points + desc.points, form ? 10 : 8);
+    if (
+      points === 0 &&
+      (nameTokens.derived.has(word) ||
+        categoryTokens.derived.has(word) ||
+        titleTokens.derived.has(word) ||
+        aliasTokens.derived.has(word) ||
+        descriptionTokens.derived.has(word))
+    ) {
+      points = 2;
+    }
     if (points > 0) {
       total += direct.has(word) ? points : points / 4;
       if (required.has(word) && (name.strong || cat.strong || title.strong || alias.strong || desc.strong)) covered.add(word);
@@ -262,7 +288,7 @@ export function rankTools(
 ): McpToolDefinition[] {
   if (text.length === 0) return [...inArea];
   const lower = text.toLowerCase();
-  const exact = inArea.filter((tool) => tool.name === lower);
+  const exact = inArea.filter((tool) => tool.name === lower || tool.name === `taxharness_${lower}`);
   if (exact.length > 0) return exact;
   const tokens = tokenizeQuery(text);
   if (tokens.length === 0) return [];

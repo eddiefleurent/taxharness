@@ -230,4 +230,76 @@ describe("clean-agent MCP tool search ergonomics", () => {
     expect(ingest?.description).toMatch(/pdf/i);
     expect(ingest?.description).not.toMatch(/image\s+triage|pdf\/image/i);
   });
+
+  it("resolves short tool names to exact single matches with inline input schemas", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(
+          "workspace_patch",
+          "workspace_open",
+          "workspace_confirm",
+          "workspace_status",
+          "hub_manage",
+          "hub_list",
+          "calculate",
+          "validate",
+        ),
+        (shortName) => {
+          const meta = searchMeta(shortName);
+          expect(meta.total, shortName).toBe(1);
+          expect(meta.names, shortName).toEqual([`taxharness_${shortName}`]);
+          expect(meta.hasInlineSchemas, shortName).toBe(true);
+        },
+      ),
+    );
+  });
+
+  it("ranks ingest_files and submit_extraction above fill_wallet_basis with inline schemas for generic 1099 forms", () => {
+    fc.assert(
+      fc.property(fc.constantFrom("1099-INT", "1099-DIV", "1099-NEC", "1099-MISC", "1099-R", "SSA-1099"), (formQuery) => {
+        const meta = searchMeta(formQuery);
+        expect(meta.total, formQuery).toBeLessThanOrEqual(3);
+        expect(meta.hasInlineSchemas, formQuery).toBe(true);
+        const ingestIdx = meta.names.indexOf("taxharness_ingest_files");
+        const submitIdx = meta.names.indexOf("taxharness_submit_extraction");
+        const walletIdx = meta.names.indexOf("taxharness_fill_wallet_basis");
+        expect(ingestIdx, formQuery).toBeGreaterThanOrEqual(0);
+        expect(submitIdx, formQuery).toBeGreaterThanOrEqual(0);
+        expect(walletIdx < 0 || (ingestIdx < walletIdx && submitIdx < walletIdx), formQuery).toBe(true);
+      }),
+    );
+  });
+
+  it("matches plural queries and newly added core workflow aliases", () => {
+    const pluralExpectations = [
+      ["workspaces", "taxharness_workspace_open"],
+      ["snapshots", "taxharness_workspace_export_snapshot"],
+      ["templates", "taxharness_template"],
+      ["amendments", "taxharness_amend_return"],
+      ["carryforwards", "taxharness_workspace_export_carryforward"],
+      ["interviews", "taxharness_interview"],
+    ] as const;
+    for (const [query, expectedTool] of pluralExpectations) {
+      expect(topMatches(query, 10), query).toContain(expectedTool);
+    }
+
+    const aliasExpectations: readonly [string, readonly string[]][] = [
+      ["edit", ["taxharness_workspace_patch"]],
+      ["update", ["taxharness_workspace_patch"]],
+      ["modify", ["taxharness_workspace_patch"]],
+      ["create workspace", ["taxharness_workspace_open"]],
+      ["new workspace", ["taxharness_workspace_open"]],
+      ["backup", ["taxharness_workspace_export_snapshot"]],
+      ["carryover", ["taxharness_roll_forward"]],
+      ["prior year", ["taxharness_roll_forward"]],
+      ["delete return", ["taxharness_hub_manage"]],
+      ["checkoffs", ["taxharness_hub_manage"]],
+      ["1095-a", ["taxharness_ingest_files", "taxharness_submit_extraction"]],
+      ["w-2g", ["taxharness_ingest_files", "taxharness_submit_extraction"]],
+      ["browser", ["taxharness_ui_bridge_start"]],
+    ];
+    for (const [query, expectedTools] of aliasExpectations) {
+      expectTop(query, expectedTools);
+    }
+  });
 });

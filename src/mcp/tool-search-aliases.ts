@@ -1,5 +1,11 @@
 export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  taxharness_workspace_open: ["create workspace", "new workspace"],
+  taxharness_workspace_patch: ["edit", "update", "modify"],
   taxharness_workspace_confirm: ["w-2", "confirm", "approve", "signoff"],
+  taxharness_workspace_export_snapshot: ["backup"],
+  taxharness_roll_forward: ["carryover", "prior year"],
+  taxharness_hub_manage: ["delete return", "checkoffs"],
+  taxharness_ui_bridge_start: ["browser"],
   taxharness_reconcile_equity_comp: ["w-2", "1099-b", "rsu", "espp", "iso", "nso", "equity", "stock", "stock options", "3921", "3922"],
   taxharness_fill_wallet_basis: [
     "1099-da",
@@ -18,8 +24,10 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
   taxharness_amend_return: ["1040-x", "amend", "amended", "amendment", "superseding"],
   taxharness_ingest_files: [
     "w-2",
+    "w-2g",
     "k-1",
     "schedule k-1",
+    "1095-a",
     "1099",
     "1098",
     "pdf",
@@ -32,6 +40,8 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
   ],
   taxharness_submit_extraction: [
     "1099",
+    "1095-a",
+    "w-2g",
     "k-1",
     "schedule k-1",
     "1099-c",
