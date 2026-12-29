@@ -443,11 +443,7 @@ if (delegated !== null) {
       .split("\n")
       .map((line) => JSON.parse(line) as { isBase: boolean; args: string[]; envOracleDir: string | null });
     expect(records).toEqual([
-      {
-        isBase: false,
-        args: ["--changed-from", "base", "--oracle-dir", "/tmp/head-oracles", "--shard", "1/6"],
-        envOracleDir: "/tmp/head-env-oracles",
-      },
+      { isBase: false, args: ["--changed-from", "base", "--shard", "1/6"], envOracleDir: null },
       { isBase: true, args: ["--shard", "1/6"], envOracleDir: null },
     ]);
   }, 60_000);
