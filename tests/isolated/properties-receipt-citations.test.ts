@@ -64,6 +64,24 @@ describe("receipt statutory citations", () => {
     }
   });
 
+  it("cites Mont. Code Ann. § 15-30-2120 (SB 399) on Montana receipts for 2024-2026 returns", () => {
+    for (const taxYear of [2024, 2025, 2026] as const) {
+      const input: TaxReturnInputDraft = {
+        taxYear,
+        filingStatus: "single",
+        state: "MT",
+        w2s: [
+          { id: "w1", owner: "primary", employer: "Synthetic Employer", box1WagesCents: 10_000_000, box2FedWithheldCents: 0, state: "MT" },
+        ],
+      };
+      const bundle = buildCalculationReceipts(input, calculateReturn(input));
+      const stateReceipt = receiptById(bundle.receipts, "state.MT");
+      expect(stateReceipt.statute).toContain("§ 15-30-2120");
+      expect(stateReceipt.citation).toContain("§ 15-30-2120");
+      expect(stateReceipt.citation).toContain("§ 15-30-2103");
+    }
+  });
+
   it("attaches ostcStatute to the other-state tax credit step on apportioned resident returns", () => {
     const input: TaxReturnInputDraft = {
       taxYear: 2025,

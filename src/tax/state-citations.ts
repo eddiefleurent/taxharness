@@ -33,7 +33,7 @@ export const STATE_TAX_STATUTES: Record<FilingStateCode, StateTaxStatute> = {
   MN: { statute: "Minn. Stat. § 290.06", ostcStatute: "Minn. Stat. § 290.06, subd. 22" },
   MO: { statute: "Mo. Rev. Stat. § 143.011", ostcStatute: "Mo. Rev. Stat. § 143.081" },
   MS: { statute: "Miss. Code Ann. § 27-7-5", ostcStatute: "Miss. Code Ann. § 27-7-77" },
-  MT: { statute: "Mont. Code Ann. § 15-30-2103", ostcStatute: "Mont. Code Ann. § 15-30-2302" },
+  MT: { statute: "Mont. Code Ann. § 15-30-2103, § 15-30-2120 (SB 399)", ostcStatute: "Mont. Code Ann. § 15-30-2302" },
   NC: { statute: "N.C.G.S. § 105-153.7", ostcStatute: "N.C.G.S. § 105-153.9" },
   ND: { statute: "N.D.C.C. § 57-38-30.3", ostcStatute: "N.D.C.C. § 57-38-30.3(4)" },
   NE: { statute: "Neb. Rev. Stat. § 77-2715(1), § 77-2715.03", ostcStatute: "Neb. Rev. Stat. § 77-2730" },
