@@ -88,7 +88,14 @@ export function runStdioServer(
   const dispatch = compact ? createDiscoveryDispatcher(registered, base, resolveCodeLimits(env)) : base;
   const discoveryTools = headless ? discoveryToolsFor(registered) : DISCOVERY_TOOLS;
   const listedTools = compactToolDefinitions(compact ? discoveryTools : registered);
-  const requestContext = { complexityLimits: LOCAL_COMPLEXITY_LIMITS, localStdio: true, headless, listedTools, dispatchTool: dispatch };
+  const requestContext = {
+    complexityLimits: LOCAL_COMPLEXITY_LIMITS,
+    localStdio: true,
+    headless,
+    compact,
+    listedTools,
+    dispatchTool: dispatch,
+  };
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let buffer: Buffer = Buffer.alloc(0);
   let scanFrom = 0;

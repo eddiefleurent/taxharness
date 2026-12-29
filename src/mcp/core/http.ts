@@ -202,7 +202,10 @@ mcpRoutes.post("/", async (c) => {
   } else if (headerVersion !== undefined && bodyVersion !== undefined && bodyVersion !== headerVersion) {
     return jsonRpcError(400, parsedId(parsed), INVALID_REQUEST, "Invalid Request: protocol version mismatch.", check.origin);
   }
-  const response = await handleMcpRequestAsync(parsed, { ...(headerVersion !== undefined ? { protocolVersion: headerVersion } : {}) });
+  const response = await handleMcpRequestAsync(parsed, {
+    ...(headerVersion !== undefined ? { protocolVersion: headerVersion } : {}),
+    compact: false,
+  });
   if (response === null) return new Response(null, { status: 202, headers: { ...corsHeaders(check.origin), "Cache-Control": "no-store" } });
   const status = "error" in response && (response.error.code === -32700 || response.error.code === INVALID_REQUEST) ? 400 : 200;
   return Response.json(response, {
