@@ -1,22 +1,51 @@
 import { form1040LineLabels } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
-import { taxParamsFor } from "../core/params.js";
-import { calculateSelfEmploymentTax, summarizeNecAndMisc } from "../core/self-employment.js";
+import { miscOwner, taxParamsFor } from "../core/params.js";
+import { calculateSelfEmploymentTax, form1099MiscSeCents, summarizeNecAndMisc } from "../core/self-employment.js";
 import { ssTaxableTipsAndWagesByOwner } from "../form-4137-8919.js";
 import { type Ctx, finish, formTrace, priorLine } from "./line-provenance-support.js";
 import type { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
-function netCapitalGain({ fed }: Ctx): { cents: number; source: string } {
+function netCapitalGain({ input, fed }: Ctx): { cents: number; source: string } {
   const { netLongTermGainLossCents: longTerm, combinedCapitalGainLossCents: combined } = fed.scheduleD;
   const gainCents = longTerm > 0 && combined > 0 ? Math.min(longTerm, combined) : 0;
   const electedCents = fed.deductionUsed === "itemized" ? (fed.form4952?.electedQualifiedDividendsAndLtcgCents ?? 0) : 0;
-  const sources = [
-    ...(fed.qualifiedDividendsCents !== 0 ? ["input.form1099Divs"] : []),
-    ...(gainCents !== 0 ? ["Schedule D"] : []),
-    ...(electedCents !== 0 ? ["Form 4952"] : []),
-  ];
+  const sources: string[] = [];
+  if (
+    input.form1099Divs.some(
+      (d) =>
+        (fed.qualifiedDividendsCents !== 0 && d.box1bQualifiedDividendsCents > 0) || (gainCents !== 0 && d.box2aCapitalGainDistCents > 0),
+    )
+  )
+    sources.push("input.form1099Divs");
+  if (gainCents !== 0) {
+    if (input.capitalLots.length) sources.push("input.capitalLots");
+    for (const key of ["form4797Section1231GainCents", "k1LongTermCapitalGainCents", "priorLongTermLossCarryforwardCents"] as const) {
+      if (input[key] !== 0) sources.push(`input.${key}`);
+    }
+    if (combined < longTerm) {
+      if (input.k1ShortTermCapitalGainCents !== 0) sources.push("input.k1ShortTermCapitalGainCents");
+      if (input.priorShortTermLossCarryforwardCents !== 0) sources.push("input.priorShortTermLossCarryforwardCents");
+    }
+  }
+  if (
+    input.scheduleK1s?.some(
+      (k) =>
+        (fed.qualifiedDividendsCents && k.qualifiedDividendsCents) ||
+        (gainCents &&
+          (k.netLongTermCapitalGainCents || k.netSection1231GainCents || (combined < longTerm && k.netShortTermCapitalGainCents))),
+    )
+  )
+    sources.push("input.scheduleK1s");
+  if (gainCents && input.k1s?.some((k) => k.passiveSection1231GainCents || k.nonpassiveSection1231GainCents)) {
+    sources.push("input.k1s");
+  }
+  if (electedCents !== 0) {
+    if (input.electQualifiedDividendsAndLtcgCents) sources.push("input.electQualifiedDividendsAndLtcgCents");
+    if (input.scheduleA?.investmentInterest?.electionCents) sources.push("input.scheduleA.investmentInterest.electionCents");
+  }
   return { cents: sumSafeCents([fed.qualifiedDividendsCents, gainCents, -electedCents]), source: sources.join(" / ") };
 }
 
@@ -83,15 +112,20 @@ export function traceQbiDeduction(t: LineTrace, ctx: Ctx, ruleId: string, citati
   );
   const { cents: gainCents, source: gainSource } = netCapitalGain(ctx);
   const capCents = applyRationalRate(Math.max(0, sumSafeCents([beforeQbiCents, -gainCents])), 1n, 5n);
+  const capFrom = [before];
+  if (gainCents !== 0) {
+    capFrom.push(
+      gainSource
+        ? t.fact("net-capital-gain", "Net capital gain (including qualified dividends)", gainSource, gainCents)
+        : priorLine(final, lines.capitalGain),
+    );
+  }
   const cap = t.step(
     "income-cap",
     rules.cap.ruleId,
     rules.cap.citation,
     "Taxable-income cap: 20% of taxable income before QBI less net capital gain (including qualified dividends)",
-    [
-      before,
-      ...(gainCents !== 0 ? [t.fact("net-capital-gain", "Net capital gain (including qualified dividends)", gainSource, gainCents)] : []),
-    ],
+    capFrom,
     capCents,
   );
   const from = [cap];
@@ -191,9 +225,33 @@ function jointSeOwners({ input, fed }: Ctx): SeOwnerTax[] | null {
   });
 }
 
-function traceOwnerSe(t: LineTrace, owners: readonly SeOwnerTax[], fed: Ctx["fed"]): SePortionSteps {
+function seSource({ input, fed }: Ctx, owner?: SeOwnerTax["owner"]): string {
+  const matches = (who = "primary") => owner === undefined || who === owner;
+  const sources: string[] = [];
+  if (matches(input.scheduleCOwner) && input.scheduleCNetProfitCents) sources.push("input.scheduleCNetProfitCents");
+  if (matches(input.scheduleCOwner) && input.scheduleCExpensesCents) sources.push("input.scheduleCExpensesCents");
+  if (matches("spouse") && input.spouseScheduleCNetProfitCents) sources.push("input.spouseScheduleCNetProfitCents");
+  if (input.scheduleCBusinesses?.some((b) => matches(b.owner))) sources.push("input.scheduleCBusinesses");
+  if (input.form1099Necs.some((f) => matches(f.owner) && f.box1NonemployeeCompensationCents)) sources.push("input.form1099Necs");
+  if (input.form1099Miscs.some((f) => matches(miscOwner(f, input)) && form1099MiscSeCents(f))) sources.push("input.form1099Miscs");
+  if (input.form1099Ks?.some((f) => matches(f.owner) && !f.isPersonalOrNonBusiness && f.box1aGrossAmountCents))
+    sources.push("input.form1099Ks");
+  if (input.scheduleF && matches(input.scheduleF.owner) && fed.scheduleF?.line34NetFarmProfitCents) sources.push("input.scheduleF");
+  if (input.k1s?.some((k) => matches(k.owner) && k.selfEmploymentEarningsCents)) sources.push("input.k1s");
+  if (input.scheduleK1s?.some((k) => matches(k.owner) && k.selfEmploymentEarningsCents)) sources.push("input.scheduleK1s");
+  return sources.join(" / ");
+}
+
+function traceOwnerSe(t: LineTrace, owners: readonly SeOwnerTax[], ctx: Ctx): SePortionSteps {
+  const { fed } = ctx;
   const perOwner = owners.map(({ owner, seNetEarningsCents, socialSecurityTaxCents, medicareTaxCents }) => {
-    const income = t.fact(`se-sources.${owner}`, `Self-employment income (${owner} spouse)`, "input", undefined, "separate Schedule SE");
+    const income = t.fact(
+      `se-sources.${owner}`,
+      `Self-employment income (${owner} spouse)`,
+      seSource(ctx, owner),
+      undefined,
+      "separate Schedule SE",
+    );
     const net = seStep(t, "net", [income], seNetEarningsCents, owner);
     return {
       net,
@@ -215,19 +273,24 @@ function traceOwnerSe(t: LineTrace, owners: readonly SeOwnerTax[], fed: Ctx["fed
   };
 }
 
-function traceSingleSe(t: LineTrace, { fed }: Ctx): SePortionSteps {
+function traceSingleSe(t: LineTrace, ctx: Ctx): SePortionSteps {
+  const { fed } = ctx;
+  const source = seSource(ctx);
   const { applyRationalRate } = makeLineMath(fed.roundingMode);
   const profitReconciles = applyRationalRate(Math.max(0, fed.scheduleCNetProfitCents), 9235n, 10_000n) === fed.seNetEarningsCents;
-  const profit = profitReconciles
-    ? t.step(
-        "profit",
-        "schedule-se.3",
-        "Schedule SE lines 2-3; IRC §1402(a)",
-        "Schedule C / self-employment net profit",
-        [t.fact("se-net", "Self-employment profit", "input.scheduleCNetProfitCents", fed.scheduleCNetProfitCents)],
-        fed.scheduleCNetProfitCents,
-      )
-    : t.fact("se-sources", "Self-employment income", "input", undefined, "Schedule C, farm, partnership or other SE income");
+  const profit =
+    source && profitReconciles
+      ? t.step(
+          "profit",
+          "schedule-se.3",
+          "Schedule SE lines 2-3; IRC §1402(a)",
+          "Schedule C / self-employment net profit",
+          [t.fact("se-net", "Self-employment profit", source, fed.scheduleCNetProfitCents)],
+          fed.scheduleCNetProfitCents,
+        )
+      : source
+        ? t.fact("se-sources", "Self-employment income", source)
+        : priorLine(ctx.final, "9");
   const net = seStep(t, "net", [profit], fed.seNetEarningsCents);
   const medicareCents = Math.min(fed.seTaxCents, applyRationalRate(fed.seNetEarningsCents, 29n, 1_000n));
   return {
@@ -242,7 +305,7 @@ export function buildScheduleSE(ctx: Ctx): LineProvenance[] {
   if (fed.seTaxCents === 0) return [];
   const tSe12 = formTrace("schedSE", "Schedule SE", "12", "Self-employment tax across filers");
   const owners = jointSeOwners(ctx);
-  const { socialSecurity, medicare } = owners ? traceOwnerSe(tSe12, owners, fed) : traceSingleSe(tSe12, ctx);
+  const { socialSecurity, medicare } = owners ? traceOwnerSe(tSe12, owners, ctx) : traceSingleSe(tSe12, ctx);
   tSe12.step(
     "deductible-half",
     "schedule-se.13.preview",

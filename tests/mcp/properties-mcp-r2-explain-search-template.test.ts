@@ -10,7 +10,7 @@ type ExplainedLine = {
     form: string;
     line: string;
     amountCents: number;
-    given: Array<{ id: string }>;
+    given: Array<{ id: string; source?: string; amountCents?: number }>;
     steps: Array<{ id: string; ruleId: string; from: string[]; amountCents: number }>;
   };
 };
@@ -43,6 +43,10 @@ function selfEmployed(necDollars: number, wagesDollars: number): TaxReturnInputD
         : [],
     federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
   };
+}
+
+function given(line: ExplainedLine["line"], suffix: string) {
+  return line.given.find((fact) => fact.id.endsWith(suffix));
 }
 
 function stepDollars(line: ExplainedLine["line"], ruleId: string): number {
@@ -98,6 +102,7 @@ describe("explain_line QBI and Schedule SE breakdowns", () => {
 
   it("breaks Schedule SE line 12 into profit, net earnings, both portions and the deductible half", () => {
     const { line } = explain<ExplainedLine>({ input: selfEmployed(60_000, 0), form: "Schedule SE", line: "12" });
+    expect(given(line, "se-net")?.source).toBe("input.form1099Necs");
     expect(stepDollars(line, "schedule-se.3")).toBe(60_000);
     expect(stepDollars(line, "schedule-se.6")).toBe(55_410);
     expect(stepDollars(line, "schedule-se.10")).toBe(6_871);
@@ -150,9 +155,6 @@ describe("template field-schema lookup limit", () => {
 });
 
 describe("explain_line QBI and Schedule SE source fidelity", () => {
-  const given = (line: ExplainedLine["line"], suffix: string) =>
-    (line.given as Array<{ id: string; source?: string; amountCents?: number }>).find((fact) => fact.id.endsWith(suffix));
-
   const dividend = (id: string, qualifiedCents: number, reitCents: number) => ({
     id,
     payer: "Fund",
@@ -167,6 +169,22 @@ describe("explain_line QBI and Schedule SE source fidelity", () => {
     const fact = given(line, "net-capital-gain");
     expect(fact?.amountCents).toBe(500_000);
     expect(fact?.source).toBe("input.form1099Divs");
+  });
+
+  it.each([
+    [1_345_249, -208_799, ["input.form4797Section1231GainCents", "input.k1LongTermCapitalGainCents"]],
+    [1_345_249, 0, ["input.form4797Section1231GainCents"]],
+    [0, 208_799, ["input.k1LongTermCapitalGainCents"]],
+  ] as const)("cites only contributing gain sources for Form 4797 %i and K-1 %i", (gain, k1, expected) => {
+    const input = {
+      ...selfEmployed(60_000, 0),
+      form4797Section1231GainCents: gain,
+      k1LongTermCapitalGainCents: k1,
+      capitalLots: [],
+      form1099Divs: [],
+    };
+    const { line } = explain<ExplainedLine>({ input, form: "Form 8995", line: "15" });
+    expect(given(line, "net-capital-gain")?.source?.split(" / ")).toEqual(expected);
   });
 
   it("sums section 199A dividends before whole-dollar rounding", () => {
@@ -193,6 +211,7 @@ describe("explain_line QBI and Schedule SE source fidelity", () => {
       federalDependentCredits: { primaryTin: "work_ssn", spouseTin: "work_ssn", specialSituations: false, dependents: [] },
     };
     const { line } = explain<ExplainedLine>({ input, form: "Schedule SE", line: "12" });
+    for (const owner of ["primary", "spouse"]) expect(given(line, `se-sources.${owner}`)?.source).toBe("input.form1099Necs");
     expect(stepDollars(line, "schedule-se.10.primary")).toBe(wages ? 0 : 2_290);
     expect(stepDollars(line, "schedule-se.10.spouse")).toBe(2_290);
     expect(stepDollars(line, "schedule-se.11.primary")).toBe(536);
