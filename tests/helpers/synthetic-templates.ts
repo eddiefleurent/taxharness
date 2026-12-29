@@ -31,6 +31,7 @@ import { CO_DR0104PN_FIELDS, PA_NRH_FIELDS } from "../../src/export/states/pynr-
 import { MN_M1NR_FIELDS, UT_TC40B_FIELDS, WI_1NPR_FIELDS } from "../../src/export/states/pynr-wi-mn-ut-field-maps.js";
 import {
   CA_540_FIELDS,
+  CA_540_TAX_METHOD,
   CA_540NR_FIELDS,
   MA_FORM1_FIELDS,
   NC_D400_FIELDS,
@@ -107,7 +108,7 @@ const stateTextFields: Record<OfficialStateTemplateKey, string[]> = {
   ma_form1_nrpy: Object.values(MA_FORM1_NRPY_FIELDS),
   il_1040: Object.values(IL_1040_FIELDS),
   il_schedule_nr: Object.values(IL_SCHEDULE_NR_FIELDS),
-  pa_40: Object.values(PA_40_FIELDS).filter((name) => name !== PA_40_FIELDS.forgivenessStatusCheckbox),
+  pa_40: Object.values(PA_40_FIELDS).filter((name) => !checkboxFieldNames(PA_40_FIELDS).includes(name)),
   oh_it1040: Object.values(OH_IT1040_FIELDS),
   ga_500: Object.values(GA_500_FIELDS),
   mi_1040: Object.values(MI_1040_FIELDS).filter(
@@ -376,6 +377,8 @@ export async function defaultSyntheticStateTemplate(
       }
     }
     const extraCheckboxes: Partial<Record<OfficialStateTemplateKey | AmendmentStateTemplateKey, readonly string[]>> = {
+      ca_540: Object.values(CA_540_TAX_METHOD),
+      pa_40: [PA_40_FIELDS.rentsLossCheckbox],
       nd_nd1: checkboxFieldNames(ND_ND1_FIELDS),
       ok_511: checkboxFieldNames(OK_511_FIELDS),
       ri_ri1040: checkboxFieldNames(RI_RI1040_FIELDS),

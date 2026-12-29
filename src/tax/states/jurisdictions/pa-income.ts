@@ -55,6 +55,8 @@ export function paIncomeClasses(input: TaxReturnInput, federal: StateFederalCont
   const k1sOf = (owner: Owner) =>
     (input.k1s ?? []).filter((k1) => (includesSpouse && k1.owner === "spouse" ? "spouse" : "primary") === owner);
   const businessProfit = (owner: Owner) => (owner === "primary" ? imported.primarySeProfitCents : imported.spouseSeProfitCents);
+  const scalarScheduleECents = sumSafeCents([input.scheduleEOrdinaryIncomeCents, imported.miscScheduleECents]);
+  const { rentalNetCents } = structuredScheduleEStateAmounts(input, math);
   const wagerCostsCents = math.line(input.scheduleA?.gamblingLossesCents ?? 0);
   return {
     compensationCents: input.w2s.length > 0 ? math.line(sumSafeCents(input.w2s.map(paW2CompensationCents))) : federal.wagesCents,
@@ -70,14 +72,15 @@ export function paIncomeClasses(input: TaxReturnInput, federal: StateFederalCont
       ),
     ),
     gainCents: eachOwner((owner) => propertyGainCents(input, owner, includesSpouse, math)),
+    rentalIncomeOrLossCents: math.line(sumSafeCents([scalarScheduleECents, rentalNetCents])),
     scheduleECents: math.line(
       sumSafeCents([
-        Math.max(0, sumSafeCents([input.scheduleEOrdinaryIncomeCents, imported.miscScheduleECents])),
+        Math.max(0, scalarScheduleECents),
         eachOwner((owner) => {
           const amounts = structuredScheduleEStateAmounts({ ...input, k1s: k1sOf(owner) }, math);
           return Math.max(0, sumSafeCents([amounts.k1PartnershipCents, amounts.k1SCorpCents]));
         }),
-        Math.max(0, structuredScheduleEStateAmounts(input, math).rentalNetCents),
+        Math.max(0, rentalNetCents),
       ]),
     ),
     otherCents: sumSafeCents([Math.max(0, imported.otherIncomeCents), taxableAfter(federal.gamblingWinningsCents ?? 0, wagerCostsCents)]),

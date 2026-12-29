@@ -17,6 +17,7 @@ import {
   treasuryObligationCentsOf,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
+import { stateScheduleAttachments } from "./state-schedule-attachments.js";
 
 export const IL_1040_FIELDS = {
   federalAgi: "Federally adjusted income",
@@ -27,13 +28,22 @@ export const IL_1040_FIELDS = {
   otherSubtractions: "step3-7",
   totalSubtractions: "Total of your subtractions",
   baseIncome: "Illinois base income",
+  personalExemption: "Exemption amount",
+  seniorExemption: "65 or older exemption amount",
+  blindExemption: "Legally blind exemption amount",
+  dependentExemption: "Claiming dependents",
   exemptionAllowance: "Exemption allowance",
   netIncome: "Illinois net income from Schedule NR",
+  taxOnNetIncome: "Multiply residency rate",
   incomeTax: "Income tax",
+  otherStateCredit: "Income tax paid to another state",
+  icrCredit: "Schedule ICR",
+  educatorCredit: "Credit amount from Schedule 1299-C",
   totalCredits: "Total of your credits",
   taxAfterNonref: "Tax after nonrefundable credits",
   useTax: "Use tax",
   totalTax: "Total Tax",
+  taxFromPageOne: "Total tax from Page 1",
   withholding: "Illinois Income Tax withheld",
   estimatedPayments: "Estimated payments",
   ptetCredit: "Pass-through entity tax credit",
@@ -147,12 +157,21 @@ export function mapIl1040Fields(input: Draft, s: StateRes, r: Calc, residency?: 
       [F.otherSubtractions, w(Math.max(0, sumSafeCents([totalSubtractions, -retirementCents, -refundSubtractionCents])))],
       [F.totalSubtractions, w(totalSubtractions)],
       [F.baseIncome, w(nrBase)],
+      [F.personalExemption, w(line(s, "10a"))],
+      [F.seniorExemption, w(line(s, "10b"))],
+      [F.blindExemption, w(line(s, "10c"))],
+      [F.dependentExemption, w(line(s, "10d"))],
       [F.exemptionAllowance, w(stateLineCents(s, isNr ? "NR 49" : "10") ?? line(s, "10"))],
+      [F.taxOnNetIncome, w(grossTaxCents)],
       [F.incomeTax, w(grossTaxCents)],
+      [F.otherStateCredit, w(ostcCents)],
+      [F.icrCredit, w(line(s, "16"))],
+      [F.educatorCredit, w(line(s, "17"))],
       [F.totalCredits, w(totalCreditsCents)],
       [F.taxAfterNonref, w(taxAfterCreditsCents)],
       [F.useTax, w(useTaxCents)],
       [F.totalTax, w(nrTotalTax)],
+      [F.taxFromPageOne, w(nrTotalTax)],
       ...(ptetTotalCents > 0 ? ([[F.ptetCredit, w(ptetTotalCents)]] as const) : []),
       [F.eitc, w(stateLineCents(s, isNr ? "IL-EIC 9" : "29") ?? line(s, "29"))],
       [F.childCredit, w(line(s, "30"))],
@@ -162,6 +181,7 @@ export function mapIl1040Fields(input: Draft, s: StateRes, r: Calc, residency?: 
     ],
   );
   mapped.checkboxes = il1040Checkboxes(input, residency);
+  for (const item of stateScheduleAttachments(s, input)) mapped.warnings.push(`${item.code}: ${item.message}`);
   return mapped;
 }
 

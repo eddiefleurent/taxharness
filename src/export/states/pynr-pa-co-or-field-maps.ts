@@ -4,7 +4,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { CO_DR0104_FIELDS } from "./co-az-md-in-field-maps.js";
-import { applyPa40Credits, PA_40_FIELDS } from "./pa-40-field-map.js";
+import { applyPa40CreditsAndScheduleWarnings, PA_40_FIELDS } from "./pa-40-field-map.js";
 import { pa40Checkboxes } from "./state-checkbox-maps.js";
 import {
   apportionedCentsByRatio,
@@ -138,7 +138,7 @@ export function mapPa40FieldsPyNr(
     ],
   );
   mapped.checkboxes = pa40Checkboxes(input, residency);
-  applyPa40Credits(mapped, input, s);
+  applyPa40CreditsAndScheduleWarnings(mapped, input, s);
   mapped.warnings.push(
     "PA_PY_NR_INCOME_AGGREGATED: Pennsylvania income detail on PA-40 Lines 1 through 8 of this PDF export is aggregated on Line 1a/1c compensation so Lines 9 and 11 equal the engine Pennsylvania-source taxable income; verify the income sourcing detail before filing.",
   );

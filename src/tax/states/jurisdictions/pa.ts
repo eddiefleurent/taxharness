@@ -90,8 +90,16 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
   adjustAfterOtherStateCredit: forgivenessAfterResidentCredit,
   calculate: (input, federal, math) => {
     const muni = stateMuniInterestSummary(input, "PA", math);
-    const { compensationCents, taxableInterestCents, dividendCents, businessCents, gainCents, scheduleECents, otherCents } =
-      paIncomeClasses(input, federal, muni, math);
+    const {
+      compensationCents,
+      taxableInterestCents,
+      dividendCents,
+      businessCents,
+      gainCents,
+      scheduleECents,
+      rentalIncomeOrLossCents,
+      otherCents,
+    } = paIncomeClasses(input, federal, muni, math);
     const ptetAddbackCents = ptetAddbackForStateCents(input, "PA", math);
     const grossIncomeCents = sumSafeCents([
       compensationCents,
@@ -167,6 +175,7 @@ export const PA_STATE_MODULE: StateModule<"PA"> = {
         ["4", "Net business profit", businessCents],
         ["5", "Net gains", gainCents],
         ["6", "Net rents, royalties, and pass-through income", scheduleECents],
+        ...(rentalIncomeOrLossCents !== 0 ? [["6-E", "Schedule E rental income or loss", rentalIncomeOrLossCents] as const] : []),
         ["8", "Other taxable income (gambling winnings less wager costs, Form 1099-MISC boxes 3 and 8)", otherCents],
         ...(ptetAddbackCents > 0
           ? [["PTET-OOS-ADD", "Pennsylvania out-of-state PTET federal deduction add-back", ptetAddbackCents] as const]

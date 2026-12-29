@@ -5,6 +5,7 @@ import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { pa40Checkboxes } from "./state-checkbox-maps.js";
 import { mapStandard, otherStateCreditCentsOf, stateLineCents, statePaymentsTotal, wholeDollarDigits } from "./state-field-map-kit.js";
+import { stateScheduleAttachments } from "./state-schedule-attachments.js";
 
 export const PA_40_FIELDS = {
   grossCompensation: "1a. Gross Compensation",
@@ -13,6 +14,7 @@ export const PA_40_FIELDS = {
   dividends: "3. Dividend  and Capital Gains Distributions Income",
   business: "4. Net Income or Loss from the Operation of a Business, etc",
   gains: "5. Net Gain or Loss from Sale, etc. of Property",
+  rentsLossCheckbox: "6. Loss",
   rents: "6. Net Income or Loss from Rents, etc",
   totalTaxable: "9. Total PA Taxable Income",
   otherDeductionCode: "Code",
@@ -56,7 +58,8 @@ export function pa40CreditAmounts(s: StateReturnResult) {
   };
 }
 
-export function applyPa40Credits(mapped: FormFieldValues, input: TaxReturnInputDraft, s: StateReturnResult): void {
+export function applyPa40CreditsAndScheduleWarnings(mapped: FormFieldValues, input: TaxReturnInputDraft, s: StateReturnResult): void {
+  for (const item of stateScheduleAttachments(s, input)) mapped.warnings.push(`${item.code}: ${item.message}`);
   const F = PA_40_FIELDS;
   const credits = pa40CreditAmounts(s);
   mapped.text[F.taxLiability] = w(credits.grossTaxCents);
@@ -81,6 +84,7 @@ export function applyPa40Credits(mapped: FormFieldValues, input: TaxReturnInputD
 
 export function mapPa40Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = PA_40_FIELDS;
+  const rents = line(s, "6") || Math.min(0, line(s, "6-E"));
   const otherDeductionsCents = line(s, "10");
   const deductionCode = line(s, "10H") > 0 ? (line(s, "10S") > 0 ? "C" : "H") : "S";
   const mapped = mapStandard(
@@ -100,7 +104,7 @@ export function mapPa40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
       [F.dividends, w(line(s, "3"))],
       [F.business, w(line(s, "4"))],
       [F.gains, w(line(s, "5"))],
-      [F.rents, w(line(s, "6"))],
+      [F.rents, w(Math.abs(rents))],
       [F.totalTaxable, w(paTotalTaxableCentsOf(s))],
       ...(otherDeductionsCents > 0
         ? ([
@@ -112,8 +116,8 @@ export function mapPa40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
       [F.useTax, w(0)],
     ],
   );
-  mapped.checkboxes = pa40Checkboxes(input);
-  applyPa40Credits(mapped, input, s);
+  mapped.checkboxes = { ...pa40Checkboxes(input), [F.rentsLossCheckbox]: rents < 0 };
+  applyPa40CreditsAndScheduleWarnings(mapped, input, s);
   if (line(s, "8") > 0) {
     mapped.warnings.push(
       "PA_OTHER_INCOME_MANUAL_LINE: Pennsylvania other taxable income is included in the Line 9 total on this PDF export but is not entered on a separate PA-40 income line (Lines 7-8 cover estate/trust and gambling income); enter it on the correct line before filing.",
