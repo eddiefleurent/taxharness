@@ -29,7 +29,7 @@ import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schema
 export const RECONCILE_EQUITY_COMP_TOOL: McpToolDefinition = {
   name: "taxharness_reconcile_equity_comp",
   title: "Reconcile equity comp",
-  description: "RSU/ESPP/ISO/NSO adjustments; capitalLots[].adjustmentCents (negative increases basis)",
+  description: "RSU/ESPP/ISO/NSO fixes; apply:true or esppOrdinaryIncomeCents/basisReductionCents",
   inputSchema: {
     type: "object",
     properties: {
@@ -118,7 +118,7 @@ export function buildEquityCompPayload(
     applied,
     excludesSpouse: result.excludesSpouse,
     adjustmentConvention:
-      "neededAdjustmentCents is the signed value to put directly into capitalLots[].adjustmentCents; negative increases basis (Form 8949 col (g)).",
+      "Use apply: true in workspace mode to update lots safely. For manual patches, set capitalLots[].esppOrdinaryIncomeCents = -neededAdjustmentCents when negative (basis increase) or capitalLots[].basisReductionCents = neededAdjustmentCents when positive (basis reduction); do not overwrite adjustmentCents on 'W' wash-sale lots.",
     lots: result.reconciliation.lots,
     fixes: result.reconciliation.fixes,
     totalOrdinaryIncomeCents: result.reconciliation.totalOrdinaryIncomeCents,
@@ -187,12 +187,20 @@ export function buildWalletBasisPayload(preview: WalletBasisPreviewData, labels:
 function buildWashSalesPayload(input: TaxReturnInput, labels: readonly string[]) {
   const sanitize = createDiagnosticSanitizer(labels);
   const spouseOut = excludesSpouseForInput(input);
-  const chain = inspectWashSaleRows(input.capitalLots, input.capitalAcquisitions, spouseOut);
+  const chain = inspectWashSaleRows(input.capitalLots, input.capitalAcquisitions, spouseOut, input);
   const chains = groupWashSaleLinksBySecurity(chain.links).map(([securityKey, links]) => ({
     securityKey: sanitize(securityKey),
     links: links.map((link) => ({ ...link, securityKey: sanitize(link.securityKey) })),
   }));
   const deferred = chain.deferred.map((entry) => ({ ...entry, securityKey: sanitize(entry.securityKey) }));
+  const rollover = chain.rollover
+    ? {
+        ...chain.rollover,
+        applied: chain.rollover.applied.map((entry) => ({ ...entry, securityKey: sanitize(entry.securityKey) })),
+        remaining: chain.rollover.remaining.map((entry) => ({ ...entry, securityKey: sanitize(entry.securityKey) })),
+        held: chain.rollover.held.map((entry) => ({ ...entry, entry: { ...entry.entry, securityKey: sanitize(entry.entry.securityKey) } })),
+      }
+    : undefined;
   return {
     excludesSpouse: spouseOut,
     appliedDisallowedCents: chain.appliedDisallowedCents,
@@ -201,6 +209,7 @@ function buildWashSalesPayload(input: TaxReturnInput, labels: readonly string[])
     linkCount: chain.links.length,
     chains,
     deferred,
+    ...(rollover ? { rollover } : {}),
   };
 }
 

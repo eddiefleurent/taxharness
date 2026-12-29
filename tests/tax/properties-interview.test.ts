@@ -196,3 +196,37 @@ it("property: any 1099-K payment triggers the breaksSelfEmployed interview quest
     },
   });
 });
+
+it("property: qualifying surviving spouse never asks spouseJobs and flags spouse-owned W-2s", () => {
+  runProperty({
+    name: "QSS interview omits spouseJobs",
+    runs: 20,
+    baseSeed: 0xc9_2025,
+    generate: (rng) => ({ taxYear: rng.pick([2022, 2023, 2024, 2025, 2026] as const), wagesCents: rng.int(10_000, 150_000) * 100 }),
+    check: ({ taxYear, wagesCents }) => {
+      const qssPlan = planInterview({
+        taxYear,
+        filingStatus: "mfj",
+        qualifyingSurvivingSpouse: true,
+        w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }],
+      });
+      expect(qssPlan.questions.map((q) => q.id)).not.toContain("spouseJobs");
+
+      const mfjPlan = planInterview({
+        taxYear,
+        filingStatus: "mfj",
+        qualifyingSurvivingSpouse: false,
+        w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }],
+      });
+      expect(mfjPlan.questions.map((q) => q.id)).toContain("spouseJobs");
+
+      const qssSpouseW2 = planInterview({
+        taxYear,
+        filingStatus: "mfj",
+        qualifyingSurvivingSpouse: true,
+        w2s: [{ id: "ws", owner: "spouse", employer: "Co", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }],
+      });
+      expect(qssSpouseW2.review).toContain("Check who earned each W-2 before counting it.");
+    },
+  });
+});

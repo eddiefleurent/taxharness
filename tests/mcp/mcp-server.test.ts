@@ -373,7 +373,8 @@ describe("TaxHarness local MCP server", () => {
       },
     });
     const overflowResp = handleMcpMessage(overflowRaw);
-    expect(overflowResp).toEqual({ jsonrpc: "2.0", id: "req-overflow-42", error: { code: -32603, message: "Internal error." } });
+    expect(overflowResp).toMatchObject({ jsonrpc: "2.0", id: "req-overflow-42", result: { isError: true } });
+    expect(JSON.stringify(overflowResp)).toContain("Calculation could not complete");
     expect(JSON.stringify(overflowResp)).not.toContain("Private Secret Employer LLC");
   });
 

@@ -19,15 +19,22 @@ export const MAX_FILED_TEXT_CHARS = 128_000;
 const LINE_KEY_BY_ALIAS = new Map<string, Filed1040LineKey>(
   FILED_1040_LINE_SPECS.flatMap((spec) => [
     [spec.key, spec.key],
-    [spec.line, spec.key],
-    [spec.line.toLowerCase(), spec.key],
-    [`line${spec.line}`, spec.key],
-    [`line${spec.line}`.toLowerCase(), spec.key],
+    ...[spec.line, ...(spec.aliases ?? [])].flatMap((alias): [string, Filed1040LineKey][] => [
+      [alias, spec.key],
+      [alias.toLowerCase(), spec.key],
+      [`line${alias}`, spec.key],
+      [`line${alias}`.toLowerCase(), spec.key],
+    ]),
   ]),
 );
 
-const ACCEPTED_LINES = FILED_1040_LINE_SPECS.map((spec) => ({ line: spec.line, key: spec.key, label: spec.label }));
-const ACCEPTED_SUMMARY = ACCEPTED_LINES.map((entry) => `${entry.line} (${entry.key})`).join(", ");
+const ACCEPTED_LINES = FILED_1040_LINE_SPECS.map((spec) => ({
+  line: spec.line,
+  ...(spec.aliases ? { aliases: spec.aliases } : {}),
+  key: spec.key,
+  label: spec.label,
+}));
+const ACCEPTED_SUMMARY = ACCEPTED_LINES.map((entry) => `${[entry.line, ...(entry.aliases ?? [])].join("/")} (${entry.key})`).join(", ");
 const FILED_TEXT_HINT =
   "No Form 1040 lines were found in filedText. Pass plain text such as `pdftotext -layout return.pdf -` output of the filed Form 1040 (lines like '1z Add lines 1a through 1h ... 85,000'), or pass structured filedLines keyed by Form 1040 line number or Filed1040Lines key.";
 const SAFE_KEY = /^[A-Za-z0-9_]{1,40}$/;
@@ -131,8 +138,19 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
     if (env.data.filedLines === undefined) return toolResult({ error: "filedText parsed 0 Form 1040 lines.", hint: FILED_TEXT_HINT }, true);
     hints.push(FILED_TEXT_HINT);
   }
-  const report = compareAgainstFiled1040(calculateReturn(parsed.data), filed);
+  let calculated: ReturnType<typeof calculateReturn>;
+  try {
+    calculated = calculateReturn(parsed.data);
+  } catch {
+    return toolResult({ error: "Calculation could not complete; resolve tax invariants first." }, true);
+  }
+  const report = compareAgainstFiled1040(calculated, filed);
   const comparedCount = report.summary.matchedCount + report.summary.roundingCount + report.summary.mismatchCount;
+  if (comparedCount === 0 && hints.length === 0) {
+    hints.push(
+      `No Form 1040 line values were provided to compare. Pass at least one line in filedLines (${ACCEPTED_SUMMARY}) or filedText.`,
+    );
+  }
   return toolResult({
     taxYear: report.taxYear,
     filedTaxYear: report.filedTaxYear,
