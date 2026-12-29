@@ -265,6 +265,31 @@ export function resolveExplainLine(args: {
     const alias = resolveLine17OrAmtAlias(pool, result, provenance.taxYear, form, wanted);
     if (alias) return { ok: true, selected: alias.selected, note: alias.note };
   }
+  if (!selected) {
+    const rawLabelMatches = pool.filter(
+      (line) => line.label.toLowerCase() === wanted && (form === null || line.form.toLowerCase().includes(form)),
+    );
+    const exactLabelForm =
+      rawLabelMatches.length > 1 && form !== null ? rawLabelMatches.filter((line) => line.form.toLowerCase() === form) : rawLabelMatches;
+    const labelMatches = exactLabelForm.length > 0 ? exactLabelForm : rawLabelMatches;
+    const [labelMatch] = labelMatches;
+    if (labelMatches.length === 1 && labelMatch) return { ok: true, selected: labelMatch };
+    if (labelMatches.length > 1) {
+      const sanitizeLabel = createDiagnosticSanitizer(labels);
+      const sameForm = labelMatches.every((line) => line.form === labelMatches[0]?.form);
+      const error = sameForm ? "Several lines match on that form; pass exact line casing." : "Several forms have that line; pass form.";
+      return { ok: false, error, available: labelMatches.map((l) => ({ form: l.form, line: l.line, label: sanitizeLabel(l.label) })) };
+    }
+    if (stateCode && wanted === "tax summary") {
+      const summaryMatches = pool.filter(
+        (line) => line.line.toLowerCase() === "total-tax" && (form === null || line.form.toLowerCase().includes(form)),
+      );
+      const [summaryMatch] = summaryMatches;
+      if (summaryMatches.length === 1 && summaryMatch) {
+        return { ok: true, selected: summaryMatch, note: 'Receipt line "Tax summary" maps to state line "total-tax".' };
+      }
+    }
+  }
   if (!selected) return { ok: false, error: "No explainable line matches.", available };
   if (matches.length > 1) {
     const sanitizeLabel = createDiagnosticSanitizer(labels);

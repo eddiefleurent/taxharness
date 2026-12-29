@@ -6,6 +6,7 @@ import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
+import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 import { dispatchLocalIngestFiles } from "../../src/mcp/ingest/tool.js";
@@ -74,7 +75,7 @@ describe("taxharness_template callable field-schema lookup", () => {
     const lookupResult = dispatchToolCall("taxharness_template", { fields: ["w2s", "hsa", "studentLoanInterest", "form1099Divs"] });
     expect(lookupResult.isError).toBeUndefined();
     const body = payloadOf(lookupResult);
-    expect(body.unknownFields).toBeUndefined();
+    expect(body.unknownFieldCount).toBeUndefined();
     expect(body.availableFields).toBeUndefined();
     expect(typeof body.units).toBe("string");
     expect(String(body.units)).toContain("integer cents");
@@ -98,7 +99,7 @@ describe("taxharness_template callable field-schema lookup", () => {
     expect(asRecord(divProps.box1bQualifiedDividendsCents).type).toBe("integer");
   });
 
-  it("validates fields bounds and reports unknownFields alongside availableFields", () => {
+  it("validates fields bounds and reports unknownFieldCount alongside availableFields without echoing unknown strings", () => {
     for (const invalid of [[], ["   "], [123], "w2s", Array.from({ length: 21 }, (_, idx) => `field${idx}`)]) {
       const result = dispatchToolCall("taxharness_template", { fields: invalid });
       expect(result.isError).toBe(true);
@@ -108,8 +109,12 @@ describe("taxharness_template callable field-schema lookup", () => {
     const mixed = dispatchToolCall("taxharness_template", { fields: ["hsa", "notARealTaxField", "constructor"] });
     expect(mixed.isError).toBeUndefined();
     const payload = payloadOf(mixed);
+    const mixedText = JSON.stringify(payload);
     expect(Object.keys(asRecord(payload.fieldSchemas))).toEqual(["hsa"]);
-    expect(StringArray.parse(payload.unknownFields)).toEqual(["notARealTaxField", "constructor"]);
+    expect(payload.unknownFieldCount).toBe(2);
+    expect(payload.unknownFields).toBeUndefined();
+    expect(mixedText).not.toContain("notARealTaxField");
+    expect(mixedText).not.toContain("constructor");
     const available = StringArray.parse(payload.availableFields);
     expect(available).toContain("w2s");
     expect(available).toContain("hsa");
@@ -117,15 +122,52 @@ describe("taxharness_template callable field-schema lookup", () => {
     expect(available).toContain("form1099Divs");
     expect(available).not.toContain("constructor");
 
-    const distinctUnknown = dispatchToolCall("taxharness_template", { fields: ["hsa", "student-loan", "1098-E"] });
+    const distinctUnknown = dispatchToolCall("taxharness_template", { fields: ["hsa", "student-loan", "1098-E", "student-loan"] });
     expect(distinctUnknown.isError).toBeUndefined();
     const distinctPayload = payloadOf(distinctUnknown);
+    const distinctText = JSON.stringify(distinctPayload);
     expect(Object.keys(asRecord(distinctPayload.fieldSchemas))).toEqual(["hsa"]);
-    expect(StringArray.parse(distinctPayload.unknownFields)).toEqual(["student-loan", "1098-E"]);
+    expect(distinctPayload.unknownFieldCount).toBe(2);
+    expect(distinctText).not.toContain("student-loan");
+    expect(distinctText).not.toContain("1098-E");
 
-    const dedupedSanitized = dispatchToolCall("taxharness_template", { fields: ["hsa", "bad field!", "123-45-6789", "$$$"] });
-    expect(dedupedSanitized.isError).toBeUndefined();
-    expect(StringArray.parse(payloadOf(dedupedSanitized).unknownFields)).toEqual(["<non-identifier key>"]);
+    const arbitraryUnknown = dispatchToolCall("taxharness_template", { fields: ["hsa", "bad field!", "123-45-6789", "$$$"] });
+    expect(arbitraryUnknown.isError).toBeUndefined();
+    const arbitraryPayload = payloadOf(arbitraryUnknown);
+    const arbitraryText = JSON.stringify(arbitraryPayload);
+    expect(arbitraryPayload.unknownFieldCount).toBe(3);
+    expect(arbitraryText).not.toContain("bad field!");
+    expect(arbitraryText).not.toContain("123-45-6789");
+    expect(arbitraryText).not.toContain("$$$");
+
+    const sensitiveIds = dispatchToolCall("taxharness_template", { fields: ["SSN-123-45-6789", "EIN-12-3456789", "SSN123456789", "hsa"] });
+    expect(sensitiveIds.isError).toBeUndefined();
+    const sensitivePayload = payloadOf(sensitiveIds);
+    const sensitiveText = JSON.stringify(sensitivePayload);
+    expect(sensitivePayload.unknownFieldCount).toBe(3);
+    expect(sensitiveText).not.toContain("SSN-123-45-6789");
+    expect(sensitiveText).not.toContain("123-45-6789");
+    expect(sensitiveText).not.toContain("EIN-12-3456789");
+    expect(sensitiveText).not.toContain("12-3456789");
+    expect(sensitiveText).not.toContain("SSN123456789");
+    expect(sensitiveText).not.toContain("123456789");
+
+    const wildcard = dispatchToolCall("taxharness_template", { fields: ["*"] });
+    expect(wildcard.isError).toBeUndefined();
+    const wildcardPayload = payloadOf(wildcard);
+    expect(wildcardPayload.unknownFieldCount).toBeUndefined();
+    expect(Object.keys(asRecord(wildcardPayload.fieldSchemas))).toEqual([]);
+    const wildcardAvailable = StringArray.parse(wildcardPayload.availableFields);
+    expect(wildcardAvailable).toContain("w2s");
+    expect(wildcardAvailable).toContain("hsa");
+    expect(wildcardAvailable).toContain("studentLoanInterest");
+
+    const wildcardMixed = dispatchToolCall("taxharness_template", { fields: ["*", "hsa"] });
+    expect(wildcardMixed.isError).toBeUndefined();
+    const wildcardMixedPayload = payloadOf(wildcardMixed);
+    expect(wildcardMixedPayload.unknownFieldCount).toBeUndefined();
+    expect(Object.keys(asRecord(wildcardMixedPayload.fieldSchemas))).toEqual(["hsa"]);
+    expect(StringArray.parse(wildcardMixedPayload.availableFields)).toEqual(wildcardAvailable);
 
     const twentyFields = available.slice(0, 20);
     const atCap = dispatchToolCall("taxharness_template", { fields: twentyFields });
@@ -416,5 +458,106 @@ describe("taxharness_workspace_status confirmableWarnings", () => {
 
     const statusClean = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root, now: NOW }));
     expect(statusClean.confirmableWarnings).toBeUndefined();
+  });
+});
+
+describe("MCP clean-agent polish: explain_line labels, workspace_open hints, and 1098-E overlap guidance", () => {
+  it("resolves explain_line by label and state receipt Tax summary selector", () => {
+    const sample = {
+      ...BASE_INPUT,
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 10_000_000, box2FedWithheldCents: 1_000_000 }],
+    };
+
+    const agi = dispatchReasoningTool("taxharness_explain_line", { input: sample, line: "Adjusted gross income" });
+    expect(agi.isError).toBeUndefined();
+    expect(asRecord(payloadOf(agi).line).line).toBe("11a");
+
+    const totalTax = dispatchReasoningTool("taxharness_explain_line", { input: sample, line: "total tax" });
+    expect(totalTax.isError).toBeUndefined();
+    expect(asRecord(payloadOf(totalTax).line).line).toBe("24");
+
+    const stateSummary = dispatchReasoningTool("taxharness_explain_line", { input: sample, state: "NC", line: "Tax summary" });
+    expect(stateSummary.isError).toBeUndefined();
+    const summaryPayload = payloadOf(stateSummary);
+    expect(asRecord(summaryPayload.line).line).toBe("total-tax");
+    expect(String(summaryPayload.note)).toContain("Tax summary");
+
+    const stateMissing = dispatchReasoningTool("taxharness_explain_line", { input: sample, line: "Not A Real Line Label" });
+    expect(stateMissing.isError).toBe(true);
+    expect(String(payloadOf(stateMissing).error)).toBe("No explainable line matches.");
+  });
+
+  it("includes copy-paste examples on workspace_open setup-combination errors", async () => {
+    const root = tempRoot();
+    const multiSource = await dispatchWorkspaceTool(
+      "taxharness_workspace_open",
+      { workspace: "bad-1", taxYear: 2025, input: BASE_INPUT },
+      { root, now: NOW },
+    );
+    expect(multiSource.isError).toBe(true);
+    expect(String(payloadOf(multiSource).error)).toContain(
+      'Example: { workspace: "my-return", taxYear: 2025, filingStatus: "single", state: "none" } or { workspace: "my-return", input: { taxYear: 2025, filingStatus: "single", state: "none" } }.',
+    );
+
+    const missingTaxYear = await dispatchWorkspaceTool(
+      "taxharness_workspace_open",
+      { workspace: "bad-2", filingStatus: "single", state: "none" },
+      { root, now: NOW },
+    );
+    expect(missingTaxYear.isError).toBe(true);
+    expect(String(payloadOf(missingTaxYear).error)).toContain(
+      'Example: { workspace: "my-return", taxYear: 2025, filingStatus: "single", state: "none" }.',
+    );
+
+    const missingStatusOrState = await dispatchWorkspaceTool(
+      "taxharness_workspace_open",
+      { workspace: "bad-3", taxYear: 2025 },
+      { root, now: NOW },
+    );
+    expect(missingStatusOrState.isError).toBe(true);
+    expect(String(payloadOf(missingStatusOrState).error)).toContain(
+      'Example: { workspace: "my-return", taxYear: 2025, filingStatus: "single", state: "none" }.',
+    );
+  });
+
+  it("adds actionable guidance to STUDENT_LOAN_INTEREST_OVERLAP_REVIEW warnings", () => {
+    const input = {
+      ...BASE_INPUT,
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 6_000_000, box2FedWithheldCents: 600_000 }],
+      studentLoanInterest: { interestPaidCents: 120_000, form1098EReceived: true },
+      form1098Es: [{ id: "e-1", lenderName: "EduLoan", box1StudentLoanInterestCents: 120_000 }],
+    };
+    const res = dispatchToolCall("taxharness_calculate", { input });
+    expect(res.isError).toBeUndefined();
+    const warnings = Array.isArray(payloadOf(res).warnings) ? (payloadOf(res).warnings as unknown[]).map(asRecord) : [];
+    const overlap = warnings.find((w) => w.code === "STUDENT_LOAN_INTEREST_OVERLAP_REVIEW");
+    expect(String(overlap?.message)).toContain("interestPaidCents");
+    expect(String(overlap?.message)).toContain("spouseInterestPaidCents");
+    expect(String(overlap?.message)).toContain("form1098Es");
+    expect(String(overlap?.message)).not.toContain("set to null");
+  });
+
+  it("suppresses STUDENT_LOAN_INTEREST_POSSIBLE when form1098Es or spouse manual interest is entered", () => {
+    const with1098E = {
+      ...BASE_INPUT,
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 6_000_000, box2FedWithheldCents: 600_000 }],
+      studentLoanInterest: { interestPaidCents: 0, form1098EReceived: true },
+      form1098Es: [{ id: "e-1", lenderName: "EduLoan", box1StudentLoanInterestCents: 120_000 }],
+    };
+    const res1098E = dispatchToolCall("taxharness_calculate", { input: with1098E });
+    expect(res1098E.isError).toBeUndefined();
+    const warnings1098E = Array.isArray(payloadOf(res1098E).warnings) ? (payloadOf(res1098E).warnings as unknown[]).map(asRecord) : [];
+    expect(warnings1098E.some((w) => w.code === "STUDENT_LOAN_INTEREST_POSSIBLE")).toBe(false);
+
+    const withSpouseManual = {
+      ...BASE_INPUT,
+      filingStatus: "mfj",
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 6_000_000, box2FedWithheldCents: 600_000 }],
+      studentLoanInterest: { interestPaidCents: 0, spouseInterestPaidCents: 80_000, form1098EReceived: true },
+    };
+    const resSpouse = dispatchToolCall("taxharness_calculate", { input: withSpouseManual });
+    expect(resSpouse.isError).toBeUndefined();
+    const warningsSpouse = Array.isArray(payloadOf(resSpouse).warnings) ? (payloadOf(resSpouse).warnings as unknown[]).map(asRecord) : [];
+    expect(warningsSpouse.some((w) => w.code === "STUDENT_LOAN_INTEREST_POSSIBLE")).toBe(false);
   });
 });

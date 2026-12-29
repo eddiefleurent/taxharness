@@ -101,7 +101,10 @@ export function individualBreakWarnings(
   }
 
   const loanPhaseout = yearParams.studentLoanPhaseout[params.isQualifyingSurvivingSpouse ? "single" : params.filingStatus];
-  const loanInterestEntered = (input.studentLoanInterest?.interestPaidCents ?? 0) > 0;
+  const loanInterestEntered =
+    (input.studentLoanInterest?.interestPaidCents ?? 0) > 0 ||
+    (input.studentLoanInterest?.spouseInterestPaidCents ?? 0) > 0 ||
+    input.form1098Es.some((form) => form.box1StudentLoanInterestCents > 0);
   const loanSignal = input.studentLoanInterest?.form1098EReceived === true || input.form8863 !== undefined;
   if (loanPhaseout && !loanInterestEntered && loanSignal && ctx.magiBeforeStudentLoanCents < loanPhaseout.endCents) {
     warnings.push({
