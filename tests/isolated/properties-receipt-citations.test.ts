@@ -64,8 +64,8 @@ describe("receipt statutory citations", () => {
     }
   });
 
-  it("cites Mont. Code Ann. § 15-30-2120 (SB 399) on Montana receipts for 2024-2026 returns", () => {
-    for (const taxYear of [2024, 2025, 2026] as const) {
+  it("cites SB 399 on Montana receipts only from 2024 onward", () => {
+    for (const taxYear of [2022, 2023, 2024, 2025, 2026] as const) {
       const input: TaxReturnInputDraft = {
         taxYear,
         filingStatus: "single",
@@ -76,9 +76,16 @@ describe("receipt statutory citations", () => {
       };
       const bundle = buildCalculationReceipts(input, calculateReturn(input));
       const stateReceipt = receiptById(bundle.receipts, "state.MT");
-      expect(stateReceipt.statute).toContain("§ 15-30-2120");
-      expect(stateReceipt.citation).toContain("§ 15-30-2120");
-      expect(stateReceipt.citation).toContain("§ 15-30-2103");
+      for (const text of [stateReceipt.statute, stateReceipt.citation]) {
+        expect(text).toContain("§ 15-30-2103");
+        if (taxYear < 2024) {
+          expect(text).not.toContain("§ 15-30-2120");
+          expect(text).not.toContain("SB 399");
+        } else {
+          expect(text).toContain("§ 15-30-2120");
+          expect(text).toContain("SB 399");
+        }
+      }
     }
   });
 

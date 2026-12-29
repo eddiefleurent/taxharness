@@ -60,6 +60,9 @@ export const STATE_TAX_STATUTES: Record<FilingStateCode, StateTaxStatute> = {
   WY: { statute: "No broad personal income tax enacted (Wyo. Const. art. 15, § 18)" },
 };
 
-export function stateTaxStatutes(code: StateCode): StateTaxStatute | undefined {
+export function stateTaxStatutes(code: StateCode, taxYear?: number): StateTaxStatute | undefined {
+  if (code === "MT" && taxYear !== undefined && taxYear < 2024) {
+    return { ...STATE_TAX_STATUTES.MT, statute: "Mont. Code Ann. § 15-30-2103" };
+  }
   return code === "none" ? undefined : STATE_TAX_STATUTES[code];
 }
