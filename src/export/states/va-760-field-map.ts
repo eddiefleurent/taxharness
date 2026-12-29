@@ -120,16 +120,19 @@ function agePairs(input: TaxReturnInput, joint: boolean, totalCents: number): Pa
   ];
 }
 
+export function vaSpouseWithholdingCents(input: TaxReturnInput, joint: boolean, s: StateReturnResult): number {
+  if (!joint) return 0;
+  const math = makeLineMath(input.roundingMode);
+  const spouseEntries = enumerateStateWithholding(input, "VA", "spouse");
+  const spouseSumCents = math.line(sumSafeCents(spouseEntries.map((entry) => entry.withheldCents)));
+  return Math.min(roundToWholeDollarsCents(s.withholdingCents), roundToWholeDollarsCents(spouseSumCents));
+}
+
 function withholdingPairs(input: TaxReturnInput, joint: boolean, s: StateReturnResult): Pair[] {
   const F = VA_760_FIELDS;
-  const math = makeLineMath(input.roundingMode);
-  const spouseEntries = joint ? enumerateStateWithholding(input, "VA", "spouse") : [];
-  const spouseSumCents = math.line(sumSafeCents(spouseEntries.map((entry) => entry.withheldCents)));
-  const spouseCents = Math.min(s.withholdingCents, roundToWholeDollarsCents(spouseSumCents));
-  return [
-    [F.withholding, wholeDollarDigits(sumSafeCents([s.withholdingCents, -spouseCents]))],
-    ...whenPositive(F.spouseWithholding, spouseCents),
-  ];
+  const spouseCents = vaSpouseWithholdingCents(input, joint, s);
+  const primaryCents = sumSafeCents([roundToWholeDollarsCents(s.withholdingCents), -spouseCents]);
+  return [[F.withholding, wholeDollarDigits(primaryCents)], ...whenPositive(F.spouseWithholding, spouseCents)];
 }
 
 export function mapVa760Fields(draft: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {

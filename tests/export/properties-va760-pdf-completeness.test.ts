@@ -234,6 +234,57 @@ describe.skipIf(!HAS_TEMPLATES)("VA Form 760 PDF completeness", () => {
     expect(pdf.amount("10. Itemized Deductions")).toBe(30_000);
     expect(pdf.text("11. Standard Deduction")).toBe("");
   });
+
+  it("reconciles joint withholding lines 19a and 19b identically in cents mode", async () => {
+    const draft: TaxReturnInputDraft = {
+      ...draftOf({ ...BASE, primaryWithholding: 0, spouseWithholding: 0 }),
+      roundingMode: "cents",
+      w2s: [
+        {
+          id: "primary",
+          employer: "Co",
+          owner: "primary",
+          box1WagesCents: 6_000_000,
+          box2FedWithheldCents: 0,
+          state: "VA",
+          box17StateWithheldCents: 400_010,
+        },
+        {
+          id: "spouse",
+          employer: "Co",
+          owner: "spouse",
+          box1WagesCents: 4_000_000,
+          box2FedWithheldCents: 0,
+          state: "VA",
+          box17StateWithheldCents: 250_040,
+        },
+      ],
+    };
+    const result = calculateReturn(draft);
+    const [plan] = planStatePdfExports(draft, result);
+    if (!plan) throw new Error("missing VA plan");
+    const filled = await fillStatePlanSpecs(
+      plan,
+      draft,
+      result,
+      { va_760: new Uint8Array(readFileSync(templatePath(2025))) },
+      { includeForms: true, flatten: false, strict: true },
+    );
+    expect(filled.unmappedFields).toEqual([]);
+    const bytes = filled.entries[0]?.savedBytes;
+    if (!bytes) throw new Error("missing VA PDF bytes");
+    const form = (await PDFDocument.load(bytes)).getForm();
+    const amount = (name: string): number => {
+      const field = form.getField(name);
+      if (!(field instanceof PDFTextField)) throw new Error(`${name} is not a text field`);
+      return Number((field.getText() ?? "").replaceAll(",", "")) || 0;
+    };
+    const primary = amount("19a Your Virginia Witholding");
+    const spouse = amount("19b Spouse's Virginia Witholding");
+    expect(primary).toBe(4_001);
+    expect(spouse).toBe(2_500);
+    expect(primary + spouse).toBe(amount("26. Add Lines 19a through 25"));
+  });
 });
 
 describe("PDF visual audit boundary sample", () => {

@@ -1,17 +1,14 @@
-import { sumSafeCents } from "../../tax/core/money.js";
+import { roundToWholeDollarsCents, sumSafeCents } from "../../tax/core/money.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
-import { enumerateStateWithholding, type StateReturnResult } from "../../tax/states/client.js";
+import type { StateReturnResult } from "../../tax/states/client.js";
 import { stateLineCents } from "./state-field-map-kit.js";
 import type { StateArithmeticReconcileCheck, StateFieldReconcileCheck, StateTextReconcileCheck } from "./state-pdf-plan.js";
-import { VA_760_FIELDS as F } from "./va-760-field-map.js";
+import { VA_760_FIELDS as F, vaSpouseWithholdingCents } from "./va-760-field-map.js";
 
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && !input.qualifyingSurvivingSpouse;
 
-function spouseWithholdingCents(draft: TaxReturnInputDraft, s: StateReturnResult): number {
-  if (!isJoint(draft)) return 0;
-  const entries = enumerateStateWithholding(TaxReturnInputSchema.parse(draft), "VA", "spouse");
-  return Math.min(s.withholdingCents, sumSafeCents(entries.map((entry) => entry.withheldCents)));
-}
+const spouseWithholdingCents = (draft: TaxReturnInputDraft, s: StateReturnResult): number =>
+  vaSpouseWithholdingCents(TaxReturnInputSchema.parse(draft), isJoint(draft), s);
 
 const fromLine = (field: string, line: string): StateFieldReconcileCheck => ({
   field,
@@ -31,7 +28,10 @@ export const VA_760_RECONCILE_FIELDS: readonly StateFieldReconcileCheck[] = [
   fromLine(F.spouseVagi, "17a"),
   fromLine(F.spouseTaxAdjustment, "17"),
   { field: F.spouseWithholding, expectedCents: (i, s) => spouseWithholdingCents(i, s) },
-  { field: F.withholding, expectedCents: (i, s) => sumSafeCents([s.withholdingCents, -spouseWithholdingCents(i, s)]) },
+  {
+    field: F.withholding,
+    expectedCents: (i, s) => sumSafeCents([roundToWholeDollarsCents(s.withholdingCents), -spouseWithholdingCents(i, s)]),
+  },
 ];
 
 export const VA_760_RECONCILE_TEXT: readonly StateTextReconcileCheck[] = [
