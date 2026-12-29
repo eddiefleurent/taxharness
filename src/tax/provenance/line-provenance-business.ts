@@ -1,7 +1,9 @@
-import type { SeOwnerTax } from "../core/index.js";
 import { form1040LineLabels } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
+import { taxParamsFor } from "../core/params.js";
+import { calculateSelfEmploymentTax, summarizeNecAndMisc } from "../core/self-employment.js";
+import { ssTaxableTipsAndWagesByOwner } from "../form-4137-8919.js";
 import { type Ctx, finish, formTrace, priorLine } from "./line-provenance-support.js";
 import type { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
@@ -159,6 +161,36 @@ function seStep(t: LineTrace, portion: keyof SePortionSteps, from: readonly stri
     : t.step(`${key}.${owner}`, `${ruleId}.${owner}`, citation, `${statement}, ${owner} spouse's Schedule SE`, from, cents);
 }
 
+interface SeOwnerTax {
+  owner: "primary" | "spouse";
+  seNetEarningsCents: number;
+  socialSecurityTaxCents: number;
+  medicareTaxCents: number;
+}
+
+function jointSeOwners({ input, fed }: Ctx): SeOwnerTax[] | null {
+  const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
+  if (!params.includesSpouseWages) return null;
+  const math = makeLineMath(input.roundingMode);
+  const { primarySeProfitCents, spouseSeProfitCents } = summarizeNecAndMisc(input, params, math);
+  if (primarySeProfitCents <= 0 || spouseSeProfitCents <= 0) return null;
+  const priorWages = ssTaxableTipsAndWagesByOwner(input, params, math);
+  const primary = calculateSelfEmploymentTax(input, params, primarySeProfitCents, 0, math, priorWages);
+  const spouse = calculateSelfEmploymentTax(input, params, 0, spouseSeProfitCents, math, priorWages);
+  if (
+    !primary.seNetEarningsCents ||
+    !spouse.seNetEarningsCents ||
+    sumSafeCents([primary.seNetEarningsCents, spouse.seNetEarningsCents]) !== fed.seNetEarningsCents ||
+    sumSafeCents([primary.seTaxCents, spouse.seTaxCents]) !== fed.seTaxCents
+  )
+    return null;
+  return (["primary", "spouse"] as const).map((owner) => {
+    const { seNetEarningsCents, seTaxCents } = owner === "primary" ? primary : spouse;
+    const medicareTaxCents = math.applyRationalRate(seNetEarningsCents, 29n, 1_000n);
+    return { owner, seNetEarningsCents, medicareTaxCents, socialSecurityTaxCents: sumSafeCents([seTaxCents, -medicareTaxCents]) };
+  });
+}
+
 function traceOwnerSe(t: LineTrace, owners: readonly SeOwnerTax[], fed: Ctx["fed"]): SePortionSteps {
   const perOwner = owners.map(({ owner, seNetEarningsCents, socialSecurityTaxCents, medicareTaxCents }) => {
     const income = t.fact(`se-sources.${owner}`, `Self-employment income (${owner} spouse)`, "input", undefined, "separate Schedule SE");
@@ -209,7 +241,8 @@ export function buildScheduleSE(ctx: Ctx): LineProvenance[] {
   const { fed } = ctx;
   if (fed.seTaxCents === 0) return [];
   const tSe12 = formTrace("schedSE", "Schedule SE", "12", "Self-employment tax across filers");
-  const { socialSecurity, medicare } = fed.seOwners ? traceOwnerSe(tSe12, fed.seOwners, fed) : traceSingleSe(tSe12, ctx);
+  const owners = jointSeOwners(ctx);
+  const { socialSecurity, medicare } = owners ? traceOwnerSe(tSe12, owners, fed) : traceSingleSe(tSe12, ctx);
   tSe12.step(
     "deductible-half",
     "schedule-se.13.preview",

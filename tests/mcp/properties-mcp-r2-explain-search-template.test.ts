@@ -184,15 +184,17 @@ describe("explain_line QBI and Schedule SE source fidelity", () => {
     for (const citation of citations) expect(citation).toContain("Form 8995-A");
   });
 
-  it("rounds each spouse's Schedule SE separately on a joint return", () => {
+  it.each([0, 200_000])("rounds each spouse's Schedule SE separately with $%i primary wages", (wages) => {
     const nec = (owner: "primary" | "spouse") => ({ id: owner, owner, payer: "Client", box1NonemployeeCompensationCents: 2_000_000 });
     const input: TaxReturnInputDraft = {
-      ...selfEmployed(0, 0),
+      ...selfEmployed(0, wages),
       filingStatus: "mfj",
       form1099Necs: [nec("primary"), nec("spouse")],
       federalDependentCredits: { primaryTin: "work_ssn", spouseTin: "work_ssn", specialSituations: false, dependents: [] },
     };
     const { line } = explain<ExplainedLine>({ input, form: "Schedule SE", line: "12" });
+    expect(stepDollars(line, "schedule-se.10.primary")).toBe(wages ? 0 : 2_290);
+    expect(stepDollars(line, "schedule-se.10.spouse")).toBe(2_290);
     expect(stepDollars(line, "schedule-se.11.primary")).toBe(536);
     expect(stepDollars(line, "schedule-se.11.spouse")).toBe(536);
     expect(stepDollars(line, "schedule-se.11")).toBe(1_072);

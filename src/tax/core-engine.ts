@@ -1,6 +1,5 @@
 import { businessInvestorFederalFields } from "./business-investor-breaks.js";
 import { limitForm2441Credit } from "./core/form-2441.js";
-import { seResultFields } from "./core/index.js";
 import { makeLineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
@@ -348,7 +347,9 @@ export function calculateReturnWithState(
       ...(obbbDeductions && { obbbDeductions }),
       ...(individualBreaks && { individualBreaks }),
       ...(ded.qbiTrades && { qbiTrades: ded.qbiTrades }),
-      ...seResultFields(sources),
+      seNetEarningsCents: sources.seNetEarningsCents,
+      seTaxCents: sources.seTaxCents,
+      deductibleHalfSeTaxCents: sources.deductibleHalfSeTaxCents,
       earlyWithdrawalPenaltyCents: adj.earlyWithdrawalPenaltyCents,
       otherAdjustmentsCents: adj.otherAdjustmentsCents,
       section501c18dCents: adj.section501c18dCents,

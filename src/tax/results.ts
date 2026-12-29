@@ -4,7 +4,7 @@ import type { Form2441Result } from "./core/form-2441.js";
 import type { Form8863Result } from "./core/form-8863.js";
 import type { HsaDeductionResult } from "./core/form-8889.js";
 import type { Form8962Result } from "./core/form-8962.js";
-import type { ElectiveDeferralsResult, Form8958Result, SeOwnerTax, SocialSecurityWorksheet } from "./core/index.js";
+import type { ElectiveDeferralsResult, Form8958Result, SocialSecurityWorksheet } from "./core/index.js";
 import type { FilingStatus, RoundingMode, TaxYear } from "./core/schemas.js";
 import type { ApportionedStateReturn, StateFederalScheduleAContext, StateReturnResult } from "./core/state-types.js";
 import type { Section501c18dResult } from "./core/w2-box12-evidence.js";
@@ -203,7 +203,6 @@ export interface Federal1040Result {
   seNetEarningsCents: number;
   seTaxCents: number;
   deductibleHalfSeTaxCents: number;
-  seOwners?: SeOwnerTax[];
   earlyWithdrawalPenaltyCents: number;
   otherAdjustmentsCents: number;
   section501c18dCents: number;
