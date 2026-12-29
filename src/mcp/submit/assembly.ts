@@ -39,7 +39,11 @@ export function loadPriorProvenance(
   if (!sidecar.ok) return sidecar;
   return {
     ok: true,
-    provenance: { entries: record.submittedProvenance ?? [], legacyPathDigests: new Set(sidecar.value.submittedPathDigests ?? []) },
+    provenance: {
+      priorYearsByDigest: sidecar.value.priorYearsByDigest,
+      entries: record.submittedProvenance ?? [],
+      legacyPathDigests: new Set(sidecar.value.submittedPathDigests ?? []),
+    },
   };
 }
 export function mergeSubmittedPathDigests(current: WorkspaceSidecar, digests: readonly string[]): WorkspaceSidecar {
