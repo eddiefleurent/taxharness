@@ -2,18 +2,14 @@ import type { EngineWarning } from "../../core/engine-warning.js";
 import { d, form1099MiscOtherIncomeCents, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { TaxReturnInput } from "../../core/schemas.js";
 import {
   buildCalculatedStateResult,
-  dependentCount,
   exemptionCount,
   federalObligationCents,
-  federalSaltCapCents,
   filerCount,
   isQss,
-  optionalScheduleA,
   seniorCount,
-  stateItemizedDeductionCents,
   stateLines,
   taxableAfter,
 } from "../brackets.js";
@@ -21,62 +17,20 @@ import { stateMuniInterestSummary } from "../muni-interest.js";
 import { otherStatesRefundCents, stateRefundSubtraction } from "../own-state-refund.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
+import {
+  ga529DeductionCents,
+  gaAdditionalStandardDeductionCents,
+  gaDeductionCents,
+  gaExemptionCents,
+  gaItemizedDeductionDetail,
+  gaLowIncomeCreditPerExemptionCents,
+  gaTipsOvertimeExclusionCents,
+} from "./ga-deductions.js";
 import { gaItemizerCreditEligibility } from "./ga-itemizer-credit.js";
 import { gaItemizes } from "./ga-itemizing.js";
 import { computeGaTaxCents, gaTaxOnOtherStateIncomeCents } from "./ga-tax.js";
 
-function gaDeductionCents(year: TaxYear, status: FilingStatus): number {
-  if (year >= 2026) return d(status === "mfj" ? 30_000 : 15_000);
-  if (year >= 2024) return d(status === "mfj" ? 24_000 : 12_000);
-  if (status === "mfj") return d(7_100);
-  if (status === "mfs") return d(3_550);
-  return d(5_400);
-}
-
-const GA_PRE_2024_FILER_EXEMPTION: Record<FilingStatus, number> = { single: d(2_700), hoh: d(2_700), mfj: d(7_400), mfs: d(3_700) };
-const GA_PRE_2024_ADDITIONAL_STANDARD_CENTS = d(1_300);
-
-function gaAdditionalStandardDeductionCents(input: TaxReturnInput): number {
-  if (input.taxYear >= 2024) return 0;
-  const blindCount = Number(input.primaryBlind === true) + Number(filerCount(input) === 2 && input.spouseBlind === true);
-  return GA_PRE_2024_ADDITIONAL_STANDARD_CENTS * (seniorCount(input) + blindCount);
-}
-
-function gaExemptionCents(input: TaxReturnInput): number {
-  const { taxYear, filingStatus } = input;
-  const perDep = taxYear >= 2026 ? d(5_000) : taxYear >= 2024 ? d(4_000) : d(3_000);
-  const depCents = perDep * dependentCount(input);
-  if (taxYear >= 2024) return depCents;
-  return sumSafeCents([GA_PRE_2024_FILER_EXEMPTION[isQss(input) ? "hoh" : filingStatus], depCents]);
-}
-
-function gaItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
-  const sch = optionalScheduleA(input, federal);
-  if (!sch) return 0;
-  const saltCapCents = federalSaltCapCents(input, federal.agiCents, math);
-  const nonSaltCents = stateItemizedDeductionCents(input, federal.agiCents, {
-    federal,
-    math,
-    includeRealEstateTaxes: false,
-    includeStateAndLocalTaxes: false,
-    includeCasualtyAndTheftLosses: true,
-  });
-  const rawSaltCents = sumSafeCents([
-    Math.max(0, sch.realEstateTaxesCents ?? 0),
-    Math.max(0, sch.stateAndLocalTaxesCents),
-    Math.max(0, sch.personalPropertyTaxesCents ?? 0),
-  ]);
-  return sumSafeCents([nonSaltCents, Math.min(rawSaltCents, saltCapCents)]);
-}
-
-function gaLowIncomeCreditPerExemptionCents(agiCents: number): number {
-  if (agiCents < d(6_000)) return d(26);
-  if (agiCents < d(8_000)) return d(20);
-  if (agiCents < d(10_000)) return d(14);
-  if (agiCents < d(15_000)) return d(8);
-  if (agiCents < d(20_000)) return d(5);
-  return 0;
-}
+const GA_OSTC_REBUILT_LINES = new Set(["22", "23", "24", "26", "28", "29", "30", "45", "46", "est"]);
 
 function gaSpouseIncomeCents(
   input: TaxReturnInput,
@@ -239,19 +193,32 @@ function gaRetirementExclusion(
 
 export const GA_STATE_MODULE: StateModule<"GA"> = {
   code: "GA",
+  formatFullYearOtherStateCreditLines({ baseLines, creditCents, creditStatesLabel, apportionedTaxBeforeCreditsCents }) {
+    const grossTaxCents = baseLines.find((row) => row.line === "16")?.amountCents ?? apportionedTaxBeforeCreditsCents;
+    const netCents = Math.max(0, sumSafeCents([apportionedTaxBeforeCreditsCents, -creditCents]));
+    const totalCreditsUsedCents = Math.max(0, sumSafeCents([grossTaxCents, -netCents]));
+    return [
+      ...baseLines.filter((row) => !GA_OSTC_REBUILT_LINES.has(row.line)),
+      { line: "18", label: `Other state(s) tax credit (${creditStatesLabel})`, amountCents: creditCents },
+      { line: "22", label: "Total credits used", amountCents: totalCreditsUsedCents },
+      { line: "23", label: "Georgia balance after credits", amountCents: netCents },
+    ];
+  },
   calculate: (input, federal, math) => {
     const treasuryCents = math.line(federalObligationCents(input, federal.usTreasuryDividendCents, math));
     const ssCents = federal.socialSecurityTaxableCents ?? 0;
     const ptetExclusionCents = ptetExclusionForStateCents(input, "GA", math);
     const muni = stateMuniInterestSummary(input, "GA", math);
     const refund = stateRefundSubtraction(otherStatesRefundCents(input, federal, "GA", math));
+    const ga529Cents = ga529DeductionCents(input, math);
     const gaAgiCents = taxableAfter(
       sumSafeCents([federal.agiCents, muni.outOfStateMuniInterestCents]),
-      sumSafeCents([treasuryCents, refund.cents, ssCents, ptetExclusionCents]),
+      sumSafeCents([treasuryCents, refund.cents, ssCents, ptetExclusionCents, ga529Cents]),
     );
     const usingItemized = gaItemizes(input, federal.usedItemizedDeduction === true, federal.scheduleA);
-    const deductionCents = usingItemized
-      ? gaItemizedDeductionCents(input, federal, math)
+    const itemizedDetail = usingItemized ? gaItemizedDeductionDetail(input, federal, math) : undefined;
+    const deductionCents = itemizedDetail
+      ? itemizedDetail.gaItemizedCents
       : sumSafeCents([
           gaDeductionCents(input.taxYear, isQss(input) ? "hoh" : input.filingStatus),
           gaAdditionalStandardDeductionCents(input),
@@ -259,23 +226,24 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
     const exemptionCents = gaExemptionCents(input);
     const { exclusionCents: retirementExclusionCents, warnings } = gaRetirementExclusion(input, federal, gaAgiCents, treasuryCents, math);
     warnings.push(...muni.muniInterestWarnings);
-    const gaOvertimeRawCents =
-      (input.obbbDeductions?.qualifiedOvertimeCents ?? 0) > 0
-        ? (input.obbbDeductions?.qualifiedOvertimeCents ?? 0)
-        : sumSafeCents([
-            input.obbbDeductions?.primaryQualifiedOvertimeCents ?? 0,
-            input.filingStatus === "mfj" && !isQss(input) ? (input.obbbDeductions?.spouseQualifiedOvertimeCents ?? 0) : 0,
-          ]);
-    const tipsOvertimeExclusionCents =
-      input.taxYear >= 2026 && input.taxYear <= 2028
-        ? sumSafeCents([
-            Math.min(d(1_750), Math.max(0, input.obbbDeductions?.qualifiedTipsCents ?? 0)),
-            Math.min(d(1_750), Math.max(0, gaOvertimeRawCents)),
-          ])
-        : 0;
+    const tipsOvertimeExclusionCents = gaTipsOvertimeExclusionCents(input);
+    const sch1AdditionsCents = math.line(muni.outOfStateMuniInterestCents);
+    const sch1SubtractionsCents = math.line(
+      sumSafeCents([
+        retirementExclusionCents,
+        ssCents,
+        ga529Cents,
+        treasuryCents,
+        refund.cents,
+        ptetExclusionCents,
+        tipsOvertimeExclusionCents,
+      ]),
+    );
+    const sch1NetAdjustmentCents = sumSafeCents([sch1AdditionsCents, -sch1SubtractionsCents]);
+    const gaLine10Cents = sumSafeCents([math.line(federal.agiCents), sch1NetAdjustmentCents]);
+    const line13Cents = taxableAfter(gaLine10Cents, math.line(deductionCents));
+    const taxableIncomeCents = taxableAfter(line13Cents, math.line(exemptionCents));
     const totalDedExempCents = sumSafeCents([deductionCents, exemptionCents, retirementExclusionCents, tipsOvertimeExclusionCents]);
-    const subtraction = math.line(sumSafeCents([treasuryCents, refund.cents, ssCents, ptetExclusionCents, totalDedExempCents]));
-    const taxableIncomeCents = taxableAfter(sumSafeCents([federal.agiCents, muni.outOfStateMuniInterestCents]), subtraction);
     const { totalTaxCents: grossTaxCents, rateLabel } = computeGaTaxCents(
       taxableIncomeCents,
       input.taxYear,
@@ -289,6 +257,7 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
         ? (input.federalDependentCredits?.dependents?.filter((dep) => dep.age !== undefined && dep.age < 6).length ?? 0)
         : 0;
     const youngChildCreditCents = d(250) * youngChildCount;
+    const indCrCreditsCents = sumSafeCents([gaCdccCents, youngChildCreditCents]);
     const gaEntry = input.partYearStates?.find((entry) => entry.state === "GA");
     const gaResidency = gaEntry?.residency ?? "full_year";
     const isFullYear = gaResidency === "full_year";
@@ -305,33 +274,73 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
       usingItemized && input.taxYear >= 2024 ? gaItemizerCreditEligibility(gaEntry, input.taxYear) : { eligible: false, warnings: [] };
     warnings.push(...itemizerCredit.warnings);
     const itemizerCreditCents = itemizerCredit.eligible ? d(300) * filerCount(input) : 0;
-    const proratableCreditsCents = sumSafeCents([gaCdccCents, youngChildCreditCents, lowIncomeCreditCents]);
+    const proratableCreditsCents = sumSafeCents([indCrCreditsCents, lowIncomeCreditCents]);
     const totalNonrefCreditsCents = sumSafeCents([proratableCreditsCents, itemizerCreditCents]);
+    const totalCreditsUsedCents = Math.min(grossTaxCents, totalNonrefCreditsCents);
     const totalTaxCents = Math.max(0, sumSafeCents([grossTaxCents, -totalNonrefCreditsCents]));
     const resident = buildCalculatedStateResult(input, math, {
       code: "GA",
       formName: "Form 500",
       taxableIncomeCents,
       totalTaxCents,
+      withholdingLine: "24",
+      refundLine: "46",
+      amountOwedLine: "45",
       ...(warnings.length > 0 ? { warnings } : {}),
       lines: stateLines([
-        ["1", "Federal AGI", federal.agiCents],
+        ["8", "Federal adjusted gross income", federal.agiCents],
         ...(muni.outOfStateMuniInterestCents > 0
           ? [["MUNI-ADD", "Georgia taxable out-of-state municipal bond interest", muni.outOfStateMuniInterestCents] as const]
           : []),
         ...(ptetExclusionCents > 0 ? [["PTET-EXCL", "Georgia PTET pass-through income exclusion", ptetExclusionCents] as const] : []),
         ...refund.rows,
-        ["2", "Georgia deductions and U.S. obligation subtraction", subtraction],
-        ["3", "Georgia taxable income", taxableIncomeCents],
-        ["4", rateLabel, totalTaxCents],
+        ...(ga529Cents > 0 ? [["S1 9", "Path2College 529 plan deduction", ga529Cents] as const] : []),
+        ["9", "Adjustments from Form 500 Schedule 1", sch1NetAdjustmentCents],
+        ["10", "Georgia adjusted gross income", gaLine10Cents],
+        ...(itemizedDetail
+          ? ([
+              ["12a", "Federal Schedule A deductions", itemizedDetail.federalItemizedCents],
+              ["12b", "Georgia Schedule A adjustments", itemizedDetail.adjustmentCents],
+              ["12c", "Georgia total itemized deductions", itemizedDetail.gaItemizedCents],
+            ] as const)
+          : ([["11", "Georgia standard deduction", deductionCents]] as const)),
+        ["13", "Income after deduction", line13Cents],
+        ["14", "Georgia dependent exemptions", exemptionCents],
+        ["15c", "Georgia taxable income", taxableIncomeCents],
+        ["16", rateLabel, grossTaxCents],
+        ...(lowIncomeCreditCents > 0 ? [["17", "Georgia low-income credit", lowIncomeCreditCents] as const] : []),
+        ...(itemizerCreditCents > 0 ? [["19", "Georgia eligible itemizer tax credit", itemizerCreditCents] as const] : []),
+        ...(indCrCreditsCents > 0 ? [["20", "IND-CR child and dependent care credits", indCrCreditsCents] as const] : []),
+        ["22", "Total credits used", totalCreditsUsedCents],
+        ["23", "Georgia balance after credits", totalTaxCents],
       ]),
     });
-    const gaLine10Cents = taxableAfter(gaAgiCents, sumSafeCents([retirementExclusionCents, tipsOvertimeExclusionCents]));
+    const totalPrepayments28Cents = sumSafeCents([
+      resident.state.withholdingCents,
+      resident.state.estimatedPaymentsCents,
+      resident.state.refundableCreditsCents ?? 0,
+    ]);
+    const finalBalanceLine = resident.state.lines.at(-1);
+    const linesBeforeBalance = finalBalanceLine ? resident.state.lines.slice(0, -1) : resident.state.lines;
+    const settlementLine =
+      resident.state.amountOwedCents > 0
+        ? { line: "29", label: "Georgia balance due", amountCents: resident.state.amountOwedCents }
+        : { line: "30", label: "Georgia overpayment", amountCents: resident.state.refundCents };
+    resident.state = {
+      ...resident.state,
+      lines: [
+        ...linesBeforeBalance,
+        { line: "28", label: "Total prepayment credits", amountCents: totalPrepayments28Cents },
+        settlementLine,
+        ...(finalBalanceLine ? [finalBalanceLine] : []),
+      ],
+    };
+    const positiveGaLine10Cents = Math.max(0, gaLine10Cents);
     const deductionsAndExemptionsCents = sumSafeCents([deductionCents, exemptionCents]);
     return {
       ...resident,
       otherStateIncomeTaxCents: (incomeCents) =>
-        gaTaxOnOtherStateIncomeCents(incomeCents, gaLine10Cents, deductionsAndExemptionsCents, input, math),
+        gaTaxOnOtherStateIncomeCents(incomeCents, positiveGaLine10Cents, deductionsAndExemptionsCents, input, math),
       apportionment: {
         worldwideIncomeCents: () => gaAgiCents,
         ratioScale: 10_000n,
@@ -350,20 +359,28 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
             input.roundingMode,
           );
           const partYearItemizerCreditCents = entry.residency === "nonresident" ? 0 : itemizerCreditCents;
+          const proratedIndCrCents = prorate(indCrCreditsCents);
           const proratedCreditsCents = sumSafeCents([prorate(proratableCreditsCents), partYearItemizerCreditCents]);
+          const gaCreditsUsedCents = Math.min(grossGaTaxCents, proratedCreditsCents);
           const gaTaxCents = Math.max(0, sumSafeCents([grossGaTaxCents, -proratedCreditsCents]));
           return {
             formName: "Form 500 (Schedule 3)",
             taxableIncomeCents: gaTaxableCents,
             totalTaxCents: gaTaxCents,
-            paymentLines: { withholding: "24", estimated: "25", refund: "35", owed: "34" },
+            paymentLines: { withholding: "24", estimated: "26", refund: "46", owed: "45" },
             lines: stateLines([
               ["Sch 3 8A", "Total adjusted gross income", gaAgiCents],
               ["Sch 3 8C", "Georgia adjusted gross income", gaSourceAgiCents],
               ["Sch 3 10", "Total Georgia standard deduction and exemptions", totalDedExempCents],
               ["Sch 3 12", `Prorated deductions and exemptions (ratio ${(Number(ratio.num) / 10_000).toFixed(4)})`, proratedDedExempCents],
               ["Sch 3 13", "Georgia taxable income", gaTaxableCents],
-              ["16", rateLabel, gaTaxCents],
+              ["16", rateLabel, grossGaTaxCents],
+              ...(partYearItemizerCreditCents > 0
+                ? [["19", "Georgia eligible itemizer tax credit", partYearItemizerCreditCents] as const]
+                : []),
+              ...(proratedIndCrCents > 0 ? [["20", "IND-CR child and dependent care credits", proratedIndCrCents] as const] : []),
+              ...(gaCreditsUsedCents > 0 ? [["22", "Total credits used", gaCreditsUsedCents] as const] : []),
+              ["23", "Georgia balance after credits", gaTaxCents],
             ]),
           };
         },

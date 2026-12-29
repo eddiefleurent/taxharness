@@ -102,6 +102,10 @@ export function residentAmendment({
   }
   if (code === "GA") {
     const v = mapGa500Fields(input, s, after);
+    delete v.text.L45;
+    delete v.text.L46;
+    delete v.text.S1L9;
+    delete v.text.S1L14;
     Object.assign(v.text, {
       L27: w(paid),
       L28: w(s.refundableCreditsCents ?? 0),
@@ -298,8 +302,10 @@ export function residentAmendment({
   return;
 }
 
+const { sch1Path2College529: _gaSch1L9, sch1NetAdjustments: _gaSch1L14, ...GA_500_MAIN_FIELDS } = GA_500_FIELDS;
+
 export const GA_500X_FIELDS = {
-  ...GA_500_FIELDS,
+  ...GA_500_MAIN_FIELDS,
   totalPrepayments: "L29",
   balanceDue: "L32",
   overpayment: "L33",

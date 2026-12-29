@@ -269,6 +269,21 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
     );
   }
 
+  if (
+    resident("GA") &&
+    (input.ga529ContributionCents ?? 0) <= 0 &&
+    !(input.ga529Contributions?.some((entry) => entry.amountCents > 0) ?? false)
+  ) {
+    push(
+      "ga_path2college_529",
+      "Georgia Path2College 529 Plan Deduction",
+      "GA",
+      "Did you contribute to a Georgia Path2College 529 college savings account this year (up to $8,000 MFJ or $4,000 other statuses per beneficiary)?",
+      "ga529ContributionCents",
+      null,
+    );
+  }
+
   if (resident("SC") && (input.scOtherSubtractionsCents ?? 0) <= 0) {
     push(
       "sc_529_deduction",
