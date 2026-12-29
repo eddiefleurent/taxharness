@@ -147,8 +147,8 @@ MIDATLANTIC_ANCHORS = {
         'if (dollars < 3_025) {',
         'taxDollars = dollars < 25 ? 0 : Math.floor((dollars + 25) / 50);',
     ],
-    "src/tax/states/jurisdictions/md.ts": [
-        'const MD_LARGE_SCHEDULE: Record<FilingStatus, boolean> = { single: false, mfs: false, hoh: true, mfj: true };',
+    "src/tax/states/jurisdictions/md-exemptions.ts": [
+        'export const MD_LARGE_SCHEDULE: Record<FilingStatus, boolean> = { single: false, mfs: false, hoh: true, mfj: true };',
         'const fullExemptionLimit = largeSchedule ? 150_000 : 100_000;',
         'if (agiCents <= d(fullExemptionLimit)) return d(3_200);',
         'if (agiCents <= d(fullExemptionLimit + 25_000)) return d(1_600);',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { mapAz140Fields, mapCoDr0104Fields, mapInIt40Fields, mapMd502Fields } from "../../src/export/states/co-az-md-in-field-maps.js";
+import { mapAz140Fields, mapCoDr0104Fields, mapInIt40Fields } from "../../src/export/states/co-az-md-in-field-maps.js";
 import { mapPa40Fields } from "../../src/export/states/il-pa-oh-ga-mi-field-maps.js";
+import { mapMd502Fields } from "../../src/export/states/md-502-field-map.js";
 import { NJ_1040_DIGIT_BOXES } from "../../src/export/states/nj-1040-digit-boxes.js";
 import { mapNyIt201Fields } from "../../src/export/states/ny-field-maps.js";
 import { mapOr40Fields } from "../../src/export/states/or-field-map.js";

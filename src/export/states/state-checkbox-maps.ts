@@ -1,6 +1,7 @@
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import type { StateReturnResult } from "../../tax/states/client.js";
+import { isMdDependentTaxpayer, type StateReturnResult } from "../../tax/states/client.js";
 import { stateLineCents } from "./state-field-map-kit.js";
 
 export type ResolvedFilingStatus = "single" | "mfj" | "mfs" | "hoh" | "qss";
@@ -111,6 +112,18 @@ export function md502Checkboxes(input: TaxReturnInputDraft, usingItemized: boole
       qss: "Surviving#20Spouse#20with#20dependent#20child",
     }),
     "Check Box 34": usingItemized ? "Itemized" : "Standard",
+  };
+}
+
+export function md502ExemptionCheckboxes(input: TaxReturnInputDraft): Record<string, boolean> {
+  const joint = isJoint(input);
+  return {
+    "Check Box 15": !isMdDependentTaxpayer(input),
+    "Check Box 18": joint,
+    "Check Box 20": isPrimaryAtLeastAge(input, 65),
+    "Check Box 21": joint && isSpouseAtLeastAge(input, 65),
+    "B. Check this box if you are blind": input.primaryBlind === true,
+    "B. Check this box if your spouse is blind": joint && input.spouseBlind === true,
   };
 }
 

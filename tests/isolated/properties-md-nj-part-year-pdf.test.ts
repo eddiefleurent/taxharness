@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { ExportReconciliationError } from "../../src/export/reconcile/runtime-reconcile-shared.js";
-import { MD_502_FIELDS, mapMd502Fields } from "../../src/export/states/co-az-md-in-field-maps.js";
+import { MD_502_FIELDS, mapMd502Fields } from "../../src/export/states/md-502-field-map.js";
 import { NJ_1040_DIGIT_BOXES } from "../../src/export/states/nj-1040-digit-boxes.js";
 import { fillStatePlanSpecs, type OfficialStateTemplates, planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
 import { mapNj1040Fields } from "../../src/export/states/state-field-maps.js";
@@ -80,7 +80,7 @@ describe("MD and NJ part-year PDF fields and strict readback reconciliation", ()
     expect(unmappedFields).toEqual([]);
     expect(entries).toHaveLength(1);
     const entry = required(entries[0]);
-    expect(entry.warnings).toEqual([]);
+    expect(entry.warnings.map((w) => w.split(":")[0])).toEqual(["MD_FORM_PV_REQUIRED"]);
     expect(entry.readback.text[MD_502_FIELDS.partYearIndicator]).toBe("P");
     expect(entry.readback.text[MD_502_FIELDS.residenceFrom]).toBe("07/01/2025");
     expect(entry.readback.text[MD_502_FIELDS.residenceTo]).toBe("12/31/2025");
@@ -233,7 +233,7 @@ describe("MD and NJ part-year PDF fields and strict readback reconciliation", ()
     const mdPlan = required(planStatePdfExports(mdFull, mdResult).find((p) => p.code === "MD"));
     const mdFilled = await fillStatePlanSpecs(mdPlan, mdFull, mdResult, templates, { includeForms: false, flatten: false, strict: true });
     expect(mdFilled.unmappedFields).toEqual([]);
-    expect(required(mdFilled.entries[0]).warnings).toEqual([]);
+    expect(required(mdFilled.entries[0]).warnings.map((w) => w.split(":")[0])).toEqual(["MD_FORM_502SU_REQUIRED", "MD_FORM_PV_REQUIRED"]);
     expect(required(mdFilled.entries[0]).readback.text[MD_502_FIELDS.partYearIndicator] ?? "").toBe("");
     expect(required(mdFilled.entries[0]).readback.text[MD_502_FIELDS.residenceFrom] ?? "").toBe("");
     expect(required(mdFilled.entries[0]).readback.text[MD_502_FIELDS.residenceTo] ?? "").toBe("");
@@ -291,7 +291,7 @@ describe("MD and NJ part-year PDF fields and strict readback reconciliation", ()
           expect(mdMapped.text[MD_502_FIELDS.partYearIndicator]).toBe("P");
           expect(mdMapped.text[MD_502_FIELDS.residenceFrom]).toBe(`${pad2(m1)}/${pad2(d1)}/2025`);
           expect(mdMapped.text[MD_502_FIELDS.residenceTo]).toBe(`${pad2(m2)}/${pad2(d2)}/2025`);
-          expect(mdMapped.warnings).toEqual([]);
+          expect(mdMapped.warnings.map((w) => w.split(":")[0])).toEqual(mdState.amountOwedCents > 0 ? ["MD_FORM_PV_REQUIRED"] : []);
           const line7 = Number(mdMapped.text[MD_502_FIELDS.additionsAndAgi]);
           const line12 = Number(mdMapped.text[MD_502_FIELDS.nonresidenceIncome]);
           const line13 = Number(mdMapped.text[MD_502_FIELDS.otherSubtractions]);

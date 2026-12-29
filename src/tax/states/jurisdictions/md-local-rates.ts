@@ -71,10 +71,29 @@ export function mdFrederickRateMillionths(taxableIncomeCents: number, largeSched
   return FREDERICK_RATES[thresholds.length] ?? 32_000;
 }
 
-function mdOverrideRateMillionths(input: TaxReturnInput): number | undefined {
+function mdOverrideRateMillionths(input: Pick<TaxReturnInput, "mdLocalTaxRateOverride">): number | undefined {
   if (input.mdLocalTaxRateOverride === undefined || input.mdLocalTaxRateOverride <= 0) return undefined;
   const overrideRate = rateToRational(input.mdLocalTaxRateOverride);
   return roundRationalHalfUpToCents(overrideRate.num * 1_000_000n, overrideRate.den);
+}
+
+export function mdLocalTaxRateDigits(
+  input: Pick<TaxReturnInput, "mdCounty" | "mdLocalTaxRateOverride" | "taxYear">,
+  taxableIncomeCents: number,
+  largeSchedule: boolean,
+): string | undefined {
+  const county = input.mdCounty;
+  const rateMillionths =
+    mdOverrideRateMillionths(input) ??
+    (county === undefined
+      ? undefined
+      : (mdLocalFlatRateMillionths(county, input.taxYear) ??
+        (county === "Frederick" ? mdFrederickRateMillionths(taxableIncomeCents, largeSchedule, input.taxYear) : undefined)));
+  if (rateMillionths === undefined || rateMillionths >= 100_000) return undefined;
+  return String(rateMillionths)
+    .padStart(6, "0")
+    .slice(1)
+    .replace(/^(\d{3}\d*?)0*$/, "$1");
 }
 
 export function mdLocalCreditRateMillionths(input: TaxReturnInput, taxableIncomeCents: number, largeSchedule: boolean): number {

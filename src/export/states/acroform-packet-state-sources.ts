@@ -1,11 +1,12 @@
 import { type FormSource, fullYearUnless, type ResidencyMarker, state } from "../acroform-packet-source-kit.js";
 import { AL_FORM40_FIELDS, HI_N11_FIELDS } from "./al-hi-field-maps.js";
-import { AZ_140_FIELDS, CO_DR0104_FIELDS, IN_IT40_FIELDS, MD_502_FIELDS } from "./co-az-md-in-field-maps.js";
+import { AZ_140_FIELDS, CO_DR0104_FIELDS, IN_IT40_FIELDS } from "./co-az-md-in-field-maps.js";
 import { DE_PIT_RES_FIELDS, VT_IN111_FIELDS } from "./de-vt-field-maps.js";
 import { DC_D40_FIELDS, ID_40_FIELDS } from "./id-dc-mt-field-maps.js";
 import { GA_500_FIELDS, IL_1040_FIELDS, OH_IT1040_FIELDS, PA_40_FIELDS } from "./il-pa-oh-ga-mi-field-maps.js";
 import { KS_K40_FIELDS } from "./ks-k40-fields.js";
 import { KY_740_FIELDS, LA_IT540_FIELDS } from "./la-ky-or-field-maps.js";
+import { MD_502_FIELDS } from "./md-502-field-map.js";
 import { ME_1040ME_FIELDS } from "./me-mo-field-maps.js";
 import { MI_1040_FIELDS } from "./mi-year-amounts.js";
 import { MO_MO1040_FIELDS } from "./mo-field-map.js";

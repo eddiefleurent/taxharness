@@ -10,11 +10,12 @@ import { fillSingleTemplate, fillTemplateDocument, type PdfFillDiagnostic } from
 import { mapAlForm40Fields, mapHiN11Fields } from "./al-hi-field-maps.js";
 import { mapAz140NrFields, mapAz140PyFields, mapMd505Fields } from "./az-md-pynr-field-maps.js";
 import { CA_540_S_RECONCILE_DESCRIPTOR, mapCaScheduleSFields } from "./ca-schedule-s-field-map.js";
-import { mapAz140Fields, mapCoDr0104Fields, mapInIt40Fields, mapMd502Fields } from "./co-az-md-in-field-maps.js";
+import { mapAz140Fields, mapCoDr0104Fields, mapInIt40Fields } from "./co-az-md-in-field-maps.js";
 import { mapDePitResFields, mapVtIn111Fields } from "./de-vt-field-maps.js";
 import { mapDcD40Fields, mapId40Fields, mapMtForm2Fields } from "./id-dc-mt-field-maps.js";
 import { mapGa500Fields, mapIl1040Fields, mapMi1040Fields, mapOhIt1040Fields, mapPa40Fields } from "./il-pa-oh-ga-mi-field-maps.js";
 import { mapKy740Fields, mapLaIt540Fields, mapOr40Fields } from "./la-ky-or-field-maps.js";
+import { mapMd502Fields } from "./md-502-field-map.js";
 import { mapMe1040meFields } from "./me-mo-field-maps.js";
 import { mapMoMo1040Fields } from "./mo-field-map.js";
 import { mapMs80105Fields } from "./ms-field-map.js";

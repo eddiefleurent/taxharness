@@ -1,6 +1,7 @@
 import { AL_FORM40_FIELDS, HI_N11_FIELDS } from "../../../src/export/states/al-hi-field-maps.js";
 import { AZ_140NR_FIELDS, AZ_140PY_FIELDS, MD_505_FIELDS } from "../../../src/export/states/az-md-pynr-field-maps.js";
-import { AZ_140_FIELDS, IN_IT40_FIELDS, MD_502_FIELDS } from "../../../src/export/states/co-az-md-in-field-maps.js";
+import { AZ_140_FIELDS, IN_IT40_FIELDS } from "../../../src/export/states/co-az-md-in-field-maps.js";
+import { MD_502_FIELDS } from "../../../src/export/states/md-502-field-map.js";
 import { VT_IN111_FIELDS } from "../../../src/export/states/de-vt-field-maps.js";
 import { DC_D40_FIELDS, ID_40_FIELDS, MT_FORM2_FIELDS } from "../../../src/export/states/id-dc-mt-field-maps.js";
 import { GA_500_FIELDS, IL_1040_FIELDS, MI_1040_FIELDS, OH_IT1040_FIELDS, PA_40_FIELDS } from "../../../src/export/states/il-pa-oh-ga-mi-field-maps.js";
