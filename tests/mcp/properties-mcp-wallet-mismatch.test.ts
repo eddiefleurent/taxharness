@@ -33,7 +33,7 @@ describe("taxharness_fill_wallet_basis mismatch diagnostics", () => {
       baseSeed: 0x1099_da01,
       generate: (rng) => ({
         symbol: rng.pick(["BTC", "ETH", "SOL"]),
-        mismatchKind: rng.pick(["broker", "account", "same-wallet-nobasis", "other-asset", "matched"] as const),
+        mismatchKind: rng.pick(["broker", "account", "same-day", "after-sale", "same-wallet-nobasis", "other-asset", "matched"] as const),
         qty: rng.int(1, 5),
         proceeds: rng.cents(500, 50_000),
         basis: rng.cents(100, 20_000),
@@ -44,8 +44,10 @@ describe("taxharness_fill_wallet_basis mismatch diagnostics", () => {
         const otherBroker = "Ledger Vault Private";
         const otherAccount = "acct-vault-777";
         const acqSymbol = mismatchKind === "other-asset" ? "DOGE" : symbol;
-        const acqBroker = mismatchKind === "broker" ? otherBroker : lotBroker;
+        const acqBroker =
+          mismatchKind === "broker" || mismatchKind === "same-day" || mismatchKind === "after-sale" ? otherBroker : lotBroker;
         const acqAccount = mismatchKind === "account" ? otherAccount : lotAccount;
+        const dateAcquired = mismatchKind === "after-sale" ? "2025-12-15" : mismatchKind === "same-day" ? "2025-09-01" : "2025-01-10";
         const input = baseInput(
           [
             {
@@ -72,7 +74,7 @@ describe("taxharness_fill_wallet_basis mismatch diagnostics", () => {
               accountId: acqAccount,
               description: acqSymbol,
               symbol: acqSymbol,
-              dateAcquired: "2025-01-10",
+              dateAcquired,
               quantity: qty,
               ...(mismatchKind === "same-wallet-nobasis" ? {} : { costBasisCents: basis }),
             },
@@ -82,7 +84,7 @@ describe("taxharness_fill_wallet_basis mismatch diagnostics", () => {
         expect(result.isError).toBeUndefined();
         const rawText = result.content[0]?.text ?? "{}";
         const payload = WalletPayload.parse(JSON.parse(rawText));
-        const expectsHint = mismatchKind === "broker" || mismatchKind === "account";
+        const expectsHint = mismatchKind === "broker" || mismatchKind === "account" || mismatchKind === "same-day";
         expect(payload.mismatchHint !== undefined).toBe(expectsHint);
         if (expectsHint) {
           expect(payload.shortfallCount).toBeGreaterThan(0);

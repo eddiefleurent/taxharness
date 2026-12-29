@@ -76,6 +76,7 @@ describe("Form 2210 without prior-year tax", () => {
         const blocker = filingReadiness(input, calculateReturn(input)).reasons.find((r) => r.code === "FORM_2210_UNDERPAYMENT_REVIEW");
         expect(blocker?.message).toContain("form2210.letIrsCalculatePenalty: true");
         expect(blocker?.message).toContain("form2210.priorYearTaxCents");
+        expect(blocker?.message).toContain("form2210.priorYearAgiCents");
         expect(blocker?.message).not.toContain("Review & Fix");
         const billedInput: TaxReturnInputDraft = { ...input, form2210: { letIrsCalculatePenalty: true } };
         const reasons = blockersOf(billedInput);

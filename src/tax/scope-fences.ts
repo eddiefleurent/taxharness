@@ -153,7 +153,7 @@ export function scopeFences(
       reasons.push({
         code: "FORM_2210_UNDERPAYMENT_REVIEW",
         message:
-          "Balance due is $1,000 or more and withholding plus estimated payments are under 90% of total tax. Enter form2210.priorYearTaxCents, set form2210.letIrsCalculatePenalty: true for IRS penalty billing, or enter dated estimated payments.",
+          "Balance due is $1,000 or more and withholding plus estimated payments are under 90% of total tax. Enter form2210.priorYearTaxCents and form2210.priorYearAgiCents, set form2210.letIrsCalculatePenalty: true for IRS penalty billing, or enter dated estimated payments.",
       });
     }
   }
