@@ -278,6 +278,7 @@ export async function amendReturn(
       const preview = calculateAmendment(input.data, amendment, (c) => (c === input.data ? g.after : g.before), frozen.values);
       const missingStates = preview.states
         .filter((s) => s.changed && s.settlement !== null && !Object.hasOwn(parsedAmendment.data.statePayments ?? {}, s.code))
+        .filter((s) => preview.warnings.some((w) => w.startsWith(`Missing amendment.statePayments.${s.code}:`)))
         .map((s) => s.code);
       if (missingStates.length > 0) {
         const needed = missingStates.map((st) => `amendment.statePayments.${st} = { paidCents, overpaymentCents }`).join("; ");

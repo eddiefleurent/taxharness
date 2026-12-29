@@ -220,4 +220,88 @@ describe("local MCP amendment packet opt-in", () => {
       },
     });
   });
+
+  it("keeps preview and packet:true in agreement for a changed NC state with zero tax, refund, and balance due", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "amend-state-zero-")));
+    try {
+      const base = {
+        taxYear: 2025,
+        filingStatus: "single",
+        primaryAge: 20,
+        state: "NC",
+        roundingMode: "wholeDollar",
+        federalDependentCredits: { dependents: [] },
+        w2s: [
+          {
+            id: "synthetic-private-w2",
+            owner: "primary",
+            employer: "Private State Employer LLC",
+            box1WagesCents: 1_000_000,
+            box2FedWithheldCents: 0,
+            state: "NC",
+            box16StateWagesCents: 1_000_000,
+            box17StateWithheldCents: 0,
+          },
+        ],
+      };
+      const corrected = {
+        ...base,
+        form1099Ints: [{ id: "synthetic-private-int", payer: "Private Example Bank", box1InterestCents: 200_000 }],
+      };
+      const zeroTaxAmend = {
+        original: base,
+        previouslyAdjusted: false,
+        reason: "income",
+        confirmed: true,
+        paidCents: 0,
+        overpaymentCents: 0,
+      };
+
+      const preview = await dispatchWorkspaceTool("taxharness_amend_return", { input: corrected, amendment: zeroTaxAmend });
+      expect(preview.isError).toBeUndefined();
+      const previewPayload = JSON.parse(preview.content[0]?.text ?? "{}") as {
+        report?: {
+          warnings?: string[];
+          states?: Array<{
+            code: string;
+            changed: boolean;
+            taxChangeCents: number | null;
+            netChangeCents: number | null;
+            settlement: { correctedTaxCents: number; additionalRefundCents: number; additionalOwedCents: number } | null;
+          }>;
+        };
+      };
+      const nc = previewPayload.report?.states?.find((s) => s.code === "NC");
+      expect(nc?.changed).toBe(true);
+      expect(nc?.taxChangeCents).toBe(0);
+      expect(nc?.netChangeCents).toBe(0);
+      expect(nc?.settlement).toMatchObject({ correctedTaxCents: 0, additionalRefundCents: 0, additionalOwedCents: 0 });
+      expect((previewPayload.report?.warnings ?? []).some((w) => w.includes("Missing amendment.statePayments.NC"))).toBe(false);
+
+      let stubCalled = false;
+      const stubPacket: typeof generateAmendmentPacket = async (inp, raw) => {
+        stubCalled = true;
+        return {
+          pdf: new Uint8Array(Buffer.from("%PDF-1.7\n%%EOF\n")),
+          forms: ["f1040x"],
+          removedForms: [],
+          manualSteps: [],
+          warnings: [],
+          diagnostics: [],
+          report: calculateAmendment(inp, raw, calculateReturn),
+          pageCount: 1,
+          statePackets: [],
+        };
+      };
+      const allowed = await amendReturn(
+        { input: corrected, amendment: zeroTaxAmend, packet: true, outputDir: root },
+        { generatePacket: stubPacket },
+      );
+      expect(allowed.isError).toBeUndefined();
+      expect(stubCalled).toBe(true);
+      expect(readdirSync(root)).toEqual(["f1040x-packet.pdf"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
