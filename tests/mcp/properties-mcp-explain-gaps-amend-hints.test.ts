@@ -103,6 +103,21 @@ describe("benefit explanations", () => {
     });
   });
 
+  it("shows a qualified disaster loss for filers with no age or blindness amount", () => {
+    runProperty({
+      name: "standard deduction split with disaster loss only",
+      baseSeed: 0x6b15,
+      runs: 20,
+      generate: (rng) => ({ wages: rng.int(40_000, 90_000), loss: rng.int(1_000, 30_000), age: rng.int(25, 64) }),
+      check: ({ wages, loss, age }) => {
+        const { line, receipt } = explain(senior(d(wages), 0, age, { ssa1099s: [], qualifiedDisasterLossCents: d(loss) }));
+        const expected = [d(15_750), d(loss)];
+        expect(amounts(line("Form 1040", "12e").steps)).toEqual([...expected, d(15_750 + loss)]);
+        expect(amounts(receipt("12e").steps).slice(0, 2)).toEqual(expected);
+      },
+    });
+  });
+
   it("counts part-year New York care credit once", () => {
     runProperty({
       name: "IT-203 refundable credits are not double counted",

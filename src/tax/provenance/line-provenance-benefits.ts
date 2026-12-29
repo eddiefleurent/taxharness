@@ -22,10 +22,15 @@ export function standardDeductionBreakdown(input: StatusedInput, fed: Federal104
   const perBoxCents = params.federal.agedAdditionalStandardDeductionCents[params.filingStatus];
   const additionalCents = boxes * perBoxCents;
   const disasterLossCents = fed.qualifiedDisasterLossCents ?? 0;
-  if (boxes === 0 || sumSafeCents([federalStandardDeductionFor(input, params), disasterLossCents]) !== fed.deductionCents) return undefined;
+  if (
+    (boxes === 0 && disasterLossCents === 0) ||
+    sumSafeCents([federalStandardDeductionFor(input, params), disasterLossCents]) !== fed.deductionCents
+  )
+    return undefined;
   return {
     baseCents: sumSafeCents([fed.deductionCents, -additionalCents, -disasterLossCents]),
     disasterLossCents,
+    boxes,
     additionalCents,
     additionalLabel: `Additional amount for age 65+ or blindness (${boxes} x $${perBoxCents / 100}: ${agedBoxes} aged, ${blindBoxes} blind)`,
     includesSpouse: params.includesSpouseWages,
@@ -41,14 +46,16 @@ export function standardDeductionSteps(t: LineTrace, input: StatusedInput, fed: 
     ["spouseAge", "Spouse age", breakdown.includesSpouse ? input.spouseAge : undefined],
   ] as const;
   for (const [key, label, age] of ages) {
-    if (age !== undefined) facts.push(t.fact(key, label, `input.${key}`, undefined, `age ${age}`));
+    if (breakdown.boxes > 0 && age !== undefined) facts.push(t.fact(key, label, `input.${key}`, undefined, `age ${age}`));
   }
   if (input.primaryBlind) facts.push(t.fact("primaryBlind", "Primary taxpayer is blind", "input.primaryBlind", undefined, "blind"));
   if (breakdown.includesSpouse && input.spouseBlind)
     facts.push(t.fact("spouseBlind", "Spouse is blind", "input.spouseBlind", undefined, "blind"));
   return [
     t.step("std-base", "1040.12.standard.base", "IRC §63(c)(2)", "Base standard deduction", [], breakdown.baseCents),
-    t.step("std-additional", "1040.12.standard.additional", "IRC §63(f)", breakdown.additionalLabel, facts, breakdown.additionalCents),
+    ...(breakdown.boxes > 0
+      ? [t.step("std-additional", "1040.12.standard.additional", "IRC §63(f)", breakdown.additionalLabel, facts, breakdown.additionalCents)]
+      : []),
     ...(breakdown.disasterLossCents > 0
       ? [t.step("std-disaster", "1040.12.standard.disaster", "Form 4684", DISASTER_LOSS_LABEL, [], breakdown.disasterLossCents)]
       : []),

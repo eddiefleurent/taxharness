@@ -16,7 +16,7 @@ export function standardDeductionReceiptSteps(input: StatusedInput, fed: Federal
   if (!breakdown) return [];
   return [
     { label: "Base standard deduction", amountCents: breakdown.baseCents, statute: "IRC § 63(c)(2)" },
-    { label: breakdown.additionalLabel, amountCents: breakdown.additionalCents, statute: "IRC § 63(f)" },
+    ...(breakdown.boxes > 0 ? [{ label: breakdown.additionalLabel, amountCents: breakdown.additionalCents, statute: "IRC § 63(f)" }] : []),
     ...(breakdown.disasterLossCents > 0
       ? [{ label: DISASTER_LOSS_LABEL, amountCents: breakdown.disasterLossCents, statute: "IRC § 63(c)(1)" }]
       : []),
