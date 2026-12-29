@@ -109,6 +109,7 @@ export function stateEstimatedPaymentsForState(input: StatePaymentInputs, code: 
 
 export function stateEstimatedPaymentLine(code: FilingStateCode, amountCents: number, namedState?: string): StateReturnLine {
   if (code === "CA") return { line: "72", label: "California estimated tax and other payments", amountCents };
+  if (code === "GA") return { line: "26", label: "Georgia estimated tax paid", amountCents };
   if (code === "NY") return { line: "75", label: "Estimated tax payments and amount paid with Form IT-370", amountCents };
   return { line: "est", label: `${namedState ?? "State"} estimated payments`, amountCents };
 }

@@ -25,6 +25,11 @@ function hasSeRetirementContribution(input: TaxReturnInputDraft): boolean {
   return (se.employerContributionCents ?? 0) > 0 || (se.employeeDeferralCents ?? 0) > 0;
 }
 
+function hasSaversContribution(input: TaxReturnInputDraft): boolean {
+  const savers = input.saversCredit;
+  return (savers?.primary?.contributionsCents ?? 0) > 0 || (savers?.spouse?.contributionsCents ?? 0) > 0;
+}
+
 function radarEntry(
   id: MissingDocCategory["id"],
   label: string,
@@ -60,6 +65,7 @@ export function buildMissingDocRadar(input: TaxReturnInputDraft, prior: PriorRet
     (input.form8606 ? 1 : 0) +
     (hasW2Box12Code(input, "W") ? 1 : 0) +
     (hasIraContribution(input) ? 1 : 0) +
+    (hasSaversContribution(input) ? 1 : 0) +
     (hasSeRetirementContribution(input) ? 1 : 0);
   const schA = input.scheduleA;
   const homeEduCount =

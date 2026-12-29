@@ -268,8 +268,13 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
     tax: GA_500_FIELDS.balanceAfterCredits,
     withholding: GA_500_FIELDS.withholding,
     estimated: GA_500_FIELDS.estimatedPayments,
-    refund: GA_500_FIELDS.overpayment,
-    owed: GA_500_FIELDS.balanceDue,
+    totalPayments: GA_500_FIELDS.totalPrepayments,
+    refund: GA_500_FIELDS.refund,
+    owed: GA_500_FIELDS.owed,
+    extra: [
+      { field: GA_500_FIELDS.overpayment, expectedCents: (_i, s) => s.refundCents },
+      { field: GA_500_FIELDS.balanceDue, expectedCents: (_i, s) => s.amountOwedCents },
+    ],
   }),
   mi_1040: std({
     agi: MI_1040_FIELDS.federalAgi,

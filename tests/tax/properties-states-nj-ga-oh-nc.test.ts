@@ -239,7 +239,7 @@ describe("GA itemized deductions and eligible itemizer credit (O.C.G.A. 48-7-27,
     expect(result.state.totalTaxCents).toBe(197_220);
   });
 
-  it("caps the SALT portion of the federal itemized total at the federal limit", () => {
+  it("caps the SALT portion of the federal itemized total at the Georgia $10,000 limit", () => {
     const result = calculateReturn({
       taxYear: 2025,
       state: "GA",
@@ -252,8 +252,8 @@ describe("GA itemized deductions and eligible itemizer credit (O.C.G.A. 48-7-27,
         charitableCashCents: d(5_000),
       },
     });
-    expect(result.state.taxableIncomeCents).toBe(d(245_000));
-    expect(result.state.totalTaxCents).toBe(1_241_550);
+    expect(result.state.taxableIncomeCents).toBe(d(275_000));
+    expect(result.state.totalTaxCents).toBe(1_397_250);
   });
 
   it("does not grant the itemizer credit before tax year 2024", () => {

@@ -95,7 +95,18 @@ const STATE_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonl
   co_dr0104: [
     bal(CO_DR0104_FIELDS.totalPayments, CO_DR0104_FIELDS.netTaxAndRepayment, CO_DR0104_FIELDS.refund, CO_DR0104_FIELDS.amountOwed),
   ],
-  ga_500: [bal(GA_500_FIELDS.totalPrepayments, GA_500_FIELDS.balanceAfterCredits, GA_500_FIELDS.overpayment, GA_500_FIELDS.balanceDue)],
+  ga_500: [
+    {
+      label: "ga_tax_after_credits",
+      add: [GA_500_FIELDS.tax],
+      subtract: [GA_500_FIELDS.totalCredits],
+      equals: GA_500_FIELDS.balanceAfterCredits,
+      clampMinZero: true,
+      toleranceCents: 100,
+    },
+    bal(GA_500_FIELDS.totalPrepayments, GA_500_FIELDS.balanceAfterCredits, GA_500_FIELDS.overpayment, GA_500_FIELDS.balanceDue),
+    bal(GA_500_FIELDS.totalPrepayments, GA_500_FIELDS.balanceAfterCredits, GA_500_FIELDS.refund, GA_500_FIELDS.owed),
+  ],
   hi_n11: [bal(HI_N11_FIELDS.totalPayments, HI_N11_FIELDS.balance, HI_N11_FIELDS.refund, HI_N11_FIELDS.amountOwed)],
   ia_1040: [
     bal(
