@@ -17,6 +17,7 @@ export function buildReturnProvenance(
   for (const line of federal) {
     const last = line.steps.at(-1);
     if (line.form === "Form 1040" && last) federalFinals.set(line.line, last.id);
+    if (line.form === "Schedule 3" && last) federalFinals.set(`${line.form}::${line.line}`, last.id);
   }
   return {
     taxYear: result.federal.taxYear,

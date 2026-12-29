@@ -5,6 +5,7 @@ import type { TaxCalculationResult } from "../results.js";
 import { summarizeMultiStateReturns } from "../states/apportionment.js";
 import { njW2WagesCents } from "../states/client.js";
 import { resolveSpecialStateLine, treasuryInterestFacts } from "./line-provenance-state-special.js";
+import { hasExplicitLineage, resolveUpstreamStateLine } from "./line-provenance-state-upstream.js";
 import { includedW2Entries } from "./line-provenance-support.js";
 import { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
@@ -169,7 +170,9 @@ export function buildPrintedStateLines(
     const isInRenterLine = code === "IN" && (lineKey === "Sch 2 1" || lineKey === "Sch C 1");
     const isNjWagesLine = code === "NJ" && lineKey === "15" && /\bwages\b/i.test(row.label);
     const isPaRentalLine = code === "PA" && (lineKey === "6" || lineKey === "6-E");
-    const special = resolveSpecialStateLine(t, input, code, lineKey, row, summaryFinals, federal, federalFinals);
+    const special =
+      resolveSpecialStateLine(t, input, code, lineKey, row, summaryFinals, federal, federalFinals) ??
+      resolveUpstreamStateLine(t, input, code, lineKey, { printed: printedFinals, summary: summaryFinals, federal: federalFinals });
     const ncScheduleSRefs = [...printedFinals].filter(([key]) => /^S\d|^S-OTHER$|^PTET-EXCL$/.test(key)).map(([, id]) => id);
     if (special) {
       from = special.from;
@@ -198,6 +201,8 @@ export function buildPrintedStateLines(
       const ref = genericStateRef(row, summaryFinals);
       if (ref) from = [ref];
     }
+
+    if (from.length === 0 && hasExplicitLineage(code)) from = [t.fact("state", "Filing state", "input.state", undefined, code)];
 
     if (from.length === 0) {
       const fallbackRef = summaryFinals.get("taxable-income") ?? summaryFinals.get("total-tax");
