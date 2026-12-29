@@ -88,6 +88,13 @@ const PriorHintsSchema = z.strictObject({
 });
 
 const SubmittedPathDigestsSchema = z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(10_000);
+
+export const PriorYearsByDigestSchema = z.record(
+  z.string().regex(/^[0-9a-f]{64}$/),
+  z.union([z.array(z.number().int()), z.record(z.string().regex(/^(page|year):\d+$/), z.number().int())]),
+);
+
+export type PriorYearsByDigest = z.infer<typeof PriorYearsByDigestSchema>;
 const SubmittedProvenanceEntrySchema = z.strictObject({
   pathDigest: z.string().regex(/^[0-9a-f]{64}$/),
   formKind: z.enum(["form1098", "form1095A"]),
@@ -280,6 +287,7 @@ export const SnapshotV2BodySchema = z
     prior: PriorHintsSchema.optional(),
     priorSummary: PriorYearReturnSummarySchema.optional(),
     ingestWarnings: z.array(SnapshotIngestWarningSchema).max(500).optional(),
+    priorYearsByDigest: PriorYearsByDigestSchema.optional(),
     submittedPathDigests: SubmittedPathDigestsSchema.optional(),
     submittedProvenance: SubmittedProvenanceSchema.optional(),
     filedArchives: ArchivedFiledReturnsSchema.optional(),

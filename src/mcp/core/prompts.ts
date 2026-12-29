@@ -71,6 +71,17 @@ function message(text: string): { description: string; messages: McpPromptMessag
 
 const COMPACT_MODE_NOTE =
   "If tools/list shows only taxharness_tool_search, taxharness_tool_call and taxharness_code_execute, run the tools below through taxharness_tool_call; pass names: [...] to taxharness_tool_search to fetch all needed input schemas in one batch call.";
+const COMPACT_MODE_ACTIVE_NOTE =
+  "Compact tool mode is active: tools/list exposes only taxharness_tool_search, taxharness_tool_call, and taxharness_code_execute. Pass names: [...] to taxharness_tool_search to batch-fetch needed input schemas, run the tools below through taxharness_tool_call, or chain read-only local tools in taxharness_code_execute.";
+
+function withCompactNote(rawLines: readonly string[], compact: boolean | undefined): string[] {
+  const filtered = rawLines.filter(Boolean);
+  const note = compact === true ? COMPACT_MODE_ACTIVE_NOTE : compact === false ? null : COMPACT_MODE_NOTE;
+  if (note === null) return filtered;
+  const stepIndex = filtered.findIndex((line) => line.startsWith("Step 1"));
+  if (stepIndex === -1) return [note, ...filtered];
+  return [...filtered.slice(0, stepIndex), note, ...filtered.slice(stepIndex)];
+}
 
 const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> = {
   tax_interview: (context) => [
@@ -103,7 +114,6 @@ const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> 
     context,
     "Never send SSNs, passwords, PINs or bank details, and never echo names or account numbers. If a blocking reason asks only for names or SSNs, leave it for the human to complete and report it. All tax arithmetic stays in TaxHarness; amounts are integer cents.",
     "This workflow needs local stdio MCP (Returns Hub, file ingest, workspaces and exports are local-only). On HTTP MCP, build the input with taxharness_template and use taxharness_validate and taxharness_calculate instead.",
-    COMPACT_MODE_NOTE,
     'Step 1 (Workspace): call taxharness_hub_list to find an existing return. Otherwise call taxharness_hub_manage with action create_return, householdLabel, taxYear, label and input holding taxYear, filingStatus, state and roundingMode (use roundingMode: "wholeDollar" for filing readiness; for Qualifying Surviving Spouse, set filingStatus: "mfj" with qualifyingSurvivingSpouse: true). Keep entry.workspaceId, entry.revision (hub metadata revision), and entry.workspaceRevision (current workspace revision).',
     "Step 2 (Structured files): call taxharness_ingest_files with workspace, expectedRevision and absolute paths or directories for CSV/XLS/XLSX/TXF/JSON. Pass includeInput false unless you need the draft. Read every warning; each commit returns the next revision.",
     "Step 3 (PDFs and images): read them yourself, check taxharness://guides/extraction-records for exact W-2/1099/capitalLots field names, and call taxharness_submit_extraction with workspace, expectedRevision, includeInput: false and documents. Set legibility honestly and resolve every needs_review item from the source; never guess or zero-fill an amount.",
@@ -115,7 +125,6 @@ const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> 
   roll_forward_review: (_context, year) => [
     `Roll a prior-year return forward and verify what carried over.${year}`,
     "Never send SSNs or taxpayer PII. This workflow needs local stdio MCP.",
-    COMPACT_MODE_NOTE,
     "Step 1: call taxharness_hub_list and pick the prior-year return. Confirm with the human that it matches what was actually filed.",
     "Step 2: call taxharness_hub_manage with action roll_forward and the parent workspace (taxharness_roll_forward does the same for standalone workspaces).",
     "Step 3: call taxharness_hub_lineage on the new workspace. Review the lineage diff and timeline. If lineage.stale or parentHeadChanged is true, the parent changed after roll-forward: report each delta and roll forward again before relying on balances.",
@@ -126,7 +135,6 @@ const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> 
   second_opinion_reconcile: (_context, year) => [
     `Give a second opinion on a return prepared elsewhere (FreeTaxUSA, Cash App Taxes, OLT, other software or paper).${year}`,
     "Never send SSNs or taxpayer PII. A difference is something to investigate, not proof that either side is wrong.",
-    COMPACT_MODE_NOTE,
     "Step 1: build the return from source documents, not from the filing being audited (local: taxharness_ingest_files and taxharness_submit_extraction; otherwise taxharness_template), then taxharness_validate with explicit taxYear, filingStatus, state and roundingMode. If the filing shows a Form 1040 line 38 penalty, use taxharness_workspace_patch to enter form2210 with the prior-year tax and AGI and the dated payments.",
     "Step 2: call taxharness_second_opinion with a typed packet that includes required taxYear matching the return year and filed lines in integer cents, each with evidence page, printedLabel, legibility and optional sourceKind. Use the line numbers printed on the form, and set state on State lines only. On local stdio MCP a filled AcroForm PDF can go in packetPdfPath instead.",
     "Step 3: call taxharness_reconcile_external with the filed federal agiCents, taxableIncomeCents, totalTaxCents and refundOrOwedCents (line 35a as a positive refund, or line 37 as a negative amount, so it includes any line 38 penalty), plus totalTaxCents and refundOrOwedCents per state.",
@@ -145,6 +153,7 @@ const STATE_ERROR = `Invalid argument "state". Allowed values: ${STATE_CODES.joi
 export function getMcpPrompt(
   name: unknown,
   args: unknown,
+  compact?: boolean,
 ): { ok: true; prompt: { description: string; messages: McpPromptMessage[] } } | { ok: false; error: string } {
   if (typeof name !== "string") return { ok: false, error: UNKNOWN_PROMPT_ERROR };
   const definition = MCP_PROMPTS.find((prompt) => prompt.name === name);
@@ -170,5 +179,5 @@ export function getMcpPrompt(
     context.push(`State: ${state}.`);
   }
   const year = taxYear !== undefined ? ` Tax year: ${taxYear}.` : "";
-  return { ok: true, prompt: message(lines(context.filter(Boolean).join(" "), year).filter(Boolean).join("\n")) };
+  return { ok: true, prompt: message(withCompactNote(lines(context.filter(Boolean).join(" "), year), compact).join("\n")) };
 }

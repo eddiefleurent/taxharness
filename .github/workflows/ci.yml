@@ -414,7 +414,7 @@ jobs:
   pr-mutation:
     name: PR check (${{ matrix.lane }})
     needs: [pr-mutation-oracles]
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && needs.pr-mutation-oracles.outputs.needed == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -891,8 +891,9 @@ jobs:
   # pull requests this aggregates the `pr-check` lanes (one failed or cancelled lane
   # makes the whole job result non-success, and every push-only job is skipped);
   # everywhere else it requires the full sharded suite and expects `pr-check` to be
-  # skipped. `formal-mutation-summary` must succeed on every event, because it alone
-  # enforces the kill ceilings of modules split across mutation shards.
+  # skipped. The active mutation job and `formal-mutation-summary` are skipped only
+  # when the active oracle job succeeds with `needed == 'false'`, and must succeed
+  # otherwise so kill ceilings across mutation shards are always enforced.
   verify:
     name: Typecheck, build, tests, formal checks, parity, E2E, eval, budgets
     needs:
@@ -942,6 +943,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_CHECK: ${{ needs.pr-check.result }}
           PR_MUTATION_ORACLES: ${{ needs.pr-mutation-oracles.result }}
+          PR_MUTATION_NEEDED: ${{ needs.pr-mutation-oracles.outputs.needed }}
           PR_MUTATION: ${{ needs.pr-mutation.result }}
           BUILD: ${{ needs.build.result }}
           STATIC_CHECKS: ${{ needs.static-checks.result }}
@@ -953,16 +955,24 @@ jobs:
           FORMAL_VERIFY: ${{ needs.formal-verify.result }}
           LAST_PASSED: ${{ needs.last-passed.result }}
           FORMAL_MUTATION_ORACLES: ${{ needs.formal-mutation-oracles.result }}
+          FORMAL_MUTATION_NEEDED: ${{ needs.formal-mutation-oracles.outputs.needed }}
           FORMAL_MUTATION: ${{ needs.formal-mutation.result }}
           FORMAL_MUTATION_SUMMARY: ${{ needs.formal-mutation-summary.result }}
         run: |
           set -euo pipefail
+          mutation_skipped=0
           if [ "${EVENT_NAME}" = "pull_request" ]; then
             expected_pr="success"
             expected_push="skipped"
+            if [ "${PR_MUTATION_ORACLES}" = "success" ] && [ "${PR_MUTATION_NEEDED:-}" = "false" ]; then
+              mutation_skipped=1
+            fi
           else
             expected_pr="skipped"
             expected_push="success"
+            if [ "${FORMAL_MUTATION_ORACLES}" = "success" ] && [ "${FORMAL_MUTATION_NEEDED:-}" = "false" ]; then
+              mutation_skipped=1
+            fi
           fi
           failed=0
           for pair in \
@@ -984,8 +994,24 @@ jobs:
             job="${pair%%:*}"
             result="${pair#*:}"
             if [ "${job}" = "formal-mutation-summary" ]; then
-              expected="success"
-            elif [ "${job}" = "pr-check" ] || [ "${job}" = "pr-mutation-oracles" ] || [ "${job}" = "pr-mutation" ]; then
+              if [ "${mutation_skipped}" -eq 1 ]; then
+                expected="skipped"
+              else
+                expected="success"
+              fi
+            elif [ "${job}" = "pr-mutation" ]; then
+              if [ "${EVENT_NAME}" = "pull_request" ] && [ "${mutation_skipped}" -eq 1 ]; then
+                expected="skipped"
+              else
+                expected="${expected_pr}"
+              fi
+            elif [ "${job}" = "formal-mutation" ]; then
+              if [ "${EVENT_NAME}" != "pull_request" ] && [ "${mutation_skipped}" -eq 1 ]; then
+                expected="skipped"
+              else
+                expected="${expected_push}"
+              fi
+            elif [ "${job}" = "pr-check" ] || [ "${job}" = "pr-mutation-oracles" ]; then
               expected="${expected_pr}"
             else
               expected="${expected_push}"
@@ -1110,7 +1136,6 @@ jobs:
     env:
       Z3_SOLVER_VERSION: "5.4.1.0"
       TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
-      TAXHARNESS_FORMAL_NOCACHE: "1"
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1175,6 +1200,21 @@ jobs:
           python3 -m venv formal/.venv
           formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
 
+      # Finished Z3 proofs are reused only while every file they opened keeps its hash (formal/z3/proof_cache.py).
+      - name: Restore finished Z3 proofs
+        if: steps.check-needed.outputs.needed == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-formal
+          key: formal-cache-formal-verify-${{ runner.os }}-restore-only
+          restore-keys: |
+            formal-cache-formal-verify-${{ runner.os }}-
+            formal-cache-pr-checks-${{ runner.os }}-
+
+      - name: Reuse finished Z3 proofs
+        if: steps.check-needed.outputs.needed == 'true'
+        run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"
+
       - name: Certify and validate Z3 mutation oracles
         if: steps.check-needed.outputs.needed == 'true'
         env:
@@ -1195,7 +1235,7 @@ jobs:
   formal-mutation:
     name: Mutation fidelity (shard ${{ matrix.shard }})
     needs: [last-passed, formal-mutation-oracles]
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && needs.formal-mutation-oracles.outputs.needed == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

@@ -64,6 +64,31 @@ describe("receipt statutory citations", () => {
     }
   });
 
+  it("cites SB 399 on Montana receipts only from 2024 onward", () => {
+    for (const taxYear of [2022, 2023, 2024, 2025, 2026] as const) {
+      const input: TaxReturnInputDraft = {
+        taxYear,
+        filingStatus: "single",
+        state: "MT",
+        w2s: [
+          { id: "w1", owner: "primary", employer: "Synthetic Employer", box1WagesCents: 10_000_000, box2FedWithheldCents: 0, state: "MT" },
+        ],
+      };
+      const bundle = buildCalculationReceipts(input, calculateReturn(input));
+      const stateReceipt = receiptById(bundle.receipts, "state.MT");
+      for (const text of [stateReceipt.statute, stateReceipt.citation]) {
+        expect(text).toContain("§ 15-30-2103");
+        if (taxYear < 2024) {
+          expect(text).not.toContain("§ 15-30-2120");
+          expect(text).not.toContain("SB 399");
+        } else {
+          expect(text).toContain("§ 15-30-2120");
+          expect(text).toContain("SB 399");
+        }
+      }
+    }
+  });
+
   it("attaches ostcStatute to the other-state tax credit step on apportioned resident returns", () => {
     const input: TaxReturnInputDraft = {
       taxYear: 2025,

@@ -25,6 +25,7 @@ INFRA_Z3_FILES: frozenset[str] = frozenset({
     "formal/z3/anchor_quality.py",
     "formal/z3/anchors.py",
     "formal/z3/coverage_ratchet.py",
+    "formal/z3/coverage_ratchet_direct.py",
     "formal/z3/coverage_ratchet_map.py",
     "formal/z3/coverage_ratchet_tasks.py",
     "formal/z3/proof_sync_gate.py",
@@ -140,6 +141,7 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/obbb-deductions.ts": ("formal/z3/obbb.py",),
     "src/tax/schedule-k1-routing.ts": ("formal/z3/schedule_k1.py", "formal/z3/k1_cases.py"),
     "src/tax/schedule-r.ts": ("formal/z3/filer_facts_sync.py", "formal/z3/credit_waterfall.py"),
+    "src/tax/states/ptet-out-of-state.ts": ("formal/z3/state_ptet_out_of_state.py",),
     "src/tax/trader-mtm.ts": ("formal/z3/trader_election_sync.py",),
     "src/tax/wash-sale-chains.ts": WASH_MATCHING_PROOFS,
     "src/tax/wash-sale-revisions.ts": WASH_MATCHING_PROOFS,
@@ -314,6 +316,7 @@ def _self_test() -> None:
         ("src/tax/form-4562.ts", "macrs_section179_sync"),
         ("src/tax/form-8615.ts", "kiddie_tax_sync"),
         ("src/tax/schedule-r.ts", "filer_facts_sync"),
+        ("src/tax/states/ptet-out-of-state.ts", "state_ptet_out_of_state"),
     ):
         assert check_proof_sync([src, f"formal/z3/{proof}.py"]).ok and not check_proof_sync([src]).ok
 

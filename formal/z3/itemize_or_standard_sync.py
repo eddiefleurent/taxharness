@@ -235,7 +235,7 @@ def itemize_or_standard_sync_expected(case: dict) -> dict:
     if use and one_a and not (forced and nothing_entered):
         one_a = {**one_a, "nonItemizerCharitableDeductionCents": 0, "totalDeductionCents": common}
     deduction, extra_total = itemized if use else standard, one_a["totalDeductionCents"] if one_a else 0
-    qbi = limited if use and limited else qbi_at(agi - (before if use else deduction) - extra_total)
+    qbi = qbi_at(agi - deduction - extra_total)
     paid, reduction = line(form_8396.get("mortgageInterestPaidCents", 0), mode), max(0, line(case["mcc"], mode))
     missing = raw_a is not None and paid > 0 and line(raw_a.get("mortgageInterestCents", 0), mode) == 0 and _has_entries(raw_a)
     california = entry.get("state") == "CA" or any(part["state"] == "CA" for part in entry.get("partYearStates", []))

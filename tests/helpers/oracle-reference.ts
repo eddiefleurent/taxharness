@@ -240,10 +240,7 @@ export function referenceFederal(draft: TaxReturnInputDraft): ReferenceFederal {
   const deductionUsed: "standard" | "itemized" = useItemized ? "itemized" : "standard";
   const deduction = useItemized ? itemizedDeductions : standard;
   const obbbDeductionsCents = useItemized ? commonObbb : obbbStd.totalCents;
-  const qbiDeduction =
-    useItemized && itemizedQbi !== undefined
-      ? itemizedQbi
-      : computeQbi(Math.max(0, agi - (useItemized ? itemizedBeforeSection68 : deduction) - obbbDeductionsCents));
+  const qbiDeduction = computeQbi(Math.max(0, agi - deduction - obbbDeductionsCents));
 
   const taxableBeforeQbiFloor = agi - deduction - obbbDeductionsCents;
   const rawTaxableBeforeFloor = taxableBeforeQbiFloor - qbiDeduction;

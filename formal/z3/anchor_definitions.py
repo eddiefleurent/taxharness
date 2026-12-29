@@ -297,7 +297,7 @@ def _ordered() -> dict[str, list[str]]:
             "const remainingBasisCarryforwardCents = sumSafeCents([totalBasisCents, -totalNontaxableCents]);",
             "function evaluateOwnerDistributions(",
             "traditionalIraDistributionsCents: Math.max(form8606Input.traditionalIraDistributionsCents, coveredGrossCents)",
-            'const isSimpleEarly = form.box7DistributionCode.startsWith("S");',
+            "const isSimpleEarly = isSimpleIraDistribution(form);",
             "const simpleTaxable = applyRationalRate(taxable, BigInt(Math.min(simpleGross, Number(gross))), gross);",
             "export function calculateRetirementDistributions(",
             "applyRationalRate(earlyAtTenPercentCents, 1n, 10n),",

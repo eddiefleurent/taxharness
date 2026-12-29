@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { parseReturnJson } from "../security/json-guard.js";
+import { assertNonSymlinkDir, assertWorkspaceRevisionsDir } from "./dir-guard.js";
 import { errorCode, isPidDead, isRecord, readFileRegularNoFollow, readJson, syncDir, writeAtomicReplace } from "./fs-safe.js";
 import { LOCAL_STDIO_MAX_FILE_BYTES } from "./local-limits.js";
 
@@ -31,10 +32,11 @@ function hasJournalFile(path: string, label: string): boolean {
 }
 
 export function hasPendingWorkspaceRecovery(dir: string): boolean {
+  assertNonSymlinkDir(dir, "workspace", { allowMissing: true });
   return hasJournalFile(join(dir, WORKSPACE_COMMIT_JOURNAL_FILE), "workspace commit journal");
 }
 
-export function hasPendingHubRecovery(root: string): boolean {
+export function hasPendingHubRecovery(root: string, hasReturn?: (id: string) => boolean): boolean {
   if (hasJournalFile(join(root, HUB_COMMIT_JOURNAL_FILE), "hub commit journal")) return true;
   let entries: string[];
   try {
@@ -48,7 +50,9 @@ export function hasPendingHubRecovery(root: string): boolean {
     if (!match?.[1] || !match[2] || !isPidDead(Number(match[1]))) continue;
     try {
       const stat = lstatSync(join(root, name));
-      if (stat.isDirectory() && !stat.isSymbolicLink()) return true;
+      if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
+      if (hasReturn?.(match[2]) && lstatSync(join(root, match[2]), { throwIfNoEntry: false })) continue;
+      return true;
     } catch (err) {
       if (errorCode(err) !== "ENOENT") throw err;
     }
@@ -67,6 +71,7 @@ function unlinkIfPresent(path: string): boolean {
 }
 
 function sweepDeadPidTemps(dir: string): void {
+  assertNonSymlinkDir(dir, "workspace directory", { allowMissing: true });
   let entries: string[];
   try {
     entries = readdirSync(dir);
@@ -90,6 +95,7 @@ function sweepDeadPidTemps(dir: string): void {
 }
 
 export function inferNextTargetHead(dir: string): number {
+  assertWorkspaceRevisionsDir(dir, REVISIONS_DIR_NAME, { allowMissing: true });
   let entries: string[];
   try {
     entries = readdirSync(join(dir, REVISIONS_DIR_NAME));
@@ -107,11 +113,13 @@ export function inferNextTargetHead(dir: string): number {
 }
 
 export function stageWorkspaceCommitJournal(dir: string, targetHead: number, sidecar: Record<string, unknown>): void {
+  assertNonSymlinkDir(dir, "workspace");
   const payload = { schemaVersion: 1, targetHead, sidecar };
   writeAtomicReplace(join(dir, WORKSPACE_COMMIT_JOURNAL_FILE), `${JSON.stringify(payload, null, 2)}\n`);
 }
 
 export function removeWorkspaceCommitJournal(dir: string): void {
+  assertNonSymlinkDir(dir, "workspace", { allowMissing: true });
   if (unlinkIfPresent(join(dir, WORKSPACE_COMMIT_JOURNAL_FILE))) syncDir(dir);
 }
 
@@ -125,6 +133,7 @@ function readValidHead(dir: string): { head: number; redo: number[] } | null {
 }
 
 function removeUncommittedRevisionsAboveHead(dir: string, currentHead: { head: number; redo: number[] }): void {
+  assertWorkspaceRevisionsDir(dir, REVISIONS_DIR_NAME, { allowMissing: true });
   const revisionsDir = join(dir, REVISIONS_DIR_NAME);
   let entries: string[];
   try {
@@ -158,6 +167,8 @@ function parseWorkspaceJournal(bytes: Uint8Array): { targetHead: number; sidecar
 }
 
 export function recoverWorkspaceOnLock(dir: string): void {
+  assertNonSymlinkDir(dir, "workspace");
+  assertNonSymlinkDir(join(dir, REVISIONS_DIR_NAME), "workspace revisions", { allowMissing: true });
   sweepDeadPidTemps(dir);
   sweepDeadPidTemps(join(dir, REVISIONS_DIR_NAME));
   const journalPath = join(dir, WORKSPACE_COMMIT_JOURNAL_FILE);

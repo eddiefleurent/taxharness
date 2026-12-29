@@ -31,6 +31,7 @@ from common import (
 )
 
 from state_anchor_definitions import STATE_PTET_ANCHORS
+from state_ptet_out_of_state import prove_state_ptet_out_of_state, replay_state_ptet_out_of_state
 
 # OSTC creditability encoding: 0 = disallowed, 1 = substantially_similar, 2 = allowed
 OSTC_DISALLOWED = 0
@@ -283,6 +284,7 @@ def prove_state_ptet() -> None:
         "PTET OSTC skips disallowed creditability gate",
         [*ostc_domain, ostc_rep > 0, ostc_cred == OSTC_DISALLOWED, Not(ostc_law(_ptet_ostc(ostc_rep, ostc_cred, mutant="skip_ostc_disallow")))],
     )
+    prove_state_ptet_out_of_state()
 
 
 def _expected_settlement(vec: dict, mutant: str | None = None) -> dict[str, int]:
@@ -376,3 +378,4 @@ def replay_state_ptet() -> None:
     if checked != expected_total:
         raise CheckError(3, f"State PTET incomplete replay: {checked} != {expected_total}")
     print(f"  State PTET replay: {len(settlement_rows)} settlement + {len(ostc_rows)} OSTC cases")
+    replay_state_ptet_out_of_state()

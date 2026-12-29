@@ -84,6 +84,36 @@ const INPUT_WITH_ALL_FINDINGS = {
 };
 
 describe("Unified sidecar confirmation readiness across all workspace tools", () => {
+  it("persists both the W-2 owner and ledger review reported by one confirmation", async () => {
+    const root = tempRoot();
+    const workspace = "combined-review";
+    const carryoverLedger = {
+      version: 1,
+      sourceYear: 2024,
+      provenance: "calculated",
+      entries: [],
+      expectedDocuments: [],
+      warnings: [],
+      reviewed: false,
+    };
+    const input = { ...INPUT_WITH_ALL_FINDINGS, carryoverLedger };
+    expect(parseTool(await dispatchWorkspaceTool("taxharness_workspace_open", { workspace, input }, { root })).body).toMatchObject({
+      revision: 1,
+    });
+    const args = {
+      workspace,
+      confirmW2Owners: [{ id: "w2-uncertain", owner: "spouse" }],
+      confirmCarryoverLedger: { sourceYear: 2024, entryCount: 0 },
+    };
+    const confirmed = parseTool(await dispatchWorkspaceTool("taxharness_workspace_confirm", args, { root }));
+    expect(confirmed.body).toMatchObject({ revision: 2, carryoverLedgerReviewed: true });
+    const ref = resolveWorkspaceRef(workspace, root);
+    if (!ref.ok) throw new Error(ref.error);
+    expect(readRevision(ref.value, 2)).toMatchObject({
+      value: { input: { w2s: [{ owner: "spouse" }], carryoverLedger: { reviewed: true } } },
+    });
+  });
+
   it("clears unread pages, W-2 owner, and reviewedWarnings identically across status, gaps, calc, filing plan, txf, packet, and exports", async () => {
     const root = tempRoot();
     const outDir = join(root, "exports");
