@@ -234,7 +234,7 @@ it.skipIf(!templatesAvailable)("reads the 2025 Schedule 8812 and Form 1040 amoun
     f1040s8: readFileSync(template("f1040s8")),
   });
   const pdf = await PDFDocument.load(filled.pdf, { parseSpeed: ParseSpeeds.Fastest });
-  expect(pdf.getPageCount()).toBe(5);
+  expect(pdf.getPageCount()).toBe(4);
   const form = pdf.getForm();
   const schedule = (line: keyof typeof SCHEDULE_8812_FIELDS) => form.getTextField(`f1040s8.${SCHEDULE_8812_FIELDS[line]}`).getText();
   const f1040 = (field: string) => form.getTextField(`f1040.${field}`).getText();
@@ -267,7 +267,7 @@ it.skipIf(!templatesAvailable)("reads the 2025 Schedule 8812 and Form 1040 amoun
   const readyResponse = await call(readyInput, true);
   expect(readyResponse.status).toBe(200);
   const readyPdf = await PDFDocument.load(await readyResponse.arrayBuffer());
-  expect(readyPdf.getPageCount()).toBe(6);
+  expect(readyPdf.getPageCount()).toBe(5);
 
   const summary = await app.request(
     "/api/export/pdf?mode=transfer-sheet",

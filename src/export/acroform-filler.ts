@@ -5,14 +5,9 @@ import { type FamilyFilingItem, SCHEDULE_8812_TEMPLATE_MISSING } from "../tax/in
 import type { OfficialStateTemplateKey } from "./acroform-manifest.js";
 import { acroFormYearPipeline } from "./acroform-year-registry.js";
 import { capitalFormsNeeded } from "./federal/capital-form-amounts.js";
+import { mapScheduleBFields, shouldAttachScheduleB } from "./federal/f1040sb-fields.js";
 import { FEDERAL_ATTACHMENT_ORDER } from "./federal/irs-attachment-order.js";
-import {
-  countForm8949Sheets,
-  type FormFieldValues,
-  mapSchedule8812Fields,
-  mapScheduleBFields,
-  mapScheduleDFields,
-} from "./federal/irs-field-maps.js";
+import { countForm8949Sheets, type FormFieldValues, mapSchedule8812Fields, mapScheduleDFields } from "./federal/irs-field-maps.js";
 import {
   type CoreAttachedFormKey,
   planSupportingForms,
@@ -245,8 +240,9 @@ export async function assembleOfficialIrsDocument(
   const readbackCore: OfficialPdfReconcileInput = {};
   const supportingReadbacks: NonNullable<OfficialPdfReconcileInput["supportingForms"]> = {};
   const capital = capitalFormsNeeded(input, result);
+  const scheduleB = shouldAttachScheduleB(input, result);
   const coreAttached: CoreAttachedFormKey[] = [
-    ...(templates.f1040 && templates.f1040sb ? (["f1040sb"] as const) : []),
+    ...(templates.f1040 && templates.f1040sb && scheduleB ? (["f1040sb"] as const) : []),
     ...(templates.f1040 && templates.f1040sd && capital.scheduleD ? (["f1040sd"] as const) : []),
     ...(templates.f1040 && templates.f8949 && capital.form8949 ? (["f8949"] as const) : []),
     ...(templates.f1040 && templates.f1040s8 && result.federal.dependentCredits.schedule8812 ? (["f1040s8"] as const) : []),
@@ -265,6 +261,7 @@ export async function assembleOfficialIrsDocument(
 
   for (const key of FEDERAL_ATTACHMENT_ORDER) {
     if (key === "f1040sb") {
+      if (!scheduleB) continue;
       if (templates.f1040sb)
         readbackCore.scheduleB = await attachForm(packet, "f1040sb", "Schedule B", templates.f1040sb, mapScheduleBFields(input, result));
       else noteMissing("f1040sb", "Schedule B template not provided; skipped.");
