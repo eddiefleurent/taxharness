@@ -15,18 +15,38 @@ import { CREDIT_SCHEDULE_STATE_FORM_TEMPLATE_KEYS, OFFICIAL_STATE_FORM_TEMPLATE_
 import { SUPPORTING_FORM_KEYS, supportingTemplateKey } from "../../src/export/federal/supporting-forms.js";
 
 describe("export-gates parallel runner", () => {
-  it("builds all three export gate check specs with bun and template cache inputs", () => {
+  it("builds all five export gate check specs with bun and template cache inputs", () => {
     const formalDir = "formal";
     const specs = defaultExportGateChecks({ formalDir, bunPath: "/usr/local/bin/bun" });
 
-    expect(specs.map((spec) => spec.name)).toEqual(["export-reconciliation", "export-gate", "readiness-matrix", "schema-parity-2026"]);
+    expect(specs.map((spec) => spec.name)).toEqual([
+      "export-reconciliation",
+      "export-gate",
+      "readiness-matrix",
+      "schema-parity-2026",
+      "pdf-visual-audit",
+    ]);
     expect(specs.every((spec) => spec.command === "/usr/local/bin/bun")).toBe(true);
     expect(specs.map((spec) => path.basename(spec.args[0]!))).toEqual([
       "check-export-reconciliation.ts",
       "check-export-gate.ts",
       "check-readiness-matrix.ts",
       "check-2026-schema-parity.ts",
+      "audit-pdf-visuals.ts",
     ]);
+
+    const visualAudit = specs.find((spec) => spec.name === "pdf-visual-audit");
+    expect(visualAudit?.env?.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES).toBe("1");
+    expect(visualAudit?.cache?.entrypoints).toEqual(["scripts/verify/audit-pdf-visuals.ts"]);
+    for (const input of [
+      "assets/forms/2025/*.pdf",
+      "assets/forms/2025/states/*.pdf",
+      "src/export/acroform-manifest.ts",
+      "src/export/**/*.ts",
+      "scripts/verify/audit-pdf-visuals*.ts",
+    ]) {
+      expect(visualAudit?.cache?.extraInputs).toContain(input);
+    }
 
     const reconciliation = specs.find((spec) => spec.name === "export-reconciliation");
     expect(reconciliation?.env?.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES).toBe("1");
@@ -124,6 +144,44 @@ describe("export-gates parallel runner", () => {
       writeFileSync(path.join(workspace, "src/tax/new-unimported.ts"), "export const c = 3;\n");
       const keyTaxAdded = await computeFormalCacheKey({ name: "readiness-matrix", cwd: workspace, ...cacheSpec });
       expect(keyTaxAdded).not.toBe(keyMcpChanged);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("invalidates pdf-visual-audit cache keys when templates, export mappers, or audit scripts change", async () => {
+    const workspace = mkdtempSync(path.join(tmpdir(), "taxharness-pdf-visual-audit-cache-"));
+    try {
+      mkdirSync(path.join(workspace, "assets/forms/2025/states"), { recursive: true });
+      mkdirSync(path.join(workspace, "src/export/federal"), { recursive: true });
+      mkdirSync(path.join(workspace, "scripts/verify"), { recursive: true });
+      writeFileSync(path.join(workspace, "tsconfig.json"), "{}\n");
+      writeFileSync(path.join(workspace, "package.json"), '{"name":"fixture"}\n');
+      writeFileSync(path.join(workspace, "assets/forms/2025/f1040.pdf"), "%PDF-1.7-v1\n");
+      writeFileSync(path.join(workspace, "assets/forms/2025/states/ca_540.pdf"), "%PDF-1.7-ca-v1\n");
+      writeFileSync(path.join(workspace, "src/export/acroform-manifest.ts"), 'export const CORE = ["f1040"];\n');
+      writeFileSync(path.join(workspace, "src/export/federal/mapper.ts"), "export const m = 1;\n");
+      writeFileSync(path.join(workspace, "scripts/verify/audit-pdf-visuals.ts"), "export const run = 1;\n");
+      writeFileSync(path.join(workspace, "scripts/verify/audit-pdf-visuals-checks.ts"), "export const c = 1;\n");
+
+      const cacheSpec = exportGateCacheMap("formal")["pdf-visual-audit"]!;
+      const keyInitial = await computeFormalCacheKey({ name: "pdf-visual-audit", cwd: workspace, ...cacheSpec });
+
+      writeFileSync(path.join(workspace, "assets/forms/2025/f1040.pdf"), "%PDF-1.7-v2\n");
+      const keyFedChanged = await computeFormalCacheKey({ name: "pdf-visual-audit", cwd: workspace, ...cacheSpec });
+      expect(keyFedChanged).not.toBe(keyInitial);
+
+      writeFileSync(path.join(workspace, "assets/forms/2025/states/ca_540.pdf"), "%PDF-1.7-ca-v2\n");
+      const keyStateChanged = await computeFormalCacheKey({ name: "pdf-visual-audit", cwd: workspace, ...cacheSpec });
+      expect(keyStateChanged).not.toBe(keyFedChanged);
+
+      writeFileSync(path.join(workspace, "src/export/federal/mapper.ts"), "export const m = 2;\n");
+      const keyMapperChanged = await computeFormalCacheKey({ name: "pdf-visual-audit", cwd: workspace, ...cacheSpec });
+      expect(keyMapperChanged).not.toBe(keyStateChanged);
+
+      writeFileSync(path.join(workspace, "scripts/verify/audit-pdf-visuals-checks.ts"), "export const c = 2;\n");
+      const keyHelperChanged = await computeFormalCacheKey({ name: "pdf-visual-audit", cwd: workspace, ...cacheSpec });
+      expect(keyHelperChanged).not.toBe(keyMapperChanged);
     } finally {
       rmSync(workspace, { recursive: true, force: true });
     }
