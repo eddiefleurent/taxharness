@@ -155,7 +155,9 @@ export function federalObligationCents(input: TaxReturnInput, treasuryDividendCe
 export function federalTreasuryIncomeCents(federal: StateFederalContext, math: LineMath): number {
   return math.line(sumSafeCents([federal.usTreasuryInterestCents, federal.usTreasuryDividendCents]));
 }
-export function positiveNetLongTermGainCents(federal: StateFederalContext): number {
+export function positiveNetLongTermGainCents(
+  federal: Pick<StateFederalContext, "netLongTermGainLossCents" | "combinedCapitalGainLossCents">,
+): number {
   return Math.max(0, Math.min(federal.netLongTermGainLossCents, federal.combinedCapitalGainLossCents));
 }
 export function federalBasicStandardDeductionCents(

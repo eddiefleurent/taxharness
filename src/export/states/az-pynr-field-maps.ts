@@ -2,7 +2,7 @@ import { isPrimaryAtLeastAge, isSpouseAtLeastAge, makeLineMath } from "../../tax
 import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { azDeductionOutcome, type StateReturnResult } from "../../tax/states/client.js";
+import { azDeductionOutcome, positiveNetLongTermGainCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues, RadioFieldValue } from "../field-format.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
@@ -154,7 +154,7 @@ function mapAzPyNrFields(
       ? Math.min(apportionedCentsByRatio(charitablePotential, ratio), deduction)
       : Math.min(charitablePotential, deduction);
   const deduction53 = Math.max(0, sumSafeCents([deduction, -charitableForm]));
-  const ltcgFull = Math.round(Math.max(0, r.federal.scheduleD?.netLongTermGainLossCents ?? 0) / 4);
+  const ltcgFull = Math.round((r.federal.scheduleD ? positiveNetLongTermGainCents(r.federal.scheduleD) : 0) / 4);
   const ltcgProrated = apportionedCentsByRatio(ltcgFull, ratio);
   const ssProrated = apportionedCentsByRatio(r.federal.socialSecurityTaxableCents ?? 0, ratio);
   const afterCap = Math.max(0, sumSafeCents([azGross, -ltcgProrated]));

@@ -79,7 +79,7 @@ describe("Oracle 408-vector triangulation statutory state tax fixes", () => {
     });
   });
 
-  it("AZ: 2022 uses enacted $28,653/$57,305 bracket edges and 25% LTCG subtraction excludes short-term losses", () => {
+  it("AZ: 2022 uses enacted $28,653/$57,305 bracket edges and 25% LTCG subtraction is capped by net capital gain", () => {
     const az2022Holdouts: readonly { status: FilingStatus; taxableDollars: number; expectedTaxCents: number }[] = [
       { status: "single", taxableDollars: 28_653, expectedTaxCents: 73_065 },
       { status: "single", taxableDollars: 128_653, expectedTaxCents: 371_065 },
@@ -120,7 +120,7 @@ describe("Oracle 408-vector triangulation statutory state tax fixes", () => {
     });
 
     runProperty({
-      name: "AZ 25% LTCG subtraction unaffected by short-term capital loss",
+      name: "AZ short-term losses reduce taxable income by 75% while net gains remain positive",
       runs: 40,
       baseSeed: 0x408_0003,
       generate: (rng) => ({
@@ -181,7 +181,9 @@ describe("Oracle 408-vector triangulation statutory state tax fixes", () => {
             ],
           }),
         );
-        expect(base.state.taxableIncomeCents - withStLoss.state.taxableIncomeCents).toBe(stLossCents);
+        const reduction = base.state.taxableIncomeCents - withStLoss.state.taxableIncomeCents;
+        expect(reduction).toBeGreaterThanOrEqual(Math.floor(stLossCents * 0.75));
+        expect(reduction).toBeLessThanOrEqual(Math.ceil(stLossCents * 0.75));
       },
     });
   });
