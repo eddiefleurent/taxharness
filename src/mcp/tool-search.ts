@@ -101,7 +101,18 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     "calculated",
   ],
   taxharness_receipts: ["receipts", "why", "formula", "audit", "citations", "steps", "explain", "how calculated", "source"],
-  taxharness_interview: ["tax breaks", "deductions", "credits", "qualify", "questions", "checklist", "missing facts", "interview"],
+  taxharness_interview: [
+    "tax breaks",
+    "deductions",
+    "credits",
+    "qualify",
+    "questions",
+    "checklist",
+    "missing facts",
+    "interview",
+    "inventory",
+    "answers",
+  ],
   taxharness_diff_returns: [
     "compare",
     "comparison",
@@ -308,7 +319,7 @@ function fieldPoints(field: ReadonlySet<string>, word: string, exactWeight: numb
   return 0;
 }
 
-function scoreTool(tool: McpToolDefinition, category: string, words: readonly string[]): number {
+function scoreTool(tool: McpToolDefinition, category: string, words: readonly string[], direct: ReadonlySet<string>): number {
   const nameTokens = indexField(tool.name.replace(/^taxharness_/, "").replaceAll("_", " "));
   const categoryTokens = indexField(category);
   const titleTokens = indexField(tool.title ?? "");
@@ -325,11 +336,11 @@ function scoreTool(tool: McpToolDefinition, category: string, words: readonly st
       fieldPoints(aliasTokens, word, form ? 8 : 6, 2) +
       fieldPoints(descriptionTokens, word, form ? 6 : 2, 1);
     if (points > 0) {
-      total += points;
-      matchedWords++;
+      total += direct.has(word) ? points : points / 4;
+      if (direct.has(word)) matchedWords++;
     }
   }
-  if (words.length > 1 && matchedWords === words.length) total += 3;
+  if (direct.size > 1 && matchedWords === direct.size) total += 6;
   return total;
 }
 
@@ -345,8 +356,9 @@ export function rankTools(
   const tokens = tokenizeQuery(text);
   if (tokens.length === 0) return [];
   const words = expandQueryWords(text, tokens);
+  const direct = new Set(tokens);
   return inArea
-    .map((tool) => ({ tool, points: scoreTool(tool, categoryOf(tool.name) ?? "", words) }))
+    .map((tool) => ({ tool, points: scoreTool(tool, categoryOf(tool.name) ?? "", words, direct) }))
     .filter((entry) => entry.points > 0)
     .sort((a, b) => b.points - a.points || a.tool.name.localeCompare(b.tool.name))
     .map((entry) => entry.tool);

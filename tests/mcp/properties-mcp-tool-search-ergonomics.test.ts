@@ -87,6 +87,14 @@ describe("clean-agent MCP tool search ergonomics", () => {
     );
   });
 
+  it("prioritizes carryforward exports over generic filing tools", () => {
+    expect(topMatches("export carryforward", 1)).toEqual(["taxharness_workspace_export_carryforward"]);
+  });
+
+  it.each(["inventory", "answers"])("finds interview by %s", (query) => {
+    expectTop(query, ["taxharness_interview"]);
+  });
+
   it("ranks compare and what-if questions to diff_returns", () => {
     fc.assert(
       fc.property(
@@ -150,7 +158,7 @@ describe("clean-agent MCP tool search ergonomics", () => {
     const compact = compactToolDefinitions(DISCOVERY_TOOLS);
     const fullBytes = Buffer.byteLength(JSON.stringify(full));
     const compactBytes = Buffer.byteLength(JSON.stringify(compact));
-    expect(fullBytes).toBeLessThanOrEqual(30_500);
+    expect(fullBytes).toBeLessThanOrEqual(30_000);
     expect(compactBytes).toBeLessThanOrEqual(2_200);
     expect(fullBytes).toBeGreaterThan(compactBytes);
   });

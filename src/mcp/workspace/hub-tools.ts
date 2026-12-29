@@ -25,13 +25,13 @@ export const MANAGE_ACTIONS = [
 export const HUB_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_hub_list",
-    description: "List hub households and returns",
+    description: "Households and returns",
     inputSchema: { type: "object", properties: { archived: BOOL, intent: INTENT_SCHEMA_PROPERTY }, additionalProperties: false },
     annotations: READ_ONLY,
   },
   {
     name: "taxharness_hub_manage",
-    description: "create_return(householdId|label,taxYear,label) roll_forward(workspace,label?) create_amendment(workspace)",
+    description: "create_return(householdId|householdLabel,taxYear,label) roll_forward(workspace,label?) create_amendment(workspace)",
     inputSchema: {
       type: "object",
       properties: {
