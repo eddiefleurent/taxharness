@@ -1,6 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
+import { mapPa40FieldsPyNr } from "../../src/export/states/pynr-pa-co-or-field-maps.js";
 import { fillStatePlanSpecs, planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -150,8 +151,15 @@ describe("part-year PA filing plan", () => {
       partYearStates: [{ state: "PA", residency: "part_year", residentDays: 181, apportionmentRatio: 0.5 }],
       ...extra,
     });
-    const attachments = buildFilingPlan(input, calculateReturn(input)).paperPacket.requiredAttachments;
-    expect(attachments.filter((item) => item.includes("PA Schedule E"))).toHaveLength(count);
+    const result = calculateReturn(input);
+    const pa = result.stateReturns?.[0] ?? result.state;
+    if (!pa) throw new Error("Missing PA return");
+    const attachments = buildFilingPlan(input, result).paperPacket.requiredAttachments.filter((item) => item.includes("PA Schedule E"));
+    expect(attachments).toHaveLength(count);
+    const mapped = mapPa40FieldsPyNr(input, pa, result, input.partYearStates?.[0]);
+    expect(mapped.warnings.filter((item) => item.includes("PA Schedule E"))).toEqual(
+      attachments.map((item) => `PA_SCHEDULE_E_REQUIRED: ${item}`),
+    );
   });
 });
 
