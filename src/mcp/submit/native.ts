@@ -1,6 +1,7 @@
 import {
   FORM_1099_MISC_SE_TAX_REVIEW_WARNING,
   type NativePageExtraction,
+  type NormalizedPage,
   normalizePageToCents,
   PriorYearForm1040Extract,
 } from "../../ai/index.js";
@@ -11,6 +12,7 @@ import {
   type NativeEducationHealth,
 } from "../../pipeline/native-pdf/native-education-health.js";
 import { nativePageRecords, nativePriorReturnSummary } from "../../pipeline/native-pdf/native-pdf-records.js";
+import { collectDocumentPriorTaxYears, isNativePriorYear1040Candidate } from "../../pipeline/native-pdf/native-prior-return.js";
 import type { UncertainOwnerNotice } from "../../pipeline/native-pdf/native-record-map.js";
 import { hasSpecialForms, mapNativeSpecialForms, type NativeSpecialForms } from "../../pipeline/native-pdf/native-special-forms.js";
 import { type NativeAssemblyMeta, registerNativeBatchMeta } from "../../pipeline/post-extract-assembly.js";
@@ -18,6 +20,7 @@ import type { W2OwnerHints } from "../../pipeline/types.js";
 import type { PriorYearReturnSummary } from "../../tax/prior-return-summary.js";
 import { centsToNativeRow } from "./cents.js";
 import { reportUncertainOwners, submittedRowPath } from "./owner.js";
+import { priorPageUsable } from "./pages.js";
 import { type DocState, type Finding, isRecord, KIND_KEYS, NATIVE_ROW_SCHEMAS } from "./records.js";
 import { extractValidationDetails } from "./validation-issues.js";
 
@@ -36,7 +39,6 @@ export function processNativeArrays(args: {
   meta: NativeAssemblyMeta;
   eduPages: NativeEducationHealth[];
   specialPages: NativeSpecialForms[];
-  priors: PriorYearReturnSummary[];
   warnings?: Finding[];
 }): void {
   const {
@@ -54,14 +56,19 @@ export function processNativeArrays(args: {
     meta,
     eduPages,
     specialPages,
-    priors,
     warnings,
   } = args;
+  const nestedPriorTaxYear =
+    isRecord(rawDoc.priorYearForm1040) &&
+    typeof rawDoc.priorYearForm1040.taxYear === "number" &&
+    Number.isInteger(rawDoc.priorYearForm1040.taxYear)
+      ? rawDoc.priorYearForm1040.taxYear
+      : null;
   const pageTaxYear =
     typeof rawDoc.taxYear === "number" && Number.isInteger(rawDoc.taxYear)
       ? rawDoc.taxYear
       : isRecord(rawDoc.priorYearForm1040)
-        ? taxYear - 1
+        ? nestedPriorTaxYear
         : taxYear;
   const page: NativePageExtraction = {
     pageKind: rawDoc.pageKind === "tax_form" || rawDoc.pageKind === "continuation" ? rawDoc.pageKind : "tax_form",
@@ -184,8 +191,53 @@ export function processNativeArrays(args: {
     uncertainOwners.map((notice) => ({ ...notice, path: submittedRowPath(notice.path, state.nativeRowIndexes) })),
     warnings,
   );
-  const prior = nativePriorReturnSummary(normalized, taxYear);
-  if (prior) priors.push(prior);
+}
+
+export function resolveSubmittedPriors(
+  pages: readonly unknown[],
+  docStates: readonly DocState[],
+  taxYear: number,
+  priors: PriorYearReturnSummary[],
+): { error: string; pageNumber?: number } | undefined {
+  const groups = new Map<string, { index: number; state: DocState; page: NormalizedPage }[]>();
+  for (const [index, state] of docStates.entries()) {
+    if (!state.page) continue;
+    const key = state.pathDigest ?? `single:${index}`;
+    const group = groups.get(key) ?? [];
+    groups.set(key, group);
+    group.push({ index, state, page: state.page });
+  }
+  const acceptedPriorPages = new Set<number>();
+  for (const group of groups.values()) {
+    const priorTaxYears = collectDocumentPriorTaxYears(group, taxYear);
+    const [onlyPriorTaxYear] = priorTaxYears;
+    const fallbackPriorTaxYear = priorTaxYears.size === 1 ? onlyPriorTaxYear : undefined;
+    for (const { index, state, page } of group) {
+      const prior = nativePriorReturnSummary(page, taxYear, fallbackPriorTaxYear);
+      if (prior) {
+        priors.push(prior);
+        acceptedPriorPages.add(index);
+      } else if (page.taxYear == null && isNativePriorYear1040Candidate(page, taxYear)) {
+        const yearsList = [...priorTaxYears].sort((a, b) => a - b).join(", ");
+        state.findings.push({
+          code: "prior_year_missing_tax_year",
+          message:
+            priorTaxYears.size > 1
+              ? `This prior-year Form 1040 page has no printed tax year and the document contains multiple prior tax years (${yearsList}). Review before filing.`
+              : "This prior-year Form 1040 page has no printed tax year and could not be matched to a prior tax year. Review before filing.",
+          path: "priorYearForm1040",
+          pathDigest: state.pathDigest,
+        });
+      }
+    }
+  }
+  for (const [index, state] of docStates.entries()) {
+    const rawDoc = pages[index];
+    if (isRecord(rawDoc) && state.page && !priorPageUsable(rawDoc, state, acceptedPriorPages.has(index))) {
+      return { error: "Prior-year Form 1040 page contains no usable prior-return data.", pageNumber: state.pageNumber };
+    }
+  }
+  return undefined;
 }
 
 export function appendValidatedNativeRow(
