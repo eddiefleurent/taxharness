@@ -88,6 +88,11 @@ describe("multi-state oracle classification properties", () => {
       expect(exactMatch.category).toBe("match");
       expect(exactMatch.delta).toBe(0);
 
+      const missingReplay = classifyMultiState(home, { stateNet: 3_500, residentNet: 5_000, federalUnchanged: true }, oracleRows());
+      expect(missingReplay.category).toBe("scope_gap");
+      expect(missingReplay.taxharness).toBe(3_500);
+      expect(missingReplay.expected).toBeUndefined();
+
       fc.assert(
         fc.property(fc.integer({ min: 500, max: 50_000 }), fc.boolean(), (absCents, negative) => {
           const signed = (negative ? -absCents : absCents) / 100;
