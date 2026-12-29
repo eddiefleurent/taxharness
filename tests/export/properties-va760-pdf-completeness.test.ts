@@ -283,7 +283,7 @@ describe.skipIf(!HAS_TEMPLATES)("VA Form 760 PDF completeness", () => {
     const spouse = amount("19b Spouse's Virginia Witholding");
     expect(primary).toBe(4_001);
     expect(spouse).toBe(2_500);
-    expect(primary + spouse).toBe(amount("26. Add Lines 19a through 25"));
+    expect(primary + spouse).toBe(amount("26. Add Lines 19a Through 25"));
   });
 });
 
