@@ -249,10 +249,14 @@ export function mapGa500FieldsPyNr(
   text[F.adjustments] = "";
   text[F.gaAgi] = "";
   text[F.standardDeduction] = "";
+  text[F.federalItemizedDeduction] = "";
+  text[F.itemizedAdjustments] = "";
   text[F.itemizedDeduction] = "";
   text[F.incomeAfterDeduction] = "";
   text[F.dependentCount14] = "";
   text[F.dependentExemption] = "";
+  delete text[F.sch1Path2College529];
+  delete text[F.sch1NetAdjustments];
   text[F.taxableIncome] = w(s.taxableIncomeCents);
   const put = (field: string, cents: number): void => {
     text[field] = w(cents);

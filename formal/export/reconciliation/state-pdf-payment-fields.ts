@@ -34,7 +34,7 @@ export const STATE_PAYMENT_FIELD_NAMES = {
   il_1040: { payments: IL_1040_FIELDS.totalPayments, tax: IL_1040_FIELDS.totalTax, refund: IL_1040_FIELDS.refund, owed: IL_1040_FIELDS.amountOwed },
   pa_40: { payments: PA_40_FIELDS.totalPayments, tax: PA_40_FIELDS.taxLiability, refund: PA_40_FIELDS.refund, owed: PA_40_FIELDS.taxDue },
   oh_it1040: { payments: OH_IT1040_FIELDS.totalPayments, tax: OH_IT1040_FIELDS.totalTax, refund: OH_IT1040_FIELDS.refund, owed: OH_IT1040_FIELDS.taxDue },
-  ga_500: { payments: GA_500_FIELDS.totalPrepayments, tax: GA_500_FIELDS.balanceAfterCredits, refund: GA_500_FIELDS.overpayment, owed: GA_500_FIELDS.balanceDue },
+  ga_500: { payments: GA_500_FIELDS.totalPrepayments, tax: GA_500_FIELDS.balanceAfterCredits, refund: GA_500_FIELDS.refund, owed: GA_500_FIELDS.owed },
   mi_1040: { payments: MI_1040_FIELDS.totalPayments, tax: MI_1040_FIELDS.totalTaxLiability, refund: MI_1040_FIELDS.refund, owed: MI_1040_FIELDS.amountOwed },
   az_140: { payments: AZ_140_FIELDS.totalPayments, tax: AZ_140_FIELDS.taxSubtotal, refund: AZ_140_FIELDS.refund, owed: AZ_140_FIELDS.amountOwed },
   md_502: { payments: MD_502_FIELDS.totalPayments, tax: MD_502_FIELDS.totalWithContributions, refund: MD_502_FIELDS.refund, owed: MD_502_FIELDS.balanceDue },

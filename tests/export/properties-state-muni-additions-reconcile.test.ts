@@ -141,7 +141,7 @@ function negativeNumericEntries(text: Record<string, string>, allowSignedFields:
 }
 
 const SIGNED_NET_ADJUSTMENT_FIELDS: Partial<Record<FilingStateCode, ReadonlySet<string>>> = {
-  GA: new Set(["L9"]),
+  GA: new Set(["L9", "S1L14"]),
   IA: new Set(["3 Net Iowa modifications from IA 1040 Schedule 1, line 22"]),
   KS: new Set([KS_K40_FIELDS.modifications]),
 };

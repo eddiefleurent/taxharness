@@ -136,7 +136,22 @@ const CaRentersCreditInputSchema = z.object({
   ),
 });
 
+const Ga529ContributionEntrySchema = z.object({
+  beneficiaryName: z.string().trim().min(1).max(80).optional(),
+  amountCents: NonNegativeCentsSchema,
+});
+
 export const STATE_ADJUSTMENT_INPUT_FIELDS = {
+  ga529ContributionCents: NonNegativeCentsSchema.optional().describe(
+    "Total Georgia Path2College 529 plan contributions for a single beneficiary in integer cents (Form 500 Schedule 1 Line 9; capped at $8,000 MFJ or $4,000 single/HoH/MFS/QSS per beneficiary under O.C.G.A. § 48-7-27(a)(11.1)). Use ga529Contributions when contributing for multiple beneficiaries.",
+  ),
+  ga529Contributions: z
+    .array(Ga529ContributionEntrySchema)
+    .max(20)
+    .optional()
+    .describe(
+      "Per-beneficiary Georgia Path2College 529 plan contributions (Form 500 Schedule 1 Line 9; each beneficiary is capped at $8,000 MFJ or $4,000 single/HoH/MFS/QSS under O.C.G.A. § 48-7-27(a)(11.1)). Overrides ga529ContributionCents when non-empty.",
+    ),
   caScheduleCaAdditionsCents: zeroCents,
   caScheduleCaSubtractionsCents: zeroCents,
   caUseTaxCents: zeroCents,

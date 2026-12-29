@@ -39,7 +39,7 @@ const loss = (kind: Kind, dollars: number): Partial<Draft> => {
 const itemizedDollars = (draft: Draft): number => {
   const { state } = calculateReturn(draft);
   const row = state.lines.find((line) =>
-    /itemized deduction|^Georgia deductions|^Maine .*deduction|^Itemized deductions/i.test(line.label),
+    /itemized deduction|^Georgia (?:standard )?deduction|^Maine .*deduction|^Itemized deductions/i.test(line.label),
   );
   return (row?.amountCents ?? Number.NaN) / 100;
 };

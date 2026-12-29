@@ -1,9 +1,8 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { computeFlatTaxCents, gaItemizes, type StateReturnResult } from "../../tax/states/client.js";
+import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { parseExportInput } from "../parse-export-input.js";
 import { MI_1040_FIELDS, miExemptionAmounts } from "./mi-year-amounts.js";
 import { il1040Checkboxes } from "./state-checkbox-maps.js";
 import {
@@ -11,7 +10,6 @@ import {
   otherStateCreditCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditTotalCentsOf,
-  ptetExclusionCentsOf,
   stateAdditionsCentsOf,
   stateLineCents,
   treasuryObligationCentsOf,
@@ -57,31 +55,7 @@ export const IL_1040_FIELDS = {
   amountOwed: "Amount you owe",
 } as const;
 
-export const GA_500_FIELDS = {
-  residencyStatus: "L4_RESIDENCY_STATUS",
-  filingStatus: "L5_FILING_STATUS",
-  dependentsA: "L7A",
-  dependentsC: "L7C",
-  federalAgi: "L8",
-  adjustments: "L9",
-  gaAgi: "L10",
-  standardDeduction: "L11",
-  itemizedDeduction: "L12C",
-  incomeAfterDeduction: "L13",
-  dependentCount14: "L14_7C",
-  dependentExemption: "L14",
-  incomeBeforeCredits: "L15A",
-  taxableIncome: "L15C",
-  tax: "L16",
-  totalCredits: "L22",
-  balanceAfterCredits: "L23",
-  withholding: "L24",
-  estimatedPayments: "L26",
-  totalPrepayments: "L28",
-  balanceDue: "L29",
-  overpayment: "L30",
-} as const;
-
+export { GA_500_FIELDS, mapGa500Fields } from "./ga-500-field-map.js";
 export { MI_1040_FIELDS } from "./mi-year-amounts.js";
 export { mapOhIt1040Fields, OH_IT1040_FIELDS, ohBusinessSplitCents } from "./oh-field-map.js";
 export { mapPa40Fields, PA_40_FIELDS } from "./pa-40-field-map.js";
@@ -183,63 +157,6 @@ export function mapIl1040Fields(input: Draft, s: StateRes, r: Calc, residency?: 
   mapped.checkboxes = il1040Checkboxes(input, residency);
   for (const item of stateScheduleAttachments(s, input)) mapped.warnings.push(`${item.code}: ${item.message}`);
   return mapped;
-}
-
-export function mapGa500Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
-  const F = GA_500_FIELDS;
-  const agiCents = r.federal.agiCents;
-  const deps = input.federalDependentCredits?.dependents?.length ?? 0;
-  const exemptionCents = deps * 400_000;
-  const filingLetter =
-    input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true
-      ? "B"
-      : input.filingStatus === "mfs"
-        ? "C"
-        : input.filingStatus === "hoh" || input.qualifyingSurvivingSpouse === true
-          ? "D"
-          : "A";
-  const itemized = gaItemizes(parseExportInput(input), r.federal.deductionUsed === "itemized", r.federal.stateScheduleA);
-  const otherSubtractionsCents = sumSafeCents([treasuryObligationCentsOf(input), line(s, "REFUND-SUB")]);
-  const ssCents = r.federal.socialSecurityTaxableCents ?? 0;
-  const ptetExclCents = ptetExclusionCentsOf(s);
-  const standardCents = filingLetter === "B" ? 2_400_000 : 1_200_000;
-  const adjustmentsCents =
-    itemized || s.taxableIncomeCents === 0
-      ? -sumSafeCents([otherSubtractionsCents, ssCents, ptetExclCents])
-      : sumSafeCents([s.taxableIncomeCents, standardCents, exemptionCents, -agiCents]);
-  const gaAgiCents = sumSafeCents([agiCents, adjustmentsCents]);
-  const deductionCents = itemized ? Math.max(0, sumSafeCents([gaAgiCents, -s.taxableIncomeCents, -exemptionCents])) : standardCents;
-  const grossTaxCents = computeFlatTaxCents(s.taxableIncomeCents, 51_900, r.federal.roundingMode);
-  return mapStandard(
-    s,
-    r,
-    {
-      agi: F.federalAgi,
-      taxable: [F.taxableIncome],
-      tax: F.balanceAfterCredits,
-      withholding: F.withholding,
-      estimated: F.estimatedPayments,
-      totalPayments: F.totalPrepayments,
-      refund: F.overpayment,
-      owed: F.balanceDue,
-    },
-    [
-      [F.residencyStatus, "1"],
-      [F.filingStatus, filingLetter],
-      [F.dependentsA, String(deps)],
-      [F.dependentsC, String(deps)],
-      [F.adjustments, w(adjustmentsCents)],
-      [F.gaAgi, w(gaAgiCents)],
-      ...(itemized ? [[F.itemizedDeduction, w(deductionCents)] as const] : [[F.standardDeduction, w(deductionCents)] as const]),
-      [F.incomeAfterDeduction, w(sumSafeCents([gaAgiCents, -deductionCents]))],
-      [F.dependentCount14, String(deps)],
-      [F.dependentExemption, w(exemptionCents)],
-      [F.incomeBeforeCredits, w(s.taxableIncomeCents)],
-      [F.tax, w(grossTaxCents)],
-      [F.totalCredits, w(Math.max(0, sumSafeCents([grossTaxCents, -s.totalTaxCents])))],
-      [F.totalPrepayments, w(sumSafeCents([s.withholdingCents, s.estimatedPaymentsCents, s.refundableCreditsCents ?? 0]))],
-    ],
-  );
 }
 
 export function mapMi1040Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
