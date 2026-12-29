@@ -148,7 +148,14 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
   if (resident("MN") && input.taxYear >= 2024 && (input.mnRentPaidCents ?? 0) <= 0 && !isMnDependentFiler(input)) {
     const mnEntry = input.partYearStates?.find((entry) => entry.state === "MN");
     const mnRentAgiCents =
-      mnEntry?.residency === "part_year" ? (mnEntry.stateSourceFederalAgiCents ?? mnEntry.stateSourceIncomeCents ?? agiCents) : agiCents;
+      mnEntry?.residency === "part_year"
+        ? (mnEntry.stateSourceFederalAgiCents ??
+          (mnEntry.apportionmentRatio === undefined && mnEntry.stateSourceIncomeCents !== undefined
+            ? mnEntry.stateSourceIncomeCents
+            : mnEntry.apportionmentRatio !== undefined
+              ? Math.round(agiCents * mnEntry.apportionmentRatio)
+              : agiCents))
+        : agiCents;
     const mnHouseholdIncomeCents = mnRentersHouseholdIncomeCents(input, mnRentAgiCents);
     const mnRentBracket = mnRentersCreditBracket(input.taxYear, mnHouseholdIncomeCents);
     if (mnRentBracket) {

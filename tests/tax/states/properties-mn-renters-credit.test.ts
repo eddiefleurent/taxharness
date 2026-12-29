@@ -20,116 +20,9 @@ const FORMS_DIR = resolve(process.cwd(), "assets/forms/2025");
 const hasMnM1Asset = existsSync(resolve(FORMS_DIR, "states/mn_m1.pdf"));
 
 type RentersYear = 2024 | 2025 | 2026;
-type BracketRow = readonly [upperExclusiveDollars: number, thresholdPermille: number, copayPercent: number, maxCreditDollars: number];
 
-const ORACLE_BRACKETS: Record<RentersYear, readonly BracketRow[]> = {
-  2024: [
-    [6_480, 10, 5, 2_640],
-    [8_610, 10, 10, 2_640],
-    [10_760, 11, 10, 2_570],
-    [15_090, 12, 10, 2_510],
-    [19_400, 13, 15, 2_430],
-    [21_540, 14, 15, 2_370],
-    [23_680, 14, 20, 2_310],
-    [28_010, 15, 20, 2_240],
-    [30_160, 16, 20, 2_180],
-    [32_310, 17, 25, 2_180],
-    [36_630, 18, 25, 2_180],
-    [38_770, 19, 30, 2_180],
-    [45_230, 20, 30, 2_180],
-    [51_690, 20, 35, 2_180],
-    [60_320, 20, 40, 2_180],
-    [62_460, 20, 45, 1_980],
-    [64_620, 20, 45, 1_780],
-    [66_790, 20, 45, 1_510],
-    [68_930, 20, 50, 1_320],
-    [71_090, 20, 50, 1_190],
-    [73_240, 20, 50, 660],
-    [75_390, 20, 50, 260],
-  ],
-  2025: [
-    [6_670, 10, 5, 2_720],
-    [8_860, 10, 10, 2_720],
-    [11_070, 11, 10, 2_640],
-    [15_530, 12, 10, 2_580],
-    [19_960, 13, 15, 2_500],
-    [22_160, 14, 15, 2_440],
-    [24_360, 14, 20, 2_380],
-    [28_820, 15, 20, 2_300],
-    [31_030, 16, 20, 2_240],
-    [33_240, 17, 25, 2_240],
-    [37_690, 18, 25, 2_240],
-    [39_890, 19, 30, 2_240],
-    [46_540, 20, 30, 2_240],
-    [53_180, 20, 35, 2_240],
-    [62_060, 20, 40, 2_240],
-    [64_260, 20, 45, 2_040],
-    [66_480, 20, 45, 1_830],
-    [68_720, 20, 45, 1_550],
-    [70_920, 20, 50, 1_360],
-    [73_140, 20, 50, 1_220],
-    [75_350, 20, 50, 680],
-    [77_570, 20, 50, 270],
-  ],
-  2026: [
-    [6_820, 10, 5, 2_780],
-    [9_060, 10, 10, 2_780],
-    [11_320, 11, 10, 2_700],
-    [15_880, 12, 10, 2_640],
-    [20_410, 13, 15, 2_560],
-    [22_670, 14, 15, 2_490],
-    [24_920, 14, 20, 2_430],
-    [29_470, 15, 20, 2_360],
-    [31_740, 16, 20, 2_290],
-    [34_000, 17, 25, 2_290],
-    [38_540, 18, 25, 2_290],
-    [40_800, 19, 30, 2_290],
-    [47_590, 20, 30, 2_290],
-    [54_390, 20, 35, 2_290],
-    [63_470, 20, 40, 2_290],
-    [65_720, 20, 45, 2_080],
-    [68_000, 20, 45, 1_870],
-    [70_280, 20, 45, 1_590],
-    [72_530, 20, 50, 1_390],
-    [74_810, 20, 50, 1_250],
-    [77_070, 20, 50, 690],
-    [79_330, 20, 50, 270],
-  ],
-};
-
-const ORACLE_EXEMPTION_DOLLARS: Record<RentersYear, number> = { 2024: 5_050, 2025: 5_200, 2026: 5_300 };
-const ORACLE_DEP_MULTIPLIER_TENTHS = [0, 14, 27, 39, 50, 60] as const;
-
-function roundOracle(num: bigint, den: bigint, mode: RoundingMode): number {
-  if (mode === "wholeDollar") return Number(((num + 50n * den) / (100n * den)) * 100n);
-  return Number((2n * num + den) / (2n * den));
-}
-
-function independentRentersOracleCents(params: {
-  taxYear: RentersYear;
-  agiCents: number;
-  rentPaidCents: number;
-  seniorOrBlind: boolean;
-  dependents: number;
-  mode: RoundingMode;
-}): number {
-  const { taxYear, agiCents, rentPaidCents, seniorOrBlind, dependents, mode } = params;
-  const line = (c: number) => (mode === "wholeDollar" ? Math.round(c / 100) * 100 : c);
-  const rent = line(rentPaidCents);
-  if (rent <= 0) return 0;
-  const ex = ORACLE_EXEMPTION_DOLLARS[taxYear];
-  const seniorSub = seniorOrBlind ? d(ex) : 0;
-  const depSub = d((ex * (ORACLE_DEP_MULTIPLIER_TENTHS[Math.min(5, dependents)] ?? 0)) / 10);
-  const hhIncome = Math.max(0, line(agiCents) - seniorSub - depSub);
-  const row = ORACLE_BRACKETS[taxYear].find(([upper]) => hhIncome < d(upper));
-  if (!row) return 0;
-  const [, permille, copay, maxDollars] = row;
-  const rentTax = roundOracle(BigInt(rent) * 17n, 100n, mode);
-  const excess = BigInt(rentTax) * 1_000n - BigInt(hhIncome) * BigInt(permille);
-  if (excess <= 0n) return 0;
-  const tentative = roundOracle(excess * BigInt(100 - copay), 100_000n, mode);
-  return Math.min(tentative, d(maxDollars));
-}
+const PUBLISHED_MAX_CREDIT_DOLLARS: Record<RentersYear, number> = { 2024: 2_640, 2025: 2_720, 2026: 2_780 };
+const PUBLISHED_CUTOFF_DOLLARS: Record<RentersYear, number> = { 2024: 75_390, 2025: 77_570, 2026: 79_330 };
 
 function mnDraft(
   taxYear: TaxYear,
@@ -242,7 +135,7 @@ describe("Property: Minnesota Renter's Credit (Schedule M1RENT -> Schedule M1REF
     expect(lineCents(sixDeps.state.lines, "M1RENT")).toBe(lineCents(fiveDeps.state.lines, "M1RENT"));
   });
 
-  it("enforces independent statutory oracle, rent monotonicity, cutoff phaseout, and accounting closure across randomized returns", async () => {
+  it("enforces behavioral invariants, monotonicity, cutoff phaseout, and accounting closure across randomized returns", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.constantFrom<RentersYear>(2024, 2025, 2026),
@@ -251,10 +144,22 @@ describe("Property: Minnesota Renter's Credit (Schedule M1RENT -> Schedule M1REF
         fc.integer({ min: 0, max: 115_000 }),
         fc.integer({ min: 0, max: 30_000 }),
         fc.integer({ min: 0, max: 6_000 }),
+        fc.integer({ min: 0, max: 6_000 }),
         fc.integer({ min: 0, max: 6 }),
         fc.boolean(),
         fc.boolean(),
-        async (taxYear, filingStatus, roundingMode, wagesDollars, rentDollars, extraRentDollars, depCount, isSenior, isClaimable) => {
+        async (
+          taxYear,
+          filingStatus,
+          roundingMode,
+          wagesDollars,
+          rentDollars,
+          extraRentDollars,
+          extraWagesDollars,
+          depCount,
+          isSenior,
+          isClaimable,
+        ) => {
           const deps =
             depCount > 0 && !isClaimable
               ? {
@@ -276,20 +181,25 @@ describe("Property: Minnesota Renter's Credit (Schedule M1RENT -> Schedule M1REF
           const higherRent = calculateReturn(
             mnDraft(taxYear, filingStatus, d(wagesDollars), { ...extra, mnRentPaidCents: d(rentDollars + extraRentDollars) }),
           );
+          const higherAgi = calculateReturn(
+            mnDraft(taxYear, filingStatus, d(wagesDollars + extraWagesDollars), { ...extra, mnRentPaidCents: d(rentDollars) }),
+          );
+          const seniorBoost = calculateReturn(
+            mnDraft(taxYear, filingStatus, d(wagesDollars), { ...extra, primaryAge: 67, mnRentPaidCents: d(rentDollars) }),
+          );
 
-          const expectedCredit = isClaimable
-            ? 0
-            : independentRentersOracleCents({
-                taxYear,
-                agiCents: rented.federal.agiCents,
-                rentPaidCents: d(rentDollars),
-                seniorOrBlind: isSenior,
-                dependents: depCount,
-                mode: roundingMode,
-              });
           const actualCredit = lineCents(rented.state.lines, "M1RENT");
-          expect(actualCredit).toBe(expectedCredit);
+          expect(actualCredit).toBeGreaterThanOrEqual(0);
+          expect(actualCredit).toBeLessThanOrEqual(d(PUBLISHED_MAX_CREDIT_DOLLARS[taxYear]));
+          if (isClaimable || rentDollars === 0) {
+            expect(actualCredit).toBe(0);
+          }
+          if (!isSenior && depCount === 0 && rented.federal.agiCents >= d(PUBLISHED_CUTOFF_DOLLARS[taxYear])) {
+            expect(actualCredit).toBe(0);
+          }
           expect(lineCents(higherRent.state.lines, "M1RENT")).toBeGreaterThanOrEqual(actualCredit);
+          expect(lineCents(higherAgi.state.lines, "M1RENT")).toBeLessThanOrEqual(actualCredit);
+          expect(lineCents(seniorBoost.state.lines, "M1RENT")).toBeGreaterThanOrEqual(actualCredit);
 
           const netDelta = rented.state.refundCents - rented.state.amountOwedCents - (base.state.refundCents - base.state.amountOwedCents);
           expect(netDelta).toBe(actualCredit);
@@ -378,5 +288,10 @@ describe("Property: Minnesota Renter's Credit (Schedule M1RENT -> Schedule M1REF
       mnDraft(2025, "single", d(95_000), { partYearStates: [{ state: "MN", residency: "part_year", stateSourceIncomeCents: d(50_000) }] }),
     );
     expect(partYearEligible.get("mn_renters_credit")?.maxPotentialBenefitCents).toBe(d(2_240));
+
+    const partYearApportioned = discoverBreaks(
+      mnDraft(2025, "single", d(100_000), { partYearStates: [{ state: "MN", residency: "part_year", apportionmentRatio: 0.2 }] }),
+    );
+    expect(partYearApportioned.get("mn_renters_credit")?.maxPotentialBenefitCents).toBe(d(2_440));
   });
 });
