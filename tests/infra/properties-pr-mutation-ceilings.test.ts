@@ -240,4 +240,106 @@ describe("pull_request mutation lanes enforce whole-module kill ceilings", () =>
       ),
     ).toBe(true);
   });
+
+  it("gates pr-mutation and formal-mutation on oracle needed output and enables proof cache on formal-mutation-oracles", () => {
+    type Step = { name?: string; if?: string; uses?: string; env?: Record<string, string>; with?: Record<string, unknown>; run?: string };
+    type Job = { if?: string; env?: Record<string, string>; steps?: Step[] };
+    const ci = parse(readFileSync(".github/workflows/ci.yml", "utf8")) as { jobs: Record<string, Job> };
+
+    expect(ci.jobs["pr-mutation"]?.if).toBe("github.event_name == 'pull_request' && needs.pr-mutation-oracles.outputs.needed == 'true'");
+    expect(ci.jobs["formal-mutation"]?.if).toBe(
+      "github.event_name != 'pull_request' && needs.formal-mutation-oracles.outputs.needed == 'true'",
+    );
+
+    const oracles = ci.jobs["formal-mutation-oracles"];
+    expect(oracles?.env?.TAXHARNESS_FORMAL_NOCACHE).toBeUndefined();
+    const steps = oracles?.steps ?? [];
+    const restoreIdx = steps.findIndex(
+      (step) =>
+        step.uses === "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" && step.with?.path === "~/.cache/taxharness-formal",
+    );
+    const reuseIdx = steps.findIndex((step) => step.run?.includes("TAXHARNESS_PROOF_CACHE=read-write"));
+    const certifyIdx = steps.findIndex((step) => step.run?.includes("formal/mutation/certify-oracles.ts"));
+    expect(restoreIdx).toBeGreaterThan(-1);
+    expect(reuseIdx).toBeGreaterThan(restoreIdx);
+    expect(certifyIdx).toBeGreaterThan(reuseIdx);
+    expect(steps[restoreIdx]?.if).toBe("steps.check-needed.outputs.needed == 'true'");
+    expect(steps[reuseIdx]?.if).toBe("steps.check-needed.outputs.needed == 'true'");
+    const restoreKeys = String(steps[restoreIdx]?.with?.["restore-keys"] ?? "")
+      .trim()
+      .split("\n");
+    expect(restoreKeys).toEqual(["formal-cache-formal-verify-$" + "{{ runner.os }}-", "formal-cache-pr-checks-$" + "{{ runner.os }}-"]);
+  });
+
+  it("accepts skipped mutation jobs in verify only when the active oracle succeeded with needed=false and fails closed otherwise", () => {
+    type Step = { name?: string; env?: Record<string, string>; run?: string };
+    const ci = parse(readFileSync(".github/workflows/ci.yml", "utf8")) as { jobs: { verify: { steps: Step[] } } };
+    const verifyStep = ci.jobs.verify.steps.find((step) => step.name === "Verify all required checks succeeded");
+    expect(verifyStep?.env?.PR_MUTATION_NEEDED).toBe("$" + "{{ needs.pr-mutation-oracles.outputs.needed }}");
+    expect(verifyStep?.env?.FORMAL_MUTATION_NEEDED).toBe("$" + "{{ needs.formal-mutation-oracles.outputs.needed }}");
+    const script = verifyStep?.run ?? "exit 1";
+
+    const runVerify = (eventName: string, overrides: Record<string, string>) => {
+      const isPr = eventName === "pull_request";
+      const baseEnv: Record<string, string> = {
+        PATH: process.env.PATH ?? "",
+        EVENT_NAME: eventName,
+        PR_CHECK: isPr ? "success" : "skipped",
+        PR_MUTATION_ORACLES: isPr ? "success" : "skipped",
+        PR_MUTATION: isPr ? "success" : "skipped",
+        BUILD: isPr ? "skipped" : "success",
+        STATIC_CHECKS: isPr ? "skipped" : "success",
+        UNIT_AND_ACROFORM: isPr ? "skipped" : "success",
+        FORMAL_AND_EVAL: isPr ? "skipped" : "success",
+        EXPORT_GATES: isPr ? "skipped" : "success",
+        E2E_BROWSER: isPr ? "skipped" : "success",
+        MCP_CONTRACTS: isPr ? "skipped" : "success",
+        FORMAL_VERIFY: isPr ? "skipped" : "success",
+        LAST_PASSED: isPr ? "skipped" : "success",
+        FORMAL_MUTATION_ORACLES: isPr ? "skipped" : "success",
+        FORMAL_MUTATION: isPr ? "skipped" : "success",
+        FORMAL_MUTATION_SUMMARY: "success",
+        PR_MUTATION_NEEDED: isPr ? "true" : "",
+        FORMAL_MUTATION_NEEDED: isPr ? "" : "true",
+        ...overrides,
+      };
+      const run = spawnSync("bash", ["-c", script], { encoding: "utf8", env: baseEnv });
+      return { status: run.status, output: `${run.stdout}${run.stderr}` };
+    };
+
+    expect(
+      runVerify("pull_request", { PR_MUTATION_NEEDED: "false", PR_MUTATION: "skipped", FORMAL_MUTATION_SUMMARY: "skipped" }).status,
+    ).toBe(0);
+    expect(
+      runVerify("push", { FORMAL_MUTATION_NEEDED: "false", FORMAL_MUTATION: "skipped", FORMAL_MUTATION_SUMMARY: "skipped" }).status,
+    ).toBe(0);
+    expect(runVerify("pull_request", { PR_MUTATION_NEEDED: "true" }).status).toBe(0);
+    expect(runVerify("push", { FORMAL_MUTATION_NEEDED: "true" }).status).toBe(0);
+
+    const failCases: Array<[string, Record<string, string>]> = [
+      ["pull_request", { PR_MUTATION_NEEDED: "", PR_MUTATION: "skipped", FORMAL_MUTATION_SUMMARY: "skipped" }],
+      ["pull_request", { PR_MUTATION_NEEDED: "true", PR_MUTATION: "skipped", FORMAL_MUTATION_SUMMARY: "skipped" }],
+      [
+        "pull_request",
+        { PR_MUTATION_ORACLES: "failure", PR_MUTATION_NEEDED: "false", PR_MUTATION: "skipped", FORMAL_MUTATION_SUMMARY: "skipped" },
+      ],
+      ["pull_request", { PR_MUTATION_NEEDED: "false", PR_MUTATION: "success", FORMAL_MUTATION_SUMMARY: "success" }],
+      ["push", { FORMAL_MUTATION_NEEDED: "", FORMAL_MUTATION: "skipped", FORMAL_MUTATION_SUMMARY: "skipped" }],
+      ["push", { FORMAL_MUTATION_NEEDED: "true", FORMAL_MUTATION: "skipped", FORMAL_MUTATION_SUMMARY: "skipped" }],
+      [
+        "push",
+        {
+          FORMAL_MUTATION_ORACLES: "cancelled",
+          FORMAL_MUTATION_NEEDED: "false",
+          FORMAL_MUTATION: "skipped",
+          FORMAL_MUTATION_SUMMARY: "skipped",
+        },
+      ],
+      ["push", { FORMAL_MUTATION_NEEDED: "false", FORMAL_MUTATION: "success", FORMAL_MUTATION_SUMMARY: "success" }],
+    ];
+    for (const [eventName, overrides] of failCases) {
+      const result = runVerify(eventName, overrides);
+      expect(result.status, `${eventName} ${JSON.stringify(overrides)} -> ${result.output}`).toBe(1);
+    }
+  });
 });
