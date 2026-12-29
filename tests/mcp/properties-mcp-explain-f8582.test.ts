@@ -15,6 +15,27 @@ function explain(input: Record<string, unknown>, line: string): Explained["line"
 }
 
 describe("explain_line for Form 8582", () => {
+  it("shows the same rounded limit as the allowed loss for rental losses above the limit", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100_001, max: 149_999 }), fc.constantFrom("cents", "wholeDollar"), (wages, roundingMode) => {
+        const box1WagesCents = roundingMode === "cents" ? wages * 100 + 1 : (wages + (wages % 2 === 0 ? 1 : 0)) * 100;
+        const line = explain(
+          {
+            taxYear: 2025,
+            filingStatus: "single",
+            state: "none",
+            roundingMode,
+            w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents, box2FedWithheldCents: 0 }],
+            scheduleEProperties: [{ rentsReceivedCents: 0, expensesCents: 3_000_000, activeRentalParticipation: true }],
+          },
+          "11",
+        );
+        expect(line.steps.find((step) => step.statement.includes("MAGI over"))?.amountCents).toBe(line.amountCents);
+      }),
+      { numRuns: 20 },
+    );
+  });
+
   it("derives the allowed loss and carryforward through the MAGI phaseout", () => {
     fc.assert(
       fc.property(fc.integer({ min: 100_000, max: 180_000 }), fc.integer({ min: 100, max: 30_000 }), (wages, loss) => {

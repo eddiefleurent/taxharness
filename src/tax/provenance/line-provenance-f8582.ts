@@ -1,3 +1,4 @@
+import { makeLineMath } from "../core/line-math.js";
 import { formatUsd, sumSafeCents } from "../core/money.js";
 import { taxParamsFor } from "../core/params.js";
 import type { Form8582Result, PassiveActivityResult } from "../form-8582.js";
@@ -51,8 +52,9 @@ function allowanceSteps(t: LineTrace, ctx: Ctx, f8582: Form8582Result, netStep: 
   const { maximumCents, zeroAtMagiCents, requiresLivingApart } = params.federal.passiveRentalAllowance;
   const startCents = sumSafeCents([zeroAtMagiCents, -maximumCents, -maximumCents]);
   const eligible = !requiresLivingApart || input.scheduleEMfsLivedApartAllYear;
+  const { applyRationalRate } = makeLineMath(ctx.fed.roundingMode);
   const reducedCents = eligible
-    ? Math.min(maximumCents, Math.floor(Math.max(0, sumSafeCents([zeroAtMagiCents, -f8582.magiCents])) / 2))
+    ? Math.min(maximumCents, applyRationalRate(Math.max(0, sumSafeCents([zeroAtMagiCents, -f8582.magiCents])), 1n, 2n))
     : 0;
   const magi = t.fact("magi", "Modified adjusted gross income (Form 8582 line 6)", "federal.form8582.magiCents", f8582.magiCents);
   const limit = t.step(
