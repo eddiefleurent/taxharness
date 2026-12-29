@@ -288,11 +288,130 @@ describe("MCP Code Mode clean-agent eval invariants", () => {
         expect(JSON.stringify(res.payload)).toContain("taxharness_tool_call");
       }
 
-      const workspaceGapsRes = await server.callTool("taxharness_code_execute", {
-        code: 'return await taxharness.call("taxharness_check_gaps", { workspace: "demo" });',
+      const opened = await server.callTool("taxharness_tool_call", {
+        name: "taxharness_workspace_open",
+        arguments: {
+          workspace: "demo",
+          input: {
+            taxYear: 2025,
+            filingStatus: "single",
+            state: "TX",
+            roundingMode: "wholeDollar",
+            federalDependentCredits: { dependents: [] },
+            w2s: [{ id: "w1", owner: "primary", employer: "Test Corp", box1WagesCents: 9_000_000, box2FedWithheldCents: 1_500_000 }],
+          },
+        },
       });
-      expect(workspaceGapsRes.isError).toBe(true);
-      expect(JSON.stringify(workspaceGapsRes.payload)).toContain("taxharness_tool_call");
+      expect(opened.isError).toBe(false);
+
+      for (const [toolName, args] of [
+        ["taxharness_check_gaps", { workspace: "demo" }],
+        ["taxharness_interview", { workspace: "demo" }],
+        ["taxharness_reconcile_equity_comp", { workspace: "demo" }],
+        ["taxharness_fill_wallet_basis", { workspace: "demo" }],
+        ["taxharness_txf", { workspace: "demo" }],
+      ] as const) {
+        const res = await server.callTool("taxharness_code_execute", {
+          code: `const out = await taxharness.call(${JSON.stringify(toolName)}, ${JSON.stringify(args)}); return typeof out === "object" && out !== null;`,
+        });
+        expect(res.isError, toolName).toBe(false);
+      }
+
+      for (const [toolName, args] of [
+        ["taxharness_check_gaps", { workspace: "demo", priorSummary: { taxYear: 2024 } }],
+        ["taxharness_check_gaps", { workspace: "demo", prior1040Text: "Form 1040" }],
+        ["taxharness_check_gaps", { workspace: "demo", inventory: [] }],
+        ["taxharness_interview", { workspace: "demo", answers: {} }],
+        ["taxharness_interview", { workspace: "demo", inventory: [] }],
+        ["taxharness_interview", { workspace: "demo", expected: [] }],
+        ["taxharness_interview", { workspace: "demo", prior: {} }],
+        ["taxharness_interview", { workspace: "demo", prior1040Text: "Form 1040" }],
+        ["taxharness_reconcile_equity_comp", { workspace: "demo", apply: true, expectedRevision: 1 }],
+        ["taxharness_reconcile_equity_comp", { workspace: "demo", expectedRevision: 1 }],
+        ["taxharness_fill_wallet_basis", { workspace: "demo", apply: true, expectedRevision: 1 }],
+        ["taxharness_fill_wallet_basis", { workspace: "demo", expectedRevision: 1 }],
+        ["taxharness_txf", { workspace: "demo", outputPath: "/tmp/out.txf" }],
+      ] as const) {
+        const res = await server.callTool("taxharness_code_execute", {
+          code: `return await taxharness.call(${JSON.stringify(toolName)}, ${JSON.stringify(args)});`,
+        });
+        expect(res.isError, `${toolName}:${JSON.stringify(args)}`).toBe(true);
+        expect(JSON.stringify(res.payload)).toContain("taxharness_tool_call");
+      }
+    } finally {
+      await server.stop();
+    }
+  }, 30_000);
+
+  it("handles taxharness proxy thenables without hanging and supports search options objects and recovery errors over stdio", async () => {
+    const server = await startCompactServer(true);
+    try {
+      const started = Date.now();
+      const returnedProxy = await server.callTool("taxharness_code_execute", { code: "return taxharness;" });
+      const awaitedProxy = await server.callTool("taxharness_code_execute", {
+        code: "const x = await taxharness; return [typeof x.then, typeof x.catch, typeof x.finally];",
+      });
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(returnedProxy.isError).toBe(false);
+      expect(awaitedProxy.isError).toBe(false);
+      expect(z.object({ result: z.array(z.string()) }).parse(awaitedProxy.payload).result).toEqual(["undefined", "undefined", "undefined"]);
+
+      const objSearch = await server.callTool("taxharness_code_execute", {
+        code: [
+          'const byNames = await taxharness.search({ names: ["taxharness_calculate", "taxharness_validate"] });',
+          'const byCategory = await taxharness.search({ category: "workspace", includeSchema: true });',
+          'const byQuery = await taxharness.search({ query: "1099-INT" });',
+          'const byPositional = await taxharness.search("1099", "investor");',
+          "return {",
+          "  byNames: byNames.matches.map((m) => ({ name: m.name, hasSchema: m.inputSchema !== undefined })),",
+          "  byCategoryAllHaveSchemas: byCategory.matches.length > 3 && byCategory.matches.every((m) => m.inputSchema !== undefined),",
+          "  byQuery: byQuery.matches.map((m) => m.name),",
+          "  byPositional: byPositional.matches.map((m) => m.name),",
+          "};",
+        ].join("\n"),
+      });
+      expect(objSearch.isError).toBe(false);
+      const searchResult = z
+        .object({
+          result: z.object({
+            byNames: z.array(z.object({ name: z.string(), hasSchema: z.boolean() })),
+            byCategoryAllHaveSchemas: z.boolean(),
+            byQuery: z.array(z.string()),
+            byPositional: z.array(z.string()),
+          }),
+        })
+        .parse(objSearch.payload).result;
+      expect(searchResult.byNames).toEqual([
+        { name: "taxharness_calculate", hasSchema: true },
+        { name: "taxharness_validate", hasSchema: true },
+      ]);
+      expect(searchResult.byCategoryAllHaveSchemas).toBe(true);
+      expect(searchResult.byQuery).toEqual(["taxharness_ingest_files", "taxharness_submit_extraction"]);
+      expect(searchResult.byPositional).toContain("taxharness_fill_wallet_basis");
+
+      const badObjSearch = await server.callTool("taxharness_code_execute", {
+        code: 'return await taxharness.search({ query: "w-2" }, "ingest");',
+      });
+      expect(badObjSearch.isError).toBe(true);
+
+      const unknownKeySearch = await server.callTool("taxharness_code_execute", {
+        code: 'return await taxharness.search({ query: "w-2", limit: 5 });',
+      });
+      expect(unknownKeySearch.isError).toBe(true);
+
+      const nullArgsCall = await server.callTool("taxharness_tool_call", { name: "taxharness_calculate", arguments: null });
+      expect(nullArgsCall.isError).toBe(true);
+      expect(JSON.stringify(nullArgsCall.payload)).toContain("arguments must be an object.");
+
+      const shortNameCall = await server.callTool("taxharness_tool_call", { name: "workspace_patch", arguments: {} });
+      expect(shortNameCall.isError).toBe(true);
+      expect(JSON.stringify(shortNameCall.payload)).toContain("taxharness_workspace_patch");
+
+      const shortNameSandboxCall = await server.callTool("taxharness_code_execute", {
+        code: 'return await taxharness.call("calculate", {});',
+      });
+      expect(shortNameSandboxCall.isError).toBe(true);
+      expect(JSON.stringify(shortNameSandboxCall.payload)).toContain("taxharness_calculate");
     } finally {
       await server.stop();
     }

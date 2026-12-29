@@ -17,7 +17,13 @@ import {
   fixedEquityLot,
   reconcileEquityComp,
 } from "./equity-comp-reconciler.js";
-import { applyWashSaleChainsWithContext, type WashSaleChainLink, type WashSaleChainResult, withoutLossLots } from "./wash-sale-chains.js";
+import {
+  applyWashSaleChainsWithContext,
+  type WashSaleChainLink,
+  type WashSaleChainResult,
+  withoutLossLots,
+  withWashSaleChains,
+} from "./wash-sale-chains.js";
 
 export interface LotDiffRow {
   rowId: string;
@@ -195,11 +201,20 @@ export function inspectWashSaleRows(
   capitalLots: readonly CapitalLot[],
   capitalAcquisitions: readonly CapitalAcquisition[],
   excludesSpouse: boolean,
+  rolloverInput?: Pick<TaxReturnInput, "carryoverLedger" | "taxYear">,
 ) {
-  const { rawLots, rawAcquisitions } = buildCapitalLotContext(capitalLots, capitalAcquisitions);
-  const sale = submittedRows(rawLots, capitalLots);
-  const purchase = submittedRows(rawAcquisitions, capitalAcquisitions);
-  const chain = inspectWashSaleChains(capitalLots, capitalAcquisitions, excludesSpouse);
+  const given = buildCapitalLotContext(capitalLots, capitalAcquisitions);
+  const rolled = rolloverInput
+    ? withWashSaleChains({ ...rolloverInput, capitalLots: [...capitalLots], capitalAcquisitions: [...capitalAcquisitions] }, given)
+    : undefined;
+  const effective = rolled?.context ?? given;
+  const rawChain = rolled ? rolled.chain : applyWashSaleChainsWithContext(given);
+  const chain = excludesSpouse
+    ? withoutLossLots(rawChain, new Set(effective.rawLots.filter((lot) => lot.owner === "spouse").map((lot) => lot.id)))
+    : rawChain;
+  const saleMap = new Map(Array.from(zip(given.rawLots, capitalLots), ([{ id }, entered], index) => [id, { id: entered.id, index }]));
+  const sale = (ownId: string) => expectDefined(saleMap.get(ownId) ?? saleMap.get(ownId.replace(/#rollover-\d+$/, "")));
+  const purchase = submittedRows(effective.rawAcquisitions, capitalAcquisitions);
   const links = chain.links.map((link) => {
     const loss = sale(link.lossLotId);
     const replacement = link.replacementSource === "lot" ? sale(link.replacementId) : purchase(link.replacementId);
@@ -210,7 +225,14 @@ export function inspectWashSaleRows(
     const bought = purchase(entry.acquisitionId);
     return { ...entry, acquisitionId: bought.id, acquisitionIndex: bought.index, lossLotId: loss.id, lossLotIndex: loss.index };
   });
-  return { ...chain, links, deferred };
+  const rollover = chain.rollover
+    ? {
+        ...chain.rollover,
+        applied: chain.rollover.applied.map((entry) => ({ ...entry, lotId: sale(entry.lotId).id })),
+        held: chain.rollover.held.map((entry) => ({ ...entry, lotId: entry.lotId ? sale(entry.lotId).id : "" })),
+      }
+    : undefined;
+  return { ...chain, links, deferred, ...(rollover ? { rollover } : {}) };
 }
 
 export function groupWashSaleLinksBySecurity<T extends WashSaleChainLink>(links: readonly T[]): Array<[string, T[]]> {

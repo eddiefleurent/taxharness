@@ -140,6 +140,18 @@ function validateInput(rawArgs: unknown, limits?: ComplexityLimits): McpToolCall
   }
 }
 
+const RECEIPT_1040_PREFIX = /^(?:(?:form\s*|f)?1040)(?:\.(?:line\s*)?|[\s-]+(?:line\s*)?)([a-z0-9_]+)$/i;
+const RECEIPT_LINE_PREFIX = /^line(?:\s+([a-z0-9_]+)|([0-9][a-z0-9_]*))$/i;
+
+function normalizeReceiptSelector(raw: string): string {
+  const collapsed = raw.trim().toLowerCase().replace(/\s+/g, " ");
+  const f1040 = RECEIPT_1040_PREFIX.exec(collapsed);
+  if (f1040?.[1]) return `f1040.${f1040[1]}`;
+  const line = RECEIPT_LINE_PREFIX.exec(collapsed);
+  if (line) return line[1] ?? line[2] ?? collapsed;
+  return collapsed;
+}
+
 function receiptSelectors(receipt: { line: string; id: string }): Set<string> {
   const label = receipt.line.toLowerCase();
   const key = receipt.id.toLowerCase();
@@ -164,7 +176,12 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
   const rawInput = isRecord(rawArgs) ? rawArgs.input : undefined;
   const parsed = parseTaxInput(rawInput, limits);
   if (!parsed.ok) return toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, labelsFrom(rawInput)) }, true);
-  const result = calculateReturn(parsed.data);
+  let result: ReturnType<typeof calculateReturn>;
+  try {
+    result = calculateReturn(parsed.data);
+  } catch {
+    return toolResult({ error: "Calculation could not complete; resolve tax invariants first." }, true);
+  }
   if (name === "taxharness_receipts") {
     const bundle = buildCalculationReceipts(parsed.data, result);
     const linesArg = isRecord(rawArgs) ? rawArgs.lines : undefined;
@@ -176,12 +193,12 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
     ) {
       return toolResult({ error: "Invalid params: lines must be a non-empty array of non-empty strings." }, true);
     }
-    const normalizedLines = linesArg.map((entry) => entry.trim().toLowerCase());
+    const normalizedLines = linesArg.map(normalizeReceiptSelector);
     const wanted = new Set(normalizedLines);
     const perReceipt = bundle.receipts.map((receipt) => ({ receipt, selectors: receiptSelectors(receipt) }));
     const receipts = perReceipt.filter(({ selectors }) => [...wanted].some((entry) => selectors.has(entry))).map(({ receipt }) => receipt);
     const allSelectors = new Set(perReceipt.flatMap(({ selectors }) => [...selectors]));
-    const unmatchedLines = linesArg.filter((entry) => !allSelectors.has(entry.trim().toLowerCase()));
+    const unmatchedLines = linesArg.filter((entry) => !allSelectors.has(normalizeReceiptSelector(entry)));
     return toolResult({
       ...bundle,
       receipts,

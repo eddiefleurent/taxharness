@@ -21,7 +21,6 @@ const TAX_INPUT_PROPERTIES = {
   w2s: ARRAY_SCHEMA,
   form1099Ints: ARRAY_SCHEMA,
   form1099Divs: ARRAY_SCHEMA,
-  form1099Necs: ARRAY_SCHEMA,
   capitalLots: ARRAY_SCHEMA,
   scheduleCNetProfitCents: { type: "integer" },
   federalDependentCredits: { type: "object" },
@@ -61,7 +60,7 @@ export const CALCULATION_OUTPUT_SCHEMA = {
   properties: {
     taxYear: { type: "integer" },
     filingStatus: { type: "string" },
-    roundingMode: { type: "string", enum: ["cents", "wholeDollar"] },
+    roundingMode: { type: "string" },
     federal: {
       type: "object",
       properties: { deductionUsed: { type: "string", enum: ["standard", "itemized"] } },

@@ -135,6 +135,13 @@ describe("MCP tools/list compaction", () => {
         expect(Object.keys(tool.outputSchema).length).toBeGreaterThan(1);
       }
     }
+    for (const toolName of ["taxharness_calculate", "taxharness_validate"] as const) {
+      const tool = listed.find((candidate) => candidate.name === toolName);
+      const inputProps = record(record(record(tool?.inputSchema).properties).input).properties;
+      const advertised = record(inputProps);
+      expect(advertised.roundingMode, toolName).toEqual({ type: "string", enum: ["cents", "wholeDollar"] });
+      expect(advertised.federalDependentCredits, toolName).toEqual({ type: "object" });
+    }
   });
 
   it("omits legacy amendment aliases from advertised schemas while accepting them through stdio dispatch", async () => {
