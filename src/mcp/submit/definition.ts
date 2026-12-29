@@ -20,14 +20,14 @@ const DOCUMENT_ITEM_PROPERTIES: Record<string, unknown> = {
   ...Object.fromEntries(RECORD_ARRAY_KEYS.map((key) => [key, { type: "array" }])),
   form3921s: {
     type: "array",
-    description: "ISO AMT: corporation, exercisePricePerShareMicros, fmvPerShareAtExerciseMicros ($1=1000000), sharesTransferred",
+    description: "ISO AMT: corporation, exercisePricePerShareMicros, fmvPerShareAtExerciseMicros ($1=1000000), sharesTransferred (count)",
   },
 };
 
 export const LOCAL_SUBMIT_EXTRACTION_TOOL: McpToolDefinition = {
   name: "taxharness_submit_extraction",
   title: "Submit extraction",
-  description: "Validate/merge extracted 1099 pages or batch",
+  description: "Validate/dedupe/merge extracted form pages or batch",
   inputSchema: {
     type: "object",
     properties: {

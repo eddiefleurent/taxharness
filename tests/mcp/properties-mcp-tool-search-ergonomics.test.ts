@@ -23,19 +23,33 @@ function topMatches(query: string, limit = 3): string[] {
     .slice(0, limit);
 }
 
+function searchMeta(query: string): { total: number; names: string[]; hasInlineSchemas: boolean } {
+  const result = searchTools(registered, { query });
+  const structured = asRecord(result.structuredContent);
+  const matches = Array.isArray(structured.matches) ? structured.matches.map(asRecord) : [];
+  return {
+    total: Number(structured.total),
+    names: matches.map((match) => (typeof match.name === "string" ? match.name : "")).filter((name) => name.length > 0),
+    hasInlineSchemas: matches.length > 0 && matches.every((match) => match.inputSchema !== undefined),
+  };
+}
+
 function expectTop(query: string, expected: readonly string[]): void {
   const found = topMatches(query);
   for (const name of expected) expect(found, query).toContain(name);
 }
 
 describe("clean-agent MCP tool search ergonomics", () => {
-  it("ranks deduction, credit and tax-break questions to interview, gap and what-if tools", () => {
+  it("ranks deduction, credit and tax-break questions to interview and gap tools", () => {
     fc.assert(
       fc.property(
         fc.constantFrom("what", "which", "show me", "help me find", "tell me about"),
         fc.constantFrom("tax breaks", "deductions", "credits", "deductions and credits", "qualify for"),
         (lead, topic) => {
-          expectTop(`${lead} ${topic}`, ["taxharness_interview", "taxharness_check_gaps", "taxharness_diff_returns"]);
+          const found = topMatches(`${lead} ${topic}`);
+          expect(found, `${lead} ${topic}`).toContain("taxharness_interview");
+          expect(found, `${lead} ${topic}`).toContain("taxharness_check_gaps");
+          expect(found, `${lead} ${topic}`).not.toContain("taxharness_diff_returns");
         },
       ),
     );
@@ -60,7 +74,7 @@ describe("clean-agent MCP tool search ergonomics", () => {
     );
   });
 
-  it("ranks staying on 1099 questions with ingestion and extraction near the top", () => {
+  it("ranks 1099 questions with ingestion and extraction near the top", () => {
     fc.assert(
       fc.property(fc.constantFrom("1099", "1099s", "1099 form upload", "1099 pdf extract"), (query) => {
         expectTop(query, ["taxharness_ingest_files", "taxharness_submit_extraction"]);
@@ -151,6 +165,41 @@ describe("clean-agent MCP tool search ergonomics", () => {
         },
       ),
     );
+  });
+
+  it("prioritizes targeted natural-language queries without stopword or synonym leakage", () => {
+    expect(topMatches("what is my state tax", 1)).toEqual(["taxharness_calculate"]);
+    expect(topMatches("what forms do I need", 1)).toEqual(["taxharness_filing_plan"]);
+    expect(topMatches("crypto tax", 1)).toEqual(["taxharness_fill_wallet_basis"]);
+    const deductionTop = topMatches("what deduction do I qualify for");
+    expect(["taxharness_check_gaps", "taxharness_interview"]).toContain(deductionTop[0]);
+    expect(deductionTop).not.toContain("taxharness_diff_returns");
+    expect(topMatches("export zip", 1)).toEqual(["taxharness_workspace_export_workpaper"]);
+    const exportJson = topMatches("export json", 4);
+    expect(exportJson.indexOf("taxharness_workspace_export_carryforward")).toBeGreaterThanOrEqual(0);
+    expect(exportJson.indexOf("taxharness_workspace_export_snapshot")).toBeGreaterThanOrEqual(0);
+    const jsonCutoff = Math.max(
+      exportJson.indexOf("taxharness_workspace_export_carryforward"),
+      exportJson.indexOf("taxharness_workspace_export_snapshot"),
+    );
+    const txfIdx = exportJson.indexOf("taxharness_txf");
+    const planIdx = exportJson.indexOf("taxharness_filing_plan");
+    expect(txfIdx < 0 || jsonCutoff < txfIdx).toBe(true);
+    expect(planIdx < 0 || jsonCutoff < planIdx).toBe(true);
+    expect(topMatches("export carryforward", 1)).toEqual(["taxharness_workspace_export_carryforward"]);
+    expect(topMatches("audit", 1)).toEqual(["taxharness_second_opinion"]);
+    expect(topMatches("audit my return", 1)).toEqual(["taxharness_second_opinion"]);
+    expect(topMatches("reconcile totals", 1)).toEqual(["taxharness_reconcile_external"]);
+    expect(topMatches("totals", 1)).toEqual(["taxharness_reconcile_external"]);
+  });
+
+  it("delivers inline schemas for high-precision short queries", () => {
+    for (const query of ["upload csv", "upload pdf", "pdf", "missing documents", "compare", "equity comp", "reconcile totals"]) {
+      const meta = searchMeta(query);
+      expect(meta.total, query).toBeGreaterThan(0);
+      expect(meta.total, query).toBeLessThanOrEqual(3);
+      expect(meta.hasInlineSchemas, query).toBe(true);
+    }
   });
 
   it("keeps full and compact tools/list payloads within their byte budgets", () => {

@@ -45,12 +45,12 @@ import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schema
 export const EXPLAIN_LINE_TOOL: McpToolDefinition = {
   name: "taxharness_explain_line",
   title: "Explain line",
-  description: "Explain a tax line: steps, citations and graph",
+  description: "Explain line: steps, citations, graph",
   inputSchema: {
     type: "object",
     properties: {
       input: COMPACT_TAX_INPUT_PROPERTY,
-      line: { type: "string", description: 'Line string e.g. "16" or "16a"; omit lists all', examples: ["16", "16a", "11a", "17", "amt"] },
+      line: { type: "string", description: "string; omit lists all", examples: ["16", "16a", "11a", "17", "amt"] },
       form: { type: "string" },
       state: { type: "string" },
       includeGraph: { type: "boolean" },

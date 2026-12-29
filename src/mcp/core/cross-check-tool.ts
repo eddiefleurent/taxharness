@@ -42,7 +42,7 @@ const CrossCheckEnvelopeSchema = z.object({
 export const CROSS_CHECK_TOOL: McpToolDefinition = {
   name: "taxharness_cross_check",
   title: "Cross-check 1040",
-  description: "Filed 1040 text vs calculated return",
+  description: "Compare filed 1040 text or cent filedLines vs return",
   inputSchema: {
     type: "object",
     properties: {

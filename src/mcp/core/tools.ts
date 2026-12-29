@@ -54,7 +54,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_calculate",
     title: "Calculate return",
-    description: "Calculate federal/state tax in integer cents",
+    description: "Calculate federal/state tax (cents)",
     inputSchema: TAX_INPUT_OBJECT_SCHEMA,
     outputSchema: CALCULATION_OUTPUT_SCHEMA,
     annotations: READ_ONLY_ANNOTATIONS,

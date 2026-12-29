@@ -14,14 +14,14 @@ const OPERATION_SCHEMA = {
     op: {
       type: "string",
       enum: ["set", "add", "update", "remove", "merge"],
-      description: "set/merge: field+value; add: collection+record; update: collection+id|index+changes; remove: collection+id|index",
+      description: "set/merge:field+value;add:collection+record;update:collection+id|index+changes;remove:collection+id|index",
     },
     field: { type: "string", description: "Top-level key; no dots" },
-    value: { description: "Value (null clears)" },
+    value: { description: "null clears" },
     collection: { type: "string", description: "Array key e.g. w2s" },
-    id: { type: "string", description: "Record id" },
+    id: { type: "string", description: "Id" },
     index: { type: "integer", minimum: 0, description: "0-based" },
-    record: { description: "Item to add" },
+    record: { description: "New item" },
     changes: { description: "Partial merge; null deletes" },
   },
   required: ["op"],
@@ -30,7 +30,7 @@ const OPERATION_SCHEMA = {
 export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_workspace_open",
-    description: "Open workspace: input|inputPath",
+    description: "Open/create from one: input|inputPath|taxYear|rollForwardFrom|rollForwardFromPacket",
     inputSchema: {
       type: "object",
       properties: {
@@ -41,7 +41,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         inputPath: { type: "string" },
         taxYear: { type: "integer", enum: [...TAX_YEARS] },
         filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
-        state: { type: "string", description: "Use partYearStates" },
+        state: { type: "string", description: "Ignored if partYearStates set" },
         roundingMode: { type: "string", enum: [...RoundingModeSchema.options] },
         partYearStates: {
           type: "array",
@@ -76,7 +76,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_undo",
-    description: "Undo edits (expectedRevision guard)",
+    description: "Undo (expectedRevision guard)",
     inputSchema: {
       type: "object",
       properties: {
@@ -92,7 +92,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_redo",
-    description: "Redo edits (expectedRevision guard)",
+    description: "Redo (expectedRevision guard)",
     inputSchema: {
       type: "object",
       properties: {
@@ -108,7 +108,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_status",
-    description: "Workspace status, readiness, totals",
+    description: "Status, readiness, totals",
     inputSchema: {
       type: "object",
       properties: {
@@ -126,7 +126,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_export_snapshot",
-    description: "Save .taxharness.json snapshot",
+    description: "Save .taxharness.json",
     inputSchema: {
       type: "object",
       properties: {
@@ -143,7 +143,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_export_carryforward",
-    description: "Export next-year carryforward JSON",
+    description: "Export carryforward JSON",
     inputSchema: {
       type: "object",
       properties: {
@@ -160,7 +160,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_confirm",
-    description: "Confirm pages, W-2s, warnings, filing",
+    description: "Confirm pages/W-2s/warnings/filing",
     inputSchema: {
       type: "object",
       properties: {
@@ -197,7 +197,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         },
         filingProgress: {
           type: "object",
-          description: "Keys: federal or state code",
+          description: "federal or state code",
           additionalProperties: { type: "string", enum: [...filingStages] },
         },
         intent: INTENT_SCHEMA_PROPERTY,

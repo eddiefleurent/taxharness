@@ -46,7 +46,7 @@ export const RECONCILE_EQUITY_COMP_TOOL: McpToolDefinition = {
 export const FILL_WALLET_BASIS_TOOL: McpToolDefinition = {
   name: "taxharness_fill_wallet_basis",
   title: "Fill 1099-DA wallet basis",
-  description: "Preview FIFO/HIFO 1099-DA wallet basis fills;",
+  description: "Preview FIFO/HIFO 1099-DA wallet basis fills",
   inputSchema: {
     type: "object",
     properties: {
@@ -64,7 +64,7 @@ export const FILL_WALLET_BASIS_TOOL: McpToolDefinition = {
 export const INSPECT_WASH_SALES_TOOL: McpToolDefinition = {
   name: "taxharness_inspect_wash_sales",
   title: "Inspect wash-sale chains",
-  description: "Find wash sales, deferred basis and IRA issues",
+  description: "Wash sales, deferred basis, IRA issues",
   inputSchema: {
     type: "object",
     properties: { input: COMPACT_TAX_INPUT_PROPERTY, intent: INTENT_SCHEMA_PROPERTY },
