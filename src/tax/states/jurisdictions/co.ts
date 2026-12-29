@@ -1,4 +1,4 @@
-import { d, includedSsa1099s } from "../../core/index.js";
+import { d } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import { clampUnit } from "../apportionment-ratio.js";
@@ -24,6 +24,7 @@ import {
   coRegularChildCredit2022To2024Cents,
 } from "./co-child-credits.js";
 import { coCharitableSubtractionCents, coRetirementSubtractions } from "./co-subtractions.js";
+import { coTaborRefund } from "./co-tabor.js";
 
 const CO_RATE: Record<TaxYear, number> = { 2022: 44_000, 2023: 44_000, 2024: 42_500, 2025: 44_000, 2026: 44_000 };
 
@@ -45,67 +46,6 @@ function coRegularChildCredit2026Cents(agiCents: number, filingStatus: FilingSta
           [79_000, 200],
         ];
   return d((bands.find(([maxDollars]) => agiDollars <= maxDollars)?.[1] ?? 0) * under6Count);
-}
-
-const CO_TABOR_BANDS: Partial<Record<TaxYear, readonly (readonly [maxModifiedAgiDollars: number, perPersonDollars: number])[]>> = {
-  2022: [
-    [48_000, 153],
-    [95_000, 208],
-    [151_000, 234],
-    [209_000, 285],
-    [268_000, 300],
-    [Number.POSITIVE_INFINITY, 486],
-  ],
-  2024: [
-    [53_000, 177],
-    [105_000, 240],
-    [166_000, 277],
-    [233_000, 323],
-    [302_000, 350],
-    [Number.POSITIVE_INFINITY, 565],
-  ],
-  2025: [
-    [52_000, 19],
-    [105_000, 25],
-    [168_000, 29],
-    [233_000, 35],
-    [299_000, 37],
-    [Number.POSITIVE_INFINITY, 59],
-  ],
-};
-
-const CO_TABOR_FLAT_2023_CENTS = d(800);
-
-function coTaborPersonEligible(age: number | undefined, hasEmploymentIncome: boolean, hasTaxLiability: boolean): boolean {
-  const ageEligible = age !== undefined && age >= 19;
-  return ageEligible || hasEmploymentIncome || hasTaxLiability;
-}
-
-function coTaborRefundCents(
-  input: TaxReturnInput,
-  federalAgiCents: number,
-  grossSsBenefitsCents: number,
-  ssTaxableCents: number,
-  grossTaxCents: number,
-): number {
-  const bands = CO_TABOR_BANDS[input.taxYear];
-  const flatCents = input.taxYear === 2023 ? CO_TABOR_FLAT_2023_CENTS : 0;
-  if (!bands && !flatCents) return 0;
-  const excludedSsCents = Math.max(0, sumSafeCents([grossSsBenefitsCents, -ssTaxableCents]));
-  const modifiedAgiDollars = Math.floor(sumSafeCents([federalAgiCents, excludedSsCents]) / 100 + 0.5);
-  const perPersonCents = flatCents > 0 ? flatCents : d(bands?.find(([maxDollars]) => modifiedAgiDollars <= maxDollars)?.[1] ?? 0);
-  if (perPersonCents <= 0) return 0;
-  const hasTaxLiability = grossTaxCents > 0;
-  const primaryEmployed =
-    input.w2s.some((w2) => w2.owner === "primary" && w2.box1WagesCents > 0) ||
-    ((input.scheduleCOwner ?? "primary") === "primary" && (input.scheduleCNetProfitCents ?? 0) > 0);
-  const spouseEmployed =
-    input.w2s.some((w2) => w2.owner === "spouse" && w2.box1WagesCents > 0) ||
-    (input.scheduleCOwner === "spouse" && (input.scheduleCNetProfitCents ?? 0) > 0);
-  const primaryEligible = coTaborPersonEligible(input.primaryAge, primaryEmployed, hasTaxLiability);
-  const spouseEligible = isJointSpouseReturn(input) && coTaborPersonEligible(input.spouseAge, spouseEmployed, hasTaxLiability);
-  const eligibleCount = (primaryEligible ? 1 : 0) + (spouseEligible ? 1 : 0);
-  return eligibleCount * perPersonCents;
 }
 
 function coCdccCreditCents(
@@ -209,16 +149,8 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
     const coFatcCents =
       table2025?.familyAffordabilityCents ??
       math.line(coFamilyAffordabilityCreditCents(federal.agiCents, input.taxYear, ctcFilingStatus, childCounts));
-    const grossSsBenefitsCents = sumSafeCents(
-      includedSsa1099s(input.ssa1099s, isJointSpouseReturn(input)).map((ssa) => ssa.box5NetBenefitsCents),
-    );
-    const taborRefundCents = coTaborRefundCents(
-      input,
-      federal.agiCents,
-      grossSsBenefitsCents,
-      federal.socialSecurityTaxableCents ?? 0,
-      totalGrossTaxCents,
-    );
+    const tabor = coTaborRefund(input, federal, totalGrossTaxCents, math);
+    const taborRefundCents = tabor.refundCents;
     const coCdccCents = coCdccCreditCents(input, federal, math.applyRationalRate);
     const refundableCreditsCents = sumSafeCents([coEitcCents, coCtcCents, coFatcCents, taborRefundCents, coCdccCents]);
     const coWarnings = [...muni.muniInterestWarnings, ...coSeniorHousingCreditWarnings(input, federal)];
@@ -263,9 +195,15 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
         ...(coEitcCents > 0 ? [["31", "Colorado earned income tax credit", coEitcCents] as const] : []),
         ...(coCtcCents > 0 ? [["CN 4", "Colorado child tax credit (regular)", coCtcCents] as const] : []),
         ...(coFatcCents > 0 ? [["32", "Colorado family affordability tax credit", coFatcCents] as const] : []),
+        ...(tabor.excludedSsCents > 0
+          ? [["DR 0104 35", "Nontaxable Social Security income (TABOR modified AGI)", tabor.excludedSsCents] as const]
+          : []),
+        ...(tabor.taxExemptInterestCents > 0
+          ? [["DR 0104 36", "Nontaxable state and local bond interest (TABOR modified AGI)", tabor.taxExemptInterestCents] as const]
+          : []),
         ...(taborRefundCents > 0 ? [["32b", "Colorado TABOR state sales tax refund", taborRefundCents] as const] : []),
         ...(coCdccCents > 0 ? [["DR 0347", "Colorado child and dependent care expenses credit", coCdccCents] as const] : []),
-        ["4", `Colorado income tax (${(rate / 10_000).toFixed(2)}%)`, Math.max(0, totalGrossTaxCents - refundableCreditsCents)],
+        ["4", `Colorado income tax (${(rate / 10_000).toFixed(2)}%)`, totalGrossTaxCents],
       ]),
     });
     return {

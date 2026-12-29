@@ -1,9 +1,24 @@
+import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
-import { stateLineCents } from "./state-field-map-kit.js";
+import { otherStateCreditCentsOf, stateLineCents } from "./state-field-map-kit.js";
 
 export function md502SuCodes(s: StateReturnResult): string[] {
   return s.lines.flatMap((row) => (row.line.startsWith("502SU ") && row.amountCents > 0 ? [row.line.slice("502SU ".length)] : []));
+}
+
+export function coSubtractionsCents(s: StateReturnResult): number {
+  return (
+    stateLineCents(s, "PN 11") ??
+    sumSafeCents(["2", "DR 0104AD 1", "2a", "DR 0104AD 4/6", "DR 0104AD 11", "DR 0104AD 12"].map((line) => stateLineCents(s, line) ?? 0))
+  );
+}
+
+export function mnRefundableCreditsCents(s: StateReturnResult): number {
+  const line = (n: string): number | undefined => stateLineCents(s, n);
+  const taxCents = sumSafeCents([line("M1NR 32") ?? line("7") ?? 0, line("M1MT") ?? 0, line("M1NI 12") ?? line("8") ?? 0]);
+  const afterNonrefundableCents = Math.max(0, sumSafeCents([taxCents, -(line("M1MA") ?? 0), -otherStateCreditCentsOf(s)]));
+  return sumSafeCents([Math.max(0, sumSafeCents([afterNonrefundableCents, -s.totalTaxCents])), s.refundableCreditsCents ?? 0]);
 }
 
 export function stateScheduleAttachments(
@@ -20,6 +35,15 @@ export function stateScheduleAttachments(
         message: "Complete Form PV payment voucher and enclose it with your check or money order for the Maryland balance due.",
       });
   }
+  if (s.code === "CO" && coSubtractionsCents(s) > 0)
+    items.push({ code: "CO_DR_0104AD_REQUIRED", message: "Complete and attach DR 0104AD for DR 0104 line 11 subtractions." });
+  if (s.code === "MN" && mnRefundableCreditsCents(s) > 0)
+    items.push({
+      code: "MN_SCHEDULE_M1REF_REQUIRED",
+      message: "Complete and attach Schedule M1REF for Form M1 line 22 refundable credits.",
+    });
+  if (s.code === "GA" && (stateLineCents(s, "20") ?? 0) > 0)
+    items.push({ code: "GA_FORM_IND_CR_REQUIRED", message: "Complete and attach Form IND-CR for Form 500 line 20 credits." });
   if (s.code === "IL") {
     if ((stateLineCents(s, "16") ?? 0) > 0)
       items.push({ code: "IL_SCHEDULE_ICR_REQUIRED", message: "Complete and attach Schedule ICR for IL-1040 line 16." });

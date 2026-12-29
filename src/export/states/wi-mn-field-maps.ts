@@ -19,6 +19,7 @@ import {
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
+import { mnRefundableCreditsCents, stateScheduleAttachments } from "./state-schedule-attachments.js";
 
 export const WI_FORM1_FIELDS = {
   fedAgi: "line1",
@@ -326,12 +327,11 @@ export function mapMnM1Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
   const afterAmt = sumSafeCents([tax, amt]);
   const niit = line("8");
   const taxBeforeCredits = sumSafeCents([afterAmt, niit]);
-  const refundableExcess = s.refundableCreditsCents ?? 0;
   const ostcCents = otherStateCreditCentsOf(s);
   const marriageCredit = line("M1MA");
   const nonrefundable = sumSafeCents([marriageCredit, ostcCents]);
   const taxAfterNonrefundable = Math.max(0, sumSafeCents([taxBeforeCredits, -nonrefundable]));
-  const refundableFull = Math.max(0, sumSafeCents([taxBeforeCredits, -nonrefundable, -s.totalTaxCents, refundableExcess]));
+  const refundableFull = mnRefundableCreditsCents(s);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, refundableFull]);
   return {
@@ -374,6 +374,6 @@ export function mapMnM1Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
       checkifheadofhousehold: input.filingStatus === "hoh",
       checkifqualifyingwidower: input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true,
     },
-    warnings: [],
+    warnings: stateScheduleAttachments(s, input).map((item) => `${item.code}: ${item.message}`),
   };
 }
