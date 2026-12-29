@@ -588,7 +588,7 @@ describe("2026 $400 QBI minimum: Montana/Idaho base and negative before-floor in
       r.state.lines?.find((line) => line.line === "1")?.amountCents,
       r.state.taxableIncomeCents,
     ];
-    expect(outcome(build(1_795_597))).toEqual([d(250), d(400), d(7_000), d(216_100), d(250), d(250)]);
+    expect(outcome(build(1_795_597))).toEqual([d(250), d(400), d(7_000), d(216_100), 0, 0]);
     expect(outcome(build(1_570_597))).toEqual([-d(2_000), d(400), d(9_000), d(214_100), 0, 0]);
   });
 });

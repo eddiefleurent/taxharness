@@ -39,7 +39,7 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
   const residency = apportioned?.residency ?? "full_year";
   const form = state.formName ?? `${state.code} individual income tax return`;
   const label = `${state.name} income tax`;
-  const statutes = stateTaxStatutes(state.code);
+  const statutes = stateTaxStatutes(state.code, input.taxYear);
   const inputs = [fact(`state.${state.code}.taxable_income`, "State taxable income", state.taxableIncomeCents, statutes?.statute)];
   if (entry?.stateSourceIncomeCents !== undefined && residency !== "full_year") {
     inputs.push(fact(`state.${state.code}.source_income`, "Entered state-source income", entry.stateSourceIncomeCents));
