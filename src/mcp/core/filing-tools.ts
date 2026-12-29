@@ -98,12 +98,13 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_filing_plan",
     title: "Filing plan",
-    description: "Readiness/options/channels/sections/totals/paper",
+    description: "Readiness/options/sections/totals/paper",
     inputSchema: {
       type: "object",
       properties: {
         input: COMPACT_TAX_INPUT_PROPERTY,
         irsFreeFileAgiLimitCents: { type: "integer", minimum: 0, description: "Default 5100000" },
+        compact: { type: "boolean" },
         intent: INTENT_SCHEMA_PROPERTY,
       },
       required: ["input"],
@@ -143,7 +144,7 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_reconcile_external",
     title: "Reconcile provider totals",
-    description: "Totals (toleranceCents default 100, 0 for exact)",
+    description: "Totals (tolerance default 100)",
     inputSchema: {
       type: "object",
       properties: {
@@ -204,13 +205,38 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
       },
       pendingReviews,
     );
-    return toolResult({
+    const payload = {
       ...plan,
       ...reasons,
       readyToFile: plan.readyToFile && pendingReviews.length === 0,
       readinessStatus: filingReadiness,
       warnings: withConfirmable(sanitizeDiagnostics(result.warnings, sanitize)),
-    });
+    };
+    if (isRecord(rawArgs) && rawArgs.compact === true) {
+      return toolResult({
+        taxYear: payload.taxYear,
+        filingStatus: payload.filingStatus,
+        readyToFile: payload.readyToFile,
+        readinessStatus: payload.readinessStatus,
+        blockingReasons: payload.blockingReasons,
+        manualSteps: payload.manualSteps,
+        warnings: payload.warnings,
+        options: payload.options.map(({ id, name, eligible, recommended, estimatedCostUsd }) => ({
+          id,
+          name,
+          eligible,
+          recommended,
+          estimatedCostUsd,
+        })),
+        officialChannels: payload.officialChannels.map(({ id, name, status }) => ({ id, name, status })),
+        statePortals: payload.statePortals,
+        sections: payload.sections.map(({ id, title, present }) => ({ id, title, present })),
+        expectedTotals: payload.expectedTotals,
+        paperPacket: { supported: payload.paperPacket.supported, requiredAttachments: payload.paperPacket.requiredAttachments },
+        compact: true,
+      });
+    }
+    return toolResult(payload);
   }
 
   const parsedExternal = isRecord(rawArgs) ? ExternalReturnTotalsSchema.safeParse(rawArgs.external) : null;

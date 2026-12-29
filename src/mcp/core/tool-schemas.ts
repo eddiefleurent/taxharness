@@ -43,6 +43,13 @@ export const COMPACT_TAX_INPUT_OBJECT_SCHEMA = {
   additionalProperties: false,
 };
 
+export const RECEIPTS_INPUT_SCHEMA = {
+  type: "object",
+  properties: { input: COMPACT_TAX_INPUT_PROPERTY, intent: INTENT_SCHEMA_PROPERTY, lines: { type: "array", description: "Line ids" } },
+  required: ["input"],
+  additionalProperties: false,
+};
+
 const READINESS_OUTPUT_PROPERTIES = {
   filingReadiness: { type: "string", enum: ["ready", "draft"] },
   blockingReasons: ARRAY_SCHEMA,
