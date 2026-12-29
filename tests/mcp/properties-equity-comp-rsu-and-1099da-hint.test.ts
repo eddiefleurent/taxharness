@@ -241,6 +241,17 @@ describe("equity comp ordinary income provenance labels in explain_line", () => 
         forbidden: "ESPP",
       },
       { description: "ACME ESPP Lot", facts: [], expected: "ESPP ordinary income added to basis (Form 8949 code B)" },
+      { description: "ACME Section 423 Lot", facts: [], expected: "ESPP ordinary income added to basis (Form 8949 code B)" },
+      { description: "ACME Sec. 423 Lot", facts: [], expected: "ESPP ordinary income added to basis (Form 8949 code B)" },
+      { description: "ACME Sec 423 Lot", facts: [], expected: "ESPP ordinary income added to basis (Form 8949 code B)" },
+      { description: "ACME §423 Lot", facts: [], expected: "ESPP ordinary income added to basis (Form 8949 code B)" },
+      { description: "ACME § 423 Lot", facts: [], expected: "ESPP ordinary income added to basis (Form 8949 code B)" },
+      {
+        description: "ACME Common Lot 423",
+        facts: [],
+        expected: "Equity comp ordinary income added to basis (Form 8949 code B)",
+        forbidden: "ESPP ordinary income",
+      },
       {
         description: "ACME RSU and ESPP Combined",
         facts: [],

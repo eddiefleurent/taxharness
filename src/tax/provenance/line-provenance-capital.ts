@@ -14,7 +14,7 @@ import { type Ctx, finish, formTrace, includedDivEntries } from "./line-provenan
 import type { LineProvenance } from "./line-provenance-types.js";
 
 const RSU_PLAN_RE = /\b(rsu|rsus|restricted\s*stock)\b/i;
-const ESPP_PLAN_RE = /\b(espp|423)\b/i;
+const ESPP_PLAN_RE = /\bespp\b|(?:\bsec(?:tion|\.)?|§)\s*423\b/i;
 
 export function equityPlansByLotId(input: Pick<TaxReturnInput, "equityCompFacts">): Map<string, Set<EquityCompPlan>> {
   const map = new Map<string, Set<EquityCompPlan>>();
