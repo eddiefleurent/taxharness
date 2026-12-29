@@ -36,6 +36,7 @@ export const ZERO_DRIFT_2026_FEDERAL_KEYS = [
 ] as const;
 
 export const DEDICATED_2026_FEDERAL_KEYS = [
+  "f4868",
   "f1040",
   "f1040s1",
   "f1040s1a",

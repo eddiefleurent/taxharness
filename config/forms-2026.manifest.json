@@ -2,7 +2,11 @@
   "taxYear": 2026,
   "states": {
     "NJ": { "fullYear": "NJ-1040", "partYear": "NJ-1040 (Part-Year)", "nonresident": "NJ-1040NR" },
-    "VA": { "fullYear": "760", "partYear": "760PY", "nonresident": "763" }
+    "VA": { "fullYear": "760", "partYear": "760PY", "nonresident": "763" },
+    "AZ": { "fullYear": "Form 140", "partYear": "Form 140PY", "nonresident": "Form 140NR" },
+    "WI": { "fullYear": "Form 1", "partYear": "Form 1NPR", "nonresident": "Form 1NPR" },
+    "MN": { "fullYear": "Form M1", "partYear": "Form M1 + Schedule M1NR", "nonresident": "Form M1 + Schedule M1NR" },
+    "KS": { "fullYear": "K-40", "partYear": "K-40 + Schedule S Part B", "nonresident": "K-40 + Schedule S Part B" }
   },
   "federal": {
     "core": {
@@ -61,7 +65,8 @@
     },
     "paymentVoucher": {
       "f1040v": true,
-      "f1040es": true
+      "f1040es": true,
+      "f4868": true
     },
     "amendment": {
       "f1040x": true
@@ -73,19 +78,38 @@
       "nj_1040nr": "NJ",
       "va_760": "VA",
       "va_760py": "VA",
-      "va_763": "VA"
+      "va_763": "VA",
+      "az_140": "AZ",
+      "wi_form1": "WI",
+      "mn_m1": "MN",
+      "ks_k40": "KS",
+      "az_140py": "AZ",
+      "az_140nr": "AZ",
+      "wi_form1npr": "WI",
+      "mn_m1nr": "MN"
     },
     "creditSchedules": {},
-    "amendment": {},
+    "amendment": {
+      "az_140x": "AZ",
+      "wi_schedule_ar": "WI"
+    },
     "packetSources": {
       "fullYear": [
-        "va_760"
+        "va_760",
+        "az_140",
+        "wi_form1",
+        "mn_m1",
+        "ks_k40"
       ],
       "residency": [
         "nj_1040",
         "nj_1040nr",
         "va_760py",
-        "va_763"
+        "va_763",
+        "az_140py",
+        "az_140nr",
+        "wi_form1npr",
+        "mn_m1nr"
       ]
     }
   },
@@ -495,6 +519,83 @@
       "category": "state_official",
       "url": "https://www.tax.virginia.gov/sites/default/files/taxforms/individual-income-tax/2026/763-2026.pdf",
       "sha256": "cc0b38985d0e673c5087e50aefd425fbff8784185d7c180c86bd25ee410da87b"
+    },
+    "f4868": {
+      "file": "f4868.pdf",
+      "jurisdiction": "US",
+      "category": "payment_voucher",
+      "fetchMode": "tax_year",
+      "sha256": "e04fba59dd856bb8d430567053836f5c1d290749f7bc68d3e9e8848d660568b5"
+    },
+    "az_140": {
+      "file": "states/az_140.pdf",
+      "jurisdiction": "AZ",
+      "category": "state_official",
+      "url": "https://azdor.gov/sites/default/files/document/FORMS_INDIVIDUAL_2026_140_f.pdf",
+      "sha256": "a3b2f4d65000028cefca4d29a86c169dd5d2e7e874dda1e47c6e0ab1963c02fe"
+    },
+    "wi_form1": {
+      "file": "states/wi_form1.pdf",
+      "jurisdiction": "WI",
+      "category": "state_official",
+      "url": "https://revenue.wi.gov/TaxForms2026/2026-Form1f.pdf",
+      "sha256": "cabcaccaa5351e7fc8da17240a05ae635046d13eab5128359c9027bd0cb2ec7b"
+    },
+    "mn_m1": {
+      "file": "states/mn_m1.pdf",
+      "jurisdiction": "MN",
+      "category": "state_official",
+      "url": "https://revenue.state.mn.us/sites/default/files/2026-12/m1-26.pdf",
+      "sha256": "27b39fd49543f9521f09b70412f020fb78f06a6734ae7773c4eb99445d903f77"
+    },
+    "ks_k40": {
+      "file": "states/ks_k40.pdf",
+      "jurisdiction": "KS",
+      "category": "state_official",
+      "url": "https://ksrevenue.gov/pdf/k-4026.pdf",
+      "sha256": "7779a71c7112df3c887463b8b3f314f8e5b0a1761a3cb5768caa5c1e0fd163be"
+    },
+    "az_140py": {
+      "file": "states/az_140py.pdf",
+      "jurisdiction": "AZ",
+      "category": "state_official",
+      "url": "https://azdor.gov/sites/default/files/document/FORMS_INDIVIDUAL_2026_140PY_f.pdf",
+      "sha256": "8035b694ba92cadad5b1ee025c02ccb48ffb7bff1ea3b9e41906e70a7446156e"
+    },
+    "az_140nr": {
+      "file": "states/az_140nr.pdf",
+      "jurisdiction": "AZ",
+      "category": "state_official",
+      "url": "https://azdor.gov/sites/default/files/document/FORMS_INDIVIDUAL_2026_140NR_f.pdf",
+      "sha256": "208837fb8b4c15d34cc27d77bbe0f384d6da42928e64f52bfe9fa18f28dd88e7"
+    },
+    "wi_form1npr": {
+      "file": "states/wi_form1npr.pdf",
+      "jurisdiction": "WI",
+      "category": "state_official",
+      "url": "https://revenue.wi.gov/TaxForms2026/2026-Form1NPRf.pdf",
+      "sha256": "f2b1e1864c378ae1adbdfe0ef0c199ade3654f1be85e9edc57c664b8d587ab40"
+    },
+    "mn_m1nr": {
+      "file": "states/mn_m1nr.pdf",
+      "jurisdiction": "MN",
+      "category": "state_official",
+      "url": "https://revenue.state.mn.us/sites/default/files/2026-12/m1nr-26.pdf",
+      "sha256": "e82e70584103e13e73de4c67a2b553bca700387e663d9e648ad6c05fb387c2a3"
+    },
+    "az_140x": {
+      "file": "states/az_140x.pdf",
+      "jurisdiction": "AZ",
+      "category": "state_amendment",
+      "url": "https://azdor.gov/sites/default/files/document/FORMS_INDIVIDUAL_2026_140X_f.pdf",
+      "sha256": "343fb1c056b4a8727bb897ac77ecb8faac3243ad3e2424db408824e02fc80489"
+    },
+    "wi_schedule_ar": {
+      "file": "states/wi_schedule_ar.pdf",
+      "jurisdiction": "WI",
+      "category": "state_amendment",
+      "url": "https://revenue.wi.gov/TaxForms2026/2026-ScheduleARf.pdf",
+      "sha256": "62dedb0214e6596321eb3877d4be8fbe3fa5b642a7a37dce9d034eedac4919d3"
     }
   }
 }

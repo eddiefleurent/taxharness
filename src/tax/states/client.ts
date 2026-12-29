@@ -16,6 +16,7 @@ export {
   computeFlatTaxCents,
   federalBasicStandardDeductionCents,
   federalSaltCapCents,
+  positiveNetLongTermGainCents,
   reconcileStateCommunityWithholding,
   stateItemizedDeductionCents,
 } from "./brackets.js";

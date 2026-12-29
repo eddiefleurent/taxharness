@@ -39,6 +39,7 @@ import {
   sanitizeIssues,
 } from "./sanitize.js";
 import { auditPacket, SECOND_OPINION_TOOL } from "./second-opinion-tool.js";
+import { discoverEligibleTaxBreaks } from "./tax-break-discovery.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
 export const EXPLAIN_LINE_TOOL: McpToolDefinition = {
@@ -337,6 +338,7 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
     })),
     itemizedGap: analysis.itemizedGap,
     opportunities: analysis.opportunities.map(({ targetAnchor: _anchor, ...opportunity }) => opportunity),
+    eligibleTaxBreaks: discoverEligibleTaxBreaks(data, result),
     inferred: analysis.inferred,
   });
 }

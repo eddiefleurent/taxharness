@@ -15,7 +15,7 @@ const ARRAY_SCHEMA = { type: "array" };
 const TAX_INPUT_PROPERTIES = {
   taxYear: { type: "integer" },
   filingStatus: { type: "string" },
-  state: { type: "string", description: "Use partYearStates instead" },
+  state: { type: "string", description: "Use partYearStates" },
   partYearStates: { type: "array", description: "Replaces state" },
   roundingMode: { type: "string", enum: ["cents", "wholeDollar"] },
   w2s: ARRAY_SCHEMA,
@@ -39,6 +39,13 @@ export const TAX_INPUT_OBJECT_SCHEMA = {
 export const COMPACT_TAX_INPUT_OBJECT_SCHEMA = {
   type: "object",
   properties: { input: COMPACT_TAX_INPUT_PROPERTY, intent: INTENT_SCHEMA_PROPERTY },
+  required: ["input"],
+  additionalProperties: false,
+};
+
+export const RECEIPTS_INPUT_SCHEMA = {
+  type: "object",
+  properties: { input: COMPACT_TAX_INPUT_PROPERTY, intent: INTENT_SCHEMA_PROPERTY, lines: { type: "array", items: { type: "string" } } },
   required: ["input"],
   additionalProperties: false,
 };

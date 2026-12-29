@@ -30,7 +30,7 @@ const OPERATION_SCHEMA = {
 export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_workspace_open",
-    description: "Open workspace from input or inputPath",
+    description: "Open workspace: input|inputPath",
     inputSchema: {
       type: "object",
       properties: {
@@ -41,7 +41,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         inputPath: { type: "string" },
         taxYear: { type: "integer", enum: [...TAX_YEARS] },
         filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
-        state: { type: "string", description: "Use partYearStates instead" },
+        state: { type: "string", description: "Use partYearStates" },
         roundingMode: { type: "string", enum: [...RoundingModeSchema.options] },
         partYearStates: {
           type: "array",
@@ -76,7 +76,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_undo",
-    description: "Undo workspace edits (expectedRevision guards)",
+    description: "Undo edits (expectedRevision guard)",
     inputSchema: {
       type: "object",
       properties: {
@@ -92,7 +92,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_redo",
-    description: "Redo workspace edits (expectedRevision guards)",
+    description: "Redo edits (expectedRevision guard)",
     inputSchema: {
       type: "object",
       properties: {
@@ -108,7 +108,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_status",
-    description: "Workspace status, readiness and totals",
+    description: "Workspace status, readiness, totals",
     inputSchema: {
       type: "object",
       properties: {
@@ -209,7 +209,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_roll_forward",
-    description: "Roll return into next tax year",
+    description: "Roll return to next year",
     inputSchema: {
       type: "object",
       properties: { workspace: WORKSPACE_PROPERTY, rollForwardFrom: { type: "string" }, intent: INTENT_SCHEMA_PROPERTY },
@@ -218,7 +218,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
     },
     annotations: MUTATING,
   },
-  { name: "taxharness_amend_return", description: "Amend return with Form 1040-X", inputSchema: amendmentSchema, annotations: MUTATING },
+  { name: "taxharness_amend_return", description: "Amend via Form 1040-X", inputSchema: amendmentSchema, annotations: MUTATING },
   ...HUB_TOOLS,
 ];
 

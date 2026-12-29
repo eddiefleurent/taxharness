@@ -94,7 +94,7 @@ export async function runMainsJudge(root: string, script: string, baseRef: strin
     return null;
   }
   console.log(`judge: this change edits ${changed.length} judge file(s), so main's version judges it (${changed.join(", ")})`);
-  const code = await withTree(root, "HEAD", { ref: base, files: mainFiles }, (dir) => runIn(root, dir, script, args));
+  const code = await withTree(root, "HEAD", { ref: base, files: mainFiles }, (dir) => runIn(root, dir, script, stripOracleDirArgs(args), true));
   if (code === 0) return 0;
   console.log("judge: main's version rejects this change. Checking that it still accepts main itself.");
   if ((await withTree(root, base, null, (dir) => runIn(dir, dir, script, withoutBase(stripOracleDirArgs(args)), true))) === 0) {

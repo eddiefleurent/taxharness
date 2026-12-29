@@ -126,13 +126,14 @@ function oracleGreatLakesSouthwest(params: {
   interestCents: number;
   dividendsCents: number;
   capGainCents: number;
+  combinedCapGainCents?: number;
   outOfStateWagesCents?: number;
   explicitRatio?: number;
   sourceCents?: number;
 }): { scale: bigint; ratioNum: bigint; taxable: number; totalTax: number } {
   const {
     state, taxYear, filingStatus, isJointSpouse = filingStatus === "mfj", mode, residency, federalAgi, treasuryCents, interestCents, dividendsCents, capGainCents,
-    outOfStateWagesCents = 0, explicitRatio, sourceCents,
+    combinedCapGainCents = capGainCents, outOfStateWagesCents = 0, explicitRatio, sourceCents,
   } = params;
   const lineTsy = bigLine(treasuryCents, mode);
   const lineInt = bigLine(interestCents, mode);
@@ -206,7 +207,8 @@ function oracleGreatLakesSouthwest(params: {
       ? Math.max(0, bigLine(sourceCents, mode))
       : bigRational(worldAfterTsy, r, scale, mode);
     const azDed = residency === "part_year" ? stdDed : bigRational(stdDed, r, scale, mode);
-    const ltcgSub = bigRational(Math.max(0, lineGain), 25n, 100n, mode);
+    const ltcgBase = Math.max(0, Math.min(lineGain, bigLine(combinedCapGainCents, mode)));
+    const ltcgSub = bigRational(ltcgBase, 25n, 100n, mode);
     const azLtcgSub = bigRational(ltcgSub, r, scale, mode);
     const azTaxable = Math.max(0, azSource - azDed - azLtcgSub);
     const edge = filingStatus === "mfj" || filingStatus === "hoh" ? 5_730_500 : 2_865_300;

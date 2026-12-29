@@ -11,7 +11,7 @@ export const UI_BRIDGE_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_ui_bridge_start",
     title: "Start UI bridge",
-    description: "Start local UI bridge; returns token/uiUrl",
+    description: "Start local UI bridge: token/uiUrl",
     inputSchema: {
       type: "object",
       properties: { workspace: WORKSPACE_PROPERTY, port: { type: "integer", minimum: 0, maximum: 65535 }, uiOrigin: { type: "string" } },

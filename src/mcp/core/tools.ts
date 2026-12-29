@@ -29,8 +29,8 @@ import {
 import { dispatchTemplateCall, TEMPLATE_TOOL } from "./template-tool.js";
 import {
   CALCULATION_OUTPUT_SCHEMA,
-  COMPACT_TAX_INPUT_OBJECT_SCHEMA,
   READ_ONLY_ANNOTATIONS,
+  RECEIPTS_INPUT_SCHEMA,
   TAX_INPUT_OBJECT_SCHEMA,
   VALIDATE_OUTPUT_SCHEMA,
 } from "./tool-schemas.js";
@@ -46,7 +46,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_validate",
     title: "Validate input",
-    description: "Validate return fields and readiness",
+    description: "Validate fields, readiness",
     inputSchema: TAX_INPUT_OBJECT_SCHEMA,
     outputSchema: VALIDATE_OUTPUT_SCHEMA,
     annotations: READ_ONLY_ANNOTATIONS,
@@ -62,8 +62,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_receipts",
     title: "Calculation receipts",
-    description: "Receipts with citations and steps",
-    inputSchema: COMPACT_TAX_INPUT_OBJECT_SCHEMA,
+    description: "Receipts: citations, steps",
+    inputSchema: RECEIPTS_INPUT_SCHEMA,
     outputSchema: {
       type: "object",
       properties: { schemaVersion: { type: "string" }, taxYear: { type: "integer" }, receipts: { type: "array" } },
@@ -145,7 +145,24 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
   const parsed = parseTaxInput(rawInput, limits);
   if (!parsed.ok) return toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, labelsFrom(rawInput)) }, true);
   const result = calculateReturn(parsed.data);
-  if (name === "taxharness_receipts") return toolResult(buildCalculationReceipts(parsed.data, result));
+  if (name === "taxharness_receipts") {
+    const bundle = buildCalculationReceipts(parsed.data, result);
+    const linesArg = isRecord(rawArgs) ? rawArgs.lines : undefined;
+    if (linesArg === undefined) return toolResult(bundle);
+    if (!Array.isArray(linesArg) || !linesArg.every((entry) => typeof entry === "string")) {
+      return toolResult({ error: "Invalid params: lines must be an array of line or receipt identifiers." }, true);
+    }
+    const wanted = new Set(linesArg.map((entry) => entry.trim().toLowerCase()));
+    const receipts = bundle.receipts.filter(({ line, id }) => {
+      const label = line.toLowerCase();
+      const key = id.toLowerCase();
+      if (wanted.has(label) || wanted.has(key)) return true;
+      if (!label.includes("/")) return false;
+      const prefix = key.slice(0, key.lastIndexOf(".") + 1);
+      return label.split("/").some((part) => wanted.has(part.trim()) || wanted.has(prefix + part.trim()));
+    });
+    return toolResult({ ...bundle, receipts });
+  }
   const f = result.federal;
   const states = (result.stateReturns ?? (result.state.status !== "federal_only" ? [result.state] : [])).map(summarizeState);
   const callerLabelSet = new Set<string>();
