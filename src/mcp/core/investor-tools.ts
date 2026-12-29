@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { maskAccountId } from "../../redaction/index.js";
+import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import {
   type EquityCompReturnReconciliation,
@@ -114,12 +115,17 @@ export function buildEquityCompPayload(
 ) {
   const sanitize = createDiagnosticSanitizer(labels);
   const warnings = sanitizeDiagnostics(equityCompWarnings(input, result.excludesSpouse), sanitize);
+  const lots = result.reconciliation.lots.map((entry) =>
+    entry.status === "skipped" && entry.reason === "missing_quantity"
+      ? { ...entry, message: `Lot ${entry.lotId} is missing quantity; set capitalLots[].quantity to match equityCompFacts[].quantity` }
+      : entry,
+  );
   return {
     applied,
     excludesSpouse: result.excludesSpouse,
     adjustmentConvention:
       "Use apply: true in workspace mode to update lots safely. For manual patches, set capitalLots[].esppOrdinaryIncomeCents = -neededAdjustmentCents when negative (basis increase) or capitalLots[].basisReductionCents = neededAdjustmentCents when positive (basis reduction); do not overwrite adjustmentCents on 'W' wash-sale lots.",
-    lots: result.reconciliation.lots,
+    lots,
     fixes: result.reconciliation.fixes,
     totalOrdinaryIncomeCents: result.reconciliation.totalOrdinaryIncomeCents,
     totalAdjustmentChangeCents: result.reconciliation.totalAdjustmentChangeCents,
@@ -201,6 +207,16 @@ function buildWashSalesPayload(input: TaxReturnInput, labels: readonly string[])
         held: chain.rollover.held.map((entry) => ({ ...entry, entry: { ...entry.entry, securityKey: sanitize(entry.entry.securityKey) } })),
       }
     : undefined;
+  const includedLots = spouseOut ? input.capitalLots.filter((lot) => lot.owner !== "spouse") : input.capitalLots;
+  const brokerWashLots = includedLots.filter((lot) => lot.washSaleDisallowedCents > 0);
+  const brokerReportedWashSales =
+    brokerWashLots.length > 0
+      ? {
+          lotCount: brokerWashLots.length,
+          totalDisallowedCents: sumSafeCents(brokerWashLots.map((lot) => lot.washSaleDisallowedCents)),
+          note: "Broker-reported wash-sale disallowances (washSaleDisallowedCents) are already reflected in Schedule D / Form 8949, even when cross-lot replacement chains is empty.",
+        }
+      : undefined;
   return {
     excludesSpouse: spouseOut,
     appliedDisallowedCents: chain.appliedDisallowedCents,
@@ -209,6 +225,7 @@ function buildWashSalesPayload(input: TaxReturnInput, labels: readonly string[])
     linkCount: chain.links.length,
     chains,
     deferred,
+    ...(brokerReportedWashSales ? { brokerReportedWashSales } : {}),
     ...(rollover ? { rollover } : {}),
   };
 }

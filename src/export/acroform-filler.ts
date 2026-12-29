@@ -4,6 +4,7 @@ import type { TaxCalculationResult } from "../tax/engine.js";
 import { type FamilyFilingItem, SCHEDULE_8812_TEMPLATE_MISSING } from "../tax/index.js";
 import type { OfficialStateTemplateKey } from "./acroform-manifest.js";
 import { acroFormYearPipeline } from "./acroform-year-registry.js";
+import { capitalFormsNeeded } from "./federal/capital-form-amounts.js";
 import { FEDERAL_ATTACHMENT_ORDER } from "./federal/irs-attachment-order.js";
 import {
   countForm8949Sheets,
@@ -243,10 +244,11 @@ export async function assembleOfficialIrsDocument(
   };
   const readbackCore: OfficialPdfReconcileInput = {};
   const supportingReadbacks: NonNullable<OfficialPdfReconcileInput["supportingForms"]> = {};
+  const capital = capitalFormsNeeded(input, result);
   const coreAttached: CoreAttachedFormKey[] = [
     ...(templates.f1040 && templates.f1040sb ? (["f1040sb"] as const) : []),
-    ...(templates.f1040 && templates.f1040sd ? (["f1040sd"] as const) : []),
-    ...(templates.f1040 && templates.f8949 ? (["f8949"] as const) : []),
+    ...(templates.f1040 && templates.f1040sd && capital.scheduleD ? (["f1040sd"] as const) : []),
+    ...(templates.f1040 && templates.f8949 && capital.form8949 ? (["f8949"] as const) : []),
     ...(templates.f1040 && templates.f1040s8 && result.federal.dependentCredits.schedule8812 ? (["f1040s8"] as const) : []),
   ];
   const manualSteps = withCoreIdentityForms(plan.manualSteps, coreAttached, options.identityPrefilled === true);
@@ -267,10 +269,12 @@ export async function assembleOfficialIrsDocument(
         readbackCore.scheduleB = await attachForm(packet, "f1040sb", "Schedule B", templates.f1040sb, mapScheduleBFields(input, result));
       else noteMissing("f1040sb", "Schedule B template not provided; skipped.");
     } else if (key === "f1040sd") {
+      if (!capital.scheduleD) continue;
       if (templates.f1040sd)
         readbackCore.scheduleD = await attachForm(packet, "f1040sd", "Schedule D", templates.f1040sd, mapScheduleDFields(input, result));
       else noteMissing("f1040sd", "Schedule D template not provided; skipped.");
     } else if (key === "f8949") {
+      if (!capital.form8949) continue;
       if (templates.f8949) await attachForm8949(packet, input, result, templates.f8949);
       else noteMissing("f8949", "Form 8949 template not provided; skipped.");
     } else if (key === "f1040s8") {
