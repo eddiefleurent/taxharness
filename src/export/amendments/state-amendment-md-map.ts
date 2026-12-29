@@ -4,7 +4,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { AmendmentReport, StateAmendmentReport } from "../../tax/index.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { md502SubtractionLines } from "../states/co-az-md-in-field-maps.js";
+import { md502SubtractionLines } from "../states/md-502-field-map.js";
 import { mdUsesItemized, type ResolvedFilingStatus, resolveCheckboxStatus } from "../states/state-checkbox-maps.js";
 import { md502TaxSummary, stateLineCents, wholeDollarDigits } from "../states/state-field-map-kit.js";
 
