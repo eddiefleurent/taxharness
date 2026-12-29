@@ -87,6 +87,7 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
       ]);
       const totalTaxCents = Math.max(0, sumSafeCents([taxAfterMarriageCents, -refundableTotalCents]));
       const refundableCreditsCents = Math.max(0, sumSafeCents([refundableTotalCents, -taxAfterMarriageCents]));
+      const absorbedRefundableCreditsCents = Math.min(taxAfterMarriageCents, refundableTotalCents);
       const lines: StateReturnLine[] = stateLines([
         ...mn.additionLines,
         ["M1 4", "Full-year Minnesota deduction (Form M1 line 4)", mn.formM1.deductionCents],
@@ -123,6 +124,7 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
         taxableIncomeCents: prorateTax(mn.taxableIncomeCents),
         totalTaxCents,
         ostcEligibleTaxCents: taxAfterMarriageCents,
+        ...(absorbedRefundableCreditsCents > 0 ? { absorbedRefundableCreditsCents } : {}),
         ...(refundableCreditsCents > 0 ? { refundableCreditsCents } : {}),
         paymentLines: { withholding: "18", estimated: "19", refund: "24", owed: "23" },
         lines,
