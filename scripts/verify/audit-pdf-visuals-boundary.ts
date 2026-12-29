@@ -42,10 +42,7 @@ export function classifyLogicalKeyBoundarySample(logicalKey: string): string {
   return BOUNDARY_DOLLAR_SAMPLE;
 }
 
-export function boundarySampleForWidget(widget: BoundaryWidgetLike, measure: BoundaryTextMeasure, size: number): string {
-  if (widget.maxLength === 1) return BOUNDARY_DIGIT_SAMPLE;
-  const keys = widget.logicalKeys;
-  if (!keys || keys.length === 0) return BOUNDARY_DOLLAR_SAMPLE;
+function widestKeySample(keys: readonly string[], measure: BoundaryTextMeasure, size: number): string {
   let widest = classifyLogicalKeyBoundarySample(keys[0] ?? "");
   let widestWidth = measure(widest, size);
   for (let i = 1; i < keys.length; i++) {
@@ -57,4 +54,12 @@ export function boundarySampleForWidget(widget: BoundaryWidgetLike, measure: Bou
     }
   }
   return widest;
+}
+
+export function boundarySampleForWidget(widget: BoundaryWidgetLike, measure: BoundaryTextMeasure, size: number): string {
+  const { maxLength, logicalKeys } = widget;
+  if (maxLength === 1) return BOUNDARY_DIGIT_SAMPLE;
+  const sample = logicalKeys && logicalKeys.length > 0 ? widestKeySample(logicalKeys, measure, size) : BOUNDARY_DOLLAR_SAMPLE;
+  if (!maxLength || sample.length <= maxLength) return sample;
+  return sample.replaceAll(",", "").slice(0, maxLength);
 }

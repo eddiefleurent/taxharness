@@ -6,7 +6,6 @@ import type { FormFieldValues } from "../field-format.js";
 import { ca540LinePairs } from "./ca540-line-map.js";
 import { CA_540NR_FIELDS, ca540NrExemptionRatio, ca540NrLinePairs } from "./ca540nr-line-map.js";
 import { NJ_1040_DIGIT_BOXES } from "./nj-1040-digit-boxes.js";
-import { va760Checkboxes } from "./state-checkbox-maps.js";
 import {
   apportionmentRatioOf,
   ca540ExportAmounts,
@@ -18,10 +17,8 @@ import {
   otherStateCreditCentsOf,
   ptetCreditAppliedCentsOf,
   ptetCreditCarryforwardCentsOf,
-  ptetCreditRefundableCentsOf,
   ptetCreditTotalCentsOf,
   splitRatio4,
-  stateAdditionsCentsOf,
   stateLineCents,
   statePaymentsTotal,
   wholeDollarDigits,
@@ -39,6 +36,7 @@ export {
   NY_IT203_FIELDS,
   NY_IT203_LOCAL_FIELDS,
 } from "./ny-field-maps.js";
+export { mapVa760Fields, VA_760_FIELDS } from "./va-760-field-map.js";
 
 function setNjDigitBoxes(text: Record<string, string>, boxes: readonly string[], cents: number, mode: RoundingMode): void {
   const effective = Math.max(0, mode === "wholeDollar" ? roundToWholeDollarsCents(cents) : cents);
@@ -73,29 +71,6 @@ export const CA_540_FIELDS = {
   taxDue: "540_form_4005",
   amountOwed: "540_form_5002",
   refund: "540_form_5007",
-} as const;
-
-export const VA_760_FIELDS = {
-  federalAgi: "1. Federal Adjusted Gross Income",
-  additions: "2. Additions",
-  line3Subtotal: "3. Add Lines 1 and 2",
-  stateRefund: "6. State Income tax refund or overpayment",
-  vaAgi: "9. Virginia Adjusted Gross Income",
-  taxableIncome: "15. Virginia Taxable income",
-  netTax: "18. Net Amount of Tax",
-  withholding: "19a Your Virginia Witholding",
-  estimatedPayments: "20. Estimated Payments Made",
-  priorYearApplied: "21. 2022 Overpayment applied to 2023",
-  extensionPayments: "22. Extension Payments",
-  creditLowIncome: "23. Tax Credit for Low Income or Earned Income",
-  creditOtherState: "24. Credit for Taxes paid to another State",
-  creditSchCr: "25. Credits from SCH CR",
-  totalPayments: "26. Add Lines 19a Through 25",
-  taxOwed: "27. Tax you owe",
-  overpayment: "28. Overpayment",
-  useTax: "33. Consumer's Use Tax",
-  amountOwed: "35. Amount You Owe",
-  refund: "36. Your Refund",
 } as const;
 
 export const MA_FORM1_FIELDS = {
@@ -277,60 +252,6 @@ export function mapNj1040Fields(
     }
   }
   return { text, checkboxes: {}, radios: nj1040Radios(input), warnings };
-}
-
-export function mapVa760Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
-  const F = VA_760_FIELDS;
-  const additions = Math.max(stateLineCents(s, "2") ?? 0, stateAdditionsCentsOf(s));
-  const ptetTotal = ptetCreditTotalCentsOf(s);
-  const netTax = stateLineCents(s, "18") ?? sumSafeCents([s.totalTaxCents, ptetCreditAppliedCentsOf(s)]);
-  const stateRefund = stateLineCents(s, "6") ?? 0;
-  const priorYear = stateLineCents(s, "21") ?? 0;
-  const extension = stateLineCents(s, "22") ?? 0;
-  const credit23 = stateLineCents(s, "23") ?? Math.max(0, sumSafeCents([s.refundableCreditsCents ?? 0, -ptetCreditRefundableCentsOf(s)]));
-  const line24 = stateLineCents(s, "24") ?? 0;
-  const ostc = Math.max(otherStateCreditCentsOf(s), line24);
-  const line26 = stateLineCents(s, "26");
-  const basePay =
-    line26 ?? sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0, s.estimatedPaymentsCents, priorYear, extension, credit23]);
-  const totalPay = sumSafeCents([basePay, ostc, -(line24 > 0 && line26 !== undefined ? Math.min(line24, ostc) : 0), ptetTotal]);
-  const preUseBalance = sumSafeCents([totalPay, -netTax]);
-  const mapped = mapStandard(
-    s,
-    r,
-    {
-      agi: F.federalAgi,
-      taxable: F.taxableIncome,
-      tax: F.netTax,
-      withholding: F.withholding,
-      estimated: F.estimatedPayments,
-      totalPayments: F.totalPayments,
-    },
-    [
-      ...(additions > 0
-        ? ([
-            [F.additions, wholeDollarDigits(additions)],
-            [F.line3Subtotal, wholeDollarDigits(sumSafeCents([r.federal.agiCents, additions]))],
-          ] as const)
-        : []),
-      ...(stateRefund > 0 ? [[F.stateRefund, wholeDollarDigits(stateRefund)] as const] : []),
-      [F.vaAgi, wholeDollarDigits(stateLineCents(s, "9") ?? stateLineCents(s, "10") ?? r.federal.agiCents)],
-      [F.taxableIncome, wholeDollarDigits(stateLineCents(s, "15") ?? s.taxableIncomeCents)],
-      [F.netTax, wholeDollarDigits(netTax)],
-      [F.priorYearApplied, wholeDollarDigits(priorYear)],
-      [F.extensionPayments, wholeDollarDigits(extension)],
-      ...(credit23 > 0 ? [[F.creditLowIncome, wholeDollarDigits(credit23)] as const] : []),
-      ...(ostc > 0 ? [[F.creditOtherState, wholeDollarDigits(ostc)] as const] : []),
-      ...(ptetTotal > 0 ? [[F.creditSchCr, wholeDollarDigits(ptetTotal)] as const] : []),
-      [F.totalPayments, wholeDollarDigits(totalPay)],
-      [F.taxOwed, wholeDollarDigits(Math.max(0, -preUseBalance))],
-      [F.overpayment, wholeDollarDigits(Math.max(0, preUseBalance))],
-      [F.useTax, wholeDollarDigits(stateLineCents(s, "33") ?? 0)],
-      [F.amountOwed, wholeDollarDigits(s.amountOwedCents)],
-      [F.refund, wholeDollarDigits(s.refundCents)],
-    ],
-  );
-  return { ...mapped, checkboxes: va760Checkboxes(input) };
 }
 
 export function mapMaForm1Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {

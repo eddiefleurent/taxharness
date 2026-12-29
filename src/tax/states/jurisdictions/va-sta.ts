@@ -3,7 +3,9 @@ import { type Rational, sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
 import type { StateModule } from "../types.js";
 
-export function vaSpouseTaxAdjustmentCents(
+const NO_STA = { staCents: 0, spouseVagiCents: 0 };
+
+export function vaSpouseTaxAdjustment(
   input: TaxReturnInput,
   federal: Parameters<StateModule<"VA">["calculate"]>[1],
   isJoint: boolean,
@@ -15,8 +17,8 @@ export function vaSpouseTaxAdjustmentCents(
   ageDeductionCents: number,
   includeAgeBlindExemptions: boolean,
   apportionment?: { incomeRatio: Rational; exemptionRatio: Rational },
-): number {
-  if (!isJoint || taxableIncomeCents <= d(3_000) || jointTaxCents <= 0 || vagiCents <= 0) return 0;
+): { staCents: number; spouseVagiCents: number } {
+  if (!isJoint || taxableIncomeCents <= d(3_000) || jointTaxCents <= 0 || vagiCents <= 0) return NO_STA;
   const scaleIncome = (amount: number) =>
     apportionment ? math.applyRationalRate(amount, apportionment.incomeRatio.num, apportionment.incomeRatio.den) : amount;
   const scaleExemption = (amount: number) =>
@@ -77,11 +79,11 @@ export function vaSpouseTaxAdjustmentCents(
   };
   const primaryPreResidualCents = separateVagiCents("primary");
   const spousePreResidualCents = separateVagiCents("spouse");
-  if (primaryPreResidualCents <= 0 || spousePreResidualCents <= 0) return 0;
+  if (primaryPreResidualCents <= 0 || spousePreResidualCents <= 0) return NO_STA;
   const residualCents = sumSafeCents([vagiCents, -primaryPreResidualCents, -spousePreResidualCents]);
   const primaryVagiCents = sumSafeCents([primaryPreResidualCents, math.applyRationalRate(residualCents, 1n, 2n)]);
   const spouseVagiCents = sumSafeCents([vagiCents, -primaryVagiCents]);
-  if (primaryVagiCents <= 0 || spouseVagiCents <= 0) return 0;
+  if (primaryVagiCents <= 0 || spouseVagiCents <= 0) return NO_STA;
   const ageBlindFactor = includeAgeBlindExemptions ? 1 : 0;
   const primaryExemptionCents = scaleExemption(
     sumSafeCents([d(930), d(ageBlindFactor * 800 * (Number(isPrimaryAtLeastAge(input, 65)) + Number(Boolean(input.primaryBlind))))]),
@@ -91,12 +93,13 @@ export function vaSpouseTaxAdjustmentCents(
   );
   const primaryLine3Cents = sumSafeCents([primaryVagiCents, -primaryExemptionCents]);
   const spouseLine3Cents = sumSafeCents([spouseVagiCents, -spouseExemptionCents]);
-  if (primaryLine3Cents <= 0 || spouseLine3Cents <= 0) return 0;
+  if (primaryLine3Cents <= 0 || spouseLine3Cents <= 0) return NO_STA;
   const smallerCents = Math.min(primaryLine3Cents, spouseLine3Cents);
-  if (smallerCents > d(17_000) && taxableIncomeCents > d(34_000)) return d(259);
+  if (smallerCents > d(17_000) && taxableIncomeCents > d(34_000)) return { staCents: d(259), spouseVagiCents };
   const halfCents = math.applyRationalRate(taxableIncomeCents, 1n, 2n);
   const line7Cents = Math.min(smallerCents, halfCents);
   const line8Cents = Math.max(0, sumSafeCents([taxableIncomeCents, -line7Cents]));
   const combinedSeparateTaxCents = sumSafeCents([taxOn(line7Cents), taxOn(line8Cents)]);
-  return Math.min(d(259), Math.max(0, sumSafeCents([jointTaxCents, -combinedSeparateTaxCents])));
+  const staCents = Math.min(d(259), Math.max(0, sumSafeCents([jointTaxCents, -combinedSeparateTaxCents])));
+  return { staCents, spouseVagiCents };
 }

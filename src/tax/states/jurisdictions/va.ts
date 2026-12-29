@@ -16,7 +16,7 @@ import type { StateModule } from "../types.js";
 import { buildVaApportionment } from "./va-apportionment.js";
 import { virginiaItemizedDeductionCents } from "./va-itemized.js";
 import { applyVaSettlement, vaLinesWithOtherStateCredit } from "./va-payments.js";
-import { vaSpouseTaxAdjustmentCents } from "./va-sta.js";
+import { vaSpouseTaxAdjustment } from "./va-sta.js";
 import { vaTaxTableCents } from "./va-tax-table.js";
 
 type VaFilingStatus = "single" | "mfj" | "mfs";
@@ -143,9 +143,9 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
       const taxableIncomeCents = Math.max(0, signedTaxableIncomeCents);
       const belowZeroTaxThreshold = vagiCents < VA_ZERO_TAX_THRESHOLDS[vaStatus];
       const taxBeforeCreditsCents = belowZeroTaxThreshold ? 0 : taxOn(taxableIncomeCents);
-      const staCents = belowZeroTaxThreshold
-        ? 0
-        : vaSpouseTaxAdjustmentCents(
+      const { staCents, spouseVagiCents } = belowZeroTaxThreshold
+        ? { staCents: 0, spouseVagiCents: 0 }
+        : vaSpouseTaxAdjustment(
             input,
             federal,
             isJoint,
@@ -176,6 +176,7 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
         taxableIncomeCents,
         taxBeforeCreditsCents,
         staCents,
+        spouseVagiCents,
         taxAfterStaCents,
         chosenCreditCents,
         netPositionCents,
@@ -236,6 +237,9 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
         { line: "15", label: "Virginia taxable income", amountCents: chosen.signedTaxableIncomeCents },
         { line: "16", label: "Amount of tax", amountCents: chosen.taxBeforeCreditsCents },
         { line: "17", label: "Spouse tax adjustment", amountCents: chosen.staCents },
+        ...(chosen.staCents > 0
+          ? [{ line: "17a", label: "Spouse's Virginia adjusted gross income (spouse tax adjustment)", amountCents: chosen.spouseVagiCents }]
+          : []),
         { line: "18", label: "Virginia net tax", amountCents: chosen.taxAfterStaCents },
         { line: "23", label: "Credit for low-income individuals or Virginia EITC", amountCents: chosen.chosenCreditCents },
       ],
