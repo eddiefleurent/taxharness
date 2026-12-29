@@ -515,6 +515,8 @@ describe("MCP clean-agent polish: explain_line labels, workspace_open hints, and
     expect(res.isError).toBeUndefined();
     const warnings = Array.isArray(payloadOf(res).warnings) ? (payloadOf(res).warnings as unknown[]).map(asRecord) : [];
     const overlap = warnings.find((w) => w.code === "STUDENT_LOAN_INTEREST_OVERLAP_REVIEW");
-    expect(String(overlap?.message)).toContain("clear studentLoanInterest (set to null) and keep form1098Es");
+    expect(String(overlap?.message)).toContain("interestPaidCents");
+    expect(String(overlap?.message)).toContain("form1098Es");
+    expect(String(overlap?.message)).not.toContain("set to null");
   });
 });
