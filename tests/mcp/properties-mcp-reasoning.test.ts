@@ -75,7 +75,7 @@ function negate(map: Map<string, number>): Map<string, number> {
 
 function combinedRefund(input: unknown): number {
   const result = calculateReturn(TaxReturnInputSchema.parse(input));
-  const states = result.stateReturns?.length ? result.stateReturns : result.state.status === "calculated" ? [result.state] : [];
+  const states = result.stateReturns?.length ? result.stateReturns : [result.state];
   return result.federal.refundOrOwedCents + states.reduce((sum, state) => sum + state.refundCents - state.amountOwedCents, 0);
 }
 
@@ -218,8 +218,7 @@ describe("taxharness_diff_returns algebra", () => {
         };
         const forward = diff(fullYearCa, partYearCaNoTax);
         const backward = diff(partYearCaNoTax, fullYearCa);
-        expect(forward.states.map((s) => [s.code, s.presence])).toEqual([["CA", "both"]]);
-        expect(backward.states.map((s) => [s.code, s.presence])).toEqual([["CA", "both"]]);
+        for (const d of [forward, backward]) expect(d.states.map((s) => [s.code, s.presence])).toEqual([["CA", "both"]]);
         const stateDeltas = (d: Diff) =>
           new Map(d.states.flatMap((s) => s.changes.map((c) => [`${s.code}|${c.field}`, c.deltaCents] as const)));
         expect(stateDeltas(backward)).toEqual(negate(stateDeltas(forward)));
@@ -248,13 +247,18 @@ describe("taxharness_diff_returns algebra", () => {
       ],
     };
     const fullYearCa = { ...base, state: "CA" };
-    expect(diff(fullYearTx, partYearTxFl).states).toEqual([]);
-    expect(diff(partYearTxFl, fullYearTx).states).toEqual([]);
+    for (const d of [diff(fullYearTx, partYearTxFl), diff(partYearTxFl, fullYearTx)]) expect(d.states).toEqual([]);
     const caToNoTax = diff(fullYearCa, partYearTxFl);
     const noTaxToCa = diff(partYearTxFl, fullYearCa);
     expect(caToNoTax.states.map((s) => [s.code, s.presence])).toEqual([["CA", "removed"]]);
     expect(noTaxToCa.states.map((s) => [s.code, s.presence])).toEqual([["CA", "added"]]);
     expect(caToNoTax.refundOrOwedDeltaCents + noTaxToCa.refundOrOwedDeltaCents).toBe(0);
+    const txWithheld = { ...partYearTxFl, w2s: [{ ...base.w2s[0], state: "TX", box17StateWithheldCents: 450_000 }] };
+    const withWithholding = diff(fullYearCa, txWithheld);
+    expect(withWithholding.states.map((s) => s.code)).toEqual(["CA", "TX"]);
+    expect(withWithholding.refundOrOwedDeltaCents).toBe(caToNoTax.refundOrOwedDeltaCents + 450_000);
+    const txChanges = withWithholding.states.find((s) => s.code === "TX")?.changes;
+    expect(txChanges).toContainEqual({ field: "refundOrOwedCents", beforeCents: 0, afterCents: 450_000, deltaCents: 450_000 });
   });
 });
 
