@@ -1,13 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   type CopySupersessionOptions,
-  mergeAdditionalStates,
   mergeLineageAncestors,
   mergeSameDocDisjointStates,
-  normState,
   type StateLocalSnapshot,
-  sortedAdditionalStates,
-  stateLocalWeight,
   supersedeSameDocCopies,
 } from "../../src/pipeline/copy-supersession.js";
 import type {
@@ -53,6 +49,26 @@ function oracleSortedAdd(rows: ReadonlyArray<{ state: string; withheldCents: num
   return rows
     .map((r): OracleRow => [oracleNormState(r.state), r.withheldCents, r.incomeCents ?? 0])
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1] || a[2] - b[2]));
+}
+
+function oracleWeight(r: OracleRecord): number {
+  const rows = oracleSortedAdd(r.additionalStates);
+  const amounts = [r.stateWages, r.stateWithheld, ...r.locals, ...rows.flatMap((row) => [row[1], row[2]])];
+  const labels = [oracleNormState(r.state), r.locality.trim()];
+  return rows.length + amounts.filter((v) => v !== 0).length + labels.filter((v) => v !== "").length;
+}
+
+function oracleAppendStates(primary: OracleRecord, secondary: OracleRecord): OracleRecord["additionalStates"] {
+  const promoted =
+    secondary.state.trim() === ""
+      ? []
+      : [{ state: secondary.state, withheldCents: secondary.stateWithheld, incomeCents: secondary.stateWages }];
+  return [...primary.additionalStates, ...promoted, ...secondary.additionalStates].sort(
+    (a, b) =>
+      oracleNormState(a.state).localeCompare(oracleNormState(b.state)) ||
+      a.withheldCents - b.withheldCents ||
+      (a.incomeCents ?? 0) - (b.incomeCents ?? 0),
+  );
 }
 
 function oracleCoversAdd(rich: readonly OracleRow[], sub: readonly OracleRow[]): boolean {
@@ -198,28 +214,10 @@ function oracleLocalsCompat(a: readonly number[], b: readonly number[]): boolean
   return true;
 }
 
-function oracleMergeRecords(first: OracleRecord, second: OracleRecord, snapOf: (r: OracleRecord) => StateLocalSnapshot): OracleRecord {
-  const [primary, secondary] = stateLocalWeight(snapOf(second)) > stateLocalWeight(snapOf(first)) ? [second, first] : [first, second];
-  const mergedAdd = mergeAdditionalStates(
-    {
-      state: primary.state,
-      withheldCents: primary.stateWithheld,
-      incomeCents: primary.stateWages,
-      additionalStates: primary.additionalStates,
-    },
-    {
-      state: secondary.state,
-      withheldCents: secondary.stateWithheld,
-      incomeCents: secondary.stateWages,
-      additionalStates: secondary.additionalStates,
-    },
-  ).map((row) => ({
-    state: row.state,
-    withheldCents: row.withheldCents,
-    ...(row.incomeCents !== undefined ? { incomeCents: row.incomeCents } : {}),
-  }));
+function oracleMergeRecords(first: OracleRecord, second: OracleRecord): OracleRecord {
+  const [primary, secondary] = oracleWeight(second) > oracleWeight(first) ? [second, first] : [first, second];
   const locals = primary.locals.map((v, i) => (v !== 0 ? v : (secondary.locals[i] ?? 0)));
-  return { ...primary, additionalStates: mergedAdd, locals };
+  return { ...primary, additionalStates: oracleAppendStates(primary, secondary), locals };
 }
 
 function oracleTransfer(target: OracleRecord, sources: readonly OracleRecord[], opts: CopySupersessionOptions<OracleRecord>): void {
@@ -246,11 +244,7 @@ function oracleTransfer(target: OracleRecord, sources: readonly OracleRecord[], 
   }
 }
 
-function oracleMergeLoop(
-  records: readonly OracleRecord[],
-  snapOf: (r: OracleRecord) => StateLocalSnapshot,
-  opts: CopySupersessionOptions<OracleRecord>,
-): OracleRecord[] {
+function oracleMergeLoop(records: readonly OracleRecord[], opts: CopySupersessionOptions<OracleRecord>): OracleRecord[] {
   let cur = [...records];
   for (;;) {
     if (cur.length < 2) return cur;
@@ -272,7 +266,7 @@ function oracleMergeLoop(
     const left = cur[i];
     const right = cur[j];
     if (!left || !right) return cur;
-    const merged = oracleMergeRecords(left, right, snapOf);
+    const merged = oracleMergeRecords(left, right);
     if (opts.mergeLineage && merged !== left && merged !== right) opts.mergeLineage.set(merged, [left, right]);
     oracleTransfer(merged, [left, right], opts);
     cur = cur.flatMap((rec, idx) => (idx === i ? [merged] : idx === j ? [] : [rec]));
@@ -280,10 +274,10 @@ function oracleMergeLoop(
 }
 
 const snapOfOracle = (r: OracleRecord): StateLocalSnapshot => ({
-  state: normState(r.state),
+  state: oracleNormState(r.state),
   stateWages: r.stateWages,
   stateWithheld: r.stateWithheld,
-  additionalStates: sortedAdditionalStates(r.additionalStates),
+  additionalStates: oracleSortedAdd(r.additionalStates),
   locals: r.locals,
   locality: r.locality.trim().toUpperCase(),
 });
@@ -381,14 +375,8 @@ describe("property: copy supersession and disjoint-state merge oracle equivalenc
         const refSup = oracleSupersede(ref.records, ref.opts);
         expect(prodSup.map((r) => r.id)).toEqual(refSup.map((r) => r.id));
 
-        const prodMerged = mergeSameDocDisjointStates(
-          prodSup,
-          (r) => r.fedKey,
-          snapOfOracle,
-          (a, b) => oracleMergeRecords(a, b, snapOfOracle),
-          prod.opts,
-        );
-        const refMerged = oracleMergeLoop(refSup, snapOfOracle, ref.opts);
+        const prodMerged = mergeSameDocDisjointStates(prodSup, (r) => r.fedKey, snapOfOracle, oracleMergeRecords, prod.opts);
+        const refMerged = oracleMergeLoop(refSup, ref.opts);
 
         expect(prodMerged.map((r) => r.id)).toEqual(refMerged.map((r) => r.id));
         expect(prodMerged.map((r) => r.additionalStates)).toEqual(refMerged.map((r) => r.additionalStates));
@@ -447,24 +435,88 @@ describe("property: copy supersession and disjoint-state merge oracle equivalenc
       [singleRight, "doc:0"],
     ]);
     const dupOpts: CopySupersessionOptions<OracleRecord> = { docIds, ownerOf: (r) => r.owner };
-    const prodOrder1 = mergeSameDocDisjointStates(
-      [dupLeft, singleRight],
-      (r) => r.fedKey,
-      snapOfOracle,
-      (a, b) => oracleMergeRecords(a, b, snapOfOracle),
-      dupOpts,
-    );
-    const refOrder1 = oracleMergeLoop([dupLeft, singleRight], snapOfOracle, dupOpts);
+    const prodOrder1 = mergeSameDocDisjointStates([dupLeft, singleRight], (r) => r.fedKey, snapOfOracle, oracleMergeRecords, dupOpts);
+    const refOrder1 = oracleMergeLoop([dupLeft, singleRight], dupOpts);
     expect(prodOrder1.map((r) => r.id)).toEqual(refOrder1.map((r) => r.id));
 
-    const prodOrder2 = mergeSameDocDisjointStates(
-      [singleRight, dupLeft],
-      (r) => r.fedKey,
-      snapOfOracle,
-      (a, b) => oracleMergeRecords(a, b, snapOfOracle),
-      dupOpts,
-    );
-    const refOrder2 = oracleMergeLoop([singleRight, dupLeft], snapOfOracle, dupOpts);
+    const prodOrder2 = mergeSameDocDisjointStates([singleRight, dupLeft], (r) => r.fedKey, snapOfOracle, oracleMergeRecords, dupOpts);
+    const refOrder2 = oracleMergeLoop([singleRight, dupLeft], dupOpts);
     expect(prodOrder2.map((r) => r.id)).toEqual(refOrder2.map((r) => r.id));
+  });
+
+  const single = (id: string, state: string, account: string, recipient: string, life: string) => ({
+    record: {
+      id,
+      fedKey: "fed-0",
+      owner: "primary",
+      state,
+      stateWages: 0,
+      stateWithheld: 100,
+      additionalStates: [],
+      locals: [0],
+      locality: "",
+    } as OracleRecord,
+    account,
+    recipient,
+    life,
+  });
+
+  const mergeBoth = (items: ReadonlyArray<ReturnType<typeof single>>) => {
+    const run = (merge: (records: OracleRecord[], opts: CopySupersessionOptions<OracleRecord>) => OracleRecord[]) => {
+      const records = items.map((item) => ({ ...item.record }));
+      const docIds: RecordDocIds = new WeakMap();
+      const accountIds: RecordAccountIds = new WeakMap();
+      const lifecycles: RecordLifecycleLike = new WeakMap();
+      records.forEach((record, i) => {
+        const item = items[i];
+        if (!item) return;
+        docIds.set(record, "doc:0");
+        if (item.account !== "") accountIds.set(record, item.account);
+        lifecycles.set(record, { lifecycle: item.life, recipient: item.recipient || null });
+      });
+      return merge(records, { docIds, accountIds, lifecycles }).map((r) => [r.id, ...oracleStatesOf(r).sort()]);
+    };
+    return {
+      prod: run((records, opts) => mergeSameDocDisjointStates(records, (r) => r.fedKey, snapOfOracle, oracleMergeRecords, opts)),
+      ref: run((records, opts) => oracleMergeLoop(records, opts)),
+    };
+  };
+
+  it("revisits an earlier record when a later merge clears a five-record ambiguity", () => {
+    const { prod, ref } = mergeBoth([
+      single("0", "NY", "2", "", "normal"),
+      single("1", "NJ", "1", "b", ""),
+      single("2", "CT", "1", "", ""),
+      single("3", "CT", "", "b", ""),
+      single("4", "CT", "", "a", "normal"),
+    ]);
+    expect(prod).toEqual([
+      ["0", "CT", "NY"],
+      ["1", "CT", "NJ"],
+      ["3", "CT"],
+    ]);
+    expect(ref).toEqual(prod);
+  });
+
+  it("matches the oracle merge order on small batches where merges change account ambiguity", () => {
+    runProperty({
+      name: "copy-supersession-ambiguity-revisit-oracle",
+      runs: 1_500,
+      baseSeed: 0x527_0005,
+      generate: (rng) =>
+        Array.from({ length: rng.int(5, 9) }, (_, i) =>
+          single(
+            String(i),
+            rng.pick(["CA", "NY", "NJ", "CT"]),
+            rng.pick(["", "", "1", "2"]),
+            rng.pick(["", "", "a", "b"]),
+            rng.pick(["", "", "", "normal", "superseded_original"]),
+          ),
+        ),
+      check: (items) => {
+        const { prod, ref } = mergeBoth(items);
+        expect(prod).toEqual(ref);
+      },
+    });
   });
 });

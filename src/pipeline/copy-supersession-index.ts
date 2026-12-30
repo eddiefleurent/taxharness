@@ -178,108 +178,6 @@ export function partitionEntries<T extends object>(
   return { entries, partitions };
 }
 
-function forEachAmbKey<T extends object>(entry: IndexedEntry<T>, forInsert: boolean, visit: (key: string) => boolean): boolean {
-  const life = entry.lifecycle?.lifecycle || "";
-  const lSlots = life === "corrected" ? ["E:corrected"] : forInsert ? ["W", `E:${life}`] : life === "" ? ["W"] : [`E:${life}`, "E:"];
-  const rSlots = forInsert ? ["W", `E:${entry.recipient}`] : entry.recipient === "" ? ["W"] : [`E:${entry.recipient}`, "E:"];
-  for (const docId of entry.docs) {
-    for (const ls of lSlots) {
-      for (const rs of rSlots) {
-        if (visit(`${docId}\0${ls}\0${rs}`)) return true;
-      }
-    }
-  }
-  return false;
-}
-
-export function computePartitionAmbiguity<T extends object>(partition: readonly IndexedEntry<T>[]): void {
-  const buckets = new Map<string, string[]>();
-  for (const entry of partition) {
-    if (entry.account === "") continue;
-    forEachAmbKey(entry, true, (key) => {
-      const accounts = buckets.get(key);
-      if (!accounts) buckets.set(key, [entry.account]);
-      else if (accounts.length < 2 && accounts[0] !== entry.account) accounts.push(entry.account);
-      return false;
-    });
-  }
-  for (const entry of partition) {
-    if (entry.account !== "") {
-      entry.isAmbiguous = false;
-      continue;
-    }
-    let first: string | undefined;
-    entry.isAmbiguous = forEachAmbKey(entry, false, (key) => {
-      for (const acc of buckets.get(key) ?? []) {
-        if (first === undefined) first = acc;
-        else if (acc !== first) return true;
-      }
-      return false;
-    });
-  }
-}
-
-export class MutableAmbiguityIndex<T extends object> {
-  private readonly counts = new Map<string, Map<string, number>>();
-  private readonly emptyByDoc = new Map<string, Set<IndexedEntry<T>>>();
-
-  add(entry: IndexedEntry<T>): void {
-    if (entry.account === "") {
-      for (const docId of entry.docs) getOrSet(this.emptyByDoc, docId, () => new Set()).add(entry);
-      return;
-    }
-    forEachAmbKey(entry, true, (key) => {
-      const map = getOrSet(this.counts, key, () => new Map());
-      map.set(entry.account, (map.get(entry.account) ?? 0) + 1);
-      return false;
-    });
-  }
-
-  remove(entry: IndexedEntry<T>): void {
-    if (entry.account === "") {
-      for (const docId of entry.docs) {
-        const set = this.emptyByDoc.get(docId);
-        if (!set) continue;
-        set.delete(entry);
-        if (set.size === 0) this.emptyByDoc.delete(docId);
-      }
-      return;
-    }
-    forEachAmbKey(entry, true, (key) => {
-      const map = this.counts.get(key);
-      if (!map) return false;
-      const next = (map.get(entry.account) ?? 0) - 1;
-      if (next <= 0) map.delete(entry.account);
-      else map.set(entry.account, next);
-      if (map.size === 0) this.counts.delete(key);
-      return false;
-    });
-  }
-
-  isAmbiguous(entry: IndexedEntry<T>): boolean {
-    if (entry.account !== "") return false;
-    let first: string | undefined;
-    return forEachAmbKey(entry, false, (key) => {
-      const map = this.counts.get(key);
-      if (!map) return false;
-      for (const acc of map.keys()) {
-        if (first === undefined) first = acc;
-        else if (acc !== first) return true;
-      }
-      return false;
-    });
-  }
-
-  affectedEmptyEntries(docs: ReadonlySet<string>): Set<IndexedEntry<T>> {
-    const affected = new Set<IndexedEntry<T>>();
-    for (const docId of docs) {
-      const set = this.emptyByDoc.get(docId);
-      if (set) for (const entry of set) affected.add(entry);
-    }
-    return affected;
-  }
-}
-
 interface SigBucket<T extends object> {
   states: readonly string[];
   all: IndexedEntry<T>[];
@@ -362,30 +260,44 @@ export class DisjointStateBucketIndex<T extends object> {
   }
 
   findBestDisjointPeer(left: IndexedEntry<T>): IndexedEntry<T> | undefined {
+    return this.findPeer(left, left.slotIdx + 1, Number.POSITIVE_INFINITY, (states) => left.stateListLen + states.length <= 5);
+  }
+
+  findEarliestLeftPeer(right: IndexedEntry<T>, beforeSlotIdx: number): IndexedEntry<T> | undefined {
+    const limit = Math.min(beforeSlotIdx, right.slotIdx);
+    return this.findPeer(right, 0, limit, (_, left) => left.stateListLen + right.uniqueStates.length <= 5);
+  }
+
+  private findPeer(
+    probe: IndexedEntry<T>,
+    fromSlotIdx: number,
+    toSlotIdx: number,
+    fits: (bucketStates: readonly string[], candidate: IndexedEntry<T>) => boolean,
+  ): IndexedEntry<T> | undefined {
     let best: IndexedEntry<T> | undefined;
-    const scanList = (list: readonly IndexedEntry<T>[] | undefined): void => {
+    const scanList = (states: readonly string[], list: readonly IndexedEntry<T>[] | undefined): void => {
       if (!list || list.length === 0) return;
-      for (let i = lowerBound(list, left.slotIdx + 1); i < list.length; i++) {
-        const right = list[i];
-        if (!right) continue;
-        if (best && right.slotIdx >= best.slotIdx) break;
-        if (!lifecyclesCompatible(left.lifecycle, right.lifecycle)) continue;
-        if (!compatibleText(left.recipient, right.recipient) || !compatibleText(left.account, right.account)) continue;
-        if (!localsMergeable(left.stateLocal, right.stateLocal)) continue;
-        best = right;
+      for (let i = lowerBound(list, fromSlotIdx); i < list.length; i++) {
+        const other = list[i];
+        if (!other) continue;
+        if (other.slotIdx >= (best?.slotIdx ?? toSlotIdx)) break;
+        if (!fits(states, other) || !lifecyclesCompatible(probe.lifecycle, other.lifecycle)) continue;
+        if (!compatibleText(probe.recipient, other.recipient) || !compatibleText(probe.account, other.account)) continue;
+        if (!localsMergeable(probe.stateLocal, other.stateLocal)) continue;
+        best = other;
         break;
       }
     };
-    for (const docId of left.docs) {
+    for (const docId of probe.docs) {
       const sigMap = this.byDoc.get(docId);
       if (!sigMap) continue;
       for (const bucket of sigMap.values()) {
-        if (left.stateListLen + bucket.states.length > 5 || !statesDisjoint(left.uniqueStates, bucket.states)) continue;
-        if (left.account === "") {
-          scanList(bucket.all);
+        if (!statesDisjoint(probe.uniqueStates, bucket.states)) continue;
+        if (probe.account === "") {
+          scanList(bucket.states, bucket.all);
         } else {
-          scanList(bucket.byAccount.get(left.account));
-          scanList(bucket.byAccount.get(""));
+          scanList(bucket.states, bucket.byAccount.get(probe.account));
+          scanList(bucket.states, bucket.byAccount.get(""));
         }
       }
     }

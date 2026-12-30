@@ -1,15 +1,14 @@
+import { computePartitionAmbiguity, MutableAmbiguityIndex } from "./copy-supersession-ambiguity.js";
 import {
   type AdditionalStateRow,
   type AdditionalStateTuple,
   buildIndexedEntry,
   type CopySupersessionOptions,
   compatibleText,
-  computePartitionAmbiguity,
   DisjointStateBucketIndex,
   getOrSet,
   type IndexedEntry,
   lifecyclesCompatible,
-  MutableAmbiguityIndex,
   partitionEntries,
   type StateLocalSnapshot,
 } from "./copy-supersession-index.js";
@@ -283,7 +282,7 @@ export function mergeSameDocDisjointStates<T extends object>(
       output[left.origIdx] = merged;
       const samePartition = mergedEntry.partitionKey === partitionKey && mergedEntry.docs.size > 0;
       if (samePartition) ambIndex.add(mergedEntry);
-      let earliestReenabled = slots.length;
+      const newlyEligible: IndexedEntry<T>[] = [];
       if (left.account !== "" || right.account !== "" || (samePartition && mergedEntry.account !== "")) {
         const touchedDocs = new Set<string>(left.docs);
         for (const docId of right.docs) touchedDocs.add(docId);
@@ -299,7 +298,7 @@ export function mergeSameDocDisjointStates<T extends object>(
             bucketIndex.remove(affected);
           } else if (isMergeableEntry(affected)) {
             bucketIndex.add(affected);
-            if (affected.slotIdx < earliestReenabled) earliestReenabled = affected.slotIdx;
+            newlyEligible.push(affected);
           }
         }
       }
@@ -307,10 +306,10 @@ export function mergeSameDocDisjointStates<T extends object>(
         mergedEntry.isAmbiguous = ambIndex.isAmbiguous(mergedEntry);
         if (isMergeableEntry(mergedEntry)) bucketIndex.add(mergedEntry);
       }
-      if (earliestReenabled < cursor) {
-        cursor = earliestReenabled;
-      } else if (mergedEntry.inBuckets && !isAtLeastAsRestrictive(left, mergedEntry)) {
-        cursor = 0;
+      if (mergedEntry.inBuckets && !isAtLeastAsRestrictive(left, mergedEntry)) newlyEligible.push(mergedEntry);
+      for (const entry of newlyEligible) {
+        cursor = Math.min(cursor, entry.slotIdx);
+        cursor = bucketIndex.findEarliestLeftPeer(entry, cursor)?.slotIdx ?? cursor;
       }
     }
   }

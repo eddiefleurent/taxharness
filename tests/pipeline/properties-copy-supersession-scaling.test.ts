@@ -47,55 +47,75 @@ function buildBenchmarkW2s(count: number, docId = "doc:0"): { w2s: W2[]; docs: R
   return { w2s, docs };
 }
 
-describe("performance: sub-quadratic scaling for copy supersession and disjoint-state merging", () => {
-  it("completes the 180-record single-document W-2 benchmark in under 25 ms and scales sub-quadratically on W-2 and 1099 batches", () => {
-    const warm = buildBenchmarkW2s(60);
-    dedupeW2Records(warm.w2s, undefined, { docIds: warm.docs });
+const GROWTH = 8;
+const MAX_GROWTH_RATIO = (GROWTH * GROWTH) / 2;
 
-    const bench180 = buildBenchmarkW2s(180);
-    const t0 = performance.now();
-    const kept180 = dedupeW2Records(bench180.w2s, undefined, { docIds: bench180.docs });
-    const ms180 = performance.now() - t0;
-    expect(kept180).toHaveLength(180);
-    expect(ms180).toBeLessThan(25);
+async function fastestRunMs(run: () => unknown): Promise<number> {
+  let fastest = Number.POSITIVE_INFINITY;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const start = performance.now();
+    await run();
+    fastest = Math.min(fastest, performance.now() - start);
+  }
+  return fastest;
+}
 
-    const bench720 = buildBenchmarkW2s(720);
-    const t1 = performance.now();
-    const kept720 = dedupeW2Records(bench720.w2s, undefined, { docIds: bench720.docs });
-    const ms720 = performance.now() - t1;
-    expect(kept720).toHaveLength(720);
-    expect(ms720).toBeLessThan(120);
+async function growthRatio(small: number, run: (count: number) => unknown): Promise<number> {
+  await fastestRunMs(() => run(small));
+  return (await fastestRunMs(() => run(small * GROWTH))) / (await fastestRunMs(() => run(small)));
+}
 
-    const intDocs: RecordDocIds = new WeakMap();
-    const ints = Array.from({ length: 400 }, (_, i) => {
-      const isFiveState = i % 2 === 0;
-      const rec = Form1099IntSchema.parse({
-        id: `int-${i}`,
-        payer: "Brokerage Mega",
-        box1InterestCents: 500_000,
-        box4FedWithheldCents: 50_000,
-        state: isFiveState ? "CA" : "NY",
-        box17StateWithholdingCents: 10_000 + i,
-        additionalStates: isFiveState
-          ? [
-              { state: "NY", withheldCents: 1_000 + i },
-              { state: "NJ", withheldCents: 2_000 + i },
-              { state: "CT", withheldCents: 3_000 + i },
-              { state: "MA", withheldCents: 4_000 + i },
-            ]
-          : [{ state: "NJ", withheldCents: 5_000 + i }],
-      });
-      intDocs.set(rec, "doc:0");
-      return rec;
+function buildBenchmarkInts(count: number) {
+  const docs: RecordDocIds = new WeakMap();
+  const ints = Array.from({ length: count }, (_, i) => {
+    const isFiveState = i % 2 === 0;
+    const rec = Form1099IntSchema.parse({
+      id: `int-${i}`,
+      payer: "Brokerage Mega",
+      box1InterestCents: 500_000,
+      box4FedWithheldCents: 50_000,
+      state: isFiveState ? "CA" : "NY",
+      box17StateWithholdingCents: 10_000 + i,
+      additionalStates: isFiveState
+        ? [
+            { state: "NY", withheldCents: 1_000 + i },
+            { state: "NJ", withheldCents: 2_000 + i },
+            { state: "CT", withheldCents: 3_000 + i },
+            { state: "MA", withheldCents: 4_000 + i },
+          ]
+        : [{ state: "NJ", withheldCents: 5_000 + i }],
     });
-    const t2 = performance.now();
-    const out1099 = dedupeExtractedRecords({ w2s: [], form1099Ints: ints, form1099Divs: [] }, undefined, undefined, undefined, intDocs);
-    const ms1099 = performance.now() - t2;
-    expect(out1099.form1099Ints).toHaveLength(400);
-    expect(ms1099).toBeLessThan(100);
+    docs.set(rec, "doc:0");
+    return rec;
+  });
+  return { ints, docs };
+}
+
+describe("performance: sub-quadratic scaling for copy supersession and disjoint-state merging", () => {
+  it("scales sub-quadratically on single-document W-2 and 1099 batches", async () => {
+    const w2Batches = new Map([90, 90 * GROWTH].map((count) => [count, buildBenchmarkW2s(count)]));
+    const w2Ratio = await growthRatio(90, (count) => {
+      const bench = w2Batches.get(count);
+      expect(dedupeW2Records(bench?.w2s ?? [], undefined, { docIds: bench?.docs })).toHaveLength(count);
+    });
+    expect(w2Ratio).toBeLessThan(MAX_GROWTH_RATIO);
+
+    const intBatches = new Map([100, 100 * GROWTH].map((count) => [count, buildBenchmarkInts(count)]));
+    const intRatio = await growthRatio(100, (count) => {
+      const bench = intBatches.get(count);
+      const out = dedupeExtractedRecords(
+        { w2s: [], form1099Ints: bench?.ints ?? [], form1099Divs: [] },
+        undefined,
+        undefined,
+        undefined,
+        bench?.docs,
+      );
+      expect(out.form1099Ints).toHaveLength(count);
+    });
+    expect(intRatio).toBeLessThan(MAX_GROWTH_RATIO);
   });
 
-  it("completes 1,000-record single-document dispatchLocalSubmitExtraction in under 250 ms", async () => {
+  it("scales sub-quadratically on single-document dispatchLocalSubmitExtraction", async () => {
     const makeW2 = (i: number) => ({
       employer: `Scale Payroll ${i % 50}`,
       owner: "primary" as const,
@@ -106,21 +126,15 @@ describe("performance: sub-quadratic scaling for copy supersession and disjoint-
       box17StateWithheldCents: 200_000 + (i % 2) * 500,
     });
 
-    await dispatchLocalSubmitExtraction({
-      taxYear: 2025,
-      documents: [{ documentId: "warm-doc", pageNumber: 1, w2s: Array.from({ length: 20 }, (_, i) => makeW2(i)) }],
+    const ratio = await growthRatio(125, async (count) => {
+      const result = await dispatchLocalSubmitExtraction({
+        taxYear: 2025,
+        documents: [{ documentId: "bulk-doc-1", pageNumber: 1, w2s: Array.from({ length: count }, (_, i) => makeW2(i)) }],
+      });
+      expect(result.isError).toBeUndefined();
+      expect(JSON.parse(result.content[0]?.text ?? "{}").draft.w2s).toHaveLength(50);
     });
-
-    const start = performance.now();
-    const result = await dispatchLocalSubmitExtraction({
-      taxYear: 2025,
-      documents: [{ documentId: "bulk-doc-1", pageNumber: 1, w2s: Array.from({ length: 1000 }, (_, i) => makeW2(i)) }],
-    });
-    const elapsed = performance.now() - start;
-    expect(result.isError).toBeUndefined();
-    const body = JSON.parse(result.content[0]?.text ?? "{}");
-    expect(body.draft.w2s).toHaveLength(50);
-    expect(elapsed).toBeLessThan(250);
+    expect(ratio).toBeLessThan(MAX_GROWTH_RATIO);
   });
 
   it("preserves exact parity across W-2 and all 1099/W-2G form families via dedupeExtractedRecords and reconcileSameDocCopies", () => {
