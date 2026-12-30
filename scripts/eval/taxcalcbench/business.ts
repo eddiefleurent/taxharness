@@ -61,6 +61,10 @@ function vehicleCosts(row: Fields, warnings: string[]): number {
 interface BusinessRow {
   owner: Owner;
   netProfitCents: number;
+  grossReceiptsCents: number;
+  otherIncomeCents: number;
+  returnsAndAllowancesCents: number;
+  expensesCents: number;
   homeOffice: { squareFeet: number; owner: Owner } | undefined;
   wagesCents: number;
   ubiaCents: number;
@@ -139,6 +143,10 @@ function businessRow(row: Fields, owner: Owner, warnings: string[]): BusinessRow
   const result = {
     owner,
     netProfitCents,
+    grossReceiptsCents: row.dollars("gross_receipts_cash"),
+    otherIncomeCents: row.dollars("other_income"),
+    returnsAndAllowancesCents: row.dollars("returns_allowances"),
+    expensesCents: sumSafeCents([costs, form8829Cents]),
     homeOffice,
     wagesCents: row.dollars("wages_paid"),
     ubiaCents: row.dollars("ubia_qualified_property"),
@@ -169,24 +177,27 @@ export function businessInputs(data: Fields): Partial<TaxReturnInputDraft> {
   const spouseProfit = ownerTotal(rows, "spouse", (row) => row.netProfitCents);
   const scheduleCOwner: Owner = rows.some((row) => row.owner === "primary") ? "primary" : "spouse";
   const homeOffice = rows.find((row) => row.homeOffice)?.homeOffice;
-  const keoghOwner = rows.find((row) => row.keoghCents)?.owner;
+  const scoped = rows.some((row) => row.keoghCents > 0);
   const healthOwner = rows.find((row) => row.healthInsuranceCents)?.owner;
   if (rows.filter((row) => row.homeOffice).length > 1) warnings.push("Only the first Schedule C home office is mapped");
   return {
     scheduleCOwner,
-    scheduleCNetProfitCents: scheduleCOwner === "primary" ? primaryProfit : spouseProfit,
-    spouseScheduleCNetProfitCents: scheduleCOwner === "primary" ? spouseProfit : 0,
+    scheduleCNetProfitCents: scoped ? 0 : scheduleCOwner === "primary" ? primaryProfit : spouseProfit,
+    spouseScheduleCNetProfitCents: scoped ? 0 : scheduleCOwner === "primary" ? spouseProfit : 0,
     homeOffice,
     qbiW2WagesCents: sumSafeCents(rows.map((row) => row.wagesCents)),
     qbiIsSstb: rows.some((row) => row.sstb),
     qbiUbiaCents: sumSafeCents(rows.map((row) => row.ubiaCents)),
-    seRetirement: keoghOwner
-      ? {
-          planType: "sep_ira",
-          owner: keoghOwner,
-          employerContributionCents: ownerTotal(rows, keoghOwner, (row) => row.keoghCents),
-          employeeDeferralCents: 0,
-        }
+    scheduleCBusinesses: scoped
+      ? rows.map((row, i) => ({
+          id: `schedule-c-${i + 1}`,
+          owner: row.owner,
+          grossReceiptsCents: row.grossReceiptsCents,
+          otherIncomeCents: row.otherIncomeCents,
+          returnsAndAllowancesCents: row.returnsAndAllowancesCents,
+          otherExpenses: [{ description: "Schedule C questionnaire expenses", amountCents: row.expensesCents }],
+          keoghContributionsCents: row.keoghCents,
+        }))
       : undefined,
     seHealthInsurance: healthOwner
       ? {

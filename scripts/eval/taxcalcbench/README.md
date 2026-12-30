@@ -53,7 +53,7 @@ Each household is scored on the upstream fields for its own jurisdiction. The XM
 
 The published and corrected score percentages each use all scored cells as the denominator. Unavailable TaxHarness values are counted as misses and reported separately. Within $1 includes exact matches. Aggregate percentages are cell-weighted. Discrepancy rankings include numeric mismatches and show frequency, direction and mean absolute difference. State coverage depends on exposed engine fields. New York refund and tax totals use the engine's state-only amounts and can differ on fixtures with local income taxes. Refund amounts use the calculated overpayment, subject to engine coverage.
 
-The local ledger contains 27 corrections. At `69907a4a`, the Virginia age deduction and California mortgage interest corrections no longer apply. The five `ty25-ca-007` adjustments assume one SEP covers both Schedule C activities. The published score preserves the upstream treatment.
+The local ledger retains 22 Pramaana Labs corrections. At `69907a4a`, the Virginia age deduction and California mortgage interest corrections no longer apply. The published `ty25-ca-007` key stands because only Consulting sponsors the plan under [Treas. Reg. § 1.401-10(b)(2)](https://www.law.cornell.edu/cfr/text/26/1.401-10).
 
 ## Attribution
 

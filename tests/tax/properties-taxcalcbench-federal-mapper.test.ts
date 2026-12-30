@@ -121,10 +121,10 @@ describe("multiple Schedule C businesses and expenses", () => {
     const { input } = mapHousehold(q, "us");
     const primaryDollars = 10000 - 100 - 50 - 100 - 70 - 4 + (2000 - 500);
     expect(input.scheduleCOwner).toBe("primary");
-    expect(input.scheduleCNetProfitCents).toBe(primaryDollars * 100);
-    expect(input.spouseScheduleCNetProfitCents).toBe(200000);
+    expect(calculateReturn(input).federal.scheduleCNetProfitCents).toBe(primaryDollars * 100 + 200000);
+    expect(input.scheduleCBusinesses?.[2]?.owner).toBe("spouse");
     expect(input.seHealthInsurance).toMatchObject({ owner: "primary", premiumsPaidCents: 30000 });
-    expect(input.seRetirement).toMatchObject({ owner: "primary", employerContributionCents: 40000 });
+    expect(input.scheduleCBusinesses?.[0]?.keoghContributionsCents).toBe(40000);
   });
 });
 

@@ -436,6 +436,14 @@ describe("properties: per-business SEP/SE retirement limit (IRC 404(a)(8)(C)-(D)
         const expectedNet = Math.max(0, profitA - halfSe);
         const expectedCap = Math.min(applyRationalTestRate(expectedNet, 1n, 5n, wholeDollar), EXPECTED_LIMITS[taxYear].limit415c);
         const namedSep = named.federal.individualBreaks?.seRetirement;
+        const scoped = calculateReturn({
+          taxYear,
+          filingStatus: "single",
+          roundingMode,
+          state: "none",
+          scheduleCBusinesses: businesses.map((biz, index) => (index ? biz : { ...biz, sepContributionCents: sepRequest })),
+        });
+        expect(scoped.federal.individualBreaks?.seRetirement?.deductionCents).toBe(Math.min(sepRequest, expectedCap));
         expect(namedSep?.netAdjustedSeEarningsCents).toBe(expectedNet);
         expect(namedSep?.employerContributionCapCents).toBe(expectedCap);
         expect(namedSep?.deductionCents).toBe(Math.min(sepRequest, expectedCap));

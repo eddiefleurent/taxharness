@@ -5,7 +5,8 @@ import { sumSafeCents } from "./core/money.js";
 import { type ReturnTaxParams, taxParamsFor } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 
-interface OwnerSeBusiness {
+export interface OwnerSeBusiness {
+  sepContributionCents?: number;
   id?: string;
   businessName?: string;
   profitCents: number;
@@ -37,7 +38,8 @@ export function buildOwnerSeEarnings(
 ): OwnerSeEarnings {
   const businesses = (allBusinesses ?? [])
     .filter((b) => b.owner === owner)
-    .map(({ id, businessName, profitCents }) => ({
+    .map(({ id, businessName, profitCents, sepContributionCents }) => ({
+      ...(sepContributionCents ? { sepContributionCents } : {}),
       ...(id !== undefined ? { id } : {}),
       ...(businessName !== undefined ? { businessName } : {}),
       profitCents,
