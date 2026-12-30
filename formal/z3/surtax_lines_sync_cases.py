@@ -136,6 +136,7 @@ def annuity_and_4797_rows():
         {"box1GrossDistributionCents": 1_000_000, "box7DistributionCode": "7D", "iraSepSimple": False, "owner": "spouse"},
         {"box1GrossDistributionCents": 2_000_000, "box7DistributionCode": "1D", "iraSepSimple": True},
         {"box1GrossDistributionCents": 3_000_000, "box7DistributionCode": "7", "iraSepSimple": False},
+        {"box1GrossDistributionCents": 400_000, "iraSepSimple": False},
     ]
     rows = [
         row("investment", {"form1099Rs": annuities}, {"taxableInterestCents": 100_000}, status=status, surviving=surviving, mode=mode)
@@ -156,6 +157,7 @@ def annuity_and_4797_rows():
     ]
     active_loss_k1 = [{**partner(), "nonpassiveSection1231LossCents": 5_000_000}]
     active_gain_k1 = [partner(gain=3_500_000)]
+    active_partial_k1 = [partner(gain=3_000_000)]
     rows += [
         row(
             "investment",
@@ -168,11 +170,43 @@ def annuity_and_4797_rows():
     rows += [
         row(
             "investment",
+            {"form4797Section1231GainCents": -5_000_000},
+            {"taxableInterestCents": 10_000_000, "form4797OrdinaryLossCents": -5_000_000},
+            mode=mode,
+        )
+        for mode in ROUNDING_MODES
+    ]
+    rows += [
+        row(
+            "investment",
+            {"k1s": active_loss_k1, "form4797Section1231GainCents": 1_000_000},
+            {"taxableInterestCents": 10_000_000, "form4797OrdinaryLossCents": 0},
+            mode=mode,
+        )
+        for mode in ROUNDING_MODES
+    ]
+    rows += [
+        row(
+            "investment",
             {"k1s": active_gain_k1, "form4797Section1231GainCents": 3_500_000, "priorNonrecapturedSection1231LossCents": 1_000_000},
             {"taxableInterestCents": 10_000_000, "allowableCapitalGainLossCents": 2_500_000, "form4797OrdinaryLossCents": 1_000_000},
             mode=mode,
         )
         for mode in ROUNDING_MODES
+    ]
+    rows += [
+        row(
+            "investment",
+            {"k1s": active_partial_k1, "form4797Section1231GainCents": 4_000_000, "priorNonrecapturedSection1231LossCents": 1_500_000},
+            {"taxableInterestCents": 10_000_000, "allowableCapitalGainLossCents": 2_500_000, "form4797OrdinaryLossCents": 1_500_000},
+            mode=mode,
+        )
+        for mode in ROUNDING_MODES
+    ]
+    limit = LIMITS["single"]
+    rows += [
+        row("scheduleTwo", {}, {"agiCents": limit + over, "taxableInterestCents": 100_000, "form4797OrdinaryLossCents": direct})
+        for over, direct in ((0, 1), (1, 1), (1, -1), (1, 0), (100_000, 0))
     ]
     return rows
 

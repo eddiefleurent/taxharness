@@ -225,6 +225,7 @@ def schedule_two_expected(case):
             "amtRegularTaxAfterForeignCreditCents": values.get("preScheduleJIncomeTaxCents", income_tax) - credit,
             "form1116Line18Cents": _max0(IntVal(values["taxableIncomeBeforeFloorCents"] + values.get("seniorDeductionCents", 0))) if general else IntVal(0),
             "form1116GeneralGrossCents": rounded(given["foreignGeneralIncomeCents"], mode) + surtax["magiCents"] - values["agiCents"] if general else IntVal(0),
+            "niitWarningCount": If(And(surtax["excessMagiCents"] > 0, surtax["directForm4797OrdinaryCents"] != 0), IntVal(1), IntVal(0)),
         }),
     }
 

@@ -65,9 +65,7 @@ export function calculateNetInvestmentIncomeTax(
   );
   const scheduleEAdjustmentCents = sumSafeCents([rentalAdjustmentCents, nonPassiveK1AdjustmentCents]);
   const includedScheduleECents = sumSafeCents([values.scheduleEOrdinaryIncomeCents, scheduleEAdjustmentCents]);
-  const included1099Rs = params.includesSpouseWages
-    ? (input.form1099Rs ?? [])
-    : (input.form1099Rs ?? []).filter((f) => f.owner !== "spouse");
+  const included1099Rs = params.includesSpouseWages ? input.form1099Rs : input.form1099Rs.filter((f) => f.owner !== "spouse");
   const annuityIncomeCents = line(
     sumSafeCents(
       included1099Rs
@@ -91,7 +89,7 @@ export function calculateNetInvestmentIncomeTax(
   const excludedPropertyGainCents = Math.min(activeGainCents, section1231.scheduleDGainCents);
   const cappedExcludedPropertyGainCents = Math.min(Math.max(0, values.allowableCapitalGainLossCents), excludedPropertyGainCents);
   const excludedScheduleDAdjustmentCents = cappedExcludedPropertyGainCents > 0 ? -cappedExcludedPropertyGainCents : 0;
-  const remainingActiveGainCents = Math.max(0, sumSafeCents([activeGainCents, -excludedPropertyGainCents]));
+  const remainingActiveGainCents = sumSafeCents([activeGainCents, -excludedPropertyGainCents]);
   const excludedRecaptureCents =
     values.form4797OrdinaryLossCents === undefined ? 0 : Math.min(remainingActiveGainCents, section1231.recapturedCents);
   const excludedOrdinaryLossCents =
@@ -199,14 +197,13 @@ export function calculateFederalOtherTaxes(
   const { totalIncomeCents, deductionCents, taxableIncomeBeforeFloorCents, obbbDeductions, capitalGainRates, incomeTaxCents } = values;
   const { netCapitalGainCents, unrecapturedSection1250GainCents, rate28GainCents, scheduleDLine10Cents } = capitalGainRates;
   const { taxableInterestCents, ordinaryDividendsCents, allowableCapitalGainLossCents, form4797OrdinaryLossCents } = sources;
-  const traderMtmNetOrdinaryGainLossCents = sources.traderMtm?.netOrdinaryGainLossCents ?? 0;
   const niit = calculateNetInvestmentIncomeTax(input, params, math, {
     ...values,
     taxableInterestCents,
     ordinaryDividendsCents,
     allowableCapitalGainLossCents,
-    ...(form4797OrdinaryLossCents !== undefined && { form4797OrdinaryLossCents }),
-    traderMtmNetOrdinaryGainLossCents,
+    form4797OrdinaryLossCents,
+    traderMtmNetOrdinaryGainLossCents: sources.traderMtm?.netOrdinaryGainLossCents ?? 0,
   });
   const { netInvestmentIncomeCents, niitCents, magiCents: niitMagiCents } = niit;
   const niitWarnings: EngineWarning[] =

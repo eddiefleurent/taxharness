@@ -50,6 +50,7 @@ function scheduleTwo(c, params, math) {
     ...pick(taxes, RETURN_AMOUNTS),
     form1116Line18Cents: section.form1116General?.worldwideTaxableIncomeCents ?? 0,
     form1116GeneralGrossCents: section.form1116General?.grossForeignIncomeCents ?? 0,
+    niitWarningCount: taxes.niitWarnings.length,
   };
 }
 
