@@ -20,6 +20,7 @@ import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { isRecord, toolResult } from "./result.js";
 import {
   type ComplexityLimits,
+  collectCallerLabels,
   createDiagnosticSanitizer,
   exceedsComplexityLimits,
   sanitizeDiagnostics,
@@ -160,7 +161,9 @@ export function buildWalletBasisPayload(preview: WalletBasisPreviewData, labels:
     const key = walletKey(broker, accountId);
     const existing = walletSanitizers.get(key);
     if (existing) return existing;
-    const own = createDiagnosticSanitizer([broker.trim(), accountId?.trim() ?? ""].filter((label) => label.length >= 2));
+    const ownLabels = new Set<string>();
+    collectCallerLabels({ broker, accountId }, ownLabels);
+    const own = createDiagnosticSanitizer([...ownLabels]);
     const combined = (message: string) => sanitizeLabels(own(message));
     walletSanitizers.set(key, combined);
     return combined;

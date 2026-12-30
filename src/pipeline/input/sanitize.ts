@@ -1,5 +1,6 @@
 import { isCallerLabelKey, STATIC_DIAGNOSTIC_MESSAGES } from "../../redaction/diagnostic-catalog.js";
 import { redactUnmaskedTins } from "../../redaction/tax-ids.js";
+import { W2_STATE_POSTAL_CODES } from "../../tax/core/schemas.js";
 
 const EMAIL_PATTERN = /[\p{L}\p{N}_.%+'-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.){1,8}[\p{L}\p{N}]{2,24}/gu;
 
@@ -48,6 +49,19 @@ const NON_PII_STATUTORY_LABELS: ReadonlySet<string> = new Set([
   "internal revenue service",
   "irs",
 ]);
+
+const SHORT_ENGLISH_WORDS = "a am an as at be by do go he hi i if in is it me my no of oh ok on or so to up us we".split(" ");
+
+const NON_IDENTIFYING_SHORT_LABELS: ReadonlySet<string> = new Set([
+  ...SHORT_ENGLISH_WORDS,
+  ...W2_STATE_POSTAL_CODES.map((code) => code.toLowerCase()),
+]);
+
+const PERSON_NAME_KEYS: ReadonlySet<string> = new Set(["firstName", "lastName", "name", "recipientName", "debtorName"]);
+
+function isNonIdentifyingShortLabel(label: string): boolean {
+  return NON_IDENTIFYING_SHORT_LABELS.has(label.trim().toLowerCase());
+}
 
 function isStatutoryPublicLabel(label: string): boolean {
   return NON_PII_STATUTORY_LABELS.has(label.trim().toLowerCase().replace(/\s+/g, " "));
@@ -110,6 +124,7 @@ function visitRecord(
 ): void {
   for (const [key, entry] of Object.entries(record)) {
     if (isCallerLabelKey(key) && typeof entry === "string") {
+      if (!PERSON_NAME_KEYS.has(key) && isNonIdentifyingShortLabel(entry)) continue;
       if (PRIORITY_LABEL_KEYS.has(key)) addLabelBounded(entry, priority, priorityBudget);
       else addLabelBounded(entry, secondary, secondaryBudget);
     } else if (Array.isArray(entry)) {
@@ -213,11 +228,18 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function wholeWordPattern(labels: readonly string[], flags: "giu" | "gu"): RegExp | null {
+  if (labels.length === 0) return null;
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${labels.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}])`, flags);
+}
+
 export function createDiagnosticSanitizer(labels: readonly string[]): (message: string) => string {
   const expanded = new Set<string>();
   for (const label of labels) {
     if (label.length === 0 || isStatutoryPublicLabel(label)) continue;
-    for (const part of boundedLabelParts(label)) expanded.add(part);
+    for (const part of boundedLabelParts(label)) {
+      expanded.add(isNonIdentifyingShortLabel(part) ? part.trim() : part);
+    }
   }
   const unique: string[] = [];
   let totalChars = 0;
@@ -230,13 +252,19 @@ export function createDiagnosticSanitizer(labels: readonly string[]): (message: 
   const longLabels = unique.filter((label) => label.length > MAX_SHORT_LABEL_LENGTH);
   const shortLabels = unique.filter((label) => label.length <= MAX_SHORT_LABEL_LENGTH);
   const longPattern = longLabels.length > 0 ? new RegExp(longLabels.map(escapeRegExp).join("|"), "giu") : null;
-  const shortPattern =
-    shortLabels.length > 0
-      ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${shortLabels.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}])`, "giu")
-      : null;
+  const patterns = [
+    longPattern,
+    wholeWordPattern(
+      shortLabels.filter((label) => !isNonIdentifyingShortLabel(label)),
+      "giu",
+    ),
+    wholeWordPattern(shortLabels.filter(isNonIdentifyingShortLabel), "gu"),
+  ];
   return (message: string): string => {
-    const afterLong = longPattern ? message.replace(longPattern, "[redacted]") : message;
-    const stripped = shortPattern ? afterLong.replace(shortPattern, "[redacted]") : afterLong;
+    let stripped = message;
+    for (const pattern of patterns) {
+      if (pattern) stripped = stripped.replace(pattern, "[redacted]");
+    }
     return redactUnmaskedTins(stripped.replace(EMAIL_PATTERN, "[redacted]"));
   };
 }
