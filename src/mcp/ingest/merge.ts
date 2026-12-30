@@ -33,6 +33,7 @@ import { calculateReturn } from "../../tax/engine.js";
 import { collectCallerLabels, createDiagnosticSanitizer } from "../core/sanitize.js";
 import { inputAfterEdit } from "../workspace/binding.js";
 import type { IngestWarning } from "./fs.js";
+import { looksLikeAcquisitionHistory, withAcquisitionHint } from "./hints.js";
 
 function lotKeyFor(existing: readonly unknown[]): (record: unknown) => string {
   const keyOf = RECORD_KEYS.capitalLots;
@@ -309,11 +310,20 @@ export async function buildBrokerDryRunPreview(options: {
   collectCallerLabels(options.base, labelSet);
   const sanitize = createDiagnosticSanitizer([...labelSet]);
   const previewWarnings: string[] = options.warnings.map((warning) => sanitize(warning.message));
+  const acquisitionFiles = new Set<string>();
+  const sanitizePreview = (message: string) =>
+    sanitize(
+      withAcquisitionHint(
+        message,
+        [...acquisitionFiles].some((name) => message.startsWith(`${name}: `)),
+      ),
+    );
   async function* streamPreviewFiles(): AsyncGenerator<BrokerImportFile> {
     for (const topDoc of options.documents) {
       const unpackWarnings: Array<{ filename: string; message: string }> = [];
       try {
         for await (const doc of expandDocuments([topDoc], options.zipBudget, unpackWarnings)) {
+          if (looksLikeAcquisitionHistory(doc)) acquisitionFiles.add(doc.filename);
           const bytes = typeof doc.content === "string" ? new TextEncoder().encode(doc.content) : doc.content;
           yield { name: doc.filename, bytes, ...(doc.txfReferenceProfile ? { txfReferenceProfile: doc.txfReferenceProfile } : {}) };
         }
@@ -345,7 +355,7 @@ export async function buildBrokerDryRunPreview(options: {
     baseDraft,
     (candidate) => calculateReturn(TaxReturnInputSchema.parse(candidate)),
     options.zipBudget,
-    sanitize,
+    sanitizePreview,
   );
   return maskAccountIds({
     dryRun: true,
