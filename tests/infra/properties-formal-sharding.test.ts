@@ -79,8 +79,6 @@ describe("formal check Bun worker sharding parity", () => {
 
         const script = cliffScript(seed);
         const runs = runSerialAndSharded(script);
-        const [serial, sharded] = (await runs) as [{ fed: unknown; state: unknown }, { fed: unknown; state: unknown }];
-        expect(sharded).toEqual(serial);
         const directSync = sweepTaxCliffs("state", {
           taxYears: [2025],
           filingStatuses: ["single"],
@@ -89,6 +87,8 @@ describe("formal check Bun worker sharding parity", () => {
           stateCenters: candidateAmounts,
           additionalCentersCents: [1_250_001],
         });
+        const [serial, sharded] = (await runs) as [{ fed: unknown; state: unknown }, { fed: unknown; state: unknown }];
+        expect(sharded).toEqual(serial);
         expect(serial.state).toEqual(JSON.parse(JSON.stringify(directSync)));
       },
     });

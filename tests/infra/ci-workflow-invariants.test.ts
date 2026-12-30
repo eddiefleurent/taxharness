@@ -287,6 +287,7 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
   it("requires the PR check job and every push-only job in the verify aggregator", () => {
     const verify = ci.verify!;
     expect(needsList(verify)).toEqual([
+      "pr-plan",
       "pr-check",
       "pr-mutation-oracles",
       "pr-mutation",
@@ -307,7 +308,7 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     expect(checkStep, "verify result-check step missing").not.toBeUndefined();
     expect(checkStep?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
     expect(checkStep?.env?.PR_CHECK).toBe("$" + "{{ needs.pr-check.result }}");
-    expect(checkStep?.env?.PR_MUTATION_NEEDED).toBe("$" + "{{ needs.pr-mutation-oracles.outputs.needed }}");
+    expect(checkStep?.env?.PR_RUN_MUTATION).toBe("$" + "{{ needs.pr-plan.outputs.run_mutation }}");
     expect(checkStep?.env?.FORMAL_MUTATION_NEEDED).toBe("$" + "{{ needs.formal-mutation-oracles.outputs.needed }}");
     expect(checkStep?.env?.BUILD).toBe("$" + "{{ needs.build.result }}");
     expect(checkStep?.env?.STATIC_CHECKS).toBe("$" + "{{ needs.static-checks.result }}");

@@ -22,6 +22,7 @@ import {
 } from "../../scripts/verify/pr-check-lanes.js";
 import { type PrCheckPlan, type PrCheckStepPlan, planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 import { executePlan } from "../../scripts/verify/pr-check-run.js";
+import { allLanesPlan } from "../../scripts/verify/pr-plan.js";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.js";
 import { runProperty } from "../helpers/property-harness.js";
 
@@ -46,12 +47,17 @@ afterAll(() => {
 });
 
 function workflowLanes(): PrCheckLane[] {
-  const s = z.object({ "fail-fast": z.literal(false), matrix: z.object({ lane: z.array(z.string()) }) });
-  const j = z.object({ needs: z.array(z.string()).optional(), strategy: s });
-  const w = z.object({ jobs: z.object({ "pr-check": j, "pr-mutation-oracles": z.object({ if: z.string() }), "pr-mutation": j }) });
+  const j = z.object({ "fail-fast": z.literal(false), matrix: z.object({ lane: z.unknown() }) });
+  const w = z.object({
+    jobs: z.object({ "pr-check": z.object({ strategy: j }), "pr-mutation": z.object({ needs: z.array(z.string()), strategy: j }) }),
+  });
   const { jobs } = w.parse(parse(readFileSync(".github/workflows/ci.yml", "utf8")));
   expect(jobs["pr-mutation"].needs).toEqual(["pr-mutation-oracles"]);
-  return [...jobs["pr-check"].strategy.matrix.lane, ...jobs["pr-mutation"].strategy.matrix.lane].map((raw) => {
+  expect(jobs["pr-check"].strategy.matrix.lane).toBe(
+    `\${{ fromJSON(needs.pr-plan.outputs.lanes || '${JSON.stringify(allLanesPlan().lanes)}') }}`,
+  );
+  const mutationLanes = z.array(z.string()).parse(jobs["pr-mutation"].strategy.matrix.lane);
+  return [...allLanesPlan().lanes, ...mutationLanes].map((raw) => {
     const lane = parseLane(raw);
     if (lane === null) throw new Error(`unparseable CI lane ${raw}`);
     return lane;
@@ -76,7 +82,7 @@ function sortedIds(items: readonly { id: number }[]): number[] {
 }
 
 describe("CI lanes cover the whole pr-check plan", () => {
-  it("lists every shard of every lane exactly once in the pull_request matrix", () => {
+  it("lists every shard of every lane exactly once in the full pull_request matrix", () => {
     const all = workflowLanes();
     expect([...new Set(all.map((lane) => lane.name))].sort()).toEqual(["checks", "cliffs", "formal", "mutation", "tests"]);
     expect(all.filter((lane) => lane.name === "mutation").length).toBe(2);

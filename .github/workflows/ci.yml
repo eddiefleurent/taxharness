@@ -24,22 +24,49 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Decides which PR runners are worth allocating (scripts/verify/pr-plan.ts). Every dependent job
+  # runs everything when this job gives no answer, and `verify` still fails if this job failed.
+  pr-plan:
+    name: Plan PR lanes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_formal: ${{ steps.plan.outputs.run_formal }}
+      run_cliffs: ${{ steps.plan.outputs.run_cliffs }}
+      run_mutation: ${{ steps.plan.outputs.run_mutation }}
+      test_shards: ${{ steps.plan.outputs.test_shards }}
+      lanes: ${{ steps.plan.outputs.lanes }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Set up Bun and install dependencies
+        uses: ./.github/actions/setup-bun
+
+      - name: Plan PR lanes
+        id: plan
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          bun scripts/verify/pr-plan.ts --base "origin/${PR_BASE_REF}" | tee -a "${GITHUB_OUTPUT}"
+
   pr-check:
     name: PR check (${{ matrix.lane }})
-    if: github.event_name == 'pull_request'
+    needs: [pr-plan]
+    if: github.event_name == 'pull_request' && !cancelled()
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        # Every pr-check step belongs to exactly one lane (scripts/verify/pr-check-lanes.ts).
-        # tests/infra/properties-pr-check-lanes.test.ts fails if a lane or shard is missing here.
-        lane:
-          - checks
-          - formal
-          - cliffs
-          - tests:1/3
-          - tests:2/3
-          - tests:3/3
+        # Every pr-check step belongs to exactly one lane (scripts/verify/pr-check-lanes.ts). The planner
+        # lists `checks` always and other lanes only when they have work. The fallback lists all of them.
+        lane: ${{ fromJSON(needs.pr-plan.outputs.lanes || '["checks","formal","cliffs","tests:1/3","tests:2/3","tests:3/3"]') }}
     timeout-minutes: 45
     steps:
       # Blobless history skips about 220 MB. `checks` keeps every blob: gitleaks reads each patch, and
@@ -289,8 +316,9 @@ jobs:
             fi
           fi
 
+      # Runs in `checks`, which every PR allocates, so skipping the formal lane never skips this gate.
       - name: Check diff-scoped proof sync
-        if: matrix.lane == 'formal'
+        if: matrix.lane == 'checks'
         env:
           PR_BASE_REF: ${{ github.base_ref }}
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -319,11 +347,10 @@ jobs:
 
   pr-mutation-oracles:
     name: PR check (mutation-oracles)
-    if: github.event_name == 'pull_request'
+    needs: [pr-plan]
+    if: github.event_name == 'pull_request' && !cancelled() && needs.pr-plan.outputs.run_mutation != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    outputs:
-      needed: ${{ steps.pr-mutation-plan.outputs.needed }}
     env:
       Z3_SOLVER_VERSION: "5.4.1.0"
       TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
@@ -337,23 +364,11 @@ jobs:
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
 
-      - name: Detect whether PR mutation is planned
-        id: pr-mutation-plan
-        env:
-          PR_BASE_REF: ${{ github.base_ref }}
-        run: |
-          set -euo pipefail
-          plan="$(bun scripts/verify/pr-check.ts --base "origin/${PR_BASE_REF}" --lane "mutation:1/2" --dry-run --json)"
-          needed="$(printf '%s' "${plan}" | bun -e 'const p = JSON.parse(await Bun.stdin.text()); console.log(p.steps.some((s) => s.kind === "formal-mutation" && !s.skipped) ? "true" : "false");')"
-          echo "needed=${needed}" >> "${GITHUB_OUTPUT}"
-
       - name: Detect Python version for Z3 cache
-        if: steps.pr-mutation-plan.outputs.needed == 'true'
         id: z3-python-version
         run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
 
       - name: Cache Z3 Python virtualenv
-        if: steps.pr-mutation-plan.outputs.needed == 'true'
         id: z3-venv-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -361,14 +376,13 @@ jobs:
           key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.z3-python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
 
       - name: Install Z3
-        if: steps.pr-mutation-plan.outputs.needed == 'true' && steps.z3-venv-cache.outputs.cache-hit != 'true'
+        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
         run: |
           python3 -m venv formal/.venv
           formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
 
       # Finished Z3 proofs are reused only while every file they opened keeps its hash (formal/z3/proof_cache.py).
       - name: Restore finished Z3 proofs
-        if: steps.pr-mutation-plan.outputs.needed == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-formal
@@ -378,18 +392,15 @@ jobs:
             formal-cache-formal-verify-${{ runner.os }}-
 
       - name: Reuse finished Z3 proofs
-        if: steps.pr-mutation-plan.outputs.needed == 'true'
         run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"
 
       - name: Certify and validate Z3 mutation oracles
-        if: steps.pr-mutation-plan.outputs.needed == 'true'
         env:
           PR_BASE_REF: ${{ github.base_ref }}
           PYTHONDONTWRITEBYTECODE: "1"
         run: bun formal/mutation/certify-oracles.ts --python formal/.venv/bin/python --out-dir "${RUNNER_TEMP}/mutation-oracles" --changed-from "origin/${PR_BASE_REF}"
 
       - name: Upload mutation Z3 oracles
-        if: steps.pr-mutation-plan.outputs.needed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-oracles
@@ -400,7 +411,7 @@ jobs:
   pr-mutation:
     name: PR check (${{ matrix.lane }})
     needs: [pr-mutation-oracles]
-    if: github.event_name == 'pull_request' && needs.pr-mutation-oracles.outputs.needed == 'true'
+    if: github.event_name == 'pull_request' && !cancelled() && needs.pr-mutation-oracles.result == 'success'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -420,12 +431,10 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Detect Python version for Z3 cache
-        if: needs.pr-mutation-oracles.outputs.needed == 'true'
         id: z3-python-version
         run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
 
       - name: Cache Z3 Python virtualenv
-        if: needs.pr-mutation-oracles.outputs.needed == 'true'
         id: z3-venv-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -433,13 +442,12 @@ jobs:
           key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.z3-python-version.outputs.version }}-z3-solver-5.4.1.0
 
       - name: Install Z3
-        if: needs.pr-mutation-oracles.outputs.needed == 'true' && steps.z3-venv-cache.outputs.cache-hit != 'true'
+        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
         run: |
           python3 -m venv formal/.venv
           formal/.venv/bin/pip install "z3-solver==5.4.1.0"
 
       - name: Download mutation Z3 oracles
-        if: needs.pr-mutation-oracles.outputs.needed == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mutation-oracles
@@ -460,7 +468,7 @@ jobs:
           PR_BASE_REF: ${{ github.base_ref }}
           PR_CHECK_LANE: ${{ matrix.lane }}
           TAXHARNESS_FAIL_ON_STDERR: "1"
-          TAXHARNESS_ORACLE_CAPTURE_DIR: ${{ needs.pr-mutation-oracles.outputs.needed == 'true' && format('{0}/mutation-oracles', runner.temp) || '' }}
+          TAXHARNESS_ORACLE_CAPTURE_DIR: ${{ runner.temp }}/mutation-oracles
           TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
           TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
           VITEST_FS_MODULE_CACHE: "0"
@@ -922,16 +930,17 @@ jobs:
         run: bun scripts/dev/replay-parity.ts
 
   # Branch-protection compatibility: the required check name is unchanged. On
-  # pull requests this aggregates the `pr-check` lanes (one failed or cancelled lane
-  # makes the whole job result non-success, and every push-only job is skipped);
-  # everywhere else it requires the full sharded suite and expects `pr-check` to be
-  # skipped. The active mutation job and `formal-mutation-summary` are skipped only
-  # when the active oracle job succeeds with `needed == 'false'`, and must succeed
-  # otherwise so kill ceilings across mutation shards are always enforced.
+  # pull requests this aggregates `pr-plan` and the `pr-check` lanes it listed (one failed or
+  # cancelled lane makes the whole job result non-success, and every push-only job is skipped);
+  # everywhere else it requires the full sharded suite and expects the PR jobs to be
+  # skipped. Mutation jobs and `formal-mutation-summary` are skipped only when `pr-plan`
+  # succeeded with `run_mutation == 'false'` (on main: the oracle job succeeded with
+  # `needed == 'false'`), and must succeed otherwise so kill ceilings are always enforced.
   verify:
     name: Typecheck, build, tests, formal checks, parity, E2E, eval, budgets
     needs:
       [
+        pr-plan,
         pr-check,
         pr-mutation-oracles,
         pr-mutation,
@@ -977,9 +986,10 @@ jobs:
       - name: Verify all required checks succeeded
         env:
           EVENT_NAME: ${{ github.event_name }}
+          PR_PLAN: ${{ needs.pr-plan.result }}
+          PR_RUN_MUTATION: ${{ needs.pr-plan.outputs.run_mutation }}
           PR_CHECK: ${{ needs.pr-check.result }}
           PR_MUTATION_ORACLES: ${{ needs.pr-mutation-oracles.result }}
-          PR_MUTATION_NEEDED: ${{ needs.pr-mutation-oracles.outputs.needed }}
           PR_MUTATION: ${{ needs.pr-mutation.result }}
           BUILD: ${{ needs.build.result }}
           STATIC_CHECKS: ${{ needs.static-checks.result }}
@@ -1000,7 +1010,7 @@ jobs:
           if [ "${EVENT_NAME}" = "pull_request" ]; then
             expected_pr="success"
             expected_push="skipped"
-            if [ "${PR_MUTATION_ORACLES}" = "success" ] && [ "${PR_MUTATION_NEEDED:-}" = "false" ]; then
+            if [ "${PR_PLAN}" = "success" ] && [ "${PR_RUN_MUTATION:-}" = "false" ]; then
               mutation_skipped=1
             fi
           else
@@ -1012,6 +1022,7 @@ jobs:
           fi
           failed=0
           for pair in \
+            "pr-plan:${PR_PLAN}" \
             "pr-check:${PR_CHECK}" \
             "pr-mutation-oracles:${PR_MUTATION_ORACLES}" \
             "pr-mutation:${PR_MUTATION}" \
@@ -1035,7 +1046,7 @@ jobs:
               else
                 expected="success"
               fi
-            elif [ "${job}" = "pr-mutation" ]; then
+            elif [ "${job}" = "pr-mutation" ] || [ "${job}" = "pr-mutation-oracles" ]; then
               if [ "${EVENT_NAME}" = "pull_request" ] && [ "${mutation_skipped}" -eq 1 ]; then
                 expected="skipped"
               else
@@ -1047,7 +1058,7 @@ jobs:
               else
                 expected="${expected_push}"
               fi
-            elif [ "${job}" = "pr-check" ] || [ "${job}" = "pr-mutation-oracles" ]; then
+            elif [ "${job}" = "pr-plan" ] || [ "${job}" = "pr-check" ]; then
               expected="${expected_pr}"
             else
               expected="${expected_push}"

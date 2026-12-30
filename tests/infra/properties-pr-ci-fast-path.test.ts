@@ -113,7 +113,7 @@ function parseWorkflow(path: string): Workflow {
 const workflow = parseWorkflow(CI_WORKFLOW);
 const nightlyWorkflow = parseWorkflow(NIGHTLY_WORKFLOW);
 
-const PR_ONLY_JOBS = ["pr-check", "pr-mutation-oracles", "pr-mutation"] as const;
+const PR_ONLY_JOBS = ["pr-plan", "pr-check", "pr-mutation-oracles", "pr-mutation"] as const;
 const PUSH_ONLY_JOBS = [
   "build",
   "static-checks",
@@ -202,7 +202,7 @@ describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", ()
     }
   });
 
-  it("runs pull_request jobs (pr-check, pr-mutation-oracles, pr-mutation) on ubuntu-latest", () => {
+  it("runs pull_request jobs (pr-plan, pr-check, pr-mutation-oracles, pr-mutation) on ubuntu-latest", () => {
     const prOnlyJobs = Object.entries(workflow.jobs)
       .filter(([, job]) => job.if?.startsWith("github.event_name == 'pull_request'") ?? false)
       .map(([jobId]) => jobId);
@@ -298,6 +298,8 @@ describe("verify aggregator behavior: PR accepts only pr-check, full-suite event
       { "pr-check": "failure" },
       { "pr-check": "cancelled" },
       { "pr-check": "skipped" },
+      { "pr-plan": "failure" },
+      { "pr-plan": "skipped" },
       { build: "success" },
       { "e2e-browser": "failure" },
       { "formal-mutation-summary": "failure" },

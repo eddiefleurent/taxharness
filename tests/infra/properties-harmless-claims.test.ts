@@ -93,7 +93,7 @@ async function testClaims(keys: readonly string[], rows: Readonly<Record<string,
   return checkClaims(mutantsForKeys(process.cwd(), new Set(keys)), {
     root: process.cwd(),
     replayPath: replay,
-    workers: Math.max(1, Math.min(8, availableParallelism())),
+    workers: Math.max(1, Math.min(4, availableParallelism())),
   });
 }
 
@@ -125,7 +125,7 @@ const SAMPLES = [
   "function part(v: number, step = 3): number {\n  let total = 0;\n  if (v <= 0) total -= step;\n  else if (v < 5) total += step;\n  else total = v / step;\n  return total;\n}\nexport const subject = (a: number, b: number): unknown => ({ x: part(a), y: part(b, 2), z: [a, b][0] ?? 9 });\n",
 ] as const;
 
-describe("harmless claim check", () => {
+describe.concurrent("harmless claim check", () => {
   it("runs exactly the changed code of the chosen mutant and otherwise leaves the source alone", () => {
     for (const source of SAMPLES) {
       const mutants = generateMutants("sample.ts", source);
@@ -155,7 +155,7 @@ describe("harmless claim check", () => {
   it("sorts false, true and unreached claims, and prints the same input for the same seed", async () => {
     const keys = [SOLAR_ONE_CENT, RETURN_CLAIM, TRUE_CLAIM, UNREACHED_CLAIM];
     const rows = { "extraForms.schedule8812WorksheetB": FAMILY_ROWS };
-    const verdicts = await testClaims(keys, rows);
+    const [verdicts, repeated] = await Promise.all([testClaims(keys, rows), testClaims([SOLAR_ONE_CENT], rows)]);
     const [solar, onReturn, held, unreached] = keys.map((key) => verdicts.find((verdict) => verdict.key === key));
 
     expect(solar?.status).toBe("false");
@@ -172,7 +172,7 @@ describe("harmless claim check", () => {
     expect(report.errors.join("\n")).toContain(`UNTESTED HARMLESS CLAIM: ${UNREACHED_CLAIM}`);
     expect(report.finds.map((find) => find.key).sort()).toEqual([SOLAR_ONE_CENT, RETURN_CLAIM].sort());
 
-    expect(await testClaims([SOLAR_ONE_CENT], rows)).toEqual([solar]);
+    expect(repeated).toEqual([solar]);
   }, 120_000);
 
   it("moves an input onto the exact limit of a condition that the changed code gets wrong", async () => {

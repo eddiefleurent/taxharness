@@ -94,7 +94,7 @@ function auditProjectGovernance(root: string, knownRepoFiles: ReadonlySet<string
     if (!ci.on || !Object.hasOwn(ci.on, "merge_group")) {
       violations.push(".github/workflows/ci.yml: missing on.merge_group trigger for merge queue verification");
     }
-    if (ci.jobs?.["pr-check"]?.if !== "github.event_name == 'pull_request'") {
+    if (ci.jobs?.["pr-check"]?.if !== "github.event_name == 'pull_request' && !cancelled()") {
       violations.push(".github/workflows/ci.yml: pr-check must stay scoped to pull_request so merge_group runs the full suite");
     }
     if (ci.jobs?.build?.if !== "github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'") {
