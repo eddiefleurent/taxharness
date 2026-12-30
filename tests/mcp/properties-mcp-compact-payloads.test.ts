@@ -347,7 +347,7 @@ describe("MCP compact payloads and line-filtered receipts", () => {
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 5 }), (variant) => {
         const input = realisticInput(2025, variant, 1_800_000);
-        const full = assertParity(dispatchToolCall("taxharness_receipts", { input })) as ReceiptBundlePayload;
+        const full = assertParity(dispatchToolCall("taxharness_receipts", { input, includeAll: true })) as ReceiptBundlePayload;
         const expectedAvailable = full.receipts.map((r) => ({ id: r.id, line: r.line }));
 
         const collision = assertParity(dispatchToolCall("taxharness_receipts", { input, lines: ["1"] })) as ReceiptBundlePayload;

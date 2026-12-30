@@ -242,7 +242,7 @@ describe("MCP DX: U.S. Treasury redaction, same-form explain_line resolution, an
         if (mode === "full_year" && stateResult.status === "calculated") {
           checkedCalculatedStates += 1;
         }
-        const toolRes = dispatchToolCall("taxharness_receipts", { input });
+        const toolRes = dispatchToolCall("taxharness_receipts", { input, includeAll: true });
         expect(toolRes.isError, `${code} ${mode}`).toBeUndefined();
         const bundle = parseResult<CalculationReceiptBundle>(toolRes);
         const stateReceipts = bundle.receipts.filter((receipt) => receipt.id.startsWith("state."));
