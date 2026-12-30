@@ -5,6 +5,7 @@ import { form1040DeductionLines } from "../obbb-deductions.js";
 import { chainedCapitalLots } from "../wash-sale-chains.js";
 import { line1zExtraSteps } from "./line-provenance-1040-extra.js";
 import { standardDeductionSteps } from "./line-provenance-benefits.js";
+import { equityOrdinaryIncomeBasisLabel, equityPlansByLotId } from "./line-provenance-capital.js";
 import {
   absentDocs,
   type Ctx,
@@ -99,6 +100,7 @@ export function line7(ctx: Ctx): LineProvenance {
   const t = trace(line7Label, "Capital gain or (loss)");
   const chained = ctx.chainedLots ?? chainedCapitalLots(input);
   const origin = buildCapitalLotContext(input.capitalLots).lotIndexById;
+  const plansByLotId = equityPlansByLotId(input);
   const at = (l: CapitalLot, j: number): number => (j < input.capitalLots.length ? j : (origin.get(l.id.replace(/#wash-\d+$/, "")) ?? j));
   const label = (l: CapitalLot, j: number) => `Capital lot #${at(l, j) + 1}${j < input.capitalLots.length ? "" : " (wash-sale split)"}`;
   const lots = chained.map((l, j) =>
@@ -119,8 +121,10 @@ export function line7(ctx: Ctx): LineProvenance {
     if (l.washSaleDisallowedCents > 0) out.push(fact("wash", l.washSaleDisallowedCents, "wash-sale adjustment (Form 8949)"));
     if ((l.washBasisAdjustmentCents ?? 0) > 0 && (l.adjustmentCents === undefined || l.adjustmentCode === "W"))
       out.push(fact("washbasis", -(l.washBasisAdjustmentCents ?? 0), "wash-sale basis carried to replacement (Form 8949 code B)"));
-    if ((l.esppOrdinaryIncomeCents ?? 0) > 0 && (l.adjustmentCents === undefined || l.adjustmentCode === "W"))
-      out.push(fact("esppbasis", -(l.esppOrdinaryIncomeCents ?? 0), "equity ordinary income added to basis (Form 8949 code B)"));
+    if ((l.esppOrdinaryIncomeCents ?? 0) > 0 && (l.adjustmentCents === undefined || l.adjustmentCode === "W")) {
+      const baseLotId = input.capitalLots[at(l, j)]?.id ?? l.id.replace(/#wash-\d+$/, "");
+      out.push(fact("equitybasis", -(l.esppOrdinaryIncomeCents ?? 0), equityOrdinaryIncomeBasisLabel(l, baseLotId, plansByLotId)));
+    }
     if ((l.basisReductionCents ?? 0) > 0 && (l.adjustmentCents === undefined || l.adjustmentCode === "W"))
       out.push(fact("basiscut", l.basisReductionCents ?? 0, "basis reduced to cost plus ordinary income (Form 8949 code B)"));
     if (l.adjustmentCents !== undefined && l.adjustmentCents !== 0)

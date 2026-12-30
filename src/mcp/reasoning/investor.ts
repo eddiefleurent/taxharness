@@ -9,6 +9,7 @@ import {
   buildEquityCompPayload,
   buildWalletBasisPayload,
   dispatchInvestorTool,
+  equityCompPreviewMeta,
   FILL_WALLET_BASIS_TOOL,
   INSPECT_WASH_SALES_TOOL,
   INVESTOR_TOOL_NAMES,
@@ -23,7 +24,7 @@ import { exceedsComplexityLimits } from "../core/sanitize.js";
 import { withLocalInputPathSchema } from "../io/local-input.js";
 import { appendWorkspaceEdit, inputAfterEdit, normalizeWorkspaceInput } from "../workspace/binding.js";
 import { evaluateWorkspaceInput, totalsOf } from "../workspace/eval.js";
-import { loadEffectiveWorkspaceInput } from "../workspace/sidecar.js";
+import { hydrateWorkspaceToolArgs, loadEffectiveWorkspaceInput } from "../workspace/sidecar.js";
 import {
   deltaPayload,
   loadWorkspace,
@@ -244,6 +245,18 @@ export async function dispatchLocalInvestorTool(
     const { apply: _apply, expectedRevision: _rev, ...previewArgs } = cleanArgs;
     const sources = ["input", "inputPath", "workspace"].filter((key) => previewArgs[key] !== undefined);
     if (sources.length !== 1) return fail("Provide exactly one of input, inputPath, or workspace.");
+    if (previewArgs.workspace !== undefined) {
+      const loaded = loadWorkspace(previewArgs.workspace, root);
+      if (!loaded.ok) return fail(loaded.error);
+      const hydrated = hydrateWorkspaceToolArgs(name, previewArgs, loaded.loaded);
+      if (!hydrated.ok) return fail(hydrated.error);
+      const result = dispatchInvestorTool(name, hydrated.args, LOCAL_COMPLEXITY_LIMITS);
+      if (name === RECONCILE_EQUITY_COMP_TOOL.name && !result.isError && result.structuredContent) {
+        const fixCount = Array.isArray(result.structuredContent.fixes) ? result.structuredContent.fixes.length : undefined;
+        return toolResult({ ...result.structuredContent, ...equityCompPreviewMeta(loaded.loaded.head.head, fixCount) });
+      }
+      return result;
+    }
     const resolved = await resolveLocalToolArgs(name, previewArgs, root);
     if (!resolved.ok) return fail(resolved.error);
     return dispatchInvestorTool(name, resolved.args, LOCAL_COMPLEXITY_LIMITS);
