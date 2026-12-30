@@ -1,25 +1,51 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
   assertCliffCatalogShape,
   assertTaxCliffReport,
   createFastPathStateCalculator,
+  enumerateCliffTasks,
+  resolveFormalWorkerCount,
   stateScenarios,
   sweepTaxCliffs,
+  sweepTaxCliffsSharded,
 } from "../../formal/states/cliff-catalog.js";
 import { type FilingStatus, type TaxYear, US_STATE_CODES } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { runProperty } from "../helpers/property-harness.js";
 
+const execFileAsync = promisify(execFile);
+
+async function sweepFederal2026(): Promise<ReturnType<typeof sweepTaxCliffs>> {
+  const options = { taxYears: [2026] as const, filingStatuses: ["mfj"] as const, seed: 0x5a7441 };
+  const workers = resolveFormalWorkerCount(enumerateCliffTasks("federal", options).length);
+  if (workers <= 1) return sweepTaxCliffs("federal", options);
+  const script = `import { sweepTaxCliffsSharded } from "./formal/states/cliff-catalog.ts"; const report = await sweepTaxCliffsSharded("federal", ${JSON.stringify(options)}); process.stdout.write(JSON.stringify(report));`;
+  const { stdout } = await execFileAsync("bun", ["-e", script], {
+    cwd: process.cwd(),
+    env: { ...process.env, TAXHARNESS_FORMAL_WORKERS: String(workers) },
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  return JSON.parse(stdout) as ReturnType<typeof sweepTaxCliffs>;
+}
+
 describe("statutory tax cliff catalog", () => {
-  it("observes sampled federal thresholds and regains pre-cliff income", () => {
-    const report = sweepTaxCliffs("federal", { taxYears: [2026], filingStatuses: ["mfj"], seed: 0x5a7441 });
+  it("observes sampled federal thresholds and regains pre-cliff income", async () => {
+    const report = await sweepFederal2026();
     expect(report.catalog.some(({ rule }) => rule.includes("second rate phase-down"))).toBe(true);
     assertTaxCliffReport(report);
     assertCliffCatalogShape("federal", report, false);
   }, 60_000);
 
-  it("checks sampled resident state cliffs and recovery against actual net tax", () => {
-    const report = sweepTaxCliffs("state", { taxYears: [2025], filingStatuses: ["single"], states: ["AZ", "NE", "SC"], seed: 0x57a7e });
+  it("checks sampled resident state cliffs and recovery against actual net tax", async () => {
+    const report = await sweepTaxCliffsSharded("state", {
+      taxYears: [2025],
+      filingStatuses: ["single"],
+      states: ["AZ", "NE", "SC"],
+      seed: 0x57a7e,
+    });
     expect(report.catalog).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ jurisdiction: "AZ", thresholdCents: 1_250_001 }),
@@ -30,7 +56,7 @@ describe("statutory tax cliff catalog", () => {
     assertCliffCatalogShape("state", report, false);
   }, 60_000);
 
-  it("accepts immediately recovering 1-cent multi-line rounding steps and rejects real unlisted drops", () => {
+  it("accepts immediately recovering 1-cent multi-line rounding steps and rejects real unlisted drops", async () => {
     const tax = (amount: number) =>
       calculateReturn({
         taxYear: 2022,
@@ -52,7 +78,11 @@ describe("statutory tax cliff catalog", () => {
         incomes.push(income);
       },
     });
-    const report = sweepTaxCliffs("federal", { taxYears: [2022], filingStatuses: ["single"], additionalCentersCents: incomes });
+    const report = await sweepTaxCliffsSharded("federal", {
+      taxYears: [2022],
+      filingStatuses: ["single"],
+      additionalCentersCents: incomes,
+    });
     expect(report.findings).toEqual([]);
     expect(() => assertTaxCliffReport(report)).not.toThrow();
 
@@ -93,7 +123,7 @@ describe("statutory tax cliff catalog", () => {
     const skippedNonFastPathIds = new Set<string>();
 
     for (const row of cases) {
-      for (const scenario of stateScenarios(row)) {
+      for (const scenario of stateScenarios(row, [], { boundaries: false })) {
         const fastEvaluate = createFastPathStateCalculator(scenario);
         if (!fastEvaluate) {
           skippedNonFastPathIds.add(`${row.state}/${scenario.id}`);

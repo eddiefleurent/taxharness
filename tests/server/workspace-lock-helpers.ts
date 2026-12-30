@@ -4,13 +4,14 @@ import { hostname, tmpdir, uptime } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, vi } from "vitest";
-import { normalizeLockHost, withFileLock, withFileLockAsync } from "../../src/workspace/lock.js";
+import { type LockOptions, normalizeLockHost, withFileLock, withFileLockAsync } from "../../src/workspace/lock.js";
 
 export const LOCK_MODULE_PATH = fileURLToPath(new URL("../../src/workspace/lock.ts", import.meta.url));
 export const HOST = normalizeLockHost(hostname());
 export const TOKEN = "00000000-0000-4000-8000-000000000001";
 export const OVER_CAP_MS = 11 * 60_000;
 export const DAY_MS = 24 * 60 * 60_000;
+export const FAST_LOCK = { unreadableLockStaleMs: 60, releaseGateBudgetMs: 180, releaseGateSyncBudgetMs: 50, acquireAttempts: 1 } as const;
 
 export const roots: string[] = [];
 export const children: ChildProcess[] = [];
@@ -60,6 +61,37 @@ export async function deadPid(): Promise<number> {
   return pid;
 }
 
+let sharedLive: { child: ChildProcess; pid: number } | undefined;
+let sharedDead = 0;
+
+export const sharedLivePid = (): number => {
+  if (!sharedLive) throw new Error("Shared lock sleeper not started");
+  return sharedLive.pid;
+};
+
+export const sharedDeadLockPid = (): number => sharedDead;
+
+export async function startSharedLockResources(): Promise<void> {
+  sharedLive = await spawnSleeper();
+  const index = children.indexOf(sharedLive.child);
+  if (index >= 0) children.splice(index, 1);
+  sharedDead = await deadPid();
+}
+
+export async function stopSharedLockResources(): Promise<void> {
+  if (sharedLive) await stopChild(sharedLive.child);
+}
+
+export const failingLock = (lockPath: string, gatePath: string, gateContents: string, error: Error) =>
+  withFileLockAsync(
+    lockPath,
+    async () => {
+      writeFileSync(gatePath, gateContents);
+      throw error;
+    },
+    FAST_LOCK,
+  );
+
 export function cleanupLockTestResources(): Promise<void> {
   return Promise.all(children.map((child) => stopChild(child))).then(() => {
     children.length = 0;
@@ -68,13 +100,17 @@ export function cleanupLockTestResources(): Promise<void> {
   });
 }
 
-export function expectSyncGateRelease(lockPath: string, gateContents: string, expected: string): void {
+export function expectSyncGateRelease(lockPath: string, gateContents: string, expected: string, options?: LockOptions): void {
   const waitSpy = vi.spyOn(Atomics, "wait");
   try {
-    const result = withFileLock(lockPath, () => {
-      writeFileSync(`${lockPath}.break`, gateContents);
-      return expected;
-    });
+    const result = withFileLock(
+      lockPath,
+      () => {
+        writeFileSync(`${lockPath}.break`, gateContents);
+        return expected;
+      },
+      options,
+    );
     expect(result).toBe(expected);
     const totalSleepMs = waitSpy.mock.calls.reduce((sum, call) => sum + (typeof call[3] === "number" ? call[3] : 0), 0);
     expect(totalSleepMs).toBeLessThanOrEqual(500);
@@ -90,13 +126,18 @@ export async function expectAsyncGateRelease(
   gateContents: string,
   expected: string,
   lockRemaining: boolean,
+  options?: LockOptions,
 ): Promise<void> {
   const waitSpy = vi.spyOn(Atomics, "wait");
   try {
-    const result = await withFileLockAsync(lockPath, async () => {
-      writeFileSync(`${lockPath}.break`, gateContents);
-      return expected;
-    });
+    const result = await withFileLockAsync(
+      lockPath,
+      async () => {
+        writeFileSync(`${lockPath}.break`, gateContents);
+        return expected;
+      },
+      options,
+    );
     expect(result).toBe(expected);
     expect(waitSpy).not.toHaveBeenCalled();
   } finally {
