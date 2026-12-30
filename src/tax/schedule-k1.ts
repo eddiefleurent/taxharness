@@ -187,6 +187,13 @@ function categoryAmount(afterBasis: readonly number[], category: BasisLossCatego
   );
 }
 
+function k1Share(used: number, basisLoss: number, activityIncomeLoss: number, deductions = 0): number {
+  const offset = Math.min(basisLoss, gain(activityIncomeLoss));
+  const remaining = sumSafeCents([basisLoss, -offset]);
+  const [share] = proRataShares(used, [remaining, loss(activityIncomeLoss), deductions]);
+  return sumSafeCents([offset, share]);
+}
+
 function atRiskAllowed(afterBasis: readonly number[], income: number, record: AtRiskActivityInput) {
   const capLoss = categoryAmount(afterBasis, "netCapital");
   const s1231Loss = categoryAmount(afterBasis, "netSection1231");
@@ -202,11 +209,16 @@ function atRiskAllowed(afterBasis: readonly number[], income: number, record: At
     taxPreferenceDeductionsCents: sumSafeCents([record.taxPreferenceDeductionsCents, prefLoss]),
   };
   const result = calculateForm6198(merged);
-  const tier3Allowed = proRataShares(Math.min(tier3Total, result.currentUsedByTier.ordinaryCents), tier3Weights);
+  const used = result.currentUsedByTier;
+  const ordinary = k1Share(used.ordinaryCents, tier3Total, record.ordinaryIncomeCents, record.otherDeductionsCents);
+  const capital = k1Share(used.capitalCents, capLoss, record.dispositionGainLossCents);
+  const [section1231] = proRataShares(used.section1231Cents, [s1231Loss, record.section1231LossCents]);
+  const [preference] = proRataShares(used.taxPreferenceCents, [prefLoss, record.taxPreferenceDeductionsCents]);
+  const tier3Allowed = proRataShares(ordinary, tier3Weights);
   const allowed = zip(BASIS_LOSS_CATEGORIES.slice(), afterBasis).map(([category, amount]) => {
-    if (category === "netCapital") return result.currentUsedByTier.capitalCents;
-    if (category === "netSection1231") return result.currentUsedByTier.section1231Cents;
-    if (category === "section59e") return result.currentUsedByTier.taxPreferenceCents;
+    if (category === "netCapital") return capital;
+    if (category === "netSection1231") return section1231;
+    if (category === "section59e") return preference;
     if (category === "charitable" || category === "foreignTaxes") return amount;
     return sumSafeCents(
       zip(TIER3_K1_CATEGORIES.slice(), tier3Allowed)

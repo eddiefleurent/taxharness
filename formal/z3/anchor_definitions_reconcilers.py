@@ -1,7 +1,5 @@
 """Ordered source anchors for the six computational reconciler families."""
 
-from __future__ import annotations
-
 
 def _ordered_reconcilers() -> dict[str, list[str]]:
     return {
@@ -86,9 +84,10 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "ordinaryBusiness: loss(k1.ordinaryBusinessCents),",
             "netCapital: sumSafeCents([loss(k1.netShortTermCapitalGainCents), loss(k1.netLongTermCapitalGainCents)]),",
             "allowed: rows.map((r) => sumSafeCents([r.allowedFromStockCents, r.allowedFromDebtCents])),",
-            "ordinaryIncomeCents: sumSafeCents([record.ordinaryIncomeCents, -tier3Total]),",
-            "dispositionGainLossCents: sumSafeCents([record.dispositionGainLossCents, -capLoss]),",
-            "const tier3Allowed = proRataShares(Math.min(tier3Total, result.currentUsedByTier.ordinaryCents), tier3Weights);",
+            "const offset = Math.min(basisLoss, gain(activityIncomeLoss));",
+            "const [share] = proRataShares(used, [remaining, loss(activityIncomeLoss), deductions]);",
+            "ordinaryIncomeCents: sumSafeCents([record.ordinaryIncomeCents, -tier3Total]), dispositionGainLossCents: sumSafeCents([record.dispositionGainLossCents, -capLoss]),",
+            "const tier3Allowed = proRataShares(ordinary, tier3Weights);",
             'if (category === "charitable" || category === "foreignTaxes") return amount;',
         ],
         "src/tax/k1-self-employment.ts": [
@@ -154,6 +153,7 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "sumSafeCents([Math.max(0, sumSafeCents([expensesCents, -f.deductionsAllocableCents])), f.housingDeductionCents]),",
         ],
         "src/tax/schedule-k1-routing.ts": [
+            '-priorByTier.taxPreferenceCents, -allowedOf(row, "section59e"),',
             "const tradePassive = !k1.materialParticipation;",
             "const net1231 = sumSafeCents([gain(k1.netSection1231GainCents), -allowedOf(row, \"netSection1231\"), -priorByTier.section1231Cents]);",
             "const rentalPassive = !(realEstateProfessional && k1.materialParticipation);",

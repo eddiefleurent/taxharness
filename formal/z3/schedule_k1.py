@@ -15,10 +15,6 @@ ORD, RRE, ORENT, CAP, S1231, OTHER, S179, CHAR, INV, S59E, OTHER_DED, FOREIGN = 
 TIER3 = (ORD, RRE, ORENT, OTHER, S179, INV, OTHER_DED)
 
 
-def _min(a, b):
-    return If(a < b, a, b)
-
-
 def _max0(value):
     return If(value > 0, value, IntVal(0))
 
@@ -60,7 +56,7 @@ def basis_increase(k: dict):
 
 
 def waterfall_model(
-    gross, allowed_basis, income, at_risk, *, prior_by_tier=None, ctx: Contracts | None = None, skip_basis: bool = False,
+    gross, allowed_basis, income, at_risk, *, prior_by_tier=None, activity=None, ctx: Contracts | None = None, skip_basis: bool = False,
 ):
     stage = gross if skip_basis else allowed_basis
     cap = stage[CAP]
@@ -68,15 +64,27 @@ def waterfall_model(
     t3_weights = [stage[i] for i in TIER3]
     t3_total = _sum(t3_weights)
     pref = stage[S59E]
+    activity = activity or {}
+    ordinary = _v(activity, "ordinary")
+    disposition = _v(activity, "disposition")
+    deductions = IntVal(_v(activity, "deductions"))
     f = form_6198_model(
-        -t3_total, -cap, s1231, income, IntVal(0), pref, *at_risk, prior_by_tier=prior_by_tier, ctx=ctx,
+        ordinary - t3_total, disposition - cap, s1231, income, deductions, pref, *at_risk, prior_by_tier=prior_by_tier, ctx=ctx,
     )
-    t3_allowed = pro_rata_shares(_min(t3_total, f["currentUsedByTier"][2]), t3_weights, ctx=ctx)
+    used = f["currentUsedByTier"]
+
+    def attributed(loss, external, allowed, other):
+        net = _max0(loss - max(0, external))
+        return loss - net + pro_rata_shares(allowed, [net, IntVal(max(0, -external)), other], ctx=ctx)[0]
+
+    ordinary_share = attributed(t3_total, ordinary, used[2], deductions)
+    capital_share = attributed(cap, disposition, used[0], IntVal(0))
+    t3_allowed = pro_rata_shares(ordinary_share, t3_weights, ctx=ctx)
     t3_map = dict(zip(TIER3, t3_allowed, strict=True))
     after = []
     for i in range(CATEGORIES):
         if i == CAP:
-            after.append(f["currentUsedByTier"][0])
+            after.append(capital_share)
         elif i == S1231:
             after.append(f["currentUsedByTier"][1])
         elif i == S59E:
@@ -99,6 +107,7 @@ def _basis(case: dict, k: dict, current: list):
     totals = list(current)
     totals[ORD] = totals[ORD] + IntVal(b.get("carryOrd", 0))
     totals[CAP] = totals[CAP] + IntVal(b.get("carryCap", 0))
+    totals[S59E] = IntVal(b.get("carryPref", 0))
     inc = basis_increase(k)
     dist = IntVal(b.get("dist", 0) + _v(k, "dist"))
     nonded = IntVal(b.get("nonded", 0) + _v(k, "nonded"))
@@ -135,7 +144,7 @@ def schedule_k1_terms(case: dict) -> dict:
             tuple(IntVal(pb.get(key, 0)) for key in ("capital", "section1231", "ordinary", "taxPreference"))
             if pb is not None else None
         )
-        w = waterfall_model(gross, after_basis, activity_income(k), args, prior_by_tier=prior_by_tier)
+        w = waterfall_model(gross, after_basis, activity_income(k), args, prior_by_tier=prior_by_tier, activity=a)
         after, prior_used, prior_tiers, t3_total = w["after"], w["priorUsed"], w["priorUsedByTier"], w["t3Total"]
     st, lt = IntVal(_v(k, "st")), IntVal(_v(k, "lt"))
     allowed_cap = after[CAP] + prior_tiers[0]
@@ -144,7 +153,7 @@ def schedule_k1_terms(case: dict) -> dict:
     trade_weight = _max0(IntVal(_v(k, "ordinary"))) + _max0(IntVal(_v(k, "other"))) + gross[ORD] + gross[OTHER]
     rental_weight = _max0(IntVal(_v(k, "rental"))) + _max0(IntVal(_v(k, "otherRental"))) + gross[RRE] + gross[ORENT]
     prior_trade, prior_rental = split_prior_at_risk(prior_tiers[2], trade_weight, rental_weight)
-    trade = _max0(IntVal(_v(k, "ordinary"))) + _max0(IntVal(_v(k, "other"))) - after[ORD] - after[OTHER] - prior_trade
+    trade = _max0(IntVal(_v(k, "ordinary"))) + _max0(IntVal(_v(k, "other"))) - after[ORD] - after[OTHER] - prior_trade - prior_tiers[3] - after[S59E]
     rental = _max0(IntVal(_v(k, "rental"))) + _max0(IntVal(_v(k, "otherRental"))) - after[RRE] - after[ORENT] - prior_rental
     material = bool(k.get("material"))
     trade_passive = not material
@@ -166,7 +175,7 @@ def schedule_k1_terms(case: dict) -> dict:
         "short": _max0(st) - short_loss, "long": _max0(lt) - long_loss - unsplit_cap,
         "unsplitCap": unsplit_cap, "mixedPriorSplit": mixed_prior_split,
         "s1231": If(passive1231 < 0, IntVal(0), net1231), "passive1231": passive1231,
-        "foreign": after_basis[FOREIGN], "otherDed": after[OTHER_DED] + prior_tiers[3],
+        "foreign": after_basis[FOREIGN], "otherDed": after[OTHER_DED],
         "se": se["amount"], "seDerived": se["derived"], "seExcluded": se["excluded"],
         "char": after_basis[CHAR], "inv": after[INV],
         "qbi": k1_qbi_item(k, current_losses(k), after, prior_tiers[2], [ORD, RRE, ORENT, OTHER, S179]),
@@ -256,7 +265,7 @@ def _carryovers(case: dict) -> list:
     if not basis:
         return []
     missing = None if case["form"] == "1041" or case.get("unlinked") else 0
-    carried = {ORD: basis.get("carryOrd") or missing, CAP: basis.get("carryCap") or missing}
+    carried = {ORD: basis.get("carryOrd") or missing, CAP: basis.get("carryCap") or missing, S59E: basis.get("carryPref") or missing}
     return [[carried.get(category, missing) for category in range(CATEGORIES)]]
 
 
@@ -267,7 +276,7 @@ def _merged(case: dict, t: dict, v: dict) -> list:
     dist = (b or {}).get("dist", 0) + (_v(k, "dist") if t["tracked"] else 0)
     ordinary = None
     if a:
-        ordinary = -v["t3Total"] if case["form"] != "1041" else 0
+        ordinary = _v(a, "ordinary") - (v["t3Total"] if case["form"] != "1041" else 0)
     return [s_corp, dist if s_corp else None, partner, dist if partner else None, bool(a), ordinary]
 
 

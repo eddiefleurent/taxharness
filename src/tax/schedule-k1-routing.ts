@@ -86,6 +86,8 @@ function routeK1(k1: ScheduleK1Detail, row: K1TierRow, realEstateProfessional: b
     -allowedOf(row, "ordinaryBusiness"),
     -allowedOf(row, "other"),
     -priorTrade,
+    -priorByTier.taxPreferenceCents,
+    -allowedOf(row, "section59e"),
   ]);
   const rental = sumSafeCents([
     gain(k1.netRentalRealEstateCents),
@@ -120,7 +122,7 @@ function routeK1(k1: ScheduleK1Detail, row: K1TierRow, realEstateProfessional: b
     section1231Cents: passive1231 < 0 ? 0 : net1231,
     passiveSection1231Cents: passive1231,
     foreignTaxCents: basisAllowedOf(row, "foreignTaxes"),
-    unroutedOtherDeductionsCents: sumSafeCents([allowedOf(row, "otherDeductions"), priorByTier.taxPreferenceCents]),
+    unroutedOtherDeductionsCents: allowedOf(row, "otherDeductions"),
     charitableCents: basisAllowedOf(row, "charitable"),
     investmentInterestCents: allowedOf(row, "investmentInterest"),
     selfEmployment: k1ScheduleSeCents(k1, 0),

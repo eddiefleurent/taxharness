@@ -17,6 +17,11 @@ def _c(
 
 def schedule_k1_cases() -> list[dict]:
     return [
+        _c("1120S", {"ordinary": -100_000, "material": True}, basis={"begin": 100_000}, at_risk={"ordinary": 50_000}),
+        _c("1065", {"ordinary": -1000}, basis={"begin": 1000}, at_risk={"ordinary": 500, "deductions": 500, "begin": 500}),
+        _c("1065", {"lt": -1000}, basis={"begin": 1000}, at_risk={"disposition": -3000, "begin": 2000}),
+        _c("1065", {"lt": -1000}, basis={"begin": 1000}, at_risk={"disposition": 500}),
+        _c("1120S", {"material": True}, basis={"begin": 5000, "carryPref": 5000}, at_risk={"begin": 2500}),
         _c("1120S", {"ordinary": -2_500_000, "interest": 50_000, "lt": 300_000, "material": True}, basis={"begin": 1_000_000}, at_risk={"begin": 1_000_000}),
         _c("1120S", {"ordinary": -800_000, "rental": -200_000, "s179": 100_000, "material": True}, basis={"begin": 500_000, "dist": 100_000}),
         _c("1120S", {"ordinary": -800_000, "s179": 100_000}, basis={"begin": 500_000, "carryOrd": 300_000}),
