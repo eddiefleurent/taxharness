@@ -140,6 +140,7 @@ describe("Crypto capital CSV properties", () => {
         expect(lots).toMatchObject(expected);
         expect(sink.capitalLots).toMatchObject(expected);
         expect(warnings).toEqual([
+          expect.stringMatching(/CSV record 3: no 1099-DA\/1099-B reporting or coverage column found.*reportedOn1099B: false/i),
           expect.stringMatching(/CSV record 4: missing cost basis.*supply the acquisition cost/i),
           expect.stringMatching(/CSV record 6: skipped ordinary crypto income/i),
         ]);
