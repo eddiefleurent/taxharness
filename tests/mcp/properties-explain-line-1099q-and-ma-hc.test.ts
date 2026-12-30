@@ -283,6 +283,71 @@ describe("explain_line Schedule 1 line 8z 1099-Q provenance and MA Schedule HC e
     );
   });
 
+  it("does not attribute a whole-dollar rounding residual to input.additionalIncomeCents", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 100, max: 200_000 }), (varyingCents) => {
+        for (const miscCents of [5050, varyingCents]) {
+          const input = TaxReturnInputSchema.parse({
+            taxYear: 2025,
+            filingStatus: "single",
+            state: "none",
+            roundingMode: "wholeDollar",
+            w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
+            form1099Miscs: [{ id: "m1", payer: "Payer", box3OtherIncomeCents: miscCents, subjectToSeTax: false }],
+          });
+          const result = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "8z" });
+          expect(result.isError).toBeUndefined();
+          const payload = parseResult<ExplainLinePayload>(result);
+          expect(payload.line.amountCents).toBe(Math.round(miscCents / 100) * 100);
+          expect(payload.line.given.some((fact) => fact.source.includes("input.form1099Miscs"))).toBe(true);
+          expect(payload.line.given.every((fact) => !fact.source.includes("input.additionalIncomeCents"))).toBe(true);
+          expect(JSON.stringify(payload.line)).not.toContain("input.additionalIncomeCents");
+        }
+      }),
+      { numRuns: 8 },
+    );
+  });
+
+  it("keeps line 8d and line 8z explanations when offsetting manual income makes line 10 zero", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 13_000_000 }), (varyingCents) => {
+        for (const offsetCents of [1_000_000, varyingCents]) {
+          const input = TaxReturnInputSchema.parse({
+            taxYear: 2025,
+            filingStatus: "single",
+            state: "none",
+            roundingMode: "cents",
+            additionalIncomeCents: offsetCents,
+            w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 20_000_000, box2FedWithheldCents: 1_000_000 }],
+            foreignEarnedIncome: [
+              {
+                owner: "primary",
+                qualifyingTest: "bona_fide_residence",
+                qualifyingDays: 365,
+                foreignEarnedWagesCents: offsetCents,
+                electForeignEarnedIncomeExclusion: true,
+                electHousingExclusion: false,
+              },
+            ],
+          });
+          const line8dResult = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "8d" });
+          expect(line8dResult.isError).toBeUndefined();
+          const line8d = parseResult<ExplainLinePayload>(line8dResult);
+          expect(line8d.line.amountCents).toBe(-offsetCents);
+          expect(line8d.line.label).toBe("Foreign earned income exclusion (Form 2555)");
+          expect(line8d.line.given.some((fact) => fact.source === "input.foreignEarnedIncome")).toBe(true);
+
+          const line8zResult = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "8z" });
+          expect(line8zResult.isError).toBeUndefined();
+          const line8z = parseResult<ExplainLinePayload>(line8zResult);
+          expect(line8z.line.amountCents).toBe(offsetCents);
+          expect(line8z.line.given.some((fact) => fact.source === "input.additionalIncomeCents")).toBe(true);
+        }
+      }),
+      { numRuns: 8 },
+    );
+  });
+
   it("emits MA_SCHEDULE_HC_REQUIRED in MA Form 1 export warnings with zero invariants", async () => {
     await fc.assert(
       fc.property(fc.integer({ min: 1_000_000, max: 20_000_000 }), fc.integer({ min: 0, max: 1_000_000 }), (wagesCents, withheldCents) => {

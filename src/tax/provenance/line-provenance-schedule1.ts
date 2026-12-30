@@ -30,7 +30,6 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   const { input, fed } = ctx;
   const out: LineProvenance[] = [];
   const addlIncome = additionalIncomeCents(fed);
-  if (addlIncome === 0 && fed.adjustmentsCents === 0) return out;
 
   const breaks = individualBreakAmounts(fed.individualBreaks);
   const part1Parts: { id: string; amountCents: number }[] = [];
@@ -57,12 +56,28 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
     -unemployment,
     -stateRefund,
   ]);
+  const hasPart1Activity = [
+    stateRefund,
+    fed.scheduleCNetProfitCents,
+    fed.form4797OrdinaryLossCents,
+    fed.scheduleEOrdinaryIncomeCents,
+    fed.scheduleF?.line34NetFarmProfitCents ?? 0,
+    unemployment,
+    gambling,
+    form2555ExclusionCents,
+    alaska,
+    excessBusinessLossLine8pCents,
+    line8zCents,
+  ].some((amount) => amount !== 0);
+  if (!hasPart1Activity && addlIncome === 0 && fed.adjustmentsCents === 0) return out;
+
   const form1099QTaxableCents = fed.form1099Q?.totalTaxableEarningsCents ?? 0;
   const hasForm1099QIncome = form1099QTaxableCents > 0;
   const remainingOtherIncomeCents = sumSafeCents([line8zCents, -(hasForm1099QIncome ? form1099QTaxableCents : 0)]);
   const form1099QOnly = hasForm1099QIncome && remainingOtherIncomeCents === 0;
   const miscOtherIncomeCents = sumSafeCents(input.form1099Miscs.map(form1099MiscOtherIncomeCents));
   const hasMiscOtherIncome = miscOtherIncomeCents > 0;
+  const hasManualOtherIncome = (input.additionalIncomeCents ?? 0) !== 0;
   const otherIncomeLabel = form1099QOnly
     ? "Other income (Form 1099-Q taxable earnings)"
     : hasForm1099QIncome
@@ -74,11 +89,9 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   } else {
     if (hasMiscOtherIncome) otherIncomeSources.push("input.form1099Miscs");
     if (hasForm1099QIncome) otherIncomeSources.push("input.form1099Qs");
-    const nonDocumentOtherIncomeCents = sumSafeCents([remainingOtherIncomeCents, -(hasMiscOtherIncome ? miscOtherIncomeCents : 0)]);
-    if (nonDocumentOtherIncomeCents !== 0 || otherIncomeSources.length === 0) {
-      otherIncomeSources.push("input.additionalIncomeCents");
-    }
+    if (hasManualOtherIncome) otherIncomeSources.push("input.additionalIncomeCents");
   }
+  if (otherIncomeSources.length === 0) otherIncomeSources.push("federal.otherIncomeCents");
   const otherIncomeSource = otherIncomeSources.join(" + ");
 
   emitPartLine(
