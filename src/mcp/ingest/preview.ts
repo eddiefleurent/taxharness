@@ -77,6 +77,7 @@ export async function buildBrokerDryRunPreview(options: {
   const parsedState = StateCodeSchema.safeParse(options.state ?? options.base.state);
   const baseDraft: TaxReturnInputDraft = {
     ...options.base,
+    ...(options.base.roundingMode === undefined ? { roundingMode: "wholeDollar" as const } : {}),
     taxYear: options.taxYear,
     filingStatus: parsedStatus.success ? parsedStatus.data : "mfj",
     state: parsedState.success ? parsedState.data : "none",
