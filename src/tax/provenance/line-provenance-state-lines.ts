@@ -172,7 +172,12 @@ export function buildPrintedStateLines(
     const isPaRentalLine = code === "PA" && (lineKey === "6" || lineKey === "6-E");
     const special =
       resolveSpecialStateLine(t, input, code, lineKey, row, summaryFinals, federal, federalFinals) ??
-      resolveUpstreamStateLine(t, input, code, lineKey, { printed: printedFinals, summary: summaryFinals, federal: federalFinals });
+      resolveUpstreamStateLine(t, input, code, lineKey, {
+        printed: printedFinals,
+        summary: summaryFinals,
+        federal: federalFinals,
+        federal2441: federal?.form2441,
+      });
     const ncScheduleSRefs = [...printedFinals].filter(([key]) => /^S\d|^S-OTHER$|^PTET-EXCL$/.test(key)).map(([, id]) => id);
     if (special) {
       from = special.from;

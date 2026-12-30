@@ -282,4 +282,35 @@ describe("Schedule C and MD provenance completeness", () => {
       { numRuns: 15 },
     );
   });
+
+  it("explains the $3,000 MD line 9 cap for one qualifying person and $5,000 entered", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 30_000, max: 120_000 }), async (wages) => {
+        const { prov } = explain({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "MD",
+          mdCounty: "Howard",
+          w2s: [w2("MD", wages)],
+          dependentCareExpensesCents: 500_000,
+          dependentCareQualifyingPersons: 1,
+        });
+        const nine = find(prov.states.MD!, "9");
+        expect(nine.amountCents).toBe(300_000);
+        expect(given(nine, "input.dependentCareExpensesCents")).toEqual([500_000]);
+        expect(nine.given.some((fact) => fact.source === "federal.form2441.eligibleExpensesCents" && fact.amountCents === 300_000)).toBe(
+          true,
+        );
+        expect(nine.given.some((fact) => fact.label === "1 qualifying person")).toBe(true);
+        expect(nine.given.some((fact) => fact.source === "Form 502 line 9" && fact.amountCents === 300_000)).toBe(true);
+        const text = [...nine.given.map((fact) => `${fact.label} ${fact.summary ?? ""}`), ...nine.steps.map((step) => step.statement)].join(
+          " ",
+        );
+        expect(text).toContain("$3,000");
+        expect(text).toContain("1 qualifying person");
+        expect(text).toContain("cap");
+      }),
+      { numRuns: 12 },
+    );
+  });
 });

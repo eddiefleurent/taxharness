@@ -1,4 +1,5 @@
-import { form1040LineLabels, taxParamsFor } from "../core/index.js";
+import type { Form2441Result } from "../core/form-2441.js";
+import { form1040LineLabels, formatUsd, taxParamsFor } from "../core/index.js";
 import type { TaxReturnInput } from "../core/schemas.js";
 import type { StateReturnResult } from "../core/state-types.js";
 import { includedW2Entries } from "./line-provenance-support.js";
@@ -8,6 +9,7 @@ interface UpstreamRefs {
   printed: ReadonlyMap<string, string>;
   summary: ReadonlyMap<string, string>;
   federal?: ReadonlyMap<string, string> | undefined;
+  federal2441?: Form2441Result | undefined;
 }
 
 interface UpstreamLine {
@@ -22,6 +24,7 @@ interface Sources {
   printed: (...keys: string[]) => string[];
   summary: (...keys: string[]) => string[];
   federal: (key: "agi" | "taxable" | "ssTaxable" | "eic" | "careCredit") => string[];
+  federal2441: () => Form2441Result | undefined;
   status: () => string;
   residency: (code: string) => string;
   ssa: () => string[];
@@ -71,7 +74,49 @@ const RULES: Partial<Record<StateReturnResult["code"], Readonly<Record<string, R
     "1": (s) => s.federal("agi"),
     "1b": (s) => [...s.wages(), ...s.selfEmployment()],
     "502SU hh": (s) => s.printed("502SU ab"),
-    "9": (s) => s.careExpenses(),
+    "9": (s) => {
+      const enteredCents = s.input.dependentCareExpensesCents;
+      const form2441 = s.federal2441();
+      const persons =
+        form2441?.qualifyingPersons ??
+        s.input.dependentCareQualifyingPersons ??
+        Math.min(2, s.input.federalDependentCredits?.dependents?.length ?? 0);
+      const capCents = persons >= 2 ? 600_000 : 300_000;
+      const capLabel = formatUsd(capCents);
+      const eligibleCents = form2441?.eligibleExpensesCents ?? enteredCents;
+      const personsLabel = persons === 1 ? "1 qualifying person" : `${persons} qualifying persons`;
+      const from = [
+        ...s.careExpenses(),
+        s.t.fact(
+          "care-eligible",
+          "Form 2441 eligible dependent care expenses",
+          "federal.form2441.eligibleExpensesCents",
+          eligibleCents,
+          "Form 2441 line 6 eligible expenses after employer benefits, earned income, and federal limits",
+        ),
+        s.t.fact(
+          "care-persons",
+          personsLabel,
+          s.input.dependentCareQualifyingPersons !== undefined
+            ? "input.dependentCareQualifyingPersons"
+            : "federal.form2441.qualifyingPersons",
+          undefined,
+          `${personsLabel} for the Maryland dependent care subtraction (cap ${capLabel})`,
+        ),
+        s.t.fact(
+          "care-cap",
+          "Maryland dependent care subtraction cap",
+          "Form 502 line 9",
+          capCents,
+          `Maximum subtraction is ${capLabel} for ${personsLabel}`,
+        ),
+      ];
+      return {
+        from,
+        citation: "Form 502 line 9; Form 2441 line 6; Md. Code, Tax-Gen. § 10-208",
+        statement: `Child and dependent care subtraction: lesser of Form 2441 eligible expenses (${formatUsd(eligibleCents)}) and the ${capLabel} cap for ${personsLabel}`,
+      };
+    },
     "10a": (s) => s.pensions(),
     "11": (s) => s.federal("ssTaxable"),
     "14": (s) => [...s.wages(), s.status()],
@@ -114,6 +159,7 @@ function sourcesFor(t: LineTrace, input: TaxReturnInput, refs: UpstreamRefs): So
     printed: (...keys) => pick(refs.printed, keys),
     summary: (...keys) => pick(refs.summary, keys),
     federal: (key) => pick(refs.federal, [federalKeys[key]]),
+    federal2441: () => refs.federal2441,
     status: () =>
       t.fact("filing-status", "Filing status", "input.filingStatus", undefined, `${input.filingStatus}, tax year ${input.taxYear}`),
     residency: (code) =>
