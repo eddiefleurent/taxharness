@@ -73,8 +73,12 @@ export function hsaInputs(
 export function hsaDistributionHints(data: Fields) {
   const group = data.group("hsa_dist");
   function owner(suffix: "TP" | "SP") {
-    group.ignore(`hsaDistsFromDeadNonSpouse${suffix}`, `unreimbQualMedExpOR${suffix}`);
-    return { rollover: Math.max(0, group.dollars(`hsaRollover${suffix}`)), exception: group.dollars(`qualMedExpDisp${suffix}`) };
+    group.ignore(`hsaDistsFromDeadNonSpouse${suffix}`);
+    return {
+      expenses: Math.max(0, group.dollars(`unreimbQualMedExpOR${suffix}`)),
+      rollover: Math.max(0, group.dollars(`hsaRollover${suffix}`)),
+      exception: group.dollars(`qualMedExpDisp${suffix}`),
+    };
   }
   const hints = { primary: owner("TP"), spouse: owner("SP") };
   group.finish();
@@ -89,6 +93,7 @@ export function applyHsaDistributions(forms: Form1099Sa[], hints?: ReturnType<ty
   for (const form of forms) {
     if (!eligible(form)) continue;
     const budget = remaining[form.owner];
+    budget.expenses = Math.max(0, budget.expenses - form.qualifiedMedicalExpensesCents);
     budget.rollover = Math.max(0, budget.rollover - form.rolloverCents);
   }
   return forms.map((form) => {
@@ -96,10 +101,12 @@ export function applyHsaDistributions(forms: Form1099Sa[], hints?: ReturnType<ty
     const budget = remaining[form.owner];
     const gross = form.box1GrossDistributionCents;
     const additionalTaxException = form.additionalTaxException || (gross > 0 && budget.exception >= gross);
-    budget.exception = Math.max(0, budget.exception - gross);
-    const allocated = Math.min(Math.max(0, gross - form.rolloverCents), budget.rollover);
+    if (additionalTaxException) budget.exception = Math.max(0, budget.exception - gross);
+    const allocated = Math.min(Math.max(0, gross - form.rolloverCents - form.qualifiedMedicalExpensesCents), budget.rollover);
     const rolloverCents = form.rolloverCents + allocated;
     budget.rollover -= allocated;
-    return { ...form, rolloverCents, additionalTaxException };
+    const expenses = Math.min(Math.max(0, gross - rolloverCents - form.qualifiedMedicalExpensesCents), budget.expenses);
+    budget.expenses -= expenses;
+    return { ...form, rolloverCents, additionalTaxException, qualifiedMedicalExpensesCents: form.qualifiedMedicalExpensesCents + expenses };
   });
 }

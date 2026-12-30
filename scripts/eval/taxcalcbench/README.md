@@ -19,9 +19,20 @@ Snapshots under ignored `.tcb-snapshots/<name>/` contain the frozen normalized s
 
 Replay is offline and frozen-snapshot only; live capture has been removed, so the named snapshot must already exist under `.tcb-snapshots/<name>/`. Replay recomputes the questionnaire mapping, merge, calculations and scores against frozen extraction. It cannot detect changes in PDF handling, model behavior, prompts or conversion to normalized records. There is no model spend or scheduled run. An interrupted replay may leave a household lock file. Confirm no replay process is using it before removing that lock and resuming.
 
-## Scope
+## Verified results
 
-The questionnaire-only run scored 234/820 cells exactly across 50 households on December 11, 2026. It omits most document income. The five-household extraction pilot matched 74/95 fields after in-sample fixes. The earlier coordinate-parser score is retired. A synthetic transport test only establishes replay behavior. Repeated identifiers, absent owner hints, unsupported state fields and partial questionnaire mapping limit interpretation. Verify discrepancies against the source document and governing instructions before changing tax logic.
+TaxCalcBench TY2025 covered all 50 households in [Column Tax's benchmark](https://github.com/column-tax/tax-calc-bench/tree/69907a4a) at `69907a4a`. Offline replay used frozen transcriptions of all 214 current-year PDFs.
+
+| Input and answer key | Exact households | Exact cells |
+| --- | ---: | ---: |
+| Replay with corrected key | **50/50** | **820/820 (100.0%)** |
+| Replay with raw published XML | 44/50 | 798/820 (97.3%) |
+| Questionnaire-only baseline (`--no-pdf`), corrected | 2/50 | 324/820 (39.5%) |
+| Questionnaire-only baseline (`--no-pdf`), raw | 2/50 | 327/820 (39.9%) |
+
+The corrected key uses 22 rows from Pramaana Labs’ independent MIT-licensed ledger and zero TaxHarness-only rows. Replay had zero unavailable cells and zero corrected discrepancies. Raw XML matched 10/10 households (100.0%) each for US, IL and CA. The six raw mismatches (three NY and three VA) reflect upstream XML issues documented in the ledger and Column Tax’s README.
+
+The questionnaire-only baseline omits most document income. Repeated identifiers, absent owner hints, unsupported state fields and partial questionnaire mapping limit interpretation. Verify discrepancies against the source document and governing instructions before changing tax logic.
 
 ## Fixture input coverage
 
