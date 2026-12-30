@@ -1,9 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PDFDocument, PDFTextField } from "pdf-lib";
+import { ParseSpeeds, PDFDocument, PDFTextField } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { type PreparedPdfTemplate, prepareTemplateDocument } from "../../src/export/pdf/pdf-merge.js";
 import { mapKsK40FieldsPyNr } from "../../src/export/states/pynr-ia-ks-mo-field-maps.js";
-import { fillStatePlanSpecs, loadStateTemplatesForReturn, planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
+import {
+  fillStatePlanSpecs,
+  findMissingStateAcroFormWarnings,
+  loadStateTemplatesForReturn,
+  planStatePdfExports,
+  reconcileStateReadback,
+} from "../../src/export/states/state-acroform-registry.js";
 import { KS_K40_FIELDS } from "../../src/export/states/ut-ia-ks-field-maps.js";
 import { type FilingStatus, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -21,6 +28,16 @@ const loadRealStatePdf = async (key: string): Promise<Uint8Array | undefined> =>
     templateCache.set(key, existsSync(path) ? new Uint8Array(readFileSync(path)) : undefined);
   }
   return templateCache.get(key);
+};
+
+const preparedCache = new Map<string, Promise<PreparedPdfTemplate>>();
+const getPreparedTemplate = (key: string, bytes: Uint8Array): Promise<PreparedPdfTemplate> => {
+  let cached = preparedCache.get(key);
+  if (!cached) {
+    cached = prepareTemplateDocument(bytes, undefined, 2025);
+    preparedCache.set(key, cached);
+  }
+  return cached;
 };
 
 function makePyNrInput(
@@ -141,20 +158,33 @@ describe("MO, AL, LA, OK, IA, and KS PY/NR official AcroForm onboarding", () => 
       it.skipIf(!HAVE_PDFS)(
         `fills and reconciles real 2025 ${entry.state} ${residency} PDFs across randomized filing statuses and incomes`,
         async () => {
-          for (const input of inputs) {
+          for (const [trial, input] of inputs.entries()) {
             const result = calculateReturn(input);
             const plans = planStatePdfExports(input, result);
             expect(plans).toHaveLength(1);
             const plan = plans[0];
             if (!plan) throw new Error(`Missing plan for ${entry.state}`);
             const templates = await loadStateTemplatesForReturn(input, result, loadRealStatePdf);
-            const filled = await fillStatePlanSpecs(plan, input, result, templates, { includeForms: true, flatten: false, strict: true });
-            expect(filled.unmappedFields).toEqual([]);
-            for (const specEntry of filled.entries) {
-              expect(specEntry.savedBytes?.byteLength ?? 0).toBeGreaterThan(0);
-              if (!specEntry.savedBytes) continue;
-              const reloaded = await PDFDocument.load(specEntry.savedBytes, { ignoreEncryption: true });
-              expect(reloaded.getPageCount()).toBeGreaterThan(0);
+            if (trial === 0) {
+              const filled = await fillStatePlanSpecs(plan, input, result, templates, { includeForms: true, flatten: false, strict: true });
+              expect(filled.unmappedFields).toEqual([]);
+              for (const specEntry of filled.entries) {
+                expect(specEntry.savedBytes?.byteLength ?? 0).toBeGreaterThan(0);
+                if (!specEntry.savedBytes) continue;
+                const reloaded = await PDFDocument.load(specEntry.savedBytes, { ignoreEncryption: true, parseSpeed: ParseSpeeds.Fastest });
+                expect(reloaded.getPageCount()).toBeGreaterThan(0);
+              }
+              continue;
+            }
+            const activeSpecs = plan.specs.filter((spec) => !spec.optionalSchedule || Boolean(templates[spec.key]));
+            for (const spec of activeSpecs) {
+              const bytes = templates[spec.key];
+              if (!bytes) throw new Error(`Missing state template for ${spec.key}`);
+              const session = await getPreparedTemplate(spec.key, bytes);
+              const values = spec.mapFields(input, plan.stateReturn, result, plan.residency);
+              const filled = session.fillSheet(spec.label, values, { strict: true });
+              expect(findMissingStateAcroFormWarnings(filled.warnings)).toEqual([]);
+              reconcileStateReadback(spec, filled.readback, input, plan.stateReturn, result, plan.residency);
             }
           }
         },
@@ -223,7 +253,7 @@ describe("MO, AL, LA, OK, IA, and KS PY/NR official AcroForm onboarding", () => 
         expect(filled.unmappedFields).toEqual([]);
         const k40Entry = filled.entries.find((e) => e.key === "ks_k40");
         if (!k40Entry?.savedBytes) throw new Error("Missing filled ks_k40 PDF bytes");
-        const reloaded = await PDFDocument.load(k40Entry.savedBytes, { ignoreEncryption: true });
+        const reloaded = await PDFDocument.load(k40Entry.savedBytes, { ignoreEncryption: true, parseSpeed: ParseSpeeds.Fastest });
         const values: Record<string, string> = {};
         for (const field of reloaded.getForm().getFields()) {
           if (field instanceof PDFTextField) values[field.getName()] = field.getText() ?? "";

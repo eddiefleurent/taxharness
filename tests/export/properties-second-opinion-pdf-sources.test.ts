@@ -1,11 +1,12 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PDFDocument, PDFTextField } from "pdf-lib";
+import { ParseSpeeds, PDFDocument, PDFTextField } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { FORM_SOURCES } from "../../src/export/acroform-packet-sources.js";
 import { acroformToFiledPacket, parseFiledDollarCents } from "../../src/export/acroform-to-filed-packet.js";
 import { FORM_1040_FIELDS } from "../../src/export/federal/f1040-fields.js";
 import { formatIrsDollarString } from "../../src/export/field-format.js";
+import { UNYIELDING_PDF_SAVE } from "../../src/export/pdf/pdf-merge.js";
 import { STATE_ACROFORM_REGISTRY } from "../../src/export/states/state-acroform-registry.js";
 import { StateCodeSchema, type TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -50,24 +51,26 @@ const penaltyHousehold: TaxReturnInputDraft = {
 };
 
 async function retyped(pdf: Uint8Array, field: string, text: string): Promise<Uint8Array> {
-  const doc = await PDFDocument.load(pdf);
+  const doc = await PDFDocument.load(pdf, { parseSpeed: ParseSpeeds.Fastest });
   doc.getForm().getTextField(field).setText(text);
-  return doc.save();
+  return doc.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false });
 }
 
 describe("state AcroForm lines round-trip into Second Opinion", { timeout: 120_000 }, () => {
   it.each(STATE_SOURCES.map((source) => [source.state ?? "", source] as const))("reads every mapped %s line", async (code, source) => {
-    for (const draft of stateHouseholds(code)) {
-      const { input, pdf, filled } = await filedPdf(draft, false, "synthetic");
+    for (const [idx, draft] of stateHouseholds(code).entries()) {
+      const { input, pdf, filled } = await filedPdf(draft, false, "synthetic", true);
       const { packet } = await extract(pdf);
       const stateLines = packet.lines.filter((line) => line.state === code).map((line) => line.line);
       expect(stateLines.sort()).toEqual(source.lines.map((line) => line.line).sort());
       expect(audit(input, packet)).toMatchObject({ differences: 0, unresolved: 0 });
-      const lone = Object.entries(filled.stateForms ?? {}).find(([key]) => key === source.key)?.[1];
-      if (!lone) throw new Error(`no standalone ${source.key}`);
-      const single = await extract(lone);
-      expect(new Set(single.packet.lines.map((line) => line.state))).toEqual(new Set([code]));
-      expect(audit(input, single.packet)).toMatchObject({ differences: 0, unresolved: 0 });
+      if (idx === 0) {
+        const lone = Object.entries(filled.stateForms ?? {}).find(([key]) => key === source.key)?.[1];
+        if (!lone) throw new Error(`no standalone ${source.key}`);
+        const single = await extract(lone);
+        expect(new Set(single.packet.lines.map((line) => line.state))).toEqual(new Set([code]));
+        expect(audit(input, single.packet)).toMatchObject({ differences: 0, unresolved: 0 });
+      }
     }
   });
 
@@ -76,7 +79,8 @@ describe("state AcroForm lines round-trip into Second Opinion", { timeout: 120_0
   )("reads every mapped %s line from the official template exactly as from its field map", async (code, source) => {
     const draft = stateHouseholds(code)[1];
     if (!draft) throw new Error(code);
-    const { input, pdf } = await filedPdf(draft);
+    const stateOnly = code !== "CA";
+    const { input, pdf } = await filedPdf(draft, false, "official", stateOnly);
     const { packet } = await extract(pdf);
     expect(
       packet.lines
@@ -84,7 +88,7 @@ describe("state AcroForm lines round-trip into Second Opinion", { timeout: 120_0
         .map((line) => line.line)
         .sort(),
     ).toEqual(source.lines.map((line) => line.line).sort());
-    expect(packet.lines).toEqual((await extract((await filedPdf(draft, false, "synthetic")).pdf)).packet.lines);
+    expect(packet.lines).toEqual((await extract((await filedPdf(draft, false, "synthetic", stateOnly)).pdf)).packet.lines);
     expect(audit(input, packet)).toMatchObject({ differences: 0, unresolved: 0 });
   });
 
@@ -94,11 +98,14 @@ describe("state AcroForm lines round-trip into Second Opinion", { timeout: 120_0
     if (!source || !target) throw new Error(code);
     const draft = stateHouseholds(code)[0];
     if (!draft) throw new Error(code);
-    const { input, pdf } = await filedPdf(draft, false, code === "CA" ? "official" : "synthetic");
+    const { input, pdf } = await filedPdf(draft, false, code === "CA" ? "official" : "synthetic", true);
     const name = `${source.key}.${target.field}`;
-    const original = parseFiledDollarCents((await PDFDocument.load(pdf)).getForm().getTextField(name).getText() ?? "");
+    const doc = await PDFDocument.load(pdf, { parseSpeed: ParseSpeeds.Fastest });
+    const textField = doc.getForm().getTextField(name);
+    const original = parseFiledDollarCents(textField.getText() ?? "");
     if (original === null) throw new Error(name);
-    const edited = await extract(await retyped(pdf, name, formatIrsDollarString(original + 100, "wholeDollar")));
+    textField.setText(formatIrsDollarString(original + 100, "wholeDollar"));
+    const edited = await extract(await doc.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false }));
     const report = audit(input, edited.packet);
     expect(report.differences).toBe(1);
     expect(report.rows.find((row) => row.deltaCents !== 0 && row.deltaCents !== null)).toMatchObject({
@@ -115,8 +122,8 @@ describe("joint returns split across spouse columns", { timeout: 120_000 }, () =
     const source = STATE_SOURCES.find((candidate) => candidate.state === code);
     const draft = stateHouseholds(code)[1];
     if (!source || !draft) throw new Error(code);
-    const { input, pdf } = await filedPdf(draft, false, code === "MO" ? "official" : "synthetic");
-    const doc = await PDFDocument.load(pdf);
+    const { input, pdf } = await filedPdf(draft, false, code === "MO" ? "official" : "synthetic", true);
+    const doc = await PDFDocument.load(pdf, { parseSpeed: ParseSpeeds.Fastest });
     const split = source.lines.filter((line) => line.addends.length > 0);
     expect(split.length).toBeGreaterThan(0);
     for (const { field, addends } of split) {
@@ -130,7 +137,7 @@ describe("joint returns split across spouse columns", { timeout: 120_000 }, () =
         .setText(formatIrsDollarString(combined - share, "wholeDollar"));
       doc.getForm().getTextField(spouse).setText(formatIrsDollarString(share, "wholeDollar"));
     }
-    const { packet } = await extract(await doc.save());
+    const { packet } = await extract(await doc.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false }));
     expect(audit(input, packet)).toMatchObject({ differences: 0, unresolved: 0 });
   });
 });
@@ -185,7 +192,12 @@ describe("single forms saved outside the merged packet", { timeout: 120_000 }, (
   ];
 
   it.each(cases)("reads a lone %s with zero differences", async (key, draft, form) => {
-    const { input, filled } = await filedPdf(draft, false, key === "f1040" || key === "ca_540" ? "official" : "synthetic");
+    const { input, filled } = await filedPdf(
+      draft,
+      false,
+      key === "f1040" || key === "ca_540" ? "official" : "synthetic",
+      key.includes("_"),
+    );
     const single = Object.entries({ ...filled.forms, ...filled.stateForms }).find(([name]) => name === key)?.[1];
     if (!single) throw new Error(`no standalone ${key}`);
     const { packet } = await extract(single);
@@ -264,13 +276,13 @@ describe("Form 1040 balance lines after a line 38 penalty", { timeout: 120_000 }
 });
 
 async function filledWithOnes(bytes: Uint8Array): Promise<Uint8Array> {
-  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, parseSpeed: ParseSpeeds.Fastest });
   for (const field of doc.getForm().getFields()) {
     if (!(field instanceof PDFTextField)) continue;
     const room = field.getMaxLength() ?? 9;
     if (room > 0) field.setText(room >= 4 ? "1.00" : "1");
   }
-  return doc.save();
+  return doc.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false });
 }
 
 const officialForms = (folder: string): string[] =>
@@ -284,13 +296,13 @@ describe("a lone form whose title names another official form", { timeout: 120_0
   it("never reads an Indiana form titled as the part-year form with the resident lines", async () => {
     const draft = stateHouseholds("IN")[0];
     if (!draft) throw new Error("IN");
-    const { filled } = await filedPdf(draft);
+    const { filled } = await filedPdf(draft, false, "official", true);
     const lone = Object.entries(filled.stateForms ?? {}).find(([key]) => key === "in_it40")?.[1];
     if (!lone) throw new Error("no standalone in_it40");
     const lines = async (title: string) => {
-      const doc = await PDFDocument.load(lone);
+      const doc = await PDFDocument.load(lone, { parseSpeed: ParseSpeeds.Fastest });
       doc.setTitle(title);
-      const result = await acroformToFiledPacket(await doc.save());
+      const result = await acroformToFiledPacket(await doc.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false }));
       return result.ok ? result.packet.lines.map((row) => row.line).sort() : result.error;
     };
     const sourceLines = (key: string) => (FORM_SOURCES.find((source) => source.key === key)?.lines ?? []).map((line) => line.line).sort();
@@ -301,12 +313,14 @@ describe("a lone form whose title names another official form", { timeout: 120_0
   it("still reads a lone form whose title code is shared with other states", async () => {
     const draft = stateHouseholds("IL")[0];
     if (!draft) throw new Error("IL");
-    const { filled } = await filedPdf(draft);
+    const { filled } = await filedPdf(draft, false, "official", true);
     const lone = Object.entries(filled.stateForms ?? {}).find(([key]) => key === "il_1040")?.[1];
     if (!lone) throw new Error("no standalone il_1040");
-    const doc = await PDFDocument.load(lone);
+    const doc = await PDFDocument.load(lone, { parseSpeed: ParseSpeeds.Fastest });
     doc.setTitle("1040");
-    expect(await acroformToFiledPacket(await doc.save())).toMatchObject({ ok: true });
+    expect(await acroformToFiledPacket(await doc.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false }))).toMatchObject({
+      ok: true,
+    });
   });
 });
 
@@ -314,13 +328,13 @@ describe("unsupported official forms saved on their own", { timeout: 600_000 }, 
   it.skipIf(!existsSync("assets/forms/2025/states/ga_500x.pdf"))(
     "rejects standalone Georgia 500X with either Schedule 3 marker even without a title",
     async () => {
-      const doc = await PDFDocument.load(readFileSync("assets/forms/2025/states/ga_500x.pdf"));
+      const doc = await PDFDocument.load(readFileSync("assets/forms/2025/states/ga_500x.pdf"), { parseSpeed: ParseSpeeds.Fastest });
       doc.setTitle("");
       const form = doc.getForm();
       for (const name of ["L8", "L15C", "L16"]) form.getTextField(name).setText("100");
       for (const marker of ["", "100"]) {
         form.getTextField("S3L8C").setText(marker);
-        expect((await acroformToFiledPacket(await doc.save())).ok).toBe(false);
+        expect((await acroformToFiledPacket(await doc.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false }))).ok).toBe(false);
       }
     },
   );

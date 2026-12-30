@@ -102,7 +102,13 @@ async function stateTemplates(input: TaxReturnInput, result: TaxCalculationResul
   return Object.fromEntries(loaded);
 }
 
-async function templates(input: TaxReturnInput, result: TaxCalculationResult, mode: TemplateMode): Promise<OfficialIrsTemplates> {
+async function templates(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  mode: TemplateMode,
+  stateOnly: boolean,
+): Promise<OfficialIrsTemplates> {
+  if (stateOnly) return { stateTemplates: await stateTemplates(input, result, mode) };
   const federal = await Promise.all(FEDERAL_KEYS.map(async (key) => [key, await template(key, [], [], {}, mode)] as const));
   return { ...Object.fromEntries(federal), stateTemplates: await stateTemplates(input, result, mode) };
 }
@@ -110,13 +116,18 @@ async function templates(input: TaxReturnInput, result: TaxCalculationResult, mo
 export type FiledFixture = { input: TaxReturnInput; pdf: Uint8Array; filled: FilledIrsFormsResult };
 
 const filedCache = new Map<string, Promise<FiledFixture>>();
-export function filedPdf(draft: TaxReturnInputDraft, flatten = false, mode: TemplateMode = "official"): Promise<FiledFixture> {
-  const key = `${flatten}:${mode}:${JSON.stringify(draft)}`;
+export function filedPdf(
+  draft: TaxReturnInputDraft,
+  flatten = false,
+  mode: TemplateMode = "official",
+  stateOnly = false,
+): Promise<FiledFixture> {
+  const key = `${flatten}:${mode}:${stateOnly}:${JSON.stringify(draft)}`;
   const cached = filedCache.get(key);
   if (cached) return cached;
   const input = TaxReturnInputSchema.parse(draft);
   const result = calculateReturn(input);
-  const filled = templates(input, result, mode)
+  const filled = templates(input, result, mode, stateOnly)
     .then((loaded) => fillOfficialIrsForms(input, result, loaded, { flatten }))
     .then((pdfs) => ({ input, pdf: pdfs.pdf, filled: pdfs }));
   filedCache.set(key, filled);
