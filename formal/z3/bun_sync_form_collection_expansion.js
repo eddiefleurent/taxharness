@@ -92,6 +92,20 @@ export function evalFormCollectionExpansionRow(c) {
 }
 
 if (import.meta.main) {
+  const july = { month: 7, enrollmentPremiumsCents: 30_000, slcspCents: 45_000, aptcCents: 12_000 };
+  const policies = TaxReturnInputSchema.parse({
+    taxYear: 2025,
+    filingStatus: "single",
+    state: "none",
+    form1095As: [{ id: "a", months: [july] }, { id: "b", months: [{ ...july, aptcCents: 16_000 }] }],
+  });
+  const expanded = expandFormCollections(policies);
+  const months = expanded.input.form8962?.months;
+  if (
+    months?.length !== 12 || months[0].aptcCents !== 0 || months[6].aptcCents !== 28_000 ||
+    months[6].enrollmentPremiumsCents !== 60_000 || months[6].slcspCents !== 45_000 ||
+    !expanded.warnings.some((warning) => warning.code === "FORM_1095_A_COVERAGE_REVIEW")
+  ) throw new Error("Form 1095-A overlapping July coverage failed");
   const rows = JSON.parse(await Bun.stdin.text());
   for (let i = 0; i < rows.length; i += 1) {
     const { case: c, expected } = rows[i];
