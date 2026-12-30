@@ -16,9 +16,11 @@ import { stripReviewedIngestWarning, withIngestWarnings } from "../workspace/ing
 import { withPriorSummary } from "../workspace/sidecar.js";
 import { LOCAL_INGEST_TOOL } from "./definition.js";
 import { discoverIngestPaths, type IngestWarning, prepareLocalPdf, readIngestDocuments, readJsonRecord } from "./fs.js";
-import { buildBrokerDryRunPreview, mergeStructuredIngest } from "./merge.js";
+import { FILED_RETURN_PDF_HINT, looksLikeAcquisitionHistory, withAcquisitionHint } from "./hints.js";
+import { mergeStructuredIngest } from "./merge.js";
 import { formCountsOf, parseOwnerNames } from "./metadata.js";
 import { ingestPdfPages } from "./pages.js";
+import { buildBrokerDryRunPreview } from "./preview.js";
 import { createWarningIndex } from "./warning-index.js";
 
 export { LOCAL_INGEST_TOOL };
@@ -137,27 +139,29 @@ export async function dispatchLocalIngestFiles(
 
   const loaded = readIngestDocuments(discovery.paths, limits, txfReferenceProfile);
   if (!loaded.ok) return localResult({ error: loaded.error }, true);
-  const zipBudget = createZipBudget(limits.maxUnpackedZipFiles, limits.maxUnpackedZipBytes);
-
+  let preview: Record<string, unknown> | undefined;
   if (dryRun) {
+    const previewBudget = createZipBudget(limits.maxUnpackedZipFiles, limits.maxUnpackedZipBytes);
     try {
-      return localResult(
-        await buildBrokerDryRunPreview({
-          documents: loaded.documents,
-          base,
-          taxYear,
-          zipBudget,
-          ...(filingStatus?.success ? { filingStatus: filingStatus.data } : {}),
-          ...(state?.success ? { state: state.data } : {}),
-          warnings: [...discovery.warnings, ...loaded.warnings],
-          ...(ws.loaded ? { workspace: { id: ws.loaded.ref.id, revision: ws.loaded.head.head } } : {}),
-        }),
-      );
+      preview = await buildBrokerDryRunPreview({
+        documents: loaded.documents,
+        base,
+        taxYear,
+        zipBudget: previewBudget,
+        limits,
+        ...(options.signal ? { signal: options.signal } : {}),
+        ...(filingStatus?.success ? { filingStatus: filingStatus.data } : {}),
+        ...(state?.success ? { state: state.data } : {}),
+        warnings: [...discovery.warnings, ...loaded.warnings],
+        ...(ws.loaded ? { workspace: { id: ws.loaded.ref.id, revision: ws.loaded.head.head } } : {}),
+      });
     } catch (err) {
-      if (!budgetExceeded(zipBudget)) throw err;
+      if (!budgetExceeded(previewBudget)) throw err;
       return localResult({ error: budgetErrorMessage(err) }, true);
     }
+    if (rawArgs.includeInput !== true) return localResult(preview);
   }
+  const zipBudget = createZipBudget(limits.maxUnpackedZipFiles, limits.maxUnpackedZipBytes);
 
   const sink: StructuredImportSink = {
     capitalLots: [],
@@ -221,7 +225,7 @@ export async function dispatchLocalIngestFiles(
             warnings.push({
               filename: doc.filename,
               code: "needs_ai_or_manual_review",
-              message: `Unstructured document ${doc.filename} was not parsed by taxharness_ingest_files (structured files only: CSV/XLS/XLSX/TXF/JSON). Read/extract this PDF or image directly as the calling LLM agent and submit the structured fields with taxharness_submit_extraction, then run taxharness_validate and taxharness_calculate.`,
+              message: `Unstructured document ${doc.filename} was not parsed by taxharness_ingest_files (structured files only: CSV/XLS/XLSX/TXF/JSON). Read/extract this PDF or image directly as the calling LLM agent and submit the structured fields with taxharness_submit_extraction, then run taxharness_validate and taxharness_calculate.${doc.mimeType === "application/pdf" ? ` ${FILED_RETURN_PDF_HINT}` : ""}`,
             });
             continue;
           }
@@ -248,7 +252,12 @@ export async function dispatchLocalIngestFiles(
           if (budgetExceeded(zipBudget)) return localResult({ error: budgetErrorMessage(err) }, true);
           warnings.push({
             filename: doc.filename,
-            message: sanitizeBase(err instanceof Error ? err.message : `Failed to parse ${doc.filename}.`),
+            message: sanitizeBase(
+              withAcquisitionHint(
+                err instanceof Error ? err.message : `Failed to parse ${doc.filename}.`,
+                looksLikeAcquisitionHistory(doc),
+              ),
+            ),
           });
         }
       }
@@ -318,6 +327,7 @@ export async function dispatchLocalIngestFiles(
     };
   });
   if (options.signal?.aborted) return localResult({ error: "Local ingest aborted." }, true);
+  if (preview) return localResult({ ...preview, input: maskAccountIds(input) });
   let workspaceCommit: { workspace: string; revision: number } | undefined;
   if (outputPath !== undefined) {
     try {

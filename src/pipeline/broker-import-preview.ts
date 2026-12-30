@@ -204,9 +204,9 @@ export async function previewBrokerImport(
   input: TaxReturnInputDraft,
   calculate: BrokerPreviewCalculator,
   zipBudget?: ZipBudget,
-  sanitizeMessage?: (message: string) => string,
+  sanitizeMessage?: (message: string, file?: BrokerImportFile) => string,
 ): Promise<BrokerImportPreview> {
-  const sanitize = sanitizeMessage ?? ((message: string) => message);
+  const sanitize: NonNullable<typeof sanitizeMessage> = sanitizeMessage ?? ((message) => message);
   const sink: StructuredImportSink = {
     capitalLots: [],
     structured1099Ints: [],
@@ -224,21 +224,21 @@ export async function previewBrokerImport(
   for await (const file of files) {
     const doc = documentFor(file);
     if (!doc) {
-      warnings.push(sanitize(`${file.name} is not a CSV, XLS, XLSX or TXF broker export.`));
+      warnings.push(sanitize(`${file.name} is not a CSV, XLS, XLSX or TXF broker export.`, file));
       continue;
     }
     documentIndex += 1;
     names.push(file.name);
     try {
       if (!(await importStructuredDocument(doc, documentIndex, sink, rowBudget, zipBudget)))
-        warnings.push(sanitize(`${file.name} could not be read here.`));
+        warnings.push(sanitize(`${file.name} could not be read here.`, file));
     } catch (error) {
       if (
         zipBudget &&
         (zipBudget.exceeded || zipBudget.usedEntries > zipBudget.maxEntries || zipBudget.usedBytes > zipBudget.maxTotalBytes)
       )
         throw error;
-      warnings.push(sanitize(`${file.name}: ${error instanceof Error ? error.message : String(error)}`));
+      warnings.push(sanitize(`${file.name}: ${error instanceof Error ? error.message : String(error)}`, file));
     }
   }
   warnings.push(...sink.importWarnings.map((warning) => sanitize(warning.message)));
