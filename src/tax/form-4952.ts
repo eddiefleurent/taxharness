@@ -61,7 +61,7 @@ function portfolioRoyalties(
   ]);
   const expensesCents = sumSafeCents([
     sources.portfolioRoyaltyExpensesCents ?? 0,
-    ...scheduleE.map((a) => a.totalExpensesCents),
+    ...scheduleE.flatMap((a) => [a.totalExpensesCents, -a.mortgageInterestCents, -a.otherInterestCents]),
     ...standaloneOilGas.flatMap((p) => [p.operatingExpensesCents, p.idcDeductionCents, p.allowedDepletionCents]),
   ]);
   return { grossCents, expensesCents };

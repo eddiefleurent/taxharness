@@ -77,9 +77,10 @@ def investment_interest_rows():
         filer(scheduleA={**schedule, "costs": 400_000}, interest=300_000), filer(scheduleA={"expense": 0, "carry": 0, "election": 0, "costs": 0}, interest=300_000),
         filer(expense=100_050, carry=30_050, election=10_050, scheduleA=schedule, interest=900_050, dividends=50_050, qualified=20_050, gains=40_000, longTerm=30_000),
         filer(expense=2_000_000, royalties=2_000_000),
-        filer(expense=2_000_000, interest=1_000_000, royalties=300_000, royaltyExpenses=1_000_000),
+        filer(expense=2_000_000, interest=1_000_000, royalties=300_000, royaltyExpenses=1_000_000, paired=True),
         filer(expense=2_000_000, interest=500_000, royalties=0, royaltyExpenses=700_000),
         filer(scheduleA=schedule, interest=300_000, royalties=500_000, royaltyExpenses=200_000),
+        filer(scheduleA={**schedule, "costs": 1}, interest=300_000, royaltyExpenses=1),
     ]
 
 

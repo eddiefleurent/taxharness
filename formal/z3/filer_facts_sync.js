@@ -61,6 +61,10 @@ function scheduleR(c) {
 
 function investmentInterest(c) {
   const { input, math } = setup(c, {
+    scheduleEProperties: c.paired ? [{
+      id: "patent", name: "Patent", isRoyalty: true, royaltiesReceivedCents: 150000, mortgageInterestCents: 10000,
+      otherInterestCents: 20000, otherExpensesCents: 900000,
+    }] : [],
     investmentInterestExpenseCents: c.expense, priorYearInvestmentInterestCarryforwardCents: c.carry, electQualifiedDividendsAndLtcgCents: c.election,
     ...(c.scheduleA && {
       scheduleA: {
@@ -74,7 +78,12 @@ function investmentInterest(c) {
   const out = calculateForm4952(input, {
     taxableInterestCents: c.interest ?? 0, ordinaryDividendsCents: c.dividends ?? 0, qualifiedDividendsCents: c.qualified ?? 0,
     combinedCapitalGainLossCents: c.gains ?? 0, netLongTermGainLossCents: c.longTerm ?? 0,
-    portfolioRoyaltiesGrossCents: c.royalties ?? 0, portfolioRoyaltyExpensesCents: c.royaltyExpenses ?? 0,
+    ...(c.paired ? {
+      oilGasBreaks: { properties: [{
+        propertyName: "Well", isWorkingInterest: false, grossIncomeCents: 150000,
+        operatingExpensesCents: 50000, idcDeductionCents: 20000, allowedDepletionCents: 30000,
+      }] },
+    } : { portfolioRoyaltiesGrossCents: c.royalties ?? 0, portfolioRoyaltyExpensesCents: c.royaltyExpenses ?? 0 }),
   }, math);
   return { ...out, warnings: out.warnings.map((w) => w.code) };
 }
