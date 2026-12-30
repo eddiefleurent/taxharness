@@ -114,10 +114,10 @@ describe("consolidated CSV 1099-DIV and 1099-INT state mapping and unmapped warn
 
   it("warns on non-zero unmapped columns and skipped rows while preserving 1099-B parsing", () => {
     const csv = [
-      "1099-DIV,PAYER NAME 1,ORDINARY DIV,STATE,STATE TAX WH,NON DIVIDEND DIST,COLLECTIBLES 28%,FOREIGN COUNTRY,FATCA",
+      "1099-DIV,PAYER NAME 1,ORDINARY DIV,STATE,STATE TAX WH,SEC 1202 GAIN,CASH LIQUIDATION,FOREIGN COUNTRY,FATCA",
       "1099-DIV,Apex,100.00,CA,5.00,15.25,0.00,US,X",
       "1099-DIV,Apex,0.00,,0.00,22.00,9.50,GB,N",
-      "1099-INT,PAYER NAME 1,INT INCOME,STATE,STATE TAX WH,FOR TAX PD,MKT DISC,BOND PREM",
+      "1099-INT,PAYER NAME 1,INT INCOME,STATE,STATE TAX WH,INV EXP,MKT DISC,BOND PREM",
       "1099-INT,Apex,40.00,NY,2.00,3.15,0.00,0.00",
       "1099-INT,Apex,0.00,,0.00,0.00,11.00,4.50",
       "1099-B,Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Term,Covered",
@@ -133,10 +133,10 @@ describe("consolidated CSV 1099-DIV and 1099-INT state mapping and unmapped warn
     expect(parsed.capitalLots).toHaveLength(1);
     expect(parsed.capitalLots[0]).toMatchObject({ description: "AAPL", proceedsCents: 120000, costBasisCents: 100000 });
     expect(parsed.warnings).toEqual([
-      'CSV record 2: unsupported 1099-DIV column "NON DIVIDEND DIST" has non-zero amount and requires review',
-      'CSV record 3: unsupported 1099-DIV column "COLLECTIBLES 28%" has non-zero amount and requires review',
-      "CSV record 3: skipped 1099-DIV row with no mapped non-zero boxes; unmapped columns (NON DIVIDEND DIST, COLLECTIBLES 28%) require review",
-      'CSV record 5: unsupported 1099-INT column "FOR TAX PD" has non-zero amount and requires review',
+      'CSV record 2: unsupported 1099-DIV column "SEC 1202 GAIN" has non-zero amount and requires review',
+      'CSV record 3: unsupported 1099-DIV column "CASH LIQUIDATION" has non-zero amount and requires review',
+      "CSV record 3: skipped 1099-DIV row with no mapped non-zero boxes; unmapped columns (SEC 1202 GAIN, CASH LIQUIDATION) require review",
+      'CSV record 5: unsupported 1099-INT column "INV EXP" has non-zero amount and requires review',
       'CSV record 6: unsupported 1099-INT column "MKT DISC" has non-zero amount and requires review',
       'CSV record 6: unsupported 1099-INT column "BOND PREM" has non-zero amount and requires review',
       "CSV record 6: skipped 1099-INT row with no mapped non-zero boxes; unmapped columns (MKT DISC, BOND PREM) require review",
@@ -202,7 +202,7 @@ describe("consolidated CSV 1099-DIV and 1099-INT state mapping and unmapped warn
       }),
       check: ({ kind, state, mappedCents, stateWhCents, unmappedCents }) => {
         const mappedHeader = kind === "DIV" ? "ORDINARY DIV" : "INT INCOME";
-        const unmappedHeader = kind === "DIV" ? "NON DIVIDEND DIST" : "MKT DISC";
+        const unmappedHeader = kind === "DIV" ? "SEC 1202 GAIN" : "MKT DISC";
         const csv = [
           `1099-${kind},PAYER NAME 1,${mappedHeader},STATE,STATE TAX WH,${unmappedHeader}`,
           `1099-${kind},Test Broker,${dollars(mappedCents)},${state},${dollars(stateWhCents)},${dollars(unmappedCents)}`,
