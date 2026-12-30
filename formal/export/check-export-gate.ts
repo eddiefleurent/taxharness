@@ -825,10 +825,18 @@ async function verifyProvisional2026ParamsHttpGate(): Promise<number> {
     ...extra,
   });
   const fixtures: Record<Provisional2026WarningCode, Record<string, unknown>> = {
-    AR_ADDITIONAL_CREDIT_2026_ESTIMATE: make2026Body("AR", 2_947_000),
-    AR_LOW_INCOME_TABLE_2026_ESTIMATE: make2026Body("AR", 1_500_000),
-    AR_TAX_TABLES_2026_ESTIMATE: make2026Body("AR", 7_000_000),
-    CA_CALEITC_YCTC_2026_ESTIMATE: make2026Body("CA", 1_500_000),
+    AR_ADDITIONAL_CREDIT_2026_ESTIMATE: make2026Body("AR", 3_000_000, {
+      w2s: [{ id: "w1", owner: "primary", employer: "Example Co", state: "AR", box1WagesCents: 3_000_000, box2FedWithheldCents: 500_000 }],
+    }),
+    AR_LOW_INCOME_TABLE_2026_ESTIMATE: make2026Body("AR", 1_500_000, {
+      earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false },
+    }),
+    AR_TAX_TABLES_2026_ESTIMATE: make2026Body("AR", 7_000_000, {
+      w2s: [{ id: "w1", owner: "primary", employer: "Example Co", state: "AR", box1WagesCents: 7_000_000, box2FedWithheldCents: 1_200_000 }],
+    }),
+    CA_CALEITC_YCTC_2026_ESTIMATE: make2026Body("CA", 1_500_000, {
+      earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false },
+    }),
     DC_STANDARD_DEDUCTION_2026_ESTIMATE: make2026Body("DC", 7_000_000, {
       w2s: [{ id: "w1", owner: "primary", employer: "Example Co", state: "DC", box1WagesCents: 7_000_000, box2FedWithheldCents: 1_200_000 }],
     }),

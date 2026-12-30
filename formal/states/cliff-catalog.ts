@@ -13,7 +13,7 @@ import type { FilingStateCode } from "../../src/tax/states/types.js";
 import type { TaxCalculationResult } from "../../src/tax/results.js";
 import { MN_STANDARD_DEDUCTION_CENTS, MN_STANDARD_DEDUCTION_LIMIT } from "../../src/tax/states/mn-tables.js";
 import {
-  ar2025PublishedTaxCents, caPublishedTaxCents, ctPublishedInitialTaxCents, mdPublishedTaxCents, njPublishedTaxCents, orPublishedTaxCents,
+  ar2025PublishedTaxCents, ar2026PublishedTaxCents, caPublishedTaxCents, ctPublishedInitialTaxCents, mdPublishedTaxCents, njPublishedTaxCents, orPublishedTaxCents,
   riPublishedTaxCents, scPublishedTaxCents, statutoryCliffs, vaTaxTableBandTargetsCents,
   type StateCase,
 } from "./state-thresholds.js";
@@ -361,7 +361,7 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = [], 
     }
     if (jurisdiction === "RI") configureRiTaxTable(wageScenario);
     if (jurisdiction === "CT") configureCtTaxTable(wageScenario);
-    if (jurisdiction === "AR" && wageScenario.taxYear === 2025) configureArTaxTable(wageScenario);
+    if (jurisdiction === "AR" && (wageScenario.taxYear === 2025 || wageScenario.taxYear === 2026)) configureArTaxTable(wageScenario);
     if (jurisdiction === "WI") configureWiTaxTable(wageScenario);
   }
   if (jurisdiction === "MD") {
@@ -803,18 +803,17 @@ function supplementalWageBoundaries(scenario: Scenario): Boundary[] {
         2023: [[14_700, 16_500], [24_400, 26_000], [20_200, 23_900]],
         2024: [[15_100, 17_000], [25_000, 26_900], [20_800, 24_600]],
         2025: [[15_600, 17_500], [25_600, 27_600], [21_400, 25_300]],
-        2026: [[15_600, 17_500], [25_600, 27_600], [21_400, 25_300]],
+        2026: [[16_000, 18_000], [26_400, 28_400], [22_000, 26_100]],
       } as const;
       const mfjAdditional = {
         2022: [24_300, 10],
         2023: [25_000, 11],
         2024: [25_800, 11],
         2025: [26_500, 11],
-        2026: [26_500, 11],
+        2026: [27_300, 11],
       } as const;
       const [start, cutoff] = bands[taxYear][joint ? 1 : filingStatus === "hoh" ? 2 : 0];
-      const sourceYear = Math.min(taxYear, 2025);
-      const statute = `Arkansas ${sourceYear} Low Income Tax Tables (https://www.dfa.arkansas.gov/wp-content/uploads/${sourceYear}_AR1000F_and_AR1000NR_Instructions.pdf)`;
+      const statute = `Arkansas ${taxYear} Low Income Tax Tables (https://www.dfa.arkansas.gov/wp-content/uploads/${taxYear}_AR1000F_and_AR1000NR_Instructions.pdf)`;
       const [addStart, addCount] = mfjAdditional[taxYear];
       return [
         ...range((cutoff - start) / 100).map((i) => boundary(scenario, "Low-income table band",
@@ -962,15 +961,17 @@ function configureScTaxTable(scenario: Scenario): void {
 }
 
 function configureArTaxTable(scenario: Scenario): void {
+  const is2026 = scenario.taxYear === 2026;
+  const maxDollars = is2026 ? 100_500 : 100_000;
   const targets: number[] = [];
-  for (let dollars = 100; dollars <= 100_000; dollars += 100) targets.push(d(dollars) + (dollars >= 75_100 ? 100 : 0));
+  for (let dollars = 100; dollars <= maxDollars; dollars += 100) targets.push(d(dollars) + (dollars >= 75_100 ? 100 : 0));
   configureTaxTableBands(scenario, {
     targets,
-    tax: ar2025PublishedTaxCents,
-    statute: "Arkansas 2025 Regular Income Tax Table, $100 rows starting at $x01 from $75,001 (https://www.dfa.arkansas.gov/wp-content/uploads/2025_AR1000F_and_AR1000NR_Instructions.pdf)",
+    tax: is2026 ? ar2026PublishedTaxCents : ar2025PublishedTaxCents,
+    statute: `Arkansas ${scenario.taxYear} Regular Income Tax Table, $100 rows starting at $x01 from $75,001 (https://www.dfa.arkansas.gov/wp-content/uploads/${scenario.taxYear}_AR1000F_and_AR1000NR_Instructions.pdf)`,
     bandRule: "Arkansas regular tax table row",
     ceilingRule: "Arkansas regular tax table ceiling transition",
-    ceilingTargetCents: d(100_000) + 100,
+    ceilingTargetCents: d(maxDollars) + 100,
     observedOnly: true,
   });
 }
@@ -1139,6 +1140,7 @@ const CA_EITC_TABLE_EDGES = {
   2023: { firstEdge: 4_400, lastEdge: 5_150, maxIncome: 30_950, booklet: "booklet.html" },
   2024: { firstEdge: 4_550, lastEdge: 5_300, maxIncome: 31_950, booklet: "booklet.html" },
   2025: { firstEdge: 4_700, lastEdge: 5_450, maxIncome: 32_900, booklet: "booklet.pdf" },
+  2026: { firstEdge: 4_850, lastEdge: 5_600, maxIncome: 34_050, booklet: "booklet.html" },
 } as const;
 
 function configureCaTaxTable(scenario: Scenario): void {
@@ -1158,7 +1160,7 @@ function configureCaTaxTable(scenario: Scenario): void {
     explicitTargetCents,
     tax: (taxableCents) => caPublishedTaxCents(taxYear, filingStatus, taxableCents),
   });
-  if (taxYear !== 2026 && filingStatus !== "mfs") {
+  if (filingStatus !== "mfs") {
     const { firstEdge, lastEdge, maxIncome, booklet } = CA_EITC_TABLE_EDGES[taxYear];
     const statute = `California Form FTB 3514 ${taxYear} Instructions (https://www.ftb.ca.gov/forms/${taxYear}/${taxYear}-3514-${booklet})`;
     const at = cachedCalculator(scenario);

@@ -22,7 +22,15 @@ describe("verify-provisional-2026-gov", () => {
     expect(report.ok).toBe(true);
     expect(report.errors).toEqual([]);
     expect(report.total).toBe(Object.keys(PROVISIONAL_2026_PARAMS).length);
-    expect(report.unconfirmed.map((entry) => entry.code)).toContain("AR_TAX_TABLES_2026_ESTIMATE");
+    expect(report.confirmed.map((entry) => entry.code)).toEqual(
+      expect.arrayContaining([
+        "AR_ADDITIONAL_CREDIT_2026_ESTIMATE",
+        "AR_LOW_INCOME_TABLE_2026_ESTIMATE",
+        "AR_TAX_TABLES_2026_ESTIMATE",
+        "CA_CALEITC_YCTC_2026_ESTIMATE",
+      ]),
+    );
+    expect(report.unconfirmed.map((entry) => entry.code)).toContain("ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE");
     for (const entry of report.unconfirmed) {
       expect(entry.target === null).toBe(false);
       expect(isOfficialGovUrl(entry.target?.url ?? "")).toBe(true);

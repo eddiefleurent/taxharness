@@ -8,7 +8,7 @@ const roundHalfUp = (num: bigint, den: bigint): number => Number((2n * num + den
 const roundToMode = (num: bigint, den: bigint, mode: RoundingMode): number =>
   mode === "wholeDollar" ? roundHalfUp(num, den * 100n) * 100 : roundHalfUp(num, den);
 
-const AR_STD_DEDUCTION_PER_FILER: Record<TaxYear, number> = { 2022: 2_270, 2023: 2_340, 2024: 2_410, 2025: 2_470, 2026: 2_470 };
+const AR_STD_DEDUCTION_PER_FILER: Record<TaxYear, number> = { 2022: 2_270, 2023: 2_340, 2024: 2_410, 2025: 2_470, 2026: 2_540 };
 
 interface ArPublishedSchedule {
   edges: readonly [number, number, number, number];
@@ -65,14 +65,15 @@ const AR_PUBLISHED_SCHEDULES: Record<TaxYear, ArPublishedSchedule> = {
     tableShift: 75_001,
   },
   2026: {
-    edges: [5_599, 11_199, 15_999, 26_399],
+    edges: [5_799, 11_499, 16_499, 27_199],
     topRateBps: 370,
-    lowerLimit: 94_700,
-    upperSubtractionCents: 7_990,
+    lowerLimit: 97_500,
+    upperSubtractionCents: 8_160,
     firstAdjustment: 290,
     wideMidpoints: [],
-    highThreshold: 100_000,
-    highBaseCents: 362_010,
+    highThreshold: 100_500,
+    highBaseCents: 363_500,
+    tableShift: 75_001,
   },
 };
 

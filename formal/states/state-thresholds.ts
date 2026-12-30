@@ -30,7 +30,7 @@ const sources = {
   AR23: "Arkansas 2023 indexed brackets & AR1000TC: https://www.dfa.arkansas.gov/wp-content/uploads/TaxBrackets_2023.pdf",
   AR24: "Arkansas 2024 regular tax table: https://www.dfa.arkansas.gov/wp-content/uploads/2024_AR1000F_and_AR1000NR_Instructions.pdf#page=34",
   AR25: "Arkansas 2025 Regular Income Tax Table ($100 rows, x01 from $75,001): https://www.dfa.arkansas.gov/wp-content/uploads/2025_AR1000F_and_AR1000NR_Instructions.pdf",
-  AR26: "Arkansas 2026 AR1000ES special adjustment table: https://www.dfa.arkansas.gov/wp-content/uploads/2026_Final_AR1000ES_2.pdf#page=3",
+  AR26: "Arkansas 2026 Form AR1000F Regular Income Tax Table: https://www.dfa.arkansas.gov/wp-content/uploads/2026_AR1000F_and_AR1000NR_Instructions.pdf",
   CA: "California Form 540 exemption credit worksheet: https://www.ftb.ca.gov/forms/2025/2025-540-booklet.html",
   CT: "Conn. Gen. Stat. §§ 12-700, 12-702, 12-703: https://cga.ct.gov/current/PUB/chap_229.htm",
   DCTable: "District of Columbia Form D-40 tax tables for income of $100,000 or less: https://otr.cfo.dc.gov/page/individual-income-tax-forms",
@@ -106,6 +106,25 @@ export function ar2025PublishedTaxCents(taxableCents: number): number {
   const adjustmentBands = Math.ceil((midpoint - 94_700) / 100);
   const upperMills = midpoint * 39 - 89_300 - Math.max(0, 310 - (adjustmentBands - 1) * 10) * 1_000;
   const mills = midpoint > 94_700 ? Math.min(upperMills, 3_809_000) : Math.min(lowerMills, 94_700 * 39 - 89_300 - 310_000);
+  return Math.floor((mills + 500) / 1_000) * 100;
+}
+
+export function ar2026PublishedTaxCents(taxableCents: number): number {
+  const dollars = Math.floor(taxableCents / 100);
+  if (taxableCents <= 0) return 0;
+  if (dollars > 100_500) return 363_500 + Math.floor(((taxableCents - 10_050_000) * 37 + 500) / 1_000);
+  const rowStart = dollars < 75_001 ? dollars - (dollars % 100) : dollars - ((dollars - 1) % 100);
+  const midpoint = rowStart + 50;
+  const lowerMills = [[5_799, 0], [11_499, 20], [16_499, 30], [27_199, 34], [Infinity, 37]].reduce(
+    (state, [top = 0, perMille = 0]) => ({
+      floor: top,
+      mills: state.mills + Math.max(0, Math.min(midpoint, top) - state.floor) * perMille,
+    }),
+    { floor: 0, mills: 0 },
+  ).mills;
+  const adjustmentBands = Math.ceil((midpoint - 97_500) / 100);
+  const upperMills = midpoint * 37 - 81_600 - Math.max(0, 290 - (adjustmentBands - 1) * 10) * 1_000;
+  const mills = midpoint > 97_500 ? Math.min(upperMills, 3_635_000) : Math.min(lowerMills, 97_500 * 37 - 81_600 - 290_000);
   return Math.floor((mills + 500) / 1_000) * 100;
 }
 
@@ -418,10 +437,10 @@ const PUBLISHED_TABLE_STATES: Partial<Record<Exclude<FilingStateCode, "none">, P
 };
 
 export const arkansas2026AdjustmentBandTaxes = [
-  3_136, 3_150, 3_163, 3_177, 3_191, 3_204, 3_218, 3_232, 3_245, 3_259,
-  3_273, 3_287, 3_300, 3_314, 3_328, 3_341, 3_355, 3_369, 3_382, 3_396,
-  3_410, 3_424, 3_437, 3_451, 3_465, 3_478, 3_492, 3_506, 3_519,
-].map((tax, index) => ({ taxableCents: (94_750 + index * 100) * 100, publishedTaxCents: tax * 100 }));
+  3_238, 3_251, 3_265, 3_279, 3_293, 3_306, 3_320, 3_334, 3_347, 3_361,
+  3_375, 3_388, 3_402, 3_416, 3_430, 3_443, 3_457, 3_471, 3_484, 3_498,
+  3_512, 3_525, 3_539, 3_553, 3_567, 3_580, 3_594, 3_608, 3_621, 3_635,
+].map((tax, index) => ({ taxableCents: (97_551 + index * 100) * 100, publishedTaxCents: tax * 100 }));
 
 const ctCreditBoundaries = {
   single: [18_800, 19_300, 19_800, 20_300, 20_800, 21_300, 21_800, 22_300, 25_000, 25_500, 26_000, 26_500, 31_300, 31_800, 32_300, 32_800, 33_300, 60_000, 60_500, 61_000, 61_500, 62_000, 62_500, 63_000, 63_500, 64_000, 64_500],
@@ -493,11 +512,11 @@ export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gai
     case "AR": {
       const [start, count, wide] = ({
         2022: [87_000, 49, [87_500, 91_000]], 2023: [89_600, 46, [90_100, 91_000, 93_700]],
-        2024: [92_300, 32, [94_400]], 2025: [94_700, 31, []], 2026: [94_700, 30, []],
+        2024: [92_300, 32, [94_400]], 2025: [94_700, 31, []], 2026: [97_500, 30, []],
       } as const)[taxYear];
       const source = ({ 2022: "AR22", 2023: "AR23", 2024: "AR24", 2025: "AR25", 2026: "AR26" } as const)[taxYear];
-      const entryIncrease = { 2022: 105, 2023: 1_365, 2024: 1_246, 2025: 2_500, 2026: 0 }[taxYear];
-      const publishedTable = taxYear === 2025;
+      const entryIncrease = { 2022: 105, 2023: 1_365, 2024: 1_246, 2025: 2_500, 2026: 1_100 }[taxYear];
+      const publishedTable = taxYear === 2025 || taxYear === 2026;
       const tableOffset = publishedTable ? 100 : 1;
       const tableTolerance = publishedTable ? 100 : 1;
       add(source, [start], entryIncrease, "taxable", tableOffset, tableTolerance);
@@ -505,7 +524,7 @@ export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gai
       const interior = sequence(start + 100, 100, count - 1).filter((threshold) => !wideEdges.has(threshold));
       add(source, interior, publishedTable ? 1_400 : 1_000, "taxable", tableOffset, tableTolerance);
       add(source, wide, 0, "taxable");
-      const arAdditionalFull = { 2022: 24_300, 2023: 25_000, 2024: 25_800, 2025: 26_500, 2026: 26_500 }[taxYear];
+      const arAdditionalFull = { 2022: 24_300, 2023: 25_000, 2024: 25_800, 2025: 26_500, 2026: 27_300 }[taxYear];
       add(source, sequence(arAdditionalFull, 100, 12), joint ? 1_000 : 500, "taxable");
       break;
     }
@@ -522,8 +541,8 @@ export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gai
         const lostCredit = Math.min(6, creditDollars - index * 6) * (joint ? 200 : 100);
         add("CA", [threshold], lostCredit, "agi", 1, 2);
       });
-      if (taxYear !== 2026 && filingStatus !== "mfs") {
-        add("CA", [{ 2022: 30_000, 2023: 30_950, 2024: 31_950, 2025: 32_900 }[taxYear]], (previous) => ((previous.refundableCreditsCents ?? 0) > 0 ? 0 : 100), "agi", 1, 2);
+      if (filingStatus !== "mfs") {
+        add("CA", [{ 2022: 30_000, 2023: 30_950, 2024: 31_950, 2025: 32_900, 2026: 34_050 }[taxYear]], (previous) => ((previous.refundableCreditsCents ?? 0) > 0 ? 0 : 100), "agi", 1, 2);
       }
       break;
     }
