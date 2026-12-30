@@ -310,4 +310,27 @@ describe("Form 2210 Schedule AI full Part I/II and readiness gate", () => {
       { numRuns: 100, seed: 2210_2025 },
     );
   });
+
+  it("keeps calculateReturn JSON-serializable without leaking internal fields into federal.individualBreaks", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<2022 | 2023 | 2024 | 2025 | 2026>(2022, 2023, 2024, 2025, 2026),
+        fc.constantFrom<"single" | "mfj" | "mfs" | "hoh">("single", "mfj", "mfs", "hoh"),
+        fc.integer({ min: 0, max: 250_000_00 }),
+        (taxYear, filingStatus, wagesCents) => {
+          const result = calculateReturn({
+            taxYear,
+            filingStatus,
+            w2s:
+              wagesCents > 0
+                ? [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }]
+                : [],
+          });
+          expect(result.federal.individualBreaks).toBeUndefined();
+          expect(() => JSON.stringify(result)).not.toThrow();
+        },
+      ),
+      { numRuns: 50, seed: 2210_2026 },
+    );
+  });
 });
