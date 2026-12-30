@@ -136,7 +136,18 @@ export function seBusinessWarnings(
   },
 ): EngineWarning[] {
   const warnings: EngineWarning[] = [];
-  const plan = input.seRetirement;
+  const scoped = [sources.seEarnings?.primary, sources.seEarnings?.spouse].some((earnings) =>
+    earnings?.businesses?.some((b) => b.sepContributionCents),
+  );
+  const plan = scoped ? undefined : input.seRetirement;
+  if (scoped && input.seRetirement) {
+    warnings.push({
+      code: "SE_MULTIPLE_BUSINESSES_REVIEW",
+      message:
+        "Schedule C retirement contributions were used and the separate top-level retirement plan was excluded. Reconcile the two inputs before filing.",
+      target: { section: "review-section-breaks-seRetirement" },
+    });
+  }
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   const retRes =
     plan && sources.seEarnings

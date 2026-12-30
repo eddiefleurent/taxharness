@@ -248,6 +248,8 @@ def _resolve_expected(case: dict) -> dict:
 
 def se_benefits_businesses_expected(case: dict) -> dict:
     kind = case["kind"]
+    if kind == "scopedSep":
+        return {"deductionCents": 127_000, "capCents": 146_600}
     if kind == "build":
         owner = case["owner"]
         raw = case.get("allBusinesses") or []
@@ -282,6 +284,7 @@ def se_benefits_businesses_expected(case: dict) -> dict:
             {
                 **({"id": b["id"]} if b.get("id") is not None else {}),
                 **({"businessName": b["businessName"]} if b.get("businessName") is not None else {}),
+                **({"sepContributionCents": b["sepContributionCents"]} if b.get("sepContributionCents") else {}),
                 "profitCents": b["profitCents"],
             }
             for b in owned
@@ -333,14 +336,15 @@ def se_benefits_businesses_sync_cases() -> list[dict]:
         return dict(kind="resolve", key=key, planOwner=plan_owner, defaultOwner=default_owner, includesSpouse=includes_spouse, se={"primary": p_se, "spouse": s_se})
 
     cases: list[dict] = [
+        dict(kind="scopedSep", businesses=[{"grossReceiptsCents": 758_000, "keoghContributionsCents": 127_000}, {"suppliesCents": 403_300}]),
         dict(kind="build", owner="primary", scheduleCProfitCents=1_000_000, farmProfitCents=-200_000, k1SeEarningsCents=-50_000, k1PositiveSeEarningsCents=None, deductibleHalfSeTaxCents=50_000, allBusinesses=None),
         dict(
             kind="build", owner="primary", scheduleCProfitCents=500_000, farmProfitCents=0, k1SeEarningsCents=0, k1PositiveSeEarningsCents=None, deductibleHalfSeTaxCents=30_000,
             allBusinesses=[
-                {"owner": "primary", "id": "b1", "businessName": "Alpha", "profitCents": 600_000},
+                {"owner": "primary", "id": "b1", "businessName": "Alpha", "profitCents": 600_000, "sepContributionCents": 120_000},
                 {"owner": "primary", "businessName": "ZeroBiz", "profitCents": 0},
                 {"owner": "primary", "id": "b3", "profitCents": -100_000},
-                {"owner": "spouse", "id": "s1", "businessName": "SpouseBiz", "profitCents": 300_000},
+                {"owner": "spouse", "id": "s1", "businessName": "SpouseBiz", "profitCents": 300_000, "sepContributionCents": 40_000},
             ],
         ),
         dict(kind="build", owner="primary", scheduleCProfitCents=500_000, farmProfitCents=150_000, k1SeEarningsCents=50_000, k1PositiveSeEarningsCents=120_000, deductibleHalfSeTaxCents=40_000, allBusinesses=[{"owner": "primary", "id": "b1", "profitCents": 700_000}]),

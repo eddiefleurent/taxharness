@@ -96,6 +96,21 @@ describe("multiple Schedule C businesses and expenses", () => {
     ...extra,
   });
 
+  it("keeps the full Consulting contribution when Accounting loses money", () => {
+    const { input } = mapHousehold(
+      fixture({
+        irs1040_schedulec: [
+          business("taxpayer", { supplies: flag(4233) }),
+          business("taxpayer", { gross_receipts_cash: flag(7580), keogh_contributions: flag(1270) }),
+        ],
+      }),
+      "us",
+    );
+    const result = calculateReturn(input);
+    expect(result.federal.scheduleCNetProfitCents).toBe(334700);
+    expect(result.federal.individualBreaks?.seRetirement).toMatchObject({ sponsoringBusinessId: "schedule-c-2", deductionCents: 127000 });
+  });
+
   it("sums rows per owner and deducts the full expense list, 50% of meals and vehicle parking", () => {
     const q = fixture(
       {

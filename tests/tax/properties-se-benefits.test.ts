@@ -504,9 +504,29 @@ describe("properties: per-business SEP/SE retirement limit (IRC 404(a)(8)(C)-(D)
         expect(res.federal.individualBreaks?.seRetirement?.netAdjustedSeEarningsCents).toBe(expectedNet);
         expect(res.federal.individualBreaks?.seRetirement?.employerContributionCapCents).toBe(expectedCap);
         expect(res.federal.individualBreaks?.seRetirement?.deductionCents).toBe(Math.min(sepRequest, expectedCap));
+        const multiple = calculateReturn({
+          taxYear,
+          filingStatus: "single",
+          roundingMode,
+          state: "none",
+          scheduleCBusinesses: businesses.map((biz, i) => ({ ...biz, keoghContributionsCents: i ? 100 : sepRequest })),
+        });
+        expect(multiple.federal.individualBreaks?.seRetirement?.deductionCents).toBe(Math.min(sepRequest, expectedCap) + 100);
         expect(res.invariants).toEqual([]);
       },
     });
+  });
+
+  it("flags overlapping retirement inputs without counting the contribution twice", () => {
+    const result = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      scheduleCBusinesses: [{ grossReceiptsCents: 1000000, sepContributionCents: 10000 }],
+      seRetirement: { planType: "sep_ira", employerContributionCents: 20000 },
+    });
+    expect(result.federal.individualBreaks?.seRetirement?.deductionCents).toBe(10000);
+    expect(result.warnings.some((w) => w.code === "SE_MULTIPLE_BUSINESSES_REVIEW")).toBe(true);
   });
 
   it("matches $10k profit / $6k loss worked example and surfaces business scoping in provenance, filing plan, and MCP schema", () => {
