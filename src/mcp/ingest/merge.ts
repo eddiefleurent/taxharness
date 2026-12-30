@@ -1,5 +1,3 @@
-import type { ZipBudget } from "../../parsers/index.js";
-import { type BrokerImportFile, MAX_PREVIEW_ROWS, previewBrokerImport } from "../../pipeline/broker-import-preview.js";
 import {
   capitalLotSupersessionScope,
   collectSupersedingCorrectedLotScopes,
@@ -15,22 +13,10 @@ import {
   RECORD_KINDS,
 } from "../../pipeline/return-merge.js";
 import { scheduleAWithholdingCents } from "../../pipeline/schedule-a-merge.js";
-import { expandDocuments, type SourceFormat, type StructuredImportSink } from "../../pipeline/structured-import.js";
-import type { IngestDocument } from "../../pipeline/types.js";
-import { maskAccountIds, maskedCopyOf } from "../../redaction/index.js";
+import type { SourceFormat, StructuredImportSink } from "../../pipeline/structured-import.js";
+import { maskedCopyOf } from "../../redaction/index.js";
 import { isRecord } from "../../tax/core/guards.js";
-import {
-  CapitalLotSchema,
-  FilingStatusSchema,
-  Form1099DivSchema,
-  Form1099IntSchema,
-  StateCodeSchema,
-  type TaxReturnInputDraft,
-  TaxReturnInputSchema,
-  type TaxYear,
-} from "../../tax/core/schemas.js";
-import { calculateReturn } from "../../tax/engine.js";
-import { collectCallerLabels, createDiagnosticSanitizer } from "../core/sanitize.js";
+import { CapitalLotSchema, Form1099DivSchema, Form1099IntSchema, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { inputAfterEdit } from "../workspace/binding.js";
 import type { IngestWarning } from "./fs.js";
 
@@ -293,73 +279,4 @@ export function mergeStructuredIngest(
     capitalLots: buildProvenanceMap(reconciledLots.records.length - reconciledLots.keptIncoming.length, reconciledLots.keptIncoming, sink),
   };
   return { merged: inputAfterEdit(baseComparable, merged), duplicatesDropped, structuredProvenance };
-}
-
-export async function buildBrokerDryRunPreview(options: {
-  documents: readonly IngestDocument[];
-  base: Record<string, unknown>;
-  taxYear: TaxYear;
-  filingStatus?: string;
-  state?: string;
-  warnings: readonly IngestWarning[];
-  zipBudget: ZipBudget;
-  workspace?: { id: string; revision: number };
-}): Promise<Record<string, unknown>> {
-  const labelSet = new Set<string>();
-  collectCallerLabels(options.base, labelSet);
-  const sanitize = createDiagnosticSanitizer([...labelSet]);
-  const previewWarnings: string[] = options.warnings.map((warning) => sanitize(warning.message));
-  async function* streamPreviewFiles(): AsyncGenerator<BrokerImportFile> {
-    for (const topDoc of options.documents) {
-      const unpackWarnings: Array<{ filename: string; message: string }> = [];
-      try {
-        for await (const doc of expandDocuments([topDoc], options.zipBudget, unpackWarnings)) {
-          const bytes = typeof doc.content === "string" ? new TextEncoder().encode(doc.content) : doc.content;
-          yield { name: doc.filename, bytes, ...(doc.txfReferenceProfile ? { txfReferenceProfile: doc.txfReferenceProfile } : {}) };
-        }
-      } catch (err) {
-        if (
-          options.zipBudget.exceeded ||
-          options.zipBudget.usedEntries > options.zipBudget.maxEntries ||
-          options.zipBudget.usedBytes > options.zipBudget.maxTotalBytes
-        )
-          throw err;
-        previewWarnings.push(
-          sanitize(`${topDoc.filename}: ${err instanceof Error ? err.message : `Failed to unpack ${topDoc.filename}.`}`),
-        );
-      } finally {
-        for (const warning of unpackWarnings) previewWarnings.push(sanitize(warning.message));
-      }
-    }
-  }
-  const parsedStatus = FilingStatusSchema.safeParse(options.filingStatus ?? options.base.filingStatus);
-  const parsedState = StateCodeSchema.safeParse(options.state ?? options.base.state);
-  const baseDraft: TaxReturnInputDraft = {
-    ...options.base,
-    taxYear: options.taxYear,
-    filingStatus: parsedStatus.success ? parsedStatus.data : "mfj",
-    state: parsedState.success ? parsedState.data : "none",
-  };
-  const preview = await previewBrokerImport(
-    streamPreviewFiles(),
-    baseDraft,
-    (candidate) => calculateReturn(TaxReturnInputSchema.parse(candidate)),
-    options.zipBudget,
-    sanitize,
-  );
-  return maskAccountIds({
-    dryRun: true,
-    taxYear: options.taxYear,
-    files: preview.files,
-    rows: preview.rows.slice(0, MAX_PREVIEW_ROWS),
-    newCount: preview.newCount,
-    onReturnCount: preview.onReturnCount,
-    otherRecordCount: preview.otherRecordCount,
-    proceedsCents: preview.proceedsCents,
-    basisCents: preview.basisCents,
-    warnings: [...previewWarnings, ...preview.warnings.map(sanitize)],
-    ...(preview.before ? { before: preview.before } : {}),
-    ...(preview.after ? { after: preview.after } : {}),
-    ...(options.workspace ? { workspace: options.workspace.id, revision: options.workspace.revision } : {}),
-  });
 }
