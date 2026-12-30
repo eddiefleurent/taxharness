@@ -3,7 +3,7 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { MT_FORM2_FIELDS, mapMtForm2Fields } from "./mt-form2-field-map.js";
+import { MT_FORM2_2026_EXTRA_OVERRIDES, mapMtForm2Fields, mtForm2FieldsForYear } from "./mt-form2-field-map.js";
 import { mapNe1040nFields, NE_1040N_FIELDS } from "./ne-ky-in-field-maps.js";
 import { mtPyNrLines, nePyNrLines } from "./pynr-mountain-east-lines.js";
 import {
@@ -202,6 +202,18 @@ export const MT_FORM2_SCH2_FIELDS = {
   sch2TotalMtTax25: "Schedule II Line 25",
 } as const;
 
+export const MT_FORM2_2026_STATUS_RADIOS = {
+  single: { field: "FilingStatus_A", value: "Single" },
+  mfj: { field: "FilingStatus_B", value: "Married Filing Jointly" },
+  mfs: { field: "FilingStatus_C", value: "Married Filing Separately" },
+  qss: { field: "FilingStatus_D", value: "Qualifying Surviving Spouse" },
+  hoh: { field: "FilingStatus_E", value: "Head of Household" },
+  resident: { field: "ResidencyStatus_A", value: "Resident" },
+  partYear: { field: "ResidencyStatus_B", value: "Part-year Resident" },
+  mixed: { field: "ResidencyStatus_C", value: "Mixed Residency" },
+  nonresident: { field: "ResidencyStatus_D", value: "Nonresident" },
+} as const;
+
 function mtFilingStatusValue(input: TaxReturnInputDraft): string {
   if (isQss(input)) return "Qualifying#20Surviving#20Spouse";
   if (input.filingStatus === "mfj") return "2a";
@@ -210,18 +222,29 @@ function mtFilingStatusValue(input: TaxReturnInputDraft): string {
   return "Single";
 }
 
+function mtFilingStatusRadio2026(input: TaxReturnInputDraft): { readonly field: string; readonly value: string } {
+  if (isQss(input)) return MT_FORM2_2026_STATUS_RADIOS.qss;
+  if (input.filingStatus === "mfj") return MT_FORM2_2026_STATUS_RADIOS.mfj;
+  if (input.filingStatus === "mfs") return MT_FORM2_2026_STATUS_RADIOS.mfs;
+  if (input.filingStatus === "hoh") return MT_FORM2_2026_STATUS_RADIOS.hoh;
+  return MT_FORM2_2026_STATUS_RADIOS.single;
+}
+
 export function mapMtForm2FieldsPyNr(
   input: TaxReturnInputDraft,
   s: StateReturnResult,
   r: TaxCalculationResult,
   residency?: StateResidency,
 ): FormFieldValues {
+  const is2026Plus = (input.taxYear ?? 2025) >= 2026;
   const base = mapMtForm2Fields(input, s, r);
-  const F = MT_FORM2_FIELDS;
+  const F = mtForm2FieldsForYear(input.taxYear);
   const S2 = MT_FORM2_SCH2_FIELDS;
   const partYear = residency?.residency === "part_year";
   const fedAgi = r.federal.agiCents;
   const mt = mtPyNrLines(input, s, r);
+  const stdOrItemized = is2026Plus ? Math.min(mt.deductionPlusQbi, Math.max(0, r.federal.deductionCents)) : mt.deductionPlusQbi;
+  const additionalDeductions = is2026Plus ? Math.max(0, sumSafeCents([mt.deductionPlusQbi, -stdOrItemized])) : 0;
   const ratio = apportionmentRatioOf(s, residency);
   const ratioMillionths = Math.round(ratio * 1_000_000);
   const mtTotalSource =
@@ -245,7 +268,8 @@ export function mapMtForm2FieldsPyNr(
   const text: Record<string, string> = {
     ...base.text,
     ...pairs([
-      [F.deductionPlusQbi, mt.deductionPlusQbi],
+      [F.deductionPlusQbi, stdOrItemized],
+      ...(is2026Plus ? ([[MT_FORM2_2026_EXTRA_OVERRIDES.additionalDeductions, additionalDeductions]] as const) : []),
       [F.startingBase, mt.startingBase],
       [F.additions, mt.additions],
       [F.subtractions, mt.subtractions],
@@ -255,6 +279,12 @@ export function mapMtForm2FieldsPyNr(
       [F.taxAfterCredits, s.totalTaxCents],
       [F.p2TaxableIncome, mt.fullTaxable],
       [F.p2LesserLtcg, mt.p2Lesser],
+      ...(is2026Plus
+        ? ([
+            [MT_FORM2_2026_EXTRA_OVERRIDES.p2EntrepreneurMagnetGains, 0],
+            [MT_FORM2_2026_EXTRA_OVERRIDES.p2NetLtcgAfterMagnet, mt.p2Lesser],
+          ] as const)
+        : []),
       [F.p2OrdinaryIncome, mt.p2Ordinary],
       [F.p2Threshold, mt.threshold],
       [F.p2ThresholdRoom, mt.room],
@@ -290,6 +320,16 @@ export function mapMtForm2FieldsPyNr(
     warnings.push(
       "MT_SUBTRACTIONS_BUNDLED: Montana subtractions on Line 5 of this PDF export are a reconciling plug so Line 7 equals Montana taxable income; verify Schedule I before filing.",
     );
+  }
+  if (is2026Plus) {
+    const filingRadio = mtFilingStatusRadio2026(input);
+    const residencyRadio = partYear ? MT_FORM2_2026_STATUS_RADIOS.partYear : MT_FORM2_2026_STATUS_RADIOS.nonresident;
+    return {
+      text,
+      checkboxes: {},
+      radios: { [filingRadio.field]: filingRadio.value, [residencyRadio.field]: residencyRadio.value },
+      warnings,
+    };
   }
   return {
     text,

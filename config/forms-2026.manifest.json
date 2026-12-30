@@ -8,7 +8,9 @@
     "MN": { "fullYear": "Form M1", "partYear": "Form M1 + Schedule M1NR", "nonresident": "Form M1 + Schedule M1NR" },
     "KS": { "fullYear": "K-40", "partYear": "K-40 + Schedule S Part B", "nonresident": "K-40 + Schedule S Part B" },
     "IN": { "fullYear": "IT-40", "partYear": "IT-40PNR", "nonresident": "IT-40PNR" },
-    "MD": { "fullYear": "Form 502", "partYear": "Form 502", "nonresident": "Form 505" }
+    "MD": { "fullYear": "Form 502", "partYear": "Form 502", "nonresident": "Form 505" },
+    "MT": { "fullYear": "Form 2", "partYear": "Form 2 (Schedule II)", "nonresident": "Form 2 (Schedule II)" },
+    "AR": { "fullYear": "AR1000F", "partYear": "AR1000NR", "nonresident": "AR1000NR" }
   },
   "federal": {
     "core": {
@@ -93,7 +95,10 @@
       "in_it40pnr": "IN",
       "ks_s_partb": "KS",
       "md_502": "MD",
-      "md_505": "MD"
+      "md_505": "MD",
+      "mt_form2": "MT",
+      "ar_ar1000f": "AR",
+      "ar_ar1000nr": "AR"
     },
     "creditSchedules": {},
     "amendment": {
@@ -108,7 +113,9 @@
         "mn_m1",
         "ks_k40",
         "in_it40",
-        "md_502"
+        "md_502",
+        "mt_form2",
+        "ar_ar1000f"
       ],
       "residency": [
         "nj_1040",
@@ -122,7 +129,9 @@
         "in_it40pnr",
         "ks_k40",
         "ks_s_partb",
-        "md_505"
+        "md_505",
+        "mt_form2",
+        "ar_ar1000nr"
       ]
     }
   },
@@ -644,6 +653,27 @@
       "category": "state_official",
       "url": "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/505.pdf",
       "sha256": "7a273ff02e3284c87194ff9b2ab5d2c41ba090cd3a8c3ee30291ac8a2720e3fc"
+    },
+    "mt_form2": {
+      "file": "states/mt_form2.pdf",
+      "jurisdiction": "MT",
+      "category": "state_official",
+      "url": "https://revenue.mt.gov/files/Forms/Montana-Individual-Income-Tax-Return-Form-2/2026_Montana_Individual_Income_Tax_Return_Form_2.pdf",
+      "sha256": "fc4dc58e87c13fd51a346c5c3c57b608a065fc805f576069cc67fa5a05bd811d"
+    },
+    "ar_ar1000f": {
+      "file": "states/ar_ar1000f.pdf",
+      "jurisdiction": "AR",
+      "category": "state_official",
+      "url": "https://www.dfa.arkansas.gov/wp-content/uploads/2026_AR1000F_FullYearResidentIndividualIncomeTaxReturn.pdf",
+      "sha256": "7d3d60c52b85c35a6b3dae35168c5245f86c11ad094c5e860b8ceae6638edb40"
+    },
+    "ar_ar1000nr": {
+      "file": "states/ar_ar1000nr.pdf",
+      "jurisdiction": "AR",
+      "category": "state_official",
+      "url": "https://www.dfa.arkansas.gov/wp-content/uploads/2026_AR1000NR_PartYear_or_Non-ResidentIndividualIncomeTaxReturn.pdf",
+      "sha256": "d147b902053948c9f1fd42e6eba6cde9f85b388749e92edd96872b972c458d26"
     }
   }
 }
