@@ -158,7 +158,7 @@ export {
   type StateAmendmentRow,
   type StateAmendmentSettlement,
 } from "./form-1040x.js";
-export { deriveForm8962Coverage, effectiveForm8962, type Form8962Coverage } from "./form-1095a-coverage.js";
+export * from "./form-1095a-coverage.js";
 export * from "./form-2210.js";
 export { applyScheduleEDepreciation, calculateForm4562, type Form4562AssetResult, type Form4562Result } from "./form-4562.js";
 export { classifyVehicleCategory, expandCostSegregationAssets } from "./form-4562-vehicles-costseg.js";

@@ -1,5 +1,6 @@
 import type { EngineWarning } from "./core/engine-warning.js";
 import { Form8962InputSchema, type Form8962Month } from "./core/form-8962.js";
+import { isRecord } from "./core/guards.js";
 import { sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import { type TaxReturnInput, type TaxReturnInputDraft, TaxReturnInputSchema } from "./core/schemas.js";
@@ -82,15 +83,20 @@ export function deriveForm8962Coverage(
   };
 }
 
-export function normalizeMarketplaceDraft(input: TaxReturnInputDraft): TaxReturnInputDraft {
-  const form = input?.form8962;
-  if (!input?.form1095As?.length || !form || typeof form !== "object" || Array.isArray(form)) return input;
+export function normalizeMarketplaceDraft(input: unknown): unknown {
+  if (!isRecord(input) || !Array.isArray(input.form1095As) || !input.form1095As.length) return input;
+  const form = input.form8962;
+  if (!isRecord(form) || Array.isArray(form)) return input;
   if (Object.keys(form).length === 0) return { ...input, form8962: undefined };
   if (Array.isArray(form.months) && !form.months.length) {
     const { months: _months, ...rest } = form;
     return { ...input, form8962: Object.keys(rest).length ? rest : undefined };
   }
   return input;
+}
+
+export function parseReturnDraft(input: TaxReturnInputDraft): TaxReturnInput {
+  return TaxReturnInputSchema.parse(normalizeMarketplaceDraft(input));
 }
 
 const rowAmounts = (row: Form8962Month) => [row.enrollmentPremiumsCents, row.slcspCents, row.aptcCents];

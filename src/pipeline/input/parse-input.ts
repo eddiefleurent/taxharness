@@ -1,4 +1,5 @@
 import { TAX_YEARS, type TaxReturnInput, TaxReturnInputSchema } from "../../tax/core/schemas.js";
+import { normalizeMarketplaceDraft } from "../../tax/index.js";
 import { type ComplexityLimits, collectCallerLabels, hasOversizedArray } from "./sanitize.js";
 import { findUnknownKeys, unknownKeyIssues } from "./unknown-keys.js";
 
@@ -21,7 +22,7 @@ export function parseTaxInput(raw: unknown, limits?: ComplexityLimits): ParsedTa
     return { ok: false, issues: unknownKeyIssues(unknownKeys, "reject") };
   }
   try {
-    const parsed = TaxReturnInputSchema.safeParse(raw);
+    const parsed = TaxReturnInputSchema.safeParse(normalizeMarketplaceDraft(raw));
     if (!parsed.success) {
       return {
         ok: false,

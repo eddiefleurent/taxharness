@@ -1,4 +1,8 @@
 import { expect, it } from "vitest";
+import { mapForm8962Fields } from "../../src/export/federal/f8962-fields.js";
+import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
+import { parseExportInput } from "../../src/export/parse-export-input.js";
+import { parseTaxInput } from "../../src/pipeline/input/parse-input.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
@@ -113,4 +117,22 @@ it("keeps the coverage review after a workspace edit saves annual totals", () =>
   const input = TaxReturnInputSchema.parse(outcome.input);
   expect(input.form8962?.annual).toEqual(row);
   expect(marketplaceCodes(input)).toEqual(["FORM_1095_A_COVERAGE_REVIEW"]);
+});
+
+it("plans, exports and parses an empty months placeholder the same way it calculates it", () => {
+  for (const form8962 of [{ months: [] }, { familySize: 1, months: [] }]) {
+    const input = { ...base, form1095As, form8962 } as TaxReturnInputDraft;
+    const result = calculateReturn(input);
+    expect(result.federal.excessAptcRepaymentCents).toBe(168_000);
+    const plan = buildFilingPlan(input, result);
+    expect(plan.blockingReasons.map((reason) => reason.code).filter((code) => /^FORM_(1095|8962)_/.test(code))).toEqual([]);
+    expect(Object.values(mapForm8962Fields(parseExportInput(input), result).text)).toContain("1,680.00");
+    expect(parseTaxInput(input).ok).toBe(true);
+  }
+});
+
+it("still rejects an empty months list without Form 1095-A coverage", () => {
+  const input = { ...base, form8962: { familySize: 1, months: [] } };
+  expect(() => parseExportInput(input)).toThrow();
+  expect(parseTaxInput(input).ok).toBe(false);
 });
