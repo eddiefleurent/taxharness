@@ -169,6 +169,7 @@ export async function writeStatePackets(args: {
         unmappedFields = missing;
         if (unmappedFields.length === 0) {
           const stateWarningSet = new Set<string>();
+          let mfsSpouseFilled = false;
           for (const entry of entries) {
             for (const warning of entry.warnings) {
               if (warning.trim().length > 0) stateWarningSet.add(warning.trim());
@@ -177,7 +178,14 @@ export async function writeStatePackets(args: {
               const isJoint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
               const creditScheduleFilled = applyCreditScheduleFiler(entry.doc, entry.key, filer, isJoint);
               if (creditScheduleFilled === 0) {
-                const { filledFields } = applyFilerToStateDocument(entry.doc, entry.key, filer, isJoint);
+                const { filledFields, mfsSpouseStatus } = applyFilerToStateDocument(
+                  entry.doc,
+                  entry.key,
+                  filer,
+                  isJoint,
+                  input.filingStatus,
+                );
+                if (mfsSpouseStatus === "filled") mfsSpouseFilled = true;
                 if (filledFields === 0)
                   unfilledStatePii.push(`Hand-fill Name, SSN, and mailing address on ${statePlan.formName} (${statePlan.code})`);
               }
@@ -185,6 +193,9 @@ export async function writeStatePackets(args: {
               if (flatten) entry.doc.getForm().flatten();
             }
             await appendDocumentPages(stateDoc, entry.doc, entry.doc.getPageIndices(), { flatten, fieldPrefix: entry.key });
+          }
+          if (filer && input.filingStatus === "mfs" && (!filer.spouse || !mfsSpouseFilled)) {
+            unfilledStatePii.push(`Hand-fill spouse name and SSN on ${statePlan.formName} (${statePlan.code})`);
           }
           usedOfficial = true;
           if (stateWarningSet.size > 0) stateWarningsByCode[statePlan.code] = [...stateWarningSet];
