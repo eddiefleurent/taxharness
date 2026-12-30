@@ -1,7 +1,7 @@
 import { sumSafeCents } from "../core/money.js";
 import { individualBreakAmounts } from "../individual-breaks.js";
 import { additionalIncomeCents } from "./line-provenance-1040-extra.js";
-import { seIncomeSource } from "./line-provenance-business.js";
+import { addSeIncomeFacts, type SeIncomeSource, seIncomeSources } from "./line-provenance-business.js";
 import { schedule1OtherIncomeAttribution } from "./line-provenance-schedule1-other-income.js";
 import { type Ctx, finish, formTrace } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
@@ -11,7 +11,7 @@ function emitPartLine(
   line: string,
   label: string,
   cents: number,
-  source: string,
+  source: string | readonly SeIncomeSource[],
   cite: string,
   statement: string,
   parts: { id: string; amountCents: number }[],
@@ -19,8 +19,9 @@ function emitPartLine(
 ): void {
   if (cents === 0) return;
   const t = formTrace("sched1", "Schedule 1", line, label);
-  const f = t.fact(`s1.${line}`, label, source, cents);
-  t.step(`s1-${line}`, `schedule-1.${line}`, cite, statement, [f], cents);
+  const facts =
+    typeof source === "string" ? [t.fact(`s1.${line}`, label, source, cents)] : addSeIncomeFacts(t, `s1.${line}`, label, source, cents);
+  t.step(`s1-${line}`, `schedule-1.${line}`, cite, statement, facts, cents);
   const built = finish(ctx, t);
   out.push(built);
   const last = built.steps.at(-1);
@@ -249,7 +250,7 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
     "15",
     "Deductible part of self-employment tax (Schedule SE)",
     fed.deductibleHalfSeTaxCents,
-    seIncomeSource(ctx),
+    seIncomeSources(ctx),
     "Schedule 1 line 15; Schedule SE line 13; IRC §164(f)",
     "Deductible one-half of self-employment tax",
     part2Parts,

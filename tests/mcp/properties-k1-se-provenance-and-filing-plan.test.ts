@@ -5,8 +5,8 @@ import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { buildReturnProvenance, calculateReturn } from "../../src/tax/engine.js";
-import { lineEditTargets } from "../../src/ui/shared/provenance-edit-targets.js";
-import { JSON_BACKED_REVIEW_ANCHORS } from "../../src/ui/shared/review-anchor-registry.js";
+import { factEditTarget, lineEditTargets } from "../../src/ui/shared/provenance-edit-targets.js";
+import { JSON_BACKED_REVIEW_ANCHORS, SCHEDULE_C_ANCHOR } from "../../src/ui/shared/review-anchor-registry.js";
 
 function parseResult<T>(result: McpToolCallResult): T {
   const text = result.content[0]?.text;
@@ -195,6 +195,71 @@ describe("clergy housing allowance self-employment provenance", () => {
         expect(agiTargets).toEqual([{ anchor: "review-section-json-fields", label: "Edit clergy housing allowance in Review" }]);
       }),
       { numRuns: 15 },
+    );
+  });
+
+  it("links both Schedule C and clergy housing allowance when both contribute to SE tax", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1_000_000, max: 40_000_000 }),
+        fc.integer({ min: 500_000, max: 20_000_000 }),
+        (scheduleCProfitCents, housingAllowanceCents) => {
+          const input = TaxReturnInputSchema.parse({
+            taxYear: 2025,
+            filingStatus: "single",
+            state: "none",
+            roundingMode: "cents",
+            scheduleCNetProfitCents: scheduleCProfitCents,
+            scheduleCOwner: "primary",
+            clergyTax: {
+              owner: "primary",
+              housingAllowanceCents,
+              housingExpensesCents: housingAllowanceCents,
+              fairRentalValueCents: housingAllowanceCents,
+            },
+          });
+
+          const result = calculateReturn(input);
+          expect(result.federal.seTaxCents).toBeGreaterThan(0);
+          expect(result.federal.clergyTax?.seHousingAllowanceIncludedCents).toBeGreaterThan(0);
+
+          const expectedSources = ["input.scheduleCNetProfitCents", "input.clergyTax"];
+          const expectedTargets = [
+            { anchor: SCHEDULE_C_ANCHOR, label: "Edit Schedule C in Review" },
+            { anchor: "review-section-json-fields", label: "Edit clergy housing allowance in Review" },
+          ];
+          expect(JSON_BACKED_REVIEW_ANCHORS).toContain("review-section-json-fields");
+
+          const schedule1 = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "15" });
+          expect(schedule1.isError).toBeUndefined();
+          const line15 = parseResult<ExplainPayload>(schedule1).line;
+          expect(line15.amountCents).toBe(result.federal.deductibleHalfSeTaxCents);
+          expect(line15.given.map((fact) => fact.source)).toEqual(expectedSources);
+
+          const form1040 = dispatchReasoningTool("taxharness_explain_line", { input, form: "Form 1040", line: "11a" });
+          expect(form1040.isError).toBeUndefined();
+          const agi = parseResult<ExplainPayload>(form1040).line;
+          expect(agi.given.filter((fact) => fact.label === "Deductible part of self-employment tax").map((fact) => fact.source)).toEqual(
+            expectedSources,
+          );
+
+          const provenance = buildReturnProvenance(input, result);
+          for (const [form, line] of [
+            ["Schedule 1", "15"],
+            ["Form 1040", "11a"],
+          ] as const) {
+            const entry = provenance.federal.find((candidate) => candidate.form === form && candidate.line === line);
+            if (!entry) throw new Error(`Missing ${form} line ${line} provenance`);
+            expect(lineEditTargets(entry, provenance.federal)).toEqual(expectedTargets);
+            for (const [index, source] of expectedSources.entries()) {
+              const fact = entry.given.find((candidate) => candidate.source === source);
+              if (!fact) throw new Error(`Missing ${source} fact on ${form} line ${line}`);
+              expect(factEditTarget(fact)).toEqual(expectedTargets[index]);
+            }
+          }
+        },
+      ),
+      { numRuns: 12 },
     );
   });
 });

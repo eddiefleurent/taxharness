@@ -227,42 +227,72 @@ function jointSeOwners({ input, fed }: Ctx): SeOwnerTax[] | null {
   });
 }
 
-function seSource({ input, fed }: Pick<Ctx, "input" | "fed">, owner?: SeOwnerTax["owner"]): string {
-  const matches = (who = "primary") => owner === undefined || who === owner;
-  const sources: string[] = [];
-  if (matches(input.scheduleCOwner) && input.scheduleCNetProfitCents) sources.push("input.scheduleCNetProfitCents");
-  if (matches(input.scheduleCOwner) && input.scheduleCExpensesCents) sources.push("input.scheduleCExpensesCents");
-  if (matches("spouse") && input.spouseScheduleCNetProfitCents) sources.push("input.spouseScheduleCNetProfitCents");
-  if (input.scheduleCBusinesses?.some((b) => matches(b.owner) && computeScheduleCBusinessAmounts(b).netProfitCents !== 0))
-    sources.push("input.scheduleCBusinesses");
-  if (input.form1099Necs.some((f) => matches(f.owner) && f.box1NonemployeeCompensationCents)) sources.push("input.form1099Necs");
-  if (input.form1099Miscs.some((f) => matches(miscOwner(f, input)) && form1099MiscSeCents(f))) sources.push("input.form1099Miscs");
-  if (input.form1099Ks?.some((f) => matches(f.owner) && !f.isPersonalOrNonBusiness && f.box1aGrossAmountCents))
-    sources.push("input.form1099Ks");
-  if (input.scheduleF && matches(input.scheduleF.owner) && fed.scheduleF?.line34NetFarmProfitCents) sources.push("input.scheduleF");
-  if (input.k1s?.some((k) => matches(k.owner) && k.selfEmploymentEarningsCents)) sources.push("input.k1s");
-  if (input.scheduleK1s?.some((k) => matches(k.owner) && k1ScheduleSeCents(k, 0).scheduleSeCents !== 0)) sources.push("input.scheduleK1s");
-  const clergy = fed.clergyTax;
-  if (input.clergyTax && clergy && matches(clergy.owner) && !clergy.seExempt && clergy.seHousingAllowanceIncludedCents !== 0)
-    sources.push("input.clergyTax");
-  return sources.join(" / ");
+export interface SeIncomeSource {
+  source: string;
+  label: string;
 }
 
-export function seIncomeSource(ctx: Pick<Ctx, "input" | "fed">): string {
+export function addSeIncomeFacts(
+  t: LineTrace,
+  key: string,
+  label: string,
+  sources: readonly SeIncomeSource[],
+  amountCents?: number,
+  summary?: string,
+): string[] {
+  if (sources.length === 0) return [];
+  if (sources.length === 1) {
+    const only = sources[0];
+    if (!only) return [];
+    return [t.fact(key, label, only.source, amountCents, summary)];
+  }
+  return sources.map((entry, index) =>
+    t.fact(`${key}.${index + 1}`, label, entry.source, undefined, summary ? `${summary} — ${entry.label}` : entry.label),
+  );
+}
+
+function seSource({ input, fed }: Pick<Ctx, "input" | "fed">, owner?: SeOwnerTax["owner"]): SeIncomeSource[] {
+  const matches = (who = "primary") => owner === undefined || who === owner;
+  const sources: SeIncomeSource[] = [];
+  const add = (source: string, label: string) => sources.push({ source, label });
+  if (matches(input.scheduleCOwner) && input.scheduleCNetProfitCents) add("input.scheduleCNetProfitCents", "Schedule C net profit");
+  if (matches(input.scheduleCOwner) && input.scheduleCExpensesCents) add("input.scheduleCExpensesCents", "Schedule C expenses");
+  if (matches("spouse") && input.spouseScheduleCNetProfitCents) add("input.spouseScheduleCNetProfitCents", "Spouse Schedule C net profit");
+  if (input.scheduleCBusinesses?.some((b) => matches(b.owner) && computeScheduleCBusinessAmounts(b).netProfitCents !== 0))
+    add("input.scheduleCBusinesses", "Schedule C businesses");
+  if (input.form1099Necs.some((f) => matches(f.owner) && f.box1NonemployeeCompensationCents))
+    add("input.form1099Necs", "1099-NEC self-employment income");
+  if (input.form1099Miscs.some((f) => matches(miscOwner(f, input)) && form1099MiscSeCents(f)))
+    add("input.form1099Miscs", "1099-MISC self-employment income");
+  if (input.form1099Ks?.some((f) => matches(f.owner) && !f.isPersonalOrNonBusiness && f.box1aGrossAmountCents))
+    add("input.form1099Ks", "1099-K business gross receipts");
+  if (input.scheduleF && matches(input.scheduleF.owner) && fed.scheduleF?.line34NetFarmProfitCents)
+    add("input.scheduleF", "Schedule F farm income");
+  if (input.k1s?.some((k) => matches(k.owner) && k.selfEmploymentEarningsCents)) add("input.k1s", "K-1 self-employment earnings");
+  if (input.scheduleK1s?.some((k) => matches(k.owner) && k1ScheduleSeCents(k, 0).scheduleSeCents !== 0))
+    add("input.scheduleK1s", "Schedule K-1 self-employment earnings");
+  const clergy = fed.clergyTax;
+  if (input.clergyTax && clergy && matches(clergy.owner) && !clergy.seExempt && clergy.seHousingAllowanceIncludedCents !== 0)
+    add("input.clergyTax", "Clergy housing allowance");
+  return sources;
+}
+
+export function seIncomeSources(ctx: Pick<Ctx, "input" | "fed">): SeIncomeSource[] {
   return seSource(ctx);
 }
 
 function traceOwnerSe(t: LineTrace, owners: readonly SeOwnerTax[], ctx: Ctx): SePortionSteps {
   const { fed } = ctx;
   const perOwner = owners.map(({ owner, seNetEarningsCents, socialSecurityTaxCents, medicareTaxCents }) => {
-    const income = t.fact(
+    const income = addSeIncomeFacts(
+      t,
       `se-sources.${owner}`,
       `Self-employment income (${owner} spouse)`,
       seSource(ctx, owner),
       undefined,
       "separate Schedule SE",
     );
-    const net = seStep(t, "net", [income], seNetEarningsCents, owner);
+    const net = seStep(t, "net", income, seNetEarningsCents, owner);
     return {
       net,
       socialSecurity: seStep(t, "socialSecurity", [net], socialSecurityTaxCents, owner),
@@ -285,23 +315,25 @@ function traceOwnerSe(t: LineTrace, owners: readonly SeOwnerTax[], ctx: Ctx): Se
 
 function traceSingleSe(t: LineTrace, ctx: Ctx): SePortionSteps {
   const { fed } = ctx;
-  const source = seSource(ctx);
+  const sources = seSource(ctx);
   const { applyRationalRate } = makeLineMath(fed.roundingMode);
   const profitReconciles = applyRationalRate(Math.max(0, fed.scheduleCNetProfitCents), 9235n, 10_000n) === fed.seNetEarningsCents;
-  const profit =
-    source && profitReconciles
-      ? t.step(
-          "profit",
-          "schedule-se.3",
-          "Schedule SE lines 2-3; IRC §1402(a)",
-          "Schedule C / self-employment net profit",
-          [t.fact("se-net", "Self-employment profit", source, fed.scheduleCNetProfitCents)],
-          fed.scheduleCNetProfitCents,
-        )
-      : source
-        ? t.fact("se-sources", "Self-employment income", source)
-        : priorLine(ctx.final, "9");
-  const net = seStep(t, "net", [profit], fed.seNetEarningsCents);
+  const netFrom =
+    sources.length === 0
+      ? [priorLine(ctx.final, "9")]
+      : profitReconciles
+        ? [
+            t.step(
+              "profit",
+              "schedule-se.3",
+              "Schedule SE lines 2-3; IRC §1402(a)",
+              "Schedule C / self-employment net profit",
+              addSeIncomeFacts(t, "se-net", "Self-employment profit", sources, fed.scheduleCNetProfitCents),
+              fed.scheduleCNetProfitCents,
+            ),
+          ]
+        : addSeIncomeFacts(t, "se-sources", "Self-employment income", sources);
+  const net = seStep(t, "net", netFrom, fed.seNetEarningsCents);
   const medicareCents = Math.min(fed.seTaxCents, applyRationalRate(fed.seNetEarningsCents, 29n, 1_000n));
   return {
     net,
