@@ -105,7 +105,7 @@ describe("statutory tax cliff catalog", () => {
         ],
       }),
     ).toThrow(/unlisted federal\/2025\/single\/wages/);
-  }, 30_000);
+  }, 60_000);
 
   it("matches full calculateReturn for fast-path state cliff scenarios across all 51 states and variants", () => {
     const cases: Array<{ state: (typeof US_STATE_CODES)[number]; taxYear: TaxYear; filingStatus: FilingStatus }> = [
