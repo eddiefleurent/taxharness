@@ -142,10 +142,15 @@ export function withOwnIds<T extends { id: string }>(records: readonly T[]): rea
   if (given.size === records.length) return records;
   const copies = new Map<string, number>();
   return records.map((record) => {
-    let copy = (copies.get(record.id) ?? 0) + 1;
-    while (copy > 1 && given.has(`${record.id}#${copy}`)) copy++;
+    const seen = copies.get(record.id);
+    if (seen === undefined) {
+      copies.set(record.id, 1);
+      return record;
+    }
+    let copy = seen + 1;
+    while (given.has(`${record.id}#${copy}`)) copy++;
     copies.set(record.id, copy);
-    return copy === 1 ? record : { ...record, id: `${record.id}#${copy}` };
+    return { ...record, id: `${record.id}#${copy}` };
   });
 }
 
