@@ -99,15 +99,23 @@ def _proration(start_doy, end_doy, year, mutant: str | None = None):
     )
 
 
-def _resident_months_15(start_doy, end_doy, year, mutant: str | None = None):
+def _resident_months_min(start_doy, end_doy, year, min_days: int, mutant: str | None = None):
     starts, lens = _month_starts_and_lens(year, mutant=mutant)
     months = IntVal(0)
     for m in range(12):
         m_start = starts[m]
         m_end = m_start + lens[m] - 1
         ov = zmin(end_doy, m_end) - zmax(start_doy, m_start) + 1
-        months = months + If(ov >= 15, IntVal(1), IntVal(0))
+        months = months + If(ov >= min_days, IntVal(1), IntVal(0))
     return months
+
+
+def _resident_months_15(start_doy, end_doy, year, mutant: str | None = None):
+    return _resident_months_min(start_doy, end_doy, year, 15, mutant=mutant)
+
+
+def _resident_months_16(start_doy, end_doy, year, mutant: str | None = None):
+    return _resident_months_min(start_doy, end_doy, year, 16, mutant=mutant)
 
 
 def _overlaps(a1, a2, b1, b2, mutant: str | None = None):
@@ -216,11 +224,13 @@ def prove_state_move_dates() -> None:
         ],
     )
 
-    # 4. residentMonthsAtLeast15Days bounds, short-stay zero, monotonicity, and partition bounds.
+    # 4. residentMonthsAtLeast15Days and residentMonthsMoreThan15Days bounds, short-stay zero, monotonicity, and partition bounds.
     m1 = _resident_months_15(s1, e1, year)
     m2 = _resident_months_15(s2, e2, year)
+    m16_1 = _resident_months_16(s1, e1, year)
+    m16_2 = _resident_months_16(s2, e2, year)
     prove(
-        "state move-dates residentMonthsAtLeast15Days bounds, monotonicity, and partition bounds",
+        "state move-dates residentMonthsAtLeast15Days and residentMonthsMoreThan15Days bounds, monotonicity, and partition bounds",
         [
             year >= 1,
             s1 >= 1,
@@ -233,10 +243,14 @@ def prove_state_move_dates() -> None:
                 And(
                     m1 >= 0,
                     m1 <= 12,
-                    Implies(And(s1 == 1, e1 == total), m1 == 12),
+                    m16_1 >= 0,
+                    m16_1 <= m1,
+                    Implies(And(s1 == 1, e1 == total), And(m1 == 12, m16_1 == 12)),
                     Implies(e1 - s1 + 1 < 15, m1 == 0),
-                    Implies(And(s2 <= s1, e1 <= e2), m1 <= m2),
+                    Implies(e1 - s1 + 1 <= 15, m16_1 == 0),
+                    Implies(And(s2 <= s1, e1 <= e2), And(m1 <= m2, m16_1 <= m16_2)),
                     Implies(And(s1 == 1, e1 + 1 == s2, e2 == total), And(m1 + m2 >= 11, m1 + m2 <= 13)),
+                    Implies(And(s1 == 1, e1 + 1 == s2, e2 == total), And(m16_1 + m16_2 >= 11, m16_1 + m16_2 <= 12)),
                 )
             ),
         ],
@@ -290,6 +304,7 @@ def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
     pr = _proration(sdoy, edoy, year, mutant=mutant)
     rt_m, rt_d = _month_day_from_doy(year, IntVal(vec["probeDoy"]), mutant=mutant)
     months = If(edoy >= sdoy, _resident_months_15(sdoy, edoy, year, mutant=mutant), IntVal(-1))
+    months16 = If(edoy >= sdoy, _resident_months_16(sdoy, edoy, year, mutant=mutant), IntVal(-1))
     ov = If(
         vec["hasSecond"],
         If(
@@ -316,6 +331,7 @@ def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
             residentDays=pr["residentDays"],
             ratioMillionths=pr["ratioMillionths"],
             months15=months,
+            months16=months16,
             overlap=ov,
         )
     )
@@ -346,6 +362,7 @@ def replay_state_move_dates() -> None:
         dict(label="century_2000_leap", year=2000, sMonth=2, sDay=15, eMonth=2, eDay=29, probeDoy=60, hasSecond=False, bStartMonth=1, bStartDay=1, bEndMonth=1, bEndDay=1),
         dict(label="clamp_low_high_doy", year=2025, sMonth=6, sDay=1, eMonth=6, eDay=14, probeDoy=0, hasSecond=False, bStartMonth=1, bStartDay=1, bEndMonth=1, bEndDay=1),
         dict(label="clamp_above_365", year=2025, sMonth=6, sDay=1, eMonth=6, eDay=15, probeDoy=400, hasSecond=False, bStartMonth=1, bStartDay=1, bEndMonth=1, bEndDay=1),
+        dict(label="sixteen_day_boundary", year=2025, sMonth=6, sDay=1, eMonth=6, eDay=16, probeDoy=167, hasSecond=False, bStartMonth=1, bStartDay=1, bEndMonth=1, bEndDay=1),
         dict(label="adjacent_no_overlap", year=2025, sMonth=1, sDay=1, eMonth=6, eDay=30, probeDoy=181, hasSecond=True, bStartMonth=7, bStartDay=1, bEndMonth=12, bEndDay=31),
         dict(label="same_day_overlap", year=2025, sMonth=1, sDay=1, eMonth=6, eDay=30, probeDoy=181, hasSecond=True, bStartMonth=6, bStartDay=30, bEndMonth=12, bEndDay=31),
         dict(label="reversed_dates", year=2025, sMonth=8, sDay=10, eMonth=8, eDay=5, probeDoy=220, hasSecond=False, bStartMonth=1, bStartDay=1, bEndMonth=1, bEndDay=1),
