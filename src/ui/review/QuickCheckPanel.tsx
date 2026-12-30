@@ -293,7 +293,8 @@ export function QuickCheckPanel({
           <p className="itemized-gap-note">
             {itemizedGap.likelyItemizing
               ? "Your itemized deductions exceed the standard deduction"
-              : `You're ${formatUsd(itemizedGap.remainingToBeatStandardCents)} below the standard deduction — skip itemized unless mortgage, property/state taxes, and charity beat ${formatUsd(itemizedGap.standardDeductionCents)}`}
+              : (itemizedGap.note ??
+                `You're ${formatUsd(itemizedGap.remainingToBeatStandardCents)} below the standard deduction — skip itemized unless mortgage, property/state taxes, and charity beat ${formatUsd(itemizedGap.standardDeductionCents)}`)}
           </p>
         </div>
 
