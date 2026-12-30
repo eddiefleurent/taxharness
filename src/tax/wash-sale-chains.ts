@@ -285,7 +285,7 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext): Wash
     }
   };
   for (const sale of sales) washSale(sale);
-  while (pending.size > 0) {
+  while (pending.size) {
     const batch = [...pending].sort(compareSales);
     pending.clear();
     for (const sale of batch) washSale(sale);
