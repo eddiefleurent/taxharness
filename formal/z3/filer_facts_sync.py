@@ -34,17 +34,21 @@ def elderly_credit(members, rules, benefits, agi, limit, mode: str, **mutant):
     }
 
 
-def investment_interest(expense, carry, election, costs, interest, dividends, qualified, gains, long_term, *, tax_twice: bool = False):
+def investment_interest(
+    expense, carry, election, costs, interest, dividends, qualified, gains, long_term, royalties=0, royalty_expenses=0, *, tax_twice: bool = False,
+):
     """Net gain at preferential rates is investment income only to the extent that the filer elects it."""
     preferential = If(And(long_term > 0, gains > 0), _min2(long_term, gains), 0)
-    ordinary = interest + dividends - qualified + _max0(gains - preferential)
+    ordinary = interest + dividends - qualified + royalties + _max0(gains - preferential)
     elected = _min2(qualified + preferential, election)
     total = expense + carry
-    net = _max0(ordinary + (qualified + preferential if tax_twice else elected) - costs)
+    total_costs = costs + royalty_expenses
+    net = _max0(ordinary + (qualified + preferential if tax_twice else elected) - total_costs)
     deductible = _min2(total, net)
     return {
         "currentYearExpenseCents": expense, "priorYearCarryforwardCents": carry, "totalInvestmentInterestCents": total,
-        "grossInvestmentIncomeCents": _max0(ordinary), "electedQualifiedDividendsAndLtcgCents": elected, "investmentExpensesCents": costs,
+        "portfolioRoyaltiesGrossCents": royalties, "portfolioRoyaltyExpensesCents": royalty_expenses,
+        "grossInvestmentIncomeCents": _max0(ordinary), "electedQualifiedDividendsAndLtcgCents": elected, "investmentExpensesCents": total_costs,
         "netInvestmentIncomeCents": net, "deductibleCents": deductible, "carryforwardOutCents": total - deductible,
     }, _min2(elected, preferential)
 
@@ -79,15 +83,15 @@ def prove_filer_facts():
         ignored = elderly_credit(members, rules, benefits, agi, limit, "cents", ignore_pension=True)["creditCents"]
         expect_counterexample(f"Schedule R for a disabled filer without disability income {status}", [*held, ignored > credit["creditCents"]])
     amounts = expense, carry, election, costs, interest, dividends, qualified = Ints("ffExpense ffCarry ffElection ffCosts ffInterest ffDividends ffQualified")
-    gains, long_term = Ints("ffGains ffLongTerm")
-    sources = [*(value >= 0 for value in amounts), qualified <= dividends]
-    lines, elected_gain = investment_interest(*amounts, gains, long_term)
+    gains, long_term, royalties, royalty_expenses = Ints("ffGains ffLongTerm ffRoyalties ffRoyaltyExpenses")
+    sources = [*(value >= 0 for value in amounts), qualified <= dividends, royalties >= 0, royalty_expenses >= 0]
+    lines, elected_gain = investment_interest(*amounts, gains, long_term, royalties, royalty_expenses)
     prove("Form 4952 deducts at most net investment income and carries the rest forward", [*sources, Not(And(
         lines["deductibleCents"] + lines["carryforwardOutCents"] == expense + carry, lines["deductibleCents"] <= lines["netInvestmentIncomeCents"],
         elected_gain <= lines["electedQualifiedDividendsAndLtcgCents"], elected_gain >= 0, elected_gain <= _max0(gains),
-        lines["netInvestmentIncomeCents"] <= lines["grossInvestmentIncomeCents"] + lines["electedQualifiedDividendsAndLtcgCents"],
+        lines["netInvestmentIncomeCents"] <= _max0(lines["grossInvestmentIncomeCents"] + lines["electedQualifiedDividendsAndLtcgCents"] - royalty_expenses),
     ))])
-    unelected = investment_interest(*amounts, gains, long_term, tax_twice=True)[0]["deductibleCents"]
+    unelected = investment_interest(*amounts, gains, long_term, royalties, royalty_expenses, tax_twice=True)[0]["deductibleCents"]
     expect_counterexample("Form 4952 counting preferential income without the election", [*sources, unelected > lines["deductibleCents"]])
     own, gift, lump = Ints("ffOwn ffGift ffLump")
     for entered in (True, False):
@@ -146,16 +150,18 @@ def investment_interest_expected(case):
     schedule = case.get("scheduleA")
     top = {key: case.get(key, 0) for key in ("expense", "carry", "election")}
     if schedule is None and not any(top.values()):
-        return {"electedPreferentialCents": 0, "electedCapitalGainCents": 0, "deductibleCents": 0, "hasInput": False}
+        return {"electedPreferentialCents": 0, "electedCapitalGainCents": 0, "deductibleCents": 0, "hasInput": False, "warnings": []}
     s = schedule or {}
     entered = [_line_nonneg(IntVal(top.get(key, 0)) + IntVal(s.get(key, 0)), case["mode"]) for key in ("expense", "carry", "election", "costs")]
-    income = [IntVal(case.get(key, 0)) for key in ("interest", "dividends", "qualified", "gains", "longTerm")]
+    income = [IntVal(case.get(key, 0)) for key in ("interest", "dividends", "qualified", "gains", "longTerm", "royalties", "royaltyExpenses")]
     lines, elected_gain = investment_interest(*entered, *income)
-    v = concrete_values({**lines, "electedGain": elected_gain})
+    v = concrete_values({**lines, "electedGain": elected_gain, "warn": And(entered[3] > 0, income[6] > 0)})
     gain = v.pop("electedGain")
+    warn = v.pop("warn")
     return {
         "result": v, "electedPreferentialCents": v["electedQualifiedDividendsAndLtcgCents"], "electedCapitalGainCents": gain,
         "deductibleCents": v["deductibleCents"], "hasInput": True,
+        "warnings": ["FORM_4952_ROYALTY_EXPENSES_COMBINED"] if warn else [],
     }
 
 

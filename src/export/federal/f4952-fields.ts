@@ -60,7 +60,7 @@ export function mapForm4952Fields(_input: TaxReturnInput, result: TaxCalculation
     ...federal.scheduleD,
     scheduleD: federal.scheduleD,
   });
-  const line4aCents = sumSafeCents([federal.taxableInterestCents, federal.ordinaryDividendsCents]);
+  const line4aCents = sumSafeCents([federal.taxableInterestCents, federal.ordinaryDividendsCents, form.portfolioRoyaltiesGrossCents ?? 0]);
   const line4bCents = federal.qualifiedDividendsCents;
   const line4cCents = sumSafeCents([line4aCents, -line4bCents]);
   const line4dCents = positive(investmentCombinedCents);
