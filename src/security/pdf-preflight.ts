@@ -1,5 +1,5 @@
 import type * as PdfLib from "pdf-lib";
-import { validatePdfContentBudget } from "./pdf-preflight-content-budget.js";
+import { type PdfContentBudgetStats, validatePdfContentBudget } from "./pdf-preflight-content-budget.js";
 import {
   createIndirectObjectResolver,
   type IndirectObjectResolver,
@@ -58,6 +58,7 @@ export const INGEST_MAX_PDF_COMPRESSED_BYTES = 15 * 1024 * 1024;
 export const INGEST_MAX_PDF_XREF_ENTRIES = 100_000;
 export const INGEST_MAX_PDF_XREF_WIDTH = 8;
 export const INGEST_MAX_PDF_FILTER_STAGES = 4;
+export { INGEST_MAX_PDF_NESTING_DEPTH } from "./pdf-preflight-lexer.js";
 export { INGEST_MAX_PDF_IMAGE_DIMENSION, INGEST_MAX_PDF_IMAGE_PIXELS, INGEST_MAX_PDF_STREAMS, INGEST_MAX_PDF_TOTAL_IMAGE_PIXELS };
 export type PdfPageCountErrorReason = "unreadable" | "encrypted" | "too_large" | "too_complex" | "unsupported_xfa";
 export class PdfPageCountError extends Error {
@@ -211,7 +212,7 @@ function scanCompressedStructures(bytes: Uint8Array, maxTotalBytes: number): Pre
     if (b === 0x25) pos = skipComment(bytes, pos, bytes.length);
     else if (b === 0x3c && bytes[pos + 1] === 0x3c) {
       const dictEnd = findTopLevelDictEnd(bytes, pos, bytes.length, excludedRanges);
-      if (dictEnd < 0) throw new PdfPageCountError("unreadable");
+      if (dictEnd < 0) failPreflight(dictEnd === -2 ? "too_complex" : "unreadable");
       if (hasStreamKeywordAfter(bytes, dictEnd)) {
         seenDictStarts.add(pos);
         const dictInfo = parseTopLevelDict(bytes, pos, dictEnd);
@@ -389,11 +390,11 @@ export async function preflightEncryptedPdfStructure(bytes: Uint8Array, maxTotal
 export async function preflightPdfBytes(
   bytes: Uint8Array,
   maxTotalBytes: number,
-  options?: { skipContentBudget?: boolean },
+  options?: { skipContentBudget?: boolean; budgetStats?: PdfContentBudgetStats },
 ): Promise<{ compressed: boolean }> {
   const structures = preflightStructureInternal(bytes, maxTotalBytes);
   await validateXref(bytes, structures);
   await inflateSpans(bytes, structures.spans, () => (hasEncryptDictionary(bytes) ? "encrypted" : "unreadable"));
-  if (!options?.skipContentBudget) await validatePdfContentBudget(await import("pdf-lib"), bytes, failPreflight);
+  if (!options?.skipContentBudget) await validatePdfContentBudget(await import("pdf-lib"), bytes, failPreflight, options?.budgetStats);
   return { compressed: structures.compressed };
 }

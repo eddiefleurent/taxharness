@@ -8,6 +8,9 @@ export function stampDeterministicPdfMetadata(doc: PDFDocument, taxYear: number)
   const date = deterministicPdfDate(taxYear);
   doc.setCreationDate(date);
   doc.setModificationDate(date);
+  if (!doc.getTitle()?.trim()) {
+    doc.setTitle(`TaxHarness ${taxYear} Filing Packet`);
+  }
 }
 
 export async function createDeterministicPdfDocument(
