@@ -348,6 +348,74 @@ describe("explain_line Schedule 1 line 8z 1099-Q provenance and MA Schedule HC e
     );
   });
 
+  it("includes a Schedule F farm loss on Schedule 1 line 10 when it is the only Part I item", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 2_000_000 }), (lossCents) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          roundingMode: "cents",
+          w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
+          scheduleF: { raisedProductsSalesCents: 0, otherFarmExpensesCents: lossCents },
+        });
+        const explain = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "10" });
+        expect(explain.isError).toBeUndefined();
+        const payload = parseResult<ExplainLinePayload>(explain);
+        expect(payload.line.amountCents).toBe(-lossCents);
+        expect(JSON.stringify(payload.line)).not.toContain("No Schedule 1 Part I income -> $0");
+        expect(
+          payload.graph?.transitiveFacts.some((fact) => fact.source === "input.additionalIncomeCents" && fact.amountCents === -lossCents),
+        ).toBe(true);
+
+        const result = calculateReturn(input);
+        const provenance = buildReturnProvenance(input, result);
+        const line6 = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "6");
+        const line10 = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "10");
+        expect(line6?.amountCents).toBe(-lossCents);
+        expect(line10?.amountCents).toBe(-lossCents);
+        expect(line10?.steps.at(-1)?.from).toContain(line6?.steps.at(-1)?.id);
+        expect(line10?.assumed).toEqual([]);
+      }),
+      { numRuns: 15 },
+    );
+  });
+
+  it("routes a canceled-debt-only Schedule 1 line 8z to a valid editable input target", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 2_000_000 }), (debtCents) => {
+        for (const canceledDebt of [
+          { form982: { canceledDebtCents: debtCents } },
+          { form1099Cs: [{ creditor: "Bank", box2AmountOfDebtDischargedCents: debtCents }] },
+        ]) {
+          const input = TaxReturnInputSchema.parse({
+            taxYear: 2025,
+            filingStatus: "single",
+            state: "none",
+            roundingMode: "cents",
+            w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
+            ...canceledDebt,
+          });
+          const explain = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "8z" });
+          expect(explain.isError).toBeUndefined();
+          const payload = parseResult<ExplainLinePayload>(explain);
+          expect(payload.line.amountCents).toBe(debtCents);
+          expect(payload.line.given.every((fact) => fact.source.startsWith("input."))).toBe(true);
+
+          const result = calculateReturn(input);
+          const provenance = buildReturnProvenance(input, result);
+          const line = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "8z");
+          if (!line) throw new Error("Missing Schedule 1 line 8z provenance");
+          expect(line.amountCents).toBe(debtCents);
+          expect(line.given.some((fact) => fact.source.startsWith("input."))).toBe(true);
+          const targets = lineEditTargets(line, provenance.federal);
+          expect(targets.map((target) => target.anchor)).toEqual(["review-section-breaks"]);
+        }
+      }),
+      { numRuns: 10 },
+    );
+  });
+
   it("emits MA_SCHEDULE_HC_REQUIRED in MA Form 1 export warnings with zero invariants", async () => {
     await fc.assert(
       fc.property(fc.integer({ min: 1_000_000, max: 20_000_000 }), fc.integer({ min: 0, max: 1_000_000 }), (wagesCents, withheldCents) => {

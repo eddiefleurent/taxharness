@@ -91,7 +91,7 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
     if (hasForm1099QIncome) otherIncomeSources.push("input.form1099Qs");
     if (hasManualOtherIncome) otherIncomeSources.push("input.additionalIncomeCents");
   }
-  if (otherIncomeSources.length === 0) otherIncomeSources.push("federal.otherIncomeCents");
+  if (otherIncomeSources.length === 0) otherIncomeSources.push("input.additionalIncomeCents");
   const otherIncomeSource = otherIncomeSources.join(" + ");
 
   emitPartLine(
