@@ -20,6 +20,12 @@ const LINE_FEED = 0x0a;
 
 type ContentBudgetErrorReason = "too_complex" | "too_large" | "unreadable" | "encrypted";
 
+export interface PdfContentBudgetStats {
+  visitedNodes: number;
+  formEvaluations: number;
+  inflatedBytes: number;
+}
+
 interface FormCost {
   effectiveBytes: number;
   doCalls: number;
@@ -153,6 +159,7 @@ export async function validatePdfContextContentBudget(
   pdfLib: PdfLibModule,
   context: PdfLib.PDFContext,
   onError: (reason: ContentBudgetErrorReason) => never,
+  stats?: PdfContentBudgetStats,
 ): Promise<void> {
   const onTooComplex: () => never = () => onError("too_complex");
   const onTooLarge: () => never = () => onError("too_large");
@@ -185,6 +192,7 @@ export async function validatePdfContextContentBudget(
       onUnreadable();
     }
     remainingDecodeBudget -= decoded.bytes;
+    if (stats) stats.inflatedBytes += decoded.bytes;
     if (remainingDecodeBudget < 0) onTooLarge();
     decodedCache.set(stm, decoded.output);
     return decoded.output;
@@ -296,6 +304,7 @@ export async function validatePdfContextContentBudget(
   };
 
   const evaluateForm = async (form: PdfLib.PDFRawStream, callerResources: PdfLib.PDFDict | undefined, depth: number): Promise<FormCost> => {
+    if (stats) stats.formEvaluations += 1;
     if (activeForms.has(form)) onTooComplex();
     if (depth > INGEST_MAX_PDF_XOBJECT_DEPTH) onTooComplex();
     const effectiveResources = lookupResourcesDict(pdfLib, form.dict, callerResources, onTooComplex);
@@ -345,6 +354,7 @@ export async function validatePdfContextContentBudget(
       onTooComplex();
     }
     visitedNodes += 1;
+    if (stats) stats.visitedNodes = visitedNodes;
     if (visitedNodes > MAX_PAGE_TREE_NODES) onTooComplex();
 
     const resources = lookupResourcesDict(pdfLib, node, inheritedResources, onTooComplex);
@@ -372,6 +382,7 @@ export async function validatePdfContentBudget(
   pdfLib: PdfLibModule,
   bytes: Uint8Array,
   onError: (reason: ContentBudgetErrorReason) => never,
+  stats?: PdfContentBudgetStats,
 ): Promise<void> {
   let doc: PdfLib.PDFDocument;
   try {
@@ -385,5 +396,5 @@ export async function validatePdfContentBudget(
     onError("unreadable");
   }
   if (doc.isEncrypted) onError("encrypted");
-  await validatePdfContextContentBudget(pdfLib, doc.context, onError);
+  await validatePdfContextContentBudget(pdfLib, doc.context, onError, stats);
 }

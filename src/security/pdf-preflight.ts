@@ -1,5 +1,5 @@
 import type * as PdfLib from "pdf-lib";
-import { validatePdfContentBudget } from "./pdf-preflight-content-budget.js";
+import { type PdfContentBudgetStats, validatePdfContentBudget } from "./pdf-preflight-content-budget.js";
 import {
   createIndirectObjectResolver,
   type IndirectObjectResolver,
@@ -390,11 +390,11 @@ export async function preflightEncryptedPdfStructure(bytes: Uint8Array, maxTotal
 export async function preflightPdfBytes(
   bytes: Uint8Array,
   maxTotalBytes: number,
-  options?: { skipContentBudget?: boolean },
+  options?: { skipContentBudget?: boolean; budgetStats?: PdfContentBudgetStats },
 ): Promise<{ compressed: boolean }> {
   const structures = preflightStructureInternal(bytes, maxTotalBytes);
   await validateXref(bytes, structures);
   await inflateSpans(bytes, structures.spans, () => (hasEncryptDictionary(bytes) ? "encrypted" : "unreadable"));
-  if (!options?.skipContentBudget) await validatePdfContentBudget(await import("pdf-lib"), bytes, failPreflight);
+  if (!options?.skipContentBudget) await validatePdfContentBudget(await import("pdf-lib"), bytes, failPreflight, options?.budgetStats);
   return { compressed: structures.compressed };
 }
