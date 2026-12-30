@@ -170,8 +170,8 @@ const INTERVIEW_GUIDE = [
 const FILING_GUIDE = [
   "# TaxHarness filing bridge guide",
   "",
-  "1. Pre-flight: call `taxharness_validate`, `taxharness_calculate`, and `taxharness_filing_plan`. If `readyToFile` is `false`, resolve `blockingReasons` before transferring.",
-  "2. Choose a path: present all eligible `options[]` (FreeTaxUSA, Cash App Taxes, OLT, IRS Free File Fillable Forms, Paper Filing, TXF) with costs, pros, and cons.",
+  "1. Pre-flight: call `taxharness_validate`, `taxharness_calculate`, and `taxharness_filing_plan` with the default `compact: true` for readiness checks. If `readyToFile` is `false`, resolve `blockingReasons` before transferring.",
+  "2. Choose a path: call `taxharness_filing_plan` with `compact: false` when comparing providers so every option includes its full `pros` and portal guidance, then present all eligible `options[]` (FreeTaxUSA, Cash App Taxes, OLT, IRS Free File Fillable Forms, Paper Filing, TXF) with costs, pros, and cons.",
   "3. Transfer: follow `sections[]` in wizard order. Keep SSNs, bank numbers, 2FA, CAPTCHAs, and final Submit strictly in human control; never bypass CAPTCHAs, bot checks, or provider Terms of Service.",
   "4. Reconcile: before handing off to the human to sign and submit an e-file return, call `taxharness_reconcile_external` with the provider's Summary totals (default $1 / 100-cent tolerance) and require `readyToSubmit === true`.",
   "5. Paper packet (local stdio MCP only): call `taxharness_filing_packet` with an absolute `outputDir` to write `00-cover-checklist.pdf`, `01-federal-1040-packet.pdf`, and one `02-state-<CODE>-packet.pdf` (or `02-state-<CODE>-worksheet-DO-NOT-MAIL.pdf`, which is not mail-ready) per income-tax state (2 + N PDFs). Optionally pass `filer` (name, SSN, address, direct deposit) to pre-fill identity fields locally; it is never stored or echoed.",

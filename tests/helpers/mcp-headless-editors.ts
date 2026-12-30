@@ -103,7 +103,7 @@ async function assertEditorResult(
     })),
   );
   if (directStates.length > 0) semanticChecks.add("full-state-calculation");
-  const { warnings, blockingReasons, manualSteps, ...mcpPlan } = await client.call("taxharness_filing_plan", { workspace });
+  const { warnings, blockingReasons, manualSteps, ...mcpPlan } = await client.call("taxharness_filing_plan", { workspace, compact: false });
   const { blockingReasons: planReasons, manualSteps: planManualSteps, ...expectedPlan } = plan;
   assert.deepEqual(mcpPlan, expectedPlan);
   assert.deepEqual(diagnostics.parse(blockingReasons), planReasons);

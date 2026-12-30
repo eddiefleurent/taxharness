@@ -149,7 +149,7 @@ describe("MCP compact payloads and line-filtered receipts", () => {
           if (hasPendingReview) {
             attachExtractionReviews(input, [{ code: "legibility", message: "Box 1 wages were blurry; verify amount.", pathDigest: null }]);
           }
-          const fullResult = dispatchToolCall("taxharness_filing_plan", { input });
+          const fullResult = dispatchToolCall("taxharness_filing_plan", { input, compact: false });
           const full = assertParity(fullResult);
           const compactResult = dispatchToolCall("taxharness_filing_plan", { input, compact: true });
           const compactText = responseText(compactResult);
@@ -214,10 +214,8 @@ describe("MCP compact payloads and line-filtered receipts", () => {
 
           const fullChannels = full.officialChannels as PlanChannel[];
           const compactChannels = compact.officialChannels as PlanChannel[];
-          expect(compactChannels.map(({ id, guidance }) => ({ id, guidance }))).toEqual(
-            fullChannels.map(({ id, guidance }) => ({ id, guidance })),
-          );
-          expect(compactChannels.find((channel) => channel.id === "irs_direct_file")?.guidance).toContain("availability");
+          expect(compactChannels.map(({ id, status }) => ({ id, status }))).toEqual(fullChannels.map(({ id, status }) => ({ id, status })));
+          expect(compactChannels.find((channel) => channel.id === "irs_direct_file")?.status).toBe("availability_unverified");
 
           const fullPaper = full.paperPacket as Record<string, unknown>;
           const compactPaper = compact.paperPacket as Record<string, unknown>;
@@ -258,7 +256,7 @@ describe("MCP compact payloads and line-filtered receipts", () => {
     expect(Buffer.byteLength(responseText(realistic))).toBeLessThanOrEqual(6_000);
   });
 
-  it("rejects non-boolean compact flags and treats compact: false as full payload", () => {
+  it("rejects non-boolean compact flags and treats an omitted compact flag as compact: true", () => {
     const input = realisticInput(2025, 0, 1_800_000);
     for (const badCompact of ["true", "false", 1, 0, null, {}, []]) {
       const result = dispatchToolCall("taxharness_filing_plan", { input, compact: badCompact });
@@ -266,8 +264,8 @@ describe("MCP compact payloads and line-filtered receipts", () => {
       expect(responseJson<{ error: string }>(result).error).toBe("Invalid params: compact must be a boolean.");
     }
     const omitted = assertParity(dispatchToolCall("taxharness_filing_plan", { input }));
-    const explicitFalse = assertParity(dispatchToolCall("taxharness_filing_plan", { input, compact: false }));
-    expect(explicitFalse).toEqual(omitted);
+    const explicitTrue = assertParity(dispatchToolCall("taxharness_filing_plan", { input, compact: true }));
+    expect(explicitTrue).toEqual(omitted);
   });
 
   it("preserves 2026 provisional rules, non-state notes, and filing order", () => {
@@ -276,7 +274,7 @@ describe("MCP compact payloads and line-filtered receipts", () => {
       filingStatus: "single",
       partYearStates: ["NC", "CA"].map((state) => ({ state, residency: "part_year", residentDays: 180, stateSourceIncomeCents: 100_000 })),
     };
-    const fullResult = dispatchToolCall("taxharness_filing_plan", { input });
+    const fullResult = dispatchToolCall("taxharness_filing_plan", { input, compact: false });
     const full = assertParity(fullResult);
     const result = dispatchToolCall("taxharness_filing_plan", { input, compact: true });
     const compact = assertParity(result);
