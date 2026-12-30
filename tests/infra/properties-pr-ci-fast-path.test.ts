@@ -56,6 +56,8 @@ function parseWorkflow(path: string): Workflow {
         ? value.branches.filter((item): item is string => typeof item === "string")
         : undefined;
       on[key] = branches ? { branches } : {};
+    } else {
+      on[key] = {};
     }
   }
   const permissions: Record<string, string> | undefined = isRecord(raw.permissions)
@@ -126,6 +128,15 @@ const PUSH_ONLY_JOBS = [
   "formal-mutation",
 ] as const;
 
+const GATED_IF = "github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'";
+const UNGATED_IF: Record<string, string> = {
+  "unit-and-acroform": "github.event_name != 'pull_request'",
+  "e2e-browser": "github.event_name != 'pull_request'",
+  "mcp-contracts": "github.event_name != 'pull_request'",
+  "last-passed": "github.event_name != 'pull_request'",
+  "formal-mutation": "github.event_name != 'pull_request' && needs.formal-mutation-oracles.outputs.needed == 'true'",
+};
+
 const EVERY_EVENT_JOB = "formal-mutation-summary";
 const VERIFIED_JOBS = [...PR_ONLY_JOBS, ...PUSH_ONLY_JOBS, EVERY_EVENT_JOB] as const;
 
@@ -155,8 +166,7 @@ function needsList(job: WorkflowJob): string[] {
 describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", () => {
   it("triggers on pull_request plus the full-suite events for main", () => {
     const triggers = workflow.on;
-    expect(Object.keys(triggers).sort()).toEqual(["merge_group", "pull_request", "push", "workflow_dispatch"]);
-    expect(triggers.push?.branches).toEqual(["main"]);
+    expect(Object.keys(triggers).sort()).toEqual(["merge_group", "pull_request", "schedule", "workflow_dispatch"]);
     expect(triggers.pull_request?.branches).toEqual(["main"]);
   });
 
@@ -201,10 +211,7 @@ describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", ()
       expect(workflow.jobs[jobId]?.["runs-on"]).toBe("ubuntu-latest");
     }
     for (const jobId of PUSH_ONLY_JOBS) {
-      const expected =
-        jobId === "formal-mutation"
-          ? "github.event_name != 'pull_request' && needs.formal-mutation-oracles.outputs.needed == 'true'"
-          : "github.event_name != 'pull_request'";
+      const expected = UNGATED_IF[jobId] ?? GATED_IF;
       expect(workflow.jobs[jobId]?.if, `${jobId} must be skipped on pull_request`).toBe(expected);
     }
   });
@@ -250,7 +257,7 @@ describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", ()
     const verify = workflow.jobs.verify;
     expect(verify, "verify job missing").not.toBeUndefined();
     if (verify === undefined) return;
-    expect(verify.if).toBe("always()");
+    expect(verify.if).toBe("always() && needs.last-passed.outputs.skip != 'true'");
     expect(verify["runs-on"]).toBe("ubuntu-latest");
     expect(needsList(verify)).toEqual(VERIFIED_JOBS);
     for (const jobId of needsList(verify)) {
@@ -369,15 +376,16 @@ describe("main runs check everything since the last main commit that passed", ()
         EVENT_NAME: event,
         GITHUB_REPOSITORY: "owner/repo",
         GITHUB_RUN_NUMBER: String(runNumber),
+        GITHUB_SHA: "not-yet-passed",
         GITHUB_OUTPUT: output,
       },
     });
     expect(run.status, run.stderr).toBe(0);
-    if (event === "push") {
+    if (event === "schedule") {
       const query = new URL(readFileSync(join(dir, "url"), "utf8").trim(), "https://api.example").searchParams;
-      expect([query.get("branch"), query.get("event"), query.get("status")]).toEqual(["main", "push", "success"]);
+      expect([query.get("branch"), query.get("event"), query.get("status")]).toEqual(["main", null, "success"]);
     }
-    return readFileSync(output, "utf8").trim();
+    return readFileSync(output, "utf8").split("\n")[0] ?? "";
   }
 
   it("starts from the newest earlier run that passed, so replaced and failed runs stay covered", () => {
@@ -386,16 +394,16 @@ describe("main runs check everything since the last main commit that passed", ()
       { run_number: 9, head_sha: "bbb" },
       { run_number: 4, head_sha: "aaa" },
     ];
-    expect(lookUp("push", 15, passed)).toBe("sha=ccc");
-    expect(lookUp("push", 11, passed)).toBe("sha=bbb");
-    expect(lookUp("push", 9, passed)).toBe("sha=aaa");
+    expect(lookUp("schedule", 15, passed)).toBe("sha=ccc");
+    expect(lookUp("schedule", 11, passed)).toBe("sha=bbb");
+    expect(lookUp("schedule", 9, passed)).toBe("sha=aaa");
   });
 
-  it("asks for the full sweep when there is no earlier pass, no answer, or no push", () => {
+  it("asks for the full sweep when there is no earlier pass, no answer, or no schedule", () => {
     const passed = [{ run_number: 4, head_sha: "aaa" }];
-    expect(lookUp("push", 3, passed)).toBe("sha=");
-    expect(lookUp("push", 3, [])).toBe("sha=");
-    expect(lookUp("push", 9, "api error")).toBe("sha=");
+    expect(lookUp("schedule", 3, passed)).toBe("sha=");
+    expect(lookUp("schedule", 3, [])).toBe("sha=");
+    expect(lookUp("schedule", 9, "api error")).toBe("sha=");
     for (const event of ["merge_group", "workflow_dispatch"]) expect(lookUp(event, 9, passed)).toBe("sha=");
   });
 
@@ -441,7 +449,7 @@ describe("a failed or missing nightly run shows as a warning and never fails a c
 });
 
 describe("pr-check conditional agent-browser Chrome setup", () => {
-  const planStep = jobSteps("pr-check").find((step) => step.id === "pr-e2e-plan");
+  const planStep = jobSteps("pr-check").find((step) => step.id === "pr-lane-plan");
   const ensureStep = jobSteps("pr-check").find((step) => step.name === "Ensure Chrome for agent-browser when E2E is planned");
   const planScript = planStep?.run ?? "";
   const ensureScript = ensureStep?.run ?? "";
@@ -481,19 +489,19 @@ printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
     return { workspace, home, logFile, outputFile };
   }
 
-  it("runs pr-check --dry-run --json at most once and gates Chrome setup on pr-e2e-plan outputs", () => {
+  it("runs pr-check --dry-run --json at most once and gates Chrome setup on pr-lane-plan outputs", () => {
     const dryRunSteps = jobSteps("pr-check").filter(
       (step) => (step.run ?? "").includes("pr-check.ts") && (step.run ?? "").includes("--dry-run --json"),
     );
     expect(dryRunSteps).toHaveLength(1);
-    expect(dryRunSteps[0]?.id).toBe("pr-e2e-plan");
-    expect(ensureStep?.if).toBe("matrix.lane == 'checks' && steps.pr-e2e-plan.outputs.needed == 'true'");
-    expect(ensureStep?.env?.AGENT_BROWSER_VERSION).toBe("$" + "{{ steps.pr-e2e-plan.outputs.version }}");
+    expect(dryRunSteps[0]?.id).toBe("pr-lane-plan");
+    expect(ensureStep?.if).toBe("matrix.lane == 'checks' && steps.pr-lane-plan.outputs.needed == 'true'");
+    expect(ensureStep?.env?.AGENT_BROWSER_VERSION).toBe("$" + "{{ steps.pr-lane-plan.outputs.version }}");
     expect(ensureScript).not.toContain("pr-check.ts");
     expect(ensureScript).not.toContain("--version");
   });
 
-  it("reports needed=false in pr-e2e-plan when e2e is skipped in the pr-check plan", () => {
+  it("reports needed=false in pr-lane-plan when e2e is skipped in the pr-check plan", () => {
     const { workspace, home, logFile, outputFile } = setupChromeWorkspace(true);
     const run = spawnSync("bash", ["-c", planScript], {
       cwd: workspace,
@@ -501,7 +509,7 @@ printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
       env: { PATH: process.env.PATH, HOME: home, GITHUB_OUTPUT: outputFile, PR_BASE_REF: "public", PR_CHECK_LANE: "checks" },
     });
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
-    expect(readFileSync(outputFile, "utf8").trim()).toBe("needed=false");
+    expect(readFileSync(outputFile, "utf8").trim()).toBe("needed=false\nforms=false");
     expect(existsSync(logFile)).toBe(false);
   });
 
@@ -530,7 +538,7 @@ printf '%s\\n' "$*" >> ${JSON.stringify(logFile)}
         .split("\n")
         .map((line) => line.split("=")),
     );
-    expect(outputs).toEqual({ needed: "true", version: "0.25.0" });
+    expect(outputs).toEqual({ needed: "true", forms: "true", version: "0.25.0" });
 
     const run = spawnSync("bash", ["-c", ensureScript], {
       cwd: workspace,

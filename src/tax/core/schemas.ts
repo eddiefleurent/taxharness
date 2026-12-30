@@ -199,6 +199,8 @@ export type Form1099Nec = z.infer<typeof Form1099NecSchema>;
 export const MAX_CAPITAL_LOTS = 5_000,
   MAX_TAX_FORM_RECORDS = 200;
 const MAX_PART_YEAR_STATES = 60;
+const FOREIGN_PASSIVE_HINT = "Form 1116 passive income in cents; use either here OR form1099Divs[], not both (values are summed).";
+const FOREIGN_QDCG_HINT = "Form 1116 qualified dividends/LTCG in cents; use either here OR form1099Divs[], not both (values are summed).";
 const optBool = z.boolean().optional();
 const formArray = <T extends z.ZodTypeAny>(item: T) => z.array(item).max(MAX_TAX_FORM_RECORDS).default([]);
 const returnSchema = z.object({
@@ -283,8 +285,8 @@ const returnSchema = z.object({
     .max(32)
     .optional(),
   priorForeignTaxCreditCarryforwardCents: zeroCents,
-  foreignPassiveIncomeCents: NonNegativeCentsSchema.optional(),
-  foreignQualifiedDividendsAndLtcgCents: NonNegativeCentsSchema.optional(),
+  foreignPassiveIncomeCents: NonNegativeCentsSchema.optional().describe(FOREIGN_PASSIVE_HINT),
+  foreignQualifiedDividendsAndLtcgCents: NonNegativeCentsSchema.optional().describe(FOREIGN_QDCG_HINT),
   foreignGeneralIncomeCents: NonNegativeCentsSchema.optional(),
   foreignGeneralTaxPaidCents: zeroCents,
   priorForeignGeneralTaxCreditCarryforwardCents: zeroCents,

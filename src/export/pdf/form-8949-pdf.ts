@@ -39,8 +39,18 @@ export async function buildForm8949(
   result: TaxCalculationResult,
   template: Uint8Array,
   options: { flatten: boolean; strict: boolean; merged?: PDFDocument; includeForms: boolean },
-): Promise<{ doc?: PDFDocument; savedBytes?: Uint8Array; fieldCount: number; warnings: string[]; diagnostics: PdfFillDiagnostic[] }> {
+): Promise<{
+  doc?: PDFDocument;
+  savedBytes?: Uint8Array;
+  mergedPageIndices?: number[];
+  fieldCount: number;
+  warnings: string[];
+  diagnostics: PdfFillDiagnostic[];
+}> {
   const { flatten, strict, merged, includeForms } = options;
+  const mergedStart = merged?.getPageCount() ?? 0;
+  const mergedPageIndices = () =>
+    merged ? { mergedPageIndices: Array.from({ length: merged.getPageCount() - mergedStart }, (_, index) => mergedStart + index) } : {};
   const plan = mapForm8949Sheets(input, result);
   if (plan.sheets.length > MAX_FORM_8949_PDF_SHEETS) {
     throw new Form8949SheetLimitError(plan.sheets.length, MAX_FORM_8949_PDF_SHEETS);
@@ -64,7 +74,7 @@ export async function buildForm8949(
     const savedBytes =
       merged && includeForms ? await filled.doc.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false }) : undefined;
     if (merged) await appendDocumentPages(merged, filled.doc, filled.doc.getPageIndices(), { flatten, fieldPrefix: "f8949" });
-    return { doc: merged ? undefined : filled.doc, savedBytes, fieldCount: 0, warnings, diagnostics };
+    return { doc: merged ? undefined : filled.doc, savedBytes, ...mergedPageIndices(), fieldCount: 0, warnings, diagnostics };
   }
 
   if (merged) stampDeterministicPdfMetadata(merged, input.taxYear);
@@ -112,7 +122,7 @@ export async function buildForm8949(
     });
   }
   if (strict) reconcileOfficialPdfFields(input, result, { form8949Sheets: readbackSheets });
-  return { doc: merged ? undefined : standalone, savedBytes, fieldCount, warnings, diagnostics };
+  return { doc: merged ? undefined : standalone, savedBytes, ...mergedPageIndices(), fieldCount, warnings, diagnostics };
 }
 
 export async function assembleForm8949Document(

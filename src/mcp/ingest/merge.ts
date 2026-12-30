@@ -249,6 +249,7 @@ export function mergeStructuredIngest(
   const merged: Record<string, unknown> = {
     ...base,
     ...carryforwardUpdate,
+    roundingMode: base.roundingMode === undefined ? "wholeDollar" : base.roundingMode,
     taxYear: meta.taxYear,
     filingStatus: meta.filingStatus,
     state: meta.state,

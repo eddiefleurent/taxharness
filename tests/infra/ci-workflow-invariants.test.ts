@@ -233,7 +233,7 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     for (const moved of ["make build", "make bundle-budget"]) {
       expect(staticRuns, `static-checks should not run ${moved}`).not.toContain(moved);
     }
-    expect(ci["static-checks"]?.needs).toBeUndefined();
+    expect(needsList(ci["static-checks"]!)).toEqual(["last-passed"]);
     expect(staticSteps.some((step) => step.uses?.startsWith("actions/download-artifact@"))).toBe(false);
     const cachePaths = staticSteps
       .filter((step) => step.uses?.startsWith(`actions/cache${CACHE_PIN}`))
@@ -246,7 +246,7 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
   it("shards the unit suite 4-way with write-only main seeding, PR test caching, and dynamic poppler gating", () => {
     const unit = ci["unit-and-acroform"]!;
     expect(unit.strategy?.matrix?.shard).toEqual([1, 2, 3, 4]);
-    expect(unit.env?.TAXHARNESS_TEST_CACHE_MODE).toBe("$" + "{{ github.event_name == 'push' && 'write-only' || 'read-write' }}");
+    expect(unit.env?.TAXHARNESS_TEST_CACHE_MODE).toBe("$" + "{{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}");
     expect(unit.env?.TAXHARNESS_TEST_NOCACHE).toBeUndefined();
     const unitSteps = jobSteps(ci, "unit-and-acroform");
     const cacheStep = unitSteps.find((step) => step.name === "Cache unit test verdicts");
@@ -274,19 +274,9 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     expect(prTestCache?.if).toContain("startsWith(matrix.lane, 'tests:')");
     expect(prTestCache?.uses).toContain(`actions/cache${CACHE_PIN}`);
     expect(prTestCache?.with?.path).toBe("~/.cache/taxharness-tests");
-    expect(String(prTestCache?.with?.["restore-keys"] ?? "")).toContain("test-cache-shard-1-");
-    for (const shard of [2, 3, 4]) {
-      const restoreStep = prSteps.find((step) => step.name === `Restore main test verdict shard ${shard}`);
-      expect(restoreStep, `pr-check shard ${shard} restore step missing`).not.toBeUndefined();
-      const basePrefix = String(restoreStep?.with?.key ?? "");
-      expect(basePrefix).toContain(`test-cache-shard-${shard}-`);
-      expect(basePrefix).toContain("hashFiles(");
-      const restoreLines = String(restoreStep?.with?.["restore-keys"] ?? "")
-        .trim()
-        .split("\n");
-      expect(restoreLines[0]).toBe(`${basePrefix}-`);
-      expect(restoreLines[1]).toBe(`test-cache-shard-${shard}-\${{ runner.os }}-`);
-    }
+    expect(String(prTestCache?.with?.["restore-keys"] ?? "")).toBe(
+      "test-cache-pr-" + "$" + "{{ matrix.lane }}-" + "$" + "{{ runner.os }}-\n",
+    );
     const prPoppler = prSteps.find((step) => step.name === "Install Poppler for the offline return lab");
     expect(prPoppler?.if).toBe("$" + "{{ startsWith(matrix.lane, 'tests:') }}");
     for (const file of popplerFiles) expect(prPoppler?.run).toContain(file);
@@ -396,12 +386,12 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
   it("cancels superseded runs only on pull_request and lets a started main run finish", () => {
     const { "cancel-in-progress": cancel } = workflowConcurrency("ci.yml");
     expect(evaluateExpression(cancel, { "github.event_name": "pull_request" })).toBe("true");
-    for (const event of ["push", "merge_group", "workflow_dispatch"]) {
+    for (const event of ["schedule", "merge_group", "workflow_dispatch"]) {
       expect(evaluateExpression(cancel, { "github.event_name": event })).toBe("false");
     }
   });
 
-  it("queues main pushes behind each other and keeps every other run out of that queue", () => {
+  it("queues scheduled main runs behind each other and keeps every other run out of that queue", () => {
     const { group } = workflowConcurrency("ci.yml");
     const groupOf = (event: string, sha: string, attempt = "1", pr = "") =>
       evaluateExpression(group, {
@@ -410,11 +400,11 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
         "github.run_attempt": attempt,
         "github.event.pull_request.number": pr,
       });
-    const main = groupOf("push", "aaa");
-    expect(groupOf("push", "bbb")).toBe(main);
+    const main = groupOf("schedule", "aaa");
+    expect(groupOf("schedule", "bbb")).toBe(main);
     const others = [
-      groupOf("push", "aaa", "2"),
-      groupOf("push", "bbb", "2"),
+      groupOf("schedule", "aaa", "2"),
+      groupOf("schedule", "bbb", "2"),
       groupOf("pull_request", "ccc", "1", "7"),
       groupOf("pull_request", "ccc", "1", "8"),
       groupOf("merge_group", "ddd"),
@@ -460,7 +450,7 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8").split("TAXHARNESS_MAIN_JUDGE")).toHaveLength(2);
     const mutationRuns = jobRuns(ci, "formal-mutation");
     expect(mutationRuns).toContain("--changed-from");
-    expect(mutationRuns).toContain(`"${"$"}{EVENT_NAME:-}" != "push"`);
+    expect(mutationRuns).toContain(`"${"$"}{EVENT_NAME:-}" != "schedule"`);
     expect(mutationRuns).not.toContain('base_ref="HEAD~1"');
     for (const anchored of [
       "src/pipeline/crossfoot.ts",
@@ -512,7 +502,7 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
       );
       const expectedExpr = aggStep?.env?.EXPECTED_SHARDS ?? "";
       expect(evaluateExpression(expectedExpr, { "github.event_name": "pull_request" })).toBe("2");
-      for (const event of ["push", "merge_group", "workflow_dispatch"]) {
+      for (const event of ["schedule", "merge_group", "workflow_dispatch"]) {
         expect(evaluateExpression(expectedExpr, { "github.event_name": event })).toBe("6");
       }
     } else {

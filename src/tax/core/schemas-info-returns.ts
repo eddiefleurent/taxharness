@@ -134,8 +134,12 @@ export const Form1099DivSchema = z.object({
     .describe(
       "Optional percentage (0 to 100) of mutual fund assets held in qualifying U.S. government obligations at each quarter-end, used to enforce statutory 50% state fund thresholds (CA R&TC § 17145, CT CGS § 12-718 / § 12-701(a)(20), NY Tax Law § 612(c)(1)).",
     ),
-  foreignPassiveIncomeCents: NonNegativeCentsSchema.optional(),
-  foreignQualifiedDividendsAndLtcgCents: NonNegativeCentsSchema.optional(),
+  foreignPassiveIncomeCents: NonNegativeCentsSchema.optional().describe(
+    "Foreign-source passive income (Form 1116) in cents. Enter either here OR top-level foreignPassiveIncomeCents, not both (values are summed).",
+  ),
+  foreignQualifiedDividendsAndLtcgCents: NonNegativeCentsSchema.optional().describe(
+    "Foreign-source qualified dividends/LTCG (Form 1116) in cents. Enter either here OR top-level foreignQualifiedDividendsAndLtcgCents, not both (values are summed).",
+  ),
   box16StateWithholdingCents: NonNegativeCentsSchema.optional(),
   additionalStates,
   state: z.string().optional(),
