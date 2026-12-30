@@ -290,7 +290,7 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("both -1 and -2 are out-of-bounds array indices returning undefined"),
   [`${NIIT}|calculateNetInvestmentIncomeTax|(source?.selfRentalRecharacterization && activity.netScheduleECents > 0))|>->>=#1`]:
     mathEntry("when netScheduleECents == 0, excluding or including 0 leaves netInvestmentIncomeCents unchanged"),
-  [`${NIIT}|calculateNetInvestmentIncomeTax|const propertyGainAdjustmentCents = cappedExcludedPropertyGainCents > 0 ? -cappedExcludedPropertyGainCents : 0;|>->>=#1`]:
+  [`${NIIT}|calculateNetInvestmentIncomeTax|const excludedScheduleDAdjustmentCents = cappedExcludedPropertyGainCents > 0 ? -cappedExcludedPropertyGainCents : 0;|>->>=#1`]:
     mathEntry("when cappedExcludedPropertyGainCents == 0, -0 === 0 in sumSafeCents"),
   [`${INDC}|calculateSaversCredit|if (!person || person.ineligible) return { eligibleCents: 0, capCents: 0, excessCents: 0 };|0->1#2`]: mathEntry(ABLE_CAP_UNUSED),
   [`${INDC}|calculateSaversCredit|if (entered <= 0) return { eligibleCents: 0, capCents: 0, excessCents: 0 };|<=-><#1`]:

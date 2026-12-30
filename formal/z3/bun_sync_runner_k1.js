@@ -83,6 +83,7 @@ function scheduleK1(c) {
     se: [legacy.selfEmploymentEarningsCents, legacy.owner],
     passive1231: legacy.passiveSection1231GainCents ?? null,
     nonpassive1231: legacy.nonpassiveSection1231GainCents ?? null,
+    nonpassive1231Loss: legacy.nonpassiveSection1231LossCents ?? null,
     tracked: [row.basisTracked, row.atRiskTracked],
     offset: out.legacyOffset,
     merged: [

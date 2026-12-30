@@ -17,7 +17,7 @@ import { evaluateForm8615 } from "./form-8615.js";
 import { evaluateAmtWithExclusionItems, form8801Fields, isoDispositionWarnings } from "./form-8801.js";
 import { evaluateForm8958FromEngine } from "./form-8958.js";
 import { expandFormCollections } from "./form-collection-expansion.js";
-import { amtForm6251Warnings, collectWarnings, filterNonJointScheduleK1s, normalizeStatutoryEmployeeW2s } from "./guards.js";
+import { amtForm6251Warnings, collectWarnings, normalizeStatutoryEmployeeW2s } from "./guards.js";
 import { evaluateForm8962Credits } from "./household-credits.js";
 import { individualBreakWarnings } from "./individual-break-warnings.js";
 import { summarizeIndividualBreaks } from "./individual-breaks.js";
@@ -28,7 +28,7 @@ import { oilGasDeferralAmtPreferenceCents, reconcilePassiveOilGasAmt, resolveFed
 import { evaluatePassThroughBasis, passThroughBasisWarnings } from "./pass-through-basis.js";
 import type { TaxCalculationResult } from "./results.js";
 import { applyCapitalLossCarryforward, scheduleDReturnInput } from "./schedule-d.js";
-import { expandScheduleK1s, withScheduleK1Waterfall } from "./schedule-k1-routing.js";
+import { expandReturnScheduleK1s, withScheduleK1Waterfall } from "./schedule-k1-routing.js";
 import { evaluateStateReturns, stateScopeWarnings } from "./states/client.js";
 
 export type { StateModuleResolver } from "./core/state-types.js";
@@ -38,7 +38,7 @@ export function calculateReturnWithState(
 ): TaxCalculationResult {
   const { input: raw, warnings: collectionWarnings } = expandFormCollections(TaxReturnInputSchema.parse(rawInput));
   const params = taxParamsFor(raw.taxYear, raw.filingStatus, raw.qualifyingSurvivingSpouse === true);
-  const k1Expansion = expandScheduleK1s(filterNonJointScheduleK1s(raw, params.includesSpouseWages));
+  const k1Expansion = expandReturnScheduleK1s(raw, params.includesSpouseWages);
   const sourceInput = expandForm2555(k1Expansion.input, params, makeLineMath(raw.roundingMode));
   const { input: rawIn, chain, rawChain, lotContext } = scheduleDReturnInput(sourceInput, params.includesSpouseWages);
   const input = normalizeStatutoryEmployeeW2s(rawIn, params.includesSpouseWages);
@@ -128,7 +128,7 @@ export function calculateReturnWithState(
   const nontaxableSocialSecurityCents = Math.max(0, sumSafeCents([adj.socialSecurityGrossCents, -adj.socialSecurityTaxableCents]));
   const ptc = evaluateForm8962Credits(input, params, adj, sources.taxExemptInterestCents, math);
   const { form8962, netPremiumTaxCreditCents, excessAptcRepaymentCents } = ptc;
-  warnings.push(...foreignCredit.warnings, ...ptc.warnings);
+  warnings.push(...foreignCredit.warnings, ...other.niitWarnings, ...ptc.warnings);
   const taxAfterForeignCreditCents = sumSafeCents([regularTaxAfterForeignCreditCents, amtCents, excessAptcRepaymentCents]);
   const form2441 = limitForm2441Credit(care.result, params, agiCents, taxAfterForeignCreditCents, math);
   const childAndDependentCareCreditCents = form2441?.creditCents ?? 0;

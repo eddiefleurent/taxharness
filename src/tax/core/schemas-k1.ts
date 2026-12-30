@@ -109,6 +109,7 @@ export const ScheduleK1InputSchema = z.object({
   selfEmploymentEarningsCents: CentsSchema.optional(),
   passiveSection1231GainCents: NonNegativeCentsSchema.optional(),
   nonpassiveSection1231GainCents: NonNegativeCentsSchema.optional(),
+  nonpassiveSection1231LossCents: NonNegativeCentsSchema.optional(),
   qbi: z
     .object({ trade: z.boolean(), qbiCents: CentsSchema, ptpCents: CentsSchema, isSstb: z.boolean(), materialParticipation: z.boolean() })
     .optional(),

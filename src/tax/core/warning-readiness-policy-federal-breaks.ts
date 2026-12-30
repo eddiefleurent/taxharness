@@ -146,4 +146,5 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmedSummary: "Section 83(i) election timing reviewed",
   },
   FORM_4952_ROYALTY_EXPENSES_COMBINED: { disposition: "advisory" },
+  NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW: { disposition: "advisory" },
 } satisfies Record<string, WarningReadinessPolicy>;

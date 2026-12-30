@@ -220,7 +220,7 @@ describe("Form 8960 Line 5b exclusion for active K-1 Section 1231 gains", () => 
     });
   });
 
-  it("caps Line 5b when capital losses offset active Section 1231 gains and ignores active Section 1231 losses", () => {
+  it("caps Line 5b when capital losses offset active Section 1231 gains and adds back active Section 1231 losses", () => {
     runProperty({
       name: "capital gains and losses interact accurately with Line 5b cap",
       runs: 25,
@@ -296,21 +296,13 @@ describe("Form 8960 Line 5b exclusion for active K-1 Section 1231 gains", () => 
         },
       ],
     });
-    const expectedLossCase = oracleForm8960({
-      filingStatus: "single",
-      mode: "wholeDollar",
-      agiCents: d(300_000) + d(40_000) - d(25_000),
-      interestCents: 0,
-      line5aCents: d(40_000),
-      activeNonTrading1231GainCents: 0,
-    });
-    expect(result.federal.niitCents).toBe(expectedLossCase.line17Cents);
-    expect(form.text[FORM_8960_FIELDS.line5aPropertyGain]).toBe("40,000");
-    expect(form.text[FORM_8960_FIELDS.line5bAdjustment]).toBeUndefined();
+    expect(result.federal.niitCents).toBe(d(1_520));
+    expect(form.text[FORM_8960_FIELDS.line5aPropertyGain]).toBe("15,000");
+    expect(form.text[FORM_8960_FIELDS.line5bAdjustment]).toBe("25,000");
     expect(form.text[FORM_8960_FIELDS.line5dPropertyGain]).toBe("40,000");
   });
 
-  it("caps Line 5b at net Section 1231 Schedule D gain after offsetting Section 1231 losses and 1231(c) recapture", () => {
+  it("excludes net active Section 1231 gains on Line 5b regardless of the split between Schedule D and recapture", () => {
     runProperty({
       name: "offsetting Section 1231 losses and 1231(c) recapture do not shield personal capital gains",
       runs: 25,
@@ -330,9 +322,7 @@ describe("Form 8960 Line 5b exclusion for active K-1 Section 1231 gains", () => 
         const recaptureCents = d(recaptureDollars);
         const personalLtcgCents = d(personalLtcgDollars);
         const net1231Cents = active1231Cents - other1231LossCents;
-        const recapturedCents = Math.min(Math.max(0, net1231Cents), recaptureCents);
-        const net1231ScheduleDGainCents = Math.max(0, net1231Cents) - recapturedCents;
-        const line5aCents = personalLtcgCents + net1231ScheduleDGainCents;
+        const line5aCents = personalLtcgCents + net1231Cents;
         const { result, form } = runAndMap({
           taxYear,
           filingStatus: "single",
@@ -358,7 +348,7 @@ describe("Form 8960 Line 5b exclusion for active K-1 Section 1231 gains", () => 
           agiCents: wagesCents + personalLtcgCents + net1231Cents,
           interestCents: 0,
           line5aCents,
-          activeNonTrading1231GainCents: Math.min(active1231Cents, net1231ScheduleDGainCents),
+          activeNonTrading1231GainCents: Math.max(0, net1231Cents),
         });
         expect(result.federal.niitCents).toBe(expected.line17Cents);
         expect(form.text[FORM_8960_FIELDS.line5aPropertyGain]).toBe(formatIrsDollarString(expected.line5aCents, roundingMode));
