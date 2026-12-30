@@ -21,7 +21,7 @@ concurrency:
 jobs:
   prune:
     name: Delete stale closed unmerged PR branches
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: write
