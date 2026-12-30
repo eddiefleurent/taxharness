@@ -21,7 +21,6 @@ const Form2210ScheduleAIInputSchema = z.object({
   annualizedOtherTaxesCents: fourInstallments.optional(),
   annualizedCreditsCents: fourInstallments.optional(),
 });
-export type Form2210ScheduleAIInput = z.infer<typeof Form2210ScheduleAIInputSchema>;
 
 const Form2210InputBaseSchema = z.object({
   priorYearTaxCents: NonNegativeCentsSchema.optional(),

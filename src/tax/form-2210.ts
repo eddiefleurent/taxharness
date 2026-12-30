@@ -265,7 +265,7 @@ export function evaluateForm2210SafeHarbor(
   const meetsPriorYearSafeHarbor = totalPaidCents >= priorYearThresholdCents;
   const scheduleAI = computeScheduleAI(input, params, math, values.scheduleAIContext);
   let effectiveInput: Form2210Input = input;
-  if (scheduleAI && input.annualizedTaxCents === undefined) {
+  if (scheduleAI && !scheduleAI.componentsIncomplete && input.annualizedTaxCents === undefined) {
     const [q1 = 0, q2 = 0, q3 = 0, q4 = 0] = scheduleAI.annualizedTaxCents;
     effectiveInput = { ...input, annualizedTaxCents: [q1, q2, q3, q4] };
   }
@@ -335,7 +335,7 @@ export function evaluateForm2210SafeHarbor(
     warnings.push({
       code: "FORM_2210_SCHEDULE_AI_COMPONENTS_REQUIRED",
       message:
-        "Form 2210 Schedule AI requires per-period breakdowns for itemized deductions, QBI or Schedule 1-A deductions, preferential capital gains or qualified dividends, self-employment earnings, AMT, NIIT, Additional Medicare Tax, other taxes, or credits. Enter form2210.scheduleAI details or pre-computed annualizedTaxCents.",
+        "Form 2210 uses the regular method because Schedule AI is incomplete. Enter period AGI and applicable deductions, qualified dividends, capital gains including Section 1250 and 28% gains, self-employment earnings, Social Security wages, other taxes and credits, or supply precomputed annualizedTaxCents.",
       target: form2210Target,
     });
   }

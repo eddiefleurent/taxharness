@@ -2,8 +2,8 @@ import { calculateScheduleDTaxWorksheet, computeScheduleBracketTax } from "./bra
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
-import type { TaxReturnInput } from "./core/schemas.js";
-import type { Form2210Input, Form2210ScheduleAIInput } from "./core/schemas-form-2210.js";
+import type { Form2210Input, TaxReturnInput } from "./core/schemas.js";
+import { w2SsWagesTipsAndRrtaCents } from "./core/self-employment.js";
 import { federalStandardDeductionFor } from "./core/standard-deduction.js";
 
 const SCHEDULE_AI_FACTORS: readonly (readonly [bigint, bigint])[] = [
@@ -44,6 +44,9 @@ export interface Form2210ScheduleAIContext {
   qbiDeductionCents?: number;
   schedule1ADeductionsCents?: number;
   preferentialIncomeCents?: number;
+  hasSsWages?: boolean;
+  unrecapturedSection1250GainCents?: number;
+  rate28GainCents?: number;
   seTaxCents?: number;
   amtCents?: number;
   niitCents?: number;
@@ -103,50 +106,52 @@ function resolveScheduleAIStandardDeductionCents(
   return math.line(base);
 }
 
-function hasMissingScheduleAIComponents(
-  detail: Form2210ScheduleAIInput | undefined,
-  context: Form2210ScheduleAIContext | undefined,
-): boolean {
+function hasMissingScheduleAIComponents(detail: Form2210Input["scheduleAI"], context: Form2210ScheduleAIContext | undefined): boolean {
   if (!context) return false;
-  if (context.useItemized === true && (context.itemizedDeductionsCents ?? 0) > 0 && !detail?.itemizedDeductionsCents) return true;
-  if ((context.qbiDeductionCents ?? 0) > 0 && !detail?.qbiDeductionCents) return true;
-  if ((context.schedule1ADeductionsCents ?? 0) > 0 && !detail?.schedule1ADeductionsCents) return true;
-  if ((context.preferentialIncomeCents ?? 0) > 0 && !detail?.qualifiedDividendsCents && !detail?.netCapitalGainCents) return true;
-  if ((context.seTaxCents ?? 0) > 0 && !detail?.periodNetSeEarningsCents) return true;
-  if ((context.amtCents ?? 0) > 0 && !detail?.annualizedAmtCents) return true;
-  if ((context.niitCents ?? 0) > 0 && !detail?.annualizedNiitCents) return true;
-  if ((context.additionalMedicareTaxCents ?? 0) > 0 && !detail?.annualizedAdditionalMedicareTaxCents) return true;
-  if ((context.otherTaxesCents ?? 0) > 0 && !detail?.annualizedOtherTaxesCents) return true;
-  if ((context.creditsCents ?? 0) > 0 && !detail?.annualizedCreditsCents) return true;
+  if (context.useItemized === true && context.itemizedDeductionsCents && !detail?.itemizedDeductionsCents) return true;
+  if (context.qbiDeductionCents && !detail?.qbiDeductionCents) return true;
+  if (context.schedule1ADeductionsCents && !detail?.schedule1ADeductionsCents) return true;
+  if (context.preferentialIncomeCents && !detail?.qualifiedDividendsCents && !detail?.netCapitalGainCents) return true;
+  if (context.unrecapturedSection1250GainCents && (!detail?.netCapitalGainCents || !detail.unrecapturedSection1250GainCents)) return true;
+  if (context.rate28GainCents && (!detail?.netCapitalGainCents || !detail.rate28GainCents)) return true;
+  if (context.hasSsWages && detail?.periodNetSeEarningsCents?.some(Boolean) && !detail.periodW2SocialSecurityWagesCents) return true;
+  if (context.seTaxCents && !detail?.periodNetSeEarningsCents) return true;
+  if (context.amtCents && !detail?.annualizedAmtCents) return true;
+  if (context.niitCents && !detail?.annualizedNiitCents) return true;
+  if (context.additionalMedicareTaxCents && !detail?.annualizedAdditionalMedicareTaxCents) return true;
+  if (context.otherTaxesCents && !detail?.annualizedOtherTaxesCents) return true;
+  if (context.creditsCents && !detail?.annualizedCreditsCents) return true;
   return false;
+}
+
+interface ScheduleAISummary {
+  wagesCents: number;
+  scheduleCNetProfitCents: number;
+  deductibleHalfSeTaxCents: number;
+  useItemized: boolean;
+  deductionCents: number;
+  qbiDeductionCents: number;
+  obbbDeductionsCents: number;
+  netCapitalGainCents: number;
+  seTaxCents: number;
+  amtCents: number;
+  niitCents: number;
+  additionalMedicareTaxCents: number;
+  otherTaxesCents: number;
+  scheduleD: { unrecapturedSection1250GainCents?: number; rate28GainCents?: number };
 }
 
 function buildForm2210ScheduleAIContext(
   input: TaxReturnInput,
   params: ReturnTaxParams,
-  summary: {
-    wagesCents: number;
-    scheduleCNetProfitCents: number;
-    deductibleHalfSeTaxCents: number;
-    useItemized: boolean;
-    deductionCents: number;
-    qbiDeductionCents: number;
-    obbbDeductionsCents: number;
-    netCapitalGainCents: number;
-    seTaxCents: number;
-    amtCents: number;
-    niitCents: number;
-    additionalMedicareTaxCents: number;
-    otherTaxesCents: number;
-    creditsCents: number;
-  },
+  summary: ScheduleAISummary & { creditsCents: number },
 ): Form2210ScheduleAIContext {
   const standardDeductionCents = federalStandardDeductionFor(
     {
       ...input,
       w2WagesCents: summary.wagesCents,
       scheduleCNetProfitCents: summary.scheduleCNetProfitCents,
-      spouseScheduleCNetProfitCents: 0,
+      spouseScheduleCNetProfitCents: undefined,
       scheduleCOwner: "primary",
       deductibleHalfSeTaxCents: summary.deductibleHalfSeTaxCents,
     },
@@ -154,7 +159,12 @@ function buildForm2210ScheduleAIContext(
   );
   return {
     spouseItemizes: input.spouseItemizes === true,
-    standardDeductionCents,
+    standardDeductionCents: summary.useItemized ? standardDeductionCents : summary.deductionCents,
+    hasSsWages: Boolean(
+      w2SsWagesTipsAndRrtaCents(input.w2s, "primary") || (params.includesSpouseWages && w2SsWagesTipsAndRrtaCents(input.w2s, "spouse")),
+    ),
+    unrecapturedSection1250GainCents: summary.scheduleD.unrecapturedSection1250GainCents,
+    rate28GainCents: summary.scheduleD.rate28GainCents,
     useItemized: summary.useItemized,
     itemizedDeductionsCents: summary.useItemized ? summary.deductionCents : 0,
     qbiDeductionCents: summary.qbiDeductionCents,
@@ -172,26 +182,13 @@ function buildForm2210ScheduleAIContext(
 export function buildReturnForm2210Inputs(
   input: TaxReturnInput,
   params: ReturnTaxParams,
-  a: {
+  a: ScheduleAISummary & {
     totalTaxCents: number;
     additionalChildTaxCreditCents: number;
     excessSocialSecurityCreditCents: number;
     otherRefundableCreditsCents: number;
     totalWithheldCents: number;
     estimatedPaymentsCents: number;
-    wagesCents: number;
-    scheduleCNetProfitCents: number;
-    deductibleHalfSeTaxCents: number;
-    useItemized: boolean;
-    deductionCents: number;
-    qbiDeductionCents: number;
-    obbbDeductionsCents: number;
-    netCapitalGainCents: number;
-    seTaxCents: number;
-    amtCents: number;
-    niitCents: number;
-    additionalMedicareTaxCents: number;
-    otherTaxesCents: number;
     finalIncomeTaxCents: number;
     excessAptcRepaymentCents: number;
     federalIncomeTaxAfterCreditsCents: number;
@@ -216,40 +213,21 @@ export function buildReturnForm2210Inputs(
 export function scheduleAIContextFromResult(
   input: TaxReturnInput,
   params: ReturnTaxParams,
-  federal: {
-    wagesCents: number;
-    scheduleCNetProfitCents: number;
-    deductibleHalfSeTaxCents: number;
+  federal: Omit<ScheduleAISummary, "useItemized" | "netCapitalGainCents" | "otherTaxesCents"> & {
     deductionUsed: "standard" | "itemized";
-    deductionCents: number;
-    qbiDeductionCents: number;
-    obbbDeductionsCents: number;
     taxEvaluatedPreferentialWorksheet?: boolean;
     qualifiedDividendsCents: number;
     scheduleD: { allowableCapitalGainLossCents: number };
-    seTaxCents: number;
-    amtCents: number;
-    niitCents: number;
-    additionalMedicareTaxCents: number;
   },
   otherTaxesCents: number,
   creditsCents: number,
 ): Form2210ScheduleAIContext {
   return buildForm2210ScheduleAIContext(input, params, {
-    wagesCents: federal.wagesCents,
-    scheduleCNetProfitCents: federal.scheduleCNetProfitCents,
-    deductibleHalfSeTaxCents: federal.deductibleHalfSeTaxCents,
+    ...federal,
     useItemized: federal.deductionUsed === "itemized",
-    deductionCents: federal.deductionCents,
-    qbiDeductionCents: federal.qbiDeductionCents,
-    obbbDeductionsCents: federal.obbbDeductionsCents,
     netCapitalGainCents: federal.taxEvaluatedPreferentialWorksheet
       ? sumSafeCents([federal.qualifiedDividendsCents, Math.max(0, federal.scheduleD.allowableCapitalGainLossCents)])
       : 0,
-    seTaxCents: federal.seTaxCents,
-    amtCents: federal.amtCents,
-    niitCents: federal.niitCents,
-    additionalMedicareTaxCents: federal.additionalMedicareTaxCents,
     otherTaxesCents,
     creditsCents,
   });
@@ -263,7 +241,12 @@ export function computeScheduleAI(
 ): Form2210ScheduleAIResult | undefined {
   const detail = input.scheduleAI;
   const periodAgi = detail?.periodAgiCents ?? input.quarterlyAnnualizedIncomeCents;
-  if (periodAgi === undefined) return undefined;
+  if (periodAgi === undefined) {
+    if (!input.annualizedTaxCents && detail && Object.values(detail).some(Boolean)) {
+      return { annualizedIncomeCents: [], annualizedTaxCents: [], componentsIncomplete: true };
+    }
+    return undefined;
+  }
 
   const roundingMode = math.wholeDollar ? "wholeDollar" : "cents";
   const standardDeductionCents = resolveScheduleAIStandardDeductionCents(params, context, math);
@@ -315,7 +298,7 @@ export function computeScheduleAI(
     const line10 = sumSafeCents([line8, line9]);
     const line11 = sumSafeCents([line3, -line10]);
     const line12 = 0;
-    const line13 = Math.max(0, sumSafeCents([line11, -line12]));
+    const line13 = Math.max(0, line11);
 
     const periodQd = periodValue(detail?.qualifiedDividendsCents, i, math);
     const periodNcg = periodValue(detail?.netCapitalGainCents, i, math);
@@ -324,18 +307,10 @@ export function computeScheduleAI(
     const annualizedPreferential = sumSafeCents([annualizedQd, annualizedNcg]);
     const annualized1250 = math.applyRationalRate(periodValue(detail?.unrecapturedSection1250GainCents, i, math), num, den);
     const annualized28 = math.applyRationalRate(periodValue(detail?.rate28GainCents, i, math), num, den);
-    const line14 =
-      annualizedPreferential > 0
-        ? calculateScheduleDTaxWorksheet(
-            line13,
-            annualizedPreferential,
-            annualized1250,
-            params,
-            roundingMode,
-            annualized28,
-            annualizedNcg > 0 ? annualizedNcg : annualizedPreferential,
-          ).incomeTaxCents
-        : computeScheduleBracketTax(line13, params.federal.ordinaryBrackets, roundingMode);
+    const line14 = annualizedPreferential
+      ? calculateScheduleDTaxWorksheet(line13, annualizedPreferential, annualized1250, params, roundingMode, annualized28, annualizedNcg)
+          .incomeTaxCents
+      : computeScheduleBracketTax(line13, params.federal.ordinaryBrackets, roundingMode);
 
     const line28 = periodValue(detail?.periodNetSeEarningsCents, i, math);
     const annualizedSeEarnings = math.applyRationalRate(line28, num, den);

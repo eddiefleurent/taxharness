@@ -10,7 +10,7 @@ from z3 import And, If, Int, Ints, IntVal, Not, Or
 from capital_assets_sync_common import bounded, scalar
 from common import _max0, _min2, concrete_values, expect_counterexample, prove
 from estimated_tax_penalty_sync_cases import estimated_tax_penalty_sync_cases as estimated_tax_penalty_sync_cases
-from form_2210 import FORM_2210_OUTPUT_KEYS, form_2210_installments_model, form_2210_model
+from form_2210 import FORM_2210_OUTPUT_KEYS, form_2210_installments_model, form_2210_model, form_2210_schedule_ai_model
 from household_estimate_params_sync import FEDERAL_SHORT_TERM_RATES, UNDERPAYMENT_SPREAD_PERCENT
 from individual_return_sync_common import STANDARD_DEDUCTION, line, rated, rounded, schedule_tax
 from sync_dates import ordinal_day_z3
@@ -161,6 +161,12 @@ def _evaluate(case: dict) -> dict | None:
 
 
 def estimated_tax_penalty_sync_expected(case: dict):
+    if case["kind"] == "scheduleAI":
+        return _schedule_ai_expected(case)
+    if case["kind"] == "scheduleAIReadiness":
+        return _readiness_expected(case)
+    if case["kind"] == "scheduleAIContext":
+        return _context_expected(case)
     if case["kind"] == "dueDates":
         return _due_dates(case["taxYear"])
     if case["kind"] == "estimatedPayments":
@@ -168,3 +174,50 @@ def estimated_tax_penalty_sync_expected(case: dict):
         timing, quarterly = entry.get("penaltyTiming"), entry.get("quarterlyEstimatedPaymentsCents")
         return sum(paid["amountCents"] for paid in timing["estimatedPayments"]) if timing else sum(quarterly) if quarterly else None
     return _evaluate(case)
+
+
+def _schedule_ai_expected(case):
+    detail, mode, status = case["input"]["scheduleAI"], case["mode"], case["status"]
+    zeros = [IntVal(0)] * 4
+    args = (
+        list(map(IntVal, detail["periodAgiCents"])), zeros, IntVal(STANDARD_DEDUCTION[(2025, status)]), zeros, zeros,
+    )
+    rest = (
+        list(map(IntVal, detail.get("periodNetSeEarningsCents", [0] * 4))),
+        list(map(IntVal, detail.get("periodW2SocialSecurityWagesCents", [0] * 4))),
+        IntVal(17_610_000), zeros, list(map(IntVal, detail.get("annualizedCreditsCents", [0] * 4))), mode,
+    )
+    flags = {"is_mfs": status == "mfs", "spouse_itemizes": case.get("context", {}).get("spouseItemizes", False)}
+    initial = form_2210_schedule_ai_model(*args, zeros, *rest, **flags)
+    tax = [IntVal(schedule_tax(scalar(row["line13"]), 2025, status, mode)) for row in initial]
+    periods = [concrete_values(row) for row in form_2210_schedule_ai_model(*args, tax, *rest, **flags)]
+    names = {
+        1: "PeriodAgi", 3: "AnnualizedIncome", 4: "ItemizedDeductions", 6: "AnnualizedItemized",
+        7: "StandardDeduction", 8: "LargerDeduction", 9: "QbiAndSchedule1A", 10: "TotalDeductions",
+        11: "IncomeLessDeductions", 12: "Exemption", 13: "TaxableIncome", 14: "IncomeTax",
+        15: "SelfEmploymentTax", 16: "OtherTaxes", 17: "TotalTax", 18: "Credits",
+        19: "AnnualizedTax", 28: "NetSeEarnings", 29: "ProratedSsLimit", 30: "ActualSsWages",
+        31: "RemainingSsLimit", 33: "AnnualizedSsTax", 35: "AnnualizedMedicareTax", 36: "AnnualizedSeTax",
+    }
+    lines = {f"line{number}{name}Cents": [row[f"line{number}"] for row in periods] for number, name in names.items()}
+    return {"annualizedIncomeCents": lines["line3AnnualizedIncomeCents"], "annualizedTaxCents": lines["line19AnnualizedTaxCents"], "lines": lines}
+
+
+def _readiness_expected(case):
+    if not case["checkInstallments"]:
+        return case["missing"]
+    regular = _evaluate({**case, "input": {k: v for k, v in case["input"].items() if k != "scheduleAI"}})
+    warnings = [*regular["warnings"], {"code": "FORM_2210_SCHEDULE_AI_COMPONENTS_REQUIRED", "cents": []}]
+    return {"incomplete": True, "warnings": warnings, "installments": regular["result"]["installments"], "safeHarborMet": regular["result"]["safeHarborMet"]}
+
+
+def _context_expected(case):
+    summary, status = case["summary"], case["status"]
+    itemized = summary["useItemized"]
+    expected = {
+        "spouseItemizes": status == "mfs", "standardDeductionCents": STANDARD_DEDUCTION[(2025, status)] if itemized else 2_075_000,
+        "hasSsWages": bool(case["returnInput"]["w2s"]), "useItemized": itemized, "itemizedDeductionsCents": 4_000_000 if itemized else 0,
+        "qbiDeductionCents": 0, "schedule1ADeductionsCents": 0, "preferentialIncomeCents": summary["netCapitalGainCents"],
+        "seTaxCents": 0, "amtCents": 0, "niitCents": 0, "additionalMedicareTaxCents": 0, "otherTaxesCents": 0, "creditsCents": case["credits"],
+    }
+    return {"engine": expected, "pdf": expected}

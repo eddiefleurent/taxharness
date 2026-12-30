@@ -347,7 +347,7 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const line3 = math.applyRationalRate(line1, num, den);",
             "const line6 = math.applyRationalRate(line4, num, den);",
             "const line8 = Math.max(line6, line7);",
-            "const line13 = Math.max(0, sumSafeCents([line11, -line12]));",
+            "const line13 = Math.max(0, line11);",
             "const line29 = math.applyRationalRate(params.federal.oasdiWageBaseCents, proNum, proDen);",
             "const line31 = Math.max(0, sumSafeCents([line29, -line30]));",
             "const hasSeTax = annualizedSeEarnings >= SE_TAX_ANNUAL_THRESHOLD_CENTS;",
