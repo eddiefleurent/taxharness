@@ -1,5 +1,5 @@
 import path from "node:path";
-import { withFormalCache } from "./formal-cache.js";
+import { type FormalCacheSpec, withFormalCache } from "./formal-cache.js";
 import {
   type FormalCheckResult,
   type FormalCheckSpec,
@@ -9,16 +9,53 @@ import {
   runSingleCheck,
 } from "./run-formal-z3.js";
 
+export function statesTxfCacheMap(formalDir: string): Record<string, Omit<FormalCacheSpec, "name" | "cwd">> {
+  const formal = (file: string) => path.join(formalDir, file);
+  const commonInputs = ["tsconfig.json", "package.json"];
+  return {
+    "state-tax": {
+      entrypoints: [formal("states/check-state-tax.ts"), formal("states/state-tax-worker.ts")],
+      extraInputs: [...commonInputs],
+    },
+    "federal-forms": {
+      entrypoints: [formal("federal/check-federal-forms-invariants.ts"), formal("states/cliff-worker.ts")],
+      extraInputs: [...commonInputs],
+    },
+    "txf-export": { entrypoints: [formal("export/check-txf-export.ts")], extraInputs: [...commonInputs] },
+    "state-cliffs": {
+      entrypoints: [formal("states/check-state-cliffs.ts"), formal("states/cliff-worker.ts")],
+      extraInputs: [...commonInputs],
+    },
+  };
+}
+
 export function defaultStatesTxfChecks(options: Pick<RunnerOptions, "formalDir" | "bunPath">): FormalCheckSpec[] {
+  const caches = statesTxfCacheMap(options.formalDir);
   return [
-    { name: "state-tax", command: options.bunPath, args: [path.join(options.formalDir, "states", "check-state-tax.ts")] },
+    {
+      name: "state-tax",
+      command: options.bunPath,
+      args: [path.join(options.formalDir, "states", "check-state-tax.ts")],
+      cache: caches["state-tax"],
+    },
     {
       name: "federal-forms",
       command: options.bunPath,
       args: [path.join(options.formalDir, "federal", "check-federal-forms-invariants.ts")],
+      cache: caches["federal-forms"],
     },
-    { name: "txf-export", command: options.bunPath, args: [path.join(options.formalDir, "export", "check-txf-export.ts")] },
-    { name: "state-cliffs", command: options.bunPath, args: [path.join(options.formalDir, "states", "check-state-cliffs.ts")] },
+    {
+      name: "txf-export",
+      command: options.bunPath,
+      args: [path.join(options.formalDir, "export", "check-txf-export.ts")],
+      cache: caches["txf-export"],
+    },
+    {
+      name: "state-cliffs",
+      command: options.bunPath,
+      args: [path.join(options.formalDir, "states", "check-state-cliffs.ts")],
+      cache: caches["state-cliffs"],
+    },
   ];
 }
 
@@ -33,12 +70,13 @@ export function selectStatesTxfChecks(options: Pick<RunnerOptions, "formalDir" |
 }
 
 async function runCachedCheck(spec: FormalCheckSpec, formalDir: string): Promise<FormalCheckResult> {
+  const cacheSpec = spec.cache ?? statesTxfCacheMap(formalDir)[spec.name];
   const entrypoint = spec.args[0];
   const cached = await withFormalCache(
     {
       name: spec.name,
-      entrypoints: entrypoint ? [entrypoint] : [],
-      extraInputs: ["tsconfig.json", "package.json", path.join(formalDir, "**/*.ts")],
+      entrypoints: cacheSpec?.entrypoints ?? (entrypoint ? [entrypoint] : []),
+      extraInputs: cacheSpec?.extraInputs ?? ["tsconfig.json", "package.json"],
     },
     async () => {
       const result = await runSingleCheck(spec);
