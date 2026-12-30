@@ -15,6 +15,7 @@ import {
   cryptoProceedsWarning,
   inferDefaultSource,
   missingCoverageWarning,
+  missingCryptoReportingWarning,
   negativeBasisMessage,
   optionalMoney,
   parseAdjustmentCodeFast,
@@ -334,16 +335,16 @@ export function parseCapitalLotRow(
     }
     const gainWarning = crypto ? cryptoGainWarning(rowLabel, proceeds, basis, adjustments, gain) : null;
     if (gainWarning) warnings.push(gainWarning);
-    if (
-      options.kind === undefined &&
-      !crypto &&
-      cols.covered < 0 &&
-      cols.noncovered < 0 &&
-      cols.box < 0 &&
-      !warnedMissingCoverage.has(active)
-    ) {
-      warnedMissingCoverage.add(active);
-      warnings.push(missingCoverageWarning(rowLabel));
+    const boxlessCryptoHistory =
+      crypto && box === undefined && !cols.has1099DaFormHeaders && cols.box < 0 && cols.covered < 0 && cols.noncovered < 0;
+    if (options.kind === undefined && !warnedMissingCoverage.has(active)) {
+      if (boxlessCryptoHistory) {
+        warnedMissingCoverage.add(active);
+        warnings.push(missingCryptoReportingWarning(rowLabel, cols.symbol < 0, cols.quantity < 0));
+      } else if (!crypto && cols.covered < 0 && cols.noncovered < 0 && cols.box < 0) {
+        warnedMissingCoverage.add(active);
+        warnings.push(missingCoverageWarning(rowLabel));
+      }
     }
     if (basis === null) {
       warnings.push(
@@ -361,8 +362,6 @@ export function parseCapitalLotRow(
     const accountId = cols.accountId >= 0 ? parseAccountIdCell(cell(cols.accountId)) : undefined;
     const accountType = cols.accountType >= 0 ? cell(cols.accountType).trim() || undefined : undefined;
     const quantity = cols.quantity >= 0 ? parseQuantity(cell(cols.quantity)) : undefined;
-    const boxlessCryptoHistory =
-      crypto && box === undefined && !cols.has1099DaFormHeaders && cols.box < 0 && cols.covered < 0 && cols.noncovered < 0;
     const unreported = box === "C" || box === "F" || box === "I" || box === "L" || boxlessCryptoHistory;
     const lot = validateCapitalLotFast({
       id: options.lotId?.(source, i) ?? `${source}-${brokerSlug}-${i + 1}`,
