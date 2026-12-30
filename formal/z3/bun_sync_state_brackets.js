@@ -73,8 +73,14 @@ for (const { vector, expected } of charityRows) {
     ...(vector.nc50 > 0
       ? { museumArtGift: { fairMarketValueCents: vector.nc50, adjustedBasisCents: vector.nc50, relatedUseCertified: false } }
       : {}),
-    ...(vector.cons > 0
-      ? { conservationEasement: { fairMarketValueCents: vector.cons, qualifiedFarmerOrRancher: vector.farmer } }
+    ...(vector.cons > 0 || (vector.consCarry ?? 0) > 0
+      ? {
+          conservationEasement: {
+            fairMarketValueCents: vector.cons,
+            priorYearCarryforwardCents: vector.consCarry ?? 0,
+            qualifiedFarmerOrRancher: vector.farmer,
+          },
+        }
       : {}),
   });
   const floor = math.applyRate(Math.max(0, vector.agi), params.federal.charitableAgiFloorRate ?? 0);

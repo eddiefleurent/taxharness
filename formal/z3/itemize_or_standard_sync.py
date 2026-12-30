@@ -98,7 +98,10 @@ def _schedule_a(a: dict, case: dict) -> dict:
         gambling_losses=IntVal(a.get("gamblingLossesCents", 0)), gambling_winnings=IntVal(winnings), investment_interest=IntVal(case["investmentInterest"]), other_taxes=IntVal(a.get("otherTaxesCents", 0)),
         pmi_premiums=IntVal(a.get("mortgageInsurancePremiumsCents", 0)), is_mfs=separate, additional_medical=IntVal(medical["totalAdditionalMedicalCents"]), additional_cash60=IntVal(miles),
         additional_noncash30=IntVal(line(art.get("fairMarketValueCents", 0), mode)), additional_noncash50=IntVal(_basis_limited(life, mode)),
-        conservation_pool=IntVal(line(easement.get("fairMarketValueCents", 0), mode)), post2017_limit=IntVal(post_2017), grandfathered_limit=IntVal(grandfathered), mortgage_debt_limit=IntVal(post_2017),
+        conservation_current=IntVal(line(easement.get("fairMarketValueCents", 0), mode)),
+        conservation_carryforward=IntVal(line(easement.get("priorYearCarryforwardCents", 0), mode)),
+        conservation_is_100=bool(easement.get("qualifiedFarmerOrRancher", False)),
+        post2017_limit=IntVal(post_2017), grandfathered_limit=IntVal(grandfathered), mortgage_debt_limit=IntVal(post_2017),
         second_home_qualified=qualified, second_home_interest=IntVal(home.get("interestCents", 0)), second_home_balance=IntVal(home.get("averageBalanceCents", 0)),
     )
     keys = ("itemizedBeforeSection68Cents", "saltCappedCents", *LINE_3A, *AMT_EXCLUDED)

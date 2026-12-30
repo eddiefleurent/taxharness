@@ -42,7 +42,22 @@ interface IndividualBreakAmounts {
 }
 
 export function summarizeIndividualBreaks(parts: IndividualBreaksResult): IndividualBreaksResult | undefined {
-  const present = Object.entries(parts).filter(([, value]) => value !== undefined);
+  const picked: IndividualBreaksResult = {
+    educatorExpenses: parts.educatorExpenses,
+    iraDeduction: parts.iraDeduction,
+    qcd: parts.qcd,
+    studentLoanInterest: parts.studentLoanInterest,
+    saversCredit: parts.saversCredit,
+    adoptionCredit: parts.adoptionCredit,
+    form8829: parts.form8829,
+    seRetirement: parts.seRetirement,
+    seHealthInsurance: parts.seHealthInsurance,
+    acceleratedDeathBenefits: parts.acceleratedDeathBenefits,
+    homeSale: parts.homeSale,
+    form5695: parts.form5695,
+    form8396: parts.form8396,
+  };
+  const present = Object.entries(picked).filter(([, value]) => value !== undefined);
   return present.length === 0 ? undefined : Object.fromEntries(present);
 }
 

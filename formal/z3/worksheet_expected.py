@@ -62,11 +62,9 @@ def worksheet_expected(module: str, case: dict) -> dict:
         vol_miles = max(0, int(case["expenses"].get("charitableVolunteerMiles", 0)))
         vol_cents = nonnegative_line(IntVal(vol_miles * 14), mode)
         ce = case["expenses"].get("conservationEasement")
-        ce_pool = (
-            nonnegative_line(IntVal(ce.get("fairMarketValueCents", 0)), mode)
-            + nonnegative_line(IntVal(ce.get("priorYearCarryforwardCents", 0)), mode)
-            if ce else IntVal(0)
-        )
+        ce_current = nonnegative_line(IntVal(ce.get("fairMarketValueCents", 0)), mode) if ce else IntVal(0)
+        ce_carry = nonnegative_line(IntVal(ce.get("priorYearCarryforwardCents", 0)), mode) if ce else IntVal(0)
+        ce_pool = ce_current + ce_carry
         ce_100 = bool(ce and ce.get("qualifiedFarmerOrRancher", False))
         life = case["expenses"].get("lifeInsuranceGift", {})
         life_cents = zmin(*(nonnegative_line(IntVal(life.get(key, 0)), mode) for key in ("fairMarketValueCents", "costBasisCents")))
@@ -81,6 +79,8 @@ def worksheet_expected(module: str, case: dict) -> dict:
             "museumArt30Cents": IntVal(0),
             "museumArt50Cents": IntVal(0),
             "lifeInsurance50Cents": life_cents,
+            "conservationCurrentCents": ce_current,
+            "conservationCarryforwardInCents": ce_carry,
             "conservationPoolCents": ce_pool,
             "additionalCash60Cents": vol_cents,
             "additionalNonCash30Cents": IntVal(0),
@@ -106,7 +106,8 @@ def worksheet_expected(module: str, case: dict) -> dict:
             additional_medical=home_imp_allowed,
             additional_cash60=vol_cents,
             additional_noncash50=life_cents,
-            conservation_pool=ce_pool,
+            conservation_current=ce_current,
+            conservation_carryforward=ce_carry,
             conservation_is_100=ce_100,
             second_home_qualified=boat_qual,
             second_home_interest=IntVal(boat.get("interestCents", 0) if boat else 0),

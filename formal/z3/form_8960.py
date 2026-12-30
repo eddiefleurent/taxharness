@@ -24,6 +24,8 @@ def form_8960_model(
     status: str,
     mode: str,
     *,
+    annuities=None,
+    form_4797_ordinary=None,
     raw_investment_interest_expense=None,
     qualified_dividends=None,
     preferential_cap_gain=None,
@@ -39,7 +41,13 @@ def form_8960_model(
     clamp_nii: bool = True,
     enforce_mfs_threshold: bool = True,
     subtract_investment_interest: bool = True,
+    include_annuities: bool = True,
+    include_form_4797: bool = True,
 ):
+    if annuities is None:
+        annuities = IntVal(0)
+    if form_4797_ordinary is None:
+        form_4797_ordinary = IntVal(0)
     if raw_investment_interest_expense is None:
         raw_investment_interest_expense = IntVal(0)
     if qualified_dividends is None:
@@ -66,7 +74,9 @@ def form_8960_model(
     income_tax_ceiling = _min2(state_income_tax, salt_cap) if cap_allocable_state_tax else state_income_tax
     effective_allocable_state_tax = If(Or(Not(cond), sales), IntVal(0), _min2(raw_allocable_state_tax, income_tax_ceiling))
     deductions = deductible_investment_interest + effective_allocable_state_tax
-    nii_raw = taxable_interest + ordinary_dividends + allowable_cap_gain + schedule_e
+    line3_annuities = annuities if include_annuities else IntVal(0)
+    line5a_form_4797 = form_4797_ordinary if include_form_4797 else IntVal(0)
+    nii_raw = taxable_interest + ordinary_dividends + line3_annuities + allowable_cap_gain + line5a_form_4797 + schedule_e
     if subtract_investment_interest:
         nii_raw = nii_raw - deductions
     nii = _max0(nii_raw) if clamp_nii else nii_raw
@@ -116,6 +126,8 @@ def form_8960_expected(case: dict) -> dict[str, int]:
     salt_paid = max(state_income_tax, sales_tax)
     salt_cap = _min2(IntVal(salt_paid), salt_limit(agi, SALT_LIMITS[case["year"]][case["status"] == "mfs"], case["mode"]))
     common_kw = {
+        "annuities": IntVal(case.get("annuitiesCents", 0)),
+        "form_4797_ordinary": IntVal(case.get("form4797OrdinaryCents", 0)),
         "raw_investment_interest_expense": IntVal(case.get("investmentInterestExpensesCents", case.get("rawInvestmentInterestExpenseCents", 0))),
         "qualified_dividends": IntVal(case.get("qualifiedDividendsCents", 0)),
         "preferential_cap_gain": IntVal(case.get("preferentialCapGainCents", 0)),
@@ -152,30 +164,37 @@ def form_8960_expected(case: dict) -> dict[str, int]:
 
 
 def prove_form_8960(prove, expect_counterexample) -> None:
-    i1, d1, c1, e1, agi1, raw1, alloc1, qdiv1, pref1, elect1, invexp1 = Ints("f8960Int1 f8960Div1 f8960Cap1 f8960SchE1 f8960Agi1 f8960RawInv1 f8960Alloc1 f8960QualDiv1 f8960Pref1 f8960Elect1 f8960InvExp1")
-    i2, agi2, raw2, alloc2, sit1, cap1, cap2 = Ints("f8960Int2 f8960Agi2 f8960RawInv2 f8960Alloc2 f8960StateIncomeTax1 f8960SaltCap1 f8960SaltCap2")
+    i1, d1, ann1, c1, f4797_1, e1, agi1, raw1, alloc1, qdiv1, pref1, elect1, invexp1 = Ints(
+        "f8960Int1 f8960Div1 f8960Ann1 f8960Cap1 f8960F47971 f8960SchE1 f8960Agi1 f8960RawInv1 f8960Alloc1 f8960QualDiv1 f8960Pref1 f8960Elect1 f8960InvExp1"
+    )
+    i2, ann2, f4797_2, agi2, raw2, alloc2, sit1, cap1, cap2 = Ints(
+        "f8960Int2 f8960Ann2 f8960F47972 f8960Agi2 f8960RawInv2 f8960Alloc2 f8960StateIncomeTax1 f8960SaltCap1 f8960SaltCap2"
+    )
     u1, sales1 = Bool("f8960UseItemized1"), Bool("f8960ElectSales1")
     dom = [
-        i1 >= 0, d1 >= 0, c1 >= -300_000, raw1 >= 0, alloc1 >= 0, qdiv1 >= 0, qdiv1 <= d1, pref1 >= 0, pref1 <= _max0(c1),
+        i1 >= 0, d1 >= 0, ann1 >= 0, c1 >= -300_000, raw1 >= 0, alloc1 >= 0, qdiv1 >= 0, qdiv1 <= d1, pref1 >= 0, pref1 <= _max0(c1),
         elect1 >= 0, invexp1 >= 0, raw2 >= raw1, alloc2 >= alloc1, sit1 >= 0, cap1 >= 0, cap2 >= cap1,
     ]
 
     for mode in ROUNDING_MODES:
         for status, thr in FORM_8960_THRESHOLDS.items():
             kw = {
+                "annuities": ann1, "form_4797_ordinary": f4797_1,
                 "raw_investment_interest_expense": raw1, "qualified_dividends": qdiv1, "preferential_cap_gain": pref1,
                 "election_cents": elect1, "investment_expenses": invexp1, "use_itemized": u1,
                 "raw_allocable_state_tax": alloc1, "state_income_tax": sit1, "salt_cap": cap1, "elect_sales_tax": sales1,
             }
             m1 = form_8960_model(i1, d1, c1, e1, agi1, status, mode, **kw)
             m_nii = form_8960_model(i2, d1, c1, e1, agi1, status, mode, **kw)
+            m_ann = form_8960_model(i1, d1, c1, e1, agi1, status, mode, **{**kw, "annuities": ann2})
+            m_4797 = form_8960_model(i1, d1, c1, e1, agi1, status, mode, **{**kw, "form_4797_ordinary": f4797_2})
             m_agi = form_8960_model(i1, d1, c1, e1, agi2, status, mode, **kw)
             m_inv = form_8960_model(i1, d1, c1, e1, agi1, status, mode, **{**kw, "raw_investment_interest_expense": raw2})
             m_alloc = form_8960_model(i1, d1, c1, e1, agi1, status, mode, **{**kw, "raw_allocable_state_tax": alloc2})
             m_cap = form_8960_model(i1, d1, c1, e1, agi1, status, mode, **{**kw, "salt_cap": cap2})
             alloc = m1["allocableStateTaxCents"]
             inv = m1["investmentInterestDeductibleCents"]
-            gross = i1 + d1 + c1 + e1
+            gross = i1 + d1 + ann1 + c1 + f4797_1 + e1
             tax_error = 1_000 * m1["niitCents"] - 38 * m1["niitBaseCents"]
             prove(
                 f"form-8960 {status} {mode} allocable SALT and investment interest stay within Schedule A bounds",
@@ -216,14 +235,20 @@ def prove_form_8960(prove, expect_counterexample) -> None:
                 ],
             )
             prove(
-                f"form-8960 {status} {mode} monotonicity in NII, AGI, investment interest, allocable SALT and SALT cap",
+                f"form-8960 {status} {mode} monotonicity in NII, annuities, Form 4797, AGI, investment interest, allocable SALT and SALT cap",
                 [
                     *dom,
                     i2 >= i1,
+                    ann2 >= ann1,
+                    f4797_2 >= f4797_1,
                     agi2 >= agi1,
                     Not(And(
                         m1["niitBaseCents"] <= m_nii["niitBaseCents"],
                         m1["niitCents"] <= m_nii["niitCents"],
+                        m1["niitBaseCents"] <= m_ann["niitBaseCents"],
+                        m1["niitCents"] <= m_ann["niitCents"],
+                        m1["niitBaseCents"] <= m_4797["niitBaseCents"],
+                        m1["niitCents"] <= m_4797["niitCents"],
                         m1["niitBaseCents"] <= m_agi["niitBaseCents"],
                         m1["niitCents"] <= m_agi["niitCents"],
                         m_inv["niitBaseCents"] <= m1["niitBaseCents"],
@@ -259,4 +284,16 @@ def prove_form_8960(prove, expect_counterexample) -> None:
     expect_counterexample(
         "form-8960 using $200k threshold for MFS exempts MFS above $125k",
         [*dom, agi1 > 12_500_000, Not(bad_mfs["niitCents"] == good_mfs["niitCents"])],
+    )
+    no_ann = form_8960_model(i1, d1, c1, e1, agi1, "single", "cents", annuities=ann1, include_annuities=False)
+    with_ann = form_8960_model(i1, d1, c1, e1, agi1, "single", "cents", annuities=ann1)
+    expect_counterexample(
+        "form-8960 omitting Line 3 annuities understates NIIT above threshold",
+        [*dom, agi1 > 20_000_000, ann1 > 0, Not(no_ann["niitCents"] == with_ann["niitCents"])],
+    )
+    no_4797 = form_8960_model(i1, d1, c1, e1, agi1, "single", "cents", form_4797_ordinary=f4797_1, include_form_4797=False)
+    with_4797 = form_8960_model(i1, d1, c1, e1, agi1, "single", "cents", form_4797_ordinary=f4797_1)
+    expect_counterexample(
+        "form-8960 omitting Line 5a Form 4797 ordinary amounts misstates NIIT above threshold",
+        [*dom, agi1 > 20_000_000, f4797_1 < 0, Not(no_4797["niitCents"] == with_4797["niitCents"])],
     )

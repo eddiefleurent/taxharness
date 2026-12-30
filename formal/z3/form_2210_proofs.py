@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from z3 import And, Implies, Int, Ints, IntVal, Not
-from common import ROUNDING_MODES, _line_nonneg
+from common import ROUNDING_MODES, _line_nonneg, _round_nonneg
 
-from form_2210 import FORM_2210_DE_MINIMIS_CENTS, form_2210_installments_model, form_2210_model
+from form_2210 import FORM_2210_DE_MINIMIS_CENTS, form_2210_installments_model, form_2210_model, form_2210_schedule_ai_model
 
 
 def prove_form_2210(prove, expect_counterexample) -> None:
@@ -205,4 +205,79 @@ def prove_form_2210(prove, expect_counterexample) -> None:
     expect_counterexample(
         "form-2210 Box E omitting spouse prior-year tax on separate->joint transition",
         [box_e_dom, spouse_pt > 0, no_box_e_sum["priorYearTaxCents"] < prior_tax + spouse_pt],
+    )
+
+    p_agi = Ints("saiAgi1 saiAgi2 saiAgi3 saiAgi4")
+    p_item = Ints("saiItem1 saiItem2 saiItem3 saiItem4")
+    p_qbi = Ints("saiQbi1 saiQbi2 saiQbi3 saiQbi4")
+    p_s1a = Ints("saiS1a1 saiS1a2 saiS1a3 saiS1a4")
+    p_l14 = Ints("saiL141 saiL142 saiL143 saiL144")
+    p_se = Ints("saiSe1 saiSe2 saiSe3 saiSe4")
+    p_w2 = Ints("saiW21 saiW22 saiW23 saiW24")
+    p_oth = Ints("saiOth1 saiOth2 saiOth3 saiOth4")
+    p_cred = Ints("saiCred1 saiCred2 saiCred3 saiCred4")
+    std_ded, oasdi_cap = Ints("saiStdDed saiOasdiCap")
+    sai_dom = And(
+        std_ded >= 0,
+        oasdi_cap >= 0,
+        *[v >= 0 for v in (*p_agi, *p_item, *p_qbi, *p_s1a, *p_l14, *p_se, *p_w2, *p_oth, *p_cred)],
+    )
+    ss_rates = ((496, 1000), (2976, 10000), (186, 1000), (124, 1000))
+    for mode in ROUNDING_MODES:
+        std_rows = form_2210_schedule_ai_model(
+            p_agi, p_item, std_ded, p_qbi, p_s1a, p_l14, p_se, p_w2, oasdi_cap, p_oth, p_cred, mode,
+            is_mfs=False, spouse_itemizes=False,
+        )
+        mfs_rows = form_2210_schedule_ai_model(
+            p_agi, p_item, std_ded, p_qbi, p_s1a, p_l14, p_se, p_w2, oasdi_cap, p_oth, p_cred, mode,
+            is_mfs=True, spouse_itemizes=True,
+        )
+        checks = []
+        for idx in range(4):
+            s_num, s_den = ss_rates[idx]
+            r = std_rows[idx]
+            m = mfs_rows[idx]
+            checks.extend([
+                r["line3"] >= r["line1"],
+                r["line8"] >= r["line6"],
+                r["line8"] >= r["line7"],
+                r["line13"] >= 0,
+                r["line31"] >= 0,
+                r["line31"] <= r["line29"],
+                r["line33"] <= _round_nonneg(r["line29"] * s_num, s_den, mode),
+                r["line36"] >= 0,
+                r["line15"] == r["line36"],
+                r["line19"] >= 0,
+                m["line7"] == 0,
+                m["line8"] == m["line6"],
+                m["line19"] >= 0,
+            ])
+        prove(
+            f"form-2210 schedule AI {mode} annualization factors, MFS zero standard deduction, Part II SE cap, and Line 19 floor",
+            [sai_dom, Not(And(*checks))],
+        )
+
+    bad_mfs = form_2210_schedule_ai_model(
+        p_agi, p_item, std_ded, p_qbi, p_s1a, p_l14, p_se, p_w2, oasdi_cap, p_oth, p_cred, "cents",
+        is_mfs=True, spouse_itemizes=True, apply_mfs_zero_std=False,
+    )
+    expect_counterexample(
+        "form-2210 schedule AI ignoring MFS zero standard deduction when spouse itemizes",
+        [sai_dom, std_ded > 0, bad_mfs[0]["line7"] > 0],
+    )
+    bad_se_cap = form_2210_schedule_ai_model(
+        p_agi, p_item, std_ded, p_qbi, p_s1a, p_l14, p_se, p_w2, oasdi_cap, p_oth, p_cred, "cents",
+        cap_se_ss=False,
+    )
+    expect_counterexample(
+        "form-2210 schedule AI Part II omitting prorated SS wage-base cap",
+        [sai_dom, p_se[0] > bad_se_cap[0]["line29"], bad_se_cap[0]["line33"] > _round_nonneg(bad_se_cap[0]["line29"] * 496, 1000, "cents")],
+    )
+    bad_l19 = form_2210_schedule_ai_model(
+        p_agi, p_item, std_ded, p_qbi, p_s1a, p_l14, p_se, p_w2, oasdi_cap, p_oth, p_cred, "cents",
+        floor_line19=False,
+    )
+    expect_counterexample(
+        "form-2210 schedule AI omitting Line 19 non-negativity floor",
+        [sai_dom, bad_l19[0]["line19"] < 0],
     )

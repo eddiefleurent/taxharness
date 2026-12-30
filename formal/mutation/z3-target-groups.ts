@@ -53,6 +53,7 @@ export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/form-1116-vintages.ts",
   "src/tax/form-1116-warnings.ts",
   "src/tax/form-2210.ts",
+  "src/tax/form-2210-schedule-ai.ts",
   "src/tax/form-2555.ts",
   "src/tax/form-4137-8919.ts",
   "src/tax/form-4562-vehicles-costseg.ts",

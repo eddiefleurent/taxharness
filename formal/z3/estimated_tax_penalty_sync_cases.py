@@ -82,7 +82,69 @@ def estimated_tax_penalty_sync_cases() -> list[dict]:
     rows = [{"kind": "dueDates", "taxYear": year} for year in range(2015, 2045)]
     payments = _timing([("2025-04-10", 200_050), ("2025-09-01", 7)])
     rows += [{"kind": "estimatedPayments", "input": entry} for entry in (None, PRIOR, payments, {"quarterlyEstimatedPaymentsCents": [5, 6, 7, 9]}, {**payments, "quarterlyEstimatedPaymentsCents": [5, 6, 7, 9]}, _timing([]))]
-    rows += _rounding_tie_rows()
+    rows += _rounding_tie_rows() + _schedule_ai_rows() + _context_rows()
     for mode in ROUNDING_MODES:
         rows += [*_safe_harbor_rows(mode), *_installment_rows(mode), *_penalty_rows(mode)]
+    return rows
+
+
+def _schedule_ai_rows() -> list[dict]:
+    zero = [0] * 4
+    earnings = [1_000_000, 2_000_000, 3_000_000, 4_000_000]
+    wages = [4_000_000, 5_000_000, 12_000_000, 14_000_000]
+    rows = []
+    for status, spouse, se, ss in (
+        ("single", False, earnings, wages),
+        ("mfs", True, earnings, zero),
+        ("mfs", False, [0, 0, 0, 39_999], zero),
+        ("single", False, [10_000, 0, 0, 40_000], zero),
+    ):
+        detail = {"periodAgiCents": [0, 1_000_000, 4_000_000, 10_000_000], "periodNetSeEarningsCents": se, "periodW2SocialSecurityWagesCents": ss}
+        rows.append(_row({"scheduleAI": detail}, status=status, kind="scheduleAI", context={"spouseItemizes": spouse}))
+    rows.append(_row({"scheduleAI": {"periodAgiCents": zero, "annualizedCreditsCents": earnings}}, kind="scheduleAI"))
+
+    def readiness(context, detail, missing, **entry):
+        return _row({"quarterlyEstimatedPaymentsCents": zero, "scheduleAI": detail, **entry}, {"scheduleAIContext": context},
+                    kind="scheduleAIReadiness", missing=missing, checkInstallments=missing)
+
+    agi = {"periodAgiCents": zero}
+    rows.extend([
+        readiness({}, agi, False),
+        readiness({"useItemized": True}, agi, False),
+        readiness({"useItemized": True, "itemizedDeductionsCents": 1}, agi, True),
+        readiness({"hasSsWages": True}, {**agi, "periodNetSeEarningsCents": earnings}, True),
+        readiness({"hasSsWages": True}, {**agi, "periodNetSeEarningsCents": earnings, "periodW2SocialSecurityWagesCents": wages}, False),
+        readiness({}, {"qbiDeductionCents": earnings}, True),
+        readiness({}, {"qbiDeductionCents": earnings}, False, annualizedTaxCents=zero),
+        readiness({"seTaxCents": 1}, agi, False, annualizedTaxCents=zero),
+        readiness({"preferentialIncomeCents": 1}, {**agi, "qualifiedDividendsCents": earnings}, False),
+    ])
+    for key in ("qbiDeductionCents", "schedule1ADeductionsCents", "preferentialIncomeCents", "seTaxCents", "amtCents",
+                "niitCents", "additionalMedicareTaxCents", "otherTaxesCents", "creditsCents"):
+        rows.append(readiness({key: 1}, agi, True))
+    for key in ("unrecapturedSection1250GainCents", "rate28GainCents"):
+        rows.append(readiness({key: 1}, {**agi, "netCapitalGainCents": earnings}, True))
+        rows.append(readiness({key: 1}, {**agi, key: earnings}, True))
+        rows.append(readiness({key: 1}, {**agi, "netCapitalGainCents": earnings, key: earnings}, False))
+    return rows
+
+
+def _context_rows() -> list[dict]:
+    rows = []
+    for status, itemized, gain, credits, owner in (
+        ("single", False, 0, 0, "primary"), ("mfj", True, 500_000, 100, None), ("mfs", True, -100, 0, None),
+    ):
+        deduction = 4_000_000 if itemized else 2_075_000
+        pref = 500_000 if status == "mfj" else 0
+        annual = {"wagesCents": 0, "scheduleCNetProfitCents": 0, "deductibleHalfSeTaxCents": 0, "deductionCents": deduction,
+                  "qbiDeductionCents": 0, "obbbDeductionsCents": 0, "scheduleD": {"allowableCapitalGainLossCents": gain},
+                  "seTaxCents": 0, "amtCents": 0, "niitCents": 0, "additionalMedicareTaxCents": 0}
+        summary = {**annual, **VALUES, "useItemized": itemized, "netCapitalGainCents": pref, "otherTaxesCents": 0,
+                   "finalIncomeTaxCents": 200, "excessAptcRepaymentCents": 0, "federalIncomeTaxAfterCreditsCents": 200 - credits,
+                   "otherRefundableCreditsCents": 0}
+        federal = {**annual, "deductionUsed": "itemized" if itemized else "standard", "qualifiedDividendsCents": 0,
+                   "taxEvaluatedPreferentialWorksheet": itemized}
+        w2s = [{"id": "w", "owner": owner, "employer": "Company", "box1WagesCents": 100, "box2FedWithheldCents": 0, "box3SsWagesCents": 100}] if owner else []
+        data = {"taxYear": 2025, "filingStatus": status, "spouseItemizes": status == "mfs", "w2s": w2s}
+        rows.append(_row(kind="scheduleAIContext", status=status, returnInput=data, summary=summary, federal=federal, credits=credits))
     return rows

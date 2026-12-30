@@ -47,8 +47,6 @@ export const EQUIVALENT_MUTANTS_INDIVIDUAL_RETURN: Readonly<Record<string, Equiv
     mathEntry("at most 3 steps add 3 ms, which leaves the calendar date unchanged"),
   ["src/tax/form-2210.ts|form2210RatePeriodsForYear|{ startDate: `${taxYear + 1}-01-01`, annualRateBasisPoints: nextRates ? nextRates[0] : rates[3] },|3->4#1"]:
     mathEntry("rates[4] is undefined, and the accrual loop keeps the previous period's rate, which is rates[3]"),
-  ["src/tax/form-2210.ts|scheduleAIAnnualizedTax|const taxable = Math.max(0, sumSafeCents([income, -params.federal.standardDeductionCents]));|0->1#1"]:
-    mathEntry("tax on 1 cent of taxable income rounds to 0"),
   ["src/tax/form-2210.ts|estimatePenalty|addEvent(endDate, 0);|0->1#1"]:
     mathEntry("the end date is the last accrual date and covers 0 days, so its balance never earns interest"),
   ["src/tax/form-2210.ts|calculateInstallments|.filter(({ date }) => date <= timing.installmentDueDates[i] && (i === 0 || date > (timing.installmentDueDates[i - 1] ?? \"\")))|timing.installmentDueDates[i - 1] ?? \"\"->timing.installmentDueDates[i - 1]#1"]:

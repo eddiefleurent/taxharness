@@ -75,7 +75,9 @@ def _charitable_gifts_model(
 
     lf_l, lb_l = _line_nonneg(life_fmv, mode), _line_nonneg(life_basis, mode)
     life_50 = _min2(lf_l, lb_l) if mutant == "life_insurance_ignores_owner_gate" else If(life_owner, _min2(lf_l, lb_l), IntVal(0))
-    ce_pool = _line_nonneg(ce_fmv, mode) + _line_nonneg(ce_carry, mode)
+    ce_cur = _line_nonneg(ce_fmv, mode)
+    ce_cf = _line_nonneg(ce_carry, mode)
+    ce_pool = ce_cur + ce_cf
 
     fields = dict(
         volunteerMileageCents=vol_cents,
@@ -85,6 +87,8 @@ def _charitable_gifts_model(
         museumArt30Cents=art_30,
         museumArt50Cents=art_50,
         lifeInsurance50Cents=life_50,
+        conservationCurrentCents=ce_cur,
+        conservationCarryforwardInCents=ce_cf,
         conservationPoolCents=ce_pool,
         additionalCash60Cents=vol_cents,
         additionalNonCash30Cents=cga_30 + art_30,
