@@ -7,7 +7,8 @@
     "WI": { "fullYear": "Form 1", "partYear": "Form 1NPR", "nonresident": "Form 1NPR" },
     "MN": { "fullYear": "Form M1", "partYear": "Form M1 + Schedule M1NR", "nonresident": "Form M1 + Schedule M1NR" },
     "KS": { "fullYear": "K-40", "partYear": "K-40 + Schedule S Part B", "nonresident": "K-40 + Schedule S Part B" },
-    "IN": { "fullYear": "IT-40", "partYear": "IT-40PNR", "nonresident": "IT-40PNR" }
+    "IN": { "fullYear": "IT-40", "partYear": "IT-40PNR", "nonresident": "IT-40PNR" },
+    "MD": { "fullYear": "Form 502", "partYear": "Form 502", "nonresident": "Form 505" }
   },
   "federal": {
     "core": {
@@ -90,7 +91,9 @@
       "mn_m1nr": "MN",
       "in_it40": "IN",
       "in_it40pnr": "IN",
-      "ks_s_partb": "KS"
+      "ks_s_partb": "KS",
+      "md_502": "MD",
+      "md_505": "MD"
     },
     "creditSchedules": {},
     "amendment": {
@@ -104,7 +107,8 @@
         "wi_form1",
         "mn_m1",
         "ks_k40",
-        "in_it40"
+        "in_it40",
+        "md_502"
       ],
       "residency": [
         "nj_1040",
@@ -117,7 +121,8 @@
         "mn_m1nr",
         "in_it40pnr",
         "ks_k40",
-        "ks_s_partb"
+        "ks_s_partb",
+        "md_505"
       ]
     }
   },
@@ -625,6 +630,20 @@
       "category": "state_official",
       "url": "https://ksrevenue.gov/pdf/schs26.pdf",
       "sha256": "8f9771e2ed1b1b0b68d4ec45a0cd1b70bce7290ca9b1511d20b80117b9712055"
+    },
+    "md_502": {
+      "file": "states/md_502.pdf",
+      "jurisdiction": "MD",
+      "category": "state_official",
+      "url": "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/502.pdf",
+      "sha256": "fa2ec0c0ac51f2cb43028882531a24ce643d71750d67a96a0cc374e425b33877"
+    },
+    "md_505": {
+      "file": "states/md_505.pdf",
+      "jurisdiction": "MD",
+      "category": "state_official",
+      "url": "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/505.pdf",
+      "sha256": "7a273ff02e3284c87194ff9b2ab5d2c41ba090cd3a8c3ee30291ac8a2720e3fc"
     }
   }
 }

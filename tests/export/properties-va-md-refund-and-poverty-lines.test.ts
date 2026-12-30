@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MD_505_FIELDS, mapMd505Fields } from "../../src/export/states/az-md-pynr-field-maps.js";
-import { MD_502_FIELDS, mapMd502Fields } from "../../src/export/states/md-502-field-map.js";
+import { MD_502_FIELDS, mapMd502Fields, md502FieldsForYear } from "../../src/export/states/md-502-field-map.js";
 import { planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
 import { mapVa760Fields, VA_760_FIELDS } from "../../src/export/states/state-field-maps.js";
 import { reconcileStateReadback } from "../../src/export/states/state-reconcile.js";
@@ -107,7 +107,8 @@ describe("Virginia and Maryland PDF lines for state tax refunds and the poverty 
             : base;
         const { result, row } = stateRow(input);
         const { text } = mapMd502Fields(input, row, result);
-        const at = (field: keyof typeof MD_502_FIELDS) => dollars(text, MD_502_FIELDS[field]);
+        const fields = md502FieldsForYear(taxYear);
+        const at = (field: keyof typeof MD_502_FIELDS) => dollars(text, fields[field]);
         expect(at("taxableRefunds")).toBe(Math.round(refundCents / 100));
         expect(at("taxableRefunds") + at("pensionExclusion") + at("otherSubtractions") + at("twoIncomeSubtraction")).toBe(
           at("subtractionsTotal"),
