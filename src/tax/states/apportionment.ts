@@ -23,7 +23,7 @@ import { allocationWarnings, otherStateCreditWarnings } from "./other-state-cred
 import { computeOtherStateTaxCredits, isWageOnlyIncome } from "./other-state-tax-credit.js";
 import { appliedPtetAddbackFromState, withConfirmedOstcStates } from "./ptet-out-of-state.js";
 import { adjustEntryForStatePtet, applyPtetCreditSettlement } from "./ptet-settlement.js";
-import { reciprocalExemptLines, resolveWageReciprocity, wageReciprocityLines } from "./reciprocity.js";
+import { partYearWageShares, reciprocalExemptLines, resolveWageReciprocity, wageReciprocityLines } from "./reciprocity.js";
 import { emptyNcD400, uncalculatedStateResult } from "./tier-zero.js";
 import type {
   ApportionedStateReturn,
@@ -149,6 +149,7 @@ export function calculateApportionedStateReturns(
     modules[index]?.calculate(input.state === "none" ? { ...input, state: entry.state } : input, federal, math),
   );
   const wageOnly = isWageOnlyIncome(input, federal);
+  const wageShares = wageOnly ? partYearWageShares(entries, input, federal) : undefined;
   const ptetEntries = entries.map((entry) => adjustEntryForStatePtet(entry, input, math));
   const reciprocity = ptetEntries.map((entry, index) =>
     resolveWageReciprocity(entry, ptetEntries, input, federal, wageOnly, math, bases[index]),
@@ -211,7 +212,7 @@ export function calculateApportionedStateReturns(
   };
   let ptetOstcWarnings = new Map<FilingStateCode, EngineWarning[]>();
   const computeCredits = () => {
-    const credits = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings);
+    const credits = computeOtherStateTaxCredits(ostcDraftRows(drafts, input, math), input, federal, math, ptetOstcWarnings, wageShares);
     for (const row of drafts) if (row.barsOtherStateCredit) credits.delete(row.entry.state);
     return credits;
   };
@@ -245,7 +246,12 @@ export function calculateApportionedStateReturns(
       }
     }
   }
-  const multiStateWarnings = [...allocationWarnings(entries, ratios), ...otherStateCreditWarnings(entries, { wageOnly }), ...draftWarnings];
+  const allocationRatios = entries.map((entry, index) => wageShares?.get(entry.state) ?? ratios[index]);
+  const multiStateWarnings = [
+    ...allocationWarnings(entries, allocationRatios),
+    ...otherStateCreditWarnings(entries, { wageOnly }),
+    ...draftWarnings,
+  ];
   const warnings: EngineWarning[] = [...multiStateWarnings];
   const stateReturns: ApportionedStateReturn[] = [];
   let nc = emptyNcD400();

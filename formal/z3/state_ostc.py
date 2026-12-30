@@ -181,6 +181,8 @@ def replay_state_ostc():
     ]
     if _bun(dict(op="check_share", rows=shares)) != len(shares):
         raise CheckError(3, "OSTC incomplete share comparisons")
+    if _bun(dict(op="check_disjoint_wages", modes=list(ROUNDING_MODES))) != len(ROUNDING_MODES):
+        raise CheckError(3, "OSTC disjoint part-year wage replay failed")
     if _bun(dict(op="check_wa_invariance", modes=list(ROUNDING_MODES))) != len(ROUNDING_MODES):
         raise CheckError(3, "OSTC WA nonresident invariance check failed")
     if _bun(dict(op="check_va_ar_forms", modes=list(ROUNDING_MODES))) != len(ROUNDING_MODES):

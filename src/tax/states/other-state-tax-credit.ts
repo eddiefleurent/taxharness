@@ -204,6 +204,7 @@ export function computeOtherStateTaxCredits(
   federal: StateFederalContext,
   math: LineMath,
   ptetWarningsByState?: Map<FilingStateCode, EngineWarning[]>,
+  wageShares?: ReadonlyMap<FilingStateCode, Rational>,
 ): Map<FilingStateCode, OtherStateTaxCreditItem[]> {
   const creditsByState = new Map<FilingStateCode, OtherStateTaxCreditItem[]>();
   const byCode = (left: OstcDraftRow, right: OstcDraftRow) => left.entry.state.localeCompare(right.entry.state);
@@ -298,7 +299,7 @@ export function computeOtherStateTaxCredits(
 
   if (partYears.length >= 2) {
     const incomePartYears = partYears.filter((row) => !EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(row.entry.state));
-    const totalPy = incomePartYears.reduce((total, row) => addR(total, row.ratio), ZERO);
+    const totalPy = incomePartYears.reduce((total, row) => addR(total, wageShares?.get(row.entry.state) ?? row.ratio), ZERO);
     const pyExcess = maxR(subR(totalPy, ONE), ZERO);
     const singlePyPair = incomePartYears.length === 2;
     for (let i = 0; i < partYears.length; i++) {

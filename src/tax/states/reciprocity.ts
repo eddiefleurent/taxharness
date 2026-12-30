@@ -130,3 +130,16 @@ export function reciprocalExemptLines(code: FilingStateCode): StateReturnLine[] 
     { line: "Tax", label: `${code} income tax after reciprocity`, amountCents: 0 },
   ];
 }
+
+export function partYearWageShares(entries: readonly StateResidency[], input: TaxReturnInput, federal: StateFederalContext) {
+  const movers = entries.filter((entry) => entry.residency === "part_year");
+  if (movers.length < 2 || federal.wagesCents <= 0) return undefined;
+  const shares = new Map<StateResidency["state"], Rational>();
+  for (const entry of movers) {
+    if (entry.apportionmentRatio !== undefined || entry.stateSourceFederalAgiCents !== undefined) return undefined;
+    const wages = rawWorkStateWageCents(input, entry.state);
+    if (entry.stateSourceIncomeCents !== wages) return undefined;
+    shares.set(entry.state, { num: BigInt(wages), den: BigInt(federal.wagesCents) });
+  }
+  return shares;
+}
