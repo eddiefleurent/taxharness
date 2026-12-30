@@ -30,3 +30,30 @@ it.each([
     expect(box?.includes("disabled=")).toBe((owner === "primary" ? primaryAge : spouseAge) !== undefined);
   }
 });
+
+it.each([
+  ["primary", "age55OrOlder", "self"],
+  ["spouse", "spouseAge55OrOlder", "self"],
+  ["spouse", "spouseAge55OrOlder", undefined],
+] as const)("keeps a conflicting saved %s age box clearable (%s, spouse coverage %s)", (owner, field, spouseCoverage) => {
+  const render = (saved: boolean) =>
+    renderToStaticMarkup(
+      createElement(HsaFields, {
+        input: {
+          taxYear: 2025,
+          filingStatus: "mfj",
+          state: "none",
+          primaryAge: 54,
+          spouseAge: 54,
+          hsa: { coverage: "self", spouseCoverage, ...(saved && { [field]: true }) },
+        },
+        onChange: () => undefined,
+      }),
+    ).match(new RegExp(`<input[^>]*data-testid="breaks-hsa-${owner}-age55"[^>]*>`))?.[0];
+  const stale = render(true);
+  expect(stale).toContain("checked=");
+  expect(stale).not.toContain("disabled=");
+  const cleared = render(false);
+  expect(cleared?.includes("checked=") ?? false).toBe(false);
+  if (cleared) expect(cleared).toContain("disabled=");
+});

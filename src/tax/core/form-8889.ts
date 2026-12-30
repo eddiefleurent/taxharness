@@ -191,7 +191,7 @@ export function calculateHsaDeduction(input: TaxReturnInput, params: ReturnTaxPa
     qhfdFailureCents: joint ? line(hsa?.spouseQhfdFailureCents ?? 0) : 0,
   };
   const hasSpousePart3 = spousePart3.lastMonthRuleFailureCents > 0 || spousePart3.qhfdFailureCents > 0;
-  const hasSpouseHsa = spouseEmployer > 0 || spouseDirect > 0;
+  const hasSpouseHsa = spouseEmployer > 0 || spouseDirect > 0 || (spousePriorExcess > 0 && hsa?.coverage === "family");
   const spouseCoverage = joint
     ? (hsa?.spouseCoverage ?? (hasSpouseHsa ? hsa?.coverage : undefined))
     : params.allowsSpouseHsaCoverage

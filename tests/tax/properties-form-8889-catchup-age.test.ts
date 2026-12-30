@@ -331,3 +331,36 @@ it.each([
   expect(result.federal.hsa?.spouse?.deductionCents).toBe(0);
   expect(mapForm8889Fields(input, result).divergence).toBeUndefined();
 });
+
+it.each([
+  [2022, 730_000, 54],
+  [2023, 775_000, 62],
+  [2024, 830_000, 54],
+  [2025, 855_000, 62],
+  [2026, 875_000, 54],
+] as const)(
+  "absorbs a spouse's prior-year excess into unused %i family room without separate spouse coverage",
+  (year, family, spouseAge) => {
+    runProperty({
+      name: `family HDHP spouse carryover absorption ${year}`,
+      runs: 20,
+      baseSeed: 0x8889_5502,
+      generate: (rng) => ({ excess: rng.int(1, family / 2) }),
+      check: ({ excess }) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear: year,
+          filingStatus: "mfj",
+          state: "none",
+          spouseAge,
+          hsa: { coverage: "family", spousePriorYearExcessHsaCents: excess },
+        });
+        const result = calculateReturn(input);
+        const catchUp = spouseAge >= 55 ? 100_000 : 0;
+        expect(result.federal.hsa?.spouse?.annualLimitCents).toBe(family / 2 + catchUp);
+        expect(result.federal.hsa?.spouse?.deductionCents).toBe(Math.min(excess, family / 2 + catchUp));
+        const mapped = mapForm8889Fields(input, result);
+        expect(mapped.divergence).toBeUndefined();
+      },
+    });
+  },
+);

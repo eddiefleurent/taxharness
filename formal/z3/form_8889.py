@@ -262,6 +262,7 @@ def hsa_case_model(case: dict, mode: str) -> dict:
     spouse_prior_excess = nonnegative_line(IntVal(case.get("spousePriorExcess", 0)), mode)
     if joint and spouse_coverage is None and (
         simplify(spouse_employer + spouse_direct).as_long() > 0
+        or (coverage == "family" and simplify(spouse_prior_excess).as_long() > 0)
     ):
         spouse_coverage = coverage
 

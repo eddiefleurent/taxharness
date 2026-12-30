@@ -198,8 +198,11 @@ export function mapForm8889Fields(input: TaxReturnInput, result: TaxCalculationR
 
   const params = returnParams(input);
   const math = makeLineMath(federal.roundingMode);
-  const hasSpouseHsa = (hsa.spouse?.employerBox12WCents ?? 0) > 0 || (hsa.spouse?.directContributionsCents ?? 0) > 0;
   const primaryCoverage = input.hsa?.coverage;
+  const hasSpouseHsa =
+    (hsa.spouse?.employerBox12WCents ?? 0) > 0 ||
+    (hsa.spouse?.directContributionsCents ?? 0) > 0 ||
+    ((hsa.spouse?.priorYearExcessCents ?? 0) > 0 && primaryCoverage === "family");
   const spouseCoverage = params.includesSpouseWages
     ? (input.hsa?.spouseCoverage ?? (hasSpouseHsa ? primaryCoverage : undefined))
     : params.allowsSpouseHsaCoverage

@@ -121,7 +121,7 @@ export function referenceHsa(draft: TaxReturnInputDraft, status: RefStatus, extr
   const spousePrior = joint ? (hsa?.spousePriorYearExcessHsaCents ?? 0) : 0;
   const primaryPart3 = (hsa?.lastMonthRuleFailureCents ?? 0) + (hsa?.qhfdFailureCents ?? 0);
   const spousePart3 = joint ? (hsa?.spouseLastMonthRuleFailureCents ?? 0) + (hsa?.spouseQhfdFailureCents ?? 0) : 0;
-  const hasSpouseHsa = spouseEmployer > 0 || spouseDirect > 0;
+  const hasSpouseHsa = spouseEmployer > 0 || spouseDirect > 0 || (spousePrior > 0 && hsa?.coverage === "family");
   const spouseCoverage = joint
     ? (hsa?.spouseCoverage ?? (hasSpouseHsa ? hsa?.coverage : undefined))
     : status === "mfs"
