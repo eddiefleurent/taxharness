@@ -248,7 +248,18 @@ function removeStaleTemp(path: string, nowMs: number): void {
   }
 }
 
-function sweepExpiredBatchesWithCountsLocked(dir: string, nowMs: number): { active: number; removed: number } {
+interface SweepExpiredBatchesStats {
+  lockAttempts: number;
+  gateSkips: number;
+  retries: number;
+  sleeps: number;
+}
+
+function sweepExpiredBatchesWithCountsLocked(
+  dir: string,
+  nowMs: number,
+  stats?: SweepExpiredBatchesStats,
+): { active: number; removed: number } {
   let active = 0;
   let removed = 0;
   for (const name of readdirSync(dir)) {
@@ -259,6 +270,7 @@ function sweepExpiredBatchesWithCountsLocked(dir: string, nowMs: number): { acti
     const match = BATCH_FILE_PATTERN.exec(name);
     if (!match?.[1]) continue;
     const token = match[1];
+    if (stats) stats.lockAttempts += 1;
     try {
       const attempt = tryWithBatchLock(dir, token, () => {
         const batch = readBatch(dir, token);
@@ -268,23 +280,32 @@ function sweepExpiredBatchesWithCountsLocked(dir: string, nowMs: number): { acti
         }
         return true;
       });
-      if (!attempt.acquired || attempt.value) active += 1;
-      else removed += 1;
+      if (!attempt.acquired) {
+        if (stats) stats.gateSkips += 1;
+        active += 1;
+      } else if (attempt.value) {
+        active += 1;
+      } else {
+        removed += 1;
+      }
     } catch (err) {
-      if (err instanceof WorkspaceBusyError) active += 1;
+      if (err instanceof WorkspaceBusyError) {
+        if (stats) stats.gateSkips += 1;
+        active += 1;
+      }
     }
   }
   return { active, removed };
 }
 
-export function sweepExpiredBatchesLocked(dir: string, nowMs: number): number {
-  return sweepExpiredBatchesWithCountsLocked(dir, nowMs).active;
+export function sweepExpiredBatchesLocked(dir: string, nowMs: number, stats?: SweepExpiredBatchesStats): number {
+  return sweepExpiredBatchesWithCountsLocked(dir, nowMs, stats).active;
 }
 
-export function sweepExpiredBatches(root: string, nowMs: number): number {
+export function sweepExpiredBatches(root: string, nowMs: number, stats?: SweepExpiredBatchesStats): number {
   const dir = existingStagedBatchesDir(root);
   if (dir === null) return 0;
-  return withStagedBatchesDirLock(dir, () => sweepExpiredBatchesLocked(dir, nowMs));
+  return withStagedBatchesDirLock(dir, () => sweepExpiredBatchesLocked(dir, nowMs, stats));
 }
 
 export function trySweepExpiredBatches(dir: string, nowMs: number): boolean {

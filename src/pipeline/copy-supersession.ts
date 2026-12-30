@@ -4,6 +4,7 @@ import {
   type AdditionalStateTuple,
   buildIndexedEntry,
   type CopySupersessionOptions,
+  type CopySupersessionWork,
   compatibleText,
   DisjointStateBucketIndex,
   getOrSet,
@@ -14,7 +15,7 @@ import {
 } from "./copy-supersession-index.js";
 import type { RecordMergeLineage } from "./types.js";
 
-export type { CopySupersessionOptions, StateLocalSnapshot };
+export type { CopySupersessionOptions, CopySupersessionWork, StateLocalSnapshot };
 
 export const normState = (state?: string): string => (state ?? "").trim().toUpperCase();
 
@@ -87,6 +88,8 @@ interface DocSupersessionBuckets<T extends object> {
 class SupersessionIndex<T extends object> {
   private readonly byDoc = new Map<string, DocSupersessionBuckets<T>>();
 
+  constructor(private readonly work?: CopySupersessionWork) {}
+
   insert(entry: IndexedEntry<T>): void {
     const { state, stateWithheld } = entry.stateLocal;
     for (const docId of entry.docs) {
@@ -113,6 +116,7 @@ class SupersessionIndex<T extends object> {
               : bucket.all;
       if (!candidates) continue;
       for (const other of candidates) {
+        if (this.work) this.work.coveringChecks += 1;
         if (other.isSummary && !entry.isSummary) continue;
         if (!lifecyclesCompatible(other.lifecycle, entry.lifecycle)) continue;
         if (!compatibleText(other.recipient, entry.recipient) || !compatibleText(other.account, entry.account)) continue;
@@ -171,7 +175,7 @@ export function supersedeSameDocCopies<T extends object>(
     }
     if (byWeight.size < 2) continue;
     const weights = [...byWeight.keys()].sort((a, b) => b - a);
-    const index = new SupersessionIndex<T>();
+    const index = new SupersessionIndex<T>(options.work);
     for (const weight of weights) {
       const group = byWeight.get(weight);
       if (!group) continue;
@@ -247,7 +251,7 @@ export function mergeSameDocDisjointStates<T extends object>(
   for (const [partitionKey, partition] of partitions) {
     if (partition.length < 2) continue;
     const ambIndex = new MutableAmbiguityIndex<T>();
-    const bucketIndex = new DisjointStateBucketIndex<T>();
+    const bucketIndex = new DisjointStateBucketIndex<T>(options.work);
     const slots: Array<IndexedEntry<T> | undefined> = [...partition];
     for (const entry of partition) ambIndex.add(entry);
     for (const entry of partition) {

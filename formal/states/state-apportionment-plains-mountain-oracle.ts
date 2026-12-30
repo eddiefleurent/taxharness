@@ -963,8 +963,8 @@ export function verifyPlainsMountainStateSpecificRules(): number {
           partYearStates: [{ state: "WV", residency: "nonresident", apportionmentRatio: 0.5 }],
         }));
         const taxBeforeCdcc = wvRes.state.totalTaxCents + cdccLine;
-        const expectedWvNrTax = Math.max(0, bigRational(taxBeforeCdcc, 1n, 2n, mode) - cdccLine);
-        assert.equal(wvNrRow.totalTaxCents, expectedWvNrTax, `WV post-apportionment CDCC ${taxYear}/${mode}`);
+        const expectedWvNrTax = bigRational(taxBeforeCdcc, 1n, 2n, mode);
+        assert.equal(wvNrRow.totalTaxCents, expectedWvNrTax, `WV nonresident excludes CDCC ${taxYear}/${mode}`);
         checks++;
       }
 

@@ -275,18 +275,20 @@ async function expectBypassClosed(options: InvocationCase): Promise<void> {
 }
 
 describe("PDF preflight content replay and Form XObject budget guard", { timeout: 60_000 }, () => {
-  it("property: rejects /Contents stream replay bombs quickly with PdfPageCountError(too_large)", async () => {
+  it("property: rejects /Contents stream replay bombs with bounded budget stats and PdfPageCountError(too_large)", async () => {
     await runAsyncProperty({
-      name: "contents replay bombs rejected within 50ms",
+      name: "contents replay bombs rejected with bounded work",
       runs: 10,
       baseSeed: 0xc017_0001,
       generate: (rng) => ({ repeats: rng.int(5, 25), payloadBytes: rng.pick([1024, 64 * 1024, 2 * 1024 * 1024]), compress: rng.bool() }),
       check: async ({ repeats, payloadBytes, compress }) => {
         const pdf = buildContentsReplayPdf({ repeats, payloadBytes, compress });
-        const started = performance.now();
-        await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_large" });
-        const elapsed = performance.now() - started;
-        expect(elapsed).toBeLessThan(compress ? 250 : 1_000);
+        const budgetStats = { visitedNodes: 0, formEvaluations: 0, inflatedBytes: 0 };
+        await expect(preflightPdfBytes(pdf, 20_000_000, { budgetStats })).rejects.toMatchObject({ reason: "too_large" });
+        expect(budgetStats.visitedNodes).toBeGreaterThan(0);
+        expect(budgetStats.visitedNodes).toBeLessThanOrEqual(3);
+        expect(budgetStats.formEvaluations).toBe(0);
+        expect(budgetStats.inflatedBytes).toBeLessThanOrEqual(payloadBytes);
       },
     });
   });
@@ -312,7 +314,7 @@ describe("PDF preflight content replay and Form XObject budget guard", { timeout
 
   it("property: rejects exponential Form XObject /Do DAGs including inherited /Resources, split /Contents, and hex-escaped names", async () => {
     await runAsyncProperty({
-      name: "form xobject dag bombs rejected within 50ms",
+      name: "form xobject dag bombs rejected with bounded work",
       runs: 12,
       baseSeed: 0xc017_0002,
       generate: (rng) => ({
@@ -325,17 +327,20 @@ describe("PDF preflight content replay and Form XObject budget guard", { timeout
       }),
       check: async (params) => {
         const pdf = buildFormXObjectDagPdf(params);
-        const started = performance.now();
+        const budgetStats = { visitedNodes: 0, formEvaluations: 0, inflatedBytes: 0 };
         let caught: unknown;
         try {
-          await preflightPdfBytes(pdf, 20_000_000);
+          await preflightPdfBytes(pdf, 20_000_000, { budgetStats });
         } catch (err) {
           caught = err;
         }
-        const elapsed = performance.now() - started;
         expect(caught).toBeInstanceOf(PdfPageCountError);
         expect(["too_large", "too_complex"]).toContain((caught as PdfPageCountError).reason);
-        expect(elapsed).toBeLessThan(250);
+        expect(budgetStats.visitedNodes).toBeGreaterThan(0);
+        expect(budgetStats.visitedNodes).toBeLessThanOrEqual(3);
+        expect(budgetStats.formEvaluations).toBeGreaterThan(0);
+        expect(budgetStats.formEvaluations).toBeLessThanOrEqual(params.depth * 4);
+        expect(budgetStats.inflatedBytes).toBeLessThanOrEqual(64 * 1024);
       },
     });
   });
@@ -348,9 +353,13 @@ describe("PDF preflight content replay and Form XObject budget guard", { timeout
       generate: (rng) => ({ cycleLen: rng.int(1, 5), omitInnerResources: rng.bool() }),
       check: async ({ cycleLen, omitInnerResources }) => {
         const pdf = buildFormXObjectCyclePdf(cycleLen, omitInnerResources);
-        const started = performance.now();
-        await expect(preflightPdfBytes(pdf, 20_000_000)).rejects.toMatchObject({ reason: "too_complex" });
-        expect(performance.now() - started).toBeLessThan(250);
+        const budgetStats = { visitedNodes: 0, formEvaluations: 0, inflatedBytes: 0 };
+        await expect(preflightPdfBytes(pdf, 20_000_000, { budgetStats })).rejects.toMatchObject({ reason: "too_complex" });
+        expect(budgetStats.visitedNodes).toBeGreaterThan(0);
+        expect(budgetStats.visitedNodes).toBeLessThanOrEqual(3);
+        expect(budgetStats.formEvaluations).toBeGreaterThan(0);
+        expect(budgetStats.formEvaluations).toBeLessThanOrEqual(cycleLen + 2);
+        expect(budgetStats.inflatedBytes).toBeLessThanOrEqual(64 * 1024);
       },
     });
 
@@ -438,18 +447,14 @@ describe("PDF preflight content replay and Form XObject budget guard", { timeout
       const expectedError = { error: "PDF could not be inspected locally. Review it manually." };
 
       for (const bombPath of [replayPath, dagPath]) {
-        const triageStart = performance.now();
         const triageRes = await ingestPdfPages({ paths: [bombPath], pdfPages: { mode: "triage" } }, limits);
         expect(triageRes).toEqual(expectedError);
-        expect(performance.now() - triageStart).toBeLessThan(500);
 
-        const readStart = performance.now();
         const readRes = await ingestPdfPages(
           { paths: [bombPath], pdfPages: { mode: "read", documentId: "taxharness-pdf-v1:1:0000", firstPage: 1, lastPage: 1 } },
           limits,
         );
         expect(readRes).toEqual(expectedError);
-        expect(performance.now() - readStart).toBeLessThan(500);
       }
 
       const benignTriage = await ingestPdfPages({ paths: [benignPath], pdfPages: { mode: "triage" } }, limits);

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
-import { mergeLineageAncestors, normState, reconcileSameDocCopies, sortedAdditionalStates } from "../../src/pipeline/copy-supersession.js";
+import {
+  type CopySupersessionWork,
+  mergeLineageAncestors,
+  normState,
+  reconcileSameDocCopies,
+  sortedAdditionalStates,
+} from "../../src/pipeline/copy-supersession.js";
 import { dedupeExtractedRecords } from "../../src/pipeline/dedupe.js";
 import { dedupeW2Records } from "../../src/pipeline/dedupe-w2.js";
 import type { RecordDocIds, RecordMergeLineage } from "../../src/pipeline/types.js";
@@ -50,19 +56,23 @@ function buildBenchmarkW2s(count: number, docId = "doc:0"): { w2s: W2[]; docs: R
 const GROWTH = 8;
 const MAX_GROWTH_RATIO = (GROWTH * GROWTH) / 2;
 
-async function fastestRunMs(run: () => unknown): Promise<number> {
-  let fastest = Number.POSITIVE_INFINITY;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const start = performance.now();
-    await run();
-    fastest = Math.min(fastest, performance.now() - start);
-  }
-  return fastest;
+function emptyWork(): CopySupersessionWork {
+  return { entriesIndexed: 0, coveringChecks: 0, disjointBucketChecks: 0, disjointPeerChecks: 0 };
 }
 
-async function growthRatio(small: number, run: (count: number) => unknown): Promise<number> {
-  await fastestRunMs(() => run(small));
-  return (await fastestRunMs(() => run(small * GROWTH))) / (await fastestRunMs(() => run(small)));
+function totalWork(work: CopySupersessionWork): number {
+  return work.entriesIndexed + work.coveringChecks + work.disjointBucketChecks + work.disjointPeerChecks;
+}
+
+async function growthRatio(small: number, run: (count: number, work: CopySupersessionWork) => unknown | Promise<unknown>): Promise<number> {
+  const smallWork = emptyWork();
+  await run(small, smallWork);
+  const largeWork = emptyWork();
+  await run(small * GROWTH, largeWork);
+  const smallTotal = totalWork(smallWork);
+  expect(smallTotal).toBeGreaterThan(0);
+  expect(totalWork(largeWork)).toBeGreaterThan(0);
+  return totalWork(largeWork) / smallTotal;
 }
 
 function buildBenchmarkInts(count: number) {
@@ -94,14 +104,14 @@ function buildBenchmarkInts(count: number) {
 describe("performance: sub-quadratic scaling for copy supersession and disjoint-state merging", () => {
   it("scales sub-quadratically on single-document W-2 and 1099 batches", async () => {
     const w2Batches = new Map([90, 90 * GROWTH].map((count) => [count, buildBenchmarkW2s(count)]));
-    const w2Ratio = await growthRatio(90, (count) => {
+    const w2Ratio = await growthRatio(90, (count, work) => {
       const bench = w2Batches.get(count);
-      expect(dedupeW2Records(bench?.w2s ?? [], undefined, { docIds: bench?.docs })).toHaveLength(count);
+      expect(dedupeW2Records(bench?.w2s ?? [], undefined, { docIds: bench?.docs, work })).toHaveLength(count);
     });
     expect(w2Ratio).toBeLessThan(MAX_GROWTH_RATIO);
 
     const intBatches = new Map([100, 100 * GROWTH].map((count) => [count, buildBenchmarkInts(count)]));
-    const intRatio = await growthRatio(100, (count) => {
+    const intRatio = await growthRatio(100, (count, work) => {
       const bench = intBatches.get(count);
       const out = dedupeExtractedRecords(
         { w2s: [], form1099Ints: bench?.ints ?? [], form1099Divs: [] },
@@ -109,6 +119,11 @@ describe("performance: sub-quadratic scaling for copy supersession and disjoint-
         undefined,
         undefined,
         bench?.docs,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        work,
       );
       expect(out.form1099Ints).toHaveLength(count);
     });
@@ -126,11 +141,14 @@ describe("performance: sub-quadratic scaling for copy supersession and disjoint-
       box17StateWithheldCents: 200_000 + (i % 2) * 500,
     });
 
-    const ratio = await growthRatio(125, async (count) => {
-      const result = await dispatchLocalSubmitExtraction({
-        taxYear: 2025,
-        documents: [{ documentId: "bulk-doc-1", pageNumber: 1, w2s: Array.from({ length: count }, (_, i) => makeW2(i)) }],
-      });
+    const ratio = await growthRatio(125, async (count, work) => {
+      const result = await dispatchLocalSubmitExtraction(
+        {
+          taxYear: 2025,
+          documents: [{ documentId: "bulk-doc-1", pageNumber: 1, w2s: Array.from({ length: count }, (_, i) => makeW2(i)) }],
+        },
+        { work },
+      );
       expect(result.isError).toBeUndefined();
       expect(JSON.parse(result.content[0]?.text ?? "{}").draft.w2s).toHaveLength(50);
     });
