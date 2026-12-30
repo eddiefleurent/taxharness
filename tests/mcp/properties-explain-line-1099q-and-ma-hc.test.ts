@@ -381,12 +381,16 @@ describe("explain_line Schedule 1 line 8z 1099-Q provenance and MA Schedule HC e
     );
   });
 
-  it("routes a canceled-debt-only Schedule 1 line 8z to a valid editable input target", async () => {
+  it("routes a canceled-debt-only Schedule 1 line 8z to the contributing canceled-debt input", async () => {
     await fc.assert(
       fc.property(fc.integer({ min: 1, max: 2_000_000 }), (debtCents) => {
-        for (const canceledDebt of [
-          { form982: { canceledDebtCents: debtCents } },
-          { form1099Cs: [{ creditor: "Bank", box2AmountOfDebtDischargedCents: debtCents }] },
+        for (const scenario of [
+          { extra: { form982: { canceledDebtCents: debtCents } }, source: "input.form982", targetLabel: "Edit Form 982 in Review" },
+          {
+            extra: { form1099Cs: [{ creditor: "Bank", box2AmountOfDebtDischargedCents: debtCents }] },
+            source: "input.form1099Cs",
+            targetLabel: "Edit Form 1099-C in Review",
+          },
         ]) {
           const input = TaxReturnInputSchema.parse({
             taxYear: 2025,
@@ -394,22 +398,27 @@ describe("explain_line Schedule 1 line 8z 1099-Q provenance and MA Schedule HC e
             state: "none",
             roundingMode: "cents",
             w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
-            ...canceledDebt,
+            ...scenario.extra,
           });
           const explain = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "8z" });
           expect(explain.isError).toBeUndefined();
           const payload = parseResult<ExplainLinePayload>(explain);
           expect(payload.line.amountCents).toBe(debtCents);
-          expect(payload.line.given.every((fact) => fact.source.startsWith("input."))).toBe(true);
+          expect(payload.line.label).toBe("Other income (canceled debt)");
+          expect(payload.line.given.some((fact) => fact.source === scenario.source && fact.amountCents === debtCents)).toBe(true);
+          expect(JSON.stringify(payload.line)).not.toContain("input.additionalIncomeCents");
+          expect(JSON.stringify(payload.line)).not.toContain("1099-MISC");
 
           const result = calculateReturn(input);
           const provenance = buildReturnProvenance(input, result);
           const line = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "8z");
           if (!line) throw new Error("Missing Schedule 1 line 8z provenance");
           expect(line.amountCents).toBe(debtCents);
-          expect(line.given.some((fact) => fact.source.startsWith("input."))).toBe(true);
+          expect(line.given.some((fact) => fact.source === scenario.source && fact.amountCents === debtCents)).toBe(true);
+          expect(JSON.stringify(line)).not.toContain("input.additionalIncomeCents");
           const targets = lineEditTargets(line, provenance.federal);
-          expect(targets.map((target) => target.anchor)).toEqual(["review-section-breaks"]);
+          expect(targets.map((target) => target.anchor)).toEqual(["review-section-json-fields"]);
+          expect(targets[0]?.label).toBe(scenario.targetLabel);
         }
       }),
       { numRuns: 10 },
