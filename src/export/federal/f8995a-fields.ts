@@ -1,14 +1,7 @@
 import { type Rational, sumSafeCents } from "../../tax/core/money.js";
-import type { QbiAggregationInput, QbiTradeInput, TaxReturnInput } from "../../tax/core/schemas.js";
+import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import {
-  extractQbiWagesAndUbia,
-  individualBreakAmounts,
-  k1PtpIncomeCents,
-  makeLineMath,
-  type ReturnTaxParams,
-  resolveTradeW2AndUbia,
-} from "../../tax/index.js";
+import { extractQbiWagesAndUbia, individualBreakAmounts, k1PtpIncomeCents, makeLineMath, type ReturnTaxParams } from "../../tax/index.js";
 import { scheduleCTradeName } from "./f8995-fields.js";
 import { type Form8995AColumnData, fillForm8995ACopyColumns } from "./f8995a-columns.js";
 import { divergence, positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
@@ -121,29 +114,6 @@ function sstbPercent(isSstb: boolean, excessCents: number, phaseInRangeCents: nu
   return { num: BigInt(phaseInRangeCents) - BigInt(excessCents), den: BigInt(phaseInRangeCents) };
 }
 
-function validAggregationGroups(
-  trades: readonly QbiTradeInput[],
-  aggregations: readonly QbiAggregationInput[] | undefined,
-): Map<number, string> {
-  const indexById = new Map<string, number>();
-  trades.forEach((trade, index) => {
-    if (trade.id !== undefined) indexById.set(trade.id, index);
-  });
-  const assigned = new Map<number, string>();
-  (aggregations ?? []).forEach((aggregation, aggregationIndex) => {
-    const missing = aggregation.tradeIds.filter((id) => !indexById.has(id));
-    const members = [
-      ...new Set(aggregation.tradeIds.map((id) => indexById.get(id)).filter((index): index is number => index !== undefined)),
-    ];
-    if (missing.length > 0 || members.length < 2) return;
-    if (members.some((index) => trades[index]?.isSstb)) return;
-    if (members.some((index) => assigned.has(index))) return;
-    const label = aggregation.name ?? aggregation.id ?? `Aggregation ${aggregationIndex + 1}`;
-    for (const index of members) assigned.set(index, `${aggregationIndex}:${label}`);
-  });
-  return assigned;
-}
-
 function buildColumns(
   input: TaxReturnInput,
   result: TaxCalculationResult,
@@ -155,50 +125,14 @@ function buildColumns(
   const math = makeLineMath(federal.roundingMode);
   const { line, applyRationalRate } = math;
 
-  if (input.qbiTrades && input.qbiTrades.length > 0 && federal.qbiTrades && federal.qbiTrades.length === input.qbiTrades.length) {
-    const aggByIndex = validAggregationGroups(input.qbiTrades, input.qbiAggregations);
-    const aggMap = new Map<string, Form8995AColumnData>();
-    const columns: Form8995AColumnData[] = [];
-
-    input.qbiTrades.forEach((trade, index) => {
-      const tradeResult = federal.qbiTrades?.[index];
-      if (!tradeResult) throw new RangeError(`Missing Form 8995-A trade result at index ${index}`);
-      const pct = sstbPercent(trade.isSstb, excessCents, phaseInRangeCents);
-      const { w2WagesCents, ubiaCents } = resolveTradeW2AndUbia(trade, input, params, math);
-      const scaledWages = applyRationalRate(w2WagesCents, pct.num, pct.den);
-      const scaledUbia = applyRationalRate(ubiaCents, pct.num, pct.den);
-      const aggKey = aggByIndex.get(index);
-      if (aggKey !== undefined) {
-        const existing = aggMap.get(aggKey);
-        if (existing) {
-          existing.netQbiCents = sumSafeCents([existing.netQbiCents, tradeResult.netQbiCents]);
-          existing.w2WagesCents = sumSafeCents([existing.w2WagesCents, scaledWages]);
-          existing.ubiaCents = sumSafeCents([existing.ubiaCents, scaledUbia]);
-        } else {
-          const label = aggKey.slice(aggKey.indexOf(":") + 1);
-          const col: Form8995AColumnData = {
-            name: label,
-            isSstb: false,
-            isAggregation: true,
-            netQbiCents: tradeResult.netQbiCents,
-            w2WagesCents: scaledWages,
-            ubiaCents: scaledUbia,
-          };
-          aggMap.set(aggKey, col);
-          columns.push(col);
-        }
-      } else {
-        columns.push({
-          name: trade.name ?? `Trade or business ${index + 1}`,
-          isSstb: trade.isSstb,
-          isAggregation: false,
-          netQbiCents: tradeResult.netQbiCents,
-          w2WagesCents: scaledWages,
-          ubiaCents: scaledUbia,
-        });
-      }
-    });
-    return columns;
+  if (federal.qbiTrades && federal.qbiTrades.length > 0) {
+    return federal.qbiTrades.map((trade, index) => ({
+      name: trade.name ?? `Trade or business ${index + 1}`,
+      isSstb: trade.isSstb,
+      netQbiCents: trade.netQbiCents,
+      w2WagesCents: trade.scaledW2WagesCents,
+      ubiaCents: trade.scaledUbiaCents,
+    }));
   }
 
   const breaks = individualBreakAmounts(federal.individualBreaks);
@@ -222,7 +156,6 @@ function buildColumns(
     {
       name: scheduleCTradeName(input, result),
       isSstb: input.qbiIsSstb,
-      isAggregation: false,
       netQbiCents: netBusinessQbi,
       w2WagesCents: scaledWages,
       ubiaCents: scaledUbia,
@@ -246,11 +179,9 @@ export function mapForm8995AFields(input: TaxReturnInput, result: TaxCalculation
 
   const columns = buildColumns(input, result, params, excessCents, phaseInRangeCents);
   const trades = input.qbiTrades ?? [];
-  const aggregations = input.qbiAggregations ?? [];
   const requiredSchedules: string[] = [];
-  if (excessCents > 0 && (columns.some((col) => col.isSstb) || trades.some((trade) => trade.isSstb)))
-    requiredSchedules.push("Schedule A (Form 8995-A)");
-  if (columns.some((col) => col.isAggregation) || aggregations.length > 0) requiredSchedules.push("Schedule B (Form 8995-A)");
+  if (excessCents > 0 && columns.some((col) => col.isSstb)) requiredSchedules.push("Schedule A (Form 8995-A)");
+  if ((input.qbiAggregations ?? []).length > 0) requiredSchedules.push("Schedule B (Form 8995-A)");
   if (
     trades.some((trade) => trade.qbiCents < 0) ||
     (federal.qbiTrades ?? []).some((trade) => trade.scaledQbiCents < 0) ||
