@@ -215,8 +215,6 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("windowStart advances monotonically past this expired entry. No subsequent traversal starts before it or follows a backward edge to it."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|windowStart += 1;|1->0#1"]:
     mathEntry("The expired position was just linked to its successor, so the next findLive advances even without the explicit increment."),
-  ["src/tax/wash-sale-ledger.ts|matchEntries|const lossUnits = loss.units ?? WHOLE_LOT_UNITS;|loss.units ?? WHOLE_LOT_UNITS->loss.units#1"]:
-    mathEntry("Without a measured loss quantity exact is false, so matching consumes all available capacity, allocates all remaining cents and sets leftover units to zero."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|for (let i = findLive(windowStart); i < replacements.length; ) {|<-><=#1"]:
     mathEntry("At the length sentinel the replacement is undefined and the next guard breaks before any match or capacity update."),
   ["src/tax/wash-sale-ledger.ts|matchEntries|exact && leftoverUnits > 0|&&->||#1"]:
