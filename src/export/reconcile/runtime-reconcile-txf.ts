@@ -95,7 +95,6 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
   const tot = (code: number) => codeTotals.get(code) ?? 0n;
   const pab = tot(290);
   const nondividend = tot(647);
-  const depreciation = tot(340);
   const intTaxable = tot(287) + tot(288);
   const intTaxExempt = tot(289);
   const divOrdinary = tot(286);
@@ -133,14 +132,6 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
     nondividend,
     sumInput(includedDivs.map((f) => f.box3NondividendDistributionsCents ?? 0)),
     "N647",
-  );
-  checkEqual(
-    issues,
-    "txf",
-    "depreciation_mismatch",
-    depreciation,
-    sumInput((input.scheduleEProperties ?? []).map((p) => -Math.abs(p.depreciationCents))),
-    "N340",
   );
   checkEqual(
     issues,

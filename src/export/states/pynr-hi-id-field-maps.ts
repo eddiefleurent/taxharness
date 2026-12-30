@@ -3,6 +3,7 @@ import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
+import { resolveIdahoPartYearMonths } from "../../tax/states/move-dates.js";
 import type { FormFieldValues } from "../field-format.js";
 import {
   apportionmentRatioOf,
@@ -151,12 +152,8 @@ export function mapId43Fields(
   const deps = depCount(input);
   const you = input.primaryClaimable === true ? 0 : 1;
   const sp = joint && input.spouseClaimable !== true ? 1 : 0;
-  const months =
-    partYear && residency?.residentMonths !== undefined
-      ? String(Math.min(12, Math.max(0, Math.round(residency.residentMonths))))
-      : partYear && residency?.residentDays !== undefined
-        ? String(Math.min(12, Math.max(0, Math.floor((residency.residentDays * 12) / 365))))
-        : "";
+  const resolvedMonths = partYear ? resolveIdahoPartYearMonths(residency, input.taxYear ?? 2025) : undefined;
+  const months = resolvedMonths !== undefined ? String(resolvedMonths) : "";
   const text: Record<string, string> = {
     ...pairs([
       [F.wages7, idahoAgi],

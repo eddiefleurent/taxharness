@@ -24,7 +24,7 @@ import {
   validateCapitalLotFast,
   washMoney,
 } from "./broker-csv-checks.js";
-import { createConsolidatedCsvAccumulator, isConsolidated1099Csv } from "./broker-csv-consolidated.js";
+import { type ConsolidatedRetry, createConsolidatedCsvAccumulator, isConsolidated1099Csv } from "./broker-csv-consolidated.js";
 import { createIbkrCsvAccumulator, isIbkrMultiSectionCsv } from "./broker-csv-ibkr.js";
 import { parseCapitalCsvStream } from "./broker-csv-stream.js";
 import { parseAccountIdCell } from "./broker-dialect-values.js";
@@ -107,8 +107,9 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
   }
   const kind = options.kind ?? "CSV";
   if (isConsolidated1099Csv(rows)) {
-    const feed = (overrideDefaultSource?: CapitalLot["source"]) => {
-      const acc = createConsolidatedCsvAccumulator(broker, filename, options, parseCapitalLotRow, overrideDefaultSource);
+    const orderCategories = findIbkrOrderCategoriesByHeader(rows);
+    const feed = (retry?: ConsolidatedRetry) => {
+      const acc = createConsolidatedCsvAccumulator(broker, filename, options, parseCapitalLotRow, retry, orderCategories);
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
         if (row) acc.onRow(row, i);
@@ -116,7 +117,8 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
       return acc;
     };
     const first = feed();
-    return first.needsCryptoRetry() ? feed("crypto").finalize() : first.finalize();
+    const retry = first.cryptoRetry();
+    return retry ? feed(retry).finalize() : first.finalize();
   }
   if (isIbkrMultiSectionCsv(rows)) {
     const orderCategoriesByHeader = findIbkrOrderCategoriesByHeader(rows);

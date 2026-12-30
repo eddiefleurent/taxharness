@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { FORM_1099_Q_UNCONFIRMED_REVIEW_WARNING, form1099QNeedsReview, sanitizeSchemaIssues } from "../../ai/index.js";
+import type { CopySupersessionWork } from "../../pipeline/copy-supersession.js";
 import { hasRetainedForm1095As } from "../../pipeline/dedupe-form1095a.js";
 import { createNativeRecordSinks } from "../../pipeline/ingest-records.js";
 import { assembleEducationHealth, type NativeEducationHealth } from "../../pipeline/native-pdf/native-education-health.js";
@@ -70,7 +71,7 @@ export const contentHashFor = computeContentHash;
 
 export async function dispatchLocalSubmitExtraction(
   rawArgs: unknown,
-  options: { root?: string; now?: () => string; maxResultBytes?: number } = {},
+  options: { root?: string; now?: () => string; maxResultBytes?: number; work?: CopySupersessionWork } = {},
 ): Promise<McpToolCallResult> {
   if (!isRecord(rawArgs)) return localResult({ error: "Invalid params: expected object." }, true);
   const envelope = validateStdioToolArgs(LOCAL_SUBMIT_EXTRACTION_TOOL, rawArgs);
@@ -258,6 +259,7 @@ export async function dispatchLocalSubmitExtraction(
     specialForms: specialPages,
     scheduleCOwner,
     meta: assemblyMeta,
+    work: options.work,
   });
   const { reconciled } = assembled;
   const mergedRecords = mergeReconciledWithDraft(draft, reconciled, scheduleCOwner);
