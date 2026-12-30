@@ -134,12 +134,19 @@ function blankBusinessDetails(values: FormFieldValues, taxYear: TaxReturnInput["
   const F = scheduleCFieldsForYear(taxYear);
   const blank = (field: string) => !values.text[field];
   const checked = (field: string) => values.checkboxes?.[field] === true;
+  const splitState = "lineEState" in F && typeof F.lineEState === "string" ? F.lineEState : undefined;
+  const splitZip = "lineEZip" in F && typeof F.lineEZip === "string" ? F.lineEZip : undefined;
+  const lineEIncomplete =
+    blank(F.lineEAddress) ||
+    blank(F.lineECityStateZip) ||
+    (splitState !== undefined && blank(splitState)) ||
+    (splitZip !== undefined && blank(splitZip));
   return [
     ...(blank(F.lineAPrincipalBusiness) ? ["principal business (line A)"] : []),
     ...(blank(F.lineBBusinessCode) ? ["principal business code (line B)"] : []),
     ...(blank(F.lineCBusinessName) ? ["business name, if any (line C)"] : []),
     ...(blank(F.lineDEin) ? ["EIN, if any (line D)"] : []),
-    ...(blank(F.lineEAddress) || blank(F.lineECityStateZip) ? ["business address (line E)"] : []),
+    ...(lineEIncomplete ? ["business address (line E)"] : []),
     ...(!checked(F.lineI1099Yes) && !checked(F.lineI1099No) ? ["1099 filing requirement checkbox (line I)"] : []),
     ...(checked(F.lineI1099Yes) && !checked(F.lineJ1099Yes) && !checked(F.lineJ1099No) ? ["1099 filed checkbox (line J)"] : []),
   ];

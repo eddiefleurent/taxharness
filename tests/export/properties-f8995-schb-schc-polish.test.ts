@@ -4,12 +4,13 @@ import { join } from "node:path";
 import * as fc from "fast-check";
 import { PDFDocument, type PDFForm } from "pdf-lib";
 import { describe, expect } from "vitest";
-import { SCHEDULE_C_FIELDS as C } from "../../src/export/federal/f1040sc-fields.js";
+import { SCHEDULE_C_FIELDS as C, mapScheduleCFields } from "../../src/export/federal/f1040sc-fields.js";
+import { SCHEDULE_C_FIELDS_2026 as C2026 } from "../../src/export/federal/f1040sc-fields-2026.js";
 import { FORM_8995_FIELDS, form8995TradeRowFields } from "../../src/export/federal/f8995-fields.js";
 import { form8995aPartOneRowFields } from "../../src/export/federal/f8995a-fields.js";
 import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
 import { dispatchLocalFilingPacket } from "../../src/mcp/packet/filing-packet.js";
-import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 import { pdfPages } from "../helpers/pdf-pages.js";
@@ -163,5 +164,33 @@ describe("Schedule C business details manual step", () => {
         ],
       },
     );
+  });
+
+  test("requires city, state, and ZIP boxes on the 2026 Schedule C line E", () => {
+    const details = {
+      principalBusiness: "Data consulting",
+      businessCode: "541510",
+      businessName: "Maya Patel Data Consulting",
+      ein: "12-3456789",
+      businessAddress: "1 Main St",
+      requiredToFile1099: false,
+    };
+    const mapped = (businessCityStateZip: string) => {
+      const input = TaxReturnInputSchema.parse({
+        ...base,
+        taxYear: 2026,
+        scheduleCBusinesses: [{ ...details, businessCityStateZip, grossReceiptsCents: 5_000_000 }],
+      });
+      return mapScheduleCFields(input, calculateReturn(input));
+    };
+    const complete = mapped("Austin, TX 78701");
+    expect(complete.text[C2026.lineEState]).toBe("TX");
+    expect(complete.text[C2026.lineEZip]).toBe("78701");
+    expect(complete.manualSteps?.some((step) => step.message.includes("(line E)"))).toBe(false);
+    const spelled = mapped("Austin, Texas 78701");
+    expect(spelled.text[C2026.lineEAddress]).toBe("1 Main St");
+    expect(spelled.text[C2026.lineEState]).toBeUndefined();
+    expect(spelled.text[C2026.lineEZip]).toBeUndefined();
+    expect(spelled.manualSteps?.some((step) => step.message.includes("(line E)"))).toBe(true);
   });
 });
