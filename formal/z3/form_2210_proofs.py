@@ -82,6 +82,18 @@ def prove_form_2210(prove, expect_counterexample) -> None:
             ))],
         )
 
+        covered = form_2210_installments_model(req_ann, ai_q, est_q, wh_q, withheld, excess_ss, mode, use_ai=True, use_detailed_wh=False)
+        cover_dom = And(req_ann >= 0, withheld >= 0, excess_ss >= 0, *[v >= 0 for v in (*ai_q, *est_q)])
+        underpaid = Not(And(*[q["underpaymentCents"] == 0 for q in covered["installments"]]))
+        prove(
+            f"form-2210 {mode} withholding covering the required annual payment leaves no installment underpaid for any estimated payments",
+            [cover_dom, withheld + excess_ss >= req_ann, underpaid],
+        )
+        expect_counterexample(
+            f"form-2210 {mode} withholding below the required annual payment can leave an installment underpaid",
+            [cover_dom, withheld + excess_ss < req_ann, underpaid],
+        )
+
     bad_agi = form_2210_model(
         total_tax, actc, excess_ss, prior_tax, prior_agi, IntVal(15_000_000), withheld, estimated, "cents",
         strict_agi=False,
