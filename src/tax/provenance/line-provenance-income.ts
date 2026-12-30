@@ -5,6 +5,7 @@ import { form1040DeductionLines } from "../obbb-deductions.js";
 import { chainedCapitalLots } from "../wash-sale-chains.js";
 import { line1zExtraSteps } from "./line-provenance-1040-extra.js";
 import { standardDeductionSteps } from "./line-provenance-benefits.js";
+import { addSeIncomeFacts, seIncomeSources } from "./line-provenance-business.js";
 import { equityOrdinaryIncomeBasisLabel, equityPlansByLotId } from "./line-provenance-capital.js";
 import {
   absentDocs,
@@ -244,11 +245,12 @@ export function line9(ctx: Ctx): LineProvenance {
 }
 
 export function line11(ctx: Ctx): LineProvenance {
-  const { fed, final } = ctx;
+  const { input, fed, final } = ctx;
   const agiLine = form1040LineLabels(fed.taxYear).agi;
   const t = trace(agiLine, "Adjusted gross income");
   const breaks = fed.individualBreaks;
-  const adjFacts: [string, string, string, number, string][] = [
+  const seDeductionSources = seIncomeSources({ input, fed });
+  const adjFacts: [string, string, string | ReturnType<typeof seIncomeSources>, number, string][] = [
     ["other", "Other adjustments entered", "input.adjustmentsToIncomeCents", fed.otherAdjustmentsCents, "Schedule 1 adjustments entered"],
     [
       "penalty",
@@ -260,7 +262,7 @@ export function line11(ctx: Ctx): LineProvenance {
     [
       "se-half",
       "Deductible part of self-employment tax",
-      "input.scheduleCNetProfitCents + input.spouseScheduleCNetProfitCents",
+      seDeductionSources,
       fed.deductibleHalfSeTaxCents,
       "one-half of self-employment tax",
     ],
@@ -298,7 +300,11 @@ export function line11(ctx: Ctx): LineProvenance {
     ],
   ];
   const adjFrom = adjFacts.flatMap(([key, label, source, cents, summary]) =>
-    cents === 0 ? [] : [t.fact(key, label, source, cents, summary)],
+    cents === 0
+      ? []
+      : typeof source === "string"
+        ? [t.fact(key, label, source, cents, summary)]
+        : addSeIncomeFacts(t, key, label, source, cents, summary),
   );
   if (fed.adjustmentsCents > 0 && adjFrom.length === 0)
     adjFrom.push(

@@ -7,6 +7,7 @@ import { FILING_STATUS_LABELS, form8949Box, individualBreakAmounts, type Reporti
 import { exactLotColumns, scheduleDForm8949Lots, sumColumns } from "../federal/capital-form-amounts.js";
 import { scheduleCExportSources } from "../federal/schedule-c-sources.js";
 import { parseExportInput } from "../parse-export-input.js";
+import { primaryStateLabel } from "./filing-plan-data.js";
 import { buildExtraFilingPlanSections } from "./filing-plan-sections-extra.js";
 import {
   dividendSlipFields,
@@ -44,7 +45,7 @@ export function buildFilingPlanSections(
     items: [
       { label: "Tax year", value: String(input.taxYear) },
       { label: "Filing status", value: FILING_STATUS_LABELS[result.filingStatus] },
-      { label: "Primary state", value: input.state ?? "none" },
+      { label: "Primary state", value: primaryStateLabel(input.state, input.partYearStates) },
       { label: "Dependents", value: String(input.federalDependentCredits?.dependents?.length ?? 0) },
     ],
   });
