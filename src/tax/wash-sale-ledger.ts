@@ -182,14 +182,10 @@ function blockedUnits(incoming: Map<string, Map<string, number>>, loss: string, 
   return blocked;
 }
 
-type WashSaleWorkStats = { candidateSteps: number };
+type WorkStats = { candidateSteps: number };
+type Match = CrossAccountWashSaleMatch;
 
-function matchEntries(
-  key: string,
-  losses: LossEntry[],
-  replacements: ReplacementEntry[],
-  work?: WashSaleWorkStats,
-): CrossAccountWashSaleMatch[] {
+function matchEntries(key: string, losses: LossEntry[], replacements: ReplacementEntry[], work?: WorkStats): Match[] {
   if (losses.length === 0 || replacements.length === 0) return [];
   losses.sort(compareLoss);
   replacements.sort(compareReplacement);
@@ -240,9 +236,12 @@ function matchEntries(
       if (windowStart >= replacements.length) break;
       const rep = replacements[windowStart];
       if (rep === undefined) break;
-      if (rep.acquiredDay >= minDay && expectDefined(capacity[windowStart]) > 0) break;
-      nextLive[windowStart] = windowStart + 1;
-      windowStart += 1;
+      if (rep.acquiredDay < minDay || expectDefined(capacity[windowStart]) <= 0) {
+        nextLive[windowStart] = windowStart + 1;
+        windowStart += 1;
+      } else {
+        break;
+      }
     }
     const lossUnits = loss.units ?? WHOLE_LOT_UNITS;
     let remainingUnits = lossUnits;
@@ -312,7 +311,7 @@ export function matchParsedCrossAccountGroup(
   key: string,
   group: readonly ParsedLedgerLot[],
   acquisitions: readonly ParsedLedgerAcquisition[],
-  work?: WashSaleWorkStats,
+  work?: WorkStats,
 ): CrossAccountWashSaleMatch[] {
   const losses: LossEntry[] = [];
   const replacements: ReplacementEntry[] = [];
@@ -355,27 +354,22 @@ export function matchParsedCrossAccountGroup(
   return matchEntries(key, losses, replacements, work);
 }
 
-function matchGroup(
-  key: string,
-  group: readonly CapitalLot[],
-  acqs: readonly CapitalAcquisition[],
-  work?: WashSaleWorkStats,
-): CrossAccountWashSaleMatch[] {
+function matchGroup(key: string, group: readonly CapitalLot[], acquisitions: readonly CapitalAcquisition[], work?: WorkStats): Match[] {
   const pairs = new Set<string>();
-  let singlePair = group.length + acqs.length > 0;
-  for (const entry of [...group, ...acqs]) {
+  let singlePair = group.length + acquisitions.length > 0;
+  for (const entry of [...group, ...acquisitions]) {
     if (!entry.broker || !entry.accountId) singlePair = false;
     else pairs.add(`${entry.broker}\0${entry.accountId}`);
   }
   if (singlePair && pairs.size === 1) return [];
-  const reps = [...group.flatMap(lotReplacement), ...acqs.flatMap(acquisitionReplacement)];
+  const reps = [...group.flatMap(lotReplacement), ...acquisitions.flatMap(acquisitionReplacement)];
   return matchEntries(key, group.flatMap(lossEntry), reps, work);
 }
 
 export function analyzeCrossAccountWashSales(
   lots: readonly CapitalLot[],
   acquisitions: readonly CapitalAcquisition[] = [],
-  work?: WashSaleWorkStats,
+  work?: WorkStats,
 ): CrossAccountWashSaleAnalysis {
   const groups = new Map<string, { lots: CapitalLot[]; acquisitions: CapitalAcquisition[] }>();
   const groupFor = (key: string) => {
