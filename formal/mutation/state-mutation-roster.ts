@@ -10,13 +10,12 @@ export const GRADUATED_STATE_TARGETS: readonly { readonly rel: string; readonly 
   { rel: "src/tax/states/muni-interest.ts", slice: ["extraForms.stateMuniInterest"] },
   { rel: "src/tax/states/ptet-out-of-state.ts", slice: ["extraForms.statePtetOutOfState"] },
   { rel: "src/tax/states/ptet-settlement.ts", slice: ["extraForms.statePtetSettlement"] },
+  { rel: "src/tax/states/casualty-loss.ts", slice: ["extraForms.stateCasualtyLoss"] },
+  { rel: "src/tax/states/community-property.ts", slice: ["extraForms.stateCommunityProperty"] },
+  { rel: "src/tax/states/dependent-care-benefits.ts", slice: ["extraForms.stateDependentCareBenefits"] },
+  { rel: "src/tax/states/itemized-deductions.ts", slice: ["extraForms.stateItemizedDeductions"] },
+  { rel: "src/tax/states/own-state-refund.ts", slice: ["extraForms.stateOwnRefund"] },
+  { rel: "src/tax/states/treasury-dividends.ts", slice: ["extraForms.stateTreasuryDividends"] },
 ];
 
-export const STATE_PENDING_ANCHORS: readonly string[] = [
-  "src/tax/states/casualty-loss.ts",
-  "src/tax/states/community-property.ts",
-  "src/tax/states/dependent-care-benefits.ts",
-  "src/tax/states/itemized-deductions.ts",
-  "src/tax/states/own-state-refund.ts",
-  "src/tax/states/treasury-dividends.ts",
-];
+export const STATE_PENDING_ANCHORS: readonly string[] = [];

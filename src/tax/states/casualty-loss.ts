@@ -53,7 +53,7 @@ export function pre2018CasualtyLosses(
   math: LineMath,
 ): Pre2018CasualtyLosses {
   const { declaredCents, undeclaredCents, theftCents, gainsCents } = personalLossesAboveEventFloor(input, federal, math);
-  const agiFloorCents = math.applyRationalRate(Math.max(0, agiCents), 1n, 10n);
+  const agiFloorCents = Math.max(0, math.applyRationalRate(agiCents, 1n, 10n));
   const personalCents = Math.max(0, sumSafeCents([declaredCents, undeclaredCents, theftCents, -gainsCents, -agiFloorCents]));
   const incomeProducingCents = federal.form4684?.sectionBScheduleALine16LossCents ?? 0;
   return { personalCents, incomeProducingCents, totalCents: sumSafeCents([personalCents, incomeProducingCents]) };

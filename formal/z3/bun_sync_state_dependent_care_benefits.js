@@ -2,10 +2,7 @@ import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { excludedDependentCareBenefitsCents } from "../../src/tax/states/dependent-care-benefits.ts";
 
-const { rows } = await Bun.stdin.json();
-let checked = 0;
-
-for (const { vector, expected } of rows) {
+export function evalStateDependentCareBenefitsRow(vector) {
   const input = TaxReturnInputSchema.parse({
     taxYear: vector.year,
     filingStatus: vector.status,
@@ -33,9 +30,10 @@ for (const { vector, expected } of rows) {
       },
     ],
   });
+  if (vector.sparse) input.w2s = [{ box10DependentCareBenefitsCents: vector.w1Box10 }, {}];
   const federal =
     vector.fedOverride !== null ? { form2441ExcludedEmployerBenefitsCents: vector.fedOverride } : {};
-  const actual = {
+  return {
     excludedCents: excludedDependentCareBenefitsCents(
       input,
       federal,
@@ -44,14 +42,9 @@ for (const { vector, expected } of rows) {
       makeLineMath(vector.mode),
     ),
   };
-  for (const [key, value] of Object.entries(expected)) {
-    if (actual[key] !== value) {
-      throw new Error(
-        `State dependent care benefits ${JSON.stringify(vector)}: ${key} got ${actual[key]}, expected ${value}`,
-      );
-    }
-  }
-  checked++;
 }
 
-console.log(checked);
+if (import.meta.main) {
+  const { rows } = await Bun.stdin.json();
+  console.log(JSON.stringify(rows.map(({ vector }) => evalStateDependentCareBenefitsRow(vector))));
+}

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from z3 import And, BoolVal, If, Implies, Int, Ints, IntVal, Not, Or
 
+import state_itemized_cases
 from anchors import AnchorDrift, check_snippets
 from common import (
     ROOT,
@@ -206,6 +207,12 @@ def prove_state_itemized_deductions() -> None:
         )
     except AnchorDrift as exc:
         raise CheckError(3, str(exc)) from exc
+    old, new, modern_cap, legacy_cap = Ints("state_old_debt state_new_debt state_modern_cap state_legacy_cap")
+    protected = zmin(old, legacy_cap)
+    worksheet = protected + zmin(new, zmax(0, modern_cap - protected))
+    combined = zmin(old + new, zmax(modern_cap, protected))
+    prove("state combined debt limit preserves separate pre- and post-2017 allowances",
+          [old >= 0, new >= 0, modern_cap >= 0, legacy_cap >= modern_cap, worksheet != combined])
     _prove_charity()
     _prove_sum()
 
@@ -243,6 +250,10 @@ def _charity_vectors() -> list[dict]:
         dict(agi=10_000_000, cash=2_000_000, nc30=0, nc50=0, cons=20_000_000, farmer=True),
         dict(agi=10_000_000, cash=6_050_000, nc30=0, nc50=0, cons=4_000_000, farmer=True),
         dict(agi=40_000_000, cash=0, nc30=0, nc50=0, cons=0, consCarry=5_000_000, farmer=False),
+        dict(agi=1_000_000, cash=0, nc30=800_000, nc50=0, cons=0, farmer=False),
+        dict(agi=100, cash=50, nc30=0, nc50=0, cons=0, farmer=False),
+        dict(agi=1_000_000, cash=600_000, nc30=100_000, nc50=100_000, cons=500_000, farmer=False),
+        dict(agi=1_000_000, cash=0, nc30=0, nc50=0, cons=900_000, farmer=False),
         dict(agi=-500, cash=1_000, nc30=1_000, nc50=1_000, cons=0, farmer=False),
     )
     return [dict(mode=mode, **scenario) for mode in ROUNDING_MODES for scenario in scenarios]
@@ -276,6 +287,18 @@ def _sum_vectors() -> list[dict]:
     return [dict(mode=mode, **scenario) for mode in ROUNDING_MODES for scenario in scenarios]
 
 
+def cases() -> list[dict]:
+    return state_itemized_cases.cases() + [dict(kind="charity", **v) for v in _charity_vectors()] + [dict(kind="sum", **v) for v in _sum_vectors()]
+
+
+def expected(vector: dict) -> dict:
+    if vector["kind"] == "charity":
+        return {"charity": [_charity_row(vector)] * 2}
+    if vector["kind"] == "sum":
+        return {"total": _sum_row(vector)}
+    return state_itemized_cases.expected(vector)
+
+
 def replay_state_itemized_deductions() -> None:
     charity = [dict(vector=v, expected=_charity_row(v)) for v in _charity_vectors()]
     sums = [dict(vector=v, expected=_sum_row(v)) for v in _sum_vectors()]
@@ -285,8 +308,8 @@ def replay_state_itemized_deductions() -> None:
                 raise CheckError(3, f"State itemized replay does not distinguish {mutant} mutant")
     try:
         completed = subprocess.run(
-            ["bun", str(Path(__file__).with_name("bun_sync_state_brackets.js"))],
-            input=json.dumps(dict(rows=[], charityRows=charity, itemizedRows=sums)),
+            ["bun", str(Path(__file__).with_name("bun_sync_state_itemized_deductions.js"))],
+            input=json.dumps(dict(rows=cases())),
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -294,7 +317,6 @@ def replay_state_itemized_deductions() -> None:
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CheckError(3, f"State itemized Bun invocation failed: {exc}") from exc
-    expected = dict(rows=[], saltCapActual=2_500_000, charity=[[r["expected"]]*2 for r in charity], itemized=[r["expected"] for r in sums])
-    if completed.returncode or json.loads(completed.stdout) != expected:
+    if completed.returncode or json.loads(completed.stdout) != [expected(v) for v in cases()]:
         raise CheckError(3, f"State itemized Bun replay failed: {completed.stderr or completed.stdout}")
     print(f"  State itemized replay: {len(charity)} charity caps and {len(sums)} component sum cases")

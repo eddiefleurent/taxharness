@@ -6,10 +6,7 @@ import {
   reconcileStateCommunityWithholding,
 } from "../../src/tax/states/community-property.ts";
 
-const { rows } = await Bun.stdin.json();
-let checked = 0;
-
-for (const { vector, expected } of rows) {
+export function evalStateCommunityPropertyRow(vector) {
   const allocation = !vector.hasAllocation
     ? undefined
     : vector.useOwnership
@@ -28,8 +25,8 @@ for (const { vector, expected } of rows) {
 
   const input = TaxReturnInputSchema.parse({
     taxYear: 2025,
-    filingStatus: "mfs",
-    state: vector.state,
+    filingStatus: vector.status ?? "mfs",
+    state: vector.home ?? vector.state,
     roundingMode: vector.mode,
     w2s: [
       {
@@ -42,7 +39,7 @@ for (const { vector, expected } of rows) {
         box17StateWithheldCents: vector.reported,
       },
     ],
-    stateEstimatedPaymentsCents: { [vector.state]: vector.reported },
+    stateEstimatedPaymentsCents: vector.reported ? { [vector.state]: vector.reported } : undefined,
     ...(allocation
       ? {
           form8958: {
@@ -71,30 +68,16 @@ for (const { vector, expected } of rows) {
 
   const recWh = reconcileStateCommunityWithholding(input, vector.state, federal);
   const recEst = reconcileStateCommunityEstimatedPayments(input, vector.state, federal);
-  const lines = communityPropertyMfsStateLines(input, vector.state, federal, makeLineMath(vector.mode));
-  const actual = {
-    hasAllocation: recWh.hasAllocation ? 1 : 0,
-    totalCents: recWh.totalCents,
-    taxpayerCents: recWh.taxpayerCents,
-    spouseCents: recWh.spouseCents,
-    allocatedSumCents: recWh.allocatedSumCents,
-    discrepancyCents: recWh.discrepancyCents,
-    balanced: recWh.balanced ? 1 : 0,
-    nonNegative: recWh.nonNegative ? 1 : 0,
-    coversReported: recWh.coversReported ? 1 : 0,
-    isComplete: recWh.isComplete ? 1 : 0,
-    cpLineEmitted: lines.length === 1 && lines[0]?.line === "CP" ? 1 : 0,
-    cpLineCents: lines[0]?.amountCents ?? 0,
+  const lines = communityPropertyMfsStateLines(input, vector.state, federal, vector.useOwnership ? undefined : makeLineMath(vector.mode));
+  const fields = (result) => Object.fromEntries(Object.entries(result).map(([key, value]) => [key, Number(value)]));
+  return {
+    withholding: fields(recWh),
+    estimated: fields(recEst),
+    line: [Number(lines.length === 1 && lines[0]?.line === "CP"), lines[0]?.amountCents ?? 0],
   };
-  for (const [key, value] of Object.entries(expected)) {
-    if (actual[key] !== value) {
-      throw new Error(`State CP ${JSON.stringify(vector)}: ${key} got ${actual[key]}, expected ${value}`);
-    }
-  }
-  if (recEst.isComplete !== recWh.isComplete || recEst.taxpayerCents !== recWh.taxpayerCents || recEst.spouseCents !== recWh.spouseCents) {
-    throw new Error(`State CP estimated mismatch for ${JSON.stringify(vector)}`);
-  }
-  checked++;
 }
 
-console.log(checked);
+if (import.meta.main) {
+  const { rows } = await Bun.stdin.json();
+  console.log(JSON.stringify(rows.map(({ vector }) => evalStateCommunityPropertyRow(vector))));
+}

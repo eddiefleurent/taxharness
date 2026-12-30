@@ -74,8 +74,8 @@ def prove_state_casualty_loss() -> None:
             expect_counterexample(f"state casualty loss {mutant} ({mode})", [*domain, _personal(losses, gains, agi, mode, mutant) != allowed])
 
 
-def _expected(vector: dict, mutant: str | None = None) -> dict:
-    mode, single = vector["mode"], vector["singleField"]
+def expected(vector: dict, mutant: str | None = None) -> dict:
+    mode, single = vector["mode"], vector.get("singleField", 0)
     losses = [(IntVal(e["loss"]), BoolVal(e["declared"]), BoolVal(e["elected"]), BoolVal(False)) for e in vector["events"]]
     losses += [
         (zmax(IntVal(0), IntVal(t["basis"] - t["insurance"])), BoolVal(False), BoolVal(False), BoolVal(True))
@@ -89,7 +89,13 @@ def _expected(vector: dict, mutant: str | None = None) -> dict:
     personal = _personal(losses, IntVal(vector["gains"]), IntVal(vector["agi"]), mode, mutant)
     if mutant == "floors_investment_theft":
         investment = zmax(IntVal(0), investment - _ten_percent(IntVal(vector["agi"]), mode))
-    return concrete_values(dict(personalCents=personal, incomeProducingCents=investment, totalCents=personal + investment))
+    def group(declared, theft):
+        return sum((If(And(d == declared, t == theft, Not(e)), zmax(0, a - EVENT_FLOOR), 0)
+                    for a, d, e, t in losses), IntVal(0))
+    total = personal + investment
+    return concrete_values(dict(personalCents=personal, incomeProducingCents=investment, totalCents=total,
+                                declaredCents=group(True, False), undeclaredCents=group(False, False),
+                                theftCents=group(False, True), gainsCents=vector["gains"], schedule=total > 0))
 
 
 def _event(loss: int, declared: bool = False, elected: bool = False) -> dict:
@@ -97,10 +103,10 @@ def _event(loss: int, declared: bool = False, elected: bool = False) -> dict:
 
 
 def _vector(mode: str, **fields) -> dict:
-    return dict(mode=mode, events=[], thefts=[], investmentTheft=0, gains=0, agi=8_000_000, singleField=0) | fields
+    return dict(mode=mode, events=[], thefts=[], investmentTheft=0, gains=0, agi=8_000_000) | fields
 
 
-def replay_state_casualty_loss() -> None:
+def cases() -> list[dict]:
     scenarios = (
         dict(events=[_event(2_050_000)]),
         dict(events=[_event(2_050_000, True)], agi=8_123_455),
@@ -112,17 +118,19 @@ def replay_state_casualty_loss() -> None:
         dict(thefts=[dict(basis=2_210_000, insurance=200_000, profit=True)], investmentTheft=2_010_000),
         dict(thefts=[dict(basis=100_000, insurance=250_000, profit=False)], agi=0),
         dict(events=[_event(1_500_000)], thefts=[dict(basis=400_000, insurance=0, profit=True)], investmentTheft=400_000, singleField=700_000),
+        dict(singleField=1, missingForm=True, agi=0),
+        dict(events=[_event(10_001)], agi=0),
         dict(singleField=2_000_000),
         dict(singleField=2_000_049, agi=1_234_567),
         dict(),
     )
-    rows = []
-    for mode in ROUNDING_MODES:
-        for scenario in scenarios:
-            vector = _vector(mode, **scenario)
-            rows.append(dict(vector=vector, expected=_expected(vector)))
+    return [_vector(mode, **scenario) for mode in ROUNDING_MODES for scenario in scenarios]
+
+
+def replay_state_casualty_loss() -> None:
+    rows = [dict(vector=v, expected=expected(v)) for v in cases()]
     for mutant in MUTANTS:
-        if not any(_expected(row["vector"], mutant) != row["expected"] for row in rows):
+        if not any(expected(row["vector"], mutant) != row["expected"] for row in rows):
             raise CheckError(3, f"State casualty loss replay does not distinguish {mutant} mutant")
     try:
         completed = subprocess.run(
@@ -133,6 +141,6 @@ def replay_state_casualty_loss() -> None:
         raise CheckError(3, f"State casualty loss Bun invocation failed: {exc}") from exc
     if completed.returncode:
         raise CheckError(3, f"State casualty loss Bun replay failed: {completed.stderr}")
-    if json.loads(completed.stdout) != len(rows):
+    if json.loads(completed.stdout) != [row["expected"] for row in rows]:
         raise CheckError(3, f"State casualty loss incomplete replay: {completed.stdout} != {len(rows)}")
     print(f"  State casualty loss replay: {len(rows)} cases across {len(ROUNDING_MODES)} rounding modes")

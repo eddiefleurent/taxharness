@@ -1,10 +1,7 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
-import { pre2018CasualtyLosses } from "../../src/tax/states/casualty-loss.ts";
+import { personalLossesAboveEventFloor, pre2018CasualtyLosses, withScheduleAForLosses } from "../../src/tax/states/casualty-loss.ts";
 
-const { rows } = await Bun.stdin.json();
-let checked = 0;
-
-for (const { vector, expected } of rows) {
+export function evalStateCasualtyLossRow(vector) {
   const form4684 = {
     sectionAEvents: vector.events.map((event) => ({
       federallyDeclaredDisaster: event.declared,
@@ -20,11 +17,17 @@ for (const { vector, expected } of rows) {
     line13TotalPersonalGainsCents: vector.gains,
   };
   const input = { qualifiedDisasterLossCents: vector.singleField };
-  const actual = pre2018CasualtyLosses(input, { form4684 }, vector.agi, makeLineMath(vector.mode));
-  for (const [key, cents] of Object.entries(expected)) {
-    if (actual[key] !== cents) throw new Error(`State casualty loss ${key} ${JSON.stringify(vector)}: got ${actual[key]}, expected ${cents}`);
-  }
-  checked++;
+  const federal = vector.missingForm ? {} : { form4684 };
+  const math = makeLineMath(vector.mode);
+  const losses = pre2018CasualtyLosses(input, federal, vector.agi, math);
+  return {
+    ...losses,
+    ...personalLossesAboveEventFloor(input, federal, math),
+    schedule: Boolean(withScheduleAForLosses(input, losses.totalCents).scheduleA),
+  };
 }
 
-console.log(checked);
+if (import.meta.main) {
+  const { rows } = await Bun.stdin.json();
+  console.log(JSON.stringify(rows.map(({ vector }) => evalStateCasualtyLossRow(vector))));
+}

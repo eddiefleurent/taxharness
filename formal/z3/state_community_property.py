@@ -177,7 +177,7 @@ def prove_state_community_property() -> None:
     )
 
 
-def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
+def expected(vec: dict, mutant: str | None = None) -> dict:
     fields = _reconcile_state_cp(
         IntVal(1 if vec["hasAllocation"] else 0),
         IntVal(1 if vec["useOwnership"] else 0),
@@ -192,7 +192,15 @@ def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
         mode=vec["mode"],
         mutant=mutant,
     )
-    return concrete_values(fields)
+    applies = vec.get("status", "mfs") == "mfs" and vec["state"] in CP_STATES and vec.get("home", vec["state"]) == vec["state"]
+    result = concrete_values(fields)
+    line = [result.pop("cpLineEmitted"), result.pop("cpLineCents")]
+    result.update(applies=1, reportedCents=vec["reported"])
+    inactive = dict.fromkeys(result, 0)
+    inactive.update(nonNegative=1, balanced=1, coversReported=1)
+    estimated = applies and (vec["reported"] != 0 or vec["hasAllocation"])
+    return dict(withholding=result if applies else inactive, estimated=result if estimated else inactive,
+                line=line if applies else [0, 0])
 
 
 def _bun(payload: dict) -> object:
@@ -212,7 +220,7 @@ def _bun(payload: dict) -> object:
     return json.loads(completed.stdout)
 
 
-def replay_state_community_property() -> None:
+def cases() -> list[dict]:
     scenarios = (
         dict(label="odd_ownership_ok", hasAllocation=True, useOwnership=True, tpSep=25_000, spSep=10_000, comm=100_001, expTot=0, expTp=0, expSp=0, reported=135_001, federalComplete=True),
         dict(label="odd_ownership_fed_off", hasAllocation=True, useOwnership=True, tpSep=25_000, spSep=10_000, comm=100_001, expTot=0, expTp=0, expSp=0, reported=135_001, federalComplete=False),
@@ -227,13 +235,23 @@ def replay_state_community_property() -> None:
         for mode in ROUNDING_MODES
         for sc in scenarios
     ]
-    rows = [dict(vector=v, expected=_expected_row(v)) for v in vectors]
+    zero = dict(scenarios[3], expTot=0, expTp=0, expSp=0, reported=0)
+    for mode in ROUNDING_MODES:
+        for row in (zero, dict(scenarios[-1], reported=0), dict(scenarios[0], status="single"),
+                    dict(scenarios[0], home="OR"), dict(scenarios[0], state="OR")):
+            vectors.append(dict({"state": "CA", "mode": mode}, **row))
+    return vectors
+
+
+def replay_state_community_property() -> None:
+    vectors = cases()
+    rows = [dict(vector=v, expected=expected(v)) for v in vectors]
 
     for mutant in ("drop_odd_cent", "skip_federal_gate", "skip_covers_reported", "skip_balanced", "skip_non_negative"):
-        if not any(_expected_row(v, mutant) != row["expected"] for v, row in zip(vectors, rows, strict=True)):
+        if not any(expected(v, mutant) != row["expected"] for v, row in zip(vectors, rows, strict=True)):
             raise CheckError(3, f"State community-property replay does not distinguish {mutant} mutant")
 
     checked = _bun(dict(rows=rows))
-    if checked != len(rows):
+    if checked != [row["expected"] for row in rows]:
         raise CheckError(3, f"State community-property incomplete replay: {checked} != {len(rows)}")
     print(f"  State community-property replay: {len(rows)} cases across {len(CP_STATES)} states")
