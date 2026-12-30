@@ -1,4 +1,4 @@
-import { includedSsa1099s, miscOwner, taxParamsFor } from "../core/index.js";
+import { calculateHsaDeduction, includedSsa1099s, miscOwner, taxParamsFor } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
 import { computeScheduleCBusinessAmounts, type StateResidency, type TaxReturnInput, W2_STATE_POSTAL_CODES } from "../core/schemas.js";
@@ -6,13 +6,27 @@ import { form1099MiscSeCents, scheduleCProfitForOwner } from "../core/self-emplo
 import type { OstcRule } from "./ostc-rules.js";
 import type { FilingStateCode, StateFederalContext } from "./types.js";
 
+function hasTaxableSavingsAccountDistribution(input: TaxReturnInput): boolean {
+  const unworksheeted = input.form1099SAs.some(
+    (form) =>
+      form.box1GrossDistributionCents > 0 &&
+      (form.accountType === "archerMsa" || form.accountType === "maMsa" || form.distributionCode === "6"),
+  );
+  if (unworksheeted) return true;
+  const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
+  const hsa = calculateHsaDeduction(input, params, makeLineMath(input.roundingMode));
+  return [hsa?.primary, hsa?.spouse].some(
+    (account) => account !== undefined && (account.taxableDistributionCents > 0 || account.earningsOnExcessCents > 0),
+  );
+}
+
 export function hasInvestmentOrPassiveIncome(input: TaxReturnInput): boolean {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   return (
     input.form1099Ints.some((form) => form.box1InterestCents > 0) ||
     input.form1099Divs.some((form) => form.box1aOrdinaryDividendsCents > 0) ||
     input.form1099Rs.some((form) => form.box1GrossDistributionCents > 0) ||
-    input.form1099SAs.some((form) => form.box1GrossDistributionCents > 0) ||
+    hasTaxableSavingsAccountDistribution(input) ||
     includedSsa1099s(input.ssa1099s, includesSpouse).some((form) => form.box5NetBenefitsCents > 0) ||
     input.form1099Miscs.some(
       (form) =>
