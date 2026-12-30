@@ -59,10 +59,59 @@ export const MT_FORM2_FIELDS = {
   p2ResidentTax: "Page 2 Line 13",
 } as const;
 
+export const MT_FORM2_2026_FIELD_OVERRIDES = {
+  startingBase: "Page 1 Line 4",
+  additions: "Page 1 Line 5",
+  subtractions: "Page 1 Line 6",
+  seniorExemption: "Page 1 Line 7",
+  taxableIncome: "Page 1 Line 8",
+  taxBeforeCredits: "Page 1 Line 9",
+  nonrefCredits: "Page 1 Line 10",
+  taxAfterCredits: "Page 1 Line 11",
+  withholdingW2: "Page 1 Line 12a",
+  ptetCredit: "Page 1 Line 12c",
+  totalWithholding: "Page 1 Line 12",
+  estimatedPayments: "Page 1 Line 13",
+  federalEic: "Page 1 Line 16 EIC",
+  earnedIncomeCredit: "Page 1 Line 16",
+  totalPayments: "Page 1 Line 22",
+  taxDue: "Page 1 Line 23",
+  overpaid: "Page 1 Line 24",
+  appliedToNextYear: "Page 1 Line 25",
+  educationDeposit: "Page 1 Line 26",
+  refund: "Page 1 Line 27",
+  p2OrdinaryIncome: "Page 2 Line 6",
+  p2Threshold: "Page 2 Line 7",
+  p2ThresholdRoom: "Page 2 Line 8",
+  p2LtcgLowerBase: "Page 2 Line 9",
+  p2LtcgLowerTax: "Page 2 Line 10",
+  p2LtcgUpperBase: "Page 2 Line 11",
+  p2LtcgUpperTax: "Page 2 Line 12",
+  p2LtcgTax: "Page 2 Line 13",
+  p2OrdinaryTax: "Page 2 Line 14",
+  p2ResidentTax: "Page 2 Line 15",
+} as const;
+
+export const MT_FORM2_2026_EXTRA_FIELDS = {
+  additionalDeductions: "Page 1 Line 3",
+  p2EntrepreneurMagnetGains: "Page 2 Line 4",
+  p2NetLtcgAfterMagnet: "Page 2 Line 5",
+} as const;
+
+export const MT_FORM2_2026_FIELDS = { ...MT_FORM2_FIELDS, ...MT_FORM2_2026_FIELD_OVERRIDES, ...MT_FORM2_2026_EXTRA_FIELDS } as const;
+
+export function mtForm2FieldsForYear(taxYear?: number): Record<keyof typeof MT_FORM2_FIELDS, string> {
+  return (taxYear ?? 2025) >= 2026 ? MT_FORM2_2026_FIELDS : MT_FORM2_FIELDS;
+}
+
 export function mapMtForm2Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
-  const F = MT_FORM2_FIELDS;
+  const is2026Plus = (input.taxYear ?? 2025) >= 2026;
+  const F = is2026Plus ? MT_FORM2_2026_FIELDS : MT_FORM2_FIELDS;
   const fedAgi = r.federal.agiCents;
   const startingBase = lineOf(s, "1");
+  const totalFedDeductions = Math.max(0, sumSafeCents([fedAgi, -startingBase]));
+  const stdOrItemized = is2026Plus ? Math.min(totalFedDeductions, Math.max(0, r.federal.deductionCents)) : totalFedDeductions;
+  const additionalDeductions = is2026Plus ? Math.max(0, sumSafeCents([totalFedDeductions, -stdOrItemized])) : 0;
   const stateAdditions = stateAdditionsCentsOf(s);
   const ptetApplied = ptetCreditAppliedCentsOf(s);
   const ptetTotal = ptetCreditTotalCentsOf(s);
@@ -84,7 +133,17 @@ export function mapMtForm2Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const netLtcg = Math.max(0, Math.min(netLongTerm, combinedCapitalGainLoss));
   const p2Lesser = Math.min(taxable, netLtcg);
   const p2Ordinary = Math.max(0, sumSafeCents([taxable, -p2Lesser]));
-  const jointOrQssThreshold = input.filingStatus === "mfj" ? 4_220_000 : input.filingStatus === "hoh" ? 3_170_000 : 2_110_000;
+  const jointOrQssThreshold = is2026Plus
+    ? input.filingStatus === "mfj"
+      ? 9_500_000
+      : input.filingStatus === "hoh"
+        ? 7_125_000
+        : 4_750_000
+    : input.filingStatus === "mfj"
+      ? 4_220_000
+      : input.filingStatus === "hoh"
+        ? 3_170_000
+        : 2_110_000;
   const room6 = Math.max(0, sumSafeCents([jointOrQssThreshold, -p2Ordinary]));
   const lowerBase7 = Math.min(p2Lesser, room6);
   const lowerTax8 = Math.round((lowerBase7 * 30_000) / 1_000_000);
@@ -102,7 +161,8 @@ export function mapMtForm2Fields(input: TaxReturnInputDraft, s: StateReturnResul
   }
   const text: Record<string, string> = pairs([
     [F.federalAgi, fedAgi],
-    [F.deductionPlusQbi, Math.max(0, sumSafeCents([fedAgi, -startingBase]))],
+    [F.deductionPlusQbi, stdOrItemized],
+    ...(is2026Plus ? ([[MT_FORM2_2026_EXTRA_FIELDS.additionalDeductions, additionalDeductions]] as const) : []),
     [F.startingBase, startingBase],
     [F.additions, additions4],
     [F.subtractions, subtractions5],
@@ -126,6 +186,12 @@ export function mapMtForm2Fields(input: TaxReturnInputDraft, s: StateReturnResul
     [F.p2TaxableIncome, taxable],
     [F.p2NetLtcg, netLtcg],
     [F.p2LesserLtcg, p2Lesser],
+    ...(is2026Plus
+      ? ([
+          [MT_FORM2_2026_EXTRA_FIELDS.p2EntrepreneurMagnetGains, 0],
+          [MT_FORM2_2026_EXTRA_FIELDS.p2NetLtcgAfterMagnet, p2Lesser],
+        ] as const)
+      : []),
     [F.p2OrdinaryIncome, p2Ordinary],
     [F.p2Threshold, jointOrQssThreshold],
     [F.p2ThresholdRoom, room6],

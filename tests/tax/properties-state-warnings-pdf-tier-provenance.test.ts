@@ -112,14 +112,17 @@ describe("State PDF tier follows the tax year", () => {
 });
 
 describe("State PDF export plan follows the return tax year", () => {
-  it.each(["AZ", "WI", "MN", "KS", "IN", "NJ", "VA"] as const)("plans %s as official in 2025 and worksheet in 2026", (state) => {
-    for (const taxYear of [2025, 2026] as const) {
-      const input: TaxReturnInputDraft = { taxYear, filingStatus: "single", state, roundingMode: "wholeDollar" };
-      expect(planStatePdfExports(input, calculateReturn(input))).toMatchObject([
-        { code: state, tier: taxYear === 2025 ? "official" : "worksheet" },
-      ]);
-    }
-  });
+  it.each(["AZ", "WI", "MN", "KS", "IN", "MT", "AR", "NJ", "VA"] as const)(
+    "plans %s as official in 2025 and worksheet in 2026",
+    (state) => {
+      for (const taxYear of [2025, 2026] as const) {
+        const input: TaxReturnInputDraft = { taxYear, filingStatus: "single", state, roundingMode: "wholeDollar" };
+        expect(planStatePdfExports(input, calculateReturn(input))).toMatchObject([
+          { code: state, tier: taxYear === 2025 ? "official" : "worksheet" },
+        ]);
+      }
+    },
+  );
 
   it("plans state returns using the supported tax year and state mapping", () => {
     runProperty({
