@@ -1,11 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parse } from "yaml";
-import { z } from "zod";
 import { balancedTestShard, estimateTestWeight } from "../../scripts/verify/pr-check-lanes.js";
 import { planPrCheck } from "../../scripts/verify/pr-check-plan.js";
+import { allLanesPlan } from "../../scripts/verify/pr-plan.js";
 import { defaultStatesTxfChecks, selectStatesTxfChecks } from "../../scripts/verify/run-formal-states-txf.js";
 import { testTimeLines } from "../../scripts/verify/run-tests-cached.js";
 import { runBunFastLane } from "../../scripts/verify/run-tests-fast.js";
@@ -19,10 +18,7 @@ const SECONDS = new Map<string, number>(Object.entries(measured.seconds));
 const FILES = allTestFiles();
 
 function testLaneCount(): number {
-  const workflow = z
-    .object({ jobs: z.object({ "pr-check": z.object({ strategy: z.object({ matrix: z.object({ lane: z.array(z.string()) }) }) }) }) })
-    .parse(parse(readFileSync(".github/workflows/ci.yml", "utf8")));
-  return workflow.jobs["pr-check"].strategy.matrix.lane.filter((lane) => lane.startsWith("tests:")).length;
+  return allLanesPlan().lanes.filter((lane) => lane.startsWith("tests:")).length;
 }
 
 describe("measured test weights", () => {
