@@ -66,7 +66,12 @@ export const CERTIFIED_SIDECAR_RUNNERS: readonly CertifiedSidecarSpec[] = [
   },
 ] as const;
 export const CERTIFIED_SIDECAR_IDS: ReadonlySet<string> = new Set(CERTIFIED_SIDECAR_RUNNERS.map((spec) => spec.id));
-const ORACLE_TASKS = ["minimal_drop_and_bun_check", ...CERTIFIED_SIDECAR_RUNNERS.map((spec) => spec.z3Task)].join(",");
+const ALL_SIDECAR_IDS = CERTIFIED_SIDECAR_RUNNERS.map((spec) => spec.id);
+
+export function oracleTaskNames(sidecarIds: readonly string[] = ALL_SIDECAR_IDS): string[] {
+  const wanted = CERTIFIED_SIDECAR_RUNNERS.filter((spec) => sidecarIds.includes(spec.id));
+  return ["minimal_drop_and_bun_check", ...wanted.map((spec) => spec.z3Task)];
+}
 const PRISTINE_CERTIFICATION_TIMEOUT_MS = 600_000;
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -205,7 +210,7 @@ export function loadReplayCapture(
     return null;
   }
   let gapCases: unknown[] = [];
-  if (gapPath !== undefined) {
+  if (gapPath !== undefined && (sidecarPaths === undefined || Object.hasOwn(sidecarPaths, "gap-sweep"))) {
     const rawGapCases = loadJsonArray(gapPath);
     if (rawGapCases === null) return null;
     gapCases = rawGapCases;
@@ -224,14 +229,17 @@ export function loadReplayCapture(
   return { payload: rawReplay.payload, certified: rawReplay.certified, gapCases };
 }
 
-export function resolveOracleCapturePaths(oracleDir: string): {
+export function resolveOracleCapturePaths(
+  oracleDir: string,
+  sidecarIds: readonly string[] = ALL_SIDECAR_IDS,
+): {
   replayPath: string;
   gapPath: string;
   sidecarPaths: Record<string, string>;
 } {
   const resolvedDir = path.resolve(oracleDir);
   const sidecarPaths = Object.fromEntries(
-    CERTIFIED_SIDECAR_RUNNERS.map((spec) => [spec.id, path.join(resolvedDir, spec.captureFile)]),
+    CERTIFIED_SIDECAR_RUNNERS.filter((spec) => sidecarIds.includes(spec.id)).map((spec) => [spec.id, path.join(resolvedDir, spec.captureFile)]),
   );
   return {
     replayPath: path.join(resolvedDir, "replay-oracle.json"),
@@ -240,8 +248,13 @@ export function resolveOracleCapturePaths(oracleDir: string): {
   };
 }
 
-export async function certify(python: string, dir: string, scratch: string): Promise<CertifiedReplay> {
-  const { replayPath, gapPath, sidecarPaths } = resolveOracleCapturePaths(scratch);
+export async function certify(
+  python: string,
+  dir: string,
+  scratch: string,
+  sidecarIds: readonly string[] = ALL_SIDECAR_IDS,
+): Promise<CertifiedReplay> {
+  const { replayPath, gapPath, sidecarPaths } = resolveOracleCapturePaths(scratch, sidecarIds);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PYTHONDONTWRITEBYTECODE: "1",
@@ -251,7 +264,7 @@ export async function certify(python: string, dir: string, scratch: string): Pro
     const capturePath = sidecarPaths[spec.id];
     if (capturePath !== undefined) env[spec.captureEnvVar] = capturePath;
   }
-  const result = await run(python, [path.join(dir, "formal/z3/check-tax.py"), "--only", ORACLE_TASKS], dir, "", env, PRISTINE_CERTIFICATION_TIMEOUT_MS);
+  const result = await run(python, [path.join(dir, "formal/z3/check-tax.py"), "--only", oracleTaskNames(sidecarIds).join(",")], dir, "", env, PRISTINE_CERTIFICATION_TIMEOUT_MS);
   const allSidecarsPresent = Object.values(sidecarPaths).every((filePath) => existsSync(filePath));
   if (result.code !== 0 || !result.stdout.includes("RESULT ok") || !existsSync(replayPath) || !allSidecarsPresent) {
     throw new Error(`pristine Z3 replay did not certify (exit ${result.code}):\n${result.stdout.slice(-2000)}${result.stderr.slice(-2000)}`);

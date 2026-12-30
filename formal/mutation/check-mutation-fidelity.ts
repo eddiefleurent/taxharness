@@ -21,6 +21,7 @@ import {
   resolveTargetCategories,
   type ScannerCategory,
 } from "./mutants.ts";
+import { sidecarIdsForTargets } from "./oracle-scope.ts";
 import {
   CERTIFIED_SIDECAR_RUNNERS,
   type CertifiedReplay,
@@ -148,20 +149,21 @@ async function resolveCertifiedOracles(
   pythonPath: string,
   firstDir: string,
   scratch: string,
+  sidecarIds: readonly string[],
   oracleDir?: string,
 ): Promise<{ replay: CertifiedReplay; replayPath: string; gapPath: string; sidecarPaths: Record<string, string>; fromCaptureDir?: string }> {
   if (oracleDir !== undefined && oracleDir.length > 0) {
     const resolvedDir = path.resolve(oracleDir);
-    const { replayPath, gapPath, sidecarPaths } = resolveOracleCapturePaths(resolvedDir);
+    const { replayPath, gapPath, sidecarPaths } = resolveOracleCapturePaths(resolvedDir, sidecarIds);
     const loaded = loadReplayCapture(replayPath, gapPath, sidecarPaths);
     if (loaded !== null) {
       return { replay: loaded, replayPath, gapPath, sidecarPaths, fromCaptureDir: resolvedDir };
     }
   }
-  const replay = await certify(pythonPath, firstDir, scratch);
+  const replay = await certify(pythonPath, firstDir, scratch, sidecarIds);
   return {
     replay,
-    ...resolveOracleCapturePaths(scratch),
+    ...resolveOracleCapturePaths(scratch, sidecarIds),
   };
 }
 
@@ -314,7 +316,7 @@ async function main(): Promise<number> {
     prepareCopy(controlDir);
     const firstDir = required(dirs[0], "first worker dir");
     const [{ replay, replayPath, gapPath, sidecarPaths, fromCaptureDir }, anchors] = await Promise.all([
-      resolveCertifiedOracles(pythonPath, firstDir, scratch, oracleDir),
+      resolveCertifiedOracles(pythonPath, firstDir, scratch, sidecarIdsForTargets(ROOT, targets), oracleDir),
       anchorVerdicts(pythonPath, live),
     ]);
     const liveRels = new Set(live.map((m) => m.rel));
@@ -325,7 +327,7 @@ async function main(): Promise<number> {
       live,
     );
     const sidecarSummary = CERTIFIED_SIDECAR_RUNNERS.map(
-      (spec) => `${replay.sidecarCases?.[spec.id]?.length ?? (spec.id === "gap-sweep" ? replay.gapCases.length : 0)} ${spec.id}`,
+      (spec) => `${replay.sidecarCases?.[spec.id]?.length ?? 0} ${spec.id}`,
     ).join(", ");
     const oracleSource = fromCaptureDir !== undefined ? ` loaded from ${fromCaptureDir}` : "";
     console.log(`oracle: ${rows} Z3-certified rows from ${REPLAY_RUNNER} and sidecar rows (${sidecarSummary})${oracleSource}; pristine engine agrees`);
