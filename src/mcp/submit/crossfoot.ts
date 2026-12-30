@@ -7,7 +7,7 @@ import { collectNativePageWarnings } from "../../pipeline/native-pdf/native-page
 import { nativeRecordIdentity } from "../../pipeline/native-pdf/native-pdf-records.js";
 import { attachRecordLifecycles, type RecordLifecycles } from "../../pipeline/statement-lifecycle.js";
 import { Box12EntrySchema, type CapitalLot } from "../../tax/core/schemas.js";
-import { printedWashSaleCents } from "./capital.js";
+import { printedWashSaleCents } from "../core/wash-sale-helpers.js";
 import { statementEvidenceOrder } from "./pages.js";
 import { type DocState, type Finding, tagLocalLotId } from "./records.js";
 

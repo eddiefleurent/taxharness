@@ -1,12 +1,7 @@
 import { z } from "zod";
+import { sumSafeCents } from "../../tax/core/money.js";
 import { calculateReturn } from "../../tax/engine.js";
-import {
-  compareAgainstFiled1040,
-  FILED_1040_LINE_SPECS,
-  type Filed1040LineKey,
-  type Filed1040Lines,
-  parseFiled1040LinesFromText,
-} from "../../tax/index.js";
+import { compareAgainstFiled1040, FILED_1040_LINE_SPECS, type Filed1040Lines, parseFiled1040LinesFromText } from "../../tax/index.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import { labelsFrom, parseTaxInput } from "./parse-input.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
@@ -15,11 +10,15 @@ import { type ComplexityLimits, sanitizeIssues } from "./sanitize.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
 export const MAX_FILED_TEXT_CHARS = 128_000;
+const ROUNDING_TOLERANCE_CENTS = 100;
 
-const LINE_KEY_BY_ALIAS = new Map<string, Filed1040LineKey>(
-  FILED_1040_LINE_SPECS.flatMap((spec) => [
+const qualified = { key: "line3aQualifiedDividendsCents", line: "3a", label: "Qualified dividends" } as const;
+type McpLines = Filed1040Lines & { line3aQualifiedDividendsCents?: number };
+const specs = [...FILED_1040_LINE_SPECS, { ...qualified, aliases: [] }];
+const LINE_KEY_BY_ALIAS = new Map<string, keyof McpLines>(
+  specs.flatMap((spec) => [
     [spec.key, spec.key],
-    ...[spec.line, ...(spec.aliases ?? [])].flatMap((alias): [string, Filed1040LineKey][] => [
+    ...[spec.line, ...(spec.aliases ?? [])].flatMap((alias): [string, keyof McpLines][] => [
       [alias, spec.key],
       [alias.toLowerCase(), spec.key],
       [`line${alias}`, spec.key],
@@ -28,7 +27,7 @@ const LINE_KEY_BY_ALIAS = new Map<string, Filed1040LineKey>(
   ]),
 );
 
-const ACCEPTED_LINES = FILED_1040_LINE_SPECS.map((spec) => ({
+const ACCEPTED_LINES = specs.map((spec) => ({
   line: spec.line,
   ...(spec.aliases ? { aliases: spec.aliases } : {}),
   key: spec.key,
@@ -81,10 +80,10 @@ function keyLabel(key: string): string {
 
 function parseFiledLinesMap(
   raw: unknown,
-): { ok: true; lines: Filed1040Lines } | { ok: false; error: string; acceptedKeys?: typeof ACCEPTED_LINES } {
+): { ok: true; lines: McpLines } | { ok: false; error: string; acceptedKeys?: typeof ACCEPTED_LINES } {
   if (!isRecord(raw))
     return { ok: false, error: "filedLines must be an object mapping Form 1040 line numbers or Filed1040Lines keys to integer cents." };
-  const lines: Filed1040Lines = {};
+  const lines: McpLines = {};
   for (const [key, value] of Object.entries(raw)) {
     if (typeof value !== "number" || !Number.isSafeInteger(value)) {
       return { ok: false, error: `filedLines value for "${keyLabel(key)}" must be a safe integer (cents).` };
@@ -114,7 +113,7 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
   if (!env.success || (env.data.filedText === undefined && env.data.filedLines === undefined)) {
     return toolResult({ error: "Provide either filedText or filedLines." }, true);
   }
-  let filed: Filed1040Lines = {};
+  let filed: McpLines = {};
   const hints: string[] = [];
   let textLineCount = 0;
   if (env.data.filedText !== undefined) {
@@ -145,6 +144,24 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
     return toolResult({ error: "Calculation could not complete; resolve tax invariants first." }, true);
   }
   const report = compareAgainstFiled1040(calculated, filed);
+  const filedCents = filed[qualified.key];
+  const rows: Array<Omit<(typeof report.rows)[number], "key"> & { key: keyof McpLines }> = [...report.rows];
+  if (filedCents !== undefined) {
+    const taxHarnessCents = calculated.federal.qualifiedDividendsCents;
+    const diffCents = sumSafeCents([taxHarnessCents, -filedCents]);
+    const magnitude = Math.abs(diffCents);
+    const status = magnitude === 0 ? "match" : magnitude <= ROUNDING_TOLERANCE_CENTS ? "rounding" : "mismatch";
+    const summary = report.summary;
+    if (status === "match") summary.matchedCount++;
+    else if (status === "rounding") summary.roundingCount++;
+    else summary.mismatchCount++;
+    summary.maxAbsDiffCents = Math.max(summary.maxAbsDiffCents, magnitude);
+    rows.splice(
+      rows.findIndex((row) => row.line === "3b"),
+      0,
+      { ...qualified, taxHarnessCents, filedCents, diffCents, status },
+    );
+  }
   const comparedCount = report.summary.matchedCount + report.summary.roundingCount + report.summary.mismatchCount;
   if (comparedCount === 0 && hints.length === 0) {
     hints.push(
@@ -158,7 +175,7 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
     filingStatus: report.filingStatus,
     matched: comparedCount > 0 && report.summary.mismatchCount === 0 && !report.taxYearMismatch,
     summary: report.summary,
-    rows: report.rows,
+    rows,
     ...(hints.length > 0 ? { hints } : {}),
   });
 }
