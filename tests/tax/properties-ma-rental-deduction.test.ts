@@ -411,8 +411,8 @@ describe("Property: Massachusetts Rental Deduction (M.G.L. c. 62, § 3(B)(a)(9))
       const withRentInput = TaxReturnInputSchema.parse({ ...base, maRentPaidCents: d(12_000) });
       const withRentFull = calculateReturn(withRentInput);
       const withRent = withRentFull.stateReturns?.find((s) => s.code === "MA");
-      expect(withoutRent).toBeDefined();
-      expect(withRent).toBeDefined();
+      expect(withoutRent?.formName).toBe("Form 1-NR/PY");
+      expect(withRent?.formName).toBe("Form 1-NR/PY");
       if (!withoutRent || !withRent) return;
 
       const surtax = withRent.lines.find((row) => row.line === "32b")?.amountCents ?? 0;
