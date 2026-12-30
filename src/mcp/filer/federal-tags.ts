@@ -75,6 +75,8 @@ export const FEDERAL_IDENTITY_TAGS: Readonly<Record<string, FieldTags>> = {
     "Page1[0].f1_17[0]": "spFirst",
     "Page1[0].f1_18[0]": "spLast",
     "Page1[0].f1_19[0]": "spSsn",
+    "Page1[0].Checkbox_ReadOrder[0].f1_28[0]": "mfsSpouseName",
+    "Page1[0].f1_28[0]": "mfsSpouseName",
     "Page1[0].Address_ReadOrder[0].f1_20[0]": "street",
     "Page1[0].Address_ReadOrder[0].f1_21[0]": "apt",
     "Page1[0].Address_ReadOrder[0].f1_22[0]": "city",

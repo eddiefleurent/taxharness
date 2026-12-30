@@ -2,7 +2,8 @@ import { roundToWholeDollarsCents, sumSafeCents } from "./core/money.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 import { FILED_1040_LINE_SPECS } from "./cross-check-1040.js";
 import { scheduleThreeCreditsCents, scheduleTwoPartTwoTaxCents } from "./family-filing-readiness.js";
-import { partitionForm8949, sumColumns } from "./form-8949-allocation.js";
+import { allocateForm8949Lots, form8949Lots, sumColumns } from "./form-8949-allocation.js";
+import { homeSaleForm8949Lots } from "./provenance/home-sale-form-8949.js";
 import type { TaxCalculationResult } from "./results.js";
 
 export const PACKET_FORMS = [
@@ -95,10 +96,12 @@ export function comparablePacketLines(input: TaxReturnInput, result: TaxCalculat
   add("Schedule E", "41", f.scheduleEOrdinaryIncomeCents);
   add("Schedule SE", "12", f.seTaxCents);
   add("Schedule SE", "13", f.deductibleHalfSeTaxCents);
-  const pages = partitionForm8949(input, f.roundingMode);
-  const all = [...pages.short, ...pages.long];
-  for (const box of new Set(all.map((p) => p.box))) {
-    const totals = sumColumns(all.filter((p) => p.box === box).map((p) => p.totals));
+  const allocated = allocateForm8949Lots(
+    [...form8949Lots(input, f.roundingMode), ...homeSaleForm8949Lots(f.scheduleD, f.individualBreaks?.homeSale)],
+    f.roundingMode,
+  );
+  for (const box of new Set(allocated.map((entry) => entry.box))) {
+    const totals = sumColumns(allocated.filter((entry) => entry.box === box).map((entry) => entry.amount));
     add("Form 8949", `${box}.d`, totals.proceedsCents);
     add("Form 8949", `${box}.e`, totals.basisCents);
     add("Form 8949", `${box}.g`, totals.adjustmentCents);

@@ -6,6 +6,7 @@ import * as fc from "fast-check";
 import { PDFCheckBox, PDFDocument, PDFDropdown, PDFRadioGroup, PDFTextField } from "pdf-lib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { afterEach, describe, expect } from "vitest";
+import { form8949RowFields } from "../../src/export/federal/f8949-fields.js";
 import { dispatchLocalFilingPacket } from "../../src/mcp/packet/filing-packet.js";
 import { pdfTextPages } from "../../src/parsers/pdf-text-pages.js";
 import { testWithOfficialForms as test } from "../helpers/official-forms.js";
@@ -175,6 +176,26 @@ describe("filing packet Form 8949 reuse", () => {
       );
     });
   }
+
+  test("writes standalone Form 8949 when a taxable home sale is the only capital transaction", async () => {
+    const outputDir = mkdtempSync(join(tmpdir(), "taxharness-8949-home-sale-"));
+    tempDirs.push(outputDir);
+    const input = {
+      ...BASE_INPUT,
+      homeSale: { salePriceCents: 68_000_000, adjustedBasisCents: 36_000_000, ownershipMonths: 36, useMonths: 36 },
+    };
+    const res = await dispatchLocalFilingPacket({ input, outputDir });
+    const payload = JSON.parse(String(res.content[0]?.text ?? "{}")) as { error?: string };
+    if (res.isError) throw new Error(payload.error ?? "Packet export failed");
+    const standalone = await PDFDocument.load(new Uint8Array(readFileSync(join(outputDir, "03-form-8949-freetaxusa.pdf"))), {
+      ignoreEncryption: true,
+    });
+    const row = form8949RowFields(2, 0);
+    const form = standalone.getForm();
+    expect(form.getTextField(`f8949.${row.description}`).getText()).toBe("Sale of main home (Sec. 121)");
+    expect(form.getTextField(`f8949.${row.dateSold}`).getText() ?? "").toBe("");
+    expect(form.getTextField(`f8949.${row.dateSold}`).getText() ?? "").not.toBe("12/31/2025");
+  });
 
   test("does not stamp standalone Form 8949 when federal packet has a manual step", async () => {
     const input = {

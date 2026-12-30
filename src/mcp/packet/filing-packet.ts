@@ -11,14 +11,15 @@ import {
   generateForm8949Pdf,
   generateValidatedFilingPacket,
   hasOfficialAcroFormTemplates,
+  MFS_SPOUSE_HAND_FILL_FIELD,
   type OfficialIrsTemplates,
   renderFullFilingPacketPdf,
   type StatePdfExportSummary,
+  shouldAttachForm8949,
 } from "../../export/index.js";
 import { extractPdfPages } from "../../export/pdf/pdf-merge.js";
 import { isRecord } from "../../tax/core/guards.js";
 import { calculateReturn } from "../../tax/engine.js";
-import { isCommunityPropertyMfsReturn } from "../../tax/scope-fences.js";
 import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { validateOutputDir } from "../../workspace/fs-safe.js";
 import { findLocalFormsDir, loadLocalTemplate } from "../../workspace/local-templates.js";
@@ -130,7 +131,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
         true,
       );
     }
-    if (!isJointSpouseReturn(parsed.data) && filer.spouse && !isCommunityPropertyMfsReturn(parsed.data)) {
+    if (filer.spouse && !isJointSpouseReturn(parsed.data) && parsed.data.filingStatus !== "mfs") {
       return toolResult({ error: "Invalid filer: spouse fields cannot be provided for a non-joint return." }, true);
     }
   }
@@ -230,9 +231,9 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
 
     const files: Array<{ kind: string; path: string; bytes: number; isOfficialForm: boolean }> = [];
     const packetWarnings: string[] = [];
-    const hasCapitalLots = (input.capitalLots?.length ?? 0) > 0;
+    const hasForm8949 = shouldAttachForm8949(input, result);
     const form8949PageIndices =
-      hasOfficialTemplates && hasCapitalLots && federalPacket.readiness.manualSteps.length === 0
+      hasOfficialTemplates && hasForm8949 && federalPacket.readiness.manualSteps.length === 0
         ? federalPacket.form8949PageIndices
         : undefined;
     let reusableForm8949Bytes: Uint8Array | undefined;
@@ -259,12 +260,12 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       packetWarnings.push(
         `Official IRS AcroForm templates are not available for tax year ${input.taxYear}; exported ${federalFilename} as a transfer sheet only (do not mail to the IRS).`,
       );
-      if ((input.capitalLots?.length ?? 0) > 0) {
+      if (hasForm8949) {
         packetWarnings.push(
           `Standalone official Form 8949 PDF skipped for tax year ${input.taxYear} because official IRS AcroForm templates are unavailable.`,
         );
       }
-    } else if (hasCapitalLots) {
+    } else if (hasForm8949) {
       const template8949 = officialTemplates.f8949;
       let form8949Bytes: Uint8Array;
       if (reusableForm8949Bytes) {
@@ -335,8 +336,11 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     const voucherFiles = files
       .filter((file) => file.kind === "form_1040v_voucher" || file.kind === "form_4868_extension" || file.kind === "form_1040es_quarterly")
       .map((file) => basename(file.path));
+    const missingMfsSpouse = input.filingStatus === "mfs" && !filer?.spouse;
     const coverBytes = await buildCoverChecklistPdf(input.taxYear, plan, coverStates, {
       filerProvided: identityPrefilled,
+      missingMfsSpouse,
+      stateHandFillPiiFields: unfilledStatePii,
       attachedForms,
       voucherFiles,
     });
@@ -348,7 +352,10 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     const handFillPiiFields = identityPrefilled
       ? [
           ...plan.paperPacket.handFillPiiFields.filter(
-            (field) => /signature/i.test(field) || (!filer?.bank && /bank routing/i.test(field)),
+            (field) =>
+              /signature/i.test(field) ||
+              (!filer?.bank && /bank routing/i.test(field)) ||
+              (missingMfsSpouse && field === MFS_SPOUSE_HAND_FILL_FIELD),
           ),
           ...unfilledStatePii,
         ]

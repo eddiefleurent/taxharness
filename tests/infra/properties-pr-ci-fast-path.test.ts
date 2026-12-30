@@ -163,7 +163,7 @@ function needsList(job: WorkflowJob): string[] {
   return Array.isArray(job.needs) ? job.needs : [job.needs];
 }
 
-describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", () => {
+describe("CI workflow: GitHub-hosted ubuntu-24.04-arm posture and PR fast path", () => {
   it("triggers on pull_request plus the full-suite events for main", () => {
     const triggers = workflow.on;
     expect(Object.keys(triggers).sort()).toEqual(["merge_group", "pull_request", "schedule", "workflow_dispatch"]);
@@ -178,7 +178,7 @@ describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", ()
       expect(Object.keys(wf.on), `${label} must not trigger on pull_request_target`).not.toContain("pull_request_target");
       expect(wf.permissions, `${label} must declare read-only contents permission`).toEqual({ contents: "read" });
       for (const [jobId, job] of Object.entries(wf.jobs)) {
-        expect(job["runs-on"], `${label}/${jobId} must run on ubuntu-latest`).toBe("ubuntu-latest");
+        expect(job["runs-on"], `${label}/${jobId} must run on ubuntu-24.04-arm`).toBe("ubuntu-24.04-arm");
       }
     }
   });
@@ -202,13 +202,13 @@ describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", ()
     }
   });
 
-  it("runs pull_request jobs (pr-plan, pr-check, pr-mutation-oracles, pr-mutation) on ubuntu-latest", () => {
+  it("runs pull_request jobs (pr-plan, pr-check, pr-mutation-oracles, pr-mutation) on ubuntu-24.04-arm", () => {
     const prOnlyJobs = Object.entries(workflow.jobs)
       .filter(([, job]) => job.if?.startsWith("github.event_name == 'pull_request'") ?? false)
       .map(([jobId]) => jobId);
     expect(prOnlyJobs).toEqual([...PR_ONLY_JOBS]);
     for (const jobId of PR_ONLY_JOBS) {
-      expect(workflow.jobs[jobId]?.["runs-on"]).toBe("ubuntu-latest");
+      expect(workflow.jobs[jobId]?.["runs-on"]).toBe("ubuntu-24.04-arm");
     }
     for (const jobId of PUSH_ONLY_JOBS) {
       const expected = UNGATED_IF[jobId] ?? GATED_IF;
@@ -258,7 +258,7 @@ describe("CI workflow: GitHub-hosted ubuntu-latest posture and PR fast path", ()
     expect(verify, "verify job missing").not.toBeUndefined();
     if (verify === undefined) return;
     expect(verify.if).toBe("always() && needs.last-passed.outputs.skip != 'true'");
-    expect(verify["runs-on"]).toBe("ubuntu-latest");
+    expect(verify["runs-on"]).toBe("ubuntu-24.04-arm");
     expect(needsList(verify)).toEqual(VERIFIED_JOBS);
     for (const jobId of needsList(verify)) {
       expect(workflow.jobs[jobId], `verify needs unknown job ${jobId}`).not.toBeUndefined();

@@ -15,13 +15,21 @@ import {
   IRS_DIRECT_PAY_URL,
   type IrsMailingAddress,
   irsMailingAddressFor,
+  MFS_SPOUSE_HAND_FILL_FIELD,
+  MFS_STATE_SPOUSE_HAND_FILL_FIELD,
   residenceStateForMailing,
 } from "./filing-plan-data.js";
 import { buildFilingPlanSections, type FilingPlanSection } from "./filing-plan-sections.js";
 import { describeTxfCoverage as computeTxfCoverage } from "./filing-plan-txf.js";
 
 export { scheduleDForm8949Lots, scheduleDForm8949Pages } from "../federal/capital-form-amounts.js";
-export type { FilingOptionId, FilingOptionPlan, IrsMailingAddress } from "./filing-plan-data.js";
+export {
+  type FilingOptionId,
+  type FilingOptionPlan,
+  type IrsMailingAddress,
+  MFS_SPOUSE_HAND_FILL_FIELD,
+  MFS_STATE_SPOUSE_HAND_FILL_FIELD,
+} from "./filing-plan-data.js";
 export type { FilingPlanField, FilingPlanSection } from "./filing-plan-sections.js";
 export { describeTxfCoverage, type TxfCategoryId, type TxfCoverage } from "./filing-plan-txf.js";
 
@@ -347,7 +355,10 @@ export function buildFilingPlan(input: TaxReturnInputDraft, result: TaxCalculati
       irsMailingAddress: irsMailingAddressFor(primaryState, owesTax, input.taxYear),
       directPayUrl: IRS_DIRECT_PAY_URL,
       requiredAttachments,
-      handFillPiiFields: HAND_FILL_PII_FIELDS,
+      handFillPiiFields:
+        input.filingStatus === "mfs"
+          ? [...HAND_FILL_PII_FIELDS, MFS_SPOUSE_HAND_FILL_FIELD, ...(primaryState !== "none" ? [MFS_STATE_SPOUSE_HAND_FILL_FIELD] : [])]
+          : HAND_FILL_PII_FIELDS,
     },
     ...(input.taxYear === 2026 ? { exportReadiness2026: exportReadiness2026For(input, result) } : {}),
   };

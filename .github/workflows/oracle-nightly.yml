@@ -37,7 +37,7 @@ jobs:
   policyengine-oracle:
     name: PolicyEngine-US external oracle sweeps
     if: ${{ github.event_name == 'schedule' || inputs.run_policyengine != false }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:
       contents: read
@@ -107,7 +107,7 @@ jobs:
   taxcalcbench-eval:
     name: TaxCalcBench TY2025 evaluation
     if: ${{ github.event_name == 'schedule' || inputs.run_taxcalcbench != false }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     permissions:
       contents: read

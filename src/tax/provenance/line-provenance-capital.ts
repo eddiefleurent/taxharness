@@ -10,6 +10,7 @@ import {
   sumColumns,
 } from "../form-8949-allocation.js";
 import { EQUITY_PLAN_LABEL } from "../section-83i.js";
+import { homeSaleForm8949Lots } from "./home-sale-form-8949.js";
 import { type Ctx, finish, formTrace, includedDivEntries } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
@@ -98,11 +99,16 @@ export function buildForm8949AndScheduleD(ctx: Ctx): LineProvenance[] {
       : []),
   ];
   const passThroughLotSet = new Set<CapitalLot>(passThroughLots);
+  const homeSaleRows = homeSaleForm8949Lots(d, fed.individualBreaks?.homeSale);
+  const homeSaleLotSet = new Set<CapitalLot>(homeSaleRows);
 
-  if (input.capitalLots.length > 0 || passThroughLots.length > 0) {
+  if (input.capitalLots.length > 0 || passThroughLots.length > 0 || homeSaleRows.length > 0) {
     const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
     const includedInput = { ...input, capitalLots: rawLots.filter((lot) => includesSpouse || lot.owner !== "spouse") };
-    const allocated = allocateForm8949Lots([...form8949Lots(includedInput, fed.roundingMode), ...passThroughLots], fed.roundingMode);
+    const allocated = allocateForm8949Lots(
+      [...form8949Lots(includedInput, fed.roundingMode), ...passThroughLots, ...homeSaleRows],
+      fed.roundingMode,
+    );
     for (const [part, boxes, stepSink] of [
       ["I", FORM_8949_SHORT_BOXES, part1Steps],
       ["II", FORM_8949_LONG_BOXES, part2Steps],
@@ -126,6 +132,15 @@ export function buildForm8949AndScheduleD(ctx: Ctx): LineProvenance[] {
                 source,
                 entry.amount.gainLossCents,
                 `Part ${part} Box ${box} gain (IRC §731(a) / §1368(b)(2) / §1367(b)(2))`,
+              );
+            }
+            if (homeSaleLotSet.has(entry.lot)) {
+              return t.fact(
+                `lot.${rowIdx + 1}`,
+                "Sale of main home (Sec. 121)",
+                "input.homeSale",
+                entry.amount.gainLossCents,
+                `Part ${part} Box ${box} main home sale gain after IRC §121 exclusion (Form 8949 Code H)`,
               );
             }
             const origIdx = resolveIndex(entry.lot.id, entry.lotIndex);

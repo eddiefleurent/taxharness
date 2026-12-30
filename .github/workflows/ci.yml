@@ -29,7 +29,7 @@ jobs:
   pr-plan:
     name: Plan PR lanes
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     outputs:
       run_formal: ${{ steps.plan.outputs.run_formal }}
@@ -60,7 +60,7 @@ jobs:
     name: PR check (${{ matrix.lane }})
     needs: [pr-plan]
     if: github.event_name == 'pull_request' && !cancelled()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
@@ -289,7 +289,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.agent-browser/browsers
-          key: agent-browser-${{ runner.os }}-${{ steps.pr-lane-plan.outputs.version }}
+          key: agent-browser-${{ runner.os }}-${{ runner.arch }}-${{ steps.pr-lane-plan.outputs.version }}
 
       - name: Ensure Chrome for agent-browser when E2E is planned
         if: matrix.lane == 'checks' && steps.pr-lane-plan.outputs.needed == 'true'
@@ -349,7 +349,7 @@ jobs:
     name: PR check (mutation-oracles)
     needs: [pr-plan]
     if: github.event_name == 'pull_request' && !cancelled() && needs.pr-plan.outputs.run_mutation != 'false'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     env:
       Z3_SOLVER_VERSION: "5.4.1.0"
@@ -412,7 +412,7 @@ jobs:
     name: PR check (${{ matrix.lane }})
     needs: [pr-mutation-oracles]
     if: github.event_name == 'pull_request' && !cancelled() && needs.pr-mutation-oracles.result == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
@@ -491,7 +491,7 @@ jobs:
     name: Build application and bundle budget
     needs: [last-passed]
     if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Check out repository
@@ -549,7 +549,7 @@ jobs:
     name: Static checks
     needs: [last-passed]
     if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Check out repository
@@ -617,7 +617,7 @@ jobs:
     name: Unit tests and AcroForm contracts (shard ${{ matrix.shard }}/4)
     if: github.event_name != 'pull_request'
     needs: [build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
@@ -688,7 +688,7 @@ jobs:
     name: Seed PR test verdict cache
     needs: [unit-and-acroform]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.unit-and-acroform.result != 'skipped' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
       - name: Check out repository
@@ -734,7 +734,7 @@ jobs:
     name: State/TXF formal checks and offline eval
     needs: [last-passed]
     if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     env:
       TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
@@ -766,7 +766,7 @@ jobs:
     name: Export reconciliation, TXF, gate, and readiness checks
     needs: [last-passed]
     if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     env:
       TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
@@ -809,7 +809,7 @@ jobs:
     name: Headless browser E2E
     if: github.event_name != 'pull_request'
     needs: [build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
       - name: Check out repository
@@ -858,7 +858,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.agent-browser/browsers
-          key: agent-browser-${{ runner.os }}-${{ steps.agent-browser-version.outputs.version }}
+          key: agent-browser-${{ runner.os }}-${{ runner.arch }}-${{ steps.agent-browser-version.outputs.version }}
 
       - name: Install Chrome for agent-browser
         if: steps.agent-browser-cache.outputs.cache-hit != 'true'
@@ -907,7 +907,7 @@ jobs:
     name: MCP live contracts and UI-to-MCP parity
     if: github.event_name != 'pull_request'
     needs: [build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
       contents: read
@@ -960,7 +960,7 @@ jobs:
     # Skipped only for a scheduled run of a commit that already passed. Never true on a pull request:
     # last-passed does not run there, so the output is empty.
     if: always() && needs.last-passed.outputs.skip != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions:
       actions: read
@@ -1075,7 +1075,7 @@ jobs:
     name: Z3 and state-graph formal checks
     needs: [last-passed]
     if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     # Z3 timeout retries are disabled (TAXHARNESS_Z3_RETRY_TIMEOUT_MS=0). Mutant
     # replay runs in the sharded formal-mutation job.
     timeout-minutes: 30
@@ -1148,7 +1148,7 @@ jobs:
   last-passed:
     name: Find the last main commit that passed
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions:
       actions: read
@@ -1181,7 +1181,7 @@ jobs:
     name: Certify mutation Z3 oracles
     needs: [last-passed]
     if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     permissions:
       contents: read
@@ -1290,7 +1290,7 @@ jobs:
     name: Mutation fidelity (shard ${{ matrix.shard }})
     needs: [last-passed, formal-mutation-oracles]
     if: github.event_name != 'pull_request' && needs.formal-mutation-oracles.outputs.needed == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
@@ -1392,7 +1392,7 @@ jobs:
     name: Mutation fidelity summary
     if: ${{ !cancelled() && (needs.pr-mutation.result == 'success' || needs.formal-mutation.result == 'success') }}
     needs: [pr-mutation, formal-mutation]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions:
       contents: read
