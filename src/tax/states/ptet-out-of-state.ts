@@ -1,9 +1,9 @@
 import type { EngineWarning } from "../core/engine-warning.js";
 import type { LineMath } from "../core/line-math.js";
-import { sumSafeCents } from "../core/money.js";
-import { taxParamsFor } from "../core/params.js";
+import { expectDefined, sumSafeCents } from "../core/money.js";
 import type { K1PtetElection, TaxReturnInput } from "../core/schemas.js";
-import { ptetRuleFor, type StatePtetRule } from "./ptet-rules.js";
+import { isJointSpouseReturn } from "./joint-spouse.js";
+import { ptetRuleFor } from "./ptet-rules.js";
 import type { FilingStateCode, StateReturnLine, StateReturnResult } from "./types.js";
 
 export type PtetSettlementInput = Pick<TaxReturnInput, "taxYear" | "k1s"> &
@@ -19,12 +19,11 @@ export type PtetFilingStatusFields = Partial<Pick<TaxReturnInput, "taxYear" | "f
 export function eligibleK1sForFilingStatus(
   input: Pick<TaxReturnInput, "k1s"> & PtetFilingStatusFields,
 ): NonNullable<TaxReturnInput["k1s"]> {
-  if (!input.k1s || input.k1s.length === 0) return [];
-  const includesSpouse = taxParamsFor(
-    input.taxYear ?? 2025,
-    input.filingStatus ?? "mfj",
-    input.qualifyingSurvivingSpouse === true,
-  ).includesSpouseWages;
+  if (!input.k1s) return [];
+  const includesSpouse = isJointSpouseReturn({
+    filingStatus: input.filingStatus ?? "mfj",
+    qualifyingSurvivingSpouse: input.qualifyingSurvivingSpouse,
+  });
   return includesSpouse ? input.k1s : input.k1s.filter((k1) => k1.owner !== "spouse");
 }
 
@@ -48,35 +47,25 @@ export function withConfirmedOstcStates<T extends PtetSettlementInput>(input: T,
   return scoped;
 }
 
-function shouldAddbackOutOfStatePtet(rule: StatePtetRule | undefined, confirmedOstcStates?: ReadonlySet<FilingStateCode>): boolean {
-  if (!rule) return false;
-  if (rule.outOfStateAddbackTreatment === "all_out_of_state") return true;
-  if (rule.outOfStateAddbackTreatment === "when_ostc_creditable") {
-    return rule.ostcCreditability !== "disallowed" && (confirmedOstcStates?.size ?? 0) > 0;
-  }
-  return false;
-}
-
 function collectExplicitOstcPtetByOtherState(
   input: Pick<PtetSettlementInput, "partYearStates">,
   stateCode: FilingStateCode,
 ): Map<FilingStateCode, number> {
   const byOtherState = new Map<FilingStateCode, number>();
   const entries = input.partYearStates;
-  if (!entries || entries.length === 0) return byOtherState;
+  if (!entries) return byOtherState;
 
+  const record = (other: FilingStateCode, paid: number | undefined) => {
+    if (paid !== undefined && paid > 0) byOtherState.set(other, paid);
+  };
   const residentEntry = entries.find((item) => item.state === stateCode);
   for (const item of residentEntry?.otherStateCredits ?? []) {
-    if (item.otherState !== stateCode && (item.entityLevelPtetPaidCents ?? 0) > 0) {
-      byOtherState.set(item.otherState, item.entityLevelPtetPaidCents ?? 0);
-    }
+    if (item.otherState !== stateCode) record(item.otherState, item.entityLevelPtetPaidCents);
   }
   for (const otherEntry of entries) {
     if (otherEntry.state === stateCode || byOtherState.has(otherEntry.state)) continue;
     const match = otherEntry.otherStateCredits?.find((item) => item.otherState === stateCode);
-    if (match && (match.entityLevelPtetPaidCents ?? 0) > 0) {
-      byOtherState.set(otherEntry.state, match.entityLevelPtetPaidCents ?? 0);
-    }
+    record(otherEntry.state, match?.entityLevelPtetPaidCents);
   }
   return byOtherState;
 }
@@ -88,13 +77,13 @@ export function computeOutOfStatePtetAddback(
   confirmedOstcStates?: ReadonlySet<FilingStateCode>,
 ): OutOfStatePtetAddbackResolution {
   const rule = ptetRuleFor(stateCode);
-  const effectiveConfirmed = confirmedOstcStates ?? confirmedOstcStatesByInput.get(input);
-  if (!shouldAddbackOutOfStatePtet(rule, effectiveConfirmed) || !isPtetResidentOfState(input, stateCode)) {
+  const confirmed = confirmedOstcStates ?? confirmedOstcStatesByInput.get(input);
+  const unconditional = rule?.outOfStateAddbackTreatment === "all_out_of_state";
+  const conditional = rule?.outOfStateAddbackTreatment === "when_ostc_creditable" && rule.ostcCreditability !== "disallowed";
+  if ((!unconditional && !conditional) || !isPtetResidentOfState(input, stateCode)) {
     return { outOfStateAddbackCents: 0, ostcOnlyStates: [] };
   }
-  const requiresConfirmedOstc = rule?.outOfStateAddbackTreatment === "when_ostc_creditable";
-  const isSourceEligible = (sourceState: FilingStateCode): boolean =>
-    !requiresConfirmedOstc || (effectiveConfirmed?.has(sourceState) ?? false);
+  const isSourceEligible = (sourceState: FilingStateCode): boolean => unconditional || Boolean(confirmed?.has(sourceState));
 
   const k1OutOfStateElections: K1PtetElection[] = [];
   const k1CoveredStates = new Set<FilingStateCode>();
@@ -146,8 +135,7 @@ function reconcilePtetAddbackLines(
   const combinedTotal = sumSafeCents([inStateAddbackCents, outOfStateAddbackCents]);
   const index = lines.findIndex((row) => row.line === "PTET-ADD" && row.amountCents === combinedTotal);
   if (index < 0) return [...lines];
-  const existing = lines[index];
-  if (!existing) return [...lines];
+  const existing = expectDefined(lines[index]);
   const replacement: StateReturnLine[] = [];
   if (inStateAddbackCents > 0) {
     replacement.push({ ...existing, amountCents: inStateAddbackCents });
@@ -231,29 +219,22 @@ export function updateBalanceLines(
     }
     return row;
   });
-  let balanceIndex = -1;
-  for (let i = result.length - 1; i >= 0; i--) {
-    const label = result[i]?.label ?? "";
-    if (/(?:refund|amount owed)$/i.test(label)) {
-      balanceIndex = i;
-      break;
-    }
+  let balanceIndex: number | undefined;
+  for (const [index, row] of result.entries()) {
+    if (/(?:refund|amount owed)$/i.test(row.label)) balanceIndex = index;
   }
-  if (balanceIndex >= 0 && balanceChanged) {
-    const existing = result[balanceIndex];
-    if (existing) {
-      const isRefund = newBalanceCents >= 0;
-      const updatedLabel = existing.label.replace(/(?:refund|amount owed)$/i, isRefund ? "refund" : "amount owed");
-      result[balanceIndex] = {
-        ...existing,
-        line: resolveBalanceLineCode(existing.line, isRefund, stateCode),
-        label: updatedLabel,
-        amountCents: Math.abs(newBalanceCents),
-      };
-    }
+  if (balanceIndex !== undefined && balanceChanged) {
+    const existing = expectDefined(result[balanceIndex]);
+    const isRefund = newBalanceCents >= 0;
+    const updatedLabel = existing.label.replace(/(?:refund|amount owed)$/i, isRefund ? "refund" : "amount owed");
+    result[balanceIndex] = {
+      ...existing,
+      line: resolveBalanceLineCode(existing.line, isRefund, stateCode),
+      label: updatedLabel,
+      amountCents: Math.abs(newBalanceCents),
+    };
   }
-  if (ptetLines.length === 0) return result;
-  if (balanceIndex >= 0) {
+  if (balanceIndex !== undefined) {
     return [...result.slice(0, balanceIndex), ...ptetLines, ...result.slice(balanceIndex)];
   }
   return [...result, ...ptetLines];

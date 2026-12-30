@@ -333,6 +333,7 @@ def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
             months15=months,
             months16=months16,
             overlap=ov,
+            hasErrors=ov,
         )
     )
 
@@ -354,7 +355,7 @@ def _bun(payload: dict) -> object:
     return json.loads(completed.stdout)
 
 
-def replay_state_move_dates() -> None:
+def cases() -> list[dict]:
     vectors = [
         dict(label="leap_2024_full", year=2024, sMonth=1, sDay=1, eMonth=12, eDay=31, probeDoy=60, hasSecond=False, bStartMonth=1, bStartDay=1, bEndMonth=1, bEndDay=1),
         dict(label="nonleap_2025_full", year=2025, sMonth=1, sDay=1, eMonth=12, eDay=31, probeDoy=60, hasSecond=False, bStartMonth=1, bStartDay=1, bEndMonth=1, bEndDay=1),
@@ -367,6 +368,11 @@ def replay_state_move_dates() -> None:
         dict(label="same_day_overlap", year=2025, sMonth=1, sDay=1, eMonth=6, eDay=30, probeDoy=181, hasSecond=True, bStartMonth=6, bStartDay=30, bEndMonth=12, bEndDay=31),
         dict(label="reversed_dates", year=2025, sMonth=8, sDay=10, eMonth=8, eDay=5, probeDoy=220, hasSecond=False, bStartMonth=1, bStartDay=1, bEndMonth=1, bEndDay=1),
     ]
+    return vectors
+
+
+def replay_state_move_dates() -> None:
+    vectors = cases()
     rows = [dict(vector=v, expected=_expected_row(v)) for v in vectors]
 
     for mutant in ("skip_century_leap_rule", "off_by_one_resident_days", "strict_overlap_check"):
@@ -374,6 +380,6 @@ def replay_state_move_dates() -> None:
             raise CheckError(3, f"State move-dates replay does not distinguish {mutant} mutant")
 
     checked = _bun(dict(rows=rows))
-    if checked != len(rows):
-        raise CheckError(3, f"State move-dates incomplete replay: {checked} != {len(rows)}")
+    if checked != [row["expected"] for row in rows]:
+        raise CheckError(3, f"State move-dates incomplete replay: {checked}")
     print(f"  State move-dates replay: {len(rows)} calendar/overlap cases")

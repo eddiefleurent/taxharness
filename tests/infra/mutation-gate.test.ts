@@ -177,7 +177,7 @@ describe("mutation gate target selection", () => {
     expect(businessLossRels).toContain("src/tax/schedule-8812-worksheet-b.ts");
     expect(businessLossRels).not.toContain("src/tax/form-8995a.ts");
 
-    const stateOnly = selectTargetsForChangedFiles(["formal/z3/state_brackets.py"], MUTATION_TARGETS, graph);
+    const stateOnly = selectTargetsForChangedFiles(["formal/z3/state_casualty_loss.py"], MUTATION_TARGETS, graph);
     expect(stateOnly.reason).toBe("diff-scoped targets");
     expect(stateOnly.targets).toEqual([]);
 
@@ -205,6 +205,7 @@ describe("mutation gate target selection", () => {
       "formal/z3/form_2210.py",
       "formal/z3/mutation_hsa_amt_passive_cases.py",
       "formal/z3/state_anchor_definitions.py",
+      "formal/z3/state_brackets.py",
       "formal/z3/brand_new_unmapped_proof.py",
     ]) {
       const escalated = selectTargetsForChangedFiles([sharedFile], MUTATION_TARGETS, graph);
@@ -349,11 +350,14 @@ describe("mutation gate target selection", () => {
       { importer: "formal/z3/witness_cases.py", imported: "formal/z3/form_2210.py", target: "full-suite" },
     ]);
 
-    const graduatedStateTargets = [...MUTATION_TARGETS, { rel: "src/tax/states/muni-interest.ts", slice: ["stateMuniInterest"] }];
     const omittedStateEval = evaluateZ3TargetManifest({
       repoRoot: ROOT,
-      manifest: Z3_TARGET_MANIFEST,
-      targets: graduatedStateTargets,
+      manifest: {
+        ...Z3_TARGET_MANIFEST,
+        "formal/z3/bun_sync_state_muni_interest.js": ["src/tax/core/line-math.ts", "src/tax/core/money.ts"],
+        "formal/z3/state_muni_interest.py": "none",
+      },
+      targets: MUTATION_TARGETS,
       diskFiles,
       anchoredFileVerification,
       taskModules,

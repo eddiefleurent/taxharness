@@ -1,4 +1,4 @@
-import { rateToRational, roundRationalHalfUpToCents } from "../core/money.js";
+import { expectDefined, rateToRational, roundRationalHalfUpToCents } from "../core/money.js";
 import type { StateResidency } from "../core/schemas.js";
 import type { FilingStateCode } from "./registry.js";
 
@@ -13,6 +13,10 @@ export function daysInTaxYear(taxYear: number): number {
   return isLeapYear(taxYear) ? 366 : 365;
 }
 
+function monthLength(year: number, month: number): number {
+  return month === 2 && isLeapYear(year) ? 29 : expectDefined(DAYS_IN_MONTH[month - 1]);
+}
+
 export function parseIsoDate(value: string): { year: number; month: number; day: number } | null {
   const match = ISO_DATE_RE.exec(value.trim());
   if (!match) return null;
@@ -20,17 +24,20 @@ export function parseIsoDate(value: string): { year: number; month: number; day:
   const month = Number(match[2]);
   const day = Number(match[3]);
   if (month < 1 || month > 12) return null;
-  const maxDay = month === 2 && isLeapYear(year) ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0);
+  const maxDay = monthLength(year, month);
   if (day < 1 || day > maxDay) return null;
   return { year, month, day };
 }
 
 export function dayOfYear(value: string): number | null {
   const parsed = parseIsoDate(value);
-  if (!parsed) return null;
+  return parsed ? ordinal(parsed) : null;
+}
+
+function ordinal(parsed: { year: number; month: number; day: number }): number {
   let total = parsed.day;
   for (let m = 1; m < parsed.month; m++) {
-    total += m === 2 && isLeapYear(parsed.year) ? 29 : (DAYS_IN_MONTH[m - 1] ?? 0);
+    total += monthLength(parsed.year, m);
   }
   return total;
 }
@@ -40,11 +47,11 @@ export function isoDateFromDayOfYear(taxYear: number, doy: number): string {
   const doyRate = rateToRational(doy);
   let remaining = Math.min(totalDays, Math.max(1, roundRationalHalfUpToCents(doyRate.num, doyRate.den)));
   let month = 1;
-  while (month <= 12) {
-    const dim = month === 2 && isLeapYear(taxYear) ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0);
+  for (const _days of DAYS_IN_MONTH) {
+    const dim = monthLength(taxYear, month);
     if (remaining <= dim) break;
     remaining -= dim;
-    month += 1;
+    month++;
   }
   const mm = String(month).padStart(2, "0");
   const dd = String(remaining).padStart(2, "0");
@@ -63,11 +70,11 @@ interface MoveDateProrationError {
   error: string;
 }
 
-export function computeMoveDateProration(
+function movePeriod(
   startDate: string | undefined,
   endDate: string | undefined,
   taxYear: number,
-): MoveDateProrationResult | MoveDateProrationError {
+): { ok: true; startDoy: number; endDoy: number } | MoveDateProrationError {
   if (!startDate || !endDate) {
     return { ok: false, error: "Enter both start and end dates." };
   }
@@ -79,14 +86,22 @@ export function computeMoveDateProration(
   if (start.year !== taxYear || end.year !== taxYear) {
     return { ok: false, error: `Dates must fall within tax year ${taxYear}.` };
   }
-  const startDoy = dayOfYear(startDate);
-  const endDoy = dayOfYear(endDate);
-  if (startDoy === null || endDoy === null) {
-    return { ok: false, error: "Enter valid YYYY-MM-DD dates." };
-  }
+  const startDoy = ordinal(start);
+  const endDoy = ordinal(end);
   if (endDoy < startDoy) {
     return { ok: false, error: "End date must be on or after start date." };
   }
+  return { ok: true, startDoy, endDoy };
+}
+
+export function computeMoveDateProration(
+  startDate: string | undefined,
+  endDate: string | undefined,
+  taxYear: number,
+): MoveDateProrationResult | MoveDateProrationError {
+  const period = movePeriod(startDate, endDate, taxYear);
+  if (!period.ok) return period;
+  const { startDoy, endDoy } = period;
   const residentDays = endDoy - startDoy + 1;
   const totalDays = daysInTaxYear(taxYear);
   const apportionmentRatio = roundRationalHalfUpToCents(BigInt(residentDays) * 1_000_000n, BigInt(totalDays)) / 1_000_000;
@@ -99,18 +114,13 @@ function countResidentMonthsWithMinDays(
   taxYear: number,
   minDays: number,
 ): number | null {
-  if (!startDate || !endDate) return null;
-  const start = parseIsoDate(startDate);
-  const end = parseIsoDate(endDate);
-  if (!start || !end) return null;
-  if (start.year !== taxYear || end.year !== taxYear) return null;
-  const startDoy = dayOfYear(startDate);
-  const endDoy = dayOfYear(endDate);
-  if (startDoy === null || endDoy === null || endDoy < startDoy) return null;
+  const period = movePeriod(startDate, endDate, taxYear);
+  if (!period.ok) return null;
+  const { startDoy, endDoy } = period;
   let months = 0;
   let monthStartDoy = 1;
   for (let month = 1; month <= 12; month++) {
-    const dim = month === 2 && isLeapYear(taxYear) ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0);
+    const dim = monthLength(taxYear, month);
     const monthEndDoy = monthStartDoy + dim - 1;
     const overlap = Math.min(endDoy, monthEndDoy) - Math.max(startDoy, monthStartDoy) + 1;
     if (overlap >= minDays) months += 1;
@@ -130,16 +140,14 @@ export function residentMonthsMoreThan15Days(startDate: string | undefined, endD
 export function resolveIdahoPartYearMonths(entry: StateResidency | undefined, taxYear: number): number | undefined {
   if (!entry) return undefined;
   if (entry.residentMonths !== undefined) {
-    if (entry.residentMonths <= 0) return 0;
-    const monthsRate = rateToRational(entry.residentMonths);
+    const monthsRate = rateToRational(Math.max(0, entry.residentMonths));
     return Math.min(12, roundRationalHalfUpToCents(monthsRate.num, monthsRate.den));
   }
   const fromDates = residentMonthsMoreThan15Days(entry.startDate, entry.endDate, taxYear);
   if (fromDates !== null) return fromDates;
   if (entry.residentDays !== undefined) {
-    if (entry.residentDays <= 0) return 0;
     const estimatedMonths = roundRationalHalfUpToCents(BigInt(entry.residentDays) * 12n, BigInt(daysInTaxYear(taxYear)));
-    return Math.min(12, estimatedMonths);
+    return Math.min(12, Math.max(0, estimatedMonths));
   }
   return undefined;
 }
@@ -163,24 +171,20 @@ export function validatePartYearMoveDates(entries: readonly StateResidency[], ta
   for (const entry of entries) {
     if (entry.residency === "full_year") continue;
     if (entry.startDate === undefined && entry.endDate === undefined) continue;
-    const proration = computeMoveDateProration(entry.startDate, entry.endDate, taxYear);
+    const proration = movePeriod(entry.startDate, entry.endDate, taxYear);
     if (!proration.ok) {
       byState[entry.state] = proration.error;
       continue;
     }
     if (entry.residency === "part_year") {
-      const startDoy = dayOfYear(entry.startDate ?? "");
-      const endDoy = dayOfYear(entry.endDate ?? "");
-      if (startDoy !== null && endDoy !== null) ranges.push({ state: entry.state, startDoy, endDoy });
+      ranges.push({ state: entry.state, startDoy: proration.startDoy, endDoy: proration.endDoy });
     }
   }
 
   const overlaps: MoveDateValidation["overlaps"] = [];
-  for (let i = 0; i < ranges.length; i++) {
+  for (const [i, a] of ranges.entries()) {
     for (let j = i + 1; j < ranges.length; j++) {
-      const a = ranges[i];
-      const b = ranges[j];
-      if (a === undefined || b === undefined) continue;
+      const b = expectDefined(ranges[j]);
       if (a.startDoy <= b.endDoy && b.startDoy <= a.endDoy) {
         const message = `Part-year dates for ${a.state} and ${b.state} overlap.`;
         overlaps.push({ first: a.state, second: b.state, message });
@@ -190,7 +194,7 @@ export function validatePartYearMoveDates(entries: readonly StateResidency[], ta
     }
   }
 
-  return { byState, overlaps, hasErrors: Object.keys(byState).length > 0 || overlaps.length > 0 };
+  return { byState, overlaps, hasErrors: Object.keys(byState).length > 0 };
 }
 
 interface PartYearAllocationSummary {
@@ -210,8 +214,8 @@ export function summarizePartYearAllocation(entries: readonly StateResidency[], 
   const totalPercent = totalPercentHundredths / 100;
   const remainingPercent = (10_000 - totalPercentHundredths) / 100;
   const allHaveDays = partYear.length > 0 && partYear.every((entry) => entry.residentDays !== undefined);
-  const totalResidentDays = allHaveDays ? partYear.reduce((sum, entry) => sum + (entry.residentDays ?? 0), 0) : null;
+  const totalResidentDays = allHaveDays ? partYear.reduce((sum, entry) => sum + expectDefined(entry.residentDays), 0) : null;
   const daysInYear = daysInTaxYear(taxYear);
-  const isBalanced = partYear.length > 0 && Math.abs(totalPercent - 100) <= 0.01;
+  const isBalanced = totalPercent === 100;
   return { partYearCount: partYear.length, totalPercent, remainingPercent, totalResidentDays, daysInYear, isBalanced };
 }

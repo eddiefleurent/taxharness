@@ -6,7 +6,6 @@ import {
   resolveForm2555MagiContext,
   resolveTerritoryExclusionMagiContext,
   saltLimitForMagiCents,
-  saltMagiCents,
   taxParamsFor,
 } from "../core/index.js";
 import type { LineMath } from "../core/line-math.js";
@@ -327,9 +326,7 @@ export function federalSaltCapCents(input: TaxReturnInput, federalAgiCents: numb
   const params = taxParamsFor(input.taxYear, input.filingStatus);
   const addBack = resolveForm2555MagiContext(input, math).totalSection911AddBackCents;
   const territoryAddBack = resolveTerritoryExclusionMagiContext(input, math).totalTerritoryAddBackCents;
-  const magiCents = input.scheduleA
-    ? saltMagiCents(input.scheduleA, federalAgiCents, math, addBack, territoryAddBack)
-    : sumSafeCents([federalAgiCents, addBack, territoryAddBack]);
+  const magiCents = sumSafeCents([federalAgiCents, addBack, territoryAddBack]);
   return saltLimitForMagiCents(magiCents, params, math);
 }
 const FICA_SS_RATE_MILLIONTHS = 62_000;
@@ -337,11 +334,11 @@ const FICA_MEDICARE_RATE_MILLIONTHS = 14_500;
 function adultFicaCents(w2s: TaxReturnInput["w2s"], ssWageBaseCents: number, math: LineMath, perAdultCapCents?: number): number {
   const explicitSsCents = sumSafeCents(w2s.map((w) => Math.max(0, w.socialSecurityTaxWithheldCents)));
   const computedSsWagesCents = sumSafeCents(
-    w2s.map((w) => (w.socialSecurityTaxWithheldCents > 0 ? 0 : w.box3SsWagesCents > 0 ? w.box3SsWagesCents : w.box1WagesCents)),
+    w2s.filter((w) => w.socialSecurityTaxWithheldCents <= 0).map((w) => (w.box3SsWagesCents > 0 ? w.box3SsWagesCents : w.box1WagesCents)),
   );
   const explicitMedCents = sumSafeCents(w2s.map((w) => Math.max(0, w.box6MedicareWithheldCents)));
   const computedMedWagesCents = sumSafeCents(
-    w2s.map((w) => (w.box6MedicareWithheldCents > 0 ? 0 : (w.box5MedicareWagesCents ?? w.box1WagesCents))),
+    w2s.filter((w) => w.box6MedicareWithheldCents <= 0).map((w) => w.box5MedicareWagesCents ?? w.box1WagesCents),
   );
   const ssTaxCents = Math.min(
     applyMillionths(ssWageBaseCents, FICA_SS_RATE_MILLIONTHS, math),

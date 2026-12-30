@@ -99,7 +99,7 @@ export function ptetRuleFor(state: FilingStateCode): StatePtetRule | undefined {
   return PTET_RULES[state];
 }
 
-export function isPtetActiveInYear(state: FilingStateCode, taxYear: TaxYear): boolean {
+export function isPtetActiveInYear(state: FilingStateCode, taxYear: TaxYear = 2025): boolean {
   const rule = PTET_RULES[state];
   if (!rule?.hasPtet) return false;
   if (rule.firstEffectiveYear !== undefined && taxYear < rule.firstEffectiveYear) return false;

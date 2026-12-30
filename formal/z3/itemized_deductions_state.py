@@ -294,6 +294,7 @@ def replay_state_itemized_deductions() -> None:
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CheckError(3, f"State itemized Bun invocation failed: {exc}") from exc
-    if completed.returncode or json.loads(completed.stdout) != len(charity) + len(sums):
+    expected = dict(rows=[], saltCapActual=2_500_000, charity=[[r["expected"]]*2 for r in charity], itemized=[r["expected"] for r in sums])
+    if completed.returncode or json.loads(completed.stdout) != expected:
         raise CheckError(3, f"State itemized Bun replay failed: {completed.stderr or completed.stdout}")
     print(f"  State itemized replay: {len(charity)} charity caps and {len(sums)} component sum cases")

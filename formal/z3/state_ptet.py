@@ -329,7 +329,7 @@ def _bun(payload: dict) -> object:
     return json.loads(completed.stdout)
 
 
-def replay_state_ptet() -> None:
+def _vectors() -> tuple[list[dict], list[dict]]:
     settlement_vectors = [
         dict(
             state=state,
@@ -364,6 +364,20 @@ def replay_state_ptet() -> None:
         for mode in ROUNDING_MODES
     ]
 
+    return settlement_vectors, ostc_vectors
+
+
+def cases() -> list[dict]:
+    a, b = _vectors()
+    return [dict(kind="settlement", **v) for v in a] + [dict(kind="ostc", **v) for v in b]
+
+
+def expected(row: dict) -> dict:
+    return _expected_settlement(row) if row["kind"] == "settlement" else _expected_ostc(row)
+
+
+def replay_state_ptet() -> None:
+    settlement_vectors, ostc_vectors = _vectors()
     settlement_rows = [dict(vector=v, expected=_expected_settlement(v)) for v in settlement_vectors]
     ostc_rows = [dict(vector=v, expected=_expected_ostc(v)) for v in ostc_vectors]
 
@@ -374,8 +388,7 @@ def replay_state_ptet() -> None:
         raise CheckError(3, "State PTET OSTC replay does not distinguish skip_ostc_disallow mutant")
 
     checked = _bun(dict(settlementRows=settlement_rows, ostcRows=ostc_rows))
-    expected_total = len(settlement_rows) + len(ostc_rows)
-    if checked != expected_total:
-        raise CheckError(3, f"State PTET incomplete replay: {checked} != {expected_total}")
+    if checked != [r["expected"] for r in settlement_rows + ostc_rows]:
+        raise CheckError(3, f"State PTET incomplete replay: {checked}")
     print(f"  State PTET replay: {len(settlement_rows)} settlement + {len(ostc_rows)} OSTC cases")
     replay_state_ptet_out_of_state()

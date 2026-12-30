@@ -284,6 +284,7 @@ def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
     fields = {
         "bracketTaxCents": _compute_bracket_tax(inc, e1, e2, r1, r2, r3, mode, mutant=mutant),
         "scheduledTaxCents": _compute_scheduled_tax(inc, e1, e2, b1, b2, b3, r1, r2, r3, mutant=mutant),
+        "unbounded": IntVal(1),
         "scaledEdge1": IntVal((vec["e1"] * vec["scaleNum"]) // vec["scaleDen"]),
         "scaledEdge2": IntVal((vec["e2"] * vec["scaleNum"]) // vec["scaleDen"]),
     }
@@ -310,7 +311,7 @@ def _bun(payload: dict) -> object:
     return json.loads(completed.stdout)
 
 
-def replay_state_brackets() -> None:
+def cases() -> list[dict]:
     scenarios = (
         dict(label="negative_income", income=-50_000, e1=1_000_000, e2=5_000_000, r1=30_000, r2=50_000, r3=80_000, b1=0, b2=30_000, b3=230_000, scaleNum=2, scaleDen=1),
         dict(label="zero_income", income=0, e1=1_000_000, e2=5_000_000, r1=30_000, r2=50_000, r3=80_000, b1=0, b2=30_000, b3=230_000, scaleNum=1, scaleDen=2),
@@ -320,6 +321,11 @@ def replay_state_brackets() -> None:
         dict(label="exact_e2_edge", income=5_000_000, e1=1_000_000, e2=5_000_000, r1=40_000, r2=65_000, r3=95_000, b1=0, b2=40_000, b3=299_900, scaleNum=5, scaleDen=2),
     )
     vectors = [dict(mode=mode, **sc) for mode in BRACKET_MODES for sc in scenarios]
+    return vectors
+
+
+def replay_state_brackets() -> None:
+    vectors = cases()
     rows = [dict(vector=v, expected=_expected_row(v)) for v in vectors]
 
     for mutant in ("skip_negative_income_clamp", "trunc_instead_of_half_up", "skip_upper_band_clamp"):
@@ -327,7 +333,7 @@ def replay_state_brackets() -> None:
             raise CheckError(3, f"State brackets replay does not distinguish {mutant} mutant")
 
     checked = _bun(dict(rows=rows))
-    if checked != len(rows):
-        raise CheckError(3, f"State brackets incomplete replay: {checked} != {len(rows)}")
+    if checked != dict(rows=[row["expected"] for row in rows], saltCapActual=2_500_000, charity=[], itemized=[]):
+        raise CheckError(3, f"State brackets incomplete replay: {checked}")
     print(f"  State brackets replay: {len(rows)} cases across {len(BRACKET_MODES)} rounding modes (plus federalSaltCapCents territory MAGI check)")
     replay_state_itemized_deductions()
