@@ -107,11 +107,20 @@ export function parseWalletBasisOptions(
   return { ok: true, method, specificIds };
 }
 
+export function equityCompPreviewMeta(workspaceRevision: number, fixCount?: number) {
+  const hint =
+    fixCount === 0
+      ? `Preview only; no fixes to apply at workspace revision ${workspaceRevision}.`
+      : `Preview only; pass apply: true and expectedRevision: ${workspaceRevision} to apply fixes.`;
+  return { workspaceRevision, hint };
+}
+
 export function buildEquityCompPayload(
   input: TaxReturnInput,
   result: EquityCompReturnReconciliation,
   labels: readonly string[],
   applied = false,
+  workspaceRevision?: number,
 ) {
   const sanitize = createDiagnosticSanitizer(labels);
   const warnings = sanitizeDiagnostics(equityCompWarnings(input, result.excludesSpouse), sanitize);
@@ -122,6 +131,7 @@ export function buildEquityCompPayload(
   );
   return {
     applied,
+    ...(workspaceRevision !== undefined && !applied ? equityCompPreviewMeta(workspaceRevision, result.reconciliation.fixes.length) : {}),
     excludesSpouse: result.excludesSpouse,
     adjustmentConvention:
       "Use apply: true in workspace mode to update lots safely. For manual patches, set capitalLots[].esppOrdinaryIncomeCents = -neededAdjustmentCents when negative (basis increase) or capitalLots[].basisReductionCents = neededAdjustmentCents when positive (basis reduction); do not overwrite adjustmentCents on 'W' wash-sale lots.",

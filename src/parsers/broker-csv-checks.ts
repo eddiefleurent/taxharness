@@ -382,3 +382,12 @@ export function missingCoverageWarning(rowLabel: string): string {
     "Verify covered versus noncovered status before filing."
   );
 }
+
+export function missingCryptoReportingWarning(rowLabel: string, missingSymbol: boolean, missingQuantity: boolean): string {
+  const missing = [...(missingSymbol ? ["symbol"] : []), ...(missingQuantity ? ["quantity"] : [])];
+  const walletNote = missing.length ? ` Missing ${missing.join(" and ")}; provide symbol/quantity for wallet-basis matching.` : "";
+  return (
+    `${rowLabel}: no 1099-DA/1099-B reporting or coverage column found, so lots defaulted to reportedOn1099B: false (Form 8949 Box I/L). ` +
+    `Confirm whether the exchange issued Form 1099-DA (Box H/K) before filing.${walletNote}`
+  );
+}
