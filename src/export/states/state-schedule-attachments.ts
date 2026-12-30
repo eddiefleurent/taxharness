@@ -3,6 +3,13 @@ import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import { otherStateCreditCentsOf, stateLineCents } from "./state-field-map-kit.js";
 
+const MA_SCHEDULE_HC_REQUIRED = {
+  code: "MA_SCHEDULE_HC_REQUIRED",
+  message: "Complete and attach Massachusetts Schedule HC (Health Care Information) with Form 1.",
+} as const;
+
+export const maScheduleHcWarning = (): string => `${MA_SCHEDULE_HC_REQUIRED.code}: ${MA_SCHEDULE_HC_REQUIRED.message}`;
+
 export function md502SuCodes(s: StateReturnResult): string[] {
   return s.lines.flatMap((row) => (row.line.startsWith("502SU ") && row.amountCents > 0 ? [row.line.slice("502SU ".length)] : []));
 }
@@ -26,6 +33,8 @@ export function stateScheduleAttachments(
   input: TaxReturnInputDraft | undefined,
 ): { code: string; message: string }[] {
   const items = [];
+  if (s.code === "MA" && s.formName === "Form 1")
+    items.push({ code: MA_SCHEDULE_HC_REQUIRED.code, message: MA_SCHEDULE_HC_REQUIRED.message });
   if (s.code === "MD") {
     if (md502SuCodes(s).length > 0)
       items.push({ code: "MD_FORM_502SU_REQUIRED", message: "Complete and attach Form 502SU for Form 502 line 13 subtractions." });

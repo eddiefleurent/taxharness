@@ -24,6 +24,7 @@ import {
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
 import { ca540NrRadios, ca540Radios, maForm1Radios, nj1040Radios } from "./state-radio-maps.js";
+import { maScheduleHcWarning } from "./state-schedule-attachments.js";
 
 export { CA_540NR_FIELDS } from "./ca540nr-line-map.js";
 export { mapNcD400Fields, mapNcSchedulePnFields, NC_D400_FIELDS, NC_SCHEDULE_PN_FIELDS } from "./nc-field-maps.js";
@@ -300,5 +301,6 @@ export function mapMaForm1Fields(input: TaxReturnInputDraft, s: StateReturnResul
     mapped.warnings.push(
       `MA_MUNI_ADD_SCHEDULE_B_REQUIRED: Massachusetts out-of-state municipal bond interest of $${wholeDollarDigits(maMuniAdd)} is included in Line 21 taxable income on this PDF export; complete and attach Schedule B before filing.`,
     );
+  mapped.warnings.push(maScheduleHcWarning());
   return mapped;
 }

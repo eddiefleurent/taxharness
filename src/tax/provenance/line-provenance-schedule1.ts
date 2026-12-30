@@ -54,6 +54,25 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
     -unemployment,
     -stateRefund,
   ]);
+  const form1099QTaxableCents = fed.form1099Q?.totalTaxableEarningsCents ?? 0;
+  const hasForm1099QIncome = form1099QTaxableCents > 0;
+  const form1099QOnly = hasForm1099QIncome && line8zCents === form1099QTaxableCents;
+  const otherIncomeLabel = form1099QOnly
+    ? "Other income (Form 1099-Q taxable earnings)"
+    : hasForm1099QIncome
+      ? "Other income"
+      : "Other income (Form 1099-MISC)";
+  const otherIncomeSource = [
+    ...(hasForm1099QIncome ? ["input.form1099Qs"] : []),
+    ...(input.form1099Miscs.length > 0 ? ["input.form1099Miscs"] : []),
+    ...(hasForm1099QIncome
+      ? !form1099QOnly && input.form1099Miscs.length === 0
+        ? ["input.additionalIncomeCents"]
+        : []
+      : input.form1099Miscs.length === 0
+        ? ["input.additionalIncomeCents"]
+        : []),
+  ].join(" + ");
 
   emitPartLine(
     ctx,
@@ -157,9 +176,9 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   emitPartLine(
     ctx,
     "8z",
-    "Other income (Form 1099-MISC)",
+    otherIncomeLabel,
     line8zCents,
-    input.form1099Miscs.length > 0 ? "input.form1099Miscs" : "input.additionalIncomeCents",
+    otherIncomeSource,
     "Schedule 1 line 8z; IRC §61",
     "Other taxable income not reported elsewhere",
     part1Parts,
