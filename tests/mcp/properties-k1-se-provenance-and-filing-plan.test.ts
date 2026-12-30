@@ -80,64 +80,227 @@ describe("K-1 self-employment income provenance", () => {
       { numRuns: 15 },
     );
   });
+
+  it("does not cite a limited partner K-1 when capital-only guaranteed payments are excluded from SE income", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1_000_000, max: 50_000_000 }),
+        fc.integer({ min: 1_000_000, max: 20_000_000 }),
+        (scheduleCProfitCents, guaranteedPaymentsCents) => {
+          const base = {
+            taxYear: 2025,
+            filingStatus: "single",
+            state: "none",
+            roundingMode: "cents",
+            scheduleCNetProfitCents: scheduleCProfitCents,
+            scheduleCOwner: "primary",
+          } as const;
+          for (const reportedSeCents of [0, guaranteedPaymentsCents]) {
+            const input = TaxReturnInputSchema.parse({
+              ...base,
+              scheduleK1s: [
+                {
+                  id: "lp-k1",
+                  entityName: "Capital Partners LP",
+                  form: "1065",
+                  owner: "primary",
+                  limitedPartner: true,
+                  guaranteedPaymentsCents,
+                  guaranteedPaymentsServicesCents: 0,
+                  guaranteedPaymentsCapitalCents: guaranteedPaymentsCents,
+                  selfEmploymentEarningsCents: reportedSeCents,
+                },
+              ],
+            });
+            const baseline = TaxReturnInputSchema.parse(base);
+            const result = calculateReturn(input);
+            const baselineResult = calculateReturn(baseline);
+            expect(result.federal.seTaxCents).toBeGreaterThan(0);
+            expect(result.federal.seTaxCents).toBe(baselineResult.federal.seTaxCents);
+            expect(result.federal.deductibleHalfSeTaxCents).toBe(baselineResult.federal.deductibleHalfSeTaxCents);
+
+            const schedule1 = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "15" });
+            expect(schedule1.isError).toBeUndefined();
+            const line15 = parseResult<ExplainPayload>(schedule1).line;
+            expect(line15.amountCents).toBe(result.federal.deductibleHalfSeTaxCents);
+            expect(line15.given.map((fact) => fact.source)).toEqual(["input.scheduleCNetProfitCents"]);
+
+            const form1040 = dispatchReasoningTool("taxharness_explain_line", { input, form: "Form 1040", line: "11a" });
+            expect(form1040.isError).toBeUndefined();
+            const agi = parseResult<ExplainPayload>(form1040).line;
+            const seFact = agi.given.find((fact) => fact.label === "Deductible part of self-employment tax");
+            if (!seFact) throw new Error("Missing deductible half self-employment tax fact");
+            expect(seFact.source).toBe("input.scheduleCNetProfitCents");
+            expect(seFact.amountCents).toBe(line15.amountCents);
+
+            const provenance = buildReturnProvenance(input, result);
+            const line = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "15");
+            if (!line) throw new Error("Missing Schedule 1 line 15 provenance");
+            expect(line.given.map((fact) => fact.source)).toEqual(["input.scheduleCNetProfitCents"]);
+            const targets = lineEditTargets(line, provenance.federal);
+            expect(targets.map((target) => target.label)).toContain("Edit Schedule C in Review");
+            expect(targets.map((target) => target.label)).not.toContain("Edit Schedule K-1 in Review");
+          }
+        },
+      ),
+      { numRuns: 12 },
+    );
+  });
+});
+
+describe("clergy housing allowance self-employment provenance", () => {
+  it("cites input.clergyTax on Schedule 1 line 15 and Form 1040 line 11a when housing allowance is the only SE income", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 50_000, max: 20_000_000 }), (housingAllowanceCents) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          roundingMode: "cents",
+          w2s: [{ id: "w2", owner: "primary", employer: "Parish", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
+          clergyTax: {
+            owner: "primary",
+            housingAllowanceCents,
+            housingExpensesCents: housingAllowanceCents,
+            fairRentalValueCents: housingAllowanceCents,
+          },
+        });
+
+        const schedule1 = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "15" });
+        expect(schedule1.isError).toBeUndefined();
+        const line15 = parseResult<ExplainPayload>(schedule1).line;
+        expect(line15.amountCents).toBeGreaterThan(0);
+        expect(line15.given.map((fact) => fact.source)).toEqual(["input.clergyTax"]);
+
+        const form1040 = dispatchReasoningTool("taxharness_explain_line", { input, form: "Form 1040", line: "11a" });
+        expect(form1040.isError).toBeUndefined();
+        const agi = parseResult<ExplainPayload>(form1040).line;
+        const seFact = agi.given.find((fact) => fact.label === "Deductible part of self-employment tax");
+        if (!seFact) throw new Error("Missing deductible half self-employment tax fact");
+        expect(seFact.source).toBe("input.clergyTax");
+        expect(seFact.amountCents).toBe(line15.amountCents);
+
+        const result = calculateReturn(input);
+        const provenance = buildReturnProvenance(input, result);
+        const line = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "15");
+        if (!line) throw new Error("Missing Schedule 1 line 15 provenance");
+        expect(line.given.map((fact) => fact.source)).toEqual(["input.clergyTax"]);
+        const targets = lineEditTargets(line, provenance.federal);
+        expect(targets).toEqual([{ anchor: "review-section-json-fields", label: "Edit clergy housing allowance in Review" }]);
+        expect(JSON_BACKED_REVIEW_ANCHORS).toContain("review-section-json-fields");
+
+        const agiLine = provenance.federal.find((entry) => entry.form === "Form 1040" && entry.line === "11a");
+        if (!agiLine) throw new Error("Missing Form 1040 line 11a provenance");
+        const agiTargets = lineEditTargets(agiLine, provenance.federal);
+        expect(agiTargets).toEqual([{ anchor: "review-section-json-fields", label: "Edit clergy housing allowance in Review" }]);
+      }),
+      { numRuns: 15 },
+    );
+  });
 });
 
 const PART_YEAR_STATE_CODES = ["CA", "NY", "NC", "VT", "MA", "OR", "WA"] as const;
 const RESIDENCIES = ["full_year", "part_year", "nonresident"] as const;
 
-const residencyEntries = fc.uniqueArray(
-  fc.record({ state: fc.constantFrom(...PART_YEAR_STATE_CODES), residency: fc.constantFrom(...RESIDENCIES) }),
-  { selector: (entry) => entry.state, minLength: 1, maxLength: 4 },
-);
+type PartYearStateCode = (typeof PART_YEAR_STATE_CODES)[number];
+type Residency = (typeof RESIDENCIES)[number];
+
+function primaryStateValue(entries: ReadonlyArray<{ state: PartYearStateCode; residency: Residency }>, wagesCents: number): string {
+  const input = TaxReturnInputSchema.parse({
+    taxYear: 2025,
+    filingStatus: "single",
+    roundingMode: "wholeDollar",
+    w2s: [
+      {
+        id: "w2",
+        owner: "primary",
+        employer: "Employer",
+        state: entries[0]?.state ?? "CA",
+        box1WagesCents: wagesCents,
+        box2FedWithheldCents: 0,
+        box16StateWagesCents: wagesCents,
+        box17StateWithheldCents: 0,
+      },
+    ],
+    partYearStates: entries.map((entry) => {
+      const ratio = entry.residency === "full_year" ? 1 : entry.residency === "part_year" ? 0.5 : 0.1;
+      return {
+        state: entry.state,
+        residency: entry.residency,
+        apportionmentRatio: ratio,
+        stateSourceIncomeCents: Math.floor(wagesCents * ratio),
+      };
+    }),
+  });
+
+  const response = dispatchToolCall("taxharness_filing_plan", { input, compact: false });
+  if (response.isError) throw new Error(parseResult<{ error?: string }>(response).error ?? "filing plan failed");
+  const plan = parseResult<FilingPlanPayload>(response);
+  const personal = plan.sections.find((section) => section.id === "personal");
+  if (!personal) throw new Error("Missing personal section");
+  const primary = personal.items.find((item) => item.label === "Primary state");
+  if (!primary || typeof primary.value !== "string") throw new Error("Missing Primary state item");
+  return primary.value;
+}
 
 describe("part-year primary state in filing plan", () => {
-  it("never reports Primary state none when partYearStates is set without a top-level state", () => {
+  it("labels the full-year resident state when nonresident states are also present", () => {
     fc.assert(
-      fc.property(residencyEntries, fc.integer({ min: 3_000_000, max: 18_000_000 }), (entries, wagesCents) => {
-        const input = TaxReturnInputSchema.parse({
-          taxYear: 2025,
-          filingStatus: "single",
-          roundingMode: "wholeDollar",
-          w2s: [
-            {
-              id: "w2",
-              owner: "primary",
-              employer: "Employer",
-              state: entries[0]?.state ?? "CA",
-              box1WagesCents: wagesCents,
-              box2FedWithheldCents: 0,
-              box16StateWagesCents: wagesCents,
-              box17StateWithheldCents: 0,
-            },
-          ],
-          partYearStates: entries.map((entry) => {
-            const ratio = entry.residency === "full_year" ? 1 : entry.residency === "part_year" ? 0.5 : 0.1;
-            return {
-              state: entry.state,
-              residency: entry.residency,
-              apportionmentRatio: ratio,
-              stateSourceIncomeCents: Math.floor(wagesCents * ratio),
-            };
-          }),
-        });
+      fc.property(
+        fc.uniqueArray(fc.constantFrom(...PART_YEAR_STATE_CODES), { minLength: 2, maxLength: 4 }),
+        fc.integer({ min: 3_000_000, max: 18_000_000 }),
+        (states, wagesCents) => {
+          const [fullYearState, ...nonresidentStates] = states;
+          if (!fullYearState) throw new Error("Expected a full-year resident state");
+          const primary = primaryStateValue(
+            [
+              { state: fullYearState, residency: "full_year" },
+              ...nonresidentStates.map((state) => ({ state, residency: "nonresident" as const })),
+            ],
+            wagesCents,
+          );
+          expect(primary).toBe(fullYearState);
+          expect(primary).not.toBe("none");
+        },
+      ),
+      { numRuns: 25 },
+    );
+  });
 
-        const response = dispatchToolCall("taxharness_filing_plan", { input, compact: false });
-        if (response.isError) throw new Error(parseResult<{ error?: string }>(response).error ?? "filing plan failed");
-        const plan = parseResult<FilingPlanPayload>(response);
-        const personal = plan.sections.find((section) => section.id === "personal");
-        if (!personal) throw new Error("Missing personal section");
-        const primary = personal.items.find((item) => item.label === "Primary state");
-        if (!primary || typeof primary.value !== "string") throw new Error("Missing Primary state item");
+  it("lists both part-year states for a dual-state move without a full-year resident", () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.constantFrom(...PART_YEAR_STATE_CODES), { minLength: 2, maxLength: 2 }),
+        fc.integer({ min: 3_000_000, max: 18_000_000 }),
+        (states, wagesCents) => {
+          const [firstState, secondState] = states;
+          if (!firstState || !secondState) throw new Error("Expected two part-year states");
+          const primary = primaryStateValue(
+            [
+              { state: firstState, residency: "part_year" },
+              { state: secondState, residency: "part_year" },
+            ],
+            wagesCents,
+          );
+          expect(primary).toBe(`${firstState}, ${secondState}`);
+          expect(primary).not.toBe("none");
+        },
+      ),
+      { numRuns: 25 },
+    );
+  });
 
-        const fullYear = entries.filter((entry) => entry.residency === "full_year").map((entry) => entry.state);
-        const partYear = entries.filter((entry) => entry.residency === "part_year").map((entry) => entry.state);
-        const all = entries.map((entry) => entry.state);
-        const selected = fullYear.length > 0 ? fullYear : partYear.length > 0 ? partYear : all;
-        const expected = [...new Set(selected)].join(", ");
-        expect(primary.value).toBe(expected);
-        expect(primary.value).not.toBe("none");
-        for (const code of primary.value.split(", ")) expect(all).toContain(code);
-      }),
+  it("labels the nonresident state when no resident state is present", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...PART_YEAR_STATE_CODES),
+        fc.integer({ min: 3_000_000, max: 18_000_000 }),
+        (nonresidentState, wagesCents) => {
+          const primary = primaryStateValue([{ state: nonresidentState, residency: "nonresident" }], wagesCents);
+          expect(primary).toBe(nonresidentState);
+          expect(primary).not.toBe("none");
+        },
+      ),
       { numRuns: 25 },
     );
   });

@@ -5,6 +5,7 @@ import { miscOwner, taxParamsFor } from "../core/params.js";
 import { computeScheduleCBusinessAmounts } from "../core/schemas.js";
 import { calculateSelfEmploymentTax, form1099MiscSeCents, summarizeNecAndMisc } from "../core/self-employment.js";
 import { ssTaxableTipsAndWagesByOwner } from "../form-4137-8919.js";
+import { k1ScheduleSeCents } from "../k1-self-employment.js";
 import { type Ctx, finish, formTrace, priorLine } from "./line-provenance-support.js";
 import type { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
@@ -240,15 +241,10 @@ function seSource({ input, fed }: Pick<Ctx, "input" | "fed">, owner?: SeOwnerTax
     sources.push("input.form1099Ks");
   if (input.scheduleF && matches(input.scheduleF.owner) && fed.scheduleF?.line34NetFarmProfitCents) sources.push("input.scheduleF");
   if (input.k1s?.some((k) => matches(k.owner) && k.selfEmploymentEarningsCents)) sources.push("input.k1s");
-  if (
-    input.scheduleK1s?.some(
-      (k) =>
-        matches(k.owner) &&
-        (k.selfEmploymentEarningsCents !== 0 ||
-          (k.form === "1065" && (k.guaranteedPaymentsCents !== 0 || k.guaranteedPaymentsServicesCents !== 0))),
-    )
-  )
-    sources.push("input.scheduleK1s");
+  if (input.scheduleK1s?.some((k) => matches(k.owner) && k1ScheduleSeCents(k, 0).scheduleSeCents !== 0)) sources.push("input.scheduleK1s");
+  const clergy = fed.clergyTax;
+  if (input.clergyTax && clergy && matches(clergy.owner) && !clergy.seExempt && clergy.seHousingAllowanceIncludedCents !== 0)
+    sources.push("input.clergyTax");
   return sources.join(" / ");
 }
 

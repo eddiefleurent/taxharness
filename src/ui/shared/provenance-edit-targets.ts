@@ -83,6 +83,7 @@ const SOURCE_TARGETS: Readonly<Record<string, ProvenanceEditTarget>> = {
   scheduleK1s: { anchor: "review-section-json-fields", label: "Edit Schedule K-1 in Review" },
   k1s: { anchor: "review-section-json-fields", label: "Edit Schedule K-1 in Review" },
   scheduleF: { anchor: "review-section-json-fields", label: "Edit Schedule F in Review" },
+  clergyTax: { anchor: "review-section-json-fields", label: "Edit clergy housing allowance in Review" },
   scheduleEOrdinaryIncomeCents: { anchor: SCHEDULE_E_ANCHOR, label: "Edit Schedule E in Review" },
   scheduleEProperties: { anchor: SCHEDULE_E_ANCHOR, label: "Edit Schedule E in Review" },
   qbiTrades: { anchor: QBI_ANCHOR, label: "Edit QBI in Review" },
