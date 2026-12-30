@@ -175,6 +175,7 @@ async function makeConflict(view: HubView): Promise<void> {
 
 describe("Workbench auto-save to the active Hub return", () => {
   it("saves a burst of edits once, without the drawer, and drops the device-storage prompt", async () => {
+    vi.useFakeTimers();
     const view = await openHubReturn();
     expect(view.status()).toBe("Saved");
     expect(document.querySelector('[data-testid="draft-opt-in"]')).toBeNull();
@@ -186,6 +187,7 @@ describe("Workbench auto-save to the active Hub return", () => {
   });
 
   it("saves pending edits to the return being left before opening another one", async () => {
+    vi.useFakeTimers();
     const view = await openHubReturn();
     await view.type("64000");
     await openFromDrawer(view, view.other);
@@ -210,6 +212,7 @@ describe("Workbench auto-save to the active Hub return", () => {
   });
 
   it("keeps edits and retries after the local server stops answering", async () => {
+    vi.useFakeTimers();
     const view = await openHubReturn();
     view.offline.value = true;
     await view.type("65000");
@@ -278,13 +281,17 @@ describe("Workbench live sync from taxharness mcp", () => {
 
 describe("Hub sync controller", () => {
   it("never overwrites a revision this tab has not shown, and converges unless it reports a conflict", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const draft = (wages: number): TaxReturnInputDraft => ({
       taxYear: 2025,
       w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: wages, box2FedWithheldCents: 0 }],
     });
     const wagesOf = (input: TaxReturnInputDraft) => input.w2s?.[0]?.box1WagesCents ?? -1;
     const step = fc.record({ kind: fc.constantFrom("edit", "remote", "event", "tick", "flush", "lostReply"), ticks: fc.nat(3) });
-    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const tick = async () => {
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+    };
     await fc.assert(
       fc.asyncProperty(fc.array(step, { minLength: 1, maxLength: 20 }), async (steps) => {
         const server = { head: 1, wages: 100 };

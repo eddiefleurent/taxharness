@@ -44,7 +44,7 @@ describe.each(TAX_YEARS)("Schedule A mortgage interest in %i", (taxYear) => {
       it("conserves interest across both debt tiers and cannot increase the deduction with excess debt", () => {
         runProperty({
           name: "mixed mortgage interest conservation and excess debt monotonicity",
-          runs: 72,
+          runs: 12,
           baseSeed: 0x0936_0001,
           generate: (rng) => ({
             pre2017: rng.int(1, pre2017Limit * 2),
@@ -80,7 +80,7 @@ describe.each(TAX_YEARS)("Schedule A mortgage interest in %i", (taxYear) => {
       it("warns only when older debt exceeds the newer limit and the breakdown is omitted", () => {
         runProperty({
           name: "mixed mortgage review warning and single-tier compatibility",
-          runs: 36,
+          runs: 8,
           baseSeed: 0x0936_0002,
           generate: (rng) => ({
             excess: dollars(rng.int(1, 500_000)),

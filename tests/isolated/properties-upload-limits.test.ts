@@ -50,10 +50,7 @@ async function paddedPdf(targetBytes: number): Promise<Uint8Array<ArrayBuffer>> 
     doc.context.register(PDFRawStream.of(dict, body));
     remaining -= size;
   }
-  const bytes = await doc.save({ useObjectStreams: false });
-  const out = new Uint8Array(bytes.byteLength);
-  out.set(bytes, 0);
-  return out;
+  return (await doc.save({ useObjectStreams: false })) as Uint8Array<ArrayBuffer>;
 }
 
 describe("unified local upload limits and large PDF preflight", () => {
@@ -115,7 +112,7 @@ describe("unified local upload limits and large PDF preflight", () => {
 });
 
 function zipped(name: string, content: Uint8Array): File {
-  return new File([new Uint8Array(makeZip([{ name, content, method: 0 }]))], "bundle.zip", { type: "application/zip" });
+  return new File([makeZip([{ name, content, method: 0 }])], "bundle.zip", { type: "application/zip" });
 }
 
 function lotCsv(rows: number): File {

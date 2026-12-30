@@ -1,5 +1,5 @@
 import { PDFDocument } from "pdf-lib";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   INGEST_MAX_FILE_BYTES,
   INGEST_MAX_FILES,
@@ -31,6 +31,15 @@ async function pdfBytes(pages: number): Promise<Uint8Array<ArrayBuffer>> {
 }
 
 const MIB = 1024 * 1024;
+let overPagePdf: Uint8Array<ArrayBuffer>;
+let atPagePdf: Uint8Array<ArrayBuffer>;
+let overPageZip: Uint8Array<ArrayBuffer>;
+const totalPart = new Uint8Array(Math.floor(INGEST_MAX_TOTAL_BYTES / 3) + MIB);
+
+beforeAll(async () => {
+  [overPagePdf, atPagePdf] = await Promise.all([pdfBytes(INGEST_MAX_PAGES + 1), pdfBytes(INGEST_MAX_PAGES)]);
+  overPageZip = makeZip([{ name: "pages.pdf", content: overPagePdf }]);
+});
 
 describe("API hardening: body, upload and page caps", () => {
   it("Property 62: oversized JSON fails closed with 413 and a body at the cap still parses", async () => {
@@ -77,8 +86,7 @@ describe("API hardening: body, upload and page caps", () => {
             expect(response.status).toBe(413);
             expect(await response.json()).toEqual({ error: "payload_too_large", filename: "big.csv", documentIndex: 0 });
           } else if (kind === "total") {
-            const part = new Uint8Array(Math.floor(INGEST_MAX_TOTAL_BYTES / 3) + MIB);
-            response = await ingestPost(filesForm([1, 2, 3].map((i) => ({ name: `p${i}.csv`, content: part }))), env);
+            response = await ingestPost(filesForm([1, 2, 3].map((i) => ({ name: `p${i}.csv`, content: totalPart }))), env);
             expect(response.status).toBe(413);
             expect(await response.json()).toEqual({ error: "payload_too_large" });
           } else if (kind === "ext") {
@@ -93,12 +101,11 @@ describe("API hardening: body, upload and page caps", () => {
             expect(response.status).toBe(400);
             expect(await response.json()).toEqual({ error: "unsupported_file_type", filename: name, documentIndex: 1 });
           } else if (kind === "pages") {
-            response = await ingestPost(filesForm([{ name: "pages.pdf", content: await pdfBytes(INGEST_MAX_PAGES + 1) }]), env);
+            response = await ingestPost(filesForm([{ name: "pages.pdf", content: overPagePdf }]), env);
             expect(response.status).toBe(413);
             expect(await response.json()).toEqual({ error: "too_many_pages", filename: "pages.pdf", documentIndex: 0 });
           } else if (kind === "zipPages") {
-            const archive = makeZip([{ name: "pages.pdf", content: await pdfBytes(INGEST_MAX_PAGES + 1) }]);
-            response = await ingestPost(filesForm([{ name: "bundle.zip", content: archive }]), env);
+            response = await ingestPost(filesForm([{ name: "bundle.zip", content: overPageZip }]), env);
             expect(response.status).toBe(413);
             expect(await response.json()).toEqual({ error: "too_many_pages" });
           } else {
@@ -132,7 +139,7 @@ describe("API hardening: body, upload and page caps", () => {
         const files = Array.from({ length: count }, (_, i) => ({ name: `lots${i}.${ext}`, content: CSV }));
         const response = await ingestPost(filesForm(files), {});
         expect(response.status).toBe(200);
-        const atPageCap = await ingestPost(filesForm([{ name: "pages.pdf", content: await pdfBytes(INGEST_MAX_PAGES) }]), {});
+        const atPageCap = await ingestPost(filesForm([{ name: "pages.pdf", content: atPagePdf }]), {});
         expect(atPageCap.status).not.toBe(413);
       },
     });
