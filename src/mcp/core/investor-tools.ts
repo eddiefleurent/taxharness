@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { maskAccountId } from "../../redaction/index.js";
-import { printedWashSaleCents } from "../../tax/core/capital-adjustments.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import {
@@ -28,6 +27,7 @@ import {
   sanitizeIssues,
 } from "./sanitize.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
+import { printedWashSaleCents } from "./wash-sale-helpers.js";
 
 export const RECONCILE_EQUITY_COMP_TOOL: McpToolDefinition = {
   name: "taxharness_reconcile_equity_comp",
