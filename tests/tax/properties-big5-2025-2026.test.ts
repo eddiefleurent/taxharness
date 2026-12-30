@@ -54,23 +54,23 @@ describe("California 2025-2026 statutory parameters", () => {
     expect(lineAmount(calculateReturn(withWages("CA", 2025, "single", 100_570_500)).state, "62")).toBe(0);
   });
 
-  it("computes 2026 CalEITC phase-in amounts from the statutory rates", () => {
+  it("computes 2026 CalEITC amounts from the official FTB 3514 $50-band table", () => {
     const year2026 = CA_YEARS[2026];
-    expect(calculateCalEitcCents(500_000, 500_000, 1, year2026, RATE)).toBe(144_500);
-    expect(calculateCalEitcCents(400_000, 400_000, 0, year2026, RATE)).toBe(26_010);
-    expect(calculateCalEitcCents(340_500, 340_500, 0, year2026, RATE)).toBe(22_141);
+    expect(calculateCalEitcCents(500_000, 500_000, 1, year2026, RATE)).toBe(143_800);
+    expect(calculateCalEitcCents(400_000, 400_000, 0, year2026, RATE)).toBe(25_900);
+    expect(calculateCalEitcCents(340_500, 340_500, 0, year2026, RATE)).toBe(22_300);
     expect(calculateCalEitcCents(481_900, 481_900, 0, year2026, RATE)).toBe(31_300);
-    expect(calculateCalEitcCents(3_405_000, 3_405_000, 2, year2026, RATE)).toBe(0);
+    expect(calculateCalEitcCents(3_405_000, 3_405_000, 2, year2026, RATE)).toBe(100);
     expect(calculateCalEitcCents(3_405_001, 3_405_001, 2, year2026, RATE)).toBe(0);
   });
 
-  it("keeps the full 2026 YCTC below its indexed phaseout threshold", () => {
+  it("applies the confirmed 2026 YCTC maximum and $21.58-per-$100 phaseout", () => {
     const year2026 = CA_YEARS[2026];
     expect(calculateCaYctcCents(100_000, 2_700_000, 2_700_000, 0, 2_700_000, 1, year2026, RATE)).toBe(122_900);
     expect(calculateCaYctcCents(100_000, 2_835_700, 2_835_700, 0, 2_835_700, 1, year2026, RATE)).toBe(122_900);
-    expect(calculateCaYctcCents(100_000, 3_385_000, 3_385_000, 0, 3_385_000, 1, year2026, RATE)).toBe(4_318);
-    expect(calculateCaYctcCents(100_000, 3_405_000, 3_405_000, 0, 3_405_000, 1, year2026, RATE)).toBe(0);
-    expect(calculateCaYctcCents(100_000, 3_405_100, 3_405_100, 0, 3_405_100, 1, year2026, RATE)).toBe(0);
+    expect(calculateCaYctcCents(100_000, 3_385_000, 3_385_000, 0, 3_385_000, 1, year2026, RATE)).toBe(4_400);
+    expect(calculateCaYctcCents(100_000, 3_405_000, 3_405_000, 0, 3_405_000, 1, year2026, RATE)).toBe(100);
+    expect(calculateCaYctcCents(0, 3_405_100, 3_405_100, 0, 3_405_100, 1, year2026, RATE)).toBe(0);
   });
 
   it("itemizes 2026 California deductions capped at 50% of AGI for charitable gifts", () => {

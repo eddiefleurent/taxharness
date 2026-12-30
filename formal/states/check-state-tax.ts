@@ -287,11 +287,11 @@ function sweep(row: StateCase, schedules: readonly Schedule[], mix: IncomeMix, i
     const filers = row.filingStatus === "mfj" ? 2 : 1;
     const creditFilers = row.filingStatus === "mfj" || row.filingStatus === "hoh" ? 2 : 1;
     for (const { taxableCents, publishedTaxCents } of arkansas2026AdjustmentBandTaxes) {
-      const income = taxableCents + 247_000 * filers;
+      const income = taxableCents + 254_000 * filers;
       const expected = publishedTaxCents - 2_900 * creditFilers;
       const actual = stateAt(income).totalTaxCents;
       if (Math.abs(actual - expected) > 100) {
-        issues.push(`AR1000ES band midpoint ${trace} at ${taxableCents} taxable cents (expected ${expected}, got ${actual})`);
+        issues.push(`AR1000F 2026 band midpoint ${trace} at ${taxableCents} taxable cents (expected ${expected}, got ${actual})`);
       }
     }
   }

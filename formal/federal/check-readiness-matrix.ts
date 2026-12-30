@@ -614,9 +614,6 @@ function expectedMatrixACodes(row: MatrixARow): string[] {
   if (row.multiState === "two_unapportioned") {
     codes.push("STATE_W2_STATE_MISMATCH");
   }
-  if (row.taxYear === 2026 && row.state === "CA" && row.eicLowIncome && row.filingStatus !== "mfs") {
-    codes.push("CA_CALEITC_YCTC_2026_ESTIMATE");
-  }
   if (row.ftcOverCap) {
     codes.push("FTC_FORM_1116_REQUIRED");
   }
@@ -1747,16 +1744,6 @@ function verifyAdditionalReadinessCodes(): number {
         ...cleanBase(),
         state: "NC",
         w2s: [baseW2({ state: "NY" })],
-      },
-    },
-    {
-      label: "2026 AR low-income provisional table",
-      expectedCode: "AR_LOW_INCOME_TABLE_2026_ESTIMATE",
-      draft: {
-        ...cleanBase(),
-        taxYear: 2026,
-        state: "AR",
-        w2s: [baseW2({ state: "AR", box1WagesCents: 1_500_000, box16StateWagesCents: 1_500_000 })],
       },
     },
     {

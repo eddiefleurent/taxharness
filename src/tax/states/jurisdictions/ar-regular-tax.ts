@@ -57,13 +57,14 @@ const SCHEDULES: Record<TaxYear, ArkansasSchedule> = {
     regularTableShiftDollars: 75_001,
   },
   2026: {
-    lowerBrackets: regularBrackets([5_599, 11_199, 15_999, 26_399], 37_000),
-    lowerLimit: 94_700,
+    lowerBrackets: regularBrackets([5_799, 11_499, 16_499, 27_199], 37_000),
+    lowerLimit: 97_500,
     upperRate: 37_000,
-    upperSubtractionCents: 7_990,
+    upperSubtractionCents: 8_160,
     firstAdjustmentDollars: 290,
     wideAdjustmentBandMidpoints: [],
-    highIncome: { thresholdDollars: 100_000, baseTaxCents: 362_010 },
+    highIncome: { thresholdDollars: 100_500, baseTaxCents: 363_500 },
+    regularTableShiftDollars: 75_001,
   },
 };
 

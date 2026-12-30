@@ -68,12 +68,12 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
   ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE: {
     formName: "Form 40 (2026) Rate Schedule and Zero-Tax Threshold",
     agency: "Idaho State Tax Commission",
-    url: "https://tax.idaho.gov/taxes/income-tax/individual-income/forms-and-instructions/",
+    url: "https://tax.idaho.gov/taxes/income-tax/individual-income/forms/",
   },
   MD_CDCC_AGI_CAP_2026_ESTIMATE: {
     formName: "Form 502CR (2026) Child and Dependent Care Credit",
     agency: "Comptroller of Maryland",
-    url: "https://www.marylandtaxes.gov/forms/current_forms/index.php",
+    url: "https://www.marylandcomptroller.gov/individuals/tax-services.html",
   },
   NY_IT214_2026_ESTIMATE: {
     formName: "Form IT-214 (2026) Real Property Tax Credit",

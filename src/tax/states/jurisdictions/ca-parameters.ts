@@ -121,10 +121,11 @@ export const CA_YEARS: Record<TaxYear, CaliforniaYear> = {
     dependentCredit: 491,
     calEitcMaxIncome: 34_050,
     calEitcInvestmentLimit: 4_978,
-    calEitc: { maxCredits: [313, 2_088, 3_447, 3_878], phaseoutStarts: [4_819, 7_236, 10_157, 10_157], kinkCredits: [260, 653] },
+    calEitc: { earnedIncomeAmounts: [4_819, 7_236, 10_157, 10_157], phaseoutEndCents: [3_407_692, 3_401_231, 3_401_222, 3_400_536] },
     yctcMaxCredit: 1_229,
     yctcMaxNetLoss: 36_852,
     yctcPhaseoutStart: 28_357,
+    yctcReductionCentsPer100Dollars: 2_158n,
     phaseoutStart: { single: 260_778, mfj: 521_561, hoh: 391_173 },
     bracketUpperBounds: {
       single: [11_456, 27_157, 42_861, 59_498, 75_197, 384_109, 460_927, 768_213],
