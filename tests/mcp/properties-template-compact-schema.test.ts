@@ -1,0 +1,117 @@
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
+import { dispatchToolCall, MCP_TOOLS } from "../../src/mcp/core/tools.js";
+import { DISCOVERY_TOOLS } from "../../src/mcp/tool-discovery.js";
+
+type Json = Record<string, unknown>;
+
+const record = (value: unknown): Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
+
+function textOf(args: Json): string {
+  const result = dispatchToolCall("taxharness_template", args);
+  expect(result.isError).not.toBe(true);
+  const [block] = result.content;
+  if (block?.type !== "text") throw new Error("expected a text block");
+  return block.text;
+}
+
+const payload = (args: Json): Json => record(JSON.parse(textOf(args)));
+const bytes = (value: unknown): number => Buffer.byteLength(typeof value === "string" ? value : JSON.stringify(value));
+
+const ALL_FIELDS = (payload({ fields: ["*"] }).availableFields as string[]).slice();
+
+function enumMembers(node: Json, defs: Json): unknown[] {
+  if (typeof node.$ref === "string") return enumMembers(record(defs[node.$ref.replace("#/$defs/", "")]), defs);
+  if (Array.isArray(node.anyOf)) return node.anyOf.flatMap((branch) => enumMembers(record(branch), defs));
+  if (!Array.isArray(node.enum)) throw new Error("shared definition is not an enum");
+  return node.enum;
+}
+
+function expand(value: unknown, defs: Json): unknown {
+  if (Array.isArray(value)) return value.map((item) => expand(item, defs));
+  if (typeof value !== "object" || value === null) return value;
+  const node = record(value);
+  const { $ref, ...rest } = node;
+  const source = typeof $ref === "string" ? { ...rest, enum: enumMembers({ $ref }, defs) } : node;
+  return Object.fromEntries(Object.entries(source).map(([key, child]) => [key, expand(child, defs)]));
+}
+
+function withoutImplied(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutImplied);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(
+        ([key, child]) =>
+          !(key === "minimum" && child === Number.MIN_SAFE_INTEGER) &&
+          !(key === "maximum" && child === Number.MAX_SAFE_INTEGER) &&
+          !(key === "additionalProperties" && child === false),
+      )
+      .map(([key, child]) => [key, withoutImplied(child)]),
+  );
+}
+
+function asSets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(asSets);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [key, key === "enum" && Array.isArray(child) ? [...child].sort() : asSets(child)]),
+  );
+}
+
+function inlineEnums(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(inlineEnums);
+  if (typeof value !== "object" || value === null) return [];
+  const node = record(value);
+  const own = Array.isArray(node.enum) && node.enum.includes("AK") && node.enum.includes("WY") ? [JSON.stringify(node.enum)] : [];
+  return [...own, ...Object.values(node).flatMap(inlineEnums)];
+}
+
+function expectLossless(fields: string[]): void {
+  const compact = payload({ fields });
+  const raw = payload({ fields, raw: true });
+  expect(asSets(expand(compact.fieldSchemas, record(compact.$defs)))).toEqual(asSets(withoutImplied(raw.fieldSchemas)));
+  expect(inlineEnums([compact.$defs ?? {}, compact.fieldSchemas]).length).toBeLessThanOrEqual(1);
+}
+
+describe("taxharness_template compact field schemas", () => {
+  it("preserves every property, constraint and enum value set of the raw schema", () => {
+    for (let start = 0; start < ALL_FIELDS.length; start += 50) expectLossless(ALL_FIELDS.slice(start, start + 50));
+    fc.assert(
+      fc.property(fc.shuffledSubarray(ALL_FIELDS, { minLength: 1, maxLength: 12 }), (fields) => expectLossless(fields)),
+      { numRuns: 60 },
+    );
+  });
+
+  it("omits safe-integer noise while keeping domain bounds", () => {
+    const text = textOf({ fields: ["w2s", "scheduleCBusinesses", "seRetirement"] });
+    expect(text).not.toContain(String(Number.MAX_SAFE_INTEGER));
+    expect(text).not.toContain('"additionalProperties":false');
+    expect(text).toContain('"minimum":0');
+    expect(text).toContain('"maxLength":500');
+  });
+
+  it("shrinks multi-field responses", () => {
+    const saved = (fields: string[]) => 1 - bytes(textOf({ fields })) / bytes(textOf({ fields, raw: true }));
+    expect(saved(["form8958", "form2210", "scheduleK1s"])).toBeGreaterThanOrEqual(0.2);
+    expect(saved(["w2s", "scheduleCBusinesses", "form1099Necs", "federalDependentCredits", "seRetirement"])).toBeGreaterThanOrEqual(0.08);
+  });
+
+  it("returns unabridged JSON Schema when raw is true", () => {
+    const raw = payload({ fields: ["w2s"], raw: true });
+    expect(raw.$defs).toBeUndefined();
+    expect(raw.conventions).toBeUndefined();
+    const wages = record(record(record(record(raw.fieldSchemas).w2s).items).properties).box1WagesCents;
+    expect(record(wages)).toMatchObject({ type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+    const invalid = dispatchToolCall("taxharness_template", { fields: ["w2s"], raw: "yes" });
+    expect(invalid.isError).toBe(true);
+    expect(JSON.stringify(invalid.content)).toContain("raw to be a boolean");
+  });
+
+  it("keeps tools/list within its byte budgets", () => {
+    expect(bytes({ tools: compactToolDefinitions(DISCOVERY_TOOLS) })).toBeLessThanOrEqual(2_200);
+    expect(bytes({ tools: compactToolDefinitions(MCP_TOOLS) })).toBeLessThanOrEqual(32 * 1024);
+  });
+});

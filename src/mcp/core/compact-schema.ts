@@ -1,0 +1,121 @@
+import { isRecord } from "../../tax/core/guards.js";
+
+type JsonSchema = Record<string, unknown>;
+type SchemaVisitor = (schema: JsonSchema) => JsonSchema;
+
+const MIN_SHARED_ENUM_LENGTH = 5;
+const MIN_COMPOSED_BASE_BYTES = 100;
+const SCHEMA_MAP_KEYS = new Set(["properties", "patternProperties", "$defs"]);
+const SCHEMA_KEYS = new Set([
+  "items",
+  "additionalProperties",
+  "propertyNames",
+  "contains",
+  "not",
+  "anyOf",
+  "oneOf",
+  "allOf",
+  "prefixItems",
+]);
+
+export const COMPACT_SCHEMA_CONVENTIONS =
+  "Integers with no stated minimum/maximum are limited to the JS safe-integer range; objects accept only listed properties unless additionalProperties is given; $ref points into $defs. Pass raw: true for unabridged JSON Schema.";
+
+function mapSchema(node: unknown, visit: SchemaVisitor): unknown {
+  if (Array.isArray(node)) return node.map((item) => mapSchema(item, visit));
+  if (!isRecord(node)) return node;
+  return visit(
+    Object.fromEntries(
+      Object.entries(node).map(([key, value]) => {
+        if (SCHEMA_KEYS.has(key)) return [key, mapSchema(value, visit)];
+        if (SCHEMA_MAP_KEYS.has(key) && isRecord(value)) {
+          return [key, Object.fromEntries(Object.entries(value).map(([name, child]) => [name, mapSchema(child, visit)]))];
+        }
+        return [key, value];
+      }),
+    ),
+  );
+}
+
+function stripImplied(schema: JsonSchema): JsonSchema {
+  return Object.fromEntries(
+    Object.entries(schema).filter(
+      ([key, value]) =>
+        !(key === "minimum" && value === Number.MIN_SAFE_INTEGER) &&
+        !(key === "maximum" && value === Number.MAX_SAFE_INTEGER) &&
+        !(key === "additionalProperties" && value === false),
+    ),
+  );
+}
+
+function sharedEnumValues(schema: JsonSchema): unknown[] | null {
+  return Array.isArray(schema.enum) && schema.enum.length >= MIN_SHARED_ENUM_LENGTH ? schema.enum : null;
+}
+
+interface EnumUse {
+  values: unknown[];
+  uses: number;
+  base?: string;
+}
+
+function collectEnumUses(schemas: readonly unknown[]): Map<string, EnumUse> {
+  const found = new Map<string, EnumUse>();
+  for (const schema of schemas) {
+    mapSchema(schema, (node) => {
+      const values = sharedEnumValues(node);
+      if (values) {
+        const key = JSON.stringify(values);
+        found.set(key, { values, uses: (found.get(key)?.uses ?? 0) + 1 });
+      }
+      return node;
+    });
+  }
+  const largestFirst = [...found].sort((a, b) => b[1].values.length - a[1].values.length);
+  for (const [, entry] of largestFirst) {
+    const members = new Set(entry.values);
+    const match = largestFirst.find(
+      ([key, other]) =>
+        key.length >= MIN_COMPOSED_BASE_BYTES &&
+        other.values.length < entry.values.length &&
+        other.values.every((value) => members.has(value)),
+    );
+    if (!match) continue;
+    entry.base = match[0];
+    match[1].uses += entry.uses;
+  }
+  return found;
+}
+
+export function compactFieldSchemas(fieldSchemas: JsonSchema): { fieldSchemas: JsonSchema; $defs: JsonSchema } {
+  const stripped = Object.entries(fieldSchemas).map(([name, schema]) => [name, mapSchema(schema, stripImplied)] as const);
+  const enumUses = collectEnumUses(stripped.map(([, schema]) => schema));
+  const $defs: JsonSchema = {};
+  const names = new Map<string, string>();
+
+  const reference = (values: unknown[]): JsonSchema => {
+    const key = JSON.stringify(values);
+    const entry = enumUses.get(key);
+    const base = entry?.base === undefined ? undefined : enumUses.get(entry.base);
+    if (!base && (entry?.uses ?? 0) < 2) return { enum: values };
+    let name = names.get(key);
+    if (name === undefined) {
+      const covered = new Set(base?.values);
+      const body = base ? { anyOf: [reference(base.values), { enum: values.filter((value) => !covered.has(value)) }] } : { enum: values };
+      name = `enum${names.size + 1}`;
+      names.set(key, name);
+      $defs[name] = body;
+    }
+    return { $ref: `#/$defs/${name}` };
+  };
+
+  const compacted = stripped.map(([name, schema]) => [
+    name,
+    mapSchema(schema, (node) => {
+      const values = sharedEnumValues(node);
+      if (!values) return node;
+      const { enum: _inline, ...rest } = node;
+      return { ...rest, ...reference(values) };
+    }),
+  ]);
+  return { fieldSchemas: Object.fromEntries(compacted), $defs };
+}
