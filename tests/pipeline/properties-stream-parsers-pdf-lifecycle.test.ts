@@ -296,7 +296,7 @@ describe("streaming CSV parser and direct lot validation", () => {
     for (let i = 60; i < 120; i++) {
       lines.push(`1099-B,10 sh ACME ${i},01/10/2024,05/12/2025,${(500 + i).toFixed(2)},${(400 + i).toFixed(2)},Long-Term,Yes`);
     }
-    lines.push("1099-DIV,TAX YEAR,PAYER NAME 1,ACCOUNT NUMBER,ORDINARY DIV,QUALIFIED DIV,NON DIVIDEND DIST");
+    lines.push("1099-DIV,TAX YEAR,PAYER NAME 1,ACCOUNT NUMBER,ORDINARY DIV,QUALIFIED DIV,SEC 1202 GAIN");
     lines.push("1099-DIV,2025,TestBroker,99887766,250.00,150.00,12.00");
     lines.push("1099-INT,TAX YEAR,PAYER NAME 1,ACCOUNT NUMBER,INT INCOME");
     lines.push("1099-INT,2025,TestBroker,99887766,75.00");
@@ -314,7 +314,7 @@ describe("streaming CSV parser and direct lot validation", () => {
     expect(streamed).toEqual(materialized);
     expect(exactBudget.used).toBe(lines.length);
     expect(streamed.capitalLots.length).toBe(120);
-    expect(streamed.warnings[0]).toContain('unsupported 1099-DIV column "NON DIVIDEND DIST"');
+    expect(streamed.warnings[0]).toContain('unsupported 1099-DIV column "SEC 1202 GAIN"');
     expect(streamed.warnings[1]).toContain("skipped a total row");
     const div = streamed.form1099Divs?.[0];
     const matDiv = materialized.form1099Divs?.[0];

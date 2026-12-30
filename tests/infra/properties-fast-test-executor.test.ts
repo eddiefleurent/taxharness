@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { chunkTestFiles, resolveVitestWorkers, VITEST_BATCH_SIZE } from "../../scripts/verify/run-tests-fast.js";
+import { eligible } from "../../scripts/verify/test-fast-eligibility.js";
 
 const root = mkdtempSync(join(tmpdir(), "taxharness-fast-executor-"));
 mkdirSync(join(root, "tests"));
@@ -402,6 +403,137 @@ describe("affected test executor", () => {
       if (whitespaceFile) rmSync(at(whitespaceFile), { force: true });
       rmSync(cacheDirFast, { recursive: true, force: true });
       rmSync(cacheDirCached, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it("routes nested pure suites, nested helpers, direct node:zlib, and import-fixtures suites to bunFast while keeping fixture, node:fs, unsafe-helper, and root-escaping suites out", async () => {
+    const id = randomUUID();
+    const statesDir = join(root, "tests", "tax", "states");
+    const parsersDir = join(root, "tests", "parsers");
+    const helpersDir = join(root, "tests", "helpers");
+    const fixturesDir = join(root, "tests", "fixtures");
+    mkdirSync(statesDir, { recursive: true });
+    mkdirSync(parsersDir, { recursive: true });
+    mkdirSync(helpersDir, { recursive: true });
+    mkdirSync(fixturesDir, { recursive: true });
+
+    const importFixturesLink = `tests/helpers/import-fixtures.ts`;
+    const unsafeHelperPath = `tests/helpers/unsafe-${id}.ts`;
+    const fixtureModulePath = `tests/fixtures/table-${id}.ts`;
+    const nestedPureFile = `tests/tax/states/fast-nested-${id}.test.ts`;
+    const directZlibFile = `tests/fast-zlib-${id}.test.ts`;
+    const importFixturesFile = `tests/parsers/fast-import-fixtures-${id}.test.ts`;
+    const nestedFixtureFile = `tests/tax/states/fallback-fixture-${id}.test.ts`;
+    const nestedFsFile = `tests/tax/states/fallback-fs-${id}.test.ts`;
+    const nestedUnsafeHelperFile = `tests/tax/states/fallback-unsafe-helper-${id}.test.ts`;
+
+    symlinkSync(join(process.cwd(), "tests", "helpers", "import-fixtures.ts"), at(importFixturesLink));
+    writeFileSync(
+      at(unsafeHelperPath),
+      ['import { existsSync } from "node:fs";', "export const hasFile = (p: string) => existsSync(p);"].join("\n"),
+    );
+    writeFileSync(at(fixtureModulePath), "export const SAMPLE_ROW = 42;\n");
+
+    writeFileSync(
+      at(nestedPureFile),
+      [
+        'import { expect, it } from "vitest";',
+        'import { d } from "../../../src/tax/core/params-years.js";',
+        'import { makeZip } from "../../helpers/import-fixtures.js";',
+        'it("runs nested pure state suite with nested helper", () => {',
+        "  expect(d(100)).toBe(10_000);",
+        '  expect(makeZip([{ name: "a.txt", content: "hi", method: 8 }]).byteLength).toBeGreaterThan(0);',
+        "});",
+      ].join("\n"),
+    );
+    writeFileSync(
+      at(directZlibFile),
+      [
+        'import { deflateRawSync, inflateRawSync } from "node:zlib";',
+        'import { expect, it } from "vitest";',
+        'it("round-trips node:zlib in bunFast", () => {',
+        '  const roundTrip = inflateRawSync(deflateRawSync(Buffer.from("taxharness"))).toString("utf8");',
+        '  expect(roundTrip).toBe("taxharness");',
+        "});",
+      ].join("\n"),
+    );
+    writeFileSync(
+      at(importFixturesFile),
+      [
+        'import { expect, it } from "vitest";',
+        'import { makeZip } from "../helpers/import-fixtures.js";',
+        'it("runs import-fixtures-backed suite in bunFast", () => {',
+        '  const zip = makeZip([{ name: "sheet.xml", content: "<x/>", method: 8 }]);',
+        "  expect(zip[0]).toBe(0x50);",
+        "  expect(zip[1]).toBe(0x4b);",
+        "});",
+      ].join("\n"),
+    );
+    writeFileSync(
+      at(nestedFixtureFile),
+      [
+        'import { expect, it } from "vitest";',
+        `import { SAMPLE_ROW } from "../../fixtures/table-${id}.js";`,
+        'it("keeps fixture-backed nested suite on vitestFallback", () => {',
+        "  expect(SAMPLE_ROW).toBe(42);",
+        "});",
+      ].join("\n"),
+    );
+    writeFileSync(
+      at(nestedFsFile),
+      [
+        'import { existsSync } from "node:fs";',
+        'import { expect, it } from "vitest";',
+        'it("keeps node:fs nested suite on vitestFallback", () => {',
+        '  expect(typeof existsSync).toBe("function");',
+        "});",
+      ].join("\n"),
+    );
+    writeFileSync(
+      at(nestedUnsafeHelperFile),
+      [
+        'import { expect, it } from "vitest";',
+        `import { hasFile } from "../../helpers/unsafe-${id}.js";`,
+        'it("keeps unsafe-helper nested suite on vitestFallback", () => {',
+        '  expect(typeof hasFile).toBe("function");',
+        "});",
+      ].join("\n"),
+    );
+
+    const escapeSource = [
+      'import { expect, it } from "vitest";',
+      'import { d } from "../../../../src/tax/core/params-years.js";',
+      'it("escapes root", () => { expect(d(1)).toBe(100); });',
+    ].join("\n");
+    expect(eligible(`tests/tax/states/escape-${id}.test.ts`, escapeSource, root)).toBe(false);
+
+    try {
+      const result = await invoke([
+        nestedPureFile,
+        directZlibFile,
+        importFixturesFile,
+        nestedFixtureFile,
+        nestedFsFile,
+        nestedUnsafeHelperFile,
+      ]);
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.report.passed).toBe(true);
+      expect(result.report.bunFast).toEqual([nestedPureFile, directZlibFile, importFixturesFile]);
+      expect(result.report.vitestFallback).toEqual([nestedFixtureFile, nestedFsFile, nestedUnsafeHelperFile]);
+    } finally {
+      for (const file of [
+        nestedPureFile,
+        directZlibFile,
+        importFixturesFile,
+        nestedFixtureFile,
+        nestedFsFile,
+        nestedUnsafeHelperFile,
+        unsafeHelperPath,
+        fixtureModulePath,
+        importFixturesLink,
+      ]) {
+        rmSync(at(file), { force: true });
+      }
     }
   }, 60000);
 });

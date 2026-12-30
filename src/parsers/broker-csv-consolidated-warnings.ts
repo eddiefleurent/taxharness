@@ -26,6 +26,11 @@ export function truncateColLabel(raw: string): string {
   return raw.length > MAX_COL_LABEL_LEN ? `${raw.slice(0, MAX_COL_LABEL_LEN - 3)}...` : raw;
 }
 
+export function cappedGainWarning(label: string, box2a: number, box2b: number, box2d: number): string | undefined {
+  if (box2b <= box2a && box2d <= box2a - box2b) return undefined;
+  return `${label}: 1099-DIV Box 2b and Box 2d amounts exceed Box 2a total capital gain distributions; the excess is not counted, verify Box 2a against your official 1099-DIV`;
+}
+
 interface ConsolidatedWarningTracker {
   resetSection: () => void;
   push: (message: string) => void;
