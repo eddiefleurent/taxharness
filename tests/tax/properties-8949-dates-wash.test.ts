@@ -120,6 +120,7 @@ function printedRows(lots: readonly CapitalLot[]) {
     {
       acquired: string | undefined;
       sold: string | undefined;
+      basis: string | undefined;
       code: string | undefined;
       adjustment: string | undefined;
       gain: string | undefined;
@@ -141,6 +142,7 @@ function printedRows(lots: readonly CapitalLot[]) {
         rows.set(lot.id, {
           acquired: part.fields.text[f.dateAcquired],
           sold: part.fields.text[f.dateSold],
+          basis: part.fields.text[f.basis],
           code: part.fields.text[f.code],
           adjustment: part.fields.text[f.adjustment],
           gain: part.fields.text[f.gainLoss],
@@ -236,8 +238,15 @@ describe("Form 8949 date and wash-sale properties", () => {
             expect(row.adjustment !== undefined).toBe(wash > 0);
             if (wash > 0) expect(printedCents(row.adjustment)).toBe(wash);
           } else {
-            const corrected = !lot.covered && lot.reportedOn1099B !== false && lot.adjustmentCode?.includes("B");
-            expect(printedCents(row.adjustment)).toBe(corrected ? expectedWash(lot) : expectedAdjustment(lot));
+            const basis = printedCents(row.basis);
+            const adjustment = printedCents(row.adjustment);
+            if (lot.covered || lot.reportedOn1099B === false) {
+              expect(basis).toBe(lot.costBasisCents);
+              expect(adjustment).toBe(expectedAdjustment(lot));
+            } else {
+              expect(adjustment).toBe(expectedWash(lot));
+            }
+            expect(lot.proceedsCents - basis + adjustment).toBe(printedCents(row.gain));
             if (!lot.adjustmentCode?.includes("W")) {
               expect(row.code?.includes("W") ?? false).toBe(clampedWash(lot) > 0);
             }

@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { form8949RowFields, mapForm8949Sheets, mapScheduleDFields, SCHEDULE_D_FIELDS } from "../../src/export/federal/irs-field-maps.js";
+import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
 const dollars = (value: string | undefined) => Number((value || "0").replaceAll(",", "").replace("(", "-").replace(")", ""));
@@ -45,6 +46,11 @@ it("reports corrected noncovered basis and retains only the wash loss in column 
         const fields = page?.fields.text ?? {};
         expect(fields[row.code]).toBe(wash ? "BW" : "B");
         expect([row.basis, row.adjustment, row.gainLoss].map((key) => dollars(fields[key]))).toEqual([basis, adjustment, gain]);
+        const items = buildFilingPlan(draft, result).sections.find((section) => section.id === "capital_gains")!.items;
+        const amount = (label: string) => items.find((item) => item.label === `Box ${box} ${label}`)?.amountCents;
+        expect(amount("Cost basis")).toBe(sd[`${term}TermBasisCents`]);
+        expect(amount("Form 8949 adjustments") ?? 0).toBe(sd[`${term}TermAdjustmentsCents`]);
+        expect(amount("Net gain/(loss)")).toBe(gain * 100);
         const schedule = mapScheduleDFields(draft, result).text;
         expect((["Basis", "Adjustments", "GainLoss"] as const).map((col) => dollars(schedule[SCHEDULE_D_FIELDS[`${line}${col}`]]))).toEqual(
           [basis, adjustment, gain],

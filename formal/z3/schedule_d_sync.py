@@ -112,14 +112,23 @@ def printed_line(lot):
     return 0 if lot["covered"] else 1
 
 
+def printed_lot(lot):
+    line = printed_line(lot)
+    found = form_8949_adjustments_expected({"kind": "lot", **lot})
+    wash = found["effectiveWashSaleCents"]
+    adjustment = found["form8949AdjustmentCents"]
+    if line == 1 and found["form8949AdjustmentCode"] in ("B", "BW"):
+        adjustment = wash
+    basis = lot["proceedsCents"] + adjustment - found["form8949GainLossCents"]
+    return line, lot["proceedsCents"], basis, wash, adjustment
+
+
 def printed_part(lots, term, mode):
-    rows = [(printed_line(lot), lot, form_8949_adjustments_expected({"kind": "lot", **lot})) for lot in lots if lot["term"] == term.lower()]
+    rows = [printed_lot(lot) for lot in lots if lot["term"] == term.lower()]
     prefix = f"{term.lower()}Term"
     return {
-        f"{prefix}ProceedsCents": printed_column([(line, IntVal(lot["proceedsCents"])) for line, lot, _ in rows], mode),
-        f"{prefix}BasisCents": printed_column([(line, IntVal(lot["costBasisCents"])) for line, lot, _ in rows], mode),
-        f"{prefix}WashSalesCents": printed_column([(line, IntVal(found["effectiveWashSaleCents"])) for line, _, found in rows], mode),
-        f"{prefix}AdjustmentsCents": printed_column([(line, IntVal(found["form8949AdjustmentCents"])) for line, _, found in rows], mode),
+        f"{prefix}{name}Cents": printed_column([(row[0], IntVal(row[index])) for row in rows], mode)
+        for index, name in enumerate(("Proceeds", "Basis", "WashSales", "Adjustments"), start=1)
     }
 
 

@@ -64,6 +64,12 @@ def printed_line_rows(mode):
     ]
     pennies = [sale("short", 0, 1_040, 940) for _ in range(5)] + [sale("long", 1, 1_060, 960) for _ in range(5)]
     return [
+        row(mode=mode, lots=[
+            sale(term, 1, 90_000, 85_000, source=source, adjustmentCode=code, adjustmentCents=amount, washSaleDisallowedCents=wash),
+        ])
+        for term in ("short", "long") for source in ("1099-b", "crypto")
+        for code, amount, wash in (("B", -15_000, 0), ("BW", -9_000, 6_000))
+    ] + [
         row(mode=mode, lots=each_line), row(mode=mode, lots=adjusted), row(mode=mode, lots=pennies),
         *[row(mode=mode, lots=[found]) for found in (*each_line[::2], *adjusted)],
         row(mode=mode, k1=[149, 250], carryovers=[151, 349], distributions=700),
