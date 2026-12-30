@@ -96,26 +96,43 @@ function loadTemplatesForPlan(keys: readonly string[]): OfficialStateTemplates |
   return templates;
 }
 
-function readbackOf(
-  code: FilingStateCode,
-  draft: TaxReturnInputDraft,
-  strictPdf: boolean,
-): Promise<{ readback: FormFieldValues; warnings: string[]; unmapped: number }> {
-  const { result, plan, spec } = planFor(code, draft);
+interface ReadbackResult {
+  readback: FormFieldValues;
+  warnings: string[];
+  unmapped: number;
+  entries: number;
+  templatesLoaded: boolean;
+}
+
+const strictReadbackCache = new Map<string, Promise<ReadbackResult>>();
+
+function readbackOf(code: FilingStateCode, draft: TaxReturnInputDraft, strictPdf: boolean): Promise<ReadbackResult> {
   if (!strictPdf) {
+    const { result, plan, spec } = planFor(code, draft);
     const mapped = spec.mapFields(draft, plan.stateReturn, result, plan.residency);
-    return Promise.resolve({ readback: mapped, warnings: mapped.warnings, unmapped: 0 });
+    return Promise.resolve({ readback: mapped, warnings: mapped.warnings, unmapped: 0, entries: 1, templatesLoaded: false });
   }
-  const templates = loadTemplatesForPlan(plan.specs.map((s) => s.key));
-  if (!templates) {
-    const mapped = spec.mapFields(draft, plan.stateReturn, result, plan.residency);
-    return Promise.resolve({ readback: mapped, warnings: mapped.warnings, unmapped: 0 });
-  }
-  return fillStatePlanSpecs(plan, draft, result, templates, { includeForms: true, flatten: false, strict: true }).then((filled) => ({
-    readback: filled.entries[0]!.readback,
-    warnings: filled.entries[0]!.warnings,
-    unmapped: filled.unmappedFields.length,
-  }));
+  const key = `${code}:${JSON.stringify(draft)}`;
+  const cached = strictReadbackCache.get(key);
+  if (cached) return cached;
+  const pending = (async (): Promise<ReadbackResult> => {
+    const { result, plan, spec } = planFor(code, draft);
+    const templates = loadTemplatesForPlan(plan.specs.map((s) => s.key));
+    if (!templates) {
+      const mapped = spec.mapFields(draft, plan.stateReturn, result, plan.residency);
+      return { readback: mapped, warnings: mapped.warnings, unmapped: 0, entries: 1, templatesLoaded: false };
+    }
+    const filled = await fillStatePlanSpecs(plan, draft, result, templates, { includeForms: false, flatten: false, strict: true });
+    return {
+      readback: filled.entries[0]!.readback,
+      warnings: filled.entries[0]!.warnings,
+      unmapped: filled.unmappedFields.length,
+      entries: filled.entries.length,
+      templatesLoaded: true,
+    };
+  })();
+  strictReadbackCache.set(key, pending);
+  return pending;
 }
 
 function iaAmount(text: Record<string, string>, field: string): string {
@@ -343,12 +360,11 @@ describe("cross-state OSTC strict export property suite (all 38 official residen
       `${code} (${key}): strict real-PDF OSTC export passes with zero unmapped fields`,
       async () => {
         const draft = buildOstcDraft(code);
-        const { result, plan } = planFor(code, draft);
-        const templates = loadTemplatesForPlan(plan.specs.map((s) => s.key));
-        if (!templates) throw new Error(`Missing template for ${code}`);
-        const filled = await fillStatePlanSpecs(plan, draft, result, templates, { includeForms: true, flatten: false, strict: true });
-        expect(filled.unmappedFields).toEqual([]);
-        expect(filled.entries.length).toBe(plan.specs.length);
+        const { plan } = planFor(code, draft);
+        const readback = await readbackOf(code, draft, true);
+        if (!readback.templatesLoaded) throw new Error(`Missing template for ${code}`);
+        expect(readback.unmapped).toBe(0);
+        expect(readback.entries).toBe(plan.specs.length);
       },
       30_000,
     );
@@ -391,7 +407,7 @@ describe("Ohio part-year OSTC keeps the Schedule of Credits consistent with IT 1
     expect(otherStateCreditCentsOf(plan.stateReturn)).toBeGreaterThan(0);
     const templates = loadTemplatesForPlan(plan.specs.map((s) => s.key));
     if (!templates) throw new Error("Missing Ohio templates");
-    const filled = await fillStatePlanSpecs(plan, draft, result, templates, { includeForms: true, flatten: false, strict: true });
+    const filled = await fillStatePlanSpecs(plan, draft, result, templates, { includeForms: false, flatten: false, strict: true });
     expect(filled.unmappedFields).toEqual([]);
     const text = filled.entries[0]!.readback.text;
     const dollars = (field: string): number => Number(text[field] ?? "0");

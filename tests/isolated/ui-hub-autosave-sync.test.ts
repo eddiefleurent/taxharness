@@ -176,6 +176,7 @@ async function makeConflict(view: HubView): Promise<void> {
 describe("Workbench auto-save to the active Hub return", () => {
   it("saves a burst of edits once, without the drawer, and drops the device-storage prompt", async () => {
     const view = await openHubReturn();
+    vi.useFakeTimers();
     expect(view.status()).toBe("Saved");
     expect(document.querySelector('[data-testid="draft-opt-in"]')).toBeNull();
     for (const value of ["61000", "62000", "63000"]) await view.type(value);
@@ -187,6 +188,7 @@ describe("Workbench auto-save to the active Hub return", () => {
 
   it("saves pending edits to the return being left before opening another one", async () => {
     const view = await openHubReturn();
+    vi.useFakeTimers();
     await view.type("64000");
     await openFromDrawer(view, view.other);
     expect(view.stored()).toEqual({ head: 2, wages: 6_400_000 });
@@ -195,8 +197,8 @@ describe("Workbench auto-save to the active Hub return", () => {
   });
 
   it("detaches when the sample return replaces the page, so the Hub copy is never overwritten", async () => {
-    vi.useFakeTimers();
     const view = await openHubReturn();
+    vi.useFakeTimers();
     await view.click("Load Sample Return");
     await actUntil(() => document.querySelector('[data-testid="sample-replace-confirm"]'));
     await view.click("Load sample");
@@ -211,6 +213,7 @@ describe("Workbench auto-save to the active Hub return", () => {
 
   it("keeps edits and retries after the local server stops answering", async () => {
     const view = await openHubReturn();
+    vi.useFakeTimers();
     view.offline.value = true;
     await view.type("65000");
     await waitStatus(view, "Not saved — retrying");
@@ -223,8 +226,8 @@ describe("Workbench auto-save to the active Hub return", () => {
 
 describe("Workbench live sync from taxharness mcp", () => {
   it("loads an external revision while clean, without writing it back", async () => {
-    vi.useFakeTimers();
     const view = await openHubReturn();
+    vi.useFakeTimers();
     await mcpSetWages(view, 7_700_000);
     await waitStatus(view, "Synced from MCP");
     await actUntil(() => (dollars(view.wages()) === 77_000 ? true : null));
@@ -240,8 +243,8 @@ describe("Workbench live sync from taxharness mcp", () => {
   });
 
   it("surfaces a conflict for unsaved edits, overwrites nothing, and Reload latest loads the Hub version", async () => {
-    vi.useFakeTimers();
     const view = await openHubReturn();
+    vi.useFakeTimers();
     await makeConflict(view);
     expect(dollars(view.wages())).toBe(61_000);
     await act(async () => {
@@ -278,13 +281,17 @@ describe("Workbench live sync from taxharness mcp", () => {
 
 describe("Hub sync controller", () => {
   it("never overwrites a revision this tab has not shown, and converges unless it reports a conflict", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const draft = (wages: number): TaxReturnInputDraft => ({
       taxYear: 2025,
       w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: wages, box2FedWithheldCents: 0 }],
     });
     const wagesOf = (input: TaxReturnInputDraft) => input.w2s?.[0]?.box1WagesCents ?? -1;
     const step = fc.record({ kind: fc.constantFrom("edit", "remote", "event", "tick", "flush", "lostReply"), ticks: fc.nat(3) });
-    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const tick = async () => {
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+    };
     await fc.assert(
       fc.asyncProperty(fc.array(step, { minLength: 1, maxLength: 20 }), async (steps) => {
         const server = { head: 1, wages: 100 };

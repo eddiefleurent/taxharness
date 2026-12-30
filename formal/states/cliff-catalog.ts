@@ -299,10 +299,11 @@ function crossing(target: number, at: (income: number) => number, low: number, l
   return after;
 }
 
-export function stateScenarios(row: StateCase, centers: readonly number[] = []): Scenario[] {
+export function stateScenarios(row: StateCase, centers: readonly number[] = [], options: { boundaries?: boolean } = {}): Scenario[] {
   const { state: jurisdiction, taxYear, filingStatus } = row;
   const base = { jurisdiction, taxYear, filingStatus };
   const joint = filingStatus === "mfj";
+  const withBoundaries = options.boundaries !== false;
   const scenarios: Scenario[] = [];
   function add(
     id: string, extra: Partial<TaxReturnInputDraft> = {}, gain = 0, treasury = 0,
@@ -316,49 +317,53 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
         ...(treasury ? { form1099Ints: [{ id: "treasury", payer: "Cliff fixture", box1InterestCents: 0, box3UsTreasuryInterestCents: treasury }] } : {}),
       }),
     };
-    const at = cachedCalculator(scenario);
-    const edges: Boundary[] = [];
-    for (const step of statutoryCliffs(row, gain)) {
-      const income = step.basis === "agi" ? step.threshold
-        : crossing(step.threshold, (amount) => at(amount).state.taxableIncomeCents, minimum);
-      if (income <= minimum || income >= maxIncome) continue;
-      const previous = at(income - 1).state;
+    if (withBoundaries) {
+      const at = cachedCalculator(scenario);
+      const edges: Boundary[] = [];
+      for (const step of statutoryCliffs(row, gain)) {
+        const income = step.basis === "agi" ? step.threshold
+          : crossing(step.threshold, (amount) => at(amount).state.taxableIncomeCents, minimum);
+        if (income <= minimum || income >= maxIncome) continue;
+        const previous = at(income - 1).state;
 
 
-      const rawRefundableStep = jurisdiction === "HI" || jurisdiction === "NM" || jurisdiction === "OK";
-      const oracleInput = rawRefundableStep && !previous.totalTaxCents
-        ? { ...previous, totalTaxCents: 1 } : previous;
-      const expected = typeof step.expectedIncrease === "number" ? step.expectedIncrease : step.expectedIncrease(oracleInput);
-      if (expected <= 1) continue;
-      const rule = step.authority.split(": https://")[0] ?? step.authority;
-      edges.push(boundary(scenario, rule, step.authority, income, expected + step.tolerance - 1,
-        step.basis === "agi" ? "agi" : "state taxable income", step.threshold));
+        const rawRefundableStep = jurisdiction === "HI" || jurisdiction === "NM" || jurisdiction === "OK";
+        const oracleInput = rawRefundableStep && !previous.totalTaxCents
+          ? { ...previous, totalTaxCents: 1 } : previous;
+        const expected = typeof step.expectedIncrease === "number" ? step.expectedIncrease : step.expectedIncrease(oracleInput);
+        if (expected <= 1) continue;
+        const rule = step.authority.split(": https://")[0] ?? step.authority;
+        edges.push(boundary(scenario, rule, step.authority, income, expected + step.tolerance - 1,
+          step.basis === "agi" ? "agi" : "state taxable income", step.threshold));
+      }
+      scenario.boundaries = edges;
     }
-    scenario.boundaries = edges;
     scenarios.push(scenario);
   }
 
   add("wages");
   const wageScenario = scenarios[0];
   if (wageScenario === undefined) throw new Error("Missing wage scenario");
-  const additions = supplementalWageBoundaries(wageScenario);
-  wageScenario.boundaries = [...wageScenario.boundaries, ...additions];
-  if (jurisdiction === "NY") configureNyRecapture(wageScenario);
-  if (jurisdiction === "MN") configureMnTaxTable(wageScenario);
-  if (jurisdiction === "SC") configureScTaxTable(wageScenario);
-  if (jurisdiction === "OR") configureOrTaxTable(wageScenario);
-  if (jurisdiction === "CA") configureCaTaxTable(wageScenario);
-  if (jurisdiction === "NY") configureNyTaxTable(wageScenario);
-  if (jurisdiction === "NJ") configureNjTaxTable(wageScenario);
-  if (jurisdiction === "DC") configureDcTaxTable(wageScenario);
-  if (jurisdiction === "MD") {
-    configureMdPovertyCredit(wageScenario, joint ? 2 : 1);
-    configureMdTaxTable(wageScenario);
+  if (withBoundaries) {
+    const additions = supplementalWageBoundaries(wageScenario);
+    wageScenario.boundaries = [...wageScenario.boundaries, ...additions];
+    if (jurisdiction === "NY") configureNyRecapture(wageScenario);
+    if (jurisdiction === "MN") configureMnTaxTable(wageScenario);
+    if (jurisdiction === "SC") configureScTaxTable(wageScenario);
+    if (jurisdiction === "OR") configureOrTaxTable(wageScenario);
+    if (jurisdiction === "CA") configureCaTaxTable(wageScenario);
+    if (jurisdiction === "NY") configureNyTaxTable(wageScenario);
+    if (jurisdiction === "NJ") configureNjTaxTable(wageScenario);
+    if (jurisdiction === "DC") configureDcTaxTable(wageScenario);
+    if (jurisdiction === "MD") {
+      configureMdPovertyCredit(wageScenario, joint ? 2 : 1);
+      configureMdTaxTable(wageScenario);
+    }
+    if (jurisdiction === "RI") configureRiTaxTable(wageScenario);
+    if (jurisdiction === "CT") configureCtTaxTable(wageScenario);
+    if (jurisdiction === "AR" && wageScenario.taxYear === 2025) configureArTaxTable(wageScenario);
+    if (jurisdiction === "WI") configureWiTaxTable(wageScenario);
   }
-  if (jurisdiction === "RI") configureRiTaxTable(wageScenario);
-  if (jurisdiction === "CT") configureCtTaxTable(wageScenario);
-  if (jurisdiction === "AR" && wageScenario.taxYear === 2025) configureArTaxTable(wageScenario);
-  if (jurisdiction === "WI") configureWiTaxTable(wageScenario);
   if (jurisdiction === "MD") {
     add("capital-gain", {}, d(2_000));
     const mdGainScenario = scenarios[scenarios.length - 1];
@@ -643,7 +648,7 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
       boundary(vaLitc, "Virginia Low-Income Individuals Tax Credit (FPL) eligibility", vaLitcLaw, fplThreshold + 1, d(300) * vaExemptions),
     ];
     scenarios.push(vaLitc);
-    for (const scenario of scenarios) configureVaTaxTable(scenario);
+    if (withBoundaries) for (const scenario of scenarios) configureVaTaxTable(scenario);
   }
   if (jurisdiction === "OR" && taxYear >= 2023 && filingStatus !== "mfs") {
     const phaseStart = { 2022: 0, 2023: d(25_000), 2024: d(25_750), 2025: d(26_550), 2026: d(27_250) }[taxYear];
@@ -665,36 +670,39 @@ export function stateScenarios(row: StateCase, centers: readonly number[] = []):
         },
       }),
     };
-    configureOrTaxTable(orKids, 1);
-    const at = cachedCalculator(orKids);
-    const qualifyingAt = (income: number) => {
-      const res = at(income);
-      const fedTaxSub = res.state.lines.find((line) => line.line === "10")?.amountCents ?? 0;
-      return (res.federal?.agiCents ?? income) - fedTaxSub;
-    };
-    const kidsStatute =
-      `Oregon Form OR-40 Oregon Kids Credit Worksheet line 7 (https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_${Math.min(taxYear, 2025)}.pdf)`;
-    let low = orKids.minimum ?? 0;
-    const maxScenarioIncome = orKids.maximum ?? maxIncome;
-    const kidsBoundaries: Boundary[] = [];
-    for (let pct = 1; pct <= 100; pct += 1) {
-      const target = phaseStart + (2 * pct - 1) * 2_500;
-      if (qualifyingAt(maxScenarioIncome) < target) break;
-      const income = crossing(target, qualifyingAt, low, maxScenarioIncome);
-      if (income <= (orKids.minimum ?? 0) || income > maxScenarioIncome) continue;
-      const entry = boundary(
-        orKids,
-        "Oregon Kids Credit worksheet line 7 two-decimal rounding",
-        kidsStatute,
-        income,
-        stepDropCents,
-      );
-      entry.band = true;
-      kidsBoundaries.push(entry);
-      low = income;
+    if (!withBoundaries) scenarios.push(orKids);
+    else {
+      configureOrTaxTable(orKids, 1);
+      const at = cachedCalculator(orKids);
+      const qualifyingAt = (income: number) => {
+        const res = at(income);
+        const fedTaxSub = res.state.lines.find((line) => line.line === "10")?.amountCents ?? 0;
+        return (res.federal?.agiCents ?? income) - fedTaxSub;
+      };
+      const kidsStatute =
+        `Oregon Form OR-40 Oregon Kids Credit Worksheet line 7 (https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_${Math.min(taxYear, 2025)}.pdf)`;
+      let low = orKids.minimum ?? 0;
+      const maxScenarioIncome = orKids.maximum ?? maxIncome;
+      const kidsBoundaries: Boundary[] = [];
+      for (let pct = 1; pct <= 100; pct += 1) {
+        const target = phaseStart + (2 * pct - 1) * 2_500;
+        if (qualifyingAt(maxScenarioIncome) < target) break;
+        const income = crossing(target, qualifyingAt, low, maxScenarioIncome);
+        if (income <= (orKids.minimum ?? 0) || income > maxScenarioIncome) continue;
+        const entry = boundary(
+          orKids,
+          "Oregon Kids Credit worksheet line 7 two-decimal rounding",
+          kidsStatute,
+          income,
+          stepDropCents,
+        );
+        entry.band = true;
+        kidsBoundaries.push(entry);
+        low = income;
+      }
+      orKids.boundaries = [...orKids.boundaries, ...kidsBoundaries];
+      scenarios.push(orKids);
     }
-    orKids.boundaries = [...orKids.boundaries, ...kidsBoundaries];
-    scenarios.push(orKids);
   }
   if (jurisdiction === "VT") add("treasury", {}, 0, d(130_000));
   if (jurisdiction === "NE" && filingStatus !== "mfs") {

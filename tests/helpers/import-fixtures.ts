@@ -16,15 +16,22 @@ export interface ZipFixtureEntry {
   descriptor?: "signed" | "unsigned";
 }
 
-function zipCrc32(bytes: Uint8Array): number {
-  let crc = -1;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) {
-      crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
-    }
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let value = i;
+    for (let bit = 0; bit < 8; bit++) value = value & 1 ? (value >>> 1) ^ 0xedb88320 : value >>> 1;
+    table[i] = value >>> 0;
   }
-  return (crc ^ -1) >>> 0;
+  return table;
+})();
+
+function zipCrc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
 }
 
 export function makeZip(entries: ZipFixtureEntry[], comment = ""): Uint8Array<ArrayBuffer> {
@@ -33,7 +40,10 @@ export function makeZip(entries: ZipFixtureEntry[], comment = ""): Uint8Array<Ar
   let offset = 0;
   for (const entry of entries) {
     const name = Buffer.from(entry.name);
-    const body = typeof entry.content === "string" ? Buffer.from(entry.content) : Buffer.from(entry.content);
+    const body =
+      typeof entry.content === "string"
+        ? Buffer.from(entry.content)
+        : Buffer.from(entry.content.buffer, entry.content.byteOffset, entry.content.byteLength);
     const method = entry.method ?? 0;
     const data = method === 8 ? deflateRawSync(body) : body;
     const crc = zipCrc32(body);
