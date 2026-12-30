@@ -31,16 +31,15 @@ describe("TaxCalcBench correction ledger", () => {
     expect(() => parseCsv('a,"closed" followed by junk')).toThrow("Invalid CSV");
   });
 
-  it("loads all 29 vendor corrections in the five categories and preserves the published key", () => {
+  it("loads 27 corrections in four categories and preserves the published key", () => {
     const index = indexCorrections(ledger);
     const rows = [...index.values()].flatMap((group) => [...group.values()]);
-    expect(rows).toHaveLength(29);
+    expect(rows).toHaveLength(27);
     expect([...new Set(rows.map((row) => row.category))].sort()).toEqual([
-      "ca-009-mortgage-interest",
+      "ca-sep-aggregation",
       "ny-tuition-credit",
       "va-19a-19b",
       "va-age-blind-vs-eitc",
-      "va-age-deduction",
     ]);
     const household = "ty25-va-005";
     const primary = "/ReturnState/ReturnDataState/Form760CG/PaymentsCredits/VAWithholdingPrim";

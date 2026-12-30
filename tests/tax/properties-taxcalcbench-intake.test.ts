@@ -228,7 +228,7 @@ describe("Schedule C vehicle, entertainment, depreciation and Form 8829", () => 
       ],
     });
     const { input } = mapHousehold(q, "us");
-    expect(input.scheduleCNetProfitCents).toBe((20000 - 5200 + 5000 - 1520 - 700) * 100);
+    expect(input.scheduleCNetProfitCents).toBe((20000 - 5200 + 5000 - 1520) * 100 - 53_334);
   });
 
   it("deducts Schedule E depreciable assets from rental income", () => {
@@ -276,7 +276,7 @@ describe("Schedule C vehicle, entertainment, depreciation and Form 8829", () => 
     const q = fixture({ irs1040_schedulec: [business({ gross_receipts_cash: flag(10000), ...home })] });
     const { input, warnings } = mapHousehold(q, "us");
     expect(input.homeOffice).toBeUndefined();
-    expect(input.scheduleCNetProfitCents).toBe(1_000_000 - 242_057);
+    expect(input.scheduleCNetProfitCents).toBe(1_000_000 - 241_954);
     expect(warnings.some((warning) => warning.includes("need_8829"))).toBe(false);
 
     const limited = fixture({ irs1040_schedulec: [business({ gross_receipts_cash: flag(100), ...home })] });
@@ -578,4 +578,11 @@ describe("OID state withholding and Schedule C document linking", () => {
     expect(input.caScheduleCaAdditionsCents).toBe(0);
     expect(input.caScheduleCaSubtractionsCents).toBe(0);
   });
+});
+
+it("rounds both columns of Form 3885A separately for each asset", () => {
+  const equipment = caAsset({ classification: flag("7YR"), actual_cost: flag(7500), special_depreciation_deduction: flag(3000) });
+  for (const count of [1, 2, 3, 7]) {
+    expect(mapHousehold(caFixture(Array(count).fill(equipment)), "ca").input.caScheduleCaAdditionsCents).toBe(count * 257_200);
+  }
 });

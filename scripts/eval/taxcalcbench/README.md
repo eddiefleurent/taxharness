@@ -1,6 +1,6 @@
 # TaxCalcBench TY2025 evaluation
 
-Use only [Column Tax’s pinned synthetic checkout](https://github.com/column-tax/tax-calc-bench/commit/c18e71ca1). Never use real returns. Replay existing snapshots or run the questionnaire with structured sidecars.
+Use only [Column Tax’s pinned synthetic checkout](https://github.com/column-tax/tax-calc-bench/commit/69907a4a). Never use real returns. Replay existing snapshots or run the questionnaire with structured sidecars.
 
 ## Replay offline
 
@@ -53,8 +53,10 @@ Each household is scored on the upstream fields for its own jurisdiction. The XM
 
 The published and corrected score percentages each use all scored cells as the denominator. Unavailable TaxHarness values are counted as misses and reported separately. Within $1 includes exact matches. Aggregate percentages are cell-weighted. Discrepancy rankings include numeric mismatches and show frequency, direction and mean absolute difference. State coverage depends on exposed engine fields. New York refund and tax totals use the engine's state-only amounts and can differ on fixtures with local income taxes. Refund amounts use the calculated overpayment, subject to engine coverage.
 
+The local ledger contains 27 corrections. At `69907a4a`, the Virginia age deduction and California mortgage interest corrections no longer apply. The five `ty25-ca-007` adjustments assume one SEP covers both Schedule C activities. The published score preserves the upstream treatment.
+
 ## Attribution
 
 [Pramaana Labs, `pramaana-labs/pramaana-tcb-1040`](https://github.com/pramaana-labs/pramaana-tcb-1040) published the [46-row correction ledger](https://github.com/pramaana-labs/pramaana-tcb-1040/blob/3fc6d4ce3111c71d44563448775613de2df72767/corrections/key-corrections.csv) under the MIT license. The original license is in [LICENSE.pramaana](LICENSE.pramaana).
 
-[Column Tax, Inc., `column-tax/tax-calc-bench`](https://github.com/column-tax/tax-calc-bench) published the benchmark and [TY2025 scoring paths](https://github.com/column-tax/tax-calc-bench/blob/c18e71ca1/tax_calc_bench/ty25_scoring.py) under the MIT license. The original license is in [LICENSE.column-tax](LICENSE.column-tax).
+[Column Tax, Inc., `column-tax/tax-calc-bench`](https://github.com/column-tax/tax-calc-bench) published the benchmark and [TY2025 scoring paths](https://github.com/column-tax/tax-calc-bench/blob/69907a4a/tax_calc_bench/ty25_scoring.py) under the MIT license. The original license is in [LICENSE.column-tax](LICENSE.column-tax).

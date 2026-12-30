@@ -1,5 +1,6 @@
 import { type TaxReturnInput, TaxReturnInputSchema } from "../../../src/tax/core/schemas.js";
 import { sumSafeCents } from "../../../src/tax/engine.js";
+import { applyHsaDistributions } from "./hsa.js";
 import { mergedScheduleA } from "./itemized.js";
 import { applyRetirementHints, type RetirementHints } from "./retirement.js";
 
@@ -34,7 +35,7 @@ export function mergeExtractedInput(
     form1099Ks: extracted.form1099Ks,
     formW2Gs: extracted.formW2Gs,
     form1098Es: extracted.form1098Es,
-    form1099SAs: extracted.form1099SAs,
+    form1099SAs: applyHsaDistributions(extracted.form1099SAs, hints?.hsaDistributions),
     studentLoanInterest,
     capitalLots: extracted.capitalLots,
     scheduleA,

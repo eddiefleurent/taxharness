@@ -1,6 +1,7 @@
 import type { Form1099R, Form8606Input, TaxReturnInputDraft } from "../../../src/tax/core/schemas.js";
 import { sumSafeCents } from "../../../src/tax/engine.js";
 import type { Fields } from "./fields.js";
+import type { hsaDistributionHints } from "./hsa.js";
 
 type Owner = "primary" | "spouse";
 
@@ -11,6 +12,7 @@ interface RowHint {
 }
 
 export interface RetirementHints {
+  hsaDistributions?: ReturnType<typeof hsaDistributionHints>;
   rows: RowHint[];
   distributionBudgetCents: Partial<Record<Owner, number>>;
   form8606?: Form8606Input;

@@ -102,7 +102,7 @@ describe("amortization detail versus summary", () => {
 
   it("sums noFormAmortization, Form 4562 line 43 previous_costs, and current-year amortizable assets", () => {
     const q = scheduleCWith({ noFormAmortization: flag(2500), amortizable_assets_group: amortizableGroup });
-    expect(mapHousehold(q, "us").input.scheduleCNetProfitCents).toBe((20000 - 2500 - 100 - 600) * 100);
+    expect(mapHousehold(q, "us").input.scheduleCNetProfitCents).toBe((20000 - 2500) * 100 - 53_334);
   });
 
   it("uses the summary field when no amortizable detail is present", () => {
@@ -146,11 +146,12 @@ describe("amortization detail versus summary", () => {
             }),
           ],
         });
-        const expectedProfitCents = (receipts - noForm - previousCosts - asset1 - asset2) * 100;
+        const expectedProfitCents =
+          (receipts - noForm - previousCosts) * 100 - Math.round((asset1 * 250) / 3) - Math.round((asset2 * 200) / 3);
         const mapped = mapHousehold(q, "us");
         expect(mapped.input.scheduleCNetProfitCents).toBe(expectedProfitCents);
         const calc = calculateReturn(mapped.input);
-        expect(calc.federal.scheduleCNetProfitCents).toBe(expectedProfitCents);
+        expect(calc.federal.scheduleCNetProfitCents).toBe(Math.round(expectedProfitCents / 100) * 100);
         expect(calc.invariants).toEqual([]);
       },
     });
@@ -545,4 +546,52 @@ describe("California Schedule CA line 24i whistleblower attorney-fee add-back", 
       },
     });
   });
+});
+
+it("uses the printed Form 8829 percentage before applying indirect expenses", () => {
+  for (const [area, total, basisPoints] of [
+    [327, 2950, 1108],
+    [1, 3, 3333],
+    [2, 3, 6667],
+  ] as const) {
+    const q = scheduleCWith({
+      business_home_area: flag(area),
+      total_home_area: flag(total),
+      irs8829_home_expenses: [{ rent_indirect_amt_input: flag(10000) }],
+    });
+    expect(mapHousehold(q, "us").input.scheduleCNetProfitCents).toBe(2_000_000 - basisPoints * 100);
+  }
+});
+
+it("keeps HSA rollovers with each owner and excludes death and prohibited distributions", () => {
+  for (const distributionCode of ["4", "5", "6"]) {
+    const q = fixture(
+      {
+        hsa_dist: {
+          hsaRolloverTP: flag(1500),
+          hsaRolloverSP: flag(250),
+          qualMedExpDispTP: flag(2355),
+          unreimbQualMedExpORTP: flag(0),
+          hsaDistsFromDeadNonSpouseTP: flag(false),
+        },
+      },
+      "married_jointly",
+    );
+    const documents = {
+      form1099SAs: [
+        { distributionCode, box1GrossDistributionCents: 85500 },
+        { owner: "spouse", distributionCode: "1", box1GrossDistributionCents: 60000 },
+        { distributionCode: "2", box1GrossDistributionCents: 100000 },
+        { distributionCode: "1", box1GrossDistributionCents: 50000, rolloverCents: 50000 },
+      ],
+    };
+    const mapped = mapHousehold(q, "us", { documents });
+    const base = mapHousehold(q, "us");
+    const replay = mergeExtractedInput(base.input, TaxReturnInputSchema.parse({ ...base.input, ...documents }), base.retirement);
+    for (const input of [mapped.input, replay]) {
+      expect(input.form1099SAs.map((form) => form.rolloverCents)).toEqual([0, 25000, 100000, 50000]);
+      if (distributionCode === "4") expect(calculateReturn(input).federal.hsa?.primary.taxableDistributionCents).toBe(85500);
+    }
+    expect(mapped.warnings.join(" ")).not.toContain("hsa_dist");
+  }
 });

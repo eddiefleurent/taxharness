@@ -83,7 +83,8 @@ function form8829Deduction(row: Fields, tentativeProfitCents: number, warnings: 
     }
     expenseRow.finish();
   }
-  const proratedIndirectCents = Math.floor((indirectCents * area) / totalArea);
+  const basisPoints = Math.round((area * 10_000) / totalArea);
+  const proratedIndirectCents = Math.round((indirectCents * basisPoints) / 10_000);
   const uncappedCents = sumSafeCents([directCents, proratedIndirectCents]);
   const deductionCents = Math.min(uncappedCents, Math.max(0, tentativeProfitCents));
   if (deductionCents !== uncappedCents) warnings.push("Form 8829 home office limited to tentative Schedule C profit.");
