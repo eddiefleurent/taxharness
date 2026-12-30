@@ -72,12 +72,12 @@ describe("diff-scoped mutation oracle certification", () => {
     for (const target of narrow.slice(0, 3)) expect(sidecarIdsForTargets(ROOT, [target])).toEqual([]);
 
     for (const harness of ["formal/mutation/oracles.ts", "formal/z3/common.py", "scripts/verify/shard-spec.ts"]) {
-      const scope = oracleScopeForChangedFiles(ROOT, [harness, "README.md"]);
+      const scope = oracleScopeForChangedFiles(ROOT, [harness, "docs/ROADMAP.md"]);
       expect(scope.targets, harness).toHaveLength(MUTATION_TARGETS.length);
       expect(scope.sidecarIds, harness).toEqual(ALL_IDS);
     }
 
-    expect(oracleScopeForChangedFiles(ROOT, ["README.md", "src/ui/App.tsx"])).toEqual({ targets: [], sidecarIds: [] });
+    expect(oracleScopeForChangedFiles(ROOT, ["docs/ROADMAP.md", "src/ui/App.tsx"])).toEqual({ targets: [], sidecarIds: [] });
   }, 60_000);
 
   it("loads exactly the requested captures and rejects a directory missing one of them", () => {
