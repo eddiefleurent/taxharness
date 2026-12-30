@@ -62,7 +62,22 @@ describe("state mutation roster", () => {
       expect(MUTATION_TARGETS.map((target) => target.rel)).toContain(rel);
       expect(STATE_PENDING_ANCHORS).not.toContain(rel);
     }
-    expect(STATE_PENDING_CEILING_RELS.has(PART_YEAR)).toBe(false);
+    expect(STATE_PENDING_CEILING_RELS.size).toBe(0);
+  });
+
+  it("rejects adding any file to STATE_PENDING_ANCHORS under the empty ceiling", () => {
+    fc.assert(
+      fc.property(stateFile, (extra) => {
+        expect(evaluateStateRoster([extra], asTargets([]), [extra])).toContain(
+          `${extra} may not join STATE_PENDING_ANCHORS; newly anchored state files require mutation coverage`,
+        );
+      }),
+    );
+    for (const rel of [...OSTC, ...SHARED]) {
+      expect(evaluateStateRoster(stateAnchorFiles(), MUTATION_TARGETS, [rel])).toContain(
+        `${rel} may not join STATE_PENDING_ANCHORS; newly anchored state files require mutation coverage`,
+      );
+    }
   });
 
   it("accepts any exact split between graduated and pending files", () => {
