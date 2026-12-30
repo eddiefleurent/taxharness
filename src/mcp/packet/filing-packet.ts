@@ -143,7 +143,6 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
   if (rawArgs.includeState !== undefined && typeof rawArgs.includeState !== "boolean") {
     return toolResult({ error: "Invalid includeState: must be a boolean." }, true);
   }
-
   const voucherOptions = parseVoucherOptions(rawArgs);
   if (!voucherOptions.ok) return toolResult({ error: voucherOptions.error }, true);
 
@@ -353,7 +352,9 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       ...new Set([
         ...packetWarnings,
         ...federalPacket.warnings.filter((warning) => !(identityPrefilled && warning === SCHEDULE_8812_IDENTITY.message)),
-        ...federalPacket.readiness.manualSteps.filter((step) => step.code === "FORM_2555_ATTACHMENT_REQUIRED").map((step) => step.message),
+        ...federalPacket.readiness.manualSteps
+          .filter((step) => !(identityPrefilled && step.code === "SCHEDULE_8812_IDENTITY"))
+          .map((step) => step.message),
         ...voucherWarnings,
         ...stateWarnings,
       ]),

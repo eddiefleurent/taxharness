@@ -207,6 +207,35 @@ test("omits the Schedule 8812 identity reminder when filer identity is prefilled
   expect(warnings.filter((warning) => /SCHEDULE_8812_IDENTITY|Schedule 8812: enter the name/i.test(warning))).toEqual([]);
 });
 
+test("retains the Form 1040 dependent-details reminder on a 2026 transfer-sheet return", async () => {
+  const outputDir = mkdtempSync(join(tmpdir(), "taxharness-dependent-details-warning-"));
+  tempDirs.push(outputDir);
+  const draft: TaxReturnInputDraft = {
+    taxYear: 2026,
+    filingStatus: "single",
+    roundingMode: "wholeDollar",
+    state: "none",
+    federalDependentCredits: {
+      primaryTin: "work_ssn",
+      specialSituations: false,
+      dependents: [{ tin: "work_ssn", qualifyingChildUnder17: true, meetsCitizenshipRequirement: true }],
+    },
+    form2210: { priorYearTaxCents: 0, letIrsCalculatePenalty: true },
+    w2s: [{ id: "w1", employer: "Acme", owner: "primary", box1WagesCents: 8_500_000, box2FedWithheldCents: 900_000 }],
+  };
+  const response = await dispatchLocalFilingPacket({ input: draft, outputDir, includeState: false });
+  const payload = JSON.parse(String(response.content[0]?.text)) as { error?: string; warnings?: string[] };
+  if (response.isError) throw new Error(payload.error ?? "Filing packet failed");
+  const warnings = payload.warnings ?? [];
+  expect(
+    warnings.filter((warning) =>
+      warning.startsWith(
+        "Form 1040: enter dependent names, SSNs or other taxpayer IDs, relationships, and applicable checkboxes directly on the form.",
+      ),
+    ),
+  ).toHaveLength(1);
+});
+
 test.each([2025, 2026] as const)("does not duplicate the Form 2555 reminder in the packet PDF for tax year %i", async (taxYear) => {
   const outputDir = mkdtempSync(join(tmpdir(), "taxharness-form2555-pdf-"));
   tempDirs.push(outputDir);
