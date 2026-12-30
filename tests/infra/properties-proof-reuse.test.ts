@@ -190,7 +190,7 @@ describe("reusing a finished proof", () => {
     expect(uses.map((line) => line.trim())).toEqual([
       'run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"',
       'run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"',
-      "TAXHARNESS_PROOF_CACHE: $" + "{{ github.event_name == 'push' && 'write-only' || 'read-write' }}",
+      "TAXHARNESS_PROOF_CACHE: $" + "{{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}",
       'run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"',
     ]);
     expect(ci).toMatch(/if: matrix\.lane == 'checks'\n\s+run: echo "TAXHARNESS_PROOF_CACHE/);

@@ -324,7 +324,7 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     for (const jobId of ["formal-and-eval", "export-gates", "formal-verify"]) {
       const job = workflow.jobs[jobId];
       expect(job, `${jobId} job missing from ci.yml`).not.toBeUndefined();
-      expect(job?.env?.TAXHARNESS_FORMAL_CACHE_MODE).toBe(expr("github.event_name == 'push' && 'write-only' || 'read-write'"));
+      expect(job?.env?.TAXHARNESS_FORMAL_CACHE_MODE).toBe(expr("github.event_name == 'schedule' && 'write-only' || 'read-write'"));
       expect(job?.env?.TAXHARNESS_FORMAL_NOCACHE).toBeUndefined();
 
       const cacheStep = job?.steps?.find((step) => step.name === "Cache formal verification verdicts");
