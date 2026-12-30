@@ -111,8 +111,12 @@ function unenteredWithholding(input: TaxReturnInputDraft, result: TaxCalculation
   const seeded = calculateReturnWithState({ ...input, scheduleA: { ...schA, stateAndLocalTaxesCents: withheldCents } });
   const seededCents = seeded.federal.scheduleA?.itemizedDeductionsCents ?? 0;
   const deductionCents = Math.max(0, sumSafeCents([seededCents, -(result.federal.scheduleA?.itemizedDeductionsCents ?? 0)]));
-  const netSavingsCents = sumSafeCents([seeded.federal.refundOrOwedCents, -result.federal.refundOrOwedCents]);
-  return { deductionCents, offsetByAmt: deductionCents > 0 && seeded.federal.amtCents > 0 && netSavingsCents <= 0 };
+  const offsetByAmt =
+    deductionCents > 0 &&
+    seeded.federal.deductionUsed === "itemized" &&
+    seeded.federal.amtCents > 0 &&
+    seeded.federal.totalTaxCents >= result.federal.totalTaxCents;
+  return { deductionCents, offsetByAmt };
 }
 
 export function computeItemizedGap(
@@ -141,13 +145,13 @@ export function computeItemizedGap(
           schA?.otherItemizedCents ?? 0,
         ]));
   const { deductionCents: unenteredStateWithholdingCents, offsetByAmt } = unenteredWithholding(input, result);
-  const currentItemizedCents = sumSafeCents([enteredCents, unenteredStateWithholdingCents]);
+  const currentItemizedCents = sumSafeCents([enteredCents, offsetByAmt ? 0 : unenteredStateWithholdingCents]);
   const remainingToBeatStandardCents = Math.max(0, sumSafeCents([standardDeductionCents, -currentItemizedCents]));
   return {
     standardDeductionCents,
     currentItemizedCents,
     remainingToBeatStandardCents,
-    likelyItemizing: forcedItemizing || (offsetByAmt ? enteredCents : currentItemizedCents) > standardDeductionCents,
+    likelyItemizing: forcedItemizing || currentItemizedCents > standardDeductionCents,
     ...(unenteredStateWithholdingCents > 0 && { unenteredStateWithholdingCents }),
     ...(offsetByAmt && { note: SALT_OFFSET_BY_AMT_NOTE }),
   };
@@ -224,10 +228,9 @@ export function buildOpportunities(
   }
   const forcedItemizing = params.federal.spouseItemizingForcesItemized === true && input.spouseItemizes === true;
   const unenteredCents = itemizedGap.unenteredStateWithholdingCents ?? 0;
-  const actionableItemizedCents = sumSafeCents([itemizedGap.currentItemizedCents, itemizedGap.note ? -unenteredCents : 0]);
+  const countedUnenteredCents = itemizedGap.note ? 0 : unenteredCents;
   const isCloseToStandard =
-    actionableItemizedCents > 0 &&
-    sumSafeCents([itemizedGap.standardDeductionCents, -actionableItemizedCents]) <= ITEMIZED_CLOSE_THRESHOLD_CENTS;
+    itemizedGap.currentItemizedCents > 0 && itemizedGap.remainingToBeatStandardCents <= ITEMIZED_CLOSE_THRESHOLD_CENTS;
   if (forcedItemizing || itemizedGap.likelyItemizing || isCloseToStandard) {
     const baseReason = forcedItemizing
       ? "Your spouse itemizes on a Married Filing Separately return, so your standard deduction is $0 and you must itemize."
@@ -235,10 +238,10 @@ export function buildOpportunities(
         ? "Your itemized deductions exceed the standard deduction."
         : "Your itemized deductions are close to the standard deduction.";
     const reason =
-      unenteredCents > 0 && !itemizedGap.note
+      countedUnenteredCents > 0
         ? `${baseReason} This counts state/local tax withholding not yet on Schedule A; enter the full ${formatUsd(scheduleAStateWithheldCents(input))} withheld in scheduleA.stateAndLocalTaxesCents to claim it.`
         : [baseReason, itemizedGap.note].filter(Boolean).join(" ");
-    const entered = itemizedGap.currentItemizedCents > unenteredCents;
+    const entered = itemizedGap.currentItemizedCents > countedUnenteredCents;
     addOpp("itemized", "Schedule A Itemized Deductions", reason, "#review-section-obbb-scheduleA", entered);
   }
   const balanceDueCents = result ? Math.max(0, -result.federal.refundOrOwedCents) : 0;
