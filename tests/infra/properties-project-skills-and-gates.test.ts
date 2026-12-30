@@ -97,7 +97,7 @@ function auditProjectGovernance(root: string, knownRepoFiles: ReadonlySet<string
     if (ci.jobs?.["pr-check"]?.if !== "github.event_name == 'pull_request'") {
       violations.push(".github/workflows/ci.yml: pr-check must stay scoped to pull_request so merge_group runs the full suite");
     }
-    if (ci.jobs?.build?.if !== "github.event_name != 'pull_request'") {
+    if (ci.jobs?.build?.if !== "github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'") {
       violations.push(".github/workflows/ci.yml: build job must run on non-pull_request events including merge_group");
     }
   }

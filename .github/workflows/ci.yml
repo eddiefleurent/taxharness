@@ -1,11 +1,12 @@
 name: CI
 
+# The full suite on main runs hourly, not on every merge, and does nothing when HEAD already passed.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
   merge_group:
+  schedule:
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 # Read-only token. No job here needs to write to the repo, and no secrets are used:
@@ -15,12 +16,11 @@ on:
 permissions:
   contents: read
 
-# Newer pushes to the same PR cancel the superseded run. Pushes to main share one group:
-# a run that has started always finishes, and a newer push replaces only a run that is
-# still waiting, so the newest commit always gets a full run. A re-run, merge_group and
-# workflow_dispatch each keep their own commit group and never replace a waiting push.
+# Newer pushes to the same PR cancel the superseded run. Scheduled main runs share one group:
+# a run that has started always finishes, and a newer one replaces only a run that is
+# still waiting. A re-run, merge_group and workflow_dispatch each keep their own commit group.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.event_name == 'push' && github.run_attempt == '1' && 'main' || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.event_name == 'schedule' && github.run_attempt == '1' && 'main' || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -42,10 +42,13 @@ jobs:
           - tests:3/3
     timeout-minutes: 45
     steps:
+      # Blobless history skips about 220 MB. `checks` keeps every blob: gitleaks reads each patch, and
+      # mutation-rules treats a `git show` that fails as a file that does not exist.
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: ${{ matrix.lane != 'checks' && 'blob:none' || '' }}
           persist-credentials: false
 
       - name: Set up Bun and install dependencies
@@ -53,9 +56,32 @@ jobs:
         with:
           with-node: ${{ matrix.lane == 'checks' && 'true' || 'false' }}
 
+      # PDF templates are 129 MB. Only tests, a formal lane with a planned step, or a planned E2E read them.
+      - name: Plan PR check lane
+        if: matrix.lane == 'checks' || matrix.lane == 'formal'
+        id: pr-lane-plan
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          PR_CHECK_LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          plan="$(bun scripts/verify/pr-check.ts --base "origin/${PR_BASE_REF}" --lane "${PR_CHECK_LANE}" --dry-run --json)"
+          needed="$(printf '%s' "${plan}" | bun -e 'const p = JSON.parse(await Bun.stdin.text()); console.log(p.steps.some((s) => s.name === "e2e" && !s.skipped) ? "true" : "false");')"
+          forms="${needed}"
+          if [ "${PR_CHECK_LANE}" != "checks" ]; then
+            forms="$(printf '%s' "${plan}" | bun -e 'const p = JSON.parse(await Bun.stdin.text()); console.log(p.steps.some((s) => !s.skipped) ? "true" : "false");')"
+          fi
+          echo "needed=${needed}" >> "${GITHUB_OUTPUT}"
+          echo "forms=${forms}" >> "${GITHUB_OUTPUT}"
+          if [ "${needed}" = "true" ]; then
+            version="$(./node_modules/.bin/agent-browser --version | awk '{print $NF}')"
+            test -n "${version}"
+            echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Cache IRS form templates
         id: irs-forms-cache
-        if: ${{ matrix.lane != 'cliffs' }}
+        if: ${{ startsWith(matrix.lane, 'tests:') || steps.pr-lane-plan.outputs.forms == 'true' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: assets/forms
@@ -63,7 +89,7 @@ jobs:
           restore-keys: irs-forms-${{ runner.os }}-
 
       - name: Fetch IRS form templates
-        if: ${{ matrix.lane != 'cliffs' && steps.irs-forms-cache.outputs.cache-hit != 'true' }}
+        if: ${{ (startsWith(matrix.lane, 'tests:') || steps.pr-lane-plan.outputs.forms == 'true') && steps.irs-forms-cache.outputs.cache-hit != 'true' }}
         env:
           GH_TOKEN: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}
           REPAIR_CACHED_FORMS: "1"
@@ -217,70 +243,31 @@ jobs:
           key: test-cache-pr-${{ matrix.lane }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
           restore-keys: |
             test-cache-pr-${{ matrix.lane }}-${{ runner.os }}-
-            test-cache-shard-1-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
+
+      # One cache holds every main shard's verdicts (see seed-test-verdicts). The shard-1 key only
+      # covers the hour before the first combined cache exists.
+      - name: Restore main test verdicts
+        if: ${{ startsWith(matrix.lane, 'tests:') && steps.pr-test-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-tests
+          key: test-cache-main-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
+          restore-keys: |
+            test-cache-main-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
+            test-cache-main-${{ runner.os }}-
             test-cache-shard-1-${{ runner.os }}-
-            test-cache-shard-2-${{ runner.os }}-
-            test-cache-shard-3-${{ runner.os }}-
-            test-cache-shard-4-${{ runner.os }}-
-
-      - name: Restore main test verdict shard 2
-        if: ${{ startsWith(matrix.lane, 'tests:') && steps.pr-test-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/taxharness-tests
-          key: test-cache-shard-2-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
-          restore-keys: |
-            test-cache-shard-2-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
-            test-cache-shard-2-${{ runner.os }}-
-
-      - name: Restore main test verdict shard 3
-        if: ${{ startsWith(matrix.lane, 'tests:') && steps.pr-test-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/taxharness-tests
-          key: test-cache-shard-3-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
-          restore-keys: |
-            test-cache-shard-3-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
-            test-cache-shard-3-${{ runner.os }}-
-
-      - name: Restore main test verdict shard 4
-        if: ${{ startsWith(matrix.lane, 'tests:') && steps.pr-test-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/taxharness-tests
-          key: test-cache-shard-4-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}
-          restore-keys: |
-            test-cache-shard-4-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-
-            test-cache-shard-4-${{ runner.os }}-
-
-      - name: Detect agent-browser plan for E2E cache
-        if: matrix.lane == 'checks'
-        id: pr-e2e-plan
-        env:
-          PR_BASE_REF: ${{ github.base_ref }}
-          PR_CHECK_LANE: ${{ matrix.lane }}
-        run: |
-          set -euo pipefail
-          plan="$(bun scripts/verify/pr-check.ts --base "origin/${PR_BASE_REF}" --lane "${PR_CHECK_LANE}" --dry-run --json)"
-          needed="$(printf '%s' "${plan}" | bun -e 'const p = JSON.parse(await Bun.stdin.text()); console.log(p.steps.some((s) => s.name === "e2e" && !s.skipped) ? "true" : "false");')"
-          echo "needed=${needed}" >> "${GITHUB_OUTPUT}"
-          if [ "${needed}" = "true" ]; then
-            version="$(./node_modules/.bin/agent-browser --version | awk '{print $NF}')"
-            test -n "${version}"
-            echo "version=${version}" >> "${GITHUB_OUTPUT}"
-          fi
 
       - name: Cache agent-browser Chrome binary
-        if: matrix.lane == 'checks' && steps.pr-e2e-plan.outputs.needed == 'true'
+        if: matrix.lane == 'checks' && steps.pr-lane-plan.outputs.needed == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.agent-browser/browsers
-          key: agent-browser-${{ runner.os }}-${{ steps.pr-e2e-plan.outputs.version }}
+          key: agent-browser-${{ runner.os }}-${{ steps.pr-lane-plan.outputs.version }}
 
       - name: Ensure Chrome for agent-browser when E2E is planned
-        if: matrix.lane == 'checks' && steps.pr-e2e-plan.outputs.needed == 'true'
+        if: matrix.lane == 'checks' && steps.pr-lane-plan.outputs.needed == 'true'
         env:
-          AGENT_BROWSER_VERSION: ${{ steps.pr-e2e-plan.outputs.version }}
+          AGENT_BROWSER_VERSION: ${{ steps.pr-lane-plan.outputs.version }}
         run: |
           set -euo pipefail
           version="${AGENT_BROWSER_VERSION}"
@@ -494,7 +481,8 @@ jobs:
   # IRS-forms-cache saver; every other job restores those caches read-only.
   build:
     name: Build application and bundle budget
-    if: github.event_name != 'pull_request'
+    needs: [last-passed]
+    if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -551,7 +539,8 @@ jobs:
   # requires both `build` and `static-checks`, so decoupling weakens no check.
   static-checks:
     name: Static checks
-    if: github.event_name != 'pull_request'
+    needs: [last-passed]
+    if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -629,7 +618,7 @@ jobs:
     # canceled at 9m43s on a 2-core runner. 15 minutes per shard keeps generous headroom.
     timeout-minutes: 15
     env:
-      TAXHARNESS_TEST_CACHE_MODE: ${{ github.event_name == 'push' && 'write-only' || 'read-write' }}
+      TAXHARNESS_TEST_CACHE_MODE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -678,20 +667,69 @@ jobs:
 
       # run-tests-cached.ts deterministically partitions test files across the 4 shards
       # before cache filtering, so each file belongs to exactly one shard across the matrix.
-      # Pushes to main run in write-only mode so every test executes and passing verdicts seed PR caches.
+      # Scheduled main runs use write-only mode so every test executes and passing verdicts seed PR caches.
       - name: Unit tests and AcroForm contracts
         env:
           TAXHARNESS_FAIL_ON_STDERR: "1"
           TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
         run: make test TEST_SHARD=${{ matrix.shard }}/4
 
+  # PRs can read only caches saved on main. This folds the shard verdicts into the one cache they restore.
+  # A failed shard still saves its passing files, so seed whatever exists.
+  seed-test-verdicts:
+    name: Seed PR test verdict cache
+    needs: [unit-and-acroform]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.unit-and-acroform.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore shard 1 verdicts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-tests
+          key: test-cache-shard-1-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: test-cache-shard-1-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-${{ github.run_id }}-
+
+      - name: Restore shard 2 verdicts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-tests
+          key: test-cache-shard-2-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: test-cache-shard-2-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-${{ github.run_id }}-
+
+      - name: Restore shard 3 verdicts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-tests
+          key: test-cache-shard-3-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: test-cache-shard-3-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-${{ github.run_id }}-
+
+      - name: Restore shard 4 verdicts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-tests
+          key: test-cache-shard-4-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: test-cache-shard-4-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-${{ github.run_id }}-
+
+      - name: Save combined verdicts
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/taxharness-tests
+          key: test-cache-main-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'package.json', 'tsconfig.json', 'vitest*.ts', 'config/**', 'src/**', 'scripts/**', 'tests/**', 'formal/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
   formal-and-eval:
     name: State/TXF formal checks and offline eval
-    if: github.event_name != 'pull_request'
+    needs: [last-passed]
+    if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'push' && 'write-only' || 'read-write' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
       TAXHARNESS_FORMAL_WORKERS: "4"
     steps:
       - name: Check out repository
@@ -718,12 +756,13 @@ jobs:
 
   export-gates:
     name: Export reconciliation, TXF, gate, and readiness checks
-    if: github.event_name != 'pull_request'
+    needs: [last-passed]
+    if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
-      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'push' && 'write-only' || 'read-write' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
       TAXHARNESS_FORMAL_WORKERS: "4"
     steps:
       - name: Check out repository
@@ -909,7 +948,9 @@ jobs:
         formal-mutation,
         formal-mutation-summary,
       ]
-    if: always()
+    # Skipped only for a scheduled run of a commit that already passed. Never true on a pull request:
+    # last-passed does not run there, so the output is empty.
+    if: always() && needs.last-passed.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1021,7 +1062,8 @@ jobs:
 
   formal-verify:
     name: Z3 and state-graph formal checks
-    if: github.event_name != 'pull_request'
+    needs: [last-passed]
+    if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
     runs-on: ubuntu-latest
     # Z3 timeout retries are disabled (TAXHARNESS_Z3_RETRY_TIMEOUT_MS=0). Mutant
     # replay runs in the sharded formal-mutation job.
@@ -1031,7 +1073,7 @@ jobs:
     env:
       Z3_SOLVER_VERSION: "5.4.1.0"
       TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
-      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'push' && 'write-only' || 'read-write' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1075,7 +1117,7 @@ jobs:
         env:
           TAXHARNESS_BUN_SYNC_CAPTURE: ${{ runner.temp }}/taxharness-replay-oracle.json
           TAXHARNESS_GAPS_SWEEP_CAPTURE: ${{ runner.temp }}/taxharness-gap-oracle.json
-          TAXHARNESS_PROOF_CACHE: ${{ github.event_name == 'push' && 'write-only' || 'read-write' }}
+          TAXHARNESS_PROOF_CACHE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
         run: make verify-formal-z3
 
       - name: Verify mutation coverage manifest and docs
@@ -1089,9 +1131,9 @@ jobs:
           TAXHARNESS_BUN_SYNC_CAPTURE: ${{ runner.temp }}/taxharness-replay-oracle.json
         run: bun formal/mutation/federal-conservation.ts formal/.venv/bin/python
 
-  # A newer push can replace a waiting run, so the previous push may never have been checked.
-  # The mutation gate therefore covers everything since the last main commit whose run passed.
-  # One lookup serves every shard, so all shards split the same set of mutants. No answer means a full sweep.
+  # Scheduled runs cover every merge since the last run, so the mutation gate covers everything since the
+  # last main commit whose run passed. One lookup serves every shard, so all shards split the same set of
+  # mutants. No answer means a full sweep. When that commit is HEAD, a scheduled run has nothing to do.
   last-passed:
     name: Find the last main commit that passed
     if: github.event_name != 'pull_request'
@@ -1101,6 +1143,7 @@ jobs:
       actions: read
     outputs:
       sha: ${{ steps.lookup.outputs.sha }}
+      skip: ${{ steps.lookup.outputs.skip }}
     steps:
       - name: Look up the last main run that passed
         id: lookup
@@ -1110,18 +1153,23 @@ jobs:
         run: |
           set -euo pipefail
           sha=""
-          if [ "$EVENT_NAME" = "push" ]; then
-            sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=50" \
-              --jq '.workflow_runs[] | "\(.run_number) \(.head_sha)"' \
+          skip="false"
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=100" \
+              --jq '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch" or .event == "push") | "\(.run_number) \(.head_sha)"' \
               | awk -v own="$GITHUB_RUN_NUMBER" '!found && $1 + 0 < own + 0 { print $2; found = 1 }')" || sha=""
+            if [ -n "$sha" ] && [ "$sha" = "$GITHUB_SHA" ]; then
+              skip="true"
+            fi
           fi
-          echo "last passed main commit: ${sha:-none, running the full sweep}"
+          echo "last passed main commit: ${sha:-none, running the full sweep} (skip: ${skip})"
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "skip=${skip}" >> "$GITHUB_OUTPUT"
 
   formal-mutation-oracles:
     name: Certify mutation Z3 oracles
     needs: [last-passed]
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -1146,7 +1194,7 @@ jobs:
         run: |
           set -euo pipefail
           base_ref="${LAST_PASSED_SHA:-}"
-          if [ "${EVENT_NAME:-}" != "push" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
+          if [ "${EVENT_NAME:-}" != "schedule" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
             echo "needed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -1300,7 +1348,7 @@ jobs:
         run: |
           set -euo pipefail
           base_ref="${LAST_PASSED_SHA:-}"
-          if [ "${EVENT_NAME:-}" != "push" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
+          if [ "${EVENT_NAME:-}" != "schedule" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
             echo "event=${EVENT_NAME:-unknown} base_ref=${base_ref:-none}; running full mutation fidelity checks"
             bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
             exit 0

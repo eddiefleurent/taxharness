@@ -155,10 +155,6 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     },
     { label: "GITHUB_EVENT_NAME=push without write-only", env: { GITHUB_EVENT_NAME: "push" } },
     { label: "GITHUB_EVENT_NAME=schedule", env: { GITHUB_EVENT_NAME: "schedule" } },
-    {
-      label: "GITHUB_EVENT_NAME=schedule over write-only",
-      env: { GITHUB_EVENT_NAME: "schedule", TAXHARNESS_FORMAL_CACHE_MODE: "write-only" },
-    },
   ])("bypasses cache completely when $label is set", async ({ env }) => {
     const { repoDir, cacheDir } = setupFixtureRepo();
     expect(shouldBypassFormalCache(env)).toBe(true);
@@ -195,9 +191,9 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     expect(runs).toBe(2);
   });
 
-  it("always executes checks in write-only mode even when warm and writes passing verdicts only", async () => {
+  it.each(["push", "schedule"])("always executes checks in write-only mode on %s and writes passing verdicts only", async (event) => {
     const { repoDir, cacheDir } = setupFixtureRepo();
-    const writeOnlyEnv = { GITHUB_EVENT_NAME: "push", TAXHARNESS_FORMAL_CACHE_MODE: "write-only" };
+    const writeOnlyEnv = { GITHUB_EVENT_NAME: event, TAXHARNESS_FORMAL_CACHE_MODE: "write-only" };
     expect(shouldBypassFormalCache(writeOnlyEnv)).toBe(false);
     const baseSpec = { name: "state-tax", entrypoints: ["check.ts"], cwd: repoDir, cacheDir };
 
@@ -324,7 +320,7 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     for (const jobId of ["formal-and-eval", "export-gates", "formal-verify"]) {
       const job = workflow.jobs[jobId];
       expect(job, `${jobId} job missing from ci.yml`).not.toBeUndefined();
-      expect(job?.env?.TAXHARNESS_FORMAL_CACHE_MODE).toBe(expr("github.event_name == 'push' && 'write-only' || 'read-write'"));
+      expect(job?.env?.TAXHARNESS_FORMAL_CACHE_MODE).toBe(expr("github.event_name == 'schedule' && 'write-only' || 'read-write'"));
       expect(job?.env?.TAXHARNESS_FORMAL_NOCACHE).toBeUndefined();
 
       const cacheStep = job?.steps?.find((step) => step.name === "Cache formal verification verdicts");
