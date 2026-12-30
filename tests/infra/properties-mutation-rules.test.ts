@@ -214,6 +214,20 @@ const GIT_ENV = {
   GIT_WORK_TREE: undefined,
 };
 
+function runProcess(
+  command: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): Promise<{ status: number | null; output: string }> {
+  return new Promise((resolve) => {
+    execFile(command, args, { cwd, encoding: "utf8", env }, (error, stdout, stderr) => {
+      const status = error === null ? 0 : typeof error.code === "number" ? error.code : null;
+      resolve({ status, output: `${stdout}\n${stderr}` });
+    });
+  });
+}
+
 class Repo {
   readonly dir = mkdtempSync(path.join(tmpdir(), "th-rules-"));
 
@@ -245,23 +259,12 @@ class Repo {
       expect(after, `${file} must change`).not.toBe(before);
       this.write(file, after);
     }
-    this.commit("change");
-  }
-
-  run(script: string, ...extra: string[]): { status: number | null; output: string } {
-    const env = { ...GIT_ENV, TAXHARNESS_MAIN_JUDGE: undefined };
-    const run = spawnSync("bun", [script, "--base", "base", ...extra], { cwd: this.dir, encoding: "utf8", env });
-    return { status: run.status, output: `${run.stdout}\n${run.stderr}` };
+    this.git("commit", "-q", "--no-verify", "-am", "change");
   }
 
   runAsync(script: string, ...extra: string[]): Promise<{ status: number | null; output: string }> {
     const env = { ...GIT_ENV, TAXHARNESS_MAIN_JUDGE: undefined };
-    return new Promise((resolve) => {
-      execFile("bun", [script, "--base", "base", ...extra], { cwd: this.dir, encoding: "utf8", env }, (error, stdout, stderr) => {
-        const status = error === null ? 0 : typeof error.code === "number" ? error.code : null;
-        resolve({ status, output: `${stdout}\n${stderr}` });
-      });
-    });
+    return runProcess("bun", [script, "--base", "base", ...extra], this.dir, env);
   }
 }
 
@@ -296,11 +299,14 @@ describe.concurrent("mutation rules on a real change", () => {
       "package.json",
       "tsconfig.json",
       "vite.config.ts",
-      "vitest.config.ts",
       "vitest-projects.ts",
     ]) {
       cpSync(path.join(ROOT, entry), path.join(template.dir, entry), { recursive: true });
     }
+    template.write(
+      "vitest.config.ts",
+      'export default { cacheDir: ".cache/vitest", test: { fsModuleCachePath: ".cache/vitest-modules", include: ["tests/**/*.test.ts"] } };\n',
+    );
     for (const entry of ["src", "config", "formal/z3"]) {
       symlinkSync(path.join(ROOT, entry), path.join(template.dir, entry), "dir");
     }
@@ -377,7 +383,7 @@ describe.concurrent("mutation rules on a real change", () => {
   }, 60_000);
 });
 
-describe("main's judge", () => {
+describe.concurrent("main's judge", () => {
   const TOY = "formal/mutation/toy.ts";
   const toy = (verdict: string): string => `import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -399,27 +405,27 @@ process.exitCode = delegated ?? (${verdict} ? 0 : 1);
     return repo;
   }
 
-  it("decides with main's version, whatever the change does to the judge", () => {
+  it("decides with main's version, whatever the change does to the judge", async () => {
     const repo = toyRepo("!loose");
     repo.change({ [LIMITS]: () => "export const LIMIT = 'loose';\n" });
-    expect(repo.run(TOY).status).toBe(1);
+    expect((await repo.runAsync(TOY)).status).toBe(1);
     repo.change({ [LIMITS]: () => "export const LIMIT = 'loose';\n", [TOY]: () => toy("true") });
-    expect(repo.run(TOY).status).toBe(1);
+    expect((await repo.runAsync(TOY)).status).toBe(1);
     repo.change({ [TOY]: () => toy("true") });
-    expect(repo.run(TOY).status).toBe(0);
+    expect((await repo.runAsync(TOY)).status).toBe(0);
   }, 60_000);
 
-  it("steps aside only when main's version rejects main itself", () => {
+  it("steps aside only when main's version rejects main itself", async () => {
     const repo = toyRepo("false");
     repo.change({ [TOY]: () => toy("!loose") });
-    const { status, output } = repo.run(TOY);
+    const { status, output } = await repo.runAsync(TOY);
     expect(output).toContain("rejects main too");
     expect(status).toBe(0);
     repo.change({ [TOY]: () => toy("!loose"), [LIMITS]: () => "export const LIMIT = 'loose';\n" });
-    expect(repo.run(TOY).status).toBe(1);
+    expect((await repo.runAsync(TOY)).status).toBe(1);
   }, 60_000);
 
-  it("clears TAXHARNESS_ORACLE_CAPTURE_DIR and strips --oracle-dir when re-running on base", () => {
+  it("clears TAXHARNESS_ORACLE_CAPTURE_DIR and strips --oracle-dir when re-running on base", async () => {
     expect(stripOracleDirArgs(["--python", "py", "--oracle-dir", "/tmp/a", "--oracle-dir=/tmp/b", "--shard", "1/6"])).toEqual([
       "--python",
       "py",
@@ -451,12 +457,12 @@ if (delegated !== null) {
     repo.commit("base");
     repo.git("branch", "base");
     repo.change({ [TOY]: (text) => `${text}\nexport const edited = 1;\n` });
-    const run = spawnSync("bun", [TOY, "--changed-from", "base", "--oracle-dir", "/tmp/head-oracles", "--shard", "1/6"], {
-      cwd: repo.dir,
-      encoding: "utf8",
-      env: { ...GIT_ENV, TAXHARNESS_MAIN_JUDGE: undefined, TAXHARNESS_ORACLE_CAPTURE_DIR: "/tmp/head-env-oracles" },
+    const run = await runProcess("bun", [TOY, "--changed-from", "base", "--oracle-dir", "/tmp/head-oracles", "--shard", "1/6"], repo.dir, {
+      ...GIT_ENV,
+      TAXHARNESS_MAIN_JUDGE: undefined,
+      TAXHARNESS_ORACLE_CAPTURE_DIR: "/tmp/head-env-oracles",
     });
-    expect(run.status, `${run.stdout}${run.stderr}`).toBe(1);
+    expect(run.status, run.output).toBe(1);
     const records = readFileSync(logPath, "utf8")
       .trim()
       .split("\n")
