@@ -162,6 +162,51 @@ test.each([2024, 2026] as const)("emits exactly one Form 2555 attachment warning
   );
 });
 
+test("omits the Schedule 8812 identity reminder when filer identity is prefilled", async () => {
+  const outputDir = mkdtempSync(join(tmpdir(), "taxharness-schedule8812-identity-"));
+  tempDirs.push(outputDir);
+  const draft: TaxReturnInputDraft = {
+    taxYear: 2025,
+    filingStatus: "single",
+    roundingMode: "wholeDollar",
+    state: "none",
+    federalDependentCredits: {
+      primaryTin: "work_ssn",
+      specialSituations: false,
+      dependents: [{ tin: "work_ssn", qualifyingChildUnder17: true, meetsCitizenshipRequirement: true }],
+    },
+    form2210: { priorYearTaxCents: 0, letIrsCalculatePenalty: true },
+    w2s: [{ id: "w1", employer: "Acme", owner: "primary", box1WagesCents: 8_500_000, box2FedWithheldCents: 900_000 }],
+  };
+  const filer = {
+    firstName: "Testa",
+    lastName: "Syntheticson",
+    ssn: "900-12-3456",
+    streetAddress: "100 Example Way",
+    apt: "4B",
+    city: "Sacramento",
+    state: "ca",
+    zip: "958141234",
+    routingNumber: "011000015",
+    accountNumber: "0012345678",
+    accountType: "savings",
+  };
+  const response = await dispatchLocalFilingPacket({ input: draft, filer, outputDir, includeState: false });
+  const payload = JSON.parse(String(response.content[0]?.text)) as {
+    error?: string;
+    identityPrefilled?: boolean;
+    handFillPiiFields?: string[];
+    attachedForms?: string[];
+    warnings?: string[];
+  };
+  if (response.isError) throw new Error(payload.error ?? "Filing packet failed");
+  expect(payload.identityPrefilled).toBe(true);
+  expect(payload.attachedForms).toContain("f1040s8");
+  expect((payload.handFillPiiFields ?? []).some((field) => /name|ssn|social security/i.test(field))).toBe(false);
+  const warnings = payload.warnings ?? [];
+  expect(warnings.filter((warning) => /SCHEDULE_8812_IDENTITY|Schedule 8812: enter the name/i.test(warning))).toEqual([]);
+});
+
 test.each([2025, 2026] as const)("does not duplicate the Form 2555 reminder in the packet PDF for tax year %i", async (taxYear) => {
   const outputDir = mkdtempSync(join(tmpdir(), "taxharness-form2555-pdf-"));
   tempDirs.push(outputDir);

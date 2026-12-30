@@ -20,6 +20,7 @@ import {
 import { extractPdfPages } from "../../export/pdf/pdf-merge.js";
 import { isRecord } from "../../tax/core/guards.js";
 import { calculateReturn } from "../../tax/engine.js";
+import { SCHEDULE_8812_IDENTITY } from "../../tax/index.js";
 import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { validateOutputDir } from "../../workspace/fs-safe.js";
 import { findLocalFormsDir, loadLocalTemplate } from "../../workspace/local-templates.js";
@@ -351,8 +352,8 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     const warnings = [
       ...new Set([
         ...packetWarnings,
-        ...federalPacket.warnings,
-        ...federalPacket.readiness.manualSteps.map((step) => step.message),
+        ...federalPacket.warnings.filter((warning) => !(identityPrefilled && warning === SCHEDULE_8812_IDENTITY.message)),
+        ...federalPacket.readiness.manualSteps.filter((step) => step.code === "FORM_2555_ATTACHMENT_REQUIRED").map((step) => step.message),
         ...voucherWarnings,
         ...stateWarnings,
       ]),
