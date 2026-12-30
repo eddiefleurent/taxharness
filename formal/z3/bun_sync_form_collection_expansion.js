@@ -1,5 +1,5 @@
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
-import { deriveForm8962Coverage, normalizeMarketplaceDraft } from "../../src/tax/form-1095a-coverage.ts";
+import { deriveForm8962Coverage, effectiveForm8962, normalizeMarketplaceDraft } from "../../src/tax/form-1095a-coverage.ts";
 import { expandFormCollections } from "../../src/tax/form-collection-expansion.ts";
 
 function buildInput(c) {
@@ -54,6 +54,10 @@ function buildInput(c) {
 
 export function evalFormCollectionExpansionRow(c) {
   if (c.draft) return normalizeMarketplaceDraft(c.draft);
+  if (c.effective) {
+    const form = effectiveForm8962(c.effective);
+    return form ? { family: form.familySize ?? null, months: form.months?.length ?? null, annual: form.annual?.aptcCents ?? null } : null;
+  }
   if (c.rawPolicies) {
     const messages = [];
     const coverage = deriveForm8962Coverage(c.rawPolicies, (message) => messages.push(message));

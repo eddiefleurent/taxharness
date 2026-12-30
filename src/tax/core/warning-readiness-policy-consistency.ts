@@ -53,7 +53,7 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
   FORM_8829_BUSINESS_SQFT_EXCEEDS_HOME: blockStep(
     "Correct homeOffice.squareFeet / totalHomeSquareFeet (or Schedule C homeBusinessSquareFeet / homeTotalSquareFeet) so business area does not exceed total home area.",
   ),
-  FORM_1095_A_COVERAGE_REVIEW: blockStep("Verify Form 1095-A coverage and enter reconciled Form 8962 amounts before filing."),
+  FORM_1095_A_COVERAGE_REVIEW: blockStep("Verify Form 1095-A coverage and enter monthly Form 8962 amounts before filing."),
   FORM_8962_ANNUAL_MONTHS_MISMATCH: {
     disposition: "confirmable",
     manualStep:

@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { applyOperations } from "../../src/workspace/patch.js";
 
 const base = {
   taxYear: 2025 as const,
@@ -68,4 +71,46 @@ it("flags annual totals for verification and identifies annual amounts excluded 
   const mixed = calculateReturn({ ...base, form1095As: [annual, ...form1095As] });
   expect(mixed.federal.excessAptcRepaymentCents).toBe(168_000);
   expect(mixed.warnings).toContainEqual(expect.objectContaining({ message: expect.stringMatching(/were not added/) }));
+});
+
+const reviewCodes = (input: TaxReturnInputDraft) => {
+  const result = calculateReturn(input);
+  return filingReadiness(input, result).reasons.map((reason) => reason.code);
+};
+const marketplaceCodes = (input: TaxReturnInputDraft) => reviewCodes(input).filter((code) => /^FORM_(1095|8962)_/.test(code));
+
+it("treats complete monthly policies without a Form 8962 draft as filing coverage", () => {
+  for (let count = 1; count <= 12; count++) {
+    const policy = { id: "a", months: Array.from({ length: count }, (_, i) => ({ ...row, month: i + 1 })) };
+    for (const form8962 of [undefined, {}, { familySize: 1, months: [] }]) {
+      const input = { ...base, form1095As: [policy], ...(form8962 ? { form8962 } : {}) } as TaxReturnInputDraft;
+      expect(marketplaceCodes(input)).toEqual([]);
+    }
+  }
+});
+
+it("keeps the coverage review when stored amounts only copy unreconciled policies", () => {
+  const annual = { id: "annual", annual: row };
+  const annualDraft = { ...base, form1095As: [annual], form8962: { familySize: 1, annual: row } };
+  expect(marketplaceCodes(annualDraft)).toEqual(["FORM_1095_A_COVERAGE_REVIEW"]);
+
+  const zero = { enrollmentPremiumsCents: 0, slcspCents: 0, aptcCents: 0 };
+  const calendar = Array.from({ length: 12 }, (_, i) => (i < 6 ? row : zero));
+  const mixed = { ...base, form1095As: [annual, ...form1095As], form8962: { familySize: 1, months: calendar } };
+  expect(marketplaceCodes(mixed)).toEqual(["FORM_1095_A_COVERAGE_REVIEW"]);
+});
+
+it("clears the coverage review once amounts are entered by month or overridden", () => {
+  const policies = [{ id: "annual", annual: row }];
+  for (const coverage of [{ months: [row] }, { annual: { ...row, aptcCents: row.aptcCents + 1 } }]) {
+    expect(marketplaceCodes({ ...base, form1095As: policies, form8962: { familySize: 1, ...coverage } })).toEqual([]);
+  }
+});
+
+it("keeps the coverage review after a workspace edit saves annual totals", () => {
+  const outcome = applyOperations(base, [{ op: "add", collection: "form1095As", record: { id: "annual", annual: row } }]);
+  if (!outcome.ok) throw new Error(JSON.stringify(outcome.issues));
+  const input = TaxReturnInputSchema.parse(outcome.input);
+  expect(input.form8962?.annual).toEqual(row);
+  expect(marketplaceCodes(input)).toEqual(["FORM_1095_A_COVERAGE_REVIEW"]);
 });
