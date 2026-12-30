@@ -135,9 +135,12 @@ describe("TY2026 Maryland AcroForm field maps and filer PII tags", () => {
             } else {
               expect(mapped.text[MD_502_2026_FIELD_OVERRIDES.bracketTax]).toMatch(/^\d+$/);
               expect(mapped.text[MD_502_FIELDS.bracketTax]).toBeUndefined();
-              const bracket = Number(mapped.text[MD_502_2026_FIELD_OVERRIDES.bracketTax]);
-              const surtax = Number(mapped.text[MD_502_2026_FIELDS.capitalGainSurtax]);
-              expect(Number(mapped.text[MD_502_2026_TOTAL_TAX_FIELD])).toBe(bracket + surtax);
+              const expectedBracketDollars = Math.round((stateResult.lines.find((l) => l.line === "21")?.amountCents ?? 0) / 100);
+              const expectedSurtaxDollars = Math.round((stateResult.lines.find((l) => l.line === "21b")?.amountCents ?? 0) / 100);
+              expect(Number(mapped.text[MD_502_2026_FIELD_OVERRIDES.bracketTax])).toBe(expectedBracketDollars);
+              expect(Number(mapped.text[MD_502_2026_FIELDS.capitalGainSurtax])).toBe(expectedSurtaxDollars);
+              expect(expectedSurtaxDollars).toBe(0);
+              expect(Number(mapped.text[MD_502_2026_TOTAL_TAX_FIELD])).toBe(expectedBracketDollars + expectedSurtaxDollars);
               expect(mapped.text[MD_502_FIELDS.otherCredits]).toBeUndefined();
               if (partYear) {
                 expect(mapped.text[MD_502_2026_FIELD_OVERRIDES.partYearIndicator]).toBe("P");
