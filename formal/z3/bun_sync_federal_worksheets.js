@@ -53,12 +53,14 @@ const adapters = {
     }, math).result;
   },
   investment([expensesCents, carryforwardCents, electionCents, investmentExpensesCents, taxableInterestCents,
-    ordinary, qualifiedDividendsCents, combinedCapitalGainLossCents, netLongTermGainLossCents], math) {
+    ordinary, qualifiedDividendsCents, combinedCapitalGainLossCents, netLongTermGainLossCents,
+    portfolioRoyaltiesGrossCents, portfolioRoyaltyExpensesCents], math) {
     return calculateForm4952({
       scheduleA: { investmentInterest: { expensesCents, carryforwardCents, electionCents, investmentExpensesCents } },
     }, {
       taxableInterestCents, ordinaryDividendsCents: ordinary + qualifiedDividendsCents, qualifiedDividendsCents,
       combinedCapitalGainLossCents, netLongTermGainLossCents,
+      portfolioRoyaltiesGrossCents, portfolioRoyaltyExpensesCents,
     }, math).result;
   },
   child([unearnedIncomeCents, taxableIncomeCents, itemizedDeductionsDirectlyConnectedCents,
