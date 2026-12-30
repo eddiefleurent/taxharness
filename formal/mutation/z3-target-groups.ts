@@ -26,6 +26,13 @@ export const STATE_BRACKETS_CLOSURE_TARGETS = [
   "src/tax/core/tapers.ts",
 ] as const;
 
+export const STATE_OSTC_TARGETS = [
+  "src/tax/states/ostc-drafts.ts",
+  "src/tax/states/ostc-eligibility.ts",
+  "src/tax/states/ostc-income-share.ts",
+  "src/tax/states/other-state-tax-credit.ts",
+] as const;
+
 export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/additional-medicare.ts",
   "src/tax/brackets.ts",
@@ -147,6 +154,7 @@ export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/section-904j.ts",
   "src/tax/special-adjustments.ts",
   "src/tax/state-tax-refund.ts",
+  ...STATE_OSTC_TARGETS,
   "src/tax/states/part-year-methods.ts",
   "src/tax/statutory-exclusions.ts",
   "src/tax/trader-mtm.ts",

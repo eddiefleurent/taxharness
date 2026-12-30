@@ -1,8 +1,8 @@
 import type { EngineWarning } from "../core/engine-warning.js";
 import type { LineMath } from "../core/line-math.js";
-import { type Rational, sumSafeCents } from "../core/money.js";
+import { expectDefined, type Rational, sumSafeCents } from "../core/money.js";
 import type { StateResidency, TaxReturnInput, TaxYear } from "../core/schemas.js";
-import { cmpR, divR, maxR, ONE, roundStateRatio, truncateStateRatio } from "./apportionment-ratio.js";
+import { cmpR, divR, maxR, roundStateRatio, truncateStateRatio } from "./apportionment-ratio.js";
 import { EXCISE_ONLY_OSTC_EXCLUDED_SOURCES, type OstcRule } from "./ostc-rules.js";
 import { ptetOwnerCreditReceivedCents, resolveOutOfStatePtetForOstc } from "./ptet-settlement.js";
 import type { FilingStateCode, OtherStateTaxCreditItem, StateFederalContext, StateReturnResult } from "./types.js";
@@ -26,7 +26,7 @@ export interface OstcDraftRow {
 
 export function taxOnOverlapCents(row: OstcDraftRow, overlap: Rational, math: LineMath): number {
   const taxCents = row.apportionedTaxBeforeCreditsCents;
-  if (row.ratio.num <= 0n || cmpR(overlap, row.ratio) >= 0) return taxCents;
+  if (cmpR(overlap, row.ratio) >= 0) return taxCents;
   const share = divR(overlap, row.ratio);
   return Math.min(taxCents, math.applyRationalRate(taxCents, share.num, share.den));
 }
@@ -71,10 +71,9 @@ export function taxOnDoubleTaxedIncomeCents(
   math: LineMath,
   options?: IncomeShareOptions,
 ): number {
-  const taxCents = row.apportionedTaxBeforeCreditsCents;
-  if (taxCents <= 0 || doubleTaxedIncomeCents <= 0 || totalIncomeCents <= 0) return 0;
-  const raw: Rational =
-    doubleTaxedIncomeCents >= totalIncomeCents ? ONE : { num: BigInt(doubleTaxedIncomeCents), den: BigInt(totalIncomeCents) };
+  const taxCents = Math.max(0, row.apportionedTaxBeforeCreditsCents);
+  if (doubleTaxedIncomeCents <= 0 || totalIncomeCents <= 0) return 0;
+  const raw: Rational = { num: BigInt(Math.min(doubleTaxedIncomeCents, totalIncomeCents)), den: BigInt(totalIncomeCents) };
   const toScale = options?.truncates === true ? truncateStateRatio : roundStateRatio;
   const scale = options?.exactBelow !== undefined && cmpR(raw, options.exactBelow) < 0 ? undefined : options?.scale;
   const rounded = scale === undefined ? raw : toScale(raw, scale);
@@ -121,41 +120,33 @@ export function formIncomeCents(
 }
 
 export function prorateCentsByIncome(cents: number, shareCents: number, totalCents: number, math: LineMath, scale: bigint): number {
-  if (cents <= 0 || shareCents <= 0 || totalCents <= 0) return 0;
-  const share = shareCents >= totalCents ? ONE : roundStateRatio({ num: BigInt(shareCents), den: BigInt(totalCents) }, scale);
-  return Math.min(cents, math.applyRationalRate(cents, share.num, share.den));
+  if (totalCents <= 0) return 0;
+  const base = Math.max(0, cents);
+  const covered = Math.max(0, Math.min(shareCents, totalCents));
+  const share = roundStateRatio({ num: BigInt(covered), den: BigInt(totalCents) }, scale);
+  return Math.min(base, math.applyRationalRate(base, share.num, share.den));
 }
 
-function allocateCentsProportionally(totalCents: number, weights: readonly number[], caps: readonly number[], unitCents: number): number[] {
-  const result = weights.map(() => 0);
-  if (totalCents <= 0 || weights.length === 0) return result;
-  const step = Math.max(1, unitCents);
-  const totalUnits = Math.floor(totalCents / step);
-  const weightSum = weights.reduce((acc, value) => acc + BigInt(Math.max(0, value)), 0n);
-  if (totalUnits <= 0 || weightSum <= 0n) return result;
-  const capUnits = caps.map((cap) => Math.floor(Math.max(0, cap) / step));
-  const units = weights.map((weight, index) => {
-    const raw = Number((BigInt(totalUnits) * BigInt(Math.max(0, weight))) / weightSum);
-    return Math.min(capUnits[index] ?? 0, raw);
+function allocateCentsProportionally(
+  totalCents: number,
+  weights: readonly number[],
+  capFor: (weightCents: number) => number,
+  unitCents: number,
+): number[] {
+  const totalUnits = Math.floor(totalCents / unitCents);
+  const weightSum = BigInt(sumSafeCents(weights));
+  const rows = weights.map((weight) => {
+    const product = BigInt(totalUnits) * BigInt(weight);
+    return { units: Number(product / weightSum), room: Math.floor(capFor(weight) / unitCents), remainder: Number(product % weightSum) };
   });
-  let remaining = totalUnits - units.reduce((acc, value) => acc + value, 0);
-  const order = weights
-    .map((weight, index) => ({ index, rem: (BigInt(totalUnits) * BigInt(Math.max(0, weight))) % weightSum }))
-    .sort((left, right) => (right.rem > left.rem ? 1 : right.rem < left.rem ? -1 : left.index - right.index));
-  while (remaining > 0) {
-    let progressed = false;
-    for (const entry of order) {
-      if (remaining <= 0) break;
-      const current = units[entry.index] ?? 0;
-      if (current < (capUnits[entry.index] ?? 0)) {
-        units[entry.index] = current + 1;
-        remaining -= 1;
-        progressed = true;
-      }
-    }
-    if (!progressed) break;
+  const open = rows.filter((row) => row.units < row.room).sort((left, right) => right.remainder - left.remainder);
+  for (let left = sumSafeCents([totalUnits, ...rows.map((row) => -row.units)]); left > 0; left--) {
+    const next = open.shift();
+    if (next === undefined) break;
+    next.units += 1;
+    if (next.units < next.room) open.push(next);
   }
-  return units.map((value) => value * step);
+  return rows.map((row) => row.units * unitCents);
 }
 
 interface AggregateExplicitInputs {
@@ -292,7 +283,7 @@ export function applyAggregateOstcGroup(params: {
 }): void {
   const { res, candidates, remClaim, remOther, creditsByState, input, math } = params;
   const claimCap = remClaim.get(res.entry.state) ?? 0;
-  if (claimCap <= 0 || res.state.status !== "calculated" || res.ratio.num <= 0n || !res.otherStatesIncomeTaxCents) return;
+  if (res.state.status !== "calculated" || res.ratio.num <= 0n || !res.otherStatesIncomeTaxCents) return;
   const rawAggregateCap = math.line(
     Math.max(0, res.otherStatesIncomeTaxCents(candidates.map((c) => ({ otherState: c.otherRow.entry.state, incomeCents: c.incomeCents })))),
   );
@@ -302,20 +293,18 @@ export function applyAggregateOstcGroup(params: {
   const totalCredit = Math.max(0, Math.min(aggregateCap, totalOtherCaps, claimCap));
   if (totalCredit <= 0) return;
   const unitCents = input.roundingMode === "wholeDollar" ? 100 : 1;
-  const credits = allocateCentsProportionally(totalCredit, otherCaps, otherCaps, unitCents);
+  const ownCap = (capCents: number) => capCents;
+  const credits = allocateCentsProportionally(totalCredit, otherCaps, ownCap, unitCents);
   const residentCaps =
     aggregateCap <= totalOtherCaps
-      ? allocateCentsProportionally(aggregateCap, otherCaps, otherCaps, unitCents)
-      : allocateCentsProportionally(
-          sumSafeCents([aggregateCap, -totalOtherCaps]),
-          otherCaps,
-          otherCaps.map(() => aggregateCap),
-          unitCents,
-        ).map((extra, index) => sumSafeCents([otherCaps[index] ?? 0, extra]));
+      ? allocateCentsProportionally(aggregateCap, otherCaps, ownCap, unitCents)
+      : allocateCentsProportionally(sumSafeCents([aggregateCap, -totalOtherCaps]), otherCaps, () => aggregateCap, unitCents).map(
+          (extra, index) => sumSafeCents([expectDefined(otherCaps[index]), extra]),
+        );
   remClaim.set(res.entry.state, sumSafeCents([claimCap, -totalCredit]));
   const items = creditsByState.get(res.entry.state) ?? [];
   for (const [index, candidate] of candidates.entries()) {
-    const creditCents = credits[index] ?? 0;
+    const creditCents = expectDefined(credits[index]);
     if (creditCents <= 0) continue;
     if (candidate.explicitTaxPaid === undefined) {
       const remOtherAvailable = remOther.get(candidate.otherRow.entry.state) ?? 0;
@@ -328,7 +317,7 @@ export function applyAggregateOstcGroup(params: {
     items.push({
       otherState: candidate.otherRow.entry.state,
       overlapRatio: candidate.overlapRatio,
-      residentTaxOnOverlapCents: residentCaps[index] ?? creditCents,
+      residentTaxOnOverlapCents: expectDefined(residentCaps[index]),
       nonresidentTaxPaidOnOverlapCents: candidate.otherTaxOnOverlap,
       creditCents,
       ...(candidate.explicit.doubleTaxedIncomeCents !== undefined

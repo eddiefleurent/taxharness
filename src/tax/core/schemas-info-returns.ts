@@ -33,7 +33,9 @@ export const W2Schema = z.object({
   rrtaCompensationCents: NonNegativeCentsSchema.optional(),
   rrtaTier1TaxCents: NonNegativeCentsSchema.optional(),
   dependentCareBenefitsIncludedInBox1Cents: NonNegativeCentsSchema.optional(),
-  box10DependentCareBenefitsCents: NonNegativeCentsSchema.optional(),
+  box10DependentCareBenefitsCents: NonNegativeCentsSchema.optional().describe(
+    "W-2 Box 10 dependent care benefits in integer cents. Enter either on w2s[].box10DependentCareBenefitsCents or top-level employerDependentCareBenefitsCents, not both.",
+  ),
   additionalStates,
   state: z.string().default(""),
   box16StateWagesCents: zeroCents,
@@ -234,7 +236,13 @@ export const INFO_RETURN_INPUT_FIELDS = {
   form1099Gs: z.array(Form1099GSchema).max(200).default([]),
   form1099Ks: z.array(Form1099KSchema).max(200).default([]),
   formW2Gs: z.array(FormW2GSchema).max(200).default([]),
-  form1098Es: z.array(Form1098ESchema).max(200).default([]),
+  form1098Es: z
+    .array(Form1098ESchema)
+    .max(200)
+    .default([])
+    .describe(
+      "Form 1098-E student loan interest statements (box1 amounts are summed). Enter either form1098Es[] or studentLoanInterest.interestPaidCents, not both.",
+    ),
   form1098s: z.array(Form1098Schema).max(200).optional(),
   form1095As: z.array(Form1095ASchema).max(200).optional(),
 } as const;
