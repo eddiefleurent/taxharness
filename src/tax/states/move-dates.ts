@@ -144,6 +144,12 @@ export function resolveIdahoPartYearMonths(entry: StateResidency | undefined, ta
   return undefined;
 }
 
+export function isIdahoPartYearMonthsEstimated(entry: StateResidency, taxYear: number): boolean {
+  if (entry.residentMonths !== undefined || entry.residentDays === undefined) return false;
+  if (residentMonthsMoreThan15Days(entry.startDate, entry.endDate, taxYear) !== null) return false;
+  return entry.residentDays > 0 && entry.residentDays < daysInTaxYear(taxYear);
+}
+
 interface MoveDateValidation {
   byState: Partial<Record<FilingStateCode, string>>;
   overlaps: Array<{ first: FilingStateCode; second: FilingStateCode; message: string }>;

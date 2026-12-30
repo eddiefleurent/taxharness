@@ -422,3 +422,54 @@ describe("Idaho Form 43 part-year grocery credit residency-month proration (Idah
     expect(fullYear.lines.find((entry) => entry.line === "4b")?.amountCents).toBe(usd(155));
   });
 });
+
+describe("Idaho part-year grocery credit estimated from residentDays alone", () => {
+  const estimateCode = "ID_GROCERY_RESIDENCY_MONTHS_ESTIMATED";
+  const isoDay = (taxYear: number, dayIndex: number) => new Date(Date.UTC(taxYear, 0, 1 + dayIndex)).toISOString().slice(0, 10);
+  const idRow = (taxYear: TaxYear, duration: { residentDays?: number; residentMonths?: number; startDate?: string; endDate?: string }) => {
+    const result = calculateReturn(
+      draft(taxYear, "ID", 80_000, 0, { partYearStates: [{ state: "ID", residency: "part_year", apportionmentRatio: 0.5, ...duration }] }),
+    );
+    const row = result.stateReturns?.find((r) => r.code === "ID");
+    if (!row) throw new Error("Missing ID return");
+    return { row, result, estimated: row.warnings.filter((w) => w.code === estimateCode).length };
+  };
+
+  it("warns for a partial year known only by day count and stays quiet when months or dates are supplied", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<TaxYear>(2022, 2023, 2024, 2025, 2026),
+        fc.integer({ min: 0, max: 364 }),
+        fc.integer({ min: 1, max: 364 }),
+        (taxYear, offset, days) => {
+          const start = Math.min(offset, 365 - days);
+          const dates = { startDate: isoDay(taxYear, start), endDate: isoDay(taxYear, start + days - 1) };
+
+          const daysOnly = idRow(taxYear, { residentDays: days });
+          expect(daysOnly.estimated).toBe(1);
+          expect(daysOnly.result.invariants).toEqual([]);
+
+          expect(idRow(taxYear, { residentDays: days, ...dates }).estimated).toBe(0);
+          expect(idRow(taxYear, { residentDays: days, residentMonths: 3 }).estimated).toBe(0);
+        },
+      ),
+      { numRuns: 60 },
+    );
+  });
+
+  it("flags the January 1 to February 15 case where day rounding overstates the dated credit", () => {
+    const daysOnly = idRow(2025, { residentDays: 46 });
+    const dated = idRow(2025, { startDate: "2025-01-01", endDate: "2025-02-15" });
+    expect(amountOf(daysOnly.row, "4b")).toBe(2_583);
+    expect(amountOf(dated.row, "4b")).toBe(1_292);
+    expect(daysOnly.estimated).toBe(1);
+    expect(dated.estimated).toBe(0);
+  });
+
+  it("does not warn when the day count covers none or all of the year", () => {
+    expect(idRow(2025, { residentDays: 0 }).estimated).toBe(0);
+    expect(idRow(2025, { residentDays: 365 }).estimated).toBe(0);
+    expect(idRow(2024, { residentDays: 366 }).estimated).toBe(0);
+    expect(idRow(2024, { residentDays: 365 }).estimated).toBe(1);
+  });
+});

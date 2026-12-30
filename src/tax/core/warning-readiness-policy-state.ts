@@ -97,6 +97,7 @@ export const STATE_WARNING_READINESS_POLICY = {
     "Enter residentDays for the Idaho part-year entry so the Form 43 child tax credit can be prorated before filing.",
     "Idaho part-year child tax credit (Form 43) requires Idaho residency days to prorate the credit.",
   ),
+  ID_GROCERY_RESIDENCY_MONTHS_ESTIMATED: ADVISORY,
   ID_GROCERY_RESIDENCY_MONTHS_REQUIRED: blocking(
     "Enter residentMonths, move dates, or residentDays for the Idaho part-year entry so the Form 43 grocery credit can be prorated before filing.",
     "Idaho part-year grocery credit (Form 43 Line 63) requires qualifying Idaho residency months to prorate the credit.",

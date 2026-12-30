@@ -19,7 +19,7 @@ import {
   taxableAfter,
 } from "../brackets.js";
 import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.js";
-import { daysInTaxYear, resolveIdahoPartYearMonths } from "../move-dates.js";
+import { daysInTaxYear, isIdahoPartYearMonthsEstimated, resolveIdahoPartYearMonths } from "../move-dates.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
@@ -252,7 +252,17 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
                   },
                 ]
               : [];
-          const allWarnings = [...ctcWarnings, ...groceryWarnings];
+          const groceryEstimateWarnings =
+            partYear && groceryCreditCents > 0 && isIdahoPartYearMonthsEstimated(entry, input.taxYear)
+              ? [
+                  {
+                    code: "ID_GROCERY_RESIDENCY_MONTHS_ESTIMATED" as const,
+                    message:
+                      "Idaho part-year grocery credit (Form 43 Line 63) uses months estimated from residency days. Enter residency months or move dates, because only months with more than 15 days of residency qualify.",
+                  },
+                ]
+              : [];
+          const allWarnings = [...ctcWarnings, ...groceryWarnings, ...groceryEstimateWarnings];
           const apportionedTaxAfterCtcCents = Math.max(0, sumSafeCents([apportionedTaxBeforeCreditsCents, -apportionedCtcCents]));
           const apportionedPbfCents = apportionedTaxableCents > 0 && !blindPbfWaived ? ID_PERMANENT_BUILDING_FUND_CENTS : 0;
           const apportionedGroceryCents =
