@@ -358,6 +358,40 @@ describe("West & Plains state credits and exemptions", () => {
     expect(ut2023.state.lines.find((l) => l.line === "4b")?.amountCents).toBe(
       Math.round((ut2023.federal.earnedIncomeCreditCents ?? 0) * 0.2),
     );
+    runProperty({
+      name: "UT EITC 2022-2026 statutory oracle without W-2 wage cap",
+      runs: 25,
+      baseSeed: 0x71_0015,
+      generate: (rng) => ({
+        taxYear: rng.pick([2022, 2023, 2024, 2025, 2026] as const),
+        filingStatus: rng.pick(["single", "hoh", "mfj"] as const),
+        roundingMode: rng.pick(["cents", "wholeDollar"] as const),
+        wagesCents: rng.bool(0.5) ? 0 : rng.cents(50, 250, true),
+        scheduleCNetProfitCents: rng.cents(18_000, 45_000, false),
+        kids: rng.int(1, 2),
+      }),
+      check: ({ taxYear, filingStatus, roundingMode, wagesCents, scheduleCNetProfitCents, kids }) => {
+        const res = calculateReturn(
+          makeReturn("UT", taxYear, filingStatus, wagesCents, {
+            roundingMode,
+            scheduleCNetProfitCents,
+            federalDependentCredits: makeDeps(kids),
+            earnedIncomeCredit: { ...eic, qualifyingChildrenCount: kids },
+          }),
+        );
+        const fedEitc = res.federal.earnedIncomeCreditCents ?? 0;
+        const pct = taxYear === 2022 ? 15n : 20n;
+        const expected =
+          roundingMode === "wholeDollar"
+            ? Number((BigInt(fedEitc) * pct + 5_000n) / 10_000n) * 100
+            : Number((BigInt(fedEitc) * pct + 50n) / 100n);
+        const line4b = res.state.lines.find((l) => l.line === "4b")?.amountCents;
+        expect(line4b).toBe(expected > 0 ? expected : undefined);
+        expect(res.state.totalTaxCents).toBeGreaterThanOrEqual(0);
+        expect(res.state.refundCents).toBe(0);
+        expect(res.invariants).toEqual([]);
+      },
+    });
     const ut2025Base = calculateReturn(makeReturn("UT", 2025, "single", d(18_000)));
     const ut2025Dep = calculateReturn(makeReturn("UT", 2025, "single", d(18_000), { federalDependentCredits: makeDeps(1) }));
     expect(
