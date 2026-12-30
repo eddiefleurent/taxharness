@@ -1,7 +1,24 @@
+import { form8949AdjustmentCents } from "../../core/capital-adjustments.js";
 import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
 import { type Rational, sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
 import type { StateModule } from "../types.js";
+
+export function vaStaEligible(isJoint: boolean, taxableIncomeCents: number, jointTaxCents: number, vagiCents: number): boolean {
+  return isJoint && taxableIncomeCents > d(3_000) && jointTaxCents > 0 && vagiCents > 0;
+}
+
+export function hasUnownedVaInvestment(input: TaxReturnInput): boolean {
+  return (
+    input.capitalLots.some(
+      (lot) => lot.owner === undefined && sumSafeCents([lot.proceedsCents, -lot.costBasisCents, form8949AdjustmentCents(lot)]) !== 0,
+    ) ||
+    input.form1099Ints.some((f) => f.owner === undefined && f.box1InterestCents !== 0) ||
+    input.form1099Divs.some(
+      (f) => f.owner === undefined && (f.box1aOrdinaryDividendsCents !== f.usTreasuryDividendCents || f.box2aCapitalGainDistCents !== 0),
+    )
+  );
+}
 
 const NO_STA = { staCents: 0, spouseVagiCents: 0 };
 
@@ -18,7 +35,7 @@ export function vaSpouseTaxAdjustment(
   includeAgeBlindExemptions: boolean,
   apportionment?: { incomeRatio: Rational; exemptionRatio: Rational },
 ): { staCents: number; spouseVagiCents: number } {
-  if (!isJoint || taxableIncomeCents <= d(3_000) || jointTaxCents <= 0 || vagiCents <= 0) return NO_STA;
+  if (!vaStaEligible(isJoint, taxableIncomeCents, jointTaxCents, vagiCents)) return NO_STA;
   const scaleIncome = (amount: number) =>
     apportionment ? math.applyRationalRate(amount, apportionment.incomeRatio.num, apportionment.incomeRatio.den) : amount;
   const scaleExemption = (amount: number) =>
