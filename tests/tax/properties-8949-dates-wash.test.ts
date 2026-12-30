@@ -236,7 +236,8 @@ describe("Form 8949 date and wash-sale properties", () => {
             expect(row.adjustment !== undefined).toBe(wash > 0);
             if (wash > 0) expect(printedCents(row.adjustment)).toBe(wash);
           } else {
-            expect(printedCents(row.adjustment)).toBe(expectedAdjustment(lot));
+            const corrected = !lot.covered && lot.reportedOn1099B !== false && lot.adjustmentCode?.includes("B");
+            expect(printedCents(row.adjustment)).toBe(corrected ? expectedWash(lot) : expectedAdjustment(lot));
             if (!lot.adjustmentCode?.includes("W")) {
               expect(row.code?.includes("W") ?? false).toBe(clampedWash(lot) > 0);
             }

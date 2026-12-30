@@ -101,6 +101,13 @@ function boxOf(lot: CapitalLot): Box {
   return lot.term === "short" ? "B" : "E";
 }
 
+function basisCorrection(lot: CapitalLot): number {
+  return ["B", "E", "H", "K"].includes(boxOf(lot)) && lot.adjustmentCode === "B" ? (lot.adjustmentCents ?? 0) : 0;
+}
+
+const expectedBasis = (lot: CapitalLot) => lot.costBasisCents - basisCorrection(lot);
+const expectedAdjustment = (lot: CapitalLot) => form8949AdjustmentCents(lot) - basisCorrection(lot);
+
 function entered(cents: number, wholeDollar: boolean): number {
   return wholeDollar ? roundToWholeDollarsCents(cents) : cents;
 }
@@ -170,8 +177,8 @@ function assertPages(
     if (wholeDollar) {
       for (const [col, actualVal, exactVal] of [
         ["proceeds", row.proceeds, lot.proceedsCents],
-        ["basis", row.basis, lot.costBasisCents],
-        ["adjustment", row.adjustment, form8949AdjustmentCents(lot)],
+        ["basis", row.basis, expectedBasis(lot)],
+        ["adjustment", row.adjustment, expectedAdjustment(lot)],
       ] as const) {
         if (actualVal % 100 !== 0) throw new Error(`${label} ${lot.description} ${col}: non-whole-dollar ${actualVal}`);
         if (Math.abs(actualVal - exactVal) >= 100)
@@ -179,8 +186,8 @@ function assertPages(
       }
     } else {
       same(`${label} ${lot.description} proceeds`, row.proceeds, lot.proceedsCents);
-      same(`${label} ${lot.description} basis`, row.basis, lot.costBasisCents);
-      same(`${label} ${lot.description} adjustment`, row.adjustment, form8949AdjustmentCents(lot));
+      same(`${label} ${lot.description} basis`, row.basis, expectedBasis(lot));
+      same(`${label} ${lot.description} adjustment`, row.adjustment, expectedAdjustment(lot));
     }
   });
   return printed;
@@ -206,11 +213,11 @@ function reconcile(draft: TaxReturnInputDraft, label: string): void {
       wholeDollar,
     );
     const basis = entered(
-      matched.reduce((sum, lot) => sum + lot.costBasisCents, 0),
+      matched.reduce((sum, lot) => sum + expectedBasis(lot), 0),
       wholeDollar,
     );
     const adjustment = entered(
-      matched.reduce((sum, lot) => sum + form8949AdjustmentCents(lot), 0),
+      matched.reduce((sum, lot) => sum + expectedAdjustment(lot), 0),
       wholeDollar,
     );
     const gain = form8949GainLossCents(proceeds, basis, adjustment);

@@ -49,6 +49,12 @@ def schedule_d_expected(case: dict) -> dict[str, int]:
 
 
 def prove_schedule_d() -> None:
+    proceeds, reported, net, wash = Ints("proceeds reported net wash")
+    corrected = reported - (net - wash)
+    prove(
+        "schedule-d noncovered code B preserves exact gain including wash loss",
+        [proceeds - corrected + wash != proceeds - reported + net],
+    )
     cap, net_st, net_lt, taxable = Ints("cap st lt ti")
     domain = cap > 0
     live = schedule_d_model(net_st, net_lt, taxable, cap)
