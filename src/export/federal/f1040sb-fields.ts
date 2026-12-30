@@ -5,6 +5,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import { allocateWholeDollarsCents, type FormFieldValues, formatIrsDollarString, pad2 } from "../field-format.js";
 import { parseExportInput } from "../parse-export-input.js";
 
+const SCHEDULE_B_THRESHOLD_CENTS = 150_000;
 export const SCHEDULE_B_PART1_MAX_ROWS = 14;
 export const SCHEDULE_B_PART2_MAX_ROWS = 15;
 const SCHEDULE_B_PART3_LINE7B_LINE1_MAX_CODES = 12;
@@ -58,21 +59,17 @@ function includedPayers(input: TaxReturnInput) {
   return { includedInts, includedDivs };
 }
 
-export function shouldAttachScheduleB(input: TaxReturnInputDraft, { federal }: TaxCalculationResult): boolean {
+export function shouldAttachScheduleB(_input: TaxReturnInputDraft, { federal }: TaxCalculationResult): boolean {
   const part3 = federal.foreignAssets?.scheduleB;
-  if (
-    federal.taxableInterestCents !== 0 ||
-    federal.taxExemptInterestCents !== 0 ||
-    federal.ordinaryDividendsCents !== 0 ||
-    federal.qualifiedDividendsCents !== 0 ||
-    (federal.form8815?.appliedExclusionCents ?? 0) > 0 ||
-    part3?.line7aAccount ||
-    part3?.line8ForeignTrust
-  )
-    return true;
-  if (!input.form1099Ints?.length && !input.form1099Divs?.length && !input.scheduleK1s?.length) return false;
-  const { includedInts, includedDivs } = includedPayers(parseExportInput(input));
-  return includedInts.length > 0 || includedDivs.length > 0;
+  const appliedExclusionCents = federal.form8815?.appliedExclusionCents ?? 0;
+  const grossInterestCents = sumSafeCents([federal.taxableInterestCents, appliedExclusionCents]);
+  return (
+    grossInterestCents > SCHEDULE_B_THRESHOLD_CENTS ||
+    federal.ordinaryDividendsCents > SCHEDULE_B_THRESHOLD_CENTS ||
+    appliedExclusionCents > 0 ||
+    part3?.line7aAccount === true ||
+    part3?.line8ForeignTrust === true
+  );
 }
 
 function scheduleBOverflowRows(

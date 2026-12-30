@@ -54,7 +54,7 @@ const BASE_INPUT = {
 const SCHEDULES_INPUT = {
   ...BASE_INPUT,
   form1099Necs: [{ id: "n1", payer: "Client", owner: "primary", box1NonemployeeCompensationCents: 4_000_000 }],
-  form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: 150_000 }],
+  form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: 150_100 }],
   form1099Divs: [{ id: "d1", payer: "Fund", box1aOrdinaryDividendsCents: 100_000, box1bQualifiedDividendsCents: 80_000 }],
   capitalLots: [
     { id: "l1", source: "1099-b", broker: "Broker", description: "Lot", term: "long", proceedsCents: 0, costBasisCents: 500_000 },

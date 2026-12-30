@@ -130,6 +130,40 @@ function fillItemizedScheduleCCopy(
   return { values: { text, checkboxes, warnings, ...(continuations && { continuations }) }, netProfitCents, hasUnitemizedOther: false };
 }
 
+function blankBusinessDetails(values: FormFieldValues, taxYear: TaxReturnInput["taxYear"]): string[] {
+  const F = scheduleCFieldsForYear(taxYear);
+  const blank = (field: string) => !values.text[field];
+  const checked = (field: string) => values.checkboxes?.[field] === true;
+  const splitState = "lineEState" in F && typeof F.lineEState === "string" ? F.lineEState : undefined;
+  const splitZip = "lineEZip" in F && typeof F.lineEZip === "string" ? F.lineEZip : undefined;
+  const lineEIncomplete =
+    blank(F.lineEAddress) ||
+    blank(F.lineECityStateZip) ||
+    (splitState !== undefined && blank(splitState)) ||
+    (splitZip !== undefined && blank(splitZip));
+  return [
+    ...(blank(F.lineAPrincipalBusiness) ? ["principal business (line A)"] : []),
+    ...(blank(F.lineBBusinessCode) ? ["principal business code (line B)"] : []),
+    ...(blank(F.lineCBusinessName) ? ["business name, if any (line C)"] : []),
+    ...(blank(F.lineDEin) ? ["EIN, if any (line D)"] : []),
+    ...(lineEIncomplete ? ["business address (line E)"] : []),
+    ...(!checked(F.lineI1099Yes) && !checked(F.lineI1099No) ? ["1099 filing requirement checkbox (line I)"] : []),
+    ...(checked(F.lineI1099Yes) && !checked(F.lineJ1099Yes) && !checked(F.lineJ1099No) ? ["1099 filed checkbox (line J)"] : []),
+  ];
+}
+
+function businessDetailsSteps(
+  copies: readonly { label: string; values: FormFieldValues }[],
+  taxYear: TaxReturnInput["taxYear"],
+): SupportingFormFields["manualSteps"] {
+  const gaps = copies.flatMap((copy) => {
+    const blanks = blankBusinessDetails(copy.values, taxYear);
+    return blanks.length > 0 ? [`${copy.label}: enter ${blanks.join(", ")}`] : [];
+  });
+  if (gaps.length === 0) return [];
+  return [{ code: "SCHEDULE_C_BUSINESS_DETAILS", message: `${gaps.join("; ")} before filing.` }];
+}
+
 export function scheduleCTriggered(_input: TaxReturnInput, result: TaxCalculationResult): boolean {
   return result.federal.scheduleCNetProfitCents !== 0 || result.federal.hasScheduleCActivity === true;
 }
@@ -230,11 +264,7 @@ export function mapScheduleCFields(input: TaxReturnInput, result: TaxCalculation
   const done: SupportingFormFields = {
     ...first.values,
     manualSteps: [
-      {
-        code: "SCHEDULE_C_BUSINESS_DETAILS",
-        message:
-          "Schedule C: enter principal business code, business name/address (lines A–E), and review accounting/1099 checkboxes (lines F–J) before filing.",
-      },
+      ...businessDetailsSteps(copies, input.taxYear),
       ...(hasWellLoss
         ? [
             {
