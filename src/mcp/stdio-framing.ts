@@ -40,7 +40,8 @@ function isAsciiWhitespaceByte(byte: number): boolean {
 
 function isAsciiWhitespaceRange(buf: Buffer, start: number, end: number): boolean {
   for (let i = start; i < end; i += 1) {
-    if (!isAsciiWhitespaceByte(buf[i]!)) return false;
+    const byte = buf[i];
+    if (byte === undefined || !isAsciiWhitespaceByte(byte)) return false;
   }
   return true;
 }
@@ -134,7 +135,8 @@ export function createStdioLineFramer(options: StdioLineFramerOptions): StdioLin
       resetPartial();
       return;
     }
-    const frame = partialChunks.length === 1 ? partialChunks[0]! : Buffer.concat(partialChunks, partialBytes);
+    const singleChunk = partialChunks.length === 1 ? partialChunks[0] : undefined;
+    const frame = singleChunk ?? Buffer.concat(partialChunks, partialBytes);
     resetPartial();
     onFrame(frame);
   };
@@ -163,7 +165,7 @@ export function createBoundedFrameQueue(options: BoundedFrameQueueOptions): Boun
 
   const pump = async (): Promise<void> => {
     while (head < items.length) {
-      const frame = items[head]!;
+      const frame = items[head];
       items[head] = undefined;
       head += 1;
       if (head === items.length) {
@@ -173,6 +175,7 @@ export function createBoundedFrameQueue(options: BoundedFrameQueueOptions): Boun
         items.splice(0, head);
         head = 0;
       }
+      if (frame === undefined) continue;
       try {
         await Promise.resolve()
           .then(() => options.onFrame(frame))
