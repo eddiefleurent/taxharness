@@ -232,7 +232,7 @@ export async function householdFiling(client: HeadlessClient, dir: string, seman
   assert.equal(actual.deductionCents, 4_000_000);
   semanticChecks.add("full-federal-calculation");
 
-  const { warnings, manualSteps, ...mcpPlan } = await client.call("taxharness_filing_plan", { workspace });
+  const { warnings, manualSteps, ...mcpPlan } = await client.call("taxharness_filing_plan", { workspace, compact: false });
   const { manualSteps: uiSteps, ...uiPlan } = plan;
   assert.deepEqual(mcpPlan, uiPlan);
   assert.deepEqual(diagnostics.parse(manualSteps), uiSteps);

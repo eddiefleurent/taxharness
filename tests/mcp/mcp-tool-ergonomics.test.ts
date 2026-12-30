@@ -30,7 +30,7 @@ const DRAFT_INPUT = {
 
 describe("taxharness_filing_plan", () => {
   it("keeps human-readable messages beside codes and lists official channels", () => {
-    const { payload } = call("taxharness_filing_plan", { input: DRAFT_INPUT });
+    const { payload } = call("taxharness_filing_plan", { input: DRAFT_INPUT, compact: false });
     expect(payload.readinessStatus).toBe("draft");
     const cents = payload.blockingReasons.find((reason: Payload) => reason.code === "CENTS_ESTIMATE");
     expect(cents.message).toContain("Whole dollars");
@@ -49,7 +49,8 @@ describe("taxharness_filing_plan", () => {
     expect(Object.keys(plan.outputSchema.properties)).toEqual(
       expect.arrayContaining(["readinessStatus", "blockingReasons", "manualSteps", "warnings"]),
     );
-    expect(plan.inputSchema.properties.irsFreeFileAgiLimitCents.description).toContain("5100000");
+    expect(plan.inputSchema.properties.irsFreeFileAgiLimitCents.default).toBe(5_100_000);
+    expect(plan.inputSchema.properties.compact.default).toBe(true);
   });
 });
 
