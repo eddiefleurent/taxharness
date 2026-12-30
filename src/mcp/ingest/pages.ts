@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { PDF as LocalPdf } from "@libpdf/core";
 import { z } from "zod";
 import { type IngestLimits, preflightPdfBytes } from "../../security/limits.js";
+import { isRecord } from "../../tax/core/guards.js";
 import { readFileRegularNoFollow } from "../../workspace/fs-safe.js";
 import { type AcroFormInspection, formatPageWithAcroForm, inspectPdfAcroForm } from "./acroform.js";
 import { discoverIngestPaths, prepareLocalPdf } from "./fs.js";
@@ -24,7 +25,7 @@ const request = z.union([
 
 export const PDF_PAGES_SCHEMA = {
   type: "object",
-  description: "PDF triage/read/render",
+  description: "One PDF path; call triage first for documentId, then read/render with it",
   properties: {
     mode: { type: "string", enum: ["triage", "read", "render"] },
     documentId: { type: "string", maxLength: 100 },
@@ -104,14 +105,32 @@ export async function ingestPdfPages(
   signal?: AbortSignal,
 ): Promise<PageResponse> {
   if (signal?.aborted) return { error: "Local ingest aborted." };
+  const rawPages = isRecord(args.pdfPages) ? args.pdfPages : undefined;
+  const rawPageKeys = rawPages ? Object.keys(rawPages) : [];
+  if (rawPageKeys.some((key) => /pass(?:word|phrase|code)?/i.test(key)))
+    return {
+      error: "Invalid pdfPages: Never send passwords in tool arguments. Set TAXHARNESS_PDF_PASSWORD privately on the local server.",
+    };
+  if (rawPageKeys.some((key) => !["mode", "documentId", "pageNumber", "firstPage", "lastPage", "offset"].includes(key)))
+    return {
+      error:
+        "Invalid pdfPages: unexpected property. Use only mode, documentId, pageNumber, firstPage, lastPage or offset. Never send passwords.",
+    };
+  if (!Array.isArray(args.paths) || args.paths.length !== 1)
+    return { error: "pdfPages requires exactly one PDF path in paths (call separately from CSV/other files)." };
+  if (Object.keys(args).some((key) => !["paths", "pdfPages", "intent", "dryRun", "includeInput", "recursive"].includes(key)))
+    return {
+      error: "Invalid pdfPages arguments: use only paths, pdfPages, intent, dryRun, includeInput or recursive. Never send passwords.",
+    };
+  const rawMode = rawPages?.mode;
+  if ((rawMode === "read" || rawMode === "render") && (typeof rawPages?.documentId !== "string" || rawPages.documentId.length === 0))
+    return { error: `pdfPages mode "${rawMode}" requires documentId from a prior pdfPages: { mode: "triage" } call on that PDF.` };
   const parsed = request.safeParse(args.pdfPages);
-  if (
-    !parsed.success ||
-    !Array.isArray(args.paths) ||
-    args.paths.length !== 1 ||
-    Object.keys(args).some((key) => !["paths", "pdfPages", "intent", "dryRun", "includeInput", "recursive"].includes(key))
-  )
-    return { error: "Invalid pdfPages. Use paths with one PDF and only a triage, read or render request. Never send passwords." };
+  if (!parsed.success)
+    return {
+      error:
+        'Invalid pdfPages: use { mode: "triage" }, read with documentId, firstPage, lastPage, or render with documentId, pageNumber. Never send passwords.',
+    };
   const range = parsed.data;
   if (range.mode === "read" && (range.lastPage < range.firstPage || range.lastPage - range.firstPage >= RANGE_LIMIT))
     return { error: "Invalid range: request one to five consecutive pages." };
