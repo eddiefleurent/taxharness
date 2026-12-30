@@ -34,18 +34,24 @@ const KEY_SUGGESTIONS: ReadonlyMap<string, string> = new Map([
   ["rsubasisadjustmentcents", "esppOrdinaryIncomeCents"],
   ["vestordinaryincomecents", "esppOrdinaryIncomeCents"],
   ["ny", "nyLocalResidency"],
-  ["dependents", "federalDependentCredits"],
-  ["sepira", "seRetirement"],
-  ["sepiracents", "seRetirement"],
-  ["sepcontributioncents", "seRetirement"],
 ]);
 
 const FORM_3921_KEY_HINT =
   ' Use "isoExercises" on TaxReturnInput (each item requires id, corporation, exercisePricePerShareMicros, fmvPerShareAtExerciseMicros, sharesTransferred, and bargainElementCents), or submit raw form3921s rows via taxharness_submit_extraction.';
 
+const DEPENDENTS_KEY_HINT =
+  ' Use "federalDependentCredits": { dependents: [...] } on TaxReturnInput (or { dependents: [] } when there are no dependents).';
+
+const SE_RETIREMENT_KEY_HINT =
+  ' Use "seRetirement": { planType: "sep", employerContributionCents: ... } on TaxReturnInput (or specify solo401k/simpleIra fields).';
+
 const KEY_HINTS: ReadonlyMap<string, string> = new Map([
   ["form3921s", FORM_3921_KEY_HINT],
   ["form3921", FORM_3921_KEY_HINT],
+  ["dependents", DEPENDENTS_KEY_HINT],
+  ["sepira", SE_RETIREMENT_KEY_HINT],
+  ["sepiracents", SE_RETIREMENT_KEY_HINT],
+  ["sepcontributioncents", SE_RETIREMENT_KEY_HINT],
 ]);
 
 function suggestionFor(key: string, known: readonly string[]): string | undefined {

@@ -47,16 +47,20 @@ describe("unknown-key suggestions for high-frequency clean-agent field misses", 
     }
   });
 
-  it("suggests top-level nyLocalResidency, federalDependentCredits, and seRetirement", () => {
-    const cases: Array<[string, unknown, string]> = [
-      ["ny", { nycFullYearResident: false }, "nyLocalResidency"],
-      ["dependents", [], "federalDependentCredits"],
-      ["sepIraCents", 950_000, "seRetirement"],
-      ["sepContributionCents", 950_000, "seRetirement"],
-    ];
-    for (const [guess, value, expected] of cases) {
-      const found = findUnknownKeys({ taxYear: 2025, filingStatus: "single", state: "NY", [guess]: value });
-      expect(found).toEqual([{ path: "", key: guess, suggestion: expected }]);
+  it("suggests nyLocalResidency and emits object-shape hints for dependents and SEP guesses", () => {
+    const nyFound = findUnknownKeys({ taxYear: 2025, filingStatus: "single", state: "NY", ny: { nycFullYearResident: false } });
+    expect(nyFound).toEqual([{ path: "", key: "ny", suggestion: "nyLocalResidency" }]);
+
+    const depFound = findUnknownKeys({ taxYear: 2025, filingStatus: "single", state: "NY", dependents: [] });
+    expect(depFound).toEqual([{ path: "", key: "dependents" }]);
+    const depIssues = unknownKeyIssues(depFound, "reject");
+    expect(depIssues[0]?.message).toContain('"federalDependentCredits": { dependents: [...] }');
+
+    for (const guess of ["sepIra", "sepIraCents", "sepContributionCents"]) {
+      const sepFound = findUnknownKeys({ taxYear: 2025, filingStatus: "single", state: "CA", [guess]: 950_000 });
+      expect(sepFound).toEqual([{ path: "", key: guess }]);
+      const sepIssues = unknownKeyIssues(sepFound, "reject");
+      expect(sepIssues[0]?.message).toContain('"seRetirement": { planType: "sep", employerContributionCents: ... }');
     }
   });
 
