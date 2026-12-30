@@ -10,7 +10,7 @@ import {
   stripTemplateCalculations,
   updateRightAlignedComb,
 } from "./pdf-field-apply.js";
-import { stampDeterministicPdfMetadata } from "./pdf-metadata.js";
+import { createDeterministicPdfDocument, stampDeterministicPdfMetadata } from "./pdf-metadata.js";
 import { appendCopiedPagesWithAcroForm, prefixRootAcroFields } from "./pdf-page-copy.js";
 import { type PdfFillDiagnostic, readFormFieldValues, verifyReadbackMatchesWritten } from "./pdf-readback.js";
 import { flattenDocumentForm, prepareVisualWidgets } from "./pdf-visual-flatten.js";
@@ -50,6 +50,27 @@ export async function appendDocumentPages(
     prefixRootAcroFields(source, options.fieldPrefix);
   }
   await appendCopiedPagesWithAcroForm(target, source, pageIndices, options.flatten);
+}
+
+export async function extractDocumentPages(
+  source: PDFDocument,
+  pageIndices: readonly number[],
+  taxYear: number,
+  flatten: boolean,
+): Promise<Uint8Array> {
+  const target = await createDeterministicPdfDocument(taxYear);
+  await appendDocumentPages(target, source, [...pageIndices], { flatten });
+  return target.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false });
+}
+
+export async function extractPdfPages(
+  bytes: Uint8Array,
+  pageIndices: readonly number[],
+  taxYear: number,
+  flatten: boolean,
+): Promise<Uint8Array> {
+  const source = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+  return extractDocumentPages(source, pageIndices, taxYear, flatten);
 }
 
 export async function fillTemplateDocument(
