@@ -99,6 +99,24 @@ def form_6198_cases() -> list[dict]:
         _a(-700_001, 299_999, disposition=-299_999, oi=1),
         _a(1, 0, disposition=-1, inc=1),
         _a(-2, 1, disposition=2, dec=0),
+        {**_a(-2_000_000, 1_000_000, disposition=-1_000_000), "section1231Loss": 1_000_000, "taxPref": 500_000},
+        {**_a(-500_000, 2_500_000, disposition=-1_000_000), "section1231Loss": 1_000_000, "taxPref": 500_000},
+        {**_a(-500_000, 1_500_000, disposition=-1_000_000), "section1231Loss": 1_000_000, "taxPref": 500_000},
+        {
+            **_a(-200_000, 1_500_000, disposition=-300_000, od=100_000, pn=1_000_000),
+            "section1231Loss": 400_000,
+            "taxPref": 200_000,
+            "priorCarryovers": {"capital": 250_000, "section1231": 350_000, "ordinary": 200_000, "taxPreference": 100_000},
+        },
+        {
+            **_a(0, 3_000_000, pn=0),
+            "priorCarryovers": {"capital": 100_000, "section1231": 200_000, "ordinary": 300_000, "taxPreference": 400_000},
+        },
+        {
+            **_a(0, 250_000, pn=100_000),
+            "taxPref": 200_000,
+            "priorCarryovers": {"capital": 0, "section1231": 0, "ordinary": 0, "taxPreference": 100_000},
+        },
     ]
 
 

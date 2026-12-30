@@ -45,6 +45,10 @@ function allowedOf(row: K1TierRow, category: BasisLossCategory): number {
   return sumSafeCents(row.categories.filter((c) => c.category === category).map((c) => c.afterAtRiskCents));
 }
 
+function basisAllowedOf(row: K1TierRow, category: BasisLossCategory): number {
+  return sumSafeCents(row.categories.filter((c) => c.category === category).map((c) => c.afterBasisCents));
+}
+
 function grossOf(row: K1TierRow, category: BasisLossCategory): number {
   return sumSafeCents(row.categories.filter((c) => c.category === category).map((c) => c.grossCents));
 }
@@ -74,7 +78,8 @@ function routeK1(k1: ScheduleK1Detail, row: K1TierRow, realEstateProfessional: b
     grossOf(row, "netRentalRealEstate"),
     grossOf(row, "otherNetRental"),
   ]);
-  const [priorTrade, priorRental] = splitPriorAtRisk(row.priorAtRiskUsedCents, tradeWeight, rentalWeight);
+  const priorByTier = row.priorAtRiskUsedByTier;
+  const [priorTrade, priorRental] = splitPriorAtRisk(priorByTier.ordinaryCents, tradeWeight, rentalWeight);
   const trade = sumSafeCents([
     gain(k1.ordinaryBusinessCents),
     gain(k1.otherIncomeLossCents),
@@ -91,12 +96,12 @@ function routeK1(k1: ScheduleK1Detail, row: K1TierRow, realEstateProfessional: b
   ]);
   const section179 = allowedOf(row, "section179");
   const tradePassive = !k1.materialParticipation;
-  const net1231 = sumSafeCents([gain(k1.netSection1231GainCents), -allowedOf(row, "netSection1231")]);
+  const net1231 = sumSafeCents([gain(k1.netSection1231GainCents), -allowedOf(row, "netSection1231"), -priorByTier.section1231Cents]);
   const passive1231 = tradePassive ? net1231 : 0;
   const rentalPassive = !(realEstateProfessional && k1.materialParticipation);
-  const mixedPriorAtRiskSplit = row.priorAtRiskUsedCents > 0 && tradeWeight > 0 && rentalWeight > 0 && tradePassive !== rentalPassive;
+  const mixedPriorAtRiskSplit = priorByTier.ordinaryCents > 0 && tradeWeight > 0 && rentalWeight > 0 && tradePassive !== rentalPassive;
   const capitalGains = [k1.netShortTermCapitalGainCents, k1.netLongTermCapitalGainCents];
-  const allowedCapital = allowedOf(row, "netCapital");
+  const allowedCapital = sumSafeCents([allowedOf(row, "netCapital"), priorByTier.capitalCents]);
   const capitalLosses = proRataShares(
     allowedCapital,
     capitalGains.map((g) => Math.max(0, -g)),
@@ -114,9 +119,9 @@ function routeK1(k1: ScheduleK1Detail, row: K1TierRow, realEstateProfessional: b
     mixedPriorAtRiskSplit,
     section1231Cents: passive1231 < 0 ? 0 : net1231,
     passiveSection1231Cents: passive1231,
-    foreignTaxCents: allowedOf(row, "foreignTaxes"),
-    unroutedOtherDeductionsCents: allowedOf(row, "otherDeductions"),
-    charitableCents: allowedOf(row, "charitable"),
+    foreignTaxCents: basisAllowedOf(row, "foreignTaxes"),
+    unroutedOtherDeductionsCents: sumSafeCents([allowedOf(row, "otherDeductions"), priorByTier.taxPreferenceCents]),
+    charitableCents: basisAllowedOf(row, "charitable"),
     investmentInterestCents: allowedOf(row, "investmentInterest"),
     selfEmployment: k1ScheduleSeCents(k1, 0),
     qbi: k1QbiItem(k1, row),

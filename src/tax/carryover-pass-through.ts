@@ -74,14 +74,22 @@ export function transferPassThroughBasis(
     seed.atRiskActivities = input.atRiskActivities.flatMap((activity, i) => {
       const r = atRisk[i];
       if (!r) return [];
-      if (r.carryoverOutCents > 0)
-        entries.push({ kind: "at_risk", amountCents: r.carryoverOutCents, source: `atrisk:${activity.id}`, provenance: "calculated" });
+      const tiers = [
+        ["netCapital", r.carryoverOutByTier.capitalCents],
+        ["netSection1231", r.carryoverOutByTier.section1231Cents],
+        ["ordinaryBusiness", r.carryoverOutByTier.ordinaryCents],
+        ["section59e", r.carryoverOutByTier.taxPreferenceCents],
+      ] as const;
+      for (const [lossCategory, amountCents] of tiers)
+        if (amountCents > 0)
+          entries.push({ kind: "at_risk", amountCents, source: `atrisk:${activity.id}`, lossCategory, provenance: "calculated" });
       return [
         {
           id: activity.id,
           activityName: activity.activityName,
           ...(activity.k1Id && { k1Id: activity.k1Id }),
           priorYearNondeductibleCents: r.carryoverOutCents,
+          ...(r.carryoverOutCents > 0 && { priorYearCarryovers: r.carryoverOutByTier }),
           beginningAtRiskCents: r.nextBeginningAtRiskCents,
           priorLossesAllowedCents: r.lossesAllowedToDateCents,
           priorRecaptureCents: r.recaptureToDateCents,

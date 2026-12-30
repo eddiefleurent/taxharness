@@ -199,4 +199,236 @@ describe("Schedule K-1 roll-forward", () => {
       ["k1:0", dollars(8_000)],
     ]);
   });
+
+  it("enforces four-tier Form 6198 ordering in Scenario 1 and releases carried section 1231 and ordinary losses by character in year 2", () => {
+    const y1Input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      w2s: wages(dollars(200_000)),
+      sCorpBases: [{ id: "b1", entityName: "Acme", k1Id: "k1", beginningStockBasisCents: dollars(100_000) }],
+      atRiskActivities: [{ id: "a1", activityName: "Acme", k1Id: "k1", beginningAtRiskCents: dollars(10_000) }],
+      scheduleK1s: [
+        {
+          id: "k1",
+          entityName: "Acme",
+          form: "1120S",
+          materialParticipation: true,
+          netLongTermCapitalGainCents: -dollars(10_000),
+          netSection1231GainCents: -dollars(10_000),
+          ordinaryBusinessCents: -dollars(20_000),
+        },
+      ],
+    });
+    const y1 = calculateReturn(y1Input);
+    const y1Row = y1.federal.scheduleK1Waterfall?.rows[0];
+    const allowed1 = (cat: string) => y1Row?.categories.find((c) => c.category === cat)?.afterAtRiskCents;
+    expect([allowed1("netCapital"), allowed1("netSection1231"), allowed1("ordinaryBusiness")]).toEqual([dollars(10_000), 0, 0]);
+    expect(y1.federal.agiCents).toBe(dollars(197_000));
+    expect(y1.federal.totalTaxCents).toBe(dollars(36_347));
+    expect(y1.federal.form6198s?.[0]?.carryoverOutCents).toBe(dollars(30_000));
+    expect(y1.federal.form6198s?.[0]?.carryoverOutByTier).toEqual({
+      capitalCents: 0,
+      section1231Cents: dollars(10_000),
+      ordinaryCents: dollars(20_000),
+      taxPreferenceCents: 0,
+    });
+    expect(y1.invariants).toEqual([]);
+
+    const rolled = rollForward(y1, y1Input);
+    expect(
+      rolled.carryoverLedger.entries.filter((e) => e.kind === "at_risk").map((e) => [e.source, e.lossCategory, e.amountCents]),
+    ).toEqual([
+      ["atrisk:a1", "netSection1231", dollars(10_000)],
+      ["atrisk:a1", "ordinaryBusiness", dollars(20_000)],
+    ]);
+
+    const y2Input = TaxReturnInputSchema.parse({
+      ...rolled,
+      taxYear: 2026,
+      w2s: wages(dollars(200_000)),
+      atRiskActivities: (rolled.atRiskActivities ?? []).map((a) => ({ ...a, increasesCents: dollars(15_000) })),
+      scheduleK1s: [
+        {
+          id: "k1",
+          entityName: "Acme",
+          form: "1120S",
+          materialParticipation: true,
+          ordinaryBusinessCents: dollars(25_000),
+          qbiIncomeCents: dollars(25_000),
+        },
+      ],
+    });
+    const y2Expanded = expandScheduleK1s(y2Input);
+    expect(y2Expanded.input.form4797Section1231GainCents).toBe(-dollars(10_000));
+    expect(y2Expanded.routings[0]?.nonpassiveNetCents).toBe(dollars(5_000));
+    expect(y2Expanded.routings[0]?.qbi?.qbiCents).toBe(dollars(5_000));
+    const y2 = calculateReturn(y2Input);
+    expect(y2.federal.form6198s?.[0]?.carryoverOutCents).toBe(0);
+    expect(y2.invariants).toEqual([]);
+  });
+
+  it("bypasses Form 6198 for K-1 charitable contributions and foreign taxes in Scenario 2", () => {
+    const input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      w2s: wages(dollars(200_000)),
+      scheduleA: { mortgageInterestCents: dollars(20_000) },
+      sCorpBases: [{ id: "b1", entityName: "Acme", k1Id: "k1", beginningStockBasisCents: dollars(100_000) }],
+      atRiskActivities: [{ id: "a1", activityName: "Acme", k1Id: "k1", beginningAtRiskCents: dollars(10_000) }],
+      scheduleK1s: [
+        {
+          id: "k1",
+          entityName: "Acme",
+          form: "1120S",
+          materialParticipation: true,
+          ordinaryBusinessCents: -dollars(10_000),
+          charitableCashCents: dollars(9_800),
+          foreignTaxesPaidCents: dollars(200),
+        },
+      ],
+    });
+    const result = calculateReturn(input);
+    const row = result.federal.scheduleK1Waterfall?.rows[0];
+    const cat = (name: string) => row?.categories.find((c) => c.category === name);
+    expect(cat("ordinaryBusiness")).toMatchObject({ afterBasisCents: dollars(10_000), afterAtRiskCents: dollars(10_000) });
+    expect(cat("charitable")).toMatchObject({ afterBasisCents: dollars(9_800), afterAtRiskCents: dollars(9_800) });
+    expect(cat("foreignTaxes")).toMatchObject({ afterBasisCents: dollars(200), afterAtRiskCents: dollars(200) });
+    expect(result.federal.agiCents).toBe(dollars(190_000));
+    expect(result.federal.deductionCents).toBe(dollars(29_800));
+    expect(result.federal.foreignTaxCreditCents).toBe(dollars(200));
+    expect(result.federal.totalTaxCents).toBe(dollars(31_095));
+    expect(result.federal.form6198s?.[0]?.carryoverOutCents).toBe(0);
+    expect(result.invariants).toEqual([]);
+  });
+
+  it("releases carried capital at-risk losses to Schedule D rather than ordinary Schedule E loss across rollForward", () => {
+    const y1Input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      w2s: wages(dollars(200_000)),
+      partnershipBases: [{ id: "b1", entityName: "Fund LP", k1Id: "k1", beginningBasisCents: dollars(50_000) }],
+      atRiskActivities: [{ id: "a1", activityName: "Fund LP", k1Id: "k1", beginningAtRiskCents: dollars(5_000) }],
+      scheduleK1s: [
+        {
+          id: "k1",
+          entityName: "Fund LP",
+          form: "1065",
+          materialParticipation: true,
+          netLongTermCapitalGainCents: -dollars(15_000),
+          ordinaryBusinessCents: -dollars(5_000),
+        },
+      ],
+    });
+    const y1 = calculateReturn(y1Input);
+    expect(y1.federal.form6198s?.[0]?.carryoverOutByTier).toEqual({
+      capitalCents: dollars(10_000),
+      section1231Cents: 0,
+      ordinaryCents: dollars(5_000),
+      taxPreferenceCents: 0,
+    });
+    const rolled = rollForward(y1, y1Input);
+    const y2Input = TaxReturnInputSchema.parse({
+      ...rolled,
+      taxYear: 2026,
+      w2s: wages(dollars(200_000)),
+      atRiskActivities: (rolled.atRiskActivities ?? []).map((a) => ({ ...a, increasesCents: dollars(10_000) })),
+      scheduleK1s: [
+        { id: "k1", entityName: "Fund LP", form: "1065", materialParticipation: true, ordinaryBusinessCents: 0, qbiIncomeCents: 0 },
+      ],
+    });
+    const y2Expanded = expandScheduleK1s(y2Input);
+    expect(y2Expanded.input.k1LongTermCapitalGainCents).toBe(-dollars(10_000));
+    expect(y2Expanded.routings[0]?.nonpassiveNetCents).toBe(0);
+    const y2 = calculateReturn(y2Input);
+    expect(y2.federal.form6198s?.[0]?.carryoverOutByTier).toEqual({
+      capitalCents: 0,
+      section1231Cents: 0,
+      ordinaryCents: dollars(5_000),
+      taxPreferenceCents: 0,
+    });
+    expect(y2.invariants).toEqual([]);
+  });
+});
+
+describe("Schedule K-1 four-tier at-risk and non-465 bypass properties across 2022 through 2026", () => {
+  const TAX_YEARS = [2022, 2023, 2024, 2025, 2026] as const;
+
+  it("enforces tier monotonicity, within-tier pro-rata conservation, non-465 bypass, and multi-year character conservation", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...TAX_YEARS),
+        fc.record({
+          capLoss: amount,
+          s1231Loss: amount,
+          ordLoss: amount,
+          rentalLoss: amount,
+          s179Loss: amount,
+          charity: amount,
+          foreignTax: fc.nat({ max: 30_000 }),
+          atRisk: amount,
+        }),
+        (taxYear, p) => {
+          const totalBasis = p.capLoss + p.s1231Loss + p.ordLoss + p.rentalLoss + p.s179Loss + p.charity + p.foreignTax + dollars(10_000);
+          const y1Input = TaxReturnInputSchema.parse({
+            taxYear,
+            filingStatus: "single",
+            w2s: wages(dollars(200_000)),
+            sCorpBases: [{ id: "b1", entityName: "E", k1Id: "k1", beginningStockBasisCents: totalBasis }],
+            atRiskActivities: [{ id: "a1", activityName: "E", k1Id: "k1", beginningAtRiskCents: p.atRisk }],
+            scheduleK1s: [
+              {
+                id: "k1",
+                entityName: "E",
+                form: "1120S",
+                materialParticipation: true,
+                netLongTermCapitalGainCents: -p.capLoss,
+                netSection1231GainCents: -p.s1231Loss,
+                ordinaryBusinessCents: -p.ordLoss,
+                netRentalRealEstateCents: -p.rentalLoss,
+                section179Cents: p.s179Loss,
+                charitableCashCents: p.charity,
+                foreignTaxesPaidCents: p.foreignTax,
+              },
+            ],
+          });
+          const expanded = expandScheduleK1s(y1Input);
+          const row = expanded.rows[0];
+          const atRiskOf = (name: string) => row?.categories.find((c) => c.category === name)?.afterAtRiskCents ?? 0;
+          const basisOf = (name: string) => row?.categories.find((c) => c.category === name)?.afterBasisCents ?? 0;
+          expect(atRiskOf("charitable")).toBe(basisOf("charitable"));
+          expect(atRiskOf("foreignTaxes")).toBe(basisOf("foreignTaxes"));
+          expect(expanded.routings[0]?.charitableCents).toBe(p.charity);
+          expect(expanded.routings[0]?.foreignTaxCents).toBe(p.foreignTax);
+
+          const expCap = Math.min(p.atRisk, p.capLoss);
+          const rem1 = p.atRisk - expCap;
+          const exp1231 = Math.min(rem1, p.s1231Loss);
+          const rem2 = rem1 - exp1231;
+          const tier3Total = p.ordLoss + p.rentalLoss + p.s179Loss;
+          const expTier3 = Math.min(rem2, tier3Total);
+
+          expect(atRiskOf("netCapital")).toBe(expCap);
+          expect(atRiskOf("netSection1231")).toBe(exp1231);
+          const actualTier3 = atRiskOf("ordinaryBusiness") + atRiskOf("netRentalRealEstate") + atRiskOf("section179");
+          expect(actualTier3).toBe(expTier3);
+          if (expCap < p.capLoss) {
+            expect(atRiskOf("netSection1231")).toBe(0);
+            expect(actualTier3).toBe(0);
+          }
+          if (exp1231 < p.s1231Loss) expect(actualTier3).toBe(0);
+
+          const y1 = calculateReturn(y1Input);
+          expect(y1.invariants).toEqual([]);
+          const f6198 = y1.federal.form6198s?.[0];
+          expect(f6198?.carryoverOutByTier).toEqual({
+            capitalCents: p.capLoss - expCap,
+            section1231Cents: p.s1231Loss - exp1231,
+            ordinaryCents: tier3Total - expTier3,
+            taxPreferenceCents: 0,
+          });
+        },
+      ),
+      { numRuns: 100 },
+    );
+  });
 });

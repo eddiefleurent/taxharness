@@ -4,6 +4,7 @@ import type { TaxReturnInput } from "./core/schemas.js";
 import type { ScheduleK1Detail } from "./core/schemas-k1.js";
 import {
   type AtRiskActivityInput,
+  type AtRiskTierTotals,
   BASIS_LOSS_CATEGORIES,
   type BasisLossCategory,
   type PartnershipBasisInput,
@@ -29,6 +30,7 @@ export interface K1TierRow {
   basisTracked: boolean;
   atRiskTracked: boolean;
   priorAtRiskUsedCents: number;
+  priorAtRiskUsedByTier: AtRiskTierTotals;
 }
 
 interface K1TierInputs {
@@ -166,13 +168,60 @@ function basisTier(k1: ScheduleK1Detail, inputs: K1TierInputs): BasisTier {
   return untracked;
 }
 
+const ZERO_TIER_TOTALS: AtRiskTierTotals = { capitalCents: 0, section1231Cents: 0, ordinaryCents: 0, taxPreferenceCents: 0 };
+const TIER3_K1_CATEGORIES: readonly BasisLossCategory[] = [
+  "ordinaryBusiness",
+  "netRentalRealEstate",
+  "otherNetRental",
+  "other",
+  "section179",
+  "investmentInterest",
+  "otherDeductions",
+];
+
+function categoryAmount(afterBasis: readonly number[], category: BasisLossCategory): number {
+  return sumSafeCents(
+    zip(BASIS_LOSS_CATEGORIES.slice(), afterBasis)
+      .filter(([c]) => c === category)
+      .map(([, v]) => v),
+  );
+}
+
 function atRiskAllowed(afterBasis: readonly number[], income: number, record: AtRiskActivityInput) {
-  const lossTotal = sumSafeCents(afterBasis);
-  const merged = { ...record, ordinaryIncomeCents: sumSafeCents([record.ordinaryIncomeCents, income, -lossTotal]) };
+  const capLoss = categoryAmount(afterBasis, "netCapital");
+  const s1231Loss = categoryAmount(afterBasis, "netSection1231");
+  const tier3Weights = TIER3_K1_CATEGORIES.map((c) => categoryAmount(afterBasis, c));
+  const tier3Total = sumSafeCents(tier3Weights);
+  const prefLoss = categoryAmount(afterBasis, "section59e");
+  const merged: AtRiskActivityInput = {
+    ...record,
+    ordinaryIncomeCents: sumSafeCents([record.ordinaryIncomeCents, -tier3Total]),
+    dispositionGainLossCents: sumSafeCents([record.dispositionGainLossCents, -capLoss]),
+    section1231LossCents: sumSafeCents([record.section1231LossCents, s1231Loss]),
+    otherIncomeCents: sumSafeCents([record.otherIncomeCents, income]),
+    taxPreferenceDeductionsCents: sumSafeCents([record.taxPreferenceDeductionsCents, prefLoss]),
+  };
   const result = calculateForm6198(merged);
-  const ordinaryCarry = sumSafeCents(result.items.filter((row) => row.item === "ordinary").map((row) => row.carryoverOutCents));
-  const priorUsed = sumSafeCents(result.items.filter((row) => row.item === "otherDeductions").map((row) => row.usedCents));
-  return { merged, allowed: proRataShares(Math.max(0, sumSafeCents([lossTotal, -ordinaryCarry])), afterBasis), priorUsed };
+  const tier3Allowed = proRataShares(Math.min(tier3Total, result.currentUsedByTier.ordinaryCents), tier3Weights);
+  const allowed = zip(BASIS_LOSS_CATEGORIES.slice(), afterBasis).map(([category, amount]) => {
+    if (category === "netCapital") return result.currentUsedByTier.capitalCents;
+    if (category === "netSection1231") return result.currentUsedByTier.section1231Cents;
+    if (category === "section59e") return result.currentUsedByTier.taxPreferenceCents;
+    if (category === "charitable" || category === "foreignTaxes") return amount;
+    return sumSafeCents(
+      zip(TIER3_K1_CATEGORIES.slice(), tier3Allowed)
+        .filter(([c]) => c === category)
+        .map(([, v]) => v),
+    );
+  });
+  const priorUsedByTier = result.priorUsedByTier;
+  const priorUsed = sumSafeCents([
+    priorUsedByTier.capitalCents,
+    priorUsedByTier.section1231Cents,
+    priorUsedByTier.ordinaryCents,
+    priorUsedByTier.taxPreferenceCents,
+  ]);
+  return { merged, allowed, priorUsed, priorUsedByTier };
 }
 
 export function k1TierRows(k1s: readonly ScheduleK1Detail[], inputs: K1TierInputs): { rows: K1TierRow[]; warnings: EngineWarning[] } {
@@ -194,6 +243,7 @@ export function k1TierRows(k1s: readonly ScheduleK1Detail[], inputs: K1TierInput
       basisTracked: basis.tracked,
       atRiskTracked: atRisk !== undefined,
       priorAtRiskUsedCents: atRisk?.priorUsed ?? 0,
+      priorAtRiskUsedByTier: atRisk?.priorUsedByTier ?? ZERO_TIER_TOTALS,
     };
   });
   if (rows.some((row) => !row.basisTracked && row.form !== "1041" && row.categories.some((c) => c.grossCents > 0)))

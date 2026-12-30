@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from z3 import And, BoolVal, If, Ints, IntVal, Not
+from z3 import And, BoolVal, If, Implies, Ints, IntVal, Not
 
 from common import concrete_values
 from form_6198 import form_6198_model
@@ -11,7 +11,12 @@ from k1_qbi import k1_qbi_item
 from k1_self_employment import schedule_se_model
 
 CATEGORIES = 12
-ORD, RRE, ORENT, CAP, S1231, OTHER, S179, CHAR, INV, _59E, OTHER_DED, FOREIGN = range(CATEGORIES)
+ORD, RRE, ORENT, CAP, S1231, OTHER, S179, CHAR, INV, S59E, OTHER_DED, FOREIGN = range(CATEGORIES)
+TIER3 = (ORD, RRE, ORENT, OTHER, S179, INV, OTHER_DED)
+
+
+def _min(a, b):
+    return If(a < b, a, b)
 
 
 def _max0(value):
@@ -54,12 +59,37 @@ def basis_increase(k: dict):
     return gains + _sum(IntVal(_v(k, key)) for key in ("interest", "divs", "royalties", "taxExempt"))
 
 
-def waterfall_model(gross, allowed_basis, income, at_risk, *, ctx: Contracts | None = None, skip_basis: bool = False):
+def waterfall_model(
+    gross, allowed_basis, income, at_risk, *, prior_by_tier=None, ctx: Contracts | None = None, skip_basis: bool = False,
+):
     stage = gross if skip_basis else allowed_basis
-    l1 = _sum(stage)
-    f = form_6198_model(income - l1, IntVal(0), IntVal(0), IntVal(0), *at_risk, ctx=ctx)
-    t2 = _max0(l1 - f["carry"][0])
-    return {"t2": t2, "after": pro_rata_shares(t2, stage, ctx=ctx), "priorUsed": f["used"][2], "l1": l1}
+    cap = stage[CAP]
+    s1231 = stage[S1231]
+    t3_weights = [stage[i] for i in TIER3]
+    t3_total = _sum(t3_weights)
+    pref = stage[S59E]
+    f = form_6198_model(
+        -t3_total, -cap, s1231, income, IntVal(0), pref, *at_risk, prior_by_tier=prior_by_tier, ctx=ctx,
+    )
+    t3_allowed = pro_rata_shares(_min(t3_total, f["currentUsedByTier"][2]), t3_weights, ctx=ctx)
+    t3_map = dict(zip(TIER3, t3_allowed, strict=True))
+    after = []
+    for i in range(CATEGORIES):
+        if i == CAP:
+            after.append(f["currentUsedByTier"][0])
+        elif i == S1231:
+            after.append(f["currentUsedByTier"][1])
+        elif i == S59E:
+            after.append(f["currentUsedByTier"][3])
+        elif i in (CHAR, FOREIGN):
+            after.append(stage[i])
+        else:
+            after.append(t3_map[i])
+    prior_tiers = f["priorUsedByTier"]
+    return {
+        "after": after, "priorUsedByTier": prior_tiers, "priorUsed": _sum(prior_tiers),
+        "l1": cap + s1231 + t3_total + pref, "t3Total": t3_total,
+    }
 
 
 def _basis(case: dict, k: dict, current: list):
@@ -94,42 +124,52 @@ def schedule_k1_terms(case: dict) -> dict:
     k = case["k1"]
     gross, after_basis, tracked = _basis(case, k, current_losses(k))
     a = case.get("atRisk")
-    after, prior_used = after_basis, IntVal(0)
+    after = after_basis
+    prior_used = IntVal(0)
+    prior_tiers = [IntVal(0), IntVal(0), IntVal(0), IntVal(0)]
+    t3_total = IntVal(0)
     if a and case["form"] != "1041":
         args = tuple(IntVal(a.get(key, 0)) for key in ("priorNonded", "begin", "inc", "dec", "priorAllowed", "priorRecapture"))
-        w = waterfall_model(gross, after_basis, activity_income(k), args)
-        after, prior_used = w["after"], w["priorUsed"]
+        pb = a.get("priorCarryovers")
+        prior_by_tier = (
+            tuple(IntVal(pb.get(key, 0)) for key in ("capital", "section1231", "ordinary", "taxPreference"))
+            if pb is not None else None
+        )
+        w = waterfall_model(gross, after_basis, activity_income(k), args, prior_by_tier=prior_by_tier)
+        after, prior_used, prior_tiers, t3_total = w["after"], w["priorUsed"], w["priorUsedByTier"], w["t3Total"]
     st, lt = IntVal(_v(k, "st")), IntVal(_v(k, "lt"))
-    short_loss, long_loss = pro_rata_shares(after[CAP], [_max0(-st), _max0(-lt)])
-    unsplit_cap = after[CAP] - short_loss - long_loss
+    allowed_cap = after[CAP] + prior_tiers[0]
+    short_loss, long_loss = pro_rata_shares(allowed_cap, [_max0(-st), _max0(-lt)])
+    unsplit_cap = allowed_cap - short_loss - long_loss
     trade_weight = _max0(IntVal(_v(k, "ordinary"))) + _max0(IntVal(_v(k, "other"))) + gross[ORD] + gross[OTHER]
     rental_weight = _max0(IntVal(_v(k, "rental"))) + _max0(IntVal(_v(k, "otherRental"))) + gross[RRE] + gross[ORENT]
-    prior_trade, prior_rental = split_prior_at_risk(prior_used, trade_weight, rental_weight)
+    prior_trade, prior_rental = split_prior_at_risk(prior_tiers[2], trade_weight, rental_weight)
     trade = _max0(IntVal(_v(k, "ordinary"))) + _max0(IntVal(_v(k, "other"))) - after[ORD] - after[OTHER] - prior_trade
     rental = _max0(IntVal(_v(k, "rental"))) + _max0(IntVal(_v(k, "otherRental"))) - after[RRE] - after[ORENT] - prior_rental
     material = bool(k.get("material"))
     trade_passive = not material
     rental_passive = not (case.get("rePro", False) and material)
-    mixed_prior_split = And(prior_used > 0, trade_weight > 0, rental_weight > 0, BoolVal(trade_passive != rental_passive))
+    mixed_prior_split = And(prior_tiers[2] > 0, trade_weight > 0, rental_weight > 0, BoolVal(trade_passive != rental_passive))
     s179 = after[S179]
     se = schedule_se_model(
         IntVal(_v(k, "se")), IntVal(_v(k, "gp")), IntVal(_v(k, "gpS")), IntVal(_v(k, "gpC")), IntVal(0),
         partnership=BoolVal(case["form"] == "1065"), limited=BoolVal(bool(k.get("limited"))),
     )
-    net1231 = _max0(IntVal(_v(k, "s1231"))) - after[S1231]
+    net1231 = _max0(IntVal(_v(k, "s1231"))) - after[S1231] - prior_tiers[1]
     passive1231 = IntVal(0) if material else net1231
     passive = (IntVal(0) if material else trade) + (rental if rental_passive else IntVal(0)) + passive1231
     nonpassive = (trade if material else IntVal(0)) + (IntVal(0) if rental_passive else rental) + IntVal(_v(k, "gp"))
     return {
         "gross": gross, "afterBasis": after_basis, "after": after, "tracked": tracked, "priorUsed": prior_used,
+        "priorUsedByTier": prior_tiers, "t3Total": t3_total,
         "passive": passive, "nonpassive": nonpassive, "s179": s179 if material else IntVal(0),
         "short": _max0(st) - short_loss, "long": _max0(lt) - long_loss - unsplit_cap,
         "unsplitCap": unsplit_cap, "mixedPriorSplit": mixed_prior_split,
         "s1231": If(passive1231 < 0, IntVal(0), net1231), "passive1231": passive1231,
-        "foreign": after[FOREIGN], "otherDed": after[OTHER_DED],
+        "foreign": after_basis[FOREIGN], "otherDed": after[OTHER_DED] + prior_tiers[3],
         "se": se["amount"], "seDerived": se["derived"], "seExcluded": se["excluded"],
-        "char": after[CHAR], "inv": after[INV],
-        "qbi": k1_qbi_item(k, current_losses(k), after, prior_used, [ORD, RRE, ORENT, OTHER, S179]),
+        "char": after_basis[CHAR], "inv": after[INV],
+        "qbi": k1_qbi_item(k, current_losses(k), after, prior_tiers[2], [ORD, RRE, ORENT, OTHER, S179]),
     }
 
 
@@ -175,8 +215,7 @@ def schedule_k1_expected(case: dict) -> dict:
         "seExcluded",
         "char", "inv", "qbi",
     )})
-    keys["income"] = activity_income(case["k1"])
-    keys["l1"] = sum(t["afterBasis"][1:], t["afterBasis"][0])
+    keys["t3Total"] = t["t3Total"]
     v = concrete_values(keys)
     k = case["k1"]
     return {
@@ -228,18 +267,22 @@ def _merged(case: dict, t: dict, v: dict) -> list:
     dist = (b or {}).get("dist", 0) + (_v(k, "dist") if t["tracked"] else 0)
     ordinary = None
     if a:
-        ordinary = (v["income"] - v["l1"]) if case["form"] != "1041" else 0
+        ordinary = -v["t3Total"] if case["form"] != "1041" else 0
     return [s_corp, dist if s_corp else None, partner, dist if partner else None, bool(a), ordinary]
 
 
 def prove_schedule_k1(prove, expect_counterexample) -> None:
-    g = list(Ints(" ".join(f"skG{i}" for i in range(3))))
-    b = list(Ints(" ".join(f"skB{i}" for i in range(3))))
+    g = [IntVal(0)] * CATEGORIES
+    b = [IntVal(0)] * CATEGORIES
+    g_ord, g_cap, g_1231, g_char, g_for = Ints("skGOrd skGCap skG1231 skGChar skGFor")
+    b_ord, b_cap, b_1231, b_char, b_for = Ints("skBOrd skBCap skB1231 skBChar skBFor")
+    g[ORD], g[CAP], g[S1231], g[CHAR], g[FOREIGN] = g_ord, g_cap, g_1231, g_char, g_for
+    b[ORD], b[CAP], b[S1231], b[CHAR], b[FOREIGN] = b_ord, b_cap, b_1231, b_char, b_for
     income, pn, begin, inc, dec, pa, pr = Ints("skIncome skPriorNonded skBegin skInc skDec skPriorAllowed skPriorRecapture")
     bound = 10**9
     domain = And(
-        *[And(x >= 0, x <= bound) for x in (*g, income, pn, begin, inc, dec, pa, pr)],
-        *[And(y >= 0, y <= x) for x, y in zip(g, b, strict=True)],
+        *[And(x >= 0, x <= bound) for x in (g_ord, g_cap, g_1231, g_char, g_for, income, pn, begin, inc, dec, pa, pr)],
+        *[And(y >= 0, y <= x) for x, y in ((g_ord, b_ord), (g_cap, b_cap), (g_1231, b_1231), (g_char, b_char), (g_for, b_for))],
     )
     ctx = Contracts("skc")
     w = waterfall_model(g, b, income, (pn, begin, inc, dec, pa, pr), ctx=ctx)
@@ -248,9 +291,27 @@ def prove_schedule_k1(prove, expect_counterexample) -> None:
         [domain, *ctx.constraints, Not(And(*[And(a >= 0, a <= y, y <= x) for a, x, y in zip(w["after"], g, b, strict=True)]))],
     )
     at_risk = _max0(begin + inc - dec)
+    at_risk_allowed = w["after"][ORD] + w["after"][CAP] + w["after"][S1231]
     prove(
-        "K-1 losses that survive basis are allowed only up to activity income plus the amount at risk",
-        [domain, pn == 0, *ctx.constraints, Not(_sum(w["after"]) == If(w["l1"] < income + at_risk, w["l1"], income + at_risk))],
+        "K-1 section 465 losses that survive basis are allowed up to income plus amount at risk, while charity and foreign tax bypass Form 6198",
+        [
+            domain, pn == 0, *ctx.constraints,
+            Not(And(
+                at_risk_allowed == If(w["l1"] < income + at_risk, w["l1"], income + at_risk),
+                w["after"][CHAR] == b_char,
+                w["after"][FOREIGN] == b_for,
+            )),
+        ],
+    )
+    prove(
+        "K-1 Form 6198 ordering allows capital before section 1231 and section 1231 before ordinary losses",
+        [
+            domain, *ctx.constraints,
+            Not(And(
+                Implies(w["after"][CAP] < b_cap, And(w["after"][S1231] == 0, w["after"][ORD] == 0)),
+                Implies(w["after"][S1231] < b_1231, w["after"][ORD] == 0),
+            )),
+        ],
     )
     mctx = Contracts("skm")
     m = waterfall_model(g, b, income, (pn, begin, inc, dec, pa, pr), ctx=mctx, skip_basis=True)

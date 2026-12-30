@@ -121,6 +121,16 @@ def schedule_k1_cases() -> list[dict]:
         _c("1065", {"ordinary": -100_000, "rental": -300_000, "material": True}, basis={"begin": 5_000_000}, at_risk={"begin": 5_000_000, "priorNonded": 0}),
         _c("1065", {"other": 200_000, "rental": 200_000, "material": True}, basis={"begin": 0}, at_risk={"begin": 0, "priorNonded": 100_001}),
         _c("1065", {"other": -100_000, "otherRental": -100_000, "material": True}, basis={"begin": 0}, at_risk={"begin": 500_000, "priorNonded": 100_000}),
+        _c("1120S", {"lt": -1_000_000, "s1231": -1_000_000, "ordinary": -2_000_000, "material": True}, basis={"begin": 5_000_000}, at_risk={"begin": 1_000_000}),
+        _c("1120S", {"ordinary": -1_000_000, "char": 980_000, "foreign": 20_000, "material": True}, basis={"begin": 5_000_000}, at_risk={"begin": 1_000_000}),
+        _c(
+            "1120S", {"ordinary": 500_000, "qbi": 500_000, "material": True}, basis={"begin": 5_000_000},
+            at_risk={"begin": 3_000_000, "priorNonded": 3_500_000, "priorCarryovers": {"capital": 500_000, "section1231": 1_000_000, "ordinary": 1_500_000, "taxPreference": 500_000}},
+        ),
+        _c(
+            "1065", {"ordinary": -100_000, "s1231": -200_000, "lt": -300_000, "material": False}, basis={"begin": 5_000_000},
+            at_risk={"begin": 500_000, "priorNonded": 400_000, "priorCarryovers": {"capital": 100_000, "section1231": 200_000, "ordinary": 100_000, "taxPreference": 0}},
+        ),
     ]
 
 

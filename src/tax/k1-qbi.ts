@@ -27,7 +27,7 @@ export function k1QbiItem(k1: ScheduleK1Detail, row: K1TierRow): LegacyQbi | und
   );
   return {
     trade,
-    qbiCents: sumSafeCents([k1.qbiIncomeCents, ...deferredCents, -row.priorAtRiskUsedCents]),
+    qbiCents: sumSafeCents([k1.qbiIncomeCents, ...deferredCents, -row.priorAtRiskUsedByTier.ordinaryCents]),
     ptpCents: k1.qbiPtpIncomeCents,
     isSstb: k1.qbiIsSstb,
     materialParticipation: k1.materialParticipation,
