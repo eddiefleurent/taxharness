@@ -352,12 +352,48 @@ describe("West & Plains state credits and exemptions", () => {
     const ut2023 = calculateReturn(
       makeReturn("UT", 2023, "single", d(18_000), { federalDependentCredits: makeDeps(1), earnedIncomeCredit: eic }),
     );
-    expect(ut2022.state.lines.find((l) => l.line === "4b")?.amountCents).toBe(
-      Math.round((ut2022.federal.earnedIncomeCreditCents ?? 0) * 0.15),
-    );
-    expect(ut2023.state.lines.find((l) => l.line === "4b")?.amountCents).toBe(
-      Math.round((ut2023.federal.earnedIncomeCreditCents ?? 0) * 0.2),
-    );
+    expect(ut2022.federal.earnedIncomeCreditCents).toBe(373_300);
+    expect(ut2022.state.lines.find((l) => l.line === "4b")?.amountCents).toBe(55_995);
+    expect(ut2023.federal.earnedIncomeCreditCents).toBe(399_500);
+    expect(ut2023.state.lines.find((l) => l.line === "4b")?.amountCents).toBe(79_900);
+    runProperty({
+      name: "UT EITC 2022-2026 statutory oracle without W-2 wage cap",
+      runs: 25,
+      baseSeed: 0x71_0015,
+      generate: (rng) => ({
+        taxYear: rng.pick([2022, 2023, 2024, 2025, 2026] as const),
+        filingStatus: rng.pick(["single", "hoh", "mfj"] as const),
+        roundingMode: rng.pick(["cents", "wholeDollar"] as const),
+        wagesCents: rng.bool(0.5) ? 0 : rng.cents(50, 250, true),
+        scheduleCNetProfitCents: rng.cents(18_000, 45_000, false),
+        kids: rng.int(1, 2),
+      }),
+      check: ({ taxYear, filingStatus, roundingMode, wagesCents, scheduleCNetProfitCents, kids }) => {
+        const res = calculateReturn(
+          makeReturn("UT", taxYear, filingStatus, wagesCents, {
+            roundingMode,
+            scheduleCNetProfitCents,
+            federalDependentCredits: makeDeps(kids),
+            earnedIncomeCredit: { ...eic, qualifyingChildrenCount: kids },
+          }),
+        );
+        const fedEitc = res.federal.earnedIncomeCreditCents ?? 0;
+        const statutoryPercent = taxYear === 2022 ? 15 : 20;
+        const exactHundredths = fedEitc * statutoryPercent;
+        const toleranceHundredths = roundingMode === "wholeDollar" ? 5_000 : 50;
+        const line4b = res.state.lines.find((l) => l.line === "4b")?.amountCents;
+        if (exactHundredths === 0) {
+          expect(line4b).toBeUndefined();
+        } else {
+          expect(line4b).toBeGreaterThan(0);
+          expect(Math.abs((line4b ?? 0) * 100 - exactHundredths)).toBeLessThanOrEqual(toleranceHundredths);
+          if (roundingMode === "wholeDollar") expect((line4b ?? 0) % 100).toBe(0);
+        }
+        expect(res.state.totalTaxCents).toBeGreaterThanOrEqual(0);
+        expect(res.state.refundCents).toBe(0);
+        expect(res.invariants).toEqual([]);
+      },
+    });
     const ut2025Base = calculateReturn(makeReturn("UT", 2025, "single", d(18_000)));
     const ut2025Dep = calculateReturn(makeReturn("UT", 2025, "single", d(18_000), { federalDependentCredits: makeDeps(1) }));
     expect(

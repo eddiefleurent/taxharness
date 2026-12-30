@@ -162,4 +162,5 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Section 83(i) election timing reviewed",
   },
+  FORM_4952_ROYALTY_EXPENSES_COMBINED: { disposition: "advisory" },
 } satisfies Record<string, WarningReadinessPolicy>;

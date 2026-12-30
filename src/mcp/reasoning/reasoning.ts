@@ -23,7 +23,7 @@ const SECOND_OPINION_PDF_ERRORS: Record<AcroFormPacketError, string> = {
   flat_or_non_acroform:
     "PDF has no filled AcroForm fields (looks flattened, printed, or scanned). Triage it with taxharness_ingest_files pdfPages, read the return pages, and call taxharness_second_opinion with a typed packet whose lines carry evidence page, printedLabel and legibility.",
   no_recognized_fields:
-    "PDF contains no recognized TaxHarness 2025 AcroForm fields. Extract the filed lines and call taxharness_second_opinion with a typed packet JSON object instead.",
+    "PDF contains no recognized TaxHarness AcroForm fields. Extract the filed lines and call taxharness_second_opinion with a typed packet JSON object instead.",
   invalid_or_encrypted_pdf:
     "PDF could not be opened as an unlocked PDF. Remove any password or extract the filed lines and call taxharness_second_opinion with a typed packet JSON object instead.",
   too_large:

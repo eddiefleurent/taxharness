@@ -147,15 +147,6 @@ const UT_RESIDENT_MODULE: StateModule<"UT"> = {
       input.roundingMode,
     );
     const creditCents = taxableAfter(initialCreditCents, phaseoutCents);
-    const isFullYearUt = (input.partYearStates?.length ?? 0) === 0;
-    const utWagesCents = sumSafeCents(
-      input.w2s
-        .filter((w2) => {
-          const st = w2.state.trim().toUpperCase();
-          return st === "UT" || (isFullYearUt && st === "");
-        })
-        .map((w2) => (w2.box16StateWagesCents > 0 ? w2.box16StateWagesCents : w2.box1WagesCents)),
-    );
     const eitcPercent = UT_EITC_PERCENT[input.taxYear];
     const earnedCreditCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, eitcPercent, 100n);
     const taxExemptInterestCents = sumSafeCents([
@@ -182,7 +173,7 @@ const UT_RESIDENT_MODULE: StateModule<"UT"> = {
     const ssCreditCents = taxableAfter(ssGrossCreditCents, ssPhaseoutCents);
     const chosenAgeOrSsCreditCents = Math.max(retirementCreditCents, ssCreditCents);
     const usingSsCredit = ssCreditCents > retirementCreditCents;
-    const utEitcCents = input.taxYear === 2022 ? earnedCreditCents : Math.min(earnedCreditCents, utWagesCents);
+    const utEitcCents = earnedCreditCents;
     const ctcCents = utChildTaxCreditCents(input, magiCents);
     const totalNonrefundableCreditsCents = sumSafeCents([creditCents, utEitcCents, chosenAgeOrSsCreditCents, ctcCents]);
     const appliedCreditsCents = Math.min(initialTaxCents, totalNonrefundableCreditsCents);

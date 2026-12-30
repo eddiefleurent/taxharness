@@ -97,10 +97,10 @@ function PacketResults({ report }: { report: SecondOpinionReport }) {
 const example = '{"taxYear":2025,"lines":[{"form":"Schedule B","line":"4","amountCents":12500}]}';
 const MAX_PDF_BYTES = 25_000_000;
 const JSON_FALLBACK =
-  "Paste typed packet JSON below instead, or have your local agent extract lines into a typed packet for taxharness_second_opinion (packetPdfPath reads TaxHarness 2025 AcroForm PDFs only).";
+  "Paste typed packet JSON below instead, or have your local agent extract lines into a typed packet for taxharness_second_opinion (packetPdfPath reads supported TaxHarness AcroForm PDFs only).";
 const pdfNotices: Record<AcroFormPacketError | "read_failed", string> = {
   flat_or_non_acroform: `This PDF has no filled form fields, so it looks flattened, printed or scanned. Nothing left your browser. ${JSON_FALLBACK}`,
-  no_recognized_fields: `No supported fields from a TaxHarness 2025 filing packet were found in this PDF. Nothing left your browser. ${JSON_FALLBACK}`,
+  no_recognized_fields: `No supported fields from a TaxHarness AcroForm filing packet were found in this PDF. Nothing left your browser. ${JSON_FALLBACK}`,
   invalid_or_encrypted_pdf:
     "This file couldn’t be opened as an unlocked PDF. Nothing left your browser. Remove any password, or choose another file.",
   too_large: "This PDF is over 25 MB or expands beyond safe browser limits. Choose the filed return PDF itself, without extra attachments.",
@@ -225,7 +225,7 @@ export function SecondOpinionPanel({
         upload or automatic amendment.
       </p>
       <label className="opinion-pdf-drop" data-testid="opinion-pdf-drop" onDragOver={(event) => event.preventDefault()} onDrop={dropPdf}>
-        Filed return PDF from a TaxHarness 2025 filing packet (drop it here or choose it, read only in this browser)
+        Filed return PDF from a supported TaxHarness AcroForm filing packet (drop it here or choose it, read only in this browser)
         <input
           type="file"
           accept="application/pdf,.pdf"

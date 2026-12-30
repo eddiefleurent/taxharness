@@ -4,6 +4,11 @@ import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/co
 import { type EngineWarningCode, WARNING_READINESS_POLICY, warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn, type TaxCalculationResult } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import {
+  assertDroppedInputScenario,
+  DROPPED_INPUT_BLOCKING_CODES,
+  generateDroppedInputScenario,
+} from "../helpers/dropped-input-warning-scenarios.js";
 import { runProperty } from "../helpers/property-harness.js";
 import { cleanReturn, confirmableFederalWarningCases, hardBlockingFederalWarningCases } from "../helpers/warning-readiness-fixtures.js";
 
@@ -192,11 +197,11 @@ describe("typed warning readiness contract", () => {
     }
   });
 
-  it("blocks all 35 audited federal warnings by default, never bypasses 22 hard blockers, and confirms 13 confirmable warnings", async () => {
+  it("blocks all 42 audited federal warnings by default, never bypasses 29 hard blockers, and confirms 13 confirmable warnings", async () => {
     const hardBlockingCases = hardBlockingFederalWarningCases();
     const confirmableCases = confirmableFederalWarningCases();
 
-    expect(hardBlockingCases).toHaveLength(22);
+    expect(hardBlockingCases).toHaveLength(29);
     expect(confirmableCases).toHaveLength(13);
 
     for (const { code, draft } of hardBlockingCases) {
@@ -311,7 +316,7 @@ describe("typed warning readiness contract", () => {
         const expectedCodes = new Set([...activeBlocking, ...activeConfirmable.filter((code) => !reviewedSet.has(code))]);
         expect(new Set(readiness.reasons.map((r) => r.code))).toEqual(expectedCodes);
         expect(readiness.status).toBe(expectedCodes.size === 0 ? "ready" : "draft");
-        expect(readiness.manualSteps.length > 0).toBe(expectedCodes.size > 0);
+        expect(readiness.manualSteps.length > 0).toBe([...expectedCodes].some((c) => warningReadinessPolicy(c)?.manualStep));
         expect(evaluateExportGate(draft, synthetic).ok).toBe(expectedCodes.size === 0);
       },
     });
@@ -579,5 +584,17 @@ describe("typed warning readiness contract", () => {
     }
     const configuredPy: TaxReturnInputDraft = { ...iaPartYear, iaSchoolDistrictSurtaxRate: 0 };
     expect(evaluateExportGate(configuredPy, calculateReturn(configuredPy)).ok).toBe(true);
+  });
+
+  it("property: all seven promoted dropped-input warnings block export, resist reviewedWarnings bypass, and clear once resolved", () => {
+    runProperty({
+      name: "seven promoted dropped-input warnings readiness contract",
+      runs: 15,
+      baseSeed: 0xd00b_2026,
+      generate: (rng) => DROPPED_INPUT_BLOCKING_CODES.map((code) => generateDroppedInputScenario(rng, code, cleanReturn)),
+      check: (scenarios) => {
+        for (const scenario of scenarios) assertDroppedInputScenario(scenario);
+      },
+    });
   });
 });

@@ -47,6 +47,7 @@ export const STATIC_CHECK_STEPS: readonly Step[] = [
   { name: "lint-exports", cmd: ["make", "lint-exports"] },
   { name: "lint-schema-reachability", cmd: ["make", "lint-schema-reachability"] },
   { name: "lint-app-mount", cmd: ["make", "lint-app-mount"] },
+  { name: "lint-wall-clock", cmd: ["make", "lint-wall-clock"] },
 ];
 
 export const CHECK_FAST_STEPS: readonly Step[] = [
@@ -64,6 +65,7 @@ export const CHECK_FAST_STEPS: readonly Step[] = [
   { name: "lint-exports", cmd: ["make", "lint-exports"] },
   { name: "lint-schema-reachability", cmd: ["make", "lint-schema-reachability"] },
   { name: "lint-app-mount", cmd: ["make", "lint-app-mount"] },
+  { name: "lint-wall-clock", cmd: ["make", "lint-wall-clock"] },
 ];
 
 function resolveCommand(cmd: readonly string[]): string[] {

@@ -273,6 +273,172 @@ describe("Oregon printed tax tables and Chart S/J", () => {
       },
     });
   });
+
+  const oracleOrFederalSubtractionCents = (
+    result: ReturnType<typeof calculateReturn>,
+    year: TaxYear,
+    status: FilingStatus,
+    roundingMode: "cents" | "wholeDollar",
+  ): number => {
+    const caps: Record<TaxYear, number> = { 2022: d(7_250), 2023: d(7_800), 2024: d(8_250), 2025: d(8_500), 2026: d(8_750) };
+    const fullCap = status === "mfs" ? Math.floor(caps[year] / 2) : caps[year];
+    const split = status === "single" || status === "mfs";
+    const threshold = split ? d(125_000) : d(250_000);
+    const bandWidth = split ? d(5_000) : d(10_000);
+    const agi = result.federal.agiCents;
+    let cap = fullCap;
+    if (agi >= threshold) {
+      const band = Math.floor((agi - threshold) / bandWidth) + 1;
+      cap = band >= 5 ? 0 : Math.max(0, fullCap - band * Math.floor(fullCap / 5));
+    }
+    const f = result.federal;
+    const form5329NonPartOne = f.form5329 ? f.form5329.totalAdditionalTaxCents - f.form5329.totalPartOneTaxCents : 0;
+    const line22 =
+      f.totalTaxCents -
+      f.seTaxCents -
+      f.niitCents -
+      f.additionalMedicareTaxCents -
+      f.earlyDistributionPenaltyCents -
+      form5329NonPartOne -
+      (f.hsa?.additionalTaxesCents ?? 0) -
+      f.otherTaxesCents;
+    const refundable =
+      f.earnedIncomeCreditCents +
+      f.additionalChildTaxCreditCents +
+      f.educationRefundableCreditCents +
+      (f.individualBreaks?.adoptionCredit?.refundableCreditCents ?? 0) +
+      f.netPremiumTaxCreditCents;
+    const base = Math.max(0, line22 - refundable);
+    const rounded = roundingMode === "wholeDollar" ? Math.round(base / 100) * 100 : base;
+    return Math.min(rounded, cap);
+  };
+
+  it("Property: Oregon Line 10 matches Form 1040 Line 22 minus refundable credits across years, statuses, and rounding modes", () => {
+    const eic = {
+      qualifyingChildrenCount: 1,
+      meetsAgeAndResidencyRules: true,
+      allRequiredSsnsValidForEmployment: true,
+      mfsSeparatedSpouseException: false,
+      electNontaxableCombatPay: false,
+    };
+    runProperty({
+      name: "Oregon Line 10 Form 1040 Line 22 minus refundable credits",
+      baseSeed: 0x0e_1040,
+      runs: 60,
+      generate: (rng) => ({
+        year: rng.pick([2022, 2023, 2024, 2025, 2026] as const),
+        status: rng.pick(["single", "mfj", "hoh", "mfs"] as const),
+        roundingMode: rng.pick(["cents", "wholeDollar"] as const),
+        kind: rng.pick(["form5329", "niit_medicare", "se_eitc", "actc_aotc", "adoption_ptc"] as const),
+        wageCents: rng.int(d(22_000), d(65_000)),
+        extraCents: rng.int(d(2_000), d(15_000)),
+      }),
+      check: ({ year, status, roundingMode, kind, wageCents, extraCents }) => {
+        const base: TaxReturnInputDraft = {
+          ...wages("OR", year, status, wageCents),
+          federalDependentCredits:
+            kind === "se_eitc" || kind === "actc_aotc"
+              ? { dependents: [{ ...qualifyingChild, age: 8 }], primaryTin: "work_ssn", spouseTin: "work_ssn", specialSituations: false }
+              : undefined,
+          roundingMode,
+        };
+        let input: TaxReturnInputDraft = base;
+        if (kind === "form5329") {
+          input = { ...base, form5329: { primaryRothIraExcess: { priorYearExcessCents: extraCents * 4 } } };
+        } else if (kind === "niit_medicare") {
+          const highWages = status === "mfs" ? d(126_000) : status === "mfj" ? d(252_000) : d(132_000);
+          input = {
+            ...wages("OR", year, status, highWages),
+            roundingMode,
+            form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: extraCents }],
+          };
+        } else if (kind === "se_eitc") {
+          input = { ...base, scheduleCNetProfitCents: extraCents, earnedIncomeCredit: status === "mfs" ? undefined : eic };
+        } else if (kind === "actc_aotc") {
+          input = {
+            ...base,
+            form8863: status === "mfs" ? undefined : { students: [{ id: "s1", creditType: "aotc", qualifiedExpensesCents: d(4_000) }] },
+          };
+        } else {
+          input = {
+            ...base,
+            adoptionCredit: year >= 2025 && status !== "mfs" ? { children: [{ id: "c1", qualifiedExpensesCents: d(12_000) }] } : undefined,
+            form8962:
+              status === "mfs"
+                ? undefined
+                : { familySize: 1, annual: { enrollmentPremiumsCents: d(6_000), slcspCents: d(6_000), aptcCents: 0 } },
+          };
+        }
+        const result = calculateReturn(input);
+        const line10 = lineAmount(result, "10");
+        expect(line10).toBe(oracleOrFederalSubtractionCents(result, year, status, roundingMode));
+        expect(line10!).toBeGreaterThanOrEqual(0);
+        expect(result.invariants).toEqual([]);
+      },
+    });
+  });
+
+  it("excludes Form 5329, NIIT, Additional Medicare, and SE tax and subtracts EITC, ACTC, AOTC, adoption, and Net PTC", () => {
+    const eic = {
+      qualifyingChildrenCount: 1,
+      meetsAgeAndResidencyRules: true,
+      allRequiredSsnsValidForEmployment: true,
+      mfsSeparatedSpouseException: false,
+      electNontaxableCombatPay: false,
+    };
+    const with5329 = calculateReturn({
+      ...wages("OR", 2025, "single", d(50_000)),
+      form5329: { primaryRothIraExcess: { priorYearExcessCents: d(57_000) } },
+    });
+    const without5329 = calculateReturn(wages("OR", 2025, "single", d(50_000)));
+    expect(with5329.federal.form5329?.totalPartFourTaxCents).toBe(d(3_000));
+    expect(lineAmount(with5329, "10")).toBe(lineAmount(without5329, "10"));
+    expect(with5329.state.totalTaxCents).toBe(without5329.state.totalTaxCents);
+
+    for (const year of [2024, 2025] as const) {
+      const hohEitc = calculateReturn({
+        ...wages("OR", year, "hoh", d(42_000), [{ ...qualifyingChild, age: 8 }]),
+        earnedIncomeCredit: eic,
+      });
+      expect(hohEitc.federal.earnedIncomeCreditCents).toBeGreaterThan(0);
+      expect(lineAmount(hohEitc, "10")).toBe(oracleOrFederalSubtractionCents(hohEitc, year, "hoh", "cents"));
+    }
+
+    const niitAddlMed = calculateReturn({
+      ...wages("OR", 2025, "mfs", d(126_000)),
+      form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: d(6_000) }],
+      scheduleA: { charitableCashCents: d(50_000), mortgageInterestCents: d(60_000) },
+    });
+    expect(niitAddlMed.federal.niitCents).toBeGreaterThan(0);
+    expect(niitAddlMed.federal.additionalMedicareTaxCents).toBeGreaterThan(0);
+    expect(lineAmount(niitAddlMed, "10")).toBe(oracleOrFederalSubtractionCents(niitAddlMed, 2025, "mfs", "cents"));
+
+    const actcAotc = calculateReturn({
+      ...wages("OR", 2025, "hoh", d(38_000)),
+      federalDependentCredits: {
+        dependents: [
+          { ...qualifyingChild, age: 8 },
+          { ...qualifyingChild, age: 10 },
+        ],
+        primaryTin: "work_ssn",
+        specialSituations: false,
+      },
+      form8863: { students: [{ id: "s1", creditType: "aotc", qualifiedExpensesCents: d(4_000) }] },
+    });
+    expect(actcAotc.federal.additionalChildTaxCreditCents).toBeGreaterThan(0);
+    expect(actcAotc.federal.educationRefundableCreditCents).toBeGreaterThan(0);
+    expect(lineAmount(actcAotc, "10")).toBe(0);
+
+    const adoptionAndPtc = calculateReturn({
+      ...wages("OR", 2025, "single", d(45_000)),
+      adoptionCredit: { children: [{ id: "c1", qualifiedExpensesCents: d(10_000) }] },
+      form8962: { familySize: 1, annual: { enrollmentPremiumsCents: d(6_000), slcspCents: d(6_000), aptcCents: 0 } },
+    });
+    expect(adoptionAndPtc.federal.individualBreaks?.adoptionCredit?.refundableCreditCents ?? 0).toBeGreaterThan(0);
+    expect(adoptionAndPtc.federal.netPremiumTaxCreditCents).toBeGreaterThan(0);
+    expect(lineAmount(adoptionAndPtc, "10")).toBe(oracleOrFederalSubtractionCents(adoptionAndPtc, 2025, "single", "cents"));
+    expect(lineAmount(adoptionAndPtc, "10")).toBe(0);
+  });
 });
 
 describe("Idaho 2026 indexed thresholds", () => {

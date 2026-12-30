@@ -1,4 +1,5 @@
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { droppedInputHardBlockingCases } from "./dropped-input-warning-scenarios.js";
 
 const dollars = (n: number): number => n * 100;
 
@@ -361,6 +362,7 @@ export function hardBlockingFederalWarningCases(): AuditedWarningCase[] {
         ],
       }),
     },
+    ...droppedInputHardBlockingCases(cleanReturn),
   ];
 }
 

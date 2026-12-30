@@ -4,6 +4,9 @@ const ADVISORY: WarningReadinessPolicy = { disposition: "advisory" };
 const blockStep = (manualStep: string): WarningReadinessPolicy => ({ disposition: "blocking", manualStep });
 
 export const CONSISTENCY_WARNING_READINESS_POLICY = {
+  ADOPTION_CARRYFORWARD_INVALID_ORIGIN_YEAR: blockStep(
+    "Correct or remove any adoptionCredit.carryforwards entry whose originYear is on or after the return taxYear so Form 8839 only includes prior-year carryforwards.",
+  ),
   AGE_FLAG_CONTRADICTS_RETURN_AGE: blockStep(
     "Correct primaryAge/spouseAge or the conflicting HSA, IRA, QCD, or OBBB age flag so they agree.",
   ),
@@ -34,6 +37,12 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm Form 2210 payments",
     confirmedSummary: "Form 2210 estimated payments confirmed",
   },
+  FORM_2210_WITHHOLDING_MISMATCH: blockStep(
+    "Reconcile form2210.quarterlyWithholdingCents so the four quarterly amounts sum to total federal withholding on the return, or remove quarterlyWithholdingCents to use equal quarterly shares.",
+  ),
+  FORM_5329_DISASTER_MIXED_ELECT_OUT: blockStep(
+    "Set electOutOfThreeYearDisasterSpread consistently (all true or all false) across all qualified disaster Form 1099-R distributions for the same owner on Form 8915-F.",
+  ),
   FORM_8606_LINE1_EXCEEDS_IRA_LIMIT: {
     disposition: "confirmable",
     manualStep:
@@ -82,6 +91,15 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm separate amounts",
     confirmedSummary: "Parallel input entries confirmed as separate",
   },
+  QOF_COMBINED_ADJUSTMENT_CODE_REVIEW: blockStep(
+    "Separate the Form 8949 code Z QOF deferral from any other adjustment code onto separate capital lot rows (or set qofDeferredGainCents explicitly) before filing.",
+  ),
+  QOF_INVALID_SPECIAL_GAIN_CODE: blockStep(
+    "Set each Form 8997 opportunityZones holding code to a valid Special Gain Code (A through H) or leave it blank before filing.",
+  ),
+  SCHEDULE_C_CAR_AND_TRUCK_IGNORED_WITH_STANDARD_MILEAGE: blockStep(
+    'Remove carAndTruckCents when vehicleMethod is "standard_mileage" (move parking fees and tolls to parkingAndTollsCents), or switch vehicleMethod to "actual".',
+  ),
   SCHEDULE_C_PHONE_FIRST_LINE_REVIEW: {
     disposition: "confirmable",
     manualStep:
@@ -89,6 +107,9 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm excludes first landline base rate",
     confirmedSummary: "Schedule C phone deduction confirmed",
   },
+  SCHEDULE_C_SECOND_HALF_MILES_EXCEED_TOTAL: blockStep(
+    "Correct businessMiles or businessMilesSecondHalf2022 on Schedule C so July-December business miles do not exceed total full-year business miles.",
+  ),
   SCHEDULE_E_DAYS_EXCEED_YEAR: blockStep(
     "Correct fairRentalDays and personalUseDays on each Schedule E property so their sum does not exceed 365 (366 in a leap year).",
   ),

@@ -292,6 +292,18 @@ export const REAL_STATE_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
     }),
   },
   {
+    code: "ID_GROCERY_RESIDENCY_MONTHS_REQUIRED",
+    label: "ID part-year missing residency months, dates, and days",
+    draft: baseDraft({
+      state: "ID",
+      partYearStates: [
+        { state: "ID", residency: "part_year", apportionmentRatio: 0.5 },
+        { state: "TX", residency: "part_year", apportionmentRatio: 0.5 },
+      ],
+      w2s: [stateW2("w1", "ID", 3_000_000, 400_000, 100_000), stateW2("w2", "TX", 3_000_000, 400_000, 0)],
+    }),
+  },
+  {
     code: "MA_RESIDENCY_DAYS_REQUIRED",
     label: "MA part-year without residentDays",
     draft: baseDraft({
