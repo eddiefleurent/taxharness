@@ -7,11 +7,20 @@ import { runProperty } from "../helpers/property-harness.js";
 
 const code = "VA_STA_INVESTMENT_OWNER_REQUIRED";
 
-function investmentReturn(amount: number, kind: string, owner?: "primary" | "spouse" | "joint", status = "mfj") {
+function investmentReturn(
+  amount: number,
+  kind: string,
+  owner?: "primary" | "spouse" | "joint",
+  status = "mfj",
+  residency?: "nonresident" | "part_year",
+) {
   const form = { id: "investment", payer: "Broker", owner };
   const input = TaxReturnInputSchema.parse({
     taxYear: 2025,
     state: "VA",
+    partYearStates: residency
+      ? [{ state: "VA", residency, residentDays: residency === "part_year" ? 183 : 0, stateSourceIncomeCents: d(50000) }]
+      : undefined,
     primaryAge: 60,
     filingStatus: status,
     w2s: [
@@ -47,6 +56,7 @@ function investmentReturn(amount: number, kind: string, owner?: "primary" | "spo
   });
   const result = calculateReturn(input);
   return {
+    formName: result.stateReturns?.[0]?.formName,
     warnings: result.warnings.map((w) => w.code),
     reasons: filingReadiness(input, result).reasons.map((r) => r.code),
     spouseVagi: result.state.lines.find((l) => l.line === "17a")?.amountCents,
@@ -95,6 +105,25 @@ it("flags losses that change spouse VAGI even when the adjustment stays capped",
       expect(primary.spouseVagi).not.toBe(spouse.spouseVagi);
       expect(investmentReturn(loss, "lot").reasons).toContain(code);
       expect(investmentReturn(loss, "lot", "joint").warnings).not.toContain(code);
+    },
+  });
+});
+
+it("requires investment ownership on Form 760PY but not Form 763 for the same joint capital gain", () => {
+  runProperty({
+    name: "Virginia spouse adjustment by residency",
+    runs: 12,
+    baseSeed: 763,
+    generate: (rng) => rng.int(4000, 30000),
+    check: (gain) => {
+      const nonresident = investmentReturn(gain, "lot", undefined, "mfj", "nonresident");
+      expect(nonresident.formName).toBe("Form 763");
+      expect(nonresident.warnings).not.toContain(code);
+      expect(nonresident.reasons).not.toContain(code);
+      const partYear = investmentReturn(gain, "lot", undefined, "mfj", "part_year");
+      expect(partYear.formName).toBe("Form 760PY");
+      expect(partYear.warnings).toContain(code);
+      expect(partYear.reasons).toContain(code);
     },
   });
 });

@@ -202,8 +202,11 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
               "Virginia requires combined joint AFAGI against the $75,000 threshold for the age deduction when married filing separately; confirm both spouses' AFAGI before applying the threshold.",
           }
         : undefined;
+    const vaResidency = input.partYearStates?.find((entry) => entry.state === "VA")?.residency;
     const investmentWarning: EngineWarning | undefined =
-      vaStaEligible(isJoint, chosen.taxableIncomeCents, chosen.taxBeforeCreditsCents, chosen.vagiCents) && hasUnownedVaInvestment(input)
+      vaResidency !== "nonresident" &&
+      vaStaEligible(isJoint, chosen.taxableIncomeCents, chosen.taxBeforeCreditsCents, chosen.vagiCents) &&
+      hasUnownedVaInvestment(input)
         ? {
             code: "VA_STA_INVESTMENT_OWNER_REQUIRED",
             message:
