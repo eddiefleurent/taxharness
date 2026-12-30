@@ -4,7 +4,8 @@ The proof starts at the worksheet-cap seam, not at the gross-income or
 state-tax computation. Real return facts and independent cap arithmetic
 feed the same allocation AST during replay, including WA's excise-only
 exclusion under Quinn v. State (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES). No
-reverse-credit/border exceptions or other state credits are represented.
+reverse-credit/border exceptions or other state credits are represented in
+that seam; the kernel rows in state_ostc_cases.py cover those directly.
 """
 
 import json
@@ -14,6 +15,8 @@ from pathlib import Path
 from z3 import And, If, Implies, Ints, IntVal, Not, Or
 
 from state_anchor_definitions import STATE_OSTC_ANCHORS
+from state_ostc_cases import cases as kernel_cases
+from state_ostc_pairs import credits_expected, drafts_expected, shares_expected
 from anchors import AnchorDrift, check_snippets
 from common import (
     ROOT, ROUNDING_MODES, CheckError, _max0, _min2, _round_nonneg, concrete_values,
@@ -64,6 +67,22 @@ def prove_state_ostc():
           [agg_cap >= 0, cap1 >= 0, cap2 >= 0, rem_claim >= 0,
            Not(And(c1 >= 0, c1 <= cap1, c2 >= 0, c2 <= cap2, c1 + c2 == agg_total,
                    agg_total <= agg_cap, agg_total <= cap1 + cap2, agg_total <= rem_claim))])
+    left, net, raw = Ints("ostc_left ostc_ptet_net ostc_credit")
+    room = _max0(left + net)
+    used = _min2(left, _max0(raw - _max0(net)))
+    ledger = [left >= 0, raw >= 0, raw <= room]
+    prove("entity-level tax is credited before individual tax and the individual ledger never goes negative",
+          [*ledger, Not(And(used >= 0, used <= left, used <= raw, raw - used <= _max0(net), Implies(raw <= net, used == 0)))])
+    expect_counterexample("OSTC charges the individual ledger for entity-level tax",
+                          [*ledger, Not(raw - _min2(left, raw) >= _min2(raw, _max0(net)))])
+    flat_cap, first, second = Ints("ostc_flat_cap ostc_flat_first ostc_flat_second")
+    first_credit = _min2(first, flat_cap)
+    second_credit = _min2(second, flat_cap - first_credit)
+    prove("flat-rate credits for several states never exceed the resident tax on all taxable income",
+          [flat_cap >= 0, first >= 0, second >= 0,
+           Not(And(first_credit >= 0, second_credit >= 0, first_credit + second_credit <= flat_cap))])
+    expect_counterexample("OSTC flat-rate credits skip the running total",
+                          [flat_cap >= 0, first >= 0, second >= 0, Not(first_credit + _min2(second, flat_cap) <= flat_cap)])
     expect_counterexample("OSTC omits resident worksheet cap",
                           [*domain, res == 200, nr == 150, resident_cap == 50, other_cap == 150, paid == nr,
                            Not(law(_allocation(*inputs, mutant="resident")))])
@@ -130,9 +149,13 @@ def _expected(row, mutant=None):
     return values
 
 
-def _bun(payload):
+RUNNER = Path(__file__).with_name("bun_sync_state_ostc.js")
+KERNEL_RUNNER = Path(__file__).with_name("bun_sync_state_ostc_kernels.js")
+
+
+def _bun(payload, runner=RUNNER):
     try:
-        completed = subprocess.run(["bun", str(Path(__file__).with_name("bun_sync_state_ostc.js"))],
+        completed = subprocess.run(["bun", str(runner)],
                                    input=json.dumps(payload), cwd=ROOT, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CheckError(3, f"OSTC Bun invocation failed: {exc}") from exc
@@ -141,7 +164,26 @@ def _bun(payload):
     return json.loads(completed.stdout)
 
 
+def _replay_kernels():
+    models = {"stateOstcDrafts": drafts_expected, "stateOstcShares": shares_expected, "stateOstcCredits": credits_expected}
+    rows = kernel_cases()
+    want = {key: [models[key](row) for row in rows[key]] for key in models}
+    for key, mutant in (
+        ("stateOstcShares", "round_truncated_share"), ("stateOstcCredits", "ignore_claim_ledger"), ("stateOstcCredits", "ignore_flat_ledger"),
+        ("stateOstcCredits", "skip_border_worksheet"), ("stateOstcCredits", "ignore_reverse_agreement"),
+    ):
+        if all(models[key](row, mutant) == model for row, model in zip(rows[key], want[key], strict=True)):
+            raise CheckError(3, f"OSTC kernel replay does not distinguish {mutant}")
+    actual = _bun(rows, KERNEL_RUNNER)
+    for key, cases in rows.items():
+        for row, got, model in zip(cases, actual[key], want[key], strict=True):
+            if got != model:
+                raise CheckError(3, f"OSTC kernel mismatch {row}: engine {got} model {model}")
+    print(f"  State OSTC kernel replay: {sum(map(len, rows.values()))} worksheet, base and multi-state rows")
+
+
 def replay_state_ostc():
+    _replay_kernels()
     vectors = [
         dict(resident=res, nonresident=nr, mode=mode, double=d, explicit=e, fraction=f)
         for res, nr in (("NC", "SC"), ("PA", "NY"), ("WI", "NY"))

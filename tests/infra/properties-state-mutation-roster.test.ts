@@ -7,12 +7,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { isJudgeFile } from "../../formal/mutation/main-judge.ts";
 import { evaluateStateRoster, STATE_PENDING_CEILING_RELS } from "../../formal/mutation/manifest-allowlist.ts";
 import { MUTATION_TARGETS } from "../../formal/mutation/mutants.ts";
-import { STATE_PENDING_ANCHORS } from "../../formal/mutation/state-mutation-roster.ts";
+import { GRADUATED_STATE_TARGETS, STATE_PENDING_ANCHORS } from "../../formal/mutation/state-mutation-roster.ts";
 import { buildReverseTaxImportGraph, selectTargetsForChangedFiles } from "../../formal/mutation/target-selection.ts";
 import { evaluateZ3TargetManifest } from "../../formal/mutation/z3-manifest-check.ts";
 
 const ROOT = process.cwd();
 const PART_YEAR = "src/tax/states/part-year-methods.ts";
+const OSTC = ["ostc-drafts", "ostc-eligibility", "ostc-income-share", "other-state-tax-credit"].map((name) => `src/tax/states/${name}.ts`);
+const graduated = new Set(GRADUATED_STATE_TARGETS.map((target) => target.rel));
 const workspaces: string[] = [];
 
 afterEach(() => {
@@ -51,8 +53,10 @@ const asTargets = (rels: readonly string[]) => rels.map((rel) => ({ rel, slice: 
 describe("state mutation roster", () => {
   it("accounts for every state_anchors() file exactly once", () => {
     expect(evaluateStateRoster(stateAnchorFiles())).toEqual([]);
-    expect(MUTATION_TARGETS.map((target) => target.rel)).toContain(PART_YEAR);
-    expect(STATE_PENDING_ANCHORS).not.toContain(PART_YEAR);
+    for (const rel of [PART_YEAR, ...OSTC]) {
+      expect(MUTATION_TARGETS.map((target) => target.rel)).toContain(rel);
+      expect(STATE_PENDING_ANCHORS).not.toContain(rel);
+    }
     expect(STATE_PENDING_CEILING_RELS.has(PART_YEAR)).toBe(false);
   });
 
@@ -104,13 +108,18 @@ describe("state targets in diff scoping", () => {
     expect(select(["src/tax/core/money.ts"])).toContain(PART_YEAR);
   });
 
+  it("selects every OSTC kernel that a changed OSTC kernel can affect", () => {
+    const credit = "src/tax/states/other-state-tax-credit.ts";
+    for (const rel of OSTC.filter((file) => file !== "src/tax/states/ostc-drafts.ts")) {
+      expect(new Set(select([rel]))).toEqual(new Set([rel, credit]));
+    }
+    expect(select(["src/tax/states/ostc-drafts.ts"])).toEqual(["src/tax/states/ostc-drafts.ts"]);
+  });
+
   it("adds no other target when state files are followed", () => {
     for (const changed of ["src/tax/states/brackets.ts", "src/tax/core/money.ts", "src/tax/form-8815.ts"]) {
       const without = selectTargetsForChangedFiles([changed], MUTATION_TARGETS, buildReverseTaxImportGraph(ROOT, []));
-      const expected = new Set([
-        ...without.targets.map((target) => target.rel),
-        ...(select([changed]).includes(PART_YEAR) ? [PART_YEAR] : []),
-      ]);
+      const expected = new Set([...without.targets.map((target) => target.rel), ...select([changed]).filter((rel) => graduated.has(rel))]);
       expect(new Set(select([changed]))).toEqual(expected);
     }
   });
