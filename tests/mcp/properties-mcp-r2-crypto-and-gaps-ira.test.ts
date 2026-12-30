@@ -396,13 +396,14 @@ describe("FORM_1099_DA_MISSING_BASIS on imported unreported crypto lots", () => 
 });
 
 describe("taxharness_check_gaps retirement activity detection for iraDeduction and seRetirement", () => {
-  it("marks retirement_hsa present and hsa_ira entered for any non-zero IRA or SE retirement contribution", () => {
+  it("marks retirement_hsa present for any non-zero IRA or SE retirement and hsa_ira entered only for IRA", () => {
     fc.assert(
       fc.property(
         fc.constantFrom("primaryTrad", "primaryRoth", "spouseTrad", "spouseRoth", "seEmployer", "seEmployee"),
         fc.integer({ min: 100, max: 700_000 }),
         (variant, amountCents) => {
           const isMfj = variant === "spouseTrad" || variant === "spouseRoth";
+          const isSe = variant === "seEmployer" || variant === "seEmployee";
           const draft: TaxReturnInputDraft = {
             ...baseDraft(),
             filingStatus: isMfj ? "mfj" : "single",
@@ -418,7 +419,7 @@ describe("taxharness_check_gaps retirement activity detection for iraDeduction a
           const opp = payload.opportunities.find((entry) => entry.id === "hsa_ira");
           expect(radar?.status).toBe("present");
           expect(radar?.matchedCount).toBeGreaterThanOrEqual(1);
-          expect(opp?.status).toBe("entered");
+          expect(opp?.status).toBe(isSe ? "available" : "entered");
         },
       ),
       { numRuns: 30 },

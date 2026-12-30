@@ -1,9 +1,10 @@
-import { sumSafeCents } from "../core/index.js";
+import { formatUsd, sumSafeCents } from "../core/index.js";
 import type { TaxReturnInput } from "../core/schemas.js";
 import type { ApportionedStateReturn, StateReturnLine, StateReturnResult } from "../core/state-types.js";
 import type { TaxCalculationResult } from "../results.js";
 import { enteredStateEstimatedPaymentEntries, enumerateStateWithholding } from "../states/client.js";
 import { buildMultiStateSummaryLines, buildPrintedStateLines } from "./line-provenance-state-lines.js";
+import { buildMaCharitableDeductionLine } from "./line-provenance-state-ma.js";
 import { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
@@ -117,6 +118,15 @@ function stateLines(
     out.push(b);
   };
 
+  const isMaFullYearForm1 = code === "MA" && (!isApportioned(s) || (s.residency === "full_year" && s.formName === "Form 1"));
+  const maCharityLine = isMaFullYearForm1 ? buildMaCharitableDeductionLine(input, federal, form, s) : undefined;
+  if (maCharityLine) {
+    const last = maCharityLine.steps.at(-1);
+    if (last) finals.set(maCharityLine.line, last.id);
+    out.push(maCharityLine);
+  }
+  const maCharityCents = maCharityLine?.amountCents ?? 0;
+
   const agiLine =
     printed(s.lines, /^(?!.*\bspouse(?:'s)?\b)(?!.*\badjustment\b)(?!federal\b).*adjusted gross income/i) ??
     printed(s.lines, /^(?!.*\bspouse(?:'s)?\b)(?!.*\badjustment\b).*adjusted gross income/i) ??
@@ -135,15 +145,19 @@ function stateLines(
   }
 
   const ti = mk("taxable-income", "State taxable income");
-  if (code !== "NC" || isApportioned(s) || !traceNcTaxableIncome(ti, s))
+  if (code !== "NC" || isApportioned(s) || !traceNcTaxableIncome(ti, s)) {
+    const maCharityRef = finals.get("charitable-deduction");
     ti.step(
       "taxable-income",
       `${code}.taxable-income`,
       cite(form, printed(s.lines, /taxable income/i), "taxable income"),
-      "State taxable income",
-      [agiLine ? finalId("agi") : residency(ti)],
+      maCharityCents > 0
+        ? `State taxable income of ${formatUsd(s.taxableIncomeCents)} before the ${formatUsd(maCharityCents)} Massachusetts charitable deduction`
+        : "State taxable income",
+      [agiLine ? finalId("agi") : residency(ti), ...(maCharityRef ? [maCharityRef] : [])],
       s.taxableIncomeCents,
     );
+  }
   done(ti);
 
   const apportioned = isApportioned(s);
@@ -212,7 +226,9 @@ function stateLines(
         ? "Total state tax before refundable credits (nonrefundable credits, if any, are applied inside the state computation; refundable credits are reported in payments)"
         : applied.length > 0
           ? `Total state tax after credits applied inside the state computation (${applied.map((l) => l.label).join("; ")})`
-          : "Total state tax from taxable income (nonrefundable credits, if any, are applied inside the state computation)",
+          : maCharityCents > 0
+            ? `Total state tax after the ${formatUsd(maCharityCents)} Massachusetts charitable deduction is applied to Part B taxable income`
+            : "Total state tax from taxable income (nonrefundable credits, if any, are applied inside the state computation)",
       [finalId("taxable-income")],
       displayTotalTax,
     );
@@ -331,6 +347,7 @@ function stateLines(
     done(t);
   }
   out.push(...buildPrintedStateLines(input, s, finals, federal, federalFinals));
+
   return out;
 }
 
