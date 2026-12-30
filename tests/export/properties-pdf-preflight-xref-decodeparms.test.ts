@@ -1,5 +1,5 @@
 import { deflateSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openNativePdf } from "../../src/pipeline/native-pdf/native-pdf-pages.js";
 import { countPdfPagesAsync, PdfPageCountError, preflightPdfBytes, preflightPdfStructure } from "../../src/security/limits.js";
 import {
@@ -137,6 +137,22 @@ function buildPdfWithXrefStream(opts: XrefStreamOpts): Uint8Array<ArrayBuffer> {
 }
 
 describe("PDF preflight XRef DecodeParms and Predictor fail-closed validation", { timeout: 120_000 }, () => {
+  const origWarn = console.warn;
+  const origError = console.error;
+  beforeAll(() => {
+    const filter =
+      (orig: (...args: unknown[]) => void) =>
+      (...args: unknown[]) => {
+        if (typeof args[0] === "string" && /^(?:Trying to parse invalid object:|Invalid object ref:)/.test(args[0])) return;
+        orig(...args);
+      };
+    console.warn = filter(origWarn);
+    console.error = filter(origError);
+  });
+  afterAll(() => {
+    console.warn = origWarn;
+    console.error = origError;
+  });
   it("rejects indirect, aliased, mismatched, and partial-row XRef DecodeParms bypasses with too_complex", async () => {
     const indirectDictObj = [{ id: 7, body: "<< /Predictor 12 /Columns 4 >>" }];
     const indirectIntObj = [{ id: 8, body: "12" }];
