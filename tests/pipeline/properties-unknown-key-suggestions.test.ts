@@ -67,6 +67,7 @@ describe("unknown-key suggestions for high-frequency clean-agent field misses", 
   it("does not falsely suggest box12 for other W-2 box guesses and maps common W-2 names", () => {
     const cases: Array<[string, string]> = [
       ["wagesCents", "box1WagesCents"],
+      ["boxWagesCents", "box1WagesCents"],
       ["federalWithholdingCents", "box2FedWithheldCents"],
       ["box2FederalWithheldCents", "box2FedWithheldCents"],
       ["socialSecurityWagesCents", "box3SsWagesCents"],

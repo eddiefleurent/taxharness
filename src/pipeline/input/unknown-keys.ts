@@ -20,8 +20,12 @@ export function taxInputJsonSchema(): JsonSchema {
   return cachedSchema;
 }
 
-function letters(key: string): string {
+function alnum(key: string): string {
   return key.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function letters(key: string): string {
+  return key.toLowerCase().replace(/[^a-z]/g, "");
 }
 
 const KEY_SUGGESTIONS: ReadonlyMap<string, string> = new Map([
@@ -67,13 +71,15 @@ const KEY_HINTS: ReadonlyMap<string, string> = new Map([
 function suggestionFor(key: string, known: readonly string[]): string | undefined {
   const mapped = KEY_SUGGESTIONS.get(key.toLowerCase());
   if (mapped !== undefined && known.includes(mapped)) return mapped;
-  const needle = letters(key);
+  const needle = alnum(key);
+  const needleLetters = letters(key);
   if (needle.length < 3) return undefined;
   let bestCandidate: string | undefined;
   let bestTier = Number.POSITIVE_INFINITY;
   let bestGap = Number.POSITIVE_INFINITY;
   for (const candidate of known) {
-    const hay = letters(candidate);
+    const hay = alnum(candidate);
+    const hayLetters = letters(candidate);
     let tier = Number.POSITIVE_INFINITY;
     let gap = Number.POSITIVE_INFINITY;
     if (hay.includes(needle)) {
@@ -82,6 +88,12 @@ function suggestionFor(key: string, known: readonly string[]): string | undefine
     } else if (needle.includes(hay)) {
       tier = 1;
       gap = needle.length - hay.length;
+    } else if (needleLetters.length >= 4 && hayLetters.length >= 4 && hayLetters.includes(needleLetters)) {
+      tier = 2;
+      gap = hayLetters.length - needleLetters.length;
+    } else if (needleLetters.length >= 4 && hayLetters.length >= 4 && needleLetters.includes(hayLetters)) {
+      tier = 3;
+      gap = needleLetters.length - hayLetters.length;
     }
     if (tier < bestTier || (tier === bestTier && gap < bestGap)) {
       bestCandidate = candidate;
