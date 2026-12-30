@@ -2,6 +2,7 @@ import { stateRefundableCreditSummary } from "../../export/filing-plan/filing-pl
 import { calculateReturn } from "../../tax/engine.js";
 import { buildCalculationReceipts } from "../../tax/index.js";
 import type { ApportionedStateReturn, StateReturnResult } from "../../tax/states/client.js";
+import { compactReceiptBundle } from "./compact-receipts.js";
 import { CROSS_CHECK_TOOL, dispatchCrossCheck } from "./cross-check-tool.js";
 import { dispatchExportToolCall, EXPORT_TOOLS } from "./export-tools.js";
 import {
@@ -62,8 +63,8 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_receipts",
-    title: "Calculation receipts",
-    description: "Receipts: citations, steps",
+    title: "Receipts",
+    description: "Citations",
     inputSchema: RECEIPTS_INPUT_SCHEMA,
     outputSchema: {
       type: "object",
@@ -187,7 +188,11 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
   if (name === "taxharness_receipts") {
     const bundle = buildCalculationReceipts(parsed.data, result);
     const linesArg = isRecord(rawArgs) ? rawArgs.lines : undefined;
-    if (linesArg === undefined) return toolResult(bundle);
+    const includeAll = isRecord(rawArgs) ? rawArgs.includeAll : undefined;
+    if (includeAll !== undefined && typeof includeAll !== "boolean") {
+      return toolResult({ error: "Invalid params: includeAll must be a boolean." }, true);
+    }
+    if (linesArg === undefined) return toolResult(includeAll ? bundle : compactReceiptBundle(bundle, result.federal));
     if (
       !Array.isArray(linesArg) ||
       linesArg.length === 0 ||
