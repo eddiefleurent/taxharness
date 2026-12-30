@@ -14,7 +14,7 @@ const OPERATION_SCHEMA = {
     op: {
       type: "string",
       enum: ["set", "add", "update", "remove", "merge"],
-      description: "set/merge:field+value;add:record;update:id|index+changes;remove:id|index",
+      description: "set/merge:field+value;add:collection+record;update:collection+id|index+changes;remove:collection+id|index",
     },
     field: { type: "string", description: "Top-level key; no dots" },
     value: { description: "null clears" },
