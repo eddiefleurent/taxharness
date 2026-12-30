@@ -1,6 +1,7 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
-import type { TaxReturnInput } from "../../tax/core/schemas.js";
+import type { RoundingMode, TaxReturnInput } from "../../tax/core/schemas.js";
+import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import type { TxfRecord } from "./txf-record.js";
 
 const NEGATIVE_CODES = new Set([
@@ -25,42 +26,39 @@ function includesSpouseFor(input: TaxReturnInput): boolean {
   return taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
 }
 
-export function scheduleERecords(input: TaxReturnInput): TxfRecord[] {
+export function scheduleERecords(input: TaxReturnInput, mode: RoundingMode): TxfRecord[] {
   const records: TxfRecord[] = [];
   let line = 1;
   if ((input.passiveActivities ?? []).length === 0 && input.scheduleEOrdinaryIncomeCents !== 0) {
     records.push(...summaryRecords([[325, input.scheduleEOrdinaryIncomeCents]], line, "Schedule E"));
   }
-  for (const [propIndex, prop] of (input.scheduleEProperties ?? []).entries()) {
-    line += 1;
+  let copy = 0;
+  for (const { prop, amounts, excluded } of txfScheduleEEntries(input.scheduleEProperties, mode)) {
+    if (excluded) continue;
     const label = prop.isRoyalty || prop.propertyType === "6" ? "Schedule E royalty" : "Schedule E rental";
-    const otherExpenses = sumSafeCents([prop.otherExpensesCents, prop.expensesCents]);
-    records.push(
-      ...summaryRecords(
-        [
-          [326, prop.rentsReceivedCents],
-          [327, prop.royaltiesReceivedCents],
-          [328, prop.advertisingCents],
-          [329, prop.autoAndTravelCents],
-          [330, prop.cleaningAndMaintenanceCents],
-          [331, prop.commissionsCents],
-          [332, prop.insuranceCents],
-          [333, prop.legalAndProfessionalCents],
-          [334, prop.mortgageInterestCents],
-          [335, prop.otherInterestCents],
-          [336, prop.repairsCents],
-          [337, prop.suppliesCents],
-          [338, prop.taxesCents],
-          [339, prop.utilitiesCents],
-          [340, prop.depreciationCents],
-          [341, otherExpenses],
-          [502, prop.managementFeesCents],
-        ],
-        line,
-        label,
-        propIndex + 1,
-      ),
-    );
+    const boxes: Array<[number, number]> = [
+      [326, amounts.rentsCents],
+      [327, amounts.royaltiesCents],
+      [328, amounts.advertisingCents],
+      [329, amounts.autoAndTravelCents],
+      [330, amounts.cleaningAndMaintenanceCents],
+      [331, amounts.commissionsCents],
+      [332, amounts.insuranceCents],
+      [333, amounts.legalAndProfessionalCents],
+      [334, amounts.mortgageInterestCents],
+      [335, amounts.otherInterestCents],
+      [336, amounts.repairsCents],
+      [337, amounts.suppliesCents],
+      [338, amounts.taxesCents],
+      [339, amounts.utilitiesCents],
+      [340, amounts.depreciationCents],
+      [341, amounts.otherExpensesCents],
+      [502, amounts.managementFeesCents],
+    ];
+    if (!boxes.some(([, amount]) => amount !== 0)) continue;
+    line += 1;
+    copy += 1;
+    records.push(...summaryRecords(boxes, line, label, copy));
   }
   return records;
 }
