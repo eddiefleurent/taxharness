@@ -47,6 +47,7 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   const stateRefund = fed.taxableStateTaxRefundCents ?? 0;
   const line8zCents = sumSafeCents([
     fed.otherIncomeCents,
+    fed.form2555?.netExclusionCents ?? 0,
     -gambling,
     -alaska,
     -hsaOtherIncomeCents,
@@ -63,8 +64,8 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
       ? "Other income"
       : "Other income (Form 1099-MISC)";
   const otherIncomeSource = [
-    ...(hasForm1099QIncome ? ["input.form1099Qs"] : []),
     ...(input.form1099Miscs.length > 0 ? ["input.form1099Miscs"] : []),
+    ...(hasForm1099QIncome ? ["input.form1099Qs"] : []),
     ...(hasForm1099QIncome
       ? !form1099QOnly && input.form1099Miscs.length === 0
         ? ["input.additionalIncomeCents"]

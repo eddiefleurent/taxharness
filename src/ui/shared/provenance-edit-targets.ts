@@ -2,6 +2,7 @@ import type { RecordKind } from "../../pipeline/return-merge.js";
 import type { LineProvenance, ProvenanceFact } from "../../tax/index.js";
 import { traceRelations } from "./form-preview-model.js";
 import {
+  FORM_1099Q_ANCHOR,
   FORM_1116_ANCHOR,
   FORM_2210_UNDERPAYMENT_ANCHOR,
   FORM_4684_ANCHOR,
@@ -40,6 +41,7 @@ const SOURCE_TARGETS: Readonly<Record<string, ProvenanceEditTarget>> = {
   form1099Rs: { anchor: "review-section-tech", label: "Edit 1099-R / retirement in Review" },
   form1099Necs: { anchor: "review-section-tech", label: "Edit 1099-NEC in Review" },
   form1099Miscs: { anchor: "review-section-tech", label: "Edit 1099-MISC in Review" },
+  form1099Qs: { anchor: FORM_1099Q_ANCHOR, label: "Edit 1099-Q in Review" },
   isoBargainElementCents: { anchor: "review-section-tech", label: "Edit AMT / ISO in Review" },
   priorYearAmtCreditCarryforwardCents: { anchor: "review-section-tech", label: "Edit AMT credit in Review" },
   fedEstimatedPaymentsCents: { anchor: "review-section-manual", label: "Edit estimated payments in Review" },

@@ -5,7 +5,9 @@ import { stateScheduleAttachments } from "../../src/export/states/state-schedule
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
-import { calculateReturn } from "../../src/tax/engine.js";
+import { buildReturnProvenance, calculateReturn } from "../../src/tax/engine.js";
+import { lineEditTargets } from "../../src/ui/shared/provenance-edit-targets.js";
+import { FORM_1099Q_ANCHOR } from "../../src/ui/shared/review-anchor-registry.js";
 
 function parseResult<T>(result: McpToolCallResult): T {
   const text = result.content[0]?.text;
@@ -54,6 +56,108 @@ describe("explain_line Schedule 1 line 8z 1099-Q provenance and MA Schedule HC e
         expect(JSON.stringify(payload.line)).not.toContain("Form 1099-MISC");
       }),
       { numRuns: 20 },
+    );
+  });
+
+  it("keeps 1099-Q-only line 8z attribution when Form 2555 excludes foreign earned income", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 200_000 }), fc.integer({ min: 1, max: 13_000_000 }), (earningsCents, foreignWagesCents) => {
+        const input = {
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          roundingMode: "cents",
+          w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 20_000_000, box2FedWithheldCents: 1_000_000 }],
+          foreignEarnedIncome: [
+            {
+              owner: "primary",
+              qualifyingTest: "bona_fide_residence",
+              qualifyingDays: 365,
+              foreignEarnedWagesCents: foreignWagesCents,
+              electForeignEarnedIncomeExclusion: true,
+              electHousingExclusion: false,
+            },
+          ],
+          form1099Qs: [
+            {
+              id: "q1",
+              payerName: "State 529 Plan",
+              box1GrossDistributionCents: earningsCents + 100_000,
+              box2EarningsCents: earningsCents,
+              box3BasisCents: 100_000,
+            },
+          ],
+        };
+        const result = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "8z" });
+        expect(result.isError).toBeUndefined();
+        const payload = parseResult<ExplainLinePayload>(result);
+        expect(payload.line.amountCents).toBe(earningsCents);
+        expect(payload.line.label).toBe("Other income (Form 1099-Q taxable earnings)");
+        expect(payload.line.given.some((fact) => fact.source === "input.form1099Qs")).toBe(true);
+        expect(JSON.stringify(payload.line)).not.toContain("input.additionalIncomeCents");
+      }),
+      { numRuns: 15 },
+    );
+  });
+
+  it("preserves the 1099-MISC edit target on mixed 1099-MISC and 1099-Q line 8z", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 200_000 }), fc.integer({ min: 1, max: 200_000 }), (earningsCents, miscCents) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          roundingMode: "cents",
+          w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
+          form1099Qs: [
+            {
+              id: "q1",
+              payerName: "State 529 Plan",
+              box1GrossDistributionCents: earningsCents + 100_000,
+              box2EarningsCents: earningsCents,
+              box3BasisCents: 100_000,
+            },
+          ],
+          form1099Miscs: [{ id: "m1", payer: "Payer", box3OtherIncomeCents: miscCents, subjectToSeTax: false }],
+        });
+        const result = calculateReturn(input);
+        const provenance = buildReturnProvenance(input, result);
+        const line = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "8z");
+        if (!line) throw new Error("Missing Schedule 1 line 8z provenance");
+        const targets = lineEditTargets(line, provenance.federal);
+        expect(targets.map((target) => target.anchor)).toEqual(["review-section-tech"]);
+        expect(targets[0]?.label).toBe("Edit 1099-MISC in Review");
+      }),
+      { numRuns: 12 },
+    );
+  });
+
+  it("links 1099-Q-only line 8z to the education distribution editor", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 200_000 }), (earningsCents) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          roundingMode: "cents",
+          w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
+          form1099Qs: [
+            {
+              id: "q1",
+              payerName: "State 529 Plan",
+              box1GrossDistributionCents: earningsCents + 100_000,
+              box2EarningsCents: earningsCents,
+              box3BasisCents: 100_000,
+            },
+          ],
+        });
+        const result = calculateReturn(input);
+        const provenance = buildReturnProvenance(input, result);
+        const line = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "8z");
+        if (!line) throw new Error("Missing Schedule 1 line 8z provenance");
+        expect(lineEditTargets(line, provenance.federal).map((target) => target.anchor)).toEqual([FORM_1099Q_ANCHOR]);
+      }),
+      { numRuns: 12 },
     );
   });
 
