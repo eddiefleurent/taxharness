@@ -19,6 +19,61 @@ const oracleIaCdccRate = (iowaIncomeCents: number): number => {
   return 0;
 };
 
+type IaTierCase = {
+  taxYear: TaxYear;
+  filingStatus: "single" | "mfj" | "hoh";
+  wagesCents: number;
+  outOfStateMuniCents: number;
+  ptetAddbackCents: number;
+  treasuryInterestCents: number;
+  retirementCents: number;
+  ssBenefitsCents: number;
+};
+
+const federalStandardDeductionCents: Record<TaxYear, Record<"single" | "mfj" | "hoh", number>> = {
+  2022: { single: 1_295_000, mfj: 2_590_000, hoh: 1_940_000 },
+  2023: { single: 1_385_000, mfj: 2_770_000, hoh: 2_080_000 },
+  2024: { single: 1_460_000, mfj: 2_920_000, hoh: 2_190_000 },
+  2025: { single: 1_575_000, mfj: 3_150_000, hoh: 2_362_500 },
+  2026: { single: 1_610_000, mfj: 3_220_000, hoh: 2_415_000 },
+};
+
+const roundHalfUpRatio = (amountCents: number, numerator: number, denominator: number): number =>
+  Math.floor((amountCents * numerator + denominator / 2) / denominator);
+
+const oracleTaxableSocialSecurity = (c: IaTierCase): number => {
+  if (c.ssBenefitsCents <= 0) return 0;
+  const [baseCents, adjustedBaseCents] = c.filingStatus === "mfj" ? [3_200_000, 4_400_000] : [2_500_000, 3_400_000];
+  const provisionalIncomeCents =
+    roundHalfUpRatio(c.ssBenefitsCents, 1, 2) + c.wagesCents + c.treasuryInterestCents + c.retirementCents + c.outOfStateMuniCents;
+  if (provisionalIncomeCents <= baseCents) return 0;
+  const maxTaxableCents = roundHalfUpRatio(c.ssBenefitsCents, 85, 100);
+  if (provisionalIncomeCents <= adjustedBaseCents) {
+    return Math.min(roundHalfUpRatio(c.ssBenefitsCents, 1, 2), roundHalfUpRatio(provisionalIncomeCents - baseCents, 1, 2));
+  }
+  const tier1Cents = Math.min(
+    roundHalfUpRatio(c.ssBenefitsCents, 1, 2),
+    roundHalfUpRatio(provisionalIncomeCents - baseCents, 1, 2),
+    roundHalfUpRatio(adjustedBaseCents - baseCents, 1, 2),
+  );
+  const tier2Cents = roundHalfUpRatio(provisionalIncomeCents - adjustedBaseCents, 85, 100);
+  return Math.min(maxTaxableCents, tier1Cents + tier2Cents);
+};
+
+const oracleFederalAgi = (c: IaTierCase): number =>
+  c.wagesCents + c.treasuryInterestCents + c.retirementCents + oracleTaxableSocialSecurity(c);
+
+const oracleIowaTierIncome = (c: IaTierCase): number => {
+  const federalAgiCents = oracleFederalAgi(c);
+  const baseCents =
+    c.taxYear === 2022 ? federalAgiCents : Math.max(0, federalAgiCents - federalStandardDeductionCents[c.taxYear][c.filingStatus]);
+  const retirementSubtractionCents =
+    c.taxYear === 2022 ? Math.min(c.retirementCents, c.filingStatus === "mfj" ? 1_200_000 : 600_000) : c.retirementCents;
+  const additionsCents = c.outOfStateMuniCents + c.ptetAddbackCents;
+  const subtractionsCents = c.treasuryInterestCents + oracleTaxableSocialSecurity(c) + retirementSubtractionCents;
+  return Math.max(0, baseCents + additionsCents - subtractionsCents);
+};
+
 const makeW2s = (filingStatus: FilingStatus, totalWagesCents: number) => {
   if (totalWagesCents <= 0) return [];
   if (filingStatus === "mfj") {
@@ -252,14 +307,7 @@ describe("Iowa dependent care credit income tiers", () => {
           dependentCareQualifyingPersons: 2,
           federalDependentCredits: { primaryTin: "work_ssn", dependents: buildDeps(2) },
         });
-        const ssTaxableCents = result.federal.socialSecurityTaxableCents ?? 0;
-        const retirementCapCents =
-          c.taxYear >= 2023 ? c.retirementCents : Math.min(c.retirementCents, c.filingStatus === "mfj" ? 1_200_000 : 600_000);
-        const startingCents = c.taxYear === 2022 ? result.federal.agiCents : result.federal.taxableIncomeCents;
-        const expectedTierIncomeCents = Math.max(
-          0,
-          startingCents + c.outOfStateMuniCents + c.ptetAddbackCents - c.treasuryInterestCents - ssTaxableCents - retirementCapCents,
-        );
+        const expectedTierIncomeCents = oracleIowaTierIncome(c);
         const fedTentativeCdcc = result.federal.form2441?.tentativeCreditCents ?? result.federal.childAndDependentCareCreditCents;
         const expectedIaCdcc = Math.round(fedTentativeCdcc * oracleIaCdccRate(expectedTierIncomeCents));
         expect(lineAmount(result, "4c")).toBe(expectedIaCdcc);
