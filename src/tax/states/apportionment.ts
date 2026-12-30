@@ -149,7 +149,7 @@ export function calculateApportionedStateReturns(
     modules[index]?.calculate(input.state === "none" ? { ...input, state: entry.state } : input, federal, math),
   );
   const wageOnly = isWageOnlyIncome(input, federal);
-  const wageShares = wageOnly ? partYearWageShares(entries, input, federal) : undefined;
+  const wageShares = wageOnly ? partYearWageShares(entries, input, federal, math) : undefined;
   const ptetEntries = entries.map((entry) => adjustEntryForStatePtet(entry, input, math));
   const reciprocity = ptetEntries.map((entry, index) =>
     resolveWageReciprocity(entry, ptetEntries, input, federal, wageOnly, math, bases[index]),

@@ -42,3 +42,18 @@ it("reconciles disjoint CA and OR wages despite different HSA treatment and bloc
     },
   });
 });
+
+it("accepts exact fractional-dollar CA and OR W-2 wages in whole-dollar mode", () => {
+  const clean = { totalWarning: false, credit: 0 };
+  expect(move(40_025, 60_025, 0)).toMatchObject(clean);
+  runProperty({
+    name: "fractional-dollar CA and OR wage allocation",
+    runs: 48,
+    baseSeed: 5301,
+    generate: (rng) => ({ ca: rng.int(400, 80000) * 100 + rng.int(1, 99), or: rng.int(400, 80000) * 100 + rng.int(1, 99) }),
+    check: ({ ca, or }) => {
+      expect(move(ca, or, 0)).toMatchObject(clean);
+      expect(move(ca, or, ca + or)).toMatchObject({ totalWarning: true, status: "draft" });
+    },
+  });
+});
