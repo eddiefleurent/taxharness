@@ -1,5 +1,6 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/standard-deduction.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { formatCents } from "../shared/format-cents.js";
 import { HSA_FORM_8889_ANCHOR, sectionFieldAnchorId } from "../shared/review-anchor-registry.js";
@@ -34,6 +35,31 @@ function coverageOf(value: string): HsaCoverage {
   return value === "self" || value === "family" ? value : "none";
 }
 
+function hsaAgeState(input: TaxReturnInputDraft, hsa: HsaDraft, who: Owner) {
+  const spouse = who === "spouse";
+  const atLeastAge = spouse ? isSpouseAtLeastAge : isPrimaryAtLeastAge;
+  const known = (spouse ? input.spouseAge : input.primaryAge) !== undefined || atLeastAge(input, 65);
+  const saved = (spouse ? hsa.spouseAge55OrOlder : hsa.age55OrOlder) === true;
+  const over = atLeastAge(input, 55);
+  return { checked: over || saved, known, conflict: saved && !over };
+}
+
+function HsaAgeField({ input, onChange, hsa, who }: BreakSectionProps & { hsa: HsaDraft; who: Owner }) {
+  const spouse = who === "spouse";
+  const { checked, known, conflict } = hsaAgeState(input, hsa, who);
+  const knownHint = known ? "Set by the age information on this return." : undefined;
+  return (
+    <CheckboxField
+      label={spouse ? "Spouse was 55 or older at year end" : "I was 55 or older at year end"}
+      checked={checked}
+      disabled={known && !conflict}
+      hint={conflict ? "This saved answer conflicts with the age on this return. Uncheck it to clear it." : knownHint}
+      testId={`breaks-hsa-${who}-age55`}
+      onChange={(next) => onChange(setHsaField(input, spouse ? "spouseAge55OrOlder" : "age55OrOlder", next || undefined))}
+    />
+  );
+}
+
 function HsaPerson({ input, onChange, hsa, who }: BreakSectionProps & { hsa: HsaDraft; who: Owner }) {
   const spouse = who === "spouse";
   const prefix = `breaks-hsa-${who}`;
@@ -53,12 +79,7 @@ function HsaPerson({ input, onChange, hsa, who }: BreakSectionProps & { hsa: Hsa
         value={(spouse ? hsa.spouseEligibleMonths : hsa.eligibleMonths) ?? 12}
         onChange={(months) => onChange(setHsaField(input, spouse ? "spouseEligibleMonths" : "eligibleMonths", months))}
       />
-      <CheckboxField
-        label={spouse ? "Spouse was 55 or older at year end" : "I was 55 or older at year end"}
-        checked={(spouse ? hsa.spouseAge55OrOlder : hsa.age55OrOlder) === true}
-        testId={`${prefix}-age55`}
-        onChange={(checked) => onChange(setHsaField(input, spouse ? "spouseAge55OrOlder" : "age55OrOlder", checked || undefined))}
-      />
+      <HsaAgeField input={input} onChange={onChange} hsa={hsa} who={who} />
     </div>
   );
 }
@@ -91,6 +112,9 @@ export function HsaFields({ input, result, onChange }: BreakSectionProps) {
       </div>
       {hsa && <HsaPerson input={input} onChange={onChange} hsa={hsa} who="primary" />}
       {hsa?.spouseCoverage && isJoint(input) && <HsaPerson input={input} onChange={onChange} hsa={hsa} who="spouse" />}
+      {hsa && !hsa.spouseCoverage && isJoint(input) && hsaAgeState(input, hsa, "spouse").conflict && (
+        <HsaAgeField input={input} onChange={onChange} hsa={hsa} who="spouse" />
+      )}
       {hsa && (
         <CheckboxField
           label="I use the last-month rule (eligible on December 1)"

@@ -261,7 +261,8 @@ def hsa_case_model(case: dict, mode: str) -> dict:
     spouse_direct = nonnegative_line(IntVal(case.get("spouseDirect", 0)), mode)
     spouse_prior_excess = nonnegative_line(IntVal(case.get("spousePriorExcess", 0)), mode)
     if joint and spouse_coverage is None and (
-        simplify(spouse_employer + spouse_direct + spouse_prior_excess).as_long() > 0 or case.get("spouseCatchup")
+        simplify(spouse_employer + spouse_direct).as_long() > 0
+        or (coverage == "family" and simplify(spouse_prior_excess).as_long() > 0)
     ):
         spouse_coverage = coverage
 
@@ -278,7 +279,7 @@ def hsa_case_model(case: dict, mode: str) -> dict:
     p_claim = bool(case.get("primaryClaimable"))
     s_claim = joint and bool(case.get("spouseClaimable"))
     p_eff = eff_months_for("")
-    s_eff = eff_months_for("spouse")
+    s_eff = eff_months_for("spouse") if spouse_coverage else IntVal(0)
     primary_base = rate_nonnegative(IntVal(limits[coverage]) * p_eff, 1, 12, mode)
     spouse_base = rate_nonnegative(IntVal(limits.get(spouse_coverage, 0)) * s_eff, 1, 12, mode)
     if spouse_coverage and "family" in (coverage, spouse_coverage) and not p_claim and not s_claim:
@@ -332,20 +333,22 @@ def hsa_case_model(case: dict, mode: str) -> dict:
 
     p_age_65 = case["primaryAge"] >= 65 if case.get("primaryAge") is not None else bool(case.get("primaryAge65OrOlder"))
     s_age_65 = case["spouseAge"] >= 65 if case.get("spouseAge") is not None else bool(case.get("spouseAge65OrOlder"))
+    p_age_55 = case["primaryAge"] >= 55 if case.get("primaryAge") is not None else bool(case.get("primaryCatchup")) or p_age_65
+    s_age_55 = case["spouseAge"] >= 55 if case.get("spouseAge") is not None else bool(case.get("spouseCatchup")) or s_age_65
     primary = account(
         primary_base, p_eff, "",
         nonnegative_line(IntVal(case.get("employer", 0)), mode),
         nonnegative_line(IntVal(case.get("direct", 0)), mode),
         nonnegative_line(IntVal(case.get("priorExcess", 0)), mode),
-        case.get("primaryCatchup"), p_claim, p_age_65,
+        p_age_55, p_claim, p_age_65,
     )
     accounts = {"primary": primary}
     if joint and (
-        spouse_coverage or case.get("spouseDistributions")
+        spouse_coverage or case.get("spouseDistributions") or simplify(spouse_prior_excess).as_long() > 0
         or case.get("spouseLastMonthFailure") or case.get("spouseQhfdFailure")
     ):
         accounts["spouse"] = account(
-            spouse_base, s_eff, "spouse", spouse_employer, spouse_direct, spouse_prior_excess, case.get("spouseCatchup"), s_claim, s_age_65,
+            spouse_base, s_eff, "spouse", spouse_employer, spouse_direct, spouse_prior_excess, s_age_55, s_claim, s_age_65,
         )
     return {
         **{owner: concrete_cents(acc) for owner, acc in accounts.items()},

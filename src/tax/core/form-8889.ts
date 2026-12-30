@@ -176,8 +176,8 @@ export function calculateHsaDeduction(input: TaxReturnInput, params: ReturnTaxPa
     return undefined;
   }
   const limits = params.federal.hsa;
-  const primaryCatchUp = hsa?.age55OrOlder ? limits.catchUpCents : 0;
-  const spouseCatchUp = hsa?.spouseAge55OrOlder ? limits.catchUpCents : 0;
+  const primaryCatchUp = isPrimaryAtLeastAge(input, 55) ? limits.catchUpCents : 0;
+  const spouseCatchUp = isSpouseAtLeastAge(input, 55) ? limits.catchUpCents : 0;
   const primaryDirect = line(hsa?.directContributionsCents ?? 0);
   const primaryPriorExcess = line(hsa?.priorYearExcessHsaCents ?? 0);
   const spouseDirect = joint ? line(hsa?.spouseDirectContributionsCents ?? 0) : 0;
@@ -191,7 +191,7 @@ export function calculateHsaDeduction(input: TaxReturnInput, params: ReturnTaxPa
     qhfdFailureCents: joint ? line(hsa?.spouseQhfdFailureCents ?? 0) : 0,
   };
   const hasSpousePart3 = spousePart3.lastMonthRuleFailureCents > 0 || spousePart3.qhfdFailureCents > 0;
-  const hasSpouseHsa = spouseEmployer > 0 || spouseDirect > 0 || spousePriorExcess > 0 || hsa?.spouseAge55OrOlder;
+  const hasSpouseHsa = spouseEmployer > 0 || spouseDirect > 0 || (spousePriorExcess > 0 && hsa?.coverage === "family");
   const spouseCoverage = joint
     ? (hsa?.spouseCoverage ?? (hasSpouseHsa ? hsa?.coverage : undefined))
     : params.allowsSpouseHsaCoverage
@@ -203,7 +203,8 @@ export function calculateHsaDeduction(input: TaxReturnInput, params: ReturnTaxPa
     !primaryClaimable && !spouseClaimable && spouseCoverage !== undefined && (hsa?.coverage === "family" || spouseCoverage === "family");
 
   const primaryMonths = effectiveHsaMonths(hsa?.eligibleMonths ?? 0, hsa?.lastMonthRule, hsa?.medicareStartMonth);
-  const spouseMonths = effectiveHsaMonths(hsa?.spouseEligibleMonths ?? 0, hsa?.spouseLastMonthRule, hsa?.spouseMedicareStartMonth);
+  const spouseMonths =
+    hsa && spouseCoverage ? effectiveHsaMonths(hsa.spouseEligibleMonths, hsa.spouseLastMonthRule, hsa.spouseMedicareStartMonth) : 0;
   const prorate = (amount: number, months: number) => applyRationalRate(amount, BigInt(months), 12n);
 
   let primaryBaseLimit = hsa ? prorate(limits[hsa.coverage], primaryMonths) : 0;
@@ -250,7 +251,7 @@ export function calculateHsaDeduction(input: TaxReturnInput, params: ReturnTaxPa
     math,
   );
   const spouse =
-    joint && (spouseCoverage || spouseDistributions.length > 0 || spouseEmployer > 0 || hasSpousePart3)
+    joint && (spouseCoverage || spouseDistributions.length > 0 || spouseEmployer > 0 || spousePriorExcess > 0 || hasSpousePart3)
       ? calculateAccount(
           spouseLimit,
           spouseMonths,
