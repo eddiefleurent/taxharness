@@ -32,7 +32,7 @@ type StateRow = TaxCalculationResult["state"];
 const line = (state: Pick<StateRow, "lines">, id: string): number => state.lines.find((row) => row.line === id)?.amountCents ?? 0;
 
 function refundableCreditsUsed(state: StateRow): number {
-  const tax = line(state, "7") + line(state, "M1MT") + line(state, "8") - line(state, "M1MA");
+  const tax = line(state, "10") + line(state, "M1MT") + line(state, "8") - line(state, "M1MA");
   return tax - state.totalTaxCents + (state.refundableCreditsCents ?? 0);
 }
 
@@ -336,6 +336,6 @@ describe("Minnesota Form M1 parity with the 2022-2026 schedules", () => {
     const line17 = 200_000 + 150_000 - 6_000;
     const exemption = 69_530 - 0.25 * (line17 - 112_500);
     const tentative = (line17 - exemption) * 0.0675;
-    expect(line(state, "M1MT")).toBe(d(tentative) - line(state, "7"));
+    expect(line(state, "M1MT")).toBe(d(tentative) - line(state, "10"));
   });
 });

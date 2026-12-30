@@ -16,7 +16,7 @@ export function coSubtractionsCents(s: StateReturnResult): number {
 
 export function mnRefundableCreditsCents(s: StateReturnResult): number {
   const line = (n: string): number | undefined => stateLineCents(s, n);
-  const taxCents = sumSafeCents([line("M1NR 32") ?? line("7") ?? 0, line("M1MT") ?? 0, line("M1NI 12") ?? line("8") ?? 0]);
+  const taxCents = sumSafeCents([line("M1NR 32") ?? line("10") ?? line("7") ?? 0, line("M1MT") ?? 0, line("M1NI 12") ?? line("8") ?? 0]);
   const afterNonrefundableCents = Math.max(0, sumSafeCents([taxCents, -(line("M1MA") ?? 0), -otherStateCreditCentsOf(s)]));
   return sumSafeCents([Math.max(0, sumSafeCents([afterNonrefundableCents, -s.totalTaxCents])), s.refundableCreditsCents ?? 0]);
 }

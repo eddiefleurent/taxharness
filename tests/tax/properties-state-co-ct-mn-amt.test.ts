@@ -115,7 +115,7 @@ describe("Colorado, Connecticut, and Minnesota state AMT", () => {
     const mnAmt = stateLine(mn, "M1MT");
     const mnBase = calculateReturn(stateReturn("MN", 2025, "single", 150_000));
     const mnTmt = 2_700_000;
-    expect(mnAmt).toBe(mnTmt - stateLine(mn, "7"));
+    expect(mnAmt).toBe(mnTmt - stateLine(mn, "10"));
     expect(mnAmt).toBeGreaterThan(0);
     expect(mn.state.totalTaxCents).toBe(sumSafeCents([mnBase.state.totalTaxCents, mnAmt]));
     expect(mn.invariants).toEqual([]);
