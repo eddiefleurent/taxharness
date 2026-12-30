@@ -16,6 +16,7 @@ import {
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
 import { coDr0104PnRadios, coDr0104Radios } from "./state-radio-maps.js";
+import { stateScheduleAttachments } from "./state-schedule-attachments.js";
 
 export const PA_NRH_FIELDS = {
   daysInYear: "A-1. Total number of days in the tax year",
@@ -264,7 +265,6 @@ export function mapCoDr0104FieldsPyNr(
   r: TaxCalculationResult,
   residency?: StateResidency,
 ): FormFieldValues {
-  void input;
   const ratio = apportionmentRatioOf(s, residency);
   const grossUp = (cents: number): number => {
     if (!(ratio > 0)) return cents;
@@ -309,6 +309,7 @@ export function mapCoDr0104FieldsPyNr(
     radios: coDr0104Radios(true),
     warnings: [
       "CO_DR0104_PY_NR_FULL_YEAR_LINE12: Colorado Lines 1, 10, 11, and 12 on DR 0104 of this PDF export carry the full-year amounts so Line 12 equals the engine full-year taxable income taxed on DR 0104PN Line 35, with Line 1 bundling federal additions and Line 11 showing the engine Colorado subtractions; verify DR 0104AD additions and subtractions before filing.",
+      ...stateScheduleAttachments(s, input).map((item) => `${item.code}: ${item.message}`),
     ],
   };
 }

@@ -12,6 +12,7 @@ import {
   treasuryObligationCentsOf,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
+import { stateScheduleAttachments } from "./state-schedule-attachments.js";
 
 export const GA_500_FIELDS = {
   residencyStatus: "L4_RESIDENCY_STATUS",
@@ -188,5 +189,6 @@ export function mapGa500Fields(input: TaxReturnInputDraft, s: StateReturnResult,
       `GA_500_ADDITIONAL_DEPENDENTS_LIST: Form 500 Line 7d has 4 dependent slots, so ${deps - 4} additional dependent(s) must be attached on a supplemental list.`,
     );
   }
+  for (const item of stateScheduleAttachments(s, input)) mapped.warnings.push(`${item.code}: ${item.message}`);
   return mapped;
 }
