@@ -42,10 +42,10 @@ export {
 
 const MAX_ENTRY_CODE_LENGTH = 120;
 
-type SubmittedFinding = Omit<ExtractionReview, "revision">;
+type SubmittedFinding = Omit<ExtractionReview, "revision"> & { syntheticPage?: boolean };
 
-function reviewEntryCode({ code, pathDigest, pageNumber }: SubmittedFinding): string {
-  const page = pageNumber !== undefined && pageNumber < 1_000_000 ? String(pageNumber) : "-";
+function reviewEntryCode({ code, pathDigest, pageNumber, syntheticPage }: SubmittedFinding): string {
+  const page = pageNumber !== undefined && pageNumber < 1_000_000 ? `${syntheticPage ? "s" : ""}${pageNumber}` : "-";
   return `nr:${pathDigest ?? "-"}:${page}:${code}`.slice(0, MAX_ENTRY_CODE_LENGTH);
 }
 
@@ -69,9 +69,17 @@ export function unrecordedExtractionReviews(loaded: WorkspaceLoadedState, findin
   });
 }
 
+type ResolutionDocument = {
+  status: string;
+  pathDigest: string | null;
+  pageNumber?: number;
+  syntheticPage?: boolean;
+  alternatePathDigests?: readonly string[];
+};
+
 function withAppliedSchemaValidationCleared(
   current: WorkspaceSidecar,
-  documents?: readonly { status: string; pathDigest: string | null; pageNumber?: number }[],
+  documents?: readonly ResolutionDocument[],
   revision?: number,
   loaded?: ExtractionReviewBranch,
 ): WorkspaceSidecar {
@@ -84,7 +92,7 @@ export function withExtractionReviewEntries(
   current: WorkspaceSidecar,
   findings: readonly SubmittedFinding[],
   revision?: number,
-  documents?: readonly { status: string; pathDigest: string | null; pageNumber?: number }[],
+  documents?: readonly ResolutionDocument[],
   loaded?: ExtractionReviewBranch,
 ): WorkspaceSidecar {
   const cleared = withAppliedSchemaValidationCleared(current, documents, revision, loaded);

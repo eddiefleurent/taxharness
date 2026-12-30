@@ -48,6 +48,7 @@ import {
   parseSubmittedDraftBaseline,
   persistedSubmitReviewFindings,
   pushIsoMergeWarnings,
+  resolutionDocuments,
   sanitizeSubmittedDiagnostics,
   summarizeSubmittedDocs,
 } from "./summary.js";
@@ -346,7 +347,9 @@ export async function dispatchLocalSubmitExtraction(
   const nextProvenance = ws.loaded
     ? mergeSubmittedProvenance(carryForwardProvenance(ws.loaded.record.submittedProvenance, finalParse.data), assembly.appliedProvenance)
     : undefined;
-  const newReviews = ws.loaded ? unrecordedExtractionReviews(ws.loaded, persistedSubmitReviewFindings(needsReview, warnings)) : [];
+  const newReviews = ws.loaded
+    ? unrecordedExtractionReviews(ws.loaded, persistedSubmitReviewFindings(needsReview, warnings, docStates))
+    : [];
   const commitInput = newReviews.length > 0 ? stripReviewedWarning(finalParse.data, EXTRACTION_REVIEW_CODE) : finalParse.data;
   const cleanAppliedDocs = documentsOut.some((doc) => doc.status === "applied" && doc.pathDigest);
   const updateSidecar: SidecarUpdater | undefined =
@@ -358,7 +361,7 @@ export async function dispatchLocalSubmitExtraction(
             mergeSubmittedPathDigests(withPrior, newlyAppliedDigests),
             newReviews,
             nextRevision,
-            documentsOut,
+            resolutionDocuments(pages, docStates, documentsOut),
             ws.loaded ?? undefined,
           );
         }

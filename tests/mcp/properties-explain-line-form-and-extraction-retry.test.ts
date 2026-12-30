@@ -5,7 +5,7 @@ import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
-import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
+import { dispatchLocalSubmitExtraction, pathDigestFor } from "../../src/mcp/submit/extraction.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 
 const NOW = () => "2026-04-15T12:00:00.000Z";
@@ -329,6 +329,80 @@ describe("submit_extraction schema_validation retry cleanup", () => {
       const retried = payloadOf(
         await dispatchLocalSubmitExtraction(
           { workspace: ws, documents: [{ documentId, pageNumber: 1, w2s: [validW2("Good Employer")] }] },
+          { root, now: NOW },
+        ),
+      );
+      expect(retried.appliedCount).toBeGreaterThan(0);
+      const status = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+      expect(status.needs_review ?? []).toEqual([]);
+      expect(status.filingReadiness).toBe("ready");
+    } finally {
+      if (previous === undefined) delete process.env.TAXHARNESS_PATH_DIGEST_SECRET;
+      else process.env.TAXHARNESS_PATH_DIGEST_SECRET = previous;
+    }
+  });
+
+  it("clears a synthetic-page schema_validation review when a batched document is retried alone without pageNumber", async () => {
+    const root = tempRoot();
+    const ws = "retry-synthetic-page";
+    await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: BASE_INPUT }, { root, now: NOW });
+    const [docA, docB] = ["batch-doc-a", "batch-doc-b"];
+    const first = payloadOf(
+      await dispatchLocalSubmitExtraction(
+        {
+          workspace: ws,
+          documents: [
+            { documentId: docA, w2s: [validW2("Good Batch Employer A")] },
+            { documentId: docB, w2s: [{ ...validW2("Bad Batch Employer B"), mysteryBonusCents: 500 }] },
+          ],
+        },
+        { root, now: NOW },
+      ),
+    );
+    expect(
+      (first.needs_review as Review[]).some(
+        (finding) => finding.code === "schema_validation" && finding.documentId === docB && finding.pageNumber === 2,
+      ),
+    ).toBe(true);
+    const retried = payloadOf(
+      await dispatchLocalSubmitExtraction(
+        { workspace: ws, documents: [{ documentId: docB, w2s: [validW2("Good Batch Employer B")] }] },
+        { root, now: NOW },
+      ),
+    );
+    expect(retried.appliedCount).toBeGreaterThan(0);
+    const status = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    expect(status.needs_review ?? []).toEqual([]);
+    expect((status.blockingReasons as Array<{ code: string }>).some((reason) => reason.code === "EXTRACTION_NEEDS_REVIEW")).toBe(false);
+  });
+
+  it("clears a pre-upgrade pathDigestFor(documentId) schema_validation review on retry with documentId", async () => {
+    const previous = process.env.TAXHARNESS_PATH_DIGEST_SECRET;
+    const root = tempRoot();
+    const ws = "retry-legacy-digest";
+    try {
+      process.env.TAXHARNESS_PATH_DIGEST_SECRET = "legacy-digest-secret";
+      await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: BASE_INPUT }, { root, now: NOW });
+      const documentId = "legacy-document-id";
+      const failed = payloadOf(
+        await dispatchLocalSubmitExtraction(
+          {
+            workspace: ws,
+            documents: [
+              { documentId, sourcePath: documentId, pageNumber: 1, w2s: [{ ...validW2("Bad Legacy Employer"), mysteryBonusCents: 500 }] },
+            ],
+          },
+          { root, now: NOW },
+        ),
+      );
+      expect(
+        (failed.needs_review as Review[]).some(
+          (finding) => finding.code === "schema_validation" && finding.pathDigest === pathDigestFor(documentId),
+        ),
+      ).toBe(true);
+      const retried = payloadOf(
+        await dispatchLocalSubmitExtraction(
+          { workspace: ws, documents: [{ documentId, pageNumber: 1, w2s: [validW2("Good Legacy Employer")] }] },
           { root, now: NOW },
         ),
       );

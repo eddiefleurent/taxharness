@@ -20,7 +20,12 @@ import type { IngestWarningEntry, WorkspaceSidecar } from "./sidecar-store.js";
 import type { WorkspaceRef } from "./store.js";
 
 export type ExtractionReviewBranch = { ref: WorkspaceRef; head: { head: number }; record: { revision: number; parent: number | null } };
-type ResolutionTarget = { pathDigest: string | null; pageNumber?: number };
+type ResolutionTarget = {
+  pathDigest: string | null;
+  pageNumber?: number;
+  syntheticPage?: boolean;
+  alternatePathDigests?: readonly string[];
+};
 type BranchState = { revisions: Set<number>; oldest: { revision: number; parent: number | null } };
 
 type WorkpaperExtractionReviewGateResult =
@@ -30,7 +35,7 @@ type WorkpaperExtractionReviewGateResult =
   | { ok: false; kind: "blocked"; readiness: FilingReadiness; invariants: SanitizedDiagnostic[] };
 
 const MAX_SIDECAR_ENTRIES = 500;
-const REVIEW_ENTRY_CODE = /^nr:([0-9a-f]{64}|-):(\d{1,6}|-):(.+)$/;
+const REVIEW_ENTRY_CODE = /^nr:([0-9a-f]{64}|-):(s?)(\d{1,6}|-):(.+)$/;
 const OVERFLOW_ENTRY_CODE = /^nr:-:-:review_overflow:(\d{1,15})$/;
 
 export function isExtractionReviewEntry(entry: IngestWarningEntry): boolean {
@@ -51,7 +56,7 @@ function overflowEntry(count: number): IngestWarningEntry {
 function decodeReviewEntry(entry: IngestWarningEntry): ExtractionReview[] {
   const overflowCount = overflowCountOf(entry);
   if (overflowCount > 0) return [{ code: "review_overflow", message: entry.message, pathDigest: null, overflowCount }];
-  const [, digest, page, code] = REVIEW_ENTRY_CODE.exec(entry.code ?? "") ?? [];
+  const [, digest, , page, code] = REVIEW_ENTRY_CODE.exec(entry.code ?? "") ?? [];
   if (digest === undefined || page === undefined || code === undefined) return [];
   return [
     {
@@ -102,6 +107,18 @@ function inBranch(state: BranchState, revision: number): boolean {
   return state.revisions.has(revision) || (state.oldest.parent === null && revision < state.oldest.revision);
 }
 
+function targetMatches(target: ResolutionTarget, digest: string, entrySynthetic: boolean, page: string): boolean {
+  if (!target.pathDigest) return false;
+  if (digest !== target.pathDigest && !target.alternatePathDigests?.includes(digest)) return false;
+  if (target.syntheticPage) return entrySynthetic || page === "-";
+  if (target.pageNumber === undefined) return page === "-";
+  return page === String(target.pageNumber);
+}
+
+function entryMatches(targets: readonly ResolutionTarget[], digest: string, entrySynthetic: boolean, page: string): boolean {
+  return targets.some((target) => targetMatches(target, digest, entrySynthetic, page));
+}
+
 export function resolveSupersededSchemaValidationEntries(
   current: WorkspaceSidecar,
   targets: readonly ResolutionTarget[],
@@ -109,15 +126,21 @@ export function resolveSupersededSchemaValidationEntries(
   loaded?: ExtractionReviewBranch,
 ): WorkspaceSidecar {
   if (revision === undefined || targets.length === 0 || !current.ingestWarnings?.length) return current;
-  const keys = new Set(targets.flatMap((doc) => (doc.pathDigest ? [`${doc.pathDigest}:${doc.pageNumber ?? "-"}`] : [])));
-  if (keys.size === 0) return current;
+  if (!targets.some((target) => target.pathDigest)) return current;
   const state = loaded ? branchState(current.ingestWarnings, loaded) : null;
   let changed = false;
   const next = current.ingestWarnings.map((entry) => {
     const match = REVIEW_ENTRY_CODE.exec(entry.code ?? "");
     if (!match) return entry;
-    const [, digest, page, code] = match;
-    if (code !== "schema_validation" || digest === undefined || page === undefined || !keys.has(`${digest}:${page}`)) return entry;
+    const [, digest, syntheticMarker, page, code] = match;
+    if (
+      code !== "schema_validation" ||
+      digest === undefined ||
+      syntheticMarker === undefined ||
+      page === undefined ||
+      !entryMatches(targets, digest, syntheticMarker === "s", page)
+    )
+      return entry;
     if (entry.resolvedAtRevision !== undefined) {
       if (state ? inBranch(state, entry.resolvedAtRevision) : true) return entry;
     }
