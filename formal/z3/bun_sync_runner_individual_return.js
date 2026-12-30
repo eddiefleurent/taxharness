@@ -20,6 +20,7 @@ import {
   form2210EstimatedPaymentsCents,
   form2210InstallmentDueDatesForYear,
 } from "../../src/tax/form-2210.ts";
+import { computeScheduleAI } from "../../src/tax/form-2210-schedule-ai.ts";
 import { calculateForm8606, calculateRetirementDistributions, isCoveredTraditionalDistribution } from "../../src/tax/form-8606.ts";
 import { calculateForm8615, evaluateForm8615 } from "../../src/tax/form-8615.ts";
 import { run as amendedReturn } from "./amended_return_sync.js";
@@ -164,6 +165,8 @@ const ESTIMATED_TAX_KINDS = {
   dueDates: (c) => form2210InstallmentDueDatesForYear(c.taxYear),
   estimatedPayments: (c) => form2210EstimatedPaymentsCents(c.input ?? undefined) ?? null,
   evaluate: (c) => withRateTable(c.rateTable ?? {}, () => evalEstimatedTax(c)),
+  scheduleAI: (c) =>
+    computeScheduleAI(c.input, taxParamsFor(c.taxYear, c.status, c.survivingSpouse === true), makeLineMath(c.mode), c.context),
 };
 
 const RETIREMENT_KINDS = {

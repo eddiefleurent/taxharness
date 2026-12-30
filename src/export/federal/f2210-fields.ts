@@ -5,9 +5,11 @@ import {
   evaluateForm2210SafeHarbor,
   type Form2210Inputs,
   type Form2210Result,
+  type Form2210ScheduleAILines,
   form2210EstimatedPaymentsCents,
   individualBreakAmounts,
   makeLineMath,
+  scheduleAIContextFromResult,
   scheduleThreeCreditsCents,
   scheduleTwoPartTwoTaxCents,
 } from "../../tax/index.js";
@@ -24,6 +26,8 @@ import {
 const p1 = (n: number) => `topmostSubform[0].Page1[0].f1_${n}[0]`;
 const secA = (line: number, col: number) => `topmostSubform[0].Page2[0].SectionATable[0].Line${line}[0].f2_${(line - 10) * 4 + col + 1}[0]`;
 const schedAi = (line: number, col: number) => `topmostSubform[0].Page3[0].Part1Table[0].Line${line}[0].f3_${(line - 1) * 4 + col + 1}[0]`;
+const schedAiPart2 = (line: number, col: number) =>
+  `topmostSubform[0].Page3[0].PartIITable[0].Line${line}[0].f3_${(line - 1) * 4 + col + 1}[0]`;
 const cols = (line: number, builder: (line: number, col: number) => string) =>
   [builder(line, 0), builder(line, 1), builder(line, 2), builder(line, 3)] as const;
 
@@ -57,6 +61,22 @@ export const FORM_2210_FIELDS = {
   },
   line19Penalty: "topmostSubform[0].Page2[0].f2_37[0]",
   scheduleAi: {
+    line1PeriodAgi: cols(1, schedAi),
+    line3AnnualizedIncome: cols(3, schedAi),
+    line4ItemizedDeductions: cols(4, schedAi),
+    line6AnnualizedItemized: cols(6, schedAi),
+    line7StandardDeduction: cols(7, schedAi),
+    line8LargerDeduction: cols(8, schedAi),
+    line9QbiAndSchedule1A: cols(9, schedAi),
+    line10TotalDeductions: cols(10, schedAi),
+    line11IncomeLessDeductions: cols(11, schedAi),
+    line12Exemption: cols(12, schedAi),
+    line13TaxableIncome: cols(13, schedAi),
+    line14IncomeTax: cols(14, schedAi),
+    line15SelfEmploymentTax: cols(15, schedAi),
+    line16OtherTaxes: cols(16, schedAi),
+    line17TotalTax: cols(17, schedAi),
+    line18Credits: cols(18, schedAi),
     line19AnnualizedTax: cols(19, schedAi),
     line21RequiredCumulative: cols(21, schedAi),
     line22PrevRequired: cols(22, schedAi),
@@ -65,6 +85,13 @@ export const FORM_2210_FIELDS = {
     line25PrevUnused: cols(25, schedAi),
     line26RegularAvailable: cols(26, schedAi),
     line27Installment: cols(27, schedAi),
+    line28NetSeEarnings: cols(28, schedAiPart2),
+    line29ProratedSsLimit: cols(29, schedAiPart2),
+    line30ActualSsWages: cols(30, schedAiPart2),
+    line31RemainingSsLimit: cols(31, schedAiPart2),
+    line33AnnualizedSsTax: cols(33, schedAiPart2),
+    line35AnnualizedMedicareTax: cols(35, schedAiPart2),
+    line36AnnualizedSeTax: cols(36, schedAiPart2),
   },
 } as const;
 
@@ -94,19 +121,33 @@ function form2210PartTwoBoxes(input: TaxReturnInput, result: TaxCalculationResul
   if (!f22Input || !form || form.deMinimisExempt || !form.installments || form.installments.length !== 4) {
     return { boxC: false, boxD: false, boxE };
   }
-  const hasAnnualized = Boolean(f22Input.annualizedTaxCents || f22Input.quarterlyAnnualizedIncomeCents);
+  const hasAnnualized = Boolean(
+    f22Input.annualizedTaxCents || f22Input.quarterlyAnnualizedIncomeCents || f22Input.scheduleAI?.periodAgiCents,
+  );
   if (!hasAnnualized && !f22Input.quarterlyWithholdingCents) {
     return { boxC: false, boxD: false, boxE };
   }
   const math = makeLineMath(result.federal.roundingMode);
   const params = returnParams(input);
+  const federal = result.federal;
+  const nonSeOtherTaxes = positive(
+    sumSafeCents([scheduleTwoPartTwoTaxCents(federal), -federal.seTaxCents, -federal.niitCents, -federal.additionalMedicareTaxCents]),
+  );
+  const totalCredits = sumSafeCents([
+    federal.childTaxCreditAndOdcCents,
+    scheduleThreeCreditsCents(federal),
+    federal.additionalChildTaxCreditCents,
+    otherRefundableCredits(federal),
+  ]);
+  const scheduleAIContext = scheduleAIContextFromResult(input, params, federal, nonSeOtherTaxes, totalCredits);
   const values: Form2210Inputs = {
-    totalTaxCents: result.federal.totalTaxCents,
-    additionalChildTaxCreditCents: result.federal.additionalChildTaxCreditCents,
-    otherRefundableCreditsCents: otherRefundableCredits(result.federal),
-    excessSocialSecurityCreditCents: result.federal.excessSocialSecurityCreditCents,
-    totalWithheldCents: result.federal.totalWithheldCents,
+    totalTaxCents: federal.totalTaxCents,
+    additionalChildTaxCreditCents: federal.additionalChildTaxCreditCents,
+    otherRefundableCreditsCents: otherRefundableCredits(federal),
+    excessSocialSecurityCreditCents: federal.excessSocialSecurityCreditCents,
+    totalWithheldCents: federal.totalWithheldCents,
     estimatedPaymentsCents: math.line(form2210EstimatedPaymentsCents(f22Input) ?? input.fedEstimatedPaymentsCents),
+    scheduleAIContext,
   };
   const zeroQuarterly: [number, number, number, number] = [0, 0, 0, 0];
   const fallbackQuarterly =
@@ -119,9 +160,12 @@ function form2210PartTwoBoxes(input: TaxReturnInput, result: TaxCalculationResul
   const neither = evalAlt({
     annualizedTaxCents: undefined,
     quarterlyAnnualizedIncomeCents: undefined,
+    scheduleAI: undefined,
     quarterlyWithholdingCents: undefined,
   });
-  const withoutC = hasAnnualized ? evalAlt({ annualizedTaxCents: undefined, quarterlyAnnualizedIncomeCents: undefined }) : form;
+  const withoutC = hasAnnualized
+    ? evalAlt({ annualizedTaxCents: undefined, quarterlyAnnualizedIncomeCents: undefined, scheduleAI: undefined })
+    : form;
   const withoutD = f22Input.quarterlyWithholdingCents ? evalAlt({ quarterlyWithholdingCents: undefined }) : form;
   const boxC = hasAnnualized && (reducesPenalty(form, withoutC) || (!reducesPenalty(form, withoutD) && reducesPenalty(withoutD, neither)));
   const boxD =
@@ -173,6 +217,54 @@ function fillScheduleAi(
     prevRequired = sumSafeCents([prevRequired, l27]);
     prevRegular = regularCum;
     prevUnused = minus(l26, l27);
+  }
+}
+
+function fillScheduleAiDetails(out: SupportingFieldWriter, lines: Form2210ScheduleAILines): void {
+  const S = FORM_2210_FIELDS.scheduleAi;
+  const rows: readonly (readonly [readonly [string, string, string, string], readonly number[]])[] = [
+    [S.line1PeriodAgi, lines.line1PeriodAgiCents],
+    [S.line3AnnualizedIncome, lines.line3AnnualizedIncomeCents],
+    [S.line4ItemizedDeductions, lines.line4ItemizedDeductionsCents],
+    [S.line6AnnualizedItemized, lines.line6AnnualizedItemizedCents],
+    [S.line7StandardDeduction, lines.line7StandardDeductionCents],
+    [S.line8LargerDeduction, lines.line8LargerDeductionCents],
+    [S.line9QbiAndSchedule1A, lines.line9QbiAndSchedule1ACents],
+    [S.line10TotalDeductions, lines.line10TotalDeductionsCents],
+    [S.line11IncomeLessDeductions, lines.line11IncomeLessDeductionsCents],
+    [S.line12Exemption, lines.line12ExemptionCents],
+    [S.line13TaxableIncome, lines.line13TaxableIncomeCents],
+    [S.line14IncomeTax, lines.line14IncomeTaxCents],
+    [S.line15SelfEmploymentTax, lines.line15SelfEmploymentTaxCents],
+    [S.line16OtherTaxes, lines.line16OtherTaxesCents],
+    [S.line17TotalTax, lines.line17TotalTaxCents],
+    [S.line18Credits, lines.line18CreditsCents],
+    ...(lines.line28NetSeEarningsCents.some((cents) => cents > 0)
+      ? ([
+          [S.line28NetSeEarnings, lines.line28NetSeEarningsCents],
+          [S.line29ProratedSsLimit, lines.line29ProratedSsLimitCents],
+          [S.line30ActualSsWages, lines.line30ActualSsWagesCents],
+          [S.line31RemainingSsLimit, lines.line31RemainingSsLimitCents],
+          [S.line33AnnualizedSsTax, lines.line33AnnualizedSsTaxCents],
+          [S.line35AnnualizedMedicareTax, lines.line35AnnualizedMedicareTaxCents],
+          [S.line36AnnualizedSeTax, lines.line36AnnualizedSeTaxCents],
+        ] as const)
+      : []),
+  ];
+  for (let i = 0; i < 4; i++) {
+    for (const [fields, values] of rows) out.amount(at(fields, i), at(values, i));
+    const expectedLine17 = sumSafeCents([
+      at(lines.line14IncomeTaxCents, i),
+      at(lines.line15SelfEmploymentTaxCents, i),
+      at(lines.line16OtherTaxesCents, i),
+    ]);
+    if (
+      expectedLine17 !== at(lines.line17TotalTaxCents, i) ||
+      positive(minus(expectedLine17, at(lines.line18CreditsCents, i))) !== at(lines.line19AnnualizedTaxCents, i) ||
+      at(lines.line15SelfEmploymentTaxCents, i) !== at(lines.line36AnnualizedSeTaxCents, i)
+    ) {
+      out.diverge(divergence("FORM_2210_AI_DETAIL_MISMATCH", "Form 2210", "Schedule AI Part I and Part II lines do not reconcile."));
+    }
   }
 }
 
@@ -258,7 +350,20 @@ export function mapForm2210Fields(input: TaxReturnInput, result: TaxCalculationR
       ? [aiFromResult[0] ?? 0, aiFromResult[1] ?? 0, aiFromResult[2] ?? 0, aiFromResult[3] ?? 0]
       : undefined;
     const scheduleAiTax = input.form2210?.annualizedTaxCents ?? scheduleAiTuple;
-    if (boxC && (input.form2210?.annualizedTaxCents || input.form2210?.quarterlyAnnualizedIncomeCents) && scheduleAiTax) {
+    const hasAiInput = Boolean(
+      input.form2210?.annualizedTaxCents || input.form2210?.quarterlyAnnualizedIncomeCents || input.form2210?.scheduleAI?.periodAgiCents,
+    );
+    const aiIncomplete =
+      !input.form2210?.annualizedTaxCents &&
+      (form.scheduleAI?.componentsIncomplete === true ||
+        result.warnings.some((warning) => warning.code === "FORM_2210_SCHEDULE_AI_COMPONENTS_REQUIRED"));
+    if (aiIncomplete) {
+      out.step({
+        code: "FORM_2210_SCHEDULE_AI_COMPONENTS_REQUIRED",
+        message:
+          "Form 2210, Schedule AI: enter per-period breakdowns in form2210.scheduleAI or pre-computed annualizedTaxCents before exporting Schedule AI.",
+      });
+    } else if (boxC && hasAiInput && scheduleAiTax) {
       fillScheduleAi(
         out,
         scheduleAiTax,
@@ -266,11 +371,15 @@ export function mapForm2210Fields(input: TaxReturnInput, result: TaxCalculationR
         form.installments.map((inst) => inst.requiredCents),
         federal.roundingMode,
       );
-      out.step({
-        code: "FORM_2210_SCHEDULE_AI_DETAIL",
-        message:
-          "Form 2210, Schedule AI: enter the period AGI, deductions, and self-employment details for lines 1 through 18 and Part II.",
-      });
+      if (!input.form2210?.annualizedTaxCents && form.scheduleAI?.lines && form.scheduleAI.lines.line1PeriodAgiCents.length === 4) {
+        fillScheduleAiDetails(out, form.scheduleAI.lines);
+      } else {
+        out.step({
+          code: "FORM_2210_SCHEDULE_AI_DETAIL",
+          message:
+            "Form 2210, Schedule AI: enter the period AGI, deductions, and self-employment details for lines 1 through 18 and Part II.",
+        });
+      }
     }
   } else if (!form.safeHarborMet) {
     out.step({

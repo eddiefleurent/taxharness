@@ -20,6 +20,7 @@ import { calculateSocialSecurityBenefits } from "./src/tax/core/social-security.
 import { linearPhaseoutCents, ratioPhaseoutCents, steppedPhaseoutCents } from "./src/tax/core/tapers.ts";
 import { calculateDependentCredits } from "./src/tax/dependent-credits.ts";
 import { evaluateForm2210SafeHarbor } from "./src/tax/form-2210.ts";
+import { computeScheduleAI } from "./src/tax/form-2210-schedule-ai.ts";
 import { applyForm8801Credit, calculateTentativeForm6251, privateActivityBondInterestCentsFor } from "./src/tax/form-6251.ts";
 import { limitPassiveRentalLoss } from "./src/tax/form-8582.ts";
 import { calculateForm8606, calculateRetirementDistributions } from "./src/tax/form-8606.ts";
@@ -511,7 +512,10 @@ const printedTariffs = input.printedTariffs.map((c) => {
   };
 });
 const { form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall } = runFederalGroup(input.extraForms, taxInput);
+const form2210ScheduleAI = (input.extraForms.form2210ScheduleAI ?? []).map((c) =>
+  computeScheduleAI(c.input, taxParamsFor(c.year, c.status, c.survivingSpouse === true), makeLineMath(c.mode), c.context),
+);
 const formCollectionExpansion = (input.extraForms.formCollectionExpansion ?? []).map(evalFormCollectionExpansionRow); const federalStateAllocations = (input.extraForms.federalStateAllocations ?? []).map(evalFederalStateAllocationsRow);
-return { statutoryParams, qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form6251, form8606, retirement, form2210, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, formCollectionExpansion, federalStateAllocations, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...runLossAmendment(input.extraForms), ...runReconcilers(input.extraForms), ...runCoreFederalSync(input.extraForms), ...runCreditsFormsSync(input.extraForms), ...runCapitalDeferralSync(input.extraForms), ...runForm1116Sync(input.extraForms), ...runCreditCarryoverSync(input.extraForms), ...runBusinessDeductionsSync(input.extraForms), ...runCapitalAssetsSync(input.extraForms), ...runBusinessPropertySync(input.extraForms), ...runIndividualReturnSync(input.extraForms) };
+return { statutoryParams, qdcg, scheduleDWorksheet, qbi, carry, scheduleA, form8582, hsa, dependent, se, form6251, form8606, retirement, form2210, form2210ScheduleAI, form2441, obbb, qbiMulti, form461, schedule8812WorksheetB, formCollectionExpansion, federalStateAllocations, form8582Activities, form8962, socialSecurity, tapers, printedTariffs, form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall, ...runLossAmendment(input.extraForms), ...runReconcilers(input.extraForms), ...runCoreFederalSync(input.extraForms), ...runCreditsFormsSync(input.extraForms), ...runCapitalDeferralSync(input.extraForms), ...runForm1116Sync(input.extraForms), ...runCreditCarryoverSync(input.extraForms), ...runBusinessDeductionsSync(input.extraForms), ...runCapitalAssetsSync(input.extraForms), ...runBusinessPropertySync(input.extraForms), ...runIndividualReturnSync(input.extraForms) };
 }
 if (import.meta.main) console.log(JSON.stringify(runReplayInput(JSON.parse(await Bun.stdin.text()))));

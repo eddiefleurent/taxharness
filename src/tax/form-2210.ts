@@ -1,9 +1,9 @@
-import { computeScheduleBracketTax } from "./brackets.js";
 import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
 import { expectDefined, formatUsd, sumSafeCents } from "./core/money.js";
 import { FORM_2210_QUARTERLY_RATE_BPS, type ReturnTaxParams, taxParamsFor } from "./core/params.js";
 import type { Form2210Input } from "./core/schemas.js";
+import { computeScheduleAI, type Form2210ScheduleAIContext, type Form2210ScheduleAIResult } from "./form-2210-schedule-ai.js";
 
 export const FORM_2210_DE_MINIMIS_CENTS = 100_000;
 
@@ -14,6 +14,7 @@ export interface Form2210Inputs {
   excessSocialSecurityCreditCents: number;
   totalWithheldCents: number;
   estimatedPaymentsCents: number;
+  scheduleAIContext?: Form2210ScheduleAIContext;
 }
 
 export interface Form2210Result {
@@ -36,9 +37,10 @@ export interface Form2210Result {
   installments?: Form2210Installment[];
   estimatedPenaltyCents?: number;
   letIrsCalculatePenalty?: true;
-  scheduleAI?: { annualizedIncomeCents: number[]; annualizedTaxCents: number[] };
+  scheduleAI?: Form2210ScheduleAIResult;
 }
 
+export { type Form2210ScheduleAILines, scheduleAIContextFromResult } from "./form-2210-schedule-ai.js";
 export { FORM_2210_QUARTERLY_RATE_BPS };
 
 function observedEmancipationDay(year: number): string {
@@ -86,31 +88,6 @@ function form2210RatePeriodsForYear(taxYear: number): { startDate: string; annua
     { startDate: `${taxYear}-10-01`, annualRateBasisPoints: rates[3] },
     { startDate: `${taxYear + 1}-01-01`, annualRateBasisPoints: nextRates ? nextRates[0] : rates[3] },
   ];
-}
-
-const SCHEDULE_AI_FACTORS: readonly (readonly [bigint, bigint])[] = [
-  [4n, 1n],
-  [24n, 10n],
-  [3n, 2n],
-  [1n, 1n],
-];
-
-function scheduleAIAnnualizedTax(
-  quarterlyAnnualizedIncomeCents: readonly number[],
-  params: ReturnTaxParams,
-  math: LineMath,
-): { annualizedIncomeCents: number[]; annualizedTaxCents: number[] } {
-  const annualizedIncomeCents = quarterlyAnnualizedIncomeCents.map((cents, i) => {
-    const factor = SCHEDULE_AI_FACTORS[i];
-    if (factor === undefined) throw new Error(`Unexpected Schedule AI quarter: ${i}`);
-    const [num, den] = factor;
-    return math.applyRationalRate(math.line(cents), num, den);
-  });
-  const annualizedTaxCents = annualizedIncomeCents.map((income) => {
-    const taxable = Math.max(0, sumSafeCents([income, -params.federal.standardDeductionCents]));
-    return computeScheduleBracketTax(taxable, params.federal.ordinaryBrackets, math.wholeDollar ? "wholeDollar" : "cents");
-  });
-  return { annualizedIncomeCents, annualizedTaxCents };
 }
 
 interface Form2210Installment {
@@ -286,11 +263,9 @@ export function evaluateForm2210SafeHarbor(
   const totalPaidCents = sumSafeCents([withholdingCents, values.estimatedPaymentsCents]);
   const meetsCurrentYearSafeHarbor = totalPaidCents >= currentYearThresholdCents;
   const meetsPriorYearSafeHarbor = totalPaidCents >= priorYearThresholdCents;
-  const scheduleAI = input.quarterlyAnnualizedIncomeCents
-    ? scheduleAIAnnualizedTax(input.quarterlyAnnualizedIncomeCents, params, math)
-    : undefined;
+  const scheduleAI = computeScheduleAI(input, params, math, values.scheduleAIContext);
   let effectiveInput: Form2210Input = input;
-  if (scheduleAI) {
+  if (scheduleAI && input.annualizedTaxCents === undefined) {
     const [q1 = 0, q2 = 0, q3 = 0, q4 = 0] = scheduleAI.annualizedTaxCents;
     effectiveInput = { ...input, annualizedTaxCents: [q1, q2, q3, q4] };
   }
@@ -353,6 +328,14 @@ export function evaluateForm2210SafeHarbor(
       code: "FORM_2210_PAYMENT_DATES_REQUIRED",
       message:
         "Enter dated payments to estimate the penalty on underpaid installments. IRS quarterly rates and installment due dates are applied automatically when not supplied.",
+      target: form2210Target,
+    });
+  }
+  if (scheduleAI?.componentsIncomplete) {
+    warnings.push({
+      code: "FORM_2210_SCHEDULE_AI_COMPONENTS_REQUIRED",
+      message:
+        "Form 2210 Schedule AI requires per-period breakdowns for itemized deductions, QBI or Schedule 1-A deductions, preferential capital gains or qualified dividends, self-employment earnings, AMT, NIIT, Additional Medicare Tax, other taxes, or credits. Enter form2210.scheduleAI details or pre-computed annualizedTaxCents.",
       target: form2210Target,
     });
   }

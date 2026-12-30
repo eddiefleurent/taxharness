@@ -120,6 +120,7 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/deduction-selection.ts": 0,
   "src/tax/filed-values.ts": 0,
   "src/tax/form-2210.ts": 0,
+  "src/tax/form-2210-schedule-ai.ts": 0,
   "src/tax/form-8606.ts": 0,
   "src/tax/core/individual-breaks-params.ts": 0,
   "src/tax/federal-income-sources.ts": 0,
