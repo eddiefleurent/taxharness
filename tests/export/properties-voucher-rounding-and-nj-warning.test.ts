@@ -1,9 +1,13 @@
 import * as fc from "fast-check";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { computeQuarterlyEstimatedTax, FORM_1040ES_VOUCHER_FIELDS, mapForm1040ESFields } from "../../src/export/federal/f1040es-fields.js";
 import { planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
+import { mulRateHalfUp } from "../../src/tax/core/money.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { VouchersCard } from "../../src/ui/review/VouchersCard.js";
 
 const baseResult = calculateReturn(
   TaxReturnInputSchema.parse({
@@ -76,6 +80,48 @@ describe("Form 1040-ES whole-dollar rounding and NJ credit warning formatting", 
         },
       ),
     );
+  });
+
+  it("suppresses the 1040-ES download when a 40-cent whole-dollar estimate rounds to zero", () => {
+    const input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "wholeDollar",
+      state: "none",
+      w2s: [{ id: "w1", owner: "primary", employer: "Synthetic Employer", box1WagesCents: 50_070_000, box2FedWithheldCents: 12_778_700 }],
+    });
+    const result = calculateReturn(input);
+    const rawTotal = mulRateHalfUp(result.federal.totalTaxCents, 90, 100) - result.federal.totalWithheldCents;
+    expect(rawTotal).toBe(40);
+    const estimate = computeQuarterlyEstimatedTax(result);
+    expect(estimate.totalEstimatedTaxCents).toBe(0);
+    expect(estimate.thresholdMet).toBe(false);
+    expect(mapForm1040ESFields(result)).toBeNull();
+    const markup = renderToStaticMarkup(createElement(VouchersCard, { input, result }));
+    expect(markup).not.toContain("voucher-1040es-download");
+    expect(markup).not.toContain("Download Form 1040-ES");
+  });
+
+  it("shows the rounded whole-dollar 1040-ES total offered by the voucher download", () => {
+    const input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "wholeDollar",
+      state: "none",
+      w2s: [{ id: "w1", owner: "primary", employer: "Synthetic Employer", box1WagesCents: 50_100_000, box2FedWithheldCents: 12_788_400 }],
+    });
+    const result = calculateReturn(input);
+    const rawTotal = mulRateHalfUp(result.federal.totalTaxCents, 90, 100) - result.federal.totalWithheldCents;
+    expect(rawTotal).toBe(60);
+    const estimate = computeQuarterlyEstimatedTax(result);
+    expect(estimate.totalEstimatedTaxCents).toBe(100);
+    expect(estimate.thresholdMet).toBe(true);
+    expect(estimate.quarterlyAmountsCents).toEqual([100, 0, 0, 0]);
+    const fields = mapForm1040ESFields(result);
+    if (!fields) throw new Error("Missing Form 1040-ES fields");
+    expect(printedCents(fields.text[FORM_1040ES_VOUCHER_FIELDS[0].amount])).toBe(100);
+    const markup = renderToStaticMarkup(createElement(VouchersCard, { input, result }));
+    expect(markup).toContain("Download Form 1040-ES — $1.00 for 2026");
   });
 
   it("rounds the reported total to whole dollars when the split would otherwise carry cents", async () => {
