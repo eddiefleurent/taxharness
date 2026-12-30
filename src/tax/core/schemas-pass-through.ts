@@ -87,15 +87,26 @@ export const PartnershipBasisInputSchema = z.strictObject({
 });
 export type PartnershipBasisInput = z.infer<typeof PartnershipBasisInputSchema>;
 
+const AtRiskCarryoverBreakdownSchema = z.strictObject({
+  capitalCents: zeroCents,
+  section1231Cents: zeroCents,
+  ordinaryCents: zeroCents,
+  taxPreferenceCents: zeroCents,
+});
+export type AtRiskTierTotals = z.infer<typeof AtRiskCarryoverBreakdownSchema>;
+
 export const AtRiskActivityInputSchema = z.strictObject({
   id,
   activityName: nonEmpty,
   k1Id: optText,
   ordinaryIncomeCents: signedZeroCents,
   dispositionGainLossCents: signedZeroCents,
+  section1231LossCents: zeroCents,
   otherIncomeCents: zeroCents,
   otherDeductionsCents: zeroCents,
+  taxPreferenceDeductionsCents: zeroCents,
   priorYearNondeductibleCents: zeroCents,
+  priorYearCarryovers: AtRiskCarryoverBreakdownSchema.optional(),
   beginningAtRiskCents: zeroCents,
   increasesCents: zeroCents,
   decreasesCents: zeroCents,

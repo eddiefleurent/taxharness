@@ -1,7 +1,5 @@
 """Ordered source anchors for the six computational reconciler families."""
 
-from __future__ import annotations
-
 
 def _ordered_reconcilers() -> dict[str, list[str]]:
     return {
@@ -86,8 +84,11 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "ordinaryBusiness: loss(k1.ordinaryBusinessCents),",
             "netCapital: sumSafeCents([loss(k1.netShortTermCapitalGainCents), loss(k1.netLongTermCapitalGainCents)]),",
             "allowed: rows.map((r) => sumSafeCents([r.allowedFromStockCents, r.allowedFromDebtCents])),",
-            "const merged = { ...record, ordinaryIncomeCents: sumSafeCents([record.ordinaryIncomeCents, income, -lossTotal]) };",
-            "return { merged, allowed: proRataShares(Math.max(0, sumSafeCents([lossTotal, -ordinaryCarry])), afterBasis), priorUsed };",
+            "const offset = Math.min(basisLoss, gain(activityIncomeLoss));",
+            "const [share] = proRataShares(used, [remaining, loss(activityIncomeLoss), deductions]);",
+            "ordinaryIncomeCents: sumSafeCents([record.ordinaryIncomeCents, -tier3Total]), dispositionGainLossCents: sumSafeCents([record.dispositionGainLossCents, -capLoss]),",
+            "const tier3Allowed = proRataShares(ordinary, tier3Weights);",
+            'if (category === "charitable" || category === "foreignTaxes") return amount;',
         ],
         "src/tax/k1-self-employment.ts": [
             "const scheduleSeCents = gpSplitKnown(k1) ? services : Math.min(Math.max(0, reported), services);",
@@ -101,7 +102,7 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
         ],
         "src/tax/k1-qbi.ts": [
             "const trade = k1.qbiIncomeCents !== 0 || k1.qbiW2WagesCents > 0 || k1.qbiUbiaCents > 0;",
-            "qbiCents: sumSafeCents([k1.qbiIncomeCents, ...deferredCents, -row.priorAtRiskUsedCents]),",
+            "qbiCents: sumSafeCents([k1.qbiIncomeCents, ...deferredCents, -ordinaryCents, -taxPreferenceCents]),",
             "return activity ? sumSafeCents([activity.disallowedCarryforwardOutCents, -activity.priorSuspendedLossCents]) : 0;",
             "k1s.map((k1) => ((k1.owner ?? \"primary\") === owner ? Math.max(0, k1.selfEmploymentEarningsCents ?? 0) : 0)),",
             "qbiCents: sumSafeCents([qbi.qbiCents, passiveAdjustment(index, ctx.activities), -halfSeShare]),",
@@ -152,18 +153,28 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "sumSafeCents([Math.max(0, sumSafeCents([expensesCents, -f.deductionsAllocableCents])), f.housingDeductionCents]),",
         ],
         "src/tax/schedule-k1-routing.ts": [
+            'const preferenceCents = sumSafeCents([priorByTier.taxPreferenceCents, allowedOf(row, "section59e")]);',
             "const tradePassive = !k1.materialParticipation;",
+            "const net1231 = sumSafeCents([gain(k1.netSection1231GainCents), -allowedOf(row, \"netSection1231\"), -priorByTier.section1231Cents]);",
             "const rentalPassive = !(realEstateProfessional && k1.materialParticipation);",
+            "const allowedCapital = sumSafeCents([allowedOf(row, \"netCapital\"), priorByTier.capitalCents]);",
             "passiveNetCents: sumSafeCents([tradePassive ? trade : 0, rentalPassive ? rental : 0, passive1231]),",
             "nonpassiveNetCents: sumSafeCents([tradePassive ? 0 : trade, rentalPassive ? 0 : rental, k1.guaranteedPaymentsCents]),",
+            "foreignTaxCents: basisAllowedOf(row, \"foreignTaxes\"),",
+            "charitableCents: basisAllowedOf(row, \"charitable\"),",
         ],
         "src/tax/form-6198.ts": [
-            '["ordinary", Math.max(0, -input.ordinaryIncomeCents)],',
+            "const legacyRemainder = Math.max(0, sumSafeCents([input.priorYearNondeductibleCents, -breakdownTotal]));",
+            "const tierAllowed = Math.min(remaining, tierTotal);",
             "return Math.min(Math.max(0, -atRisk), Math.max(0, sumSafeCents([priorAllowed, -priorRecapture])));",
-            "const line5 = sumSafeCents([input.ordinaryIncomeCents, input.dispositionGainLossCents, input.otherIncomeCents, line4]);",
+            "const line5 = sumSafeCents([input.ordinaryIncomeCents, line2, input.otherIncomeCents, line4]);",
             "const line10a = sumSafeCents([line8, -input.decreasesCents]);",
             "const line10b = Math.max(0, line10a);",
             "const line21 = Math.min(loss, line10b);",
+            "const t1 = allocateTier(budget0, [capCurrent, prior.capitalCents]);",
+            "const t2 = allocateTier(t1.nextRemaining, [section1231Loss, prior.section1231Cents]);",
+            "const t3 = allocateTier(t2.nextRemaining, [ordCurrent, input.otherDeductionsCents, prior.ordinaryCents]);",
+            "const t4 = allocateTier(t3.nextRemaining, [taxPrefLoss, prior.taxPreferenceCents]);",
             "nextBeginningAtRiskCents: Math.max(0, sumSafeCents([line10a, -line21, recaptureCents])),",
         ],
         "src/tax/form-7203.ts": [

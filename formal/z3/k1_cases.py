@@ -17,6 +17,11 @@ def _c(
 
 def schedule_k1_cases() -> list[dict]:
     return [
+        _c("1120S", {"ordinary": -100_000, "material": True}, basis={"begin": 100_000}, at_risk={"ordinary": 50_000}),
+        _c("1065", {"ordinary": -1000}, basis={"begin": 1000}, at_risk={"ordinary": 500, "deductions": 500, "begin": 500}),
+        _c("1065", {"lt": -1000}, basis={"begin": 1000}, at_risk={"disposition": -3000, "begin": 2000}),
+        _c("1065", {"lt": -1000}, basis={"begin": 1000}, at_risk={"disposition": 500}),
+        _c("1120S", {"material": True}, basis={"begin": 5000, "carryPref": 5000}, at_risk={"begin": 2500}),
         _c("1120S", {"ordinary": -2_500_000, "interest": 50_000, "lt": 300_000, "material": True}, basis={"begin": 1_000_000}, at_risk={"begin": 1_000_000}),
         _c("1120S", {"ordinary": -800_000, "rental": -200_000, "s179": 100_000, "material": True}, basis={"begin": 500_000, "dist": 100_000}),
         _c("1120S", {"ordinary": -800_000, "s179": 100_000}, basis={"begin": 500_000, "carryOrd": 300_000}),
@@ -121,6 +126,26 @@ def schedule_k1_cases() -> list[dict]:
         _c("1065", {"ordinary": -100_000, "rental": -300_000, "material": True}, basis={"begin": 5_000_000}, at_risk={"begin": 5_000_000, "priorNonded": 0}),
         _c("1065", {"other": 200_000, "rental": 200_000, "material": True}, basis={"begin": 0}, at_risk={"begin": 0, "priorNonded": 100_001}),
         _c("1065", {"other": -100_000, "otherRental": -100_000, "material": True}, basis={"begin": 0}, at_risk={"begin": 500_000, "priorNonded": 100_000}),
+        _c("1120S", {"lt": -1_000_000, "s1231": -1_000_000, "ordinary": -2_000_000, "material": True}, basis={"begin": 5_000_000}, at_risk={"begin": 1_000_000}),
+        _c("1120S", {"ordinary": -1_000_000, "char": 980_000, "foreign": 20_000, "material": True}, basis={"begin": 5_000_000}, at_risk={"begin": 1_000_000}),
+        _c(
+            "1120S", {"ordinary": 500_000, "qbi": 500_000, "material": True}, basis={"begin": 5_000_000},
+            at_risk={"begin": 3_000_000, "priorNonded": 3_500_000, "priorCarryovers": {"capital": 500_000, "section1231": 1_000_000, "ordinary": 1_500_000, "taxPreference": 500_000}},
+        ),
+        _c(
+            "1065", {"ordinary": -100_000, "s1231": -200_000, "lt": -300_000, "material": False}, basis={"begin": 5_000_000},
+            at_risk={"begin": 500_000, "priorNonded": 400_000, "priorCarryovers": {"capital": 100_000, "section1231": 200_000, "ordinary": 100_000, "taxPreference": 0}},
+        ),
+        _c("1065", {"rental": 100_000, "qbi": 100_000, "material": True}, basis={"begin": 500_000, "carryPref": 60_000}),
+        _c("1065", {"rental": 100_000, "qbi": 100_000, "material": True}, basis={"begin": 500_000, "carryPref": 60_000}, re_pro=True),
+        _c(
+            "1065", {"otherRental": 100_000, "qbi": 100_000, "material": True}, basis={"begin": 500_000},
+            at_risk={"begin": 500_000, "priorNonded": 40_000, "priorCarryovers": {"taxPreference": 40_000}},
+        ),
+        _c(
+            "1065", {"ordinary": 100_000, "rental": 300_000, "material": True}, basis={"begin": 500_000, "carryPref": 80_000},
+            at_risk={"begin": 500_000},
+        ),
     ]
 
 

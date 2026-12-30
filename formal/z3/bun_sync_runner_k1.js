@@ -33,6 +33,7 @@ function k1Detail(k, form) {
 
 function basisLosses(b) {
   return {
+    ...(b.carryPref && { section59e: { currentCents: 0, carryoverCents: b.carryPref } }),
     ...(b.carryOrd && { ordinaryBusiness: { currentCents: 0, carryoverCents: b.carryOrd } }),
     ...(b.carryCap && { netCapital: { currentCents: 0, carryoverCents: b.carryCap } }),
   };
@@ -54,6 +55,16 @@ function scheduleK1(c) {
     }),
     ...(c.atRisk && {
       atRiskActivities: [{ id: "a", activityName: "E", k1Id: "k", priorYearNondeductibleCents: c.atRisk.priorNonded ?? 0,
+        otherDeductionsCents: c.atRisk.deductions ?? 0,
+        ordinaryIncomeCents: c.atRisk.ordinary ?? 0, dispositionGainLossCents: c.atRisk.disposition ?? 0,
+        ...(c.atRisk.priorCarryovers && {
+          priorYearCarryovers: {
+            capitalCents: c.atRisk.priorCarryovers.capital ?? 0,
+            section1231Cents: c.atRisk.priorCarryovers.section1231 ?? 0,
+            ordinaryCents: c.atRisk.priorCarryovers.ordinary ?? 0,
+            taxPreferenceCents: c.atRisk.priorCarryovers.taxPreference ?? 0,
+          },
+        }),
         beginningAtRiskCents: c.atRisk.begin ?? 0, increasesCents: c.atRisk.inc ?? 0, decreasesCents: c.atRisk.dec ?? 0,
         priorLossesAllowedCents: c.atRisk.priorAllowed ?? 0, priorRecaptureCents: c.atRisk.priorRecapture ?? 0 }],
     }),

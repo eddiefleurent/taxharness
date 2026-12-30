@@ -42,16 +42,34 @@ function form7203(c) {
   };
 }
 
+function tierTuple(t) {
+  return [t.capitalCents, t.section1231Cents, t.ordinaryCents, t.taxPreferenceCents];
+}
+
 function form6198(c) {
+  const pb = c.priorCarryovers;
   const r = calculateForm6198({
-    id: "a", activityName: "A", ordinaryIncomeCents: c.ordinary, dispositionGainLossCents: c.disposition, otherIncomeCents: c.otherIncome,
-    otherDeductionsCents: c.otherDed, priorYearNondeductibleCents: c.priorNonded, beginningAtRiskCents: c.begin, increasesCents: c.inc,
+    id: "a", activityName: "A", ordinaryIncomeCents: c.ordinary, dispositionGainLossCents: c.disposition,
+    section1231LossCents: c.section1231Loss ?? 0,
+    otherIncomeCents: c.otherIncome, otherDeductionsCents: c.otherDed,
+    taxPreferenceDeductionsCents: c.taxPref ?? 0,
+    priorYearNondeductibleCents: c.priorNonded,
+    ...(pb && {
+      priorYearCarryovers: {
+        capitalCents: pb.capital ?? 0, section1231Cents: pb.section1231 ?? 0,
+        ordinaryCents: pb.ordinary ?? 0, taxPreferenceCents: pb.taxPreference ?? 0,
+      },
+    }),
+    beginningAtRiskCents: c.begin, increasesCents: c.inc,
     decreasesCents: c.dec, priorLossesAllowedCents: c.priorAllowed, priorRecaptureCents: c.priorRecapture,
   });
   return {
+    line2: r.line2DispositionCents, line4: r.line4OtherDeductionsCents,
     line5: r.line5ProfitLossCents, line10a: r.line10aAtRiskCents, line21: r.line21DeductibleLossCents, recapture: r.recaptureCents,
     totalCarry: r.carryoverOutCents, next: r.nextBeginningAtRiskCents, allowedToDate: r.lossesAllowedToDateCents,
-    recaptureToDate: r.recaptureToDateCents, carry: r.items.map((row) => row.carryoverOutCents), warnings: r.warnings.length,
+    recaptureToDate: r.recaptureToDateCents, carry: r.items.map((row) => row.carryoverOutCents),
+    currentUsedByTier: tierTuple(r.currentUsedByTier), priorUsedByTier: tierTuple(r.priorUsedByTier),
+    carryByTier: tierTuple(r.carryoverOutByTier), warnings: r.warnings.length,
   };
 }
 
