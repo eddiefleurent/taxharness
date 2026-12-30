@@ -20,6 +20,7 @@ import {
 import { extractPdfPages } from "../../export/pdf/pdf-merge.js";
 import { isRecord } from "../../tax/core/guards.js";
 import { calculateReturn } from "../../tax/engine.js";
+import { SCHEDULE_8812_IDENTITY } from "../../tax/index.js";
 import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { validateOutputDir } from "../../workspace/fs-safe.js";
 import { findLocalFormsDir, loadLocalTemplate } from "../../workspace/local-templates.js";
@@ -142,7 +143,6 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
   if (rawArgs.includeState !== undefined && typeof rawArgs.includeState !== "boolean") {
     return toolResult({ error: "Invalid includeState: must be a boolean." }, true);
   }
-
   const voucherOptions = parseVoucherOptions(rawArgs);
   if (!voucherOptions.ok) return toolResult({ error: voucherOptions.error }, true);
 
@@ -348,7 +348,17 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     writePdfExclusive(coverPath, coverBytes, writtenPaths);
     files.unshift({ kind: "cover_checklist", path: coverPath, bytes: coverBytes.byteLength, isOfficialForm: false });
     const hasWorksheet = stateExports.some((s) => !s.isOfficialForm);
-    const warnings = [...packetWarnings, ...federalPacket.warnings, ...voucherWarnings, ...stateWarnings];
+    const warnings = [
+      ...new Set([
+        ...packetWarnings,
+        ...federalPacket.warnings.filter((warning) => !(identityPrefilled && warning === SCHEDULE_8812_IDENTITY.message)),
+        ...federalPacket.readiness.manualSteps
+          .filter((step) => !(identityPrefilled && step.code === "SCHEDULE_8812_IDENTITY"))
+          .map((step) => step.message),
+        ...voucherWarnings,
+        ...stateWarnings,
+      ]),
+    ];
     const handFillPiiFields = identityPrefilled
       ? [
           ...plan.paperPacket.handFillPiiFields.filter(
