@@ -7,7 +7,7 @@ import {
   createActiveSection,
   inferDefaultSource,
 } from "./broker-csv-checks.js";
-import { createConsolidated1099Detector, createConsolidatedCsvAccumulator } from "./broker-csv-consolidated.js";
+import { type ConsolidatedRetry, createConsolidated1099Detector, createConsolidatedCsvAccumulator } from "./broker-csv-consolidated.js";
 import { createIbkrCsvAccumulator, isIbkrMultiSectionRow } from "./broker-csv-ibkr.js";
 import {
   type BrokerDialect,
@@ -54,7 +54,10 @@ export function parseCapitalCsvStream(
   let digital = false;
   const ibkrOrderAssetCategories = new Set<string>();
   streamCsv(input, csvOptions, (row, index) => {
-    if (format.consolidated) return;
+    if (format.consolidated) {
+      ibkrOrders.onRow(row, index);
+      return;
+    }
     if (consolidatedDetector.onRow(row)) format.consolidated = true;
     else if (format.ibkr || isIbkrMultiSectionRow(row)) {
       format.ibkr = true;
@@ -94,13 +97,11 @@ export function parseCapitalCsvStream(
     return acc.finalize();
   };
 
-  const runConsolidatedPass = (overrideDefaultSource?: CapitalLot["source"]): CapitalCsvResult => {
-    const acc = createConsolidatedCsvAccumulator(broker, filename, options, callbacks.parseRow, overrideDefaultSource);
+  const runConsolidatedPass = (retry?: ConsolidatedRetry): CapitalCsvResult => {
+    const acc = createConsolidatedCsvAccumulator(broker, filename, options, callbacks.parseRow, retry, ibkrOrders.orderCategoriesByHeader);
     streamCsv(input, pass2CsvOptions, (row, rowIndex) => acc.onRow(row, rowIndex));
-    if (!overrideDefaultSource && acc.needsCryptoRetry()) {
-      return runConsolidatedPass("crypto");
-    }
-    return acc.finalize();
+    const next = retry ? undefined : acc.cryptoRetry();
+    return next ? runConsolidatedPass(next) : acc.finalize();
   };
 
   if (format.consolidated) return runConsolidatedPass();

@@ -44,7 +44,9 @@ describe("consolidated CSV 1099 boxes, outflow normalization, and multi-section 
         const streamed = parseCapitalCsv(csv, "Broker", "boxes.csv");
         const materialized = parseCapitalRows(readCsv(csv), "Broker", "boxes.csv");
         expect(streamed).toEqual(materialized);
-        expect(streamed.warnings).toEqual([]);
+        expect(streamed.warnings).toHaveLength(2);
+        expect(streamed.warnings[0]).toMatch(/record 3.*exceed Box 2a/);
+        expect(streamed.warnings[1]).toMatch(/record 4.*exceed Box 2a/);
         expect(streamed.form1099Divs).toHaveLength(4);
         expect(streamed.form1099Divs?.[0]).toMatchObject({
           payer: "Fund A",

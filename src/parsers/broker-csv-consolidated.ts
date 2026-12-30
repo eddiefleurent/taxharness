@@ -1,5 +1,4 @@
 import { type CapitalLot, type Form1099Div, Form1099DivSchema, type Form1099Int, Form1099IntSchema } from "../tax/core/schemas.js";
-import { parseMoneyCents } from "./amount.js";
 import {
   type ActiveSection,
   type CapitalCsvResult,
@@ -10,17 +9,20 @@ import {
   inferDefaultSource,
   parseTrackedCapitalRow,
 } from "./broker-csv-checks.js";
-import { createConsolidatedWarningTracker, truncateColLabel } from "./broker-csv-consolidated-warnings.js";
+import {
+  colIndex,
+  moneyOrZero,
+  normalizeState,
+  outflowOrZero,
+  readMappedCell,
+  resolvePayer,
+  sameNormalizedHeaders,
+} from "./broker-csv-consolidated-cells.js";
+import { cappedGainWarning, createConsolidatedWarningTracker, truncateColLabel } from "./broker-csv-consolidated-warnings.js";
+import { createIbkrCsvAccumulator } from "./broker-csv-ibkr.js";
 import { ACCOUNT_ID_HEADERS } from "./broker-dialect-headers.js";
 import { parseAccountIdCell } from "./broker-dialect-values.js";
-import {
-  type BrokerDialect,
-  columnsFor,
-  detectBrokerDialect,
-  isSplitGainsSummary,
-  normalizeHeader,
-  OPTIONAL_PLACEHOLDER,
-} from "./broker-dialects.js";
+import { type BrokerDialect, columnsFor, detectBrokerDialect, isSplitGainsSummary, normalizeHeader } from "./broker-dialects.js";
 import { incomeIdentity } from "./income-identity.js";
 
 const CONSOLIDATED_DIV_TAG = "1099div";
@@ -42,56 +44,17 @@ const STATE_WH_COLS = "statetaxwh statetaxwithheld stateincometaxwithheld statew
 
 interface ConsolidatedCsvAccumulator {
   onRow: (row: string[], i: number) => void;
-  needsCryptoRetry: () => boolean;
+  cryptoRetry: () => ConsolidatedRetry | undefined;
   finalize: () => CapitalCsvResult;
+}
+
+export interface ConsolidatedRetry {
+  defaultSource?: CapitalLot["source"] | undefined;
+  ibkrCryptoHeaders?: ReadonlySet<number> | undefined;
 }
 
 interface Consolidated1099Detector {
   onRow: (row: string[]) => boolean;
-}
-
-function moneyOrZero(raw: string): number {
-  const trimmed = raw.trim();
-  if (!trimmed || OPTIONAL_PLACEHOLDER.test(trimmed)) return 0;
-  const parsed = parseMoneyCents(trimmed, false);
-  if (parsed === null) throw new Error(`Invalid dollar amount: ${trimmed}`);
-  return parsed;
-}
-
-function outflowOrZero(raw: string): number {
-  return Math.abs(moneyOrZero(raw));
-}
-
-function normalizeState(raw: string): string | undefined {
-  const trimmed = raw.trim();
-  if (!trimmed || OPTIONAL_PLACEHOLDER.test(trimmed)) return undefined;
-  return trimmed.toUpperCase();
-}
-
-function colIndex(headers: readonly string[], ...names: string[]): number {
-  for (const name of names) {
-    const idx = headers.indexOf(name);
-    if (idx >= 0) return idx;
-  }
-  return -1;
-}
-
-function readMappedCell(row: readonly string[], headers: readonly string[], mappedIndices: Set<number>, ...names: string[]): string {
-  const idx = colIndex(headers, ...names);
-  if (idx < 0) return "";
-  mappedIndices.add(idx);
-  return row[idx] ?? "";
-}
-
-function resolvePayer(row: readonly string[], headers: readonly string[], fallback: string): string {
-  const p1 = colIndex(headers, "payername1", "payername", "payer");
-  const p2 = colIndex(headers, "payername2");
-  const parts = [p1 >= 0 ? (row[p1] ?? "").trim() : "", p2 >= 0 ? (row[p2] ?? "").trim() : ""].filter(Boolean);
-  return parts.join(" ") || fallback;
-}
-
-function sameNormalizedHeaders(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((header, index) => header === b[index]);
 }
 
 function isConsolidatedHeader(row: string[], tag: string): boolean {
@@ -158,7 +121,8 @@ export function createConsolidatedCsvAccumulator(
   filename: string,
   options: CapitalRowsOptions,
   parseRow: CapitalLotRowParser,
-  overrideDefaultSource?: CapitalLot["source"],
+  retry: ConsolidatedRetry = {},
+  orderCategoriesByHeader?: ReadonlyMap<number, ReadonlySet<string>>,
 ): ConsolidatedCsvAccumulator {
   const kind = options.kind ?? "CSV";
   const rowLabel = options.rowLabel ?? ((index: number) => `CSV record ${index + 1}`);
@@ -177,7 +141,8 @@ export function createConsolidatedCsvAccumulator(
   const lotWarnings: string[] = [];
   const warnedMissingCoverage = new Set<ActiveSection>();
 
-  let activeKind: "div" | "int" | "b" | "other" | null = null;
+  let activeKind: "div" | "int" | "b" | "ibkr" | "other" | null = null;
+  let ibkr: ReturnType<typeof createIbkrCsvAccumulator> | undefined;
   let activeHeaders: string[] = [];
   let activeRawHeaders: string[] = [];
   let bSection: ActiveSection | undefined;
@@ -204,7 +169,7 @@ export function createConsolidatedCsvAccumulator(
     if (isSplitGainsSummary(bCols)) {
       throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
     }
-    const defaultSource = overrideDefaultSource ?? inferDefaultSource(bCols, row, [], broker, filename, options.source);
+    const defaultSource = retry.defaultSource ?? inferDefaultSource(bCols, row, [], broker, filename, options.source);
     if (defaultSource !== "crypto") sawNonCryptoBSection = true;
     bSection = createActiveSection(row, bCols, broker, defaultSource);
 
@@ -232,6 +197,12 @@ export function createConsolidatedCsvAccumulator(
       return;
     }
     if (tag === CONSOLIDATED_B_TAG) {
+      if (normalizeHeader(row[1] ?? "") === "header") {
+        ibkr ??= createIbkrCsvAccumulator(broker, filename, bOptions, parseRow, retry.ibkrCryptoHeaders, orderCategoriesByHeader);
+        activeKind = "ibkr";
+        ibkr.onRow(row, i);
+        return;
+      }
       if (isConsolidatedHeader(row, CONSOLIDATED_B_TAG)) {
         const normalized = row.map(normalizeHeader);
         if (bSection && sameNormalizedHeaders(normalized, bSection.normalizedHeaders)) {
@@ -241,6 +212,10 @@ export function createConsolidatedCsvAccumulator(
           return;
         }
         activateBSection(row);
+        return;
+      }
+      if (activeKind === "ibkr") {
+        ibkr?.onRow(row, i);
         return;
       }
       if (activeKind !== "b") {
@@ -302,6 +277,8 @@ export function createConsolidatedCsvAccumulator(
           });
           form1099Divs.push(record);
           attachIdentity(record, row);
+          const capped = cappedGainWarning(label, box2a, box2b, box2d);
+          if (capped) warningTracker.push(capped);
         }
         warningTracker.warnUnmappedColumns(row, activeHeaders, activeRawHeaders, mappedIndices, "DIV", label, hasMappedAmount);
       } catch (err) {
@@ -352,7 +329,7 @@ export function createConsolidatedCsvAccumulator(
       return;
     }
 
-    if (activeKind === "b") {
+    if (activeKind === "b" || activeKind === "ibkr") {
       if (tag !== CONSOLIDATED_B_TAG) {
         warningTracker.push(`${label}: skipped unrecognized row in 1099-B section`);
         return;
@@ -374,14 +351,24 @@ export function createConsolidatedCsvAccumulator(
     }
   };
 
-  const needsCryptoRetry = (): boolean => Boolean(sawNonCryptoBSection && boxTracker.sawDaBox);
+  const cryptoRetry = (): ConsolidatedRetry | undefined => {
+    const defaultSource = sawNonCryptoBSection && boxTracker.sawDaBox ? "crypto" : undefined;
+    const ibkrCryptoHeaders = ibkr?.retryCryptoHeaders();
+    return defaultSource || ibkrCryptoHeaders?.size ? { defaultSource, ibkrCryptoHeaders } : undefined;
+  };
 
   const finalize = (): CapitalCsvResult => {
     if (boxTracker.deferredError !== undefined) throw boxTracker.deferredError;
-    const warnings = warningTracker.finalize(bSection ? lotWarnings : undefined);
-    if (!bSection) return { capitalLots: [], form1099Ints, form1099Divs, warnings, dialect: "robinhood" };
-    return { capitalLots, form1099Ints, form1099Divs, warnings, dialect };
+    const ibkrResult = ibkr?.finalize();
+    const warnings = warningTracker.finalize([...(bSection ? lotWarnings : []), ...(ibkrResult?.warnings ?? [])]);
+    return {
+      capitalLots: [...capitalLots, ...(ibkrResult?.capitalLots ?? [])],
+      form1099Ints,
+      form1099Divs,
+      warnings,
+      dialect: bSection ? dialect : (ibkrResult?.dialect ?? "robinhood"),
+    };
   };
 
-  return { onRow, needsCryptoRetry, finalize };
+  return { onRow, cryptoRetry, finalize };
 }
