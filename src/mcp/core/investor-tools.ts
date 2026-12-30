@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { maskAccountId } from "../../redaction/index.js";
+import { printedWashSaleCents } from "../../tax/core/capital-adjustments.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import {
@@ -224,14 +225,14 @@ function buildWashSalesPayload(input: TaxReturnInput, labels: readonly string[])
       }
     : undefined;
   const includedLots = spouseOut ? input.capitalLots.filter((lot) => lot.owner !== "spouse") : input.capitalLots;
-  const brokerWashLots = includedLots.filter((lot) => lot.washSaleDisallowedCents > 0);
-  const brokerReportedDisallowedCents = sumSafeCents(brokerWashLots.map((lot) => lot.washSaleDisallowedCents));
+  const brokerWashAmounts = includedLots.map(printedWashSaleCents).filter((cents) => cents > 0);
+  const brokerReportedDisallowedCents = sumSafeCents(brokerWashAmounts);
   const brokerReportedWashSales =
-    brokerWashLots.length > 0
+    brokerWashAmounts.length > 0
       ? {
-          lotCount: brokerWashLots.length,
+          lotCount: brokerWashAmounts.length,
           totalDisallowedCents: brokerReportedDisallowedCents,
-          note: "Broker-reported wash-sale disallowances (washSaleDisallowedCents) are already reflected in Schedule D / Form 8949, even when cross-lot replacement chains is empty.",
+          note: "Broker-reported wash-sale disallowances (washSaleDisallowedCents or Form 8949 code W adjustmentCents) are already reflected in Schedule D / Form 8949, even when cross-lot replacement chains is empty.",
         }
       : undefined;
   return {

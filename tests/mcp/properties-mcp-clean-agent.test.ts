@@ -58,3 +58,31 @@ it("counts a broker loss once alongside any additional replacement loss", () => 
     });
   }
 });
+
+it("counts a code W adjustment as a broker disallowance exactly once", () => {
+  fc.assert(
+    fc.property(fc.constantFrom(undefined, 0, 127_000), (washSaleDisallowedCents) => {
+      const lot = {
+        id: "coded",
+        owner: "primary",
+        source: "1099-b",
+        broker: "Broker",
+        description: "ACME",
+        term: "long",
+        dateAcquired: "2024-01-10",
+        dateSold: "2025-03-10",
+        proceedsCents: 100_000,
+        costBasisCents: 227_000,
+        adjustmentCode: "W",
+        adjustmentCents: 127_000,
+        ...(washSaleDisallowedCents === undefined ? {} : { washSaleDisallowedCents }),
+      };
+      const result = dispatchInvestorTool("taxharness_inspect_wash_sales", { input: { ...base, capitalLots: [lot] } });
+      expect(result.structuredContent).toMatchObject({
+        brokerReportedDisallowedCents: 127_000,
+        totalDisallowedCents: 127_000,
+        brokerReportedWashSales: { lotCount: 1, totalDisallowedCents: 127_000 },
+      });
+    }),
+  );
+});

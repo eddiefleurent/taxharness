@@ -41,6 +41,10 @@ export const uncodedAdjustmentIsWash = (lot: CapitalLot): boolean =>
   lot.washSaleDisallowedCents > 0 &&
   lot.adjustmentCents === lot.washSaleDisallowedCents;
 
+export function printedWashSaleCents(lot: CapitalLot): number {
+  return lot.adjustmentCode === "W" && lot.adjustmentCents !== undefined ? Math.max(0, lot.adjustmentCents) : lot.washSaleDisallowedCents;
+}
+
 export function effectiveWashSaleCents(lot: CapitalLot): number {
   if (uncodedAdjustmentIsWash(lot)) return 0;
   if (lot.adjustmentCents !== undefined && lot.adjustmentCode !== "W" && hasWashCode(lot.adjustmentCode)) {
