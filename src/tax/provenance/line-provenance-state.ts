@@ -118,7 +118,8 @@ function stateLines(
     out.push(b);
   };
 
-  const maCharityLine = code === "MA" && !isApportioned(s) ? buildMaCharitableDeductionLine(input, federal, form) : undefined;
+  const isMaFullYearForm1 = code === "MA" && (!isApportioned(s) || (s.residency === "full_year" && s.formName === "Form 1"));
+  const maCharityLine = isMaFullYearForm1 ? buildMaCharitableDeductionLine(input, federal, form, s) : undefined;
   if (maCharityLine) {
     const last = maCharityLine.steps.at(-1);
     if (last) finals.set(maCharityLine.line, last.id);

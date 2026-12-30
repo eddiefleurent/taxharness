@@ -29,7 +29,9 @@ function hasSeRetirementContribution(input: TaxReturnInputDraft): boolean {
 
 function hasHsaContribution(input: TaxReturnInputDraft): boolean {
   const hsa = input.hsa;
-  return Boolean(hsa && ((hsa.directContributionsCents ?? 0) > 0 || (hsa.spouseDirectContributionsCents ?? 0) > 0));
+  return Boolean(
+    (hsa && ((hsa.directContributionsCents ?? 0) > 0 || (hsa.spouseDirectContributionsCents ?? 0) > 0)) || hasW2Box12Code(input, "W"),
+  );
 }
 
 function hasSaversContribution(input: TaxReturnInputDraft): boolean {

@@ -1,5 +1,6 @@
 import { formatUsd, sumSafeCents } from "../core/index.js";
 import type { TaxReturnInput } from "../core/schemas.js";
+import type { StateReturnResult } from "../core/state-types.js";
 import type { TaxCalculationResult } from "../results.js";
 import { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
@@ -21,13 +22,25 @@ export function maCharitableDeductionCents(input: TaxReturnInput, federal?: TaxC
   return Math.max(0, sumSafeCents([input.scheduleA.charitableCashCents, input.scheduleA.charitableNonCashCents]));
 }
 
+export function maAllowedCharitableDeductionCents(
+  input: TaxReturnInput,
+  federal: TaxCalculationResult["federal"] | undefined,
+  stateResult?: StateReturnResult,
+): number {
+  const requested = maCharitableDeductionCents(input, federal);
+  if (requested <= 0) return 0;
+  return Math.max(0, stateResult?.maCharitableDeductionAllowedCents ?? requested);
+}
+
 export function buildMaCharitableDeductionLine(
   input: TaxReturnInput,
   federal: TaxCalculationResult["federal"] | undefined,
   form: string,
+  stateResult?: StateReturnResult,
 ): LineProvenance | undefined {
-  const cents = maCharitableDeductionCents(input, federal);
-  if (cents <= 0) return undefined;
+  const requested = maCharitableDeductionCents(input, federal);
+  if (requested <= 0) return undefined;
+  const cents = maAllowedCharitableDeductionCents(input, federal, stateResult);
   const itemized = Boolean(input.scheduleA);
   const t = new LineTrace("state.MA", form, "charitable-deduction", "Massachusetts charitable deduction");
   const fact = t.fact(
@@ -43,7 +56,9 @@ export function buildMaCharitableDeductionLine(
     "charitable-deduction",
     "MA.charitable-deduction",
     `${form} charitable deduction`,
-    `Massachusetts charitable deduction of ${formatUsd(cents)}`,
+    cents < requested
+      ? `Massachusetts charitable deduction of ${formatUsd(cents)} (limited to Part B taxable income after investment income)`
+      : `Massachusetts charitable deduction of ${formatUsd(cents)}`,
     [fact],
     cents,
   );

@@ -214,6 +214,7 @@ export interface StateReturnResult {
   formName: string | null;
   taxableIncomeCents: number;
   totalTaxCents: number;
+  maCharitableDeductionAllowedCents?: number;
   localTaxCents?: number;
   withholdingCents: number;
   estimatedPaymentsCents: number;

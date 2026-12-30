@@ -106,6 +106,107 @@ describe("check_gaps hsa_ira and MA Form 1 charitable deduction explanation", ()
     );
   });
 
+  it("marks hsa_ira entered for positive W-2 Box 12 code W payroll HSA contributions", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 900_000 }), (amountCents) => {
+        const draft = selfEmployedDraft({
+          w2s: [
+            {
+              id: "w2",
+              owner: "primary",
+              employer: "Employer",
+              box1WagesCents: d(90_000),
+              box2FedWithheldCents: d(12_000),
+              box12: [{ code: "W", amountCents }],
+            },
+          ],
+        });
+        const payload = gapPayload(draft);
+        expect(payload.opportunities.find((entry) => entry.id === "hsa_ira")?.status).toBe("entered");
+        const radar = payload.missingDocRadar.find((entry) => entry.id === "retirement_hsa");
+        expect(radar?.status).toBe("present");
+        expect(radar?.matchedCount).toBeGreaterThanOrEqual(1);
+      }),
+      { numRuns: 24 },
+    );
+  });
+
+  it("caps the explained MA Part B charitable deduction at Part B taxable income after investment income", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "MA",
+      roundingMode: "cents",
+      form1099Ints: [{ id: "i1", owner: "primary", payer: "Bank", box1InterestCents: d(60_000) }],
+      scheduleA: {
+        stateAndLocalTaxesCents: 0,
+        mortgageInterestCents: 0,
+        charitableCashCents: d(5_000),
+        charitableNonCashCents: 0,
+        medicalExpensesCents: 0,
+        otherItemizedCents: 0,
+      },
+    };
+    const listing = explainPayload(draft);
+    expect(listing.lines?.find((entry) => entry.line === "charitable-deduction")?.amountCents).toBe(0);
+
+    const line1 = explainPayload(draft, "1").line;
+    const line2 = explainPayload(draft, "2").line;
+    const expectedTaxCents = (line1.amountCents * 5) / 100;
+    expect(Number.isInteger(expectedTaxCents)).toBe(true);
+    expect(line2.amountCents).toBe(expectedTaxCents);
+
+    const statement = line2.steps[0]?.statement ?? "";
+    expect(statement).toContain(`− ${formatUsd(0)} Massachusetts charitable deduction`);
+    expect(statement).toContain(formatUsd(line1.amountCents));
+    expect(statement).toContain(formatUsd(line2.amountCents));
+    expect(statement).not.toContain(formatUsd(d(50_600)));
+    expect(line2.steps[0]?.from.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("links the MA charitable deduction for a full-year MA resident who also files a nonresident NY return", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "MA",
+      roundingMode: "cents",
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Bay Corp",
+          box1WagesCents: d(80_000),
+          box2FedWithheldCents: d(12_000),
+          state: "MA",
+          box16StateWagesCents: d(80_000),
+          box17StateWithheldCents: d(4_000),
+        },
+      ],
+      partYearStates: [
+        { state: "MA", residency: "full_year" },
+        { state: "NY", residency: "nonresident", stateSourceIncomeCents: d(80_000) },
+      ],
+      scheduleA: {
+        stateAndLocalTaxesCents: 0,
+        mortgageInterestCents: 0,
+        charitableCashCents: d(5_000),
+        charitableNonCashCents: 0,
+        medicalExpensesCents: 0,
+        otherItemizedCents: 0,
+      },
+    };
+    const listing = explainPayload(draft);
+    const charityLine = listing.lines?.find((entry) => entry.line === "charitable-deduction");
+    expect(charityLine?.amountCents).toBe(d(5_000));
+
+    const line1 = explainPayload(draft, "1").line;
+    const line2 = explainPayload(draft, "2").line;
+    expect(line1.steps[0]?.statement).toContain(formatUsd(d(5_000)));
+    expect(line2.steps[0]?.statement).toContain(formatUsd(d(5_000)));
+    expect(line1.steps[0]?.from.length).toBeGreaterThanOrEqual(2);
+    expect(line2.steps[0]?.from.length).toBeGreaterThanOrEqual(2);
+  });
+
   it("surfaces the MA charitable deduction and reconciles the 5% Part B tax calculation", () => {
     fc.assert(
       fc.property(

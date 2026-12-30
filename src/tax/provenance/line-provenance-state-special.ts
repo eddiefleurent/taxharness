@@ -10,7 +10,7 @@ import {
 import type { TaxReturnInput } from "../core/schemas.js";
 import type { StateReturnLine, StateReturnResult } from "../core/state-types.js";
 import type { TaxCalculationResult } from "../results.js";
-import { maCharitableDeductionCents, maPartBTaxStatement } from "./line-provenance-state-ma.js";
+import { maAllowedCharitableDeductionCents, maCharitableDeductionCents, maPartBTaxStatement } from "./line-provenance-state-ma.js";
 import { includedDivEntries, includedIntEntries } from "./line-provenance-support.js";
 import type { LineTrace } from "./line-provenance-trace.js";
 
@@ -303,8 +303,9 @@ export function resolveSpecialStateLine(
   stateResult?: StateReturnResult,
 ): SpecialStateLine | undefined {
   if (code === "MA" && (lineKey === "1" || lineKey === "2")) {
-    const charityCents = maCharitableDeductionCents(input, federal);
-    if (charityCents > 0) {
+    const requestedCharityCents = maCharitableDeductionCents(input, federal);
+    if (requestedCharityCents > 0) {
+      const charityCents = maAllowedCharitableDeductionCents(input, federal, stateResult);
       const refs = [summaryFinals.get("taxable-income"), summaryFinals.get("charitable-deduction")].filter(
         (id): id is string => id !== undefined,
       );

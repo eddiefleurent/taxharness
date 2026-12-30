@@ -36,9 +36,7 @@ const MA_BLIND_EXEMPTION_CENTS = d(2_200);
 
 const MA_CFTC_PER_QUALIFYING_PERSON_CENTS: Record<TaxYear, number> = { 2022: 0, 2023: d(310), 2024: d(440), 2025: d(440), 2026: d(440) };
 const MA_CFTC_ELIGIBLE: Partial<Record<FilingStatus, boolean>> = { single: true, mfj: true, hoh: true };
-
 const MA_EITC_RATE_MILLIONTHS: Record<TaxYear, number> = { 2022: 300_000, 2023: 400_000, 2024: 400_000, 2025: 400_000, 2026: 400_000 };
-
 const MA_EITC_ELIGIBLE: Partial<Record<FilingStatus, boolean>> = { single: true, mfj: true, hoh: true };
 
 const SHORT_TERM_RATE: Record<TaxYear, number> = { 2022: 120_000, 2023: 85_000, 2024: 85_000, 2025: 85_000, 2026: 85_000 };
@@ -244,6 +242,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
         refundableCreditsCents,
         scaledCftcCents,
         scaledEitcCents,
+        charityCents,
       };
     };
     const investmentCents = sumSafeCents([
@@ -287,6 +286,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
         ["46", "Child and family tax credit", full.scaledCftcCents],
       ]),
     });
+    if (charitableDeductionCents > 0) residentBase.state.maCharitableDeductionAllowedCents = full.charityCents;
     const { absorbedRefundableCreditsCents: _maAbsorbed, ...maBaseState } = residentBase.state;
     const { absorbedRefundableCreditsCents: _maOutAbsorbed, ...maBaseOut } = residentBase;
     const resident = {
