@@ -248,7 +248,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
     let matchedUnitsTotal = 0;
     let allocatedCentsTotal = 0;
     for (let i = findLive(windowStart); i < replacements.length; ) {
-      if (work) work.candidateSteps += 1;
+      if (work) work.candidateSteps++;
       const rep = replacements[i];
       if (rep === undefined) break;
       if (rep.acquiredDay > maxDay) break;
