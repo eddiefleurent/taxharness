@@ -33,8 +33,8 @@ describe("Oracle 408-vector triangulation statutory state tax fixes", () => {
       { year: 2023, status: "single", wagesCents: d(102_340), expectedTaxCents: 451_730 },
       { year: 2024, status: "single", wagesCents: d(102_410), expectedTaxCents: 378_360 },
       { year: 2025, status: "single", wagesCents: d(102_470), expectedTaxCents: 378_000 },
-      { year: 2026, status: "single", wagesCents: d(102_470), expectedTaxCents: 359_110 },
-      { year: 2026, status: "single", wagesCents: d(202_470), expectedTaxCents: 729_110 },
+      { year: 2026, status: "single", wagesCents: d(103_040), expectedTaxCents: 360_600 },
+      { year: 2026, status: "single", wagesCents: d(203_040), expectedTaxCents: 730_600 },
     ];
     for (const h of arHoldouts) {
       expect(calculateReturn(wageReturn("AR", h.year, h.status, h.wagesCents)).state.totalTaxCents).toBe(h.expectedTaxCents);
@@ -45,7 +45,7 @@ describe("Oracle 408-vector triangulation statutory state tax fixes", () => {
       2023: { threshold: 100_000, topRate: 0.047, stdDed: 2_340 },
       2024: { threshold: 100_000, topRate: 0.039, stdDed: 2_410 },
       2025: { threshold: 100_000, topRate: 0.039, stdDed: 2_470 },
-      2026: { threshold: 100_000, topRate: 0.037, stdDed: 2_470 },
+      2026: { threshold: 100_500, topRate: 0.037, stdDed: 2_540 },
     };
 
     runProperty({

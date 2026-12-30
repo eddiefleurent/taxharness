@@ -262,6 +262,7 @@ describe("Federal & State Parameter Indexing vs Statutory-Frozen Drift Audit", (
     };
 
     const strictlyIndexedStates: readonly FilingStateCode[] = [
+      "AR",
       "AZ",
       "CA",
       "CO",
@@ -298,7 +299,6 @@ describe("Federal & State Parameter Indexing vs Statutory-Frozen Drift Audit", (
     ];
     const amendedStatePolicies: ReadonlyArray<[FilingStateCode, Omit<ParamIndexingPolicy, "statute">]> = [
       ["AL", { kind: "indexed" }],
-      ["AR", { kind: "indexed", amendedYears: { 2026: { citation: "Ark. statutory standard deduction pause", expect: "unchanged" } } }],
       ["DC", { kind: "indexed", amendedYears: { 2026: { citation: "D.C. decoupled standard deduction cap", expect: "unchanged" } } }],
       [
         "GA",

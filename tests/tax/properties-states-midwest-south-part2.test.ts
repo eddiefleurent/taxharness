@@ -137,8 +137,8 @@ describe("State deductions, exemptions, and indexed limits", () => {
   it("MS-17: Arkansas has one indexed regular schedule and the published high-income tax formulas", () => {
     expect(stateLine(calculateReturn(wageReturn("AR", 2024, "single", d(102_410))), "6")).toBe(381_260);
     expect(stateLine(calculateReturn(wageReturn("AR", 2025, "single", d(102_470))), "6")).toBe(380_900);
-    expect(stateLine(calculateReturn(wageReturn("AR", 2026, "single", d(102_470))), "6")).toBe(362_010);
-    const deductions = { 2022: 2_270, 2023: 2_340, 2024: 2_410, 2025: 2_470, 2026: 2_470 };
+    expect(stateLine(calculateReturn(wageReturn("AR", 2026, "single", d(103_040))), "6")).toBe(363_500);
+    const deductions = { 2022: 2_270, 2023: 2_340, 2024: 2_410, 2025: 2_470, 2026: 2_540 };
     const topRates = { 2022: 0.049, 2023: 0.047, 2024: 0.039, 2025: 0.039, 2026: 0.037 };
     for (const year of TAX_YEARS) {
       runProperty({
@@ -158,7 +158,7 @@ describe("State deductions, exemptions, and indexed limits", () => {
           expect(stateLine(base, "6")).toBeGreaterThanOrEqual(0);
           expect(stateLine(base, "6")).toBeLessThanOrEqual(Math.ceil(taxable * topRates[year]));
           expect(stateLine(higher, "6")).toBeGreaterThanOrEqual(stateLine(base, "6"));
-          if (taxable >= d(100_001)) {
+          if (taxable >= d(year === 2026 ? 100_501 : 100_001)) {
             const marginal = stateLine(higher, "6") - stateLine(base, "6");
             expect(marginal).toBeGreaterThanOrEqual(Math.floor(delta * topRates[year]) - 1);
             expect(marginal).toBeLessThanOrEqual(Math.ceil(delta * topRates[year]) + 1);

@@ -17,13 +17,16 @@ function lineCents(result: ReturnType<typeof calculateReturn>, line: string): nu
   return result.state.lines.find((row) => row.line === line)?.amountCents ?? 0;
 }
 
-const AR_EDGES = [d(5_599), d(11_199), d(15_999), d(26_399)];
+const AR_EDGES_BY_YEAR: Record<2025 | 2026, readonly number[]> = {
+  2025: [d(5_599), d(11_199), d(15_999), d(26_399)],
+  2026: [d(5_799), d(11_499), d(16_499), d(27_199)],
+};
 const AR_RATES = [0, 20_000, 30_000, 34_000];
-function arBracketTaxCents(taxableCents: number, topRateMillionths: number): number {
-  const rates = [...AR_RATES, topRateMillionths];
+function arBracketTaxCents(taxableCents: number, year: 2025 | 2026): number {
+  const rates = [...AR_RATES, year === 2025 ? 39_000 : 37_000];
   let lower = 0;
   let total = 0;
-  for (const [index, edge] of [...AR_EDGES, Number.MAX_SAFE_INTEGER].entries()) {
+  for (const [index, edge] of [...AR_EDGES_BY_YEAR[year], Number.MAX_SAFE_INTEGER].entries()) {
     total += halfUp(Math.max(0, Math.min(taxableCents, edge) - lower) * rates[index]!, 1_000_000);
     lower = edge;
   }
@@ -31,29 +34,33 @@ function arBracketTaxCents(taxableCents: number, topRateMillionths: number): num
 }
 function arUpperTaxCents(taxableCents: number, year: 2025 | 2026): number {
   const top = year === 2025 ? 39_000 : 37_000;
-  const base = year === 2025 ? d(3_809) : d(3_620) + 10;
-  if (taxableCents >= d(100_000)) return base + halfUp((taxableCents - d(100_000)) * top, 1_000_000);
-  const bands = Math.ceil((taxableCents - d(94_700)) / d(100));
+  const highThreshold = year === 2025 ? d(100_000) : d(100_500);
+  const base = year === 2025 ? d(3_809) : d(3_635);
+  if (taxableCents >= highThreshold) return base + halfUp((taxableCents - highThreshold) * top, 1_000_000);
+  const lowerLimit = year === 2025 ? d(94_700) : d(97_500);
+  const bands = Math.ceil((taxableCents - lowerLimit) / d(100));
   const firstAdjustment = year === 2025 ? d(310) : d(290);
-  const lastSubtraction = year === 2025 ? d(89) + 30 : d(79) + 90;
+  const lastSubtraction = year === 2025 ? d(89) + 30 : d(81) + 60;
   const adjustment = Math.max(0, firstAdjustment - (bands - 1) * d(10));
-  return halfUp(taxableCents * top, 1_000_000) - lastSubtraction - adjustment;
+  return Math.min(base, halfUp(taxableCents * top, 1_000_000) - lastSubtraction - adjustment);
 }
 function arTaxBeforeCreditCents(taxableCents: number, year: 2025 | 2026): number {
   const dollars = Math.floor(taxableCents / 100);
-  if (year !== 2025 || taxableCents <= 0 || dollars > 100_000) return arExactTaxCents(taxableCents, year);
+  const maxTableDollars = year === 2025 ? 100_000 : 100_500;
+  if (taxableCents <= 0 || dollars > maxTableDollars) return arExactTaxCents(taxableCents, year);
   const rowStart = dollars <= 75_000 ? dollars - (dollars % 100) : dollars - ((dollars - 1) % 100);
   const midpointTax = arExactTaxCents(d(rowStart + 50), year);
   return Math.floor((midpointTax + 50) / 100) * 100;
 }
 function arExactTaxCents(taxableCents: number, year: 2025 | 2026): number {
-  const top = year === 2025 ? 39_000 : 37_000;
-  if (taxableCents > d(94_700)) return arUpperTaxCents(taxableCents, year);
-  return Math.min(arBracketTaxCents(taxableCents, top), arUpperTaxCents(d(94_700) + 1, year));
+  const lowerLimit = year === 2025 ? d(94_700) : d(97_500);
+  if (taxableCents > lowerLimit) return arUpperTaxCents(taxableCents, year);
+  return Math.min(arBracketTaxCents(taxableCents, year), arUpperTaxCents(lowerLimit + 1, year));
 }
-function arAdditionalQualifiedCreditCents(taxableCents: number, filers: number): number {
-  if (taxableCents > d(27_600)) return 0;
-  const perFiler = taxableCents <= d(26_500) ? 60 : Math.max(0, 60 - Math.ceil((taxableCents - d(26_500)) / d(100)) * 5);
+function arAdditionalQualifiedCreditCents(taxableCents: number, filers: number, year: 2025 | 2026): number {
+  const fullDollars = year === 2025 ? 26_500 : 27_300;
+  if (taxableCents > d(fullDollars + 1_100)) return 0;
+  const perFiler = taxableCents <= d(fullDollars) ? 60 : Math.max(0, 60 - Math.ceil((taxableCents - d(fullDollars)) / d(100)) * 5);
   return d(perFiler) * filers;
 }
 interface ArCase {
@@ -67,13 +74,14 @@ interface ArCase {
 }
 function arWagesOracle(input: ArCase): { taxableCents: number; totalCents: number; bracketCents: number; creditsCents: number } {
   const filers = input.status === "mfj" ? 2 : 1;
+  const stdDed = input.year === 2025 ? d(2_470) : d(2_540);
   const netAgi = Math.max(0, d(input.wages) - (input.retirementExemptionCents ?? 0));
-  const taxableCents = Math.max(0, netAgi - d(2_470) * filers);
+  const taxableCents = Math.max(0, netAgi - stdDed * filers);
   const bracketCents = arTaxBeforeCreditCents(taxableCents, input.year);
   const baseCount = input.status === "mfj" || input.status === "hoh" ? 2 : 1;
   const agedSpecial = (input.retirementExemptionCents ?? 0) === 0 ? (input.seniorFilarCount ?? 0) : 0;
   const personal = d(29) * (baseCount + (input.deps ?? 0) + (input.seniorFilarCount ?? 0) + (input.blindFilarCount ?? 0) + agedSpecial);
-  const creditsCents = Math.min(bracketCents, personal + arAdditionalQualifiedCreditCents(taxableCents, filers));
+  const creditsCents = Math.min(bracketCents, personal + arAdditionalQualifiedCreditCents(taxableCents, filers, input.year));
   return { taxableCents, totalCents: bracketCents - creditsCents, bracketCents, creditsCents };
 }
 

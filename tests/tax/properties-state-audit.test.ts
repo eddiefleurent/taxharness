@@ -10,7 +10,7 @@ const arkansasFormula = [
   [2023, 100_000, 454_630, 47_000, 2_340],
   [2024, 100_000, 381_260, 39_000, 2_410],
   [2025, 100_000, 380_900, 39_000, 2_470],
-  [2026, 100_000, 362_010, 37_000, 2_470],
+  [2026, 100_500, 363_500, 37_000, 2_540],
 ] as const;
 
 function wages(state: StateCode, taxYear: TaxYear, filingStatus: FilingStatus, amount: number) {
@@ -214,7 +214,7 @@ describe("state audit regressions", () => {
 
   it.each([
     ...arkansasFormula.slice(0, -1).map(([taxYear, threshold]) => ({ state: "AR" as const, taxYear, thresholds: [threshold] })),
-    { state: "AR" as const, taxYear: 2026 as const, thresholds: [100_000, 94_700] },
+    { state: "AR" as const, taxYear: 2026 as const, thresholds: [100_500, 97_500] },
     ...([2022, 2023, 2024, 2025] as const).map((taxYear) => ({ state: "SC" as const, taxYear, thresholds: [100_000] })),
     { state: "MO" as const, taxYear: 2022 as const, thresholds: [1_121, 2_242, 3_363, 4_484, 5_605, 6_726, 7_847, 8_968] },
     ...[1_207, 1_273, 1_313, 1_348].map((step, index) => ({

@@ -1140,6 +1140,7 @@ const CA_EITC_TABLE_EDGES = {
   2023: { firstEdge: 4_400, lastEdge: 5_150, maxIncome: 30_950, booklet: "booklet.html" },
   2024: { firstEdge: 4_550, lastEdge: 5_300, maxIncome: 31_950, booklet: "booklet.html" },
   2025: { firstEdge: 4_700, lastEdge: 5_450, maxIncome: 32_900, booklet: "booklet.pdf" },
+  2026: { firstEdge: 4_850, lastEdge: 5_600, maxIncome: 34_050, booklet: "booklet.html" },
 } as const;
 
 function configureCaTaxTable(scenario: Scenario): void {
@@ -1159,7 +1160,7 @@ function configureCaTaxTable(scenario: Scenario): void {
     explicitTargetCents,
     tax: (taxableCents) => caPublishedTaxCents(taxYear, filingStatus, taxableCents),
   });
-  if (taxYear !== 2026 && filingStatus !== "mfs") {
+  if (filingStatus !== "mfs") {
     const { firstEdge, lastEdge, maxIncome, booklet } = CA_EITC_TABLE_EDGES[taxYear];
     const statute = `California Form FTB 3514 ${taxYear} Instructions (https://www.ftb.ca.gov/forms/${taxYear}/${taxYear}-3514-${booklet})`;
     const at = cachedCalculator(scenario);
