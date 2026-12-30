@@ -156,25 +156,26 @@ export function calculateSeRetirementDeduction(
     return calculatePlan(input, params, se, math, plan, owner, matched);
   }
   if (results.length === 1) return first;
-  const total = (
-    key: keyof Pick<
-      SeRetirementResult,
-      "netAdjustedSeEarningsCents" | "employerContributionCapCents" | "deductionCents" | "excessContributionCents"
-    >,
-  ) => sumSafeCents(results.map((r) => r[key]));
+  const limit = first.section415cLimitCents;
+  const remaining = { primary: limit, spouse: limit };
+  const capacity = { primary: 0, spouse: 0 };
+  const businessDeductions = results.map(({ owner, sponsoringBusinessId: id, deductionCents: requested, employerContributionCapCents }) => {
+    capacity[owner] = Math.min(limit, sumSafeCents([capacity[owner], employerContributionCapCents]));
+    const deductionCents = Math.min(requested, remaining[owner]);
+    remaining[owner] = sumSafeCents([remaining[owner], -deductionCents]);
+    return { owner, ...(id ? { id } : {}), deductionCents };
+  });
+  const deductionCents = sumSafeCents(businessDeductions.map((r) => r.deductionCents));
+  const contributedCents = sumSafeCents(results.flatMap((r) => [r.deductionCents, r.excessContributionCents]));
   const { sponsoringBusinessId, sponsoringBusinessName, businessHalfSeTaxShareCents, ...summary } = first;
   return {
     ...summary,
-    businessDeductions: results.map(({ owner, sponsoringBusinessId: id, deductionCents }) => ({
-      owner,
-      ...(id ? { id } : {}),
-      deductionCents,
-    })),
-    netAdjustedSeEarningsCents: total("netAdjustedSeEarningsCents"),
-    employerContributionCapCents: total("employerContributionCapCents"),
-    allowedEmployerContributionCents: total("deductionCents"),
-    deductionCents: total("deductionCents"),
-    excessContributionCents: total("excessContributionCents"),
+    businessDeductions,
+    netAdjustedSeEarningsCents: sumSafeCents(results.map((r) => r.netAdjustedSeEarningsCents)),
+    employerContributionCapCents: sumSafeCents([capacity.primary, capacity.spouse]),
+    allowedEmployerContributionCents: deductionCents,
+    deductionCents,
+    excessContributionCents: sumSafeCents([contributedCents, -deductionCents]),
   };
 }
 
