@@ -93,11 +93,9 @@ export const MD_502_2026_FIELD_OVERRIDES = {
 
 export const MD_502_2026_TOTAL_TAX_FIELD = "Text Box 95";
 
-export const MD_502_2026_FIELDS = {
-  ...MD_502_FIELDS,
-  ...MD_502_2026_FIELD_OVERRIDES,
-  totalMarylandTax: MD_502_2026_TOTAL_TAX_FIELD,
-} as const;
+export function md502FieldsForYear(taxYear: number): Record<keyof typeof MD_502_FIELDS, string> {
+  return taxYear >= 2026 ? { ...MD_502_FIELDS, ...MD_502_2026_FIELD_OVERRIDES } : MD_502_FIELDS;
+}
 
 export function md502SubtractionLines(s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency) {
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
@@ -153,9 +151,7 @@ function md502ItemizedLines(s: StateReturnResult, r: TaxCalculationResult) {
 
 export function mapMd502Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency) {
   const is2026OrLater = input.taxYear >= 2026;
-  const F: Record<keyof typeof MD_502_FIELDS, string> = is2026OrLater
-    ? { ...MD_502_FIELDS, ...MD_502_2026_FIELD_OVERRIDES }
-    : MD_502_FIELDS;
+  const F = md502FieldsForYear(input.taxYear);
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
   const m = md502SubtractionLines(s, r, residency);
   const t = md502TaxSummary(s);

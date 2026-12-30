@@ -6,16 +6,16 @@ import { describe, expect, it } from "vitest";
 import { applyFieldValuesToDocument } from "../../src/export/acroform-filler.js";
 import {
   MD_505_2026_FIELD_OVERRIDES,
-  MD_505_2026_FIELDS,
   MD_505_FIELDS,
   mapMd505Fields,
+  md505FieldsForYear,
 } from "../../src/export/states/az-md-pynr-field-maps.js";
 import {
   MD_502_2026_FIELD_OVERRIDES,
-  MD_502_2026_FIELDS,
   MD_502_2026_TOTAL_TAX_FIELD,
   MD_502_FIELDS,
   mapMd502Fields,
+  md502FieldsForYear,
 } from "../../src/export/states/md-502-field-map.js";
 import {
   MD_505_2026_ITEMIZED_CHECKBOX,
@@ -138,7 +138,7 @@ describe("TY2026 Maryland AcroForm field maps and filer PII tags", () => {
               const expectedBracketDollars = Math.round((stateResult.lines.find((l) => l.line === "21")?.amountCents ?? 0) / 100);
               const expectedSurtaxDollars = Math.round((stateResult.lines.find((l) => l.line === "21b")?.amountCents ?? 0) / 100);
               expect(Number(mapped.text[MD_502_2026_FIELD_OVERRIDES.bracketTax])).toBe(expectedBracketDollars);
-              expect(Number(mapped.text[MD_502_2026_FIELDS.capitalGainSurtax])).toBe(expectedSurtaxDollars);
+              expect(Number(mapped.text[md502FieldsForYear(2026).capitalGainSurtax])).toBe(expectedSurtaxDollars);
               expect(expectedSurtaxDollars).toBe(0);
               expect(Number(mapped.text[MD_502_2026_TOTAL_TAX_FIELD])).toBe(expectedBracketDollars + expectedSurtaxDollars);
               expect(mapped.text[MD_502_FIELDS.otherCredits]).toBeUndefined();
@@ -212,7 +212,7 @@ describe("TY2026 Maryland AcroForm field maps and filer PII tags", () => {
           .getFields()
           .map((f) => f.getName()),
       );
-      for (const fieldName of Object.values(MD_502_2026_FIELDS)) {
+      for (const fieldName of [...Object.values(md502FieldsForYear(2026)), MD_502_2026_TOTAL_TAX_FIELD]) {
         expect(md502Schema.has(fieldName), `md_502 missing ${fieldName}`).toBe(true);
       }
       for (const fieldName of Object.keys(STATE_IDENTITY_TAGS_2026.md_502 ?? {})) {
@@ -228,7 +228,7 @@ describe("TY2026 Maryland AcroForm field maps and filer PII tags", () => {
           .getFields()
           .map((f) => f.getName()),
       );
-      for (const fieldName of Object.values(MD_505_2026_FIELDS)) {
+      for (const fieldName of Object.values(md505FieldsForYear(2026))) {
         expect(md505Schema.has(fieldName), `md_505 missing ${fieldName}`).toBe(true);
       }
       for (const fieldName of [MD_505_2026_STANDARD_CHECKBOX, MD_505_2026_ITEMIZED_CHECKBOX]) {

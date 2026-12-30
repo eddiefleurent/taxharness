@@ -72,7 +72,9 @@ export const MD_505_2026_FIELD_OVERRIDES = {
   taxableIncome31: "31. Enter Taxable net income (Subtract line 30 from line 27.) Figure tax on Form 505NR 1",
 } as const;
 
-export const MD_505_2026_FIELDS = { ...MD_505_FIELDS, ...MD_505_2026_FIELD_OVERRIDES } as const;
+export function md505FieldsForYear(taxYear: number): Record<keyof typeof MD_505_FIELDS, string> {
+  return taxYear >= 2026 ? { ...MD_505_FIELDS, ...MD_505_2026_FIELD_OVERRIDES } : MD_505_FIELDS;
+}
 
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
@@ -85,7 +87,7 @@ function splitDollarsCents(cents: number, roundingMode?: string): [string, strin
 }
 
 export function mapMd505Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
-  const F: Record<keyof typeof MD_505_FIELDS, string> = input.taxYear >= 2026 ? MD_505_2026_FIELDS : MD_505_FIELDS;
+  const F = md505FieldsForYear(input.taxYear);
   const fedAgi = r.federal.agiCents;
   const additions = sumSafeCents([lineOf(s, "3"), lineOf(s, "PTET-ADD"), lineOf(s, "PTET-OOS-ADD")]);
   const fedPlusAdditions = sumSafeCents([fedAgi, additions]);
