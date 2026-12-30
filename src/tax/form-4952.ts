@@ -1,10 +1,8 @@
-import { standaloneOilGasRoyaltiesFor } from "./business-investor-breaks.js";
 import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
-import { computeScheduleEPropertyAmounts, isScheduleERoyaltyProperty, type TaxReturnInput } from "./core/schemas.js";
+import type { TaxReturnInput } from "./core/schemas.js";
 import type { InvoluntaryConversionResult } from "./involuntary-conversion.js";
-import type { OilGasPropertyResult } from "./oil-gas-breaks.js";
 
 interface Form4952Sources {
   taxableInterestCents: number;
@@ -15,8 +13,6 @@ interface Form4952Sources {
   involuntaryConversion?: InvoluntaryConversionResult;
   scheduleD?: { homeSaleShortTermGainCents?: number; homeSaleTaxableGainCents?: number };
   homeSale?: { taxableShortTermGainCents: number; taxableLongTermGainCents: number };
-  necMisc?: { miscRoyaltiesCents: number };
-  oilGasBreaks?: { properties: readonly OilGasPropertyResult[] };
   portfolioRoyaltiesGrossCents?: number;
   portfolioRoyaltyExpensesCents?: number;
 }
@@ -44,29 +40,6 @@ interface Form4952Evaluation {
   warnings: EngineWarning[];
 }
 
-function portfolioRoyalties(
-  input: TaxReturnInput,
-  sources: Form4952Sources,
-  line: (cents: number) => number,
-): { grossCents: number; expensesCents: number } {
-  const scheduleE = (input.scheduleEProperties ?? [])
-    .filter(isScheduleERoyaltyProperty)
-    .map((prop) => computeScheduleEPropertyAmounts(prop, line));
-  const standaloneOilGas = standaloneOilGasRoyaltiesFor(sources.oilGasBreaks?.properties ?? [], input, line);
-  const grossCents = sumSafeCents([
-    sources.portfolioRoyaltiesGrossCents ?? 0,
-    sources.necMisc?.miscRoyaltiesCents ?? 0,
-    ...scheduleE.map((a) => a.royaltiesCents),
-    ...standaloneOilGas.map((p) => p.grossIncomeCents),
-  ]);
-  const expensesCents = sumSafeCents([
-    sources.portfolioRoyaltyExpensesCents ?? 0,
-    ...scheduleE.map((a) => a.totalExpensesCents),
-    ...standaloneOilGas.flatMap((p) => [p.operatingExpensesCents, p.idcDeductionCents, p.allowedDepletionCents]),
-  ]);
-  return { grossCents, expensesCents };
-}
-
 export function calculateForm4952(input: TaxReturnInput, sources: Form4952Sources, math: LineMath): Form4952Evaluation {
   const { line } = math;
   const schInterest = input.scheduleA?.investmentInterest;
@@ -89,11 +62,8 @@ export function calculateForm4952(input: TaxReturnInput, sources: Form4952Source
   const priorYearCarryforwardCents = line(sumSafeCents([topCarry, schInterest?.carryforwardCents ?? 0]));
   const totalInvestmentInterestCents = sumSafeCents([currentYearExpenseCents, priorYearCarryforwardCents]);
 
-  const { grossCents: portfolioRoyaltiesGrossCents, expensesCents: portfolioRoyaltyExpensesCents } = portfolioRoyalties(
-    input,
-    sources,
-    line,
-  );
+  const portfolioRoyaltiesGrossCents = sources.portfolioRoyaltiesGrossCents ?? 0;
+  const portfolioRoyaltyExpensesCents = sources.portfolioRoyaltyExpensesCents ?? 0;
   const { investmentCombinedCents, investmentNetLongTermCents } = investmentCapitalGains(sources);
   const eligiblePreferentialCapGainCents =
     investmentNetLongTermCents > 0 && investmentCombinedCents > 0 ? Math.min(investmentNetLongTermCents, investmentCombinedCents) : 0;

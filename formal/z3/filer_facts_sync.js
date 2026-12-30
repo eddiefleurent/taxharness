@@ -74,7 +74,8 @@ function investmentInterest(c) {
   const out = calculateForm4952(input, {
     taxableInterestCents: c.interest ?? 0, ordinaryDividendsCents: c.dividends ?? 0, qualifiedDividendsCents: c.qualified ?? 0,
     combinedCapitalGainLossCents: c.gains ?? 0, netLongTermGainLossCents: c.longTerm ?? 0,
-    portfolioRoyaltiesGrossCents: c.royalties ?? 0, portfolioRoyaltyExpensesCents: c.royaltyExpenses ?? 0,
+    ...(c.royalties !== undefined ? { portfolioRoyaltiesGrossCents: c.royalties } : {}),
+    ...(c.royaltyExpenses !== undefined ? { portfolioRoyaltyExpensesCents: c.royaltyExpenses } : {}),
   }, math);
   return { ...out, warnings: out.warnings.map((w) => w.code) };
 }

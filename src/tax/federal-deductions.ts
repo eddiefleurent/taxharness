@@ -1,7 +1,8 @@
+import { standaloneOilGasRoyaltiesFor } from "./business-investor-breaks.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
-import type { TaxReturnInput } from "./core/schemas.js";
+import { computeScheduleEPropertyAmounts, isScheduleERoyaltyProperty, type TaxReturnInput } from "./core/schemas.js";
 import { selectDeductions } from "./deduction-selection.js";
 import type { calculateFederalIncomeSources } from "./federal-income-sources.js";
 import { calculateForm4952 } from "./form-4952.js";
@@ -13,6 +14,27 @@ import type { ScheduleALine16Extras } from "./schedule-a.js";
 import { type SeHealthInsuranceResult, type SeRetirementResult, seHealthMedicalExpenseReductionCents } from "./se-benefits.js";
 
 const ZERO_QBI: QbiDeduction = { qbiDeductionCents: 0, qbiLossCarryforwardOutCents: 0, qbiSstbLossCarryforwardOutCents: 0 };
+
+function portfolioRoyalties(
+  input: TaxReturnInput,
+  sources: ReturnType<typeof calculateFederalIncomeSources>,
+  line: (cents: number) => number,
+): { portfolioRoyaltiesGrossCents: number; portfolioRoyaltyExpensesCents: number } {
+  const scheduleE = (input.scheduleEProperties ?? [])
+    .filter(isScheduleERoyaltyProperty)
+    .map((prop) => computeScheduleEPropertyAmounts(prop, line));
+  const standaloneOilGas = standaloneOilGasRoyaltiesFor(sources.oilGasBreaks?.properties ?? [], input, line);
+  const portfolioRoyaltiesGrossCents = sumSafeCents([
+    sources.necMisc.miscRoyaltiesCents,
+    ...scheduleE.map((a) => a.royaltiesCents),
+    ...standaloneOilGas.map((p) => p.grossIncomeCents),
+  ]);
+  const portfolioRoyaltyExpensesCents = sumSafeCents([
+    ...scheduleE.map((a) => a.totalExpensesCents),
+    ...standaloneOilGas.flatMap((p) => [p.operatingExpensesCents, p.idcDeductionCents, p.allowedDepletionCents]),
+  ]);
+  return { portfolioRoyaltiesGrossCents, portfolioRoyaltyExpensesCents };
+}
 
 export function calculateFederalDeductions(
   input: TaxReturnInput,
@@ -38,7 +60,7 @@ export function calculateFederalDeductions(
       ? Math.min(sources.netLongTermGainLossCents, sources.combinedCapitalGainLossCents)
       : 0;
   const preferential = sumSafeCents([sources.qualifiedDividendsCents, preferentialCapGainCents]);
-  const form4952Eval = calculateForm4952(input, sources, math);
+  const form4952Eval = calculateForm4952(input, { ...sources, ...portfolioRoyalties(input, sources, math.line) }, math);
   const election = form4952Eval.electedPreferentialCents;
   const netCapitalGainCents = sumSafeCents([preferential, -election]);
   const scheduleDLine10Cents = Math.max(0, sumSafeCents([preferentialCapGainCents, -form4952Eval.electedCapitalGainCents]));
