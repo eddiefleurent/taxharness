@@ -7,6 +7,7 @@ interface CoverStateOutput {
   code: string;
   isOfficialForm: boolean;
   otherStateTaxCreditCents?: number;
+  warnings?: readonly string[];
 }
 
 interface CoverChecklistOptions {
@@ -149,6 +150,10 @@ export async function buildCoverChecklistPdf(
           : `02-state-${output.code}-worksheet-DO-NOT-MAIL.pdf is a calculation worksheet only. Do not mail it; transcribe amounts onto the official state form or file through the state portal.`,
         9,
       );
+      const warnings = [...new Set((output.warnings ?? []).map((warning) => warning.trim()).filter((warning) => warning.length > 0))];
+      for (const warning of warnings) {
+        drawWrapped(`${output.code} state export warning: ${warning}`, 9, false, rgb(0.55, 0.2, 0.05));
+      }
       const portal = plan.statePortals.find((entry) => entry.code === output.code);
       if (portal) {
         drawWrapped(`${output.code} official portal (${portal.agencyName}): ${portal.efileUrl}`, 9);

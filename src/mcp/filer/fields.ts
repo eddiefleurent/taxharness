@@ -1,6 +1,7 @@
 import { PDFCheckBox, PDFDocument, PDFDropdown, type PDFField, PDFTextField } from "pdf-lib";
 import { hasHsaPartSevenActivity } from "../../export/federal/f5329-fields.js";
 import { hasHsaAccountActivity } from "../../export/federal/f8889-fields.js";
+import { extractDocumentPages } from "../../export/pdf/pdf-merge.js";
 import { makeLineMath } from "../../tax/core/line-math.js";
 import { taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
@@ -235,14 +236,13 @@ function spouseOnlyFormKeys(input: TaxReturnInput | undefined, result?: TaxCalcu
   return keys;
 }
 
-export async function applyFilerToFederalPacket(
-  bytes: Uint8Array,
+function applyFilerToFederalDocument(
+  doc: PDFDocument,
   filer: FilerIdentity,
   flatten: boolean,
   input?: TaxReturnInput,
   result?: TaxCalculationResult,
-): Promise<Uint8Array> {
-  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+): void {
   const form = doc.getForm();
   const spouseOnly = spouseOnlyFormKeys(input, result);
   for (const field of form.getFields()) {
@@ -264,5 +264,31 @@ export async function applyFilerToFederalPacket(
   } else {
     form.updateFieldAppearances();
   }
+}
+
+export async function applyFilerToFederalPacket(
+  bytes: Uint8Array,
+  filer: FilerIdentity,
+  flatten: boolean,
+  input?: TaxReturnInput,
+  result?: TaxCalculationResult,
+): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+  applyFilerToFederalDocument(doc, filer, flatten, input, result);
   return doc.save();
+}
+
+export async function applyFilerToFederalPacketWithForm8949(
+  bytes: Uint8Array,
+  filer: FilerIdentity,
+  flatten: boolean,
+  input: TaxReturnInput | undefined,
+  result: TaxCalculationResult | undefined,
+  extract: { pageIndices: readonly number[]; taxYear: number },
+): Promise<{ federalBytes: Uint8Array; form8949Bytes: Uint8Array }> {
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+  applyFilerToFederalDocument(doc, filer, flatten, input, result);
+  const form8949Bytes = await extractDocumentPages(doc, extract.pageIndices, extract.taxYear, flatten);
+  const federalBytes = await doc.save();
+  return { federalBytes, form8949Bytes };
 }

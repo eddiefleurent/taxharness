@@ -129,11 +129,14 @@ export async function writeStatePackets(args: {
   stateExports: Array<StatePdfExportSummary & { isOfficialForm: boolean }>;
   unfilledStatePii: string[];
   stateWarnings: string[];
+  stateWarningsByCode: Record<string, string[]>;
 }> {
   const { input, result, templatesRoot, filer, flatten, outputDir, writtenPaths, files } = args;
   const stateExports: Array<StatePdfExportSummary & { isOfficialForm: boolean }> = [];
   const unfilledStatePii: string[] = [];
   const stateWarnings: string[] = [];
+  const stateWarningsByCode: Record<string, string[]> = {};
+  const seenStateWarnings = new Set<string>();
   const statePlans = planStatePdfExports(input, result);
   for (const statePlan of statePlans) {
     const stateDoc = await createDeterministicPdfDocument(input.taxYear);
@@ -165,8 +168,11 @@ export async function writeStatePackets(args: {
         });
         unmappedFields = missing;
         if (unmappedFields.length === 0) {
+          const stateWarningSet = new Set<string>();
           for (const entry of entries) {
-            stateWarnings.push(...entry.warnings);
+            for (const warning of entry.warnings) {
+              if (warning.trim().length > 0) stateWarningSet.add(warning.trim());
+            }
             if (filer) {
               const isJoint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
               const creditScheduleFilled = applyCreditScheduleFiler(entry.doc, entry.key, filer, isJoint);
@@ -181,6 +187,12 @@ export async function writeStatePackets(args: {
             await appendDocumentPages(stateDoc, entry.doc, entry.doc.getPageIndices(), { flatten, fieldPrefix: entry.key });
           }
           usedOfficial = true;
+          if (stateWarningSet.size > 0) stateWarningsByCode[statePlan.code] = [...stateWarningSet];
+          for (const warning of stateWarningSet) {
+            if (seenStateWarnings.has(warning)) continue;
+            seenStateWarnings.add(warning);
+            stateWarnings.push(warning);
+          }
           stateExports.push({
             code: statePlan.code,
             tier: "official",
@@ -224,5 +236,5 @@ export async function writeStatePackets(args: {
       isOfficialForm: usedOfficial,
     });
   }
-  return { stateExports, unfilledStatePii, stateWarnings };
+  return { stateExports, unfilledStatePii, stateWarnings, stateWarningsByCode };
 }
