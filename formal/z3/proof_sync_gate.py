@@ -318,6 +318,7 @@ def _self_test() -> None:
         ("src/tax/form-8615.ts", "kiddie_tax_sync"),
         ("src/tax/schedule-r.ts", "filer_facts_sync"),
         ("src/tax/states/ptet-out-of-state.ts", "state_ptet_out_of_state"),
+        ("src/tax/states/ostc-eligibility.ts", "state_ostc_eligibility"),
     ):
         assert check_proof_sync([src, f"formal/z3/{proof}.py"]).ok and not check_proof_sync([src]).ok
 
