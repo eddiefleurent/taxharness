@@ -86,7 +86,6 @@ export const FORM_2210_FIELDS = {
     line26RegularAvailable: cols(26, schedAi),
     line27Installment: cols(27, schedAi),
     line28NetSeEarnings: cols(28, schedAiPart2),
-    line29ProratedSsLimit: cols(29, schedAiPart2),
     line30ActualSsWages: cols(30, schedAiPart2),
     line31RemainingSsLimit: cols(31, schedAiPart2),
     line33AnnualizedSsTax: cols(33, schedAiPart2),
@@ -242,7 +241,6 @@ function fillScheduleAiDetails(out: SupportingFieldWriter, lines: Form2210Schedu
     ...(lines.line28NetSeEarningsCents.some((cents) => cents > 0)
       ? ([
           [S.line28NetSeEarnings, lines.line28NetSeEarningsCents],
-          [S.line29ProratedSsLimit, lines.line29ProratedSsLimitCents],
           [S.line30ActualSsWages, lines.line30ActualSsWagesCents],
           [S.line31RemainingSsLimit, lines.line31RemainingSsLimitCents],
           [S.line33AnnualizedSsTax, lines.line33AnnualizedSsTaxCents],
