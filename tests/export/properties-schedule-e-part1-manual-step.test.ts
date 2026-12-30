@@ -4,9 +4,13 @@ import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/co
 import { calculateReturn } from "../../src/tax/engine.js";
 import { ROUNDING_MODES, runProperty, type SeededRng, TAX_YEARS } from "../helpers/property-harness.js";
 
-function stepCodes(draft: Partial<TaxReturnInputDraft>): string[] {
+function steps(draft: Partial<TaxReturnInputDraft>) {
   const input = TaxReturnInputSchema.parse({ filingStatus: "single", state: "none", ...draft });
-  return mapScheduleEFields(input, calculateReturn(input)).manualSteps.map((step) => step.code);
+  return mapScheduleEFields(input, calculateReturn(input)).manualSteps;
+}
+
+function stepCodes(draft: Partial<TaxReturnInputDraft>): string[] {
+  return steps(draft).map((step) => step.code);
 }
 
 function generate(rng: SeededRng) {
@@ -29,9 +33,9 @@ function k1({ incomeCents, entityType, passive }: ReturnType<typeof generate>) {
 }
 
 describe("Schedule E Part I property-details manual step", () => {
-  it("property: K-1-only and royalty-only returns never ask for rental property details", () => {
+  it("property: K-1-only returns emit no property-details step", () => {
     runProperty({
-      name: "no rental property step without a Part I rental",
+      name: "no property step for K-1-only returns",
       runs: 40,
       baseSeed: 20261230,
       generate,
@@ -50,18 +54,32 @@ describe("Schedule E Part I property-details manual step", () => {
             ],
           }),
         ).not.toContain("SCHEDULE_E_PROPERTY_DETAILS");
-        expect(
-          stepCodes({ ...base, passiveActivities: [{ activityKind: "royalty", currentIncomeOrLossCents: c.incomeCents }] }),
-        ).not.toContain("SCHEDULE_E_PROPERTY_DETAILS");
       },
     });
   });
 
-  it("property: any Part I rental asks for property details, with or without a K-1", () => {
+  it("property: royalty-only Part I asks only for lines A-B checkboxes", () => {
+    runProperty({
+      name: "royalty-only Part I gets 1099-only reminder",
+      runs: 40,
+      baseSeed: 20261231,
+      generate,
+      check: (c) => {
+        const base = { taxYear: c.taxYear, roundingMode: c.roundingMode };
+        const royaltyOnly = steps({ ...base, passiveActivities: [{ activityKind: "royalty", currentIncomeOrLossCents: c.incomeCents }] });
+        expect(royaltyOnly.map((s) => s.code)).toEqual(["SCHEDULE_E_PROPERTY_DETAILS"]);
+        const message = royaltyOnly[0]?.message ?? "";
+        expect(message).toBe("Schedule E: complete the Form 1099 checkboxes (lines A–B).");
+        expect(message).not.toMatch(/address|fair rental|personal use/i);
+      },
+    });
+  });
+
+  it("property: any Part I rental asks for full property details, with or without a K-1", () => {
     runProperty({
       name: "rental property step with a Part I rental",
       runs: 40,
-      baseSeed: 20261231,
+      baseSeed: 20261232,
       generate: (rng) => ({ ...generate(rng), withK1: rng.bool() }),
       check: (c) => {
         const base = { taxYear: c.taxYear, roundingMode: c.roundingMode, k1s: c.withK1 ? [k1(c)] : [] };
@@ -70,7 +88,14 @@ describe("Schedule E Part I property-details manual step", () => {
           { passiveActivities: [{ activityKind: "rental", currentIncomeOrLossCents: c.incomeCents }] },
           { scheduleEOrdinaryIncomeCents: c.incomeCents },
         ];
-        for (const rental of rentals) expect(stepCodes({ ...base, ...rental })).toContain("SCHEDULE_E_PROPERTY_DETAILS");
+        for (const rental of rentals) {
+          const found = steps({ ...base, ...rental });
+          expect(found.map((s) => s.code)).toContain("SCHEDULE_E_PROPERTY_DETAILS");
+          const message = found.find((s) => s.code === "SCHEDULE_E_PROPERTY_DETAILS")?.message ?? "";
+          expect(message).toBe(
+            "Schedule E: enter physical property addresses (line 1a), fair rental/personal use days (line 2), and 1099 checkboxes (lines A–B).",
+          );
+        }
       },
     });
   });
