@@ -273,8 +273,9 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     let stateExports: Array<StatePdfExportSummary & { isOfficialForm: boolean }> = [];
     let unfilledStatePii: string[] = [];
     let stateWarnings: string[] = [];
+    let stateWarningsByCode: Record<string, string[]> = {};
     if (includeState) {
-      ({ stateExports, unfilledStatePii, stateWarnings } = await writeStatePackets({
+      ({ stateExports, unfilledStatePii, stateWarnings, stateWarningsByCode } = await writeStatePackets({
         input,
         result,
         templatesRoot,
@@ -294,7 +295,13 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
         matched && "otherStateTaxCreditCents" in matched && typeof matched.otherStateTaxCreditCents === "number"
           ? matched.otherStateTaxCreditCents
           : 0;
-      return { code: entry.code, isOfficialForm: entry.isOfficialForm, otherStateTaxCreditCents };
+      const warnings = stateWarningsByCode[entry.code];
+      return {
+        code: entry.code,
+        isOfficialForm: entry.isOfficialForm,
+        otherStateTaxCreditCents,
+        ...(warnings && warnings.length > 0 ? { warnings } : {}),
+      };
     });
     const attachedForms = hasOfficialTemplates
       ? ["f1040", ...CORE_ATTACHABLE_FORMS.filter((key) => key in federalPacket.fieldCounts), ...federalPacket.attachedForms]
