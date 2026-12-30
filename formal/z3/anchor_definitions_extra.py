@@ -255,7 +255,11 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "if (rr.qualifiedAppraisalObtained || candidate <= FORM_8283_APPRAISAL_THRESHOLD_CENTS) {",
             "if (art.relatedUseCertified && art.heldLongTerm) {",
             "lifeInsurance50Cents = Math.min(line(life.fairMarketValueCents), line(life.costBasisCents));",
-            "const conservationPoolCents = ce ? sumSafeCents([line(ce.fairMarketValueCents), line(ce.priorYearCarryforwardCents)]) : 0;",
+            "const conservationCurrentCents = ce ? line(ce.fairMarketValueCents) : 0;",
+            "const conservationCarryforwardInCents = ce ? line(ce.priorYearCarryforwardCents) : 0;",
+            "const conservationPoolCents = sumSafeCents([conservationCurrentCents, conservationCarryforwardInCents]);",
+            "export function applyCharitableFloorToCurrentGifts(",
+            "export function resolveConservationEasementDeduction(",
         ],
         "src/tax/core/printed-tariff.ts": [
             "export function taxTableBandMidpointCents(",

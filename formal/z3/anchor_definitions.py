@@ -102,11 +102,11 @@ def _ordered() -> dict[str, list[str]]:
             "Math.max(0, agiCents)",
             "totalMedicalCents - applyRationalRate(positiveAgiCents, 3n, 40n)",
             "applyRate(positiveAgiCents, params.federal.charitableAgiFloorRate ?? 0)",
-            "Math.max(0, sumSafeCents([nonCash30Cents, -charitableFloorCents]))",
-            "Math.max(0, sumSafeCents([cashCents, -floorBeforeCashCents]))",
+            "applyCharitableFloorToCurrentGifts(",
             "cashAfterFloorCents, applyRationalRate(positiveAgiCents, 3n, 5n)",
             "applyRationalRate(positiveAgiCents, 3n, 10n)",
             "Math.max(0, sumSafeCents([applyRationalRate(positiveAgiCents, 1n, 2n), -charitableCashDeductibleCents]))",
+            "resolveConservationEasementDeduction(",
             "const charitableCashCarryoverOutCents =\n"
             "    cashAfterFloorCents > charitableCashDeductibleCents ? sumSafeCents([cashCents, -charitableCashDeductibleCents]) : 0;",
             "const charitableNonCashCarryoverOutCents = sumSafeCents([nonCash50CarryoverOutCents, nonCash30CarryoverOutCents]);",
