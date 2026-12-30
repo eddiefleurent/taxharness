@@ -312,6 +312,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
     stateNamedPaymentLines: { withholding: "Payments", refund: "Refund", owed: "Balance due" },
     warnings,
   });
+  const federalTaxSubtractionRow: [string, string, number] = ["FED-SUB", "Federal tax liability subtraction", federalTaxSubtractionCents];
   return {
     ...resident,
     apportionment: {
@@ -347,6 +348,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
             paymentLines: { withholding: "58", estimated: "59", refund: "71", owed: "70" },
             lines: stateLines([
               ["34F", "Federal column income after subtractions", orTotalIncomeCents],
+              federalTaxSubtractionRow,
               ["43", "Total taxable income", taxableIncomeCents],
               ["44", "Tax on total taxable income", taxCents],
               ["45", `Oregon income tax (${pctLabel}%)`, apportionedTaxCents],
@@ -377,6 +379,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
           lines: stateLines([
             ["34F", "Federal column income after subtractions", orTotalIncomeCents],
             ["34S", "Oregon column income after subtractions", orSourceIncomeCents],
+            federalTaxSubtractionRow,
             ["42", `Prorated deductions and federal tax subtraction (${pctLabel}%)`, proratedDeductionsCents],
             ["45", "Oregon taxable income", orTaxableCents],
             ["46", "Oregon income tax", orBracketTaxCents],

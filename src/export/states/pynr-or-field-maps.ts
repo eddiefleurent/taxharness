@@ -2,7 +2,7 @@ import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { orFederalTaxSubtractionCents, orRegularExemptions, type StateReturnResult } from "../../tax/states/client.js";
+import { orRegularExemptions, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { orFilingStatusRadios } from "./state-radio-maps.js";
@@ -177,11 +177,6 @@ function percentParts(ratio: number): [string, string] {
   const tenth = Math.round(Math.min(1, Math.max(0, ratio)) * 1000);
   return [String(Math.floor(tenth / 10)), String(tenth % 10)];
 }
-function federalTaxSubtraction(input: TaxReturnInputDraft, r: TaxCalculationResult): number {
-  const cap = orFederalTaxSubtractionCents(r.federal.agiCents, input.taxYear ?? 2025, input.filingStatus ?? "single");
-  const engineFederalTax = Math.max(0, sumSafeCents([r.federal.totalTaxCents, -r.federal.seTaxCents]));
-  return Math.min(engineFederalTax, cap);
-}
 function orCommon(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult) {
   const kicker = lineOf(s, s.formName === "Form OR-40-P" ? "56" : "57");
   const eitc = lineOf(s, "EITC");
@@ -198,7 +193,7 @@ function orCommon(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalcul
     kicker,
     refundableOther,
   ]);
-  const fedTaxSub = federalTaxSubtraction(input, r);
+  const fedTaxSub = lineOf(s, "FED-SUB");
   const ss = r.federal.socialSecurityTaxableCents ?? 0;
   return { ...orRegularExemptions(input), kicker, eitc, kids, refundableOther, totalPayments, fedTaxSub, ss };
 }
