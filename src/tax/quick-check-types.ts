@@ -35,4 +35,5 @@ export interface ItemizedGapSummary {
   unenteredStateWithholdingCents?: number;
   remainingToBeatStandardCents: number;
   likelyItemizing: boolean;
+  note?: string;
 }
