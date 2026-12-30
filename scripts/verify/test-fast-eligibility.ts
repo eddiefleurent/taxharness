@@ -35,6 +35,7 @@ function scanImportPaths(source: string): string[] | null {
 const supportedMethods = new Set([
   "toBe",
   "toBeCloseTo",
+  "toBeDefined",
   "toBeFalsy",
   "toBeGreaterThan",
   "toBeGreaterThanOrEqual",
@@ -43,6 +44,8 @@ const supportedMethods = new Set([
   "toBeLessThanOrEqual",
   "toBeNaN",
   "toBeNull",
+  "toBeTruthy",
+  "toBeTypeOf",
   "toBeUndefined",
   "toContain",
   "toContainEqual",
@@ -75,19 +78,40 @@ const allowedMemberCalls = new Set([
   "expect.objectContaining",
   "expect.stringContaining",
   "expect.stringMatching",
+  "expect.unreachable",
 ]);
-const pureImportPattern =
-  /^(?:(?:\.\.\/)+(?:src\/(?:(?:tax|security|export|pipeline|ai|parsers|redaction|mcp\/(?:core|submit|reasoning|packet)|ui\/(?:shared|draft|review))\/)|config\/)|(?:\.\/|(?:\.\.\/)+)helpers\/[\w.-]+\.js$)/;
-const pureTargetPattern =
-  /\/(?:src\/(?:tax|security|export|pipeline|ai|parsers|redaction|mcp\/(?:core|submit|reasoning|packet)|ui\/(?:shared|draft|review))|config)\//;
+const relativeImportPattern = /^(?:\.\/|\.\.\/)/;
+const trustedRoots = ["src/", "config/", "formal/", "scripts/"];
 const unsafeHelperPattern =
   /\b(?:vi|vitest|document(?=\s*\.)|window(?=\s*\.)|jsdom|setTimeout|setInterval|setImmediate|queueMicrotask|MessageChannel|fetch)\b|node:(?:child_process|fs|http|https|net|worker_threads)/;
 const helperPurityCache = new Map<string, boolean>();
-const pureBareSpecifiers = new Set(["fast-check", "zod", "node:path", "node:crypto", "node:zlib"]);
+const pureBareSpecifiers = new Set(["fast-check", "zod", "node:path", "node:crypto", "node:zlib", "pdf-lib"]);
+
+function stripAllowedVitestImport(source: string): { rest: string; matched: boolean } {
+  let matched = false;
+  const rest = source.replace(/^import\s*\{([^}]+)\}\s*from\s*["']vitest["'];?$/m, (full, names: string) => {
+    const items = names
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (items.length === 0 || items.some((name) => !allowedVitestImports.has(name))) return full;
+    matched = true;
+    return "";
+  });
+  return { rest, matched };
+}
+
+function trustedTarget(target: string, rootPrefix: string): boolean {
+  return trustedRoots.some((dir) => target.startsWith(`${rootPrefix}${dir}`));
+}
+
+function normalizedTarget(fromFile: string, specifier: string): string {
+  return resolve(dirname(fromFile), specifier).replace(/\.js$/, ".ts").replaceAll("\\", "/");
+}
 
 function helperGraphSafe(fromFile: string, specifier: string, rootPrefix: string, seen: Set<string> = new Set()): boolean {
-  const abs = resolve(dirname(fromFile), specifier).replace(/\.js$/, ".ts");
-  if (!abs.replaceAll("\\", "/").startsWith(rootPrefix)) return false;
+  const abs = normalizedTarget(fromFile, specifier);
+  if (!abs.startsWith(rootPrefix)) return false;
   if (seen.has(abs)) return true;
   const cached = helperPurityCache.get(abs);
   if (cached !== undefined) return cached;
@@ -96,7 +120,7 @@ function helperGraphSafe(fromFile: string, specifier: string, rootPrefix: string
     helperPurityCache.set(abs, false);
     return false;
   }
-  const source = readFileSync(abs, "utf8");
+  const { rest: source } = stripAllowedVitestImport(readFileSync(abs, "utf8"));
   if (unsafeHelperPattern.test(source)) {
     helperPurityCache.set(abs, false);
     return false;
@@ -105,11 +129,14 @@ function helperGraphSafe(fromFile: string, specifier: string, rootPrefix: string
   const ok =
     imports?.every((importPath) => {
       if (pureBareSpecifiers.has(importPath)) return true;
-      if (!importPath.startsWith(".")) return false;
-      const target = resolve(dirname(abs), importPath).replace(/\.js$/, ".ts").replaceAll("\\", "/");
+      if (!relativeImportPattern.test(importPath)) return false;
+      const target = normalizedTarget(abs, importPath);
       if (!target.startsWith(rootPrefix)) return false;
-      if (target.includes("/tests/helpers/")) return helperGraphSafe(abs, importPath, rootPrefix, seen);
-      return pureTargetPattern.test(target);
+      if (target.startsWith(`${rootPrefix}tests/`)) {
+        if (target.includes("/tests/isolated/") || target.includes("/tests/fixtures/") || target.endsWith(".test.ts")) return false;
+        return helperGraphSafe(abs, importPath, rootPrefix, seen);
+      }
+      return trustedTarget(target, rootPrefix);
     }) ?? false;
   if (seen.size === 1 || !ok) helperPurityCache.set(abs, ok);
   return ok;
@@ -117,16 +144,7 @@ function helperGraphSafe(fromFile: string, specifier: string, rootPrefix: string
 
 export function eligible(file: string, source: string, root: string = process.cwd()): boolean {
   if (!file.endsWith(".test.ts") || isIsolatedTest(file)) return false;
-  let matchedImport = false;
-  const rest = source.replace(/^import\s*\{([^}]+)\}\s*from\s*["']vitest["'];?$/m, (full, names: string) => {
-    const items = names
-      .split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
-    if (items.length === 0 || items.some((name) => !allowedVitestImports.has(name))) return full;
-    matchedImport = true;
-    return "";
-  });
+  const { rest, matched: matchedImport } = stripAllowedVitestImport(source);
   if (
     !matchedImport ||
     /vitest|\b(?:vi|onTestFinished|onTestFailed|require|process|Bun|jest|jsdom|window(?=\s*\.)|document(?=\s*\.)|fetch|setTimeout|setInterval|setImmediate|queueMicrotask|MessageChannel)\b|\bimport\s*\(|\b(?:it|test)\s*\([^\n]*,\s*(?:async\s*)?\(\s*[^)\s]|\.(?:soft|poll)\b/.test(
@@ -148,10 +166,14 @@ export function eligible(file: string, source: string, root: string = process.cw
   if (imports === null) return false;
   return imports.every((importPath) => {
     if (pureBareSpecifiers.has(importPath)) return true;
-    if (!pureImportPattern.test(importPath)) return false;
-    const target = resolve(dirname(absFile), importPath).replaceAll("\\", "/");
+    if (!relativeImportPattern.test(importPath)) return false;
+    const target = normalizedTarget(absFile, importPath);
     if (!target.startsWith(rootPrefix)) return false;
-    if (importPath.includes("helpers/")) return helperGraphSafe(absFile, importPath, rootPrefix);
-    return target.startsWith(`${rootPrefix}src/`) || target.startsWith(`${rootPrefix}config/`);
+    if (trustedTarget(target, rootPrefix)) return true;
+    if (target.startsWith(`${rootPrefix}tests/`)) {
+      if (target.includes("/tests/isolated/") || target.includes("/tests/fixtures/") || target.endsWith(".test.ts")) return false;
+      return helperGraphSafe(absFile, importPath, rootPrefix);
+    }
+    return false;
   });
 }

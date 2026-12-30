@@ -500,12 +500,48 @@ describe("affected test executor", () => {
       ].join("\n"),
     );
 
+    const safeHelperPath = `tests/helpers/safe-${id}.ts`;
+    const viHelperPath = `tests/helpers/vi-${id}.ts`;
+    writeFileSync(
+      at(safeHelperPath),
+      [
+        'import { expect } from "vitest";',
+        'import { d } from "../../src/tax/core/params-years.js";',
+        "export const checked = (value: number) => { expect(d(1)).toBe(100); return value; };",
+      ].join("\n"),
+    );
+    writeFileSync(
+      at(viHelperPath),
+      ['import { expect, vi } from "vitest";', 'export const checked = () => { expect(typeof vi.fn()).toBe("function"); };'].join("\n"),
+    );
+
     const escapeSource = [
       'import { expect, it } from "vitest";',
       'import { d } from "../../../../src/tax/core/params-years.js";',
       'it("escapes root", () => { expect(d(1)).toBe(100); });',
     ].join("\n");
     expect(eligible(`tests/tax/states/escape-${id}.test.ts`, escapeSource, root)).toBe(false);
+    const expandedSource = [
+      'import { PDFDocument } from "pdf-lib";',
+      'import { expect, it } from "vitest";',
+      'import { mergeDraftBatch } from "../../../src/pipeline/return-merge.js";',
+      'import { newAppendFiles } from "../../../src/ui/upload/append-files.js";',
+      'import { checkModes } from "../../../scripts/verify/check-active-docs.js";',
+      `import { checked } from "../../helpers/safe-${id}.js";`,
+      'it("expanded eligibility", () => {',
+      '  expect(typeof PDFDocument).toBe("function");',
+      '  expect(typeof mergeDraftBatch).toBeTypeOf("function");',
+      '  expect(typeof newAppendFiles).toBe("function");',
+      '  expect(typeof checkModes).toBe("function");',
+      "});",
+    ].join("\n");
+    expect(eligible(`tests/tax/states/expanded-${id}.test.ts`, expandedSource, root)).toBe(true);
+    const viHelperSource = [
+      'import { expect, it } from "vitest";',
+      `import { checked } from "../../helpers/vi-${id}.js";`,
+      'it("keeps vi helper on vitestFallback", () => { expect(checked()).toBeUndefined(); });',
+    ].join("\n");
+    expect(eligible(`tests/tax/states/expanded-vi-${id}.test.ts`, viHelperSource, root)).toBe(false);
 
     try {
       const result = await invoke([
@@ -529,6 +565,8 @@ describe("affected test executor", () => {
         nestedFsFile,
         nestedUnsafeHelperFile,
         unsafeHelperPath,
+        safeHelperPath,
+        viHelperPath,
         fixtureModulePath,
         importFixturesLink,
       ]) {

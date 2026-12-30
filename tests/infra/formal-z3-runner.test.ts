@@ -194,19 +194,6 @@ print(json.dumps({"val": val, "rejected": rejected, "late_elapsed_ms": late_elap
     expect(parsed.late_elapsed_ms).toBeLessThan(2000);
   });
 
-  it.skipIf(!z3Python)(
-    "converges on default and explicit-tactic proofs with zero retries",
-    async () => {
-      const run = await proofRun;
-      if (run === undefined) throw new Error("proof convergence run was not started");
-      expect(run.status, run.stderr).toBe(0);
-      expect(run.stdout).toContain("retry timeout 0 ms");
-      expect(run.stdout).not.toMatch(/^[ \t]*retry:/m);
-      expect(run.stdout).toContain("RESULT ok");
-    },
-    120_000,
-  );
-
   it.skipIf(!z3Python)("bounds fallback solver threads to sequential execution when TAXHARNESS_Z3_RACE_THREADS=1", () => {
     const code = `
 import json, sys
@@ -252,13 +239,22 @@ print(json.dumps({"spawned": spawned, "val": val}))
     expect(resolveCheckTimeoutMs({}, { TAXHARNESS_FORMAL_CHECK_TIMEOUT_MS: "45000" })).toBe(45_000);
     expect(resolveCheckTimeoutMs({ timeoutMs: 250 }, { TAXHARNESS_FORMAL_CHECK_TIMEOUT_MS: "45000" })).toBe(250);
 
-    const termResult = await runSingleCheck({
-      name: "hang-term",
-      command: process.execPath,
-      args: ["-e", "setInterval(() => {}, 1000);"],
-      timeoutMs: 120,
-      killGraceMs: 200,
-    });
+    const [termResult, killResult] = await Promise.all([
+      runSingleCheck({
+        name: "hang-term",
+        command: process.execPath,
+        args: ["-e", "setInterval(() => {}, 1000);"],
+        timeoutMs: 120,
+        killGraceMs: 200,
+      }),
+      runSingleCheck({
+        name: "hang-kill",
+        command: process.execPath,
+        args: ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'],
+        env: { TAXHARNESS_FORMAL_CHECK_TIMEOUT_MS: "120" },
+        killGraceMs: 100,
+      }),
+    ]);
     expect(termResult.timedOut).toBe(true);
     expect(termResult.exitCode).toBe(124);
     expect(termResult.signal).toBe("SIGTERM");
@@ -266,17 +262,22 @@ print(json.dumps({"spawned": spawned, "val": val}))
     const termReport = formatReport([termResult], termResult.durationMs);
     expect(termReport).toContain("timed out");
     expect(termReport).toContain("spawn error: timed out after 120ms");
-
-    const killResult = await runSingleCheck({
-      name: "hang-kill",
-      command: process.execPath,
-      args: ["-e", 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'],
-      env: { TAXHARNESS_FORMAL_CHECK_TIMEOUT_MS: "120" },
-      killGraceMs: 100,
-    });
     expect(killResult.timedOut).toBe(true);
     expect(killResult.exitCode).toBe(124);
     expect(killResult.signal).toBe("SIGKILL");
     expect(killResult.spawnError).toContain("timed out after 120ms");
   }, 15_000);
+
+  it.skipIf(!z3Python)(
+    "converges on default and explicit-tactic proofs with zero retries",
+    async () => {
+      const run = await proofRun;
+      if (run === undefined) throw new Error("proof convergence run was not started");
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout).toContain("retry timeout 0 ms");
+      expect(run.stdout).not.toMatch(/^[ \t]*retry:/m);
+      expect(run.stdout).toContain("RESULT ok");
+    },
+    120_000,
+  );
 });
