@@ -3,7 +3,7 @@ import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { form8962ReadinessIssue } from "../../tax/index.js";
+import { effectiveForm8962, form8962ReadinessIssue } from "../../tax/index.js";
 import { type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
 const p = (n: number) => `topmostSubform[0].Page1[0].f1_${n}[0]`;
@@ -50,7 +50,7 @@ export function mapForm8962Fields(input: TaxReturnInput, result: TaxCalculationR
   const is2026Plus = result.federal.taxYear >= 2026;
   const F = is2026Plus ? FORM_8962_FIELDS_2026 : FORM_8962_FIELDS;
   out.note(F.line1, String(credit.familySize));
-  const data = input.form8962;
+  const data = effectiveForm8962(input);
   const dependent = makeLineMath(result.federal.roundingMode).line(data?.dependentModifiedAgiCents ?? 0);
   out.check("topmostSubform[0].Page1[0].c1_1[0]", result.filingStatus === "mfs" && (data?.mfsDomesticAbuseOrAbandonmentException ?? false));
   out.amount(F.line2a, sumSafeCents([credit.householdIncomeCents, -dependent]));

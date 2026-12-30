@@ -1,5 +1,4 @@
 """Mapping of every anchored file in anchor_definitions*.py to its registered Z3 proof task and Bun sync runner."""
-
 from __future__ import annotations
 
 ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
@@ -51,6 +50,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/filed-values.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),
     "src/tax/foreign-tax-credit.ts": ("minimal_drop_and_bun_check", "bun_sync_runner.js"),
     "src/tax/form-1040x.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),
+    "src/tax/form-1095a-coverage.ts": ("form_collection_expansion", "bun_sync_form_collection_expansion.js"),
     "src/tax/form-collection-expansion.ts": ("form_collection_expansion", "bun_sync_form_collection_expansion.js"),
     "src/tax/form-1099-da-reconcile.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
     "src/tax/form-1099q.ts": ("supplemental_income_worksheets", "bun_sync_worksheets.js"),

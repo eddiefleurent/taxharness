@@ -87,6 +87,7 @@ export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/form-8958.ts",
   "src/tax/form-8995a.ts",
   "src/tax/form-982.ts",
+  "src/tax/form-1095a-coverage.ts",
   "src/tax/form-collection-expansion.ts",
   "src/tax/health-exclusions.ts",
   "src/tax/home-sale-exclusion.ts",

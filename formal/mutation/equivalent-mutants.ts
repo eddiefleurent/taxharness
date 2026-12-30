@@ -367,6 +367,12 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     yearCoincidence("every shipped excessBusinessLossThresholdCents is divisible by 4 cents, so both threshold halvings are exact integers"),
   ["src/tax/schedule-8812-worksheet-b.ts|hasSchedule8812WorksheetBCredits|const hasForm8396 = input.form8396 !== undefined && form8396CurrentYear !== undefined;|&&->||#1"]:
     mathEntry("form8396CurrentYear is produced from input.form8396 by calculateForm8396CurrentYear and is defined exactly when input.form8396 is defined"),
+  ["src/tax/form-1095a-coverage.ts|deriveForm8962Coverage|const monthly = forms.filter((form) => (form.months?.length ?? 0) > 0);|form.months?.length ?? 0->form.months?.length#1"]:
+    mathEntry("undefined > 0 and 0 > 0 are both false, and defined month counts are unchanged"),
+  ["src/tax/form-1095a-coverage.ts|deriveForm8962Coverage|const rows = form.months ?? [];|form.months ?? []->form.months#1"]:
+    mathEntry("the monthly filter requires positive months length, so the fallback array is unreachable"),
+  ["src/tax/form-1095a-coverage.ts|deriveForm8962Coverage|for (const { month, ...amounts } of form.months ?? []) months.set(month, [...(months.get(month) ?? []), amounts]);|form.months ?? []->form.months#1"]:
+    mathEntry("only forms with positive months length enter this loop, so the fallback array is unreachable"),
   ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.grossLtcPaymentsCents ?? 0) > 0 |||adb.grossLtcPaymentsCents ?? 0->adb.grossLtcPaymentsCents#1"]:
     mathEntry("in JS undefined > 0 is false, matching (undefined ?? 0) > 0 for every optional non-negative integer"),
   ["src/tax/form-collection-expansion.ts|hasAdbBenefitAmounts|(adb.qualifiedLtcPaymentsCents ?? 0) > 0 |||adb.qualifiedLtcPaymentsCents ?? 0->adb.qualifiedLtcPaymentsCents#1"]:

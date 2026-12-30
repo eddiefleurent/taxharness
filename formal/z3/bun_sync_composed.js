@@ -44,6 +44,24 @@ function check(row, index) {
 const rows = await Bun.stdin.json();
 if (!Array.isArray(rows) || rows.length === 0) throw new Error("Composed parity expected a nonempty JSON array");
 rows.forEach(check);
+const marketplaceBase = {
+  taxYear: 2025,
+  filingStatus: "single",
+  state: "none",
+  w2s: [{ id: "w", employer: "Synthetic", owner: "primary", box1WagesCents: 20_000_000, box2FedWithheldCents: 0 }],
+};
+const marketplaceMonths = Array.from({ length: 6 }, (_, i) => ({
+  month: i + 1,
+  enrollmentPremiumsCents: 50_000,
+  slcspCents: 45_000,
+  aptcCents: 28_000,
+}));
+check({
+  name: "Form 1095-A advances flow through Form 8962 to total tax",
+  input: { ...marketplaceBase, form1095As: [{ id: "policy", months: marketplaceMonths }], form8962: { months: [] } },
+  baselineInput: marketplaceBase,
+  expected: { "federal.excessAptcRepaymentCents": 168_000, "federal.totalTaxCents": 168_000 },
+}, rows.length);
 const terrSalt = calculateReturn({
   taxYear: 2025,
   filingStatus: "single",

@@ -3,12 +3,13 @@ import { limitForm2441Credit } from "./core/form-2441.js";
 import { makeLineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
-import { type TaxReturnInputDraft, TaxReturnInputSchema } from "./core/schemas.js";
+import type { TaxReturnInputDraft } from "./core/schemas.js";
 import type { StateModuleResolver } from "./core/state-types.js";
 import { calculateFederalHouseholdCredits } from "./federal-household-credits.js";
 import { calculateFederalOtherTaxes } from "./federal-other-taxes.js";
 import { assembleFederalStateContext } from "./federal-state-context.js";
 import { internationalOutcome } from "./foreign-assets.js";
+import { parseReturnDraft } from "./form-1095a-coverage.js";
 import { evaluateForm2210SafeHarbor, form2210EstimatedPaymentsCents } from "./form-2210.js";
 import { buildReturnForm2210Inputs } from "./form-2210-schedule-ai.js";
 import { calculateForm2555, expandForm2555, form2555RegularTax } from "./form-2555.js";
@@ -36,7 +37,7 @@ export function calculateReturnWithState(
   rawInput: TaxReturnInputDraft,
   resolveStateModule: StateModuleResolver = () => undefined,
 ): TaxCalculationResult {
-  const { input: raw, warnings: collectionWarnings } = expandFormCollections(TaxReturnInputSchema.parse(rawInput));
+  const { input: raw, warnings: collectionWarnings } = expandFormCollections(parseReturnDraft(rawInput));
   const params = taxParamsFor(raw.taxYear, raw.filingStatus, raw.qualifyingSurvivingSpouse === true);
   const k1Expansion = expandReturnScheduleK1s(raw, params.includesSpouseWages);
   const sourceInput = expandForm2555(k1Expansion.input, params, makeLineMath(raw.roundingMode));

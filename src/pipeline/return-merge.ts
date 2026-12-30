@@ -19,7 +19,7 @@ import {
   W2Schema,
 } from "../tax/core/schemas.js";
 import { Form1099QSchema } from "../tax/core/schemas-forms.js";
-import { mergeForm8863, mergeForm8863WithStats, mergeForm8962 } from "../tax/index.js";
+import { deriveForm8962Coverage, mergeForm8863, mergeForm8863WithStats, mergeForm8962 } from "../tax/index.js";
 import { assertCapitalLotLimit, assertPreReconcileCapitalLotLimit } from "./capital-lot-limit.js";
 import { mergeDraftCapitalLots } from "./capital-lot-merge.js";
 import {
@@ -40,7 +40,6 @@ import {
   w2DedupKey,
 } from "./dedupe.js";
 import { mergeDraftForm1095AsAndForm8962, reconcilePatchedForm1095As } from "./dedupe-form1095a.js";
-import { deriveForm8962Coverage } from "./dedupe-form1095a-coverage.js";
 import { type KindMergeResult, mergeRecordsWithUniqueIds, uniqueId } from "./dedupe-record-merge.js";
 import { reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
 import { mergeCarryforwardFields, mergeDraftIso, mergeFileKeys, mergeSpecialFormFields } from "./return-merge-schedule-a.js";

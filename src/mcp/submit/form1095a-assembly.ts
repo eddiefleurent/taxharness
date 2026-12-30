@@ -5,12 +5,12 @@ import {
   mergeDraftForm1095AsAndForm8962,
   toPersistedForm1095As,
 } from "../../pipeline/dedupe-form1095a.js";
-import { deriveForm8962Coverage } from "../../pipeline/dedupe-form1095a-coverage.js";
 import { mergeRecordsWithUniqueIds } from "../../pipeline/dedupe-record-merge.js";
 import { mergeForm8962 } from "../../pipeline/return-merge.js";
 import type { RecordLifecycles } from "../../pipeline/statement-lifecycle.js";
 import type { Native1095A } from "../../pipeline/types.js";
 import type { TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { deriveForm8962Coverage } from "../../tax/index.js";
 import type { DocState, Finding } from "./records.js";
 
 interface Form1095AAssemblyResult {

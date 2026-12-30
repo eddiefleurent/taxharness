@@ -289,6 +289,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   },
   { rel: "src/tax/core/elective-deferrals.ts", slice: ["extraForms.workplaceDeferrals"] },
   { rel: "src/tax/special-adjustments.ts", slice: ["extraForms.specialAdjustments", "extraForms.creditWaterfall"] },
+  { rel: "src/tax/form-1095a-coverage.ts", slice: ["extraForms.formCollectionExpansion"] },
   { rel: "src/tax/form-collection-expansion.ts", slice: ["extraForms.formCollectionExpansion"] },
   { rel: "src/tax/federal-state-allocations.ts", slice: ["extraForms.federalStateAllocations"] },
   { rel: "src/tax/core/charitable-gifts.ts", slice: ["extraForms.charitableGifts"] },

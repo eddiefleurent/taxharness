@@ -72,6 +72,7 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/ira-deduction.ts": 0,
   "src/tax/core/elective-deferrals.ts": 0,
   "src/tax/special-adjustments.ts": 0,
+  "src/tax/form-1095a-coverage.ts": 0,
   "src/tax/form-collection-expansion.ts": 0,
   "src/tax/federal-state-allocations.ts": 0,
   "src/tax/core/charitable-gifts.ts": 0,

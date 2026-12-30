@@ -1,4 +1,5 @@
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
+import { deriveForm8962Coverage, effectiveForm8962, normalizeMarketplaceDraft } from "../../src/tax/form-1095a-coverage.ts";
 import { expandFormCollections } from "../../src/tax/form-collection-expansion.ts";
 
 function buildInput(c) {
@@ -52,6 +53,30 @@ function buildInput(c) {
 }
 
 export function evalFormCollectionExpansionRow(c) {
+  if (c.draft) return normalizeMarketplaceDraft(c.draft);
+  if (c.effective) {
+    const form = effectiveForm8962(c.effective);
+    return form ? { family: form.familySize ?? null, months: form.months?.length ?? null, annual: form.annual?.aptcCents ?? null } : null;
+  }
+  if (c.rawPolicies) {
+    const messages = [];
+    const coverage = deriveForm8962Coverage(c.rawPolicies, (message) => messages.push(message));
+    return { coverage, warnings: messages.length };
+  }
+  if (c.marketplace) {
+    const draft = normalizeMarketplaceDraft({ taxYear: 2025, filingStatus: "single", state: "none", ...c.marketplace });
+    const { input, warnings } = expandFormCollections(TaxReturnInputSchema.parse(draft));
+    const form = input.form8962;
+    const amounts = (row) => [row.enrollmentPremiumsCents, row.slcspCents, row.aptcCents];
+    return {
+      family: form?.familySize ?? null,
+      region: form?.region ?? null,
+      months: form?.months?.map(amounts) ?? null,
+      annual: form?.annual ? amounts(form.annual) : null,
+      warnings: warnings.map((warning) => warning.code),
+      overlap: warnings.some((warning) => warning.message.startsWith("Multiple Form 1095-A policies overlapped")),
+    };
+  }
   const parsed = buildInput(c);
   const { input, warnings } = expandFormCollections(parsed);
   const limitWarning = warnings.find((w) => w.code === "FORM_1098_MORTGAGE_LIMIT_REVIEW");

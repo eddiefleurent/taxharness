@@ -1,4 +1,5 @@
 import type { FederalDependent, FederalDependentCreditsInput, TaxReturnInputDraft } from "./core/schemas.js";
+import { effectiveForm8962 } from "./form-1095a-coverage.js";
 
 export type Form8962ReadinessIssue = "part_iv_v" | "incomplete";
 
@@ -96,7 +97,7 @@ export function missingForm8863DetailsMessage(input: TaxReturnInputDraft | undef
 }
 
 export function form8962ReadinessIssue(input: TaxReturnInputDraft | undefined): Form8962ReadinessIssue | null {
-  const data = input?.form8962;
+  const data = effectiveForm8962(input);
   if (!data) return "incomplete";
   const hasMonths = Array.isArray(data.months) && data.months.length >= 1 && data.months.length <= 12;
   const hasAnnual = data.annual !== undefined;

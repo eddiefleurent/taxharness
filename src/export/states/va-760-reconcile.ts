@@ -1,5 +1,6 @@
 import { roundToWholeDollarsCents, sumSafeCents } from "../../tax/core/money.js";
-import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
+import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { parseReturnDraft } from "../../tax/index.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import { stateLineCents } from "./state-field-map-kit.js";
 import type { StateArithmeticReconcileCheck, StateFieldReconcileCheck, StateTextReconcileCheck } from "./state-pdf-plan.js";
@@ -8,7 +9,7 @@ import { VA_760_FIELDS as F, vaSpouseWithholdingCents } from "./va-760-field-map
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && !input.qualifyingSurvivingSpouse;
 
 const spouseWithholdingCents = (draft: TaxReturnInputDraft, s: StateReturnResult): number =>
-  vaSpouseWithholdingCents(TaxReturnInputSchema.parse(draft), isJoint(draft), s);
+  vaSpouseWithholdingCents(parseReturnDraft(draft), isJoint(draft), s);
 
 const fromLine = (field: string, line: string): StateFieldReconcileCheck => ({
   field,

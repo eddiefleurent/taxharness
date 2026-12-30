@@ -4,7 +4,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateCode, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { FilingStatus } from "../../tax/core/schemas-forms.js";
 import type { Form8863Input, Form8863Student } from "../../tax/index.js";
-import { deriveForm8962Coverage } from "../dedupe-form1095a-coverage.js";
+import { deriveForm8962Coverage } from "../../tax/index.js";
 import { dedupeKeyWithDocFallback } from "../special-forms-assembly.js";
 import type { Native1095A, Native1098T, NativeEducationHealth } from "../types.js";
 import { hasPrintedValues, safePayer } from "./native-record-map.js";

@@ -7,6 +7,7 @@ import {
   AcceleratedDeathBenefitsInputSchema,
   type IllnessStatus,
 } from "./core/schemas-individual-breaks.js";
+import { foldForm1095As } from "./form-1095a-coverage.js";
 
 interface ExpandedFormCollections {
   input: TaxReturnInput;
@@ -266,11 +267,13 @@ function foldForm1099Ltcs(input: TaxReturnInput, warnings: EngineWarning[]): Acc
 
 export function expandFormCollections(input: TaxReturnInput): ExpandedFormCollections {
   const warnings: EngineWarning[] = [];
+  const form8962 = foldForm1095As(input, warnings);
   const scheduleA = foldForm1098s(input, warnings);
   const isoBargainElementCents = foldIsoExercises(input, warnings);
   const form982 = foldForm1099Cs(input, warnings);
   const acceleratedDeathBenefits = foldForm1099Ltcs(input, warnings);
   if (
+    form8962 === input.form8962 &&
     scheduleA === input.scheduleA &&
     isoBargainElementCents === input.isoBargainElementCents &&
     form982 === input.form982 &&
@@ -281,6 +284,7 @@ export function expandFormCollections(input: TaxReturnInput): ExpandedFormCollec
   return {
     input: {
       ...input,
+      ...(form8962 !== undefined ? { form8962 } : {}),
       ...(scheduleA !== undefined ? { scheduleA } : {}),
       isoBargainElementCents,
       ...(form982 !== undefined ? { form982 } : {}),

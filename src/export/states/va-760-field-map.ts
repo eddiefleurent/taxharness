@@ -1,7 +1,8 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge, makeLineMath } from "../../tax/core/index.js";
 import { roundToWholeDollarsCents, sumSafeCents } from "../../tax/core/money.js";
-import { type TaxReturnInput, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
+import type { TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
+import { parseReturnDraft } from "../../tax/index.js";
 import { enumerateStateWithholding, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { va760Checkboxes } from "./state-checkbox-maps.js";
@@ -137,7 +138,7 @@ function withholdingPairs(input: TaxReturnInput, joint: boolean, s: StateReturnR
 
 export function mapVa760Fields(draft: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = VA_760_FIELDS;
-  const input = TaxReturnInputSchema.parse(draft);
+  const input = parseReturnDraft(draft);
   const joint = input.filingStatus === "mfj" && !input.qualifyingSurvivingSpouse;
   const line = (number: string): number => stateLineCents(s, number) ?? 0;
   const additions = Math.max(line("2"), stateAdditionsCentsOf(s));

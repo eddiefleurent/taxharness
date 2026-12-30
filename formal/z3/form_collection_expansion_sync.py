@@ -51,8 +51,87 @@ def _rec_ltc(b1=0, b2=0, qual=False, term=False, chron=False, pd=False, re=False
     }
 
 
+def _marketplace_cases():
+    def row(a, b, c):
+        return dict(enrollmentPremiumsCents=a, slcspCents=b, aptcCents=c)
+
+    def policy(*months, annual=None):
+        result = {"months": [dict(month=n, **r) for n, r in months]}
+        if annual is not None:
+            result["annual"] = annual
+        return result
+
+    def case(name, policies, family=1, region="contiguous", warnings=0, monthly=None, annual=None, **draft):
+        forms = [dict(id=str(i), **p) for i, p in enumerate(policies)]
+        expected = dict(family=family, region=region,
+                        months=None if monthly is None else [monthly.get(i, [0, 0, 0]) for i in range(1, 13)],
+                        annual=annual, warnings=["FORM_1095_A_COVERAGE_REVIEW"] * warnings,
+                        overlap=name == "july-overlap" or name.startswith("benchmark-"))
+        return dict(name=name, marketplace=dict(form1095As=forms, **draft)), expected
+
+    zero = row(0, 0, 0)
+    july = row(30000, 45000, 12000)
+    for name, aptc, warned in (("copied-annual", 12000, 1), ("overridden-annual", 12001, 0)):
+        stored = row(30000, 45000, aptc)
+        yield case(name, [policy(annual=july)], form8962=dict(familySize=1, annual=stored), warnings=warned,
+                   annual=list(stored.values()))
+    by_month = dict(form1095As=[dict(id="0", months=[], annual=july)], form8962=dict(familySize=1, months=[july]))
+    yield dict(name="annual-entered-monthly", marketplace=by_month), dict(
+        family=1, region="contiguous", months=[list(july.values())], annual=None, warnings=[], overlap=False)
+    copied = [zero] * 6 + [july] + [zero] * 5
+    for name, coverage, warned in (("copied-mixed", copied, 1), ("overridden-mixed", copied[::-1], 0)):
+        yield case(name, [policy((7, july)), policy(annual=july)], form8962=dict(familySize=1, months=coverage),
+                   monthly={i + 1: list(r.values()) for i, r in enumerate(coverage)}, warnings=warned)
+    yield case("copied-monthly", [policy((7, july))], form8962=dict(familySize=1, months=copied),
+               monthly={7: list(july.values())})
+    yield case("manual-over-empty", [policy()], form8962=dict(familySize=1, annual=july), annual=list(july.values()))
+    for i, draft in enumerate([dict(form8962={}), dict(form1095As=[{}], form8962=[]),
+                               dict(form1095As=[{}], form8962=1), dict(form1095As=[{}], form8962="")]):
+        yield dict(name=f"unchanged-draft-{i}", draft=draft), draft
+    yield dict(name="omitted-months", rawPolicies=[dict(annual=july)]), dict(coverage=dict(annual=july), warnings=0)
+    first = policy((7, july))
+    total = policy(annual=july)
+    yield case("july-overlap", [first, policy((7, row(30000, 49000, 16000)))],
+               monthly={7: [60000, 45000, 28000]}, warnings=1, form8962={"months": []})
+    yield case("calendar-edges", [policy((1, zero), (12, july), annual=july)],
+               monthly={12: [30000, 45000, 12000]}, state="AK", region="alaska", filingStatus="mfj", family=2)
+    yield case("annual-overlap", [total, policy(annual=row(1, 2, 3))], annual=[30001, 45000, 12003],
+               state="HI", region="hawaii", filingStatus="hoh", family=2, warnings=2)
+    yield case("blank-month", [policy((1, zero)), total], annual=[30000, 45000, 12000], warnings=1, form8962={})
+    yield case("missing", [policy()], family=None, region=None, warnings=1)
+    yield case("explicit", [first], form8962=dict(familySize=3, annual=zero), family=3, annual=[0, 0, 0])
+    yield case("explicit-month", [total], form8962=dict(familySize=1, months=[zero] * 12), monthly={})
+    yield case("partial", [first], form8962=dict(familySize=4, months=[]), family=4, monthly={7: [30000, 45000, 12000]})
+    for i, amounts in enumerate([(1, 0, 0), (0, 1, 0), (0, 0, 1)]):
+        r = row(*amounts)
+        yield case(f"mixed-{i}", [policy((2, r), annual=zero), total], monthly={2: list(amounts)}, warnings=2)
+        yield case(f"benchmark-{i}", [policy((2, r)), policy((2, july))],
+                   monthly={2: [30000 + amounts[0], amounts[1] or 45000, 12000 + amounts[2]]}, warnings=1)
+    yield case("mfs", [first], filingStatus="mfs", monthly={7: [30000, 45000, 12000]})
+    yield case("surviving", [first], filingStatus="mfj", qualifyingSurvivingSpouse=True, monthly={7: [30000, 45000, 12000]})
+    yield case("claimable", [first], filingStatus="mfj", spouseClaimable=True, monthly={7: [30000, 45000, 12000]})
+    for count in (19, 20):
+        yield case(f"family-{count}", [first], family=20, federalDependentCredits=dict(dependents=[{}] * count),
+                   monthly={7: [30000, 45000, 12000]}, warnings=count - 19)
+    yield case("one-cent", [dict(annual=row(0, 1, 0))], annual=[0, 1, 0], warnings=1)
+    yield case("annual-no-benchmark", [policy(annual=zero)], annual=[0, 0, 0], warnings=1)
+    yield case("annual-zero", [policy(annual=zero), total], annual=[30000, 45000, 12000], warnings=1)
+
+
+def _effective_cases():
+    pair = dict(enrollmentPremiumsCents=5, slcspCents=4, aptcCents=3)
+    base = dict(taxYear=2025, filingStatus="single", state="none")
+    monthly = [dict(id="m", months=[dict(month=2, **pair)])]
+    yield dict(name="effective-no-policies", effective=dict(base, form8962=dict(familySize=7))), dict(family=7, months=None, annual=None)
+    yield dict(name="effective-empty", effective=base), None
+    yield dict(name="effective-derived", effective=dict(base, form1095As=monthly)), dict(family=1, months=12, annual=None)
+    yield dict(name="effective-unparsable", effective=dict(base, taxYear=1, form1095As=monthly, form8962=dict(familySize=6))), dict(family=6, months=None, annual=None)
+
+
 def form_collection_expansion_sync_cases() -> list[dict]:
     return [
+        *(c for c, _ in _marketplace_cases()),
+        *(c for c, _ in _effective_cases()),
         {"name": "empty-passthrough"},
         {"name": "empty-arrays-passthrough", "form1098s": [], "isoExercises": [], "form1099Cs": [], "form1099Ltcs": []},
         {"name": "1098-all-zero", "form1098s": [_rec1098()]},
@@ -135,6 +214,8 @@ def form_collection_expansion_sync_cases() -> list[dict]:
 
 
 def form_collection_expansion_sync_expected(case: dict) -> dict:
+    if any(key in case for key in ("marketplace", "draft", "rawPolicies", "effective")):
+        return next(expected for c, expected in (*_marketplace_cases(), *_effective_cases()) if c == case)
     sch_a = case.get("scheduleA")
     r98 = case.get("form1098s") or []
     f98, _ = _fold_1098_model(
