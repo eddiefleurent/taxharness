@@ -41,15 +41,23 @@ SUM_FIELDS = (
 )
 
 
-def state_charity_model(pools, extra_cash, farmer, floor, agi, mode: str, mutant: str | None = None):
-    lined = {name: nonnegative_line(pools[name], mode) for name in CHARITY_POOLS}
-    lined["cash"] = lined["cash"] + zmax(0, extra_cash)
-    remaining = IntVal(0) if mutant == "skip_floor" else zmax(0, floor)
+def _absorb_floor_order(lined, remaining, order):
     after = {}
-    for name in ("nc30", "cons", "nc50", "cash"):
+    for name in order:
         used = zmin(remaining, lined[name])
         after[name] = lined[name] - used
         remaining = remaining - used
+    return after
+
+
+def state_charity_model(pools, extra_cash, farmer, floor, agi, mode: str, mutant: str | None = None):
+    lined = {name: nonnegative_line(pools[name], mode) for name in CHARITY_POOLS}
+    cons_carry = nonnegative_line(pools.get("consCarry", IntVal(0)), mode)
+    lined["cash"] = lined["cash"] + zmax(0, extra_cash)
+    remaining = IntVal(0) if mutant == "skip_floor" else zmax(0, floor)
+    after_50 = _absorb_floor_order(lined, remaining, ("nc30", "cons", "nc50", "cash"))
+    after_100 = _absorb_floor_order(lined, remaining, ("nc30", "nc50", "cash", "cons"))
+    after = {name: If(farmer, after_100[name], after_50[name]) for name in CHARITY_POOLS}
 
     positive_agi = zmax(0, agi)
     sixty, half, thirty = (rate_nonnegative(positive_agi, n, d, mode) for n, d in ((3, 5), (1, 2), (3, 10)))
@@ -60,7 +68,10 @@ def state_charity_model(pools, extra_cash, farmer, floor, agi, mode: str, mutant
     if mutant != "noncash30_ignores_shared_room":
         nc30 = zmin(nc30, zmax(0, room - nc50))
     ceiling = If(farmer, positive_agi, half)
-    cons = zmin(after["cons"], zmax(0, ceiling - cash - nc50 - nc30))
+    cons_room = zmax(0, ceiling - cash - nc50 - nc30)
+    cons_cur = zmin(after["cons"], cons_room)
+    cons_cf = zmin(cons_carry, cons_room - cons_cur)
+    cons = cons_cur + cons_cf
     return cash + nc50 + nc30 + cons
 
 
@@ -201,6 +212,7 @@ def prove_state_itemized_deductions() -> None:
 
 def _charity_row(vec: dict, mutant: str | None = None) -> int:
     pools = {name: IntVal(vec[name]) for name in CHARITY_POOLS}
+    pools["consCarry"] = IntVal(vec.get("consCarry", 0))
     mode = vec["mode"]
     floor = rate_nonnegative(zmax(0, IntVal(vec["agi"])), 1, 200, mode)
     total = state_charity_model(
@@ -229,6 +241,8 @@ def _charity_vectors() -> list[dict]:
         dict(agi=10_000_000, cash=1_000_050, nc30=20_000, nc50=15_000, cons=0, farmer=False),
         dict(agi=10_000_000, cash=2_000_000, nc30=1_000_000, nc50=4_000_000, cons=3_000_000, farmer=False),
         dict(agi=10_000_000, cash=2_000_000, nc30=0, nc50=0, cons=20_000_000, farmer=True),
+        dict(agi=10_000_000, cash=6_050_000, nc30=0, nc50=0, cons=4_000_000, farmer=True),
+        dict(agi=40_000_000, cash=0, nc30=0, nc50=0, cons=0, consCarry=5_000_000, farmer=False),
         dict(agi=-500, cash=1_000, nc30=1_000, nc50=1_000, cons=0, farmer=False),
     )
     return [dict(mode=mode, **scenario) for mode in ROUNDING_MODES for scenario in scenarios]

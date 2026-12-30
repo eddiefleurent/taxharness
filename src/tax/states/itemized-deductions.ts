@@ -1,4 +1,8 @@
-import { calculateSpecializedCharitableGifts } from "../core/charitable-gifts.js";
+import {
+  applyCharitableFloorToCurrentGifts,
+  calculateSpecializedCharitableGifts,
+  resolveConservationEasementDeduction,
+} from "../core/charitable-gifts.js";
 import { capLtcPremiumsCents, d, makeLineMath, taxParamsFor } from "../core/index.js";
 import type { LineMath } from "../core/line-math.js";
 import { rateToRational, roundRationalHalfUpToCents, sumSafeCents } from "../core/money.js";
@@ -123,15 +127,10 @@ export function cappedCharitableDeductionCents(
   const nonCash30Cents = sumSafeCents([sch ? line(sch.charitableNonCashCents) : 0, specialized?.additionalNonCash30Cents ?? 0]);
   const nonCash50Cents = specialized?.additionalNonCash50Cents ?? 0;
   const charitableNonCashCents = sumSafeCents([nonCash30Cents, nonCash50Cents]);
-  const conservationPoolCents = specialized?.conservationPoolCents ?? 0;
+  const conservation = specialized ?? { conservationCurrentCents: 0, conservationCarryforwardInCents: 0, conservationIs100Pct: false };
   const effectiveFloorCents = Math.max(0, floorCents);
-  const nonCash30AfterFloorCents = Math.max(0, sumSafeCents([nonCash30Cents, -effectiveFloorCents]));
-  const floorAfterNonCash30Cents = Math.max(0, sumSafeCents([effectiveFloorCents, -nonCash30Cents]));
-  const conservationAfterFloorCents = Math.max(0, sumSafeCents([conservationPoolCents, -floorAfterNonCash30Cents]));
-  const floorAfterConservationCents = Math.max(0, sumSafeCents([floorAfterNonCash30Cents, -conservationPoolCents]));
-  const nonCash50AfterFloorCents = Math.max(0, sumSafeCents([nonCash50Cents, -floorAfterConservationCents]));
-  const floorBeforeCashCents = Math.max(0, sumSafeCents([floorAfterConservationCents, -nonCash50Cents]));
-  const cashAfterFloorCents = Math.max(0, sumSafeCents([charitableCashCents, -floorBeforeCashCents]));
+  const { nonCash30AfterFloorCents, nonCash50AfterFloorCents, cashAfterFloorCents, conservationCurrentAfterFloorCents } =
+    applyCharitableFloorToCurrentGifts(effectiveFloorCents, nonCash30Cents, nonCash50Cents, charitableCashCents, conservation);
   const cashDeductibleCents = Math.min(cashAfterFloorCents, applyRationalRate(positiveAgiCents, 3n, 5n));
   const remaining50RoomCents = Math.max(0, sumSafeCents([applyRationalRate(positiveAgiCents, 1n, 2n), -cashDeductibleCents]));
   const nonCash50DeductibleCents = Math.min(nonCash50AfterFloorCents, remaining50RoomCents);
@@ -142,10 +141,12 @@ export function cappedCharitableDeductionCents(
   );
   const nonCashDeductibleCents = sumSafeCents([nonCash50DeductibleCents, nonCash30DeductibleCents]);
   const conservationCeilingCents = specialized?.conservationIs100Pct ? positiveAgiCents : applyRationalRate(positiveAgiCents, 1n, 2n);
-  const conservationDeductibleCents = Math.min(
-    conservationAfterFloorCents,
-    Math.max(0, sumSafeCents([conservationCeilingCents, -cashDeductibleCents, -nonCashDeductibleCents])),
-  );
+  const conservationRoomCents = Math.max(0, sumSafeCents([conservationCeilingCents, -cashDeductibleCents, -nonCashDeductibleCents]));
+  const conservationDeductibleCents = resolveConservationEasementDeduction(
+    conservation,
+    conservationCurrentAfterFloorCents,
+    conservationRoomCents,
+  ).deductibleCents;
   return {
     charitableCashCents,
     charitableNonCashCents,

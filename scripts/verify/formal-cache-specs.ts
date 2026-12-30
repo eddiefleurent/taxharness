@@ -60,6 +60,7 @@ export function formalZ3CacheMap(formalDir: string, pythonPath: string): Record<
         "src/ui/draft/return-merge.ts",
         "src/tax/prior-return-summary.ts",
         "src/tax/core/schemas-forms.ts",
+        "src/tax/core/schemas-form-2210.ts",
         "src/tax/core/schemas.ts",
         "src/tax/core/schemas-business-investor.ts",
         "src/tax/core/continuity.ts",
