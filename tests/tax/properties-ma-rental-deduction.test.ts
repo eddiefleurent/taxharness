@@ -314,4 +314,121 @@ describe("Property: Massachusetts Rental Deduction (M.G.L. c. 62, § 3(B)(a)(9))
     expect(mapped.text[MA_FORM1_NRPY_FIELDS.rentPaid]).toBe("12000");
     expect(mapped.text[MA_FORM1_NRPY_FIELDS.rentalDeduction]).toBe("4000");
   });
+
+  it("disallows the rental deduction and omits Form 1-NR/PY lines 18a/18 and PDF fields for nonresidents across all years and statuses", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<TaxYear>(...TAX_YEARS),
+        fc.constantFrom<FilingStatus>(...FILING_STATUSES),
+        fc.integer({ min: 1, max: 40_000 }),
+        fc.oneof(fc.integer({ min: 50_000, max: 200_000 }), fc.integer({ min: 1_150_000, max: 1_500_000 })),
+        (taxYear, filingStatus, rentDollars, wagesDollars) => {
+          const base: TaxReturnInputDraft = {
+            taxYear,
+            filingStatus,
+            state: "NH",
+            roundingMode: "wholeDollar",
+            federalDependentCredits: { dependents: [] },
+            partYearStates: [
+              { state: "NH", residency: "full_year", stateSourceIncomeCents: 0 },
+              { state: "MA", residency: "nonresident", stateSourceIncomeCents: d(wagesDollars) },
+            ],
+            w2s: [
+              {
+                id: "w1",
+                owner: "primary",
+                employer: "Bay Co",
+                box1WagesCents: d(wagesDollars),
+                box2FedWithheldCents: d(20_000),
+                state: "MA",
+                box16StateWagesCents: d(wagesDollars),
+                box17StateWithheldCents: d(4_000),
+              },
+            ],
+          };
+          const withoutRent = calculateReturn(base);
+          const withRentInput = TaxReturnInputSchema.parse({ ...base, maRentPaidCents: d(rentDollars) });
+          const withRent = calculateReturn(withRentInput);
+          const maWithout = withoutRent.stateReturns?.find((s) => s.code === "MA");
+          const maWith = withRent.stateReturns?.find((s) => s.code === "MA");
+          expect(maWithout?.formName).toBe("Form 1-NR/PY");
+          expect(maWith?.formName).toBe("Form 1-NR/PY");
+          if (!maWithout || !maWith) return;
+
+          expect(maWith.taxableIncomeCents).toBe(maWithout.taxableIncomeCents);
+          expect(maWith.lines.find((row) => row.line === "26")?.amountCents).toBe(
+            maWithout.lines.find((row) => row.line === "26")?.amountCents,
+          );
+          expect(maWith.lines.find((row) => row.line === "32b")?.amountCents).toBe(
+            maWithout.lines.find((row) => row.line === "32b")?.amountCents,
+          );
+          expect(maWith.totalTaxCents).toBe(maWithout.totalTaxCents);
+          expect(maWith.lines.find((row) => row.line === "18a")).toBeUndefined();
+          expect(maWith.lines.find((row) => row.line === "18")).toBeUndefined();
+
+          const residency = withRentInput.partYearStates?.find((e) => e.state === "MA");
+          const mapped = mapMaForm1NrPyFields(withRentInput, maWith, withRent, residency);
+          expect(mapped.text[MA_FORM1_NRPY_FIELDS.rentPaid]).toBeUndefined();
+          expect(mapped.text[MA_FORM1_NRPY_FIELDS.rentalDeduction]).toBeUndefined();
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  it("does not understate tax or 4% surtax for 2022, MFS, or high-income 2024 nonresident filers with MA rent", () => {
+    const cases: Array<{ taxYear: TaxYear; filingStatus: FilingStatus; wagesDollars: number; expectSurtax: boolean }> = [
+      { taxYear: 2024, filingStatus: "single", wagesDollars: 100_000, expectSurtax: false },
+      { taxYear: 2024, filingStatus: "single", wagesDollars: 1_200_000, expectSurtax: true },
+      { taxYear: 2022, filingStatus: "single", wagesDollars: 100_000, expectSurtax: false },
+      { taxYear: 2024, filingStatus: "mfs", wagesDollars: 100_000, expectSurtax: false },
+    ];
+    for (const c of cases) {
+      const base: TaxReturnInputDraft = {
+        taxYear: c.taxYear,
+        filingStatus: c.filingStatus,
+        state: "NH",
+        roundingMode: "wholeDollar",
+        federalDependentCredits: { dependents: [] },
+        partYearStates: [
+          { state: "NH", residency: "full_year", stateSourceIncomeCents: 0 },
+          { state: "MA", residency: "nonresident", stateSourceIncomeCents: d(c.wagesDollars) },
+        ],
+        w2s: [
+          {
+            id: "w1",
+            owner: "primary",
+            employer: "Bay Co",
+            box1WagesCents: d(c.wagesDollars),
+            box2FedWithheldCents: d(20_000),
+            state: "MA",
+            box16StateWagesCents: d(c.wagesDollars),
+            box17StateWithheldCents: d(4_000),
+          },
+        ],
+      };
+      const withoutRent = calculateReturn(base).stateReturns?.find((s) => s.code === "MA");
+      const withRentInput = TaxReturnInputSchema.parse({ ...base, maRentPaidCents: d(12_000) });
+      const withRentFull = calculateReturn(withRentInput);
+      const withRent = withRentFull.stateReturns?.find((s) => s.code === "MA");
+      expect(withoutRent?.formName).toBe("Form 1-NR/PY");
+      expect(withRent?.formName).toBe("Form 1-NR/PY");
+      if (!withoutRent || !withRent) return;
+
+      const surtax = withRent.lines.find((row) => row.line === "32b")?.amountCents ?? 0;
+      if (c.expectSurtax) {
+        expect(surtax).toBeGreaterThan(0);
+      }
+      expect(withRent.taxableIncomeCents).toBe(withoutRent.taxableIncomeCents);
+      expect(surtax).toBe(withoutRent.lines.find((row) => row.line === "32b")?.amountCents ?? 0);
+      expect(withRent.totalTaxCents).toBe(withoutRent.totalTaxCents);
+      expect(withRent.lines.find((row) => row.line === "18a")).toBeUndefined();
+      expect(withRent.lines.find((row) => row.line === "18")).toBeUndefined();
+
+      const residency = withRentInput.partYearStates?.find((e) => e.state === "MA");
+      const mapped = mapMaForm1NrPyFields(withRentInput, withRent, withRentFull, residency);
+      expect(mapped.text[MA_FORM1_NRPY_FIELDS.rentPaid]).toBeUndefined();
+      expect(mapped.text[MA_FORM1_NRPY_FIELDS.rentalDeduction]).toBeUndefined();
+    }
+  });
 });
