@@ -83,10 +83,9 @@ export function schedule1OtherIncomeAttribution(
             ? ["input.acceleratedDeathBenefits"]
             : [];
   const hsaSources: string[] = [];
-  if (hsaResidualCents !== 0 && fed.hsa) {
-    const hsaEmployerExcess = sumSafeCents([hsaResidualCents, -hsaEarningsCents]);
+  if (fed.hsa && (hsaResidualCents !== 0 || hsaEarningsCents !== 0)) {
     if (hsaEarningsCents !== 0) hsaSources.push("input.form1099SAs");
-    if (hsaEmployerExcess !== 0) hsaSources.push("input.w2s");
+    if (hsaResidualCents !== 0) hsaSources.push("input.w2s");
     if (input.hsa) hsaSources.push("input.hsa");
   }
   const otherIncomeSources = [
@@ -100,12 +99,13 @@ export function schedule1OtherIncomeAttribution(
   ];
   const source = otherIncomeSources.length > 0 ? otherIncomeSources.join(" + ") : "unattributed";
   const onlySource = otherIncomeSources.length === 1 ? otherIncomeSources[0] : undefined;
+  const canceledDebtOnly = canceledDebtSources.length > 0 && otherIncomeSources.every((entry) => canceledDebtSources.includes(entry));
   const label =
     onlySource === "input.form1099Qs"
       ? "Other income (Form 1099-Q taxable earnings)"
       : onlySource === "input.form1099Miscs"
         ? "Other income (Form 1099-MISC)"
-        : canceledDebtSources.length === 1 && otherIncomeSources[0] === canceledDebtSources[0]
+        : canceledDebtOnly
           ? "Other income (canceled debt)"
           : "Other income";
   return { line8zCents, source, label };

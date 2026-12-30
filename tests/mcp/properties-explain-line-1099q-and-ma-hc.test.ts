@@ -425,6 +425,115 @@ describe("explain_line Schedule 1 line 8z 1099-Q provenance and MA Schedule HC e
     );
   });
 
+  it("explains a Schedule 1 line 8a NOL deduction on lines 8a and 10 with no line 8z income", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 100, max: 1_000_000 }), (varyingCents) => {
+        for (const nolCents of [1_000_000, varyingCents]) {
+          const input = TaxReturnInputSchema.parse({
+            taxYear: 2025,
+            filingStatus: "single",
+            state: "none",
+            roundingMode: "cents",
+            w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 10_000_000, box2FedWithheldCents: 1_000_000 }],
+            nolCarryforward: { post2017CarryforwardCents: nolCents },
+          });
+          const line8aResult = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "8a" });
+          expect(line8aResult.isError).toBeUndefined();
+          const line8a = parseResult<ExplainLinePayload>(line8aResult);
+          expect(line8a.line.amountCents).toBe(-nolCents);
+          expect(line8a.line.label).toBe("Net operating loss deduction");
+          expect(line8a.line.given.some((fact) => fact.source === "input.nolCarryforward" && fact.amountCents === -nolCents)).toBe(true);
+
+          const line10Result = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "10" });
+          expect(line10Result.isError).toBeUndefined();
+          const line10 = parseResult<ExplainLinePayload>(line10Result);
+          expect(line10.line.amountCents).toBe(-nolCents);
+          expect(JSON.stringify(line10.line)).not.toContain("No Schedule 1 Part I income -> $0");
+          expect(line10.graph?.transitiveFacts.some((fact) => fact.source === "input.nolCarryforward")).toBe(true);
+
+          const result = calculateReturn(input);
+          const provenance = buildReturnProvenance(input, result);
+          const line8aProvenance = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "8a");
+          const line10Provenance = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "10");
+          expect(line8aProvenance?.amountCents).toBe(-nolCents);
+          expect(line10Provenance?.amountCents).toBe(-nolCents);
+          expect(line10Provenance?.steps.at(-1)?.from).toContain(line8aProvenance?.steps.at(-1)?.id);
+          expect(line10Provenance?.assumed).toEqual([]);
+        }
+      }),
+      { numRuns: 8 },
+    );
+  });
+
+  it("uses the generic Other income label when canceled debt combines with accelerated death benefits", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 2_000_000 }), fc.integer({ min: 1, max: 2_000_000 }), (debtCents, adbCents) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          roundingMode: "cents",
+          w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
+          form1099Cs: [{ creditor: "Bank", box2AmountOfDebtDischargedCents: debtCents }],
+          acceleratedDeathBenefits: { grossBenefitsReceivedCents: adbCents },
+        });
+        const explain = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "8z" });
+        expect(explain.isError).toBeUndefined();
+        const payload = parseResult<ExplainLinePayload>(explain);
+        expect(payload.line.amountCents).toBe(debtCents + adbCents);
+        expect(payload.line.label).toBe("Other income");
+        expect(
+          payload.line.given.some(
+            (fact) =>
+              fact.amountCents === debtCents + adbCents &&
+              fact.source.includes("input.form1099Cs") &&
+              fact.source.includes("input.acceleratedDeathBenefits"),
+          ),
+        ).toBe(true);
+
+        const result = calculateReturn(input);
+        const provenance = buildReturnProvenance(input, result);
+        const line = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "8z");
+        expect(line?.label).toBe("Other income");
+        expect(line?.amountCents).toBe(debtCents + adbCents);
+      }),
+      { numRuns: 8 },
+    );
+  });
+
+  it("cites input.form1099SAs for standalone code-2 HSA earnings on excess contributions", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 200_000 }), (earningsCents) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          roundingMode: "cents",
+          w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
+          form1099SAs: [
+            {
+              payerName: "HSA Bank",
+              owner: "primary",
+              box1GrossDistributionCents: earningsCents,
+              box2EarningsOnExcessCents: earningsCents,
+              distributionCode: "2",
+            },
+          ],
+        });
+        const explain = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "8z" });
+        expect(explain.isError).toBeUndefined();
+        const payload = parseResult<ExplainLinePayload>(explain);
+        expect(payload.line.amountCents).toBe(earningsCents);
+        expect(payload.line.given.some((fact) => fact.source.includes("input.form1099SAs") && fact.amountCents === earningsCents)).toBe(
+          true,
+        );
+        expect(JSON.stringify(payload.line)).not.toContain("unattributed");
+        expect(JSON.stringify(payload.line)).not.toContain("input.w2s");
+      }),
+      { numRuns: 10 },
+    );
+  });
+
   it("emits MA_SCHEDULE_HC_REQUIRED in MA Form 1 export warnings with zero invariants", async () => {
     await fc.assert(
       fc.property(fc.integer({ min: 1_000_000, max: 20_000_000 }), fc.integer({ min: 0, max: 1_000_000 }), (wagesCents, withheldCents) => {

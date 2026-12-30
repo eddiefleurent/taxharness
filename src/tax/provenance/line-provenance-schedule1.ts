@@ -45,6 +45,7 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   const alaska = fed.alaskaPermanentFundDividendsCents ?? 0;
   const stateRefund = fed.taxableStateTaxRefundCents ?? 0;
   const form2555ExclusionCents = fed.form2555?.netExclusionCents ?? 0;
+  const nolLine8aCents = fed.nolCarryforward?.schedule1Line8aCents ?? 0;
   const otherIncome = schedule1OtherIncomeAttribution(input, fed, {
     hsaOtherIncomeCents,
     form2555ExclusionCents,
@@ -64,6 +65,7 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
     unemployment,
     gambling,
     form2555ExclusionCents,
+    nolLine8aCents,
     alaska,
     excessBusinessLossLine8pCents,
     line8zCents,
@@ -133,6 +135,17 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
     "input.form1099Gs",
     "Schedule 1 line 7; IRC §85",
     "Unemployment compensation reported on Form 1099-G",
+    part1Parts,
+    out,
+  );
+  emitPartLine(
+    ctx,
+    "8a",
+    "Net operating loss deduction",
+    nolLine8aCents,
+    "input.nolCarryforward",
+    "Schedule 1 line 8a; IRC §172",
+    "Net operating loss deduction",
     part1Parts,
     out,
   );
