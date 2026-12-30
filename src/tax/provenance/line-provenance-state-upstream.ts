@@ -2,6 +2,7 @@ import type { Form2441Result } from "../core/form-2441.js";
 import { form1040LineLabels, formatUsd, taxParamsFor } from "../core/index.js";
 import type { TaxReturnInput } from "../core/schemas.js";
 import type { StateReturnResult } from "../core/state-types.js";
+import { mdDependentCareQualifyingPersons } from "../states/index.js";
 import { includedW2Entries } from "./line-provenance-support.js";
 import type { LineTrace } from "./line-provenance-trace.js";
 
@@ -77,11 +78,8 @@ const RULES: Partial<Record<StateReturnResult["code"], Readonly<Record<string, R
     "9": (s) => {
       const enteredCents = s.input.dependentCareExpensesCents;
       const form2441 = s.federal2441();
-      const persons =
-        form2441?.qualifyingPersons ??
-        s.input.dependentCareQualifyingPersons ??
-        Math.min(2, s.input.federalDependentCredits?.dependents?.length ?? 0);
-      const capCents = persons >= 2 ? 600_000 : 300_000;
+      const persons = mdDependentCareQualifyingPersons(s.input);
+      const capCents = persons >= 2 ? 600_000 : persons === 1 ? 300_000 : 0;
       const capLabel = formatUsd(capCents);
       const eligibleCents = form2441?.eligibleExpensesCents ?? enteredCents;
       const personsLabel = persons === 1 ? "1 qualifying person" : `${persons} qualifying persons`;
@@ -99,7 +97,7 @@ const RULES: Partial<Record<StateReturnResult["code"], Readonly<Record<string, R
           personsLabel,
           s.input.dependentCareQualifyingPersons !== undefined
             ? "input.dependentCareQualifyingPersons"
-            : "federal.form2441.qualifyingPersons",
+            : "input.federalDependentCredits.dependents",
           undefined,
           `${personsLabel} for the Maryland dependent care subtraction (cap ${capLabel})`,
         ),

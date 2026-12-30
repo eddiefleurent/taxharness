@@ -313,4 +313,33 @@ describe("Schedule C and MD provenance completeness", () => {
       { numRuns: 12 },
     );
   });
+
+  it("explains the $3,000 MD line 9 cap when the spouse is the second Form 2441 qualifying person", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 40_000, max: 120_000 }), async (wages) => {
+        const { prov } = explain({
+          taxYear: 2025,
+          filingStatus: "mfj",
+          state: "MD",
+          mdCounty: "Howard",
+          spouseIncapableOfSelfCare: true,
+          w2s: [w2("MD", wages), { ...w2("MD", wages), id: "w-spouse", owner: "spouse" }],
+          federalDependentCredits: { dependents: [{ age: 4, qualifyingChildUnder17: true, tin: "work_ssn" }] },
+          dependentCareExpensesCents: 500_000,
+        });
+        const nine = find(prov.states.MD!, "9");
+        expect(nine.amountCents).toBe(300_000);
+        expect(given(nine, "input.dependentCareExpensesCents")).toEqual([500_000]);
+        expect(nine.given.some((fact) => fact.label === "1 qualifying person")).toBe(true);
+        expect(nine.given.some((fact) => fact.source === "Form 502 line 9" && fact.amountCents === 300_000)).toBe(true);
+        const text = [...nine.given.map((fact) => `${fact.label} ${fact.summary ?? ""}`), ...nine.steps.map((step) => step.statement)].join(
+          " ",
+        );
+        expect(text).toContain("$3,000");
+        expect(text).not.toContain("$6,000");
+        expect(text).not.toContain("2 qualifying persons");
+      }),
+      { numRuns: 12 },
+    );
+  });
 });
