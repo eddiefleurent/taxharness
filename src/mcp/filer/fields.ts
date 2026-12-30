@@ -11,6 +11,7 @@ import { isCommunityPropertyMfsReturn } from "../../tax/scope-fences.js";
 import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { FEDERAL_IDENTITY_TAGS, PER_PERSON_FORMS } from "./federal-tags.js";
 import type { FilerIdentity, FilerPerson } from "./input.js";
+import { STATE_MFS_SHARED_SPOUSE_KEYS, STATE_MFS_SPOUSE_TAGS } from "./state-mfs-tags.js";
 import { STATE_IDENTITY_TAGS } from "./state-tags.js";
 
 interface TagContext {
@@ -19,6 +20,7 @@ interface TagContext {
   joint: boolean;
   allowSpouse?: boolean;
   separate?: boolean;
+  stateMfs?: boolean;
   maxLength: number | undefined;
 }
 
@@ -76,23 +78,29 @@ function personTag(tag: string, ctx: TagContext): string | undefined {
     case "last4":
       return firstFourLetters(filer.primary.last);
     case "spFirst":
-      return ctx.joint || ctx.allowSpouse ? filer.spouse?.first : undefined;
+      return ctx.joint || ctx.allowSpouse || ctx.stateMfs ? filer.spouse?.first : undefined;
     case "spLast":
-      return ctx.joint || ctx.allowSpouse ? filer.spouse?.last : undefined;
+      return ctx.joint || ctx.allowSpouse || ctx.stateMfs ? filer.spouse?.last : undefined;
     case "spLastDiff":
-      return (ctx.joint || ctx.allowSpouse) && filer.spouse && filer.spouse.last !== filer.primary.last ? filer.spouse.last : undefined;
+      return (ctx.joint || ctx.allowSpouse || ctx.stateMfs) && filer.spouse && filer.spouse.last !== filer.primary.last
+        ? filer.spouse.last
+        : undefined;
+    case "spName":
+      return (ctx.joint || ctx.allowSpouse || ctx.stateMfs) && filer.spouse ? fullName(filer.spouse) : undefined;
     case "spSsnA":
-      return ctx.joint || ctx.allowSpouse ? filer.spouse?.ssn.slice(0, 3) : undefined;
+      return ctx.joint || ctx.allowSpouse || ctx.stateMfs ? filer.spouse?.ssn.slice(0, 3) : undefined;
     case "spSsnB":
-      return ctx.joint || ctx.allowSpouse ? filer.spouse?.ssn.slice(3, 5) : undefined;
+      return ctx.joint || ctx.allowSpouse || ctx.stateMfs ? filer.spouse?.ssn.slice(3, 5) : undefined;
     case "spSsnC":
-      return ctx.joint || ctx.allowSpouse ? filer.spouse?.ssn.slice(5) : undefined;
+      return ctx.joint || ctx.allowSpouse || ctx.stateMfs ? filer.spouse?.ssn.slice(5) : undefined;
     case "spSsn":
-      return (ctx.joint || ctx.allowSpouse || ctx.separate) && filer.spouse ? formatSsn(filer.spouse.ssn, ctx.maxLength) : undefined;
+      return (ctx.joint || ctx.allowSpouse || ctx.separate || ctx.stateMfs) && filer.spouse
+        ? formatSsn(filer.spouse.ssn, ctx.maxLength)
+        : undefined;
     case "mfsSpouseName":
       return ctx.separate && filer.spouse ? fullName(filer.spouse) : undefined;
     case "spLast4":
-      return (ctx.joint || ctx.allowSpouse) && filer.spouse ? firstFourLetters(filer.spouse.last) : undefined;
+      return (ctx.joint || ctx.allowSpouse || ctx.stateMfs) && filer.spouse ? firstFourLetters(filer.spouse.last) : undefined;
     case "lastFirst":
       return lastFirst(filer, ctx.joint);
     default:
@@ -103,7 +111,7 @@ function personTag(tag: string, ctx: TagContext): string | undefined {
 function tagValue(tag: string, ctx: TagContext): string | boolean | undefined {
   const { filer } = ctx;
   if (tag.startsWith("ssnd")) return digitValue(filer.primary.ssn, tag.slice(4));
-  if (tag.startsWith("spd")) return ctx.joint || ctx.allowSpouse ? digitValue(filer.spouse?.ssn, tag.slice(3)) : undefined;
+  if (tag.startsWith("spd")) return ctx.joint || ctx.allowSpouse || ctx.stateMfs ? digitValue(filer.spouse?.ssn, tag.slice(3)) : undefined;
   switch (tag) {
     case "street":
       return filer.streetAddress;
@@ -163,9 +171,10 @@ function fill(
   joint: boolean,
   allowSpouse = false,
   separate = false,
+  stateMfs = false,
 ): boolean {
   const maxLength = field instanceof PDFTextField ? field.getMaxLength() : undefined;
-  const value = tagValue(tag, { filer, owner, joint, allowSpouse, separate, maxLength });
+  const value = tagValue(tag, { filer, owner, joint, allowSpouse, separate, stateMfs, maxLength });
   if (value === undefined || value === "") return false;
   putValue(field, value);
   return true;
@@ -173,18 +182,59 @@ function fill(
 
 interface FilerFillSummary {
   filledFields: number;
+  mfsSpouseStatus?: "filled" | "missing" | "unmapped";
 }
 
-export function applyFilerToStateDocument(doc: PDFDocument, templateKey: string, filer: FilerIdentity, joint?: boolean): FilerFillSummary {
+function isSpouseTag(tag: string): boolean {
+  return tag.startsWith("sp");
+}
+
+export function applyFilerToStateDocument(
+  doc: PDFDocument,
+  templateKey: string,
+  filer: FilerIdentity,
+  joint?: boolean,
+  filingStatus?: TaxReturnInput["filingStatus"],
+): FilerFillSummary {
   const tags = STATE_IDENTITY_TAGS[templateKey];
   const effectiveJoint = joint ?? filer.spouse !== undefined;
+  const mfs = filingStatus === "mfs";
+  const sharedSpouse = mfs && STATE_MFS_SHARED_SPOUSE_KEYS.has(templateKey);
+  const mfsTags = mfs ? STATE_MFS_SPOUSE_TAGS[templateKey] : undefined;
   let filledFields = 0;
+  let spouseFieldsFilled = 0;
   if (!tags) return { filledFields };
   for (const field of doc.getForm().getFields()) {
     const tag = tags[field.getName()];
-    if (tag !== undefined && fill(field, tag, filer, filer.primary, effectiveJoint)) filledFields += 1;
+    if (tag !== undefined && fill(field, tag, filer, filer.primary, effectiveJoint, false, false, sharedSpouse)) {
+      filledFields += 1;
+      if (mfs && isSpouseTag(tag)) spouseFieldsFilled += 1;
+    }
   }
-  return { filledFields };
+  if (mfsTags) {
+    const formFieldNames = new Set(
+      doc
+        .getForm()
+        .getFields()
+        .map((field) => field.getName()),
+    );
+    for (const field of doc.getForm().getFields()) {
+      const tag = mfsTags[field.getName()];
+      if (tag !== undefined && fill(field, tag, filer, filer.primary, effectiveJoint, false, false, true)) {
+        filledFields += 1;
+        spouseFieldsFilled += 1;
+      }
+    }
+    if (filer.spouse === undefined) return { filledFields };
+    const allOverrideFieldsFound = Object.keys(mfsTags).every((name) => formFieldNames.has(name));
+    const sharedExpected = sharedSpouse && Object.values(tags).some(isSpouseTag);
+    const sharedFilled = !sharedExpected || Object.entries(tags).some(([name, tag]) => isSpouseTag(tag) && formFieldNames.has(name));
+    return { filledFields, mfsSpouseStatus: spouseFieldsFilled > 0 && allOverrideFieldsFound && sharedFilled ? "filled" : "missing" };
+  }
+  if (!mfs || filer.spouse === undefined) return { filledFields };
+  if (!sharedSpouse) return { filledFields, mfsSpouseStatus: "unmapped" };
+  const hasSpouseTags = Object.values(tags).some(isSpouseTag);
+  return { filledFields, mfsSpouseStatus: hasSpouseTags && spouseFieldsFilled > 0 ? "filled" : hasSpouseTags ? "missing" : "unmapped" };
 }
 
 function dropOrphanWidgets(doc: PDFDocument): void {

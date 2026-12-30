@@ -339,6 +339,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     const coverBytes = await buildCoverChecklistPdf(input.taxYear, plan, coverStates, {
       filerProvided: identityPrefilled,
       missingMfsSpouse,
+      stateHandFillPiiFields: unfilledStatePii,
       attachedForms,
       voucherFiles,
     });

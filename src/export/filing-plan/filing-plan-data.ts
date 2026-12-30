@@ -25,6 +25,7 @@ export interface IrsMailingAddress {
 export const IRS_DIRECT_PAY_URL = "https://www.irs.gov/payments/direct-pay";
 
 export const MFS_SPOUSE_HAND_FILL_FIELD = "Spouse name and SSN (required on MFS Form 1040)";
+export const MFS_STATE_SPOUSE_HAND_FILL_FIELD = "Spouse name and SSN on the state return (required on MFS state returns)";
 
 export const HAND_FILL_PII_FIELDS: readonly string[] = [
   "Full legal name(s) (primary and spouse if MFJ)",

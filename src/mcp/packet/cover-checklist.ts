@@ -13,6 +13,7 @@ interface CoverStateOutput {
 interface CoverChecklistOptions {
   filerProvided: boolean;
   missingMfsSpouse?: boolean;
+  stateHandFillPiiFields?: readonly string[];
   attachedForms: readonly string[];
   voucherFiles?: readonly string[];
 }
@@ -102,6 +103,7 @@ export async function buildCoverChecklistPdf(
     drawWrapped("2. IDENTITY FIELDS", 10.5, true, rgb(0.15, 0.25, 0.55));
     drawWrapped(FILER_PREFILLED_NOTICE, 9.5);
     if (options.missingMfsSpouse) drawWrapped(`[ ] ${MFS_SPOUSE_HAND_FILL_FIELD}`, 9.5);
+    for (const field of options.stateHandFillPiiFields ?? []) drawWrapped(`[ ] ${field}`, 9.5);
   } else if (options.attachedForms.length === 0) {
     drawWrapped("2. TRANSFER SHEET & PII FIELDS", 10.5, true, rgb(0.15, 0.25, 0.55));
     drawWrapped(
@@ -113,6 +115,9 @@ export async function buildCoverChecklistPdf(
     drawWrapped("2. PII FIELDS TO HAND-WRITE BEFORE MAILING", 10.5, true, rgb(0.15, 0.25, 0.55));
     drawWrapped(`Write on every attached form: ${options.attachedForms.map(formLabel).join(", ")}.`, 9.5);
     for (const field of plan.paperPacket.handFillPiiFields) drawWrapped(`[ ] ${field}`, 9.5);
+  }
+  for (const field of options.stateHandFillPiiFields ?? []) {
+    if (!options.filerProvided) drawWrapped(`[ ] ${field}`, 9.5);
   }
   y -= 6;
 
