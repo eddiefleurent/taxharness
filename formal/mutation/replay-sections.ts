@@ -264,6 +264,15 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.taxBrackets": ["src/tax/brackets.ts", "src/tax/core/money.ts"],
   "extraForms.kiddieTax": ["src/tax/form-8615.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.statePartYearMethods": ["src/tax/states/part-year-methods.ts", "src/tax/core/line-math.ts"],
+  "extraForms.stateOstcEligibility": ["src/tax/states/ostc-eligibility.ts", "src/tax/core/line-math.ts"],
+  "extraForms.stateOstcDrafts": ["src/tax/states/ostc-drafts.ts", "src/tax/core/line-math.ts"],
+  "extraForms.stateOstcShares": ["src/tax/states/ostc-income-share.ts", "src/tax/core/line-math.ts"],
+  "extraForms.stateOstcCredits": [
+    "src/tax/states/other-state-tax-credit.ts",
+    "src/tax/states/ostc-income-share.ts",
+    "src/tax/states/ostc-eligibility.ts",
+    "src/tax/core/line-math.ts",
+  ],
 };
 
 export const SLOW_SECTIONS: ReadonlySet<string> = new Set([

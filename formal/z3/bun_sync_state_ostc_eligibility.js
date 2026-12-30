@@ -32,17 +32,18 @@ function returnInput(v) {
   };
   const business = zeroDefaulted({
     owner: ownerOf(v.biz_spouse),
-    businessCityStateZip: BUSINESS_ADDRESSES[v.biz_loc],
+    businessCityStateZip: v.address ?? BUSINESS_ADDRESSES[v.biz_loc],
     grossReceiptsCents: v.biz,
     otherExpenses: [],
   });
   return {
     taxYear: 2025,
     filingStatus: v.joint ? "mfj" : "mfs",
+    ...(v.surviving_spouse ? { qualifyingSurvivingSpouse: true } : {}),
     roundingMode: v.mode,
     w2s: [
       { owner: "primary", state: "NC", box1WagesCents: v.w2_border, box12: [] },
-      ...when(v.w2_other > 0, { owner: ownerOf(v.w2_other_spouse), state: "NY", box1WagesCents: v.w2_other, box12: [] }),
+      { owner: ownerOf(v.w2_other_spouse), state: v.w2_other_blank ? undefined : "NY", box1WagesCents: v.w2_other, box12: [] },
     ],
     form1099Ints: [
       { owner: "primary", box1InterestCents: v.interest, box8TaxExemptInterestCents: 0 },
@@ -56,43 +57,50 @@ function returnInput(v) {
     form1099SAs: when(v.sa_gross > 0 || v.sa_msa, savings),
     ssa1099s: [{ recipient: ownerOf(v.ssa_spouse), box5NetBenefitsCents: v.ssa }],
     form1099Miscs: [misc],
-    form1099Necs: when(v.nec > 0, { owner: "primary", state: v.nec_border ? "NC" : "NY", box1NonemployeeCompensationCents: v.nec }),
-    form1099Ks: when(v.k_amount > 0, {
-      owner: "primary",
-      state: v.k_border ? "NC" : "NY",
-      isPersonalOrNonBusiness: v.k_personal,
-      box1aGrossAmountCents: v.k_amount,
-    }),
-    scheduleCBusinesses: when(v.biz !== 0, business),
-    scheduleCOwner: "primary",
+    form1099Necs: [{ owner: ownerOf(v.nec_spouse), state: v.nec_border ? "NC" : "NY", box1NonemployeeCompensationCents: v.nec }],
+    form1099Ks: [
+      {
+        owner: ownerOf(v.k_spouse),
+        state: v.k_border ? "NC" : "NY",
+        isPersonalOrNonBusiness: v.k_personal,
+        box1aGrossAmountCents: v.k_amount,
+      },
+    ],
+    scheduleCOwner: ownerOf(v.schc_spouse),
     scheduleCNetProfitCents: v.schc,
-    scheduleCExpensesCents: 0,
     spouseScheduleCNetProfitCents: v.spouse_schc,
     capitalLots: when(v.lots, {}),
     scheduleEOrdinaryIncomeCents: v.sche,
-    scheduleEProperties: when(v.properties, {}),
-    k1s: when(v.k1, {}),
-    passiveActivities: when(v.passive, {}),
     form4797Section1231GainCents: v.g4797,
     k1ShortTermCapitalGainCents: v.st_gain,
     k1LongTermCapitalGainCents: v.lt_gain,
+    ...(v.bare
+      ? {}
+      : {
+          scheduleCBusinesses: [business],
+          scheduleCExpensesCents: v.schc_expenses,
+          scheduleEProperties: when(v.properties, {}),
+          k1s: when(v.k1, {}),
+          passiveActivities: when(v.passive, {}),
+        }),
   };
 }
 
-function actualFor(v) {
+export function evalStateOstcEligibilityRow(v) {
   const input = returnInput(v);
   const federal = {
     wagesCents: v.wages,
     agiCents: v.agi,
     ...(v.total_present ? { totalIncomeCents: v.total } : {}),
     ...(v.fed_se_present ? { primarySeProfitCents: v.fed_se } : {}),
+    ...(v.spouse_fed_se_present ? { spouseSeProfitCents: v.spouse_fed_se } : {}),
   };
   const claiming = { entry: { state: "VA", residency: v.full_year ? "full_year" : "part_year" }, taxableIncomeCents: v.taxable };
   const other = {
     entry: {
       state: "NC",
       residency: "nonresident",
-      apportionmentRatio: v.ratio_full ? 1 : 0.5,
+      ...(v.no_ratio ? {} : { apportionmentRatio: v.ratio_full ? 1 : 0.5 }),
       ...(v.source_present ? { stateSourceIncomeCents: v.source } : {}),
     },
   };
@@ -106,17 +114,13 @@ function actualFor(v) {
       v.double_present ? v.double : undefined,
       input,
       federal,
-      v.one_resident ? 1 : 2,
-      v.one_nonresident ? 1 : 2,
+      v.no_residents ? 0 : v.one_resident ? 1 : 2,
+      v.no_nonresidents ? 0 : v.one_nonresident ? 1 : 2,
     ),
   };
 }
 
-const { rows } = await Bun.stdin.json();
-for (const { vector, expected } of rows) {
-  const actual = actualFor(vector);
-  for (const [key, value] of Object.entries(expected)) {
-    if (actual[key] !== value) throw new Error(`OSTC eligibility ${JSON.stringify(vector)}: ${key} got ${actual[key]}, expected ${value}`);
-  }
+if (import.meta.main) {
+  const rows = await Bun.stdin.json();
+  console.log(JSON.stringify(rows.map(evalStateOstcEligibilityRow)));
 }
-console.log(rows.length);

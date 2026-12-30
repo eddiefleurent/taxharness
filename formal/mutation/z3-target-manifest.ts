@@ -1,4 +1,4 @@
-import { CORE_ENGINE_CLOSURE_TARGETS, LINE_AND_PARAMS_CLOSURE, STATE_BRACKETS_CLOSURE_TARGETS } from "./z3-target-groups.ts";
+import { CORE_ENGINE_CLOSURE_TARGETS, LINE_AND_PARAMS_CLOSURE, STATE_BRACKETS_CLOSURE_TARGETS, STATE_OSTC_TARGETS } from "./z3-target-groups.ts";
 
 const ROYALTY_TARGETS = [
   "src/tax/form-461.ts",
@@ -87,7 +87,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/bun_sync_runner_rollover.js": targetSet(LINE_AND_PARAMS_CLOSURE, "src/tax/capital-lot-context.ts", "src/tax/core/capital-adjustments.ts", "src/tax/core/eic-params.ts", "src/tax/core/eic.ts", "src/tax/core/elective-deferrals.ts", "src/tax/core/form-2441.ts", "src/tax/core/form-8863.ts", "src/tax/core/form-8889.ts", "src/tax/core/form-8962.ts", "src/tax/core/individual-adjustments.ts", "src/tax/core/individual-breaks-params.ts", "src/tax/core/printed-tariff.ts", "src/tax/core/salt-limit.ts", "src/tax/core/schemas-info-returns.ts", "src/tax/core/self-employment.ts", "src/tax/core/social-security.ts", "src/tax/core/tapers.ts", "src/tax/disability-retirement.ts", "src/tax/form-8606.ts", "src/tax/form-8949-allocation.ts", "src/tax/form-8949-boxes.ts", "src/tax/obbb-deductions.ts", "src/tax/occupation-rules.ts", "src/tax/opportunity-zones.ts", "src/tax/prior-packet-rollover.ts", "src/tax/qsbs.ts", "src/tax/se-benefits-businesses.ts", "src/tax/se-benefits.ts", "src/tax/section-1045.ts", "src/tax/trader-mtm.ts", "src/tax/wash-sale-chains.ts", "src/tax/wash-sale-revisions.ts", "src/tax/wash-sale-holdings.ts", "src/tax/wash-sale-ledger.ts", "src/tax/wash-sale-rollover.ts", "src/tax/form-1095a-coverage.ts"),
   "formal/z3/bun_sync_runner_sources.js": ["src/tax/core/individual-breaks-params.ts", "src/tax/core/money.ts"],
   "formal/z3/bun_sync_specialty_income.js": targetSet(LINE_AND_PARAMS_CLOSURE, "src/tax/brackets.ts", "src/tax/core/capital-adjustments.ts", "src/tax/core/eic-params.ts", "src/tax/core/eic.ts", "src/tax/core/form-8863.ts", "src/tax/core/form-8962.ts", "src/tax/core/individual-breaks-params.ts", "src/tax/core/schemas-info-returns.ts", "src/tax/core/tapers.ts", "src/tax/farm-schedule.ts", "src/tax/form-4562-vehicles-costseg.ts", "src/tax/form-4684.ts", "src/tax/health-exclusions.ts", "src/tax/involuntary-conversion.ts", "src/tax/occupation-rules.ts", "src/tax/oil-gas-breaks.ts", "src/tax/opportunity-zones.ts"),
-  "formal/z3/bun_sync_runner_state.js": targetSet(STATE_BRACKETS_CLOSURE_TARGETS, "src/tax/core/charitable-gifts.ts", "src/tax/states/part-year-methods.ts"),
+  "formal/z3/bun_sync_runner_state.js": targetSet(STATE_BRACKETS_CLOSURE_TARGETS, STATE_OSTC_TARGETS, "src/tax/core/charitable-gifts.ts", "src/tax/states/part-year-methods.ts"),
   "formal/z3/bun_sync_state_apportionment_ratio.js": ["src/tax/core/money.ts"],
   "formal/z3/bun_sync_state_brackets.js": targetSet(LINE_AND_PARAMS_CLOSURE, "src/tax/core/capital-adjustments.ts", "src/tax/core/charitable-gifts.ts", "src/tax/core/eic-params.ts", "src/tax/core/eic.ts", "src/tax/core/elective-deferrals.ts", "src/tax/core/form-2441.ts", "src/tax/core/form-8863.ts", "src/tax/core/form-8889.ts", "src/tax/core/form-8962.ts", "src/tax/core/individual-adjustments.ts", "src/tax/core/individual-breaks-params.ts", "src/tax/core/printed-tariff.ts", "src/tax/core/salt-limit.ts", "src/tax/core/schemas-info-returns.ts", "src/tax/core/self-employment.ts", "src/tax/core/social-security.ts", "src/tax/core/tapers.ts", "src/tax/health-exclusions.ts", "src/tax/schedule-a.ts"),
   "formal/z3/bun_sync_state_casualty_loss.js": STATE_BRACKETS_CLOSURE_TARGETS,
@@ -98,7 +98,8 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/bun_sync_state_move_dates.js": ["src/tax/core/money.ts"],
   "formal/z3/bun_sync_state_muni_interest.js": ["src/tax/core/line-math.ts", "src/tax/core/money.ts"],
   "formal/z3/bun_sync_state_ostc.js": CORE_ENGINE_CLOSURE_TARGETS,
-  "formal/z3/bun_sync_state_ostc_eligibility.js": STATE_BRACKETS_CLOSURE_TARGETS,
+  "formal/z3/bun_sync_state_ostc_eligibility.js": targetSet(STATE_BRACKETS_CLOSURE_TARGETS, "src/tax/states/ostc-eligibility.ts"),
+  "formal/z3/bun_sync_state_ostc_kernels.js": targetSet(STATE_BRACKETS_CLOSURE_TARGETS, STATE_OSTC_TARGETS, "src/tax/core/charitable-gifts.ts"),
   "formal/z3/bun_sync_state_own_refund.js": ["src/tax/core/line-math.ts", "src/tax/core/money.ts"],
   "formal/z3/bun_sync_state_part_year_methods.js": targetSet(STATE_BRACKETS_CLOSURE_TARGETS, "src/tax/core/charitable-gifts.ts", "src/tax/states/part-year-methods.ts"),
   "formal/z3/bun_sync_state_ptet.js": STATE_BRACKETS_CLOSURE_TARGETS,
@@ -360,8 +361,11 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/state_dependent_care_benefits.py": "none",
   "formal/z3/state_move_dates.py": "none",
   "formal/z3/state_muni_interest.py": "none",
-  "formal/z3/state_ostc.py": "none",
-  "formal/z3/state_ostc_eligibility.py": "none",
+  "formal/z3/state_ostc.py": STATE_OSTC_TARGETS,
+  "formal/z3/state_ostc_cases.py": "full-suite",
+  "formal/z3/state_ostc_eligibility.py": "full-suite",
+  "formal/z3/state_ostc_model.py": "full-suite",
+  "formal/z3/state_ostc_pairs.py": "full-suite",
   "formal/z3/state_own_refund.py": "none",
   "formal/z3/state_part_year_methods.py": "full-suite",
   "formal/z3/state_part_year_model.py": "full-suite",

@@ -39,9 +39,9 @@ export function hasInvestmentOrPassiveIncome(input: TaxReturnInput): boolean {
     ) ||
     input.capitalLots.length > 0 ||
     input.scheduleEOrdinaryIncomeCents !== 0 ||
-    (input.scheduleEProperties?.length ?? 0) > 0 ||
-    (input.k1s?.length ?? 0) > 0 ||
-    (input.passiveActivities?.length ?? 0) > 0 ||
+    (input.scheduleEProperties ?? []).length > 0 ||
+    (input.k1s ?? []).length > 0 ||
+    (input.passiveActivities ?? []).length > 0 ||
     input.form4797Section1231GainCents !== 0 ||
     input.k1ShortTermCapitalGainCents !== 0 ||
     input.k1LongTermCapitalGainCents !== 0
@@ -75,15 +75,15 @@ function normalizeStateCode(state: string | undefined): string {
 function scheduleCBusinessStateCode(businessCityStateZip: string | undefined): string | undefined {
   if (!businessCityStateZip) return undefined;
   const trimmed = businessCityStateZip.trim();
-  const beforeZip = trimmed.match(/(?:^|,\s*|\s+)([A-Za-z]{2})\s+\d{5}(?:-\d{4})?$/);
-  if (beforeZip?.[1]) return beforeZip[1].toUpperCase();
+  const beforeZip = trimmed.match(/(?:^|,\s*|\s+)([A-Za-z]{2})\s+\d{5}(?:-\d{4})?$/)?.[1];
+  if (beforeZip !== undefined) return beforeZip.toUpperCase();
   const lastComma = trimmed.lastIndexOf(",");
   if (lastComma >= 0) {
     const afterLastComma = trimmed
       .slice(lastComma + 1)
       .trim()
-      .match(/^([A-Za-z]{2})(?:\s+[A-Za-z]\d[A-Za-z]\s?\d[A-Za-z]\d)?$/);
-    if (afterLastComma?.[1]) return afterLastComma[1].toUpperCase();
+      .match(/^([A-Za-z]{2})(?:\s+[A-Za-z]\d[A-Za-z]\s?\d[A-Za-z]\d)?$/)?.[1];
+    if (afterLastComma !== undefined) return afterLastComma.toUpperCase();
   }
   const trailing = trimmed.match(/(?:^|\s+)([A-Za-z]{2})$/);
   const code = trailing?.[1]?.toUpperCase();
@@ -162,7 +162,7 @@ export function borderStateWorksheetApplies(
     const fullBorderSource =
       otherRow.entry.stateSourceIncomeCents !== undefined
         ? math.line(otherRow.entry.stateSourceIncomeCents) >= totalIncome
-        : (otherRow.entry.apportionmentRatio ?? 0) >= 1;
+        : otherRow.entry.apportionmentRatio !== undefined && otherRow.entry.apportionmentRatio >= 1;
     if (!fullBorderSource) return false;
   }
   const borderWagesCents = math.line(
