@@ -44,12 +44,12 @@ function prStep(name: string) {
   return step;
 }
 
-function laneEnvironment(index: number, runnerTemp: string): Record<string, string> {
+function laneEnvironment(index: number, runnerTemp: string, total = 2): Record<string, string> {
   const githubEnv = join(runnerTemp, `github-env-${index}`);
   writeFileSync(githubEnv, "");
   const run = spawnSync("bash", ["-c", prStep("Prepare mutation shard summary path").run ?? "exit 1"], {
     encoding: "utf8",
-    env: { PATH: process.env.PATH, PR_CHECK_LANE: `mutation:${index}/6`, RUNNER_TEMP: runnerTemp, GITHUB_ENV: githubEnv },
+    env: { PATH: process.env.PATH, PR_CHECK_LANE: `mutation:${index}/${total}`, RUNNER_TEMP: runnerTemp, GITHUB_ENV: githubEnv },
   });
   expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
   return Object.fromEntries(
@@ -60,15 +60,15 @@ function laneEnvironment(index: number, runnerTemp: string): Record<string, stri
   );
 }
 
-function aggregate(directory: string): { status: number | null; output: string } {
-  const run = spawnSync("bun", [AGGREGATOR, "--dir", directory, "--expected-shards", "6"], { encoding: "utf8" });
+function aggregate(directory: string, expectedShards = 2): { status: number | null; output: string } {
+  const run = spawnSync("bun", [AGGREGATOR, "--dir", directory, "--expected-shards", String(expectedShards)], { encoding: "utf8" });
   return { status: run.status, output: `${run.stdout}${run.stderr}` };
 }
 
-function shardSummary(index: number, astCheck: number): MutationShardSummary {
+function shardSummary(index: number, astCheck: number, count = 2): MutationShardSummary {
   return {
     version: 1,
-    shard: { index, count: 6 },
+    shard: { index, count },
     fullSweep: false,
     staleEquivalents: 0,
     modules: [{ rel: HOT_MODULE, live: astCheck, z3Replay: 0, gapSweep: 0, astCheck, equiv: 0, survived: 0 }],
@@ -79,9 +79,9 @@ describe("pull_request mutation lanes enforce whole-module kill ceilings", () =>
   it("writes one uploadable summary per lane when no mutation is planned, and they aggregate cleanly", () => {
     const runnerTemp = tempDir();
     const upload = prStep("Upload mutation shard summary");
-    for (let index = 1; index <= 6; index += 1) {
-      const environment = laneEnvironment(index, runnerTemp);
-      const run = spawnSync("bun", ["scripts/verify/pr-check.ts", "--base", "HEAD", "--lane", `mutation:${index}/6`], {
+    for (let index = 1; index <= 2; index += 1) {
+      const environment = laneEnvironment(index, runnerTemp, 2);
+      const run = spawnSync("bun", ["scripts/verify/pr-check.ts", "--base", "HEAD", "--lane", `mutation:${index}/2`], {
         encoding: "utf8",
         env: { ...process.env, ...environment },
       });
@@ -91,19 +91,19 @@ describe("pull_request mutation lanes enforce whole-module kill ceilings", () =>
       expect(existsSync(expand(upload.with?.path))).toBe(true);
     }
     rmSync(join(runnerTemp, "github-env-1"));
-    const result = aggregate(runnerTemp);
+    const result = aggregate(runnerTemp, 2);
     expect(result.status, result.output).toBe(0);
-    expect(result.output).toContain("aggregated 6 shard summary file(s)");
+    expect(result.output).toContain("aggregated 2 shard summary file(s)");
   }, 60_000);
 
   it("hands the lane's summary path to the fidelity script without a --summary-out flag", () => {
-    const summaryOut = join(tempDir(), "mutation-summary-3.json");
-    const run = spawnSync("bun", ["formal/mutation/check-mutation-fidelity.ts", "--changed-from", "HEAD", "--shard", "3/6"], {
+    const summaryOut = join(tempDir(), "mutation-summary-2.json");
+    const run = spawnSync("bun", ["formal/mutation/check-mutation-fidelity.ts", "--changed-from", "HEAD", "--shard", "2/2"], {
       encoding: "utf8",
       env: { ...process.env, TAXHARNESS_MUTATION_SUMMARY_OUT: summaryOut },
     });
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
-    expect(JSON.parse(readFileSync(summaryOut, "utf8"))).toMatchObject({ shard: { index: 3, count: 6 }, modules: [] });
+    expect(JSON.parse(readFileSync(summaryOut, "utf8"))).toMatchObject({ shard: { index: 2, count: 2 }, modules: [] });
   }, 60_000);
 
   it("rejects a split module whose shards each pass alone but exceed the ceiling together, and any missing shard", () => {
@@ -111,16 +111,19 @@ describe("pull_request mutation lanes enforce whole-module kill ceilings", () =>
       name: "aggregate kill ceiling across PR mutation shards",
       runs: 60,
       baseSeed: 0x2890_ce11,
-      generate: (rng) => ({ ceiling: rng.int(7, 120), excess: rng.int(-3, 3), parts: rng.int(2, 6), dropped: rng.int(1, 6) }),
-      check: ({ ceiling, excess, parts, dropped }) => {
+      generate: (rng) => {
+        const count = rng.pick([2, 6] as const);
+        return { count, ceiling: rng.int(7, 120), excess: rng.int(-3, 3), parts: rng.int(2, count), dropped: rng.int(1, count) };
+      },
+      check: ({ count, ceiling, excess, parts, dropped }) => {
         const total = ceiling + excess;
-        const summaries = Array.from({ length: 6 }, (_, position) => {
+        const summaries = Array.from({ length: count }, (_, position) => {
           const index = position + 1;
           const astCheck = index > parts ? 0 : Math.floor(total / parts) + (index <= total % parts ? 1 : 0);
           expect(astCheck).toBeLessThanOrEqual(ceiling);
-          return shardSummary(index, astCheck);
+          return shardSummary(index, astCheck, count);
         });
-        const options = { ceilings: { [HOT_MODULE]: ceiling }, expectedShards: 6 };
+        const options = { ceilings: { [HOT_MODULE]: ceiling }, expectedShards: count };
         const complete = aggregateShardSummaries(summaries, options);
         expect(complete.ok).toBe(excess <= 0);
         expect(complete.totalAstCheck).toBe(total);
@@ -132,7 +135,7 @@ describe("pull_request mutation lanes enforce whole-module kill ceilings", () =>
           options,
         );
         expect(partial.ok).toBe(false);
-        expect(partial.shardErrors).toContain(`missing shard summary ${dropped}/6`);
+        expect(partial.shardErrors).toContain(`missing shard summary ${dropped}/${count}`);
       },
     });
   });
@@ -142,20 +145,20 @@ describe("pull_request mutation lanes enforce whole-module kill ceilings", () =>
     expect(ceiling).toBeGreaterThanOrEqual(0);
     const directory = tempDir();
     const write = (index: number, astCheck: number) =>
-      writeFileSync(join(directory, `mutation-summary-${index}.json`), JSON.stringify(shardSummary(index, astCheck)));
-    for (let index = 1; index <= 6; index += 1) write(index, index === 1 ? ceiling : 0);
-    const within = aggregate(directory);
+      writeFileSync(join(directory, `mutation-summary-${index}.json`), JSON.stringify(shardSummary(index, astCheck, 2)));
+    for (let index = 1; index <= 2; index += 1) write(index, index === 1 ? ceiling : 0);
+    const within = aggregate(directory, 2);
     expect(within.status, within.output).toBe(0);
-    write(4, 1);
-    const over = aggregate(directory);
+    write(2, 1);
+    const over = aggregate(directory, 2);
     expect(over.status, over.output).toBe(2);
     expect(over.output).toContain(`ast-check kills ${ceiling + 1} exceeded shrink-only ceiling ${ceiling}`);
-    write(4, 0);
-    rmSync(join(directory, "mutation-summary-5.json"));
-    expect(readdirSync(directory)).toHaveLength(5);
-    const partial = aggregate(directory);
+    write(2, 0);
+    rmSync(join(directory, "mutation-summary-2.json"));
+    expect(readdirSync(directory)).toHaveLength(1);
+    const partial = aggregate(directory, 2);
     expect(partial.status, partial.output).toBe(2);
-    expect(partial.output).toContain("missing shard summary 5/6");
+    expect(partial.output).toContain("missing shard summary 2/2");
   }, 60_000);
 
   it("runs the same aggregation job after either mutation path and downloads what both upload", () => {

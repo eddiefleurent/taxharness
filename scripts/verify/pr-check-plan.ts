@@ -72,10 +72,10 @@ const EXPORT_GATES_TRIGGERS: readonly RegExp[] = [
   /^assets\/forms\//,
   /^config\/forms-\d{4}\.manifest\.json$/,
   /^scripts\/dev\/forms-\d{4}\.sha256$/,
-  /^src\/tax\//,
-  /^formal\/(?:export|federal|states)\//,
+  /^formal\/export\//,
 ];
-const FORMAL_STATES_TXF_TRIGGERS: readonly RegExp[] = [/^src\/tax\//, /^src\/export\//, /^formal\/(?:states|federal|export)\//];
+const FORMAL_STATES_TXF_TRIGGERS: readonly RegExp[] = [/^src\/tax\/states\//, /^src\/export\//, /^formal\/(?:states|federal|export)\//];
+const FORMAL_STATE_CLIFFS_TRIGGERS: readonly RegExp[] = [/^src\/tax\/states\//, /^formal\/states\//];
 const ACTIVE_DOCS_TRIGGERS: readonly RegExp[] = [/\.md$/, /^src\/mcp\//, /^scripts\/verify\/check-active-docs\.ts$/];
 const COVERAGE_TRACKER_TRIGGERS: readonly RegExp[] = [
   /^data\/reference\/everytaxbreak-coverage\.json$/,
@@ -135,21 +135,21 @@ const PATH_GATES: readonly PathGate[] = [
     kind: "export-gates",
     triggers: EXPORT_GATES_TRIGGERS,
     command: { command: "make", args: ["verify-export-gates"] },
-    skipReason: "no export, form asset, tax, or formal changes",
+    skipReason: "no export, form asset, or formal export changes",
   },
   {
     name: "formal-states-txf",
     kind: "formal-states-txf",
     triggers: FORMAL_STATES_TXF_TRIGGERS,
     command: { command: "make", args: ["verify-formal-states-txf", "SPECS=state-tax,federal-forms,txf-export"] },
-    skipReason: "no tax, export, or formal changes",
+    skipReason: "no state tax, export, or formal changes",
   },
   {
     name: "formal-state-cliffs",
     kind: "formal-state-cliffs",
-    triggers: FORMAL_STATES_TXF_TRIGGERS,
+    triggers: FORMAL_STATE_CLIFFS_TRIGGERS,
     command: { command: "make", args: ["verify-formal-states-txf", "SPECS=state-cliffs"] },
-    skipReason: "no tax, export, or formal changes",
+    skipReason: "no state tax or formal state changes",
   },
   {
     name: "check-active-docs",

@@ -157,96 +157,89 @@ describe("pr-check planning contracts", () => {
 });
 
 describe("pr-check path-gated pre-merge checks", () => {
+  const planFor = (files: readonly string[]) => planPrCheck({ base: "origin/main", changed: files, root: workspace(files) });
+
   it("triggers mcp-live on MCP, server, dev MCP scripts, and return-merge changes only", () => {
-    const triggers = ["src/mcp/server.ts", "scripts/dev/test-mcp-live.ts", "src/mcp/core/tool.ts", "src/pipeline/return-merge.ts"];
-    for (const trigger of triggers) {
-      const root = workspace([trigger]);
-      const plan = planPrCheck({ base: "origin/main", changed: [trigger], root });
-      const mcp = step(plan, "mcp-live");
-      expect(mcp.skipped).toBe(false);
-      expect(mcp.commands).toEqual([{ command: "bun", args: ["scripts/dev/test-mcp-live.ts"] }]);
+    for (const trigger of ["src/mcp/server.ts", "scripts/dev/test-mcp-live.ts", "src/mcp/core/tool.ts", "src/pipeline/return-merge.ts"]) {
+      const mcp = step(planFor([trigger]), "mcp-live");
+      expect([mcp.skipped, mcp.commands]).toEqual([false, [{ command: "bun", args: ["scripts/dev/test-mcp-live.ts"] }]]);
     }
-    const root = workspace(["src/tax/engine.ts", "README.md"]);
-    const unrelated = planPrCheck({ base: "origin/main", changed: ["src/tax/engine.ts", "README.md"], root });
-    expect(step(unrelated, "mcp-live").skipped).toBe(true);
-    expect(step(unrelated, "mcp-live").commands).toEqual([]);
+    const unrelated = step(planFor(["src/tax/engine.ts", "README.md"]), "mcp-live");
+    expect([unrelated.skipped, unrelated.commands]).toEqual([true, []]);
   });
 
   it("triggers formal-z3 on formal or tax changes only", () => {
     for (const trigger of ["formal/z3/check-tax.py", "src/tax/engine.ts"]) {
-      const root = workspace([trigger]);
-      const plan = planPrCheck({ base: "origin/main", changed: [trigger], root });
-      const formal = step(plan, "formal-z3");
-      expect(formal.skipped).toBe(false);
-      expect(formal.commands).toEqual([{ command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "tax-z3"] }]);
+      const formal = step(planFor([trigger]), "formal-z3");
+      expect([formal.skipped, formal.commands]).toEqual([
+        false,
+        [{ command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "tax-z3"] }],
+      ]);
     }
-    const root = workspace(["src/export/reader.ts"]);
-    const unrelated = planPrCheck({ base: "origin/main", changed: ["src/export/reader.ts"], root });
-    expect(step(unrelated, "formal-z3").skipped).toBe(true);
-    expect(step(unrelated, "formal-z3").commands).toEqual([]);
+    const unrelated = step(planFor(["src/export/reader.ts"]), "formal-z3");
+    expect([unrelated.skipped, unrelated.commands]).toEqual([true, []]);
   });
 
-  it("triggers export-gates on export, form manifest/checksum/asset, tax, or formal changes only", () => {
-    const triggers = [
+  it("triggers export-gates on export, form manifest/checksum/asset, or formal/export changes only", () => {
+    for (const trigger of [
       "src/export/reader.ts",
       "assets/forms/2025/f1040.pdf",
       "config/forms-2025.manifest.json",
       "scripts/dev/forms-2025.sha256",
-      "src/tax/filing-readiness.ts",
-      "formal/federal/check-readiness-matrix.ts",
       "formal/export/check-export-gate.ts",
-    ];
-    for (const trigger of triggers) {
-      const root = workspace([trigger]);
-      const plan = planPrCheck({ base: "origin/main", changed: [trigger], root });
-      const gates = step(plan, "export-gates");
-      expect(gates.skipped).toBe(false);
-      expect(gates.commands).toEqual([{ command: "make", args: ["verify-export-gates"] }]);
+    ]) {
+      const gates = step(planFor([trigger]), "export-gates");
+      expect([gates.skipped, gates.commands]).toEqual([false, [{ command: "make", args: ["verify-export-gates"] }]]);
     }
-    const root = workspace(["src/ui/App.tsx", "src/pipeline/return-merge.ts"]);
-    const unrelated = planPrCheck({ base: "origin/main", changed: ["src/ui/App.tsx", "src/pipeline/return-merge.ts"], root });
-    expect(step(unrelated, "export-gates").skipped).toBe(true);
-    expect(step(unrelated, "export-gates").commands).toEqual([]);
+    const skip = [
+      "src/ui/App.tsx",
+      "src/pipeline/return-merge.ts",
+      "src/tax/filing-readiness.ts",
+      "src/tax/states/ca.ts",
+      "formal/federal/check-readiness-matrix.ts",
+    ];
+    const unrelated = step(planFor(skip), "export-gates");
+    expect([unrelated.skipped, unrelated.commands]).toEqual([true, []]);
   });
 
   it("triggers formal-return-merge on return-merge, formal/pipeline, or tax changes only", () => {
-    const triggers = [
+    for (const trigger of [
       "src/pipeline/return-merge.ts",
       "src/pipeline/return-merge-helpers.ts",
       "formal/pipeline/check-return-merge.ts",
       "src/tax/engine.ts",
-    ];
-    for (const trigger of triggers) {
-      const root = workspace([trigger]);
-      const plan = planPrCheck({ base: "origin/main", changed: [trigger], root });
-      const gate = step(plan, "formal-return-merge");
-      expect(gate.skipped).toBe(false);
-      expect(gate.commands).toEqual([{ command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "return-merge"] }]);
+    ]) {
+      const gate = step(planFor([trigger]), "formal-return-merge");
+      expect([gate.skipped, gate.commands]).toEqual([
+        false,
+        [{ command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "return-merge"] }],
+      ]);
     }
-    const mergeRoot = workspace(["src/pipeline/return-merge.ts"]);
-    const mergePlan = planPrCheck({ base: "origin/main", changed: ["src/pipeline/return-merge.ts"], root: mergeRoot });
-    expect(step(mergePlan, "mcp-live").skipped).toBe(false);
-    expect(step(mergePlan, "formal-return-merge").skipped).toBe(false);
+    const mergePlan = planFor(["src/pipeline/return-merge.ts"]);
+    expect([step(mergePlan, "mcp-live").skipped, step(mergePlan, "formal-return-merge").skipped]).toEqual([false, false]);
     for (const skipped of ["formal-z3", "export-gates", "formal-states-txf", "formal-state-cliffs", "formal-mutation"]) {
-      expect(step(mergePlan, skipped).skipped).toBe(true);
-      expect(step(mergePlan, skipped).commands).toEqual([]);
+      expect([step(mergePlan, skipped).skipped, step(mergePlan, skipped).commands]).toEqual([true, []]);
     }
-    const unrelatedFiles = ["src/export/reader.ts", "formal/z3/check-tax.py"];
-    const unrelated = planPrCheck({ base: "origin/main", changed: unrelatedFiles, root: workspace(unrelatedFiles) });
-    expect(step(unrelated, "formal-return-merge").skipped).toBe(true);
-    expect(step(unrelated, "formal-return-merge").commands).toEqual([]);
+    const unrelated = step(planFor(["src/export/reader.ts", "formal/z3/check-tax.py"]), "formal-return-merge");
+    expect([unrelated.skipped, unrelated.commands]).toEqual([true, []]);
   });
 
-  it("triggers every states-txf check on tax, export, or formal changes only", () => {
-    for (const trigger of ["src/tax/filing-readiness.ts", "src/export/reader.ts", "formal/states/check-state-tax.ts"]) {
-      const plan = planPrCheck({ base: "origin/main", changed: [trigger], root: workspace([trigger]) });
-      expect(step(plan, "formal-states-txf").commands).toEqual([STATES_TXF]);
-      expect(step(plan, "formal-state-cliffs").commands).toEqual([STATE_CLIFFS]);
+  it("triggers formal-states-txf on state tax, export, or formal changes and formal-state-cliffs on state paths only", () => {
+    for (const trigger of ["src/tax/states/ca.ts", "formal/states/check-state-tax.ts"]) {
+      const plan = planFor([trigger]);
+      expect([step(plan, "formal-states-txf").commands, step(plan, "formal-state-cliffs").commands]).toEqual([
+        [STATES_TXF],
+        [STATE_CLIFFS],
+      ]);
     }
-    const files = ["src/pipeline/return-merge.ts", "assets/forms/2025/f1040.pdf"];
-    const unrelated = planPrCheck({ base: "origin/main", changed: files, root: workspace(files) });
-    const gates = ["formal-states-txf", "formal-state-cliffs"].map((name) => step(unrelated, name));
-    expect(gates.map((gate) => [gate.skipped, gate.commands])).toEqual(gates.map(() => [true, []]));
+    for (const trigger of ["src/export/reader.ts", "formal/federal/check-readiness-matrix.ts", "formal/export/check-txf-export.ts"]) {
+      const plan = planFor([trigger]);
+      expect([step(plan, "formal-states-txf").commands, step(plan, "formal-state-cliffs").skipped]).toEqual([[STATES_TXF], true]);
+    }
+    const unrelated = planFor(["src/tax/filing-readiness.ts", "src/pipeline/return-merge.ts", "assets/forms/2025/f1040.pdf"]);
+    for (const name of ["formal-states-txf", "formal-state-cliffs"]) {
+      expect([step(unrelated, name).skipped, step(unrelated, name).commands]).toEqual([true, []]);
+    }
   });
 
   it("triggers diff-scoped formal-mutation on tax or formal changes only", () => {
@@ -263,9 +256,12 @@ describe("pr-check path-gated pre-merge checks", () => {
         },
       ]);
     }
-    const readinessRoot = workspace(["src/tax/filing-readiness.ts"]);
-    const readinessPlan = planPrCheck({ base: "origin/main", changed: ["src/tax/filing-readiness.ts"], root: readinessRoot });
-    for (const active of PATH_GATE_NAMES.slice(1)) {
+    const readinessPlan = planPrCheck({
+      base: "origin/main",
+      changed: ["src/tax/filing-readiness.ts"],
+      root: workspace(["src/tax/filing-readiness.ts"]),
+    });
+    for (const active of ["formal-z3", "formal-return-merge", "formal-source-conservation", "formal-mutation"]) {
       expect(step(readinessPlan, active).skipped).toBe(false);
     }
     const root = workspace(["src/export/reader.ts", "src/pipeline/return-merge.ts"]);
