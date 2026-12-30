@@ -57,6 +57,15 @@ def reaches(matches, start, end):
     return True
 
 
+def closes_cycle(piece, candidate, allocations):
+    chain = [candidate]
+    for current in chain:
+        if current is piece:
+            return True
+        chain.extend(target for _, target in allocations.get(id(current), {}).get("links", []))
+    return False
+
+
 def split_sale(row, key, take, allocations, pieces, result, deferred, washed_by):
     size = round(row["quantity"] * 1000000)
     changed = dict(row, quantity=take / 1000000)
@@ -108,6 +117,7 @@ def revision_cases(add, lot):
     cycle = [lot("a", "A", -1, 0), lot("b", "B", -3, 1), lot("c", "C", -2, 2)]
     add(cycle)
     add(cycle, [lot("open", "D", 3, None)])
+    add([lot("a", "A", -1, 0, None), lot("b", "B", -3, 1, None)], chain=False)
     add([lot("a", "A", -1, 0), lot("b", "B", -3, 1, accountType="IRA")], chain=False)
     add([lot("a", "A", -1, 0, 4), lot("b", "B", -3, 1)], [lot("first", "C", -4, None), lot("last", "D", 3, None)], chain=False)
     early = lot("early", "A", -5, 0, 10, 100)
