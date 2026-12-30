@@ -288,7 +288,7 @@ def prove_state_ptet_out_of_state() -> None:
 
 
 def _expected_oos(vec: dict, mutant: str | None = None) -> dict[str, int]:
-    return concrete_values(
+    result = concrete_values(
         _oos_ptet_model(
             IntVal(vec["treatment"]),
             IntVal(vec["ostcCreditability"]),
@@ -309,10 +309,11 @@ def _expected_oos(vec: dict, mutant: str | None = None) -> dict[str, int]:
             mutant=mutant,
         )
     )
+    return dict(result, unscoped=0)
 
 
 def _expected_reconcile(vec: dict, mutant: str | None = None) -> dict[str, int]:
-    return concrete_values(
+    result = concrete_values(
         _reconcile_model(
             IntVal(vec["appliedAddbackCents"]),
             IntVal(vec["inStateAddbackCents"]),
@@ -321,6 +322,8 @@ def _expected_reconcile(vec: dict, mutant: str | None = None) -> dict[str, int]:
             mutant=mutant,
         )
     )
+    return dict(result, lineTotal=vec["inStateAddbackCents"]+vec["outOfStateAddbackCents"] if vec["hasCombinedLine"] else 0,
+                separate=result["appliedOutOfStateCents"] if vec["hasCombinedLine"] else 0)
 
 
 def _oos_vectors() -> list[dict]:
@@ -383,7 +386,6 @@ def replay_state_ptet_out_of_state() -> None:
     if completed.returncode:
         raise CheckError(3, f"State PTET out-of-state Bun replay failed: {completed.stderr}")
     checked = json.loads(completed.stdout)
-    expected_total = len(oos_rows) + len(rec_rows)
-    if checked != expected_total:
-        raise CheckError(3, f"State PTET out-of-state incomplete replay: {checked} != {expected_total}")
+    if checked != [r["expected"] for r in oos_rows + rec_rows]:
+        raise CheckError(3, f"State PTET out-of-state incomplete replay: {checked}")
     print(f"  State PTET out-of-state replay: {len(oos_rows)} addback + {len(rec_rows)} reconcile cases")

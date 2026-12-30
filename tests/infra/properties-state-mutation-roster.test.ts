@@ -14,6 +14,9 @@ import { evaluateZ3TargetManifest } from "../../formal/mutation/z3-manifest-chec
 const ROOT = process.cwd();
 const PART_YEAR = "src/tax/states/part-year-methods.ts";
 const OSTC = ["ostc-drafts", "ostc-eligibility", "ostc-income-share", "other-state-tax-credit"].map((name) => `src/tax/states/${name}.ts`);
+const SHARED = ["apportionment-ratio", "brackets", "move-dates", "muni-interest", "ptet-out-of-state", "ptet-settlement"].map(
+  (name) => `src/tax/states/${name}.ts`,
+);
 const graduated = new Set(GRADUATED_STATE_TARGETS.map((target) => target.rel));
 const workspaces: string[] = [];
 
@@ -53,7 +56,7 @@ const asTargets = (rels: readonly string[]) => rels.map((rel) => ({ rel, slice: 
 describe("state mutation roster", () => {
   it("accounts for every state_anchors() file exactly once", () => {
     expect(evaluateStateRoster(stateAnchorFiles())).toEqual([]);
-    for (const rel of [PART_YEAR, ...OSTC]) {
+    for (const rel of [PART_YEAR, ...OSTC, ...SHARED]) {
       expect(MUTATION_TARGETS.map((target) => target.rel)).toContain(rel);
       expect(STATE_PENDING_ANCHORS).not.toContain(rel);
     }
@@ -114,6 +117,21 @@ describe("state targets in diff scoping", () => {
       expect(new Set(select([rel]))).toEqual(new Set([rel, credit]));
     }
     expect(select(["src/tax/states/ostc-drafts.ts"])).toEqual(["src/tax/states/ostc-drafts.ts"]);
+  });
+
+  it("follows shared kernels into apportionment and credit worksheets", () => {
+    const graph = buildReverseTaxImportGraph(ROOT);
+    for (const rel of SHARED) {
+      const selected = selectTargetsForChangedFiles([rel], MUTATION_TARGETS, graph).targets.map((target) => target.rel);
+      expect(selected).toContain(rel);
+      if (rel.endsWith("/ptet-out-of-state.ts")) expect(selected).toContain("src/tax/states/ptet-settlement.ts");
+      if (rel.endsWith("/apportionment-ratio.ts") || rel.includes("/ptet-")) {
+        expect(selected).toContain("src/tax/states/ostc-income-share.ts");
+        expect(selected).toContain("src/tax/states/other-state-tax-credit.ts");
+      }
+      if (rel.endsWith("/brackets.ts") || rel.includes("/ptet-")) expect(selected).toContain(PART_YEAR);
+      if (rel.endsWith("/move-dates.ts") || rel.endsWith("/muni-interest.ts")) expect(selected).toEqual([rel]);
+    }
   });
 
   it("adds no other target when state files are followed", () => {

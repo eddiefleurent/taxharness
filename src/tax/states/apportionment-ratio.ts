@@ -6,14 +6,14 @@ export const ZERO: Rational = { num: 0n, den: 1n };
 export const ONE: Rational = { num: 1n, den: 1n };
 
 function gcdBigInt(a: bigint, b: bigint): bigint {
-  let x = a < 0n ? -a : a;
-  let y = b < 0n ? -b : b;
+  let x = (a % b) + b;
+  let y = b;
   while (y !== 0n) {
     const t = x % y;
     x = y;
     y = t;
   }
-  return x === 0n ? 1n : x;
+  return x;
 }
 
 function reduce(num: bigint, den: bigint): Rational {

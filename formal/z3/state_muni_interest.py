@@ -330,7 +330,7 @@ def _bun(payload: dict) -> object:
     return json.loads(completed.stdout)
 
 
-def replay_state_muni_interest() -> None:
+def cases() -> list[dict]:
     scenarios = (
         dict(label="ca_in_and_out_of_state", state="CA", treatment="out_of_state_taxable", taxYear=2025, federalPabCents=90_000, form1099Ints=[dict(box8TaxExemptInterestCents=100_050, box9PrivateActivityBondInterestCents=20_000, state="CA", bondIssuerState="   "), dict(box8TaxExemptInterestCents=250_060, box9PrivateActivityBondInterestCents=60_050, state="NY")], form1099Divs=[dict(exemptInterestDividendsCents=80_040, box13SpecifiedPrivateActivityBondInterestCents=15_000, state="PR", inStateMuniAssetPercent=60)]),
         dict(label="ca_below_50_disallows_instate_and_territory", state="CA", treatment="out_of_state_taxable", taxYear=2025, federalPabCents=50_000, form1099Ints=[], form1099Divs=[dict(exemptInterestDividendsCents=100_000, inStateExemptInterestDividendsCents=30_000, usTerritoryExemptInterestDividendsCents=20_000, inStateMuniAssetPercent=49.99, box13SpecifiedPrivateActivityBondInterestCents=25_000, state="")]),
@@ -345,6 +345,11 @@ def replay_state_muni_interest() -> None:
         dict(label="tx_no_rule_state", state="TX", treatment="none", taxYear=2025, federalPabCents=50_000, form1099Ints=[dict(box8TaxExemptInterestCents=100_000, box9PrivateActivityBondInterestCents=20_000, state="NY")], form1099Divs=[dict(exemptInterestDividendsCents=40_000, box13SpecifiedPrivateActivityBondInterestCents=10_000, state="CA")]),
     )
     vectors = [dict(mode=mode, **sc) for mode in ROUNDING_MODES for sc in scenarios]
+    return vectors
+
+
+def replay_state_muni_interest() -> None:
+    vectors = cases()
     rows = [dict(vector=v, expected=_expected_row(v)) for v in vectors]
 
     for mutant in (
@@ -366,7 +371,7 @@ def replay_state_muni_interest() -> None:
             raise CheckError(3, f"State muni interest replay does not distinguish {mutant} mutant")
 
     checked = _bun(dict(rows=rows))
-    if checked != len(rows):
-        raise CheckError(3, f"State muni interest incomplete replay: {checked} != {len(rows)}")
+    if checked != [row["expected"] for row in rows]:
+        raise CheckError(3, f"State muni interest incomplete replay: {checked}")
     print(f"  State muni interest replay: {len(rows)} cases across {len(ROUNDING_MODES)} rounding modes")
     replay_state_treasury_dividends()

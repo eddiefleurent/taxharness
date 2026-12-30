@@ -1,10 +1,7 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { stateMuniAmtOverlapCents, stateMuniInterestSummary } from "../../src/tax/states/muni-interest.ts";
 
-const { rows } = await Bun.stdin.json();
-let checked = 0;
-
-for (const { vector, expected } of rows) {
+export function evalStateMuniInterestRow(vector) {
   const math = makeLineMath(vector.mode);
   const input = {
     form1099Ints: vector.form1099Ints,
@@ -21,12 +18,14 @@ for (const { vector, expected } of rows) {
     hasWarning: summary.muniInterestWarnings.length > 0 ? 1 : 0,
     amtOverlapCents,
   };
-  for (const [key, value] of Object.entries(expected)) {
-    if (actual[key] !== value) {
-      throw new Error(`State muni interest ${JSON.stringify(vector)}: ${key} got ${actual[key]}, expected ${value}`);
-    }
+  if (vector.disclosure) {
+    const warning = summary.muniInterestWarnings.find((w) => w.code.endsWith("BOND_STATE_REVIEW"));
+    actual.review = warning ? { code: warning.code, interest: warning.message.includes("1099-INT"), dividends: warning.message.includes("1099-DIV"), bond: warning.message.includes("bondIssuerState") } : null;
   }
-  checked++;
+  return actual;
 }
 
-console.log(checked);
+if (import.meta.main) {
+  const { rows } = await Bun.stdin.json();
+  console.log(JSON.stringify(rows.map(({ vector }) => evalStateMuniInterestRow(vector))));
+}

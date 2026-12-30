@@ -143,15 +143,21 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/states/ostc-eligibility.ts": 0,
   "src/tax/states/ostc-income-share.ts": 0,
   "src/tax/states/other-state-tax-credit.ts": 0,
+  "src/tax/states/apportionment-ratio.ts": 0,
+  "src/tax/states/brackets.ts": 0,
+  "src/tax/states/move-dates.ts": 0,
+  "src/tax/states/muni-interest.ts": 0,
+  "src/tax/states/ptet-out-of-state.ts": 0,
+  "src/tax/states/ptet-settlement.ts": 0,
 };
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 144,
+  targetCount: 150,
   coveredAnchoredCount: 139,
-  killableLiveCount: 18574,
+  killableLiveCount: 19609,
   maxAllowlistedCount: 0,
   maxAstCheckKills: 0,
-  minZ3CertifiedKills: 18574,
+  minZ3CertifiedKills: 19609,
 } as const;
 
 export const CLAIM_BUDGET = {
