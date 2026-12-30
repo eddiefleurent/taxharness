@@ -5,6 +5,7 @@ import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/cl
 import type { FormFieldValues } from "../field-format.js";
 import { mnM1NrLine28Cents } from "./pynr-wi-mn-ut-field-maps.js";
 import { apportionmentRatioOf, otherStateCreditCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
+import { mnRefundableCreditsCents } from "./state-schedule-attachments.js";
 import { mapUtTc40Fields, UT_TC40_FIELDS } from "./ut-ia-ks-field-maps.js";
 import { MN_M1_FIELDS, mapMnM1Fields, mnDependentExemptionCents } from "./wi-mn-field-maps.js";
 
@@ -42,8 +43,7 @@ export function mapMnM1FieldsPyNr(
   const ostcCents = otherStateCreditCentsOf(s);
   const taxBeforeCredits = sumSafeCents([apportionedTax, surtax]);
   const taxAfterNonrefundable = Math.max(0, sumSafeCents([taxBeforeCredits, -marriage, -ostcCents]));
-  const excessRefundable = s.refundableCreditsCents ?? 0;
-  const refundableFull = Math.max(0, sumSafeCents([taxAfterNonrefundable, -s.totalTaxCents])) + excessRefundable;
+  const refundableFull = mnRefundableCreditsCents(s);
   const mnAgi = mnM1NrLine28Cents(s, worldwide, ratio);
   const put = (field: string, cents: number): void => {
     text[field] = w(cents);
