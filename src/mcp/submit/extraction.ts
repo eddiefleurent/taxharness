@@ -55,7 +55,7 @@ import {
 export { LOCAL_SUBMIT_EXTRACTION_TOOL };
 
 function localResult(payload: Record<string, unknown>, isError = false): McpToolCallResult {
-  const text = JSON.stringify(payload, null, 2);
+  const text = JSON.stringify(payload);
   return isError ? { content: [{ type: "text", text }], isError: true } : { content: [{ type: "text", text }], structuredContent: payload };
 }
 const EPHEMERAL_PATH_DIGEST_KEY = randomBytes(32);
