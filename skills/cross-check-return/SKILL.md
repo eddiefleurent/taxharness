@@ -58,7 +58,7 @@ Present a clear line-by-line comparison table (`Line`, `Filed`, `TaxHarness`, `D
 
 For every line where `|TaxHarness - Filed| > $1` (100 cents):
 
-1. **Inspect TaxHarness's exact formula first:** Call `taxharness_explain_line` (with `{ workspace, line }` or `{ workspace, state, line }`) and `taxharness_receipts` (`{ workspace }`) to see exact formula steps, upstream/downstream graphs, source facts, and statutory citations.
+1. **Inspect TaxHarness's exact formula first:** Call `taxharness_explain_line` (with `{ workspace, line }` or `{ workspace, state, line }`) and `taxharness_receipts` (`{ workspace, lines: [line] }` for a federal line; for any state discrepancy pass the state code or receipt ID, e.g. `lines: ["CA"]` or `lines: ["state.CA"]`, never the state form line number; omitting `lines` returns headlines only, `includeAll: true` returns everything) to see exact formula steps, upstream/downstream graphs, source facts, and statutory citations.
 2. **Check common non-bug causes and failure modes before blaming either side:**
    - **Compact mode confusion:** Only 3 tools appear in `tools/list` → use `taxharness_tool_search` / `taxharness_tool_call` (Section 1).
    - **`roundingMode` mismatch:** Line 16 off by $1–$25+ → verify `roundingMode: "wholeDollar"`.

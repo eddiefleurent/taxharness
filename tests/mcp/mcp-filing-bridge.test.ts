@@ -99,7 +99,7 @@ describe("MCP Last-Mile Filing Bridge", () => {
       paperPacket: {
         irsMailingAddress: { address: string; mailWithoutPaymentEnclosed: string; mailWithPaymentEnclosed: string; owesTax: boolean };
       };
-    }>("taxharness_filing_plan", { input: ncInput }).payload;
+    }>("taxharness_filing_plan", { input: ncInput, compact: false }).payload;
 
     expect(ncPlan.readyToFile).toBe(true);
     const serialized = JSON.stringify(ncPlan);
@@ -431,6 +431,7 @@ describe("MCP Last-Mile Filing Bridge", () => {
     });
     const { payload } = callMcpTool<{ sections: Array<{ id: string; items: Array<{ label: string }> }> }>("taxharness_filing_plan", {
       input: piiInput,
+      compact: false,
     });
     const serialized = JSON.stringify(payload);
     expect(serialized).not.toContain("123-45-6789");

@@ -97,8 +97,8 @@ const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> 
     "Bridge this completed TaxHarness return to e-file or a local paper filing packet.",
     context,
     "Never send real SSNs, passwords, PINs, or bank details through TaxHarness.",
-    "Step 1 (Pre-flight): run taxharness_validate, taxharness_calculate, and taxharness_filing_plan. Stop if readyToFile is false and resolve blockingReasons first.",
-    "Step 2 (Choose option): present all eligible options from options[] with costs, pros, and cons, and let the user choose (FreeTaxUSA, Cash App Taxes, OLT, IRS Free File Fillable Forms, Paper Packet, or TXF).",
+    "Step 1 (Pre-flight): run taxharness_validate, taxharness_calculate, and taxharness_filing_plan with the default compact: true for readiness checks. Stop if readyToFile is false and resolve blockingReasons first.",
+    "Step 2 (Choose option): call taxharness_filing_plan with compact: false to get each option's full pros and portal guidance when comparing providers, then present all eligible options from options[] with costs, pros, and cons, and let the user choose (FreeTaxUSA, Cash App Taxes, OLT, IRS Free File Fillable Forms, Paper Packet, or TXF).",
     "Step 3 (Transfer): walk through sections[] in wizard order. In browser-assisted HITL mode, the human owns login, 2FA, CAPTCHA, SSN, bank details, e-signature, and Submit; never bypass CAPTCHAs, bot checks, or provider Terms of Service.",
     "Step 4 (Verify): run taxharness_reconcile_external on the provider Summary screen totals and require readyToSubmit === true before handing off to the human to sign and submit. For paper filing on local stdio MCP, call taxharness_filing_packet to write the separated PDFs (2 for no-income-tax states, 3 for income-tax states) and share hand-fill/mailing instructions (noting that 02-state-<CODE>-worksheet-DO-NOT-MAIL.pdf worksheets are not mail-ready).",
   ],
@@ -107,7 +107,7 @@ const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> 
     "Never send real SSNs or taxpayer PII; use anonymous local labels and only the filed line values needed.",
     "Step 1: build the TaxReturnInput from taxharness_template and taxharness_interview, then taxharness_validate.",
     "Step 2: call taxharness_cross_check with filedText (extracted Form 1040 text) or filedLines in integer cents (and optional non-PII intent).",
-    "Step 3: call taxharness_receipts for statutory citations. Report only matched/mismatch counts and line differences, without echoing PII.",
+    "Step 3: call taxharness_receipts for statutory citations; it returns headline receipts only, so pass lines: [...] with the disputed Form 1040 line numbers (or includeAll: true) for full citations. Report only matched/mismatch counts and line differences, without echoing PII.",
   ],
   folder_to_filed: (context) => [
     "Take this household's tax document folder from raw files to a reviewed, exportable return.",
@@ -138,7 +138,7 @@ const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> 
     "Step 1: build the return from source documents, not from the filing being audited (local: taxharness_ingest_files and taxharness_submit_extraction; otherwise taxharness_template), then taxharness_validate with explicit taxYear, filingStatus, state and roundingMode. If the filing shows a Form 1040 line 38 penalty, use taxharness_workspace_patch to enter form2210 with the prior-year tax and AGI and the dated payments.",
     "Step 2: call taxharness_second_opinion with a typed packet that includes required taxYear matching the return year and filed lines in integer cents, each with evidence page, printedLabel, legibility and optional sourceKind. Use the line numbers printed on the form, and set state on State lines only. On local stdio MCP a filled AcroForm PDF can go in packetPdfPath instead.",
     "Step 3: call taxharness_reconcile_external with the filed federal agiCents, taxableIncomeCents, totalTaxCents and refundOrOwedCents (line 35a as a positive refund, or line 37 as a negative amount, so it includes any line 38 penalty), plus totalTaxCents and refundOrOwedCents per state.",
-    "Step 4: explain each difference with taxharness_explain_line or taxharness_receipts. Re-read the source before blaming the filing, and suggest professional review before any amendment.",
+    "Step 4: explain each difference with taxharness_explain_line or taxharness_receipts. taxharness_receipts returns headline receipts only, so pass lines: [...] (federal line numbers, or the state code such as CA for any State line) or includeAll: true for full statutory citations. Re-read the source before blaming the filing, and suggest professional review before any amendment.",
   ],
 };
 

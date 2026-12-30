@@ -100,8 +100,8 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
       type: "object",
       properties: {
         input: COMPACT_TAX_INPUT_PROPERTY,
-        irsFreeFileAgiLimitCents: { type: "integer", minimum: 0, description: "Default 5100000" },
-        compact: { type: "boolean" },
+        irsFreeFileAgiLimitCents: { type: "integer", minimum: 0, default: 5100000 },
+        compact: { type: "boolean", default: true },
         intent: INTENT_SCHEMA_PROPERTY,
       },
       required: ["input"],
@@ -212,7 +212,7 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
       readinessStatus: filingReadiness,
       warnings: withConfirmable(sanitizeDiagnostics(mcpReturnWarnings(input, result.warnings), sanitize)),
     };
-    if (isRecord(rawArgs) && rawArgs.compact === true) {
+    if (!isRecord(rawArgs) || rawArgs.compact !== false) {
       const compactConsFor = (id: string, cons: readonly string[]) =>
         id === "txf" ? cons.map((con) => (con === LEGACY_TXF_CON ? SELF_CONTAINED_TXF_CON : con)) : cons;
       return toolResult({
@@ -233,8 +233,12 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
           ...(disqualifiers.length ? { disqualifiers } : {}),
           ...((eligible || id === "txf") && cons.length ? { cons: compactConsFor(id, cons) } : {}),
         })),
-        officialChannels: payload.officialChannels.map(({ id, name, status, guidance }) => ({ id, name, status, guidance })),
-        statePortals: payload.statePortals,
+        officialChannels: payload.officialChannels.map(({ id, name, status }) => ({ id, name, status })),
+        statePortals: payload.statePortals.map(({ code, efileUrl, paymentUrl }) => ({
+          code,
+          efileUrl,
+          ...(paymentUrl !== efileUrl ? { paymentUrl } : {}),
+        })),
         ...(payload.exportReadiness2026 !== undefined ? { exportReadiness2026: payload.exportReadiness2026 } : {}),
         sections: payload.sections
           .filter((section) => section.present)

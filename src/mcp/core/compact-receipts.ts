@@ -1,0 +1,40 @@
+import type { calculateReturn } from "../../tax/engine.js";
+import type { buildCalculationReceipts } from "../../tax/index.js";
+
+const HEADLINE_FEDERAL_IDS: ReadonlySet<string> = new Set(["f1040.11", "f1040.12", "f1040.15", "f1040.16", "f1040.24", "f1040.34_or_37"]);
+
+const COMPACT_RECEIPTS_HINT = "Pass lines: [...] to inspect specific lines or includeAll: true for every receipt.";
+
+export function compactReceiptBundle(
+  bundle: ReturnType<typeof buildCalculationReceipts>,
+  federal: ReturnType<typeof calculateReturn>["federal"],
+) {
+  const headline = bundle.receipts.filter(
+    (receipt) => receipt.amountCents !== 0 && (HEADLINE_FEDERAL_IDS.has(receipt.id) || receipt.id.startsWith("state.")),
+  );
+  const shown = new Set(headline.map((receipt) => receipt.id));
+  const availableLines = bundle.receipts.filter((receipt) => !shown.has(receipt.id)).map((receipt) => receipt.id);
+  return {
+    ...bundle,
+    totals: {
+      agiCents: federal.agiCents,
+      deductionCents: federal.deductionCents,
+      qbiDeductionCents: federal.qbiDeductionCents,
+      taxableIncomeCents: federal.taxableIncomeCents,
+      totalTaxCents: federal.totalTaxCents,
+      totalPaymentsCents: federal.totalPaymentsCents,
+      refundOrOwedCents: federal.refundOrOwedCents,
+    },
+    receipts: headline.map(({ id, line, label, amountCents, citation, evidenceTier }) => ({
+      id,
+      line,
+      label,
+      amountCents,
+      citation,
+      evidenceTier,
+    })),
+    omittedCount: availableLines.length,
+    availableLines,
+    hint: COMPACT_RECEIPTS_HINT,
+  };
+}

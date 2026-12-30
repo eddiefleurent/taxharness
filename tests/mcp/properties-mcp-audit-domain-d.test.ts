@@ -247,7 +247,7 @@ describe("P2 D-4 & D-9 filing_plan supersession warning, eligible cons, and comp
         },
       ],
     };
-    const full = payloadOf(dispatchToolCall("taxharness_filing_plan", { input }));
+    const full = payloadOf(dispatchToolCall("taxharness_filing_plan", { input, compact: false }));
     const compactRes = dispatchToolCall("taxharness_filing_plan", { input, compact: true });
     const compactText = compactRes.content[0]?.text ?? "";
     expect(Buffer.byteLength(compactText)).toBeLessThanOrEqual(6_000);
