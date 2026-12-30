@@ -87,6 +87,7 @@ export function calculateFederalDeductions(
               seRetirementDeductionCents,
               seRetirementOwner: adj.seRetirement?.owner,
               seRetirementBusinessId: adj.seRetirement?.sponsoringBusinessId,
+              businessDeductions: adj.seRetirement?.businessDeductions,
               seHealthInsuranceDeductionCents,
               seHealthInsuranceOwner: seHealthInsurance?.owner,
               section199aDividendsCents: Math.max(0, reitAndPtpCents),

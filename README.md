@@ -91,6 +91,19 @@ Show the first difference over $1 and any lines you couldn't check.
 If you suspect a bug, draft a fictional reproducer for me. Don't post it.
 ```
 
+## TY2025 benchmark results
+
+TaxCalcBench TY2025 covered all 50 households in [Column Tax's benchmark](https://github.com/column-tax/tax-calc-bench/tree/69907a4a) at `69907a4a`. Offline replay used frozen transcriptions of all 214 current-year PDFs.
+
+| Input and answer key | Exact households | Exact cells |
+| --- | ---: | ---: |
+| Replay with corrected key | **50/50** | **820/820 (100.0%)** |
+| Replay with raw published XML | 44/50 | 798/820 (97.3%) |
+| Questionnaire-only baseline (`--no-pdf`), corrected | 2/50 | 324/820 (39.5%) |
+| Questionnaire-only baseline (`--no-pdf`), raw | 2/50 | 327/820 (39.9%) |
+
+The corrected key uses 22 rows from Pramaana Labs’ independent MIT-licensed ledger and zero TaxHarness-only rows. Replay had zero unavailable cells and zero corrected discrepancies. Raw XML matched 10/10 households (100.0%) each for US, IL and CA. The six raw mismatches (three NY and three VA) reflect upstream XML issues documented in the ledger and Column Tax’s README. See the [evaluation methodology and ledger](scripts/eval/taxcalcbench/README.md).
+
 ## Help us find the next bug
 
 **One surprising line is enough to start.** You can help without writing code. Try a situation you know well, such as a move between states, a corrected 1099 or a stock sale with a wash adjustment.

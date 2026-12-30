@@ -1,7 +1,7 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { appliedPtcCoordination, form7206DeductionCents } from "../../tax/index.js";
+import { appliedPtcCoordination, form7206DeductionCents, ownerSep } from "../../tax/index.js";
 import { divergence, positive, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
 const p1 = (n: number) => `topmostSubform[0].Page1[0].f1_${n}[0]`;
@@ -37,7 +37,7 @@ export function mapForm7206Fields(_input: TaxReturnInput, result: TaxCalculation
   const ownerProfitCents = positive(seHealth.ownerSeProfitCents);
   const ownerHalfSeTaxCents = seHealth.ownerHalfSeTaxCents;
   const seRet = federal.individualBreaks?.seRetirement;
-  const ownerSeRetirementCents = seRet && seRet.owner === seHealth.owner ? seRet.deductionCents : 0;
+  const ownerSeRetirementCents = ownerSep(seRet, seHealth.owner);
   const line8Cents = positive(sumSafeCents([ownerProfitCents, -ownerHalfSeTaxCents]));
   const line10Cents = positive(sumSafeCents([line8Cents, -ownerSeRetirementCents]));
 

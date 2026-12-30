@@ -5,7 +5,8 @@ import { sumSafeCents } from "./core/money.js";
 import { type ReturnTaxParams, taxParamsFor } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 
-interface OwnerSeBusiness {
+export interface OwnerSeBusiness {
+  sepContributionCents?: number;
   id?: string;
   businessName?: string;
   profitCents: number;
@@ -14,7 +15,7 @@ interface OwnerSeBusiness {
 export interface OwnerSeEarnings {
   profitCents: number;
   deductibleHalfSeTaxCents: number;
-  businesses?: readonly OwnerSeBusiness[];
+  businesses: readonly OwnerSeBusiness[];
   otherScheduleCProfitCents?: number;
   positiveProfitCents?: number;
 }
@@ -37,7 +38,8 @@ export function buildOwnerSeEarnings(
 ): OwnerSeEarnings {
   const businesses = (allBusinesses ?? [])
     .filter((b) => b.owner === owner)
-    .map(({ id, businessName, profitCents }) => ({
+    .map(({ id, businessName, profitCents, sepContributionCents }) => ({
+      ...(sepContributionCents ? { sepContributionCents } : {}),
       ...(id !== undefined ? { id } : {}),
       ...(businessName !== undefined ? { businessName } : {}),
       profitCents,
@@ -134,7 +136,18 @@ export function seBusinessWarnings(
   },
 ): EngineWarning[] {
   const warnings: EngineWarning[] = [];
-  const plan = input.seRetirement;
+  const scoped = [sources.seEarnings?.primary, sources.seEarnings?.spouse].some((earnings) =>
+    earnings?.businesses?.some((b) => b.sepContributionCents),
+  );
+  const plan = scoped ? undefined : input.seRetirement;
+  if (scoped && input.seRetirement) {
+    warnings.push({
+      code: "SE_MULTIPLE_BUSINESSES_REVIEW",
+      message:
+        "Schedule C retirement contributions were used and the separate top-level retirement plan was excluded. Reconcile the two inputs before filing.",
+      target: { section: "review-section-breaks-seRetirement" },
+    });
+  }
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   const retRes =
     plan && sources.seEarnings

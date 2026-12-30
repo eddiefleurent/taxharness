@@ -69,16 +69,18 @@ interface SharedSePool {
 function sharedSePools(trades: readonly QbiTradeInput[], q: QbiInputs, { line }: LineMath): SharedSePool[] {
   const sharing = (owner: QbiTradeInput["seOwner"]) =>
     trades.map((trade) => trade.sharesSeDeductions === true && (trade.seOwner === undefined || trade.seOwner === owner));
-  const seRetTargeted = q.seRetirementBusinessId
-    ? trades.map((trade) => trade.sourceId === q.seRetirementBusinessId || trade.id === q.seRetirementBusinessId)
-    : undefined;
-  const seRetEligible = seRetTargeted?.some(Boolean) ? seRetTargeted : sharing(q.seRetirementOwner);
+  const retirement = q.businessDeductions ?? [
+    { id: q.seRetirementBusinessId, owner: q.seRetirementOwner, deductionCents: q.seRetirementDeductionCents ?? 0 },
+  ];
   const pools: SharedSePool[] = [
     {
       cents: line(Math.max(0, q.deductibleHalfSeTaxCents)),
       eligible: trades.map((trade) => trade.sharesSeDeductions === true && trade.sharesHalfSeTax !== false),
     },
-    { cents: line(Math.max(0, q.seRetirementDeductionCents ?? 0)), eligible: seRetEligible },
+    ...retirement.map(({ id, owner, deductionCents }) => {
+      const matches = id ? trades.map((trade) => trade.sourceId === id || trade.id === id) : undefined;
+      return { cents: line(Math.max(0, deductionCents)), eligible: matches?.some(Boolean) ? matches : sharing(owner) };
+    }),
     { cents: line(Math.max(0, q.seHealthInsuranceDeductionCents ?? 0)), eligible: sharing(q.seHealthInsuranceOwner) },
   ];
   const merged: SharedSePool[] = [];

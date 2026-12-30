@@ -265,6 +265,11 @@ export function runLossAmendment(extraForms) {
   });
 
   const seBenefitsBusinesses = (extraForms.seBenefitsBusinesses ?? []).map((c) => {
+    if (c.kind === "scopedSep") {
+      const result = calculateReturn({ taxYear: 2025, filingStatus: "single", state: "none", roundingMode: "wholeDollar", scheduleCBusinesses: c.businesses });
+      const plan = result.federal.individualBreaks?.seRetirement;
+      return { deductionCents: plan?.deductionCents, capCents: plan?.employerContributionCapCents };
+    }
     if (c.kind === "build") {
       return buildOwnerSeEarnings(
         c.owner,
