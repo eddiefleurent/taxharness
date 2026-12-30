@@ -62,6 +62,8 @@ The `state_cliffs` task uses state worksheet lines from the real `calculateRetur
 
 The `state_ostc` task proves the two-state cap and conservation at the **allocation seam**, where worksheet limits (resident tax attributable to double-taxed income and the other-state limit) are already known. It separately proves the aggregate floor with modeled nonresident liability when the paid amount does not exceed it, and with the evidenced paid amount as the outlay basis otherwise. The floor uses pre-credit liabilities in the covered pair; it does not assert that an override caps the credit at a different modeled amount. The 36 paired Bun returns cover NC/SC, PA/NY and WI/NY in both modes, including modeled and explicitly paid inputs within modeled liability, zero credit, and active state worksheet caps. Explicit paid above modeled liability is symbolic only. Reciprocal/reverse credits, special statutory worksheets, stacking, apportionment itself, and other residents/years are not proved here.
 
+The `state_ostc_eligibility` task proves the gates in `ostc-eligibility.ts` over symbolic return facts in both modes: wage-only eligibility, the fully qualified HSA distribution exclusion, inclusion of taxable HSA, code 6 and MSA distributions, the investment/passive block, and the income evidence the border-state worksheet requires. Its Bun replay compares all three exported functions on synthetic fact vectors against the VA rule. Rollovers, timely withdrawals, codes 4 and 5, and Schedule C address parsing beyond border, other and unknown are not proved.
+
 ## Run
 
 ```sh
