@@ -34,7 +34,7 @@ function budgetErrorMessage(err: unknown): string {
 }
 
 function localResult(payload: Record<string, unknown>, isError = false): McpToolCallResult {
-  const result: McpToolCallResult = { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
+  const result: McpToolCallResult = { content: [{ type: "text", text: JSON.stringify(payload) }] };
   if (!isError) result.structuredContent = payload;
   if (isError) result.isError = true;
   return result;
