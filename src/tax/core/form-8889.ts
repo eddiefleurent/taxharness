@@ -176,8 +176,8 @@ export function calculateHsaDeduction(input: TaxReturnInput, params: ReturnTaxPa
     return undefined;
   }
   const limits = params.federal.hsa;
-  const primaryCatchUp = hsa?.age55OrOlder ? limits.catchUpCents : 0;
-  const spouseCatchUp = hsa?.spouseAge55OrOlder ? limits.catchUpCents : 0;
+  const primaryCatchUp = isPrimaryAtLeastAge(input, 55) ? limits.catchUpCents : 0;
+  const spouseCatchUp = isSpouseAtLeastAge(input, 55) ? limits.catchUpCents : 0;
   const primaryDirect = line(hsa?.directContributionsCents ?? 0);
   const primaryPriorExcess = line(hsa?.priorYearExcessHsaCents ?? 0);
   const spouseDirect = joint ? line(hsa?.spouseDirectContributionsCents ?? 0) : 0;

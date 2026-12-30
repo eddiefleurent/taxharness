@@ -161,8 +161,8 @@ export function referenceHsa(draft: TaxReturnInputDraft, status: RefStatus, extr
       }
     }
   }
-  const primaryCatchUp = hsa?.age55OrOlder ? prorate(limits.catchUpCents, primaryMonths) : 0;
-  const spouseCatchUp = hsa?.spouseAge55OrOlder ? prorate(limits.catchUpCents, spouseMonths) : 0;
+  const primaryCatchUp = isPrimaryAgeAtLeast(draft, 55) ? prorate(limits.catchUpCents, primaryMonths) : 0;
+  const spouseCatchUp = isSpouseAgeAtLeast(draft, 55) ? prorate(limits.catchUpCents, spouseMonths) : 0;
   const primaryLimit = primaryClaimable ? 0 : primaryBase + primaryCatchUp;
   const spouseLimit = spouseClaimable ? 0 : spouseBase + spouseCatchUp;
   const primary = evalHsaAccount(
