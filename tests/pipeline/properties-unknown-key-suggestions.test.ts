@@ -60,7 +60,7 @@ describe("unknown-key suggestions for high-frequency clean-agent field misses", 
       const sepFound = findUnknownKeys({ taxYear: 2025, filingStatus: "single", state: "CA", [guess]: 950_000 });
       expect(sepFound).toEqual([{ path: "", key: guess }]);
       const sepIssues = unknownKeyIssues(sepFound, "reject");
-      expect(sepIssues[0]?.message).toContain('"seRetirement": { planType: "sep", employerContributionCents: ... }');
+      expect(sepIssues[0]?.message).toContain('"seRetirement": { planType: "sep_ira", employerContributionCents: ... }');
     }
   });
 

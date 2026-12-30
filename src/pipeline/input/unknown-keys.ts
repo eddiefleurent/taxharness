@@ -43,7 +43,7 @@ const DEPENDENTS_KEY_HINT =
   ' Use "federalDependentCredits": { dependents: [...] } on TaxReturnInput (or { dependents: [] } when there are no dependents).';
 
 const SE_RETIREMENT_KEY_HINT =
-  ' Use "seRetirement": { planType: "sep", employerContributionCents: ... } on TaxReturnInput (or specify solo401k/simpleIra fields).';
+  ' Use "seRetirement": { planType: "sep_ira", employerContributionCents: ... } on TaxReturnInput (planType accepts "sep_ira" or "solo_401k").';
 
 const KEY_HINTS: ReadonlyMap<string, string> = new Map([
   ["form3921s", FORM_3921_KEY_HINT],
