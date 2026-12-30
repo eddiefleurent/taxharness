@@ -1,8 +1,10 @@
 import { form1040LineLabels, form1099MiscSeCents } from "../core/index.js";
+import { sumSafeCents } from "../core/money.js";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../obbb-deductions.js";
 import { seniorDeductionLine, seniorWorksheet } from "./line-provenance-benefits.js";
 import { traceQbiDeduction } from "./line-provenance-business.js";
 import { type Ctx, finish, formTrace, includedW2Entries, priorLine, trace } from "./line-provenance-support.js";
+import type { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
 export function lastStepId(line: LineProvenance): string {
@@ -148,6 +150,23 @@ export function buildForm8995AndLine13(ctx: Ctx): LineProvenance[] {
   return out;
 }
 
+function isoFacts(t: LineTrace, input: Ctx["input"], engineCents: number): string[] {
+  const exercises = input.isoExercises ?? [];
+  const exerciseSumCents = sumSafeCents(exercises.map((e) => e.bargainElementCents));
+  if (exercises.length > 0 && (input.isoBargainElementCents === 0 || input.isoBargainElementCents === exerciseSumCents)) {
+    return exercises.map((exercise, index) =>
+      t.fact(
+        `iso.${index + 1}`,
+        `Form 3921 ISO exercise #${index + 1}`,
+        `input.isoExercises[${index}]`,
+        exercise.bargainElementCents,
+        "bargain element",
+      ),
+    );
+  }
+  return [t.fact("iso", "ISO bargain element", "input.isoBargainElementCents", engineCents)];
+}
+
 export function buildForm6251(ctx: Ctx): LineProvenance[] {
   const { input, fed, final } = ctx;
   const f6251 = fed.form6251;
@@ -156,11 +175,39 @@ export function buildForm6251(ctx: Ctx): LineProvenance[] {
   const line15Ref = priorLine(final, "15");
   const line16Ref = priorLine(final, "16");
 
-  const t4 = formTrace("f6251", "Form 6251", "4", "Alternative minimum taxable income (AMTI)");
   const from4 = [line15Ref];
-  if (input.isoBargainElementCents > 0) {
-    from4.push(t4.fact("iso", "ISO bargain element", "input.isoBargainElementCents", input.isoBargainElementCents));
+  if (f6251.deductionAddBackCents !== 0) {
+    const standard = fed.deductionUsed === "standard";
+    const label = standard ? "Standard deduction add-back" : "Deductible taxes add-back";
+    const t2a = formTrace("f6251", "Form 6251", "2a", label);
+    t2a.step(
+      "addback",
+      "6251.2a.addback",
+      "Form 6251 line 2a; IRC §56(b)(1)",
+      `${label} to alternative minimum taxable income`,
+      [priorLine(final, form1040LineLabels(fed.taxYear).deduction)],
+      f6251.deductionAddBackCents,
+    );
+    const b2a = finish(ctx, t2a);
+    out.push(b2a);
+    from4.push(lastStepId(b2a));
   }
+  if (f6251.isoBargainElementCents !== 0) {
+    const t2i = formTrace("f6251", "Form 6251", "2i", "ISO exercise adjustment");
+    t2i.step(
+      "iso",
+      "6251.2i.iso",
+      "Form 6251 line 2i; IRC §56(b)(3)",
+      "Bargain element of incentive stock options exercised and held past year-end",
+      isoFacts(t2i, input, f6251.isoBargainElementCents),
+      f6251.isoBargainElementCents,
+    );
+    const b2i = finish(ctx, t2i);
+    out.push(b2i);
+    from4.push(lastStepId(b2i));
+  }
+
+  const t4 = formTrace("f6251", "Form 6251", "4", "Alternative minimum taxable income (AMTI)");
   t4.step("amti", "6251.4.amti", "Form 6251 line 4; IRC §55(b)(2)", "Alternative minimum taxable income (AMTI)", from4, f6251.amtiCents);
   const b4 = finish(ctx, t4);
   out.push(b4);

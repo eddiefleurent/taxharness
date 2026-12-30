@@ -167,6 +167,10 @@ export function mdChildTaxCreditFacts(
   return { cents: Math.max(0, sumSafeCents([d(500), -d(50) * steps])) * qualified.length, disabilityClaim };
 }
 
+export function mdDependentCareQualifyingPersons(input: TaxReturnInput): number {
+  return input.dependentCareQualifyingPersons ?? Math.min(2, input.federalDependentCredits?.dependents?.length ?? 0);
+}
+
 export function mdDependentCareSubtractionCents(
   input: TaxReturnInput,
   federal: {
@@ -178,7 +182,7 @@ export function mdDependentCareSubtractionCents(
   const eligible = (federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0) > 0;
   const baseCents = federal.form2441EligibleExpensesCents ?? input.dependentCareExpensesCents ?? 0;
   if (!eligible || baseCents <= 0) return 0;
-  const persons = input.dependentCareQualifyingPersons ?? Math.min(2, input.federalDependentCredits?.dependents?.length ?? 0);
+  const persons = mdDependentCareQualifyingPersons(input);
   if (persons <= 0) return 0;
   return Math.min(baseCents, d(persons >= 2 ? 6_000 : 3_000));
 }
