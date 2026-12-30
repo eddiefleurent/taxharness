@@ -155,7 +155,7 @@ describe("ratio-of-tax state residency credit gating", () => {
     expect(warningCodes(nonresident.warnings)).toContain("STATE_PART_YEAR_CREDIT_PRORATION");
   });
 
-  it("caps Utah EITC at Utah W-2 wages before applying the nonresident percentage", () => {
+  it("UT: keeps nonresident EITC and tax invariant when W-2 wages shift between UT and CO at a fixed apportionment ratio", () => {
     const base = eitcReturn("UT", 2025, d(46_000));
     const tax = (utWages: number) =>
       rowOf(
@@ -166,7 +166,8 @@ describe("ratio-of-tax state residency credit gating", () => {
         },
         "UT",
       ).totalTaxCents;
-    expect(sumSafeCents([tax(0), -tax(d(10))])).toBe(d(5));
+    expect(tax(0)).toBe(tax(d(10)));
+    expect(tax(0)).toBe(tax(d(46_000)));
   });
 
   it("WV: applies the care credit after calculating Schedule A tax", () => {
