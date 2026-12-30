@@ -4,7 +4,7 @@ import { taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import { CA_YEARS } from "../../tax/states/client.js";
-import { CA_540_DEPENDENT_SLOTS, caDependentIdentityRows } from "./ca-dependent-rows.js";
+import { type CaDependentIdentitySlot, caDependentIdentityRows } from "./ca-dependent-rows.js";
 import { ca540ExportAmounts, ptetCreditAppliedCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 
 export const CA_540_LINE_FIELDS = {
@@ -55,6 +55,27 @@ export const CA_540_LINE_FIELDS = {
   dependent3Ssn: "540_form_2013",
   dependent3Relationship: "540_form_2014",
 } as const;
+
+const CA_540_DEPENDENT_SLOTS: readonly CaDependentIdentitySlot[] = [
+  [
+    CA_540_LINE_FIELDS.dependent1FirstName,
+    CA_540_LINE_FIELDS.dependent1LastName,
+    CA_540_LINE_FIELDS.dependent1Ssn,
+    CA_540_LINE_FIELDS.dependent1Relationship,
+  ],
+  [
+    CA_540_LINE_FIELDS.dependent2FirstName,
+    CA_540_LINE_FIELDS.dependent2LastName,
+    CA_540_LINE_FIELDS.dependent2Ssn,
+    CA_540_LINE_FIELDS.dependent2Relationship,
+  ],
+  [
+    CA_540_LINE_FIELDS.dependent3FirstName,
+    CA_540_LINE_FIELDS.dependent3LastName,
+    CA_540_LINE_FIELDS.dependent3Ssn,
+    CA_540_LINE_FIELDS.dependent3Relationship,
+  ],
+];
 
 export function ca540DependentWarnings(input: TaxReturnInputDraft): string[] {
   return caDependentIdentityRows(input, CA_540_DEPENDENT_SLOTS).warnings;

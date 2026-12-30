@@ -1,18 +1,6 @@
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 
-type CaDependentIdentitySlot = readonly [firstNameField: string, lastNameField: string, ssnField: string, relationshipField: string];
-
-export const CA_540_DEPENDENT_SLOTS: readonly CaDependentIdentitySlot[] = [
-  ["540_form_2003", "540_form_2004", "540_form_2005", "540_form_2006"],
-  ["540_form_2007", "540_form_2008", "540_form_2009", "540_form_2010"],
-  ["540_form_2011", "540_form_2012", "540_form_2013", "540_form_2014"],
-];
-
-export const CA_540NR_DEPENDENT_SLOTS: readonly CaDependentIdentitySlot[] = [
-  ["540NR_form_1040", "540NR_form_1041", "540NR_form_1042", "540NR_form_1043"],
-  ["540NR_form_1044", "540NR_form_1045", "540NR_form_1046", "540NR_form_1047"],
-  ["540NR_form_1048", "540NR_form_1049", "540NR_form_1050", "540NR_form_1051"],
-];
+export type CaDependentIdentitySlot = readonly [firstNameField: string, lastNameField: string, ssnField: string, relationshipField: string];
 
 function formatCaDependentSsn(raw?: string): string | undefined {
   const digits = raw?.replace(/[-\s]/g, "").trim();

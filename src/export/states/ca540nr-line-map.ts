@@ -3,7 +3,7 @@ import { taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import { caStatedWagesCents } from "../../tax/states/client.js";
-import { CA_540NR_DEPENDENT_SLOTS, caDependentIdentityRows } from "./ca-dependent-rows.js";
+import { type CaDependentIdentitySlot, caDependentIdentityRows } from "./ca-dependent-rows.js";
 import { splitRatio4, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 
 const CA_540NR_LINE_FIELDS = {
@@ -67,6 +67,27 @@ export const CA_540NR_FIELDS = {
   dependent3Ssn: "540NR_form_1050",
   dependent3Relationship: "540NR_form_1051",
 } as const;
+
+const CA_540NR_DEPENDENT_SLOTS: readonly CaDependentIdentitySlot[] = [
+  [
+    CA_540NR_FIELDS.dependent1FirstName,
+    CA_540NR_FIELDS.dependent1LastName,
+    CA_540NR_FIELDS.dependent1Ssn,
+    CA_540NR_FIELDS.dependent1Relationship,
+  ],
+  [
+    CA_540NR_FIELDS.dependent2FirstName,
+    CA_540NR_FIELDS.dependent2LastName,
+    CA_540NR_FIELDS.dependent2Ssn,
+    CA_540NR_FIELDS.dependent2Relationship,
+  ],
+  [
+    CA_540NR_FIELDS.dependent3FirstName,
+    CA_540NR_FIELDS.dependent3LastName,
+    CA_540NR_FIELDS.dependent3Ssn,
+    CA_540NR_FIELDS.dependent3Relationship,
+  ],
+];
 
 export function ca540NrExemptionRatio(s: StateReturnResult): number | undefined {
   const worldwideTaxableCents = stateLineCents(s, "19");

@@ -3,10 +3,54 @@ import { resolve } from "node:path";
 import * as fc from "fast-check";
 import { PDFDocument, type PDFForm } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { CA_540_DEPENDENT_SLOTS, CA_540NR_DEPENDENT_SLOTS } from "../../src/export/states/ca-dependent-rows.js";
+import type { CaDependentIdentitySlot } from "../../src/export/states/ca-dependent-rows.js";
+import { CA_540_LINE_FIELDS } from "../../src/export/states/ca540-line-map.js";
+import { CA_540NR_FIELDS } from "../../src/export/states/ca540nr-line-map.js";
 import { mapCa540Fields, mapCa540NrFields } from "../../src/export/states/state-field-maps.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+
+const CA_540_DEPENDENT_SLOTS: readonly CaDependentIdentitySlot[] = [
+  [
+    CA_540_LINE_FIELDS.dependent1FirstName,
+    CA_540_LINE_FIELDS.dependent1LastName,
+    CA_540_LINE_FIELDS.dependent1Ssn,
+    CA_540_LINE_FIELDS.dependent1Relationship,
+  ],
+  [
+    CA_540_LINE_FIELDS.dependent2FirstName,
+    CA_540_LINE_FIELDS.dependent2LastName,
+    CA_540_LINE_FIELDS.dependent2Ssn,
+    CA_540_LINE_FIELDS.dependent2Relationship,
+  ],
+  [
+    CA_540_LINE_FIELDS.dependent3FirstName,
+    CA_540_LINE_FIELDS.dependent3LastName,
+    CA_540_LINE_FIELDS.dependent3Ssn,
+    CA_540_LINE_FIELDS.dependent3Relationship,
+  ],
+];
+
+const CA_540NR_DEPENDENT_SLOTS: readonly CaDependentIdentitySlot[] = [
+  [
+    CA_540NR_FIELDS.dependent1FirstName,
+    CA_540NR_FIELDS.dependent1LastName,
+    CA_540NR_FIELDS.dependent1Ssn,
+    CA_540NR_FIELDS.dependent1Relationship,
+  ],
+  [
+    CA_540NR_FIELDS.dependent2FirstName,
+    CA_540NR_FIELDS.dependent2LastName,
+    CA_540NR_FIELDS.dependent2Ssn,
+    CA_540NR_FIELDS.dependent2Relationship,
+  ],
+  [
+    CA_540NR_FIELDS.dependent3FirstName,
+    CA_540NR_FIELDS.dependent3LastName,
+    CA_540NR_FIELDS.dependent3Ssn,
+    CA_540NR_FIELDS.dependent3Relationship,
+  ],
+];
 
 interface DepSpec {
   firstName?: string;
