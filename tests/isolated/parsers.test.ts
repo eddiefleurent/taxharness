@@ -277,10 +277,10 @@ describe("ingestion", () => {
     expect(new Set(parsed.taxInput.capitalLots.map(({ id }) => id)).size).toBe(3);
     expect(parsed.audit).toEqual([]);
     expect(parsed.totalCostUsd).toBe(0);
-    expect(parsed.importWarnings).toHaveLength(2);
+    expect(parsed.importWarnings).toHaveLength(3);
+    expect(parsed.importWarnings.some((w) => /Confirm whether the exchange issued Form 1099-DA/.test(w.message))).toBe(true);
     expect(parsed.importWarnings.some((w) => /duplicate lots from an earlier CSV/.test(w.message))).toBe(true);
     expect(parsed.duplicatesDropped).toBe(1);
-
     const form = new FormData();
     form.append("files", new Blob([archive]), "bundle.zip");
     const response = await app.request("/api/ingest", { method: "POST", body: form }, {});
