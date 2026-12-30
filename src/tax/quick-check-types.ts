@@ -32,6 +32,7 @@ export interface DeductionOpportunity {
 export interface ItemizedGapSummary {
   standardDeductionCents: number;
   currentItemizedCents: number;
+  unenteredStateWithholdingCents?: number;
   remainingToBeatStandardCents: number;
   likelyItemizing: boolean;
 }

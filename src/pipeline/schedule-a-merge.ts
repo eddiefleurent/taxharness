@@ -1,7 +1,7 @@
 import type { Form1098Record } from "../ai/index.js";
 import { sumSafeCents } from "../tax/core/money.js";
 import type { FilingStatus, TaxReturnInputDraft } from "../tax/core/schemas.js";
-import { type ScheduleAStateWithholdingSources, stateWithholdingCentsForScheduleA } from "../tax/index.js";
+import { type ScheduleAStateWithholdingSources, scheduleAWithholdingSources, stateWithholdingCentsForScheduleA } from "../tax/index.js";
 import { hasNonSaltScheduleA, mergeScheduleA } from "./return-merge-schedule-a.js";
 
 function sumForm1098Amounts(records: readonly Form1098Record[]): {
@@ -68,41 +68,8 @@ export function excludeForm1098Contributions(
   return next;
 }
 
-type WithholdingInput = Partial<
-  Pick<
-    TaxReturnInputDraft,
-    | "w2s"
-    | "form1099Rs"
-    | "form1099Necs"
-    | "form1099Miscs"
-    | "form1099Ints"
-    | "form1099Divs"
-    | "form1099Gs"
-    | "form1099Ks"
-    | "formW2Gs"
-    | "capitalLots"
-    | "filingStatus"
-    | "scheduleCOwner"
-  >
->;
-
-export function scheduleAWithholdingSources(input: WithholdingInput): ScheduleAStateWithholdingSources {
-  return {
-    w2s: input.w2s ?? [],
-    form1099Rs: input.form1099Rs ?? [],
-    form1099Necs: input.form1099Necs ?? [],
-    form1099Miscs: input.form1099Miscs ?? [],
-    form1099Ints: input.form1099Ints ?? [],
-    form1099Divs: input.form1099Divs ?? [],
-    form1099Gs: input.form1099Gs ?? [],
-    form1099Ks: input.form1099Ks ?? [],
-    formW2Gs: input.formW2Gs ?? [],
-    capitalLots: input.capitalLots ?? [],
-  };
-}
-
 export function scheduleAWithholdingCents(
-  input: WithholdingInput,
+  input: Parameters<typeof scheduleAWithholdingSources>[0],
   filingStatus?: FilingStatus,
   scheduleCOwner?: "primary" | "spouse",
 ): number {

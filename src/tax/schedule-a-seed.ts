@@ -18,6 +18,23 @@ export interface ScheduleAStateWithholdingSources {
   capitalLots: readonly NonNullable<TaxReturnInputDraft["capitalLots"]>[number][];
 }
 
+type WithholdingInput = Partial<Pick<TaxReturnInputDraft, keyof ScheduleAStateWithholdingSources | "filingStatus" | "scheduleCOwner">>;
+
+export function scheduleAWithholdingSources(input: WithholdingInput): ScheduleAStateWithholdingSources {
+  return {
+    w2s: input.w2s ?? [],
+    form1099Rs: input.form1099Rs ?? [],
+    form1099Necs: input.form1099Necs ?? [],
+    form1099Miscs: input.form1099Miscs ?? [],
+    form1099Ints: input.form1099Ints ?? [],
+    form1099Divs: input.form1099Divs ?? [],
+    form1099Gs: input.form1099Gs ?? [],
+    form1099Ks: input.form1099Ks ?? [],
+    formW2Gs: input.formW2Gs ?? [],
+    capitalLots: input.capitalLots ?? [],
+  };
+}
+
 export function stateWithholdingCentsForScheduleA(
   sources: ScheduleAStateWithholdingSources,
   filingStatus: FilingStatus,

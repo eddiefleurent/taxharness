@@ -446,8 +446,8 @@ describe("Quick Check e2e: fresh ingest → Quick Check → Review → Transfer 
 
     const gap = q(dom, '[data-testid="quick-check-itemized-gap"]').textContent ?? "";
     expect(gap).toContain("Standard deduction: $31,500.00");
-    expect(gap).toContain("Current itemized: $0.00");
-    expect(gap).toContain("You're $31,500.00 below the standard deduction");
+    expect(gap).toContain("Current itemized: $12,000.00");
+    expect(gap).toContain("You're $19,500.00 below the standard deduction");
     const opportunities = all(dom, "li.opportunity-item strong").map((el) => el.textContent ?? "");
     expect(opportunities).toEqual(
       expect.arrayContaining([

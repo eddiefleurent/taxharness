@@ -330,7 +330,11 @@ export {
   isShortTermRentalNonPassive,
 } from "./rental-safe-harbors.js";
 export { hasEnteredScheduleAEntries } from "./schedule-a.js";
-export { type ScheduleAStateWithholdingSources, stateWithholdingCentsForScheduleA } from "./schedule-a-seed.js";
+export {
+  type ScheduleAStateWithholdingSources,
+  scheduleAWithholdingSources,
+  stateWithholdingCentsForScheduleA,
+} from "./schedule-a-seed.js";
 export {
   calculateSection195StartupCosts,
   effectiveScheduleCCarAndTruckCents,
