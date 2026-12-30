@@ -299,6 +299,9 @@ export const STATE_WARNING_READINESS_POLICY = {
   UT_RETIREMENT_CREDIT_BIRTH_YEAR_REVIEW: ADVISORY,
   VA_MFS_AGE_DEDUCTION_COMBINED_AFAGI: ADVISORY,
   VA_MFS_LITC_FAMILY_AGI: ADVISORY,
+  VA_STA_INVESTMENT_OWNER_REQUIRED: blocking(
+    "Assign primary, spouse, or joint ownership to each affected capital lot, Form 1099-INT, and Form 1099-DIV before filing Virginia Form 760.",
+  ),
   VA_RESIDENCY_DAYS_REQUIRED: blocking(
     "Enter residentDays for the Virginia part-year entry so Form 760PY personal exemptions can be prorated before filing.",
     "Virginia Form 760PY part-year personal exemption requires Virginia residency days.",
