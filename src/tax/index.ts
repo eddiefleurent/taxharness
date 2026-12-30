@@ -158,12 +158,7 @@ export {
   type StateAmendmentRow,
   type StateAmendmentSettlement,
 } from "./form-1040x.js";
-export {
-  evaluateForm2210SafeHarbor,
-  type Form2210Inputs,
-  type Form2210Result,
-  form2210EstimatedPaymentsCents,
-} from "./form-2210.js";
+export * from "./form-2210.js";
 export { applyScheduleEDepreciation, calculateForm4562, type Form4562AssetResult, type Form4562Result } from "./form-4562.js";
 export { classifyVehicleCategory, expandCostSegregationAssets } from "./form-4562-vehicles-costseg.js";
 export { calculateForm4684, type Form4684Result } from "./form-4684.js";

@@ -8,7 +8,6 @@ import type { WarningReadinessPolicy } from "./warning-readiness-policy-state.js
 const ADVISORY: WarningReadinessPolicy = { disposition: "advisory" };
 const blockStep = (manualStep: string): WarningReadinessPolicy => ({ disposition: "blocking", manualStep });
 const blockReason = (reason: string): WarningReadinessPolicy => ({ disposition: "blocking", reason });
-
 export const FEDERAL_WARNING_READINESS_POLICY = {
   ...CONSISTENCY_WARNING_READINESS_POLICY,
   ...FEDERAL_BREAKS_WARNING_READINESS_POLICY,
@@ -121,6 +120,7 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
   FORM_2210_BOX_E_ALLOCATION_ESTIMATE: ADVISORY,
   FORM_2210_PAYMENT_DATES_REQUIRED: ADVISORY,
   FORM_2210_SAFE_HARBOR_MISSED: ADVISORY,
+  FORM_2210_SCHEDULE_AI_COMPONENTS_REQUIRED: blockStep("Enter form2210.scheduleAI period breakdowns or annualizedTaxCents before filing."),
   FORM_2441_MFS_INELIGIBLE: ADVISORY,
   FORM_2441_NO_QUALIFYING_PERSONS: ADVISORY,
   FORM_2441_OVERLAPPING_DEEMED_MONTHS: ADVISORY,

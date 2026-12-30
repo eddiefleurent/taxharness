@@ -115,7 +115,7 @@ const ALLOWED_BUILD_WARNING_CODES = new Set<string>([]);
 const REACT_VENDOR_MODULE_PATTERN =
   /(?:[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]|[\\/]src[\\/]ui[\\/](?:chunk-recovery\.ts|components[\\/](?:LazyBoundary|ConfirmDialog|ErrorBoundary|primitives|Field|Dialog|LiveAnnouncer)\.tsx))/;
 const TAX_BREAKS_PATTERN =
-  /[\\/]src[\\/]tax[\\/](?:foreign-assets|(?:business-investor|oil-gas|schedule-c)-breaks|schedule-c-safe-harbors|form-4562-vehicles-costseg|section-83i|individual-break-warnings|opportunity-zones|charitable-gifts|statutory-exclusions|form-1040x-dependents|form-1116-[a-z-]+|form-5695|earned-income-credit-review|deduction-selection|(?:age|business|filing)-consistency-warnings|totals-detail-warnings|w2-withholding-warnings)\./;
+  /[\\/]src[\\/]tax[\\/](?:foreign-assets|(?:business-investor|oil-gas|schedule-c)-breaks|schedule-c-safe-harbors|form-2210-schedule-ai|form-4562-vehicles-costseg|section-83i|individual-break-warnings|opportunity-zones|charitable-gifts|statutory-exclusions|form-1040x-dependents|form-1116-[a-z-]+|form-5695|earned-income-credit-review|deduction-selection|(?:age|business|filing)-consistency-warnings|totals-detail-warnings|w2-withholding-warnings)\./;
 const TAX_FORMS_PATTERN =
   /[\\/]src[\\/]tax[\\/](?:form-(?:2210|2555|4562|461|4684|4952|6198|6251|6252|6781|7203|8396|8582|8606|8615|8801|8815|8824|8829|8863|8958|8995a|982)|federal-other-taxes)\./;
 const TAX_STATE_HELPERS_PATTERN =
