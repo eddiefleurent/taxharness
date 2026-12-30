@@ -27,7 +27,7 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.form6251": ["src/tax/form-6251.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
   "extraForms.form8606": ["src/tax/form-8606.ts", "src/tax/core/line-math.ts"],
   "extraForms.retirement": ["src/tax/form-8606.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
-  "extraForms.form2210": ["src/tax/form-2210.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.form2210": ["src/tax/form-2210.ts", "src/tax/form-2210-schedule-ai.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.form2441": ["src/tax/core/form-2441.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
   "extraForms.obbb": ["src/tax/obbb-deductions.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
   "extraForms.qbiMulti": [
@@ -228,7 +228,7 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.yearTableBuilders": ["src/tax/core/params-years-builders.ts"],
   "extraForms.itemizeOrStandard": ["src/tax/deduction-selection.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts", "src/tax/core/schemas.ts"],
   "extraForms.filedReturnLines": ["src/tax/filed-values.ts"],
-  "extraForms.estimatedTaxPenalty": ["src/tax/form-2210.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.estimatedTaxPenalty": ["src/tax/form-2210.ts", "src/tax/form-2210-schedule-ai.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
   "extraForms.retirementIncome": ["src/tax/form-8606.ts", "src/tax/core/line-math.ts"],
   "extraForms.saleIntervals": ["src/ai/native-pdf/native-pdf-crossfoot.ts"],
   "extraForms.brokerStatement": ["src/ai/native-pdf/native-pdf-crossfoot.ts", "src/ai/native-pdf/native-pdf-statement.ts"],

@@ -3,7 +3,6 @@ import { SecondHomeBoatOrRvSchema } from "./schemas-form-4684.js";
 import { SCHEDULE_A_HEALTH_GIVING_FIELDS } from "./schemas-health-giving.js";
 import {
   CentsSchema,
-  FilingStatusSchema,
   falseBool,
   monthCount,
   NonNegativeCentsSchema,
@@ -15,6 +14,7 @@ import {
   zeroCents,
 } from "./schemas-primitives.js";
 
+export * from "./schemas-form-2210.js";
 export * from "./schemas-form-8615.js";
 export * from "./schemas-form-8958.js";
 export * from "./schemas-primitives.js";
@@ -36,7 +36,6 @@ export const Form8606InputSchema = z.object({
 export type Form8606Input = z.infer<typeof Form8606InputSchema>;
 
 const retiredMagiCents = NonNegativeCentsSchema.optional().describe("Retired and ignored by Form 8962 Part V; kept so saved drafts load.");
-const fourInstallments = z.tuple([NonNegativeCentsSchema, NonNegativeCentsSchema, NonNegativeCentsSchema, NonNegativeCentsSchema]);
 
 export const SharedPolicyAllocationSchema = z.object({
   month: z.number().int().min(1).max(12),
@@ -90,51 +89,6 @@ export const Form1099QSchema = z.object({
 });
 export type Form1099Q = z.infer<typeof Form1099QSchema>;
 
-const Form2210InputBaseSchema = z.object({
-  priorYearTaxCents: NonNegativeCentsSchema.optional(),
-  priorYearAgiCents: CentsSchema.default(0),
-  priorYearFilingStatus: FilingStatusSchema.optional(),
-  priorYearJointTaxAllocationRatio: z.number().min(0).max(1).optional(),
-  priorYearSpouseSeparateTaxCents: NonNegativeCentsSchema.optional(),
-  quarterlyEstimatedPaymentsCents: fourInstallments.optional(),
-  quarterlyWithholdingCents: fourInstallments.optional(),
-  annualizedTaxCents: fourInstallments.optional(),
-  quarterlyAnnualizedIncomeCents: fourInstallments.optional(),
-  letIrsCalculatePenalty: z.boolean().optional(),
-  penaltyTiming: z
-    .object({
-      installmentDueDates: z.tuple([z.iso.date(), z.iso.date(), z.iso.date(), z.iso.date()]).optional(),
-      estimatedPayments: z.array(z.object({ date: z.iso.date(), amountCents: NonNegativeCentsSchema })).max(100),
-      ratePeriods: z
-        .array(z.object({ startDate: z.iso.date(), annualRateBasisPoints: z.number().int().min(0).max(10_000) }))
-        .min(1)
-        .max(40)
-        .optional(),
-      asOfDate: z.iso.date(),
-    })
-    .refine(({ installmentDueDates: dates, ratePeriods: rates, asOfDate }) => {
-      if (dates !== undefined) {
-        const ascending = dates.every((date, i) => {
-          const previous = dates[i - 1];
-          return previous === undefined || date > previous;
-        });
-        if (!ascending || asOfDate < dates[0]) return false;
-      }
-      if (rates === undefined) return true;
-      const ratesAscending = rates.every((rate, i) => {
-        const previous = rates[i - 1];
-        return previous === undefined || rate.startDate > previous.startDate;
-      });
-      const firstRate = rates[0];
-      return ratesAscending && (dates === undefined || firstRate === undefined || firstRate.startDate <= dates[0]);
-    })
-    .optional(),
-});
-export const Form2210InputSchema = Form2210InputBaseSchema.refine(
-  (v) => v.priorYearTaxCents !== undefined || v.letIrsCalculatePenalty === true,
-  { message: "priorYearTaxCents is required unless letIrsCalculatePenalty is true", path: ["priorYearTaxCents"] },
-);
-export type Form2210Input = z.infer<typeof Form2210InputSchema>;
 export const TimelyTinSchema = z.enum(["work_ssn", "other_timely_tin", "none"]);
 export type TimelyTin = z.infer<typeof TimelyTinSchema>;
 export const FederalDependentSchema = z.object({
