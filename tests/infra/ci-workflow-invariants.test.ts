@@ -505,7 +505,19 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(needsList(summaryJob!)).toEqual(summaryNeeds);
     const summaryRuns = jobRuns(workflowJobs(file), "formal-mutation-summary");
     expect(summaryRuns).toContain("formal/mutation/aggregate-shard-summaries.ts");
-    expect(summaryRuns).toContain("--expected-shards 6");
+    if (file === ".github/workflows/ci.yml") {
+      expect(summaryRuns).toContain('--expected-shards "$EXPECTED_SHARDS"');
+      const aggStep = jobSteps(workflowJobs(file), "formal-mutation-summary").find((step) =>
+        step.run?.includes("aggregate-shard-summaries.ts"),
+      );
+      const expectedExpr = aggStep?.env?.EXPECTED_SHARDS ?? "";
+      expect(evaluateExpression(expectedExpr, { "github.event_name": "pull_request" })).toBe("2");
+      for (const event of ["push", "merge_group", "workflow_dispatch"]) {
+        expect(evaluateExpression(expectedExpr, { "github.event_name": event })).toBe("6");
+      }
+    } else {
+      expect(summaryRuns).toContain("--expected-shards 6");
+    }
   });
 
   it("runs the nightly mutation checks after a failed proof step, uncached and with the same solver strategy as CI", () => {
@@ -513,6 +525,8 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     const steps = jobSteps(nightly, "formal-reference");
     const proofIndex = steps.findIndex((step) => step.run === "make verify-formal-z3");
     expect(proofIndex).toBeGreaterThanOrEqual(0);
+    expect(steps.some((step) => step.run === "make verify-export-gates")).toBe(true);
+    expect(steps.some((step) => step.run === "make verify-formal-states-txf")).toBe(true);
     for (const script of ["formal/mutation/coverage-manifest.ts", "formal/mutation/federal-conservation.ts"]) {
       const index = steps.findIndex((step) => step.run?.includes(script));
       expect(index, script).toBeGreaterThan(proofIndex);
