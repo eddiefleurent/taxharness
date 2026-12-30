@@ -99,6 +99,7 @@ function otherTaxesStep(f: Federal, attached: AttachedIrsForms): FamilyFilingIte
   const f5329 = f.form5329;
   const has5329Tax =
     f.earlyDistributionPenaltyCents > 0 ||
+    (f.form1099Q?.totalAdditionalTaxCents ?? 0) > 0 ||
     (f5329?.totalPartThreeTaxCents ?? 0) > 0 ||
     (f5329?.totalPartFourTaxCents ?? 0) > 0 ||
     (f5329?.totalPartNineTaxCents ?? 0) > 0 ||

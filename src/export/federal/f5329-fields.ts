@@ -12,6 +12,7 @@ import type {
 import { makeLineMath } from "../../tax/index.js";
 import type { FormFieldValues } from "../field-format.js";
 import { hsaScheduleTwoAmounts } from "./f1040s2-fields.js";
+import { type Form5329PartTwoAmounts, form5329PartTwoAmounts } from "./f5329-part2.js";
 import { divergence, minus, positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
 const p1 = (n: number) => `topmostSubform[0].Page1[0].f1_${n}[0]`;
@@ -24,6 +25,10 @@ export const FORM_5329_FIELDS = {
   line2ExcludedAmount: p1(11),
   line3SubjectToTax: p1(12),
   line4AdditionalTax: p1(13),
+  line5EducationDistributions: p1(14),
+  line6EducationExceptions: p1(15),
+  line7EducationSubjectToTax: p1(16),
+  line8EducationAdditionalTax: p1(17),
   line9PriorYearExcess: p1(18),
   line10UnusedLimit: p1(19),
   line11TaxableDistributions: p1(20),
@@ -72,6 +77,7 @@ interface OwnerCopySpec {
   partThree?: Form5329PartThreeOwnerResult;
   partFour?: Form5329PartFourOwnerResult;
   partNine?: Form5329PartNineOwnerResult;
+  partTwo?: Form5329PartTwoAmounts;
   hsaAcct: HsaAccount | undefined;
   yearEndValueCents: number | undefined;
 }
@@ -82,13 +88,16 @@ function buildOwnerSpecs(input: TaxReturnInput, result: TaxCalculationResult): O
   const specs: OwnerCopySpec[] = [];
   const primary5329: Form5329OwnerResult | undefined = federal.form5329?.primary;
   const primaryHsa = federal.hsa?.primary;
-  if (primary5329?.hasActivity || hasHsaPartSevenActivity(primaryHsa)) {
+  const partTwo = form5329PartTwoAmounts(federal.form1099Q);
+  const mapsPartTwo = partTwo.line5DistributionsCents > 0 || partTwo.line8AdditionalTaxCents > 0;
+  if (primary5329?.hasActivity || hasHsaPartSevenActivity(primaryHsa) || partTwo.line8AdditionalTaxCents > 0) {
     specs.push({
       owner: "primary",
       partOne: primary5329?.partOne,
       partThree: primary5329?.partThree,
       partFour: primary5329?.partFour,
       partNine: primary5329?.partNine,
+      ...(mapsPartTwo && { partTwo }),
       hsaAcct: primaryHsa,
       yearEndValueCents: input.hsa?.yearEndAccountValueCents,
     });
@@ -114,6 +123,7 @@ function buildOwnerSpecs(input: TaxReturnInput, result: TaxCalculationResult): O
 export function form5329Triggered(input: TaxReturnInput, result: TaxCalculationResult): boolean {
   const { federal } = result;
   if (federal.earlyDistributionPenaltyCents > 0) return true;
+  if ((federal.form1099Q?.totalAdditionalTaxCents ?? 0) > 0) return true;
   if ((federal.form5329?.totalPartThreeTaxCents ?? 0) > 0) return true;
   if ((federal.form5329?.totalPartFourTaxCents ?? 0) > 0) return true;
   if ((federal.form5329?.totalPartNineTaxCents ?? 0) > 0) return true;
@@ -149,6 +159,23 @@ function mapOwnerCopy(
       divergenceCode = "FORM_5329_PART_I_ARITHMETIC";
     }
     totalTaxCents = sumSafeCents([totalTaxCents, line4]);
+  }
+
+  if (spec.partTwo) {
+    const {
+      line5DistributionsCents: line5,
+      line6ExceptionsCents: line6,
+      line7SubjectToTaxCents: line7,
+      line8AdditionalTaxCents: line8,
+    } = spec.partTwo;
+    out.amount(F.line5EducationDistributions, line5);
+    if (line6 > 0) out.amount(F.line6EducationExceptions, line6);
+    out.amount(F.line7EducationSubjectToTax, line7);
+    out.amount(F.line8EducationAdditionalTax, line8);
+    if (minus(line5, line6) !== line7) {
+      divergenceCode ??= "FORM_5329_PART_II_ARITHMETIC";
+    }
+    totalTaxCents = sumSafeCents([totalTaxCents, line8]);
   }
 
   if (spec.partThree?.hasActivity) {
@@ -280,6 +307,7 @@ export function mapForm5329WithFields(
   const totalPartThreeTax = sumSafeCents(mapped.map((m) => m.spec.partThree?.line17AdditionalTaxCents ?? 0));
   const totalPartFourTax = sumSafeCents(mapped.map((m) => m.spec.partFour?.line25AdditionalTaxCents ?? 0));
   const totalPartNineTax = sumSafeCents(mapped.map((m) => m.spec.partNine?.line55AdditionalTaxCents ?? 0));
+  const totalPartTwoTax = sumSafeCents(mapped.map((m) => m.spec.partTwo?.line8AdditionalTaxCents ?? 0));
   const totalMappedTax = sumSafeCents(mapped.map((m) => m.copy.totalTaxCents));
   const expectedSchedule2Line8 = sumSafeCents([
     federal.earlyDistributionPenaltyCents,
@@ -287,10 +315,12 @@ export function mapForm5329WithFields(
     federal.form5329?.totalPartFourTaxCents ?? 0,
     federal.form5329?.totalPartNineTaxCents ?? 0,
     hsaScheduleTwoAmounts(federal).excessContributionExciseCents,
+    federal.form1099Q?.totalAdditionalTaxCents ?? 0,
   ]);
 
   if (
     totalPartOneTax !== federal.earlyDistributionPenaltyCents ||
+    totalPartTwoTax !== (federal.form1099Q?.totalAdditionalTaxCents ?? 0) ||
     totalPartThreeTax !== (federal.form5329?.totalPartThreeTaxCents ?? 0) ||
     totalPartFourTax !== (federal.form5329?.totalPartFourTaxCents ?? 0) ||
     totalPartNineTax !== (federal.form5329?.totalPartNineTaxCents ?? 0) ||
@@ -306,7 +336,7 @@ export function mapForm5329WithFields(
       divergence(
         first.copy.divergenceCode,
         "Form 5329",
-        "its Part I, Part III, Part IV, Part VII, or Part IX lines do not reconcile with the return.",
+        "its Part I, Part II, Part III, Part IV, Part VII, or Part IX lines do not reconcile with the return.",
       ),
     );
   }

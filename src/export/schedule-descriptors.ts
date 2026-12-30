@@ -156,7 +156,7 @@ export function describeSchedule2(f: Federal1040Result): Schedule2Descriptor {
   const form8919TaxCents = f.form8919?.schedule2Line6Cents ?? 0;
   const scheduleHTaxCents = f.scheduleH?.totalTaxCents ?? 0;
   const excessAndRmdCents = sumSafeCents([tradIraExcessExciseCents, rothIraExcessExciseCents, rmdExciseCents, hsaExcessExciseCents]);
-  const form5329TotalCents = sumSafeCents([f.earlyDistributionPenaltyCents, excessAndRmdCents]);
+  const form5329TotalCents = sumSafeCents([f.earlyDistributionPenaltyCents, excessAndRmdCents, form1099QTaxCents]);
   const partTwoTotalCents = scheduleTwoPartTwoTaxCents(f);
 
   const seAddlMedCents =
@@ -192,11 +192,7 @@ export function describeSchedule2(f: Federal1040Result): Schedule2Descriptor {
         { line: "Sch 2 L4", label: "Self-employment tax (Schedule SE)", amountCents: f.seTaxCents },
         { line: "Sch 2 L5", label: "Social security and Medicare tax on unreported tip income (Form 4137)", amountCents: form4137TaxCents },
         { line: "Sch 2 L6", label: "Uncollected social security and Medicare tax on wages (Form 8919)", amountCents: form8919TaxCents },
-        {
-          line: "Sch 2 L8",
-          label: "Additional tax on IRAs and other tax-favored accounts (Form 5329)",
-          amountCents: sumSafeCents([form5329TotalCents, form1099QTaxCents]),
-        },
+        { line: "Sch 2 L8", label: "Additional tax on IRAs and other tax-favored accounts (Form 5329)", amountCents: form5329TotalCents },
         { line: "Sch 2 L9", label: "Household employment taxes (Schedule H)", amountCents: scheduleHTaxCents },
         { line: "Sch 2 L11", label: "Additional Medicare Tax (Form 8959)", amountCents: f.additionalMedicareTaxCents },
         { line: "Sch 2 L12", label: "Net Investment Income Tax (Form 8960)", amountCents: f.niitCents },
@@ -212,6 +208,13 @@ export function describeSchedule2(f: Federal1040Result): Schedule2Descriptor {
         line: `4 (${earlyLine})`,
         label: "Additional tax on early retirement distributions",
         amountCents: f.earlyDistributionPenaltyCents,
+      });
+    }
+    if (form1099QTaxCents > 0) {
+      form5329Lines.push({
+        line: `8 (${earlyLine})`,
+        label: "Additional tax on education account distributions",
+        amountCents: form1099QTaxCents,
       });
     }
     if (tradIraExcessExciseCents > 0) {
