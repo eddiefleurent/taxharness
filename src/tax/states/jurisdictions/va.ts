@@ -16,7 +16,7 @@ import type { StateModule } from "../types.js";
 import { buildVaApportionment } from "./va-apportionment.js";
 import { virginiaItemizedDeductionCents } from "./va-itemized.js";
 import { applyVaSettlement, vaLinesWithOtherStateCredit } from "./va-payments.js";
-import { vaSpouseTaxAdjustment } from "./va-sta.js";
+import { hasUnownedVaInvestment, vaSpouseTaxAdjustment, vaStaEligible } from "./va-sta.js";
 import { vaTaxTableCents } from "./va-tax-table.js";
 
 type VaFilingStatus = "single" | "mfj" | "mfs";
@@ -202,7 +202,17 @@ export const VA_STATE_MODULE: StateModule<"VA"> = {
               "Virginia requires combined joint AFAGI against the $75,000 threshold for the age deduction when married filing separately; confirm both spouses' AFAGI before applying the threshold.",
           }
         : undefined;
-    const stateWarnings = [mfsWarning, mfsAgeDeductionWarning, ...muni.muniInterestWarnings].filter((warning) => warning !== undefined);
+    const investmentWarning: EngineWarning | undefined =
+      vaStaEligible(isJoint, chosen.taxableIncomeCents, chosen.taxBeforeCreditsCents, chosen.vagiCents) && hasUnownedVaInvestment(input)
+        ? {
+            code: "VA_STA_INVESTMENT_OWNER_REQUIRED",
+            message:
+              "Missing ownership for capital lots, interest, or dividends may change spouse Virginia AGI and the spouse tax adjustment.",
+          }
+        : undefined;
+    const stateWarnings = [mfsWarning, mfsAgeDeductionWarning, investmentWarning, ...muni.muniInterestWarnings].filter(
+      (warning) => warning !== undefined,
+    );
     const resident = buildCalculatedStateResult(input, math, {
       code: "VA",
       formName: "Form 760",
