@@ -151,9 +151,14 @@ def _evaluate(case: dict) -> dict | None:
     result |= {"letIrsCalculatePenalty": True} if entry.get("letIrsCalculatePenalty") else {}
     result |= {"scheduleAI": schedule} if schedule else {}
     missed = not result["safeHarborMet"]
+    withholding = values["totalWithheldCents"] + values["excessSocialSecurityCreditCents"]
+    covered = False
+    if quarters is None and withholding >= result["requiredAnnualPaymentCents"]:
+        alone = _installments({**case, "values": {**values, "estimatedPaymentsCents": 0}}, result["requiredAnnualPaymentCents"], dues, annualized)
+        covered = alone is None or all(row["underpaymentCents"] == 0 for row in alone["rows"])
     warnings = [
         ("FORM_2210_BOX_E_ALLOCATION_ESTIMATE", [], prior_joint and not joint and "priorYearJointTaxAllocationRatio" not in entry),
-        ("FORM_2210_WITHHOLDING_MISMATCH", [], quarters is not None and quarters["mismatch"]), ("FORM_2210_ANNUAL_TOTALS_ONLY", [], quarters is None),
+        ("FORM_2210_WITHHOLDING_MISMATCH", [], quarters is not None and quarters["mismatch"]), ("FORM_2210_ANNUAL_TOTALS_ONLY", [], quarters is None and not result["deMinimisExempt"] and not covered),
         ("FORM_2210_SAFE_HARBOR_MISSED", [] if quarters else [result["shortfallCents"]], missed),
         ("FORM_2210_PAYMENT_DATES_REQUIRED", [], quarters is not None and missed and penalty is None),
     ]
