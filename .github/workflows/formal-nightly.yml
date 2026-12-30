@@ -15,7 +15,7 @@ concurrency:
 jobs:
   formal-reference:
     name: Nightly uncached formal verification
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:
       contents: read
@@ -111,7 +111,7 @@ jobs:
     name: Nightly full mutation fidelity (shard ${{ matrix.shard }})
     needs: [formal-reference]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
@@ -198,7 +198,7 @@ jobs:
   formal-mutation-summary:
     name: Nightly mutation fidelity summary
     needs: [formal-mutation]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions:
       contents: read
@@ -228,7 +228,7 @@ jobs:
     name: Save nightly claim finds
     if: ${{ !cancelled() }}
     needs: [formal-mutation]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions:
       contents: read

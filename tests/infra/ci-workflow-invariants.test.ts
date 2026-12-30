@@ -346,16 +346,19 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
     expect(names.indexOf("Save Bun package cache")).toBeGreaterThan(names.indexOf("Install dependencies"));
   });
 
-  it("keys the agent-browser Chrome cache on the agent-browser version, not bun.lock", () => {
+  it("keys the agent-browser Chrome cache on the agent-browser version and runner arch, not bun.lock", () => {
     const e2eSteps = jobSteps(ci, "e2e-browser");
     const versionStep = e2eSteps.find((step) => step.id === "agent-browser-version");
     expect(versionStep?.run).toContain("agent-browser --version");
     const chromeCache = e2eSteps.find((step) => step.id === "agent-browser-cache");
     expect(chromeCache, "agent-browser Chrome cache step missing").not.toBeUndefined();
     expect(chromeCache?.with?.key).toBe(
-      "agent-browser-" + "$" + "{{ runner.os }}-" + "$" + "{{ steps.agent-browser-version.outputs.version }}",
+      "agent-browser-" + "$" + "{{ runner.os }}-" + "$" + "{{ runner.arch }}-" + "$" + "{{ steps.agent-browser-version.outputs.version }}",
     );
     expect(String(chromeCache?.with?.key)).not.toContain("bun.lock");
+    const prChromeCache = jobSteps(ci, "pr-check").find((step) => step.name === "Cache agent-browser Chrome binary");
+    expect(prChromeCache, "pr-check agent-browser Chrome cache step missing").not.toBeUndefined();
+    expect(String(prChromeCache?.with?.key)).toContain("runner.arch");
   });
 });
 
