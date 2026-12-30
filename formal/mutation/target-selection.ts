@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { isEquivalenceFile } from "./equivalence-diff.ts";
 import type { MutationTarget } from "./mutants.ts";
 import { extractRuntimeRelativeImports } from "./reachability.ts";
 import { Z3_TARGET_MANIFEST, type Z3TargetManifestEntry } from "./z3-target-manifest.ts";
@@ -84,6 +85,7 @@ export function selectTargetsForChangedFiles(
   targets: readonly MutationTarget[],
   reverseTaxImports: ReadonlyMap<string, ReadonlySet<string>>,
   z3Manifest: Readonly<Record<string, Z3TargetManifestEntry>> = Z3_TARGET_MANIFEST,
+  equivalenceModules: readonly string[] | null = null,
 ): { targets: MutationTarget[]; reason: string } {
   const byRel = new Map(targets.map((t) => [t.rel, t]));
   const selected = new Set<string>();
@@ -122,6 +124,13 @@ export function selectTargetsForChangedFiles(
             else touchedFormalHarness = true;
           }
         }
+      }
+      continue;
+    }
+    if (equivalenceModules !== null && isEquivalenceFile(rel)) {
+      for (const targetRel of equivalenceModules) {
+        if (byRel.has(targetRel)) selected.add(targetRel);
+        else touchedFormalHarness = true;
       }
       continue;
     }

@@ -1,12 +1,19 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import * as fc from "fast-check";
 import type typescript from "typescript5";
 import { afterAll, describe, expect, it } from "vitest";
-import { type ClaimVerdict, describeDifference, reportClaims, reportWithFallbacks } from "../../formal/mutation/claim-check.ts";
+import {
+  type ClaimVerdict,
+  checkClaims,
+  describeDifference,
+  mutantsForKeys,
+  reportClaims,
+  reportWithFallbacks,
+} from "../../formal/mutation/claim-check.ts";
 import { readClaimFinds, writeClaimFinds } from "../../formal/mutation/claim-finds.ts";
 import { createRng, fixedNumberFields, ReturnInputs, RowDomain } from "../../formal/mutation/claim-inputs.ts";
 import { type SwitchSite, switchSource } from "../../formal/mutation/claim-switch.ts";
@@ -70,11 +77,7 @@ function tempDir(): string {
   return directory;
 }
 
-function testClaims(
-  keys: readonly string[],
-  rows: Readonly<Record<string, readonly unknown[]>>,
-  extra: readonly string[] = [],
-): ClaimVerdict[] {
+async function testClaims(keys: readonly string[], rows: Readonly<Record<string, readonly unknown[]>>): Promise<ClaimVerdict[]> {
   const directory = tempDir();
   const payload: Record<string, unknown> = {};
   const certified: Record<string, unknown[]> = {};
@@ -86,14 +89,12 @@ function testClaims(
     else payload[head] = { ...(payload[head] as Record<string, unknown> | undefined), [leaf]: sectionRows };
   }
   const replay = path.join(directory, "replay.json");
-  const list = path.join(directory, "keys.json");
   writeFileSync(replay, JSON.stringify({ payload, certified }));
-  writeFileSync(list, JSON.stringify(keys));
-  const run = spawnSync("bun", ["formal/mutation/claim-check.ts", "--keys", list, "--replay", replay, "--json", ...extra], {
-    encoding: "utf8",
+  return checkClaims(mutantsForKeys(process.cwd(), new Set(keys)), {
+    root: process.cwd(),
+    replayPath: replay,
+    workers: Math.max(1, Math.min(8, availableParallelism())),
   });
-  expect(run.stderr).toBe("");
-  return JSON.parse(run.stdout) as ClaimVerdict[];
 }
 
 interface Switch {
@@ -151,10 +152,10 @@ describe("harmless claim check", () => {
     }
   });
 
-  it("sorts false, true and unreached claims, and prints the same input for the same seed", () => {
+  it("sorts false, true and unreached claims, and prints the same input for the same seed", async () => {
     const keys = [SOLAR_ONE_CENT, RETURN_CLAIM, TRUE_CLAIM, UNREACHED_CLAIM];
     const rows = { "extraForms.schedule8812WorksheetB": FAMILY_ROWS };
-    const verdicts = testClaims(keys, rows);
+    const verdicts = await testClaims(keys, rows);
     const [solar, onReturn, held, unreached] = keys.map((key) => verdicts.find((verdict) => verdict.key === key));
 
     expect(solar?.status).toBe("false");
@@ -171,11 +172,11 @@ describe("harmless claim check", () => {
     expect(report.errors.join("\n")).toContain(`UNTESTED HARMLESS CLAIM: ${UNREACHED_CLAIM}`);
     expect(report.finds.map((find) => find.key).sort()).toEqual([SOLAR_ONE_CENT, RETURN_CLAIM].sort());
 
-    expect(testClaims([SOLAR_ONE_CENT], rows)).toEqual([solar]);
+    expect(await testClaims([SOLAR_ONE_CENT], rows)).toEqual([solar]);
   }, 120_000);
 
-  it("moves an input onto the exact limit of a condition that the changed code gets wrong", () => {
-    const [window] = testClaims([FUND_WINDOW_CLAIM], { "extraForms.opportunityZones": FUND_ROWS });
+  it("moves an input onto the exact limit of a condition that the changed code gets wrong", async () => {
+    const [window] = await testClaims([FUND_WINDOW_CLAIM], { "extraForms.opportunityZones": FUND_ROWS });
     expect(window?.status).toBe("false");
     const [lot] = (JSON.parse(window?.input ?? "{}") as { lots: { dateSold: string; qofInvestmentDate: string }[] }).lots;
     expect((Date.parse(lot?.qofInvestmentDate ?? "") - Date.parse(lot?.dateSold ?? "")) / 86_400_000).toBe(180);
@@ -277,5 +278,17 @@ describe("harmless claim check", () => {
     writeClaimFinds(path.join(directory, "claim-finds-2.json"), []);
     expect(readClaimFinds(directory)).toEqual([find]);
     expect(readClaimFinds(path.join(directory, "missing"))).toEqual([]);
+  });
+
+  it("runs the claim-check CLI with no keys and prints an empty verdict list", () => {
+    const directory = tempDir();
+    const replay = path.join(directory, "replay.json");
+    const list = path.join(directory, "keys.json");
+    writeFileSync(replay, JSON.stringify({ payload: {}, certified: {} }));
+    writeFileSync(list, "[]");
+    const run = spawnSync("bun", ["formal/mutation/claim-check.ts", "--keys", list, "--replay", replay, "--json"], { encoding: "utf8" });
+    expect(run.status).toBe(0);
+    expect(run.stderr).toBe("");
+    expect(JSON.parse(run.stdout)).toEqual([]);
   });
 });

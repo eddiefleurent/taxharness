@@ -6,9 +6,10 @@ import { fileURLToPath } from "node:url";
 import { assertSupportedBun } from "./bun-version.ts";
 import { checkClaims, type ClaimReport, DEFAULT_CLAIM_SEED, reportWithFallbacks, scaleBudget } from "./claim-check.ts";
 import { readClaimFinds, writeClaimFinds } from "./claim-finds.ts";
+import { changedEquivalenceModules, loadEquivalences } from "./equivalence-diff.ts";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
 import { AST_CHECK_KILL_CEILINGS, checkGlobalKillRatchets } from "./manifest-allowlist.ts";
-import { mergeBase, runMainsJudge, withTree } from "./main-judge.ts";
+import { mergeBase, runMainsJudge } from "./main-judge.ts";
 import { CLAIM_BUDGET } from "./mutation-limits.ts";
 import {
   ALL_SCANNER_CATEGORIES,
@@ -31,10 +32,9 @@ import {
   resolveOracleCapturePaths,
   run,
 } from "./oracles.ts";
-import { buildStaticReachability, SLOW_SECTIONS } from "./reachability.ts";
 import { buildShardSummary, type MutationShardSummary, type Outcome, reportMutationRun } from "./report.ts";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
-import { DEFAULT_HOT_MODULE_SPLIT_RATIO, estimateModuleCost, mutantsForShard } from "./shard.ts";
+import { DEFAULT_HOT_MODULE_SPLIT_RATIO, mutantsForShard } from "./shard.ts";
 import { buildReverseTaxImportGraph, gitChangedFiles, selectTargetsByOnlyFilters, selectTargetsForChangedFiles } from "./target-selection.ts";
 import { runPersistentMutationEvaluation } from "./worker-pool.ts";
 
@@ -175,10 +175,7 @@ function writeSummaryIfRequested(summaryOut: string | undefined, summary: Mutati
 
 async function claimsAddedSince(baseRef: string | undefined): Promise<ReadonlySet<string>> {
   if (baseRef === undefined) return new Set();
-  const main = await withTree(ROOT, mergeBase(ROOT, baseRef), null, async (dir) => {
-    const module: { EQUIVALENT_MUTANTS: Record<string, string> } = await import(path.join(dir, "formal/mutation/equivalent-mutants.ts"));
-    return module.EQUIVALENT_MUTANTS;
-  });
+  const main = await loadEquivalences(ROOT, mergeBase(ROOT, baseRef));
   return new Set(Object.keys(EQUIVALENT_MUTANTS).filter((key) => !Object.hasOwn(main, key)));
 }
 
@@ -227,7 +224,8 @@ async function main(): Promise<number> {
   } else if (changedFrom !== undefined) {
     const changed = gitChangedFiles(ROOT, changedFrom);
     const reverse = buildReverseTaxImportGraph(ROOT);
-    const selection = selectTargetsForChangedFiles(changed, MUTATION_TARGETS, reverse);
+    const equivalenceModules = await changedEquivalenceModules(ROOT, changedFrom, changed);
+    const selection = selectTargetsForChangedFiles(changed, MUTATION_TARGETS, reverse, undefined, equivalenceModules);
     targets = selection.targets;
     if (targets.length === 0) {
       writeSummaryIfRequested(summaryOut, {
@@ -261,8 +259,6 @@ async function main(): Promise<number> {
   if (cliCategories === undefined) {
     assertLiveEquivalences(new Set(allLive.map(equivalenceKey)), targets.length === MUTATION_TARGETS.length ? undefined : new Set(originals.keys()));
   }
-  const slowSectionList = [...SLOW_SECTIONS];
-  const staticReachability = shard !== undefined ? buildStaticReachability(ROOT, slowSectionList) : undefined;
   const live =
     shard === undefined
       ? allLive
@@ -273,17 +269,7 @@ async function main(): Promise<number> {
           (m) => equivalenceKey(m) in EQUIVALENT_MUTANTS,
           (m) => m.rel,
           undefined,
-          {
-            moduleCost: (rel, liveCount, equivCount) =>
-              estimateModuleCost({
-                liveCount,
-                equivCount,
-                astCheckCeiling: AST_CHECK_KILL_CEILINGS[rel] ?? 0,
-                slowSectionCount: staticReachability?.reachableSectionsFor(rel, slowSectionList).length ?? 0,
-                reloadFanOut: staticReachability?.reloadFilesFor(rel).length ?? 0,
-              }),
-            splitBudgetRatio: DEFAULT_HOT_MODULE_SPLIT_RATIO,
-          },
+          { moduleCost: (_rel, liveCount) => liveCount, splitBudgetRatio: DEFAULT_HOT_MODULE_SPLIT_RATIO },
         );
   if (shard !== undefined) console.log(`shard ${shard.index}/${shard.count}: ${live.length} of ${allLive.length} live mutants`);
   if (live.length === 0 && allLive.length > 0) {
