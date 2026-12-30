@@ -171,4 +171,20 @@ describe("filing packet Form 8949 reuse", () => {
       );
     });
   }
+
+  test("does not stamp standalone Form 8949 when federal packet has a manual step", async () => {
+    const input = {
+      ...BASE_INPUT,
+      capitalLots: buildLots([{ tag: "AB", term: "long", covered: true, proceedsCents: 5_000_000, costBasisCents: 3_000_000 }]),
+      federalDependentCredits: {
+        ...BASE_INPUT.federalDependentCredits,
+        dependents: [{ tin: "work_ssn", qualifyingChildUnder17: true, meetsCitizenshipRequirement: true }],
+      },
+    };
+    const { federalBytes, form8949Bytes } = await exportPacket(input, false, true);
+    const federalText = (await pageTexts(federalBytes)).join("\n");
+    const form8949Text = (await pageTexts(form8949Bytes)).join("\n");
+    expect(federalText).toContain("MANUAL COMPLETION REQUIRED");
+    expect(form8949Text).not.toContain("MANUAL COMPLETION REQUIRED");
+  });
 });

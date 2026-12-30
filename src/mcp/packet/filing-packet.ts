@@ -232,7 +232,9 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     const packetWarnings: string[] = [];
     const hasCapitalLots = (input.capitalLots?.length ?? 0) > 0;
     const form8949PageIndices =
-      hasOfficialTemplates && hasCapitalLots && federalPacket.manualSteps.length === 0 ? federalPacket.form8949PageIndices : undefined;
+      hasOfficialTemplates && hasCapitalLots && federalPacket.readiness.manualSteps.length === 0
+        ? federalPacket.form8949PageIndices
+        : undefined;
     let reusableForm8949Bytes: Uint8Array | undefined;
     let federalBytes: Uint8Array;
     if (filer && form8949PageIndices) {
