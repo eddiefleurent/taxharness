@@ -1,4 +1,4 @@
-import { deriveForm8962Coverage } from "../../pipeline/dedupe-form1095a-coverage.js";
+import { deriveForm8962Coverage } from "../../pipeline/return-merge.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { listOrUndefined, newRecordId, removeAt, replaceAt, withField } from "./editor-patch.js";
