@@ -5,7 +5,8 @@ import {
   type PriorityOfficialStateCode,
   type StateReturnResult,
 } from "../../tax/states/client.js";
-import { otherStateCreditCentsOf, wholeDollarDigits } from "./state-field-map-kit.js";
+import { formatIrsDollarString } from "../field-format.js";
+import { otherStateCreditCentsOf } from "./state-field-map-kit.js";
 import type { StateTemplateSpec } from "./state-pdf-plan.js";
 
 interface OstcAttachment {
@@ -74,7 +75,7 @@ export function ostcAttachmentWarning(
   if (creditCents <= 0) return undefined;
   const { mapperWarningCode } = OSTC_ATTACHMENTS[code];
   if (mapperWarningCode && mapperWarnings.some((warning) => warning.startsWith(mapperWarningCode))) return undefined;
-  return `${code}_OTHER_STATE_CREDIT_ATTACHMENT_REQUIRED: ${code} credit for income tax paid to another state of $${wholeDollarDigits(creditCents)} is claimed on this return; attach ${ostcAttachmentName(code, residency)} and a copy of each other state's return before filing.`;
+  return `${code}_OTHER_STATE_CREDIT_ATTACHMENT_REQUIRED: ${code} credit for income tax paid to another state of $${formatIrsDollarString(creditCents, "wholeDollar")} is claimed on this return; attach ${ostcAttachmentName(code, residency)} and a copy of each other state's return before filing.`;
 }
 
 export function withOstcAttachmentWarning(code: PriorityOfficialStateCode, specs: readonly StateTemplateSpec[]): StateTemplateSpec[] {
