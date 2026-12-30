@@ -99,6 +99,7 @@ def form_collection_expansion_sync_cases() -> list[dict]:
         {"name": "1099c-explicit-mismatch", "form982": {"canceledDebtCents": 300_000, "insolvency": True}, "form1099Cs": [_rec_1099c(500_000, "B")]},
         {"name": "1099c-box3-one-cent-no-override", "form1099Cs": [_rec_1099c(500_000, "G", b3=1, liable=True)]},
         {"name": "1099c-box3-explicit-one-cent-override", "form982": {"canceledDebtCents": 1}, "form1099Cs": [_rec_1099c(500_000, "G", b3=100_000, liable=True)]},
+        {"name": "1099c-box3-form982-equals-box2-total", "form982": {"canceledDebtCents": 500_000}, "form1099Cs": [_rec_1099c(500_000, "G", b3=100_000, liable=True)]},
         {"name": "1099c-box3-existing-zero-form982", "form982": {"canceledDebtCents": 0}, "form1099Cs": [_rec_1099c(500_000, "G", b3=1, liable=True)]},
         {"name": "1099c-nonrecourse-property-one-cent-fmv", "form1099Cs": [_rec_1099c(500_000, "D", b3=1, liable=False, fmv=1)]},
         {"name": "1099c-recourse-property-one-cent-fmv", "form1099Cs": [_rec_1099c(500_000, "D", b3=0, liable=True, fmv=1)]},

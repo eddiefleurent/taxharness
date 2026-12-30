@@ -140,14 +140,15 @@ function foldForm1099Cs(input: TaxReturnInput, warnings: EngineWarning[]): TaxRe
     });
   }
   let resolved = input.form982;
+  const interestUnadjusted = !resolved || resolved.canceledDebtCents === 0 || resolved.canceledDebtCents === canceledDebtCents;
+  if (interestUnadjusted && codRecords.some((r) => r.box3InterestIncludedCents > 0)) {
+    warnings.push({
+      code: "FORM_1099C_BOX3_INTEREST_REVIEW",
+      message:
+        "Form 1099-C Box 3 includes canceled interest; confirm whether the interest was nondeductible personal interest or exclude deductible interest under IRC section 108(e)(2) via form982.canceledDebtCents.",
+    });
+  }
   if (!resolved || resolved.canceledDebtCents === 0) {
-    if (codRecords.some((r) => r.box3InterestIncludedCents > 0)) {
-      warnings.push({
-        code: "FORM_1099C_BOX3_INTEREST_REVIEW",
-        message:
-          "Form 1099-C Box 3 includes canceled interest; confirm whether the interest was nondeductible personal interest or exclude deductible interest under IRC section 108(e)(2) via form982.canceledDebtCents.",
-      });
-    }
     if (canceledDebtCents > 0) {
       const base = resolved ?? Form982InputSchema.parse({});
       const title11Bankruptcy = base.title11Bankruptcy || (!hasForm982Exclusion(base) && allBankruptcy);

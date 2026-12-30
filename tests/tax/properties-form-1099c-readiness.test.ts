@@ -136,6 +136,37 @@ describe("Form 1099-C Box 3, Box 5, and Box 7 treatment and readiness gates", ()
     );
   });
 
+  it("property: Box 3 interest still requires review after form982 is auto-populated from the same import", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 2_000, max: 40_000 }), fc.integer({ min: 1, max: 1_900 }), async (debt, interest) => {
+        const submitted = await dispatchLocalSubmitExtraction({
+          draft: cleanReturn(),
+          documents: [
+            {
+              form1099Cs: [
+                {
+                  payerOrEmployerName: "Card Bank",
+                  box2AmountOfDebtDischarged: `${debt}.00`,
+                  box3InterestIncluded: `${interest}.00`,
+                  box5PersonallyLiable: true,
+                },
+              ],
+            },
+          ],
+        });
+        expect(submitted.isError).toBeUndefined();
+        const draft = payloadOf(submitted).draft as TaxReturnInputDraft;
+        expect(draft.form982?.canceledDebtCents).toBe(debt * 100);
+        const res = calculateReturn(draft);
+        const gate = evaluateExportGate(draft, res);
+        expect(gate.ok).toBe(false);
+        expect(gate.readiness.reasons.some((r) => r.code === "FORM_1099C_BOX3_INTEREST_REVIEW")).toBe(true);
+        expect(evaluateExportGate({ ...draft, reviewedWarnings: ["FORM_1099C_BOX3_INTEREST_REVIEW"] }, res).ok).toBe(true);
+      }),
+      { numRuns: 10 },
+    );
+  });
+
   it("property: unsecured records omitting Box 5 with Box 7 = 0 remain backward-compatible and ready", () => {
     fc.assert(
       fc.property(wholeDollarCents(1_000, 30_000), (debtCents) => {

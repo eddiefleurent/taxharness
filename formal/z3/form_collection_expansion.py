@@ -124,10 +124,13 @@ def _fold_1099c_model(
     warn_rec = Or(*is_rec)
     has_explicit_debt = And(has_f982, ent_debt != 0)
     has_box3 = Or(*[And(cod, b3 > 0) for cod, b3 in zip(is_cod, interests, strict=True)])
-    warn_box3 = And(Not(has_explicit_debt), has_box3)
     debt_sum = _z3_sum(amounts) if mutant == "include_nonrecourse" else _z3_sum(
         [If(cod, amt, IntVal(0)) for cod, amt in zip(is_cod, amounts, strict=True)]
     )
+    interest_unadjusted = Not(has_explicit_debt) if mutant == "autofill_hides_box3" else Or(
+        Not(has_explicit_debt), ent_debt == debt_sum
+    )
+    warn_box3 = And(interest_unadjusted, has_box3)
     has_bk = Or(*[And(cod, bk) for cod, bk in zip(is_cod, is_bankruptcies, strict=True)])
     all_bk = And(*[Implies(cod, bk) for cod, bk in zip(is_cod, is_bankruptcies, strict=True)])
     warn_mixed = And(has_bk, Not(all_bk))
@@ -149,8 +152,8 @@ def _fold_1099c_model(
         Implies(And(*is_nr), And(debt_sum == 0, warn_nr, Not(warn_rec), Not(warn_box3), Not(warn_mixed))),
         Implies(And(*is_nr, Not(has_f982)), And(Not(out_present), Not(fill), Not(warn_insolv))),
         Implies(warn_rec, Or(*is_rec)),
-        Implies(And(has_box3, Not(has_explicit_debt)), warn_box3),
-        Implies(has_explicit_debt, Not(warn_box3)),
+        Implies(And(has_box3, Or(Not(has_explicit_debt), ent_debt == debt_sum)), warn_box3),
+        Implies(And(has_explicit_debt, ent_debt != debt_sum), Not(warn_box3)),
         Implies(And(has_bk, Not(all_bk)), And(warn_mixed, Implies(And(fill, Not(b_t11)), Not(out_t11)))),
         Implies(And(fill, base_excl, Not(b_t11)), Not(out_t11)),
         Implies(And(fill, Not(base_excl), all_bk), And(out_t11, Not(warn_insolv))),
@@ -290,7 +293,7 @@ def prove_form_collection_expansion() -> None:
         [c1, c2], [b3_1, b3_2], [li1, li2], [bk1, bk2], [fmv1, fmv2], hf982, ec, bt11, bins, bfarm, breal, bres, bstu,
     )
     prove("form-collection foldForm1099Cs", [*dom_c, Not(law_c)])
-    for m in ("ignore_base_excl", "include_nonrecourse"):
+    for m in ("ignore_base_excl", "include_nonrecourse", "autofill_hides_box3"):
         _, bad_c = _fold_1099c_model(
             [c1, c2], [b3_1, b3_2], [li1, li2], [bk1, bk2], [fmv1, fmv2], hf982, ec, bt11, bins, bfarm, breal, bres, bstu, mutant=m,
         )
