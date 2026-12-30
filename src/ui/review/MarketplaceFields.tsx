@@ -11,6 +11,7 @@ import {
   type Form1095ADraft,
   form1095ALifecycleStatus,
   form1095APolicyTitle,
+  hasMixedCoverage,
   removeForm1095APolicy,
   setForm1095AAnnual,
   setForm1095AMeta,
@@ -163,6 +164,12 @@ export function MarketplaceFields({ input, result, onChange }: MarketplaceFields
             }
           />
         </div>
+      )}
+      {hasMixedCoverage(input.form1095As ?? []) && (
+        <p className="field-hint">
+          Policy card edits spread annual totals across all 12 months and use one column B benchmark per month, preferring monthly entries.
+          Verify coverage dates and amounts before filing. Use the JSON inspector for uneven or partial-year coverage.
+        </p>
       )}
       {hasPolicies && (
         <ol className="editor-cards" data-testid="advanced-marketplace-policies">

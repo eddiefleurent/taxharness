@@ -59,6 +59,48 @@ function patch1095AsOracle(base: TaxReturnInputDraft, rawOps: readonly Record<st
 }
 
 describe("Marketplace Form 1095-A policy cards", () => {
+  it("Property: the first card retains manual annual or monthly coverage through metadata edits", () => {
+    runProperty({
+      name: "manual Marketplace coverage survives conversion to a policy",
+      runs: 15,
+      baseSeed: 0x1095a_004,
+      generate: (rng) => ({ premium: rng.int(1, 900_000), index: rng.int(0, 11) }),
+      check: ({ premium, index }) => {
+        const annual = { enrollmentPremiumsCents: premium, slcspCents: 600_000, aptcCents: 123_456 };
+        const months = Array.from({ length: 12 }, (_, i) =>
+          i === index ? annual : { enrollmentPremiumsCents: 0, slcspCents: 0, aptcCents: 0 },
+        );
+        for (const coverage of [{ annual }, { months }]) {
+          const start = { ...BASE, form8962: { familySize: 3, ...coverage } };
+          const added = addForm1095APolicy(start);
+          expect(added.form8962).toEqual(start.form8962);
+          expect(setForm1095AMeta(added, 0, "policyNumber", "P1").form8962).toEqual(start.form8962);
+        }
+      },
+    });
+  });
+
+  it("Property: mixed cards count every premium and advance credit exactly once and retain monthly benchmarks", () => {
+    runProperty({
+      name: "mixed Form 1095-A cards conserve cents",
+      runs: 15,
+      baseSeed: 0x1095a_005,
+      generate: (rng) => ({ premium: rng.int(1, 900_000), credit: rng.int(1, 300_000) }),
+      check: ({ premium, credit }) => {
+        const monthly = makeMonthlyPolicy("monthly", "MKT", "P1", 1, 50_000, 65_000, 25_000);
+        let draft = addForm1095APolicy({ ...BASE, form1095As: [monthly] });
+        draft = setForm1095AAnnual(draft, 1, "enrollmentPremiumsCents", premium);
+        draft = setForm1095AAnnual(draft, 1, "slcspCents", 600_000);
+        draft = setForm1095AAnnual(draft, 1, "aptcCents", credit);
+        const result = calculateReturn(draft).federal.form8962;
+        expect(result?.totalEnrollmentPremiumsCents).toBe(50_000 + premium);
+        expect(result?.totalAptcCents).toBe(25_000 + credit);
+        expect(result?.totalSlcspCents).toBe(615_000);
+        expect(removeForm1095APolicy(draft, 0).form8962?.annual).toEqual(draft.form1095As?.[1]?.annual);
+      },
+    });
+  });
+
   it("Property: annual policy edits and removals match workspace patch Form 8962 derivation", () => {
     runProperty({
       name: "1095-A policy card edits match patch.ts Form 8962 derivation",

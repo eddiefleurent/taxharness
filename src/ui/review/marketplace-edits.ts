@@ -1,4 +1,4 @@
-import { deriveForm8962Coverage } from "../../pipeline/dedupe-form1095a-coverage.js";
+import { deriveForm8962Coverage } from "../../pipeline/return-merge.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { listOrUndefined, newRecordId, removeAt, replaceAt, withField } from "./editor-patch.js";
@@ -49,9 +49,39 @@ function defaultForm8962Meta(input: Draft): Form8962Draft {
   };
 }
 
+export function hasMixedCoverage(policies: readonly Form1095ADraft[]): boolean {
+  return (
+    policies.some((policy) => policy.months?.some(isNonZeroRow)) &&
+    policies.some((policy) => !policy.months?.length && isNonZeroRow(policy.annual))
+  );
+}
+
+function monthlyShare(cents: number, index: number): number {
+  return sumSafeCents([Math.floor(cents / 12), index < cents % 12 ? 1 : 0]);
+}
+
+function coverageSources(policies: readonly Form1095ADraft[]) {
+  if (!hasMixedCoverage(policies)) return policies;
+  const monthly = policies.filter((policy) => policy.months?.length);
+  const expanded = policies.flatMap(({ annual, months }) => {
+    if (months?.length || !annual) return [];
+    return [
+      {
+        months: Array.from({ length: 12 }, (_, index) => ({
+          month: index + 1,
+          enrollmentPremiumsCents: monthlyShare(annual.enrollmentPremiumsCents, index),
+          slcspCents: monthlyShare(annual.slcspCents, index),
+          aptcCents: monthlyShare(annual.aptcCents, index),
+        })),
+      },
+    ];
+  });
+  return [...monthly, ...expanded];
+}
+
 function syncForm8962FromPolicies(input: Draft, policies: readonly Form1095ADraft[]): Draft {
   const withPolicies = withField(input, "form1095As", listOrUndefined(policies));
-  const coverage = deriveForm8962Coverage(policies, () => undefined);
+  const coverage = deriveForm8962Coverage(coverageSources(policies), () => undefined);
   const existing = input.form8962;
   if (coverage) {
     const { months: _months, annual: _annual, ...preserved } = existing ?? defaultForm8962Meta(input);
@@ -67,7 +97,11 @@ function syncForm8962FromPolicies(input: Draft, policies: readonly Form1095ADraf
 
 export function addForm1095APolicy(input: Draft): Draft {
   const policies = input.form1095As ?? [];
-  const nextPolicy: Form1095ADraft = { id: newRecordId("1095a", policies.length), months: [], annual: { ...ZERO_COVERAGE_ROW } };
+  const manual = policies.length === 0 ? input.form8962 : undefined;
+  const id = newRecordId("1095a", policies.length);
+  const nextPolicy: Form1095ADraft = manual?.months?.length
+    ? { id, months: manual.months.map((row, index) => ({ ...row, month: index + 1 })) }
+    : { id, months: [], annual: { ...(manual?.annual ?? ZERO_COVERAGE_ROW) } };
   return syncForm8962FromPolicies(input, [...policies, nextPolicy]);
 }
 
