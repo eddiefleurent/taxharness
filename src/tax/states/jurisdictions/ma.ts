@@ -35,7 +35,6 @@ const MA_SENIOR_EXEMPTION_CENTS = d(700);
 const MA_BLIND_EXEMPTION_CENTS = d(2_200);
 
 const MA_CFTC_PER_QUALIFYING_PERSON_CENTS: Record<TaxYear, number> = { 2022: 0, 2023: d(310), 2024: d(440), 2025: d(440), 2026: d(440) };
-
 const MA_CFTC_ELIGIBLE: Partial<Record<FilingStatus, boolean>> = { single: true, mfj: true, hoh: true };
 
 const MA_EITC_RATE_MILLIONTHS: Record<TaxYear, number> = { 2022: 300_000, 2023: 400_000, 2024: 400_000, 2025: 400_000, 2026: 400_000 };
@@ -327,8 +326,9 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
           const proratedExemptionCents = math.applyRationalRate(exemptionCents, exemptionRatio.num, exemptionRatio.den);
           const proratedFicaCents = prorate(ficaDeductionCents);
           const proratedShortTermCents = prorate(shortTermGainCents);
+          const nrpyRentalDeductionCents = entry.residency === "nonresident" ? 0 : rentalDeductionCents;
           const appliedNrpyRentalDeductionCents = Math.min(
-            rentalDeductionCents,
+            nrpyRentalDeductionCents,
             taxableAfter(sourcedMaAgiCents, sumSafeCents([proratedShortTermCents, proratedFicaCents, proratedExemptionCents])),
           );
           const sourcedTaxableCents = taxableAfter(
@@ -375,10 +375,10 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
             lines: stateLines([
               ["14f", "Total income from all sources (MA AGI)", maAgiCents],
               ["14d", `Massachusetts source income (ratio ${ratioLabel})`, sourcedMaAgiCents],
-              ...(rentalDeductionCents > 0
+              ...(nrpyRentalDeductionCents > 0
                 ? ([
                     ["18a", "Qualified Massachusetts rent paid", rentPaidCents],
-                    ["18", "Massachusetts rental deduction", rentalDeductionCents],
+                    ["18", "Massachusetts rental deduction", nrpyRentalDeductionCents],
                   ] as const)
                 : []),
               ["22", "Prorated personal exemption", proratedExemptionCents],
