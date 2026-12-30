@@ -1,5 +1,6 @@
 import { isCallerLabelKey, STATIC_DIAGNOSTIC_MESSAGES } from "../../redaction/diagnostic-catalog.js";
 import { redactUnmaskedTins } from "../../redaction/tax-ids.js";
+import { W2_STATE_POSTAL_CODES } from "../../tax/core/schemas.js";
 
 const EMAIL_PATTERN = /[\p{L}\p{N}_.%+'-]{1,64}@(?:[\p{L}\p{N}-]{1,63}\.){1,8}[\p{L}\p{N}]{2,24}/gu;
 
@@ -48,6 +49,17 @@ const NON_PII_STATUTORY_LABELS: ReadonlySet<string> = new Set([
   "internal revenue service",
   "irs",
 ]);
+
+const SHORT_ENGLISH_WORDS = "a am an as at be by do go he hi i if in is it me my no of oh ok on or so to up us we".split(" ");
+
+const NON_IDENTIFYING_SHORT_LABELS: ReadonlySet<string> = new Set([
+  ...SHORT_ENGLISH_WORDS,
+  ...W2_STATE_POSTAL_CODES.map((code) => code.toLowerCase()),
+]);
+
+function isNonIdentifyingShortLabel(label: string): boolean {
+  return NON_IDENTIFYING_SHORT_LABELS.has(label.trim().toLowerCase());
+}
 
 function isStatutoryPublicLabel(label: string): boolean {
   return NON_PII_STATUTORY_LABELS.has(label.trim().toLowerCase().replace(/\s+/g, " "));
@@ -217,7 +229,9 @@ export function createDiagnosticSanitizer(labels: readonly string[]): (message: 
   const expanded = new Set<string>();
   for (const label of labels) {
     if (label.length === 0 || isStatutoryPublicLabel(label)) continue;
-    for (const part of boundedLabelParts(label)) expanded.add(part);
+    for (const part of boundedLabelParts(label)) {
+      if (!isNonIdentifyingShortLabel(part)) expanded.add(part);
+    }
   }
   const unique: string[] = [];
   let totalChars = 0;
