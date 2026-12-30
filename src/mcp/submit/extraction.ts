@@ -355,12 +355,18 @@ export async function dispatchLocalSubmitExtraction(
     : undefined;
   const newReviews = ws.loaded ? unrecordedExtractionReviews(ws.loaded, persistedSubmitReviewFindings(needsReview, warnings)) : [];
   const commitInput = newReviews.length > 0 ? stripReviewedWarning(finalParse.data, EXTRACTION_REVIEW_CODE) : finalParse.data;
+  const cleanAppliedDocs = documentsOut.some((doc) => doc.status === "applied" && doc.pathDigest);
   const updateSidecar: SidecarUpdater | undefined =
-    newlyAppliedDigests.length > 0 || priors.length > 0 || newReviews.length > 0
+    newlyAppliedDigests.length > 0 || priors.length > 0 || newReviews.length > 0 || cleanAppliedDocs
       ? (current, nextRevision) => {
           const withPrior = { ...withPriorSummary(current, priorApplied.priorReturnSummary) };
           if (Object.keys(yearsByDigest).length) withPrior.priorYearsByDigest = yearsByDigest;
-          return withExtractionReviewEntries(mergeSubmittedPathDigests(withPrior, newlyAppliedDigests), newReviews, nextRevision);
+          return withExtractionReviewEntries(
+            mergeSubmittedPathDigests(withPrior, newlyAppliedDigests),
+            newReviews,
+            nextRevision,
+            documentsOut,
+          );
         }
       : undefined;
   const includeDraft = !(args.includeInput === false && ws.loaded !== null);

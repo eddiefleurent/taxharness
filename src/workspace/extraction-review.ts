@@ -80,6 +80,17 @@ export function appendSidecarEntries(current: WorkspaceSidecar, added: readonly 
   return { ...current, ingestWarnings: overflow > 0 ? [overflowEntry(overflow), ...kept] : kept };
 }
 
+export function clearSupersededSchemaValidationEntries(current: WorkspaceSidecar, pathDigests: ReadonlySet<string>): WorkspaceSidecar {
+  if (pathDigests.size === 0 || !current.ingestWarnings?.length) return current;
+  const kept = current.ingestWarnings.filter((entry) => {
+    const match = REVIEW_ENTRY_CODE.exec(entry.code ?? "");
+    if (!match) return true;
+    const [, digest, , code] = match;
+    return !(code === "schema_validation" && digest !== undefined && pathDigests.has(digest));
+  });
+  return kept.length === current.ingestWarnings.length ? current : { ...current, ingestWarnings: kept };
+}
+
 export function branchSidecarEntries(sidecar: WorkspaceSidecar | null | undefined, loaded: ExtractionReviewBranch): IngestWarningEntry[] {
   const entries = sidecar?.ingestWarnings;
   if (!entries?.length) return [];

@@ -8,6 +8,7 @@ import {
   appendSidecarEntries,
   branchExtractionReviews,
   branchSidecarEntries,
+  clearSupersededSchemaValidationEntries,
   evaluateWorkpaperExtractionReviewGate,
   isExtractionReviewEntry,
   pendingWorkspaceExtractionReviews,
@@ -67,14 +68,26 @@ export function unrecordedExtractionReviews(loaded: WorkspaceLoadedState, findin
   });
 }
 
+function withAppliedSchemaValidationCleared(
+  current: WorkspaceSidecar,
+  documents?: readonly { status: string; pathDigest: string | null }[],
+): WorkspaceSidecar {
+  if (!documents) return current;
+  const applied = new Set(documents.flatMap((doc) => (doc.status === "applied" && doc.pathDigest ? [doc.pathDigest] : [])));
+  for (const doc of documents) if (doc.pathDigest && doc.status !== "applied") applied.delete(doc.pathDigest);
+  return clearSupersededSchemaValidationEntries(current, applied);
+}
+
 export function withExtractionReviewEntries(
   current: WorkspaceSidecar,
   findings: readonly SubmittedFinding[],
   revision?: number,
+  documents?: readonly { status: string; pathDigest: string | null }[],
 ): WorkspaceSidecar {
-  if (findings.length === 0) return current;
+  const cleared = withAppliedSchemaValidationCleared(current, documents);
+  if (findings.length === 0) return cleared;
   return appendSidecarEntries(
-    current,
+    cleared,
     findings.map((finding) => ({
       code: reviewEntryCode(finding),
       message: finding.message.slice(0, 2000) || EXTRACTION_REVIEW_CODE,
