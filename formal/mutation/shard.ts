@@ -1,28 +1,11 @@
 import type { TestShard } from "../../scripts/verify/shard-spec.ts";
 
-export interface ModuleCostMetrics {
-  liveCount: number;
-  equivCount: number;
-  astCheckCeiling: number;
-  slowSectionCount: number;
-  reloadFanOut: number;
-}
-
 export interface ShardOptions {
   moduleCost?: (group: string, liveCount: number, slowCount: number) => number;
   splitBudgetRatio?: number;
 }
 
 export const DEFAULT_HOT_MODULE_SPLIT_RATIO = 0.25;
-
-export function estimateModuleCost(metrics: ModuleCostMetrics): number {
-  const live = Math.max(0, metrics.liveCount);
-  const equiv = Math.max(0, metrics.equivCount);
-  const astMax = Math.max(0, metrics.astCheckCeiling);
-  const slowSections = Math.max(0, metrics.slowSectionCount);
-  const reloadFanOut = Math.max(0, metrics.reloadFanOut);
-  return live * (1 + reloadFanOut / 50) + equiv * (3 + 8 * slowSections) + astMax * (5 + 8 * slowSections);
-}
 
 interface ShardItem<T> {
   mutant: T;
