@@ -17,9 +17,10 @@ import { withPriorSummary } from "../workspace/sidecar.js";
 import { LOCAL_INGEST_TOOL } from "./definition.js";
 import { discoverIngestPaths, type IngestWarning, prepareLocalPdf, readIngestDocuments, readJsonRecord } from "./fs.js";
 import { FILED_RETURN_PDF_HINT, looksLikeAcquisitionHistory, withAcquisitionHint } from "./hints.js";
-import { buildBrokerDryRunPreview, mergeStructuredIngest } from "./merge.js";
+import { mergeStructuredIngest } from "./merge.js";
 import { formCountsOf, parseOwnerNames } from "./metadata.js";
 import { ingestPdfPages } from "./pages.js";
+import { buildBrokerDryRunPreview } from "./preview.js";
 import { createWarningIndex } from "./warning-index.js";
 
 export { LOCAL_INGEST_TOOL };
@@ -147,6 +148,8 @@ export async function dispatchLocalIngestFiles(
         base,
         taxYear,
         zipBudget: previewBudget,
+        limits,
+        ...(options.signal ? { signal: options.signal } : {}),
         ...(filingStatus?.success ? { filingStatus: filingStatus.data } : {}),
         ...(state?.success ? { state: state.data } : {}),
         warnings: [...discovery.warnings, ...loaded.warnings],

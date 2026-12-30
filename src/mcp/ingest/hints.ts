@@ -1,3 +1,4 @@
+import { SOLD_ALIASES } from "../../parsers/broker-dialect-aliases.js";
 import { columnsFor, PROCEEDS_HEADER_SET } from "../../parsers/broker-dialect-columns.js";
 import { normalizeHeader } from "../../parsers/broker-dialect-headers.js";
 import type { IngestDocument } from "../../pipeline/types.js";
@@ -9,6 +10,8 @@ const ACQUISITION_HISTORY_HINT =
   "This file looks like purchase/acquisition history, not sales. Supply these purchases as capitalAcquisitions (id, broker, description, quantity, dateAcquired, costBasisCents) on the return input, then match them to sales with taxharness_fill_wallet_basis.";
 
 const ACQUISITION_HEADER = /acqui|purchase|bought|buydate/;
+const GENERIC_TIME_HEADERS = new Set(["datetime", "timestamp", "timestamputc"]);
+const SALE_DATE_HEADERS = new Set(SOLD_ALIASES.filter((alias) => !GENERIC_TIME_HEADERS.has(alias)));
 const HEADER_SCAN_LINES = 20;
 const HEADER_SCAN_BYTES = 16_384;
 
@@ -16,7 +19,7 @@ function isAcquisitionHeader(line: string): boolean {
   const cells = line.split(/[,;\t]/).map((cell) => cell.replaceAll('"', "").trim());
   const headers = cells.map(normalizeHeader);
   const columns = columnsFor(cells);
-  if (columns.sold >= 0 || headers.some((header) => PROCEEDS_HEADER_SET.has(header))) return false;
+  if (headers.some((header) => SALE_DATE_HEADERS.has(header) || PROCEEDS_HEADER_SET.has(header))) return false;
   return headers.some((header) => ACQUISITION_HEADER.test(header)) && (columns.quantity >= 0 || columns.basis >= 0);
 }
 

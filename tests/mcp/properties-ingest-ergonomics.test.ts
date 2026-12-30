@@ -89,6 +89,58 @@ describe("ingest ergonomics properties", () => {
     );
   });
 
+  it("gives dry-run PDF previews the same filed-return comparison guidance as a real ingest", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom("f1040-filed", "return-packet"), fc.boolean(), fc.boolean(), async (stem, includeInput, zipped) => {
+        const pdf = "%PDF-1.4\n%%EOF\n";
+        const content = zipped ? makeZip([{ name: `${stem}.pdf`, content: pdf }]) : pdf;
+        const payload = await ingest(zipped ? `${stem}.zip` : `${stem}.pdf`, content, { dryRun: true, includeInput });
+        expect(payload.dryRun).toBe(true);
+        expect(warningText(payload)).toContain("taxharness_second_opinion({ packetPdfPath })");
+        expect(warningText(payload)).toContain("pdfPages");
+        const image = await ingest(`${stem}.png`, "png", { dryRun: true, includeInput });
+        expect(warningText(image)).not.toContain("packetPdfPath");
+      }),
+      { numRuns: 8 },
+    );
+  });
+
+  it("treats a generic timestamp column in a purchase log as no evidence of a sale", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("Timestamp", "Timestamp UTC", "Date Time"),
+        fc.constantFrom("Purchase Date", "Date Acquired"),
+        fc.boolean(),
+        fc.boolean(),
+        async (timeHeader, dateHeader, dryRun, hasSaleDate) => {
+          const header = [timeHeader, "Asset", dateHeader, "Cost Basis", ...(hasSaleDate ? ["Date Sold"] : [])].join(",");
+          const payload = await ingest("log.csv", `${header}\n2024-01-02,BTC,2024-01-02,5\n`, { dryRun });
+          expect(payload.warnings).not.toHaveLength(0);
+          expect(warningText(payload).includes("capitalAcquisitions")).toBe(!hasSaleDate);
+        },
+      ),
+      { numRuns: 16 },
+    );
+  });
+
+  it("keeps purchase guidance with its own file when a broken sales export shares the filename", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.boolean(), fc.boolean(), fc.boolean(), async (purchaseFirst, dryRun, zipped) => {
+        const purchases = "Asset,Purchase Date,Cost Basis\nBTC,2024-01-02,5\n";
+        const sales = `Description,Date Acquired,Date Sold,Cost Basis\nETH,2024-01-02,2025-02-01,4\n`;
+        const paths = (purchaseFirst ? [purchases, sales] : [sales, purchases]).map((csv) => {
+          const path = join(tempDir(), zipped ? "export.zip" : "export.csv");
+          writeFileSync(path, zipped ? makeZip([{ name: "export.csv", content: csv }]) : csv);
+          return path;
+        });
+        const payload = payloadOf(await dispatchLocalIngestFiles({ paths, taxYear: 2025, dryRun }));
+        const hinted = payload.warnings.map((warning) => JSON.stringify(warning).includes("capitalAcquisitions"));
+        expect(hinted).toEqual(purchaseFirst ? [true, false] : [false, true]);
+      }),
+      { numRuns: 8 },
+    );
+  });
+
   it("returns the input a real ingest would produce on dryRun with includeInput, without writing", async () => {
     await fc.assert(
       fc.asyncProperty(
