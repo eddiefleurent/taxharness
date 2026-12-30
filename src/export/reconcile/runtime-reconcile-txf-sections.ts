@@ -2,13 +2,14 @@ import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner } from "../../tax/core/params.js";
-import { computeScheduleCBusinessAmounts, type TaxReturnInput } from "../../tax/core/schemas.js";
+import { computeScheduleCBusinessAmounts, computeScheduleEPropertyAmounts, type TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { checkEqual, type ExportReconciliationIssue, reconcile1099RAccountBucket, roundCents } from "./runtime-reconcile-shared.js";
 
 type SectionCheck = (txfCode: number, expected: bigint, issueCode: string) => void;
 
-const CORE_SUMMARY_CODES = [265, 286, 287, 288, 289, 290, 340, 453, 454, 487, 488, 615, 616, 641, 644, 645, 647, 649, 683] as const;
+const CORE_SUMMARY_CODES = [265, 286, 287, 288, 289, 290, 453, 454, 487, 488, 615, 616, 641, 644, 645, 647, 649, 683] as const;
+const SCHEDULE_E_NET_CODES = [325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 502] as const;
 
 function sumBigInt(values: readonly number[]): bigint {
   return values.reduce((sum, value) => sum + BigInt(value), 0n);
@@ -192,30 +193,44 @@ function reconcileScheduleCSection(input: TaxReturnInput, includesSpouse: boolea
   check(303, otherIncome303, "schedule_c_other_income_mismatch");
 }
 
-function reconcileScheduleEAndK1Sections(input: TaxReturnInput, includesSpouse: boolean, check: SectionCheck): void {
+function reconcileScheduleEAndK1Sections(
+  input: TaxReturnInput,
+  includesSpouse: boolean,
+  codeTotals: ReadonlyMap<number, bigint>,
+  check: SectionCheck,
+  issues: ExportReconciliationIssue[],
+): void {
   const ordinary325 =
     (input.passiveActivities ?? []).length === 0 && input.scheduleEOrdinaryIncomeCents !== 0
       ? BigInt(input.scheduleEOrdinaryIncomeCents)
       : 0n;
   check(325, ordinary325, "schedule_e_ordinary_mismatch");
 
-  const props = input.scheduleEProperties ?? [];
-  check(326, sumBigInt(props.map((p) => p.rentsReceivedCents)), "schedule_e_rents_mismatch");
-  check(327, sumBigInt(props.map((p) => p.royaltiesReceivedCents)), "schedule_e_royalties_mismatch");
-  check(328, sumNegAbs(props.map((p) => p.advertisingCents)), "schedule_e_advertising_mismatch");
-  check(329, sumNegAbs(props.map((p) => p.autoAndTravelCents)), "schedule_e_auto_travel_mismatch");
-  check(330, sumNegAbs(props.map((p) => p.cleaningAndMaintenanceCents)), "schedule_e_cleaning_mismatch");
-  check(331, sumNegAbs(props.map((p) => p.commissionsCents)), "schedule_e_commissions_mismatch");
-  check(332, sumNegAbs(props.map((p) => p.insuranceCents)), "schedule_e_insurance_mismatch");
-  check(333, sumNegAbs(props.map((p) => p.legalAndProfessionalCents)), "schedule_e_legal_mismatch");
-  check(334, sumNegAbs(props.map((p) => p.mortgageInterestCents)), "schedule_e_mortgage_mismatch");
-  check(335, sumNegAbs(props.map((p) => p.otherInterestCents)), "schedule_e_other_interest_mismatch");
-  check(336, sumNegAbs(props.map((p) => p.repairsCents)), "schedule_e_repairs_mismatch");
-  check(337, sumNegAbs(props.map((p) => p.suppliesCents)), "schedule_e_supplies_mismatch");
-  check(338, sumNegAbs(props.map((p) => p.taxesCents)), "schedule_e_taxes_mismatch");
-  check(339, sumNegAbs(props.map((p) => p.utilitiesCents)), "schedule_e_utilities_mismatch");
-  check(341, sumNegAbs(props.map((p) => sumSafeCents([p.otherExpensesCents, p.expensesCents]))), "schedule_e_other_expenses_mismatch");
-  check(502, sumNegAbs(props.map((p) => p.managementFeesCents)), "schedule_e_management_fees_mismatch");
+  const amounts = (input.scheduleEProperties ?? []).flatMap((prop) => {
+    const computed = computeScheduleEPropertyAmounts(prop);
+    return computed.mastersExcluded || (computed.section280aApplicable && (prop.fairRentalDays ?? 0) === 0) ? [] : [computed];
+  });
+  check(326, sumBigInt(amounts.map((a) => a.rentsCents)), "schedule_e_rents_mismatch");
+  check(327, sumBigInt(amounts.map((a) => a.royaltiesCents)), "schedule_e_royalties_mismatch");
+  check(328, sumNegAbs(amounts.map((a) => a.advertisingCents)), "schedule_e_advertising_mismatch");
+  check(329, sumNegAbs(amounts.map((a) => a.autoAndTravelCents)), "schedule_e_auto_travel_mismatch");
+  check(330, sumNegAbs(amounts.map((a) => a.cleaningAndMaintenanceCents)), "schedule_e_cleaning_mismatch");
+  check(331, sumNegAbs(amounts.map((a) => a.commissionsCents)), "schedule_e_commissions_mismatch");
+  check(332, sumNegAbs(amounts.map((a) => a.insuranceCents)), "schedule_e_insurance_mismatch");
+  check(333, sumNegAbs(amounts.map((a) => a.legalAndProfessionalCents)), "schedule_e_legal_mismatch");
+  check(334, sumNegAbs(amounts.map((a) => a.mortgageInterestCents)), "schedule_e_mortgage_mismatch");
+  check(335, sumNegAbs(amounts.map((a) => a.otherInterestCents)), "schedule_e_other_interest_mismatch");
+  check(336, sumNegAbs(amounts.map((a) => a.repairsCents)), "schedule_e_repairs_mismatch");
+  check(337, sumNegAbs(amounts.map((a) => a.suppliesCents)), "schedule_e_supplies_mismatch");
+  check(338, sumNegAbs(amounts.map((a) => a.taxesCents)), "schedule_e_taxes_mismatch");
+  check(339, sumNegAbs(amounts.map((a) => a.utilitiesCents)), "schedule_e_utilities_mismatch");
+  check(340, sumNegAbs(amounts.map((a) => a.depreciationCents)), "depreciation_mismatch");
+  check(341, sumNegAbs(amounts.map((a) => a.otherExpensesCents)), "schedule_e_other_expenses_mismatch");
+  check(502, sumNegAbs(amounts.map((a) => a.managementFeesCents)), "schedule_e_management_fees_mismatch");
+  if ((input.scheduleEProperties ?? []).length > 0 && amounts.length === 0 && input.scheduleEOrdinaryIncomeCents === 0) {
+    const emittedScheduleENet = SCHEDULE_E_NET_CODES.reduce((sum, code) => sum + (codeTotals.get(code) ?? 0n), 0n);
+    checkEqual(issues, "txf", "schedule_e_excluded_net_mismatch", emittedScheduleENet, 0n, "schedule_e_net");
+  }
 
   const includedK1s = includesSpouse ? (input.k1s ?? []) : (input.k1s ?? []).filter((k1) => k1.owner !== "spouse");
   const k1Ordinary = sumBigInt(
@@ -243,7 +258,7 @@ export function reconcileTxfSections(
   reconcileOther1099And1098Sections(input, includesSpouse, check);
   reconcileScheduleASection(input, check);
   reconcileScheduleCSection(input, includesSpouse, check);
-  reconcileScheduleEAndK1Sections(input, includesSpouse, check);
+  reconcileScheduleEAndK1Sections(input, includesSpouse, codeTotals, check, issues);
   for (const code of codeTotals.keys()) {
     if (!checkedCodes.has(code)) issues.push({ scope: "txf", code: "unexpected_txf_code", field: `N${code}` });
   }

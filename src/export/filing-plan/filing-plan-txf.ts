@@ -1,7 +1,7 @@
 import { normalizeStatutoryEmployeeW2s, SCHEDULE_E_EXPENSE_KEYS, w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
-import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { computeScheduleEPropertyAmounts, ScheduleEPropertyInputSchema, type TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
 export type TxfCategoryId =
@@ -154,14 +154,16 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
         ],
       )
     : false;
+  const scheduleEEntries = (input.scheduleEProperties ?? []).map((rawProp) => {
+    const prop = ScheduleEPropertyInputSchema.parse(rawProp);
+    const amounts = computeScheduleEPropertyAmounts(prop);
+    const excluded = amounts.mastersExcluded || (amounts.section280aApplicable && (prop.fairRentalDays ?? 0) === 0);
+    return { prop, amounts, excluded };
+  });
+  const reportableScheduleEAmounts = scheduleEEntries.filter((entry) => !entry.excluded).map((entry) => entry.amounts);
   const hasScheduleE =
     ((input.passiveActivities ?? []).length === 0 && (input.scheduleEOrdinaryIncomeCents ?? 0) !== 0) ||
-    anyAmount(input.scheduleEProperties ?? [], [
-      "rentsReceivedCents",
-      "royaltiesReceivedCents",
-      ...SCHEDULE_E_EXPENSE_KEYS,
-      "expensesCents",
-    ]);
+    anyAmount(reportableScheduleEAmounts, ["rentsCents", "royaltiesCents", ...SCHEDULE_E_EXPENSE_KEYS]);
   const includedK1s = includedByOwner(input.k1s);
   const includedScheduleK1s = includedByOwner(input.scheduleK1s);
   const hasK1 =
@@ -278,6 +280,16 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
   if (has1099R && hasForm8606) {
     manualEntryNotices.push(
       "Form 8606 nondeductible IRA basis modifies per-slip 1099-R taxable amounts beyond TXF codes; complete Form 8606 manually in desktop tax software and verify Form 1040 line 4b.",
+    );
+  }
+  if (scheduleEEntries.some((entry) => entry.excluded)) {
+    manualEntryNotices.push(
+      "Schedule E properties excluded under IRC Section 280A (Masters 14-day rule or 0 fair rental days) are omitted from TXF; verify excluded rental activity is not re-entered in desktop tax software.",
+    );
+  }
+  if (scheduleEEntries.some((entry) => !entry.excluded && entry.amounts.section280aApplicable)) {
+    manualEntryNotices.push(
+      "Schedule E mixed-use vacation home expenses reflect IRC Section 280A(c)(5) day-ratio allocation and gross-rent caps in TXF; verify personal-use days, rental days, and any Section 280A carryover in desktop tax software.",
     );
   }
 
