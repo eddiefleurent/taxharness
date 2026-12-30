@@ -232,6 +232,20 @@ describe("multi-year PDF metadata stamping and untitled layout probing", { timeo
     }
   });
 
+  it("reads untitled standalone 2025 Schedule B with the shared layout", async () => {
+    const { filled } = await exportPacketForYear(2025, 8_400_000);
+    const schedule = filled.forms.f1040sb;
+    if (!schedule) throw new Error("missing standalone Schedule B");
+    const extracted = await acroformToFiledPacket(await stripPdfTitle(schedule));
+    expect(extracted).toMatchObject({
+      ok: true,
+      packet: {
+        taxYear: 2025,
+        lines: expect.arrayContaining([expect.objectContaining({ form: "Schedule B", line: "4", amountCents: 210_000 })]),
+      },
+    });
+  });
+
   it("fails closed on untitled PDFs with ambiguous multi-year layouts", async () => {
     const dual = await PDFDocument.create();
     const page = dual.addPage([612, 792]);
@@ -244,6 +258,10 @@ describe("multi-year PDF metadata stamping and untitled layout probing", { timeo
       field.addToPage(page, { x: 10, y: 10, width: 40, height: 10 });
     }
     expect(await acroformToFiledPacket(await dual.save())).toEqual({ ok: false, error: "no_recognized_fields" });
+
+    const standalone = await PDFDocument.load(await syntheticFederalTemplate([...bothNames]));
+    standalone.getForm().getTextField(FORM_1040_FIELDS.line1zTotalWages).setText("100");
+    expect(await acroformToFiledPacket(await standalone.save())).toEqual({ ok: false, error: "no_recognized_fields" });
 
     const sharedScheduleB = await PDFDocument.create();
     const sbPage = sharedScheduleB.addPage([612, 792]);

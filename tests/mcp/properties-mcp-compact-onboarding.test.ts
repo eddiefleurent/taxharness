@@ -229,6 +229,12 @@ describe("compact-mode onboarding alignment", () => {
     }
   });
 
+  it("documents both Second Opinion PDF years in the local workspace guide", () => {
+    const guide = readMcpResource(WORKSPACE_GUIDE_URI, true);
+    expect(guide.ok).toBe(true);
+    if (guide.ok) expect(guide.content.text).toMatch(/packetPdfPath[^.]*2025 or 2026 AcroForm PDF/);
+  });
+
   it("preserves backward-compatible defaults for direct readMcpResource and getMcpPrompt callers", () => {
     const defaultWorkspace = readMcpResource(WORKSPACE_GUIDE_URI, true, false);
     expect(defaultWorkspace.ok).toBe(true);

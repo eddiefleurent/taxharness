@@ -48,12 +48,18 @@ function probeRegisteredTaxYear(index: BoundedAcroFormIndex): number | undefined
     );
     return matched.length === 1 ? matched[0] : undefined;
   }
-  const standaloneMatched = REGISTERED_ACROFORM_YEARS.filter((year) =>
-    acroFormYearPipeline(year).federalFormSources.some((source) => hasStandaloneSignature(index, source)),
-  );
-  if (standaloneMatched.length === 1) return standaloneMatched[0];
-  if (standaloneMatched.length > 1) return undefined;
+  const standaloneMatched = REGISTERED_ACROFORM_YEARS.map((year) => ({
+    year,
+    sources: acroFormYearPipeline(year).federalFormSources.filter((source) => hasStandaloneSignature(index, source)),
+  })).filter(({ sources }) => sources.length > 0);
+  if (standaloneMatched.length === 1) return standaloneMatched[0]?.year;
   const [layoutYear, ...otherLayoutYears] = SUPPORTED_ACROFORM_YEARS;
+  if (standaloneMatched.length > 1) {
+    const fallback = standaloneMatched.find(({ year }) => year === layoutYear);
+    if (fallback?.sources.length !== 1) return undefined;
+    const layout = JSON.stringify(fallback.sources);
+    if (!standaloneMatched.every(({ sources }) => JSON.stringify(sources) === layout)) return undefined;
+  }
   return otherLayoutYears.length === 0 ? layoutYear : undefined;
 }
 
