@@ -133,20 +133,16 @@ function normalizePropertyLabel(raw: string | undefined): string {
 
 export function standaloneOilGasRoyaltiesFor<
   T extends { propertyName: string; grossIncomeCents: number; source?: string; isWorkingInterest: boolean },
->(properties: readonly T[], input: TaxReturnInput, line: (cents: number) => number): T[] {
+>(properties: readonly T[], input: TaxReturnInput, _line: (cents: number) => number): T[] {
   const royaltyProps = (input.scheduleEProperties ?? []).filter(isScheduleERoyaltyProperty);
   return properties.filter((prop) => {
     if (prop.isWorkingInterest || (prop.source !== undefined && prop.source !== "standalone")) return false;
     if (royaltyProps.length === 0) return true;
     const propLabel = normalizePropertyLabel(prop.propertyName);
-    const grossCents = line(prop.grossIncomeCents);
     return !royaltyProps.some((seProp) => {
       const seName = normalizePropertyLabel(seProp.name);
       const seAddr = normalizePropertyLabel(seProp.address);
-      return (
-        (propLabel.length > 0 && (propLabel === seName || propLabel === seAddr)) ||
-        (grossCents > 0 && line(seProp.royaltiesReceivedCents) === grossCents)
-      );
+      return propLabel.length > 0 && (propLabel === seName || propLabel === seAddr);
     });
   });
 }
