@@ -4,7 +4,6 @@ import { positive, type SupportingFieldWriter } from "./supporting-kit.js";
 export interface Form8995AColumnData {
   name: string;
   isSstb: boolean;
-  isAggregation: boolean;
   netQbiCents: number;
   w2WagesCents: number;
   ubiaCents: number;
@@ -88,7 +87,6 @@ export function fillForm8995ACopyColumns(params: {
     const partTwo = partTwoCol(index);
     out.note(partOne.name, col.name);
     if (col.isSstb) out.check(partOne.sstb);
-    if (col.isAggregation) out.check(partOne.aggregation);
 
     const line2 = positive(col.netQbiCents);
     const line3 = line2 > 0 ? applyRationalRate(line2, 1n, 5n) : 0;

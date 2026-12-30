@@ -19,6 +19,9 @@ export interface QbiTradeResult {
   netQbiCents: number;
   componentCents: number;
   materialParticipation: boolean;
+  scaledW2WagesCents: number;
+  scaledUbiaCents: number;
+  isSstb: boolean;
 }
 
 export interface QbiDeduction {
@@ -238,6 +241,9 @@ function calculateMultiTradeQbi(
       netQbiCents: expectDefined(netQbi[idx]),
       componentCents: expectDefined(components[idx]),
       materialParticipation: s.trade.materialParticipation,
+      scaledW2WagesCents: s.scaledWagesCents,
+      scaledUbiaCents: s.scaledUbiaCents,
+      isSstb: s.trade.isSstb,
     };
   });
 

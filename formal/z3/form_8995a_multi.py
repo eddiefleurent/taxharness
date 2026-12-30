@@ -258,6 +258,7 @@ def qbi_multi_trade_model(
             "netQbiCents": net_qbis[idx],
             "componentCents": components[idx],
             "matPart": scaled_rows[idx]["matPart"],
+            "scaledW2WagesCents": scaled_rows[idx]["wages"], "scaledUbiaCents": scaled_rows[idx]["ubia"], "isSstb": scaled_rows[idx]["sstb"],
         }
         for idx in range(len(scaled_rows))
     ]
@@ -374,6 +375,7 @@ def qbi_multi_trade_expected(case: dict) -> dict:
             "netQbiCents": tr["netQbiCents"],
             "componentCents": tr["componentCents"],
             "materialParticipation": tr["matPart"],
+            **{key: tr[key] for key in ("scaledW2WagesCents", "scaledUbiaCents", "isSstb")},
         })
         if raw_trades[idx].get("id") is not None:
             row["id"] = raw_trades[idx]["id"]
