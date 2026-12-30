@@ -27,6 +27,14 @@ function expectDoubleCountWarning(node: unknown): void {
   expect(text).toMatch(/summed/i);
 }
 
+function expectMixedMortgageWarning(node: unknown): void {
+  const text = description(node);
+  expect(text.trim().length).toBeGreaterThan(0);
+  expect(text).toMatch(/never both|not both/i);
+  expect(text).toMatch(/omit|double-count/i);
+  expect(text).not.toMatch(/summed/i);
+}
+
 describe("schema double-count field descriptions", () => {
   it("warns on scheduleA mortgage balance combined and split fields", () => {
     const scheduleA = templateFields(["scheduleA"]);
@@ -36,7 +44,7 @@ describe("schema double-count field descriptions", () => {
       "mortgagePreDec2017AverageBalanceCents",
       "mortgagePostDec2017AverageBalanceCents",
     ]) {
-      expectDoubleCountWarning(props[field]);
+      expectMixedMortgageWarning(props[field]);
     }
   });
 
@@ -53,7 +61,7 @@ describe("schema double-count field descriptions", () => {
     const raw = templateFields(["scheduleA", "form1099Divs", "foreignPassiveIncomeCents"], true);
     const scheduleProps = record(record(raw.scheduleA).properties);
     const divProps = record(record(record(raw.form1099Divs).items).properties);
-    expectDoubleCountWarning(scheduleProps.mortgageAverageBalanceCents);
+    expectMixedMortgageWarning(scheduleProps.mortgageAverageBalanceCents);
     expectDoubleCountWarning(divProps.foreignPassiveIncomeCents);
     expectDoubleCountWarning(raw.foreignPassiveIncomeCents);
   });

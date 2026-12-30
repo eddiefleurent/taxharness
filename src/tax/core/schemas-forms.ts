@@ -147,13 +147,13 @@ export const ScheduleAInputSchema = z.object({
   mortgageInterestCents: zeroCents,
   mortgageInsurancePremiumsCents: NonNegativeCentsSchema.optional(),
   mortgageAverageBalanceCents: NonNegativeCentsSchema.optional().describe(
-    "Combined mortgage average balance in cents. Use either this OR the pre/post Dec 2017 split fields, never both for the same loan (values are summed).",
+    "Combined mortgage average balance in cents. Use either this OR the pre/post-Dec-15-2017 split fields, never both (mixing them can omit or double-count debt).",
   ),
   mortgagePreDec2017AverageBalanceCents: NonNegativeCentsSchema.optional().describe(
-    "Pre-Dec 15, 2017 grandfathered mortgage average balance in cents. Use with mortgagePostDec2017AverageBalanceCents OR mortgageAverageBalanceCents, not both (values are summed).",
+    "Pre-Dec 15, 2017 grandfathered mortgage average balance in cents. Use either this split field with mortgagePostDec2017AverageBalanceCents OR mortgageAverageBalanceCents, never both (mixing combined and split fields can omit or double-count debt).",
   ),
   mortgagePostDec2017AverageBalanceCents: NonNegativeCentsSchema.optional().describe(
-    "Post-Dec 15, 2017 acquisition debt average balance in cents. Use with mortgagePreDec2017AverageBalanceCents OR mortgageAverageBalanceCents, not both (values are summed).",
+    "Post-Dec 15, 2017 acquisition debt average balance in cents. Use either this split field with mortgagePreDec2017AverageBalanceCents OR mortgageAverageBalanceCents, never both (mixing combined and split fields can omit or double-count debt).",
   ),
   mortgagePreDec2017Grandfathered: z.boolean().optional(),
   secondHomeBoatOrRv: SecondHomeBoatOrRvSchema.optional(),
