@@ -64,6 +64,53 @@ describe("unknown-key suggestions for high-frequency clean-agent field misses", 
     }
   });
 
+  it("does not falsely suggest box12 for other W-2 box guesses and maps common W-2 names", () => {
+    const cases: Array<[string, string]> = [
+      ["wagesCents", "box1WagesCents"],
+      ["federalWithholdingCents", "box2FedWithheldCents"],
+      ["box2FederalWithheldCents", "box2FedWithheldCents"],
+      ["socialSecurityWagesCents", "box3SsWagesCents"],
+      ["box3SocialSecurityWagesCents", "box3SsWagesCents"],
+      ["socialSecurityTaxCents", "socialSecurityTaxWithheldCents"],
+      ["medicareWagesCents", "box5MedicareWagesCents"],
+      ["medicareTaxCents", "box6MedicareWithheldCents"],
+    ];
+    for (const [guess, expected] of cases) {
+      const found = findUnknownKeys({
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "TX",
+        w2s: [
+          {
+            id: "w2-1",
+            owner: "primary",
+            employer: "Alderbrook",
+            box1WagesCents: 100_000_00,
+            box2FedWithheldCents: 10_000_00,
+            [guess]: 500_00,
+          },
+        ],
+      });
+      expect(found).toEqual([{ path: "w2s.0", key: guess, suggestion: expected }]);
+    }
+    const unrelatedBox = findUnknownKeys({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      w2s: [
+        {
+          id: "w2-1",
+          owner: "primary",
+          employer: "Alderbrook",
+          box1WagesCents: 100_000_00,
+          box2FedWithheldCents: 10_000_00,
+          box99CustomField: 1,
+        },
+      ],
+    });
+    expect(unrelatedBox).toEqual([{ path: "w2s.0", key: "box99CustomField" }]);
+  });
+
   it("does not suggest a mapped key when it does not exist on the target object", () => {
     const found = findUnknownKeys({
       taxYear: 2025,

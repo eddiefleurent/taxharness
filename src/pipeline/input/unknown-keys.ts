@@ -21,15 +21,25 @@ export function taxInputJsonSchema(): JsonSchema {
 }
 
 function letters(key: string): string {
-  return key.toLowerCase().replace(/[^a-z]/g, "");
+  return key.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
 const KEY_SUGGESTIONS: ReadonlyMap<string, string> = new Map([
   ["form3921s", "isoExercises"],
   ["form3921", "isoExercises"],
+  ["wagescents", "box1WagesCents"],
+  ["federalwithholdingcents", "box2FedWithheldCents"],
+  ["box2federalwithheldcents", "box2FedWithheldCents"],
+  ["box2federalwithholdingcents", "box2FedWithheldCents"],
+  ["socialsecuritywagescents", "box3SsWagesCents"],
+  ["box3socialsecuritywagescents", "box3SsWagesCents"],
+  ["socialsecuritytaxcents", "socialSecurityTaxWithheldCents"],
   ["box4sswithheldcents", "socialSecurityTaxWithheldCents"],
   ["box4socialsecuritywithheldcents", "socialSecurityTaxWithheldCents"],
   ["box4socialsecuritytaxwithheldcents", "socialSecurityTaxWithheldCents"],
+  ["medicarewagescents", "box5MedicareWagesCents"],
+  ["medicaretaxcents", "box6MedicareWithheldCents"],
+  ["box6medicaretaxwithheldcents", "box6MedicareWithheldCents"],
   ["rsuordinaryincomecents", "esppOrdinaryIncomeCents"],
   ["rsubasisadjustmentcents", "esppOrdinaryIncomeCents"],
   ["vestordinaryincomecents", "esppOrdinaryIncomeCents"],
