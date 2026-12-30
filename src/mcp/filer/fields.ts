@@ -18,6 +18,7 @@ interface TagContext {
   owner: FilerPerson | undefined;
   joint: boolean;
   allowSpouse?: boolean;
+  separate?: boolean;
   maxLength: number | undefined;
 }
 
@@ -87,7 +88,9 @@ function personTag(tag: string, ctx: TagContext): string | undefined {
     case "spSsnC":
       return ctx.joint || ctx.allowSpouse ? filer.spouse?.ssn.slice(5) : undefined;
     case "spSsn":
-      return (ctx.joint || ctx.allowSpouse) && filer.spouse ? formatSsn(filer.spouse.ssn, ctx.maxLength) : undefined;
+      return (ctx.joint || ctx.allowSpouse || ctx.separate) && filer.spouse ? formatSsn(filer.spouse.ssn, ctx.maxLength) : undefined;
+    case "mfsSpouseName":
+      return ctx.separate && filer.spouse ? fullName(filer.spouse) : undefined;
     case "spLast4":
       return (ctx.joint || ctx.allowSpouse) && filer.spouse ? firstFourLetters(filer.spouse.last) : undefined;
     case "lastFirst":
@@ -159,9 +162,10 @@ function fill(
   owner: FilerPerson | undefined,
   joint: boolean,
   allowSpouse = false,
+  separate = false,
 ): boolean {
   const maxLength = field instanceof PDFTextField ? field.getMaxLength() : undefined;
-  const value = tagValue(tag, { filer, owner, joint, allowSpouse, maxLength });
+  const value = tagValue(tag, { filer, owner, joint, allowSpouse, separate, maxLength });
   if (value === undefined || value === "") return false;
   putValue(field, value);
   return true;
@@ -245,6 +249,8 @@ function applyFilerToFederalDocument(
 ): void {
   const form = doc.getForm();
   const spouseOnly = spouseOnlyFormKeys(input, result);
+  const communityMfs = input !== undefined && isCommunityPropertyMfsReturn(input);
+  const spouseCopyOwner = input?.filingStatus === "mfs" && !communityMfs ? undefined : filer.spouse;
   for (const field of form.getFields()) {
     const match = FEDERAL_FIELD_NAME.exec(field.getName());
     if (!match) continue;
@@ -252,11 +258,12 @@ function applyFilerToFederalDocument(
     const spouseCopy = match[2]?.startsWith("spouse") === true || (match[2] === undefined && spouseOnly.has(key));
     const tag = FEDERAL_IDENTITY_TAGS[key]?.[match[3] ?? ""];
     if (tag === undefined) continue;
-    const owner = spouseCopy ? filer.spouse : filer.primary;
-    const allowSpouse = key === "f8958" && input !== undefined && isCommunityPropertyMfsReturn(input);
+    const owner = spouseCopy ? spouseCopyOwner : filer.primary;
+    const allowSpouse = key === "f8958" && communityMfs;
     const jointBase = input === undefined || isJointSpouseReturn(input);
     const joint = jointBase && (!spouseCopy || key === "f8889") && !PER_PERSON_FORMS.has(key) && !allowSpouse;
-    fill(field, tag, filer, owner, joint, allowSpouse);
+    const separate = key === "f1040" && input?.filingStatus === "mfs";
+    fill(field, tag, filer, owner, joint, allowSpouse, separate);
   }
   if (flatten) {
     dropOrphanWidgets(doc);

@@ -549,7 +549,7 @@ describe("federal filer identity on extra Schedule C copies and Form 8958", () =
     expect(fieldText(doc, "f1040sc_spouse_biz1", "topmostSubform[0].Page1[0].f1_2[0]")).toBe("900-98-7654");
   });
 
-  test("fills Form 8958 spouse identity on MFS community-property returns without leaking spouse onto Form 1040", async () => {
+  test("fills Form 8958 spouse identity on MFS community-property returns without filling joint-only 1040 name boxes", async () => {
     const merged = await PDFDocument.create();
     for (const key of ["f8958", "f1040"] as const) {
       const source = await PDFDocument.load(readFileSync(resolve(process.cwd(), `assets/forms/2025/${key}.pdf`)), {
@@ -581,7 +581,7 @@ describe("federal filer identity on extra Schedule C copies and Form 8958", () =
     expect(fieldText(doc, "f8958", `${p2}.C\\.Allocated[0].SSN-C[0].f2_6[0]`)).toBe("7654");
     expect(fieldText(doc, "f1040", `${p1}.f1_17[0]`)).toBe("");
     expect(fieldText(doc, "f1040", `${p1}.f1_18[0]`)).toBe("");
-    expect(fieldText(doc, "f1040", `${p1}.f1_19[0]`)).toBe("");
+    expect(fieldText(doc, "f1040", `${p1}.f1_19[0]`)).toBe("900987654");
   });
 
   test("accepts spouse filer identity in the local packet for an MFS Form 8958 return", async () => {
@@ -593,6 +593,6 @@ describe("federal filer identity on extra Schedule C copies and Form 8958", () =
     expect(fieldText(federal, "f8958", "topmostSubform[0].Page1[0].f1_4[0]")).toBe("Spouse");
     expect(fieldText(federal, "f8958", "topmostSubform[0].Page1[0].f1_5[0]")).toBe("SpouseLast");
     expect(fieldText(federal, "f1040", "topmostSubform[0].Page1[0].f1_17[0]")).toBe("");
-    expect(fieldText(federal, "f1040", "topmostSubform[0].Page1[0].f1_19[0]")).toBe("");
+    expect(fieldText(federal, "f1040", "topmostSubform[0].Page1[0].f1_19[0]")).toBe("900987654");
   });
 });

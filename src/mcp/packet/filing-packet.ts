@@ -11,6 +11,7 @@ import {
   generateForm8949Pdf,
   generateValidatedFilingPacket,
   hasOfficialAcroFormTemplates,
+  MFS_SPOUSE_HAND_FILL_FIELD,
   type OfficialIrsTemplates,
   renderFullFilingPacketPdf,
   type StatePdfExportSummary,
@@ -18,7 +19,6 @@ import {
 import { extractPdfPages } from "../../export/pdf/pdf-merge.js";
 import { isRecord } from "../../tax/core/guards.js";
 import { calculateReturn } from "../../tax/engine.js";
-import { isCommunityPropertyMfsReturn } from "../../tax/scope-fences.js";
 import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { validateOutputDir } from "../../workspace/fs-safe.js";
 import { findLocalFormsDir, loadLocalTemplate } from "../../workspace/local-templates.js";
@@ -130,7 +130,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
         true,
       );
     }
-    if (!isJointSpouseReturn(parsed.data) && filer.spouse && !isCommunityPropertyMfsReturn(parsed.data)) {
+    if (filer.spouse && !isJointSpouseReturn(parsed.data) && parsed.data.filingStatus !== "mfs") {
       return toolResult({ error: "Invalid filer: spouse fields cannot be provided for a non-joint return." }, true);
     }
   }
@@ -335,8 +335,10 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     const voucherFiles = files
       .filter((file) => file.kind === "form_1040v_voucher" || file.kind === "form_4868_extension" || file.kind === "form_1040es_quarterly")
       .map((file) => basename(file.path));
+    const missingMfsSpouse = input.filingStatus === "mfs" && !filer?.spouse;
     const coverBytes = await buildCoverChecklistPdf(input.taxYear, plan, coverStates, {
       filerProvided: identityPrefilled,
+      missingMfsSpouse,
       attachedForms,
       voucherFiles,
     });
@@ -348,7 +350,10 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     const handFillPiiFields = identityPrefilled
       ? [
           ...plan.paperPacket.handFillPiiFields.filter(
-            (field) => /signature/i.test(field) || (!filer?.bank && /bank routing/i.test(field)),
+            (field) =>
+              /signature/i.test(field) ||
+              (!filer?.bank && /bank routing/i.test(field)) ||
+              (missingMfsSpouse && field === MFS_SPOUSE_HAND_FILL_FIELD),
           ),
           ...unfilledStatePii,
         ]

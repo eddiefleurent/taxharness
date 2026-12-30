@@ -1,5 +1,5 @@
 import { breakTextIntoLines, rgb, StandardFonts } from "pdf-lib";
-import { type buildFilingPlan, TAX_DISCLAIMER } from "../../export/index.js";
+import { type buildFilingPlan, MFS_SPOUSE_HAND_FILL_FIELD, TAX_DISCLAIMER } from "../../export/index.js";
 import { createDeterministicPdfDocument } from "../../export/pdf/pdf-metadata.js";
 import { formatUsd } from "../../tax/core/money.js";
 
@@ -12,6 +12,7 @@ interface CoverStateOutput {
 
 interface CoverChecklistOptions {
   filerProvided: boolean;
+  missingMfsSpouse?: boolean;
   attachedForms: readonly string[];
   voucherFiles?: readonly string[];
 }
@@ -100,6 +101,7 @@ export async function buildCoverChecklistPdf(
   if (options.filerProvided) {
     drawWrapped("2. IDENTITY FIELDS", 10.5, true, rgb(0.15, 0.25, 0.55));
     drawWrapped(FILER_PREFILLED_NOTICE, 9.5);
+    if (options.missingMfsSpouse) drawWrapped(`[ ] ${MFS_SPOUSE_HAND_FILL_FIELD}`, 9.5);
   } else if (options.attachedForms.length === 0) {
     drawWrapped("2. TRANSFER SHEET & PII FIELDS", 10.5, true, rgb(0.15, 0.25, 0.55));
     drawWrapped(
