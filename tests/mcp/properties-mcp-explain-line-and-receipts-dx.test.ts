@@ -215,7 +215,8 @@ describe("MCP DX: U.S. Treasury redaction, same-form explain_line resolution, an
     const ambiguous = dispatchReasoningTool("taxharness_explain_line", { input: crossFormInput, line: "15" });
     expect(ambiguous.isError).toBe(true);
     const ambiguousPayload = parseResult<{ error: string; available: Array<{ form: string; line: string }> }>(ambiguous);
-    expect(ambiguousPayload.error).toBe("Several forms have that line; pass form.");
+    expect(ambiguousPayload.error).toContain("pass form");
+    for (const { form } of ambiguousPayload.available) expect(ambiguousPayload.error).toContain(form);
     expect(new Set(ambiguousPayload.available.map((item) => item.form)).size).toBeGreaterThan(1);
   });
 

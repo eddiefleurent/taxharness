@@ -230,6 +230,13 @@ function resolveLine17OrAmtAlias(
   };
 }
 
+function ambiguityError(matches: readonly LineProvenance[]) {
+  const forms = new Set(matches.map((line) => line.form));
+  return forms.size === 1
+    ? "Several lines match on that form; pass exact line casing."
+    : `Several forms have that line; pass form (matches: ${[...forms].join(", ")}).`;
+}
+
 export function resolveExplainLine(args: {
   pool: readonly LineProvenance[];
   available: Array<{ form: string; line: string; label: string; amountCents: number }>;
@@ -285,8 +292,7 @@ export function resolveExplainLine(args: {
     if (labelMatches.length === 1 && labelMatch) return { ok: true, selected: labelMatch };
     if (labelMatches.length > 1) {
       const sanitizeLabel = createDiagnosticSanitizer(labels);
-      const sameForm = labelMatches.every((line) => line.form === labelMatches[0]?.form);
-      const error = sameForm ? "Several lines match on that form; pass exact line casing." : "Several forms have that line; pass form.";
+      const error = ambiguityError(labelMatches);
       return { ok: false, error, available: labelMatches.map((l) => ({ form: l.form, line: l.line, label: sanitizeLabel(l.label) })) };
     }
     if (stateCode && wanted === "tax summary") {
@@ -302,8 +308,7 @@ export function resolveExplainLine(args: {
   if (!selected) return { ok: false, error: "No explainable line matches.", available };
   if (matches.length > 1) {
     const sanitizeLabel = createDiagnosticSanitizer(labels);
-    const sameForm = matches.every((line) => line.form === matches[0]?.form);
-    const error = sameForm ? "Several lines match on that form; pass exact line casing." : "Several forms have that line; pass form.";
+    const error = ambiguityError(matches);
     return { ok: false, error, available: matches.map((l) => ({ form: l.form, line: l.line, label: sanitizeLabel(l.label) })) };
   }
   const line17CrossFormNote =
