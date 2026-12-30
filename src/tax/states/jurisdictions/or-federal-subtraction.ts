@@ -1,5 +1,7 @@
 import { d } from "../../core/index.js";
+import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxYear } from "../../core/schemas.js";
+import type { StateFederalContext } from "../types.js";
 
 export const OR_FEDERAL_TAX_SUBTRACTION_CAP_CENTS: Record<TaxYear, number> = {
   2022: d(7_250),
@@ -8,6 +10,20 @@ export const OR_FEDERAL_TAX_SUBTRACTION_CAP_CENTS: Record<TaxYear, number> = {
   2025: d(8_500),
   2026: d(8_750),
 };
+
+export function orFederalTaxSubtractionBaseCents(federal: StateFederalContext): number {
+  return Math.max(
+    0,
+    sumSafeCents([
+      federal.federalIncomeTaxAfterCreditsCents,
+      -(federal.earnedIncomeCreditCents ?? 0),
+      -(federal.additionalChildTaxCreditCents ?? 0),
+      -(federal.educationRefundableCreditCents ?? 0),
+      -(federal.adoptionRefundableCreditCents ?? 0),
+      -(federal.netPremiumTaxCreditCents ?? 0),
+    ]),
+  );
+}
 
 export function orFederalTaxSubtractionCents(agiCents: number, year: TaxYear, filingStatus: FilingStatus): number {
   const capCents =

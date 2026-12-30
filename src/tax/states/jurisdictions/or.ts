@@ -24,7 +24,11 @@ import { ownStateRefundCents, stateRefundSubtraction } from "../own-state-refund
 import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import { orRegularExemptions } from "./or-exemptions.js";
-import { OR_FEDERAL_TAX_SUBTRACTION_CAP_CENTS, orFederalTaxSubtractionCents } from "./or-federal-subtraction.js";
+import {
+  OR_FEDERAL_TAX_SUBTRACTION_CAP_CENTS,
+  orFederalTaxSubtractionBaseCents,
+  orFederalTaxSubtractionCents,
+} from "./or-federal-subtraction.js";
 import {
   calculateOrLocalTax,
   orApportionedLocalState,
@@ -194,7 +198,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
   const orSubtractionsCents = sumSafeCents([treasuryCents, refund.cents, ssSubtractionCents, obbbSubtractionCents]);
   const orTotalIncomeCents = taxableAfter(sumSafeCents([federal.agiCents, orAdditionsCents]), orSubtractionsCents);
   const maximumFederalTaxSubtractionCents = orFederalTaxSubtractionCents(federal.agiCents, input.taxYear, input.filingStatus);
-  const federalTaxSubtractionCents = Math.min(line(federal.federalIncomeTaxCents), maximumFederalTaxSubtractionCents);
+  const federalTaxSubtractionCents = Math.min(line(orFederalTaxSubtractionBaseCents(federal)), maximumFederalTaxSubtractionCents);
   const blindCount = (input.primaryBlind === true ? 1 : 0) + (isJointSpouseReturn(input) && input.spouseBlind === true ? 1 : 0);
   const seniorStdDedCents = (seniorCount(input) + blindCount) * OR_SENIOR_STD_DED_CENTS[input.filingStatus];
   const spouseItemizesStdDedZero = input.filingStatus === "mfs" && input.spouseItemizes === true;
