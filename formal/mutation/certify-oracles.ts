@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertSupportedBun } from "./bun-version.ts";
@@ -9,6 +9,7 @@ import {
   type CertifiedReplay,
   certify,
   loadReplayCapture,
+  pruneUnselectedSidecarCaptures,
   resolveOracleCapturePaths,
 } from "./oracles.ts";
 import { gitChangedFiles } from "./target-selection.ts";
@@ -109,6 +110,8 @@ async function main(argv: readonly string[]): Promise<number> {
   const scope = options.changedFrom === undefined ? undefined : oracleScopeForChangedFiles(ROOT, gitChangedFiles(ROOT, options.changedFrom));
   if (scope !== undefined) {
     mkdirSync(resolvedOutDir, { recursive: true });
+    rmSync(path.join(resolvedOutDir, "replay-oracle.json"), { force: true });
+    pruneUnselectedSidecarCaptures(resolvedOutDir, scope.sidecarIds);
     const summary = { targets: scope.targets.map((target) => target.rel), sidecars: scope.sidecarIds };
     writeFileSync(path.join(resolvedOutDir, "oracle-scope.json"), `${JSON.stringify(summary)}\n`, "utf8");
     console.log(`oracle scope: ${scope.targets.length} mutation target(s), sidecar oracles: ${scope.sidecarIds.join(", ") || "none"}`);

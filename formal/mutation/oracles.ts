@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -248,12 +248,20 @@ export function resolveOracleCapturePaths(
   };
 }
 
+export function pruneUnselectedSidecarCaptures(dir: string, sidecarIds: readonly string[] = ALL_SIDECAR_IDS): void {
+  const resolvedDir = path.resolve(dir);
+  for (const spec of CERTIFIED_SIDECAR_RUNNERS) {
+    if (!sidecarIds.includes(spec.id)) rmSync(path.join(resolvedDir, spec.captureFile), { force: true });
+  }
+}
+
 export async function certify(
   python: string,
   dir: string,
   scratch: string,
   sidecarIds: readonly string[] = ALL_SIDECAR_IDS,
 ): Promise<CertifiedReplay> {
+  pruneUnselectedSidecarCaptures(scratch, sidecarIds);
   const { replayPath, gapPath, sidecarPaths } = resolveOracleCapturePaths(scratch, sidecarIds);
   const env: NodeJS.ProcessEnv = {
     ...process.env,

@@ -117,8 +117,28 @@ describe("diff-scoped mutation oracle certification", () => {
     }
   });
 
+  it("removes stale unselected sidecar captures from an existing output directory", async () => {
+    for (const wanted of [[], ["federal-worksheets"]]) {
+      const dir = freshDir();
+      const python = path.join(dir, "fake-python");
+      const captures = [{ env: "TAXHARNESS_BUN_SYNC_CAPTURE", json: '{"payload":{"rows":[]},"certified":{"rows":[]}}' }];
+      for (const spec of CERTIFIED_SIDECAR_RUNNERS) captures.push({ env: spec.captureEnvVar, json: "[]" });
+      const writes = captures.map(({ env, json }) => `[ -z "$${env}" ] || printf '%s' '${json}' > "$${env}"`);
+      writeFileSync(python, ["#!/bin/sh", ...writes, "echo 'RESULT ok'"].join("\n"));
+      chmodSync(python, 0o755);
+      const scratch = path.join(dir, "out");
+      mkdirSync(scratch);
+      writeCaptures(scratch, ALL_IDS);
+      await certify(python, ROOT, scratch, wanted);
+      const expected = CERTIFIED_SIDECAR_RUNNERS.filter((spec) => wanted.includes(spec.id)).map((spec) => spec.captureFile);
+      expect(readdirSync(scratch).sort()).toEqual(["replay-oracle.json", ...expected].sort());
+    }
+  });
+
   it("skips certification when the diff selects no mutation target", () => {
     const out = path.join(freshDir(), "oracles");
+    mkdirSync(out);
+    writeCaptures(out, ALL_IDS);
     const result = spawnSync(
       "bun",
       ["formal/mutation/certify-oracles.ts", "--python", "/nonexistent-python", "--out-dir", out, "--changed-from", "HEAD"],
