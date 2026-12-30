@@ -91,6 +91,7 @@ interface AssembledIrsFormsResult {
   diagnostics: PdfFillDiagnostic[];
   attachedForms: SupportingIrsFormKey[];
   manualSteps: FamilyFilingItem[];
+  form8949PageIndices?: number[];
 }
 
 export type FilledIrsFormsResult = Omit<AssembledIrsFormsResult, "merged"> & { pdf: Uint8Array };
@@ -108,6 +109,7 @@ interface PacketBuilder {
   missingTemplates: OfficialIrsFormKey[];
   warnings: string[];
   diagnostics: PdfFillDiagnostic[];
+  form8949PageIndices?: number[];
 }
 
 async function attachForm(
@@ -203,6 +205,7 @@ async function attachForm8949(
   packet.warnings.push(...built.warnings);
   packet.diagnostics.push(...built.diagnostics);
   if (built.savedBytes) packet.forms.f8949 = built.savedBytes;
+  if (built.mergedPageIndices) packet.form8949PageIndices = built.mergedPageIndices;
   packet.fieldCounts.f8949 = built.fieldCount;
 }
 
@@ -308,6 +311,7 @@ export async function assembleOfficialIrsDocument(
     diagnostics: packet.diagnostics,
     attachedForms: plan.attach.map((form) => form.key),
     manualSteps,
+    ...(packet.form8949PageIndices ? { form8949PageIndices: packet.form8949PageIndices } : {}),
   };
 }
 

@@ -3,8 +3,8 @@ import type { RoundingMode, StateResidency, TaxReturnInputDraft } from "../../ta
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { ca540LinePairs } from "./ca540-line-map.js";
-import { CA_540NR_FIELDS, ca540NrExemptionRatio, ca540NrLinePairs } from "./ca540nr-line-map.js";
+import { ca540DependentWarnings, ca540LinePairs } from "./ca540-line-map.js";
+import { CA_540NR_FIELDS, ca540NrDependentWarnings, ca540NrExemptionRatio, ca540NrLinePairs } from "./ca540nr-line-map.js";
 import { NJ_1040_DIGIT_BOXES } from "./nj-1040-digit-boxes.js";
 import {
   apportionmentRatioOf,
@@ -120,6 +120,7 @@ export function mapCa540Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const ptetCf = ptetCreditCarryforwardCentsOf(s);
   if (ptetCf > 0)
     mapped.warnings.push(`CA_PTET_CARRYFORWARD: $${wholeDollarDigits(ptetCf)} unused PTET credit (FTB 3804) carries forward.`);
+  mapped.warnings.push(...ca540DependentWarnings(input));
   return mapped;
 }
 
@@ -192,6 +193,7 @@ export function mapCa540NrFields(
     ],
   );
   if (useTaxAdjustment.warning !== undefined) mapped.warnings.push(useTaxAdjustment.warning);
+  mapped.warnings.push(...ca540NrDependentWarnings(input));
   mapped.radios = ca540NrRadios(input);
   return mapped;
 }

@@ -15,6 +15,7 @@ import {
   renderFullFilingPacketPdf,
   type StatePdfExportSummary,
 } from "../../export/index.js";
+import { extractPdfPages } from "../../export/pdf/pdf-merge.js";
 import { isRecord } from "../../tax/core/guards.js";
 import { calculateReturn } from "../../tax/engine.js";
 import { isCommunityPropertyMfsReturn } from "../../tax/scope-fences.js";
@@ -39,7 +40,7 @@ import {
   sanitizeIssues,
 } from "../core/sanitize.js";
 import { parseTaxInput } from "../core/tools.js";
-import { applyFilerToFederalPacket } from "../filer/fields.js";
+import { applyFilerToFederalPacket, applyFilerToFederalPacketWithForm8949 } from "../filer/fields.js";
 import { type FilerIdentity, parseFiler } from "../filer/input.js";
 import { cleanupWrittenFiles, sanitizePacketError, writePdfExclusive } from "../io/local-fs.js";
 import { buildCoverChecklistPdf } from "./cover-checklist.js";
@@ -229,8 +230,26 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
 
     const files: Array<{ kind: string; path: string; bytes: number; isOfficialForm: boolean }> = [];
     const packetWarnings: string[] = [];
-    const federalBytes =
-      hasOfficialTemplates && filer ? await applyFilerToFederalPacket(federalPacket.pdf, filer, flatten, input, result) : federalPacket.pdf;
+    const hasCapitalLots = (input.capitalLots?.length ?? 0) > 0;
+    const form8949PageIndices =
+      hasOfficialTemplates && hasCapitalLots && federalPacket.readiness.manualSteps.length === 0
+        ? federalPacket.form8949PageIndices
+        : undefined;
+    let reusableForm8949Bytes: Uint8Array | undefined;
+    let federalBytes: Uint8Array;
+    if (filer && form8949PageIndices) {
+      const applied = await applyFilerToFederalPacketWithForm8949(federalPacket.pdf, filer, flatten, input, result, {
+        pageIndices: form8949PageIndices,
+        taxYear: input.taxYear,
+      });
+      federalBytes = applied.federalBytes;
+      reusableForm8949Bytes = applied.form8949Bytes;
+    } else {
+      federalBytes =
+        hasOfficialTemplates && filer
+          ? await applyFilerToFederalPacket(federalPacket.pdf, filer, flatten, input, result)
+          : federalPacket.pdf;
+    }
     const federalFilename = hasOfficialTemplates ? "01-federal-1040-packet.pdf" : "01-federal-transfer-sheet-DO-NOT-MAIL.pdf";
     const federalPath = join(dirCheck.dir, federalFilename);
     writePdfExclusive(federalPath, federalBytes, writtenPaths);
@@ -245,13 +264,20 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
           `Standalone official Form 8949 PDF skipped for tax year ${input.taxYear} because official IRS AcroForm templates are unavailable.`,
         );
       }
-    } else if ((input.capitalLots?.length ?? 0) > 0) {
+    } else if (hasCapitalLots) {
       const template8949 = officialTemplates.f8949;
-      if (!template8949) {
-        throw new LocalTemplateError("Export blocked: required IRS PDF template (f8949) is missing locally. Run make fetch-forms.");
+      let form8949Bytes: Uint8Array;
+      if (reusableForm8949Bytes) {
+        form8949Bytes = reusableForm8949Bytes;
+      } else if (!filer && form8949PageIndices) {
+        form8949Bytes = await extractPdfPages(federalPacket.pdf, form8949PageIndices, input.taxYear, flatten);
+      } else {
+        if (!template8949) {
+          throw new LocalTemplateError("Export blocked: required IRS PDF template (f8949) is missing locally. Run make fetch-forms.");
+        }
+        const raw8949 = await generateForm8949Pdf(input, result, template8949, { flatten: filer ? false : flatten, strict: true });
+        form8949Bytes = filer ? await applyFilerToFederalPacket(raw8949, filer, flatten, input, result) : raw8949;
       }
-      const raw8949 = await generateForm8949Pdf(input, result, template8949, { flatten: filer ? false : flatten, strict: true });
-      const form8949Bytes = filer ? await applyFilerToFederalPacket(raw8949, filer, flatten, input, result) : raw8949;
       const form8949Path = join(dirCheck.dir, "03-form-8949-freetaxusa.pdf");
       writePdfExclusive(form8949Path, form8949Bytes, writtenPaths);
       files.push({ kind: "form_8949_attachment", path: form8949Path, bytes: form8949Bytes.byteLength, isOfficialForm: true });
@@ -273,8 +299,9 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     let stateExports: Array<StatePdfExportSummary & { isOfficialForm: boolean }> = [];
     let unfilledStatePii: string[] = [];
     let stateWarnings: string[] = [];
+    let stateWarningsByCode: Record<string, string[]> = {};
     if (includeState) {
-      ({ stateExports, unfilledStatePii, stateWarnings } = await writeStatePackets({
+      ({ stateExports, unfilledStatePii, stateWarnings, stateWarningsByCode } = await writeStatePackets({
         input,
         result,
         templatesRoot,
@@ -294,7 +321,13 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
         matched && "otherStateTaxCreditCents" in matched && typeof matched.otherStateTaxCreditCents === "number"
           ? matched.otherStateTaxCreditCents
           : 0;
-      return { code: entry.code, isOfficialForm: entry.isOfficialForm, otherStateTaxCreditCents };
+      const warnings = stateWarningsByCode[entry.code];
+      return {
+        code: entry.code,
+        isOfficialForm: entry.isOfficialForm,
+        otherStateTaxCreditCents,
+        ...(warnings && warnings.length > 0 ? { warnings } : {}),
+      };
     });
     const attachedForms = hasOfficialTemplates
       ? ["f1040", ...CORE_ATTACHABLE_FORMS.filter((key) => key in federalPacket.fieldCounts), ...federalPacket.attachedForms]
