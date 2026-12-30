@@ -296,6 +296,7 @@ function applyFilerToFederalDocument(
   flatten: boolean,
   input?: TaxReturnInput,
   result?: TaxCalculationResult,
+  defaultKey = "f8949",
 ): void {
   const form = doc.getForm();
   const spouseOnly = spouseOnlyFormKeys(input, result);
@@ -304,7 +305,7 @@ function applyFilerToFederalDocument(
   for (const field of form.getFields()) {
     const match = FEDERAL_FIELD_NAME.exec(field.getName());
     if (!match) continue;
-    const key = match[1] ?? "f8949";
+    const key = match[1] ?? defaultKey;
     const spouseCopy = match[2]?.startsWith("spouse") === true || (match[2] === undefined && spouseOnly.has(key));
     const tag = FEDERAL_IDENTITY_TAGS[key]?.[match[3] ?? ""];
     if (tag === undefined) continue;
@@ -312,7 +313,7 @@ function applyFilerToFederalDocument(
     const allowSpouse = key === "f8958" && communityMfs;
     const jointBase = input === undefined || isJointSpouseReturn(input);
     const joint = jointBase && (!spouseCopy || key === "f8889") && !PER_PERSON_FORMS.has(key) && !allowSpouse;
-    const separate = key === "f1040" && input?.filingStatus === "mfs";
+    const separate = (key === "f1040" || key === "f1040x") && input?.filingStatus === "mfs";
     fill(field, tag, filer, owner, joint, allowSpouse, separate);
   }
   if (flatten) {
@@ -329,9 +330,42 @@ export async function applyFilerToFederalPacket(
   flatten: boolean,
   input?: TaxReturnInput,
   result?: TaxCalculationResult,
+  defaultKey = "f8949",
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
-  applyFilerToFederalDocument(doc, filer, flatten, input, result);
+  applyFilerToFederalDocument(doc, filer, flatten, input, result, defaultKey);
+  return doc.save();
+}
+
+export async function applyFilerToPrefixedStatePacket(
+  bytes: Uint8Array,
+  templateKeys: readonly string[],
+  filer: FilerIdentity,
+  input: TaxReturnInput,
+): Promise<Uint8Array> {
+  if (templateKeys.length === 0) return bytes;
+  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+  const form = doc.getForm();
+  const joint = isJointSpouseReturn(input);
+  const mfs = input.filingStatus === "mfs";
+  let filledFields = 0;
+  for (const field of form.getFields()) {
+    const fullName = field.getName();
+    for (const key of templateKeys) {
+      const prefix = `${key}.`;
+      const rawName = fullName.startsWith(prefix) ? fullName.slice(prefix.length) : templateKeys.length === 1 ? fullName : undefined;
+      if (rawName === undefined) continue;
+      const tags = STATE_IDENTITY_TAGS[key];
+      const sharedSpouse = mfs && STATE_MFS_SHARED_SPOUSE_KEYS.has(key);
+      const tag = tags?.[rawName] ?? (mfs ? STATE_MFS_SPOUSE_TAGS[key]?.[rawName] : undefined);
+      if (tag !== undefined && fill(field, tag, filer, filer.primary, joint, false, false, sharedSpouse || mfs)) {
+        filledFields += 1;
+        break;
+      }
+    }
+  }
+  if (filledFields === 0) return bytes;
+  form.updateFieldAppearances();
   return doc.save();
 }
 

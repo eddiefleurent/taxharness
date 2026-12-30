@@ -25,14 +25,30 @@ function filenameStem(filename: string): string {
   return base.replace(/\.[a-z0-9]+$/i, "");
 }
 
+function normalizedPathStem(pathLike: string): string {
+  return pathLike
+    .trim()
+    .toLowerCase()
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/)+/, "")
+    .replace(/\.[a-z0-9]+$/i, "");
+}
+
+function looksLikePathFallback(broker: string): boolean {
+  return !/\s/.test(broker) && /[\\/]/.test(broker) && /(?:^|[\\/])[^\\/]*(?:[-_.]|\d)[^\\/]*$/.test(broker);
+}
+
 function suppliedBrokerIsFallback(broker: string, filename: string): boolean {
   const trimmed = broker.trim();
   const lower = trimmed.toLowerCase();
   if (GENERIC_BROKER_HINTS.has(lower)) return true;
   if (/\.(?:csv|xlsx?|txf)$/i.test(trimmed)) return true;
   if (/(?:^|[^a-z0-9])1099[\s_-]?da(?:$|[^a-z0-9])/i.test(trimmed)) return true;
+  const pathStem = normalizedPathStem(filename);
+  if (pathStem !== "" && normalizedPathStem(trimmed) === pathStem) return true;
   const stem = filenameStem(filename);
-  return stem !== "" && lower === stem;
+  if (stem !== "" && (lower === stem || filenameStem(trimmed) === stem)) return true;
+  return looksLikePathFallback(trimmed);
 }
 
 export function resolveLotBroker(broker: string, filename: string, rawPayer: string): string {

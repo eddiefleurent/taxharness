@@ -24,50 +24,18 @@ import {
 } from "../../tax/index.js";
 import { errorCode, isRecord, readFileRegularNoFollow, validateOutputDir } from "../../workspace/fs-safe.js";
 import { attachBlockerFieldPaths } from "../core/input-diagnostics.js";
-import { INTENT_SCHEMA_PROPERTY } from "../core/intent.js";
 import { LEGACY_FILED_VALUE_KEYS, toolResult } from "../core/result.js";
 import { extractionReviewReasons, pendingExtractionReviews } from "../core/review-queue.js";
 import { collectCallerLabels, createDiagnosticSanitizer, sanitizeDiagnostics, sanitizeIssues } from "../core/sanitize.js";
 import { cleanupWrittenFiles, writePdfExclusive } from "../io/local-fs.js";
+import { amendmentSchema, applyAmendFilerToFederal, applyAmendFilerToState, parseAmendFiler } from "./amend-filer.js";
 import { AMENDMENT_HINT } from "./amend-hint.js";
 import { isTemplateFailureError, LocalTemplateError, templateErrorMessage } from "./template-error.js";
 
-const taxInput = { type: "object" };
-const amount = { type: "integer", minimum: 0 };
-const filedValueProperty = { type: "object" };
+export { amendmentSchema };
+
 const FILED_VALUE_KEYS = ["filedValues", ...LEGACY_FILED_VALUE_KEYS] as const;
 const FILED_VALUE_KEY_SET = new Set<string>(FILED_VALUE_KEYS);
-export const amendmentSchema = {
-  type: "object",
-  additionalProperties: false,
-  required: ["amendment"],
-  oneOf: [{ required: ["input"] }, { required: ["inputPath"] }, { required: ["workspace"] }],
-  properties: {
-    input: taxInput,
-    inputPath: { type: "string" },
-    workspace: { type: "string" },
-    intent: INTENT_SCHEMA_PROPERTY,
-    outputDir: { type: "string" },
-    packet: { type: "boolean" },
-    filedValues: filedValueProperty,
-    amendment: {
-      type: "object",
-      additionalProperties: false,
-      required: ["original", "previouslyAdjusted", "paidCents", "overpaymentCents", "reason", "confirmed"],
-      properties: {
-        original: taxInput,
-        adjusted: taxInput,
-        previouslyAdjusted: { type: "boolean" },
-        paidCents: amount,
-        overpaymentCents: amount,
-        statePayments: { type: "object", description: "{ST:{paidCents,overpaymentCents}}; required per changed state for packet:true" },
-        filedValues: filedValueProperty,
-        reason: { type: "string", enum: ["income", "deductions", "credits", "payments", "other"] },
-        confirmed: { type: "boolean", const: true },
-      },
-    },
-  },
-};
 
 function pickFirstDefined(record: Record<string, unknown>, keys: readonly string[]): unknown {
   for (const key of keys) if (record[key] !== undefined) return record[key];
@@ -225,7 +193,7 @@ export async function amendReturn(
   try {
     const reviewSource = args.input;
     const rawInput = isRecord(args.input) ? stripRootSchema(args.input) : args.input;
-    const allowedKeys = ["input", "amendment", "outputDir", "packet", ...FILED_VALUE_KEYS];
+    const allowedKeys = ["input", "amendment", "outputDir", "packet", "filer", ...FILED_VALUE_KEYS];
     if (Object.keys(args).some((k) => !allowedKeys.includes(k))) {
       return toolResult({ error: "Supply the corrected return input and amendment details." }, true);
     }
@@ -242,6 +210,9 @@ export async function amendReturn(
         true,
       );
     }
+    const filerParse = parseAmendFiler(args.filer, input.data);
+    if (!filerParse.ok) return toolResult({ error: filerParse.error }, true);
+    const filer = filerParse.filer;
     if (args.packet !== undefined && typeof args.packet !== "boolean") return toolResult({ error: "packet must be a boolean." }, true);
     const extracted = extractAmendment(args);
     const reviewReasons = extractionReviewReasons(pendingExtractionReviews(reviewSource, input.data));
@@ -296,10 +267,15 @@ export async function amendReturn(
         scopedTemplateLoader,
         frozen.values,
       );
-      await saveDraft(dir.dir, packet, pdf, written);
+      const federalBytes = filer ? await applyAmendFilerToFederal(pdf, filer, input.data) : pdf;
+      await saveDraft(dir.dir, packet, federalBytes, written);
       const writtenStates = [];
       for (const statePacket of statePackets) {
-        await saveDraft(dir.dir, statePacket.filename, statePacket.pdf, written);
+        const stateBytes =
+          filer && statePacket.templateKeys.length > 0
+            ? await applyAmendFilerToState(statePacket.pdf, statePacket.templateKeys, filer, input.data)
+            : statePacket.pdf;
+        await saveDraft(dir.dir, statePacket.filename, stateBytes, written);
         writtenStates.push({
           code: statePacket.code,
           packet: statePacket.filename,
@@ -324,6 +300,7 @@ export async function amendReturn(
         warnings,
         manualSteps,
         pageCount,
+        ...(filer ? { identityPrefilled: true } : {}),
         ...(writtenStates.length ? { statePackets: writtenStates } : {}),
         notice: "Draft only. Review the checklist, complete all missing details and attach supporting documents. Nothing filed.",
       });
@@ -349,12 +326,14 @@ export async function amendReturn(
       const scopedTemplateLoader = createScopedTemplateLoader(input.data.taxYear, options?.templatesDir, options?.packageRoot);
       const template = await scopedTemplateLoader("f1040x");
       if (!template) return toolResult({ error: "Official IRS template f1040x.pdf is missing locally. Run make fetch-forms." }, true);
-      const bytes = await fill1040XDraft(template, report);
+      const rawBytes = await fill1040XDraft(template, report);
+      const bytes = filer ? await applyAmendFilerToFederal(rawBytes, filer, input.data) : rawBytes;
       await saveDraft(dirPath, draft, bytes, written);
     }
     return toolResult({
       report,
       ...(written.length && dirPath !== undefined ? { draft, path: join(dirPath, draft) } : {}),
+      ...(written.length && filer ? { identityPrefilled: true } : {}),
       notice: "Draft only. Complete and verify the form and attach the corrected return and supporting schedules. Nothing filed.",
     });
   } catch (error) {
