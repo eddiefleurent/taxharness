@@ -26,6 +26,7 @@ import { inputAfterEdit } from "./return-edits.js";
 import { appendWorkspaceEditUnlocked, readRevision } from "./revisions.js";
 import { readEffectiveRevisionInputUnlocked } from "./sidecar-store.js";
 import {
+  hubRestoreTarget,
   initWorkspaceEntry,
   listRevisionNumbers,
   readHead,
@@ -72,33 +73,28 @@ function returnState(root: string, id: string): HubReturnView["state"] {
   const state = ref.ok ? workspaceState(ref.value) : "corrupt";
   return state === "workspace" || state === "missing" ? state : "corrupt";
 }
+
 function loadIndex(root: string): HubIndex {
   const read = readHubIndex(root);
   if (!read.ok) throw new HubRuleError(read.error);
   return read.value;
 }
+
 function writeIndex(root: string, next: HubIndex): HubIndex {
   const checked = validHubIndex(next);
   if (!checked.ok) throw new HubRuleError(checked.error);
   writeAtomicReplace(join(root, HUB_INDEX_FILE), `${JSON.stringify(checked.value, null, 2)}\n`);
   return checked.value;
 }
-function hasReturn(root: string): (id: string) => boolean {
-  let ids: Set<string> | undefined;
-  return (id) => {
-    if (!ids) ids = new Set(loadIndex(root).returns.map((entry) => entry.workspaceId));
-    return ids.has(id);
-  };
-}
+
+const trashSweepOps = (root: string) => ({
+  hasReturn: (id: string) => loadIndex(root).returns.some((entry) => entry.workspaceId === id),
+  restoreTarget: (id: string) => hubRestoreTarget(resolveWorkspaceRef(id, root)),
+});
+
 function withExistingHubLock<T>(root: string, fn: (root: string) => T): T {
   return withFileLock(join(root, HUB_LOCK_FILE), () => {
-    sweepStaleHubTrash(root, {
-      hasReturn: hasReturn(root),
-      restoreTarget: (id) => {
-        const ref = resolveWorkspaceRef(id, root);
-        return ref.ok ? { dir: ref.value.dir, missing: workspaceState(ref.value) === "missing" } : null;
-      },
-    });
+    sweepStaleHubTrash(root, trashSweepOps(root));
     recoverHubCommitJournal(root, {
       readIndex: () => loadIndex(root),
       writeIndex: (next) => writeIndex(root, next),
@@ -111,11 +107,13 @@ function withExistingHubLock<T>(root: string, fn: (root: string) => T): T {
     return fn(root);
   });
 }
+
 const withHubLock = <T>(rawRoot: string, fn: (root: string) => T): T => withExistingHubLock(hubRoot(rawRoot, true), fn);
 const withHubReadRecovery = <T>(rawRoot: string, fn: (root: string) => T): T => {
   const root = hubRoot(rawRoot, false);
-  return hasPendingHubRecovery(root, hasReturn(root)) ? withExistingHubLock(root, fn) : fn(root);
+  return hasPendingHubRecovery(root, trashSweepOps(root)) ? withExistingHubLock(root, fn) : fn(root);
 };
+
 function mutateHub<T>(rawRoot: string, fn: (index: HubIndex, root: string) => { next: HubIndex; value: T }): T {
   return withHubLock(rawRoot, (root) => {
     const current = loadIndex(root);

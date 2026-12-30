@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, renameSync, rmSync, unlinkSync } from "node:fs";
+import { accessSync, constants, lstatSync, readdirSync, renameSync, rmSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { parseReturnJson } from "../security/json-guard.js";
 import { assertNonSymlinkDir, assertWorkspaceRevisionsDir } from "./dir-guard.js";
@@ -36,7 +36,23 @@ export function hasPendingWorkspaceRecovery(dir: string): boolean {
   return hasJournalFile(join(dir, WORKSPACE_COMMIT_JOURNAL_FILE), "workspace commit journal");
 }
 
-export function hasPendingHubRecovery(root: string, hasReturn?: (id: string) => boolean): boolean {
+function canRemoveEntries(dir: string): boolean {
+  try {
+    accessSync(dir, constants.W_OK | constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function trashNeedsSweep(root: string, id: string, ops: HubTrashSweepOps): boolean {
+  if (!ops.hasReturn(id)) return canRemoveEntries(root);
+  const target = ops.restoreTarget(id);
+  if (!target) return false;
+  return target.missing || (target.intact() && canRemoveEntries(root));
+}
+
+export function hasPendingHubRecovery(root: string, ops?: HubTrashSweepOps): boolean {
   if (hasJournalFile(join(root, HUB_COMMIT_JOURNAL_FILE), "hub commit journal")) return true;
   let entries: string[];
   try {
@@ -51,9 +67,7 @@ export function hasPendingHubRecovery(root: string, hasReturn?: (id: string) => 
     try {
       const stat = lstatSync(join(root, name));
       if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
-      const targetStat = lstatSync(join(root, match[2]), { throwIfNoEntry: false });
-      if (targetStat && (!targetStat.isDirectory() || targetStat.isSymbolicLink()) && hasReturn?.(match[2])) continue;
-      return true;
+      if (!ops || trashNeedsSweep(root, match[2], ops)) return true;
     } catch (err) {
       if (errorCode(err) !== "ENOENT") throw err;
     }
@@ -263,7 +277,7 @@ export function recoverHubCommitJournal<TReturn extends { workspaceId: string },
 
 interface HubTrashSweepOps {
   hasReturn: (id: string) => boolean;
-  restoreTarget: (id: string) => { dir: string; missing: boolean } | null;
+  restoreTarget: (id: string) => { dir: string; missing: boolean; intact: () => boolean } | null;
 }
 
 export function sweepStaleHubTrash(root: string, ops: HubTrashSweepOps): void {
@@ -273,7 +287,6 @@ export function sweepStaleHubTrash(root: string, ops: HubTrashSweepOps): void {
   } catch {
     return;
   }
-  let changed = false;
   for (const name of entries) {
     const match = TRASH_DIR_PATTERN.exec(name);
     if (!match?.[1] || !match[2] || !isPidDead(Number(match[1]))) continue;
@@ -286,21 +299,17 @@ export function sweepStaleHubTrash(root: string, ops: HubTrashSweepOps): void {
         const target = ops.restoreTarget(id);
         if (target?.missing) {
           renameSync(candidate, target.dir);
-          changed = true;
-        } else if (target) {
-          const targetStat = lstatSync(target.dir, { throwIfNoEntry: false });
-          if (targetStat?.isDirectory() && !targetStat.isSymbolicLink()) {
-            rmSync(candidate, { recursive: true, force: true });
-            changed = true;
-          }
+          syncDir(root);
+        } else if (target?.intact()) {
+          rmSync(candidate, { recursive: true, force: true });
+          syncDir(root);
         }
       } else {
         rmSync(candidate, { recursive: true, force: true });
-        changed = true;
+        syncDir(root);
       }
     } catch (err) {
       void err;
     }
   }
-  if (changed) syncDir(root);
 }

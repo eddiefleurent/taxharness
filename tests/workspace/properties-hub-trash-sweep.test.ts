@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -219,4 +220,88 @@ describe("Stale hub trash sweep and lock-free reads", () => {
       { numRuns: 8 },
     );
   });
+
+  it("keeps the dead-PID backup when the live workspace directory lacks intact data", async () => {
+    const deadPid = getDeadPid();
+    await fc.assert(
+      fc.property(
+        fc.uuid(),
+        fc.integer({ min: 100_000, max: 9_000_000 }),
+        fc.constantFrom("empty" as const, "no-head" as const, "no-revision" as const, "no-metadata" as const),
+        (uuid, wagesCents, damage) => {
+          const root = tempRoot();
+          const household = createHousehold(root, "Home", NOW);
+          const created = createHubReturn(root, {
+            householdId: household.id,
+            taxYear: 2025,
+            label: "Partial 2025",
+            input: sampleInput(wagesCents),
+            now: NOW,
+          });
+          const ref = hubWorkspaceRef(root, created.workspaceId);
+          const backup = join(root, trashName(deadPid, uuid, created.workspaceId));
+          cpSync(ref.dir, backup, { recursive: true });
+          if (damage === "empty") {
+            rmSync(ref.dir, { recursive: true, force: true });
+            mkdirSync(ref.dir);
+          } else if (damage === "no-head") {
+            rmSync(join(ref.dir, "head.json"));
+          } else if (damage === "no-revision") {
+            rmSync(join(ref.dir, "revisions", "000001.json"));
+          } else {
+            rmSync(join(ref.dir, "workspace.json"));
+          }
+
+          listHub(root);
+          createHousehold(root, "Other", NOW);
+
+          expect(existsSync(backup)).toBe(true);
+          expect(readFileSync(join(backup, "revisions", "000001.json"), "utf8")).toContain(String(wagesCents));
+          withFileLock(join(root, ".hub-index.lock"), () => {
+            expect(listHub(root).households.flatMap((entry) => entry.returns)).toHaveLength(1);
+          });
+        },
+      ),
+      { numRuns: 12 },
+    );
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "serves intact indexed returns from a read-only hub that holds dead-PID trash",
+    async () => {
+      const deadPid = getDeadPid();
+      await fc.assert(
+        fc.property(fc.uuid(), fc.integer({ min: 100_000, max: 9_000_000 }), fc.boolean(), (uuid, wagesCents, orphaned) => {
+          const root = tempRoot();
+          const household = createHousehold(root, "Home", NOW);
+          const created = createHubReturn(root, {
+            householdId: household.id,
+            taxYear: 2025,
+            label: "Read-only 2025",
+            input: sampleInput(wagesCents),
+            now: NOW,
+          });
+          const ref = hubWorkspaceRef(root, created.workspaceId);
+          const trash = join(root, trashName(deadPid, uuid, orphaned ? "r-orphaned" : created.workspaceId));
+          cpSync(ref.dir, trash, { recursive: true });
+
+          chmodSync(root, 0o500);
+          try {
+            expect(listHub(root).households[0]?.returns[0]?.state).toBe("workspace");
+            expect(readHubIndexAt(root).returns).toHaveLength(1);
+            const read = readHubReturnInput(root, created.workspaceId);
+            expect(read.ok).toBe(true);
+            if (read.ok) expect(read.value.input).toMatchObject({ w2s: [{ box1WagesCents: wagesCents }] });
+            expect(existsSync(trash)).toBe(true);
+          } finally {
+            chmodSync(root, 0o700);
+          }
+
+          listHub(root);
+          expect(existsSync(trash)).toBe(false);
+        }),
+        { numRuns: 8 },
+      );
+    },
+  );
 });
