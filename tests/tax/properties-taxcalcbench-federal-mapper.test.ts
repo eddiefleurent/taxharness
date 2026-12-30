@@ -96,6 +96,21 @@ describe("multiple Schedule C businesses and expenses", () => {
     ...extra,
   });
 
+  it("keeps the full Consulting contribution when Accounting loses money", () => {
+    const { input } = mapHousehold(
+      fixture({
+        irs1040_schedulec: [
+          business("taxpayer", { supplies: flag(4233) }),
+          business("taxpayer", { gross_receipts_cash: flag(7580), keogh_contributions: flag(1270) }),
+        ],
+      }),
+      "us",
+    );
+    const result = calculateReturn(input);
+    expect(result.federal.scheduleCNetProfitCents).toBe(334700);
+    expect(result.federal.individualBreaks?.seRetirement).toMatchObject({ sponsoringBusinessId: "schedule-c-2", deductionCents: 127000 });
+  });
+
   it("sums rows per owner and deducts the full expense list, 50% of meals and vehicle parking", () => {
     const q = fixture(
       {
@@ -121,10 +136,10 @@ describe("multiple Schedule C businesses and expenses", () => {
     const { input } = mapHousehold(q, "us");
     const primaryDollars = 10000 - 100 - 50 - 100 - 70 - 4 + (2000 - 500);
     expect(input.scheduleCOwner).toBe("primary");
-    expect(input.scheduleCNetProfitCents).toBe(primaryDollars * 100);
-    expect(input.spouseScheduleCNetProfitCents).toBe(200000);
+    expect(calculateReturn(input).federal.scheduleCNetProfitCents).toBe(primaryDollars * 100 + 200000);
+    expect(input.scheduleCBusinesses?.[2]?.owner).toBe("spouse");
     expect(input.seHealthInsurance).toMatchObject({ owner: "primary", premiumsPaidCents: 30000 });
-    expect(input.seRetirement).toMatchObject({ owner: "primary", employerContributionCents: 40000 });
+    expect(input.scheduleCBusinesses?.[0]?.keoghContributionsCents).toBe(40000);
   });
 });
 
@@ -209,4 +224,32 @@ describe("1098-E student loan interest reconciliation", () => {
     const mergedExcess = mergeExtractedInput(excessBase, extracted);
     expect(mergedExcess.studentLoanInterest?.interestPaidCents).toBe(80_000);
   });
+});
+
+it("keeps the HSA penalty unchanged when a larger distribution precedes the exempt one", () => {
+  const q = fixture({ hsa_dist: { qualMedExpDispTP: flag(100) } });
+  for (const amounts of [
+    [20000, 10000],
+    [10000, 20000],
+  ]) {
+    const documents = { form1099SAs: amounts.map((box1GrossDistributionCents) => ({ distributionCode: "1", box1GrossDistributionCents })) };
+    const { input } = mapHousehold(q, "us", { documents });
+    expect(calculateReturn(input).federal.hsa?.primary.distributionAdditionalTaxCents).toBe(4000);
+    expect(input.form1099SAs.map((form) => form.qualifiedMedicalExpensesCents)).toEqual([0, 0]);
+  }
+});
+
+it("counts each owner's qualified HSA expenses once across replayed distributions", () => {
+  const q = fixture(
+    { hsa_dist: { unreimbQualMedExpORTP: flag(120), unreimbQualMedExpORSP: flag(50), qualMedExpDispSP: flag(100) } },
+    "married_jointly",
+  );
+  const mapped = mapHousehold(q, "us");
+  const form = { distributionCode: "1", box1GrossDistributionCents: 10000 };
+  const form1099SAs = [{ ...form, qualifiedMedicalExpensesCents: 3000 }, form, { ...form, owner: "spouse" }];
+  const input = mergeExtractedInput(mapped.input, TaxReturnInputSchema.parse({ ...mapped.input, form1099SAs }), mapped.retirement);
+  const hsa = calculateReturn(input).federal.hsa;
+  expect(hsa?.primary.taxableDistributionCents).toBe(8000);
+  expect(hsa?.spouse?.taxableDistributionCents).toBe(5000);
+  expect(hsa?.spouse?.distributionAdditionalTaxCents).toBe(0);
 });

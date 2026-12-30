@@ -161,8 +161,8 @@ const adapters = {
     const primaryProfit = math.line(profit);
     const primaryHalfSe = math.line(halfSe);
     const se = {
-      primary: { profitCents: primaryProfit, deductibleHalfSeTaxCents: primaryHalfSe },
-      spouse: { profitCents: 0, deductibleHalfSeTaxCents: 0 },
+      primary: { profitCents: primaryProfit, deductibleHalfSeTaxCents: primaryHalfSe, businesses: [] },
+      spouse: { profitCents: 0, deductibleHalfSeTaxCents: 0, businesses: [] },
       totalProfitCents: primaryProfit,
       totalDeductibleHalfSeTaxCents: primaryHalfSe,
     };

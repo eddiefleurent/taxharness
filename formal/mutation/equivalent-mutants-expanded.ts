@@ -226,7 +226,7 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("passiveActivities is only mapped in place preserving array length and non-null object elements, so hasPassive === Boolean(passiveActivities?.[0]) unconditionally"),
   ["src/tax/form-8582-depreciation.ts|applyScheduleEDepreciation|passiveActivities = (passiveActivities ?? []).map((a, i) =>|passiveActivities ?? []->passiveActivities#2"]:
     mathEntry("guarded by hasPassive && passiveActivities?.[0], so passiveActivities is guaranteed to be a defined array"),
-  ["src/tax/se-benefits.ts|calculateSeRetirementDeduction|const remaining415cCents = Math.max(0, sumSafeCents([yearLimits.section415cLimitCents, -regularEmployeeDeferralCents]));|0->1#1"]:
+  ["src/tax/se-benefits.ts|calculatePlan|const remaining415cCents = Math.max(0, sumSafeCents([yearLimits.section415cLimitCents, -regularEmployeeDeferralCents]));|0->1#1"]:
     mathEntry("regularEmployeeDeferralCents <= electiveDeferral402gCents < section415cLimitCents by statutory IRC 402(g)/415(c) structure, so section415cLimitCents - regularEmployeeDeferralCents is always strictly positive"),
   ["src/tax/se-benefits.ts|calculateSeHealthInsuranceDeduction|health.eligibleMonths !== undefined && health.eligibleMonths < 12|&&->||#1"]:
     mathEntry("when eligibleMonths is undefined, undefined < 12 is false so both conditions are false; when eligibleMonths === 12, applyRationalRate(cents, 12n, 12n) equals line-rounded cents identically"),

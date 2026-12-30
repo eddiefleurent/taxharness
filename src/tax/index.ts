@@ -355,7 +355,7 @@ export {
 } from "./schedule-c-safe-harbors.js";
 export { expandScheduleK1s } from "./schedule-k1-routing.js";
 export { hasCommunityPropertyState, isCommunityPropertyMfsReturn, scopeFences } from "./scope-fences.js";
-export { appliedPtcCoordination, form7206DeductionCents, seHealthMedicalExpenseReductionCents } from "./se-benefits.js";
+export { appliedPtcCoordination, form7206DeductionCents, ownerSep, seHealthMedicalExpenseReductionCents } from "./se-benefits.js";
 export {
   AuditInputSchema,
   comparablePacketLines,

@@ -20,7 +20,7 @@ on:
       tcb_ref:
         description: Pinned column-tax/tax-calc-bench commit ref
         type: string
-        default: c18e71ca1
+        default: 69907a4a
       tcb_baseline:
         description: Optional path to a TaxCalcBench baseline JSON file in the workspace
         type: string
@@ -112,7 +112,7 @@ jobs:
     permissions:
       contents: read
     env:
-      TCB_REF: ${{ inputs.tcb_ref || 'c18e71ca1' }}
+      TCB_REF: ${{ inputs.tcb_ref || '69907a4a' }}
       TCB_BASELINE_INPUT: ${{ inputs.tcb_baseline || '' }}
     steps:
       - name: Check out repository

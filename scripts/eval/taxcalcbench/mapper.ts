@@ -5,7 +5,7 @@ import { rentalInputs } from "./activities.js";
 import { businessInputs } from "./business.js";
 import * as familyHelpers from "./family.js";
 import { Fields } from "./fields.js";
-import { hsaInputs } from "./hsa.js";
+import { applyHsaDistributions, hsaDistributionHints, hsaInputs } from "./hsa.js";
 import { additionalIncome, adjustmentsToIncome, k1TaxExemptInterest, nonPassiveBusinessIncome, oidIncome } from "./income.js";
 import { disasterLoss, investmentExpenses, otherItemizedDeductions, scheduleABaseInputs } from "./itemized.js";
 import { marketplaceInput } from "./marketplace.js";
@@ -203,7 +203,7 @@ export function mapHousehold(
   });
   ssa.finish();
 
-  const retirement = retirementHints(data);
+  const retirement = { ...retirementHints(data), hsaDistributions: hsaDistributionHints(data) };
   const careEntries = familyHelpers.dependentCareEntries(data);
   const careAmounts = careEntries.map((entry) => entry.amount);
 
@@ -277,6 +277,7 @@ export function mapHousehold(
   const draft: TaxReturnInputDraft = {
     ...documents.data,
     form1099Rs: applyRetirementHints(documents.data.form1099Rs ?? [], retirement),
+    form1099SAs: applyHsaDistributions(documents.data.form1099SAs ?? [], retirement.hsaDistributions),
     form8962: marketplaceInput(
       data,
       (filingStatus === "mfj" ? 2 : 1) + (family.federalDependentCredits?.dependents?.length ?? 0),

@@ -7,6 +7,7 @@ import type { ReturnTaxParams } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 import {
   buildOwnerSeEarnings,
+  type OwnerSeBusiness,
   type OwnerSeEarnings,
   ownerSeProfitAndHalfTax,
   resolveSponsoringSePlan,
@@ -64,6 +65,7 @@ export function buildSeEarningsSnapshot(
 export interface SeRetirementResult {
   planType: "sep_ira" | "solo_401k";
   owner: "primary" | "spouse";
+  businessDeductions?: { owner: "primary" | "spouse"; id?: string; deductionCents: number }[];
   sponsoringBusinessId?: string;
   sponsoringBusinessName?: string;
   businessHalfSeTaxShareCents?: number;
@@ -127,12 +129,71 @@ export function calculateSeRetirementDeduction(
   input: TaxReturnInput,
   params: ReturnTaxParams,
   se: SeEarningsSnapshot,
-  { line, applyRationalRate }: LineMath,
+  math: LineMath,
 ): SeRetirementResult | undefined {
-  const plan = input.seRetirement;
-  if (!plan) return undefined;
-  const defaultOwner = plan.owner ?? input.scheduleCOwner;
-  const { owner, matched } = resolveSponsoringSePlan(plan, defaultOwner, params.includesSpouseWages, se);
+  const results = (["primary", "spouse"] as const).flatMap((owner) =>
+    se[owner].businesses.flatMap((business) =>
+      business.sepContributionCents
+        ? [
+            calculatePlan(
+              input,
+              params,
+              se,
+              math,
+              { planType: "sep_ira", employerContributionCents: business.sepContributionCents, employeeDeferralCents: 0 },
+              owner,
+              business,
+            ),
+          ]
+        : [],
+    ),
+  );
+  const first = results[0];
+  if (!first) {
+    const plan = input.seRetirement;
+    if (!plan) return undefined;
+    const { owner, matched } = resolveSponsoringSePlan(plan, plan.owner ?? input.scheduleCOwner, params.includesSpouseWages, se);
+    return calculatePlan(input, params, se, math, plan, owner, matched);
+  }
+  if (results.length === 1) return first;
+  const limit = first.section415cLimitCents;
+  const remaining = { primary: limit, spouse: limit };
+  const capacity = { primary: 0, spouse: 0 };
+  const businessDeductions = results.map(({ owner, sponsoringBusinessId: id, deductionCents: requested, employerContributionCapCents }) => {
+    capacity[owner] = Math.min(limit, sumSafeCents([capacity[owner], employerContributionCapCents]));
+    const deductionCents = Math.min(requested, remaining[owner]);
+    remaining[owner] = sumSafeCents([remaining[owner], -deductionCents]);
+    return { owner, ...(id ? { id } : {}), deductionCents };
+  });
+  const deductionCents = sumSafeCents(businessDeductions.map((r) => r.deductionCents));
+  const contributedCents = sumSafeCents(results.flatMap((r) => [r.deductionCents, r.excessContributionCents]));
+  const { sponsoringBusinessId, sponsoringBusinessName, businessHalfSeTaxShareCents, ...summary } = first;
+  return {
+    ...summary,
+    businessDeductions,
+    netAdjustedSeEarningsCents: sumSafeCents(results.map((r) => r.netAdjustedSeEarningsCents)),
+    employerContributionCapCents: sumSafeCents([capacity.primary, capacity.spouse]),
+    allowedEmployerContributionCents: deductionCents,
+    deductionCents,
+    excessContributionCents: sumSafeCents([contributedCents, -deductionCents]),
+  };
+}
+
+export function ownerSep(result: SeRetirementResult | undefined, owner: "primary" | "spouse"): number {
+  if (result?.businessDeductions)
+    return sumSafeCents(result.businessDeductions.filter((r) => r.owner === owner).map((r) => r.deductionCents));
+  return result?.owner === owner ? result.deductionCents : 0;
+}
+
+function calculatePlan(
+  input: TaxReturnInput,
+  params: ReturnTaxParams,
+  se: SeEarningsSnapshot,
+  { line, applyRationalRate }: LineMath,
+  plan: NonNullable<TaxReturnInput["seRetirement"]>,
+  owner: "primary" | "spouse",
+  matched: OwnerSeBusiness | undefined,
+): SeRetirementResult {
   const yearLimits = individualBreaksParamsFor(params.taxYear).seRetirement;
   const { profitCents, halfSeTaxCents } = seRetirementEarnings(owner, matched, params, se, applyRationalRate);
   const netAdjustedSeEarningsCents = Math.max(0, sumSafeCents([profitCents, -halfSeTaxCents]));
@@ -227,7 +288,7 @@ export function calculateSeHealthInsuranceDeduction(
       : {};
   const { profitCents, halfSeTaxCents } = ownerSeProfitAndHalfTax(owner, params, se);
   const ownerSeFields = { ownerSeProfitCents: profitCents, ownerHalfSeTaxCents: halfSeTaxCents };
-  const ownerSeRetirementCents = seRetirement && seRetirement.owner === owner ? seRetirement.deductionCents : 0;
+  const ownerSeRetirementCents = ownerSep(seRetirement, owner);
   const earnedIncomeLimitCents = Math.max(0, sumSafeCents([profitCents, -halfSeTaxCents, -ownerSeRetirementCents]));
 
   if (health.employerSubsidizedPlanEligible) {

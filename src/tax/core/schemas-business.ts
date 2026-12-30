@@ -18,6 +18,8 @@ export const ScheduleCBusinessSchema = z.object({
   id: optText,
   owner: ownerSchema.default("primary"),
   businessName: optText,
+  sepContributionCents: NonNegativeCentsSchema.optional(),
+  keoghContributionsCents: NonNegativeCentsSchema.optional(),
   principalBusiness: optText,
   businessCode: optText,
   ein: optText,

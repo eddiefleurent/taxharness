@@ -32,7 +32,7 @@ import { evaluateNolForAdjustedIncome } from "./pre-nol-deductions.js";
 import { calculateQcd } from "./qcd.js";
 import { missingDepreciationWarnings } from "./rental-depreciation-warnings.js";
 import { evaluateRentalSafeHarbors } from "./rental-safe-harbors.js";
-import { calculateSeHealthInsuranceDeduction, calculateSeRetirementDeduction, seBusinessWarnings } from "./se-benefits.js";
+import { calculateSeHealthInsuranceDeduction, calculateSeRetirementDeduction, ownerSep, seBusinessWarnings } from "./se-benefits.js";
 import { evaluateSpecialAdjustmentsForIncome } from "./special-adjustments.js";
 import { taxableStateTaxRefundCents } from "./state-tax-refund.js";
 export function calculateFederalAdjustedIncome(
@@ -91,8 +91,8 @@ export function calculateFederalAdjustedIncome(
     spouseSeProfitCents: sources.seEarnings.spouse.profitCents,
     primaryDeductibleHalfSeTaxCents: sources.seEarnings.primary.deductibleHalfSeTaxCents,
     spouseDeductibleHalfSeTaxCents: sources.seEarnings.spouse.deductibleHalfSeTaxCents,
-    primarySeRetirementDeductionCents: seRetirement?.owner === "primary" ? seRetirement.deductionCents : 0,
-    spouseSeRetirementDeductionCents: seRetirement?.owner === "spouse" ? seRetirement.deductionCents : 0,
+    primarySeRetirementDeductionCents: ownerSep(seRetirement, "primary"),
+    spouseSeRetirementDeductionCents: ownerSep(seRetirement, "spouse"),
     primaryExcludedForeignEarnedIncomeCents: form2555.primaryExcludedForeignEarnedIncomeCents,
     spouseExcludedForeignEarnedIncomeCents: form2555.spouseExcludedForeignEarnedIncomeCents,
   };

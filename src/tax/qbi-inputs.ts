@@ -12,6 +12,7 @@ export interface QbiInputs {
   seRetirementDeductionCents?: number;
   seRetirementOwner?: "primary" | "spouse" | undefined;
   seRetirementBusinessId?: string | undefined;
+  businessDeductions?: import("./se-benefits.js").SeRetirementResult["businessDeductions"];
   seHealthInsuranceDeductionCents?: number;
   seHealthInsuranceOwner?: "primary" | "spouse" | undefined;
   section199aDividendsCents: number;

@@ -24,6 +24,7 @@ import {
 import { form2555AgiItems } from "./form-2555.js";
 import type { Form6251Result } from "./form-6251.js";
 import { isIraDistribution, taxableAmountFor1099R } from "./form-8606.js";
+import { ownerSep } from "./se-benefits.js";
 
 export function assembleFederalStateContext(values: {
   input: TaxReturnInput;
@@ -244,8 +245,8 @@ export function assembleFederalStateContext(values: {
     spouseSeProfitCents: sources.spouseSeProfitCents,
     primaryDeductibleHalfSeTaxCents: sources.primaryDeductibleHalfSeTaxCents,
     spouseDeductibleHalfSeTaxCents: sources.spouseDeductibleHalfSeTaxCents,
-    primarySeRetirementDeductionCents: seRetirement?.owner === "primary" ? seRetirement.deductionCents : 0,
-    spouseSeRetirementDeductionCents: seRetirement?.owner === "spouse" ? seRetirement.deductionCents : 0,
+    primarySeRetirementDeductionCents: ownerSep(seRetirement, "primary"),
+    spouseSeRetirementDeductionCents: ownerSep(seRetirement, "spouse"),
     primarySeHealthInsuranceDeductionCents: seHealthInsurance?.owner === "primary" ? seHealthInsurance.deductionCents : 0,
     spouseSeHealthInsuranceDeductionCents: seHealthInsurance?.owner === "spouse" ? seHealthInsurance.deductionCents : 0,
     primaryTaxableNonIraPensionCents: nonIraPensionByOwner("primary"),

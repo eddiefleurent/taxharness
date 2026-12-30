@@ -1,6 +1,6 @@
 # TaxCalcBench TY2025 evaluation
 
-Use only [Column Tax’s pinned synthetic checkout](https://github.com/column-tax/tax-calc-bench/commit/c18e71ca1). Never use real returns. Replay existing snapshots or run the questionnaire with structured sidecars.
+Use only [Column Tax’s pinned synthetic checkout](https://github.com/column-tax/tax-calc-bench/commit/69907a4a). Never use real returns. Replay existing snapshots or run the questionnaire with structured sidecars.
 
 ## Replay offline
 
@@ -19,9 +19,20 @@ Snapshots under ignored `.tcb-snapshots/<name>/` contain the frozen normalized s
 
 Replay is offline and frozen-snapshot only; live capture has been removed, so the named snapshot must already exist under `.tcb-snapshots/<name>/`. Replay recomputes the questionnaire mapping, merge, calculations and scores against frozen extraction. It cannot detect changes in PDF handling, model behavior, prompts or conversion to normalized records. There is no model spend or scheduled run. An interrupted replay may leave a household lock file. Confirm no replay process is using it before removing that lock and resuming.
 
-## Scope
+## Verified results
 
-The questionnaire-only run scored 234/820 cells exactly across 50 households on December 11, 2026. It omits most document income. The five-household extraction pilot matched 74/95 fields after in-sample fixes. The earlier coordinate-parser score is retired. A synthetic transport test only establishes replay behavior. Repeated identifiers, absent owner hints, unsupported state fields and partial questionnaire mapping limit interpretation. Verify discrepancies against the source document and governing instructions before changing tax logic.
+TaxCalcBench TY2025 covered all 50 households in [Column Tax's benchmark](https://github.com/column-tax/tax-calc-bench/tree/69907a4a) at `69907a4a`. Offline replay used frozen transcriptions of all 214 current-year PDFs.
+
+| Input and answer key | Exact households | Exact cells |
+| --- | ---: | ---: |
+| Replay with corrected key | **50/50** | **820/820 (100.0%)** |
+| Replay with raw published XML | 44/50 | 798/820 (97.3%) |
+| Questionnaire-only baseline (`--no-pdf`), corrected | 2/50 | 324/820 (39.5%) |
+| Questionnaire-only baseline (`--no-pdf`), raw | 2/50 | 327/820 (39.9%) |
+
+The corrected key uses 22 rows from Pramaana Labs’ independent MIT-licensed ledger and zero TaxHarness-only rows. Replay had zero unavailable cells and zero corrected discrepancies. Raw XML matched 10/10 households (100.0%) each for US, IL and CA. The six raw mismatches (three NY and three VA) reflect upstream XML issues documented in the ledger and Column Tax’s README.
+
+The questionnaire-only baseline omits most document income. Repeated identifiers, absent owner hints, unsupported state fields and partial questionnaire mapping limit interpretation. Verify discrepancies against the source document and governing instructions before changing tax logic.
 
 ## Fixture input coverage
 
@@ -53,8 +64,10 @@ Each household is scored on the upstream fields for its own jurisdiction. The XM
 
 The published and corrected score percentages each use all scored cells as the denominator. Unavailable TaxHarness values are counted as misses and reported separately. Within $1 includes exact matches. Aggregate percentages are cell-weighted. Discrepancy rankings include numeric mismatches and show frequency, direction and mean absolute difference. State coverage depends on exposed engine fields. New York refund and tax totals use the engine's state-only amounts and can differ on fixtures with local income taxes. Refund amounts use the calculated overpayment, subject to engine coverage.
 
+The local ledger retains 22 Pramaana Labs corrections. At `69907a4a`, the Virginia age deduction and California mortgage interest corrections no longer apply. The published `ty25-ca-007` key stands because only Consulting sponsors the plan under [Treas. Reg. § 1.401-10(b)(2)](https://www.law.cornell.edu/cfr/text/26/1.401-10).
+
 ## Attribution
 
 [Pramaana Labs, `pramaana-labs/pramaana-tcb-1040`](https://github.com/pramaana-labs/pramaana-tcb-1040) published the [46-row correction ledger](https://github.com/pramaana-labs/pramaana-tcb-1040/blob/3fc6d4ce3111c71d44563448775613de2df72767/corrections/key-corrections.csv) under the MIT license. The original license is in [LICENSE.pramaana](LICENSE.pramaana).
 
-[Column Tax, Inc., `column-tax/tax-calc-bench`](https://github.com/column-tax/tax-calc-bench) published the benchmark and [TY2025 scoring paths](https://github.com/column-tax/tax-calc-bench/blob/c18e71ca1/tax_calc_bench/ty25_scoring.py) under the MIT license. The original license is in [LICENSE.column-tax](LICENSE.column-tax).
+[Column Tax, Inc., `column-tax/tax-calc-bench`](https://github.com/column-tax/tax-calc-bench) published the benchmark and [TY2025 scoring paths](https://github.com/column-tax/tax-calc-bench/blob/69907a4a/tax_calc_bench/ty25_scoring.py) under the MIT license. The original license is in [LICENSE.column-tax](LICENSE.column-tax).

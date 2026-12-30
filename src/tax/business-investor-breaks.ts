@@ -16,6 +16,7 @@ import { calculateSection1244, type Section1244Result } from "./section-1244.js"
 import type { TraderMtmResult } from "./trader-mtm.js";
 
 export interface ScheduleCBusinessProfit {
+  sepContributionCents?: number;
   id?: string;
   businessName?: string;
   owner: "primary" | "spouse";
@@ -173,6 +174,7 @@ export function evaluateBusinessInvestorSources(
     ...(biz.id !== undefined ? { id: biz.id } : {}),
     ...(biz.businessName !== undefined ? { businessName: biz.businessName } : {}),
     owner: biz.owner,
+    sepContributionCents: sumSafeCents([biz.sepContributionCents ?? 0, biz.keoghContributionsCents ?? 0]),
     profitCents: scheduleCBreaks?.businesses[i]?.amounts.netProfitCents ?? computeScheduleCBusinessAmounts(biz, math.line).netProfitCents,
     ...(biz.statutoryEmployee ? { statutoryEmployee: true } : {}),
     ...(biz.isTraderBusiness ? { isTraderBusiness: true } : {}),

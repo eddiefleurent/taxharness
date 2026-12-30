@@ -170,12 +170,17 @@ export function amortizableDepreciation(row: Fields, finishRow = true): number {
   let totalCents = 0;
   for (const slot of slots) {
     row.value(`asset_description_${slot}`);
-    row.value(`date_in_service_${slot}`);
+    const placed = dateParts(row, `date_in_service_${slot}`);
     row.value(`code_section_${slot}`);
     const amountCents = row.dollars(`amortizable_amount_${slot}`);
     const period = numberValue(row, `period_pct_${slot}`);
-    const fraction = period === undefined ? 0 : period > 1 ? period / 100 : period;
-    totalCents = sumSafeCents([totalCents, Math.round(amountCents * fraction)]);
+    if (!placed || placed.month < 1 || placed.month > 12 || !period || period <= 0) {
+      row.warnings.push("Form 4562 amortization requires a service date and positive period.");
+      continue;
+    }
+    const start = (placed.year - TAX_YEAR) * 12 + placed.month - 1;
+    const months = Math.max(0, Math.min(12, start + period * 12) - Math.max(0, start));
+    totalCents = sumSafeCents([totalCents, Math.round((amountCents * months) / (period * 12))]);
   }
   totalCents = sumSafeCents([totalCents, row.dollars("previous_costs")]);
   if (finishRow) row.finish();

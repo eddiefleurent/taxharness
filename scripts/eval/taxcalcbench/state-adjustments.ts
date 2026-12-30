@@ -1,6 +1,6 @@
 import type { TaxReturnInputDraft } from "../../../src/tax/core/schemas.js";
 import { sumSafeCents } from "../../../src/tax/engine.js";
-import { type California179Allowance, groupDepreciation } from "./depreciation.js";
+import { assetDepreciation, type California179Allowance } from "./depreciation.js";
 import { gateStatedNo, statedNo } from "./family.js";
 import type { Fields } from "./fields.js";
 
@@ -20,22 +20,21 @@ function scheduleEIncluded(row: Fields): boolean {
 }
 
 function californiaDepreciationDifferenceCents(data: Fields): number {
-  let federalCents = 0;
-  let caCents = 0;
-  const ca179Allowance: California179Allowance = { remainingByYearCents: new Map() };
+  const differences: number[] = [];
+  const allowance: California179Allowance = { remainingByYearCents: new Map() };
+  function addAssets(assets: Fields[]) {
+    for (const asset of assets) {
+      const { federalCents, caCents } = assetDepreciation(asset, false, allowance);
+      differences.push((Math.round(federalCents / 100) - Math.round(caCents / 100)) * 100);
+    }
+  }
   for (const row of data.list("irs1040_schedulec")) {
-    if (!scheduleCIncluded(row)) continue;
-    const totals = groupDepreciation(row.list("depreciable_assets_group"), false, ca179Allowance);
-    federalCents = sumSafeCents([federalCents, totals.federalCents]);
-    caCents = sumSafeCents([caCents, totals.caCents]);
+    if (scheduleCIncluded(row)) addAssets(row.list("depreciable_assets_group"));
   }
   for (const row of data.list("scherentslist")) {
-    if (!scheduleEIncluded(row)) continue;
-    const totals = groupDepreciation(row.list("sch_e_depreciable_assets_group"), false, ca179Allowance);
-    federalCents = sumSafeCents([federalCents, totals.federalCents]);
-    caCents = sumSafeCents([caCents, totals.caCents]);
+    if (scheduleEIncluded(row)) addAssets(row.list("sch_e_depreciable_assets_group"));
   }
-  return sumSafeCents([federalCents, -caCents]);
+  return sumSafeCents(differences);
 }
 
 export function californiaAdjustments(data: Fields, form: Fields, followStatedNo: boolean, federalData?: Fields) {

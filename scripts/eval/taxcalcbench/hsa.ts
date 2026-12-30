@@ -1,4 +1,4 @@
-import type { TaxReturnInputDraft } from "../../../src/tax/core/schemas.js";
+import type { Form1099Sa, TaxReturnInputDraft } from "../../../src/tax/core/schemas.js";
 import * as familyHelpers from "./family.js";
 import type { Fields } from "./fields.js";
 
@@ -68,4 +68,45 @@ export function hsaInputs(
     spouseAge55OrOlder: (spouseAge ?? 0) >= 55 || spouse?.over55 === true,
     primaryFamilyLimitCents: familyLimit || undefined,
   };
+}
+
+export function hsaDistributionHints(data: Fields) {
+  const group = data.group("hsa_dist");
+  function owner(suffix: "TP" | "SP") {
+    group.ignore(`hsaDistsFromDeadNonSpouse${suffix}`);
+    return {
+      expenses: Math.max(0, group.dollars(`unreimbQualMedExpOR${suffix}`)),
+      rollover: Math.max(0, group.dollars(`hsaRollover${suffix}`)),
+      exception: group.dollars(`qualMedExpDisp${suffix}`),
+    };
+  }
+  const hints = { primary: owner("TP"), spouse: owner("SP") };
+  group.finish();
+  return hints;
+}
+
+export function applyHsaDistributions(forms: Form1099Sa[], hints?: ReturnType<typeof hsaDistributionHints>): Form1099Sa[] {
+  if (!hints) return forms;
+  const remaining = { primary: { ...hints.primary }, spouse: { ...hints.spouse } };
+  const eligible = (form: Form1099Sa) =>
+    (!form.accountType || form.accountType === "hsa") && !["4", "5", "6"].includes(form.distributionCode ?? "");
+  for (const form of forms) {
+    if (!eligible(form)) continue;
+    const budget = remaining[form.owner];
+    budget.expenses = Math.max(0, budget.expenses - form.qualifiedMedicalExpensesCents);
+    budget.rollover = Math.max(0, budget.rollover - form.rolloverCents);
+  }
+  return forms.map((form) => {
+    if (!eligible(form)) return form;
+    const budget = remaining[form.owner];
+    const gross = form.box1GrossDistributionCents;
+    const additionalTaxException = form.additionalTaxException || (gross > 0 && budget.exception >= gross);
+    if (additionalTaxException) budget.exception = Math.max(0, budget.exception - gross);
+    const allocated = Math.min(Math.max(0, gross - form.rolloverCents - form.qualifiedMedicalExpensesCents), budget.rollover);
+    const rolloverCents = form.rolloverCents + allocated;
+    budget.rollover -= allocated;
+    const expenses = Math.min(Math.max(0, gross - rolloverCents - form.qualifiedMedicalExpensesCents), budget.expenses);
+    budget.expenses -= expenses;
+    return { ...form, rolloverCents, additionalTaxException, qualifiedMedicalExpensesCents: form.qualifiedMedicalExpensesCents + expenses };
+  });
 }
