@@ -182,7 +182,14 @@ function blockedUnits(incoming: Map<string, Map<string, number>>, loss: string, 
   return blocked;
 }
 
-function matchEntries(key: string, losses: LossEntry[], replacements: ReplacementEntry[]): CrossAccountWashSaleMatch[] {
+type WashSaleWorkStats = { candidateSteps: number };
+
+function matchEntries(
+  key: string,
+  losses: LossEntry[],
+  replacements: ReplacementEntry[],
+  work?: WashSaleWorkStats,
+): CrossAccountWashSaleMatch[] {
   if (losses.length === 0 || replacements.length === 0) return [];
   losses.sort(compareLoss);
   replacements.sort(compareReplacement);
@@ -233,18 +240,16 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
       if (windowStart >= replacements.length) break;
       const rep = replacements[windowStart];
       if (rep === undefined) break;
-      if (rep.acquiredDay < minDay || expectDefined(capacity[windowStart]) <= 0) {
-        nextLive[windowStart] = windowStart + 1;
-        windowStart += 1;
-      } else {
-        break;
-      }
+      if (rep.acquiredDay >= minDay && expectDefined(capacity[windowStart]) > 0) break;
+      nextLive[windowStart] = windowStart + 1;
+      windowStart += 1;
     }
     const lossUnits = loss.units ?? WHOLE_LOT_UNITS;
     let remainingUnits = lossUnits;
     let matchedUnitsTotal = 0;
     let allocatedCentsTotal = 0;
     for (let i = findLive(windowStart); i < replacements.length; ) {
+      if (work) work.candidateSteps += 1;
       const rep = replacements[i];
       if (rep === undefined) break;
       if (rep.acquiredDay > maxDay) break;
@@ -307,6 +312,7 @@ export function matchParsedCrossAccountGroup(
   key: string,
   group: readonly ParsedLedgerLot[],
   acquisitions: readonly ParsedLedgerAcquisition[],
+  work?: WashSaleWorkStats,
 ): CrossAccountWashSaleMatch[] {
   const losses: LossEntry[] = [];
   const replacements: ReplacementEntry[] = [];
@@ -346,31 +352,35 @@ export function matchParsedCrossAccountGroup(
       units: entry.units,
     });
   }
-  return matchEntries(key, losses, replacements);
+  return matchEntries(key, losses, replacements, work);
 }
 
-function matchGroup(key: string, group: readonly CapitalLot[], acquisitions: readonly CapitalAcquisition[]): CrossAccountWashSaleMatch[] {
+function matchGroup(
+  key: string,
+  group: readonly CapitalLot[],
+  acqs: readonly CapitalAcquisition[],
+  work?: WashSaleWorkStats,
+): CrossAccountWashSaleMatch[] {
   const pairs = new Set<string>();
-  let singlePair = group.length + acquisitions.length > 0;
-  for (const entry of [...group, ...acquisitions]) {
+  let singlePair = group.length + acqs.length > 0;
+  for (const entry of [...group, ...acqs]) {
     if (!entry.broker || !entry.accountId) singlePair = false;
     else pairs.add(`${entry.broker}\0${entry.accountId}`);
   }
   if (singlePair && pairs.size === 1) return [];
-  return matchEntries(key, group.flatMap(lossEntry), [...group.flatMap(lotReplacement), ...acquisitions.flatMap(acquisitionReplacement)]);
+  const reps = [...group.flatMap(lotReplacement), ...acqs.flatMap(acquisitionReplacement)];
+  return matchEntries(key, group.flatMap(lossEntry), reps, work);
 }
 
 export function analyzeCrossAccountWashSales(
   lots: readonly CapitalLot[],
   acquisitions: readonly CapitalAcquisition[] = [],
+  work?: WashSaleWorkStats,
 ): CrossAccountWashSaleAnalysis {
   const groups = new Map<string, { lots: CapitalLot[]; acquisitions: CapitalAcquisition[] }>();
   const groupFor = (key: string) => {
-    let existing = groups.get(key);
-    if (!existing) {
-      existing = { lots: [], acquisitions: [] };
-      groups.set(key, existing);
-    }
+    const existing = groups.get(key) ?? { lots: [], acquisitions: [] };
+    if (!groups.has(key)) groups.set(key, existing);
     return existing;
   };
   for (const lot of lots) {
@@ -379,14 +389,12 @@ export function analyzeCrossAccountWashSales(
   }
   for (const acquisition of acquisitions) groupFor(washSaleSecurityKey(acquisition)).acquisitions.push(acquisition);
   const matches = [...groups.keys()].sort(compareText).flatMap((key) => {
-    const group = groups.get(key);
-    return group === undefined ? [] : matchGroup(key, group.lots, group.acquisitions);
+    const g = groups.get(key);
+    return g ? matchGroup(key, g.lots, g.acquisitions, work) : [];
   });
   return {
     matches,
-    totalEstimatedDisallowedCents: sumSafeCents(matches.map((match) => match.disallowedLossCents)),
-    permanentDisallowanceCents: sumSafeCents(
-      matches.filter((match) => match.permanentDisallowance).map((match) => match.disallowedLossCents),
-    ),
+    totalEstimatedDisallowedCents: sumSafeCents(matches.map((m) => m.disallowedLossCents)),
+    permanentDisallowanceCents: sumSafeCents(matches.filter((m) => m.permanentDisallowance).map((m) => m.disallowedLossCents)),
   };
 }

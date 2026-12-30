@@ -23,6 +23,7 @@ import { ScheduleK1DetailSchema } from "../tax/core/schemas-k1.js";
 import { demotePriorCorrectedLifecycles, draftRecordParty } from "./corrected-supersession.js";
 import { isTokenizedAccountId } from "./dedupe-lots.js";
 import { pairSameAmountCorrections } from "./draft-same-amount-match.js";
+import type { FlowWork } from "./same-amount-flow-match.js";
 import { type RecordLifecycleMeta, type RecordLifecycles, reconcileKind } from "./statement-lifecycle.js";
 import { normalizeLifecycleParty } from "./statement-scope.js";
 import type { IngestPipelineResult, PdfSource } from "./types.js";
@@ -184,8 +185,9 @@ export function reconcileCrossBatchKind<T>(args: {
   merged: readonly T[];
   sources?: Partial<Record<number, PdfSource>>;
   keptIncoming?: readonly T[];
+  work?: FlowWork;
 }): CrossBatchReconcileResult<T> {
-  const { kind, existingCount, merged, sources, keptIncoming = [] } = args;
+  const { kind, existingCount, merged, sources, keptIncoming = [], work } = args;
   const addedCount = merged.length - existingCount;
   if (addedCount <= 0 || !merged.some(isCorrectedDraftRecord)) {
     return {
@@ -232,7 +234,7 @@ export function reconcileCrossBatchKind<T>(args: {
   const paired =
     kind === "form1098s" || kind === "scheduleK1s" || kind === "form1095As"
       ? new Set<object>()
-      : pairSameAmountCorrections(entries, defaultParty);
+      : pairSameAmountCorrections(entries, defaultParty, work);
   const ownerOf = (record: object) =>
     isRecord(record) && typeof record.owner === "string"
       ? record.owner
