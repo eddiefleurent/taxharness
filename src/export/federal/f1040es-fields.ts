@@ -3,7 +3,7 @@ import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { FilingStatus } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { individualBreakAmounts } from "../../tax/index.js";
-import type { FormFieldValues } from "../field-format.js";
+import { type FormFieldValues, lineRound } from "../field-format.js";
 import type { PaymentVoucherFiler } from "./f1040v-fields.js";
 import { supportingFieldWriter } from "./supporting-kit.js";
 
@@ -80,6 +80,22 @@ export function splitQuarterlyCents(totalEstimatedTaxCents: number): readonly [n
   return quarters;
 }
 
+function splitQuarterlyWholeDollarsCents(totalEstimatedTaxCents: number): readonly [number, number, number, number] {
+  const total = Math.max(0, totalEstimatedTaxCents);
+  if (total % 100 !== 0) throw new RangeError("Whole-dollar quarterly estimated tax total must be a multiple of 100 cents");
+  const baseDollars = Math.floor(total / 400);
+  const remainderDollars = total / 100 - 4 * baseDollars;
+  const baseCents = baseDollars * 100;
+  const quarters: readonly [number, number, number, number] = [
+    sumSafeCents([baseCents, remainderDollars * 100]),
+    baseCents,
+    baseCents,
+    baseCents,
+  ];
+  if (sumSafeCents([...quarters]) !== total) throw new RangeError("Quarterly estimated tax split does not sum to total");
+  return quarters;
+}
+
 export function computeQuarterlyEstimatedTax(
   result: TaxCalculationResult,
   options: QuarterlyEstimatedTaxOptions = {},
@@ -108,10 +124,18 @@ export function computeQuarterlyEstimatedTax(
   const priorYearRequiredAnnualPaymentCents = safeHarbor.requiredAnnualPaymentCents;
   const requiredAnnualPaymentCents = Math.min(ninetyPercentCents, priorYearRequiredAnnualPaymentCents);
   const expectedWithholdingCents = Math.max(0, options.expectedWithholdingCents ?? federal.totalWithheldCents);
-  const totalEstimatedTaxCents = Math.max(0, sumSafeCents([requiredAnnualPaymentCents, -expectedWithholdingCents]));
+  const rawTotalEstimatedTaxCents = Math.max(0, sumSafeCents([requiredAnnualPaymentCents, -expectedWithholdingCents]));
+  const wholeDollar = result.federal.roundingMode === "wholeDollar";
+  const totalEstimatedTaxCents = wholeDollar
+    ? lineRound(rawTotalEstimatedTaxCents, result.federal.roundingMode)
+    : rawTotalEstimatedTaxCents;
   const line14bCents = Math.max(0, sumSafeCents([currentYearTaxCents, -expectedWithholdingCents]));
   const thresholdMet = totalEstimatedTaxCents > 0 && line14bCents >= FORM_1040ES_MINIMUM_TOTAL_CENTS;
-  const quarterlyAmountsCents = thresholdMet ? splitQuarterlyCents(totalEstimatedTaxCents) : ([0, 0, 0, 0] as const);
+  const quarterlyAmountsCents = thresholdMet
+    ? wholeDollar
+      ? splitQuarterlyWholeDollarsCents(totalEstimatedTaxCents)
+      : splitQuarterlyCents(totalEstimatedTaxCents)
+    : ([0, 0, 0, 0] as const);
   const estimatedTaxYear = taxYear + 1;
   const dueDates: readonly [string, string, string, string] = [
     `${estimatedTaxYear}-04-15`,
