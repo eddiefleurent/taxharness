@@ -3,31 +3,71 @@ import { effectiveForm8962 } from "./form-1095a-coverage.js";
 
 export type Form8962ReadinessIssue = "part_iv_v" | "incomplete";
 
+type ScheduleEicChildDetails = NonNullable<FederalDependent["eicDetails"]>;
+
+function scheduleEicChildMissingFields(d: ScheduleEicChildDetails | undefined, taxYear: number): string[] {
+  if (!d) return ["eicDetails"];
+  const missing: string[] = [];
+  if (!d.firstName?.trim()) missing.push("firstName");
+  if (!d.lastName?.trim()) missing.push("lastName");
+  if (!/^\d{3}-?\d{2}-?\d{4}$/.test(d.ssn ?? "")) missing.push("ssn");
+  if (d.birthYear === undefined || d.birthYear > taxYear) missing.push("birthYear");
+  if (!d.relationship?.trim()) missing.push("relationship");
+  if (d.monthsInUs === undefined || d.monthsInUs < 7) missing.push("monthsInUs");
+  if (d.youngerChild === undefined) {
+    missing.push("youngerChild");
+  } else if (d.youngerChild) {
+    if (d.birthYear !== undefined && d.birthYear <= taxYear - 19) missing.push("youngerChild");
+  } else {
+    const studentQualifies = d.studentUnder24 === true && d.birthYear !== undefined && d.birthYear > taxYear - 24;
+    const disabledQualifies = d.studentUnder24 === false && d.disabled === true;
+    if (!studentQualifies && !disabledQualifies) {
+      missing.push("youngerChild");
+      if (d.studentUnder24 === undefined) missing.push("studentUnder24");
+      else if (d.studentUnder24 === false && d.disabled !== true) missing.push("disabled");
+      else if (d.studentUnder24 === true && d.birthYear !== undefined && d.birthYear <= taxYear - 24) missing.push("studentUnder24");
+    }
+  }
+  return missing;
+}
+
+function scheduleEicChildCandidates(input: TaxReturnInputDraft | undefined) {
+  return (input?.federalDependentCredits?.dependents ?? [])
+    .map((dependent, dependentIndex) => ({ dependentIndex, details: dependent.eicDetails }))
+    .filter((entry) => entry.details?.qualifyingForEic === true);
+}
+
 export function isScheduleEicComplete(input: TaxReturnInputDraft | undefined, taxYear: number, fallbackQualifyingCount = 0): boolean {
   const qualifyingCount = input?.earnedIncomeCredit?.qualifyingChildrenCount ?? fallbackQualifyingCount;
   if (qualifyingCount <= 0) return true;
   const count = Math.min(3, qualifyingCount);
-  const children = (input?.federalDependentCredits?.dependents ?? []).map((d) => d.eicDetails).filter((d) => d?.qualifyingForEic === true);
-  if (!(qualifyingCount > 3 ? children.length >= 3 : children.length === qualifyingCount)) return false;
-  return children
-    .slice(0, count)
-    .every(
-      (d) =>
-        !!d &&
-        !!d.firstName?.trim() &&
-        !!d.lastName?.trim() &&
-        /^\d{3}-?\d{2}-?\d{4}$/.test(d.ssn ?? "") &&
-        d.birthYear !== undefined &&
-        d.birthYear <= taxYear &&
-        !!d.relationship?.trim() &&
-        d.monthsInUs !== undefined &&
-        d.monthsInUs >= 7 &&
-        d.youngerChild !== undefined &&
-        ((d.youngerChild && d.birthYear > taxYear - 19) ||
-          (!d.youngerChild &&
-            d.studentUnder24 !== undefined &&
-            ((d.studentUnder24 === true && d.birthYear > taxYear - 24) || (d.studentUnder24 === false && d.disabled === true)))),
-    );
+  const candidates = scheduleEicChildCandidates(input);
+  if (!(qualifyingCount > 3 ? candidates.length >= 3 : candidates.length === qualifyingCount)) return false;
+  return candidates.slice(0, count).every((candidate) => scheduleEicChildMissingFields(candidate.details, taxYear).length === 0);
+}
+
+export function missingScheduleEicDetailsMessage(
+  input: TaxReturnInputDraft | undefined,
+  taxYear: number,
+  fallbackQualifyingCount = 0,
+): string {
+  const qualifyingCount = input?.earnedIncomeCredit?.qualifyingChildrenCount ?? fallbackQualifyingCount;
+  const checkCount = Math.min(3, Math.max(0, qualifyingCount));
+  const candidates = scheduleEicChildCandidates(input);
+  const issues: string[] = [];
+  const hasEnough = qualifyingCount > 3 ? candidates.length >= 3 : candidates.length === qualifyingCount;
+  if (!hasEnough) {
+    const expected = qualifyingCount > 3 ? "at least 3" : String(qualifyingCount);
+    issues.push(`expected ${expected} qualifying child(ren) with eicDetails.qualifyingForEic=true, found ${candidates.length}`);
+  }
+  for (const candidate of candidates.slice(0, checkCount)) {
+    const missing = scheduleEicChildMissingFields(candidate.details, taxYear);
+    if (missing.length > 0) {
+      issues.push(`federalDependentCredits.dependents[${candidate.dependentIndex}].eicDetails missing/invalid ${missing.join(", ")}`);
+    }
+  }
+  if (issues.length === 0) return "Schedule EIC is missing required qualifying child details. Complete Schedule EIC details before filing.";
+  return `Schedule EIC is missing required qualifying child details: ${issues.join("; ")}. Complete Schedule EIC details before filing.`;
 }
 
 type Form8863StudentDraft = NonNullable<TaxReturnInputDraft["form8863"]>["students"][number];
