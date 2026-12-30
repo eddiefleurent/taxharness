@@ -21,8 +21,8 @@ def _boat(**fields) -> dict:
     }}
 
 
-def _easement(value: int, farmer: bool = False) -> dict:
-    return {"conservationEasement": {"fairMarketValueCents": value, "qualifiedFarmerOrRancher": farmer, "priorYearCarryforwardCents": 0}}
+def _easement(value: int, farmer: bool = False, carry: int = 0) -> dict:
+    return {"conservationEasement": {"fairMarketValueCents": value, "qualifiedFarmerOrRancher": farmer, "priorYearCarryforwardCents": carry}}
 
 
 def _life(value: int) -> dict:
@@ -64,6 +64,8 @@ def _charity_specs() -> list[dict]:
         {cash: 100_000, **_easement(100_000)}, _easement(50_000), _easement(50_100), {cash: 20_000, **_easement(100_000, True)},
         {cash: 100_000, **_easement(100_000, True)}, {cash: 10_000, **_easement(20_000, True)}, _life(100_000), _life(50_000), _life(6_000_000),
         {cash: 6_000_000, **_life(1_000_000)}, {"charitableNonCashCents": 2_000_000, **_life(4_000_000)},
+        _easement(0, False, 5_000_000), _easement(2_000_000, False, 4_000_000), _easement(6_000_000, False, 1_000_000),
+        {cash: 6_050_000, **_easement(4_000_000, True)}, {cash: 5_000_000, **_life(1_000_000), **_easement(5_000_000, True)},
     ]
 
 
