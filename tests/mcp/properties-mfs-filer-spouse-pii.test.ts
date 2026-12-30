@@ -6,8 +6,11 @@ import * as fc from "fast-check";
 import { PDFDocument } from "pdf-lib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { describe, expect } from "vitest";
+import { applyFilerToPrefixedStatePacket } from "../../src/mcp/filer/fields.js";
+import { parseFiler } from "../../src/mcp/filer/input.js";
 import { dispatchLocalFilingPacket } from "../../src/mcp/packet/filing-packet.js";
 import { pdfTextPages } from "../../src/parsers/pdf-text-pages.js";
+import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 
 const REMINDER = "Spouse name and SSN (required on MFS Form 1040)";
@@ -206,4 +209,70 @@ describe("married filing separately state spouse identity", () => {
       expect(cover).toContain("Hand-fill spouse name and SSN on Alabama Form 40 (AL)");
     });
   }, 120_000);
+
+  test("leaves joint-only MN M1X spouse fields blank on MFS returns in prefixed state packets", async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage();
+    const form = doc.getForm();
+    for (const name of [
+      "mn_m1x.Your First Name and Initial",
+      "mn_m1x.Last Name",
+      "mn_m1x.Your Social Security Number",
+      "mn_m1x.If Joint Return Spouse First Name and Initial",
+      "mn_m1x.Spouse Last Name",
+      "mn_m1x.Spouse Social Security Number",
+    ]) {
+      form.createTextField(name).addToPage(page, { x: 10, y: 10, width: 100, height: 15 });
+    }
+    const parsedFiler = parseFiler({
+      ...primary,
+      state: "MN",
+      zip: "55401",
+      spouseFirstName: "Sam",
+      spouseLastName: "Example",
+      spouseSsn: "900-33-4444",
+    });
+    expect(parsedFiler.ok).toBe(true);
+    if (!parsedFiler.ok || !parsedFiler.filer) return;
+    const input = TaxReturnInputSchema.parse(returnInput("mfs", "MN", 6_000_000));
+    const filled = await applyFilerToPrefixedStatePacket(await doc.save(), ["mn_m1x"], parsedFiler.filer, input);
+    const outForm = (await PDFDocument.load(filled)).getForm();
+    expect(outForm.getTextField("mn_m1x.Your First Name and Initial").getText()).toBe(primary.firstName);
+    expect(outForm.getTextField("mn_m1x.Last Name").getText()).toBe(primary.lastName);
+    expect(outForm.getTextField("mn_m1x.If Joint Return Spouse First Name and Initial").getText() ?? "").toBe("");
+    expect(outForm.getTextField("mn_m1x.Spouse Last Name").getText() ?? "").toBe("");
+    expect(outForm.getTextField("mn_m1x.Spouse Social Security Number").getText() ?? "").toBe("");
+  });
+
+  test("fills MD 502X spouse SSN and name on MFS returns in prefixed state packets", async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage();
+    const form = doc.getForm();
+    for (const name of [
+      "md_502x.Text Field 5",
+      "md_502x.Text Field 6",
+      "md_502x.Text Field 7",
+      "md_502x.Text Field 9",
+      "md_502x.Text Field 10",
+      "md_502x.Text Field 12",
+    ]) {
+      form.createTextField(name).addToPage(page, { x: 10, y: 10, width: 100, height: 15 });
+    }
+    const parsedFiler = parseFiler({
+      ...primary,
+      state: "MD",
+      zip: "20850",
+      spouseFirstName: "Sam",
+      spouseLastName: "Example",
+      spouseSsn: "900-33-4444",
+    });
+    expect(parsedFiler.ok).toBe(true);
+    if (!parsedFiler.ok || !parsedFiler.filer) return;
+    const input = TaxReturnInputSchema.parse({ ...returnInput("mfs", "MD", 6_000_000), mdCounty: "Montgomery" });
+    const filled = await applyFilerToPrefixedStatePacket(await doc.save(), ["md_502x"], parsedFiler.filer, input);
+    const outForm = (await PDFDocument.load(filled)).getForm();
+    expect(outForm.getTextField("md_502x.Text Field 6").getText()).toBe("900-33-4444");
+    expect(outForm.getTextField("md_502x.Text Field 10").getText()).toBe("Sam");
+    expect(outForm.getTextField("md_502x.Text Field 12").getText()).toBe("Example");
+  });
 });
