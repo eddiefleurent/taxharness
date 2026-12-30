@@ -151,4 +151,25 @@ describe("state runner imports in the Z3 manifest", () => {
     expect(omitted([state, base], [base, state])).toEqual([]);
     expect(omitted([base], [base])).toEqual([]);
   });
+
+  it("finds a target behind any number of pending state modules", async () => {
+    await fc.assert(
+      fc.property(fc.uniqueArray(stateFile, { minLength: 1, maxLength: 5 }), (pending) => {
+        const chain = [runner, ...pending, base];
+        const links = chain.map((rel, i) => {
+          const next = chain[i + 1];
+          const text = next ? `import { v } from "./${path.posix.relative(path.posix.dirname(rel), next)}";\n` : "const v = 1;\n";
+          return [rel, `${text}export { v };\n`] as const;
+        });
+        const result = evaluateZ3TargetManifest({
+          repoRoot: repo(Object.fromEntries(links)),
+          targets: asTargets([base]),
+          manifest: { [runner]: "none" },
+          diskFiles: [runner],
+        });
+        expect(result.omittedRunnerTargets).toEqual([{ runner, target: base }]);
+      }),
+      { numRuns: 20 },
+    );
+  });
 });

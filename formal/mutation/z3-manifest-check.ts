@@ -170,9 +170,8 @@ export function loadZ3PythonImports(python: string, repoRoot: string): Record<st
   return parseZ3PythonImports(JSON.parse(out));
 }
 
-function shouldTraverseRunnerImport(resolved: string, targetSet: ReadonlySet<string>): boolean {
+function shouldTraverseRunnerImport(resolved: string): boolean {
   if (resolved.startsWith("formal/z3/") && resolved.endsWith(".js")) return true;
-  if (resolved.startsWith("src/tax/states/")) return targetSet.has(resolved);
   if (resolved.startsWith("src/redaction/")) return false;
   return INDEXED_RUNNER_SRC_ROOTS.some((prefix) => resolved.startsWith(prefix)) && (resolved.endsWith(".ts") || resolved.endsWith(".js"));
 }
@@ -210,7 +209,7 @@ function collectJsRunnerImportedTargets(
     visited.add(current);
     for (const resolved of resolveRuntimeImportsCached(repoRoot, current, importCache)) {
       if (targetSet.has(resolved)) found.add(resolved);
-      if (shouldTraverseRunnerImport(resolved, targetSet) && !visited.has(resolved)) {
+      if (shouldTraverseRunnerImport(resolved) && !visited.has(resolved)) {
         stack.push(resolved);
       }
     }

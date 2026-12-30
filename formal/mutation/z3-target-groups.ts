@@ -6,6 +6,26 @@ export const LINE_AND_PARAMS_CLOSURE = [
   "src/tax/core/schedule-h-form-2210-params.ts",
 ] as const;
 
+export const STATE_BRACKETS_CLOSURE_TARGETS = [
+  ...LINE_AND_PARAMS_CLOSURE,
+  "src/tax/core/capital-adjustments.ts",
+  "src/tax/core/eic-params.ts",
+  "src/tax/core/eic.ts",
+  "src/tax/core/elective-deferrals.ts",
+  "src/tax/core/form-2441.ts",
+  "src/tax/core/form-8863.ts",
+  "src/tax/core/form-8889.ts",
+  "src/tax/core/form-8962.ts",
+  "src/tax/core/individual-adjustments.ts",
+  "src/tax/core/individual-breaks-params.ts",
+  "src/tax/core/printed-tariff.ts",
+  "src/tax/core/salt-limit.ts",
+  "src/tax/core/schemas-info-returns.ts",
+  "src/tax/core/self-employment.ts",
+  "src/tax/core/social-security.ts",
+  "src/tax/core/tapers.ts",
+] as const;
+
 export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/additional-medicare.ts",
   "src/tax/brackets.ts",
@@ -127,6 +147,7 @@ export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/section-904j.ts",
   "src/tax/special-adjustments.ts",
   "src/tax/state-tax-refund.ts",
+  "src/tax/states/part-year-methods.ts",
   "src/tax/statutory-exclusions.ts",
   "src/tax/trader-mtm.ts",
   "src/tax/wash-sale-chains.ts",
