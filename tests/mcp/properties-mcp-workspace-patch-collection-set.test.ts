@@ -154,6 +154,99 @@ describe("workspace_patch op set on empty/absent collections", () => {
     }
   });
 
+  it("matches an independent first-duplicate oracle across unique, repeated, empty, prototype-name, and non-string ids", () => {
+    const firstDuplicateIndex = (records: readonly Record<string, unknown>[]): number =>
+      records.findIndex((record, idx) => typeof record.id === "string" && records.slice(0, idx).some((prev) => prev.id === record.id));
+
+    const specialStringIds = ["", "__proto__", "constructor", "toString", "valueOf", "hasOwnProperty"] as const;
+    const regularStringIds = ["id-0", "id-1", "id-2", "id-3", "id-4", "id-5"] as const;
+    const nonStringIds: readonly unknown[] = [null, 0, 42, true, false];
+
+    runProperty({
+      name: "set collection duplicate-id detection matches independent first-duplicate oracle",
+      runs: 80,
+      baseSeed: 0x2026_0412,
+      generate: (rng) => {
+        const len = rng.int(0, 20);
+        const uniqueOnly = rng.bool(0.35);
+        const records: Array<Record<string, unknown>> = [];
+        const availableStrings = rng.shuffle([...specialStringIds, ...regularStringIds]);
+        let nextUnique = 0;
+
+        for (let i = 0; i < len; i += 1) {
+          const kind = rng.int(0, 9);
+          if (kind <= 1) {
+            records.push({ seq: i });
+          } else if (kind === 2) {
+            records.push({ id: rng.pick(nonStringIds), seq: i });
+          } else if (uniqueOnly) {
+            const id = nextUnique < availableStrings.length ? availableStrings[nextUnique++]! : `unique-${i}`;
+            records.push({ id, seq: i });
+          } else if (kind <= 5) {
+            records.push({ id: rng.pick(specialStringIds), seq: i });
+          } else {
+            records.push({ id: rng.pick(regularStringIds), seq: i });
+          }
+        }
+        return records;
+      },
+      check: (records) => {
+        const parsed = parseOperations([{ op: "set", field: "scheduleCBusinesses", value: records }]);
+        expect(parsed.ok).toBe(true);
+        if (!parsed.ok) return;
+        const applied = applyOperations(BASE, parsed.operations);
+        const expectedDupIdx = firstDuplicateIndex(records);
+
+        if (expectedDupIdx === -1) {
+          expect(applied.ok).toBe(true);
+          if (!applied.ok) return;
+          expect(applied.input.scheduleCBusinesses).toEqual(records);
+          return;
+        }
+
+        expect(applied.ok).toBe(false);
+        if (applied.ok) return;
+        expect(applied.issues[0]?.path).toBe(`operations.0.value.${expectedDupIdx}.id`);
+        expect(applied.issues[0]?.message).toBe("A record with that id already exists in this collection.");
+      },
+    });
+  });
+
+  it("handles 30,000 records within the 512 KiB MCP payload cap quickly and rejects a duplicate on the final item", () => {
+    const count = 30_000;
+    const records = Array.from({ length: count }, (_, idx) => ({ id: String(idx) }));
+    const rawOps = [{ op: "set", field: "scheduleCBusinesses", value: records }];
+    expect(Buffer.byteLength(JSON.stringify(rawOps), "utf8")).toBeLessThanOrEqual(512 * 1024);
+
+    const parsedUnique = parseOperations(rawOps);
+    expect(parsedUnique.ok).toBe(true);
+    if (!parsedUnique.ok) return;
+
+    const startUnique = performance.now();
+    const appliedUnique = applyOperations(BASE, parsedUnique.operations);
+    const elapsedUniqueMs = performance.now() - startUnique;
+
+    expect(appliedUnique.ok).toBe(true);
+    if (!appliedUnique.ok) return;
+    expect(appliedUnique.input.scheduleCBusinesses).toHaveLength(count);
+    expect(elapsedUniqueMs).toBeLessThan(1_000);
+
+    const withFinalDuplicate = [...records.slice(0, -1), { id: "0" }];
+    const parsedDup = parseOperations([{ op: "set", field: "scheduleCBusinesses", value: withFinalDuplicate }]);
+    expect(parsedDup.ok).toBe(true);
+    if (!parsedDup.ok) return;
+
+    const startDup = performance.now();
+    const appliedDup = applyOperations(BASE, parsedDup.operations);
+    const elapsedDupMs = performance.now() - startDup;
+
+    expect(appliedDup.ok).toBe(false);
+    if (appliedDup.ok) return;
+    expect(appliedDup.issues[0]?.path).toBe(`operations.0.value.${count - 1}.id`);
+    expect(appliedDup.issues[0]?.message).toBe("A record with that id already exists in this collection.");
+    expect(elapsedDupMs).toBeLessThan(1_000);
+  });
+
   it("documents in taxharness://guides/workspace that add/update/remove apply to every collection", () => {
     const guide = readMcpResource(WORKSPACE_GUIDE_URI, true);
     expect(guide.ok).toBe(true);
