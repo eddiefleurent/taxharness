@@ -56,7 +56,9 @@ const asTargets = (rels: readonly string[]) => rels.map((rel) => ({ rel, slice: 
 describe("state mutation roster", () => {
   it("accounts for every state_anchors() file exactly once", () => {
     expect(evaluateStateRoster(stateAnchorFiles())).toEqual([]);
-    for (const rel of [PART_YEAR, ...OSTC, ...SHARED]) {
+    expect(STATE_PENDING_ANCHORS).toEqual([]);
+    expect(GRADUATED_STATE_TARGETS.map(({ rel }) => rel).sort()).toEqual(stateAnchorFiles());
+    for (const rel of graduated) {
       expect(MUTATION_TARGETS.map((target) => target.rel)).toContain(rel);
       expect(STATE_PENDING_ANCHORS).not.toContain(rel);
     }
@@ -131,6 +133,16 @@ describe("state targets in diff scoping", () => {
       }
       if (rel.endsWith("/brackets.ts") || rel.includes("/ptet-")) expect(selected).toContain(PART_YEAR);
       if (rel.endsWith("/move-dates.ts") || rel.endsWith("/muni-interest.ts")) expect(selected).toEqual([rel]);
+    }
+  });
+
+  it("includes Treasury dividends when either of the underlying shared worksheets changes", () => {
+    const graph = buildReverseTaxImportGraph(ROOT);
+    for (const rel of ["src/tax/states/itemized-deductions.ts", "src/tax/states/community-property.ts"]) {
+      const selected = selectTargetsForChangedFiles([rel], MUTATION_TARGETS, graph).targets.map((target) => target.rel);
+      expect(selected).toEqual(
+        expect.arrayContaining([rel, PART_YEAR, "src/tax/states/brackets.ts", "src/tax/states/treasury-dividends.ts"]),
+      );
     }
   });
 

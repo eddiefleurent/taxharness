@@ -135,7 +135,7 @@ def prove_state_treasury_dividends() -> None:
     )
 
 
-def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
+def expected(vec: dict, mutant: str | None = None) -> dict[str, int]:
     ht = IntVal(1 if vec["state"] in THRESHOLD_STATES else 0)
     ints = [(IntVal(f["box1InterestCents"]), IntVal(f["box3UsTreasuryInterestCents"])) for f in vec["form1099Ints"]]
     divs = [
@@ -146,7 +146,7 @@ def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
         )
         for f in vec["form1099Divs"]
     ]
-    return concrete_values(_summary_model(ints, divs, IntVal(vec["fallbackDividendCents"]), ht, vec["helper"], vec["mode"], mutant=mutant))
+    return concrete_values(_summary_model(ints, divs, IntVal(vec.get("fallbackDividendCents", 0)), ht, vec["helper"], vec["mode"], mutant=mutant))
 
 
 def _bun(payload: dict) -> object:
@@ -166,7 +166,7 @@ def _bun(payload: dict) -> object:
     return json.loads(completed.stdout)
 
 
-def replay_state_treasury_dividends() -> None:
+def cases() -> list[dict]:
     scenarios = (
         dict(label="ca_below_50_with_direct_box3", state="CA", helper="obligation", fallbackDividendCents=0, form1099Ints=[dict(box1InterestCents=10_040, box3UsTreasuryInterestCents=50_060)], form1099Divs=[dict(usTreasuryDividendCents=300_000, usTreasuryFundAssetPercent=49.99)]),
         dict(label="ny_exact_50_boundary", state="NY", helper="obligation", fallbackDividendCents=0, form1099Ints=[dict(box1InterestCents=0, box3UsTreasuryInterestCents=25_050)], form1099Divs=[dict(usTreasuryDividendCents=200_040, usTreasuryFundAssetPercent=50)]),
@@ -175,13 +175,25 @@ def replay_state_treasury_dividends() -> None:
         dict(label="il_non_threshold_sub_50", state="IL", helper="obligation", fallbackDividendCents=0, form1099Ints=[], form1099Divs=[dict(usTreasuryDividendCents=150_000, usTreasuryFundAssetPercent=20)]),
     )
     vectors = [dict(mode=mode, **sc) for mode in ROUNDING_MODES for sc in scenarios]
-    rows = [dict(vector=v, expected=_expected_row(v)) for v in vectors]
+    for state in sorted(THRESHOLD_STATES):
+        for pct in (49, 50):
+            vectors.append(dict(state=state, mode="cents", helper="income", fallbackDividendCents=0, form1099Ints=[],
+                                form1099Divs=[dict(usTreasuryDividendCents=1, usTreasuryFundAssetPercent=pct),
+                                              dict(usTreasuryDividendCents=0)]))
+    for state, divs in (("IL", [dict(usTreasuryDividendCents=-1)]), ("NY", [])):
+        vectors.append(dict(state=state, mode="cents", helper="obligation", form1099Ints=[], form1099Divs=divs))
+    return vectors
+
+
+def replay_state_treasury_dividends() -> None:
+    vectors = cases()
+    rows = [dict(vector=v, expected=expected(v)) for v in vectors]
 
     for mutant in ("skip_threshold", "strict_gt_threshold", "disallow_unverified"):
-        if not any(_expected_row(v, mutant) != row["expected"] for v, row in zip(vectors, rows, strict=True)):
+        if not any(expected(v, mutant) != row["expected"] for v, row in zip(vectors, rows, strict=True)):
             raise CheckError(3, f"State treasury dividends replay does not distinguish {mutant} mutant")
 
     checked = _bun(dict(rows=rows))
-    if checked != len(rows):
+    if checked != [row["expected"] for row in rows]:
         raise CheckError(3, f"State treasury dividends incomplete replay: {checked} != {len(rows)}")
     print(f"  State treasury dividends replay: {len(rows)} cases across {len(ROUNDING_MODES)} rounding modes")

@@ -1,10 +1,7 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { stateFederalObligationSummary, stateFederalTreasuryIncomeSummary } from "../../src/tax/states/treasury-dividends.ts";
 
-const { rows } = await Bun.stdin.json();
-let checked = 0;
-
-for (const { vector, expected } of rows) {
+export function evalStateTreasuryDividendsRow(vector) {
   const math = makeLineMath(vector.mode);
   const input = {
     form1099Ints: vector.form1099Ints,
@@ -20,17 +17,14 @@ for (const { vector, expected } of rows) {
           math,
         )
       : stateFederalObligationSummary(input, vector.fallbackDividendCents, vector.state, math);
-  const actual = {
+  return {
     treasuryCents: res.treasuryCents,
     hasDisallowedWarning: res.warnings.some((w) => w.code === "STATE_TREASURY_FUND_THRESHOLD_NOT_MET") ? 1 : 0,
     hasUnverifiedWarning: res.warnings.some((w) => w.code === "STATE_TREASURY_FUND_THRESHOLD_UNVERIFIED") ? 1 : 0,
   };
-  for (const [key, value] of Object.entries(expected)) {
-    if (actual[key] !== value) {
-      throw new Error(`State treasury dividends ${JSON.stringify(vector)}: ${key} got ${actual[key]}, expected ${value}`);
-    }
-  }
-  checked++;
 }
 
-console.log(checked);
+if (import.meta.main) {
+  const { rows } = await Bun.stdin.json();
+  console.log(JSON.stringify(rows.map(({ vector }) => evalStateTreasuryDividendsRow(vector))));
+}

@@ -105,24 +105,24 @@ def prove_state_own_refund() -> None:
 
 def _forms(vector: dict):
     kinds = {"": PAYER_BLANK, vector["code"]: PAYER_OWN}
-    return [(IntVal(kinds.get(form["state"].strip().upper(), PAYER_OTHER)), IntVal(form["refund"])) for form in vector["forms"]]
+    return [(IntVal(kinds.get(form["state"].strip().upper(), PAYER_OTHER)), IntVal(form.get("refund", 0))) for form in vector["forms"]]
 
 
 def _expected_other(vector: dict) -> int:
-    return concrete_values({"other": _other_share(IntVal(vector["taxable"]), _forms(vector), vector["mode"])})["other"]
+    return concrete_values({"other": _other_share(IntVal(vector.get("taxable", 0)), _forms(vector), vector["mode"])})["other"]
 
 
 def _expected_every(vector: dict) -> int:
-    return concrete_values({"every": z3_line(IntVal(vector["taxable"]), vector["mode"])})["every"]
+    return concrete_values({"every": z3_line(IntVal(vector.get("taxable", 0)), vector["mode"])})["every"]
 
 
 def _expected(vector: dict, mutant: str | None = None) -> int:
     forms = _forms(vector)
-    share = _share(IntVal(vector["taxable"]), forms, IntVal(vector["states"]), vector["mode"], mutant)
+    share = _share(IntVal(vector.get("taxable", 0)), forms, IntVal(vector["states"]), vector["mode"], mutant)
     return concrete_values({"own": share})["own"]
 
 
-def replay_state_own_refund() -> None:
+def cases() -> list[dict]:
     scenarios = (
         dict(code="IL", taxable=200_000, states=0, forms=[dict(state="IL", refund=200_000)]),
         dict(code="IL", taxable=150_050, states=0, forms=[dict(state="il ", refund=200_000), dict(state="NY", refund=100_000)]),
@@ -131,15 +131,25 @@ def replay_state_own_refund() -> None:
         dict(code="MI", taxable=80_000, states=2, forms=[dict(state="", refund=80_000)]),
         dict(code="IL", taxable=0, states=0, forms=[dict(state="IL", refund=80_000)]),
         dict(code="IL", taxable=5_000, states=0, forms=[]),
+        dict(code="IL", states=0, forms=[dict(state="IL", refund=1), dict(state="CA", refund=1)]),
+        dict(code="IL", taxable=1, states=0, forms=[dict(state="", refund=1)]),
+        dict(code="IL", taxable=1, states=0, forms=[dict(state="CA", refund=1)]),
+        dict(code="IL", taxable=100, states=0, forms=[dict(state="IL", refund=1), dict(state="NY", refund=1), dict(state="NY")]),
         dict(code="GA", taxable=120_051, states=0, forms=[dict(state="GA", refund=70_007), dict(state="pa ", refund=50_044)]),
     )
     vectors = [dict(mode=mode, **scenario) for mode in ROUNDING_MODES for scenario in scenarios]
-    rows = [
-        dict(vector=vector, expected=_expected(vector), expectedOther=_expected_other(vector), expectedEvery=_expected_every(vector))
-        for vector in vectors
-    ]
+    return vectors
+
+
+def expected(vector: dict) -> dict:
+    amounts = [_expected(vector), _expected_other(vector), _expected_every(vector)]
+    return {key: [amount, [amount] if amount > 0 else []] for key, amount in zip(("own", "other", "every"), amounts, strict=True)}
+
+
+def replay_state_own_refund() -> None:
+    rows = [dict(vector=v, expected=expected(v)) for v in cases()]
     for mutant in MUTANTS:
-        if not any(_expected(row["vector"], mutant) != row["expected"] for row in rows):
+        if not any(_expected(row["vector"], mutant) != row["expected"]["own"][0] for row in rows):
             raise CheckError(3, f"Own-state refund replay does not distinguish {mutant} mutant")
     try:
         completed = subprocess.run(
@@ -154,6 +164,6 @@ def replay_state_own_refund() -> None:
         raise CheckError(3, f"Own-state refund Bun invocation failed: {exc}") from exc
     if completed.returncode:
         raise CheckError(3, f"Own-state refund Bun replay failed: {completed.stderr}")
-    if json.loads(completed.stdout) != len(rows):
+    if json.loads(completed.stdout) != [row["expected"] for row in rows]:
         raise CheckError(3, f"Own-state refund incomplete replay: {completed.stdout} != {len(rows)}")
     print(f"  Own-state refund replay: {len(rows)} cases across {len(ROUNDING_MODES)} rounding modes")

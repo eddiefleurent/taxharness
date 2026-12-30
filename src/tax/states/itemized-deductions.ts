@@ -45,12 +45,23 @@ export interface Pre2018MortgageInterestDetail {
   hasUnverifiedPre1987Debt: boolean;
 }
 
-function isQualifiedBoatOrRv(boatOrRv: SecondHomeBoatOrRvInput | undefined): boolean {
+function isQualifiedBoatOrRv(boatOrRv: SecondHomeBoatOrRvInput | undefined): boatOrRv is SecondHomeBoatOrRvInput {
   if (!boatOrRv) return false;
   if (!boatOrRv.hasSleepingSpace || !boatOrRv.hasCookingFacilities || !boatOrRv.hasToiletFacilities) return false;
   const rented = boatOrRv.rentedDuringYear || boatOrRv.rentalDays > 0;
   if (!rented) return true;
   return boatOrRv.personalUseDays > 14 && boatOrRv.personalUseDays * 10 > boatOrRv.rentalDays;
+}
+
+function primaryDebt(sch: ScheduleAInput, { line }: LineMath) {
+  const primaryIsPre2017 = sch.mortgagePreDec2017AverageBalanceCents !== undefined || Boolean(sch.mortgagePreDec2017Grandfathered);
+  const primaryPre2017Cents = primaryIsPre2017
+    ? line(sch.mortgagePreDec2017AverageBalanceCents ?? sch.mortgageAverageBalanceCents ?? 0)
+    : 0;
+  const primaryPost2017Cents = primaryIsPre2017
+    ? line(sch.mortgagePostDec2017AverageBalanceCents ?? 0)
+    : sumSafeCents([line(sch.mortgageAverageBalanceCents ?? 0), line(sch.mortgagePostDec2017AverageBalanceCents ?? 0)]);
+  return { primaryIsPre2017, primaryPre2017Cents, primaryPost2017Cents };
 }
 
 function federalCappedMortgageCents(
@@ -61,45 +72,24 @@ function federalCappedMortgageCents(
   mccReductionCents: number,
 ): number {
   const { line, applyRationalRate } = math;
-  const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
+  const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse);
   const boat = includeBoatOrRv && isQualifiedBoatOrRv(sch.secondHomeBoatOrRv) ? sch.secondHomeBoatOrRv : undefined;
   const boatInterestCents = boat ? line(boat.interestCents) : 0;
   const boatBalanceCents = boat ? line(boat.averageBalanceCents) : 0;
   const rawInterestCents = sumSafeCents([line(sch.mortgageInterestCents), boatInterestCents]);
   const { mortgageDebtLimitCents: post2017Limit, mortgageGrandfatheredDebtLimitCents } = params.federal;
-  const boatPre2017Cents = boat?.preDec2017Grandfathered ? boatBalanceCents : 0;
-  const boatPost2017Cents = boat && !boat.preDec2017Grandfathered ? boatBalanceCents : 0;
-  const primaryIsPre2017 = sch.mortgagePreDec2017AverageBalanceCents !== undefined || Boolean(sch.mortgagePreDec2017Grandfathered);
-  const primaryPre2017Cents = primaryIsPre2017
-    ? line(sch.mortgagePreDec2017AverageBalanceCents ?? sch.mortgageAverageBalanceCents ?? 0)
-    : 0;
-  const primaryPost2017Cents = primaryIsPre2017
-    ? line(sch.mortgagePostDec2017AverageBalanceCents ?? 0)
-    : sumSafeCents([line(sch.mortgageAverageBalanceCents ?? 0), line(sch.mortgagePostDec2017AverageBalanceCents ?? 0)]);
-  const isGrandfathered = primaryIsPre2017 || boatPre2017Cents > 0;
-  let limitCents = isGrandfathered ? mortgageGrandfatheredDebtLimitCents : post2017Limit;
-  let totalDebtCents = sumSafeCents([primaryPre2017Cents, boatPre2017Cents]);
-  const post2017Debt = sumSafeCents([primaryPost2017Cents, boatPost2017Cents]);
-  if (post2017Debt > 0) {
-    const post2017DebtCents = line(post2017Debt);
-    if (isGrandfathered) {
-      const qualPre = Math.min(totalDebtCents, mortgageGrandfatheredDebtLimitCents);
-      const qualPost = Math.min(post2017DebtCents, Math.max(0, post2017Limit - qualPre));
-      limitCents = sumSafeCents([qualPre, qualPost]);
-    }
-    totalDebtCents = sumSafeCents([totalDebtCents, post2017DebtCents]);
-  }
-  const afterLimitCents =
-    totalDebtCents > limitCents && rawInterestCents > 0
-      ? Math.min(
-          rawInterestCents,
-          applyRationalRate(
-            rawInterestCents,
-            (2n * BigInt(limitCents) * 1000n + BigInt(totalDebtCents)) / (2n * BigInt(totalDebtCents)),
-            1000n,
-          ),
-        )
-      : rawInterestCents;
+  const { primaryPre2017Cents, primaryPost2017Cents } = primaryDebt(sch, math);
+  const protectedDebtCents = sumSafeCents([primaryPre2017Cents, boat?.preDec2017Grandfathered ? boatBalanceCents : 0]);
+  const totalDebtCents = sumSafeCents([primaryPre2017Cents, primaryPost2017Cents, boatBalanceCents]);
+  const limitCents = Math.max(post2017Limit, Math.min(protectedDebtCents, mortgageGrandfatheredDebtLimitCents));
+  const qualifiedDebtCents = Math.min(totalDebtCents, limitCents);
+  const afterLimitCents = totalDebtCents
+    ? applyRationalRate(
+        rawInterestCents,
+        BigInt(roundRationalHalfUpToCents(BigInt(qualifiedDebtCents) * 1000n, BigInt(totalDebtCents))),
+        1000n,
+      )
+    : rawInterestCents;
   return sumSafeCents([afterLimitCents, -Math.min(afterLimitCents, Math.max(0, line(mccReductionCents)))]);
 }
 
@@ -118,19 +108,19 @@ export function cappedCharitableDeductionCents(
 } {
   const { line, applyRationalRate } = math;
   const positiveAgiCents = Math.max(0, agiCents);
-  const specialized = sch ? calculateSpecializedCharitableGifts(sch, params, math) : undefined;
+  const gifts = sch ?? ScheduleAInputSchema.parse({});
+  const specialized = calculateSpecializedCharitableGifts(gifts, params, math);
   const charitableCashCents = sumSafeCents([
-    sch ? line(sch.charitableCashCents) : 0,
-    specialized?.additionalCash60Cents ?? 0,
+    line(gifts.charitableCashCents),
+    specialized.additionalCash60Cents,
     Math.max(0, extraCashCents),
   ]);
-  const nonCash30Cents = sumSafeCents([sch ? line(sch.charitableNonCashCents) : 0, specialized?.additionalNonCash30Cents ?? 0]);
-  const nonCash50Cents = specialized?.additionalNonCash50Cents ?? 0;
+  const nonCash30Cents = sumSafeCents([line(gifts.charitableNonCashCents), specialized.additionalNonCash30Cents]);
+  const nonCash50Cents = specialized.additionalNonCash50Cents;
   const charitableNonCashCents = sumSafeCents([nonCash30Cents, nonCash50Cents]);
-  const conservation = specialized ?? { conservationCurrentCents: 0, conservationCarryforwardInCents: 0, conservationIs100Pct: false };
   const effectiveFloorCents = Math.max(0, floorCents);
   const { nonCash30AfterFloorCents, nonCash50AfterFloorCents, cashAfterFloorCents, conservationCurrentAfterFloorCents } =
-    applyCharitableFloorToCurrentGifts(effectiveFloorCents, nonCash30Cents, nonCash50Cents, charitableCashCents, conservation);
+    applyCharitableFloorToCurrentGifts(effectiveFloorCents, nonCash30Cents, nonCash50Cents, charitableCashCents, specialized);
   const cashDeductibleCents = Math.min(cashAfterFloorCents, applyRationalRate(positiveAgiCents, 3n, 5n));
   const remaining50RoomCents = Math.max(0, sumSafeCents([applyRationalRate(positiveAgiCents, 1n, 2n), -cashDeductibleCents]));
   const nonCash50DeductibleCents = Math.min(nonCash50AfterFloorCents, remaining50RoomCents);
@@ -140,29 +130,28 @@ export function cappedCharitableDeductionCents(
     Math.max(0, sumSafeCents([remaining50RoomCents, -nonCash50DeductibleCents])),
   );
   const nonCashDeductibleCents = sumSafeCents([nonCash50DeductibleCents, nonCash30DeductibleCents]);
-  const conservationCeilingCents = specialized?.conservationIs100Pct ? positiveAgiCents : applyRationalRate(positiveAgiCents, 1n, 2n);
+  const conservationCeilingCents = specialized.conservationIs100Pct ? positiveAgiCents : applyRationalRate(positiveAgiCents, 1n, 2n);
   const conservationRoomCents = Math.max(0, sumSafeCents([conservationCeilingCents, -cashDeductibleCents, -nonCashDeductibleCents]));
   const conservationDeductibleCents = resolveConservationEasementDeduction(
-    conservation,
+    specialized,
     conservationCurrentAfterFloorCents,
     conservationRoomCents,
   ).deductibleCents;
   return {
     charitableCashCents,
     charitableNonCashCents,
-    charitableVolunteerMileageCents: specialized?.volunteerMileageCents ?? 0,
+    charitableVolunteerMileageCents: specialized.volunteerMileageCents,
     charitableDeductibleCents: sumSafeCents([cashDeductibleCents, nonCashDeductibleCents, conservationDeductibleCents]),
   };
 }
 
 function fallbackScheduleAComponents(
   input: TaxReturnInput,
+  sch: ScheduleAInput,
   agiCents: number,
   math: LineMath,
   federal?: StateFederalContext,
-): StateFederalScheduleAContext | undefined {
-  const sch = input.scheduleA;
-  if (!sch) return undefined;
+): StateFederalScheduleAContext {
   const { line, applyRationalRate } = math;
   let ltcAllowedCents = 0;
   let ltcQualifiedEnteredCents = 0;
@@ -173,7 +162,7 @@ function fallbackScheduleAComponents(
     const paid = line(item.premiumsPaidCents);
     if (item.qualifiedContract) ltcQualifiedEnteredCents = sumSafeCents([ltcQualifiedEnteredCents, paid]);
     const age = item.insuredAge ?? (item.owner === "primary" ? input.primaryAge : item.owner === "spouse" ? input.spouseAge : undefined);
-    const depKey = item.insuredId !== undefined ? `id:${item.insuredId}` : `age:${age ?? "unknown"}`;
+    const depKey = item.insuredId !== undefined ? `id:${item.insuredId}` : `age:${age}`;
     const prior = item.owner === "primary" ? usedPrimary : item.owner === "spouse" ? usedSpouse : (usedDep.get(depKey) ?? 0);
     const capped = capLtcPremiumsCents(paid, age, input.taxYear, item.qualifiedContract, prior);
     ltcAllowedCents = sumSafeCents([ltcAllowedCents, capped.allowedCents]);
@@ -187,11 +176,12 @@ function fallbackScheduleAComponents(
     ),
   );
   const grossMedicalCents = sumSafeCents([line(sch.medicalExpensesCents), ltcAllowedCents, homeImprovementsAllowedCents]);
-  const medicalDeductibleCents = Math.max(0, sumSafeCents([grossMedicalCents, -applyRationalRate(Math.max(0, agiCents), 3n, 40n)]));
-  const boatQualified = isQualifiedBoatOrRv(sch.secondHomeBoatOrRv);
+  const medicalDeductibleCents = Math.max(0, sumSafeCents([grossMedicalCents, -Math.max(0, applyRationalRate(agiCents, 3n, 40n))]));
+  const boat = sch.secondHomeBoatOrRv;
+  const boatQualified = isQualifiedBoatOrRv(boat);
   const mortgageInterestCents = federalCappedMortgageCents(input, sch, math, true, 0);
-  const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
-  const charitableFloorCents = math.applyRate(Math.max(0, agiCents), params.federal.charitableAgiFloorRate ?? 0);
+  const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse);
+  const charitableFloorCents = math.applyRate(agiCents, params.federal.charitableAgiFloorRate ?? 0);
   const { charitableCashCents, charitableNonCashCents, charitableVolunteerMileageCents, charitableDeductibleCents } =
     cappedCharitableDeductionCents(sch, agiCents, charitableFloorCents, params, math);
   const winningsCents =
@@ -211,8 +201,8 @@ function fallbackScheduleAComponents(
     mortgageInterestBeforeMccCents: mortgageInterestCents,
     mortgageInterestCreditReductionCents: 0,
     secondHomeBoatOrRvQualified: boatQualified,
-    secondHomeBoatOrRvQualifiedInterestCents: boatQualified ? line(sch.secondHomeBoatOrRv?.interestCents ?? 0) : 0,
-    secondHomeBoatOrRvAverageBalanceCents: boatQualified ? line(sch.secondHomeBoatOrRv?.averageBalanceCents ?? 0) : 0,
+    secondHomeBoatOrRvQualifiedInterestCents: boatQualified ? line(boat.interestCents) : 0,
+    secondHomeBoatOrRvAverageBalanceCents: boatQualified ? line(boat.averageBalanceCents) : 0,
     investmentInterestCents: line(federal?.investmentInterestCents ?? sch.investmentInterest?.expensesCents ?? 0),
     charitableCashCents,
     charitableNonCashCents,
@@ -252,9 +242,10 @@ export function resolveStateScheduleAComponents(
   math?: LineMath,
   federal?: StateFederalContext,
 ): StateFederalScheduleAContext | undefined {
-  if (!optionalScheduleA(input, federal)) return undefined;
+  const sch = optionalScheduleA(input, federal);
+  if (!sch) return undefined;
   if (federal?.scheduleA) return federal.scheduleA;
-  return fallbackScheduleAComponents(input, agiCents, math ?? makeLineMath(input.roundingMode), federal);
+  return fallbackScheduleAComponents(input, sch, agiCents, math ?? makeLineMath(input.roundingMode), federal);
 }
 
 export function pre2018MortgageInterestDetail(
@@ -269,24 +260,17 @@ export function pre2018MortgageInterestDetail(
   }
   const { line, applyRationalRate } = math;
   const rawInterestCents = sumSafeCents([line(sch.mortgageInterestCents), components.secondHomeBoatOrRvQualifiedInterestCents]);
-  const primaryIsPre2017 = sch.mortgagePreDec2017AverageBalanceCents !== undefined || Boolean(sch.mortgagePreDec2017Grandfathered);
-  const primaryPre2017Cents = primaryIsPre2017
-    ? line(sch.mortgagePreDec2017AverageBalanceCents ?? sch.mortgageAverageBalanceCents ?? 0)
-    : 0;
-  const primaryPost2017Cents = primaryIsPre2017
-    ? line(sch.mortgagePostDec2017AverageBalanceCents ?? 0)
-    : sumSafeCents([line(sch.mortgageAverageBalanceCents ?? 0), line(sch.mortgagePostDec2017AverageBalanceCents ?? 0)]);
+  const { primaryIsPre2017, primaryPre2017Cents, primaryPost2017Cents } = primaryDebt(sch, math);
   const totalDebtCents = sumSafeCents([primaryPre2017Cents, primaryPost2017Cents, components.secondHomeBoatOrRvAverageBalanceCents]);
   const limitCents = d(input.filingStatus === "mfs" ? 500_000 : 1_000_000);
-  const afterDebtLimitCents =
-    totalDebtCents > limitCents && rawInterestCents > 0
-      ? Math.min(rawInterestCents, applyRationalRate(rawInterestCents, BigInt(limitCents), BigInt(totalDebtCents)))
-      : rawInterestCents;
+  const debtLimited = totalDebtCents > limitCents && rawInterestCents > 0;
+  const afterDebtLimitCents = debtLimited
+    ? Math.min(rawInterestCents, applyRationalRate(rawInterestCents, BigInt(limitCents), BigInt(totalDebtCents)))
+    : rawInterestCents;
   const mccReductionCents = deductMcc ? Math.min(afterDebtLimitCents, components.mortgageInterestCreditReductionCents) : 0;
   const uncappedMccCents = deductMcc ? Math.min(rawInterestCents, components.mortgageInterestCreditReductionCents) : 0;
   const hasUnverifiedPre1987Debt =
-    totalDebtCents > limitCents &&
-    rawInterestCents > 0 &&
+    debtLimited &&
     (primaryIsPre2017 ||
       line(sch.mortgageAverageBalanceCents ?? 0) > 0 ||
       (components.secondHomeBoatOrRvQualified && Boolean(sch.secondHomeBoatOrRv?.preDec2017Grandfathered)));
@@ -317,12 +301,12 @@ export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: num
   if (!sch) return 0;
   const resolvedMath = opts?.math ?? makeLineMath(input.roundingMode);
   const components =
-    opts?.scheduleA ?? resolveStateScheduleAComponents(input, opts?.federal?.agiCents ?? agiCents, resolvedMath, opts?.federal);
-  if (!components) return 0;
-  const positiveAgiCents = Math.max(0, agiCents);
+    opts?.scheduleA ??
+    opts?.federal?.scheduleA ??
+    fallbackScheduleAComponents(input, sch, opts?.federal?.agiCents ?? agiCents, resolvedMath, opts?.federal);
   const floorRate = rateToRational(opts?.medicalFloorPercent ?? 7.5);
   const floorBps = roundRationalHalfUpToCents(floorRate.num * 100n, floorRate.den);
-  const medicalFloorCents = floorBps > 0 ? resolvedMath.applyRationalRate(positiveAgiCents, BigInt(floorBps), 10_000n) : 0;
+  const medicalFloorCents = Math.max(0, resolvedMath.applyRationalRate(agiCents, BigInt(Math.max(0, floorBps)), 10_000n));
   const grossMedicalCents =
     opts?.includeLtcInMedical === false
       ? Math.max(0, sumSafeCents([components.grossMedicalCents, -components.ltcAllowedCents]))

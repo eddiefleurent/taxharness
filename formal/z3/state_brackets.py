@@ -333,7 +333,7 @@ def replay_state_brackets() -> None:
             raise CheckError(3, f"State brackets replay does not distinguish {mutant} mutant")
 
     checked = _bun(dict(rows=rows))
-    if checked != dict(rows=[row["expected"] for row in rows], saltCapActual=2_500_000, charity=[], itemized=[]):
+    if checked != dict(rows=[row["expected"] for row in rows], saltCapActual=2_500_000):
         raise CheckError(3, f"State brackets incomplete replay: {checked}")
     print(f"  State brackets replay: {len(rows)} cases across {len(BRACKET_MODES)} rounding modes (plus federalSaltCapCents territory MAGI check)")
     replay_state_itemized_deductions()

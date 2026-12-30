@@ -146,7 +146,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/states/casualty-loss.ts": ("state_casualty_loss", "bun_sync_state_casualty_loss.js"),
     "src/tax/states/community-property.ts": ("state_community_property", "bun_sync_state_community_property.js"),
     "src/tax/states/dependent-care-benefits.ts": ("state_dependent_care_benefits", "bun_sync_state_dependent_care_benefits.js"),
-    "src/tax/states/itemized-deductions.ts": ("state_brackets", "bun_sync_state_brackets.js"),
+    "src/tax/states/itemized-deductions.ts": ("state_brackets", "bun_sync_state_itemized_deductions.js"),
     "src/tax/states/move-dates.ts": ("state_move_dates", "bun_sync_state_move_dates.js"),
     "src/tax/states/muni-interest.ts": ("state_muni_interest", "bun_sync_state_muni_interest.js"),
     "src/tax/states/ostc-drafts.ts": ("state_ostc", "bun_sync_state_ostc.js"),

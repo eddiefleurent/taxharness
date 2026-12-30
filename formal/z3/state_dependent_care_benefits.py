@@ -309,7 +309,7 @@ def prove_state_dependent_care_benefits() -> None:
     )
 
 
-def _expected_row(vec: dict, mutant: str | None = None) -> dict[str, int]:
+def expected(vec: dict, mutant: str | None = None) -> dict[str, int]:
     expr = _excluded_benefits_model(
         IntVal(1 if vec["fedOverride"] is not None else 0),
         IntVal(vec["fedOverride"] or 0),
@@ -346,7 +346,7 @@ def _bun(payload: dict) -> object:
     return json.loads(completed.stdout)
 
 
-def replay_state_dependent_care_benefits() -> None:
+def cases() -> list[dict]:
     scenarios = (
         dict(label="override_positive", year=2025, status="single", fedOverride=325_050, empBenefits=500_000, w1Box10=0, w1Box1Incl=0, w2Box10=0, w2Box1Incl=0, expenses=100_000, earnedLimit=100_000),
         dict(label="override_negative", year=2025, status="single", fedOverride=-15_000, empBenefits=400_000, w1Box10=0, w1Box1Incl=0, w2Box10=0, w2Box1Incl=0, expenses=400_000, earnedLimit=400_000),
@@ -363,7 +363,14 @@ def replay_state_dependent_care_benefits() -> None:
         dict(label="earned_limit_binding", year=2025, status="hoh", fedOverride=None, empBenefits=400_000, w1Box10=0, w1Box1Incl=0, w2Box10=0, w2Box1Incl=0, expenses=400_000, earnedLimit=125_000),
     )
     vectors = [dict(mode=mode, **sc) for mode in ROUNDING_MODES for sc in scenarios]
-    rows = [dict(vector=v, expected=_expected_row(v)) for v in vectors]
+    vectors.extend(dict(scenarios[3], mode=mode, sparse=True, w1Box10=1, w1Box1Incl=0) for mode in ROUNDING_MODES)
+    vectors.append(dict(scenarios[3], mode="cents", earnedLimit=-1))
+    return vectors
+
+
+def replay_state_dependent_care_benefits() -> None:
+    vectors = cases()
+    rows = [dict(vector=v, expected=expected(v)) for v in vectors]
 
     for mutant in (
         "skip_override_clamp",
@@ -375,10 +382,10 @@ def replay_state_dependent_care_benefits() -> None:
         "ignore_earned_limit",
         "ignore_expenses_limit",
     ):
-        if not any(_expected_row(v, mutant) != row["expected"] for v, row in zip(vectors, rows, strict=True)):
+        if not any(expected(v, mutant) != row["expected"] for v, row in zip(vectors, rows, strict=True)):
             raise CheckError(3, f"State dependent care benefits replay does not distinguish {mutant} mutant")
 
     checked = _bun(dict(rows=rows))
-    if checked != len(rows):
+    if checked != [row["expected"] for row in rows]:
         raise CheckError(3, f"State dependent care benefits incomplete replay: {checked} != {len(rows)}")
     print(f"  State dependent care benefits replay: {len(rows)} cases across {len(ROUNDING_MODES)} rounding modes")

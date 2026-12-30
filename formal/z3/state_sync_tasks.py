@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import state_calendar_cases
 import state_payment_cases
+import state_casualty_loss
+import state_community_property
+import state_dependent_care_benefits
+import itemized_deductions_state
+import state_own_refund
+import state_treasury_dividends
 import state_ptet_cases
 import state_ostc_cases
 import state_ostc_eligibility
@@ -11,6 +17,12 @@ import state_ostc_pairs
 import state_part_year_model
 
 STATE_SYNC_EVALUATORS = {
+    "stateCasualtyLoss": state_casualty_loss.expected,
+    "stateCommunityProperty": state_community_property.expected,
+    "stateDependentCareBenefits": state_dependent_care_benefits.expected,
+    "stateItemizedDeductions": itemized_deductions_state.expected,
+    "stateOwnRefund": state_own_refund.expected,
+    "stateTreasuryDividends": state_treasury_dividends.expected,
     "statePtetSettlement": state_ptet_cases.settlement_expected,
     "statePtetOutOfState": state_ptet_cases.out_expected,
     "stateMuniInterest": state_payment_cases.muni_expected,
@@ -25,6 +37,12 @@ STATE_SYNC_EVALUATORS = {
 }
 
 STATE_SYNC_SPECS = (
+    ("stateCasualtyLoss", "state casualty loss rows"),
+    ("stateCommunityProperty", "state community property rows"),
+    ("stateDependentCareBenefits", "state dependent care benefits rows"),
+    ("stateItemizedDeductions", "state itemized deductions rows"),
+    ("stateOwnRefund", "state own refund rows"),
+    ("stateTreasuryDividends", "state treasury dividends rows"),
     ("statePtetSettlement", "state ptet settlement rows"),
     ("statePtetOutOfState", "state ptet out of state rows"),
     ("stateMuniInterest", "state muni interest rows"),
@@ -41,6 +59,12 @@ STATE_SYNC_SPECS = (
 
 def state_sync_cases() -> dict[str, list[dict]]:
     return {
+        "stateCasualtyLoss": state_casualty_loss.cases(),
+        "stateCommunityProperty": state_community_property.cases(),
+        "stateDependentCareBenefits": state_dependent_care_benefits.cases(),
+        "stateItemizedDeductions": itemized_deductions_state.cases(),
+        "stateOwnRefund": state_own_refund.cases(),
+        "stateTreasuryDividends": state_treasury_dividends.cases(),
         "statePtetSettlement": state_ptet_cases.settlement_cases(),
         "statePtetOutOfState": state_ptet_cases.out_cases(),
         "stateMuniInterest": state_payment_cases.muni_cases(),

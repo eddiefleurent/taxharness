@@ -177,7 +177,7 @@ describe("mutation gate target selection", () => {
     expect(businessLossRels).toContain("src/tax/schedule-8812-worksheet-b.ts");
     expect(businessLossRels).not.toContain("src/tax/form-8995a.ts");
 
-    const stateOnly = selectTargetsForChangedFiles(["formal/z3/state_casualty_loss.py"], MUTATION_TARGETS, graph);
+    const stateOnly = selectTargetsForChangedFiles(["formal/z3/state_cliffs.py"], MUTATION_TARGETS, graph);
     expect(stateOnly.reason).toBe("diff-scoped targets");
     expect(stateOnly.targets).toEqual([]);
 
@@ -205,6 +205,7 @@ describe("mutation gate target selection", () => {
       "formal/z3/form_2210.py",
       "formal/z3/mutation_hsa_amt_passive_cases.py",
       "formal/z3/state_anchor_definitions.py",
+      "formal/z3/state_casualty_loss.py",
       "formal/z3/state_brackets.py",
       "formal/z3/brand_new_unmapped_proof.py",
     ]) {

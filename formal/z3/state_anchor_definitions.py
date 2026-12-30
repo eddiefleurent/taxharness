@@ -275,9 +275,12 @@ STATE_DEPENDENT_CARE_BENEFITS_ANCHORS: dict[str, list[str]] = {
 }
 STATE_ITEMIZED_DEDUCTIONS_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/itemized-deductions.ts": [
+        "const limitCents = Math.max(post2017Limit, Math.min(protectedDebtCents, mortgageGrandfatheredDebtLimitCents));",
+        "const qualifiedDebtCents = Math.min(totalDebtCents, limitCents);",
+        "roundRationalHalfUpToCents(BigInt(qualifiedDebtCents) * 1000n, BigInt(totalDebtCents))",
         "const cashDeductibleCents = Math.min(cashAfterFloorCents, applyRationalRate(positiveAgiCents, 3n, 5n));",
         "Math.max(0, sumSafeCents([remaining50RoomCents, -nonCash50DeductibleCents])),",
-        "specialized?.conservationIs100Pct ? positiveAgiCents : applyRationalRate(positiveAgiCents, 1n, 2n);",
+        "specialized.conservationIs100Pct ? positiveAgiCents : applyRationalRate(positiveAgiCents, 1n, 2n);",
         "return investmentInterestCents > 0 || casualtyAndTheftLossCents > 0 || casualtyLossBeforeFloorCents > 0",
         "if (federal?.scheduleA) return federal.scheduleA;",
         "const rawInterestCents = sumSafeCents([line(sch.mortgageInterestCents), components.secondHomeBoatOrRvQualifiedInterestCents]);",
@@ -285,7 +288,7 @@ STATE_ITEMIZED_DEDUCTIONS_ANCHORS: dict[str, list[str]] = {
         'const limitCents = d(input.filingStatus === "mfs" ? 500_000 : 1_000_000);',
         "Math.min(rawInterestCents, applyRationalRate(rawInterestCents, BigInt(limitCents), BigInt(totalDebtCents)))",
         "const sch = optionalScheduleA(input, { scheduleA: opts?.scheduleA ?? opts?.federal?.scheduleA });",
-        "resolvedMath.applyRationalRate(positiveAgiCents, BigInt(floorBps), 10_000n)",
+        "Math.max(0, resolvedMath.applyRationalRate(agiCents, BigInt(Math.max(0, floorBps)), 10_000n))",
         "const medicalCents = Math.max(0, sumSafeCents([grossMedicalCents, -medicalFloorCents]));",
         "const mortgageAndPropertyCents = cap(sumSafeCents([mortgageCents, propertyTaxesCents]), opts?.mortgageAndPropertyCapCents);",
         ": Math.max(0, opts?.federal?.investmentInterestCents ?? components.investmentInterestCents);",
@@ -297,9 +300,9 @@ STATE_ITEMIZED_DEDUCTIONS_ANCHORS: dict[str, list[str]] = {
 }
 STATE_OWN_REFUND_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/own-state-refund.ts": [
-        "const taxableCents = math.line(federal.taxableStateTaxRefundCents ?? 0);",
-        "if (taxableCents <= 0) return 0;",
-        "const singleState = (input.partYearStates?.length ?? 0) <= 1;",
+        "const taxableCents = Math.max(0, math.line(federal.taxableStateTaxRefundCents ?? 0));",
+        "if (!taxableCents) return 0;",
+        "const singleState = !input.partYearStates || input.partYearStates.length <= 1;",
         "return payerState ? payerState === code : singleState;",
         "const totalCents = sumSafeCents(input.form1099Gs.map(refundOf));",
         "const ownCents = sumSafeCents(input.form1099Gs.filter((form) => isOwn(form.state)).map(refundOf));",
@@ -315,7 +318,7 @@ STATE_CASUALTY_LOSS_ANCHORS: dict[str, list[str]] = {
         "sumSafeCents([netLossCents, FEDERAL_QUALIFIED_LOSS_FLOOR_CENTS, -EVENT_FLOOR_CENTS])",
         ".filter((event) => !event.electPriorYear165i && event.federallyDeclaredDisaster === federallyDeclared)",
         "const thefts = form4684.sectionBEvents.filter((event) => !event.profitMotivated);",
-        "const agiFloorCents = math.applyRationalRate(Math.max(0, agiCents), 1n, 10n);",
+        "const agiFloorCents = Math.max(0, math.applyRationalRate(agiCents, 1n, 10n));",
         "sumSafeCents([declaredCents, undeclaredCents, theftCents, -gainsCents, -agiFloorCents])",
         "const incomeProducingCents = federal.form4684?.sectionBScheduleALine16LossCents ?? 0;",
     ],
