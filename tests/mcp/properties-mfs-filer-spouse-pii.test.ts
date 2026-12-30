@@ -164,6 +164,35 @@ describe("married filing separately state spouse identity", () => {
     });
   }, 120_000);
 
+  test("fills only the dedicated MFS spouse SSN box on Maryland Forms 502 and 505", async () => {
+    const identity = { spouseFirstName: "Sam", spouseLastName: "Example", spouseSsn: "900-33-4444" };
+    await withPacket(
+      { ...returnInput("mfs", "MD", 6_000_000), mdCounty: "Montgomery" },
+      { ...primary, ...identity },
+      async ({ isError, text, dir }) => {
+        expect(isError, text).toBe(false);
+        expect(JSON.parse(text).handFillPiiFields.some((entry: string) => /Hand-fill spouse name and SSN on/.test(entry))).toBe(false);
+        expect(await stateField(dir, "MD", "md_502.Enter Spouse's First Name")).toBe("Sam");
+        expect(await stateField(dir, "MD", "md_502.Enter Spouse's last name")).toBe("Example");
+        expect(await stateField(dir, "MD", "md_502.Enter spouse's social security number")).toBe("");
+        expect(await stateField(dir, "MD", "md_502.Enter spouse's social security number if filing married separately")).toBe("900334444");
+      },
+    );
+    const nonresident = {
+      ...returnInput("mfs", "MD", 6_000_000),
+      mdCounty: "Montgomery",
+      partYearStates: [{ state: "MD", residency: "nonresident", apportionmentRatio: 0.5 }],
+    };
+    await withPacket(nonresident, { ...primary, ...identity }, async ({ isError, text, dir }) => {
+      expect(isError, text).toBe(false);
+      expect(JSON.parse(text).handFillPiiFields.some((entry: string) => /Hand-fill spouse name and SSN on/.test(entry))).toBe(false);
+      expect(await stateField(dir, "MD", "md_505.Enter spouse's first name 1")).toBe("Sam");
+      expect(await stateField(dir, "MD", "md_505.Enter spouse's last name 1")).toBe("Example");
+      expect(await stateField(dir, "MD", "md_505.Text Box 4")).toBe("");
+      expect(await stateField(dir, "MD", "md_505.Enter spouse's Social Security number ")).toBe("900334444");
+    });
+  }, 120_000);
+
   test("flags and lists state hand-fill when the state has no mapped MFS spouse fields", async () => {
     const identity = { spouseFirstName: "Sam", spouseLastName: "Example", spouseSsn: "900-33-4444" };
     await withPacket(returnInput("mfs", "AL", 6_000_000), { ...primary, ...identity }, async ({ isError, text, dir }) => {
