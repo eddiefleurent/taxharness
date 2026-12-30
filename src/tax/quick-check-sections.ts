@@ -27,6 +27,11 @@ function hasSeRetirementContribution(input: TaxReturnInputDraft): boolean {
   return (se.employerContributionCents ?? 0) > 0 || (se.employeeDeferralCents ?? 0) > 0;
 }
 
+function hasHsaContribution(input: TaxReturnInputDraft): boolean {
+  const hsa = input.hsa;
+  return Boolean(hsa && ((hsa.directContributionsCents ?? 0) > 0 || (hsa.spouseDirectContributionsCents ?? 0) > 0));
+}
+
 function hasSaversContribution(input: TaxReturnInputDraft): boolean {
   const savers = input.saversCredit;
   return (savers?.primary?.contributionsCents ?? 0) > 0 || (savers?.spouse?.contributionsCents ?? 0) > 0;
@@ -196,7 +201,7 @@ export function buildOpportunities(
       (input.dependentCareExpensesCents ?? 0) > 0,
     );
   }
-  const hasHsaOrIra = Boolean(input.hsa) || Boolean(input.form8606) || hasIraContribution(input) || hasSeRetirementContribution(input);
+  const hasHsaOrIra = hasHsaContribution(input) || Boolean(input.form8606) || hasIraContribution(input);
   addOpp(
     "hsa_ira",
     "HSA & IRA Contributions",

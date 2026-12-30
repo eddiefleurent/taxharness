@@ -171,7 +171,7 @@ export function buildPrintedStateLines(
     const isNjWagesLine = code === "NJ" && lineKey === "15" && /\bwages\b/i.test(row.label);
     const isPaRentalLine = code === "PA" && (lineKey === "6" || lineKey === "6-E");
     const special =
-      resolveSpecialStateLine(t, input, code, lineKey, row, summaryFinals, federal, federalFinals) ??
+      resolveSpecialStateLine(t, input, code, lineKey, row, summaryFinals, federal, federalFinals, s) ??
       resolveUpstreamStateLine(t, input, code, lineKey, {
         printed: printedFinals,
         summary: summaryFinals,

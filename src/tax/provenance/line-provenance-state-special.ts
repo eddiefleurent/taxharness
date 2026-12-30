@@ -10,6 +10,7 @@ import {
 import type { TaxReturnInput } from "../core/schemas.js";
 import type { StateReturnLine, StateReturnResult } from "../core/state-types.js";
 import type { TaxCalculationResult } from "../results.js";
+import { maCharitableDeductionCents, maPartBTaxStatement } from "./line-provenance-state-ma.js";
 import { includedDivEntries, includedIntEntries } from "./line-provenance-support.js";
 import type { LineTrace } from "./line-provenance-trace.js";
 
@@ -299,7 +300,27 @@ export function resolveSpecialStateLine(
   summaryFinals: ReadonlyMap<string, string>,
   federal?: TaxCalculationResult["federal"],
   federalFinals?: ReadonlyMap<string, string>,
+  stateResult?: StateReturnResult,
 ): SpecialStateLine | undefined {
+  if (code === "MA" && (lineKey === "1" || lineKey === "2")) {
+    const charityCents = maCharitableDeductionCents(input, federal);
+    if (charityCents > 0) {
+      const refs = [summaryFinals.get("taxable-income"), summaryFinals.get("charitable-deduction")].filter(
+        (id): id is string => id !== undefined,
+      );
+      const from = refs.length > 0 ? refs : [t.fact("state", "Filing state", "input.state", undefined, code)];
+      if (lineKey === "1") {
+        return {
+          from,
+          statement: `${row.label}: ${formatUsd(row.amountCents)} before the ${formatUsd(charityCents)} Massachusetts charitable deduction`,
+        };
+      }
+      return {
+        from,
+        statement: maPartBTaxStatement(stateResult?.taxableIncomeCents ?? row.amountCents, charityCents, row.amountCents, federal),
+      };
+    }
+  }
   if (code === "MD" && lineKey === "502SU ab") {
     return {
       from: treasuryInterestFacts(t, input),
