@@ -1,5 +1,5 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
-import { sumSafeCents } from "../../tax/core/money.js";
+import { roundToWholeDollarsCents, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { positiveNetLongTermGainCents, type StateReturnResult } from "../../tax/states/client.js";
@@ -104,7 +104,11 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
   const refundable31 = Math.max(0, sumSafeCents([refundable, -tabor]));
   const excludedSs = line("DR 0104 35");
   const exemptInterest = line("DR 0104 36");
-  const modifiedAgi = sumSafeCents([r.federal.agiCents, excludedSs, exemptInterest]);
+  const modifiedAgi = sumSafeCents([
+    roundToWholeDollarsCents(r.federal.agiCents),
+    roundToWholeDollarsCents(excludedSs),
+    roundToWholeDollarsCents(exemptInterest),
+  ]);
   const grossTax = Math.max(0, sumSafeCents([s.totalTaxCents, ostcCents, refundable, -excess]));
   const netTax = Math.max(0, sumSafeCents([grossTax, -ostcCents]));
   const payments33 = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0, s.estimatedPaymentsCents, refundable31]);

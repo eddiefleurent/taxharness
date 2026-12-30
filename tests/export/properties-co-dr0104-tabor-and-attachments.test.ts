@@ -107,6 +107,37 @@ describe("Colorado DR 0104 gross tax, TABOR modified AGI, and state schedule att
     );
   });
 
+  test("Lines 34-37 foot in cents mode when individual lines round down", async () => {
+    const filled = await fill(
+      {
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "CO",
+        roundingMode: "cents",
+        w2s: [
+          {
+            id: "w1",
+            owner: "primary",
+            employer: "Synthetic Employer",
+            box1WagesCents: 5_000_040,
+            box2FedWithheldCents: 300_000,
+            state: "CO",
+            box16StateWagesCents: 5_000_040,
+            box17StateWithheldCents: 100_000,
+          },
+        ],
+        form1099Ints: [{ id: "int1", payer: "Synthetic Muni", box1InterestCents: 0, box8TaxExemptInterestCents: 10_040, state: "CO" }],
+      },
+      "CO",
+      "co_dr0104",
+    );
+    expect(filled.dollars(34)).toBe(50_000);
+    expect(filled.dollars(35)).toBe(0);
+    expect(filled.dollars(36)).toBe(100);
+    expect(filled.dollars(37)).toBe(filled.dollars(34) + filled.dollars(35) + filled.dollars(36));
+    expect(filled.dollars(37)).toBe(50_100);
+  });
+
   test("tax-exempt interest moves a filer out of the first TABOR tier", async () => {
     await fc.assert(
       fc.asyncProperty(fc.integer({ min: 40_000, max: 52_000 }), fc.integer({ min: 1, max: 5_000 }), async (wages, over) => {
