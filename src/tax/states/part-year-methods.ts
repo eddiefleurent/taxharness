@@ -84,8 +84,9 @@ export function ratioOfTaxApportionment(
       const absorbedRefundableCreditsCents =
         resolvedResident.absorbedRefundableCreditsCents !== undefined ? prorate(resolvedResident.absorbedRefundableCreditsCents) : 0;
       const refundableCreditsCents = prorate(state.refundableCreditsCents ?? 0);
-      const hasProratedCredits =
-        (resolvedResident.appliedCreditsCents ?? 0) > 0 || refundableCreditsCents > 0 || (state.refundableCreditsCents ?? 0) > 0;
+      const hasProratedCredits = [resolvedResident.appliedCreditsCents, state.refundableCreditsCents].some(
+        (cents) => cents !== undefined && cents > 0,
+      );
       const warnings = [
         ...(hasProratedCredits ? [partYearCreditWarning(code)] : []),
         ...(outOfStateLoss ? [outOfStateLossWarning(code)] : []),

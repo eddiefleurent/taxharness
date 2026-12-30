@@ -1,4 +1,5 @@
 import type { ScannerCategory } from "./ast-mutants.ts";
+import { GRADUATED_STATE_TARGETS } from "./state-mutation-roster.ts";
 
 export interface MutationTarget {
   rel: string;
@@ -348,4 +349,5 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/wash-sale-holdings.ts", slice: ["extraForms.washIndex"] },
   { rel: "src/tax/wash-sale-ledger.ts", slice: ["extraForms.washIndex", "extraForms.washMatching"] },
   { rel: "src/tax/form-8615.ts", slice: ["extraForms.kiddieTax"] },
+  ...GRADUATED_STATE_TARGETS,
 ];

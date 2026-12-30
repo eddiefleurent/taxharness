@@ -170,7 +170,7 @@ def _find(needle: str, text: str, offsets: list[int], previous: int) -> int | No
 def check_snippets(ordered: dict[str, list[str]], sources: dict[str, str]) -> None:
     for rel, snippets in ordered.items():
         compact_text, compact_offsets = _compact_offsets(sources[rel])
-        tolerant_text, tolerant_offsets = _tolerant_offsets(sources[rel])
+        tolerant: tuple[str, list[int]] | None = None
         previous = -1
         for snippet in snippets:
             needle = compact(snippet)
@@ -178,7 +178,8 @@ def check_snippets(ordered: dict[str, list[str]], sources: dict[str, str]) -> No
                 raise AnchorDrift(f"drift: {rel} has an empty anchor")
             found = _find(needle, compact_text, compact_offsets, previous)
             if found is None:
-                found = _find(_strip_trailing_commas(needle), tolerant_text, tolerant_offsets, previous)
+                tolerant = tolerant or _tolerant_offsets(sources[rel])
+                found = _find(_strip_trailing_commas(needle), *tolerant, previous)
             if found is None:
                 raise AnchorDrift(f"drift: {rel} is missing `{snippet}`")
             previous = found

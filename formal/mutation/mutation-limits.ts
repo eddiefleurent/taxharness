@@ -138,15 +138,16 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/pipeline/dedupe-lots.ts": 0,
   "src/pipeline/dedupe.ts": 0,
   "src/tax/core-engine.ts": 0,
+  "src/tax/states/part-year-methods.ts": 0,
 };
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 136,
-  coveredAnchoredCount: 136,
-  killableLiveCount: 17116,
+  targetCount: 140,
+  coveredAnchoredCount: 139,
+  killableLiveCount: 17855,
   maxAllowlistedCount: 0,
   maxAstCheckKills: 0,
-  minZ3CertifiedKills: 17116,
+  minZ3CertifiedKills: 17855,
 } as const;
 
 export const CLAIM_BUDGET = {

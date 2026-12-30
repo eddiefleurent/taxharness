@@ -263,6 +263,7 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.statutoryParams": ["src/tax/core/params.ts"],
   "extraForms.taxBrackets": ["src/tax/brackets.ts", "src/tax/core/money.ts"],
   "extraForms.kiddieTax": ["src/tax/form-8615.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
+  "extraForms.statePartYearMethods": ["src/tax/states/part-year-methods.ts", "src/tax/core/line-math.ts"],
 };
 
 export const SLOW_SECTIONS: ReadonlySet<string> = new Set([

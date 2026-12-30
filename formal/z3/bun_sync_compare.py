@@ -15,6 +15,7 @@ from business_deductions_sync_tasks import BUSINESS_DEDUCTIONS_SYNC_SPECS
 from capital_assets_sync_tasks import CAPITAL_ASSETS_SYNC_SPECS
 from business_property_sync_tasks import BUSINESS_PROPERTY_SYNC_SPECS
 from individual_return_sync_tasks import INDIVIDUAL_RETURN_SYNC_SPECS
+from state_sync_tasks import STATE_SYNC_SPECS
 
 EXTRA_SYNC_SPECS = (
     ("form1116", "form1116 rows across both modes"),
@@ -44,6 +45,7 @@ EXTRA_SYNC_SPECS = (
     *CAPITAL_ASSETS_SYNC_SPECS,
     *BUSINESS_PROPERTY_SYNC_SPECS,
     *INDIVIDUAL_RETURN_SYNC_SPECS,
+    *STATE_SYNC_SPECS,
 )
 
 

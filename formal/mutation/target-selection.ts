@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isEquivalenceFile } from "./equivalence-diff.ts";
-import type { MutationTarget } from "./mutants.ts";
+import { MUTATION_TARGETS, type MutationTarget } from "./mutants.ts";
 import { extractRuntimeRelativeImports } from "./reachability.ts";
 import { Z3_TARGET_MANIFEST, type Z3TargetManifestEntry } from "./z3-target-manifest.ts";
 
@@ -42,24 +42,50 @@ function resolveRelativeTsImport(root: string, fromRel: string, specifier: strin
   return null;
 }
 
-export function buildReverseTaxImportGraph(root: string): Map<string, Set<string>> {
+function addDependent(reverse: Map<string, Set<string>>, imported: string, dependent: string): void {
+  let deps = reverse.get(imported);
+  if (!deps) {
+    deps = new Set<string>();
+    reverse.set(imported, deps);
+  }
+  deps.add(dependent);
+}
+
+function indexedImports(root: string, rel: string): string[] {
+  const text = readFileSync(path.join(root, rel), "utf8");
+  return extractRuntimeRelativeImports(rel, text)
+    .map((spec) => resolveRelativeTsImport(root, rel, spec))
+    .filter((imported): imported is string => imported !== null && isIndexedSourcePath(imported));
+}
+
+function addStateTargetClosure(root: string, reverse: Map<string, Set<string>>, targetRel: string): void {
+  if (!existsSync(path.join(root, targetRel))) return;
+  const queue = [targetRel];
+  const seen = new Set(queue);
+  for (const current of queue) {
+    for (const imported of indexedImports(root, current)) {
+      if (seen.has(imported)) continue;
+      seen.add(imported);
+      queue.push(imported);
+      addDependent(reverse, imported, targetRel);
+    }
+  }
+}
+
+export function buildReverseTaxImportGraph(
+  root: string,
+  targets: readonly MutationTarget[] = MUTATION_TARGETS,
+): Map<string, Set<string>> {
   const reverse = new Map<string, Set<string>>();
   for (const prefix of INDEXED_SOURCE_ROOTS) {
     const dir = path.join(root, prefix.slice(0, -1));
     if (!existsSync(dir)) continue;
     for (const rel of listIndexedTsFiles(root, dir)) {
-      const text = readFileSync(path.join(root, rel), "utf8");
-      for (const spec of extractRuntimeRelativeImports(rel, text)) {
-        const imported = resolveRelativeTsImport(root, rel, spec);
-        if (!imported || !isIndexedSourcePath(imported)) continue;
-        let deps = reverse.get(imported);
-        if (!deps) {
-          deps = new Set<string>();
-          reverse.set(imported, deps);
-        }
-        deps.add(rel);
-      }
+      for (const imported of indexedImports(root, rel)) addDependent(reverse, imported, rel);
     }
+  }
+  for (const target of targets) {
+    if (target.rel.startsWith("src/tax/states/")) addStateTargetClosure(root, reverse, target.rel);
   }
   return reverse;
 }

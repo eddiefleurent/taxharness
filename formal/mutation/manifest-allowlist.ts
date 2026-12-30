@@ -1,5 +1,6 @@
 import { MUTATION_TARGETS, type MutationTarget } from "./mutants.ts";
 import { AST_CHECK_KILL_CEILINGS, MUTATION_COVERAGE_FLOORS } from "./mutation-limits.ts";
+import { STATE_PENDING_ANCHORS } from "./state-mutation-roster.ts";
 
 export { AST_CHECK_KILL_CEILINGS, MUTATION_COVERAGE_FLOORS };
 
@@ -78,6 +79,54 @@ export function evaluateCoverageManifest(
     disallowedAllowlistAdditions,
     ok,
   };
+}
+
+export const STATE_PENDING_CEILING_RELS: ReadonlySet<string> = new Set([
+  "src/tax/states/apportionment-ratio.ts",
+  "src/tax/states/brackets.ts",
+  "src/tax/states/casualty-loss.ts",
+  "src/tax/states/community-property.ts",
+  "src/tax/states/dependent-care-benefits.ts",
+  "src/tax/states/itemized-deductions.ts",
+  "src/tax/states/move-dates.ts",
+  "src/tax/states/muni-interest.ts",
+  "src/tax/states/ostc-drafts.ts",
+  "src/tax/states/ostc-eligibility.ts",
+  "src/tax/states/ostc-income-share.ts",
+  "src/tax/states/other-state-tax-credit.ts",
+  "src/tax/states/own-state-refund.ts",
+  "src/tax/states/ptet-out-of-state.ts",
+  "src/tax/states/ptet-settlement.ts",
+  "src/tax/states/treasury-dividends.ts",
+]);
+
+const STATE_PREFIX = "src/tax/states/";
+
+export function evaluateStateRoster(
+  stateAnchoredFiles: readonly string[],
+  targets: readonly MutationTarget[] = MUTATION_TARGETS,
+  pending: readonly string[] = STATE_PENDING_ANCHORS,
+  ceiling: ReadonlySet<string> = STATE_PENDING_CEILING_RELS,
+): string[] {
+  const anchored = new Set(stateAnchoredFiles);
+  const graduated = new Set(targets.map((target) => target.rel).filter((rel) => rel.startsWith(STATE_PREFIX)));
+  const listed = new Set(pending);
+  const errors: string[] = [];
+  for (const rel of stateAnchoredFiles) {
+    if (!graduated.has(rel) && !listed.has(rel)) {
+      errors.push(`${rel} is state-anchored but neither a mutation target nor listed in STATE_PENDING_ANCHORS`);
+    }
+  }
+  for (const rel of graduated) {
+    if (!anchored.has(rel)) errors.push(`${rel} is a state mutation target without a state_anchors() entry`);
+  }
+  for (const rel of listed) {
+    if (!ceiling.has(rel)) errors.push(`${rel} may not join STATE_PENDING_ANCHORS; newly anchored state files require mutation coverage`);
+    if (graduated.has(rel)) errors.push(`${rel} is graduated; remove it from STATE_PENDING_ANCHORS`);
+    if (!anchored.has(rel)) errors.push(`${rel} is in STATE_PENDING_ANCHORS but not in state_anchors()`);
+  }
+  if (listed.size !== pending.length) errors.push("STATE_PENDING_ANCHORS lists a file more than once");
+  return errors;
 }
 
 export interface MutationSummary {

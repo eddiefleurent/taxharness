@@ -19,9 +19,11 @@ import {
   checkGlobalKillRatchets,
   checkMutationFloors,
   evaluateCoverageManifest,
+  evaluateStateRoster,
   type ManifestEvaluation,
   MUTATION_COVERAGE_FLOORS,
   type MutationSummary,
+  STATE_PENDING_CEILING_RELS,
   UNCOVERED_ANCHORED_ALLOWLIST,
 } from "./manifest-allowlist.ts";
 import {
@@ -41,6 +43,7 @@ import {
   REPLAY_SECTION_ROOTS,
 } from "./reachability.ts";
 import { checkReplayAssertions, replayRunnerFiles } from "./replay-assertion-guard.ts";
+import { STATE_PENDING_ANCHORS } from "./state-mutation-roster.ts";
 import { checkYearTableCoincidences } from "./year-coincidence-guards.ts";
 import { evaluateZ3TargetManifest, loadZ3ManifestMetadata } from "./z3-manifest-check.ts";
 import { Z3_TARGET_MANIFEST } from "./z3-target-manifest.ts";
@@ -57,9 +60,11 @@ export {
   checkYearTableCoincidences,
   EQUIVALENCE_CATEGORY_CEILINGS,
   evaluateCoverageManifest,
+  evaluateStateRoster,
   type ManifestEvaluation,
   MUTATION_COVERAGE_FLOORS,
   type MutationSummary,
+  STATE_PENDING_CEILING_RELS,
   UNCOVERED_ANCHORED_ALLOWLIST,
 };
 
@@ -197,7 +202,7 @@ function parseArgs(argv: readonly string[]): { python: string; skipDocs: boolean
 function main(): void {
   const { python, skipDocs } = parseArgs(process.argv.slice(2));
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  const { anchoredFiles, anchoredFileVerification, taskModules, pythonImports } = loadZ3ManifestMetadata(python, repoRoot);
+  const { anchoredFiles, stateAnchoredFiles, anchoredFileVerification, taskModules, pythonImports } = loadZ3ManifestMetadata(python, repoRoot);
   const manifest = evaluateCoverageManifest(anchoredFiles);
   console.log(
     `manifest: ${manifest.coveredAnchoredCount}/${manifest.anchoredCount} anchored modules in MUTATION_TARGETS ` +
@@ -224,6 +229,15 @@ function main(): void {
     }
     process.exit(1);
   }
+  const stateErrors = evaluateStateRoster(stateAnchoredFiles);
+  if (stateErrors.length > 0) {
+    for (const err of stateErrors) console.error(`STATE ROSTER: ${err}`);
+    process.exit(1);
+  }
+  console.log(
+    `state-roster: ${stateAnchoredFiles.length - STATE_PENDING_ANCHORS.length}/${stateAnchoredFiles.length} state anchors graduated ` +
+      `(${STATE_PENDING_ANCHORS.length} pending)`,
+  );
   const z3Manifest = evaluateZ3TargetManifest({ repoRoot, anchoredFileVerification, taskModules, pythonImports });
   if (!z3Manifest.ok) {
     for (const key of z3Manifest.invalidKeys) {
