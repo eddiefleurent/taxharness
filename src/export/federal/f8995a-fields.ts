@@ -9,6 +9,7 @@ import {
   type ReturnTaxParams,
   resolveTradeW2AndUbia,
 } from "../../tax/index.js";
+import { scheduleCTradeName } from "./f8995-fields.js";
 import { type Form8995AColumnData, fillForm8995ACopyColumns } from "./f8995a-columns.js";
 import { divergence, positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
@@ -219,7 +220,7 @@ function buildColumns(
   if (currentBusinessQbi === 0 && applicablePriorLoss === 0 && scaledWages === 0 && scaledUbia === 0) return [];
   return [
     {
-      name: "Schedule C business",
+      name: scheduleCTradeName(input, result),
       isSstb: input.qbiIsSstb,
       isAggregation: false,
       netQbiCents: netBusinessQbi,

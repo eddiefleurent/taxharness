@@ -188,8 +188,8 @@ describe("Schedule B packet contents", () => {
 
   test("retains Schedule B for interest, dividends and Part III disclosures", async () => {
     for (const source of [
-      { form1099Ints: [{ id: "i", payer: "Bank", box1InterestCents: 100 }] },
-      { form1099Divs: [{ id: "d", payer: "Fund", box1aOrdinaryDividendsCents: 100 }] },
+      { form1099Ints: [{ id: "i", payer: "Bank", box1InterestCents: 150_100 }] },
+      { form1099Divs: [{ id: "d", payer: "Fund", box1aOrdinaryDividendsCents: 150_100 }] },
       { foreignAssets: { assets: [{ id: "account", countryCode: "CH", maxValueCents: 100 }] } },
       { foreignAssets: { assets: [], foreignTrustGrantorOrDistribution: true } },
     ]) {

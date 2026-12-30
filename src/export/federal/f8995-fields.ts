@@ -3,6 +3,7 @@ import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { individualBreakAmounts, k1PtpIncomeCents, makeLineMath } from "../../tax/index.js";
 import { allocateWholeDollarsCents, buildTwoColumnContinuation } from "../field-format.js";
+import { scheduleCExportSources } from "./schedule-c-sources.js";
 import { positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
 const p1 = (path: string) => `topmostSubform[0].Page1[0].${path}`;
@@ -52,6 +53,16 @@ export function form8995Triggered(_input: TaxReturnInput, result: TaxCalculation
   return (federal.qbiDeductionCents > 0 || federal.qbiLossCarryforwardOutCents > 0) && !federal.qbiAboveThreshold;
 }
 
+export function scheduleCTradeName(input: TaxReturnInput, result: TaxCalculationResult): string {
+  const { businesses, necMisc } = scheduleCExportSources(input, result);
+  const hasOtherSource =
+    necMisc.primaryHasScalarActivity ||
+    necMisc.spouseHasScalarActivity ||
+    (result.federal.oilGasBreaks?.properties ?? []).some((prop) => prop.source === "standalone" && prop.nonpassiveWorkingInterest);
+  const sole = businesses.length === 1 && !hasOtherSource ? businesses[0] : undefined;
+  return sole?.biz.businessName?.trim() || "Schedule C business";
+}
+
 export function mapForm8995Fields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
   const { federal } = result;
   const mode = federal.roundingMode;
@@ -72,7 +83,7 @@ export function mapForm8995Fields(input: TaxReturnInput, result: TaxCalculationR
       ? federal.qbiTrades.map((trade, index) => ({ name: trade.name ?? `Trade or business ${index + 1}`, qbiCents: trade.scaledQbiCents }))
       : [
           {
-            name: "Schedule C business",
+            name: scheduleCTradeName(input, result),
             qbiCents: sumSafeCents([
               federal.scheduleCNetProfitCents,
               -federal.deductibleHalfSeTaxCents,
