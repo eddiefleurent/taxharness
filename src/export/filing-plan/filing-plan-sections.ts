@@ -3,8 +3,8 @@ import { taxParamsFor } from "../../tax/core/params.js";
 import { computeScheduleCBusinessAmounts, type TaxReturnInput, type TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { includedSsa1099s } from "../../tax/core/social-security.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { FILING_STATUS_LABELS, form8949AdjustmentCents, form8949Box, individualBreakAmounts, type ReportingBox } from "../../tax/index.js";
-import { scheduleDForm8949Lots } from "../federal/capital-form-amounts.js";
+import { FILING_STATUS_LABELS, form8949Box, individualBreakAmounts, type ReportingBox } from "../../tax/index.js";
+import { exactLotColumns, scheduleDForm8949Lots, sumColumns } from "../federal/capital-form-amounts.js";
 import { scheduleCExportSources } from "../federal/schedule-c-sources.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { buildExtraFilingPlanSections } from "./filing-plan-sections-extra.js";
@@ -95,10 +95,12 @@ export function buildFilingPlanSections(
   for (const box of ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"] as const) {
     const group = boxGroups.get(box);
     if (!group || group.length === 0) continue;
-    const proceeds = sumSafeCents(group.map((l) => l.proceedsCents));
-    const basis = sumSafeCents(group.map((l) => l.costBasisCents));
-    const adjustments = sumSafeCents(group.map((l) => form8949AdjustmentCents(l)));
-    const net = sumSafeCents([proceeds, -basis, adjustments]);
+    const {
+      proceedsCents: proceeds,
+      basisCents: basis,
+      adjustmentCents: adjustments,
+      gainLossCents: net,
+    } = sumColumns(group.map(exactLotColumns));
     capItems.push({ label: `Box ${box} (${group.length} lots) Proceeds`, amountCents: proceeds, amountUsd: formatUsd(proceeds) });
     capItems.push({ label: `Box ${box} Cost basis`, amountCents: basis, amountUsd: formatUsd(basis) });
     if (adjustments !== 0)

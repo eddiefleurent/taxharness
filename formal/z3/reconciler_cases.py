@@ -81,6 +81,18 @@ def reconciler_extra_cases() -> dict[str, list[dict]]:
             {"kind": "w2_shortfall", "incPrimary": 500_000, "incSpouse": 300_000, "incUnknown": 100_000, "evPrimary": 600_000, "evSpouse": 350_000},
         ],
         "form8949Allocation": [
+            *[
+                {
+                    "mode": mode, "term": term, "source": source, "covered": False,
+                    "lots": [
+                        {"proceedsCents": 3620000, "costBasisCents": 0, "adjustmentCents": -3500000, "corrected": 3500000},
+                        {"proceedsCents": 90000, "costBasisCents": 85000, "adjustmentCents": -9000, "corrected": 100000,
+                         "adjustmentCode": "BW", "washSaleDisallowedCents": 6000},
+                        {"proceedsCents": 12000, "costBasisCents": 8000, "adjustmentCents": -150, "adjustmentCode": "O"},
+                    ],
+                }
+                for mode in ROUNDING_MODES for term in ("short", "long") for source in ("1099-b", "crypto")
+            ],
             {
                 "mode": "wholeDollar",
                 "lots": [

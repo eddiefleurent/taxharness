@@ -1,7 +1,7 @@
 import { taxParamsFor } from "../../tax/core/params.js";
 import type { CapitalLot, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { form8949AdjustmentCents, form8949Lots } from "../../tax/index.js";
+import { exactLotColumns, form8949Lots } from "../../tax/index.js";
 import { scheduleDSpecialTotals } from "../federal/capital-form-amounts.js";
 import { reconcileTxfBasisAdjustments, txfCostBasisCents, txfWashCents } from "../federal/txf-capital-amounts.js";
 import { parseExportInput } from "../parse-export-input.js";
@@ -297,6 +297,7 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
       origBasis: 0n,
       origAdjustment: 0n,
     };
+    const columns = exactLotColumns(lot);
     expByCode.set(code, {
       proceeds: prev.proceeds + proceeds,
       basis: prev.basis + basis,
@@ -304,8 +305,8 @@ export function reconcileTxfExport(rawInput: TaxReturnInputDraft, result: TaxCal
       gain: prev.gain + gain,
       count: prev.count + 1,
       origProceeds: prev.origProceeds + proceeds,
-      origBasis: prev.origBasis + BigInt(lot.costBasisCents),
-      origAdjustment: prev.origAdjustment + BigInt(form8949AdjustmentCents(lot)),
+      origBasis: prev.origBasis + BigInt(columns.basisCents),
+      origAdjustment: prev.origAdjustment + BigInt(columns.adjustmentCents),
     });
     if (SHORT_TXF_CODES.has(code)) {
       expShortProceeds += proceeds;

@@ -13,7 +13,7 @@ import {
 import { allocateWholeDollarsCents } from "../../src/export/field-format.js";
 import { reconcileOfficialPdfFields, reconcileTxfExport } from "../../src/export/reconcile/runtime-reconcile.js";
 import { exportTxf } from "../../src/export/txf/txf-export.js";
-import { form8949AdjustmentCents, form8949GainLossCents } from "../../src/tax/core/capital-adjustments.js";
+
 import { roundToWholeDollarsCents, sumSafeCents } from "../../src/tax/core/money.js";
 import {
   type CapitalLot,
@@ -101,11 +101,14 @@ function boxOf(lot: CapitalLot): Box {
   return lot.term === "short" ? "B" : "E";
 }
 
+type ExpectedColumns = ReadonlyMap<string, { basis: number; adjustment: number }>;
+
 function entered(cents: number, wholeDollar: boolean): number {
   return wholeDollar ? roundToWholeDollarsCents(cents) : cents;
 }
 
 function assertPages(
+  columns: ExpectedColumns,
   part: 1 | 2,
   lots: readonly CapitalLot[],
   boxes: readonly Box[],
@@ -170,8 +173,8 @@ function assertPages(
     if (wholeDollar) {
       for (const [col, actualVal, exactVal] of [
         ["proceeds", row.proceeds, lot.proceedsCents],
-        ["basis", row.basis, lot.costBasisCents],
-        ["adjustment", row.adjustment, form8949AdjustmentCents(lot)],
+        ["basis", row.basis, columns.get(lot.id)?.basis ?? lot.costBasisCents],
+        ["adjustment", row.adjustment, columns.get(lot.id)?.adjustment ?? 0],
       ] as const) {
         if (actualVal % 100 !== 0) throw new Error(`${label} ${lot.description} ${col}: non-whole-dollar ${actualVal}`);
         if (Math.abs(actualVal - exactVal) >= 100)
@@ -179,14 +182,14 @@ function assertPages(
       }
     } else {
       same(`${label} ${lot.description} proceeds`, row.proceeds, lot.proceedsCents);
-      same(`${label} ${lot.description} basis`, row.basis, lot.costBasisCents);
-      same(`${label} ${lot.description} adjustment`, row.adjustment, form8949AdjustmentCents(lot));
+      same(`${label} ${lot.description} basis`, row.basis, columns.get(lot.id)?.basis ?? lot.costBasisCents);
+      same(`${label} ${lot.description} adjustment`, row.adjustment, columns.get(lot.id)?.adjustment ?? 0);
     }
   });
   return printed;
 }
 
-function reconcile(draft: TaxReturnInputDraft, label: string): void {
+function reconcile(draft: TaxReturnInputDraft, label: string, columns: ExpectedColumns = new Map()): void {
   const input = TaxReturnInputSchema.parse(draft);
   const result = calculateReturn(input);
   const wholeDollar = input.roundingMode === "wholeDollar";
@@ -196,8 +199,8 @@ function reconcile(draft: TaxReturnInputDraft, label: string): void {
   const part1 = sheets.flatMap((sheet) => (sheet.part1 ? [sheet.part1] : []));
   const part2 = sheets.flatMap((sheet) => (sheet.part2 ? [sheet.part2] : []));
   const printedRows = [
-    ...assertPages(1, input.capitalLots, SHORT_BOXES, part1, wholeDollar, `${label} short`),
-    ...assertPages(2, input.capitalLots, LONG_BOXES, part2, wholeDollar, `${label} long`),
+    ...assertPages(columns, 1, input.capitalLots, SHORT_BOXES, part1, wholeDollar, `${label} short`),
+    ...assertPages(columns, 2, input.capitalLots, LONG_BOXES, part2, wholeDollar, `${label} long`),
   ];
   for (const group of GROUPS) {
     const matched = input.capitalLots.filter((lot) => (group.boxes as readonly Box[]).includes(boxOf(lot)));
@@ -206,14 +209,14 @@ function reconcile(draft: TaxReturnInputDraft, label: string): void {
       wholeDollar,
     );
     const basis = entered(
-      matched.reduce((sum, lot) => sum + lot.costBasisCents, 0),
+      matched.reduce((sum, lot) => sum + (columns.get(lot.id)?.basis ?? lot.costBasisCents), 0),
       wholeDollar,
     );
     const adjustment = entered(
-      matched.reduce((sum, lot) => sum + form8949AdjustmentCents(lot), 0),
+      matched.reduce((sum, lot) => sum + (columns.get(lot.id)?.adjustment ?? 0), 0),
       wholeDollar,
     );
-    const gain = form8949GainLossCents(proceeds, basis, adjustment);
+    const gain = proceeds - basis + adjustment;
     const groupPrinted = printedRows.filter((row) => (group.boxes as readonly Box[]).includes(row.box));
     if (wholeDollar) {
       same(
@@ -348,17 +351,26 @@ it("keeps Form 1040 line 7a inside line 9 and AGI for boundary lot counts up to 
   );
   const counts = [...new Set([...Array.from({ length: 24 }, (_, index) => index + 1), ...pageWindows, 497, 498, 499, 500])];
   for (const count of counts) {
+    const columns = new Map<string, { basis: number; adjustment: number }>();
     const capitalLots = Array.from({ length: count }, (_, index) => {
       const kind = kinds[index % kinds.length]!;
-      const adjustment = pick(-250, 250);
+      const correction = pick(-250, 250);
+      const wash = Math.floor(index / kinds.length) % 2 ? 125 : 0;
+      const proceedsCents = pick(0, 40) * 100 + pick(0, 99);
+      const correctedBasis = (wash ? proceedsCents + wash : 0) + pick(3, 40) * 100 + pick(0, 99);
+      const brokerBasis = correctedBasis + correction;
+      const id = `l${index}`;
+      columns.set(id, kind.covered ? { basis: brokerBasis, adjustment: correction + wash } : { basis: correctedBasis, adjustment: wash });
       return {
-        id: `l${index}`,
+        id,
         description: `L${index}`,
         broker: "Broker",
-        proceedsCents: pick(0, 40) * 100 + pick(0, 99),
-        costBasisCents: pick(0, 40) * 100 + pick(0, 99),
+        proceedsCents,
+        costBasisCents: brokerBasis,
         ...kind,
-        ...(adjustment === 0 ? {} : { adjustmentCents: adjustment, adjustmentCode: "B" }),
+        adjustmentCents: correction + wash,
+        adjustmentCode: wash ? "BW" : "B",
+        washSaleDisallowedCents: wash,
       };
     });
     const draft = {
@@ -370,7 +382,7 @@ it("keeps Form 1040 line 7a inside line 9 and AGI for boundary lot counts up to 
       adjustmentsToIncomeCents: count % 50,
     };
     for (const roundingMode of ["cents", "wholeDollar"] as const satisfies readonly RoundingMode[]) {
-      reconcile({ ...draft, roundingMode }, `${roundingMode} ${count}`);
+      reconcile({ ...draft, roundingMode }, `${roundingMode} ${count}`, columns);
     }
   }
 }, 120_000);
