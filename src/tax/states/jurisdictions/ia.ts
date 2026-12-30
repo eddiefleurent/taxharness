@@ -42,9 +42,9 @@ const IA_CDCC_TIERS: readonly IaCdccTier[] = [
   { belowCents: d(90_000), rateMillionths: 300_000 },
 ];
 
-function iaCdccRateMillionths(iowaTaxableIncomeCents: number): number {
+function iaCdccRateMillionths(iowaNetIncomeCents: number): number {
   for (const tier of IA_CDCC_TIERS) {
-    if (iowaTaxableIncomeCents < tier.belowCents) return tier.rateMillionths;
+    if (iowaNetIncomeCents < tier.belowCents) return tier.rateMillionths;
   }
   return 0;
 }
@@ -138,6 +138,7 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
     ]);
     const retirementSubtractionCents =
       input.taxYear >= 2023 ? eligibleRetirementCents : Math.min(eligibleRetirementCents, jointSpouse ? d(12_000) : d(6_000));
+    const incomeSubtractionsCents = math.line(sumSafeCents([treasuryCents, ssSubtractionCents, retirementSubtractionCents]));
     const subtraction = math.line(
       sumSafeCents([treasuryCents, ssSubtractionCents, deductionCents, federalTaxDeductionCents, retirementSubtractionCents]),
     );
@@ -145,6 +146,17 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
     const muni = stateMuniInterestSummary(input, "IA", math);
     const baseCents = useFederalTaxable ? federal.taxableIncomeCents : federal.agiCents;
     const taxableIncomeCents = taxableAfter(sumSafeCents([baseCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]), subtraction);
+    const cdccBaseCents = useFederalTaxable
+      ? sumSafeCents([
+          federal.taxableIncomeBeforeFloorCents ?? federal.taxableIncomeCents,
+          federal.deductionCents,
+          federal.qbiDeductionCents,
+        ])
+      : federal.agiCents;
+    const iaNetIncomeCents = taxableAfter(
+      sumSafeCents([cdccBaseCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
+      incomeSubtractionsCents,
+    );
     const schedule = IA_SCHEDULES[input.taxYear];
     const regularTaxCents = schedule
       ? computeProgressiveTaxCents(
@@ -185,7 +197,7 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
     const iaEitcCents = applyMillionths(federal.earnedIncomeCreditCents ?? 0, IA_EITC_RATE_MILLIONTHS, math);
     const iaCdccCents = applyMillionths(
       federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0,
-      iaCdccRateMillionths(taxableIncomeCents),
+      iaCdccRateMillionths(iaNetIncomeCents),
       math,
     );
     const localSurtax = calculateIaLocalSurtax(input, taxAfterExemptionCreditCents, math);
