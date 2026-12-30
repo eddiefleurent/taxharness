@@ -369,13 +369,15 @@ export function mapScheduleEFields(input: TaxReturnInput, result: TaxCalculation
     text: { ...firstSheet.text, ...summaryValues.text },
     checkboxes: { ...firstSheet.checkboxes, ...summaryValues.checkboxes },
     warnings: advisoryWarnings,
-    manualSteps: [
-      {
-        code: "SCHEDULE_E_PROPERTY_DETAILS",
-        message:
-          "Schedule E: enter physical property addresses (line 1a), fair rental/personal use days (line 2), and 1099 checkboxes (lines A–B).",
-      },
-    ],
+    manualSteps: properties.some((p) => !p.isRoyalty)
+      ? [
+          {
+            code: "SCHEDULE_E_PROPERTY_DETAILS",
+            message:
+              "Schedule E: enter physical property addresses (line 1a), fair rental/personal use days (line 2), and 1099 checkboxes (lines A–B).",
+          },
+        ]
+      : [],
     ...(extraCopies.length > 0 && { extraCopies }),
   };
   if (line41Total !== federal.scheduleEOrdinaryIncomeCents) {
