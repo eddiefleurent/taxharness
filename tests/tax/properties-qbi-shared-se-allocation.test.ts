@@ -62,6 +62,44 @@ function genTrades(rng: SeededRng): Trade[] {
 }
 
 describe("Form 8995 / 8995-A shared self-employment deduction allocation", () => {
+  it("assigns each retirement deduction only to its sponsoring business", () => {
+    runProperty({
+      name: "qbi-retirement-sponsors",
+      runs: 100,
+      baseSeed: 0x8995_0508,
+      generate: (rng) => ({ a: rng.int(1, 100_000), b: rng.int(100_001, 200_000), reverse: rng.bool() }),
+      check: ({ a, b, reverse }) => {
+        const ids = ["a", "unrelated", "b"];
+        const input = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode: "cents",
+          qbiTrades: (reverse ? ids.reverse() : ids).map((id) => ({
+            id,
+            qbiCents: 1_000_000,
+            materialParticipation: true,
+            sharesSeDeductions: true,
+            seOwner: "primary",
+          })),
+        });
+        const result = calculateQbiDeduction(
+          input,
+          taxParamsFor(2025, "single"),
+          {
+            ...qbiInputs({ half: 0, pension: a + b, health: 0 }),
+            businessDeductions: [
+              { id: "b", owner: "primary", deductionCents: b },
+              { id: "a", owner: "primary", deductionCents: a },
+            ],
+          },
+          makeLineMath("cents"),
+        );
+        const shares = Object.fromEntries(result.tradeResults!.map((row) => [row.id, row.sharedSeDeductionCents ?? 0]));
+        expect(shares).toEqual({ a, b, unrelated: 0 });
+      },
+    });
+  });
+
   it("conserves the exact shared deduction total and allocates within one cent of the pro-rata share", () => {
     runProperty({
       name: "qbi-shared-se-conservation",
