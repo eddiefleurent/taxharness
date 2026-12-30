@@ -9,6 +9,7 @@ import {
   TaxReturnInputSchema,
   TaxYearSchema,
 } from "../../tax/core/schemas.js";
+import { COMPACT_SCHEMA_CONVENTIONS, compactFieldSchemas } from "./compact-schema.js";
 import { taxInputJsonSchema } from "./input-diagnostics.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
@@ -26,9 +27,10 @@ export const TEMPLATE_TOOL: McpToolDefinition = {
     properties: {
       taxYear: { type: "integer", enum: [...TAX_YEARS], default: 2025 },
       filingStatus: { type: "string", enum: [...FILING_STATUSES], default: "single" },
-      state: { type: "string", description: "State code", default: "none" },
+      state: { type: "string", default: "none" },
       includeExamples: { type: "boolean", default: true },
       fields: { type: "array", items: { type: "string" }, description: 'Names or ["*"]' },
+      raw: { type: "boolean" },
       intent: INTENT_SCHEMA_PROPERTY,
     },
     additionalProperties: false,
@@ -43,9 +45,10 @@ const TemplateArgsSchema = z.object({
   state: StateCodeSchema.optional(),
   includeExamples: z.boolean().optional(),
   fields: z.array(z.string().trim().min(1).max(120)).min(1).max(MAX_SCHEMA_FIELDS).optional(),
+  raw: z.boolean().optional(),
 });
 
-function lookupFieldSchemas(fields: readonly string[]): Record<string, unknown> {
+function lookupFieldSchemas(fields: readonly string[], raw: boolean): Record<string, unknown> {
   const schema = taxInputJsonSchema();
   const props = isRecord(schema.properties) ? schema.properties : {};
   const fieldSchemas: Record<string, unknown> = {};
@@ -65,10 +68,18 @@ function lookupFieldSchemas(fields: readonly string[]): Record<string, unknown> 
     }
     unknownFieldCount += 1;
   }
+  const compact = raw ? undefined : compactFieldSchemas(fieldSchemas);
+  const hasCompactFields = compact !== undefined && Object.keys(compact.fieldSchemas).length > 0;
   return {
     $schema: SCHEMA_URI,
     units: "All *Cents fields are integer cents ($1 = 100); *Micros fields are micro-dollars ($1 = 1000000).",
-    fieldSchemas,
+    ...(compact
+      ? {
+          ...(hasCompactFields ? { conventions: COMPACT_SCHEMA_CONVENTIONS } : {}),
+          ...(Object.keys(compact.$defs).length > 0 ? { $defs: compact.$defs } : {}),
+          fieldSchemas: compact.fieldSchemas,
+        }
+      : { fieldSchemas }),
     ...(listAll
       ? {
           hint: 'fields: ["*"] lists all available field names in availableFields with empty fieldSchemas. Call taxharness_template with specific names (e.g. fields: ["w2s", "form1099Rs"]) to inspect their schemas.',
@@ -116,7 +127,7 @@ function buildStarterTemplate(options: z.infer<typeof TemplateArgsSchema> = {}):
 export function dispatchTemplateCall(rawArgs: unknown): McpToolCallResult {
   const parsed = TemplateArgsSchema.safeParse(rawArgs ?? {});
   if (parsed.success) {
-    if (parsed.data.fields !== undefined) return toolResult(lookupFieldSchemas(parsed.data.fields));
+    if (parsed.data.fields !== undefined) return toolResult(lookupFieldSchemas(parsed.data.fields, parsed.data.raw === true));
     return toolResult(buildStarterTemplate(parsed.data));
   }
   const field = String(parsed.error.issues[0]?.path[0] ?? "arguments");
@@ -134,7 +145,9 @@ export function dispatchTemplateCall(rawArgs: unknown): McpToolCallResult {
     state: STATE_CODES.join(", "),
   };
   return toolResult(
-    { error: `Unsupported ${field}.${choices[field] ? ` Choose from: ${choices[field]}.` : " Expected includeExamples to be a boolean."}` },
+    {
+      error: `Unsupported ${field}.${choices[field] ? ` Choose from: ${choices[field]}.` : ` Expected ${field === "raw" ? "raw" : "includeExamples"} to be a boolean.`}`,
+    },
     true,
   );
 }
