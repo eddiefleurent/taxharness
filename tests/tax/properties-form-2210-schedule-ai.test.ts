@@ -9,39 +9,30 @@ import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { computeScheduleAI } from "../../src/tax/form-2210-schedule-ai.js";
 import { TAX_YEARS } from "../helpers/property-harness.js";
 
-const FACTORS: readonly (readonly [bigint, bigint])[] = [
-  [4n, 1n],
-  [24n, 10n],
-  [3n, 2n],
-  [1n, 1n],
-];
+const IRS_ANNUALIZATION_FACTORS_TENTHS = [40n, 24n, 15n, 10n] as const;
+const IRS_ELAPSED_MONTHS = [3n, 5n, 8n, 12n] as const;
+const IRS_OASDI_RATE_BASIS_POINTS = 1_240n;
+const IRS_MEDICARE_RATE_BASIS_POINTS = 290n;
+const IRS_SE_ANNUALIZED_EARNINGS_FLOOR_CENTS = 400_00;
 
-const PRORATION: readonly (readonly [bigint, bigint])[] = [
-  [1n, 4n],
-  [5n, 12n],
-  [2n, 3n],
-  [1n, 1n],
-];
+const IRS_SOCIAL_SECURITY_WAGE_BASE_CENTS = {
+  2022: 147_000_00,
+  2023: 160_200_00,
+  2024: 168_600_00,
+  2025: 176_100_00,
+  2026: 184_500_00,
+} as const;
 
-const SS_RATES: readonly (readonly [bigint, bigint])[] = [
-  [496n, 1000n],
-  [2976n, 10000n],
-  [186n, 1000n],
-  [124n, 1000n],
-];
+const IRS_STANDARD_DEDUCTION_CENTS = {
+  2022: { mfj: 25_900_00, single: 12_950_00, hoh: 19_400_00, mfs: 12_950_00 },
+  2023: { mfj: 27_700_00, single: 13_850_00, hoh: 20_800_00, mfs: 13_850_00 },
+  2024: { mfj: 29_200_00, single: 14_600_00, hoh: 21_900_00, mfs: 14_600_00 },
+  2025: { mfj: 31_500_00, single: 15_750_00, hoh: 23_625_00, mfs: 15_750_00 },
+  2026: { mfj: 32_200_00, single: 16_100_00, hoh: 24_150_00, mfs: 16_100_00 },
+} as const;
 
-const MED_RATES: readonly (readonly [bigint, bigint])[] = [
-  [116n, 1000n],
-  [696n, 10000n],
-  [435n, 10000n],
-  [29n, 1000n],
-];
-
-function oracleMul(cents: number, num: bigint, den: bigint): number {
-  const prod = BigInt(cents) * num;
-  const half = den / 2n;
-  const q = prod >= 0n ? (prod + half) / den : -((-prod + half) / den);
-  return Number(q);
+function irsRoundRational(numerator: bigint, denominator: bigint): number {
+  return Number((numerator * 2n + denominator) / (denominator * 2n));
 }
 
 describe("Form 2210 Schedule AI full Part I/II and readiness gate", () => {
@@ -260,30 +251,32 @@ describe("Form 2210 Schedule AI full Part I/II and readiness gate", () => {
           expect(actual === undefined).toBe(false);
           if (!actual?.lines) return;
 
-          const expectedStd = filingStatus === "mfs" && spouseItemizes ? 0 : params.federal.standardDeductionCents;
+          const expectedStd = filingStatus === "mfs" && spouseItemizes ? 0 : IRS_STANDARD_DEDUCTION_CENTS[taxYear][filingStatus];
+          const ssWageBaseCents = IRS_SOCIAL_SECURITY_WAGE_BASE_CENTS[taxYear];
 
           for (let i = 0; i < 4; i++) {
-            const factor = FACTORS[i];
-            const pro = PRORATION[i];
-            const ssRate = SS_RATES[i];
-            const medRate = MED_RATES[i];
-            if (!factor || !pro || !ssRate || !medRate) continue;
+            const factorTenths = IRS_ANNUALIZATION_FACTORS_TENTHS[i];
+            const elapsedMonths = IRS_ELAPSED_MONTHS[i];
+            if (factorTenths === undefined || elapsedMonths === undefined) continue;
 
             const l1 = periodAgi[i] ?? 0;
-            const l3 = oracleMul(l1, factor[0], factor[1]);
+            const l3 = irsRoundRational(BigInt(l1) * factorTenths, 10n);
             const l4 = itemized[i] ?? 0;
-            const l6 = oracleMul(l4, factor[0], factor[1]);
+            const l6 = irsRoundRational(BigInt(l4) * factorTenths, 10n);
             const l8 = Math.max(l6, expectedStd);
             const l13 = Math.max(0, l3 - l8);
 
             const l28 = periodSe[i] ?? 0;
-            const annSe = oracleMul(l28, factor[0], factor[1]);
-            const l29 = oracleMul(params.federal.oasdiWageBaseCents, pro[0], pro[1]);
+            const annSe = irsRoundRational(BigInt(l28) * factorTenths, 10n);
+            const l29 = irsRoundRational(BigInt(ssWageBaseCents) * elapsedMonths, 12n);
             const l30 = periodW2Ss[i] ?? 0;
             const l31 = Math.max(0, l29 - l30);
-            const hasSe = annSe >= 400_00;
-            const l33 = hasSe ? oracleMul(Math.min(l28, l31), ssRate[0], ssRate[1]) : 0;
-            const l35 = hasSe ? oracleMul(l28, medRate[0], medRate[1]) : 0;
+            const hasSe = annSe >= IRS_SE_ANNUALIZED_EARNINGS_FLOOR_CENTS;
+            const ssAnnualizedDenominator = 10n * 10_000n;
+            const l33 = hasSe
+              ? irsRoundRational(BigInt(Math.min(l28, l31)) * factorTenths * IRS_OASDI_RATE_BASIS_POINTS, ssAnnualizedDenominator)
+              : 0;
+            const l35 = hasSe ? irsRoundRational(BigInt(l28) * factorTenths * IRS_MEDICARE_RATE_BASIS_POINTS, ssAnnualizedDenominator) : 0;
             const l36 = l33 + l35;
 
             expect(actual.lines.line3AnnualizedIncomeCents[i]).toBe(l3);
