@@ -22,7 +22,9 @@ const EducatorExpensesInputSchema = z.object({
 export type EducatorExpensesInput = z.infer<typeof EducatorExpensesInputSchema>;
 
 const StudentLoanInterestInputSchema = z.object({
-  interestPaidCents: zeroCents,
+  interestPaidCents: zeroCents.describe(
+    "Manual student loan interest paid in integer cents. Enter either form1098Es[] or this field, not both (amounts are summed and may double-count).",
+  ),
   spouseInterestPaidCents: NonNegativeCentsSchema.optional(),
   owner: ownerSchema.optional(),
   form1098EReceived: falseBool,
@@ -358,7 +360,9 @@ export const INDIVIDUAL_BREAKS_INPUT_FIELDS = {
   educatorExpenses: EducatorExpensesInputSchema.optional(),
   iraDeduction: IraDeductionInputSchema.optional(),
   qcd: QcdInputSchema.optional(),
-  studentLoanInterest: StudentLoanInterestInputSchema.optional(),
+  studentLoanInterest: StudentLoanInterestInputSchema.optional().describe(
+    "Student loan interest deduction facts (integer cents). Enter either form1098Es[] or studentLoanInterest.interestPaidCents, not both.",
+  ),
   saversCredit: SaversCreditInputSchema.optional(),
   adoptionCredit: AdoptionCreditInputSchema.optional(),
   homeOffice: HomeOfficeInputSchema.optional().describe(
