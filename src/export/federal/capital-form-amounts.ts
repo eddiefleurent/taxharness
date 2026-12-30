@@ -94,7 +94,7 @@ export function scheduleDForm8949Lots(input: TaxReturnInput, federal: Federal104
   return [
     ...form8949Lots(includedCapitalInput(input), federal.roundingMode),
     ...passThroughBasisLots(input, federal.scheduleD),
-    ...homeSaleForm8949Lots(input, federal.scheduleD, federal.individualBreaks?.homeSale),
+    ...homeSaleForm8949Lots(federal.scheduleD, federal.individualBreaks?.homeSale),
   ];
 }
 

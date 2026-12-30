@@ -14,6 +14,7 @@ import {
   type OfficialIrsTemplates,
   renderFullFilingPacketPdf,
   type StatePdfExportSummary,
+  shouldAttachForm8949,
 } from "../../export/index.js";
 import { extractPdfPages } from "../../export/pdf/pdf-merge.js";
 import { isRecord } from "../../tax/core/guards.js";
@@ -230,9 +231,9 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
 
     const files: Array<{ kind: string; path: string; bytes: number; isOfficialForm: boolean }> = [];
     const packetWarnings: string[] = [];
-    const hasCapitalLots = (input.capitalLots?.length ?? 0) > 0;
+    const hasForm8949 = shouldAttachForm8949(input, result);
     const form8949PageIndices =
-      hasOfficialTemplates && hasCapitalLots && federalPacket.readiness.manualSteps.length === 0
+      hasOfficialTemplates && hasForm8949 && federalPacket.readiness.manualSteps.length === 0
         ? federalPacket.form8949PageIndices
         : undefined;
     let reusableForm8949Bytes: Uint8Array | undefined;
@@ -259,12 +260,12 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       packetWarnings.push(
         `Official IRS AcroForm templates are not available for tax year ${input.taxYear}; exported ${federalFilename} as a transfer sheet only (do not mail to the IRS).`,
       );
-      if ((input.capitalLots?.length ?? 0) > 0) {
+      if (hasForm8949) {
         packetWarnings.push(
           `Standalone official Form 8949 PDF skipped for tax year ${input.taxYear} because official IRS AcroForm templates are unavailable.`,
         );
       }
-    } else if (hasCapitalLots) {
+    } else if (hasForm8949) {
       const template8949 = officialTemplates.f8949;
       let form8949Bytes: Uint8Array;
       if (reusableForm8949Bytes) {

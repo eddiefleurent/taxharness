@@ -27,6 +27,7 @@ import { buildPaperPacketAttachments } from "../../src/export/filing-plan/filing
 import { reconcileOfficialPdfFields } from "../../src/export/reconcile/runtime-reconcile.js";
 import { type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { comparablePacketLines } from "../../src/tax/index.js";
 
 const HOME_SALE_DESCRIPTION = "Sale of main home (Sec. 121)";
 
@@ -225,6 +226,9 @@ describe("property: Form 8949 Code H reporting for taxable IRC section 121 home 
             observedAdjustment = section.fields.text[row.adjustment];
             const adjustment = parseCents(observedAdjustment);
             const gainLoss = parseCents(section.fields.text[row.gainLoss]);
+            expect(section.fields.text[row.dateAcquired]).toBe("");
+            expect(section.fields.text[row.dateSold]).toBe("");
+            expect(section.fields.text[row.dateSold]).not.toBe("12/31/2025");
             expect(proceeds).toBe(amountRealizedCents);
             expect(basis).toBe(basisCents);
             expect(proceeds - basis + adjustment).toBe(taxableCents);
@@ -291,6 +295,44 @@ describe("property: Form 8949 Code H reporting for taxable IRC section 121 home 
       { numRuns: 60 },
     );
   });
+
+  it("projects home-sale-only Form 8949 box totals for the second opinion", () => {
+    fc.assert(
+      fc.property(
+        fc.record({
+          mode: fc.constantFrom("long" as const, "short" as const),
+          roundingMode: fc.constantFrom("cents" as const, "wholeDollar" as const),
+          basisDollars: fc.integer({ min: 100_000, max: 500_000 }),
+          gainDollars: fc.integer({ min: 250_001, max: 800_000 }),
+        }),
+        ({ mode, roundingMode, basisDollars, gainDollars }) => {
+          const isLong = mode === "long";
+          const draft = baseDraft(roundingMode, {
+            homeSale: {
+              salePriceCents: (basisDollars + gainDollars) * 100,
+              adjustedBasisCents: basisDollars * 100,
+              ownershipMonths: isLong ? 36 : 6,
+              useMonths: isLong ? 36 : 6,
+              ...(isLong ? {} : { isShortTerm: true }),
+            },
+          });
+          const input = TaxReturnInputSchema.parse(draft);
+          const result = calculateReturn(input);
+          expect(result.invariants).toEqual([]);
+          const box = isLong ? "F" : "C";
+          const excludedCents = isLong ? 25_000_000 : 0;
+          const gainCents = gainDollars * 100;
+          expect(comparablePacketLines(input, result).filter((row) => row.form === "Form 8949")).toEqual([
+            { form: "Form 8949", line: `${box}.d`, amountCents: (basisDollars + gainDollars) * 100 },
+            { form: "Form 8949", line: `${box}.e`, amountCents: basisDollars * 100 },
+            { form: "Form 8949", line: `${box}.g`, amountCents: isLong ? -25_000_000 : 0 },
+            { form: "Form 8949", line: `${box}.h`, amountCents: gainCents - excludedCents },
+          ]);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
 });
 
 const FORMS_DIR = resolve(process.cwd(), "assets/forms/2025");
@@ -321,6 +363,9 @@ describe.skipIf(!HAS_TEMPLATES)("official 2025 Form 8949 Code H home sale packet
     const merged = (await PDFDocument.load(packet.pdf, { parseSpeed: ParseSpeeds.Fastest })).getForm();
     const row = form8949RowFields(2, 0);
     expect(merged.getTextField(`f8949.${row.description}`).getText()).toBe(HOME_SALE_DESCRIPTION);
+    expect(merged.getTextField(`f8949.${row.dateAcquired}`).getText() ?? "").toBe("");
+    expect(merged.getTextField(`f8949.${row.dateSold}`).getText() ?? "").toBe("");
+    expect(merged.getTextField(`f8949.${row.dateSold}`).getText() ?? "").not.toBe("12/31/2025");
     expect(parseCents(merged.getTextField(`f8949.${row.proceeds}`).getText())).toBe(68_000_000);
     expect(parseCents(merged.getTextField(`f8949.${row.basis}`).getText())).toBe(36_000_000);
     expect(merged.getTextField(`f8949.${row.code}`).getText()).toBe("H");

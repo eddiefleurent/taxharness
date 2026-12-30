@@ -1,14 +1,12 @@
 import { sumSafeCents } from "../core/money.js";
-import type { CapitalLot, TaxReturnInput } from "../core/schemas.js";
+import type { CapitalLot } from "../core/schemas.js";
 import type { HomeSaleExclusionResult } from "../home-sale-exclusion.js";
 
 export function homeSaleForm8949Lots(
-  input: Pick<TaxReturnInput, "taxYear">,
   sd: { homeSaleShortTermGainCents?: number; homeSaleTaxableGainCents?: number },
   homeSale: HomeSaleExclusionResult | undefined,
 ): CapitalLot[] {
   if (!homeSale) return [];
-  const dateSold = `${input.taxYear}-12-31`;
   const make = (term: "short" | "long", taxableCents: number): CapitalLot => {
     const adjustmentCents = sumSafeCents([taxableCents, -homeSale.realizedGainOrLossCents]);
     return {
@@ -19,8 +17,8 @@ export function homeSaleForm8949Lots(
       term,
       covered: false,
       reportedOn1099B: false,
-      dateAcquired: "Various",
-      dateSold,
+      dateAcquired: "",
+      dateSold: "",
       proceedsCents: homeSale.amountRealizedCents,
       costBasisCents: homeSale.adjustedBasisCents,
       washSaleDisallowedCents: 0,

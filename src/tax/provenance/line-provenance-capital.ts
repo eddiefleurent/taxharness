@@ -99,7 +99,7 @@ export function buildForm8949AndScheduleD(ctx: Ctx): LineProvenance[] {
       : []),
   ];
   const passThroughLotSet = new Set<CapitalLot>(passThroughLots);
-  const homeSaleRows = homeSaleForm8949Lots(input, d, fed.individualBreaks?.homeSale);
+  const homeSaleRows = homeSaleForm8949Lots(d, fed.individualBreaks?.homeSale);
   const homeSaleLotSet = new Set<CapitalLot>(homeSaleRows);
 
   if (input.capitalLots.length > 0 || passThroughLots.length > 0 || homeSaleRows.length > 0) {
