@@ -1,4 +1,6 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { ID_43_FIELDS, mapId43Fields } from "../../src/export/states/pynr-hi-id-field-maps.js";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
@@ -277,5 +279,146 @@ describe("Idaho credit for tax paid to other states (Form 39R Part C, Form 40)",
     );
     const line42 = halfUp(BigInt(usd(100_000 - 31_500 - 9_622)) * 53n, 2_000n);
     expect(row.otherStateTaxCredits.map((item) => item.nonresidentTaxPaidOnOverlapCents)).toEqual([line42 - usd(410)]);
+  });
+});
+
+const ID_GROCERY_RATES: Record<TaxYear, { perPerson: number; seniorBonus: number }> = {
+  2022: { perPerson: 100, seniorBonus: 20 },
+  2023: { perPerson: 120, seniorBonus: 20 },
+  2024: { perPerson: 120, seniorBonus: 20 },
+  2025: { perPerson: 155, seniorBonus: 0 },
+  2026: { perPerson: 155, seniorBonus: 0 },
+};
+
+function calendarMonthsOver15Days(startIso: string, endIso: string): number {
+  const [sy, sm, sd] = startIso.split("-").map(Number);
+  const [ey, em, ed] = endIso.split("-").map(Number);
+  const counts = new Array<number>(12).fill(0);
+  for (
+    let cur = Date.UTC(sy ?? 0, (sm ?? 1) - 1, sd ?? 1), end = Date.UTC(ey ?? 0, (em ?? 1) - 1, ed ?? 1);
+    cur <= end;
+    cur += 86_400_000
+  ) {
+    const m = new Date(cur).getUTCMonth();
+    counts[m] = (counts[m] ?? 0) + 1;
+  }
+  return counts.filter((days) => days > 15).length;
+}
+
+describe("Idaho Form 43 part-year grocery credit residency-month proration (Idaho Code 63-3024A(5))", () => {
+  it("prorates by qualifying residency months divided by 12 regardless of income share across 2022-2026", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<TaxYear>(2022, 2023, 2024, 2025, 2026),
+        fc.constantFrom<FilingStatus>("single", "mfj", "mfs", "hoh"),
+        fc.constantFrom(35, 65),
+        fc.constantFrom(35, 65),
+        fc.integer({ min: 0, max: 3 }),
+        fc.constantFrom(0, 10, 50, 90, 100),
+        fc.integer({ min: 0, max: 12 }),
+        (taxYear, filingStatus, primaryAge, spouseAge, depCount, incomePct, residentMonths) => {
+          const input = draft(taxYear, "ID", 80_000, 0, {
+            filingStatus,
+            primaryAge,
+            spouseAge,
+            ...(depCount > 0 ? children(depCount) : {}),
+            partYearStates: [{ state: "ID", residency: "part_year", apportionmentRatio: incomePct / 100, residentMonths }],
+          });
+          const row = rowFor(input, "ID");
+          const { perPerson, seniorBonus } = ID_GROCERY_RATES[taxYear];
+          const filers = filingStatus === "mfj" ? 2 : 1;
+          const seniors = (primaryAge >= 65 ? 1 : 0) + (filingStatus === "mfj" && spouseAge >= 65 ? 1 : 0);
+          const fullGroceryCents = usd((filers + depCount) * perPerson + seniors * seniorBonus);
+          const expectedGroceryCents = halfUp(BigInt(fullGroceryCents) * BigInt(residentMonths), 12n);
+
+          expect(amountOf(row, "4b")).toBe(expectedGroceryCents);
+          expect(row.warnings.some((w) => w.code === "ID_GROCERY_RESIDENCY_MONTHS_REQUIRED")).toBe(false);
+
+          const taxBefore = amountOf(row, "3") ?? 0;
+          const ctc = amountOf(row, "4a") ?? 0;
+          const pbf = row.taxableIncomeCents > 0 ? PBF_CENTS : 0;
+          const netBeforeGrocery = Math.max(0, taxBefore - ctc) + pbf;
+          expect(row.totalTaxCents - (row.refundableCreditsCents ?? 0)).toBe(netBeforeGrocery - expectedGroceryCents);
+
+          if (incomePct === 0 && residentMonths > 0) {
+            expect(row.totalTaxCents).toBe(0);
+            expect(row.refundableCreditsCents).toBe(expectedGroceryCents);
+          }
+        },
+      ),
+      { numRuns: 120 },
+    );
+  });
+
+  it("counts calendar months strictly exceeding 15 days (15 -> 0, 16 -> 1) including leap years and Form 43 PDF alignment", () => {
+    const spans: readonly (readonly [TaxYear, string, string])[] = [
+      [2025, "2025-03-01", "2025-03-15"],
+      [2025, "2025-03-01", "2025-03-16"],
+      [2024, "2024-02-15", "2024-02-29"],
+      [2024, "2024-02-14", "2024-02-29"],
+      [2025, "2025-01-17", "2025-04-15"],
+      [2025, "2025-01-16", "2025-04-16"],
+      [2024, "2024-01-01", "2024-12-31"],
+    ];
+    for (const [taxYear, startDate, endDate] of spans) {
+      const expectedMonths = calendarMonthsOver15Days(startDate, endDate);
+      const entry = { state: "ID" as const, residency: "part_year" as const, apportionmentRatio: 0.9, startDate, endDate };
+      const input = draft(taxYear, "ID", 100_000, 0, { filingStatus: "mfj", primaryAge: 66, spouseAge: 40, partYearStates: [entry] });
+      const result = calculateReturn(input);
+      const row = result.stateReturns?.find((r) => r.code === "ID");
+      if (!row) throw new Error("Missing ID return");
+      const { perPerson, seniorBonus } = ID_GROCERY_RATES[taxYear];
+      const expectedGrocery = halfUp(BigInt(usd(2 * perPerson + seniorBonus)) * BigInt(expectedMonths), 12n);
+      expect(amountOf(row, "4b")).toBe(expectedGrocery);
+      expect(row.warnings.some((w) => w.code === "ID_GROCERY_RESIDENCY_MONTHS_REQUIRED")).toBe(false);
+
+      const pdf = mapId43Fields(input, row, result, entry);
+      expect(pdf.text[ID_43_FIELDS.yourselfMonth]).toBe(String(expectedMonths));
+      expect(pdf.text[ID_43_FIELDS.spouseMonth]).toBe(String(expectedMonths));
+    }
+  });
+
+  it("rounds residentDays half-up to twelfths using leap-year length and blocks when residency duration is missing", () => {
+    const leapHalf = rowFor(
+      draft(2024, "ID", 80_000, 0, {
+        partYearStates: [{ state: "ID", residency: "part_year", apportionmentRatio: 0.1, residentDays: 183 }],
+      }),
+      "ID",
+    );
+    expect(amountOf(leapHalf, "4b")).toBe(halfUp(BigInt(usd(120)) * 6n, 12n));
+
+    const days15 = rowFor(
+      draft(2025, "ID", 80_000, 0, {
+        partYearStates: [{ state: "ID", residency: "part_year", apportionmentRatio: 0.9, residentDays: 15 }],
+      }),
+      "ID",
+    );
+    expect(amountOf(days15, "4b")).toBe(0);
+
+    const days16 = rowFor(
+      draft(2025, "ID", 80_000, 0, {
+        partYearStates: [{ state: "ID", residency: "part_year", apportionmentRatio: 0.9, residentDays: 16 }],
+      }),
+      "ID",
+    );
+    expect(amountOf(days16, "4b")).toBe(halfUp(BigInt(usd(155)), 12n));
+
+    const missing = rowFor(
+      draft(2025, "ID", 80_000, 0, { partYearStates: [{ state: "ID", residency: "part_year", apportionmentRatio: 0.5 }] }),
+      "ID",
+    );
+    expect(amountOf(missing, "4b")).toBe(0);
+    expect(missing.warnings.some((w) => w.code === "ID_GROCERY_RESIDENCY_MONTHS_REQUIRED")).toBe(true);
+
+    const nonresident = rowFor(
+      draft(2025, "ID", 80_000, 0, { partYearStates: [{ state: "ID", residency: "nonresident", apportionmentRatio: 0.5 }] }),
+      "ID",
+    );
+    expect(amountOf(nonresident, "4b")).toBe(0);
+    expect(nonresident.warnings.some((w) => w.code === "ID_GROCERY_RESIDENCY_MONTHS_REQUIRED")).toBe(false);
+
+    const fullYear = calculateReturn(draft(2025, "ID", 80_000, 0)).state;
+    expect(fullYear.formName).toBe("Form 40");
+    expect(fullYear.lines.find((entry) => entry.line === "4b")?.amountCents).toBe(usd(155));
   });
 });

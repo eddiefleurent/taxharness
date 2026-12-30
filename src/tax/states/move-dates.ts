@@ -93,7 +93,12 @@ export function computeMoveDateProration(
   return { ok: true, residentDays, totalDays, apportionmentRatio };
 }
 
-export function residentMonthsAtLeast15Days(startDate: string | undefined, endDate: string | undefined, taxYear: number): number | null {
+function countResidentMonthsWithMinDays(
+  startDate: string | undefined,
+  endDate: string | undefined,
+  taxYear: number,
+  minDays: number,
+): number | null {
   if (!startDate || !endDate) return null;
   const start = parseIsoDate(startDate);
   const end = parseIsoDate(endDate);
@@ -108,10 +113,35 @@ export function residentMonthsAtLeast15Days(startDate: string | undefined, endDa
     const dim = month === 2 && isLeapYear(taxYear) ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0);
     const monthEndDoy = monthStartDoy + dim - 1;
     const overlap = Math.min(endDoy, monthEndDoy) - Math.max(startDoy, monthStartDoy) + 1;
-    if (overlap >= 15) months += 1;
+    if (overlap >= minDays) months += 1;
     monthStartDoy = monthEndDoy + 1;
   }
   return months;
+}
+
+export function residentMonthsAtLeast15Days(startDate: string | undefined, endDate: string | undefined, taxYear: number): number | null {
+  return countResidentMonthsWithMinDays(startDate, endDate, taxYear, 15);
+}
+
+export function residentMonthsMoreThan15Days(startDate: string | undefined, endDate: string | undefined, taxYear: number): number | null {
+  return countResidentMonthsWithMinDays(startDate, endDate, taxYear, 16);
+}
+
+export function resolveIdahoPartYearMonths(entry: StateResidency | undefined, taxYear: number): number | undefined {
+  if (!entry) return undefined;
+  if (entry.residentMonths !== undefined) {
+    if (entry.residentMonths <= 0) return 0;
+    const monthsRate = rateToRational(entry.residentMonths);
+    return Math.min(12, roundRationalHalfUpToCents(monthsRate.num, monthsRate.den));
+  }
+  const fromDates = residentMonthsMoreThan15Days(entry.startDate, entry.endDate, taxYear);
+  if (fromDates !== null) return fromDates;
+  if (entry.residentDays !== undefined) {
+    if (entry.residentDays <= 0) return 0;
+    const estimatedMonths = roundRationalHalfUpToCents(BigInt(entry.residentDays) * 12n, BigInt(daysInTaxYear(taxYear)));
+    return Math.min(12, estimatedMonths);
+  }
+  return undefined;
 }
 
 interface MoveDateValidation {
