@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { getMcpPrompt } from "../../src/mcp/core/prompts.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 
 interface Receipt {
@@ -57,6 +58,10 @@ describe("taxharness_receipts compact default", () => {
         for (const state of calculated.states.filter((entry) => entry.totalTaxCents !== 0)) {
           expect(compact.payload.receipts.find((receipt) => receipt.id === `state.${state.code}`)?.amountCents).toBe(state.totalTaxCents);
         }
+        const incomeTaxCents = calculated.federal.incomeTaxCents ?? 0;
+        expect(compact.payload.receipts.find((receipt) => receipt.id === "f1040.16")?.amountCents).toBe(
+          incomeTaxCents === 0 ? undefined : incomeTaxCents,
+        );
         expect(compact.payload.receipts.filter((receipt) => receipt.amountCents === 0)).toEqual([]);
         const listed = [...compact.payload.receipts.map((receipt) => receipt.id), ...compact.payload.availableLines];
         expect(listed.sort()).toEqual(full.payload.receipts.map((receipt) => receipt.id).sort());
@@ -65,6 +70,28 @@ describe("taxharness_receipts compact default", () => {
       }),
       { numRuns: 20 },
     );
+  });
+
+  it("selects the state receipt by state code or receipt id", () => {
+    const input = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "CA",
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Synthetic Employer", box1WagesCents: 9_000_000, box2FedWithheldCents: 0 }],
+    };
+    for (const selector of ["CA", "state.CA"]) {
+      expect(call({ input, lines: [selector] }).payload.receipts.map((receipt) => receipt.id)).toEqual(["state.CA"]);
+    }
+  });
+
+  it("tells cross-check prompts how to retrieve receipts omitted from the default", () => {
+    for (const name of ["cross_check_1040", "second_opinion_reconcile"]) {
+      const result = getMcpPrompt(name, {});
+      if (!result.ok) throw new Error(result.error);
+      const text = result.prompt.messages.map((entry) => entry.content.text).join("\n");
+      expect(text).toContain("lines: [...]");
+      expect(text).toContain("includeAll: true");
+    }
   });
 
   it("returns the full receipt for any listed line", async () => {

@@ -1,7 +1,7 @@
 import type { calculateReturn } from "../../tax/engine.js";
 import type { buildCalculationReceipts } from "../../tax/index.js";
 
-const HEADLINE_FEDERAL_IDS: ReadonlySet<string> = new Set(["f1040.11", "f1040.12", "f1040.15", "f1040.24", "f1040.34_or_37"]);
+const HEADLINE_FEDERAL_IDS: ReadonlySet<string> = new Set(["f1040.11", "f1040.12", "f1040.15", "f1040.16", "f1040.24", "f1040.34_or_37"]);
 
 const COMPACT_RECEIPTS_HINT = "Pass lines: [...] to inspect specific lines or includeAll: true for every receipt.";
 
