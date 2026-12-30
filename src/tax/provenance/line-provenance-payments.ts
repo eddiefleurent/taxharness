@@ -1,7 +1,8 @@
-import { miscOwner, taxParamsFor } from "../core/index.js";
+import { form1040LineLabels, miscOwner, taxParamsFor } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
 import { form1040BalanceLines } from "../form-1040-balance.js";
+import { seSlipFacts } from "./line-provenance-schedule-c.js";
 import {
   absentDocs,
   type Ctx,
@@ -10,7 +11,6 @@ import {
   infoReturnWithholdingFacts,
   nonEmptyOr,
   priorLine,
-  seSlipFacts,
   trace,
   w2DocFacts,
   w2Withheld,
@@ -385,7 +385,9 @@ export function line24(ctx: Ctx): LineProvenance {
     "1040.22.after-credits",
     "Form 1040 lines 17-22; Schedules 2 and 3",
     "Tax after nonrefundable credits (line 16 plus AMT, less credits including Schedule R via Schedule 3 line 6d)",
-    [priorLine(final, "16")],
+    fed.amtCents > 0
+      ? [priorLine(final, "16"), priorLine(final, `Schedule 2::${form1040LineLabels(fed.taxYear).schedule2Amt}`)]
+      : [priorLine(final, "16")],
     before,
   );
   t.total("total-tax", "1040.24.total", "Form 1040 line 24", "Total tax is tax after credits plus other taxes", [

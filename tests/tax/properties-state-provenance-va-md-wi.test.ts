@@ -151,8 +151,9 @@ describe("VA, MD, and WI state line provenance", () => {
                 : [],
           });
           const result = calculateReturn(input);
-          const mdProv = buildReturnProvenance(input, result).states.MD!;
-          checkStateDagAndSources(input, mdProv);
+          const prov = buildReturnProvenance(input, result);
+          const mdProv = prov.states.MD!;
+          checkStateDagAndSources(input, mdProv, prov.federal);
           const line = lineByKey(mdProv, "502SU ab");
           expect(line.amountCents).toBe((treasuryIntDollars + treasuryDivDollars) * 100);
           expect(stepRefs(line).join("|")).not.toContain("taxable-income");

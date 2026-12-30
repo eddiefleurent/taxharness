@@ -163,8 +163,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
 ENGINE_FACADE_FILES: frozenset[str] = frozenset({
     "src/tax/engine.ts",
     "src/tax/core-engine.ts",
-    "src/tax/index.ts",
-    "src/tax/states/index.ts",
+    "src/tax/index.ts", "src/tax/states/index.ts",
 })
 
 # Frozen, shrink-only allowlist of existing anchored modules legitimately exercised
@@ -187,7 +186,6 @@ ENGINE_FACADE_INDIRECT_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/states/ostc-drafts.ts",
     "src/tax/states/other-state-tax-credit.ts",
 })
-
 
 # Non-state src/tax/ files that are schemas, parameter tables, warning/readiness helpers, provenance formatters, orchestrators, or support utilities
 # rather than standalone federal calculators. New computational src/tax/ files must add anchors or be justified here.
@@ -273,6 +271,8 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/provenance/line-provenance-capital.ts",
     "src/tax/provenance/line-provenance-federal.ts",
     "src/tax/provenance/line-provenance-pass-through.ts",
+    "src/tax/provenance/line-provenance-schedule-c.ts",
+    "src/tax/provenance/line-provenance-state-upstream.ts",
     "src/tax/provenance/line-provenance-forms-extra.ts",
     "src/tax/provenance/line-provenance-forms.ts",
     "src/tax/provenance/line-provenance-income.ts",

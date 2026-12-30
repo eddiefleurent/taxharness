@@ -3,6 +3,7 @@ import { sumSafeCents } from "../core/money.js";
 import { scheduleThreeCreditsCents } from "../family-filing-readiness.js";
 import { individualBreakAmounts } from "../individual-breaks.js";
 import { buildScheduleSE } from "./line-provenance-business.js";
+import { buildScheduleC } from "./line-provenance-schedule-c.js";
 import { buildSchedule1 } from "./line-provenance-schedule1.js";
 import {
   type Ctx,
@@ -254,9 +255,8 @@ export function buildSchedule2(ctx: Ctx): LineProvenance[] {
   }
   if (fed.amtCents !== 0) {
     const t = formTrace("sched2", "Schedule 2", amtLine, "Alternative minimum tax");
-    const from = [priorLine(final, "16")];
-    if (input.isoBargainElementCents > 0)
-      from.push(t.fact("iso", "ISO bargain element", "input.isoBargainElementCents", input.isoBargainElementCents));
+    const form6251Ref = final.get("Form 6251::11");
+    const from = form6251Ref ? [form6251Ref, priorLine(final, "16")] : [priorLine(final, "16")];
     t.step(
       "amt",
       `schedule-2.${amtLine}`,
@@ -348,12 +348,7 @@ export function buildOtherSchedules(ctx: Ctx): LineProvenance[] {
     tA.step("itemized", "schedule-a.17", "Schedule A line 17; IRC §63(d)", statement, from, fed.deductionCents);
     out.push(finish(ctx, tA));
   }
-  if (fed.scheduleCNetProfitCents !== 0) {
-    const tC = formTrace("schedC", "Schedule C", "31", "Net profit or loss across businesses");
-    const f = tC.fact("net-profit", "Schedule C business profit", "input.scheduleCNetProfitCents", fed.scheduleCNetProfitCents);
-    tC.step("net", "schedule-c.31", "Schedule C line 31; IRC §162", "Net profit or (loss) from business", [f], fed.scheduleCNetProfitCents);
-    out.push(finish(ctx, tC));
-  }
+  out.push(...buildScheduleC(ctx));
   if (fed.scheduleEOrdinaryIncomeCents !== 0) {
     const tE = formTrace("schedE", "Schedule E", "41", "Reported ordinary income or loss");
     const f = tE.fact("sched-e", "Schedule E income or loss", "input.scheduleEOrdinaryIncomeCents", fed.scheduleEOrdinaryIncomeCents);
