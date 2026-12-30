@@ -204,13 +204,17 @@ function applySetCollection(
   const existingCount = readCollection(input, path).length;
   if (existingCount > 0 || !Array.isArray(value)) return setCollectionIssue(col, `${where}.field`, existingCount);
   const items: unknown[] = [];
+  const seenIds = new Set<string>();
   for (const [idx, item] of value.entries()) {
     if (!isRecord(item)) {
       return { path: `${where}.value.${idx}`, message: `op "set" on collection "${col}" requires each element to be a record object.` };
     }
     const id = item.id;
-    if (typeof id === "string" && items.some((entry) => isRecord(entry) && entry.id === id)) {
-      return { path: `${where}.value.${idx}.id`, message: "A record with that id already exists in this collection." };
+    if (typeof id === "string") {
+      if (seenIds.has(id)) {
+        return { path: `${where}.value.${idx}.id`, message: "A record with that id already exists in this collection." };
+      }
+      seenIds.add(id);
     }
     items.push(cloneJson(item));
   }

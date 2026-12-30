@@ -33,10 +33,10 @@ const PDF_VISUAL_AUDIT_INPUTS = [
 
 export function exportGateCacheMap(formalDir: string): Record<string, Omit<FormalCacheSpec, "name" | "cwd">> {
   const formal = (file: string) => path.join(formalDir, file);
-  const commonInputs = ["tsconfig.json", "package.json", path.join(formalDir, "**/*.ts")];
+  const commonInputs = ["tsconfig.json", "package.json"];
   return {
     "export-reconciliation": {
-      entrypoints: [formal("export/check-export-reconciliation.ts")],
+      entrypoints: [formal("export/check-export-reconciliation.ts"), formal("export/export-reconciliation-worker.ts")],
       extraInputs: [...commonInputs, ...EXPORT_RECONCILIATION_TEMPLATE_INPUTS],
     },
     "export-gate": { entrypoints: [formal("export/check-export-gate.ts")], extraInputs: [...commonInputs] },
