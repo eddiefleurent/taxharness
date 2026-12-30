@@ -31,8 +31,13 @@ def _rec_iso(be, incomplete=None):
     return r
 
 
-def _rec_1099c(amt, code=None):
-    r = {"box2AmountOfDebtDischargedCents": amt}
+def _rec_1099c(amt, code=None, b3=0, liable=False, fmv=0):
+    r = {
+        "box2AmountOfDebtDischargedCents": amt,
+        "box3InterestIncludedCents": b3,
+        "box5PersonallyLiable": liable,
+        "box7FairMarketValueOfPropertyCents": fmv,
+    }
     if code is not None:
         r["box6IdentifiableEventCode"] = code
     return r
@@ -92,6 +97,14 @@ def form_collection_expansion_sync_cases() -> list[dict]:
         {"name": "1099c-base-student-blocks-t11", "form982": {"studentLoanDeathOrDisability": True}, "form1099Cs": [_rec_1099c(500_000, "A")]},
         {"name": "1099c-explicit-match-no-excl", "form982": {"canceledDebtCents": 500_000}, "form1099Cs": [_rec_1099c(500_000, "B")]},
         {"name": "1099c-explicit-mismatch", "form982": {"canceledDebtCents": 300_000, "insolvency": True}, "form1099Cs": [_rec_1099c(500_000, "B")]},
+        {"name": "1099c-box3-one-cent-no-override", "form1099Cs": [_rec_1099c(500_000, "G", b3=1, liable=True)]},
+        {"name": "1099c-box3-explicit-one-cent-override", "form982": {"canceledDebtCents": 1}, "form1099Cs": [_rec_1099c(500_000, "G", b3=100_000, liable=True)]},
+        {"name": "1099c-box3-existing-zero-form982", "form982": {"canceledDebtCents": 0}, "form1099Cs": [_rec_1099c(500_000, "G", b3=1, liable=True)]},
+        {"name": "1099c-nonrecourse-property-one-cent-fmv", "form1099Cs": [_rec_1099c(500_000, "D", b3=1, liable=False, fmv=1)]},
+        {"name": "1099c-recourse-property-one-cent-fmv", "form1099Cs": [_rec_1099c(500_000, "D", b3=0, liable=True, fmv=1)]},
+        {"name": "1099c-mixed-recourse-box3-and-unsecured", "form1099Cs": [_rec_1099c(500_000, "D", b3=1, liable=True, fmv=1), _rec_1099c(200_000, "G", b3=0, liable=False, fmv=0)]},
+        {"name": "1099c-mixed-nonrecourse-and-unsecured", "form1099Cs": [_rec_1099c(500_000, "D", liable=False, fmv=400_000), _rec_1099c(200_000, "G", liable=False, fmv=0)]},
+        {"name": "1099c-mixed-nonrecourse-and-mixed-bk", "form1099Cs": [_rec_1099c(500_000, "D", liable=False, fmv=400_000), _rec_1099c(300_000, "A", liable=True), _rec_1099c(100_000, "G", liable=True)]},
         {"name": "ltc-zero-benefits", "form1099Ltcs": [_rec_ltc(b1=0, b2=0, qual=False)]},
         {"name": "ltc-qualified-terminal-perdiem", "form1099Ltcs": [_rec_ltc(b1=600_000, b2=200_000, qual=True, term=True, pd=True)]},
         {"name": "ltc-nonqualified-one-cent-chronic", "form1099Ltcs": [_rec_ltc(b1=1, b2=0, qual=False, chron=True, re=True)]},
@@ -155,7 +168,10 @@ def form_collection_expansion_sync_expected(case: dict) -> dict:
     r1099c = case.get("form1099Cs") or []
     fc, _ = _fold_1099c_model(
         [IntVal(r["box2AmountOfDebtDischargedCents"]) for r in r1099c],
+        [IntVal(r.get("box3InterestIncludedCents", 0)) for r in r1099c],
+        [BoolVal(bool(r.get("box5PersonallyLiable", False))) for r in r1099c],
         [BoolVal(r.get("box6IdentifiableEventCode") == "A") for r in r1099c],
+        [IntVal(r.get("box7FairMarketValueOfPropertyCents", 0)) for r in r1099c],
         BoolVal(f982 is not None),
         IntVal((f982 or {}).get("canceledDebtCents", 0)),
         BoolVal(bool((f982 or {}).get("title11Bankruptcy", False))),
@@ -197,7 +213,10 @@ def form_collection_expansion_sync_expected(case: dict) -> dict:
         (v98["warnMismatch"], "FORM_1098_SCHEDULE_A_MISMATCH"),
         (viso["warnIncomplete"], "ISO_EXERCISES_INCOMPLETE_PRICES"),
         (viso["warnMismatch"], "ISO_EXERCISES_BARGAIN_ELEMENT_MISMATCH"),
+        (vc["warnNonrecourse"], "FORM_1099C_NONRECOURSE_PROPERTY_DISPOSITION"),
+        (vc["warnRecourse"], "FORM_1099C_RECOURSE_PROPERTY_DISPOSITION"),
         (vc["warnMixed"], "FORM_1099C_MIXED_BANKRUPTCY_CODES"),
+        (vc["warnBox3"], "FORM_1099C_BOX3_INTEREST_REVIEW"),
         (vc["warnMismatch"], "FORM_1099C_FORM_982_MISMATCH"),
         (vc["warnInsolvency"], "FORM_1099C_INSOLVENCY_REVIEW"),
         (vltc["warnNonqual"], "FORM_1099_LTC_NONQUALIFIED_CONTRACT"),

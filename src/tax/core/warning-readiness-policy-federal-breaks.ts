@@ -77,6 +77,23 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     manualStep:
       "Separate Title 11 bankruptcy (Box 6 code A) and non-bankruptcy Form 1099-C discharges, or prepare Form 982 outside TaxHarness.",
   },
+  FORM_1099C_NONRECOURSE_PROPERTY_DISPOSITION: {
+    disposition: "blocking",
+    manualStep:
+      "Report the nonrecourse property disposition (Form 1099-C Box 5 unchecked with Box 7 FMV) on Form 8949, Schedule D, or Form 4797 using your adjusted basis under Treas. Reg. section 1.1001-2.",
+  },
+  FORM_1099C_RECOURSE_PROPERTY_DISPOSITION: {
+    disposition: "blocking",
+    manualStep:
+      "Bifurcate the recourse property disposition (Form 1099-C Box 5 checked with Box 7 FMV) into deemed sale gain or loss on Form 8949, Schedule D, or Form 4797 using adjusted basis and ordinary canceled-debt income under Treas. Reg. section 1.1001-2.",
+  },
+  FORM_1099C_BOX3_INTEREST_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Confirm whether Form 1099-C Box 3 interest was nondeductible personal interest, or exclude deductible interest under IRC section 108(e)(2) by entering the reduced amount in form982.canceledDebtCents.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 1099-C Box 3 interest treatment confirmed",
+  },
   FORM_1099C_INSOLVENCY_REVIEW: { disposition: "advisory" },
   FORM_1099C_FORM_982_MISMATCH: {
     disposition: "confirmable",

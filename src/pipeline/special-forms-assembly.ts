@@ -194,10 +194,35 @@ export function assemble1099Ltcs(form1099Ltcs: readonly Native1099Ltc[]): {
 export function assemble1099Cs(form1099Cs: readonly Native1099C[]): { form982?: Form982Input; warnings: SpecialFormAssemblyWarning[] } {
   const warnings: SpecialFormAssemblyWarning[] = [];
   if (form1099Cs.length === 0) return { warnings };
-  const canceledDebtCents = sumSafeCents(form1099Cs.map((r) => r.box2AmountOfDebtDischargedCents));
-  const hasBankruptcy = form1099Cs.some((r) => r.box6IdentifiableEventCode === "A");
-  const allBankruptcy = form1099Cs.every((r) => r.box6IdentifiableEventCode === "A");
+  const isNonrecourseProperty = (r: Native1099C): boolean => !r.box5PersonallyLiable && r.box7FairMarketValueOfPropertyCents > 0;
+  const hasNonrecourseProperty = form1099Cs.some(isNonrecourseProperty);
+  const hasRecourseProperty = form1099Cs.some((r) => r.box5PersonallyLiable && r.box7FairMarketValueOfPropertyCents > 0);
+  const codRecords = form1099Cs.filter((r) => !isNonrecourseProperty(r));
+  const canceledDebtCents = sumSafeCents(codRecords.map((r) => r.box2AmountOfDebtDischargedCents));
+  const hasBankruptcy = codRecords.some((r) => r.box6IdentifiableEventCode === "A");
+  const allBankruptcy = codRecords.length > 0 && codRecords.every((r) => r.box6IdentifiableEventCode === "A");
   const title11Bankruptcy = allBankruptcy;
+  if (hasNonrecourseProperty) {
+    warnings.push({
+      filename: "Form 1099-C",
+      message:
+        "Submitted Form 1099-C record(s) report a nonrecourse property disposition (Box 5 unchecked with Box 7 FMV populated); excluded from ordinary canceled-debt income under Treas. Reg. section 1.1001-2 and must be reported on Form 8949, Schedule D, or Form 4797 using adjusted basis.",
+    });
+  }
+  if (hasRecourseProperty) {
+    warnings.push({
+      filename: "Form 1099-C",
+      message:
+        "Submitted Form 1099-C record(s) report a recourse property disposition (Box 5 checked with Box 7 FMV populated); bifurcate ordinary canceled-debt income from deemed sale gain or loss on Form 8949, Schedule D, or Form 4797 using Box 7 FMV and adjusted basis.",
+    });
+  }
+  if (codRecords.some((r) => r.box3InterestIncludedCents > 0)) {
+    warnings.push({
+      filename: "Form 1099-C",
+      message:
+        "Submitted Form 1099-C record(s) include canceled interest in Box 3; confirm whether Box 3 interest was nondeductible personal interest or exclude deductible interest under IRC section 108(e)(2) via form982.canceledDebtCents.",
+    });
+  }
   if (hasBankruptcy && !allBankruptcy) {
     warnings.push({
       filename: "Form 1099-C",
