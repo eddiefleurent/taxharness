@@ -55,7 +55,7 @@ import { PASS_THROUGH_BASIS_FIELDS } from "./schemas-pass-through.js";
 import { ScheduleRInputSchema } from "./schemas-schedule-r.js";
 import { SPECIAL_CASES_INPUT_FIELDS } from "./schemas-special-cases.js";
 import { STATE_ADJUSTMENT_INPUT_FIELDS, StateResidencySchema } from "./schemas-state-inputs.js";
-import { STATE_PAYMENT_INPUT_FIELDS } from "./schemas-state-payments.js";
+import { STATE_ESTIMATE_HINT, STATE_PAYMENT_INPUT_FIELDS } from "./schemas-state-payments.js";
 import { PriorYearStateRefundWorksheetSchema } from "./schemas-state-refund.js";
 import { validateVintages } from "./validate-vintages.js";
 import { ReviewedWarningsSchema } from "./warning-readiness-policy.js";
@@ -356,14 +356,14 @@ const returnSchema = z.object({
   obbbDeductions: ObbbDeductionsInputSchema.optional(),
   dependentCareExpensesCents: zeroCents,
   dependentCareQualifyingPersons: QualifyingChildCountSchema.optional(),
-  employerDependentCareBenefitsCents: zeroCents,
+  employerDependentCareBenefitsCents: zeroCents.describe("Use either top-level field or w2s[].box10DependentCareBenefitsCents, not both."),
   dependentCareMfsException: falseBool,
   dependentCarePrimaryStudentOrDisabledMonths: careMonths,
   dependentCareSpouseStudentOrDisabledMonths: careMonths,
   spouseIncapableOfSelfCare: z.boolean().optional(),
   fedEstimatedPaymentsCents: zeroCents,
   ncEstimatedPaymentsCents: zeroCents,
-  stateEstimatedPaymentsCents: z.partialRecord(z.enum(US_STATE_CODES), NonNegativeCentsSchema).optional(),
+  stateEstimatedPaymentsCents: z.partialRecord(z.enum(US_STATE_CODES), NonNegativeCentsSchema).optional().describe(STATE_ESTIMATE_HINT),
   federalDependentCredits: FederalDependentCreditsSchema.optional().describe(
     "Dependent roster for CTC/ODC. Use { dependents: [] } to confirm there are none; omitting it blocks filing readiness (DEPENDENT_CREDIT_DEPENDENT_ROSTER).",
   ),

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { NonNegativeCentsSchema, US_STATE_CODES } from "./schemas-forms.js";
 
+export const STATE_ESTIMATE_HINT = 'Per-state estimated tax payments map in cents, e.g. {"IL": 200000}';
+
 const perState = () => z.partialRecord(z.enum(US_STATE_CODES), NonNegativeCentsSchema).optional();
 
 const VaScheduleAdjInputSchema = z.object({

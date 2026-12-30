@@ -1,7 +1,13 @@
 import { COMMUNITY_PROPERTY_STATES, isCommunityPropertyDomiciled, makeLineMath, resolveForm2555MagiContext } from "./core/index.js";
 import { sumSafeCents } from "./core/money.js";
 import { type TaxReturnInputDraft, W2_STATE_POSTAL_CODES } from "./core/schemas.js";
-import { form8962ReadinessIssue, isForm8863Complete, isScheduleEicComplete, missingForm8863DetailsMessage } from "./credit-readiness.js";
+import {
+  form8962ReadinessIssue,
+  isForm8863Complete,
+  isScheduleEicComplete,
+  missingForm8863DetailsMessage,
+  missingScheduleEicDetailsMessage,
+} from "./credit-readiness.js";
 import type { TaxCalculationResult } from "./results.js";
 import { SUPPORTING_FORMS, type SupportingFormDefinition, unmappedRequiredSupportingForms } from "./supporting-forms.js";
 
@@ -76,8 +82,7 @@ export function scopeFences(
   ) {
     reasons.push({
       code: "SCHEDULE_EIC_CHILD_DETAILS_INCOMPLETE",
-      message:
-        "Schedule EIC is missing required qualifying child details (name, SSN, birth year, relationship, residency, or age/disability answers). Complete Schedule EIC details before filing.",
+      message: missingScheduleEicDetailsMessage(input, federal.taxYear, federal.earnedIncomeCredit.tier),
     });
   }
   for (const form of unmappedRequiredSupportingForms(federal, supportingForms)) {

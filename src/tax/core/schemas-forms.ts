@@ -100,7 +100,10 @@ export const FederalDependentSchema = z.object({
       birthYear: z.number().int().min(1900).max(2100).optional(),
       relationship: z.string().optional(),
       monthsInUs: z.number().int().min(0).max(12).optional(),
-      youngerChild: z.boolean().optional(),
+      youngerChild: z
+        .boolean()
+        .optional()
+        .describe("True if child is younger than taxpayer (or spouse on MFJ), or permanently disabled (required for Schedule EIC)"),
       studentUnder24: z.boolean().optional(),
       disabled: z.boolean().optional(),
       qualifyingForEic: z.boolean().optional(),
