@@ -1,6 +1,6 @@
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
-import { scheduleThreeCreditsCents } from "../family-filing-readiness.js";
+import { scheduleOneAdditionalIncomeCents, scheduleThreeCreditsCents } from "../family-filing-readiness.js";
 import { form1040BalanceLines } from "../form-1040-balance.js";
 import type { TaxCalculationResult } from "../results.js";
 import { addForm4137Tips1z, addForm8919Wages1z } from "./line-provenance-1040-tips.js";
@@ -91,7 +91,7 @@ export function line1zExtraSteps(t: LineTrace, input: Ctx["input"], fed: Ctx["fe
 }
 
 export function additionalIncomeCents(fed: Ctx["fed"]): number {
-  return sumSafeCents([fed.otherIncomeCents, fed.scheduleCNetProfitCents, fed.scheduleEOrdinaryIncomeCents, fed.form4797OrdinaryLossCents]);
+  return scheduleOneAdditionalIncomeCents(fed);
 }
 
 export function line1a(ctx: Ctx): LineProvenance {

@@ -70,6 +70,13 @@ export function describeSchedule1(f: Federal1040Result): Schedule1Descriptor {
     -unemployment,
     -taxableStateTaxRefundCents,
   ]);
+  const form1099QTaxableCents = f.form1099Q?.totalTaxableEarningsCents ?? 0;
+  const sch1Line8zLabel =
+    form1099QTaxableCents > 0
+      ? sch1Line8zCents === form1099QTaxableCents
+        ? "Other income (Form 1099-Q taxable earnings)"
+        : "Other income"
+      : "Other income (Form 1099-MISC)";
 
   const partOneLines: ScheduleDescriptorLine[] = [
     {
@@ -91,7 +98,7 @@ export function describeSchedule1(f: Federal1040Result): Schedule1Descriptor {
     { line: "Sch 1 L8d", label: "Foreign earned income exclusion (Form 2555)", amountCents: foreignExclusionCents },
     { line: "Sch 1 L8g", label: "Alaska Permanent Fund dividends", amountCents: alaska },
     { line: "Sch 1 L8p", label: "Excess business loss (Form 461)", amountCents: excessBusinessLossLine8pCents },
-    { line: "Sch 1 L8z", label: "Other income (Form 1099-MISC)", amountCents: sch1Line8zCents },
+    { line: "Sch 1 L8z", label: sch1Line8zLabel, amountCents: sch1Line8zCents },
   ];
 
   const partTwoLines: ScheduleDescriptorLine[] = [

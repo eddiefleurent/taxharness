@@ -1,6 +1,7 @@
 import { sumSafeCents } from "../core/money.js";
 import { individualBreakAmounts } from "../individual-breaks.js";
 import { additionalIncomeCents } from "./line-provenance-1040-extra.js";
+import { schedule1OtherIncomeAttribution } from "./line-provenance-schedule1-other-income.js";
 import { type Ctx, finish, formTrace } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
@@ -29,11 +30,9 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   const { input, fed } = ctx;
   const out: LineProvenance[] = [];
   const addlIncome = additionalIncomeCents(fed);
-  if (addlIncome === 0 && fed.adjustmentsCents === 0) return out;
 
   const breaks = individualBreakAmounts(fed.individualBreaks);
   const part1Parts: { id: string; amountCents: number }[] = [];
-
   const schedCSource = input.scheduleCBusinesses?.length ? "input.scheduleCBusinesses" : "input.scheduleCNetProfitCents";
   const schedESource = input.scheduleEProperties?.length ? "input.scheduleEProperties" : "input.scheduleEOrdinaryIncomeCents";
   const hsaOtherIncomeCents = fed.hsa
@@ -45,15 +44,33 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   const unemployment = fed.unemploymentCompensationCents ?? 0;
   const alaska = fed.alaskaPermanentFundDividendsCents ?? 0;
   const stateRefund = fed.taxableStateTaxRefundCents ?? 0;
-  const line8zCents = sumSafeCents([
-    fed.otherIncomeCents,
-    -gambling,
-    -alaska,
-    -hsaOtherIncomeCents,
-    -excessBusinessLossLine8pCents,
-    -unemployment,
-    -stateRefund,
-  ]);
+  const form2555ExclusionCents = fed.form2555?.netExclusionCents ?? 0;
+  const nolLine8aCents = fed.nolCarryforward?.schedule1Line8aCents ?? 0;
+  const otherIncome = schedule1OtherIncomeAttribution(input, fed, {
+    hsaOtherIncomeCents,
+    form2555ExclusionCents,
+    gambling,
+    unemployment,
+    alaska,
+    stateRefund,
+    excessBusinessLossLine8pCents,
+  });
+  const { line8zCents, source: otherIncomeSource, label: otherIncomeLabel } = otherIncome;
+  const hasPart1Activity = [
+    stateRefund,
+    fed.scheduleCNetProfitCents,
+    fed.form4797OrdinaryLossCents,
+    fed.scheduleEOrdinaryIncomeCents,
+    fed.scheduleF?.line34NetFarmProfitCents ?? 0,
+    unemployment,
+    gambling,
+    form2555ExclusionCents,
+    nolLine8aCents,
+    alaska,
+    excessBusinessLossLine8pCents,
+    line8zCents,
+  ].some((amount) => amount !== 0);
+  if (!hasPart1Activity && addlIncome === 0 && fed.adjustmentsCents === 0) return out;
 
   emitPartLine(
     ctx,
@@ -123,12 +140,34 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   );
   emitPartLine(
     ctx,
+    "8a",
+    "Net operating loss deduction",
+    nolLine8aCents,
+    "input.nolCarryforward",
+    "Schedule 1 line 8a; IRC §172",
+    "Net operating loss deduction",
+    part1Parts,
+    out,
+  );
+  emitPartLine(
+    ctx,
     "8b",
     "Gambling winnings",
     gambling,
     "input.formW2Gs",
     "Schedule 1 line 8b; IRC §61",
     "Gambling winnings reported on Form W-2G",
+    part1Parts,
+    out,
+  );
+  emitPartLine(
+    ctx,
+    "8d",
+    "Foreign earned income exclusion (Form 2555)",
+    -form2555ExclusionCents,
+    "input.foreignEarnedIncome",
+    "Schedule 1 line 8d; Form 2555 line 45; IRC §911",
+    "Foreign earned income exclusion from Form 2555",
     part1Parts,
     out,
   );
@@ -157,9 +196,9 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   emitPartLine(
     ctx,
     "8z",
-    "Other income (Form 1099-MISC)",
+    otherIncomeLabel,
     line8zCents,
-    input.form1099Miscs.length > 0 ? "input.form1099Miscs" : "input.additionalIncomeCents",
+    otherIncomeSource,
     "Schedule 1 line 8z; IRC §61",
     "Other taxable income not reported elsewhere",
     part1Parts,
