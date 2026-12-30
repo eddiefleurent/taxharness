@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { availableParallelism } from "node:os";
 import path from "node:path";
-import type ts from "typescript5";
+import { Worker } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
 import { ALL_SCANNER_CATEGORIES, discoverTopLevelConstants, discoverTopLevelFunctions } from "../../formal/mutation/ast-mutants.ts";
 import {
@@ -11,18 +11,71 @@ import {
   selectTargetConstants,
   selectTargetFunctions,
 } from "../../formal/mutation/mutants.ts";
+import { syntaxErrorCount } from "../helpers/mutation-batch-check.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
-const tsMod: typeof ts = createRequire(import.meta.url)("typescript5");
 
 const PARSE_BATCH_COUNT = 12;
 
-function syntaxErrorCount(rel: string, text: string): number {
-  const sf = tsMod.createSourceFile(rel, text, tsMod.ScriptTarget.ESNext, false, tsMod.ScriptKind.TS) as ts.SourceFile & {
-    parseDiagnostics?: readonly ts.Diagnostic[];
-  };
-  return (sf.parseDiagnostics ?? []).filter((d) => d.category === tsMod.DiagnosticCategory.Error).length;
+interface BatchOutcome {
+  totalMutants: number;
+  invalid: string[];
+  error?: string;
 }
+
+function runBatchPool(batches: readonly (readonly string[])[]): Promise<BatchOutcome[]> {
+  const workerCount = Math.max(1, Math.min(6, availableParallelism()));
+  const workers = Array.from(
+    { length: workerCount },
+    () =>
+      new Worker(new URL("../helpers/mutation-batch-worker.ts", import.meta.url), { execArgv: ["--disable-warning=ExperimentalWarning"] }),
+  );
+  return new Promise((resolve, reject) => {
+    const outcomes = new Array<BatchOutcome>(batches.length);
+    let next = 0;
+    let done = 0;
+    let settled = false;
+    const finish = (error?: Error): void => {
+      if (settled) return;
+      settled = true;
+      for (const worker of workers) void worker.terminate();
+      if (error) reject(error);
+      else resolve(outcomes);
+    };
+    const dispatch = (worker: Worker): void => {
+      const id = next++;
+      if (id >= batches.length) return;
+      const rels = batches[id];
+      if (rels === undefined) return;
+      worker.postMessage({ id, rels, root: REPO_ROOT });
+    };
+    if (batches.length === 0) {
+      finish();
+      return;
+    }
+    for (const worker of workers) {
+      worker.on("message", (message: BatchOutcome & { id: number }) => {
+        if (settled) return;
+        if (message.error !== undefined) {
+          finish(new Error(message.error));
+          return;
+        }
+        outcomes[message.id] = { totalMutants: message.totalMutants, invalid: message.invalid };
+        done += 1;
+        if (done === batches.length) finish();
+        else dispatch(worker);
+      });
+      worker.on("error", (error) => finish(error instanceof Error ? error : new Error(String(error))));
+      dispatch(worker);
+    }
+  });
+}
+
+let outcomesPromise: Promise<BatchOutcome[]> | undefined;
+const batchOutcomes = (): Promise<BatchOutcome[]> => {
+  outcomesPromise ??= runBatchPool(PARSE_BATCHES);
+  return outcomesPromise;
+};
 
 function balancedBatches(rels: readonly string[], count: number): string[][] {
   const batches = Array.from({ length: count }, () => ({ rels: [] as string[], cost: 0 }));
@@ -275,22 +328,14 @@ describe("AST mutation discovery and operators", () => {
     expect(PARSE_BATCHES.every((batch) => batch.length > 0)).toBe(true);
   });
 
-  it.each(PARSE_BATCHES.map((rels, index) => ({ batch: index + 1, rels })))(
+  it.concurrent.each(PARSE_BATCHES.map((_, index) => ({ batch: index + 1, index })))(
     "generates zero unparsable mutants in target batch $batch",
-    ({ rels }) => {
-      let totalMutants = 0;
-      const invalid: string[] = [];
-      for (const target of MUTATION_TARGETS.filter(({ rel }) => rels.includes(rel))) {
-        const source = readFileSync(path.resolve(REPO_ROOT, target.rel), "utf8");
-        const mutants = generateMutants(target.rel, source, target.excludeFunctions, {
-          excludeConstants: target.excludeConstants,
-          categories: resolveTargetCategories(target),
-        });
-        totalMutants += mutants.length;
-        for (const mutant of mutants) if (syntaxErrorCount(target.rel, mutant.text) > 0) invalid.push(mutant.id);
-      }
-      expect(invalid).toEqual([]);
-      expect(totalMutants).toBeGreaterThan(6_000 / PARSE_BATCHES.length);
+    async ({ index }) => {
+      const outcomes = await batchOutcomes();
+      const outcome = outcomes[index];
+      if (outcome === undefined) throw new Error(`missing outcome for batch ${index + 1}`);
+      expect(outcome.invalid).toEqual([]);
+      expect(outcome.totalMutants).toBeGreaterThan(6_000 / PARSE_BATCHES.length);
     },
     60_000,
   );

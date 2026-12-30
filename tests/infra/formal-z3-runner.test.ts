@@ -1,7 +1,8 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_CHECK_TIMEOUT_MS, formatReport, resolveCheckTimeoutMs, runSingleCheck } from "../../scripts/verify/run-formal-z3.js";
 
 const ROOT = process.cwd();
@@ -31,7 +32,41 @@ function runPythonSnippet(code: string, extraEnv: Record<string, string> = {}): 
   return { status: run.status ?? -1, stdout: run.stdout, stderr: run.stderr };
 }
 
+function runProofConvergence(): Promise<{ status: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    if (!z3Python) throw new Error("no python interpreter with z3 available");
+    const workers = Math.max(2, Math.min(6, availableParallelism()));
+    execFile(
+      z3Python,
+      [CHECK_TAX, "--only", "obbb,qdcg_cents,form_8863,qbi_sstb_loss,qbi_multi,deduction_credit_worksheets"],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+        timeout: 90_000,
+        maxBuffer: 16 * 1024 * 1024,
+        env: {
+          ...process.env,
+          PYTHONDONTWRITEBYTECODE: "1",
+          TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0",
+          TAXHARNESS_Z3_TIMEOUT_MS: "30000",
+          TAXHARNESS_Z3_WORKERS: String(workers),
+        },
+      },
+      (error, stdout, stderr) => {
+        const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
+        resolve({ status: code, stdout: stdout ?? "", stderr: stderr ?? "" });
+      },
+    );
+  });
+}
+
+let proofRun: Promise<{ status: number; stdout: string; stderr: string }> | undefined;
+
 describe("Z3 formal runner speedup and soundness", () => {
+  beforeAll(() => {
+    if (z3Python) proofRun = runProofConvergence();
+  });
+
   it.skipIf(!z3Python)("formats retry durations in seconds without dividing by 1000 and sets max_tasks_per_child=1", () => {
     const code = `
 import importlib.util, json, sys
@@ -161,23 +196,9 @@ print(json.dumps({"val": val, "rejected": rejected, "late_elapsed_ms": late_elap
 
   it.skipIf(!z3Python)(
     "converges on default and explicit-tactic proofs with zero retries",
-    () => {
-      const run = spawnSync(
-        z3Python!,
-        [CHECK_TAX, "--only", "obbb,qdcg_cents,form_8863,qbi_sstb_loss,qbi_multi,deduction_credit_worksheets"],
-        {
-          cwd: ROOT,
-          encoding: "utf8",
-          timeout: 90_000,
-          env: {
-            ...process.env,
-            PYTHONDONTWRITEBYTECODE: "1",
-            TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0",
-            TAXHARNESS_Z3_TIMEOUT_MS: "30000",
-            TAXHARNESS_Z3_WORKERS: "2",
-          },
-        },
-      );
+    async () => {
+      const run = await proofRun;
+      if (run === undefined) throw new Error("proof convergence run was not started");
       expect(run.status, run.stderr).toBe(0);
       expect(run.stdout).toContain("retry timeout 0 ms");
       expect(run.stdout).not.toMatch(/^[ \t]*retry:/m);

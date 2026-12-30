@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -253,6 +253,16 @@ class Repo {
     const run = spawnSync("bun", [script, "--base", "base", ...extra], { cwd: this.dir, encoding: "utf8", env });
     return { status: run.status, output: `${run.stdout}\n${run.stderr}` };
   }
+
+  runAsync(script: string, ...extra: string[]): Promise<{ status: number | null; output: string }> {
+    const env = { ...GIT_ENV, TAXHARNESS_MAIN_JUDGE: undefined };
+    return new Promise((resolve) => {
+      execFile("bun", [script, "--base", "base", ...extra], { cwd: this.dir, encoding: "utf8", env }, (error, stdout, stderr) => {
+        const status = error === null ? 0 : typeof error.code === "number" ? error.code : null;
+        resolve({ status, output: `${stdout}\n${stderr}` });
+      });
+    });
+  }
 }
 
 const SMALL_GUARD_TEST = `import { expect, it } from "vitest";
@@ -268,90 +278,99 @@ const raiseProbeCeiling = (text: string): string => text.replace(/("src\/tax\/co
 const blindRules = (text: string): string =>
   text.replace(/(export function compareRules\([^)]*\): string\[\] \{)/, "$1\n  if (main !== undefined) return [];");
 
-describe("mutation rules on a real change", () => {
-  let repo: Repo;
+describe.concurrent("mutation rules on a real change", () => {
+  let template: Repo;
+
+  const cloneRepo = (): Repo => {
+    const repo = new Repo();
+    cpSync(template.dir, repo.dir, { recursive: true, verbatimSymlinks: true });
+    return repo;
+  };
 
   beforeAll(() => {
-    repo = new Repo();
+    template = new Repo();
     for (const entry of [
       ".bun-version",
-      "src",
       "formal/mutation",
       "scripts",
-      "config",
       "package.json",
       "tsconfig.json",
       "vite.config.ts",
       "vitest.config.ts",
       "vitest-projects.ts",
     ]) {
-      cpSync(path.join(ROOT, entry), path.join(repo.dir, entry), { recursive: true });
+      cpSync(path.join(ROOT, entry), path.join(template.dir, entry), { recursive: true });
     }
-    cpSync(path.join(ROOT, "formal/z3"), path.join(repo.dir, "formal/z3"), {
-      recursive: true,
-      filter: (from) => !from.includes("__pycache__"),
-    });
-    repo.write(GUARD, SMALL_GUARD_TEST);
-    repo.write("NOTICE", "taxharness\n");
-    repo.write(".gitignore", "node_modules\n.cache\nformal/.claim-finds\n");
-    symlinkSync(path.join(ROOT, "node_modules"), path.join(repo.dir, "node_modules"), "dir");
-    repo.git("init", "-q");
-    repo.commit("base");
-    repo.git("branch", "base");
+    for (const entry of ["src", "config", "formal/z3"]) {
+      symlinkSync(path.join(ROOT, entry), path.join(template.dir, entry), "dir");
+    }
+    template.write(GUARD, SMALL_GUARD_TEST);
+    template.write("NOTICE", "taxharness\n");
+    template.write(".gitignore", "node_modules\n.cache\nformal/.claim-finds\n");
+    symlinkSync(path.join(ROOT, "node_modules"), path.join(template.dir, "node_modules"), "dir");
+    template.git("init", "-q");
+    template.commit("base");
+    template.git("branch", "base");
   }, 60_000);
 
-  it("accepts a change that leaves the limits alone", () => {
+  it("accepts a change that leaves the limits alone", async () => {
+    const repo = cloneRepo();
     repo.change({ NOTICE: (text) => `${text}more\n` });
-    const { status, output } = repo.run(RULES_CLI);
+    const { status, output } = await repo.runAsync(RULES_CLI);
     expect(output).toContain("RESULT ok");
     expect(status).toBe(0);
   }, 60_000);
 
-  it("rejects a raised ceiling", () => {
+  it("rejects a raised ceiling", async () => {
+    const repo = cloneRepo();
     repo.change({ [LIMITS]: raiseProbeCeiling });
-    const { status, output } = repo.run(RULES_CLI);
+    const { status, output } = await repo.runAsync(RULES_CLI);
     expect(output).toContain("AST_CHECK_KILL_CEILINGS for src/tax/core/tapers.ts rises from 0 to 1");
     expect(status).toBe(1);
   }, 60_000);
 
-  it("rejects a raised ceiling when the same change also blinds the rule that would report it", () => {
+  it("rejects a raised ceiling when the same change also blinds the rule that would report it", async () => {
+    const repo = cloneRepo();
     repo.change({ [LIMITS]: raiseProbeCeiling, [RULES]: blindRules });
-    const { status, output } = repo.run(RULES_CLI);
+    const { status, output } = await repo.runAsync(RULES_CLI);
     expect(output).toContain("main's version judges it");
     expect(output).toContain("AST_CHECK_KILL_CEILINGS for src/tax/core/tapers.ts rises from 0 to 1");
     expect(status).toBe(1);
   }, 120_000);
 
-  it("rejects a change that only blinds the rule, because main's guard test fails against it", () => {
+  it("rejects a change that only blinds the rule, because main's guard test fails against it", async () => {
+    const repo = cloneRepo();
     const sharedCache = path.join(ROOT, "node_modules/.vitest-cache/_metadata.json");
     rmSync(sharedCache, { force: true });
     repo.change({ [RULES]: blindRules });
-    const { status, output } = repo.run(RULES_CLI);
+    const { status, output } = await repo.runAsync(RULES_CLI);
     expect(output).toContain("The edited judge fails main's own guard tests");
     expect(status).toBe(1);
     expect(existsSync(sharedCache), "a test run inside a copy must not touch the installed packages it shares").toBe(false);
   }, 120_000);
 
-  it("still reads the nightly finds when main's version judges the change", () => {
+  it("still reads the nightly finds when main's version judges the change", async () => {
+    const repo = cloneRepo();
     repo.change({ [RULES]: (text) => `${text}export const HARMLESS = 1;\n` });
     const finds = Object.keys(EQUIVALENT_MUTANTS)
       .slice(0, 1)
       .map((key) => ({ key, section: "one", input: "{}", detail: "two" }));
     repo.write("formal/.claim-finds/claim-finds-1.json", JSON.stringify(finds));
-    const { status, output } = repo.run(RULES_CLI, "--finds", "formal/.claim-finds");
+    const { status, output } = await repo.runAsync(RULES_CLI, "--finds", "formal/.claim-finds");
     rmSync(path.join(repo.dir, "formal/.claim-finds"), { recursive: true });
     expect(output).toContain("main's version judges it");
     expect(output).toContain(`disproved a harmless claim that is still declared: ${finds[0]?.key}`);
     expect(status).toBe(1);
   }, 120_000);
 
-  it("rejects a guard test that disappears and a PR check that stops running the guards", () => {
+  it("rejects a guard test that disappears and a PR check that stops running the guards", async () => {
+    const repo = cloneRepo();
     repo.change({
       [GUARD]: (text) => text.replace("still rejects", "used to reject"),
       "scripts/verify/pr-check-mutation-plan.ts": (text) =>
         text.replaceAll("formal/mutation/check-mutation-rules.ts", "formal/mutation/bun-version.ts"),
     });
-    const { status, output } = repo.run(RULES_CLI);
+    const { status, output } = await repo.runAsync(RULES_CLI);
     expect(output).toContain('loses the test "still rejects a raised ceiling"');
     expect(output).toContain(`no longer runs ${RULES_CLI}`);
     expect(status).toBe(1);

@@ -12,6 +12,7 @@ import { CLAIM_BUDGET } from "./mutation-limits.ts";
 import type { ClaimFind } from "./claim-finds.ts";
 
 const WORKER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "claim-worker.ts");
+const CLAIM_RUNTIME = typeof Reflect.get(globalThis, "Bun") === "object" ? process.execPath : "bun";
 const WORK_MARKS = [
   { rel: "src/tax/core-engine.ts", fn: "calculateReturnWithState", mark: "12, rawInput" },
   { rel: "src/tax/federal-income-sources.ts", fn: "calculateFederalIncomeSources", mark: "8" },
@@ -182,7 +183,7 @@ class ClaimProcess {
   private async start(): Promise<void> {
     if (this.child !== null) return;
     this.stderr = "";
-    this.child = spawn(process.execPath, [WORKER, JSON.stringify(this.config)], {
+    this.child = spawn(CLAIM_RUNTIME, [WORKER, JSON.stringify(this.config)], {
       cwd: this.config.dir,
       stdio: ["ignore", "ignore", "pipe", "ipc"],
     });
@@ -328,7 +329,7 @@ function argValue(name: string): string | undefined {
   return at < 0 ? undefined : process.argv[at + 1];
 }
 
-function mutantsForKeys(root: string, keys: ReadonlySet<string>): Mutant[] {
+export function mutantsForKeys(root: string, keys: ReadonlySet<string>): Mutant[] {
   const rels = new Set([...keys].map((key) => key.split("|")[0]));
   const found = MUTATION_TARGETS.filter((target) => rels.has(target.rel)).flatMap((target) =>
     generateMutants(target.rel, readFileSync(path.join(root, target.rel), "utf8"), target.excludeFunctions, {
