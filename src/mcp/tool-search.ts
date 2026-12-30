@@ -290,8 +290,10 @@ export function rankTools(
   const lower = text.toLowerCase();
   const exact = inArea.filter((tool) => tool.name === lower || tool.name === `taxharness_${lower}`);
   if (exact.length > 0) return exact;
+  const fragment = lower.replace(/^taxharness_/, "");
+  const directNames = fragment.length >= 3 ? inArea.filter((tool) => tool.name.slice("taxharness_".length).includes(fragment)) : [];
   const tokens = tokenizeQuery(text);
-  if (tokens.length === 0) return [];
+  if (tokens.length === 0) return directNames;
   const words = expandQueryWords(text, tokens);
   const direct = new Set(tokens);
   const paddedQuery = ` ${normalizePhrase(text)} `;
@@ -301,5 +303,7 @@ export function rankTools(
     .sort((a, b) => b.points - a.points || a.tool.name.localeCompare(b.tool.name));
   const top = scored[0]?.points ?? 0;
   const floor = top >= 8 ? top * 0.3 : 0;
-  return scored.filter((entry) => entry.points >= floor).map((entry) => entry.tool);
+  const ranked = scored.filter((entry) => entry.points >= floor).map((entry) => entry.tool);
+  const prefixes = directNames.filter((tool) => tool.name.startsWith(`taxharness_${fragment}`));
+  return [...new Set([...prefixes, ...directNames, ...ranked])];
 }

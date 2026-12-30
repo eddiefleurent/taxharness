@@ -53,10 +53,6 @@ export function applyBrokerWrapperSource(arrays: Partial<Record<string, unknown[
   return arrays;
 }
 
-export function printedWashSaleCents(lot: CapitalLot): number {
-  return lot.adjustmentCode === "W" && lot.adjustmentCents !== undefined ? Math.max(0, lot.adjustmentCents) : lot.washSaleDisallowedCents;
-}
-
 export interface EngineSaleEvidence {
   unnamed: boolean;
   gainLossCents?: number;

@@ -27,6 +27,7 @@ import {
   sanitizeIssues,
 } from "./sanitize.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
+import { printedWashSaleCents } from "./wash-sale-helpers.js";
 
 export const RECONCILE_EQUITY_COMP_TOOL: McpToolDefinition = {
   name: "taxharness_reconcile_equity_comp",
@@ -227,17 +228,20 @@ function buildWashSalesPayload(input: TaxReturnInput, labels: readonly string[])
       }
     : undefined;
   const includedLots = spouseOut ? input.capitalLots.filter((lot) => lot.owner !== "spouse") : input.capitalLots;
-  const brokerWashLots = includedLots.filter((lot) => lot.washSaleDisallowedCents > 0);
+  const brokerWashAmounts = includedLots.map(printedWashSaleCents).filter((cents) => cents > 0);
+  const brokerReportedDisallowedCents = sumSafeCents(brokerWashAmounts);
   const brokerReportedWashSales =
-    brokerWashLots.length > 0
+    brokerWashAmounts.length > 0
       ? {
-          lotCount: brokerWashLots.length,
-          totalDisallowedCents: sumSafeCents(brokerWashLots.map((lot) => lot.washSaleDisallowedCents)),
-          note: "Broker-reported wash-sale disallowances (washSaleDisallowedCents) are already reflected in Schedule D / Form 8949, even when cross-lot replacement chains is empty.",
+          lotCount: brokerWashAmounts.length,
+          totalDisallowedCents: brokerReportedDisallowedCents,
+          note: "Broker-reported wash-sale disallowances (washSaleDisallowedCents or Form 8949 code W adjustmentCents) are already reflected in Schedule D / Form 8949, even when cross-lot replacement chains is empty.",
         }
       : undefined;
   return {
     excludesSpouse: spouseOut,
+    brokerReportedDisallowedCents,
+    totalDisallowedCents: sumSafeCents([brokerReportedDisallowedCents, chain.appliedDisallowedCents]),
     appliedDisallowedCents: chain.appliedDisallowedCents,
     deferredBasisCarryforwardCents: chain.deferredBasisCarryforwardCents,
     permanentIraDisallowedCents: chain.permanentIraDisallowedCents,

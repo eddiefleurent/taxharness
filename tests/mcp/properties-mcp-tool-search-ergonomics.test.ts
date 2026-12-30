@@ -303,3 +303,8 @@ describe("clean-agent MCP tool search ergonomics", () => {
     }
   });
 });
+
+it("ranks tool name fragments first", () => {
+  for (const query of ["taxharness_ingest", "ingest", "GEST_FILE"]) expect(topMatches(query)[0], query).toBe("taxharness_ingest_files");
+  expect(topMatches("wash_sale")[0]).toBe("taxharness_inspect_wash_sales");
+});
