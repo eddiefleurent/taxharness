@@ -420,12 +420,12 @@ describe("Cross-account wash-sale replacement-share ledger laws", () => {
         washSaleDisallowedCents: 0,
       };
     });
-    const start = performance.now();
-    const analysis = analyzeCrossAccountWashSales(lots);
-    const elapsedMs = performance.now() - start;
+    const work = { candidateSteps: 0 };
+    const analysis = analyzeCrossAccountWashSales(lots, [], work);
     expect(analysis.matches).toHaveLength(2_500);
     expect(analysis.totalEstimatedDisallowedCents).toBe(25_000_000);
-    expect(elapsedMs).toBeLessThan(500);
+    expect(work.candidateSteps).toBeGreaterThan(0);
+    expect(work.candidateSteps).toBeLessThanOrEqual(8 * lots.length);
   });
 
   it("excludes IRC 475(f) mark-to-market losses and replacements from ledger matches and cross-account warnings", () => {

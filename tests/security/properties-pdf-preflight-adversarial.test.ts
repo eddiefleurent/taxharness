@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { PdfPageCountError, preflightPdfBytes } from "../../src/security/pdf-preflight.js";
+import { INGEST_MAX_PDF_NESTING_DEPTH } from "../../src/security/limits.js";
+import { PdfPageCountError, preflightPdfBytes, preflightPdfStructure } from "../../src/security/pdf-preflight.js";
 
 function document({ kid = 3, extra = "", content = "<< /Length 3 >>\nstream\nq Q\nendstream", trailer = "" } = {}) {
   let pdf = "%PDF-1.7\n";
@@ -17,8 +18,25 @@ function document({ kid = 3, extra = "", content = "<< /Length 3 >>\nstream\nq Q
   return `${pdf}xref\n0 5\n${offsets.join("\n")}\ntrailer\n<< /Size 5 /Root 1 0 R ${trailer} >>\nstartxref\n${pdf.length}\n%%EOF\n`;
 }
 
+function nestedMixed(levels: number): string {
+  let open = "";
+  let close = "";
+  for (let i = 0; i < levels; i++) {
+    if (i % 2 === 0) {
+      open += "[";
+      close = `]${close}`;
+    } else {
+      open += "<< /D ";
+      close = ` >>${close}`;
+    }
+  }
+  return `${open}0${close}`;
+}
+
 const valid = document();
-const check = (pdf: string) => preflightPdfBytes(new TextEncoder().encode(pdf), 2000000);
+const encode = (pdf: string) => new TextEncoder().encode(pdf);
+const check = (pdf: string) => preflightPdfBytes(encode(pdf), 2000000);
+const checkStructure = (pdf: string) => preflightPdfStructure(encode(pdf), 2000000);
 
 async function runQuietPdfLib<T>(fn: () => Promise<T>): Promise<T> {
   const origWarn = console.warn;
@@ -51,14 +69,38 @@ it.each([
   ["truncated signature", "%PD"],
   ["truncated header", "%PDF-1."],
   ["corrupt xref offset", valid.replace("0000000009", "9999999999")],
-  ["nested arrays", document({ extra: `/Data ${"[".repeat(32000)}0${"]".repeat(32000)}` })],
-  ["nested dictionaries", document({ extra: `/Data ${"<< /D ".repeat(16000)}0${" >>".repeat(16000)}` })],
   ["oversized length", document({ content: "<< /Length 2147483647 >>\nstream\nq Q\nendstream" })],
   ["cyclic page tree", document({ kid: 2 })],
   ["invalid object stream", document({ content: "<< /Type /ObjStm /N 2 /First 99 /Length 3 >>\nstream\nbad\nendstream" })],
   ["encrypted trailer", document({ trailer: "/Encrypt << /Filter /Standard /V 2 >>" })],
 ])("rejects %s within the preflight budget", async (_, pdf) => {
-  const start = performance.now();
   await expect(runQuietPdfLib(() => check(pdf))).rejects.toBeInstanceOf(PdfPageCountError);
-  expect(performance.now() - start).toBeLessThan(1000);
+});
+
+it.each([
+  ["nested arrays", document({ extra: `/Data ${"[".repeat(32000)}0${"]".repeat(32000)}` })],
+  ["nested dictionaries", document({ extra: `/Data ${"<< /D ".repeat(16000)}0${" >>".repeat(16000)}` })],
+])("rejects %s with too_complex before pdf-lib parses input", async (_, pdf) => {
+  expect(() => checkStructure(pdf)).toThrow(PdfPageCountError);
+  expect(() => checkStructure(pdf)).toThrow(/too_complex/);
+  await expect(check(pdf)).rejects.toBeInstanceOf(PdfPageCountError);
+  await expect(check(pdf)).rejects.toMatchObject({ reason: "too_complex" });
+});
+
+const maxInner = INGEST_MAX_PDF_NESTING_DEPTH - 1;
+
+it.each([
+  ["arrays", (levels: number) => `${"[".repeat(levels)}0${"]".repeat(levels)}`],
+  ["dictionaries", (levels: number) => `${"<< /D ".repeat(levels)}0${" >>".repeat(levels)}`],
+  ["mixed containers", nestedMixed],
+])("accepts %s at INGEST_MAX_PDF_NESTING_DEPTH and rejects depth + 1 with too_complex", async (_, buildNested) => {
+  const atCap = document({ extra: `/Data ${buildNested(maxInner)}` });
+  expect(checkStructure(atCap)).toEqual({ compressed: false });
+  await expect(check(atCap)).resolves.toEqual({ compressed: false });
+
+  const overCap = document({ extra: `/Data ${buildNested(maxInner + 1)}` });
+  expect(() => checkStructure(overCap)).toThrow(PdfPageCountError);
+  expect(() => checkStructure(overCap)).toThrow(/too_complex/);
+  await expect(check(overCap)).rejects.toBeInstanceOf(PdfPageCountError);
+  await expect(check(overCap)).rejects.toMatchObject({ reason: "too_complex" });
 });

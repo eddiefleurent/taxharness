@@ -448,14 +448,14 @@ describe("structured parser bounds, XLSX deduplication, and IBKR linear indexing
       },
     ]);
 
-    const timings: number[] = [];
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const start = performance.now();
-      await expect(readXlsx(archive)).rejects.toThrow(WorkbookError);
-      await expect(parseExcel1099(archive)).rejects.toThrow(WorkbookError);
-      timings.push(performance.now() - start);
-    }
-    expect(Math.min(...timings)).toBeLessThan(500);
+    const budget = createWorkbookBudget();
+    await expect(readXlsx(archive, { workbookBudget: budget })).rejects.toThrow(WorkbookError);
+    expect(budget.chars).toBeGreaterThan(budget.maxChars);
+    expect(budget.chars).toBeLessThanOrEqual(budget.maxChars + sharedText.length);
+    expect(budget.chars).toBeLessThan(100_000_000);
+    expect(budget.cells).toBeLessThanOrEqual(budget.maxCells);
+    expect(budget.cells).toBeLessThan(2_000);
+    await expect(parseExcel1099(archive)).rejects.toThrow(WorkbookError);
 
     await expect(
       importStructuredDocument(

@@ -132,6 +132,22 @@ export function workspaceState(ref: WorkspaceRef): "missing" | "workspace" | "em
   return entryKind(join(ref.dir, REVISIONS_DIR)) === "dir" ? "workspace" : "corrupt";
 }
 
+function isIntactWorkspace(ref: WorkspaceRef): boolean {
+  try {
+    if (workspaceState(ref) !== "workspace") return false;
+    const head = readHead(ref);
+    return head.ok && readRevisionBase(ref, head.value.head).ok;
+  } catch {
+    return false;
+  }
+}
+
+export function hubRestoreTarget(resolved: StoreResult<WorkspaceRef>): { dir: string; missing: boolean; intact: () => boolean } | null {
+  if (!resolved.ok) return null;
+  const ref = resolved.value;
+  return { dir: ref.dir, missing: entryKind(ref.dir) === "missing", intact: () => isIntactWorkspace(ref) };
+}
+
 function writeMeta(ref: WorkspaceRef, createdAt: string): void {
   const meta = { schemaVersion: WORKSPACE_SCHEMA_VERSION, kind: WORKSPACE_KIND, id: ref.id, createdAt };
   writeAtomicExclusive(join(ref.dir, META_FILE), `${JSON.stringify(meta, null, 2)}\n`);

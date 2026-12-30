@@ -286,9 +286,9 @@ describe("Staged-batch startup cleanup and explicit purge helpers", () => {
       return gatePath;
     });
 
-    const tSweep = performance.now();
-    expect(sweepExpiredBatches(root, nowMs)).toBe(tokens.length);
-    expect(performance.now() - tSweep).toBeLessThan(100);
+    const sweepStats = { lockAttempts: 0, gateSkips: 0, retries: 0, sleeps: 0 };
+    expect(sweepExpiredBatches(root, nowMs, sweepStats)).toBe(tokens.length);
+    expect(sweepStats).toEqual({ lockAttempts: tokens.length, gateSkips: tokens.length, retries: 0, sleeps: 0 });
     for (const token of tokens) expect(existsSync(join(dir, `${token}.json`))).toBe(true);
     for (const gatePath of gatePaths) {
       expect(existsSync(gatePath)).toBe(true);

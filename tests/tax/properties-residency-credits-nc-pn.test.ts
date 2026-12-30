@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mapNcD400Fields, mapNcSchedulePnFields, NC_D400_FIELDS, NC_SCHEDULE_PN_FIELDS } from "../../src/export/states/nc-field-maps.js";
 import { d, sumSafeCents } from "../../src/tax/core/index.js";
 import { makeLineMath } from "../../src/tax/core/line-math.js";
-import { type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
+import { type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { type FilingStateCode, STATE_MODULES } from "../../src/tax/states/index.js";
 
@@ -170,7 +170,7 @@ describe("ratio-of-tax state residency credit gating", () => {
     expect(tax(0)).toBe(tax(d(46_000)));
   });
 
-  it("WV: applies the care credit after calculating Schedule A tax", () => {
+  it("WV: blocks care credit for nonresidents and prorates it for part-year residents", () => {
     const base: TaxReturnInputDraft = {
       taxYear: 2025,
       filingStatus: "single",
@@ -189,9 +189,118 @@ describe("ratio-of-tax state residency credit gating", () => {
       { ...base, dependentCareExpensesCents: 0, partYearStates: [{ state: "WV", residency: "nonresident", apportionmentRatio: 0.5 }] },
       "WV",
     );
-    expect(nonresident.totalTaxCents).toBe(partYear.totalTaxCents);
-    expect(sumSafeCents([withoutCare.totalTaxCents, -nonresident.totalTaxCents])).toBe(d(300));
+    expect(nonresident.totalTaxCents).toBe(withoutCare.totalTaxCents);
+    expect(nonresident.totalTaxCents).toBeGreaterThan(partYear.totalTaxCents);
+    expect(sumSafeCents([withoutCare.totalTaxCents, -partYear.totalTaxCents])).toBe(d(150));
+    expect(warningCodes(partYear.warnings)).toContain("STATE_PART_YEAR_CREDIT_PRORATION");
     expect(warningCodes(nonresident.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+  });
+
+  it("WV: gates 2024-2026 care credit by residency and prorates part-year claims across rounding modes", () => {
+    const prorateOracle = (amountCents: number, num: bigint, den: bigint, mode: RoundingMode): number => {
+      const scaled = BigInt(amountCents) * num;
+      if (mode === "cents") return Number((scaled * 2n + den) / (2n * den));
+      const dollarDen = den * 100n;
+      return Number((scaled * 2n + dollarDen) / (2n * dollarDen)) * 100;
+    };
+    const ratioCases: readonly { ratio: number; num: bigint; den: bigint }[] = [
+      { ratio: 0.25, num: 1n, den: 4n },
+      { ratio: 0.5, num: 1n, den: 2n },
+      { ratio: 0.75, num: 3n, den: 4n },
+    ];
+    const modes: readonly RoundingMode[] = ["cents", "wholeDollar"];
+    const activeYears: readonly TaxYear[] = [2024, 2025, 2026];
+
+    for (const taxYear of activeYears) {
+      for (const mode of modes) {
+        const base: TaxReturnInputDraft = {
+          taxYear,
+          filingStatus: "mfj",
+          roundingMode: mode,
+          state: "WV",
+          w2s: [w2("WV", d(65_000), "primary"), w2("WV", d(35_000), "spouse")],
+          federalDependentCredits: {
+            primaryTin: "work_ssn",
+            spouseTin: "work_ssn",
+            dependents: [
+              { age: 4, tin: "work_ssn", meetsCitizenshipRequirement: true, qualifyingChildUnder17: true },
+              { age: 7, tin: "work_ssn", meetsCitizenshipRequirement: true, qualifyingChildUnder17: true },
+            ],
+          },
+          dependentCareExpensesCents: d(6_000),
+          dependentCareQualifyingPersons: 2,
+        };
+        const fullWithCare = calculateReturn(base);
+        const fullWithoutCare = calculateReturn({ ...base, dependentCareExpensesCents: 0 });
+        const fullYearCreditCents = sumSafeCents([fullWithoutCare.state.totalTaxCents, -fullWithCare.state.totalTaxCents]);
+        expect(fullYearCreditCents).toBeGreaterThan(0);
+
+        for (const { ratio, num, den } of ratioCases) {
+          const partYear = rowOf({ ...base, partYearStates: [{ state: "WV", residency: "part_year", apportionmentRatio: ratio }] }, "WV");
+          const nonresident = rowOf(
+            { ...base, partYearStates: [{ state: "WV", residency: "nonresident", apportionmentRatio: ratio }] },
+            "WV",
+          );
+          const nrNoCare = rowOf(
+            {
+              ...base,
+              dependentCareExpensesCents: 0,
+              partYearStates: [{ state: "WV", residency: "nonresident", apportionmentRatio: ratio }],
+            },
+            "WV",
+          );
+          expect(nonresident.totalTaxCents).toBe(nrNoCare.totalTaxCents);
+          expect(nonresident.totalTaxCents).toBe(prorateOracle(fullWithoutCare.state.totalTaxCents, num, den, mode));
+          expect(partYear.totalTaxCents).toBe(prorateOracle(fullWithCare.state.totalTaxCents, num, den, mode));
+          expect(partYear.totalTaxCents).toBeLessThan(nonresident.totalTaxCents);
+          expect(warningCodes(partYear.warnings)).toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+          expect(warningCodes(nonresident.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+        }
+      }
+    }
+
+    for (const taxYear of [2022, 2023] as const) {
+      const base: TaxReturnInputDraft = {
+        taxYear,
+        filingStatus: "single",
+        roundingMode: "cents",
+        state: "WV",
+        w2s: [w2("WV", d(55_000))],
+        federalDependentCredits: { primaryTin: "work_ssn", dependents: [{ age: 6, tin: "work_ssn", qualifyingChildUnder17: true }] },
+        dependentCareExpensesCents: d(3_000),
+        dependentCareQualifyingPersons: 1,
+      };
+      const fullWithCare = calculateReturn(base);
+      const fullWithoutCare = calculateReturn({ ...base, dependentCareExpensesCents: 0 });
+      expect(fullWithCare.state.totalTaxCents).toBe(fullWithoutCare.state.totalTaxCents);
+      const partYear = rowOf({ ...base, partYearStates: [{ state: "WV", residency: "part_year", apportionmentRatio: 0.5 }] }, "WV");
+      const nonresident = rowOf({ ...base, partYearStates: [{ state: "WV", residency: "nonresident", apportionmentRatio: 0.5 }] }, "WV");
+      expect(partYear.totalTaxCents).toBe(nonresident.totalTaxCents);
+    }
+
+    const lowIncomeBase: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "hoh",
+      roundingMode: "cents",
+      state: "WV",
+      w2s: [w2("WV", d(21_500))],
+      federalDependentCredits: { primaryTin: "work_ssn", dependents: [{ age: 5, tin: "work_ssn", qualifyingChildUnder17: true }] },
+      dependentCareExpensesCents: d(2_000),
+      dependentCareQualifyingPersons: 1,
+    };
+    const lowIncomeFull = calculateReturn(lowIncomeBase);
+    const lowIncomePy = rowOf(
+      { ...lowIncomeBase, partYearStates: [{ state: "WV", residency: "part_year", apportionmentRatio: 0.5 }] },
+      "WV",
+    );
+    const lowIncomeNr = rowOf(
+      { ...lowIncomeBase, partYearStates: [{ state: "WV", residency: "nonresident", apportionmentRatio: 0.5 }] },
+      "WV",
+    );
+    expect(lowIncomePy.totalTaxCents).toBe(prorateOracle(lowIncomeFull.state.totalTaxCents, 1n, 2n, "cents"));
+    expect(lowIncomeNr.totalTaxCents).toBeGreaterThan(lowIncomePy.totalTaxCents);
+    expect(warningCodes(lowIncomePy.warnings)).toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+    expect(warningCodes(lowIncomeNr.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
   });
 
   it("AR: applies the low-income table to eligible AR1000NR filers", () => {

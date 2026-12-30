@@ -2,6 +2,7 @@ import type { EngineRecords, Form1098Record } from "../ai/index.js";
 import { sumSafeCents } from "../tax/core/money.js";
 import type { CapitalLot, FilingStatus, Form1099Div, Form1099Int, TaxReturnInputDraft } from "../tax/core/schemas.js";
 import { stateWithholdingCentsForScheduleA } from "../tax/index.js";
+import type { CopySupersessionWork } from "./copy-supersession.js";
 import {
   type DedupeResult,
   dedupeExtractedRecords,
@@ -200,8 +201,9 @@ export function assemblePostExtractionRecords(input: {
   specialForms?: readonly NativeSpecialForms[];
   scheduleCOwner?: "primary" | "spouse";
   meta: NativeAssemblyMeta;
+  work?: CopySupersessionWork;
 }): PostExtractionAssemblyResult {
-  const { sinks, capitalLots, educationHealth = [], specialForms = [], scheduleCOwner = "primary", meta } = input;
+  const { sinks, capitalLots, educationHealth = [], specialForms = [], scheduleCOwner = "primary", meta, work } = input;
   adoptNativeAttribution(meta.twinGroups, meta.identities, meta.lifecycles, sinks, meta.recordOwners);
   const deduped = dedupeExtractedRecords(
     { ...sinks, scheduleCOwner },
@@ -213,6 +215,7 @@ export function assemblePostExtractionRecords(input: {
     meta.summaryFlags,
     meta.lifecycles,
     meta.mergeLineage,
+    work,
   );
   const dedupedEdu = dedupeEducationHealth(educationHealth);
   registerEducationHealthMeta(meta, dedupedEdu);
