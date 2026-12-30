@@ -16,13 +16,15 @@ function python(): string {
 }
 
 describe("allowlist audit and pr-check trigger properties", () => {
-  it("triggers export-gates and formal-states-txf for the shared cliff worker pool", () => {
+  it("skips export-gates and triggers state formal checks for the shared cliff worker pool", () => {
     const file = "formal/states/cliff-catalog.ts";
     const plan = planPrCheck({ base: "origin/main", changed: [file], root: ROOT });
     const exportGates = plan.steps.find((candidate) => candidate.name === "export-gates");
     const statesTxf = plan.steps.find((candidate) => candidate.name === "formal-states-txf");
-    expect(exportGates?.skipped).toBe(false);
+    const stateCliffs = plan.steps.find((candidate) => candidate.name === "formal-state-cliffs");
+    expect(exportGates?.skipped).toBe(true);
     expect(statesTxf?.skipped).toBe(false);
+    expect(stateCliffs?.skipped).toBe(false);
   });
 
   it("scans code after regex literals and ignores indicators inside strings and regexes", () => {

@@ -68,6 +68,14 @@ describe("pr-check path triggers", () => {
     expect(step(unrelated, "check-active-docs").skipped).toBe(true);
   });
 
+  it("triggers formal state checks on src/tax/core/params.ts changes", () => {
+    const file = "src/tax/core/params.ts";
+    const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+    expect(step(plan, "export-gates").skipped).toBe(true);
+    expect(step(plan, "formal-states-txf").skipped).toBe(false);
+    expect(step(plan, "formal-state-cliffs").skipped).toBe(false);
+  });
+
   it("triggers vite-build and bundle-budget on src/tax/engine.ts changes", () => {
     const file = "src/tax/engine.ts";
     const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
@@ -108,7 +116,7 @@ describe("pr-check path triggers", () => {
 
     const cliffFile = "formal/states/cliff-catalog.ts";
     const cliffPlan = planPrCheck({ base: "origin/main", changed: [cliffFile], root: workspace([cliffFile]) });
-    expect(step(cliffPlan, "export-gates").skipped).toBe(false);
+    expect(step(cliffPlan, "export-gates").skipped).toBe(true);
     expect(step(cliffPlan, "formal-states-txf").skipped).toBe(false);
     expect(step(cliffPlan, "formal-state-cliffs").skipped).toBe(false);
   });
@@ -210,12 +218,24 @@ describe("pr-check path triggers", () => {
     expect(step(plan, "formal-states-txf").skipped).toBe(true);
     expect(step(plan, "formal-state-cliffs").skipped).toBe(true);
 
-    for (const file of ["formal/export/check-txf-export.ts", "formal/federal/check-readiness-matrix.ts"]) {
-      const scoped = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
-      expect(step(scoped, "export-gates").skipped).toBe(false);
-      expect(step(scoped, "formal-states-txf").skipped).toBe(false);
-      expect(step(scoped, "formal-state-cliffs").skipped).toBe(false);
-    }
+    const exportFormal = planPrCheck({
+      base: "origin/main",
+      changed: ["formal/export/check-txf-export.ts"],
+      root: workspace(["formal/export/check-txf-export.ts"]),
+    });
+    expect(step(exportFormal, "export-gates").skipped).toBe(false);
+    expect(step(exportFormal, "formal-states-txf").skipped).toBe(false);
+    expect(step(exportFormal, "formal-state-cliffs").skipped).toBe(true);
+
+    const federalFormal = planPrCheck({
+      base: "origin/main",
+      changed: ["formal/federal/check-readiness-matrix.ts"],
+      root: workspace(["formal/federal/check-readiness-matrix.ts"]),
+    });
+    expect(step(federalFormal, "export-gates").skipped).toBe(true);
+    expect(step(federalFormal, "formal-states-txf").skipped).toBe(false);
+    expect(step(federalFormal, "formal-state-cliffs").skipped).toBe(true);
+
     const statesOnly = planPrCheck({
       base: "origin/main",
       changed: ["formal/states/check-state-tax.ts"],
@@ -223,7 +243,38 @@ describe("pr-check path triggers", () => {
     });
     expect(step(statesOnly, "formal-states-txf").skipped).toBe(false);
     expect(step(statesOnly, "formal-state-cliffs").skipped).toBe(false);
-    expect(step(statesOnly, "export-gates").skipped).toBe(false);
+    expect(step(statesOnly, "export-gates").skipped).toBe(true);
+  });
+
+  it("scopes export-gates, formal-states-txf, and formal-state-cliffs across random tax/export/formal subsets", () => {
+    const tagged: readonly { file: string; exportGates: boolean; statesTxf: boolean; stateCliffs: boolean }[] = [
+      { file: "src/export/reader.ts", exportGates: true, statesTxf: true, stateCliffs: false },
+      { file: "assets/forms/2025/f1040.pdf", exportGates: true, statesTxf: false, stateCliffs: false },
+      { file: "config/forms-2025.manifest.json", exportGates: true, statesTxf: false, stateCliffs: false },
+      { file: "scripts/dev/forms-2025.sha256", exportGates: true, statesTxf: false, stateCliffs: false },
+      { file: "formal/export/check-txf-export.ts", exportGates: true, statesTxf: true, stateCliffs: false },
+      { file: "formal/federal/check-readiness-matrix.ts", exportGates: false, statesTxf: true, stateCliffs: false },
+      { file: "formal/states/check-state-tax.ts", exportGates: false, statesTxf: true, stateCliffs: true },
+      { file: "src/tax/states/ca.ts", exportGates: false, statesTxf: true, stateCliffs: true },
+      { file: "src/tax/engine.ts", exportGates: false, statesTxf: false, stateCliffs: false },
+      { file: "src/mcp/server.ts", exportGates: false, statesTxf: false, stateCliffs: false },
+    ];
+    runProperty({
+      name: "tiered export and state formal triggers match independent oracle",
+      runs: 50,
+      baseSeed: 0x71e4_ed01,
+      generate: (rng) => {
+        const picked = tagged.filter(() => rng.bool(0.35));
+        return picked.length > 0 ? picked : [tagged[tagged.length - 1]!];
+      },
+      check: (picked) => {
+        const files = picked.map((entry) => entry.file);
+        const plan = planPrCheck({ base: "origin/main", changed: files, root: workspace(files) });
+        expect(step(plan, "export-gates").skipped).toBe(!picked.some((entry) => entry.exportGates));
+        expect(step(plan, "formal-states-txf").skipped).toBe(!picked.some((entry) => entry.statesTxf));
+        expect(step(plan, "formal-state-cliffs").skipped).toBe(!picked.some((entry) => entry.stateCliffs));
+      },
+    });
   });
 
   it("triggers formal-source-conservation on every conservation runtime surface and skips unrelated paths", () => {

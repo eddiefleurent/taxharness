@@ -79,7 +79,8 @@ describe("CI lanes cover the whole pr-check plan", () => {
   it("lists every shard of every lane exactly once in the pull_request matrix", () => {
     const all = workflowLanes();
     expect([...new Set(all.map((lane) => lane.name))].sort()).toEqual(["checks", "cliffs", "formal", "mutation", "tests"]);
-    expect(all.filter((lane) => lane.name === "mutation").length).toBeGreaterThanOrEqual(6);
+    expect(all.filter((lane) => lane.name === "mutation").length).toBe(2);
+    expect(all.filter((lane) => lane.name === "tests").length).toBe(3);
     for (const name of ["checks", "cliffs", "formal", "mutation", "tests"]) {
       const lanes = all.filter((lane) => lane.name === name);
       const count = lanes.length;
