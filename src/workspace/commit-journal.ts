@@ -51,7 +51,8 @@ export function hasPendingHubRecovery(root: string, hasReturn?: (id: string) => 
     try {
       const stat = lstatSync(join(root, name));
       if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
-      if (hasReturn?.(match[2]) && lstatSync(join(root, match[2]), { throwIfNoEntry: false })) continue;
+      const targetStat = lstatSync(join(root, match[2]), { throwIfNoEntry: false });
+      if (targetStat && (!targetStat.isDirectory() || targetStat.isSymbolicLink()) && hasReturn?.(match[2])) continue;
       return true;
     } catch (err) {
       if (errorCode(err) !== "ENOENT") throw err;
@@ -272,6 +273,7 @@ export function sweepStaleHubTrash(root: string, ops: HubTrashSweepOps): void {
   } catch {
     return;
   }
+  let changed = false;
   for (const name of entries) {
     const match = TRASH_DIR_PATTERN.exec(name);
     if (!match?.[1] || !match[2] || !isPidDead(Number(match[1]))) continue;
@@ -284,14 +286,21 @@ export function sweepStaleHubTrash(root: string, ops: HubTrashSweepOps): void {
         const target = ops.restoreTarget(id);
         if (target?.missing) {
           renameSync(candidate, target.dir);
-          syncDir(root);
+          changed = true;
+        } else if (target) {
+          const targetStat = lstatSync(target.dir, { throwIfNoEntry: false });
+          if (targetStat?.isDirectory() && !targetStat.isSymbolicLink()) {
+            rmSync(candidate, { recursive: true, force: true });
+            changed = true;
+          }
         }
       } else {
         rmSync(candidate, { recursive: true, force: true });
-        syncDir(root);
+        changed = true;
       }
     } catch (err) {
       void err;
     }
   }
+  if (changed) syncDir(root);
 }
