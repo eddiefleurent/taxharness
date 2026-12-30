@@ -1,4 +1,5 @@
 import { sumSafeCents } from "../core/money.js";
+import { form1099MiscOtherIncomeCents } from "../core/self-employment.js";
 import { individualBreakAmounts } from "../individual-breaks.js";
 import { additionalIncomeCents } from "./line-provenance-1040-extra.js";
 import { type Ctx, finish, formTrace } from "./line-provenance-support.js";
@@ -45,9 +46,10 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   const unemployment = fed.unemploymentCompensationCents ?? 0;
   const alaska = fed.alaskaPermanentFundDividendsCents ?? 0;
   const stateRefund = fed.taxableStateTaxRefundCents ?? 0;
+  const form2555ExclusionCents = fed.form2555?.netExclusionCents ?? 0;
   const line8zCents = sumSafeCents([
     fed.otherIncomeCents,
-    fed.form2555?.netExclusionCents ?? 0,
+    form2555ExclusionCents,
     -gambling,
     -alaska,
     -hsaOtherIncomeCents,
@@ -57,23 +59,27 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
   ]);
   const form1099QTaxableCents = fed.form1099Q?.totalTaxableEarningsCents ?? 0;
   const hasForm1099QIncome = form1099QTaxableCents > 0;
-  const form1099QOnly = hasForm1099QIncome && line8zCents === form1099QTaxableCents;
+  const remainingOtherIncomeCents = sumSafeCents([line8zCents, -(hasForm1099QIncome ? form1099QTaxableCents : 0)]);
+  const form1099QOnly = hasForm1099QIncome && remainingOtherIncomeCents === 0;
+  const miscOtherIncomeCents = sumSafeCents(input.form1099Miscs.map(form1099MiscOtherIncomeCents));
+  const hasMiscOtherIncome = miscOtherIncomeCents > 0;
   const otherIncomeLabel = form1099QOnly
     ? "Other income (Form 1099-Q taxable earnings)"
     : hasForm1099QIncome
       ? "Other income"
       : "Other income (Form 1099-MISC)";
-  const otherIncomeSource = [
-    ...(input.form1099Miscs.length > 0 ? ["input.form1099Miscs"] : []),
-    ...(hasForm1099QIncome ? ["input.form1099Qs"] : []),
-    ...(hasForm1099QIncome
-      ? !form1099QOnly && input.form1099Miscs.length === 0
-        ? ["input.additionalIncomeCents"]
-        : []
-      : input.form1099Miscs.length === 0
-        ? ["input.additionalIncomeCents"]
-        : []),
-  ].join(" + ");
+  const otherIncomeSources: string[] = [];
+  if (form1099QOnly) {
+    otherIncomeSources.push("input.form1099Qs");
+  } else {
+    if (hasMiscOtherIncome) otherIncomeSources.push("input.form1099Miscs");
+    if (hasForm1099QIncome) otherIncomeSources.push("input.form1099Qs");
+    const nonDocumentOtherIncomeCents = sumSafeCents([remainingOtherIncomeCents, -(hasMiscOtherIncome ? miscOtherIncomeCents : 0)]);
+    if (nonDocumentOtherIncomeCents !== 0 || otherIncomeSources.length === 0) {
+      otherIncomeSources.push("input.additionalIncomeCents");
+    }
+  }
+  const otherIncomeSource = otherIncomeSources.join(" + ");
 
   emitPartLine(
     ctx,
@@ -149,6 +155,17 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
     "input.formW2Gs",
     "Schedule 1 line 8b; IRC §61",
     "Gambling winnings reported on Form W-2G",
+    part1Parts,
+    out,
+  );
+  emitPartLine(
+    ctx,
+    "8d",
+    "Foreign earned income exclusion (Form 2555)",
+    -form2555ExclusionCents,
+    "input.foreignEarnedIncome",
+    "Schedule 1 line 8d; Form 2555 line 45; IRC §911",
+    "Foreign earned income exclusion from Form 2555",
     part1Parts,
     out,
   );

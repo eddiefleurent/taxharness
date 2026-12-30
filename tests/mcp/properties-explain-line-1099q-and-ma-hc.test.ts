@@ -24,6 +24,7 @@ interface ExplainLinePayload {
     given: Array<{ label: string; source: string; amountCents?: number }>;
     steps: Array<{ statement: string; amountCents: number }>;
   };
+  graph?: { transitiveFacts: Array<{ source: string; amountCents?: number }> };
 }
 
 describe("explain_line Schedule 1 line 8z 1099-Q provenance and MA Schedule HC export warning", () => {
@@ -127,6 +128,95 @@ describe("explain_line Schedule 1 line 8z 1099-Q provenance and MA Schedule HC e
         const targets = lineEditTargets(line, provenance.federal);
         expect(targets.map((target) => target.anchor)).toEqual(["review-section-tech"]);
         expect(targets[0]?.label).toBe("Edit 1099-MISC in Review");
+      }),
+      { numRuns: 12 },
+    );
+  });
+
+  it("reconciles a Form 2555 exclusion on Schedule 1 lines 8d and 10 with no other Part I income", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 13_000_000 }), (foreignWagesCents) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          roundingMode: "cents",
+          w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 20_000_000, box2FedWithheldCents: 1_000_000 }],
+          foreignEarnedIncome: [
+            {
+              owner: "primary",
+              qualifyingTest: "bona_fide_residence",
+              qualifyingDays: 365,
+              foreignEarnedWagesCents: foreignWagesCents,
+              electForeignEarnedIncomeExclusion: true,
+              electHousingExclusion: false,
+            },
+          ],
+        });
+        const line8dResult = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "8d" });
+        expect(line8dResult.isError).toBeUndefined();
+        const line8d = parseResult<ExplainLinePayload>(line8dResult);
+        expect(line8d.line.amountCents).toBe(-foreignWagesCents);
+        expect(line8d.line.label).toBe("Foreign earned income exclusion (Form 2555)");
+        expect(
+          line8d.line.given.some((fact) => fact.source === "input.foreignEarnedIncome" && fact.amountCents === -foreignWagesCents),
+        ).toBe(true);
+        expect(JSON.stringify(line8d.line)).not.toContain("No Schedule 1 Part I income -> $0");
+
+        const line10Result = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "10" });
+        expect(line10Result.isError).toBeUndefined();
+        const line10 = parseResult<ExplainLinePayload>(line10Result);
+        expect(line10.line.amountCents).toBe(-foreignWagesCents);
+        expect(JSON.stringify(line10.line)).not.toContain("No Schedule 1 Part I income -> $0");
+        expect(line10.graph?.transitiveFacts.some((fact) => fact.source === "input.foreignEarnedIncome")).toBe(true);
+
+        const result = calculateReturn(input);
+        const provenance = buildReturnProvenance(input, result);
+        const line8dProvenance = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "8d");
+        const line10Provenance = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "10");
+        expect(line8dProvenance?.amountCents).toBe(-foreignWagesCents);
+        expect(line10Provenance?.amountCents).toBe(-foreignWagesCents);
+        expect(line10Provenance?.steps.at(-1)?.from).toContain(line8dProvenance?.steps.at(-1)?.id);
+        expect(line10Provenance?.assumed).toEqual([]);
+      }),
+      { numRuns: 15 },
+    );
+  });
+
+  it("attributes 1099-Q income ahead of a 1099-MISC reporting only Schedule E rents", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 200_000 }), fc.integer({ min: 1, max: 2_000_000 }), (earningsCents, rentsCents) => {
+        const input = TaxReturnInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "none",
+          roundingMode: "cents",
+          w2s: [{ id: "w2", owner: "primary", employer: "Employer", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
+          form1099Qs: [
+            {
+              id: "q1",
+              payerName: "State 529 Plan",
+              box1GrossDistributionCents: earningsCents + 100_000,
+              box2EarningsCents: earningsCents,
+              box3BasisCents: 100_000,
+            },
+          ],
+          form1099Miscs: [{ id: "m1", payer: "Tenant", box1RentsCents: rentsCents }],
+        });
+        const result = dispatchReasoningTool("taxharness_explain_line", { input, form: "Schedule 1", line: "8z" });
+        expect(result.isError).toBeUndefined();
+        const payload = parseResult<ExplainLinePayload>(result);
+        expect(payload.line.amountCents).toBe(earningsCents);
+        expect(payload.line.given[0]?.source).toBe("input.form1099Qs");
+        expect(JSON.stringify(payload.line)).not.toContain("1099-MISC");
+
+        const calculation = calculateReturn(input);
+        const provenance = buildReturnProvenance(input, calculation);
+        const line = provenance.federal.find((entry) => entry.form === "Schedule 1" && entry.line === "8z");
+        if (!line) throw new Error("Missing Schedule 1 line 8z provenance");
+        const targets = lineEditTargets(line, provenance.federal);
+        expect(targets.map((target) => target.anchor)).toEqual([FORM_1099Q_ANCHOR]);
+        expect(targets.map((target) => target.label)).not.toContain("Edit 1099-MISC in Review");
       }),
       { numRuns: 12 },
     );
