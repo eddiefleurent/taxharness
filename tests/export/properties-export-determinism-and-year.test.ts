@@ -1,9 +1,15 @@
 import * as fc from "fast-check";
-import { PDFDocument } from "pdf-lib";
+import { ParseSpeeds, PDFDocument } from "pdf-lib";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fillOfficialIrsForms } from "../../src/export/acroform-filler.js";
 import { acroformToFiledPacket } from "../../src/export/acroform-to-filed-packet.js";
+import { acroFormYearPipeline } from "../../src/export/acroform-year-registry.js";
 import { FORM_1040_FIELDS } from "../../src/export/federal/f1040-fields.js";
+import { FORM_1040_2026_FIELDS } from "../../src/export/federal/f1040-fields-2026.js";
+import { SCHEDULE_B_FIELDS } from "../../src/export/federal/f1040sb-fields.js";
 import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
+import { UNYIELDING_PDF_SAVE } from "../../src/export/pdf/pdf-merge.js";
+import { stampDeterministicPdfMetadata } from "../../src/export/pdf/pdf-metadata.js";
 import { appendStateWorksheetPages, planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
 import { TAX_DISCLAIMER } from "../../src/export/transfer-sheet.js";
 import { exportTxf } from "../../src/export/txf/txf-export.js";
@@ -11,6 +17,7 @@ import { buildWorkpaperBundle } from "../../src/export/workpaper/workpaper-bundl
 import { verifyWorkpaperBundle } from "../../src/export/workpaper/workpaper-verify.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { secondOpinion } from "../../src/tax/index.js";
 
 const wageReturn = (taxYear: 2024 | 2025 | 2026, wagesCents: number, withheldCents: number): TaxReturnInputDraft => ({
   taxYear,
@@ -135,5 +142,130 @@ describe("generated state worksheets", () => {
     await appendStateWorksheetPages(doc, result, plan, undefined, input);
     const text = (await readPdfText(await doc.save())).replace(/\s+/g, " ");
     expect(text).toContain(TAX_DISCLAIMER);
+  });
+});
+
+async function syntheticFederalTemplate(fieldNames: readonly string[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([612, 792]);
+  const form = doc.getForm();
+  for (const name of new Set(fieldNames)) {
+    if (name.includes(".c")) {
+      form.createCheckBox(name).addToPage(page, { x: 10, y: 10, width: 12, height: 12 });
+    } else {
+      form.createTextField(name).addToPage(page, { x: 10, y: 10, width: 40, height: 10 });
+    }
+  }
+  return doc.save();
+}
+
+async function exportPacketForYear(taxYear: 2025 | 2026, wagesCents: number) {
+  const input = TaxReturnInputSchema.parse({
+    taxYear,
+    filingStatus: "single",
+    state: "none",
+    roundingMode: "wholeDollar",
+    w2s: [
+      { id: "w1", owner: "primary", employer: "Synthetic", box1WagesCents: wagesCents, box2FedWithheldCents: Math.round(wagesCents / 8) },
+    ],
+    form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: 210_000 }],
+  });
+  const result = calculateReturn(input);
+  const sources = acroFormYearPipeline(taxYear).federalFormSources;
+  const f1040Source = sources.find((entry) => entry.key === "f1040");
+  const f1040sbSource = sources.find((entry) => entry.key === "f1040sb");
+  if (!f1040Source || !f1040sbSource) throw new Error(`missing sources for ${taxYear}`);
+  const filled = await fillOfficialIrsForms(input, result, {
+    f1040: await syntheticFederalTemplate(f1040Source.signature),
+    f1040sb: await syntheticFederalTemplate(f1040sbSource.signature),
+  });
+  return { input, result, filled };
+}
+
+async function stripPdfTitle(bytes: Uint8Array): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(bytes, { parseSpeed: ParseSpeeds.Fastest });
+  doc.setTitle("");
+  return doc.save({ ...UNYIELDING_PDF_SAVE, updateFieldAppearances: false });
+}
+
+describe("multi-year PDF metadata stamping and untitled layout probing", { timeout: 120_000 }, () => {
+  it("stamps deterministic tax-year titles on exported 2025 and 2026 packets while preserving existing template titles", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    for (const taxYear of [2025, 2026] as const) {
+      vi.setSystemTime(new Date("2026-04-14T23:59:59.000Z"));
+      const first = await exportPacketForYear(taxYear, 9_500_000);
+      vi.setSystemTime(new Date("2027-02-01T12:00:00.000Z"));
+      const second = await exportPacketForYear(taxYear, 9_500_000);
+      expect(Buffer.from(second.filled.pdf).equals(Buffer.from(first.filled.pdf))).toBe(true);
+      const loaded = await PDFDocument.load(first.filled.pdf, { parseSpeed: ParseSpeeds.Fastest });
+      expect(loaded.getTitle()).toContain(String(taxYear));
+    }
+
+    const titled = await PDFDocument.create();
+    titled.setTitle("IT-40");
+    stampDeterministicPdfMetadata(titled, 2026);
+    expect(titled.getTitle()).toBe("IT-40");
+  });
+
+  it("reads exported 2025 and 2026 packets and their untitled copies with zero options", async () => {
+    for (const taxYear of [2025, 2026] as const) {
+      const { input, result, filled } = await exportPacketForYear(taxYear, 8_400_000);
+      const direct = await acroformToFiledPacket(filled.pdf);
+      expect(direct.ok, `${taxYear} direct`).toBe(true);
+      if (!direct.ok) continue;
+      expect(direct.packet.taxYear).toBe(taxYear);
+      expect(direct.packet.lines.some((line) => line.form === "Form 1040" && line.line === "1z")).toBe(true);
+      expect(secondOpinion(input, result, direct.packet, calculateReturn)).toMatchObject({ differences: 0, unresolved: 0 });
+
+      const untitled = await acroformToFiledPacket(await stripPdfTitle(filled.pdf));
+      expect(untitled.ok, `${taxYear} untitled`).toBe(true);
+      if (!untitled.ok) continue;
+      expect(untitled.packet.taxYear).toBe(taxYear);
+      expect(untitled.packet.lines).toEqual(direct.packet.lines);
+
+      const lone1040 = filled.forms.f1040;
+      if (!lone1040) throw new Error(`missing standalone f1040 for ${taxYear}`);
+      const untitledStandalone = await acroformToFiledPacket(await stripPdfTitle(lone1040));
+      expect(untitledStandalone.ok, `${taxYear} standalone untitled`).toBe(true);
+      if (!untitledStandalone.ok) continue;
+      expect(untitledStandalone.packet.taxYear).toBe(taxYear);
+    }
+  });
+
+  it("fails closed on untitled PDFs with ambiguous multi-year layouts", async () => {
+    const dual = await PDFDocument.create();
+    const page = dual.addPage([612, 792]);
+    const form = dual.getForm();
+    const bothNames = new Set([...Object.values(FORM_1040_FIELDS), ...Object.values(FORM_1040_2026_FIELDS)]);
+    for (const name of bothNames) {
+      if (name.includes(".c")) continue;
+      const field = form.createTextField(`f1040.${name}`);
+      field.setText("100");
+      field.addToPage(page, { x: 10, y: 10, width: 40, height: 10 });
+    }
+    expect(await acroformToFiledPacket(await dual.save())).toEqual({ ok: false, error: "no_recognized_fields" });
+
+    const sharedScheduleB = await PDFDocument.create();
+    const sbPage = sharedScheduleB.addPage([612, 792]);
+    const sbForm = sharedScheduleB.getForm();
+    for (const name of new Set(Object.values(SCHEDULE_B_FIELDS))) {
+      if (name.includes(".c")) continue;
+      const field = sbForm.createTextField(`f1040sb.${name}`);
+      field.setText("250");
+      field.addToPage(sbPage, { x: 10, y: 10, width: 40, height: 10 });
+    }
+    expect(await acroformToFiledPacket(await sharedScheduleB.save())).toEqual({ ok: false, error: "no_recognized_fields" });
+  });
+
+  it("surfaces a tax-year mismatch warning when comparing a 2025 PDF against a 2026 workspace", async () => {
+    const packet2025 = await exportPacketForYear(2025, 7_500_000);
+    const workspace2026 = await exportPacketForYear(2026, 7_500_000);
+    const extracted = await acroformToFiledPacket(packet2025.filled.pdf);
+    expect(extracted.ok).toBe(true);
+    if (!extracted.ok) return;
+    expect(extracted.packet.taxYear).toBe(2025);
+    const report = secondOpinion(workspace2026.input, workspace2026.result, extracted.packet, calculateReturn);
+    expect(report.compared).toBe(0);
+    expect(report.warnings.some((warning) => warning.includes("same tax year"))).toBe(true);
   });
 });
