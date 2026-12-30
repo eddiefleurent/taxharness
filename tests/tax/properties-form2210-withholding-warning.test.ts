@@ -129,4 +129,33 @@ describe("Form 2210 annual-totals warning and withholding safe harbor", () => {
       { numRuns: 40 },
     );
   });
+
+  it("warns on an undated estimated payment only when quarterly withholding arrives too late", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        wagesDollars,
+        basisPoints,
+        fc.integer({ min: 1, max: 500_000 }),
+        fc.boolean(),
+        async (dollars, share, estimatedCents, frontLoaded) => {
+          const wagesCents = dollars * 100;
+          const taxCents = totalTaxFor(wagesCents);
+          const priorTaxCents = Math.floor(taxCents / 200) * 100;
+          const withheldCents = between(priorTaxCents, taxCents - 100_000, share);
+          const codes = codesFor(
+            draft(wagesCents, withheldCents, {
+              fedEstimatedPaymentsCents: estimatedCents,
+              form2210: {
+                priorYearTaxCents: priorTaxCents,
+                priorYearAgiCents: 100_000_00,
+                quarterlyWithholdingCents: frontLoaded ? [withheldCents, 0, 0, 0] : [0, 0, 0, withheldCents],
+              },
+            }),
+          );
+          expect(codes.includes(WARNING)).toBe(!frontLoaded);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
 });

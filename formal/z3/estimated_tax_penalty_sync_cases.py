@@ -42,6 +42,7 @@ def _installment_rows(mode: str) -> list[dict]:
     rows = [_row({"quarterlyEstimatedPaymentsCents": paid}, {"estimatedPaymentsCents": sum(paid), **extra}, mode) for paid in (even, late, [450_000, 450_000, 449_900, 450_100]) for extra in ({}, withheld, {"excessSocialSecurityCreditCents": 100_100})]
     rows += [_row({"quarterlyWithholdingCents": rough}, {**withheld, **extra}, mode) for extra in ({}, {"excessSocialSecurityCreditCents": 70_300}, {"estimatedPaymentsCents": 100}, {"totalWithheldCents": 500_000})]
     rows += [_row({"quarterlyWithholdingCents": rough}, {**withheld, "estimatedPaymentsCents": 1}, mode)]
+    rows += [_row({"quarterlyWithholdingCents": detail}, {"totalWithheldCents": 9_000_000, "estimatedPaymentsCents": 100}, mode) for detail in ([0, 0, 0, 9_000_000], [9_000_000, 0, 0, 0])]
     rows += [_row({"quarterlyWithholdingCents": [900_000, 0, 0, 900_100]}, {"totalWithheldCents": 1_800_100}, mode), _row({"quarterlyWithholdingCents": [0, 0, 0, 0]}, {}, mode)]
     rows += [_row({"annualizedTaxCents": taxes}, extra, mode) for taxes in ([0, 0, 0, 2_000_000], [400_030, 900_070, 5_000_000, 5_000_000], [2_000_000, 100, 100, 9_000_000]) for extra in ({}, withheld, {"estimatedPaymentsCents": 100})]
     rows += [_row({"quarterlyEstimatedPaymentsCents": even, "annualizedTaxCents": [500_000, 800_000, 1_500_000, 2_000_000], "quarterlyWithholdingCents": rough}, {**withheld, "estimatedPaymentsCents": 1_800_000}, mode)]
