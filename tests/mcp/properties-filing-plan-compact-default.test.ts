@@ -1,5 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { getMcpPrompt } from "../../src/mcp/core/prompts.js";
+import { readMcpResource } from "../../src/mcp/core/server.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 
 const EXACT_KEYS = [
@@ -130,5 +132,19 @@ describe("taxharness_filing_plan compact default", () => {
     expect(full.plan.officialChannels.every((channel) => typeof channel.guidance === "string")).toBe(true);
     expect(byDefault.plan.officialChannels.some((channel) => Object.hasOwn(channel, "guidance"))).toBe(false);
     expect(full.plan.statePortals.map((portal) => portal.agencyName)).toEqual(["North Carolina Department of Revenue"]);
+  });
+
+  it("tells agents to pass compact: false for full option pros and keep default compact: true for readiness", () => {
+    const guide = readMcpResource("taxharness://guides/filing");
+    const prompt = getMcpPrompt("file_return", { taxYear: 2025 });
+    expect(guide.ok).toBe(true);
+    expect(prompt.ok).toBe(true);
+    const promptText = prompt.ok
+      ? prompt.prompt.messages.map((message) => (message.content.type === "text" ? message.content.text : "")).join("\n")
+      : "";
+    for (const text of [guide.ok ? guide.content.text : "", promptText]) {
+      expect(text).toMatch(/compact: false[^.]*pros/i);
+      expect(text).toMatch(/compact: true[^.]*readiness/i);
+    }
   });
 });

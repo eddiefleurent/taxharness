@@ -24,13 +24,13 @@ On the local stdio MCP server (which starts in compact mode — `tools/list` sho
 
 1. Call `taxharness_validate` on the `TaxReturnInput` payload. Fix every issue before continuing: unknown keys fail validation, and `hints` flag amounts that look like whole dollars instead of integer cents.
 2. Call `taxharness_calculate` to confirm deterministic totals and zero unresolved `invariants`. Both tools return `filingReadiness` and `blockingReasons` (for example `CENTS_ESTIMATE`: set `roundingMode` to `wholeDollar`; `DEPENDENT_CREDIT_DEPENDENT_ROSTER`: enter the confirmed roster in `federalDependentCredits`).
-3. Call `taxharness_filing_plan` with `{ input }` (or `{ workspace }`).
+3. Call `taxharness_filing_plan` with `{ input }` (or `{ workspace }`) using the default `compact: true` for readiness checks.
    - **If `readyToFile === false`:** STOP immediately. Present `blockingReasons` and `manualSteps` to the user and resolve them before transferring any numbers.
    - Do not assume IRS Direct File is available; see `officialChannels[]` and confirm current status on irs.gov and your state revenue department's portal.
 
 ## 2. Present All Eligible Filing Options
 
-Show every option from `plan.options[]` side-by-side with its **eligibility**, **estimated cost (`estimatedCostUsd`)**, **pros**, **cons**, and any **disqualifiers** (prices as of 2026 — verify current pricing on each portal):
+Before presenting the provider comparison, call `taxharness_filing_plan` with `compact: false` (the default `compact: true` omits `pros` and portal guidance) so every option returns its full benefits. Show every option from `plan.options[]` side-by-side with its **eligibility**, **estimated cost (`estimatedCostUsd`)**, **pros**, **cons**, and any **disqualifiers** (prices as of 2026 — verify current pricing on each portal):
 
 - **FreeTaxUSA** ($0 federal / ~$15.99 state; full federal + multi-state + part-year; supports 1099-B summary + Form 8949 PDF upload)
 - **OLT (OnLine Taxes)** ($0 federal / ~$9.95 state, or $0 state under IRS Free File AGI limits)
