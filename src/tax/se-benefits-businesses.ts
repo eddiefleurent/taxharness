@@ -15,7 +15,7 @@ export interface OwnerSeBusiness {
 export interface OwnerSeEarnings {
   profitCents: number;
   deductibleHalfSeTaxCents: number;
-  businesses?: readonly OwnerSeBusiness[];
+  businesses: readonly OwnerSeBusiness[];
   otherScheduleCProfitCents?: number;
   positiveProfitCents?: number;
 }

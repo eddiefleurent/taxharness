@@ -132,7 +132,7 @@ export function calculateSeRetirementDeduction(
   math: LineMath,
 ): SeRetirementResult | undefined {
   const results = (["primary", "spouse"] as const).flatMap((owner) =>
-    (se[owner].businesses ?? []).flatMap((business) =>
+    se[owner].businesses.flatMap((business) =>
       business.sepContributionCents
         ? [
             calculatePlan(

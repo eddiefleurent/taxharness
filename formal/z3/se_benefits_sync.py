@@ -96,6 +96,68 @@ def solo_401k_model(
     }
 
 
+def shared_owner_cap_model(requests: list, limit415c, mutant: str | None = None) -> list:
+    """IRC 415(c): one owner's SEP deductions across Schedule C businesses share a single annual limit."""
+    remaining = limit415c
+    allowed = []
+    for requested in requests:
+        deduction = _min2(requested, limit415c if mutant == "cap_per_business" else remaining)
+        remaining = remaining - deduction
+        allowed.append(deduction)
+    return allowed
+
+
+def business_sep_expected(case: dict, mode: str) -> dict | None:
+    year_limit = SE_RETIREMENT_PARAMS[case["year"]][0]
+    owners = ("primary", "spouse") if case["status"] == "mfj" else ("primary",)
+    rows, deductions, capacity, contributed = [], [], 0, 0
+    for owner in owners:
+        owned = [b for b in (case.get("businesses") or []) if b["owner"] == owner]
+        sched_c = case[f"{owner}Profit"]
+        residual = sched_c - sum(b["profitCents"] for b in owned)
+        positive = sum(max(0, b["profitCents"]) for b in owned) + max(0, residual)
+        owner_rows = []
+        for b in [b for b in owned if b.get("sepContributionCents")]:
+            profit = b["profitCents"]
+            share = IntVal(0)
+            if profit > 0:
+                share = _round_nonneg(IntVal(case[f"{owner}HalfSe"] * profit), IntVal(positive), mode)
+            half = concrete_values({"v": share})["v"]
+            vals = concrete_values(sep_ira_model(IntVal(profit), IntVal(half), IntVal(b["sepContributionCents"]), IntVal(0), IntVal(year_limit), mode))
+            names = {key: b[source] for key, source in (("sponsoringBusinessId", "id"), ("sponsoringBusinessName", "businessName")) if source in b}
+            owner_rows.append((b, {"planType": "sep_ira", "owner": owner, **names, "businessHalfSeTaxShareCents": half, "netAdjustedSeEarningsCents": vals["netAdjustedSeEarningsCents"], "section415cLimitCents": year_limit, "electiveDeferral402gLimitCents": 0, "catchUpLimitCents": 0, "w2ElectiveDeferralsCents": 0, "allowedEmployeeDeferralCents": 0, "catchUpDeferralCents": 0, "employerContributionCapCents": vals["employerContributionCapCents"], "allowedEmployerContributionCents": vals["allowedEmployerContributionCents"], "deductionCents": vals["deductionCents"], "excessContributionCents": vals["excessContributionCents"]}))
+        allowed = shared_owner_cap_model([IntVal(r["deductionCents"]) for _, r in owner_rows], IntVal(year_limit))
+        for (b, row), value in zip(owner_rows, allowed):
+            deduction = concrete_values({"v": value})["v"]
+            deductions.append({"owner": owner, **({"id": b["id"]} if "id" in b else {}), "deductionCents": deduction})
+            contributed += row["deductionCents"] + row["excessContributionCents"]
+            rows.append(row)
+        capacity += min(year_limit, sum(r["employerContributionCapCents"] for _, r in owner_rows))
+    if not rows:
+        return None
+    if len(rows) == 1:
+        return rows[0]
+    total = sum(d["deductionCents"] for d in deductions)
+    summary = {k: v for k, v in rows[0].items() if k not in ("sponsoringBusinessId", "sponsoringBusinessName", "businessHalfSeTaxShareCents")}
+    return {**summary, "businessDeductions": deductions, "netAdjustedSeEarningsCents": sum(r["netAdjustedSeEarningsCents"] for r in rows), "employerContributionCapCents": capacity, "allowedEmployerContributionCents": total, "deductionCents": total, "excessContributionCents": contributed - total}
+
+
+def business_sep_cases(mode: str) -> list[dict]:
+    def case(status: str, businesses: list, primary: int, spouse: int = 0, plan: dict | None = None) -> dict:
+        return {"kind": "retirement", "mode": mode, "year": 2025, "status": status, "plan": plan, "scheduleCOwner": "primary", "primaryProfit": primary, "primaryHalfSe": 700_003, "spouseProfit": spouse, "spouseHalfSe": 500_001 if spouse else 0, "businesses": businesses}
+
+    def biz(owner: str, profit: int, sep: int, **names: str) -> dict:
+        return {"owner": owner, **names, "profitCents": profit, "sepContributionCents": sep}
+
+    return [
+        case("single", [biz("primary", 10_000_000, 3_000_000, id="a", businessName="Alpha")], 10_000_000),
+        case("mfj", [biz("primary", 6_000_000, 500_050, id="a"), biz("primary", 4_000_000, 300_000, businessName="Beta")], 10_000_000),
+        case("mfj", [biz("primary", 30_000_000, 6_000_000, id="a"), biz("primary", 30_000_000, 6_000_000, id="b")], 60_000_000),
+        case("mfj", [biz("spouse", 40_000_000, 7_500_000, id="s"), biz("primary", 30_000_000, 2_000_000, id="a"), biz("primary", 5_000_000, 900_000, id="b")], 35_000_000, 40_000_000),
+        case("single", [biz("primary", 10_000_000, 400_000, id="a")], 10_000_000, plan={"planType": "solo_401k", "employerContributionCents": 100_000, "employeeDeferralCents": 100_000}),
+    ]
+
+
 def se_health_model(
     profit, half_se, se_ret_ded, raw_reg, raw_ltc, ltc_cap, employer_sub, has_months, months, mode: str, mutant: str | None = None,
 ) -> dict:
@@ -161,6 +223,16 @@ def prove_se_benefits_sync() -> None:
         for mut in ("ignore_w2_def", "catchup_eats_415c"):
             expect_counterexample(f"se_benefits solo_401k {mode} {mut}", [*dom_ret, Not(solo_law(mut))])
 
+    first_req, second_req, cap = Ints("seb_r1 seb_r2 seb_cap")
+
+    def shared_cap_law(mutant):
+        one, two = shared_owner_cap_model([first_req, second_req], cap, mutant)
+        return one + two == _min2(first_req + second_req, cap)
+
+    dom_cap = [first_req >= 0, second_req >= 0, cap >= 0]
+    prove("se_benefits shared owner 415c", [*dom_cap, Not(shared_cap_law(None))])
+    expect_counterexample("se_benefits shared owner 415c cap_per_business", [*dom_cap, Not(shared_cap_law("cap_per_business"))])
+
     sret, reg, ltc, lcap, mos = Ints("seh_ret seh_reg seh_ltc seh_cap seh_mos")
     sub, hmos = Bool("seh_sub"), Bool("seh_hmos")
     dom_h = [prof >= 0, half >= 0, sret >= 0, reg >= 0, ltc >= 0, lcap >= 0, mos >= 0, mos <= 12]
@@ -216,6 +288,12 @@ def se_benefits_sync_cases() -> list[dict]:
             {"kind": "health", "mode": mode, "year": 2025, "status": "single", "health": {"premiumsPaidCents": 400_000, "ltcPremiumsPaidCents": 0}, "scheduleCOwner": "primary", "primaryAge": 45, "primaryProfit": 2_000_000, "primaryHalfSe": 150_000, "spouseProfit": 0, "spouseHalfSe": 0},
             {"kind": "health", "mode": mode, "year": 2025, "status": "single", "health": {"premiumsPaidCents": 400_000, "ltcPremiumsPaidCents": 1, "eligibleMonths": 11}, "scheduleCOwner": "primary", "primaryAge": 45, "primaryProfit": 2_000_000, "primaryHalfSe": 150_000, "spouseProfit": 0, "spouseHalfSe": 0},
         ])
+        cases.extend(business_sep_cases(mode))
+        split = {"owner": "primary", "deductionCents": 600_000, "businessDeductions": [{"owner": "primary", "deductionCents": 300_000}, {"owner": "spouse", "deductionCents": 200_000}, {"owner": "primary", "deductionCents": 100_000}]}
+        cases.extend(
+            {"kind": "health", "mode": mode, "year": 2025, "status": "mfj", "health": {"owner": owner, "premiumsPaidCents": 900_000}, "scheduleCOwner": "primary", "primaryProfit": 1_000_000, "primaryHalfSe": 100_000, "spouseProfit": 800_000, "spouseHalfSe": 50_000, "seRetirement": split}
+            for owner in ("primary", "spouse")
+        )
     return cases
 
 
@@ -260,6 +338,9 @@ def se_benefits_sync_expected(case: dict) -> dict:
     mode = case["mode"]
     if kind == "retirement":
         plan = case["plan"]
+        sep = business_sep_expected(case, mode)
+        if sep is not None:
+            return {"result": sep}
         if plan is None:
             return {"result": None}
         owner = plan.get("owner") or case["scheduleCOwner"]
@@ -292,6 +373,8 @@ def se_benefits_sync_expected(case: dict) -> dict:
     half = case["primaryHalfSe"] if owner == "primary" else (case["spouseHalfSe"] if inc_sp else 0)
     se_ret = case.get("seRetirement")
     ret_ded = se_ret["deductionCents"] if se_ret and se_ret["owner"] == owner else 0
+    if se_ret and "businessDeductions" in se_ret:
+        ret_ded = sum(d["deductionCents"] for d in se_ret["businessDeductions"] if d["owner"] == owner)
     ltc_age = h.get("ltcInsuredAge", case.get("primaryAge") if owner == "primary" else case.get("spouseAge"))
     lcap = ltc_cap_for_age(case["year"], ltc_age)
     mos = h.get("eligibleMonths")
