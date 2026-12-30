@@ -15,14 +15,7 @@ from pathlib import Path
 from z3 import And, If, Implies, Int, Ints, IntVal, Not, Or
 
 from anchors import AnchorDrift, check_snippets
-from common import (
-    ROOT,
-    CheckError,
-    concrete_values,
-    expect_counterexample,
-    prove,
-    read,
-)
+from common import ROOT, CheckError, concrete_values, expect_counterexample, prove, read
 from state_anchor_definitions import STATE_APPORTIONMENT_RATIO_ANCHORS
 
 
@@ -372,8 +365,8 @@ def _bun(payload: dict) -> object:
     return json.loads(completed.stdout)
 
 
-def replay_state_apportionment_ratio() -> None:
-    vectors = [
+def cases() -> list[dict]:
+    return [
         dict(label="full_year", state="CA", residency="full_year", explicitRatio=None, expNum=0, expDen=1, source=None, denominator=10_000_000, allowsAboveOne=False, scale=10_000),
         dict(label="missing_source", state="CA", residency="part_year", explicitRatio=None, expNum=0, expDen=1, source=None, denominator=10_000_000, allowsAboveOne=False, scale=10_000),
         dict(label="ny_neg_den", state="NY", residency="nonresident", explicitRatio=None, expNum=0, expDen=1, source=500_000, denominator=-100_000, allowsAboveOne=False, scale=10_000),
@@ -385,13 +378,19 @@ def replay_state_apportionment_ratio() -> None:
         dict(label="half_up_tie", state="VA", residency="part_year", explicitRatio=None, expNum=0, expDen=1, source=1, denominator=20_000, allowsAboveOne=False, scale=10_000),
         dict(label="explicit_ratio_scaled", state="NJ", residency="part_year", explicitRatio=0.65125, expNum=65125, expDen=100_000, source=None, denominator=10_000_000, allowsAboveOne=False, scale=10_000),
     ]
-    rows = [dict(vector=v, expected=_expected_row(v)) for v in vectors]
+
+
+def replay_state_apportionment_ratio() -> None:
+    from state_calendar_cases import ratio_cases, ratio_expected
+
+    vectors = ratio_cases()
+    rows = [dict(vector=v, expected=ratio_expected(v)) for v in vectors]
 
     for mutant in ("round_half_down", "skip_clamp_unit", "ny_nonzero_on_neg_den"):
-        if not any(_expected_row(v, mutant) != row["expected"] for v, row in zip(vectors, rows, strict=True)):
+        if not any(_expected_row(v, mutant) != row["expected"] for v, row in zip(vectors, rows, strict=True) if "label" in v):
             raise CheckError(3, f"State apportionment-ratio replay does not distinguish {mutant} mutant")
 
     checked = _bun(dict(rows=rows))
-    if checked != len(rows):
-        raise CheckError(3, f"State apportionment-ratio incomplete replay: {checked} != {len(rows)}")
-    print(f"  State apportionment-ratio replay: {len(rows)} cases + rational operator checks")
+    if checked != [row["expected"] for row in rows]:
+        raise CheckError(3, f"State apportionment-ratio incomplete replay: {checked}")
+    print(f"  State apportionment-ratio replay: {len(rows)} cases including rational operators")

@@ -158,7 +158,6 @@ export function ptetExclusionForStateCents(input: PtetSettlementInput, stateCode
 export function adjustEntryForStatePtet(entry: StateResidency, input: PtetSettlementInput, math: Pick<LineMath, "line">): StateResidency {
   if (entry.residency === "full_year") return entry;
   const summary = computeStatePtetSummary(input, entry.state, math);
-  if (!summary.hasElections || !summary.activeInYear) return entry;
   const deltaCents =
     summary.addbackTreatment === "addback"
       ? summary.inStateAddbackCents
@@ -182,7 +181,6 @@ export function k1PtetPaidForStateCents(
   math: Pick<LineMath, "line">,
 ): number {
   const elections = matchingK1PtetElections(input, stateCode);
-  if (elections.length === 0) return 0;
   return sumSafeCents(elections.map((election) => math.line(election.entityPtetPaidCents)));
 }
 
@@ -192,7 +190,7 @@ export function ptetOwnerCreditReceivedCents(
   stateTaxBeforeCreditsCents: number,
   math: Pick<LineMath, "line">,
 ): number {
-  if (!input.k1s || input.k1s.length === 0) return 0;
+  if (!input.k1s?.length) return 0;
   const summary = computeStatePtetSummary(input, stateCode, math);
   if (summary.creditRefundability === "none") return 0;
   if (summary.creditRefundability === "refundable") return summary.ownerCreditCents;
@@ -281,23 +279,21 @@ export function applyPtetCreditSettlement<T extends StateReturnResult>(
     ? state.totalTaxCents
     : options?.absorbedRefundableCreditsCents !== undefined
       ? sumSafeCents([state.totalTaxCents, Math.max(0, options.absorbedRefundableCreditsCents)])
-      : options?.eligibleTaxCents !== undefined
-        ? Math.max(0, options.eligibleTaxCents)
-        : state.totalTaxCents;
+      : Number.POSITIVE_INFINITY;
   const eligibleTaxCents =
-    options?.eligibleTaxCents !== undefined ? Math.max(0, Math.min(maxEligibleTaxCents, options.eligibleTaxCents)) : state.totalTaxCents;
+    options?.eligibleTaxCents === undefined ? state.totalTaxCents : Math.max(0, Math.min(maxEligibleTaxCents, options.eligibleTaxCents));
   const appliedToTaxCents = Math.min(eligibleTaxCents, creditCents);
   const remainderCents = sumSafeCents([creditCents, -appliedToTaxCents]);
   const excessRefundableCents = summary.creditRefundability === "refundable" ? remainderCents : 0;
   const carryforwardCents = summary.creditRefundability === "nonrefundable_carryforward" ? remainderCents : 0;
   const totalBenefitCents = sumSafeCents([appliedToTaxCents, excessRefundableCents]);
   const rawTotalTaxCents = sumSafeCents([state.totalTaxCents, -appliedToTaxCents]);
-  const freedRefundableCents = rawTotalTaxCents < 0 ? -rawTotalTaxCents : 0;
+  const freedRefundableCents = Math.max(0, -rawTotalTaxCents);
   const newTotalTaxCents = Math.max(0, rawTotalTaxCents);
   const newRefundableCreditsCents = sumSafeCents([state.refundableCreditsCents ?? 0, excessRefundableCents, freedRefundableCents]);
   const prevBalanceCents = sumSafeCents([state.refundCents, -state.amountOwedCents]);
   const newBalanceCents = sumSafeCents([prevBalanceCents, totalBenefitCents]);
-  const appliedExclusionCents = state.ptetExclusionCents ?? state.lines.find((row) => row.line === "PTET-EXCL")?.amountCents ?? 0;
+  const appliedExclusionCents = state.ptetExclusionCents ?? state.lines.find((row) => row.line === "PTET-EXCL")?.amountCents;
   const ptetLines: StateReturnLine[] = [];
   const isNyIt201Refundable = state.code === "NY" && state.formName === "Form IT-201" && excessRefundableCents > 0;
   const hasExistingNyLine71 = isNyIt201Refundable && reconciledLines.some((row) => row.line === "71");
@@ -331,9 +327,9 @@ export function applyPtetCreditSettlement<T extends StateReturnResult>(
     ...state,
     totalTaxCents: newTotalTaxCents,
     ...(newRefundableCreditsCents > 0 ? { refundableCreditsCents: newRefundableCreditsCents } : {}),
-    ...(nextAbsorbed > 0 ? { absorbedRefundableCreditsCents: nextAbsorbed } : {}),
+    absorbedRefundableCreditsCents: nextAbsorbed,
     ...addbackFields,
-    ...(appliedExclusionCents > 0 ? { ptetExclusionCents: appliedExclusionCents } : {}),
+    ...(appliedExclusionCents !== undefined && appliedExclusionCents > 0 ? { ptetExclusionCents: appliedExclusionCents } : {}),
     ...(appliedToTaxCents > 0 ? { ptetCreditAppliedCents: appliedToTaxCents } : {}),
     ...(excessRefundableCents > 0 ? { ptetCreditRefundableCents: excessRefundableCents } : {}),
     ...(carryforwardCents > 0 ? { ptetCreditCarryforwardCents: carryforwardCents } : {}),
@@ -363,13 +359,10 @@ export function calculateSingleStateWithPtet(
   const input = stateFilingInput(source);
   const output = input.state === "none" ? undefined : resolveStateModule(input.state)?.calculate(input, federal, math);
   if (!output) return { state: uncalculatedStateResult(input, federal, math), nc: emptyNcD400() };
-  const settlementOptions =
-    output.ptetCreditEligibleTaxCents !== undefined || output.absorbedRefundableCreditsCents !== undefined
-      ? {
-          ...(output.ptetCreditEligibleTaxCents !== undefined ? { eligibleTaxCents: output.ptetCreditEligibleTaxCents } : {}),
-          absorbedRefundableCreditsCents: output.absorbedRefundableCreditsCents ?? 0,
-        }
-      : undefined;
+  const settlementOptions = {
+    eligibleTaxCents: output.ptetCreditEligibleTaxCents,
+    absorbedRefundableCreditsCents: output.absorbedRefundableCreditsCents ?? 0,
+  };
   const state = applyPtetCreditSettlement(output.state, input, math, settlementOptions);
   const nc = output.nc
     ? { ...output.nc, ncTaxCents: state.totalTaxCents, refundOrOwedCents: sumSafeCents([state.refundCents, -state.amountOwedCents]) }
@@ -382,16 +375,17 @@ export function k1PtetScopeWarnings(
     Partial<Pick<TaxReturnInput, "taxYear" | "filingStatus" | "qualifyingSurvivingSpouse" | "k1s" | "ptetNotElectedConfirmed">>,
 ): EngineWarning[] {
   const eligibleK1s = eligibleK1sForFilingStatus(input);
-  if (eligibleK1s.length === 0 || input.ptetNotElectedConfirmed === true || eligibleK1s.some((k1) => (k1.ptetElections?.length ?? 0) > 0)) {
+  if (eligibleK1s.length === 0 || input.ptetNotElectedConfirmed === true || eligibleK1s.some((k1) => k1.ptetElections?.length)) {
     return [];
   }
-  const taxYear = input.taxYear ?? 2025;
   const activeStates: FilingStateCode[] = input.partYearStates
     ? input.partYearStates.map((entry) => entry.state)
     : input.state !== "none"
       ? [input.state]
       : [];
-  const ptetStates = [...new Set(activeStates.filter((code) => isPtetActiveInYear(code, taxYear)))].sort((a, b) => a.localeCompare(b));
+  const ptetStates = [...new Set(activeStates.filter((code) => isPtetActiveInYear(code, input.taxYear)))].sort((a, b) =>
+    a.localeCompare(b),
+  );
   if (ptetStates.length === 0) return [];
   const message = `Schedule K-1 pass-through income is reported in PTET-eligible state(s) (${ptetStates.join(", ")}) with no PTET elections entered. Confirm whether any partnership or S-corporation elected PTET, or set ptetNotElectedConfirmed: true.`;
   return [{ code: "STATE_PTET_REVIEW", message }];

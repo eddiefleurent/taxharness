@@ -62,7 +62,6 @@ function resolvedIntIssuerState(form: Pick<Form1099Int, "state" | "bondIssuerSta
 }
 
 function isExemptIssuer(issuer: string, rule: StateMuniInterestRule, taxYear?: TaxYear): boolean {
-  if (issuer.length === 0) return false;
   if (FEDERALLY_EXEMPT_TERRITORIES.has(issuer)) return true;
   if (rule.treatment === "all_muni_taxable") return false;
   if (rule.treatment === "reciprocal_taxable" && issuer === "NH" && taxYear !== undefined && taxYear <= 2024) return false;
@@ -97,16 +96,16 @@ function split1099Div(
   taxYear?: TaxYear,
 ): DivSplitResult {
   const amount = Math.max(0, form.exemptInterestDividendsCents);
-  if (amount <= 0) return ZERO_DIV_SPLIT;
+  if (!amount) return ZERO_DIV_SPLIT;
   if (rule.treatment === "all_muni_exempt") return { ...ZERO_DIV_SPLIT, exemptCents: amount };
   const issuer = normalizeStateCode(form.state);
   const issuerIsTerritory = FEDERALLY_EXEMPT_TERRITORIES.has(issuer);
-  const hasExplicitTerritory = form.usTerritoryExemptInterestDividendsCents !== undefined;
-  const hasExplicitInState = form.inStateExemptInterestDividendsCents !== undefined;
-  const useIssuerTerritoryDefault =
-    issuerIsTerritory && !hasExplicitTerritory && (rule.treatment === "all_muni_taxable" || !hasExplicitInState);
+  const { usTerritoryExemptInterestDividendsCents, inStateExemptInterestDividendsCents } = form;
+  const hasExplicitTerritory = usTerritoryExemptInterestDividendsCents !== undefined;
+  const hasExplicitInState = inStateExemptInterestDividendsCents !== undefined;
+  const useIssuerTerritoryDefault = issuerIsTerritory && (rule.treatment === "all_muni_taxable" || !hasExplicitInState);
   const rawTerritoryCents = hasExplicitTerritory
-    ? Math.min(amount, Math.max(0, form.usTerritoryExemptInterestDividendsCents ?? 0))
+    ? Math.min(amount, Math.max(0, usTerritoryExemptInterestDividendsCents))
     : useIssuerTerritoryDefault
       ? amount
       : 0;
@@ -119,12 +118,11 @@ function split1099Div(
   }
   const issuerExemptInState = !issuerIsTerritory && isExemptIssuer(issuer, rule, taxYear);
   const rawInStateExemptCents = hasExplicitInState
-    ? Math.min(remainingAfterTerritoryCents, Math.max(0, form.inStateExemptInterestDividendsCents ?? 0))
+    ? Math.min(remainingAfterTerritoryCents, Math.max(0, inStateExemptInterestDividendsCents))
     : issuerExemptInState
       ? remainingAfterTerritoryCents
       : 0;
-  const unlabeled =
-    !hasExplicitInState && !issuerExemptInState && !issuerIsTerritory && remainingAfterTerritoryCents > 0 && issuer.length === 0;
+  const unlabeled = !hasExplicitInState && remainingAfterTerritoryCents > 0 && issuer.length === 0;
   let allowedTerritoryCents = rawTerritoryCents;
   let allowedInStateExemptCents = rawInStateExemptCents;
   let thresholdNotMet = false;
@@ -264,7 +262,8 @@ export function stateMuniAmtOverlapCents(
   federalPabCents: number,
   math: Pick<LineMath, "line">,
 ): number {
-  if (federalPabCents <= 0) return 0;
+  const cap = Math.max(0, federalPabCents);
+  if (!cap) return 0;
   const overlap = sumSafeCents([
     ...input.form1099Ints.map((form) =>
       Math.min(
@@ -279,5 +278,5 @@ export function stateMuniAmtOverlapCents(
       ),
     ),
   ]);
-  return Math.min(federalPabCents, math.line(overlap));
+  return Math.min(cap, math.line(overlap));
 }

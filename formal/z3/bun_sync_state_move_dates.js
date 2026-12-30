@@ -2,19 +2,35 @@ import {
   computeMoveDateProration,
   dayOfYear,
   daysInTaxYear,
+  isIdahoPartYearMonthsEstimated,
   isoDateFromDayOfYear,
   residentMonthsAtLeast15Days,
   residentMonthsMoreThan15Days,
+  resolveIdahoPartYearMonths,
+  summarizePartYearAllocation,
   validatePartYearMoveDates,
 } from "../../src/tax/states/move-dates.ts";
 
 const pad2 = (n) => String(n).padStart(2, "0");
 const iso = (y, m, d) => `${y}-${pad2(m)}-${pad2(d)}`;
 
-const { rows } = await Bun.stdin.json();
-let checked = 0;
-
-for (const { vector, expected } of rows) {
+export function evalStateMoveDatesRow(vector) {
+  if (vector.entries) {
+    const { entries, year } = vector;
+    const entry = entries[0];
+    const { startDate, endDate } = entry ?? {};
+    return {
+      proration: computeMoveDateProration(startDate, endDate, year),
+      months: resolveIdahoPartYearMonths(entry, year) ?? null,
+      estimated: entry ? isIdahoPartYearMonthsEstimated(entry, year) : false,
+      m15: residentMonthsAtLeast15Days(startDate, endDate, year),
+      m16: residentMonthsMoreThan15Days(startDate, endDate, year),
+      doy: dayOfYear(startDate ?? ""),
+      iso: isoDateFromDayOfYear(year, vector.probe ?? 1),
+      validation: validatePartYearMoveDates(entries, year),
+      allocation: summarizePartYearAllocation(entries, year),
+    };
+  }
   const startIso = iso(vector.year, vector.sMonth, vector.sDay);
   const endIso = iso(vector.year, vector.eMonth, vector.eDay);
   const pr = computeMoveDateProration(startIso, endIso, vector.year);
@@ -23,6 +39,7 @@ for (const { vector, expected } of rows) {
   const months = residentMonthsAtLeast15Days(startIso, endIso, vector.year);
   const months16 = residentMonthsMoreThan15Days(startIso, endIso, vector.year);
 
+  let hasErrors = 0;
   let overlap = 0;
   if (vector.hasSecond) {
     const bStart = iso(vector.year, vector.bStartMonth, vector.bStartDay);
@@ -35,9 +52,7 @@ for (const { vector, expected } of rows) {
       vector.year,
     );
     overlap = validation.overlaps.length > 0 ? 1 : 0;
-    if (Boolean(overlap) !== validation.hasErrors) {
-      throw new Error(`Move-dates hasErrors mismatch for ${JSON.stringify(vector)}`);
-    }
+    hasErrors = Number(validation.hasErrors);
   }
 
   const actual = {
@@ -52,13 +67,12 @@ for (const { vector, expected } of rows) {
     months15: months === null ? -1 : months,
     months16: months16 === null ? -1 : months16,
     overlap,
+    hasErrors,
   };
-  for (const [key, value] of Object.entries(expected)) {
-    if (actual[key] !== value) {
-      throw new Error(`State move-dates ${JSON.stringify(vector)}: ${key} got ${actual[key]}, expected ${value}`);
-    }
-  }
-  checked++;
+  return actual;
 }
 
-console.log(checked);
+if (import.meta.main) {
+  const { rows } = await Bun.stdin.json();
+  console.log(JSON.stringify(rows.map(({ vector }) => evalStateMoveDatesRow(vector))));
+}
