@@ -95,9 +95,11 @@ def charitable_gifts_full_model(
 
     ce_fmv_l = _line_nonneg(ce_fmv, mode)
     ce_carry_l = _line_nonneg(ce_carry, mode)
-    ce_pool = If(has_ce, ce_fmv_l + ce_carry_l, IntVal(0))
+    ce_cur = If(has_ce, ce_fmv_l, IntVal(0))
+    ce_cf = If(has_ce, ce_carry_l, IntVal(0))
+    ce_pool = ce_cur + ce_cf
     ce_100 = And(has_ce, ce_farmer)
-    ce_ded = If(has_ce, ce_fmv_l, IntVal(0))
+    ce_ded = ce_cur
 
     gen_nc = _line_nonneg(general_noncash, mode)
     total_nc = gen_nc + cga_noncash + ce_ded + rr_ded + art_ded + life_50
@@ -134,6 +136,8 @@ def charitable_gifts_full_model(
         museumArt30Cents=art_30,
         museumArt50Cents=art_50,
         lifeInsurance50Cents=life_50,
+        conservationCurrentCents=ce_cur,
+        conservationCarryforwardInCents=ce_cf,
         conservationPoolCents=ce_pool,
         conservationIs100Pct=ce_100,
         additionalCash60Cents=vol_cents + cga_cash,

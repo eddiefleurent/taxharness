@@ -74,6 +74,8 @@ def _hsa_specs(joint: bool) -> list[dict]:
             {"coverage": "self", "direct": 50_000, "spouseDirect": 80_000},
             {"coverage": "self", "direct": 50_000, "spousePriorExcess": 80_000},
             {"coverage": "self", "direct": 50_000, "spouseCatchup": True},
+            {"coverage": "family", "direct": 600_000},
+            {"coverage": "family", "direct": 600_000, "spousePriorExcess": 1},
             {"coverage": "family", "spouseCoverage": "family", "months": 12, "spouseMonths": 12, "direct": 300_000, "spouseDirect": 300_000},
             {"coverage": "family", "spouseCoverage": "family", "months": 7, "spouseMonths": 12, "direct": 300_000, "spouseDirect": 300_000},
             {"coverage": "family", "spouseCoverage": "family", "months": 12, "spouseMonths": 7, "direct": 300_000, "spouseDirect": 300_000},

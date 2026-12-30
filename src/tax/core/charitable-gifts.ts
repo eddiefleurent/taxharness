@@ -21,6 +21,8 @@ interface SpecializedCharitableBreakdown {
   museumArt30Cents: number;
   museumArt50Cents: number;
   lifeInsurance50Cents: number;
+  conservationCurrentCents: number;
+  conservationCarryforwardInCents: number;
   conservationPoolCents: number;
   conservationIs100Pct: boolean;
   additionalCash60Cents: number;
@@ -136,7 +138,9 @@ export function calculateSpecializedCharitableGifts(
   }
 
   const ce = input.conservationEasement;
-  const conservationPoolCents = ce ? sumSafeCents([line(ce.fairMarketValueCents), line(ce.priorYearCarryforwardCents)]) : 0;
+  const conservationCurrentCents = ce ? line(ce.fairMarketValueCents) : 0;
+  const conservationCarryforwardInCents = ce ? line(ce.priorYearCarryforwardCents) : 0;
+  const conservationPoolCents = sumSafeCents([conservationCurrentCents, conservationCarryforwardInCents]);
   const conservationIs100Pct = Boolean(ce?.qualifiedFarmerOrRancher);
 
   return {
@@ -150,12 +154,59 @@ export function calculateSpecializedCharitableGifts(
     museumArt30Cents,
     museumArt50Cents,
     lifeInsurance50Cents,
+    conservationCurrentCents,
+    conservationCarryforwardInCents,
     conservationPoolCents,
     conservationIs100Pct,
     additionalCash60Cents: sumSafeCents([volunteerMileageCents, giftAnnuityCashCents]),
     additionalNonCash30Cents: sumSafeCents([giftAnnuityNonCash30Cents, residenceRemainder30Cents, museumArt30Cents]),
     additionalNonCash50Cents: sumSafeCents([giftAnnuityNonCash50Cents, residenceRemainder50Cents, museumArt50Cents, lifeInsurance50Cents]),
   };
+}
+
+type ConservationInput = Pick<
+  SpecializedCharitableBreakdown,
+  "conservationCurrentCents" | "conservationCarryforwardInCents" | "conservationIs100Pct"
+>;
+
+export function applyCharitableFloorToCurrentGifts(
+  floorCents: number,
+  nonCash30Cents: number,
+  nonCash50Cents: number,
+  cashCents: number,
+  conservation: ConservationInput,
+) {
+  const { conservationCurrentCents, conservationIs100Pct } = conservation;
+  const nonCash30AfterFloorCents = Math.max(0, sumSafeCents([nonCash30Cents, -floorCents]));
+  let remainingFloorCents = Math.max(0, sumSafeCents([floorCents, -nonCash30Cents]));
+  let conservationCurrentAfterFloorCents = conservationCurrentCents;
+  if (!conservationIs100Pct) {
+    conservationCurrentAfterFloorCents = Math.max(0, sumSafeCents([conservationCurrentCents, -remainingFloorCents]));
+    remainingFloorCents = Math.max(0, sumSafeCents([remainingFloorCents, -conservationCurrentCents]));
+  }
+  const nonCash50AfterFloorCents = Math.max(0, sumSafeCents([nonCash50Cents, -remainingFloorCents]));
+  remainingFloorCents = Math.max(0, sumSafeCents([remainingFloorCents, -nonCash50Cents]));
+  const cashAfterFloorCents = Math.max(0, sumSafeCents([cashCents, -remainingFloorCents]));
+  remainingFloorCents = Math.max(0, sumSafeCents([remainingFloorCents, -cashCents]));
+  if (conservationIs100Pct) {
+    conservationCurrentAfterFloorCents = Math.max(0, sumSafeCents([conservationCurrentCents, -remainingFloorCents]));
+  }
+  return { nonCash30AfterFloorCents, nonCash50AfterFloorCents, cashAfterFloorCents, conservationCurrentAfterFloorCents };
+}
+
+export function resolveConservationEasementDeduction(
+  conservation: ConservationInput,
+  currentAfterFloorCents: number,
+  remainingRoomCents: number,
+) {
+  const { conservationCurrentCents: currentCents, conservationCarryforwardInCents: carryforwardInCents } = conservation;
+  const currentDeductibleCents = Math.min(currentAfterFloorCents, remainingRoomCents);
+  const carryforwardDeductibleCents = Math.min(carryforwardInCents, sumSafeCents([remainingRoomCents, -currentDeductibleCents]));
+  const deductibleCents = sumSafeCents([currentDeductibleCents, carryforwardDeductibleCents]);
+  const currentCarryoverOutCents =
+    currentAfterFloorCents > currentDeductibleCents ? sumSafeCents([currentCents, -currentDeductibleCents]) : 0;
+  const carryforwardUnusedCents = sumSafeCents([carryforwardInCents, -carryforwardDeductibleCents]);
+  return { deductibleCents, carryoverOutCents: sumSafeCents([currentCarryoverOutCents, carryforwardUnusedCents]) };
 }
 
 export function specializedCharitableWarnings(input: ScheduleAInput, math: LineMath): EngineWarning[] {

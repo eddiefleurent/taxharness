@@ -272,3 +272,31 @@ def prove_schedule_a(tables: list[dict]) -> None:
         "schedule-a boat/RV mutant dropping 10% rental rule qualifies boat rented 200 days with 15 personal days",
         [*boat_dom, b_pres, b_slp, b_ck, b_tlt, b_rdays == 200, b_pdays == 15, boat_no10],
     )
+    ce_cur, ce_cf, nc50_s = Ints("ceCurSA ceCfSA nc50SA")
+    ce_dom = [*sa_domain, ce_cur >= 0, ce_cf >= 0, nc50_s >= 0]
+    for mode in ROUNDING_MODES:
+        sa_cf = schedule_a_model(
+            agi, (IntVal(0), IntVal(0), IntVal(0), IntVal(0), IntVal(0), IntVal(0)),
+            SALT_LIMITS[2026][0], 2026, mode, top_br_s, ibi_s,
+            conservation_current=IntVal(0), conservation_carryforward=ce_cf, conservation_is_100=False,
+        )
+        cap50 = rate_nonnegative(zmax(0, agi), 1, 2, mode)
+        prove(f"schedule-a {mode} 2026 conservation carryforward is exempt from 0.5% floor", [
+            *ce_dom, Not(And(
+                sa_cf["charitableConservationDeductibleCents"] == zmin(ce_cf, cap50),
+                sa_cf["charitableConservationCarryoverOutCents"] == ce_cf - zmin(ce_cf, cap50),
+            )),
+        ])
+        sa_farmer = schedule_a_model(
+            agi, (IntVal(0), IntVal(0), cash, IntVal(0), IntVal(0), IntVal(0)),
+            SALT_LIMITS[2026][0], 2026, mode, top_br_s, ibi_s,
+            additional_noncash50=nc50_s, conservation_current=ce_cur, conservation_carryforward=ce_cf, conservation_is_100=True,
+        )
+        cash_line = nonnegative_line(cash, mode)
+        floor26_ce = rate_nonnegative(zmax(0, agi), 1, 200, mode)
+        prove(f"schedule-a {mode} 2026 100%-limit farmer conservation absorbs floor after nc50 and cash", [
+            *ce_dom, nc50_s + cash_line >= floor26_ce, agi >= 0,
+            cash_line <= rate_nonnegative(agi, 3, 5, mode),
+            ce_cur + ce_cf + cash_line + nc50_s <= agi,
+            Not(sa_farmer["charitableConservationDeductibleCents"] == ce_cur + ce_cf),
+        ])

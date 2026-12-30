@@ -130,6 +130,7 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/form-1116-baskets.ts": ("formal/z3/extra_form_cases_baskets.py",),
     "src/tax/form-1116-extended.ts": ("formal/z3/form_1116_baskets.py", "formal/z3/extra_form_cases_baskets.py"),
     "src/tax/form-1116-warnings.ts": ("formal/z3/form_1116_baskets.py", "formal/z3/extra_form_cases_baskets.py"),
+    "src/tax/form-2210-schedule-ai.ts": ("formal/z3/form_2210.py", "formal/z3/form_2210_proofs.py", "formal/z3/estimated_tax_penalty_sync.py"),
     "src/tax/form-4562.ts": ("formal/z3/macrs_section179_sync.py", "formal/z3/macrs_section179_sync_cases.py"),
     "src/tax/form-6251.ts": ("formal/z3/form_6251.py", "formal/z3/amt_worksheets_sync.py"),
     "src/tax/form-8615.ts": ("formal/z3/kiddie_tax_sync.py",),

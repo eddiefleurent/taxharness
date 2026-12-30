@@ -10,13 +10,14 @@ import { calculateFederalOtherTaxes } from "./federal-other-taxes.js";
 import { assembleFederalStateContext } from "./federal-state-context.js";
 import { internationalOutcome } from "./foreign-assets.js";
 import { evaluateForm2210SafeHarbor, form2210EstimatedPaymentsCents } from "./form-2210.js";
+import { buildReturnForm2210Inputs } from "./form-2210-schedule-ai.js";
 import { calculateForm2555, expandForm2555, form2555RegularTax } from "./form-2555.js";
 import { applyForm8801Credit, exposeForm6251, otherAmtPreferencesCentsFor, privateActivityBondInterestCentsFor } from "./form-6251.js";
 import { evaluateForm8615 } from "./form-8615.js";
 import { evaluateAmtWithExclusionItems, form8801Fields, isoDispositionWarnings } from "./form-8801.js";
 import { evaluateForm8958FromEngine } from "./form-8958.js";
 import { expandFormCollections } from "./form-collection-expansion.js";
-import { amtForm6251Warnings, collectWarnings, filterNonJointScheduleK1s, normalizeStatutoryEmployeeW2s } from "./guards.js";
+import { amtForm6251Warnings, collectWarnings, normalizeStatutoryEmployeeW2s } from "./guards.js";
 import { evaluateForm8962Credits } from "./household-credits.js";
 import { individualBreakWarnings } from "./individual-break-warnings.js";
 import { summarizeIndividualBreaks } from "./individual-breaks.js";
@@ -27,7 +28,7 @@ import { oilGasDeferralAmtPreferenceCents, reconcilePassiveOilGasAmt, resolveFed
 import { evaluatePassThroughBasis, passThroughBasisWarnings } from "./pass-through-basis.js";
 import type { TaxCalculationResult } from "./results.js";
 import { applyCapitalLossCarryforward, scheduleDReturnInput } from "./schedule-d.js";
-import { expandScheduleK1s, withScheduleK1Waterfall } from "./schedule-k1-routing.js";
+import { expandReturnScheduleK1s, withScheduleK1Waterfall } from "./schedule-k1-routing.js";
 import { evaluateStateReturns, stateScopeWarnings } from "./states/client.js";
 
 export type { StateModuleResolver } from "./core/state-types.js";
@@ -37,7 +38,7 @@ export function calculateReturnWithState(
 ): TaxCalculationResult {
   const { input: raw, warnings: collectionWarnings } = expandFormCollections(TaxReturnInputSchema.parse(rawInput));
   const params = taxParamsFor(raw.taxYear, raw.filingStatus, raw.qualifyingSurvivingSpouse === true);
-  const k1Expansion = expandScheduleK1s(filterNonJointScheduleK1s(raw, params.includesSpouseWages));
+  const k1Expansion = expandReturnScheduleK1s(raw, params.includesSpouseWages);
   const sourceInput = expandForm2555(k1Expansion.input, params, makeLineMath(raw.roundingMode));
   const { input: rawIn, chain, rawChain, lotContext } = scheduleDReturnInput(sourceInput, params.includesSpouseWages);
   const input = normalizeStatutoryEmployeeW2s(rawIn, params.includesSpouseWages);
@@ -127,7 +128,7 @@ export function calculateReturnWithState(
   const nontaxableSocialSecurityCents = Math.max(0, sumSafeCents([adj.socialSecurityGrossCents, -adj.socialSecurityTaxableCents]));
   const ptc = evaluateForm8962Credits(input, params, adj, sources.taxExemptInterestCents, math);
   const { form8962, netPremiumTaxCreditCents, excessAptcRepaymentCents } = ptc;
-  warnings.push(...foreignCredit.warnings, ...ptc.warnings);
+  warnings.push(...foreignCredit.warnings, ...other.niitWarnings, ...ptc.warnings);
   const taxAfterForeignCreditCents = sumSafeCents([regularTaxAfterForeignCreditCents, amtCents, excessAptcRepaymentCents]);
   const form2441 = limitForm2441Credit(care.result, params, agiCents, taxAfterForeignCreditCents, math);
   const childAndDependentCareCreditCents = form2441?.creditCents ?? 0;
@@ -174,15 +175,18 @@ export function calculateReturnWithState(
     -mortgageInterestCreditCents,
     -priorYearAmtCreditUsedCents,
   ]);
+  const extraOtherTaxesCents = sumSafeCents([
+    earlyDistributionPenaltyCents,
+    adj.form5329 ? sumSafeCents([adj.form5329.totalAdditionalTaxCents, -adj.form5329.totalPartOneTaxCents]) : 0,
+    hsa?.additionalTaxesCents ?? 0,
+    otherTaxesSection.otherTaxesCents,
+  ]);
   const totalTaxCents = sumSafeCents([
     federalIncomeTaxAfterCreditsCents,
     sources.seTaxCents,
     niitCents,
     additionalMedicareTaxCents,
-    earlyDistributionPenaltyCents,
-    adj.form5329 ? sumSafeCents([adj.form5329.totalAdditionalTaxCents, -adj.form5329.totalPartOneTaxCents]) : 0,
-    hsa?.additionalTaxesCents ?? 0,
-    otherTaxesSection.otherTaxesCents,
+    extraOtherTaxesCents,
   ]);
   const totalWithheldCents = sumSafeCents([sources.w2FedWithheldCents, sources.form1099FedWithheldCents, additionalMedicareWithheldCents]);
   const fedEstimatedPaymentsCents = math.line(form2210EstimatedPaymentsCents(input.form2210) ?? input.fedEstimatedPaymentsCents);
@@ -201,35 +205,25 @@ export function calculateReturnWithState(
     otherRefundableCreditsCents,
   ]);
   const refundOrOwedCents = totalPaymentsCents - totalTaxCents;
-  const form2210Eval = evaluateForm2210SafeHarbor(
-    input.form2210,
-    {
-      totalTaxCents,
-      additionalChildTaxCreditCents,
-      excessSocialSecurityCreditCents,
-      otherRefundableCreditsCents,
-      totalWithheldCents,
-      estimatedPaymentsCents: fedEstimatedPaymentsCents,
-    },
-    params,
-    math,
-  );
-  if (form2210Eval) warnings.push(...form2210Eval.warnings);
-  const individualBreaks = summarizeIndividualBreaks({
-    educatorExpenses: adj.educatorExpenses,
-    iraDeduction: adj.iraDeduction,
-    qcd: adj.qcd,
-    studentLoanInterest: adj.studentLoanInterest,
-    saversCredit: hc.saversCredit,
-    adoptionCredit: hc.adoptionCredit,
-    form8829: sources.form8829,
-    seRetirement: adj.seRetirement,
-    seHealthInsurance: adj.seHealthInsurance,
-    acceleratedDeathBenefits: adj.acceleratedDeathBenefits,
-    homeSale: sources.homeSale,
-    form5695,
-    form8396: hc.form8396,
+  const f2210In = buildReturnForm2210Inputs(input, params, {
+    ...sources,
+    ...ded,
+    ...other,
+    ...hc,
+    totalTaxCents,
+    otherRefundableCreditsCents,
+    totalWithheldCents,
+    estimatedPaymentsCents: fedEstimatedPaymentsCents,
+    wagesCents,
+    amtCents,
+    otherTaxesCents: extraOtherTaxesCents,
+    finalIncomeTaxCents,
+    excessAptcRepaymentCents,
+    federalIncomeTaxAfterCreditsCents,
   });
+  const form2210Eval = evaluateForm2210SafeHarbor(input.form2210, f2210In, params, math);
+  if (form2210Eval) warnings.push(...form2210Eval.warnings);
+  const individualBreaks = summarizeIndividualBreaks({ ...adj, ...hc, ...sources, form5695 });
   const breakContext = { agiCents, magiBeforeStudentLoanCents: adj.magiBeforeStudentLoanCents, breaks: individualBreaks };
   warnings.push(...individualBreakWarnings(input, params, breakContext));
   const form8958Eval = evaluateForm8958FromEngine(input, sourceInput, input.state, math.line, sources, adj, wagesCents, totalWithheldCents);

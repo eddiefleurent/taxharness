@@ -39,7 +39,9 @@ export function entryFor(state: FilingStateCode, residency: Residency, ratio: nu
     state,
     residency,
     apportionmentRatio: ratio,
-    ...(residency === "part_year" && (state === "MA" || state === "HI") ? { residentDays: Math.round(days * ratio) } : {}),
+    ...(residency === "part_year" && (state === "MA" || state === "HI" || state === "ID")
+      ? { residentDays: Math.round(days * ratio) }
+      : {}),
   };
 }
 

@@ -20,6 +20,7 @@ import {
   form2210EstimatedPaymentsCents,
   form2210InstallmentDueDatesForYear,
 } from "../../src/tax/form-2210.ts";
+import { buildReturnForm2210Inputs, computeScheduleAI, scheduleAIContextFromResult } from "../../src/tax/form-2210-schedule-ai.ts";
 import { calculateForm8606, calculateRetirementDistributions, isCoveredTraditionalDistribution } from "../../src/tax/form-8606.ts";
 import { calculateForm8615, evaluateForm8615 } from "../../src/tax/form-8615.ts";
 import { run as amendedReturn } from "./amended_return_sync.js";
@@ -164,6 +165,25 @@ const ESTIMATED_TAX_KINDS = {
   dueDates: (c) => form2210InstallmentDueDatesForYear(c.taxYear),
   estimatedPayments: (c) => form2210EstimatedPaymentsCents(c.input ?? undefined) ?? null,
   evaluate: (c) => withRateTable(c.rateTable ?? {}, () => evalEstimatedTax(c)),
+  scheduleAIReadiness: (c) => {
+    const evaluation = evalEstimatedTax(c);
+    if (!c.checkInstallments) return evaluation.result.scheduleAI?.componentsIncomplete ?? false;
+    return {
+      warnings: evaluation.warnings,
+      installments: evaluation.result.installments,
+      safeHarborMet: evaluation.result.safeHarborMet,
+      incomplete: evaluation.result.scheduleAI?.componentsIncomplete ?? false,
+    };
+  },
+  scheduleAIContext: (c) => {
+    const params = taxParamsFor(c.taxYear, c.status);
+    const input = TaxReturnInputSchema.parse(c.returnInput);
+    const engine = buildReturnForm2210Inputs(input, params, c.summary).scheduleAIContext;
+    const pdf = scheduleAIContextFromResult(input, params, c.federal, c.summary.otherTaxesCents, c.credits);
+    return { engine, pdf };
+  },
+  scheduleAI: (c) =>
+    computeScheduleAI(c.input, taxParamsFor(c.taxYear, c.status, c.survivingSpouse === true), makeLineMath(c.mode), c.context),
 };
 
 const RETIREMENT_KINDS = {

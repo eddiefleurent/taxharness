@@ -337,6 +337,7 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/deduction-selection.ts", slice: ["extraForms.itemizeOrStandard"] },
   { rel: "src/tax/filed-values.ts", slice: ["extraForms.filedReturnLines"] },
   { rel: "src/tax/form-2210.ts", slice: ["extraForms.estimatedTaxPenalty"] },
+  { rel: "src/tax/form-2210-schedule-ai.ts", slice: ["extraForms.estimatedTaxPenalty"] },
   { rel: "src/tax/form-8606.ts", slice: ["extraForms.retirementIncome"] },
   { rel: "src/tax/core/individual-breaks-params.ts", slice: ["extraForms.breakTables"] },
   { rel: "src/tax/federal-income-sources.ts", slice: ["extraForms.incomeRouting"] },

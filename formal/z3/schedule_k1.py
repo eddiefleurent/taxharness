@@ -238,6 +238,7 @@ def schedule_k1_expected(case: dict) -> dict:
         "capital": [v["short"], v["long"], case.get("f4797", 0) + v["s1231"]],
         "passive1231": v["passive1231"] if v["passive1231"] > 0 else None,
         "nonpassive1231": v["s1231"] if k.get("material") and v["s1231"] > 0 else None,
+        "nonpassive1231Loss": -v["s1231"] if k.get("material") and v["s1231"] < 0 else None,
         "interest": [_v(k, "interest")] if _v(k, "interest") > 0 else [],
         "dividends": [_v(k, "divs"), _v(k, "qualified"), v["foreign"], _v(k, "reit")] if _v(k, "divs") > 0 or v["foreign"] > 0 else [],
         "royalties": [_v(k, "royalties"), k.get("owner", "primary")] if _v(k, "royalties") > 0 else [],

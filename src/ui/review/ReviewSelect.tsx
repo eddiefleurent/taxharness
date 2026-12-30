@@ -64,12 +64,14 @@ export function SelectField({
 export function CheckboxField({
   label,
   checked,
+  disabled,
   hint,
   testId,
   onChange,
 }: {
   label: string;
   checked: boolean;
+  disabled?: boolean;
   hint?: string;
   testId?: string;
   onChange: (checked: boolean) => void;
@@ -80,6 +82,7 @@ export function CheckboxField({
     <label className="review-check">
       <input
         type="checkbox"
+        disabled={disabled}
         checked={checked}
         data-testid={testId}
         aria-describedby={hint ? hintId : undefined}

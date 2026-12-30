@@ -108,32 +108,52 @@ def _fold_iso_model(bargains, incompletes, explicit_iso, mutant=None):
 
 
 def _fold_1099c_model(
-    amounts, is_bankruptcies, has_f982, ent_debt,
+    amounts, interests, liables, is_bankruptcies, fmvs, has_f982, ent_debt,
     b_t11, b_ins, b_farm, b_real, b_res, b_stu, mutant=None,
 ):
     if not amounts:
         return dict(
             present=has_f982, filled=BoolVal(False), canceledDebtCents=ent_debt, title11Bankruptcy=b_t11,
+            warnNonrecourse=BoolVal(False), warnRecourse=BoolVal(False), warnBox3=BoolVal(False),
             warnMixed=BoolVal(False), warnMismatch=BoolVal(False), warnInsolvency=BoolVal(False),
         ), BoolVal(True)
-    debt_sum = _z3_sum(amounts)
-    has_bk = Or(*is_bankruptcies)
-    all_bk = And(*is_bankruptcies)
+    is_nr = [And(Not(li), fmv > 0) for li, fmv in zip(liables, fmvs, strict=True)]
+    is_rec = [And(li, fmv > 0) for li, fmv in zip(liables, fmvs, strict=True)]
+    is_cod = [Not(nr) for nr in is_nr]
+    warn_nr = Or(*is_nr)
+    warn_rec = Or(*is_rec)
+    has_explicit_debt = And(has_f982, ent_debt != 0)
+    has_box3 = Or(*[And(cod, b3 > 0) for cod, b3 in zip(is_cod, interests, strict=True)])
+    debt_sum = _z3_sum(amounts) if mutant == "include_nonrecourse" else _z3_sum(
+        [If(cod, amt, IntVal(0)) for cod, amt in zip(is_cod, amounts, strict=True)]
+    )
+    interest_unadjusted = Not(has_explicit_debt) if mutant == "autofill_hides_box3" else Or(
+        Not(has_explicit_debt), ent_debt == debt_sum
+    )
+    warn_box3 = And(interest_unadjusted, has_box3)
+    has_bk = Or(*[And(cod, bk) for cod, bk in zip(is_cod, is_bankruptcies, strict=True)])
+    all_bk = And(*[Implies(cod, bk) for cod, bk in zip(is_cod, is_bankruptcies, strict=True)])
     warn_mixed = And(has_bk, Not(all_bk))
     base_excl = Or(b_t11, b_ins, b_farm, b_real, b_res, b_stu)
-    fill = And(Or(Not(has_f982), ent_debt == 0), debt_sum > 0)
+    fill = And(Not(has_explicit_debt), debt_sum > 0)
     new_t11 = Or(b_t11, all_bk if mutant == "ignore_base_excl" else And(Not(base_excl), all_bk))
     out_present = Or(has_f982, fill)
     out_debt = If(fill, debt_sum, ent_debt)
     out_t11 = If(fill, new_t11, b_t11)
-    warn_mis = And(has_f982, ent_debt != 0, ent_debt != debt_sum)
+    warn_mis = And(has_explicit_debt, ent_debt != debt_sum)
     out_excl = Or(out_t11, b_ins, b_farm, b_real, b_res, b_stu)
     warn_insolv = And(out_present, out_debt > 0, Not(out_excl))
     fields = dict(
         present=out_present, filled=fill, canceledDebtCents=out_debt, title11Bankruptcy=out_t11,
+        warnNonrecourse=warn_nr, warnRecourse=warn_rec, warnBox3=warn_box3,
         warnMixed=warn_mixed, warnMismatch=warn_mis, warnInsolvency=warn_insolv,
     )
     law = And(
+        Implies(And(*is_nr), And(debt_sum == 0, warn_nr, Not(warn_rec), Not(warn_box3), Not(warn_mixed))),
+        Implies(And(*is_nr, Not(has_f982)), And(Not(out_present), Not(fill), Not(warn_insolv))),
+        Implies(warn_rec, Or(*is_rec)),
+        Implies(And(has_box3, Or(Not(has_explicit_debt), ent_debt == debt_sum)), warn_box3),
+        Implies(And(has_explicit_debt, ent_debt != debt_sum), Not(warn_box3)),
         Implies(And(has_bk, Not(all_bk)), And(warn_mixed, Implies(And(fill, Not(b_t11)), Not(out_t11)))),
         Implies(And(fill, base_excl, Not(b_t11)), Not(out_t11)),
         Implies(And(fill, Not(base_excl), all_bk), And(out_t11, Not(warn_insolv))),
@@ -262,16 +282,22 @@ def prove_form_collection_expansion() -> None:
 
     # 3. foldForm1099Cs + hasForm982Exclusion
     c1, c2, ec = Int("c99_1"), Int("c99_2"), Int("c99_e")
-    bk1, bk2, hf982 = Bool("c99_bk1"), Bool("c99_bk2"), Bool("c99_h")
+    b3_1, b3_2, fmv1, fmv2 = Int("c99_b3_1"), Int("c99_b3_2"), Int("c99_fmv1"), Int("c99_fmv2")
+    li1, li2, bk1, bk2, hf982 = Bool("c99_li1"), Bool("c99_li2"), Bool("c99_bk1"), Bool("c99_bk2"), Bool("c99_h")
     bt11, bins, bfarm, breal, bres, bstu = [Bool(f"c99_x{k}") for k in range(6)]
     dom_c = [
-        *[And(v >= 0, v <= 50_000_000) for v in (c1, c2, ec)],
+        *[And(v >= 0, v <= 50_000_000) for v in (c1, c2, ec, b3_1, b3_2, fmv1, fmv2)],
         Implies(Not(hf982), And(ec == 0, Not(bt11), Not(bins), Not(bfarm), Not(breal), Not(bres), Not(bstu))),
     ]
-    _, law_c = _fold_1099c_model([c1, c2], [bk1, bk2], hf982, ec, bt11, bins, bfarm, breal, bres, bstu)
+    _, law_c = _fold_1099c_model(
+        [c1, c2], [b3_1, b3_2], [li1, li2], [bk1, bk2], [fmv1, fmv2], hf982, ec, bt11, bins, bfarm, breal, bres, bstu,
+    )
     prove("form-collection foldForm1099Cs", [*dom_c, Not(law_c)])
-    _, bad_c = _fold_1099c_model([c1, c2], [bk1, bk2], hf982, ec, bt11, bins, bfarm, breal, bres, bstu, mutant="ignore_base_excl")
-    expect_counterexample("form-collection foldForm1099Cs ignore_base_excl", [*dom_c, Not(bad_c)])
+    for m in ("ignore_base_excl", "include_nonrecourse", "autofill_hides_box3"):
+        _, bad_c = _fold_1099c_model(
+            [c1, c2], [b3_1, b3_2], [li1, li2], [bk1, bk2], [fmv1, fmv2], hf982, ec, bt11, bins, bfarm, breal, bres, bstu, mutant=m,
+        )
+        expect_counterexample(f"form-collection foldForm1099Cs {m}", [*dom_c, Not(bad_c)])
 
     # 4. foldForm1099Ltcs + hasAdbBenefitAmounts
     l1a, l1b, l2a, l2b, eg, egl, eql, ead, bill = [Int(f"ltc_{k}") for k in range(9)]

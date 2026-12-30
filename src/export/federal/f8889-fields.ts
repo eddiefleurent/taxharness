@@ -198,12 +198,11 @@ export function mapForm8889Fields(input: TaxReturnInput, result: TaxCalculationR
 
   const params = returnParams(input);
   const math = makeLineMath(federal.roundingMode);
+  const primaryCoverage = input.hsa?.coverage;
   const hasSpouseHsa =
     (hsa.spouse?.employerBox12WCents ?? 0) > 0 ||
     (hsa.spouse?.directContributionsCents ?? 0) > 0 ||
-    (hsa.spouse?.priorYearExcessCents ?? 0) > 0 ||
-    Boolean(input.hsa?.spouseAge55OrOlder);
-  const primaryCoverage = input.hsa?.coverage;
+    ((hsa.spouse?.priorYearExcessCents ?? 0) > 0 && primaryCoverage === "family");
   const spouseCoverage = params.includesSpouseWages
     ? (input.hsa?.spouseCoverage ?? (hasSpouseHsa ? primaryCoverage : undefined))
     : params.allowsSpouseHsaCoverage
@@ -240,7 +239,7 @@ export function mapForm8889Fields(input: TaxReturnInput, result: TaxCalculationR
       acct: hsa.primary,
       coverage: effectivePrimaryCoverage,
       months: primaryMonths,
-      age55OrOlder: Boolean(input.hsa?.age55OrOlder),
+      age55OrOlder: isPrimaryAtLeastAge(input, 55),
       ownerAge65OrOlder: isPrimaryAtLeastAge(input, 65),
       claimable: primaryClaimable,
       marriedFamily,
@@ -253,7 +252,7 @@ export function mapForm8889Fields(input: TaxReturnInput, result: TaxCalculationR
       acct: hsa.spouse,
       coverage: effectiveSpouseCoverage,
       months: spouseMonths,
-      age55OrOlder: Boolean(input.hsa?.spouseAge55OrOlder),
+      age55OrOlder: isSpouseAtLeastAge(input, 55),
       ownerAge65OrOlder: isSpouseAtLeastAge(input, 65),
       claimable: spouseClaimable,
       marriedFamily,

@@ -112,7 +112,8 @@ def schedule_a_model(
     additional_cash60=0,
     additional_noncash50=0,
     additional_noncash30=0,
-    conservation_pool=0,
+    conservation_current=0,
+    conservation_carryforward=0,
     conservation_is_100: bool = False,
     second_home_qualified=False,
     second_home_interest=0,
@@ -126,13 +127,27 @@ def schedule_a_model(
     noncash30_l = nonnegative_line(noncash, mode) + additional_noncash30
     noncash50_l = additional_noncash50
     floor = rate_nonnegative(positive_agi, int(year == 2026), 200, mode)
+    cons_100_cond = conservation_is_100 if not isinstance(conservation_is_100, bool) else BoolVal(conservation_is_100)
     noncash30_after_floor = zmax(0, noncash30_l - floor)
     floor_after_nc30 = zmax(0, floor - noncash30_l)
-    cons_after_floor = zmax(0, conservation_pool - floor_after_nc30)
-    floor_after_cons = zmax(0, floor_after_nc30 - conservation_pool)
-    noncash50_after_floor = zmax(0, noncash50_l - floor_after_cons)
-    floor_before_cash = zmax(0, floor_after_cons - noncash50_l)
-    cash_after_floor = zmax(0, cash_l - floor_before_cash)
+    cons50_after_floor = zmax(0, conservation_current - floor_after_nc30)
+    floor_after_cons50 = zmax(0, floor_after_nc30 - conservation_current)
+    nc50_after_50 = zmax(0, noncash50_l - floor_after_cons50)
+    floor_before_cash_50 = zmax(0, floor_after_cons50 - noncash50_l)
+    cash_after_50 = zmax(0, cash_l - floor_before_cash_50)
+    nc50_after_100 = zmax(0, noncash50_l - floor_after_nc30)
+    floor_before_cash_100 = zmax(0, floor_after_nc30 - noncash50_l)
+    cash_after_100 = zmax(0, cash_l - floor_before_cash_100)
+    floor_before_cons100 = zmax(0, floor_before_cash_100 - cash_l)
+    cons100_after_floor = zmax(0, conservation_current - floor_before_cons100)
+    if isinstance(conservation_is_100, bool):
+        noncash50_after_floor = nc50_after_100 if conservation_is_100 else nc50_after_50
+        cash_after_floor = cash_after_100 if conservation_is_100 else cash_after_50
+        cons_cur_after_floor = cons100_after_floor if conservation_is_100 else cons50_after_floor
+    else:
+        noncash50_after_floor = If(cons_100_cond, nc50_after_100, nc50_after_50)
+        cash_after_floor = If(cons_100_cond, cash_after_100, cash_after_50)
+        cons_cur_after_floor = If(cons_100_cond, cons100_after_floor, cons50_after_floor)
     cash_cap = rate_nonnegative(positive_agi, 3, 5, mode)
     noncash_cap = rate_nonnegative(positive_agi, 3, 10, mode)
     combined_cap = rate_nonnegative(positive_agi, 1, 2, mode)
@@ -141,8 +156,11 @@ def schedule_a_model(
     noncash50_after = zmin(noncash50_after_floor, remaining_50)
     noncash30_after = zmin(zmin(noncash30_after_floor, noncash_cap), zmax(0, remaining_50 - noncash50_after))
     noncash_after = noncash50_after + noncash30_after
-    cons_ceil = positive_agi if conservation_is_100 else combined_cap
-    cons_after = zmin(cons_after_floor, zmax(0, cons_ceil - cash_after - noncash_after))
+    cons_ceil = (positive_agi if conservation_is_100 else combined_cap) if isinstance(conservation_is_100, bool) else If(cons_100_cond, positive_agi, combined_cap)
+    cons_room = zmax(0, cons_ceil - cash_after - noncash_after)
+    cons_cur_after = zmin(cons_cur_after_floor, cons_room)
+    cons_cf_after = zmin(conservation_carryforward, cons_room - cons_cur_after)
+    cons_after = cons_cur_after + cons_cf_after
     if carry_floor_reduction:
         cash_carry = cash_l - cash_after
         noncash_carry = (noncash50_l - noncash50_after) + (noncash30_l - noncash30_after)
@@ -154,7 +172,9 @@ def schedule_a_model(
     else:
         cash_carry = cash_after_floor - cash_after
         noncash_carry = (noncash50_after_floor - noncash50_after) + (noncash30_after_floor - noncash30_after)
-    cons_carry = If(cons_after_floor > cons_after, conservation_pool - cons_after, IntVal(0))
+    cons_cur_carry = If(cons_cur_after_floor > cons_cur_after, conservation_current - cons_cur_after, IntVal(0))
+    cons_cf_carry = conservation_carryforward - cons_cf_after
+    cons_carry = cons_cur_carry + cons_cf_carry
     sh_qual = second_home_qualified if not isinstance(second_home_qualified, bool) else BoolVal(second_home_qualified)
     sh_gf = second_home_grandfathered if not isinstance(second_home_grandfathered, bool) else BoolVal(second_home_grandfathered)
     sh_int_l = nonnegative_line(second_home_interest, mode)

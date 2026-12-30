@@ -1,4 +1,9 @@
-import { calculateSpecializedCharitableGifts, specializedCharitableWarnings } from "./core/charitable-gifts.js";
+import {
+  applyCharitableFloorToCurrentGifts,
+  calculateSpecializedCharitableGifts,
+  resolveConservationEasementDeduction,
+  specializedCharitableWarnings,
+} from "./core/charitable-gifts.js";
 import { saltLimitForMagiCents, saltMagiCents } from "./core/index.js";
 import type { LineMath } from "./core/line-math.js";
 import { allocateProportionallyExact, expectDefined, sumSafeCents } from "./core/money.js";
@@ -133,14 +138,8 @@ export function calculateScheduleA(
   const nonCash30Cents = sumSafeCents([line(input.charitableNonCashCents), specializedCharity.additionalNonCash30Cents]);
   const nonCash50Cents = specializedCharity.additionalNonCash50Cents;
   const charitableFloorCents = applyRate(positiveAgiCents, params.federal.charitableAgiFloorRate ?? 0);
-  const nonCash30AfterFloorCents = Math.max(0, sumSafeCents([nonCash30Cents, -charitableFloorCents]));
-  const floorAfterNonCash30Cents = Math.max(0, sumSafeCents([charitableFloorCents, -nonCash30Cents]));
-  const conservationPoolCents = specializedCharity.conservationPoolCents;
-  const conservationAfterFloorCents = Math.max(0, sumSafeCents([conservationPoolCents, -floorAfterNonCash30Cents]));
-  const floorAfterConservationCents = Math.max(0, sumSafeCents([floorAfterNonCash30Cents, -conservationPoolCents]));
-  const nonCash50AfterFloorCents = Math.max(0, sumSafeCents([nonCash50Cents, -floorAfterConservationCents]));
-  const floorBeforeCashCents = Math.max(0, sumSafeCents([floorAfterConservationCents, -nonCash50Cents]));
-  const cashAfterFloorCents = Math.max(0, sumSafeCents([cashCents, -floorBeforeCashCents]));
+  const { nonCash30AfterFloorCents, nonCash50AfterFloorCents, cashAfterFloorCents, conservationCurrentAfterFloorCents } =
+    applyCharitableFloorToCurrentGifts(charitableFloorCents, nonCash30Cents, nonCash50Cents, cashCents, specializedCharity);
   const charitableCashDeductibleCents = Math.min(cashAfterFloorCents, applyRationalRate(positiveAgiCents, 3n, 5n));
   const nonCash30CapCents = applyRationalRate(positiveAgiCents, 3n, 10n);
   const remaining50RoomCents = Math.max(0, sumSafeCents([applyRationalRate(positiveAgiCents, 1n, 2n), -charitableCashDeductibleCents]));
@@ -152,10 +151,12 @@ export function calculateScheduleA(
   );
   const charitableNonCashDeductibleCents = sumSafeCents([nonCash50DeductibleCents, nonCash30DeductibleCents]);
   const conservationCeilingCents = specializedCharity.conservationIs100Pct ? positiveAgiCents : applyRationalRate(positiveAgiCents, 1n, 2n);
-  const charitableConservationDeductibleCents = Math.min(
-    conservationAfterFloorCents,
-    Math.max(0, sumSafeCents([conservationCeilingCents, -charitableCashDeductibleCents, -charitableNonCashDeductibleCents])),
+  const conservationRoomCents = Math.max(
+    0,
+    sumSafeCents([conservationCeilingCents, -charitableCashDeductibleCents, -charitableNonCashDeductibleCents]),
   );
+  const conservation = resolveConservationEasementDeduction(specializedCharity, conservationCurrentAfterFloorCents, conservationRoomCents);
+  const charitableConservationDeductibleCents = conservation.deductibleCents;
   const charitableCashCarryoverOutCents =
     cashAfterFloorCents > charitableCashDeductibleCents ? sumSafeCents([cashCents, -charitableCashDeductibleCents]) : 0;
   const nonCash50CarryoverOutCents =
@@ -170,10 +171,7 @@ export function calculateScheduleA(
   const secondHomeQualifiedInterestCents = secondHomeBoatOrRvQualified ? secondHomeEnteredInterestCents : 0;
   const secondHomeBoatOrRvDisallowedInterestCents = sumSafeCents([secondHomeEnteredInterestCents, -secondHomeQualifiedInterestCents]);
   const rawMortgageInterestCents = sumSafeCents([line(input.mortgageInterestCents), secondHomeQualifiedInterestCents]);
-  const charitableConservationCarryoverOutCents =
-    conservationAfterFloorCents > charitableConservationDeductibleCents
-      ? sumSafeCents([conservationPoolCents, -charitableConservationDeductibleCents])
-      : 0;
+  const charitableConservationCarryoverOutCents = conservation.carryoverOutCents;
   const { mortgageDebtLimitCents: post2017Limit, mortgageGrandfatheredDebtLimitCents } = params.federal;
   const secondHomePre2017BalanceCents =
     secondHomeBoatOrRvQualified && secondHome?.preDec2017Grandfathered ? secondHomeEnteredBalanceCents : 0;

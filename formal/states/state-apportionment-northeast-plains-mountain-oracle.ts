@@ -538,14 +538,14 @@ function verifyStateSpecificApportionmentCases(state: NortheastPlainsMountainSta
         };
         const resident = calculateReturn(base);
         const cdccLine = resident.state.lines.find((line) => line.line === "9");
-        const postCredit = cdccLine?.amountCents ?? 0;
-        assert.ok(postCredit > 0, `Expected positive WV CDCC for ${taxYear}/${mode}`);
+        const cdccAmount = cdccLine?.amountCents ?? 0;
+        assert.ok(cdccAmount > 0, `Expected positive WV CDCC for ${taxYear}/${mode}`);
         const row = requireFirstStateReturn(calculateReturn({
           ...base,
           partYearStates: [{ state: "WV", residency: "part_year", apportionmentRatio: 0.5 }],
         }));
-        const expectedTax = Math.max(0, bigRational(resident.state.totalTaxCents + postCredit, 1n, 2n, mode) - postCredit);
-        assert.equal(row.totalTaxCents, expectedTax, `WV post-apportionment CDCC ${taxYear}/${mode}`);
+        const expectedTax = bigRational(resident.state.totalTaxCents, 1n, 2n, mode);
+        assert.equal(row.totalTaxCents, expectedTax, `WV part-year prorated CDCC ${taxYear}/${mode}`);
         checks++;
       }
     }

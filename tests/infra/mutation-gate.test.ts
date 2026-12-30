@@ -51,7 +51,12 @@ function sampleMutant(overrides: Partial<Mutant> = {}): Mutant {
 describe("mutation gate target selection", () => {
   it("accepts comma-separated and repeated --only filters and deduplicates matches", () => {
     const selected = selectTargetsByOnlyFilters(["tapers,schedule-a", "tapers", "obbb-deductions"], MUTATION_TARGETS);
-    expect(selected.map((t) => t.rel)).toEqual(["src/tax/core/tapers.ts", "src/tax/schedule-a.ts", "src/tax/obbb-deductions.ts"]);
+    expect(selected.map((t) => t.rel)).toEqual([
+      "src/tax/core/tapers.ts",
+      "src/tax/schedule-a.ts",
+      "src/tax/form-2210-schedule-ai.ts",
+      "src/tax/obbb-deductions.ts",
+    ]);
   });
 
   it("throws when any --only filter matches no mutation target", () => {

@@ -148,4 +148,31 @@ const neRothExcessCap = calculateReturn({
 if (neRothExcessCap.federal.incomeTaxCents !== 0 || neRothExcessCap.state.totalTaxCents !== 3_000) {
   throw new Error(`Composed Form 5329 Part IV handoff to NE failed: ${neRothExcessCap.state.totalTaxCents}`);
 }
+const niitAnnuity = calculateReturn({
+  taxYear: 2025,
+  filingStatus: "single",
+  state: "none",
+  roundingMode: "cents",
+  w2s: [{ id: "w", employer: "Synthetic", owner: "primary", box1WagesCents: 30_000_000, box2FedWithheldCents: 0 }],
+  form1099Rs: [{ id: "r", payer: "Annuity", owner: "primary", box1GrossDistributionCents: 5_000_000, box2aTaxableAmountCents: 5_000_000, box7DistributionCode: "D", iraSepSimple: false }],
+});
+if (niitAnnuity.federal.niitCents !== 190_000) {
+  throw new Error(`Composed Form 8960 Line 3 annuity handoff failed: ${niitAnnuity.federal.niitCents}`);
+}
+const niitForm4797 = calculateReturn({
+  taxYear: 2025,
+  filingStatus: "single",
+  state: "none",
+  roundingMode: "cents",
+  w2s: [{ id: "w", employer: "Synthetic", owner: "primary", box1WagesCents: 30_000_000, box2FedWithheldCents: 0 }],
+  form1099Ints: [{ id: "i", payer: "Bank", box1InterestCents: 10_000_000 }],
+  form4797Section1231GainCents: -5_000_000,
+});
+if (
+  niitForm4797.federal.niitCents !== 190_000 ||
+  !niitForm4797.warnings.some((w) => w.code === "NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW") ||
+  niitForm4797.invariants.length !== 0
+) {
+  throw new Error(`Composed Form 8960 Line 5a Form 4797 handoff failed: ${niitForm4797.federal.niitCents}`);
+}
 console.log(rows.length);

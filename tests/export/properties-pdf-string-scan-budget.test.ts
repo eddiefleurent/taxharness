@@ -138,16 +138,21 @@ describe("Bounded PDF raw string scanning, indirect string memoization, and walk
     expect(decodeBoundedPdfString(utf16Be, 0, utf16Be.length, 16)).toBe("AB\u2014");
   });
 
-  it("rejects padded literal continuations and padded hex whitespace in O(maxChars) time and honors ScanBudget", () => {
+  it("rejects padded literal continuations and padded hex whitespace within O(maxChars) scan budget and honors ScanBudget", () => {
     const lfPadded = ascii(`(${"\\\n".repeat(120_000)}ok)`);
     const crlfPadded = ascii(`(${"\\\r\n".repeat(120_000)}ok)`);
     const hexPadded = ascii(`<${" ".repeat(240_000)}4F4B>`);
+    const maxChars = 64;
+    const maxExpectedConsumed = (maxChars * 2 + 4) * 4 + 128;
 
-    const started = performance.now();
-    expect(decodeBoundedPdfString(lfPadded, 0, lfPadded.length, 64)).toBeNull();
-    expect(decodeBoundedPdfString(crlfPadded, 0, crlfPadded.length, 64)).toBeNull();
-    expect(decodeBoundedPdfString(hexPadded, 0, hexPadded.length, 64)).toBeNull();
-    expect(performance.now() - started).toBeLessThan(500);
+    for (const padded of [lfPadded, crlfPadded, hexPadded]) {
+      const budget: ScanBudget = { remaining: 1_000_000, stopOffset: 0 };
+      expect(decodeBoundedPdfString(padded, 0, padded.length, maxChars, budget)).toBeNull();
+      const consumed = 1_000_000 - budget.remaining;
+      expect(consumed).toBeGreaterThan(0);
+      expect(consumed).toBeLessThanOrEqual(maxExpectedConsumed);
+      expect(budget.stopOffset).toBeLessThanOrEqual(maxExpectedConsumed);
+    }
 
     const literalBudget: ScanBudget = { remaining: 10, stopOffset: 0 };
     const sampleLiteral = ascii("(0123456789abcdef)");
@@ -193,35 +198,35 @@ describe("Bounded PDF raw string scanning, indirect string memoization, and walk
     expect(inspected.fallback.checked.has("chk")).toBe(true);
   });
 
-  it("handles 277 KB shared padded-string adversarial PDFs fast without quadratic stalls", async () => {
+  it("handles 277 KB shared padded-string adversarial PDFs within bounded walk budget without quadratic stalls", async () => {
     const oversizedLiteralPdf = buildSharedIndirectStringPdf(3_000, `(${"\\\n".repeat(75_000)}x)`, "V");
     const oversizedHexPdf = buildSharedIndirectStringPdf(3_000, `<${" ".repeat(150_000)}78>`, "V");
     expect(oversizedLiteralPdf.byteLength).toBeGreaterThan(250_000);
     expect(oversizedHexPdf.byteLength).toBeGreaterThan(250_000);
 
-    const t0 = performance.now();
-    const litRes = await inspectRawPdfStructure(oversizedLiteralPdf, false);
-    const litMs = performance.now() - t0;
+    const litStats = { walkBudgetInitial: 0, walkBudgetConsumed: 0, walkBudgetStopOffset: 0 };
+    const litRes = await inspectRawPdfStructure(oversizedLiteralPdf, false, litStats);
     expect(litRes).toEqual({ ok: false, error: "too_large" });
-    expect(litMs).toBeLessThan(1_000);
+    expect(litStats.walkBudgetConsumed).toBeGreaterThan(0);
+    expect(litStats.walkBudgetConsumed).toBeLessThan(64 * 1024);
 
-    const t1 = performance.now();
-    const hexRes = await inspectRawPdfStructure(oversizedHexPdf, false);
-    const hexMs = performance.now() - t1;
+    const hexStats = { walkBudgetInitial: 0, walkBudgetConsumed: 0, walkBudgetStopOffset: 0 };
+    const hexRes = await inspectRawPdfStructure(oversizedHexPdf, false, hexStats);
     expect(hexRes).toEqual({ ok: false, error: "too_large" });
-    expect(hexMs).toBeLessThan(1_000);
+    expect(hexStats.walkBudgetConsumed).toBeGreaterThan(0);
+    expect(hexStats.walkBudgetConsumed).toBeLessThan(64 * 1024);
 
     const inCapSharedLiteral = buildSharedIndirectStringPdf(MAX_ACROFORM_FIELDS, `(${"\\\n".repeat(12_000)}ok)`, "V");
-    const t2 = performance.now();
-    const memoRes = await inspectRawPdfStructure(inCapSharedLiteral, false);
-    const memoMs = performance.now() - t2;
+    const memoStats = { walkBudgetInitial: 0, walkBudgetConsumed: 0, walkBudgetStopOffset: 0 };
+    const memoRes = await inspectRawPdfStructure(inCapSharedLiteral, false, memoStats);
     expect(memoRes.ok).toBe(true);
     if (memoRes.ok) {
       expect(memoRes.fallback.text.size).toBe(MAX_ACROFORM_FIELDS);
       expect(memoRes.fallback.text.get("f0")).toBe("ok");
       expect(memoRes.fallback.text.get(`f${MAX_ACROFORM_FIELDS - 1}`)).toBe("ok");
     }
-    expect(memoMs).toBeLessThan(2_000);
+    expect(memoStats.walkBudgetConsumed).toBeGreaterThan(24_000);
+    expect(memoStats.walkBudgetConsumed).toBeLessThan(250_000);
   });
 
   it("extracts every value from compressed filled forms whose decompressed strings dwarf the file size", async () => {
@@ -245,16 +250,20 @@ describe("Bounded PDF raw string scanning, indirect string memoization, and walk
     );
   });
 
-  it("fails closed fast when tiny compressed files expand into padded-string bombs", async () => {
+  it("fails closed within walk budget when tiny compressed files expand into padded-string bombs", async () => {
     const paddedHex = `<${" ".repeat(30_000)}4F4B>`;
     const distinct = buildCompressedObjStmPdf(Array.from({ length: 400 }, () => paddedHex));
     const oversized = buildCompressedObjStmPdf([`<${" ".repeat(2_000_000)}4F4B>`]);
     expect(distinct.byteLength).toBeLessThan(65_536);
     expect(oversized.byteLength).toBeLessThan(16_384);
 
-    const started = performance.now();
-    expect(await inspectRawPdfStructure(distinct, true)).toEqual({ ok: false, error: "too_complex" });
-    expect(await inspectRawPdfStructure(oversized, true)).toEqual({ ok: false, error: "too_large" });
-    expect(performance.now() - started).toBeLessThan(2_000);
+    const distinctStats = { walkBudgetInitial: 0, walkBudgetConsumed: 0, walkBudgetStopOffset: 0 };
+    expect(await inspectRawPdfStructure(distinct, true, distinctStats)).toEqual({ ok: false, error: "too_complex" });
+    expect(distinctStats.walkBudgetConsumed).toBeGreaterThanOrEqual(distinctStats.walkBudgetInitial);
+
+    const oversizedStats = { walkBudgetInitial: 0, walkBudgetConsumed: 0, walkBudgetStopOffset: 0 };
+    expect(await inspectRawPdfStructure(oversized, true, oversizedStats)).toEqual({ ok: false, error: "too_large" });
+    expect(oversizedStats.walkBudgetConsumed).toBeGreaterThan(0);
+    expect(oversizedStats.walkBudgetConsumed).toBeLessThan(64 * 1024);
   });
 });

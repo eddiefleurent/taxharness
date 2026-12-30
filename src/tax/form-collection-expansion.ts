@@ -105,12 +105,33 @@ function hasForm982Exclusion(form982: NonNullable<TaxReturnInput["form982"]>): b
   );
 }
 
+function isNonrecourseProperty1099C(record: NonNullable<TaxReturnInput["form1099Cs"]>[number]): boolean {
+  return !record.box5PersonallyLiable && record.box7FairMarketValueOfPropertyCents > 0;
+}
+
 function foldForm1099Cs(input: TaxReturnInput, warnings: EngineWarning[]): TaxReturnInput["form982"] {
   const form1099Cs = input.form1099Cs;
   if (!form1099Cs || form1099Cs.length === 0) return input.form982;
-  const canceledDebtCents = sumSafeCents(form1099Cs.map((r) => r.box2AmountOfDebtDischargedCents));
-  const hasBankruptcy = form1099Cs.some((r) => r.box6IdentifiableEventCode === "A");
-  const allBankruptcy = form1099Cs.every((r) => r.box6IdentifiableEventCode === "A");
+  const hasNonrecourseProperty = form1099Cs.some(isNonrecourseProperty1099C);
+  const hasRecourseProperty = form1099Cs.some((r) => r.box5PersonallyLiable && r.box7FairMarketValueOfPropertyCents > 0);
+  const codRecords = form1099Cs.filter((r) => !isNonrecourseProperty1099C(r));
+  const canceledDebtCents = sumSafeCents(codRecords.map((r) => r.box2AmountOfDebtDischargedCents));
+  const hasBankruptcy = codRecords.some((r) => r.box6IdentifiableEventCode === "A");
+  const allBankruptcy = codRecords.every((r) => r.box6IdentifiableEventCode === "A");
+  if (hasNonrecourseProperty) {
+    warnings.push({
+      code: "FORM_1099C_NONRECOURSE_PROPERTY_DISPOSITION",
+      message:
+        "Form 1099-C reports a nonrecourse property disposition (Box 5 unchecked with Box 7 FMV populated); excluded from ordinary canceled-debt income under Treas. Reg. section 1.1001-2 and must be reported on Form 8949, Schedule D, or Form 4797 using adjusted basis.",
+    });
+  }
+  if (hasRecourseProperty) {
+    warnings.push({
+      code: "FORM_1099C_RECOURSE_PROPERTY_DISPOSITION",
+      message:
+        "Form 1099-C reports a recourse property disposition (Box 5 checked with Box 7 FMV populated); bifurcate ordinary canceled-debt income from deemed sale gain or loss on Form 8949, Schedule D, or Form 4797 using Box 7 FMV and adjusted basis.",
+    });
+  }
   if (hasBankruptcy && !allBankruptcy) {
     warnings.push({
       code: "FORM_1099C_MIXED_BANKRUPTCY_CODES",
@@ -119,6 +140,14 @@ function foldForm1099Cs(input: TaxReturnInput, warnings: EngineWarning[]): TaxRe
     });
   }
   let resolved = input.form982;
+  const interestUnadjusted = !resolved || resolved.canceledDebtCents === 0 || resolved.canceledDebtCents === canceledDebtCents;
+  if (interestUnadjusted && codRecords.some((r) => r.box3InterestIncludedCents > 0)) {
+    warnings.push({
+      code: "FORM_1099C_BOX3_INTEREST_REVIEW",
+      message:
+        "Form 1099-C Box 3 includes canceled interest; confirm whether the interest was nondeductible personal interest or exclude deductible interest under IRC section 108(e)(2) via form982.canceledDebtCents.",
+    });
+  }
   if (!resolved || resolved.canceledDebtCents === 0) {
     if (canceledDebtCents > 0) {
       const base = resolved ?? Form982InputSchema.parse({});
@@ -128,7 +157,7 @@ function foldForm1099Cs(input: TaxReturnInput, warnings: EngineWarning[]): TaxRe
   } else if (resolved.canceledDebtCents !== canceledDebtCents) {
     warnings.push({
       code: "FORM_1099C_FORM_982_MISMATCH",
-      message: `Explicit form982.canceledDebtCents (${formatUsd(resolved.canceledDebtCents)}) was preserved to avoid double-counting, but it differs from the sum of ${form1099Cs.length} Form 1099-C record(s) (${formatUsd(canceledDebtCents)}). Reconcile form982 against form1099Cs before filing.`,
+      message: `Explicit form982.canceledDebtCents (${formatUsd(resolved.canceledDebtCents)}) was preserved to avoid double-counting, but it differs from the sum of ${codRecords.length} Form 1099-C record(s) (${formatUsd(canceledDebtCents)}). Reconcile form982 against form1099Cs before filing.`,
     });
   }
   if (resolved && resolved.canceledDebtCents > 0 && !hasForm982Exclusion(resolved)) {

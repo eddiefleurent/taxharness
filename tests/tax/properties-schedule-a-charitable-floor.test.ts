@@ -42,6 +42,7 @@ function irc170Oracle(args: {
   nonCash30Gross: number;
   nonCash50Gross: number;
   conservationGross: number;
+  conservationCarryforwardIn: number;
   conservationIs100Pct: boolean;
 }): OracleResult {
   const posAgi = Math.max(0, args.agiCents);
@@ -49,15 +50,23 @@ function irc170Oracle(args: {
   const nc30G = Math.max(0, roundMode(args.nonCash30Gross, args.mode));
   const nc50G = Math.max(0, roundMode(args.nonCash50Gross, args.mode));
   const ceG = Math.max(0, roundMode(args.conservationGross, args.mode));
+  const ceCfIn = Math.max(0, roundMode(args.conservationCarryforwardIn, args.mode));
 
   const floor = args.taxYear >= 2026 ? pctOf(posAgi, 1n, 200n, args.mode) : 0;
 
-  const order: TierSpec[] = [
-    { id: "nc30", gross: nc30G },
-    { id: "ce", gross: ceG },
-    { id: "nc50", gross: nc50G },
-    { id: "cash", gross: cashG },
-  ];
+  const order: TierSpec[] = args.conservationIs100Pct
+    ? [
+        { id: "nc30", gross: nc30G },
+        { id: "nc50", gross: nc50G },
+        { id: "cash", gross: cashG },
+        { id: "ce", gross: ceG },
+      ]
+    : [
+        { id: "nc30", gross: nc30G },
+        { id: "ce", gross: ceG },
+        { id: "nc50", gross: nc50G },
+        { id: "cash", gross: cashG },
+      ];
 
   let remainingFloor = floor;
   const postFloor: Record<TierSpec["id"], number> = { nc30: 0, nc50: 0, ce: 0, cash: 0 };
@@ -77,12 +86,17 @@ function irc170Oracle(args: {
   const nc50Deductible = Math.min(postFloor.nc50, room50);
   const nc30Deductible = Math.min(postFloor.nc30, cap30, Math.max(0, room50 - nc50Deductible));
   const nonCashDeductible = nc50Deductible + nc30Deductible;
-  const conservationDeductible = Math.min(postFloor.ce, Math.max(0, capCe - cashDeductible - nonCashDeductible));
+  const ceRoom = Math.max(0, capCe - cashDeductible - nonCashDeductible);
+  const ceCurrentDeductible = Math.min(postFloor.ce, ceRoom);
+  const ceCarryforwardDeductible = Math.min(ceCfIn, ceRoom - ceCurrentDeductible);
+  const conservationDeductible = ceCurrentDeductible + ceCarryforwardDeductible;
 
   const cashCarryover = postFloor.cash > cashDeductible ? cashG - cashDeductible : 0;
   const nc50Carryover = postFloor.nc50 > nc50Deductible ? nc50G - nc50Deductible : 0;
   const nc30Carryover = postFloor.nc30 > nc30Deductible ? nc30G - nc30Deductible : 0;
-  const conservationCarryover = postFloor.ce > conservationDeductible ? ceG - conservationDeductible : 0;
+  const ceCurrentCarryover = postFloor.ce > ceCurrentDeductible ? ceG - ceCurrentDeductible : 0;
+  const ceCarryforwardUnused = ceCfIn - ceCarryforwardDeductible;
+  const conservationCarryover = ceCurrentCarryover + ceCarryforwardUnused;
 
   return {
     cashDeductible,
@@ -104,6 +118,7 @@ function makeDraft(args: {
   nonCash30Cents?: number;
   nonCash50Cents?: number;
   conservationCents?: number;
+  conservationCarryforwardCents?: number;
   conservationIs100Pct?: boolean;
   scheduleCLossCents?: number;
 }): TaxReturnInputDraft {
@@ -148,12 +163,13 @@ function makeDraft(args: {
             },
           }
         : {}),
-      ...(args.conservationCents && args.conservationCents > 0
+      ...((args.conservationCents && args.conservationCents > 0) ||
+      (args.conservationCarryforwardCents && args.conservationCarryforwardCents > 0)
         ? {
             conservationEasement: {
-              fairMarketValueCents: args.conservationCents,
+              fairMarketValueCents: args.conservationCents ?? 0,
               qualifiedFarmerOrRancher: args.conservationIs100Pct === true,
-              priorYearCarryforwardCents: 0,
+              priorYearCarryforwardCents: args.conservationCarryforwardCents ?? 0,
             },
           }
         : {}),
@@ -180,6 +196,7 @@ describe("IRC 170(b)(1)(I) & 170(d)(1)(C) charitable floor before AGI ceilings",
         nonCash30Cents: rng.bool(0.25) ? 0 : rng.cents(100, 450_000),
         nonCash50Cents: rng.bool(0.35) ? 0 : rng.cents(100, 450_000),
         conservationCents: rng.bool(0.4) ? 0 : rng.cents(100, 700_000),
+        conservationCarryforwardCents: rng.bool(0.45) ? 0 : rng.cents(100, 500_000),
         conservationIs100Pct: rng.bool(0.5),
       }),
       check: (c) => {
@@ -195,6 +212,7 @@ describe("IRC 170(b)(1)(I) & 170(d)(1)(C) charitable floor before AGI ceilings",
           nonCash30Gross: c.nonCash30Cents,
           nonCash50Gross: c.nonCash50Cents,
           conservationGross: c.conservationCents,
+          conservationCarryforwardIn: c.conservationCarryforwardCents,
           conservationIs100Pct: c.conservationIs100Pct,
         });
 
@@ -255,7 +273,7 @@ describe("IRC 170(b)(1)(I) & 170(d)(1)(C) charitable floor before AGI ceilings",
     expect(caseFloorSpillNoLeak.federal.scheduleA?.charitableNonCashDeductibleCents).toBe(0);
     expect(caseFloorSpillNoLeak.federal.scheduleA?.charitableNonCashCarryoverOutCents).toBe(1_000_000);
 
-    const caseConservationBeforeCash = calculateReturn(
+    const case100PctFarmerAfterCash = calculateReturn(
       makeDraft({
         taxYear: 2026,
         filingStatus: "single",
@@ -267,14 +285,14 @@ describe("IRC 170(b)(1)(I) & 170(d)(1)(C) charitable floor before AGI ceilings",
         conservationIs100Pct: true,
       }),
     );
-    expect(caseConservationBeforeCash.federal.scheduleA?.charitableCashDeductibleCents).toBe(5_020_000);
-    expect(caseConservationBeforeCash.federal.scheduleA?.charitableCashCarryoverOutCents).toBe(0);
-    expect(caseConservationBeforeCash.federal.scheduleA?.charitableNonCashDeductibleCents).toBe(0);
-    expect(caseConservationBeforeCash.federal.scheduleA?.charitableNonCashCarryoverOutCents).toBe(0);
-    expect(caseConservationBeforeCash.federal.scheduleA?.charitableConservationDeductibleCents).toBe(4_970_000);
-    expect(caseConservationBeforeCash.federal.scheduleA?.charitableConservationCarryoverOutCents).toBe(0);
+    expect(case100PctFarmerAfterCash.federal.scheduleA?.charitableCashDeductibleCents).toBe(4_990_000);
+    expect(case100PctFarmerAfterCash.federal.scheduleA?.charitableCashCarryoverOutCents).toBe(0);
+    expect(case100PctFarmerAfterCash.federal.scheduleA?.charitableNonCashDeductibleCents).toBe(0);
+    expect(case100PctFarmerAfterCash.federal.scheduleA?.charitableNonCashCarryoverOutCents).toBe(0);
+    expect(case100PctFarmerAfterCash.federal.scheduleA?.charitableConservationDeductibleCents).toBe(5_000_000);
+    expect(case100PctFarmerAfterCash.federal.scheduleA?.charitableConservationCarryoverOutCents).toBe(0);
 
-    const case100PctFarmerBeforeCash = calculateReturn(
+    const case100PctFarmerCashPartialFloor = calculateReturn(
       makeDraft({
         taxYear: 2026,
         filingStatus: "single",
@@ -285,10 +303,78 @@ describe("IRC 170(b)(1)(I) & 170(d)(1)(C) charitable floor before AGI ceilings",
         conservationIs100Pct: true,
       }),
     );
-    expect(case100PctFarmerBeforeCash.federal.scheduleA?.charitableCashDeductibleCents).toBe(20_000);
-    expect(case100PctFarmerBeforeCash.federal.scheduleA?.charitableCashCarryoverOutCents).toBe(0);
-    expect(case100PctFarmerBeforeCash.federal.scheduleA?.charitableConservationDeductibleCents).toBe(950_000);
-    expect(case100PctFarmerBeforeCash.federal.scheduleA?.charitableConservationCarryoverOutCents).toBe(0);
+    expect(case100PctFarmerCashPartialFloor.federal.scheduleA?.charitableCashDeductibleCents).toBe(0);
+    expect(case100PctFarmerCashPartialFloor.federal.scheduleA?.charitableCashCarryoverOutCents).toBe(0);
+    expect(case100PctFarmerCashPartialFloor.federal.scheduleA?.charitableConservationDeductibleCents).toBe(970_000);
+    expect(case100PctFarmerCashPartialFloor.federal.scheduleA?.charitableConservationCarryoverOutCents).toBe(0);
+
+    const caseCarryforwardExempt400k = calculateReturn(
+      makeDraft({
+        taxYear: 2026,
+        filingStatus: "single",
+        roundingMode: "cents",
+        wagesCents: 40_000_000,
+        cashCents: 0,
+        conservationCents: 0,
+        conservationCarryforwardCents: 5_000_000,
+        conservationIs100Pct: false,
+      }),
+    );
+    expect(caseCarryforwardExempt400k.invariants).toStrictEqual([]);
+    expect(caseCarryforwardExempt400k.federal.scheduleA?.charitableConservationDeductibleCents).toBe(5_000_000);
+    expect(caseCarryforwardExempt400k.federal.scheduleA?.charitableConservationCarryoverOutCents).toBe(0);
+
+    const caseFarmer100kCash60500 = calculateReturn(
+      makeDraft({
+        taxYear: 2026,
+        filingStatus: "single",
+        roundingMode: "cents",
+        wagesCents: 10_000_000,
+        cashCents: 6_050_000,
+        conservationCents: 4_000_000,
+        conservationIs100Pct: true,
+      }),
+    );
+    expect(caseFarmer100kCash60500.invariants).toStrictEqual([]);
+    expect(caseFarmer100kCash60500.federal.scheduleA?.charitableCashDeductibleCents).toBe(6_000_000);
+    expect(caseFarmer100kCash60500.federal.scheduleA?.charitableCashCarryoverOutCents).toBe(0);
+    expect(caseFarmer100kCash60500.federal.scheduleA?.charitableConservationDeductibleCents).toBe(4_000_000);
+    expect(caseFarmer100kCash60500.federal.scheduleA?.charitableConservationCarryoverOutCents).toBe(0);
+
+    const caseFarmer100kCashNc50 = calculateReturn(
+      makeDraft({
+        taxYear: 2026,
+        filingStatus: "single",
+        roundingMode: "cents",
+        wagesCents: 10_000_000,
+        cashCents: 5_000_000,
+        nonCash50Cents: 1_000_000,
+        conservationCents: 5_000_000,
+        conservationIs100Pct: true,
+      }),
+    );
+    expect(caseFarmer100kCashNc50.invariants).toStrictEqual([]);
+    expect(caseFarmer100kCashNc50.federal.scheduleA?.charitableCashDeductibleCents).toBe(5_000_000);
+    expect(caseFarmer100kCashNc50.federal.scheduleA?.charitableNonCashDeductibleCents).toBe(0);
+    expect(caseFarmer100kCashNc50.federal.scheduleA?.charitableNonCashCarryoverOutCents).toBe(1_000_000);
+    expect(caseFarmer100kCashNc50.federal.scheduleA?.charitableConservationDeductibleCents).toBe(5_000_000);
+    expect(caseFarmer100kCashNc50.federal.scheduleA?.charitableConservationCarryoverOutCents).toBe(0);
+
+    const caseNoFloorLeakWithCarryforward = calculateReturn(
+      makeDraft({
+        taxYear: 2026,
+        filingStatus: "single",
+        roundingMode: "cents",
+        wagesCents: 10_000_000,
+        cashCents: 0,
+        conservationCents: 2_000_000,
+        conservationCarryforwardCents: 4_000_000,
+        conservationIs100Pct: false,
+      }),
+    );
+    expect(caseNoFloorLeakWithCarryforward.invariants).toStrictEqual([]);
+    expect(caseNoFloorLeakWithCarryforward.federal.scheduleA?.charitableConservationDeductibleCents).toBe(5_000_000);
+    expect(caseNoFloorLeakWithCarryforward.federal.scheduleA?.charitableConservationCarryoverOutCents).toBe(950_000);
 
     const caseNegAgi = calculateReturn(
       makeDraft({
@@ -300,6 +386,7 @@ describe("IRC 170(b)(1)(I) & 170(d)(1)(C) charitable floor before AGI ceilings",
         cashCents: 500_000,
         nonCash30Cents: 300_000,
         conservationCents: 400_000,
+        conservationCarryforwardCents: 250_000,
         conservationIs100Pct: false,
       }),
     );
@@ -309,7 +396,7 @@ describe("IRC 170(b)(1)(I) & 170(d)(1)(C) charitable floor before AGI ceilings",
     expect(caseNegAgi.federal.scheduleA?.charitableConservationDeductibleCents).toBe(0);
     expect(caseNegAgi.federal.scheduleA?.charitableCashCarryoverOutCents).toBe(500_000);
     expect(caseNegAgi.federal.scheduleA?.charitableNonCashCarryoverOutCents).toBe(300_000);
-    expect(caseNegAgi.federal.scheduleA?.charitableConservationCarryoverOutCents).toBe(400_000);
+    expect(caseNegAgi.federal.scheduleA?.charitableConservationCarryoverOutCents).toBe(650_000);
   });
 
   it("aligns Wisconsin itemized deduction credit with 2026 floor-before-ceilings ordering", () => {
