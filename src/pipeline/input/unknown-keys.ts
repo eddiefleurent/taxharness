@@ -27,6 +27,17 @@ function letters(key: string): string {
 const KEY_SUGGESTIONS: ReadonlyMap<string, string> = new Map([
   ["form3921s", "isoExercises"],
   ["form3921", "isoExercises"],
+  ["box4sswithheldcents", "socialSecurityTaxWithheldCents"],
+  ["box4socialsecuritywithheldcents", "socialSecurityTaxWithheldCents"],
+  ["box4socialsecuritytaxwithheldcents", "socialSecurityTaxWithheldCents"],
+  ["rsuordinaryincomecents", "esppOrdinaryIncomeCents"],
+  ["rsubasisadjustmentcents", "esppOrdinaryIncomeCents"],
+  ["vestordinaryincomecents", "esppOrdinaryIncomeCents"],
+  ["ny", "nyLocalResidency"],
+  ["dependents", "federalDependentCredits"],
+  ["sepira", "seRetirement"],
+  ["sepiracents", "seRetirement"],
+  ["sepcontributioncents", "seRetirement"],
 ]);
 
 const FORM_3921_KEY_HINT =
