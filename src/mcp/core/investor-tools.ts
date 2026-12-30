@@ -225,16 +225,19 @@ function buildWashSalesPayload(input: TaxReturnInput, labels: readonly string[])
     : undefined;
   const includedLots = spouseOut ? input.capitalLots.filter((lot) => lot.owner !== "spouse") : input.capitalLots;
   const brokerWashLots = includedLots.filter((lot) => lot.washSaleDisallowedCents > 0);
+  const brokerReportedDisallowedCents = sumSafeCents(brokerWashLots.map((lot) => lot.washSaleDisallowedCents));
   const brokerReportedWashSales =
     brokerWashLots.length > 0
       ? {
           lotCount: brokerWashLots.length,
-          totalDisallowedCents: sumSafeCents(brokerWashLots.map((lot) => lot.washSaleDisallowedCents)),
+          totalDisallowedCents: brokerReportedDisallowedCents,
           note: "Broker-reported wash-sale disallowances (washSaleDisallowedCents) are already reflected in Schedule D / Form 8949, even when cross-lot replacement chains is empty.",
         }
       : undefined;
   return {
     excludesSpouse: spouseOut,
+    brokerReportedDisallowedCents,
+    totalDisallowedCents: sumSafeCents([brokerReportedDisallowedCents, chain.appliedDisallowedCents]),
     appliedDisallowedCents: chain.appliedDisallowedCents,
     deferredBasisCarryforwardCents: chain.deferredBasisCarryforwardCents,
     permanentIraDisallowedCents: chain.permanentIraDisallowedCents,
