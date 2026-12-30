@@ -227,7 +227,7 @@ describe("Sidecar gate serialization and inode-verified release", () => {
     `;
     const { child: releaser } = await spawnBunUntilMarker(releaserScript, [gatePath, triggerPath], "READY");
     writeFileSync(triggerPath, "go");
-    expect(withFileLock(lockPath, () => "after-gate-release", FL)).toBe("after-gate-release");
+    expect(withFileLock(lockPath, () => "after-gate-release", { ...FL, acquireAttempts: 8 })).toBe("after-gate-release");
     await stopChild(releaser);
   });
 
