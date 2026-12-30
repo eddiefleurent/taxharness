@@ -95,6 +95,28 @@ if (request.op === "facts") {
     }
   }
   console.log(request.rows.length);
+} else if (request.op === "check_disjoint_wages") {
+  for (const roundingMode of request.modes) {
+    const wages = [["CA", 6_800_000], ["OR", 7_400_000]];
+    const result = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "OR",
+      roundingMode,
+      hsa: { coverage: "family", eligibleMonths: 12, directContributionsCents: 530_000 },
+      w2s: wages.map(([state, box1WagesCents]) => ({
+        id: state, employer: "Synthetic", owner: "primary", state, box1WagesCents, box2FedWithheldCents: 0,
+      })),
+      partYearStates: wages.map(([state, stateSourceIncomeCents]) => ({ state, residency: "part_year", stateSourceIncomeCents })),
+    });
+    for (const [state] of wages) {
+      const row = result.stateReturns?.find((item) => item.code === state);
+      if (row?.status !== "calculated" || row.otherStateTaxCreditCents !== 0) {
+        throw new Error(`Disjoint ${state} wages must yield zero OSTC in ${roundingMode}`);
+      }
+    }
+  }
+  console.log(request.modes.length);
 } else if (request.op === "check_wa_invariance") {
   for (const mode of request.modes) {
     const baseInput = {
