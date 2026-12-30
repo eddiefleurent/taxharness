@@ -55,32 +55,26 @@ function boxOf(lot: CapitalLot): Box {
   return lot.term === "short" ? "B" : "E";
 }
 
-function clampedWashOf(lot: CapitalLot): bigint {
-  const esppIncomeCents = lot.esppOrdinaryIncomeCents ?? 0;
-  const espp = esppIncomeCents > 0 ? -BigInt(esppIncomeCents) : 0n;
-  const raw =
-    lot.adjustmentCents !== undefined
-      ? lot.adjustmentCents > 0
-        ? BigInt(lot.adjustmentCents)
-        : 0n
-      : BigInt(lot.washSaleDisallowedCents);
-  const loss = BigInt(lot.costBasisCents) - espp - BigInt(lot.proceedsCents);
-  const capped = loss > 0n ? loss : 0n;
-  return raw < capped ? raw : capped;
-}
-
-function columnG(lot: CapitalLot): bigint {
-  if (lot.adjustmentCents !== undefined && lot.adjustmentCode !== "W") return BigInt(lot.adjustmentCents);
-  const esppIncomeCents = lot.esppOrdinaryIncomeCents ?? 0;
-  const espp = esppIncomeCents > 0 ? -BigInt(esppIncomeCents) : 0n;
-  return clampedWashOf(lot) + espp;
-}
-
-function exactOf(lot: CapitalLot): Money {
+function exactOf(lot: CapitalLot): Money & { code: string } {
   const proceeds = BigInt(lot.proceedsCents);
-  const basis = BigInt(lot.costBasisCents);
-  const adjustment = columnG(lot);
-  return { proceeds, basis, adjustment, gain: proceeds - basis + adjustment };
+  const reported = BigInt(lot.costBasisCents);
+  const explicit = lot.adjustmentCents !== undefined && lot.adjustmentCode !== "W";
+  const combined = explicit && lot.adjustmentCode?.includes("W");
+  const claimed = BigInt(lot.washSaleDisallowedCents);
+  const correction = explicit
+    ? BigInt(lot.adjustmentCents ?? 0) - (combined ? claimed : 0n)
+    : -BigInt(lot.esppOrdinaryIncomeCents ?? 0);
+  const corrected = reported - correction;
+  const requested = lot.adjustmentCode === "W" && lot.adjustmentCents !== undefined
+    ? BigInt(Math.max(0, lot.adjustmentCents))
+    : claimed;
+  const loss = corrected > proceeds ? corrected - proceeds : 0n;
+  const wash = combined || requested < loss ? requested : loss;
+  const code = expectedCode(lot, wash);
+  const useCorrected = ["B", "E", "H", "K"].includes(boxOf(lot)) && (code === "B" || code === "BW");
+  const basis = useCorrected ? corrected : reported;
+  const adjustment = useCorrected ? wash : correction + wash;
+  return { proceeds, basis, adjustment, gain: proceeds - corrected + wash, code };
 }
 
 function roundMoney(money: Money, wholeDollar: boolean): Money {
@@ -104,10 +98,10 @@ function sumMoney(items: readonly Money[]): Money {
   return { proceeds, basis, adjustment, gain };
 }
 
-function expectedCode(lot: CapitalLot, _adjustment: bigint): string {
+function expectedCode(lot: CapitalLot, wash: bigint): string {
   const codes = new Set<string>(lot.adjustmentCode && lot.adjustmentCode !== "W" ? [...lot.adjustmentCode] : []);
+  if (wash > 0n) codes.add("W");
   if (lot.adjustmentCents === undefined || lot.adjustmentCode === "W") {
-    if (clampedWashOf(lot) > 0n) codes.add("W");
     if ((lot.esppOrdinaryIncomeCents ?? 0) > 0) codes.add("B");
   }
   return [...codes].sort().join("");
@@ -259,7 +253,7 @@ function checkRows(lots: readonly CapitalLot[], pages: readonly PrintedPage[], w
     } else {
       assertMoney(`${label} ${lot.description}`, row, expected);
     }
-    const code = expectedCode(lot, expected.adjustment);
+    const code = expected.code;
     if (code === "") {
       if (row.code !== undefined) throw new Error(`${label}: unexpected code on ${lot.description}`);
     } else if (row.code !== code) {

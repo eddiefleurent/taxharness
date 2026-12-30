@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { checkDraft } from "../../formal/export/reconciliation/form1040-and-8949-checks.js";
 import { form8949RowFields, mapForm8949Sheets, mapScheduleDFields, SCHEDULE_D_FIELDS } from "../../src/export/federal/irs-field-maps.js";
 import { buildFilingPlan } from "../../src/export/filing-plan/filing-plan.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -33,6 +34,8 @@ it("reports corrected noncovered basis and retains only the wash loss in column 
       } as const;
       for (const roundingMode of ["cents", "wholeDollar"] as const) {
         const draft = { taxYear: 2025 as const, roundingMode, capitalLots: [lot] };
+        checkDraft(draft, `Box ${box} ${roundingMode}`);
+        checkDraft({ ...draft, capitalLots: [{ ...lot, source: "crypto" }] }, `crypto ${term} ${roundingMode}`);
         const result = calculateReturn(draft);
         const sd = result.federal.scheduleD;
         const basis = covered ? reported : corrected;
