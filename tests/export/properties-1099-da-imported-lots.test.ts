@@ -121,7 +121,7 @@ describe("Form 1099-DA imported lot reconciliation and wallet basis alignment", 
         const walletLots = parseCapitalCsv(walletCsv, "Self-Custody", "wallet.csv").capitalLots;
         expect(brokerLots).toHaveLength(1);
         expect(walletLots).toHaveLength(1);
-        expect(brokerLots[0]!.reportedOn1099B).toBeUndefined();
+        expect(brokerLots[0]!.reportedOn1099B).toBe(true);
         expect(walletLots[0]!.reportedOn1099B).toBe(false);
 
         const rec = reconcileForm1099DA([...brokerLots, ...walletLots]);
@@ -171,7 +171,7 @@ describe("Form 1099-DA imported lot reconciliation and wallet basis alignment", 
         const parsedLots = parseCapitalCsv(csv, "Coinbase", "coinbase-1099-da.csv").capitalLots;
         expect(parsedLots).toHaveLength(2);
         const [reportedLot, unreportedLot] = parsedLots as [CapitalLot, CapitalLot];
-        expect(reportedLot.reportedOn1099B).toBeUndefined();
+        expect(reportedLot.reportedOn1099B).toBe(true);
         expect(unreportedLot.reportedOn1099B).toBe(false);
         expect(isMissingBasisDisposal(reportedLot)).toBe(true);
         expect(isMissingBasisDisposal(unreportedLot)).toBe(false);
@@ -440,7 +440,7 @@ describe("Form 1099-DA imported lot reconciliation and wallet basis alignment", 
           "Coinbase",
           "coinbase-1099-da.csv",
         ).capitalLots[0]!;
-        expect(csvLot.reportedOn1099B).toBeUndefined();
+        expect(csvLot.reportedOn1099B).toBe(true);
         const savedLot: CapitalLot = {
           id: "broker-saved",
           source: "crypto",

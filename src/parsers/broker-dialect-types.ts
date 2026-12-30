@@ -10,6 +10,7 @@ export interface CapitalColumns {
   cusip: number;
   accountId: number;
   accountType: number;
+  broker: number;
   quantity: number;
   acquired: number;
   sold: number;

@@ -161,7 +161,7 @@ export function createIbkrCsvAccumulator(
             ? "crypto"
             : inferDefaultSource(capitalCols, row, [], broker, filename, options.source);
           capitalBlocks.set(i, {
-            section: createActiveSection(row, capitalCols, broker, defaultSource, true),
+            section: createActiveSection(row, capitalCols, broker, defaultSource, true, undefined, filename),
             tracker: createStreamBoxTracker(),
           });
         }

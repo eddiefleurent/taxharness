@@ -171,7 +171,7 @@ export function createConsolidatedCsvAccumulator(
     }
     const defaultSource = retry.defaultSource ?? inferDefaultSource(bCols, row, [], broker, filename, options.source);
     if (defaultSource !== "crypto") sawNonCryptoBSection = true;
-    bSection = createActiveSection(row, bCols, broker, defaultSource);
+    bSection = createActiveSection(row, bCols, broker, defaultSource, false, undefined, filename);
 
     dialect = detectBrokerDialect(row, broker, filename);
     normalizeNegativeBasis = dialect === "ibkr";

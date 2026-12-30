@@ -396,7 +396,7 @@ describe("1099-DA / crypto CSV reporting ambiguity warning", () => {
     ].join("\n");
     const parsed = parseCapitalCsv(reportedCsv, "Coinbase", "da.csv");
     expect(parsed.capitalLots).toHaveLength(1);
-    expect(parsed.capitalLots[0]?.reportedOn1099B).toBeUndefined();
+    expect(parsed.capitalLots[0]?.reportedOn1099B).toBe(true);
     expect(parsed.warnings.filter((w) => w.includes("reportedOn1099B: false"))).toEqual([]);
   });
 });

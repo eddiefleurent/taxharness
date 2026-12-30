@@ -39,6 +39,7 @@ export interface ActiveSection {
   cols: CapitalColumns;
   isGenericWash: boolean;
   brokerSlug: string;
+  filename: string;
   defaultSource: CapitalLot["source"];
   isIbkrTradeLedger: boolean;
   ibkrTradeCodeCol: number;
@@ -103,6 +104,7 @@ export function createActiveSection(
   defaultSource: CapitalLot["source"],
   handledIbkrTradeCodes = false,
   ibkrOrderAssetCategories?: ReadonlySet<string>,
+  filename = "",
 ): ActiveSection {
   const normalizedHeaders = headers.map(normalizeHeader);
   const { isIbkrTradeLedger, tradeCodeCol, ibkrCodeCol, discriminatorCol } = detectIbkrTradeColumns(headers, normalizedHeaders, cols);
@@ -112,6 +114,7 @@ export function createActiveSection(
     cols,
     isGenericWash: cols.wash >= 0 && normalizedHeaders[cols.wash] === "washsale",
     brokerSlug: broker.toLowerCase().replace(/\W+/g, "-"),
+    filename,
     defaultSource,
     isIbkrTradeLedger,
     ibkrTradeCodeCol: handledIbkrTradeCodes ? -1 : tradeCodeCol,

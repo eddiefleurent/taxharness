@@ -117,7 +117,7 @@ export function parseCapitalCsvStream(
       const cols = columnsFor(row);
       if (isSplitGainsSummary(cols)) throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
       const source = options.source ?? (digital ? "crypto" : inferDefaultSource(cols, row, [], broker, filename, undefined));
-      section = createActiveSection(row, cols, broker, source, false, ibkrOrderAssetCategories);
+      section = createActiveSection(row, cols, broker, source, false, ibkrOrderAssetCategories, filename);
       dialect = detectBrokerDialect(row, broker, filename);
     } else if (section && row.some(Boolean)) {
       callbacks.parseRow(row, index, section, broker, options, dialect === "ibkr", capitalLots, warnings, warned);

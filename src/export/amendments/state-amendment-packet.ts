@@ -320,7 +320,7 @@ export async function buildStateAmendmentPackets(args: {
               await appendDocumentPages(pdf, item.doc, selectedIndices, { flatten: false, fieldPrefix: item.entry.templateKey });
               assertMergedPageLimit(pdf.getPageCount());
               templateKeys.push(item.entry.templateKey);
-              warnings.push(...item.entry.values.warnings, ...item.warnings);
+              warnings.push(...item.warnings);
               diagnostics.push(...item.diagnostics);
             }
             usedOfficial = true;
@@ -364,7 +364,7 @@ export async function buildStateAmendmentPackets(args: {
       pdf: saved,
       pageCount: pdf.getPageCount(),
       checklist,
-      warnings,
+      warnings: [...new Set(warnings)],
       diagnostics,
     });
   }
