@@ -361,6 +361,6 @@ describe("submitted owner review", () => {
       for (const field of ["primaryNames", "spouseNames"])
         expect(properties[field]).toEqual({ type: ["string", "array"], maxLength: 8192, items: { type: "string" } });
     expect(ingest.taxYear).toEqual({ type: "integer", enum: [2022, 2023, 2024, 2025, 2026] });
-    expect(ingest.pdfPages?.description).toBe("PDF triage/read/render");
+    expect(ingest.pdfPages?.description).toContain("triage first for documentId");
   });
 });

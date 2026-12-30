@@ -27,6 +27,7 @@ const payloadSchema = z.object({
   dryRun: z.boolean().optional(),
   rows: z.array(z.unknown()).optional(),
   revision: z.number().optional(),
+  error: z.string().optional(),
 });
 
 function payloadOf(result: McpToolCallResult) {
@@ -174,6 +175,45 @@ describe("ingest ergonomics properties", () => {
         },
       ),
       { numRuns: 8 },
+    );
+  });
+
+  it("explains that pdfPages paths must be exactly one PDF and separate from other files", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.oneof(fc.constant([] as string[]), fc.array(fc.string({ minLength: 1, maxLength: 32 }), { minLength: 2, maxLength: 4 })),
+        fc.constantFrom("triage", "read", "render"),
+        async (paths, mode) => {
+          const documentId = "taxharness-pdf-v1:1:deadbeef";
+          const pdfPages =
+            mode === "triage"
+              ? { mode }
+              : mode === "read"
+                ? { mode, documentId, firstPage: 1, lastPage: 1 }
+                : { mode, documentId, pageNumber: 1 };
+          const result = await dispatchLocalIngestFiles({ paths, pdfPages });
+          expect(result.isError).toBe(true);
+          expect(payloadOf(result).error).toBe("pdfPages requires exactly one PDF path in paths (call separately from CSV/other files).");
+        },
+      ),
+      { numRuns: 18 },
+    );
+  });
+
+  it("explains that read and render modes need documentId from a prior triage", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom("read", "render"), fc.integer({ min: 1, max: 200 }), async (mode, page) => {
+        const pdfPages = mode === "read" ? { mode, firstPage: page, lastPage: page } : { mode, pageNumber: page };
+        const result = await dispatchLocalIngestFiles({ paths: ["statement.pdf"], pdfPages });
+        expect(result.isError).toBe(true);
+        expect(payloadOf(result).error).toBe(
+          `pdfPages mode "${mode}" requires documentId from a prior pdfPages: { mode: "triage" } call on that PDF.`,
+        );
+        const leaked = await dispatchLocalIngestFiles({ paths: ["statement.pdf"], pdfPages: { mode: "triage", password: "never" } });
+        expect(leaked.isError).toBe(true);
+        expect(payloadOf(leaked).error).toContain("Never send passwords");
+      }),
+      { numRuns: 6 },
     );
   });
 });
