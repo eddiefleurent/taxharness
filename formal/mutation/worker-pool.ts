@@ -482,7 +482,7 @@ export async function runPersistentMutationEvaluation(
   const targetByRel = new Map(ctx.activeTargets.map((t) => [t.rel, t]));
   const sidecarOracles = new Map<string, Oracle>();
   for (const spec of CERTIFIED_SIDECAR_RUNNERS) {
-    const cases = ctx.replay.sidecarCases?.[spec.id] ?? (spec.id === "gap-sweep" ? ctx.replay.gapCases : undefined);
+    const cases = ctx.replay.sidecarCases === undefined && spec.id === "gap-sweep" ? ctx.replay.gapCases : ctx.replay.sidecarCases?.[spec.id];
     if (cases !== undefined) sidecarOracles.set(spec.id, sidecarOracle(spec, cases));
   }
   const sharedOracles = {
