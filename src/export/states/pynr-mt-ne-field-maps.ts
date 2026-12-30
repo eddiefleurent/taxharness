@@ -3,7 +3,7 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { MT_FORM2_2026_EXTRA_FIELDS, MT_FORM2_2026_FIELDS, MT_FORM2_FIELDS, mapMtForm2Fields } from "./mt-form2-field-map.js";
+import { MT_FORM2_2026_EXTRA_OVERRIDES, mapMtForm2Fields, mtForm2FieldsForYear } from "./mt-form2-field-map.js";
 import { mapNe1040nFields, NE_1040N_FIELDS } from "./ne-ky-in-field-maps.js";
 import { mtPyNrLines, nePyNrLines } from "./pynr-mountain-east-lines.js";
 import {
@@ -238,7 +238,7 @@ export function mapMtForm2FieldsPyNr(
 ): FormFieldValues {
   const is2026Plus = (input.taxYear ?? 2025) >= 2026;
   const base = mapMtForm2Fields(input, s, r);
-  const F = is2026Plus ? MT_FORM2_2026_FIELDS : MT_FORM2_FIELDS;
+  const F = mtForm2FieldsForYear(input.taxYear);
   const S2 = MT_FORM2_SCH2_FIELDS;
   const partYear = residency?.residency === "part_year";
   const fedAgi = r.federal.agiCents;
@@ -269,7 +269,7 @@ export function mapMtForm2FieldsPyNr(
     ...base.text,
     ...pairs([
       [F.deductionPlusQbi, stdOrItemized],
-      ...(is2026Plus ? ([[MT_FORM2_2026_EXTRA_FIELDS.additionalDeductions, additionalDeductions]] as const) : []),
+      ...(is2026Plus ? ([[MT_FORM2_2026_EXTRA_OVERRIDES.additionalDeductions, additionalDeductions]] as const) : []),
       [F.startingBase, mt.startingBase],
       [F.additions, mt.additions],
       [F.subtractions, mt.subtractions],
@@ -281,8 +281,8 @@ export function mapMtForm2FieldsPyNr(
       [F.p2LesserLtcg, mt.p2Lesser],
       ...(is2026Plus
         ? ([
-            [MT_FORM2_2026_EXTRA_FIELDS.p2EntrepreneurMagnetGains, 0],
-            [MT_FORM2_2026_EXTRA_FIELDS.p2NetLtcgAfterMagnet, mt.p2Lesser],
+            [MT_FORM2_2026_EXTRA_OVERRIDES.p2EntrepreneurMagnetGains, 0],
+            [MT_FORM2_2026_EXTRA_OVERRIDES.p2NetLtcgAfterMagnet, mt.p2Lesser],
           ] as const)
         : []),
       [F.p2OrdinaryIncome, mt.p2Ordinary],

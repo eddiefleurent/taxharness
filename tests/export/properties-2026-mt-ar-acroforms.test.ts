@@ -8,9 +8,8 @@ import { SUPPORTED_ACROFORM_YEARS } from "../../src/export/acroform-years.js";
 import type { FormFieldValues } from "../../src/export/field-format.js";
 import { decryptPdfIfEncrypted } from "../../src/export/pdf/pdf-decrypt.js";
 import {
-  MT_FORM2_2026_EXTRA_FIELDS,
+  MT_FORM2_2026_EXTRA_OVERRIDES,
   MT_FORM2_2026_FIELD_OVERRIDES,
-  MT_FORM2_2026_FIELDS,
   MT_FORM2_FIELDS,
   mapMtForm2Fields,
   mtForm2FieldsForYear,
@@ -73,18 +72,20 @@ function loadTemplates2026(): OfficialStateTemplates {
   };
 }
 
+const MT_2026_RESOLVED = { ...mtForm2FieldsForYear(2026), ...MT_FORM2_2026_EXTRA_OVERRIDES } as const;
+
 describe("2026 MT and AR State AcroForm Maps & Fill-and-Readback Verification", () => {
   it("keeps SUPPORTED_ACROFORM_YEARS at [2025] and preserves 2025 MT field map while routing 2026 overrides", () => {
     expect([...SUPPORTED_ACROFORM_YEARS]).toEqual([2025]);
     expect(mtForm2FieldsForYear(2025)).toBe(MT_FORM2_FIELDS);
-    expect(mtForm2FieldsForYear(2026)).toBe(MT_FORM2_2026_FIELDS);
+    expect(mtForm2FieldsForYear(2026)).toEqual(MT_2026_RESOLVED);
     expect(MT_FORM2_FIELDS.startingBase).toBe("Page 1 Line 3");
     expect(MT_FORM2_FIELDS.withholdingW2).toBe("Page 1 Line 11a");
     expect(MT_FORM2_FIELDS.refund).toBe("Page 1 Line 26");
     expect(MT_FORM2_2026_FIELD_OVERRIDES.startingBase).toBe("Page 1 Line 4");
     expect(MT_FORM2_2026_FIELD_OVERRIDES.withholdingW2).toBe("Page 1 Line 12a");
     expect(MT_FORM2_2026_FIELD_OVERRIDES.refund).toBe("Page 1 Line 27");
-    expect(MT_FORM2_2026_EXTRA_FIELDS.additionalDeductions).toBe("Page 1 Line 3");
+    expect(MT_FORM2_2026_EXTRA_OVERRIDES.additionalDeductions).toBe("Page 1 Line 3");
   });
 
   it("routes 2025 vs 2026 MT full-year field maps cleanly across filing statuses, wages, and LTCG", () => {
@@ -137,9 +138,9 @@ describe("2026 MT and AR State AcroForm Maps & Fill-and-Readback Verification", 
           expect(m25.text[MT_FORM2_FIELDS.withholdingW2]).toBe(expectedWithholding);
           expect(m25.text[MT_FORM2_FIELDS.federalEic]).toBe(String(Math.round((r25.federal.earnedIncomeCreditCents ?? 0) / 100)));
           expect(m25.text[MT_FORM2_FIELDS.refund]).toBe(String(Math.round(r25.state.refundCents / 100)));
-          expect(m25.text[MT_FORM2_2026_FIELDS.refund]).toBeUndefined();
-          expect(m25.text[MT_FORM2_2026_FIELDS.p2OrdinaryTax]).toBeUndefined();
-          expect(m25.text[MT_FORM2_2026_FIELDS.p2ResidentTax]).toBeUndefined();
+          expect(m25.text[MT_2026_RESOLVED.refund]).toBeUndefined();
+          expect(m25.text[MT_2026_RESOLVED.p2OrdinaryTax]).toBeUndefined();
+          expect(m25.text[MT_2026_RESOLVED.p2ResidentTax]).toBeUndefined();
 
           const draft26: TaxReturnInputDraft = { ...baseDraft, taxYear: 2026 };
           const r26 = calculateReturn(draft26);
@@ -150,16 +151,16 @@ describe("2026 MT and AR State AcroForm Maps & Fill-and-Readback Verification", 
             expect(m26.text[removed]).toBeUndefined();
             expect(m26.checkboxes[removed]).toBeUndefined();
           }
-          expect(m26.text[MT_FORM2_2026_FIELDS.withholdingW2]).toBe(expectedWithholding);
-          expect(m26.text[MT_FORM2_2026_FIELDS.federalEic]).toBe(String(Math.round((r26.federal.earnedIncomeCreditCents ?? 0) / 100)));
-          expect(m26.text[MT_FORM2_2026_FIELDS.refund]).toBe(String(Math.round(r26.state.refundCents / 100)));
-          expect(
-            Number(m26.text[MT_FORM2_2026_FIELDS.deductionPlusQbi]) + Number(m26.text[MT_FORM2_2026_FIELDS.additionalDeductions]),
-          ).toBe(Math.max(0, Number(m26.text[MT_FORM2_2026_FIELDS.federalAgi]) - Number(m26.text[MT_FORM2_2026_FIELDS.startingBase])));
-          expect(m26.text[MT_FORM2_2026_FIELDS.p2EntrepreneurMagnetGains]).toBe("0");
-          expect(m26.text[MT_FORM2_2026_FIELDS.p2NetLtcgAfterMagnet]).toBe(m26.text[MT_FORM2_2026_FIELDS.p2LesserLtcg]);
+          expect(m26.text[MT_2026_RESOLVED.withholdingW2]).toBe(expectedWithholding);
+          expect(m26.text[MT_2026_RESOLVED.federalEic]).toBe(String(Math.round((r26.federal.earnedIncomeCreditCents ?? 0) / 100)));
+          expect(m26.text[MT_2026_RESOLVED.refund]).toBe(String(Math.round(r26.state.refundCents / 100)));
+          expect(Number(m26.text[MT_2026_RESOLVED.deductionPlusQbi]) + Number(m26.text[MT_2026_RESOLVED.additionalDeductions])).toBe(
+            Math.max(0, Number(m26.text[MT_2026_RESOLVED.federalAgi]) - Number(m26.text[MT_2026_RESOLVED.startingBase])),
+          );
+          expect(m26.text[MT_2026_RESOLVED.p2EntrepreneurMagnetGains]).toBe("0");
+          expect(m26.text[MT_2026_RESOLVED.p2NetLtcgAfterMagnet]).toBe(m26.text[MT_2026_RESOLVED.p2LesserLtcg]);
           const expectedThreshold = filingStatus === "mfj" ? "95000" : filingStatus === "hoh" ? "71250" : "47500";
-          expect(m26.text[MT_FORM2_2026_FIELDS.p2Threshold]).toBe(expectedThreshold);
+          expect(m26.text[MT_2026_RESOLVED.p2Threshold]).toBe(expectedThreshold);
         },
       ),
       { numRuns: 24, seed: 202601 },
@@ -231,7 +232,7 @@ describe("2026 MT and AR State AcroForm Maps & Fill-and-Readback Verification", 
           const expectedStatus26 = MT_FORM2_2026_STATUS_RADIOS[filingStatus];
           expect(m26.radios?.[expectedStatus26.field]).toBe(expectedStatus26.value);
           expect(m26.radios?.[expectedRes.field]).toBe(expectedRes.value);
-          expect(m26.text[MT_FORM2_2026_FIELDS.p2ResidentTax]).toBeUndefined();
+          expect(m26.text[MT_2026_RESOLVED.p2ResidentTax]).toBeUndefined();
           expect(m26.text[MT_FORM2_SCH2_FIELDS.sch2TotalMtTax25]).toBe(String(Math.round(s26.totalTaxCents / 100)));
           for (const removed of REMOVED_MT_2025_FIELDS) {
             expect(m26.text[removed]).toBeUndefined();
@@ -309,7 +310,7 @@ describe("2026 MT and AR State AcroForm Maps & Fill-and-Readback Verification", 
         .getFields()
         .map((f) => f.getName()),
     );
-    for (const name of Object.values(MT_FORM2_2026_FIELDS)) {
+    for (const name of Object.values(MT_2026_RESOLVED)) {
       expect(mtFieldNames.has(name), `mt_form2 missing ${name}`).toBe(true);
     }
     for (const radio of Object.values(MT_FORM2_2026_STATUS_RADIOS)) {

@@ -92,21 +92,21 @@ export const MT_FORM2_2026_FIELD_OVERRIDES = {
   p2ResidentTax: "Page 2 Line 15",
 } as const;
 
-export const MT_FORM2_2026_EXTRA_FIELDS = {
+export const MT_FORM2_2026_EXTRA_OVERRIDES = {
   additionalDeductions: "Page 1 Line 3",
   p2EntrepreneurMagnetGains: "Page 2 Line 4",
   p2NetLtcgAfterMagnet: "Page 2 Line 5",
 } as const;
 
-export const MT_FORM2_2026_FIELDS = { ...MT_FORM2_FIELDS, ...MT_FORM2_2026_FIELD_OVERRIDES, ...MT_FORM2_2026_EXTRA_FIELDS } as const;
+const MT_FORM2_2026_MAP = { ...MT_FORM2_FIELDS, ...MT_FORM2_2026_FIELD_OVERRIDES, ...MT_FORM2_2026_EXTRA_OVERRIDES } as const;
 
 export function mtForm2FieldsForYear(taxYear?: number): Record<keyof typeof MT_FORM2_FIELDS, string> {
-  return (taxYear ?? 2025) >= 2026 ? MT_FORM2_2026_FIELDS : MT_FORM2_FIELDS;
+  return (taxYear ?? 2025) >= 2026 ? MT_FORM2_2026_MAP : MT_FORM2_FIELDS;
 }
 
 export function mapMtForm2Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const is2026Plus = (input.taxYear ?? 2025) >= 2026;
-  const F = is2026Plus ? MT_FORM2_2026_FIELDS : MT_FORM2_FIELDS;
+  const F = mtForm2FieldsForYear(input.taxYear);
   const fedAgi = r.federal.agiCents;
   const startingBase = lineOf(s, "1");
   const totalFedDeductions = Math.max(0, sumSafeCents([fedAgi, -startingBase]));
@@ -162,7 +162,7 @@ export function mapMtForm2Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const text: Record<string, string> = pairs([
     [F.federalAgi, fedAgi],
     [F.deductionPlusQbi, stdOrItemized],
-    ...(is2026Plus ? ([[MT_FORM2_2026_EXTRA_FIELDS.additionalDeductions, additionalDeductions]] as const) : []),
+    ...(is2026Plus ? ([[MT_FORM2_2026_EXTRA_OVERRIDES.additionalDeductions, additionalDeductions]] as const) : []),
     [F.startingBase, startingBase],
     [F.additions, additions4],
     [F.subtractions, subtractions5],
@@ -188,8 +188,8 @@ export function mapMtForm2Fields(input: TaxReturnInputDraft, s: StateReturnResul
     [F.p2LesserLtcg, p2Lesser],
     ...(is2026Plus
       ? ([
-          [MT_FORM2_2026_EXTRA_FIELDS.p2EntrepreneurMagnetGains, 0],
-          [MT_FORM2_2026_EXTRA_FIELDS.p2NetLtcgAfterMagnet, p2Lesser],
+          [MT_FORM2_2026_EXTRA_OVERRIDES.p2EntrepreneurMagnetGains, 0],
+          [MT_FORM2_2026_EXTRA_OVERRIDES.p2NetLtcgAfterMagnet, p2Lesser],
         ] as const)
       : []),
     [F.p2OrdinaryIncome, p2Ordinary],

@@ -10,7 +10,7 @@ import {
   readFieldCents,
   roundCents,
 } from "../reconcile/runtime-reconcile-shared.js";
-import { MT_FORM2_2026_FIELDS } from "./mt-form2-field-map.js";
+import { mtForm2FieldsForYear } from "./mt-form2-field-map.js";
 import { mtPyNrLines } from "./pynr-mountain-east-lines.js";
 import { MT_FORM2_2026_STATUS_RADIOS, MT_FORM2_SCH2_FIELDS } from "./pynr-mt-ne-field-maps.js";
 import { muniAddbackCentsOf } from "./state-field-map-kit.js";
@@ -72,26 +72,28 @@ function reconstructDollarCentPairCents(
 const isFullYearResidency = (res?: StateResidency): boolean => !res || res.residency === "full_year";
 const isPyOrNrResidency = (res?: StateResidency): boolean => res !== undefined && res.residency !== "full_year";
 
+const MT_2026_RECONCILE_FIELDS = mtForm2FieldsForYear(2026);
+
 const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
   fields: [
-    { field: MT_FORM2_2026_FIELDS.federalAgi, expectedCents: (_i, _s, r) => r.federal.agiCents },
+    { field: MT_2026_RECONCILE_FIELDS.federalAgi, expectedCents: (_i, _s, r) => r.federal.agiCents },
     {
-      field: MT_FORM2_2026_FIELDS.withholdingW2,
+      field: MT_2026_RECONCILE_FIELDS.withholdingW2,
       expectedCents: (_i, s) => sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]),
     },
-    { field: MT_FORM2_2026_FIELDS.estimatedPayments, expectedCents: (_i, s) => s.estimatedPaymentsCents },
-    { field: MT_FORM2_2026_FIELDS.refund, expectedCents: (_i, s) => s.refundCents },
-    { field: MT_FORM2_2026_FIELDS.taxDue, expectedCents: (_i, s) => s.amountOwedCents },
+    { field: MT_2026_RECONCILE_FIELDS.estimatedPayments, expectedCents: (_i, s) => s.estimatedPaymentsCents },
+    { field: MT_2026_RECONCILE_FIELDS.refund, expectedCents: (_i, s) => s.refundCents },
+    { field: MT_2026_RECONCILE_FIELDS.taxDue, expectedCents: (_i, s) => s.amountOwedCents },
     {
-      field: MT_FORM2_2026_FIELDS.startingBase,
+      field: MT_2026_RECONCILE_FIELDS.startingBase,
       expectedCents: (i, s, r, res) => (isPyOrNrResidency(res) ? mtPyNrLines(i, s, r).startingBase : undefined),
     },
     {
-      field: MT_FORM2_2026_FIELDS.p2LtcgLowerTax,
+      field: MT_2026_RECONCILE_FIELDS.p2LtcgLowerTax,
       expectedCents: (i, s, r, res) => (isPyOrNrResidency(res) ? mtPyNrLines(i, s, r).lowerTax : undefined),
     },
     {
-      field: MT_FORM2_2026_FIELDS.p2LtcgUpperTax,
+      field: MT_2026_RECONCILE_FIELDS.p2LtcgUpperTax,
       expectedCents: (i, s, r, res) => (isPyOrNrResidency(res) ? mtPyNrLines(i, s, r).upperTax : undefined),
     },
     {
@@ -112,25 +114,25 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
   arithmetic: [
     {
       label: "balance",
-      add: [MT_FORM2_2026_FIELDS.totalPayments, MT_FORM2_2026_FIELDS.taxDue],
-      subtract: [MT_FORM2_2026_FIELDS.taxAfterCredits, MT_FORM2_2026_FIELDS.refund],
+      add: [MT_2026_RECONCILE_FIELDS.totalPayments, MT_2026_RECONCILE_FIELDS.taxDue],
+      subtract: [MT_2026_RECONCILE_FIELDS.taxAfterCredits, MT_2026_RECONCILE_FIELDS.refund],
       equals: [],
       toleranceCents: 100,
       when: (_i, _s, _r, res) => isFullYearResidency(res),
     },
     {
       label: "mt_taxable",
-      add: [MT_FORM2_2026_FIELDS.startingBase, MT_FORM2_2026_FIELDS.additions],
-      subtract: [MT_FORM2_2026_FIELDS.subtractions, MT_FORM2_2026_FIELDS.seniorExemption],
-      equals: MT_FORM2_2026_FIELDS.taxableIncome,
+      add: [MT_2026_RECONCILE_FIELDS.startingBase, MT_2026_RECONCILE_FIELDS.additions],
+      subtract: [MT_2026_RECONCILE_FIELDS.subtractions, MT_2026_RECONCILE_FIELDS.seniorExemption],
+      equals: MT_2026_RECONCILE_FIELDS.taxableIncome,
       clampMinZero: true,
       toleranceCents: 100,
       when: (_i, _s, _r, res) => isFullYearResidency(res),
     },
-    { label: "mt_subtractions", add: [MT_FORM2_2026_FIELDS.subtractions], minCents: 0 },
+    { label: "mt_subtractions", add: [MT_2026_RECONCILE_FIELDS.subtractions], minCents: 0 },
     {
       label: "mt_muni_add",
-      add: [MT_FORM2_2026_FIELDS.additions],
+      add: [MT_2026_RECONCILE_FIELDS.additions],
       minCents: (_i, s) => muniAddbackCentsOf(s),
       toleranceCents: 100,
       when: (_i, s, _r, res) => isFullYearResidency(res) && muniAddbackCentsOf(s) > 0,
