@@ -14,7 +14,7 @@ import {
   type Form8949ShortBox,
   form8949Box,
   form8949Lots,
-  type HomeSaleExclusionResult,
+  homeSaleForm8949Lots,
   lotsInBoxes,
   type ReportingBox,
   roundColumnTotals,
@@ -59,27 +59,9 @@ interface ScheduleDPrint {
   allowableCents: number;
 }
 
-function lineFor(
-  lots: readonly CapitalLot[],
-  boxes: readonly ReportingBox[],
-  mode: RoundingMode,
-  supporting: readonly ColumnCents[] = [],
-): ScheduleDPrintLine {
+function lineFor(lots: readonly CapitalLot[], boxes: readonly ReportingBox[], mode: RoundingMode): ScheduleDPrintLine {
   const matched = lotsInBoxes(lots, boxes);
-  const rows = [...matched.map(exactLotColumns), ...supporting];
-  return { totals: roundColumnTotals(sumColumns(rows), mode), count: rows.length };
-}
-
-function homeSaleRow(homeSale: HomeSaleExclusionResult | undefined, taxableCents: number): ColumnCents[] {
-  if (!homeSale || taxableCents <= 0) return [];
-  return [
-    {
-      proceedsCents: homeSale.amountRealizedCents,
-      basisCents: homeSale.adjustedBasisCents,
-      adjustmentCents: sumSafeCents([taxableCents, -homeSale.realizedGainOrLossCents]),
-      gainLossCents: taxableCents,
-    },
-  ];
+  return { totals: roundColumnTotals(sumColumns(matched.map(exactLotColumns)), mode), count: matched.length };
 }
 
 function passThroughBasisLots(input: Pick<TaxReturnInput, "taxYear">, sd: ScheduleDSummary): CapitalLot[] {
@@ -109,7 +91,11 @@ function includedCapitalInput(input: TaxReturnInput): TaxReturnInput {
 }
 
 export function scheduleDForm8949Lots(input: TaxReturnInput, federal: Federal1040Result): CapitalLot[] {
-  return [...form8949Lots(includedCapitalInput(input), federal.roundingMode), ...passThroughBasisLots(input, federal.scheduleD)];
+  return [
+    ...form8949Lots(includedCapitalInput(input), federal.roundingMode),
+    ...passThroughBasisLots(input, federal.scheduleD),
+    ...homeSaleForm8949Lots(input, federal.scheduleD, federal.individualBreaks?.homeSale),
+  ];
 }
 
 export function scheduleDForm8949Pages(input: TaxReturnInput, federal: Federal1040Result) {
@@ -158,14 +144,13 @@ export function scheduleDSpecialTotals(sd: ScheduleDSummary): { shortTermCents: 
 export function printedScheduleD(input: TaxReturnInput, federal: Federal1040Result): ScheduleDPrint {
   const mode = federal.roundingMode;
   const sd = federal.scheduleD;
-  const homeSale = federal.individualBreaks?.homeSale;
   const lots = scheduleDForm8949Lots(input, federal);
   const line1b = lineFor(lots, ["A", "G"], mode);
   const line2 = lineFor(lots, ["B", "H"], mode);
-  const line3 = lineFor(lots, ["C", "I"], mode, homeSaleRow(homeSale, sd.homeSaleShortTermGainCents ?? 0));
+  const line3 = lineFor(lots, ["C", "I"], mode);
   const line8b = lineFor(lots, ["D", "J"], mode);
   const line9 = lineFor(lots, ["E", "K"], mode);
-  const line10 = lineFor(lots, ["F", "L"], mode, homeSaleRow(homeSale, sd.homeSaleTaxableGainCents ?? 0));
+  const line10 = lineFor(lots, ["F", "L"], mode);
   const shortTermGainCents = sumSafeCents([line1b, line2, line3].map((row) => row.totals.gainLossCents));
   const longTermGainCents = sumSafeCents([line8b, line9, line10].map((row) => row.totals.gainLossCents));
   const special = scheduleDSpecialTotals(sd);

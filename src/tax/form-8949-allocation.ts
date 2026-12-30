@@ -8,6 +8,7 @@ import { makeLineMath } from "./core/line-math.js";
 import { allocateWholeDollarsCents, expectDefined, roundToWholeDollarsCents, sumSafeCents } from "./core/money.js";
 import type { CapitalLot, RoundingMode, TaxReturnInput } from "./core/schemas.js";
 import { form8949Box, LONG_TERM_LINE_BOXES, type ReportingBox, SHORT_TERM_LINE_BOXES } from "./form-8949-boxes.js";
+import type { HomeSaleExclusionResult } from "./home-sale-exclusion.js";
 import { applyOpportunityZones } from "./opportunity-zones.js";
 import { applyQsbsToLots } from "./qsbs.js";
 import { evaluateTraderMtm } from "./trader-mtm.js";
@@ -125,6 +126,36 @@ export function form8949Lots(input: TaxReturnInput, mode: RoundingMode): Capital
   const nonMtmLots = evaluateTraderMtm(chainedCapitalLots(input), input.traderMtm, math).nonMtmLots;
   const qsbsLots = applyQsbsToLots(nonMtmLots, input.filingStatus, input.taxYear, math).lots;
   return applyOpportunityZones(qsbsLots, input.opportunityZones, math).lots;
+}
+
+export function homeSaleForm8949Lots(
+  input: Pick<TaxReturnInput, "taxYear">,
+  sd: { homeSaleShortTermGainCents?: number; homeSaleTaxableGainCents?: number },
+  homeSale: HomeSaleExclusionResult | undefined,
+): CapitalLot[] {
+  if (!homeSale) return [];
+  const dateSold = `${input.taxYear}-12-31`;
+  const make = (term: "short" | "long", taxableCents: number): CapitalLot => {
+    const adjustmentCents = sumSafeCents([taxableCents, -homeSale.realizedGainOrLossCents]);
+    return {
+      id: `home-sale-${term}`,
+      source: "1099-b",
+      broker: "IRS Form 1099-S",
+      description: "Sale of main home (Sec. 121)",
+      term,
+      covered: false,
+      reportedOn1099B: false,
+      dateAcquired: "Various",
+      dateSold,
+      proceedsCents: homeSale.amountRealizedCents,
+      costBasisCents: homeSale.adjustedBasisCents,
+      washSaleDisallowedCents: 0,
+      ...(adjustmentCents !== 0 ? { adjustmentCents, adjustmentCode: "H" } : {}),
+    };
+  };
+  const shortCents = sd.homeSaleShortTermGainCents ?? 0;
+  const longCents = sd.homeSaleTaxableGainCents ?? 0;
+  return [...(shortCents > 0 ? [make("short", shortCents)] : []), ...(longCents > 0 ? [make("long", longCents)] : [])];
 }
 
 export function partitionForm8949(input: TaxReturnInput, mode: RoundingMode) {
