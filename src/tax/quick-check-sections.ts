@@ -90,14 +90,18 @@ export function buildMissingDocRadar(input: TaxReturnInputDraft, prior: PriorRet
 
 const ITEMIZED_CLOSE_THRESHOLD_CENTS = 500_000;
 
-function unenteredWithholdingDeductionCents(input: TaxReturnInputDraft, result: TaxCalculationResult | null): number {
-  const schA = input.scheduleA;
-  if (!result || (schA?.stateAndLocalTaxesCents ?? 0) > 0 || (!schA && (input.itemizedDeductionsCents ?? 0) > 0)) return 0;
-  const withheldCents = stateWithholdingCentsForScheduleA(
+function scheduleAStateWithheldCents(input: TaxReturnInputDraft): number {
+  return stateWithholdingCentsForScheduleA(
     scheduleAWithholdingSources(input),
     input.filingStatus ?? "mfj",
     input.scheduleCOwner ?? "primary",
   );
+}
+
+function unenteredWithholdingDeductionCents(input: TaxReturnInputDraft, result: TaxCalculationResult | null): number {
+  const schA = input.scheduleA;
+  if (!result || (schA?.stateAndLocalTaxesCents ?? 0) > 0 || (!schA && (input.itemizedDeductionsCents ?? 0) > 0)) return 0;
+  const withheldCents = scheduleAStateWithheldCents(input);
   if (withheldCents <= 0) return 0;
   const seeded = calculateReturnWithState({ ...input, scheduleA: { ...schA, stateAndLocalTaxesCents: withheldCents } });
   const seededCents = seeded.federal.scheduleA?.itemizedDeductionsCents ?? 0;
@@ -222,7 +226,7 @@ export function buildOpportunities(
         : "Your itemized deductions are close to the standard deduction.";
     const reason =
       unenteredCents > 0
-        ? `${baseReason} This counts ${formatUsd(unenteredCents)} of state/local tax withholding not yet on Schedule A; enter it in scheduleA.stateAndLocalTaxesCents to claim it.`
+        ? `${baseReason} This counts state/local tax withholding not yet on Schedule A; enter the full ${formatUsd(scheduleAStateWithheldCents(input))} withheld in scheduleA.stateAndLocalTaxesCents to claim it.`
         : baseReason;
     const entered = itemizedGap.currentItemizedCents > unenteredCents;
     addOpp("itemized", "Schedule A Itemized Deductions", reason, "#review-section-obbb-scheduleA", entered);

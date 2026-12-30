@@ -101,6 +101,25 @@ describe("Property: taxharness_check_gaps counts state tax withholding in the it
     );
   });
 
+  it("tells a sales-tax elector to enter the full withholding, not the increase over sales tax", () => {
+    const gaps = checkGaps(12_000, { scheduleA: { stateAndLocalGeneralSalesTaxCents: cents(5_000) } });
+    expect(gaps.itemizedGap.currentItemizedCents).toBe(cents(12_000));
+    const reason = gaps.opportunities.find((opp) => opp.id === "itemized")?.reason ?? "";
+    expect(reason).toContain("$12,000");
+    expect(reason).not.toContain("$7,000");
+  });
+
+  it("states the full withheld amount for any sales tax below withholding", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 16_000, max: 39_000 }), fc.integer({ min: 1, max: 15_999 }), (withheld, salesTax) => {
+        const gaps = checkGaps(withheld, { scheduleA: { stateAndLocalGeneralSalesTaxCents: cents(salesTax) } });
+        const reason = gaps.opportunities.find((opp) => opp.id === "itemized")?.reason ?? "";
+        expect(reason).toContain(`$${withheld.toLocaleString("en-US")}`);
+      }),
+      { numRuns: 20 },
+    );
+  });
+
   it("still reports $0 with no SALT and no itemized fields", () => {
     const gaps = checkGaps(0);
     expect(gaps.itemizedGap.currentItemizedCents).toBe(0);
