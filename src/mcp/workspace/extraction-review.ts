@@ -8,10 +8,11 @@ import {
   appendSidecarEntries,
   branchExtractionReviews,
   branchSidecarEntries,
-  clearSupersededSchemaValidationEntries,
+  type ExtractionReviewBranch,
   evaluateWorkpaperExtractionReviewGate,
   isExtractionReviewEntry,
   pendingWorkspaceExtractionReviews,
+  resolveSupersededSchemaValidationEntries,
 } from "../../workspace/extraction-review.js";
 import { errorCode, isRecord, readFileRegularNoFollow, type StoreResult } from "../../workspace/fs-safe.js";
 import { LOCAL_STDIO_MAX_FILE_BYTES } from "../../workspace/local-limits.js";
@@ -70,21 +71,23 @@ export function unrecordedExtractionReviews(loaded: WorkspaceLoadedState, findin
 
 function withAppliedSchemaValidationCleared(
   current: WorkspaceSidecar,
-  documents?: readonly { status: string; pathDigest: string | null }[],
+  documents?: readonly { status: string; pathDigest: string | null; pageNumber?: number }[],
+  revision?: number,
+  loaded?: ExtractionReviewBranch,
 ): WorkspaceSidecar {
   if (!documents) return current;
-  const applied = new Set(documents.flatMap((doc) => (doc.status === "applied" && doc.pathDigest ? [doc.pathDigest] : [])));
-  for (const doc of documents) if (doc.pathDigest && doc.status !== "applied") applied.delete(doc.pathDigest);
-  return clearSupersededSchemaValidationEntries(current, applied);
+  const applied = documents.filter((doc) => doc.status === "applied" && doc.pathDigest);
+  return resolveSupersededSchemaValidationEntries(current, applied, revision, loaded);
 }
 
 export function withExtractionReviewEntries(
   current: WorkspaceSidecar,
   findings: readonly SubmittedFinding[],
   revision?: number,
-  documents?: readonly { status: string; pathDigest: string | null }[],
+  documents?: readonly { status: string; pathDigest: string | null; pageNumber?: number }[],
+  loaded?: ExtractionReviewBranch,
 ): WorkspaceSidecar {
-  const cleared = withAppliedSchemaValidationCleared(current, documents);
+  const cleared = withAppliedSchemaValidationCleared(current, documents, revision, loaded);
   if (findings.length === 0) return cleared;
   return appendSidecarEntries(
     cleared,
@@ -109,6 +112,7 @@ const SalvagedWarningSchema = z.strictObject({
   code: z.string().min(1).max(120).optional(),
   message: z.string().min(1).max(2000),
   revision: z.number().int().min(1).optional(),
+  resolvedAtRevision: z.number().int().min(1).optional(),
 });
 
 const SIDECAR_REPAIRED_ENTRY: IngestWarningEntry = {

@@ -204,4 +204,141 @@ describe("submit_extraction schema_validation retry cleanup", () => {
       { numRuns: 6 },
     );
   });
+
+  it("clears page one schema_validation review after a two-page PDF retry with an empty second page", async () => {
+    const root = tempRoot();
+    const ws = "retry-blank-page";
+    await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: BASE_INPUT }, { root, now: NOW });
+    const documentId = `taxharness-pdf-v1:2:${"a".repeat(64)}`;
+    const failed = payloadOf(
+      await dispatchLocalSubmitExtraction(
+        {
+          workspace: ws,
+          documents: [
+            { documentId, pageNumber: 1, w2s: [{ ...validW2("Bad Employer"), mysteryBonusCents: 500 }] },
+            { documentId, pageNumber: 2, pageKind: "blank" },
+          ],
+        },
+        { root, now: NOW },
+      ),
+    );
+    expect((failed.needs_review as Review[]).some((finding) => finding.code === "schema_validation" && finding.pageNumber === 1)).toBe(
+      true,
+    );
+    const retried = payloadOf(
+      await dispatchLocalSubmitExtraction(
+        {
+          workspace: ws,
+          documents: [
+            { documentId, pageNumber: 1, w2s: [validW2("Good Employer")] },
+            { documentId, pageNumber: 2, pageKind: "blank" },
+          ],
+        },
+        { root, now: NOW },
+      ),
+    );
+    expect(retried.appliedCount).toBeGreaterThan(0);
+    const documents = retried.documents as Array<{ status: string; pageNumber?: number }>;
+    expect(documents.map((doc) => [doc.pageNumber, doc.status])).toEqual([
+      [1, "applied"],
+      [2, "empty"],
+    ]);
+    const status = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    expect(status.needs_review ?? []).toEqual([]);
+    expect(status.filingReadiness).toBe("ready");
+    expect((status.blockingReasons as Array<{ code: string }>).some((reason) => reason.code === "EXTRACTION_NEEDS_REVIEW")).toBe(false);
+  });
+
+  it("keeps page two schema_validation review when only page one is retried cleanly", async () => {
+    const root = tempRoot();
+    const ws = "retry-page-scope";
+    await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: BASE_INPUT }, { root, now: NOW });
+    const documentId = "shared-document";
+    const failed = payloadOf(
+      await dispatchLocalSubmitExtraction(
+        {
+          workspace: ws,
+          documents: [
+            { documentId, pageNumber: 1, w2s: [{ ...validW2("Bad Employer One"), mysteryBonusCents: 500 }] },
+            { documentId, pageNumber: 2, form1099Ints: [{ payer: "Bad Bank Two", box1InterestCents: 12_345, mysteryCents: 7 }] },
+          ],
+        },
+        { root, now: NOW },
+      ),
+    );
+    expect((failed.needs_review as Review[]).map(({ code, pageNumber }) => [code, pageNumber])).toEqual([
+      ["schema_validation", 1],
+      ["schema_validation", 2],
+    ]);
+    const retried = payloadOf(
+      await dispatchLocalSubmitExtraction(
+        { workspace: ws, documents: [{ documentId, pageNumber: 1, w2s: [validW2("Good Employer One")] }] },
+        { root, now: NOW },
+      ),
+    );
+    expect(retried.appliedCount).toBeGreaterThan(0);
+    const status = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    expect((status.needs_review as Review[]).map(({ code, pageNumber }) => [code, pageNumber])).toEqual([["schema_validation", 2]]);
+  });
+
+  it("restores the blocking schema_validation review after undoing a clean retry and hides it on redo", async () => {
+    const root = tempRoot();
+    const ws = "retry-undo";
+    await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: BASE_INPUT }, { root, now: NOW });
+    const documentId = "doc-undo";
+    const failed = payloadOf(
+      await dispatchLocalSubmitExtraction(
+        { workspace: ws, documents: [{ documentId, pageNumber: 1, w2s: [{ ...validW2("Bad Employer"), mysteryBonusCents: 500 }] }] },
+        { root, now: NOW },
+      ),
+    );
+    expect((failed.needs_review as Review[]).some((finding) => finding.code === "schema_validation")).toBe(true);
+    const retried = payloadOf(
+      await dispatchLocalSubmitExtraction(
+        { workspace: ws, documents: [{ documentId, pageNumber: 1, w2s: [validW2("Good Employer")] }] },
+        { root, now: NOW },
+      ),
+    );
+    expect(retried.appliedCount).toBeGreaterThan(0);
+    const ready = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    expect(ready.needs_review ?? []).toEqual([]);
+    const undone = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_undo", { workspace: ws }, { root, now: NOW }));
+    expect((undone.needs_review as Review[]).map(({ code, pageNumber }) => [code, pageNumber])).toEqual([["schema_validation", 1]]);
+    expect((undone.blockingReasons as Array<{ code: string }>).some((reason) => reason.code === "EXTRACTION_NEEDS_REVIEW")).toBe(true);
+    const redone = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_redo", { workspace: ws }, { root, now: NOW }));
+    expect(redone.needs_review ?? []).toEqual([]);
+    expect(redone.filingReadiness).toBe("ready");
+  });
+
+  it("resolves the prior schema_validation review for the same documentId across a server restart", async () => {
+    const previous = process.env.TAXHARNESS_PATH_DIGEST_SECRET;
+    const root = tempRoot();
+    const ws = "retry-restart";
+    try {
+      delete process.env.TAXHARNESS_PATH_DIGEST_SECRET;
+      await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: BASE_INPUT }, { root, now: NOW });
+      const documentId = "restart-document";
+      const failed = payloadOf(
+        await dispatchLocalSubmitExtraction(
+          { workspace: ws, documents: [{ documentId, pageNumber: 1, w2s: [{ ...validW2("Bad Employer"), mysteryBonusCents: 500 }] }] },
+          { root, now: NOW },
+        ),
+      );
+      expect((failed.needs_review as Review[]).some((finding) => finding.code === "schema_validation")).toBe(true);
+      process.env.TAXHARNESS_PATH_DIGEST_SECRET = "restart-secret";
+      const retried = payloadOf(
+        await dispatchLocalSubmitExtraction(
+          { workspace: ws, documents: [{ documentId, pageNumber: 1, w2s: [validW2("Good Employer")] }] },
+          { root, now: NOW },
+        ),
+      );
+      expect(retried.appliedCount).toBeGreaterThan(0);
+      const status = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+      expect(status.needs_review ?? []).toEqual([]);
+      expect(status.filingReadiness).toBe("ready");
+    } finally {
+      if (previous === undefined) delete process.env.TAXHARNESS_PATH_DIGEST_SECRET;
+      else process.env.TAXHARNESS_PATH_DIGEST_SECRET = previous;
+    }
+  });
 });

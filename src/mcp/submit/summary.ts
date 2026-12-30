@@ -182,12 +182,11 @@ export function summarizeSubmittedDocs(args: {
           : applied + assemblyApplied > 0
             ? "applied"
             : "empty";
-    const rawDoc = args.pages[index];
     return {
       pathDigest: state.pathDigest,
       status,
       recordCounts: state.counts,
-      ...(isRecord(rawDoc) && isPaginatedPage(rawDoc) ? { pageNumber: state.pageNumber } : {}),
+      ...(state.pageNumber !== undefined ? { pageNumber: state.pageNumber } : {}),
     };
   });
   return { appliedCount, newlyAppliedDigests, documents };
