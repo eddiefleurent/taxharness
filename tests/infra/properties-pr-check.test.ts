@@ -54,6 +54,7 @@ function expectCoreLints(plan: PrCheckPlan): void {
   for (const [name, script] of [
     ["lint-secrets", "scripts/lint/lint-secrets.ts"],
     ["lint-semguard-baseline", "scripts/lint/lint-semguard-baseline.ts"],
+    ["lint-wall-clock", "scripts/lint/lint-wall-clock.ts"],
   ] as const) {
     const lint = step(plan, name);
     expect(lint.skipped).toBe(false);

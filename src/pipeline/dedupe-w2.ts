@@ -2,6 +2,7 @@ import { sumSafeCents } from "../tax/core/money.js";
 import type { W2 } from "../tax/core/schemas.js";
 import {
   type CopySupersessionOptions,
+  type CopySupersessionWork,
   mergeAdditionalStates,
   mergeSameDocDisjointStates,
   normState,
@@ -137,10 +138,11 @@ export const w2DedupKey = (w: W2): string =>
 
 export const w2TwinKey = (w: W2): string => w2DedupKey({ ...w, owner: "primary" });
 
-function dedupeW2Exact(records: readonly W2[], identities?: RecordIdentities): W2[] {
+function dedupeW2Exact(records: readonly W2[], identities?: RecordIdentities, work?: CopySupersessionWork): W2[] {
   const at = new Map<string, number>();
   const out: W2[] = [];
   for (const record of records) {
+    if (work) work.entriesIndexed += 1;
     const key = identityKey(identities?.get(record), w2DedupKey(record));
     const existing = at.get(key);
     if (existing === undefined) {
@@ -160,7 +162,7 @@ export function dedupeW2Records(
 ): W2[] {
   const w2Options = { ...options, ownerOf: (w: W2) => w.owner };
   return mergeSameDocDisjointStates(
-    supersedeSameDocCopies(dedupeW2Exact(records, identities), w2FederalKey, w2StateLocal, w2Options),
+    supersedeSameDocCopies(dedupeW2Exact(records, identities, options.work), w2FederalKey, w2StateLocal, w2Options),
     w2FederalKey,
     w2StateLocal,
     mergeW2States,

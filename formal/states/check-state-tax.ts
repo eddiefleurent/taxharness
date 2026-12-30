@@ -617,7 +617,7 @@ function verifyApportionmentAndOstcVectors(vectors: readonly ApportionmentOstcVe
     const explicitRatio = ratioBp / 10_000;
     const residency = tupleIndex % 2 === 0 ? ("part_year" as const) : ("nonresident" as const);
     const vaDays = state === "VA" && residency === "part_year" ? Math.max(1, Math.round(365 * explicitRatio)) : undefined;
-    const njMonths = state === "NJ" && residency === "part_year" ? Math.max(1, Math.min(11, Math.round(12 * explicitRatio))) : undefined;
+    const residentMonths = (state === "NJ" || state === "ID") && residency === "part_year" ? Math.max(1, Math.min(state === "ID" ? 12 : 11, Math.round(12 * explicitRatio))) : undefined;
     const apportioned = calculateReturn({
       ...baseDraft,
       partYearStates: [{
@@ -625,7 +625,7 @@ function verifyApportionmentAndOstcVectors(vectors: readonly ApportionmentOstcVe
         residency,
         apportionmentRatio: explicitRatio,
         ...(vaDays !== undefined ? { residentDays: vaDays } : {}),
-        ...(njMonths !== undefined ? { residentMonths: njMonths } : {}),
+        ...(residentMonths !== undefined ? { residentMonths } : {}),
       }],
     });
     const appRow = apportioned.stateReturns?.[0];
@@ -660,11 +660,12 @@ function verifyApportionmentAndOstcVectors(vectors: readonly ApportionmentOstcVe
               ? (appRow.lines.find((l) => l.line === "Full")?.amountCents ?? resident.state.totalTaxCents)
               : state === "ND" && taxYear === 2022
                 ? resident.state.totalTaxCents + (resident.state.lines.find((l) => l.line === "20")?.amountCents ?? 0)
-                : resident.state.totalTaxCents;
+                : state === "ID"
+                  ? resident.state.totalTaxCents + Math.max(0, (resident.state.lines.find((l) => l.line === "4b")?.amountCents ?? 0) - (appRow.lines.find((l) => l.line === "4b")?.amountCents ?? 0))
+                  : resident.state.totalTaxCents;
       assert.ok(appRow.totalTaxCents <= residentBoundCents + (mode === "wholeDollar" ? 200 : 2), `statutory apportioned exceeds resident ${trace}`);
     }
     checks++;
-
 
     if (FLAT_RATE_PARTITION_STATES.has(state)) {
       if (p1 === undefined || p2 === undefined) {
@@ -695,7 +696,6 @@ function verifyApportionmentAndOstcVectors(vectors: readonly ApportionmentOstcVe
       );
       checks++;
     }
-
 
     const otherCalc = CALCULATED_STATES.filter((c) => c !== state);
     const nr1 = otherCalc[tupleIndex % otherCalc.length];
