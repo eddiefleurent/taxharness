@@ -9,13 +9,13 @@ const buildDeps = (count: number) =>
 const lineAmount = (result: TaxCalculationResult, line: string): number =>
   result.state.lines.find((row) => row.line === line)?.amountCents ?? 0;
 
-const oracleIaCdccRate = (iowaNetIncomeCents: number): number => {
-  if (iowaNetIncomeCents < 1_000_000) return 0.75;
-  if (iowaNetIncomeCents < 2_000_000) return 0.65;
-  if (iowaNetIncomeCents < 2_500_000) return 0.55;
-  if (iowaNetIncomeCents < 3_500_000) return 0.5;
-  if (iowaNetIncomeCents < 4_000_000) return 0.4;
-  if (iowaNetIncomeCents < 9_000_000) return 0.3;
+const oracleIaCdccRate = (iowaIncomeCents: number): number => {
+  if (iowaIncomeCents < 1_000_000) return 0.75;
+  if (iowaIncomeCents < 2_000_000) return 0.65;
+  if (iowaIncomeCents < 2_500_000) return 0.55;
+  if (iowaIncomeCents < 3_500_000) return 0.5;
+  if (iowaIncomeCents < 4_000_000) return 0.4;
+  if (iowaIncomeCents < 9_000_000) return 0.3;
   return 0;
 };
 
@@ -58,44 +58,67 @@ const makeW2s = (filingStatus: FilingStatus, totalWagesCents: number) => {
   ];
 };
 
-const netStateTax = (result: TaxCalculationResult): number => result.state.totalTaxCents - (result.state.refundableCreditsCents ?? 0);
-
-describe("Iowa dependent care credit net income tiers", () => {
-  it("matches 2024 MFJ reproductions at $45,000 and $105,000 AGI with $6,000 care expenses", () => {
-    const at105k = calculateReturn({
-      taxYear: 2024,
-      filingStatus: "mfj",
-      state: "IA",
-      roundingMode: "cents",
-      w2s: makeW2s("mfj", 10_500_000),
-      dependentCareExpensesCents: 600_000,
-      dependentCareQualifyingPersons: 2,
-      federalDependentCredits: { primaryTin: "work_ssn", dependents: buildDeps(2) },
-    });
-    expect(at105k.federal.agiCents).toBe(10_500_000);
-    expect(at105k.state.taxableIncomeCents).toBeLessThan(9_000_000);
-    expect(at105k.federal.form2441?.tentativeCreditCents).toBe(120_000);
-    expect(lineAmount(at105k, "4c")).toBe(0);
-
-    const at45k = calculateReturn({
-      taxYear: 2024,
-      filingStatus: "mfj",
-      state: "IA",
-      roundingMode: "cents",
-      w2s: makeW2s("mfj", 4_500_000),
-      dependentCareExpensesCents: 600_000,
-      dependentCareQualifyingPersons: 2,
-      federalDependentCredits: { primaryTin: "work_ssn", dependents: buildDeps(2) },
-    });
-    expect(at45k.federal.agiCents).toBe(4_500_000);
-    expect(at45k.state.taxableIncomeCents).toBeLessThan(2_000_000);
-    expect(at45k.federal.form2441?.tentativeCreditCents).toBe(120_000);
-    expect(lineAmount(at45k, "4c")).toBe(36_000);
+const mfjCareReturn = (taxYear: TaxYear, wagesCents: number, ages: { primaryAge?: number; spouseAge?: number } = {}) =>
+  calculateReturn({
+    taxYear,
+    filingStatus: "mfj",
+    state: "IA",
+    roundingMode: "cents",
+    ...ages,
+    w2s: makeW2s("mfj", wagesCents),
+    dependentCareExpensesCents: 600_000,
+    dependentCareQualifyingPersons: 2,
+    federalDependentCredits: { primaryTin: "work_ssn", dependents: buildDeps(2) },
   });
 
-  it("keys IA CDCC tiers on Iowa net income across 2022-2026, all filing statuses, standard/itemized/QBI deductions, and preserves other lines", () => {
+const netStateTax = (result: TaxCalculationResult): number => result.state.totalTaxCents - (result.state.refundableCreditsCents ?? 0);
+
+describe("Iowa dependent care credit income tiers", () => {
+  it("keys 2024 MFJ tiers on IA 1040 line 4 at $45,000 and $105,000 AGI with $6,000 care expenses", () => {
+    for (const tc of [
+      { wagesCents: 4_500_000, line4Cents: 1_580_000, creditCents: 78_000 },
+      { wagesCents: 10_500_000, line4Cents: 7_580_000, creditCents: 36_000 },
+    ]) {
+      const result = mfjCareReturn(2024, tc.wagesCents);
+      expect(result.federal.agiCents).toBe(tc.wagesCents);
+      expect(result.state.taxableIncomeCents).toBe(tc.line4Cents);
+      expect(result.federal.form2441?.tentativeCreditCents).toBe(120_000);
+      expect(lineAmount(result, "4c")).toBe(tc.creditCents);
+    }
+  });
+
+  it("preserves the 2025 and 2026 credit when Schedule 1-A deductions bring line 4 below $90,000", () => {
+    for (const tc of [
+      { taxYear: 2025 as const, line4Cents: 8_330_000, tentativeCents: 120_000, creditCents: 36_000 },
+      { taxYear: 2026 as const, line4Cents: 8_250_000, tentativeCents: 210_000, creditCents: 63_000 },
+    ]) {
+      const withoutSeniorDeduction = mfjCareReturn(tc.taxYear, 13_000_000);
+      expect(withoutSeniorDeduction.state.taxableIncomeCents).toBeGreaterThanOrEqual(9_000_000);
+      expect(lineAmount(withoutSeniorDeduction, "4c")).toBe(0);
+
+      const seniors = mfjCareReturn(tc.taxYear, 13_000_000, { primaryAge: 67, spouseAge: 67 });
+      expect(seniors.federal.agiCents).toBe(13_000_000);
+      expect(seniors.state.taxableIncomeCents).toBe(tc.line4Cents);
+      expect(seniors.federal.form2441?.tentativeCreditCents).toBe(tc.tentativeCents);
+      expect(lineAmount(seniors, "4c")).toBe(tc.creditCents);
+    }
+  });
+
+  it("keys 2022 tiers on AGI-based Iowa net income rather than Iowa taxable income", () => {
+    const at45k = mfjCareReturn(2022, 4_500_000);
+    expect(at45k.state.taxableIncomeCents).toBeLessThan(4_000_000);
+    expect(at45k.federal.form2441?.tentativeCreditCents).toBe(120_000);
+    expect(lineAmount(at45k, "4c")).toBe(36_000);
+
+    const at100k = mfjCareReturn(2022, 10_000_000);
+    expect(at100k.state.taxableIncomeCents).toBeLessThan(9_000_000);
+    expect(at100k.federal.form2441?.tentativeCreditCents).toBe(120_000);
+    expect(lineAmount(at100k, "4c")).toBe(0);
+  });
+
+  it("keys IA CDCC tiers on AGI in 2022 and IA 1040 line 4 in 2023-2026 across all filing statuses, standard/itemized/QBI deductions, and preserves other lines", () => {
     runProperty({
-      name: "IA CDCC net income tiers across years, statuses, and deductions",
+      name: "IA CDCC income tiers across years, statuses, and deductions",
       runs: 120,
       baseSeed: 0x1a_cdcc01,
       generate: (rng) => ({
@@ -136,7 +159,9 @@ describe("Iowa dependent care credit net income tiers", () => {
         const noCare = calculateReturn(base);
         const withCare = calculateReturn({ ...base, dependentCareExpensesCents: c.careCents, dependentCareQualifyingPersons: c.depCount });
         const fedTentativeCdcc = withCare.federal.form2441?.tentativeCreditCents ?? withCare.federal.childAndDependentCareCreditCents;
-        const expectedIaCdcc = Math.round(fedTentativeCdcc * oracleIaCdccRate(withCare.federal.agiCents));
+        const expectedIaCdcc = Math.round(
+          fedTentativeCdcc * oracleIaCdccRate(c.taxYear === 2022 ? withCare.federal.agiCents : withCare.federal.taxableIncomeCents),
+        );
         expect(lineAmount(withCare, "4c")).toBe(expectedIaCdcc);
         expect(lineAmount(withCare, "4b")).toBe(lineAmount(noCare, "4b"));
         if (c.taxYear >= 2023) {
@@ -150,9 +175,9 @@ describe("Iowa dependent care credit net income tiers", () => {
     });
   });
 
-  it("reflects Iowa additions and income subtractions in CDCC net income across 2022-2026", () => {
+  it("reflects Iowa additions and income subtractions in CDCC tier income across 2022-2026", () => {
     runProperty({
-      name: "IA CDCC net income with Iowa additions and subtractions",
+      name: "IA CDCC tier income with Iowa additions and subtractions",
       runs: 90,
       baseSeed: 0x1a_cdcc02,
       generate: (rng) => ({
@@ -230,45 +255,15 @@ describe("Iowa dependent care credit net income tiers", () => {
         const ssTaxableCents = result.federal.socialSecurityTaxableCents ?? 0;
         const retirementCapCents =
           c.taxYear >= 2023 ? c.retirementCents : Math.min(c.retirementCents, c.filingStatus === "mfj" ? 1_200_000 : 600_000);
-        const expectedIaNetIncomeCents = Math.max(
+        const startingCents = c.taxYear === 2022 ? result.federal.agiCents : result.federal.taxableIncomeCents;
+        const expectedTierIncomeCents = Math.max(
           0,
-          result.federal.agiCents +
-            c.outOfStateMuniCents +
-            c.ptetAddbackCents -
-            c.treasuryInterestCents -
-            ssTaxableCents -
-            retirementCapCents,
+          startingCents + c.outOfStateMuniCents + c.ptetAddbackCents - c.treasuryInterestCents - ssTaxableCents - retirementCapCents,
         );
         const fedTentativeCdcc = result.federal.form2441?.tentativeCreditCents ?? result.federal.childAndDependentCareCreditCents;
-        const expectedIaCdcc = Math.round(fedTentativeCdcc * oracleIaCdccRate(expectedIaNetIncomeCents));
+        const expectedIaCdcc = Math.round(fedTentativeCdcc * oracleIaCdccRate(expectedTierIncomeCents));
         expect(lineAmount(result, "4c")).toBe(expectedIaCdcc);
       },
     });
-  });
-
-  it("does not inflate Iowa net income when federal taxable income is floored at zero", () => {
-    const lowIncomeCases: ReadonlyArray<{ taxYear: TaxYear; filingStatus: FilingStatus; wagesCents: number; expectedRate: number }> = [
-      { taxYear: 2024, filingStatus: "mfj", wagesCents: 800_000, expectedRate: 0.75 },
-      { taxYear: 2024, filingStatus: "mfj", wagesCents: 1_500_000, expectedRate: 0.65 },
-      { taxYear: 2024, filingStatus: "mfj", wagesCents: 2_200_000, expectedRate: 0.55 },
-      { taxYear: 2025, filingStatus: "hoh", wagesCents: 1_800_000, expectedRate: 0.65 },
-      { taxYear: 2026, filingStatus: "single", wagesCents: 900_000, expectedRate: 0.75 },
-    ];
-    for (const tc of lowIncomeCases) {
-      const result = calculateReturn({
-        taxYear: tc.taxYear,
-        filingStatus: tc.filingStatus,
-        state: "IA",
-        roundingMode: "cents",
-        w2s: makeW2s(tc.filingStatus, tc.wagesCents),
-        dependentCareExpensesCents: 300_000,
-        dependentCareQualifyingPersons: 1,
-        federalDependentCredits: { primaryTin: "work_ssn", dependents: buildDeps(1) },
-      });
-      expect(result.federal.taxableIncomeCents).toBe(0);
-      const fedTentativeCdcc = result.federal.form2441?.tentativeCreditCents ?? result.federal.childAndDependentCareCreditCents;
-      expect(fedTentativeCdcc).toBeGreaterThan(0);
-      expect(lineAmount(result, "4c")).toBe(Math.round(fedTentativeCdcc * tc.expectedRate));
-    }
   });
 });

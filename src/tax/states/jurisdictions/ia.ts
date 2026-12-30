@@ -42,9 +42,9 @@ const IA_CDCC_TIERS: readonly IaCdccTier[] = [
   { belowCents: d(90_000), rateMillionths: 300_000 },
 ];
 
-function iaCdccRateMillionths(iowaNetIncomeCents: number): number {
+function iaCdccRateMillionths(iowaIncomeCents: number): number {
   for (const tier of IA_CDCC_TIERS) {
-    if (iowaNetIncomeCents < tier.belowCents) return tier.rateMillionths;
+    if (iowaIncomeCents < tier.belowCents) return tier.rateMillionths;
   }
   return 0;
 }
@@ -146,17 +146,9 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
     const muni = stateMuniInterestSummary(input, "IA", math);
     const baseCents = useFederalTaxable ? federal.taxableIncomeCents : federal.agiCents;
     const taxableIncomeCents = taxableAfter(sumSafeCents([baseCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]), subtraction);
-    const cdccBaseCents = useFederalTaxable
-      ? sumSafeCents([
-          federal.taxableIncomeBeforeFloorCents ?? federal.taxableIncomeCents,
-          federal.deductionCents,
-          federal.qbiDeductionCents,
-        ])
-      : federal.agiCents;
-    const iaNetIncomeCents = taxableAfter(
-      sumSafeCents([cdccBaseCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
-      incomeSubtractionsCents,
-    );
+    const cdccIncomeCents = useFederalTaxable
+      ? taxableIncomeCents
+      : taxableAfter(sumSafeCents([baseCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]), incomeSubtractionsCents);
     const schedule = IA_SCHEDULES[input.taxYear];
     const regularTaxCents = schedule
       ? computeProgressiveTaxCents(
@@ -197,7 +189,7 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
     const iaEitcCents = applyMillionths(federal.earnedIncomeCreditCents ?? 0, IA_EITC_RATE_MILLIONTHS, math);
     const iaCdccCents = applyMillionths(
       federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0,
-      iaCdccRateMillionths(iaNetIncomeCents),
+      iaCdccRateMillionths(cdccIncomeCents),
       math,
     );
     const localSurtax = calculateIaLocalSurtax(input, taxAfterExemptionCreditCents, math);

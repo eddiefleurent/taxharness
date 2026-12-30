@@ -332,20 +332,20 @@ describe("State universal credits and exemptions (MA, ID, IA, AL, HI)", () => {
         const fedCdcc = withCare.federal.form2441?.tentativeCreditCents ?? withCare.federal.childAndDependentCareCreditCents;
         const netTax = (s: { totalTaxCents: number; refundableCreditsCents?: number }) => s.totalTaxCents - (s.refundableCreditsCents ?? 0);
         const cdccDiff = netTax(noCare.state) - netTax(withCare.state);
-        const iaNetIncomeCents = withCare.federal.agiCents;
-        if (iaNetIncomeCents >= 9_000_000) {
+        const iaTaxableCents = withCare.state.taxableIncomeCents;
+        if (iaTaxableCents >= 9_000_000) {
           expect(cdccDiff).toBe(0);
         } else if (fedCdcc > 0) {
           const expectedRate =
-            iaNetIncomeCents < 1_000_000
+            iaTaxableCents < 1_000_000
               ? 0.75
-              : iaNetIncomeCents < 2_000_000
+              : iaTaxableCents < 2_000_000
                 ? 0.65
-                : iaNetIncomeCents < 2_500_000
+                : iaTaxableCents < 2_500_000
                   ? 0.55
-                  : iaNetIncomeCents < 3_500_000
+                  : iaTaxableCents < 3_500_000
                     ? 0.5
-                    : iaNetIncomeCents < 4_000_000
+                    : iaTaxableCents < 4_000_000
                       ? 0.4
                       : 0.3;
           expect(cdccDiff).toBe(Math.round(fedCdcc * expectedRate));
