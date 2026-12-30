@@ -5,7 +5,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { amendReturn } from "../../src/mcp/packet/amend.js";
 import { parseCapitalCsv } from "../../src/parsers/index.js";
-import { AuditInputSchema, form8949Box } from "../../src/tax/index.js";
+import { AuditInputSchema, assignWalletBasis, form8949Box } from "../../src/tax/index.js";
 
 const BOX_EXPECTATIONS = {
   G: { term: "short", covered: true, reportedOn1099B: true },
@@ -75,16 +75,49 @@ describe("1099-DA CSV payer and box parsing", () => {
     );
   });
 
-  it("accepts standard payer-name aliases", () => {
-    for (const alias of ["PAYER NAME", "BROKER", "EXCHANGE"]) {
+  it("accepts standard payer-name aliases and ignores a trading venue Exchange column", () => {
+    for (const alias of ["PAYER NAME", "BROKER"]) {
       const csv = [
         `${alias},1099-DA BOX,Description,Date Acquired,Date Sold,Proceeds,Cost Basis`,
-        `Alias Payer,${alias === "BROKER" ? "H" : alias === "EXCHANGE" ? "K" : "G"},Bitcoin,2025-01-02,2025-06-01,100.00,60.00`,
+        `Alias Payer,${alias === "BROKER" ? "H" : "G"},Bitcoin,2025-01-02,2025-06-01,100.00,60.00`,
       ].join("\n");
       const lot = parseCapitalCsv(csv, "crypto-1099da-2025", "crypto-1099da-2025.csv").capitalLots[0]!;
       expect(lot.broker).toBe("Alias Payer");
-      expect(form8949Box(lot)).toBe(alias === "BROKER" ? "H" : alias === "EXCHANGE" ? "K" : "G");
+      expect(form8949Box(lot)).toBe(alias === "BROKER" ? "H" : "G");
     }
+    const csv = [
+      "Exchange,1099-DA BOX,Description,Date Acquired,Date Sold,Proceeds,Cost Basis",
+      "NASDAQ,K,Bitcoin,2023-01-02,2025-06-01,100.00,60.00",
+    ].join("\n");
+    const lot = parseCapitalCsv(csv, "Coinbase", "coinbase-1099-da.csv").capitalLots[0]!;
+    expect(lot.broker).toBe("Coinbase");
+    expect(form8949Box(lot)).toBe("K");
+  });
+
+  it("keeps an explicit Coinbase broker hint over PAYER NAME 1 so wallet basis still matches", () => {
+    const csv = [
+      "PAYER NAME 1,1a Code for digital asset,1b Name of digital asset,Quantity,1d Date acquired,1e Date sold or disposed,1f Proceeds,1g Cost or other basis,1099-DA BOX",
+      '"COINBASE, INC.",BTC,Bitcoin,1,2024-01-10,2025-07-15,1000.00,0.00,H',
+    ].join("\n");
+    const disposal = parseCapitalCsv(csv, "Coinbase", "coinbase-1099-da.csv").capitalLots[0]!;
+    expect(disposal.broker).toBe("Coinbase");
+    const result = assignWalletBasis(
+      [disposal],
+      [
+        {
+          id: "acq-1",
+          broker: "Coinbase",
+          description: "BTC",
+          symbol: "BTC",
+          quantity: 1,
+          dateAcquired: "2024-01-10",
+          costBasisCents: 60_000,
+        },
+      ],
+    );
+    expect(result.assignments).toHaveLength(1);
+    expect(result.assignments[0]!.costBasisCents).toBe(60_000);
+    expect(result.shortfalls).toEqual([]);
   });
 });
 

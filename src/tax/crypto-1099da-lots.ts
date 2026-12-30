@@ -89,8 +89,18 @@ const SPLIT_FIELDS = [
   "basisReductionCents",
 ] as const;
 
+function normalizeWalletBroker(broker: string): string {
+  return broker
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\b(?:incorporated|inc|corporation|corp|company|co|limited|ltd|llc|llp|plc)\b/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
 export function walletKey(broker: string, accountId: string | undefined): string {
-  return `${broker.trim().toLowerCase()}\0${accountId?.trim().toLowerCase() ?? ""}`;
+  return `${normalizeWalletBroker(broker)}\0${accountId?.trim().toLowerCase() ?? ""}`;
 }
 
 export function isMissingBasisDisposal(lot: CapitalLot): boolean {

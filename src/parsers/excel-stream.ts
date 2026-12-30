@@ -124,7 +124,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
     const { effectiveHeaders, effectiveCols } = resolved;
     const explicitSource = sectionState.context === "da" ? "crypto" : undefined;
     const defaultSource = inferDefaultSource(effectiveCols, effectiveHeaders, [], broker, filename, explicitSource);
-    const section = createActiveSection(effectiveHeaders, effectiveCols, broker, defaultSource);
+    const section = createActiveSection(effectiveHeaders, effectiveCols, broker, defaultSource, false, undefined, filename);
     const currentSheetIndex = sheetIndex;
     const currentLabel = label;
     const lotOptions: CapitalRowsOptions = {

@@ -27,7 +27,7 @@ import {
 import { type ConsolidatedRetry, createConsolidatedCsvAccumulator, isConsolidated1099Csv } from "./broker-csv-consolidated.js";
 import { createIbkrCsvAccumulator, isIbkrMultiSectionCsv } from "./broker-csv-ibkr.js";
 import { parseCapitalCsvStream } from "./broker-csv-stream.js";
-import { parseAccountIdCell } from "./broker-dialect-values.js";
+import { parseAccountIdCell, resolveLotBroker } from "./broker-dialect-values.js";
 import {
   BASIS_HEADER_SET,
   columnsFor,
@@ -149,6 +149,7 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
     inferDefaultSource(firstCols, firstHeaders, rows, broker, filename, options.source, header + 1),
     false,
     orderAssetCategories,
+    filename,
   );
   const dialect = detectBrokerDialect(firstHeaders, broker, filename);
   const capitalLots: CapitalLot[] = [];
@@ -364,8 +365,7 @@ export function parseCapitalLotRow(
     const accountId = cols.accountId >= 0 ? parseAccountIdCell(cell(cols.accountId)) : undefined;
     const accountType = cols.accountType >= 0 ? cell(cols.accountType).trim() || undefined : undefined;
     const quantity = cols.quantity >= 0 ? parseQuantity(cell(cols.quantity)) : undefined;
-    const rawPayer = cols.broker >= 0 ? cell(cols.broker).trim() : "";
-    const lotBroker = rawPayer && !OPTIONAL_PLACEHOLDER.test(rawPayer) ? rawPayer : broker;
+    const lotBroker = resolveLotBroker(broker, active.filename, cols.broker >= 0 ? cell(cols.broker) : "");
     const unreported = box === "C" || box === "F" || box === "I" || box === "L" || boxlessCryptoHistory;
     const reportedOn1099B =
       box && isDigitalAssetBox(box) ? box === "G" || box === "H" || box === "J" || box === "K" : unreported ? false : undefined;

@@ -119,7 +119,7 @@ describe("Per-broker CSV / XLSX / 1099-DA import parity", () => {
           expect(lot.symbol).toBe("BTC");
           expect(lot.term).toBe(expectedTerm);
           expect(lot.covered).toBe(expectedCovered);
-          expect(lot.reportedOn1099B).toBe(expectedUnreported ? false : undefined);
+          expect(lot.reportedOn1099B).toBe(!expectedUnreported);
           expect(lot.proceedsCents).toBe(expectedProceedsCents);
           expect(lot.costBasisCents).toBe(missingBasis ? 0 : basisCents);
           expect(lot.washSaleDisallowedCents).toBe(washCents);

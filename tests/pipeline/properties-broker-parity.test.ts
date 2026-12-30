@@ -65,7 +65,7 @@ describe("8-Broker dialect parity and parser hardening properties", () => {
         expect(csvLot.source).toBe("crypto");
         expect(csvLot.term).toBe(expectedTerm);
         expect(csvLot.covered).toBe(true);
-        expect(csvLot.reportedOn1099B).toBeUndefined();
+        expect(csvLot.reportedOn1099B).toBe(true);
 
         const sheetBanner = expectedTerm === "short" ? "Short-Term Covered" : "Long-Term Covered";
         const sheets: FixtureSheet[] = [
@@ -91,7 +91,7 @@ describe("8-Broker dialect parity and parser hardening properties", () => {
         expect(xlsxLot.source).toBe("crypto");
         expect(xlsxLot.term).toBe(expectedTerm);
         expect(xlsxLot.covered).toBe(true);
-        expect(xlsxLot.reportedOn1099B).toBeUndefined();
+        expect(xlsxLot.reportedOn1099B).toBe(true);
       },
     });
   });

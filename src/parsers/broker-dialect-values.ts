@@ -3,6 +3,44 @@ import { parseDate } from "../tax/index.js";
 import { normalizeHeader } from "./broker-dialect-headers.js";
 import type { BrokerDialect, CapitalColumns, ReportingBoxLetter } from "./broker-dialect-types.js";
 
+const GENERIC_BROKER_HINTS = new Set([
+  "",
+  "brokerage",
+  "broker",
+  "unknown",
+  "unknown broker",
+  "unknown payer",
+  "n/a",
+  "na",
+  "none",
+  "other",
+  "generic",
+]);
+
+function filenameStem(filename: string): string {
+  const base = filename
+    .replace(/^.*[\\/]/, "")
+    .trim()
+    .toLowerCase();
+  return base.replace(/\.[a-z0-9]+$/i, "");
+}
+
+function suppliedBrokerIsFallback(broker: string, filename: string): boolean {
+  const trimmed = broker.trim();
+  const lower = trimmed.toLowerCase();
+  if (GENERIC_BROKER_HINTS.has(lower)) return true;
+  if (/\.(?:csv|xlsx?|txf)$/i.test(trimmed)) return true;
+  if (/(?:^|[^a-z0-9])1099[\s_-]?da(?:$|[^a-z0-9])/i.test(trimmed)) return true;
+  const stem = filenameStem(filename);
+  return stem !== "" && lower === stem;
+}
+
+export function resolveLotBroker(broker: string, filename: string, rawPayer: string): string {
+  const payer = rawPayer.trim();
+  if (!payer || OPTIONAL_PLACEHOLDER.test(payer)) return broker;
+  return suppliedBrokerIsFallback(broker, filename) ? payer : broker;
+}
+
 export function detectBrokerDialect(headers: string[], broker: string, filename: string): BrokerDialect {
   const hint = `${broker} ${filename}`.toLowerCase().replace(/[_-]+/g, " ");
   const normalized = new Set(headers.map(normalizeHeader));
