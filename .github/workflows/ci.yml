@@ -397,8 +397,9 @@ jobs:
       - name: Certify and validate Z3 mutation oracles
         if: steps.pr-mutation-plan.outputs.needed == 'true'
         env:
+          PR_BASE_REF: ${{ github.base_ref }}
           PYTHONDONTWRITEBYTECODE: "1"
-        run: bun formal/mutation/certify-oracles.ts --python formal/.venv/bin/python --out-dir "${RUNNER_TEMP}/mutation-oracles"
+        run: bun formal/mutation/certify-oracles.ts --python formal/.venv/bin/python --out-dir "${RUNNER_TEMP}/mutation-oracles" --changed-from "origin/${PR_BASE_REF}"
 
       - name: Upload mutation Z3 oracles
         if: steps.pr-mutation-plan.outputs.needed == 'true'

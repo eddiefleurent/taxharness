@@ -343,7 +343,7 @@ async function runWorker(): Promise<void> {
     return importCallable(`${path.join(workerDir, spec.runnerPath)}?m=${currentEpoch}`, spec.exportName);
   };
   const casesForSidecar = (sidecarId: string): unknown[] => {
-    const cases = captured.sidecarCases?.[sidecarId] ?? (sidecarId === "gap-sweep" ? captured.gapCases : undefined);
+    const cases = captured.sidecarCases === undefined && sidecarId === "gap-sweep" ? captured.gapCases : captured.sidecarCases?.[sidecarId];
     if (cases === undefined) throw new HarnessConfigError(`missing certified cases for sidecar ${sidecarId}`);
     return cases;
   };
