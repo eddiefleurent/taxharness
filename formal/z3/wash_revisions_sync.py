@@ -57,6 +57,15 @@ def reaches(matches, start, end):
     return True
 
 
+def closes_cycle(piece, candidate, allocations):
+    chain = [candidate]
+    for current in chain:
+        if current is piece:
+            return True
+        chain.extend(target for _, target in allocations.get(id(current), {}).get("links", []))
+    return False
+
+
 def split_sale(row, key, take, allocations, pieces, result, deferred, washed_by):
     size = round(row["quantity"] * 1000000)
     changed = dict(row, quantity=take / 1000000)
