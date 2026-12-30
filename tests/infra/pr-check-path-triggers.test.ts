@@ -68,6 +68,14 @@ describe("pr-check path triggers", () => {
     expect(step(unrelated, "check-active-docs").skipped).toBe(true);
   });
 
+  it("triggers formal state checks on src/tax/core/params.ts changes", () => {
+    const file = "src/tax/core/params.ts";
+    const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+    expect(step(plan, "export-gates").skipped).toBe(true);
+    expect(step(plan, "formal-states-txf").skipped).toBe(false);
+    expect(step(plan, "formal-state-cliffs").skipped).toBe(false);
+  });
+
   it("triggers vite-build and bundle-budget on src/tax/engine.ts changes", () => {
     const file = "src/tax/engine.ts";
     const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });

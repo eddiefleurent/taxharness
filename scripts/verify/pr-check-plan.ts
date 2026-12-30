@@ -74,8 +74,13 @@ const EXPORT_GATES_TRIGGERS: readonly RegExp[] = [
   /^scripts\/dev\/forms-\d{4}\.sha256$/,
   /^formal\/export\//,
 ];
-const FORMAL_STATES_TXF_TRIGGERS: readonly RegExp[] = [/^src\/tax\/states\//, /^src\/export\//, /^formal\/(?:states|federal|export)\//];
-const FORMAL_STATE_CLIFFS_TRIGGERS: readonly RegExp[] = [/^src\/tax\/states\//, /^formal\/states\//];
+const FORMAL_STATES_TXF_TRIGGERS: readonly RegExp[] = [
+  /^src\/tax\/core\/params\.ts$/,
+  /^src\/tax\/states\//,
+  /^src\/export\//,
+  /^formal\/(?:states|federal|export)\//,
+];
+const FORMAL_STATE_CLIFFS_TRIGGERS: readonly RegExp[] = [/^src\/tax\/core\/params\.ts$/, /^src\/tax\/states\//, /^formal\/states\//];
 const ACTIVE_DOCS_TRIGGERS: readonly RegExp[] = [/\.md$/, /^src\/mcp\//, /^scripts\/verify\/check-active-docs\.ts$/];
 const COVERAGE_TRACKER_TRIGGERS: readonly RegExp[] = [
   /^data\/reference\/everytaxbreak-coverage\.json$/,
