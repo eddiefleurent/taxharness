@@ -114,19 +114,58 @@ def business_rents(case):
     return total(found)
 
 
+def annuity_income(given, joint, mode):
+    """Form 8960 Line 3: taxable non-qualified annuity distributions (Form 1099-R Box 7 code D, non-IRA)."""
+    rows = []
+    for form in given.get("form1099Rs", []):
+        if not joint and form.get("owner") == "spouse":
+            continue
+        if form.get("iraSepSimple"):
+            continue
+        code = (form.get("box7DistributionCode") or "").strip().upper().replace(" ", "")
+        if "D" not in code:
+            continue
+        net_gross = max(0, form.get("box1GrossDistributionCents", 0) - form.get("rolloverCents", 0))
+        box2a = form.get("box2aTaxableAmountCents")
+        taxable = min(box2a, net_gross) if box2a is not None else net_gross
+        rows.append(IntVal(taxable))
+    return _line_signed(total(rows), mode)
+
+
 def investment_lines(case):
     given, values, mode = case["input"], case["values"], case["mode"]
     active = [k1 for k1 in given.get("k1s", []) if not k1["tradingFinancialInstrumentsOrCommodities"]]
     earned = total([rounded(k1["nonpassiveIncomeCents"], mode) - rounded(k1["nonpassiveLossCents"], mode) - rounded(k1["section179Cents"], mode) for k1 in active])
     rents, gain = business_rents(case), IntVal(values["allowableCapitalGainLossCents"])
-    active_gain = total([rounded(k1.get("nonpassiveSection1231GainCents"), mode) for k1 in active])
-    left_out = excluded_gain(gain, active_gain, rounded(given["form4797Section1231GainCents"], mode), rounded(given["priorNonrecapturedSection1231LossCents"], mode))
     joint = case["status"] == "mfj" and not case["survivingSpouse"]
-    substitutes = [misc["box8SubstitutePaymentsCents"] for misc in given.get("form1099Miscs", []) if not misc.get("subjectToSeTax") and (joint or misc.get("owner") != "spouse")]
+    annuities = annuity_income(given, joint, mode)
     trading = values.get("traderMtmNetOrdinaryGainLossCents", values.get("traderMtm", {}).get("netOrdinaryGainLossCents", 0))
+    has_4797 = "form4797OrdinaryLossCents" in values
+    non_mtm_4797 = IntVal(values["form4797OrdinaryLossCents"] - trading) if has_4797 else IntVal(0)
+    property_gain = gain + non_mtm_4797
+    active_gain_raw = total([rounded(k1.get("nonpassiveSection1231GainCents"), mode) for k1 in active])
+    active_loss_raw = total([rounded(k1.get("nonpassiveSection1231LossCents"), mode) for k1 in active])
+    active_net = active_gain_raw - active_loss_raw
+    active_gain = _max0(active_net)
+    sec1231 = rounded(given["form4797Section1231GainCents"], mode)
+    prior_1231 = rounded(given["priorNonrecapturedSection1231LossCents"], mode)
+    sec1231_gain = _max0(sec1231)
+    recaptured = _min2(sec1231_gain, _max0(prior_1231))
+    on_schedule_d = sec1231_gain - recaptured
+    sec1231_ordinary = _min2(IntVal(0), sec1231) + recaptured
+    excluded_sch_d_raw = _min2(active_gain, on_schedule_d)
+    left_out_sch_d = _max0(_min2(_max0(gain), excluded_sch_d_raw))
+    remaining_active = _max0(active_gain - excluded_sch_d_raw)
+    excluded_recapture = _min2(remaining_active, recaptured) if has_4797 else IntVal(0)
+    excluded_ord_loss = _min2(_max0(-active_net), _max0(-sec1231_ordinary)) if has_4797 else IntVal(0)
+    k1_4797_adj = excluded_ord_loss - excluded_recapture
+    direct_4797 = non_mtm_4797 + k1_4797_adj
+    prop_adj = -left_out_sch_d + k1_4797_adj
+    included_prop = property_gain + prop_adj
+    substitutes = [misc["box8SubstitutePaymentsCents"] for misc in given.get("form1099Miscs", []) if not misc.get("subjectToSeTax") and (joint or misc.get("owner") != "spouse")]
     other = _line_signed(total([IntVal(cents) for cents in substitutes]) + trading, mode)
     schedule_e = IntVal(values["scheduleEOrdinaryIncomeCents"]) - rents - earned
-    income = total([IntVal(values["taxableInterestCents"]), IntVal(values["ordinaryDividendsCents"]), gain - left_out, schedule_e, other])
+    income = total([IntVal(values["taxableInterestCents"]), IntVal(values["ordinaryDividendsCents"]), annuities, included_prop, schedule_e, other])
     itemized = values.get("itemizedAfterSection68Cents")
     interest, state_tax = allowed_deductions(
         IntVal(values.get("investmentInterestCents", 0)), IntVal(values.get("niitAllocableStateTaxCents", 0)), IntVal(itemized or 0), mode,
@@ -137,8 +176,11 @@ def investment_lines(case):
     magi = values["agiCents"] + _max0(excluded - rounded(abroad.get("disallowedDeductionsCents"), mode))
     tax = investment_surtax(income, interest + state_tax + rounded(given["niitAdditionalModificationsCents"], mode), magi, threshold(case), mode)
     return {
+        "annuityIncomeCents": annuities,
         "rentalAdjustmentCents": -rents, "nonPassiveK1AdjustmentCents": -earned, "scheduleEAdjustmentCents": -rents - earned, "includedScheduleECents": schedule_e,
-        "propertyGainAdjustmentCents": -left_out, "includedPropertyGainCents": gain - left_out, "otherInvestmentIncomeCents": other, "investmentIncomeCents": income,
+        "propertyGainCents": property_gain, "propertyGainAdjustmentCents": prop_adj, "includedPropertyGainCents": included_prop,
+        "directForm4797OrdinaryCents": direct_4797,
+        "otherInvestmentIncomeCents": other, "investmentIncomeCents": income,
         "investmentInterestCents": interest, "niitAllocableStateTaxCents": state_tax, "netInvestmentIncomeCents": tax["net"], "magiCents": magi,
         "thresholdCents": IntVal(threshold(case)), "excessMagiCents": tax["over"], "baseCents": tax["base"], "niitCents": tax["tax"],
     }

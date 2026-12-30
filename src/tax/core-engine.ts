@@ -127,7 +127,7 @@ export function calculateReturnWithState(
   const nontaxableSocialSecurityCents = Math.max(0, sumSafeCents([adj.socialSecurityGrossCents, -adj.socialSecurityTaxableCents]));
   const ptc = evaluateForm8962Credits(input, params, adj, sources.taxExemptInterestCents, math);
   const { form8962, netPremiumTaxCreditCents, excessAptcRepaymentCents } = ptc;
-  warnings.push(...foreignCredit.warnings, ...ptc.warnings);
+  warnings.push(...foreignCredit.warnings, ...other.niitWarnings, ...ptc.warnings);
   const taxAfterForeignCreditCents = sumSafeCents([regularTaxAfterForeignCreditCents, amtCents, excessAptcRepaymentCents]);
   const form2441 = limitForm2441Credit(care.result, params, agiCents, taxAfterForeignCreditCents, math);
   const childAndDependentCareCreditCents = form2441?.creditCents ?? 0;

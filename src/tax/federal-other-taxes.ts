@@ -1,4 +1,6 @@
 import { calculateAdditionalMedicare } from "./additional-medicare.js";
+import type { EngineWarning } from "./core/engine-warning.js";
+import { parseBox7DistributionCodes, taxableAmountFor1099R } from "./core/form-1099r-helpers.js";
 import { resolveForm2555NiitMagi } from "./core/index.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
@@ -33,6 +35,7 @@ export function calculateNetInvestmentIncomeTax(
     taxableInterestCents: number;
     ordinaryDividendsCents: number;
     allowableCapitalGainLossCents: number;
+    form4797OrdinaryLossCents?: number;
     scheduleEOrdinaryIncomeCents: number;
     form8582?: Form8582Result;
     traderMtmNetOrdinaryGainLossCents?: number;
@@ -62,23 +65,43 @@ export function calculateNetInvestmentIncomeTax(
   );
   const scheduleEAdjustmentCents = sumSafeCents([rentalAdjustmentCents, nonPassiveK1AdjustmentCents]);
   const includedScheduleECents = sumSafeCents([values.scheduleEOrdinaryIncomeCents, scheduleEAdjustmentCents]);
-  const activeNonTrading1231GainCents = sumSafeCents(
-    (input.k1s ?? [])
-      .filter((k1) => !k1.tradingFinancialInstrumentsOrCommodities)
-      .map((k1) => line(k1.nonpassiveSection1231GainCents ?? 0)),
+  const included1099Rs = params.includesSpouseWages
+    ? (input.form1099Rs ?? [])
+    : (input.form1099Rs ?? []).filter((f) => f.owner !== "spouse");
+  const annuityIncomeCents = line(
+    sumSafeCents(
+      included1099Rs
+        .filter((f) => !f.iraSepSimple && parseBox7DistributionCodes(f.box7DistributionCode ?? "").includes("D"))
+        .map((f) => taxableAmountFor1099R(f)),
+    ),
   );
-  const netSection1231ScheduleDGainCents = section1231Netting(
-    line(input.form4797Section1231GainCents),
-    line(input.priorNonrecapturedSection1231LossCents),
-  ).scheduleDGainCents;
-  const excludedPropertyGainCents = Math.min(activeNonTrading1231GainCents, netSection1231ScheduleDGainCents);
-  const cappedExcludedPropertyGainCents = Math.min(Math.max(0, values.allowableCapitalGainLossCents), excludedPropertyGainCents);
-  const propertyGainAdjustmentCents = cappedExcludedPropertyGainCents > 0 ? -cappedExcludedPropertyGainCents : 0;
-  const includedPropertyGainCents = sumSafeCents([values.allowableCapitalGainLossCents, propertyGainAdjustmentCents]);
   const includedMiscs = params.includesSpouseWages
     ? input.form1099Miscs
     : input.form1099Miscs.filter((f) => miscOwner(f, input) !== "spouse");
   const traderMtmGainLossCents = values.traderMtmNetOrdinaryGainLossCents ?? values.traderMtm?.netOrdinaryGainLossCents ?? 0;
+  const nonMtmForm4797Cents =
+    values.form4797OrdinaryLossCents === undefined ? 0 : sumSafeCents([values.form4797OrdinaryLossCents, -traderMtmGainLossCents]);
+  const propertyGainCents = sumSafeCents([values.allowableCapitalGainLossCents, nonMtmForm4797Cents]);
+  const activeNonTradingK1s = (input.k1s ?? []).filter((k1) => !k1.tradingFinancialInstrumentsOrCommodities);
+  const activeNonTrading1231GainCents = sumSafeCents(activeNonTradingK1s.map((k1) => line(k1.nonpassiveSection1231GainCents ?? 0)));
+  const activeNonTrading1231LossCents = sumSafeCents(activeNonTradingK1s.map((k1) => line(k1.nonpassiveSection1231LossCents ?? 0)));
+  const activeNet1231Cents = sumSafeCents([activeNonTrading1231GainCents, -activeNonTrading1231LossCents]);
+  const section1231 = section1231Netting(line(input.form4797Section1231GainCents), line(input.priorNonrecapturedSection1231LossCents));
+  const activeGainCents = Math.max(0, activeNet1231Cents);
+  const excludedPropertyGainCents = Math.min(activeGainCents, section1231.scheduleDGainCents);
+  const cappedExcludedPropertyGainCents = Math.min(Math.max(0, values.allowableCapitalGainLossCents), excludedPropertyGainCents);
+  const excludedScheduleDAdjustmentCents = cappedExcludedPropertyGainCents > 0 ? -cappedExcludedPropertyGainCents : 0;
+  const remainingActiveGainCents = Math.max(0, sumSafeCents([activeGainCents, -excludedPropertyGainCents]));
+  const excludedRecaptureCents =
+    values.form4797OrdinaryLossCents === undefined ? 0 : Math.min(remainingActiveGainCents, section1231.recapturedCents);
+  const excludedOrdinaryLossCents =
+    values.form4797OrdinaryLossCents === undefined
+      ? 0
+      : Math.min(Math.max(0, -activeNet1231Cents), Math.max(0, -section1231.ordinaryCents));
+  const k1Form4797AdjustmentCents = sumSafeCents([excludedOrdinaryLossCents, -excludedRecaptureCents]);
+  const directForm4797OrdinaryCents = sumSafeCents([nonMtmForm4797Cents, k1Form4797AdjustmentCents]);
+  const propertyGainAdjustmentCents = sumSafeCents([excludedScheduleDAdjustmentCents, k1Form4797AdjustmentCents]);
+  const includedPropertyGainCents = sumSafeCents([propertyGainCents, propertyGainAdjustmentCents]);
   const otherInvestmentIncomeCents = line(
     sumSafeCents([
       ...includedMiscs.filter((form) => !form.subjectToSeTax).map((form) => form.box8SubstitutePaymentsCents),
@@ -88,6 +111,7 @@ export function calculateNetInvestmentIncomeTax(
   const investmentIncomeCents = sumSafeCents([
     values.taxableInterestCents,
     values.ordinaryDividendsCents,
+    annuityIncomeCents,
     includedPropertyGainCents,
     includedScheduleECents,
     otherInvestmentIncomeCents,
@@ -121,12 +145,15 @@ export function calculateNetInvestmentIncomeTax(
   const excessMagiCents = Math.max(0, sumSafeCents([magiCents, -thresholdCents]));
   const baseCents = Math.min(netInvestmentIncomeCents, excessMagiCents);
   return {
+    annuityIncomeCents,
     rentalAdjustmentCents,
     nonPassiveK1AdjustmentCents,
     scheduleEAdjustmentCents,
     includedScheduleECents,
+    propertyGainCents,
     propertyGainAdjustmentCents,
     includedPropertyGainCents,
+    directForm4797OrdinaryCents,
     otherInvestmentIncomeCents,
     investmentIncomeCents,
     investmentInterestCents,
@@ -171,18 +198,27 @@ export function calculateFederalOtherTaxes(
   const { line } = math;
   const { totalIncomeCents, deductionCents, taxableIncomeBeforeFloorCents, obbbDeductions, capitalGainRates, incomeTaxCents } = values;
   const { netCapitalGainCents, unrecapturedSection1250GainCents, rate28GainCents, scheduleDLine10Cents } = capitalGainRates;
-  const { taxableInterestCents, ordinaryDividendsCents, allowableCapitalGainLossCents } = sources;
-  const {
-    netInvestmentIncomeCents,
-    niitCents,
-    magiCents: niitMagiCents,
-  } = calculateNetInvestmentIncomeTax(input, params, math, {
+  const { taxableInterestCents, ordinaryDividendsCents, allowableCapitalGainLossCents, form4797OrdinaryLossCents } = sources;
+  const traderMtmNetOrdinaryGainLossCents = sources.traderMtm?.netOrdinaryGainLossCents ?? 0;
+  const niit = calculateNetInvestmentIncomeTax(input, params, math, {
     ...values,
     taxableInterestCents,
     ordinaryDividendsCents,
     allowableCapitalGainLossCents,
-    traderMtmNetOrdinaryGainLossCents: sources.traderMtm?.netOrdinaryGainLossCents ?? 0,
+    ...(form4797OrdinaryLossCents !== undefined && { form4797OrdinaryLossCents }),
+    traderMtmNetOrdinaryGainLossCents,
   });
+  const { netInvestmentIncomeCents, niitCents, magiCents: niitMagiCents } = niit;
+  const niitWarnings: EngineWarning[] =
+    niit.excessMagiCents > 0 && niit.directForm4797OrdinaryCents !== 0
+      ? [
+          {
+            code: "NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW",
+            message:
+              "Non-K-1 Form 4797 ordinary gains or losses are included on Form 8960 line 5a. Confirm whether any portion is attributable to an active non-trading trade or business excluded on line 5b.",
+          },
+        ]
+      : [];
 
   const additionalMedicare = calculateAdditionalMedicare(input.w2s, sources.seNetEarningsCents, params, math);
   const { additionalMedicareWithheldCents } = additionalMedicare;
@@ -287,6 +323,7 @@ export function calculateFederalOtherTaxes(
     netInvestmentIncomeCents,
     niitMagiCents,
     niitCents,
+    niitWarnings,
     additionalMedicareTaxCents,
     additionalMedicareWithheldCents,
     additionalMedicareWageTaxCents,

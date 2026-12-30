@@ -145,4 +145,5 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Section 83(i) election timing reviewed",
   },
+  NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW: { disposition: "advisory" },
 } satisfies Record<string, WarningReadinessPolicy>;

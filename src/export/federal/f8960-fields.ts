@@ -9,6 +9,7 @@ const p1 = (n: number) => `topmostSubform[0].Page1[0].f1_${n}[0]`;
 export const FORM_8960_FIELDS = {
   line1TaxableInterest: p1(3),
   line2OrdinaryDividends: p1(4),
+  line3Annuities: p1(5),
   line4aRentalIncome: p1(6),
   line4bRentalAdjustment: p1(7),
   line4cRentalIncome: p1(8),
@@ -70,13 +71,14 @@ export function mapForm8960Fields(input: TaxReturnInput, result: TaxCalculationR
 
   out.nonZero(F.line1TaxableInterest, federal.taxableInterestCents);
   out.nonZero(F.line2OrdinaryDividends, federal.ordinaryDividendsCents);
+  out.nonZero(F.line3Annuities, niit.annuityIncomeCents);
   if (federal.scheduleEOrdinaryIncomeCents !== 0 || niit.scheduleEAdjustmentCents !== 0) {
     out.amount(F.line4aRentalIncome, federal.scheduleEOrdinaryIncomeCents);
     out.nonZero(F.line4bRentalAdjustment, niit.scheduleEAdjustmentCents);
     out.amount(F.line4cRentalIncome, niit.includedScheduleECents);
   }
-  if (capitalCents !== 0 || niit.propertyGainAdjustmentCents !== 0) {
-    out.amount(F.line5aPropertyGain, capitalCents);
+  if (niit.propertyGainCents !== 0 || niit.propertyGainAdjustmentCents !== 0) {
+    out.amount(F.line5aPropertyGain, niit.propertyGainCents);
     out.nonZero(F.line5bAdjustment, niit.propertyGainAdjustmentCents);
     out.amount(F.line5dPropertyGain, niit.includedPropertyGainCents);
   }

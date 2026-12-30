@@ -143,6 +143,7 @@ function legacyK1(k1: ScheduleK1Detail, routing: K1Routing): LegacyK1 {
     selfEmploymentEarningsCents: routing.selfEmployment.scheduleSeCents,
     ...(routing.passiveSection1231Cents > 0 && { passiveSection1231GainCents: routing.passiveSection1231Cents }),
     ...(k1.materialParticipation && routing.section1231Cents > 0 && { nonpassiveSection1231GainCents: routing.section1231Cents }),
+    ...(k1.materialParticipation && routing.section1231Cents < 0 && { nonpassiveSection1231LossCents: -routing.section1231Cents }),
     ...(routing.qbi && { qbi: routing.qbi }),
     priorSuspendedLossCents: k1.priorSuspendedPassiveLossCents,
     disposedInFull: k1.disposedInFull,
