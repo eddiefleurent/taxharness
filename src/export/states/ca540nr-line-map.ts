@@ -3,6 +3,7 @@ import { taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import { caStatedWagesCents } from "../../tax/states/client.js";
+import { CA_540NR_DEPENDENT_SLOTS, caDependentIdentityRows } from "./ca-dependent-rows.js";
 import { splitRatio4, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 
 const CA_540NR_LINE_FIELDS = {
@@ -53,6 +54,18 @@ export const CA_540NR_FIELDS = {
   taxDue: "540NR_form_4003",
   amountOwed: "540NR_form_5001",
   refund: "540NR_form_5007",
+  dependent1FirstName: "540NR_form_1040",
+  dependent1LastName: "540NR_form_1041",
+  dependent1Ssn: "540NR_form_1042",
+  dependent1Relationship: "540NR_form_1043",
+  dependent2FirstName: "540NR_form_1044",
+  dependent2LastName: "540NR_form_1045",
+  dependent2Ssn: "540NR_form_1046",
+  dependent2Relationship: "540NR_form_1047",
+  dependent3FirstName: "540NR_form_1048",
+  dependent3LastName: "540NR_form_1049",
+  dependent3Ssn: "540NR_form_1050",
+  dependent3Relationship: "540NR_form_1051",
 } as const;
 
 export function ca540NrExemptionRatio(s: StateReturnResult): number | undefined {
@@ -60,6 +73,10 @@ export function ca540NrExemptionRatio(s: StateReturnResult): number | undefined 
   const caTaxableCents = stateLineCents(s, "35");
   if (worldwideTaxableCents === undefined || caTaxableCents === undefined) return undefined;
   return worldwideTaxableCents > 0 ? caTaxableCents / worldwideTaxableCents : 0;
+}
+
+export function ca540NrDependentWarnings(input: TaxReturnInputDraft): string[] {
+  return caDependentIdentityRows(input, CA_540NR_DEPENDENT_SLOTS).warnings;
 }
 
 export function ca540NrLinePairs(input: TaxReturnInputDraft, s: StateReturnResult): Array<readonly [string, string]> {
@@ -82,6 +99,7 @@ export function ca540NrLinePairs(input: TaxReturnInputDraft, s: StateReturnResul
     [F.yctc, line("86")],
   ];
   return [
+    ...caDependentIdentityRows(input, CA_540NR_DEPENDENT_SLOTS).pairs,
     [F.exemptionAmount, w(line("11"))],
     [F.caWages, w(caWagesCents)],
     [F.subtractions, w(line("14"))],

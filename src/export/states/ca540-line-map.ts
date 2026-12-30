@@ -4,6 +4,7 @@ import { taxParamsFor } from "../../tax/core/params.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import { CA_YEARS } from "../../tax/states/client.js";
+import { CA_540_DEPENDENT_SLOTS, caDependentIdentityRows } from "./ca-dependent-rows.js";
 import { ca540ExportAmounts, ptetCreditAppliedCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 
 export const CA_540_LINE_FIELDS = {
@@ -41,7 +42,23 @@ export const CA_540_LINE_FIELDS = {
   otherTaxes: "540_form_3009",
   overpaidAvailable: "540_form_4004",
   totalAmountDue: "540_form_5006",
+  dependent1FirstName: "540_form_2003",
+  dependent1LastName: "540_form_2004",
+  dependent1Ssn: "540_form_2005",
+  dependent1Relationship: "540_form_2006",
+  dependent2FirstName: "540_form_2007",
+  dependent2LastName: "540_form_2008",
+  dependent2Ssn: "540_form_2009",
+  dependent2Relationship: "540_form_2010",
+  dependent3FirstName: "540_form_2011",
+  dependent3LastName: "540_form_2012",
+  dependent3Ssn: "540_form_2013",
+  dependent3Relationship: "540_form_2014",
 } as const;
+
+export function ca540DependentWarnings(input: TaxReturnInputDraft): string[] {
+  return caDependentIdentityRows(input, CA_540_DEPENDENT_SLOTS).warnings;
+}
 
 export function ca540LinePairs(
   input: TaxReturnInputDraft,
@@ -79,6 +96,7 @@ export function ca540LinePairs(
   const overpaid = Math.max(0, s.refundCents);
   const w = wholeDollarDigits;
   const pairs: Array<readonly [string, string]> = [
+    ...caDependentIdentityRows(input, CA_540_DEPENDENT_SLOTS).pairs,
     [F.personalCount, count("7")],
     [F.personalAmount, w(line("7"))],
     [F.blindCount, count("8")],
