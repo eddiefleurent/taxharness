@@ -182,7 +182,10 @@ function blockedUnits(incoming: Map<string, Map<string, number>>, loss: string, 
   return blocked;
 }
 
-function matchEntries(key: string, losses: LossEntry[], replacements: ReplacementEntry[]): CrossAccountWashSaleMatch[] {
+type WorkStats = { candidateSteps: number };
+type Match = CrossAccountWashSaleMatch;
+
+function matchEntries(key: string, losses: LossEntry[], replacements: ReplacementEntry[], work?: WorkStats): Match[] {
   if (losses.length === 0 || replacements.length === 0) return [];
   losses.sort(compareLoss);
   replacements.sort(compareReplacement);
@@ -245,6 +248,7 @@ function matchEntries(key: string, losses: LossEntry[], replacements: Replacemen
     let matchedUnitsTotal = 0;
     let allocatedCentsTotal = 0;
     for (let i = findLive(windowStart); i < replacements.length; ) {
+      if (work) work.candidateSteps++;
       const rep = replacements[i];
       if (rep === undefined) break;
       if (rep.acquiredDay > maxDay) break;
@@ -307,6 +311,7 @@ export function matchParsedCrossAccountGroup(
   key: string,
   group: readonly ParsedLedgerLot[],
   acquisitions: readonly ParsedLedgerAcquisition[],
+  work?: WorkStats,
 ): CrossAccountWashSaleMatch[] {
   const losses: LossEntry[] = [];
   const replacements: ReplacementEntry[] = [];
@@ -346,10 +351,10 @@ export function matchParsedCrossAccountGroup(
       units: entry.units,
     });
   }
-  return matchEntries(key, losses, replacements);
+  return matchEntries(key, losses, replacements, work);
 }
 
-function matchGroup(key: string, group: readonly CapitalLot[], acquisitions: readonly CapitalAcquisition[]): CrossAccountWashSaleMatch[] {
+function matchGroup(key: string, group: readonly CapitalLot[], acquisitions: readonly CapitalAcquisition[], work?: WorkStats): Match[] {
   const pairs = new Set<string>();
   let singlePair = group.length + acquisitions.length > 0;
   for (const entry of [...group, ...acquisitions]) {
@@ -357,20 +362,19 @@ function matchGroup(key: string, group: readonly CapitalLot[], acquisitions: rea
     else pairs.add(`${entry.broker}\0${entry.accountId}`);
   }
   if (singlePair && pairs.size === 1) return [];
-  return matchEntries(key, group.flatMap(lossEntry), [...group.flatMap(lotReplacement), ...acquisitions.flatMap(acquisitionReplacement)]);
+  const reps = [...group.flatMap(lotReplacement), ...acquisitions.flatMap(acquisitionReplacement)];
+  return matchEntries(key, group.flatMap(lossEntry), reps, work);
 }
 
 export function analyzeCrossAccountWashSales(
   lots: readonly CapitalLot[],
   acquisitions: readonly CapitalAcquisition[] = [],
+  work?: WorkStats,
 ): CrossAccountWashSaleAnalysis {
   const groups = new Map<string, { lots: CapitalLot[]; acquisitions: CapitalAcquisition[] }>();
   const groupFor = (key: string) => {
-    let existing = groups.get(key);
-    if (!existing) {
-      existing = { lots: [], acquisitions: [] };
-      groups.set(key, existing);
-    }
+    const existing = groups.get(key) ?? { lots: [], acquisitions: [] };
+    if (!groups.has(key)) groups.set(key, existing);
     return existing;
   };
   for (const lot of lots) {
@@ -379,14 +383,12 @@ export function analyzeCrossAccountWashSales(
   }
   for (const acquisition of acquisitions) groupFor(washSaleSecurityKey(acquisition)).acquisitions.push(acquisition);
   const matches = [...groups.keys()].sort(compareText).flatMap((key) => {
-    const group = groups.get(key);
-    return group === undefined ? [] : matchGroup(key, group.lots, group.acquisitions);
+    const g = groups.get(key);
+    return g ? matchGroup(key, g.lots, g.acquisitions, work) : [];
   });
   return {
     matches,
-    totalEstimatedDisallowedCents: sumSafeCents(matches.map((match) => match.disallowedLossCents)),
-    permanentDisallowanceCents: sumSafeCents(
-      matches.filter((match) => match.permanentDisallowance).map((match) => match.disallowedLossCents),
-    ),
+    totalEstimatedDisallowedCents: sumSafeCents(matches.map((m) => m.disallowedLossCents)),
+    permanentDisallowanceCents: sumSafeCents(matches.filter((m) => m.permanentDisallowance).map((m) => m.disallowedLossCents)),
   };
 }

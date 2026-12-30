@@ -3,6 +3,7 @@ export const SLASH = 0x2f;
 const [HASH, PERCENT, LPAREN, RPAREN, LT, GT, LBRACKET, BACKSLASH, RBRACKET] = [0x23, 0x25, 0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5c, 0x5d];
 const [MAX_DICT_SCAN_BYTES, MAX_NAME_LEN, MAX_FILTER_ARRAY_LEN] = [64 * 1024, 64, 64];
 const MAX_DICT_SCAN_BUDGET = MAX_DICT_SCAN_BYTES * 4;
+export const INGEST_MAX_PDF_NESTING_DEPTH = 128;
 export interface ParsedDictInfo {
   filterRef?: string;
   filters: string[];
@@ -65,9 +66,8 @@ export function skipWsAndComments(bytes: Uint8Array, offset: number, limit: numb
 }
 export function skipLiteralString(bytes: Uint8Array, offset: number, limit: number, scanBudget?: ScanBudget): number {
   if (bytes[offset] !== LPAREN) return -1;
-  let depth = 1;
-  const cap = budgetCap(limit, offset + 1, scanBudget);
-  let i = offset + 1;
+  let [depth, i] = [1, offset + 1];
+  const cap = budgetCap(limit, i, scanBudget);
   for (; i < cap; i++) {
     const b = bytes[i];
     if (b === BACKSLASH) {
@@ -92,8 +92,7 @@ export function skipHexString(bytes: Uint8Array, offset: number, limit: number, 
 }
 export function readPdfName(bytes: Uint8Array, slashOffset: number, limit = bytes.length): { name: string; end: number } | null {
   if (bytes[slashOffset] !== SLASH) return null;
-  let i = slashOffset + 1;
-  let name = "";
+  let [i, name] = [slashOffset + 1, ""];
   while (i < limit) {
     const b = bytes[i] ?? 0;
     if (isPdfSpace(b) || isPdfDelimiter(b)) break;
@@ -102,8 +101,7 @@ export function readPdfName(bytes: Uint8Array, slashOffset: number, limit = byte
       continue;
     }
     if (b === HASH && i + 2 < limit) {
-      const hi = hexNibble(bytes[i + 1] ?? -1);
-      const lo = hexNibble(bytes[i + 2] ?? -1);
+      const [hi, lo] = [hexNibble(bytes[i + 1] ?? -1), hexNibble(bytes[i + 2] ?? -1)];
       if (hi >= 0 && lo >= 0) {
         name += String.fromCharCode((hi << 4) | lo);
         i += 3;
@@ -177,11 +175,11 @@ function parseDictEnd(
   budget: { remaining: number; failedStarts?: ReadonlySet<number> },
   innerStart: number | null,
   excluded?: ByteRange[],
+  maxDepth = INGEST_MAX_PDF_NESTING_DEPTH,
 ): { end: number; sawPivot: boolean } | null {
-  let depth = 1;
-  let arrayDepth = 0;
+  let [depth, arrayDepth, i] = [1, 0, start + 2];
+  if (depth > maxDepth) return { end: -2, sawPivot: false };
   let sawPivot = false;
-  let i = start + 2;
   while (i < maxEnd) {
     if (budget.remaining <= 0) return null;
     budget.remaining -= 1;
@@ -200,7 +198,7 @@ function parseDictEnd(
       if (b === LPAREN && excluded) excluded.push({ start: i, end: next });
       i = next;
     } else if (b === LT) {
-      depth += 1;
+      if (++depth + arrayDepth > maxDepth) return { end: -2, sawPivot: false };
       i += 2;
     } else if (b === GT && i + 1 < maxEnd && bytes[i + 1] === GT) {
       depth -= 1;
@@ -208,10 +206,9 @@ function parseDictEnd(
       if (depth === 0) return { end: i, sawPivot };
     } else if (b === LBRACKET || b === RBRACKET) {
       arrayDepth = b === LBRACKET ? arrayDepth + 1 : Math.max(0, arrayDepth - 1);
+      if (depth + arrayDepth > maxDepth) return { end: -2, sawPivot: false };
       i += 1;
-    } else {
-      i += 1;
-    }
+    } else i += 1;
   }
   return null;
 }
@@ -233,8 +230,7 @@ export function findEnclosingDict(
     return res;
   };
   let best: { start: number; end: number } | null = null;
-  let sawLexicalOpener = false;
-  let safePrefix = true;
+  let [sawLexicalOpener, safePrefix] = [false, true];
   for (let i = pivot - 1; i >= minStart; i--) {
     if (budget.remaining <= 0) return finish(null);
     budget.remaining -= 1;
@@ -249,7 +245,7 @@ export function findEnclosingDict(
         if (parsed?.sawPivot && parsed.end > pivot) {
           best = { start, end: parsed.end };
           sawLexicalOpener = false;
-        } else if (parsed === null && best === null) failedStarts.add(start);
+        } else if ((parsed === null || parsed.end < 0) && best === null) failedStarts.add(start);
         else if (parsed && parsed.end > pivot) safePrefix = false;
       }
       i -= 1;
@@ -277,25 +273,29 @@ export function findTopLevelDictEnd(
   limit: number,
   excluded?: ByteRange[],
   scanBudget?: ScanBudget,
+  maxDepth = INGEST_MAX_PDF_NESTING_DEPTH,
 ): number {
-  const parsed = parseDictEnd(bytes, start, limit, -1, scanBudget ?? { remaining: limit - start + 2 }, null, excluded);
+  const parsed = parseDictEnd(bytes, start, limit, -1, scanBudget ?? { remaining: limit - start + 2 }, null, excluded, maxDepth);
   return parsed ? parsed.end : -1;
 }
-function skipArray(bytes: Uint8Array, start: number, limit: number): number {
+function skipArray(bytes: Uint8Array, start: number, limit: number, maxDepth = INGEST_MAX_PDF_NESTING_DEPTH): number {
   if (bytes[start] !== LBRACKET) return -1;
-  let depth = 1;
-  let i = start + 1;
+  if (maxDepth < 1) return -2;
+  let [depth, i] = [1, start + 1];
   while (i < limit) {
     const b = bytes[i];
     if (b === PERCENT) i = skipComment(bytes, i, limit);
     else if (b === LPAREN) i = skipLiteralString(bytes, i, limit);
-    else if (b === LT) i = i + 1 < limit && bytes[i + 1] === LT ? findTopLevelDictEnd(bytes, i, limit) : skipHexString(bytes, i, limit);
+    else if (b === LT && i + 1 < limit && bytes[i + 1] === LT)
+      i = findTopLevelDictEnd(bytes, i, limit, undefined, undefined, maxDepth - depth);
+    else if (b === LT) i = skipHexString(bytes, i, limit);
     else if (b === LBRACKET || b === RBRACKET) {
       i += 1;
       depth += b === LBRACKET ? 1 : -1;
+      if (depth > maxDepth) return -2;
       if (depth === 0) return i;
     } else i += 1;
-    if (i < 0) return -1;
+    if (i < 0) return i;
   }
   return -1;
 }
@@ -380,9 +380,8 @@ export function parseTopLevelDict(bytes: Uint8Array, start: number, end: number)
     xrefInvalid: false,
     invalid: false,
   };
-  const seen = new Set<string>();
+  const [seen, limit] = [new Set<string>(), end - 2];
   let i = start + 2;
-  const limit = end - 2;
   while (i < limit) {
     i = skipWsAndComments(bytes, i, limit);
     if (i >= limit) break;

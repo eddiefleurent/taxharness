@@ -1,0 +1,30 @@
+{
+  "files": {
+    "tests/export/export-api.test.ts": 1,
+    "tests/export/properties-pdf-preflight-indirect-streams.test.ts": 1,
+    "tests/export/properties-pdf-preflight-xref-fail-closed.test.ts": 1,
+    "tests/export/properties-pdf-preflight-xref-offsets.test.ts": 1,
+    "tests/export/properties-pdf-scan-budget.test.ts": 1,
+    "tests/infra/properties-devx-cleanup.test.ts": 1,
+    "tests/isolated/properties-json-complexity.test.ts": 4,
+    "tests/isolated/properties-mcp-ui-bridge.test.ts": 1,
+    "tests/isolated/properties-pdf-graph-hardening.test.ts": 1,
+    "tests/mcp/properties-mcp-code-execute.test.ts": 1,
+    "tests/mcp/properties-mcp-code-mode-eval.test.ts": 1,
+    "tests/mcp/properties-mcp-code-oom.test.ts": 1,
+    "tests/mcp/properties-mcp-stdio-framing.test.ts": 2,
+    "tests/mcp/properties-mcp-tool-discovery.test.ts": 2,
+    "tests/mcp/properties-mcp-workspace-patch-collection-set.test.ts": 2,
+    "tests/parsers/properties-structured-integrity.test.ts": 1,
+    "tests/pipeline/properties-copy-supersession-scaling.test.ts": 3,
+    "tests/pipeline/properties-statement-lifecycle-scaling.test.ts": 1,
+    "tests/security/properties-pdf-preflight-adversarial.test.ts": 1,
+    "tests/tax/properties-dedup-crypto-uploads.test.ts": 1,
+    "tests/tax/properties-dedup-structured-income.test.ts": 10,
+    "tests/tax/properties-large-return-perf.test.ts": 1,
+    "tests/tax/properties-wash-sale-chains.test.ts": 1,
+    "tests/tax/properties-wash-sale-perf-parity.test.ts": 4,
+    "tests/workspace/properties-fs-safe-fifo.test.ts": 1,
+    "tests/workspace/properties-read-recovery.test.ts": 1
+  }
+}

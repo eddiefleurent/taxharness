@@ -4,7 +4,9 @@ import { PDFDocument, PDFTextField } from "pdf-lib";
 import { act, createElement, useState } from "react";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fillOfficialIrsForms } from "../../src/export/acroform-filler.js";
 import { acroformToFiledPacket, parseFiledDollarCents } from "../../src/export/acroform-to-filed-packet.js";
+import { acroFormYearPipeline } from "../../src/export/acroform-year-registry.js";
 import { FORM_1040_FIELDS } from "../../src/export/federal/f1040-fields.js";
 import { SCHEDULE_A_FIELDS } from "../../src/export/federal/f1040sa-fields.js";
 import { SCHEDULE_B_FIELDS } from "../../src/export/federal/f1040sb-fields.js";
@@ -378,5 +380,46 @@ describe("SecondOpinionPanel reads a filed PDF locally", { timeout: 120_000 }, (
     await panel.pick(huge);
     expect(panel.notice()).toContain("over 25 MB");
     expect(panel.select('[data-testid="opinion-results"]')).toBeNull();
+  });
+  it("reads an exported 2026 filing packet PDF and shows year-agnostic guidance on unrecognized fields", async () => {
+    const input2026 = TaxReturnInputSchema.parse({
+      taxYear: 2026,
+      filingStatus: "single",
+      state: "none",
+      roundingMode: "wholeDollar",
+      w2s: [wage(9_000_000)],
+      form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: 180_000 }],
+    });
+    const result2026 = calculateReturn(input2026);
+    const sources2026 = acroFormYearPipeline(2026).federalFormSources;
+    const makeTemplate = async (names: readonly string[]) => {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([612, 792]);
+      const form = doc.getForm();
+      for (const name of new Set(names)) {
+        if (name.includes(".c")) form.createCheckBox(name).addToPage(page, { x: 10, y: 10, width: 12, height: 12 });
+        else form.createTextField(name).addToPage(page, { x: 10, y: 10, width: 40, height: 10 });
+      }
+      return doc.save();
+    };
+    const f1040Source = sources2026.find((source) => source.key === "f1040");
+    const f1040sbSource = sources2026.find((source) => source.key === "f1040sb");
+    if (!f1040Source || !f1040sbSource) throw new Error("missing 2026 sources");
+    const filled2026 = await fillOfficialIrsForms(input2026, result2026, {
+      f1040: await makeTemplate(f1040Source.signature),
+      f1040sb: await makeTemplate(f1040sbSource.signature),
+    });
+    const panel = await mountPanel(input2026);
+    expect(panel.select('[data-testid="opinion-pdf-drop"]')?.textContent).not.toContain("TaxHarness 2025");
+    await panel.pick(pdfFile(filled2026.pdf, "filed-2026.pdf"));
+    await panel.settle(() => panel.select('[data-testid="opinion-results"]') !== null);
+    expect(panel.select('[data-testid="opinion-results"]')?.textContent).toContain("0 differences · 0 need review");
+    expect(panel.select('[data-testid="opinion-input"]')?.textContent).toContain('"taxYear":2026');
+
+    const unrelated = await formPdf({ customField: "1,234" });
+    await panel.pick(pdfFile(unrelated, "unrelated.pdf"));
+    await panel.settle(() => panel.notice().includes("TaxHarness AcroForm"));
+    expect(panel.notice()).not.toContain("TaxHarness 2025");
+    expect(panel.notice()).toContain("TaxHarness AcroForm");
   });
 });
