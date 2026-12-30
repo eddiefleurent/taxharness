@@ -11,10 +11,43 @@ const FORM_1040_PREFIX = /^(?:(?:form\s*|f)?1040)(?:\.(?:line\s*)?|[\s-]+(?:line
 
 const lineKey = (line: string): string => line.toLowerCase().replaceAll("_", "-");
 
-export function filterByForm<T extends { form: string }>(lines: T[], rawForm: string | undefined): T[] {
-  const wanted = rawForm?.trim().toLowerCase() ?? "";
-  const filtered = lines.filter((line) => line.form.toLowerCase().includes(wanted));
-  return filtered.length > 0 ? filtered : lines;
+function normalizeFormName(raw: string | undefined): string {
+  return (raw ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function formMatches(form: string, wanted: string | null): boolean {
+  return wanted === null || (wanted.length > 0 && normalizeFormName(form).includes(wanted));
+}
+
+function filterByForm<T extends { form: string }>(lines: T[], rawForm: string | undefined): T[] {
+  const wanted = normalizeFormName(rawForm);
+  if (wanted.length === 0) return rawForm?.trim() ? [] : lines;
+  return lines.filter((line) => normalizeFormName(line.form).includes(wanted));
+}
+
+export function explainLineListing(
+  available: Array<{ form: string; line: string; label: string; amountCents: number }>,
+  rawForm: string | undefined,
+  provenance: { taxYear: number; filingStatus: string },
+  scope: string,
+): Record<string, unknown> {
+  const { taxYear, filingStatus } = provenance;
+  const lines = filterByForm(available, rawForm);
+  const hasFilter = typeof rawForm === "string" && rawForm.trim().length > 0;
+  if (!hasFilter || lines.length > 0) return { taxYear, filingStatus, scope, lines };
+  const availableForms = [...new Set(available.map((line) => line.form))].sort();
+  return {
+    taxYear,
+    filingStatus,
+    scope,
+    lines,
+    form: rawForm,
+    availableForms,
+    hint: `No ${scope} lines match form "${rawForm}". Available forms: ${availableForms.join(", ") || "none"}.`,
+  };
 }
 
 function finalStepId(line: LineProvenance | undefined): string | undefined {
@@ -26,7 +59,7 @@ function schedule2PartOneLines(taxYear: number): { amt: string; aptc: string; su
 }
 
 function isSchedule2Form(form: string | null): boolean {
-  if (form === null) return false;
+  if (form === null || form.length === 0) return false;
   const compact = form.replace(/\s+/g, " ");
   return "schedule 2".includes(compact) || /^sch(?:ed(?:ule)?)?\.?\s*2$/.test(compact);
 }
@@ -160,10 +193,10 @@ function resolveLine17OrAmtAlias(
   wanted: string,
 ): { selected: LineProvenance; note: string } | null {
   const sched2 = schedule2PartOneLines(taxYear);
-  const isLine17 = wanted === "17" && (form === null || "form 1040".includes(form));
+  const isLine17 = wanted === "17" && formMatches("Form 1040", form);
   const isAmt =
     (wanted === "amt" || wanted === "alternative minimum tax") &&
-    (form === null || "form 1040".includes(form) || "form 6251".includes(form) || isSchedule2Form(form));
+    (formMatches("Form 1040", form) || formMatches("Form 6251", form) || isSchedule2Form(form));
   if (!isLine17 && !isAmt) return null;
   const form6251Line11 = pool.find((line) => line.form === "Form 6251" && line.line === "11");
   const schedule2Amt = pool.find((line) => line.form === "Schedule 2" && line.line === sched2.amt);
@@ -249,23 +282,23 @@ export function resolveExplainLine(args: {
 }): ExplainLineResolution {
   const { pool, available, result, provenance, stateCode, rawLine, rawForm, labels } = args;
   const trimmed = rawLine.trim();
-  const explicitForm = typeof rawForm === "string" && rawForm.trim().length > 0 ? rawForm.trim().toLowerCase() : null;
-  const form1040Match = !stateCode && (explicitForm === null || "form 1040".includes(explicitForm)) ? FORM_1040_PREFIX.exec(trimmed) : null;
+  const explicitForm = typeof rawForm === "string" && normalizeFormName(rawForm).length > 0 ? normalizeFormName(rawForm) : null;
+  const form1040Match = !stateCode && formMatches("Form 1040", explicitForm) ? FORM_1040_PREFIX.exec(trimmed) : null;
   const rawWanted = form1040Match ? (form1040Match[1] ?? "") : trimmed.replace(/^line\s*/i, "");
   const wanted = lineKey(rawWanted);
   const form = explicitForm ?? (form1040Match ? "form 1040" : null);
-  const rawMatches = pool.filter((line) => lineKey(line.line) === wanted && (form === null || line.form.toLowerCase().includes(form)));
+  const rawMatches = pool.filter((line) => lineKey(line.line) === wanted && formMatches(line.form, form));
   const exactCase =
     rawMatches.length > 1 ? rawMatches.filter((line) => line.line.replaceAll("_", "-") === rawWanted.replaceAll("_", "-")) : rawMatches;
   const byCase = exactCase.length > 0 ? exactCase : rawMatches;
-  const exactForm = byCase.length > 1 && form !== null ? byCase.filter((line) => line.form.toLowerCase() === form) : byCase;
+  const exactForm = byCase.length > 1 && form !== null ? byCase.filter((line) => normalizeFormName(line.form) === form) : byCase;
   const matches = exactForm.length > 0 ? exactForm : byCase;
   const subLines = !stateCode
     ? pool.filter((line) => line.form === "Form 1040" && line.line.toLowerCase().replace(/[a-z]+$/, "") === wanted)
     : [];
   let [selected] = matches;
   let subLineNote: string | undefined;
-  if (!selected && (form === null || "form 1040".includes(form))) {
+  if (!selected && formMatches("Form 1040", form)) {
     if (subLines.length === 1) {
       selected = subLines[0];
       subLineNote = `Form 1040 uses line ${selected?.line} for tax year ${provenance.taxYear}.`;
@@ -282,11 +315,11 @@ export function resolveExplainLine(args: {
     if (alias) return { ok: true, selected: alias.selected, note: alias.note };
   }
   if (!selected) {
-    const rawLabelMatches = pool.filter(
-      (line) => line.label.toLowerCase() === wanted && (form === null || line.form.toLowerCase().includes(form)),
-    );
+    const rawLabelMatches = pool.filter((line) => line.label.toLowerCase() === wanted && formMatches(line.form, form));
     const exactLabelForm =
-      rawLabelMatches.length > 1 && form !== null ? rawLabelMatches.filter((line) => line.form.toLowerCase() === form) : rawLabelMatches;
+      rawLabelMatches.length > 1 && form !== null
+        ? rawLabelMatches.filter((line) => normalizeFormName(line.form) === form)
+        : rawLabelMatches;
     const labelMatches = exactLabelForm.length > 0 ? exactLabelForm : rawLabelMatches;
     const [labelMatch] = labelMatches;
     if (labelMatches.length === 1 && labelMatch) return { ok: true, selected: labelMatch };
@@ -296,9 +329,7 @@ export function resolveExplainLine(args: {
       return { ok: false, error, available: labelMatches.map((l) => ({ form: l.form, line: l.line, label: sanitizeLabel(l.label) })) };
     }
     if (stateCode && wanted === "tax summary") {
-      const summaryMatches = pool.filter(
-        (line) => lineKey(line.line) === "total-tax" && (form === null || line.form.toLowerCase().includes(form)),
-      );
+      const summaryMatches = pool.filter((line) => lineKey(line.line) === "total-tax" && formMatches(line.form, form));
       const [summaryMatch] = summaryMatches;
       if (summaryMatches.length === 1 && summaryMatch) {
         return { ok: true, selected: summaryMatch, note: 'Receipt line "Tax summary" maps to state line "total-tax".' };

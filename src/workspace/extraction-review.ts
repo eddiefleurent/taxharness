@@ -19,7 +19,14 @@ import { readRevision } from "./revisions.js";
 import type { IngestWarningEntry, WorkspaceSidecar } from "./sidecar-store.js";
 import type { WorkspaceRef } from "./store.js";
 
-type ExtractionReviewBranch = { ref: WorkspaceRef; head: { head: number }; record: { revision: number; parent: number | null } };
+export type ExtractionReviewBranch = { ref: WorkspaceRef; head: { head: number }; record: { revision: number; parent: number | null } };
+type ResolutionTarget = {
+  pathDigest: string | null;
+  pageNumber?: number;
+  syntheticPage?: boolean;
+  alternatePathDigests?: readonly string[];
+};
+type BranchState = { revisions: Set<number>; oldest: { revision: number; parent: number | null } };
 
 type WorkpaperExtractionReviewGateResult =
   | { ok: true }
@@ -28,7 +35,7 @@ type WorkpaperExtractionReviewGateResult =
   | { ok: false; kind: "blocked"; readiness: FilingReadiness; invariants: SanitizedDiagnostic[] };
 
 const MAX_SIDECAR_ENTRIES = 500;
-const REVIEW_ENTRY_CODE = /^nr:([0-9a-f]{64}|-):(\d{1,6}|-):(.+)$/;
+const REVIEW_ENTRY_CODE = /^nr:([0-9a-f]{64}|-):(s?)(\d{1,6}|-):(.+)$/;
 const OVERFLOW_ENTRY_CODE = /^nr:-:-:review_overflow:(\d{1,15})$/;
 
 export function isExtractionReviewEntry(entry: IngestWarningEntry): boolean {
@@ -49,7 +56,7 @@ function overflowEntry(count: number): IngestWarningEntry {
 function decodeReviewEntry(entry: IngestWarningEntry): ExtractionReview[] {
   const overflowCount = overflowCountOf(entry);
   if (overflowCount > 0) return [{ code: "review_overflow", message: entry.message, pathDigest: null, overflowCount }];
-  const [, digest, page, code] = REVIEW_ENTRY_CODE.exec(entry.code ?? "") ?? [];
+  const [, digest, , page, code] = REVIEW_ENTRY_CODE.exec(entry.code ?? "") ?? [];
   if (digest === undefined || page === undefined || code === undefined) return [];
   return [
     {
@@ -80,22 +87,80 @@ export function appendSidecarEntries(current: WorkspaceSidecar, added: readonly 
   return { ...current, ingestWarnings: overflow > 0 ? [overflowEntry(overflow), ...kept] : kept };
 }
 
+function branchState(entries: readonly IngestWarningEntry[], loaded: ExtractionReviewBranch): BranchState | null {
+  const earliest = Math.min(
+    ...entries.map((entry) => Math.min(entry.revision ?? loaded.head.head, entry.resolvedAtRevision ?? loaded.head.head)),
+  );
+  const revisions = new Set<number>([loaded.record.revision]);
+  let oldest: { revision: number; parent: number | null } = loaded.record;
+  while (oldest.parent !== null && oldest.parent >= earliest) {
+    if (revisions.has(oldest.parent)) return null;
+    const parent = readRevision(loaded.ref, oldest.parent);
+    if (!parent.ok) return null;
+    oldest = parent.value;
+    revisions.add(oldest.revision);
+  }
+  return { revisions, oldest };
+}
+
+function inBranch(state: BranchState, revision: number): boolean {
+  return state.revisions.has(revision) || (state.oldest.parent === null && revision < state.oldest.revision);
+}
+
+function targetMatches(target: ResolutionTarget, digest: string, entrySynthetic: boolean, page: string): boolean {
+  if (!target.pathDigest) return false;
+  if (digest !== target.pathDigest && !target.alternatePathDigests?.includes(digest)) return false;
+  if (target.syntheticPage) return entrySynthetic || page === "-";
+  if (target.pageNumber === undefined) return page === "-";
+  return page === String(target.pageNumber);
+}
+
+function entryMatches(targets: readonly ResolutionTarget[], digest: string, entrySynthetic: boolean, page: string): boolean {
+  return targets.some((target) => targetMatches(target, digest, entrySynthetic, page));
+}
+
+export function resolveSupersededSchemaValidationEntries(
+  current: WorkspaceSidecar,
+  targets: readonly ResolutionTarget[],
+  revision?: number,
+  loaded?: ExtractionReviewBranch,
+): WorkspaceSidecar {
+  if (revision === undefined || targets.length === 0 || !current.ingestWarnings?.length) return current;
+  if (!targets.some((target) => target.pathDigest)) return current;
+  const state = loaded ? branchState(current.ingestWarnings, loaded) : null;
+  let changed = false;
+  const next = current.ingestWarnings.map((entry) => {
+    const match = REVIEW_ENTRY_CODE.exec(entry.code ?? "");
+    if (!match) return entry;
+    const [, digest, syntheticMarker, page, code] = match;
+    if (
+      code !== "schema_validation" ||
+      digest === undefined ||
+      syntheticMarker === undefined ||
+      page === undefined ||
+      !entryMatches(targets, digest, syntheticMarker === "s", page)
+    )
+      return entry;
+    if (entry.resolvedAtRevision !== undefined) {
+      if (state ? inBranch(state, entry.resolvedAtRevision) : true) return entry;
+    }
+    if (entry.resolvedAtRevision === revision) return entry;
+    changed = true;
+    return { ...entry, resolvedAtRevision: revision };
+  });
+  return changed ? { ...current, ingestWarnings: next } : current;
+}
+
 export function branchSidecarEntries(sidecar: WorkspaceSidecar | null | undefined, loaded: ExtractionReviewBranch): IngestWarningEntry[] {
   const entries = sidecar?.ingestWarnings;
   if (!entries?.length) return [];
-  const earliest = Math.min(...entries.map((entry) => entry.revision ?? loaded.head.head));
-  const branch = new Set<number>([loaded.record.revision]);
-  let oldest: { revision: number; parent: number | null } = loaded.record;
-  while (oldest.parent !== null && oldest.parent >= earliest) {
-    if (branch.has(oldest.parent)) return entries;
-    const parent = readRevision(loaded.ref, oldest.parent);
-    if (!parent.ok) return entries;
-    oldest = parent.value;
-    branch.add(oldest.revision);
-  }
-  return entries.filter(
-    (entry) => entry.revision === undefined || branch.has(entry.revision) || (oldest.parent === null && entry.revision < oldest.revision),
-  );
+  const state = branchState(entries, loaded);
+  if (!state) return entries;
+  return entries.filter((entry) => {
+    if (entry.revision !== undefined && !inBranch(state, entry.revision)) return false;
+    if (entry.resolvedAtRevision !== undefined && inBranch(state, entry.resolvedAtRevision)) return false;
+    return true;
+  });
 }
 
 export function branchExtractionReviews(sidecar: WorkspaceSidecar | null | undefined, loaded: ExtractionReviewBranch): ExtractionReview[] {

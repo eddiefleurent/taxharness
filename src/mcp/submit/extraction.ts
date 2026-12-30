@@ -1,4 +1,3 @@
-import { createHmac, randomBytes } from "node:crypto";
 import { FORM_1099_Q_UNCONFIRMED_REVIEW_WARNING, form1099QNeedsReview, sanitizeSchemaIssues } from "../../ai/index.js";
 import type { CopySupersessionWork } from "../../pipeline/copy-supersession.js";
 import { hasRetainedForm1095As } from "../../pipeline/dedupe-form1095a.js";
@@ -36,6 +35,7 @@ import {
 import { mergeSubmittedLots } from "./capital.js";
 import { checkEngineBoxes, reconcileSubmittedPages } from "./crossfoot.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./definition.js";
+import { documentIdDigestFor, pathDigestFor } from "./digests.js";
 import { appendValidatedNativeRow, processNativeArrays, resolveSubmittedPriors } from "./native.js";
 import { attributeEngineRow, parseSubmitOwnerHints, reportOwnerConflict, reportUncertainOwners } from "./owner.js";
 import { createSubmittedPageRegistry, paginatedStatementError, unknownDocumentKeysError, validatePaginatedPage } from "./pages.js";
@@ -48,23 +48,17 @@ import {
   parseSubmittedDraftBaseline,
   persistedSubmitReviewFindings,
   pushIsoMergeWarnings,
+  resolutionDocuments,
   sanitizeSubmittedDiagnostics,
   summarizeSubmittedDocs,
 } from "./summary.js";
 
+export { documentIdDigestFor, pathDigestFor } from "./digests.js";
 export { LOCAL_SUBMIT_EXTRACTION_TOOL };
 
 function localResult(payload: Record<string, unknown>, isError = false): McpToolCallResult {
   const text = JSON.stringify(payload);
   return isError ? { content: [{ type: "text", text }], isError: true } : { content: [{ type: "text", text }], structuredContent: payload };
-}
-const EPHEMERAL_PATH_DIGEST_KEY = randomBytes(32);
-
-export function pathDigestFor(raw: unknown): string | null {
-  if (typeof raw !== "string" || raw.length === 0) return null;
-  const secret = process.env.TAXHARNESS_PATH_DIGEST_SECRET?.trim();
-  const key: string | Buffer = secret && secret.length > 0 ? secret : EPHEMERAL_PATH_DIGEST_KEY;
-  return createHmac("sha256", key).update(`taxharness-path\0${raw}`).digest("hex");
 }
 
 export const contentHashFor = computeContentHash;
@@ -135,7 +129,7 @@ export async function dispatchLocalSubmitExtraction(
         : undefined;
     state.pageNumber = explicitPage ?? docIndex + 1;
     state.explicitPageNumber = explicitPage;
-    state.pathDigest = pathDigestFor(rawDoc.sourcePath) ?? pathDigestFor(rawDoc.documentId);
+    state.pathDigest = pathDigestFor(rawDoc.sourcePath) ?? documentIdDigestFor(rawDoc.documentId);
     const docId = state.pathDigest ?? `single:${docIndex}`;
     const documentNumber = docNumbers.get(docId) ?? docNumbers.size + 1;
     docNumbers.set(docId, documentNumber);
@@ -353,14 +347,23 @@ export async function dispatchLocalSubmitExtraction(
   const nextProvenance = ws.loaded
     ? mergeSubmittedProvenance(carryForwardProvenance(ws.loaded.record.submittedProvenance, finalParse.data), assembly.appliedProvenance)
     : undefined;
-  const newReviews = ws.loaded ? unrecordedExtractionReviews(ws.loaded, persistedSubmitReviewFindings(needsReview, warnings)) : [];
+  const newReviews = ws.loaded
+    ? unrecordedExtractionReviews(ws.loaded, persistedSubmitReviewFindings(needsReview, warnings, docStates))
+    : [];
   const commitInput = newReviews.length > 0 ? stripReviewedWarning(finalParse.data, EXTRACTION_REVIEW_CODE) : finalParse.data;
+  const cleanAppliedDocs = documentsOut.some((doc) => doc.status === "applied" && doc.pathDigest);
   const updateSidecar: SidecarUpdater | undefined =
-    newlyAppliedDigests.length > 0 || priors.length > 0 || newReviews.length > 0
+    newlyAppliedDigests.length > 0 || priors.length > 0 || newReviews.length > 0 || cleanAppliedDocs
       ? (current, nextRevision) => {
           const withPrior = { ...withPriorSummary(current, priorApplied.priorReturnSummary) };
           if (Object.keys(yearsByDigest).length) withPrior.priorYearsByDigest = yearsByDigest;
-          return withExtractionReviewEntries(mergeSubmittedPathDigests(withPrior, newlyAppliedDigests), newReviews, nextRevision);
+          return withExtractionReviewEntries(
+            mergeSubmittedPathDigests(withPrior, newlyAppliedDigests),
+            newReviews,
+            nextRevision,
+            resolutionDocuments(pages, docStates, documentsOut),
+            ws.loaded ?? undefined,
+          );
         }
       : undefined;
   const includeDraft = !(args.includeInput === false && ws.loaded !== null);

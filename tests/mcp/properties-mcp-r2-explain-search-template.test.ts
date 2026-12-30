@@ -72,13 +72,16 @@ describe("explain_line line-key and form ergonomics", () => {
     }
   });
 
-  it("filters the line listing by form and falls back to the full list when nothing matches", () => {
-    type Listing = { lines: Array<{ form: string }> };
+  it("filters the line listing by form and returns available forms when nothing matches", () => {
+    type Listing = { lines: Array<{ form: string }>; availableForms?: string[]; hint?: string };
     const all = explain<Listing>({ input }).lines;
     const filtered = explain<Listing>({ input, form: "  schedule se " }).lines;
     expect(filtered.length).toBeGreaterThan(0);
     expect(filtered).toEqual(all.filter((l) => l.form === "Schedule SE"));
-    expect(explain<Listing>({ input, form: "Form 9999" }).lines).toEqual(all);
+    const missing = explain<Listing>({ input, form: "Form 9999" });
+    expect(missing.lines).toEqual([]);
+    expect(missing.availableForms).toEqual(expect.arrayContaining(["Schedule SE", "Form 1040"]));
+    expect(missing.hint).toContain("No federal lines match");
   });
 });
 

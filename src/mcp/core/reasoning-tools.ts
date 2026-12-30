@@ -15,7 +15,7 @@ import {
   reconcileInventory,
 } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
-import { filterByForm, resolveExplainLine } from "./explain-line-resolver.js";
+import { explainLineListing, resolveExplainLine } from "./explain-line-resolver.js";
 import { partYearStateSupersessionWarning, readinessReport } from "./input-diagnostics.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import { dispatchInvestorTool, INVESTOR_TOOL_NAMES, INVESTOR_TOOLS } from "./investor-tools.js";
@@ -192,8 +192,7 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     return toolResult({ error: "No explainable lines for that state on this return.", states: Object.keys(provenance.states) }, true);
   }
   if (args.line === undefined) {
-    const lines = filterByForm(available, args.form);
-    return toolResult({ taxYear: provenance.taxYear, filingStatus: provenance.filingStatus, scope, lines });
+    return toolResult(explainLineListing(available, args.form, provenance, scope));
   }
   if (typeof args.line !== "string" || args.line.trim().length === 0)
     return toolResult({ error: 'Pass line as a string, e.g. "16" or "16a".' }, true);

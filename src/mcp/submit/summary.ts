@@ -6,6 +6,7 @@ import { FilingStatusSchema, StateCodeSchema, TAX_YEARS, type TaxReturnInput, Ta
 import { collectCallerLabels, createDiagnosticSanitizer } from "../core/sanitize.js";
 import { PERSISTED_SUBMIT_WARNING_CODES } from "../workspace/extraction-review.js";
 import { COUNTED_SUBMIT_KEYS } from "./definition.js";
+import { pathDigestFor } from "./digests.js";
 import { isPaginatedPage, paginatedTaxYear } from "./pages.js";
 import { type DocState, type Finding, isRecord } from "./records.js";
 
@@ -182,12 +183,11 @@ export function summarizeSubmittedDocs(args: {
           : applied + assemblyApplied > 0
             ? "applied"
             : "empty";
-    const rawDoc = args.pages[index];
     return {
       pathDigest: state.pathDigest,
       status,
       recordCounts: state.counts,
-      ...(isRecord(rawDoc) && isPaginatedPage(rawDoc) ? { pageNumber: state.pageNumber } : {}),
+      ...(state.pageNumber !== undefined ? { pageNumber: state.pageNumber } : {}),
     };
   });
   return { appliedCount, newlyAppliedDigests, documents };
@@ -230,13 +230,48 @@ export function pushIsoMergeWarnings(
   }
 }
 
-export function persistedSubmitReviewFindings(needsReview: readonly Finding[], warnings: readonly Finding[]) {
+function legacyDocumentDigest(rawDoc: unknown): string | null {
+  if (typeof rawDoc !== "object" || rawDoc === null || !("documentId" in rawDoc)) return null;
+  const sourcePath = "sourcePath" in rawDoc ? rawDoc.sourcePath : undefined;
+  if (typeof sourcePath === "string" && sourcePath.length > 0) return null;
+  return pathDigestFor(rawDoc.documentId);
+}
+
+export function resolutionDocuments(
+  pages: readonly unknown[],
+  states: readonly { pageNumber?: number; explicitPageNumber?: number }[],
+  documents: readonly { status: string; pathDigest: string | null; pageNumber?: number }[],
+) {
+  return documents.map((doc, index) => {
+    const state = states[index];
+    const legacy = doc.pathDigest ? legacyDocumentDigest(pages[index]) : null;
+    return {
+      ...doc,
+      ...(state && state.explicitPageNumber === undefined && doc.pageNumber !== undefined ? { syntheticPage: true } : {}),
+      ...(legacy && legacy !== doc.pathDigest ? { alternatePathDigests: [legacy] } : {}),
+    };
+  });
+}
+
+export function persistedSubmitReviewFindings(
+  needsReview: readonly Finding[],
+  warnings: readonly Finding[],
+  docStates: readonly DocState[] = [],
+) {
   const persistedWarnings = warnings.filter((warning) => PERSISTED_SUBMIT_WARNING_CODES.has(warning.code));
+  const syntheticPages = new Set(
+    docStates.flatMap((state) =>
+      state.pathDigest && state.explicitPageNumber === undefined && state.pageNumber !== undefined
+        ? [`${state.pathDigest}:${state.pageNumber}`]
+        : [],
+    ),
+  );
   return [...needsReview, ...persistedWarnings].map(({ code, message, pathDigest, pageNumber }) => ({
     code,
     message,
     pathDigest: pathDigest ?? null,
     ...(pageNumber !== undefined ? { pageNumber } : {}),
+    ...(pathDigest && pageNumber !== undefined && syntheticPages.has(`${pathDigest}:${pageNumber}`) ? { syntheticPage: true } : {}),
   }));
 }
 

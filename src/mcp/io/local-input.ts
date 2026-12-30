@@ -7,14 +7,14 @@ import type { McpToolDefinition } from "../core/protocol.js";
 import { attachExtractionReviews, type ExtractionReview } from "../core/review-queue.js";
 import { validateLocalFilePath } from "./local-fs.js";
 
-const REVIEW_ENTRY_CODE = /^nr:([0-9a-f]{64}|-):(\d{1,6}|-):(.+)$/;
+const REVIEW_ENTRY_CODE = /^nr:([0-9a-f]{64}|-):(s?)(\d{1,6}|-):(.+)$/;
 const OVERFLOW_ENTRY_CODE = /^nr:-:-:review_overflow:(\d{1,15})$/;
 
 function decodeSnapshotExtractionReviews(snapshot: ReturnSnapshot): ExtractionReview[] {
   return (snapshot.ingestWarnings ?? []).flatMap((entry): ExtractionReview[] => {
     const overflowCount = Number(OVERFLOW_ENTRY_CODE.exec(entry.code ?? "")?.[1] ?? 0);
     if (overflowCount > 0) return [{ code: "review_overflow", message: entry.message, pathDigest: null, overflowCount }];
-    const [, digest, page, code] = REVIEW_ENTRY_CODE.exec(entry.code ?? "") ?? [];
+    const [, digest, , page, code] = REVIEW_ENTRY_CODE.exec(entry.code ?? "") ?? [];
     if (digest === undefined || page === undefined || code === undefined) return [];
     return [
       { code, message: entry.message, pathDigest: digest === "-" ? null : digest, ...(page === "-" ? {} : { pageNumber: Number(page) }) },
