@@ -6,7 +6,8 @@
     "AZ": { "fullYear": "Form 140", "partYear": "Form 140PY", "nonresident": "Form 140NR" },
     "WI": { "fullYear": "Form 1", "partYear": "Form 1NPR", "nonresident": "Form 1NPR" },
     "MN": { "fullYear": "Form M1", "partYear": "Form M1 + Schedule M1NR", "nonresident": "Form M1 + Schedule M1NR" },
-    "KS": { "fullYear": "K-40", "partYear": "K-40 + Schedule S Part B", "nonresident": "K-40 + Schedule S Part B" }
+    "KS": { "fullYear": "K-40", "partYear": "K-40 + Schedule S Part B", "nonresident": "K-40 + Schedule S Part B" },
+    "MD": { "fullYear": "Form 502", "partYear": "Form 502", "nonresident": "Form 505" }
   },
   "federal": {
     "core": {
@@ -86,7 +87,9 @@
       "az_140py": "AZ",
       "az_140nr": "AZ",
       "wi_form1npr": "WI",
-      "mn_m1nr": "MN"
+      "mn_m1nr": "MN",
+      "md_502": "MD",
+      "md_505": "MD"
     },
     "creditSchedules": {},
     "amendment": {
@@ -99,7 +102,8 @@
         "az_140",
         "wi_form1",
         "mn_m1",
-        "ks_k40"
+        "ks_k40",
+        "md_502"
       ],
       "residency": [
         "nj_1040",
@@ -109,7 +113,8 @@
         "az_140py",
         "az_140nr",
         "wi_form1npr",
-        "mn_m1nr"
+        "mn_m1nr",
+        "md_505"
       ]
     }
   },
@@ -596,6 +601,20 @@
       "category": "state_amendment",
       "url": "https://revenue.wi.gov/TaxForms2026/2026-ScheduleARf.pdf",
       "sha256": "62dedb0214e6596321eb3877d4be8fbe3fa5b642a7a37dce9d034eedac4919d3"
+    },
+    "md_502": {
+      "file": "states/md_502.pdf",
+      "jurisdiction": "MD",
+      "category": "state_official",
+      "url": "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/502.pdf",
+      "sha256": "fa2ec0c0ac51f2cb43028882531a24ce643d71750d67a96a0cc374e425b33877"
+    },
+    "md_505": {
+      "file": "states/md_505.pdf",
+      "jurisdiction": "MD",
+      "category": "state_official",
+      "url": "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/505.pdf",
+      "sha256": "7a273ff02e3284c87194ff9b2ab5d2c41ba090cd3a8c3ee30291ac8a2720e3fc"
     }
   }
 }

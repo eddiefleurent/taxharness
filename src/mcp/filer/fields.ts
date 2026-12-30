@@ -12,7 +12,7 @@ import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { FEDERAL_IDENTITY_TAGS, PER_PERSON_FORMS } from "./federal-tags.js";
 import type { FilerIdentity, FilerPerson } from "./input.js";
 import { STATE_MFS_SHARED_SPOUSE_KEYS, STATE_MFS_SPOUSE_TAGS } from "./state-mfs-tags.js";
-import { STATE_IDENTITY_TAGS } from "./state-tags.js";
+import { stateIdentityTagsFor } from "./state-tags.js";
 
 interface TagContext {
   filer: FilerIdentity;
@@ -195,8 +195,9 @@ export function applyFilerToStateDocument(
   filer: FilerIdentity,
   joint?: boolean,
   filingStatus?: TaxReturnInput["filingStatus"],
+  taxYear?: number,
 ): FilerFillSummary {
-  const tags = STATE_IDENTITY_TAGS[templateKey];
+  const tags = stateIdentityTagsFor(templateKey, taxYear);
   const effectiveJoint = joint ?? filer.spouse !== undefined;
   const mfs = filingStatus === "mfs";
   const sharedSpouse = mfs && STATE_MFS_SHARED_SPOUSE_KEYS.has(templateKey);

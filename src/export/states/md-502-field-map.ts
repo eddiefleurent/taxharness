@@ -85,6 +85,20 @@ export const MD_502_FIELDS = {
   totalAmountDue: "Text Box 91",
 } as const;
 
+export const MD_502_2026_FIELD_OVERRIDES = {
+  partYearIndicator: "If you began or ended legal residence in Maryland in 2023 place a P in the box.\rMILITARY: If you or  2",
+  bracketTax: "Text Box 94",
+  otherCredits: "Enter dollar amount Other income tax credits for individuals from Part AA, line 14 of Form 502CR",
+} as const;
+
+export const MD_502_2026_TOTAL_TAX_FIELD = "Text Box 95";
+
+export const MD_502_2026_FIELDS = {
+  ...MD_502_FIELDS,
+  ...MD_502_2026_FIELD_OVERRIDES,
+  totalMarylandTax: MD_502_2026_TOTAL_TAX_FIELD,
+} as const;
+
 export function md502SubtractionLines(s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency) {
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
   const muniAdd = line("3");
@@ -138,7 +152,10 @@ function md502ItemizedLines(s: StateReturnResult, r: TaxCalculationResult) {
 }
 
 export function mapMd502Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency) {
-  const F = MD_502_FIELDS;
+  const is2026OrLater = input.taxYear >= 2026;
+  const F: Record<keyof typeof MD_502_FIELDS, string> = is2026OrLater
+    ? { ...MD_502_FIELDS, ...MD_502_2026_FIELD_OVERRIDES }
+    : MD_502_FIELDS;
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
   const m = md502SubtractionLines(s, r, residency);
   const t = md502TaxSummary(s);
@@ -178,6 +195,7 @@ export function mapMd502Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     [F.taxableIncome, s.taxableIncomeCents],
     [F.bracketTax, t.bracket],
     [F.capitalGainSurtax, t.surtax],
+    ...(is2026OrLater ? ([[MD_502_2026_TOTAL_TAX_FIELD, sumSafeCents([t.bracket, t.surtax])]] as const) : []),
     [F.eitcNonrefundable, t.eitcNonref],
     ...(t.statePoverty > 0 ? ([[F.povertyCredit, t.statePoverty]] as const) : []),
     ...(t.otherCredits24 > 0 ? ([[F.otherCredits, t.otherCredits24]] as const) : []),

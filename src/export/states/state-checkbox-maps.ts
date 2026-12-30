@@ -129,8 +129,12 @@ export function md502ExemptionCheckboxes(input: TaxReturnInputDraft): Record<str
 
 export const MD_505_STANDARD_CHECKBOX = "26. Check here if you are using the STANDARD\u2008DEDUCTION\u2008METHOD";
 export const MD_505_ITEMIZED_CHECKBOX = "26b. Check here if you are using the ITEMIZED DEDUCTION\u2008METHOD";
+export const MD_505_2026_STANDARD_CHECKBOX = "26. Check here if you are using the STANDARD\u2008DEDUCTION\u2008METHOD 1";
+export const MD_505_2026_ITEMIZED_CHECKBOX = "26b. Check here if you are using the ITEMIZED DEDUCTION\u2008METHOD 1";
 
 export function md505Checkboxes(input: TaxReturnInputDraft, usingItemized: boolean): Record<string, boolean | string> {
+  const standardBox = input.taxYear >= 2026 ? MD_505_2026_STANDARD_CHECKBOX : MD_505_STANDARD_CHECKBOX;
+  const itemizedBox = input.taxYear >= 2026 ? MD_505_2026_ITEMIZED_CHECKBOX : MD_505_ITEMIZED_CHECKBOX;
   return {
     "Check Box 1": mapStatus(input, {
       single: "Single",
@@ -139,8 +143,8 @@ export function md505Checkboxes(input: TaxReturnInputDraft, usingItemized: boole
       hoh: "Head#20of#20Household",
       qss: "Surviving#20Spouse",
     }),
-    [MD_505_STANDARD_CHECKBOX]: !usingItemized,
-    [MD_505_ITEMIZED_CHECKBOX]: usingItemized,
+    [standardBox]: !usingItemized,
+    [itemizedBox]: usingItemized,
   };
 }
 
