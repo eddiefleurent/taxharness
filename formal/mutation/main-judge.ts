@@ -5,7 +5,7 @@ import path from "node:path";
 
 const JUDGE_DIR = "formal/mutation/";
 const ACTIVE = "TAXHARNESS_MAIN_JUDGE";
-const DATA_FILES = /^formal\/mutation\/(?:equivalent-mutants[^/]*|mutation-limits|mutation-targets|replay-sections|year-coincidence-guards|z3-target-groups|z3-target-manifest)\.ts$/;
+const DATA_FILES = /^formal\/mutation\/(?:equivalent-mutants[^/]*|mutation-limits|mutation-targets|replay-sections|state-mutation-roster|year-coincidence-guards|z3-target-groups|z3-target-manifest)\.ts$/;
 
 export function isJudgeFile(rel: string): boolean {
   return rel.startsWith(JUDGE_DIR) && rel.endsWith(".ts") && !DATA_FILES.test(rel);

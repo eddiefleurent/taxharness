@@ -86,6 +86,7 @@ function parseZ3PythonImports(parsed: unknown): Record<string, readonly string[]
 
 export interface Z3ManifestMetadata {
   anchoredFiles: string[];
+  stateAnchoredFiles: string[];
   anchoredFileVerification: Record<string, readonly [string, string]>;
   taskModules: Record<string, readonly string[]>;
   pythonImports: Record<string, readonly string[]>;
@@ -104,23 +105,28 @@ export function loadZ3ManifestMetadata(python: string, repoRoot: string): Z3Mani
     "from pathlib import Path",
     "sys.path.insert(0, 'formal/z3')",
     "from anchor_definitions import _ordered",
+    "from coverage_ratchet import state_anchors",
     "from coverage_ratchet_map import ANCHORED_FILE_VERIFICATION",
     "from coverage_ratchet_tasks import _discover_task_modules, _py_module_imports_and_js_refs, list_z3_files",
     "mods = _discover_task_modules(Path('.').resolve())",
     PY_IMPORT_EDGES_SNIPPET,
-    "print(json.dumps({'anchoredFiles': sorted(_ordered().keys()), 'anchoredFileVerification': {k: list(v) for k, v in ANCHORED_FILE_VERIFICATION.items()}, 'taskModules': {k: sorted(v) for k, v in mods.items()}, 'pythonImports': py_imports}))",
+    "print(json.dumps({'anchoredFiles': sorted(_ordered().keys()), 'stateAnchoredFiles': sorted(state_anchors()), 'anchoredFileVerification': {k: list(v) for k, v in ANCHORED_FILE_VERIFICATION.items()}, 'taskModules': {k: sorted(v) for k, v in mods.items()}, 'pythonImports': py_imports}))",
   ].join("; ");
   const out = execFileSync(python, ["-S", "-c", snippet], { cwd: repoRoot, encoding: "utf8" });
   const parsed: unknown = JSON.parse(out);
   if (!isRecord(parsed)) {
     throw new Error("combined Z3 manifest metadata loader did not return a JSON object");
   }
-  const { anchoredFiles, anchoredFileVerification, taskModules, pythonImports } = parsed;
+  const { anchoredFiles, stateAnchoredFiles, anchoredFileVerification, taskModules, pythonImports } = parsed;
   if (!isStringArray(anchoredFiles)) {
     throw new Error("anchor_definitions._ordered() did not return a JSON string array");
   }
+  if (!isStringArray(stateAnchoredFiles)) {
+    throw new Error("coverage_ratchet.state_anchors() did not return a JSON string array");
+  }
   return {
     anchoredFiles,
+    stateAnchoredFiles,
     anchoredFileVerification: parseAnchoredFileVerification(anchoredFileVerification),
     taskModules: parseZ3TaskModules(taskModules),
     pythonImports: parseZ3PythonImports(pythonImports),
@@ -164,9 +170,10 @@ export function loadZ3PythonImports(python: string, repoRoot: string): Record<st
   return parseZ3PythonImports(JSON.parse(out));
 }
 
-function shouldTraverseRunnerImport(resolved: string): boolean {
+function shouldTraverseRunnerImport(resolved: string, targetSet: ReadonlySet<string>): boolean {
   if (resolved.startsWith("formal/z3/") && resolved.endsWith(".js")) return true;
-  if (resolved.startsWith("src/tax/states/") || resolved.startsWith("src/redaction/")) return false;
+  if (resolved.startsWith("src/tax/states/")) return targetSet.has(resolved);
+  if (resolved.startsWith("src/redaction/")) return false;
   return INDEXED_RUNNER_SRC_ROOTS.some((prefix) => resolved.startsWith(prefix)) && (resolved.endsWith(".ts") || resolved.endsWith(".js"));
 }
 
@@ -203,7 +210,7 @@ function collectJsRunnerImportedTargets(
     visited.add(current);
     for (const resolved of resolveRuntimeImportsCached(repoRoot, current, importCache)) {
       if (targetSet.has(resolved)) found.add(resolved);
-      if (shouldTraverseRunnerImport(resolved) && !visited.has(resolved)) {
+      if (shouldTraverseRunnerImport(resolved, targetSet) && !visited.has(resolved)) {
         stack.push(resolved);
       }
     }
