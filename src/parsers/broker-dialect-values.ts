@@ -35,7 +35,10 @@ function normalizedPathStem(pathLike: string): string {
 }
 
 function looksLikePathFallback(broker: string): boolean {
-  return !/\s/.test(broker) && /[\\/]/.test(broker) && /(?:^|[\\/])[^\\/]*(?:[-_.]|\d)[^\\/]*$/.test(broker);
+  if (/\s/.test(broker)) return false;
+  if (broker.includes("\\")) return true;
+  if (!broker.includes("/")) return false;
+  return /(?:^|\/)[^/]*(?:[-_.]|\d{4})[^/]*$/.test(broker);
 }
 
 function suppliedBrokerIsFallback(broker: string, filename: string): boolean {

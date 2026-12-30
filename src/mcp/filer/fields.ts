@@ -63,6 +63,8 @@ function personTag(tag: string, ctx: TagContext): string | undefined {
     case "name":
       if (!owner) return undefined;
       return ctx.joint && filer.spouse ? `${fullName(filer.primary)} & ${fullName(filer.spouse)}` : fullName(owner);
+    case "primaryName":
+      return fullName(filer.primary);
     case "first":
       return owner?.first;
     case "last":
@@ -355,10 +357,10 @@ export async function applyFilerToPrefixedStatePacket(
       const prefix = `${key}.`;
       const rawName = fullName.startsWith(prefix) ? fullName.slice(prefix.length) : templateKeys.length === 1 ? fullName : undefined;
       if (rawName === undefined) continue;
-      const tags = STATE_IDENTITY_TAGS[key];
       const sharedSpouse = mfs && STATE_MFS_SHARED_SPOUSE_KEYS.has(key);
-      const tag = tags?.[rawName] ?? (mfs ? STATE_MFS_SPOUSE_TAGS[key]?.[rawName] : undefined);
-      if (tag !== undefined && fill(field, tag, filer, filer.primary, joint, false, false, sharedSpouse || mfs)) {
+      const mfsTag = mfs ? STATE_MFS_SPOUSE_TAGS[key]?.[rawName] : undefined;
+      const tag = mfsTag ?? STATE_IDENTITY_TAGS[key]?.[rawName];
+      if (tag !== undefined && fill(field, tag, filer, filer.primary, joint, false, false, sharedSpouse || mfsTag !== undefined)) {
         filledFields += 1;
         break;
       }

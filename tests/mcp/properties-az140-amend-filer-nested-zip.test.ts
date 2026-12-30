@@ -15,6 +15,7 @@ import { AuditInputSchema } from "../../src/tax/index.js";
 
 const FORMS_2025 = resolve(process.cwd(), "assets/forms/2025");
 const HAS_AZ_140 = existsSync(resolve(FORMS_2025, "states/az_140.pdf"));
+const HAS_PA_40X = existsSync(resolve(FORMS_2025, "states/pa_40x.pdf"));
 const HAS_AMEND_TEMPLATES = ["f1040", "f1040x", "states/md_502x"].every((key) => existsSync(resolve(FORMS_2025, `${key}.pdf`)));
 
 const NAME_ARB = fc.constantFrom("Alex", "Jordan", "Morgan", "Taylor", "Casey", "Riley");
@@ -298,5 +299,40 @@ describe("nested ZIP CSV path payer-name fallback", () => {
       }),
       { numRuns: 40 },
     );
+  });
+
+  it("preserves explicit broker hints with slash and digits while falling back for matching filename paths", () => {
+    const csv = [
+      "PAYER NAME 1,1099-DA BOX,1b NAME OF DIGITAL ASSET,1d DATE ACQUIRED,1e DATE SOLD OR DISPOSED OF,1f PROCEEDS,1g COST OR OTHER BASIS",
+      '"FIDELITY INVESTMENTS",H,Bitcoin,2025-01-10,2025-07-15,1500.00,1000.00',
+    ].join("\n");
+    const explicit = parseCapitalCsv(csv, "Fidelity/401k", "statement.csv").capitalLots[0]!;
+    expect(explicit.broker).toBe("Fidelity/401k");
+    const fallback = parseCapitalCsv(csv, "exports/coinbase-export", "exports/coinbase-export.csv").capitalLots[0]!;
+    expect(fallback.broker).toBe("FIDELITY INVESTMENTS");
+  });
+});
+
+describe("PA-40X MFJ primary-only name prefill", () => {
+  it.skipIf(!HAS_PA_40X)("prefills only the primary taxpayer name on MFJ PA-40X", async () => {
+    const rawPdf = readFileSync(resolve(FORMS_2025, "states/pa_40x.pdf"));
+    const parsed = parseFiler({
+      firstName: "Alex",
+      lastName: "Rivera",
+      ssn: "900-11-2222",
+      spouseFirstName: "Sam",
+      spouseLastName: "Rivera",
+      spouseSsn: "900-33-4444",
+      streetAddress: "123 Market St",
+      city: "Philadelphia",
+      state: "PA",
+      zip: "19103",
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok || !parsed.filer) return;
+    const doc = await PDFDocument.load(rawPdf, { ignoreEncryption: true });
+    applyFilerToStateDocument(doc, "pa_40x", parsed.filer, true, "mfj");
+    expect(doc.getForm().getTextField("Name (if filing jointly, use name shown first on the PA-40)").getText()).toBe("Alex Rivera");
+    expect(doc.getForm().getTextField("Social Security Number").getText()).toBe("900-11-2222");
   });
 });

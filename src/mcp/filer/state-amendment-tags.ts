@@ -98,5 +98,5 @@ export const STATE_AMENDMENT_IDENTITY_TAGS: Readonly<Record<string, FieldTags>> 
     Zip: "zip",
   },
   ny_it201x: STATE_IDENTITY_TAGS_KS_NY.ny_it203 ?? {},
-  pa_40x: { "Name (if filing jointly, use name shown first on the PA-40)": "name", "Social Security Number": "ssn" },
+  pa_40x: { "Name (if filing jointly, use name shown first on the PA-40)": "primaryName", "Social Security Number": "ssn" },
 };
