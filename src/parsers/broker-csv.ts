@@ -364,11 +364,15 @@ export function parseCapitalLotRow(
     const accountId = cols.accountId >= 0 ? parseAccountIdCell(cell(cols.accountId)) : undefined;
     const accountType = cols.accountType >= 0 ? cell(cols.accountType).trim() || undefined : undefined;
     const quantity = cols.quantity >= 0 ? parseQuantity(cell(cols.quantity)) : undefined;
+    const rawPayer = cols.broker >= 0 ? cell(cols.broker).trim() : "";
+    const lotBroker = rawPayer && !OPTIONAL_PLACEHOLDER.test(rawPayer) ? rawPayer : broker;
     const unreported = box === "C" || box === "F" || box === "I" || box === "L" || boxlessCryptoHistory;
+    const reportedOn1099B =
+      box && isDigitalAssetBox(box) ? box === "G" || box === "H" || box === "J" || box === "K" : unreported ? false : undefined;
     const lot = validateCapitalLotFast({
       id: options.lotId?.(source, i) ?? `${source}-${brokerSlug}-${i + 1}`,
       source,
-      broker,
+      broker: lotBroker,
       description: buildDescription(cols, cell),
       ...(symbol ? { symbol } : {}),
       ...(cusip ? { cusip } : {}),
@@ -377,7 +381,7 @@ export function parseCapitalLotRow(
       ...(quantity !== undefined ? { quantity } : {}),
       term: term ?? "short",
       covered,
-      ...(unreported ? { reportedOn1099B: false } : {}),
+      ...(reportedOn1099B === undefined ? {} : { reportedOn1099B }),
       dateAcquired: dateAcquired || undefined,
       dateSold: dateSold || undefined,
       proceedsCents: proceeds,
