@@ -1,11 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { computeFormalCacheKey } from "../../scripts/verify/formal-cache.js";
 import { formalZ3CacheMap } from "../../scripts/verify/formal-cache-specs.js";
-import { defaultStatesTxfChecks } from "../../scripts/verify/run-formal-states-txf.js";
+import { defaultStatesTxfChecks, statesTxfCacheMap } from "../../scripts/verify/run-formal-states-txf.js";
 import {
   defaultFormalChecks,
   type FormalCheckSpec,
@@ -202,6 +202,96 @@ describe("parallel formal-z3 runner properties", () => {
       expect(afterDedupe).not.toBe(baseKey);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves states-txf cache keys on unrelated formal edits while invalidating on traced imports and worker edits", async () => {
+    const workspace = mkdtempSync(path.join(tmpdir(), "taxharness-states-txf-cache-"));
+    try {
+      const formalDir = "formal";
+      for (const dir of ["states", "federal", "export", "mutation", "conservation"]) {
+        mkdirSync(path.join(workspace, formalDir, dir), { recursive: true });
+      }
+      writeFileSync(path.join(workspace, "tsconfig.json"), "{}\n");
+      writeFileSync(path.join(workspace, "package.json"), '{"name":"fixture"}\n');
+      writeFileSync(path.join(workspace, formalDir, "states", "state-dep.ts"), "export const s = 1;\n");
+      writeFileSync(
+        path.join(workspace, formalDir, "states", "check-state-tax.ts"),
+        'import { s } from "./state-dep.js";\nexport const stateOk = s;\n',
+      );
+      writeFileSync(path.join(workspace, formalDir, "states", "state-tax-worker.ts"), "export const stw = 1;\n");
+      writeFileSync(path.join(workspace, formalDir, "states", "cliff-worker.ts"), "export const cw = 1;\n");
+      writeFileSync(path.join(workspace, formalDir, "states", "cliff-dep.ts"), "export const cl = 1;\n");
+      writeFileSync(
+        path.join(workspace, formalDir, "states", "check-state-cliffs.ts"),
+        'import { cl } from "./cliff-dep.js";\nexport const cliffOk = cl;\n',
+      );
+      writeFileSync(path.join(workspace, formalDir, "federal", "federal-dep.ts"), "export const f = 1;\n");
+      writeFileSync(
+        path.join(workspace, formalDir, "federal", "check-federal-forms-invariants.ts"),
+        'import { f } from "./federal-dep.js";\nexport const fedOk = f;\n',
+      );
+      writeFileSync(path.join(workspace, formalDir, "export", "txf-dep.ts"), "export const t = 1;\n");
+      writeFileSync(
+        path.join(workspace, formalDir, "export", "check-txf-export.ts"),
+        'import { t } from "./txf-dep.js";\nexport const txfOk = t;\n',
+      );
+      writeFileSync(path.join(workspace, formalDir, "mutation", "equivalent-mutants.ts"), "export const m = 1;\n");
+      writeFileSync(path.join(workspace, formalDir, "conservation", "check-conservation.ts"), "export const c = 1;\n");
+
+      const cacheMap = statesTxfCacheMap(formalDir);
+      const specs = defaultStatesTxfChecks({ formalDir, bunPath: "/usr/local/bin/bun" });
+      const checks = ["state-tax", "federal-forms", "txf-export", "state-cliffs"] as const;
+      for (const name of checks) {
+        expect(cacheMap[name]?.extraInputs).toEqual(["tsconfig.json", "package.json"]);
+        expect(cacheMap[name]?.extraInputs).not.toContain(path.join(formalDir, "**/*.ts"));
+        expect(specs.find((spec) => spec.name === name)?.cache).toEqual(cacheMap[name]);
+      }
+
+      const initial = Object.fromEntries(
+        await Promise.all(
+          checks.map(async (name) => [name, await computeFormalCacheKey({ name, cwd: workspace, ...cacheMap[name]! })] as const),
+        ),
+      );
+
+      writeFileSync(path.join(workspace, formalDir, "mutation", "equivalent-mutants.ts"), "export const m = 2;\n");
+      writeFileSync(path.join(workspace, formalDir, "conservation", "check-conservation.ts"), "export const c = 2;\n");
+      for (const name of checks) {
+        expect(await computeFormalCacheKey({ name, cwd: workspace, ...cacheMap[name]! })).toBe(initial[name]);
+      }
+
+      writeFileSync(path.join(workspace, formalDir, "states", "state-tax-worker.ts"), "export const stw = 2;\n");
+      const stateAfterWorker = await computeFormalCacheKey({ name: "state-tax", cwd: workspace, ...cacheMap["state-tax"]! });
+      expect(stateAfterWorker).not.toBe(initial["state-tax"]);
+      expect(await computeFormalCacheKey({ name: "txf-export", cwd: workspace, ...cacheMap["txf-export"]! })).toBe(initial["txf-export"]);
+
+      writeFileSync(path.join(workspace, formalDir, "states", "cliff-worker.ts"), "export const cw = 2;\n");
+      const fedAfterCliffWorker = await computeFormalCacheKey({ name: "federal-forms", cwd: workspace, ...cacheMap["federal-forms"]! });
+      const cliffsAfterCliffWorker = await computeFormalCacheKey({ name: "state-cliffs", cwd: workspace, ...cacheMap["state-cliffs"]! });
+      expect(fedAfterCliffWorker).not.toBe(initial["federal-forms"]);
+      expect(cliffsAfterCliffWorker).not.toBe(initial["state-cliffs"]);
+      expect(await computeFormalCacheKey({ name: "state-tax", cwd: workspace, ...cacheMap["state-tax"]! })).toBe(stateAfterWorker);
+      expect(await computeFormalCacheKey({ name: "txf-export", cwd: workspace, ...cacheMap["txf-export"]! })).toBe(initial["txf-export"]);
+
+      writeFileSync(path.join(workspace, formalDir, "states", "state-dep.ts"), "export const s = 2;\n");
+      expect(await computeFormalCacheKey({ name: "state-tax", cwd: workspace, ...cacheMap["state-tax"]! })).not.toBe(stateAfterWorker);
+
+      writeFileSync(path.join(workspace, formalDir, "federal", "federal-dep.ts"), "export const f = 2;\n");
+      expect(await computeFormalCacheKey({ name: "federal-forms", cwd: workspace, ...cacheMap["federal-forms"]! })).not.toBe(
+        fedAfterCliffWorker,
+      );
+
+      writeFileSync(path.join(workspace, formalDir, "states", "cliff-dep.ts"), "export const cl = 2;\n");
+      expect(await computeFormalCacheKey({ name: "state-cliffs", cwd: workspace, ...cacheMap["state-cliffs"]! })).not.toBe(
+        cliffsAfterCliffWorker,
+      );
+
+      writeFileSync(path.join(workspace, formalDir, "export", "txf-dep.ts"), "export const t = 2;\n");
+      expect(await computeFormalCacheKey({ name: "txf-export", cwd: workspace, ...cacheMap["txf-export"]! })).not.toBe(
+        initial["txf-export"],
+      );
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
     }
   });
 });
