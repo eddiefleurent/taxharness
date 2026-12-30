@@ -1,4 +1,5 @@
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
+import { deriveForm8962Coverage, normalizeMarketplaceDraft } from "../../src/tax/form-1095a-coverage.ts";
 import { expandFormCollections } from "../../src/tax/form-collection-expansion.ts";
 
 function buildInput(c) {
@@ -52,6 +53,26 @@ function buildInput(c) {
 }
 
 export function evalFormCollectionExpansionRow(c) {
+  if (c.draft) return normalizeMarketplaceDraft(c.draft);
+  if (c.rawPolicies) {
+    const messages = [];
+    const coverage = deriveForm8962Coverage(c.rawPolicies, (message) => messages.push(message));
+    return { coverage, warnings: messages.length };
+  }
+  if (c.marketplace) {
+    const draft = normalizeMarketplaceDraft({ taxYear: 2025, filingStatus: "single", state: "none", ...c.marketplace });
+    const { input, warnings } = expandFormCollections(TaxReturnInputSchema.parse(draft));
+    const form = input.form8962;
+    const amounts = (row) => [row.enrollmentPremiumsCents, row.slcspCents, row.aptcCents];
+    return {
+      family: form?.familySize ?? null,
+      region: form?.region ?? null,
+      months: form?.months?.map(amounts) ?? null,
+      annual: form?.annual ? amounts(form.annual) : null,
+      warnings: warnings.map((warning) => warning.code),
+      overlap: warnings.some((warning) => warning.message.startsWith("Multiple Form 1095-A policies overlapped")),
+    };
+  }
   const parsed = buildInput(c);
   const { input, warnings } = expandFormCollections(parsed);
   const limitWarning = warnings.find((w) => w.code === "FORM_1098_MORTGAGE_LIMIT_REVIEW");
@@ -92,20 +113,6 @@ export function evalFormCollectionExpansionRow(c) {
 }
 
 if (import.meta.main) {
-  const july = { month: 7, enrollmentPremiumsCents: 30_000, slcspCents: 45_000, aptcCents: 12_000 };
-  const policies = TaxReturnInputSchema.parse({
-    taxYear: 2025,
-    filingStatus: "single",
-    state: "none",
-    form1095As: [{ id: "a", months: [july] }, { id: "b", months: [{ ...july, aptcCents: 16_000 }] }],
-  });
-  const expanded = expandFormCollections(policies);
-  const months = expanded.input.form8962?.months;
-  if (
-    months?.length !== 12 || months[0].aptcCents !== 0 || months[6].aptcCents !== 28_000 ||
-    months[6].enrollmentPremiumsCents !== 60_000 || months[6].slcspCents !== 45_000 ||
-    !expanded.warnings.some((warning) => warning.code === "FORM_1095_A_COVERAGE_REVIEW")
-  ) throw new Error("Form 1095-A overlapping July coverage failed");
   const rows = JSON.parse(await Bun.stdin.text());
   for (let i = 0; i < rows.length; i += 1) {
     const { case: c, expected } = rows[i];
