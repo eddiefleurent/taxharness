@@ -96,7 +96,7 @@ function parseCli(argv: readonly string[]): CliOptions | null {
   return { base, mode, lane, json, dryRun };
 }
 
-function changedFilesForBase(base: string, root: string): string[] | null {
+export function changedFilesForBase(base: string, root: string): string[] | null {
   const result = spawnSync("git", ["diff", "--name-only", "-z", `${base}...HEAD`], {
     cwd: root,
     encoding: "utf8",
