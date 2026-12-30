@@ -238,12 +238,6 @@ export function mapSchedule1WithFields(
       message: "Complete and attach Form 4797 for the net section 1231 loss already included on Schedule 1, line 4.",
     });
   }
-  if (federal.form2555) {
-    out.step({
-      code: "FORM_2555_REQUIRED",
-      message: "Complete and attach Form 2555 for each person claiming the foreign earned income or housing exclusion or deduction.",
-    });
-  }
   if (amounts.otherAdjustmentsCents !== 0) {
     out.step({
       code: "SCHEDULE_1_OTHER_ADJUSTMENTS",

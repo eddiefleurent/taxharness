@@ -223,7 +223,7 @@ describe("Form 2555 foreign earned income and housing exclusions", () => {
     expect(f?.housingDeductionCents).toBeGreaterThan(0);
     expect(schedule1.text[SCHEDULE_1_FIELDS.line8dForeignEarnedIncomeExclusion]).toContain(dollars(f?.netExclusionCents ?? 0));
     expect(schedule1.text[SCHEDULE_1_FIELDS.line24jForeignHousingDeduction]).toContain(dollars(f?.housingDeductionCents ?? 0));
-    expect(schedule1.manualSteps.map((step) => step.code)).toContain("FORM_2555_REQUIRED");
+    expect(schedule1.manualSteps.map((step) => step.code)).not.toContain("FORM_2555_REQUIRED");
     const issues: Parameters<typeof reconcileSupportingForms>[2] = [];
     reconcileSupportingForms(result, { f1040s1: schedule1, f1040sc: [mapScheduleCFields(input, result)] }, issues);
     expect(JSON.stringify(issues)).toBe("[]");
