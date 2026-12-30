@@ -57,8 +57,8 @@ interface SnapshotDiff {
 }
 
 function calculatedStates(result: TaxCalculationResult) {
-  if (result.stateReturns && result.stateReturns.length > 0) return result.stateReturns;
-  return result.state.status === "calculated" ? [result.state] : [];
+  const states = result.stateReturns && result.stateReturns.length > 0 ? result.stateReturns : [result.state];
+  return states.filter((state) => state.status === "calculated");
 }
 
 export function snapshotReturn(result: TaxCalculationResult): ReturnSnapshot {
