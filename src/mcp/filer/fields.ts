@@ -360,7 +360,7 @@ export async function applyFilerToPrefixedStatePacket(
       if (rawName === undefined) continue;
       const sharedSpouse = mfs && STATE_MFS_SHARED_SPOUSE_KEYS.has(key);
       const mfsTag = mfs ? STATE_MFS_SPOUSE_TAGS[key]?.[rawName] : undefined;
-      const tag = mfsTag ?? STATE_IDENTITY_TAGS[key]?.[rawName];
+      const tag = mfsTag ?? stateIdentityTagsFor(key, input.taxYear)?.[rawName];
       if (tag !== undefined && fill(field, tag, filer, filer.primary, joint, false, false, sharedSpouse || mfsTag !== undefined)) {
         filledFields += 1;
         break;
