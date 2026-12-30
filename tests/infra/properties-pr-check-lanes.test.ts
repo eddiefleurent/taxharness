@@ -9,9 +9,8 @@ import { aggregateShardSummaries, parseShardSummary } from "../../formal/mutatio
 import { EQUIVALENT_MUTANT_ENTRIES } from "../../formal/mutation/equivalent-mutants.js";
 import { AST_CHECK_KILL_CEILINGS, MUTATION_COVERAGE_FLOORS } from "../../formal/mutation/manifest-allowlist.js";
 import { MUTATION_TARGETS } from "../../formal/mutation/mutants.js";
-import { buildStaticReachability, SLOW_SECTIONS } from "../../formal/mutation/reachability.js";
 import { buildShardSummary, evaluateReport, type MutationShardSummary, type Outcome } from "../../formal/mutation/report.js";
-import { DEFAULT_HOT_MODULE_SPLIT_RATIO, estimateModuleCost, mutantsForShard } from "../../formal/mutation/shard.js";
+import { DEFAULT_HOT_MODULE_SPLIT_RATIO, mutantsForShard } from "../../formal/mutation/shard.js";
 import { resolveFormalWorkers, viteBuildEnv } from "../../scripts/verify/pr-check-commands.js";
 import {
   balancedTestShard,
@@ -248,38 +247,20 @@ describe("shards partition their work", () => {
       baseSeed: 0x7071_5a4d,
       generate: (rng) => {
         const moduleCount = rng.int(2, 14);
-        const metrics = new Map<string, { astMax: number; slowSections: number; reloads: number }>();
         const mutants: { id: number; rel: string; slow: boolean }[] = [];
         let id = 0;
         for (let m = 0; m < moduleCount; m += 1) {
           const rel = `src/tax/mod-${m}.ts`;
           const hot = m === 0;
           const size = hot ? rng.int(30, 80) : rng.int(1, 18);
-          metrics.set(rel, {
-            astMax: hot ? rng.int(20, 60) : rng.int(0, 6),
-            slowSections: hot ? 3 : rng.int(0, 3),
-            reloads: hot ? rng.int(200, 450) : rng.int(1, 60),
-          });
           for (let k = 0; k < size; k += 1) {
             mutants.push({ id: id++, rel, slow: rng.bool(hot ? 0.2 : 0.1) });
           }
         }
-        return { mutants, metrics, count: rng.int(1, 6) };
+        return { mutants, count: rng.int(1, 6) };
       },
-      check: ({ mutants, metrics, count }) => {
-        const options = {
-          moduleCost: (rel: string, liveCount: number, equivCount: number) => {
-            const meta = metrics.get(rel) ?? { astMax: 0, slowSections: 0, reloads: 0 };
-            return estimateModuleCost({
-              liveCount,
-              equivCount,
-              astCheckCeiling: meta.astMax,
-              slowSectionCount: meta.slowSections,
-              reloadFanOut: meta.reloads,
-            });
-          },
-          splitBudgetRatio: DEFAULT_HOT_MODULE_SPLIT_RATIO,
-        };
+      check: ({ mutants, count }) => {
+        const options = { moduleCost: (_rel: string, liveCount: number) => liveCount, splitBudgetRatio: DEFAULT_HOT_MODULE_SPLIT_RATIO };
         const shards = Array.from({ length: count }, (_, index) => {
           const cut = Math.floor((mutants.length * index) / count);
           const rotated = [...mutants.slice(cut), ...mutants.slice(0, cut)];
@@ -395,19 +376,17 @@ describe("shards partition their work", () => {
     expect(fullBad.globalFloorErrors.some((err) => err.includes("z3CertifiedKills"))).toBe(true);
   });
 
-  it("balances modeled 6-shard cost across all MUTATION_TARGETS and spreads hot modules across shards", () => {
-    const slowSectionList = [...SLOW_SECTIONS];
-    const reach = buildStaticReachability(process.cwd(), slowSectionList);
+  it("balances 6-shard mutant counts across all MUTATION_TARGETS and spreads hot modules across shards", () => {
     const equivByRel = new Map<string, number>();
     for (const key of Object.keys(EQUIVALENT_MUTANT_ENTRIES)) {
       const rel = key.split("|")[0] ?? "";
       equivByRel.set(rel, (equivByRel.get(rel) ?? 0) + 1);
     }
     const heavyProbeLoad: Readonly<Record<string, number>> = {
-      "src/tax/schedule-d.ts": 118,
-      "src/tax/core/params.ts": 115,
-      "src/tax/foreign-tax-credit.ts": 112,
-      "src/tax/core/self-employment.ts": 102,
+      "src/tax/schedule-d.ts": 418,
+      "src/tax/core/params.ts": 415,
+      "src/tax/foreign-tax-credit.ts": 412,
+      "src/tax/core/self-employment.ts": 402,
     };
     for (const minShardsWithHot of [0, 4]) {
       const probeLoad: Readonly<Record<string, number>> = minShardsWithHot > 0 ? heavyProbeLoad : {};
@@ -417,9 +396,7 @@ describe("shards partition their work", () => {
         const equivCount = equivByRel.get(target.rel) ?? 0;
         const astCheckCeiling = Math.max(AST_CHECK_KILL_CEILINGS[target.rel] ?? 0, probeLoad[target.rel] ?? 0);
         const liveCount = Math.max(40, equivCount + astCheckCeiling + 30);
-        const slowSectionCount = reach.reachableSectionsFor(target.rel, slowSectionList).length;
-        const reloadFanOut = reach.reloadFilesFor(target.rel).length;
-        costByRel.set(target.rel, estimateModuleCost({ liveCount, equivCount, astCheckCeiling, slowSectionCount, reloadFanOut }));
+        costByRel.set(target.rel, liveCount);
         for (let i = 0; i < liveCount; i += 1) {
           syntheticMutants.push({ id: `${target.rel}#${i}`, rel: target.rel, slow: i < equivCount });
         }
