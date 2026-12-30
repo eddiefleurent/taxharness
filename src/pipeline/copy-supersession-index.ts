@@ -23,6 +23,13 @@ export interface StateLocalSnapshot {
   locality?: string;
 }
 
+export interface CopySupersessionWork {
+  entriesIndexed: number;
+  coveringChecks: number;
+  disjointBucketChecks: number;
+  disjointPeerChecks: number;
+}
+
 export interface CopySupersessionOptions<T extends object> {
   identities?: RecordIdentities;
   docIds?: RecordDocIds;
@@ -33,6 +40,7 @@ export interface CopySupersessionOptions<T extends object> {
   summaryFlags?: RecordSummaryFlags;
   mergeLineage?: RecordMergeLineage;
   ownerOf?: (record: T) => string;
+  work?: CopySupersessionWork;
 }
 
 export interface IndexedEntry<T extends object> {
@@ -168,6 +176,7 @@ export function partitionEntries<T extends object>(
   for (let i = 0; i < records.length; i++) {
     const record = records[i];
     if (!record) continue;
+    if (options.work) options.work.entriesIndexed += 1;
     const entry = buildIndexedEntry(record, i, 0, federalKeyOf, stateLocalOf, options);
     entries.push(entry);
     if (entry.docs.size === 0) continue;
@@ -227,6 +236,8 @@ function statesDisjoint(left: readonly string[], right: readonly string[]): bool
 export class DisjointStateBucketIndex<T extends object> {
   private readonly byDoc = new Map<string, Map<string, SigBucket<T>>>();
 
+  constructor(private readonly work?: CopySupersessionWork) {}
+
   add(entry: IndexedEntry<T>): void {
     if (entry.inBuckets) return;
     entry.inBuckets = true;
@@ -280,6 +291,7 @@ export class DisjointStateBucketIndex<T extends object> {
       for (let i = lowerBound(list, fromSlotIdx); i < list.length; i++) {
         const other = list[i];
         if (!other) continue;
+        if (this.work) this.work.disjointPeerChecks += 1;
         if (other.slotIdx >= (best?.slotIdx ?? toSlotIdx)) break;
         if (!fits(states, other) || !lifecyclesCompatible(probe.lifecycle, other.lifecycle)) continue;
         if (!compatibleText(probe.recipient, other.recipient) || !compatibleText(probe.account, other.account)) continue;
@@ -292,6 +304,7 @@ export class DisjointStateBucketIndex<T extends object> {
       const sigMap = this.byDoc.get(docId);
       if (!sigMap) continue;
       for (const bucket of sigMap.values()) {
+        if (this.work) this.work.disjointBucketChecks += 1;
         if (!statesDisjoint(probe.uniqueStates, bucket.states)) continue;
         if (probe.account === "") {
           scanList(bucket.states, bucket.all);
