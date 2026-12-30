@@ -135,7 +135,7 @@ function extractScheduleASchemaKeys(schemaSource: string, healthGivingSchemaSour
   return [...baseKeys, ...extraKeys].sort();
 }
 
-function verifyExhaustiveness(schemaSource: string, healthGivingSchemaSource: string): void {
+function verifyExhaustiveness(schemaSource: string, healthGivingSchemaSource: string, form2210SchemaSource: string): void {
   const runtimeKeys = Object.keys(ScheduleAInputSchema.shape).sort((a, b) => a.localeCompare(b));
   const strategyKeys = Object.keys(SCHEDULE_A_MERGE_STRATEGIES).sort((a, b) => a.localeCompare(b));
   const sourceKeys = extractScheduleASchemaKeys(schemaSource, healthGivingSchemaSource);
@@ -146,9 +146,9 @@ function verifyExhaustiveness(schemaSource: string, healthGivingSchemaSource: st
   assert(JSON.stringify(carryKeys) === JSON.stringify(expectedCarryKeys), `exhaustiveness: CARRYFORWARD_FIELD_REGISTRY mismatch`);
   const form2210RuntimeKeys = Object.keys(Form2210InputSchema.shape).sort((a, b) => a.localeCompare(b));
   const form2210SourceKeys = extractObjectKeys(
-    schemaSource,
+    form2210SchemaSource,
     "const Form2210InputBaseSchema = z.object({",
-    "Form2210InputSchema in src/tax/core/schemas-forms.ts",
+    "Form2210InputSchema in src/tax/core/schemas-form-2210.ts",
   ).sort((a, b) => a.localeCompare(b));
   assert(JSON.stringify(form2210RuntimeKeys) === JSON.stringify(form2210SourceKeys), `exhaustiveness: Form2210InputSchema keys mismatch`);
   assertConservationRegistryExhaustive();
@@ -486,7 +486,12 @@ function assertThrows(fn: () => void, message: string): void {
   assert(caught, message);
 }
 
-function runSelfTests(returnMergeScheduleASource: string, schemaSource: string, healthGivingSchemaSource: string): void {
+function runSelfTests(
+  returnMergeScheduleASource: string,
+  schemaSource: string,
+  healthGivingSchemaSource: string,
+  form2210SchemaSource: string,
+): void {
   assertThrows(
     () =>
       checkOrderedAnchors(
@@ -504,6 +509,7 @@ function runSelfTests(returnMergeScheduleASource: string, schemaSource: string, 
           "possessionIncomeExclusionCents: NonNegativeCentsSchema.optional(),\n  syntheticUnmappedFieldCents: NonNegativeCentsSchema.optional(),",
         ),
         healthGivingSchemaSource,
+        form2210SchemaSource,
       ),
     "self-test: exhaustiveness check failed to reject synthetic unmapped Schedule A field",
   );
@@ -530,11 +536,12 @@ function runSelfTests(returnMergeScheduleASource: string, schemaSource: string, 
   assertThrows(
     () =>
       verifyExhaustiveness(
-        schemaSource.replace(
+        schemaSource,
+        healthGivingSchemaSource,
+        form2210SchemaSource.replace(
           "letIrsCalculatePenalty: z.boolean().optional(),",
           "letIrsCalculatePenalty: z.boolean().optional(),\n  syntheticForm2210Field: z.boolean().optional(),",
         ),
-        healthGivingSchemaSource,
       ),
     "self-test: exhaustiveness check failed to reject synthetic unmapped Form2210 field",
   );
@@ -575,13 +582,14 @@ function main(): void {
   const returnMergeScheduleASource = readFileSync(path.join(ROOT, "src/pipeline/return-merge-schedule-a.ts"), "utf8");
   const schemaSource = readFileSync(path.join(ROOT, "src/tax/core/schemas-forms.ts"), "utf8");
   const healthGivingSchemaSource = readFileSync(path.join(ROOT, "src/tax/core/schemas-health-giving.ts"), "utf8");
+  const form2210SchemaSource = readFileSync(path.join(ROOT, "src/tax/core/schemas-form-2210.ts"), "utf8");
   checkOrderedAnchors("src/pipeline/return-merge.ts", returnMergeSource, RETURN_MERGE_ANCHORS);
   checkOrderedAnchors("src/pipeline/return-merge-schedule-a.ts", returnMergeScheduleASource, RETURN_MERGE_SCHEDULE_A_ANCHORS);
-  verifyExhaustiveness(schemaSource, healthGivingSchemaSource);
+  verifyExhaustiveness(schemaSource, healthGivingSchemaSource, form2210SchemaSource);
   verifyScheduleAInvariants();
   verifyCarryforwardAndIdempotency();
-  runSelfTests(returnMergeScheduleASource, schemaSource, healthGivingSchemaSource);
-  console.log("return-merge formal check: ok (31 Schedule A fields, 11 Form 2210 fields, 11 carryforward fields, 23 conservation form families, 24 ordered anchors)");
+  runSelfTests(returnMergeScheduleASource, schemaSource, healthGivingSchemaSource, form2210SchemaSource);
+  console.log("return-merge formal check: ok (31 Schedule A fields, 12 Form 2210 fields, 11 carryforward fields, 23 conservation form families, 24 ordered anchors)");
   console.log("RESULT ok");
 }
 
