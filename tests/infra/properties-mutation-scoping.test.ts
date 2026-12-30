@@ -95,6 +95,28 @@ describe("equivalence edits select only the modules whose claims changed", () =>
     expect(selected.length).toBeGreaterThan(0);
   });
 
+  it("scopes a category-only change with the same reason to that key's module", async () => {
+    const root = equivalenceRepo();
+    const text = readFileSync(path.join(root, SPLIT_FILE), "utf8");
+    const reference = /\[`\$\{([A-Z0-9_]+)\}\|[^`]*`\]:\s*yearCoincidence\(([A-Z0-9_]+)\)/.exec(text);
+    expect(reference).not.toBeNull();
+    const moduleConstant = reference?.[1] ?? "";
+    const reasonConstant = reference?.[2] ?? "";
+    const expected = new RegExp(`^const ${moduleConstant} = "(src/[^"|]+)`, "m").exec(text)?.[1] ?? "";
+    edit(root, SPLIT_FILE, `yearCoincidence(${reasonConstant})`, `mathEntry(${reasonConstant})`);
+    expect(await selectedSinceBase(root)).toEqual([expected]);
+  });
+
+  it("detects an uncommitted working-tree claim edit", async () => {
+    const root = equivalenceRepo();
+    edit(root, MAIN_FILE, SPREAD, `${entry("src/tax/section-1244.ts")}${SPREAD}`);
+    const modules = await changedEquivalenceModules(root, "base", [MAIN_FILE]);
+    const selected = selectTargetsForChangedFiles([MAIN_FILE], MUTATION_TARGETS, new Map(), undefined, modules).targets.map(
+      (target) => target.rel,
+    );
+    expect(selected).toEqual(["src/tax/section-1244.ts"]);
+  });
+
   it("falls back to the full suite when a key names a module that is not a target", async () => {
     const root = equivalenceRepo();
     edit(root, MAIN_FILE, SPREAD, `${entry("src/tax/no-such-module.ts")}${SPREAD}`);

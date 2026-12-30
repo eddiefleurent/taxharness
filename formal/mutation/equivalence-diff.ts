@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type ts from "typescript5";
@@ -55,6 +56,19 @@ export function equivalenceLogic(rel: string, text: string): string {
   return [...usedConstants.map((statement) => statement.getText(source)), ...logic.map((part) => part.text)].join("\n");
 }
 
+interface EquivalenceEntryData {
+  readonly category: string;
+  readonly reason: string;
+}
+
+interface EquivalenceModule {
+  readonly EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntryData>>;
+}
+
+function entrySignatures(entries: Readonly<Record<string, EquivalenceEntryData>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(entries).map(([key, entry]) => [key, `${entry.category}\u0000${entry.reason}`]));
+}
+
 export function loadEquivalences(root: string, ref: string): Promise<Record<string, string>> {
   return withTree(root, ref, null, async (dir) => {
     const module: { EQUIVALENT_MUTANTS: Record<string, string> } = await import(path.join(dir, "formal/mutation/equivalent-mutants.ts"));
@@ -62,8 +76,24 @@ export function loadEquivalences(root: string, ref: string): Promise<Record<stri
   });
 }
 
+export function loadEquivalenceSignatures(root: string, ref: string): Promise<Record<string, string>> {
+  return withTree(root, ref, null, async (dir) => {
+    const module: EquivalenceModule = await import(path.join(dir, "formal/mutation/equivalent-mutants.ts"));
+    return entrySignatures(module.EQUIVALENT_MUTANT_ENTRIES);
+  });
+}
+
+export async function loadWorkingEquivalenceSignatures(root: string): Promise<Record<string, string>> {
+  const module: EquivalenceModule = await import(path.join(root, "formal/mutation/equivalent-mutants.ts"));
+  return entrySignatures(module.EQUIVALENT_MUTANT_ENTRIES);
+}
+
 function textAt(root: string, ref: string, rel: string): string {
   return execFileSync("git", ["show", `${ref}:${rel}`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+}
+
+function workingText(root: string, rel: string): string {
+  return readFileSync(path.join(root, rel), "utf8");
 }
 
 export async function changedEquivalenceModules(root: string, baseRef: string, changedFiles: readonly string[]): Promise<string[] | null> {
@@ -71,9 +101,9 @@ export async function changedEquivalenceModules(root: string, baseRef: string, c
   if (files.length === 0) return [];
   try {
     const base = mergeBase(root, baseRef);
-    if (files.some((rel) => equivalenceLogic(rel, textAt(root, base, rel)) !== equivalenceLogic(rel, textAt(root, "HEAD", rel)))) return null;
-    const before = await loadEquivalences(root, base);
-    const after = await loadEquivalences(root, "HEAD");
+    if (files.some((rel) => equivalenceLogic(rel, textAt(root, base, rel)) !== equivalenceLogic(rel, workingText(root, rel)))) return null;
+    const before = await loadEquivalenceSignatures(root, base);
+    const after = await loadWorkingEquivalenceSignatures(root);
     const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((key) => before[key] !== after[key]);
     return [...new Set(keys.map((key) => key.split("|")[0] ?? ""))].sort();
   } catch (error: unknown) {
