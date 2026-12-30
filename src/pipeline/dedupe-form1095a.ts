@@ -1,7 +1,6 @@
 import type { Form8962Month } from "../tax/core/form-8962.js";
 import type { Form1095A, TaxReturnInputDraft } from "../tax/core/schemas.js";
-import { type Form8962DraftInput, mergeForm8962 } from "../tax/index.js";
-import { deriveForm8962Coverage, type Form8962Coverage } from "./dedupe-form1095a-coverage.js";
+import { deriveForm8962Coverage, type Form8962Coverage, type Form8962DraftInput, mergeForm8962 } from "../tax/index.js";
 import { mergeRecordsWithUniqueIds } from "./dedupe-record-merge.js";
 import { isCorrectedDraftRecord, normalizePersistedAccountLast4, reconcileCrossBatchKind } from "./draft-lifecycle-merge.js";
 import type { RecordLifecycles } from "./statement-lifecycle.js";

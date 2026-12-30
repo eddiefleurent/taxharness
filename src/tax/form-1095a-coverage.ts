@@ -1,5 +1,8 @@
-import type { Form8962Month } from "../tax/core/form-8962.js";
-import { sumSafeCents } from "../tax/core/money.js";
+import type { EngineWarning } from "./core/engine-warning.js";
+import { Form8962InputSchema, type Form8962Month } from "./core/form-8962.js";
+import { sumSafeCents } from "./core/money.js";
+import { taxParamsFor } from "./core/params.js";
+import type { TaxReturnInput, TaxReturnInputDraft } from "./core/schemas.js";
 
 type Form1095ACoverageSource = { months?: ReadonlyArray<{ month: number } & Form8962Month>; annual?: Form8962Month };
 export type Form8962Coverage = { months: Form8962Month[] } | { annual: Form8962Month };
@@ -77,4 +80,42 @@ export function deriveForm8962Coverage(
       aptcCents: sumSafeCents(annuals.map((a) => a.aptcCents)),
     },
   };
+}
+
+export function normalizeMarketplaceDraft(input: TaxReturnInputDraft): TaxReturnInputDraft {
+  const form = input?.form8962;
+  if (!input?.form1095As?.length || !form || typeof form !== "object" || Array.isArray(form)) return input;
+  if (Object.keys(form).length === 0) return { ...input, form8962: undefined };
+  if (Array.isArray(form.months) && !form.months.length) {
+    const { months: _months, ...rest } = form;
+    return { ...input, form8962: Object.keys(rest).length ? rest : undefined };
+  }
+  return input;
+}
+
+export function foldForm1095As(input: TaxReturnInput, warnings: EngineWarning[]): TaxReturnInput["form8962"] {
+  const existing = input.form8962;
+  const policies = input.form1095As;
+  if (!policies?.length || existing?.months?.length || existing?.annual) return existing;
+  const warn = (message: string) => warnings.push({ code: "FORM_1095_A_COVERAGE_REVIEW", message });
+  const coverage = deriveForm8962Coverage(policies, warn);
+  if (policies.some((policy) => !policy.months.length && !policy.annual)) {
+    warn("Form 1095-A is missing coverage amounts. Enter monthly premiums, SLCSP and APTC before filing.");
+  }
+  if (!coverage) return existing;
+  if ("annual" in coverage) {
+    warn("Only annual Form 1095-A totals were available. Verify eligibility for annual reconciliation or enter monthly Form 8962 amounts.");
+  }
+  const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
+  const adults = params.includesSpouseWages && !input.spouseClaimable ? 2 : 1;
+  const familySize =
+    adults + (input.federalDependentCredits?.dependents?.length ?? { single: 0, mfj: 0, mfs: 0, hoh: 1 }[input.filingStatus]);
+  if (!existing && familySize > 20)
+    warn("The inferred Form 8962 family size exceeds the supported maximum of 20. Verify the calculation before filing.");
+  return Form8962InputSchema.parse({
+    familySize: Math.min(20, familySize),
+    region: input.state === "AK" ? "alaska" : input.state === "HI" ? "hawaii" : "contiguous",
+    ...existing,
+    ...coverage,
+  });
 }

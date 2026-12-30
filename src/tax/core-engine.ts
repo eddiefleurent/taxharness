@@ -9,6 +9,7 @@ import { calculateFederalHouseholdCredits } from "./federal-household-credits.js
 import { calculateFederalOtherTaxes } from "./federal-other-taxes.js";
 import { assembleFederalStateContext } from "./federal-state-context.js";
 import { internationalOutcome } from "./foreign-assets.js";
+import { normalizeMarketplaceDraft } from "./form-1095a-coverage.js";
 import { evaluateForm2210SafeHarbor, form2210EstimatedPaymentsCents } from "./form-2210.js";
 import { buildReturnForm2210Inputs } from "./form-2210-schedule-ai.js";
 import { calculateForm2555, expandForm2555, form2555RegularTax } from "./form-2555.js";
@@ -36,7 +37,9 @@ export function calculateReturnWithState(
   rawInput: TaxReturnInputDraft,
   resolveStateModule: StateModuleResolver = () => undefined,
 ): TaxCalculationResult {
-  const { input: raw, warnings: collectionWarnings } = expandFormCollections(TaxReturnInputSchema.parse(rawInput));
+  const { input: raw, warnings: collectionWarnings } = expandFormCollections(
+    TaxReturnInputSchema.parse(normalizeMarketplaceDraft(rawInput)),
+  );
   const params = taxParamsFor(raw.taxYear, raw.filingStatus, raw.qualifyingSurvivingSpouse === true);
   const k1Expansion = expandReturnScheduleK1s(raw, params.includesSpouseWages);
   const sourceInput = expandForm2555(k1Expansion.input, params, makeLineMath(raw.roundingMode));
