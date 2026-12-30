@@ -6,6 +6,7 @@ import { afterEach, expect } from "vitest";
 import { dispatchLocalFilingPacket } from "../../src/mcp/packet/filing-packet.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { testWithOfficialForms as test } from "../helpers/official-forms.js";
+import { pdfPages } from "../helpers/pdf-pages.js";
 
 const tempDirs: string[] = [];
 
@@ -109,7 +110,8 @@ test("emits exactly one Form 2555 attachment warning with the exact exclusion an
       };
       if (response.isError) throw new Error(payload.error ?? "Filing packet failed");
       const warnings = payload.warnings ?? [];
-      const form2555Warnings = warnings.filter((warning) => warning.includes("Form 2555"));
+      const form2555Warnings = warnings.filter((warning) => /Form 2555/i.test(warning));
+      expect(form2555Warnings).toHaveLength(1);
       expect(form2555Warnings).toEqual([
         `Complete and attach a Form 2555 for each person claiming the exclusion: ${usd(expectedExclusionCents)} on Schedule 1, line 8d and ${usd(expectedHousingDeductionCents)} of housing deduction on line 24j.`,
       ]);
@@ -123,4 +125,62 @@ test("emits exactly one Form 2555 attachment warning with the exact exclusion an
     }),
     { numRuns: 8 },
   );
+});
+
+function wagesDraft(taxYear: TaxReturnInputDraft["taxYear"]): TaxReturnInputDraft {
+  return {
+    taxYear,
+    filingStatus: "single",
+    roundingMode: "wholeDollar",
+    state: "none",
+    federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
+    form2210: { priorYearTaxCents: 0, letIrsCalculatePenalty: true },
+    w2s: [{ id: "w1", employer: "Expat Co", owner: "primary", box1WagesCents: 15_000_000, box2FedWithheldCents: 2_000_000 }],
+    foreignEarnedIncome: [
+      {
+        qualifyingTest: "bona_fide_residence",
+        qualifyingDays: 365,
+        foreignEarnedWagesCents: 5_000_000,
+        housingExpensesCents: 1_000_000,
+        electHousingExclusion: false,
+      },
+    ],
+  };
+}
+
+test.each([2024, 2026] as const)("emits exactly one Form 2555 attachment warning for transfer-sheet tax year %i", async (taxYear) => {
+  const outputDir = mkdtempSync(join(tmpdir(), "taxharness-form2555-transfer-"));
+  tempDirs.push(outputDir);
+  const response = await dispatchLocalFilingPacket({ input: wagesDraft(taxYear), outputDir, includeState: false });
+  const payload = JSON.parse(String(response.content[0]?.text)) as { error?: string; warnings?: string[] };
+  if (response.isError) throw new Error(payload.error ?? "Filing packet failed");
+  const warnings = payload.warnings ?? [];
+  const form2555Warnings = warnings.filter((warning) => /Form 2555/i.test(warning));
+  expect(form2555Warnings).toHaveLength(1);
+  expect(form2555Warnings[0]).toBe(
+    "Complete and attach a Form 2555 for each person claiming the exclusion: $50,000.00 on Schedule 1, line 8d and $0.00 of housing deduction on line 24j.",
+  );
+});
+
+test.each([2025, 2026] as const)("does not duplicate the Form 2555 reminder in the packet PDF for tax year %i", async (taxYear) => {
+  const outputDir = mkdtempSync(join(tmpdir(), "taxharness-form2555-pdf-"));
+  tempDirs.push(outputDir);
+  const response = await dispatchLocalFilingPacket({ input: wagesDraft(taxYear), outputDir, includeState: false });
+  const payload = JSON.parse(String(response.content[0]?.text)) as { error?: string; files?: Array<{ kind: string; path: string }> };
+  if (response.isError) throw new Error(payload.error ?? "Filing packet failed");
+  const federalPath = payload.files?.find((file) => file.kind === "federal_packet")?.path;
+  if (!federalPath) throw new Error("Missing federal packet PDF");
+  const packetText = (await pdfPages(federalPath))
+    .flat()
+    .map((item) => item.str)
+    .join(" ")
+    .replace(/\s+/g, " ");
+  const reminder = "Complete and attach a Form 2555 for each person claiming the exclusion";
+  expect(packetText.split(reminder).length - 1).toBe(1);
+  const coverText = (await pdfPages(join(outputDir, "00-cover-checklist.pdf")))
+    .flat()
+    .map((item) => item.str)
+    .join(" ")
+    .replace(/\s+/g, " ");
+  expect(coverText.split(reminder).length - 1).toBe(0);
 });

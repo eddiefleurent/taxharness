@@ -348,7 +348,15 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     writePdfExclusive(coverPath, coverBytes, writtenPaths);
     files.unshift({ kind: "cover_checklist", path: coverPath, bytes: coverBytes.byteLength, isOfficialForm: false });
     const hasWorksheet = stateExports.some((s) => !s.isOfficialForm);
-    const warnings = [...packetWarnings, ...federalPacket.warnings, ...voucherWarnings, ...stateWarnings];
+    const warnings = [
+      ...new Set([
+        ...packetWarnings,
+        ...federalPacket.warnings,
+        ...federalPacket.readiness.manualSteps.map((step) => step.message),
+        ...voucherWarnings,
+        ...stateWarnings,
+      ]),
+    ];
     const handFillPiiFields = identityPrefilled
       ? [
           ...plan.paperPacket.handFillPiiFields.filter(
