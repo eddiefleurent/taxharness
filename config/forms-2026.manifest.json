@@ -6,7 +6,9 @@
     "AZ": { "fullYear": "Form 140", "partYear": "Form 140PY", "nonresident": "Form 140NR" },
     "WI": { "fullYear": "Form 1", "partYear": "Form 1NPR", "nonresident": "Form 1NPR" },
     "MN": { "fullYear": "Form M1", "partYear": "Form M1 + Schedule M1NR", "nonresident": "Form M1 + Schedule M1NR" },
-    "KS": { "fullYear": "K-40", "partYear": "K-40 + Schedule S Part B", "nonresident": "K-40 + Schedule S Part B" }
+    "KS": { "fullYear": "K-40", "partYear": "K-40 + Schedule S Part B", "nonresident": "K-40 + Schedule S Part B" },
+    "IN": { "fullYear": "IT-40", "partYear": "IT-40PNR", "nonresident": "IT-40PNR" },
+    "MD": { "fullYear": "Form 502", "partYear": "Form 502", "nonresident": "Form 505" }
   },
   "federal": {
     "core": {
@@ -86,7 +88,12 @@
       "az_140py": "AZ",
       "az_140nr": "AZ",
       "wi_form1npr": "WI",
-      "mn_m1nr": "MN"
+      "mn_m1nr": "MN",
+      "in_it40": "IN",
+      "in_it40pnr": "IN",
+      "ks_s_partb": "KS",
+      "md_502": "MD",
+      "md_505": "MD"
     },
     "creditSchedules": {},
     "amendment": {
@@ -99,7 +106,9 @@
         "az_140",
         "wi_form1",
         "mn_m1",
-        "ks_k40"
+        "ks_k40",
+        "in_it40",
+        "md_502"
       ],
       "residency": [
         "nj_1040",
@@ -109,7 +118,11 @@
         "az_140py",
         "az_140nr",
         "wi_form1npr",
-        "mn_m1nr"
+        "mn_m1nr",
+        "in_it40pnr",
+        "ks_k40",
+        "ks_s_partb",
+        "md_505"
       ]
     }
   },
@@ -596,6 +609,41 @@
       "category": "state_amendment",
       "url": "https://revenue.wi.gov/TaxForms2026/2026-ScheduleARf.pdf",
       "sha256": "62dedb0214e6596321eb3877d4be8fbe3fa5b642a7a37dce9d034eedac4919d3"
+    },
+    "in_it40": {
+      "file": "states/in_it40.pdf",
+      "jurisdiction": "IN",
+      "category": "state_official",
+      "url": "https://forms.in.gov/Download.aspx?id=17294",
+      "sha256": "8bce032df6070aa233d2c2edd491d88effcfd9cf90b0fe7d70591c93c38d06b4"
+    },
+    "in_it40pnr": {
+      "file": "states/in_it40pnr.pdf",
+      "jurisdiction": "IN",
+      "category": "state_official",
+      "url": "https://forms.in.gov/Download.aspx?id=17299",
+      "sha256": "bf49c5e15db11d0de3f7f487bae2e3bd3de4e728efcb7ae0f2e9d592f4aabca0"
+    },
+    "ks_s_partb": {
+      "file": "states/ks_s_partb.pdf",
+      "jurisdiction": "KS",
+      "category": "state_official",
+      "url": "https://ksrevenue.gov/pdf/schs26.pdf",
+      "sha256": "8f9771e2ed1b1b0b68d4ec45a0cd1b70bce7290ca9b1511d20b80117b9712055"
+    },
+    "md_502": {
+      "file": "states/md_502.pdf",
+      "jurisdiction": "MD",
+      "category": "state_official",
+      "url": "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/502.pdf",
+      "sha256": "fa2ec0c0ac51f2cb43028882531a24ce643d71750d67a96a0cc374e425b33877"
+    },
+    "md_505": {
+      "file": "states/md_505.pdf",
+      "jurisdiction": "MD",
+      "category": "state_official",
+      "url": "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/505.pdf",
+      "sha256": "7a273ff02e3284c87194ff9b2ab5d2c41ba090cd3a8c3ee30291ac8a2720e3fc"
     }
   }
 }

@@ -56,6 +56,26 @@ export const MD_505_FIELDS = {
   totalDueCents55: "52 Enter Cents 2",
 } as const;
 
+export const MD_505_2026_FIELD_OVERRIDES = {
+  otherAdditions19: "19. Enter other additions to income from Instruction 13",
+  additionsTotal20: "20. Enter Total additions (Add lines 18 and 19. See instructions.) 1",
+  federalPlusAdditions21: "21.EnterTotal federal adjusted gross income and Maryland additions (Add lines 17 (Column 1) and 20.) 1",
+  subtractionsTotal24: "24. Enter Total subtractions (Add lines 22 and 23. See instructions.) 1",
+  mdAgiBeforeNonMd25: "25. Enter Maryland adjusted gross income before subtraction of non-Maryland income. (Subtract line 3",
+  deduction26a: "26a. Enter deduction 1",
+  deductionAmount26: "26. Enter amount (Multiply lines 26a or 26d by the AGI factor.) 1",
+  netIncome27: "27. Enter Net income (Subtract line 26 from line 25.) 1",
+  exemptionTotal28: "28. Enter Total exemption amount (from EXEMPTIONS area, page 1) See Instruction 12",
+  agiFactorWhole29: "29. Enter your AGI factor 1",
+  agiFactorFraction29: "29. Enter your AGI factor (from worksheet in Instruction 14) 1",
+  exemptionAllowance30: "30. Maryland exemption allowance (Multiply line 28 by line 29.) 1",
+  taxableIncome31: "31. Enter Taxable net income (Subtract line 30 from line 27.) Figure tax on Form 505NR 1",
+} as const;
+
+export function md505FieldsForYear(taxYear: number): Record<keyof typeof MD_505_FIELDS, string> {
+  return taxYear >= 2026 ? { ...MD_505_FIELDS, ...MD_505_2026_FIELD_OVERRIDES } : MD_505_FIELDS;
+}
+
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
 
@@ -67,7 +87,7 @@ function splitDollarsCents(cents: number, roundingMode?: string): [string, strin
 }
 
 export function mapMd505Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
-  const F = MD_505_FIELDS;
+  const F = md505FieldsForYear(input.taxYear);
   const fedAgi = r.federal.agiCents;
   const additions = sumSafeCents([lineOf(s, "3"), lineOf(s, "PTET-ADD"), lineOf(s, "PTET-OOS-ADD")]);
   const fedPlusAdditions = sumSafeCents([fedAgi, additions]);

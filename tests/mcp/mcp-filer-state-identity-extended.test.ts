@@ -420,7 +420,7 @@ async function expectKyDirectFill(stateCase: StateCase): Promise<void> {
 
 describe("state filer identity auto-fill over real 2025 PDFs", () => {
   test("maps only field names that exist on the real 2025 state templates", async () => {
-    expect(Object.keys(STATE_IDENTITY_TAGS)).toHaveLength(79);
+    expect(Object.keys(STATE_IDENTITY_TAGS)).toHaveLength(89);
     const keys = [...OFFICIAL_STATE_FORM_TEMPLATE_KEYS];
     for (const key of keys) {
       const bytes = await decryptPdfIfEncrypted(

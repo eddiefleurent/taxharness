@@ -138,27 +138,15 @@ describe("typed warning readiness contract", () => {
     }
   });
 
-  it("blocks 2026 AR low-income, ID, and OR provisional returns while keeping 2025 ready", () => {
-    const cases: Array<{
-      state: "AR" | "ID" | "OR";
-      wagesCents: number;
-      code: string;
-      earnedIncomeCredit?: TaxReturnInputDraft["earnedIncomeCredit"];
-    }> = [
-      {
-        state: "AR",
-        wagesCents: dollars(15_000),
-        code: "AR_LOW_INCOME_TABLE_2026_ESTIMATE",
-        earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false },
-      },
+  it("blocks 2026 ID and OR provisional returns while keeping 2025 ready", () => {
+    const cases: Array<{ state: "ID" | "OR"; wagesCents: number; code: string }> = [
       { state: "ID", wagesCents: dollars(60_000), code: "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE" },
       { state: "OR", wagesCents: dollars(60_000), code: "OR_TAX_TABLES_2026_ESTIMATE" },
     ];
-    for (const { state, wagesCents, code, earnedIncomeCredit } of cases) {
+    for (const { state, wagesCents, code } of cases) {
       const draft2026 = cleanReturn({
         taxYear: 2026,
         state,
-        ...(earnedIncomeCredit ? { earnedIncomeCredit } : {}),
         w2s: [
           {
             id: "w1",

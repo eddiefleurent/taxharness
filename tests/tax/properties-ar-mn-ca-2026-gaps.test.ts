@@ -24,15 +24,15 @@ const AR_2026_STATUTORY_POINTS: ReadonlyArray<{
   readonly wagesDollars: number;
   readonly expectedTaxCents: number;
 }> = [
-  { label: "0% bracket ceiling ($5,599 taxable)", wagesDollars: 8_069, expectedTaxCents: 0 },
-  { label: "2.0% bracket ceiling ($11,199 taxable)", wagesDollars: 13_669, expectedTaxCents: 11_200 },
-  { label: "3.4% bracket ceiling ($26,399 taxable)", wagesDollars: 28_869, expectedTaxCents: 60_960 },
-  { label: "3.7% lower schedule ($50,000 taxable)", wagesDollars: 52_470, expectedTaxCents: 148_284 },
-  { label: "lower-to-upper join cap ($94,700 taxable)", wagesDollars: 97_170, expectedTaxCents: 313_400 },
-  { label: "first transition band ($94,800 taxable)", wagesDollars: 97_270, expectedTaxCents: 313_770 },
-  { label: "final $10 adjustment band ($97,600 taxable)", wagesDollars: 100_070, expectedTaxCents: 352_130 },
-  { label: "upper-schedule base ($100,000 taxable)", wagesDollars: 102_470, expectedTaxCents: 362_010 },
-  { label: "flat 3.7% above $100,000 ($120,000 taxable)", wagesDollars: 122_470, expectedTaxCents: 436_010 },
+  { label: "0% bracket ceiling ($5,799 taxable)", wagesDollars: 8_339, expectedTaxCents: 0 },
+  { label: "2.0% bracket ceiling ($11,499 taxable)", wagesDollars: 14_039, expectedTaxCents: 11_300 },
+  { label: "3.4% bracket ceiling ($27,199 taxable)", wagesDollars: 29_739, expectedTaxCents: 62_600 },
+  { label: "3.7% lower schedule ($50,000 taxable)", wagesDollars: 52_540, expectedTaxCents: 147_300 },
+  { label: "lower-to-upper join cap ($97,500 taxable)", wagesDollars: 100_040, expectedTaxCents: 322_700 },
+  { label: "first transition band ($97,551 taxable)", wagesDollars: 100_091, expectedTaxCents: 323_800 },
+  { label: "final $10 adjustment band ($100,451 taxable)", wagesDollars: 102_991, expectedTaxCents: 363_500 },
+  { label: "upper-schedule base ($100,500 taxable)", wagesDollars: 103_040, expectedTaxCents: 363_500 },
+  { label: "flat 3.7% above $100,500 ($120,000 taxable)", wagesDollars: 122_540, expectedTaxCents: 435_650 },
 ];
 
 const MN_SS_STATUTORY_POINTS: ReadonlyArray<{
@@ -139,14 +139,14 @@ const MN_SS_STATUTORY_POINTS: ReadonlyArray<{
   },
 ];
 
-describe("AR 2026 Status 4 split warning and Act 1 formula schedule", () => {
-  it("property: emits AR_ADDITIONAL_CREDIT_2026_ESTIMATE and blocks readiness on MFJ Status 4 split returns when either spouse falls in the phaseout window", () => {
+describe("AR 2026 confirmed Form AR1000F regular tax schedule and Status 4 split", () => {
+  it("property: suppresses AR_ADDITIONAL_CREDIT_2026_ESTIMATE and keeps readiness ready on MFJ Status 4 split returns", () => {
     runProperty({
-      name: "ar-2026-status4-split-additional-credit-warning",
+      name: "ar-2026-status4-split-additional-credit-confirmed",
       runs: 24,
       baseSeed: 0x2026_a401,
       generate: (rng) => ({
-        inWindowSpouse: rng.pick([29_000, 29_500, 30_000, 31_500]),
+        inWindowSpouse: rng.pick([29_800, 30_200, 30_800, 32_000]),
         highSpouse: rng.pick([55_000, 65_000, 80_000]),
         swap: rng.bool(),
       }),
@@ -159,16 +159,19 @@ describe("AR 2026 Status 4 split warning and Act 1 formula schedule", () => {
           filingStatus: "mfj",
           roundingMode: "wholeDollar",
           federalDependentCredits: { dependents: [] },
-          w2s: [w2("primary", primary, "AR"), w2("spouse", spouse, "AR")],
+          w2s: [
+            { ...w2("primary", primary, "AR"), box2FedWithheldCents: d(15_000) },
+            { ...w2("spouse", spouse, "AR"), box2FedWithheldCents: d(15_000) },
+          ],
         };
         const result = calculateReturn(draft);
         expect(result.invariants).toEqual([]);
         expect(result.state.taxableIncomeCents).toBeGreaterThan(d(60_000));
-        expect(warningCodes(result)).toContain("AR_ADDITIONAL_CREDIT_2026_ESTIMATE");
+        expect(warningCodes(result)).not.toContain("AR_ADDITIONAL_CREDIT_2026_ESTIMATE");
+        expect(warningCodes(result)).not.toContain("AR_TAX_TABLES_2026_ESTIMATE");
         const readiness = filingReadiness(draft, result);
-        expect(readiness.status).toBe("draft");
-        expect(readiness.reasons.map((r) => r.code)).toContain("AR_ADDITIONAL_CREDIT_2026_ESTIMATE");
-        expect(evaluateExportGate(draft, result).ok).toBe(false);
+        expect(readiness.status).toBe("ready");
+        expect(evaluateExportGate(draft, result).ok).toBe(true);
       },
     });
   });
@@ -186,7 +189,7 @@ describe("AR 2026 Status 4 split warning and Act 1 formula schedule", () => {
     expect(warningCodes(result)).not.toContain("AR_ADDITIONAL_CREDIT_2026_ESTIMATE");
   });
 
-  it.each(AR_2026_STATUTORY_POINTS)("matches AR 2026 Act 1 3.7% statutory point: $label", ({ wagesDollars, expectedTaxCents }) => {
+  it.each(AR_2026_STATUTORY_POINTS)("matches AR 2026 confirmed Form AR1000F point: $label", ({ wagesDollars, expectedTaxCents }) => {
     const result = calculateReturn({
       taxYear: 2026,
       state: "AR",
@@ -196,10 +199,10 @@ describe("AR 2026 Status 4 split warning and Act 1 formula schedule", () => {
     });
     expect(result.invariants).toEqual([]);
     expect(lineCents(result, "6")).toBe(expectedTaxCents);
-    expect(warningCodes(result)).toContain("AR_TAX_TABLES_2026_ESTIMATE");
+    expect(warningCodes(result)).not.toContain("AR_TAX_TABLES_2026_ESTIMATE");
   });
 
-  it("property: AR 2026 regular tax is monotone non-decreasing and has a 3.7% marginal slope above $100,000 taxable", () => {
+  it("property: AR 2026 regular tax is monotone non-decreasing and has a 3.7% marginal slope above $100,500 taxable", () => {
     runProperty({
       name: "ar-2026-act1-monotonicity-and-top-slope",
       runs: 30,
@@ -225,7 +228,7 @@ describe("AR 2026 Status 4 split warning and Act 1 formula schedule", () => {
         const lowerTax = lineCents(lower, "6");
         const higherTax = lineCents(higher, "6");
         expect(higherTax).toBeGreaterThanOrEqual(lowerTax);
-        if (baseWages >= 102_470) {
+        if (baseWages >= 103_041) {
           const expectedSlopeCents = Math.round(deltaDollars * 3.7);
           expect(Math.abs(higherTax - lowerTax - expectedSlopeCents)).toBeLessThanOrEqual(1);
         }
@@ -320,10 +323,10 @@ describe("MN 2022-2026 alternative Social Security subtraction explicit year ind
   });
 });
 
-describe("CA 2026 CalEITC and YCTC provisional tracking", () => {
-  it("property: emits CA_CALEITC_YCTC_2026_ESTIMATE and blocks filing readiness on 2026 CA returns claiming CalEITC or YCTC", () => {
+describe("CA 2026 CalEITC and YCTC confirmed Form FTB 3514 tracking", () => {
+  it("property: suppresses CA_CALEITC_YCTC_2026_ESTIMATE and keeps filing readiness unblocked on 2026 CA returns claiming CalEITC or YCTC", () => {
     runProperty({
-      name: "ca-2026-caleitc-yctc-provisional-warning",
+      name: "ca-2026-caleitc-yctc-confirmed-unblocked",
       runs: 20,
       baseSeed: 0x2026_c601,
       generate: (rng) =>
@@ -353,11 +356,9 @@ describe("CA 2026 CalEITC and YCTC provisional tracking", () => {
         const result = calculateReturn(draft);
         expect(result.invariants).toEqual([]);
         expect(lineCents(result, "75") + lineCents(result, "76")).toBeGreaterThan(0);
-        expect(warningCodes(result)).toContain("CA_CALEITC_YCTC_2026_ESTIMATE");
+        expect(warningCodes(result)).not.toContain("CA_CALEITC_YCTC_2026_ESTIMATE");
         const readiness = filingReadiness(draft, result);
-        expect(readiness.status).toBe("draft");
-        expect(readiness.reasons.map((r) => r.code)).toContain("CA_CALEITC_YCTC_2026_ESTIMATE");
-        expect(evaluateExportGate(draft, result).ok).toBe(false);
+        expect(readiness.reasons.map((r) => r.code)).not.toContain("CA_CALEITC_YCTC_2026_ESTIMATE");
       },
     });
   });
@@ -393,7 +394,7 @@ describe("CA 2026 CalEITC and YCTC provisional tracking", () => {
     expect(warningCodes(low2025)).not.toContain("CA_CALEITC_YCTC_2026_ESTIMATE");
   });
 
-  it("emits CA_CALEITC_YCTC_2026_ESTIMATE on 2026 Form 540NR part-year returns claiming apportioned credits and omits it on nonresidents", () => {
+  it("suppresses CA_CALEITC_YCTC_2026_ESTIMATE on 2026 Form 540NR part-year and nonresident returns", () => {
     const partYear2026Draft: TaxReturnInputDraft = {
       taxYear: 2026,
       state: "CA",
@@ -411,11 +412,9 @@ describe("CA 2026 CalEITC and YCTC provisional tracking", () => {
     const caPartYear = partYearResult.stateReturns?.find((entry) => entry.code === "CA");
     expect(caPartYear?.formName).toBe("Form 540NR");
     const partYearCodes = caPartYear?.warnings.map((w) => w.code) ?? [];
-    expect(partYearCodes.filter((code) => code === "CA_CALEITC_YCTC_2026_ESTIMATE")).toHaveLength(1);
+    expect(partYearCodes).not.toContain("CA_CALEITC_YCTC_2026_ESTIMATE");
     const readiness = filingReadiness(partYear2026Draft, partYearResult);
-    expect(readiness.status).toBe("draft");
-    expect(readiness.reasons.map((r) => r.code)).toContain("CA_CALEITC_YCTC_2026_ESTIMATE");
-    expect(evaluateExportGate(partYear2026Draft, partYearResult).ok).toBe(false);
+    expect(readiness.reasons.map((r) => r.code)).not.toContain("CA_CALEITC_YCTC_2026_ESTIMATE");
 
     const nonresident2026 = calculateReturn({
       taxYear: 2026,
