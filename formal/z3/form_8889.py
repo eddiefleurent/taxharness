@@ -261,7 +261,7 @@ def hsa_case_model(case: dict, mode: str) -> dict:
     spouse_direct = nonnegative_line(IntVal(case.get("spouseDirect", 0)), mode)
     spouse_prior_excess = nonnegative_line(IntVal(case.get("spousePriorExcess", 0)), mode)
     if joint and spouse_coverage is None and (
-        simplify(spouse_employer + spouse_direct + spouse_prior_excess).as_long() > 0 or case.get("spouseCatchup")
+        simplify(spouse_employer + spouse_direct).as_long() > 0
     ):
         spouse_coverage = coverage
 
@@ -278,7 +278,7 @@ def hsa_case_model(case: dict, mode: str) -> dict:
     p_claim = bool(case.get("primaryClaimable"))
     s_claim = joint and bool(case.get("spouseClaimable"))
     p_eff = eff_months_for("")
-    s_eff = eff_months_for("spouse")
+    s_eff = eff_months_for("spouse") if spouse_coverage else IntVal(0)
     primary_base = rate_nonnegative(IntVal(limits[coverage]) * p_eff, 1, 12, mode)
     spouse_base = rate_nonnegative(IntVal(limits.get(spouse_coverage, 0)) * s_eff, 1, 12, mode)
     if spouse_coverage and "family" in (coverage, spouse_coverage) and not p_claim and not s_claim:
@@ -343,7 +343,7 @@ def hsa_case_model(case: dict, mode: str) -> dict:
     )
     accounts = {"primary": primary}
     if joint and (
-        spouse_coverage or case.get("spouseDistributions")
+        spouse_coverage or case.get("spouseDistributions") or simplify(spouse_prior_excess).as_long() > 0
         or case.get("spouseLastMonthFailure") or case.get("spouseQhfdFailure")
     ):
         accounts["spouse"] = account(

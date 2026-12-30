@@ -1,5 +1,6 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/standard-deduction.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { formatCents } from "../shared/format-cents.js";
 import { HSA_FORM_8889_ANCHOR, sectionFieldAnchorId } from "../shared/review-anchor-registry.js";
@@ -36,6 +37,8 @@ function coverageOf(value: string): HsaCoverage {
 
 function HsaPerson({ input, onChange, hsa, who }: BreakSectionProps & { hsa: HsaDraft; who: Owner }) {
   const spouse = who === "spouse";
+  const atLeastAge = spouse ? isSpouseAtLeastAge : isPrimaryAtLeastAge;
+  const ageKnown = (spouse ? input.spouseAge : input.primaryAge) !== undefined || atLeastAge(input, 65);
   const prefix = `breaks-hsa-${who}`;
   return (
     <div className="editor-grid">
@@ -55,7 +58,9 @@ function HsaPerson({ input, onChange, hsa, who }: BreakSectionProps & { hsa: Hsa
       />
       <CheckboxField
         label={spouse ? "Spouse was 55 or older at year end" : "I was 55 or older at year end"}
-        checked={(spouse ? hsa.spouseAge55OrOlder : hsa.age55OrOlder) === true}
+        checked={atLeastAge(input, 55)}
+        disabled={ageKnown}
+        hint={ageKnown ? "Set by the age information on this return." : undefined}
         testId={`${prefix}-age55`}
         onChange={(checked) => onChange(setHsaField(input, spouse ? "spouseAge55OrOlder" : "age55OrOlder", checked || undefined))}
       />

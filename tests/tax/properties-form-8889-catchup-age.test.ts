@@ -309,3 +309,25 @@ describe("Form 8889 age 55+ HSA catch-up multi-source resolution (IRC 223(b)(3))
     }
   });
 });
+
+it.each([
+  {},
+  { spousePriorYearExcessHsaCents: 100_000 },
+  { spouseAge55OrOlder: true },
+  { spouseCoverage: "self", spouseEligibleMonths: 0 },
+])("keeps uncovered spouse distributions separate from contribution eligibility %o", (facts) => {
+  const input = TaxReturnInputSchema.parse({
+    taxYear: 2025,
+    filingStatus: "mfj",
+    state: "none",
+    spouseAge: 62,
+    hsa: { coverage: "self", ...facts },
+    form1099SAs: [
+      { id: "sa", payerName: "Bank", owner: "spouse", box1GrossDistributionCents: 10000, distributionCode: "1", accountType: "hsa" },
+    ],
+  });
+  const result = calculateReturn(input);
+  expect(result.federal.hsa?.spouse?.annualLimitCents).toBe(0);
+  expect(result.federal.hsa?.spouse?.deductionCents).toBe(0);
+  expect(mapForm8889Fields(input, result).divergence).toBeUndefined();
+});
