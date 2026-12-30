@@ -1,6 +1,7 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
-import { computeScheduleEPropertyAmounts, type ScheduleEPropertyInput, type TaxReturnInput } from "../../tax/core/schemas.js";
+import type { RoundingMode, TaxReturnInput } from "../../tax/core/schemas.js";
+import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import type { TxfRecord } from "./txf-record.js";
 
 const NEGATIVE_CODES = new Set([
@@ -25,30 +26,15 @@ function includesSpouseFor(input: TaxReturnInput): boolean {
   return taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
 }
 
-function isScheduleEPropertyExcluded(prop: ScheduleEPropertyInput, amounts: ReturnType<typeof computeScheduleEPropertyAmounts>): boolean {
-  return amounts.mastersExcluded || (amounts.section280aApplicable && (prop.fairRentalDays ?? 0) === 0);
-}
-
-function reportableScheduleEProperties(
-  props: readonly ScheduleEPropertyInput[] | undefined,
-): Array<{ prop: ScheduleEPropertyInput; amounts: ReturnType<typeof computeScheduleEPropertyAmounts> }> {
-  const reportable: Array<{ prop: ScheduleEPropertyInput; amounts: ReturnType<typeof computeScheduleEPropertyAmounts> }> = [];
-  for (const prop of props ?? []) {
-    const amounts = computeScheduleEPropertyAmounts(prop);
-    if (isScheduleEPropertyExcluded(prop, amounts)) continue;
-    reportable.push({ prop, amounts });
-  }
-  return reportable;
-}
-
-export function scheduleERecords(input: TaxReturnInput): TxfRecord[] {
+export function scheduleERecords(input: TaxReturnInput, mode: RoundingMode): TxfRecord[] {
   const records: TxfRecord[] = [];
   let line = 1;
   if ((input.passiveActivities ?? []).length === 0 && input.scheduleEOrdinaryIncomeCents !== 0) {
     records.push(...summaryRecords([[325, input.scheduleEOrdinaryIncomeCents]], line, "Schedule E"));
   }
   let copy = 0;
-  for (const { prop, amounts } of reportableScheduleEProperties(input.scheduleEProperties)) {
+  for (const { prop, amounts, excluded } of txfScheduleEEntries(input.scheduleEProperties, mode)) {
+    if (excluded) continue;
     const label = prop.isRoyalty || prop.propertyType === "6" ? "Schedule E royalty" : "Schedule E rental";
     const boxes: Array<[number, number]> = [
       [326, amounts.rentsCents],

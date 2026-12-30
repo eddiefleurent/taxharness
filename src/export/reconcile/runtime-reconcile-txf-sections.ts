@@ -2,8 +2,9 @@ import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner } from "../../tax/core/params.js";
-import { computeScheduleCBusinessAmounts, computeScheduleEPropertyAmounts, type TaxReturnInput } from "../../tax/core/schemas.js";
+import { computeScheduleCBusinessAmounts, type TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
+import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import { checkEqual, type ExportReconciliationIssue, reconcile1099RAccountBucket, roundCents } from "./runtime-reconcile-shared.js";
 
 type SectionCheck = (txfCode: number, expected: bigint, issueCode: string) => void;
@@ -195,6 +196,7 @@ function reconcileScheduleCSection(input: TaxReturnInput, includesSpouse: boolea
 
 function reconcileScheduleEAndK1Sections(
   input: TaxReturnInput,
+  result: TaxCalculationResult,
   includesSpouse: boolean,
   codeTotals: ReadonlyMap<number, bigint>,
   check: SectionCheck,
@@ -206,10 +208,9 @@ function reconcileScheduleEAndK1Sections(
       : 0n;
   check(325, ordinary325, "schedule_e_ordinary_mismatch");
 
-  const amounts = (input.scheduleEProperties ?? []).flatMap((prop) => {
-    const computed = computeScheduleEPropertyAmounts(prop);
-    return computed.mastersExcluded || (computed.section280aApplicable && (prop.fairRentalDays ?? 0) === 0) ? [] : [computed];
-  });
+  const amounts = txfScheduleEEntries(input.scheduleEProperties, result.federal.roundingMode)
+    .filter((entry) => !entry.excluded)
+    .map((entry) => entry.amounts);
   check(326, sumBigInt(amounts.map((a) => a.rentsCents)), "schedule_e_rents_mismatch");
   check(327, sumBigInt(amounts.map((a) => a.royaltiesCents)), "schedule_e_royalties_mismatch");
   check(328, sumNegAbs(amounts.map((a) => a.advertisingCents)), "schedule_e_advertising_mismatch");
@@ -258,7 +259,7 @@ export function reconcileTxfSections(
   reconcileOther1099And1098Sections(input, includesSpouse, check);
   reconcileScheduleASection(input, check);
   reconcileScheduleCSection(input, includesSpouse, check);
-  reconcileScheduleEAndK1Sections(input, includesSpouse, codeTotals, check, issues);
+  reconcileScheduleEAndK1Sections(input, result, includesSpouse, codeTotals, check, issues);
   for (const code of codeTotals.keys()) {
     if (!checkedCodes.has(code)) issues.push({ scope: "txf", code: "unexpected_txf_code", field: `N${code}` });
   }

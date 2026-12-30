@@ -1,8 +1,9 @@
 import { normalizeStatutoryEmployeeW2s, SCHEDULE_E_EXPENSE_KEYS, w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
-import { computeScheduleEPropertyAmounts, ScheduleEPropertyInputSchema, type TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { ScheduleEPropertyInputSchema, type TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
+import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 
 export type TxfCategoryId =
   | "w2"
@@ -154,12 +155,10 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
         ],
       )
     : false;
-  const scheduleEEntries = (input.scheduleEProperties ?? []).map((rawProp) => {
-    const prop = ScheduleEPropertyInputSchema.parse(rawProp);
-    const amounts = computeScheduleEPropertyAmounts(prop);
-    const excluded = amounts.mastersExcluded || (amounts.section280aApplicable && (prop.fairRentalDays ?? 0) === 0);
-    return { prop, amounts, excluded };
-  });
+  const scheduleEEntries = txfScheduleEEntries(
+    input.scheduleEProperties?.map((prop) => ScheduleEPropertyInputSchema.parse(prop)),
+    result?.federal.roundingMode ?? input.roundingMode ?? "cents",
+  );
   const reportableScheduleEAmounts = scheduleEEntries.filter((entry) => !entry.excluded).map((entry) => entry.amounts);
   const hasScheduleE =
     ((input.passiveActivities ?? []).length === 0 && (input.scheduleEOrdinaryIncomeCents ?? 0) !== 0) ||

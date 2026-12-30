@@ -161,6 +161,22 @@ function oracleStandardRentalNet(prop: RawRentalInput): number {
 }
 
 describe("TXF Schedule E IRC Section 280A alignment", () => {
+  it.each(TAX_YEARS)("rounds mixed-use inputs before allocation in whole-dollar TXF for %i", (taxYear) => {
+    const input = TaxReturnInputSchema.parse({
+      taxYear,
+      filingStatus: "single",
+      roundingMode: "wholeDollar",
+      scheduleEProperties: [{ fairRentalDays: 200, personalUseDays: 100, rentsReceivedCents: 300_050, mortgageInterestCents: 100_025 }],
+    });
+    const result = calculateReturn(input);
+    const txf = exportTxf(input, result);
+    const records = parseTxfRecords(txf);
+    expect(records.find((r) => r.code === 334)?.amountCents).toBe(-66_667);
+    expect(records.find((r) => r.code === 326)?.amountCents).toBe(300_100);
+    expect(() => reconcileTxfExport(input, result, txf)).not.toThrow();
+    expect(() => reconcileTxfExport(input, result, txf.replace("$-666.67", "$-666.83"))).toThrow(ExportReconciliationError);
+  });
+
   it("property: omits all Schedule E TXF records and coverage for Masters-rule rentals and 0-rental-day personal residences", () => {
     runProperty({
       name: "TXF Section 280A excluded properties emit zero Schedule E records",
