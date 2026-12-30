@@ -263,6 +263,10 @@ describe("unmodeled state taxes fail closed to draft", () => {
         }),
       },
       {
+        code: "ID_GROCERY_RESIDENCY_MONTHS_REQUIRED",
+        input: base("ID", { partYearStates: [{ state: "ID", residency: "part_year", apportionmentRatio: 0.5 }] }),
+      },
+      {
         code: "MA_RESIDENCY_DAYS_REQUIRED",
         input: base("MA", { partYearStates: [{ state: "MA", residency: "part_year", apportionmentRatio: 0.5 }] }),
       },

@@ -1,12 +1,11 @@
 import { INGEST_MAX_PAGES, INGEST_MAX_PDF_IMAGE_PIXELS, PdfPageCountError, preflightPdfBytes } from "../security/pdf-preflight.js";
 import { sumSafeCents } from "../tax/core/money.js";
-import { TaxYearSchema } from "../tax/core/schemas.js";
 import { type FiledPacket, FiledPacketSchema } from "../tax/index.js";
 import { OFFICIAL_IRS_FORM_TEMPLATE_KEYS, OFFICIAL_STATE_FORM_TEMPLATE_KEYS } from "./acroform-manifest.js";
 import { FEDERAL_FORM_SOURCES } from "./acroform-packet-federal-sources.js";
 import type { Copies, FormSource, LineSource, PacketForm } from "./acroform-packet-source-kit.js";
+import { resolvePacketTaxYear } from "./acroform-packet-year.js";
 import { acroFormYearPipeline } from "./acroform-year-registry.js";
-import { SUPPORTED_ACROFORM_YEARS } from "./acroform-years.js";
 import { FORM_8949_PART1_BOX_FIELDS, FORM_8949_PART2_BOX_FIELDS, FORM_8949_TOTAL_FIELDS } from "./federal/f8949-fields.js";
 import {
   type BoundedAcroFormIndex,
@@ -292,17 +291,6 @@ async function extractStandaloneAsync(index: FieldIndex, title: string, federalS
   return selectStandalone(index, [...federalSources, ...extraSources], title);
 }
 
-const REVISION_DATE = /\brev(?:ised|ision)?\b[\s.:]*(?:[a-z]+\.?\s+|\d{1,2}[-/])(?:19|20)\d{2}\b/gi;
-const TITLE_YEAR = /(?<!\d)(?:19|20)\d{2}(?!\d)/g;
-
-function resolvePacketTaxYear(title: string, explicitTaxYear?: number): number | undefined {
-  if (explicitTaxYear !== undefined) return explicitTaxYear;
-  const declaredYears = [...title.replace(REVISION_DATE, " ").matchAll(TITLE_YEAR)].map((match) => Number(match[0]));
-  if (declaredYears.length > 0) return declaredYears.find((year) => TaxYearSchema.safeParse(year).success);
-  const [layoutYear, ...otherLayoutYears] = SUPPORTED_ACROFORM_YEARS;
-  return otherLayoutYears.length === 0 ? layoutYear : undefined;
-}
-
 function mapPreflightError(error: unknown): AcroFormPacketError {
   if (error instanceof PdfPageCountError) {
     if (error.reason === "too_large") return "too_large";
@@ -370,7 +358,7 @@ export async function acroformToFiledPacket(bytes: Uint8Array, options?: AcroFor
   const found: FieldIndex = { ...indexed.index, used: new Set() };
   if (found.text.size === 0) return { ok: false, error: "flat_or_non_acroform" };
 
-  const taxYear = resolvePacketTaxYear(title, options?.taxYear);
+  const taxYear = resolvePacketTaxYear(title, found, options?.taxYear);
   if (taxYear === undefined) return { ok: false, error: "no_recognized_fields" };
   const federalSources = acroFormYearPipeline(taxYear).federalFormSources;
   const lazyStateSources = await loadLazySourcesForKeys(found.prefixes);

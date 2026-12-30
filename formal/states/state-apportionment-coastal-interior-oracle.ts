@@ -218,7 +218,10 @@ function oracleCoastalInterior(params: {
     const grocery = groceryPerPerson * filers;
     const resTaxBefore = requireLine(resident.state.lines, "4", "ID").amountCents;
     const appTaxBefore = bigRational(resTaxBefore, rNum, rDen, mode);
-    const appGrocery = residency === "part_year" ? bigRational(grocery, rNum, rDen, mode) : 0;
+    const appGrocery =
+      residency === "part_year" && residentMonths !== undefined
+        ? bigRational(grocery, BigInt(residentMonths), 12n, mode)
+        : 0;
     return { taxable: expTaxable, totalTax: Math.max(0, appTaxBefore + pbf - appGrocery) };
   }
 
@@ -595,7 +598,7 @@ export function verifyCoastalInteriorApportionmentOracles(
             const residentDays = (state === "VA" || state === "DC") && residency === "part_year"
               ? Math.max(1, Math.floor(allDays * fracRatio))
               : undefined;
-            const residentMonths = state === "NJ" && residency === "part_year"
+            const residentMonths = (state === "NJ" || state === "ID") && residency === "part_year"
               ? Math.max(1, Math.min(11, Math.round(12 * fracRatio)))
               : undefined;
 

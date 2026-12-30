@@ -77,16 +77,17 @@ const allowedMemberCalls = new Set([
   "expect.stringMatching",
 ]);
 const pureImportPattern =
-  /^(?:fast-check|zod|node:path|node:crypto|\.\.\/(?:\.\.\/)?(?:src\/(?:(?:tax|security|export|pipeline|ai|parsers|redaction|mcp\/(?:core|submit|reasoning|packet)|ui\/(?:shared|draft|review))\/)|config\/)|\.?\.\/helpers\/[\w.-]+\.js$)/;
+  /^(?:(?:\.\.\/)+(?:src\/(?:(?:tax|security|export|pipeline|ai|parsers|redaction|mcp\/(?:core|submit|reasoning|packet)|ui\/(?:shared|draft|review))\/)|config\/)|(?:\.\/|(?:\.\.\/)+)helpers\/[\w.-]+\.js$)/;
 const pureTargetPattern =
   /\/(?:src\/(?:tax|security|export|pipeline|ai|parsers|redaction|mcp\/(?:core|submit|reasoning|packet)|ui\/(?:shared|draft|review))|config)\//;
 const unsafeHelperPattern =
   /\b(?:vi|vitest|document(?=\s*\.)|window(?=\s*\.)|jsdom|setTimeout|setInterval|setImmediate|queueMicrotask|MessageChannel|fetch)\b|node:(?:child_process|fs|http|https|net|worker_threads)/;
 const helperPurityCache = new Map<string, boolean>();
-const pureBareSpecifiers = new Set(["fast-check", "zod", "node:path", "node:crypto"]);
+const pureBareSpecifiers = new Set(["fast-check", "zod", "node:path", "node:crypto", "node:zlib"]);
 
-function helperGraphSafe(fromFile: string, specifier: string, seen: Set<string> = new Set()): boolean {
+function helperGraphSafe(fromFile: string, specifier: string, rootPrefix: string, seen: Set<string> = new Set()): boolean {
   const abs = resolve(dirname(fromFile), specifier).replace(/\.js$/, ".ts");
+  if (!abs.replaceAll("\\", "/").startsWith(rootPrefix)) return false;
   if (seen.has(abs)) return true;
   const cached = helperPurityCache.get(abs);
   if (cached !== undefined) return cached;
@@ -106,7 +107,8 @@ function helperGraphSafe(fromFile: string, specifier: string, seen: Set<string> 
       if (pureBareSpecifiers.has(importPath)) return true;
       if (!importPath.startsWith(".")) return false;
       const target = resolve(dirname(abs), importPath).replace(/\.js$/, ".ts").replaceAll("\\", "/");
-      if (target.includes("/tests/helpers/")) return helperGraphSafe(abs, importPath, seen);
+      if (!target.startsWith(rootPrefix)) return false;
+      if (target.includes("/tests/helpers/")) return helperGraphSafe(abs, importPath, rootPrefix, seen);
       return pureTargetPattern.test(target);
     }) ?? false;
   if (seen.size === 1 || !ok) helperPurityCache.set(abs, ok);
@@ -139,12 +141,17 @@ export function eligible(file: string, source: string, root: string = process.cw
   for (const [, method] of rest.matchAll(/\.\s*(to[A-Z]\w*)\b/g)) {
     if (!method || !supportedMethods.has(method)) return false;
   }
+  const normalizedRoot = resolve(root).replaceAll("\\", "/");
+  const rootPrefix = normalizedRoot.endsWith("/") ? normalizedRoot : `${normalizedRoot}/`;
   const absFile = resolve(root, file);
   const imports = scanImportPaths(rest);
   if (imports === null) return false;
   return imports.every((importPath) => {
+    if (pureBareSpecifiers.has(importPath)) return true;
     if (!pureImportPattern.test(importPath)) return false;
-    if (importPath.includes("helpers/")) return helperGraphSafe(absFile, importPath);
-    return true;
+    const target = resolve(dirname(absFile), importPath).replaceAll("\\", "/");
+    if (!target.startsWith(rootPrefix)) return false;
+    if (importPath.includes("helpers/")) return helperGraphSafe(absFile, importPath, rootPrefix);
+    return target.startsWith(`${rootPrefix}src/`) || target.startsWith(`${rootPrefix}config/`);
   });
 }

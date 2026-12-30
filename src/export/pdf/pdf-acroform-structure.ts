@@ -237,6 +237,7 @@ function inspectAcroFormTree(
 export async function inspectRawPdfStructure(
   bytes: Uint8Array,
   compressed: boolean,
+  stats?: { walkBudgetInitial: number; walkBudgetConsumed: number; walkBudgetStopOffset: number },
 ): Promise<{ ok: true; fallback: BoundedAcroFormIndex } | { ok: false; error: PdfTreeReadError }> {
   if (hasEncryptDictionary(bytes)) return { ok: false, error: "invalid_or_encrypted_pdf" };
   const scanned = await scanPdfObjects(bytes);
@@ -256,7 +257,15 @@ export async function inspectRawPdfStructure(
   const acroTarget = resolveSlice(scanned.objects, rootDict.get("AcroForm"));
   const acroDict = acroTarget ? readDict(acroTarget) : null;
   if (!acroDict) return { ok: false, error: "invalid_or_encrypted_pdf" };
-  return inspectAcroFormTree(scanned.objects, acroDict, createAcroFormStringBudget(scanned.contentBytes));
+  const walkBudget = createAcroFormStringBudget(scanned.contentBytes);
+  const initial = walkBudget.remaining;
+  const result = inspectAcroFormTree(scanned.objects, acroDict, walkBudget);
+  if (stats) {
+    stats.walkBudgetInitial = initial;
+    stats.walkBudgetConsumed = initial - walkBudget.remaining;
+    stats.walkBudgetStopOffset = walkBudget.stopOffset;
+  }
+  return result;
 }
 
 function extractStringValue(raw: unknown): string | undefined {

@@ -50,7 +50,10 @@ describe("export-gates parallel runner", () => {
 
     const reconciliation = specs.find((spec) => spec.name === "export-reconciliation");
     expect(reconciliation?.env?.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES).toBe("1");
-    expect(reconciliation?.cache?.entrypoints).toEqual([path.join(formalDir, "export", "check-export-reconciliation.ts")]);
+    expect(reconciliation?.cache?.entrypoints).toEqual([
+      path.join(formalDir, "export", "check-export-reconciliation.ts"),
+      path.join(formalDir, "export", "export-reconciliation-worker.ts"),
+    ]);
     for (const input of EXPORT_RECONCILIATION_TEMPLATE_INPUTS) {
       expect(reconciliation?.cache?.extraInputs).toContain(input);
     }
@@ -108,6 +111,83 @@ describe("export-gates parallel runner", () => {
       const keyStateRemoved = await computeFormalCacheKey({ name: "export-reconciliation", cwd: workspace, ...cacheSpec });
       expect(keyStateRemoved).not.toBe(keyStateChanged);
       expect(keyStateRemoved).not.toBe(keyStateAdded);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves export-gate cache keys on unrelated formal edits while invalidating on traced imports and worker edits", async () => {
+    const workspace = mkdtempSync(path.join(tmpdir(), "taxharness-export-gates-scoping-"));
+    try {
+      const formalDir = "formal";
+      for (const dir of ["export", "federal", "mutation", "conservation"]) {
+        mkdirSync(path.join(workspace, formalDir, dir), { recursive: true });
+      }
+      writeFileSync(path.join(workspace, "tsconfig.json"), "{}\n");
+      writeFileSync(path.join(workspace, "package.json"), '{"name":"fixture"}\n');
+      writeFileSync(path.join(workspace, formalDir, "export", "shared-dep.ts"), "export const v = 1;\n");
+      writeFileSync(
+        path.join(workspace, formalDir, "export", "check-export-reconciliation.ts"),
+        'import { v } from "./shared-dep.js";\nexport const ok = v;\n',
+      );
+      writeFileSync(path.join(workspace, formalDir, "export", "export-reconciliation-worker.ts"), "export const w = 1;\n");
+      writeFileSync(
+        path.join(workspace, formalDir, "export", "check-export-gate.ts"),
+        'import { v } from "./shared-dep.js";\nexport const gate = v;\n',
+      );
+      writeFileSync(path.join(workspace, formalDir, "federal", "readiness-dep.ts"), "export const r = 1;\n");
+      writeFileSync(
+        path.join(workspace, formalDir, "federal", "check-readiness-matrix.ts"),
+        'import { r } from "./readiness-dep.js";\nexport const ready = r;\n',
+      );
+      writeFileSync(path.join(workspace, formalDir, "mutation", "equivalent-mutants.ts"), "export const m = 1;\n");
+      writeFileSync(path.join(workspace, formalDir, "conservation", "check-conservation.ts"), "export const c = 1;\n");
+
+      const cacheMap = exportGateCacheMap(formalDir);
+      const checks = ["export-reconciliation", "export-gate", "readiness-matrix"] as const;
+      for (const name of checks) {
+        expect(cacheMap[name]?.extraInputs).not.toContain(path.join(formalDir, "**/*.ts"));
+      }
+
+      const initial = Object.fromEntries(
+        await Promise.all(
+          checks.map(async (name) => [name, await computeFormalCacheKey({ name, cwd: workspace, ...cacheMap[name]! })] as const),
+        ),
+      );
+
+      writeFileSync(path.join(workspace, formalDir, "mutation", "equivalent-mutants.ts"), "export const m = 2;\n");
+      writeFileSync(path.join(workspace, formalDir, "conservation", "check-conservation.ts"), "export const c = 2;\n");
+      for (const name of checks) {
+        const afterUnrelated = await computeFormalCacheKey({ name, cwd: workspace, ...cacheMap[name]! });
+        expect(afterUnrelated).toBe(initial[name]);
+      }
+
+      writeFileSync(path.join(workspace, formalDir, "export", "export-reconciliation-worker.ts"), "export const w = 2;\n");
+      const reconAfterWorker = await computeFormalCacheKey({
+        name: "export-reconciliation",
+        cwd: workspace,
+        ...cacheMap["export-reconciliation"]!,
+      });
+      expect(reconAfterWorker).not.toBe(initial["export-reconciliation"]);
+      expect(await computeFormalCacheKey({ name: "export-gate", cwd: workspace, ...cacheMap["export-gate"]! })).toBe(
+        initial["export-gate"],
+      );
+
+      writeFileSync(path.join(workspace, formalDir, "export", "shared-dep.ts"), "export const v = 2;\n");
+      expect(
+        await computeFormalCacheKey({ name: "export-reconciliation", cwd: workspace, ...cacheMap["export-reconciliation"]! }),
+      ).not.toBe(reconAfterWorker);
+      expect(await computeFormalCacheKey({ name: "export-gate", cwd: workspace, ...cacheMap["export-gate"]! })).not.toBe(
+        initial["export-gate"],
+      );
+      expect(await computeFormalCacheKey({ name: "readiness-matrix", cwd: workspace, ...cacheMap["readiness-matrix"]! })).toBe(
+        initial["readiness-matrix"],
+      );
+
+      writeFileSync(path.join(workspace, formalDir, "federal", "readiness-dep.ts"), "export const r = 2;\n");
+      expect(await computeFormalCacheKey({ name: "readiness-matrix", cwd: workspace, ...cacheMap["readiness-matrix"]! })).not.toBe(
+        initial["readiness-matrix"],
+      );
     } finally {
       rmSync(workspace, { recursive: true, force: true });
     }

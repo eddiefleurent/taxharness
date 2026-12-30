@@ -11,6 +11,7 @@ import { withLocalOutputPathSchema } from "./packet/txf-output.js";
 import { LOCAL_REASONING_TOOLS } from "./reasoning/reasoning.js";
 import { resolveCodeLimits } from "./sandbox/code-execute.js";
 import { createStdioToolDispatcher } from "./stdio-dispatch.js";
+import { createBoundedFrameQueue, createStdioLineFramer, DEFAULT_MAX_PENDING_BYTES, DEFAULT_MAX_PENDING_FRAMES } from "./stdio-framing.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./submit/extraction.js";
 import { createDiscoveryDispatcher, DISCOVERY_TOOLS, discoveryToolsFor, resolveToolMode } from "./tool-discovery.js";
 import { LOCAL_WORKPAPER_VERIFY_TOOL } from "./workspace/hub.js";
@@ -97,29 +98,8 @@ export function runStdioServer(
     dispatchTool: dispatch,
   };
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  let buffer: Buffer = Buffer.alloc(0);
-  let scanFrom = 0;
-  let discarding = false;
   let shuttingDown = false;
-  let chain = Promise.resolve();
-  const enqueue = (fn: () => Promise<void>): void => {
-    chain = chain.then(fn, fn);
-  };
-  const shutdown = () => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    process.stdin.pause();
-    void (async () => {
-      await raceTimeout(chain, SHUTDOWN_DRAIN_MS);
-      await raceTimeout(
-        stopActiveUiBridge().catch(() => undefined),
-        SHUTDOWN_BRIDGE_MS,
-      );
-      process.exit(0);
-    })();
-  };
-  process.once("SIGINT", shutdown);
-  process.once("SIGTERM", shutdown);
+  let stdinEnded = false;
   const processFrame = async (frame: Buffer): Promise<void> => {
     const bytes = frame.length > 0 && frame[frame.length - 1] === 13 ? frame.subarray(0, frame.length - 1) : frame;
     let line: string;
@@ -148,55 +128,46 @@ export function runStdioServer(
       error: { code: INVALID_REQUEST, message: "Invalid Request: message exceeds maximum size." },
     });
   };
-  const feed = (incoming: Buffer): void => {
+  const queue = createBoundedFrameQueue({
+    onFrame: processFrame,
+    maxPendingFrames: DEFAULT_MAX_PENDING_FRAMES,
+    maxPendingBytes: DEFAULT_MAX_PENDING_BYTES,
+    onPause: () => {
+      process.stdin.pause();
+    },
+    onResume: () => {
+      if (!shuttingDown && !stdinEnded) process.stdin.resume();
+    },
+  });
+  const framer = createStdioLineFramer({
+    maxBytes: LOCAL_STDIO_MAX_BYTES,
+    onFrame: (frame) => {
+      queue.enqueue(frame);
+    },
+    onOversized: rejectOversized,
+  });
+  const shutdown = () => {
     if (shuttingDown) return;
-    let chunk = incoming;
-    if (discarding) {
-      const newlineIndex = chunk.indexOf(10);
-      if (newlineIndex === -1) return;
-      discarding = false;
-      chunk = chunk.subarray(newlineIndex + 1);
-      if (chunk.length === 0) return;
-    }
-    buffer = buffer.length === 0 ? Buffer.from(chunk) : Buffer.concat([buffer, chunk]);
-    for (;;) {
-      const newlineIndex = buffer.indexOf(10, scanFrom);
-      if (newlineIndex === -1) {
-        scanFrom = buffer.length;
-        if (buffer.length > LOCAL_STDIO_MAX_BYTES) {
-          discarding = true;
-          buffer = Buffer.alloc(0);
-          scanFrom = 0;
-          rejectOversized();
-        }
-        return;
-      }
-      const frame = buffer.subarray(0, newlineIndex);
-      const rest = buffer.subarray(newlineIndex + 1);
-      buffer = rest.length === 0 ? Buffer.alloc(0) : Buffer.from(rest);
-      scanFrom = 0;
-      if (frame.length > LOCAL_STDIO_MAX_BYTES) {
-        rejectOversized();
-        continue;
-      }
-      enqueue(() => processFrame(frame));
-    }
+    shuttingDown = true;
+    process.stdin.pause();
+    void (async () => {
+      await raceTimeout(queue.drain(), SHUTDOWN_DRAIN_MS);
+      await raceTimeout(
+        stopActiveUiBridge().catch(() => undefined),
+        SHUTDOWN_BRIDGE_MS,
+      );
+      process.exit(0);
+    })();
   };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
   process.stdin.on("data", (chunk: Buffer) => {
-    feed(chunk);
+    if (!shuttingDown) framer.push(chunk);
   });
   process.stdin.on("end", () => {
-    if (discarding) {
-      discarding = false;
-      buffer = Buffer.alloc(0);
-    } else if (buffer.length > LOCAL_STDIO_MAX_BYTES) {
-      rejectOversized();
-    } else if (buffer.length > 0) {
-      const remaining = buffer;
-      enqueue(() => processFrame(remaining));
-    }
-    buffer = Buffer.alloc(0);
-    enqueue(async () => {
+    stdinEnded = true;
+    if (!shuttingDown) framer.flush();
+    void queue.drain().then(async () => {
       await stopActiveUiBridge();
     });
   });

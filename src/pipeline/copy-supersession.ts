@@ -1,40 +1,21 @@
-import { isNonNullObject } from "../tax/core/guards.js";
-import { isSummaryRow, knownOwnerOf, normalizedRecipientOf } from "./multi-account-summary.js";
-import type {
-  RecordAccountIds,
-  RecordDocIdSets,
-  RecordDocIds,
-  RecordIdentities,
-  RecordLifecycleLike,
-  RecordMergeLineage,
-  RecordOwners,
-  RecordSummaryFlags,
-} from "./types.js";
+import { computePartitionAmbiguity, MutableAmbiguityIndex } from "./copy-supersession-ambiguity.js";
+import {
+  type AdditionalStateRow,
+  type AdditionalStateTuple,
+  buildIndexedEntry,
+  type CopySupersessionOptions,
+  type CopySupersessionWork,
+  compatibleText,
+  DisjointStateBucketIndex,
+  getOrSet,
+  type IndexedEntry,
+  lifecyclesCompatible,
+  partitionEntries,
+  type StateLocalSnapshot,
+} from "./copy-supersession-index.js";
+import type { RecordMergeLineage } from "./types.js";
 
-type AdditionalStateRow = { state: string; withheldCents: number; incomeCents?: number | undefined };
-
-type AdditionalStateTuple = readonly [state: string, withheldCents: number, incomeCents: number];
-
-export interface StateLocalSnapshot {
-  state: string;
-  stateWages?: number;
-  stateWithheld: number;
-  additionalStates: readonly AdditionalStateTuple[];
-  locals?: readonly number[];
-  locality?: string;
-}
-
-export interface CopySupersessionOptions<T extends object> {
-  identities?: RecordIdentities;
-  docIds?: RecordDocIds;
-  docIdSets?: RecordDocIdSets;
-  accountIds?: RecordAccountIds;
-  recordOwners?: RecordOwners;
-  lifecycles?: RecordLifecycleLike;
-  summaryFlags?: RecordSummaryFlags;
-  mergeLineage?: RecordMergeLineage;
-  ownerOf?: (record: T) => string;
-}
+export type { CopySupersessionOptions, CopySupersessionWork, StateLocalSnapshot };
 
 export const normState = (state?: string): string => (state ?? "").trim().toUpperCase();
 
@@ -97,93 +78,79 @@ export function stateLocalWeight(snapshot: StateLocalSnapshot): number {
   return score;
 }
 
-function textProp(record: object, keys: readonly string[]): string {
-  if (!isNonNullObject(record)) return "";
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string" && value.trim() !== "") return value.trim().toLowerCase();
+interface DocSupersessionBuckets<T extends object> {
+  all: IndexedEntry<T>[];
+  byState: Map<string, IndexedEntry<T>[]>;
+  byWithheld: Map<number, IndexedEntry<T>[]>;
+  byExact: Map<string, IndexedEntry<T>[]>;
+}
+
+class SupersessionIndex<T extends object> {
+  private readonly byDoc = new Map<string, DocSupersessionBuckets<T>>();
+
+  constructor(private readonly work?: CopySupersessionWork) {}
+
+  insert(entry: IndexedEntry<T>): void {
+    const { state, stateWithheld } = entry.stateLocal;
+    for (const docId of entry.docs) {
+      const bucket = getOrSet(this.byDoc, docId, () => ({ all: [], byState: new Map(), byWithheld: new Map(), byExact: new Map() }));
+      bucket.all.push(entry);
+      if (state !== "") getOrSet(bucket.byState, state, () => []).push(entry);
+      if (stateWithheld !== 0) getOrSet(bucket.byWithheld, stateWithheld, () => []).push(entry);
+      if (state !== "" && stateWithheld !== 0) getOrSet(bucket.byExact, `${state}\0${stateWithheld}`, () => []).push(entry);
+    }
   }
-  return "";
-}
 
-function docSetOf(record: object, docIds?: RecordDocIds, docIdSets?: RecordDocIdSets): Set<string> {
-  const merged = docIdSets?.get(record);
-  if (merged && merged.size > 0) {
-    return new Set([...merged].map((d) => d.trim().toLowerCase()).filter((d) => d !== ""));
-  }
-  const single = docIds?.get(record)?.trim().toLowerCase() || textProp(record, ["sourceDocId", "docId", "documentId"]);
-  return single ? new Set([single]) : new Set();
-}
-
-function sharesDoc(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
-  if (left.size === 0 || right.size === 0) return false;
-  for (const doc of left) {
-    if (right.has(doc)) return true;
-  }
-  return false;
-}
-
-function accountOf(record: object, accountIds?: RecordAccountIds): string {
-  return accountIds?.get(record)?.trim().toLowerCase() || textProp(record, ["accountLast4"]);
-}
-
-function accountsCompatible(left: string, right: string): boolean {
-  return left === "" || right === "" || left === right;
-}
-
-function recipientsCompatible(left: string, right: string): boolean {
-  return left === "" || right === "" || left === right;
-}
-
-function lifecyclesCompatible(left: { lifecycle: string } | undefined, right: { lifecycle: string } | undefined): boolean {
-  const lifeA = left?.lifecycle;
-  const lifeB = right?.lifecycle;
-  return (lifeA === "corrected") === (lifeB === "corrected") && (!lifeA || !lifeB || lifeA === lifeB);
-}
-
-function buildEntries<T extends object>(
-  records: readonly T[],
-  federalKeyOf: (record: T) => string,
-  stateLocalOf: (record: T) => StateLocalSnapshot,
-  options: CopySupersessionOptions<T>,
-) {
-  const { docIds, docIdSets, accountIds, recordOwners, lifecycles, summaryFlags, ownerOf } = options;
-  const entries = records.map((record) => ({
-    record,
-    docs: docSetOf(record, docIds, docIdSets),
-    account: accountOf(record, accountIds),
-    owner: ownerOf ? ownerOf(record) : knownOwnerOf(record, recordOwners),
-    metaOwner: knownOwnerOf(record, recordOwners),
-    federalKey: federalKeyOf(record),
-    stateLocal: stateLocalOf(record),
-    isSummary: isSummaryRow(record, summaryFlags),
-    lifecycle: lifecycles?.get(record),
-    recipient: normalizedRecipientOf(record, lifecycles),
-  }));
-  type Entry = (typeof entries)[number];
-  const peers = (a: Entry, b: Entry): boolean =>
-    sharesDoc(a.docs, b.docs) &&
-    lifecyclesCompatible(a.lifecycle, b.lifecycle) &&
-    a.owner === b.owner &&
-    a.metaOwner === b.metaOwner &&
-    recipientsCompatible(a.recipient, b.recipient) &&
-    accountsCompatible(a.account, b.account) &&
-    a.federalKey === b.federalKey;
-  const ambiguous = (entry: Entry): boolean => {
-    if (entry.account !== "") return false;
-    const distinctAccounts = new Set<string>();
-    for (const candidate of entries) {
-      if (candidate === entry || candidate.account === "") continue;
-      if (candidate.federalKey !== entry.federalKey || !sharesDoc(candidate.docs, entry.docs)) continue;
-      if (candidate.owner !== entry.owner || candidate.metaOwner !== entry.metaOwner) continue;
-      if (!lifecyclesCompatible(candidate.lifecycle, entry.lifecycle)) continue;
-      if (!recipientsCompatible(candidate.recipient, entry.recipient)) continue;
-      distinctAccounts.add(candidate.account);
-      if (distinctAccounts.size >= 2) return true;
+  hasCoveringPeer(entry: IndexedEntry<T>): boolean {
+    const { state, stateWithheld } = entry.stateLocal;
+    for (const docId of entry.docs) {
+      const bucket = this.byDoc.get(docId);
+      if (!bucket) continue;
+      const candidates =
+        state !== "" && stateWithheld !== 0
+          ? bucket.byExact.get(`${state}\0${stateWithheld}`)
+          : state !== ""
+            ? bucket.byState.get(state)
+            : stateWithheld !== 0
+              ? bucket.byWithheld.get(stateWithheld)
+              : bucket.all;
+      if (!candidates) continue;
+      for (const other of candidates) {
+        if (this.work) this.work.coveringChecks += 1;
+        if (other.isSummary && !entry.isSummary) continue;
+        if (!lifecyclesCompatible(other.lifecycle, entry.lifecycle)) continue;
+        if (!compatibleText(other.recipient, entry.recipient) || !compatibleText(other.account, entry.account)) continue;
+        if (coversStateLocal(other.stateLocal, entry.stateLocal)) return true;
+      }
     }
     return false;
-  };
-  return { entries, peers, ambiguous };
+  }
+}
+
+const isMergeableEntry = <T extends object>(entry: IndexedEntry<T>): boolean =>
+  !entry.isSummary && !entry.isAmbiguous && entry.uniqueStates.length > 0 && entry.uniqueStates.length <= 4;
+
+function isAtLeastAsRestrictive<T extends object>(prev: IndexedEntry<T>, next: IndexedEntry<T>): boolean {
+  for (const docId of next.docs) {
+    if (!prev.docs.has(docId)) return false;
+  }
+  if (prev.account !== "" && next.account !== prev.account) return false;
+  if (prev.recipient !== "" && next.recipient !== prev.recipient) return false;
+  const prevLife = prev.lifecycle?.lifecycle || "";
+  const nextLife = next.lifecycle?.lifecycle || "";
+  if (prevLife !== "" && nextLife !== prevLife) return false;
+  if (prevLife === "" && nextLife === "corrected") return false;
+  const nextStates = new Set(next.uniqueStates);
+  for (const state of prev.uniqueStates) {
+    if (!nextStates.has(state)) return false;
+  }
+  const prevLocals = prev.stateLocal.locals ?? [];
+  const nextLocals = next.stateLocal.locals ?? [];
+  for (let i = 0; i < prevLocals.length; i++) {
+    const val = prevLocals[i] ?? 0;
+    if (val !== 0 && (nextLocals[i] ?? 0) !== val) return false;
+  }
+  return true;
 }
 
 export function supersedeSameDocCopies<T extends object>(
@@ -193,45 +160,38 @@ export function supersedeSameDocCopies<T extends object>(
   options: CopySupersessionOptions<T> = {},
 ): T[] {
   if (records.length < 2) return [...records];
-  const { entries, peers, ambiguous } = buildEntries(records, federalKeyOf, stateLocalOf, options);
-  return entries
-    .filter(
-      (entry) =>
-        !entries.some((other) => {
-          if (other === entry || !peers(other, entry)) return false;
-          if (other.isSummary && !entry.isSummary) return false;
-          if (ambiguous(entry) || ambiguous(other)) return false;
-          return coversStateLocal(other.stateLocal, entry.stateLocal) && !coversStateLocal(entry.stateLocal, other.stateLocal);
-        }),
-    )
-    .map((entry) => entry.record);
-}
-
-const statesOf = (snapshot: StateLocalSnapshot): string[] =>
-  [snapshot.state, ...snapshot.additionalStates.map((row) => row[0])].filter((state) => state !== "");
-
-const disjointStates = (left: StateLocalSnapshot, right: StateLocalSnapshot): boolean => {
-  const leftStates = statesOf(left);
-  const rightStates = new Set(statesOf(right));
-  return (
-    leftStates.length > 0 &&
-    rightStates.size > 0 &&
-    leftStates.length + rightStates.size <= 5 &&
-    leftStates.every((state) => !rightStates.has(state))
-  );
-};
-
-const localsMergeable = (left: StateLocalSnapshot, right: StateLocalSnapshot): boolean => {
-  const a = left.locals ?? [];
-  const b = right.locals ?? [];
-  const len = Math.max(a.length, b.length);
-  for (let index = 0; index < len; index++) {
-    const leftVal = a[index] ?? 0;
-    const rightVal = b[index] ?? 0;
-    if (leftVal !== 0 && rightVal !== 0 && leftVal !== rightVal) return false;
+  const { entries, partitions } = partitionEntries(records, federalKeyOf, stateLocalOf, options);
+  const dropped = new Array<boolean>(entries.length).fill(false);
+  for (const partition of partitions.values()) {
+    if (partition.length < 2) continue;
+    computePartitionAmbiguity(partition);
+    const byWeight = new Map<number, IndexedEntry<T>[]>();
+    for (const entry of partition) {
+      if (entry.isAmbiguous) continue;
+      const weight = stateLocalWeight(entry.stateLocal);
+      const group = byWeight.get(weight);
+      if (group) group.push(entry);
+      else byWeight.set(weight, [entry]);
+    }
+    if (byWeight.size < 2) continue;
+    const weights = [...byWeight.keys()].sort((a, b) => b - a);
+    const index = new SupersessionIndex<T>(options.work);
+    for (const weight of weights) {
+      const group = byWeight.get(weight);
+      if (!group) continue;
+      for (const entry of group) {
+        if (index.hasCoveringPeer(entry)) dropped[entry.origIdx] = true;
+      }
+      for (const entry of group) index.insert(entry);
+    }
   }
-  return true;
-};
+  const kept: T[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (entry && !dropped[i]) kept.push(entry.record);
+  }
+  return kept;
+}
 
 export function mergeLineageAncestors(record: object, mergeLineage?: RecordMergeLineage): object[] {
   if (!mergeLineage) return [record];
@@ -285,33 +245,83 @@ export function mergeSameDocDisjointStates<T extends object>(
   merge: (primary: T, secondary: T) => T,
   options: CopySupersessionOptions<T> = {},
 ): T[] {
-  let current = [...records];
-  for (;;) {
-    if (current.length < 2) return current;
-    const { entries, peers, ambiguous } = buildEntries(current, federalKeyOf, stateLocalOf, options);
-    let pair: readonly [number, number] | undefined;
-    for (let i = 0; i < entries.length && !pair; i++) {
-      for (let j = i + 1; j < entries.length && !pair; j++) {
-        const left = entries[i];
-        const right = entries[j];
-        if (!left || !right || !peers(left, right) || left.isSummary || right.isSummary) continue;
-        if (ambiguous(left) || ambiguous(right)) continue;
-        if (!disjointStates(left.stateLocal, right.stateLocal) || !localsMergeable(left.stateLocal, right.stateLocal)) continue;
-        pair = [i, j];
+  if (records.length < 2) return [...records];
+  const { partitions } = partitionEntries(records, federalKeyOf, stateLocalOf, options);
+  const output: Array<T | undefined> = [...records];
+  for (const [partitionKey, partition] of partitions) {
+    if (partition.length < 2) continue;
+    const ambIndex = new MutableAmbiguityIndex<T>();
+    const bucketIndex = new DisjointStateBucketIndex<T>(options.work);
+    const slots: Array<IndexedEntry<T> | undefined> = [...partition];
+    for (const entry of partition) ambIndex.add(entry);
+    for (const entry of partition) {
+      entry.isAmbiguous = ambIndex.isAmbiguous(entry);
+      if (isMergeableEntry(entry)) bucketIndex.add(entry);
+    }
+    let cursor = 0;
+    while (cursor < slots.length) {
+      const left = slots[cursor];
+      if (!left?.inBuckets || left.stateListLen >= 5) {
+        cursor += 1;
+        continue;
+      }
+      const right = bucketIndex.findBestDisjointPeer(left);
+      if (!right) {
+        cursor += 1;
+        continue;
+      }
+      const merged = merge(left.record, right.record);
+      if (options.mergeLineage && merged !== left.record && merged !== right.record) {
+        options.mergeLineage.set(merged, [left.record, right.record]);
+      }
+      transferRecordMetadata(merged, [left.record, right.record], options);
+      bucketIndex.remove(left);
+      bucketIndex.remove(right);
+      ambIndex.remove(left);
+      ambIndex.remove(right);
+      slots[right.slotIdx] = undefined;
+      output[right.origIdx] = undefined;
+      const mergedEntry = buildIndexedEntry(merged, left.origIdx, left.slotIdx, federalKeyOf, stateLocalOf, options);
+      slots[left.slotIdx] = mergedEntry;
+      output[left.origIdx] = merged;
+      const samePartition = mergedEntry.partitionKey === partitionKey && mergedEntry.docs.size > 0;
+      if (samePartition) ambIndex.add(mergedEntry);
+      const newlyEligible: IndexedEntry<T>[] = [];
+      if (left.account !== "" || right.account !== "" || (samePartition && mergedEntry.account !== "")) {
+        const touchedDocs = new Set<string>(left.docs);
+        for (const docId of right.docs) touchedDocs.add(docId);
+        if (samePartition) {
+          for (const docId of mergedEntry.docs) touchedDocs.add(docId);
+        }
+        for (const affected of ambIndex.affectedEmptyEntries(touchedDocs)) {
+          if (affected === mergedEntry) continue;
+          const nowAmb = ambIndex.isAmbiguous(affected);
+          if (affected.isAmbiguous === nowAmb) continue;
+          affected.isAmbiguous = nowAmb;
+          if (nowAmb) {
+            bucketIndex.remove(affected);
+          } else if (isMergeableEntry(affected)) {
+            bucketIndex.add(affected);
+            newlyEligible.push(affected);
+          }
+        }
+      }
+      if (samePartition) {
+        mergedEntry.isAmbiguous = ambIndex.isAmbiguous(mergedEntry);
+        if (isMergeableEntry(mergedEntry)) bucketIndex.add(mergedEntry);
+      }
+      if (mergedEntry.inBuckets && !isAtLeastAsRestrictive(left, mergedEntry)) newlyEligible.push(mergedEntry);
+      for (const entry of newlyEligible) {
+        cursor = Math.min(cursor, entry.slotIdx);
+        cursor = bucketIndex.findEarliestLeftPeer(entry, cursor)?.slotIdx ?? cursor;
       }
     }
-    if (!pair) return current;
-    const [i, j] = pair;
-    const left = current[i];
-    const right = current[j];
-    if (!left || !right) return current;
-    const merged = merge(left, right);
-    if (options.mergeLineage && merged !== left && merged !== right) {
-      options.mergeLineage.set(merged, [left, right]);
-    }
-    transferRecordMetadata(merged, [left, right], options);
-    current = current.flatMap((record, index) => (index === i ? [merged] : index === j ? [] : [record]));
   }
+  const kept: T[] = [];
+  for (const record of output) {
+    if (record !== undefined) kept.push(record);
+  }
+  return kept;
 }
 
 function mergeDisjointStateRecord<T extends object>(

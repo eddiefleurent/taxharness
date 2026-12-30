@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mapScheduleAFields, SCHEDULE_A_FIELDS } from "../../src/export/federal/f1040sa-fields.js";
+import { form4952FieldsForYear, mapForm4952Fields } from "../../src/export/federal/f4952-fields.js";
 import { form8949RowFields, mapForm8949Sheets } from "../../src/export/federal/f8949-fields.js";
 import { formatIrsDollarString } from "../../src/export/field-format.js";
 import { reconcileTransferSheet } from "../../src/export/reconcile/runtime-reconcile.js";
@@ -178,6 +179,155 @@ describe("Form 4952 investment interest expense deduction (IRC §163(d))", () =>
     expect(withElectionStandard.federal.preferentialTaxCents).toBe(withoutElection.federal.preferentialTaxCents);
     expect(withElectionStandard.federal.incomeTaxCents).toBe(withoutElection.federal.incomeTaxCents);
     expect(withElectionStandard.invariants).toEqual([]);
+  });
+
+  it("property: includes all four portfolio royalty streams and directly connected expenses across 2022-2026 with PDF reconciliation", () => {
+    const years = [2022, 2023, 2024, 2025, 2026] as const;
+    runProperty({
+      name: "Form 4952 includes all four portfolio royalty streams and expenses across 2022-2026",
+      runs: 25,
+      baseSeed: 0x4952_4001,
+      generate: (rng) => ({
+        taxYear: years[rng.int(0, years.length - 1)]!,
+        interest: d(rng.int(0, 10_000)),
+        schERoyalty: d(rng.int(5_000, 25_000)),
+        schEExpense: d(rng.int(1_000, 4_000)),
+        miscRoyalty: d(rng.int(2_000, 15_000)),
+        k1Royalty: d(rng.int(2_000, 15_000)),
+        ogGross: d(rng.int(8_000, 20_000)),
+        ogOpex: d(rng.int(500, 2_000)),
+        ogCostDepletion: d(rng.int(500, 2_000)),
+        invInterest: d(rng.int(20_000, 80_000)),
+      }),
+      check: (g) => {
+        const input = TaxReturnInputSchema.parse({
+          ...baseSingle,
+          taxYear: g.taxYear,
+          electItemized: true,
+          investmentInterestExpenseCents: g.invInterest,
+          form1099Ints: g.interest > 0 ? [{ id: "i1", payer: "Bank", box1InterestCents: g.interest }] : [],
+          form1099Miscs: [{ id: "m1", payer: "Publisher", box2RoyaltiesCents: g.miscRoyalty, subjectToSeTax: false }],
+          scheduleK1s: [{ id: "k1", entityName: "Mineral LP", form: "1065", owner: "primary", royaltiesCents: g.k1Royalty }],
+          scheduleEProperties: [
+            { id: "roy1", name: "Patent Trust", isRoyalty: true, royaltiesReceivedCents: g.schERoyalty, otherExpensesCents: g.schEExpense },
+          ],
+          oilGasBreaks: {
+            properties: [
+              {
+                id: "og1",
+                propertyName: "Permian Royalty",
+                isWorkingInterest: false,
+                grossIncomeCents: g.ogGross,
+                operatingExpensesCents: g.ogOpex,
+                costDepletionCents: g.ogCostDepletion,
+                isIndependentProducer: false,
+              },
+            ],
+          },
+        });
+        const result = calculateReturn(input);
+        const f4952 = result.federal.form4952!;
+        const grossRoyalties = g.schERoyalty + g.miscRoyalty + g.k1Royalty + g.ogGross;
+        const royaltyExpenses = g.schEExpense + g.ogOpex + g.ogCostDepletion;
+        const expectedNii = Math.max(0, g.interest + grossRoyalties - royaltyExpenses);
+        expect(f4952.portfolioRoyaltiesGrossCents).toBe(grossRoyalties);
+        expect(f4952.portfolioRoyaltyExpensesCents).toBe(royaltyExpenses);
+        expect(f4952.grossInvestmentIncomeCents).toBe(g.interest + grossRoyalties);
+        expect(f4952.investmentExpensesCents).toBe(royaltyExpenses);
+        expect(f4952.netInvestmentIncomeCents).toBe(expectedNii);
+        expect(f4952.deductibleCents).toBe(Math.min(g.invInterest, expectedNii));
+        expect(f4952.deductibleCents + f4952.carryforwardOutCents).toBe(g.invInterest);
+        expect(result.invariants).toEqual([]);
+        const mapped = mapForm4952Fields(input, result);
+        const F = form4952FieldsForYear(g.taxYear);
+        expect(mapped.divergence).toBeUndefined();
+        expect(mapped.text[F.line4aGrossInvestmentIncome]).toBe(formatIrsDollarString(g.interest + grossRoyalties, "cents"));
+        expect(mapped.text[F.line5InvestmentExpenses]).toBe(formatIrsDollarString(royaltyExpenses, "cents"));
+        expect(mapped.text[F.line6NetInvestmentIncome]).toBe(formatIrsDollarString(expectedNii, "cents"));
+        expect(() => reconcileTransferSheet(result, buildFilingTransferSheet(result))).not.toThrow();
+      },
+    });
+  });
+
+  it("property: net royalty losses reduce other investment income, clamp Line 6 at zero, and warn when combined with manual expenses", () => {
+    runProperty({
+      name: "Form 4952 net royalty loss and combined expense warning",
+      runs: 20,
+      baseSeed: 0x4952_4002,
+      generate: (rng) => ({
+        interest: d(rng.int(2_000, 15_000)),
+        schERoyalty: d(rng.int(0, 5_000)),
+        schELossExtra: d(rng.int(5_000, 20_000)),
+        manualExpense: rng.int(0, 1) === 1 ? d(rng.int(500, 3_000)) : 0,
+      }),
+      check: ({ interest, schERoyalty, schELossExtra, manualExpense }) => {
+        const schEExpense = schERoyalty + schELossExtra;
+        const input = TaxReturnInputSchema.parse({
+          ...baseSingle,
+          electItemized: true,
+          form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: interest }],
+          scheduleEProperties: [
+            {
+              id: "roy-loss",
+              name: "Dry Hole Royalty",
+              isRoyalty: true,
+              royaltiesReceivedCents: schERoyalty,
+              otherExpensesCents: schEExpense,
+            },
+          ],
+          scheduleA: { investmentInterest: { expensesCents: d(30_000), investmentExpensesCents: manualExpense } },
+        });
+        const result = calculateReturn(input);
+        const f4952 = result.federal.form4952!;
+        const expectedNii = Math.max(0, interest + schERoyalty - schEExpense - manualExpense);
+        expect(f4952.netInvestmentIncomeCents).toBe(expectedNii);
+        expect(f4952.deductibleCents).toBe(expectedNii);
+        expect(result.invariants).toEqual([]);
+        expect(result.warnings.some((w) => w.code === "FORM_4952_ROYALTY_EXPENSES_COMBINED")).toBe(manualExpense > 0);
+        expect(mapForm4952Fields(input, result).divergence).toBeUndefined();
+      },
+    });
+  });
+
+  it("property: excludes SE 1099-MISC Box 2 and working-interest oil & gas, deduplicates matching Schedule E royalties, and reduces NIIT", () => {
+    runProperty({
+      name: "Form 4952 excludes SE royalties and working interests and deduplicates Schedule E oil & gas",
+      runs: 15,
+      baseSeed: 0x4952_4003,
+      generate: (rng) => ({
+        seRoyalty: d(rng.int(5_000, 30_000)),
+        workingGross: d(rng.int(10_000, 40_000)),
+        portfolioRoyalty: d(rng.int(10_000, 30_000)),
+        invInterest: d(rng.int(10_000, 25_000)),
+      }),
+      check: ({ seRoyalty, workingGross, portfolioRoyalty, invInterest }) => {
+        const shared = {
+          ...baseSingle,
+          w2s: [{ id: "w1", owner: "primary" as const, employer: "Synthetic", box1WagesCents: d(260_000), box2FedWithheldCents: 0 }],
+          electItemized: true,
+          investmentInterestExpenseCents: invInterest,
+          scheduleEProperties: [{ id: "roy-dup", name: "Eagle Ford Royalty", isRoyalty: true, royaltiesReceivedCents: portfolioRoyalty }],
+        };
+        const baseline = calculateReturn(TaxReturnInputSchema.parse(shared));
+        const withExcludedAndDup = calculateReturn(
+          TaxReturnInputSchema.parse({
+            ...shared,
+            form1099Miscs: [{ id: "m-se", payer: "Trade Pub", box2RoyaltiesCents: seRoyalty, subjectToSeTax: true }],
+            oilGasBreaks: {
+              properties: [
+                { id: "og-dup", propertyName: "Eagle Ford Royalty", isWorkingInterest: false, grossIncomeCents: portfolioRoyalty },
+                { id: "og-wi", propertyName: "Bakken WI", isWorkingInterest: true, grossIncomeCents: workingGross },
+              ],
+            },
+          }),
+        );
+        expect(withExcludedAndDup.federal.form4952?.portfolioRoyaltiesGrossCents).toBe(portfolioRoyalty);
+        expect(withExcludedAndDup.federal.form4952?.deductibleCents).toBe(baseline.federal.form4952?.deductibleCents);
+        const withoutInvInterest = calculateReturn(TaxReturnInputSchema.parse({ ...shared, investmentInterestExpenseCents: 0 }));
+        expect(baseline.federal.niitCents).toBeLessThan(withoutInvInterest.federal.niitCents);
+        expect(withExcludedAndDup.invariants).toEqual([]);
+      },
+    });
   });
 });
 

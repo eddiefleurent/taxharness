@@ -4,6 +4,7 @@ import {
   daysInTaxYear,
   isoDateFromDayOfYear,
   residentMonthsAtLeast15Days,
+  residentMonthsMoreThan15Days,
   validatePartYearMoveDates,
 } from "../../src/tax/states/move-dates.ts";
 
@@ -20,6 +21,7 @@ for (const { vector, expected } of rows) {
   const probeIso = isoDateFromDayOfYear(vector.year, vector.probeDoy);
   const [, pm, pd] = probeIso.split("-").map(Number);
   const months = residentMonthsAtLeast15Days(startIso, endIso, vector.year);
+  const months16 = residentMonthsMoreThan15Days(startIso, endIso, vector.year);
 
   let overlap = 0;
   if (vector.hasSecond) {
@@ -48,6 +50,7 @@ for (const { vector, expected } of rows) {
     residentDays: pr.ok ? pr.residentDays : 0,
     ratioMillionths: pr.ok ? Math.round(pr.apportionmentRatio * 1_000_000) : 0,
     months15: months === null ? -1 : months,
+    months16: months16 === null ? -1 : months16,
     overlap,
   };
   for (const [key, value] of Object.entries(expected)) {
