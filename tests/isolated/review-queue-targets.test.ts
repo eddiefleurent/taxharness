@@ -326,7 +326,8 @@ describe("Structured warning targets and fallback registry", () => {
     expect(stateWarn?.target).toEqual({ group: "w2s", index: 0, field: "state" });
     expect(warningAnchor(stateWarn!.code, input, stateWarn!.target)).toBe(recordAnchorId("w2s", 0));
 
-    const f2210Warn = result.warnings.find((item) => item.code === "FORM_2210_ANNUAL_TOTALS_ONLY");
+    const underwithheld = calculateReturn({ ...input, w2s: (input.w2s ?? []).map((w2) => ({ ...w2, box2FedWithheldCents: 0 })) });
+    const f2210Warn = underwithheld.warnings.find((item) => item.code === "FORM_2210_ANNUAL_TOTALS_ONLY");
     expect(f2210Warn?.target).toEqual({ section: "review-section-tech" });
 
     const unreadWarn = result.warnings.find((item) => item.code === "EXTRACTION_FAILED");

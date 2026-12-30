@@ -307,7 +307,7 @@ export function evaluateForm2210SafeHarbor(
       target: form2210Target,
     });
   }
-  if (!installments) {
+  if (!installments && !deMinimisExempt && withholdingCents < requiredAnnualPaymentCents) {
     warnings.push({
       code: "FORM_2210_ANNUAL_TOTALS_ONLY",
       message: "Form 2210 uses annual totals. Enter payments by installment to assess whether payments were timely.",
