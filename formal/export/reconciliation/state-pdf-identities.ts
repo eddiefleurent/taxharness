@@ -99,6 +99,13 @@ export function checkStatePdfIdentities(
       const refundable31 = refundableTotal > tabor ? refundableTotal - tabor : 0n;
       assertCents(`${vector.label} co_dr0104 total payments`, requireAmount(bag, `co_dr0104.${CO_DR0104_FIELDS.totalPayments}`, vector.label), payments + refundable31 + tabor);
       assertCents(`${vector.label} co_dr0104 gross tax`, requireAmount(bag, `co_dr0104.${CO_DR0104_FIELDS.netTaxAndRepayment}`, vector.label), tax + refundableTotal - excess);
+      assertCents(
+        `${vector.label} co_dr0104 Line 37 foots Lines 34-36`,
+        requireAmount(bag, `co_dr0104.${CO_DR0104_FIELDS.modifiedAgi}`, vector.label),
+        requireAmount(bag, `co_dr0104.${CO_DR0104_FIELDS.federalAgi}`, vector.label) +
+          (lineCents("DR 0104 35") ?? 0n) +
+          (lineCents("DR 0104 36") ?? 0n),
+      );
       assertCents(`${vector.label} co_dr0104 taxable income`, requireAmount(bag, `co_dr0104.${CO_DR0104_FIELDS.taxableIncome}`, vector.label), whole(s.taxableIncomeCents));
       assertCents(`${vector.label} co_dr0104 refund`, requireAmount(bag, `co_dr0104.${CO_DR0104_FIELDS.refund}`, vector.label), refund);
       assertCents(`${vector.label} co_dr0104 owed`, requireAmount(bag, `co_dr0104.${CO_DR0104_FIELDS.amountOwed}`, vector.label), owed);

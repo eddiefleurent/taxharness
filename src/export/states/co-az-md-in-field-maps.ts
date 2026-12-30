@@ -1,5 +1,5 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
-import { sumSafeCents } from "../../tax/core/money.js";
+import { roundToWholeDollarsCents, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { positiveNetLongTermGainCents, type StateReturnResult } from "../../tax/states/client.js";
@@ -18,6 +18,7 @@ import {
   wholeDollarPairs,
 } from "./state-field-map-kit.js";
 import { az140Radios, coDr0104Radios } from "./state-radio-maps.js";
+import { coSubtractionsCents, stateScheduleAttachments } from "./state-schedule-attachments.js";
 
 export { IN_IT40_FIELDS, mapInIt40Fields } from "./in-field-map.js";
 
@@ -37,6 +38,8 @@ export const CO_DR0104_FIELDS = {
   refundableCredits: "Form Question 31",
   paymentsSubtotal: "Form Question 33",
   federalAgi: "Form Question 34",
+  nontaxableSocialSecurity: "Form Question 35",
+  taxExemptInterest: "Form Question 36",
   modifiedAgi: "Form Question 37",
   taborRefund: "Form Question 38",
   totalPayments: "Form Question 39",
@@ -85,18 +88,10 @@ export const AZ_140_FIELDS = {
 } as const;
 
 export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult) {
-  void input;
   const F = CO_DR0104_FIELDS;
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
   const federalTaxable = stateLineCents(s, "1") ?? r.federal.taxableIncomeCents;
-  const subtractions = sumSafeCents([
-    line("2"),
-    line("DR 0104AD 1"),
-    line("2a"),
-    line("DR 0104AD 4/6"),
-    line("DR 0104AD 11"),
-    line("DR 0104AD 12"),
-  ]);
+  const subtractions = coSubtractionsCents(s);
   const additions =
     s.taxableIncomeCents === 0 ? ptetAddbackCentsOf(s) : Math.max(0, sumSafeCents([s.taxableIncomeCents, -federalTaxable, subtractions]));
   const tabor = line("32b");
@@ -107,6 +102,13 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
   const refundable = sumSafeCents([nonPtetRefundable, ptetCreditTotalCentsOf(s)]);
   const ostcCents = otherStateCreditCentsOf(s);
   const refundable31 = Math.max(0, sumSafeCents([refundable, -tabor]));
+  const excludedSs = line("DR 0104 35");
+  const exemptInterest = line("DR 0104 36");
+  const modifiedAgi = sumSafeCents([
+    roundToWholeDollarsCents(r.federal.agiCents),
+    roundToWholeDollarsCents(excludedSs),
+    roundToWholeDollarsCents(exemptInterest),
+  ]);
   const grossTax = Math.max(0, sumSafeCents([s.totalTaxCents, ostcCents, refundable, -excess]));
   const netTax = Math.max(0, sumSafeCents([grossTax, -ostcCents]));
   const payments33 = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0, s.estimatedPaymentsCents, refundable31]);
@@ -128,7 +130,9 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
       [F.refundableCredits, refundable31],
       [F.paymentsSubtotal, payments33],
       [F.federalAgi, r.federal.agiCents],
-      [F.modifiedAgi, r.federal.agiCents],
+      [F.nontaxableSocialSecurity, excludedSs],
+      [F.taxExemptInterest, exemptInterest],
+      [F.modifiedAgi, modifiedAgi],
       [F.taborRefund, tabor],
       [F.totalPayments, total39],
       [F.overpayment, s.refundCents],
@@ -138,7 +142,7 @@ export function mapCoDr0104Fields(input: TaxReturnInputDraft, s: StateReturnResu
     ]),
     checkboxes: {},
     radios: coDr0104Radios(false),
-    warnings: [],
+    warnings: stateScheduleAttachments(s, input).map((item) => `${item.code}: ${item.message}`),
   };
 }
 
