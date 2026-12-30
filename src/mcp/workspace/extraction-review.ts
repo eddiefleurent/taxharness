@@ -8,9 +8,11 @@ import {
   appendSidecarEntries,
   branchExtractionReviews,
   branchSidecarEntries,
+  type ExtractionReviewBranch,
   evaluateWorkpaperExtractionReviewGate,
   isExtractionReviewEntry,
   pendingWorkspaceExtractionReviews,
+  resolveSupersededSchemaValidationEntries,
 } from "../../workspace/extraction-review.js";
 import { errorCode, isRecord, readFileRegularNoFollow, type StoreResult } from "../../workspace/fs-safe.js";
 import { LOCAL_STDIO_MAX_FILE_BYTES } from "../../workspace/local-limits.js";
@@ -40,10 +42,10 @@ export {
 
 const MAX_ENTRY_CODE_LENGTH = 120;
 
-type SubmittedFinding = Omit<ExtractionReview, "revision">;
+type SubmittedFinding = Omit<ExtractionReview, "revision"> & { syntheticPage?: boolean };
 
-function reviewEntryCode({ code, pathDigest, pageNumber }: SubmittedFinding): string {
-  const page = pageNumber !== undefined && pageNumber < 1_000_000 ? String(pageNumber) : "-";
+function reviewEntryCode({ code, pathDigest, pageNumber, syntheticPage }: SubmittedFinding): string {
+  const page = pageNumber !== undefined && pageNumber < 1_000_000 ? `${syntheticPage ? "s" : ""}${pageNumber}` : "-";
   return `nr:${pathDigest ?? "-"}:${page}:${code}`.slice(0, MAX_ENTRY_CODE_LENGTH);
 }
 
@@ -67,14 +69,36 @@ export function unrecordedExtractionReviews(loaded: WorkspaceLoadedState, findin
   });
 }
 
+type ResolutionDocument = {
+  status: string;
+  pathDigest: string | null;
+  pageNumber?: number;
+  syntheticPage?: boolean;
+  alternatePathDigests?: readonly string[];
+};
+
+function withAppliedSchemaValidationCleared(
+  current: WorkspaceSidecar,
+  documents?: readonly ResolutionDocument[],
+  revision?: number,
+  loaded?: ExtractionReviewBranch,
+): WorkspaceSidecar {
+  if (!documents) return current;
+  const applied = documents.filter((doc) => doc.status === "applied" && doc.pathDigest);
+  return resolveSupersededSchemaValidationEntries(current, applied, revision, loaded);
+}
+
 export function withExtractionReviewEntries(
   current: WorkspaceSidecar,
   findings: readonly SubmittedFinding[],
   revision?: number,
+  documents?: readonly ResolutionDocument[],
+  loaded?: ExtractionReviewBranch,
 ): WorkspaceSidecar {
-  if (findings.length === 0) return current;
+  const cleared = withAppliedSchemaValidationCleared(current, documents, revision, loaded);
+  if (findings.length === 0) return cleared;
   return appendSidecarEntries(
-    current,
+    cleared,
     findings.map((finding) => ({
       code: reviewEntryCode(finding),
       message: finding.message.slice(0, 2000) || EXTRACTION_REVIEW_CODE,
@@ -96,6 +120,7 @@ const SalvagedWarningSchema = z.strictObject({
   code: z.string().min(1).max(120).optional(),
   message: z.string().min(1).max(2000),
   revision: z.number().int().min(1).optional(),
+  resolvedAtRevision: z.number().int().min(1).optional(),
 });
 
 const SIDECAR_REPAIRED_ENTRY: IngestWarningEntry = {
