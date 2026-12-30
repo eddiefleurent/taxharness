@@ -208,6 +208,7 @@ export function reconcileSupportingForms(
   if (f5329Copies && f5329Copies.length > 0) {
     const f5329Fields = yearSupporting.f5329;
     sumCheck(f5329Copies, f5329Fields.line4AdditionalTax, f.earlyDistributionPenaltyCents);
+    sumCheck(f5329Copies, f5329Fields.line8EducationAdditionalTax, f.form1099Q?.totalAdditionalTaxCents ?? 0);
     sumCheck(f5329Copies, f5329Fields.line17AdditionalTax, f.form5329?.totalPartThreeTaxCents ?? 0);
     sumCheck(f5329Copies, f5329Fields.line25AdditionalTax, f.form5329?.totalPartFourTaxCents ?? 0);
     sumCheck(f5329Copies, f5329Fields.line49AdditionalTax, hsaScheduleTwoAmounts(f).excessContributionExciseCents);
