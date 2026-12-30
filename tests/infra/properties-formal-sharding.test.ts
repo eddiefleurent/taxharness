@@ -1,13 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { beforeAll, describe, expect, it } from "vitest";
-import {
-  enumerateCliffTasks,
-  mergeCliffReports,
-  resolveFormalWorkerCount,
-  runCliffShardTask,
-  sweepTaxCliffs,
-} from "../../formal/states/cliff-catalog.js";
+import { enumerateCliffTasks, resolveFormalWorkerCount, sweepTaxCliffs } from "../../formal/states/cliff-catalog.js";
+import { candidateAmounts } from "../../formal/states/state-thresholds.js";
 import { runAsyncProperty, runProperty } from "../helpers/property-harness.js";
 
 const execFileAsync = promisify(execFile);
@@ -46,7 +41,7 @@ const cliffScript = (seed: number) => `
 
 const STATE_TAX_SCRIPT = `
   import { verifyStateTax } from "./formal/states/check-state-tax.ts";
-  const report = await verifyStateTax({ taxYears: [2025], filingStatuses: ["single"] });
+  const report = await verifyStateTax({ taxYears: [2025], filingStatuses: ["single"], manifestPath: null });
   console.log(JSON.stringify({
     ...report,
     authorities: [...report.authorities].sort(),
@@ -84,17 +79,17 @@ describe("formal check Bun worker sharding parity", () => {
 
         const script = cliffScript(seed);
         const runs = runSerialAndSharded(script);
-        const inProcessMerged = mergeCliffReports(stateTasks.map(runCliffShardTask));
+        const [serial, sharded] = (await runs) as [{ fed: unknown; state: unknown }, { fed: unknown; state: unknown }];
+        expect(sharded).toEqual(serial);
         const directSync = sweepTaxCliffs("state", {
           taxYears: [2025],
           filingStatuses: ["single"],
-          states: ["NE", "MD", "VT", "TX"],
+          states: ["AZ", "NE", "MD", "VT", "TX"],
           seed,
+          stateCenters: candidateAmounts,
+          additionalCentersCents: [1_250_001],
         });
-        expect(inProcessMerged).toEqual(directSync);
-
-        const [serial, sharded] = await runs;
-        expect(sharded).toEqual(serial);
+        expect(serial.state).toEqual(JSON.parse(JSON.stringify(directSync)));
       },
     });
   }, 120_000);
