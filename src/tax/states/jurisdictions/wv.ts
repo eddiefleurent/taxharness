@@ -190,7 +190,10 @@ function calculateWvIt140Output(input: TaxReturnInput, federal: StateFederalCont
   );
   const taxBeforeCreditsCents = line(computeBracketTaxCents(taxableIncomeCents, params.brackets[input.filingStatus], "cents"));
   const wvResidency = input.partYearStates?.find((entry) => entry.state === "WV")?.residency ?? "full_year";
-  const cdccPotentialCents = input.taxYear >= 2024 ? math.applyRationalRate(federal.childAndDependentCareCreditCents ?? 0, 50n, 100n) : 0;
+  const cdccPotentialCents =
+    input.taxYear >= 2024 && wvResidency !== "nonresident"
+      ? math.applyRationalRate(federal.childAndDependentCareCreditCents ?? 0, 50n, 100n)
+      : 0;
   const cdccCents = Math.min(taxBeforeCreditsCents, cdccPotentialCents);
   const taxExemptInterestCents = sumSafeCents([
     ...input.form1099Ints.map((f) => f.box8TaxExemptInterestCents),
@@ -209,8 +212,7 @@ function calculateWvIt140Output(input: TaxReturnInput, federal: StateFederalCont
     formName: WV_FORM_NAME,
     taxableIncomeCents,
     totalTaxCents: taxCents,
-    appliedCreditsCents: ftcCents,
-    postApportionmentCreditCents: cdccCents,
+    appliedCreditsCents: sumSafeCents([cdccCents, ftcCents]),
     ...(wvWarnings.length > 0 ? { warnings: wvWarnings } : {}),
     lines: [
       { line: "1", label: "Federal AGI", amountCents: federal.agiCents },
