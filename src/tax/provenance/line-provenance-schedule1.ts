@@ -1,6 +1,7 @@
 import { sumSafeCents } from "../core/money.js";
 import { individualBreakAmounts } from "../individual-breaks.js";
 import { additionalIncomeCents } from "./line-provenance-1040-extra.js";
+import { seIncomeSource } from "./line-provenance-business.js";
 import { schedule1OtherIncomeAttribution } from "./line-provenance-schedule1-other-income.js";
 import { type Ctx, finish, formTrace } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
@@ -248,7 +249,7 @@ export function buildSchedule1(ctx: Ctx): LineProvenance[] {
     "15",
     "Deductible part of self-employment tax (Schedule SE)",
     fed.deductibleHalfSeTaxCents,
-    schedCSource,
+    seIncomeSource(ctx),
     "Schedule 1 line 15; Schedule SE line 13; IRC §164(f)",
     "Deductible one-half of self-employment tax",
     part2Parts,

@@ -2,6 +2,7 @@ import { form1040LineLabels } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
 import { miscOwner, taxParamsFor } from "../core/params.js";
+import { computeScheduleCBusinessAmounts } from "../core/schemas.js";
 import { calculateSelfEmploymentTax, form1099MiscSeCents, summarizeNecAndMisc } from "../core/self-employment.js";
 import { ssTaxableTipsAndWagesByOwner } from "../form-4137-8919.js";
 import { type Ctx, finish, formTrace, priorLine } from "./line-provenance-support.js";
@@ -225,21 +226,34 @@ function jointSeOwners({ input, fed }: Ctx): SeOwnerTax[] | null {
   });
 }
 
-function seSource({ input, fed }: Ctx, owner?: SeOwnerTax["owner"]): string {
+function seSource({ input, fed }: Pick<Ctx, "input" | "fed">, owner?: SeOwnerTax["owner"]): string {
   const matches = (who = "primary") => owner === undefined || who === owner;
   const sources: string[] = [];
   if (matches(input.scheduleCOwner) && input.scheduleCNetProfitCents) sources.push("input.scheduleCNetProfitCents");
   if (matches(input.scheduleCOwner) && input.scheduleCExpensesCents) sources.push("input.scheduleCExpensesCents");
   if (matches("spouse") && input.spouseScheduleCNetProfitCents) sources.push("input.spouseScheduleCNetProfitCents");
-  if (input.scheduleCBusinesses?.some((b) => matches(b.owner))) sources.push("input.scheduleCBusinesses");
+  if (input.scheduleCBusinesses?.some((b) => matches(b.owner) && computeScheduleCBusinessAmounts(b).netProfitCents !== 0))
+    sources.push("input.scheduleCBusinesses");
   if (input.form1099Necs.some((f) => matches(f.owner) && f.box1NonemployeeCompensationCents)) sources.push("input.form1099Necs");
   if (input.form1099Miscs.some((f) => matches(miscOwner(f, input)) && form1099MiscSeCents(f))) sources.push("input.form1099Miscs");
   if (input.form1099Ks?.some((f) => matches(f.owner) && !f.isPersonalOrNonBusiness && f.box1aGrossAmountCents))
     sources.push("input.form1099Ks");
   if (input.scheduleF && matches(input.scheduleF.owner) && fed.scheduleF?.line34NetFarmProfitCents) sources.push("input.scheduleF");
   if (input.k1s?.some((k) => matches(k.owner) && k.selfEmploymentEarningsCents)) sources.push("input.k1s");
-  if (input.scheduleK1s?.some((k) => matches(k.owner) && k.selfEmploymentEarningsCents)) sources.push("input.scheduleK1s");
+  if (
+    input.scheduleK1s?.some(
+      (k) =>
+        matches(k.owner) &&
+        (k.selfEmploymentEarningsCents !== 0 ||
+          (k.form === "1065" && (k.guaranteedPaymentsCents !== 0 || k.guaranteedPaymentsServicesCents !== 0))),
+    )
+  )
+    sources.push("input.scheduleK1s");
   return sources.join(" / ");
+}
+
+export function seIncomeSource(ctx: Pick<Ctx, "input" | "fed">): string {
+  return seSource(ctx);
 }
 
 function traceOwnerSe(t: LineTrace, owners: readonly SeOwnerTax[], ctx: Ctx): SePortionSteps {

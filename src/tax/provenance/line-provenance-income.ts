@@ -5,6 +5,7 @@ import { form1040DeductionLines } from "../obbb-deductions.js";
 import { chainedCapitalLots } from "../wash-sale-chains.js";
 import { line1zExtraSteps } from "./line-provenance-1040-extra.js";
 import { standardDeductionSteps } from "./line-provenance-benefits.js";
+import { seIncomeSource } from "./line-provenance-business.js";
 import { equityOrdinaryIncomeBasisLabel, equityPlansByLotId } from "./line-provenance-capital.js";
 import {
   absentDocs,
@@ -244,10 +245,11 @@ export function line9(ctx: Ctx): LineProvenance {
 }
 
 export function line11(ctx: Ctx): LineProvenance {
-  const { fed, final } = ctx;
+  const { input, fed, final } = ctx;
   const agiLine = form1040LineLabels(fed.taxYear).agi;
   const t = trace(agiLine, "Adjusted gross income");
   const breaks = fed.individualBreaks;
+  const seDeductionSource = seIncomeSource({ input, fed });
   const adjFacts: [string, string, string, number, string][] = [
     ["other", "Other adjustments entered", "input.adjustmentsToIncomeCents", fed.otherAdjustmentsCents, "Schedule 1 adjustments entered"],
     [
@@ -260,7 +262,7 @@ export function line11(ctx: Ctx): LineProvenance {
     [
       "se-half",
       "Deductible part of self-employment tax",
-      "input.scheduleCNetProfitCents + input.spouseScheduleCNetProfitCents",
+      seDeductionSource,
       fed.deductibleHalfSeTaxCents,
       "one-half of self-employment tax",
     ],
