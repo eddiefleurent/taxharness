@@ -1,8 +1,10 @@
+import { standaloneOilGasRoyaltiesFor } from "./business-investor-breaks.js";
+import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
-import type { TaxReturnInput } from "./core/schemas.js";
-
+import { computeScheduleEPropertyAmounts, isScheduleERoyaltyProperty, type TaxReturnInput } from "./core/schemas.js";
 import type { InvoluntaryConversionResult } from "./involuntary-conversion.js";
+import type { OilGasPropertyResult } from "./oil-gas-breaks.js";
 
 interface Form4952Sources {
   taxableInterestCents: number;
@@ -13,12 +15,18 @@ interface Form4952Sources {
   involuntaryConversion?: InvoluntaryConversionResult;
   scheduleD?: { homeSaleShortTermGainCents?: number; homeSaleTaxableGainCents?: number };
   homeSale?: { taxableShortTermGainCents: number; taxableLongTermGainCents: number };
+  necMisc?: { miscRoyaltiesCents: number };
+  oilGasBreaks?: { properties: readonly OilGasPropertyResult[] };
+  portfolioRoyaltiesGrossCents?: number;
+  portfolioRoyaltyExpensesCents?: number;
 }
 
 export interface Form4952Result {
   currentYearExpenseCents: number;
   priorYearCarryforwardCents: number;
   totalInvestmentInterestCents: number;
+  portfolioRoyaltiesGrossCents: number;
+  portfolioRoyaltyExpensesCents: number;
   grossInvestmentIncomeCents: number;
   electedQualifiedDividendsAndLtcgCents: number;
   investmentExpensesCents: number;
@@ -33,6 +41,30 @@ interface Form4952Evaluation {
   electedCapitalGainCents: number;
   deductibleCents: number;
   hasInput: boolean;
+  warnings: EngineWarning[];
+}
+
+function portfolioRoyalties(
+  input: TaxReturnInput,
+  sources: Form4952Sources,
+  line: (cents: number) => number,
+): { grossCents: number; expensesCents: number } {
+  const scheduleE = (input.scheduleEProperties ?? [])
+    .filter(isScheduleERoyaltyProperty)
+    .map((prop) => computeScheduleEPropertyAmounts(prop, line));
+  const standaloneOilGas = standaloneOilGasRoyaltiesFor(sources.oilGasBreaks?.properties ?? [], input, line);
+  const grossCents = sumSafeCents([
+    sources.portfolioRoyaltiesGrossCents ?? 0,
+    sources.necMisc?.miscRoyaltiesCents ?? 0,
+    ...scheduleE.map((a) => a.royaltiesCents),
+    ...standaloneOilGas.map((p) => p.grossIncomeCents),
+  ]);
+  const expensesCents = sumSafeCents([
+    sources.portfolioRoyaltyExpensesCents ?? 0,
+    ...scheduleE.map((a) => a.totalExpensesCents),
+    ...standaloneOilGas.flatMap((p) => [p.operatingExpensesCents, p.idcDeductionCents, p.allowedDepletionCents]),
+  ]);
+  return { grossCents, expensesCents };
 }
 
 export function calculateForm4952(input: TaxReturnInput, sources: Form4952Sources, math: LineMath): Form4952Evaluation {
@@ -43,13 +75,25 @@ export function calculateForm4952(input: TaxReturnInput, sources: Form4952Source
   const topElection = input.electQualifiedDividendsAndLtcgCents ?? 0;
   const hasInput = Boolean(schInterest || topExpense > 0 || topCarry > 0 || topElection > 0);
   if (!hasInput) {
-    return { result: undefined, electedPreferentialCents: 0, electedCapitalGainCents: 0, deductibleCents: 0, hasInput: false };
+    return {
+      result: undefined,
+      electedPreferentialCents: 0,
+      electedCapitalGainCents: 0,
+      deductibleCents: 0,
+      hasInput: false,
+      warnings: [],
+    };
   }
 
   const currentYearExpenseCents = line(sumSafeCents([topExpense, schInterest?.expensesCents ?? 0]));
   const priorYearCarryforwardCents = line(sumSafeCents([topCarry, schInterest?.carryforwardCents ?? 0]));
   const totalInvestmentInterestCents = sumSafeCents([currentYearExpenseCents, priorYearCarryforwardCents]);
 
+  const { grossCents: portfolioRoyaltiesGrossCents, expensesCents: portfolioRoyaltyExpensesCents } = portfolioRoyalties(
+    input,
+    sources,
+    line,
+  );
   const { investmentCombinedCents, investmentNetLongTermCents } = investmentCapitalGains(sources);
   const eligiblePreferentialCapGainCents =
     investmentNetLongTermCents > 0 && investmentCombinedCents > 0 ? Math.min(investmentNetLongTermCents, investmentCombinedCents) : 0;
@@ -57,19 +101,36 @@ export function calculateForm4952(input: TaxReturnInput, sources: Form4952Source
   const nonQualifiedDividendsCents = sumSafeCents([sources.ordinaryDividendsCents, -sources.qualifiedDividendsCents]);
   const grossInvestmentIncomeCents = Math.max(
     0,
-    sumSafeCents([sources.taxableInterestCents, nonQualifiedDividendsCents, nonPreferentialInvestmentCapGainCents]),
+    sumSafeCents([
+      sources.taxableInterestCents,
+      nonQualifiedDividendsCents,
+      portfolioRoyaltiesGrossCents,
+      nonPreferentialInvestmentCapGainCents,
+    ]),
   );
 
   const requestedElectionCents = line(sumSafeCents([topElection, schInterest?.electionCents ?? 0]));
   const maxElectableCents = sumSafeCents([sources.qualifiedDividendsCents, eligiblePreferentialCapGainCents]);
   const electedQualifiedDividendsAndLtcgCents = Math.min(maxElectableCents, requestedElectionCents);
 
-  const investmentExpensesCents = line(schInterest?.investmentExpensesCents ?? 0);
+  const manualInvestmentExpensesCents = line(schInterest?.investmentExpensesCents ?? 0);
+  const investmentExpensesCents = sumSafeCents([manualInvestmentExpensesCents, portfolioRoyaltyExpensesCents]);
+  const warnings: EngineWarning[] =
+    manualInvestmentExpensesCents > 0 && portfolioRoyaltyExpensesCents > 0
+      ? [
+          {
+            code: "FORM_4952_ROYALTY_EXPENSES_COMBINED",
+            message:
+              "Form 4952 Line 5 combines entered investmentExpensesCents with Schedule E portfolio royalty expenses and depletion. Confirm royalty expenses are not duplicated in investmentExpensesCents.",
+          },
+        ]
+      : [];
   const netInvestmentIncomeCents = Math.max(
     0,
     sumSafeCents([
       sources.taxableInterestCents,
       nonQualifiedDividendsCents,
+      portfolioRoyaltiesGrossCents,
       nonPreferentialInvestmentCapGainCents,
       electedQualifiedDividendsAndLtcgCents,
       -investmentExpensesCents,
@@ -83,6 +144,8 @@ export function calculateForm4952(input: TaxReturnInput, sources: Form4952Source
       currentYearExpenseCents,
       priorYearCarryforwardCents,
       totalInvestmentInterestCents,
+      portfolioRoyaltiesGrossCents,
+      portfolioRoyaltyExpensesCents,
       grossInvestmentIncomeCents,
       electedQualifiedDividendsAndLtcgCents,
       investmentExpensesCents,
@@ -94,6 +157,7 @@ export function calculateForm4952(input: TaxReturnInput, sources: Form4952Source
     electedCapitalGainCents: Math.min(electedQualifiedDividendsAndLtcgCents, eligiblePreferentialCapGainCents),
     deductibleCents,
     hasInput: true,
+    warnings,
   };
 }
 
