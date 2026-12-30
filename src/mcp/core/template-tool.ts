@@ -69,12 +69,13 @@ function lookupFieldSchemas(fields: readonly string[], raw: boolean): Record<str
     unknownFieldCount += 1;
   }
   const compact = raw ? undefined : compactFieldSchemas(fieldSchemas);
+  const hasCompactFields = compact !== undefined && Object.keys(compact.fieldSchemas).length > 0;
   return {
     $schema: SCHEMA_URI,
     units: "All *Cents fields are integer cents ($1 = 100); *Micros fields are micro-dollars ($1 = 1000000).",
     ...(compact
       ? {
-          conventions: COMPACT_SCHEMA_CONVENTIONS,
+          ...(hasCompactFields ? { conventions: COMPACT_SCHEMA_CONVENTIONS } : {}),
           ...(Object.keys(compact.$defs).length > 0 ? { $defs: compact.$defs } : {}),
           fieldSchemas: compact.fieldSchemas,
         }

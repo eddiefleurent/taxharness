@@ -99,6 +99,15 @@ describe("taxharness_template compact field schemas", () => {
     expect(saved(["w2s", "scheduleCBusinesses", "form1099Necs", "federalDependentCredits", "seRetirement"])).toBeGreaterThanOrEqual(0.08);
   });
 
+  it("omits conventions when the field list resolves to no schemas", () => {
+    const listed = payload({ fields: ["*"] });
+    const raw = payload({ fields: ["*"], raw: true });
+    expect(listed.conventions).toBeUndefined();
+    expect(bytes(listed)).toBeLessThanOrEqual(bytes(raw));
+    const unknown = payload({ fields: ["notARealField"] });
+    expect(unknown.conventions).toBeUndefined();
+  });
+
   it("returns unabridged JSON Schema when raw is true", () => {
     const raw = payload({ fields: ["w2s"], raw: true });
     expect(raw.$defs).toBeUndefined();
