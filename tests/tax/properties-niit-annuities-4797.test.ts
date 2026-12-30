@@ -267,6 +267,56 @@ describe("Form 8960 Line 3 annuities and Line 5a Form 4797 ordinary amounts", ()
     });
   });
 
+  it("keeps spouse annuities and active Section 1231 losses off a separate return and its PDF", () => {
+    runProperty({
+      name: "MFS investment income stays at the primary annuity after the active loss addback",
+      runs: 24,
+      baseSeed: 0x8960_0006,
+      generate: (rng) => ({
+        taxYear: rng.pick(YEARS),
+        roundingMode: rng.pick(MODES),
+        spouseLoss: rng.pick([500, 1000, 2500]),
+        spouseAnnuity: rng.int(100, 50_000),
+      }),
+      check: ({ taxYear, roundingMode, spouseLoss, spouseAnnuity }) => {
+        const owners = ["primary", "spouse"] as const;
+        const { result, form } = runForm({
+          taxYear,
+          roundingMode,
+          filingStatus: "mfs",
+          state: "none",
+          w2s: [{ id: "w1", owner: "primary", employer: "Corp", box1WagesCents: d(200_000), box2FedWithheldCents: 0 }],
+          form1099Rs: owners.map((owner) => ({
+            id: `r-${owner}`,
+            owner,
+            payer: "Annuity Co",
+            box1GrossDistributionCents: d(owner === "primary" ? 10_000 : spouseAnnuity),
+            box2aTaxableAmountCents: d(owner === "primary" ? 10_000 : spouseAnnuity),
+            box7DistributionCode: "7D",
+            iraSepSimple: false,
+          })),
+          scheduleK1s: owners.map((owner) => ({
+            id: `k-${owner}`,
+            owner,
+            entityName: "Operating LP",
+            form: "1065" as const,
+            materialParticipation: true,
+            netSection1231GainCents: -d(owner === "primary" ? 500 : spouseLoss),
+          })),
+        });
+        expect(result.federal.niitCents).toBe(d(380));
+        const fields = FORM_8960_FIELDS;
+        const amount = (value: number) => formatIrsDollarString(d(value), roundingMode);
+        expect(form.text[fields.line3Annuities]).toBe(amount(10_000));
+        expect(form.text[fields.line5aPropertyGain]).toBe(amount(-500));
+        expect(form.text[fields.line5bAdjustment]).toBe(amount(500));
+        expect(form.text[fields.line5dPropertyGain]).toBe(amount(0));
+        expect(form.text[fields.line16Base]).toBe(amount(10_000));
+        expect(form.text[fields.line17Tax]).toBe(amount(380));
+      },
+    });
+  });
+
   it("backs out active non-trading K-1 Section 1231 ordinary losses and lookback recapture on Line 5b without direct-4797 warning", () => {
     runProperty({
       name: "active non-trading K-1 Section 1231 loss and lookback recapture are excluded on Line 5b",

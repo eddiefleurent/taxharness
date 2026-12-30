@@ -1,7 +1,8 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { calculateNetInvestmentIncomeTax, expandScheduleK1s, makeLineMath } from "../../tax/index.js";
+import { calculateNetInvestmentIncomeTax, makeLineMath } from "../../tax/index.js";
+import { expandExportScheduleK1s } from "../parse-export-input.js";
 import { divergence, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
 const p1 = (n: number) => `topmostSubform[0].Page1[0].f1_${n}[0]`;
@@ -47,7 +48,7 @@ export function mapForm8960Fields(input: TaxReturnInput, result: TaxCalculationR
   const rawInvestmentInterestCents = itemized ? (federal.scheduleA?.investmentInterestCents ?? 0) : 0;
   const rawNiitAllocableStateTaxCents = itemized ? (federal.scheduleA?.niitAllocableStateTaxCents ?? 0) : 0;
   const itemizedAfterSection68Cents = itemized ? (federal.scheduleA?.itemizedDeductionsCents ?? 0) : 0;
-  const baseInput = expandScheduleK1s(input).input;
+  const baseInput = expandExportScheduleK1s(input);
   const expandedInput = federal.form2555
     ? {
         ...baseInput,

@@ -5,6 +5,7 @@ import { Form1099DivSchema, Form1099IntSchema } from "./core/schemas-info-return
 import type { ScheduleK1Detail } from "./core/schemas-k1.js";
 import type { BasisLossCategory } from "./core/schemas-pass-through.js";
 import { zip } from "./core/zip.js";
+import { filterNonJointScheduleK1s } from "./filing-consistency-warnings.js";
 import { proRataShares } from "./form-7203.js";
 import { k1QbiItem } from "./k1-qbi.js";
 import { type K1ScheduleSe, k1ScheduleSeCents, k1SelfEmploymentWarnings } from "./k1-self-employment.js";
@@ -251,6 +252,10 @@ function unmergedCharityWarnings(cents: number): EngineWarning[] {
       message: `Schedule K-1 charitable contributions of ${formatUsd(cents)} are added to the entered itemized subtotal. Remove them from that subtotal if already included, and track any amount over the AGI limit as a carryover.`,
     },
   ];
+}
+
+export function expandReturnScheduleK1s(input: TaxReturnInput, includesSpouse: boolean): ExpandedScheduleK1s {
+  return expandScheduleK1s(filterNonJointScheduleK1s(input, includesSpouse));
 }
 
 export function expandScheduleK1s(input: TaxReturnInput): ExpandedScheduleK1s {
