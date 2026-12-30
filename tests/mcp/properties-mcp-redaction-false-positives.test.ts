@@ -6,7 +6,9 @@ import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 const STATE_CODES = ["CA", "OR", "IN", "ID", "ME", "OH", "OK", "HI", "LA", "DE", "AL"] as const;
 const WORDS = ["or", "in", "id", "me", "oh", "ok", "hi", "la", "de", "al", "is", "of", "to", "on", "no", "a"] as const;
 const PROSE = `Residency is incomplete or inconsistent in ${STATE_CODES.join(", ")}; ${WORDS.join(" ")} stay readable.`;
-const LABEL_KEYS = ["id", "employer", "payer", "name", "description", "firstName", "lastName", "address", "box20LocalityName"] as const;
+const RECORD_KEYS = ["id", "accountId", "employer", "payer", "broker", "description", "state", "address", "box20LocalityName"] as const;
+const PERSON_KEYS = ["firstName", "lastName", "name", "recipientName", "debtorName"] as const;
+const SHORT_NAMES = ["Al", "Ma", "De", "La", "Jo", "Ed", "Li", "Bo", "In", "Or"] as const;
 
 function anyCase(rng: SeededRng, value: string): string {
   return [...value].map((char) => (rng.bool() ? char.toUpperCase() : char.toLowerCase())).join("");
@@ -19,15 +21,31 @@ function collected(value: unknown): string[] {
 }
 
 describe("MCP redaction leaves ordinary words and state codes readable", () => {
-  it("never treats a state code or short English word in any caller field as a needle", () => {
+  it("never treats a state code or short English word in a record label as a needle", () => {
     runProperty({
       name: "short non-identifying labels",
       runs: 100,
       baseSeed: 9100,
-      generate: (rng) => ({ key: rng.pick(LABEL_KEYS), value: anyCase(rng, rng.pick([...STATE_CODES, ...WORDS])) }),
+      generate: (rng) => ({ key: rng.pick(RECORD_KEYS), value: anyCase(rng, rng.pick([...STATE_CODES, ...WORDS])) }),
       check: ({ key, value }) => {
         expect(createDiagnosticSanitizer(collected({ rows: [{ [key]: value }] }))(PROSE)).toBe(PROSE);
-        expect(createDiagnosticSanitizer([value, ` ${value} `])(PROSE)).toBe(PROSE);
+      },
+    });
+  });
+
+  it("redacts short person names in their own casing while prose stays readable", () => {
+    runProperty({
+      name: "short person names",
+      runs: 100,
+      baseSeed: 9150,
+      generate: (rng) => {
+        const name = rng.pick(SHORT_NAMES);
+        return { key: rng.pick(PERSON_KEYS), name: rng.bool() ? name : name.toUpperCase(), recordKey: rng.pick(RECORD_KEYS) };
+      },
+      check: ({ key, name, recordKey }) => {
+        const sanitize = createDiagnosticSanitizer(collected({ filer: { [key]: ` ${name} ` }, rows: [{ [recordKey]: name }] }));
+        const prose = "Income is incomplete or inconsistent in this return; add it to line 1 or la de da.";
+        expect(sanitize(`Review ${name}: ${prose}`)).toBe(`Review [redacted]: ${prose}`);
       },
     });
   });
