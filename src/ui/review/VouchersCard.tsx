@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { computeSafeHarbor } from "../../parsers/carryforward.js";
-import { formatUsd, mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
+import { formatUsd, mulRateHalfUp, roundToWholeDollarsCents, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { type FilingReadiness, form1040BalanceLines, individualBreakAmounts } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
@@ -25,7 +25,9 @@ function estimatedTaxSummary(result: TaxCalculationResult) {
     mulRateHalfUp(netTaxCents, 90, 100),
     computeSafeHarbor(netTaxCents, f.agiCents, result.filingStatus).requiredAnnualPaymentCents,
   );
-  const totalEstimatedTaxCents = Math.max(0, sumSafeCents([requiredAnnualCents, -f.totalWithheldCents]));
+  const rawTotalEstimatedTaxCents = Math.max(0, sumSafeCents([requiredAnnualCents, -f.totalWithheldCents]));
+  const totalEstimatedTaxCents =
+    f.roundingMode === "wholeDollar" ? roundToWholeDollarsCents(rawTotalEstimatedTaxCents) : rawTotalEstimatedTaxCents;
   const line14bCents = Math.max(0, sumSafeCents([netTaxCents, -f.totalWithheldCents]));
   return { thresholdMet: totalEstimatedTaxCents > 0 && line14bCents >= 100_000, totalEstimatedTaxCents, estimatedTaxYear: f.taxYear + 1 };
 }

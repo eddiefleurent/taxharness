@@ -5,7 +5,7 @@ from z3 import BoolVal, IntVal, Ints, Or
 
 from capital_assets_sync_common import economic_loss, scalar
 from common import expect_counterexample, prove
-from wash_revisions_sync import daynum, reaches, revision_cases, revise, share, split_sale
+from wash_revisions_sync import closes_cycle, daynum, reaches, revision_cases, revise, share, split_sale
 from wash_sale_chains import wash_match_eligibility_model, pro_rata_z3
 from wash_sale_ledger_shared_ids import prove_shared_purchase_ids, shared_id_rows, with_own_ids
 
@@ -42,6 +42,7 @@ def cases():
             rows.append(dict(lots=lots, buys=list(buys), ledger=raw))
 
     revision_cases(add, lot)
+    add([lot("a", "A", -1, 0, 2), lot("b", "B", -3, 1), lot("c", "C", -2, 2)], ledger=False)
     add([])
     partial = [lot("early", "A", -5, 0, 10, 100), lot("late", "B", -400, 3, 5, 200, term="long")]
     add([*partial, lot("end", "B", 5, 31, 10, -500)], ledger=False)
@@ -311,7 +312,7 @@ def matched(c):
                     continue
                 if ledger and r not in c["buys"] and k == sale["id"]:
                     continue
-                if not ledger and r not in c["buys"] and reaches(result, k, washed_by.get(id(piece))):
+                if not ledger and r not in c["buys"] and (k == washed_by.get(id(piece)) or closes_cycle(piece, out[k], allocations)):
                     continue
                 if not ledger and blocked(r):
                     break

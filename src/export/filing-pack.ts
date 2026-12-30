@@ -91,6 +91,7 @@ export interface ValidatedFilingPacket {
   stateExports: StatePdfExportSummary[];
   attachedForms: SupportingIrsFormKey[];
   manualSteps: FamilyFilingItem[];
+  form8949PageIndices?: number[];
 }
 
 const US_LETTER_WIDTH = 612;
@@ -357,13 +358,20 @@ export async function generateValidatedFilingPacket(
     stateExports: assembled.stateExports,
   });
   const combined = assembled.merged;
+  let form8949PageIndices = assembled.form8949PageIndices ? [...assembled.form8949PageIndices] : undefined;
+  const shiftForm8949Pages = (count: number) => {
+    if (form8949PageIndices) form8949PageIndices = form8949PageIndices.map((index) => index + count);
+  };
   if (options.includeTransferSheet !== false) {
     const transferSheet = await buildTransferSheetDocument(res, finalReadiness);
     const transferPages = await combined.copyPages(transferSheet, transferSheet.getPageIndices());
     for (const [index, page] of transferPages.entries()) combined.insertPage(index, page);
+    shiftForm8949Pages(transferPages.length);
   }
   assertMergedPageLimit(combined.getPageCount());
+  const pagesBeforeMark = combined.getPageCount();
   await markDraftDocument(combined, finalReadiness, options.includeTransferSheet === false ? finalReadiness.manualSteps : []);
+  shiftForm8949Pages(combined.getPageCount() - pagesBeforeMark);
   return {
     pdf: await combined.save(UNYIELDING_PDF_SAVE),
     readiness: finalReadiness,
@@ -374,6 +382,7 @@ export async function generateValidatedFilingPacket(
     stateExports: assembled.stateExports ?? [],
     attachedForms: assembled.attachedForms,
     manualSteps: assembled.manualSteps,
+    ...(form8949PageIndices ? { form8949PageIndices } : {}),
   };
 }
 
