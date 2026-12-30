@@ -168,20 +168,20 @@ describe("Arkansas income tax tables", () => {
     }
   });
 
-  it("uses Act 1 rates across 2026 adjustment and upper-income boundaries", () => {
+  it("uses confirmed 2026 Form AR1000F rates across adjustment and upper-income boundaries", () => {
     const examples = [
-      [94_701, 313_404],
-      [94_800, 313_770],
-      [94_801, 314_774],
-      [97_600, 352_130],
-      [97_601, 353_134],
-      [99_999, 362_006],
-      [100_000, 362_010],
-      [100_001, 362_014],
-      [110_000, 399_010],
+      [97_500, 322_700],
+      [97_501, 323_800],
+      [97_600, 323_800],
+      [97_601, 325_100],
+      [100_400, 362_100],
+      [100_401, 363_500],
+      [100_500, 363_500],
+      [100_501, 363_504],
+      [110_000, 398_650],
     ] as const;
     for (const [taxable, grossTax] of examples) {
-      const result = calculateReturn(draft("AR", 2026, "single", d(taxable + 2_470)));
+      const result = calculateReturn(draft("AR", 2026, "single", d(taxable + 2_540)));
       expect(lineAmount(result, "6")).toBe(grossTax);
       expect(result.invariants).toEqual([]);
     }
@@ -191,7 +191,7 @@ describe("Arkansas income tax tables", () => {
       runs: 40,
       generate: (rng) => rng.int(0, 30),
       check: (band) => {
-        const wages = d(97_170 + band * 100);
+        const wages = d(100_040 + band * 100);
         const before = calculateReturn(draft("AR", 2026, "single", wages)).state.totalTaxCents;
         const after = calculateReturn(draft("AR", 2026, "single", wages + 1)).state.totalTaxCents;
         expect(after).toBeGreaterThanOrEqual(before);
@@ -199,10 +199,10 @@ describe("Arkansas income tax tables", () => {
     });
   });
 
-  it("emits AR_LOW_INCOME_TABLE_2026_ESTIMATE only when the 2026 low-income table applies", () => {
+  it("suppresses AR_LOW_INCOME_TABLE_2026_ESTIMATE now that the 2026 low-income tables are confirmed", () => {
     const has2026LowIncomeWarning = (year: TaxYear, wages: number) =>
       calculateReturn(draft("AR", year, "single", wages)).state.warnings.some((w) => w.code === "AR_LOW_INCOME_TABLE_2026_ESTIMATE");
-    expect(has2026LowIncomeWarning(2026, d(14_000))).toBe(true);
+    expect(has2026LowIncomeWarning(2026, d(14_000))).toBe(false);
     expect(has2026LowIncomeWarning(2025, d(14_000))).toBe(false);
     expect(has2026LowIncomeWarning(2026, d(50_000))).toBe(false);
   });

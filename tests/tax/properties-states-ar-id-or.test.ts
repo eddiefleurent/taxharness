@@ -501,57 +501,57 @@ describe("Idaho 2026 indexed thresholds", () => {
   });
 });
 
-describe("Arkansas 2026 Act 1 schedule", () => {
-  it("applies the $2,470 standard deduction and Act 1 lower-bracket edges in 2026", () => {
-    const atFirstEdge = calculateReturn(wages("AR", 2026, "single", d(5_599 + 2_470)));
-    expect(lineAmount(atFirstEdge, "3")).toBe(d(2_470));
+describe("Arkansas 2026 confirmed Form AR1000F schedule", () => {
+  it("applies the $2,540 standard deduction and confirmed 2026 regular tax table edges", () => {
+    const atFirstEdge = calculateReturn(wages("AR", 2026, "single", d(5_799 + 2_540)));
+    expect(lineAmount(atFirstEdge, "3")).toBe(d(2_540));
     expect(lineAmount(atFirstEdge, "6")).toBe(0);
-    const aboveFirstEdge = calculateReturn(wages("AR", 2026, "single", d(11_199 + 2_470)));
-    expect(lineAmount(aboveFirstEdge, "6")).toBe(d(112));
-    const atTopOfLowerSchedule = calculateReturn(wages("AR", 2026, "single", d(26_400 + 2_470)));
-    expect(lineAmount(atTopOfLowerSchedule, "6")).toBe(60_964);
+    const aboveFirstEdge = calculateReturn(wages("AR", 2026, "single", d(11_499 + 2_540)));
+    expect(lineAmount(aboveFirstEdge, "6")).toBe(d(113));
+    const atTopOfLowerSchedule = calculateReturn(wages("AR", 2026, "single", d(27_200 + 2_540)));
+    expect(lineAmount(atTopOfLowerSchedule, "6")).toBe(d(630));
   });
 
-  it("phases out the additional qualified credit at the carried-forward 2026 limits", () => {
-    const fullCredit = calculateReturn(wages("AR", 2026, "single", d(26_500 + 2_470)));
+  it("phases out the additional qualified credit at the confirmed 2026 limits ($27,300-$28,400)", () => {
+    const fullCredit = calculateReturn(wages("AR", 2026, "single", d(27_300 + 2_540)));
     expect(lineAmount(fullCredit, "7")).toBe(d(89));
-    const lastPartialCredit = calculateReturn(wages("AR", 2026, "single", d(27_600 + 2_470)));
+    const lastPartialCredit = calculateReturn(wages("AR", 2026, "single", d(28_400 + 2_540)));
     expect(lineAmount(lastPartialCredit, "7")).toBe(d(34));
-    const noCredit = calculateReturn(wages("AR", 2026, "single", d(27_601 + 2_470)));
+    const noCredit = calculateReturn(wages("AR", 2026, "single", d(28_401 + 2_540)));
     expect(lineAmount(noCredit, "7")).toBe(d(29));
   });
 
-  it("matches the 2026 Arkansas DFA upper-income transition ($94,701–$100,000) and 3.7% top rate", () => {
-    const at94700 = calculateReturn(wages("AR", 2026, "single", d(94_700 + 2_470)));
-    expect(lineAmount(at94700, "6")).toBe(313_400);
-    const at94750 = calculateReturn(wages("AR", 2026, "single", d(94_750 + 2_470)));
-    expect(lineAmount(at94750, "6")).toBe(313_585);
-    const at94850 = calculateReturn(wages("AR", 2026, "single", d(94_850 + 2_470)));
-    expect(lineAmount(at94850, "6")).toBe(314_955);
-    const at97650 = calculateReturn(wages("AR", 2026, "single", d(97_650 + 2_470)));
-    expect(lineAmount(at97650, "6")).toBe(353_315);
-    const at100000 = calculateReturn(wages("AR", 2026, "single", d(100_000 + 2_470)));
-    expect(lineAmount(at100000, "6")).toBe(362_010);
-    const at120000 = calculateReturn(wages("AR", 2026, "single", d(120_000 + 2_470)));
-    expect(lineAmount(at120000, "6")).toBe(436_010);
+  it("matches the confirmed 2026 Arkansas Form AR1000F upper-income transition ($97,501–$100,500) and 3.7% top rate", () => {
+    const at97500 = calculateReturn(wages("AR", 2026, "single", d(97_500 + 2_540)));
+    expect(lineAmount(at97500, "6")).toBe(322_700);
+    const at97551 = calculateReturn(wages("AR", 2026, "single", d(97_551 + 2_540)));
+    expect(lineAmount(at97551, "6")).toBe(323_800);
+    const at97651 = calculateReturn(wages("AR", 2026, "single", d(97_651 + 2_540)));
+    expect(lineAmount(at97651, "6")).toBe(325_100);
+    const at100451 = calculateReturn(wages("AR", 2026, "single", d(100_451 + 2_540)));
+    expect(lineAmount(at100451, "6")).toBe(363_500);
+    const at100500 = calculateReturn(wages("AR", 2026, "single", d(100_500 + 2_540)));
+    expect(lineAmount(at100500, "6")).toBe(363_500);
+    const at120000 = calculateReturn(wages("AR", 2026, "single", d(120_000 + 2_540)));
+    expect(lineAmount(at120000, "6")).toBe(435_650);
   });
 
-  it("Property: 2026 Arkansas upper-income tax is nondecreasing and grows at 3.7% above $100,000", () => {
+  it("Property: 2026 Arkansas upper-income tax is nondecreasing and grows at 3.7% above $100,500", () => {
     runProperty({
-      name: "Arkansas 2026 Act 1 upper-income schedule",
+      name: "Arkansas 2026 confirmed upper-income schedule",
       baseSeed: 0xae_2026,
       runs: 35,
       generate: (rng) => ({
         status: rng.pick(["single", "mfj", "hoh", "mfs"] as const),
-        taxableCents: rng.int(d(94_701), d(150_000)),
+        taxableCents: rng.int(d(97_501), d(150_000)),
         stepCents: rng.int(100, d(5_000)),
       }),
       check: ({ status, taxableCents, stepCents }) => {
-        const stdDed = status === "mfj" ? d(4_940) : d(2_470);
+        const stdDed = status === "mfj" ? d(5_080) : d(2_540);
         const lower = calculateReturn(wages("AR", 2026, status, taxableCents + stdDed));
         const higher = calculateReturn(wages("AR", 2026, status, taxableCents + stepCents + stdDed));
         expect(lineAmount(higher, "6")!).toBeGreaterThanOrEqual(lineAmount(lower, "6")!);
-        if (taxableCents >= d(100_000)) {
+        if (taxableCents >= d(100_501)) {
           const expectedDelta = Math.floor((stepCents * 37 + 500) / 1000);
           expect(Math.abs(lineAmount(higher, "6")! - lineAmount(lower, "6")! - expectedDelta)).toBeLessThanOrEqual(1);
         }
@@ -561,13 +561,13 @@ describe("Arkansas 2026 Act 1 schedule", () => {
     });
   });
 
-  it("keeps the 2025 low-income table as the provisional 2026 table with its estimate warning", () => {
-    const atCeiling = calculateReturn(wages("AR", 2026, "single", d(17_500)));
-    expect(atCeiling.state.totalTaxCents).toBe(d(133));
-    expect(atCeiling.state.warnings.some((warning) => warning.code === "AR_LOW_INCOME_TABLE_2026_ESTIMATE")).toBe(true);
-    const aboveCeiling = calculateReturn(wages("AR", 2026, "single", d(17_501)));
-    expect(aboveCeiling.state.totalTaxCents).toBe(13_796);
-    expect(aboveCeiling.state.warnings.some((warning) => warning.code === "AR_LOW_INCOME_TABLE_2026_ESTIMATE")).toBe(true);
+  it("uses the confirmed 2026 low-income table ($18,000 single ceiling) with no provisional estimate warning", () => {
+    const atCeiling = calculateReturn(wages("AR", 2026, "single", d(18_000)));
+    expect(atCeiling.state.totalTaxCents).toBe(d(143));
+    expect(atCeiling.state.warnings.some((warning) => warning.code === "AR_LOW_INCOME_TABLE_2026_ESTIMATE")).toBe(false);
+    const aboveCeiling = calculateReturn(wages("AR", 2026, "single", d(18_001)));
+    expect(aboveCeiling.state.totalTaxCents).toBe(d(144));
+    expect(aboveCeiling.state.warnings.some((warning) => warning.code === "AR_LOW_INCOME_TABLE_2026_ESTIMATE")).toBe(false);
     const wellAboveCeiling = calculateReturn(wages("AR", 2026, "single", d(20_000)));
     expect(wellAboveCeiling.state.warnings.some((warning) => warning.code === "AR_LOW_INCOME_TABLE_2026_ESTIMATE")).toBe(false);
   });

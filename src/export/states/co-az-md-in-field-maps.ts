@@ -54,6 +54,10 @@ export const AZ_140_FIELDS = {
   modifiedFederalAgi: "Modified federal adjusted gross income",
   otherAdditions: "Other Additions to Income:  Complete Other Additions to Arizona Gross Income schedule on page 5",
   subtotalAdditions: "Subtotal:  Add lines 14 through 18 and enter the total",
+  totalNetCapGain: "Total net capital gain or (loss)",
+  netShortTermCapGain: "Total net short-term capital gain or (loss)",
+  netLongTermCapGain: "Total net long-term capital gain or (loss)",
+  ltcgPost2011: "Net long-term capital gain from assets acquired after December 31, 2011",
   ltcgSubtraction: "Multiply line 23 by 25% (.25) and enter the result",
   usObligations: "Interest on U.S. obligations such as U.S. savings bonds and treasury bills",
   socialSecurity: "U.S. Social Security or Railroad Retirement Act benefits included as income on your federal return (taxable amount)",
@@ -150,7 +154,9 @@ export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const F = AZ_140_FIELDS;
   const line = (n: string): number => stateLineCents(s, n) ?? 0;
   const fedAgi = r.federal.agiCents;
-  const ltcg = Math.round((r.federal.scheduleD ? positiveNetLongTermGainCents(r.federal.scheduleD) : 0) / 4);
+  const scheduleD = r.federal.scheduleD;
+  const ltcgBase = scheduleD ? positiveNetLongTermGainCents(scheduleD) : 0;
+  const ltcg = Math.round(ltcgBase / 4);
   const { basicStd, azItemized, charitablePotential, usingItemized } = azDeductionDetails(input, r);
   const joint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
   const seniorCount = (isPrimaryAtLeastAge(input, 65) ? 1 : 0) + (joint && isSpouseAtLeastAge(input, 65) ? 1 : 0);
@@ -183,6 +189,14 @@ export function mapAz140Fields(input: TaxReturnInputDraft, s: StateReturnResult,
     [F.modifiedFederalAgi, fedAgi],
     ...(additions > 0 ? ([[F.otherAdditions, additions]] as const) : []),
     [F.subtotalAdditions, subtotalAdditions],
+    ...(ltcgBase > 0 && scheduleD
+      ? ([
+          [F.totalNetCapGain, scheduleD.combinedCapitalGainLossCents],
+          [F.netShortTermCapGain, scheduleD.netShortTermGainLossCents],
+          [F.netLongTermCapGain, scheduleD.netLongTermGainLossCents],
+          [F.ltcgPost2011, ltcgBase],
+        ] as const)
+      : []),
     [F.ltcgSubtraction, ltcg],
     [F.usObligations, usObligations],
     [F.socialSecurity, ssCents],

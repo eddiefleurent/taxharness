@@ -46,7 +46,7 @@ export const PLAINS_MOUNTAIN_STATES: readonly PlainsMountainState[] = [
 ];
 
 const AR_STD_DED_PER_FILER: Record<TaxYear, number> = {
-  2022: 227_000, 2023: 234_000, 2024: 241_000, 2025: 247_000, 2026: 247_000,
+  2022: 227_000, 2023: 234_000, 2024: 241_000, 2025: 247_000, 2026: 254_000,
 };
 interface ArSched {
   lowerEdges: readonly number[];
@@ -86,10 +86,10 @@ const AR_SCHEDULES: Record<TaxYear, ArSched> = {
     wideMidpoints: [], highThreshold: 10_000_000, highBaseTax: 380_900, regularTableFromDollars: 75_001,
   },
   2026: {
-    lowerEdges: [559_900, 1_119_900, 1_599_900, 2_639_900],
+    lowerEdges: [579_900, 1_149_900, 1_649_900, 2_719_900],
     lowerRates: [0, 20_000, 30_000, 34_000, 37_000],
-    lowerLimit: 9_470_000, upperRate: 37_000, upperSub: 7_990, firstAdjDollars: 290,
-    wideMidpoints: [], highThreshold: 10_000_000, highBaseTax: 362_010,
+    lowerLimit: 9_750_000, upperRate: 37_000, upperSub: 8_160, firstAdjDollars: 290,
+    wideMidpoints: [], highThreshold: 10_050_000, highBaseTax: 363_500, regularTableFromDollars: 75_001,
   },
 };
 

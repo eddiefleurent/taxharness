@@ -184,6 +184,7 @@ export async function writeStatePackets(args: {
                   filer,
                   isJoint,
                   input.filingStatus,
+                  input.taxYear,
                 );
                 if (mfsSpouseStatus === "filled") mfsSpouseFilled = true;
                 if (filledFields === 0)

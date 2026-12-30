@@ -157,25 +157,25 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     expect(warningCodes(or2025)).not.toContain("OR_KIDS_CREDIT_2026_ESTIMATE");
   });
 
-  it("widens AR_LOW_INCOME_TABLE_2026_ESTIMATE, emits AR_TAX_TABLES_2026_ESTIMATE on 2026 AR returns, and emits AR_ADDITIONAL_CREDIT_2026_ESTIMATE near phaseout", () => {
+  it("suppresses all three confirmed 2026 AR provisional warnings across low-income, regular, MFS, and additional-credit phaseout returns", () => {
     const arNearCeiling = calculateReturn(baseDraft("AR", 2026, "single", d(18_000)));
-    expect(warningCodes(arNearCeiling)).toContain("AR_TAX_TABLES_2026_ESTIMATE");
-    expect(warningCodes(arNearCeiling)).toContain("AR_LOW_INCOME_TABLE_2026_ESTIMATE");
+    expect(warningCodes(arNearCeiling)).not.toContain("AR_TAX_TABLES_2026_ESTIMATE");
+    expect(warningCodes(arNearCeiling)).not.toContain("AR_LOW_INCOME_TABLE_2026_ESTIMATE");
 
     const arWellAboveCeiling = calculateReturn(baseDraft("AR", 2026, "single", d(22_000)));
-    expect(warningCodes(arWellAboveCeiling)).toContain("AR_TAX_TABLES_2026_ESTIMATE");
+    expect(warningCodes(arWellAboveCeiling)).not.toContain("AR_TAX_TABLES_2026_ESTIMATE");
     expect(warningCodes(arWellAboveCeiling)).not.toContain("AR_LOW_INCOME_TABLE_2026_ESTIMATE");
 
     const arMfs = calculateReturn(baseDraft("AR", 2026, "mfs", d(15_000)));
-    expect(warningCodes(arMfs)).toContain("AR_TAX_TABLES_2026_ESTIMATE");
+    expect(warningCodes(arMfs)).not.toContain("AR_TAX_TABLES_2026_ESTIMATE");
     expect(warningCodes(arMfs)).not.toContain("AR_LOW_INCOME_TABLE_2026_ESTIMATE");
 
-    const arPhaseout = calculateReturn(baseDraft("AR", 2026, "single", d(27_000 + 2_470)));
-    expect(warningCodes(arPhaseout)).toContain("AR_TAX_TABLES_2026_ESTIMATE");
-    expect(warningCodes(arPhaseout)).toContain("AR_ADDITIONAL_CREDIT_2026_ESTIMATE");
+    const arPhaseout = calculateReturn(baseDraft("AR", 2026, "single", d(27_500 + 2_540)));
+    expect(warningCodes(arPhaseout)).not.toContain("AR_TAX_TABLES_2026_ESTIMATE");
+    expect(warningCodes(arPhaseout)).not.toContain("AR_ADDITIONAL_CREDIT_2026_ESTIMATE");
 
-    const arAbovePhaseoutBuffer = calculateReturn(baseDraft("AR", 2026, "single", d(40_000 + 2_470)));
-    expect(warningCodes(arAbovePhaseoutBuffer)).toContain("AR_TAX_TABLES_2026_ESTIMATE");
+    const arAbovePhaseoutBuffer = calculateReturn(baseDraft("AR", 2026, "single", d(40_000 + 2_540)));
+    expect(warningCodes(arAbovePhaseoutBuffer)).not.toContain("AR_TAX_TABLES_2026_ESTIMATE");
     expect(warningCodes(arAbovePhaseoutBuffer)).not.toContain("AR_ADDITIONAL_CREDIT_2026_ESTIMATE");
 
     const ar2025Phaseout = calculateReturn(baseDraft("AR", 2025, "single", d(27_000 + 2_470)));
@@ -284,10 +284,6 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
 
     expectProvisionalBlocked(baseDraft("ID", 2026, "single", d(70_000), readyExtra), "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE");
     expectProvisionalBlocked(baseDraft("OR", 2026, "single", d(70_000), readyExtra), "OR_TAX_TABLES_2026_ESTIMATE");
-    expectProvisionalBlocked(baseDraft("AR", 2026, "single", d(70_000), readyExtra), "AR_TAX_TABLES_2026_ESTIMATE");
-    expectProvisionalBlocked(baseDraft("AR", 2026, "single", d(15_000), readyExtra), "AR_LOW_INCOME_TABLE_2026_ESTIMATE");
-    expectProvisionalBlocked(baseDraft("AR", 2026, "single", d(27_000 + 2_470), readyExtra), "AR_ADDITIONAL_CREDIT_2026_ESTIMATE");
-    expectProvisionalBlocked(baseDraft("CA", 2026, "single", d(15_000), readyExtra), "CA_CALEITC_YCTC_2026_ESTIMATE");
     expectProvisionalBlocked(
       baseDraft("MD", 2026, "single", d(115_000), {
         ...readyExtra,
@@ -318,6 +314,24 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     );
     const expectedUnconfirmed = ALL_PROVISIONAL_2026_CODES.filter((code) => PROVISIONAL_2026_PARAMS[code].status !== "confirmed").sort();
     expect([...checkedUnconfirmed].sort()).toEqual(expectedUnconfirmed);
+
+    const arConfirmedDraft = baseDraft("AR", 2026, "single", d(70_000), {
+      ...readyExtra,
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", state: "AR", box1WagesCents: d(70_000), box2FedWithheldCents: d(12_000) }],
+    });
+    const arConfirmedResult = calculateReturn(arConfirmedDraft);
+    expect(warningCodes(arConfirmedResult)).not.toContain("AR_TAX_TABLES_2026_ESTIMATE");
+    expect(filingReadiness(arConfirmedDraft, arConfirmedResult).status).toBe("ready");
+    expect(evaluateExportGate(arConfirmedDraft, arConfirmedResult).ok).toBe(true);
+
+    const caConfirmedDraft = baseDraft("CA", 2026, "single", d(15_000), {
+      ...readyExtra,
+      earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false },
+    });
+    const caConfirmedResult = calculateReturn(caConfirmedDraft);
+    expect(warningCodes(caConfirmedResult)).not.toContain("CA_CALEITC_YCTC_2026_ESTIMATE");
+    expect(filingReadiness(caConfirmedDraft, caConfirmedResult).status).toBe("ready");
+    expect(evaluateExportGate(caConfirmedDraft, caConfirmedResult).ok).toBe(true);
 
     const nyIt214Draft = baseDraft("NY", 2026, "single", d(9_000), {
       ...readyExtra,

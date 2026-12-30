@@ -200,12 +200,61 @@ const AR_2025_LOW_INCOME: Record<ArLowIncomeTier, ArLowIncomeBandTable> = {
   },
 };
 
+const AR_2026_LOW_INCOME: Record<ArLowIncomeTier, ArLowIncomeBandTable> = {
+  single: {
+    zeroMaxDollars: 15082,
+    firstToDollars: 15100,
+    ceilingDollars: 18000,
+    taxesDollars: [
+      29, 36, 43, 50, 57, 64, 71, 78, 85, 92, 99, 106, 113, 120, 127, 134, 141, 148, 155, 162, 169, 176, 183, 190, 197, 204, 211, 218, 225,
+      232,
+    ],
+  },
+  hohOneOrLess: {
+    zeroMaxDollars: 21445,
+    firstToDollars: 21500,
+    ceilingDollars: 26100,
+    taxesDollars: [
+      69, 79, 88, 98, 107, 116, 126, 135, 145, 154, 163, 173, 182, 192, 201, 210, 220, 229, 239, 248, 257, 267, 276, 286, 295, 304, 314,
+      323, 333, 342, 351, 361, 370, 380, 389, 398, 408, 417, 427, 436, 445, 455, 464, 474, 483, 492, 502,
+    ],
+  },
+  hohTwoOrMore: {
+    zeroMaxDollars: 25562,
+    firstToDollars: 25600,
+    ceilingDollars: 29900,
+    taxesDollars: [
+      97, 109, 122, 134, 146, 159, 171, 184, 196, 208, 221, 233, 246, 258, 270, 283, 295, 308, 320, 332, 345, 357, 370, 382, 394, 407, 419,
+      432, 444, 456, 469, 481, 494, 506, 518, 531, 543, 556, 568, 580, 593, 605, 618, 630,
+    ],
+  },
+  mfjOneOrLess: {
+    zeroMaxDollars: 25436,
+    firstToDollars: 25500,
+    ceilingDollars: 30000,
+    taxesDollars: [
+      80, 91, 101, 112, 122, 132, 143, 153, 164, 174, 184, 195, 205, 216, 226, 236, 247, 257, 268, 278, 288, 299, 309, 320, 330, 340, 351,
+      361, 372, 382, 392, 403, 413, 424, 434, 444, 455, 465, 476, 486, 496, 507, 517, 528, 538, 548,
+    ],
+  },
+  mfjTwoOrMore: {
+    zeroMaxDollars: 30613,
+    firstToDollars: 30700,
+    ceilingDollars: 37200,
+    taxesDollars: [
+      115, 126, 136, 146, 157, 167, 178, 188, 198, 209, 219, 230, 240, 250, 261, 271, 282, 292, 303, 314, 324, 335, 346, 357, 367, 378, 389,
+      399, 410, 421, 431, 442, 453, 464, 474, 485, 496, 506, 517, 528, 538, 549, 560, 571, 581, 592, 603, 613, 624, 635, 645, 656, 667, 678,
+      688, 699, 710, 720, 731, 742, 752, 763, 774, 785, 795, 806,
+    ],
+  },
+};
+
 export const AR_LOW_INCOME_TABLES: Record<TaxYear, Record<ArLowIncomeTier, ArLowIncomeBandTable>> = {
   2022: AR_2022_LOW_INCOME,
   2023: AR_2023_LOW_INCOME,
   2024: AR_2024_LOW_INCOME,
   2025: AR_2025_LOW_INCOME,
-  2026: AR_2025_LOW_INCOME,
+  2026: AR_2026_LOW_INCOME,
 };
 
 export function arLowIncomeTableTaxCents(taxYear: TaxYear, tier: ArLowIncomeTier, agiCents: number): number {
@@ -223,7 +272,7 @@ export const AR_ADDITIONAL_CREDIT_FULL_DOLLARS: Record<TaxYear, number> = {
   2023: 25_000,
   2024: 25_800,
   2025: 26_500,
-  2026: 26_500,
+  2026: 27_300,
 };
 
 export function arAdditionalCreditPerPersonCents(taxYear: TaxYear, taxableIncomeCents: number): number {

@@ -83,6 +83,7 @@ export const STATE_MFS_SPOUSE_TAGS: Readonly<Record<string, FieldTags>> = {
     "Enter spouse's first name 1": "spFirst",
     "Enter spouse's last name 1": "spLast",
   },
+  md_502x: { "Text Field 6": "spSsn", "Text Field 10": "spFirst", "Text Field 12": "spLast" },
   mi_1040: { SpSSN1: "spSsnA", SpSSN2: "spSsnB", SpSSN3: "spSsnC", "Line 7c Spouse Name": "spName" },
   mn_m1: { Enterspousename: "spName", EnterspouseSocialSecuritynumber: "spSsn" },
   nc_d400: { y_d400wf_sname2: "spName", y_d400wf_sssn2: "spSsn" },

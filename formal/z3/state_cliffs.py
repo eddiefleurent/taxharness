@@ -126,29 +126,38 @@ def ne(raw, mode, broken):
     )
 
 
-AR_LOWER, AR_UPPER, AR_BASE = 9_470_000, 10_000_000, 362_010
+AR_LOWER, AR_UPPER, AR_BASE, AR_STD = 9_750_000, 10_050_000, 363_500, 254_000
 
 
-def _ar_tax(taxable, broken):
+def _ar_bracket_tax(taxable, broken):
     lower = sum(rate(x * r, 1_000_000, "cents") for x, r in zip(
-        slices(taxable, [559_900, 1_119_900, 1_599_900, 2_639_900]), [0, 20_000, 30_000, 34_000, 37_000],
+        slices(taxable, [579_900, 1_149_900, 1_649_900, 2_719_900]), [0, 20_000, 30_000, 34_000, 37_000],
     ))
-    lower_join = 313_400  # first high-schedule value at lowerLimit + one cent
+    lower_join = 323_590  # first high-schedule value at lowerLimit + one cent
     bands = (taxable - AR_LOWER + 9_999) / 10_000
-    adjustment = pos(29_000 - (bands - 1) * 1_000)
-    transitional = low(rate(taxable * 37_000, 1_000_000, "cents") - 7_990 - adjustment, AR_BASE)
+    adjustment = pos((31_000 if broken == 'lower' else 29_000) - (bands - 1) * 1_000)
+    transitional = low(rate(taxable * 37_000, 1_000_000, "cents") - 8_160 - adjustment, AR_BASE)
     top = (AR_BASE - 1_000 if broken == 'high' else AR_BASE) + rate((taxable - AR_UPPER) * 37_000, 1_000_000, "cents")
-    return If(taxable <= AR_LOWER, lower if broken == 'lower' else low(lower, lower_join),
+    return If(taxable <= AR_LOWER, low(lower, lower_join),
               If(taxable < AR_UPPER, transitional, top))
 
 
+def _ar_tax(taxable, broken):
+    dollars = taxable / 100
+    band_start = If(dollars < 75_001, (dollars / 100) * 100, ((dollars - 1) / 100) * 100 + 1)
+    midpoint_tax = _ar_bracket_tax((band_start + 50) * 100, broken)
+    table_tax = ((midpoint_tax + 50) / 100) * 100
+    return If(dollars > 100_500, _ar_bracket_tax(taxable, broken), table_tax)
+
+
 def _ar(raw, mode, broken):
-    taxable = line(raw, mode) - 247_000
+    taxable = line(raw, mode) - AR_STD
     tax = _ar_tax(taxable, broken)
     next_tax = _ar_tax(taxable + 1, broken)
+    next_dollar_tax = _ar_tax(taxable + 100, broken)
     return {"5": taxable, "6": line(tax, mode)}, And(
-        tax >= 0, next_tax >= tax,
-        Implies(taxable == AR_LOWER, tax == 313_400),
+        tax >= 0, next_tax >= tax, next_dollar_tax >= tax,
+        Implies(taxable == AR_LOWER, tax == 322_700),
         Implies(taxable == AR_UPPER, tax == AR_BASE),
         Implies(taxable < AR_UPPER, tax <= AR_BASE),
     )
@@ -175,10 +184,10 @@ CLIFF_CASES = [
      near(3_000_000, 3_100_000, 4_400_000, 4_500_000), {}),
     ("NE scheduled bracket joins", "NE", 2026, "single", ne, 1_000_000, 5_000_000,
      near(*(edge + 885_000 for edge in NE_EDGES)), {}),
-    ("AR regular-to-transition join", "AR", 2026, "single", ar_lower, 9_670_000, 10_200_000,
-     near(AR_LOWER + 247_000, AR_LOWER + 257_000), {}),
-    ("AR transition-to-top join", "AR", 2026, "single", ar_top, 10_190_000, 10_300_000,
-     near(AR_UPPER + 247_000), {}),
+    ("AR regular-to-transition join", "AR", 2026, "single", ar_lower, 9_950_000, 10_500_000,
+     near(AR_LOWER + AR_STD, AR_LOWER + AR_STD + 10_000), {}),
+    ("AR transition-to-top join", "AR", 2026, "single", ar_top, 10_250_000, 10_360_000,
+     near(AR_UPPER + AR_STD, AR_UPPER + AR_STD + 100), {}),
 ]
 
 
@@ -203,9 +212,9 @@ CLIFF_ANCHORS = {
         '2026: { single: 8_850, mfj: 17_700, hoh: 12_950 },',
     ],
     "src/tax/states/jurisdictions/ar-regular-tax.ts": [
-        'lowerBrackets: regularBrackets([5_599, 11_199, 15_999, 26_399], 37_000),',
-        'upperSubtractionCents: 7_990,',
-        'highIncome: { thresholdDollars: 100_000, baseTaxCents: 362_010 },',
+        'lowerBrackets: regularBrackets([5_799, 11_499, 16_499, 27_199], 37_000),',
+        'upperSubtractionCents: 8_160,',
+        'highIncome: { thresholdDollars: 100_500, baseTaxCents: 363_500 },',
         'upperIncomeTaxCents(lowerLimitCents + 1, schedule),',
     ],
 }

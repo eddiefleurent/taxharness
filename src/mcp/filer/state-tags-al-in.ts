@@ -94,6 +94,8 @@ export const STATE_IDENTITY_TAGS_AL_IN: Readonly<Record<string, FieldTags>> = {
     "City, Town, Post Office": "city",
     State: "state",
     "ZIP Code": "zip",
+    "1b": "name",
+    "1c": "ssn",
   },
   az_140nr: {
     "Your First Name": "first",
