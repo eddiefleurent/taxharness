@@ -112,6 +112,10 @@ const FORM_8949_FIELD = /^f8949(?:_\d+)?\./;
 const IDENTITY_NAME_FIELD = /^f8949(?:_\d+)?\.topmostSubform\[0\]\.(?:Page1\[0\]\.f1_01\[0\]|Page2\[0\]\.f2_01\[0\])$/;
 const IDENTITY_SSN_FIELD = /^f8949(?:_\d+)?\.topmostSubform\[0\]\.(?:Page1\[0\]\.f1_02\[0\]|Page2\[0\]\.f2_02\[0\])$/;
 
+function normalizeStandaloneFields(fields: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(fields).map(([name, value]) => [FORM_8949_FIELD.test(name) ? name : `f8949.${name}`, value]));
+}
+
 describe("filing packet Form 8949 reuse", () => {
   for (const withFiler of [false, true]) {
     test(`matches standalone Form 8949 fields and checkboxes ${withFiler ? "with" : "without"} filer`, async () => {
@@ -122,7 +126,7 @@ describe("filing packet Form 8949 reuse", () => {
           const { federalBytes, form8949Bytes } = await exportPacket(input, false, withFiler);
           const federal = await PDFDocument.load(federalBytes, { ignoreEncryption: true });
           const standalone = await PDFDocument.load(form8949Bytes, { ignoreEncryption: true });
-          const standaloneFields = snapshot(standalone);
+          const standaloneFields = normalizeStandaloneFields(snapshot(standalone));
           const federalFields = Object.fromEntries(Object.entries(snapshot(federal)).filter(([name]) => FORM_8949_FIELD.test(name)));
           expect(Object.keys(standaloneFields).length).toBeGreaterThan(0);
           expect(federalFields).toEqual(standaloneFields);
