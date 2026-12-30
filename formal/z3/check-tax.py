@@ -96,6 +96,7 @@ _PROVE_PAIR_TASKS = {
 
 _REPLAY_TASKS = {
     "state_ostc": ("state_ostc", "prove_state_ostc", "replay_state_ostc"),
+    "state_ostc_eligibility": ("state_ostc_eligibility", "prove_state_ostc_eligibility", "replay_state_ostc_eligibility"),
     "state_ptet": ("state_ptet", "prove_state_ptet", "replay_state_ptet"),
     "state_community_property": ("state_community_property", "prove_state_community_property", "replay_state_community_property"),
     "state_brackets": ("state_brackets", "prove_state_brackets", "replay_state_brackets"),
@@ -311,6 +312,7 @@ def main() -> int:
         ("continuity", None),
         ("state_cliffs", None),
         ("state_ostc", None),
+        ("state_ostc_eligibility", None),
         ("state_ptet", None),
         ("state_community_property", None),
         ("state_brackets", None),
