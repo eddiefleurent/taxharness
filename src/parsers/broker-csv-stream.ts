@@ -7,7 +7,7 @@ import {
   createActiveSection,
   inferDefaultSource,
 } from "./broker-csv-checks.js";
-import { createConsolidatedCsvAccumulator, isConsolidated1099Row } from "./broker-csv-consolidated.js";
+import { createConsolidated1099Detector, createConsolidatedCsvAccumulator } from "./broker-csv-consolidated.js";
 import { createIbkrCsvAccumulator, isIbkrMultiSectionRow } from "./broker-csv-ibkr.js";
 import {
   type BrokerDialect,
@@ -45,6 +45,7 @@ export function parseCapitalCsvStream(
   const pass2CsvOptions: ReadCsvOptions = options.bounds ? { bounds: options.bounds } : {};
   const kind = options.kind ?? "CSV";
   const format = { consolidated: false, ibkr: false };
+  const consolidatedDetector = createConsolidated1099Detector();
   const ibkrOrders = createIbkrOrderScanner();
   let headerIndex = -1;
   let boxIndex = -1;
@@ -54,7 +55,7 @@ export function parseCapitalCsvStream(
   const ibkrOrderAssetCategories = new Set<string>();
   streamCsv(input, csvOptions, (row, index) => {
     if (format.consolidated) return;
-    if (isConsolidated1099Row(row)) format.consolidated = true;
+    if (consolidatedDetector.onRow(row)) format.consolidated = true;
     else if (format.ibkr || isIbkrMultiSectionRow(row)) {
       format.ibkr = true;
       ibkrOrders.onRow(row, index);
