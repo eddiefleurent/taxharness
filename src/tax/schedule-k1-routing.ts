@@ -80,14 +80,15 @@ function routeK1(k1: ScheduleK1Detail, row: K1TierRow, realEstateProfessional: b
   ]);
   const priorByTier = row.priorAtRiskUsedByTier;
   const [priorTrade, priorRental] = splitPriorAtRisk(priorByTier.ordinaryCents, tradeWeight, rentalWeight);
+  const preferenceCents = sumSafeCents([priorByTier.taxPreferenceCents, allowedOf(row, "section59e")]);
+  const [preferenceTrade, preferenceRental] = splitPriorAtRisk(preferenceCents, tradeWeight, rentalWeight);
   const trade = sumSafeCents([
     gain(k1.ordinaryBusinessCents),
     gain(k1.otherIncomeLossCents),
     -allowedOf(row, "ordinaryBusiness"),
     -allowedOf(row, "other"),
     -priorTrade,
-    -priorByTier.taxPreferenceCents,
-    -allowedOf(row, "section59e"),
+    -preferenceTrade,
   ]);
   const rental = sumSafeCents([
     gain(k1.netRentalRealEstateCents),
@@ -95,13 +96,15 @@ function routeK1(k1: ScheduleK1Detail, row: K1TierRow, realEstateProfessional: b
     -allowedOf(row, "netRentalRealEstate"),
     -allowedOf(row, "otherNetRental"),
     -priorRental,
+    -preferenceRental,
   ]);
   const section179 = allowedOf(row, "section179");
   const tradePassive = !k1.materialParticipation;
   const net1231 = sumSafeCents([gain(k1.netSection1231GainCents), -allowedOf(row, "netSection1231"), -priorByTier.section1231Cents]);
   const passive1231 = tradePassive ? net1231 : 0;
   const rentalPassive = !(realEstateProfessional && k1.materialParticipation);
-  const mixedPriorAtRiskSplit = priorByTier.ordinaryCents > 0 && tradeWeight > 0 && rentalWeight > 0 && tradePassive !== rentalPassive;
+  const mixedPriorAtRiskSplit =
+    sumSafeCents([priorByTier.ordinaryCents, preferenceCents]) > 0 && tradeWeight > 0 && rentalWeight > 0 && tradePassive !== rentalPassive;
   const capitalGains = [k1.netShortTermCapitalGainCents, k1.netLongTermCapitalGainCents];
   const allowedCapital = sumSafeCents([allowedOf(row, "netCapital"), priorByTier.capitalCents]);
   const capitalLosses = proRataShares(

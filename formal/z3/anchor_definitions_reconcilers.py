@@ -102,7 +102,7 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
         ],
         "src/tax/k1-qbi.ts": [
             "const trade = k1.qbiIncomeCents !== 0 || k1.qbiW2WagesCents > 0 || k1.qbiUbiaCents > 0;",
-            "qbiCents: sumSafeCents([k1.qbiIncomeCents, ...deferredCents, -row.priorAtRiskUsedByTier.ordinaryCents]),",
+            "qbiCents: sumSafeCents([k1.qbiIncomeCents, ...deferredCents, -ordinaryCents, -taxPreferenceCents]),",
             "return activity ? sumSafeCents([activity.disallowedCarryforwardOutCents, -activity.priorSuspendedLossCents]) : 0;",
             "k1s.map((k1) => ((k1.owner ?? \"primary\") === owner ? Math.max(0, k1.selfEmploymentEarningsCents ?? 0) : 0)),",
             "qbiCents: sumSafeCents([qbi.qbiCents, passiveAdjustment(index, ctx.activities), -halfSeShare]),",
@@ -153,7 +153,7 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "sumSafeCents([Math.max(0, sumSafeCents([expensesCents, -f.deductionsAllocableCents])), f.housingDeductionCents]),",
         ],
         "src/tax/schedule-k1-routing.ts": [
-            '-priorByTier.taxPreferenceCents, -allowedOf(row, "section59e"),',
+            'const preferenceCents = sumSafeCents([priorByTier.taxPreferenceCents, allowedOf(row, "section59e")]);',
             "const tradePassive = !k1.materialParticipation;",
             "const net1231 = sumSafeCents([gain(k1.netSection1231GainCents), -allowedOf(row, \"netSection1231\"), -priorByTier.section1231Cents]);",
             "const rentalPassive = !(realEstateProfessional && k1.materialParticipation);",

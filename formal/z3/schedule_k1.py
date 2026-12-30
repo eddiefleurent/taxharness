@@ -153,12 +153,14 @@ def schedule_k1_terms(case: dict) -> dict:
     trade_weight = _max0(IntVal(_v(k, "ordinary"))) + _max0(IntVal(_v(k, "other"))) + gross[ORD] + gross[OTHER]
     rental_weight = _max0(IntVal(_v(k, "rental"))) + _max0(IntVal(_v(k, "otherRental"))) + gross[RRE] + gross[ORENT]
     prior_trade, prior_rental = split_prior_at_risk(prior_tiers[2], trade_weight, rental_weight)
-    trade = _max0(IntVal(_v(k, "ordinary"))) + _max0(IntVal(_v(k, "other"))) - after[ORD] - after[OTHER] - prior_trade - prior_tiers[3] - after[S59E]
-    rental = _max0(IntVal(_v(k, "rental"))) + _max0(IntVal(_v(k, "otherRental"))) - after[RRE] - after[ORENT] - prior_rental
+    preference = prior_tiers[3] + after[S59E]
+    preference_trade, preference_rental = split_prior_at_risk(preference, trade_weight, rental_weight)
+    trade = _max0(IntVal(_v(k, "ordinary"))) + _max0(IntVal(_v(k, "other"))) - after[ORD] - after[OTHER] - prior_trade - preference_trade
+    rental = _max0(IntVal(_v(k, "rental"))) + _max0(IntVal(_v(k, "otherRental"))) - after[RRE] - after[ORENT] - prior_rental - preference_rental
     material = bool(k.get("material"))
     trade_passive = not material
     rental_passive = not (case.get("rePro", False) and material)
-    mixed_prior_split = And(prior_tiers[2] > 0, trade_weight > 0, rental_weight > 0, BoolVal(trade_passive != rental_passive))
+    mixed_prior_split = And(prior_tiers[2] + preference > 0, trade_weight > 0, rental_weight > 0, BoolVal(trade_passive != rental_passive))
     s179 = after[S179]
     se = schedule_se_model(
         IntVal(_v(k, "se")), IntVal(_v(k, "gp")), IntVal(_v(k, "gpS")), IntVal(_v(k, "gpC")), IntVal(0),
@@ -178,7 +180,7 @@ def schedule_k1_terms(case: dict) -> dict:
         "foreign": after_basis[FOREIGN], "otherDed": after[OTHER_DED],
         "se": se["amount"], "seDerived": se["derived"], "seExcluded": se["excluded"],
         "char": after_basis[CHAR], "inv": after[INV],
-        "qbi": k1_qbi_item(k, current_losses(k), after, prior_tiers[2], [ORD, RRE, ORENT, OTHER, S179]),
+        "qbi": k1_qbi_item(k, current_losses(k), after, prior_tiers[2] + prior_tiers[3], [ORD, RRE, ORENT, OTHER, S179, S59E]),
     }
 
 

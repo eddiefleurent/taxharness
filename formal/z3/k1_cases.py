@@ -136,6 +136,16 @@ def schedule_k1_cases() -> list[dict]:
             "1065", {"ordinary": -100_000, "s1231": -200_000, "lt": -300_000, "material": False}, basis={"begin": 5_000_000},
             at_risk={"begin": 500_000, "priorNonded": 400_000, "priorCarryovers": {"capital": 100_000, "section1231": 200_000, "ordinary": 100_000, "taxPreference": 0}},
         ),
+        _c("1065", {"rental": 100_000, "qbi": 100_000, "material": True}, basis={"begin": 500_000, "carryPref": 60_000}),
+        _c("1065", {"rental": 100_000, "qbi": 100_000, "material": True}, basis={"begin": 500_000, "carryPref": 60_000}, re_pro=True),
+        _c(
+            "1065", {"otherRental": 100_000, "qbi": 100_000, "material": True}, basis={"begin": 500_000},
+            at_risk={"begin": 500_000, "priorNonded": 40_000, "priorCarryovers": {"taxPreference": 40_000}},
+        ),
+        _c(
+            "1065", {"ordinary": 100_000, "rental": 300_000, "material": True}, basis={"begin": 500_000, "carryPref": 80_000},
+            at_risk={"begin": 500_000},
+        ),
     ]
 
 

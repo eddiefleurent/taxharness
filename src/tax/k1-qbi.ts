@@ -16,6 +16,7 @@ const QBI_LOSS_CATEGORIES: readonly BasisLossCategory[] = [
   "otherNetRental",
   "other",
   "section179",
+  "section59e",
 ];
 
 export function k1QbiItem(k1: ScheduleK1Detail, row: K1TierRow): LegacyQbi | undefined {
@@ -25,9 +26,10 @@ export function k1QbiItem(k1: ScheduleK1Detail, row: K1TierRow): LegacyQbi | und
   const deferredCents = QBI_LOSS_CATEGORIES.map((category) =>
     sumSafeCents([current[category], ...row.categories.filter((c) => c.category === category).map((c) => -c.afterAtRiskCents)]),
   );
+  const { ordinaryCents, taxPreferenceCents } = row.priorAtRiskUsedByTier;
   return {
     trade,
-    qbiCents: sumSafeCents([k1.qbiIncomeCents, ...deferredCents, -row.priorAtRiskUsedByTier.ordinaryCents]),
+    qbiCents: sumSafeCents([k1.qbiIncomeCents, ...deferredCents, -ordinaryCents, -taxPreferenceCents]),
     ptpCents: k1.qbiPtpIncomeCents,
     isSstb: k1.qbiIsSstb,
     materialParticipation: k1.materialParticipation,
