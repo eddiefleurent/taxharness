@@ -1,0 +1,163 @@
+name: CodeQL
+
+# Advanced CodeQL setup replaces GitHub's per-push Default Setup. Scheduled scans
+# coalesce all merges to main into six runs a day, while PRs scan only the
+# languages whose files actually changed and docs-only PRs trigger nothing.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "**/*.ts"
+      - "**/*.tsx"
+      - "**/*.js"
+      - "**/*.jsx"
+      - "**/*.mjs"
+      - "**/*.cjs"
+      - "*.ts"
+      - "*.tsx"
+      - "*.js"
+      - "*.jsx"
+      - "*.mjs"
+      - "*.cjs"
+      - "package.json"
+      - "tsconfig*.json"
+      - "**/*.py"
+      - "*.py"
+      - ".github/**"
+  schedule:
+    - cron: "43 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  detect-changes:
+    name: Detect changed languages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      js: ${{ steps.changes.outputs.js }}
+      python: ${{ steps.changes.outputs.python }}
+      actions: ${{ steps.changes.outputs.actions }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed paths
+        id: changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          js=false
+          python=false
+          actions=false
+          while IFS= read -r file; do
+            [ -n "${file}" ] || continue
+            case "${file}" in
+              *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|package.json|tsconfig*.json) js=true ;;
+            esac
+            case "${file}" in
+              *.py) python=true ;;
+            esac
+            case "${file}" in
+              .github/*) actions=true ;;
+            esac
+          done < <(git -c core.quotepath=false diff --name-only "origin/${BASE_REF}...HEAD")
+          echo "js=${js}" >> "${GITHUB_OUTPUT}"
+          echo "python=${python}" >> "${GITHUB_OUTPUT}"
+          echo "actions=${actions}" >> "${GITHUB_OUTPUT}"
+
+  javascript-typescript:
+    name: Analyze JavaScript/TypeScript
+    needs: detect-changes
+    if: always() && (github.event_name != 'pull_request' || needs.detect-changes.outputs.js == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          languages: javascript-typescript
+          build-mode: none
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          category: "/language:javascript-typescript"
+
+  python:
+    name: Analyze Python
+    needs: detect-changes
+    if: always() && (github.event_name != 'pull_request' || needs.detect-changes.outputs.python == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          languages: python
+          build-mode: none
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          category: "/language:python"
+
+  actions:
+    name: Analyze GitHub Actions
+    needs: detect-changes
+    if: always() && (github.event_name != 'pull_request' || needs.detect-changes.outputs.actions == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      security-events: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          languages: actions
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3.39.7
+        with:
+          category: "/language:actions"
