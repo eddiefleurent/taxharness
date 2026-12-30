@@ -138,8 +138,8 @@ describe("allocateForm8949Lots", () => {
     const totalAdjustment = allocated.reduce((sum, entry) => sum + entry.amount.adjustmentCents, 0);
     const totalGain = allocated.reduce((sum, entry) => sum + entry.amount.gainLossCents, 0);
     expect(totalProceeds).toBe(18_100);
-    expect(totalBasis).toBe(9_100);
-    expect(totalAdjustment).toBe(-400);
+    expect(totalBasis).toBe(9_400);
+    expect(totalAdjustment).toBe(-100);
     expect(totalGain).toBe(8_600);
   });
 

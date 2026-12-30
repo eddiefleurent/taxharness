@@ -1,4 +1,9 @@
-import { form8949AdjustmentCents, form8949GainLossCents } from "./core/capital-adjustments.js";
+import {
+  effectiveWashSaleCents,
+  form8949AdjustmentCents,
+  form8949AdjustmentCode,
+  form8949GainLossCents,
+} from "./core/capital-adjustments.js";
 import { makeLineMath } from "./core/line-math.js";
 import { allocateWholeDollarsCents, expectDefined, roundToWholeDollarsCents, sumSafeCents } from "./core/money.js";
 import type { CapitalLot, RoundingMode, TaxReturnInput } from "./core/schemas.js";
@@ -28,8 +33,17 @@ const DEFAULT_FORM_8949_BOX_GROUPS: readonly (readonly ReportingBox[])[] = [...S
 
 export function exactLotColumns(lot: CapitalLot): ColumnCents {
   const proceedsCents = lot.proceedsCents;
-  const basisCents = lot.costBasisCents;
-  const adjustmentCents = form8949AdjustmentCents(lot);
+  let basisCents = lot.costBasisCents;
+  let adjustmentCents = form8949AdjustmentCents(lot);
+  const box = form8949Box(lot);
+  if (box === "B" || box === "E" || box === "H" || box === "K") {
+    const code = form8949AdjustmentCode(lot);
+    if (code === "B" || code === "BW") {
+      const wash = effectiveWashSaleCents(lot);
+      basisCents = sumSafeCents([basisCents, -adjustmentCents, wash]);
+      adjustmentCents = wash;
+    }
+  }
   return { proceedsCents, basisCents, adjustmentCents, gainLossCents: form8949GainLossCents(proceedsCents, basisCents, adjustmentCents) };
 }
 

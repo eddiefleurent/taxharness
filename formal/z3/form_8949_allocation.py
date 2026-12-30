@@ -72,7 +72,11 @@ def form_8949_pages_expected(case: dict) -> dict:
 def form_8949_allocation_expected(case: dict) -> dict:
     if "lots" not in case:
         return form_8949_pages_expected(case)
-    lots = case["lots"]
+    lots = [
+        {**lot, "costBasisCents": lot["corrected"], "adjustmentCents": lot.get("washSaleDisallowedCents", 0)}
+        if "corrected" in lot else lot
+        for lot in case["lots"]
+    ]
     p0, p1, p2 = (IntVal(lots[i]["proceedsCents"]) for i in range(3))
     b0, b1, b2 = (IntVal(lots[i]["costBasisCents"]) for i in range(3))
     a0, a1, a2 = (IntVal(lots[i]["adjustmentCents"]) for i in range(3))

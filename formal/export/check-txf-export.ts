@@ -3,9 +3,9 @@ import { exportTxf } from "../../src/export/txf/txf-export.js";
 import { parseTxf } from "../../src/parsers/txf.js";
 import { ingestDocuments, type IngestDocument } from "../../src/pipeline/ingest.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { form8949AdjustmentCents } from "../../src/tax/core/capital-adjustments.js";
+import { exactLotColumns, roundColumnTotals, sumColumns } from "../../src/tax/form-8949-allocation.js";
 import { LONG_TERM_LINE_BOXES, lotsInBoxes, SHORT_TERM_LINE_BOXES } from "../../src/tax/form-8949-boxes.js";
-import { roundToWholeDollarsCents, sumSafeCents } from "../../src/tax/core/money.js";
+import { sumSafeCents } from "../../src/tax/core/money.js";
 import {
   FILING_STATUSES,
   TaxReturnInputSchema,
@@ -459,12 +459,10 @@ class TxfRng {
 }
 
 function boxNetBasisAdjustmentCents(lots: readonly CapitalLot[], roundingMode: RoundingMode): number[] {
-  const round = (value: number) => (roundingMode === "wholeDollar" ? roundToWholeDollarsCents(value) : value);
   return [...SHORT_TERM_LINE_BOXES, ...LONG_TERM_LINE_BOXES].map((boxes) => {
     const matched = lotsInBoxes(lots, boxes);
-    const basis = round(sumSafeCents(matched.map((lot) => lot.costBasisCents)));
-    const adjustments = round(sumSafeCents(matched.map(form8949AdjustmentCents)));
-    return sumSafeCents([basis, -adjustments]);
+    const { basisCents, adjustmentCents } = roundColumnTotals(sumColumns(matched.map(exactLotColumns)), roundingMode);
+    return sumSafeCents([basisCents, -adjustmentCents]);
   });
 }
 

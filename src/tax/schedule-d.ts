@@ -1,9 +1,10 @@
 import { buildCapitalLotContext, type CapitalLotContext } from "./capital-lot-context.js";
-import { effectiveWashSaleCents, form8949AdjustmentCents, form8949GainLossCents } from "./core/capital-adjustments.js";
+import { effectiveWashSaleCents, form8949GainLossCents } from "./core/capital-adjustments.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import { excludeSpouseW2sAndMiscs, type ReturnTaxParams } from "./core/params.js";
 import type { CapitalLot, TaxReturnInput } from "./core/schemas.js";
+import { exactLotColumns, sumColumns } from "./form-8949-allocation.js";
 import { LONG_TERM_LINE_BOXES, lotsInBoxes, type ReportingBox, SHORT_TERM_LINE_BOXES } from "./form-8949-boxes.js";
 import { passThroughBasisGains, section1231Netting } from "./pass-through-gains.js";
 import type { ScheduleDSummary } from "./results.js";
@@ -19,11 +20,12 @@ interface PrintedColumns {
 function printedColumns(lots: readonly CapitalLot[], groups: readonly (readonly ReportingBox[])[], line: LineMath["line"]): PrintedColumns {
   const rows = groups.map((boxes) => {
     const matched = lotsInBoxes(lots, boxes);
+    const totals = sumColumns(matched.map(exactLotColumns));
     return {
-      proceedsCents: line(sumSafeCents(matched.map((l) => l.proceedsCents))),
-      basisCents: line(sumSafeCents(matched.map((l) => l.costBasisCents))),
+      proceedsCents: line(totals.proceedsCents),
+      basisCents: line(totals.basisCents),
       washSalesCents: line(sumSafeCents(matched.map(effectiveWashSaleCents))),
-      adjustmentsCents: line(sumSafeCents(matched.map(form8949AdjustmentCents))),
+      adjustmentsCents: line(totals.adjustmentCents),
     };
   });
   return {

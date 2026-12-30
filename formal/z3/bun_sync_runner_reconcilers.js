@@ -205,9 +205,9 @@ export function runReconcilers(extraForms) {
   const form8949Allocation = (extraForms.form8949Allocation ?? []).map((c) => {
     if (!c.lots) return form8949Pages(c);
     const lots = c.lots.map((l, idx) => ({
-      id: `l-${idx}`, source: "1099-b", broker: "Schwab", description: "ACME", symbol: "ACME",
-      term: "short", covered: true, proceedsCents: l.proceedsCents, costBasisCents: l.costBasisCents,
-      washSaleDisallowedCents: 0, adjustmentCents: l.adjustmentCents, adjustmentCode: "B",
+      id: `l-${idx}`, source: c.source ?? "1099-b", broker: "Schwab", description: "ACME", symbol: "ACME",
+      term: c.term ?? "short", covered: c.covered ?? true, proceedsCents: l.proceedsCents, costBasisCents: l.costBasisCents,
+      washSaleDisallowedCents: l.washSaleDisallowedCents ?? 0, adjustmentCents: l.adjustmentCents, adjustmentCode: l.adjustmentCode ?? "B",
     }));
     const rows = allocateForm8949Lots(lots, c.mode).map((entry) => entry.amount);
     return { rows, totals: roundColumnTotals(sumColumns(lots.map(exactLotColumns)), c.mode) };
