@@ -126,8 +126,12 @@ function buildColumns(
   const { line, applyRationalRate } = math;
 
   if (federal.qbiTrades && federal.qbiTrades.length > 0) {
+    const businessName = scheduleCTradeName(input, result);
+    const hasNamedBusiness = !input.qbiTrades?.length && businessName !== "Schedule C business";
+    const hasFarm = (federal.scheduleF?.line34NetFarmProfitCents ?? 0) !== 0;
+    const scheduleCRowName = hasFarm ? `${businessName} and Schedule F` : businessName;
     return federal.qbiTrades.map((trade, index) => ({
-      name: trade.name ?? `Trade or business ${index + 1}`,
+      name: hasNamedBusiness && trade.id === "schedule-c-and-f" ? scheduleCRowName : (trade.name ?? `Trade or business ${index + 1}`),
       isSstb: trade.isSstb,
       netQbiCents: trade.netQbiCents,
       w2WagesCents: trade.scaledW2WagesCents,
@@ -177,7 +181,8 @@ export function mapForm8995AFields(input: TaxReturnInput, result: TaxCalculation
   const phaseInRangeCents = params.federal.qbiPhaseInRangeCents;
   const excessCents = sumSafeCents([taxableIncomeBeforeQbi, -thresholdCents]);
 
-  const columns = buildColumns(input, result, params, excessCents, phaseInRangeCents);
+  const sstbExcluded = excessCents >= phaseInRangeCents;
+  const columns = buildColumns(input, result, params, excessCents, phaseInRangeCents).filter((col) => !(sstbExcluded && col.isSstb));
   const trades = input.qbiTrades ?? [];
   const requiredSchedules: string[] = [];
   if (excessCents > 0 && columns.some((col) => col.isSstb)) requiredSchedules.push("Schedule A (Form 8995-A)");

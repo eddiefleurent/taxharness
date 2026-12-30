@@ -106,6 +106,73 @@ describe("Form 8995-A includes Schedule K-1 qualified business income", () => {
     expect(mapped.divergence?.message).toContain("Schedule A (Form 8995-A)");
   });
 
+  it("exports without Schedule A when an SSTB K-1 is fully phased out beside a qualifying Schedule C", async () => {
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: 260_000, max: 500_000 }),
+        fc.integer({ min: 1_000, max: 200_000 }),
+        fc.integer({ min: 10_000, max: 90_000 }),
+        (wages, sstbQbi, profit) => {
+          const { result, mapped } = mapReturn(
+            draftReturn(
+              {
+                scheduleCNetProfitCents: profit * 100,
+                qbiW2WagesCents: 200_000_00,
+                scheduleK1s: [sCorpK1("a", sstbQbi * 100, { qbiIsSstb: true, qbiW2WagesCents: 50_000_00 })],
+              },
+              wages * 100,
+            ),
+          );
+
+          expect(mapped.divergence).toBeUndefined();
+          expect(result.federal.qbiDeductionCents).toBeGreaterThan(0);
+          expect(dollars(mapped.text[FORM_8995A_FIELDS.line39TotalQbiDeduction])).toBe(result.federal.qbiDeductionCents / 100);
+          expect(mapped.text[form8995aPartOneRowFields(1).name]).toBeUndefined();
+          expect(mapped.text[form8995aPartTwoColFields(1).line2Qbi]).toBeUndefined();
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  it("requires Schedule A for an SSTB K-1 inside the phase-in range", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 200_000, max: 245_000 }), (wages) => {
+        const { mapped } = mapReturn(draftReturn({ scheduleK1s: [sCorpK1("a", 14_000_00, { qbiIsSstb: true })] }, wages * 100));
+
+        expect(mapped.divergence?.message).toContain("Schedule A (Form 8995-A)");
+      }),
+      { numRuns: 20 },
+    );
+  });
+
+  it("keeps the Schedule C business name in Part I when a K-1 is also present", async () => {
+    await fc.assert(
+      fc.property(
+        fc.stringMatching(/^[A-Z][a-z]{2,10} (LLC|Studio|Consulting)$/),
+        fc.integer({ min: 260_000, max: 400_000 }),
+        fc.integer({ min: 10_000, max: 90_000 }),
+        (businessName, wages, profit) => {
+          const { mapped } = mapReturn(
+            draftReturn(
+              {
+                scheduleCBusinesses: [{ businessName, grossReceiptsCents: profit * 100 }],
+                qbiW2WagesCents: 200_000_00,
+                scheduleK1s: [sCorpK1("a", 14_000_00)],
+              },
+              wages * 100,
+            ),
+          );
+
+          expect(mapped.divergence).toBeUndefined();
+          expect(mapped.text[form8995aPartOneRowFields(0).name]).toBe(businessName);
+          expect(mapped.text[form8995aPartOneRowFields(1).name]).toBe("K-1 1");
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
   it.skipIf(!HAS_TEMPLATES)("fills the official PDFs in strict mode with matching lines 39 and 13a", async () => {
     const draft = draftReturn({ scheduleK1s: [sCorpK1("a", 14_000_00)] }, 205_000_00);
     const result = calculateReturn(draft);
