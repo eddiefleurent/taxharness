@@ -7,10 +7,18 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "src/**"
-      - "scripts/**"
-      - "tests/**"
-      - "formal/**"
+      - "**/*.ts"
+      - "**/*.tsx"
+      - "**/*.js"
+      - "**/*.jsx"
+      - "**/*.mjs"
+      - "**/*.cjs"
+      - "*.ts"
+      - "*.tsx"
+      - "*.js"
+      - "*.jsx"
+      - "*.mjs"
+      - "*.cjs"
       - "package.json"
       - "tsconfig*.json"
       - "**/*.py"
@@ -58,7 +66,7 @@ jobs:
           while IFS= read -r file; do
             [ -n "${file}" ] || continue
             case "${file}" in
-              src/*|scripts/*|tests/*|formal/*|package.json|tsconfig*.json) js=true ;;
+              *.ts|*.tsx|*.js|*.jsx|*.mjs|*.cjs|package.json|tsconfig*.json) js=true ;;
             esac
             case "${file}" in
               *.py) python=true ;;
@@ -66,7 +74,7 @@ jobs:
             case "${file}" in
               .github/*) actions=true ;;
             esac
-          done < <(git diff --name-only "origin/${BASE_REF}...HEAD")
+          done < <(git -c core.quotepath=false diff --name-only "origin/${BASE_REF}...HEAD")
           echo "js=${js}" >> "${GITHUB_OUTPUT}"
           echo "python=${python}" >> "${GITHUB_OUTPUT}"
           echo "actions=${actions}" >> "${GITHUB_OUTPUT}"
