@@ -412,20 +412,21 @@ describe("scope-class capacitated flow matching parity and scaling", () => {
     expectLinearWork();
   });
 
-  it("reconciles 4,000 identical-amount capital lots across batches in milliseconds without stalling", () => {
+  it("reconciles 4,000 identical-amount capital lots across batches with bounded work", () => {
     const originals = Array.from({ length: 4_000 }, (_, i) => makeSameAmountLot(i));
     const corrections = Array.from({ length: 4_000 }, (_, i) => makeSameAmountLot(4_000 + i, { corrected: true }));
 
-    const start = performance.now();
+    const work = { edgeInspections: 0 };
     const result = reconcileCrossBatchKind({
       kind: "capitalLots",
       merged: [...originals, ...corrections],
       existingCount: originals.length,
       keptIncoming: corrections,
+      work,
     });
-    const elapsedMs = performance.now() - start;
 
-    expect(elapsedMs).toBeLessThan(1_500);
+    expect(work.edgeInspections).toBeGreaterThan(0);
+    expect(work.edgeInspections).toBeLessThanOrEqual(32 * (originals.length + corrections.length));
     expect(result.records).toHaveLength(4_000);
     expect(result.supersededExisting).toHaveLength(4_000);
   });

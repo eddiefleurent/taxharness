@@ -172,6 +172,7 @@ export function calculateFederalDeductions(
     qbiTrades,
     warnings: [
       ...deductionWarnings,
+      ...form4952Eval.warnings,
       ...(qbi.warnings ?? []),
       ...k1QbiWarnings(input.k1s ?? [], sources.section199aDividendsCents, adj.form461.excessBusinessLossCents),
     ],

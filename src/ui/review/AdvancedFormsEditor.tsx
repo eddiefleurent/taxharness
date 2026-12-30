@@ -3,13 +3,7 @@ import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { Button } from "../components/primitives.js";
 import { formatCents } from "../shared/format-cents.js";
-import {
-  ADVANCED_FORMS_SECTION_ID,
-  FOREIGN_QDCG_ANCHOR,
-  FORM_1116_ANCHOR,
-  FORM_8582_ANCHOR,
-  FORM_8962_ANCHOR,
-} from "../shared/review-anchor-registry.js";
+import { ADVANCED_FORMS_SECTION_ID, FOREIGN_QDCG_ANCHOR, FORM_1116_ANCHOR, FORM_8582_ANCHOR } from "../shared/review-anchor-registry.js";
 import {
   addPassiveActivity,
   advancedImpact,
@@ -17,9 +11,6 @@ import {
   PASSIVE_KINDS,
   type PassiveActivityDraft,
   removePassiveActivity,
-  setMarketplaceAnnual,
-  setMarketplaceCoverage,
-  setMarketplaceField,
   setPassiveField,
   slipForeignTaxCents,
   validateAdvanced,
@@ -27,7 +18,8 @@ import {
 import { announceRows, EditorSection, ImpactTiles, IssueList, keyedRows, MoneyGrid, type MoneySpec, ResultLine } from "./EditorKit.js";
 import { setReturnField } from "./editor-patch.js";
 import { KiddieSiblingFields } from "./KiddieSiblingFields.js";
-import { CountInput, MoneyInput, TextInput } from "./ReviewInputs.js";
+import { MarketplaceFields } from "./MarketplaceFields.js";
+import { MoneyInput, TextInput } from "./ReviewInputs.js";
 import { CheckboxField, SelectField } from "./ReviewSelect.js";
 
 export interface AdvancedEditorProps {
@@ -61,11 +53,6 @@ const FOREIGN_GENERAL: MoneySpec<ForeignField> = [
 const PASSIVE_CARRY: MoneySpec<PassiveCarryField> = [
   ["priorYearSuspendedPassiveLossCents", "Suspended rental losses from earlier years"],
   ["priorYearNonActivePassiveLossCents", "Other suspended passive losses from earlier years"],
-];
-const ANNUAL_1095A: MoneySpec<"enrollmentPremiumsCents" | "slcspCents" | "aptcCents"> = [
-  ["enrollmentPremiumsCents", "Enrollment premiums (1095-A column A)"],
-  ["slcspCents", "Second-lowest cost silver plan (column B)"],
-  ["aptcCents", "Advance premium tax credit paid (column C)"],
 ];
 
 function ForeignTaxFields({ input, result, onChange }: AdvancedEditorProps) {
@@ -201,61 +188,11 @@ function PassiveFields(props: AdvancedEditorProps) {
   );
 }
 
-function MarketplaceFields({ input, result, onChange }: AdvancedEditorProps) {
-  const form = input.form8962;
-  const ptc = result?.federal.form8962;
-  return (
-    <fieldset id={FORM_8962_ANCHOR} className="editor-group" tabIndex={-1} data-testid="advanced-marketplace">
-      <legend>Marketplace health insurance (Form 1095-A and Form 8962)</legend>
-      <CheckboxField
-        label="I had Marketplace coverage and received Form 1095-A"
-        checked={form !== undefined}
-        testId="advanced-marketplace-covered"
-        onChange={(checked) => onChange(setMarketplaceCoverage(input, checked))}
-      />
-      {form && (
-        <div className="editor-grid">
-          <CountInput
-            id="advanced-marketplace-family"
-            label="Tax family size"
-            max={20}
-            value={form.familySize}
-            onChange={(size) => onChange(setMarketplaceField(input, "familySize", Math.max(1, size)))}
-          />
-          <SelectField
-            label="Where you lived"
-            value={form.region ?? "contiguous"}
-            options={[
-              { value: "contiguous", label: "48 contiguous states or DC" },
-              { value: "alaska", label: "Alaska" },
-              { value: "hawaii", label: "Hawaii" },
-            ]}
-            onChange={(value) =>
-              onChange(setMarketplaceField(input, "region", value === "alaska" || value === "hawaii" ? value : undefined))
-            }
-          />
-        </div>
-      )}
-      {form && !form.months && (
-        <MoneyGrid
-          prefix="advanced-marketplace"
-          fields={ANNUAL_1095A}
-          values={form.annual}
-          onSet={(field, cents) => onChange(setMarketplaceAnnual(input, field, cents ?? 0))}
-        />
-      )}
-      {form?.months && <p className="field-hint">Monthly 1095-A amounts entered in the JSON inspector are used.</p>}
-      <ResultLine label="Premium tax credit allowed" cents={ptc?.totalPtcCents} testId="advanced-result-ptc" />
-      <ResultLine label="Excess advance credit to repay" cents={ptc?.excessAptcRepaymentCents || undefined} testId="advanced-result-aptc" />
-    </fieldset>
-  );
-}
-
 function openGroups(input: TaxReturnInputDraft) {
   return {
     foreign: input.foreignPassiveIncomeCents !== undefined || input.foreignGeneralIncomeCents !== undefined,
     passive: input.passiveActivities !== undefined || (input.priorYearSuspendedPassiveLossCents ?? 0) > 0,
-    marketplace: input.form8962 !== undefined,
+    marketplace: input.form8962 !== undefined || (input.form1095As?.length ?? 0) > 0,
     siblings: (input.form8615?.otherChildrenNetUnearnedIncomeCents ?? 0) > 0,
   };
 }

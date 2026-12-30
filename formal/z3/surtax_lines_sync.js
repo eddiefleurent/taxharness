@@ -16,12 +16,20 @@ const pick = (row, keys) => Object.fromEntries(keys.map((key) => [key, row[key]]
 function scheduleTwo(c, params, math) {
   const { input, values } = c;
   const parsed = TaxReturnInputSchema.parse({ taxYear: c.year, filingStatus: c.status, roundingMode: c.mode, state: "none", ...input });
-  const { traderMtm, taxableInterestCents, ordinaryDividendsCents, allowableCapitalGainLossCents, seNetEarningsCents, foreignTaxCreditCents } = values;
+  const { traderMtm, taxableInterestCents, ordinaryDividendsCents, allowableCapitalGainLossCents, form4797OrdinaryLossCents, seNetEarningsCents, foreignTaxCreditCents } = values;
   const taxes = calculateFederalOtherTaxes(
     parsed,
     params,
     math,
-    { traderMtm, taxableInterestCents, ordinaryDividendsCents, allowableCapitalGainLossCents, seNetEarningsCents, foreignTaxCreditCents },
+    {
+      traderMtm,
+      taxableInterestCents,
+      ordinaryDividendsCents,
+      allowableCapitalGainLossCents,
+      ...(form4797OrdinaryLossCents !== undefined && { form4797OrdinaryLossCents }),
+      seNetEarningsCents,
+      foreignTaxCreditCents,
+    },
     {
       agiCents: values.agiCents,
       scheduleEOrdinaryIncomeCents: values.scheduleEOrdinaryIncomeCents,
@@ -42,6 +50,7 @@ function scheduleTwo(c, params, math) {
     ...pick(taxes, RETURN_AMOUNTS),
     form1116Line18Cents: section.form1116General?.worldwideTaxableIncomeCents ?? 0,
     form1116GeneralGrossCents: section.form1116General?.grossForeignIncomeCents ?? 0,
+    niitWarningCount: taxes.niitWarnings.length,
   };
 }
 
@@ -49,5 +58,5 @@ export function run(c) {
   const params = taxParamsFor(c.year, c.status, c.survivingSpouse);
   const math = makeLineMath(c.mode);
   if (c.kind === "scheduleTwo") return scheduleTwo(c, params, math);
-  return calculateNetInvestmentIncomeTax({ filingStatus: c.status, form1099Miscs: [], ...c.input }, params, math, c.values);
+  return calculateNetInvestmentIncomeTax({ filingStatus: c.status, form1099Miscs: [], form1099Rs: [], ...c.input }, params, math, c.values);
 }

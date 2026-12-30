@@ -211,6 +211,92 @@ def form_2210_expected(case: dict) -> dict:
     return out
 
 
+def form_2210_schedule_ai_model(
+    period_agi,
+    period_itemized,
+    std_ded,
+    qbi_q,
+    sched1a_q,
+    line14_tax,
+    period_se,
+    period_w2_ss,
+    oasdi_cap,
+    other_tax,
+    credits,
+    mode: str,
+    *,
+    is_mfs: bool = False,
+    spouse_itemizes: bool = False,
+    apply_mfs_zero_std: bool = True,
+    cap_se_ss: bool = True,
+    floor_line19: bool = True,
+):
+    factors = ((4, 1), (24, 10), (3, 2), (1, 1))
+    prorations = ((1, 4), (5, 12), (2, 3), (1, 1))
+    ss_rates = ((496, 1000), (2976, 10000), (186, 1000), (124, 1000))
+    med_rates = ((116, 1000), (696, 10000), (435, 10000), (29, 1000))
+    line7_val = IntVal(0) if (is_mfs and spouse_itemizes and apply_mfs_zero_std) else _line_nonneg(std_ded, mode)
+    periods = []
+    for i in range(4):
+        f_num, f_den = factors[i]
+        p_num, p_den = prorations[i]
+        s_num, s_den = ss_rates[i]
+        m_num, m_den = med_rates[i]
+        l1 = _line_nonneg(period_agi[i], mode)
+        l3 = _round_nonneg(l1 * f_num, f_den, mode)
+        l4 = _line_nonneg(period_itemized[i], mode)
+        l6 = _round_nonneg(l4 * f_num, f_den, mode)
+        l7 = line7_val
+        l8 = If(l6 >= l7, l6, l7)
+        l9 = _line_nonneg(qbi_q[i], mode) + _line_nonneg(sched1a_q[i], mode)
+        l10 = l8 + l9
+        l11 = l3 - l10
+        l13 = _max0(l11)
+        l14 = _line_nonneg(line14_tax[i], mode)
+        l28 = _line_nonneg(period_se[i], mode)
+        ann_se = _round_nonneg(l28 * f_num, f_den, mode)
+        l29 = _round_nonneg(oasdi_cap * p_num, p_den, mode)
+        l30 = _line_nonneg(period_w2_ss[i], mode)
+        l31 = _max0(l29 - l30)
+        ss_base = _min2(l28, l31) if cap_se_ss else l28
+        has_se = ann_se >= 40_000
+        l33 = If(has_se, _round_nonneg(ss_base * s_num, s_den, mode), IntVal(0))
+        l35 = If(has_se, _round_nonneg(l28 * m_num, m_den, mode), IntVal(0))
+        l36 = l33 + l35
+        l15 = l36
+        l16 = _line_nonneg(other_tax[i], mode)
+        l17 = l14 + l15 + l16
+        l18 = _line_nonneg(credits[i], mode)
+        l19 = _max0(l17 - l18) if floor_line19 else (l17 - l18)
+        periods.append({
+            "line1": l1,
+            "line3": l3,
+            "line4": l4,
+            "line6": l6,
+            "line7": l7,
+            "line8": l8,
+            "line9": l9,
+            "line10": l10,
+            "line11": l11,
+            "line12": 0,
+            "line13": l13,
+            "line14": l14,
+            "line15": l15,
+            "line16": l16,
+            "line17": l17,
+            "line18": l18,
+            "line19": l19,
+            "line28": l28,
+            "line29": l29,
+            "line30": l30,
+            "line31": l31,
+            "line33": l33,
+            "line35": l35,
+            "line36": l36,
+        })
+    return periods
+
+
 def prove_form_2210(*args, **kwargs):
     from form_2210_proofs import prove_form_2210 as _prove
 

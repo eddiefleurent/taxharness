@@ -173,6 +173,24 @@ export const REAL_FEDERAL_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
     }),
   },
   {
+    code: "FORM_1099C_NONRECOURSE_PROPERTY_DISPOSITION",
+    label: "Form 1099-C nonrecourse property foreclosure with Box 5 unchecked and Box 7 FMV populated",
+    draft: baseDraft({
+      form1099Cs: [
+        { creditor: "Mortgage Co", box2AmountOfDebtDischargedCents: 5_000_000, box3InterestIncludedCents: 0, box5PersonallyLiable: false, box6IdentifiableEventCode: "D", box7FairMarketValueOfPropertyCents: 20_000_000 },
+      ],
+    }),
+  },
+  {
+    code: "FORM_1099C_RECOURSE_PROPERTY_DISPOSITION",
+    label: "Form 1099-C recourse property foreclosure with Box 5 checked and Box 7 FMV populated",
+    draft: baseDraft({
+      form1099Cs: [
+        { creditor: "Mortgage Co", box2AmountOfDebtDischargedCents: 5_000_000, box3InterestIncludedCents: 0, box5PersonallyLiable: true, box6IdentifiableEventCode: "D", box7FairMarketValueOfPropertyCents: 20_000_000 },
+      ],
+    }),
+  },
+  {
     code: "FORM_1099_LTC_NONQUALIFIED_CONTRACT",
     label: "Form 1099-LTC Box 1 long-term care payment without Box 4 qualified contract checked",
     draft: baseDraft({
@@ -271,6 +289,18 @@ export const REAL_STATE_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
         specialSituations: false,
         dependents: [{ age: 8, tin: "work_ssn", meetsCitizenshipRequirement: true, qualifyingChildUnder17: true }],
       },
+    }),
+  },
+  {
+    code: "ID_GROCERY_RESIDENCY_MONTHS_REQUIRED",
+    label: "ID part-year missing residency months, dates, and days",
+    draft: baseDraft({
+      state: "ID",
+      partYearStates: [
+        { state: "ID", residency: "part_year", apportionmentRatio: 0.5 },
+        { state: "TX", residency: "part_year", apportionmentRatio: 0.5 },
+      ],
+      w2s: [stateW2("w1", "ID", 3_000_000, 400_000, 100_000), stateW2("w2", "TX", 3_000_000, 400_000, 0)],
     }),
   },
   {

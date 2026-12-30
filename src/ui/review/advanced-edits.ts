@@ -28,6 +28,7 @@ const FORM_2210_DETAIL_KEYS: readonly (keyof Form2210Draft)[] = [
   "quarterlyWithholdingCents",
   "annualizedTaxCents",
   "quarterlyAnnualizedIncomeCents",
+  "scheduleAI",
   "penaltyTiming",
 ];
 

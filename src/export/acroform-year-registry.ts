@@ -159,6 +159,10 @@ const PIPELINE_2026: AcroFormYearPipeline = {
 
 const ACROFORM_YEAR_PIPELINES: Readonly<Record<number, AcroFormYearPipeline>> = { 2025: PIPELINE_2025, 2026: PIPELINE_2026 };
 
+export const REGISTERED_ACROFORM_YEARS: readonly number[] = Object.keys(ACROFORM_YEAR_PIPELINES)
+  .map(Number)
+  .sort((a, b) => a - b);
+
 export function acroFormYearPipeline(taxYear: number): AcroFormYearPipeline {
   return ACROFORM_YEAR_PIPELINES[taxYear] ?? PIPELINE_2025;
 }

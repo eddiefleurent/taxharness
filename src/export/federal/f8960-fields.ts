@@ -1,7 +1,8 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { calculateNetInvestmentIncomeTax, expandScheduleK1s, makeLineMath } from "../../tax/index.js";
+import { calculateNetInvestmentIncomeTax, makeLineMath } from "../../tax/index.js";
+import { expandExportScheduleK1s } from "../parse-export-input.js";
 import { divergence, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
 const p1 = (n: number) => `topmostSubform[0].Page1[0].f1_${n}[0]`;
@@ -9,6 +10,7 @@ const p1 = (n: number) => `topmostSubform[0].Page1[0].f1_${n}[0]`;
 export const FORM_8960_FIELDS = {
   line1TaxableInterest: p1(3),
   line2OrdinaryDividends: p1(4),
+  line3Annuities: p1(5),
   line4aRentalIncome: p1(6),
   line4bRentalAdjustment: p1(7),
   line4cRentalIncome: p1(8),
@@ -46,7 +48,7 @@ export function mapForm8960Fields(input: TaxReturnInput, result: TaxCalculationR
   const rawInvestmentInterestCents = itemized ? (federal.scheduleA?.investmentInterestCents ?? 0) : 0;
   const rawNiitAllocableStateTaxCents = itemized ? (federal.scheduleA?.niitAllocableStateTaxCents ?? 0) : 0;
   const itemizedAfterSection68Cents = itemized ? (federal.scheduleA?.itemizedDeductionsCents ?? 0) : 0;
-  const baseInput = expandScheduleK1s(input).input;
+  const baseInput = expandExportScheduleK1s(input);
   const expandedInput = federal.form2555
     ? {
         ...baseInput,
@@ -70,13 +72,14 @@ export function mapForm8960Fields(input: TaxReturnInput, result: TaxCalculationR
 
   out.nonZero(F.line1TaxableInterest, federal.taxableInterestCents);
   out.nonZero(F.line2OrdinaryDividends, federal.ordinaryDividendsCents);
+  out.nonZero(F.line3Annuities, niit.annuityIncomeCents);
   if (federal.scheduleEOrdinaryIncomeCents !== 0 || niit.scheduleEAdjustmentCents !== 0) {
     out.amount(F.line4aRentalIncome, federal.scheduleEOrdinaryIncomeCents);
     out.nonZero(F.line4bRentalAdjustment, niit.scheduleEAdjustmentCents);
     out.amount(F.line4cRentalIncome, niit.includedScheduleECents);
   }
-  if (capitalCents !== 0 || niit.propertyGainAdjustmentCents !== 0) {
-    out.amount(F.line5aPropertyGain, capitalCents);
+  if (niit.propertyGainCents !== 0 || niit.propertyGainAdjustmentCents !== 0) {
+    out.amount(F.line5aPropertyGain, niit.propertyGainCents);
     out.nonZero(F.line5bAdjustment, niit.propertyGainAdjustmentCents);
     out.amount(F.line5dPropertyGain, niit.includedPropertyGainCents);
   }

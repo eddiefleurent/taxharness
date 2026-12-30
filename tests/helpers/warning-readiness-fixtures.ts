@@ -1,4 +1,5 @@
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { droppedInputHardBlockingCases } from "./dropped-input-warning-scenarios.js";
 
 const dollars = (n: number): number => n * 100;
 
@@ -261,6 +262,36 @@ export function hardBlockingFederalWarningCases(): AuditedWarningCase[] {
       }),
     },
     {
+      code: "FORM_1099C_NONRECOURSE_PROPERTY_DISPOSITION",
+      draft: cleanReturn({
+        form1099Cs: [
+          {
+            creditor: "Mortgage Co",
+            box2AmountOfDebtDischargedCents: dollars(50_000),
+            box3InterestIncludedCents: 0,
+            box5PersonallyLiable: false,
+            box6IdentifiableEventCode: "D",
+            box7FairMarketValueOfPropertyCents: dollars(200_000),
+          },
+        ],
+      }),
+    },
+    {
+      code: "FORM_1099C_RECOURSE_PROPERTY_DISPOSITION",
+      draft: cleanReturn({
+        form1099Cs: [
+          {
+            creditor: "Mortgage Co",
+            box2AmountOfDebtDischargedCents: dollars(50_000),
+            box3InterestIncludedCents: 0,
+            box5PersonallyLiable: true,
+            box6IdentifiableEventCode: "D",
+            box7FairMarketValueOfPropertyCents: dollars(200_000),
+          },
+        ],
+      }),
+    },
+    {
       code: "FORM_1099_LTC_NONQUALIFIED_CONTRACT",
       draft: cleanReturn({
         form1099Ltcs: [
@@ -331,6 +362,7 @@ export function hardBlockingFederalWarningCases(): AuditedWarningCase[] {
         ],
       }),
     },
+    ...droppedInputHardBlockingCases(cleanReturn),
   ];
 }
 
@@ -456,6 +488,20 @@ export function confirmableFederalWarningCases(): AuditedWarningCase[] {
             box1MortgageInterestCents: dollars(15_000),
             box6PointsPaidCents: 0,
             box10PropertyTaxesCents: 0,
+          },
+        ],
+      }),
+    },
+    {
+      code: "FORM_1099C_BOX3_INTEREST_REVIEW",
+      draft: cleanReturn({
+        form1099Cs: [
+          {
+            creditor: "Bank A",
+            box2AmountOfDebtDischargedCents: dollars(10_000),
+            box3InterestIncludedCents: dollars(2_000),
+            box5PersonallyLiable: true,
+            box7FairMarketValueOfPropertyCents: 0,
           },
         ],
       }),

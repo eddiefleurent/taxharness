@@ -1,7 +1,7 @@
 import type { Form1098Record, Form3921Record, Form3922Record } from "../ai/index.js";
 import { miscOwner } from "../tax/core/params.js";
 import type { Form1099Div, Form1099Int, Form1099Misc, Form1099Nec, Form1099R, W2 } from "../tax/core/schemas.js";
-import { normState, reconcileSameDocCopies, sortedAdditionalStates } from "./copy-supersession.js";
+import { type CopySupersessionWork, normState, reconcileSameDocCopies, sortedAdditionalStates } from "./copy-supersession.js";
 import { dedupeW2Records, w2DedupKey, w2TwinKey } from "./dedupe-w2.js";
 
 export { w2DedupKey, w2TwinKey };
@@ -263,11 +263,12 @@ export function dedupeExtractedRecords(
   summaryFlags?: RecordSummaryFlags,
   lifecycles?: RecordLifecycleLike,
   mergeLineage?: RecordMergeLineage,
+  work?: CopySupersessionWork,
 ): DedupeResult {
   const effDocs = docIds ?? derivedDocIds(nativeRecords);
   const { form1099Rs: inputRs = [], form1099Necs: inputNecs = [], form1099Miscs: inputMiscs = [] } = records;
   const { form3921s: input3921s = [], form3922s: input3922s = [], form1098s: input1098s = [] } = records;
-  const baseSupersession = { identities, docIds: effDocs, accountIds, recordOwners, lifecycles, summaryFlags, mergeLineage };
+  const baseSupersession = { identities, docIds: effDocs, accountIds, recordOwners, lifecycles, summaryFlags, mergeLineage, work };
   const w2s = dedupeW2Records(records.w2s, identities, baseSupersession);
   const docSets: RecordDocIdSets = new WeakMap();
   const summaryStateWithholdingEvents: SummaryStateWithholdingEvent[] = [];

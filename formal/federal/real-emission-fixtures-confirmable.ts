@@ -445,6 +445,13 @@ export const REAL_CONFIRMABLE_FIXTURES: readonly RealEmissionFixture[] = [
     }),
   },
   {
+    code: "FORM_1099C_BOX3_INTEREST_REVIEW",
+    label: "Form 1099-C with Box 3 interest included and no explicit Form 982 override",
+    draft: baseDraft({
+      form1099Cs: [{ creditor: "Bank A", box2AmountOfDebtDischargedCents: 1_000_000, box3InterestIncludedCents: 200_000, box5PersonallyLiable: true, box7FairMarketValueOfPropertyCents: 0 }],
+    }),
+  },
+  {
     code: "FORM_1099C_FORM_982_MISMATCH",
     label: "Form 1099-C canceled debt differs from explicit Form 982 canceledDebtCents",
     draft: baseDraft({

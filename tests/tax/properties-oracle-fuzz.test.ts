@@ -90,6 +90,25 @@ describe("oracle fuzz: seeded differential against clean-room federal reference"
     });
   });
 
+  it.each([
+    [-1_100_000, 0],
+    [-697_699, 11_487],
+    [0, 38_000],
+    [697_699, 64_513],
+  ])("counts a direct Section 1231 amount of %i cents once on Form 8960 line 5a", (form4797Section1231GainCents, expectedNiit) => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2022,
+      filingStatus: "mfs",
+      roundingMode: "cents",
+      state: "none",
+      w2s: [{ id: "w2", owner: "primary", employer: "Synthetic Employer", box1WagesCents: 15_000_000, box2FedWithheldCents: 0 }],
+      form1099Ints: [{ id: "int", payer: "Synthetic Bank", box1InterestCents: 1_000_000 }],
+      form4797Section1231GainCents,
+    };
+    expect(calculateReturn(draft).federal.niitCents).toBe(expectedNiit);
+    expect(referenceFederal(draft).niitCents).toBe(expectedNiit);
+  });
+
   it("exercises every dimension the fuzzer claims to cover", () => {
     const drafts = Array.from({ length: FUZZ_RUNS }, (_, i) => generateOracleReturn(new SeededRng(0x5eed_0001 + i)));
     const years = new Set(drafts.map((draft) => draft.taxYear));

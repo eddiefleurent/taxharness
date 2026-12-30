@@ -297,7 +297,7 @@ export function referenceFederal(draft: TaxReturnInputDraft): ReferenceFederal {
   const capitalUsed = combinedCapital < 0 ? Math.min(-allowedCapital, lossRoom) : 0;
   const carryforward = combinedCapital < 0 ? -combinedCapital - capitalUsed : 0;
 
-  const niiBase = Math.max(0, interest + ordinaryDividends + allowedCapital + scheduleE);
+  const niiBase = Math.max(0, sumOf([interest, ordinaryDividends, allowedCapital, section1231OrdinaryLoss, scheduleE]));
   const niit = mulRate(Math.min(niiBase, Math.max(0, agi - REFERENCE_STATUTORY.niitThresholdCents[status])), 38, 1000);
   const medicareThreshold = REFERENCE_STATUTORY.additionalMedicareThresholdCents[status];
   const additionalMedicareWageTax = mulRate(Math.max(0, medicareWages - medicareThreshold), 9, 1000);

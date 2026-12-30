@@ -218,6 +218,7 @@ const FORM_2210_FIELDS = [
   "quarterlyWithholdingCents",
   "annualizedTaxCents",
   "quarterlyAnnualizedIncomeCents",
+  "scheduleAI",
   "letIrsCalculatePenalty",
   "penaltyTiming",
 ] as const satisfies readonly (keyof Form2210Draft)[];
@@ -348,6 +349,7 @@ function parseForm2210(value: unknown): Form2210Draft | undefined {
   read("quarterlyWithholdingCents", s.quarterlyWithholdingCents);
   read("annualizedTaxCents", s.annualizedTaxCents);
   read("quarterlyAnnualizedIncomeCents", s.quarterlyAnnualizedIncomeCents);
+  read("scheduleAI", s.scheduleAI);
   read("letIrsCalculatePenalty", s.letIrsCalculatePenalty);
   read("penaltyTiming", s.penaltyTiming);
   return Object.keys(out).length > 0 ? out : undefined;

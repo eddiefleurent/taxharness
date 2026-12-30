@@ -116,19 +116,23 @@ def exchange(xs, mode, broken, table):
 
 def investment(xs, mode, broken, table):
     expense, prior, requested, costs = (line(x, mode) for x in xs[:4])
-    interest, ordinary_only, qualified, combined, long_term = xs[4:]
+    interest, ordinary_only, qualified, combined, long_term, royalties, royalty_expenses = xs[4:]
     preferential = low(combined, long_term)
     elected = low(requested, preferential + qualified)
-    gross = interest + ordinary_only + combined - preferential
-    net = pos(gross + elected - costs)
+    gross = interest + ordinary_only + royalties + combined - preferential
+    total_costs = costs + royalty_expenses
+    net = pos(gross + elected - total_costs)
     total = expense + prior
     allowed = total if broken else low(total, net)
     carry = total - allowed
-    return dict(grossInvestmentIncomeCents=gross, electedQualifiedDividendsAndLtcgCents=elected,
-                netInvestmentIncomeCents=net, deductibleCents=allowed, carryforwardOutCents=carry), And(
+    return dict(portfolioRoyaltiesGrossCents=royalties, portfolioRoyaltyExpensesCents=royalty_expenses,
+                grossInvestmentIncomeCents=gross, electedQualifiedDividendsAndLtcgCents=elected,
+                investmentExpensesCents=total_costs, netInvestmentIncomeCents=net,
+                deductibleCents=allowed, carryforwardOutCents=carry), And(
         allowed >= 0, allowed <= net, carry >= 0, allowed + carry == total,
         Or(allowed == net, carry == 0), elected <= qualified + long_term,
-        gross + elected <= interest + ordinary_only + qualified + combined)
+        gross + elected <= interest + ordinary_only + royalties + qualified + combined,
+        net <= pos(gross + elected - royalty_expenses))
 
 
 def sibling_share(difference, net, siblings, mode, broken):

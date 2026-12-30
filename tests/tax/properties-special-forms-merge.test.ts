@@ -84,7 +84,9 @@ describe("special-forms sequential merge properties", () => {
             r.box6IdentifiableEventCode ?? null,
             r.box7FairMarketValueOfPropertyCents,
           ]);
-          if (!oracleUnique.has(k)) oracleUnique.set(k, r.box2AmountOfDebtDischargedCents);
+          const ordinaryDebtCents =
+            r.box5PersonallyLiable || r.box7FairMarketValueOfPropertyCents === 0 ? r.box2AmountOfDebtDischargedCents : 0;
+          if (!oracleUnique.has(k)) oracleUnique.set(k, ordinaryDebtCents);
         }
         const oracleTotal = [...oracleUnique.values()].reduce((a, b) => a + b, 0);
 
