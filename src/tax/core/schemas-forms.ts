@@ -103,7 +103,9 @@ export const FederalDependentSchema = z.object({
       youngerChild: z
         .boolean()
         .optional()
-        .describe("True if child is younger than taxpayer (or spouse on MFJ), or permanently disabled (required for Schedule EIC)"),
+        .describe(
+          "True only if child is under 19 and younger than taxpayer (or spouse on MFJ); use studentUnder24 or disabled otherwise (required for Schedule EIC)",
+        ),
       studentUnder24: z.boolean().optional(),
       disabled: z.boolean().optional(),
       qualifyingForEic: z.boolean().optional(),
