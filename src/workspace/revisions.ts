@@ -1,3 +1,5 @@
+import { isRecord } from "../tax/core/guards.js";
+import { normalizeMarketplaceDraft } from "../tax/index.js";
 import { carryForwardConfirmations, parseRevisionConfirmations, type WorkspaceConfirmations } from "./confirmations.js";
 import type { StoreResult } from "./fs-safe.js";
 import { DEFAULT_MAX_REVISIONS } from "./retention.js";
@@ -40,6 +42,15 @@ export function readRevision(ref: WorkspaceRef, revision: number): StoreResult<R
   return readRevisionWith(ref, revision, parseRevisionExtras);
 }
 
+export function persistableInput(input: Record<string, unknown>): Record<string, unknown> {
+  const normalized = normalizeMarketplaceDraft(input);
+  return isRecord(normalized) ? normalized : input;
+}
+
+function persistableEntry(entry: RevisionEntry): RevisionEntry {
+  return { ...entry, input: persistableInput(entry.input) };
+}
+
 export interface InitWorkspaceOptions {
   confirmations?: WorkspaceConfirmations;
   submittedProvenance?: SubmittedProvenanceEntry[];
@@ -52,14 +63,14 @@ export function initWorkspace(
   createdAt: string,
   options?: InitWorkspaceOptions,
 ): RevisionRecord {
-  const entry: RevisionEntry = { parent: null, op: "init", changes: [], input, createdAt };
+  const entry: RevisionEntry = { parent: null, op: "init", changes: [], input: persistableInput(input), createdAt };
   if (options?.confirmations) entry.confirmations = options.confirmations;
   if (options?.submittedProvenance) entry.submittedProvenance = options.submittedProvenance;
   return initWorkspaceEntry(ref, entry, options?.beforePublish);
 }
 
 export function appendRevisionUnlocked(ref: WorkspaceRef, entry: RevisionEntry, maxRevisions = DEFAULT_MAX_REVISIONS): RevisionRecord {
-  return appendRevisionUnlockedCore(ref, entry, maxRevisions);
+  return appendRevisionUnlockedCore(ref, persistableEntry(entry), maxRevisions);
 }
 
 export function appendRevision(
@@ -68,7 +79,7 @@ export function appendRevision(
   entry: RevisionEntry,
   maxRevisions = DEFAULT_MAX_REVISIONS,
 ): RevisionRecord {
-  return appendRevisionCore(ref, expectedHead, entry, maxRevisions);
+  return appendRevisionCore(ref, expectedHead, persistableEntry(entry), maxRevisions);
 }
 
 export function applyEditSidecarCleanup(

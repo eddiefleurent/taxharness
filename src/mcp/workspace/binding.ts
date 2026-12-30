@@ -12,6 +12,7 @@ import {
   appendRevisionUnlocked,
   appendWorkspaceEdit,
   applyEditSidecarCleanup,
+  persistableInput,
   type RevisionEntry,
   type RevisionRecord,
   readRevision,
@@ -50,7 +51,7 @@ export { appendWorkspaceEdit, inputAfterEdit };
 export type SidecarUpdater = (current: WorkspaceSidecar, nextRevision?: number) => WorkspaceSidecar;
 
 export function normalizeWorkspaceInput(input: Record<string, unknown>, data: TaxReturnInput): Record<string, unknown> {
-  const stripped = stripRootSchema(input);
+  const stripped = persistableInput(stripRootSchema(input));
   if (
     stripped.taxYear === data.taxYear &&
     stripped.filingStatus === data.filingStatus &&
