@@ -1,6 +1,7 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge, mulRateHalfUp, sumSafeCents } from "../../tax/core/index.js";
 import type { FilingStatus, StateCode, StateResidency, TaxReturnInput, TaxYear } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
+import { isMnDependentFiler, mnRentersCreditBracket, mnRentersHouseholdIncomeCents } from "../../tax/states/mn-tables.js";
 
 export interface EligibleTaxBreak {
   id: string;
@@ -142,6 +143,31 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
       "obbbDeductions.nonItemizerCharitableCashCents",
       null,
     );
+  }
+
+  if (resident("MN") && input.taxYear >= 2024 && (input.mnRentPaidCents ?? 0) <= 0 && !isMnDependentFiler(input)) {
+    const mnEntry = input.partYearStates?.find((entry) => entry.state === "MN");
+    const mnRentAgiCents =
+      mnEntry?.residency === "part_year"
+        ? (mnEntry.stateSourceFederalAgiCents ??
+          (mnEntry.apportionmentRatio === undefined && mnEntry.stateSourceIncomeCents !== undefined
+            ? mnEntry.stateSourceIncomeCents
+            : mnEntry.apportionmentRatio !== undefined
+              ? Math.round(agiCents * mnEntry.apportionmentRatio)
+              : agiCents))
+        : agiCents;
+    const mnHouseholdIncomeCents = mnRentersHouseholdIncomeCents(input, mnRentAgiCents);
+    const mnRentBracket = mnRentersCreditBracket(input.taxYear, mnHouseholdIncomeCents);
+    if (mnRentBracket) {
+      push(
+        "mn_renters_credit",
+        "Minnesota Renter's Credit (Schedule M1RENT)",
+        "MN",
+        "Did you pay rent on your principal residence in Minnesota during the tax year and receive a Certificate of Rent Paid (CRP)?",
+        "mnRentPaidCents",
+        mnRentBracket.maxCreditCents,
+      );
+    }
   }
 
   if (resident("WI")) {

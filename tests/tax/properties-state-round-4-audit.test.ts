@@ -109,7 +109,7 @@ describe("State tax round 4 audit fixes", () => {
   it("property: Minnesota Marriage Credit uses Schedule M1MA line 5 income components and official Part 1/Part 2 schedules", () => {
     const creditOf = (input: TaxReturnInputDraft): number => {
       const result = calculateReturn(input);
-      return lineCents(result, "7") - result.state.totalTaxCents;
+      return lineCents(result, "10") - result.state.totalTaxCents;
     };
     expect(creditOf(mnReturn(2024, 62_150, 39_000))).toBe(14_200);
     expect(creditOf(mnReturn(2022, 41_900, 26_000))).toBe(1_600);
@@ -131,13 +131,13 @@ describe("State tax round 4 audit fixes", () => {
     expect(mapMnM1Fields(spousePension, pensionResult.state, pensionResult).text[MN_M1_FIELDS.nonrefundableCredits]).toBe("171");
     const wagesResult = calculateReturn(spouseWages);
     expect(pensionResult.state.totalTaxCents).toBe(wagesResult.state.totalTaxCents);
-    expect(lineCents(pensionResult, "7") - pensionResult.state.totalTaxCents).toBe(17_100);
+    expect(lineCents(pensionResult, "10") - pensionResult.state.totalTaxCents).toBe(17_100);
     const spouseSelfEmployed = mnReturn(2025, 80_000, 0, { scheduleCNetProfitCents: d(32_000), scheduleCOwner: "spouse" });
     const selfEmployedResult = calculateReturn(spouseSelfEmployed);
-    expect(lineCents(selfEmployedResult, "7") - selfEmployedResult.state.totalTaxCents).toBe(0);
+    expect(lineCents(selfEmployedResult, "10") - selfEmployedResult.state.totalTaxCents).toBe(0);
     const spouseSocialSecurity = mnReturn(2025, 80_000, 20_000, { ssa1099s: [{ box5NetBenefitsCents: d(30_000), recipient: "spouse" }] });
     const ssResult = calculateReturn(spouseSocialSecurity);
-    expect(lineCents(ssResult, "7") - ssResult.state.totalTaxCents).toBeGreaterThan(0);
+    expect(lineCents(ssResult, "10") - ssResult.state.totalTaxCents).toBeGreaterThan(0);
     const caps: Record<TaxYear, number> = { 2022: 159_600, 2023: 171_000, 2024: 180_100, 2025: 185_100, 2026: 189_400 };
     runProperty({
       name: "MN_M1MA_THRESHOLD_AND_CAP_BOUNDS",
@@ -150,7 +150,7 @@ describe("State tax round 4 audit fixes", () => {
       }),
       check: ({ taxYear, primaryWagesDollars, spouseWagesDollars }) => {
         const result = calculateReturn(mnReturn(taxYear, primaryWagesDollars, spouseWagesDollars));
-        const creditCents = lineCents(result, "7") - result.state.totalTaxCents;
+        const creditCents = lineCents(result, "10") - result.state.totalTaxCents;
         const minSpouse = taxYear === 2022 ? 26_000 : taxYear <= 2024 ? 28_000 : 31_000;
         const lowerIncome = Math.min(primaryWagesDollars, spouseWagesDollars);
         expect(creditCents).toBeGreaterThanOrEqual(0);

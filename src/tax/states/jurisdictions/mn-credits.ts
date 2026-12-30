@@ -1,8 +1,18 @@
 import { computeForm2441RatePercent, d, EIC_YEAR_PARAMS, taxParamsFor } from "../../core/index.js";
+import type { LineMath } from "../../core/line-math.js";
 import { roundRationalToWholeDollarsCents, sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
 import { isJointSpouseReturn, qualifyingChildUnder17Count } from "../brackets.js";
-import { isMnDependentFiler, MN_CDCC_PHASEOUT_START_DOLLARS, MN_CWFC_PARAMS, MN_MFS_LIMIT, mnOlderChildCounts } from "../mn-tables.js";
+import {
+  isMnDependentFiler,
+  isMnRentersTaxYear,
+  MN_CDCC_PHASEOUT_START_DOLLARS,
+  MN_CWFC_PARAMS,
+  MN_MFS_LIMIT,
+  mnOlderChildCounts,
+  mnRentersCreditBracket,
+  mnRentersHouseholdIncomeCents,
+} from "../mn-tables.js";
 import type { StateFederalContext } from "../types.js";
 
 type ApplyRate = (cents: number, num: bigint, den: bigint) => number;
@@ -136,4 +146,22 @@ export function mnDependentCareCreditCents(input: TaxReturnInput, federal: State
   if (excessCents <= 0) return creditCents;
   const reducedMaximumCents = sumSafeCents([Math.min(2, qualifyingPersons) * d(600), -applyRate(excessCents, 5n, 100n)]);
   return Math.max(0, Math.min(creditCents, reducedMaximumCents));
+}
+
+export function mnRentersCreditCents(
+  input: TaxReturnInput,
+  agiCents: number,
+  math: Pick<LineMath, "line" | "applyRationalRate" | "roundRational">,
+): number {
+  if (!isMnRentersTaxYear(input.taxYear) || isMnDependentFiler(input)) return 0;
+  const rentPaidCents = math.line(input.mnRentPaidCents ?? 0);
+  if (rentPaidCents <= 0) return 0;
+  const householdIncomeCents = mnRentersHouseholdIncomeCents(input, agiCents, math.line);
+  const bracket = mnRentersCreditBracket(input.taxYear, householdIncomeCents);
+  if (!bracket) return 0;
+  const rentConstitutingTaxCents = math.applyRationalRate(rentPaidCents, 17n, 100n);
+  const excessThousandths = BigInt(rentConstitutingTaxCents) * 1_000n - BigInt(householdIncomeCents) * BigInt(bracket.thresholdPermille);
+  if (excessThousandths <= 0n) return 0;
+  const tentativeCreditCents = math.roundRational(excessThousandths * BigInt(100 - bracket.copayPercent), 100_000n);
+  return Math.min(tentativeCreditCents, bracket.maxCreditCents);
 }

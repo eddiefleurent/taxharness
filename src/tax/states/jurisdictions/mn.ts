@@ -35,7 +35,7 @@ import {
 } from "../mn-tables.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { evaluateMnAmt } from "./mn-amt.js";
-import { mnChildAndWorkingFamilyCredit, mnDependentCareCreditCents } from "./mn-credits.js";
+import { mnChildAndWorkingFamilyCredit, mnDependentCareCreditCents, mnRentersCreditCents } from "./mn-credits.js";
 import { minnesotaItemizedDeductionCents, minnesotaNonItemizerCharitableSubtractionCents } from "./mn-itemized.js";
 import { mnScheduleM1Nr } from "./mn-nonresident.js";
 
@@ -191,7 +191,8 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
       olderCount,
     } = mnChildAndWorkingFamilyCredit(input, federal, totalEarned, math.applyRationalRate);
     const mnCdccCents = mnDependentCareCreditCents(input, federal, math.applyRationalRate);
-    const refundableCreditsTotal = sumSafeCents([cwfcCents, mnCdccCents]);
+    const rentersCreditCents = mnRentersCreditCents(input, federal.agiCents, math);
+    const refundableCreditsTotal = sumSafeCents([cwfcCents, mnCdccCents, rentersCreditCents]);
     const taxCents = Math.max(0, sumSafeCents([taxAfterMarriageCents, -refundableCreditsTotal]));
     const refundableCreditsCents = Math.max(0, sumSafeCents([refundableCreditsTotal, -taxAfterMarriageCents]));
     const olderChildMessage =
@@ -242,17 +243,20 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
           resolvedDeduction.usedItemized ? "Minnesota itemized deductions (Schedule M1SA)" : "Minnesota standard deduction",
           standardDeductionCents,
         ],
-        ["6", "Minnesota taxable income", taxableIncomeCents],
-        ["7", "Minnesota income tax", incomeTaxCents],
+        ["9", "Minnesota taxable income", taxableIncomeCents],
+        ["10", "Minnesota income tax", incomeTaxCents],
         ["M1MA", "Minnesota marriage credit", marriageCreditCents],
         ...(mnAmt.amtCents > 0 ? [["M1MT", "Minnesota alternative minimum tax (Schedule M1MT)", mnAmt.amtCents] as const] : []),
         ...(surtaxCents > 0 ? [["8", "Minnesota net investment income tax (1%)", surtaxCents] as const] : []),
+        ...(rentersCreditCents > 0 ? [["M1RENT", "Minnesota renter's credit (Schedule M1RENT)", rentersCreditCents] as const] : []),
+        ...(refundableCreditsTotal > 0 ? [["22", "Minnesota refundable credits (Schedule M1REF)", refundableCreditsTotal] as const] : []),
       ]),
-      stateNamedPaymentLines: { withholding: "18", refund: "24", owed: "23" },
+      stateNamedPaymentLines: { withholding: "20", refund: "24", owed: "26" },
     });
     const apportionment = mnScheduleM1Nr(
       input,
       {
+        federalAgiCents: federal.agiCents,
         columnAIncomeCents: Math.max(
           0,
           sumSafeCents([

@@ -87,7 +87,7 @@ function verifyStateAmtOracles(): number {
         w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: 18_000_000, box2FedWithheldCents: 0, state: "MN", box17StateWithheldCents: 0 }],
       });
       assert.equal(mnRes.invariants.length, 0, `MN AMT invariants ${taxYear}/${mode}`);
-      const mnRegularTax = lineAmount(mnRes, "7");
+      const mnRegularTax = lineAmount(mnRes, "10");
       const mnAmti = bigLine(18_000_000, mode) + bigLine(35_000_000, mode);
       const band = mnBands[taxYear];
       const mnExReduction = bigRational(Math.max(0, mnAmti - band.th), 1n, 4n, mode);

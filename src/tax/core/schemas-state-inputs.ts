@@ -210,6 +210,9 @@ export const STATE_ADJUSTMENT_INPUT_FIELDS = {
   inRentPaidCents: NonNegativeCentsSchema.optional().describe(
     "Indiana principal residence rent paid in integer cents for Form IT-40 Schedule 2 Line 1 renter's deduction (up to $3,000; $1,500 if MFS; Ind. Code § 6-3-2-6).",
   ),
+  mnRentPaidCents: NonNegativeCentsSchema.optional().describe(
+    "Total qualified rent paid during the tax year for a principal residence in Minnesota from Certificate(s) of Rent Paid (CRP) line 3, in integer cents (Schedule M1RENT Line 11 -> Schedule M1REF Line 4 -> Form M1 Line 22; 17% rent constituting property taxes for TY2024-TY2026 under Minn. Stat. § 290.0693).",
+  ),
   wiMarriedHeadOfHousehold: z
     .boolean()
     .optional()
