@@ -14,12 +14,12 @@ import {
   type Form8949ShortBox,
   form8949Box,
   form8949Lots,
-  homeSaleForm8949Lots,
   lotsInBoxes,
   type ReportingBox,
   roundColumnTotals,
   sumColumns,
 } from "../../tax/index.js";
+import { homeSaleForm8949Lots } from "../../tax/provenance/home-sale-form-8949.js";
 import type { Federal1040Result, ScheduleDSummary } from "../../tax/results.js";
 import { lineRound } from "../field-format.js";
 import { parseExportInput } from "../parse-export-input.js";

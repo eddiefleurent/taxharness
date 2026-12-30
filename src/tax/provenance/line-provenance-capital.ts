@@ -7,10 +7,10 @@ import {
   FORM_8949_ROWS_PER_PAGE,
   FORM_8949_SHORT_BOXES,
   form8949Lots,
-  homeSaleForm8949Lots,
   sumColumns,
 } from "../form-8949-allocation.js";
 import { EQUITY_PLAN_LABEL } from "../section-83i.js";
+import { homeSaleForm8949Lots } from "./home-sale-form-8949.js";
 import { type Ctx, finish, formTrace, includedDivEntries } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
