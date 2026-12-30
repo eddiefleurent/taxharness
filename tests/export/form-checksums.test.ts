@@ -386,9 +386,9 @@ describe("IRS and state form checksum verification", () => {
     const federalFiles = files.filter((file) => !file.startsWith("states/"));
     const stateFiles = files.filter((file) => file.startsWith("states/"));
     expect(federalFiles).toHaveLength(53);
-    expect(stateFiles).toHaveLength(21);
-    expect(lines).toHaveLength(74);
-    expect(new Set(files).size).toBe(74);
+    expect(stateFiles).toHaveLength(23);
+    expect(lines).toHaveLength(76);
+    expect(new Set(files).size).toBe(76);
     expect([...files].sort()).toEqual(
       Object.values(manifest2026.downloads)
         .filter((entry) => entry.sha256.length > 0)
