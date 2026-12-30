@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, writeFileSync } from "node:fs";
-import { hostname, uptime } from "node:os";
+import { uptime } from "node:os";
 import { errorCode } from "./fs-safe.js";
 import { createDeferredUnlockQueue, matchesHeldInode, readLockContents, unlinkIfPresent } from "./lock-cleanup.js";
+import { DEFAULT_LOCK_OPTIONS, type LockOptions, normalizeLockHost, type ResolvedLockOptions, resolveLockOptions } from "./lock-options.js";
+
+export { type LockOptions, normalizeLockHost };
 
 export class WorkspaceConflictError extends Error {}
 export class WorkspaceBusyError extends Error {}
@@ -24,19 +27,14 @@ export function sanitizeStoreError(err: unknown): string {
   return "Workspace storage failed.";
 }
 
-const UNREADABLE_LOCK_STALE_MS = 2_000;
 const LIVE_LOCK_STALE_MS = 10 * 60_000;
-const MAX_HOST_BYTES = 64;
 const LOCK_PATTERN = /^(\S{1,64}) (\d{1,10}) (\d{1,12}) ([0-9a-f-]{36})$/;
 const STARTED = Math.round(Date.now() / 1000 - process.uptime());
 const START_SLACK_S = 2;
-const ACQUIRE_ATTEMPTS = 5;
 const BACKOFF_MS = [15, 30, 60, 120] as const;
 const GATE_ATTEMPTS = 4;
 const GATE_BACKOFF_MS = [5, 10, 20] as const;
 const RELEASE_GATE_BACKOFF_MS = [10, 20, 40, 80, 150] as const;
-const RELEASE_GATE_BUDGET_MS = UNREADABLE_LOCK_STALE_MS + 500;
-const RELEASE_GATE_SYNC_BUDGET_MS = 120;
 const MAX_GATE_DEPTH = 3;
 const WAIT_WORD = new Int32Array(new SharedArrayBuffer(4));
 const ACTIVE_TOKENS_KEY = Symbol.for("taxharness.workspace.lock.activeTokens");
@@ -49,21 +47,6 @@ const activeTokens = (() => {
   store[ACTIVE_TOKENS_KEY] = created;
   return created;
 })();
-
-export function normalizeLockHost(raw: string): string {
-  const sanitized = raw.replace(/\s/g, "_");
-  let out = "";
-  let bytes = 0;
-  for (const ch of sanitized) {
-    const chBytes = Buffer.byteLength(ch, "utf8");
-    if (bytes + chBytes > MAX_HOST_BYTES) break;
-    out += ch;
-    bytes += chBytes;
-  }
-  return out || "unknown-host";
-}
-
-const HOST = normalizeLockHost(hostname());
 
 type Held = { fd: number; contents: string; token: string };
 type Observed = { contents: string; ageMs: number } | null;
@@ -94,10 +77,10 @@ function processAlive(pid: number, started: number): boolean {
   }
 }
 
-function isStale(lock: { contents: string; ageMs: number }, host = HOST): boolean {
+function isStale(lock: { contents: string; ageMs: number }, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): boolean {
   const match = LOCK_PATTERN.exec(lock.contents);
-  if (!match) return lock.ageMs >= UNREADABLE_LOCK_STALE_MS;
-  if (match[1] !== host) return lock.ageMs >= LIVE_LOCK_STALE_MS;
+  if (!match) return lock.ageMs >= opts.unreadableLockStaleMs;
+  if (match[1] !== opts.host) return lock.ageMs >= LIVE_LOCK_STALE_MS;
   const pid = Number(match[2]);
   const started = Number(match[3]);
   const token = match[4] ?? "";
@@ -120,7 +103,7 @@ function sleepAsync(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function createLockRaw(path: string, host = HOST): Held {
+function createLockRaw(path: string, host = DEFAULT_LOCK_OPTIONS.host): Held {
   const token = randomUUID();
   const staging = `${path}.${token}`;
   const contents = `${host} ${process.pid} ${STARTED} ${token}`;
@@ -137,9 +120,9 @@ function createLockRaw(path: string, host = HOST): Held {
   return { fd, contents, token };
 }
 
-function breakStaleLock(path: string, contents: string, host = HOST): void {
+function breakStaleLock(path: string, contents: string, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): void {
   const current = observe(path);
-  if (current && current.contents === contents && isStale(current, host)) unlinkIfPresent(path);
+  if (current && current.contents === contents && isStale(current, opts)) unlinkIfPresent(path);
 }
 
 function releaseLockRaw(path: string, held: Held): void {
@@ -151,19 +134,19 @@ function releaseLockRaw(path: string, held: Held): void {
   }
 }
 
-function acquireGate(gatePath: string, depth = 0, maxAttempts?: number, host = HOST): Held {
+function acquireGate(gatePath: string, depth = 0, maxAttempts?: number, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): Held {
   const attempts = maxAttempts ?? (depth === 0 ? GATE_ATTEMPTS : 1);
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
-      return createLockRaw(gatePath, host);
+      return createLockRaw(gatePath, opts.host);
     } catch (err) {
       if (errorCode(err) !== "EEXIST") throw err;
       const existing = observe(gatePath);
       if (existing === null) continue;
-      if (isStale(existing, host)) {
+      if (isStale(existing, opts)) {
         if (depth >= MAX_GATE_DEPTH) throw new WorkspaceBusyError("Workspace is busy.");
         try {
-          withGate(gatePath, () => breakStaleLock(gatePath, existing.contents, host), depth + 1, undefined, host);
+          withGate(gatePath, () => breakStaleLock(gatePath, existing.contents, opts), depth + 1, undefined, opts);
           continue;
         } catch (breakErr) {
           if (!(breakErr instanceof WorkspaceBusyError) || attempt + 1 >= attempts) throw breakErr;
@@ -175,12 +158,12 @@ function acquireGate(gatePath: string, depth = 0, maxAttempts?: number, host = H
       sleepSync(GATE_BACKOFF_MS[attempt] ?? 20);
     }
   }
-  return tryCreateLockRaw(gatePath, host);
+  return tryCreateLockRaw(gatePath, opts.host);
 }
 
-function withGate<T>(path: string, fn: () => T, depth = 0, gateAttempts?: number, host = HOST): T {
+function withGate<T>(path: string, fn: () => T, depth = 0, gateAttempts?: number, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): T {
   const gatePath = `${path}.break`;
-  const gateHeld = acquireGate(gatePath, depth, gateAttempts, host);
+  const gateHeld = acquireGate(gatePath, depth, gateAttempts, opts);
   try {
     return fn();
   } finally {
@@ -188,7 +171,7 @@ function withGate<T>(path: string, fn: () => T, depth = 0, gateAttempts?: number
   }
 }
 
-function tryCreateLockRaw(path: string, host = HOST): Held {
+function tryCreateLockRaw(path: string, host = DEFAULT_LOCK_OPTIONS.host): Held {
   try {
     return createLockRaw(path, host);
   } catch (err) {
@@ -197,23 +180,23 @@ function tryCreateLockRaw(path: string, host = HOST): Held {
   }
 }
 
-function tryAcquireGate(gatePath: string, depth = 0, host = HOST): Held {
+function tryAcquireGate(gatePath: string, depth = 0, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): Held {
   try {
-    return createLockRaw(gatePath, host);
+    return createLockRaw(gatePath, opts.host);
   } catch (err) {
     if (errorCode(err) !== "EEXIST") throw err;
   }
   const existing = observe(gatePath);
-  if (existing === null) return tryCreateLockRaw(gatePath, host);
-  if (!isStale(existing, host)) throw new WorkspaceBusyError("Workspace is busy.");
+  if (existing === null) return tryCreateLockRaw(gatePath, opts.host);
+  if (!isStale(existing, opts)) throw new WorkspaceBusyError("Workspace is busy.");
   if (depth >= MAX_GATE_DEPTH) throw new WorkspaceBusyError("Workspace is busy.");
-  tryWithGate(gatePath, () => breakStaleLock(gatePath, existing.contents, host), depth + 1, host);
-  return tryCreateLockRaw(gatePath, host);
+  tryWithGate(gatePath, () => breakStaleLock(gatePath, existing.contents, opts), depth + 1, opts);
+  return tryCreateLockRaw(gatePath, opts.host);
 }
 
-function tryWithGate<T>(path: string, fn: () => T, depth = 0, host = HOST): T {
+function tryWithGate<T>(path: string, fn: () => T, depth = 0, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): T {
   const gatePath = `${path}.break`;
-  const gateHeld = tryAcquireGate(gatePath, depth, host);
+  const gateHeld = tryAcquireGate(gatePath, depth, opts);
   try {
     return fn();
   } finally {
@@ -221,7 +204,7 @@ function tryWithGate<T>(path: string, fn: () => T, depth = 0, host = HOST): T {
   }
 }
 
-function createOrBusy(path: string, host = HOST): AcquireAttempt {
+function createOrBusy(path: string, host = DEFAULT_LOCK_OPTIONS.host): AcquireAttempt {
   try {
     return { status: "acquired", held: createLockRaw(path, host) };
   } catch (err) {
@@ -230,57 +213,57 @@ function createOrBusy(path: string, host = HOST): AcquireAttempt {
   }
 }
 
-function attemptAcquireLocked(path: string, host = HOST): AcquireAttempt {
+function attemptAcquireLocked(path: string, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): AcquireAttempt {
   try {
-    return { status: "acquired", held: createLockRaw(path, host) };
+    return { status: "acquired", held: createLockRaw(path, opts.host) };
   } catch (err) {
     if (errorCode(err) !== "EEXIST") throw err;
   }
   const existing = observe(path);
-  if (existing === null) return createOrBusy(path, host);
-  if (!isStale(existing, host)) return { status: "busy" };
+  if (existing === null) return createOrBusy(path, opts.host);
+  if (!isStale(existing, opts)) return { status: "busy" };
   unlinkIfPresent(path);
-  return createOrBusy(path, host);
+  return createOrBusy(path, opts.host);
 }
 
-function tryAcquireUnderGate(path: string, host = HOST): AcquireAttempt {
-  return withGate(path, () => attemptAcquireLocked(path, host), 0, undefined, host);
+function tryAcquireUnderGate(path: string, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): AcquireAttempt {
+  return withGate(path, () => attemptAcquireLocked(path, opts), 0, undefined, opts);
 }
 
-function tryAcquireUnderGateOnce(path: string, host = HOST): AcquireAttempt {
-  return tryWithGate(path, () => attemptAcquireLocked(path, host), 0, host);
+function tryAcquireUnderGateOnce(path: string, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): AcquireAttempt {
+  return tryWithGate(path, () => attemptAcquireLocked(path, opts), 0, opts);
 }
 
-function tryAcquireTracked(path: string, host = HOST): Held | null {
-  const result = tryAcquireUnderGate(path, host);
+function tryAcquireTracked(path: string, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): Held | null {
+  const result = tryAcquireUnderGate(path, opts);
   if (result.status !== "acquired") return null;
   activeTokens.add(result.held.token);
   return result.held;
 }
 
-function acquireLock(path: string, host = HOST): Held {
-  for (let attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt += 1) {
+function acquireLock(path: string, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): Held {
+  for (let attempt = 0; attempt < opts.acquireAttempts; attempt += 1) {
     try {
-      const held = tryAcquireTracked(path, host);
+      const held = tryAcquireTracked(path, opts);
       if (held) return held;
     } catch (err) {
       if (!(err instanceof WorkspaceBusyError)) throw err;
     }
-    if (attempt + 1 >= ACQUIRE_ATTEMPTS) throw new WorkspaceBusyError("Workspace is busy.");
+    if (attempt + 1 >= opts.acquireAttempts) throw new WorkspaceBusyError("Workspace is busy.");
     sleepSync(BACKOFF_MS[attempt] ?? 120);
   }
   throw new WorkspaceBusyError("Workspace is busy.");
 }
 
-async function acquireLockAsync(path: string, host = HOST): Promise<Held> {
-  for (let attempt = 0; attempt < ACQUIRE_ATTEMPTS; attempt += 1) {
+async function acquireLockAsync(path: string, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): Promise<Held> {
+  for (let attempt = 0; attempt < opts.acquireAttempts; attempt += 1) {
     try {
-      const held = tryAcquireTracked(path, host);
+      const held = tryAcquireTracked(path, opts);
       if (held) return held;
     } catch (err) {
       if (!(err instanceof WorkspaceBusyError)) throw err;
     }
-    if (attempt + 1 >= ACQUIRE_ATTEMPTS) throw new WorkspaceBusyError("Workspace is busy.");
+    if (attempt + 1 >= opts.acquireAttempts) throw new WorkspaceBusyError("Workspace is busy.");
     await sleepAsync(BACKOFF_MS[attempt] ?? 120);
   }
   throw new WorkspaceBusyError("Workspace is busy.");
@@ -291,9 +274,9 @@ const deferredUnlockQueue = createDeferredUnlockQueue({
   isBusyError: (err) => err instanceof WorkspaceBusyError,
 });
 
-function tryUnlinkHeldUnderGate(path: string, heldDev: bigint, heldIno: bigint, host = HOST): boolean {
+function tryUnlinkHeldUnderGate(path: string, heldDev: bigint, heldIno: bigint, opts: ResolvedLockOptions): boolean {
   try {
-    withGate(path, () => matchesHeldInode(path, heldDev, heldIno) && unlinkIfPresent(path), 0, 1, host);
+    withGate(path, () => matchesHeldInode(path, heldDev, heldIno) && unlinkIfPresent(path), 0, 1, opts);
     return true;
   } catch (err) {
     if (!(err instanceof WorkspaceBusyError)) throw err;
@@ -301,14 +284,14 @@ function tryUnlinkHeldUnderGate(path: string, heldDev: bigint, heldIno: bigint, 
   }
 }
 
-function releaseLock(path: string, held: Held, host = HOST): void {
+function releaseLock(path: string, held: Held, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): void {
   let deferred: { dev: bigint; ino: bigint } | null = null;
   try {
     const heldStat = fstatSync(held.fd, { bigint: true });
     if (!matchesHeldInode(path, heldStat.dev, heldStat.ino)) return;
-    const deadline = Date.now() + RELEASE_GATE_SYNC_BUDGET_MS;
+    const deadline = Date.now() + opts.releaseGateSyncBudgetMs;
     for (let attempt = 0; ; attempt += 1) {
-      if (tryUnlinkHeldUnderGate(path, heldStat.dev, heldStat.ino, host)) return;
+      if (tryUnlinkHeldUnderGate(path, heldStat.dev, heldStat.ino, opts)) return;
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
         deferred = { dev: heldStat.dev, ino: heldStat.ino };
@@ -323,14 +306,14 @@ function releaseLock(path: string, held: Held, host = HOST): void {
   if (deferred) deferredUnlockQueue.enqueue({ path, dev: deferred.dev, ino: deferred.ino, contents: held.contents });
 }
 
-async function releaseLockAsync(path: string, held: Held, host = HOST): Promise<void> {
+async function releaseLockAsync(path: string, held: Held, opts: ResolvedLockOptions = DEFAULT_LOCK_OPTIONS): Promise<void> {
   let deferred: { dev: bigint; ino: bigint } | null = null;
   try {
     const heldStat = fstatSync(held.fd, { bigint: true });
     if (!matchesHeldInode(path, heldStat.dev, heldStat.ino)) return;
-    const deadline = Date.now() + RELEASE_GATE_BUDGET_MS;
+    const deadline = Date.now() + opts.releaseGateBudgetMs;
     for (let attempt = 0; ; attempt += 1) {
-      if (tryUnlinkHeldUnderGate(path, heldStat.dev, heldStat.ino, host)) return;
+      if (tryUnlinkHeldUnderGate(path, heldStat.dev, heldStat.ino, opts)) return;
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
         deferred = { dev: heldStat.dev, ino: heldStat.ino };
@@ -347,10 +330,11 @@ async function releaseLockAsync(path: string, held: Held, host = HOST): Promise<
 
 export type TryLockResult<T> = { acquired: true; value: T } | { acquired: false };
 
-export function tryWithFileLock<T>(path: string, fn: () => T): TryLockResult<T> {
+export function tryWithFileLock<T>(path: string, fn: () => T, options?: LockOptions): TryLockResult<T> {
+  const opts = resolveLockOptions(options);
   let result: AcquireAttempt;
   try {
-    result = tryAcquireUnderGateOnce(path);
+    result = tryAcquireUnderGateOnce(path, opts);
   } catch (err) {
     if (err instanceof WorkspaceBusyError) return { acquired: false };
     throw err;
@@ -360,25 +344,26 @@ export function tryWithFileLock<T>(path: string, fn: () => T): TryLockResult<T> 
   try {
     return { acquired: true, value: fn() };
   } finally {
-    releaseLock(path, result.held);
+    releaseLock(path, result.held, opts);
   }
 }
 
-export function withFileLock<T>(path: string, fn: () => T, options?: { hostname?: () => string }): T {
-  const host = options?.hostname ? normalizeLockHost(options.hostname()) : HOST;
-  const held = acquireLock(path, host);
+export function withFileLock<T>(path: string, fn: () => T, options?: LockOptions): T {
+  const opts = resolveLockOptions(options);
+  const held = acquireLock(path, opts);
   try {
     return fn();
   } finally {
-    releaseLock(path, held, host);
+    releaseLock(path, held, opts);
   }
 }
 
-export async function withFileLockAsync<T>(path: string, fn: () => Promise<T>): Promise<T> {
-  const held = await acquireLockAsync(path);
+export async function withFileLockAsync<T>(path: string, fn: () => Promise<T>, options?: LockOptions): Promise<T> {
+  const opts = resolveLockOptions(options);
+  const held = await acquireLockAsync(path, opts);
   try {
     return await fn();
   } finally {
-    await releaseLockAsync(path, held);
+    await releaseLockAsync(path, held, opts);
   }
 }

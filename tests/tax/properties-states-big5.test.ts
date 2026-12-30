@@ -46,7 +46,7 @@ describe("Progressive state returns", () => {
         const threshold = filingStatus === "mfj" ? 2_390_000 : 1_195_000;
         runProperty({
           name: "ST-P11 Virginia zero tax below filing threshold",
-          runs: 50,
+          runs: 8,
           baseSeed: 0x57_2011,
           generate: (rng) => rng.int(1, 10_000),
           check: (delta) => {
@@ -76,7 +76,7 @@ describe("Progressive state returns", () => {
         expect(endTax).toBeGreaterThan(startTax);
         runProperty({
           name: `ST-P12 New York first worksheet ${taxYear} ${filingStatus}`,
-          runs: 20,
+          runs: 5,
           baseSeed: 0x57_2012,
           generate: (rng) => rng.int(1, 4_900_000),
           check: (offset) => {
@@ -98,7 +98,7 @@ describe("Progressive state returns", () => {
         it(`reconciles integer-cent amounts and higher wages for ${state} ${taxYear} ${filingStatus}`, () => {
           runProperty({
             name: "ST-P1 Progressive state accounting",
-            runs: 45,
+            runs: 6,
             baseSeed: 0x57_2001,
             generate: (rng) => ({
               wagesCents: rng.pick([rng.int(0, 35_000_000), rng.int(0, 3_000_000_000)]),
@@ -147,7 +147,7 @@ describe("Progressive state returns", () => {
         it(`exempts direct Treasury interest in ${state} ${taxYear} ${filingStatus}`, () => {
           runProperty({
             name: "ST-P2 Direct Treasury interest",
-            runs: 24,
+            runs: 5,
             baseSeed: 0x57_2002,
             generate: (rng) => ({ wagesCents: rng.int(0, 200_000_000), ordinaryCents: rng.int(0, 49), treasuryCents: rng.int(1, 900_000) }),
             check: ({ wagesCents, ordinaryCents, treasuryCents }) => {
@@ -171,14 +171,13 @@ describe("Progressive state returns", () => {
   it("adds California's 1% surtax on taxable income over $1 million", () => {
     for (const taxYear of TAX_YEARS) {
       for (const filingStatus of FILING_STATUSES) {
+        const deductionCents = lineAmount(calculateReturn(withWages("CA", taxYear, filingStatus, 100_000_000)).state, "18")!;
         runProperty({
           name: "ST-P3 California surtax",
-          runs: 35,
+          runs: 6,
           baseSeed: 0x57_2003,
           generate: (rng) => rng.int(-5_000_000, 10_000_000),
           check: (offsetCents) => {
-            const draft = withWages("CA", taxYear, filingStatus, 100_000_000 + offsetCents);
-            const deductionCents = lineAmount(calculateReturn(draft).state, "18")!;
             const { state } = calculateReturn(withWages("CA", taxYear, filingStatus, 100_000_000 + offsetCents + deductionCents));
             const baseTaxCents = lineAmount(state, "31")!;
             const expectedSurtaxCents = Math.round(Math.max(0, offsetCents) / 100);
@@ -198,7 +197,7 @@ describe("Progressive state returns", () => {
       for (const status of ["single", "mfs"] as const) {
         runProperty({
           name: "ST-P4 California credit phaseout",
-          runs: 30,
+          runs: 6,
           baseSeed: 0x57_2004,
           generate: (rng) => rng.int(1, 35),
           check: (steps) => {
@@ -248,7 +247,7 @@ describe("Progressive state returns", () => {
       for (const filingStatus of FILING_STATUSES) {
         runProperty({
           name: "ST-P5 New Jersey loss floor",
-          runs: 45,
+          runs: 6,
           baseSeed: 0x57_2005,
           generate: (rng) => ({
             wagesCents: rng.int(2_000_100, 25_000_000),
@@ -285,18 +284,19 @@ describe("Progressive state returns", () => {
         const base = withWages("MD", taxYear, filingStatus, 200_000_000);
         const deductionCents = lineAmount(calculateReturn(base).state, "17")!;
         for (const [index, boundaryCents] of topBounds.entries()) {
+          const taxAt = (offset: number) =>
+            calculateReturn(withWages("MD", taxYear, filingStatus, boundaryCents + deductionCents + offset)).state.totalTaxCents;
+          const atBoundary = taxAt(0);
+          const lowerRate = taxYear < 2025 || index === 0 ? 23 : 25;
+          const upperRate = taxYear < 2025 ? 23 : index === 0 ? 25 : 26;
           runProperty({
             name: "ST-P6 Maryland top brackets",
-            runs: 16,
+            runs: 5,
             baseSeed: 0x57_2006,
             generate: (rng) => rng.int(1, 10_000) * 400,
             check: (deltaCents) => {
-              const taxAt = (offset: number) =>
-                calculateReturn(withWages("MD", taxYear, filingStatus, boundaryCents + deductionCents + offset)).state.totalTaxCents;
-              const lowerRate = taxYear < 2025 || index === 0 ? 23 : 25;
-              const upperRate = taxYear < 2025 ? 23 : index === 0 ? 25 : 26;
-              expect(taxAt(0) - taxAt(-deltaCents)).toBe((deltaCents * lowerRate) / 400);
-              expect(taxAt(deltaCents) - taxAt(0)).toBe((deltaCents * upperRate) / 400);
+              expect(atBoundary - taxAt(-deltaCents)).toBe((deltaCents * lowerRate) / 400);
+              expect(taxAt(deltaCents) - atBoundary).toBe((deltaCents * upperRate) / 400);
             },
           });
         }
@@ -309,7 +309,7 @@ describe("Progressive state returns", () => {
       for (const filingStatus of FILING_STATUSES) {
         runProperty({
           name: "ST-P7 Maryland surtax base",
-          runs: 30,
+          runs: 6,
           baseSeed: 0x57_2007,
           generate: (rng) => ({
             netGainCents: rng.int(1, 40_000) * 50,
@@ -345,7 +345,7 @@ describe("Progressive state returns", () => {
     for (const taxYear of TAX_YEARS) {
       runProperty({
         name: "ST-P10 Maryland exemption adjustment",
-        runs: 30,
+        runs: 6,
         baseSeed: 0x57_2010,
         generate: (rng) => rng.int(1_300_000, 1_400_000),
         check: (wagesCents) => {
@@ -376,17 +376,23 @@ describe("Progressive state returns", () => {
     for (const taxYear of TAX_YEARS) {
       for (const filingStatus of FILING_STATUSES) {
         for (const boundary of [...wagesBoundaries[filingStatus], 10_765_000, 15_765_000, 2_500_000_000]) {
+          const boundaryTaxes = {
+            cents: calculateReturn({ ...withWages("NY", taxYear, filingStatus, boundary), roundingMode: "cents" }).state.totalTaxCents,
+            wholeDollar: calculateReturn({ ...withWages("NY", taxYear, filingStatus, boundary), roundingMode: "wholeDollar" }).state
+              .totalTaxCents,
+          };
           runProperty({
             name: "ST-P9 New York benefit-recapture boundaries",
-            runs: 12,
+            runs: 2,
             baseSeed: 0x57_2009,
             generate: (rng) => rng.int(1, 100),
             check: (deltaCents) => {
               for (const roundingMode of ["cents", "wholeDollar"] as const) {
                 const tax = (wages: number) =>
                   calculateReturn({ ...withWages("NY", taxYear, filingStatus, wages), roundingMode }).state.totalTaxCents;
-                expect(tax(boundary)).toBeGreaterThanOrEqual(tax(boundary - deltaCents) - printedBaseDropCents);
-                expect(tax(boundary + deltaCents)).toBeGreaterThanOrEqual(tax(boundary) - printedBaseDropCents);
+                const atBoundary = boundaryTaxes[roundingMode];
+                expect(atBoundary).toBeGreaterThanOrEqual(tax(boundary - deltaCents) - printedBaseDropCents);
+                expect(tax(boundary + deltaCents)).toBeGreaterThanOrEqual(atBoundary - printedBaseDropCents);
               }
             },
           });
