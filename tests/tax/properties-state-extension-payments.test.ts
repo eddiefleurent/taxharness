@@ -465,7 +465,7 @@ describe("state extension, prior-year applied, and use-tax payment handling", ()
         const bypassAttempt: TaxReturnInputDraft = { ...draft, reviewedWarnings: ["STATE_PAYMENT_ADJUSTMENT_NOT_APPLIED"] };
         expect(filingReadiness(bypassAttempt, res).status).toBe("draft");
         expect(evaluateExportGate(bypassAttempt, res).ok).toBe(false);
-        expect(warningAnchor("STATE_PAYMENT_ADJUSTMENT_NOT_APPLIED", draft)).toBe("review-section-multistate");
+        expect(warningAnchor("STATE_PAYMENT_ADJUSTMENT_NOT_APPLIED", draft)).toBe("review-section-json-fields");
       },
     });
 
