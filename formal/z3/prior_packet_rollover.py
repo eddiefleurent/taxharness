@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from z3 import And, Bool, BoolVal, If, Implies, Ints, IntVal, Not, Or
+from z3 import And, Bool, Bools, BoolVal, If, Implies, Ints, IntVal, Not, Or
 
 from common import concrete_values
 
@@ -29,6 +29,33 @@ def safe_harbor_model(tax, agi, threshold, *, strict: bool = True):
     return {"percent": percent, "required": (tax * percent + 50) / 100}
 
 
+def harbor_hydration_model(
+    tax_defined,
+    agi_defined,
+    status_defined,
+    tax,
+    agi,
+    status,
+    *,
+    require_tax: bool = True,
+    require_agi: bool = True,
+    carry_status: bool = True,
+):
+    required = []
+    if require_tax:
+        required.append(tax_defined)
+    if require_agi:
+        required.append(agi_defined)
+    confirmed = And(*required) if required else BoolVal(True)
+    carried = And(confirmed, status_defined) if carry_status else BoolVal(False)
+    return {
+        "hydrated": confirmed,
+        "tax": If(confirmed, tax, IntVal(-1)),
+        "agi": If(confirmed, agi, IntVal(-1)),
+        "status": If(carried, status, IntVal(-1)),
+    }
+
+
 def ledger_total_model(amounts, nol_pre, nol_post, spouse, joint, *, keep_spouse_always: bool = False):
     positive = [If(a > 0, a, IntVal(0)) for a in amounts]
     nol = If(nol_pre + nol_post > 0, nol_pre + nol_post, IntVal(0))
@@ -53,17 +80,40 @@ def _years(case: dict) -> int:
     return CONSERVATION_YEARS if case.get("charityKind") == "conservation" else CHARITY_YEARS
 
 
+def _harbor_expected(case: dict) -> dict:
+    tax = case.get("taxCents")
+    agi = case.get("agiCents")
+    status = case.get("status")
+    confirmed = tax is not None and agi is not None
+    result = {
+        "safeHarborPresent": False,
+        "hydratedTaxCents": tax if confirmed else None,
+        "hydratedAgiCents": agi if confirmed else None,
+        "hydratedStatus": status if confirmed else None,
+        "percent": None,
+        "requiredCents": None,
+        "thresholdCents": None,
+    }
+    if not confirmed or status is None:
+        return result
+    threshold = SAFE_HARBOR_AGI_THRESHOLD_CENTS[status]
+    vals = concrete_values(safe_harbor_model(IntVal(tax), IntVal(agi), IntVal(threshold)))
+    result.update(
+        safeHarborPresent=True,
+        percent=vals["percent"],
+        requiredCents=vals["required"],
+        thresholdCents=threshold,
+    )
+    return result
+
+
 def prior_packet_rollover_expected(case: dict) -> dict:
     if case["kind"] in ("ftc", "charity"):
         live = concrete_values({"k": vintage_live_model(IntVal(case["target"]), IntVal(case["originYear"]), _years(case))})["k"]
         kind = VINTAGE_KINDS[case.get("basket") or case.get("charityKind") or ""]
         return {"kinds": [kind] if live else [], "expiredWarning": not live}
-    if case["kind"] == "harbor_partial":
-        return {"present": False}
-    if case["kind"] == "harbor":
-        m = safe_harbor_model(IntVal(case["taxCents"]), IntVal(case["agiCents"]), IntVal(SAFE_HARBOR_AGI_THRESHOLD_CENTS[case["status"]]))
-        vals = concrete_values(m)
-        return {"percent": vals["percent"], "requiredCents": vals["required"], "thresholdCents": SAFE_HARBOR_AGI_THRESHOLD_CENTS[case["status"]]}
+    if case["kind"] in ("harbor", "harbor_partial"):
+        return _harbor_expected(case)
     spouse = case["spouseIra"]
     joint = case["status"] in JOINT_STATUSES
     m = ledger_total_model(
@@ -120,6 +170,56 @@ def prove_prior_packet_rollover(prove, expect_counterexample) -> None:
     expect_counterexample(
         "safe-harbor mutant applies 110% at an AGI exactly equal to the threshold",
         [money, tax > 0, agi == threshold, loose["required"] != tax],
+    )
+    tax_defined, agi_defined, status_defined = Bools("ppHarborTaxDefined ppHarborAgiDefined ppHarborStatusDefined")
+    harbor_tax, harbor_agi, harbor_status = Ints("ppHarborTax ppHarborAgi ppHarborStatus")
+    hydration = harbor_hydration_model(
+        tax_defined, agi_defined, status_defined, harbor_tax, harbor_agi, harbor_status,
+    )
+    prove(
+        "prior packet hydrates Form 2210 prior-year tax and AGI only when both are confirmed",
+        [
+            Not(
+                And(
+                    Implies(hydration["hydrated"], And(tax_defined, agi_defined)),
+                    Implies(And(tax_defined, agi_defined), hydration["hydrated"]),
+                    Implies(hydration["hydrated"], And(hydration["tax"] == harbor_tax, hydration["agi"] == harbor_agi)),
+                    Implies(Not(hydration["hydrated"]), And(hydration["tax"] == -1, hydration["agi"] == -1)),
+                )
+            )
+        ],
+    )
+    prove(
+        "prior packet carries prior-year filing status into hydrated Form 2210 when supplied",
+        [
+            Not(
+                And(
+                    Implies(And(hydration["hydrated"], status_defined), hydration["status"] == harbor_status),
+                    Implies(Not(And(hydration["hydrated"], status_defined)), hydration["status"] == -1),
+                )
+            )
+        ],
+    )
+    no_agi = harbor_hydration_model(
+        tax_defined, agi_defined, status_defined, harbor_tax, harbor_agi, harbor_status, require_agi=False,
+    )
+    expect_counterexample(
+        "safe-harbor hydration mutant accepts prior-year tax without prior-year AGI",
+        [tax_defined, Not(agi_defined), no_agi["hydrated"], no_agi["tax"] == harbor_tax],
+    )
+    no_tax = harbor_hydration_model(
+        tax_defined, agi_defined, status_defined, harbor_tax, harbor_agi, harbor_status, require_tax=False,
+    )
+    expect_counterexample(
+        "safe-harbor hydration mutant accepts prior-year AGI without prior-year tax",
+        [agi_defined, Not(tax_defined), no_tax["hydrated"], no_tax["agi"] == harbor_agi],
+    )
+    no_status = harbor_hydration_model(
+        tax_defined, agi_defined, status_defined, harbor_tax, harbor_agi, harbor_status, carry_status=False,
+    )
+    expect_counterexample(
+        "safe-harbor hydration mutant drops prior-year filing status",
+        [tax_defined, agi_defined, status_defined, harbor_status >= 0, no_status["status"] != harbor_status],
     )
     a1, a2, a3, pre, post, spouse = Ints("ppA1 ppA2 ppA3 ppPre ppPost ppSpouse")
     joint = Bool("ppJoint")

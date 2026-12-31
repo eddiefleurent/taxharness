@@ -42,11 +42,11 @@ describe("Prior-year carryforward import properties", () => {
         );
 
         const threshold = filingStatus === "mfs" ? 7_500_000 : 15_000_000;
-        const highIncome = built.priorYearAgiCents > threshold;
+        const highIncome = (built.priorYearAgiCents ?? Number.NaN) > threshold;
         expect(reparsed.safeHarbor.highIncomeThresholdCents).toBe(threshold);
         expect(reparsed.safeHarbor.highIncomeThresholdApplies).toBe(highIncome);
         expect(reparsed.safeHarbor.requiredAnnualPaymentCents).toBe(
-          highIncome ? mulRateHalfUp(built.priorYearFederalTaxCents, 110, 100) : built.priorYearFederalTaxCents,
+          highIncome ? mulRateHalfUp(built.priorYearFederalTaxCents ?? Number.NaN, 110, 100) : built.priorYearFederalTaxCents,
         );
         expect(reparsed.warnings.some((w) => w.includes("Form 8801"))).toBe(amtCreditCarryforwardCents > 0);
         expect(reparsed.warnings.some((w) => w.includes("Form 8582"))).toBe(built.passiveActivityLossCarryforwardCents > 0);

@@ -247,7 +247,7 @@ export function evaluateForm2210SafeHarbor(
       : !priorParams.includesSpouseWages && params.includesSpouseWages
         ? sumSafeCents([rawPriorYearTaxCents, line(input.priorYearSpouseSeparateTaxCents ?? 0)])
         : rawPriorYearTaxCents;
-  const priorYearAgiCents = line(input.priorYearAgiCents);
+  const priorYearAgiCents = line(input.priorYearAgiCents ?? 0);
   const highIncomeAgiThresholdCents = params.federal.form2210HighIncomeAgiThresholdCents;
   const highIncomePriorYear = priorYearAgiCents > highIncomeAgiThresholdCents;
   const priorYearSafeHarborPercent: 100 | 110 = highIncomePriorYear ? 110 : 100;
