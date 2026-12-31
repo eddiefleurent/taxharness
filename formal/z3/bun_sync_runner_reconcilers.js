@@ -3,6 +3,7 @@ import { crossfootBoxes } from "../../src/pipeline/crossfoot.ts";
 import { dedupeExtractedRecords, form1099RDedupKey } from "../../src/pipeline/dedupe.ts";
 import { dedupeBy, form1098EDedupKey } from "../../src/pipeline/dedupe-info-returns.ts";
 import { reconcileVerifiedExtractedLots } from "../../src/pipeline/dedupe-lots.ts";
+import { buildCapitalLotContext } from "../../src/tax/capital-lot-context.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { sumSafeCents } from "../../src/tax/core/money.ts";
 import { Form1098ESchema, Form1099RSchema, ScheduleEPropertyInputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
@@ -13,9 +14,9 @@ import { reconcileForm1099DA } from "../../src/tax/form-1099-da-reconcile.ts";
 import { applyScheduleEDepreciation } from "../../src/tax/form-8582-depreciation.ts";
 import { mergeForm8863 } from "../../src/tax/form-8863-merge.ts";
 import { allocateForm8949Lots, exactLotColumns, partitionForm8949, roundColumnTotals, sumColumns } from "../../src/tax/form-8949-allocation.ts";
-import { applyWashSaleChains } from "../../src/tax/wash-sale-chains.ts";
+import { applyWashSaleChains, applyWashSaleChainsWithContext, washSaleChainSummary, withoutLossLots } from "../../src/tax/wash-sale-chains.ts";
 import { analyzeCrossAccountWashSales } from "../../src/tax/wash-sale-ledger.ts";
-import { proRata } from "../../src/tax/wash-sale-revisions.ts";
+import { createWashSaleChainBudget, proRata, takeReplacementUnits } from "../../src/tax/wash-sale-revisions.ts";
 import { runPassThroughGains, runSection904j } from "./bun_sync_runner_gains.js";
 import { runInternational } from "./bun_sync_runner_intl.js";
 import { runScheduleK1 } from "./bun_sync_runner_k1.js";
@@ -28,8 +29,74 @@ function isoDay(day) {
   return new Date(day * 86_400_000).toISOString().slice(0, 10);
 }
 
+function budgetTake(c) {
+  const holdings = [];
+  const links = [];
+  const build = ({ units, used = false, matches }) => {
+    const piece = {
+      units, proceedsCents: 0, costBasisCents: 0, esppCents: 0, reductionCents: 0, basisAddCents: 0,
+      washedCents: 0, acquiredDay: 1, tacked: false, longHeld: false, used,
+    };
+    if (matches) {
+      piece.allocation = {
+        units, loss: units,
+        matches: matches.map((child) => {
+          const target = build(child);
+          const holding = { ira: false, unused: 0, pieces: [target] };
+          const link = { matchedMicroShares: child.units, disallowedLossCents: child.units, basisAdjustmentCents: child.units };
+          holdings.push(holding);
+          links.push(link);
+          return { target, holding, link };
+        }),
+      };
+    }
+    return piece;
+  };
+  const root = { ira: false, unused: 0, pieces: c.pieces.map(build) };
+  root.unused = root.pieces.reduce((sum, p) => sum + (p.used ? 0 : p.units), 0);
+  holdings.push(root);
+  const count = () => holdings.reduce((sum, h) => sum + h.pieces.length, 0);
+  const before = { pieces: count(), links: links.length };
+  const budget = { ...createWashSaleChainBudget(c.startPieces, c.maxPieces, c.maxLinks), links: c.startLinks };
+  const taken = takeReplacementUnits(root, c.wanted, links, budget);
+  return {
+    taken: taken?.map((p) => p.units) ?? null,
+    left: root.pieces.filter((p) => !p.used).map((p) => p.units),
+    unused: root.unused,
+    createdPieces: count() - before.pieces,
+    createdLinks: links.length - before.links,
+    pieces: budget.pieces,
+    links: budget.links,
+    truncated: budget.truncated,
+  };
+}
+
+function budgetChain(c) {
+  const row = (id, security, accountId, quantity, dateAcquired) => ({ id, broker: "P", accountId, description: security, symbol: security, quantity, dateAcquired });
+  const sale = (id, security, dateSold) => ({
+    ...row(id, security, "A", 1, "2025-01-02"), dateSold, source: "1099-b", term: "short", covered: true,
+    proceedsCents: 1_000, costBasisCents: 1_000 + c.lossCents, washSaleDisallowedCents: 0,
+  });
+  const lots = [...Array.from({ length: c.losses }, (_, i) => sale(`x${i}`, "X", "2025-04-01")), sale("y", "Y", "2025-04-02")];
+  const buys = [row("bx", "X", "B", c.losses, "2025-04-03"), row("by", "Y", "B", 1, "2025-04-03")];
+  const chain = applyWashSaleChainsWithContext(buildCapitalLotContext(lots, buys), { maxPieces: c.maxPieces, maxLinks: c.maxLinks });
+  const summary = washSaleChainSummary(chain);
+  return {
+    washed: chain.links.map((l) => l.lossLotId),
+    disallowedCents: chain.appliedDisallowedCents,
+    deferredCents: chain.deferredBasisCarryforwardCents,
+    truncated: chain.truncated ?? null,
+    summarized: summary !== undefined,
+    summaryTruncated: summary?.truncated ?? null,
+    filteredTruncated: withoutLossLots(chain, new Set(["x0"])).truncated ?? null,
+  };
+}
+
 export function runReconcilers(extraForms) {
   const washSaleChains = (extraForms.washSaleChains ?? []).map((c) => boundedIndexes(() => {
+    if (c.kind === "budget_defaults") return createWashSaleChainBudget(c.startPieces);
+    if (c.kind === "budget_take") return budgetTake(c);
+    if (c.kind === "budget_chain") return budgetChain(c);
     if (c.kind === "pro_rata_3lot") {
       const lossLot = {
         id: "loss-1", source: "1099-b", broker: "Schwab", accountId: "A-1", description: "ACME", symbol: "ACME",

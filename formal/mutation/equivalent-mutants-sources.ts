@@ -103,14 +103,6 @@ export const EQUIVALENT_MUTANTS_SOURCES: Readonly<Record<string, EquivalenceEntr
     mathEntry("Leaving an exhausted or already sold holding in the index only defers its removal. The next scan checks availability and sale date before taking units."),
   ["src/tax/wash-sale-chains.ts|reserve|i = findLive(nextLive, len, i + 1);|1->0#1"]:
     mathEntry("Before continuing the scan this holding is exhausted or already sold and its successor has been installed, so findLive(i) equals findLive(i+1)."),
-  ["src/tax/wash-sale-chains.ts|takeReplacementUnits|for (let i = 0; i < holding.pieces.length && remaining > 0; i++) {|<-><=#1"]:
-    mathEntry("Only the first piece can be unused. Each split appends a taken piece and leaves all remaining units first. The requested amount fits that first piece, so later iterations cannot take more."),
-  ["src/tax/wash-sale-chains.ts|takeReplacementUnits|for (let i = 0; i < holding.pieces.length && remaining > 0; i++) {|&&->||#1"]:
-    mathEntry("Only the first piece can be unused. Each split appends a taken piece and leaves all remaining units first. The requested amount fits that first piece, so later iterations cannot take more."),
-  ["src/tax/wash-sale-chains.ts|takeReplacementUnits|for (let i = 0; i < holding.pieces.length && remaining > 0; i++) {|>->>=#1"]:
-    mathEntry("Only the first piece can be unused. Each split appends a taken piece and leaves all remaining units first. The requested amount fits that first piece, so later iterations cannot take more."),
-  ["src/tax/wash-sale-chains.ts|takeReplacementUnits|remaining -= units;|-=->+=#1"]:
-    mathEntry("Only the first piece can be unused. Each split appends a taken piece and leaves all remaining units first. The requested amount fits that first piece, so later iterations cannot take more."),
   ["src/tax/wash-sale-chains.ts|washPiece|for (let i = findLive(nextLive, len, windowStart(holdings, soldDay - WASH_SALE_WINDOW_DAYS)); i < len; ) {|<-><=#1"]:
     mathEntry("At the end sentinel the holding is undefined and the first guard exits without allocating anything."),
   ["src/tax/wash-sale-chains.ts|washPiece|if (rep.acquiredDay > maxDay || matched >= piece.units) break;|>=->>#1"]:
