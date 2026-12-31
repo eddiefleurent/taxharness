@@ -20,12 +20,14 @@ import os
 import sys
 import tempfile
 from collections.abc import Callable
+from importlib.machinery import BYTECODE_SUFFIXES, EXTENSION_SUFFIXES, SOURCE_SUFFIXES
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 SCHEMA = "2"
 HERE = Path(__file__).resolve().parent
-_HERE_ENTRIES = frozenset(path.name for path in HERE.iterdir() if path.suffix != ".pyc" and path.name != "__pycache__")
+_HERE_ENTRIES = frozenset(path.name for path in HERE.iterdir() if path.name != "__pycache__")
+_SHADOW_SUFFIXES = frozenset(("", *SOURCE_SUFFIXES, *BYTECODE_SUFFIXES, *EXTENSION_SUFFIXES))
 ROOT = HERE.parents[1]
 CACHE_DIR = Path(os.environ.get("TAXHARNESS_FORMAL_CACHE_DIR") or Path.home() / ".cache" / "taxharness-formal").resolve() / "proofs"
 _OWN_DIRS = (ROOT / "formal" / ".venv", CACHE_DIR)
@@ -131,7 +133,7 @@ def _same_json(value: object) -> bool:
 
 def _absent_names() -> list[str]:
     top_names = {name.partition(".")[0] for name in list(sys.modules) if name} | _imported
-    candidates = {candidate for mod in top_names for candidate in (f"{mod}.py", mod)}
+    candidates = {f"{mod}{suffix}" for mod in top_names for suffix in _SHADOW_SUFFIXES}
     return sorted((candidates | _replayed_absent) - _HERE_ENTRIES)
 
 

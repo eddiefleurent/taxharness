@@ -176,6 +176,40 @@ describe("reusing a finished proof", () => {
     expect(shadowed.output).toContain("frac 1/2!");
   });
 
+  it("invalidates a cached proof when a compiled bytecode or extension module shadows an imported stdlib module", () => {
+    const extSuffix = spawnSync("python3", ["-c", "import importlib.machinery as m; print(m.EXTENSION_SUFFIXES[0], end='')"], {
+      encoding: "utf8",
+    }).stdout;
+    expect(extSuffix.length).toBeGreaterThan(0);
+
+    const extWorkspace = new Workspace();
+    expect(extWorkspace.run(["imports_fractions"]).ran).toEqual(["imports_fractions"]);
+    expect(extWorkspace.run(["wraps_imports_fractions"]).ran).toEqual(["wraps_imports_fractions"]);
+    expect(extWorkspace.run(["wraps_imports_fractions"]).ran).toEqual([]);
+    extWorkspace.write(`formal/z3/fractions${extSuffix}`, "");
+    const extShadowed = extWorkspace.run(["wraps_imports_fractions"]);
+    expect(extShadowed.output).not.toContain("reused: wraps_imports_fractions");
+    expect(extShadowed.status).not.toBe(0);
+    expect(extShadowed.output).toContain("ImportError");
+
+    const pycWorkspace = new Workspace();
+    expect(pycWorkspace.run(["imports_fractions"]).ran).toEqual(["imports_fractions"]);
+    expect(pycWorkspace.run(["wraps_imports_fractions"]).ran).toEqual(["wraps_imports_fractions"]);
+    expect(pycWorkspace.run(["wraps_imports_fractions"]).ran).toEqual([]);
+    const srcPath = path.join(pycWorkspace.root, "shadow_fractions.py");
+    const pycPath = path.join(pycWorkspace.root, "formal/z3/fractions.pyc");
+    writeFileSync(srcPath, 'class Fraction:\n    def __init__(self, a, b): self.v = f"{a}/{b}*"\n    def __str__(self): return self.v\n');
+    const compiled = spawnSync(
+      "python3",
+      ["-c", "import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)", srcPath, pycPath],
+      { encoding: "utf8" },
+    );
+    expect(compiled.status, compiled.stderr).toBe(0);
+    const pycShadowed = pycWorkspace.run(["wraps_imports_fractions"]);
+    expect(pycShadowed.ran).toEqual(["wraps_imports_fractions"]);
+    expect(pycShadowed.output).toContain("frac 1/2*");
+  });
+
   it("never saves a failure or a proof whose inputs it cannot see", () => {
     const at = new Workspace();
     for (const name of NEVER_SAVED) {
