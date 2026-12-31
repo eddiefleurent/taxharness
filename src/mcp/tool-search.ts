@@ -307,3 +307,38 @@ export function rankTools(
   const prefixes = directNames.filter((tool) => tool.name.startsWith(`taxharness_${fragment}`));
   return [...new Set([...prefixes, ...directNames, ...ranked])];
 }
+
+export function lookupToolsByName(
+  tools: readonly McpToolDefinition[],
+  names: readonly string[],
+): { found: McpToolDefinition[]; notFound: string[] } {
+  const byName = new Map<string, McpToolDefinition>();
+  for (const tool of tools) {
+    const lower = tool.name.toLowerCase();
+    byName.set(lower, tool);
+    if (lower.startsWith("taxharness_")) {
+      const short = lower.slice("taxharness_".length);
+      if (!byName.has(short)) byName.set(short, tool);
+    }
+  }
+  const seenFound = new Set<string>();
+  const seenMissing = new Set<string>();
+  const found: McpToolDefinition[] = [];
+  const notFound: string[] = [];
+  for (const rawName of names) {
+    const trimmed = rawName.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    const match = byName.get(key);
+    if (match) {
+      if (!seenFound.has(match.name)) {
+        seenFound.add(match.name);
+        found.push(match);
+      }
+    } else if (!seenMissing.has(key)) {
+      seenMissing.add(key);
+      notFound.push(trimmed);
+    }
+  }
+  return { found, notFound };
+}
