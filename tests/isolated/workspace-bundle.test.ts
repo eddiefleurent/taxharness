@@ -190,24 +190,35 @@ describe("workspace production bundle boundary", () => {
       );
       expect(new Set(pdfLibPakoCopies).size, "expected pdf-lib packages to share one bundled pako").toBeLessThanOrEqual(1);
 
+      const standardFontPayloads = bundledSources.filter((source) => /@pdf-lib\/standard-fonts\/.*\.compressed\.json$/.test(source));
+      expect(standardFontPayloads, "expected @pdf-lib/standard-fonts compressed payloads to be stripped").toEqual([]);
+
       const pngDecoderStubs = assetFiles.filter(
         (name) => name.endsWith(".js") && readFileSync(join(outDir, "assets", name), "utf8").includes("PNG embedding is unavailable"),
       );
       expect(pngDecoderStubs, "expected pdf-lib's unused PNG decoder to be left out").toHaveLength(1);
 
+      const standardFontStubs = assetFiles.filter(
+        (name) =>
+          name.endsWith(".js") &&
+          readFileSync(join(outDir, "assets", name), "utf8").includes("Standard font embedding is unavailable in browser builds."),
+      );
+      expect(standardFontStubs, "expected @pdf-lib/standard-fonts to be replaced with browser stub").toHaveLength(1);
+
       const budget = checkBundleBudget(outDir);
       expect(budget.ok).toBe(true);
       expect(budget.emittedAssets.some((asset) => asset.label.endsWith(".mjs"))).toBe(true);
 
-      const splitTaxChunks = [
+      const probedChunks = [
         assetFiles.find((name) => /^tax-[A-Za-z0-9_-]{8}\.js$/.test(name)),
         assetFiles.find((name) => /^tax-breaks-[A-Za-z0-9_-]{8}\.js$/.test(name)),
         assetFiles.find((name) => /^tax-retirement-[A-Za-z0-9_-]{8}\.js$/.test(name)),
+        assetFiles.find((name) => /^es-[A-Za-z0-9_-]{8}\.js$/.test(name)),
       ];
-      const chunkUrls = splitTaxChunks
+      const chunkUrls = probedChunks
         .filter((name): name is string => typeof name === "string")
         .map((name) => pathToFileURL(resolve(outDir, "assets", name)).href);
-      expect(chunkUrls).toHaveLength(3);
+      expect(chunkUrls).toHaveLength(4);
       const probeScript = [
         'import { Window } from "happy-dom";',
         'const win = new Window({ url: "http://127.0.0.1/" });',
