@@ -137,20 +137,19 @@ function disposalKey(lot: CapitalLot, proceedsCents: number): string {
   return JSON.stringify({ ...rest, proceedsCents });
 }
 
-function filledDisposals(lots: readonly CapitalLot[], bases: ReadonlySet<string>): Map<string, number> {
+function filledDisposals(lots: readonly CapitalLot[], bases: ReadonlySet<string>): CapitalLot[] {
   const groups = new Map<string, CapitalLot[]>();
   for (const lot of lots.filter((entry) => walletFilled(entry, bases))) {
     const base = lot.id.replace(WALLET_PIECE, "");
     groups.set(base, [...(groups.get(base) ?? []), lot]);
   }
-  const counts = new Map<string, number>();
+  const disposals: CapitalLot[] = [];
   for (const pieces of groups.values()) {
     const first = pieces[0];
     if (first === undefined) continue;
-    const key = disposalKey(first, sumSafeCents(pieces.map((piece) => piece.proceedsCents)));
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    disposals.push({ ...first, proceedsCents: sumSafeCents(pieces.map((piece) => piece.proceedsCents)) });
   }
-  return counts;
+  return disposals;
 }
 
 function countKeys(keys: readonly string[]): Map<string, number> {
@@ -250,9 +249,13 @@ export async function previewBrokerImport(
   const matchable = existing.filter((entry) => !walletFilled(entry, bases));
   const matcher = maskedLotMatcher(matchable, sink.capitalLots, importKey, RECORD_KEYS.capitalLots);
   const available = countKeys(matchable.map(matcher.keyOf));
-  const filled = filledDisposals(existing, bases);
+  const filledLots = filledDisposals(existing, bases);
+  const disposalKeyOf = (lot: CapitalLot): string => disposalKey(lot, lot.proceedsCents);
+  const disposalMatcher =
+    filledLots.length > 0 ? maskedLotMatcher(filledLots, matcher.incoming, disposalKeyOf, RECORD_KEYS.capitalLots) : undefined;
+  const filled = disposalMatcher ? countKeys(filledLots.map(disposalMatcher.keyOf)) : new Map<string, number>();
   const rows: BrokerImportRow[] = matcher.incoming.slice(0, MAX_PREVIEW_ROWS).map((lot) => {
-    const onReturn = claim(available, matcher.keyOf(lot)) || claim(filled, disposalKey(lot, lot.proceedsCents));
+    const onReturn = claim(available, matcher.keyOf(lot)) || (disposalMatcher !== undefined && claim(filled, disposalMatcher.keyOf(lot)));
     return { lot, filename: sink.sources?.get(lot)?.filename ?? "", status: onReturn ? "on_return" : "new", gainCents: gainOf(lot) };
   });
   warnings.push(...nearDuplicateWarning(rows, existing));

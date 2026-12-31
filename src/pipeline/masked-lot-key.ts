@@ -10,9 +10,10 @@ const LEADING_MASK_TOKENS = /^(?:[*•#….\s_-]|x{2,}|x(?=[\s._-]|$|[*•#….\
 
 function isMaskedLotAccount(accountId: string): boolean {
   if (/^\d{1,4}$/.test(accountId.replace(/[\s._-]/g, ""))) return true;
-  return [MASKED_ACCOUNT_PREFIX, MASK_SYMBOLS, SHORT_SUFFIX_AFTER_MARK, LABELED_LAST_FOUR_SUFFIX].some((pattern) =>
-    pattern.test(accountId),
-  );
+  const labeled = LABELED_LAST_FOUR_SUFFIX.exec(accountId);
+  if (labeled) return /^\d{1,4}$/.test((labeled[1] ?? "").replace(/\D/g, ""));
+  if (accountId.replace(/\D/g, "").length > 4) return false;
+  return [MASKED_ACCOUNT_PREFIX, MASK_SYMBOLS, SHORT_SUFFIX_AFTER_MARK].some((pattern) => pattern.test(accountId));
 }
 
 function canonicalMaskedAccount(accountId: string): { accountId: string; masked: boolean } | undefined {
