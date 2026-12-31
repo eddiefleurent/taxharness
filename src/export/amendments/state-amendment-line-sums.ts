@@ -263,7 +263,7 @@ export const RESIDENT_AMENDMENT_LINE_SUMS = {
     roundedSumCheck("Line 6 = Line 4 + Line 5", [term("40 Line 6")], terms(["40 Line 4", "40 Line 5"])),
     roundedSumCheck("Line 13 = Line 11 + Line 12", [term("40 Line 13")], terms(["40 Line 11", "40 Line 12"])),
     sumCheck("Line 32 = Line 27 + Line 29", [term("40 Line 32")], terms(["40 Line 27", "40 Line 29"])),
-    roundedSumCheck("Line 38 = Line 33 + Line 34 + Line 35", [term("40 Line 38")], terms(["40 Line 33", "40 Line 34", "40 Line 35"])),
+    sumCheck("Line 38 = Line 33 + Line 34 + Line 35", [term("40 Line 38")], terms(["40 Line 33", "40 Line 34", "40 Line 35"])),
     sumCheck(
       "Line 42 - Line 39 = Line 38 - Line 32",
       [term("40 Line 42"), term("40 Line 39", -1)],

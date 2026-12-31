@@ -27,6 +27,11 @@ const STD_3: readonly string[] = [STD_FED, STD_W2, STD_EXPLAIN];
 const with3 = (first: string): readonly string[] => [first, STD_FED, STD_W2, STD_EXPLAIN];
 const with2 = (first: string): readonly string[] => [first, STD_FED, STD_W2];
 
+const mtAmendmentAttachment = (taxYear?: number): string => {
+  const [paidLine, overpaymentLine] = (taxYear ?? 2025) >= 2026 ? ["19", "21"] : ["18", "20"];
+  return `Form 2 with Amended box checked, Lines ${paidLine} and ${overpaymentLine}, and Schedule V completed.`;
+};
+
 function rule(
   filingMode: StateAmendmentFilingMode,
   formNumber: string,
@@ -304,7 +309,9 @@ export function stateAmendmentFormName(code: string, residency: "full_year" | "p
 export function stateAmendmentAttachmentsFor(
   code: string,
   residency: "full_year" | "part_year" | "nonresident" = "full_year",
+  taxYear?: number,
 ): readonly string[] {
+  if (code.toUpperCase() === "MT") return with3(mtAmendmentAttachment(taxYear));
   const entry = stateAmendmentRuleFor(code);
   if (!entry) return [];
   if (residency !== "full_year" && entry.nonresidentRequiredAttachments) return entry.nonresidentRequiredAttachments;

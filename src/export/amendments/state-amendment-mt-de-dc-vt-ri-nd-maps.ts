@@ -1,15 +1,18 @@
 import { roundToWholeDollarsCents as round, sumSafeCents } from "../../tax/core/money.js";
 import { DE_PIT_RES_FIELDS, mapDePitResFields, mapVtIn111Fields } from "../states/de-vt-field-maps.js";
-import { DC_D40_FIELDS, MT_FORM2_FIELDS, mapDcD40Fields, mapMtForm2Fields } from "../states/id-dc-mt-field-maps.js";
+import { DC_D40_FIELDS, mapDcD40Fields, mapMtForm2Fields } from "../states/id-dc-mt-field-maps.js";
+import { mtForm2FieldsForYear } from "../states/mt-form2-field-map.js";
 import { mapNdNd1Fields, mapRiRi1040Fields, RI_RI1040_FIELDS } from "../states/nd-ri-field-maps.js";
 import { wholeDollarDigits as w } from "../states/state-field-map-kit.js";
 import { mandatoryPagesOf, STATE_AMENDMENT_PAGE_MANIFESTS } from "./state-amendment-page-manifests.js";
 import type { StateAmendmentPlanArgs } from "./state-amendment-resident-maps.js";
 import {
+  type LineSumCheck,
   makeAmendedFormEntry as makeEntry,
   type OfficialAmendedFormEntry,
   parseWholeDollarsCents,
   RESIDENT_AMENDMENT_LINE_SUMS,
+  sumWholeDollarsCents as sumPrinted,
 } from "./state-amendment-verify.js";
 
 const RESIDENT_SHA256: Record<string, string> = {
@@ -30,6 +33,35 @@ export const MT_FORM2_AMENDED_FIELDS = {
   schVLine1: "Schedule V Line or Box Line 1",
   schVReason1: "Schedule V Reason Line 1",
 } as const;
+
+const MT_FORM2_2026_AMENDED_OVERRIDES = { priorPaid: "Page 1 Line 19", priorOverpayment: "Page 1 Line 21" } as const;
+
+const MT_FORM2_2026_AMENDED_MAP = { ...MT_FORM2_AMENDED_FIELDS, ...MT_FORM2_2026_AMENDED_OVERRIDES } as const;
+
+export function mtForm2AmendedFieldsForYear(taxYear?: number): Record<keyof typeof MT_FORM2_AMENDED_FIELDS, string> {
+  return (taxYear ?? 2025) >= 2026 ? MT_FORM2_2026_AMENDED_MAP : MT_FORM2_AMENDED_FIELDS;
+}
+
+const MT_2026_AMENDED_LINE_SUMS: readonly LineSumCheck[] = [
+  {
+    label: "Line 22 = Line 12 + Line 13 + Line 16 + Line 19 - Line 20 - Line 21",
+    left: [{ field: "Page 1 Line 22" }],
+    right: [
+      { field: "Page 1 Line 12" },
+      { field: "Page 1 Line 13" },
+      { field: "Page 1 Line 16" },
+      { field: "Page 1 Line 19" },
+      { field: "Page 1 Line 20", sign: -1 },
+      { field: "Page 1 Line 21", sign: -1 },
+    ],
+  },
+  {
+    label: "Line 24 - Line 23 = Line 22 - Line 11",
+    left: [{ field: "Page 1 Line 24" }, { field: "Page 1 Line 23", sign: -1 }],
+    right: [{ field: "Page 1 Line 22" }, { field: "Page 1 Line 11", sign: -1 }],
+  },
+  { label: "Line 27 = Line 24", left: [{ field: "Page 1 Line 27" }], right: [{ field: "Page 1 Line 24" }] },
+];
 
 export const DE_PIT_RES_AMENDED_FIELDS = {
   amendedCheckbox: "amendedChk",
@@ -95,10 +127,11 @@ export function planMtDeDcVtRiNdAmendment(args: StateAmendmentPlanArgs): Officia
 
   if (code === "MT") {
     const v = mapMtForm2Fields(input, s, after);
-    const F = MT_FORM2_FIELDS;
-    const A = MT_FORM2_AMENDED_FIELDS;
+    const is2026 = (input.taxYear ?? 2025) >= 2026;
+    const F = mtForm2FieldsForYear(input.taxYear);
+    const A = mtForm2AmendedFieldsForYear(input.taxYear);
     const taxAfterCredits10 = parseWholeDollarsCents(v.text[F.taxAfterCredits]);
-    const basePayments = parseWholeDollarsCents(v.text[F.totalPayments]);
+    const basePayments = sumPrinted(v.text, [F.totalWithholding, F.estimatedPayments, F.earnedIncomeCredit]);
     const totalPayments21 = sumSafeCents([basePayments, paid, -prior]);
     const due22 = Math.max(0, sumSafeCents([taxAfterCredits10, -totalPayments21]));
     const overpaid23 = Math.max(0, sumSafeCents([totalPayments21, -taxAfterCredits10]));
@@ -126,7 +159,7 @@ export function planMtDeDcVtRiNdAmendment(args: StateAmendmentPlanArgs): Officia
         RESIDENT_SHA256.mt_form2 ?? "",
         mandatoryPagesOf(STATE_AMENDMENT_PAGE_MANIFESTS.mt_form2),
         STATE_AMENDMENT_PAGE_MANIFESTS.mt_form2,
-        RESIDENT_AMENDMENT_LINE_SUMS.MT,
+        is2026 ? MT_2026_AMENDED_LINE_SUMS : RESIDENT_AMENDMENT_LINE_SUMS.MT,
       ),
     ];
   }
@@ -206,7 +239,7 @@ export function planMtDeDcVtRiNdAmendment(args: StateAmendmentPlanArgs): Officia
     const F = DC_D40_FIELDS;
     const A = DC_D40_AMENDED_FIELDS;
     const totalTax26 = parseWholeDollarsCents(v.text[F.totalTax]);
-    const basePayments = parseWholeDollarsCents(v.text[F.totalPayments]);
+    const basePayments = sumPrinted(v.text, [F.totalRefundableCredits, F.withholding, F.estimatedPayments, F.extensionPayment]);
     const totalPayments36 = sumSafeCents([basePayments, paid]);
     const netPayments = sumSafeCents([totalPayments36, -prior]);
     const due37 = Math.max(0, sumSafeCents([totalTax26, -netPayments]));
@@ -255,17 +288,19 @@ export function planMtDeDcVtRiNdAmendment(args: StateAmendmentPlanArgs): Officia
     const v = mapRiRi1040Fields(input, s, after);
     const F = RI_RI1040_FIELDS;
     const A = RI_RI1040_AMENDED_FIELDS;
+    const riPaid = stateReport.settlement.priorPaidCents;
+    const riPrior = stateReport.settlement.priorOverpaymentCents;
     const totalTax13b = parseRiMoneyCents(v.text, F.totalTax13b, F.totalTax13bCents);
     const basePayments = parseRiMoneyCents(v.text, F.totalPayments);
     const baseOtherPayments = parseRiMoneyCents(v.text, F.otherPayments);
-    const totalPayments14g = sumSafeCents([basePayments, paid]);
-    const netPayments14i = sumSafeCents([totalPayments14g, -prior]);
+    const totalPayments14g = sumSafeCents([basePayments, riPaid]);
+    const netPayments14i = sumSafeCents([totalPayments14g, -riPrior]);
     const due15a = Math.max(0, sumSafeCents([totalTax13b, -netPayments14i]));
     const overpaid16 = Math.max(0, sumSafeCents([netPayments14i, -totalTax13b]));
     v.checkboxes[A.amendedCheckbox] = true;
-    setRiMoney(v.text, F.otherPayments, sumSafeCents([baseOtherPayments, paid]));
+    setRiMoney(v.text, F.otherPayments, sumSafeCents([baseOtherPayments, riPaid]));
     setRiMoney(v.text, F.totalPayments, totalPayments14g);
-    setRiMoney(v.text, F.previouslyIssued, prior);
+    setRiMoney(v.text, F.previouslyIssued, riPrior);
     setRiMoney(v.text, F.netPayments, netPayments14i);
     setRiMoney(v.text, F.amountDue15a, due15a);
     setRiMoney(v.text, F.totalAmountDue, due15a);
