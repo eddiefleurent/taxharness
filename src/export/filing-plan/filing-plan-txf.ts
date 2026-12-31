@@ -2,6 +2,7 @@ import { normalizeStatutoryEmployeeW2s, SCHEDULE_E_EXPENSE_KEYS, w2TotalLocalWit
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import { ScheduleEPropertyInputSchema, type TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { expandFormCollections, parseReturnDraft } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 
@@ -56,11 +57,8 @@ function anyAmount<T extends object>(records: readonly T[], fields: readonly (ke
 }
 
 export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalculationResult): TxfCoverage {
-  const includesSpouse = taxParamsFor(
-    input.taxYear,
-    input.filingStatus ?? "mfj",
-    input.qualifyingSurvivingSpouse === true,
-  ).includesSpouseWages;
+  const params = taxParamsFor(input.taxYear, input.filingStatus ?? "mfj", input.qualifyingSurvivingSpouse === true);
+  const includesSpouse = params.includesSpouseWages;
   const normalized = normalizeStatutoryEmployeeW2s(input, includesSpouse);
   const includedByOwner = <T extends { owner?: string }>(forms: readonly T[] | undefined): T[] =>
     includesSpouse ? [...(forms ?? [])] : (forms ?? []).filter((form) => form.owner !== "spouse");
@@ -141,9 +139,10 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
       "homeOfficeCents",
     ]) ||
     includedByOwner(input.scheduleCBusinesses).some((b) => (b.otherExpenses ?? []).some((expense) => expense.amountCents !== 0));
-  const hasScheduleA = input.scheduleA
+  const expandedScheduleA = input.form1098s?.length ? expandFormCollections(parseReturnDraft(input)).input.scheduleA : input.scheduleA;
+  const hasScheduleA = expandedScheduleA
     ? anyAmount(
-        [input.scheduleA],
+        [expandedScheduleA],
         [
           "medicalExpensesCents",
           "stateAndLocalTaxesCents",
@@ -290,6 +289,26 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     manualEntryNotices.push(
       "Schedule E mixed-use vacation home expenses reflect IRC Section 280A(c)(5) day-ratio allocation and gross-rent caps in TXF; verify personal-use days, rental days, and any Section 280A carryover in desktop tax software.",
     );
+  }
+  const form1098s = input.form1098s ?? [];
+  if (form1098s.length > 0) {
+    const box5PmiCents = sumSafeCents(form1098s.map((f) => Math.max(0, f.box5MortgageInsurancePremiumsCents ?? 0)));
+    const box2PrincipalCents = sumSafeCents(form1098s.map((f) => Math.max(0, f.box2OutstandingPrincipalCents ?? 0)));
+    const debtLimitCents = params.federal.mortgageDebtLimitCents;
+    const details: string[] = [];
+    if (box5PmiCents > 0) {
+      details.push(`Box 5 mortgage insurance premiums (${formatUsd(box5PmiCents)})`);
+    }
+    if (box2PrincipalCents > debtLimitCents) {
+      details.push(
+        `Box 2 outstanding mortgage principal (${formatUsd(box2PrincipalCents)}) above the ${formatUsd(debtLimitCents)} debt limit`,
+      );
+    }
+    if (details.length > 0) {
+      manualEntryNotices.push(
+        `Form 1098 includes ${details.join(" and ")}, which TXF V042 N283 does not carry (N283 carries only gross mortgage interest and points); verify mortgage interest limitations and enter Box 2 / Box 5 details manually in desktop tax software.`,
+      );
+    }
   }
 
   return { hasRecords: categories.length > 0, categories, formLabels, coveredFormStepKeys, manualEntryNotices };
