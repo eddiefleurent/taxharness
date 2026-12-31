@@ -120,6 +120,7 @@ const SIGNED_MONEY_KEYS: ReadonlySet<string> = new Set<MoneyKey>([
   "gainLoss",
   "proceeds",
   "basis",
+  "box2Earnings",
   "box5NetBenefits",
   "adjustedGrossIncome",
   "capitalGainOrLoss",
