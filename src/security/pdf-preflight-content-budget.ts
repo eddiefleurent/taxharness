@@ -1,6 +1,15 @@
 import type * as PdfLib from "pdf-lib";
-import { canonicalPdfName, scanContentDoCalls } from "./pdf-preflight-content-scan.js";
+import { type ContentScanResult, canonicalPdfName, scanContentOperations } from "./pdf-preflight-content-scan.js";
 import { decodeStreamFilters } from "./pdf-preflight-streams.js";
+import {
+  addBounded,
+  chargeType3Draws,
+  indexType3Fonts,
+  lookupPlainKey,
+  lookupResourcesDict,
+  mulBounded,
+  type Type3Scope,
+} from "./pdf-preflight-type3.js";
 
 const INGEST_MAX_PDF_PAGE_CONTENTS_ENTRIES = 256;
 const INGEST_MAX_PDF_PAGE_CONTENTS_DUPLICATES = 4;
@@ -34,13 +43,6 @@ interface FormCost {
 
 type PdfLibModule = typeof PdfLib;
 
-function lookupPlainKey(pdfLib: PdfLibModule, dict: PdfLib.PDFDict, name: string, onTooComplex: () => never): PdfLib.PDFObject | undefined {
-  const plain = pdfLib.PDFName.of(name);
-  for (const key of dict.keys()) if (key !== plain && canonicalPdfName(key.decodeText()) === name) onTooComplex();
-  const value = dict.lookup(plain);
-  return value === pdfLib.PDFNull ? undefined : value;
-}
-
 function assertNoPredictor(pdfLib: PdfLibModule, parms: unknown, onTooComplex: () => never): void {
   if (parms === undefined || parms === pdfLib.PDFNull) return;
   if (!(parms instanceof pdfLib.PDFDict)) onTooComplex();
@@ -65,18 +67,6 @@ function readStreamFilters(pdfLib: PdfLibModule, stm: PdfLib.PDFRawStream, maxSt
     if (!(entry instanceof PDFName)) onTooComplex();
     return canonicalPdfName(entry.decodeText());
   });
-}
-
-function lookupResourcesDict(
-  pdfLib: PdfLibModule,
-  dict: PdfLib.PDFDict,
-  fallback: PdfLib.PDFDict | undefined,
-  onTooComplex: () => never,
-): PdfLib.PDFDict | undefined {
-  const raw = lookupPlainKey(pdfLib, dict, "Resources", onTooComplex);
-  if (raw === undefined) return fallback;
-  if (!(raw instanceof pdfLib.PDFDict)) onTooComplex();
-  return raw;
 }
 
 function indexFormXObjects(pdfLib: PdfLibModule, resources: PdfLib.PDFDict, onTooComplex: () => never): Map<string, PdfLib.PDFRawStream[]> {
@@ -143,18 +133,6 @@ function collectPageContentStreams(
   return streams;
 }
 
-function addBounded(current: number, delta: number, limit: number, onTooLarge: () => never): number {
-  const next = current + delta;
-  if (!Number.isSafeInteger(next) || next > limit) onTooLarge();
-  return next;
-}
-
-function mulBounded(a: number, b: number, limit: number, onTooLarge: () => never): number {
-  const prod = a * b;
-  if (!Number.isSafeInteger(prod) || prod > limit) onTooLarge();
-  return prod;
-}
-
 export async function validatePdfContextContentBudget(
   pdfLib: PdfLibModule,
   context: PdfLib.PDFContext,
@@ -174,12 +152,16 @@ export async function validatePdfContextContentBudget(
   }
 
   const decodedCache = new Map<PdfLib.PDFRawStream, Uint8Array>();
-  const callsCache = new Map<PdfLib.PDFRawStream, Map<string, number>>();
+  const scanCache = new Map<PdfLib.PDFRawStream, ContentScanResult>();
   const formIndexCache = new Map<PdfLib.PDFDict, Map<string, PdfLib.PDFRawStream[]>>();
+  const type3IndexCache = new Map<PdfLib.PDFDict, Type3Scope>();
   const formCostCache = new Map<PdfLib.PDFRawStream, Map<PdfLib.PDFDict | undefined, FormCost>>();
   const activeForms = new Set<PdfLib.PDFRawStream>();
   let remainingDecodeBudget = MAX_INFLATED_BYTES;
   let memoVisits = 0;
+  const countVisit = () => {
+    if (++memoVisits > MAX_MEMO_VISITS) onTooComplex();
+  };
 
   const decodeStream = async (stm: PdfLib.PDFRawStream): Promise<Uint8Array> => {
     const cached = decodedCache.get(stm);
@@ -238,11 +220,6 @@ export async function validatePdfContextContentBudget(
       const type = get(pattern.dict, "PatternType");
       if (type instanceof pdfLib.PDFNumber && type.asNumber() === 1) add(pattern);
     });
-    each(get(resources, "Font"), (font) => {
-      if (!(font instanceof PDFDict) || get(font, "Subtype") !== PDFName.of("Type3")) return;
-      const scope = lookupResourcesDict(pdfLib, font, resources, onTooComplex);
-      each(get(font, "CharProcs"), (glyph) => add(glyph, scope));
-    });
     each(get(resources, "ExtGState"), (state) => add(get(get(state, "SMask"), "G")));
     resourceStreams.set(resources, result.slice(appearanceCount));
     return result;
@@ -276,29 +253,47 @@ export async function validatePdfContextContentBudget(
         cost.maxSubtreeDepth = Math.max(cost.maxSubtreeDepth, 1 + child.maxSubtreeDepth);
       }
     }
-    if (!resources || !streams.length) return cost;
-    let forms = formIndexCache.get(resources);
-    if (!forms) {
-      forms = indexFormXObjects(pdfLib, resources, onTooComplex);
-      formIndexCache.set(resources, forms);
-    }
-    if (forms.size === 0) return cost;
-    const only = streams.length === 1 ? streams[0] : undefined;
-    let calls = only && callsCache.get(only);
-    if (!calls) {
-      calls = scanContentDoCalls(joinStreams(parts), onTooComplex);
-      if (only) callsCache.set(only, calls);
-    }
-    for (const [name, count] of calls) {
-      for (const child of forms.get(name) ?? []) {
-        const childCost = await evaluateForm(child, resources, depth + 1);
-        const callsPerInvoke = addBounded(1, childCost.doCalls, INGEST_MAX_PDF_PAGE_XOBJECT_CALLS, onTooLarge);
-        const addedCalls = mulBounded(count, callsPerInvoke, INGEST_MAX_PDF_PAGE_XOBJECT_CALLS, onTooLarge);
-        cost.doCalls = addBounded(cost.doCalls, addedCalls, INGEST_MAX_PDF_PAGE_XOBJECT_CALLS, onTooLarge);
-        const addedBytes = mulBounded(count, childCost.effectiveBytes, INGEST_MAX_PDF_PAGE_EFFECTIVE_CONTENT_BYTES, onTooLarge);
-        cost.effectiveBytes = addBounded(cost.effectiveBytes, addedBytes, INGEST_MAX_PDF_PAGE_EFFECTIVE_CONTENT_BYTES, onTooLarge);
-        cost.maxSubtreeDepth = Math.max(cost.maxSubtreeDepth, 1 + childCost.maxSubtreeDepth);
+    if (!resources) return cost;
+    const forms = formIndexCache.get(resources) ?? indexFormXObjects(pdfLib, resources, onTooComplex);
+    if (!formIndexCache.has(resources)) formIndexCache.set(resources, forms);
+    const type3Scope = type3IndexCache.get(resources) ?? indexType3Fonts(pdfLib, resources, countVisit, onTooComplex);
+    if (!type3IndexCache.has(resources)) type3IndexCache.set(resources, type3Scope);
+    const hasType3 = type3Scope.fonts.size > 0;
+    if (forms.size === 0 && !hasType3) return cost;
+    let scan: ContentScanResult | undefined;
+    if (streams.length > 0) {
+      const only = streams.length === 1 ? streams[0] : undefined;
+      scan = only ? scanCache.get(only) : undefined;
+      if (!scan) {
+        scan = scanContentOperations(joinStreams(parts), onTooComplex);
+        if (only) scanCache.set(only, scan);
       }
+    }
+    if (scan && forms.size > 0) {
+      for (const [name, count] of scan.doCalls) {
+        for (const child of forms.get(name) ?? []) {
+          const childCost = await evaluateForm(child, resources, depth + 1);
+          const callsPerInvoke = addBounded(1, childCost.doCalls, INGEST_MAX_PDF_PAGE_XOBJECT_CALLS, onTooLarge);
+          const addedCalls = mulBounded(count, callsPerInvoke, INGEST_MAX_PDF_PAGE_XOBJECT_CALLS, onTooLarge);
+          cost.doCalls = addBounded(cost.doCalls, addedCalls, INGEST_MAX_PDF_PAGE_XOBJECT_CALLS, onTooLarge);
+          const addedBytes = mulBounded(count, childCost.effectiveBytes, INGEST_MAX_PDF_PAGE_EFFECTIVE_CONTENT_BYTES, onTooLarge);
+          cost.effectiveBytes = addBounded(cost.effectiveBytes, addedBytes, INGEST_MAX_PDF_PAGE_EFFECTIVE_CONTENT_BYTES, onTooLarge);
+          cost.maxSubtreeDepth = Math.max(cost.maxSubtreeDepth, 1 + childCost.maxSubtreeDepth);
+        }
+      }
+    }
+    if (hasType3) {
+      await chargeType3Draws(
+        type3Scope,
+        scan,
+        Boolean(page || resources !== inherited),
+        depth,
+        cost,
+        evaluateForm,
+        { pageBytes: INGEST_MAX_PDF_PAGE_EFFECTIVE_CONTENT_BYTES, pageCalls: INGEST_MAX_PDF_PAGE_XOBJECT_CALLS },
+        onTooComplex,
+        onTooLarge,
+      );
     }
     return cost;
   };
