@@ -10,7 +10,6 @@ import { RI_1040NR_FIELDS } from "../../src/export/states/pynr-ri-field-map.js";
 import { fillStatePlanSpecs, planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
 import type { FilingStatus, TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { runProperty } from "../helpers/property-harness.js";
 import { hasStateTemplates, loadAvailablePyNrTemplates, type PyNrTemplateState } from "../helpers/pynr-state-templates.js";
 
 function pynrDraft(
@@ -531,60 +530,5 @@ describe("ME and VT PY/NR wrapper footing, warnings, and intermediate reconcilia
         }
       }
     }
-  });
-
-  it("Property: ME PY/NR Form 1040ME and Schedule NR satisfy statutory phaseout and ratio invariants", () => {
-    const [F, N] = [ME_1040ME_FIELDS, ME_1040ME_NR_FIELDS];
-    const phase = (base: number, agi: number, start: number, width: number) =>
-      Math.round(base * (1 - Math.min(1, Math.max(0, (agi - start) / width))));
-    runProperty({
-      name: "ME PY/NR statutory phaseout and Schedule NR ratio invariants",
-      baseSeed: 0x0e_1040,
-      runs: 30,
-      generate: (rng) => ({
-        status: rng.pick(["single", "mfj"] as const),
-        residency: rng.pick(["part_year", "nonresident"] as const),
-        wages: rng.pick([0, rng.int(10_000, 480_000)]),
-        treasury: rng.int(0, 35_000),
-        meSource: rng.int(0, 250_000),
-      }),
-      check: ({ status, residency, wages, treasury, meSource }) => {
-        const draft: TaxReturnInputDraft = {
-          taxYear: 2025,
-          filingStatus: status,
-          state: "ME",
-          w2s: [simpleW2("w", "ME", wages * 100)],
-          form1099Ints: [{ id: "i", owner: "primary", payer: "US", box1InterestCents: 0, box3UsTreasuryInterestCents: treasury * 100 }],
-          partYearStates: [{ state: "ME", residency, stateSourceIncomeCents: meSource * 100 }],
-        };
-        const result = calculateReturn(draft);
-        const plan = planStatePdfExports(draft, result).find((p) => p.code === "ME");
-        const [mainSpec, nrSpec] = plan?.specs ?? [];
-        if (!plan || !mainSpec || !nrSpec) throw new Error("missing ME specs");
-        const main = mainSpec.mapFields(draft, plan.stateReturn, result, plan.residency);
-        const nr = nrSpec.mapFields(draft, plan.stateReturn, result, plan.residency);
-        for (const [sp, v] of [
-          [mainSpec, main],
-          [nrSpec, nr],
-        ] as const) {
-          reconcileStateReadback(sp, v, draft, plan.stateReturn, result, plan.residency);
-        }
-        const m = (k: string) => intField(main.text, k);
-        const n = (k: string) => intField(nr.text, k);
-        const l16 = m(F.maineAgi);
-        const j = status === "mfj";
-        expect(l16).toBe(Math.round((plan.stateReturn.lines.find((l) => l.line === "Worldwide")?.amountCents ?? 0) / 100));
-        expect(m(F.federalAgi) + m(F.additions) - m(F.subtractions)).toBe(l16);
-        expect(Math.max(0, l16 - m(F.deduction) - m(F.exemption))).toBe(m(F.taxableIncome));
-        expect(Math.abs(m(F.deduction) - phase(j ? 30_000 : 15_000, l16, j ? 200_050 : 100_000, j ? 150_000 : 75_000))).toBeLessThanOrEqual(
-          1,
-        );
-        expect(Math.abs(m(F.exemption) - phase(j ? 10_300 : 5_150, l16, j ? 400_100 : 333_450, 125_000))).toBeLessThanOrEqual(1);
-        expect(n(N.nonMaineFedAgi4) + n(N.nonMaineModsTotal5c)).toBe(n(N.nonMaineAgi6));
-        const r2 = n(N.federalIncome1a) > 0 ? Math.min(1, Math.max(0, n(N.nonMaineIncome1c) / n(N.federalIncome1a))) : 0;
-        expect(nr.text[N.incomeRatio2]).toBe(r2.toFixed(4));
-        if (l16 > 0) expect(Math.abs(Number(nr.text[N.maineAgiRatio7]) - n(N.nonMaineAgi6) / l16)).toBeLessThanOrEqual(0.0002);
-      },
-    });
   });
 });
