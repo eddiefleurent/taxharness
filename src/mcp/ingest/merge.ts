@@ -243,7 +243,12 @@ export function mergeStructuredIngest(
     reconciledInts.supersededIncoming.length +
     reconciledDivs.supersededIncoming.length +
     reconciledLots.supersededIncoming.length;
-  const carryforwardUpdate = mergeCarryforwardFields(extractCarryforwardDraft(base), sink.carryforwardTaxInput ?? {});
+  const incomingCarryforward = sink.carryforwardTaxInput ?? {};
+  const { spouseForm8606: _nonJointSpouseBasis, ...nonJointCarryforward } = incomingCarryforward;
+  const carryforwardUpdate = mergeCarryforwardFields(
+    extractCarryforwardDraft(base),
+    meta.filingStatus === "mfj" ? incomingCarryforward : nonJointCarryforward,
+  );
   const recordDefaults = Object.fromEntries(RECORD_KINDS.filter((field) => field !== "form1098s").map((field) => [field, arr(field)]));
   const baseComparable: Record<string, unknown> = { ...base, ...recordDefaults };
   const merged: Record<string, unknown> = {

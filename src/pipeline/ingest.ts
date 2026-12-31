@@ -89,6 +89,7 @@ export async function ingestDocuments(
   const importWarnings: IngestPipelineResult["importWarnings"] = [];
   const structured = createStructuredIngestSink({
     taxYear,
+    filingStatus: deps.filingStatus ?? "mfj",
     importWarnings,
     sources: structuredSources,
     pdfSources: sources,
@@ -263,7 +264,8 @@ export async function ingestDocuments(
   const withMeta = <T extends object>(rows: readonly T[]) => attachPersistedLifecycleMeta(rows, lifecycles, accountIds);
   const isoBargainElementCents = assembled.isoBargainElementCents;
   const isoExercises = withMeta([...reconciled.form3921s].sort((a, b) => form3921DedupKey(a).localeCompare(form3921DedupKey(b))));
-  const carryforwardFields = structured.carryforwardTaxInput;
+  const { spouseForm8606: _nonJointSpouseBasis, ...nonJointCarryforward } = structured.carryforwardTaxInput;
+  const carryforwardFields = filingStatus === "mfj" ? structured.carryforwardTaxInput : nonJointCarryforward;
   const allInts = reconciled.form1099Ints.concat(tabularInts);
   const allDivs = reconciled.form1099Divs.concat(tabularDivs);
   const allLots = tabularLots.concat(reconciled.capitalLots);

@@ -18,7 +18,7 @@ import {
   unpackZipForIngest,
   type ZipBudget,
 } from "../parsers/index.js";
-import type { CapitalLot, Form1099Div, Form1099Int, TaxReturnInputDraft, TaxYear } from "../tax/core/schemas.js";
+import type { CapitalLot, FilingStatus, Form1099Div, Form1099Int, TaxReturnInputDraft, TaxYear } from "../tax/core/schemas.js";
 import { isPriorYear1040Text } from "../tax/prior-return-summary.js";
 import {
   hasVerifiedLotIdentity,
@@ -32,10 +32,9 @@ import { recordStructuredFileIntake, type StructuredFileIntakeStats } from "./de
 import { pushImportWarning } from "./import-warnings.js";
 import type { RecordLifecycles } from "./statement-lifecycle.js";
 import {
-  carryforwardWarnings,
+  applyCarryforwardImport,
   distinctDigestWarning,
   establishedBrokerIdentity,
-  mergeCarryforwardExtras,
   reconcileStructuredIncome,
   rememberStructuredDigest,
   type StructuredIncomeSink,
@@ -125,6 +124,7 @@ export interface StructuredImportSink extends StructuredIncomeSink {
   carryforwards?: PriorYearCarryforward[];
   carryforwardKeys?: Set<string>;
   taxYear?: TaxYear;
+  filingStatus?: FilingStatus;
   lotKeyCounts?: Map<string, number>;
   structuredDigests?: Map<string, number>;
   structuredDigestIdentities?: Map<string, string>;
@@ -252,10 +252,7 @@ export async function importStructuredDocument(
         return true;
       }
       sink.carryforwardKeys.add(dedupKey);
-      sink.carryforwards ??= [];
-      for (const message of carryforwardWarnings(parsed.carryforward, sink.carryforwards[0], sink.taxYear)) warn(message);
-      sink.carryforwards.push(parsed.carryforward);
-      sink.carryforwardTaxInput = mergeCarryforwardExtras(sink.carryforwardTaxInput ?? {}, parsed.carryforward, extras, sink.taxYear);
+      applyCarryforwardImport(sink, parsed.carryforward, extras, warn);
       recordStructuredFileIntake(sink.fileStats, doc.filename, { recordCount: 1, forms: ["carryforward"] });
       for (const message of [...parsed.warnings, ...rejectedExtrasWarnings(extras)]) warn(message);
     } catch (error) {

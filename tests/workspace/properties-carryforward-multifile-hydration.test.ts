@@ -328,4 +328,137 @@ describe("multi-file carryforward hydration and ledger merging", () => {
       { numRuns: 25 },
     );
   });
+
+  it("preserves detailed charity and passive ledger rows with a warning when an aggregate scalar total differs", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...TARGET_YEARS),
+        fc.integer({ min: 100, max: 1_000_000 }),
+        fc.integer({ min: 100, max: 1_000_000 }),
+        fc.integer({ min: 100, max: 1_000_000 }),
+        fc.integer({ min: 100, max: 1_000_000 }),
+        fc.integer({ min: 1, max: 500_000 }),
+        (taxYear, cashCents, nonCashCents, passiveA, passiveB, delta) => {
+          const priorTaxYear = taxYear - 1;
+          const detailedEntries: CarryoverLedger["entries"] = [
+            { kind: "charityCash", amountCents: cashCents, originYear: priorTaxYear, provenance: "calculated" },
+            { kind: "charityNonCash", amountCents: nonCashCents, originYear: priorTaxYear - 1, provenance: "calculated" },
+            { kind: "passive", amountCents: passiveA, source: "passive_activity:0", provenance: "calculated" },
+            { kind: "passive", amountCents: passiveB, source: "passive_activity:1", provenance: "calculated" },
+          ];
+          const existing: TaxReturnInputDraft = {
+            ...emptyDraft(taxYear),
+            carryoverLedger: {
+              version: 1,
+              reviewed: true,
+              sourceYear: priorTaxYear,
+              provenance: "calculated",
+              entries: detailedEntries,
+              expectedDocuments: [],
+              warnings: [],
+            },
+          };
+          const imported = importCarryforwardJson(
+            existing,
+            JSON.stringify({
+              schemaVersion: 1,
+              priorTaxYear,
+              charitableContributionCarryoverCents: cashCents + nonCashCents + delta,
+              passiveActivityLossCarryforwardCents: passiveA + passiveB + delta,
+            }),
+          );
+          expect(imported.ok).toBe(true);
+          if (!imported.ok) return;
+          const ledger = imported.nextInput.carryoverLedger;
+          if (!ledger) throw new Error("expected carryoverLedger after conflicting aggregate import");
+          expect(CarryoverLedgerSchema.safeParse(ledger).success).toBe(true);
+          expect(ledger.reviewed).toBe(false);
+          expect(ledger.entries).toEqual(detailedEntries);
+          expect(imported.warnings.some((w) => /charitable.*differs.*detailed ledger rows/i.test(w))).toBe(true);
+          expect(imported.warnings.some((w) => /passive.*differs.*detailed ledger rows/i.test(w))).toBe(true);
+          expect(ledger.warnings.some((w) => /charitable.*differs.*detailed ledger rows/i.test(w))).toBe(true);
+          expect(ledger.warnings.some((w) => /passive.*differs.*detailed ledger rows/i.test(w))).toBe(true);
+          for (const warning of [...imported.warnings, ...ledger.warnings]) expect(warning).not.toMatch(/\$\d/);
+
+          const singleDetailed: TaxReturnInputDraft = {
+            ...emptyDraft(taxYear),
+            carryoverLedger: {
+              version: 1,
+              reviewed: true,
+              sourceYear: priorTaxYear,
+              provenance: "calculated",
+              entries: [
+                { kind: "charityNonCash", amountCents: nonCashCents, originYear: priorTaxYear, provenance: "calculated" },
+                { kind: "passive", amountCents: passiveA, source: "passive_activity:0", provenance: "calculated" },
+              ],
+              expectedDocuments: [],
+              warnings: [],
+            },
+          };
+          const singleImported = importCarryforwardJson(
+            singleDetailed,
+            JSON.stringify({
+              schemaVersion: 1,
+              priorTaxYear,
+              charitableContributionCarryoverCents: nonCashCents + delta,
+              passiveActivityLossCarryforwardCents: passiveA + delta,
+            }),
+          );
+          expect(singleImported.ok).toBe(true);
+          if (!singleImported.ok) return;
+          expect(singleImported.nextInput.carryoverLedger?.entries).toEqual(singleDetailed.carryoverLedger?.entries);
+          expect(singleImported.warnings.some((w) => /charitable.*differs.*detailed ledger rows/i.test(w))).toBe(true);
+          expect(singleImported.warnings.some((w) => /passive.*differs.*detailed ledger rows/i.test(w))).toBe(true);
+        },
+      ),
+      { numRuns: 25 },
+    );
+  });
+
+  it("clears conflicting positive entries in a supplied same-year ledger on explicit zero loss correction and warns", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...TARGET_YEARS),
+        fc.integer({ min: 1, max: 3_000_000 }),
+        fc.integer({ min: 1, max: 3_000_000 }),
+        fc.integer({ min: 1, max: 3_000_000 }),
+        (taxYear, st, lt, qbi) => {
+          const priorTaxYear = taxYear - 1;
+          const suppliedLedger: CarryoverLedger = {
+            version: 1,
+            reviewed: true,
+            sourceYear: priorTaxYear,
+            provenance: "calculated",
+            entries: [
+              { kind: "shortTerm", amountCents: st, provenance: "calculated" },
+              { kind: "longTerm", amountCents: lt, provenance: "calculated" },
+              { kind: "qbi", amountCents: qbi, provenance: "calculated" },
+            ],
+            expectedDocuments: [],
+            warnings: [],
+          };
+          const imported = importCarryforwardJson(
+            emptyDraft(taxYear),
+            JSON.stringify({ schemaVersion: 1, priorTaxYear, shortTermLossCarryforwardCents: 0, carryoverLedger: suppliedLedger }),
+          );
+          expect(imported.ok).toBe(true);
+          if (!imported.ok) return;
+          expect(imported.nextInput.priorShortTermLossCarryforwardCents).toBe(0);
+          expect(imported.nextInput.priorLongTermLossCarryforwardCents).toBe(lt);
+          expect(imported.nextInput.priorQbiLossCarryforwardCents).toBe(qbi);
+          const ledger = imported.nextInput.carryoverLedger;
+          if (!ledger) throw new Error("expected carryoverLedger after zero correction with supplied ledger");
+          expect(CarryoverLedgerSchema.safeParse(ledger).success).toBe(true);
+          expect(ledger.reviewed).toBe(false);
+          expect(ledger.entries.some((entry) => entry.kind === "shortTerm")).toBe(false);
+          expect(ledger.entries.find((entry) => entry.kind === "longTerm")?.amountCents).toBe(lt);
+          expect(ledger.entries.find((entry) => entry.kind === "qbi")?.amountCents).toBe(qbi);
+          expect(imported.warnings.some((w) => /explicit zero loss carryover cleared/i.test(w))).toBe(true);
+          expect(ledger.warnings.some((w) => /explicit zero loss carryover cleared/i.test(w))).toBe(true);
+          for (const warning of [...imported.warnings, ...ledger.warnings]) expect(warning).not.toMatch(/\$\d/);
+        },
+      ),
+      { numRuns: 25 },
+    );
+  });
 });

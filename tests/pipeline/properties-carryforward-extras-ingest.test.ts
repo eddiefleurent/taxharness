@@ -1,9 +1,11 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { mergeStructuredIngest } from "../../src/mcp/ingest/merge.js";
 import { DocumentImportError } from "../../src/parsers/index.js";
 import { ingestDocuments } from "../../src/pipeline/ingest.js";
+import { createStructuredIngestSink } from "../../src/pipeline/structured-intake.js";
 import { type CarryoverLedger, FTC_BASKET_KINDS } from "../../src/tax/core/continuity.js";
-import { TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
+import { type FilingStatus, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
 const TARGET_YEARS: readonly TaxYear[] = [2024, 2025, 2026];
@@ -97,6 +99,8 @@ describe("pipeline ingestDocuments carryforward extras acceptance", () => {
           expect(combined.taxInput.foreignTaxCreditVintages).toEqual(vintages);
           expect(combined.taxInput.carryoverLedger).toEqual(ledger);
           expect(combined.taxInput.priorShortTermLossCarryforwardCents).toBe(ledgerCents);
+          expect(combined.importWarnings.some((w) => w.message.includes("carryoverLedger"))).toBe(true);
+          expect(combined.importWarnings.some((w) => w.message.includes("foreignTaxCreditVintages"))).toBe(true);
 
           const mismatched = await ingestDocuments(
             [
@@ -235,6 +239,169 @@ describe("pipeline ingestDocuments carryforward extras acceptance", () => {
         },
       ),
       { numRuns: 15 },
+    );
+  });
+
+  it("skips spouse IRA basis from prior-year ledger or scalars on non-joint target returns", async () => {
+    const statuses: readonly FilingStatus[] = ["single", "mfs", "hoh", "mfj"];
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom(...TARGET_YEARS),
+        fc.constantFrom(...statuses),
+        fc.integer({ min: 100, max: 2_000_000 }),
+        fc.boolean(),
+        async (taxYear, filingStatus, spouseBasis, ledgerOnly) => {
+          const priorTaxYear = taxYear - 1;
+          const payload = ledgerOnly
+            ? {
+                schemaVersion: 1,
+                priorTaxYear,
+                filingStatus: "mfj",
+                carryoverLedger: {
+                  version: 1,
+                  reviewed: false,
+                  sourceYear: priorTaxYear,
+                  provenance: "user_attested",
+                  entries: [{ kind: "spouseIra", amountCents: spouseBasis, provenance: "user_attested" }],
+                  expectedDocuments: [],
+                  warnings: ["Review imported carryforward balances before filing."],
+                },
+              }
+            : { schemaVersion: 1, priorTaxYear, filingStatus: "mfj", spouseForm8606BasisCarryforwardCents: spouseBasis };
+          const ingested = await ingestDocuments(
+            [{ filename: "carryforward.json", mimeType: "application/json", content: JSON.stringify(payload) }],
+            "case-spouse-basis",
+            taxYear,
+            { filingStatus },
+          );
+          if (filingStatus === "mfj") expect(ingested.taxInput.spouseForm8606?.priorBasisCents).toBe(spouseBasis);
+          else expect(ingested.taxInput.spouseForm8606).toBeUndefined();
+
+          const sink = createStructuredIngestSink({
+            taxYear,
+            importWarnings: [],
+            sources: new WeakMap(),
+            pdfSources: new WeakMap(),
+            lifecycles: new WeakMap(),
+            accountIds: new WeakMap(),
+          });
+          sink.carryforwardTaxInput = { spouseForm8606: { priorBasisCents: spouseBasis } };
+          const { merged } = mergeStructuredIngest({ taxYear, filingStatus, state: "none" }, sink, [], {
+            taxYear,
+            filingStatus,
+            state: "none",
+          });
+          const mergedSpouse = merged.spouseForm8606 as { priorBasisCents?: number } | undefined;
+          if (filingStatus === "mfj") expect(mergedSpouse?.priorBasisCents).toBe(spouseBasis);
+          else expect(mergedSpouse).toBeUndefined();
+        },
+      ),
+      { numRuns: 24 },
+    );
+  });
+
+  it("warns on scalar-vs-ledger loss mismatches in either file order and within a single file", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom(...TARGET_YEARS),
+        fc.integer({ min: 100, max: 2_000_000 }),
+        fc.integer({ min: 1, max: 500_000 }),
+        async (taxYear, st1, delta) => {
+          const priorTaxYear = taxYear - 1;
+          const st2 = st1 + delta;
+          const scalarDoc = {
+            filename: "scalar.json",
+            mimeType: "application/json" as const,
+            content: JSON.stringify({ schemaVersion: 1, priorTaxYear, shortTermLossCarryforwardCents: st1 }),
+          };
+          const ledgerDoc = {
+            filename: "ledger.json",
+            mimeType: "application/json" as const,
+            content: JSON.stringify({ schemaVersion: 1, priorTaxYear, carryoverLedger: makeAttestedLedger(priorTaxYear, st2) }),
+          };
+          const scalarFirst = await ingestDocuments([scalarDoc, ledgerDoc], "case-scalar-first", taxYear);
+          expect(scalarFirst.taxInput.priorShortTermLossCarryforwardCents).toBe(st1);
+          expect(scalarFirst.importWarnings.some((w) => w.message.includes("shortTermLossCarryforwardCents"))).toBe(true);
+          for (const w of scalarFirst.importWarnings) expect(w.message).not.toMatch(/\$\d/);
+
+          const ledgerFirst = await ingestDocuments([ledgerDoc, scalarDoc], "case-ledger-first", taxYear);
+          expect(ledgerFirst.taxInput.priorShortTermLossCarryforwardCents).toBe(st2);
+          expect(ledgerFirst.importWarnings.some((w) => w.message.includes("shortTermLossCarryforwardCents"))).toBe(true);
+
+          const sameFile = await ingestDocuments(
+            [
+              {
+                filename: "combined.json",
+                mimeType: "application/json",
+                content: JSON.stringify({
+                  schemaVersion: 1,
+                  priorTaxYear,
+                  shortTermLossCarryforwardCents: st1,
+                  carryoverLedger: makeAttestedLedger(priorTaxYear, st2),
+                }),
+              },
+            ],
+            "case-same-file-mismatch",
+            taxYear,
+          );
+          expect(sameFile.taxInput.priorShortTermLossCarryforwardCents).toBe(st1);
+          expect(sameFile.importWarnings.some((w) => /kept your entered short-term capital loss/i.test(w.message))).toBe(true);
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
+
+  it("warns when two carryforward files with identical scalars contain conflicting ledgers", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom(...TARGET_YEARS),
+        fc.integer({ min: 100, max: 1_000_000 }),
+        fc.integer({ min: 1, max: 500_000 }),
+        async (taxYear, amount, delta) => {
+          const priorTaxYear = taxYear - 1;
+          const doc1 = {
+            filename: "ledger-a.json",
+            mimeType: "application/json" as const,
+            content: JSON.stringify({
+              schemaVersion: 1,
+              priorTaxYear,
+              carryoverLedger: {
+                version: 1,
+                reviewed: false,
+                sourceYear: priorTaxYear,
+                provenance: "user_attested",
+                entries: [{ kind: "charityCash", amountCents: amount, originYear: priorTaxYear, provenance: "user_attested" }],
+                expectedDocuments: [],
+                warnings: ["Review imported carryforward balances before filing."],
+              },
+            }),
+          };
+          const doc2 = {
+            filename: "ledger-b.json",
+            mimeType: "application/json" as const,
+            content: JSON.stringify({
+              schemaVersion: 1,
+              priorTaxYear,
+              carryoverLedger: {
+                version: 1,
+                reviewed: false,
+                sourceYear: priorTaxYear,
+                provenance: "user_attested",
+                entries: [{ kind: "charityCash", amountCents: amount + delta, originYear: priorTaxYear, provenance: "user_attested" }],
+                expectedDocuments: [],
+                warnings: ["Review imported carryforward balances before filing."],
+              },
+            }),
+          };
+          const ingested = await ingestDocuments([doc1, doc2], "case-conflicting-ledgers", taxYear);
+          expect(ingested.duplicatesDropped).toBe(0);
+          expect(ingested.taxInput.carryoverLedger?.entries[0]?.amountCents).toBe(amount);
+          expect(ingested.importWarnings.some((w) => w.message.includes("carryoverLedger"))).toBe(true);
+          for (const w of ingested.importWarnings) expect(w.message).not.toMatch(/\$\d/);
+        },
+      ),
+      { numRuns: 20 },
     );
   });
 });
