@@ -121,8 +121,7 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
       usingItemized && input.taxYear >= 2024 ? gaItemizerCreditEligibility(gaEntry, input.taxYear) : { eligible: false, warnings: [] };
     warnings.push(...itemizerCredit.warnings);
     const itemizerCreditCents = itemizerCredit.eligible ? d(300) * filerCount(input) : 0;
-    const proratableCreditsCents = sumSafeCents([indCrCreditsCents, lowIncomeCreditCents]);
-    const totalNonrefCreditsCents = sumSafeCents([proratableCreditsCents, itemizerCreditCents]);
+    const totalNonrefCreditsCents = sumSafeCents([indCrCreditsCents, lowIncomeCreditCents, itemizerCreditCents]);
     const totalCreditsUsedCents = Math.min(grossTaxCents, totalNonrefCreditsCents);
     const totalTaxCents = Math.max(0, sumSafeCents([grossTaxCents, -totalNonrefCreditsCents]));
     const resident = buildCalculatedStateResult(input, math, {
@@ -225,10 +224,12 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
             input.roundingMode,
           );
           const partYearItemizerCreditCents = entry.residency === "nonresident" ? 0 : itemizerCreditCents;
-          const proratedIndCrCents = prorate(indCrCreditsCents);
-          const proratedCreditsCents = sumSafeCents([prorate(proratableCreditsCents), partYearItemizerCreditCents]);
-          const gaCreditsUsedCents = Math.min(grossGaTaxCents, proratedCreditsCents);
-          const gaTaxCents = Math.max(0, sumSafeCents([grossGaTaxCents, -proratedCreditsCents]));
+          const proratedYoungChildCreditCents = prorate(youngChildCreditCents);
+          const sch3IndCrCents = sumSafeCents([gaCdccCents, proratedYoungChildCreditCents]);
+          const sch3Line20Label = gaLine20Credit(gaCdccCents, proratedYoungChildCreditCents).lineLabel;
+          const sch3CreditsCents = sumSafeCents([sch3IndCrCents, partYearItemizerCreditCents]);
+          const gaCreditsUsedCents = Math.min(grossGaTaxCents, sch3CreditsCents);
+          const gaTaxCents = Math.max(0, sumSafeCents([grossGaTaxCents, -sch3CreditsCents]));
           const statutoryWarnings = colC?.warnings ?? [];
           return {
             formName: "Form 500 (Schedule 3)",
@@ -252,7 +253,7 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
               ...(partYearItemizerCreditCents > 0
                 ? [["19", "Georgia eligible itemizer tax credit", partYearItemizerCreditCents] as const]
                 : []),
-              ...(proratedIndCrCents > 0 ? [["20", line20Label, proratedIndCrCents] as const] : []),
+              ...(sch3IndCrCents > 0 ? [["20", sch3Line20Label, sch3IndCrCents] as const] : []),
               ...(gaCreditsUsedCents > 0 ? [["22", "Total credits used", gaCreditsUsedCents] as const] : []),
               ["23", "Georgia balance after credits", gaTaxCents],
             ]),
