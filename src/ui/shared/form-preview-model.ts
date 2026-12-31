@@ -1,5 +1,5 @@
 import { scheduleDForm8949Lots, scheduleDForm8949Pages } from "../../export/filing-plan/filing-plan.js";
-import { buildFilingTransferSheet, type FilingLine } from "../../export/transfer-sheet.js";
+import { buildFilingTransferSheet, describeSchedule2, type FilingLine } from "../../export/transfer-sheet.js";
 import { traceKey, traceRelations } from "../../pipeline/line-provenance-graph.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import { form1040LineLabels, form8949Box, type LineProvenance, scheduleOneAdditionalIncomeCents } from "../../tax/index.js";
@@ -53,8 +53,13 @@ function supplementalRows(result: TaxCalculationResult, input?: TaxReturnInput, 
   }
   if (f.excessAptcRepaymentCents !== 0) add("Schedule 2", "1a", "Excess advance premium tax credit repayment", f.excessAptcRepaymentCents);
   if (f.amtCents !== 0) add("Schedule 2", f1040Lines.schedule2Amt, "Alternative minimum tax", f.amtCents);
-  if (f.additionalMedicareTaxCents !== 0) add("Schedule 2", "11", "Additional Medicare Tax", f.additionalMedicareTaxCents);
-  if (f.niitCents !== 0) add("Schedule 2", "12", "Net Investment Income Tax", f.niitCents);
+  const sch2 = describeSchedule2(f);
+  const surtaxLines = new Set([`Sch 2 L${sch2.labels.niit}`, `Sch 2 L${sch2.labels.addlMedSe}`, `Sch 2 L${sch2.labels.addlMedWage}`]);
+  for (const entry of sch2.partTwoLines) {
+    if (entry.amountCents !== 0 && surtaxLines.has(entry.line)) {
+      add("Schedule 2", entry.line.slice("Sch 2 L".length), entry.label, entry.amountCents);
+    }
+  }
   if (f.deductionUsed === "itemized") add("Schedule A", "17", "Total itemized deductions", f.deductionCents);
   if (f.taxableInterestCents !== 0 || f.ordinaryDividendsCents !== 0) {
     add("Schedule B", "4", "Taxable interest", f.taxableInterestCents);

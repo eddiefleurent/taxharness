@@ -15,7 +15,7 @@ import { projectForm8606Entries } from "./federal/form-8606-projection.js";
 import { describeSchedule1, describeSchedule2, describeSchedule3 } from "./schedule-descriptors.js";
 import { appendSpecializedTransferLines } from "./transfer-sheet-supporting.js";
 
-export { FILING_STATUS_LABELS, formatUsd };
+export { describeSchedule2, FILING_STATUS_LABELS, formatUsd };
 
 export const TAX_DISCLAIMER =
   "Not tax advice. Not an IRS-authorized e-file transmitter. Review all figures against official IRS and state instructions before filing.";
