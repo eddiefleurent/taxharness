@@ -34,11 +34,13 @@ export const MT_FORM2_AMENDED_FIELDS = {
   schVReason1: "Schedule V Reason Line 1",
 } as const;
 
-export const MT_FORM2_2026_AMENDED_FIELDS = {
-  ...MT_FORM2_AMENDED_FIELDS,
-  priorPaid: "Page 1 Line 19",
-  priorOverpayment: "Page 1 Line 21",
-} as const;
+const MT_FORM2_2026_AMENDED_OVERRIDES = { priorPaid: "Page 1 Line 19", priorOverpayment: "Page 1 Line 21" } as const;
+
+const MT_FORM2_2026_AMENDED_MAP = { ...MT_FORM2_AMENDED_FIELDS, ...MT_FORM2_2026_AMENDED_OVERRIDES } as const;
+
+export function mtForm2AmendedFieldsForYear(taxYear?: number): Record<keyof typeof MT_FORM2_AMENDED_FIELDS, string> {
+  return (taxYear ?? 2025) >= 2026 ? MT_FORM2_2026_AMENDED_MAP : MT_FORM2_AMENDED_FIELDS;
+}
 
 const MT_2026_AMENDED_LINE_SUMS: readonly LineSumCheck[] = [
   {
@@ -127,7 +129,7 @@ export function planMtDeDcVtRiNdAmendment(args: StateAmendmentPlanArgs): Officia
     const v = mapMtForm2Fields(input, s, after);
     const is2026 = (input.taxYear ?? 2025) >= 2026;
     const F = mtForm2FieldsForYear(input.taxYear);
-    const A = is2026 ? MT_FORM2_2026_AMENDED_FIELDS : MT_FORM2_AMENDED_FIELDS;
+    const A = mtForm2AmendedFieldsForYear(input.taxYear);
     const taxAfterCredits10 = parseWholeDollarsCents(v.text[F.taxAfterCredits]);
     const basePayments = sumPrinted(v.text, [F.totalWithholding, F.estimatedPayments, F.earnedIncomeCredit]);
     const totalPayments21 = sumSafeCents([basePayments, paid, -prior]);

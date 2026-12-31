@@ -10,8 +10,8 @@ import {
 } from "../../src/export/amendments/state-amendment-la-al-ar-ut-id-hi-ne-maps.js";
 import {
   DC_D40_AMENDED_FIELDS,
-  MT_FORM2_2026_AMENDED_FIELDS,
   MT_FORM2_AMENDED_FIELDS,
+  mtForm2AmendedFieldsForYear,
   planMtDeDcVtRiNdAmendment,
 } from "../../src/export/amendments/state-amendment-mt-de-dc-vt-ri-nd-maps.js";
 import { type OfficialAmendedFormEntry, verifyReconciliation } from "../../src/export/amendments/state-amendment-verify.js";
@@ -225,7 +225,7 @@ describe("State amendment PDF fractional-cent payment rounding", () => {
     });
     expect(verifyReconciliation(entry, entry.values)).toBeUndefined();
     const F = mtForm2FieldsForYear(2026);
-    const A = MT_FORM2_2026_AMENDED_FIELDS;
+    const A = mtForm2AmendedFieldsForYear(2026);
     const t = entry.values.text;
     expect(intVal(t, F.taxAfterCredits)).toBeGreaterThan(0);
     expect(intVal(t, F.totalWithholding)).toBeGreaterThan(0);
