@@ -3,6 +3,7 @@ import { acroFormYearPipeline } from "../acroform-year-registry.js";
 import { SCHEDULE_J_FIELDS } from "../federal/f1040sj-fields.js";
 import { SCHEDULE_R_FIELDS } from "../federal/f1040sr-fields.js";
 import { FORM_2106_FIELDS } from "../federal/f2106-fields.js";
+import { FORM_2555_FIELDS } from "../federal/f2555-fields.js";
 import { FORM_3903_FIELDS } from "../federal/f3903-fields.js";
 import { FORM_8396_FIELDS } from "../federal/f8396-fields.js";
 import { FORM_8801_FIELDS } from "../federal/f8801-fields.js";
@@ -19,7 +20,7 @@ export function reconcileScheduleFAndForm2106(
   issues: ExportReconciliationIssue[],
 ): void {
   const f = result.federal;
-  const { primary, check, checkNz } = createSupportingReconciler(result, forms, issues);
+  const { primary, check, checkNz, copiesOf, sumCheck } = createSupportingReconciler(result, forms, issues);
   const yearSupporting = acroFormYearPipeline(f.taxYear).supportingReconcile;
 
   const sf = primary("f1040sf");
@@ -147,6 +148,14 @@ export function reconcileScheduleFAndForm2106(
   if (f8801) {
     check(f8801, FORM_8801_FIELDS.line25MinimumTaxCredit, f.priorYearAmtCreditUsedCents);
     check(f8801, FORM_8801_FIELDS.line26CarryforwardOut, f.amtCreditCarryforwardOutCents);
+  }
+  const f2555Copies = copiesOf("f2555");
+  if (f2555Copies && f.form2555) {
+    sumCheck(f2555Copies, FORM_2555_FIELDS.line36HousingExclusion, f.form2555.housingExclusionCents);
+    sumCheck(f2555Copies, FORM_2555_FIELDS.line42ForeignEarnedIncomeExclusion, f.form2555.foreignEarnedIncomeExclusionCents);
+    sumCheck(f2555Copies, FORM_2555_FIELDS.line44AllocableDeductions, f.form2555.deductionsAllocableCents);
+    sumCheck(f2555Copies, FORM_2555_FIELDS.line45NetExclusion, f.form2555.netExclusionCents);
+    sumCheck(f2555Copies, FORM_2555_FIELDS.line50HousingDeduction, f.form2555.housingDeductionCents);
   }
   const sr = primary("f1040sr");
   if (sr) check(sr, SCHEDULE_R_FIELDS.line22Credit, f.scheduleRCreditCents ?? 0);

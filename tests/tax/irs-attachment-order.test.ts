@@ -65,17 +65,17 @@ function extractAttachmentSequence(pageText: string): string | null {
 }
 
 describe("canonical IRS attachment sequence order", () => {
-  it("covers all 59 attachable federal forms and excludes Form 1040, Form 1040-X, and vouchers", () => {
+  it("covers all 60 attachable federal forms and excludes Form 1040, Form 1040-X, and vouchers", () => {
     const coreAttachable = CORE_IRS_FORM_KEYS.filter((key) => key !== "f1040");
     const supportingKeys = Object.keys(SUPPORTING_FORMS);
     const expectedAll = new Set<string>([...coreAttachable, ...supportingKeys]);
 
-    expect(FEDERAL_ATTACHMENT_ORDER).toHaveLength(59);
-    expect(new Set(FEDERAL_ATTACHMENT_ORDER).size).toBe(59);
+    expect(FEDERAL_ATTACHMENT_ORDER).toHaveLength(60);
+    expect(new Set(FEDERAL_ATTACHMENT_ORDER).size).toBe(60);
     expect(new Set<string>(FEDERAL_ATTACHMENT_ORDER)).toEqual(expectedAll);
 
     expect(SUPPORTING_FORM_KEYS).toEqual(deriveSupportingFormKeys());
-    expect(SUPPORTING_FORM_KEYS).toHaveLength(55);
+    expect(SUPPORTING_FORM_KEYS).toHaveLength(56);
     expect(new Set<string>(SUPPORTING_FORM_KEYS)).toEqual(new Set(supportingKeys));
 
     for (const excluded of ["f1040", "f1040x", ...PAYMENT_VOUCHER_IRS_FORM_TEMPLATE_KEYS]) {

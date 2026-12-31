@@ -33,6 +33,7 @@ export { FORM_1116_FIELDS, form1116Ratio, mapForm1116Fields } from "./f1116-fiel
 export { FORM_2106_FIELDS, mapForm2106Fields } from "./f2106-fields.js";
 export { FORM_2210_FIELDS, mapForm2210Fields } from "./f2210-fields.js";
 export { FORM_2441_FIELDS, mapForm2441Fields } from "./f2441-fields.js";
+export { FORM_2555_FIELDS, mapForm2555Fields } from "./f2555-fields.js";
 export { FORM_3903_FIELDS, mapForm3903Fields } from "./f3903-fields.js";
 export { FORM_4137_FIELDS, FORM_4137_MAX_EMPLOYER_ROWS, form4137EmployerRowFields, mapForm4137Fields } from "./f4137-fields.js";
 export {
