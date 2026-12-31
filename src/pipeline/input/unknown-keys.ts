@@ -68,6 +68,22 @@ const KEY_HINTS: ReadonlyMap<string, string> = new Map([
   ["sepcontributioncents", SE_RETIREMENT_KEY_HINT],
 ]);
 
+function editDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i += 1) {
+    const curr = new Array<number>(n + 1);
+    curr[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min((prev[j] ?? 0) + 1, (curr[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost);
+    }
+    prev = curr;
+  }
+  return prev[n] ?? 0;
+}
+
 function suggestionFor(key: string, known: readonly string[]): string | undefined {
   const mapped = KEY_SUGGESTIONS.get(key.toLowerCase());
   if (mapped !== undefined && known.includes(mapped)) return mapped;
@@ -85,15 +101,23 @@ function suggestionFor(key: string, known: readonly string[]): string | undefine
     if (hay.includes(needle)) {
       tier = 0;
       gap = hay.length - needle.length;
-    } else if (needle.includes(hay)) {
-      tier = 1;
-      gap = needle.length - hay.length;
-    } else if (needleLetters.length >= 4 && hayLetters.length >= 4 && hayLetters.includes(needleLetters)) {
-      tier = 2;
-      gap = hayLetters.length - needleLetters.length;
-    } else if (needleLetters.length >= 4 && hayLetters.length >= 4 && needleLetters.includes(hayLetters)) {
-      tier = 3;
-      gap = needleLetters.length - hayLetters.length;
+    } else {
+      const maxLen = Math.max(needle.length, hay.length);
+      const dist = editDistance(needle, hay);
+      const maxDist = maxLen >= 5 ? Math.floor(maxLen / 5) : 0;
+      if (dist > 0 && dist <= maxDist) {
+        tier = 1;
+        gap = dist / maxLen;
+      } else if (needle.includes(hay)) {
+        tier = 2;
+        gap = needle.length - hay.length;
+      } else if (needleLetters.length >= 4 && hayLetters.length >= 4 && hayLetters.includes(needleLetters)) {
+        tier = 3;
+        gap = hayLetters.length - needleLetters.length;
+      } else if (needleLetters.length >= 4 && hayLetters.length >= 4 && needleLetters.includes(hayLetters)) {
+        tier = 4;
+        gap = needleLetters.length - hayLetters.length;
+      }
     }
     if (tier < bestTier || (tier === bestTier && gap < bestGap)) {
       bestCandidate = candidate;
