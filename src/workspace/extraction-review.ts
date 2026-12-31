@@ -25,7 +25,9 @@ type ResolutionTarget = {
   pageNumber?: number;
   syntheticPage?: boolean;
   alternatePathDigests?: readonly string[];
+  recordCounts?: Readonly<Record<string, number>>;
 };
+type ReviewSlot = { digest: string; synthetic: boolean; page: string; formKey: string | undefined };
 type BranchState = { revisions: Set<number>; oldest: { revision: number; parent: number | null } };
 
 type WorkpaperExtractionReviewGateResult =
@@ -37,6 +39,18 @@ type WorkpaperExtractionReviewGateResult =
 const MAX_SIDECAR_ENTRIES = 500;
 const REVIEW_ENTRY_CODE = /^nr:([0-9a-f]{64}|-):(s?)(\d{1,6}|-):(.+)$/;
 const OVERFLOW_ENTRY_CODE = /^nr:-:-:review_overflow:(\d{1,15})$/;
+const REVIEW_FORM_KEY_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["form1099BSummaries", "capitalLots"],
+  ["form_1098e", "form1098Es"],
+]);
+
+function canonicalReviewFormKey(key: string): string {
+  return REVIEW_FORM_KEY_ALIASES.get(key) ?? key;
+}
+
+function appliedCountOf({ recordCounts }: ResolutionTarget, formKey: string): number {
+  return Object.entries(recordCounts ?? {}).reduce((sum, [key, count]) => sum + (canonicalReviewFormKey(key) === formKey ? count : 0), 0);
+}
 
 export function isExtractionReviewEntry(entry: IngestWarningEntry): boolean {
   return entry.code !== undefined && REVIEW_ENTRY_CODE.test(entry.code);
@@ -87,9 +101,18 @@ export function appendSidecarEntries(current: WorkspaceSidecar, added: readonly 
   return { ...current, ingestWarnings: overflow > 0 ? [overflowEntry(overflow), ...kept] : kept };
 }
 
+function resolvedRevisionsOf(entry: IngestWarningEntry): number[] {
+  const revisions = new Set<number>();
+  if (entry.resolvedAtRevision !== undefined) revisions.add(entry.resolvedAtRevision);
+  if (entry.resolvedAtRevisions) {
+    for (const rev of entry.resolvedAtRevisions) revisions.add(rev);
+  }
+  return [...revisions];
+}
+
 function branchState(entries: readonly IngestWarningEntry[], loaded: ExtractionReviewBranch): BranchState | null {
   const earliest = Math.min(
-    ...entries.map((entry) => Math.min(entry.revision ?? loaded.head.head, entry.resolvedAtRevision ?? loaded.head.head)),
+    ...entries.map((entry) => Math.min(entry.revision ?? loaded.head.head, ...resolvedRevisionsOf(entry), loaded.head.head)),
   );
   const revisions = new Set<number>([loaded.record.revision]);
   let oldest: { revision: number; parent: number | null } = loaded.record;
@@ -107,16 +130,63 @@ function inBranch(state: BranchState, revision: number): boolean {
   return state.revisions.has(revision) || (state.oldest.parent === null && revision < state.oldest.revision);
 }
 
-function targetMatches(target: ResolutionTarget, digest: string, entrySynthetic: boolean, page: string): boolean {
-  if (!target.pathDigest) return false;
-  if (digest !== target.pathDigest && !target.alternatePathDigests?.includes(digest)) return false;
-  if (target.syntheticPage) return entrySynthetic || page === "-";
-  if (target.pageNumber === undefined) return page === "-";
-  return page === String(target.pageNumber);
+function isResolvedOnBranch(entry: IngestWarningEntry, state: BranchState | null): boolean {
+  const resolved = resolvedRevisionsOf(entry);
+  if (resolved.length === 0) return false;
+  return state ? resolved.some((rev) => inBranch(state, rev)) : true;
 }
 
-function entryMatches(targets: readonly ResolutionTarget[], digest: string, entrySynthetic: boolean, page: string): boolean {
-  return targets.some((target) => targetMatches(target, digest, entrySynthetic, page));
+function coversDigest(target: ResolutionTarget, digest: string): boolean {
+  if (!target.pathDigest) return false;
+  return digest === target.pathDigest || (target.alternatePathDigests?.includes(digest) ?? false);
+}
+
+function retriedRecordCount(targets: readonly ResolutionTarget[], { digest, formKey }: ReviewSlot): number {
+  if (formKey === undefined) return 0;
+  return targets.reduce((sum, target) => sum + (coversDigest(target, digest) ? appliedCountOf(target, formKey) : 0), 0);
+}
+
+function targetMatches(target: ResolutionTarget, slot: ReviewSlot, openPages: number, retried: number): boolean {
+  if (!coversDigest(target, slot.digest)) return false;
+  if ((target.syntheticPage || slot.synthetic) && slot.formKey !== undefined && !appliedCountOf(target, slot.formKey)) return false;
+  if (target.syntheticPage) {
+    if (slot.page === "-") return true;
+    if (target.pageNumber !== undefined && slot.page === String(target.pageNumber)) return true;
+    return slot.synthetic && (openPages === 1 || (slot.formKey !== undefined && retried >= openPages));
+  }
+  if (target.pageNumber === undefined) return slot.page === "-";
+  return slot.page === String(target.pageNumber);
+}
+
+function entryMatches(targets: readonly ResolutionTarget[], slot: ReviewSlot, openPages: number): boolean {
+  const retried = retriedRecordCount(targets, slot);
+  return targets.some((target) => targetMatches(target, slot, openPages, retried));
+}
+
+function schemaSlotOf(entry: IngestWarningEntry): ReviewSlot | null {
+  const [, digest, marker, page, code] = REVIEW_ENTRY_CODE.exec(entry.code ?? "") ?? [];
+  if (code !== "schema_validation" || digest === undefined || page === undefined) return null;
+  const formKey = entry.formKey === undefined ? undefined : canonicalReviewFormKey(entry.formKey);
+  return { digest, synthetic: marker === "s", page, formKey };
+}
+
+function pageGroupKey({ digest, formKey }: ReviewSlot): string {
+  return `${digest}:${formKey ?? ""}`;
+}
+
+function activeSyntheticSchemaPages(entries: readonly IngestWarningEntry[], state: BranchState | null): Map<string, Set<string>> {
+  const pagesByGroup = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    if (state && entry.revision !== undefined && !inBranch(state, entry.revision)) continue;
+    if (isResolvedOnBranch(entry, state)) continue;
+    const slot = schemaSlotOf(entry);
+    if (!slot?.synthetic) continue;
+    for (const key of new Set([pageGroupKey(slot), pageGroupKey({ ...slot, formKey: undefined })])) {
+      const pages = pagesByGroup.get(key) ?? new Set<string>();
+      pagesByGroup.set(key, pages.add(slot.page));
+    }
+  }
+  return pagesByGroup;
 }
 
 export function resolveSupersededSchemaValidationEntries(
@@ -128,25 +198,18 @@ export function resolveSupersededSchemaValidationEntries(
   if (revision === undefined || targets.length === 0 || !current.ingestWarnings?.length) return current;
   if (!targets.some((target) => target.pathDigest)) return current;
   const state = loaded ? branchState(current.ingestWarnings, loaded) : null;
+  const activePages = activeSyntheticSchemaPages(current.ingestWarnings, state);
   let changed = false;
   const next = current.ingestWarnings.map((entry) => {
-    const match = REVIEW_ENTRY_CODE.exec(entry.code ?? "");
-    if (!match) return entry;
-    const [, digest, syntheticMarker, page, code] = match;
-    if (
-      code !== "schema_validation" ||
-      digest === undefined ||
-      syntheticMarker === undefined ||
-      page === undefined ||
-      !entryMatches(targets, digest, syntheticMarker === "s", page)
-    )
-      return entry;
-    if (entry.resolvedAtRevision !== undefined) {
-      if (state ? inBranch(state, entry.resolvedAtRevision) : true) return entry;
-    }
-    if (entry.resolvedAtRevision === revision) return entry;
+    if (state && entry.revision !== undefined && !inBranch(state, entry.revision)) return entry;
+    const slot = schemaSlotOf(entry);
+    if (!slot || !entryMatches(targets, slot, activePages.get(pageGroupKey(slot))?.size ?? 0)) return entry;
+    const existingResolved = resolvedRevisionsOf(entry);
+    if (isResolvedOnBranch(entry, state)) return entry;
+    if (existingResolved.includes(revision)) return entry;
     changed = true;
-    return { ...entry, resolvedAtRevision: revision };
+    const { resolvedAtRevision: _legacy, ...rest } = entry;
+    return { ...rest, resolvedAtRevisions: [...existingResolved, revision].slice(-MAX_SIDECAR_ENTRIES) };
   });
   return changed ? { ...current, ingestWarnings: next } : current;
 }
@@ -158,7 +221,7 @@ export function branchSidecarEntries(sidecar: WorkspaceSidecar | null | undefine
   if (!state) return entries;
   return entries.filter((entry) => {
     if (entry.revision !== undefined && !inBranch(state, entry.revision)) return false;
-    if (entry.resolvedAtRevision !== undefined && inBranch(state, entry.resolvedAtRevision)) return false;
+    if (isResolvedOnBranch(entry, state)) return false;
     return true;
   });
 }

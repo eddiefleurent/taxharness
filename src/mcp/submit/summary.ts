@@ -8,7 +8,7 @@ import { PERSISTED_SUBMIT_WARNING_CODES } from "../workspace/extraction-review.j
 import { COUNTED_SUBMIT_KEYS } from "./definition.js";
 import { pathDigestFor } from "./digests.js";
 import { isPaginatedPage, paginatedTaxYear } from "./pages.js";
-import { type DocState, type Finding, isRecord } from "./records.js";
+import { ALL_ARRAY_KEYS, type DocState, type Finding, isRecord } from "./records.js";
 
 export function buildMergedTargetMap(keptObjects: ReadonlySet<object>, mergeLineage?: RecordMergeLineage): Map<object, object> {
   const targetOf = new Map<object, object>();
@@ -237,6 +237,11 @@ function legacyDocumentDigest(rawDoc: unknown): string | null {
   return pathDigestFor(rawDoc.documentId);
 }
 
+function findingFormKey(path: string | undefined): string | undefined {
+  const key = path?.match(/^(\w+)\[/)?.[1];
+  return ALL_ARRAY_KEYS.find((candidate) => candidate === key);
+}
+
 export function resolutionDocuments(
   pages: readonly unknown[],
   states: readonly { pageNumber?: number; explicitPageNumber?: number }[],
@@ -266,7 +271,8 @@ export function persistedSubmitReviewFindings(
         : [],
     ),
   );
-  return [...needsReview, ...persistedWarnings].map(({ code, message, pathDigest, pageNumber }) => ({
+  return [...needsReview, ...persistedWarnings].map(({ code, message, path, pathDigest, pageNumber }) => ({
+    ...(findingFormKey(path) !== undefined ? { formKey: findingFormKey(path) } : {}),
     code,
     message,
     pathDigest: pathDigest ?? null,
