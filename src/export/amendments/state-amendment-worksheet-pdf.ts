@@ -23,9 +23,11 @@ export function buildStateAmendmentChecklist(
   stateReport: StateAmendmentReport,
   input?: TaxReturnInputDraft,
   hasOfficialForm = false,
+  taxYear?: number,
 ): string[] {
   const rule = stateAmendmentRuleFor(code);
   const formName = stateAmendmentFormName(code, stateReport.residency);
+  const effectiveTaxYear = taxYear ?? input?.taxYear;
   const items: string[] = [];
   if (hasOfficialForm) {
     items.push(
@@ -37,7 +39,7 @@ export function buildStateAmendmentChecklist(
     );
   }
   if (rule) {
-    for (const attachment of stateAmendmentAttachmentsFor(code, stateReport.residency)) items.push(`[ ] ${attachment}`);
+    for (const attachment of stateAmendmentAttachmentsFor(code, stateReport.residency, effectiveTaxYear)) items.push(`[ ] ${attachment}`);
     items.push(`[ ] Filing window reminder: ${rule.federalChangeWindowNote}`);
   } else {
     items.push("[ ] Copy of federal Form 1040-X and changed federal schedules.");
@@ -213,7 +215,7 @@ export async function appendStateAmendmentWorksheetPages(
     `Replace this draft prompt with the specific ${code} line references and reasons for your amendment before filing.`,
   ]);
 
-  const checklist = buildStateAmendmentChecklist(code, stateReport, input, hasOfficialForm);
+  const checklist = buildStateAmendmentChecklist(code, stateReport, input, hasOfficialForm, report.taxYear);
   drawSection("STATE ATTACHMENT CHECKLIST", checklist);
 
   const portal = stateFilingPortalsFor([code])[0];
