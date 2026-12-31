@@ -323,10 +323,12 @@ function scheduleCRecords(input: TaxReturnInput, result?: TaxCalculationResult):
     if (business.owner === "spouse" && !includesSpouse) continue;
     line += 1;
     const amounts = computeScheduleCBusinessAmounts(business);
-    const extra =
-      (bizIndex === primaryBizExtraIdx ? adjustments.primaryExtraCents : 0) +
-      (bizIndex === spouseBizExtraIdx ? adjustments.spouseExtraCents : 0);
-    const expenseTotal = sumSafeCents([amounts.totalExpensesCents, amounts.homeOfficeCents, extra]);
+    const expenseTotal = sumSafeCents([
+      amounts.totalExpensesCents,
+      amounts.homeOfficeCents,
+      bizIndex === primaryBizExtraIdx ? adjustments.primaryExtraCents : 0,
+      bizIndex === spouseBizExtraIdx ? adjustments.spouseExtraCents : 0,
+    ]);
     const label = business.owner === "spouse" ? "Schedule C spouse business" : "Schedule C business";
     const boxes: Array<[number, number]> = [
       [293, amounts.grossReceiptsCents],

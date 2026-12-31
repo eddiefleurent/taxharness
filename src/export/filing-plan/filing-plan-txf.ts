@@ -2,6 +2,7 @@ import { normalizeStatutoryEmployeeW2s, SCHEDULE_E_EXPENSE_KEYS, w2TotalLocalWit
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import { ScheduleEPropertyInputSchema, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
+import { normalizeMarketplaceDraft } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { txfScheduleCAdjustments, txfScheduleEWithDepreciation } from "../federal/txf-deductions.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
@@ -171,10 +172,21 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
         safePositiveCents(f.box10PropertyTaxesCents) > 0,
     );
   const hasScheduleA = hasExplicitScheduleA || hasForm1098ScheduleA;
-  const hydratedScheduleE =
-    result?.federal.form4562 && result.federal.form4562.scheduleEDepreciationCents > 0
-      ? txfScheduleEWithDepreciation(TaxReturnInputSchema.parse(input), result)
-      : { properties: input.scheduleEProperties?.map((prop) => ScheduleEPropertyInputSchema.parse(prop)), additionalRentalCents: 0 };
+  const parsedScheduleEProperties = input.scheduleEProperties?.map((prop) => ScheduleEPropertyInputSchema.parse(prop));
+  const hydratedScheduleE = (() => {
+    if (!(result?.federal.form4562 && result.federal.form4562.scheduleEDepreciationCents > 0)) {
+      return { properties: parsedScheduleEProperties, additionalRentalCents: 0 };
+    }
+    const parsed = TaxReturnInputSchema.safeParse(normalizeMarketplaceDraft(input));
+    if (parsed.success) return txfScheduleEWithDepreciation(parsed.data, result);
+    const minimal = TaxReturnInputSchema.parse({
+      taxYear: input.taxYear,
+      filingStatus: input.filingStatus,
+      ...(parsedScheduleEProperties !== undefined ? { scheduleEProperties: parsedScheduleEProperties } : {}),
+      ...(input.passiveActivities !== undefined ? { passiveActivities: input.passiveActivities } : {}),
+    });
+    return txfScheduleEWithDepreciation(minimal, result);
+  })();
   const scheduleEEntries = txfScheduleEEntries(hydratedScheduleE.properties, result?.federal.roundingMode ?? input.roundingMode ?? "cents");
   const reportableScheduleEAmounts = scheduleEEntries.filter((entry) => !entry.excluded).map((entry) => entry.amounts);
   const hasScheduleE =

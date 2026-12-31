@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeTxfCoverage } from "../../src/export/filing-plan/filing-plan.js";
+import { buildFilingPlan, describeTxfCoverage } from "../../src/export/filing-plan/filing-plan.js";
 import { ExportReconciliationError, reconcileTxfExport } from "../../src/export/reconcile/runtime-reconcile.js";
 import { exportTxf } from "../../src/export/txf/txf-export.js";
 import { type TaxReturnInput, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
@@ -436,5 +436,92 @@ describe("TXF Form 4562 and Form 8829 deduction hydration", () => {
       scheduleEProperties: [{ address: "100 Main St", propertyType: "1", rentsReceivedCents: 18_000_00, depreciationCents: 3_000_00 }],
     });
     expect(exportTxf(input, calculateReturn(input))).toBe(exportTxf(input));
+  });
+
+  it("rejects non-safe-integer Form 4562 Schedule C depreciation when exporting TXF", () => {
+    const input = normalize({
+      taxYear: 2025,
+      filingStatus: "mfj",
+      scheduleCBusinesses: [
+        { id: "biz-p", owner: "primary", businessName: "Primary Studio", grossReceiptsCents: 40_000_00, suppliesCents: 1_000_00 },
+        { id: "biz-s", owner: "spouse", businessName: "Spouse Studio", grossReceiptsCents: 35_000_00, suppliesCents: 1_000_00 },
+      ],
+      form4562: {
+        assets: [
+          {
+            description: "Primary Gear",
+            activity: "scheduleC",
+            owner: "primary",
+            costBasisCents: 5_000_00,
+            businessUsePercent: 100,
+            placedInServiceYear: 2025,
+            recoveryPeriodYears: 5,
+            convention: "HY",
+            method: "200DB",
+            bonusEligible: false,
+          },
+        ],
+      },
+    });
+    const base = calculateReturn(input);
+    const base4562 = base.federal.form4562;
+    expect(base4562?.primaryScheduleCDepreciationCents).toBeGreaterThan(0);
+    if (!base4562) return;
+
+    const nonIntegerResult = {
+      ...base,
+      federal: {
+        ...base.federal,
+        form4562: { ...base4562, primaryScheduleCDepreciationCents: 1.5, spouseScheduleCDepreciationCents: 1.5 },
+      },
+    };
+    expect(() => exportTxf(input, nonIntegerResult)).toThrow();
+
+    const overflowResult = {
+      ...base,
+      federal: {
+        ...base.federal,
+        form4562: { ...base4562, primaryScheduleCDepreciationCents: Number.MAX_SAFE_INTEGER, spouseScheduleCDepreciationCents: 0 },
+      },
+    };
+    expect(() => exportTxf(input, overflowResult)).toThrow();
+  });
+
+  it("handles Form 1095-A with empty form8962 placeholder and Form 4562 rental depreciation in describeTxfCoverage and buildFilingPlan", () => {
+    const draft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "cents",
+      form1095As: [{ id: "policy-1", months: [{ month: 1, enrollmentPremiumsCents: 50_000, slcspCents: 55_000, aptcCents: 20_000 }] }],
+      form8962: { months: [] },
+      scheduleEProperties: [{ address: "100 Rental Way", propertyType: "1", rentsReceivedCents: 24_000_00, depreciationCents: 0 }],
+      form4562: {
+        assets: [
+          {
+            description: "Rental House",
+            activity: "scheduleE",
+            activityIndex: 0,
+            owner: "primary",
+            costBasisCents: 275_000_00,
+            businessUsePercent: 100,
+            placedInServiceYear: 2025,
+            placedInServiceDate: "2025-01-15",
+            recoveryPeriodYears: 27.5,
+            convention: "MM",
+            method: "SL",
+            bonusEligible: false,
+          },
+        ],
+      },
+    } as unknown as TaxReturnInputDraft;
+    const result = calculateReturn(draft);
+    expect(result.federal.form4562?.scheduleEDepreciationCents).toBeGreaterThan(0);
+
+    const coverage = describeTxfCoverage(draft, result);
+    expect(coverage.categories).toContain("schedule_e");
+    expect(coverage.coveredFormStepKeys).toContain("schedule-e");
+
+    const plan = buildFilingPlan(draft, result);
+    expect(plan.options.length).toBeGreaterThan(0);
   });
 });
