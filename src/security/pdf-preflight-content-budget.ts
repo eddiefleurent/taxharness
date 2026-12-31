@@ -1,15 +1,8 @@
 import type * as PdfLib from "pdf-lib";
 import { type ContentScanResult, canonicalPdfName, scanContentOperations } from "./pdf-preflight-content-scan.js";
+import { createPdfDictLookup, type PdfDictLookup } from "./pdf-preflight-dict.js";
 import { decodeStreamFilters } from "./pdf-preflight-streams.js";
-import {
-  addBounded,
-  chargeType3Draws,
-  indexType3Fonts,
-  lookupPlainKey,
-  lookupResourcesDict,
-  mulBounded,
-  type Type3Scope,
-} from "./pdf-preflight-type3.js";
+import { addBounded, chargeType3Draws, indexType3Fonts, mulBounded, type Type3Scope } from "./pdf-preflight-type3.js";
 
 const INGEST_MAX_PDF_PAGE_CONTENTS_ENTRIES = 256;
 const INGEST_MAX_PDF_PAGE_CONTENTS_DUPLICATES = 4;
@@ -24,7 +17,7 @@ const MAX_PAGE_TREE_DEPTH = 64;
 const MAX_STREAM_BYTES = 16 * 1024 * 1024;
 const MAX_INFLATED_BYTES = 64 * 1024 * 1024;
 const MAX_FILTER_STAGES = 4;
-const MAX_MEMO_VISITS = 65_536;
+const MAX_MEMO_VISITS = 250_000;
 const LINE_FEED = 0x0a;
 
 type ContentBudgetErrorReason = "too_complex" | "too_large" | "unreadable" | "encrypted";
@@ -43,25 +36,25 @@ interface FormCost {
 
 type PdfLibModule = typeof PdfLib;
 
-function assertNoPredictor(pdfLib: PdfLibModule, parms: unknown, onTooComplex: () => never): void {
+function assertNoPredictor(pdfLib: PdfLibModule, parms: unknown, lookup: PdfDictLookup, onTooComplex: () => never): void {
   if (parms === undefined || parms === pdfLib.PDFNull) return;
   if (!(parms instanceof pdfLib.PDFDict)) onTooComplex();
-  const predictor = lookupPlainKey(pdfLib, parms, "Predictor", onTooComplex);
+  const predictor = lookup.lookupPlainKey(parms, "Predictor");
   if (predictor !== undefined && !(predictor instanceof pdfLib.PDFNumber && predictor.asNumber() === 1)) onTooComplex();
 }
 
-function readStreamFilters(pdfLib: PdfLibModule, stm: PdfLib.PDFRawStream, maxStages: number, onTooComplex: () => never): string[] {
+function readStreamFilters(pdfLib: PdfLibModule, stm: PdfLib.PDFRawStream, lookup: PdfDictLookup, onTooComplex: () => never): string[] {
   const { PDFArray, PDFName } = pdfLib;
-  for (const alias of ["F", "DP"]) if (lookupPlainKey(pdfLib, stm.dict, alias, onTooComplex) !== undefined) onTooComplex();
-  const filter = lookupPlainKey(pdfLib, stm.dict, "Filter", onTooComplex);
+  for (const alias of ["F", "DP"]) if (lookup.lookupPlainKey(stm.dict, alias) !== undefined) onTooComplex();
+  const filter = lookup.lookupPlainKey(stm.dict, "Filter");
   if (filter === undefined) return [];
-  const parms = lookupPlainKey(pdfLib, stm.dict, "DecodeParms", onTooComplex);
+  const parms = lookup.lookupPlainKey(stm.dict, "DecodeParms");
   if (parms instanceof PDFArray) {
-    if (parms.size() > maxStages) onTooComplex();
-    for (let i = 0; i < parms.size(); i++) assertNoPredictor(pdfLib, parms.lookup(i), onTooComplex);
-  } else assertNoPredictor(pdfLib, parms, onTooComplex);
+    if (parms.size() > MAX_FILTER_STAGES) onTooComplex();
+    for (let i = 0; i < parms.size(); i++) assertNoPredictor(pdfLib, parms.lookup(i), lookup, onTooComplex);
+  } else assertNoPredictor(pdfLib, parms, lookup, onTooComplex);
   if (filter instanceof PDFName) return [canonicalPdfName(filter.decodeText())];
-  if (!(filter instanceof PDFArray) || filter.size() > maxStages) onTooComplex();
+  if (!(filter instanceof PDFArray) || filter.size() > MAX_FILTER_STAGES) onTooComplex();
   return Array.from({ length: filter.size() }, (_, i) => {
     const entry = filter.lookup(i);
     if (!(entry instanceof PDFName)) onTooComplex();
@@ -69,16 +62,23 @@ function readStreamFilters(pdfLib: PdfLibModule, stm: PdfLib.PDFRawStream, maxSt
   });
 }
 
-function indexFormXObjects(pdfLib: PdfLibModule, resources: PdfLib.PDFDict, onTooComplex: () => never): Map<string, PdfLib.PDFRawStream[]> {
+function indexFormXObjects(
+  pdfLib: PdfLibModule,
+  resources: PdfLib.PDFDict,
+  lookup: PdfDictLookup,
+  onVisit: () => void,
+  onTooComplex: () => never,
+): Map<string, PdfLib.PDFRawStream[]> {
   const forms = new Map<string, PdfLib.PDFRawStream[]>();
-  const xObjects = lookupPlainKey(pdfLib, resources, "XObject", onTooComplex);
+  const xObjects = lookup.lookupPlainKey(resources, "XObject");
   if (xObjects === undefined) return forms;
   if (!(xObjects instanceof pdfLib.PDFDict)) onTooComplex();
   for (const key of xObjects.keys()) {
+    onVisit();
     const entry = xObjects.lookup(key);
     if (entry instanceof pdfLib.PDFRef) onTooComplex();
     if (!(entry instanceof pdfLib.PDFRawStream)) continue;
-    const subtype = lookupPlainKey(pdfLib, entry.dict, "Subtype", onTooComplex);
+    const subtype = lookup.lookupPlainKey(entry.dict, "Subtype");
     if (!(subtype instanceof pdfLib.PDFName) || canonicalPdfName(subtype.decodeText()) !== "Form") continue;
     const name = canonicalPdfName(key.decodeText());
     const sameName = forms.get(name);
@@ -110,11 +110,12 @@ function joinStreams(parts: readonly Uint8Array[]): Uint8Array {
 function collectPageContentStreams(
   pdfLib: PdfLibModule,
   page: PdfLib.PDFDict,
+  dictLookup: PdfDictLookup,
   onTooComplex: () => never,
   onTooLarge: () => never,
 ): PdfLib.PDFRawStream[] {
   const { PDFArray, PDFNull, PDFRawStream } = pdfLib;
-  const contents = lookupPlainKey(pdfLib, page, "Contents", onTooComplex);
+  const contents = dictLookup.lookupPlainKey(page, "Contents");
   if (contents === undefined) return [];
   if (contents instanceof PDFRawStream) return [contents];
   if (!(contents instanceof PDFArray)) onTooComplex();
@@ -144,8 +145,13 @@ export async function validatePdfContextContentBudget(
   const onUnreadable: () => never = () => onError("unreadable");
   const { PDFArray, PDFDict, PDFName } = pdfLib;
   if (context.trailerInfo.Encrypt !== undefined) onUnreadable();
+  let memoVisits = 0;
+  const countVisit = () => {
+    if (++memoVisits > MAX_MEMO_VISITS) onTooComplex();
+  };
+  const dictLookup = createPdfDictLookup(pdfLib, countVisit, onTooComplex);
   const catalog = context.lookup(context.trailerInfo.Root);
-  const pagesRoot = catalog instanceof PDFDict ? lookupPlainKey(pdfLib, catalog, "Pages", onTooComplex) : undefined;
+  const pagesRoot = catalog instanceof PDFDict ? dictLookup.lookupPlainKey(catalog, "Pages") : undefined;
   if (pagesRoot === undefined) {
     if (hasRenderableNode(pdfLib, context)) onUnreadable();
     return;
@@ -158,15 +164,11 @@ export async function validatePdfContextContentBudget(
   const formCostCache = new Map<PdfLib.PDFRawStream, Map<PdfLib.PDFDict | undefined, FormCost>>();
   const activeForms = new Set<PdfLib.PDFRawStream>();
   let remainingDecodeBudget = MAX_INFLATED_BYTES;
-  let memoVisits = 0;
-  const countVisit = () => {
-    if (++memoVisits > MAX_MEMO_VISITS) onTooComplex();
-  };
 
   const decodeStream = async (stm: PdfLib.PDFRawStream): Promise<Uint8Array> => {
     const cached = decodedCache.get(stm);
     if (cached) return cached;
-    const filters = readStreamFilters(pdfLib, stm, MAX_FILTER_STAGES, onTooComplex);
+    const filters = readStreamFilters(pdfLib, stm, dictLookup, onTooComplex);
     const decoded = await decodeStreamFilters("Stream", stm.contents, filters, MAX_STREAM_BYTES, remainingDecodeBudget, true);
     if (decoded.kind !== "ok" || !decoded.output) {
       if (decoded.kind === "too_large") onTooLarge();
@@ -184,11 +186,11 @@ export async function validatePdfContextContentBudget(
   const resourceStreams = new Map<PdfLib.PDFDict, AuxiliaryStream[]>();
   const auxiliaryStreams = (resources: PdfLib.PDFDict | undefined, page?: PdfLib.PDFDict) => {
     const result: AuxiliaryStream[] = [];
-    const get = (value: unknown, key: string) => (value instanceof PDFDict ? lookupPlainKey(pdfLib, value, key, onTooComplex) : undefined);
+    const get = (value: unknown, key: string) => (value instanceof PDFDict ? dictLookup.lookupPlainKey(value, key) : undefined);
     const each = (dict: unknown, visit: (value: unknown) => void) => {
       if (!(dict instanceof PDFDict)) return;
       for (const key of dict.keys()) {
-        if (++memoVisits > MAX_MEMO_VISITS) onTooComplex();
+        countVisit();
         visit(dict.lookup(key));
       }
     };
@@ -198,7 +200,7 @@ export async function validatePdfContextContentBudget(
     const annots = get(page, "Annots");
     if (annots instanceof PDFArray) {
       for (let i = 0; i < annots.size(); i++) {
-        if (++memoVisits > MAX_MEMO_VISITS) onTooComplex();
+        countVisit();
         const ap = get(annots.lookup(i), "AP");
         for (const key of ["N", "R", "D"]) {
           const appearance = get(ap, key);
@@ -254,9 +256,9 @@ export async function validatePdfContextContentBudget(
       }
     }
     if (!resources) return cost;
-    const forms = formIndexCache.get(resources) ?? indexFormXObjects(pdfLib, resources, onTooComplex);
+    const forms = formIndexCache.get(resources) ?? indexFormXObjects(pdfLib, resources, dictLookup, countVisit, onTooComplex);
     if (!formIndexCache.has(resources)) formIndexCache.set(resources, forms);
-    const type3Scope = type3IndexCache.get(resources) ?? indexType3Fonts(pdfLib, resources, countVisit, onTooComplex);
+    const type3Scope = type3IndexCache.get(resources) ?? indexType3Fonts(pdfLib, resources, dictLookup, countVisit, onTooComplex);
     if (!type3IndexCache.has(resources)) type3IndexCache.set(resources, type3Scope);
     const hasType3 = type3Scope.fonts.size > 0;
     if (forms.size === 0 && !hasType3) return cost;
@@ -302,15 +304,14 @@ export async function validatePdfContextContentBudget(
     if (stats) stats.formEvaluations += 1;
     if (activeForms.has(form)) onTooComplex();
     if (depth > INGEST_MAX_PDF_XOBJECT_DEPTH) onTooComplex();
-    const effectiveResources = lookupResourcesDict(pdfLib, form.dict, callerResources, onTooComplex);
+    const effectiveResources = dictLookup.lookupResourcesDict(form.dict, callerResources);
     const byRes = formCostCache.get(form);
     const cached = byRes?.get(callerResources);
     if (cached) {
       if (depth - 1 + cached.maxSubtreeDepth > INGEST_MAX_PDF_XOBJECT_DEPTH) onTooComplex();
       return cached;
     }
-    memoVisits += 1;
-    if (memoVisits > MAX_MEMO_VISITS) onTooComplex();
+    countVisit();
 
     activeForms.add(form);
     try {
@@ -352,9 +353,9 @@ export async function validatePdfContextContentBudget(
     if (stats) stats.visitedNodes = visitedNodes;
     if (visitedNodes > MAX_PAGE_TREE_NODES) onTooComplex();
 
-    const resources = lookupResourcesDict(pdfLib, node, inheritedResources, onTooComplex);
-    const kids = lookupPlainKey(pdfLib, node, "Kids", onTooComplex);
-    const isTypedPage = lookupPlainKey(pdfLib, node, "Type", onTooComplex) === pageName;
+    const resources = dictLookup.lookupResourcesDict(node, inheritedResources);
+    const kids = dictLookup.lookupPlainKey(node, "Kids");
+    const isTypedPage = dictLookup.lookupPlainKey(node, "Type") === pageName;
     if (kids !== undefined && (parent === undefined || !isTypedPage)) {
       if (!(kids instanceof PDFArray)) onTooComplex();
       if (kids.size() > MAX_PAGE_TREE_NODES - visitedNodes) onTooComplex();
@@ -365,7 +366,7 @@ export async function validatePdfContextContentBudget(
       continue;
     }
 
-    const streams = collectPageContentStreams(pdfLib, node, onTooComplex, onTooLarge);
+    const streams = collectPageContentStreams(pdfLib, node, dictLookup, onTooComplex, onTooLarge);
 
     const page = await evaluateContent(streams, resources, 0, node);
     totalEffectiveBytes = addBounded(totalEffectiveBytes, page.effectiveBytes, INGEST_MAX_PDF_TOTAL_EFFECTIVE_CONTENT_BYTES, onTooLarge);
