@@ -64,12 +64,9 @@ export function mergeCarryforwardExtras(
   const targetStatus = options?.filingStatus ?? existing.filingStatus;
   const mergeBase =
     targetStatus !== undefined && existing.filingStatus === undefined ? { ...existing, filingStatus: targetStatus } : existing;
-  let next = mergeCarryforwardIntoTaxInput(mergeBase, cf);
+  let next = mergeCarryforwardIntoTaxInput(mergeBase, cf, options?.onWarning ? { onWarning: options.onWarning } : {});
   if (targetStatus !== undefined && existing.filingStatus === undefined) delete next.filingStatus;
   if (cf.amtCreditCarryforwardCents > 0 && !existing.priorYearAmtCreditCents) next.priorYearAmtCreditCents = cf.amtCreditCarryforwardCents;
-  if ((cf.priorYearFederalTaxCents > 0 || cf.priorYearAgiCents > 0) && existing.form2210 === undefined) {
-    next.form2210 = { priorYearTaxCents: cf.priorYearFederalTaxCents, priorYearAgiCents: cf.priorYearAgiCents };
-  }
   const matchingLedger =
     extras?.carryoverLedger &&
     existing.carryoverLedger === undefined &&

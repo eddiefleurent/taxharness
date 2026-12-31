@@ -89,15 +89,21 @@ describe("Form 2210 without prior-year tax", () => {
     );
   });
 
-  it("requires prior-year tax unless the IRS is billing the penalty", async () => {
+  it("rejects a Form 2210 block with no prior-year tax, prior-year AGI, or IRS penalty billing", async () => {
     await fc.assert(
-      fc.property(fc.option(fc.boolean(), { nil: undefined }), fc.option(fc.nat(10_000_000), { nil: undefined }), (billed, prior) => {
-        const parsed = Form2210InputSchema.safeParse({
-          ...(billed === undefined ? {} : { letIrsCalculatePenalty: billed }),
-          ...(prior === undefined ? {} : { priorYearTaxCents: prior }),
-        });
-        expect(parsed.success).toBe(billed === true || prior !== undefined);
-      }),
+      fc.property(
+        fc.option(fc.boolean(), { nil: undefined }),
+        fc.option(fc.nat(10_000_000), { nil: undefined }),
+        fc.option(fc.integer({ min: -10_000_000, max: 10_000_000 }), { nil: undefined }),
+        (billed, prior, agi) => {
+          const parsed = Form2210InputSchema.safeParse({
+            ...(billed === undefined ? {} : { letIrsCalculatePenalty: billed }),
+            ...(prior === undefined ? {} : { priorYearTaxCents: prior }),
+            ...(agi === undefined ? {} : { priorYearAgiCents: agi }),
+          });
+          expect(parsed.success).toBe(billed === true || prior !== undefined || (agi !== undefined && agi !== 0));
+        },
+      ),
     );
   });
 });

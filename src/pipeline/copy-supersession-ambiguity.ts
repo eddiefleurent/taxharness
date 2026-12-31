@@ -41,13 +41,23 @@ export function computePartitionAmbiguity<T extends object>(partition: readonly 
   }
 }
 
+function accountSummary(map: ReadonlyMap<string, number> | undefined): string {
+  if (!map || map.size === 0) return "";
+  if (map.size >= 2) return "\0MULTI";
+  for (const acc of map.keys()) return `S:${acc}`;
+  return "";
+}
+
 export class MutableAmbiguityIndex<T extends object> {
   private readonly counts = new Map<string, Map<string, number>>();
-  private readonly emptyByDoc = new Map<string, Set<IndexedEntry<T>>>();
+  private readonly emptyByAmbKey = new Map<string, Set<IndexedEntry<T>>>();
 
   add(entry: IndexedEntry<T>): void {
     if (entry.account === "") {
-      for (const docId of entry.docs) getOrSet(this.emptyByDoc, docId, () => new Set()).add(entry);
+      forEachAmbKey(entry, false, (key) => {
+        getOrSet(this.emptyByAmbKey, key, () => new Set()).add(entry);
+        return false;
+      });
       return;
     }
     forEachAmbKey(entry, true, (key) => {
@@ -59,12 +69,13 @@ export class MutableAmbiguityIndex<T extends object> {
 
   remove(entry: IndexedEntry<T>): void {
     if (entry.account === "") {
-      for (const docId of entry.docs) {
-        const set = this.emptyByDoc.get(docId);
-        if (!set) continue;
+      forEachAmbKey(entry, false, (key) => {
+        const set = this.emptyByAmbKey.get(key);
+        if (!set) return false;
         set.delete(entry);
-        if (set.size === 0) this.emptyByDoc.delete(docId);
-      }
+        if (set.size === 0) this.emptyByAmbKey.delete(key);
+        return false;
+      });
       return;
     }
     forEachAmbKey(entry, true, (key) => {
@@ -76,6 +87,36 @@ export class MutableAmbiguityIndex<T extends object> {
       if (map.size === 0) this.counts.delete(key);
       return false;
     });
+  }
+
+  replaceMerged(left: IndexedEntry<T>, right: IndexedEntry<T>, merged: IndexedEntry<T> | undefined): Set<IndexedEntry<T>> {
+    const before = new Map<string, string>();
+    const snapshot = (entry: IndexedEntry<T> | undefined): void => {
+      if (!entry || entry.account === "") return;
+      forEachAmbKey(entry, true, (key) => {
+        if (!before.has(key)) before.set(key, accountSummary(this.counts.get(key)));
+        return false;
+      });
+    };
+    snapshot(left);
+    snapshot(right);
+    snapshot(merged);
+
+    this.remove(left);
+    this.remove(right);
+    if (merged) this.add(merged);
+
+    const affected = new Set<IndexedEntry<T>>();
+    for (const [key, prevSummary] of before) {
+      if (accountSummary(this.counts.get(key)) === prevSummary) continue;
+      const set = this.emptyByAmbKey.get(key);
+      if (set) {
+        for (const entry of set) {
+          if (entry !== merged) affected.add(entry);
+        }
+      }
+    }
+    return affected;
   }
 
   isAmbiguous(entry: IndexedEntry<T>): boolean {
@@ -90,14 +131,5 @@ export class MutableAmbiguityIndex<T extends object> {
       }
       return false;
     });
-  }
-
-  affectedEmptyEntries(docs: ReadonlySet<string>): Set<IndexedEntry<T>> {
-    const affected = new Set<IndexedEntry<T>>();
-    for (const docId of docs) {
-      const set = this.emptyByDoc.get(docId);
-      if (set) for (const entry of set) affected.add(entry);
-    }
-    return affected;
   }
 }
