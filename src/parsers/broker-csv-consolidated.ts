@@ -10,17 +10,20 @@ import {
   parseTrackedCapitalRow,
 } from "./broker-csv-checks.js";
 import {
-  colIndex,
+  type ConsolidatedDivColumns,
+  type ConsolidatedIdentityColumns,
+  type ConsolidatedIntColumns,
+  cellAt,
   moneyOrZero,
   normalizeState,
   outflowOrZero,
-  readMappedCell,
-  resolvePayer,
+  resolveConsolidatedDivColumns,
+  resolveConsolidatedIntColumns,
+  resolvePayerAt,
   sameNormalizedHeaders,
 } from "./broker-csv-consolidated-cells.js";
 import { cappedGainWarning, createConsolidatedWarningTracker, truncateColLabel } from "./broker-csv-consolidated-warnings.js";
 import { createIbkrCsvAccumulator } from "./broker-csv-ibkr.js";
-import { ACCOUNT_ID_HEADERS } from "./broker-dialect-headers.js";
 import { parseAccountIdCell } from "./broker-dialect-values.js";
 import { type BrokerDialect, columnsFor, detectBrokerDialect, isSplitGainsSummary, normalizeHeader } from "./broker-dialects.js";
 import { incomeIdentity } from "./income-identity.js";
@@ -28,19 +31,6 @@ import { incomeIdentity } from "./income-identity.js";
 const CONSOLIDATED_DIV_TAG = "1099div";
 const CONSOLIDATED_INT_TAG = "1099int";
 const CONSOLIDATED_B_TAG = "1099b";
-const BOX2B_COLS =
-  "unrecapsec1250gain unrecap1250gain unrecap1250 unrecapturedsec1250gain unrecapturedsection1250gain box2bunrecapsec1250gain box2bunrecapturedsection1250gain 2bunrecapsec1250gain 2bunrecapturedsection1250gain box2b".split(
-    " ",
-  );
-const BOX2D_COLS =
-  "collectibles28 collectibles28gain collectiblesgain collectibles 28rategain box2dcollectiblesgain box2dcollectibles28gain 2dcollectiblesgain 2dcollectibles28gain box2d".split(
-    " ",
-  );
-const BOX3_COLS =
-  "nondividenddist nondividenddistributions nondivdist returnofcapital box3nondividenddistributions 3nondividenddistributions box3".split(
-    " ",
-  );
-const STATE_WH_COLS = "statetaxwh statetaxwithheld stateincometaxwithheld statewithholding statetaxwh1 statetaxwithheld1".split(" ");
 
 interface ConsolidatedCsvAccumulator {
   onRow: (row: string[], i: number) => void;
@@ -145,6 +135,8 @@ export function createConsolidatedCsvAccumulator(
   let ibkr: ReturnType<typeof createIbkrCsvAccumulator> | undefined;
   let activeHeaders: string[] = [];
   let activeRawHeaders: string[] = [];
+  let activeDivCols: ConsolidatedDivColumns | undefined;
+  let activeIntCols: ConsolidatedIntColumns | undefined;
   let bSection: ActiveSection | undefined;
   let sawNonCryptoBSection = false;
   let dialect: BrokerDialect | undefined;
@@ -152,11 +144,11 @@ export function createConsolidatedCsvAccumulator(
   const boxTracker = createStreamBoxTracker();
   const warnedOtherSections = new Set<string>();
 
-  const attachIdentity = (record: Form1099Int | Form1099Div, row: string[]): void => {
-    const account = parseAccountIdCell(row[colIndex(activeHeaders, ...ACCOUNT_ID_HEADERS, "acctnumber", "account")] ?? "") ?? "";
-    const year = (row[colIndex(activeHeaders, "taxyear")] ?? "").trim();
+  const attachIdentity = (record: Form1099Int | Form1099Div, row: string[], cols: ConsolidatedIdentityColumns): void => {
+    const account = parseAccountIdCell(cellAt(row, cols.account)) ?? "";
+    const year = cellAt(row, cols.taxYear).trim();
     if (year && !/^\d{4}$/.test(year)) return;
-    const identity = incomeIdentity(account, resolvePayer(row, activeHeaders, ""), year ? Number(year) : undefined);
+    const identity = incomeIdentity(account, resolvePayerAt(row, cols, ""), year ? Number(year) : undefined);
     if (identity) incomeIdentities?.set(record, identity);
   };
 
@@ -186,6 +178,8 @@ export function createConsolidatedCsvAccumulator(
       activeKind = "div";
       activeRawHeaders = row;
       activeHeaders = row.map(normalizeHeader);
+      activeDivCols = resolveConsolidatedDivColumns(activeHeaders);
+      activeIntCols = undefined;
       warningTracker.resetSection();
       return;
     }
@@ -193,6 +187,8 @@ export function createConsolidatedCsvAccumulator(
       activeKind = "int";
       activeRawHeaders = row;
       activeHeaders = row.map(normalizeHeader);
+      activeIntCols = resolveConsolidatedIntColumns(activeHeaders);
+      activeDivCols = undefined;
       warningTracker.resetSection();
       return;
     }
@@ -233,34 +229,33 @@ export function createConsolidatedCsvAccumulator(
       return;
     }
 
-    if (activeKind === "div") {
+    if (activeKind === "div" && activeDivCols) {
       if (tag !== CONSOLIDATED_DIV_TAG || row.length < 4) {
         warningTracker.push(`${label}: skipped unrecognized row in 1099-DIV section`);
         return;
       }
       try {
-        const mappedIndices = new Set<number>([0]);
-        const cell = (...names: string[]) => readMappedCell(row, activeHeaders, mappedIndices, ...names);
-        const box1a = moneyOrZero(cell("ordinarydiv", "totalordinarydividends"));
-        const box1b = moneyOrZero(cell("qualifieddiv", "qualifieddividends"));
-        const box2a = moneyOrZero(cell("totalcapgain", "capitalgaindistributions"));
-        const box2b = moneyOrZero(cell(...BOX2B_COLS));
-        const box2d = moneyOrZero(cell(...BOX2D_COLS));
-        const box3 = moneyOrZero(cell(...BOX3_COLS));
-        const box4 = outflowOrZero(cell("fedtaxwh", "federalincometaxwithheld"));
-        const sec199a = moneyOrZero(cell("sec199a", "section199adividends"));
-        const box7 = outflowOrZero(cell("fortaxpd", "foreigntaxpaid"));
-        const exempt = moneyOrZero(cell("exemptintdiv", "exemptinterestdividends"));
-        const box13 = moneyOrZero(cell("pabintdiv", "specifiedprivateactivitybondinterestdividends"));
-        const state = normalizeState(cell("state", "state1", "statecode", "box14state", "14state"));
-        const box16 = outflowOrZero(cell(...STATE_WH_COLS, "box16statetaxwithheld", "16statetaxwithheld"));
+        const cols = activeDivCols;
+        const box1a = moneyOrZero(cellAt(row, cols.box1a));
+        const box1b = moneyOrZero(cellAt(row, cols.box1b));
+        const box2a = moneyOrZero(cellAt(row, cols.box2a));
+        const box2b = moneyOrZero(cellAt(row, cols.box2b));
+        const box2d = moneyOrZero(cellAt(row, cols.box2d));
+        const box3 = moneyOrZero(cellAt(row, cols.box3));
+        const box4 = outflowOrZero(cellAt(row, cols.box4));
+        const sec199a = moneyOrZero(cellAt(row, cols.sec199a));
+        const box7 = outflowOrZero(cellAt(row, cols.box7));
+        const exempt = moneyOrZero(cellAt(row, cols.exempt));
+        const box13 = moneyOrZero(cellAt(row, cols.box13));
+        const state = normalizeState(cellAt(row, cols.state));
+        const box16 = outflowOrZero(cellAt(row, cols.box16));
         const hasMappedAmount = Boolean(
           box1a || box1b || box2a || box2b || box2d || box3 || box4 || sec199a || box7 || exempt || box13 || box16,
         );
         if (hasMappedAmount) {
           const record = Form1099DivSchema.parse({
             id: `csv-div-${i + 1}`,
-            payer: resolvePayer(row, activeHeaders, broker),
+            payer: resolvePayerAt(row, cols, broker),
             box1aOrdinaryDividendsCents: box1a,
             box1bQualifiedDividendsCents: box1b,
             box2aCapitalGainDistCents: box2a,
@@ -276,39 +271,38 @@ export function createConsolidatedCsvAccumulator(
             ...(state ? { state } : {}),
           });
           form1099Divs.push(record);
-          attachIdentity(record, row);
+          attachIdentity(record, row, cols);
           const capped = cappedGainWarning(label, box2a, box2b, box2d);
           if (capped) warningTracker.push(capped);
         }
-        warningTracker.warnUnmappedColumns(row, activeHeaders, activeRawHeaders, mappedIndices, "DIV", label, hasMappedAmount);
+        warningTracker.warnUnmappedColumns(row, activeHeaders, activeRawHeaders, cols.mappedIndices, "DIV", label, hasMappedAmount);
       } catch (err) {
         throw new Error(`${label}: ${err instanceof Error ? err.message : "invalid 1099-DIV row"}`, { cause: err });
       }
       return;
     }
 
-    if (activeKind === "int") {
+    if (activeKind === "int" && activeIntCols) {
       if (tag !== CONSOLIDATED_INT_TAG || row.length < 4) {
         warningTracker.push(`${label}: skipped unrecognized row in 1099-INT section`);
         return;
       }
       try {
-        const mappedIndices = new Set<number>([0]);
-        const cell = (...names: string[]) => readMappedCell(row, activeHeaders, mappedIndices, ...names);
-        const box1 = moneyOrZero(cell("intincome", "interestincome"));
-        const box2 = outflowOrZero(cell("earlywithdrawalpenalty", "earlywdpenalty"));
-        const box3 = moneyOrZero(cell("intusbonds", "ustreasuryinterest"));
-        const box4 = outflowOrZero(cell("fedtaxwh", "federalincometaxwithheld"));
-        const box6 = outflowOrZero(cell("fortaxpd", "foreigntaxpaid", "box6foreigntaxpaid", "6foreigntaxpaid", "box6"));
-        const box8 = moneyOrZero(cell("taxexpmtint", "taxexemptinterest"));
-        const box9 = moneyOrZero(cell("pabint", "specifiedprivateactivitybondinterest"));
-        const state = normalizeState(cell("state", "state1", "statecode", "box15state", "15state"));
-        const box17 = outflowOrZero(cell(...STATE_WH_COLS, "box17statetaxwithheld", "17statetaxwithheld"));
+        const cols = activeIntCols;
+        const box1 = moneyOrZero(cellAt(row, cols.box1));
+        const box2 = outflowOrZero(cellAt(row, cols.box2));
+        const box3 = moneyOrZero(cellAt(row, cols.box3));
+        const box4 = outflowOrZero(cellAt(row, cols.box4));
+        const box6 = outflowOrZero(cellAt(row, cols.box6));
+        const box8 = moneyOrZero(cellAt(row, cols.box8));
+        const box9 = moneyOrZero(cellAt(row, cols.box9));
+        const state = normalizeState(cellAt(row, cols.state));
+        const box17 = outflowOrZero(cellAt(row, cols.box17));
         const hasMappedAmount = Boolean(box1 || box2 || box3 || box4 || box6 || box8 || box9 || box17);
         if (hasMappedAmount) {
           const record = Form1099IntSchema.parse({
             id: `csv-int-${i + 1}`,
-            payer: resolvePayer(row, activeHeaders, broker),
+            payer: resolvePayerAt(row, cols, broker),
             box1InterestCents: box1,
             ...(box2 ? { box2EarlyWithdrawalPenaltyCents: box2 } : {}),
             box3UsTreasuryInterestCents: box3,
@@ -320,9 +314,9 @@ export function createConsolidatedCsvAccumulator(
             ...(state ? { state } : {}),
           });
           form1099Ints.push(record);
-          attachIdentity(record, row);
+          attachIdentity(record, row, cols);
         }
-        warningTracker.warnUnmappedColumns(row, activeHeaders, activeRawHeaders, mappedIndices, "INT", label, hasMappedAmount);
+        warningTracker.warnUnmappedColumns(row, activeHeaders, activeRawHeaders, cols.mappedIndices, "INT", label, hasMappedAmount);
       } catch (err) {
         throw new Error(`${label}: ${err instanceof Error ? err.message : "invalid 1099-INT row"}`, { cause: err });
       }

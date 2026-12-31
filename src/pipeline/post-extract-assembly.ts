@@ -119,7 +119,7 @@ export function registerNativeBatchMeta(
     const entry = keyedRecords[index];
     if (!entry) continue;
     const { record, key: valueKey } = entry;
-    const key = nativeIdentityKey(record, valueKey, pageIdentity, meta.accountIds, meta.lifecycles, item, batch.kind);
+    const key = nativeIdentityKey(record, valueKey, pageIdentity, meta.accountIds, meta.lifecycles, item, batch.kind, statementMeta);
     const occurrence = isNative && !isLot ? 0 : (occurrences.get(key) ?? 0);
     occurrences.set(key, occurrence + 1);
     meta.identities.set(record, JSON.stringify([key, occurrence]));

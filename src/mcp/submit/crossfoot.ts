@@ -1,11 +1,12 @@
 import { type NormalizedPage, verifyW2Identities } from "../../ai/index.js";
+import { attachCapitalLotLifecycle } from "../../pipeline/capital-lot-lifecycle.js";
 import { crossfootBoxes } from "../../pipeline/crossfoot.js";
 import { normalizePersistedAccountLast4 } from "../../pipeline/draft-lifecycle-merge.js";
 import { normalizeNativeOwnerHint, normalizeNativeRecipient } from "../../pipeline/ingest-records.js";
 import { reconcileNativeBrokerSales } from "../../pipeline/native-pdf/native-1099-b.js";
 import { collectNativePageWarnings } from "../../pipeline/native-pdf/native-page-warnings.js";
 import { nativeRecordIdentity } from "../../pipeline/native-pdf/native-pdf-records.js";
-import { attachRecordLifecycles, type RecordLifecycles } from "../../pipeline/statement-lifecycle.js";
+import type { RecordLifecycles } from "../../pipeline/statement-lifecycle.js";
 import { Box12EntrySchema, type CapitalLot } from "../../tax/core/schemas.js";
 import { printedWashSaleCents } from "../core/wash-sale-helpers.js";
 import { statementEvidenceOrder } from "./pages.js";
@@ -67,6 +68,49 @@ export function reconcileSubmittedPages(
         state.findings.push({ code: warning.code, message: warning.message, ...(warning.path ? { path: warning.path } : {}) });
       }
     }
+    if (lifecycles) {
+      const orderedEntries = sales.kept
+        .filter((entry) => states[entry.pageIndex] !== undefined && !(entry.detail && projectedRows.has(entry.detail)))
+        .map((entry, order) => ({
+          entry,
+          order,
+          isContinuation: states[entry.pageIndex]?.page?.pageKind === "continuation" ? 1 : 0,
+          explicitPage: states[entry.pageIndex]?.explicitPageNumber,
+        }))
+        .sort((a, b) =>
+          a.explicitPage !== undefined && b.explicitPage !== undefined
+            ? a.explicitPage - b.explicitPage || a.order - b.order
+            : a.isContinuation - b.isContinuation || a.order - b.order,
+        );
+      for (const { entry } of orderedEntries) {
+        const state = states[entry.pageIndex];
+        if (state === undefined) continue;
+        const native = nativeRecordIdentity(entry.lot);
+        const account = native?.accountLast4 ?? entry.detail?.accountLast4 ?? entry.lot.accountId?.replace(/^\*+/, "") ?? null;
+        const recipient = normalizeNativeRecipient(native?.recipientName);
+        const ownerHint = normalizeNativeOwnerHint(native?.ownerHint);
+        const kind = entry.lot.source === "crypto" ? "crypto" : "1099_b";
+        const isCorrectedLot = Boolean(native?.corrected || entry.detail?.corrected);
+        const meta = attachCapitalLotLifecycle({
+          record: entry.lot,
+          lifecycles,
+          documentIndex: groupDocumentIndex,
+          pageIndex: Math.max(0, (state.pageNumber ?? entry.pageIndex + 1) - 1),
+          kind,
+          broker: entry.lot.broker,
+          account,
+          recipient,
+          ownerHint,
+          corrected: isCorrectedLot,
+        });
+        if (meta.lifecycle === "corrected") entry.lot.corrected = true;
+        const accountSuffix = normalizePersistedAccountLast4(meta.account);
+        if (accountSuffix && !entry.lot.accountLast4) entry.lot.accountLast4 = accountSuffix;
+        if (!entry.lot.ownerHint && (meta.ownerHint === "primary" || meta.ownerHint === "spouse" || meta.ownerHint === "joint")) {
+          entry.lot.ownerHint = meta.ownerHint;
+        }
+      }
+    }
     for (const entry of sales.kept) {
       const state = states[entry.pageIndex];
       if (state === undefined) continue;
@@ -81,29 +125,6 @@ export function reconcileSubmittedPages(
         continue;
       }
       if (state.pathDigest) entry.lot.id = tagLocalLotId(entry.lot.id, state.pathDigest);
-      if (lifecycles) {
-        const native = nativeRecordIdentity(entry.lot);
-        const account = native?.accountLast4 ?? entry.detail?.accountLast4 ?? entry.lot.accountId?.replace(/^\*+/, "") ?? null;
-        const recipient = normalizeNativeRecipient(native?.recipientName);
-        const ownerHint = normalizeNativeOwnerHint(native?.ownerHint);
-        const kind = entry.lot.source === "crypto" ? "crypto" : "1099_b";
-        const isCorrectedLot = Boolean(native?.corrected || entry.detail?.corrected);
-        if (isCorrectedLot) entry.lot.corrected = true;
-        const accountSuffix = normalizePersistedAccountLast4(account);
-        if (accountSuffix && !entry.lot.accountLast4) entry.lot.accountLast4 = accountSuffix;
-        attachRecordLifecycles(
-          [entry.lot],
-          lifecycles,
-          { lifecycle: isCorrectedLot ? "corrected" : "normal", account, uniqueAccount: null, recipient, ownerHint, continuation: false },
-          "normal",
-          {
-            documentIndex: groupDocumentIndex,
-            pageIndex: Math.max(0, (state.pageNumber ?? entry.pageIndex + 1) - 1),
-            statementKey: `native:${groupDocumentIndex}:${kind}:${account ?? ""}:${recipient ?? ""}:${ownerHint ?? ""}`,
-          },
-          kind,
-        );
-      }
       lots.push(entry.lot);
       state.extracted.push(entry.lot);
       state.counts.capitalLots = (state.counts.capitalLots ?? 0) + 1;
