@@ -5,6 +5,7 @@ import { mapMoMo1040FieldsPyNr } from "../../../src/export/states/pynr-ia-ks-mo-
 import { planStatePdfExports } from "../../../src/export/states/state-acroform-registry.js";
 import { reconcileStateReadback } from "../../../src/export/states/state-reconcile.js";
 import { d } from "../../../src/tax/core/index.js";
+import { sumSafeCents } from "../../../src/tax/core/money.js";
 import type { FilingStatus, RoundingMode, TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
 
@@ -81,6 +82,63 @@ function buildMoWftcDraft(params: {
     ...(params.residency
       ? { partYearStates: [{ state: "MO" as const, residency: params.residency, apportionmentRatio: params.apportionmentRatio ?? 0.5 }] }
       : {}),
+  };
+}
+
+function buildMoWftcOstcDraft(params: { taxYear: TaxYear; roundingMode: RoundingMode; apportionmentRatio: number }): TaxReturnInputDraft {
+  const moWagesCents = d(30_000);
+  const ksWagesCents = d(15_000);
+  const deps = [
+    {
+      age: 4,
+      tin: "work_ssn" as const,
+      meetsCitizenshipRequirement: true,
+      qualifyingChildUnder17: true,
+      eicDetails: { qualifyingForEic: true },
+    },
+  ];
+  return {
+    taxYear: params.taxYear,
+    filingStatus: "hoh",
+    roundingMode: params.roundingMode,
+    state: "MO",
+    w2s: [
+      {
+        id: "w-mo",
+        owner: "primary",
+        employer: "Missouri Employer",
+        state: "MO",
+        box1WagesCents: moWagesCents,
+        box2FedWithheldCents: 0,
+        box17StateWithheldCents: 0,
+      },
+      {
+        id: "w-ks",
+        owner: "primary",
+        employer: "Kansas Employer",
+        state: "KS",
+        box1WagesCents: ksWagesCents,
+        box2FedWithheldCents: 0,
+        box17StateWithheldCents: 0,
+      },
+    ],
+    federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: deps },
+    earnedIncomeCredit: {
+      qualifyingChildrenCount: 1,
+      meetsAgeAndResidencyRules: true,
+      allRequiredSsnsValidForEmployment: true,
+      isQualifyingChildOfAnother: false,
+    },
+    partYearStates: [
+      { state: "MO", residency: "part_year", apportionmentRatio: params.apportionmentRatio },
+      {
+        state: "KS",
+        residency: "nonresident",
+        apportionmentRatio: 1 - params.apportionmentRatio,
+        doubleTaxedIncomeCents: ksWagesCents,
+        actualOtherStateTaxPaidCents: d(400),
+      },
+    ],
   };
 }
 
@@ -309,6 +367,58 @@ describe("Missouri part-year Working Family Tax Credit post-apportionment (RSMo 
         } else {
           expect(Math.abs(netFromLines - whole(py.totalTaxCents))).toBeLessThanOrEqual(1);
         }
+        expect(mapped.warnings.some((w) => w.includes("MO_WFTC_IN_PAYMENTS"))).toBe(true);
+
+        const plan = planStatePdfExports(pyInput, pyResult).find((p) => p.code === "MO");
+        const mo1040Spec = plan?.specs.find((s) => s.key === "mo_1040");
+        if (!mo1040Spec) throw new Error("Missing mo_1040 spec");
+        expect(() => reconcileStateReadback(mo1040Spec, mapped, pyInput, py, pyResult, residency)).not.toThrow();
+      }
+    }
+  });
+
+  it("pairs part-year MO-WFTC with an other-state tax credit on lines 33/36/44 and passes strict readback", () => {
+    const F = MO_MO1040_FIELDS;
+    const whole = (cents: number) => Math.round(cents / 100);
+    for (const taxYear of [2025, 2026] as const) {
+      for (const roundingMode of ["cents", "wholeDollar"] as const) {
+        const pyInput = buildMoWftcOstcDraft({ taxYear, roundingMode, apportionmentRatio: 0.6667 });
+        const pyResult = calculateReturn(pyInput);
+        const py = moRow(pyResult);
+        const residency = pyInput.partYearStates?.[0];
+        const appliedWftc = lineCents(pyResult, "PostCredit");
+        const preCreditTax = lineCents(pyResult, "PreCreditTax");
+        const ostc = py.otherStateTaxCreditCents ?? 0;
+
+        expect(appliedWftc).toBeGreaterThan(0);
+        expect(ostc).toBeGreaterThan(0);
+
+        const mapped = mapMoMo1040FieldsPyNr(pyInput, py, pyResult, residency);
+        expect(Number(mapped.text[F.balanceY])).toBe(whole(preCreditTax));
+        expect(Number(mapped.text[F.subtotalTaxY])).toBe(whole(preCreditTax - ostc));
+        expect(Number(mapped.text[F.totalTax])).toBe(whole(preCreditTax - ostc));
+        expect(Number(mapped.text[F.totalTax])).toBe(whole(py.totalTaxCents + appliedWftc));
+        expect(Number(mapped.text[F.workingFamilyCredit])).toBe(whole(appliedWftc));
+        const expectedTotalPayments = whole(
+          sumSafeCents([
+            py.withholdingCents,
+            py.localWithholdingCents ?? 0,
+            py.estimatedPaymentsCents,
+            py.refundableCreditsCents ?? 0,
+            appliedWftc,
+          ]),
+        );
+        expect(Math.abs(Number(mapped.text[F.totalPayments]) - expectedTotalPayments)).toBeLessThanOrEqual(1);
+        expect(
+          Math.abs(
+            Number(mapped.text[F.overpayment]) - Math.max(0, Number(mapped.text[F.totalPayments]) - Number(mapped.text[F.totalTax])),
+          ),
+        ).toBeLessThanOrEqual(1);
+        expect(
+          Math.abs(
+            Number(mapped.text[F.underpayment]) - Math.max(0, Number(mapped.text[F.totalTax]) - Number(mapped.text[F.totalPayments])),
+          ),
+        ).toBeLessThanOrEqual(1);
         expect(mapped.warnings.some((w) => w.includes("MO_WFTC_IN_PAYMENTS"))).toBe(true);
 
         const plan = planStatePdfExports(pyInput, pyResult).find((p) => p.code === "MO");

@@ -86,9 +86,10 @@ export function mapMoMo1040FieldsPyNr(
   const prePtetTax = ptet.prePtetTaxCents;
   const appliedWftc = stateLineCents(s, "PostCredit") ?? 0;
   const preWftcApportionedTax = stateLineCents(s, "PreCreditTax") ?? sumSafeCents([prePtetTax, appliedWftc]);
+  const totalTax = sumSafeCents([prePtetTax, appliedWftc]);
   const totalPayments = sumSafeCents([ptet.totalPaymentsCents, appliedWftc]);
-  const overpayment = Math.max(0, sumSafeCents([totalPayments, -preWftcApportionedTax]));
-  const underpayment = Math.max(0, sumSafeCents([preWftcApportionedTax, -totalPayments]));
+  const overpayment = Math.max(0, sumSafeCents([totalPayments, -totalTax]));
+  const underpayment = Math.max(0, sumSafeCents([totalTax, -totalPayments]));
   const warnings =
     appliedWftc > 0 && !base.warnings.some((msg) => msg.includes("MO_WFTC_IN_PAYMENTS"))
       ? [
@@ -112,8 +113,8 @@ export function mapMoMo1040FieldsPyNr(
       [F.taxY]: w(fullTax),
       [F.moPctY]: pct,
       [F.balanceY]: w(preWftcApportionedTax),
-      [F.subtotalTaxY]: w(preWftcApportionedTax),
-      [F.totalTax]: w(preWftcApportionedTax),
+      [F.subtotalTaxY]: w(totalTax),
+      [F.totalTax]: w(totalTax),
       [F.withholding]: w(withholding),
       [F.estimatedPayments]: w(s.estimatedPaymentsCents),
       [F.miscCredits]: w(ptet.ptetAppliedCents),
