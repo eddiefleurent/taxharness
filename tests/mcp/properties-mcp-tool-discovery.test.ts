@@ -558,4 +558,24 @@ describe("compact tool discovery", () => {
     expect(rankTools(registered, punctuationStorm, toolCategory)).toEqual([]);
     expect(performance.now() - t1).toBeLessThan(1_000);
   });
+
+  it("resolves short tool names in names lookups with schemas and deduplicates canonical matches", () => {
+    const compacted = new Map(compactToolDefinitions(registered).map((tool) => [tool.name, tool]));
+    const calc = compacted.get("taxharness_calculate");
+    const single = searchTools(registered, { names: ["calculate"] });
+    const singleMatches = matches(single);
+    expect(structured(single).notFound).toBeUndefined();
+    expect(singleMatches).toHaveLength(1);
+    expect(singleMatches[0]?.name).toBe("taxharness_calculate");
+    expect(singleMatches[0]?.inputSchema).toEqual(calc?.inputSchema);
+    expect(singleMatches[0]?.outputSchema).toEqual(calc?.outputSchema);
+
+    const deduped = searchTools(registered, { names: ["calculate", "taxharness_calculate", "CALCULATE"] });
+    expect(structured(deduped).total).toBe(1);
+    expect(matches(deduped).map((match) => match.name)).toEqual(["taxharness_calculate"]);
+
+    const headless = searchTools(resolveStdioTools(true), { names: ["ui_bridge_start", "calculate"] });
+    expect(matches(headless).map((match) => match.name)).toEqual(["taxharness_calculate"]);
+    expect(structured(headless).notFound).toEqual(["ui_bridge_start"]);
+  });
 });

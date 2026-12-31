@@ -302,9 +302,90 @@ describe("clean-agent MCP tool search ergonomics", () => {
       expectTop(query, expectedTools);
     }
   });
+
+  it("keeps generic tax return, delete return and workspace setup queries ranked", () => {
+    const taxReturn = topMatches("tax return", 10);
+    expect(taxReturn.length).toBeGreaterThan(0);
+    expect(taxReturn).toContain("taxharness_calculate");
+
+    const deleteReturn = topMatches("delete a return", 10);
+    expect(deleteReturn[0]).toBe("taxharness_hub_manage");
+    expect(deleteReturn).toContain("taxharness_workspace_patch");
+
+    const setup = topMatches("set up workspace", 10);
+    const openIndex = setup.indexOf("taxharness_workspace_open");
+    const patchIndex = setup.indexOf("taxharness_workspace_patch");
+    expect(openIndex).toBeGreaterThanOrEqual(0);
+    expect(patchIndex).toBeGreaterThanOrEqual(0);
+    expect(openIndex).toBeLessThan(patchIndex);
+
+    expect(topMatches("set up backup", 10)[0]).toBe("taxharness_workspace_export_snapshot");
+
+    const filler = searchMeta("to");
+    expect(filler.total).toBe(0);
+    expect(filler.names).toEqual([]);
+  });
+
+  it("returns no-match guidance for pure filler queries", () => {
+    const result = asRecord(searchTools(registered, { query: "to" }).structuredContent);
+    expect(result.total).toBe(0);
+    expect(result.matches).toEqual([]);
+    expect(String(result.next)).toContain("No tools matched");
+  });
 });
 
 it("ranks tool name fragments first", () => {
   for (const query of ["taxharness_ingest", "ingest", "GEST_FILE"]) expect(topMatches(query)[0], query).toBe("taxharness_ingest_files");
   expect(topMatches("wash_sale")[0]).toBe("taxharness_inspect_wash_sales");
+});
+
+it("ranks all 15 frozen intents and natural-language probes first with inline input schemas", () => {
+  const expectedTop1: readonly (readonly [string, string])[] = [
+    ["ingest W-2 and 1099 files", "taxharness_ingest_files"],
+    ["submit extracted W-2 data", "taxharness_submit_extraction"],
+    ["check missing tax breaks and gaps", "taxharness_check_gaps"],
+    ["explain a line on form 1040", "taxharness_explain_line"],
+    ["compare what-if scenarios", "taxharness_diff_returns"],
+    ["export filing packet pdf", "taxharness_filing_packet"],
+    ["calculate federal and state refund", "taxharness_calculate"],
+    ["validate return input", "taxharness_validate"],
+    ["open workspace", "taxharness_workspace_open"],
+    ["filing plan instructions", "taxharness_filing_plan"],
+    ["crypto 1099-DA wallet cost basis", "taxharness_fill_wallet_basis"],
+    ["wash sale 8949 capital loss", "taxharness_inspect_wash_sales"],
+    ["amend 1040-X return", "taxharness_amend_return"],
+    ["export TXF for TurboTax", "taxharness_txf"],
+    ["reconcile RSU equity comp W-2 1099-B", "taxharness_reconcile_equity_comp"],
+    ["submit W-2 form data", "taxharness_submit_extraction"],
+    ["archive a tax return", "taxharness_hub_archive"],
+    ["child tax credit eligibility", "taxharness_check_gaps"],
+    ["delete a W-2 from workspace", "taxharness_workspace_patch"],
+    ["add a deduction to my return", "taxharness_workspace_patch"],
+  ];
+  for (const [query, expected] of expectedTop1) {
+    const structured = asRecord(searchTools(registered, { query }).structuredContent);
+    const list = Array.isArray(structured.matches) ? structured.matches.map(asRecord) : [];
+    expect(list[0]?.name, query).toBe(expected);
+    expect(list[0]?.inputSchema, query).toEqual(expect.any(Object));
+  }
+});
+
+it("attaches inline schemas to the top 3 matches on multi-match queries and guides callers for remaining matches", () => {
+  const defaultRes = asRecord(searchTools(registered, { query: "open workspace" }).structuredContent);
+  const defaultMatches = Array.isArray(defaultRes.matches) ? defaultRes.matches.map(asRecord) : [];
+  expect(Number(defaultRes.total)).toBeGreaterThan(3);
+  expect(defaultMatches.slice(0, 3).every((match) => match.inputSchema !== undefined)).toBe(true);
+  expect(defaultMatches.slice(3).every((match) => match.inputSchema === undefined && match.outputSchema === undefined)).toBe(true);
+  expect(String(defaultRes.next)).toContain("names: [...]");
+  expect(String(defaultRes.next)).toContain("includeSchema: true");
+  expect(String(defaultRes.next)).toContain("remaining matches");
+
+  const withoutSchemas = asRecord(searchTools(registered, { query: "open workspace", includeSchema: false }).structuredContent);
+  const noSchemaMatches = Array.isArray(withoutSchemas.matches) ? withoutSchemas.matches.map(asRecord) : [];
+  expect(noSchemaMatches.every((match) => match.inputSchema === undefined && match.outputSchema === undefined)).toBe(true);
+
+  const allSchemas = asRecord(searchTools(registered, { query: "open workspace", includeSchema: true }).structuredContent);
+  const allSchemaMatches = Array.isArray(allSchemas.matches) ? allSchemas.matches.map(asRecord) : [];
+  expect(allSchemaMatches.every((match) => match.inputSchema !== undefined)).toBe(true);
+  expect(allSchemas.next).toBeUndefined();
 });

@@ -13,8 +13,29 @@ const COMMON_TAX_CONCEPTS: readonly string[] = [
 ];
 
 export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  taxharness_workspace_open: ["create workspace", "new workspace"],
-  taxharness_workspace_patch: ["edit", "update", "modify", "hsa", "student loan", "adjustments", "itemized", "dependents"],
+  taxharness_workspace_open: ["create workspace", "new workspace", "set up workspace", "setup workspace"],
+  taxharness_workspace_patch: [
+    "edit",
+    "update",
+    "modify",
+    "add",
+    "delete",
+    "remove",
+    "set",
+    "delete w-2",
+    "delete a w-2",
+    "remove w-2",
+    "remove a w-2",
+    "edit w-2",
+    "edit a w-2",
+    "update w-2",
+    "add w-2",
+    "hsa",
+    "student loan",
+    "adjustments",
+    "itemized",
+    "dependents",
+  ],
   taxharness_template: [
     "hsa",
     "8889",
@@ -67,6 +88,10 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     "1099",
     "1095-a",
     "w-2g",
+    "extracted w-2",
+    "submit w-2",
+    "w-2 data",
+    "w-2 form",
     "k-1",
     "schedule k-1",
     "1099-c",
@@ -200,7 +225,10 @@ export const INTENT_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   formula: ["why", "explain"],
 };
 
+export const DOMAIN_STOPWORDS: ReadonlySet<string> = new Set(["return", "tax"]);
+
 export const QUERY_STOPWORDS: ReadonlySet<string> = new Set([
+  "a",
   "an",
   "and",
   "are",
@@ -222,4 +250,5 @@ export const QUERY_STOPWORDS: ReadonlySet<string> = new Set([
   "to",
   "what",
   "which",
+  ...DOMAIN_STOPWORDS,
 ]);

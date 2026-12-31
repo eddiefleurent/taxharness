@@ -6,7 +6,7 @@ import type { HostOutcome } from "./sandbox/code-execute.js";
 import { CODE_LIMITS, type CodeLimits } from "./sandbox/code-execute.js";
 import { CODE_EXECUTE_TOOL, runCodeInWorker } from "./sandbox/code-sandbox.js";
 import type { StdioToolDispatcher, StdioToolOutcome } from "./stdio-dispatch.js";
-import { rankTools } from "./tool-search.js";
+import { lookupToolsByName, rankTools } from "./tool-search.js";
 
 export const TOOL_CATEGORIES = [
   "calculate",
@@ -181,19 +181,7 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
     ) {
       return fail("names must be an array of up to 20 tool name strings.");
     }
-    const byName = new Map(tools.map((tool) => [tool.name.toLowerCase(), tool]));
-    const seen = new Set<string>();
-    const found: McpToolDefinition[] = [];
-    const notFound: string[] = [];
-    for (const rawName of names) {
-      const trimmed = rawName.trim();
-      const key = trimmed.toLowerCase();
-      if (!trimmed || seen.has(key)) continue;
-      seen.add(key);
-      const match = byName.get(key);
-      if (match) found.push(match);
-      else notFound.push(trimmed);
-    }
+    const { found, notFound } = lookupToolsByName(tools, names);
     const withSchema = includeSchema !== false;
     return toolResult({
       total: found.length,
@@ -206,14 +194,26 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
   const inArea = tools.filter((tool) => category === undefined || toolCategory(tool.name) === category);
   const ranked = rankTools(inArea, text, toolCategory);
   const shown = ranked.slice(0, MAX_MATCHES);
-  const withSchema = includeSchema === true || ranked.length <= SCHEMA_MATCH_LIMIT;
+  const schemaLimit =
+    includeSchema === false
+      ? 0
+      : includeSchema === true
+        ? shown.length
+        : text.length > 0 || ranked.length <= SCHEMA_MATCH_LIMIT
+          ? SCHEMA_MATCH_LIMIT
+          : 0;
   return toolResult({
     total: ranked.length,
-    matches: shown.map((tool) => formatSearchMatch(tool, withSchema)),
+    matches: shown.map((tool, index) => formatSearchMatch(tool, index < schemaLimit)),
     ...(ranked.length === 0
       ? { next: "No tools matched. Omit query to browse every tool by area." }
-      : !withSchema
-        ? { next: "Pass names: [...] or includeSchema: true for input schemas." }
+      : includeSchema !== true && shown.length > schemaLimit
+        ? {
+            next:
+              schemaLimit > 0
+                ? "Pass names: [...] or includeSchema: true for input schemas on remaining matches."
+                : "Pass names: [...] or includeSchema: true for input schemas.",
+          }
         : {}),
   });
 }
