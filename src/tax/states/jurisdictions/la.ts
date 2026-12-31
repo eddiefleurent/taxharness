@@ -1,7 +1,9 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
+import { taxableAmountFor1099R } from "../../core/form-1099r-helpers.js";
 import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
 import { type Rational, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, StateResidency, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import { clampUnit, ONE, ZERO } from "../apportionment-ratio.js";
 import {
   bracketTable,
   buildCalculatedStateResult,
@@ -61,6 +63,55 @@ const LA_PUBLIC_PENSION_WARNING: EngineWarning = {
     "Louisiana fully exempts federal, military, and qualifying Louisiana public pensions separately from the R.S. 47:44.1 age-65 retirement cap. Confirm whether any capped pension qualifies for full exemption on Schedule E.",
 };
 
+const LA_PART_YEAR_RETIREMENT_WARNING: EngineWarning = {
+  code: "LA_PART_YEAR_RETIREMENT_EXEMPTION_REVIEW",
+  message:
+    "Louisiana part-year Form IT-540B limits the age-65 retirement exemption (La. R.S. 47:44.1) to Louisiana-tagged Form 1099-R distributions received while a Louisiana resident; verify your Louisiana-period retirement exemption before filing.",
+};
+
+function normalizedState(state?: string): string {
+  return state?.trim().toUpperCase() ?? "";
+}
+
+function laTaggedRetirementIncomeCents(input: TaxReturnInput, owner: "primary" | "spouse"): number {
+  return Math.max(
+    0,
+    sumSafeCents(
+      input.form1099Rs
+        .filter((r) => (r.owner ?? "primary") === owner && normalizedState(r.state) === "LA")
+        .map((r) => Math.max(0, taxableAmountFor1099R(r))),
+    ),
+  );
+}
+
+function laPartYearRetirementExemption(
+  input: TaxReturnInput,
+  federal: StateFederalContext,
+): { cents: number; hitCap: boolean; needsReviewWarning: boolean } {
+  const capCents = RETIREMENT_EXEMPTION_CAP_CENTS[input.taxYear];
+  const primaryEligible = isPrimaryAtLeastAge(input, 65);
+  const spouseEligible = isJointSpouseReturn(input) && isSpouseAtLeastAge(input, 65);
+  if (!primaryEligible && !spouseEligible) {
+    return { cents: 0, hitCap: false, needsReviewWarning: false };
+  }
+  const primaryLaIncome = primaryEligible ? laTaggedRetirementIncomeCents(input, "primary") : 0;
+  const spouseLaIncome = spouseEligible ? laTaggedRetirementIncomeCents(input, "spouse") : 0;
+  const primaryCents = Math.min(primaryLaIncome, capCents);
+  const spouseCents = Math.min(spouseLaIncome, capCents);
+  const hitCap = (primaryEligible && primaryLaIncome > capCents) || (spouseEligible && spouseLaIncome > capCents);
+  const hasEligibleFederalRetirement =
+    (primaryEligible && laRetirementIncomeCents(federal, "primary") > 0) ||
+    (spouseEligible && laRetirementIncomeCents(federal, "spouse") > 0);
+  const eligible1099Rs = input.form1099Rs.filter((r) => {
+    const owner = r.owner ?? "primary";
+    return (owner === "primary" ? primaryEligible : spouseEligible) && taxableAmountFor1099R(r) > 0;
+  });
+  const hasUnseparated1099R = eligible1099Rs.some((r) => normalizedState(r.state).length === 0);
+  const hasAnyTagged1099R = eligible1099Rs.some((r) => normalizedState(r.state).length > 0);
+  const needsReviewWarning = hasEligibleFederalRetirement && (hasUnseparated1099R || !hasAnyTagged1099R);
+  return { cents: sumSafeCents([primaryCents, spouseCents]), hitCap, needsReviewWarning };
+}
+
 function laRetirementExemption(input: TaxReturnInput, federal: StateFederalContext): { cents: number; hitCap: boolean } {
   const capCents = RETIREMENT_EXEMPTION_CAP_CENTS[input.taxYear];
   const primaryIncome = laRetirementIncomeCents(federal, "primary");
@@ -113,7 +164,8 @@ export const LA_STATE_MODULE: StateModule<"LA"> = {
       input.taxYear <= 2024 && federal.usedItemizedDeduction === true
         ? math.line(Math.max(0, sumSafeCents([federal.deductionCents, -federalStandardDeductionCents(input, federal)])))
         : 0;
-    const totalDeductionAndExemptionCents = sumSafeCents([standardDeductionCents, extraExemptionCents, retirementExemptionCents]);
+    const proratableDeductionCents = sumSafeCents([standardDeductionCents, extraExemptionCents]);
+    const totalDeductionAndExemptionCents = sumSafeCents([proratableDeductionCents, retirementExemptionCents]);
     const taxableIncomeCents = Math.max(0, sumSafeCents([laAgiCents, -totalDeductionAndExemptionCents, -excessItemizedCents]));
     const jointBrackets = USES_JOINT_BRACKETS[input.filingStatus];
     const brackets = input.taxYear <= 2024 && jointBrackets ? scaledBrackets(BRACKETED[input.taxYear], 2, 1) : BRACKETED[input.taxYear];
@@ -186,44 +238,82 @@ export const LA_STATE_MODULE: StateModule<"LA"> = {
       code: "LA" as const,
       formName: "Form IT-540B",
       totalIncomeCents: laAgiCents,
-      deductionCents: totalDeductionAndExemptionCents,
+      deductionCents: proratableDeductionCents,
       taxBeforeCredits: (taxableCents: number, prorate: (cents: number) => number) =>
-        taxOn(taxableCents, prorate(totalDeductionAndExemptionCents)),
+        taxOn(taxableCents, prorate(proratableDeductionCents)),
       credits: { nonrefundableCents: cdcc.nonrefundableCents, refundableCents: totalRefundableCents },
       lines: { income: "1", deduction: "3", taxable: "4", tax: "5" },
     };
+    const baseApportionment = proratedDeductionApportionment(baseApportionmentPlan, math);
     return {
       ...resident,
-      apportionment:
-        excessItemizedCents <= 0
-          ? proratedDeductionApportionment(baseApportionmentPlan, math)
-          : {
-              worldwideIncomeCents: () => laAgiCents,
-              calculate: (entry: StateResidency, ratio: Rational) => {
-                const proratedStdCents = math.applyRationalRate(totalDeductionAndExemptionCents, ratio.num, ratio.den);
-                const proratedExcessCents = math.applyRationalRate(excessItemizedCents, ratio.num, ratio.den);
-                const inner = proratedDeductionApportionment(
-                  {
-                    ...baseApportionmentPlan,
-                    unproratedDeductionCents: proratedExcessCents,
-                    taxBeforeCredits: (taxableCents) => taxOn(taxableCents, proratedStdCents),
-                  },
-                  math,
-                ).calculate(entry, ratio);
-                return {
-                  ...inner,
-                  lines: inner.lines.flatMap((row) =>
-                    row.line === "3"
-                      ? [
-                          { ...row, amountCents: proratedStdCents },
-                          { line: "10D", label: "Excess federal itemized personal deductions", amountCents: excessItemizedCents },
-                          { line: "10E", label: "Prorated excess federal itemized personal deductions", amountCents: proratedExcessCents },
-                        ]
-                      : [row],
-                  ),
-                };
-              },
-            },
+      apportionment: {
+        worldwideIncomeCents: () => laAgiCents,
+        calculate: (entry: StateResidency, ratio: Rational) => {
+          const partYearRetirement =
+            entry.residency === "part_year"
+              ? laPartYearRetirementExemption(input, federal)
+              : { cents: 0, hitCap: false, needsReviewWarning: false };
+          const hasSourceIncome = entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined;
+          const rawSourceCents = hasSourceIncome
+            ? Math.max(0, math.line(entry.stateSourceIncomeCents ?? 0))
+            : math.applyRationalRate(laAgiCents, ratio.num, ratio.den);
+          const laRetirementExemptionCents = Math.min(rawSourceCents, math.line(partYearRetirement.cents));
+          const adjustedSourceCents = Math.max(0, sumSafeCents([rawSourceCents, -laRetirementExemptionCents]));
+          const effectiveRatio =
+            laRetirementExemptionCents > 0 && entry.apportionmentRatio === undefined
+              ? adjustedSourceCents <= 0
+                ? ZERO
+                : laAgiCents > 0
+                  ? clampUnit({ num: BigInt(adjustedSourceCents), den: BigInt(laAgiCents) })
+                  : ONE
+              : ratio;
+          const effectiveEntry: StateResidency =
+            laRetirementExemptionCents > 0
+              ? { ...entry, apportionmentRatio: undefined, stateSourceIncomeCents: adjustedSourceCents }
+              : entry;
+          const inner =
+            excessItemizedCents <= 0
+              ? baseApportionment.calculate(effectiveEntry, effectiveRatio)
+              : (() => {
+                  const proratedStdCents = math.applyRationalRate(proratableDeductionCents, effectiveRatio.num, effectiveRatio.den);
+                  const proratedExcessCents = math.applyRationalRate(excessItemizedCents, effectiveRatio.num, effectiveRatio.den);
+                  const withExcess = proratedDeductionApportionment(
+                    {
+                      ...baseApportionmentPlan,
+                      unproratedDeductionCents: proratedExcessCents,
+                      taxBeforeCredits: (taxableCents) => taxOn(taxableCents, proratedStdCents),
+                    },
+                    math,
+                  ).calculate(effectiveEntry, effectiveRatio);
+                  return {
+                    ...withExcess,
+                    lines: withExcess.lines.flatMap((row) =>
+                      row.line === "3"
+                        ? [
+                            { ...row, amountCents: proratedStdCents },
+                            { line: "10D", label: "Excess federal itemized personal deductions", amountCents: excessItemizedCents },
+                            {
+                              line: "10E",
+                              label: "Prorated excess federal itemized personal deductions",
+                              amountCents: proratedExcessCents,
+                            },
+                          ]
+                        : [row],
+                    ),
+                  };
+                })();
+          const extraWarnings = partYearRetirement.needsReviewWarning ? [LA_PART_YEAR_RETIREMENT_WARNING] : [];
+          const excludeResidentWarningCodes =
+            laRetirementExemptionCents <= 0 || !partYearRetirement.hitCap ? (["LA_PUBLIC_PENSION_REVIEW"] as const) : undefined;
+          return {
+            ...inner,
+            ...(laRetirementExemptionCents > 0 ? { ostcIncomeBaseCents: adjustedSourceCents } : {}),
+            ...(extraWarnings.length > 0 ? { warnings: [...(inner.warnings ?? []), ...extraWarnings] } : {}),
+            ...(excludeResidentWarningCodes ? { excludeResidentWarningCodes } : {}),
+          };
+        },
+      },
     };
   },
 };
