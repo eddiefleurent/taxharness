@@ -17,21 +17,18 @@ TRANSITIVE_IMPORT_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/core/eic-params.ts",
     "src/tax/core/form-2441.ts",
     "src/tax/core/individual-breaks-params.ts",
-    "src/tax/core/params-years-builders.ts",
     "src/tax/core/salt-limit.ts",
     "src/tax/core/schedule-h-form-2210-params.ts",
     "src/tax/core/schemas-info-returns.ts",
     "src/tax/core/social-security.ts",
-    "src/tax/dependent-credits-special.ts",
     "src/tax/filed-values.ts",
-    "src/tax/foreign-tax-credit.ts",
     "src/tax/form-1116-vintages.ts",
     "src/tax/form-5329-part9.ts",
     "src/tax/schedule-k1.ts",
     "src/tax/se-benefits.ts",
 })
-MAX_TRANSITIVE_IMPORT_ALLOWLIST = 17
-MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST = 15
+MAX_TRANSITIVE_IMPORT_ALLOWLIST = 14
+MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST = 13
 
 
 def check_runner_reachability(
