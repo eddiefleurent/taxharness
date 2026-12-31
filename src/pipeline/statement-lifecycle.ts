@@ -81,7 +81,7 @@ export function reconcileKind<T extends object>(
   if (!lifecycles || records.length === 0) return { kept: [...records], superseded: 0 };
   const originalIndex = new ScopeIndex();
   const correctedIndex = new ScopeIndex();
-  const unmatchedCorrectedScopes: ScopeKey[] = [];
+  const unmatchedCorrectedScopes: Array<{ scope: ScopeKey; statementKey?: string }> = [];
   const originalCandidates: EventScopedCandidate<T>[] = [];
   const normalStatementsByParty = new Map<string, Map<string, string | null>>();
   const normalCandidates: EventScopedCandidate<T>[] = [];
@@ -107,21 +107,36 @@ export function reconcileKind<T extends object>(
     scopes[i] = scope;
     if (meta.lifecycle === "corrected") {
       if (eventDatesOf) {
-        correctedCandidates.push({ record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched) });
+        correctedCandidates.push({
+          record,
+          scope,
+          dates: eventDatesOf(record),
+          matched: Boolean(meta.matched),
+          statementKey: meta.statementKey,
+        });
       } else {
-        correctedIndex.add(scope);
-        if (!meta.matched) unmatchedCorrectedScopes.push(scope);
+        correctedIndex.add(scope, meta.statementKey);
+        if (!meta.matched) unmatchedCorrectedScopes.push({ scope, statementKey: meta.statementKey });
       }
     } else if (meta.lifecycle === "superseded_original") {
-      if (eventDatesOf) originalCandidates.push({ record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched) });
-      else originalIndex.add(scope);
+      if (eventDatesOf) {
+        originalCandidates.push({
+          record,
+          scope,
+          dates: eventDatesOf(record),
+          matched: Boolean(meta.matched),
+          statementKey: meta.statementKey,
+        });
+      } else {
+        originalIndex.add(scope, meta.statementKey);
+      }
     } else if (meta.lifecycle === "normal" && scope.party) {
       if (eventDatesOf) {
-        const cand = { record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched) };
+        const cand = { record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched), statementKey: meta.statementKey };
         normalCandidates.push(cand);
         originalCandidates.push(cand);
       } else {
-        originalIndex.add(scope);
+        originalIndex.add(scope, meta.statementKey);
       }
       const key = partyOwnerKey(scope);
       const statements = normalStatementsByParty.get(key) ?? new Map<string, string | null>();
@@ -135,8 +150,8 @@ export function reconcileKind<T extends object>(
   const partyCounts = eventResolution ? undefined : buildPartyStatementCounts(normalStatementsByParty);
   const unidentifiedIndex = new ScopeIndex();
   if (!eventResolution) {
-    for (const scope of unmatchedCorrectedScopes) {
-      if (!originalIndex.hasStrongMatch(scope)) unidentifiedIndex.add(scope);
+    for (const entry of unmatchedCorrectedScopes) {
+      if (!originalIndex.hasStrongMatch(entry.scope, entry.statementKey)) unidentifiedIndex.add(entry.scope, entry.statementKey);
     }
   }
   const kept: T[] = [];
@@ -149,9 +164,12 @@ export function reconcileKind<T extends object>(
     if (meta?.lifecycle === "corrected" && scope) {
       const hasMatchingOriginal = eventDatesOf
         ? originalCandidates.some(
-            (original) => scopesCompatible(original.scope, scope) && form3921DatesCompatible(original.dates, eventDatesOf(record)),
+            (original) =>
+              (original.statementKey === undefined || meta.statementKey === undefined || original.statementKey !== meta.statementKey) &&
+              scopesCompatible(original.scope, scope) &&
+              form3921DatesCompatible(original.dates, eventDatesOf(record)),
           )
-        : originalIndex.hasCompatible(scope);
+        : originalIndex.hasCompatible(scope, meta.statementKey);
       if (!hasMatchingOriginal) {
         addLifecycleWarning(
           warnings,
@@ -168,9 +186,9 @@ export function reconcileKind<T extends object>(
       continue;
     }
     const supersededByEvent = eventResolution?.superseded.has(record) ?? false;
-    const strong = !eventResolution && correctedIndex.hasStrongMatch(scope);
+    const strong = !eventResolution && correctedIndex.hasStrongMatch(scope, meta.statementKey);
     const counts = partyCounts?.get(partyOwnerKey(scope));
-    const unambiguousSingle = !eventResolution && !strong && unidentifiedIndex.hasUnambiguousSuperseder(scope, counts);
+    const unambiguousSingle = !eventResolution && !strong && unidentifiedIndex.hasUnambiguousSuperseder(scope, counts, meta.statementKey);
 
     if (meta.lifecycle === "superseded_original" || supersededByEvent || strong || unambiguousSingle) {
       superseded++;
@@ -184,11 +202,11 @@ export function reconcileKind<T extends object>(
     if (
       eventResolution
         ? eventResolution.accountScopedAmbiguous.has(record) || eventResolution.multiMatchAmbiguous.has(record)
-        : correctedIndex.hasCompatible(scope)
+        : correctedIndex.hasCompatible(scope, meta.statementKey)
     ) {
       const accountScoped = eventResolution
         ? eventResolution.accountScopedAmbiguous.has(record)
-        : counts?.total === 1 && scope.account === null && correctedIndex.hasCompatibleWithAccount(scope);
+        : counts?.total === 1 && scope.account === null && correctedIndex.hasCompatibleWithAccount(scope, meta.statementKey);
       const message = accountScoped
         ? `Original ${label} on ${pageLocation(meta)} has no account number and was not superseded by an account-scoped corrected statement. Both statements were kept for review before filing.`
         : `Multiple original ${label} statements match the same payer as a corrected statement on ${pageLocation(meta)} without a matching account or recipient. Both statements were kept for review before filing.`;

@@ -258,6 +258,7 @@ export interface EventScopedCandidate<T> {
   scope: ScopeKey;
   dates: EventDateKey;
   matched: boolean;
+  statementKey?: string;
 }
 
 export function resolveEventScopedSupersession<T>(
@@ -271,7 +272,12 @@ export function resolveEventScopedSupersession<T>(
     (orig.scope.account === null && corr.scope.account !== null ? accountScopedAmbiguous : multiMatchAmbiguous).add(orig.record);
   };
   for (const corr of corrected) {
-    const compat = normals.filter((orig) => scopesCompatible(orig.scope, corr.scope) && form3921DatesCompatible(orig.dates, corr.dates));
+    const compat = normals.filter(
+      (orig) =>
+        (orig.statementKey === undefined || corr.statementKey === undefined || orig.statementKey !== corr.statementKey) &&
+        scopesCompatible(orig.scope, corr.scope) &&
+        form3921DatesCompatible(orig.dates, corr.dates),
+    );
     if (compat.length === 0) continue;
     if (corr.matched) {
       for (const orig of compat) flagCandidate(orig, corr);
