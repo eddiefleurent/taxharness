@@ -21,17 +21,17 @@ export const EQUIVALENT_MUTANTS_INTAKE: Readonly<Record<string, EquivalenceEntry
     mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: gain, sign: -1 },|1->2#1"]:
     mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
-  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|: [{ value: row.proceedsCents ?? 0, sign: 1 }, { value: row.basisCents ?? 0, sign: -1 }, ...washTerm(row.washSaleCents)],|row.proceedsCents ?? 0->row.proceedsCents#1"]:
+  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: row.proceedsCents ?? 0, sign: 1 },|row.proceedsCents ?? 0->row.proceedsCents#1"]:
     mathEntry("A missing operand fails the complete-amount guard before interval evaluation. Defined operands bypass the fallback."),
-  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|: [{ value: row.proceedsCents ?? 0, sign: 1 }, { value: row.basisCents ?? 0, sign: -1 }, ...washTerm(row.washSaleCents)],|0->1#1"]:
+  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: row.proceedsCents ?? 0, sign: 1 },|0->1#1"]:
     mathEntry("A missing operand fails the complete-amount guard before interval evaluation. Defined operands bypass the fallback."),
-  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|: [{ value: row.proceedsCents ?? 0, sign: 1 }, { value: row.basisCents ?? 0, sign: -1 }, ...washTerm(row.washSaleCents)],|row.basisCents ?? 0->row.basisCents#1"]:
+  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: row.basisCents ?? 0, sign: -1 },|row.basisCents ?? 0->row.basisCents#1"]:
     mathEntry("A missing operand fails the complete-amount guard before interval evaluation. Defined operands bypass the fallback."),
-  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|: [{ value: row.proceedsCents ?? 0, sign: 1 }, { value: row.basisCents ?? 0, sign: -1 }, ...washTerm(row.washSaleCents)],|0->1#2"]:
+  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: row.basisCents ?? 0, sign: -1 },|0->1#1"]:
     mathEntry("A missing operand fails the complete-amount guard before interval evaluation. Defined operands bypass the fallback."),
-  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|: [{ value: row.proceedsCents ?? 0, sign: 1 }, { value: row.basisCents ?? 0, sign: -1 }, ...washTerm(row.washSaleCents)],|1->0#2"]:
+  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: row.basisCents ?? 0, sign: -1 },|1->0#1"]:
     mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
-  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|: [{ value: row.proceedsCents ?? 0, sign: 1 }, { value: row.basisCents ?? 0, sign: -1 }, ...washTerm(row.washSaleCents)],|1->2#2"]:
+  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: row.basisCents ?? 0, sign: -1 },|1->2#1"]:
     mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: summary.proceedsCents ?? 0, sign: 1 },|summary.proceedsCents ?? 0->summary.proceedsCents#1"]:
     mathEntry("A missing operand fails the complete-amount guard before interval evaluation. Defined operands bypass the fallback."),
@@ -52,6 +52,14 @@ export const EQUIVALENT_MUTANTS_INTAKE: Readonly<Record<string, EquivalenceEntry
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: gainLossCents, sign: -1 },|1->0#1"]:
     mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|{ value: gainLossCents, sign: -1 },|1->2#1"]:
+    mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
+  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|value === undefined ? [] : [{ value, sign: -1, nonnegative: true }];|1->0#1"]:
+    mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
+  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|value === undefined ? [] : [{ value, sign: -1, nonnegative: true }];|1->2#1"]:
+    mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
+  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|if (marketDiscountCents !== undefined) terms.push({ value: marketDiscountCents, sign: -1, nonnegative: true });|1->0#1"]:
+    mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
+  ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|if (marketDiscountCents !== undefined) terms.push({ value: marketDiscountCents, sign: -1, nonnegative: true });|1->2#1"]:
     mathEntry("The sign is negative one. Changing its magnitude gives zero or negative two, both selecting the same subtraction branch as every sign other than positive one."),
   ["src/ai/native-pdf/native-pdf-statement.ts|verifyStatementTotals|(summary.summary.rowCount ?? 0) > 0 |||summary.summary.rowCount ?? 0->summary.summary.rowCount#1"]:
     mathEntry("An absent row count fails the positive comparison both as undefined and as zero."),

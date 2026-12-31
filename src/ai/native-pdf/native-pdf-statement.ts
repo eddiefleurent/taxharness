@@ -229,7 +229,12 @@ export function verifyStatementTotals(
         gain === undefined ||
         (summary.proceedsCents !== undefined &&
           summary.basisCents !== undefined &&
-          sumSafeCents([summary.proceedsCents, -summary.basisCents, summary.washSaleCents ?? 0]) === gain);
+          sumSafeCents([
+            summary.proceedsCents,
+            -summary.basisCents,
+            summary.washSaleCents ?? 0,
+            -(summary.summary.marketDiscountCents ?? 0),
+          ]) === gain);
       const grouped = rollups.get(summary);
       const rollup =
         grouped && overlapping.every((detail) => grouped.some((child) => matchesScope(child, detail)))
@@ -270,18 +275,26 @@ export function verifyStatementTotals(
       if (!gainMatches || (gain !== undefined && summary.summary.wholeDollar === true && gainDetails.length > 0)) {
         const washTerm = (value: number | undefined): IntervalTerm[] =>
           value === undefined ? [] : [{ value, sign: 1, nonnegative: true }];
+        const discountTerm = (value: number | undefined): IntervalTerm[] =>
+          value === undefined ? [] : [{ value, sign: -1, nonnegative: true }];
         const terms: IntervalTerm[] = [
           { value: gain, sign: -1 },
           ...(gainDetails.length
             ? gainDetails.flatMap((row): IntervalTerm[] =>
                 row.detail.gainLossCents !== undefined
                   ? [{ value: row.detail.gainLossCents, sign: 1 }]
-                  : [{ value: row.proceedsCents ?? 0, sign: 1 }, { value: row.basisCents ?? 0, sign: -1 }, ...washTerm(row.washSaleCents)],
+                  : [
+                      { value: row.proceedsCents ?? 0, sign: 1 },
+                      { value: row.basisCents ?? 0, sign: -1 },
+                      ...washTerm(row.washSaleCents),
+                      ...discountTerm(row.detail.marketDiscountCents),
+                    ],
               )
             : ([
                 { value: summary.proceedsCents ?? 0, sign: 1 },
                 { value: summary.basisCents ?? 0, sign: -1 },
                 ...washTerm(summary.washSaleCents),
+                ...discountTerm(summary.summary.marketDiscountCents),
               ] satisfies IntervalTerm[])),
         ];
         const roundedGain =
@@ -297,15 +310,22 @@ export function verifyStatementTotals(
       }
       if (summary.summary.wholeDollar === true) {
         for (const { detail } of overlapping) {
-          const { proceedsCents, basisCents, gainLossCents, washSaleCents } = detail;
+          const { proceedsCents, basisCents, gainLossCents, washSaleCents, marketDiscountCents } = detail;
           if (proceedsCents === undefined || basisCents === undefined || gainLossCents === undefined) continue;
-          const operands = [proceedsCents, -basisCents, -gainLossCents, ...(washSaleCents === undefined ? [] : [washSaleCents])];
+          const operands = [
+            proceedsCents,
+            -basisCents,
+            -gainLossCents,
+            ...(washSaleCents === undefined ? [] : [washSaleCents]),
+            ...(marketDiscountCents === undefined ? [] : [-marketDiscountCents]),
+          ];
           const terms: IntervalTerm[] = [
             { value: proceedsCents, sign: 1 },
             { value: basisCents, sign: -1 },
             { value: gainLossCents, sign: -1 },
           ];
           if (washSaleCents !== undefined) terms.push({ value: washSaleCents, sign: 1, nonnegative: true });
+          if (marketDiscountCents !== undefined) terms.push({ value: marketDiscountCents, sign: -1, nonnegative: true });
           if (sumSafeCents(operands) !== 0 && signedIntervalSumContainsZero(terms)) {
             roundedRows.add(detail);
             rounded.add(summary.pageIndex);

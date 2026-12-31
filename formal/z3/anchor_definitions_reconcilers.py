@@ -322,7 +322,7 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             'covered: box ? "ADGJ".includes(box) : row.covered,',
             "const anniversary = `${Number(acquired.slice(0, 4)) + 1}${acquired.slice(4)}`;",
             'return sold > anniversary ? "long" : "short";',
-            "sumSafeCents([summary.proceedsCents, -summary.basisCents, summary.washSaleCents ?? 0]) === gain);",
+            "-(summary.summary.marketDiscountCents ?? 0),",
             "signedIntervalSumContainsZero(terms);",
             "if (sumSafeCents(operands) !== 0 && signedIntervalSumContainsZero(terms)) {",
         ],

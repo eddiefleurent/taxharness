@@ -9,8 +9,8 @@ from common import expect_counterexample, prove
 from sale_intervals_sync import KEYS, feasible
 
 
-def balances(p, b, w, g):
-    return p + w == b + g
+def balances(p, b, w, g, d=0):
+    return p + w - d == b + g
 
 
 def continuation_account(deferred, candidates, account):
@@ -27,9 +27,10 @@ def proof():
     expect_counterexample("discarding non-deferred summaries loses the sole account", [
         deferred, n == 1, account > 0, inherited != continuation_account(deferred, 0, account),
     ])
-    p, b, w, g, delta = Ints("proceeds basis wash gain delta")
-    prove("broker gain uniquely balances proceeds plus disallowance", [balances(p, b, w, g), g != p - b + w])
-    expect_counterexample("ignoring wash disallowance", [p >= 0, b >= 0, balances(p, b, w, g), w > 0, g != p - b])
+    p, b, w, d, g, delta = Ints("proceeds basis wash discount gain delta")
+    prove("broker gain uniquely balances proceeds plus disallowance minus market discount", [balances(p, b, w, g, d), g != p - b + w - d])
+    expect_counterexample("ignoring wash disallowance", [p >= 0, b >= 0, balances(p, b, w, g, 0), w > 0, g != p - b])
+    expect_counterexample("ignoring accrued market discount", [p >= 0, b >= 0, balances(p, b, 0, g, d), d > 0, g != p - b])
     prove("rounded zero residual requires intersection", [delta >= p, delta <= b, delta >= w, delta <= g, Not(And(p <= g, w <= b))])
 
 
@@ -52,7 +53,10 @@ def dated(d):
 
 
 def gain_terms(r):
-    return [(r.get(k), sign, True, k == KEYS[2]) for k, sign in zip(KEYS, (1, -1, 1)) if k in r]
+    terms = [(r.get(k), sign, True, k == KEYS[2]) for k, sign in zip(KEYS, (1, -1, 1)) if k in r]
+    if "marketDiscountCents" in r:
+        terms.append((r["marketDiscountCents"], -1, True, True))
+    return terms
 
 
 def expected(c):
@@ -127,7 +131,17 @@ def expected(c):
             balanced = (
                 "proceedsCents" in s
                 and "basisCents" in s
-                and is_true(simplify(balances(IntVal(s["proceedsCents"]), s["basisCents"], s.get("washSaleCents", 0), gain)))
+                and is_true(
+                    simplify(
+                        balances(
+                            IntVal(s["proceedsCents"]),
+                            s["basisCents"],
+                            s.get("washSaleCents", 0),
+                            gain,
+                            s.get("marketDiscountCents", 0),
+                        )
+                    )
+                )
             )
             ref = d if overlap else s
             terms = [(d["gainLossCents"], 1, True, False)] if overlap and "gainLossCents" in d else gain_terms(ref)

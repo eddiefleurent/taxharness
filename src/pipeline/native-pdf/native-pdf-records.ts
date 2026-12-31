@@ -267,7 +267,7 @@ export function reconcileNativePdfDocuments(
   }
   for (const [documentIndex, entries] of documents) {
     const byPage = new Map(entries.map(({ pageIndex, result }) => [pageIndex, result]));
-    const { kept, mismatches, reasons, rounded, roundedRows, corroborated } = reconcileNativeBrokerSales(
+    const { kept, mismatches, reasons, rounded, roundedRows, corroborated, appliedSummaries } = reconcileNativeBrokerSales(
       entries,
       documentIndex,
       true,
@@ -308,7 +308,7 @@ export function reconcileNativePdfDocuments(
     const [onlyPriorTaxYear] = priorTaxYears;
     const fallbackPriorTaxYear = priorTaxYears.size === 1 ? onlyPriorTaxYear : undefined;
     for (const { pageIndex, page, result } of entries) {
-      for (const warning of collectNativePageWarnings(page, filingTaxYear ?? page.taxYear ?? 0, { roundedRows }))
+      for (const warning of collectNativePageWarnings(page, filingTaxYear ?? page.taxYear ?? 0, { roundedRows, appliedSummaries }))
         warn(pageIndex, warning.message);
       if (page.legibility === "degraded")
         warn(

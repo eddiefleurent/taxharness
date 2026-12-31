@@ -171,6 +171,24 @@ def cases():
     rows.append(case(dict(BASE, form8949Box="A", accountLast4="1234"), dict(DETAIL, form8949Box="A"), inherit=True))
     rows.append(case(dict(BASE, accountLast4="1234"), dict(DETAIL, form8949Box="A"), inherit=True))
     rows.append(case(dict(BASE, proceedsCents=201, gainLossCents=101, wholeDollar=True), None))
+    for discount, gain, rounded in [
+        (50, 50, False),
+        (50, 100, False),
+        (100, 0, True),
+        (100, 100, True),
+        (100, 200, True),
+    ]:
+        s = dict(BASE, marketDiscountCents=discount, gainLossCents=gain, wholeDollar=rounded)
+        d = dict(DETAIL, marketDiscountCents=discount)
+        rows.extend([case(s, None), case(s, d), case(s, dict(d, gainLossCents=gain))])
+    rows.append(
+        case(
+            dict(BASE, wholeDollar=True, marketDiscountCents=100, gainLossCents=100),
+            dict(DETAIL, marketDiscountCents=100, gainLossCents=100),
+        )
+    )
+    md_zero = dict(BASE, wholeDollar=True, proceedsCents=150, basisCents=1, marketDiscountCents=0, gainLossCents=200)
+    rows.extend([case(md_zero, None), case(md_zero, dict(md_zero, source="1099-b", covered=True))])
     rows.extend(multiple_cases())
     return rows
 
