@@ -19,7 +19,7 @@ def proof():
 KEYS = {
     "form1099G": ['["",null,null,0,"",null]', None, "", []],
     "formW2G": ['["",null,null,"","",null]', None, "", []],
-    "form1099Q": ["", "primary", *([None] * 10)],
+    "form1099Q": ["", "primary", *([None] * 12), True, 0],
     "form1099Sa": ["", None, None, None, "", None, ""],
     "formSsa1099": ["primary", None, None],
     "form1098": ["test", None, 0, 0, None, None],
