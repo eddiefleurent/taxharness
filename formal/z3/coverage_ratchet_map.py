@@ -241,6 +241,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/earned-income-credit-review.ts",
     "src/tax/family-filing-readiness.ts",
     "src/tax/filing-readiness.ts",
+    "src/tax/quick-check-eligibility.ts",
     "src/tax/quick-check-helpers.ts",
     "src/tax/quick-check-schedule-c.ts",
     "src/tax/quick-check-sections.ts",

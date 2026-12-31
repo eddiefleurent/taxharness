@@ -1,5 +1,5 @@
 import { sumSafeCents } from "../../tax/core/index.js";
-import type { FilingStatus, TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import type { FilingStatus } from "../../tax/core/schemas.js";
 import type { ProbePatch } from "./tax-break-simulator.js";
 
 const d = (dollars: number): number => dollars * 100;
@@ -64,15 +64,18 @@ export function hsaProbePatch(args: {
     const primaryCatchUp = args.primaryEligible && args.primaryAtLeast55 ? args.catchUpCents : 0;
     const spouseCatchUp = args.spouseEligible && args.spouseAtLeast55 ? args.catchUpCents : 0;
     if (args.primaryEligible) {
+      const splitFamily = args.coverage === "family" && spouseCatchUp > 0;
+      const primaryBaseCents = splitFamily ? Math.floor((args.baseLimitCents + 1) / 2) : args.baseLimitCents;
+      const spouseBaseCents = splitFamily ? sumSafeCents([args.baseLimitCents, -primaryBaseCents]) : 0;
       draft.hsa = {
         coverage: args.coverage,
-        directContributionsCents: sumSafeCents([args.baseLimitCents, primaryCatchUp]),
+        directContributionsCents: sumSafeCents([primaryBaseCents, primaryCatchUp]),
         age55OrOlder: args.primaryAtLeast55,
         eligibleMonths: 12,
         ...(spouseCatchUp > 0
           ? {
               spouseCoverage: args.coverage,
-              spouseDirectContributionsCents: spouseCatchUp,
+              spouseDirectContributionsCents: sumSafeCents([spouseBaseCents, spouseCatchUp]),
               spouseAge55OrOlder: true,
               spouseEligibleMonths: 12,
             }
@@ -283,11 +286,5 @@ export function ga529ProbePatch(filingStatus: FilingStatus, qualifyingSurvivingS
 export function sc529ProbePatch(joint: boolean): ProbePatch {
   return (draft) => {
     draft.scOtherSubtractionsCents = joint ? d(8_000) : d(4_000);
-  };
-}
-
-export function orKickerProbePatch(): ProbePatch {
-  return (draft: TaxReturnInputDraft) => {
-    draft.or2024TaxLiabilityCents = d(5_000);
   };
 }

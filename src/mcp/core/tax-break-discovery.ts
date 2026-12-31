@@ -15,7 +15,7 @@ import {
   taxParamsFor,
 } from "../../tax/core/index.js";
 import type { FilingStatus, TaxReturnInput } from "../../tax/core/schemas.js";
-import { evaluateHsaEligibility, evaluateIraEligibility } from "../../tax/quick-check-eligibility.js";
+import { evaluateHsaEligibility, evaluateIraEligibility } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { discoverModeledFederalTaxBreaks } from "./tax-break-discovery-modeled.js";
 import { discoverObbbTaxBreaks } from "./tax-break-discovery-obbb.js";
@@ -153,7 +153,7 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
         "Earned Income Tax Credit (EITC)",
         "Do all filers and qualifying children meet the EITC residency, age, and work-eligible SSN rules?",
         "earnedIncomeCredit",
-        eitcProbePatch(tier, nonJointStatus === "mfs" && input.mfsLivedApartAllYear === true),
+        eitcProbePatch(tier, nonJointStatus === "mfs" && input.mfsLivedApartAllYear !== false),
       );
     }
   }

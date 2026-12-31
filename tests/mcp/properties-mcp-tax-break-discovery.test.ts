@@ -540,6 +540,7 @@ describe("Property: modular federal and Oregon modeled tax-break discovery", () 
           const orBreak = byId(base.breaks).get("or_kicker_credit");
           expect(orBreak?.scope).toBe("OR");
           expect(orBreak?.inputField).toBe("or2024TaxLiabilityCents");
+          expect(orBreak?.maxPotentialBenefitCents).toBeNull();
           expectRanked(base.breaks);
 
           const withKicker = calc({ ...baseDraft, or2024TaxLiabilityCents: dollars(liab) });

@@ -320,6 +320,7 @@ export {
 export { extractQbiWagesAndUbia, resolveTradeW2AndUbia } from "./qbi-inputs.js";
 export { applyQsbsToLots, type QsbsLotResult, type QsbsSummaryResult } from "./qsbs.js";
 export { analyzeReturnGaps, type PriorReturnDiffContext } from "./quick-check.js";
+export { evaluateHsaEligibility, evaluateIraEligibility } from "./quick-check-eligibility.js";
 export { buildCalculationReceipts, type CalculationReceipt } from "./receipts.js";
 export {
   evaluateRentalSafeHarbors,

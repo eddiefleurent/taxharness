@@ -305,4 +305,19 @@ describe("Quick Check gap-analysis properties", () => {
     const qssAnalysis = analyzeReturnGaps(qssMidAgi, calculateReturn(qssMidAgi));
     expect(qssAnalysis.opportunities.map((o) => o.id)).not.toContain("student_loan");
   });
+
+  it("does not offer OBBB opportunity to a 50-year-old zero-tax pension-only filer with no wages", () => {
+    const pensionOnly = baseReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      primaryAge: 50,
+      form1099Rs: [{ id: "r1", payer: "Pension", box1GrossDistributionCents: d(10_000), box2aTaxableAmountCents: d(10_000) }],
+    });
+    const result = calculateReturn(pensionOnly);
+    expect(result.federal.incomeTaxCents).toBe(0);
+    expect(result.federal.wagesCents).toBe(0);
+    const analysis = analyzeReturnGaps(pensionOnly, result);
+    expect(analysis.opportunities.map((o) => o.id)).not.toContain("obbb");
+  });
 });

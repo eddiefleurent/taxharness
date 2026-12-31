@@ -20,7 +20,6 @@ import {
   njPropertyTaxProbePatch,
   nyRealPropertyTaxProbePatch,
   nyStarCreditProbePatch,
-  orKickerProbePatch,
   sc529ProbePatch,
   wiPropertyTaxProbePatch,
   wiRentersProbePatch,
@@ -344,14 +343,14 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
   }
 
   if (residencies.has("OR") && input.taxYear === 2025 && input.or2024TaxLiabilityCents === undefined) {
-    pushSimulated(
-      "or_kicker_credit",
-      "Oregon 2025 Surplus Kicker Credit",
-      "OR",
-      "Did you file a 2024 Oregon income tax return with tax liability (eligible for the 2025 9.863% refundable kicker credit)?",
-      "or2024TaxLiabilityCents",
-      orKickerProbePatch(),
-    );
+    breaks.push({
+      id: "or_kicker_credit",
+      title: "Oregon 2025 Surplus Kicker Credit",
+      scope: "OR",
+      question: "Did you file a 2024 Oregon income tax return with tax liability (eligible for the 2025 9.863% refundable kicker credit)?",
+      inputField: "or2024TaxLiabilityCents",
+      maxPotentialBenefitCents: null,
+    });
   }
 
   return breaks;

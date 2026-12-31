@@ -257,8 +257,8 @@ describe("Property: counterfactual tax-break simulation parity across all 12 ben
       const { map } = discover(draft);
       const found = map.get(breakId);
       const expected = exactDelta(draft, probePatch);
-      expect(found, `${state}:${breakId}`).toBeDefined();
-      expect(found?.maxPotentialBenefitCents).toBe(expected);
+      if (!found) throw new Error(`Expected break ${state}:${breakId} to be discovered`);
+      expect(found.maxPotentialBenefitCents).toBe(expected);
       expect(expected).toBeGreaterThan(0);
     }
   });
@@ -361,5 +361,83 @@ describe("Property: counterfactual tax-break simulation parity across all 12 ben
       expect(typeof item.maxPotentialBenefitCents).toBe("number");
       expect(item.maxPotentialBenefitCents).toBeGreaterThan(0);
     }
+  });
+
+  it("splits family HSA probe evenly when both joint spouses are eligible and 55 or older", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      state: "TX",
+      primaryAge: 57,
+      spouseAge: 59,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: d(120_000), box2FedWithheldCents: d(15_000) }],
+    };
+    const { map } = discover(draft);
+    const fullHsaInput: TaxReturnInputDraft = {
+      ...draft,
+      hsa: {
+        coverage: "family",
+        directContributionsCents: d(5_275),
+        age55OrOlder: true,
+        eligibleMonths: 12,
+        spouseCoverage: "family",
+        spouseDirectContributionsCents: d(5_275),
+        spouseAge55OrOlder: true,
+        spouseEligibleMonths: 12,
+      },
+    };
+    const fullHsaResult = calculateReturn(fullHsaInput);
+    expect(fullHsaResult.federal.hsa?.deductionCents).toBe(d(10_550));
+    const expected = combinedNetCents(fullHsaResult) - combinedNetCents(calculateReturn(draft));
+    expect(expected).toBeGreaterThan(0);
+    expect(map.get("hsa_contribution")?.maxPotentialBenefitCents).toBe(expected);
+  });
+
+  it("keeps EITC prompt for MFS with a qualifying child when mfsLivedApartAllYear is unset and suppresses when false", () => {
+    const baseMfs: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfs",
+      state: "TX",
+      primaryAge: 32,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [{ age: 6, qualifyingChildUnder17: true }] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: d(30_000), box2FedWithheldCents: d(2_000) }],
+    };
+    const unknownSeparation = discover(baseMfs).map.get("eitc");
+    if (!unknownSeparation) throw new Error("Expected EITC break for MFS with qualifying child and unset mfsLivedApartAllYear");
+    const expected = exactDelta(baseMfs, {
+      earnedIncomeCredit: {
+        qualifyingChildrenCount: 1,
+        meetsAgeAndResidencyRules: true,
+        allRequiredSsnsValidForEmployment: true,
+        mfsSeparatedSpouseException: true,
+      },
+    });
+    expect(expected).toBeGreaterThan(0);
+    expect(unknownSeparation.maxPotentialBenefitCents).toBe(expected);
+
+    const notSeparated: TaxReturnInputDraft = { ...baseMfs, mfsLivedApartAllYear: false };
+    expect(discover(notSeparated).map.has("eitc")).toBe(false);
+  });
+
+  it("surfaces 2025 Oregon kicker with null maxPotentialBenefitCents when 2024 liability is missing", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "OR",
+      primaryAge: 40,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", state: "OR", box1WagesCents: d(80_000), box2FedWithheldCents: d(10_000) }],
+    };
+    const input = TaxReturnInputSchema.parse(draft);
+    const breaks = discoverEligibleTaxBreaks(input, calculateReturn(input));
+    const kicker = breaks.find((b) => b.id === "or_kicker_credit");
+    if (!kicker) throw new Error("Expected or_kicker_credit to be surfaced for 2025 OR filer with missing 2024 liability");
+    expect(kicker.scope).toBe("OR");
+    expect(kicker.inputField).toBe("or2024TaxLiabilityCents");
+    expect(kicker.maxPotentialBenefitCents).toBeNull();
   });
 });
