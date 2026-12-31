@@ -85,7 +85,7 @@ describe("Property: deterministic tax-break eligibility discovery", () => {
   it("surfaces eligible federal breaks with exact inputField hints for low/moderate AGI filers", () => {
     fc.assert(
       fc.property(fc.integer({ min: 16_000, max: 18_500 }), (wageDollars) => {
-        const breaks = parseAndDiscover({
+        const draft: TaxReturnInputDraft = {
           taxYear: 2025,
           filingStatus: "single",
           state: "TX",
@@ -94,14 +94,26 @@ describe("Property: deterministic tax-break eligibility discovery", () => {
           w2s: [
             { id: "w1", owner: "primary", employer: "Shop", box1WagesCents: dollars(wageDollars), box2FedWithheldCents: dollars(1_500) },
           ],
-        });
+        };
+        const base = calculateReturn(draft);
+        const breaks = parseAndDiscover(draft);
         const map = byId(breaks);
+        const withEitc = calculateReturn({
+          ...draft,
+          earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: true, allRequiredSsnsValidForEmployment: true },
+        });
+        const withAotc = calculateReturn({
+          ...draft,
+          form8863: { students: [{ id: "s1", creditType: "aotc", qualifiedExpensesCents: dollars(4_000), meetsAotcEligibility: true }] },
+        });
         expect(map.get("eitc")?.inputField).toBe("earnedIncomeCredit");
-        expect(map.get("eitc")?.maxPotentialBenefitCents).toBe(dollars(649));
+        expect(map.get("eitc")?.maxPotentialBenefitCents).toBe(withEitc.federal.refundOrOwedCents - base.federal.refundOrOwedCents);
         expect(map.get("savers_credit")?.inputField).toBe("saversCredit");
         expect(map.get("student_loan_interest")?.inputField).toBe("studentLoanInterest.interestPaidCents");
         expect(map.get("education_credits")?.inputField).toBe("form8863.students");
-        expect(map.get("education_credits")?.maxPotentialBenefitCents).toBe(dollars(2_500));
+        expect(map.get("education_credits")?.maxPotentialBenefitCents).toBe(
+          withAotc.federal.refundOrOwedCents - base.federal.refundOrOwedCents,
+        );
         expect(map.get("traditional_ira")?.inputField).toBe("iraDeduction.primary.traditionalContributionCents");
         expect(map.get("hsa_contribution")?.inputField).toBe("hsa");
         expect(map.get("educator_expenses")?.inputField).toBe("educatorExpenses.primaryExpensesCents");
@@ -260,7 +272,7 @@ describe("Property: deterministic tax-break eligibility discovery", () => {
     const direct = checkGapsBreaks(sampleInput);
     const directMap = byId(direct);
     expect(directMap.get("ma_rental_deduction")?.maxPotentialBenefitCents).toBe(dollars(200));
-    expect(directMap.get("eitc")?.maxPotentialBenefitCents).toBe(dollars(649));
+    expect(directMap.get("eitc")?.maxPotentialBenefitCents).toBe(dollars(116));
 
     const req = JSON.stringify({
       jsonrpc: "2.0",
@@ -363,7 +375,7 @@ describe("Property: discovery respects income adjustments and already credited i
 
   it("asks for the other spouse's age after one senior deduction", () => {
     const senior = { filingStatus: "mfj", primaryAge: 70 } as const;
-    expect(discover(80000, senior).get("obbb_senior")).toMatchObject({ inputField: "spouseAge", maxPotentialBenefitCents: dollars(720) });
+    expect(discover(80000, senior).get("obbb_senior")).toMatchObject({ inputField: "spouseAge", maxPotentialBenefitCents: dollars(912) });
     expect(discover(80000, { ...senior, spouseAge: 70 }).has("obbb_senior")).toBe(false);
   });
 

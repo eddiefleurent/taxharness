@@ -1,16 +1,12 @@
 import {
-  computeForm2441RatePercent,
   EIC_FILING_STATUS_RULES,
   EIC_YEAR_PARAMS,
   individualBreaksParamsFor,
   isPrimaryAtLeastAge,
   isSpouseAtLeastAge,
   makeLineMath,
-  mulRateHalfUp,
   nonJointFilingStatus,
   type ReturnTaxParams,
-  rateToRational,
-  ratioPhaseoutCents,
   resolveForm2555MagiContext,
   resolveTerritoryExclusionMagiContext,
   studentLoanExclusionAddBackCents,
@@ -19,10 +15,22 @@ import {
   taxParamsFor,
 } from "../../tax/core/index.js";
 import type { FilingStatus, TaxReturnInput } from "../../tax/core/schemas.js";
+import { evaluateHsaEligibility, evaluateIraEligibility } from "../../tax/quick-check-eligibility.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { discoverModeledFederalTaxBreaks } from "./tax-break-discovery-modeled.js";
 import { discoverObbbTaxBreaks } from "./tax-break-discovery-obbb.js";
 import { discoverStateTaxBreaks, type EligibleTaxBreak } from "./tax-break-discovery-states.js";
+import {
+  dependentCareProbePatch,
+  educationCreditsProbePatch,
+  educatorExpensesProbePatch,
+  eitcProbePatch,
+  hsaProbePatch,
+  saversCreditProbePatch,
+  studentLoanProbePatch,
+  traditionalIraProbePatch,
+} from "./tax-break-probes.js";
+import { evaluateTaxBreakCandidate, type ProbePatch } from "./tax-break-simulator.js";
 
 export type { EligibleTaxBreak } from "./tax-break-discovery-states.js";
 
@@ -34,7 +42,6 @@ const EDU_PHASEOUT_BY_STATUS: Record<FilingStatus, { eligible: boolean; startCen
   mfj: { eligible: true, startCents: d(160_000), endCents: d(180_000) },
   mfs: { eligible: false, startCents: 0, endCents: 0 },
 };
-const AOTC_MAX_CENTS = d(2_500);
 
 interface Ctx {
   input: TaxReturnInput;
@@ -43,26 +50,16 @@ interface Ctx {
   nonJointStatus: FilingStatus;
   joint: boolean;
   agiCents: number;
-  taxableIncomeCents: number;
   earnedIncomeCents: number;
   taxLimitCents: number;
-  rateNum: bigint;
-  rateDen: bigint;
-  f2555AddBack: number;
   hasSection911Benefit: boolean;
+  f2555AddBack: number;
   obbbMagiCents: number;
-  iraMagiCents: number;
   studentLoanMagiCents: number;
   eicInvIncomeCents: number;
   eicKids: number;
   carePersons: number;
   hasDepRoster: boolean;
-}
-
-function deductionBenefit(cents: number, ctx: Ctx): number | null {
-  if (cents <= 0) return 0;
-  if (ctx.taxableIncomeCents <= 0 || ctx.rateNum <= 0n) return null;
-  return mulRateHalfUp(Math.min(cents, ctx.taxableIncomeCents), ctx.rateNum, ctx.rateDen);
 }
 
 function buildCtx(input: TaxReturnInput, result: TaxCalculationResult): Ctx {
@@ -71,18 +68,6 @@ function buildCtx(input: TaxReturnInput, result: TaxCalculationResult): Ctx {
   const f2555Ctx = resolveForm2555MagiContext(input, math, result.federal.form2555);
   const f2555 = f2555Ctx.totalSection911AddBackCents;
   const terr = resolveTerritoryExclusionMagiContext(input, math).totalTerritoryAddBackCents;
-  const taxableIncomeCents = Math.max(0, result.federal.taxableIncomeCents);
-  const hit = params.federal.ordinaryBrackets.find((b) => taxableIncomeCents <= b.upToCents) ?? params.federal.ordinaryBrackets.at(-1);
-  const rate = hit ? rateToRational(hit.rate) : { num: 0n, den: 1n };
-  const bondAdd = Math.max(
-    input.iraDeduction?.excludedSavingsBondInterestCents ?? 0,
-    input.form8582MagiAdjustments?.excludedSavingsBondInterestCents ?? 0,
-  );
-  const adoptAdd = Math.max(
-    input.iraDeduction?.excludedEmployerAdoptionBenefitsCents ?? 0,
-    input.form8815?.excludedEmployerAdoptionBenefitsCents ?? 0,
-    input.form8582MagiAdjustments?.excludedEmployerAdoptionBenefitsCents ?? 0,
-  );
   let eicKids = 0;
   let carePersons = 0;
   for (const dep of input.federalDependentCredits?.dependents ?? []) {
@@ -105,20 +90,14 @@ function buildCtx(input: TaxReturnInput, result: TaxCalculationResult): Ctx {
     nonJointStatus: nonJointFilingStatus(params),
     joint: params.includesSpouseWages,
     agiCents,
-    taxableIncomeCents,
     earnedIncomeCents: Math.max(
       0,
       sumSafeCents([result.federal.wagesCents, result.federal.seNetEarningsCents, -result.federal.deductibleHalfSeTaxCents]),
     ),
     taxLimitCents: Math.max(0, sumSafeCents([result.federal.incomeTaxCents, result.federal.amtCents])),
-    rateNum: rate.num,
-    rateDen: rate.den,
-    f2555AddBack: f2555,
     hasSection911Benefit: f2555Ctx.hasSection911Benefit,
+    f2555AddBack: f2555,
     obbbMagiCents: result.federal.obbbDeductions?.magiCents ?? sumSafeCents([agiCents, f2555, terr]),
-    iraMagiCents:
-      result.federal.individualBreaks?.iraDeduction?.magiCents ??
-      sumSafeCents([beforeStudentLoan, f2555, Math.max(appliedBond, bondAdd), adoptAdd]),
     studentLoanMagiCents: sumSafeCents([beforeStudentLoan, f2555, terr, studentLoanExclusionAddBackCents(input, appliedBond, math)]),
     eicInvIncomeCents: sumSafeCents([
       Math.max(0, result.federal.taxableInterestCents),
@@ -143,10 +122,10 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
   const anyClaimable = input.primaryClaimable === true || (joint && input.spouseClaimable === true);
   const yearParams = individualBreaksParamsFor(input.taxYear);
   const rounding = taperRoundingFor(makeLineMath(input.roundingMode));
-  const add = (id: string, title: string, question: string, inputField: string, maxPotentialBenefitCents: number | null) =>
-    breaks.push({ id, title, scope: "federal", question, inputField, maxPotentialBenefitCents });
-  const pushDed = (id: string, title: string, question: string, inputField: string, capCents: number) =>
-    add(id, title, question, inputField, deductionBenefit(capCents, ctx));
+  const addSimulated = (id: string, title: string, question: string, inputField: string, patch: ProbePatch) => {
+    const evaluated = evaluateTaxBreakCandidate(input, result, { id, title, scope: "federal", question, inputField, patch });
+    if (evaluated) breaks.push(evaluated);
+  };
 
   if (input.earnedIncomeCredit === undefined && ctx.earnedIncomeCents > 0) {
     const eicParams = EIC_YEAR_PARAMS[input.taxYear];
@@ -169,12 +148,12 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
       agiCents < completed &&
       ctx.earnedIncomeCents < completed
     ) {
-      add(
+      addSimulated(
         "eitc",
         "Earned Income Tax Credit (EITC)",
         "Do all filers and qualifying children meet the EITC residency, age, and work-eligible SSN rules?",
         "earnedIncomeCredit",
-        eicParams.maxCreditCents[tier],
+        eitcProbePatch(tier, nonJointStatus === "mfs" && input.mfsLivedApartAllYear === true),
       );
     }
   }
@@ -187,13 +166,12 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     const pct =
       saversMagi <= lim.fiftyPercentCents ? 50 : saversMagi <= lim.twentyPercentCents ? 20 : saversMagi <= lim.tenPercentCents ? 10 : 0;
     if (!(primaryIneligible && spouseIneligible) && pct > 0) {
-      const base = yearParams.saversContributionBaseCents * (joint ? 2 : 1);
-      add(
+      addSimulated(
         "savers_credit",
         "Saver's Credit (Form 8880)",
         "Did you make eligible retirement plan or IRA contributions this year (and were not a full-time student)?",
         "saversCredit",
-        Math.min(ctx.taxLimitCents, mulRateHalfUp(base, pct, 100)),
+        saversCreditProbePatch(yearParams.saversContributionBaseCents, joint, !primaryIneligible, joint && !spouseIneligible),
       );
     }
   }
@@ -207,39 +185,29 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     ctx.earnedIncomeCents > 0 &&
     ctx.taxLimitCents > 0
   ) {
-    const pct = computeForm2441RatePercent(agiCents, careCfg);
-    add(
+    addSimulated(
       "child_dependent_care_credit",
       "Child and Dependent Care Credit (Form 2441)",
       "Did you pay daycare, preschool, or care expenses so you (and your spouse, if joint) could work or look for work?",
       "dependentCareExpensesCents",
-      Math.min(ctx.taxLimitCents, mulRateHalfUp(ctx.carePersons >= 2 ? careCfg.twoLimit : careCfg.oneLimit, pct, 100)),
+      dependentCareProbePatch(ctx.carePersons >= 2 ? careCfg.twoLimit : careCfg.oneLimit),
     );
   }
 
   const eduRow = EDU_PHASEOUT_BY_STATUS[nonJointStatus];
-  if ((!input.form8863 || input.form8863.students.length === 0) && eduRow.eligible && !anyClaimable) {
-    const eduMagi = ctx.obbbMagiCents;
-    if (eduMagi < eduRow.endCents) {
-      const maxAotc = ratioPhaseoutCents({
-        maxCents: AOTC_MAX_CENTS,
-        floorCents: 0,
-        incomeCents: eduMagi,
-        startCents: eduRow.startCents,
-        rangeCents: sumSafeCents([eduRow.endCents, -eduRow.startCents]),
-        rounding,
-        basis: "remaining",
-      });
-      if (maxAotc > 0) {
-        add(
-          "education_credits",
-          "Education Credits (AOTC / LLC, Form 8863)",
-          "Did you, your spouse, or a dependent pay qualified college tuition or receive Form 1098-T this year?",
-          "form8863.students",
-          maxAotc,
-        );
-      }
-    }
+  if (
+    (!input.form8863 || input.form8863.students.length === 0) &&
+    eduRow.eligible &&
+    !anyClaimable &&
+    ctx.obbbMagiCents < eduRow.endCents
+  ) {
+    addSimulated(
+      "education_credits",
+      "Education Credits (AOTC / LLC, Form 8863)",
+      "Did you, your spouse, or a dependent pay qualified college tuition or receive Form 1098-T this year?",
+      "form8863.students",
+      educationCreditsProbePatch(),
+    );
   }
 
   const iraUsed =
@@ -248,29 +216,7 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     (result.federal.individualBreaks?.iraDeduction?.deductionCents ?? 0) > 0;
   if (!iraUsed && ctx.earnedIncomeCents > 0) {
     const ira = yearParams.ira;
-    const rawRules = ira.byStatus[params.filingStatus];
-    const rules = rawRules.mfsLivedApartUsesSingleRules && input.mfsLivedApartAllYear === true ? ira.byStatus.single : rawRules;
-    const w2Cov = (owner: "primary" | "spouse") => input.w2s.some((w) => w.owner === owner && w.box13?.retirementPlan === true);
-    const seRet = result.federal.individualBreaks?.seRetirement;
-    const seRetPrimary =
-      (seRet !== undefined && seRet.owner !== "spouse" && seRet.deductionCents > 0) ||
-      (input.iraDeduction?.primary?.seRetirementDeductionCents ?? 0) > 0;
-    const seRetSpouse =
-      (joint && seRet !== undefined && seRet.owner === "spouse" && seRet.deductionCents > 0) ||
-      (input.iraDeduction?.spouse?.seRetirementDeductionCents ?? 0) > 0;
-    const pCov = Boolean(input.iraDeduction?.primary?.coveredByWorkplacePlan || w2Cov("primary") || seRetPrimary);
-    const sCov =
-      !params.isQualifyingSurvivingSpouse &&
-      Boolean(
-        input.iraDeduction?.spouse?.coveredByWorkplacePlan ||
-          input.iraDeduction?.spouseCoveredByWorkplacePlan ||
-          (joint && w2Cov("spouse")) ||
-          seRetSpouse,
-      );
-    const pRange = pCov ? rules.coveredPhaseout : sCov ? rules.nonCoveredSpouseCoveredPhaseout : null;
-    const sRange = joint ? (sCov ? rules.coveredPhaseout : pCov ? rules.nonCoveredSpouseCoveredPhaseout : null) : null;
-    const pOk = pRange === null || ctx.iraMagiCents < pRange.endCents;
-    const sOk = joint && (sRange === null || ctx.iraMagiCents < sRange.endCents);
+    const { primaryEligible: pOk, spouseEligible: sOk } = evaluateIraEligibility(input, result, params, agiCents, ctx.f2555AddBack);
     if (pOk || sOk) {
       const pRoth = input.iraDeduction?.primary?.rothContributionCents ?? 0;
       const sRoth = input.iraDeduction?.spouse?.rothContributionCents ?? 0;
@@ -280,14 +226,19 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
       const sCap = sOk
         ? Math.max(0, sumSafeCents([ira.contributionLimitCents, isSpouseAtLeastAge(input, 50) ? ira.catchUpLimitCents : 0, -sRoth]))
         : 0;
-      const iraCap = Math.min(ctx.earnedIncomeCents, sumSafeCents([pCap, sCap]));
-      if (iraCap > 0) {
-        pushDed(
+      const pProbe = Math.min(pCap, ctx.earnedIncomeCents);
+      const sProbe = Math.min(sCap, Math.max(0, sumSafeCents([ctx.earnedIncomeCents, -pProbe])));
+      if (pProbe > 0 || sProbe > 0) {
+        const inputField =
+          pProbe <= 0 && sProbe > 0
+            ? "iraDeduction.spouse.traditionalContributionCents"
+            : "iraDeduction.primary.traditionalContributionCents";
+        addSimulated(
           "traditional_ira",
           "Traditional IRA Deduction",
           "Did you make (or plan to make before the filing deadline) deductible traditional IRA contributions for this tax year?",
-          "iraDeduction.primary.traditionalContributionCents",
-          iraCap,
+          inputField,
+          traditionalIraProbePatch(pProbe, sProbe),
         );
       }
     }
@@ -297,20 +248,29 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     input.hsa !== undefined ||
     (result.federal.hsa?.primary?.employerBox12WCents ?? 0) > 0 ||
     (result.federal.hsa?.spouse?.employerBox12WCents ?? 0) > 0;
-  if (!hsaUsed && !bothClaimable(ctx)) {
+  const { primaryEligible: primaryHsaEligible, spouseEligible: spouseHsaEligible } = evaluateHsaEligibility(input, params);
+  if (!hsaUsed && (primaryHsaEligible || spouseHsaEligible)) {
     const depCount = input.federalDependentCredits?.dependents?.length ?? 0;
-    const base = joint || depCount > 0 ? params.federal.hsa.family : params.federal.hsa.self;
-    const catchUps = (isPrimaryAtLeastAge(input, 55) ? 1 : 0) + (joint && isSpouseAtLeastAge(input, 55) ? 1 : 0);
-    pushDed(
+    const coverage = joint || depCount > 0 ? "family" : "self";
+    const baseLimitCents = coverage === "family" ? params.federal.hsa.family : params.federal.hsa.self;
+    addSimulated(
       "hsa_contribution",
       "HSA Contribution Deduction (Form 8889)",
       `Were you covered by an HSA-eligible high-deductible health plan and able to make direct HSA contributions?${
-        isPrimaryAtLeastAge(input, 65) || (joint && isSpouseAtLeastAge(input, 65))
+        (primaryHsaEligible && isPrimaryAtLeastAge(input, 65)) || (spouseHsaEligible && isSpouseAtLeastAge(input, 65))
           ? " Note: enrolling in Medicare (typical at age 65+) disqualifies new HSA contributions."
           : ""
       }`,
       "hsa",
-      sumSafeCents([base, catchUps * params.federal.hsa.catchUpCents]),
+      hsaProbePatch({
+        coverage,
+        baseLimitCents,
+        catchUpCents: params.federal.hsa.catchUpCents,
+        primaryEligible: primaryHsaEligible,
+        spouseEligible: spouseHsaEligible,
+        primaryAtLeast55: isPrimaryAtLeastAge(input, 55),
+        spouseAtLeast55: isSpouseAtLeastAge(input, 55),
+      }),
     );
   }
 
@@ -323,38 +283,28 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
   ) {
     const po = yearParams.studentLoanPhaseout[nonJointStatus];
     if (po && ctx.studentLoanMagiCents < po.endCents) {
-      const cap = ratioPhaseoutCents({
-        maxCents: yearParams.studentLoanInterestMaxCents,
-        floorCents: 0,
-        incomeCents: ctx.studentLoanMagiCents,
-        startCents: po.startCents,
-        rangeCents: sumSafeCents([po.endCents, -po.startCents]),
-        rounding,
-        basis: "reduction",
-      });
-      if (cap > 0)
-        pushDed(
-          "student_loan_interest",
-          "Student Loan Interest Deduction",
-          "Did you pay interest on a qualified student loan (Form 1098-E) this year?",
-          "studentLoanInterest.interestPaidCents",
-          cap,
-        );
+      addSimulated(
+        "student_loan_interest",
+        "Student Loan Interest Deduction",
+        "Did you pay interest on a qualified student loan (Form 1098-E) this year?",
+        "studentLoanInterest.interestPaidCents",
+        studentLoanProbePatch(yearParams.studentLoanInterestMaxCents),
+      );
     }
   }
 
   const eduExpUsed = (input.educatorExpenses?.primaryExpensesCents ?? 0) > 0 || (input.educatorExpenses?.spouseExpensesCents ?? 0) > 0;
   if (!eduExpUsed && result.federal.wagesCents > 0) {
-    pushDed(
+    addSimulated(
       "educator_expenses",
       "Educator Expenses Deduction",
       "Are you (or your spouse, if joint) an eligible K-12 educator with unreimbursed classroom expenses?",
       "educatorExpenses.primaryExpensesCents",
-      yearParams.educatorExpenseCapCents * (joint ? 2 : 1),
+      educatorExpensesProbePatch(yearParams.educatorExpenseCapCents, joint),
     );
   }
 
-  discoverModeledFederalTaxBreaks({ input, result, params, joint, yearParams, taxLimitCents: ctx.taxLimitCents, add, pushDed });
+  discoverModeledFederalTaxBreaks({ input, result, params, joint, yearParams, taxLimitCents: ctx.taxLimitCents, addSimulated });
 
   discoverObbbTaxBreaks({
     input,
@@ -365,7 +315,7 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     earnedIncomeCents: ctx.earnedIncomeCents,
     obbbMagiCents: ctx.obbbMagiCents,
     rounding,
-    pushDed,
+    addSimulated,
   });
 
   return breaks;

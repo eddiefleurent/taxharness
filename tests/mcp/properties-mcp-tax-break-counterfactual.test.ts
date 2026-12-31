@@ -1,0 +1,365 @@
+import { describe, expect, it } from "vitest";
+import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
+import { discoverEligibleTaxBreaks, type EligibleTaxBreak } from "../../src/mcp/core/tax-break-discovery.js";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { calculateReturn, type TaxCalculationResult } from "../../src/tax/engine.js";
+
+const d = (dollars: number): number => Math.round(dollars * 100);
+
+function combinedNetCents(result: TaxCalculationResult): number {
+  const states =
+    result.stateReturns && result.stateReturns.length > 0
+      ? result.stateReturns.filter((s) => s.status === "calculated")
+      : result.state.status === "calculated"
+        ? [result.state]
+        : [];
+  return result.federal.refundOrOwedCents + states.reduce((acc, s) => acc + (s.refundCents - s.amountOwedCents), 0);
+}
+
+function discover(draft: TaxReturnInputDraft) {
+  const input = TaxReturnInputSchema.parse(draft);
+  const snapshot = JSON.stringify(input);
+  const baseline = calculateReturn(input);
+  const breaks = discoverEligibleTaxBreaks(input, baseline);
+  expect(JSON.stringify(input)).toBe(snapshot);
+  for (const item of breaks) {
+    expect(item.maxPotentialBenefitCents).not.toBeNull();
+    expect(Number.isInteger(item.maxPotentialBenefitCents)).toBe(true);
+    expect(item.maxPotentialBenefitCents ?? 0).toBeGreaterThan(0);
+  }
+  return { input, baseline, breaks, map: new Map<string, EligibleTaxBreak>(breaks.map((b) => [b.id, b])) };
+}
+
+function exactDelta(baseDraft: TaxReturnInputDraft, patch: Partial<TaxReturnInputDraft>): number {
+  const base = calculateReturn(baseDraft);
+  const next = calculateReturn({ ...baseDraft, ...patch });
+  return combinedNetCents(next) - combinedNetCents(base);
+}
+
+describe("Property: counterfactual tax-break simulation parity across all 12 benchmark profiles", () => {
+  it("Profile 1: matches exact EITC phase-out ($388.93 vs static $4,328.00) in cents mode", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      primaryAge: 32,
+      roundingMode: "cents",
+      federalDependentCredits: { dependents: [{ age: 6, qualifyingChildUnder17: true }] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: d(48_000), box2FedWithheldCents: d(3_000) }],
+    };
+    const { map } = discover(draft);
+    const expected = exactDelta(draft, {
+      earnedIncomeCredit: { qualifyingChildrenCount: 1, meetsAgeAndResidencyRules: true, allRequiredSsnsValidForEmployment: true },
+    });
+    expect(expected).toBe(38_893);
+    expect(map.get("eitc")?.maxPotentialBenefitCents).toBe(expected);
+  });
+
+  it("Profile 2: matches exact Traditional IRA MAGI phase-out ($308.00 vs static $1,540.00)", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      primaryAge: 38,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Corp",
+          box1WagesCents: d(87_000),
+          box2FedWithheldCents: d(12_000),
+          box13: { retirementPlan: true },
+        },
+      ],
+    };
+    const { map } = discover(draft);
+    const expected = exactDelta(draft, { iraDeduction: { primary: { traditionalContributionCents: d(7_000) } } });
+    expect(expected).toBe(d(308));
+    expect(map.get("traditional_ira")?.maxPotentialBenefitCents).toBe(expected);
+    expect(map.get("traditional_ira")?.inputField).toBe("iraDeduction.primary.traditionalContributionCents");
+  });
+
+  it("Profile 3: emits spouse inputField for spouse-only MFJ Traditional IRA eligibility", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      state: "TX",
+      primaryAge: 40,
+      spouseAge: 39,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Corp",
+          box1WagesCents: d(180_000),
+          box2FedWithheldCents: d(25_000),
+          box13: { retirementPlan: true },
+        },
+      ],
+    };
+    const { map } = discover(draft);
+    const ira = map.get("traditional_ira");
+    expect(ira?.inputField).toBe("iraDeduction.spouse.traditionalContributionCents");
+    const expected = exactDelta(draft, { iraDeduction: { spouse: { traditionalContributionCents: d(7_000) } } });
+    expect(expected).toBeGreaterThan(0);
+    expect(ira?.maxPotentialBenefitCents).toBe(expected);
+  });
+
+  it("Profile 4: suppresses Form 2441 child_dependent_care_credit for single-earner MFJ returns", () => {
+    const singleEarner: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      state: "TX",
+      primaryAge: 35,
+      spouseAge: 34,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [{ age: 4, qualifyingChildUnder17: true }] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: d(100_000), box2FedWithheldCents: d(10_000) }],
+    };
+    expect(discover(singleEarner).map.has("child_dependent_care_credit")).toBe(false);
+
+    const dualEarner: TaxReturnInputDraft = {
+      ...singleEarner,
+      w2s: [
+        ...(singleEarner.w2s ?? []),
+        { id: "w2", owner: "spouse", employer: "Co2", box1WagesCents: d(40_000), box2FedWithheldCents: d(4_000) },
+      ],
+    };
+    const { map } = discover(dualEarner);
+    expect(map.get("child_dependent_care_credit")?.maxPotentialBenefitCents).toBe(
+      exactDelta(dualEarner, { dependentCareExpensesCents: d(3_000) }),
+    );
+  });
+
+  it("Profile 5: suppresses Saver's Credit when Form 5695 already zeroes out federal tax liability", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      primaryAge: 34,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: d(30_000), box2FedWithheldCents: d(2_000) }],
+      form5695: { solarElectricCostCents: d(20_000) },
+    };
+    expect(discover(draft).map.has("savers_credit")).toBe(false);
+  });
+
+  it("Profile 6: enforces nonrefundable state tax-liability floors for CA, WI, and IL zero-tax filers", () => {
+    for (const [state, breakId] of [
+      ["CA", "ca_renters_credit"],
+      ["WI", "wi_school_property_tax_credit"],
+      ["WI", "wi_renters_school_property_tax_credit"],
+      ["IL", "il_property_tax_credit"],
+      ["IL", "il_educator_expense_credit"],
+    ] as const) {
+      const zeroTaxDraft: TaxReturnInputDraft = {
+        taxYear: 2025,
+        filingStatus: "single",
+        state,
+        primaryAge: 35,
+        roundingMode: "wholeDollar",
+        federalDependentCredits: { dependents: [] },
+        w2s: [{ id: "w1", owner: "primary", employer: "Co", state, box1WagesCents: d(2_000), box2FedWithheldCents: 0 }],
+      };
+      expect(discover(zeroTaxDraft).map.has(breakId), `${state}:${breakId}`).toBe(false);
+    }
+  });
+
+  it("Profile 7 & 8: computes exact LTCG preferential rate and AMT marginal rate savings", () => {
+    const ltcgDraft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      primaryAge: 40,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: d(15_000), box2FedWithheldCents: 0 }],
+      capitalLots: [
+        {
+          id: "lt1",
+          owner: "primary",
+          source: "1099-b",
+          broker: "Broker",
+          description: "Index ETF",
+          dateAcquired: "2020-01-01",
+          dateSold: "2025-06-01",
+          quantity: 100,
+          proceedsCents: d(100_000),
+          costBasisCents: d(20_000),
+          term: "long",
+        },
+      ],
+    };
+    const ltcgExpected = exactDelta(ltcgDraft, { iraDeduction: { primary: { traditionalContributionCents: d(7_000) } } });
+    expect(ltcgExpected).toBe(d(1_050));
+    expect(discover(ltcgDraft).map.get("traditional_ira")?.maxPotentialBenefitCents).toBe(ltcgExpected);
+
+    const amtDraft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      primaryAge: 42,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Tech",
+          box1WagesCents: d(250_000),
+          box2FedWithheldCents: d(50_000),
+          box13: { retirementPlan: true },
+        },
+      ],
+      isoExercises: [
+        {
+          id: "iso1",
+          corporation: "Tech Corp",
+          exercisePricePerShareMicros: 10_000_000,
+          fmvPerShareAtExerciseMicros: 160_000_000,
+          sharesTransferred: 1_000,
+          bargainElementCents: d(150_000),
+        },
+      ],
+    };
+    const amtResult = calculateReturn(amtDraft);
+    expect(amtResult.federal.amtCents).toBeGreaterThan(0);
+    const hsaExpected = exactDelta(amtDraft, {
+      hsa: { coverage: "self", directContributionsCents: d(4_300), age55OrOlder: false, eligibleMonths: 12 },
+    });
+    expect(discover(amtDraft).map.get("hsa_contribution")?.maxPotentialBenefitCents).toBe(hsaExpected);
+  });
+
+  it("Profile 9: returns positive non-null simulated deltas for all 6 previously-null state breaks", () => {
+    const cases: readonly [TaxReturnInputDraft["state"], string, Partial<TaxReturnInputDraft>][] = [
+      ["NJ", "nj_property_tax_benefit", { scheduleA: { realEstateTaxesCents: d(15_000) } }],
+      ["MN", "mn_charitable_subtraction", { obbbDeductions: { nonItemizerCharitableCashCents: d(5_000) } }],
+      ["IL", "il_property_tax_credit", { ilCredits: { propertyTaxCents: d(10_000) } }],
+      ["NY", "ny_star_credit", { nyStarCreditCents: d(500) }],
+      ["GA", "ga_path2college_529", { ga529ContributionCents: d(4_000) }],
+      ["SC", "sc_529_deduction", { scOtherSubtractionsCents: d(4_000) }],
+    ];
+    for (const [state, breakId, probePatch] of cases) {
+      const draft: TaxReturnInputDraft = {
+        taxYear: 2025,
+        filingStatus: "single",
+        state,
+        primaryAge: 40,
+        roundingMode: "wholeDollar",
+        federalDependentCredits: { dependents: [] },
+        w2s: [{ id: "w1", owner: "primary", employer: "Co", state, box1WagesCents: d(80_000), box2FedWithheldCents: d(10_000) }],
+      };
+      const { map } = discover(draft);
+      const found = map.get(breakId);
+      const expected = exactDelta(draft, probePatch);
+      expect(found, `${state}:${breakId}`).toBeDefined();
+      expect(found?.maxPotentialBenefitCents).toBe(expected);
+      expect(expected).toBeGreaterThan(0);
+    }
+  });
+
+  it("Profile 10: suppresses HSA for age-72 SSA-1099 Medicare enrollees and retains HSA when a joint spouse is eligible", () => {
+    const single72: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      primaryAge: 72,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: d(60_000), box2FedWithheldCents: d(6_000) }],
+      ssa1099s: [{ recipient: "primary", box5NetBenefitsCents: d(24_000), box6FederalTaxWithheldCents: 0 }],
+    };
+    expect(discover(single72).map.has("hsa_contribution")).toBe(false);
+
+    const mfjMixed: TaxReturnInputDraft = { ...single72, filingStatus: "mfj", spouseAge: 62 };
+    expect(discover(mfjMixed).map.has("hsa_contribution")).toBe(true);
+
+    const mfjBothMedicare: TaxReturnInputDraft = {
+      ...mfjMixed,
+      spouseAge: 68,
+      ssa1099s: [
+        { recipient: "primary", box5NetBenefitsCents: d(24_000), box6FederalTaxWithheldCents: 0 },
+        { recipient: "spouse", box5NetBenefitsCents: d(18_000), box6FederalTaxWithheldCents: 0 },
+      ],
+    };
+    expect(discover(mfjBothMedicare).map.has("hsa_contribution")).toBe(false);
+  });
+
+  it("Profile 11: keeps taxharness_check_gaps opportunities consistent with eligibleTaxBreaks at $500,000 AGI", () => {
+    const highIncomeSingle: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "CA",
+      primaryAge: 45,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "BigCo",
+          state: "CA",
+          box1WagesCents: d(500_000),
+          box2FedWithheldCents: d(120_000),
+          box13: { retirementPlan: true },
+        },
+      ],
+    };
+    const res = dispatchReasoningTool("taxharness_check_gaps", { input: highIncomeSingle });
+    expect(res.isError).not.toBe(true);
+    const payload = JSON.parse(res.content[0]?.text ?? "{}") as {
+      opportunities: Array<{ id: string; status: string }>;
+      eligibleTaxBreaks: EligibleTaxBreak[];
+    };
+    const breakIds = new Set(payload.eligibleTaxBreaks.map((b) => b.id));
+    expect(payload.opportunities.some((o) => o.id === "obbb" && o.status === "available")).toBe(false);
+    expect([...breakIds].some((id) => id.startsWith("obbb_"))).toBe(false);
+    expect(breakIds.has("traditional_ira")).toBe(false);
+    expect(breakIds.has("hsa_contribution")).toBe(true);
+
+    const highIncomeMedicare: TaxReturnInputDraft = {
+      ...highIncomeSingle,
+      primaryAge: 72,
+      ssa1099s: [{ recipient: "primary", box5NetBenefitsCents: d(30_000), box6FederalTaxWithheldCents: 0 }],
+    };
+    const medRes = dispatchReasoningTool("taxharness_check_gaps", { input: highIncomeMedicare });
+    const medPayload = JSON.parse(medRes.content[0]?.text ?? "{}") as {
+      opportunities: Array<{ id: string; status: string }>;
+      eligibleTaxBreaks: EligibleTaxBreak[];
+    };
+    expect(medPayload.opportunities.some((o) => o.id === "hsa_ira" && o.status === "available")).toBe(false);
+    expect(medPayload.opportunities.some((o) => o.id === "obbb" && o.status === "available")).toBe(false);
+    expect(medPayload.eligibleTaxBreaks.some((b) => b.id === "hsa_contribution" || b.id === "traditional_ira")).toBe(false);
+  });
+
+  it("Profile 12: preserves caller input and baseline immutability and produces deterministic positive estimates", () => {
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "CA",
+      primaryAge: 35,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", state: "CA", box1WagesCents: d(45_000), box2FedWithheldCents: d(5_000) }],
+    };
+    const input = TaxReturnInputSchema.parse(draft);
+    const baseline = calculateReturn(input);
+    const inputBefore = JSON.stringify(input);
+    const baselineBefore = JSON.stringify(baseline);
+    const first = discoverEligibleTaxBreaks(input, baseline);
+    const second = discoverEligibleTaxBreaks(input, baseline);
+    expect(JSON.stringify(input)).toBe(inputBefore);
+    expect(JSON.stringify(baseline)).toBe(baselineBefore);
+    expect(first.length).toBeGreaterThan(0);
+    expect(first).toEqual(second);
+    for (const item of first) {
+      expect(typeof item.maxPotentialBenefitCents).toBe("number");
+      expect(item.maxPotentialBenefitCents).toBeGreaterThan(0);
+    }
+  });
+});
