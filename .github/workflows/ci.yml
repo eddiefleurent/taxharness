@@ -482,6 +482,7 @@ jobs:
           PR_CHECK_LANE: ${{ matrix.lane }}
           TAXHARNESS_FAIL_ON_STDERR: "1"
           TAXHARNESS_ORACLE_CAPTURE_DIR: ${{ runner.temp }}/mutation-oracles
+          TAXHARNESS_REQUIRE_ORACLE_CAPTURE: "1"
           TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
           TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
           VITEST_FS_MODULE_CACHE: "0"
@@ -1347,6 +1348,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
           TAXHARNESS_MAIN_JUDGE: ${{ github.workspace }}
           TAXHARNESS_ORACLE_CAPTURE_DIR: ${{ needs.formal-mutation-oracles.outputs.needed == 'true' && format('{0}/mutation-oracles', runner.temp) || '' }}
+          TAXHARNESS_REQUIRE_ORACLE_CAPTURE: "1"
           EVENT_NAME: ${{ github.event_name }}
           LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}

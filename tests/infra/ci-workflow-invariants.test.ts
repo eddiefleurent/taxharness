@@ -450,6 +450,7 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(mutationStep?.env?.LAST_PASSED_SHA).toBe("$" + "{{ needs.last-passed.outputs.sha }}");
     expect(mutationStep?.env?.TAXHARNESS_MAIN_JUDGE).toBe("$" + "{{ github.workspace }}");
     expect(mutationStep?.env?.TAXHARNESS_ORACLE_CAPTURE_DIR).toContain("mutation-oracles");
+    expect(mutationStep?.env?.TAXHARNESS_REQUIRE_ORACLE_CAPTURE).toBe("1");
     expect(ci["formal-mutation"]?.if).toBe("github.event_name != 'pull_request' && needs.formal-mutation-oracles.outputs.needed == 'true'");
     expect(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8").split("TAXHARNESS_MAIN_JUDGE")).toHaveLength(2);
     const mutationRuns = jobRuns(ci, "formal-mutation");
@@ -460,6 +461,7 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(mutationRuns).toContain("--python python3");
     expect(mutationRuns).not.toContain("formal/.venv/bin/python");
     const prMutationSteps = jobSteps(ci, "pr-mutation");
+    expect(prMutationSteps.find((step) => step.name === "Run parallel PR check")?.env?.TAXHARNESS_REQUIRE_ORACLE_CAPTURE).toBe("1");
     expect(prMutationSteps.find((step) => step.id === "judge-diff")?.run).toContain("changedJudgeFiles");
     expect(prMutationSteps.find((step) => step.id === "z3-python-version")?.if).toBe("steps.judge-diff.outputs.needed == 'true'");
     expect(prMutationSteps.find((step) => step.id === "z3-venv-cache")?.if).toBe("steps.judge-diff.outputs.needed == 'true'");
