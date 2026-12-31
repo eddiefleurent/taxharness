@@ -76,6 +76,7 @@ export interface IncomeBlock {
   boxes: Map<string, number>;
   unsupported: number;
   identity: IncomeIdentityCollector;
+  preBannerIdentity: IncomeIdentityCollector | undefined;
 }
 
 interface IncomeSectionAccumulator {
@@ -83,6 +84,7 @@ interface IncomeSectionAccumulator {
   blocks: IncomeBlock[];
   pendingUnsupported: number;
   pendingIdentity: IncomeIdentityCollector;
+  preBannerIdentity: IncomeIdentityCollector | undefined;
   incomeRowsSeen: number;
 }
 
@@ -93,7 +95,14 @@ export interface PendingWorkbookIdentity {
 }
 
 export function createIncomeSectionAccumulator(): IncomeSectionAccumulator {
-  return { block: undefined, blocks: [], pendingUnsupported: 0, pendingIdentity: new IncomeIdentityCollector(), incomeRowsSeen: 0 };
+  return {
+    block: undefined,
+    blocks: [],
+    pendingUnsupported: 0,
+    pendingIdentity: new IncomeIdentityCollector(),
+    preBannerIdentity: undefined,
+    incomeRowsSeen: 0,
+  };
 }
 
 export function resetIncomeSectionSheet(acc: IncomeSectionAccumulator): void {
@@ -101,6 +110,7 @@ export function resetIncomeSectionSheet(acc: IncomeSectionAccumulator): void {
   acc.blocks = [];
   acc.pendingUnsupported = 0;
   acc.pendingIdentity = new IncomeIdentityCollector();
+  acc.preBannerIdentity = undefined;
 }
 
 export function observeIncomeBlockIdentity(acc: IncomeSectionAccumulator, row: readonly string[]): void {
@@ -109,13 +119,16 @@ export function observeIncomeBlockIdentity(acc: IncomeSectionAccumulator, row: r
 
 export function resetPendingIncomeIdentity(acc: IncomeSectionAccumulator): void {
   acc.pendingIdentity = new IncomeIdentityCollector();
+  acc.preBannerIdentity = undefined;
 }
 
-export function closeIncomeBlock(acc: IncomeSectionAccumulator, resetPending: boolean): void {
+export function closeIncomeBlock(acc: IncomeSectionAccumulator, resetPending: boolean, preservePreBanner = false): void {
+  if (preservePreBanner && acc.block === undefined) acc.preBannerIdentity = acc.pendingIdentity;
+  else if (!preservePreBanner) acc.preBannerIdentity = undefined;
   const hadBlock = acc.block !== undefined;
   acc.block = undefined;
   acc.pendingUnsupported = 0;
-  if (hadBlock || resetPending) acc.pendingIdentity = new IncomeIdentityCollector();
+  if (hadBlock || resetPending || preservePreBanner) acc.pendingIdentity = new IncomeIdentityCollector();
 }
 
 export function processIncomeBoxRow(
@@ -148,9 +161,17 @@ export function processIncomeBoxRow(
   }
   acc.incomeRowsSeen++;
   if (!acc.block || acc.block.context !== context) {
-    acc.block = { context, title: rowIndex, boxes: new Map(), unsupported: acc.pendingUnsupported, identity: acc.pendingIdentity };
+    acc.block = {
+      context,
+      title: rowIndex,
+      boxes: new Map(),
+      unsupported: acc.pendingUnsupported,
+      identity: acc.pendingIdentity,
+      preBannerIdentity: acc.preBannerIdentity,
+    };
     acc.pendingUnsupported = 0;
     acc.pendingIdentity = new IncomeIdentityCollector();
+    acc.preBannerIdentity = undefined;
     acc.blocks.push(acc.block);
   }
   const cents = parseMoneyOrNull(income.amount);
@@ -309,8 +330,9 @@ export function finalizeSheetIncomeBlocks(
     const id = `xls-${b.context}-${sheetIndex + 1}-${b.title + 1}`;
     const payerConflict = b.identity.hasPayerConflict();
     const accountConflict = b.identity.hasAccountConflict();
-    const resolvedPayer = payerConflict ? undefined : (b.identity.resolvePayer() ?? sheetPayer);
-    const resolvedAccount = accountConflict ? undefined : (b.identity.resolveAccount() ?? sheetAccount);
+    const fallback = b.preBannerIdentity;
+    const resolvedPayer = payerConflict ? undefined : (b.identity.resolvePayer() ?? fallback?.resolvePayer() ?? sheetPayer);
+    const resolvedAccount = accountConflict ? undefined : (b.identity.resolveAccount() ?? fallback?.resolveAccount() ?? sheetAccount);
     const formPayer = explicitBroker ?? resolvedPayer ?? defaultBroker;
     const record = buildIncomeRecord(b, id, formPayer, label);
     if (b.context === "div" && "box1aOrdinaryDividendsCents" in record) {

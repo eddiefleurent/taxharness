@@ -236,4 +236,85 @@ describe("Excel numeric box identifier properties", () => {
       ]);
     }
   });
+  it("populates all seven newly mapped boxes, box-less brokerage labels, and detected payer across .xlsx and .xls", async () => {
+    const sheets: FixtureSheet[] = [
+      {
+        name: "1099-DIV",
+        rows: [
+          ["Payer", "Vanguard Brokerage"],
+          ["Tax Year", 2025],
+          ["Ordinary Dividends", 1200.5],
+          ["Capital Gain Distributions", 300],
+          ["Box 2b Unrecap. Sec. 1250 gain", 45.25],
+          ["Box 2d Collectibles (28%) gain", 19.75],
+          ["Box 3 Nondividend distributions", 80.1],
+          ["Box 16 State tax withheld", "($12.34)"],
+          ["Total", 1657.94],
+        ],
+      },
+      {
+        name: "1099-INT",
+        rows: [
+          ["Payer: TreasuryDirect Bank"],
+          ["Account Number", "12345678"],
+          ["Interest Income", 410.0],
+          ["US Treasury Interest", 250],
+          ["Box 6 Foreign tax paid", "($8.50)"],
+          ["Box 9 Specified private activity bond interest", 33.4],
+          ["Box 17 State tax withheld", 14.25],
+        ],
+      },
+      {
+        name: "1099-INT US Dotted",
+        rows: [
+          ["Payer's Name", "Fidelity Investments"],
+          ["U.S. Treasury Interest", 125.75],
+        ],
+      },
+    ];
+    for (const bytes of [makeXlsx(sheets), makeXls(sheets)]) {
+      const result = await parseExcel1099(bytes);
+      expect(result.warnings).toEqual([]);
+      expect(result.form1099Divs).toEqual([
+        {
+          id: "xls-div-1-3",
+          payer: "Vanguard Brokerage",
+          box1aOrdinaryDividendsCents: 120050,
+          box1bQualifiedDividendsCents: 0,
+          box2aCapitalGainDistCents: 30000,
+          box2bUnrecap1250GainCents: 4525,
+          box2dCollectiblesGainCents: 1975,
+          box3NondividendDistributionsCents: 8010,
+          box4FedWithheldCents: 0,
+          section199aDividendsCents: 0,
+          box7ForeignTaxPaidCents: 0,
+          exemptInterestDividendsCents: 0,
+          box13SpecifiedPrivateActivityBondInterestCents: 0,
+          usTreasuryDividendCents: 0,
+          box16StateWithholdingCents: 1234,
+        },
+      ]);
+      expect(result.form1099Ints).toEqual([
+        {
+          id: "xls-int-2-3",
+          payer: "TreasuryDirect Bank",
+          box1InterestCents: 41000,
+          box3UsTreasuryInterestCents: 25000,
+          box4FedWithheldCents: 0,
+          box6ForeignTaxPaidCents: 850,
+          box8TaxExemptInterestCents: 0,
+          box9PrivateActivityBondInterestCents: 3340,
+          box17StateWithholdingCents: 1425,
+        },
+        {
+          id: "xls-int-3-2",
+          payer: "Fidelity Investments",
+          box1InterestCents: 0,
+          box3UsTreasuryInterestCents: 12575,
+          box4FedWithheldCents: 0,
+          box8TaxExemptInterestCents: 0,
+        },
+      ]);
+    }
+  });
 });

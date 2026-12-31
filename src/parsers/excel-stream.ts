@@ -295,14 +295,14 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
     }
 
     if (filledCount === 0 && !hasError) return;
-
     if (banner) {
       const titleContext = banner.context;
       if (hasBannerUpdate) {
-        const resetPending = sectionState.sawBanner;
+        const resetPending = sectionState.sawFormBanner;
         if (applySectionBanner(sectionState, banner, rowIndex, isDigitalContext)) {
           const enteringNonIncome = sectionState.context !== undefined && sectionState.context !== "div" && sectionState.context !== "int";
-          closeIncomeBlock(incomeAcc, resetPending || enteringNonIncome);
+          const preservePreBanner = !resetPending && !enteringNonIncome && (banner.context !== undefined || banner.box !== undefined);
+          closeIncomeBlock(incomeAcc, resetPending || enteringNonIncome, preservePreBanner);
         }
       }
       if (reopen && (!titleContext || titleContext === "b" || titleContext === "da")) {

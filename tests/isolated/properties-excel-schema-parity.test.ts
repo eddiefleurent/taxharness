@@ -8,87 +8,6 @@ const centsArb = fc.integer({ min: 0, max: 500_000 });
 const nonzeroCentsArb = fc.integer({ min: 1, max: 500_000 });
 
 describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and lossless cellText", () => {
-  it("populates all seven newly mapped boxes, box-less brokerage labels, and detected payer across .xlsx and .xls", async () => {
-    const sheets: FixtureSheet[] = [
-      {
-        name: "1099-DIV",
-        rows: [
-          ["Payer", "Vanguard Brokerage"],
-          ["Tax Year", 2025],
-          ["Ordinary Dividends", 1200.5],
-          ["Capital Gain Distributions", 300],
-          ["Box 2b Unrecap. Sec. 1250 gain", 45.25],
-          ["Box 2d Collectibles (28%) gain", 19.75],
-          ["Box 3 Nondividend distributions", 80.1],
-          ["Box 16 State tax withheld", "($12.34)"],
-          ["Total", 1657.94],
-        ],
-      },
-      {
-        name: "1099-INT",
-        rows: [
-          ["Payer: TreasuryDirect Bank"],
-          ["Account Number", "12345678"],
-          ["Interest Income", 410.0],
-          ["US Treasury Interest", 250],
-          ["Box 6 Foreign tax paid", "($8.50)"],
-          ["Box 9 Specified private activity bond interest", 33.4],
-          ["Box 17 State tax withheld", 14.25],
-        ],
-      },
-      {
-        name: "1099-INT US Dotted",
-        rows: [
-          ["Payer's Name", "Fidelity Investments"],
-          ["U.S. Treasury Interest", 125.75],
-        ],
-      },
-    ];
-    for (const bytes of [makeXlsx(sheets), makeXls(sheets)]) {
-      const result = await parseExcel1099(bytes);
-      expect(result.warnings).toEqual([]);
-      expect(result.form1099Divs).toEqual([
-        {
-          id: "xls-div-1-3",
-          payer: "Vanguard Brokerage",
-          box1aOrdinaryDividendsCents: 120050,
-          box1bQualifiedDividendsCents: 0,
-          box2aCapitalGainDistCents: 30000,
-          box2bUnrecap1250GainCents: 4525,
-          box2dCollectiblesGainCents: 1975,
-          box3NondividendDistributionsCents: 8010,
-          box4FedWithheldCents: 0,
-          section199aDividendsCents: 0,
-          box7ForeignTaxPaidCents: 0,
-          exemptInterestDividendsCents: 0,
-          box13SpecifiedPrivateActivityBondInterestCents: 0,
-          usTreasuryDividendCents: 0,
-          box16StateWithholdingCents: 1234,
-        },
-      ]);
-      expect(result.form1099Ints).toEqual([
-        {
-          id: "xls-int-2-3",
-          payer: "TreasuryDirect Bank",
-          box1InterestCents: 41000,
-          box3UsTreasuryInterestCents: 25000,
-          box4FedWithheldCents: 0,
-          box6ForeignTaxPaidCents: 850,
-          box8TaxExemptInterestCents: 0,
-          box9PrivateActivityBondInterestCents: 3340,
-          box17StateWithholdingCents: 1425,
-        },
-        {
-          id: "xls-int-3-2",
-          payer: "Fidelity Investments",
-          box1InterestCents: 0,
-          box3UsTreasuryInterestCents: 12575,
-          box4FedWithheldCents: 0,
-          box8TaxExemptInterestCents: 0,
-        },
-      ]);
-    }
-  });
   it("prefers explicit options.broker over detected Payer and falls back to Brokerage when multiple payers appear", async () => {
     const singlePayerSheet: FixtureSheet[] = [
       {
@@ -592,6 +511,57 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
         ]);
         expect(result.form1099Ints.map((f) => identities.get(f))).toEqual([
           { account: "33334444", payer: "later bank", taxYear: undefined },
+        ]);
+      }),
+      { numRuns: 12 },
+    );
+  });
+  it("Property: first 1099-DIV section payer supersedes a conflicting pre-banner header payer", async () => {
+    await fc.assert(
+      fc.asyncProperty(nonzeroCentsArb, fc.boolean(), async (divCents, useXls) => {
+        const rows = [
+          ["Payer", "Fidelity Investments"],
+          ["Account Number", "11112222"],
+          ["1099-DIV"],
+          ["Payer", "Fidelity Investments Inc."],
+          ["Account Number", "33334444"],
+          ["Ordinary Dividends", divCents / 100],
+        ];
+        const sheets: FixtureSheet[] = [{ name: "1099-DIV", rows }];
+        const identities = new WeakMap<object, IncomeIdentity>();
+        const result = await parseExcel1099(useXls ? makeXls(sheets) : makeXlsx(sheets), { incomeIdentities: identities });
+        expect(result.form1099Divs.map((form) => form.payer)).toEqual(["Fidelity Investments Inc."]);
+        expect(result.form1099Divs.map((form) => identities.get(form))).toEqual([
+          { account: "33334444", payer: "fidelity investments inc", taxYear: undefined },
+        ]);
+      }),
+      { numRuns: 12 },
+    );
+  });
+  it("Property: standalone Long-Term heading keeps first dividend payer before a later 1099-INT section", async () => {
+    await fc.assert(
+      fc.asyncProperty(nonzeroCentsArb, nonzeroCentsArb, fc.boolean(), async (divCents, intCents, useXls) => {
+        const rows = [
+          ["Long-Term"],
+          ["Payer", "Dividend Custodian"],
+          ["Account Number", "11112222"],
+          ["1099-DIV"],
+          ["Ordinary Dividends", divCents / 100],
+          ["1099-INT"],
+          ["Payer", "Interest Bank"],
+          ["Account Number", "33334444"],
+          ["Interest Income", intCents / 100],
+        ];
+        const sheets: FixtureSheet[] = [{ name: "Consolidated", rows }];
+        const identities = new WeakMap<object, IncomeIdentity>();
+        const result = await parseExcel1099(useXls ? makeXls(sheets) : makeXlsx(sheets), { incomeIdentities: identities });
+        expect(result.form1099Divs.map((form) => form.payer)).toEqual(["Dividend Custodian"]);
+        expect(result.form1099Ints.map((form) => form.payer)).toEqual(["Interest Bank"]);
+        expect(result.form1099Divs.map((form) => identities.get(form))).toEqual([
+          { account: "11112222", payer: "dividend custodian", taxYear: undefined },
+        ]);
+        expect(result.form1099Ints.map((form) => identities.get(form))).toEqual([
+          { account: "33334444", payer: "interest bank", taxYear: undefined },
         ]);
       }),
       { numRuns: 12 },
