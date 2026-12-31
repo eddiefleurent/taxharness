@@ -93,7 +93,7 @@ export {
   uncalculatedStateResult,
   unusedStateEstimatedPaymentWarnings,
 } from "./client.js";
-export { GA_LINE_20_CREDITS } from "./jurisdictions/ga-deductions.js";
+export { gaAppliedCredits } from "./jurisdictions/ga.js";
 export { mdDependentCareQualifyingPersons } from "./jurisdictions/md-local-credits.js";
 export {
   calculateNcD400,
