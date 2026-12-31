@@ -63,14 +63,21 @@ function setNestedField(target: Record<string, unknown>, path: string, value: un
   for (let i = 0; i < parts.length - 1; i += 1) {
     const part = parts[i];
     if (!part) continue;
-    const existing = cursor[part];
+    if (part === "__proto__" || part === "constructor" || part === "prototype") {
+      throw new Error(`unsafe property key: ${part}`);
+    }
+    const existing = Object.hasOwn(cursor, part) ? cursor[part] : undefined;
     if (typeof existing !== "object" || existing === null || Array.isArray(existing)) {
       cursor[part] = {};
     }
     cursor = cursor[part] as Record<string, unknown>;
   }
   const leaf = parts[parts.length - 1];
-  if (leaf) cursor[leaf] = value;
+  if (!leaf) return;
+  if (leaf === "__proto__" || leaf === "constructor" || leaf === "prototype") {
+    throw new Error(`unsafe property key: ${leaf}`);
+  }
+  cursor[leaf] = value;
 }
 
 function discoverFor(draft: TaxReturnInputDraft): EligibleTaxBreak[] {
@@ -303,9 +310,20 @@ describe("Property: schema-derived patchHint on complex EligibleTaxBreak entries
       scheduleCNetProfitCents: dollars(80_000),
     };
     const seBreaks = new Map(discoverFor(seBase).map((b) => [b.id, b]));
-    expect(seBreaks.get("se_retirement")?.patchHint?.required).toEqual(["employerContributionCents", "employeeDeferralCents"]);
+    expect(seBreaks.get("se_retirement")?.patchHint?.required).toEqual(["planType", "employerContributionCents", "employeeDeferralCents"]);
+    expect(seBreaks.get("se_retirement")?.patchHint?.requiredFields?.planType?.enum).toEqual(["sep_ira", "solo_401k"]);
     expect(seBreaks.get("se_health_insurance")?.patchHint?.required).toEqual(["premiumsPaidCents"]);
     expect(seBreaks.get("home_office")?.patchHint?.required).toEqual(["squareFeet"]);
+
+    const solo401kDraft = structuredClone(seBase) as Record<string, unknown>;
+    setNestedField(solo401kDraft, "seRetirement", {
+      planType: "solo_401k",
+      employerContributionCents: 0,
+      employeeDeferralCents: dollars(10_000),
+    });
+    const solo401kParsed = TaxReturnInputSchema.safeParse(solo401kDraft);
+    expect(solo401kParsed.success).toBe(true);
+    expect(calculateReturn(solo401kParsed.data!).federal.individualBreaks?.seRetirement?.deductionCents ?? 0).toBe(dollars(10_000));
 
     const hsaBase: TaxReturnInputDraft = {
       taxYear: 2025,
@@ -330,5 +348,59 @@ describe("Property: schema-derived patchHint on complex EligibleTaxBreak entries
     const hsaParsed = TaxReturnInputSchema.safeParse(hsaPatched);
     expect(hsaParsed.success).toBe(true);
     expect(calculateReturn(hsaParsed.data!).federal.refundOrOwedCents).toBeGreaterThan(hsaBaseline.federal.refundOrOwedCents);
+  });
+
+  it("includes both primary and spouse fields in qcd and saversCredit patchHints for joint filers", () => {
+    const mfjQcdDraft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      state: "TX",
+      primaryAge: 65,
+      spouseAge: 75,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      form1099Rs: [
+        {
+          id: "r-spouse",
+          owner: "spouse",
+          payer: "IRA Custodian",
+          box1GrossDistributionCents: dollars(60_000),
+          box2aTaxableAmountCents: dollars(60_000),
+          box7DistributionCode: "7",
+          iraSepSimple: true,
+        },
+      ],
+    };
+    const qcdBreak = discoverFor(mfjQcdDraft).find((b) => b.id === "qcd");
+    expect(qcdBreak?.inputField).toBe("qcd");
+    expect(qcdBreak?.patchHint?.required).toEqual(["primary", "spouse"]);
+    expect(qcdBreak?.patchHint?.requiredFields?.primary?.required).toEqual(["distributionCents"]);
+    expect(qcdBreak?.patchHint?.requiredFields?.spouse?.required).toEqual(["distributionCents"]);
+
+    const qcdPatched = structuredClone(mfjQcdDraft) as Record<string, unknown>;
+    setNestedField(qcdPatched, "qcd", { primary: { distributionCents: 0 }, spouse: { distributionCents: dollars(5_000) } });
+    const qcdParsed = TaxReturnInputSchema.safeParse(qcdPatched);
+    expect(qcdParsed.success).toBe(true);
+    expect(calculateReturn(qcdParsed.data!).federal.individualBreaks?.qcd?.excludedQcdCents ?? 0).toBe(dollars(5_000));
+
+    const mfjSaversDraft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      state: "TX",
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Shop", box1WagesCents: dollars(35_000), box2FedWithheldCents: dollars(3_000) }],
+    };
+    const saversBreak = discoverFor(mfjSaversDraft).find((b) => b.id === "savers_credit");
+    expect(saversBreak?.patchHint?.required).toEqual(["primary", "spouse"]);
+    expect(saversBreak?.patchHint?.requiredFields?.primary?.required).toEqual(["contributionsCents"]);
+    expect(saversBreak?.patchHint?.requiredFields?.spouse?.required).toEqual(["contributionsCents"]);
+  });
+
+  it("rejects prototype-polluting keys in setNestedField", () => {
+    for (const badPath of ["__proto__.polluted", "constructor.prototype.polluted", "nested.prototype.bad"]) {
+      const target: Record<string, unknown> = {};
+      expect(() => setNestedField(target, badPath, 1)).toThrow(/unsafe property key/);
+    }
   });
 });

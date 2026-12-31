@@ -69,7 +69,8 @@ export function evaluateTaxBreakCandidate(
 ): EligibleTaxBreak | null {
   const benefitCents = simulateTaxBreakBenefitCents(input, baseline, spec.patch, spec.scope);
   if (benefitCents <= 0) return null;
-  const patchHint = deriveTaxBreakPatchHint(spec.inputField);
+  const isJoint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
+  const patchHint = deriveTaxBreakPatchHint(spec.inputField, isJoint);
   return {
     id: spec.id,
     title: spec.title,

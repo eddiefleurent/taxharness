@@ -24,10 +24,15 @@ const DEFAULTED_CLAIM_FIELDS: Readonly<Record<string, readonly string[]>> = {
   saversCredit: ["primary.contributionsCents"],
   hsa: ["directContributionsCents"],
   nyRealPropertyTaxCredit: ["rentPaidCents", "propertyTaxesPaidCents"],
-  seRetirement: ["employerContributionCents", "employeeDeferralCents"],
+  seRetirement: ["planType", "employerContributionCents", "employeeDeferralCents"],
   seHealthInsurance: ["premiumsPaidCents"],
   homeOffice: ["squareFeet"],
   qcd: ["primary.distributionCents"],
+};
+
+const JOINT_EXTRA_CLAIM_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  saversCredit: ["spouse.contributionsCents"],
+  qcd: ["spouse.distributionCents"],
 };
 
 function extractRequired(node: JsonSchemaNode): readonly string[] {
@@ -128,9 +133,11 @@ function mergeDefaultedFieldPath(node: JsonSchemaNode, target: TaxBreakFieldHint
   target.requiredFields = { ...existingFields, [key]: childHint };
 }
 
-function applyDefaultedClaimFields(node: JsonSchemaNode, hint: TaxBreakPatchHint, inputField: string): TaxBreakPatchHint {
-  const paths = DEFAULTED_CLAIM_FIELDS[inputField];
-  if (!paths || paths.length === 0) return hint;
+function applyDefaultedClaimFields(node: JsonSchemaNode, hint: TaxBreakPatchHint, inputField: string, joint: boolean): TaxBreakPatchHint {
+  const basePaths = DEFAULTED_CLAIM_FIELDS[inputField] ?? [];
+  const extraPaths = joint ? (JOINT_EXTRA_CLAIM_FIELDS[inputField] ?? []) : [];
+  const paths = [...basePaths, ...extraPaths];
+  if (paths.length === 0) return hint;
   const mutable: TaxBreakFieldHint = {
     type: hint.type,
     required: [...hint.required],
@@ -147,12 +154,13 @@ function applyDefaultedClaimFields(node: JsonSchemaNode, hint: TaxBreakPatchHint
   };
 }
 
-export function deriveTaxBreakPatchHint(inputField: string): TaxBreakPatchHint | undefined {
-  const cached = hintCache.get(inputField);
+export function deriveTaxBreakPatchHint(inputField: string, joint = false): TaxBreakPatchHint | undefined {
+  const cacheKey = `${inputField}:${joint ? "joint" : "single"}`;
+  const cached = hintCache.get(cacheKey);
   if (cached !== undefined) return cached ?? undefined;
   const resolved = resolveSchemaPath(taxInputJsonSchema(), inputField);
   if (!resolved) {
-    hintCache.set(inputField, null);
+    hintCache.set(cacheKey, null);
     return undefined;
   }
   if (resolved.type === "array") {
@@ -166,8 +174,8 @@ export function deriveTaxBreakPatchHint(inputField: string): TaxBreakPatchHint |
       ...(requiredFields !== undefined ? { requiredFields } : {}),
       ...(enums !== undefined ? { enums } : {}),
     };
-    const hint = itemSchema ? applyDefaultedClaimFields(itemSchema, baseHint, inputField) : baseHint;
-    hintCache.set(inputField, hint);
+    const hint = itemSchema ? applyDefaultedClaimFields(itemSchema, baseHint, inputField, joint) : baseHint;
+    hintCache.set(cacheKey, hint);
     return hint;
   }
   if (resolved.type === "object") {
@@ -180,10 +188,10 @@ export function deriveTaxBreakPatchHint(inputField: string): TaxBreakPatchHint |
       ...(requiredFields !== undefined ? { requiredFields } : {}),
       ...(enums !== undefined ? { enums } : {}),
     };
-    const hint = applyDefaultedClaimFields(resolved, baseHint, inputField);
-    hintCache.set(inputField, hint);
+    const hint = applyDefaultedClaimFields(resolved, baseHint, inputField, joint);
+    hintCache.set(cacheKey, hint);
     return hint;
   }
-  hintCache.set(inputField, null);
+  hintCache.set(cacheKey, null);
   return undefined;
 }

@@ -77,6 +77,11 @@ describe("clean-agent MCP tool search ergonomics", () => {
       "how can I lower my taxes",
       "lower my tax bill",
       "lower taxes",
+      "lower my AGI",
+      "lower my MAGI",
+      "reduce AGI",
+      "lower taxable income",
+      "reduce taxable income",
       "reduce my tax bill",
       "find tax savings",
     ] as const;
