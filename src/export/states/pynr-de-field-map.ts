@@ -149,14 +149,21 @@ export function mapDe20002Fields(
   const sAge60 = joint && (isSpouseAtLeastAge(input, 60) || isSpouseAtLeastAge(input, 65));
   const exemptions = 1 + (joint ? 1 : 0) + depCount(input);
   const age60Boxes = (pAge60 ? 1 : 0) + (sAge60 ? 1 : 0);
+  const separateElected = s.warnings.some((warning) => warning.code === "DE_PYNR_SEPARATE_TAX_ELECTION");
   const fullPersonalCredit = exemptions * 11_000;
   const fullAge60Credit = age60Boxes * 11_000;
-  const proratedPersonalCredit = mulRateHalfUp(fullPersonalCredit, ratioBps, 10_000);
-  const proratedAge60Credit = mulRateHalfUp(fullAge60Credit, ratioBps, 10_000);
+  const rawPersonalCredit = mulRateHalfUp(fullPersonalCredit, ratioBps, 10_000);
+  const rawAge60Credit = mulRateHalfUp(fullAge60Credit, ratioBps, 10_000);
+  const engineCredits = stateLineCents(s, "Credits") ?? 0;
+  const proratedPersonalCredit = separateElected ? (stateLineCents(s, "PersonalCredits") ?? 0) : rawPersonalCredit;
+  const proratedAge60Credit = separateElected ? (stateLineCents(s, "Age60Credits") ?? 0) : rawAge60Credit;
+  const otherNonrefCredits46 = separateElected
+    ? Math.max(0, sumSafeCents([engineCredits, -proratedPersonalCredit, -proratedAge60Credit]))
+    : 0;
   const ostc = otherStateCreditCentsOf(s);
   const refundableExcess = s.refundableCreditsCents ?? 0;
-  const totalNonrefCredits = sumSafeCents([proratedPersonalCredit, proratedAge60Credit, ostc]);
-  const taxLiability43 = sumSafeCents([s.totalTaxCents, totalNonrefCredits]);
+  const totalNonrefCredits = sumSafeCents([proratedPersonalCredit, proratedAge60Credit, ostc, otherNonrefCredits46]);
+  const taxLiability43 = separateElected ? lineOf(s, "28") : sumSafeCents([s.totalTaxCents, totalNonrefCredits]);
   const scheduleTax43 = ratioBps > 0 ? mulRateHalfUp(taxLiability43, 10_000, ratioBps) : taxLiability43;
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalRefundable54 = sumSafeCents([withholding, s.estimatedPaymentsCents, refundableExcess]);
@@ -197,7 +204,7 @@ export function mapDe20002Fields(
       [F.age60CreditCode, fullAge60Credit],
       [F.age60Credits44b, proratedAge60Credit],
       [F.otherStateCredit45, ostc],
-      [F.otherNonrefCredits46, 0],
+      [F.otherNonrefCredits46, otherNonrefCredits46],
       [F.totalNonrefCredits47, totalNonrefCredits],
       [F.balance48, s.totalTaxCents],
       [F.withholding49, withholding],
@@ -233,6 +240,11 @@ export function mapDe20002Fields(
     },
     radios: de20002Radios(input, itemizing),
     warnings: [
+      ...(separateElected
+        ? [
+            "DE_200_02_SEPARATE_RETURNS_REQUIRED: Line 43 tax uses separate spouse computation, so this joint-column PDF is a worksheet only; prepare two Form PIT-NON returns under Filing Status 3, each with that spouse's own income and proration decimal.",
+          ]
+        : []),
       "DE_200_02_PRORATED_DEDUCTION_BASIS: Delaware Form PIT-NON Section E lines 39-43 reconstruct pre-proration tax from statutory prorated-deduction apportionment; verify Section E lines 38-43 before filing.",
     ],
   };
