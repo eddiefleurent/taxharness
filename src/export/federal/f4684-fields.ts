@@ -2,10 +2,13 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import type { RoundingMode, TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { allocateWholeDollarsCents, formatIrsDollarString, lineRound } from "../field-format.js";
-import { FORM_4684_FIELDS, FORM_4684_FIELDS_2026, type Form4684FieldMap, sectionACols, sectionBCols } from "./f4684-field-names.js";
+import { FORM_4684_FIELDS, type Form4684FieldMap, sectionACols, sectionBCols } from "./f4684-field-names.js";
+import { FORM_4684_OVERRIDES_2026 } from "./f4684-fields-2026.js";
 import { divergence, type SupportingFieldWriter, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
 export { FORM_4684_FIELDS };
+
+const FORM_4684_FIELDS_2026 = { ...FORM_4684_FIELDS, ...FORM_4684_OVERRIDES_2026 } as const;
 
 type SectionAEvent = NonNullable<TaxCalculationResult["federal"]["form4684"]>["sectionAEvents"][number];
 

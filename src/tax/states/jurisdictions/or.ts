@@ -7,6 +7,8 @@ import {
   buildCalculatedStateResult,
   federalTreasuryIncomeCents,
   isJointSpouseReturn,
+  MILLIONTHS,
+  type ProgressiveBracket,
   seniorCount,
   stateLines,
   taxableAfter,
@@ -35,14 +37,42 @@ import {
   orDependentAge,
   orItemizedDeductionCents,
   orKidsCreditCents,
-  orTaxCents,
 } from "./or-params.js";
 import { orWfhdcCreditCents, orWfhdcWarnings } from "./or-wfhdc.js";
 
 export { calculateOrLocalTax, type OrLocalTaxResult, orLocalThresholdsCents } from "./or-local.js";
-export { OR_PARAMS, orFederalTaxSubtractionCents, orKidsCreditCents, orTaxCents };
+export { OR_PARAMS, orFederalTaxSubtractionCents, orKidsCreditCents };
 
 export const OR_FORM_NAME = "Form OR-40";
+
+function orTableMidpointCents(taxableIncomeCents: number): number {
+  if (taxableIncomeCents < d(20)) return 0;
+  if (taxableIncomeCents < d(50)) return d(35);
+  if (taxableIncomeCents < d(100)) return d(75);
+  if (taxableIncomeCents >= d(50_000)) return sumSafeCents([taxableIncomeCents]);
+  const bandStartCents = Math.floor(taxableIncomeCents / d(100)) * d(100);
+  return sumSafeCents([bandStartCents, d(50)]);
+}
+
+export function orTaxCents(taxableIncomeCents: number, brackets: readonly ProgressiveBracket[]): number {
+  const incomeCents = orTableMidpointCents(Math.max(0, taxableIncomeCents));
+  if (incomeCents <= 0) return 0;
+  let lowerCents = 0;
+  let taxCents = 0;
+  for (const { upToCents, rateMillionths } of brackets) {
+    const upperCents = Math.min(incomeCents, upToCents);
+    const sliceCents = upperCents - lowerCents;
+    if (sliceCents > 0) {
+      taxCents = sumSafeCents([
+        taxCents,
+        roundRationalToWholeDollarsCents(BigInt(sliceCents) * BigInt(rateMillionths), BigInt(MILLIONTHS)),
+      ]);
+    }
+    if (upperCents === incomeCents) break;
+    lowerCents = upperCents;
+  }
+  return taxCents;
+}
 
 function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): StateModuleOutput {
   const { line } = math;

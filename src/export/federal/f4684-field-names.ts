@@ -1,5 +1,3 @@
-import { FORM_4684_OVERRIDES_2026 } from "./f4684-fields-2026.js";
-
 const p1 = (path: string) => `topmostSubform[0].Page1[0].${path}`;
 const p2 = (path: string) => `topmostSubform[0].Page2[0].${path}`;
 
@@ -113,8 +111,7 @@ export const FORM_4684_FIELDS = {
 
 const COLS = ["A", "B", "C", "D"] as const;
 
-export const FORM_4684_FIELDS_2026 = { ...FORM_4684_FIELDS, ...FORM_4684_OVERRIDES_2026 } as const;
-export type Form4684FieldMap = typeof FORM_4684_FIELDS | typeof FORM_4684_FIELDS_2026;
+export type Form4684FieldMap = Readonly<Record<keyof typeof FORM_4684_FIELDS, string>>;
 
 export function sectionACols(F: Form4684FieldMap) {
   return COLS.map((c) => ({

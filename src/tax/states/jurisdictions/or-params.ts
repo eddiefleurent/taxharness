@@ -1,11 +1,10 @@
 import { d, mapTaxYears } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
-import { roundRationalToWholeDollarsCents, sumSafeCents } from "../../core/money.js";
+import { sumSafeCents } from "../../core/money.js";
 import type { FederalDependent, FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import {
   bracketTable,
   federalSaltCapCents,
-  MILLIONTHS,
   optionalScheduleA,
   type ProgressiveBracket,
   resolveStateScheduleAComponents,
@@ -93,35 +92,6 @@ export function orKidsCreditCents(
 export function orDependentAge(dependent: FederalDependent, taxYear: TaxYear): number | undefined {
   const birthYear = dependent.eicDetails?.birthYear;
   return dependent.age ?? (birthYear === undefined ? undefined : taxYear - birthYear);
-}
-
-function orTableMidpointCents(taxableIncomeCents: number): number {
-  if (taxableIncomeCents < d(20)) return 0;
-  if (taxableIncomeCents < d(50)) return d(35);
-  if (taxableIncomeCents < d(100)) return d(75);
-  if (taxableIncomeCents >= d(50_000)) return sumSafeCents([taxableIncomeCents]);
-  const bandStartCents = Math.floor(taxableIncomeCents / d(100)) * d(100);
-  return sumSafeCents([bandStartCents, d(50)]);
-}
-
-export function orTaxCents(taxableIncomeCents: number, brackets: readonly ProgressiveBracket[]): number {
-  const incomeCents = orTableMidpointCents(Math.max(0, taxableIncomeCents));
-  if (incomeCents <= 0) return 0;
-  let lowerCents = 0;
-  let taxCents = 0;
-  for (const { upToCents, rateMillionths } of brackets) {
-    const upperCents = Math.min(incomeCents, upToCents);
-    const sliceCents = upperCents - lowerCents;
-    if (sliceCents > 0) {
-      taxCents = sumSafeCents([
-        taxCents,
-        roundRationalToWholeDollarsCents(BigInt(sliceCents) * BigInt(rateMillionths), BigInt(MILLIONTHS)),
-      ]);
-    }
-    if (upperCents === incomeCents) break;
-    lowerCents = upperCents;
-  }
-  return taxCents;
 }
 
 export function orItemizedDeductionCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {

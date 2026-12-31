@@ -1,5 +1,7 @@
+import { d } from "../../core/index.js";
 import type { Rational } from "../../core/money.js";
 import { sumSafeCents } from "../../core/money.js";
+import type { FilingStatus, RoundingMode, TaxYear } from "../../core/schemas.js";
 import { roundStateRatio, ZERO } from "../apportionment-ratio.js";
 import {
   applyMillionths,
@@ -22,8 +24,6 @@ import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
 import { maHalfSeTaxAddbackCents, maRetirementContributionAddbackCents } from "./ma-disallowed-deductions.js";
 import {
-  applyMaLimitedIncomeCredit,
-  EXEMPTION_CENTS,
   MA_BLIND_EXEMPTION_CENTS,
   MA_CAPLOSS_INT_DIV_LIMIT,
   MA_CFTC_ELIGIBLE,
@@ -39,8 +39,49 @@ import {
   PART_B_RATE,
   SHORT_TERM_RATE,
   SURTAX_RATE,
-  SURTAX_THRESHOLD,
 } from "./ma-params.js";
+
+const LIMITED_INCOME_RATE = 100_000;
+
+const SURTAX_THRESHOLD: Partial<Record<TaxYear, number>> = {
+  2023: d(1_000_000),
+  2024: d(1_053_750),
+  2025: d(1_083_150),
+  2026: d(1_107_750),
+};
+
+const EXEMPTION_CENTS: Record<FilingStatus, number> = { single: d(4_400), mfs: d(4_400), hoh: d(6_800), mfj: d(8_800) };
+
+const NO_TAX_STATUS_CENTS: Partial<Record<FilingStatus, number>> = { single: d(8_000), hoh: d(14_400), mfj: d(16_400) };
+
+const LIMITED_INCOME_CEILING_CENTS: Partial<Record<FilingStatus, number>> = { single: d(14_000), hoh: d(25_200), mfj: d(28_700) };
+
+function applyMaLimitedIncomeCredit(
+  filingStatus: FilingStatus,
+  maAgiCents: number,
+  taxBeforeCreditCents: number,
+  roundingMode: RoundingMode,
+  dependents: number,
+): { limitedIncomeCreditCents: number; totalTaxCents: number } {
+  const baseNtsThreshold = NO_TAX_STATUS_CENTS[filingStatus];
+  const baseLicCeiling = LIMITED_INCOME_CEILING_CENTS[filingStatus];
+  if (baseNtsThreshold === undefined || baseLicCeiling === undefined) {
+    return { limitedIncomeCreditCents: 0, totalTaxCents: taxBeforeCreditCents };
+  }
+  const dependentAddOn = filingStatus === "hoh" || filingStatus === "mfj" ? Math.max(0, dependents) : 0;
+  const ntsThreshold = sumSafeCents([baseNtsThreshold, dependentAddOn * d(1_000)]);
+  const licCeiling = sumSafeCents([baseLicCeiling, dependentAddOn * d(1_750)]);
+  if (maAgiCents <= ntsThreshold) {
+    return { limitedIncomeCreditCents: taxBeforeCreditCents, totalTaxCents: 0 };
+  }
+  if (maAgiCents <= licCeiling) {
+    const capTaxCents = computeFlatTaxCents(sumSafeCents([maAgiCents, -ntsThreshold]), LIMITED_INCOME_RATE, roundingMode);
+    if (capTaxCents < taxBeforeCreditCents) {
+      return { limitedIncomeCreditCents: sumSafeCents([taxBeforeCreditCents, -capTaxCents]), totalTaxCents: capTaxCents };
+    }
+  }
+  return { limitedIncomeCreditCents: 0, totalTaxCents: taxBeforeCreditCents };
+}
 
 export const MA_STATE_MODULE: StateModule<"MA"> = {
   code: "MA",
