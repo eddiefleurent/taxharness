@@ -9,10 +9,11 @@ export interface KindMergeResult<T> {
   skippedRecords: T[];
 }
 
-export function uniqueId(id: string, taken: Set<string>): string {
+export function uniqueId(id: string, taken: Set<string>, nextSuffix?: Map<string, number>): string {
   if (!taken.has(id)) return id;
-  let suffix = 2;
+  let suffix = nextSuffix?.get(id) ?? 2;
   while (taken.has(`${id}~${suffix}`)) suffix += 1;
+  nextSuffix?.set(id, suffix + 1);
   return `${id}~${suffix}`;
 }
 
@@ -40,6 +41,7 @@ export function mergeRecordsWithUniqueIds<T>(
     available.set(key, (available.get(key) ?? 0) + 1);
   }
   const taken = new Set(existing.flatMap((record) => recordIdOf(record) ?? []));
+  const nextSuffix = new Map<string, number>();
   const records: T[] = [...existing];
   const sources: Partial<Record<number, PdfSource>> = { ...options?.existingSources };
   const remap = options?.remap;
@@ -59,7 +61,7 @@ export function mergeRecordsWithUniqueIds<T>(
       }
     }
     const recordId = recordIdOf(record);
-    const id = uniqueId(recordId ?? `${prefix}-${records.length}`, taken);
+    const id = uniqueId(recordId ?? `${prefix}-${records.length}`, taken, nextSuffix);
     taken.add(id);
     const source = options?.incomingSources?.[index];
     if (source) sources[records.length] = remap ? remap(source) : source;

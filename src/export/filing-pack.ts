@@ -185,16 +185,19 @@ export async function markDraftDocument(
   }
 }
 
-async function buildTransferSheetDocument(res: TaxCalculationResult, readiness: FilingReadiness): Promise<PDFDocument> {
+async function buildTransferSheetDocument(
+  res: TaxCalculationResult,
+  readiness: FilingReadiness,
+  includeStates = true,
+): Promise<PDFDocument> {
   const pdf = await createDeterministicPdfDocument(res.federal.taxYear);
   let page = pdf.addPage([US_LETTER_WIDTH, US_LETTER_HEIGHT]);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 
   const statusLabel = FILING_STATUS_LABELS[res.filingStatus];
-  const calculatedStates = (res.stateReturns && res.stateReturns.length > 0 ? res.stateReturns : [res.state]).filter(
-    (entry) => entry.status === "calculated" && entry.formName !== null,
-  );
+  const stateList = res.stateReturns && res.stateReturns.length > 0 ? res.stateReturns : [res.state];
+  const calculatedStates = includeStates ? stateList.filter((entry) => entry.status === "calculated" && entry.formName !== null) : [];
   const destination =
     calculatedStates.length > 0
       ? `IRS Free File Fillable Forms & ${calculatedStates.map((entry) => (entry.code === "NC" ? "NCDOR D-400" : entry.formName)).join(", ")}`
@@ -228,14 +231,12 @@ async function buildTransferSheetDocument(res: TaxCalculationResult, readiness: 
   };
 
   if (readiness.manualSteps.length > 0) {
-    const color = rgb(0.15, 0.25, 0.55);
-    page.drawText("MANUAL COMPLETION REQUIRED", { x: 44, y, size: 9.5, font: bold, color });
+    page.drawText("MANUAL COMPLETION REQUIRED", { x: 44, y, size: 9.5, font: bold, color: rgb(0.15, 0.25, 0.55) });
     y -= 14;
     for (const step of readiness.manualSteps) {
-      const wrapped = wrapPdfTextLines(step.message, font, 9, 524);
-      for (const line of wrapped) {
+      for (const line of wrapPdfTextLines(step.message, font, 9, 524)) {
         ensureSpace(58);
-        page.drawText(line, { x: 44, y, size: 9, font, color });
+        page.drawText(line, { x: 44, y, size: 9, font, color: rgb(0.15, 0.25, 0.55) });
         y -= 12;
       }
     }
@@ -260,7 +261,7 @@ async function buildTransferSheetDocument(res: TaxCalculationResult, readiness: 
     y -= 6;
   }
 
-  const lines = buildFilingTransferSheet(res);
+  const lines = buildFilingTransferSheet(res, { includeStates });
   let lastForm = "";
 
   for (const row of lines) {
@@ -269,9 +270,7 @@ async function buildTransferSheetDocument(res: TaxCalculationResult, readiness: 
     const wrappedLabel = wrapPdfTextLines(row.label, font, 9, 460 - labelX);
     const labelLines = wrappedLabel.length > 0 ? wrappedLabel : [""];
     const rowHeight = labelLines.length * 12 + 2;
-    if (ensureSpace(row.form !== lastForm ? 64 + rowHeight : 40 + rowHeight)) {
-      lastForm = "";
-    }
+    if (ensureSpace(row.form !== lastForm ? 64 + rowHeight : 40 + rowHeight)) lastForm = "";
     if (row.form !== lastForm) {
       y -= 8;
       page.drawText(truncatePdfTextToWidth(row.form.toUpperCase(), bold, 9.5, 524), {
@@ -309,7 +308,7 @@ export async function generateValidatedFilingPacket(
     reconcileTransferSheet(res, buildFilingTransferSheet(res));
   }
   if (!options?.officialTemplates || !options.input || missingSchedule8812) {
-    const pdf = await buildTransferSheetDocument(res, readiness);
+    const pdf = await buildTransferSheetDocument(res, readiness, options?.includeStates !== false);
     await markDraftDocument(pdf, readiness);
     return {
       pdf: await pdf.save(UNYIELDING_PDF_SAVE),
@@ -363,7 +362,7 @@ export async function generateValidatedFilingPacket(
     if (form8949PageIndices) form8949PageIndices = form8949PageIndices.map((index) => index + count);
   };
   if (options.includeTransferSheet !== false) {
-    const transferSheet = await buildTransferSheetDocument(res, finalReadiness);
+    const transferSheet = await buildTransferSheetDocument(res, finalReadiness, options.includeStates !== false);
     const transferPages = await combined.copyPages(transferSheet, transferSheet.getPageIndices());
     for (const [index, page] of transferPages.entries()) combined.insertPage(index, page);
     shiftForm8949Pages(transferPages.length);
