@@ -390,7 +390,9 @@ describe("IL PA OH GA MI mapper identities over real engine results", () => {
     expect(gaItResult.federal.deductionUsed).toBe("itemized");
     const gaIt = mapGa500FieldsPyNr(gaItInput, gaItResult.stateReturns?.[0] ?? gaItResult.state, gaItResult, gaItInput.partYearStates?.[0]);
     expect(gaIt.checkboxes[GA_500_SCH3_FIELDS.deductionType]).toBe("I");
-    expect(gaIt.warnings.some((warning) => warning.includes("GA_SCH3_L10_RETIREMENT_TIPS_FOLDED"))).toBe(true);
+    expect(gaIt.warnings.some((warning) => warning.includes("GA_SCH3_L10_RETIREMENT_TIPS_FOLDED"))).toBe(false);
+    expect(gaIt.text[GA_500_SCH3_FIELDS.deduction]).toBe("70000");
+    expect(gaIt.text[GA_500_SCH3_FIELDS.agiA]).toBe("105000");
   });
 
   it("routes part-year and nonresident IL PA OH GA MI filers to official PY/NR templates", () => {

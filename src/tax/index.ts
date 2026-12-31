@@ -160,6 +160,7 @@ export {
 } from "./form-1040x.js";
 export * from "./form-1095a-coverage.js";
 export * from "./form-2210.js";
+export { form2555PersonResult } from "./form-2555.js";
 export { applyScheduleEDepreciation, calculateForm4562, type Form4562AssetResult, type Form4562Result } from "./form-4562.js";
 export { classifyVehicleCategory, expandCostSegregationAssets } from "./form-4562-vehicles-costseg.js";
 export { calculateForm4684, type Form4684Result } from "./form-4684.js";
@@ -330,11 +331,7 @@ export {
   isShortTermRentalNonPassive,
 } from "./rental-safe-harbors.js";
 export { hasEnteredScheduleAEntries } from "./schedule-a.js";
-export {
-  type ScheduleAStateWithholdingSources,
-  scheduleAWithholdingSources,
-  stateWithholdingCentsForScheduleA,
-} from "./schedule-a-seed.js";
+export * from "./schedule-a-seed.js";
 export {
   calculateSection195StartupCosts,
   effectiveScheduleCCarAndTruckCents,

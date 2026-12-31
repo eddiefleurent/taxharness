@@ -9,7 +9,7 @@ import { reconstructLayoutPage as reconstructBefore1040Fix } from "../helpers/pd
 import { pdfPages } from "../helpers/pdf-pages.js";
 
 const FORMS_DIR = resolve(process.cwd(), "assets/forms/2025");
-const FORM_COUNT = 62;
+const FORM_COUNT = 63;
 const HASH_CHARS = 16;
 const EXPECTED_FORM_FILES = new Set(
   [...OFFICIAL_IRS_FORM_TEMPLATE_KEYS, ...PAYMENT_VOUCHER_IRS_FORM_TEMPLATE_KEYS].map((key) => `${key}.pdf`),
@@ -110,6 +110,12 @@ describe("official 2025 IRS form layout", () => {
         dropRotated: ["0bd0b1b2d1305abe", "8b190493d435d599", "a54a93bd37d01121"],
       },
       { form: "f2441", pages: 2, strict: [null, "09554d4120a8b9b9"], dropRotated: ["07d16c75aee2477d", "09554d4120a8b9b9"] },
+      {
+        form: "f2555",
+        pages: 3,
+        strict: [null, "77b102f53f2b4b88", "21b5a80a6a0a4630"],
+        dropRotated: ["6e6a3d7e3477917c", "77b102f53f2b4b88", "21b5a80a6a0a4630"],
+      },
       { form: "f3903", pages: 1, strict: [null], dropRotated: ["36600151dc752afc"] },
       { form: "f4137", pages: 2, strict: [null, "8f375a187ea1d914"], dropRotated: [null, "8f375a187ea1d914"] },
       {

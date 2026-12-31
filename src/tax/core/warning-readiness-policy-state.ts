@@ -72,6 +72,7 @@ export const STATE_WARNING_READINESS_POLICY = {
   GA_ITEMIZER_CREDIT_RESIDENCY_REVIEW: ADVISORY,
   GA_MFS_LOW_INCOME_CREDIT_COMBINED_AGI: ADVISORY,
   GA_MIXED_AGE_RETIREMENT_EXCLUSION_REVIEW: ADVISORY,
+  GA_PART_YEAR_RETIREMENT_EXCLUSION_REVIEW: ADVISORY,
   HI_CDCC_QUALIFYING_PERSONS_REQUIRED: blocking(
     "Enter dependentCareQualifyingPersons (or dependent ages) so the Hawaii child and dependent care credit can be calculated.",
     "Hawaii child and dependent care credit requires the number of qualifying persons under age 13 or incapable of self-care, which has not been provided.",

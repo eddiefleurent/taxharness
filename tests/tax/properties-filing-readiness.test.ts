@@ -466,6 +466,7 @@ const ALL_ATTACHABLE: readonly AttachedIrsForm[] = [
   "f1116",
   "f2210",
   "f2441",
+  "f2555",
   "f5329",
   "f6251",
   "f8582",

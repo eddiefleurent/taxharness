@@ -5,6 +5,16 @@ import type { FamilyFilingItem } from "../../tax/index.js";
 import { type ReturnTaxParams, taxParamsFor } from "../../tax/index.js";
 import { type ContinuationStatement, type FormFieldValues, formatIrsDollarString } from "../field-format.js";
 
+export const ATTACHED_IDENTITY_CODE = "ATTACHED_FORMS_IDENTITY";
+export const PREFILLED_IDENTITY_CODES: ReadonlySet<string> = new Set([
+  ATTACHED_IDENTITY_CODE,
+  "SCHEDULE_8812_IDENTITY",
+  "FORM_2555_SPOUSE_IDENTITY",
+  "FORM_5329_SPOUSE_IDENTITY",
+  "FORM_8889_SPOUSE_IDENTITY",
+  "FORM_8915F_SPOUSE_IDENTITY",
+]);
+
 interface SupportingFormCopy {
   suffix: string;
   label: string;
