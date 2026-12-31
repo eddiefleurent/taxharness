@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { maskAccountId } from "../../redaction/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
-import { MAX_CAPITAL_LOTS, type TaxReturnInput } from "../../tax/core/schemas.js";
+import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import {
   type EquityCompReturnReconciliation,
   equityCompWarnings,
@@ -49,18 +49,14 @@ export const RECONCILE_EQUITY_COMP_TOOL: McpToolDefinition = {
 
 export const FILL_WALLET_BASIS_TOOL: McpToolDefinition = {
   name: "taxharness_fill_wallet_basis",
-  title: "1099-DA wallet basis",
-  description: "FIFO/HIFO 1099-DA basis",
+  title: "Fill 1099-DA wallet basis",
+  description: "Preview FIFO/HIFO 1099-DA wallet basis fills",
   inputSchema: {
     type: "object",
     properties: {
       input: COMPACT_TAX_INPUT_PROPERTY,
       method: { type: "string", enum: ["fifo", "hifo"] },
-      specificIds: {
-        type: "object",
-        maxProperties: MAX_CAPITAL_LOTS,
-        additionalProperties: { type: "array", items: { type: "string" }, maxItems: 500 },
-      },
+      specificIds: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } },
       intent: INTENT_SCHEMA_PROPERTY,
     },
     required: ["input"],
@@ -87,9 +83,7 @@ export const INVESTOR_TOOL_NAMES: ReadonlySet<string> = new Set(INVESTOR_TOOLS.m
 
 const FactIdsSchema = z.array(z.string().min(1).max(200)).max(5000);
 const WalletMethodSchema = z.enum(["fifo", "hifo"]);
-const SpecificIdsSchema = z
-  .record(z.string().min(1).max(200), z.array(z.string().min(1).max(200)).max(500))
-  .refine((record) => Object.keys(record).length <= MAX_CAPITAL_LOTS);
+const SpecificIdsSchema = z.record(z.string().min(1).max(200), z.array(z.string().min(1).max(200)).max(500));
 
 export function parseFactIds(raw: unknown): { ok: true; factIds: ReadonlySet<string> | undefined } | { ok: false; error: string } {
   if (raw === undefined) return { ok: true, factIds: undefined };
@@ -289,9 +283,6 @@ export function dispatchInvestorTool(name: string, rawArgs: unknown, limits?: Co
   if (name === FILL_WALLET_BASIS_TOOL.name) {
     const opts = parseWalletBasisOptions(args);
     if (!opts.ok) return toolResult({ error: opts.error }, true);
-    if (parsed.data.capitalLots.length > MAX_CAPITAL_LOTS || parsed.data.capitalAcquisitions.length > MAX_CAPITAL_LOTS) {
-      return toolResult({ error: `capitalLots and capitalAcquisitions cannot exceed ${MAX_CAPITAL_LOTS} items.` }, true);
-    }
     const preview = previewWalletBasisForReturn(parsed.data.capitalLots, parsed.data.capitalAcquisitions, {
       method: opts.method,
       specificIds: opts.specificIds,

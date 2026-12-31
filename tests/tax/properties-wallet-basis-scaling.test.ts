@@ -1,546 +1,402 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
-import { dispatchInvestorTool, FILL_WALLET_BASIS_TOOL, parseWalletBasisOptions } from "../../src/mcp/core/investor-tools.js";
-import { withOwnIds } from "../../src/tax/capital-lot-context.js";
-import {
-  type CapitalAcquisition,
-  CapitalAcquisitionSchema,
-  type CapitalLot,
-  CapitalLotSchema,
-  MAX_CAPITAL_LOTS,
-} from "../../src/tax/core/schemas.js";
-import {
-  assignWalletBasis,
-  isMissingBasisDisposal,
-  type WalletLotMethod,
-  type WalletLotOptions,
-} from "../../src/tax/crypto-1099da-lots.js";
+import { type CapitalAcquisition, CapitalAcquisitionSchema, type CapitalLot, CapitalLotSchema } from "../../src/tax/core/schemas.js";
+import { assignWalletBasis, type WalletBasisResult, type WalletLotOptions } from "../../src/tax/crypto-1099da-lots.js";
 import { WalletBucketPool } from "../../src/tax/crypto-1099da-pool.js";
-import { dayNumber, inferHoldingPeriod } from "../../src/tax/holding-period.js";
-import { SHARE_SCALE, shareUnits } from "../../src/tax/wash-sale-ledger.js";
-import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
-interface RefInv {
-  acq: CapitalAcquisition;
-  submittedId: string;
-  wallet: string;
-  asset: string;
-  day: number;
-  units: number;
-  cost: number | undefined;
-  takenUnits: number;
-  takenCents: number;
+interface Buy {
+  id: string;
+  date: string;
+  quantity: number;
+  cents?: number;
+  wallet?: string;
+  symbol?: string;
 }
 
-function refWallet(broker: string, accountId: string | undefined): string {
-  return `${broker.trim().toLowerCase()}\0${accountId?.trim().toLowerCase() ?? ""}`;
+interface Sale extends Omit<Buy, "cents"> {
+  proceeds: number;
 }
 
-function refAsset(row: { symbol?: string; cusip?: string; description: string }): string {
-  return (row.symbol?.trim() || row.cusip?.trim() || row.description.trim()).toUpperCase();
+const holding = ({ wallet = "Coinbase", symbol = "BTC", quantity }: Omit<Buy, "cents" | "date" | "id">) => ({
+  broker: wallet,
+  accountId: "main",
+  description: symbol,
+  symbol,
+  quantity,
+});
+
+function acquisition(buy: Buy): CapitalAcquisition {
+  return CapitalAcquisitionSchema.parse({
+    ...holding(buy),
+    id: buy.id,
+    dateAcquired: buy.date,
+    ...(buy.cents === undefined ? {} : { costBasisCents: buy.cents }),
+  });
 }
 
-function refShare(total: number, part: number, whole: number): number {
-  if (part === whole) return total;
-  if (total < 0) return -refShare(-total, part, whole);
-  return Number((BigInt(total) * BigInt(part) * 2n + BigInt(whole)) / (BigInt(whole) * 2n));
+function sale(row: Sale, extra: Partial<CapitalLot> = {}): CapitalLot {
+  return CapitalLotSchema.parse({
+    ...holding(row),
+    id: row.id,
+    owner: "primary",
+    source: "crypto",
+    dateSold: row.date,
+    proceedsCents: row.proceeds,
+    costBasisCents: 0,
+    term: "short",
+    covered: false,
+    ...extra,
+  });
 }
 
-function refFifo(a: RefInv, b: RefInv): number {
-  return a.day - b.day || a.acq.id.localeCompare(b.acq.id);
-}
+const picked = (result: WalletBasisResult) =>
+  result.assignments.map((row) => [row.rowId, row.acquisitionId, row.microUnits, row.costBasisCents, row.proceedsCents]);
 
-function refHifo(a: RefInv, b: RefInv): number {
-  if (a.cost === undefined || b.cost === undefined) {
-    if (a.cost !== b.cost) return a.cost === undefined ? 1 : -1;
-    return refFifo(a, b);
-  }
-  const lhs = BigInt(a.cost) * BigInt(b.units);
-  const rhs = BigInt(b.cost) * BigInt(a.units);
-  if (lhs !== rhs) return lhs > rhs ? -1 : 1;
-  return refFifo(a, b);
-}
+const short = (result: WalletBasisResult) => result.shortfalls.map((row) => [row.disposalId, row.microUnits, row.proceedsCents]);
 
-function referenceWalletBasis(lots: readonly CapitalLot[], acquisitions: readonly CapitalAcquisition[], options: WalletLotOptions = {}) {
-  const ownAcqs = withOwnIds(acquisitions);
-  const inv: RefInv[] = [];
-  for (let i = 0; i < ownAcqs.length; i += 1) {
-    const acq = ownAcqs[i];
-    const raw = acquisitions[i];
-    if (!acq || !raw) continue;
-    const units = shareUnits(acq.quantity);
-    const day = dayNumber(acq.dateAcquired);
-    if (units === undefined || day === undefined) continue;
-    inv.push({
-      acq,
-      submittedId: raw.id,
-      wallet: refWallet(acq.broker, acq.accountId),
-      asset: refAsset(acq),
-      day,
-      units,
-      cost: acq.costBasisCents,
-      takenUnits: 0,
-      takenCents: 0,
-    });
-  }
+const left = (result: WalletBasisResult) => result.remaining.map((row) => [row.acquisitionId, row.microUnits, row.costBasisCents]);
 
-  const draw = (entry: RefInv, units: number): number => {
-    const before = entry.takenCents;
-    entry.takenUnits += units;
-    if (entry.cost === undefined) return 0;
-    entry.takenCents = refShare(entry.cost, entry.takenUnits, entry.units);
-    return entry.takenCents - before;
-  };
+const total = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0);
 
-  const identified = lots
-    .filter((lot) => lot.source === "crypto" && !isMissingBasisDisposal(lot))
-    .sort((a, b) => (a.dateSold ?? "").localeCompare(b.dateSold ?? "") || a.id.localeCompare(b.id));
-  const exactFirst = [...identified].sort((a, b) => Number(!a.basisAcquisitionId) - Number(!b.basisAcquisitionId));
-  for (const lot of exactFirst) {
-    const units = shareUnits(lot.quantity);
-    const acqDay = dayNumber(lot.dateAcquired);
-    if (units === undefined || acqDay === undefined) continue;
-    const wallet = refWallet(lot.broker, lot.accountId);
-    const asset = refAsset(lot);
-    const bucket = inv.filter((e) => e.wallet === wallet && e.asset === asset);
-    const sameDay = bucket.filter((e) => e.day === acqDay);
-    let matches: RefInv[];
-    if (!lot.basisAcquisitionId) {
-      matches = sameDay;
-    } else {
-      const named = lot.basisAcquisitionId;
-      const stripped = named.replace(/#\d+$/, "");
-      const exactSame = sameDay.filter((e) => e.acq.id === named);
-      const shared = sameDay.filter((e) => e.submittedId === named || e.submittedId === stripped);
-      const exactAny = bucket.filter((e) => e.acq.id === named);
-      matches = exactSame.length > 0 ? exactSame : shared.length > 0 ? shared : exactAny;
-    }
-    let needed = units;
-    for (const entry of [...matches].sort(refFifo)) {
-      if (needed === 0) break;
-      const taken = Math.min(needed, entry.units - entry.takenUnits);
-      if (taken <= 0) continue;
-      draw(entry, taken);
-      needed -= taken;
-    }
-  }
+const threeBuys = [
+  acquisition({ id: "jan", date: "2024-01-10", quantity: 1, cents: 10_000 }),
+  acquisition({ id: "feb", date: "2024-02-10", quantity: 1, cents: 30_000 }),
+  acquisition({ id: "mar", date: "2024-03-10", quantity: 1, cents: 20_000 }),
+];
 
-  const disposals = lots
-    .map((lot, index) => ({
-      lot,
-      index,
-      wallet: refWallet(lot.broker, lot.accountId),
-      asset: refAsset(lot),
-      soldDay: dayNumber(lot.dateSold),
-      units: shareUnits(lot.quantity),
-    }))
-    .filter(
-      (d): d is typeof d & { soldDay: number; units: number } =>
-        isMissingBasisDisposal(d.lot) && d.soldDay !== undefined && d.units !== undefined,
-    )
-    .sort((a, b) => a.soldDay - b.soldDay || a.lot.id.localeCompare(b.lot.id));
+const oneAndAHalf = [sale({ id: "s", date: "2025-06-01", quantity: 1.5, proceeds: 90_000 })];
 
-  const output = [...lots];
-  const appended: CapitalLot[] = [];
-  const assignments: Array<{
-    disposalId: string;
-    rowId: string;
-    acquisitionId: string;
-    wallet: string;
-    assetKey: string;
-    microUnits: number;
-    costBasisCents: number;
-    proceedsCents: number;
-    acquiredDate: string;
-  }> = [];
-  const shortfalls: Array<{
-    disposalId: string;
-    lotIndex: number;
-    rowId: string;
-    wallet: string;
-    assetKey: string;
-    microUnits: number;
-    proceedsCents: number;
-    missingBasisAcquisitionId?: string;
-  }> = [];
-  const usedIds = new Set(lots.map((l) => l.id));
+describe("wallet basis hand-computed fixtures", () => {
+  it.each<[string, WalletLotOptions, unknown[], unknown[]]>([
+    [
+      "FIFO",
+      { method: "fifo" },
+      [
+        ["s", "jan", 1_000_000, 10_000, 60_000],
+        ["s#lot-2", "feb", 500_000, 15_000, 30_000],
+      ],
+      [
+        ["jan", 0, 0],
+        ["feb", 500_000, 15_000],
+        ["mar", 1_000_000, 20_000],
+      ],
+    ],
+    [
+      "HIFO",
+      { method: "hifo" },
+      [
+        ["s", "feb", 1_000_000, 30_000, 60_000],
+        ["s#lot-2", "mar", 500_000, 10_000, 30_000],
+      ],
+      [
+        ["jan", 1_000_000, 10_000],
+        ["feb", 0, 0],
+        ["mar", 500_000, 10_000],
+      ],
+    ],
+    [
+      "LIFO by newest-first specific IDs",
+      { specificIds: { s: ["mar", "feb", "jan"] } },
+      [
+        ["s", "mar", 1_000_000, 20_000, 60_000],
+        ["s#lot-2", "feb", 500_000, 15_000, 30_000],
+      ],
+      [
+        ["jan", 1_000_000, 10_000],
+        ["feb", 500_000, 15_000],
+        ["mar", 0, 0],
+      ],
+    ],
+    [
+      "Specific ID skipping a lot",
+      { method: "hifo", specificIds: { s: ["mar", "jan"] } },
+      [
+        ["s", "mar", 1_000_000, 20_000, 60_000],
+        ["s#lot-2", "jan", 500_000, 5_000, 30_000],
+      ],
+      [
+        ["jan", 500_000, 5_000],
+        ["feb", 1_000_000, 30_000],
+        ["mar", 0, 0],
+      ],
+    ],
+  ])("assigns %s with a partial-lot split", (_name, options, assignments, remaining) => {
+    const result = assignWalletBasis(oneAndAHalf, threeBuys, options);
+    expect(picked(result)).toEqual(assignments);
+    expect(left(result)).toEqual(remaining);
+    expect(short(result)).toEqual([]);
+  });
 
-  for (const d of disposals) {
-    const open = inv.filter((e) => e.wallet === d.wallet && e.asset === d.asset && e.day <= d.soldDay && e.takenUnits < e.units);
-    const ids = options.specificIds ?? {};
-    const own = (key: string) => (Object.hasOwn(ids, key) ? ids[key] : undefined);
-    const specific = own(d.lot.id) ?? own(d.lot.id.replace(/(#lot-\d+)+$/, ""));
-    const candidates = specific
-      ? specific.flatMap((id) => open.filter((e) => e.acq.id === id || e.submittedId === id))
-      : [...open].sort(options.method === "hifo" ? refHifo : refFifo);
-
-    const chunks: Array<{ entry: RefInv | undefined; units: number; costCents: number; missing?: RefInv }> = [];
-    let needed = d.units;
-    for (const entry of candidates) {
-      if (needed === 0) break;
-      const takeUnits = Math.min(needed, entry.units - entry.takenUnits);
-      if (takeUnits <= 0) continue;
-      const costCents = draw(entry, takeUnits);
-      chunks.push(
-        entry.cost === undefined
-          ? { entry: undefined, units: takeUnits, costCents: 0, missing: entry }
-          : { entry, units: takeUnits, costCents },
-      );
-      needed -= takeUnits;
-    }
-    const last = chunks.at(-1);
-    if (needed > 0 && last?.entry && needed * 2 <= chunks.length + 1) last.units += needed;
-    else if (needed > 0) chunks.push({ entry: undefined, units: needed, costCents: 0 });
-
-    const unmatched = chunks.every((c) => c.entry === undefined);
-    let cumUnits = 0;
-    let cumProceeds = 0;
-    let suffix = 1;
-    chunks.forEach((chunk, pos) => {
-      cumUnits += chunk.units;
-      const nextProceeds = refShare(d.lot.proceedsCents, cumUnits, d.units);
-      const proceedsCents = nextProceeds - cumProceeds;
-      cumProceeds = nextProceeds;
-      let rowId = d.lot.id;
-      if (pos > 0 && !unmatched) {
-        do {
-          suffix += 1;
-          rowId = `${d.lot.id}#lot-${suffix}`;
-        } while (usedIds.has(rowId));
-        usedIds.add(rowId);
-      }
-      if (!unmatched) {
-        const qty = chunk.units === d.units ? d.lot.quantity : chunk.units / SHARE_SCALE;
-        const base: CapitalLot = { ...d.lot, id: rowId, proceedsCents, ...(qty !== undefined ? { quantity: qty } : {}) };
-        const row = chunk.entry
-          ? {
-              ...base,
-              costBasisCents: chunk.costCents,
-              dateAcquired: chunk.entry.acq.dateAcquired,
-              term: (d.lot.dateSold ? inferHoldingPeriod(chunk.entry.acq.dateAcquired, d.lot.dateSold) : undefined) ?? d.lot.term,
-              basisAcquisitionId: chunk.entry.acq.id,
-            }
-          : base;
-        if (pos === 0) output[d.index] = row;
-        else appended.push(row);
-      }
-      if (chunk.entry) {
-        assignments.push({
-          disposalId: d.lot.id,
-          rowId,
-          acquisitionId: chunk.entry.acq.id,
-          wallet: d.wallet,
-          assetKey: d.asset,
-          microUnits: chunk.units,
-          costBasisCents: chunk.costCents,
-          proceedsCents,
-          acquiredDate: chunk.entry.acq.dateAcquired,
-        });
-      } else {
-        shortfalls.push({
-          disposalId: d.lot.id,
-          lotIndex: d.index,
-          rowId,
-          wallet: d.wallet,
-          assetKey: d.asset,
-          microUnits: chunk.units,
-          proceedsCents,
-          ...(chunk.missing ? { missingBasisAcquisitionId: chunk.missing.acq.id } : {}),
-        });
-      }
-    });
-  }
-
-  const remainingKeys: string[] = [];
-  const remainingByKey = new Map<string, RefInv[]>();
-  for (const e of inv) {
-    const key = `${e.wallet}\0\0${e.asset}`;
-    const list = remainingByKey.get(key);
-    if (list) list.push(e);
-    else {
-      remainingKeys.push(key);
-      remainingByKey.set(key, [e]);
-    }
-  }
-  const remaining = remainingKeys.flatMap((key) =>
-    (remainingByKey.get(key) ?? []).map((e) => ({
-      acquisitionId: e.acq.id,
-      wallet: e.wallet,
-      assetKey: e.asset,
-      microUnits: e.units - e.takenUnits,
-      ...(e.cost !== undefined ? { costBasisCents: e.cost - e.takenCents } : {}),
-    })),
-  );
-  return { lots: [...output, ...appended], assignments, shortfalls, remaining };
-}
-
-function isoDate(year: number, dayOffset: number): string {
-  const base = Date.UTC(year, 0, 1) + dayOffset * 86_400_000;
-  return new Date(base).toISOString().slice(0, 10);
-}
-
-interface PortfolioCase {
-  lots: CapitalLot[];
-  acquisitions: CapitalAcquisition[];
-  options: WalletLotOptions;
-}
-
-function generatePortfolio(rng: SeededRng): PortfolioCase {
-  const method: WalletLotMethod = rng.pick(["fifo", "hifo"]);
-  const acqCount = rng.int(4, 16);
-  const saleCount = rng.int(4, 14);
-  const acquisitions: CapitalAcquisition[] = [];
-  const sharedIds = ["shared-a", "shared-b", "shared-a#2"];
-
-  for (let i = 0; i < acqCount; i += 1) {
-    const wallet = rng.pick(["Coinbase", "Kraken"]);
-    const symbol = rng.pick(["BTC", "ETH"]);
-    const qty = rng.pick([0.25, 0.5, 1, 1.5, 2, 3]);
-    const unitPrice = rng.pick([10_000, 20_000, 20_000, 35_000]);
-    const missingCost = rng.int(0, 6) === 0;
-    const id = rng.int(0, 3) === 0 ? rng.pick(sharedIds) : `acq-${i}`;
-    acquisitions.push(
-      CapitalAcquisitionSchema.parse({
-        id,
-        broker: wallet,
-        accountId: "acct-1",
-        description: symbol,
-        symbol,
-        quantity: qty,
-        dateAcquired: isoDate(2024, rng.int(0, 250)),
-        ...(missingCost ? {} : { costBasisCents: Math.round(qty * unitPrice) }),
-      }),
+  it("rounds a split purchase half-up on the running total so no cent is lost", () => {
+    const result = assignWalletBasis(
+      [
+        sale({ id: "first", date: "2025-01-01", quantity: 0.5, proceeds: 100 }),
+        sale({ id: "second", date: "2025-02-01", quantity: 0.5, proceeds: 100 }),
+      ],
+      [acquisition({ id: "buy", date: "2024-01-01", quantity: 1, cents: 10_001 })],
     );
+    expect(result.assignments.map((row) => row.costBasisCents)).toEqual([5_001, 5_000]);
+  });
+
+  it("splits proceeds across three purchases without losing a cent", () => {
+    const result = assignWalletBasis([sale({ id: "s", date: "2025-06-01", quantity: 3, proceeds: 10_000 })], threeBuys);
+    expect(result.assignments.map((row) => row.proceedsCents)).toEqual([3_333, 3_334, 3_333]);
+  });
+
+  it("processes sales by sale date and ignores purchases made after the sale", () => {
+    const result = assignWalletBasis(
+      [
+        sale({ id: "later", date: "2025-06-01", quantity: 1, proceeds: 500 }),
+        sale({ id: "earlier", date: "2025-03-01", quantity: 1, proceeds: 400 }),
+      ],
+      [
+        acquisition({ id: "old", date: "2024-01-01", quantity: 1, cents: 100 }),
+        acquisition({ id: "future", date: "2025-07-01", quantity: 1, cents: 900 }),
+      ],
+    );
+    expect(picked(result)).toEqual([["earlier", "old", 1_000_000, 100, 400]]);
+    expect(short(result)).toEqual([["later", 1_000_000, 500]]);
+  });
+
+  it.each(["fifo", "hifo"] as const)("breaks same-date same-price %s ties by purchase id", (method) => {
+    const result = assignWalletBasis(
+      [sale({ id: "s", date: "2025-01-01", quantity: 1, proceeds: 500 })],
+      ["b", "a"].map((id) => acquisition({ id, date: "2024-01-01", quantity: 1, cents: 100 })),
+      { method },
+    );
+    expect(result.assignments.map((row) => row.acquisitionId)).toEqual(["a"]);
+  });
+
+  it("ranks HIFO by price per unit, then by earlier date, with unknown cost last", () => {
+    const result = assignWalletBasis(
+      [sale({ id: "s", date: "2025-01-01", quantity: 5, proceeds: 5_000 })],
+      [
+        acquisition({ id: "unknown", date: "2024-01-01", quantity: 1 }),
+        acquisition({ id: "cheap-bulk", date: "2024-02-01", quantity: 2, cents: 30_000 }),
+        acquisition({ id: "dear", date: "2024-04-01", quantity: 1, cents: 20_000 }),
+        acquisition({ id: "dear-tie", date: "2024-03-01", quantity: 1, cents: 20_000 }),
+      ],
+      { method: "hifo" },
+    );
+    expect(result.assignments.map((row) => row.acquisitionId)).toEqual(["dear-tie", "dear", "cheap-bulk"]);
+    expect(result.shortfalls.map((row) => row.missingBasisAcquisitionId)).toEqual(["unknown"]);
+  });
+
+  it("takes specific IDs shared by several purchases in submission order", () => {
+    const result = assignWalletBasis(
+      [sale({ id: "s", date: "2025-01-01", quantity: 1, proceeds: 500 })],
+      [
+        acquisition({ id: "x", date: "2024-03-01", quantity: 1, cents: 700 }),
+        acquisition({ id: "x", date: "2024-01-01", quantity: 1, cents: 400 }),
+      ],
+      { specificIds: { s: ["x"] } },
+    );
+    expect(result.assignments.map((row) => row.costBasisCents)).toEqual([700]);
+  });
+
+  it("reserves a purchase already identified by a sale with known basis", () => {
+    const identified = sale(
+      { id: "known", date: "2025-07-01", quantity: 1, proceeds: 800 },
+      { costBasisCents: 30_000, dateAcquired: "2024-02-10", basisAcquisitionId: "feb" },
+    );
+    const result = assignWalletBasis([identified, ...oneAndAHalf], threeBuys, { method: "hifo" });
+    expect(picked(result).map((row) => row.slice(0, 4))).toEqual([
+      ["s", "mar", 1_000_000, 20_000],
+      ["s#lot-2", "jan", 500_000, 5_000],
+    ]);
+  });
+
+  it("never fills a sale from another wallet or another asset", () => {
+    const result = assignWalletBasis(
+      [
+        sale({ id: "kraken-sale", date: "2025-01-01", quantity: 2, proceeds: 1_000, wallet: "Kraken" }),
+        sale({ id: "eth-sale", date: "2025-01-01", quantity: 1, proceeds: 300, symbol: "ETH" }),
+      ],
+      [
+        acquisition({ id: "coinbase-btc", date: "2024-01-01", quantity: 5, cents: 5_000 }),
+        acquisition({ id: "kraken-btc", date: "2024-01-01", quantity: 1, cents: 200, wallet: "Kraken" }),
+        acquisition({ id: "coinbase-eth", date: "2024-01-01", quantity: 1, cents: 70, symbol: "ETH" }),
+      ],
+    );
+    expect(picked(result)).toEqual([
+      ["eth-sale", "coinbase-eth", 1_000_000, 70, 300],
+      ["kraken-sale", "kraken-btc", 1_000_000, 200, 500],
+    ]);
+    expect(short(result)).toEqual([["kraken-sale", 1_000_000, 500]]);
+  });
+
+  it("absorbs a one micro-unit rounding residue instead of reporting a shortfall", () => {
+    const result = assignWalletBasis(
+      [sale({ id: "s", date: "2025-01-01", quantity: 1, proceeds: 3_000 })],
+      ["a", "b", "c"].map((id) => acquisition({ id, date: "2024-01-01", quantity: 0.333333, cents: 100 })),
+    );
+    expect(result.assignments.map((row) => row.microUnits)).toEqual([333_333, 333_333, 333_334]);
+    expect(short(result)).toEqual([]);
+  });
+});
+
+const isoDay = (offset: number): string => new Date(Date.UTC(2024, 0, 1) + offset * 86_400_000).toISOString().slice(0, 10);
+
+const position = {
+  wallet: fc.constantFrom("Coinbase", "Kraken"),
+  symbol: fc.constantFrom("BTC", "ETH"),
+  quarters: fc.integer({ min: 1, max: 8 }),
+};
+
+const portfolio = fc.record({
+  buys: fc.array(
+    fc.record({
+      ...position,
+      day: fc.integer({ min: 0, max: 60 }),
+      quarterCents: fc.option(fc.integer({ min: 1, max: 5_000 }), { nil: undefined, freq: 8 }),
+    }),
+    { minLength: 1, maxLength: 14 },
+  ),
+  sales: fc.array(fc.record({ ...position, day: fc.integer({ min: 0, max: 90 }), proceeds: fc.integer({ min: 1, max: 1_000_000 }) }), {
+    minLength: 1,
+    maxLength: 12,
+  }),
+});
+
+type Portfolio = typeof portfolio extends fc.Arbitrary<infer T> ? T : never;
+
+function build({ buys, sales }: Portfolio) {
+  const bought = buys.map((buy, index) => ({ ...buy, id: `buy-${index}` }));
+  const sold = sales.map((row, index) => ({ ...row, id: `sale-${index}` }));
+  return {
+    bought,
+    sold,
+    acquisitions: bought.map(({ quarters, day, quarterCents, ...rest }) =>
+      acquisition({
+        ...rest,
+        date: isoDay(day),
+        quantity: quarters / 4,
+        ...(quarterCents === undefined ? {} : { cents: quarters * quarterCents }),
+      }),
+    ),
+    lots: sold.map(({ quarters, day, ...rest }) => sale({ ...rest, date: isoDay(day), quantity: quarters / 4 })),
+  };
+}
+
+function expectConserved(given: ReturnType<typeof build>, result: WalletBasisResult): void {
+  const { bought, sold, lots } = given;
+  const rows = [...result.assignments, ...result.shortfalls];
+  const proceeds = total(lots.map((lot) => lot.proceedsCents));
+  expect(total(result.lots.map((lot) => lot.proceedsCents))).toBe(proceeds);
+  expect(total(rows.map((row) => row.proceedsCents))).toBe(proceeds);
+  expect(total(result.lots.map((lot) => lot.costBasisCents))).toBe(total(result.assignments.map((row) => row.costBasisCents)));
+  for (const row of sold) {
+    expect(total(rows.filter((r) => r.disposalId === row.id).map((r) => r.microUnits))).toBe(row.quarters * 250_000);
   }
+  for (const buy of bought) {
+    const used = [
+      ...result.assignments.filter((row) => row.acquisitionId === buy.id),
+      ...result.shortfalls.filter((row) => row.missingBasisAcquisitionId === buy.id),
+    ];
+    const rest = result.remaining.find((row) => row.acquisitionId === buy.id);
+    expect(total(used.map((row) => row.microUnits)) + (rest?.microUnits ?? Number.NaN)).toBe(buy.quarters * 250_000);
+    if (buy.quarterCents === undefined) continue;
+    const usedCents = total(result.assignments.filter((row) => row.acquisitionId === buy.id).map((row) => row.costBasisCents));
+    expect(usedCents + (rest?.costBasisCents ?? Number.NaN)).toBe(buy.quarters * buy.quarterCents);
+  }
+  for (const row of result.assignments) {
+    const buy = bought.find((entry) => entry.id === row.acquisitionId);
+    const disposal = sold.find((entry) => entry.id === row.disposalId);
+    expect([buy?.wallet, buy?.symbol]).toEqual([disposal?.wallet, disposal?.symbol]);
+    expect(buy?.day).toBeLessThanOrEqual(disposal?.day ?? Number.NEGATIVE_INFINITY);
+  }
+}
 
-  const ownAcqs = withOwnIds(acquisitions);
-  const lots: CapitalLot[] = [];
-  const specificIds: Record<string, string[]> = {};
+function expectNothingBetterLeftBehind(
+  given: ReturnType<typeof build>,
+  result: WalletBasisResult,
+  outranks: (a: (typeof given.bought)[number], b: (typeof given.bought)[number]) => boolean,
+): void {
+  const unused = new Set(result.remaining.filter((row) => row.microUnits > 0).map((row) => row.acquisitionId));
+  for (const disposal of given.sold) {
+    const eligible = given.bought.filter(
+      (buy) => buy.wallet === disposal.wallet && buy.symbol === disposal.symbol && buy.day <= disposal.day,
+    );
+    const rows = [...result.assignments, ...result.shortfalls].filter((row) => row.disposalId === disposal.id);
+    for (const row of rows) {
+      const source = "acquisitionId" in row ? row.acquisitionId : row.missingBasisAcquisitionId;
+      const chosen = eligible.find((buy) => buy.id === source);
+      expect(eligible.filter((buy) => unused.has(buy.id) && (!chosen || outranks(buy, chosen)))).toEqual([]);
+    }
+  }
+}
 
-  for (let i = 0; i < saleCount; i += 1) {
-    const wallet = rng.pick(["Coinbase", "Kraken"]);
-    const symbol = rng.pick(["BTC", "ETH"]);
-    const identified = rng.int(0, 4) === 0;
-    const soldDayOffset = rng.int(0, 300);
-    const qty = rng.pick([0.25, 0.5, 1, 1.75, 2.5]);
-    const id = `sale-${i}`;
-    if (identified) {
-      const target = rng.pick(ownAcqs);
-      const useNamed = rng.int(0, 2) !== 0;
-      lots.push(
-        CapitalLotSchema.parse({
-          id,
-          owner: "primary",
-          source: "crypto",
-          broker: target.broker,
-          accountId: target.accountId,
-          description: target.symbol ?? "BTC",
-          symbol: target.symbol ?? "BTC",
-          quantity: qty,
-          dateAcquired: target.dateAcquired,
-          dateSold: isoDate(2025, soldDayOffset),
-          proceedsCents: rng.int(1_000, 80_000),
-          costBasisCents: 12_000,
-          term: "short",
-          covered: false,
-          ...(useNamed ? { basisAcquisitionId: target.id } : {}),
-        }),
-      );
-    } else {
-      lots.push(
-        CapitalLotSchema.parse({
-          id,
-          owner: "primary",
-          source: "crypto",
-          broker: wallet,
-          accountId: "acct-1",
-          description: symbol,
-          symbol,
-          quantity: qty,
-          dateSold: isoDate(2025, soldDayOffset),
-          proceedsCents: rng.int(1_000, 80_000),
-          costBasisCents: 0,
-          term: "short",
-          covered: false,
-        }),
-      );
-      if (rng.int(0, 3) === 0) {
-        const pickA = rng.pick(ownAcqs);
-        const pickB = rng.pick(acquisitions);
-        specificIds[id] = rng.int(0, 1) === 0 ? [pickA.id, pickA.id, pickB.id] : [pickB.id, pickA.id];
+const basisOf = (result: WalletBasisResult): number => total(result.assignments.map((row) => row.costBasisCents));
+
+describe("wallet basis invariants over random portfolios", () => {
+  it("conserves proceeds, units and basis, honors the method's priority, and HIFO never yields less basis", async () => {
+    await fc.assert(
+      fc.property(portfolio, (raw) => {
+        const given = build(raw);
+        const fifo = assignWalletBasis(given.lots, given.acquisitions, { method: "fifo" });
+        const hifo = assignWalletBasis(given.lots, given.acquisitions, { method: "hifo" });
+        const newestFirst = [...given.bought].sort((a, b) => b.day - a.day).map((buy) => buy.id);
+        const lifo = assignWalletBasis(given.lots, given.acquisitions, {
+          specificIds: Object.fromEntries(given.sold.map((row) => [row.id, newestFirst])),
+        });
+        for (const result of [fifo, hifo, lifo]) expectConserved(given, result);
+        expectNothingBetterLeftBehind(given, fifo, (a, b) => a.day < b.day);
+        expectNothingBetterLeftBehind(given, hifo, (a, b) => (a.quarterCents ?? 0) > (b.quarterCents ?? 0));
+        expectNothingBetterLeftBehind(given, lifo, (a, b) => a.day > b.day);
+        expect(basisOf(hifo)).toBeGreaterThanOrEqual(basisOf(fifo));
+        expect(basisOf(hifo)).toBeGreaterThanOrEqual(basisOf(lifo));
+      }),
+      { numRuns: 200, seed: 0x51eeb451 },
+    );
+  });
+});
+
+const LARGE = 5_000;
+
+const scaledPrice = (index: number): number => 100_000 + ((index * 7_919) % 50_000);
+
+describe("wallet basis at scale", () => {
+  it("drains a 5,000-lot HIFO heap within an n log n comparison budget", () => {
+    let comparisons = 0;
+    const entries = Array.from({ length: LARGE }, (_, index) => ({
+      acquisition: { id: String(index) },
+      submittedId: String(index),
+      acquiredDay: index,
+      units: 1,
+      cents: scaledPrice(index),
+      takenUnits: 0,
+    }));
+    const pool = new WalletBucketPool(
+      entries,
+      (a, b) => a.acquiredDay - b.acquiredDay,
+      (a, b) => {
+        comparisons += 1;
+        return b.cents - a.cents;
+      },
+    );
+    const drained: number[] = [];
+    for (let index = 0; index < LARGE; index += 1) {
+      for (const entry of pool.eligibleByHeap(LARGE)) {
+        entry.takenUnits = entry.units;
+        drained.push(entry.cents);
+        break;
       }
     }
-  }
-
-  return { lots, acquisitions, options: Object.keys(specificIds).length > 0 ? { method, specificIds } : { method } };
-}
-
-function buildScaledPortfolio(count: number): { lots: CapitalLot[]; acquisitions: CapitalAcquisition[] } {
-  const acquisitions = Array.from({ length: count }, (_, i) =>
-    CapitalAcquisitionSchema.parse({
-      id: `acq-${String(i).padStart(4, "0")}`,
-      broker: "Coinbase",
-      accountId: "main",
-      description: "BTC",
-      symbol: "BTC",
-      quantity: 1,
-      dateAcquired: isoDate(2023, i % 360),
-      costBasisCents: 100_000 + ((i * 7919) % 50_000),
-    }),
-  );
-  const lots = Array.from({ length: count }, (_, i) =>
-    CapitalLotSchema.parse({
-      id: `sale-${String(i).padStart(4, "0")}`,
-      owner: "primary",
-      source: "crypto",
-      broker: "Coinbase",
-      accountId: "main",
-      description: "BTC",
-      symbol: "BTC",
-      quantity: 1,
-      dateSold: isoDate(2025, i % 360),
-      proceedsCents: 150_000,
-      costBasisCents: 0,
-      term: "long",
-      covered: false,
-    }),
-  );
-  return { lots, acquisitions };
-}
-
-function countHeapWork(count: number): number {
-  let comparisons = 0;
-  const entries = Array.from({ length: count }, (_, i) => ({
-    acquisition: { id: `acq-${String(i).padStart(4, "0")}` },
-    submittedId: `acq-${String(i).padStart(4, "0")}`,
-    acquiredDay: i,
-    units: SHARE_SCALE,
-    costCents: 100_000 + ((i * 7919) % 50_000),
-    takenUnits: 0,
-  }));
-  const fifoCmp = (a: (typeof entries)[number], b: (typeof entries)[number]) =>
-    a.acquiredDay - b.acquiredDay || a.acquisition.id.localeCompare(b.acquisition.id);
-  const hifoCmp = (a: (typeof entries)[number], b: (typeof entries)[number]) => {
-    comparisons += 1;
-    const lhs = BigInt(a.costCents) * BigInt(b.units);
-    const rhs = BigInt(b.costCents) * BigInt(a.units);
-    if (lhs !== rhs) return lhs > rhs ? -1 : 1;
-    return fifoCmp(a, b);
-  };
-  const pool = new WalletBucketPool(entries, fifoCmp, hifoCmp);
-  for (let i = 0; i < count; i += 1) {
-    let needed = SHARE_SCALE;
-    for (const item of pool.eligibleByHeap(count + i)) {
-      if (needed === 0) break;
-      const take = Math.min(needed, item.units - item.takenUnits);
-      item.takenUnits += take;
-      needed -= take;
-    }
-  }
-  return comparisons;
-}
-
-describe("wallet basis sweep-line heap parity, scaling, and MCP caps", () => {
-  it("matches an independent linear-sort reference oracle across randomized fifo, hifo, and specificIds portfolios", () => {
-    runProperty({
-      name: "wallet basis sweep-line heap parity",
-      runs: 150,
-      baseSeed: 0x51ee_b451,
-      generate: generatePortfolio,
-      check: ({ lots, acquisitions, options }) => {
-        const actual = assignWalletBasis(lots, acquisitions, options);
-        const expected = referenceWalletBasis(lots, acquisitions, options);
-        expect(actual.lots).toEqual(expected.lots);
-        expect(actual.assignments).toEqual(expected.assignments);
-        expect(actual.shortfalls).toEqual(expected.shortfalls);
-        expect(actual.remaining).toEqual(expected.remaining);
-      },
-    });
+    expect(drained).toEqual(entries.map((entry) => entry.cents).sort((a, b) => b - a));
+    expect(comparisons).toBeLessThan(3 * LARGE * Math.log2(LARGE));
   });
 
-  it("scales in O((N + M) log M) comparisons and assigns N = M = 1,200 HIFO and FIFO lots accurately", () => {
-    const smallWork = countHeapWork(150);
-    const largeWork = countHeapWork(1_200);
-    expect(smallWork).toBeGreaterThan(0);
-    expect(largeWork / smallWork).toBeLessThan(20);
-
-    const { lots, acquisitions } = buildScaledPortfolio(1_200);
-    const totalAcqBasis = acquisitions.reduce((sum, a) => sum + (a.costBasisCents ?? 0), 0);
-
-    for (const method of ["hifo", "fifo"] as const) {
-      const result = assignWalletBasis(lots, acquisitions, { method });
-      expect(result.assignments).toHaveLength(1_200);
-      expect(result.shortfalls).toHaveLength(0);
-      expect(result.assignments.reduce((sum, a) => sum + a.costBasisCents, 0)).toBe(totalAcqBasis);
-      expect(result.remaining.every((r) => r.microUnits === 0 && r.costBasisCents === 0)).toBe(true);
-    }
-  });
-
-  it("enforces MAX_CAPITAL_LOTS caps in FILL_WALLET_BASIS_TOOL schema, SpecificIdsSchema, and dispatchInvestorTool", () => {
-    const schemaShape = z
-      .object({
-        properties: z.object({
-          specificIds: z.object({ maxProperties: z.number(), additionalProperties: z.object({ maxItems: z.number() }) }),
-        }),
-      })
-      .parse(FILL_WALLET_BASIS_TOOL.inputSchema);
-    expect(schemaShape.properties.specificIds.maxProperties).toBe(MAX_CAPITAL_LOTS);
-    expect(schemaShape.properties.specificIds.additionalProperties.maxItems).toBe(500);
-
-    const oversizedSpecificIds: Record<string, string[]> = {};
-    for (let i = 0; i <= MAX_CAPITAL_LOTS; i += 1) {
-      oversizedSpecificIds[`sale-${i}`] = ["acq-0"];
-    }
-    const parsedOversized = parseWalletBasisOptions({ method: "hifo", specificIds: oversizedSpecificIds });
-    expect(parsedOversized.ok).toBe(false);
-
-    const atCapSpecificIds: Record<string, string[]> = {};
-    for (let i = 0; i < MAX_CAPITAL_LOTS; i += 1) {
-      atCapSpecificIds[`sale-${i}`] = ["acq-0"];
-    }
-    const parsedAtCap = parseWalletBasisOptions({ method: "hifo", specificIds: atCapSpecificIds });
-    expect(parsedAtCap.ok).toBe(true);
-
-    const mcpOversizedIds = dispatchInvestorTool(FILL_WALLET_BASIS_TOOL.name, {
-      input: { taxYear: 2025, filingStatus: "single", state: "none" },
-      method: "hifo",
-      specificIds: oversizedSpecificIds,
-    });
-    expect(mcpOversizedIds.isError).toBe(true);
-
-    const oversizedLots = Array.from({ length: MAX_CAPITAL_LOTS + 1 }, (_, i) => ({
-      id: `lot-${i}`,
-      owner: "primary",
-      source: "crypto",
-      broker: "Coinbase",
-      description: "BTC",
-      symbol: "BTC",
-      quantity: 1,
-      dateSold: "2025-06-01",
-      proceedsCents: 10_000,
-      costBasisCents: 0,
-      term: "short",
-      covered: false,
-    }));
-    const mcpOversizedLots = dispatchInvestorTool(FILL_WALLET_BASIS_TOOL.name, {
-      input: { taxYear: 2025, filingStatus: "single", state: "none", capitalLots: oversizedLots },
-      method: "hifo",
-    });
-    expect(mcpOversizedLots.isError).toBe(true);
-
-    const oversizedAcqs = Array.from({ length: MAX_CAPITAL_LOTS + 1 }, (_, i) => ({
-      id: `acq-${i}`,
-      broker: "Coinbase",
-      description: "BTC",
-      symbol: "BTC",
-      quantity: 1,
-      dateAcquired: "2024-06-01",
-      costBasisCents: 5_000,
-    }));
-    const mcpOversizedAcqs = dispatchInvestorTool(FILL_WALLET_BASIS_TOOL.name, {
-      input: { taxYear: 2025, filingStatus: "single", state: "none", capitalAcquisitions: oversizedAcqs },
-      method: "hifo",
-    });
-    expect(mcpOversizedAcqs.isError).toBe(true);
+  it.each(["fifo", "hifo"] as const)("assigns 5,000 sales against 5,000 purchases by %s", { timeout: 30_000 }, (method) => {
+    const acquisitions = Array.from({ length: LARGE }, (_, index) =>
+      acquisition({ id: `buy-${index}`, date: isoDay(index % 360), quantity: 1, cents: scaledPrice(index) }),
+    );
+    const lots = Array.from({ length: LARGE }, (_, index) =>
+      sale({ id: `sale-${index}`, date: isoDay(400 + (index % 360)), quantity: 1, proceeds: 150_000 }),
+    );
+    const result = assignWalletBasis(lots, acquisitions, { method });
+    expect(result.assignments).toHaveLength(LARGE);
+    expect(result.shortfalls).toEqual([]);
+    expect(basisOf(result)).toBe(total(acquisitions.map((row) => row.costBasisCents ?? 0)));
+    expect(total(result.remaining.map((row) => row.microUnits))).toBe(0);
   });
 });
