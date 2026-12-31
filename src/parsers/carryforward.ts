@@ -2,14 +2,18 @@ import { z } from "zod";
 import { CARRYFORWARD_JSON_LIMITS, parseBoundedJson, valueExceedsLimits } from "../security/json-guard.js";
 import { mulRateHalfUp, sumSafeCents } from "../tax/core/money.js";
 import { type FilingStatus, NonNegativeCentsSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
-import { carriedWashBasis, hydrateCarryovers, type PriorYearCarryoverExtract } from "../tax/index.js";
+import { carriedWashBasis, hydrateCarryovers } from "../tax/index.js";
 import type { TaxCalculationResult } from "../tax/results.js";
+import { carryoverExtractFromCarryforward } from "./carryforward-extract.js";
 import {
   CARRYFORWARD_SCHEMA_VERSION,
   CarryforwardPayloadSchema,
   type DeferredWashSaleLotSummary,
   MAX_DEFERRED_WASH_SALE_LOTS,
+  type PriorYearCarryforward,
 } from "./carryforward-schemas.js";
+
+export { carryoverExtractFromCarryforward } from "./carryforward-extract.js";
 
 export {
   CARRYFORWARD_SCHEMA_VERSION,
@@ -17,6 +21,7 @@ export {
   extractScalarsFromLedger,
   extractVintagesFromLedger,
   type ForeignTaxVintageDraft,
+  type PriorYearCarryforward,
   REJECTED_LEDGER_WARNING,
   REJECTED_VINTAGES_WARNING,
   rejectedExtrasWarnings,
@@ -26,25 +31,6 @@ export {
 
 export class CarryforwardImportError extends Error {
   override name = "CarryforwardImportError";
-}
-
-export interface PriorYearCarryforward {
-  schemaVersion: typeof CARRYFORWARD_SCHEMA_VERSION;
-  priorTaxYear?: number;
-  filingStatus?: FilingStatus;
-  shortTermLossCarryforwardCents: number;
-  longTermLossCarryforwardCents: number;
-  priorYearFederalTaxCents: number;
-  priorYearAgiCents: number;
-  amtCreditCarryforwardCents: number;
-  passiveActivityLossCarryforwardCents: number;
-  charitableContributionCarryoverCents: number;
-  qbiLossCarryforwardCents: number;
-  qbiSstbLossCarryforwardCents?: number;
-  traditionalIraBasisCarryforwardCents?: number;
-  spouseForm8606BasisCarryforwardCents?: number;
-  deferredWashSaleBasisCents?: number;
-  deferredWashSaleLots?: DeferredWashSaleLotSummary[];
 }
 
 export interface SafeHarborSummary {
@@ -65,6 +51,7 @@ export interface CarryforwardParseResult {
 
 export interface MergeCarryforwardOptions {
   overwriteNonZero?: boolean;
+  onWarning?: (message: string) => void;
 }
 
 const SINGLE_OR_JOINT_SAFE_HARBOR_AGI_CENTS = 15_000_000;
@@ -217,8 +204,8 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
     summary?.qbiLossCarryforwardOutCents ?? 0,
   );
   const qbiSstbLossCarryforwardCents = data.qbiSstbLossCarryforwardCents ?? summary?.qbiSstbLossCarryforwardOutCents ?? 0;
-  const priorYearFederalTaxCents = data.priorYearFederalTaxCents ?? summary?.totalTaxCents ?? 0;
-  const priorYearAgiCents = data.priorYearAgiCents ?? summary?.agiCents ?? 0;
+  const priorYearFederalTaxCents = data.priorYearFederalTaxCents ?? summary?.totalTaxCents;
+  const priorYearAgiCents = data.priorYearAgiCents ?? summary?.agiCents;
   const amtCreditCarryforwardCents = data.amtCreditCarryforwardCents ?? Math.max(0, summary?.amtCreditCarryforwardOutCents ?? 0);
   const traditionalIraBasisCarryforwardCents =
     data.traditionalIraBasisCarryforwardCents ?? Math.max(0, summary?.form8606?.remainingBasisCarryforwardCents ?? 0);
@@ -260,7 +247,7 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
         ? sumSafeCents(explicitWashLots.map((lot) => lot.basisAdjustmentCents))
         : (snapshotWashSaleBasisCents ?? 0));
     sumSafeCents([shortTermLossCarryforwardCents, longTermLossCarryforwardCents]);
-    safeHarbor = computeSafeHarbor(priorYearFederalTaxCents, priorYearAgiCents, filingStatus);
+    safeHarbor = computeSafeHarbor(priorYearFederalTaxCents ?? 0, priorYearAgiCents ?? 0, filingStatus);
   } catch (error) {
     throw new CarryforwardImportError(error instanceof Error ? error.message : "Carryforward amount exceeds safe integer cent range", {
       cause: error,
@@ -273,8 +260,8 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
     ...(filingStatus !== undefined ? { filingStatus } : {}),
     shortTermLossCarryforwardCents,
     longTermLossCarryforwardCents,
-    priorYearFederalTaxCents,
-    priorYearAgiCents,
+    ...(priorYearFederalTaxCents !== undefined && { priorYearFederalTaxCents }),
+    ...(priorYearAgiCents !== undefined && { priorYearAgiCents }),
     amtCreditCarryforwardCents,
     passiveActivityLossCarryforwardCents,
     charitableContributionCarryoverCents,
@@ -367,26 +354,6 @@ export function carryforwardConflictFields(first: PriorYearCarryforward, second:
   return conflicts;
 }
 
-function carryoverExtractFromCarryforward(
-  carryforward: PriorYearCarryforward,
-  overwrite: boolean,
-  existing: Partial<TaxReturnInputDraft> = {},
-): PriorYearCarryoverExtract {
-  const pick = (value: number | undefined) => (value !== undefined && (value > 0 || overwrite) ? value : undefined);
-  const spouse = carryforward.spouseForm8606BasisCarryforwardCents;
-  const spouseAllowed = existing.filingStatus === undefined || existing.filingStatus === "mfj";
-  const entries = {
-    shortTermLossCarryforwardCents: pick(carryforward.shortTermLossCarryforwardCents),
-    longTermLossCarryforwardCents: pick(carryforward.longTermLossCarryforwardCents),
-    qbiLossCarryforwardCents: pick(carryforward.qbiLossCarryforwardCents),
-    qbiSstbLossCarryforwardCents: pick(carryforward.qbiSstbLossCarryforwardCents ?? 0),
-    amtCreditCarryforwardCents: pick(carryforward.amtCreditCarryforwardCents),
-    primaryIraBasisCents: pick(carryforward.traditionalIraBasisCarryforwardCents ?? 0),
-    spouseIraBasisCents: spouseAllowed ? spouse : undefined,
-  };
-  return Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== undefined));
-}
-
 export function mergeCarryforwardIntoTaxInput(
   existing: Partial<TaxReturnInputDraft>,
   carryforward: PriorYearCarryforward,
@@ -394,6 +361,8 @@ export function mergeCarryforwardIntoTaxInput(
 ): Partial<TaxReturnInputDraft> {
   const validated = parsePriorYearCarryforward(carryforward).carryforward;
   const overwrite = options.overwriteNonZero === true;
-  const extract = carryoverExtractFromCarryforward(validated, overwrite, existing);
-  return hydrateCarryovers(existing, extract, { overwrite }).nextInput;
+  const extract = carryoverExtractFromCarryforward(validated, { overwrite, existing });
+  const hydrated = hydrateCarryovers(existing, extract, { overwrite });
+  for (const warning of hydrated.warnings) options.onWarning?.(warning);
+  return hydrated.nextInput;
 }

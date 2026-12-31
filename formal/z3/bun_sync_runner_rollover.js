@@ -85,16 +85,20 @@ function priorPacketRollover(c) {
       expiredWarning: hasWarning(out, "were left out"),
     };
   }
-  if (c.kind === "harbor_partial") {
+  if (c.kind === "harbor" || c.kind === "harbor_partial") {
     const harbor = { priorYearTaxCents: c.taxCents, priorYearAgiCents: c.agiCents, priorYearFilingStatus: c.status };
     const out = rollForwardFromFiledPacket(packet(c.target, { safeHarbor: harbor }), c.target);
-    return { present: out.safeHarbor !== undefined };
-  }
-  if (c.kind === "harbor") {
-    const harbor = { safeHarbor: { priorYearTaxCents: c.taxCents, priorYearAgiCents: c.agiCents, priorYearFilingStatus: c.status } };
-    const out = rollForwardFromFiledPacket(packet(c.target, harbor), c.target);
+    const form = out.nextInput.form2210;
     const h = out.safeHarbor;
-    return h ? { percent: h.percentOfPriorYearTax, requiredCents: h.requiredAnnualPaymentCents, thresholdCents: h.highIncomeThresholdCents } : { percent: null };
+    return {
+      safeHarborPresent: h !== undefined,
+      hydratedTaxCents: form?.priorYearTaxCents ?? null,
+      hydratedAgiCents: form?.priorYearAgiCents ?? null,
+      hydratedStatus: form?.priorYearFilingStatus ?? null,
+      percent: h?.percentOfPriorYearTax ?? null,
+      requiredCents: h?.requiredAnnualPaymentCents ?? null,
+      thresholdCents: h?.highIncomeThresholdCents ?? null,
+    };
   }
   const carry = Object.fromEntries(LEDGER_FIELDS.map((field, i) => [field, c.amounts[i]]));
   const spouse = c.spouseIra === null ? {} : { spouseIraBasisCents: c.spouseIra };
