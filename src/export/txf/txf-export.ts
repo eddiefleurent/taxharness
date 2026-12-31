@@ -9,6 +9,7 @@ import { form8949Lots } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { stripContactPii } from "../contact-pii.js";
 import { reconcileTxfBasisAdjustments, txfCostBasisCents, txfWashCents } from "../federal/txf-capital-amounts.js";
+import { txfScheduleCAdjustments } from "../federal/txf-deductions.js";
 import { expandExportInput } from "../parse-export-input.js";
 import { reconcileTxfExport } from "../reconcile/runtime-reconcile.js";
 import {
@@ -264,33 +265,70 @@ function scheduleARecords(input: TaxReturnInput): TxfRecord[] {
   );
 }
 
-function scheduleCRecords(input: TaxReturnInput): TxfRecord[] {
+function scheduleCRecords(input: TaxReturnInput, result?: TaxCalculationResult): TxfRecord[] {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
+  const adjustments = txfScheduleCAdjustments(result, includesSpouse);
+  const businesses = input.scheduleCBusinesses ?? [];
+  const firstPrimaryBizIdx = businesses.findIndex((b) => b.owner !== "spouse");
+  const firstSpouseBizIdx = includesSpouse ? businesses.findIndex((b) => b.owner === "spouse") : -1;
+  const block1IsSpouse = input.scheduleCOwner === "spouse";
+  const block1Included = includesSpouse || !block1IsSpouse;
+  const block1Gross = block1Included ? Math.max(input.scheduleCNetProfitCents, 0) : 0;
+  const block1BaseExpenses = block1Included ? sumSafeCents([input.scheduleCExpensesCents, Math.max(-input.scheduleCNetProfitCents, 0)]) : 0;
+  const block1HasRaw = block1Gross > 0 || block1BaseExpenses > 0;
+  const block2HasRaw = includesSpouse && input.spouseScheduleCNetProfitCents !== 0;
+
+  let block1Extra = 0;
+  let block2Extra = 0;
+  let primaryBizExtraIdx = -1;
+  let spouseBizExtraIdx = -1;
+  let extraPrimaryScalar = 0;
+
+  if (adjustments.primaryExtraCents > 0) {
+    if (!block1IsSpouse && block1HasRaw) block1Extra = sumSafeCents([block1Extra, adjustments.primaryExtraCents]);
+    else if (firstPrimaryBizIdx !== -1) primaryBizExtraIdx = firstPrimaryBizIdx;
+    else if (!block1IsSpouse) block1Extra = sumSafeCents([block1Extra, adjustments.primaryExtraCents]);
+    else extraPrimaryScalar = adjustments.primaryExtraCents;
+  }
+  if (adjustments.spouseExtraCents > 0) {
+    if (block2HasRaw) block2Extra = sumSafeCents([block2Extra, adjustments.spouseExtraCents]);
+    else if (block1IsSpouse && block1HasRaw) block1Extra = sumSafeCents([block1Extra, adjustments.spouseExtraCents]);
+    else if (firstSpouseBizIdx !== -1) spouseBizExtraIdx = firstSpouseBizIdx;
+    else block2Extra = sumSafeCents([block2Extra, adjustments.spouseExtraCents]);
+  }
+
   const records: TxfRecord[] = [];
   let line = 1;
   let copy = 0;
-  if (includesSpouse || input.scheduleCOwner !== "spouse") {
-    const preExpense = input.scheduleCNetProfitCents;
-    const gross = Math.max(preExpense, 0);
-    const expenses = sumSafeCents([input.scheduleCExpensesCents, Math.max(-preExpense, 0)]);
-    if (gross > 0 || expenses > 0) copy += 1;
-    if (gross > 0) records.push(...summaryRecords([[293, gross]], line, "Schedule C", copy));
+  if (block1Included) {
+    const expenses = sumSafeCents([block1BaseExpenses, block1Extra]);
+    if (block1Gross > 0 || expenses > 0) copy += 1;
+    if (block1Gross > 0) records.push(...summaryRecords([[293, block1Gross]], line, "Schedule C", copy));
     if (expenses > 0) records.push(...summaryRecords([[302, expenses]], line, "Schedule C", copy));
   }
   line += 1;
-  if (includesSpouse && input.spouseScheduleCNetProfitCents !== 0) {
+  if (includesSpouse && (input.spouseScheduleCNetProfitCents !== 0 || block2Extra > 0)) {
     copy += 1;
-    if (input.spouseScheduleCNetProfitCents > 0) {
-      records.push(...summaryRecords([[293, input.spouseScheduleCNetProfitCents]], line, "Schedule C spouse", copy));
-    } else {
-      records.push(...summaryRecords([[302, Math.abs(input.spouseScheduleCNetProfitCents)]], line, "Schedule C spouse", copy));
-    }
+    const spouseGross = Math.max(input.spouseScheduleCNetProfitCents, 0);
+    const spouseExpenses = sumSafeCents([Math.max(-input.spouseScheduleCNetProfitCents, 0), block2Extra]);
+    if (spouseGross > 0) records.push(...summaryRecords([[293, spouseGross]], line, "Schedule C spouse", copy));
+    if (spouseExpenses > 0) records.push(...summaryRecords([[302, spouseExpenses]], line, "Schedule C spouse", copy));
   }
-  for (const business of input.scheduleCBusinesses ?? []) {
+  if (extraPrimaryScalar > 0) {
+    line += 1;
+    copy += 1;
+    records.push(...summaryRecords([[302, extraPrimaryScalar]], line, "Schedule C", copy));
+  }
+  for (const [bizIndex, business] of businesses.entries()) {
     if (business.owner === "spouse" && !includesSpouse) continue;
     line += 1;
     const amounts = computeScheduleCBusinessAmounts(business);
-    const expenseTotal = sumSafeCents([amounts.totalExpensesCents, amounts.homeOfficeCents]);
+    const expenseTotal = sumSafeCents([
+      amounts.totalExpensesCents,
+      amounts.homeOfficeCents,
+      bizIndex === primaryBizExtraIdx ? adjustments.primaryExtraCents : 0,
+      bizIndex === spouseBizExtraIdx ? adjustments.spouseExtraCents : 0,
+    ]);
     const label = business.owner === "spouse" ? "Schedule C spouse business" : "Schedule C business";
     const boxes: Array<[number, number]> = [
       [293, amounts.grossReceiptsCents],
@@ -316,8 +354,8 @@ export function exportTxf(rawInput: TaxReturnInput, result?: TaxCalculationResul
     ...retirementRecords(input),
     ...necRecords(input),
     ...scheduleARecords(input),
-    ...scheduleCRecords(input),
-    ...scheduleERecords(input, mode),
+    ...scheduleCRecords(input, result),
+    ...scheduleERecords(input, mode, result),
     ...k1TxfRecords(input, safeLabel),
     ...form1099GRecords(input),
     ...form1099MiscRecords(input),
