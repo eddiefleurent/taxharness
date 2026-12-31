@@ -150,6 +150,16 @@ export const FEDERAL_PARAM_POLICIES: Record<string, ParamIndexingPolicy> = {
     },
     2025,
   ),
+  "form5329.publicSafety25YearAfterYmd": frozen("IRC § 72(t)(10)(A) & SECURE 2.0 § 329(b)", undefined, {
+    2023: amend("SECURE 2.0 § 329(b) post-December 29, 2022 cutoff applies only in 2022", "removed"),
+  }),
+  "form5329.terminalIllnessAfterYmd": frozen("IRC § 72(t)(2)(L) & SECURE 2.0 § 326(b)", undefined, {
+    2023: amend("SECURE 2.0 § 326(b) post-December 29, 2022 cutoff applies only in 2022", "removed"),
+  }),
+  "form5329.longTermCareAfterYmd": frozen("IRC § 72(t)(2)(N) & SECURE 2.0 § 334(e)", undefined, {
+    2025: amend("SECURE 2.0 § 334(e) post-December 29, 2025 cutoff applies in 2025", (from, to) => from === undefined && to === 20251229),
+    2026: amend("SECURE 2.0 § 334(e) post-December 29, 2025 cutoff applies only in 2025", "removed"),
+  }),
   "form5329.rmdAge": frozen("IRC § 401(a)(9)(C)(v) as amended by SECURE 2.0 § 107", undefined, {
     2023: amend("SECURE 2.0 § 107 raised the RMD age from 72 to 73", (from, to) => from === 72 && to === 73),
   }),

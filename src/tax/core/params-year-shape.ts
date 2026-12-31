@@ -72,6 +72,9 @@ export interface Form5329YearParams {
   domesticAbuseCapCents: number;
   emergencyPersonalExpenseCapCents: number;
   longTermCareAnnualCapCents: number;
+  publicSafety25YearAfterYmd?: number;
+  terminalIllnessAfterYmd?: number;
+  longTermCareAfterYmd?: number;
   rmdAge: number;
   rmdStandardRateNum: bigint;
   rmdStandardRateDen: bigint;

@@ -1,5 +1,5 @@
 import type { EngineWarning } from "./core/engine-warning.js";
-import { isSimpleIraDistribution, nonRollover1099RGrossCents } from "./core/form-1099r-helpers.js";
+import { checkForm5329DateGate, isSimpleIraDistribution, nonRollover1099RGrossCents } from "./core/form-1099r-helpers.js";
 import type { LineMath } from "./core/line-math.js";
 import { expectDefined, formatUsd, sumSafeCents } from "./core/money.js";
 import type { Form5329YearParams } from "./core/params.js";
@@ -253,8 +253,10 @@ export function evaluateOwnerPartOne(
             message: `${ownerPrefix} (${form.payer}): exception code 01 (Rule of 55 / public safety) applies only to employer retirement plans, not IRAs.`,
           });
         } else if (form.isPublicSafetyEmployee) {
-          const ok = recipientAge === undefined || recipientAge >= 50 || (form.publicSafetyYearsOfService ?? 0) >= 25;
-          if (ok) excluded = formTaxable;
+          if (recipientAge !== undefined && recipientAge >= 50) excluded = formTaxable;
+          else if ((form.publicSafetyYearsOfService ?? 0) >= 25) {
+            if (checkForm5329DateGate("01", form.distributionDate, yearParams, ownerPrefix, warnings)) excluded = formTaxable;
+          } else if (recipientAge === undefined) excluded = formTaxable;
           else {
             warnings.push({
               code: "FORM_5329_CODE_01_PUBLIC_SAFETY_INELIGIBLE",
@@ -269,26 +271,24 @@ export function evaluateOwnerPartOne(
             message: `${ownerPrefix} (${form.payer}): Rule of 55 exception (code 01) requires separation from service at age 55 or older.`,
           });
         }
-      } else if (code === "02" || code === "11" || code === "20" || code === "21") {
+      } else if (code === "02" || code === "11" || code === "21") {
         excluded = formTaxable;
+      } else if (code === "20") {
+        if (checkForm5329DateGate("20", form.distributionDate, yearParams, ownerPrefix, warnings)) excluded = formTaxable;
       } else if (code === "06") {
-        if (isIra) {
+        if (isIra)
           warnings.push({
             code: "FORM_5329_CODE_06_EMPLOYER_PLAN_ONLY",
             message: `${ownerPrefix} (${form.payer}): QDRO exception (code 06) applies only to qualified employer plans, not IRAs.`,
           });
-        } else {
-          excluded = formTaxable;
-        }
+        else excluded = formTaxable;
       } else if (code === "09") {
-        if (!isIra) {
+        if (!isIra)
           warnings.push({
             code: "FORM_5329_CODE_09_IRA_ONLY",
             message: `${ownerPrefix} (${form.payer}): first-time homebuyer exception (code 09) applies only to IRAs.`,
           });
-        } else {
-          excluded = expectDefined(preallocatedExclusion.get(formIndex));
-        }
+        else excluded = expectDefined(preallocatedExclusion.get(formIndex));
       } else if (code === "19") {
         excluded = expectDefined(preallocatedExclusion.get(formIndex));
       } else if (code === "22") {
@@ -297,9 +297,7 @@ export function evaluateOwnerPartOne(
             code: "FORM_5329_CODE_22_YEAR_INELIGIBLE",
             message: `${ownerPrefix} (${form.payer}): domestic abuse victim exception (code 22) applies to distributions made in 2024 or later.`,
           });
-        } else {
-          excluded = expectDefined(preallocatedExclusion.get(formIndex));
-        }
+        } else excluded = expectDefined(preallocatedExclusion.get(formIndex));
       } else if (code === "23") {
         if (yearParams.emergencyPersonalExpenseCapCents <= 0) {
           warnings.push({
@@ -330,20 +328,22 @@ export function evaluateOwnerPartOne(
             code: "FORM_5329_CODE_24_YEAR_INELIGIBLE",
             message: `${ownerPrefix} (${form.payer}): qualified long-term care exception (code 24) applies to distributions made after December 29, 2025.`,
           });
-        } else if (isIra) {
-          warnings.push({
-            code: "FORM_5329_CODE_24_EMPLOYER_PLAN_ONLY",
-            message: `${ownerPrefix} (${form.payer}): qualified long-term care exception (code 24) applies only to employer retirement plans, not IRAs.`,
-          });
-        } else {
-          const annualRemaining = Math.max(0, sumSafeCents([yearParams.longTermCareAnnualCapCents, -ltcUsedThisYear]));
-          const vestedLimit =
-            form.vestedPlanBalanceCents !== undefined ? applyRationalRate(line(form.vestedPlanBalanceCents), 1n, 10n) : annualRemaining;
-          const premiumLimit =
-            form.longTermCarePremiumsPaidCents !== undefined ? line(form.longTermCarePremiumsPaidCents) : annualRemaining;
-          const cap = Math.min(annualRemaining, vestedLimit, premiumLimit);
-          excluded = Math.min(formTaxable, cap);
-          ltcUsedThisYear = sumSafeCents([ltcUsedThisYear, excluded]);
+        } else if (checkForm5329DateGate("24", form.distributionDate, yearParams, ownerPrefix, warnings)) {
+          if (isIra) {
+            warnings.push({
+              code: "FORM_5329_CODE_24_EMPLOYER_PLAN_ONLY",
+              message: `${ownerPrefix} (${form.payer}): qualified long-term care exception (code 24) applies only to employer retirement plans, not IRAs.`,
+            });
+          } else {
+            const annualRemaining = Math.max(0, sumSafeCents([yearParams.longTermCareAnnualCapCents, -ltcUsedThisYear]));
+            const vestedLimit =
+              form.vestedPlanBalanceCents !== undefined ? applyRationalRate(line(form.vestedPlanBalanceCents), 1n, 10n) : annualRemaining;
+            const premiumLimit =
+              form.longTermCarePremiumsPaidCents !== undefined ? line(form.longTermCarePremiumsPaidCents) : annualRemaining;
+            const cap = Math.min(annualRemaining, vestedLimit, premiumLimit);
+            excluded = Math.min(formTaxable, cap);
+            ltcUsedThisYear = sumSafeCents([ltcUsedThisYear, excluded]);
+          }
         }
       }
       if (excluded > 0) usedCodes.add(code);

@@ -1,4 +1,6 @@
+import type { EngineWarning } from "./engine-warning.js";
 import { sumSafeCents } from "./money.js";
+import type { Form5329YearParams } from "./params-year-shape.js";
 import type { Form1099R } from "./schemas.js";
 
 const NON_PENALTY_CODES = new Set(["2", "3", "4", "7", "8", "G", "H", "N", "P", "Q", "R"]);
@@ -88,4 +90,52 @@ export function isEarlyDistribution(form: Form1099R, recipientAge?: number): boo
 
 export function isSubjectToEarlyDistributionPenalty(form: Form1099R, recipientAge?: number): boolean {
   return !form.earlyDistributionException && isEarlyDistribution(form, recipientAge);
+}
+
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function isDistributionAfterYmd(distributionDate: string | undefined, afterYmd: number | undefined): boolean {
+  if (afterYmd === undefined) return true;
+  if (!distributionDate) return false;
+  const match = ISO_DATE_RE.exec(distributionDate);
+  if (!match) return false;
+  return Number(`${match[1]}${match[2]}${match[3]}`) > afterYmd && match[1] === String(afterYmd).slice(0, 4);
+}
+
+const FORM_5329_DATE_GATES = {
+  "01": {
+    paramKey: "publicSafety25YearAfterYmd",
+    warningCode: "FORM_5329_CODE_01_PUBLIC_SAFETY_DATE_INELIGIBLE",
+    exceptionLabel: "public safety 25-year exception (code 01)",
+    cutoffLabel: "December 29, 2022",
+  },
+  "20": {
+    paramKey: "terminalIllnessAfterYmd",
+    warningCode: "FORM_5329_CODE_20_DATE_INELIGIBLE",
+    exceptionLabel: "terminal illness exception (code 20)",
+    cutoffLabel: "December 29, 2022",
+  },
+  "24": {
+    paramKey: "longTermCareAfterYmd",
+    warningCode: "FORM_5329_CODE_24_YEAR_INELIGIBLE",
+    exceptionLabel: "qualified long-term care exception (code 24)",
+    cutoffLabel: "December 29, 2025",
+  },
+} as const;
+
+export function checkForm5329DateGate(
+  code: keyof typeof FORM_5329_DATE_GATES,
+  distributionDate: string | undefined,
+  yearParams: Form5329YearParams,
+  ownerPrefix: string,
+  warnings: EngineWarning[],
+): boolean {
+  const gate = FORM_5329_DATE_GATES[code];
+  if (isDistributionAfterYmd(distributionDate, yearParams[gate.paramKey])) return true;
+  const suffix = distributionDate ? "" : "; supply distributionDate to claim this exclusion";
+  warnings.push({
+    code: gate.warningCode,
+    message: `${ownerPrefix}: ${gate.exceptionLabel} applies only to distributions made after ${gate.cutoffLabel}${suffix}.`,
+  });
+  return false;
 }
