@@ -31,6 +31,7 @@ import {
   mnBaseStandardDeductionCents,
   mnM1maLine5Cents,
   mnMarriageCreditCents,
+  mnRentersAdditionsCents,
   mnSpouseEarnedCents,
 } from "../mn-tables.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
@@ -191,7 +192,8 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
       olderCount,
     } = mnChildAndWorkingFamilyCredit(input, federal, totalEarned, math.applyRationalRate);
     const mnCdccCents = mnDependentCareCreditCents(input, federal, math.applyRationalRate);
-    const rentersCreditCents = mnRentersCreditCents(input, federal.agiCents, math);
+    const rentersAdditionsCents = mnRentersAdditionsCents(input, federal, math.line);
+    const rentersCreditCents = mnRentersCreditCents(input, federal.agiCents, math, rentersAdditionsCents);
     const refundableCreditsTotal = sumSafeCents([cwfcCents, mnCdccCents, rentersCreditCents]);
     const taxCents = Math.max(0, sumSafeCents([taxAfterMarriageCents, -refundableCreditsTotal]));
     const refundableCreditsCents = Math.max(0, sumSafeCents([refundableCreditsTotal, -taxAfterMarriageCents]));
@@ -277,6 +279,7 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
         marriageCreditCents,
         workingFamilyCreditCents: cwfcCents,
         dependentCareCreditCents: mnCdccCents,
+        rentersAdditionsCents,
         additionLines,
         formM1: {
           deductionCents: standardDeductionCents,
