@@ -255,6 +255,37 @@ export function pruneUnselectedSidecarCaptures(dir: string, sidecarIds: readonly
   }
 }
 
+export async function resolveCertifiedOracles(
+  pythonPath: string,
+  firstDir: string,
+  scratch: string,
+  sidecarIds: readonly string[],
+  oracleDir?: string,
+  requireOracleDir = false,
+): Promise<{ replay: CertifiedReplay; replayPath: string; gapPath: string; sidecarPaths: Record<string, string>; fromCaptureDir?: string }> {
+  if (oracleDir !== undefined && oracleDir.length > 0) {
+    const resolvedDir = path.resolve(oracleDir);
+    const { replayPath, gapPath, sidecarPaths } = resolveOracleCapturePaths(resolvedDir, sidecarIds);
+    const loaded = loadReplayCapture(replayPath, gapPath, sidecarPaths);
+    if (loaded !== null) {
+      return { replay: loaded, replayPath, gapPath, sidecarPaths, fromCaptureDir: resolvedDir };
+    }
+    if (requireOracleDir) {
+      const missing = [replayPath, ...Object.values(sidecarPaths)].filter((filePath) => !existsSync(filePath));
+      const detail =
+        missing.length > 0
+          ? `missing required file(s): ${missing.map((filePath) => path.basename(filePath)).join(", ")}`
+          : "invalid or misaligned oracle capture JSON";
+      throw new Error(`pre-certified oracle capture in ${resolvedDir} is unusable (${detail}); refusing to rebuild with ${pythonPath}`);
+    }
+  }
+  const replay = await certify(pythonPath, firstDir, scratch, sidecarIds);
+  return {
+    replay,
+    ...resolveOracleCapturePaths(scratch, sidecarIds),
+  };
+}
+
 export async function certify(
   python: string,
   dir: string,

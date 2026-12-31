@@ -87,6 +87,24 @@ describe("proof_sync_gate.py", () => {
     expect(stateOk.output).toContain("proof-sync: ok");
   });
 
+  it("accepts paired edits between federal gap snippet sources and formal/z3/federal_gaps_snippets.py", () => {
+    for (const source of [
+      "src/tax/core/salt-limit.ts",
+      "src/tax/schedule-a.ts",
+      "src/tax/form-8582.ts",
+      "src/tax/qbi-shared-deductions.ts",
+      "src/tax/form-6251.ts",
+    ]) {
+      const miss = runGate(["--files", source]);
+      expect(miss.status, source).toBe(1);
+      expect(miss.output, source).toContain(source);
+
+      const paired = runGate(["--files", `${source},formal/z3/federal_gaps_snippets.py`]);
+      expect(paired.status, `${source} paired`).toBe(0);
+      expect(paired.output, `${source} paired`).toContain("proof-sync: ok");
+    }
+  });
+
   it("fails when an anchored shared state module changes without its state proof or runner", () => {
     const res = runGate(["--files", "src/tax/states/muni-interest.ts"]);
     expect(res.status).toBe(1);
