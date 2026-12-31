@@ -197,6 +197,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/carryover-pass-through.ts",
     "src/tax/pass-through-basis.ts",
     "src/tax/cross-check-1040.ts",
+    "src/tax/crypto-1099da-pool.ts",
     "src/tax/form-1040-balance.ts",
     # Form 1040-X dependent metadata and missing state payment history warning filter (no tax arithmetic)
     "src/tax/form-1040x-dependents.ts", "src/tax/form-1040x-state-payments.ts",
