@@ -38,6 +38,7 @@ const PLAIN_FORMS = [
   "f1040sse",
   "f2210",
   "f2441",
+  "f2555",
   "f3903",
   "f461",
   "f4684",
@@ -63,7 +64,16 @@ const PLAIN_FORMS = [
   "f982",
 ] as const;
 
-export const PER_PERSON_FORMS: ReadonlySet<string> = new Set(["f1040sc", "f1040sse", "f4137", "f5329", "f8606", "f8915f", "f8919"]);
+export const PER_PERSON_FORMS: ReadonlySet<string> = new Set([
+  "f1040sc",
+  "f1040sse",
+  "f2555",
+  "f4137",
+  "f5329",
+  "f8606",
+  "f8915f",
+  "f8919",
+]);
 
 export const FEDERAL_IDENTITY_TAGS: Readonly<Record<string, FieldTags>> = {
   ...Object.fromEntries(PADDED_FORMS.map((key) => [key, PAGE1_PADDED])),

@@ -294,7 +294,7 @@ export function form1040ManualSteps(
   }
   steps.push(...incomeScheduleSteps(federal, attached));
   steps.push(...individualBreakSteps(federal, attached), ...passThroughFilingSteps(federal, attached));
-  steps.push(...internationalFilingSteps(federal));
+  steps.push(...internationalFilingSteps(federal, attached));
   const otherTaxes = otherTaxesStep(federal, attached);
   if (otherTaxes) steps.push(otherTaxes);
   if (federal.additionalMedicareWithheldCents > 0 && federal.additionalMedicareTaxCents === 0 && !attached.has("f8959")) {

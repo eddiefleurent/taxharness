@@ -13,6 +13,7 @@ import {
   type TaxYear,
 } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
+import { mnRentersAdditionsCents, mnRentersHouseholdIncomeCents } from "../../../src/tax/states/mn-renters-tables.js";
 import { fillStateOnly } from "../../helpers/state-only-fill.js";
 
 const d = (dollars: number): number => Math.round(dollars * 100);
@@ -293,5 +294,300 @@ describe("Property: Minnesota Renter's Credit (Schedule M1RENT -> Schedule M1REF
       mnDraft(2025, "single", d(100_000), { partYearStates: [{ state: "MN", residency: "part_year", apportionmentRatio: 0.2 }] }),
     );
     expect(partYearApportioned.get("mn_renters_credit")?.maxPotentialBenefitCents).toBe(d(2_440));
+  });
+
+  it("adds pretax W-2 Box 12 deferrals (D/E/F/G/H/S) across 2024-2026 while excluding Roth codes (AA/BB/EE) and non-joint spouse W-2s", () => {
+    for (const [taxYear, cutoffDollars] of [
+      [2024, 75_390],
+      [2025, 77_570],
+      [2026, 79_330],
+    ] as const) {
+      const baseWages = cutoffDollars - 20_000;
+      const base = calculateReturn(mnDraft(taxYear, "single", d(baseWages), { mnRentPaidCents: d(18_000) }));
+      expect(lineCents(base.state.lines, "M1RENT")).toBeGreaterThan(0);
+
+      for (const code of ["D", "E", "F", "G", "S"] as const) {
+        const withDeferral = calculateReturn(
+          mnDraft(taxYear, "single", d(baseWages), {
+            mnRentPaidCents: d(18_000),
+            w2s: [
+              {
+                id: "w1",
+                owner: "primary",
+                employer: "North Star Co",
+                state: "MN",
+                box1WagesCents: d(baseWages),
+                box2FedWithheldCents: d(6_000),
+                box16StateWagesCents: d(baseWages),
+                box17StateWithheldCents: d(2_500),
+                box12: [{ code, amountCents: d(20_000) }],
+              },
+            ],
+          }),
+        );
+        expect(lineCents(withDeferral.state.lines, "M1RENT")).toBe(0);
+        expect(withDeferral.invariants).toEqual([]);
+      }
+
+      const withCodeH = calculateReturn(
+        mnDraft(taxYear, "single", d(baseWages), {
+          mnRentPaidCents: d(18_000),
+          w2s: [
+            {
+              id: "w1",
+              owner: "primary",
+              employer: "North Star Co",
+              state: "MN",
+              box1WagesCents: d(baseWages),
+              box2FedWithheldCents: d(6_000),
+              box16StateWagesCents: d(baseWages),
+              box17StateWithheldCents: d(2_500),
+              box12: [{ code: "H", amountCents: d(7_000) }],
+            },
+          ],
+        }),
+      );
+      expect(withCodeH.federal.agiCents).toBe(d(baseWages - 7_000));
+      expect(lineCents(withCodeH.state.lines, "M1RENT")).toBe(lineCents(base.state.lines, "M1RENT"));
+      expect(withCodeH.invariants).toEqual([]);
+
+      for (const rothCode of ["AA", "BB", "EE"] as const) {
+        const withRoth = calculateReturn(
+          mnDraft(taxYear, "single", d(baseWages), {
+            mnRentPaidCents: d(18_000),
+            w2s: [
+              {
+                id: "w1",
+                owner: "primary",
+                employer: "North Star Co",
+                state: "MN",
+                box1WagesCents: d(baseWages),
+                box2FedWithheldCents: d(6_000),
+                box16StateWagesCents: d(baseWages),
+                box17StateWithheldCents: d(2_500),
+                box12: [{ code: rothCode, amountCents: d(20_000) }],
+              },
+            ],
+          }),
+        );
+        expect(lineCents(withRoth.state.lines, "M1RENT")).toBe(lineCents(base.state.lines, "M1RENT"));
+      }
+    }
+
+    const repro2025NoDeferral = calculateReturn(mnDraft(2025, "single", d(56_750), { mnRentPaidCents: d(18_000) }));
+    expect(lineCents(repro2025NoDeferral.state.lines, "M1RENT")).toBe(d(1_155));
+
+    const repro2025With401k = calculateReturn(
+      mnDraft(2025, "single", d(56_750), {
+        mnRentPaidCents: d(18_000),
+        w2s: [
+          {
+            id: "w1",
+            owner: "primary",
+            employer: "North Star Co",
+            state: "MN",
+            box1WagesCents: d(56_750),
+            box2FedWithheldCents: d(6_000),
+            box16StateWagesCents: d(56_750),
+            box17StateWithheldCents: d(2_500),
+            box12: [{ code: "D", amountCents: d(21_000) }],
+          },
+        ],
+      }),
+    );
+    expect(lineCents(repro2025With401k.state.lines, "M1RENT")).toBe(0);
+
+    const spouseOnlyDeferralW2 = [
+      {
+        id: "w1",
+        owner: "primary" as const,
+        employer: "Primary Co",
+        state: "MN",
+        box1WagesCents: d(56_750),
+        box2FedWithheldCents: d(6_000),
+        box16StateWagesCents: d(56_750),
+        box17StateWithheldCents: d(2_500),
+      },
+      {
+        id: "w2",
+        owner: "spouse" as const,
+        employer: "Spouse Co",
+        state: "MN",
+        box1WagesCents: 0,
+        box2FedWithheldCents: 0,
+        box16StateWagesCents: 0,
+        box17StateWithheldCents: 0,
+        box12: [{ code: "D", amountCents: d(21_000) }],
+      },
+    ];
+    for (const status of ["single", "hoh", "mfs"] as const) {
+      const nonJoint = calculateReturn(mnDraft(2025, status, d(56_750), { mnRentPaidCents: d(18_000), w2s: spouseOnlyDeferralW2 }));
+      expect(lineCents(nonJoint.state.lines, "M1RENT")).toBe(d(1_155));
+    }
+    const joint = calculateReturn(
+      mnDraft(2025, "mfj", d(56_750), { spouseAge: 30, mnRentPaidCents: d(18_000), w2s: spouseOnlyDeferralW2 }),
+    );
+    expect(lineCents(joint.state.lines, "M1RENT")).toBe(0);
+  });
+
+  it("adds tax-exempt interest, IRA and SEP deductions, and nontaxable Social Security benefits to M1RENT household income", () => {
+    const withTaxExemptInt = calculateReturn(
+      mnDraft(2025, "single", d(56_750), {
+        mnRentPaidCents: d(18_000),
+        form1099Ints: [{ id: "int1", payer: "MN Muni Bond", box1InterestCents: 0, box8TaxExemptInterestCents: d(21_000), state: "MN" }],
+      }),
+    );
+    expect(lineCents(withTaxExemptInt.state.lines, "M1RENT")).toBe(0);
+
+    const withExemptDiv = calculateReturn(
+      mnDraft(2025, "single", d(56_750), {
+        mnRentPaidCents: d(18_000),
+        form1099Divs: [
+          {
+            id: "div1",
+            payer: "MN Muni Fund",
+            box1aOrdinaryDividendsCents: 0,
+            box1bQualifiedDividendsCents: 0,
+            box2aCapitalGainDistCents: 0,
+            exemptInterestDividendsCents: d(21_000),
+          },
+        ],
+      }),
+    );
+    expect(lineCents(withExemptDiv.state.lines, "M1RENT")).toBe(0);
+
+    const iraNoContrib = calculateReturn(mnDraft(2025, "single", d(52_426), { mnRentPaidCents: d(16_200) }));
+    const iraWithContrib = calculateReturn(
+      mnDraft(2025, "single", d(52_426), {
+        mnRentPaidCents: d(16_200),
+        iraDeduction: { primary: { traditionalContributionCents: d(7_000), coveredByWorkplacePlan: false } },
+      }),
+    );
+    expect(iraWithContrib.federal.agiCents).toBe(d(45_426));
+    expect(lineCents(iraWithContrib.state.lines, "M1RENT")).toBe(lineCents(iraNoContrib.state.lines, "M1RENT"));
+
+    const sepReturn = calculateReturn(
+      mnDraft(2025, "single", d(40_000), {
+        mnRentPaidCents: d(18_000),
+        scheduleCNetProfitCents: d(45_000),
+        seRetirement: { planType: "sep_ira", owner: "primary", employerContributionCents: d(8_000) },
+      }),
+    );
+    expect(sepReturn.federal.agiCents).toBeLessThan(d(77_570));
+    expect(lineCents(sepReturn.state.lines, "M1RENT")).toBe(0);
+
+    const ssRetiree2025 = calculateReturn(
+      mnDraft(2025, "single", d(20_000), {
+        primaryAge: 67,
+        mnRentPaidCents: d(18_000),
+        ssa1099s: [{ recipient: "primary", box5NetBenefitsCents: d(30_000) }],
+      }),
+    );
+    const ssGross = ssRetiree2025.federal.socialSecurityGrossCents ?? 0;
+    const ssTaxable = ssRetiree2025.federal.socialSecurityTaxableCents ?? 0;
+    expect(ssGross).toBe(d(30_000));
+    expect(ssGross - ssTaxable).toBeGreaterThan(0);
+    const expectedSeniorHouseholdIncome = d(20_000) + d(30_000) - d(5_200);
+    const equivalentNoSsSenior = calculateReturn(mnDraft(2025, "single", d(50_000), { primaryAge: 67, mnRentPaidCents: d(18_000) }));
+    expect(expectedSeniorHouseholdIncome).toBe(d(44_800));
+    expect(lineCents(ssRetiree2025.state.lines, "M1RENT")).toBe(lineCents(equivalentNoSsSenior.state.lines, "M1RENT"));
+    expect(lineCents(ssRetiree2025.state.lines, "M1RENT")).toBe(d(1_515));
+
+    const singleWithSpouseSsa = calculateReturn(
+      mnDraft(2025, "single", d(56_750), {
+        mnRentPaidCents: d(18_000),
+        ssa1099s: [{ recipient: "spouse", box5NetBenefitsCents: d(25_000) }],
+      }),
+    );
+    expect(lineCents(singleWithSpouseSsa.state.lines, "M1RENT")).toBe(d(1_155));
+  });
+
+  it("prorates part-year M1RENT additions, emits an advisory warning, and suppresses check_gaps when additions exceed the cutoff", () => {
+    const partYearNoAdditions = calculateReturn(
+      mnDraft(2025, "single", d(100_000), {
+        mnRentPaidCents: d(16_200),
+        partYearStates: [{ state: "MN", residency: "part_year", apportionmentRatio: 0.5 }],
+      }),
+    );
+    const pyNoAddRow = partYearNoAdditions.stateReturns!.find((row) => row.code === "MN")!;
+    expect(lineCents(pyNoAddRow.lines, "M1RENT")).toBe(d(1_140));
+    expect(pyNoAddRow.warnings.some((w) => w.code === "MN_RENTERS_PART_YEAR_ADDITIONS_REVIEW")).toBe(false);
+
+    const partYearWithAdditions = calculateReturn(
+      mnDraft(2025, "single", d(100_000), {
+        mnRentPaidCents: d(16_200),
+        w2s: [
+          {
+            id: "w1",
+            owner: "primary",
+            employer: "North Star Co",
+            state: "MN",
+            box1WagesCents: d(100_000),
+            box2FedWithheldCents: d(12_000),
+            box16StateWagesCents: d(100_000),
+            box17StateWithheldCents: d(5_000),
+            box12: [{ code: "D", amountCents: d(20_000) }],
+          },
+        ],
+        partYearStates: [{ state: "MN", residency: "part_year", apportionmentRatio: 0.5 }],
+      }),
+    );
+    const pyWithAddRow = partYearWithAdditions.stateReturns!.find((row) => row.code === "MN")!;
+    expect(lineCents(pyWithAddRow.lines, "M1RENT")).toBe(d(932));
+    expect(pyWithAddRow.warnings.some((w) => w.code === "MN_RENTERS_PART_YEAR_ADDITIONS_REVIEW")).toBe(true);
+    expect(partYearWithAdditions.invariants).toEqual([]);
+
+    const discoveryWith401kAboveCutoff = discoverBreaks(
+      mnDraft(2025, "single", d(60_000), {
+        w2s: [
+          {
+            id: "w1",
+            owner: "primary",
+            employer: "North Star Co",
+            state: "MN",
+            box1WagesCents: d(60_000),
+            box2FedWithheldCents: d(7_200),
+            box16StateWagesCents: d(60_000),
+            box17StateWithheldCents: d(3_000),
+            box12: [{ code: "D", amountCents: d(18_000) }],
+          },
+        ],
+      }),
+    );
+    expect(discoveryWith401kAboveCutoff.has("mn_renters_credit")).toBe(false);
+
+    const discoveryWithMuniAboveCutoff = discoverBreaks(
+      mnDraft(2026, "single", d(65_000), {
+        form1099Ints: [{ id: "int1", payer: "MN Muni Bond", box1InterestCents: 0, box8TaxExemptInterestCents: d(15_000), state: "MN" }],
+      }),
+    );
+    expect(discoveryWithMuniAboveCutoff.has("mn_renters_credit")).toBe(false);
+
+    const discoveryWithSsAboveCutoff = discoverBreaks(
+      mnDraft(2024, "single", d(55_000), { ssa1099s: [{ recipient: "primary", box5NetBenefitsCents: d(25_000) }] }),
+    );
+    expect(discoveryWithSsAboveCutoff.has("mn_renters_credit")).toBe(false);
+
+    const discoveryWithIraStillEligible = discoverBreaks(
+      mnDraft(2025, "single", d(75_000), {
+        iraDeduction: { primary: { traditionalContributionCents: d(7_000), coveredByWorkplacePlan: false } },
+      }),
+    );
+    expect(discoveryWithIraStillEligible.get("mn_renters_credit")?.maxPotentialBenefitCents).toBe(d(680));
+  });
+
+  it("excludes excess Box 12 elective deferrals already added back to federal AGI from M1RENT household income", () => {
+    const base = mnDraft(2025, "single", d(45_000), { primaryAge: 45, mnRentPaidCents: d(20_000) });
+    const excessDraft: TaxReturnInputDraft = { ...base, w2s: [{ ...base.w2s![0]!, box12: [{ code: "D", amountCents: d(30_000) }] }] };
+    const parsed = TaxReturnInputSchema.parse(excessDraft);
+    const excessResult = calculateReturn(parsed);
+    const equivalentAt75k = calculateReturn(mnDraft(2025, "single", d(75_000), { primaryAge: 45, mnRentPaidCents: d(20_000) }));
+    const additions = mnRentersAdditionsCents(parsed, excessResult.federal);
+    expect(excessResult.federal.agiCents).toBe(d(51_500));
+    expect(additions).toBe(d(23_500));
+    expect(mnRentersHouseholdIncomeCents(parsed, excessResult.federal.agiCents, undefined, additions)).toBe(d(75_000));
+    expect(lineCents(excessResult.state.lines, "M1RENT")).toBe(d(680));
+    expect(lineCents(excessResult.state.lines, "M1RENT")).toBe(lineCents(equivalentAt75k.state.lines, "M1RENT"));
+    expect(discoverBreaks({ ...excessDraft, mnRentPaidCents: 0 }).get("mn_renters_credit")?.maxPotentialBenefitCents).toBe(d(680));
   });
 });
