@@ -55,7 +55,7 @@ describe("IRS and state form checksum verification", () => {
         ...AMENDMENT_STATE_FORM_TEMPLATE_KEYS.map((name) => `states/${name}.pdf`),
       ].sort(),
     );
-    expect(lines).toHaveLength(155);
+    expect(lines).toHaveLength(156);
   });
 
   it("accepts pinned bytes (including states/ entries) and rejects tampering, traversal, missing pins and duplicate pins", () => {

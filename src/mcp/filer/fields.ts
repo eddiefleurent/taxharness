@@ -1,4 +1,5 @@
 import { PDFCheckBox, PDFDocument, PDFDropdown, type PDFField, PDFTextField } from "pdf-lib";
+import { claimsForm2555 } from "../../export/federal/f2555-fields.js";
 import { hasHsaPartSevenActivity } from "../../export/federal/f5329-fields.js";
 import { hasHsaAccountActivity } from "../../export/federal/f8889-fields.js";
 import { extractDocumentPages } from "../../export/pdf/pdf-merge.js";
@@ -267,6 +268,8 @@ function spouseOnlyFormKeys(input: TaxReturnInput | undefined, result?: TaxCalcu
   const { federal } = result ?? calculateReturn(input);
   const hsa = federal.hsa;
   if (hsa?.spouse && !hasHsaAccountActivity(hsa.primary) && hasHsaAccountActivity(hsa.spouse)) keys.add("f8889");
+  const form2555Owners = (federal.form2555?.people ?? []).filter(claimsForm2555).map((person) => person.owner);
+  if (form2555Owners.length === 1 && form2555Owners[0] === "spouse") keys.add("f2555");
   const primary5329 = federal.form5329?.primary.hasActivity || hasHsaPartSevenActivity(hsa?.primary);
   const spouse5329 = federal.form5329?.spouse?.hasActivity || hasHsaPartSevenActivity(hsa?.spouse);
   if (!primary5329 && spouse5329) keys.add("f5329");
