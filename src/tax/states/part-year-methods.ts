@@ -74,10 +74,7 @@ export function ratioOfTaxApportionment(
       const resolvedResident = onSource ?? resident;
       const { state } = resolvedResident;
       const postCredit = resolvedResident.postApportionmentCreditCents ?? 0;
-      const prePostCreditFullTaxCents = sumSafeCents([state.totalTaxCents, postCredit]);
-      const prePostCreditApportionedTaxCents = prorate(prePostCreditFullTaxCents);
-      const appliedPostCreditCents = Math.min(prePostCreditApportionedTaxCents, postCredit);
-      const totalTaxCents = taxableAfter(prePostCreditApportionedTaxCents, postCredit);
+      const totalTaxCents = taxableAfter(prorate(sumSafeCents([state.totalTaxCents, postCredit])), postCredit);
       const residentOstcBaseCents = resolvedResident.ostcEligibleTaxCents ?? state.totalTaxCents;
       const ostcEligibleTaxCents = taxableAfter(prorate(sumSafeCents([residentOstcBaseCents, postCredit])), postCredit);
       const ptetCreditEligibleTaxCents =
@@ -128,17 +125,7 @@ export function ratioOfTaxApportionment(
             ? state.lines.filter((row) => ADDITION_LINES.has(row.line)).map((row) => [row.line, row.label, row.amountCents] as const)
             : []),
           ["Worldwide", `${code} income from all sources`, worldwideIncomeCents],
-          ["Full", `${code} tax as if a full-year resident`, postCredit > 0 ? prePostCreditFullTaxCents : state.totalTaxCents],
-          ...(postCredit > 0
-            ? [
-                [
-                  "PreCreditTax",
-                  `Apportioned ${code} income tax before post-apportionment credit`,
-                  prePostCreditApportionedTaxCents,
-                ] as const,
-                ["PostCredit", `${code} unprorated post-apportionment credit`, appliedPostCreditCents] as const,
-              ]
-            : []),
+          ["Full", `${code} tax as if a full-year resident`, state.totalTaxCents],
           [
             "Ratio",
             `${entry.residency === "part_year" ? "Part-year" : "Nonresident"} income ratio ${ratioLabel(ratio)}`,

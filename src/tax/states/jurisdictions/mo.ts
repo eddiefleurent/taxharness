@@ -21,9 +21,9 @@ import {
 import { moPropertyTaxCreditWarnings } from "../credit-advisory-warnings.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
-import { withRatioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
+import { withMoPartYearApportionment } from "./mo-wftc-apportionment.js";
 
 const FORM_NAME = "Missouri MO-1040";
 
@@ -392,8 +392,7 @@ const MO_RESIDENT_MODULE: StateModule<"MO"> = {
   },
 };
 
-export const MO_STATE_MODULE = withRatioOfTaxApportionment(
+export const MO_STATE_MODULE = withMoPartYearApportionment(
   MO_RESIDENT_MODULE,
-  "Form MO-1040 (Form MO-NRI)",
   (input, federal, math) => moModifiedAgiComponents(input, federal, math).moAgiBeforeSsCents,
 );
