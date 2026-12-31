@@ -242,7 +242,7 @@ def _ordered_reconcilers() -> dict[str, list[str]]:
             "const left = BigInt(a.costCents) * BigInt(b.units);",
             "const right = BigInt(b.costCents) * BigInt(a.units);",
             "if (left !== right) return left > right ? -1 : 1;",
-            'return [...open].sort(options.method === "hifo" ? unitCostCompare : fifoCompare);',
+            'return options.method === "hifo" ? unitCostCompare : fifoCompare;',
             "if (needed > 0 && last?.inventory && needed * 2 <= chunks.length + 1) last.units += needed;",
             "else if (needed > 0) chunks.push({ inventory: undefined, units: needed, costCents: 0 });",
         ],

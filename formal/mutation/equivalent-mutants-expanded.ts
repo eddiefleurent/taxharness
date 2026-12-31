@@ -304,8 +304,6 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
     mathEntry("Array.prototype.sort and the || chain use only the sign and truthiness of a comparator result, so -2 and 2 order rows identically to -1 and 1"),
   ["src/tax/crypto-1099da-lots.ts|consumeIdentified|if (taken <= 0) continue;|<=-><#1"]:
     mathEntry("when taken === 0, take(inventory, 0) recomputes the same cumulative proRata share and needed -= 0 changes nothing"),
-  ["src/tax/crypto-1099da-lots.ts|candidatesFor|const open = pool.filter((entry) => entry.acquiredDay <= disposal.soldDay && entry.takenUnits < entry.units);|<-><=#1"]:
-    mathEntry("a fully consumed entry has units - takenUnits === 0, so chunksFor computes units = min(needed, 0) = 0 and skips it via if (units <= 0) continue"),
   ["src/tax/crypto-1099da-lots.ts|chunksFor|? { inventory: undefined, units, costCents: 0, missing: inventory }|0->1#1"]:
     mathEntry("costCents is only read from chunks whose inventory is defined; pieceLot and the shortfalls branch ignore it when inventory is undefined"),
   ["src/tax/crypto-1099da-lots.ts|chunksFor|if (needed > 0 && last?.inventory && needed * 2 <= chunks.length + 1) last.units += needed;|>->>=#1"]:

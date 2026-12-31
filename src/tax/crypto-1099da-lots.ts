@@ -3,6 +3,7 @@ import { withholdingOnFirstPiece } from "./core/capital-lot-withholding.js";
 import { sumSafeCents } from "./core/money.js";
 import type { CapitalAcquisition, CapitalLot } from "./core/schemas.js";
 import { zip } from "./core/zip.js";
+import { createWalletBucketPools, type WalletBucketPool } from "./crypto-1099da-pool.js";
 import { form1099DAAssetKey } from "./form-1099-da-reconcile.js";
 import { isBrokerReportedLot } from "./form-8949-boxes.js";
 import { dayNumber, inferHoldingPeriod } from "./holding-period.js";
@@ -187,16 +188,11 @@ function disposalsFor(lots: readonly CapitalLot[]): Disposal[] {
   return disposals.sort((a, b) => a.soldDay - b.soldDay || a.lot.id.localeCompare(b.lot.id));
 }
 
-function purchasesBehind(lot: CapitalLot, acquiredDay: number, pool: readonly InventoryLot[]): InventoryLot[] {
-  const sameDay = pool.filter((entry) => entry.acquiredDay === acquiredDay);
-  const named = lot.basisAcquisitionId;
-  if (!named) return sameDay;
-  const exact = (entry: InventoryLot): boolean => entry.acquisition.id === named;
-  const shared = sameDay.filter((entry) => entry.submittedId === named || entry.submittedId === named.replace(/#\d+$/, ""));
-  return [sameDay.filter(exact), shared, pool.filter(exact)].find((found) => found.length > 0) ?? [];
+function methodCompare(options: WalletLotOptions): (a: InventoryLot, b: InventoryLot) => number {
+  return options.method === "hifo" ? unitCostCompare : fifoCompare;
 }
 
-function consumeIdentified(lots: readonly CapitalLot[], groups: Map<string, InventoryLot[]>): void {
+function consumeIdentified(lots: readonly CapitalLot[], pools: ReadonlyMap<string, WalletBucketPool<InventoryLot>>): void {
   const identified = lots
     .map((lot) => ({ lot, units: shareUnits(lot.quantity), acquiredDay: dayNumber(lot.dateAcquired) }))
     .filter((entry) => entry.lot.source === "crypto" && !isMissingBasisDisposal(entry.lot))
@@ -204,9 +200,10 @@ function consumeIdentified(lots: readonly CapitalLot[], groups: Map<string, Inve
   const exactFirst = [...identified].sort((a, b) => Number(!a.lot.basisAcquisitionId) - Number(!b.lot.basisAcquisitionId));
   for (const { lot, units, acquiredDay } of exactFirst) {
     if (units === undefined || acquiredDay === undefined) continue;
-    const pool = groups.get(`${walletKey(lot.broker, lot.accountId)}\0\0${form1099DAAssetKey(lot)}`) ?? [];
+    const pool = pools.get(`${walletKey(lot.broker, lot.accountId)}\0\0${form1099DAAssetKey(lot)}`);
+    if (!pool) continue;
     let needed = units;
-    for (const inventory of purchasesBehind(lot, acquiredDay, pool).sort(fifoCompare)) {
+    for (const inventory of pool.identifiedCandidates(acquiredDay, lot.basisAcquisitionId)) {
       if (needed === 0) break;
       const taken = Math.min(needed, inventory.units - inventory.takenUnits);
       if (taken <= 0) continue;
@@ -216,31 +213,24 @@ function consumeIdentified(lots: readonly CapitalLot[], groups: Map<string, Inve
   }
 }
 
-function candidatesFor(disposal: Disposal, pool: readonly InventoryLot[], options: WalletLotOptions): InventoryLot[] {
-  const open = pool.filter((entry) => entry.acquiredDay <= disposal.soldDay && entry.takenUnits < entry.units);
-  const ids = options.specificIds ?? {};
-  const own = (key: string) => (Object.hasOwn(ids, key) ? ids[key] : undefined);
-  const specific = own(disposal.lot.id) ?? own(disposal.lot.id.replace(/(#lot-\d+)+$/, ""));
-  if (specific) {
-    return specific.flatMap((id) => open.filter((candidate) => candidate.acquisition.id === id || candidate.submittedId === id));
-  }
-  return [...open].sort(options.method === "hifo" ? unitCostCompare : fifoCompare);
-}
-
-function chunksFor(disposal: Disposal, pool: readonly InventoryLot[], options: WalletLotOptions): Chunk[] {
+function chunksFor(disposal: Disposal, pool: WalletBucketPool<InventoryLot> | undefined, options: WalletLotOptions): Chunk[] {
   const chunks: Chunk[] = [];
   let needed = disposal.units;
-  for (const inventory of candidatesFor(disposal, pool, options)) {
-    if (needed === 0) break;
-    const units = Math.min(needed, inventory.units - inventory.takenUnits);
-    if (units <= 0) continue;
-    const costCents = take(inventory, units);
-    chunks.push(
-      inventory.costCents === undefined
-        ? { inventory: undefined, units, costCents: 0, missing: inventory }
-        : { inventory, units, costCents },
-    );
-    needed -= units;
+  if (pool) {
+    const ids = options.specificIds ?? {};
+    const own = (key: string) => (Object.hasOwn(ids, key) ? ids[key] : undefined);
+    const specific = own(disposal.lot.id) ?? own(disposal.lot.id.replace(/(#lot-\d+)+$/, ""));
+    for (const inventory of specific ? pool.specificCandidates(specific, disposal.soldDay) : pool.eligibleByHeap(disposal.soldDay)) {
+      if (needed === 0) break;
+      const units = Math.min(needed, inventory.units - inventory.takenUnits);
+      const costCents = take(inventory, units);
+      chunks.push(
+        inventory.costCents === undefined
+          ? { inventory: undefined, units, costCents: 0, missing: inventory }
+          : { inventory, units, costCents },
+      );
+      needed -= units;
+    }
   }
   const last = chunks.at(-1);
   if (needed > 0 && last?.inventory && needed * 2 <= chunks.length + 1) last.units += needed;
@@ -280,14 +270,15 @@ export function assignWalletBasis(
   options: WalletLotOptions = {},
 ): WalletBasisResult {
   const groups = inventoryFor(acquisitions);
-  consumeIdentified(lots, groups);
+  const pools = createWalletBucketPools(groups, fifoCompare, methodCompare(options));
+  consumeIdentified(lots, pools);
   const output: CapitalLot[] = [...lots];
   const appended: CapitalLot[] = [];
   const assignments: WalletBasisAssignment[] = [];
   const shortfalls: WalletShortfall[] = [];
   const usedIds = new Set(lots.map((lot) => lot.id));
   for (const disposal of disposalsFor(lots)) {
-    const pool = groups.get(`${disposal.wallet}\0\0${disposal.assetKey}`) ?? [];
+    const pool = pools.get(`${disposal.wallet}\0\0${disposal.assetKey}`);
     const chunks = chunksFor(disposal, pool, options);
     const unmatched = chunks.every((chunk) => chunk.inventory === undefined);
     let cumulativeUnits = 0;
