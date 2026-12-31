@@ -169,13 +169,6 @@ function stateChanges(
   return { states, warnings };
 }
 
-export function statesMissingPaymentHistory(report: AmendmentReport, statePayments: Readonly<Record<string, unknown>> = {}): string[] {
-  return report.states
-    .filter((s) => s.changed && s.settlement !== null && !Object.hasOwn(statePayments, s.code))
-    .filter((s) => report.warnings.some((w) => w.startsWith(`Missing amendment.statePayments.${s.code}:`)))
-    .map((s) => s.code);
-}
-
 function computeTaxMethod(f: Federal1040Result): string {
   const methods: string[] = [];
   if (f.taxableIncomeCents > 0 || f.incomeTaxCents > 0) {
