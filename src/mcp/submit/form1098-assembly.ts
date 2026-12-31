@@ -45,10 +45,10 @@ export function applyForm1098ScheduleAAssembly(args: {
   } = args;
   const draftWithheldCents = scheduleAWithholdingCents(draft, filingStatus, scheduleCOwner);
   const mergedWithheldCents = scheduleAWithholdingCents(mergedRecords, filingStatus, scheduleCOwner);
-  const draftAutoSalt = draft.scheduleA !== undefined && (draft.scheduleA.stateAndLocalTaxesCents ?? 0) === draftWithheldCents;
   const needsSaltRefresh =
     draft.scheduleA !== undefined &&
-    (draftAutoSalt ? draftWithheldCents !== mergedWithheldCents : mergedWithheldCents > draftWithheldCents);
+    (draft.scheduleA.stateAndLocalTaxesCents ?? 0) === draftWithheldCents &&
+    draftWithheldCents !== mergedWithheldCents;
   const hasPersistedForm1098s = scheduleAPopulated && (draft.form1098s?.length ?? 0) > 0;
   const incomingHasCorrected1098 = activeForm1098s.some((record) => isCorrectedDraftRecord(record));
   const hasUnattributedForm1098 =
@@ -66,18 +66,8 @@ export function applyForm1098ScheduleAAssembly(args: {
           pathDigest: state.pathDigest,
         });
     });
-    const mergedBlockedScheduleA = needsSaltRefresh
-      ? mergeScheduleAWithSeeding({
-          base: draft.scheduleA,
-          incoming: undefined,
-          baseWithheldCents: draftWithheldCents,
-          incomingWithheldCents: 0,
-          mergedWithheldCents,
-          skippedWithheldCents: 0,
-          lumpSumItemizedCents: draft.itemizedDeductionsCents,
-        })
-      : undefined;
-    const refreshedScheduleA = mergedBlockedScheduleA !== draft.scheduleA ? mergedBlockedScheduleA : undefined;
+    const refreshedScheduleA =
+      needsSaltRefresh && draft.scheduleA !== undefined ? { ...draft.scheduleA, stateAndLocalTaxesCents: mergedWithheldCents } : undefined;
     return {
       scheduleA: refreshedScheduleA,
       form1098s: undefined,

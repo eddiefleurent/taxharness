@@ -549,12 +549,12 @@ function verifySaltSeedingConservation(): void {
   );
   const explicitBase = { ...minimalZeroScheduleA(), stateAndLocalTaxesCents: 400_000, mortgageInterestCents: 1_500_000 };
   assert(
-    seed(explicitBase, undefined, 0, 200_000, 200_000)?.stateAndLocalTaxesCents === 600_000,
-    "salt seeding: positive withholding delta dropped for undefined incoming",
+    seed(explicitBase, undefined, 0, 200_000, 200_000) === explicitBase,
+    "salt seeding: new withholding mutated explicit base SALT for undefined incoming",
   );
   assert(
-    seed(explicitBase, { stateAndLocalTaxesCents: 200_000 }, 0, 200_000, 200_000)?.stateAndLocalTaxesCents === 600_000,
-    "salt seeding: positive withholding delta dropped for auto-seeded incoming",
+    seed(explicitBase, { stateAndLocalTaxesCents: 200_000 }, 0, 200_000, 200_000)?.stateAndLocalTaxesCents === 400_000,
+    "salt seeding: auto-seeded incoming mutated explicit base SALT",
   );
   assert(
     seed(explicitBase, undefined, 500_000, 200_000, 200_000) === explicitBase,

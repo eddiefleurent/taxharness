@@ -438,14 +438,13 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
     const extraW2 = W2Schema.parse({ ...makeW2("w2-extra", 200_000, false), employer: "Beta LLC", accountLast4: "8899" });
     const increasedRecords = { ...emptyMergedRecords(), w2s: [origW2, extraW2] };
     const refreshedExplicit = runAssembly({ draft: explicitDraft, mergedRecords: increasedRecords, scheduleAPopulated: true });
-    expect(refreshedExplicit.scheduleAApplied).toBe(true);
-    expect(refreshedExplicit.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
+    expect(refreshedExplicit.scheduleAApplied).toBe(false);
+    expect(refreshedExplicit.scheduleA).toBeUndefined();
 
     const blockedExplicit = runAssembly({ ...blockedOpts, draft: explicitDraft, mergedRecords: increasedRecords });
     expect(blockedExplicit.form1098Applied).toBe(false);
-    expect(blockedExplicit.scheduleAApplied).toBe(true);
-    expect(blockedExplicit.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
-    expect(blockedExplicit.scheduleA?.mortgageInterestCents).toBe(1_500_000);
+    expect(blockedExplicit.scheduleAApplied).toBe(false);
+    expect(blockedExplicit.scheduleA).toBeUndefined();
 
     const blockedExplicitDownward = runAssembly({ ...blockedOpts, draft: explicitDraft });
     expect(blockedExplicitDownward.scheduleAApplied).toBe(false);
@@ -501,9 +500,9 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
     });
   });
 
-  it("adds positive withholding deltas onto explicit base SALT and handles duplicate-skip and carried capital-lot withholding", () => {
+  it("preserves explicit base SALT when new withholding arrives and handles duplicate-skip and carried capital-lot withholding", () => {
     runProperty({
-      name: "schedule-a-salt-explicit-base-positive-delta",
+      name: "schedule-a-salt-explicit-base-new-withholding",
       runs: 30,
       baseSeed: 0x5a17_2028,
       generate: (rng) => ({
@@ -516,7 +515,7 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
         const baseDraft = draftOf({ scheduleA: { stateAndLocalTaxesCents: explicitBaseSalt, mortgageInterestCents: mortgageInterest } });
         const incomingUndef = draftOf({ w2s: [newW2] });
         const incomingAuto = draftOf({ w2s: [newW2], scheduleA: { stateAndLocalTaxesCents: addedWithheld } });
-        const expectedSalt = explicitBaseSalt + addedWithheld;
+        const expectedSalt = explicitBaseSalt;
         const oracleCalc = calculateReturnWithState(
           TaxReturnInputSchema.parse(
             draftOf({ w2s: [newW2], scheduleA: { stateAndLocalTaxesCents: expectedSalt, mortgageInterestCents: mortgageInterest } }),
@@ -562,6 +561,6 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
       ]),
       { taxInput: draftOf({ capitalLots: [lotWithState] }), fileKeys: ["l2.pdf"] },
     );
-    expect(carriedMerged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(550_000);
+    expect(carriedMerged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(400_000);
   });
 });
