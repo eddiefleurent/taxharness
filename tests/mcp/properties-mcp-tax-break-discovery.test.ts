@@ -206,6 +206,7 @@ describe("Property: deterministic tax-break eligibility discovery", () => {
       ["IL", "il_property_tax_credit", "ilCredits.propertyTaxCents"],
       ["NY", "ny_real_property_tax_credit", "nyRealPropertyTaxCredit"],
       ["SC", "sc_529_deduction", "scOtherSubtractionsCents"],
+      ["OR", "or_kicker_credit", "or2024TaxLiabilityCents"],
     ];
 
     fc.assert(
@@ -375,5 +376,182 @@ describe("Property: discovery respects income adjustments and already credited i
     const loan = { studentLoanInterest: { interestPaidCents: dollars(2500) } };
     expect(discover(88999, loan).has("traditional_ira")).toBe(true);
     expect(discover(89000, loan).has("traditional_ira")).toBe(false);
+  });
+});
+
+describe("Property: modular federal and Oregon modeled tax-break discovery", () => {
+  const baseSingle = (taxYear: 2022 | 2023 | 2024 | 2025 | 2026, overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInputDraft => ({
+    taxYear,
+    filingStatus: "single",
+    state: "TX",
+    primaryAge: 42,
+    roundingMode: "wholeDollar",
+    federalDependentCredits: { dependents: [] },
+    ...overrides,
+  });
+
+  function calc(draft: TaxReturnInputDraft) {
+    const input = TaxReturnInputSchema.parse(draft);
+    const result = calculateReturn(input);
+    return { input, result, breaks: discoverEligibleTaxBreaks(input, result) };
+  }
+
+  it("surfaces SE retirement, SE health insurance, and home office for profitable Schedule C filers with counterfactual savings", () => {
+    fc.assert(
+      fc.property(fc.constantFrom<2024 | 2025 | 2026>(2024, 2025, 2026), fc.integer({ min: 40_000, max: 180_000 }), (taxYear, profit) => {
+        const baseDraft = baseSingle(taxYear, { scheduleCNetProfitCents: dollars(profit) });
+        const base = calc(baseDraft);
+        const map = byId(base.breaks);
+        expect(map.get("se_retirement")?.inputField).toBe("seRetirement");
+        expect(map.get("se_retirement")?.maxPotentialBenefitCents).toBeGreaterThan(0);
+        expect(map.get("se_health_insurance")?.inputField).toBe("seHealthInsurance");
+        expect(map.get("home_office")?.inputField).toBe("homeOffice");
+        expect(map.get("home_office")?.maxPotentialBenefitCents).toBeGreaterThan(0);
+        expectRanked(base.breaks);
+
+        const withSeRet = calc({
+          ...baseDraft,
+          seRetirement: { planType: "sep_ira", employerContributionCents: dollars(5_000), employeeDeferralCents: 0 },
+        });
+        expect(byId(withSeRet.breaks).has("se_retirement")).toBe(false);
+        expect(withSeRet.result.federal.totalTaxCents).toBeLessThan(base.result.federal.totalTaxCents);
+
+        const withHealth = calc({ ...baseDraft, seHealthInsurance: { premiumsPaidCents: dollars(4_800) } });
+        expect(byId(withHealth.breaks).has("se_health_insurance")).toBe(false);
+        expect(withHealth.result.federal.totalTaxCents).toBeLessThan(base.result.federal.totalTaxCents);
+
+        const withHome = calc({ ...baseDraft, homeOffice: { method: "simplified", squareFeet: 200 } });
+        expect(byId(withHome.breaks).has("home_office")).toBe(false);
+        expect(withHome.result.federal.totalTaxCents).toBeLessThan(base.result.federal.totalTaxCents);
+      }),
+      { numRuns: 12 },
+    );
+
+    const bizSep = calc(
+      baseSingle(2025, {
+        scheduleCBusinesses: [
+          { id: "b1", owner: "primary", businessName: "Studio", grossReceiptsCents: dollars(90_000), sepContributionCents: dollars(5_000) },
+        ],
+      }),
+    );
+    expect(byId(bizSep.breaks).has("se_retirement")).toBe(false);
+
+    const zeroIds = calc(baseSingle(2025, { scheduleCNetProfitCents: 0 })).breaks.map((b) => b.id);
+    expect(zeroIds).not.toContain("se_retirement");
+    expect(zeroIds).not.toContain("se_health_insurance");
+    expect(zeroIds).not.toContain("home_office");
+  });
+
+  it("gates QCD by age 70+ and taxable non-conversion IRA distributions with counterfactual savings", () => {
+    const iraForm = (amountDollars: number, overrides: Record<string, unknown> = {}) => ({
+      id: "r1",
+      owner: "primary" as const,
+      payer: "Custodian",
+      box1GrossDistributionCents: dollars(amountDollars),
+      box2aTaxableAmountCents: dollars(amountDollars),
+      box7DistributionCode: "7",
+      iraSepSimple: true,
+      ...overrides,
+    });
+
+    fc.assert(
+      fc.property(fc.integer({ min: 71, max: 85 }), fc.integer({ min: 30_000, max: 140_000 }), (age, iraDollars) => {
+        const baseDraft = baseSingle(2025, { primaryAge: age, form1099Rs: [iraForm(iraDollars)] });
+        const base = calc(baseDraft);
+        const qcdBreak = byId(base.breaks).get("qcd");
+        expect(qcdBreak?.inputField).toBe("qcd");
+        expect(qcdBreak?.maxPotentialBenefitCents).toBeGreaterThan(0);
+        expectRanked(base.breaks);
+
+        const withQcd = calc({ ...baseDraft, qcd: { primary: { distributionCents: dollars(10_000) } } });
+        expect(byId(withQcd.breaks).has("qcd")).toBe(false);
+        expect(withQcd.result.federal.totalTaxCents).toBeLessThan(base.result.federal.totalTaxCents);
+      }),
+      { numRuns: 10 },
+    );
+
+    expect(byId(calc(baseSingle(2025, { primaryAge: 70, form1099Rs: [iraForm(40_000)] })).breaks).has("qcd")).toBe(true);
+    expect(byId(calc(baseSingle(2025, { primaryAge: 69, form1099Rs: [iraForm(40_000)] })).breaks).has("qcd")).toBe(false);
+    expect(
+      byId(calc(baseSingle(2025, { primaryAge: 75, form1099Rs: [iraForm(40_000, { isRothConversion: true })] })).breaks).has("qcd"),
+    ).toBe(false);
+    expect(
+      byId(calc(baseSingle(2025, { primaryAge: 75, form1099Rs: [iraForm(40_000, { box7DistributionCode: "Q" })] })).breaks).has("qcd"),
+    ).toBe(false);
+    expect(byId(calc(baseSingle(2025, { primaryAge: 75, form1099Rs: [iraForm(40_000, { iraSepSimple: false })] })).breaks).has("qcd")).toBe(
+      false,
+    );
+  });
+
+  it("surfaces Form 5695 for TY2022-TY2025 positive tax returns and excludes TY2026 and zero-tax returns", () => {
+    const w2 = (amountDollars: number) => [
+      { id: "w1", owner: "primary" as const, employer: "Co", box1WagesCents: dollars(amountDollars), box2FedWithheldCents: 0 },
+    ];
+    fc.assert(
+      fc.property(
+        fc.constantFrom<2022 | 2023 | 2024 | 2025>(2022, 2023, 2024, 2025),
+        fc.integer({ min: 50_000, max: 150_000 }),
+        (taxYear, wageDollars) => {
+          const baseDraft = baseSingle(taxYear, { w2s: w2(wageDollars) });
+          const base = calc(baseDraft);
+          const energyBreak = byId(base.breaks).get("residential_energy_credits");
+          expect(energyBreak?.inputField).toBe("form5695");
+          expect(energyBreak?.maxPotentialBenefitCents).toBeGreaterThan(0);
+          expectRanked(base.breaks);
+
+          const withSolar = calc({ ...baseDraft, form5695: { solarElectricCostCents: dollars(20_000) } });
+          expect(byId(withSolar.breaks).has("residential_energy_credits")).toBe(false);
+          expect(withSolar.result.federal.totalTaxCents).toBeLessThan(base.result.federal.totalTaxCents);
+        },
+      ),
+      { numRuns: 10 },
+    );
+
+    expect(byId(calc(baseSingle(2026, { w2s: w2(90_000) })).breaks).has("residential_energy_credits")).toBe(false);
+    expect(byId(calc(baseSingle(2025, { w2s: w2(8_000) })).breaks).has("residential_energy_credits")).toBe(false);
+  });
+
+  it("surfaces 2025 Oregon kicker credit for residents only and verifies counterfactual Oregon savings", () => {
+    const w2 = [{ id: "w1", owner: "primary" as const, employer: "Co", box1WagesCents: dollars(80_000), box2FedWithheldCents: 0 }];
+    fc.assert(
+      fc.property(
+        fc.constantFrom<"full_year" | "part_year">("full_year", "part_year"),
+        fc.integer({ min: 1_000, max: 15_000 }),
+        (res, liab) => {
+          const baseDraft = baseSingle(2025, {
+            w2s: w2,
+            ...(res === "full_year"
+              ? { state: "OR" as const }
+              : {
+                  state: "none" as const,
+                  partYearStates: [{ state: "OR" as const, residency: "part_year" as const, apportionmentRatio: 0.6 }],
+                }),
+          });
+          const base = calc(baseDraft);
+          const orBreak = byId(base.breaks).get("or_kicker_credit");
+          expect(orBreak?.scope).toBe("OR");
+          expect(orBreak?.inputField).toBe("or2024TaxLiabilityCents");
+          expectRanked(base.breaks);
+
+          const withKicker = calc({ ...baseDraft, or2024TaxLiabilityCents: dollars(liab) });
+          expect(byId(withKicker.breaks).has("or_kicker_credit")).toBe(false);
+          const baseOr = base.result.stateReturns?.find((s) => s.code === "OR") ?? base.result.state;
+          const nextOr = withKicker.result.stateReturns?.find((s) => s.code === "OR") ?? withKicker.result.state;
+          expect(baseOr.status === "calculated" && nextOr.status === "calculated").toBe(true);
+          if (baseOr.status === "calculated" && nextOr.status === "calculated") {
+            expect(nextOr.refundCents - nextOr.amountOwedCents).toBeGreaterThan(baseOr.refundCents - baseOr.amountOwedCents);
+          }
+        },
+      ),
+      { numRuns: 10 },
+    );
+
+    for (const taxYear of [2024, 2026] as const) {
+      expect(byId(calc(baseSingle(taxYear, { state: "OR", w2s: w2 })).breaks).has("or_kicker_credit")).toBe(false);
+    }
+    const nonresident = calc(
+      baseSingle(2025, { state: "none", partYearStates: [{ state: "OR", residency: "nonresident", apportionmentRatio: 0.5 }], w2s: w2 }),
+    );
+    expect(byId(nonresident.breaks).has("or_kicker_credit")).toBe(false);
   });
 });
