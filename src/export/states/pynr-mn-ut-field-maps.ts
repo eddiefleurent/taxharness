@@ -6,7 +6,8 @@ import type { FormFieldValues } from "../field-format.js";
 import { mnM1NrLine28Cents } from "./pynr-wi-mn-ut-field-maps.js";
 import { apportionmentRatioOf, otherStateCreditCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { mnRefundableCreditsCents } from "./state-schedule-attachments.js";
-import { mapUtTc40Fields, UT_TC40_FIELDS } from "./ut-ia-ks-field-maps.js";
+import { mapUtTc40Fields } from "./ut-ia-ks-field-maps.js";
+import { UT_RATES, UT_TC40_FIELDS, utTc40CreditCents } from "./ut-tc40-fields.js";
 import { MN_M1_FIELDS, mapMnM1Fields, mnDependentExemptionCents } from "./wi-mn-field-maps.js";
 
 const w = wholeDollarDigits;
@@ -82,8 +83,6 @@ export function mapMnM1FieldsPyNr(
   return { text, checkboxes: base.checkboxes, warnings: [...base.warnings] };
 }
 
-const UT_RATES_PY: Record<number, number> = { 2022: 48_500, 2023: 46_500, 2024: 45_500, 2025: 45_000, 2026: 44_500 };
-
 export function mapUtTc40FieldsPyNr(
   input: TaxReturnInputDraft,
   s: StateReturnResult,
@@ -94,20 +93,17 @@ export function mapUtTc40FieldsPyNr(
   const text: Record<string, string> = { ...base.text };
   const F = UT_TC40_FIELDS;
   const mode = r.federal.roundingMode;
-  const taxYear = input.taxYear ?? 2025;
+  const { taxYear, threshold, initialCredit } = utTc40CreditCents(input, r);
   const baseTaxable = lineOf(s, "Base");
   const fullTax = lineOf(s, "Full");
-  const grossTax = computeFlatTaxCents(baseTaxable, UT_RATES_PY[taxYear] ?? 45_000, mode);
-  const threshold = Number(text[F.phaseoutThreshold] ?? 0) * 100;
+  const grossTax = computeFlatTaxCents(baseTaxable, UT_RATES[taxYear] ?? 45_000, mode);
   const phaseoutIncome = Math.max(0, sumSafeCents([baseTaxable, -threshold]));
   const phaseout = computeFlatTaxCents(phaseoutIncome, 13_000, mode);
-  const initialCredit = Number(text[F.initialCredit] ?? 0) * 100;
   const taxpayerCredit = Math.max(0, sumSafeCents([initialCredit, -phaseout]));
   const taxAfterCredit = Math.max(0, sumSafeCents([grossTax, -taxpayerCredit]));
   const ostcCents = otherStateCreditCentsOf(s);
   const apportionedBeforeOstc = sumSafeCents([s.totalTaxCents, ostcCents]);
   const apportionable = Math.max(0, sumSafeCents([taxAfterCredit, -fullTax]));
-  const totalWithkeeping = Number(text[F.totalWithholdingRefundable] ?? 0) * 100;
   const put = (field: string, cents: number): void => {
     text[field] = w(cents);
   };
@@ -124,7 +120,8 @@ export function mapUtTc40FieldsPyNr(
   put(F.nonresidentTax, ostcCents);
   put(F.afterApportionment, s.totalTaxCents);
   put(F.totalTaxUseTax, s.totalTaxCents);
-  put(F.taxDue, Math.max(0, sumSafeCents([s.totalTaxCents, -totalWithkeeping])));
+  put(F.taxDue, s.amountOwedCents);
+  put(F.refund, s.refundCents);
   const warnings = base.warnings.filter((warning) => !warning.startsWith("UT_TC40S_REQUIRED"));
   if (apportionable > 0) {
     warnings.push(
