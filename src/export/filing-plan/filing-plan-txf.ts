@@ -1,7 +1,7 @@
-import { normalizeStatutoryEmployeeW2s, SCHEDULE_E_EXPENSE_KEYS, w2TotalLocalWithheldCents } from "../../tax/core/index.js";
+import { normalizeStatutoryEmployeeW2s } from "../../tax/core/index.js";
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
-import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
-import { ScheduleEPropertyInputSchema, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
+import { taxParamsFor } from "../../tax/core/params.js";
+import { type TaxReturnInput, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { normalizeMarketplaceDraft } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import {
@@ -11,22 +11,10 @@ import {
   txfTaxableStateRefundCents,
 } from "../federal/txf-deductions.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
+import { expandExportInput } from "../parse-export-input.js";
+import { buildCategorizedTxfRecordsFromExpanded, type TxfCategoryId } from "../txf/txf-records.js";
 
-export type TxfCategoryId =
-  | "w2"
-  | "form_1099_int"
-  | "form_1099_div"
-  | "form_8949"
-  | "form_1099_r"
-  | "form_1099_nec"
-  | "schedule_c"
-  | "schedule_a"
-  | "schedule_e"
-  | "k1"
-  | "form_1099_g"
-  | "form_1099_misc"
-  | "ssa_1099"
-  | "form_1098_e";
+export type { TxfCategoryId } from "../txf/txf-records.js";
 
 export interface TxfCoverage {
   hasRecords: boolean;
@@ -35,6 +23,23 @@ export interface TxfCoverage {
   coveredFormStepKeys: string[];
   manualEntryNotices: string[];
 }
+
+const TXF_CATEGORY_ORDER: readonly TxfCategoryId[] = [
+  "w2",
+  "form_1099_int",
+  "form_1099_div",
+  "form_8949",
+  "form_1099_r",
+  "form_1099_nec",
+  "schedule_c",
+  "schedule_a",
+  "schedule_e",
+  "k1",
+  "form_1099_g",
+  "form_1099_misc",
+  "ssa_1099",
+  "form_1098_e",
+];
 
 const TXF_CATEGORY_LABELS: Readonly<Record<TxfCategoryId, string>> = {
   w2: "W-2",
@@ -53,215 +58,128 @@ const TXF_CATEGORY_LABELS: Readonly<Record<TxfCategoryId, string>> = {
   form_1098_e: "1098-E",
 };
 
-function anyAmount<T extends object>(records: readonly T[], fields: readonly (keyof T)[]): boolean {
-  return records.some((record) =>
-    fields.some((field) => {
-      const value = record[field];
-      return typeof value === "number" && value !== 0;
-    }),
-  );
-}
+const TXF_FALLBACK_KEYS: readonly (keyof TaxReturnInputDraft)[] = [
+  "qualifyingSurvivingSpouse",
+  "roundingMode",
+  "w2s",
+  "form1099Ints",
+  "form1099Divs",
+  "capitalLots",
+  "form1099Rs",
+  "form1099Necs",
+  "scheduleCOwner",
+  "scheduleCNetProfitCents",
+  "scheduleCExpensesCents",
+  "spouseScheduleCNetProfitCents",
+  "scheduleCBusinesses",
+  "scheduleA",
+  "itemizedDeductionsCents",
+  "form1098s",
+  "scheduleEOrdinaryIncomeCents",
+  "scheduleEProperties",
+  "passiveActivities",
+  "k1s",
+  "scheduleK1s",
+  "k1ShortTermCapitalGainCents",
+  "k1LongTermCapitalGainCents",
+  "form1099Gs",
+  "priorYearItemizedDeductions",
+  "priorYearSaltPaidCents",
+  "priorYearSaltCapCents",
+  "priorYearItemizedExcessOverStandardCents",
+  "priorYearStateRefundWorksheet",
+  "form1099Miscs",
+  "ssa1099s",
+  "form1098Es",
+  "form8606",
+  "spouseForm8606",
+];
 
 function safePositiveCents(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
-export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalculationResult): TxfCoverage {
+function sanitizePartialForm1098s(forms: TaxReturnInputDraft["form1098s"]): unknown {
+  if (!Array.isArray(forms)) return undefined;
+  return forms.map((form, index) => ({
+    ...form,
+    id: typeof form?.id === "string" && form.id.length > 0 ? form.id : `f1098-${index + 1}`,
+    lender: typeof form?.lender === "string" && form.lender.trim().length > 0 ? form.lender : "Mortgage Lender",
+    box1MortgageInterestCents: safePositiveCents(form?.box1MortgageInterestCents),
+    box2OutstandingPrincipalCents: safePositiveCents(form?.box2OutstandingPrincipalCents),
+    box5MortgageInsurancePremiumsCents: safePositiveCents(form?.box5MortgageInsurancePremiumsCents),
+    box6PointsPaidCents: safePositiveCents(form?.box6PointsPaidCents),
+    box10PropertyTaxesCents: safePositiveCents(form?.box10PropertyTaxesCents),
+  }));
+}
+
+function resolveExpandedInput(input: TaxReturnInputDraft, preParsedInput?: TaxReturnInput): TaxReturnInput | null {
+  if (preParsedInput) return preParsedInput;
+  const normalized = normalizeMarketplaceDraft(input);
+  const direct = TaxReturnInputSchema.safeParse(normalized);
+  if (direct.success) return expandExportInput(direct.data);
+
+  const baseRaw: Record<string, unknown> = { taxYear: input.taxYear, filingStatus: input.filingStatus ?? "mfj" };
+  const baseParsed = TaxReturnInputSchema.safeParse(baseRaw);
+  if (!baseParsed.success) return null;
+
+  let acc = baseRaw;
+  let valid = baseParsed.data;
+  for (const key of TXF_FALLBACK_KEYS) {
+    const rawValue = key === "form1098s" ? sanitizePartialForm1098s(input.form1098s) : input[key];
+    if (rawValue === undefined) continue;
+    const candidate = { ...acc, [key]: rawValue };
+    const attempt = TaxReturnInputSchema.safeParse(candidate);
+    if (attempt.success) {
+      acc = candidate;
+      valid = attempt.data;
+      continue;
+    }
+    if (Array.isArray(rawValue)) {
+      const validItems = rawValue.filter((item) => TaxReturnInputSchema.safeParse({ ...acc, [key]: [item] }).success);
+      if (validItems.length > 0) {
+        const filteredCandidate = { ...acc, [key]: validItems };
+        const filteredAttempt = TaxReturnInputSchema.safeParse(filteredCandidate);
+        if (filteredAttempt.success) {
+          acc = filteredCandidate;
+          valid = filteredAttempt.data;
+        }
+      }
+    }
+  }
+  return expandExportInput(valid);
+}
+
+export function describeTxfCoverage(
+  input: TaxReturnInputDraft,
+  result?: TaxCalculationResult,
+  preParsedInput?: TaxReturnInput,
+): TxfCoverage {
+  const expandedInput = resolveExpandedInput(input, preParsedInput);
+  if (!expandedInput) {
+    return { hasRecords: false, categories: [], formLabels: [], coveredFormStepKeys: [], manualEntryNotices: [] };
+  }
+
   const params = taxParamsFor(input.taxYear, input.filingStatus ?? "mfj", input.qualifyingSurvivingSpouse === true);
   const includesSpouse = params.includesSpouseWages;
-  const normalized = normalizeStatutoryEmployeeW2s(input, includesSpouse);
+  const normalizedW2s = normalizeStatutoryEmployeeW2s(input, includesSpouse);
   const includedByOwner = <T extends { owner?: string }>(forms: readonly T[] | undefined): T[] =>
     includesSpouse ? [...(forms ?? [])] : (forms ?? []).filter((form) => form.owner !== "spouse");
-  const miscIncluded = (input.form1099Miscs ?? []).filter(
-    (f) => includesSpouse || miscOwner(f, { scheduleCOwner: input.scheduleCOwner ?? "primary" }) !== "spouse",
-  );
 
-  const includedRawW2s = includedByOwner(input.w2s);
-  const includedNormalizedW2s = includedByOwner(normalized.w2s);
-  const hasW2 =
-    anyAmount(includedNormalizedW2s, [
-      "box1WagesCents",
-      "box2FedWithheldCents",
-      "socialSecurityTaxWithheldCents",
-      "box6MedicareWithheldCents",
-      "box17StateWithheldCents",
-    ]) || includedNormalizedW2s.some((w2) => w2TotalLocalWithheldCents(w2) !== 0);
-  const has1099Int = anyAmount(includedByOwner(input.form1099Ints), [
-    "box1InterestCents",
-    "box2EarlyWithdrawalPenaltyCents",
-    "box3UsTreasuryInterestCents",
-    "box4FedWithheldCents",
-    "box6ForeignTaxPaidCents",
-    "box8TaxExemptInterestCents",
-    "box9PrivateActivityBondInterestCents",
-  ]);
-  const includedDivs = includedByOwner(input.form1099Divs);
-  const has1099Div = anyAmount(includedDivs, [
-    "box1aOrdinaryDividendsCents",
-    "box1bQualifiedDividendsCents",
-    "box2aCapitalGainDistCents",
-    "box2bUnrecap1250GainCents",
-    "box2dCollectiblesGainCents",
-    "box3NondividendDistributionsCents",
-    "box4FedWithheldCents",
-    "box7ForeignTaxPaidCents",
-    "exemptInterestDividendsCents",
-  ]);
-  const has8949 = (input.capitalLots ?? []).some((lot) => lot.isMarkToMarket !== true);
-  const has1099R = anyAmount(includedByOwner(input.form1099Rs), [
-    "box1GrossDistributionCents",
-    "box4FedWithheldCents",
-    "stateWithheldCents",
-  ]);
-  const has1099Nec = anyAmount(includedByOwner(input.form1099Necs), ["box1NonemployeeCompensationCents", "box4FedWithheldCents"]);
-  const scheduleCAdjustments = txfScheduleCAdjustments(result, includesSpouse);
-  const hasScheduleC =
-    ((includesSpouse || input.scheduleCOwner !== "spouse") &&
-      ((input.scheduleCNetProfitCents ?? 0) !== 0 || (input.scheduleCExpensesCents ?? 0) > 0)) ||
-    (includesSpouse && (input.spouseScheduleCNetProfitCents ?? 0) !== 0) ||
-    scheduleCAdjustments.primaryExtraCents > 0 ||
-    scheduleCAdjustments.spouseExtraCents > 0 ||
-    anyAmount(includedByOwner(input.scheduleCBusinesses), [
-      "grossReceiptsCents",
-      "returnsAndAllowancesCents",
-      "costOfGoodsSoldCents",
-      "otherIncomeCents",
-      "advertisingCents",
-      "carAndTruckCents",
-      "commissionsAndFeesCents",
-      "contractLaborCents",
-      "depletionCents",
-      "depreciationCents",
-      "employeeBenefitProgramsCents",
-      "insuranceCents",
-      "interestMortgageCents",
-      "interestOtherCents",
-      "legalAndProfessionalCents",
-      "officeExpenseCents",
-      "pensionAndProfitSharingCents",
-      "rentVehiclesMachineryCents",
-      "rentOtherPropertyCents",
-      "repairsAndMaintenanceCents",
-      "suppliesCents",
-      "taxesAndLicensesCents",
-      "travelCents",
-      "deductibleMealsCents",
-      "utilitiesCents",
-      "wagesCents",
-      "energyEfficientBuildingsCents",
-      "homeOfficeCents",
-    ]) ||
-    includedByOwner(input.scheduleCBusinesses).some((b) => (b.otherExpenses ?? []).some((expense) => expense.amountCents !== 0));
-  const form1098s = input.form1098s ?? [];
-  const hasExplicitScheduleA = input.scheduleA
-    ? anyAmount(
-        [input.scheduleA],
-        [
-          "medicalExpensesCents",
-          "stateAndLocalTaxesCents",
-          "realEstateTaxesCents",
-          "personalPropertyTaxesCents",
-          "mortgageInterestCents",
-          "charitableCashCents",
-          "charitableNonCashCents",
-        ],
-      )
-    : false;
-  const lumpSumPreserved = !input.scheduleA && safePositiveCents(input.itemizedDeductionsCents) > 0;
-  const hasForm1098ScheduleA =
-    !lumpSumPreserved &&
-    form1098s.some(
-      (f) =>
-        safePositiveCents(f.box1MortgageInterestCents) > 0 ||
-        safePositiveCents(f.box6PointsPaidCents) > 0 ||
-        safePositiveCents(f.box10PropertyTaxesCents) > 0,
-    );
-  const hasScheduleA = hasExplicitScheduleA || hasForm1098ScheduleA;
-  const parsedScheduleEProperties = input.scheduleEProperties?.map((prop) => ScheduleEPropertyInputSchema.parse(prop));
-  const hydratedScheduleE = (() => {
-    if (!(result?.federal.form4562 && result.federal.form4562.scheduleEDepreciationCents > 0)) {
-      return { properties: parsedScheduleEProperties, additionalRentalCents: 0 };
-    }
-    const parsed = TaxReturnInputSchema.safeParse(normalizeMarketplaceDraft(input));
-    if (parsed.success) return txfScheduleEWithDepreciation(parsed.data, result);
-    const minimal = TaxReturnInputSchema.parse({
-      taxYear: input.taxYear,
-      filingStatus: input.filingStatus,
-      ...(parsedScheduleEProperties !== undefined ? { scheduleEProperties: parsedScheduleEProperties } : {}),
-      ...(input.passiveActivities !== undefined ? { passiveActivities: input.passiveActivities } : {}),
-    });
-    return txfScheduleEWithDepreciation(minimal, result);
-  })();
-  const scheduleEEntries = txfScheduleEEntries(hydratedScheduleE.properties, result?.federal.roundingMode ?? input.roundingMode ?? "cents");
-  const reportableScheduleEAmounts = scheduleEEntries.filter((entry) => !entry.excluded).map((entry) => entry.amounts);
-  const hasScheduleE =
-    ((input.passiveActivities ?? []).length === 0 && (input.scheduleEOrdinaryIncomeCents ?? 0) !== 0) ||
-    anyAmount(reportableScheduleEAmounts, ["rentsCents", "royaltiesCents", ...SCHEDULE_E_EXPENSE_KEYS]);
-  const includedK1s = includedByOwner(input.k1s);
-  const includedScheduleK1s = includedByOwner(input.scheduleK1s);
-  const hasK1 =
-    includedK1s.some(
-      (k1) =>
-        sumSafeCents([
-          k1.nonpassiveIncomeCents ?? 0,
-          -(k1.nonpassiveLossCents ?? 0),
-          -(k1.section179Cents ?? 0),
-          k1.passiveIncomeCents ?? 0,
-          -(k1.passiveLossCents ?? 0),
-        ]) !== 0,
-    ) ||
-    includedScheduleK1s.some(
-      (k1) =>
-        (k1.ordinaryBusinessCents ?? 0) !== 0 ||
-        (k1.netRentalRealEstateCents ?? 0) !== 0 ||
-        (k1.otherNetRentalCents ?? 0) !== 0 ||
-        (k1.guaranteedPaymentsCents ?? 0) !== 0 ||
-        (k1.otherIncomeLossCents ?? 0) !== 0 ||
-        (k1.section179Cents ?? 0) !== 0 ||
-        (k1.netShortTermCapitalGainCents ?? 0) !== 0 ||
-        (k1.netLongTermCapitalGainCents ?? 0) !== 0,
-    ) ||
-    (input.k1ShortTermCapitalGainCents ?? 0) !== 0 ||
-    (input.k1LongTermCapitalGainCents ?? 0) !== 0;
-  const included1099Gs = includedByOwner(input.form1099Gs);
-  const raw1099GStateRefundCents = sumSafeCents(included1099Gs.map((form) => Math.max(0, form.box2StateLocalRefundCents ?? 0)));
-  const taxable1099GStateRefundCents = txfTaxableStateRefundCents(input, result);
-  const has1099G = anyAmount(included1099Gs, ["box1UnemploymentCents", "box4FederalWithholdingCents"]) || taxable1099GStateRefundCents > 0;
-  const has1099Misc = anyAmount(miscIncluded, [
-    "box1RentsCents",
-    "box2RoyaltiesCents",
-    "box3OtherIncomeCents",
-    "box5FishingBoatProceedsCents",
-    "box6MedicalHealthCarePaymentsCents",
-    "box8SubstitutePaymentsCents",
-    "box4FedWithheldCents",
-    "stateWithheldCents",
-  ]);
-  const hasSsa1099 = anyAmount(
-    (input.ssa1099s ?? []).filter((f) => includesSpouse || f.recipient !== "spouse"),
-    ["box5NetBenefitsCents", "box6FederalTaxWithheldCents"],
-  );
-  const has1098E = anyAmount(includedByOwner(input.form1098Es), ["box1StudentLoanInterestCents"]);
-
-  const categoryEntries: ReadonlyArray<readonly [TxfCategoryId, boolean]> = [
-    ["w2", hasW2],
-    ["form_1099_int", has1099Int],
-    ["form_1099_div", has1099Div],
-    ["form_8949", has8949],
-    ["form_1099_r", has1099R],
-    ["form_1099_nec", has1099Nec],
-    ["schedule_c", hasScheduleC],
-    ["schedule_a", hasScheduleA],
-    ["schedule_e", hasScheduleE],
-    ["k1", hasK1],
-    ["form_1099_g", has1099G],
-    ["form_1099_misc", has1099Misc],
-    ["ssa_1099", hasSsa1099],
-    ["form_1098_e", has1098E],
-  ];
-
-  const categories = categoryEntries.filter(([, present]) => present).map(([id]) => id);
+  const recordsByCategory = buildCategorizedTxfRecordsFromExpanded(expandedInput, result);
+  const categories = TXF_CATEGORY_ORDER.filter((id) => recordsByCategory[id].length > 0);
   const formLabels = categories.map((id) => TXF_CATEGORY_LABELS[id]);
+
+  const has1099R = recordsByCategory.form_1099_r.length > 0;
+  const has1099Nec = recordsByCategory.form_1099_nec.length > 0;
+  const has1099Misc = recordsByCategory.form_1099_misc.length > 0;
+  const hasScheduleA = recordsByCategory.schedule_a.length > 0;
+  const hasScheduleE = recordsByCategory.schedule_e.length > 0;
+  const hasK1 = recordsByCategory.k1.length > 0;
+
+  const scheduleCAdjustments = txfScheduleCAdjustments(result, includesSpouse);
+  const hydratedScheduleE = txfScheduleEWithDepreciation(expandedInput, result);
+  const scheduleEEntries = txfScheduleEEntries(hydratedScheduleE.properties, result?.federal.roundingMode ?? expandedInput.roundingMode);
 
   const coveredFormStepKeys: string[] = [];
   const hasForm8606 = result
@@ -275,6 +193,8 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     coveredFormStepKeys.push("schedule-e");
 
   const manualEntryNotices: string[] = [];
+  const includedRawW2s = includedByOwner(input.w2s);
+  const includedNormalizedW2s = includedByOwner(normalizedW2s.w2s);
   const movedStatutoryW2Cents = sumSafeCents(
     includedRawW2s.map((w2, index) =>
       w2.box1WagesCents > 0 && includedNormalizedW2s[index]?.box1WagesCents === 0 ? w2.box1WagesCents : 0,
@@ -285,18 +205,21 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
       `Statutory employee W-2 Box 1 wages (${formatUsd(movedStatutoryW2Cents)}) are omitted from TXF W-2 wages and reported on Schedule C; verify the W-2 Box 13 statutory employee checkbox and Schedule C statutory employee indicator in desktop tax software.`,
     );
   }
+  const includedDivs = includedByOwner(input.form1099Divs);
   const divSection199aCents = sumSafeCents(includedDivs.map((form) => Math.max(0, form.section199aDividendsCents ?? 0)));
   if (divSection199aCents > 0) {
     manualEntryNotices.push(
       `1099-DIV Box 5 Section 199A dividends (${formatUsd(divSection199aCents)}) are not supported by TXF V042; enter Box 5 manually in desktop tax software to claim the Section 199A QBI REIT dividend deduction.`,
     );
   }
+  const includedScheduleK1s = includedByOwner(input.scheduleK1s);
   const k1ReitDividendsCents = sumSafeCents(includedScheduleK1s.map((k1) => Math.max(0, k1.qbiReitDividendsCents ?? 0)));
   if (k1ReitDividendsCents > 0) {
     manualEntryNotices.push(
       `Schedule K-1 Section 199A qualified REIT dividends (${formatUsd(k1ReitDividendsCents)}) are not supported by TXF V042; enter them manually from Schedule K-1 on Form 8995 / 8995-A in desktop tax software.`,
     );
   }
+  const includedK1s = includedByOwner(input.k1s);
   const hasK1Qbi =
     includedScheduleK1s.some(
       (k1) =>
@@ -315,6 +238,9 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
       "Form 8606 nondeductible IRA basis modifies per-slip 1099-R taxable amounts beyond TXF codes; complete Form 8606 manually in desktop tax software and verify Form 1040 line 4b.",
     );
   }
+  const included1099Gs = includedByOwner(input.form1099Gs);
+  const raw1099GStateRefundCents = sumSafeCents(included1099Gs.map((form) => Math.max(0, form.box2StateLocalRefundCents ?? 0)));
+  const taxable1099GStateRefundCents = txfTaxableStateRefundCents(expandedInput, result);
   const stateRefundNotice = txf1099GStateRefundNotice(input, raw1099GStateRefundCents, taxable1099GStateRefundCents);
   if (stateRefundNotice) {
     manualEntryNotices.push(stateRefundNotice);
@@ -329,6 +255,7 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
       "Schedule E mixed-use vacation home expenses reflect IRC Section 280A(c)(5) day-ratio allocation and gross-rent caps in TXF; verify personal-use days, rental days, and any Section 280A carryover in desktop tax software.",
     );
   }
+  const form1098s = input.form1098s ?? [];
   if (form1098s.length > 0) {
     const box5PmiCents = sumSafeCents(form1098s.map((f) => safePositiveCents(f.box5MortgageInsurancePremiumsCents)));
     const sumBox2PrincipalCents = sumSafeCents(form1098s.map((f) => safePositiveCents(f.box2OutstandingPrincipalCents)));
