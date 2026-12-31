@@ -67,7 +67,7 @@ export function hydrateCarryovers<T extends Partial<TaxReturnInputDraft>>(
     else if (has && existing.spouseForm8606?.priorBasisCents !== spouse) kept("spouse Form 8606 IRA basis");
   }
   const harbor = extract.safeHarbor;
-  if (harbor && (existing.form2210 !== undefined || harbor.priorYearTaxCents !== undefined)) {
+  if (harbor && (existing.form2210 !== undefined || harbor.priorYearTaxCents !== undefined || (harbor.priorYearAgiCents ?? 0) !== 0)) {
     const current = existing.form2210;
     const form2210 = { ...current };
     const conflicts: string[] = [];

@@ -6,7 +6,7 @@ import { hydrateCarryovers } from "../../src/tax/carryover-hydration.js";
 import { type FilingStatus, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturnWithState } from "../../src/tax/core-engine.js";
 import { FiledPacketDraftSchema, rollForwardFromFiledPacket } from "../../src/tax/index.js";
-import { applyCarryforwardToInput } from "../../src/workspace/carryforward.js";
+import { applyCarryforwardToInput, importCarryforwardJson } from "../../src/workspace/carryforward.js";
 
 const FILING_STATUSES: readonly FilingStatus[] = ["single", "mfj", "mfs", "hoh"];
 
@@ -15,8 +15,8 @@ function makePacketDraft(safeHarbor: { priorYearTaxCents: number; priorYearAgiCe
 }
 
 describe("unified Form 2210 safe harbor carryover hydration", () => {
-  it("preserves priorYearFilingStatus across CLI structured import, workspace import, and packet rollover", () => {
-    fc.assert(
+  it("preserves priorYearFilingStatus across CLI structured import, workspace import, and packet rollover", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 5_000_000 }),
         fc.integer({ min: -2_000_000, max: 30_000_000 }),
@@ -91,8 +91,8 @@ describe("unified Form 2210 safe harbor carryover hydration", () => {
     }
   });
 
-  it("backfills safe harbor onto partial form2210 with quarterlyEstimatedPaymentsCents without false conflict warnings", () => {
-    fc.assert(
+  it("backfills safe harbor onto partial form2210 with quarterlyEstimatedPaymentsCents without false conflict warnings", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 5_000_000 }),
         fc.integer({ min: -1_000_000, max: 25_000_000 }),
@@ -146,8 +146,8 @@ describe("unified Form 2210 safe harbor carryover hydration", () => {
     );
   });
 
-  it("hydrates negative-AGI loss returns and zero-tax returns with known filing status across all three paths", () => {
-    fc.assert(
+  it("hydrates negative-AGI loss returns and zero-tax returns with known filing status across all three paths", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: -5_000_000, max: -1 }),
         fc.option(fc.constantFrom(...FILING_STATUSES), { nil: undefined }),
@@ -199,8 +199,8 @@ describe("unified Form 2210 safe harbor carryover hydration", () => {
     expect(applyCarryforwardToInput(base, emptyCarryforward).form2210).toBeUndefined();
   });
 
-  it("keeps conflicting entered safe harbor fields with warnings when overwrite is false, backfills missing filing status, and stays idempotent", () => {
-    fc.assert(
+  it("keeps conflicting entered safe harbor fields with warnings when overwrite is false, backfills missing filing status, and stays idempotent", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 3_000_000 }),
         fc.integer({ min: -1_000_000, max: 20_000_000 }),
@@ -267,8 +267,8 @@ describe("unified Form 2210 safe harbor carryover hydration", () => {
     );
   });
 
-  it("never fabricates or overwrites prior-year tax and AGI from a loss-only carryforward with a filing status", () => {
-    fc.assert(
+  it("never fabricates or overwrites prior-year tax and AGI from a loss-only carryforward with a filing status", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 500_000 }),
         fc.constantFrom(...FILING_STATUSES),
@@ -301,8 +301,37 @@ describe("unified Form 2210 safe harbor carryover hydration", () => {
     );
   });
 
-  it("imports only the reported amounts and names only the entered amounts it kept", () => {
-    fc.assert(
+  it("saves an AGI-only carryforward import as a valid return that claims no safe harbor", async () => {
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: -5_000_000, max: 30_000_000 }).filter((agi) => agi !== 0),
+        fc.constantFrom(...FILING_STATUSES),
+        (agi, status) => {
+          const json = JSON.stringify({ schemaVersion: 1, priorTaxYear: 2024, filingStatus: status, priorYearAgiCents: agi });
+          const base: TaxReturnInputDraft = { taxYear: 2025, filingStatus: "single", state: "none" };
+          const expected = { priorYearAgiCents: agi, priorYearFilingStatus: status };
+          const parsed = parsePriorYearCarryforward(json).carryforward;
+          const imported = importCarryforwardJson(base, json);
+          if (!imported.ok) throw new Error(imported.error);
+          expect(imported.summary).toContain("AGI");
+          expect(imported.summary).not.toContain("prior tax");
+          for (const merged of [
+            imported.nextInput,
+            mergeCarryforwardExtras(base, parsed, undefined, 2025),
+            mergeCarryforwardIntoTaxInput(base, parsed),
+          ]) {
+            expect(merged.form2210).toEqual(expected);
+            const validated = TaxReturnInputSchema.parse({ ...base, ...merged });
+            expect(calculateReturnWithState(validated).federal.form2210).toBeUndefined();
+          }
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  it("imports only the reported amounts and names only the entered amounts it kept", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 3_000_000 }),
         fc.integer({ min: 0, max: 20_000_000 }),
@@ -325,7 +354,9 @@ describe("unified Form 2210 safe harbor carryover hydration", () => {
           expect(both.warnings).toEqual([message("tax and AGI")]);
 
           const fresh: TaxReturnInputDraft = { taxYear: 2025 };
-          expect(hydrateCarryovers(fresh, { safeHarbor: { priorYearAgiCents: agi } }).nextInput.form2210).toBeUndefined();
+          expect(hydrateCarryovers(fresh, { safeHarbor: { priorYearAgiCents: agi } }).nextInput.form2210).toEqual(
+            agi === 0 ? undefined : { priorYearAgiCents: agi },
+          );
           expect(hydrateCarryovers(fresh, { safeHarbor: { priorYearTaxCents: tax } }).nextInput.form2210).toEqual({
             priorYearTaxCents: tax,
           });
