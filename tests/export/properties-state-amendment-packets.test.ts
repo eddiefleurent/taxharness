@@ -367,7 +367,15 @@ describe.skipIf(!federalInstalled && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEM
       const corrected = stateInput(code, 250_000);
       const packet = await generateAmendmentPacket(
         corrected,
-        { original, previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "income", confirmed: true },
+        {
+          original,
+          previouslyAdjusted: false,
+          paidCents: 0,
+          overpaymentCents: 0,
+          statePayments: { [code]: { paidCents: 0, overpaymentCents: 0 } },
+          reason: "income",
+          confirmed: true,
+        },
         loadFederalOnly,
       );
       expect(packet.statePackets).toHaveLength(1);
@@ -473,7 +481,15 @@ describe.skipIf(!federalInstalled && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEM
     const corrected = stateInput("CO", 250_000);
     const packet = await generateAmendmentPacket(
       corrected,
-      { original, previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "income", confirmed: true },
+      {
+        original,
+        previouslyAdjusted: false,
+        paidCents: 0,
+        overpaymentCents: 0,
+        statePayments: { CO: { paidCents: 0, overpaymentCents: 0 } },
+        reason: "income",
+        confirmed: true,
+      },
       loadFederalOnly,
     );
     const co = packet.statePackets[0];

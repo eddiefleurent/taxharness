@@ -144,7 +144,6 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
     excludeFunctions: {
       indexStateLines: "state-line diffing metadata helper outside federal Form 1040-X Z3 scope",
       diffStateLines: "state-line diffing metadata helper outside federal Form 1040-X Z3 scope",
-      stateChanges: "state-line diffing metadata helper outside federal Form 1040-X Z3 scope",
       computeTaxMethod: "non-computational tax-method display label formatter",
       amendmentInputs: "Zod schema input parser/validator wrapper",
     },

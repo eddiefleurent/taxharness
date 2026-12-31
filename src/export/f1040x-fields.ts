@@ -1,21 +1,13 @@
 import { breakTextIntoLines, type PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import { sumSafeCents } from "../tax/core/money.js";
 import type { TaxReturnInput } from "../tax/core/schemas.js";
-import { calculateReturn, type TaxCalculationResult } from "../tax/engine.js";
-import {
-  AuditInputSchema,
-  amendmentInputs,
-  calculateAmendment,
-  type FiledValues,
-  type FilingReadinessReason,
-  hasUnresolvedW2Owners,
-  markUnresolvedW2Owners,
-} from "../tax/index.js";
+import type { TaxCalculationResult } from "../tax/engine.js";
+import { calculateAmendment, type FiledValues } from "../tax/index.js";
 import { assembleOfficialIrsDocument, type OfficialIrsFormKey, type OfficialIrsTemplates } from "./acroform-filler.js";
 import { CORE_IRS_FORM_KEYS } from "./acroform-manifest.js";
 import { hasOfficialAcroFormTemplates, SUPPORTED_ACROFORM_YEARS } from "./acroform-years.js";
 import { buildStateAmendmentPackets, type GeneratedStateAmendmentPacket } from "./amendments/state-amendment-packet.js";
-import { evaluateExportReadiness } from "./export-readiness.js";
+import { MissingStatePaymentsError, preflightAmendmentExport } from "./f1040x-preflight.js";
 import { printedScheduleD } from "./federal/capital-form-amounts.js";
 import { scheduleBContinuation, shouldAttachScheduleB } from "./federal/f1040sb-fields.js";
 import { type Form1040XDraftReport, mapForm1040XFields } from "./federal/f1040x-field-map.js";
@@ -81,30 +73,6 @@ function signature(values: FormFieldValues) {
     Object.entries(values.checkboxes).sort(([a], [b]) => a.localeCompare(b)),
     values.continuations ?? [],
   ];
-}
-
-function gateFor(input: TaxReturnInput, result: TaxCalculationResult, additionalReasons: readonly FilingReadinessReason[] = []) {
-  const gate = evaluateExportReadiness(input, result, { additionalReasons, parsedInput: input });
-  return { ok: result.invariants.length === 0 && gate.ok, status: gate.readiness.status, reasons: gate.readiness.reasons };
-}
-
-export function amendmentExportReadiness(
-  corrected: TaxReturnInput,
-  raw: unknown,
-  additionalReasons: readonly FilingReadinessReason[] = [],
-) {
-  const input = AuditInputSchema.parse(corrected);
-  const { baseline, args } = amendmentInputs(input, raw);
-  if (hasUnresolvedW2Owners(corrected)) markUnresolvedW2Owners(input);
-  if (typeof raw === "object" && raw !== null) {
-    const source = args.previouslyAdjusted && "adjusted" in raw ? raw.adjusted : "original" in raw ? raw.original : undefined;
-    if (hasUnresolvedW2Owners(source)) markUnresolvedW2Owners(baseline);
-  }
-  const before = calculateReturn(baseline);
-  const after = calculateReturn(input);
-  const baselineGate = gateFor(baseline, before);
-  const correctedGate = gateFor(input, after, additionalReasons);
-  return { input, baseline, args, before, after, baselineGate, correctedGate, ok: baselineGate.ok && correctedGate.ok };
 }
 
 async function prepare(input: TaxReturnInput, result: TaxCalculationResult, load: TemplateLoader) {
@@ -198,9 +166,15 @@ async function checklist(pdf: PDFDocument, taxYear: number, steps: string[]) {
 }
 
 export async function generateAmendmentPacket(corrected: TaxReturnInput, raw: unknown, loadTemplate: TemplateLoader, filed?: FiledValues) {
-  const { input, baseline, args, before, after, ok } = amendmentExportReadiness(corrected, raw);
-  if (!ok) throw new Error("Amendment export blocked.");
-  const report = calculateAmendment(input, args, calculateReturn, filed);
+  const preflight = preflightAmendmentExport(corrected, raw, [], { mode: "packet", filedValues: filed });
+  if (!preflight.ok) {
+    if (preflight.error === "missing_state_payments") {
+      throw new MissingStatePaymentsError(preflight.missingStates, preflight.message);
+    }
+    throw new Error("Amendment export blocked.");
+  }
+  const { input, baseline, args, before, after } = preflight.gate;
+  const report = preflight.report ?? calculateAmendment(input, args, (candidate) => (candidate === input ? after : before), filed);
   const cache = new Map<string, Promise<Uint8Array | undefined>>();
   const load = (key: string) => {
     const cached = cache.get(key);
