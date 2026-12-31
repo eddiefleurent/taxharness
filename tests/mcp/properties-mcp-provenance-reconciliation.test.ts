@@ -41,6 +41,9 @@ function parseTool(result: McpToolCallResult): Record<string, unknown> {
   return JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
 }
 
+const submitWs = (root: string, workspace: string, documents: unknown[]) =>
+  dispatchLocalSubmitExtraction({ workspace, includeInput: true, documents }, { root, now: NOW }).then(parseSubmit);
+
 function tempRoot(): string {
   return realpathSync(mkdtempSync(join(tmpdir(), "taxharness-provenance-")));
 }
@@ -94,25 +97,19 @@ describe("revision-scoped content hashes with clear and undo reconciliation", ()
       const original = make1098(path, "First Bank", "10,000.00", "2,000.00");
       const corrected = make1098(path, "First Bank", "12,500.00", "2,400.00");
 
-      const first = parseSubmit(
-        await dispatchLocalSubmitExtraction({ workspace: "resubmit-1098", documents: [original] }, { root, now: NOW }),
-      );
+      const first = await submitWs(root, "resubmit-1098", [original]);
       expect(first.appliedCount).toBe(1);
       expect(first.documents[0]?.status).toBe("applied");
       expect(first.draft.scheduleA?.mortgageInterestCents).toBe(1_000_000);
       expect(first.draft.scheduleA?.realEstateTaxesCents).toBe(200_000);
 
-      const replay = parseSubmit(
-        await dispatchLocalSubmitExtraction({ workspace: "resubmit-1098", documents: [original] }, { root, now: NOW }),
-      );
+      const replay = await submitWs(root, "resubmit-1098", [original]);
       expect(replay.appliedCount).toBe(0);
       expect(replay.documents[0]?.status).toBe("duplicate");
       expect(replay.needs_review).toEqual([]);
       expect(replay.draft.scheduleA?.mortgageInterestCents).toBe(1_000_000);
 
-      const conflict = parseSubmit(
-        await dispatchLocalSubmitExtraction({ workspace: "resubmit-1098", documents: [corrected] }, { root, now: NOW }),
-      );
+      const conflict = await submitWs(root, "resubmit-1098", [corrected]);
       expect(conflict.appliedCount).toBe(0);
       expect(conflict.documents[0]?.status).toBe("needs_review");
       expect(conflict.needs_review).toHaveLength(1);
@@ -129,9 +126,7 @@ describe("revision-scoped content hashes with clear and undo reconciliation", ()
         ),
       );
 
-      const reapplied = parseSubmit(
-        await dispatchLocalSubmitExtraction({ workspace: "resubmit-1098", documents: [corrected] }, { root, now: NOW }),
-      );
+      const reapplied = await submitWs(root, "resubmit-1098", [corrected]);
       expect(reapplied.appliedCount).toBe(1);
       expect(reapplied.documents[0]?.status).toBe("applied");
       expect(reapplied.needs_review).toEqual([]);
@@ -150,23 +145,17 @@ describe("revision-scoped content hashes with clear and undo reconciliation", ()
       const original = make1095A(docId, "500.00", "600.00", "200.00");
       const corrected = make1095A(docId, "550.00", "650.00", "225.00");
 
-      const first = parseSubmit(
-        await dispatchLocalSubmitExtraction({ workspace: "resubmit-1095a", documents: [original] }, { root, now: NOW }),
-      );
+      const first = await submitWs(root, "resubmit-1095a", [original]);
       expect(first.appliedCount).toBe(1);
       expect(first.documents[0]?.status).toBe("applied");
       expect(first.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 50_000, slcspCents: 60_000, aptcCents: 20_000 });
 
-      const replay = parseSubmit(
-        await dispatchLocalSubmitExtraction({ workspace: "resubmit-1095a", documents: [original] }, { root, now: NOW }),
-      );
+      const replay = await submitWs(root, "resubmit-1095a", [original]);
       expect(replay.appliedCount).toBe(0);
       expect(replay.documents[0]?.status).toBe("duplicate");
       expect(replay.needs_review).toEqual([]);
 
-      const conflict = parseSubmit(
-        await dispatchLocalSubmitExtraction({ workspace: "resubmit-1095a", documents: [corrected] }, { root, now: NOW }),
-      );
+      const conflict = await submitWs(root, "resubmit-1095a", [corrected]);
       expect(conflict.appliedCount).toBe(0);
       expect(conflict.documents[0]?.status).toBe("needs_review");
       expect(conflict.needs_review).toHaveLength(1);
@@ -183,9 +172,7 @@ describe("revision-scoped content hashes with clear and undo reconciliation", ()
         ),
       );
 
-      const reapplied = parseSubmit(
-        await dispatchLocalSubmitExtraction({ workspace: "resubmit-1095a", documents: [corrected] }, { root, now: NOW }),
-      );
+      const reapplied = await submitWs(root, "resubmit-1095a", [corrected]);
       expect(reapplied.appliedCount).toBe(1);
       expect(reapplied.documents[0]?.status).toBe("applied");
       expect(reapplied.needs_review).toEqual([]);
@@ -245,7 +232,7 @@ describe("revision-scoped content hashes with clear and undo reconciliation", ()
 
       const rev2 = parseSubmit(await dispatchLocalSubmitExtraction({ workspace: "undo-1098", documents: [lenderA] }, { root, now: NOW }));
       expect(rev2.revision).toBe(2);
-      const rev3 = parseSubmit(await dispatchLocalSubmitExtraction({ workspace: "undo-1098", documents: [lenderB] }, { root, now: NOW }));
+      const rev3 = await submitWs(root, "undo-1098", [lenderB]);
       expect(rev3.revision).toBe(3);
       expect(rev3.draft.scheduleA?.mortgageInterestCents).toBe(1_400_000);
 
@@ -262,16 +249,12 @@ describe("revision-scoped content hashes with clear and undo reconciliation", ()
       const redoneTo3 = parseTool(await dispatchWorkspaceTool("taxharness_workspace_redo", { workspace: "undo-1098" }, { root, now: NOW }));
       expect(redoneTo3.revision).toBe(3);
 
-      const replayBAfterRedo = parseSubmit(
-        await dispatchLocalSubmitExtraction({ workspace: "undo-1098", documents: [lenderB] }, { root, now: NOW }),
-      );
+      const replayBAfterRedo = await submitWs(root, "undo-1098", [lenderB]);
       expect(replayBAfterRedo.appliedCount).toBe(0);
       expect(replayBAfterRedo.documents[0]?.status).toBe("duplicate");
 
       parseTool(await dispatchWorkspaceTool("taxharness_workspace_undo", { workspace: "undo-1098" }, { root, now: NOW }));
-      const reappliedB = parseSubmit(
-        await dispatchLocalSubmitExtraction({ workspace: "undo-1098", documents: [lenderBCorrected] }, { root, now: NOW }),
-      );
+      const reappliedB = await submitWs(root, "undo-1098", [lenderBCorrected]);
       expect(reappliedB.appliedCount).toBe(1);
       expect(reappliedB.documents[0]?.status).toBe("applied");
       expect(reappliedB.draft.scheduleA?.mortgageInterestCents).toBe(1_450_000);
@@ -477,7 +460,8 @@ describe("revision-scoped content hashes with clear and undo reconciliation", ()
     const root = tempRoot();
     try {
       const ws = "carry-forward-edits";
-      const submit = (documents: unknown[]) => dispatchLocalSubmitExtraction({ workspace: ws, documents }, { root, now: NOW });
+      const submit = (documents: unknown[]) =>
+        dispatchLocalSubmitExtraction({ workspace: ws, includeInput: true, documents }, { root, now: NOW });
       const runInv = (name: string, args: Record<string, unknown>) =>
         dispatchLocalInvestorTool(name, { workspace: ws, apply: true, ...args }, { root, now: NOW });
       const common = { owner: "primary", costBasisCents: 0, term: "short" };
@@ -568,7 +552,8 @@ describe("revision-scoped content hashes with clear and undo reconciliation", ()
     const root = tempRoot();
     try {
       const ws = "edit-clear-provenance";
-      const submit = (documents: unknown[]) => dispatchLocalSubmitExtraction({ workspace: ws, documents }, { root, now: NOW });
+      const submit = (documents: unknown[]) =>
+        dispatchLocalSubmitExtraction({ workspace: ws, includeInput: true, documents }, { root, now: NOW });
       await openWorkspace(root, ws);
       const doc1098 = make1098("/docs/1098-clear.pdf", "Bank A", "12,000.00", "2,000.00");
       const doc1098Corrected = make1098("/docs/1098-clear.pdf", "Bank A", "13,000.00", "2,100.00");

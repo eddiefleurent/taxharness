@@ -56,7 +56,7 @@ describe("taxharness_submit_extraction disjoint-state merge lineage", () => {
       );
       expect(opened.isError, opened.content[0]?.text).toBeUndefined();
       const firstResult = await dispatchLocalSubmitExtraction(
-        { workspace: "multistate-w2", expectedRevision: 1, documents: [multiStateW2Doc] },
+        { workspace: "multistate-w2", expectedRevision: 1, includeInput: true, documents: [multiStateW2Doc] },
         { root, now },
       );
       expect(firstResult.isError, firstResult.content[0]?.text).toBeUndefined();
@@ -80,7 +80,7 @@ describe("taxharness_submit_extraction disjoint-state merge lineage", () => {
       expect(sidecar.value.submittedPathDigests).toContain(pathDigestFor(sourcePath));
 
       const replayResult = await dispatchLocalSubmitExtraction(
-        { workspace: "multistate-w2", expectedRevision: first.revision, documents: [multiStateW2Doc] },
+        { workspace: "multistate-w2", expectedRevision: first.revision, includeInput: true, documents: [multiStateW2Doc] },
         { root, now },
       );
       expect(replayResult.isError, replayResult.content[0]?.text).toBeUndefined();

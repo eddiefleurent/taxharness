@@ -39,6 +39,9 @@ function parseSubmit(result: McpToolCallResult) {
   return SubmitResponseSchema.parse(JSON.parse(result.content[0]?.text ?? "{}"));
 }
 
+const submitWs = (root: string, workspace: string, documents: unknown[]) =>
+  dispatchLocalSubmitExtraction({ workspace, includeInput: true, documents }, { root }).then(parseSubmit);
+
 async function openWorkspace(root: string, workspace: string) {
   const opened = await dispatchWorkspaceTool(
     "taxharness_workspace_open",
@@ -53,60 +56,44 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
     const root = tempRoot();
     await openWorkspace(root, "seq-w2");
 
-    const first = parseSubmit(
-      await dispatchLocalSubmitExtraction(
-        {
-          workspace: "seq-w2",
-          documents: [
-            {
-              sourcePath: "/docs/w2-employer-a.pdf",
-              formType: "w-2",
-              record: {
-                owner: "primary",
-                employer: "Employer A",
-                box1WagesCents: 8_000_000,
-                box2FedWithheldCents: 1_200_000,
-                box3SsWagesCents: 8_000_000,
-                socialSecurityTaxWithheldCents: 496_000,
-                box5MedicareWagesCents: 8_000_000,
-                box6MedicareWithheldCents: 116_000,
-              },
-            },
-          ],
+    const first = await submitWs(root, "seq-w2", [
+      {
+        sourcePath: "/docs/w2-employer-a.pdf",
+        formType: "w-2",
+        record: {
+          owner: "primary",
+          employer: "Employer A",
+          box1WagesCents: 8_000_000,
+          box2FedWithheldCents: 1_200_000,
+          box3SsWagesCents: 8_000_000,
+          socialSecurityTaxWithheldCents: 496_000,
+          box5MedicareWagesCents: 8_000_000,
+          box6MedicareWithheldCents: 116_000,
         },
-        { root },
-      ),
-    );
+      },
+    ]);
     expect(first.appliedCount).toBe(1);
     expect(first.revision).toBe(2);
     expect(first.documents[0]?.status).toBe("applied");
     expect(first.draft.w2s).toHaveLength(1);
     expect(first.draft.w2s[0]?.id).toBe("local-0-w2s-0");
 
-    const second = parseSubmit(
-      await dispatchLocalSubmitExtraction(
-        {
-          workspace: "seq-w2",
-          documents: [
-            {
-              sourcePath: "/docs/w2-employer-b.pdf",
-              formType: "w-2",
-              record: {
-                owner: "primary",
-                employer: "Employer B",
-                box1WagesCents: 5_000_000,
-                box2FedWithheldCents: 700_000,
-                box3SsWagesCents: 5_000_000,
-                socialSecurityTaxWithheldCents: 310_000,
-                box5MedicareWagesCents: 5_000_000,
-                box6MedicareWithheldCents: 72_500,
-              },
-            },
-          ],
+    const second = await submitWs(root, "seq-w2", [
+      {
+        sourcePath: "/docs/w2-employer-b.pdf",
+        formType: "w-2",
+        record: {
+          owner: "primary",
+          employer: "Employer B",
+          box1WagesCents: 5_000_000,
+          box2FedWithheldCents: 700_000,
+          box3SsWagesCents: 5_000_000,
+          socialSecurityTaxWithheldCents: 310_000,
+          box5MedicareWagesCents: 5_000_000,
+          box6MedicareWithheldCents: 72_500,
         },
-        { root },
-      ),
-    );
+      },
+    ]);
     expect(second.appliedCount).toBe(1);
     expect(second.revision).toBe(3);
     expect(second.documents[0]?.status).toBe("applied");
@@ -115,30 +102,22 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
     expect(second.draft.w2s[0]?.id).toBe("local-0-w2s-0");
     expect(second.draft.w2s[1]?.id).toBe("local-0-w2s-0~2");
 
-    const replay = parseSubmit(
-      await dispatchLocalSubmitExtraction(
-        {
-          workspace: "seq-w2",
-          documents: [
-            {
-              sourcePath: "/docs/w2-employer-a.pdf",
-              formType: "w-2",
-              record: {
-                owner: "primary",
-                employer: "Employer A",
-                box1WagesCents: 8_000_000,
-                box2FedWithheldCents: 1_200_000,
-                box3SsWagesCents: 8_000_000,
-                socialSecurityTaxWithheldCents: 496_000,
-                box5MedicareWagesCents: 8_000_000,
-                box6MedicareWithheldCents: 116_000,
-              },
-            },
-          ],
+    const replay = await submitWs(root, "seq-w2", [
+      {
+        sourcePath: "/docs/w2-employer-a.pdf",
+        formType: "w-2",
+        record: {
+          owner: "primary",
+          employer: "Employer A",
+          box1WagesCents: 8_000_000,
+          box2FedWithheldCents: 1_200_000,
+          box3SsWagesCents: 8_000_000,
+          socialSecurityTaxWithheldCents: 496_000,
+          box5MedicareWagesCents: 8_000_000,
+          box6MedicareWithheldCents: 116_000,
         },
-        { root },
-      ),
-    );
+      },
+    ]);
     expect(replay.appliedCount).toBe(0);
     expect(replay.documents[0]?.status).toBe("duplicate");
     expect(replay.draft.w2s).toHaveLength(2);
@@ -156,6 +135,7 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
       await dispatchLocalSubmitExtraction(
         {
           workspace: "seq-multi-kinds",
+          includeInput: true,
           documents: [
             {
               w2s: [{ payerOrEmployerName: "Native Co 1", box1Wages: "40,000.00", box2FedWithheld: "4,000.00" }],
@@ -189,6 +169,7 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
       await dispatchLocalSubmitExtraction(
         {
           workspace: "seq-multi-kinds",
+          includeInput: true,
           documents: [
             {
               w2s: [{ payerOrEmployerName: "Native Co 2", box1Wages: "55,000.00", box2FedWithheld: "6,000.00" }],
@@ -267,14 +248,14 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
       ],
     };
 
-    const first = parseSubmit(await dispatchLocalSubmitExtraction({ workspace: "seq-1098", documents: [w2Doc, lenderADoc] }, { root }));
+    const first = await submitWs(root, "seq-1098", [w2Doc, lenderADoc]);
     expect(first.draft.scheduleA?.mortgageInterestCents).toBe(1_000_000);
     expect(first.draft.scheduleA?.realEstateTaxesCents).toBe(200_000);
     expect(first.draft.scheduleA?.mortgageAverageBalanceCents).toBe(30_000_000);
     expect(first.draft.scheduleA?.mortgageInsurancePremiumsCents).toBe(120_000);
     expect(first.draft.scheduleA?.stateAndLocalTaxesCents).toBe(500_000);
 
-    const second = parseSubmit(await dispatchLocalSubmitExtraction({ workspace: "seq-1098", documents: [w2Doc, lenderBDoc] }, { root }));
+    const second = await submitWs(root, "seq-1098", [w2Doc, lenderBDoc]);
     expect(second.needs_review).toEqual([]);
     expect(second.draft.scheduleA?.mortgageInterestCents).toBe(1_400_000);
     expect(second.draft.scheduleA?.realEstateTaxesCents).toBe(350_000);
@@ -309,7 +290,7 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
     const uiParsed = TaxReturnInputSchema.parse(uiSecond.taxInput);
     expect(second.draft.scheduleA).toEqual(uiParsed.scheduleA);
 
-    const replay = parseSubmit(await dispatchLocalSubmitExtraction({ workspace: "seq-1098", documents: [lenderADoc] }, { root }));
+    const replay = await submitWs(root, "seq-1098", [lenderADoc]);
     expect(replay.appliedCount).toBe(0);
     expect(replay.needs_review).toEqual([]);
     expect(replay.documents[0]?.status).toBe("duplicate");
@@ -345,11 +326,11 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
       ],
     };
 
-    const first = parseSubmit(await dispatchLocalSubmitExtraction({ workspace: "seq-1095a", documents: [policy1] }, { root }));
+    const first = await submitWs(root, "seq-1095a", [policy1]);
     expect(first.appliedCount).toBe(1);
     expect(first.draft.form8962?.months?.[0]).toEqual({ enrollmentPremiumsCents: 50_000, slcspCents: 60_000, aptcCents: 20_000 });
 
-    const second = parseSubmit(await dispatchLocalSubmitExtraction({ workspace: "seq-1095a", documents: [policy2] }, { root }));
+    const second = await submitWs(root, "seq-1095a", [policy2]);
     expect(second.appliedCount).toBe(1);
     expect(second.documents[0]?.status).toBe("applied");
     expect(second.needs_review).toEqual([]);
@@ -387,7 +368,7 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
     expect(second.draft.form8962).toEqual(coreSecond.taxInput.form8962);
     expect(coreSecond.importWarnings.some((w) => w.message.includes("Form 1095-A policies overlap in month(s) 1, 2"))).toBe(true);
 
-    const replay = parseSubmit(await dispatchLocalSubmitExtraction({ workspace: "seq-1095a", documents: [policy1] }, { root }));
+    const replay = await submitWs(root, "seq-1095a", [policy1]);
     expect(replay.appliedCount).toBe(0);
     expect(replay.documents[0]?.status).toBe("duplicate");
     expect(replay.needs_review).toEqual([]);
@@ -402,6 +383,7 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
       await dispatchLocalSubmitExtraction(
         {
           workspace: "seq-1099q-meta",
+          includeInput: true,
           documents: [
             {
               sourcePath: "/docs/1099q-valid.pdf",
@@ -433,6 +415,7 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
       await dispatchLocalSubmitExtraction(
         {
           workspace: "seq-1099q-meta",
+          includeInput: true,
           documents: [
             {
               sourcePath: "/docs/1099q-unknown-key.pdf",
@@ -464,6 +447,7 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
       await dispatchLocalSubmitExtraction(
         {
           workspace: "seq-3921-3922-strict",
+          includeInput: true,
           documents: [
             {
               sourcePath: "/docs/3921-valid.pdf",
@@ -495,6 +479,7 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
       await dispatchLocalSubmitExtraction(
         {
           workspace: "seq-3921-3922-strict",
+          includeInput: true,
           documents: [
             {
               sourcePath: "/docs/3921-bogus.pdf",
@@ -522,6 +507,7 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
       await dispatchLocalSubmitExtraction(
         {
           workspace: "seq-3921-3922-strict",
+          includeInput: true,
           documents: [
             {
               sourcePath: "/docs/3922-valid.pdf",
@@ -550,6 +536,7 @@ describe("sequential MCP workspace submissions delegated to shared return-merge 
       await dispatchLocalSubmitExtraction(
         {
           workspace: "seq-3921-3922-strict",
+          includeInput: true,
           documents: [
             {
               sourcePath: "/docs/3922-bogus.pdf",

@@ -73,7 +73,7 @@ function payloadOf(result: McpToolCallResult): Record<string, unknown> {
 }
 
 const submitDocs = async (root: string, workspace: string, documents: unknown[]) =>
-  payloadOf(await dispatchLocalSubmitExtraction({ workspace, documents }, { root, now: NOW }));
+  payloadOf(await dispatchLocalSubmitExtraction({ workspace, includeInput: true, documents }, { root, now: NOW }));
 
 const wsStatus = async (root: string, workspace: string) =>
   payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace }, { root }));

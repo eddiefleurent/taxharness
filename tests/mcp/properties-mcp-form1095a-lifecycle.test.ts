@@ -31,7 +31,7 @@ describe("MCP Form 1095-A sequential workspace lifecycle reconciliation", () => 
       const open = (workspace: string, input: Record<string, unknown>) =>
         dispatchWorkspaceTool("taxharness_workspace_open", { workspace, input }, { root, now: NOW });
       const submit = (workspace: string, documents: unknown[]) =>
-        dispatchLocalSubmitExtraction({ workspace, documents }, { root, now: NOW }).then(parseSubmit);
+        dispatchLocalSubmitExtraction({ workspace, includeInput: true, documents }, { root, now: NOW }).then(parseSubmit);
 
       const baseInput = {
         taxYear: 2025 as const,
@@ -228,7 +228,7 @@ describe("MCP Form 1095-A sequential workspace lifecycle reconciliation", () => 
       const open = (workspace: string, input: Record<string, unknown>) =>
         dispatchWorkspaceTool("taxharness_workspace_open", { workspace, input }, { root, now: NOW });
       const submit = (workspace: string, documents: unknown[]) =>
-        dispatchLocalSubmitExtraction({ workspace, documents }, { root, now: NOW }).then(parseSubmit);
+        dispatchLocalSubmitExtraction({ workspace, includeInput: true, documents }, { root, now: NOW }).then(parseSubmit);
       const monthsFor = (premium: string, slcsp: string, aptc: string) =>
         Array.from({ length: 12 }, (_, i) => ({ month: i + 1, enrollmentPremium: premium, slcsp, aptc }));
       const baseInput = {

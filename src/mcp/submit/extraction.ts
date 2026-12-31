@@ -7,7 +7,6 @@ import { isNativePriorYear1040Candidate } from "../../pipeline/native-pdf/native
 import type { NativeSpecialForms } from "../../pipeline/native-pdf/native-special-forms.js";
 import { assemblePostExtractionRecords, createNativeAssemblyMeta } from "../../pipeline/post-extract-assembly.js";
 import { mergeDraftIso } from "../../pipeline/return-merge.js";
-import { maskAccountIds } from "../../redaction/index.js";
 import { type TaxReturnInput, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import type { PriorYearReturnSummary } from "../../tax/prior-return-summary.js";
 import {
@@ -18,6 +17,7 @@ import {
   mergeSubmittedProvenance,
   trackDocProvenanceHashes,
 } from "../../workspace/submitted-provenance.js";
+import { resolveInlineDraft } from "../core/inline-draft.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { EXTRACTION_REVIEW_CODE } from "../core/review-queue.js";
 import { validateStdioToolArgs } from "../io/stdio-envelope.js";
@@ -65,7 +65,7 @@ export const contentHashFor = computeContentHash;
 
 export async function dispatchLocalSubmitExtraction(
   rawArgs: unknown,
-  options: { root?: string; now?: () => string; maxResultBytes?: number; work?: CopySupersessionWork } = {},
+  options: { root?: string; now?: () => string; maxResultBytes?: number; work?: CopySupersessionWork; paginatedResult?: boolean } = {},
 ): Promise<McpToolCallResult> {
   if (!isRecord(rawArgs)) return localResult({ error: "Invalid params: expected object." }, true);
   const envelope = validateStdioToolArgs(LOCAL_SUBMIT_EXTRACTION_TOOL, rawArgs);
@@ -366,10 +366,13 @@ export async function dispatchLocalSubmitExtraction(
           );
         }
       : undefined;
-  const includeDraft = !(args.includeInput === false && ws.loaded !== null);
-  const maskedDraft = includeDraft ? maskAccountIds(commitInput) : undefined;
+  const inlineDraft = resolveInlineDraft("draft", commitInput, {
+    includeInput: args.includeInput,
+    destination: ws.loaded !== null ? "workspace" : undefined,
+    uncapped: options.paginatedResult === true && ws.loaded === null,
+  });
   const basePayload = {
-    ...(maskedDraft !== undefined ? { draft: maskedDraft } : {}),
+    ...inlineDraft,
     ...(priorApplied.priorReturnSummary ? { priorReturnSummary: priorApplied.priorReturnSummary } : {}),
     appliedCount,
     deduplicatedCount,

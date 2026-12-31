@@ -226,7 +226,7 @@ const EXTRACTION_RECORDS_GUIDE = [
   "`capitalLots[].accountId` is masked in drafts. Never put SSNs, full account numbers, or passwords in `id`, `payer`, `employer`, or `description`.",
   "",
   "## `taxharness_submit_extraction` wrapper",
-  "`documents: [{ pageNumber, pageKind, legibility, ...recordArrays }]` (or `batch`). `includeInput: false` with `workspace` omits `draft`.",
+  "`documents: [{pageNumber,pageKind,legibility,...recordArrays}]` or `batch`. `workspace` omits `draft` (`includeInput`, 32KB max).",
   "MFJ: set `owner`.",
   "",
   "## Record arrays",

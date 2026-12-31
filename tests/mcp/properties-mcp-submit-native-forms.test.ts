@@ -184,7 +184,7 @@ describe("taxharness_submit_extraction prior-year Form 1040 taxYear resolution",
       expect(opened.isError).toBeUndefined();
       let expectedRevision: unknown = 1;
       async function page(doc: Record<string, unknown>) {
-        const result = await dispatchLocalSubmitExtraction({ workspace, expectedRevision, documents: [doc] }, options);
+        const result = await dispatchLocalSubmitExtraction({ workspace, expectedRevision, includeInput: true, documents: [doc] }, options);
         expect(result.isError, result.content[0]?.text).toBeUndefined();
         const payload = payloadOf(result);
         expectedRevision = payload.revision;

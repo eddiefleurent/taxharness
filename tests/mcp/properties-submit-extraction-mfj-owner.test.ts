@@ -291,6 +291,7 @@ describe("submit extraction MFJ owner hints and uncertain owner findings", () =>
         {
           workspace: created.workspaceId,
           expectedRevision: 1,
+          includeInput: true,
           taxYear: 2025,
           filingStatus: "mfj",
           documents: [{ [spec.key]: [spec.row(SPOUSE_NAME)] }],
