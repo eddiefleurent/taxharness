@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from anchor_definitions import _ordered  # noqa: E402
 from anchors import ROOT, AnchorDrift, check_snippets  # noqa: E402
-from federal_gaps_sweep import _snippets as federal_gaps_snippets  # noqa: E402
+from federal_gaps_snippets import _snippets as federal_gaps_snippets  # noqa: E402
 
 
 def _drift(groups: list[dict[str, list[str]]], rel: str, text: str) -> str | None:

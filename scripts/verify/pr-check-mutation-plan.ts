@@ -16,11 +16,11 @@ export function planFormalMutation(
   }
   const fidelityArgs =
     !diffFailed && base.trim().length > 0
-      ? ["formal/mutation/check-mutation-fidelity.ts", "--python", FORMAL_PYTHON, "--changed-from", base]
-      : ["formal/mutation/check-mutation-fidelity.ts", "--python", FORMAL_PYTHON];
+      ? ["formal/mutation/check-mutation-fidelity.ts", "--changed-from", base]
+      : ["formal/mutation/check-mutation-fidelity.ts"];
   return [
     activeStep("formal-mutation", "formal-mutation", [
-      { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", FORMAL_PYTHON] },
+      { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "python3"] },
       { command: "bun", args: fidelityArgs },
     ]),
     activeStep("formal-conservation", "formal-conservation", [

@@ -161,6 +161,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/farm_schedule_sync_cases.py": "full-suite",
   "formal/z3/federal_conservation.py": "full-suite",
   "formal/z3/federal_credits_surtax_cases.py": "full-suite",
+  "formal/z3/federal_gaps_snippets.py": "full-suite",
   "formal/z3/federal_gaps_sweep.py": "full-suite",
   "formal/z3/federal_state_allocations.py": "full-suite",
   "formal/z3/federal_worksheet_gaps.py": ["src/tax/core/line-math.ts", "src/tax/core/params.ts", "src/tax/form-1116-vintages.ts", "src/tax/form-6251.ts", "src/tax/form-8582.ts", "src/tax/form-8995a.ts"],

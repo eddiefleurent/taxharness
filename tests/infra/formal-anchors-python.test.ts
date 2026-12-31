@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const FORMAL_DIR = join(ROOT, "formal");
 const ANCHORS = join(FORMAL_DIR, "z3/anchors.py");
+const ANCHOR_MUTANTS = join(FORMAL_DIR, "z3/anchor_mutants.py");
 const VENV_PYTHON = join(FORMAL_DIR, ".venv/bin/python");
 
 function candidates(): string[] {
@@ -78,6 +79,20 @@ describe("python z3 anchor snippets", () => {
     const run = spawnSync(python!, ["-S", "-c", script], { cwd: ROOT, encoding: "utf8" });
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout).toMatch(/verified:[1-9]\d*/);
+  });
+
+  it("runs anchor_mutants.py under python3 -S without Z3 on matching and drifted payloads", () => {
+    const rel = "src/tax/core/salt-limit.ts";
+    const original = readFileSync(join(ROOT, rel), "utf8");
+    const drifted = original.replace("maxCents: worksheet.capCents,", "maxCents: 0,");
+    expect(drifted).not.toBe(original);
+    const payload = JSON.stringify([
+      { id: "match", rel, text: original },
+      { id: "drift", rel, text: drifted },
+    ]);
+    const run = spawnSync("python3", ["-S", ANCHOR_MUTANTS], { cwd: ROOT, input: payload, encoding: "utf8" });
+    expect(run.status, run.stderr).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual({ match: null, drift: expect.stringContaining(rel) });
   });
 
   it("rejects dangling assignments, arrow headers, bare declarations, dangling operators, and vacuous stubs", () => {

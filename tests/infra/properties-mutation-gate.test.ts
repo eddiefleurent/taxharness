@@ -387,10 +387,10 @@ describe("fail-closed mutation gate planning properties", () => {
           expect(mutation.commands).toEqual([]);
           return;
         }
-        const fidelityArgs = ["formal/mutation/check-mutation-fidelity.ts", "--python", MUTATION_PYTHON];
+        const fidelityArgs = ["formal/mutation/check-mutation-fidelity.ts"];
         if (scoped) fidelityArgs.push("--changed-from", input.base);
         expect(mutation.commands).toEqual([
-          { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", MUTATION_PYTHON] },
+          { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "python3"] },
           { command: "bun", args: fidelityArgs },
         ]);
         expect(step(plan, "formal-conservation").commands).toEqual([
@@ -421,8 +421,8 @@ describe("fail-closed mutation gate planning properties", () => {
           "formal/mutation/coverage-manifest.ts",
           "formal/mutation/check-mutation-fidelity.ts",
         ]);
-        expect(mutation.commands[0]?.args).toEqual(["formal/mutation/coverage-manifest.ts", "--python", MUTATION_PYTHON]);
-        expect(mutation.commands[1]?.args).toEqual(["formal/mutation/check-mutation-fidelity.ts", "--python", MUTATION_PYTHON]);
+        expect(mutation.commands[0]?.args).toEqual(["formal/mutation/coverage-manifest.ts", "--python", "python3"]);
+        expect(mutation.commands[1]?.args).toEqual(["formal/mutation/check-mutation-fidelity.ts"]);
         expect(step(plan, "formal-conservation").commands[0]?.args).toEqual(["formal/mutation/federal-conservation.ts", MUTATION_PYTHON]);
         expect(mutation.commands.flatMap((item) => item.args)).not.toContain("--changed-from");
       },
