@@ -230,4 +230,215 @@ describe("Excel banner fallback, prose note, digital composition, and partial-co
       },
     });
   });
+
+  it("Property: ambiguous banners clear stale box, term, and coverage across headers, multi-year lots, and 1099-DA context", async () => {
+    const DISTINCT_HEADER = ["Description", "Date Acquired", "Sale Date", "Proceeds", "Cost Basis", "Wash Sale"];
+    const ambiguousHeadings: readonly (readonly string[])[] = [
+      ["Short-Term and Long-Term Transactions"],
+      ["Box A and Box D"],
+      ["Covered and Noncovered Securities"],
+      ["Long-Term", "Box A"],
+      ["Short-Term and Long-Term", "Covered"],
+    ];
+    const initialSections = [
+      { banner: "Short-Term Transactions — Box A", covered: true },
+      { banner: "Short-Term Transactions — Box B", covered: false },
+    ];
+    const placements = ["midtable", "repeatedHeader", "distinctHeader", "preHeader"] as const;
+    const holdingOracle = (acquiredIso: string, soldIso: string): "short" | "long" => {
+      const [ay, am, ad] = acquiredIso.split("-").map(Number);
+      const [sy, sm, sd] = soldIso.split("-").map(Number);
+      if (ay === undefined || am === undefined || ad === undefined || sy === undefined || sm === undefined || sd === undefined) {
+        throw new Error("Invalid ISO date");
+      }
+      const oneYearLater = Date.UTC(ay + 1, am - 1, ad);
+      const soldUtc = Date.UTC(sy, sm - 1, sd);
+      return soldUtc > oneYearLater ? "long" : "short";
+    };
+    await runAsyncProperty({
+      name: "ambiguous banners clear stale box and infer holding period from dates",
+      runs: 40,
+      baseSeed: 0x8949_e105,
+      generate: (rng) => ({
+        heading: rng.pick(ambiguousHeadings),
+        initial: rng.pick(initialSections),
+        placement: rng.pick(placements),
+        multiYear: rng.bool(0.75),
+        acquiredYear: rng.int(2019, 2023),
+        proceeds: rng.cents(100, 50_000),
+        basis: rng.cents(100, 50_000),
+      }),
+      check: async ({ heading, initial, placement, multiYear, acquiredYear, proceeds, basis }) => {
+        const secondAcquired = multiYear ? `${acquiredYear}-01-10` : "2025-02-10";
+        const secondSold = "2025-06-15";
+        const expectedSecondTerm = holdingOracle(secondAcquired, secondSold);
+        const rows: FixtureSheet["rows"] =
+          placement === "preHeader"
+            ? [
+                [initial.banner],
+                [...heading],
+                LOT_HEADER,
+                ["VTI", { date: secondAcquired }, { date: secondSold }, proceeds / 100, basis / 100, 0],
+              ]
+            : [
+                [initial.banner],
+                LOT_HEADER,
+                ["AAPL", { date: "2025-01-10" }, { date: "2025-03-10" }, proceeds / 100, basis / 100, 0],
+                [...heading],
+                ...(placement === "repeatedHeader" ? [LOT_HEADER] : placement === "distinctHeader" ? [DISTINCT_HEADER] : []),
+                ["VTI", { date: secondAcquired }, { date: secondSold }, proceeds / 100, basis / 100, 0],
+              ];
+        const result = await parseAllModes([{ name: "1099-B", rows }]);
+        const expectedLots =
+          placement === "preHeader"
+            ? [["VTI", "1099-b", expectedSecondTerm, true]]
+            : [
+                ["AAPL", "1099-b", "short", initial.covered],
+                ["VTI", "1099-b", expectedSecondTerm, true],
+              ];
+        expect(result.capitalLots.map((lot) => [lot.description, lot.source, lot.term, lot.covered])).toEqual(expectedLots);
+        const warningRow = placement === "midtable" ? 2 : placement === "preHeader" ? 3 : 5;
+        expect(result.warnings).toEqual([
+          `Sheet 1 row ${warningRow}: no coverage column; lots use covered (Form 8949 box A or D). Check the 1099-B box.`,
+        ]);
+      },
+    });
+
+    await runAsyncProperty({
+      name: "ambiguous banners preserve 1099-DA context and empty reopened blocks emit no spurious warnings",
+      runs: 20,
+      baseSeed: 0x8949_e106,
+      generate: (rng) => ({
+        heading: rng.pick(ambiguousHeadings),
+        withDistinctHeader: rng.bool(0.5),
+        proceeds: rng.cents(100, 50_000),
+        basis: rng.cents(100, 50_000),
+      }),
+      check: async ({ heading, withDistinctHeader, proceeds, basis }) => {
+        const daResult = await parseAllModes(
+          [
+            {
+              name: "Summary",
+              rows: [
+                ["Form 1099-DA", "Short-Term Covered — Box G"],
+                LOT_HEADER,
+                ["BTC", { date: "2025-01-10" }, { date: "2025-03-10" }, proceeds / 100, basis / 100, 0],
+                [...heading],
+                ["ETH", { date: "2020-01-10" }, { date: "2025-06-15" }, proceeds / 100, basis / 100, 0],
+              ],
+            },
+          ],
+          "Example Exchange",
+        );
+        expect(daResult.capitalLots.map((lot) => [lot.description, lot.source, lot.term, lot.covered])).toEqual([
+          ["BTC", "crypto", "short", true],
+          ["ETH", "crypto", "long", false],
+        ]);
+        expect(daResult.warnings).toEqual([]);
+
+        const recoveredResult = await parseAllModes([
+          {
+            name: "1099-B",
+            rows: [
+              ["Short-Term Transactions — Box A"],
+              LOT_HEADER,
+              ["AAPL", { date: "2025-01-10" }, { date: "2025-03-10" }, proceeds / 100, basis / 100, 0],
+              [...heading],
+              ["Long-Term Transactions — Box E"],
+              ...(withDistinctHeader ? [DISTINCT_HEADER] : []),
+              ["MSFT", { date: "2020-01-10" }, { date: "2025-06-15" }, proceeds / 100, basis / 100, 0],
+            ],
+          },
+        ]);
+        expect(recoveredResult.capitalLots.map((lot) => [lot.description, lot.source, lot.term, lot.covered])).toEqual([
+          ["AAPL", "1099-b", "short", true],
+          ["MSFT", "1099-b", "long", false],
+        ]);
+        expect(recoveredResult.warnings).toEqual([]);
+      },
+    });
+  });
+
+  it("Property: term-only ambiguous dividers preserve standing outer coverage while coverage-bearing ambiguous banners clear it", async () => {
+    const coverageHeaders = [
+      { label: "Noncovered Securities", covered: false },
+      { label: "Covered Securities", covered: true },
+    ];
+    const termTargets = [
+      { label: "Long-Term Transactions", term: "long" as const, acquired: "2022-01-10" },
+      { label: "Short-Term Transactions", term: "short" as const, acquired: "2025-01-10" },
+    ];
+    const coverageClearingAmbiguous: readonly (readonly string[])[] = [
+      ["Box A and Box D"],
+      ["Covered and Noncovered Securities"],
+      ["Long-Term", "Box A"],
+      ["Short-Term and Long-Term", "Covered"],
+    ];
+
+    await runAsyncProperty({
+      name: "term-only ambiguous divider preserves outer coverage",
+      runs: 24,
+      baseSeed: 0x8949_e107,
+      generate: (rng) => ({
+        outer: rng.pick(coverageHeaders),
+        target: rng.pick(termTargets),
+        withPriorLot: rng.bool(0.5),
+        proceeds: rng.cents(100, 50_000),
+        basis: rng.cents(100, 50_000),
+      }),
+      check: async ({ outer, target, withPriorLot, proceeds, basis }) => {
+        const priorRows: FixtureSheet["rows"] = withPriorLot
+          ? [
+              ["Short-Term Transactions"],
+              LOT_HEADER,
+              ["AAPL", { date: "2025-01-10" }, { date: "2025-03-10" }, proceeds / 100, basis / 100, 0],
+            ]
+          : [];
+        const rows: FixtureSheet["rows"] = [
+          [outer.label],
+          ...priorRows,
+          ["Short-Term and Long-Term Transactions"],
+          [target.label],
+          ...(withPriorLot ? [] : [LOT_HEADER]),
+          ["VTI", { date: target.acquired }, { date: "2025-06-15" }, proceeds / 100, basis / 100, 0],
+        ];
+        const result = await parseAllModes([{ name: "1099-B", rows }]);
+        const expected = withPriorLot
+          ? [
+              ["AAPL", "1099-b", "short", outer.covered],
+              ["VTI", "1099-b", target.term, outer.covered],
+            ]
+          : [["VTI", "1099-b", target.term, outer.covered]];
+        expect(result.capitalLots.map((lot) => [lot.description, lot.source, lot.term, lot.covered])).toEqual(expected);
+        expect(result.warnings).toEqual([]);
+      },
+    });
+
+    await runAsyncProperty({
+      name: "coverage-bearing ambiguous banners clear outer noncovered status",
+      runs: 20,
+      baseSeed: 0x8949_e108,
+      generate: (rng) => ({
+        heading: rng.pick(coverageClearingAmbiguous),
+        proceeds: rng.cents(100, 50_000),
+        basis: rng.cents(100, 50_000),
+      }),
+      check: async ({ heading, proceeds, basis }) => {
+        const rows: FixtureSheet["rows"] = [
+          ["Noncovered Securities"],
+          [...heading],
+          ["Long-Term Transactions"],
+          LOT_HEADER,
+          ["VTI", { date: "2022-01-10" }, { date: "2025-06-15" }, proceeds / 100, basis / 100, 0],
+        ];
+        const result = await parseAllModes([{ name: "1099-B", rows }]);
+        expect(result.capitalLots.map((lot) => [lot.description, lot.source, lot.term, lot.covered])).toEqual([
+          ["VTI", "1099-b", "long", true],
+        ]);
+        expect(result.warnings).toEqual([
+          "Sheet 1 row 4: no coverage column; lots use covered (Form 8949 box A or D). Check the 1099-B box.",
+        ]);
+      },
+    });
+  });
 });

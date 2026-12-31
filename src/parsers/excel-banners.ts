@@ -173,11 +173,9 @@ export function resolveLotBlockColumns(row: string[], headerCols: CapitalColumns
   };
 }
 
-function clearLotSection(state: SectionBannerState): void {
-  state.box = undefined;
-  state.term = undefined;
-  state.coverage = undefined;
-  state.outerCoverage = undefined;
+function clearLotSection(state: SectionBannerState, preserveOuter = false): void {
+  state.box = state.term = state.coverage = undefined;
+  if (!preserveOuter) state.outerCoverage = undefined;
   state.coverageHadLots = false;
 }
 
@@ -202,6 +200,10 @@ export function initSectionBannerState(sheetName: string): SectionBannerState {
 }
 
 export function applySectionBanner(state: SectionBannerState, banner: RowBanner, rowIndex: number, digitalContext: boolean): boolean {
+  if (banner.ambiguous) {
+    clearLotSection(state, !banner.coverageConflict);
+    return false;
+  }
   const prevContext = state.context;
   if (banner.context !== undefined || banner.box !== undefined) state.sawFormBanner = true;
   const titleContext = banner.context;
@@ -246,7 +248,7 @@ export function applySectionBanner(state: SectionBannerState, banner: RowBanner,
   } else if (banner.term !== undefined) {
     const prevTerm = state.term;
     state.term = banner.term;
-    if (prevTerm === banner.term && state.coverage !== undefined) {
+    if (!banner.coverageConflict && prevTerm === banner.term && state.coverage !== undefined) {
       state.box = boxFromTermAndCoverage(banner.term, state.coverage, digital);
     } else if (!banner.coverageConflict && state.outerCoverage !== undefined) {
       state.coverage = state.outerCoverage;
@@ -381,7 +383,10 @@ export function detectBannerRow(cells: readonly string[], digitalContext: boolea
     });
     if (hasDataCell) return undefined;
   }
-  if (hasConflict && titleContext === undefined && titleTerm === undefined) return { ambiguous: true };
+  if (hasConflict && titleContext === undefined && titleTerm === undefined) {
+    const clearsCov = hasCoverageConflict || boxInfo.box !== undefined || covInfo.coverage !== undefined;
+    return clearsCov ? { ambiguous: true, coverageConflict: true } : { ambiguous: true };
+  }
   const otherForm = titleContext === "other" ? unsupportedFormLabel(text) : undefined;
   return {
     ...(titleContext !== undefined ? { context: titleContext } : {}),

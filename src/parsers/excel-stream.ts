@@ -197,17 +197,14 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
           activeLotBlock?.sawDaBox === true ||
           activeLotBlock?.section.defaultSource === "crypto"));
     const banner = !hasError && !isHeader && !skipBanner ? detectBannerRow(filledCells, isDigitalContext, singleTextRow) : undefined;
-    const hasBannerUpdate = Boolean(banner && (banner.context || banner.box || banner.term || banner.coverage || banner.digital));
+    const hasBannerUpdate = Boolean(
+      banner && (banner.context || banner.box || banner.term || banner.coverage || banner.digital || banner.ambiguous),
+    );
 
     let reopen: { headers: string[]; headerRowIndex: number } | undefined;
     if (activeLotBlock) {
       const isRedundantSameFormBanner =
-        banner !== undefined &&
-        banner.context === (isDigitalContext ? "da" : "b") &&
-        banner.box === undefined &&
-        banner.term === undefined &&
-        banner.coverage === undefined &&
-        !banner.digital;
+        banner?.context === (isDigitalContext ? "da" : "b") && !banner.box && !banner.term && !banner.coverage && !banner.digital;
       if (isHeader) {
         if (row.join("\u0000").toLowerCase() !== activeLotBlock.headerKey) {
           flushLotBlock();
@@ -216,7 +213,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
           if (hasError) activeLotBlock.errorRows.push(rowIndex);
           return;
         }
-      } else if (isRedundantSameFormBanner || banner?.ambiguous) {
+      } else if (isRedundantSameFormBanner) {
         return;
       } else if (hasBannerUpdate) {
         reopen = { headers: activeLotBlock.rawHeaders, headerRowIndex: activeLotBlock.headerRowIndex };
