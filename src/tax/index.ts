@@ -8,7 +8,7 @@ export {
   type NonbusinessBadDebtResult,
   type WorthlessSecurityResult,
 } from "./capital-loss-special.js";
-export { capitalDateWarnings } from "./capital-warnings.js";
+export { capitalDateWarnings, washSaleChainComplexityWarning } from "./capital-warnings.js";
 export { hydrateCarryovers } from "./carryover-hydration.js";
 export { GIFT_ANNUITY_LOT_PATTERN } from "./core/charitable-gifts.js";
 export {

@@ -132,6 +132,9 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm Box 13 unchecked",
     confirmedSummary: "W-2 retirement plan coverage confirmed",
   },
+  WASH_SALE_CHAIN_COMPLEXITY_LIMIT: blockStep(
+    "Review and compute remaining cross-account IRC section 1091 wash-sale chains outside TaxHarness because automatic chaining reached its complexity limit.",
+  ),
   WITHHOLDING_EXCEEDS_GROSS_PAYMENT: {
     disposition: "confirmable",
     manualStep:

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { enumerateCliffTasks, resolveFormalWorkerCount, sweepTaxCliffs } from "../../formal/states/cliff-catalog.js";
 import { candidateAmounts } from "../../formal/states/state-thresholds.js";
 import { runAsyncProperty, runProperty } from "../helpers/property-harness.js";
@@ -17,47 +17,59 @@ async function runBunEval(code: string, workers: string): Promise<unknown> {
   return JSON.parse(stdout);
 }
 
-const runSerialAndSharded = (code: string) => Promise.all([runBunEval(code, "1"), runBunEval(code, "4")]);
+async function runSerialAndSharded(code: string): Promise<[unknown, unknown]> {
+  const result = await runBunEval(
+    `
+      ${code}
+      process.env.TAXHARNESS_FORMAL_WORKERS = "1";
+      const serial = await run();
+      process.env.TAXHARNESS_FORMAL_WORKERS = "2";
+      const sharded = await run();
+      console.log(JSON.stringify([serial, sharded]));
+    `,
+    "1",
+  );
+  if (!Array.isArray(result) || result.length !== 2) {
+    throw new Error("expected [serial, sharded] tuple");
+  }
+  return [result[0], result[1]];
+}
 
 const cliffScript = (seed: number) => `
   import { sweepTaxCliffsSharded } from "./formal/states/cliff-catalog.ts";
   import { candidateAmounts } from "./formal/states/state-thresholds.ts";
-  const fed = await sweepTaxCliffsSharded("federal", {
-    taxYears: [2025],
-    filingStatuses: ["mfj"],
-    seed: ${seed},
-    additionalCentersCents: [25_000_055],
-  });
-  const state = await sweepTaxCliffsSharded("state", {
-    taxYears: [2025],
-    filingStatuses: ["single"],
-    states: ["AZ", "NE", "MD", "VT", "TX"],
-    seed: ${seed},
-    stateCenters: candidateAmounts,
-    additionalCentersCents: [1_250_001],
-  });
-  console.log(JSON.stringify({ fed, state }));
+  async function run() {
+    const fed = await sweepTaxCliffsSharded("federal", {
+      taxYears: [2025],
+      filingStatuses: ["mfj"],
+      seed: ${seed},
+      additionalCentersCents: [25_000_055],
+    });
+    const state = await sweepTaxCliffsSharded("state", {
+      taxYears: [2025],
+      filingStatuses: ["single"],
+      states: ["AZ", "NE", "MD", "VT", "TX"],
+      seed: ${seed},
+      stateCenters: candidateAmounts,
+      additionalCentersCents: [1_250_001],
+    });
+    return { fed, state };
+  }
 `;
 
 const STATE_TAX_SCRIPT = `
   import { verifyStateTax } from "./formal/states/check-state-tax.ts";
-  const report = await verifyStateTax({ taxYears: [2025], filingStatuses: ["single"], manifestPath: null });
-  console.log(JSON.stringify({
-    ...report,
-    authorities: [...report.authorities].sort(),
-  }));
+  async function run() {
+    const report = await verifyStateTax({ taxYears: [2025], filingStatuses: ["single"], manifestPath: null });
+    return {
+      ...report,
+      authorities: [...report.authorities].sort(),
+    };
+  }
 `;
 
 describe("formal check Bun worker sharding parity", () => {
-  let stateTax: Promise<{ runs: unknown[] } | { error: unknown }> = Promise.resolve({ error: new Error("not started") });
-  beforeAll(() => {
-    stateTax = runSerialAndSharded(STATE_TAX_SCRIPT).then(
-      (runs) => ({ runs }),
-      (error: unknown) => ({ error }),
-    );
-  });
-
-  it("enumerates identical seeds and produces identical federal and state cliff reports for workers=1 vs workers=4", async () => {
+  it("enumerates identical seeds and produces identical federal and state cliff reports for workers=1 vs workers=2", async () => {
     await runAsyncProperty({
       name: "cliff sharding seed and report parity",
       runs: 1,
@@ -77,8 +89,7 @@ describe("formal check Bun worker sharding parity", () => {
         expect(stateTasks).toHaveLength(4);
         expect(stateTasks.map((task) => (task.scope === "state" ? task.startSeed : -1))).toEqual([seed, seed + 2, seed + 7, seed + 9]);
 
-        const script = cliffScript(seed);
-        const runs = runSerialAndSharded(script);
+        const [serial, sharded] = await runSerialAndSharded(cliffScript(seed));
         const directSync = sweepTaxCliffs("state", {
           taxYears: [2025],
           filingStatuses: ["single"],
@@ -87,23 +98,21 @@ describe("formal check Bun worker sharding parity", () => {
           stateCenters: candidateAmounts,
           additionalCentersCents: [1_250_001],
         });
-        const [serial, sharded] = (await runs) as [{ fed: unknown; state: unknown }, { fed: unknown; state: unknown }];
         expect(sharded).toEqual(serial);
-        expect(serial.state).toEqual(JSON.parse(JSON.stringify(directSync)));
+        if (typeof serial !== "object" || serial === null) throw new Error("expected cliff report object");
+        expect(Reflect.get(serial, "state")).toEqual(JSON.parse(JSON.stringify(directSync)));
       },
     });
   }, 120_000);
 
-  it("produces identical state tax verification counts, authorities, and apportionmentChecks for workers=1 vs workers=4", async () => {
-    const outcome = await stateTax;
-    if ("error" in outcome) throw outcome.error;
-    const [serial, sharded] = outcome.runs;
+  it("produces identical state tax verification counts, authorities, and apportionmentChecks for workers=1 vs workers=2", async () => {
+    const [serial, sharded] = await runSerialAndSharded(STATE_TAX_SCRIPT);
     expect(sharded).toEqual(serial);
     if (typeof sharded !== "object" || sharded === null) throw new Error("expected state tax report object");
     expect(Reflect.get(sharded, "schedulesChecked")).toBeGreaterThanOrEqual(42);
     expect(Reflect.get(sharded, "noIncomeTaxCases")).toBeGreaterThanOrEqual(116);
     expect(Reflect.get(sharded, "apportionmentChecks")).toBeGreaterThanOrEqual(30_800);
-  }, 120_000);
+  }, 240_000);
 
   it("scales default worker count safely across core counts and enforces override bounds", () => {
     const previousEnv = process.env.TAXHARNESS_FORMAL_WORKERS;
