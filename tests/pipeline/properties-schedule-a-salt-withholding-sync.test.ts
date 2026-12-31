@@ -372,57 +372,43 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
       docFindings.push(finding);
     };
 
-    const assembled = applyForm1098ScheduleAAssembly({
-      draft,
-      filingStatus: "single",
-      scheduleCOwner: "primary",
-      mergedRecords,
-      activeForm1098s: [f1098],
-      scheduleAPopulated: false,
-      hasWorkspace: true,
-      docStates: [],
-      form1098StatusByDoc: [],
-      excluded: new Set<object>(),
-      warningsList: [],
-      pushDocFinding,
-    });
+    const runAssembly = (overrides: {
+      draft?: TaxReturnInputDraft;
+      mergedRecords?: ReturnType<typeof emptyMergedRecords>;
+      activeForm1098s?: ReturnType<typeof make1098>[];
+      scheduleAPopulated?: boolean;
+      hasWorkspace?: boolean;
+      docStates?: Array<{ pathDigest: null; extracted: object[]; counts: { form1098s: number }; findings: [] }>;
+      form1098StatusByDoc?: Array<"new" | "replay" | "conflict" | null>;
+      excluded?: Set<object>;
+    }) =>
+      applyForm1098ScheduleAAssembly({
+        draft: overrides.draft ?? draft,
+        filingStatus: "single",
+        scheduleCOwner: "primary",
+        mergedRecords: overrides.mergedRecords ?? mergedRecords,
+        activeForm1098s: overrides.activeForm1098s ?? [],
+        scheduleAPopulated: overrides.scheduleAPopulated ?? false,
+        hasWorkspace: overrides.hasWorkspace ?? true,
+        docStates: overrides.docStates ?? [],
+        form1098StatusByDoc: overrides.form1098StatusByDoc ?? [],
+        excluded: overrides.excluded ?? new Set<object>(),
+        warningsList: [],
+        pushDocFinding,
+      });
+
+    const assembled = runAssembly({ activeForm1098s: [f1098] });
     expect(assembled.scheduleAApplied).toBe(true);
     expect(assembled.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
     expect(assembled.scheduleA?.mortgageInterestCents).toBe(1_800_000);
     expect(assembled.scheduleA?.realEstateTaxesCents).toBe(200_000);
 
-    const unchanged = applyForm1098ScheduleAAssembly({
-      draft,
-      filingStatus: "single",
-      scheduleCOwner: "primary",
-      mergedRecords: { ...emptyMergedRecords(), w2s: [origW2] },
-      activeForm1098s: [],
-      scheduleAPopulated: false,
-      hasWorkspace: true,
-      docStates: [],
-      form1098StatusByDoc: [],
-      excluded: new Set<object>(),
-      warningsList: [],
-      pushDocFinding,
-    });
+    const unchanged = runAssembly({ mergedRecords: { ...emptyMergedRecords(), w2s: [origW2] } });
     expect(unchanged.scheduleAApplied).toBe(false);
     expect(unchanged.scheduleA).toBeUndefined();
 
     const explicitBase = draftOf({ w2s: [origW2], scheduleA: { stateAndLocalTaxesCents: 1_250_000, mortgageInterestCents: 0 } });
-    const preserved = applyForm1098ScheduleAAssembly({
-      draft: explicitBase,
-      filingStatus: "single",
-      scheduleCOwner: "primary",
-      mergedRecords,
-      activeForm1098s: [f1098],
-      scheduleAPopulated: false,
-      hasWorkspace: true,
-      docStates: [],
-      form1098StatusByDoc: [],
-      excluded: new Set<object>(),
-      warningsList: [],
-      pushDocFinding,
-    });
+    const preserved = runAssembly({ draft: explicitBase, activeForm1098s: [f1098] });
     expect(preserved.scheduleAApplied).toBe(true);
     expect(preserved.scheduleA?.stateAndLocalTaxesCents).toBe(1_250_000);
     expect(preserved.scheduleA?.mortgageInterestCents).toBe(1_800_000);
@@ -433,25 +419,149 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
       scheduleA: { stateAndLocalTaxesCents: 1_000_000, mortgageInterestCents: 1_500_000 },
     });
     const blockedExcluded = new Set<object>();
-    const blocked = applyForm1098ScheduleAAssembly({
-      draft: populatedAutoDraft,
-      filingStatus: "single",
-      scheduleCOwner: "primary",
-      mergedRecords,
+    const blockedOpts = {
       activeForm1098s: [f1098],
       scheduleAPopulated: true,
       hasWorkspace: false,
-      docStates: [{ pathDigest: null, extracted: [f1098], counts: { form1098s: 1 }, findings: [] }],
-      form1098StatusByDoc: ["new"],
-      excluded: blockedExcluded,
-      warningsList: [],
-      pushDocFinding,
-    });
+      docStates: [{ pathDigest: null, extracted: [f1098], counts: { form1098s: 1 }, findings: [] as [] }],
+      form1098StatusByDoc: ["new" as const],
+    };
+    const blocked = runAssembly({ ...blockedOpts, draft: populatedAutoDraft, excluded: blockedExcluded });
     expect(blocked.form1098Applied).toBe(false);
     expect(blocked.scheduleAApplied).toBe(true);
     expect(blocked.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
     expect(blocked.scheduleA?.mortgageInterestCents).toBe(1_500_000);
     expect(blockedExcluded.has(f1098)).toBe(true);
     expect(docFindings.map((f) => f.code)).toEqual(["schedule_a_already_populated"]);
+
+    const explicitDraft = draftOf({ w2s: [origW2], scheduleA: { stateAndLocalTaxesCents: 400_000, mortgageInterestCents: 1_500_000 } });
+    const extraW2 = W2Schema.parse({ ...makeW2("w2-extra", 200_000, false), employer: "Beta LLC", accountLast4: "8899" });
+    const increasedRecords = { ...emptyMergedRecords(), w2s: [origW2, extraW2] };
+    const refreshedExplicit = runAssembly({ draft: explicitDraft, mergedRecords: increasedRecords, scheduleAPopulated: true });
+    expect(refreshedExplicit.scheduleAApplied).toBe(true);
+    expect(refreshedExplicit.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
+
+    const blockedExplicit = runAssembly({ ...blockedOpts, draft: explicitDraft, mergedRecords: increasedRecords });
+    expect(blockedExplicit.form1098Applied).toBe(false);
+    expect(blockedExplicit.scheduleAApplied).toBe(true);
+    expect(blockedExplicit.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
+    expect(blockedExplicit.scheduleA?.mortgageInterestCents).toBe(1_500_000);
+
+    const blockedExplicitDownward = runAssembly({ ...blockedOpts, draft: explicitDraft });
+    expect(blockedExplicitDownward.scheduleAApplied).toBe(false);
+    expect(blockedExplicitDownward.scheduleA).toBeUndefined();
+  });
+
+  it("strips superseded base withholding when merging auto-seeded base with explicit incoming SALT against a single-batch oracle", () => {
+    runProperty({
+      name: "schedule-a-salt-superseded-base-explicit-incoming",
+      runs: 30,
+      baseSeed: 0x5a17_2027,
+      generate: (rng) => ({
+        supersededWithheld: rng.cents(3_000, 10_000),
+        survivingWithheld: rng.bool(0.5) ? 0 : rng.cents(500, 5_000),
+        corrWithheld: rng.bool(0.2) ? 0 : rng.cents(500, 6_000),
+        extraIncomingSalt: rng.cents(500, 4_000),
+        mortgageInterest: rng.cents(14_000, 24_000),
+      }),
+      check: ({ supersededWithheld, survivingWithheld, corrWithheld, extraIncomingSalt, mortgageInterest }) => {
+        const origW2 = makeW2("w2-orig", supersededWithheld, false);
+        const corrW2 = makeW2("w2-corr", corrWithheld, true);
+        const secondW2 =
+          survivingWithheld > 0
+            ? W2Schema.parse({ ...makeW2("w2-beta", survivingWithheld, false), employer: "Beta LLC", accountLast4: "8899" })
+            : undefined;
+        const baseW2s = secondW2 ? [origW2, secondW2] : [origW2];
+        const baseDraft = draftOf({
+          w2s: baseW2s,
+          scheduleA: { stateAndLocalTaxesCents: supersededWithheld + survivingWithheld, mortgageInterestCents: mortgageInterest },
+        });
+        const incomingDraft = draftOf({ w2s: [corrW2], scheduleA: { stateAndLocalTaxesCents: corrWithheld + extraIncomingSalt } });
+        const expectedSalt = survivingWithheld + corrWithheld + extraIncomingSalt;
+        const oracle = draftOf({
+          w2s: secondW2 ? [secondW2, corrW2] : [corrW2],
+          scheduleA: { stateAndLocalTaxesCents: expectedSalt, mortgageInterestCents: mortgageInterest },
+        });
+        const oracleCalc = calculateReturnWithState(TaxReturnInputSchema.parse(oracle));
+        expect(oracleCalc.invariants).toEqual([]);
+        const draftMerged = mergeDraftBatch(batchOf(baseDraft, ["b1.pdf"]), { taxInput: incomingDraft, fileKeys: ["b2.pdf"] });
+        const uiMerged = mergeIngestBatch(
+          { taxInput: baseDraft, audit: [], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: incomingDraft },
+        );
+        for (const outcome of [draftMerged, uiMerged]) {
+          expect(outcome.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(expectedSalt);
+          const calc = calculateReturnWithState(TaxReturnInputSchema.parse(outcome.taxInput));
+          expect(calc.invariants).toEqual([]);
+          expect(calc.federal.totalTaxCents).toBe(oracleCalc.federal.totalTaxCents);
+          expect(calc.federal.deductionCents).toBe(oracleCalc.federal.deductionCents);
+          expect(calc.state?.withholdingCents).toBe(oracleCalc.state?.withholdingCents);
+        }
+      },
+    });
+  });
+
+  it("adds positive withholding deltas onto explicit base SALT and handles duplicate-skip and carried capital-lot withholding", () => {
+    runProperty({
+      name: "schedule-a-salt-explicit-base-positive-delta",
+      runs: 30,
+      baseSeed: 0x5a17_2028,
+      generate: (rng) => ({
+        explicitBaseSalt: rng.cents(2_000, 8_000),
+        addedWithheld: rng.cents(500, 5_000),
+        mortgageInterest: rng.cents(14_000, 24_000),
+      }),
+      check: ({ explicitBaseSalt, addedWithheld, mortgageInterest }) => {
+        const newW2 = makeW2("w2-new", addedWithheld, false);
+        const baseDraft = draftOf({ scheduleA: { stateAndLocalTaxesCents: explicitBaseSalt, mortgageInterestCents: mortgageInterest } });
+        const incomingUndef = draftOf({ w2s: [newW2] });
+        const incomingAuto = draftOf({ w2s: [newW2], scheduleA: { stateAndLocalTaxesCents: addedWithheld } });
+        const expectedSalt = explicitBaseSalt + addedWithheld;
+        const oracleCalc = calculateReturnWithState(
+          TaxReturnInputSchema.parse(
+            draftOf({ w2s: [newW2], scheduleA: { stateAndLocalTaxesCents: expectedSalt, mortgageInterestCents: mortgageInterest } }),
+          ),
+        );
+        expect(oracleCalc.invariants).toEqual([]);
+        const outcomes = [
+          mergeDraftBatch(batchOf(baseDraft, ["b1.pdf"]), { taxInput: incomingUndef, fileKeys: ["b2.pdf"] }),
+          mergeDraftBatch(batchOf(baseDraft, ["b1.pdf"]), { taxInput: incomingAuto, fileKeys: ["b2.pdf"] }),
+          mergeIngestBatch({ taxInput: baseDraft, audit: [], importWarnings: [], totalCostUsd: 0 }, { taxInput: incomingUndef }),
+          mergeIngestBatch({ taxInput: baseDraft, audit: [], importWarnings: [], totalCostUsd: 0 }, { taxInput: incomingAuto }),
+        ];
+        for (const outcome of outcomes) {
+          expect(outcome.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(expectedSalt);
+          const calc = calculateReturnWithState(TaxReturnInputSchema.parse(outcome.taxInput));
+          expect(calc.invariants).toEqual([]);
+          expect(calc.federal.totalTaxCents).toBe(oracleCalc.federal.totalTaxCents);
+          expect(calc.federal.deductionCents).toBe(oracleCalc.federal.deductionCents);
+          expect(calc.state?.withholdingCents).toBe(oracleCalc.state?.withholdingCents);
+        }
+      },
+    });
+
+    const dupW2 = makeW2("w2-dup", 500_000, false);
+    const dupMerged = mergeDraftBatch(
+      batchOf(draftOf({ w2s: [dupW2], scheduleA: { stateAndLocalTaxesCents: 500_000, mortgageInterestCents: 1_500_000 } }), ["a.pdf"]),
+      {
+        taxInput: draftOf({
+          w2s: [dupW2],
+          form1099Ints: [make1099Int("i-dup", 0, false)],
+          scheduleA: { stateAndLocalTaxesCents: 700_000 },
+        }),
+        fileKeys: ["b.pdf"],
+      },
+    );
+    expect(dupMerged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(700_000);
+
+    const lotBase = make1099BLot("lot-1", 0, false);
+    const lotWithState = make1099BLot("lot-2", 150_000, false);
+    const carriedMerged = mergeDraftBatch(
+      batchOf(draftOf({ capitalLots: [lotBase], scheduleA: { stateAndLocalTaxesCents: 400_000, mortgageInterestCents: 1_500_000 } }), [
+        "l1.pdf",
+      ]),
+      { taxInput: draftOf({ capitalLots: [lotWithState] }), fileKeys: ["l2.pdf"] },
+    );
+    expect(carriedMerged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(550_000);
   });
 });

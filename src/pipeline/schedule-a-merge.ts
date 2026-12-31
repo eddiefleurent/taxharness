@@ -100,9 +100,15 @@ export function mergeScheduleAWithSeeding(args: {
   const baseSaltCents = args.base.stateAndLocalTaxesCents ?? 0;
   const baseAuto = baseSaltCents === args.baseWithheldCents;
   if (!baseAuto) {
-    if (args.incoming === undefined) return args.base;
-    const explicitIncoming = incomingExplicit ? Math.max(0, sumSafeCents([incomingSaltCents, -args.skippedWithheldCents])) : 0;
-    return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: explicitIncoming });
+    const positiveWithholdingDelta = Math.max(0, sumSafeCents([args.mergedWithheldCents, -args.baseWithheldCents]));
+    if (args.incoming === undefined) {
+      if (positiveWithholdingDelta === 0) return args.base;
+      return { ...args.base, stateAndLocalTaxesCents: sumSafeCents([baseSaltCents, positiveWithholdingDelta]) };
+    }
+    const incomingSalt = incomingExplicit
+      ? Math.max(0, sumSafeCents([incomingSaltCents, -args.skippedWithheldCents]))
+      : positiveWithholdingDelta;
+    return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: incomingSalt });
   }
   if (args.incoming === undefined) {
     if (baseSaltCents === args.mergedWithheldCents) return args.base;
@@ -110,7 +116,11 @@ export function mergeScheduleAWithSeeding(args: {
   }
   if (incomingExplicit) {
     const explicitIncoming = Math.max(0, sumSafeCents([incomingSaltCents, -args.skippedWithheldCents]));
-    return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: explicitIncoming });
+    const keptIncomingWithheldCents = Math.max(0, sumSafeCents([args.incomingWithheldCents, -args.skippedWithheldCents]));
+    const survivingBaseWithheldCents = Math.max(0, sumSafeCents([args.mergedWithheldCents, -keptIncomingWithheldCents]));
+    const baseForMerge =
+      survivingBaseWithheldCents === baseSaltCents ? args.base : { ...args.base, stateAndLocalTaxesCents: survivingBaseWithheldCents };
+    return mergeScheduleA(baseForMerge, { ...args.incoming, stateAndLocalTaxesCents: explicitIncoming });
   }
   const merged = mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: 0 });
   if (!merged || (merged.stateAndLocalTaxesCents ?? 0) === args.mergedWithheldCents) return merged;

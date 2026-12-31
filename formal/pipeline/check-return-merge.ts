@@ -9,6 +9,7 @@ import {
   RECORD_KINDS,
   SCHEDULE_A_MERGE_STRATEGIES,
 } from "../../src/pipeline/return-merge.js";
+import { mergeScheduleAWithSeeding } from "../../src/pipeline/schedule-a-merge.js";
 import {
   Form2210InputSchema,
   type ScheduleAInput,
@@ -23,9 +24,7 @@ import { assertConservationRegistryExhaustive } from "../conservation/conservati
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
-const RETURN_MERGE_ANCHORS = [
-  'from "./return-merge-schedule-a.js";',
-] as const;
+const RETURN_MERGE_ANCHORS = ['from "./return-merge-schedule-a.js";'] as const;
 
 const RETURN_MERGE_SCHEDULE_A_ANCHORS = [
   "export const SCHEDULE_A_MERGE_STRATEGIES: Record<keyof ScheduleAInput, ScheduleAMergeStrategy> = {",
@@ -54,17 +53,9 @@ const RETURN_MERGE_SCHEDULE_A_ANCHORS = [
 ] as const;
 
 const EXPECTED_CARRYFORWARD_KEYS = [
-  "priorShortTermLossCarryforwardCents",
-  "priorLongTermLossCarryforwardCents",
-  "priorQbiLossCarryforwardCents",
-  "priorQbiSstbLossCarryforwardCents",
-  "priorYearAmtCreditCents",
-  "form2210",
-  "form8606",
-  "spouseForm8606",
-  "nolCarryforward",
-  "carryoverLedger",
-  "foreignTaxCreditVintages",
+  "priorShortTermLossCarryforwardCents", "priorLongTermLossCarryforwardCents", "priorQbiLossCarryforwardCents",
+  "priorQbiSstbLossCarryforwardCents", "priorYearAmtCreditCents", "form2210", "form8606", "spouseForm8606",
+  "nolCarryforward", "carryoverLedger", "foreignTaxCreditVintages",
 ] as const;
 
 function assert(condition: boolean, message: string): void {
@@ -271,32 +262,21 @@ function verifyScheduleAInvariants(): void {
   assert(mergedMin !== undefined, "mergeScheduleA returned undefined for minimal inputs");
   assert(Object.keys(mergedMin).length === 6, `optionality violated: materialized ${Object.keys(mergedMin).length} keys`);
 
+  const sample = fullScheduleA(0, false);
   const singleFieldSamples: Record<keyof ScheduleAInput, Partial<ScheduleAInput>> = {
     stateAndLocalTaxesCents: { stateAndLocalTaxesCents: 500 },
     niitAllocableStateTaxCents: { niitAllocableStateTaxCents: 500 },
     stateAndLocalGeneralSalesTaxCents: { stateAndLocalGeneralSalesTaxCents: 500 },
     personalPropertyTaxesCents: { personalPropertyTaxesCents: 500 },
     realEstateTaxesCents: { realEstateTaxesCents: 500 },
-    investmentInterest: { investmentInterest: { expensesCents: 500, carryforwardCents: 0, electionCents: 0, investmentExpensesCents: 0 } },
+    investmentInterest: { investmentInterest: sample.investmentInterest },
     mortgageInterestCents: { mortgageInterestCents: 500 },
     mortgageInsurancePremiumsCents: { mortgageInsurancePremiumsCents: 500 },
     mortgageAverageBalanceCents: { mortgageAverageBalanceCents: 500 },
     mortgagePreDec2017AverageBalanceCents: { mortgagePreDec2017AverageBalanceCents: 500 },
     mortgagePostDec2017AverageBalanceCents: { mortgagePostDec2017AverageBalanceCents: 500 },
     mortgagePreDec2017Grandfathered: { mortgagePreDec2017Grandfathered: true },
-    secondHomeBoatOrRv: {
-      secondHomeBoatOrRv: {
-        interestCents: 500,
-        averageBalanceCents: 1000,
-        preDec2017Grandfathered: false,
-        hasSleepingSpace: true,
-        hasCookingFacilities: true,
-        hasToiletFacilities: true,
-        rentedDuringYear: false,
-        personalUseDays: 20,
-        rentalDays: 0,
-      },
-    },
+    secondHomeBoatOrRv: { secondHomeBoatOrRv: sample.secondHomeBoatOrRv },
     charitableCashCents: { charitableCashCents: 500 },
     charitableNonCashCents: { charitableNonCashCents: 500 },
     medicalExpensesCents: { medicalExpensesCents: 500 },
@@ -308,37 +288,13 @@ function verifyScheduleAInvariants(): void {
     foreignHousingDeductionCents: { foreignHousingDeductionCents: 500 },
     possessionIncomeExclusionCents: { possessionIncomeExclusionCents: 500 },
     charitableVolunteerMiles: { charitableVolunteerMiles: 50 },
-    longTermCarePremiums: { longTermCarePremiums: [{ owner: "primary", premiumsPaidCents: 500, qualifiedContract: true }] },
-    medicalHomeImprovements: {
-      medicalHomeImprovements: [{ costCents: 500, homeValueIncreaseCents: 0, disabilityAccessibility: true }],
-    },
-    conservationEasement: {
-      conservationEasement: { fairMarketValueCents: 500, qualifiedFarmerOrRancher: false, priorYearCarryforwardCents: 0 },
-    },
-    charitableGiftAnnuity: {
-      charitableGiftAnnuity: {
-        propertyType: "cash",
-        transferFmvCents: 500,
-        adjustedBasisCents: 500,
-        annuityPresentValueCents: 100,
-        longTermCapitalGainProperty: true,
-      },
-    },
-    residenceRemainder: {
-      residenceRemainder: {
-        certifiedRemainderValueCents: 500,
-        propertyFmvCents: 800,
-        adjustedBasisCents: 200,
-        heldLongTerm: true,
-        qualifiedAppraisalObtained: true,
-      },
-    },
-    museumArtGift: {
-      museumArtGift: { fairMarketValueCents: 500, adjustedBasisCents: 100, relatedUseCertified: true, heldLongTerm: true },
-    },
-    lifeInsuranceGift: {
-      lifeInsuranceGift: { fairMarketValueCents: 500, costBasisCents: 200, charityIsOwnerAndBeneficiary: true },
-    },
+    longTermCarePremiums: { longTermCarePremiums: sample.longTermCarePremiums },
+    medicalHomeImprovements: { medicalHomeImprovements: sample.medicalHomeImprovements },
+    conservationEasement: { conservationEasement: sample.conservationEasement },
+    charitableGiftAnnuity: { charitableGiftAnnuity: sample.charitableGiftAnnuity },
+    residenceRemainder: { residenceRemainder: sample.residenceRemainder },
+    museumArtGift: { museumArtGift: sample.museumArtGift },
+    lifeInsuranceGift: { lifeInsuranceGift: sample.lifeInsuranceGift },
   };
   for (const [key, patch] of Object.entries(singleFieldSamples)) {
     const base = minimalZeroScheduleA();
@@ -419,19 +375,9 @@ function verifyCarryforwardAndIdempotency(): void {
   assert(twice.taxInput === once.taxInput, "mergeIngestBatch re-ingest did not preserve taxInput reference");
 
   const summary: PriorYearReturnSummary = {
-    source: "carryforward_json",
-    filingStatus: "mfj",
-    agiCents: 18_500_000,
-    totalTaxCents: 999_999,
-    shortTermLossCarryforwardCents: 0,
-    longTermLossCarryforwardCents: 0,
-    qbiLossCarryforwardCents: 0,
-    charitableCarryoverCents: 0,
-    detectedPayers: [],
-    hadBrokerage: false,
-    hadBankInterest: false,
-    hadSideGig: false,
-    hadRetirement: false,
+    source: "carryforward_json", filingStatus: "mfj", agiCents: 18_500_000, totalTaxCents: 999_999,
+    shortTermLossCarryforwardCents: 0, longTermLossCarryforwardCents: 0, qbiLossCarryforwardCents: 0,
+    charitableCarryoverCents: 0, detectedPayers: [], hadBrokerage: false, hadBankInterest: false, hadSideGig: false, hadRetirement: false,
   };
   const partialExisting: TaxReturnInputDraft = { taxYear: 2025, form2210: { priorYearTaxCents: 120_000 } };
   const incomingForm2210: Partial<TaxReturnInputDraft> = {
@@ -577,6 +523,45 @@ function runSelfTests(
   );
 }
 
+function verifySaltSeedingConservation(): void {
+  const seed = (
+    base: TaxReturnInputDraft["scheduleA"],
+    incoming: TaxReturnInputDraft["scheduleA"],
+    baseWithheldCents: number,
+    incomingWithheldCents: number,
+    mergedWithheldCents: number,
+    skippedWithheldCents = 0,
+  ) =>
+    mergeScheduleAWithSeeding({ base, incoming, baseWithheldCents, incomingWithheldCents, mergedWithheldCents, skippedWithheldCents });
+  const autoBase = { ...minimalZeroScheduleA(), stateAndLocalTaxesCents: 500_000, mortgageInterestCents: 1_500_000 };
+  assert(
+    seed(autoBase, { stateAndLocalTaxesCents: 400_000 }, 500_000, 200_000, 200_000)?.stateAndLocalTaxesCents === 400_000,
+    "salt seeding: superseded base withholding leaked into explicit incoming SALT",
+  );
+  assert(
+    seed({ ...autoBase, stateAndLocalTaxesCents: 800_000 }, { stateAndLocalTaxesCents: 400_000 }, 800_000, 200_000, 500_000)
+      ?.stateAndLocalTaxesCents === 700_000,
+    "salt seeding: partial supersession did not preserve surviving base withholding",
+  );
+  assert(
+    seed(autoBase, { stateAndLocalTaxesCents: 700_000 }, 500_000, 500_000, 500_000, 500_000)?.stateAndLocalTaxesCents === 700_000,
+    "salt seeding: duplicate-skip withholding was double-counted or dropped",
+  );
+  const explicitBase = { ...minimalZeroScheduleA(), stateAndLocalTaxesCents: 400_000, mortgageInterestCents: 1_500_000 };
+  assert(
+    seed(explicitBase, undefined, 0, 200_000, 200_000)?.stateAndLocalTaxesCents === 600_000,
+    "salt seeding: positive withholding delta dropped for undefined incoming",
+  );
+  assert(
+    seed(explicitBase, { stateAndLocalTaxesCents: 200_000 }, 0, 200_000, 200_000)?.stateAndLocalTaxesCents === 600_000,
+    "salt seeding: positive withholding delta dropped for auto-seeded incoming",
+  );
+  assert(
+    seed(explicitBase, undefined, 500_000, 200_000, 200_000) === explicitBase,
+    "salt seeding: downward correction mutated explicit base SALT or lost reference equality",
+  );
+}
+
 function main(): void {
   const returnMergeSource = readFileSync(path.join(ROOT, "src/pipeline/return-merge.ts"), "utf8");
   const returnMergeScheduleASource = readFileSync(path.join(ROOT, "src/pipeline/return-merge-schedule-a.ts"), "utf8");
@@ -587,6 +572,7 @@ function main(): void {
   checkOrderedAnchors("src/pipeline/return-merge-schedule-a.ts", returnMergeScheduleASource, RETURN_MERGE_SCHEDULE_A_ANCHORS);
   verifyExhaustiveness(schemaSource, healthGivingSchemaSource, form2210SchemaSource);
   verifyScheduleAInvariants();
+  verifySaltSeedingConservation();
   verifyCarryforwardAndIdempotency();
   runSelfTests(returnMergeScheduleASource, schemaSource, healthGivingSchemaSource, form2210SchemaSource);
   console.log("return-merge formal check: ok (31 Schedule A fields, 12 Form 2210 fields, 11 carryforward fields, 23 conservation form families, 24 ordered anchors)");
