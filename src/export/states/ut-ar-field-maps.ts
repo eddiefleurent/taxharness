@@ -223,7 +223,7 @@ export function mapArAr1000fFields(input: TaxReturnInputDraft, s: StateReturnRes
   );
   if (otherCredit > 0) {
     mapped.warnings.push(
-      `AR_CREDITS_BUNDLED: Arkansas credits beyond the $29 personal tax credit totaling $${w(otherCredit)} are entered on Line 36 of this PDF export; verify Lines 34-36 before filing.`,
+      `AR_CREDITS_BUNDLED: Arkansas credits beyond the $${w(personalCredit)} personal tax credit${personalCount === 1 ? "" : "s"} totaling $${w(otherCredit)} are entered on Line 36 of this PDF export; verify Lines 34-36 before filing.`,
     );
   }
   if (lineOf(s, "2") > 0 || lineOf(s, "2b") > 0 || lineOf(s, "2c") > 0) {
