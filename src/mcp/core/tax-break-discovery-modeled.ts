@@ -13,8 +13,18 @@ import {
   taxableAmountFor1099R,
 } from "../../tax/core/index.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
-import { FORM_8829_SIMPLIFIED_MAX_DEDUCTION_CENTS, k1SeEarnings } from "../../tax/index.js";
+import { k1SeEarnings } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
+import {
+  form5695ProbePatch,
+  homeOfficeProbePatch,
+  qcdProbePatch,
+  seHealthInsuranceProbePatch,
+  seRetirementProbePatch,
+} from "./tax-break-probes.js";
+import type { ProbePatch } from "./tax-break-simulator.js";
+
+const SE_HEALTH_PROBE_CAP_CENTS = 12_000 * 100;
 
 interface ModeledFederalDiscoveryInput {
   input: TaxReturnInput;
@@ -23,12 +33,11 @@ interface ModeledFederalDiscoveryInput {
   joint: boolean;
   yearParams: ReturnType<typeof individualBreaksParamsFor>;
   taxLimitCents: number;
-  add: (id: string, title: string, question: string, inputField: string, maxPotentialBenefitCents: number | null) => void;
-  pushDed: (id: string, title: string, question: string, inputField: string, capCents: number) => void;
+  addSimulated: (id: string, title: string, question: string, inputField: string, patch: ProbePatch) => void;
 }
 
 export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInput): void {
-  const { input, result, params, joint, yearParams, taxLimitCents, add, pushDed } = arg;
+  const { input, result, params, joint, yearParams, taxLimitCents, addSimulated } = arg;
   const seNetEarningsCents = result.federal.seNetEarningsCents;
   const math = makeLineMath(input.roundingMode);
   const necMisc = summarizeNecAndMisc(input, params, math);
@@ -46,15 +55,17 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
   const spouseOnlyHomeOffice = joint && primaryScheduleCProfitCents <= 0 && spouseScheduleCProfitCents > 0;
 
   if (seNetEarningsCents > 0) {
+    const seBaseCents = spouseOnlySe
+      ? Math.max(0, spouseSeEarningsCents)
+      : Math.max(result.federal.scheduleCNetProfitCents, seNetEarningsCents);
+    const netAdjustedSeCents = Math.max(0, sumSafeCents([seBaseCents, -result.federal.deductibleHalfSeTaxCents]));
+    const seOwner: "primary" | "spouse" = spouseOnlySe ? "spouse" : "primary";
+
     const hasBusinessSep =
       input.scheduleCBusinesses?.some((b) => (joint || b.owner !== "spouse") && (b.sepContributionCents ?? 0) > 0) ?? false;
     const seRetClaimed = (result.federal.individualBreaks?.seRetirement?.deductionCents ?? 0) > 0;
     if (input.seRetirement === undefined && !hasBusinessSep && !seRetClaimed) {
       const seRet = yearParams.seRetirement;
-      const seBaseCents = spouseOnlySe
-        ? Math.max(0, spouseSeEarningsCents)
-        : Math.max(result.federal.scheduleCNetProfitCents, seNetEarningsCents);
-      const netAdjustedSeCents = Math.max(0, sumSafeCents([seBaseCents, -result.federal.deductibleHalfSeTaxCents]));
       const primaryCatchUp = catchUpLimitForAge(input.primaryAge, seRet.catchUp50PlusCents, seRet.superCatchUp60To63Cents);
       const spouseCatchUp = joint ? catchUpLimitForAge(input.spouseAge, seRet.catchUp50PlusCents, seRet.superCatchUp60To63Cents) : 0;
       const catchUpCents = spouseOnlySe ? spouseCatchUp : primaryOnlySe ? primaryCatchUp : Math.max(primaryCatchUp, spouseCatchUp);
@@ -66,21 +77,29 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
         sumSafeCents([maxEmployeeCents, maxEmployerCents]),
       );
       if (seRetCapCents > 0) {
+        const employerProbeCents = Math.min(maxEmployerCents, Math.max(0, sumSafeCents([seRetCapCents, -maxEmployeeCents])));
         const seRetQuestion = spouseOnlySe
           ? 'Did your spouse contribute (or plan to contribute before the filing deadline) to a SEP-IRA or Solo 401(k) from their self-employment income? Set seRetirement.owner to "spouse" so the deduction uses your spouse\'s earnings.'
           : "Did you contribute (or plan to contribute before the filing deadline) to a SEP-IRA or Solo 401(k) from your self-employment income?";
-        pushDed("se_retirement", "Self-Employed Retirement Plan (SEP-IRA / Solo 401(k))", seRetQuestion, "seRetirement", seRetCapCents);
+        addSimulated(
+          "se_retirement",
+          "Self-Employed Retirement Plan (SEP-IRA / Solo 401(k))",
+          seRetQuestion,
+          "seRetirement",
+          seRetirementProbePatch(seOwner, maxEmployeeCents, employerProbeCents),
+        );
       }
     }
 
     const seHealthClaimed = (result.federal.individualBreaks?.seHealthInsurance?.deductionCents ?? 0) > 0;
-    if (input.seHealthInsurance === undefined && !seHealthClaimed) {
-      add(
+    const seHealthProbeCents = Math.min(netAdjustedSeCents, SE_HEALTH_PROBE_CAP_CENTS);
+    if (input.seHealthInsurance === undefined && !seHealthClaimed && seHealthProbeCents > 0) {
+      addSimulated(
         "se_health_insurance",
         "Self-Employed Health Insurance Deduction (Form 7206)",
         "Did you pay health, dental, or qualified long-term care insurance premiums while self-employed without eligibility for an employer-subsidized plan?",
         "seHealthInsurance",
-        null,
+        seHealthInsuranceProbePatch(seOwner, seHealthProbeCents),
       );
     }
   }
@@ -89,13 +108,16 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
     input.scheduleCBusinesses?.some((b) => (joint || b.owner !== "spouse") && (b.homeOfficeCents ?? 0) > 0) ?? false;
   const homeOfficeClaimed = (result.federal.individualBreaks?.form8829?.deductionCents ?? 0) > 0;
   if (result.federal.scheduleCNetProfitCents > 0 && input.homeOffice === undefined && !hasBusinessHomeOffice && !homeOfficeClaimed) {
-    const homeOfficeBaseCents =
-      spouseOnlyHomeOffice && primaryScheduleCProfitCents < 0 ? spouseScheduleCProfitCents : result.federal.scheduleCNetProfitCents;
-    const homeOfficeCapCents = Math.min(FORM_8829_SIMPLIFIED_MAX_DEDUCTION_CENTS, homeOfficeBaseCents);
     const homeOfficeQuestion = spouseOnlyHomeOffice
       ? 'Did your spouse use part of your home regularly and exclusively for their Schedule C business? Set homeOffice.owner to "spouse" so the deduction uses your spouse\'s Schedule C profit.'
       : "Did you use part of your home regularly and exclusively for your Schedule C business?";
-    pushDed("home_office", "Home Office Deduction (Form 8829)", homeOfficeQuestion, "homeOffice", homeOfficeCapCents);
+    addSimulated(
+      "home_office",
+      "Home Office Deduction (Form 8829)",
+      homeOfficeQuestion,
+      "homeOffice",
+      homeOfficeProbePatch(spouseOnlyHomeOffice),
+    );
   }
 
   if (input.qcd === undefined && input.form1099Rs.length > 0) {
@@ -114,36 +136,38 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
           primaryIraCents = sumSafeCents([primaryIraCents, taxableCents]);
         }
       }
-      const qcdCapCents = sumSafeCents([
-        Math.min(primaryIraCents, yearParams.qcdAnnualCapCents),
-        Math.min(spouseIraCents, yearParams.qcdAnnualCapCents),
-      ]);
-      if (qcdCapCents > 0) {
+      const primaryQcdCents = Math.min(primaryIraCents, yearParams.qcdAnnualCapCents);
+      const spouseQcdCents = Math.min(spouseIraCents, yearParams.qcdAnnualCapCents);
+      if (primaryQcdCents > 0 || spouseQcdCents > 0) {
+        const primaryConfirm70 = primaryEligible && primaryIraCents > 0 && input.primaryAge === 70;
+        const spouseConfirm70 = spouseEligible && spouseIraCents > 0 && input.spouseAge === 70;
         const confirmFields = [
-          ...(primaryEligible && primaryIraCents > 0 && input.primaryAge === 70 ? ["qcd.primary.age70HalfOrOlder: true"] : []),
-          ...(spouseEligible && spouseIraCents > 0 && input.spouseAge === 70 ? ["qcd.spouse.age70HalfOrOlder: true"] : []),
+          ...(primaryConfirm70 ? ["qcd.primary.age70HalfOrOlder: true"] : []),
+          ...(spouseConfirm70 ? ["qcd.spouse.age70HalfOrOlder: true"] : []),
         ];
         const qcdQuestion =
           confirmFields.length > 0
             ? `Did you transfer any of your traditional IRA distributions directly to a qualified charity (age 70.5 or older on the distribution date)? Because age is 70, also set ${confirmFields.join(" and ")} alongside the distribution amount.`
             : "Did you transfer any of your traditional IRA distributions directly to a qualified charity (age 70.5 or older on the distribution date)?";
-        pushDed("qcd", "Qualified Charitable Distribution (QCD)", qcdQuestion, "qcd", qcdCapCents);
+        addSimulated(
+          "qcd",
+          "Qualified Charitable Distribution (QCD)",
+          qcdQuestion,
+          "qcd",
+          qcdProbePatch({ primaryCents: primaryQcdCents, spouseCents: spouseQcdCents, primaryConfirm70, spouseConfirm70 }),
+        );
       }
     }
   }
 
   const f5695 = yearParams.form5695;
   if (input.form5695 === undefined && taxLimitCents > 0 && (f5695.partIPropertyActive || f5695.partIIActive)) {
-    const partIICapCents =
-      f5695.partIIRegime === "pre_ira_2022"
-        ? f5695.generalAnnualCapCents
-        : sumSafeCents([f5695.generalAnnualCapCents, f5695.heatPumpAndBiomassAnnualCapCents]);
-    add(
+    addSimulated(
       "residential_energy_credits",
       "Residential Energy Credits (Form 5695)",
       "Did you install qualifying solar, battery storage, heat pump, insulation, window, or other home energy improvements this year?",
       "form5695",
-      f5695.partIPropertyActive ? taxLimitCents : Math.min(taxLimitCents, partIICapCents),
+      form5695ProbePatch(f5695.partIPropertyActive, taxLimitCents),
     );
   }
 }
