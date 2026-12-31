@@ -65,6 +65,7 @@ export const SCHEDULE_E_ANCHOR = SCHEDULE_E_PROPERTIES_ANCHOR;
 export const QBI_ANCHOR = sectionAnchor(BUSINESS_RENTAL_SECTION_ID, "qbi");
 export const SCHEDULE_A_ANCHOR = sectionAnchor("review-section-obbb", "scheduleA");
 export const MFS_SPOUSE_ITEMIZING_ANCHOR = sectionAnchor("review-section-obbb", "spouseItemizes");
+export const MFS_LIVED_APART_ANCHOR = sectionAnchor("review-section-obbb", "mfsLivedApartAllYear");
 export const HSA_FORM_8889_ANCHOR = sectionAnchor("review-section-breaks", "hsa");
 export const FORM_4684_ANCHOR = sectionAnchor("review-section-breaks", "form4684");
 export const INVOLUNTARY_CONVERSION_ANCHOR = sectionAnchor("review-section-breaks", "involuntaryConversion");
@@ -137,7 +138,6 @@ export const WARNING_CODE_TARGETS: Readonly<Record<string, string>> = {
   LUMP_SUM_ADJUSTMENTS_TO_INCOME: "review-section-breaks",
   LUMP_SUM_ITEMIZED_DEDUCTIONS: SCHEDULE_A_ANCHOR,
   DEPENDENT_CREDIT_SPECIAL_SITUATIONS: COMBAT_PAY_ANCHOR,
-  MFS_SOCIAL_SECURITY_LIVED_APART_CHECK: "review-group-ssa1099s",
   MORTGAGE_MIXED_GRANDFATHERED_DEBT_REVIEW: SCHEDULE_A_ANCHOR,
   MORTGAGE_BALANCE_SPLIT_AMBIGUOUS_REVIEW: SCHEDULE_A_ANCHOR,
   MULTI_STATE_APPORTIONMENT_UNSUPPORTED: "review-section-multistate",
@@ -276,6 +276,7 @@ export const BLOCKER_FIELD_ANCHORS: Readonly<Record<string, string>> = {
   MD_LOCAL_INCOME_TAX_NOT_INCLUDED: MD_COUNTY_ANCHOR,
   IN_COUNTY_INCOME_TAX_NOT_INCLUDED: IN_COUNTY_ANCHOR,
   MEDICAID_WAIVER_REVIEW: MEDICAID_WAIVER_ANCHOR,
+  MFS_SOCIAL_SECURITY_LIVED_APART_CHECK: MFS_LIVED_APART_ANCHOR,
   MFS_SPOUSE_ITEMIZING_CHECK: MFS_SPOUSE_ITEMIZING_ANCHOR,
   NH_INTEREST_DIVIDENDS_TAX: NH_EXEMPT_MUNICIPAL_INTEREST_ANCHOR,
   NY_DUPLICATE_FULL_YEAR_LOCAL_RESIDENCY: NYC_FULL_YEAR_RESIDENT_ANCHOR,

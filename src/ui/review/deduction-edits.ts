@@ -111,7 +111,7 @@ export function setObbbFlag(input: TaxReturnInputDraft, field: ObbbFlagField, ch
 
 export function setDeductionChoice(
   input: TaxReturnInputDraft,
-  field: "electItemized" | "spouseItemizes",
+  field: "electItemized" | "spouseItemizes" | "mfsLivedApartAllYear",
   value: boolean | undefined,
 ): TaxReturnInputDraft {
   const { [field]: _previous, ...rest } = input;

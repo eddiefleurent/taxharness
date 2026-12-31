@@ -3,6 +3,7 @@ import type { TaxCalculationResult } from "../../tax/results.js";
 import { Badge } from "../components/primitives.js";
 import { formatCents } from "../shared/format-cents.js";
 import {
+  MFS_LIVED_APART_ANCHOR,
   MFS_SPOUSE_ITEMIZING_ANCHOR,
   SCHEDULE_A_ANCHOR,
   STATE_REFUND_WORKSHEET_ANCHOR,
@@ -177,6 +178,24 @@ function SpouseItemizingChoice({ input, onChange }: EditorProps) {
   );
 }
 
+function MfsLivedApartChoice({ input, onChange }: EditorProps) {
+  if (input.filingStatus !== "mfs") return null;
+  const value = input.mfsLivedApartAllYear === undefined ? undefined : input.mfsLivedApartAllYear ? "yes" : "no";
+  return (
+    <ChoiceGroup
+      id={MFS_LIVED_APART_ANCHOR}
+      legend="Did you live apart from your spouse for the entire year?"
+      value={value}
+      testId="deductions-mfs-lived-apart"
+      options={[
+        { value: "yes", label: "Yes, we lived apart all year" },
+        { value: "no", label: "No, we lived together at some point" },
+      ]}
+      onChange={(choice) => onChange(setDeductionChoice(input, "mfsLivedApartAllYear", choice === "yes"))}
+    />
+  );
+}
+
 function Schedule1AFields({ input, comparison, onChange }: EditorProps & { comparison: DeductionComparison | null }) {
   if (input.taxYear < OBBB_FIRST_TAX_YEAR) {
     return <p className="field-hint">Schedule 1-A deductions for tips, overtime, car loan interest and seniors start in 2025.</p>;
@@ -321,6 +340,7 @@ export function DeductionsEditor({ input, result, onChange }: EditorProps & { re
       {comparison && <ComparisonCard comparison={comparison} />}
       <ScheduleAFields input={input} onChange={onChange} />
       <SpouseItemizingChoice input={input} onChange={onChange} />
+      <MfsLivedApartChoice input={input} onChange={onChange} />
       <StateRefundWorksheetFields input={input} onChange={onChange} />
       <Schedule1AFields input={input} comparison={comparison} onChange={onChange} />
       <DependentCareFields input={input} onChange={onChange} />
