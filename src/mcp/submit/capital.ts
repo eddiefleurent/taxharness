@@ -86,9 +86,10 @@ export function mergeSubmittedLots(
 ): { lots: CapitalLot[]; warnedExisting: Set<object>; keptOriginals: Set<object>; supersededExisting: Set<object> } {
   const rows = [...existing];
   const takenIds = new Set(existing.map((row) => row.id));
+  const nextSuffix = new Map<string, number>();
   const keptOriginals = new Set<CapitalLot>();
   const pushLot = (lot: CapitalLot) => {
-    const id = uniqueId(lot.id, takenIds);
+    const id = uniqueId(lot.id, takenIds, nextSuffix);
     takenIds.add(id);
     keptOriginals.add(lot);
     rows.push(id !== lot.id ? { ...lot, id } : lot);
