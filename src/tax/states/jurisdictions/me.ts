@@ -330,6 +330,8 @@ function calculateMe(
   });
 }
 
+const ME_FOOTING_LINES = new Set(["2", "3"]);
+
 export const ME_STATE_MODULE: StateModule<"ME"> = {
   code: "ME",
   calculate(input, federal, math) {
@@ -367,20 +369,15 @@ export const ME_STATE_MODULE: StateModule<"ME"> = {
       apportionment: {
         ...apportionment,
         calculate(entry, ratio) {
-          if (entry.residency !== "nonresident") {
-            return apportionment.calculate(entry, ratio);
-          }
-          const nonresident = calculateMe(
-            input,
-            federal,
-            math,
-            worldwideIncomeCents,
-            ssSubtractionCents,
-            pensionDeductionCents,
-            false,
-            true,
-          );
-          return ratioOfTaxApportionment("ME", formName, nonresident, worldwideIncomeCents, math).calculate(entry, ratio);
+          const source =
+            entry.residency !== "nonresident"
+              ? resident
+              : calculateMe(input, federal, math, worldwideIncomeCents, ssSubtractionCents, pensionDeductionCents, false, true);
+          const result =
+            entry.residency !== "nonresident"
+              ? apportionment.calculate(entry, ratio)
+              : ratioOfTaxApportionment("ME", formName, source, worldwideIncomeCents, math).calculate(entry, ratio);
+          return { ...result, lines: [...result.lines, ...source.state.lines.filter((row) => ME_FOOTING_LINES.has(row.line))] };
         },
       },
     };
