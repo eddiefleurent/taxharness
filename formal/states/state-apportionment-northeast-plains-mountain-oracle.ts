@@ -511,10 +511,7 @@ function verifyStateSpecificApportionmentCases(state: NortheastPlainsMountainSta
           partYearStates: [{ state, residency: "nonresident", apportionmentRatio: 0.6 }],
         }));
         assert.equal(pyRow.refundableCreditsCents ?? 0, bigRational(resident.state.refundableCreditsCents ?? 0, 6n, 10n, mode), `${state} PY refundable ${taxYear}/${mode}`);
-        const expectedNrRefundable: number =
-          state === "ME"
-            ? 0
-            : bigRational(Math.max(0, (resident.state.refundableCreditsCents ?? 0) - 200_000), 6n, 10n, mode);
+        const expectedNrRefundable = 0;
         assert.equal(nrRow.refundableCreditsCents ?? 0, expectedNrRefundable, `${state} NR refundable ${taxYear}/${mode}`);
         checks += 2;
       }

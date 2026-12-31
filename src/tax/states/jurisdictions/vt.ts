@@ -50,7 +50,7 @@ const VT_EXEMPTION: Record<TaxYear, number> = { 2022: 450_000, 2023: 485_000, 20
 
 export const VT_FORM_NAME = "Form IN-111";
 
-function calculateVt(input: TaxReturnInput, federal: StateFederalContext, math: LineMath, includeVtCtc = true) {
+function calculateVt(input: TaxReturnInput, federal: StateFederalContext, math: LineMath, includeResidentRefundableCredits = true) {
   const threshold: Record<FilingStatus, number> = { single: 50_000, hoh: 50_000, mfs: 50_000, mfj: 65_000 };
   const upperCents = d(threshold[input.filingStatus] + (input.taxYear >= 2025 ? 15_000 : 10_000));
   const remainingCents = Math.min(d(10_000), Math.max(0, sumSafeCents([upperCents, -federal.agiCents])));
@@ -90,14 +90,16 @@ function calculateVt(input: TaxReturnInput, federal: StateFederalContext, math: 
   const charityCreditCents = Math.min(taxBeforeCreditsCents, math.applyRationalRate(eligibleCharityCents, 5n, 100n));
   const taxAfterNonrefCents = Math.max(0, sumSafeCents([taxBeforeCreditsCents, -charityCreditCents]));
   const eitcQualifyingChildren = input.earnedIncomeCredit?.qualifyingChildrenCount ?? dependentCount(input);
-  const eitcCents =
-    input.taxYear >= 2025 && eitcQualifyingChildren === 0
+  const eitcCents = !includeResidentRefundableCredits
+    ? 0
+    : input.taxYear >= 2025 && eitcQualifyingChildren === 0
       ? (federal.earnedIncomeCreditCents ?? 0)
       : math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, 38n, 100n);
   const cdccCappedCents = federal.childAndDependentCareCreditCents ?? 0;
   const cdccTentativeCents = federal.childAndDependentCareTentativeCreditCents ?? cdccCappedCents;
-  const cdccBaseCents =
-    input.taxYear >= 2026 && cdccTentativeCents > 0
+  const cdccBaseCents = !includeResidentRefundableCredits
+    ? 0
+    : input.taxYear >= 2026 && cdccTentativeCents > 0
       ? (() => {
           const preObbbaRate = computeForm2441RatePercent(
             federal.agiCents,
@@ -109,14 +111,14 @@ function calculateVt(input: TaxReturnInput, federal: StateFederalContext, math: 
           return cdccCappedCents < cdccTentativeCents ? Math.min(preObbbaTentativeCents, cdccCappedCents) : preObbbaTentativeCents;
         })()
       : cdccCappedCents;
-  const cdccCents = math.applyRationalRate(cdccBaseCents, 72n, 100n);
+  const cdccCents = includeResidentRefundableCredits ? math.applyRationalRate(cdccBaseCents, 72n, 100n) : 0;
   const ctcMaxAge = input.taxYear >= 2025 ? 6 : 5;
   const ctcChildren = (input.federalDependentCredits?.dependents ?? []).filter(
     (dep) => dep.age !== undefined && dep.age <= ctcMaxAge,
   ).length;
   const vtCtcBaseCents = d(1_000) * ctcChildren;
   const vtCtcReductionCents = steppedCents(federal.agiCents, d(125_000), d(1_000), d(20) * ctcChildren, vtCtcBaseCents);
-  const vtCtcCents = includeVtCtc ? Math.max(0, sumSafeCents([vtCtcBaseCents, -vtCtcReductionCents])) : 0;
+  const vtCtcCents = includeResidentRefundableCredits ? Math.max(0, sumSafeCents([vtCtcBaseCents, -vtCtcReductionCents])) : 0;
   const seNetEarningsCents = Math.max(
     federal.selfEmploymentNetEarningsCents ?? 0,
     sumSafeCents([
