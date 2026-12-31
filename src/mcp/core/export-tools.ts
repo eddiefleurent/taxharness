@@ -10,7 +10,7 @@ import { formatUsd } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import { calculateReturn } from "../../tax/engine.js";
 import { dispatchFilingToolCall, FILING_TOOLS } from "./filing-tools.js";
-import { attachBlockerFieldPaths } from "./input-diagnostics.js";
+import { attachBlockerFieldPaths, mcpReturnWarnings } from "./input-diagnostics.js";
 import { prepare } from "./parse-input.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { isRecord, toolResult } from "./result.js";
@@ -160,7 +160,7 @@ export function dispatchExportToolCall(name: string, rawArgs: unknown, limits?: 
     return toolResult({ error: "Export blocked: unresolved tax invariants.", invariants: [] }, true);
   }
   const sanitize = createDiagnosticSanitizer(labels);
-  const warnings = sanitizeDiagnostics(result.warnings, sanitize);
+  const warnings = sanitizeDiagnostics(mcpReturnWarnings(input, result.warnings), sanitize);
   const invariants = sanitizeDiagnostics(result.invariants, sanitize);
   const reviews = pendingExtractionReviews(isRecord(rawArgs) ? rawArgs.input : undefined, input);
   const gate = evaluateExportReadiness(input, result, {
