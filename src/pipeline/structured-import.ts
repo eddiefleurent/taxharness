@@ -12,8 +12,8 @@ import {
   parseExcel1099,
   parsePriorYearCarryforward,
   parseTxf,
-  REJECTED_VINTAGES_WARNING,
   type RowBudget,
+  rejectedExtrasWarnings,
   spendRows,
   unpackZipForIngest,
   type ZipBudget,
@@ -257,8 +257,7 @@ export async function importStructuredDocument(
       sink.carryforwards.push(parsed.carryforward);
       sink.carryforwardTaxInput = mergeCarryforwardExtras(sink.carryforwardTaxInput ?? {}, parsed.carryforward, extras, sink.taxYear);
       recordStructuredFileIntake(sink.fileStats, doc.filename, { recordCount: 1, forms: ["carryforward"] });
-      for (const message of parsed.warnings) warn(message);
-      if (extras.rejectedVintages) warn(REJECTED_VINTAGES_WARNING);
+      for (const message of [...parsed.warnings, ...rejectedExtrasWarnings(extras)]) warn(message);
     } catch (error) {
       throw new DocumentImportError(error instanceof Error ? error.message : "Invalid carryforward JSON document", { cause: error });
     }

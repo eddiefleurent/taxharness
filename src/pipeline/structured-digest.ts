@@ -2,12 +2,15 @@ import type { CarryforwardHydrationExtras, IncomeIdentities, PriorYearCarryforwa
 import {
   carryforwardConflictFields,
   detectBrokerDialect,
+  extractScalarsFromLedger,
+  extractVintagesFromLedger,
   IngestRowLimitError,
   isCapitalHeaderRow,
   mergeCarryforwardIntoTaxInput,
   type RowBudget,
   readCsv,
 } from "../parsers/index.js";
+import { hydrateCarryovers } from "../tax/carryover-hydration.js";
 import type { CapitalLot, Form1099Div, Form1099Int, TaxReturnInputDraft, TaxYear } from "../tax/core/schemas.js";
 import { form1099DivDedupKey, form1099IntDedupKey, type SourceFormat, structuredLotKey } from "./dedupe.js";
 import { dropMatchedByKey, partitionMatched } from "./dedupe-lots.js";
@@ -319,24 +322,31 @@ export function mergeCarryforwardExtras(
   extras?: CarryforwardHydrationExtras,
   taxYear?: TaxYear,
 ): Partial<TaxReturnInputDraft> {
-  const next = mergeCarryforwardIntoTaxInput(existing, cf);
+  let next = mergeCarryforwardIntoTaxInput(existing, cf);
   if (cf.amtCreditCarryforwardCents > 0 && !existing.priorYearAmtCreditCents) next.priorYearAmtCreditCents = cf.amtCreditCarryforwardCents;
   if ((cf.priorYearFederalTaxCents > 0 || cf.priorYearAgiCents > 0) && existing.form2210 === undefined) {
     next.form2210 = { priorYearTaxCents: cf.priorYearFederalTaxCents, priorYearAgiCents: cf.priorYearAgiCents };
   }
-  if (
-    extras?.foreignTaxCreditVintages?.length &&
-    !existing.foreignTaxCreditVintages?.length &&
-    (taxYear === undefined || extras.foreignTaxCreditVintages.every((v) => v.taxYear < taxYear))
-  ) {
-    next.foreignTaxCreditVintages = extras.foreignTaxCreditVintages;
-  }
-  if (
+  const matchingLedger =
     extras?.carryoverLedger &&
     existing.carryoverLedger === undefined &&
     (taxYear === undefined || extras.carryoverLedger.sourceYear + 1 === taxYear)
+      ? extras.carryoverLedger
+      : undefined;
+  if (matchingLedger) {
+    next.carryoverLedger = { ...matchingLedger, reviewed: matchingLedger.reviewed ?? false };
+    const { spouseIraBasisCents, ...scalars } = extractScalarsFromLedger(matchingLedger);
+    const spouseAllowed = next.filingStatus === undefined || next.filingStatus === "mfj";
+    const extract = { ...scalars, ...(spouseAllowed && spouseIraBasisCents !== undefined ? { spouseIraBasisCents } : {}) };
+    next = hydrateCarryovers(next, extract, { overwrite: false }).nextInput;
+  }
+  const vintages = extras?.foreignTaxCreditVintages?.length ? extras.foreignTaxCreditVintages : extractVintagesFromLedger(matchingLedger);
+  if (
+    vintages.length > 0 &&
+    !existing.foreignTaxCreditVintages?.length &&
+    (taxYear === undefined || vintages.every((v) => v.taxYear < taxYear))
   ) {
-    next.carryoverLedger = { ...extras.carryoverLedger, reviewed: extras.carryoverLedger.reviewed ?? false };
+    next.foreignTaxCreditVintages = vintages;
   }
   return next;
 }

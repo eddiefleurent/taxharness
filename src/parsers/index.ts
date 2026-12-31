@@ -27,9 +27,13 @@ export {
 } from "./carryforward.js";
 export {
   type CarryforwardHydrationExtras,
+  extractScalarsFromLedger,
+  extractVintagesFromLedger,
   type ForeignTaxVintageDraft,
   parseCarryforwardJsonExtras,
+  REJECTED_LEDGER_WARNING,
   REJECTED_VINTAGES_WARNING,
+  rejectedExtrasWarnings,
   stripCarryforwardExtras,
 } from "./carryforward-schemas.js";
 export { type ExcelImportResult, parseExcel1099, WorkbookError } from "./excel.js";

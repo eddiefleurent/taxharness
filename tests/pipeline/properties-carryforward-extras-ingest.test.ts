@@ -2,8 +2,9 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { DocumentImportError } from "../../src/parsers/index.js";
 import { ingestDocuments } from "../../src/pipeline/ingest.js";
-import type { CarryoverLedger } from "../../src/tax/core/continuity.js";
+import { type CarryoverLedger, FTC_BASKET_KINDS } from "../../src/tax/core/continuity.js";
 import { TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
 
 const TARGET_YEARS: readonly TaxYear[] = [2024, 2025, 2026];
 const BASKETS = ["passive", "general", "foreign_branch"] as const;
@@ -95,6 +96,7 @@ describe("pipeline ingestDocuments carryforward extras acceptance", () => {
           expect(combined.duplicatesDropped).toBe(0);
           expect(combined.taxInput.foreignTaxCreditVintages).toEqual(vintages);
           expect(combined.taxInput.carryoverLedger).toEqual(ledger);
+          expect(combined.taxInput.priorShortTermLossCarryforwardCents).toBe(ledgerCents);
 
           const mismatched = await ingestDocuments(
             [
@@ -170,6 +172,69 @@ describe("pipeline ingestDocuments carryforward extras acceptance", () => {
         },
       ),
       { numRuns: 20 },
+    );
+  });
+
+  it("hydrates scalar losses and FTC vintages from a ledger-only JSON so calculateReturn uses them, and warns on invalid ledgers", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom(...TARGET_YEARS),
+        fc.integer({ min: 100_000, max: 2_000_000 }),
+        fc.integer({ min: 10_000, max: 500_000 }),
+        fc.constantFrom(...BASKETS),
+        async (taxYear, stCents, ftcCents, basket) => {
+          const priorTaxYear = taxYear - 1;
+          const ledgerOnly: CarryoverLedger = {
+            version: 1,
+            reviewed: false,
+            sourceYear: priorTaxYear,
+            provenance: "user_attested",
+            entries: [
+              { kind: "shortTerm", amountCents: stCents, provenance: "user_attested" },
+              { kind: FTC_BASKET_KINDS[basket], originYear: priorTaxYear, amountCents: ftcCents, provenance: "user_attested" },
+            ],
+            expectedDocuments: [],
+            warnings: ["Review imported carryforward balances before filing."],
+          };
+          const ingested = await ingestDocuments(
+            [
+              {
+                filename: "ledger-only.json",
+                mimeType: "application/json",
+                content: JSON.stringify({ schemaVersion: 1, priorTaxYear, carryoverLedger: ledgerOnly }),
+              },
+            ],
+            "case-ledger-only",
+            taxYear,
+          );
+          expect(TaxReturnInputSchema.safeParse(ingested.taxInput).success).toBe(true);
+          expect(ingested.taxInput.priorShortTermLossCarryforwardCents).toBe(stCents);
+          expect(ingested.taxInput.foreignTaxCreditVintages).toEqual([{ basket, taxYear: priorTaxYear, amountCents: ftcCents }]);
+          const computed = calculateReturn(ingested.taxInput);
+          expect(computed.federal.scheduleD.netShortTermGainLossCents).toBe(-stCents);
+
+          const invalidLedger = await ingestDocuments(
+            [
+              {
+                filename: "bad-ledger.json",
+                mimeType: "application/json",
+                content: JSON.stringify({
+                  schemaVersion: 1,
+                  priorTaxYear,
+                  shortTermLossCarryforwardCents: stCents,
+                  carryoverLedger: { ...ledgerOnly, reviewed: "no" },
+                }),
+              },
+            ],
+            "case-invalid-ledger",
+            taxYear,
+          );
+          expect(invalidLedger.taxInput.priorShortTermLossCarryforwardCents).toBe(stCents);
+          expect(invalidLedger.taxInput.carryoverLedger).toBeUndefined();
+          expect(invalidLedger.importWarnings.some((w) => /ledger was not imported/i.test(w.message))).toBe(true);
+        },
+      ),
+      { numRuns: 15 },
     );
   });
 });

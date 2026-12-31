@@ -59,8 +59,7 @@ describe("multi-file carryforward hydration and ledger merging", () => {
           expect(result.nextInput.form8606?.priorBasisCents).toBe(ira2);
 
           const ledger = result.nextInput.carryoverLedger;
-          expect(ledger).toBeDefined();
-          if (!ledger) return;
+          if (!ledger) throw new Error("expected carryoverLedger to be present after multi-file import");
           expect(CarryoverLedgerSchema.safeParse(ledger).success).toBe(true);
           expect(ledger.reviewed).toBe(false);
           expect(ledger.warnings.length).toBeGreaterThan(0);
@@ -131,8 +130,7 @@ describe("multi-file carryforward hydration and ledger merging", () => {
           expect(merged.ok).toBe(true);
           if (!merged.ok) return;
           const ledger = merged.nextInput.carryoverLedger;
-          expect(ledger).toBeDefined();
-          if (!ledger) return;
+          if (!ledger) throw new Error("expected carryoverLedger to be present after merging into calculated ledger");
           expect(CarryoverLedgerSchema.safeParse(ledger).success).toBe(true);
           expect(ledger.reviewed).toBe(false);
           expect(ledger.warnings.length).toBeGreaterThan(0);
@@ -178,6 +176,153 @@ describe("multi-file carryforward hydration and ledger merging", () => {
           };
           const imported = importCarryforwardJson(emptyDraft(taxYear), JSON.stringify(payload));
           expect(imported.ok).toBe(false);
+        },
+      ),
+      { numRuns: 25 },
+    );
+  });
+
+  it("deduplicates scalar charitable and passive rows against existing dated or source-identified ledger rows", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...TARGET_YEARS),
+        fc.integer({ min: 1, max: 2_000_000 }),
+        fc.integer({ min: 1, max: 2_000_000 }),
+        (taxYear, charityCents, passiveCents) => {
+          const priorTaxYear = taxYear - 1;
+          const existingLedger: CarryoverLedger = {
+            version: 1,
+            reviewed: true,
+            sourceYear: priorTaxYear,
+            provenance: "calculated",
+            entries: [
+              { kind: "charityCash", amountCents: charityCents, originYear: priorTaxYear, provenance: "calculated" },
+              { kind: "passive", amountCents: passiveCents, source: "passive_activity:0", provenance: "calculated" },
+            ],
+            expectedDocuments: [],
+            warnings: [],
+          };
+          const existing: TaxReturnInputDraft = { ...emptyDraft(taxYear), carryoverLedger: existingLedger };
+          const repeated = importCarryforwardJson(
+            existing,
+            JSON.stringify({
+              schemaVersion: 1,
+              priorTaxYear,
+              charitableContributionCarryoverCents: charityCents,
+              passiveActivityLossCarryforwardCents: passiveCents,
+            }),
+          );
+          expect(repeated.ok).toBe(true);
+          if (!repeated.ok) return;
+          const ledger = repeated.nextInput.carryoverLedger;
+          if (!ledger) throw new Error("expected carryoverLedger after repeating charity and passive balances");
+          expect(CarryoverLedgerSchema.safeParse(ledger).success).toBe(true);
+          const charityRows = ledger.entries.filter((e) => e.kind === "charityCash");
+          const passiveRows = ledger.entries.filter((e) => e.kind === "passive");
+          expect(charityRows).toEqual([
+            { kind: "charityCash", amountCents: charityCents, originYear: priorTaxYear, provenance: "calculated" },
+          ]);
+          expect(passiveRows).toEqual([
+            { kind: "passive", amountCents: passiveCents, source: "passive_activity:0", provenance: "calculated" },
+          ]);
+        },
+      ),
+      { numRuns: 25 },
+    );
+  });
+
+  it("clears prior ST, LT, and QBI losses in draft and ledger on explicit zero corrections while preserving omitted fields", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...TARGET_YEARS),
+        fc.integer({ min: 1, max: 3_000_000 }),
+        fc.integer({ min: 1, max: 3_000_000 }),
+        fc.integer({ min: 1, max: 3_000_000 }),
+        (taxYear, st, lt, qbi) => {
+          const priorTaxYear = taxYear - 1;
+          const initial = importCarryforwardJson(
+            emptyDraft(taxYear),
+            JSON.stringify({
+              schemaVersion: 1,
+              priorTaxYear,
+              shortTermLossCarryforwardCents: st,
+              longTermLossCarryforwardCents: lt,
+              qbiLossCarryforwardCents: qbi,
+            }),
+          );
+          expect(initial.ok).toBe(true);
+          if (!initial.ok) return;
+
+          const clearedSt = importCarryforwardJson(
+            initial.nextInput,
+            JSON.stringify({ schemaVersion: 1, priorTaxYear, shortTermLossCarryforwardCents: 0 }),
+          );
+          expect(clearedSt.ok).toBe(true);
+          if (!clearedSt.ok) return;
+          expect(clearedSt.nextInput.priorShortTermLossCarryforwardCents).toBe(0);
+          expect(clearedSt.nextInput.priorLongTermLossCarryforwardCents).toBe(lt);
+          expect(clearedSt.nextInput.priorQbiLossCarryforwardCents).toBe(qbi);
+          const ledger = clearedSt.nextInput.carryoverLedger;
+          if (!ledger) throw new Error("expected carryoverLedger after explicit zero correction");
+          expect(CarryoverLedgerSchema.safeParse(ledger).success).toBe(true);
+          expect(ledger.entries.some((e) => e.kind === "shortTerm")).toBe(false);
+          expect(ledger.entries.find((e) => e.kind === "longTerm")?.amountCents).toBe(lt);
+          expect(ledger.entries.find((e) => e.kind === "qbi")?.amountCents).toBe(qbi);
+        },
+      ),
+      { numRuns: 25 },
+    );
+  });
+
+  it("preserves both amounts when importing two FTC vintages for the same basket and year into an existing ledger, and warns on invalid ledgers", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...TARGET_YEARS),
+        fc.constantFrom(...BASKETS),
+        fc.integer({ min: 1, max: 1_000_000 }),
+        fc.integer({ min: 1, max: 1_000_000 }),
+        fc.integer({ min: 1, max: 1_000_000 }),
+        (taxYear, basket, amt1, amt2, stCents) => {
+          const priorTaxYear = taxYear - 1;
+          const existing: TaxReturnInputDraft = {
+            ...emptyDraft(taxYear),
+            priorShortTermLossCarryforwardCents: stCents,
+            carryoverLedger: makeCalculatedLedger(priorTaxYear, stCents, 0),
+          };
+          const imported = importCarryforwardJson(
+            existing,
+            JSON.stringify({
+              schemaVersion: 1,
+              priorTaxYear,
+              foreignTaxCreditVintages: [
+                { taxYear: priorTaxYear, amountCents: amt1, basket },
+                { taxYear: priorTaxYear, amountCents: amt2, basket },
+              ],
+            }),
+          );
+          expect(imported.ok).toBe(true);
+          if (!imported.ok) return;
+          const ledger = imported.nextInput.carryoverLedger;
+          if (!ledger) throw new Error("expected carryoverLedger after same-year FTC vintage import");
+          expect(CarryoverLedgerSchema.safeParse(ledger).success).toBe(true);
+          const ftcTotal = ledger.entries
+            .filter((e) => e.kind.startsWith("ftc") && e.originYear === priorTaxYear)
+            .reduce((sum, e) => sum + e.amountCents, 0);
+          expect(ftcTotal).toBe(amt1 + amt2);
+
+          const badLedger = importCarryforwardJson(
+            emptyDraft(taxYear),
+            JSON.stringify({
+              schemaVersion: 1,
+              priorTaxYear,
+              shortTermLossCarryforwardCents: stCents,
+              carryoverLedger: { ...makeCalculatedLedger(priorTaxYear, stCents, 0), reviewed: "no" },
+            }),
+          );
+          expect(badLedger.ok).toBe(true);
+          if (!badLedger.ok) return;
+          expect(badLedger.nextInput.priorShortTermLossCarryforwardCents).toBe(stCents);
+          expect(badLedger.warnings.some((w) => /ledger was not imported/i.test(w))).toBe(true);
         },
       ),
       { numRuns: 25 },

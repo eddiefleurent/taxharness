@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CARRYFORWARD_JSON_LIMITS, parseBoundedJson } from "../security/json-guard.js";
-import { type CarryoverLedger, CarryoverLedgerSchema } from "../tax/core/continuity.js";
+import { type CarryoverLedger, CarryoverLedgerSchema, FTC_BASKET_KINDS } from "../tax/core/index.js";
+import { sumSafeCents } from "../tax/core/money.js";
 import {
   CentsSchema,
   FilingStatusSchema,
@@ -102,23 +103,107 @@ export const CarryforwardPayloadSchema = z.strictObject({
 
 export type ForeignTaxVintageDraft = NonNullable<TaxReturnInputDraft["foreignTaxCreditVintages"]>[number];
 
+interface ExplicitLossFields {
+  shortTerm?: boolean;
+  longTerm?: boolean;
+  qbi?: boolean;
+}
+
 export interface CarryforwardHydrationExtras {
   carryoverLedger?: CarryoverLedger;
   foreignTaxCreditVintages?: ForeignTaxVintageDraft[];
   rejectedVintages?: boolean;
+  rejectedLedger?: boolean;
+  explicitLossFields?: ExplicitLossFields;
 }
 
 export const REJECTED_VINTAGES_WARNING =
   "Foreign tax credit vintages were not imported: each needs a taxYear of 1980 or later, a non-negative amountCents and a known basket, with at most 32 entries.";
 
+export const REJECTED_LEDGER_WARNING = "Carryover ledger was not imported: verify the ledger schema, entry years, and review warnings.";
+
+export function rejectedExtrasWarnings(extras: CarryforwardHydrationExtras): string[] {
+  return [...(extras.rejectedVintages ? [REJECTED_VINTAGES_WARNING] : []), ...(extras.rejectedLedger ? [REJECTED_LEDGER_WARNING] : [])];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readExplicitLossFields(raw: Record<string, unknown>): ExplicitLossFields {
+  const result = isRecord(raw.result) ? raw.result : undefined;
+  const federal = isRecord(result?.federal) ? result.federal : isRecord(raw.federal) ? raw.federal : undefined;
+  const scheduleD = isRecord(federal?.scheduleD) ? federal.scheduleD : undefined;
+  const shortTerm =
+    raw.shortTermLossCarryforwardCents !== undefined ||
+    raw.priorShortTermLossCarryforwardCents !== undefined ||
+    scheduleD?.shortTermCapitalLossCarryforwardCents !== undefined;
+  const longTerm =
+    raw.longTermLossCarryforwardCents !== undefined ||
+    raw.priorLongTermLossCarryforwardCents !== undefined ||
+    scheduleD?.longTermCapitalLossCarryforwardCents !== undefined;
+  const qbi =
+    raw.qbiLossCarryforwardCents !== undefined ||
+    raw.priorQbiLossCarryforwardCents !== undefined ||
+    federal?.qbiLossCarryforwardOutCents !== undefined;
+  return { ...(shortTerm ? { shortTerm: true } : {}), ...(longTerm ? { longTerm: true } : {}), ...(qbi ? { qbi: true } : {}) };
+}
+
+export function extractVintagesFromLedger(ledger: CarryoverLedger | undefined): ForeignTaxVintageDraft[] {
+  if (!ledger) return [];
+  const vintages: ForeignTaxVintageDraft[] = [];
+  for (const row of ledger.entries) {
+    const basket = Object.entries(FTC_BASKET_KINDS).find(([, kind]) => kind === row.kind)?.[0];
+    if (
+      (basket === "passive" || basket === "general" || basket === "foreign_branch") &&
+      row.originYear !== undefined &&
+      row.amountCents > 0
+    ) {
+      vintages.push({ basket, taxYear: row.originYear, amountCents: row.amountCents });
+    }
+  }
+  return vintages;
+}
+
+export function extractScalarsFromLedger(ledger: CarryoverLedger | undefined): {
+  shortTermLossCarryforwardCents?: number;
+  longTermLossCarryforwardCents?: number;
+  qbiLossCarryforwardCents?: number;
+  qbiSstbLossCarryforwardCents?: number;
+  amtCreditCarryforwardCents?: number;
+  primaryIraBasisCents?: number;
+  spouseIraBasisCents?: number;
+} {
+  if (!ledger) return {};
+  const total = (kind: CarryoverLedger["entries"][number]["kind"]) =>
+    sumSafeCents(ledger.entries.filter((row) => row.kind === kind).map((row) => row.amountCents));
+  const st = total("shortTerm");
+  const lt = total("longTerm");
+  const qbi = total("qbi");
+  const sstb = total("sstb");
+  const amt = total("amt");
+  const ira = total("ira");
+  const spouseIra = total("spouseIra");
+  return {
+    ...(st > 0 ? { shortTermLossCarryforwardCents: st } : {}),
+    ...(lt > 0 ? { longTermLossCarryforwardCents: lt } : {}),
+    ...(qbi > 0 ? { qbiLossCarryforwardCents: qbi } : {}),
+    ...(sstb > 0 ? { qbiSstbLossCarryforwardCents: sstb } : {}),
+    ...(amt > 0 ? { amtCreditCarryforwardCents: amt } : {}),
+    ...(ira > 0 ? { primaryIraBasisCents: ira } : {}),
+    ...(spouseIra > 0 ? { spouseIraBasisCents: spouseIra } : {}),
+  };
+}
+
 export function stripCarryforwardExtras(raw: unknown): { stripped: unknown; extras: CarryforwardHydrationExtras } {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { stripped: raw, extras: {} };
-  const extras: CarryforwardHydrationExtras = {};
+  if (!isRecord(raw)) return { stripped: raw, extras: {} };
+  const extras: CarryforwardHydrationExtras = { explicitLossFields: readExplicitLossFields(raw) };
   const hasLedger = "carryoverLedger" in raw;
   const hasVintages = "foreignTaxCreditVintages" in raw;
   if (hasLedger && raw.carryoverLedger !== undefined) {
     const parsed = CarryoverLedgerSchema.safeParse(raw.carryoverLedger);
     if (parsed.success) extras.carryoverLedger = parsed.data;
+    else extras.rejectedLedger = true;
   }
   if (hasVintages && raw.foreignTaxCreditVintages !== undefined) {
     const parsed = TaxReturnInputSchema.shape.foreignTaxCreditVintages.safeParse(raw.foreignTaxCreditVintages);

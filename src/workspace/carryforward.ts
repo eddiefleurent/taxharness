@@ -1,32 +1,84 @@
-import { buildCarryforwardFromReturn, type PriorYearCarryforward, parsePriorYearCarryforward } from "../parsers/carryforward.js";
 import {
+  buildCarryforwardFromReturn,
   type CarryforwardHydrationExtras,
+  extractScalarsFromLedger,
+  extractVintagesFromLedger,
   type ForeignTaxVintageDraft,
-  REJECTED_VINTAGES_WARNING,
+  type PriorYearCarryforward,
+  parsePriorYearCarryforward,
+  rejectedExtrasWarnings,
   stripCarryforwardExtras,
-} from "../parsers/carryforward-schemas.js";
+} from "../parsers/carryforward.js";
 import { parseReturnJson } from "../security/json-guard.js";
 import { hydrateCarryovers } from "../tax/carryover-hydration.js";
 import { type CarryoverLedger, type CarryRow, FTC_BASKET_KINDS } from "../tax/core/index.js";
-import { formatUsd } from "../tax/core/money.js";
+import { formatUsd, sumSafeCents } from "../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../tax/core/schemas.js";
 import type { PriorYearCarryoverExtract } from "../tax/filed-packet-evidence.js";
 import type { TaxCalculationResult } from "../tax/results.js";
 
 const LEDGER_REVIEW_WARNING = "Imported prior-year carryforward balances require review before filing.";
 
-function mergeLedgerEntries(existing: readonly CarryRow[], incoming: readonly CarryRow[]): CarryRow[] {
-  const merged = [...existing];
+function isCharityKind(kind: CarryRow["kind"]): boolean {
+  return kind === "charityCash" || kind === "charityNonCash" || kind === "charityConservation";
+}
+
+function reconcileAggregateRow(merged: CarryRow[], row: CarryRow, matches: (entry: CarryRow) => boolean): boolean {
+  const matched: { idx: number; entry: CarryRow }[] = [];
+  for (let idx = 0; idx < merged.length; idx++) {
+    const entry = merged[idx];
+    if (entry && matches(entry)) matched.push({ idx, entry });
+  }
+  if (matched.length === 0) return false;
+  const total = sumSafeCents(matched.map(({ entry }) => entry.amountCents));
+  if (total === row.amountCents) return true;
+  const single = matched.length === 1 ? matched[0] : undefined;
+  if (single) {
+    merged[single.idx] = { ...single.entry, amountCents: row.amountCents, provenance: row.provenance };
+    return true;
+  }
+  for (let i = matched.length - 1; i >= 0; i--) {
+    const item = matched[i];
+    if (item) merged.splice(item.idx, 1);
+  }
+  return false;
+}
+
+function mergeLedgerEntries(
+  existing: readonly CarryRow[],
+  incoming: readonly CarryRow[],
+  clearedKinds: ReadonlySet<CarryRow["kind"]> = new Set(),
+): CarryRow[] {
+  const merged = existing.filter((entry) => !clearedKinds.has(entry.kind));
   for (const row of incoming) {
-    const index = merged.findIndex(
+    const exactIndex = merged.findIndex(
       (entry) =>
         entry.kind === row.kind &&
         entry.originYear === row.originYear &&
         entry.source === row.source &&
         entry.lossCategory === row.lossCategory,
     );
-    if (index >= 0) merged[index] = row;
-    else merged.push(row);
+    if (exactIndex >= 0) {
+      merged[exactIndex] = row;
+      continue;
+    }
+    if (
+      row.kind === "charityCash" &&
+      row.originYear === undefined &&
+      row.source === undefined &&
+      reconcileAggregateRow(merged, row, (entry) => isCharityKind(entry.kind))
+    ) {
+      continue;
+    }
+    if (
+      row.kind === "passive" &&
+      row.originYear === undefined &&
+      row.source === undefined &&
+      reconcileAggregateRow(merged, row, (entry) => entry.kind === "passive")
+    ) {
+      continue;
+    }
+    merged.push(row);
   }
   return merged;
 }
@@ -45,33 +97,19 @@ function buildCarryoverLedgerEntries(carryforward: PriorYearCarryforwardSummary,
   push("spouseIra", carryforward.spouseForm8606BasisCarryforwardCents);
   push("passive", carryforward.passiveActivityLossCarryforwardCents);
   push("charityCash", carryforward.charitableContributionCarryoverCents);
+  const ftcByKey = new Map<string, { kind: CarryRow["kind"]; originYear: number; amounts: number[] }>();
   for (const vintage of vintages ?? []) {
-    if (vintage.amountCents > 0) {
-      entries.push({
-        kind: FTC_BASKET_KINDS[vintage.basket],
-        amountCents: vintage.amountCents,
-        originYear: vintage.taxYear,
-        provenance: "user_attested",
-      });
-    }
+    if (vintage.amountCents <= 0) continue;
+    const kind = FTC_BASKET_KINDS[vintage.basket];
+    const key = `${kind}:${vintage.taxYear}`;
+    const group = ftcByKey.get(key) ?? { kind, originYear: vintage.taxYear, amounts: [] };
+    group.amounts.push(vintage.amountCents);
+    ftcByKey.set(key, group);
+  }
+  for (const { kind, originYear, amounts } of ftcByKey.values()) {
+    entries.push({ kind, amountCents: sumSafeCents(amounts), originYear, provenance: "user_attested" });
   }
   return entries;
-}
-
-function extractVintagesFromLedger(ledger: CarryoverLedger | undefined): ForeignTaxVintageDraft[] {
-  if (!ledger) return [];
-  const vintages: ForeignTaxVintageDraft[] = [];
-  for (const row of ledger.entries) {
-    const basket = Object.entries(FTC_BASKET_KINDS).find(([, kind]) => kind === row.kind)?.[0];
-    if (
-      (basket === "passive" || basket === "general" || basket === "foreign_branch") &&
-      row.originYear !== undefined &&
-      row.amountCents > 0
-    ) {
-      vintages.push({ basket, taxYear: row.originYear, amountCents: row.amountCents });
-    }
-  }
-  return vintages;
 }
 
 export { CARRYFORWARD_SCHEMA_VERSION } from "../parsers/carryforward.js";
@@ -134,53 +172,73 @@ export function applyCarryforwardToInput(
   const iraBasis = carryforward.traditionalIraBasisCarryforwardCents ?? 0;
   const spouseIraBasis = carryforward.spouseForm8606BasisCarryforwardCents;
   const isJoint = existing.filingStatus === "mfj";
-  const applySpouseBasis =
-    isJoint &&
-    spouseIraBasis !== undefined &&
-    ((spouseIraBasis > 0 && existing.spouseForm8606?.priorBasisCents === undefined) ||
-      (spouseIraBasis === 0 && existing.spouseForm8606 !== undefined));
   const { priorYearFederalTaxCents, priorYearAgiCents } = carryforward;
-  const vintages = extras?.foreignTaxCreditVintages ?? extractVintagesFromLedger(extras?.carryoverLedger) ?? [];
+  const explicitLossFields = extras?.explicitLossFields;
+  const clearedKinds = new Set<CarryRow["kind"]>([
+    ...(explicitLossFields?.shortTerm && carryforward.shortTermLossCarryforwardCents === 0 ? (["shortTerm"] as const) : []),
+    ...(explicitLossFields?.longTerm && carryforward.longTermLossCarryforwardCents === 0 ? (["longTerm"] as const) : []),
+    ...(explicitLossFields?.qbi && carryforward.qbiLossCarryforwardCents === 0 ? (["qbi"] as const) : []),
+  ]);
   const explicitLedger = extras?.carryoverLedger;
   const sourceYear = explicitLedger?.sourceYear ?? carryforward.priorTaxYear ?? existing.taxYear - 1;
   const validSourceYear = sourceYear + 1 === existing.taxYear;
+  const matchingLedger = explicitLedger && validSourceYear ? explicitLedger : undefined;
+  const ledgerScalars = extractScalarsFromLedger(matchingLedger);
+  const vintages = extras?.foreignTaxCreditVintages ?? extractVintagesFromLedger(matchingLedger) ?? [];
+  const effectiveSpouseBasis = spouseIraBasis ?? ledgerScalars.spouseIraBasisCents;
+  const applySpouseBasis =
+    isJoint &&
+    effectiveSpouseBasis !== undefined &&
+    ((effectiveSpouseBasis > 0 && existing.spouseForm8606?.priorBasisCents === undefined) ||
+      (effectiveSpouseBasis === 0 && existing.spouseForm8606 !== undefined));
   const ledgerEntries = buildCarryoverLedgerEntries(carryforward, vintages);
-  const hydratedLedger: CarryoverLedger | undefined =
-    explicitLedger && validSourceYear
-      ? { ...explicitLedger, reviewed: explicitLedger.reviewed ?? false }
-      : !explicitLedger && validSourceYear && ledgerEntries.length > 0
-        ? existing.carryoverLedger
-          ? {
-              ...existing.carryoverLedger,
-              reviewed: false,
-              entries: mergeLedgerEntries(existing.carryoverLedger.entries, ledgerEntries),
-              warnings: existing.carryoverLedger.warnings.length > 0 ? existing.carryoverLedger.warnings : [LEDGER_REVIEW_WARNING],
-            }
-          : {
-              version: 1,
-              reviewed: false,
-              sourceYear,
-              provenance: "user_attested",
-              entries: ledgerEntries,
-              expectedDocuments: [],
-              warnings: [LEDGER_REVIEW_WARNING],
-            }
-        : existing.carryoverLedger;
-  const sstb = carryforward.qbiSstbLossCarryforwardCents ?? 0;
+  const hydratedLedger: CarryoverLedger | undefined = matchingLedger
+    ? { ...matchingLedger, reviewed: matchingLedger.reviewed ?? false }
+    : !explicitLedger && validSourceYear && (ledgerEntries.length > 0 || (existing.carryoverLedger !== undefined && clearedKinds.size > 0))
+      ? existing.carryoverLedger
+        ? {
+            ...existing.carryoverLedger,
+            reviewed: false,
+            entries: mergeLedgerEntries(existing.carryoverLedger.entries, ledgerEntries, clearedKinds),
+            warnings: existing.carryoverLedger.warnings.length > 0 ? existing.carryoverLedger.warnings : [LEDGER_REVIEW_WARNING],
+          }
+        : {
+            version: 1,
+            reviewed: false,
+            sourceYear,
+            provenance: "user_attested",
+            entries: ledgerEntries,
+            expectedDocuments: [],
+            warnings: [LEDGER_REVIEW_WARNING],
+          }
+      : existing.carryoverLedger;
+  const stCents =
+    explicitLossFields?.shortTerm || carryforward.shortTermLossCarryforwardCents > 0
+      ? carryforward.shortTermLossCarryforwardCents
+      : ledgerScalars.shortTermLossCarryforwardCents;
+  const ltCents =
+    explicitLossFields?.longTerm || carryforward.longTermLossCarryforwardCents > 0
+      ? carryforward.longTermLossCarryforwardCents
+      : ledgerScalars.longTermLossCarryforwardCents;
+  const qbiCents =
+    explicitLossFields?.qbi || carryforward.qbiLossCarryforwardCents > 0
+      ? carryforward.qbiLossCarryforwardCents
+      : ledgerScalars.qbiLossCarryforwardCents;
+  const sstb = carryforward.qbiSstbLossCarryforwardCents || ledgerScalars.qbiSstbLossCarryforwardCents || 0;
+  const amt = carryforward.amtCreditCarryforwardCents || ledgerScalars.amtCreditCarryforwardCents || 0;
+  const effectiveIraBasis = iraBasis || ledgerScalars.primaryIraBasisCents || 0;
   const extract: PriorYearCarryoverExtract = {
-    ...((carryforward.shortTermLossCarryforwardCents > 0 || existing.priorShortTermLossCarryforwardCents === undefined) && {
-      shortTermLossCarryforwardCents: carryforward.shortTermLossCarryforwardCents,
+    ...((stCents !== undefined || existing.priorShortTermLossCarryforwardCents === undefined) && {
+      shortTermLossCarryforwardCents: stCents ?? 0,
     }),
-    ...((carryforward.longTermLossCarryforwardCents > 0 || existing.priorLongTermLossCarryforwardCents === undefined) && {
-      longTermLossCarryforwardCents: carryforward.longTermLossCarryforwardCents,
+    ...((ltCents !== undefined || existing.priorLongTermLossCarryforwardCents === undefined) && {
+      longTermLossCarryforwardCents: ltCents ?? 0,
     }),
-    ...((carryforward.qbiLossCarryforwardCents > 0 || existing.priorQbiLossCarryforwardCents === undefined) && {
-      qbiLossCarryforwardCents: carryforward.qbiLossCarryforwardCents,
-    }),
+    ...((qbiCents !== undefined || existing.priorQbiLossCarryforwardCents === undefined) && { qbiLossCarryforwardCents: qbiCents ?? 0 }),
     ...(sstb > 0 && { qbiSstbLossCarryforwardCents: sstb }),
-    ...(carryforward.amtCreditCarryforwardCents > 0 && { amtCreditCarryforwardCents: carryforward.amtCreditCarryforwardCents }),
-    ...(iraBasis > 0 && { primaryIraBasisCents: iraBasis }),
-    ...(applySpouseBasis && spouseIraBasis !== undefined && { spouseIraBasisCents: spouseIraBasis }),
+    ...(amt > 0 && { amtCreditCarryforwardCents: amt }),
+    ...(effectiveIraBasis > 0 && { primaryIraBasisCents: effectiveIraBasis }),
+    ...(applySpouseBasis && effectiveSpouseBasis !== undefined && { spouseIraBasisCents: effectiveSpouseBasis }),
     ...((priorYearFederalTaxCents > 0 || priorYearAgiCents !== 0) && {
       safeHarbor: { priorYearTaxCents: priorYearFederalTaxCents, priorYearAgiCents },
     }),
@@ -214,7 +272,7 @@ export function importCarryforwardJson(existing: TaxReturnInputDraft, jsonText: 
       nextInput: applyCarryforwardToInput(existing, carryforward, extras),
       carryforward,
       summary: `Imported ${yearLabel}carryforward JSON (${detail}).`,
-      warnings: extras.rejectedVintages ? [...warnings, REJECTED_VINTAGES_WARNING] : warnings,
+      warnings: [...warnings, ...rejectedExtrasWarnings(extras)],
     };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "Invalid prior-year carryforward JSON." };
