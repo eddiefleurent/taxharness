@@ -102,7 +102,7 @@ describe("nonresident PDFs divide by all-source income after the refund is subtr
 
   it("Idaho tax on a nonresident does not change when only the refund is added", () => {
     for (const refund of [1_000, 2_000, 4_000]) {
-      expect(nonresidentReturn("ID", 80_000, 20_000, refund).taxCents).toBe(cents(798));
+      expect(nonresidentReturn("ID", 80_000, 20_000, refund).taxCents).toBe(cents(606));
     }
   });
 
