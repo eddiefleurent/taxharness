@@ -1,3 +1,24 @@
+import { MAX_TAX_FORM_RECORDS } from "../../tax/core/schemas.js";
+
+const MAX_SUBMIT_TOTAL_ROWS = 10_000;
+export const MAX_PRE_DEDUPE_FORM_ROWS = 5 * MAX_TAX_FORM_RECORDS;
+
+export function createRowBudgetTracker(): (key: string, count: number) => string | undefined {
+  let totalRows = 0;
+  const perForm = new Map<string, number>();
+  return (key, count) => {
+    totalRows += count;
+    if (totalRows > MAX_SUBMIT_TOTAL_ROWS) return "Invalid documents: too many records.";
+    if (key === "capitalLots") return undefined;
+    const next = (perForm.get(key) ?? 0) + count;
+    perForm.set(key, next);
+    if (next > MAX_PRE_DEDUPE_FORM_ROWS) {
+      return `Invalid documents: too many ${key} records (${next} exceeds pre-dedupe limit of ${MAX_PRE_DEDUPE_FORM_ROWS}).`;
+    }
+    return undefined;
+  };
+}
+
 export const DOCUMENT_METADATA_KEYS = [
   "sourcePath",
   "filename",

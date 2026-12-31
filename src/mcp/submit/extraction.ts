@@ -36,6 +36,7 @@ import { mergeSubmittedLots } from "./capital.js";
 import { checkEngineBoxes, reconcileSubmittedPages } from "./crossfoot.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./definition.js";
 import { documentIdDigestFor, pathDigestFor } from "./digests.js";
+import { createRowBudgetTracker } from "./document-keys.js";
 import { appendValidatedNativeRow, processNativeArrays, resolveSubmittedPriors } from "./native.js";
 import { attributeEngineRow, parseSubmitOwnerHints, reportOwnerConflict, reportUncertainOwners } from "./owner.js";
 import { createSubmittedPageRegistry, paginatedStatementError, unknownDocumentKeysError, validatePaginatedPage } from "./pages.js";
@@ -112,7 +113,7 @@ export async function dispatchLocalSubmitExtraction(
   const form8962Populated = isForm8962Populated(draft);
   const warningsList: Finding[] = [];
   const reservePage = createSubmittedPageRegistry();
-  let totalRows = 0;
+  const checkRowBudget = createRowBudgetTracker();
 
   for (const [docIndex, rawDoc] of pages.entries()) {
     const state: DocState = { pathDigest: null, extracted: [], counts: {}, findings: [] };
@@ -157,8 +158,8 @@ export async function dispatchLocalSubmitExtraction(
     const nativeArrays: Record<string, unknown[]> = {};
     for (const [key, rows] of Object.entries(arrays)) {
       if (!rows) continue;
-      totalRows += rows.length;
-      if (totalRows > 10_000) return localResult({ error: "Invalid documents: too many records." }, true);
+      const rowBudgetError = checkRowBudget(key, rows.length);
+      if (rowBudgetError) return localResult({ error: rowBudgetError }, true);
       rows.forEach((rawRow, rowIndex) => {
         if (!isRecord(rawRow)) {
           addFinding({
