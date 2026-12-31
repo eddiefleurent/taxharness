@@ -6,6 +6,7 @@ const SIGNED_CENTS_KEYS = new Set<string>([
   "costBasisCents",
   "adjustmentCents",
   "gainLossCents",
+  "box2EarningsCents",
   "box5NetBenefitsCents",
   "ordinaryBusinessCents",
   "netRentalRealEstateCents",
