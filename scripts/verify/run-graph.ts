@@ -230,6 +230,9 @@ export function reportGraph(label: string, results: readonly StepResult[], total
   for (const failure of reportedFailures) {
     console.error(`\n--- ${failure.name} output ---\n${failure.output}`);
   }
+  if (reportedFailures.some((failure) => failure.name === "check-biome")) {
+    console.error("\nHint: run `make format` (or `bun run format`) to auto-format.");
+  }
   if (cancelled.length > 0 && firstFailure) {
     console.error(
       `\nCancelled ${cancelled.length} sibling step(s) after ${firstFailure.name} failed: ${cancelled.map((r) => r.name).join(", ")}`,
@@ -246,15 +249,18 @@ export function reportGraph(label: string, results: readonly StepResult[], total
 }
 
 if (import.meta.main) {
-  const mode = process.argv[2];
+  const args = process.argv.slice(2);
+  const keepGoing = args.includes("--keep-going") || process.env.TAXHARNESS_CHECK_KEEP_GOING === "1";
+  const mode = args.find((arg) => !arg.startsWith("--"));
   const steps = mode === "check-static" ? STATIC_CHECK_STEPS : mode === "check-fast" ? CHECK_FAST_STEPS : undefined;
   if (!steps || !mode) {
-    console.error("usage: bun scripts/verify/run-graph.ts <check-static|check-fast>");
+    console.error("usage: bun scripts/verify/run-graph.ts <check-static|check-fast> [--keep-going]");
     process.exit(2);
   }
   const maxConcurrency = defaultConcurrency();
   const started = Date.now();
-  console.log(`=== ${mode}: running ${steps.length} checks (max concurrency ${maxConcurrency}) ===`);
-  const results = await runGraph(steps, { maxConcurrency });
+  const suffix = keepGoing ? ", keep-going" : "";
+  console.log(`=== ${mode}: running ${steps.length} checks (max concurrency ${maxConcurrency}${suffix}) ===`);
+  const results = await runGraph(steps, { maxConcurrency, failFast: !keepGoing });
   if (!reportGraph(mode, results, Date.now() - started)) process.exit(1);
 }

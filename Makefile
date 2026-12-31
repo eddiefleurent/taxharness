@@ -13,7 +13,7 @@ SEMGUARD_VERSION := 0.11.0
 SEMGUARD_INSTALL_DIR ?= $(HOME)/.local/bin
 SEMGUARD := $(shell ([ -x "$(SEMGUARD_INSTALL_DIR)/semguard" ] && echo "$(SEMGUARD_INSTALL_DIR)/semguard") || command -v semguard 2>/dev/null || echo "$(SEMGUARD_INSTALL_DIR)/semguard")
 
-.PHONY: install install-hooks install-ruff install-gitleaks install-semguard secret-scan secret-scan-staged typecheck check-biome lint lint-python lint-semguard format-check lint-comments lint-duplicates lint-filesize lint-exports lint-schema-reachability lint-app-mount lint-wall-clock build bundle-budget build-release test golden check check-static check-fast verify-all verify-release verify-export-gates verify-formal-states-txf verify-formal-z3 verify-formal-mutation eval eval-tcb serve dev e2e stage-forms fetch-forms cleanup-worktrees oracle-taxsim audit-pdf-visuals
+.PHONY: install install-hooks install-ruff install-gitleaks install-semguard secret-scan secret-scan-staged typecheck check-biome lint lint-python lint-semguard format format-check lint-comments lint-duplicates lint-filesize lint-filesize-near lint-exports lint-schema-reachability lint-app-mount lint-wall-clock anchored-files build bundle-budget build-release test golden check check-static check-fast verify-all verify-release verify-export-gates verify-formal-states-txf verify-formal-z3 verify-formal-mutation eval eval-tcb serve dev e2e stage-forms fetch-forms cleanup-worktrees oracle-taxsim audit-pdf-visuals
 
 install:
 	$(BUN) install
@@ -36,6 +36,9 @@ check-biome:
 lint:
 	$(Q)$(BUN_RUN) lint
 
+format:
+	$(Q)$(BUN_RUN) format
+
 format-check:
 	$(Q)$(BUN_RUN) format-check
 
@@ -47,6 +50,12 @@ lint-duplicates:
 
 lint-filesize:
 	$(Q)$(BUN_RUN) lint:filesize
+
+lint-filesize-near:
+	$(Q)$(BUN) scripts/lint/lint-filesize.ts --near $(or $(NEAR),10)
+
+anchored-files:
+	$(Q)PYTHONDONTWRITEBYTECODE=1 python3 -S -c 'import sys; sys.path.insert(0, "formal/z3"); from coverage_ratchet_map import ANCHORED_FILE_VERIFICATION; print("\n".join(sorted(ANCHORED_FILE_VERIFICATION)))'
 
 lint-exports:
 	$(Q)$(BUN_RUN) lint:exports

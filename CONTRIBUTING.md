@@ -35,8 +35,8 @@ make fetch-forms             # download official 2025 IRS & state PDF templates
 # Fast static + build checks (secret scan, Biome, Ruff, Semguard, typecheck, comments, filesize, active docs, Vite build)
 make check-fast
 
-# Format with Biome (there is no `make format` target)
-bun run format
+# Format with Biome
+make format                  # wraps `bun run format`
 
 # Cached Vitest suite (uses scripts/verify/run-tests-cached.ts; bypass with TAXHARNESS_TEST_NOCACHE=1)
 make test

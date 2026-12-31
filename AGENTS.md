@@ -10,9 +10,9 @@ Local-first integer-cent US tax engine (`src/tax/`) with deterministic structure
 - **Readiness:** Put advisory/filing warnings in `warnings`, never `invariants` (`make golden` requires empty `invariants`).
 
 ## Code & Testing Rules
-- **Zero-comment & filesize gates:** `make lint-comments` forbids new comments under `src/`, `scripts/`, and `tests/`; `make lint-filesize` enforces a 400-line ceiling on `src/` and `.py` files (350 for `scripts/`, 600 for `tests/`, `formal/`, and CSS).
-- **Property tests:** Turn every bug fix or tax-law change into an observable-behavior property test in `tests/**/properties*.test.ts` using independent oracles — never mirror `src/` formulas, use `vi.mock`, or test behavior via `readFileSync("src/...")`.
-- **Verification commands:** Use Bun (`bun install` / `bun run`). Run `make check-fast` + targeted `bunx vitest run --maxWorkers=2 ...` while iterating, and `make verify-all` before finishing on `main`. Check `formal/z3/anchor_definitions.py` before renaming anchored tax helpers.
+- **Zero-comment & filesize gates:** `make lint-comments` forbids new comments in `src/`, `scripts/`, `tests/`; `make lint-filesize` enforces 400 lines on `src/` & `.py` (350 `scripts/`, 600 `tests/`, `formal/`, CSS). Split first (`make lint-filesize-near`), never compress to fit.
+- **Property tests:** Turn every bug fix or tax-law change into an observable-behavior property test in `tests/**/properties*.test.ts` with independent oracles — never mirror `src/`, use `vi.mock`, or test via `readFileSync("src/...")`.
+- **Verification:** Use Bun. Run `make format` before `make check-fast` (`TAXHARNESS_CHECK_KEEP_GOING=1` shows all failures), `bunx vitest run --maxWorkers=2 --reporter=dot ...`, and `make verify-all` before finishing. Check `make anchored-files` & `formal/z3/anchor_definitions.py` before editing anchored helpers.
 
 ## Workflow & Skills
 - **Skills:** Read `.agents/skills/{design-principles,project-goals,empirical-research}/SKILL.md` for tradeoffs, metrics, and experiments.
