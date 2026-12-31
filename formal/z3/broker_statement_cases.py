@@ -219,4 +219,20 @@ def multiple_cases():
         parent = dict(BASE, wholeDollar=True, basisCents=basis)
         child = dict(BASE, proceedsCents=201, accountLast4="1234")
         rows.append(dict(kind="rounded", pages=[dict(pageIndex=i, page=dict(form1099BSummaries=[r])) for i, r in enumerate([parent, child])]))
+    for mismatch in (False, True):
+        s_a = dict(BASE, accountLast4="1234", form8949Box="A", payerOrEmployerName="MultiAcct", rowCount=1)
+        s_b = dict(BASE, accountLast4="5678", form8949Box="D", term="long", payerOrEmployerName="MultiAcct", rowCount=1, proceedsCents=300)
+        d_a = dict(DETAIL, accountLast4="1234", form8949Box="A", payerOrEmployerName="MultiAcct")
+        d_b = dict(DETAIL, accountLast4="5678", form8949Box="D", term="long", payerOrEmployerName="MultiAcct", proceedsCents=301 if mismatch else 300)
+        rows.append(
+            dict(
+                kind="multi_account",
+                mismatch=mismatch,
+                pages=[
+                    dict(pageIndex=0, page=dict(form1099BSummaries=[s_a, s_b])),
+                    dict(pageIndex=1, page=dict(capitalLots=[d_a])),
+                    dict(pageIndex=2, page=dict(capitalLots=[d_b])),
+                ],
+            )
+        )
     return rows

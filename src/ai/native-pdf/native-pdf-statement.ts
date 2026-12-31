@@ -1,7 +1,13 @@
 import { isInheritedDate } from "../../tax/core/guards.js";
 import { sumSafeCents } from "../../tax/core/money.js";
-import { conservedBuckets, crossfootSales, type IntervalTerm, signedIntervalSumContainsZero } from "./native-pdf-crossfoot.js";
+import { type crossfootSales, type IntervalTerm, signedIntervalSumContainsZero } from "./native-pdf-crossfoot.js";
 import type { NormalizedPage } from "./native-pdf-money.js";
+import {
+  createDetailScopeIndex,
+  crossfootBucketAggregate,
+  emptyAmountsAggregate,
+  findSharedDetailRows,
+} from "./native-pdf-statement-index.js";
 import { payerKey, planBrokerPayers, printedRowOf } from "./native-pdf-statement-payers.js";
 import { verifySummaryRollup } from "./native-pdf-statement-rollup.js";
 
@@ -135,12 +141,17 @@ export function verifyStatementTotals(
         .map((row) => row.account)
         .filter(Boolean),
     );
+    const localByPage = new Map<number, Set<string>>();
     for (const row of details) {
-      const local = new Set<string>();
-      for (const header of headers.get(row.pageIndex) ?? []) {
-        if (header.voided || !header.accountLast4) continue;
-        if (header.payerOrEmployerName && header.payerOrEmployerName.replace(/\s+/g, " ").trim().toLowerCase() !== payer) continue;
-        local.add(header.accountLast4.toUpperCase());
+      let local = localByPage.get(row.pageIndex);
+      if (!local) {
+        local = new Set<string>();
+        for (const header of headers.get(row.pageIndex) ?? []) {
+          if (header.voided || !header.accountLast4) continue;
+          if (header.payerOrEmployerName && header.payerOrEmployerName.replace(/\s+/g, " ").trim().toLowerCase() !== payer) continue;
+          local.add(header.accountLast4.toUpperCase());
+        }
+        localByPage.set(row.pageIndex, local);
       }
       if (row.account) {
         if (local.size && !local.has(row.account) && deferredPageIndices.has(row.pageIndex)) mismatches.add(row.pageIndex);
@@ -164,8 +175,9 @@ export function verifyStatementTotals(
       reasons.set(row.pageIndex, fields);
     }
     details.forEach(keep);
+    const detailIndex = createDetailScopeIndex(details);
     const { kept: importable, rollups, roundedDuplicates, duplicatePages, conflictingPages, preciseCopies } = dedupeSummaryRows(summaries);
-    const complements = reconcileComplementarySummaries(importable, details, preciseCopies);
+    const complements = reconcileComplementarySummaries(importable, details, preciseCopies, detailIndex.hasMatch);
     for (const pageIndex of complements.conflicts) addReason(pageIndex, "ambiguous account and Form 8949 summary overlap");
     for (const pageIndex of complements.partitionConflicts) addReason(pageIndex, "account and Form 8949 partitions disagree on totals");
     for (const pageIndex of complements.allocationPages) addReason(pageIndex, "precise subtotal cannot be allocated to rounded buckets");
@@ -175,38 +187,24 @@ export function verifyStatementTotals(
     for (const pageIndex of conflictingPages) addReason(pageIndex, "conflicting summaries for the same sale bucket");
     for (const row of summaries)
       if (row.summary.source && row.source !== row.summary.source) addReason(row.pageIndex, "reported source conflicts with Form 8949 box");
-    const sameSourceAs = (summary: SummaryRow, row: DetailRow) => !summary.source || row.source === summary.source;
-    const sharedRows = new Set(
-      details.filter((row) => {
-        const owners = summaries.filter((summary) => sameSourceAs(summary, row) && matchesScope(summary, row));
-        return (["account", "term", "covered", "form8949Box", "reportedOn1099B"] as const).some(
-          (key) =>
-            new Set(owners.map((owner) => owner[key]).filter((value) => value !== "" && value !== "unknown" && value !== undefined)).size >
-            1,
-        );
-      }),
-    );
+    const sharedRows = findSharedDetailRows(summaries, details);
     const supportedBuckets = new Set<DetailRow>();
     for (const summary of summaries) {
       if ((!summary.form8949Box && !summary.account) || summary.proceedsCents === undefined || summary.basisCents === undefined) continue;
-      const evidence = details.filter(
-        (row) =>
-          (!summary.form8949Box || !row.form8949Box || row.form8949Box === summary.form8949Box) &&
-          sameSourceAs(summary, row) &&
-          (!summary.account || row.account === summary.account || (allowAccountInheritance && !row.account)) &&
-          matchesScope(summary, row),
-      );
-      if (evidence.some((row) => sharedRows.has(row)) || crossfootSales(summary.summary, evidence).issues.length) continue;
-      for (const row of evidence) {
+      const evidence = detailIndex.evidenceFor(summary, allowAccountInheritance, sharedRows);
+      if (evidence.hasShared || crossfootBucketAggregate(summary.summary, evidence.aggregate).issues.length) continue;
+      for (const row of evidence.rows) {
         if (allowAccountInheritance && !row.account && summary.account) row.account = summary.account;
-        if (!summary.form8949Box) continue;
-        supportedBuckets.add(row);
-        if (!row.form8949Box) {
-          row.form8949Box = summary.form8949Box;
-          row.term = summary.term;
-          row.covered = summary.covered;
-          row.reportedOn1099B = summary.reportedOn1099B;
+        if (summary.form8949Box) {
+          supportedBuckets.add(row);
+          if (!row.form8949Box) {
+            row.form8949Box = summary.form8949Box;
+            row.term = summary.term;
+            row.covered = summary.covered;
+            row.reportedOn1099B = summary.reportedOn1099B;
+          }
         }
+        detailIndex.reindex(row);
       }
     }
     for (const row of details) {
@@ -224,10 +222,8 @@ export function verifyStatementTotals(
       reasons.set(row.pageIndex, fields);
     }
     for (const summary of summaries) {
-      const sameSource = details.filter(
-        (row) => sameSourceAs(summary, row) && (!summary.account || !row.account || summary.account === row.account),
-      );
-      const overlapping = sameSource.filter((row) => matchesScope(summary, row));
+      const bucket = detailIndex.overlappingFor(summary, sharedRows);
+      const overlapping = bucket.rows;
       const gain = summary.summary.gainLossCents;
       const gainMatches =
         gain === undefined ||
@@ -241,8 +237,8 @@ export function verifyStatementTotals(
           : undefined;
       const check: ReturnType<typeof crossfootSales> = rollup
         ? { issues: [], rounding: [] }
-        : crossfootSales(summary.summary, hasAmounts(summary) ? overlapping : overlapping.map(() => ({})));
-      if (overlapping.some((row) => row.source !== row.detail.source)) {
+        : crossfootBucketAggregate(summary.summary, hasAmounts(summary) ? bucket.aggregate : emptyAmountsAggregate(overlapping.length));
+      if (bucket.hasSourceConflict) {
         check.issues.push("reported source conflicts with Form 8949 box");
       }
       if (rollup && summary.summary.rowCount !== undefined) {
@@ -267,8 +263,8 @@ export function verifyStatementTotals(
       }
       if (!overlapping.length && summary.summary.rowCount === 0 && amountKeys.some((key) => (summary[key] ?? 0) !== 0))
         check.issues.push("row count");
-      if (overlapping.some((row) => sharedRows.has(row))) check.issues.push("ambiguous broker bucket");
-      if (hasAmounts(summary) && summary.proceedsCents === undefined && overlapping.some((row) => row.proceedsCents === undefined))
+      if (bucket.hasShared) check.issues.push("ambiguous broker bucket");
+      if (hasAmounts(summary) && summary.proceedsCents === undefined && bucket.hasMissingProceeds)
         check.issues.push("missing sale proceeds");
       const gainDetails = rollup ? [] : overlapping;
       if (!gainMatches || (gain !== undefined && summary.summary.wholeDollar === true && gainDetails.length > 0)) {
@@ -318,11 +314,7 @@ export function verifyStatementTotals(
       }
       const conflicts =
         !overlapping.length && (summary.form8949Box || summary.covered !== undefined || summary.term !== "unknown")
-          ? conservedBuckets(
-              sameSource.filter((row) => !supportedBuckets.has(row)),
-              (row) => JSON.stringify([row.account, row.form8949Box, row.term, row.covered]),
-              (bucket) => comparableAmounts(summary, bucket) !== undefined,
-            )
+          ? detailIndex.conflictRowsFor(summary, supportedBuckets)
           : [];
       const ambiguous = conflicts.length > 0;
       if (ambiguous) check.issues.push("Form 8949 category");
@@ -357,11 +349,14 @@ export function verifyStatementTotals(
         check.issues.includes("gain/loss") ||
         check.issues.includes("row count")
       ) {
-        for (const row of [summary, ...(ambiguous ? conflicts : overlapping)]) {
-          mismatches.add(row.pageIndex);
-          const fields = reasons.get(row.pageIndex) ?? new Set<string>();
+        const affectedPages = ambiguous
+          ? [summary.pageIndex, ...conflicts.map((row) => row.pageIndex)]
+          : [summary.pageIndex, ...bucket.pageIndices];
+        for (const pageIndex of affectedPages) {
+          mismatches.add(pageIndex);
+          const fields = reasons.get(pageIndex) ?? new Set<string>();
           for (const issue of check.issues) fields.add(issue);
-          reasons.set(row.pageIndex, fields);
+          reasons.set(pageIndex, fields);
         }
       }
       if (importable.has(summary) && !ambiguous && !overlapping.length && hasAmounts(summary))
