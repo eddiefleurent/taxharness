@@ -89,6 +89,7 @@ function w2Record(o: Observation): W2 {
     socialSecurityTaxWithheldCents: boxes.box4SsWithheldCents,
     box5MedicareWagesCents: boxes.box5MedicareWagesCents,
     box6MedicareWithheldCents: boxes.box6MedicareWithheldCents,
+    box7SocialSecurityTipsCents: 0,
     state: "NC",
     box16StateWagesCents: boxes.box16StateWagesCents,
     box17StateWithheldCents: boxes.box17StateWithheldCents,
@@ -505,6 +506,14 @@ export function canonicalTaxSignature(result: ReturnType<typeof calculateReturn>
             students: [...result.federal.form8863.students]
               .map(({ id: _id, ...student }) => student)
               .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+          },
+        }
+      : {}),
+    ...(result.federal.form1099Q
+      ? {
+          form1099Q: {
+            ...result.federal.form1099Q,
+            forms: [...result.federal.form1099Q.forms].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
           },
         }
       : {}),
