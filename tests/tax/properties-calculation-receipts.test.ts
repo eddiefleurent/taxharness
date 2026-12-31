@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FILING_STATUSES, type TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn, sumSafeCents } from "../../src/tax/engine.js";
+import { form1040BalanceLines } from "../../src/tax/form-1040-balance.js";
 import { buildCalculationReceipts } from "../../src/tax/receipts.js";
 import { CALCULATED_STATES } from "../../src/tax/states/registry.js";
 import { makeRandomReturn, makeW2, ROUNDING_MODES, runProperty, TAX_YEARS } from "../helpers/property-harness.js";
@@ -370,6 +371,159 @@ describe("calculation receipts", () => {
         const wages1z = getReceipt(fullBundle, "f1040.1z");
         expect(wages1z.inputs.some((item) => item.factId === "f1040.1h.excess_deferrals")).toBe(true);
         expect(sumSafeCents(wages1z.steps.slice(0, -1).map((step) => step.amountCents))).toBe(wages1z.amountCents);
+      },
+    });
+  });
+
+  it("reconciles f1040.34_or_37 with Form 2210 penalties, letIrsCalculatePenalty, and rounding modes", () => {
+    const modesSeen = new Set<string>();
+    runProperty({
+      name: "f1040.34_or_37 post-penalty balance reconciliation",
+      runs: 60,
+      baseSeed: 0x2210_3437,
+      generate: (rng) => ({
+        roundingMode: rng.pick(ROUNDING_MODES),
+        withheldCents: rng.int(0, 12_000) * 100 + rng.int(0, 99),
+        latePaymentCents: rng.int(10_000, 32_000) * 100 + rng.int(0, 99),
+        letIrsCalculatePenalty: rng.int(0, 3) === 0,
+      }),
+      check: ({ roundingMode, withheldCents, latePaymentCents, letIrsCalculatePenalty }) => {
+        const input: TaxReturnInputDraft = {
+          ...base,
+          roundingMode,
+          w2s: [
+            { id: "w2-p", owner: "primary", employer: "Synthetic Co", box1WagesCents: 140_000_37, box2FedWithheldCents: withheldCents },
+          ],
+          fedEstimatedPaymentsCents: latePaymentCents,
+          form2210: {
+            priorYearTaxCents: 40_000_00,
+            priorYearAgiCents: 180_000_00,
+            letIrsCalculatePenalty: letIrsCalculatePenalty ? true : undefined,
+            penaltyTiming: { estimatedPayments: [{ date: "2026-01-14", amountCents: latePaymentCents }], asOfDate: "2026-04-15" },
+          },
+        };
+        const result = calculateReturn(input);
+        const bundle = buildCalculationReceipts(input, result);
+        const receipt = getReceipt(bundle, "f1040.34_or_37");
+        const balance = form1040BalanceLines(result.federal);
+        const expectedAmount = balance.owedCents > 0 ? 0 - balance.owedCents : balance.refundCents;
+        const expectedLine = balance.owedCents > 0 ? "37" : balance.refundCents > 0 ? (balance.penaltyCents > 0 ? "35a" : "34") : "34 / 37";
+        const expectedLabel = balance.owedCents > 0 ? "Amount owed" : balance.refundCents > 0 ? "Overpayment" : "No balance";
+
+        expect(receipt.amountCents).toBe(expectedAmount);
+        expect(receipt.line).toBe(expectedLine);
+        expect(receipt.label).toBe(expectedLabel);
+        expect(sumSafeCents(receipt.steps.slice(0, -1).map((step) => step.amountCents))).toBe(receipt.amountCents);
+
+        const penaltyFact = receipt.inputs.find((item) => item.factId === "f2210.penalty");
+        const penaltyStep = receipt.steps.find((step) => step.statute === "IRC § 6654");
+        if (letIrsCalculatePenalty || balance.penaltyCents === 0) {
+          expect(penaltyFact).toBeUndefined();
+          expect(penaltyStep).toBeUndefined();
+          expect(receipt.citation).not.toContain("38");
+        } else {
+          expect(penaltyFact?.amountCents).toBe(balance.penaltyCents);
+          expect(penaltyStep?.amountCents).toBe(0 - balance.penaltyCents);
+          expect(receipt.citation).toContain("38");
+        }
+
+        if (letIrsCalculatePenalty) modesSeen.add("letIrs");
+        else if (balance.penaltyCents > 0 && balance.overpaymentCents > 0 && balance.owedCents > 0) modesSeen.add("flipped-to-owed");
+        else if (balance.penaltyCents > 0 && balance.refundCents > 0) modesSeen.add("refund-35a");
+        else if (balance.penaltyCents > 0 && balance.owedCents > 0) modesSeen.add("owed-with-penalty");
+        modesSeen.add(roundingMode);
+      },
+    });
+    expect(modesSeen.has("cents")).toBe(true);
+    expect(modesSeen.has("wholeDollar")).toBe(true);
+    expect(modesSeen.has("letIrs")).toBe(true);
+    expect(modesSeen.has("refund-35a")).toBe(true);
+    expect(modesSeen.has("owed-with-penalty")).toBe(true);
+
+    const probeInput: TaxReturnInputDraft = {
+      ...base,
+      roundingMode: "cents",
+      w2s: [{ id: "w2-flip", owner: "primary", employer: "Synthetic Co", box1WagesCents: 140_000_00, box2FedWithheldCents: 0 }],
+      fedEstimatedPaymentsCents: 25_000_00,
+      form2210: {
+        priorYearTaxCents: 40_000_00,
+        priorYearAgiCents: 180_000_00,
+        penaltyTiming: { estimatedPayments: [{ date: "2026-01-14", amountCents: 25_000_00 }], asOfDate: "2026-04-15" },
+      },
+    };
+    const probeResult = calculateReturn(probeInput);
+    const flippedResult = {
+      ...probeResult,
+      federal: {
+        ...probeResult.federal,
+        totalPaymentsCents: sumSafeCents([probeResult.federal.totalTaxCents, 10_100]),
+        refundOrOwedCents: 10_100,
+        form2210: probeResult.federal.form2210 ? { ...probeResult.federal.form2210, estimatedPenaltyCents: 28_820 } : undefined,
+      },
+    };
+    const flippedReceipt = getReceipt(buildCalculationReceipts(probeInput, flippedResult), "f1040.34_or_37");
+    expect(flippedReceipt).toMatchObject({ line: "37", label: "Amount owed", amountCents: -18_720 });
+    expect(sumSafeCents(flippedReceipt.steps.slice(0, -1).map((step) => step.amountCents))).toBe(-18_720);
+    expect(flippedReceipt.inputs).toContainEqual(expect.objectContaining({ factId: "f2210.penalty", amountCents: 28_820 }));
+    expect(flippedReceipt.steps).toContainEqual(expect.objectContaining({ amountCents: -28_820, statute: "IRC § 6654" }));
+  });
+
+  it("includes IRC 1341 credits in f1040.34_or_37 payment facts and labels Schedule 2 uncollected FICA by tax year", () => {
+    runProperty({
+      name: "IRC 1341 payment facts and year-aware Schedule 2 uncollected FICA labels",
+      runs: 30,
+      baseSeed: 0x1341_2026,
+      generate: (rng) => ({
+        taxYear: rng.pick(TAX_YEARS),
+        roundingMode: rng.pick(ROUNDING_MODES),
+        creditCents: rng.cents(1_500, 6_000),
+        uncollectedFicaCents: rng.cents(50, 800),
+      }),
+      check: ({ taxYear, roundingMode, creditCents, uncollectedFicaCents }) => {
+        const input: TaxReturnInputDraft = {
+          ...base,
+          taxYear,
+          roundingMode,
+          w2s: [
+            {
+              id: "w2-1341",
+              owner: "primary",
+              employer: "Synthetic Co",
+              box1WagesCents: 8_000_000,
+              box2FedWithheldCents: 1_000_000,
+              box12: [{ code: "A", amountCents: uncollectedFicaCents }],
+            },
+          ],
+          irc1341Repayment: { repaidAmountCents: creditCents + 500_000, priorYearTaxReductionCents: creditCents },
+        };
+        const result = calculateReturn(input);
+        const bundle = buildCalculationReceipts(input, result);
+        const f = result.federal;
+        const ircCredit = f.irc1341?.schedule3Line13zCreditCents ?? 0;
+        expect(ircCredit).toBeGreaterThan(0);
+
+        const balanceReceipt = getReceipt(bundle, "f1040.34_or_37");
+        const ircFact = balanceReceipt.inputs.find((item) => item.factId === "irc1341.credit");
+        expect(ircFact?.amountCents).toBe(ircCredit);
+        const paymentFactsSum = sumSafeCents(
+          balanceReceipt.inputs
+            .filter((item) => item.factId !== "f1040.24" && item.factId !== "f2210.penalty")
+            .map((item) => item.amountCents),
+        );
+        expect(paymentFactsSum).toBe(f.totalPaymentsCents);
+        const paymentStep = balanceReceipt.steps.find((step) => step.label === "Total payments and refundable credits");
+        expect(paymentStep?.statute).toContain("IRC § 1341");
+        expect(sumSafeCents(balanceReceipt.steps.slice(0, -1).map((step) => step.amountCents))).toBe(balanceReceipt.amountCents);
+
+        const taxReceipt = getReceipt(bundle, "f1040.24");
+        const expectedLine = taxYear >= 2026 ? "Schedule 2 line 17c" : "Schedule 2 line 13";
+        const unexpectedLine = taxYear >= 2026 ? "Schedule 2 line 13" : "Schedule 2 line 17c";
+        const ficaFact = taxReceipt.inputs.find((item) => item.factId === "schedule2.line13_uncollected_fica");
+        expect(ficaFact?.label).toContain(expectedLine);
+        expect(ficaFact?.label).not.toContain(unexpectedLine);
+        expect(taxReceipt.steps.some((step) => step.label.includes(expectedLine))).toBe(true);
+        expect(taxReceipt.steps.some((step) => step.label.includes(unexpectedLine))).toBe(false);
+        expect(sumSafeCents(taxReceipt.steps.slice(0, -1).map((step) => step.amountCents))).toBe(taxReceipt.amountCents);
       },
     });
   });

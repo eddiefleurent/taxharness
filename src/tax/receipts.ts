@@ -1,10 +1,11 @@
-import { form1040LineLabels } from "./core/index.js";
+import { form1040LineLabels, schedule2LineLabels } from "./core/index.js";
 import { makeLineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import type { FilingStatus, RoundingMode, TaxReturnInputDraft } from "./core/schemas.js";
 import { federalStandardDeductionFor } from "./core/standard-deduction.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
+import { balanceReceipt } from "./receipts-balance.js";
 import { benefitReceipts, standardDeductionReceiptSteps } from "./receipts-benefits.js";
 import type { Federal1040Result, TaxCalculationResult } from "./results.js";
 import { type CalculationReceipt, type ReceiptAmount, type ReceiptFact, stateReceipt } from "./state-receipt.js";
@@ -122,7 +123,7 @@ function totalFederalTaxReceipt(f: Federal1040Result): CalculationReceipt {
       : []),
     fact(
       "schedule2.line13_uncollected_fica",
-      "Uncollected social security and Medicare tax (Schedule 2 line 13)",
+      `Uncollected social security and Medicare tax (Schedule 2 line ${schedule2LineLabels(f.taxYear).uncollectedFica})`,
       f.uncollectedFicaTaxCents,
       "IRC § 3101",
     ),
@@ -148,7 +149,6 @@ function totalFederalTaxReceipt(f: Federal1040Result): CalculationReceipt {
 
 export function buildCalculationReceipts(input: TaxReturnInputDraft, result: TaxCalculationResult): CalculationReceiptBundle {
   const { federal: f, filingStatus } = result;
-  const adoptionRefundableCents = individualBreakAmounts(f.individualBreaks).adoptionRefundableCreditCents;
   const { taxYear, roundingMode, scheduleD, qbiDeductionCents: qbiCents } = f;
   const params = taxParamsFor(input.taxYear, filingStatus, input.qualifyingSurvivingSpouse === true);
   const { line } = makeLineMath(roundingMode);
@@ -172,21 +172,12 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
   const capitalLimitCents = sumSafeCents([scheduleD.allowableCapitalGainLossCents, -scheduleD.combinedCapitalGainLossCents]);
   const totalDeductionsCents = sumSafeCents([f.deductionCents, f.qbiDeductionCents, f.obbbDeductionsCents]);
   const unflooredTaxableCents = sumSafeCents([f.agiCents, -totalDeductionsCents]);
-  const balanceLine = f.refundOrOwedCents < 0 ? "37" : f.refundOrOwedCents > 0 ? "34" : "34 / 37";
   const hasHsaDeduction = (f.hsa?.deductionCents ?? 0) > 0;
   const agiAdjustmentStatute = hasHsaDeduction ? "IRC §§ 62, 223" : "IRC § 62";
   const deductionStatute = standard ? "IRC § 63(c)" : "IRC § 63(d)";
   const deductionParts = ["IRC § 63", ...(qbiCents > 0 ? ["IRC § 199A"] : []), ...(f.obbbDeductionsCents > 0 ? ["Pub. L. 119-21"] : [])];
   const totalDeductionStatute = deductionParts.join("; ");
   const taxStatute = f.preferentialTaxCents > 0 ? "IRC § 1(j), § 1(h)" : "IRC § 1(j)";
-  const paymentStatute = [
-    "IRC § 31",
-    ...(f.additionalChildTaxCreditCents > 0 ? ["IRC § 24(d)"] : []),
-    ...(f.earnedIncomeCreditCents > 0 ? ["IRC § 32"] : []),
-    ...(f.educationRefundableCreditCents > 0 ? ["IRC § 25A(i)"] : []),
-    ...(f.netPremiumTaxCreditCents > 0 ? ["IRC § 36B"] : []),
-    ...(adoptionRefundableCents > 0 ? ["IRC § 23"] : []),
-  ].join("; ");
 
   const receipts = [
     federalReceipt({
@@ -359,38 +350,7 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
     }),
     totalFederalTaxReceipt(f),
     ...benefitReceipts({ ...input, filingStatus }, f),
-    federalReceipt({
-      id: "f1040.34_or_37",
-      line: balanceLine,
-      label: balanceLine === "37" ? "Amount owed" : f.refundOrOwedCents > 0 ? "Overpayment" : "No balance",
-      amountCents: f.refundOrOwedCents,
-      citation: "Form 1040, lines 34 and 37",
-      statute: "IRC §§ 31, 6401, 6151",
-      ruleId: "federal.payments_less_tax",
-      evidenceTier: "statutory_exact",
-      inputs: [
-        fact("f1040.withholding", "Federal withholding", f.totalWithheldCents),
-        fact("f1040.estimated_payments", "Estimated payments", f.estimatedPaymentsCents),
-        fact("f1040.excess_ss_credit", "Excess Social Security withholding credit", f.excessSocialSecurityCreditCents),
-        fact("schedule8812.refundable", "Additional child tax credit (Schedule 8812)", f.additionalChildTaxCreditCents),
-        ...(f.earnedIncomeCreditCents > 0 ? [fact("f1040.27", "Earned income credit (EIC)", f.earnedIncomeCreditCents)] : []),
-        ...(f.educationRefundableCreditCents > 0
-          ? [fact("f8863.refundable", "American opportunity credit (Form 8863)", f.educationRefundableCreditCents)]
-          : []),
-        ...(f.netPremiumTaxCreditCents > 0
-          ? [fact("f8962.net_ptc", "Net premium tax credit (Form 8962)", f.netPremiumTaxCreditCents)]
-          : []),
-        ...(adoptionRefundableCents > 0
-          ? [fact("f8839.refundable", "Refundable adoption credit (Form 8839)", adoptionRefundableCents)]
-          : []),
-        fact("f1040.24", "Total federal tax", f.totalTaxCents),
-      ],
-      steps: [
-        amount("Total payments and refundable credits", f.totalPaymentsCents, paymentStatute),
-        amount("Subtract total federal tax", 0 - f.totalTaxCents, "IRC § 6151"),
-      ],
-      notes: ["Positive amounts are overpayments. Negative amounts are owed and appear as positive amounts on line 37."],
-    }),
+    balanceReceipt(f),
     ...(result.stateReturns ?? [result.state])
       .filter((state) => state.status === "calculated" || state.status === "no_income_tax")
       .map((state) => stateReceipt(state, input)),
