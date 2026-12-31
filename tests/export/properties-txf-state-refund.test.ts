@@ -79,6 +79,7 @@ interface GeneratedCase {
   includedBox1Cents: number;
   includedBox4Cents: number;
   confirmedWorksheet: boolean;
+  oracleRawTaxableCents: number;
   oracleTaxableCents: number;
 }
 
@@ -137,6 +138,7 @@ function generateCase(rng: SeededRng): GeneratedCase {
       includedBox1Cents,
       includedBox4Cents,
       confirmedWorksheet: true,
+      oracleRawTaxableCents: 0,
       oracleTaxableCents: 0,
     };
   }
@@ -151,7 +153,16 @@ function generateCase(rng: SeededRng): GeneratedCase {
           priorYearItemizedExcessOverStandardCents: 600_000,
         }
       : baseDraft;
-    return { kind, draft, includedBox2Cents, includedBox1Cents, includedBox4Cents, confirmedWorksheet: false, oracleTaxableCents: 0 };
+    return {
+      kind,
+      draft,
+      includedBox2Cents,
+      includedBox1Cents,
+      includedBox4Cents,
+      confirmedWorksheet: false,
+      oracleRawTaxableCents: 0,
+      oracleTaxableCents: 0,
+    };
   }
 
   if (kind === "salt_capped") {
@@ -170,6 +181,7 @@ function generateCase(rng: SeededRng): GeneratedCase {
       includedBox1Cents,
       includedBox4Cents,
       confirmedWorksheet: true,
+      oracleRawTaxableCents: 0,
       oracleTaxableCents: 0,
     };
   }
@@ -195,6 +207,7 @@ function generateCase(rng: SeededRng): GeneratedCase {
       includedBox1Cents,
       includedBox4Cents,
       confirmedWorksheet: true,
+      oracleRawTaxableCents: rawTaxable,
       oracleTaxableCents: oracleRoundDollars(rawTaxable, roundingMode),
     };
   }
@@ -213,6 +226,7 @@ function generateCase(rng: SeededRng): GeneratedCase {
     includedBox1Cents,
     includedBox4Cents,
     confirmedWorksheet: true,
+    oracleRawTaxableCents: includedBox2Cents,
     oracleTaxableCents: oracleRoundDollars(includedBox2Cents, roundingMode),
   };
 }
@@ -293,6 +307,56 @@ describe("TXF N260 computed taxable state refund properties", () => {
     }
   });
 
+  it("distinguishes whole-dollar rounding from tax-benefit exclusion in TXF notices", () => {
+    const base: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "wholeDollar",
+      w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: 9_000_000, box2FedWithheldCents: 1_200_000 }],
+      priorYearItemizedDeductions: true,
+      priorYearSaltPaidCents: 900_000,
+      priorYearItemizedExcessOverStandardCents: 500_000,
+    };
+
+    const subDollarDraft: TaxReturnInputDraft = {
+      ...base,
+      form1099Gs: [{ id: "g1", owner: "primary", payerName: "State DOR", box2StateLocalRefundCents: 40 }],
+    };
+    const subDollarInput = TaxReturnInputSchema.parse(subDollarDraft);
+    const subDollarResult = calculateReturn(subDollarInput);
+    const subDollarTxf = exportTxf(subDollarInput, subDollarResult);
+    expect(exportTxf(subDollarInput)).toBe(subDollarTxf);
+    expect(parseTxfRecords(subDollarTxf).filter((r) => r.code === 260)).toHaveLength(0);
+    const subDollarCoverage = describeTxfCoverage(subDollarDraft, subDollarResult);
+    expect(describeTxfCoverage(subDollarDraft)).toEqual(subDollarCoverage);
+    const subDollarNotices = subDollarCoverage.manualEntryNotices.filter((n) => n.includes("1099-G Box 2"));
+    expect(subDollarNotices).toHaveLength(1);
+    const subDollarNotice = subDollarNotices[0]!;
+    expect(subDollarNotice).toContain("rounded to $0.00");
+    expect(subDollarNotice).not.toContain("non-taxable");
+    expect(subDollarNotice).not.toContain("tax-benefit rule");
+
+    const roundedDownDraft: TaxReturnInputDraft = {
+      ...base,
+      form1099Gs: [{ id: "g1", owner: "primary", payerName: "State DOR", box2StateLocalRefundCents: 300_049 }],
+    };
+    const roundedDownInput = TaxReturnInputSchema.parse(roundedDownDraft);
+    const roundedDownResult = calculateReturn(roundedDownInput);
+    const roundedDownTxf = exportTxf(roundedDownInput, roundedDownResult);
+    expect(exportTxf(roundedDownInput)).toBe(roundedDownTxf);
+    const roundedDownN260s = parseTxfRecords(roundedDownTxf).filter((r) => r.code === 260);
+    expect(roundedDownN260s).toHaveLength(1);
+    expect(roundedDownN260s[0]!.amountCents).toBe(300_000);
+    const roundedDownCoverage = describeTxfCoverage(roundedDownDraft, roundedDownResult);
+    expect(describeTxfCoverage(roundedDownDraft)).toEqual(roundedDownCoverage);
+    const roundedDownNotices = roundedDownCoverage.manualEntryNotices.filter((n) => n.includes("1099-G Box 2"));
+    expect(roundedDownNotices).toHaveLength(1);
+    const roundedDownNotice = roundedDownNotices[0]!;
+    expect(roundedDownNotice).toContain("rounded to $3,000.00");
+    expect(roundedDownNotice).not.toContain("reduced to");
+    expect(roundedDownNotice).not.toContain("tax-benefit rule");
+  });
+
   it("aligns TXF N260, resultless fallback, reconciliation, and filing-plan coverage across tax-benefit regimes", () => {
     const seenKinds = new Set<ScenarioKind>();
     runProperty({
@@ -360,9 +424,11 @@ describe("TXF N260 computed taxable state refund properties", () => {
         const box2Notices = coverageWithResult.manualEntryNotices.filter((n) => n.includes("1099-G Box 2"));
         if (tc.includedBox2Cents > 0 && tc.oracleTaxableCents !== tc.includedBox2Cents) {
           expect(box2Notices).toHaveLength(1);
-          if (tc.oracleTaxableCents === 0) {
+          if (tc.oracleTaxableCents === 0 && tc.oracleRawTaxableCents === 0) {
             expect(box2Notices[0]!).toContain(tc.confirmedWorksheet ? "non-taxable" : "worksheet confirmation");
-          } else if (tc.oracleTaxableCents < tc.includedBox2Cents) {
+          } else if (tc.oracleTaxableCents === 0) {
+            expect(box2Notices[0]!).toContain("rounded to $0.00");
+          } else if (tc.oracleRawTaxableCents < tc.includedBox2Cents) {
             expect(box2Notices[0]!).toContain("reduced to");
           } else {
             expect(box2Notices[0]!).toContain("rounded to");

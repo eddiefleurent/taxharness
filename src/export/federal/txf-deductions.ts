@@ -72,13 +72,17 @@ export function txfTaxableStateRefundCents(input: TaxReturnInputDraft, result?: 
 
 export function txf1099GStateRefundNotice(input: TaxReturnInputDraft, rawBox2Cents: number, taxableCents: number): string | null {
   if (rawBox2Cents <= 0 || taxableCents === rawBox2Cents) return null;
+  const rawTaxableCents = taxableStateTaxRefundCentsForTotal(priorYearStateRefundInput(input), rawBox2Cents);
   if (taxableCents === 0) {
-    if (!hasConfirmedPriorYearStateRefundWorksheet(priorYearStateRefundInput(input))) {
-      return `Form 1099-G Box 2 state/local tax refund (${formatUsd(rawBox2Cents)}) is omitted from TXF pending prior-year state refund worksheet confirmation; confirm whether any portion is taxable under the tax-benefit rule before entering it in desktop tax software.`;
+    if (rawTaxableCents === 0) {
+      if (!hasConfirmedPriorYearStateRefundWorksheet(priorYearStateRefundInput(input))) {
+        return `Form 1099-G Box 2 state/local tax refund (${formatUsd(rawBox2Cents)}) is omitted from TXF pending prior-year state refund worksheet confirmation; confirm whether any portion is taxable under the tax-benefit rule before entering it in desktop tax software.`;
+      }
+      return `Form 1099-G Box 2 state/local tax refund (${formatUsd(rawBox2Cents)}) is non-taxable under the tax-benefit rule and omitted from TXF; verify it is not re-entered as taxable income in desktop tax software.`;
     }
-    return `Form 1099-G Box 2 state/local tax refund (${formatUsd(rawBox2Cents)}) is non-taxable under the tax-benefit rule and omitted from TXF; verify it is not re-entered as taxable income in desktop tax software.`;
+    return `Form 1099-G Box 2 state/local tax refund (${formatUsd(rawBox2Cents)}) is rounded to ${formatUsd(0)} and omitted from TXF; verify Schedule 1 Line 1 in desktop tax software.`;
   }
-  if (taxableCents < rawBox2Cents) {
+  if (rawTaxableCents < rawBox2Cents) {
     return `Form 1099-G Box 2 state/local tax refund (${formatUsd(rawBox2Cents)}) is reduced to ${formatUsd(taxableCents)} in TXF N260 under the tax-benefit rule; verify Schedule 1 Line 1 in desktop tax software and do not re-enter gross Box 2.`;
   }
   return `Form 1099-G Box 2 state/local tax refund (${formatUsd(rawBox2Cents)}) is rounded to ${formatUsd(taxableCents)} in TXF N260; verify Schedule 1 Line 1 in desktop tax software.`;
