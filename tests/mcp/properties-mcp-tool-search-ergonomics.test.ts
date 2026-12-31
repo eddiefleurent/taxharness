@@ -318,6 +318,19 @@ describe("clean-agent MCP tool search ergonomics", () => {
     expect(openIndex).toBeGreaterThanOrEqual(0);
     expect(patchIndex).toBeGreaterThanOrEqual(0);
     expect(openIndex).toBeLessThan(patchIndex);
+
+    expect(topMatches("set up backup", 10)[0]).toBe("taxharness_workspace_export_snapshot");
+
+    const filler = searchMeta("to");
+    expect(filler.total).toBe(0);
+    expect(filler.names).toEqual([]);
+  });
+
+  it("returns no-match guidance for pure filler queries", () => {
+    const result = asRecord(searchTools(registered, { query: "to" }).structuredContent);
+    expect(result.total).toBe(0);
+    expect(result.matches).toEqual([]);
+    expect(String(result.next)).toContain("No tools matched");
   });
 });
 

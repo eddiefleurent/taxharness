@@ -13,7 +13,7 @@ const COMMON_TAX_CONCEPTS: readonly string[] = [
 ];
 
 export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  taxharness_workspace_open: ["create workspace", "new workspace", "set up workspace", "setup workspace", "set up", "setup"],
+  taxharness_workspace_open: ["create workspace", "new workspace", "set up workspace", "setup workspace"],
   taxharness_workspace_patch: [
     "edit",
     "update",
@@ -225,7 +225,10 @@ export const INTENT_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   formula: ["why", "explain"],
 };
 
+export const DOMAIN_STOPWORDS: ReadonlySet<string> = new Set(["return", "tax"]);
+
 export const QUERY_STOPWORDS: ReadonlySet<string> = new Set([
+  "a",
   "an",
   "and",
   "are",
@@ -242,11 +245,10 @@ export const QUERY_STOPWORDS: ReadonlySet<string> = new Set([
   "of",
   "on",
   "or",
-  "return",
   "so",
-  "tax",
   "the",
   "to",
   "what",
   "which",
+  ...DOMAIN_STOPWORDS,
 ]);

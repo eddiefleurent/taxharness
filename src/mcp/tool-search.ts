@@ -1,5 +1,5 @@
 import type { McpToolDefinition } from "./core/protocol.js";
-import { INTENT_SYNONYMS, QUERY_STOPWORDS, TOOL_SEARCH_ALIASES } from "./tool-search-aliases.js";
+import { DOMAIN_STOPWORDS, INTENT_SYNONYMS, QUERY_STOPWORDS, TOOL_SEARCH_ALIASES } from "./tool-search-aliases.js";
 
 export { TOOL_SEARCH_ALIASES };
 
@@ -267,8 +267,10 @@ function scoreTool(
   const descriptionTokens = indexField(tool.description);
   let total = 0;
   const covered = new Set<string>();
-  const filterStopwords = [...direct].some((word) => !QUERY_STOPWORDS.has(word));
-  const required = new Set([...direct].filter((word) => !filterStopwords || !QUERY_STOPWORDS.has(word)));
+  const hasContentWord = [...direct].some((word) => !QUERY_STOPWORDS.has(word));
+  const useDomainFallback = !hasContentWord && [...direct].some((word) => DOMAIN_STOPWORDS.has(word));
+  const scoreable = (word: string): boolean => !QUERY_STOPWORDS.has(word) || (useDomainFallback && DOMAIN_STOPWORDS.has(word));
+  const required = new Set([...direct].filter(scoreable));
   for (const phrase of phraseAliases) {
     const norm = normalizePhrase(phrase);
     if (norm.length > 0 && paddedQuery.includes(` ${norm} `)) {
@@ -279,7 +281,7 @@ function scoreTool(
     }
   }
   for (const word of words) {
-    if (filterStopwords && QUERY_STOPWORDS.has(word)) continue;
+    if (!scoreable(word)) continue;
     const form = isFormToken(word);
     const literalNumeric = /^\d+$/.test(word) && exactAliases.has(word);
     const name = fieldMatch(nameTokens.direct, word, form ? 10 : 5, 2);
@@ -320,6 +322,7 @@ export function rankTools(
   const directNames = fragment.length >= 3 ? inArea.filter((tool) => tool.name.slice("taxharness_".length).includes(fragment)) : [];
   const tokens = tokenizeQuery(text);
   if (tokens.length === 0) return directNames;
+  const hasMeaningfulToken = tokens.some((token) => !QUERY_STOPWORDS.has(token) || DOMAIN_STOPWORDS.has(token));
   const words = expandQueryWords(text, tokens);
   const direct = new Set(tokens);
   const paddedQuery = ` ${normalizePhrase(text)} `;
@@ -330,6 +333,7 @@ export function rankTools(
   const top = scored[0]?.points ?? 0;
   const floor = top >= 8 ? top * 0.3 : 0;
   const ranked = scored.filter((entry) => entry.points >= floor).map((entry) => entry.tool);
+  if (!hasMeaningfulToken) return ranked;
   const prefixes = directNames.filter((tool) => tool.name.startsWith(`taxharness_${fragment}`));
   return [...new Set([...prefixes, ...directNames, ...ranked])];
 }
