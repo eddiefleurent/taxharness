@@ -93,7 +93,7 @@ function collectBoxConsistencyWarnings(page: NormalizedPage): string[] {
 export function collectNativePageWarnings(
   page: NormalizedPage,
   taxYear: number,
-  options?: { roundedRows?: ReadonlySet<object>; skipLotChecksums?: boolean },
+  options?: { roundedRows?: ReadonlySet<object>; skipLotChecksums?: boolean; appliedSummaries?: ReadonlySet<object> },
 ): NativePageWarning[] {
   const warnings: NativePageWarning[] = [];
   if (!options?.skipLotChecksums) {
@@ -113,7 +113,11 @@ export function collectNativePageWarnings(
   for (const warning of verifyW2Identities(page.w2s ?? [], taxYear)) {
     warnings.push({ code: "w2_identity", message: warning.message, path: `w2s[${warning.index}]` });
   }
-  if (page.form1099BSummaries?.some((row) => !row.voided && (row.marketDiscountCents || row.fedWithheldCents))) {
+  if (
+    page.form1099BSummaries?.some(
+      (row) => !row.voided && (row.marketDiscountCents || (row.fedWithheldCents && !options?.appliedSummaries?.has(row))),
+    )
+  ) {
     warnings.push({
       code: "broker_summary_unapplied",
       message: "A broker summary reports market discount or withholding that needs manual review.",
@@ -144,6 +148,8 @@ export function collectNativePageWarnings(
     }
   }
   const multiStateForms: ReadonlyArray<readonly [string, ReadonlyArray<Parameters<typeof needsStateReview>[0]> | undefined]> = [
+    ["Form 1099-B", page.capitalLots],
+    ["Form 1099-B", page.form1099BSummaries],
     ["Form 1099-INT", page.form1099Ints],
     ["Form 1099-DIV", page.form1099Divs],
     ["Form 1099-R", page.form1099Rs],

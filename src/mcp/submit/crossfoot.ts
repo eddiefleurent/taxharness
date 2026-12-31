@@ -64,7 +64,10 @@ export function reconcileSubmittedPages(
     for (const { pageIndex, page } of group) {
       const state = states[pageIndex];
       if (state === undefined) continue;
-      for (const warning of collectNativePageWarnings(page, year, { roundedRows: sales.roundedRows })) {
+      for (const warning of collectNativePageWarnings(page, year, {
+        roundedRows: sales.roundedRows,
+        appliedSummaries: sales.appliedSummaries,
+      })) {
         state.findings.push({ code: warning.code, message: warning.message, ...(warning.path ? { path: warning.path } : {}) });
       }
     }

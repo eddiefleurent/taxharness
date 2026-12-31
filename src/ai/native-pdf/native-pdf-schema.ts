@@ -183,6 +183,7 @@ export const Form1099BSummaryExtract = z.object({
   marketDiscount: Money,
   gainLoss: Money,
   fedWithheld: Money,
+  states: z.array(StateRow).max(4).optional(),
 });
 
 export const CapitalLotExtract = z.object({
@@ -204,7 +205,10 @@ export const CapitalLotExtract = z.object({
   proceeds: Money,
   basis: Money,
   washSale: Money,
+  marketDiscount: Money,
   gainLoss: Money,
+  fedWithheld: Money,
+  states: z.array(StateRow).max(4).optional(),
 });
 
 export const Form1099GExtract = z.object({

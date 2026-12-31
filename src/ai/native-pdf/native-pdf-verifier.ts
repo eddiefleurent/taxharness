@@ -12,6 +12,7 @@ interface LotAmounts {
   costBasisCents?: number;
   washSaleCents?: number;
   washSaleDisallowedCents?: number;
+  marketDiscountCents?: number;
   adjustmentCents?: number;
   adjustmentCode?: string;
   gainLossCents?: number;
@@ -19,11 +20,14 @@ interface LotAmounts {
 
 function lotRowAdjustmentCents(row: LotAmounts): number {
   const washSale = row.washSaleCents ?? row.washSaleDisallowedCents ?? 0;
-  if (row.adjustmentCents === undefined) return washSale;
-  if (row.adjustmentCode === "W") return Math.max(0, row.adjustmentCents);
-  if (row.adjustmentCode?.includes("W")) return row.adjustmentCents;
-  if (row.adjustmentCode === undefined && washSale > 0 && row.adjustmentCents === washSale) return row.adjustmentCents;
-  return sumSafeCents([row.adjustmentCents, Math.max(0, washSale)]);
+  const discount = row.adjustmentCode?.includes("D") ? 0 : -(row.marketDiscountCents ?? 0);
+  if (row.adjustmentCents === undefined) return sumSafeCents([washSale, discount]);
+  if (row.adjustmentCode === "W") return sumSafeCents([Math.max(0, row.adjustmentCents), discount]);
+  if (row.adjustmentCode?.includes("W")) return sumSafeCents([row.adjustmentCents, discount]);
+  if (row.adjustmentCode === undefined && washSale > 0 && row.adjustmentCents === washSale) {
+    return sumSafeCents([row.adjustmentCents, discount]);
+  }
+  return sumSafeCents([row.adjustmentCents, Math.max(0, washSale), discount]);
 }
 
 export function verifyLotRowChecksums(lots: readonly LotAmounts[]) {
@@ -101,8 +105,8 @@ export function lockPassingLots(original: NormalizedPage, repaired: NormalizedPa
   const recovered = repaired.capitalLots ?? [];
   type Lot = (typeof rows)[number];
   function lockAmounts(row: Lot, verified: Lot): Lot {
-    const { proceedsCents, basisCents, washSaleCents, gainLossCents } = verified;
-    return { ...row, proceedsCents, basisCents, washSaleCents, gainLossCents };
+    const { proceedsCents, basisCents, washSaleCents, marketDiscountCents, gainLossCents } = verified;
+    return { ...row, proceedsCents, basisCents, washSaleCents, marketDiscountCents, gainLossCents };
   }
   const paired = matchUniqueRows(
     passing,
@@ -113,7 +117,8 @@ export function lockPassingLots(original: NormalizedPage, repaired: NormalizedPa
       !b.voided &&
       a.proceedsCents === b.proceedsCents &&
       a.basisCents === b.basisCents &&
-      (a.washSaleCents ?? 0) === (b.washSaleCents ?? 0),
+      (a.washSaleCents ?? 0) === (b.washSaleCents ?? 0) &&
+      (a.marketDiscountCents ?? 0) === (b.marketDiscountCents ?? 0),
   );
   if (!paired) {
     const aligned = alignRows(
@@ -130,6 +135,7 @@ export function lockPassingLots(original: NormalizedPage, repaired: NormalizedPa
         row.proceedsCents !== verified.proceedsCents ||
         row.basisCents !== verified.basisCents ||
         (row.washSaleCents ?? 0) !== (verified.washSaleCents ?? 0) ||
+        (row.marketDiscountCents ?? 0) !== (verified.marketDiscountCents ?? 0) ||
         row.gainLossCents !== verified.gainLossCents
       );
     });
