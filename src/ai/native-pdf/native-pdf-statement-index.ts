@@ -18,11 +18,11 @@ interface ScopeGroup<T extends BrokerScope> {
 }
 
 interface KeyAggregate {
-  sum: number;
+  sum: bigint;
   hasUndefined: boolean;
   allWholeDollar: boolean;
-  roundedLow: number;
-  roundedHigh: number;
+  roundedLow: bigint;
+  roundedHigh: bigint;
 }
 
 interface BucketAggregate {
@@ -46,7 +46,7 @@ interface OverlappingBucket {
 }
 
 function emptyKeyAggregate(): KeyAggregate {
-  return { sum: 0, hasUndefined: false, allWholeDollar: true, roundedLow: 0, roundedHigh: 0 };
+  return { sum: 0n, hasUndefined: false, allWholeDollar: true, roundedLow: 0n, roundedHigh: 0n };
 }
 
 export function emptyAmountsAggregate(count: number): BucketAggregate {
@@ -55,7 +55,7 @@ export function emptyAmountsAggregate(count: number): BucketAggregate {
 
 function computeKeyAggregate(rows: readonly SaleAmounts[], key: (typeof amountKeys)[number]): KeyAggregate {
   const nonnegative = key === "washSaleCents";
-  let sum = 0;
+  let sum = 0n;
   let hasUndefined = false;
   let allWholeDollar = true;
   for (const row of rows) {
@@ -63,22 +63,26 @@ function computeKeyAggregate(rows: readonly SaleAmounts[], key: (typeof amountKe
     if (value === undefined) {
       hasUndefined = true;
     } else {
-      sum = sumSafeCents([sum, value]);
+      sum += BigInt(value);
       if (value % 100 !== 0) allWholeDollar = false;
     }
   }
   let roundedLow = sum;
   let roundedHigh = sum;
   if (allWholeDollar && rows.length > 0) {
-    roundedLow = 0;
-    roundedHigh = 0;
+    roundedLow = 0n;
+    roundedHigh = 0n;
     for (const row of rows) {
       const [low, high] = printedInterval(row[key], true, nonnegative);
-      roundedLow = sumSafeCents([roundedLow, low]);
-      roundedHigh = sumSafeCents([roundedHigh, high]);
+      roundedLow += BigInt(low);
+      roundedHigh += BigInt(high);
     }
   }
   return { sum, hasUndefined, allWholeDollar, roundedLow, roundedHigh };
+}
+
+function safeAggregateCents(value: bigint): number {
+  return sumSafeCents([Number(value)]);
 }
 
 function computeBucketAggregate(rows: readonly SaleAmounts[]): BucketAggregate {
@@ -98,17 +102,22 @@ export function crossfootBucketAggregate(summary: SaleAmounts & { rowCount?: num
   if (summary.rowCount !== undefined && summary.rowCount !== aggregate.count) issues.push("row count");
   for (const key of amountKeys) {
     const total = summary[key];
-    if (total === undefined && key !== "washSaleCents") continue;
-    const stats = aggregate.keys[key];
-    const diff = Math.abs(sumSafeCents([total ?? 0, -stats.sum]));
     const label = key.replace("Cents", "");
+    if (total === undefined) {
+      if (key !== "washSaleCents") continue;
+      if (aggregate.keys[key].sum !== 0n) issues.push(label);
+      continue;
+    }
+    const stats = aggregate.keys[key];
+    const sum = safeAggregateCents(stats.sum);
+    const diff = Math.abs(sumSafeCents([total, -sum]));
     if (key !== "washSaleCents" && stats.hasUndefined) issues.push(label);
     else if (diff !== 0) {
-      const rounded = summary.wholeDollar === true && total !== undefined && total % 100 === 0;
+      const rounded = summary.wholeDollar === true && total % 100 === 0;
       const nonnegative = key === "washSaleCents";
       const [low, high] = printedInterval(total, rounded, nonnegative);
-      const detailLow = stats.allWholeDollar ? stats.roundedLow : stats.sum;
-      const detailHigh = stats.allWholeDollar ? stats.roundedHigh : stats.sum;
+      const detailLow = stats.allWholeDollar ? safeAggregateCents(stats.roundedLow) : sum;
+      const detailHigh = stats.allWholeDollar ? safeAggregateCents(stats.roundedHigh) : sum;
       const feasible = low <= detailHigh && high >= detailLow;
       (rounded && aggregate.count && feasible ? rounding : issues).push(label);
     }

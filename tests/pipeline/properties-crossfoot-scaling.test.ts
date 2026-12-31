@@ -333,6 +333,59 @@ describe("verifyStatementTotals indexed reconciliation and scaling", () => {
     );
   });
 
+  it("verifies reported proceeds when the unreported basis sum overflows the safe integer range", () => {
+    const basis = 6_000_000_000_000_000;
+    const pages = [
+      makePage(
+        0,
+        [
+          {
+            payerOrEmployerName: "Acme Broker",
+            accountLast4: "1001",
+            form8949Box: "A",
+            term: "short",
+            covered: true,
+            proceedsCents: 200_000,
+            rowCount: 2,
+          },
+        ],
+        [],
+      ),
+      makePage(
+        1,
+        [],
+        [
+          {
+            payerOrEmployerName: "Acme Broker",
+            accountLast4: "1001",
+            form8949Box: "A",
+            term: "short",
+            covered: true,
+            source: "1099-b",
+            proceedsCents: 100_000,
+            basisCents: basis,
+            washSaleCents: 0,
+          },
+          {
+            payerOrEmployerName: "Acme Broker",
+            accountLast4: "1001",
+            form8949Box: "A",
+            term: "short",
+            covered: true,
+            source: "1099-b",
+            proceedsCents: 100_000,
+            basisCents: basis,
+            washSaleCents: 0,
+          },
+        ],
+      ),
+    ];
+    const result = verifyStatementTotals(pages);
+    expect(result.mismatches.size).toBe(0);
+    expect(result.kept).toHaveLength(2);
+    expect(result.corroborated.has(0)).toBe(true);
+  });
+
   it.each([
     ["distinct accounts across two pages", "distinct-2p", 0],
     ["distinct accounts across separate pages", "distinct-many-p", 0],
