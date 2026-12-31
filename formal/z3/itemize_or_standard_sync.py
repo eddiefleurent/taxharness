@@ -193,7 +193,7 @@ def _casualty(case: dict) -> tuple[dict | None, int, int, int]:
     return final, disaster, final["scheduleALine15CasualtyLossCents"], form["sectionBScheduleALine16LossCents"]
 
 
-def itemize_or_standard_sync_expected(case: dict) -> dict:
+def itemize_or_standard_sync_expected(case: dict, qbi_worksheet=None) -> dict:
     case = {"extras": {}, "ltc": {}, "investmentInterest": 0, "mcc": 0, "selfEmployedHealth": 0, "partnershipCharity": 0, **case}
     entry, mode, agi, status, interest = case["input"], case["mode"], case["agi"], case["status"], case["investmentInterest"]
     raw_a, form_8396 = entry.get("scheduleA"), entry.get("form8396", {})
@@ -212,6 +212,8 @@ def itemize_or_standard_sync_expected(case: dict) -> dict:
 
     def qbi_at(income: int) -> dict:
         probes.append(income)
+        if qbi_worksheet:
+            return qbi_worksheet(income)
         return {"probe": income, "qbiDeductionCents": max(0, income) // 10}
 
     limited = qbi_at(agi - common - before) if _reduction(before, agi - common, case) > 0 else None
