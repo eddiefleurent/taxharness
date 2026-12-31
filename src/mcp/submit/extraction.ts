@@ -1,9 +1,7 @@
-import { FORM_1099_Q_UNCONFIRMED_REVIEW_WARNING, form1099QNeedsReview, sanitizeSchemaIssues } from "../../ai/index.js";
+import { sanitizeSchemaIssues } from "../../ai/index.js";
 import type { CopySupersessionWork } from "../../pipeline/copy-supersession.js";
-import { hasRetainedForm1095As } from "../../pipeline/dedupe-form1095a.js";
 import { createNativeRecordSinks } from "../../pipeline/ingest-records.js";
 import { assembleEducationHealth, type NativeEducationHealth } from "../../pipeline/native-pdf/native-education-health.js";
-import { isNativePriorYear1040Candidate } from "../../pipeline/native-pdf/native-prior-return.js";
 import type { NativeSpecialForms } from "../../pipeline/native-pdf/native-special-forms.js";
 import { assemblePostExtractionRecords, createNativeAssemblyMeta } from "../../pipeline/post-extract-assembly.js";
 import { mergeDraftIso } from "../../pipeline/return-merge.js";
@@ -15,7 +13,6 @@ import {
   emptyPriorProvenance,
   isForm8962Populated,
   mergeSubmittedProvenance,
-  trackDocProvenanceHashes,
 } from "../../workspace/submitted-provenance.js";
 import { resolveInlineDraft } from "../core/inline-draft.js";
 import type { McpToolCallResult } from "../core/protocol.js";
@@ -33,18 +30,16 @@ import {
   mergeSubmittedPathDigests,
 } from "./assembly.js";
 import { mergeSubmittedLots } from "./capital.js";
-import { checkEngineBoxes, reconcileSubmittedPages } from "./crossfoot.js";
+import { reconcileSubmittedPages } from "./crossfoot.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "./definition.js";
-import { documentIdDigestFor, pathDigestFor } from "./digests.js";
-import { appendValidatedNativeRow, processNativeArrays, resolveSubmittedPriors } from "./native.js";
-import { attributeEngineRow, parseSubmitOwnerHints, reportOwnerConflict, reportUncertainOwners } from "./owner.js";
-import { createSubmittedPageRegistry, paginatedStatementError, unknownDocumentKeysError, validatePaginatedPage } from "./pages.js";
-import { type DocState, engineRecord, type Finding, isNativeRow, isRecord, NATIVE_ONLY_KEYS, rowsForDocument } from "./records.js";
+import { processSubmittedDocument, type SubmittedDocumentContext } from "./extraction-doc.js";
+import { resolveSubmittedPriors } from "./native.js";
+import { parseSubmitOwnerHints } from "./owner.js";
+import { createSubmittedPageRegistry, paginatedStatementError, unknownDocumentKeysError } from "./pages.js";
+import { type DocState, type Finding, isRecord } from "./records.js";
 import type { EngineSpecialForms, SpecialContrib } from "./special.js";
 import {
-  checkDocumentTaxYearMismatch,
   computeDeduplicatedCount,
-  maybeAddEmptyReadFinding,
   parseSubmittedDraftBaseline,
   persistedSubmitReviewFindings,
   pushIsoMergeWarnings,
@@ -112,132 +107,33 @@ export async function dispatchLocalSubmitExtraction(
   const form8962Populated = isForm8962Populated(draft);
   const warningsList: Finding[] = [];
   const reservePage = createSubmittedPageRegistry();
-  let totalRows = 0;
+  const docCtx: SubmittedDocumentContext = {
+    taxYear,
+    filingStatus,
+    scheduleCOwner,
+    ownerHints: ownerHintsResult.ownerHints,
+    draft,
+    newSinks,
+    assemblyMeta,
+    docNumbers,
+    newLots,
+    eduPages,
+    specialPages,
+    engineSpecial,
+    docStates,
+    eduContrib,
+    specialContrib,
+    skippedForm1095As,
+    form8962Populated,
+    priorProvenance,
+    warningsList,
+    reservePage,
+    totalRows: 0,
+  };
 
   for (const [docIndex, rawDoc] of pages.entries()) {
-    const state: DocState = { pathDigest: null, extracted: [], counts: {}, findings: [] };
-    docStates.push(state);
-    const f1098Before = newSinks.form1098s.length;
-    const addFinding = (f: Finding) => state.findings.push(f);
-    if (!isRecord(rawDoc)) {
-      addFinding({ code: "invalid_document", message: "Document entry must be an object and was skipped." });
-      continue;
-    }
-    const explicitPage =
-      typeof rawDoc.pageNumber === "number" && Number.isSafeInteger(rawDoc.pageNumber) && rawDoc.pageNumber > 0
-        ? rawDoc.pageNumber
-        : undefined;
-    state.pageNumber = explicitPage ?? docIndex + 1;
-    state.explicitPageNumber = explicitPage;
-    state.pathDigest = pathDigestFor(rawDoc.sourcePath) ?? documentIdDigestFor(rawDoc.documentId);
-    const docId = state.pathDigest ?? `single:${docIndex}`;
-    const documentNumber = docNumbers.get(docId) ?? docNumbers.size + 1;
-    docNumbers.set(docId, documentNumber);
-    if (!reservePage(state, rawDoc, explicitPage)) continue;
-    if (
-      (rawDoc.legibility !== undefined && rawDoc.legibility !== "clear") ||
-      (Array.isArray(rawDoc.uncertainFields) && rawDoc.uncertainFields.length > 0)
-    ) {
-      addFinding({
-        code: "legibility",
-        message: "Verify the extracted values against the source page because the page or individual fields were marked unclear.",
-        pathDigest: state.pathDigest,
-      });
-    }
-    const arrays = rowsForDocument(rawDoc, state, addFinding);
-    const pageError = validatePaginatedPage(
-      rawDoc,
-      state,
-      taxYear,
-      Object.values(arrays).some((rows) => rows?.length),
-    );
-    if (pageError) return localResult({ error: pageError, pageNumber: state.pageNumber }, true);
-    if (checkDocumentTaxYearMismatch(rawDoc, arrays, state, taxYear, addFinding)) continue;
-    const engineMeta = { assembly: assemblyMeta, documentNumber, docId, scheduleCOwner };
-    const nativeArrays: Record<string, unknown[]> = {};
-    for (const [key, rows] of Object.entries(arrays)) {
-      if (!rows) continue;
-      totalRows += rows.length;
-      if (totalRows > 10_000) return localResult({ error: "Invalid documents: too many records." }, true);
-      rows.forEach((rawRow, rowIndex) => {
-        if (!isRecord(rawRow)) {
-          addFinding({
-            code: "schema_validation",
-            message: "Record must be an object and was not imported.",
-            path: `${key}[${rowIndex}]`,
-            pathDigest: state.pathDigest,
-          });
-          return;
-        }
-        if (NATIVE_ONLY_KEYS.has(key) || isNativeRow(rawRow)) {
-          appendValidatedNativeRow(key, rawRow, rowIndex, state, nativeArrays, addFinding);
-        } else {
-          checkEngineBoxes(key, rawRow, rowIndex, state, taxYear);
-          const form1099QCount = newSinks.form1099Qs.length;
-          const { row, notice, conflict } = attributeEngineRow(key, rawRow, rowIndex, ownerHintsResult.ownerHints, filingStatus);
-          const stored = engineRecord(key, row, docIndex, rowIndex, state, newSinks, newLots, undefined, engineMeta, engineSpecial);
-          if (stored && notice) reportUncertainOwners(state, [notice], warningsList);
-          if (stored && conflict) reportOwnerConflict(state, conflict, warningsList);
-          for (const record of newSinks.form1099Qs.slice(form1099QCount))
-            if (form1099QNeedsReview(record)) warningsList.push({ code: "form_1099_q", message: FORM_1099_Q_UNCONFIRMED_REVIEW_WARNING });
-        }
-      });
-    }
-    const eduBefore = eduPages.length;
-    const specialBefore = specialPages.length;
-    if (Object.keys(nativeArrays).length > 0 || isRecord(rawDoc.priorYearForm1040)) {
-      processNativeArrays({
-        nativeArrays,
-        rawDoc,
-        taxYear,
-        filingStatus,
-        ownerHints: ownerHintsResult.ownerHints,
-        scheduleCOwner,
-        docIndex,
-        documentNumber,
-        docId,
-        state,
-        sinks: newSinks,
-        meta: assemblyMeta,
-        eduPages,
-        specialPages,
-        warnings: warningsList,
-      });
-    }
-    const eduPage = eduPages.length > eduBefore ? eduPages[eduPages.length - 1] : undefined;
-    const specialPage = specialPages.length > specialBefore ? specialPages[specialPages.length - 1] : undefined;
-    const hasPersisted1095A = hasRetainedForm1095As(draft.form8962, draft.form1095As);
-    trackDocProvenanceHashes(
-      state,
-      newSinks.form1098s.slice(f1098Before),
-      eduPage?.form1095As,
-      priorProvenance,
-      form8962Populated,
-      skippedForm1095As,
-      hasPersisted1095A,
-    );
-    eduContrib[docIndex] = {
-      form1098T: Boolean(eduPage?.form1098Ts.length),
-      form1095A: Boolean(eduPage?.form1095As.length),
-      hasCorrected1095A: Boolean(eduPage?.form1095As.some((row) => row.corrected === true)),
-      documentNumber,
-    };
-    specialContrib[docIndex] = {
-      form1099Ltc: (state.counts.form1099Ltcs ?? 0) > 0,
-      form1099C: (state.counts.form1099Cs ?? 0) > 0,
-      scheduleK1: (state.counts.scheduleK1s ?? 0) > 0,
-      ...(specialPage?.scheduleK1s?.length ? { scheduleK1Records: specialPage.scheduleK1s } : {}),
-    };
-    const hasSpecialContrib = Boolean(
-      specialContrib[docIndex]?.form1099Ltc || specialContrib[docIndex]?.form1099C || specialContrib[docIndex]?.scheduleK1,
-    );
-    maybeAddEmptyReadFinding(
-      rawDoc,
-      state,
-      arrays,
-      eduPage !== undefined || specialPage !== undefined || hasSpecialContrib || isNativePriorYear1040Candidate(state.page, taxYear),
-      addFinding,
-    );
+    const docOutcome = processSubmittedDocument(rawDoc, docIndex, docCtx);
+    if (!docOutcome.ok) return localResult(docOutcome.payload, true);
   }
 
   const yearsByDigest = { ...priorProvenance.priorYearsByDigest };
