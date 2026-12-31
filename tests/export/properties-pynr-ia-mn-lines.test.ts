@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ExportReconciliationError } from "../../src/export/reconcile/runtime-reconcile-shared.js";
 import { IA_126_FIELDS } from "../../src/export/states/pynr-ia-ks-mo-field-maps.js";
+import { iaPyNrLines } from "../../src/export/states/pynr-midwest-south-lines.js";
 import { MN_M1NR_FIELDS } from "../../src/export/states/pynr-wi-mn-ut-field-maps.js";
 import {
   fillStatePlanSpecs,
@@ -225,7 +226,10 @@ function buildMnPyNrDraft(opts: {
   };
 }
 
-function buildIaAbsorbedEitcDraft(): TaxReturnInputDraft {
+function buildIaAbsorbedEitcDraft(opts: { iaWagesCents?: number; ratio?: number; ptetCents?: number } = {}): TaxReturnInputDraft {
+  const iaWagesCents = opts.iaWagesCents ?? 4_252_500;
+  const ratio = opts.ratio ?? 0.72742;
+  const ptetCents = opts.ptetCents ?? 0;
   return {
     taxYear: 2025,
     filingStatus: "hoh",
@@ -236,10 +240,10 @@ function buildIaAbsorbedEitcDraft(): TaxReturnInputDraft {
         id: "w2-ia",
         owner: "primary",
         employer: "Iowa Employer",
-        box1WagesCents: 4_252_500,
+        box1WagesCents: iaWagesCents,
         box2FedWithheldCents: 0,
         state: "IA",
-        box16StateWagesCents: 4_252_500,
+        box16StateWagesCents: iaWagesCents,
         box17StateWithheldCents: 0,
       },
     ],
@@ -249,6 +253,18 @@ function buildIaAbsorbedEitcDraft(): TaxReturnInputDraft {
       dependents: [{ age: 3, qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" }],
     },
     earnedIncomeCredit: { qualifyingChildrenCount: 1, allRequiredSsnsValidForEmployment: true, meetsAgeAndResidencyRules: true },
+    ...(ptetCents > 0
+      ? {
+          k1s: [
+            {
+              entityName: "Iowa Pass-Through LLC",
+              entityType: "P" as const,
+              nonpassiveIncomeCents: 0,
+              ptetElections: [{ state: "IA" as const, entityPtetPaidCents: ptetCents, ownerCreditCents: ptetCents }],
+            },
+          ],
+        }
+      : {}),
     partYearStates: [
       {
         state: "IA",
@@ -256,8 +272,8 @@ function buildIaAbsorbedEitcDraft(): TaxReturnInputDraft {
         startDate: "2025-01-01",
         endDate: "2025-07-31",
         residentDays: 212,
-        apportionmentRatio: 0.72742,
-        stateSourceIncomeCents: 3_093_357,
+        apportionmentRatio: ratio,
+        stateSourceIncomeCents: Math.round(iaWagesCents * ratio),
       },
     ],
   };
@@ -464,6 +480,33 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
     }
     if (!(rejection instanceof ExportReconciliationError)) throw new Error("expected tampered line 16 to be rejected");
     expect(rejection.issues.map((issue) => issue.field)).toContain("ia_1040:balance_after_other_state");
+  });
+
+  it("balances IA part-year tax with both absorbed EITC and refundable PTET", () => {
+    const draft = buildIaAbsorbedEitcDraft({ iaWagesCents: 4_467_300, ratio: 0.7282, ptetCents: 15_000 });
+    const result = calculateReturn(draft);
+    const plan = planStatePdfExports(draft, result).find((p) => p.code === "IA");
+    const spec = plan?.specs.find((s) => s.key === "ia_1040");
+    if (!plan || !spec) throw new Error("expected IA 1040 plan");
+    expect(plan.stateReturn.totalTaxCents).toBe(25_000);
+    expect(plan.stateReturn.absorbedRefundableCreditsCents).toBe(25_000);
+
+    const values = spec.mapFields(draft, plan.stateReturn, result, plan.residency);
+    const printed = (field: string) => parseIaCents(values.text, field);
+    expect(printed(IA_1040_FIELDS.balanceAfterPartYear)).toBe(50_000);
+    expect(printed(IA_1040_FIELDS.eitc)).toBe(10_000);
+    expect(printed(IA_1040_FIELDS.otherRefundable)).toBe(15_000);
+    expect(printed(IA_1040_FIELDS.totalPayments)).toBe(25_000);
+    expect(printed(IA_1040_FIELDS.amountDueBeforePenalty)).toBe(25_000);
+    expect(printed(IA_1040_FIELDS.totalAmountDue)).toBe(25_000);
+    expect(printed(IA_1040_FIELDS.refund)).toBe(0);
+    expect(() => reconcileStateReadback(spec, values, draft, plan.stateReturn, result, plan.residency)).not.toThrow();
+
+    const eitcOnlyAbsorbed = { ...plan.stateReturn, absorbedRefundableCreditsCents: 10_000 };
+    const lines = iaPyNrLines(draft, eitcOnlyAbsorbed, result);
+    expect(lines.balanceAfterPartYear).toBe(50_000);
+    expect(lines.eitc).toBe(10_000);
+    expect(lines.totalPayments).toBe(25_000);
   });
 
   it.skipIf(!HAVE_IA_MN_PDFS)(

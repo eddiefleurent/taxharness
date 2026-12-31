@@ -85,8 +85,13 @@ export function iaPyNrLines(
     stateLineCents(s, "Tax") ?? sumSafeCents([s.totalTaxCents, absorbedCents, otherStateCredit, -(s.localTaxCents ?? 0)]);
   const balanceAfterOtherState = Math.max(0, sumSafeCents([balanceAfterPartYear, -otherStateCredit]));
   const ptetTotalCents = ptetCreditTotalCentsOf(s);
-  const creditPool = Math.max(0, sumSafeCents([s.refundableCreditsCents ?? 0, absorbedCents, -ptetTotalCents]));
-  const eitc = Math.min(creditPool, stateLineCents(s, "4b") ?? 0);
+  const eitcLine = stateLineCents(s, "4b");
+  const cdccLine = stateLineCents(s, "4c");
+  const creditPool =
+    eitcLine !== undefined || cdccLine !== undefined
+      ? sumSafeCents([eitcLine ?? 0, cdccLine ?? 0])
+      : Math.max(0, sumSafeCents([s.refundableCreditsCents ?? 0, absorbedCents, -ptetTotalCents]));
+  const eitc = Math.min(creditPool, eitcLine ?? 0);
   const cdcc = sumSafeCents([creditPool, -eitc]);
   const pyCredit = Math.max(0, sumSafeCents([fullTax, -balanceAfterPartYear]));
   return {
