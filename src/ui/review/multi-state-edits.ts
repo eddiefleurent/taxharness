@@ -10,7 +10,8 @@ import type { TaxCalculationResult } from "../../tax/results.js";
 
 export type ResidencyKind = StateResidency["residency"];
 export type ResidencyStateCode = StateResidency["state"];
-type ResidencyMoneyField = "stateSourceIncomeCents" | "doubleTaxedIncomeCents" | "actualOtherStateTaxPaidCents";
+type ResidencyMoneyField =
+  "stateSourceIncomeCents" | "coSourceModifiedAmtiCents" | "doubleTaxedIncomeCents" | "actualOtherStateTaxPaidCents";
 export type OstcMoneyField = "doubleTaxedIncomeCents" | "actualOtherStateTaxPaidCents";
 
 export const RESIDENCY_OPTIONS: readonly { value: ResidencyKind; label: string }[] = [
