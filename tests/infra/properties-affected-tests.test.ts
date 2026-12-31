@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { computeAffectedTests, createAffectedResolver } from "../../scripts/verify/affected-tests.js";
+import { analyzeEagerly, analyzeInParallel } from "../../scripts/verify/affected-analyze.js";
+import { type AffectedResult, computeAffectedTests, createAffectedResolver } from "../../scripts/verify/affected-tests.js";
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
 const workspaces: string[] = [];
@@ -395,6 +396,13 @@ describe("affected-tests global triggers and meta tests", () => {
 const IMPORT_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g;
 const REPO_ROOT = process.cwd();
 
+let cachedRepoResolver: ((changedInput: readonly string[]) => AffectedResult) | undefined;
+
+function repoResolver(): (changedInput: readonly string[]) => AffectedResult {
+  cachedRepoResolver ??= createAffectedResolver(REPO_ROOT);
+  return cachedRepoResolver;
+}
+
 function listFiles(dir: string, keep: (name: string) => boolean): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(path.join(REPO_ROOT, dir), { withFileTypes: true })) {
@@ -426,7 +434,7 @@ describe("affected-tests soundness on this repository", () => {
     const sources = new Set(listFiles("src", (name) => /\.tsx?$/.test(name)));
     const tests = listFiles("tests", (name) => /\.test\.tsx?$/.test(name));
     const importers = directImporters(tests, sources);
-    const select = createAffectedResolver(REPO_ROOT);
+    const select = repoResolver();
     const imported = [...importers.keys()].sort();
     expect(imported.length).toBeGreaterThan(20);
     runProperty({
@@ -443,7 +451,7 @@ describe("affected-tests soundness on this repository", () => {
   }, 15_000);
 
   it("narrows barrel fan-out for a leaf module re-exported by src/ai/index.ts", () => {
-    const select = createAffectedResolver(REPO_ROOT);
+    const select = repoResolver();
     const leaf = select(["src/ai/decisions.ts"]);
     const barrel = select(["src/ai/index.ts"]);
     expect(leaf.fullSuite).toBe(false);
@@ -452,21 +460,21 @@ describe("affected-tests soundness on this repository", () => {
   });
 
   it("keeps doc-only README.md edits narrow without pulling in external dynamic loaders", () => {
-    const select = createAffectedResolver(REPO_ROOT);
+    const select = repoResolver();
     const readme = select(["README.md"]);
     expect(readme.fullSuite).toBe(false);
     expect(readme.affected.length).toBeLessThan(20);
   });
 
   it("keeps unrelated leaf src edits below the dynamic-loader fan-out floor", () => {
-    const select = createAffectedResolver(REPO_ROOT);
+    const select = repoResolver();
     const leaf = select(["src/export/pdf-font-sanitize.ts"]);
     expect(leaf.fullSuite).toBe(false);
     expect(leaf.affected.length).toBeLessThan(100);
   });
 
   it("does not treat biome.json as a full-suite trigger", () => {
-    const select = createAffectedResolver(REPO_ROOT);
+    const select = repoResolver();
     const result = select(["biome.json"]);
     expect(result.fullSuite).toBe(false);
   });
@@ -483,19 +491,39 @@ function runCli(root: string, changed: readonly string[]): z.infer<typeof CliOut
 }
 
 describe("affected-tests CLI", () => {
-  it("matches the in-process resolver for fixture and repository change sets", () => {
+  it("matches the in-process resolver for fixture change sets", () => {
     const fixture = workspace(barrelFiles({ modules: generateWorldModules(), changedModule: 0 }));
-    for (const [root, changed] of [
-      [fixture, ["src/lib/m0.ts"]],
-      [fixture, ["src/lib/index.ts", "tests/unrelated.test.ts"]],
-      [REPO_ROOT, ["src/security/pdf-tree.ts", "src/export/pdf-font-sanitize.ts"]],
-      [REPO_ROOT, ["src/ai/decisions.ts"]],
-    ] as const) {
-      const expected = computeAffectedTests(root, changed);
-      const cli = runCli(root, changed);
+    const select = createAffectedResolver(fixture);
+    for (const changed of [["src/lib/m0.ts"], ["src/lib/index.ts", "tests/unrelated.test.ts"]] as const) {
+      const expected = select(changed);
+      const cli = runCli(fixture, changed);
       expect(cli.affected).toEqual(expected.affected);
       expect(cli.fullSuite).toBe(expected.fullSuite);
     }
     expect(runCli(fixture, ["package.json"]).fullSuite).toBe(true);
   }, 20_000);
+
+  it("matches the in-process resolver for repository change sets", () => {
+    const select = repoResolver();
+    for (const changed of [["src/security/pdf-tree.ts", "src/export/pdf-font-sanitize.ts"], ["src/ai/decisions.ts"]] as const) {
+      const expected = select(changed);
+      const cli = runCli(REPO_ROOT, changed);
+      expect(cli.affected).toEqual(expected.affected);
+      expect(cli.fullSuite).toBe(expected.fullSuite);
+    }
+  }, 20_000);
+
+  it("falls back to eager analysis for empty and small file sets in analyzeInParallel", async () => {
+    const fixture = workspace({
+      "src/a.ts": "export const a = 1;\n",
+      "tests/a.test.ts": 'import { a } from "../src/a.js";\nexport const v = a;\n',
+    });
+    const empty = await analyzeInParallel(fixture, [], new Set());
+    expect(empty.size).toBe(0);
+    const files = ["src/a.ts", "tests/a.test.ts"];
+    const topNames = new Set(["src", "tests"]);
+    const parallel = await analyzeInParallel(fixture, files, topNames);
+    const eager = new Map(analyzeEagerly({ root: fixture, files, topNames: [...topNames] }));
+    expect(parallel).toEqual(eager);
+  });
 });
