@@ -18,10 +18,11 @@ import {
   stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
-import { dependentCount, exemptionCount, jointSpouseAgiPortionsCents, stateAgiCents, treasuryInterestCents } from "../northeast-helpers.js";
+import { exemptionCount, stateAgiCents, treasuryInterestCents } from "../northeast-helpers.js";
 import { ownStateRefundCents, stateRefundSubtraction } from "../own-state-refund.js";
 import { proratedDeductionApportionment } from "../part-year-methods.js";
 import type { StateFederalContext, StateModule } from "../types.js";
+import { buildDeApportionment, computeDeSeparateSpouseTax } from "./de-separate-tax.js";
 
 const DE_RATES = [0, 22_000, 39_000, 48_000, 52_000, 55_500, 66_000];
 const DE_TOPS = [2_000, 5_000, 10_000, 20_000, 25_000, 60_000];
@@ -268,40 +269,32 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
   const { deductionCents, usedItemized: itemizing } = resolveStateDeduction(input, standardWithSeniorCents, itemizedCents);
   const taxableCents = Math.max(0, sumSafeCents([agiCents, -deductionCents]));
   const taxOn = (amount: number) => computeProgressiveTaxCents(amount, DE_TOPS, DE_RATES, input.roundingMode);
-  let beforeCreditCents = taxOn(taxableCents);
-  let separateElected = false;
+  const jointBeforeCreditCents = taxOn(taxableCents);
+  let beforeCreditCents = jointBeforeCreditCents;
   const deResidency = input.partYearStates?.find((entry) => entry.state === "DE")?.residency ?? "full_year";
   const deNonresident = deResidency === "nonresident";
   const fullYear = deResidency === "full_year";
   const creditCents = DE_PERSONAL_CREDIT_CENTS * (exemptionCount(input) + (pAge60 ? 1 : 0) + (sAge60 ? 1 : 0));
-  let effectiveCreditCents = creditCents;
-  if (agiCents > 0) {
-    const portions = jointSpouseAgiPortionsCents(input, federal, baseAgiCents, federal.spouseSocialSecurityTaxableCents ?? 0);
-    if (portions) {
-      const pAgi = Math.max(0, sumSafeCents([portions.primaryCents, -pensionExclusion.pExclusion]));
-      const sAgi = Math.max(0, sumSafeCents([portions.spouseCents, -pensionExclusion.sExclusion]));
-      const pDed = itemizing
-        ? math.applyRationalRate(itemizedCents, 1n, 2n)
-        : sumSafeCents([DE_STANDARD.single, d(2_500) * (pSenior + Number(input.primaryBlind === true))]);
-      const sDed = itemizing
-        ? sumSafeCents([itemizedCents, -pDed])
-        : sumSafeCents([DE_STANDARD.single, d(2_500) * (sSenior + Number(input.spouseBlind === true))]);
-      const pTax = taxOn(Math.max(0, sumSafeCents([pAgi, -pDed])));
-      const sTax = taxOn(Math.max(0, sumSafeCents([sAgi, -sDed])));
-      const combinedTax = sumSafeCents([pTax, sTax]);
-      const pCap = Math.min(pTax, DE_PERSONAL_CREDIT_CENTS * (1 + (pAge60 ? 1 : 0)));
-      const sCap = Math.min(sTax, DE_PERSONAL_CREDIT_CENTS * (1 + (sAge60 ? 1 : 0)));
-      const sepCredit = fullYear ? creditCents : sumSafeCents([pCap, sCap, DE_PERSONAL_CREDIT_CENTS * dependentCount(input)]);
-      const sepWins = fullYear
-        ? combinedTax < beforeCreditCents
-        : Math.max(0, combinedTax - sepCredit) < Math.max(0, beforeCreditCents - creditCents);
-      if (sepWins) {
-        beforeCreditCents = combinedTax;
-        effectiveCreditCents = sepCredit;
-        separateElected = !fullYear;
-      }
-    }
-  }
+  const sep = computeDeSeparateSpouseTax({
+    input,
+    federal,
+    agiCents,
+    baseAgiCents,
+    itemizing,
+    itemizedCents,
+    taxOn,
+    math,
+    pExclusion: pensionExclusion.pExclusion,
+    sExclusion: pensionExclusion.sExclusion,
+    singleStandardCents: DE_STANDARD.single,
+    pSenior,
+    sSenior,
+    pAge60,
+    sAge60,
+    personalCreditCents: DE_PERSONAL_CREDIT_CENTS,
+  });
+  if (fullYear && sep && sep.combinedTaxCents < jointBeforeCreditCents) beforeCreditCents = sep.combinedTaxCents;
+  const effectiveCreditCents = creditCents;
   const appliedPersonalCreditCents = Math.min(beforeCreditCents, effectiveCreditCents);
   const afterPersonalCreditCents = beforeCreditCents - appliedPersonalCreditCents;
   const fullCdccPotentialCents = math.applyRationalRate(federal.childAndDependentCareCreditCents ?? 0, 50n, 100n);
@@ -367,20 +360,19 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
       { line: "28", label: "Delaware income tax", amountCents: taxCents },
     ],
   });
-  return {
-    ...resident,
-    apportionment: proratedDeductionApportionment(
+  const makeApportionment = (taxCentsBase: number, creditsCentsBase: number, useSeparate: boolean) =>
+    proratedDeductionApportionment(
       {
         code: "DE",
         formName: "Form 200-02",
         totalIncomeCents: agiCents,
         deductionCents,
         ratioScale: 10_000n,
-        taxBeforeCredits: (_sourceTaxableCents, prorate) => prorate(beforeCreditCents),
-        ...(separateElected && { warnings: [DE_PYNR_SEPARATE_TAX_WARNING] }),
+        taxBeforeCredits: (_sourceTaxableCents, prorate) => prorate(taxCentsBase),
+        ...(useSeparate && { warnings: [DE_PYNR_SEPARATE_TAX_WARNING] }),
         credits: (taxBeforeCreditsCents, prorate, entry) => {
-          if (entry.residency === "nonresident") return { nonrefundableCents: effectiveCreditCents, refundableCents: 0 };
-          const baseNonrefCents = sumSafeCents([effectiveCreditCents, fullCdccPotentialCents]);
+          if (entry.residency === "nonresident") return { nonrefundableCents: creditsCentsBase, refundableCents: 0 };
+          const baseNonrefCents = sumSafeCents([creditsCentsBase, fullCdccPotentialCents]);
           const afterBaseNonrefCents = Math.max(0, taxBeforeCreditsCents - Math.min(taxBeforeCreditsCents, prorate(baseNonrefCents)));
           const partYearNonrefEitcCents = Math.min(afterBaseNonrefCents, prorate(fullNonrefEitcPotentialCents));
           const partYearRefEitcCents = prorate(fullRefEitcCents);
@@ -393,7 +385,10 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
         lines: { income: "1", deduction: "20", taxable: "21", tax: "28" },
       },
       math,
-    ),
+    );
+  return {
+    ...resident,
+    apportionment: buildDeApportionment({ agiCents, jointBeforeCreditCents, jointCreditCents: creditCents, sep, math, makeApportionment }),
   };
 }
 

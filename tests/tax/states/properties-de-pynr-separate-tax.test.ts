@@ -117,9 +117,9 @@ describe("Delaware PIT-NON separate tax election for joint federal filers (30 De
         const spouseTax = tableTaxCents(spouse - 3_250);
         const separate = primaryTax + spouseTax;
         const separateCredit = Math.min(primaryTax, usd(110)) + Math.min(spouseTax, usd(110));
-        const useSeparate = Math.max(0, separate - separateCredit) < Math.max(0, joint - usd(220));
         const jointSettled = Math.max(0, prorate(joint, ratioBps) - prorate(usd(220), ratioBps));
         const separateSettled = Math.max(0, prorate(separate, ratioBps) - prorate(separateCredit, ratioBps));
+        const useSeparate = separateSettled < jointSettled;
         const { row } = deRow(draft(taxYear, "mfj", primary, spouse, sourced(residency, ratioBps)));
 
         expect(row.totalTaxCents).toBe(useSeparate ? separateSettled : jointSettled);
@@ -216,5 +216,57 @@ describe("Delaware PIT-NON separate tax election for joint federal filers (30 De
     const jointInput = draft(2025, "mfj", 120_000, 4_000, sourced("nonresident", 5_000));
     const jointReadiness = filingReadiness(jointInput, calculateReturn(jointInput));
     expect(jointReadiness.reasons.some((reason) => reason.code === SEPARATE_CODE)).toBe(false);
+  });
+
+  it("does not emit DE_PYNR_SEPARATE_TAX_ELECTION or block filing when apportionment ratio is zero", () => {
+    for (const residency of RESIDENCIES) {
+      const input = draft(2025, "mfj", 60_000, 60_000, {
+        roundingMode: "wholeDollar",
+        federalDependentCredits: { dependents: [] },
+        form2210: { letIrsCalculatePenalty: true },
+        ...sourced(residency, 0),
+      });
+      const { row, result } = deRow(input);
+      expect(row.totalTaxCents).toBe(0);
+      expect(row.warnings.some((warning) => warning.code === SEPARATE_CODE)).toBe(false);
+      const readiness = filingReadiness(input, result);
+      expect(readiness.status).toBe("ready");
+      expect(readiness.reasons.some((reason) => reason.code === SEPARATE_CODE)).toBe(false);
+      expect(readiness.manualSteps.some((step) => step.code === SEPARATE_CODE)).toBe(false);
+    }
+  });
+
+  it("puts the capped age-60 credit on line 44b for nonresident spouses aged 60 and 40", () => {
+    const input = draft(2025, "mfj", 80_000, 5_000, { primaryAge: 60, spouseAge: 40, ...sourced("nonresident", 5_000) });
+    const { row, result } = deRow(input);
+    expect(row.warnings.some((warning) => warning.code === SEPARATE_CODE)).toBe(true);
+    expect(row.lines.find((line) => line.line === "Credits")?.amountCents).toBe(11_000);
+    const fields = mapDe20002Fields(input, row, result, input.partYearStates?.[0]);
+    expect(fields.text[DE_200_02_FIELDS.personalCredits44a]).toBe("55");
+    expect(fields.text[DE_200_02_FIELDS.age60Credits44b]).toBe("55");
+    expect(fields.text[DE_200_02_FIELDS.totalNonrefCredits47]).toBe("110");
+  });
+
+  it("includes the part-year child and dependent care credit on lines 46 and 47 so line 43 - line 47 equals line 48", () => {
+    const input = draft(2025, "mfj", 60_000, 60_000, {
+      dependentCareExpensesCents: usd(5_000),
+      dependentCareQualifyingPersons: 2,
+      ...sourced("part_year", 5_000),
+    });
+    const { row, result } = deRow(input);
+    expect(result.federal.childAndDependentCareCreditCents).toBe(usd(1_000));
+    expect(row.warnings.some((warning) => warning.code === SEPARATE_CODE)).toBe(true);
+    const fields = mapDe20002Fields(input, row, result, input.partYearStates?.[0]);
+    const line43 = Number(fields.text[DE_200_02_FIELDS.taxLiability43]);
+    const line44a = Number(fields.text[DE_200_02_FIELDS.personalCredits44a]);
+    const line44b = Number(fields.text[DE_200_02_FIELDS.age60Credits44b]);
+    const line46 = Number(fields.text[DE_200_02_FIELDS.otherNonrefCredits46]);
+    const line47 = Number(fields.text[DE_200_02_FIELDS.totalNonrefCredits47]);
+    const line48 = Number(fields.text[DE_200_02_FIELDS.balance48]);
+    expect(line44a).toBe(110);
+    expect(line44b).toBe(0);
+    expect(line46).toBe(250);
+    expect(line47).toBe(360);
+    expect(line43 - line47).toBe(line48);
   });
 });
