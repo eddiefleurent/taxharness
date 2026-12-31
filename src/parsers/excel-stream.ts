@@ -299,10 +299,10 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
     if (banner) {
       const titleContext = banner.context;
       if (hasBannerUpdate) {
-        const previousContext = sectionState.context;
+        const resetPending = sectionState.sawBanner;
         if (applySectionBanner(sectionState, banner, rowIndex, isDigitalContext)) {
           const enteringNonIncome = sectionState.context !== undefined && sectionState.context !== "div" && sectionState.context !== "int";
-          closeIncomeBlock(incomeAcc, previousContext !== undefined || enteringNonIncome);
+          closeIncomeBlock(incomeAcc, resetPending || enteringNonIncome);
         }
       }
       if (reopen && (!titleContext || titleContext === "b" || titleContext === "da")) {

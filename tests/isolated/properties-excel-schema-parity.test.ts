@@ -44,7 +44,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
         ],
       },
     ];
-
     for (const bytes of [makeXlsx(sheets), makeXls(sheets)]) {
       const result = await parseExcel1099(bytes);
       expect(result.warnings).toEqual([]);
@@ -90,7 +89,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       ]);
     }
   });
-
   it("prefers explicit options.broker over detected Payer and falls back to Brokerage when multiple payers appear", async () => {
     const singlePayerSheet: FixtureSheet[] = [
       {
@@ -103,7 +101,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
     ];
     const overridden = await parseExcel1099(makeXlsx(singlePayerSheet), { broker: "Explicit Broker" });
     expect(overridden.form1099Divs[0]?.payer).toBe("Explicit Broker");
-
     const multiPayerSheet: FixtureSheet[] = [
       {
         name: "1099-DIV",
@@ -116,13 +113,11 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
     ];
     const fallback = await parseExcel1099(makeXlsx(multiPayerSheet));
     expect(fallback.form1099Divs[0]?.payer).toBe("Brokerage");
-
     const collector = new IncomeIdentityCollector();
     collector.observeRow(["Payer", "Solo Payer"]);
     expect(collector.resolvePayer()).toBe("Solo Payer");
     expect(collector.resolve()).toBeUndefined();
   });
-
   it("warns on unrecognized non-zero box-less monetary rows, increments block.unsupported, and ignores metadata/summary rows", async () => {
     const sheets: FixtureSheet[] = [
       {
@@ -151,7 +146,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
         ],
       },
     ];
-
     for (const bytes of [makeXlsx(sheets), makeXls(sheets)]) {
       const identities = new WeakMap<object, IncomeIdentity>();
       const result = await parseExcel1099(bytes, { incomeIdentities: identities });
@@ -171,7 +165,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       expect(intRecord ? identities.has(intRecord) : true).toBe(false);
     }
   });
-
   it("Property: all seven newly mapped boxes round-trip exact cents across .xlsx and .xls", async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -232,7 +225,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       { numRuns: 30 },
     );
   });
-
   it("Property: unrecognized non-zero monetary rows always emit a review warning in 1099-DIV and 1099-INT sections", async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -263,7 +255,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       { numRuns: 30 },
     );
   });
-
   it("preserves exact eight-decimal fractional strings in cellText and 1099-DA quantities without truncation", async () => {
     expect(cellText({ kind: "number", value: 0.00000001, date: false }, false)).toBe("0.00000001");
     expect(cellText({ kind: "number", value: 0.00000045, date: false }, false)).toBe("0.00000045");
@@ -273,7 +264,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
     expect(cellText({ kind: "number", value: 0.12345678, raw: "0.12345678", date: false }, false)).toBe("0.12345678");
     expect(cellText({ kind: "number", value: 19.989999999999998, raw: "19.989999999999998", date: false }, false)).toBe("19.99");
     expect(cellText({ kind: "number", value: 1500.25, date: false }, false)).toBe("1500.25");
-
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 999_999_999 }), (satoshis) => {
         const value = satoshis / 1e8;
@@ -285,7 +275,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       }),
       { numRuns: 100 },
     );
-
     const daSheets: FixtureSheet[] = [
       {
         name: "1099-DA",
@@ -303,7 +292,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       expect(result.capitalLots[1]?.quantity).toBe(0.12345678);
     }
   });
-
   it("Property: multi-payer sheets preserve per-block payers and identities across .xlsx and .xls and honor options.broker", async () => {
     const payerArb = fc.constantFrom(
       { name: "Fidelity Investments, Inc.", identity: "fidelity investments inc" },
@@ -315,7 +303,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
     const acctPairArb = fc
       .tuple(fc.integer({ min: 10000000, max: 49999999 }), fc.integer({ min: 50000000, max: 99999999 }))
       .map(([a, b]) => [String(a), String(b)] as const);
-
     await fc.assert(
       fc.asyncProperty(
         payerPairArb,
@@ -353,7 +340,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       { numRuns: 30 },
     );
   });
-
   it("Property: single-payer multi-account sheets inherit shared sheet-top payer for every account block across .xlsx and .xls", async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -403,7 +389,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       { numRuns: 24 },
     );
   });
-
   it("Property: in-block conflicts and unsupported rows suppress identity only on the affected block while sibling blocks keep theirs", async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -461,7 +446,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       { numRuns: 24 },
     );
   });
-
   it("Property: cover-sheet payer completes identities, a cover-sheet account is not shared across payers, and lot-section metadata does not leak into later income blocks", async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -522,7 +506,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       { numRuns: 20 },
     );
   });
-
   it("Property: a lot-section account is never assigned to dividend blocks that name different payers", async () => {
     await fc.assert(
       fc.asyncProperty(nonzeroCentsArb, nonzeroCentsArb, fc.boolean(), async (centsA, centsB, useXls) => {
@@ -551,7 +534,6 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       { numRuns: 12 },
     );
   });
-
   it("Property: an income section with no recognized box row does not pass its payer or account to the next section", async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -583,6 +565,35 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
           expect(forms.map((form) => identities.has(form))).toEqual([false]);
         },
       ),
+      { numRuns: 12 },
+    );
+  });
+
+  it("keeps a 1099-DIV tab-top payer and identity behind its first banner while isolating a later 1099-INT section", async () => {
+    await fc.assert(
+      fc.asyncProperty(nonzeroCentsArb, nonzeroCentsArb, fc.boolean(), async (divCents, intCents, useXls) => {
+        const rows = [
+          ["Payer", "Tab Custodian"],
+          ["Account Number", "11112222"],
+          ["1099-DIV"],
+          ["Ordinary Dividends", divCents / 100],
+          ["1099-INT"],
+          ["Payer", "Later Bank"],
+          ["Account Number", "33334444"],
+          ["Interest Income", intCents / 100],
+        ];
+        const sheets: FixtureSheet[] = [{ name: "1099-DIV", rows }];
+        const identities = new WeakMap<object, IncomeIdentity>();
+        const result = await parseExcel1099(useXls ? makeXls(sheets) : makeXlsx(sheets), { incomeIdentities: identities });
+        expect(result.form1099Divs.map((f) => f.payer)).toEqual(["Tab Custodian"]);
+        expect(result.form1099Ints.map((f) => f.payer)).toEqual(["Later Bank"]);
+        expect(result.form1099Divs.map((f) => identities.get(f))).toEqual([
+          { account: "11112222", payer: "tab custodian", taxYear: undefined },
+        ]);
+        expect(result.form1099Ints.map((f) => identities.get(f))).toEqual([
+          { account: "33334444", payer: "later bank", taxYear: undefined },
+        ]);
+      }),
       { numRuns: 12 },
     );
   });
