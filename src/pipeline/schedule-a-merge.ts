@@ -90,7 +90,8 @@ export function mergeScheduleAWithSeeding(args: {
   lumpSumItemizedCents?: number | undefined;
 }): TaxReturnInputDraft["scheduleA"] {
   const incomingSaltCents = args.incoming?.stateAndLocalTaxesCents ?? 0;
-  const incomingExplicit = args.incoming !== undefined && incomingSaltCents !== args.incomingWithheldCents;
+  const incomingExplicit =
+    args.incoming !== undefined && args.incoming.stateAndLocalTaxesCents !== undefined && incomingSaltCents !== args.incomingWithheldCents;
   if (args.base === undefined) {
     if (args.incoming === undefined) return undefined;
     if (incomingExplicit) return args.incoming;

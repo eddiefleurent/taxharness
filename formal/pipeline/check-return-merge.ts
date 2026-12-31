@@ -560,6 +560,10 @@ function verifySaltSeedingConservation(): void {
     seed(explicitBase, undefined, 500_000, 200_000, 200_000) === explicitBase,
     "salt seeding: downward correction mutated explicit base SALT or lost reference equality",
   );
+  assert(
+    seed(autoBase, { mortgageInterestCents: 300_000 }, 500_000, 220_000, 220_000)?.stateAndLocalTaxesCents === 220_000,
+    "salt seeding: omitted incoming SALT wiped out replacement withholding",
+  );
 }
 
 function main(): void {

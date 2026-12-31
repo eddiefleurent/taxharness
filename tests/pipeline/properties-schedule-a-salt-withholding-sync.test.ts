@@ -563,4 +563,24 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
     );
     expect(carriedMerged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(400_000);
   });
+
+  it("keeps replacement withholding when a mortgage-interest-only Schedule A omits SALT alongside a corrected W-2", () => {
+    const origW2 = makeW2("w2-orig", 500_000, false);
+    const corrW2 = makeW2("w2-corr", 220_000, true);
+    const baseDraft = draftOf({ w2s: [origW2], scheduleA: { stateAndLocalTaxesCents: 500_000, mortgageInterestCents: 1_500_000 } });
+    const incomingDraft: TaxReturnInputDraft = { ...draftOf({ w2s: [corrW2] }), scheduleA: { mortgageInterestCents: 300_000 } };
+    const draftMerged = mergeDraftBatch(batchOf(baseDraft, ["orig.pdf"]), { taxInput: incomingDraft, fileKeys: ["corr-1098.pdf"] });
+    const uiMerged = mergeIngestBatch({ taxInput: baseDraft, audit: [], importWarnings: [], totalCostUsd: 0 }, { taxInput: incomingDraft });
+    for (const outcome of [draftMerged, uiMerged]) {
+      expect(outcome.taxInput.w2s).toHaveLength(1);
+      expect(outcome.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(220_000);
+      expect(outcome.taxInput.scheduleA?.mortgageInterestCents).toBe(1_800_000);
+    }
+    const explicitZeroMerged = mergeDraftBatch(batchOf(baseDraft, ["orig.pdf"]), {
+      taxInput: draftOf({ w2s: [corrW2], scheduleA: { stateAndLocalTaxesCents: 0, mortgageInterestCents: 300_000 } }),
+      fileKeys: ["corr-explicit-zero.pdf"],
+    });
+    expect(explicitZeroMerged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(0);
+    expect(explicitZeroMerged.taxInput.scheduleA?.mortgageInterestCents).toBe(1_800_000);
+  });
 });
