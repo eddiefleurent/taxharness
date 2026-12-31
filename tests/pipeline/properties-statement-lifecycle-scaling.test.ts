@@ -417,9 +417,9 @@ describe("indexed statement lifecycle reconciliation and lot cap guard", () => {
         const start = performance.now();
         const result = reconcileCrossBatchKind({ kind: "capitalLots", ...batch });
         fastest = Math.min(fastest, performance.now() - start);
-        expect(result.records).toHaveLength(2 * count);
-        expect(result.supersededExisting).toHaveLength(0);
-        expect(result.warnings.some((w) => w.message.includes("Multiple original Form 1099-B statements"))).toBe(true);
+        expect(result.records).toHaveLength(count);
+        expect(result.supersededExisting).toHaveLength(count);
+        expect(result.warnings.some((w) => w.message.includes("was replaced by a corrected statement"))).toBe(true);
       }
       return fastest;
     };

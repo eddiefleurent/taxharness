@@ -22,6 +22,8 @@ function nonEmptyTrimmed(value: string | undefined | null): string | null {
   return trimmed && trimmed.length > 0 ? trimmed : null;
 }
 
+type StructuredDocumentSources = WeakMap<object, { documentIndex: number }>;
+
 function registerStructuredBrokerLifecycles(
   lifecycles: RecordLifecycles,
   structured: {
@@ -30,6 +32,7 @@ function registerStructuredBrokerLifecycles(
     capitalLots: readonly CapitalLot[];
     tabularIncomeIdentities: IncomeIdentities;
     accountIds?: RecordAccountIds;
+    sources?: StructuredDocumentSources;
   },
 ): void {
   const attach = (
@@ -45,7 +48,7 @@ function registerStructuredBrokerLifecycles(
     const ownerHint = hint === "primary" || hint === "spouse" || hint === "joint" ? hint : null;
     const statementKey =
       kind === "1099_b"
-        ? `structured:1099_b:${normalizeLifecycleParty(broker ?? "")}:${account ?? ""}:${recipient ?? ""}:${index}`
+        ? `structured:1099_b:${structured.sources?.get(record)?.documentIndex ?? ""}:${normalizeLifecycleParty(broker ?? "")}:${account ?? ""}:${recipient ?? ""}:${ownerHint ?? ""}`
         : `structured:${kind}:${account ?? ""}:${index}`;
     lifecycles.set(record, {
       lifecycle: record.corrected === true ? "corrected" : "normal",
@@ -89,7 +92,7 @@ export async function reconcileIngestRecords(input: {
     tabularIncomeIdentities: IncomeIdentities;
     accountIds?: RecordAccountIds;
     brokerIdentities?: WeakMap<object, string>;
-    sources?: WeakMap<object, unknown>;
+    sources?: StructuredDocumentSources;
     sourceFormats?: WeakMap<object, unknown>;
     pdfSources?: WeakMap<object, unknown>;
   };
