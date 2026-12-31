@@ -432,7 +432,7 @@ it("completes in linear time on 2,000-entry shared /Annots and /ExtGState dictio
   const distinctDoc = await PDFDocument.create();
   const distinctAnnots = Array.from({ length: 50 }, (_, d) =>
     distinctDoc.context.register(
-      distinctDoc.context.obj({ Subtype: "Widget", ...Object.fromEntries(Array.from({ length: 1_500 }, (_, i) => [`K${d}_${i}`, i])) }),
+      distinctDoc.context.obj({ Subtype: "Widget", ...Object.fromEntries(Array.from({ length: 5_100 }, (_, i) => [`K${d}_${i}`, i])) }),
     ),
   );
   distinctDoc.addPage().node.set(PDFName.of("Annots"), distinctDoc.context.obj(distinctAnnots));
@@ -524,7 +524,24 @@ it("property: accepts benign custom hex-escaped dictionary keys when not queried
 });
 
 it("rejects oversized /XObject dictionaries that exceed MAX_MEMO_VISITS with too_complex", async () => {
-  const entries = Array.from({ length: 65_540 }, (_, i) => `/X${i} 5 0 R`).join(" ");
+  const entries = Array.from({ length: 250_001 }, (_, i) => `/X${i} 5 0 R`).join(" ");
   const pdf = fixture(`/XObject << ${entries} >>`, "/Contents 4 0 R", "q Q", "").pdf;
   await expect(preflightPdfBytes(encode(pdf), 5_000_000)).rejects.toMatchObject({ reason: "too_complex" });
+});
+
+it("accepts 2,000 pages whose distinct resource dictionaries share fonts and forms", async () => {
+  const doc = await PDFDocument.create();
+  const font = doc.context.register(doc.context.obj({ Type: "Font", Subtype: "Type1", BaseFont: "Helvetica" }));
+  const xobject = doc.context.register(doc.context.stream("q Q", { Type: "XObject", Subtype: "Form", BBox: [0, 0, 10, 10] }));
+  const entries = (prefix: string, length: number, value: unknown) =>
+    Object.fromEntries(Array.from({ length }, (_, i) => [`${prefix}${i}`, value])) as Record<string, number>;
+  for (let page = 0; page < 2_000; page++) {
+    const resources = doc.context.obj({ ...entries("K", 10, 0), Font: entries("H", 15, font), XObject: entries("X", 10, xobject) });
+    doc.addPage().node.set(PDFName.of("Resources"), resources);
+  }
+  const stats = { visitedNodes: 0, formEvaluations: 0, inflatedBytes: 0 };
+  await expect(preflightPdfBytes(await doc.save({ useObjectStreams: false }), 5_000_000, { budgetStats: stats })).resolves.toEqual({
+    compressed: false,
+  });
+  expect(stats.visitedNodes).toBe(2_001);
 });

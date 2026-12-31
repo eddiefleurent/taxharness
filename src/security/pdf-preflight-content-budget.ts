@@ -17,7 +17,7 @@ const MAX_PAGE_TREE_DEPTH = 64;
 const MAX_STREAM_BYTES = 16 * 1024 * 1024;
 const MAX_INFLATED_BYTES = 64 * 1024 * 1024;
 const MAX_FILTER_STAGES = 4;
-const MAX_MEMO_VISITS = 65_536;
+const MAX_MEMO_VISITS = 250_000;
 const LINE_FEED = 0x0a;
 
 type ContentBudgetErrorReason = "too_complex" | "too_large" | "unreadable" | "encrypted";
