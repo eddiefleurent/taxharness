@@ -237,17 +237,32 @@ function legacyDocumentDigest(rawDoc: unknown): string | null {
   return pathDigestFor(rawDoc.documentId);
 }
 
+function digestCounts(items: readonly { pathDigest: string | null }[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    if (item.pathDigest) counts.set(item.pathDigest, (counts.get(item.pathDigest) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export function resolutionDocuments(
   pages: readonly unknown[],
   states: readonly { pageNumber?: number; explicitPageNumber?: number }[],
   documents: readonly { status: string; pathDigest: string | null; pageNumber?: number }[],
 ) {
+  const counts = digestCounts(documents);
   return documents.map((doc, index) => {
     const state = states[index];
     const legacy = doc.pathDigest ? legacyDocumentDigest(pages[index]) : null;
+    const syntheticPage =
+      state !== undefined &&
+      state.explicitPageNumber === undefined &&
+      doc.pageNumber !== undefined &&
+      doc.pathDigest !== null &&
+      counts.get(doc.pathDigest) === 1;
     return {
       ...doc,
-      ...(state && state.explicitPageNumber === undefined && doc.pageNumber !== undefined ? { syntheticPage: true } : {}),
+      ...(syntheticPage ? { syntheticPage: true } : {}),
       ...(legacy && legacy !== doc.pathDigest ? { alternatePathDigests: [legacy] } : {}),
     };
   });
@@ -259,9 +274,10 @@ export function persistedSubmitReviewFindings(
   docStates: readonly DocState[] = [],
 ) {
   const persistedWarnings = warnings.filter((warning) => PERSISTED_SUBMIT_WARNING_CODES.has(warning.code));
+  const counts = digestCounts(docStates);
   const syntheticPages = new Set(
     docStates.flatMap((state) =>
-      state.pathDigest && state.explicitPageNumber === undefined && state.pageNumber !== undefined
+      state.pathDigest && counts.get(state.pathDigest) === 1 && state.explicitPageNumber === undefined && state.pageNumber !== undefined
         ? [`${state.pathDigest}:${state.pageNumber}`]
         : [],
     ),

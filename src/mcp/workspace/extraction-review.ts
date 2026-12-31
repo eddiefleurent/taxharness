@@ -121,6 +121,7 @@ const SalvagedWarningSchema = z.strictObject({
   message: z.string().min(1).max(2000),
   revision: z.number().int().min(1).optional(),
   resolvedAtRevision: z.number().int().min(1).optional(),
+  resolvedAtRevisions: z.array(z.number().int().min(1)).max(500).optional(),
 });
 
 const SIDECAR_REPAIRED_ENTRY: IngestWarningEntry = {

@@ -87,9 +87,18 @@ export function appendSidecarEntries(current: WorkspaceSidecar, added: readonly 
   return { ...current, ingestWarnings: overflow > 0 ? [overflowEntry(overflow), ...kept] : kept };
 }
 
+function resolvedRevisionsOf(entry: IngestWarningEntry): number[] {
+  const revisions = new Set<number>();
+  if (entry.resolvedAtRevision !== undefined) revisions.add(entry.resolvedAtRevision);
+  if (entry.resolvedAtRevisions) {
+    for (const rev of entry.resolvedAtRevisions) revisions.add(rev);
+  }
+  return [...revisions];
+}
+
 function branchState(entries: readonly IngestWarningEntry[], loaded: ExtractionReviewBranch): BranchState | null {
   const earliest = Math.min(
-    ...entries.map((entry) => Math.min(entry.revision ?? loaded.head.head, entry.resolvedAtRevision ?? loaded.head.head)),
+    ...entries.map((entry) => Math.min(entry.revision ?? loaded.head.head, ...resolvedRevisionsOf(entry), loaded.head.head)),
   );
   const revisions = new Set<number>([loaded.record.revision]);
   let oldest: { revision: number; parent: number | null } = loaded.record;
@@ -107,16 +116,54 @@ function inBranch(state: BranchState, revision: number): boolean {
   return state.revisions.has(revision) || (state.oldest.parent === null && revision < state.oldest.revision);
 }
 
-function targetMatches(target: ResolutionTarget, digest: string, entrySynthetic: boolean, page: string): boolean {
+function isResolvedOnBranch(entry: IngestWarningEntry, state: BranchState | null): boolean {
+  const resolved = resolvedRevisionsOf(entry);
+  if (resolved.length === 0) return false;
+  return state ? resolved.some((rev) => inBranch(state, rev)) : true;
+}
+
+function targetMatches(
+  target: ResolutionTarget,
+  digest: string,
+  entrySynthetic: boolean,
+  page: string,
+  allowCrossPageSynthetic: boolean,
+): boolean {
   if (!target.pathDigest) return false;
   if (digest !== target.pathDigest && !target.alternatePathDigests?.includes(digest)) return false;
-  if (target.syntheticPage) return entrySynthetic || page === "-";
+  if (target.syntheticPage) {
+    if (page === "-") return true;
+    if (target.pageNumber !== undefined && page === String(target.pageNumber)) return true;
+    return entrySynthetic && allowCrossPageSynthetic;
+  }
   if (target.pageNumber === undefined) return page === "-";
   return page === String(target.pageNumber);
 }
 
-function entryMatches(targets: readonly ResolutionTarget[], digest: string, entrySynthetic: boolean, page: string): boolean {
-  return targets.some((target) => targetMatches(target, digest, entrySynthetic, page));
+function entryMatches(
+  targets: readonly ResolutionTarget[],
+  digest: string,
+  entrySynthetic: boolean,
+  page: string,
+  allowCrossPageSynthetic: boolean,
+): boolean {
+  return targets.some((target) => targetMatches(target, digest, entrySynthetic, page, allowCrossPageSynthetic));
+}
+
+function activeSyntheticSchemaPagesByDigest(entries: readonly IngestWarningEntry[], state: BranchState | null): Map<string, Set<string>> {
+  const pagesByDigest = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    if (state && entry.revision !== undefined && !inBranch(state, entry.revision)) continue;
+    if (isResolvedOnBranch(entry, state)) continue;
+    const match = REVIEW_ENTRY_CODE.exec(entry.code ?? "");
+    if (!match) continue;
+    const [, digest, syntheticMarker, page, code] = match;
+    if (code !== "schema_validation" || digest === undefined || syntheticMarker !== "s" || page === undefined) continue;
+    const pages = pagesByDigest.get(digest) ?? new Set<string>();
+    pages.add(page);
+    pagesByDigest.set(digest, pages);
+  }
+  return pagesByDigest;
 }
 
 export function resolveSupersededSchemaValidationEntries(
@@ -128,8 +175,10 @@ export function resolveSupersededSchemaValidationEntries(
   if (revision === undefined || targets.length === 0 || !current.ingestWarnings?.length) return current;
   if (!targets.some((target) => target.pathDigest)) return current;
   const state = loaded ? branchState(current.ingestWarnings, loaded) : null;
+  const activeSyntheticPages = activeSyntheticSchemaPagesByDigest(current.ingestWarnings, state);
   let changed = false;
   const next = current.ingestWarnings.map((entry) => {
+    if (state && entry.revision !== undefined && !inBranch(state, entry.revision)) return entry;
     const match = REVIEW_ENTRY_CODE.exec(entry.code ?? "");
     if (!match) return entry;
     const [, digest, syntheticMarker, page, code] = match;
@@ -138,15 +187,15 @@ export function resolveSupersededSchemaValidationEntries(
       digest === undefined ||
       syntheticMarker === undefined ||
       page === undefined ||
-      !entryMatches(targets, digest, syntheticMarker === "s", page)
+      !entryMatches(targets, digest, syntheticMarker === "s", page, (activeSyntheticPages.get(digest)?.size ?? 0) === 1)
     )
       return entry;
-    if (entry.resolvedAtRevision !== undefined) {
-      if (state ? inBranch(state, entry.resolvedAtRevision) : true) return entry;
-    }
-    if (entry.resolvedAtRevision === revision) return entry;
+    const existingResolved = resolvedRevisionsOf(entry);
+    if (isResolvedOnBranch(entry, state)) return entry;
+    if (existingResolved.includes(revision)) return entry;
     changed = true;
-    return { ...entry, resolvedAtRevision: revision };
+    const { resolvedAtRevision: _legacy, ...rest } = entry;
+    return { ...rest, resolvedAtRevisions: [...existingResolved, revision].slice(-MAX_SIDECAR_ENTRIES) };
   });
   return changed ? { ...current, ingestWarnings: next } : current;
 }
@@ -158,7 +207,7 @@ export function branchSidecarEntries(sidecar: WorkspaceSidecar | null | undefine
   if (!state) return entries;
   return entries.filter((entry) => {
     if (entry.revision !== undefined && !inBranch(state, entry.revision)) return false;
-    if (entry.resolvedAtRevision !== undefined && inBranch(state, entry.resolvedAtRevision)) return false;
+    if (isResolvedOnBranch(entry, state)) return false;
     return true;
   });
 }

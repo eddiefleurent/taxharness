@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
@@ -6,7 +6,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { dispatchLocalSubmitExtraction, pathDigestFor } from "../../src/mcp/submit/extraction.js";
+import { repairWorkspaceSidecar } from "../../src/mcp/workspace/extraction-review.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
+import { SIDECAR_FILE } from "../../src/workspace/sidecar-store.js";
+import { resolveWorkspaceRef, writeHead } from "../../src/workspace/store.js";
 
 const NOW = () => "2026-04-15T12:00:00.000Z";
 const BASE_INPUT = {
@@ -68,6 +71,15 @@ afterEach(() => {
 function payloadOf(result: McpToolCallResult): Record<string, unknown> {
   return JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
 }
+
+const submitDocs = async (root: string, workspace: string, documents: unknown[]) =>
+  payloadOf(await dispatchLocalSubmitExtraction({ workspace, documents }, { root, now: NOW }));
+
+const wsStatus = async (root: string, workspace: string) =>
+  payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace }, { root }));
+
+const reviewPairs = (payload: Record<string, unknown>) =>
+  ((payload.needs_review ?? []) as Review[]).map(({ code, pageNumber }) => [code, pageNumber]);
 
 function explainListing(args: Record<string, unknown>): { isError: boolean | undefined; payload: Listing } {
   const result = dispatchReasoningTool("taxharness_explain_line", args);
@@ -414,5 +426,137 @@ describe("submit_extraction schema_validation retry cleanup", () => {
       if (previous === undefined) delete process.env.TAXHARNESS_PATH_DIGEST_SECRET;
       else process.env.TAXHARNESS_PATH_DIGEST_SECRET = previous;
     }
+  });
+
+  it("keeps page two blocking when retrying only entry one of a multi-entry unnumbered document, and clears both on full retry", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 100, max: 999 }), async (suffix) => {
+        const root = tempRoot();
+        const ws = `retry-multi-unnumbered-${suffix}`;
+        await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: BASE_INPUT }, { root, now: NOW });
+        const documentId = `multi-unnumbered-${suffix}`;
+        const failed = await submitDocs(root, ws, [
+          { documentId, w2s: [{ ...validW2(`Bad W2 ${suffix}`), mysteryBonusCents: 500 }] },
+          { documentId, form1099Ints: [{ payer: `Bad Bank ${suffix}`, box1InterestCents: 12_345, mysteryCents: 7 }] },
+        ]);
+        expect(reviewPairs(failed)).toEqual([
+          ["schema_validation", 1],
+          ["schema_validation", 2],
+        ]);
+        const partial = await submitDocs(root, ws, [{ documentId, w2s: [validW2(`Good W2 ${suffix}`)] }]);
+        expect(partial.appliedCount).toBe(1);
+        expect(((partial.draft as { form1099Ints?: unknown[] }).form1099Ints ?? []).length).toBe(0);
+        const partialStatus = await wsStatus(root, ws);
+        expect(reviewPairs(partialStatus)).toEqual([["schema_validation", 2]]);
+        expect((partialStatus.blockingReasons as Array<{ code: string }>).some((reason) => reason.code === "EXTRACTION_NEEDS_REVIEW")).toBe(
+          true,
+        );
+        const full = await submitDocs(root, ws, [
+          { documentId, w2s: [validW2(`Good W2 ${suffix}`)] },
+          { documentId, form1099Ints: [{ payer: `Good Bank ${suffix}`, box1InterestCents: 12_345 }] },
+        ]);
+        expect(full.appliedCount).toBe(1);
+        const fullStatus = await wsStatus(root, ws);
+        expect(fullStatus.needs_review ?? []).toEqual([]);
+        expect(fullStatus.filingReadiness).toBe("ready");
+      }),
+      { numRuns: 5 },
+    );
+  });
+
+  it("clears only the exact page match when separate single-entry calls created multiple synthetic reviews for one digest", async () => {
+    const root = tempRoot();
+    const ws = "retry-two-synthetic";
+    await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: BASE_INPUT }, { root, now: NOW });
+    const shared = "shared-synthetic-doc";
+    await submitDocs(root, ws, [{ documentId: shared, w2s: [{ ...validW2("Bad One"), mysteryBonusCents: 500 }] }]);
+    await submitDocs(root, ws, [
+      { documentId: "other-doc", w2s: [validW2("Good Other")] },
+      { documentId: shared, form1099Ints: [{ payer: "Bad Bank", box1InterestCents: 12_345, mysteryCents: 7 }] },
+    ]);
+    await submitDocs(root, ws, [{ documentId: shared, w2s: [validW2("Good One")] }]);
+    const after = await wsStatus(root, ws);
+    expect(reviewPairs(after)).toEqual([["schema_validation", 2]]);
+    expect((after.blockingReasons as Array<{ code: string }>).some((reason) => reason.code === "EXTRACTION_NEEDS_REVIEW")).toBe(true);
+  });
+
+  it("preserves per-branch resolutions when sibling branches independently resolve the same schema_validation review", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 100, max: 999 }), async (suffix) => {
+        const root = tempRoot();
+        const ws = `retry-sibling-${suffix}`;
+        await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: BASE_INPUT }, { root, now: NOW });
+        const documentId = `sibling-doc-${suffix}`;
+        await submitDocs(root, ws, [{ documentId, pageNumber: 1, w2s: [{ ...validW2(`Bad ${suffix}`), mysteryBonusCents: 500 }] }]);
+        expect((await submitDocs(root, ws, [{ documentId, pageNumber: 1, w2s: [validW2(`Branch A ${suffix}`)] }])).revision).toBe(3);
+        const undone = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_undo", { workspace: ws }, { root, now: NOW }));
+        expect(undone.revision).toBe(2);
+        expect((await submitDocs(root, ws, [{ documentId, pageNumber: 1, w2s: [validW2(`Branch B ${suffix}`)] }])).revision).toBe(4);
+        const resolved = resolveWorkspaceRef(ws, root);
+        expect(resolved.ok).toBe(true);
+        if (!resolved.ok) return;
+        for (const rev of [3, 4]) {
+          writeHead(resolved.value, { head: rev, redo: [] });
+          const status = await wsStatus(root, ws);
+          expect(status.needs_review ?? []).toEqual([]);
+          expect(status.filingReadiness).toBe("ready");
+        }
+        writeHead(resolved.value, { head: 2, redo: [] });
+        expect(reviewPairs(await wsStatus(root, ws))).toEqual([["schema_validation", 1]]);
+      }),
+      { numRuns: 5 },
+    );
+  });
+
+  it("supports legacy scalar resolvedAtRevision sidecars across reads, sibling retries, and repairWorkspaceSidecar salvage", async () => {
+    const root = tempRoot();
+    const ws = "retry-legacy-scalar";
+    await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: ws, input: BASE_INPUT }, { root, now: NOW });
+    const documentId = "legacy-scalar-doc";
+    await submitDocs(root, ws, [{ documentId, pageNumber: 1, w2s: [{ ...validW2("Bad Scalar"), mysteryBonusCents: 500 }] }]);
+    await submitDocs(root, ws, [{ documentId, pageNumber: 1, w2s: [validW2("Good Scalar A")] }]);
+    const resolved = resolveWorkspaceRef(ws, root);
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) return;
+    const sidecarPath = join(resolved.value.dir, SIDECAR_FILE);
+    const parsed = JSON.parse(readFileSync(sidecarPath, "utf8")) as {
+      schemaVersion: number;
+      ingestWarnings: Array<Record<string, unknown>>;
+    };
+    const [firstEntry] = parsed.ingestWarnings;
+    expect(firstEntry?.resolvedAtRevisions).toEqual([3]);
+    const { resolvedAtRevisions: _removed, ...legacyEntry } = firstEntry ?? {};
+    writeFileSync(sidecarPath, JSON.stringify({ ...parsed, ingestWarnings: [{ ...legacyEntry, resolvedAtRevision: 3 }] }, null, 2));
+    const legacyStatus = await wsStatus(root, ws);
+    expect(legacyStatus.needs_review ?? []).toEqual([]);
+    expect(legacyStatus.filingReadiness).toBe("ready");
+    await dispatchWorkspaceTool("taxharness_workspace_undo", { workspace: ws }, { root, now: NOW });
+    await submitDocs(root, ws, [{ documentId, pageNumber: 1, w2s: [validW2("Good Scalar B")] }]);
+    const afterSibling = JSON.parse(readFileSync(sidecarPath, "utf8")) as {
+      schemaVersion: number;
+      ingestWarnings: Array<Record<string, unknown>>;
+    };
+    expect(afterSibling.ingestWarnings[0]?.resolvedAtRevisions).toEqual([3, 4]);
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify(
+        {
+          ...afterSibling,
+          corruptExtraField: true,
+          ingestWarnings: [afterSibling.ingestWarnings[0], { ...legacyEntry, resolvedAtRevision: 3 }],
+        },
+        null,
+        2,
+      ),
+    );
+    const repaired = repairWorkspaceSidecar(resolved.value, NOW);
+    expect(repaired.ok).toBe(true);
+    if (!repaired.ok) return;
+    expect(repaired.value.ingestWarnings?.map((entry) => [entry.resolvedAtRevision, entry.resolvedAtRevisions])).toEqual([
+      [undefined, [3, 4]],
+      [3, undefined],
+    ]);
+    writeHead(resolved.value, { head: 3, redo: [] });
+    expect((await wsStatus(root, ws)).needs_review ?? []).toEqual([]);
   });
 });
