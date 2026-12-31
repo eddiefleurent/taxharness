@@ -318,7 +318,6 @@ export async function buildStateAmendmentPackets(args: {
             }
             const mismatch = verifyReconciliation(entry, filled.readback);
             if (mismatch) {
-              warnings.push(...entry.values.warnings);
               failureReason = `Official ${formName} reconciliation check failed (${mismatch}); included the structured ${code} amendment worksheet instead.`;
               break;
             }
@@ -371,6 +370,7 @@ export async function buildStateAmendmentPackets(args: {
       fallbackNotice: nonFileableNotice,
       hasOfficialForm: usedOfficial,
     });
+    if (!usedOfficial) warnings.push(...planned.entries.flatMap((entry) => entry.values.warnings));
     if (nonFileableNotice) warnings.push(nonFileableNotice);
 
     assertMergedPageLimit(pdf.getPageCount());

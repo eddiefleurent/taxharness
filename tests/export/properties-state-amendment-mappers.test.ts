@@ -539,14 +539,12 @@ describe.skipIf(!federalInstalled && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEM
         calculateReturn,
       );
       const stateReport = report.states.find((s) => s.code === "NJ");
-      expect(stateReport).toBeDefined();
-      if (stateReport) {
-        const mapped = mapNj1040XFields(corrected, before.state, after.state, stateReport, report);
-        expect(mapped.text[NJ_1040X_FIELDS.wagesOrigDollars]).toBe("80000");
-        expect(mapped.text[NJ_1040X_FIELDS.wagesAmendedDollars]).toBe("80000");
-        expect(mapped.text[NJ_1040X_FIELDS.partnershipAmendedDollars]).toBe("20000");
-        expect(mapped.warnings.some((w) => w.startsWith("NJ_1040X_UNMAPPED_INCOME_RESIDUAL:"))).toBe(true);
-      }
+      if (!stateReport) throw new Error("expected NJ stateReport");
+      const mapped = mapNj1040XFields(corrected, before.state, after.state, stateReport, report);
+      expect(mapped.text[NJ_1040X_FIELDS.wagesOrigDollars]).toBe("80000");
+      expect(mapped.text[NJ_1040X_FIELDS.wagesAmendedDollars]).toBe("80000");
+      expect(mapped.text[NJ_1040X_FIELDS.partnershipAmendedDollars]).toBe("20000");
+      expect(mapped.warnings.some((w) => w.startsWith("NJ_1040X_UNMAPPED_INCOME_RESIDUAL:"))).toBe(true);
 
       const packets = await buildStateAmendmentPackets({ input: corrected, before, after, report, loadTemplate: loadAllTemplates });
       const sp = packets[0];
@@ -555,6 +553,19 @@ describe.skipIf(!federalInstalled && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEM
       expect(sp?.fallbackReason).toMatch(/reconciliation check failed/i);
       expect(sp?.warnings.some((w) => w.startsWith("NJ_1040X_UNMAPPED_INCOME_RESIDUAL:"))).toBe(true);
       expect(sp?.warnings.some((w) => w.includes("NOT A FILEABLE TAX FORM"))).toBe(true);
+
+      const [unavailable] = await buildStateAmendmentPackets({
+        input: corrected,
+        before,
+        after,
+        report,
+        loadTemplate: async () => undefined,
+      });
+      expect(unavailable?.tier).toBe("worksheet");
+      expect(unavailable?.fallbackReason).toMatch(/template .* is unavailable/i);
+      expect(unavailable?.warnings.filter((w) => w.startsWith("NJ_1040X_UNMAPPED_INCOME_RESIDUAL:") && w.includes("Line 27"))).toHaveLength(
+        1,
+      );
     }, 60_000);
   },
 );
