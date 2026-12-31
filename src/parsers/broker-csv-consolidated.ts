@@ -39,7 +39,7 @@ interface ConsolidatedCsvAccumulator {
 }
 
 export interface ConsolidatedRetry {
-  defaultSource?: CapitalLot["source"] | undefined;
+  bCryptoHeaders?: ReadonlySet<number> | undefined;
   ibkrCryptoHeaders?: ReadonlySet<number> | undefined;
 }
 
@@ -64,6 +64,7 @@ function isConsolidatedHeader(row: string[], tag: string): boolean {
 export function createConsolidated1099Detector(): Consolidated1099Detector {
   let detected = false;
   let firstBHeader: string[] | null = null;
+  let sawIbkrBHeader = false;
   let sawOther1099Tag = false;
 
   const onRow = (row: string[]): boolean => {
@@ -78,10 +79,19 @@ export function createConsolidated1099Detector(): Consolidated1099Detector {
       detected = true;
       return true;
     }
-    if (normalizeHeader(row[1] ?? "") === "header") return false;
+    if (normalizeHeader(row[1] ?? "") === "header") {
+      if (tag === CONSOLIDATED_B_TAG) {
+        sawIbkrBHeader = true;
+        if (firstBHeader !== null || sawOther1099Tag) {
+          detected = true;
+          return true;
+        }
+      }
+      return false;
+    }
     if (tag === CONSOLIDATED_B_TAG && isConsolidatedHeader(row, CONSOLIDATED_B_TAG)) {
       const normalized = row.map(normalizeHeader);
-      if (sawOther1099Tag || (firstBHeader !== null && !sameNormalizedHeaders(firstBHeader, normalized))) {
+      if (sawIbkrBHeader || sawOther1099Tag || (firstBHeader !== null && !sameNormalizedHeaders(firstBHeader, normalized))) {
         detected = true;
         return true;
       }
@@ -90,7 +100,7 @@ export function createConsolidated1099Detector(): Consolidated1099Detector {
     }
     if (/^1099[a-z]+$/.test(tag) && tag !== CONSOLIDATED_DIV_TAG && tag !== CONSOLIDATED_INT_TAG && tag !== CONSOLIDATED_B_TAG) {
       sawOther1099Tag = true;
-      if (firstBHeader !== null) {
+      if (firstBHeader !== null || sawIbkrBHeader) {
         detected = true;
         return true;
       }
@@ -138,10 +148,12 @@ export function createConsolidatedCsvAccumulator(
   let activeDivCols: ConsolidatedDivColumns | undefined;
   let activeIntCols: ConsolidatedIntColumns | undefined;
   let bSection: ActiveSection | undefined;
-  let sawNonCryptoBSection = false;
+  let bHeaderIndex = -1;
+  let bBoxTracker = createStreamBoxTracker();
+  const bCryptoHeaders = new Set<number>();
+  let firstBError: unknown;
   let dialect: BrokerDialect | undefined;
   let normalizeNegativeBasis = false;
-  const boxTracker = createStreamBoxTracker();
   const warnedOtherSections = new Set<string>();
 
   const attachIdentity = (record: Form1099Int | Form1099Div, row: string[], cols: ConsolidatedIdentityColumns): void => {
@@ -152,7 +164,7 @@ export function createConsolidatedCsvAccumulator(
     if (identity) incomeIdentities?.set(record, identity);
   };
 
-  const activateBSection = (row: string[]): void => {
+  const activateBSection = (row: string[], headerIndex: number): void => {
     activeKind = "b";
     activeRawHeaders = row;
     activeHeaders = row.map(normalizeHeader);
@@ -161,9 +173,12 @@ export function createConsolidatedCsvAccumulator(
     if (isSplitGainsSummary(bCols)) {
       throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
     }
-    const defaultSource = retry.defaultSource ?? inferDefaultSource(bCols, row, [], broker, filename, options.source);
-    if (defaultSource !== "crypto") sawNonCryptoBSection = true;
+    const defaultSource = retry.bCryptoHeaders?.has(headerIndex)
+      ? "crypto"
+      : inferDefaultSource(bCols, row, [], broker, filename, options.source);
     bSection = createActiveSection(row, bCols, broker, defaultSource, false, undefined, filename);
+    bHeaderIndex = headerIndex;
+    bBoxTracker = createStreamBoxTracker();
 
     dialect = detectBrokerDialect(row, broker, filename);
     normalizeNegativeBasis = dialect === "ibkr";
@@ -207,7 +222,7 @@ export function createConsolidatedCsvAccumulator(
           activeHeaders = normalized;
           return;
         }
-        activateBSection(row);
+        activateBSection(row, i);
         return;
       }
       if (activeKind === "ibkr") {
@@ -333,7 +348,7 @@ export function createConsolidatedCsvAccumulator(
         row,
         i,
         bSection,
-        boxTracker,
+        bBoxTracker,
         broker,
         bOptions,
         normalizeNegativeBasis,
@@ -342,17 +357,19 @@ export function createConsolidatedCsvAccumulator(
         warnedMissingCoverage,
         parseRow,
       );
+      if (bBoxTracker.sawDaBox && bHeaderIndex >= 0) bCryptoHeaders.add(bHeaderIndex);
+      firstBError ??= bBoxTracker.deferredError;
     }
   };
 
   const cryptoRetry = (): ConsolidatedRetry | undefined => {
-    const defaultSource = sawNonCryptoBSection && boxTracker.sawDaBox ? "crypto" : undefined;
     const ibkrCryptoHeaders = ibkr?.retryCryptoHeaders();
-    return defaultSource || ibkrCryptoHeaders?.size ? { defaultSource, ibkrCryptoHeaders } : undefined;
+    if (!bCryptoHeaders.size && !ibkrCryptoHeaders?.size) return undefined;
+    return { ...(bCryptoHeaders.size ? { bCryptoHeaders } : {}), ...(ibkrCryptoHeaders?.size ? { ibkrCryptoHeaders } : {}) };
   };
 
   const finalize = (): CapitalCsvResult => {
-    if (boxTracker.deferredError !== undefined) throw boxTracker.deferredError;
+    if (firstBError !== undefined) throw firstBError;
     const ibkrResult = ibkr?.finalize();
     const warnings = warningTracker.finalize([...(bSection ? lotWarnings : []), ...(ibkrResult?.warnings ?? [])]);
     return {
