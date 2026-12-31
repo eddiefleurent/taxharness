@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { EXTRACTION_REVIEW_CODE, type ExtractionReviewFacts, isWarningReviewed } from "../../export/export-readiness.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
+import { structuralEqual } from "../../workspace/return-edits.js";
 import { apiFetch, subscribeEvents } from "../shared/local-client.js";
 
 const STATUSES = ["draft", "ready", "filed", "amended"] as const;
@@ -34,7 +36,15 @@ const LineageSchema = z.union([
   }),
 ]);
 const DraftSchema = z.custom<TaxReturnInputDraft>((value) => TaxReturnInputSchema.safeParse(value).success);
-export const ReadSchema = z.object({ entry: ReturnRowSchema, head: z.number().int(), input: DraftSchema, lineage: LineageSchema });
+const ReviewSchema = z.object({ code: z.string(), pageNumber: z.number().int().optional(), overflowCount: z.number().int().optional() });
+export const ReadSchema = z.object({
+  entry: ReturnRowSchema,
+  head: z.number().int(),
+  input: DraftSchema,
+  lineage: LineageSchema,
+  sidecarError: z.string().optional(),
+  extractionReviews: z.array(ReviewSchema).default([]),
+});
 const CheckoffReplySchema = z.object({ checkoffs: z.record(z.string(), z.record(z.string(), z.string())) });
 export const PatchSchema = z.object({ entry: ReturnRowSchema, head: z.number().int(), adjusted: z.boolean().optional() });
 const EventSchema = z.union([
@@ -54,7 +64,7 @@ const EventSchema = z.union([
     archived: z.boolean(),
     updatedAt: z.string(),
   }),
-  z.object({ type: z.literal("checkoffs_changed"), workspaceId: z.string() }),
+  z.object({ type: z.enum(["checkoffs_changed", "reviews_changed"]), workspaceId: z.string() }),
 ]);
 
 export interface HubMetadataUpdate {
@@ -74,6 +84,8 @@ export interface HubActiveReturn {
   status?: z.infer<typeof ReturnRowSchema>["status"];
   archivedAt?: string;
   lineage: z.infer<typeof LineageSchema>;
+  sidecarError?: string;
+  extractionReviews: readonly ExtractionReviewFacts[];
 }
 
 export const HUB_WORKSPACES = "/api/hub/workspaces";
@@ -94,9 +106,28 @@ export interface HubSyncApi {
   save(workspaceId: string, expectedHead: number, input: TaxReturnInputDraft, explicit?: boolean): Promise<HubSaveOutcome>;
 }
 
-export function hubActiveReturn({ entry, head, lineage }: z.infer<typeof ReadSchema>): HubActiveReturn {
+export function shouldClearExtractionConfirmation(
+  previous: readonly ExtractionReviewFacts[],
+  next: readonly ExtractionReviewFacts[],
+  remoteInput: { reviewedWarnings?: unknown },
+): boolean {
+  return next.length > 0 && !structuralEqual(previous, next) && !isWarningReviewed(remoteInput, EXTRACTION_REVIEW_CODE);
+}
+
+export function hubActiveReturn({ entry, head, lineage, sidecarError, extractionReviews }: z.infer<typeof ReadSchema>): HubActiveReturn {
   const { workspaceId, label, taxYear, revision, status, archivedAt } = entry;
-  return { workspaceId, label, taxYear, revision, head, status, ...(archivedAt !== undefined && { archivedAt }), lineage };
+  return {
+    workspaceId,
+    label,
+    taxYear,
+    revision,
+    head,
+    status,
+    ...(archivedAt !== undefined && { archivedAt }),
+    lineage,
+    ...(sidecarError !== undefined && { sidecarError }),
+    extractionReviews,
+  };
 }
 
 export async function readHubReturn(workspaceId: string): Promise<(HubRead & { active: HubActiveReturn }) | HubFailure> {
@@ -156,6 +187,7 @@ export function subscribeHubRevisions(
   onRevision: (revision: number) => void,
   onCheckoffs: () => void,
   onMetadata?: (update: HubMetadataUpdate) => void,
+  onReviews?: () => void,
 ): () => void {
   return subscribeEvents(`${hubReturnPath(workspaceId)}/events`, (data) => {
     const event = EventSchema.safeParse(data);
@@ -163,6 +195,7 @@ export function subscribeHubRevisions(
     if (event.data.type === "workspace_changed") {
       onRevision(event.data.revision);
       onCheckoffs();
+      onReviews?.();
       if (event.data.hubRevision !== undefined && event.data.status !== undefined && event.data.archived !== undefined) {
         onMetadata?.({ revision: event.data.hubRevision, status: event.data.status, archived: event.data.archived, connected: true });
       }
@@ -173,6 +206,8 @@ export function subscribeHubRevisions(
         archived: event.data.archived,
         updatedAt: event.data.updatedAt,
       });
+    } else if (event.data.type === "reviews_changed") {
+      onReviews?.();
     } else {
       onCheckoffs();
     }

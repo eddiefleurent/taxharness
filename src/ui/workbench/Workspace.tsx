@@ -25,6 +25,7 @@ import { useHubSync } from "../hub/use-hub-sync.js";
 import { WorkpaperModal } from "../hub/WorkpaperModal.js";
 import { usePdfExport, useReturnFiles } from "../review/ReturnFileActions.js";
 import { useRequestGuard } from "../shared/async-guard.js";
+import { useHubExportScope } from "../shared/export-scope.js";
 import { usePdfSources } from "../shared/PdfSourceLink.js";
 import { INVALID_FIELD_ANCHOR, useRecordJump } from "../shared/review-targets.js";
 import { INITIAL_INGEST_PHASE, reduceIngestPhase } from "../shared/state-machines.js";
@@ -107,10 +108,6 @@ export function Workspace(props: WorkspaceProps) {
     doc.kind === "loaded" ? optionsFromInput(doc.taxInput, setup.confirmedOptions ?? SAMPLE_DEFAULT_OPTIONS) : setup.confirmedOptions;
   const options: ReturnOptions = confirmedOptions ?? fallbackPriorOptions(setup.profile);
   const { taxYear, state } = options;
-  const { stateCalculated, headerState, readiness } = useMemo(
-    () => workspaceDocumentReadiness(taxInput, result, state, serverReadiness),
-    [taxInput, result, state, serverReadiness],
-  );
   const onServerReadiness = useCallback(
     (next: FilingReadiness, submittedInput?: TaxReturnInputDraft, epoch?: number) =>
       dispatchDoc({
@@ -158,6 +155,7 @@ export function Workspace(props: WorkspaceProps) {
     onError: setError,
     onServerReadiness,
     getServerReadinessEpoch: () => serverReadinessEpochRef.current,
+    getExportScope: () => exportScope,
   });
   const { calcGuard, docRef, taxInputRef, calculateIntoDoc, applyCalculation, stepHistory } = useReturnEditing({
     doc,
@@ -181,16 +179,16 @@ export function Workspace(props: WorkspaceProps) {
     calculateIntoDoc(input, false);
   };
   const hubSync = useHubSync({ taxInput, taxInputRef, hasInvalidField, applyRemote });
-  const hubWorkspaceId = hubSync.active?.workspaceId;
+  const { workspaceId: hubWorkspaceId, extractionReviews, sidecarError } = hubSync.active ?? {};
+  const exportScope = useHubExportScope(hubWorkspaceId, hubSync.flush);
+  const { stateCalculated, headerState, readiness } = useMemo(
+    () => workspaceDocumentReadiness(taxInput, result, state, serverReadiness, extractionReviews, sidecarError),
+    [taxInput, result, state, serverReadiness, extractionReviews, sidecarError],
+  );
   const liveBridge = useLocalBridge({
-    taxInput,
-    taxInputRef,
+    ...{ taxInput, taxInputRef, dispatchDoc, applyCalculation, calculateIntoDoc, setError },
     hasResult: result !== null,
     beforeFlush: flushPendingCommits,
-    dispatchDoc,
-    applyCalculation,
-    calculateIntoDoc,
-    setError,
     resetForWorkspaceReturn: () => {
       hubSync.detach();
       workspaceActionsRef.current?.cancelAsyncWork();
@@ -331,7 +329,15 @@ export function Workspace(props: WorkspaceProps) {
     onAudit: acknowledgeAudit,
   };
   const workbenchUi: WorkbenchUiValue = {
-    ...{ active: visible, hubWorkspaceId, tab, onTabChange: setTab, onJump: openRecord, onAddMissingFiles: handleAddMissingFiles },
+    ...{
+      active: visible,
+      hubWorkspaceId,
+      exportScope,
+      tab,
+      onTabChange: setTab,
+      onJump: openRecord,
+      onAddMissingFiles: handleAddMissingFiles,
+    },
     deferredCategories: prefs.deferredCategories,
     expectedIncomeTypes: prefs.expectedIncomeTypes,
     onToggleDeferredCategory: prefs.toggleDeferredCategory,

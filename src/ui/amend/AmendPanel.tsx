@@ -10,6 +10,7 @@ import { Badge, Button } from "../components/primitives.js";
 import { type Form1040XExportRequest, requestForm1040XPdfExport, triggerBlobDownload } from "../shared/api.js";
 import { useRequestGuard } from "../shared/async-guard.js";
 import { calculateReturnAsync } from "../shared/cold-load.js";
+import { ExportScope } from "../shared/export-scope.js";
 import { useGlassboxInspection } from "../shared/use-glassbox-inspection.js";
 import { AmendBaseline } from "./AmendBaseline.js";
 import { AmendReport, form1040Candidates } from "./AmendReport.js";
@@ -86,6 +87,7 @@ function Comparison({
   const [archive, setArchive] = useState<FiledArchive | null>(null);
   const [showLatest, setShowLatest] = useState(false);
   const guard = useRequestGuard();
+  const exportScope = useContext(ExportScope);
   const exportGuard = useRequestGuard();
   const [view, setView] = useState<CalculatedAmendmentView | null>(null);
   const [confirmed, setConfirmed] = useState<TaxCalculationResult | null>(null);
@@ -189,7 +191,7 @@ function Comparison({
     setExportingTarget(stateCode ?? "federal");
     setExportError(null);
     try {
-      const outcome = await requestForm1040XPdfExport(view.exportRequest, signal, stateCode);
+      const outcome = await requestForm1040XPdfExport(view.exportRequest, signal, stateCode, exportScope);
       if (!exportGuard.isCurrent(gen)) return;
       if (!outcome.ok) {
         setExportError(outcome.error);
