@@ -25,6 +25,7 @@ import { FORM_8995_FIELDS } from "../federal/f8995-fields.js";
 import { FORM_8995A_FIELDS } from "../federal/f8995a-fields.js";
 import type { SupportingIrsFormKey } from "../federal/supporting-forms.js";
 import { formatIrsDollarString } from "../field-format.js";
+import { form8853Schedule1Line8eCents } from "../schedule-descriptors.js";
 import { reconcileForm8915F } from "./runtime-reconcile-8915f.js";
 import { reconcileBusinessInvestorBreaks, reconcileScheduleCForms } from "./runtime-reconcile-breaks.js";
 import { reconcileSupportingContinuations } from "./runtime-reconcile-continuations.js";
@@ -76,7 +77,7 @@ export function reconcileSupportingForms(
     check(s1, s1Fields.line8pExcessBusinessLoss, excessBusinessLossLine8pCents);
     const foreignExclusionCents = f.form2555?.netExclusionCents ?? 0;
     check(s1, s1Fields.line8dForeignEarnedIncomeExclusion, -foreignExclusionCents);
-    const form8853Line8eCents = f.individualBreaks?.acceleratedDeathBenefits?.taxableExcessCents ?? 0;
+    const form8853Line8eCents = form8853Schedule1Line8eCents(f);
     check(s1, s1Fields.line8eForm8853, form8853Line8eCents);
     check(s1, s1Fields.line24jForeignHousingDeduction, f.form2555?.housingDeductionCents ?? 0);
     const line8zCents = sumSafeCents([

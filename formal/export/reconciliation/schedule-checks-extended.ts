@@ -1,4 +1,5 @@
 import { FORM_1040_FIELDS, FORM_1116_FIELDS, FORM_2210_FIELDS, FORM_2441_FIELDS, FORM_5329_FIELDS, FORM_6251_FIELDS, FORM_8582_FIELDS, FORM_8606_FIELDS, FORM_8889_FIELDS, SCHEDULE_1_FIELDS, SCHEDULE_2_FIELDS, SCHEDULE_8812_FIELDS, SCHEDULE_B_FIELDS, SCHEDULE_B_PART1_MAX_ROWS, SCHEDULE_B_PART2_MAX_ROWS, scheduleBDividendRowFields, scheduleBInterestRowFields } from "../../../src/export/federal/irs-field-maps.js";
+import { form8853Schedule1Line8eCents } from "../../../src/export/schedule-descriptors.js";
 import type { TaxReturnInput } from "../../../src/tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../../src/tax/engine.js";
 import { type CheckboxBag, type FieldBag, assertCents, mustGet, roundCents, statutoryHsaSchedule2Amounts, statutoryRational } from "./shared.js";
@@ -138,7 +139,7 @@ export function checkScheduleBagExtended(ctx: ScheduleCheckContext): number {
   }
   if (bagHas(bag, "f1040s1")) {
     const S1 = SCHEDULE_1_FIELDS;
-    const expectedForm8853 = exact(engine.individualBreaks?.acceleratedDeathBenefits?.taxableExcessCents ?? 0);
+    const expectedForm8853 = exact(form8853Schedule1Line8eCents(engine));
     const expectedHsaDist = engine.hsa
       ? exact(engine.hsa.primary.taxableDistributionCents) + exact(engine.hsa.spouse?.taxableDistributionCents ?? 0) + exact(engine.hsa.part3TotalIncomeCents)
       : 0n;

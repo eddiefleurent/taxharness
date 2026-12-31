@@ -65,6 +65,11 @@ interface Schedule1Descriptor {
   readonly adjustmentsTotalCents: number;
 }
 
+export function form8853Schedule1Line8eCents(f: Federal1040Result): number {
+  const adb = f.individualBreaks?.acceleratedDeathBenefits;
+  return adb?.illnessStatus === "chronically_ill" && adb.grossBenefitsReceivedCents > 0 ? adb.taxableExcessCents : 0;
+}
+
 export function describeSchedule1(f: Federal1040Result): Schedule1Descriptor {
   const breaks = individualBreakAmounts(f.individualBreaks);
   const taxableStateTaxRefundCents = f.taxableStateTaxRefundCents ?? 0;
@@ -73,7 +78,7 @@ export function describeSchedule1(f: Federal1040Result): Schedule1Descriptor {
   const unemployment = f.unemploymentCompensationCents ?? 0;
   const alaska = f.alaskaPermanentFundDividendsCents ?? 0;
   const nolLine8aCents = f.nolCarryforward?.schedule1Line8aCents ?? 0;
-  const form8853Line8eCents = f.individualBreaks?.acceleratedDeathBenefits?.taxableExcessCents ?? 0;
+  const form8853Line8eCents = form8853Schedule1Line8eCents(f);
   const hsaOtherIncomeCents = f.hsa
     ? sumSafeCents([f.hsa.primary.taxableDistributionCents, f.hsa.spouse?.taxableDistributionCents ?? 0, f.hsa.part3TotalIncomeCents])
     : 0;

@@ -174,7 +174,7 @@ export function supportingBreakdownRows(f: TaxCalculationResult["federal"]): Sup
   if (adb && adb.illnessStatus === "chronically_ill" && adb.grossBenefitsReceivedCents > 0) {
     const line20Cents = sumSafeCents([adb.qualifiedLtcPaymentsCents, adb.acceleratedDeathBenefitsCents]);
     push("Form 8853", "20", "Total qualified LTC and accelerated death benefits", line20Cents, "form8853_mismatch");
-    push("Form 8853", "25", "Per-diem limitation (excluded benefits)", adb.excludedCents, "form8853_mismatch");
+    push("Form 8853", "25", "Per-diem limitation", adb.perDiemLimitationCents, "form8853_mismatch");
     push("Form 8853", "26 (Sch 1 L8e)", "Taxable accelerated death benefits", adb.taxableExcessCents, "form8853_mismatch");
   }
   const f8829 = f.individualBreaks?.form8829;

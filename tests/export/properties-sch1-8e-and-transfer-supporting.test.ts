@@ -3,7 +3,7 @@ import { mapSchedule1Fields, SCHEDULE_1_FIELDS } from "../../src/export/federal/
 import { mapSchedule12026Fields, SCHEDULE_1_2026_FIELDS } from "../../src/export/federal/f1040s1-fields-2026.js";
 import { mapScheduleCFields } from "../../src/export/federal/f1040sc-fields.js";
 import { mapForm8829Fields } from "../../src/export/federal/f8829-fields.js";
-import { mapForm8853Fields } from "../../src/export/federal/f8853-fields.js";
+import { FORM_8853_FIELDS, form8853Triggered, mapForm8853Fields } from "../../src/export/federal/f8853-fields.js";
 import { mapForm8915FFields } from "../../src/export/federal/f8915f-fields.js";
 import { reconcileOfficialPdfFields } from "../../src/export/reconcile/runtime-reconcile-pdf.js";
 import { ExportReconciliationError } from "../../src/export/reconcile/runtime-reconcile-shared.js";
@@ -164,7 +164,7 @@ describe("Schedule 1 Line 8e routing and Transfer Sheet supporting rows (Forms 8
         }
 
         expect(BigInt(findLine(sheet, "Form 8853", "20")?.amountCents ?? -1)).toBe(grossCents);
-        expect(BigInt(findLine(sheet, "Form 8853", "25")?.amountCents ?? -1)).toBe(expectedExcluded);
+        expect(BigInt(findLine(sheet, "Form 8853", "25")?.amountCents ?? -1)).toBe(netLimit);
         expect(BigInt(findLine(sheet, "Form 8853", "26 (Sch 1 L8e)")?.amountCents ?? -1)).toBe(expectedTaxable);
 
         reconcileOfficialPdfFields(input, result, { transferSheet: sheet, supportingForms: { f1040s1: mappedS1, f8853: mapped8853 } });
@@ -369,6 +369,98 @@ describe("Schedule 1 Line 8e routing and Transfer Sheet supporting rows (Forms 8
         reconcileOfficialPdfFields(input, result, { transferSheet: sheet, supportingForms: { f8915f: f8915fCopies } });
       },
     });
+  });
+
+  it("reports Form 8853 Line 25 as the uncapped $60,000 limit when qualified costs exceed $10,000 gross benefits", () => {
+    const input = TaxReturnInputSchema.parse(
+      baseDraft({
+        taxYear: 2025,
+        acceleratedDeathBenefits: {
+          grossBenefitsReceivedCents: dollars(10_000),
+          illnessStatus: "chronically_ill",
+          qualifiedLongTermCareCostsCents: dollars(60_000),
+          reimbursementsCents: 0,
+          certifiedDays: 100,
+          isPerDiem: false,
+          viaticalSettlementProviderLicensed: true,
+          form1099LtcReceived: true,
+        },
+      }),
+    );
+    const result = calculateReturn(input);
+    expect(result.invariants).toEqual([]);
+
+    const mappedS1 = mapSchedule1Fields(input, result);
+    const mapped8853 = mapForm8853Fields(input, result);
+    const sheet = buildFilingTransferSheet(result);
+
+    expect(mapped8853.divergence).toBeUndefined();
+    expect(parseUsdCents(mapped8853.text[FORM_8853_FIELDS.line25PerDiemLimitation])).toBe(6_000_000n);
+    expect(parseUsdCents(mapped8853.text[FORM_8853_FIELDS.line26TaxablePayments])).toBe(0n);
+    expect(findLine(sheet, "Form 8853", "20")?.amountCents).toBe(dollars(10_000));
+    expect(findLine(sheet, "Form 8853", "25")?.amountCents).toBe(dollars(60_000));
+    expect(findLine(sheet, "Form 8853", "26 (Sch 1 L8e)")?.amountCents).toBe(0);
+    expect(findLine(sheet, "Form 1040", "Sch 1 L8e")).toBeUndefined();
+    expect(findLine(sheet, "Form 1040", "Sch 1 L8z")).toBeUndefined();
+
+    reconcileOfficialPdfFields(input, result, { transferSheet: sheet, supportingForms: { f1040s1: mappedS1, f8853: mapped8853 } });
+
+    const cappedTransferSheet = sheet.map((row) =>
+      row.form === "Form 8853" && row.line === "25" ? { ...row, amountCents: dollars(10_000) } : row,
+    );
+    expectReconcileCode(
+      () =>
+        reconcileOfficialPdfFields(input, result, {
+          transferSheet: cappedTransferSheet,
+          supportingForms: { f1040s1: mappedS1, f8853: mapped8853 },
+        }),
+      "form8853_mismatch",
+    );
+
+    const cappedPdf8853 = { ...mapped8853, text: { ...mapped8853.text, [FORM_8853_FIELDS.line25PerDiemLimitation]: "10,000" } };
+    expectReconcileCode(
+      () =>
+        reconcileOfficialPdfFields(input, result, { transferSheet: sheet, supportingForms: { f1040s1: mappedS1, f8853: cappedPdf8853 } }),
+      "line_mismatch",
+    );
+  });
+
+  it("keeps taxable accelerated death benefits from an unlicensed provider on Schedule 1 Line 8z when Form 8853 is not generated", () => {
+    for (const taxYear of [2025, 2026] as const) {
+      for (const illnessStatus of ["terminally_ill", "none"] as const) {
+        const input = TaxReturnInputSchema.parse(
+          baseDraft({
+            taxYear,
+            acceleratedDeathBenefits: {
+              grossBenefitsReceivedCents: dollars(50_000),
+              illnessStatus,
+              qualifiedLongTermCareCostsCents: 0,
+              reimbursementsCents: 0,
+              certifiedDays: 0,
+              isPerDiem: false,
+              viaticalSettlementProviderLicensed: false,
+              form1099LtcReceived: true,
+            },
+          }),
+        );
+        const result = calculateReturn(input);
+        expect(result.invariants).toEqual([]);
+        expect(form8853Triggered(input, result)).toBe(false);
+
+        const s1Fields = taxYear === 2026 ? SCHEDULE_1_2026_FIELDS : SCHEDULE_1_FIELDS;
+        const mappedS1 = taxYear === 2026 ? mapSchedule12026Fields(input, result) : mapSchedule1Fields(input, result);
+        const sheet = buildFilingTransferSheet(result);
+
+        expect(mappedS1.divergence).toBeUndefined();
+        expect(mappedS1.text[s1Fields.line8eForm8853]).toBeUndefined();
+        expect(parseUsdCents(mappedS1.text[s1Fields.line8zOtherIncome])).toBe(5_000_000n);
+        expect(findLine(sheet, "Form 1040", "Sch 1 L8e")).toBeUndefined();
+        expect(findLine(sheet, "Form 1040", "Sch 1 L8z")?.amountCents).toBe(dollars(50_000));
+        expect(sheet.filter((row) => row.form === "Form 8853")).toEqual([]);
+
+        reconcileOfficialPdfFields(input, result, { transferSheet: sheet, supportingForms: { f1040s1: mappedS1 } });
+      }
+    }
   });
 
   it("reports form8915f_mismatch when a Form 8915-F Transfer Sheet row is tampered", () => {

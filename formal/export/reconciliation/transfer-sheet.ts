@@ -1,4 +1,5 @@
 import { FORM_1040_FIELDS, SCHEDULE_1_FIELDS, SCHEDULE_2_FIELDS, SCHEDULE_D_FIELDS } from "../../../src/export/federal/irs-field-maps.js";
+import { form8853Schedule1Line8eCents } from "../../../src/export/schedule-descriptors.js";
 import { type FilingLine, buildFilingTransferSheet } from "../../../src/export/transfer-sheet.js";
 import { form1040LineLabels } from "../../../src/tax/core/form-1040-lines.js";
 import type { TaxCalculationResult } from "../../../src/tax/engine.js";
@@ -101,7 +102,7 @@ export function checkTransferSheet(
   checkPair(
     "Sch 1 L8e",
     optLine("Form 1040", "Sch 1 L8e"),
-    BigInt(f.individualBreaks?.acceleratedDeathBenefits?.taxableExcessCents ?? 0),
+    BigInt(form8853Schedule1Line8eCents(f)),
     s1?.(SCHEDULE_1_FIELDS.line8eForm8853),
   );
   checkPair(
