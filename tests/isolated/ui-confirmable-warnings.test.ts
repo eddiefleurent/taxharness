@@ -30,13 +30,13 @@ function setupDom() {
 
 describe("inline confirmable warning controls", () => {
   it("marks all 6 confirmable warnings in filingReadiness with plain-language copy and never marks hard blockers", () => {
-    for (const { code, draft } of confirmableFederalWarningCases()) {
+    for (const { code, draft, expectedConfirmLabel } of confirmableFederalWarningCases()) {
       const result = calculateReturn(draft);
       const readiness = filingReadiness(draft, result);
       expect(readiness.status, code).toBe("draft");
       const reason = readiness.reasons.find((item) => item.code === code);
       expect(reason?.confirmable, code).toBe(true);
-      expect(reason?.confirmLabel, code).toBe("Confirm as accurate");
+      expect(reason?.confirmLabel, code).toBe(expectedConfirmLabel ?? "Confirm as accurate");
       expect(reason?.message, code).not.toContain("reviewedWarnings");
       for (const step of readiness.manualSteps) {
         expect(step.message, code).not.toContain("reviewedWarnings");
@@ -52,7 +52,7 @@ describe("inline confirmable warning controls", () => {
   });
 
   it("maps confirmable readiness reasons onto buildReviewQueue items and moves confirmed warnings into confirmedWarnings", () => {
-    for (const { code, draft } of confirmableFederalWarningCases()) {
+    for (const { code, draft, expectedConfirmLabel } of confirmableFederalWarningCases()) {
       const result = calculateReturn(draft);
       const readiness = filingReadiness(draft, result);
       const queue = buildReviewQueue({ input: draft, result, readiness, openFindings: [], audit: [], importWarnings: [] });
@@ -60,7 +60,7 @@ describe("inline confirmable warning controls", () => {
       expect(item?.category, code).toBe("blocking");
       expect(item?.confirmable, code).toBe(true);
       expect(item?.confirmWarningCode, code).toBe(code);
-      expect(item?.confirmLabel, code).toBe("Confirm as accurate");
+      expect(item?.confirmLabel, code).toBe(expectedConfirmLabel ?? "Confirm as accurate");
       expect(queue.confirmedWarnings, code).toEqual([]);
 
       const confirmedInput = toggleReviewedWarning(draft, code, true);

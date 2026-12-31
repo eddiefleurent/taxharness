@@ -62,6 +62,7 @@ export function SelectField({
 }
 
 export function CheckboxField({
+  id,
   label,
   checked,
   disabled,
@@ -69,6 +70,7 @@ export function CheckboxField({
   testId,
   onChange,
 }: {
+  id?: string;
   label: string;
   checked: boolean;
   disabled?: boolean;
@@ -79,8 +81,9 @@ export function CheckboxField({
   const baseId = useId();
   const hintId = `${baseId}-hint`;
   return (
-    <label className="review-check">
+    <label className="review-check" htmlFor={id}>
       <input
+        id={id}
         type="checkbox"
         disabled={disabled}
         checked={checked}

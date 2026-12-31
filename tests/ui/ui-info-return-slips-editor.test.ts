@@ -1,13 +1,18 @@
-import { createElement } from "react";
+import { Window } from "happy-dom";
+import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { removeAt } from "../../src/ui/review/editor-patch.js";
 import { InfoReturnSlipsEditor } from "../../src/ui/review/InfoReturnSlipsEditor.js";
 import { QuickEditInspector } from "../../src/ui/review/QuickEditInspector.js";
+import { ReviewQueueRail } from "../../src/ui/review/ReviewQueueRail.js";
+import { buildReviewQueue } from "../../src/ui/review/review-queue.js";
 import { DIV_SLIPS, E_SLIPS, G_SLIPS, INT_SLIPS, K_SLIPS, SA_SLIPS, SSA_SLIPS, W2G_SLIPS } from "../../src/ui/review/slip-configs.js";
 import { fieldAnchorId, JSON_BACKED_REVIEW_ANCHORS, recordAnchorId } from "../../src/ui/shared/review-anchor-registry.js";
+import { jumpToAnchor, REVIEW_JUMP_MISSED_EVENT, REVIEW_JUMP_SUCCEEDED_EVENT } from "../../src/ui/shared/review-targets.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const dollars = (value: number): number => value * 100;
@@ -123,5 +128,96 @@ describe("info-return slip editor rendering and routing", () => {
     const html = renderToStaticMarkup(createElement(InfoReturnSlipsEditor, { input: joint, onChange: () => undefined }));
     expect(html.split("Whose slip").length - 1).toBe(2);
     expect(html.split("Both of us").length - 1).toBe(1);
+  });
+
+  it("focuses the Form 1099-K isPersonalOrNonBusiness checkbox directly when clicking its review link", async () => {
+    vi.useFakeTimers();
+    const win = new Window({ url: "http://localhost:5173/" });
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", win.document);
+    vi.stubGlobal("HTMLElement", win.HTMLElement);
+    vi.stubGlobal("HTMLDetailsElement", win.HTMLDetailsElement);
+    vi.stubGlobal("HTMLInputElement", win.HTMLInputElement);
+    vi.stubGlobal("HTMLButtonElement", win.HTMLButtonElement);
+    vi.stubGlobal("CustomEvent", win.CustomEvent);
+    vi.stubGlobal("Event", win.Event);
+    vi.stubGlobal("MouseEvent", win.MouseEvent);
+    vi.stubGlobal("Node", win.Node);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    Object.defineProperty(win, "setTimeout", { value: globalThis.setTimeout, configurable: true });
+
+    const { createRoot } = await import("react-dom/client");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const missed: string[] = [];
+    const succeeded: string[] = [];
+    win.addEventListener(REVIEW_JUMP_MISSED_EVENT, (event) => {
+      const detail = (event as unknown as { detail?: { anchor?: string } }).detail;
+      missed.push(String(detail?.anchor ?? ""));
+    });
+    win.addEventListener(REVIEW_JUMP_SUCCEEDED_EVENT, (event) => {
+      const detail = (event as unknown as { detail?: { anchor?: string } }).detail;
+      succeeded.push(String(detail?.anchor ?? ""));
+    });
+
+    const input: TaxReturnInputDraft = {
+      ...BASE,
+      form1099Ks: [{ id: "k1", payerName: "Payment Processor", box1aGrossAmountCents: dollars(8_000) }],
+    };
+    const result = calculateReturn(input);
+    const readiness = filingReadiness(input, result);
+    const queue = buildReviewQueue({ input, result, readiness, openFindings: [], audit: [], importWarnings: [] });
+    const itemIndex = queue.items.findIndex((entry) => entry.code === "FORM_1099K_CLASSIFICATION_REVIEW");
+    expect(itemIndex).toBeGreaterThanOrEqual(0);
+    const item = queue.items[itemIndex];
+    const expectedAnchor = fieldAnchorId("form1099Ks", 0, "isPersonalOrNonBusiness");
+    expect(item?.anchor).toBe(expectedAnchor);
+
+    const noop = () => undefined;
+    try {
+      await act(async () => {
+        root.render(
+          createElement(
+            "div",
+            null,
+            createElement(ReviewQueueRail, {
+              items: queue.items,
+              activeIndex: itemIndex,
+              onSelect: (idx) => {
+                const anchor = queue.items[idx]?.anchor;
+                if (anchor) jumpToAnchor(anchor);
+              },
+              onPrevious: noop,
+              onNext: noop,
+              onConfirmFinding: noop,
+              onConfirmWarning: noop,
+              onConfirmW2Owner: noop,
+            }),
+            createElement(QuickEditInspector, { input, result, onChange: noop }),
+          ),
+        );
+      });
+
+      const fixButton = container.querySelector(`[data-testid="review-queue-fix-${itemIndex}"]`);
+      expect(fixButton).not.toBeNull();
+      await act(async () => {
+        if (fixButton instanceof win.HTMLButtonElement) fixButton.click();
+        vi.advanceTimersByTime(400);
+      });
+
+      const checkbox = document.getElementById(expectedAnchor);
+      expect(checkbox).not.toBeNull();
+      expect(checkbox?.tagName).toBe("INPUT");
+      expect(checkbox?.getAttribute("type")).toBe("checkbox");
+      expect(document.activeElement).toBe(checkbox);
+      expect(succeeded).toEqual([expectedAnchor]);
+      expect(missed).toEqual([]);
+    } finally {
+      await act(async () => root.unmount());
+      await win.happyDOM.close();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });

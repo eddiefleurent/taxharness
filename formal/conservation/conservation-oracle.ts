@@ -463,6 +463,7 @@ export function supplementalTaxInput(kind: Kind, records: EngineRecord[]): Pick<
 }
 
 const EXPECTED_SYNTHETIC_ENGINE_WARNINGS = new Set([
+  "FORM_1099K_CLASSIFICATION_REVIEW",
   "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED",
 ]);
 
