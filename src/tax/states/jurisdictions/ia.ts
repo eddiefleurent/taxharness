@@ -244,6 +244,8 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
           const localTaxCents = pyLocalSurtax?.localTaxCents ?? 0;
           const proratedRefundablePoolCents = prorate(fullRefundablePoolCents);
           const settled = splitRefundableCredits(sumSafeCents([apportionedStateTaxCents, localTaxCents]), proratedRefundablePoolCents);
+          const proratedEitcCents = prorate(iaEitcCents);
+          const proratedCdccCents = Math.max(0, sumSafeCents([proratedRefundablePoolCents, -proratedEitcCents]));
           const ratioText = (Number(ratio.num) / Number(ratio.den)).toFixed(4);
           return {
             formName: "IA 1040 (IA 126)",
@@ -270,6 +272,8 @@ export const IA_STATE_MODULE: StateModule<"IA"> = {
                 Math.max(0, entry.stateSourceIncomeCents ?? prorate(worldwideIncomeCents)),
               ],
               ["Tax", `Apportioned IA income tax (tax × ${ratioText})`, apportionedStateTaxCents],
+              ...(proratedEitcCents > 0 ? [["4b", "Iowa earned income credit", proratedEitcCents] as const] : []),
+              ...(proratedCdccCents > 0 ? [["4c", "Iowa child and dependent care credit", proratedCdccCents] as const] : []),
               ...(pyLocalSurtax?.configured ? [["19", pyLocalSurtax.label, localTaxCents] as const] : []),
             ]),
           };

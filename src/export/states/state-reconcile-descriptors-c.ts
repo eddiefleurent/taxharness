@@ -41,50 +41,40 @@ import { IA_1040_FIELDS } from "./ut-ia-ks-field-maps.js";
 
 const isPyOrNr = (res?: StateResidency): boolean => res !== undefined && res.residency !== "full_year";
 
+const iaPair = (
+  label: string,
+  dollarsField: string,
+  expectedCents: StateDollarCentPairCheck["expectedCents"],
+): StateDollarCentPairCheck => ({ label, dollarsField, centsField: `${dollarsField} (cents)`, expectedCents });
+
 export const IA_1040_PYNR_PAIRS: readonly StateDollarCentPairCheck[] = [
-  {
-    label: "iaModifications",
-    dollarsField: IA_1040_FIELDS.iaModifications,
-    centsField: `${IA_1040_FIELDS.iaModifications} (cents)`,
-    expectedCents: (i, s, r, res) =>
-      isPyOrNr(res) ? iaPyNrLines(i, s, r).iaModifications : sumSafeCents([s.taxableIncomeCents, -r.federal.taxableIncomeCents]),
-  },
-  {
-    label: "iaTaxPyNr",
-    dollarsField: IA_1040_FIELDS.iaTax,
-    centsField: `${IA_1040_FIELDS.iaTax} (cents)`,
-    expectedCents: (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).grossIaTax : undefined),
-  },
-  {
-    label: "exemptionCredit",
-    dollarsField: IA_1040_FIELDS.exemptionCredit,
-    centsField: `${IA_1040_FIELDS.exemptionCredit} (cents)`,
-    expectedCents: (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).exemptionTotal : undefined),
-  },
-  {
-    label: "totalCredits",
-    dollarsField: IA_1040_FIELDS.totalCredits,
-    centsField: `${IA_1040_FIELDS.totalCredits} (cents)`,
-    expectedCents: (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).exemptionTotal : undefined),
-  },
-  {
-    label: "balanceAfterCredits",
-    dollarsField: IA_1040_FIELDS.balanceAfterCredits,
-    centsField: `${IA_1040_FIELDS.balanceAfterCredits} (cents)`,
-    expectedCents: (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).fullTax : undefined),
-  },
-  {
-    label: "partYearCredit",
-    dollarsField: IA_1040_FIELDS.partYearCredit,
-    centsField: `${IA_1040_FIELDS.partYearCredit} (cents)`,
-    expectedCents: (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).pyCredit : undefined),
-  },
-  {
-    label: "balanceAfterPartYear",
-    dollarsField: IA_1040_FIELDS.balanceAfterPartYear,
-    centsField: `${IA_1040_FIELDS.balanceAfterPartYear} (cents)`,
-    expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? prePtetTaxCents(s) : undefined),
-  },
+  iaPair("iaModifications", IA_1040_FIELDS.iaModifications, (i, s, r, res) =>
+    isPyOrNr(res) ? iaPyNrLines(i, s, r).iaModifications : sumSafeCents([s.taxableIncomeCents, -r.federal.taxableIncomeCents]),
+  ),
+  iaPair("iaTaxPyNr", IA_1040_FIELDS.iaTax, (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).grossIaTax : undefined)),
+  iaPair("exemptionCredit", IA_1040_FIELDS.exemptionCredit, (i, s, r, res) =>
+    isPyOrNr(res) ? iaPyNrLines(i, s, r).exemptionTotal : undefined,
+  ),
+  iaPair("totalCredits", IA_1040_FIELDS.totalCredits, (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).exemptionTotal : undefined)),
+  iaPair("balanceAfterCredits", IA_1040_FIELDS.balanceAfterCredits, (i, s, r, res) =>
+    isPyOrNr(res) ? iaPyNrLines(i, s, r).fullTax : undefined,
+  ),
+  iaPair("partYearCredit", IA_1040_FIELDS.partYearCredit, (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).pyCredit : undefined)),
+  iaPair("balanceAfterPartYear", IA_1040_FIELDS.balanceAfterPartYear, (i, s, r, res) =>
+    isPyOrNr(res) ? iaPyNrLines(i, s, r).balanceAfterPartYear : undefined,
+  ),
+  iaPair("balanceAfterOtherState", IA_1040_FIELDS.balanceAfterOtherState, (i, s, r, res) =>
+    isPyOrNr(res) ? iaPyNrLines(i, s, r).balanceAfterOtherState : undefined,
+  ),
+  iaPair("balanceAfterOtherNonrefundable", IA_1040_FIELDS.balanceAfterOtherNonrefundable, (i, s, r, res) =>
+    isPyOrNr(res) ? iaPyNrLines(i, s, r).balanceAfterOtherState : undefined,
+  ),
+  iaPair("totalStateLocal", IA_1040_FIELDS.totalStateLocal, (i, s, r, res) =>
+    isPyOrNr(res) ? iaPyNrLines(i, s, r).totalStateLocal : undefined,
+  ),
+  iaPair("cdccCredit", IA_1040_FIELDS.cdccCredit, (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).cdcc : undefined)),
+  iaPair("eitc", IA_1040_FIELDS.eitc, (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).eitc : undefined)),
+  iaPair("totalPayments", IA_1040_FIELDS.totalPayments, (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).totalPayments : undefined)),
 ];
 
 export const MO_1040_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
@@ -302,10 +292,7 @@ export const STATE_RECONCILE_DESCRIPTORS_C = {
         label: "nonresidentCredit",
         dollarsField: IA_126_FIELDS.nonresidentCreditLine34,
         centsField: `${IA_126_FIELDS.nonresidentCreditLine34} (cents)`,
-        expectedCents: (_i, s) => {
-          const prePtet = prePtetTaxCents(s);
-          return Math.max(0, sumSafeCents([stateLineCents(s, "Full") ?? prePtet, -prePtet]));
-        },
+        expectedCents: (i, s, r) => iaPyNrLines(i, s, r).pyCredit,
       },
     ],
     checkboxes: STATE_CHECKBOX_CHECKS.ia_126,
