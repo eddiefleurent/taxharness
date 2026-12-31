@@ -40,6 +40,36 @@ function expectTop(query: string, expected: readonly string[]): void {
 }
 
 describe("clean-agent MCP tool search ergonomics", () => {
+  it("ranks natural-language savings queries to taxharness_check_gaps in top three matches without disrupting unrelated queries", () => {
+    const headless = resolveStdioTools(true);
+    const savingsQueries = [
+      "lower my tax bill",
+      "proactive tax savings",
+      "tax savings",
+      "optimize my taxes",
+      "reduce my taxes",
+      "save money on taxes",
+    ] as const;
+    fc.assert(
+      fc.property(fc.constantFrom(...savingsQueries), fc.boolean(), (query, useHeadless) => {
+        const pool = useHeadless ? headless : registered;
+        const result = searchTools(pool, { query });
+        const structured = asRecord(result.structuredContent);
+        const matches = Array.isArray(structured.matches) ? structured.matches : [];
+        const names = matches
+          .map((match) => asRecord(match) as MatchRow)
+          .map((match) => (typeof match.name === "string" ? match.name : ""))
+          .filter((name) => name.length > 0)
+          .slice(0, 3);
+        expect(names, query).toContain("taxharness_check_gaps");
+      }),
+    );
+
+    expect(topMatches("wash sale 8949 capital loss", 1)).toEqual(["taxharness_inspect_wash_sales"]);
+    expect(topMatches("export filing packet pdf", 1)).toEqual(["taxharness_filing_packet"]);
+    expect(topMatches("explain a line on form 1040", 1)).toEqual(["taxharness_explain_line"]);
+  });
+
   it("ranks deduction, credit and tax-break questions to interview and gap tools", () => {
     fc.assert(
       fc.property(
