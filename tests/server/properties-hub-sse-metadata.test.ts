@@ -2,11 +2,13 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { createApp } from "../../src/server/app.js";
 import { hubEventWatcherSnapshot } from "../../src/server/hub-events.js";
+import { deleteHubIndexCache, readMetadataSafe } from "../../src/server/hub-events-metadata.js";
+import * as hubModule from "../../src/workspace/hub.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -26,6 +28,9 @@ const WorkspaceEventSchema = z.strictObject({
   workspaceId: z.string(),
   revision: z.number().int(),
   updatedAt: z.iso.datetime(),
+  hubRevision: z.number().int().optional(),
+  status: z.enum(["draft", "ready", "filed", "amended"]).optional(),
+  archived: z.boolean().optional(),
 });
 const MetadataEventSchema = z.strictObject({
   type: z.literal("metadata_changed"),
@@ -278,5 +283,60 @@ describe("Hub SSE metadata change stream", () => {
     expect((await call(hub.root, "DELETE", `${hub.path}?revision=${entryRevision}`)).status).toBe(200);
     expect(await stream.next()).toBeNull();
     expect(hubEventWatcherSnapshot(hub.root, hub.id)).toEqual(IDLE_SNAPSHOT);
+  });
+
+  it("includes privacy-safe hub metadata in the initial connected frame after a rename", async () => {
+    const hub = await createHubFixture();
+    const renamed = "Renamed While Hidden Secret";
+    expect((await call(hub.root, "PATCH", hub.path, { expectedRevision: 1, label: renamed, status: "ready" })).status).toBe(200);
+    const res = await call(hub.root, "GET", `${hub.path}/events`);
+    expect(res.status).toBe(200);
+    const stream = createEventReader(res);
+    try {
+      const initial = await stream.next();
+      expect(initial).toMatchObject({
+        type: "workspace_changed",
+        workspaceId: hub.id,
+        revision: 1,
+        hubRevision: 2,
+        status: "ready",
+        archived: false,
+      });
+      expect(stream.raw()).not.toContain(renamed);
+    } finally {
+      await stream.reader.cancel();
+    }
+    expect(hubEventWatcherSnapshot(hub.root, hub.id)).toEqual(IDLE_SNAPSHOT);
+  });
+
+  it("skips re-reading hub-index.json when its stat signature is unchanged and shares parsed entries across returns", async () => {
+    const hub = await createHubFixture();
+    deleteHubIndexCache(hub.root);
+    const readSpy = vi.spyOn(hubModule, "readHubIndex");
+    try {
+      const first = readMetadataSafe(hub.root, hub.id);
+      const second = readMetadataSafe(hub.root, hub.id);
+      const sibling = readMetadataSafe(hub.root, hub.siblingId);
+      expect(readSpy).toHaveBeenCalledTimes(1);
+      expect(first).not.toBeNull();
+      expect(first).not.toBe("busy");
+      expect(second).toEqual(first);
+      expect(sibling).not.toBeNull();
+      expect(sibling).not.toBe("busy");
+
+      expect((await call(hub.root, "PATCH", hub.path, { expectedRevision: 1, label: "Updated Name" })).status).toBe(200);
+      const updated = readMetadataSafe(hub.root, hub.id);
+      expect(readSpy).toHaveBeenCalledTimes(2);
+      expect(updated).not.toBeNull();
+      expect(updated).not.toBe("busy");
+      if (updated && updated !== "busy") expect(updated.event.revision).toBe(2);
+
+      deleteHubIndexCache(hub.root);
+      readMetadataSafe(hub.root, hub.id);
+      expect(readSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      readSpy.mockRestore();
+      deleteHubIndexCache(hub.root);
+    }
   });
 });

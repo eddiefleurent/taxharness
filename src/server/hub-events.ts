@@ -1,6 +1,6 @@
 import { type FSWatcher, statSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
-import { HUB_INDEX_FILE, type HubStatus, hubWorkspaceRef, readHubIndex, readHubIndexAt } from "../workspace/hub.js";
+import { HUB_INDEX_FILE, type HubStatus, hubWorkspaceRef, readHubIndexAt } from "../workspace/hub.js";
 import {
   CHECKOFF_FILE,
   HEAD_FILE,
@@ -10,30 +10,19 @@ import {
   type WorkspaceRef,
   withWorkspaceReadRecovery,
 } from "../workspace/store.js";
+import { deleteHubIndexCache, type MetadataRead, readMetadataSafe } from "./hub-events-metadata.js";
 
 interface HubRevisionEvent {
   type: "workspace_changed";
   workspaceId: string;
   revision: number;
   updatedAt: string;
-}
-
-interface HubMetadataEvent {
-  type: "metadata_changed";
-  workspaceId: string;
-  revision: number;
-  status: HubStatus;
-  archived: boolean;
-  updatedAt: string;
-}
-
-interface MetadataSnapshot {
-  signature: string;
-  event: HubMetadataEvent;
+  hubRevision?: number;
+  status?: HubStatus;
+  archived?: boolean;
 }
 
 type RevisionRead = HubRevisionEvent | "busy" | null;
-type MetadataRead = MetadataSnapshot | "busy" | null;
 
 interface Subscriber {
   send(frame: Uint8Array, onlyIfReady?: boolean): void;
@@ -42,7 +31,9 @@ interface Subscriber {
 
 interface SharedWorkspaceWatcher {
   readonly subscribers: Set<Subscriber>;
+  readonly rootDir: string;
   lastRevision: RevisionRead;
+  lastMetadata: MetadataRead;
   isClosed(): boolean;
   hasWatcher(): boolean;
   activeTimers(): number;
@@ -104,26 +95,11 @@ function readRevisionSafe(root: string, workspaceId: string): RevisionRead {
   }
 }
 
-function readMetadataSafe(rootDir: string, workspaceId: string): MetadataRead {
-  try {
-    const index = readHubIndex(rootDir);
-    if (!index.ok) return "busy";
-    const entry = index.value.returns.find((candidate) => candidate.workspaceId === workspaceId);
-    if (!entry) return null;
-    return {
-      signature: JSON.stringify([entry.revision, entry.status, entry.label, entry.archivedAt ?? null]),
-      event: {
-        type: "metadata_changed",
-        workspaceId,
-        revision: entry.revision,
-        status: entry.status,
-        archived: entry.archivedAt !== undefined,
-        updatedAt: entry.updatedAt,
-      },
-    };
-  } catch {
-    return null;
+function pruneHubIndexCache(rootDir: string): void {
+  for (const active of watchers.values()) {
+    if (!active.isClosed() && active.rootDir === rootDir) return;
   }
+  deleteHubIndexCache(rootDir);
 }
 
 function readCheckoffsSafe(ref: WorkspaceRef): string | null {
@@ -188,6 +164,7 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
     if (closed) return;
     closed = true;
     if (watchers.get(key) === entry) watchers.delete(key);
+    pruneHubIndexCache(rootDir);
     clearInterval(poll);
     clearInterval(heartbeat);
     poll = undefined;
@@ -230,6 +207,7 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
     }
     if (lastMetadata !== "busy" && next.signature === lastMetadata?.signature) return;
     lastMetadata = next;
+    entry.lastMetadata = next;
     broadcast(encodeDataFrame(next.event));
   };
 
@@ -248,7 +226,9 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
 
   const entry: SharedWorkspaceWatcher = {
     subscribers,
+    rootDir,
     lastRevision,
+    lastMetadata,
     isClosed: () => closed,
     hasWatcher: () => watcher !== null || hubWatcher !== null,
     activeTimers: () => (poll !== undefined ? 1 : 0) + (heartbeat !== undefined ? 1 : 0),
@@ -383,7 +363,18 @@ export function hubEventStream(root: string, workspaceId: string, signal: AbortS
         entry.close();
         return;
       }
-      if (entry.lastRevision !== "busy") subscriber.send(encodeDataFrame(entry.lastRevision));
+      if (entry.lastRevision !== "busy") {
+        const initialEvent: HubRevisionEvent =
+          entry.lastMetadata !== null && entry.lastMetadata !== "busy"
+            ? {
+                ...entry.lastRevision,
+                hubRevision: entry.lastMetadata.event.revision,
+                status: entry.lastMetadata.event.status,
+                archived: entry.lastMetadata.event.archived,
+              }
+            : entry.lastRevision;
+        subscriber.send(encodeDataFrame(initialEvent));
+      }
     },
     cancel() {
       stop?.();

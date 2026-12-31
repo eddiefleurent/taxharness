@@ -38,7 +38,14 @@ export const ReadSchema = z.object({ entry: ReturnRowSchema, head: z.number().in
 const CheckoffReplySchema = z.object({ checkoffs: z.record(z.string(), z.record(z.string(), z.string())) });
 export const PatchSchema = z.object({ entry: ReturnRowSchema, head: z.number().int(), adjusted: z.boolean().optional() });
 const EventSchema = z.union([
-  z.object({ type: z.literal("workspace_changed"), workspaceId: z.string(), revision: z.number().int() }),
+  z.object({
+    type: z.literal("workspace_changed"),
+    workspaceId: z.string(),
+    revision: z.number().int(),
+    hubRevision: z.number().int().optional(),
+    status: z.enum(STATUSES).optional(),
+    archived: z.boolean().optional(),
+  }),
   z.object({
     type: z.literal("metadata_changed"),
     workspaceId: z.string(),
@@ -50,11 +57,12 @@ const EventSchema = z.union([
   z.object({ type: z.literal("checkoffs_changed"), workspaceId: z.string() }),
 ]);
 
-interface HubMetadataUpdate {
+export interface HubMetadataUpdate {
   revision: number;
   status: z.infer<typeof ReturnRowSchema>["status"];
   archived: boolean;
-  updatedAt: string;
+  updatedAt?: string;
+  connected?: boolean;
 }
 
 export interface HubActiveReturn {
@@ -155,6 +163,9 @@ export function subscribeHubRevisions(
     if (event.data.type === "workspace_changed") {
       onRevision(event.data.revision);
       onCheckoffs();
+      if (event.data.hubRevision !== undefined && event.data.status !== undefined && event.data.archived !== undefined) {
+        onMetadata?.({ revision: event.data.hubRevision, status: event.data.status, archived: event.data.archived, connected: true });
+      }
     } else if (event.data.type === "metadata_changed") {
       onMetadata?.({
         revision: event.data.revision,

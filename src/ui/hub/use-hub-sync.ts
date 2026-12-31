@@ -4,7 +4,7 @@ import { cancelPendingCommits, flushPendingCommits } from "../draft/use-debounce
 import { moveExternalSummariesToHub } from "../review/filing-runner-store.js";
 import { parseTaxReturnInput } from "../shared/return-parse-cache.js";
 import { forgetHubReturn, rememberHubReturn } from "./active-hub-return.js";
-import { type HubActiveReturn, hubSyncApi, readHubReturn, subscribeHubRevisions } from "./hub-client.js";
+import { type HubActiveReturn, type HubMetadataUpdate, hubSyncApi, readHubReturn, subscribeHubRevisions } from "./hub-client.js";
 import { bindHubRunner } from "./hub-runner.js";
 import { createHubSync, type HubSyncStatus } from "./hub-sync.js";
 
@@ -61,6 +61,8 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
   );
   const activeId = active?.workspaceId;
   const activeYear = active?.taxYear;
+  const activeRevisionRef = useRef<number | undefined>(active?.revision);
+  activeRevisionRef.current = active?.revision;
   const adoptRef = useRef<string | null>(null);
   const { taxInput } = options;
 
@@ -74,7 +76,8 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
     let metadataSeq = 0;
     const runner = bindHubRunner({ workspaceId: activeId, taxYear: activeYear, adoptDevice: adoptRef.current === activeId });
     adoptRef.current = null;
-    const refreshMetadata = () => {
+    const refreshMetadata = (update?: HubMetadataUpdate) => {
+      if (update?.connected && update.revision === activeRevisionRef.current) return;
       const seq = ++metadataSeq;
       void readHubReturn(activeId).then((outcome) => {
         if (!live || seq !== metadataSeq || outcome.kind !== "read") return;
