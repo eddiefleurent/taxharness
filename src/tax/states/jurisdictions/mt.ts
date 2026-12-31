@@ -121,7 +121,7 @@ interface MtForm2Breakdown {
   ptetAddbackCents: number;
 }
 
-function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): MtForm2Breakdown {
+function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, math: LineMath, includeEitc = true): MtForm2Breakdown {
   const { line } = math;
   const params = MT_PARAMS[input.taxYear];
   const treasuryCents = federalTreasuryIncomeCents(federal, math);
@@ -237,7 +237,7 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
     ltcgTaxCents = sumSafeCents([mulRateHalfUp(ltcgLowerCents, 30_000, MILLIONTHS), mulRateHalfUp(ltcgUpperCents, 41_000, MILLIONTHS)]);
     taxCents = line(sumSafeCents([ordinaryTaxCents, ltcgTaxCents]));
   }
-  const mtEitcCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, MT_EITC_PERCENT[input.taxYear], 100n);
+  const mtEitcCents = includeEitc ? math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, MT_EITC_PERCENT[input.taxYear], 100n) : 0;
   const netTaxCents = Math.max(0, sumSafeCents([taxCents, -mtEitcCents]));
   const mtWarnings = [
     ...muni.muniInterestWarnings,
@@ -327,17 +327,25 @@ export const MT_STATE_MODULE: StateModule<"MT"> = {
     const resident: StateModuleOutput = { state: breakdown.state, nc: null, ostcEligibleTaxCents: breakdown.ostcEligibleTaxCents };
     const worldwideIncomeCents = sumSafeCents([federal.agiCents, breakdown.ptetAddbackCents]);
     const scheduleIIIWarnings = mtScheduleIIIBreakdownWarnings(input);
-    const fallback = ratioOfTaxApportionment("MT", "Montana Form 2 (Nonresident/Part-Year Ratio)", resident, worldwideIncomeCents, math, [
-      ...mtPartYearWarnings(input, federal),
-      ...scheduleIIIWarnings,
-    ]);
+    const formName = "Montana Form 2 (Nonresident/Part-Year Ratio)";
+    const partYearWarnings = [...mtPartYearWarnings(input, federal), ...scheduleIIIWarnings];
+    const makeFallback = (base: StateModuleOutput) =>
+      ratioOfTaxApportionment("MT", formName, base, worldwideIncomeCents, math, partYearWarnings);
+    const fallback = makeFallback(resident);
     return {
       ...resident,
       apportionment: {
         worldwideIncomeCents: () => worldwideIncomeCents,
         calculate(entry, resolvedRatio) {
           if (input.taxYear < 2024 || entry.stateSourceLongTermCapitalGainCents === undefined) {
-            const apportioned = fallback.calculate(entry, resolvedRatio);
+            const base =
+              entry.residency === "nonresident" && breakdown.mtEitcCents > 0
+                ? (() => {
+                    const nr = computeMtForm2(input, federal, math, false);
+                    return makeFallback({ state: nr.state, nc: null, ostcEligibleTaxCents: nr.ostcEligibleTaxCents });
+                  })()
+                : fallback;
+            const apportioned = base.calculate(entry, resolvedRatio);
             return scheduleIIIWarnings.length > 0
               ? { ...apportioned, excludeResidentWarningCodes: ["MT_SCHEDULE_III_BREAKDOWN_REVIEW"] }
               : apportioned;
@@ -354,7 +362,8 @@ export const MT_STATE_MODULE: StateModule<"MT"> = {
           const apportionedOrdinaryTaxCents = math.applyRationalRate(breakdown.ordinaryTaxCents, ordinaryRatio.num, ordinaryRatio.den);
           const apportionedLtcgTaxCents = math.applyRationalRate(breakdown.ltcgTaxCents, ltcgRatio.num, ltcgRatio.den);
           const grossApportionedTaxCents = math.line(sumSafeCents([apportionedOrdinaryTaxCents, apportionedLtcgTaxCents]));
-          const proratedEitcCents = math.applyRationalRate(breakdown.mtEitcCents, resolvedRatio.num, resolvedRatio.den);
+          const proratedEitcCents =
+            entry.residency === "nonresident" ? 0 : math.applyRationalRate(breakdown.mtEitcCents, resolvedRatio.num, resolvedRatio.den);
           const totalTaxCents = Math.max(0, sumSafeCents([grossApportionedTaxCents, -proratedEitcCents]));
           const refundableCreditsCents = Math.max(0, sumSafeCents([proratedEitcCents, -grossApportionedTaxCents]));
           const outOfStateLoss =
@@ -367,7 +376,7 @@ export const MT_STATE_MODULE: StateModule<"MT"> = {
             ...(outOfStateLoss ? [outOfStateLossWarning("MT")] : []),
           ];
           return {
-            formName: "Montana Form 2 (Nonresident/Part-Year Ratio)",
+            formName,
             taxableIncomeCents: math.applyRationalRate(breakdown.state.taxableIncomeCents, resolvedRatio.num, resolvedRatio.den),
             totalTaxCents,
             ostcEligibleTaxCents: grossApportionedTaxCents,
