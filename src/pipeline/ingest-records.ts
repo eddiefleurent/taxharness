@@ -1,11 +1,12 @@
 import { type EngineRecords, type Form1098Record, type Form3922Record, sumForm1098Totals } from "../ai/index.js";
 import type { FilingStatus } from "../tax/core/schemas.js";
+import { attachCapitalLotLifecycle } from "./capital-lot-lifecycle.js";
 import { mergeLineageAncestors } from "./copy-supersession.js";
 import type { RecordAccountIds } from "./dedupe.js";
 import * as dedupe from "./dedupe.js";
 import { nativeRecordIdentity } from "./native-pdf/native-pdf-records.js";
 import { attachRecordLifecycles, type RecordLifecycles } from "./statement-lifecycle.js";
-import type { ExtractedInfoRecordLists, PdfSource, RecordMergeLineage, RecordSources } from "./types.js";
+import type { ExtractedInfoRecordLists, PageStatementMeta, PdfSource, RecordMergeLineage, RecordSources } from "./types.js";
 
 export function pageRecordKeys(
   payload: EngineRecords,
@@ -146,23 +147,46 @@ export function nativeIdentityKey(
   lifecycles: RecordLifecycles,
   item: { documentIndex: number; pageIndex: number; source?: PdfSource },
   kind: EngineRecords["kind"],
+  statementMeta?: PageStatementMeta,
 ): string {
   const native = nativeRecordIdentity(record);
   if (!native) return JSON.stringify([pageIdentity, valueKey]);
   const account = native.accountLast4 ?? null;
   const recipient = normalizeNativeRecipient(native.recipientName);
   const ownerHint = normalizeNativeOwnerHint(native.ownerHint);
+  if (kind === "1099_b" || kind === "crypto") {
+    const broker = "broker" in record && typeof record.broker === "string" ? record.broker : "";
+    const resolved = attachCapitalLotLifecycle({
+      record,
+      lifecycles,
+      documentIndex: item.documentIndex,
+      pageIndex: item.pageIndex,
+      kind,
+      broker,
+      account,
+      recipient,
+      ownerHint,
+      corrected: Boolean(native.corrected),
+      ...(item.source ? { source: item.source } : {}),
+      ...(statementMeta ? { statementMeta } : {}),
+    });
+    if (resolved.account) accountIds.set(record, `****${resolved.account}`);
+    return JSON.stringify([
+      pageIdentity,
+      resolved.account,
+      resolved.recipient,
+      resolved.ownerHint ?? null,
+      resolved.lifecycle === "corrected",
+      valueKey,
+    ]);
+  }
   if (account) accountIds.set(record, `****${account}`);
-  const statementKey =
-    kind === "1099_b" || kind === "crypto"
-      ? `native:${item.documentIndex}:${kind}:${account ?? ""}:${recipient ?? ""}:${ownerHint ?? ""}`
-      : undefined;
   attachRecordLifecycles(
     [record],
     lifecycles,
     { lifecycle: native.corrected ? "corrected" : "normal", account, uniqueAccount: null, recipient, ownerHint, continuation: false },
     "normal",
-    statementKey ? { ...item, statementKey } : item,
+    item,
     kind,
   );
   return JSON.stringify([pageIdentity, account, recipient, ownerHint, Boolean(native.corrected), valueKey]);

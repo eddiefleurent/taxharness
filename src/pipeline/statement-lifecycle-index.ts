@@ -68,53 +68,70 @@ export function buildPartyStatementCounts(
   return result;
 }
 
-class MetaBucket {
-  private readonly allSeen = new Set<string>();
-  private readonly allByOwnerHint: ScopeKey[] = [];
-  private readonly wildcardSeen = new Set<string>();
-  private readonly wildcardRecipient: ScopeKey[] = [];
-  private readonly exactSeen = new Map<string, Set<string>>();
-  private readonly byExactRecipient = new Map<string, ScopeKey[]>();
-  private readonly kindSeen = new Map<string, Set<string>>();
-  private readonly byTokenKind = new Map<string, ScopeKey[]>();
+interface IndexedScope {
+  readonly scope: ScopeKey;
+  readonly statementKey?: string;
+}
 
-  add(scope: ScopeKey): void {
+function recordSeenStatement(seen: Map<string, string | null>, key: string, statementKey: string | undefined): boolean {
+  const existing = seen.get(key);
+  if (existing === undefined) {
+    seen.set(key, statementKey ?? null);
+    return true;
+  }
+  if (existing === null || statementKey === existing) return false;
+  seen.set(key, null);
+  return true;
+}
+
+function statementAllowed(candidateKey: string | undefined, excludeStatementKey: string | undefined): boolean {
+  return excludeStatementKey === undefined || candidateKey === undefined || candidateKey !== excludeStatementKey;
+}
+
+class MetaBucket {
+  private readonly allSeen = new Map<string, string | null>();
+  private readonly allByOwnerHint: IndexedScope[] = [];
+  private readonly wildcardSeen = new Map<string, string | null>();
+  private readonly wildcardRecipient: IndexedScope[] = [];
+  private readonly exactSeen = new Map<string, Map<string, string | null>>();
+  private readonly byExactRecipient = new Map<string, IndexedScope[]>();
+  private readonly kindSeen = new Map<string, Map<string, string | null>>();
+  private readonly byTokenKind = new Map<string, IndexedScope[]>();
+
+  add(entry: IndexedScope): void {
+    const { scope, statementKey } = entry;
     const ohKey = ownerHintTupleKey(scope);
-    if (!this.allSeen.has(ohKey)) {
-      this.allSeen.add(ohKey);
-      this.allByOwnerHint.push(scope);
+    if (recordSeenStatement(this.allSeen, ohKey, statementKey)) {
+      this.allByOwnerHint.push(entry);
     }
     if (scope.recipient === null) {
-      if (!this.wildcardSeen.has(ohKey)) {
-        this.wildcardSeen.add(ohKey);
-        this.wildcardRecipient.push(scope);
+      if (recordSeenStatement(this.wildcardSeen, ohKey, statementKey)) {
+        this.wildcardRecipient.push(entry);
       }
       return;
     }
-    let exactSet = this.exactSeen.get(scope.recipient);
-    if (!exactSet) {
-      exactSet = new Set<string>();
-      this.exactSeen.set(scope.recipient, exactSet);
+    let exactMap = this.exactSeen.get(scope.recipient);
+    if (!exactMap) {
+      exactMap = new Map<string, string | null>();
+      this.exactSeen.set(scope.recipient, exactMap);
     }
-    if (!exactSet.has(ohKey)) {
-      exactSet.add(ohKey);
-      pushMap(this.byExactRecipient, scope.recipient, scope);
+    if (recordSeenStatement(exactMap, ohKey, statementKey)) {
+      pushMap(this.byExactRecipient, scope.recipient, entry);
     }
     const kind = recipientTokenKind(scope.recipient);
     if (kind !== null) {
-      let kindSet = this.kindSeen.get(kind);
-      if (!kindSet) {
-        kindSet = new Set<string>();
-        this.kindSeen.set(kind, kindSet);
+      let kindMap = this.kindSeen.get(kind);
+      if (!kindMap) {
+        kindMap = new Map<string, string | null>();
+        this.kindSeen.set(kind, kindMap);
       }
-      if (!kindSet.has(ohKey)) {
-        kindSet.add(ohKey);
-        pushMap(this.byTokenKind, kind, scope);
+      if (recordSeenStatement(kindMap, ohKey, statementKey)) {
+        pushMap(this.byTokenKind, kind, entry);
       }
     }
   }
 
-  some(query: ScopeKey, predicate: (candidate: ScopeKey) => boolean): boolean {
+  some(query: ScopeKey, predicate: (candidate: IndexedScope) => boolean): boolean {
     if (query.recipient === null) {
       for (const candidate of this.allByOwnerHint) {
         if (predicate(candidate)) return true;
@@ -147,29 +164,30 @@ class PartyBucket {
   readonly anyAccountMeta = new MetaBucket();
   readonly nullAccountMeta = new MetaBucket();
   readonly withAccountMeta = new MetaBucket();
-  readonly nullAccountByRecipient = new Map<string, ScopeKey[]>();
-  readonly byExactAccount = new Map<string, ScopeKey[]>();
-  readonly byLast4 = new Map<string, ScopeKey[]>();
-  readonly maskedByLast4 = new Map<string, ScopeKey[]>();
+  readonly nullAccountByRecipient = new Map<string, IndexedScope[]>();
+  readonly byExactAccount = new Map<string, IndexedScope[]>();
+  readonly byLast4 = new Map<string, IndexedScope[]>();
+  readonly maskedByLast4 = new Map<string, IndexedScope[]>();
 
-  add(scope: ScopeKey): void {
-    this.anyAccountMeta.add(scope);
+  add(entry: IndexedScope): void {
+    const { scope } = entry;
+    this.anyAccountMeta.add(entry);
     if (scope.account === null) {
-      this.nullAccountMeta.add(scope);
-      if (scope.recipient !== null) pushMap(this.nullAccountByRecipient, scope.recipient, scope);
+      this.nullAccountMeta.add(entry);
+      if (scope.recipient !== null) pushMap(this.nullAccountByRecipient, scope.recipient, entry);
       return;
     }
-    this.withAccountMeta.add(scope);
+    this.withAccountMeta.add(entry);
     const lower = scope.account.toLowerCase();
-    pushMap(this.byExactAccount, lower, scope);
+    pushMap(this.byExactAccount, lower, entry);
     if (PII_ACCOUNT_TOKEN_RE.test(lower)) return;
     const last4 = accountLast4(scope.account);
     if (last4 === null) return;
-    pushMap(this.byLast4, last4, scope);
-    if (isMaskedOrLast4(scope.account)) pushMap(this.maskedByLast4, last4, scope);
+    pushMap(this.byLast4, last4, entry);
+    if (isMaskedOrLast4(scope.account)) pushMap(this.maskedByLast4, last4, entry);
   }
 
-  someNonNullAccount(account: string, predicate: (candidate: ScopeKey) => boolean): boolean {
+  someNonNullAccount(account: string, predicate: (candidate: IndexedScope) => boolean): boolean {
     const lower = account.toLowerCase();
     const exact = this.byExactAccount.get(lower);
     if (exact) {
@@ -191,23 +209,22 @@ class PartyBucket {
 }
 
 export class ScopeIndex {
-  private readonly seen = new Set<string>();
+  private readonly seen = new Map<string, string | null>();
   private readonly parties = new Map<string, PartyBucket>();
 
-  add(scope: ScopeKey): void {
+  add(scope: ScopeKey, statementKey?: string): void {
     if (!scope.party) return;
     const key = scopeTupleKey(scope);
-    if (this.seen.has(key)) return;
-    this.seen.add(key);
+    if (!recordSeenStatement(this.seen, key, statementKey)) return;
     let bucket = this.parties.get(scope.party);
     if (!bucket) {
       bucket = new PartyBucket();
       this.parties.set(scope.party, bucket);
     }
-    bucket.add(scope);
+    bucket.add(statementKey !== undefined ? { scope, statementKey } : { scope });
   }
 
-  hasStrongMatch(query: ScopeKey): boolean {
+  hasStrongMatch(query: ScopeKey, excludeStatementKey?: string): boolean {
     if (!query.party) return false;
     const bucket = this.parties.get(query.party);
     if (!bucket) return false;
@@ -216,37 +233,44 @@ export class ScopeIndex {
       const list = bucket.nullAccountByRecipient.get(query.recipient);
       if (!list) return false;
       for (const candidate of list) {
-        if (scopesStronglyMatch(candidate, query)) return true;
+        if (statementAllowed(candidate.statementKey, excludeStatementKey) && scopesStronglyMatch(candidate.scope, query)) return true;
       }
       return false;
     }
-    return bucket.someNonNullAccount(query.account, (candidate) => scopesStronglyMatch(candidate, query));
+    return bucket.someNonNullAccount(
+      query.account,
+      (candidate) => statementAllowed(candidate.statementKey, excludeStatementKey) && scopesStronglyMatch(candidate.scope, query),
+    );
   }
 
-  hasCompatible(query: ScopeKey): boolean {
+  hasCompatible(query: ScopeKey, excludeStatementKey?: string): boolean {
     if (!query.party) return false;
     const bucket = this.parties.get(query.party);
     if (!bucket) return false;
-    const matches = (candidate: ScopeKey) => scopesCompatible(candidate, query);
+    const matches = (candidate: IndexedScope) =>
+      statementAllowed(candidate.statementKey, excludeStatementKey) && scopesCompatible(candidate.scope, query);
     if (query.account === null) return bucket.anyAccountMeta.some(query, matches);
     return bucket.nullAccountMeta.some(query, matches) || bucket.someNonNullAccount(query.account, matches);
   }
 
-  hasCompatibleWithAccount(query: ScopeKey): boolean {
+  hasCompatibleWithAccount(query: ScopeKey, excludeStatementKey?: string): boolean {
     if (!query.party) return false;
     const bucket = this.parties.get(query.party);
     if (!bucket) return false;
-    const matches = (candidate: ScopeKey) => scopesCompatible(candidate, query);
+    const matches = (candidate: IndexedScope) =>
+      statementAllowed(candidate.statementKey, excludeStatementKey) && scopesCompatible(candidate.scope, query);
     if (query.account === null) return bucket.withAccountMeta.some(query, matches);
     return bucket.someNonNullAccount(query.account, matches);
   }
 
-  hasUnambiguousSuperseder(original: ScopeKey, counts: PartyStatementCounts | undefined): boolean {
+  hasUnambiguousSuperseder(original: ScopeKey, counts: PartyStatementCounts | undefined, excludeStatementKey?: string): boolean {
     if (!original.party || !counts || counts.total === 0 || counts.nullCount > 1) return false;
     const bucket = this.parties.get(original.party);
     if (!bucket) return false;
-    const matches = (corrected: ScopeKey) =>
-      counts.countCompatible(corrected.ownerHint) === 1 && canUnambiguouslySupersede(original, corrected);
+    const matches = (corrected: IndexedScope) =>
+      statementAllowed(corrected.statementKey, excludeStatementKey) &&
+      counts.countCompatible(corrected.scope.ownerHint) === 1 &&
+      canUnambiguouslySupersede(original, corrected.scope);
     if (original.account === null) return bucket.nullAccountMeta.some(original, matches);
     return bucket.nullAccountMeta.some(original, matches) || bucket.someNonNullAccount(original.account, matches);
   }
