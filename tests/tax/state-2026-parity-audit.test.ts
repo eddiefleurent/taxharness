@@ -18,7 +18,7 @@ const ALL_PROVISIONAL_2026_CODES = Object.keys(PROVISIONAL_2026_PARAMS) as Provi
 const CHILD_AGE_2: FederalDependent = { age: 2, qualifyingChildUnder17: true, tin: "work_ssn", meetsCitizenshipRequirement: true };
 
 function baseDraft(
-  state: "AR" | "CA" | "DC" | "ID" | "MD" | "NY" | "OR",
+  state: "AR" | "CA" | "DC" | "ID" | "MD" | "MI" | "NY" | "OR",
   taxYear: TaxYear,
   filingStatus: FilingStatus,
   wagesCents: number,
@@ -269,6 +269,62 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     expect(warningCodes(dcStd2025)).not.toContain("DC_STANDARD_DEDUCTION_2026_ESTIMATE");
   });
 
+  it("emits MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE only for 2026 pre-1946 filers with positive eligible investment income", () => {
+    const mi2026Pre1946 = calculateReturn(
+      baseDraft("MI", 2026, "single", d(50_000), {
+        primaryAge: 83,
+        form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(10_000) }],
+      }),
+    );
+    expect(warningCodes(mi2026Pre1946)).toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+
+    const mi2026Post1945 = calculateReturn(
+      baseDraft("MI", 2026, "single", d(50_000), {
+        primaryAge: 80,
+        form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(10_000) }],
+      }),
+    );
+    expect(warningCodes(mi2026Post1945)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+
+    const mi2026ZeroEligible = calculateReturn(baseDraft("MI", 2026, "single", d(50_000), { primaryAge: 83 }));
+    expect(warningCodes(mi2026ZeroEligible)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+
+    const mi2025Pre1946 = calculateReturn(
+      baseDraft("MI", 2025, "single", d(50_000), {
+        primaryAge: 82,
+        form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(10_000) }],
+      }),
+    );
+    expect(warningCodes(mi2025Pre1946)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+  });
+
+  it("does not emit MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE when pension deduction exhausts the senior investment cap", () => {
+    const draft = baseDraft("MI", 2026, "single", d(0), {
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      fedEstimatedPaymentsCents: d(15_000),
+      primaryAge: 85,
+      form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(10_000) }],
+      form1099Rs: [
+        {
+          id: "r1",
+          payer: "Example Pension",
+          owner: "primary",
+          box1GrossDistributionCents: d(80_000),
+          box2aTaxableAmountCents: d(80_000),
+          box7DistributionCode: "7",
+        },
+      ],
+    });
+    const result = calculateReturn(draft);
+    expect(warningCodes(result)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+    expect(lineAmount(result, "2")).toBe(d(73_510));
+    expect(lineAmount(result, "3")).toBe(d(16_490));
+    const readiness = filingReadiness(draft, result);
+    expect(readiness.reasons.map((r) => r.code)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+    expect(evaluateExportGate(draft, result).ok).toBe(true);
+  });
+
   it("unblocks confirmed 2026 state parameters and blocks all unconfirmed 2026 provisional state parameters", () => {
     const readyExtra: Partial<TaxReturnInputDraft> = { roundingMode: "wholeDollar", federalDependentCredits: { dependents: [] } };
     const checkedUnconfirmed = new Set<Provisional2026WarningCode>();
@@ -293,6 +349,14 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
         dependentCareQualifyingPersons: 1,
       }),
       "MD_CDCC_AGI_CAP_2026_ESTIMATE",
+    );
+    expectProvisionalBlocked(
+      baseDraft("MI", 2026, "single", d(50_000), {
+        ...readyExtra,
+        primaryAge: 83,
+        form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(10_000) }],
+      }),
+      "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE",
     );
     expectProvisionalBlocked(
       baseDraft("OR", 2026, "single", d(25_000), {
@@ -376,7 +440,7 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
 
   it("emits zero provisional 2026 warnings on 2022 through 2025 returns", () => {
     const priorYears: readonly TaxYear[] = [2022, 2023, 2024, 2025];
-    const states = ["AR", "CA", "DC", "ID", "MD", "NY", "OR"] as const;
+    const states = ["AR", "CA", "DC", "ID", "MD", "MI", "NY", "OR"] as const;
     for (const year of priorYears) {
       for (const state of states) {
         const result = calculateReturn(

@@ -812,8 +812,13 @@ async function verifyReviewedWarningsHttpGate(): Promise<number> {
 async function verifyProvisional2026ParamsHttpGate(): Promise<number> {
   const httpRoutes = ["/api/export/sheet", "/api/export/txf", "/api/export/pdf"] as const;
   const childAge2 = { age: 2, qualifyingChildUnder17: true, tin: "work_ssn", meetsCitizenshipRequirement: true };
+  const orChildCare = {
+    federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [childAge2] },
+    dependentCareExpensesCents: 600_000,
+    dependentCareQualifyingPersons: 1,
+  };
   const make2026Body = (
-    state: "AR" | "CA" | "DC" | "ID" | "MD" | "NY" | "OR",
+    state: "AR" | "CA" | "DC" | "ID" | "MD" | "MI" | "NY" | "OR",
     wagesCents: number,
     extra: Record<string, unknown> = {},
   ): Record<string, unknown> => ({
@@ -848,6 +853,10 @@ async function verifyProvisional2026ParamsHttpGate(): Promise<number> {
       dependentCareExpensesCents: 300_000,
       dependentCareQualifyingPersons: 1,
     }),
+    MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE: make2026Body("MI", 5_000_000, {
+      primaryAge: 83,
+      form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: 1_000_000 }],
+    }),
     NY_IT214_2026_ESTIMATE: make2026Body("NY", 900_000, {
       earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: false },
       nyRealPropertyTaxCredit: {
@@ -860,20 +869,12 @@ async function verifyProvisional2026ParamsHttpGate(): Promise<number> {
         householdMember65OrOlder: false,
       },
     }),
-    OR_KIDS_CREDIT_2026_ESTIMATE: make2026Body("OR", 2_500_000, {
-      federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [childAge2] },
-      dependentCareExpensesCents: 600_000,
-      dependentCareQualifyingPersons: 1,
-    }),
+    OR_KIDS_CREDIT_2026_ESTIMATE: make2026Body("OR", 2_500_000, orChildCare),
     OR_MULTNOMAH_PFA_2026_RATE_REVIEW: make2026Body("OR", 30_000_000, {
       orLocalResidency: { metroShsResident: false, multnomahPfaResident: true },
     }),
     OR_TAX_TABLES_2026_ESTIMATE: make2026Body("OR", 7_000_000),
-    OR_WFHDC_2026_ESTIMATE: make2026Body("OR", 2_500_000, {
-      federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [childAge2] },
-      dependentCareExpensesCents: 600_000,
-      dependentCareQualifyingPersons: 1,
-    }),
+    OR_WFHDC_2026_ESTIMATE: make2026Body("OR", 2_500_000, orChildCare),
   };
   const entries = Object.entries(PROVISIONAL_2026_PARAMS);
   assert.ok(entries.length > 0, "Expected at least one PROVISIONAL_2026_PARAMS entry");

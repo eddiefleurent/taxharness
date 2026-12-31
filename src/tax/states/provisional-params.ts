@@ -12,6 +12,7 @@ export type Provisional2026WarningCode = Extract<
   | "DC_STANDARD_DEDUCTION_2026_ESTIMATE"
   | "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"
   | "MD_CDCC_AGI_CAP_2026_ESTIMATE"
+  | "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE"
   | "NY_IT214_2026_ESTIMATE"
   | "OR_KIDS_CREDIT_2026_ESTIMATE"
   | "OR_MULTNOMAH_PFA_2026_RATE_REVIEW"
@@ -21,7 +22,7 @@ export type Provisional2026WarningCode = Extract<
 
 export interface ProvisionalParamEntry {
   readonly code: EngineWarningCode;
-  readonly state: "AR" | "CA" | "DC" | "ID" | "MD" | "NY" | "OR";
+  readonly state: "AR" | "CA" | "DC" | "ID" | "MD" | "MI" | "NY" | "OR";
   readonly taxYear: TaxYear;
   readonly parameter: string;
   readonly status: ProvisionalParamStatus;
@@ -108,6 +109,15 @@ export const PROVISIONAL_2026_PARAMS: Record<Provisional2026WarningCode, Provisi
     status: "carried_over",
     message:
       "The 2026 Maryland child and dependent care credit AGI cap uses 2025 limits ($112,100 single / $174,300 MFJ). Verify indexed 2026 Form 502CR limits before filing.",
+  },
+  MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE: {
+    code: "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE",
+    state: "MI",
+    taxYear: 2026,
+    parameter: "MI_SENIOR_INVESTMENT_CAP_SINGLE",
+    status: "carried_over",
+    message:
+      "The 2026 Michigan pre-1946 senior interest, dividend, and capital gain subtraction cap uses the carried-over 2025 limit ($14,688 single / $29,376 joint). Verify the indexed 2026 Form MI-1040 Schedule 1 cap before filing.",
   },
   NY_IT214_2026_ESTIMATE: {
     code: "NY_IT214_2026_ESTIMATE",
