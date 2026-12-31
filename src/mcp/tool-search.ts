@@ -1,5 +1,5 @@
 import type { McpToolDefinition } from "./core/protocol.js";
-import { INTENT_SYNONYMS, QUERY_STOPWORDS, TOOL_SEARCH_ALIASES } from "./tool-search-aliases.js";
+import { DOMAIN_STOPWORDS, INTENT_SYNONYMS, QUERY_STOPWORDS, TOOL_SEARCH_ALIASES } from "./tool-search-aliases.js";
 
 export { TOOL_SEARCH_ALIASES };
 
@@ -199,13 +199,38 @@ function fieldMatch(
   return { points: 0, strong: false };
 }
 
+const PHRASE_FILLER_WORDS: ReadonlySet<string> = new Set([
+  "a",
+  "an",
+  "and",
+  "for",
+  "from",
+  "her",
+  "his",
+  "in",
+  "its",
+  "my",
+  "of",
+  "on",
+  "our",
+  "that",
+  "the",
+  "their",
+  "these",
+  "this",
+  "those",
+  "to",
+  "with",
+  "your",
+]);
+
 function normalizePhrase(text: string): string {
   const words = splitCamelCase(text)
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, " ")
     .trim()
     .split(" ")
-    .filter((w) => w.length > 0 && w !== "taxharness")
+    .filter((w) => w.length > 0 && w !== "taxharness" && !PHRASE_FILLER_WORDS.has(w))
     .slice(0, MAX_QUERY_TOKENS);
   const out: string[] = [];
   for (let i = 0; i < words.length; i++) {
@@ -242,7 +267,10 @@ function scoreTool(
   const descriptionTokens = indexField(tool.description);
   let total = 0;
   const covered = new Set<string>();
-  const required = new Set([...direct].filter((word) => !QUERY_STOPWORDS.has(word)));
+  const hasContentWord = [...direct].some((word) => !QUERY_STOPWORDS.has(word));
+  const useDomainFallback = !hasContentWord && [...direct].some((word) => DOMAIN_STOPWORDS.has(word));
+  const scoreable = (word: string): boolean => !QUERY_STOPWORDS.has(word) || (useDomainFallback && DOMAIN_STOPWORDS.has(word));
+  const required = new Set([...direct].filter(scoreable));
   for (const phrase of phraseAliases) {
     const norm = normalizePhrase(phrase);
     if (norm.length > 0 && paddedQuery.includes(` ${norm} `)) {
@@ -253,7 +281,7 @@ function scoreTool(
     }
   }
   for (const word of words) {
-    if (QUERY_STOPWORDS.has(word)) continue;
+    if (!scoreable(word)) continue;
     const form = isFormToken(word);
     const literalNumeric = /^\d+$/.test(word) && exactAliases.has(word);
     const name = fieldMatch(nameTokens.direct, word, form ? 10 : 5, 2);
@@ -294,6 +322,7 @@ export function rankTools(
   const directNames = fragment.length >= 3 ? inArea.filter((tool) => tool.name.slice("taxharness_".length).includes(fragment)) : [];
   const tokens = tokenizeQuery(text);
   if (tokens.length === 0) return directNames;
+  const hasMeaningfulToken = tokens.some((token) => !QUERY_STOPWORDS.has(token) || DOMAIN_STOPWORDS.has(token));
   const words = expandQueryWords(text, tokens);
   const direct = new Set(tokens);
   const paddedQuery = ` ${normalizePhrase(text)} `;
@@ -304,6 +333,42 @@ export function rankTools(
   const top = scored[0]?.points ?? 0;
   const floor = top >= 8 ? top * 0.3 : 0;
   const ranked = scored.filter((entry) => entry.points >= floor).map((entry) => entry.tool);
+  if (!hasMeaningfulToken) return ranked;
   const prefixes = directNames.filter((tool) => tool.name.startsWith(`taxharness_${fragment}`));
   return [...new Set([...prefixes, ...directNames, ...ranked])];
+}
+
+export function lookupToolsByName(
+  tools: readonly McpToolDefinition[],
+  names: readonly string[],
+): { found: McpToolDefinition[]; notFound: string[] } {
+  const byName = new Map<string, McpToolDefinition>();
+  for (const tool of tools) {
+    const lower = tool.name.toLowerCase();
+    byName.set(lower, tool);
+    if (lower.startsWith("taxharness_")) {
+      const short = lower.slice("taxharness_".length);
+      if (!byName.has(short)) byName.set(short, tool);
+    }
+  }
+  const seenFound = new Set<string>();
+  const seenMissing = new Set<string>();
+  const found: McpToolDefinition[] = [];
+  const notFound: string[] = [];
+  for (const rawName of names) {
+    const trimmed = rawName.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    const match = byName.get(key);
+    if (match) {
+      if (!seenFound.has(match.name)) {
+        seenFound.add(match.name);
+        found.push(match);
+      }
+    } else if (!seenMissing.has(key)) {
+      seenMissing.add(key);
+      notFound.push(trimmed);
+    }
+  }
+  return { found, notFound };
 }
