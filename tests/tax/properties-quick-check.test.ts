@@ -306,6 +306,20 @@ describe("Quick Check gap-analysis properties", () => {
     expect(qssAnalysis.opportunities.map((o) => o.id)).not.toContain("student_loan");
   });
 
+  it("does not offer OBBB opportunity to a zero-federal-tax Illinois wage filer in 2025", () => {
+    const illinois = baseReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "IL",
+      primaryAge: 50,
+      w2s: [{ id: "w1", owner: "primary", employer: "Employer", box1WagesCents: d(10_000), box2FedWithheldCents: 0, state: "IL" }],
+    });
+    const result = calculateReturn(illinois);
+    expect(result.federal.incomeTaxCents + result.federal.amtCents).toBe(0);
+    expect(result.state.totalTaxCents).toBeGreaterThan(0);
+    expect(analyzeReturnGaps(illinois, result).opportunities.map((o) => o.id)).not.toContain("obbb");
+  });
+
   it("does not offer OBBB opportunity to a 50-year-old zero-tax pension-only filer with no wages", () => {
     const pensionOnly = baseReturn({
       taxYear: 2025,

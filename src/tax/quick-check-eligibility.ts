@@ -107,12 +107,11 @@ export function hasAvailableObbbOpportunity(
 ): boolean {
   const obbb = params.federal.obbbDeductions?.[params.filingStatus];
   if (!obbb) return false;
-  if ((result?.federal.obbbDeductions?.seniorDeductionCents ?? 0) > 0) return true;
-  if (result !== null) {
-    const federalTax = sumSafeCents([result.federal.incomeTaxCents, result.federal.amtCents]) > 0;
-    const stateTax = result.state.totalTaxCents > 0 || (result.stateReturns ?? []).some((s) => s.totalTaxCents > 0);
-    if (!federalTax && !stateTax) return false;
-  }
+  const hasFederalTax = result === null || sumSafeCents([result.federal.incomeTaxCents, result.federal.amtCents]) > 0;
+  const hasStateTax = result !== null && (result.state.totalTaxCents > 0 || (result.stateReturns ?? []).some((s) => s.totalTaxCents > 0));
+  const hasCharityTaxOffset = hasFederalTax || (input.taxYear >= 2026 && hasStateTax);
+  if (!hasCharityTaxOffset) return false;
+  if (hasFederalTax && (result?.federal.obbbDeductions?.seniorDeductionCents ?? 0) > 0) return true;
   const wagesCents = result?.federal.wagesCents ?? 0;
   const earnedIncomeCents = result
     ? Math.max(0, sumSafeCents([wagesCents, result.federal.seNetEarningsCents, -result.federal.deductibleHalfSeTaxCents]))
@@ -130,12 +129,12 @@ export function hasAvailableObbbOpportunity(
           stepMode: mode,
         })
       : 0;
-  if ((result === null || earnedIncomeCents > 0) && stepCap(obbb.tips, "floor") > 0) return true;
-  if ((result === null || wagesCents > 0) && stepCap(obbb.overtime, "floor") > 0) return true;
-  if (stepCap(obbb.auto, "ceil") > 0) return true;
+  if (hasFederalTax && (result === null || earnedIncomeCents > 0) && stepCap(obbb.tips, "floor") > 0) return true;
+  if (hasFederalTax && (result === null || wagesCents > 0) && stepCap(obbb.overtime, "floor") > 0) return true;
+  if (hasFederalTax && stepCap(obbb.auto, "ceil") > 0) return true;
   const unknownP = input.primaryAge === undefined && !isPrimaryAtLeastAge(input, 65);
   const unknownS = params.includesSpouseWages && input.spouseAge === undefined && !isSpouseAtLeastAge(input, 65);
-  if (obbb.senior.ok && (unknownP || unknownS)) {
+  if (hasFederalTax && obbb.senior.ok && (unknownP || unknownS)) {
     const { num: rateNum, den: rateDen } = rateToRational(obbb.senior.rate);
     const rounding = taperRoundingFor(makeLineMath(input.roundingMode ?? "wholeDollar"));
     const per = linearPhaseoutCents({
@@ -149,5 +148,5 @@ export function hasAvailableObbbOpportunity(
     });
     if (per > 0) return true;
   }
-  return obbb.charityCap > 0 && (result === null || (result.federal.deductionUsed === "standard" && agiCents > 0));
+  return obbb.charityCap > 0 && hasCharityTaxOffset && (result === null || (result.federal.deductionUsed === "standard" && agiCents > 0));
 }

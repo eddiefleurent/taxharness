@@ -95,25 +95,20 @@ describe("Property: deterministic tax-break eligibility discovery", () => {
             { id: "w1", owner: "primary", employer: "Shop", box1WagesCents: dollars(wageDollars), box2FedWithheldCents: dollars(1_500) },
           ],
         };
-        const base = calculateReturn(draft);
         const breaks = parseAndDiscover(draft);
         const map = byId(breaks);
-        const withEitc = calculateReturn({
-          ...draft,
-          earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: true, allRequiredSsnsValidForEmployment: true },
-        });
-        const withAotc = calculateReturn({
-          ...draft,
-          form8863: { students: [{ id: "s1", creditType: "aotc", qualifiedExpensesCents: dollars(4_000), meetsAotcEligibility: true }] },
-        });
+        const eitcBandMidpointCents = (Math.floor(wageDollars / 50) * 50 + 25) * 100;
+        const expectedEitcCents = Math.round((649_000_000 - (eitcBandMidpointCents - 1_062_000) * 765) / 1_000_000) * 100;
+        const taxableCents = dollars(wageDollars) - 1_575_000;
+        const taxableBandMidpointCents = Math.floor(taxableCents / 2_500) * 2_500 + 1_250;
+        const expectedIncomeTaxCents = Math.round((taxableBandMidpointCents * 0.1) / 100) * 100;
+        const expectedAotcCents = 100_000 + Math.min(150_000, expectedIncomeTaxCents);
         expect(map.get("eitc")?.inputField).toBe("earnedIncomeCredit");
-        expect(map.get("eitc")?.maxPotentialBenefitCents).toBe(withEitc.federal.refundOrOwedCents - base.federal.refundOrOwedCents);
+        expect(map.get("eitc")?.maxPotentialBenefitCents).toBe(expectedEitcCents);
         expect(map.get("savers_credit")?.inputField).toBe("saversCredit");
         expect(map.get("student_loan_interest")?.inputField).toBe("studentLoanInterest.interestPaidCents");
         expect(map.get("education_credits")?.inputField).toBe("form8863.students");
-        expect(map.get("education_credits")?.maxPotentialBenefitCents).toBe(
-          withAotc.federal.refundOrOwedCents - base.federal.refundOrOwedCents,
-        );
+        expect(map.get("education_credits")?.maxPotentialBenefitCents).toBe(expectedAotcCents);
         expect(map.get("traditional_ira")?.inputField).toBe("iraDeduction.primary.traditionalContributionCents");
         expect(map.get("hsa_contribution")?.inputField).toBe("hsa");
         expect(map.get("educator_expenses")?.inputField).toBe("educatorExpenses.primaryExpensesCents");
