@@ -69,7 +69,10 @@ export const STATE_WARNING_READINESS_POLICY = {
   ),
   DE_LOCAL_INCOME_TAX: ADVISORY,
   DE_PENSION_EXCLUSION_UNATTRIBUTED_OWNER: ADVISORY,
-  DE_PYNR_SEPARATE_TAX_ELECTION: ADVISORY,
+  DE_PYNR_SEPARATE_TAX_ELECTION: blocking(
+    "Prepare two separate Delaware Form PIT-NON returns under Filing Status 3, each with that spouse's own income, personal credit, and proration decimal.",
+    "Delaware separate computation wins for joint federal filers, so this combined-column Form PIT-NON PDF is a worksheet only and cannot be filed as-is.",
+  ),
   GA_ITEMIZER_CREDIT_RESIDENCY_REVIEW: ADVISORY,
   GA_MFS_LOW_INCOME_CREDIT_COMBINED_AGI: ADVISORY,
   GA_MIXED_AGE_RETIREMENT_EXCLUSION_REVIEW: ADVISORY,

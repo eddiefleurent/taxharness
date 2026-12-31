@@ -2,7 +2,9 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { mapDe20002Fields } from "../../../src/export/states/pynr-de-field-map.js";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
+import { warningReadinessPolicy } from "../../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
+import { filingReadiness } from "../../../src/tax/filing-readiness.js";
 
 const YEARS: readonly TaxYear[] = [2022, 2023, 2024, 2025, 2026];
 const RESIDENCIES = ["nonresident", "part_year"] as const;
@@ -51,7 +53,7 @@ function draft(
     roundingMode: "cents",
     primaryAge: 40,
     spouseAge: 40,
-    w2s: [w2("primary", primaryWages), ...(spouseWages > 0 ? [w2("spouse", spouseWages)] : [])],
+    w2s: [...(primaryWages > 0 ? [w2("primary", primaryWages)] : []), ...(spouseWages > 0 ? [w2("spouse", spouseWages)] : [])],
     ...extra,
   };
 }
@@ -67,7 +69,7 @@ function deRow(input: TaxReturnInputDraft) {
   return { row, result };
 }
 
-const wagesArb = fc.integer({ min: 30_000, max: 400_000 });
+const wagesArb = fc.integer({ min: 0, max: 400_000 });
 const yearArb = fc.constantFrom(...YEARS);
 const residencyArb = fc.constantFrom(...RESIDENCIES);
 const ratioArb = fc.integer({ min: 0, max: 10_000 });
@@ -83,19 +85,48 @@ describe("Delaware PIT-NON separate tax election for joint federal filers (30 De
     }
   });
 
-  it("apportions the lower of joint and separate tax and never exceeds the joint figure", () => {
+  it("does not transfer an unused lower-earner personal credit to the higher earner", () => {
+    for (const [primary, spouse] of [
+      [120_000, 4_000],
+      [4_000, 120_000],
+    ] as const) {
+      for (const residency of RESIDENCIES) {
+        const { row } = deRow(draft(2025, "mfj", primary, spouse, sourced(residency, 5_000)));
+        expect(row.totalTaxCents).toBe(325_925);
+        expect(row.warnings.some((warning) => warning.code === SEPARATE_CODE)).toBe(false);
+      }
+    }
+
+    for (const [primary, spouse] of [
+      [120_000, 7_000],
+      [7_000, 120_000],
+    ] as const) {
+      for (const residency of RESIDENCIES) {
+        const { row } = deRow(draft(2025, "mfj", primary, spouse, sourced(residency, 5_000)));
+        expect(row.totalTaxCents).toBe(328_950);
+        expect(row.warnings.some((warning) => warning.code === SEPARATE_CODE)).toBe(true);
+      }
+    }
+  });
+
+  it("apportions the lower after-personal-credit tax without cross-spouse credit transfer", () => {
     fc.assert(
       fc.property(yearArb, residencyArb, wagesArb, wagesArb, ratioArb, (taxYear, residency, primary, spouse, ratioBps) => {
         const joint = tableTaxCents(primary + spouse - 6_500);
-        const separate = tableTaxCents(primary - 3_250) + tableTaxCents(spouse - 3_250);
-        const settle = (full: number) => Math.max(0, prorate(full, ratioBps) - prorate(usd(220), ratioBps));
+        const primaryTax = tableTaxCents(primary - 3_250);
+        const spouseTax = tableTaxCents(spouse - 3_250);
+        const separate = primaryTax + spouseTax;
+        const separateCredit = Math.min(primaryTax, usd(110)) + Math.min(spouseTax, usd(110));
+        const useSeparate = Math.max(0, separate - separateCredit) < Math.max(0, joint - usd(220));
+        const jointSettled = Math.max(0, prorate(joint, ratioBps) - prorate(usd(220), ratioBps));
+        const separateSettled = Math.max(0, prorate(separate, ratioBps) - prorate(separateCredit, ratioBps));
         const { row } = deRow(draft(taxYear, "mfj", primary, spouse, sourced(residency, ratioBps)));
 
-        expect(row.totalTaxCents).toBe(settle(Math.min(joint, separate)));
-        expect(row.totalTaxCents).toBeLessThanOrEqual(settle(joint));
-        expect(row.warnings.some((warning) => warning.code === SEPARATE_CODE)).toBe(separate < joint);
+        expect(row.totalTaxCents).toBe(useSeparate ? separateSettled : jointSettled);
+        expect(row.totalTaxCents).toBeLessThanOrEqual(jointSettled);
+        expect(row.warnings.some((warning) => warning.code === SEPARATE_CODE)).toBe(useSeparate);
       }),
-      { numRuns: 150 },
+      { numRuns: 200 },
     );
   });
 
@@ -139,5 +170,23 @@ describe("Delaware PIT-NON separate tax election for joint federal filers (30 De
     };
     expect(warningsFor(60_000).some((text) => text.startsWith("DE_200_02_SEPARATE_RETURNS_REQUIRED"))).toBe(true);
     expect(warningsFor(0).some((text) => text.startsWith("DE_200_02_SEPARATE_RETURNS_REQUIRED"))).toBe(false);
+  });
+
+  it("blocks filing readiness when separate computation wins on an otherwise-ready DE PY/NR return", () => {
+    expect(warningReadinessPolicy(SEPARATE_CODE)?.disposition).toBe("blocking");
+    const separateInput = draft(2025, "mfj", 60_000, 60_000, sourced("nonresident", 5_000));
+    const separateResult = calculateReturn(separateInput);
+    const separateReadiness = filingReadiness(separateInput, separateResult);
+    expect(separateReadiness.status).toBe("draft");
+    expect(separateReadiness.reasons.some((reason) => reason.code === SEPARATE_CODE)).toBe(true);
+    expect(separateReadiness.manualSteps.some((step) => step.code === SEPARATE_CODE)).toBe(true);
+
+    const bypassReadiness = filingReadiness({ ...separateInput, reviewedWarnings: [SEPARATE_CODE] }, separateResult);
+    expect(bypassReadiness.status).toBe("draft");
+    expect(bypassReadiness.reasons.some((reason) => reason.code === SEPARATE_CODE)).toBe(true);
+
+    const jointInput = draft(2025, "mfj", 120_000, 4_000, sourced("nonresident", 5_000));
+    const jointReadiness = filingReadiness(jointInput, calculateReturn(jointInput));
+    expect(jointReadiness.reasons.some((reason) => reason.code === SEPARATE_CODE)).toBe(false);
   });
 });

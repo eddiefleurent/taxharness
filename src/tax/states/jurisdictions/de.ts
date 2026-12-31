@@ -18,7 +18,7 @@ import {
   stateLines,
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
-import { exemptionCount, jointSpouseAgiPortionsCents, stateAgiCents, treasuryInterestCents } from "../northeast-helpers.js";
+import { dependentCount, exemptionCount, jointSpouseAgiPortionsCents, stateAgiCents, treasuryInterestCents } from "../northeast-helpers.js";
 import { ownStateRefundCents, stateRefundSubtraction } from "../own-state-refund.js";
 import { proratedDeductionApportionment } from "../part-year-methods.js";
 import type { StateFederalContext, StateModule } from "../types.js";
@@ -272,6 +272,7 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
   let separateElected = false;
   const creditAge60Count = (pAge60 ? 1 : 0) + (sAge60 ? 1 : 0);
   const creditCents = DE_PERSONAL_CREDIT_CENTS * (exemptionCount(input) + creditAge60Count);
+  let effectiveCreditCents = creditCents;
   if (agiCents > 0) {
     const portions = jointSpouseAgiPortionsCents(input, federal, baseAgiCents, federal.spouseSocialSecurityTaxableCents ?? 0);
     if (portions) {
@@ -283,18 +284,24 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
       const sDed = itemizing
         ? sumSafeCents([itemizedCents, -pDed])
         : sumSafeCents([DE_STANDARD.single, d(2_500) * (sSenior + Number(input.spouseBlind === true))]);
-      const pTaxable = Math.max(0, sumSafeCents([pAgi, -pDed]));
-      const sTaxable = Math.max(0, sumSafeCents([sAgi, -sDed]));
-      const combinedTax = sumSafeCents([taxOn(pTaxable), taxOn(sTaxable)]);
-      if (combinedTax < beforeCreditCents) {
+      const pTax = taxOn(Math.max(0, sumSafeCents([pAgi, -pDed])));
+      const sTax = taxOn(Math.max(0, sumSafeCents([sAgi, -sDed])));
+      const combinedTax = sumSafeCents([pTax, sTax]);
+      const separateCreditCents = sumSafeCents([
+        Math.min(pTax, DE_PERSONAL_CREDIT_CENTS * (1 + (pAge60 ? 1 : 0))),
+        Math.min(sTax, DE_PERSONAL_CREDIT_CENTS * (1 + (sAge60 ? 1 : 0))),
+        DE_PERSONAL_CREDIT_CENTS * dependentCount(input),
+      ]);
+      if (Math.max(0, combinedTax - separateCreditCents) < Math.max(0, beforeCreditCents - creditCents)) {
         beforeCreditCents = combinedTax;
+        effectiveCreditCents = separateCreditCents;
         separateElected = true;
       }
     }
   }
   const deResidency = input.partYearStates?.find((entry) => entry.state === "DE")?.residency ?? "full_year";
   const deNonresident = deResidency === "nonresident";
-  const appliedPersonalCreditCents = Math.min(beforeCreditCents, creditCents);
+  const appliedPersonalCreditCents = Math.min(beforeCreditCents, effectiveCreditCents);
   const afterPersonalCreditCents = beforeCreditCents - appliedPersonalCreditCents;
   const fullCdccPotentialCents = math.applyRationalRate(federal.childAndDependentCareCreditCents ?? 0, 50n, 100n);
   const cdccPotentialCents = deNonresident ? 0 : fullCdccPotentialCents;
@@ -371,10 +378,8 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
         taxBeforeCredits: (_sourceTaxableCents, prorate) => prorate(beforeCreditCents),
         ...(separateElected && { warnings: [DE_PYNR_SEPARATE_TAX_WARNING] }),
         credits: (taxBeforeCreditsCents, prorate, entry) => {
-          if (entry.residency === "nonresident") {
-            return { nonrefundableCents: creditCents, refundableCents: 0 };
-          }
-          const baseNonrefCents = sumSafeCents([creditCents, fullCdccPotentialCents]);
+          if (entry.residency === "nonresident") return { nonrefundableCents: effectiveCreditCents, refundableCents: 0 };
+          const baseNonrefCents = sumSafeCents([effectiveCreditCents, fullCdccPotentialCents]);
           const afterBaseNonrefCents = Math.max(0, taxBeforeCreditsCents - Math.min(taxBeforeCreditsCents, prorate(baseNonrefCents)));
           const partYearNonrefEitcCents = Math.min(afterBaseNonrefCents, prorate(fullNonrefEitcPotentialCents));
           const partYearRefEitcCents = prorate(fullRefEitcCents);
