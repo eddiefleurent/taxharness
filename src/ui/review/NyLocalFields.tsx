@@ -1,7 +1,7 @@
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { assessNyLocalDuration } from "../../tax/states/client.js";
-import { NYC_FULL_YEAR_RESIDENT_ANCHOR } from "../shared/review-anchor-registry.js";
+import { NYC_FULL_YEAR_RESIDENT_ANCHOR, NYC_UNDER4_CARE_EXPENSES_ANCHOR } from "../shared/review-anchor-registry.js";
 import { isJoint, pruned, setReturnField } from "./editor-patch.js";
 import { residencyEntries } from "./multi-state-edits.js";
 import { MoneyInput, TextInput } from "./ReviewInputs.js";
@@ -15,7 +15,11 @@ interface NyLocalFieldsProps {
 
 type NyLocalResidency = NonNullable<TaxReturnInputDraft["nyLocalResidency"]>;
 type NyOptionalMoneyField =
-  "nycPartYearTaxableIncomeCents" | "nycPartYearNyAgiCents" | "nycPartYearFederalAgiCents" | "yonkersPartYearNetStateTaxCents";
+  | "nycPartYearTaxableIncomeCents"
+  | "nycPartYearNyAgiCents"
+  | "nycPartYearFederalAgiCents"
+  | "nycUnder4CareExpensesCents"
+  | "yonkersPartYearNetStateTaxCents";
 
 const FULL_YEAR_FIELDS: readonly (keyof NyLocalResidency)[] = ["nycFullYearResident", "yonkersFullYearResident"];
 const NYC_PART_YEAR_FIELDS: readonly (keyof NyLocalResidency)[] = [
@@ -101,6 +105,9 @@ export function NyLocalFields({ input, result, onChange }: NyLocalFieldsProps) {
     nyDuration.nycNeedsShortStayFederalAgi ||
     local?.nycPartYearFederalAgiCents !== undefined ||
     (input.dependentCareExpensesCents ?? 0) > 0;
+  const hasNycResidency = local?.nycFullYearResident === true || local?.nycPartYearResident === true;
+  const showNycUnder4Care =
+    hasNycResidency && ((input.dependentCareExpensesCents ?? 0) > 0 || local?.nycUnder4CareExpensesCents !== undefined);
 
   return (
     <div id={NYC_FULL_YEAR_RESIDENT_ANCHOR} className="multistate-entries" tabIndex={-1}>
@@ -240,6 +247,15 @@ export function NyLocalFields({ input, result, onChange }: NyLocalFieldsProps) {
             </p>
           ))}
         </>
+      )}
+      {showNycUnder4Care && (
+        <MoneyInput
+          id={NYC_UNDER4_CARE_EXPENSES_ANCHOR}
+          label="New York City child care expenses for children under age 4 (Form IT-216)"
+          optional
+          value={local?.nycUnder4CareExpensesCents}
+          onChange={(cents) => setOptionalCents("nycUnder4CareExpensesCents", cents)}
+        />
       )}
     </div>
   );

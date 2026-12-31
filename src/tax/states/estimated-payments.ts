@@ -196,7 +196,7 @@ function unusedStatePaymentAdjustmentWarnings(
       warnings.push({
         code: "STATE_PAYMENT_ADJUSTMENT_NOT_APPLIED",
         message: unappliedPaymentAdjustmentMessage(field, code, cents ?? 0, isActive),
-        target: { section: "review-section-multistate" },
+        target: { section: "review-section-json-fields" },
       });
     }
   }

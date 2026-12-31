@@ -5,7 +5,11 @@ import type { TaxCalculationResult } from "../../tax/results.js";
 import { stateName } from "../../tax/states/client.js";
 import { Button, DataTable } from "../components/primitives.js";
 import { formatCents } from "../shared/format-cents.js";
-import { WA_CAPITAL_GAINS_CONFIRMED_ANCHOR, WA_MFS_STANDARD_DEDUCTION_ANCHOR } from "../shared/review-anchor-registry.js";
+import {
+  CO_SOURCE_MODIFIED_AMTI_ANCHOR,
+  WA_CAPITAL_GAINS_CONFIRMED_ANCHOR,
+  WA_MFS_STANDARD_DEDUCTION_ANCHOR,
+} from "../shared/review-anchor-registry.js";
 import { setReturnField } from "./editor-patch.js";
 import {
   addResidencyEntry,
@@ -118,6 +122,16 @@ function SourcedIncomeFields({ input, index, entry, onChange }: EditorProps & { 
         sameValue={(draft) => draft.trim() !== "" && Number(draft) === ratio}
         onChange={(text) => onChange(setResidencyRatio(input, index, text.trim() === "" ? undefined : Number(text)))}
       />
+      {entry.state === "CO" && (
+        <MoneyInput
+          id={CO_SOURCE_MODIFIED_AMTI_ANCHOR}
+          label="Colorado modified AMTI (DR 0104AMT line 9)"
+          signed
+          optional
+          value={entry.coSourceModifiedAmtiCents}
+          onChange={(cents) => onChange(setResidencyMoney(input, index, "coSourceModifiedAmtiCents", cents))}
+        />
+      )}
     </div>
   );
 }
