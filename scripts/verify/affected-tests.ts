@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { analyzeInParallel, CODE_FILE, type FileAnalysis } from "./affected-analyze.js";
+import { analyzeInParallel, CODE_FILE, type FileAnalysis, MIN_PARALLEL_FILES } from "./affected-analyze.js";
 import { DemandGraph, indexRepo, type RepoIndex } from "./affected-graph.js";
 
 const GLOBAL_TRIGGERS: readonly RegExp[] = [
@@ -120,8 +120,8 @@ function parseArgs(argv: readonly string[]): { base?: string; files?: string[]; 
 async function resolveForCli(root: string, changed: readonly string[]): Promise<AffectedResult> {
   const repo = indexRepo(root);
   const triggered = changed.some((file) => GLOBAL_TRIGGERS.some((pattern) => pattern.test(file.trim())));
-  const parallel = !triggered && process.versions.bun !== undefined;
-  const files = [...repo.files].filter((file) => CODE_FILE.test(file));
+  const files = triggered ? [] : [...repo.files].filter((file) => CODE_FILE.test(file));
+  const parallel = !triggered && process.versions.bun !== undefined && files.length >= MIN_PARALLEL_FILES;
   const prepared = parallel ? await analyzeInParallel(root, files, repo.topNames).catch(() => undefined) : undefined;
   return affectedResolverFor(repo, prepared)(changed);
 }
