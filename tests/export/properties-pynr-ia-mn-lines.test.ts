@@ -38,13 +38,6 @@ function parseWholeDollars(text: Record<string, string>, field: string): number 
   return Number.parseInt((text[field] ?? "0").trim(), 10) || 0;
 }
 
-function roundToWholeDollars(cents: number): number {
-  const neg = cents < 0;
-  const abs = Math.abs(cents);
-  const rounded = Math.floor((abs + 50) / 100);
-  return neg && rounded > 0 ? -rounded : rounded;
-}
-
 function lineAmount(lines: readonly { line: string; amountCents: number }[], key: string): number {
   return lines.find((row) => row.line === key)?.amountCents ?? 0;
 }
@@ -320,9 +313,41 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
         const line20 = parseIaCents(ia1040, IA_1040_FIELDS.totalStateLocal);
         const ia126Line34 = parseIaCents(ia126, IA_126_FIELDS.nonresidentCreditLine34);
 
-        expect(line12 - line13).toBe(line14);
-        expect(Math.max(0, line14 - line15)).toBe(line16);
-        expect(line18 + line19).toBe(line20);
+        const noCreditDraft: TaxReturnInputDraft = {
+          ...draft,
+          partYearStates: draft.partYearStates
+            ?.filter((entry) => entry.state === "IA")
+            .map((entry) => {
+              const copy = { ...entry };
+              delete copy.otherStateCredits;
+              return copy;
+            }),
+        };
+        const noCreditResult = calculateReturn(noCreditDraft);
+        const noCreditPlan = planStatePdfExports(noCreditDraft, noCreditResult).find((p) => p.code === "IA");
+        const noCreditSpec = noCreditPlan?.specs.find((s) => s.key === "ia_1040");
+        if (!noCreditPlan || !noCreditSpec) throw new Error("expected baseline IA 1040 mapping");
+        const noCreditText = noCreditSpec.mapFields(noCreditDraft, noCreditPlan.stateReturn, noCreditResult, noCreditPlan.residency).text;
+        const baselineLine14 = parseIaCents(noCreditText, IA_1040_FIELDS.balanceAfterPartYear);
+        const baselineLine15 = parseIaCents(noCreditText, IA_1040_FIELDS.otherStateCredit);
+        const baselineLine16 = parseIaCents(noCreditText, IA_1040_FIELDS.balanceAfterOtherState);
+
+        const engineFull = lineAmount(iaPlan.stateReturn.lines, "Full");
+        const engineTax = lineAmount(iaPlan.stateReturn.lines, "Tax");
+        const engineCredit = lineAmount(iaPlan.stateReturn.lines, "Credit");
+        const expectedLine16 = baselineLine14 > engineCredit ? baselineLine14 - engineCredit : 0;
+
+        expect(line12).toBe(engineFull);
+        expect(line13).toBe(engineFull - engineTax);
+        expect(line14).toBe(engineTax);
+        expect(line14).toBe(baselineLine14);
+        expect(line15).toBe(engineCredit);
+        expect(baselineLine15).toBe(0);
+        expect(baselineLine16).toBe(baselineLine14);
+        expect(line16).toBe(expectedLine16);
+        expect(line18).toBe(expectedLine16);
+        expect(line19).toBe(iaPlan.stateReturn.localTaxCents ?? 0);
+        expect(line20).toBe(iaPlan.stateReturn.totalTaxCents + (iaPlan.stateReturn.ptetCreditAppliedCents ?? 0));
         expect(ia126Line34).toBe(line13);
         const iaEntry = draft.partYearStates?.find((e) => e.state === "IA");
         if (iaEntry?.otherStateCredits?.length) expect(line15).toBeGreaterThan(0);
@@ -372,18 +397,38 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
         const m1m1Cents = lineAmount(mnPlan.stateReturn.lines, "M1M-1");
         const ptetAddCents = lineAmount(mnPlan.stateReturn.lines, "PTET-ADD");
         const ptetOosAddCents = lineAmount(mnPlan.stateReturn.lines, "PTET-OOS-ADD");
-        const expectedAdditionsDollars = roundToWholeDollars(m1m1Cents + ptetAddCents + ptetOosAddCents);
         const mnEntry = draft.partYearStates?.find((e) => e.state === "MN");
+        const ptetElections = (draft.k1s ?? []).flatMap((k1) => k1.ptetElections ?? []);
+        const expectedInStatePtetCents = ptetElections
+          .filter((election) => election.state === "MN")
+          .reduce((total, election) => total + election.entityPtetPaidCents, 0);
+        const expectedOutOfStatePtetCents =
+          mnEntry?.residency === "part_year"
+            ? ptetElections
+                .filter((election) => election.state !== "MN")
+                .reduce((total, election) => total + election.entityPtetPaidCents, 0)
+            : 0;
+        const expectedMuniCents = (draft.form1099Ints ?? [])
+          .filter((form) => form.bondIssuerState !== "MN")
+          .reduce((total, form) => total + (form.box8TaxExemptInterestCents ?? 0), 0);
+        const expectedAdditionsCents = expectedMuniCents + expectedInStatePtetCents + expectedOutOfStatePtetCents;
+
+        expect(m1m1Cents).toBe(expectedMuniCents);
+        expect(ptetAddCents).toBe(expectedInStatePtetCents);
+        expect(ptetOosAddCents).toBe(expectedOutOfStatePtetCents);
         if (mnEntry?.residency === "part_year") expect(ptetOosAddCents).toBeGreaterThan(0);
         if ((draft.form1099Ints?.length ?? 0) > 0) expect(m1m1Cents).toBeGreaterThan(0);
 
         const printedLine2 = parseWholeDollars(mnM1, MN_M1_FIELDS.additions);
-        expect(printedLine2).toBe(expectedAdditionsDollars);
+        expect(printedLine2).toBe(expectedAdditionsCents / 100);
 
         const line15A = parseWholeDollars(mnM1Nr, MN_M1NR_FIELDS.totalIncomeA);
         const line27A = parseWholeDollars(mnM1Nr, MN_M1NR_FIELDS.totalAdjustmentsA);
         const line29 = parseWholeDollars(mnM1Nr, MN_M1NR_FIELDS.worldwideAgi);
-        expect(Math.abs(line15A - line27A - line29)).toBeLessThanOrEqual(1);
+        const expectedTotalADollars = (result.federal.agiCents + expectedAdditionsCents) / 100;
+        expect(line15A).toBe(expectedTotalADollars);
+        expect(line27A).toBe(0);
+        expect(line29).toBe(expectedTotalADollars);
       },
     });
   });
