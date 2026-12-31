@@ -83,7 +83,7 @@ export const DIFF_RETURNS_TOOL: McpToolDefinition = {
 const CHECK_GAPS_TOOL: McpToolDefinition = {
   name: "taxharness_check_gaps",
   title: "Check gaps",
-  description: "Find missing documents, deductions, credits",
+  description: "Find missing docs, tax savings, credits",
   inputSchema: {
     type: "object",
     properties: {

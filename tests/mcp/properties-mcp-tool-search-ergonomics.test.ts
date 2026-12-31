@@ -40,6 +40,71 @@ function expectTop(query: string, expected: readonly string[]): void {
 }
 
 describe("clean-agent MCP tool search ergonomics", () => {
+  it("ranks natural-language savings queries to taxharness_check_gaps in top three matches without disrupting unrelated queries", () => {
+    const headless = resolveStdioTools(true);
+    const savingsQueries = [
+      "lower my tax bill",
+      "proactive tax savings",
+      "tax savings",
+      "optimize my taxes",
+      "reduce my taxes",
+      "save money on taxes",
+    ] as const;
+    fc.assert(
+      fc.property(fc.constantFrom(...savingsQueries), fc.boolean(), (query, useHeadless) => {
+        const pool = useHeadless ? headless : registered;
+        const result = searchTools(pool, { query });
+        const structured = asRecord(result.structuredContent);
+        const matches = Array.isArray(structured.matches) ? structured.matches : [];
+        const names = matches
+          .map((match) => asRecord(match) as MatchRow)
+          .map((match) => (typeof match.name === "string" ? match.name : ""))
+          .filter((name) => name.length > 0)
+          .slice(0, 3);
+        expect(names, query).toContain("taxharness_check_gaps");
+      }),
+    );
+
+    expect(topMatches("wash sale 8949 capital loss", 1)).toEqual(["taxharness_inspect_wash_sales"]);
+    expect(topMatches("export filing packet pdf", 1)).toEqual(["taxharness_filing_packet"]);
+    expect(topMatches("explain a line on form 1040", 1)).toEqual(["taxharness_explain_line"]);
+  });
+
+  it("ranks refund explanation questions ahead of savings checker while keeping tax-lowering queries ranked to check_gaps", () => {
+    const headless = resolveStdioTools(true);
+    const refundExplainQueries = ["why is my refund lower", "why did my refund drop", "why is my refund smaller"] as const;
+    const taxLoweringQueries = [
+      "how can I lower my taxes",
+      "lower my tax bill",
+      "lower taxes",
+      "lower my AGI",
+      "lower my MAGI",
+      "reduce AGI",
+      "lower taxable income",
+      "reduce taxable income",
+      "reduce my tax bill",
+      "find tax savings",
+    ] as const;
+
+    fc.assert(
+      fc.property(fc.constantFrom(...refundExplainQueries), fc.boolean(), (query, useHeadless) => {
+        const pool = useHeadless ? headless : registered;
+        const structured = asRecord(searchTools(pool, { query }).structuredContent);
+        const matches = Array.isArray(structured.matches) ? structured.matches.map(asRecord) : [];
+        expect(matches[0]?.name, query).toBe("taxharness_explain_line");
+      }),
+    );
+
+    fc.assert(
+      fc.property(fc.constantFrom(...taxLoweringQueries), fc.boolean(), (query, useHeadless) => {
+        const pool = useHeadless ? headless : registered;
+        const structured = asRecord(searchTools(pool, { query }).structuredContent);
+        const matches = Array.isArray(structured.matches) ? structured.matches.map(asRecord) : [];
+        expect(matches[0]?.name, query).toBe("taxharness_check_gaps");
+      }),
+    );
+  });
+
   it("ranks deduction, credit and tax-break questions to interview and gap tools", () => {
     fc.assert(
       fc.property(
