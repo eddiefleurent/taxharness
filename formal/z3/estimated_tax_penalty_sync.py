@@ -130,8 +130,10 @@ def _evaluate(case: dict) -> dict | None:
     joint = case["status"] == "mfj" and not case.get("survivingSpouse", False)
     prior_joint = entry["priorYearFilingStatus"] == "mfj" if entry.get("priorYearFilingStatus") else joint
     ratio = Fraction(repr(entry.get("priorYearJointTaxAllocationRatio", 1)))
+    prior_agi = entry.get("priorYearAgiCents")
     base = form_2210_model(
-        *(IntVal(v) for v in (values["totalTaxCents"], values["additionalChildTaxCreditCents"], values["excessSocialSecurityCreditCents"], entry["priorYearTaxCents"], entry["priorYearAgiCents"])),
+        *(IntVal(v) for v in (values["totalTaxCents"], values["additionalChildTaxCreditCents"], values["excessSocialSecurityCreditCents"], entry["priorYearTaxCents"])),
+        None if prior_agi is None else IntVal(prior_agi),
         IntVal(7_500_000 if case["status"] == "mfs" else 15_000_000), IntVal(values["totalWithheldCents"]), IntVal(values["estimatedPaymentsCents"]), mode,
         other_refundable=IntVal(values.get("otherRefundableCreditsCents", 0)), prior_is_joint=prior_joint, current_is_joint=joint,
         alloc_ratio_num=IntVal(ratio.numerator), alloc_ratio_den=IntVal(ratio.denominator), spouse_prior_tax=IntVal(entry.get("priorYearSpouseSeparateTaxCents", 0)),

@@ -19,6 +19,7 @@ def _timing(payments: list[tuple[str, int]], as_of: str = "2026-04-15", **extra)
 
 def _safe_harbor_rows(mode: str) -> list[dict]:
     rows = [{**_row(mode=mode), "input": None}, {**_row(mode=mode), "input": {"letIrsCalculatePenalty": True}}]
+    rows += [{**_row(mode=mode), "input": {"priorYearTaxCents": PRIOR["priorYearTaxCents"]}}]
     rows += [_row({"priorYearAgiCents": agi}, mode=mode, status=status) for agi in (7_500_000, 7_500_100, 15_000_000, 15_000_100, -100) for status in ("single", "mfs", "mfj")]
     rows += [
         _row({"priorYearFilingStatus": prior, **extra}, mode=mode, status=status)

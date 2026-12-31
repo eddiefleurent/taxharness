@@ -150,7 +150,9 @@ export function rollForwardFromFiledPacket(
   const status = existingInput?.filingStatus;
   const extract = spouseAllowed(liveCarryovers(draft.carryovers ?? {}, taxYear, warnings), taxYear, status, warnings);
   const base: TaxReturnInputDraft = existingInput ?? { taxYear };
-  const hydrated = hydrateCarryovers(base, extract, options);
+  const { safeHarbor: harbor, ...withoutHarbor } = extract;
+  const confirmedHarbor = harbor?.priorYearTaxCents !== undefined && harbor.priorYearAgiCents !== undefined;
+  const hydrated = hydrateCarryovers(base, confirmedHarbor ? extract : withoutHarbor, options);
   for (const warning of hydrated.warnings) warnings.add(warning);
   const safeHarbor = safeHarborFor(extract, taxYear, status, warnings);
   const entries = ledgerRows(extract, sourceYear, warnings);
