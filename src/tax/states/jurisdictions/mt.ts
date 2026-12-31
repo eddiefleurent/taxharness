@@ -196,7 +196,8 @@ function computeMtForm2(input: TaxReturnInput, federal: StateFederalContext, mat
     const itemizedDeductionCents = sumSafeCents([scheduleACents, disasterCents, federalTaxDeductionCents]);
     const resolved = resolveStateDeduction(input, standardDeductionCents, itemizedDeductionCents);
     deductionCents = resolved.deductionCents;
-    const exemptions = exemptionCount(input);
+    const blindCount = Number(input.primaryBlind === true) + Number(isJointSpouseReturn(input) && input.spouseBlind === true);
+    const exemptions = exemptionCount(input) + seniorCount(input) + blindCount;
     exemptionCents = exemptions * (params.exemptionCents ?? 0);
     deductionLines.push({
       line: "SD",
