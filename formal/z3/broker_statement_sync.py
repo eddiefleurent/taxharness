@@ -230,6 +230,18 @@ def multiple(c):
         result["sales"] = [[1, "detail", account.upper(), "short", True, None, "1099-b", None, None]]
         if local and local != account and c["deferred"]:
             result["conflicts"] = [1]
+    elif c["kind"] == "multi_account":
+        result["sales"] = [
+            [1, "detail", "1234", "short", True, True, "1099-b", "A", None],
+            [2, "detail", "5678", "long", True, True, "1099-b", "D", None],
+        ]
+        result["confirmed"] = [0]
+        if c["mismatch"]:
+            result["verified"] = [1]
+            result["conflicts"] = [0, 2]
+            result["reasons"] = {"0": ["proceeds"], "2": ["proceeds"]}
+        else:
+            result["verified"] = [1, 2]
     else:
         parent, child = [p["page"]["form1099BSummaries"][0] for p in pages[:2]]
         detail = len(pages) == 3

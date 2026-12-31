@@ -307,16 +307,12 @@ export function patchHubReturn(rawRoot: string, id: string, request: PatchHubRet
         if (!previous.ok) throw new HubNotFoundError(previous.error);
         const nextInput = inputAfterEdit(previous.value.input, value);
         const targetHead = (listRevisionNumbers(ref.value).at(-1) ?? 0) + 1;
-        stageHubCommitJournal(root, id, targetHead, entry);
+        const commitId = randomUUID();
+        stageHubCommitJournal(root, id, targetHead, entry, commitId);
         journalStaged = true;
         try {
-          return appendWorkspaceEditUnlocked(ref.value, previous.value, {
-            parent: expectedHead,
-            op: "edit",
-            changes: [],
-            input: nextInput,
-            createdAt: request.now,
-          });
+          const edit = { parent: expectedHead, op: "edit" as const, changes: [], input: nextInput, createdAt: request.now };
+          return appendWorkspaceEditUnlocked(ref.value, previous.value, { ...edit, hubCommitId: commitId });
         } catch (err) {
           const currentHead = readHead(ref.value);
           if (!currentHead.ok || currentHead.value.head !== targetHead) removeHubCommitJournal(root);

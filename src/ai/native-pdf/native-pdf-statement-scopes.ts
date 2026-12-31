@@ -43,7 +43,16 @@ export function comparableAmounts(summary: SummaryRow, rows: readonly SaleAmount
   return match.issues.length ? undefined : match;
 }
 
-type BrokerScope = Pick<SaleRow, "form8949Box" | "account" | "term" | "covered" | "source" | "reportedOn1099B">;
+export type BrokerScope = Pick<SaleRow, "form8949Box" | "account" | "term" | "covered" | "source" | "reportedOn1099B">;
+
+export function pushBucket<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+export const exactScopeKey = (s: BrokerScope): string =>
+  `${s.source ?? ""}|${s.form8949Box ?? ""}|${s.term}|${s.covered === undefined ? "" : s.covered ? "1" : "0"}|${s.reportedOn1099B === undefined ? "" : s.reportedOn1099B ? "1" : "0"}|${s.account}`;
 
 export function matchesScope(a: BrokerScope, b: BrokerScope): boolean {
   return (
@@ -80,16 +89,7 @@ function isNarrower(total: SaleRow, part: SaleRow): boolean {
   );
 }
 
-function identicalScope(a: SummaryRow, b: SummaryRow): boolean {
-  return (
-    a.account === b.account &&
-    a.term === b.term &&
-    a.covered === b.covered &&
-    a.form8949Box === b.form8949Box &&
-    a.source === b.source &&
-    a.reportedOn1099B === b.reportedOn1099B
-  );
-}
+const identicalScope = (a: SummaryRow, b: SummaryRow) => exactScopeKey(a) === exactScopeKey(b);
 
 export function dedupeSummaryRows(rows: readonly SummaryRow[]) {
   const ordered = [...rows].sort(
@@ -99,14 +99,30 @@ export function dedupeSummaryRows(rows: readonly SummaryRow[]) {
       Number(a.summary.wholeDollar === true) - Number(b.summary.wholeDollar === true) ||
       amountKeys.filter((key) => b[key] !== undefined).length - amountKeys.filter((key) => a[key] !== undefined).length,
   );
-  const kept = new Set<SummaryRow>();
-  const roundedDuplicates = new Set<number>();
-  const duplicatePages = new Set<number>();
-  const preciseCopies = new Map<SummaryRow, SummaryRow>();
-  const conflictingPages = new Set<number>();
-  const rollups = new Map<SummaryRow, SummaryRow[]>();
+  const kept = new Set<SummaryRow>(),
+    keptList: SummaryRow[] = [],
+    keptByKey = new Map<string, SummaryRow[]>(),
+    keptByAccount = new Map<string, SummaryRow[]>(),
+    rowsByKey = new Map<string, SummaryRow[]>(),
+    childrenByKey = new Map<string, SummaryRow[]>(),
+    conflictingKeys = new Set<string>(),
+    roundedDuplicates = new Set<number>(),
+    duplicatePages = new Set<number>(),
+    preciseCopies = new Map<SummaryRow, SummaryRow>(),
+    conflictingPages = new Set<number>(),
+    rollups = new Map<SummaryRow, SummaryRow[]>();
+  for (const row of rows) pushBucket(rowsByKey, exactScopeKey(row), row);
+  let maxSpec = -1;
   for (const row of ordered) {
-    const children = [...kept].filter((candidate) => isNarrower(row, candidate));
+    const key = exactScopeKey(row);
+    let children = childrenByKey.get(key);
+    if (!children) {
+      children =
+        specificity(row) < maxSpec
+          ? (row.account ? (keptByAccount.get(row.account) ?? []) : keptList).filter((candidate) => isNarrower(row, candidate))
+          : [];
+      childrenByKey.set(key, children);
+    }
     if (children.length) {
       const child = children.length === 1 ? children[0] : undefined;
       if (
@@ -123,7 +139,7 @@ export function dedupeSummaryRows(rows: readonly SummaryRow[]) {
       rollups.set(row, children);
       continue;
     }
-    const duplicates = [...kept].filter((candidate) => identicalScope(row, candidate));
+    const duplicates = keptByKey.get(key) ?? [];
     const exact = duplicates.some(
       (candidate) =>
         row.proceedsCents === candidate.proceedsCents &&
@@ -137,8 +153,17 @@ export function dedupeSummaryRows(rows: readonly SummaryRow[]) {
     if (exact || rounded) duplicatePages.add(row.pageIndex);
     if (!exact && !rounded && hasAmounts(row) && duplicates.some(hasAmounts)) {
       conflictingPages.add(row.pageIndex);
-      for (const candidate of rows) if (hasAmounts(candidate) && identicalScope(row, candidate)) conflictingPages.add(candidate.pageIndex);
-    } else if (!exact && !rounded && (!duplicates.length || hasAmounts(row))) kept.add(row);
+      if (!conflictingKeys.has(key)) {
+        conflictingKeys.add(key);
+        for (const candidate of rowsByKey.get(key) ?? []) if (hasAmounts(candidate)) conflictingPages.add(candidate.pageIndex);
+      }
+    } else if (!exact && !rounded && (!duplicates.length || hasAmounts(row))) {
+      kept.add(row);
+      keptList.push(row);
+      maxSpec = Math.max(maxSpec, specificity(row));
+      pushBucket(keptByKey, key, row);
+      pushBucket(keptByAccount, row.account, row);
+    }
   }
   return { kept, rollups, roundedDuplicates, duplicatePages, conflictingPages, preciseCopies };
 }
@@ -156,9 +181,7 @@ export function preferPrecise(row: SummaryRow, copies: ReadonlyMap<SummaryRow, S
     : row;
 }
 
-export function printedEvidence(row: SummaryRow) {
-  return { ...row, wholeDollar: row.summary.wholeDollar };
-}
+export const printedEvidence = (row: SummaryRow) => ({ ...row, wholeDollar: row.summary.wholeDollar });
 
 export function differingAmounts(parent: SummaryRow, rows: readonly SaleAmounts[]) {
   return amountKeys
@@ -169,9 +192,8 @@ export function differingAmounts(parent: SummaryRow, rows: readonly SaleAmounts[
     .map((key) => key.replace("Cents", ""));
 }
 
-function independentlyDisjoint(rows: SummaryRow[]) {
-  return !rows.some((row, index) => rows.slice(index + 1).some((other) => matchesScope(row, other)));
-}
+const independentlyDisjoint = (rows: SummaryRow[]) =>
+  !rows.some((row, index) => rows.slice(index + 1).some((other) => matchesScope(row, other)));
 
 function* scopeComponents(edges: ReadonlyMap<SummaryRow, Set<SummaryRow>>) {
   const seen = new Set<SummaryRow>();
@@ -206,16 +228,17 @@ export function reconcileComplementarySummaries(
   kept: Set<SummaryRow>,
   details: readonly DetailRow[],
   copies: ReadonlyMap<SummaryRow, SummaryRow>,
+  hasDetailMatch: (row: SummaryRow) => boolean = (row) => details.some((detail) => matchesScope(row, detail)),
 ) {
-  const pairs = new Map<SummaryRow, Set<SummaryRow>>();
-  const compatibleScopes = new Map<SummaryRow, Set<SummaryRow>>();
-  const mergedScopes = new Map<SummaryRow, SummaryRow>();
-  const conflicts = new Set<number>(),
+  const pairs = new Map<SummaryRow, Set<SummaryRow>>(),
+    compatibleScopes = new Map<SummaryRow, Set<SummaryRow>>(),
+    mergedScopes = new Map<SummaryRow, SummaryRow>(),
+    conflicts = new Set<number>(),
     rounded = new Set<number>(),
-    corroborated = new Set<number>();
-  const partitionConflicts = new Set<number>();
+    corroborated = new Set<number>(),
+    partitionConflicts = new Set<number>();
   const complete = (row: SummaryRow) => row.proceedsCents !== undefined && row.basisCents !== undefined;
-  const summaryOnly = [...kept].filter((row) => hasAmounts(row) && !details.some((detail) => matchesScope(row, detail)));
+  const summaryOnly = [...kept].filter((row) => hasAmounts(row) && !hasDetailMatch(row));
   const eligible = summaryOnly.filter(
     (row) => complete(row) && (row.account ? !row.form8949Box : !!row.form8949Box || row.covered !== undefined || row.term !== "unknown"),
   );

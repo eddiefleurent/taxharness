@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, un
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve, win32 } from "node:path";
 import { z } from "zod";
-import { hasPendingWorkspaceRecovery, recoverWorkspaceOnLock } from "./commit-journal.js";
+import { hasPendingWorkspaceRecovery, readPersistedHubCommitId, recoverWorkspaceOnLock } from "./commit-journal.js";
 import { assertNonSymlinkDir, assertWorkspaceRevisionsDir, checkNonSymlinkDir, checkWorkspaceRevisionsDir } from "./dir-guard.js";
 import {
   entryKind,
@@ -202,9 +202,10 @@ export function readHead(ref: WorkspaceRef): StoreResult<WorkspaceHead> {
   return { ok: true, value: { head, redo } };
 }
 
-export function writeHead(ref: WorkspaceRef, head: WorkspaceHead): void {
+export function writeHead(ref: WorkspaceRef, head: WorkspaceHead, hubCommitId?: string): void {
   assertNonSymlinkDir(ref.dir, "workspace");
-  writeAtomicReplace(join(ref.dir, HEAD_FILE), `${JSON.stringify(head)}\n`);
+  const lastHubCommitId = hubCommitId ?? readPersistedHubCommitId(ref.dir);
+  writeAtomicReplace(join(ref.dir, HEAD_FILE), `${JSON.stringify(lastHubCommitId ? { ...head, lastHubCommitId } : head)}\n`);
 }
 
 const noExtras: RevisionExtrasParser<object> = () => ({});
@@ -294,8 +295,10 @@ export function appendRevisionUnlocked<Extras extends object>(
     throw err;
   }
   const nextHead: WorkspaceHead = { head: revision, redo: [] };
+  const hubCommitId =
+    "hubCommitId" in entry && typeof entry.hubCommitId === "string" && entry.hubCommitId.length > 0 ? entry.hubCommitId : undefined;
   try {
-    writeHead(ref, nextHead);
+    writeHead(ref, nextHead, hubCommitId);
   } catch (err) {
     unlinkSync(revisionPath(ref, revision));
     throw err;
