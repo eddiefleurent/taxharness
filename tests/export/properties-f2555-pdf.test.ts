@@ -75,7 +75,8 @@ function irsLines(p: Person): Lines | undefined {
   const line49 = Math.min(p.carryover, line47 - line48);
   const line50 = line48 + line49;
   if (line43 === 0 && line50 === 0) return undefined;
-  const housing = line36 > 0 || line50 > 0;
+  const hasPartIX = line50 > 0 || line46 > line48;
+  const housing = line36 > 0 || hasPartIX;
   const ratio = (numerator: number, denominator: number) => {
     const digits = halfUp(numerator * 1000, denominator);
     return [String(Math.floor(digits / 1000)), String(digits % 1000).padStart(3, "0")] as const;
@@ -117,7 +118,7 @@ function irsLines(p: Person): Lines | undefined {
   }
   if (line43 > 0)
     Object.assign(lines, { line43TotalExclusion: line43, line44AllocableDeductions: line44, line45NetExclusion: line43 - line44 });
-  if (line50 > 0)
+  if (hasPartIX)
     Object.assign(lines, {
       line46UnexcludedHousing: line46,
       line47IncomeAfterExclusions: line47,
@@ -266,6 +267,49 @@ describe("official 2025 Form 2555 PDF", () => {
       foreignEarnedIncome: [{ ...draft.foreignEarnedIncome?.[0], qualifyingTest: "physical_presence", physicalPresenceFullDays: 329 }],
     });
     expect(mapForm2555Fields(input, calculateReturn(input)).divergence?.code).toBe("FORM_2555_UNQUALIFIED_CARRYOVER");
+  });
+
+  test("populates Part IX and reminds for line 46 when self-employment housing carries forward with zero remaining income", async () => {
+    const person: Person = { ...basePerson, wages: 50_000, business: 50_000, housing: 30_000, housingExclusion: false };
+    const baseDraft = draftFor([person]);
+    const draft: TaxReturnInputDraft = { ...baseDraft, w2s: baseDraft.w2s?.map((w2) => ({ ...w2, box3SsWagesCents: w2.box1WagesCents })) };
+    const input = TaxReturnInputSchema.parse(draft);
+    const result = calculateReturn(input);
+    expect(result.federal.form2555?.housingDeductionCents).toBe(0);
+    expect(result.federal.form2555?.housingDeductionCarryforwardOutCents).toBe(4_600_00);
+    const mapped = mapForm2555Fields(input, result);
+    expect(mapped.manualSteps.map((step) => step.code)).toContain("FORM_2555_LINE_46_COMPUTATION");
+    const { payload, form } = await packet(draft, filer);
+    expect(payload.attachedForms).toContain("f2555");
+    expectLines(form, "f2555.", {
+      ...(irsLines(person) as Lines),
+      housingClaimYes: true,
+      housingClaimNo: false,
+      line33HousingAmount: 9_200,
+      line36HousingExclusion: 0,
+      line46UnexcludedHousing: 4_600,
+      line47IncomeAfterExclusions: 0,
+      line48CurrentHousingDeduction: 0,
+      line49HousingCarryover: 0,
+      line50HousingDeduction: 0,
+    });
+    expect(payload.warnings?.some((warning) => warning.startsWith("Form 2555, line 46: attach a computation."))).toBe(true);
+
+    const seOnly: Person = { ...person, wages: 0, business: 100_000 };
+    const seOnlyInput = TaxReturnInputSchema.parse(draftFor([seOnly]));
+    expect(mapForm2555Fields(seOnlyInput, calculateReturn(seOnlyInput)).manualSteps.map((step) => step.code)).not.toContain(
+      "FORM_2555_LINE_46_COMPUTATION",
+    );
+    const { filled } = await officialFill(draftFor([seOnly]));
+    const seOnlyForm = (await PDFDocument.load(filled.pdf)).getForm();
+    expectLines(seOnlyForm, "f2555.", {
+      ...(irsLines(seOnly) as Lines),
+      line46UnexcludedHousing: 9_200,
+      line47IncomeAfterExclusions: 0,
+      line48CurrentHousingDeduction: 0,
+      line49HousingCarryover: 0,
+      line50HousingDeduction: 0,
+    });
   });
 
   test("asks for a line 46 computation only when employer-tied housing is neither excluded nor deductible", () => {

@@ -14,11 +14,14 @@ const yesNo = (value: boolean) => (value ? "Yes" : "No");
 export function internationalFilingSteps(federal: Federal, attached?: AttachedIrsForms): InternationalFilingStep[] {
   const steps: InternationalFilingStep[] = [];
   const f2555 = federal.form2555;
-  if (f2555)
+  if (f2555) {
+    const isAttached =
+      attached?.has("f2555") === true && !f2555.people.some((person) => !person.qualifies && person.housingDeductionCents > 0);
     steps.push({
       code: "FORM_2555_ATTACHMENT_REQUIRED",
-      message: `${attached?.has("f2555") ? "Complete Part I (foreign address, employer, and tax home) and either Part II or Part III (residence or presence details) on the attached Form 2555" : "Complete and attach a Form 2555"} for each person claiming the exclusion: ${formatUsd(f2555.netExclusionCents)} on Schedule 1, line 8d and ${formatUsd(f2555.housingDeductionCents)} of housing deduction on line 24j.`,
+      message: `${isAttached ? "Complete Part I (foreign address, employer, and tax home) and either Part II or Part III (residence or presence details) on the attached Form 2555" : "Complete and attach a Form 2555"} for each person claiming the exclusion: ${formatUsd(f2555.netExclusionCents)} on Schedule 1, line 8d and ${formatUsd(f2555.housingDeductionCents)} of housing deduction on line 24j.`,
     });
+  }
   const assets = federal.foreignAssets;
   if (!assets) return steps;
   if (assets.form8938.required)

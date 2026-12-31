@@ -304,18 +304,18 @@ export function triggeredSupportingForms(
   return SUPPORTING_FORM_KEYS.filter((key) => SUPPORTING_FORMS[key].triggered(input, result));
 }
 
-export function supportingFormDivergenceReasons(
-  rawInput: TaxReturnInputDraft,
-  result: TaxCalculationResult,
-  parsedInput?: TaxReturnInput,
-): FamilyFilingItem[] {
+export function supportingFormDivergences(raw: TaxReturnInputDraft, result: TaxCalculationResult, parsed?: TaxReturnInput) {
   if (!hasOfficialAcroFormTemplates(result.federal.taxYear)) return [];
-  const input = parsedInput ? expandExportInput(parsedInput) : parseExportInput(rawInput);
+  const input = parsed ? expandExportInput(parsed) : parseExportInput(raw);
   return SUPPORTING_FORM_KEYS.flatMap((key) => {
     if (!SUPPORTING_FORMS[key].triggered(input, result)) return [];
     const { divergence } = resolveSupportingFormMapper(SUPPORTING_FORMS[key], result.federal.taxYear)(input, result);
-    return divergence ? [divergence] : [];
+    return divergence ? [{ key, reason: divergence }] : [];
   });
+}
+
+export function supportingFormDivergenceReasons(raw: TaxReturnInputDraft, result: TaxCalculationResult, parsed?: TaxReturnInput) {
+  return supportingFormDivergences(raw, result, parsed).map(({ reason }) => reason);
 }
 
 export function planSupportingForms(

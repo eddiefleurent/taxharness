@@ -49,7 +49,7 @@ type Form2555PersonInput = NonNullable<TaxReturnInput["foreignEarnedIncome"]>[nu
 type Form2555Person = NonNullable<TaxCalculationResult["federal"]["form2555"]>["people"][number];
 
 export function claimsForm2555(person: Form2555Person): boolean {
-  return person.totalExclusionCents > 0 || person.housingDeductionCents > 0;
+  return person.totalExclusionCents > 0 || person.housingDeductionCents > 0 || person.housingDeductionCarryforwardOutCents > 0;
 }
 
 export function form2555Triggered(_input: TaxReturnInput, result: TaxCalculationResult): boolean {
@@ -75,7 +75,8 @@ function mapPerson(
   const selfEmploymentCents = math.line(entry.foreignSelfEmploymentIncomeCents);
   const incomeCents = person.foreignEarnedIncomeCents;
   const daysInYear = taxYear % 4 === 0 ? 366 : 365;
-  const claimsHousing = person.housingExclusionCents > 0 || person.housingDeductionCents > 0;
+  const hasHousingDeductionOrCarryforward = person.housingDeductionCents > 0 || person.housingDeductionCarryforwardOutCents > 0;
+  const claimsHousing = person.housingExclusionCents > 0 || hasHousingDeductionOrCarryforward;
 
   if (selfEmploymentCents > 0) out.check(F.line5cSelfEmployed);
   out.nonZero(F.line19Wages, wagesCents);
@@ -117,7 +118,7 @@ function mapPerson(
   }
 
   let withheldHousingCents = 0;
-  if (person.housingDeductionCents > 0) {
+  if (hasHousingDeductionOrCarryforward) {
     const incomeLimitCents = minus(incomeCents, person.totalExclusionCents);
     const unexcludedCents = minus(person.housingAmountCents, person.housingExclusionCents);
     const deductibleCents =

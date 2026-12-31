@@ -7,7 +7,7 @@ import { hasOfficialAcroFormTemplates } from "./acroform-years.js";
 import { type ExportGateResult, evaluateExportGate } from "./export-gate.js";
 import {
   attachedIrsFormSet,
-  supportingFormDivergenceReasons,
+  supportingFormDivergences,
   supportingTemplateKey,
   triggeredSupportingForms,
 } from "./federal/supporting-forms.js";
@@ -66,8 +66,9 @@ export function evaluateExportReadiness(
   options?: ExportReadinessOptions,
 ): ExportGateResult {
   const officialAcroFormApplies = hasOfficialAcroFormTemplates(input.taxYear) && options?.mode !== "transfer-sheet";
-  const divergenceReasons = officialAcroFormApplies ? supportingFormDivergenceReasons(input, result, options?.parsedInput) : [];
-  const additionalReasons = [...(options?.additionalReasons ?? []), ...divergenceReasons];
+  const divergences = officialAcroFormApplies ? supportingFormDivergences(input, result, options?.parsedInput) : [];
+  const divergedKeys = new Set(divergences.map(({ key }) => key));
+  const additionalReasons = [...(options?.additionalReasons ?? []), ...divergences.map(({ reason }) => reason)];
   const attachedForms =
     options?.attachedForms !== undefined
       ? options.attachedForms
@@ -75,8 +76,8 @@ export function evaluateExportReadiness(
         ? new Set([
             "f1040" as const,
             ...attachedIrsFormSet(
-              triggeredSupportingForms(input, result, { parsedInput: options?.parsedInput }).filter((key) =>
-                hasFormTemplateForYear(input.taxYear, supportingTemplateKey(key)),
+              triggeredSupportingForms(input, result, { parsedInput: options?.parsedInput }).filter(
+                (key) => !divergedKeys.has(key) && hasFormTemplateForYear(input.taxYear, supportingTemplateKey(key)),
               ),
             ),
           ])

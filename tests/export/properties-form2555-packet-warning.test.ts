@@ -3,8 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
 import { afterEach, expect } from "vitest";
+import { evaluateExportReadiness } from "../../src/export/export-readiness.js";
 import { dispatchLocalFilingPacket } from "../../src/mcp/packet/filing-packet.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+import { familyFilingReadiness } from "../../src/tax/family-filing-readiness.js";
 import { testWithOfficialForms as test } from "../helpers/official-forms.js";
 import { pdfPages } from "../helpers/pdf-pages.js";
 
@@ -258,4 +261,39 @@ test.each([2025, 2026] as const)("does not duplicate the Form 2555 reminder in t
     .join(" ")
     .replace(/\s+/g, " ");
   expect(coverText.split(reminder).length - 1).toBe(0);
+});
+
+test("does not claim Form 2555 is attached when a prior-year housing carryover fails residency tests", async () => {
+  const draft: TaxReturnInputDraft = {
+    ...wagesDraft(2025),
+    foreignEarnedIncome: [
+      {
+        qualifyingTest: "physical_presence",
+        qualifyingDays: 329,
+        physicalPresenceFullDays: 329,
+        foreignEarnedWagesCents: 10_000_000,
+        priorHousingDeductionCarryforwardCents: 500_000,
+      },
+    ],
+  };
+  const result = calculateReturn(draft);
+  const { readiness } = evaluateExportReadiness(draft, result);
+  expect(readiness.reasons.map((reason) => reason.code)).toContain("FORM_2555_UNQUALIFIED_CARRYOVER");
+  const attachmentStep = readiness.manualSteps.find((step) => step.code === "FORM_2555_ATTACHMENT_REQUIRED");
+  expect(attachmentStep?.message).toBe(
+    `${TRANSFER_REMINDER}: $0.00 on Schedule 1, line 8d and $5,000.00 of housing deduction on line 24j.`,
+  );
+  const directStep = familyFilingReadiness(draft, result, new Set(["f2555"])).manualSteps.find(
+    (step) => step.code === "FORM_2555_ATTACHMENT_REQUIRED",
+  );
+  expect(directStep?.message).toBe(`${TRANSFER_REMINDER}: $0.00 on Schedule 1, line 8d and $5,000.00 of housing deduction on line 24j.`);
+
+  const outputDir = mkdtempSync(join(tmpdir(), "taxharness-form2555-carryover-"));
+  tempDirs.push(outputDir);
+  const response = await dispatchLocalFilingPacket({ input: draft, outputDir, includeState: false });
+  const payload = JSON.parse(String(response.content[0]?.text)) as { status?: string; reasons?: Array<{ code: string; message: string }> };
+  expect(response.isError).toBe(true);
+  expect(payload.status).toBe("draft");
+  expect((payload.reasons ?? []).map((reason) => reason.code)).toContain("FORM_2555_UNQUALIFIED_CARRYOVER");
+  expect((payload.reasons ?? []).some((reason) => reason.message.includes("on the attached Form 2555"))).toBe(false);
 });
