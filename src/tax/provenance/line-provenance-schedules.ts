@@ -1,8 +1,8 @@
-import { form1040LineLabels } from "../core/index.js";
+import { form1040LineLabels, schedule2LineLabels } from "../core/index.js";
 import { sumSafeCents } from "../core/money.js";
 import { scheduleThreeCreditsCents } from "../family-filing-readiness.js";
 import { individualBreakAmounts } from "../individual-breaks.js";
-import { buildScheduleSE } from "./line-provenance-business.js";
+import { buildScheduleSE, schedule2AdditionalMedicareCents } from "./line-provenance-business.js";
 import { buildScheduleC } from "./line-provenance-schedule-c.js";
 import { buildSchedule1 } from "./line-provenance-schedule1.js";
 import {
@@ -237,6 +237,7 @@ export function buildSchedule2(ctx: Ctx): LineProvenance[] {
   const { input, fed, final } = ctx;
   const out: LineProvenance[] = [];
   const agiLine = form1040LineLabels(fed.taxYear).agi;
+  const labels = schedule2LineLabels(fed.taxYear);
 
   const aptcLine = fed.taxYear <= 2023 ? "2" : "1a";
   const amtLine = fed.taxYear <= 2023 ? "1" : "2";
@@ -273,8 +274,39 @@ export function buildSchedule2(ctx: Ctx): LineProvenance[] {
     t.step("se", "schedule-2.4", "Schedule 2 line 4; Schedule SE; IRC §1401", "Self-employment tax", [f], fed.seTaxCents);
     out.push(finish(ctx, t));
   }
-  if (fed.additionalMedicareTaxCents !== 0) {
-    const t = formTrace("sched2", "Schedule 2", "11", "Additional Medicare Tax");
+  if (fed.taxYear >= 2026) {
+    const med = schedule2AdditionalMedicareCents(fed);
+    if (med.seCents !== 0) {
+      const t = formTrace("sched2", "Schedule 2", labels.addlMedSe, "Additional Medicare Tax on self-employment income (Form 8959)");
+      const f = t.fact("se-med", "Self-employment earnings", "input.scheduleCNetProfitCents", fed.scheduleCNetProfitCents);
+      t.step(
+        "addl-med-se",
+        `schedule-2.${labels.addlMedSe}`,
+        `Schedule 2 line ${labels.addlMedSe}; Form 8959; IRC §3101(b)(2)`,
+        "0.9% Additional Medicare Tax on self-employment income above threshold",
+        [f],
+        med.seCents,
+      );
+      out.push(finish(ctx, t));
+    }
+    if (med.wageCents !== 0) {
+      const t = formTrace("sched2", "Schedule 2", labels.addlMedWage, "Additional Medicare Tax on wages and RRTA compensation (Form 8959)");
+      const w2 = includedW2Entries(input).map(({ w2: w, index: i }) =>
+        t.fact(`w2.${i + 1}.b5`, `W-2 #${i + 1}`, `input.w2s[${i}]`, w.box5MedicareWagesCents ?? w.box1WagesCents, "box 5 Medicare wages"),
+      );
+      const from = w2.length > 0 ? w2 : [t.fact("wage-med", "Medicare wages", "input.w2s", med.wageCents, "box 5 Medicare wages")];
+      t.step(
+        "addl-med-wage",
+        `schedule-2.${labels.addlMedWage}`,
+        `Schedule 2 line ${labels.addlMedWage}; Form 8959; IRC §3101(b)(2)`,
+        "0.9% Additional Medicare Tax on wages and RRTA compensation above threshold",
+        from,
+        med.wageCents,
+      );
+      out.push(finish(ctx, t));
+    }
+  } else if (fed.additionalMedicareTaxCents !== 0) {
+    const t = formTrace("sched2", "Schedule 2", labels.addlMedWage, "Additional Medicare Tax");
     const w2 = includedW2Entries(input).map(({ w2: w, index: i }) =>
       t.fact(`w2.${i + 1}.b5`, `W-2 #${i + 1}`, `input.w2s[${i}]`, w.box5MedicareWagesCents ?? w.box1WagesCents, "box 5 Medicare wages"),
     );
@@ -282,8 +314,8 @@ export function buildSchedule2(ctx: Ctx): LineProvenance[] {
       w2.length > 0 ? w2 : [t.fact("se-med", "Self-employment earnings", "input.scheduleCNetProfitCents", fed.scheduleCNetProfitCents)];
     t.step(
       "addl-med",
-      "schedule-2.11",
-      "Schedule 2 line 11; Form 8959; IRC §3101(b)(2)",
+      `schedule-2.${labels.addlMedWage}`,
+      `Schedule 2 line ${labels.addlMedWage}; Form 8959; IRC §3101(b)(2)`,
       "0.9% Additional Medicare Tax above threshold",
       from,
       fed.additionalMedicareTaxCents,
@@ -291,7 +323,7 @@ export function buildSchedule2(ctx: Ctx): LineProvenance[] {
     out.push(finish(ctx, t));
   }
   if (fed.niitCents !== 0) {
-    const t = formTrace("sched2", "Schedule 2", "12", "Net Investment Income Tax");
+    const t = formTrace("sched2", "Schedule 2", labels.niit, "Net Investment Income Tax");
     const from = [
       priorLine(final, agiLine),
       priorLine(final, "2b"),
@@ -300,8 +332,8 @@ export function buildSchedule2(ctx: Ctx): LineProvenance[] {
     ];
     t.step(
       "niit",
-      "schedule-2.12",
-      "Schedule 2 line 12; Form 8960; IRC §1411",
+      `schedule-2.${labels.niit}`,
+      `Schedule 2 line ${labels.niit}; Form 8960; IRC §1411`,
       "3.8% Net Investment Income Tax on lesser of net investment income or MAGI over threshold",
       from,
       fed.niitCents,
@@ -309,7 +341,8 @@ export function buildSchedule2(ctx: Ctx): LineProvenance[] {
     out.push(finish(ctx, t));
   }
   if (fed.uncollectedFicaTaxCents !== 0) {
-    const t = formTrace("sched2", "Schedule 2", "13", "Uncollected social security and Medicare or RRTA tax from Form W-2, box 12");
+    const line = labels.uncollectedFica;
+    const t = formTrace("sched2", "Schedule 2", line, "Uncollected social security and Medicare or RRTA tax from Form W-2, box 12");
     const facts = includedW2Entries(input).flatMap(({ w2, index }) =>
       (w2.box12 ?? [])
         .filter((entry) => entry.code === "A" || entry.code === "B" || entry.code === "M" || entry.code === "N")
@@ -327,8 +360,8 @@ export function buildSchedule2(ctx: Ctx): LineProvenance[] {
       facts.length > 0 ? facts : [t.fact("uncollected", "W-2 Box 12 uncollected FICA", "input.w2s", fed.uncollectedFicaTaxCents)];
     t.step(
       "uncollected-fica",
-      "schedule-2.13",
-      "Schedule 2 line 13; Form W-2 box 12 codes A, B, M, N",
+      `schedule-2.${line}`,
+      `Schedule 2 line ${line}; Form W-2 box 12 codes A, B, M, N`,
       "Uncollected social security and Medicare or RRTA tax on tips or group-term life insurance",
       from,
       fed.uncollectedFicaTaxCents,

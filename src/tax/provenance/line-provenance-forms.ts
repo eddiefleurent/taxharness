@@ -1,4 +1,4 @@
-import { form1040LineLabels, form1099MiscSeCents } from "../core/index.js";
+import { form1040LineLabels, form1099MiscSeCents, schedule2LineLabels } from "../core/index.js";
 import { sumSafeCents } from "../core/money.js";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../obbb-deductions.js";
 import { seniorDeductionLine, seniorWorksheet } from "./line-provenance-benefits.js";
@@ -266,20 +266,32 @@ export function buildForm8960And8959(ctx: Ctx): LineProvenance[] {
   const { input, fed, final } = ctx;
   const out: LineProvenance[] = [];
   const agiLine = form1040LineLabels(fed.taxYear).agi;
+  const labels = schedule2LineLabels(fed.taxYear);
 
   const tNiit = formTrace("f8960", "Form 8960 / 8959", "NIIT", "Net Investment Income Tax (3.8%)");
-  const sched2Niit = final.get("Schedule 2::12");
+  const sched2Niit = final.get(`Schedule 2::${labels.niit}`);
   const niitFrom = sched2Niit
     ? [sched2Niit]
     : [
         priorLine(final, agiLine),
         tNiit.assume("no-niit", "No Net Investment Income Tax -> $0", "MAGI below NIIT threshold or no net investment income", 0),
       ];
-  tNiit.step("niit", "8960.niit", "Form 8960; Schedule 2 line 12; IRC §1411", "3.8% Net Investment Income Tax", niitFrom, fed.niitCents);
+  tNiit.step(
+    "niit",
+    "8960.niit",
+    `Form 8960; Schedule 2 line ${labels.niit}; IRC §1411`,
+    "3.8% Net Investment Income Tax",
+    niitFrom,
+    fed.niitCents,
+  );
   out.push(finish(ctx, tNiit));
 
   const tMed = formTrace("f8959", "Form 8960 / 8959", "Addl Med", "Additional Medicare Tax (0.9%)");
-  const sched2Med = final.get("Schedule 2::11");
+  const medLines = fed.taxYear >= 2026 ? [labels.addlMedSe, labels.addlMedWage] : [labels.addlMedWage];
+  const sched2Med = medLines.flatMap((line) => {
+    const id = final.get(`Schedule 2::${line}`);
+    return id ? [id] : [];
+  });
   const w2Facts = includedW2Entries(input).map(({ w2, index }) =>
     tMed.fact(
       `w2.${index + 1}`,
@@ -289,13 +301,18 @@ export function buildForm8960And8959(ctx: Ctx): LineProvenance[] {
       "box 5 Medicare wages",
     ),
   );
-  const medFrom = sched2Med
-    ? [sched2Med]
-    : [...w2Facts, tMed.assume("no-addl-med", "No Additional Medicare Tax -> $0", "Medicare wages and SE income below threshold", 0)];
+  const medFrom =
+    sched2Med.length > 0
+      ? sched2Med
+      : [...w2Facts, tMed.assume("no-addl-med", "No Additional Medicare Tax -> $0", "Medicare wages and SE income below threshold", 0)];
+  const medCitation =
+    medLines.length > 1
+      ? `Form 8959; Schedule 2 lines ${medLines.join(" and ")}; IRC §3101(b)(2)`
+      : `Form 8959; Schedule 2 line ${medLines[0]}; IRC §3101(b)(2)`;
   tMed.step(
     "addl-med",
     "8959.addl-med",
-    "Form 8959; Schedule 2 line 11; IRC §3101(b)(2)",
+    medCitation,
     "0.9% Additional Medicare Tax above threshold",
     medFrom,
     fed.additionalMedicareTaxCents,
