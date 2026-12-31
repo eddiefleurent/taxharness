@@ -305,15 +305,32 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
   }
   if (form1098s.length > 0) {
     const box5PmiCents = sumSafeCents(form1098s.map((f) => safePositiveCents(f.box5MortgageInsurancePremiumsCents)));
-    const box2PrincipalCents = form1098s.reduce((max, f) => Math.max(max, safePositiveCents(f.box2OutstandingPrincipalCents)), 0);
-    const debtLimitCents = params.federal.mortgageDebtLimitCents;
+    const sumBox2PrincipalCents = sumSafeCents(form1098s.map((f) => safePositiveCents(f.box2OutstandingPrincipalCents)));
+    const hasSplitBalance =
+      input.scheduleA?.mortgagePreDec2017AverageBalanceCents !== undefined ||
+      input.scheduleA?.mortgagePostDec2017AverageBalanceCents !== undefined;
+    const explicitBalanceCents = hasSplitBalance
+      ? sumSafeCents([
+          safePositiveCents(input.scheduleA?.mortgagePreDec2017AverageBalanceCents),
+          safePositiveCents(input.scheduleA?.mortgagePostDec2017AverageBalanceCents),
+        ])
+      : safePositiveCents(input.scheduleA?.mortgageAverageBalanceCents);
+    const hasExplicitBalance = hasSplitBalance || explicitBalanceCents > 0;
+    const effectiveBalanceCents = hasExplicitBalance ? explicitBalanceCents : sumBox2PrincipalCents;
+    const scheduleAResult = result?.federal.scheduleA;
+    const debtLimitCents = scheduleAResult?.mortgageDebtLimitCents ?? params.federal.mortgageDebtLimitCents;
+    const debtLimitProrated =
+      scheduleAResult !== undefined &&
+      scheduleAResult.mortgageInterestDisallowedCents > scheduleAResult.mortgageInterestCreditReductionCents;
     const details: string[] = [];
     if (box5PmiCents > 0) {
       details.push(`Box 5 mortgage insurance premiums (${formatUsd(box5PmiCents)})`);
     }
-    if (box2PrincipalCents > debtLimitCents) {
+    if (effectiveBalanceCents > debtLimitCents || debtLimitProrated) {
+      const multiFormNote =
+        !hasExplicitBalance && form1098s.length > 1 ? " across multiple Forms 1098 (confirm average balance if refinanced)" : "";
       details.push(
-        `Box 2 outstanding mortgage principal (${formatUsd(box2PrincipalCents)}) above the ${formatUsd(debtLimitCents)} debt limit`,
+        `Box 2 outstanding mortgage principal (${formatUsd(effectiveBalanceCents)}) above the ${formatUsd(debtLimitCents)} debt limit${multiFormNote}`,
       );
     }
     if (details.length > 0) {

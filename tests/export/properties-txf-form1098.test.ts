@@ -388,11 +388,44 @@ describe("TXF Form 1098 form-collection expansion properties", () => {
     expect(notices[0]).toContain("Box 2 outstanding mortgage principal");
   });
 
-  it("does not emit a false debt-limit notice for a midyear refinance reporting successive balances under the limit", () => {
+  it("emits a debt-limit notice for combined balances over the limit while honoring explicit refinance average balance", () => {
+    const twoSeparateMortgagesDraft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 20_000_000, box2FedWithheldCents: 3_000_000 }],
+      form1098s: [
+        {
+          id: "f1098-home1",
+          lender: "Primary Lender",
+          box1MortgageInterestCents: 2_500_000,
+          box2OutstandingPrincipalCents: 50_000_000,
+          box6PointsPaidCents: 0,
+          box10PropertyTaxesCents: 400_000,
+        },
+        {
+          id: "f1098-home2",
+          lender: "Second Home Lender",
+          box1MortgageInterestCents: 2_500_000,
+          box2OutstandingPrincipalCents: 50_000_000,
+          box6PointsPaidCents: 0,
+          box10PropertyTaxesCents: 400_000,
+        },
+      ],
+    };
+    const combinedResult = calculateReturn(twoSeparateMortgagesDraft);
+    expect(combinedResult.federal.scheduleA?.mortgageInterestDisallowedCents ?? 0).toBeGreaterThan(0);
+    const combinedNotices = describeTxfCoverage(twoSeparateMortgagesDraft, combinedResult).manualEntryNotices.filter((n) =>
+      n.includes("Form 1098"),
+    );
+    expect(combinedNotices).toHaveLength(1);
+    expect(combinedNotices[0]).toContain("$1,000,000.00");
+    expect(combinedNotices[0]).toContain("multiple Forms 1098");
+
     const refinanceDraft: TaxReturnInputDraft = {
       taxYear: 2025,
       filingStatus: "mfj",
       w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 20_000_000, box2FedWithheldCents: 3_000_000 }],
+      scheduleA: { mortgageAverageBalanceCents: 40_000_000 },
       form1098s: [
         {
           id: "f1098-old",
@@ -413,13 +446,14 @@ describe("TXF Form 1098 form-collection expansion properties", () => {
       ],
     };
     const refinanceResult = calculateReturn(refinanceDraft);
+    expect(refinanceResult.federal.scheduleA?.mortgageInterestDisallowedCents ?? 0).toBe(0);
     const refinanceCoverage = describeTxfCoverage(refinanceDraft, refinanceResult);
     expect(refinanceCoverage.manualEntryNotices.filter((n) => n.includes("Form 1098"))).toEqual([]);
     const refinancePlan = buildFilingPlan(refinanceDraft, refinanceResult);
     expect(refinancePlan.options.find((opt) => opt.id === "txf")?.cons.filter((n) => n.includes("Form 1098"))).toEqual([]);
 
     runProperty({
-      name: "txf-form1098-refinance-max-balance",
+      name: "txf-form1098-combined-vs-explicit-balance",
       runs: 60,
       baseSeed: 20261101,
       generate: (rng) => {
@@ -427,17 +461,20 @@ describe("TXF Form 1098 form-collection expansion properties", () => {
         const filingStatus = rng.pick(FILING_STATUSES);
         const limit = oracleDebtLimitCents(filingStatus);
         const count = rng.int(2, 3);
-        const maxOver = rng.bool(0.5);
-        const principals = Array.from({ length: count }, (_, idx) =>
-          maxOver && idx === count - 1 ? limit + rng.cents(1, 250_000) : rng.cents(Math.floor(limit / 200), Math.floor(limit / 100)),
-        );
-        return { taxYear, filingStatus, maxOver, principals };
+        const halfLimit = Math.floor(limit / 2);
+        const principals = Array.from({ length: count }, () => rng.cents(Math.floor(halfLimit / 100), Math.floor(limit / 100)));
+        const sumPrincipal = principals.reduce((sum, p) => sum + p, 0);
+        const hasExplicit = rng.bool(0.5);
+        const explicitOver = hasExplicit && rng.bool(0.5);
+        const explicitBalanceCents = explicitOver ? limit + rng.cents(1, 250_000) : rng.cents(100_000, Math.floor(limit / 100));
+        return { taxYear, filingStatus, limit, principals, sumPrincipal, hasExplicit, explicitBalanceCents };
       },
-      check: ({ taxYear, filingStatus, maxOver, principals }) => {
+      check: ({ taxYear, filingStatus, limit, principals, sumPrincipal, hasExplicit, explicitBalanceCents }) => {
         const draft: TaxReturnInputDraft = {
           taxYear,
           filingStatus,
           w2s: [{ id: "w2-1", owner: "primary", employer: "Employer", box1WagesCents: 20_000_000, box2FedWithheldCents: 3_000_000 }],
+          ...(hasExplicit ? { scheduleA: { mortgageAverageBalanceCents: explicitBalanceCents } } : {}),
           form1098s: principals.map((box2OutstandingPrincipalCents, idx) => ({
             id: `f1098-${idx + 1}`,
             lender: `Lender ${idx + 1}`,
@@ -448,10 +485,12 @@ describe("TXF Form 1098 form-collection expansion properties", () => {
           })),
         };
         const result = calculateReturn(draft);
+        const shouldNotice = (hasExplicit ? explicitBalanceCents : sumPrincipal) > limit;
         const notices = describeTxfCoverage(draft, result).manualEntryNotices.filter((n) => n.includes("Form 1098"));
-        expect(notices.length).toBe(maxOver ? 1 : 0);
-        if (maxOver) {
+        expect(notices.length).toBe(shouldNotice ? 1 : 0);
+        if (shouldNotice) {
           expect(notices[0]).toContain("Box 2 outstanding mortgage principal");
+          expect(notices[0]?.includes("multiple Forms 1098")).toBe(!hasExplicit);
         }
       },
     });
