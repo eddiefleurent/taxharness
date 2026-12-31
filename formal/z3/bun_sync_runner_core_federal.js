@@ -3,9 +3,22 @@ import {
   resolveGiftAnnuityScheduleDGain,
   specializedCharitableWarnings,
 } from "../../src/tax/core/charitable-gifts.ts";
+import {
+  resolveForm2555MagiContext,
+  resolveForm2555NiitMagi,
+  resolveTerritoryExclusionMagiContext,
+} from "../../src/tax/core/form-2555-magi.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { ScheduleAInputSchema, TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
+import {
+  countTaxpayersAtLeastAge,
+  federalStandardDeductionFor,
+  federalStandardDeductionForReturn,
+  isPrimaryAtLeastAge,
+  isSpouseAtLeastAge,
+} from "../../src/tax/core/standard-deduction.ts";
+import { excessSocialSecurityCredit } from "../../src/tax/credits.ts";
 import { calculateDependentCredits } from "../../src/tax/dependent-credits.ts";
 import { calculateAcceleratedDeathBenefits, calculateScheduleAMedicalAdditions } from "../../src/tax/health-exclusions.ts";
 import { applyQcdScheduleAGuard, calculateQcd } from "../../src/tax/qcd.ts";
@@ -431,6 +444,109 @@ function evalDependentCredits(c) {
   };
 }
 
+const given = (key, value) => (value === undefined ? {} : { [key]: value });
+
+function ageFacts({ primary = {}, spouse = {} }) {
+  return {
+    ...given("primaryAge", primary.age),
+    ...given("spouseAge", spouse.age),
+    ...given("primaryBlind", primary.blind),
+    ...given("spouseBlind", spouse.blind),
+    ...given("primaryClaimable", primary.claimable),
+    ...given("spouseClaimable", spouse.claimable),
+    ...((primary.senior ?? spouse.senior) !== undefined && {
+      obbbDeductions: { ...given("primaryAge65OrOlder", primary.senior), ...given("spouseAge65OrOlder", spouse.senior) },
+    }),
+    ...((primary.over55 ?? spouse.over55) !== undefined && {
+      hsa: { ...given("age55OrOlder", primary.over55), ...given("spouseAge55OrOlder", spouse.over55) },
+    }),
+  };
+}
+
+function evalStandardDeduction(c) {
+  const facts = ageFacts(c);
+  if (c.kind === "age") {
+    return {
+      primary: isPrimaryAtLeastAge(facts, c.minimum),
+      spouse: isSpouseAtLeastAge(facts, c.minimum),
+      count: countTaxpayersAtLeastAge(facts, c.minimum, c.joint),
+    };
+  }
+  const [first, second] = c.businesses ?? [];
+  const input = {
+    ...facts,
+    taxYear: c.year,
+    filingStatus: c.status,
+    qualifyingSurvivingSpouse: c.survivingSpouse,
+    ...given("roundingMode", c.mode),
+    ...given("earnedIncomeCents", c.earned),
+    ...given("w2WagesCents", c.wages),
+    ...given("w2s", c.w2s?.map((w2) => ({ ...given("owner", w2.owner), ...given("box1WagesCents", w2.cents) }))),
+    ...given("scheduleCOwner", first?.owner),
+    ...given("scheduleCNetProfitCents", first?.cents),
+    ...given("spouseScheduleCNetProfitCents", second?.cents),
+    ...given("scheduleFNetProfitCents", c.farm),
+    ...given("deductibleHalfSeTaxCents", c.halfSeTax),
+  };
+  if (c.limits === undefined) return federalStandardDeductionForReturn(input);
+  const [minimumCents, earnedAddonCents] = c.limits;
+  const params = taxParamsFor(c.year, c.status, c.survivingSpouse);
+  const federal = { ...params.federal, dependentStandardDeduction: { minimumCents, earnedAddonCents } };
+  return federalStandardDeductionFor(input, { ...params, federal });
+}
+
+function section911Reports({ reports, dependent }) {
+  const { structured, form2555, scheduleA, form8582, ira, form8815 } = reports;
+  const separate = (form) => ({
+    ...given("foreignEarnedIncomeExclusionCents", form.earned),
+    ...given("foreignHousingExclusionCents", form.housing),
+    ...given("foreignHousingDeductionCents", form.deduction),
+  });
+  const combined = (form) => ({
+    ...given("foreignEarnedIncomeExclusionCents", form.earned),
+    ...given("foreignHousingExclusionOrDeductionCents", form.either),
+  });
+  const input = {
+    ...(form2555 && { form2555: { ...separate(form2555), ...given("disallowedDeductionsCents", form2555.disallowed) } }),
+    ...(scheduleA && { scheduleA: separate(scheduleA) }),
+    ...(form8582 && { form8582MagiAdjustments: separate(form8582) }),
+    ...(ira && { iraDeduction: combined(ira) }),
+    ...(form8815 && { form8815: combined(form8815) }),
+    ...(dependent !== undefined && { federalDependentCredits: { form2555ExclusionCents: dependent } }),
+  };
+  const summary = structured && {
+    foreignEarnedIncomeExclusionCents: structured.earned ?? 0,
+    housingExclusionCents: structured.housing ?? 0,
+    deductionsAllocableCents: structured.disallowed ?? 0,
+    housingDeductionCents: structured.deduction ?? 0,
+  };
+  return [Object.keys(input).length > 0 ? input : undefined, summary];
+}
+
+function evalForm2555Magi(c) {
+  const math = makeLineMath(c.mode);
+  if (c.kind === "territory") {
+    const [scheduleA, form8582MagiAdjustments] = c.reported.map((cents) =>
+      cents === 0 ? undefined : { possessionIncomeExclusionCents: cents },
+    );
+    const itemized = {
+      ...given("puertoRicoExcludedIncomeCents", c.puertoRico || undefined),
+      ...given("form4563ExclusionCents", c.form4563 || undefined),
+    };
+    return resolveTerritoryExclusionMagiContext(
+      { scheduleA, form8582MagiAdjustments, ...(Object.keys(itemized).length > 0 && { federalDependentCredits: itemized }) },
+      math,
+    );
+  }
+  const [input, summary] = section911Reports(c);
+  return c.kind === "niit" ? resolveForm2555NiitMagi(input, math) : resolveForm2555MagiContext(input, math, summary);
+}
+
+function evalExcessSocialSecurity(c) {
+  const w2s = c.w2s.map(({ cents, ...w2 }) => ({ ...w2, socialSecurityTaxWithheldCents: cents }));
+  return excessSocialSecurityCredit(w2s, taxParamsFor(c.year, "mfj"));
+}
+
 export function runCoreFederalSync(extraForms) {
   return {
     statutoryExclusions: (extraForms.statutoryExclusions ?? []).map(evalStatutoryExclusions),
@@ -440,5 +556,8 @@ export function runCoreFederalSync(extraForms) {
     qcd: (extraForms.qcd ?? []).map(evalQcd),
     dependentCredits: (extraForms.dependentCredits ?? []).map(evalDependentCredits),
     amtWorksheets: (extraForms.amtWorksheets ?? []).map(amtWorksheets),
+    standardDeduction: (extraForms.standardDeduction ?? []).map(evalStandardDeduction),
+    form2555Magi: (extraForms.form2555Magi ?? []).map(evalForm2555Magi),
+    excessSocialSecurity: (extraForms.excessSocialSecurity ?? []).map(evalExcessSocialSecurity),
   };
 }

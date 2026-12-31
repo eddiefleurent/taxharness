@@ -6,26 +6,17 @@ import {
 } from "../../security/pdf-preflight.js";
 import { isRecord } from "../../tax/core/guards.js";
 import {
+  type AcroFormFallbackIndex,
   createAcroFormStringBudget,
-  decodeMemoizedFieldString,
-  decodeMemoizedFieldValue,
-  type PdfStringCache,
+  createAcroFormStructBudget,
+  createPdfStructCache,
+  emptyAcroFormIndex,
+  inspectAcroFormTree,
+  type PdfStructCache,
+  readMemoizedArray,
 } from "./pdf-acroform-strings.js";
 import type { ScanBudget } from "./pdf-raw-lex.js";
-import {
-  type FieldArrayItem,
-  type PdfSlice,
-  type RefKey,
-  readDict,
-  readFieldArray,
-  readInt,
-  readName,
-  readRef,
-  readRefArray,
-  resolveSlice,
-  scanPdfObjects,
-  skipWs,
-} from "./pdf-raw-objects.js";
+import { type PdfSlice, type RefKey, readDict, readName, readRef, resolveSlice, scanPdfObjects, skipWs } from "./pdf-raw-objects.js";
 
 export const MAX_ACROFORM_FIELDS = 10_000;
 export const MAX_ACROFORM_DEPTH = 32;
@@ -35,13 +26,7 @@ export const MAX_ACROFORM_TOTAL_TEXT_CHARS = 1_000_000;
 
 type PdfTreeReadError = "flat_or_non_acroform" | "invalid_or_encrypted_pdf" | "too_large" | "too_complex";
 
-export interface BoundedAcroFormIndex {
-  text: Map<string, string>;
-  textFields: Set<string>;
-  checked: Set<string>;
-  checkboxFields: Set<string>;
-  prefixes: Set<string>;
-}
+export type BoundedAcroFormIndex = AcroFormFallbackIndex;
 
 interface PdfJsDocumentLike {
   numPages: number;
@@ -67,28 +52,20 @@ export interface PdfJsModuleLike {
   }): PdfJsLoadingTaskLike;
 }
 
-const ACRO_BUTTON_PUSH = 1 << 16;
-const ACRO_BUTTON_RADIO = 1 << 15;
-
-const emptyIndex = (): BoundedAcroFormIndex => ({
-  text: new Map(),
-  textFields: new Set(),
-  checked: new Set(),
-  checkboxFields: new Set(),
-  prefixes: new Set(),
-});
+const emptyIndex = emptyAcroFormIndex;
 
 function readDictName(dict: Map<string, PdfSlice>, key: string): string | undefined {
   const s = dict.get(key);
   return s ? readName(s.buf, skipWs(s.buf, s.start, s.end), s.end)?.name : undefined;
 }
 
-function readResolvedName(objects: Map<RefKey, PdfSlice>, slice: PdfSlice | undefined): string | undefined {
-  const resolved = resolveSlice(objects, slice);
-  return resolved ? readName(resolved.buf, skipWs(resolved.buf, resolved.start, resolved.end), resolved.end)?.name : undefined;
-}
-
-function validatePageTree(objects: Map<RefKey, PdfSlice>, pagesRef: RefKey, compressed: boolean): PdfTreeReadError | null {
+function validatePageTree(
+  objects: Map<RefKey, PdfSlice>,
+  pagesRef: RefKey,
+  compressed: boolean,
+  structCache: PdfStructCache,
+  structBudget: ScanBudget,
+): PdfTreeReadError | null {
   const stack: Array<{ ref: RefKey; parent: RefKey | undefined; depth: number }> = [{ ref: pagesRef, parent: undefined, depth: 1 }];
   const seen = new Set<RefKey>();
   let nodes = 0;
@@ -103,7 +80,8 @@ function validatePageTree(objects: Map<RefKey, PdfSlice>, pagesRef: RefKey, comp
       if (compressed) continue;
       return null;
     }
-    const dict = readDict(slice);
+    const dict = readDict(slice, structBudget);
+    if (structBudget.remaining <= 0) return "too_complex";
     if (!dict) return null;
     const parentSlice = dict.get("Parent");
     const parentRef = parentSlice ? readRef(parentSlice.buf, parentSlice.start, parentSlice.end)?.ref : undefined;
@@ -115,156 +93,93 @@ function validatePageTree(objects: Map<RefKey, PdfSlice>, pagesRef: RefKey, comp
     if (typeName === "Page") {
       if (++pages > INGEST_MAX_PAGES) return "too_large";
     } else if (typeName === "Pages") {
-      const kidsTarget = resolveSlice(objects, dict.get("Kids"));
-      if (!kidsTarget) continue;
-      const kids = readRefArray(kidsTarget, INGEST_MAX_PDF_PAGE_TREE_NODES - nodes);
-      if (kids === null) return "too_complex";
-      for (const kid of kids) stack.push({ ref: kid, parent: entry.ref, depth: entry.depth + 1 });
+      const kidsRes = readMemoizedArray(objects, dict.get("Kids"), INGEST_MAX_PDF_PAGE_TREE_NODES - nodes, structCache, structBudget);
+      if (!kidsRes.ok) return kidsRes.error;
+      if (kidsRes.missing) continue;
+      if (kidsRes.value === null) return "too_complex";
+      for (const kid of kidsRes.value.refs) {
+        if (seen.has(kid)) return "too_complex";
+        stack.push({ ref: kid, parent: entry.ref, depth: entry.depth + 1 });
+      }
     }
   }
   return null;
 }
 
-type RawFieldFrame = {
-  item: FieldArrayItem;
-  prefix: string;
-  depth: number;
-  ft: string | undefined;
-  ff: number;
-  v: string | undefined;
-  vIsName: boolean;
-};
-
-function inspectAcroFormTree(
-  objects: Map<RefKey, PdfSlice>,
-  acroDict: Map<string, PdfSlice>,
-  walkBudget: ScanBudget,
-): { ok: true; fallback: BoundedAcroFormIndex } | { ok: false; error: PdfTreeReadError } {
-  const fallback = emptyIndex();
-  if (!acroDict.has("Fields")) return { ok: true, fallback };
-  const fieldsTarget = resolveSlice(objects, acroDict.get("Fields"));
-  if (!fieldsTarget) return { ok: false, error: "invalid_or_encrypted_pdf" };
-  const rootItems = readFieldArray(fieldsTarget, MAX_ACROFORM_FIELDS);
-  if (rootItems === null) return { ok: false, error: "too_large" };
-
-  const seenRefs = new Set<RefKey>();
-  const stringCache: PdfStringCache = new Map();
-  const stack: RawFieldFrame[] = [];
-  for (let i = rootItems.length - 1; i >= 0; i--) {
-    const item = rootItems[i];
-    if (item) stack.push({ item, prefix: "", depth: 1, ft: undefined, ff: 0, v: undefined, vIsName: false });
-  }
-
-  let visited = 0;
-  let totalTextChars = 0;
-  const addChars = (len: number) => {
-    totalTextChars += len;
-    return totalTextChars <= MAX_ACROFORM_TOTAL_TEXT_CHARS;
-  };
-
-  while (stack.length > 0) {
-    const frame = stack.pop();
-    if (!frame) continue;
-    if (frame.depth > MAX_ACROFORM_DEPTH) return { ok: false, error: "too_complex" };
-    if (frame.item.kind === "ref") {
-      if (seenRefs.has(frame.item.ref)) return { ok: false, error: "too_complex" };
-      seenRefs.add(frame.item.ref);
-    }
-    if (++visited > MAX_ACROFORM_FIELDS) return { ok: false, error: "too_large" };
-
-    const slice = frame.item.kind === "ref" ? objects.get(frame.item.ref) : frame.item.slice;
-    const dict = slice ? readDict(slice) : null;
-    if (!dict) return { ok: false, error: "invalid_or_encrypted_pdf" };
-
-    const partialRes = decodeMemoizedFieldString(objects, dict.get("T"), MAX_ACROFORM_NAME_LENGTH, walkBudget, stringCache);
-    if (!partialRes.ok) return partialRes;
-    const partial = partialRes.value;
-    const name = partial !== undefined && partial !== "" ? (frame.prefix ? `${frame.prefix}.${partial}` : partial) : frame.prefix;
-    if (name.length > MAX_ACROFORM_NAME_LENGTH) return { ok: false, error: "too_large" };
-
-    const ft = readResolvedName(objects, dict.get("FT")) ?? frame.ft;
-    const ffSlice = resolveSlice(objects, dict.get("Ff"));
-    const ff = (ffSlice ? readInt(ffSlice) : null) ?? frame.ff;
-
-    let v = frame.v;
-    let vIsName = frame.vIsName;
-    const decodedV = decodeMemoizedFieldValue(objects, dict.get("V"), MAX_ACROFORM_VALUE_LENGTH, walkBudget, stringCache);
-    if (!decodedV.ok) return decodedV;
-    if (decodedV.present) {
-      v = decodedV.value;
-      vIsName = decodedV.isName;
-    }
-
-    const kidsTarget = resolveSlice(objects, dict.get("Kids"));
-    if (dict.has("Kids") && !kidsTarget) return { ok: false, error: "invalid_or_encrypted_pdf" };
-    if (kidsTarget) {
-      const kids = readFieldArray(kidsTarget, MAX_ACROFORM_FIELDS - visited - stack.length);
-      if (kids === null) return { ok: false, error: "too_large" };
-      if (kids.length > 0) {
-        for (let i = kids.length - 1; i >= 0; i--) {
-          const kid = kids[i];
-          if (kid) stack.push({ item: kid, prefix: name, depth: frame.depth + 1, ft, ff, v, vIsName });
-        }
-        continue;
-      }
-    }
-
-    if (name === "") continue;
-    const dot = name.indexOf(".");
-    if (dot > 0) fallback.prefixes.add(name.slice(0, dot));
-    if (ft === "Tx") {
-      if (!fallback.textFields.has(name)) {
-        if (!addChars(name.length)) return { ok: false, error: "too_large" };
-        fallback.textFields.add(name);
-      }
-      if (!vIsName && typeof v === "string" && v.trim() !== "" && !fallback.text.has(name)) {
-        if (!addChars(v.length)) return { ok: false, error: "too_large" };
-        fallback.text.set(name, v);
-      }
-    } else if (ft === "Btn" && (ff & (ACRO_BUTTON_PUSH | ACRO_BUTTON_RADIO)) === 0) {
-      if (!fallback.checkboxFields.has(name)) {
-        if (!addChars(name.length)) return { ok: false, error: "too_large" };
-        fallback.checkboxFields.add(name);
-      }
-      const state = v !== undefined ? v : readResolvedName(objects, dict.get("AS"));
-      if (state !== undefined && state !== "" && state !== "Off") fallback.checked.add(name);
-    }
-  }
-
-  return { ok: true, fallback };
-}
-
 export async function inspectRawPdfStructure(
   bytes: Uint8Array,
   compressed: boolean,
-  stats?: { walkBudgetInitial: number; walkBudgetConsumed: number; walkBudgetStopOffset: number },
+  stats?: {
+    walkBudgetInitial: number;
+    walkBudgetConsumed: number;
+    walkBudgetStopOffset: number;
+    structBudgetInitial?: number;
+    structBudgetConsumed?: number;
+    structBudgetStopOffset?: number;
+  },
 ): Promise<{ ok: true; fallback: BoundedAcroFormIndex } | { ok: false; error: PdfTreeReadError }> {
   if (hasEncryptDictionary(bytes)) return { ok: false, error: "invalid_or_encrypted_pdf" };
   const scanned = await scanPdfObjects(bytes);
   if (!scanned.ok) return scanned;
+  const structCache = createPdfStructCache();
+  const structBudget = createAcroFormStructBudget(scanned.contentBytes);
+  const structInitial = structBudget.remaining;
+  const recordStructStats = () => {
+    if (!stats) return;
+    stats.structBudgetInitial = structInitial;
+    stats.structBudgetConsumed = structInitial - structBudget.remaining;
+    stats.structBudgetStopOffset = structBudget.stopOffset;
+  };
   const rootSlice = scanned.rootRef ? scanned.objects.get(scanned.rootRef) : undefined;
-  const rootDict = rootSlice ? readDict(rootSlice) : null;
-  if (!rootDict) return { ok: false, error: "invalid_or_encrypted_pdf" };
+  const rootDict = rootSlice ? readDict(rootSlice, structBudget) : null;
+  if (structBudget.remaining <= 0) {
+    recordStructStats();
+    return { ok: false, error: "too_complex" };
+  }
+  if (!rootDict) {
+    recordStructStats();
+    return { ok: false, error: "invalid_or_encrypted_pdf" };
+  }
 
   const pagesSlice = rootDict.get("Pages");
   const pagesRef = pagesSlice ? readRef(pagesSlice.buf, pagesSlice.start, pagesSlice.end)?.ref : undefined;
   if (pagesRef) {
-    const pageError = validatePageTree(scanned.objects, pagesRef, compressed);
-    if (pageError) return { ok: false, error: pageError };
+    const pageError = validatePageTree(scanned.objects, pagesRef, compressed, structCache, structBudget);
+    if (pageError) {
+      recordStructStats();
+      return { ok: false, error: pageError };
+    }
   }
 
-  if (!rootDict.has("AcroForm")) return { ok: true, fallback: emptyIndex() };
+  if (!rootDict.has("AcroForm")) {
+    recordStructStats();
+    return { ok: true, fallback: emptyIndex() };
+  }
   const acroTarget = resolveSlice(scanned.objects, rootDict.get("AcroForm"));
-  const acroDict = acroTarget ? readDict(acroTarget) : null;
-  if (!acroDict) return { ok: false, error: "invalid_or_encrypted_pdf" };
+  const acroDict = acroTarget ? readDict(acroTarget, structBudget) : null;
+  if (structBudget.remaining <= 0) {
+    recordStructStats();
+    return { ok: false, error: "too_complex" };
+  }
+  if (!acroDict) {
+    recordStructStats();
+    return { ok: false, error: "invalid_or_encrypted_pdf" };
+  }
   const walkBudget = createAcroFormStringBudget(scanned.contentBytes);
   const initial = walkBudget.remaining;
-  const result = inspectAcroFormTree(scanned.objects, acroDict, walkBudget);
+  const result = inspectAcroFormTree(scanned.objects, acroDict, walkBudget, structBudget, structCache, {
+    maxFields: MAX_ACROFORM_FIELDS,
+    maxDepth: MAX_ACROFORM_DEPTH,
+    maxNameLength: MAX_ACROFORM_NAME_LENGTH,
+    maxValueLength: MAX_ACROFORM_VALUE_LENGTH,
+    maxTotalTextChars: MAX_ACROFORM_TOTAL_TEXT_CHARS,
+  });
   if (stats) {
     stats.walkBudgetInitial = initial;
     stats.walkBudgetConsumed = initial - walkBudget.remaining;
     stats.walkBudgetStopOffset = walkBudget.stopOffset;
   }
+  recordStructStats();
   return result;
 }
 

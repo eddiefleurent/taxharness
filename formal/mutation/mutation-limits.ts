@@ -81,6 +81,9 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/state-tax-refund.ts": 0,
   "src/tax/statutory-exclusions.ts": 0,
   "src/tax/dependent-credits.ts": 0,
+  "src/tax/core/standard-deduction.ts": 0,
+  "src/tax/core/form-2555-magi.ts": 0,
+  "src/tax/credits.ts": 0,
   "src/tax/form-1099q.ts": 0,
   "src/tax/form-4137-8919.ts": 0,
   "src/tax/form-8815.ts": 0,
@@ -158,12 +161,12 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
 };
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 156,
-  coveredAnchoredCount: 139,
-  killableLiveCount: 20171,
+  targetCount: 159,
+  coveredAnchoredCount: 142,
+  killableLiveCount: 20449,
   maxAllowlistedCount: 0,
   maxAstCheckKills: 0,
-  minZ3CertifiedKills: 20171,
+  minZ3CertifiedKills: 20449,
 } as const;
 
 export const CLAIM_BUDGET = {
