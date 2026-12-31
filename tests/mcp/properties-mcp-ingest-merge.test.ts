@@ -503,3 +503,88 @@ describe("symmetric masked capital lot matching in mergeStructuredIngest", () =>
     expect(correctedMasked.duplicatesDropped).toBe(0);
   });
 });
+
+describe("masked account matching across preview, batch and distinct accounts", () => {
+  const header = fidelityCsv.split("\n")[0] ?? "";
+  const csvFor = (account: string) =>
+    `${header}\n"${account}","Fund, Alpha",FAAA,000001000,2024-01-10,2025-02-01,$100.00,$40.00,--,Long Term,Yes`;
+
+  it("reports the same new lot count in dryRun as the merge commits", async () => {
+    await fc.assert(
+      fc.asyncProperty(unmaskedPrefix, fourDigits, maskFormat, fc.boolean(), async (prefix, last4, formatMask, maskedIsIncoming) => {
+        const spellings = [`${prefix}${last4}`, formatMask(last4)];
+        const [onDraft = "", uploaded = ""] = maskedIsIncoming ? spellings : [...spellings].reverse();
+        const dir = tempDir();
+        const path = join(dir, "lots.csv");
+        const baseInputPath = join(dir, "draft.json");
+        writeFileSync(path, csvFor(onDraft));
+        const first = payloadOf(await dispatchLocalIngestFiles({ paths: [path], taxYear: 2025, includeInput: true }));
+        const draft = TaxReturnInputSchema.parse(first.input);
+        const capitalLots = draft.capitalLots.map((lot) => ({ ...lot, accountId: onDraft }));
+        writeFileSync(baseInputPath, JSON.stringify({ ...draft, capitalLots }));
+        writeFileSync(path, csvFor(uploaded));
+        const preview = payloadOf(await dispatchLocalIngestFiles({ paths: [path], baseInputPath, dryRun: true }));
+        const committed = payloadOf(await dispatchLocalIngestFiles({ paths: [path], baseInputPath }));
+        expect(preview).toMatchObject({ newCount: 0, onReturnCount: 1 });
+        expect(committed).toMatchObject({ counts: { capitalLots: 1 }, duplicatesDropped: 1 });
+      }),
+      { numRuns: 12 },
+    );
+  });
+
+  it("counts a sale once when masked and unmasked copies arrive in one batch", () => {
+    fc.assert(
+      fc.property(
+        unmaskedPrefix,
+        fourDigits,
+        maskFormat,
+        fc.integer({ min: 0, max: 3 }),
+        fc.integer({ min: 1, max: 3 }),
+        fc.integer({ min: 1, max: 3 }),
+        fc.boolean(),
+        (prefix, last4, formatMask, onDraft, fullCount, maskedCount, maskedFirst) => {
+          const unmasked = `${prefix}${last4}`;
+          const full = Array.from({ length: fullCount }, (_, i) => makeLot(unmasked, { id: `full-${i}` }));
+          const masked = Array.from({ length: maskedCount }, (_, i) => makeLot(formatMask(last4), { id: `masked-${i}` }));
+          const draft = Array.from({ length: onDraft }, (_, i) => makeLot(unmasked, { id: `draft-${i}` }));
+          const merged = runMergeLots(draft, maskedFirst ? [...masked, ...full] : [...full, ...masked]);
+          const expected = Math.max(onDraft, fullCount, maskedCount);
+          expect(merged.lots).toHaveLength(expected);
+          expect(merged.duplicatesDropped).toBe(onDraft + fullCount + maskedCount - expected);
+          if (onDraft === 0 && fullCount >= maskedCount) expect(merged.lots.every((lot) => lot.accountId === unmasked)).toBe(true);
+        },
+      ),
+      { numRuns: 50 },
+    );
+  });
+
+  it("keeps both sales when full alphanumeric account ids contain an X", () => {
+    const letters = fc.constantFrom(..."ABCDEFGH");
+    fc.assert(
+      fc.property(letters, letters, fourDigits, fc.constantFrom("ACCX", "#", "Acct #"), (first, second, digits, infix) => {
+        fc.pre(first !== second);
+        const left = makeLot(`${first}${infix}9${digits}`, { id: "left" });
+        const right = makeLot(`${second}${infix}9${digits}`, { id: "right" });
+        for (const merged of [runMergeLots([left], [right]), runMergeLots([], [left, right])]) {
+          expect(merged.lots).toHaveLength(2);
+          expect(merged.duplicatesDropped).toBe(0);
+        }
+      }),
+      { numRuns: 30 },
+    );
+    const reported = runMergeLots([makeLot("ACCX1234", { id: "a" })], [makeLot("BCCX1234", { id: "b" })]);
+    expect(reported.lots).toHaveLength(2);
+  });
+
+  it("matches a redacted short account id once, and never when two short ids could own it", () => {
+    fc.assert(
+      fc.property(fc.constantFrom("DEMO", "IRA", "JT"), (short) => {
+        const redacted = makeLot("****", { id: "redacted" });
+        const full = makeLot(short, { id: "full" });
+        expect(runMergeLots([redacted], [full]).lots).toHaveLength(1);
+        expect(runMergeLots([], [redacted, full]).lots).toHaveLength(1);
+        expect(runMergeLots([redacted], [full, makeLot("ROTH", { id: "other" })]).lots).toHaveLength(3);
+      }),
+    );
+  });
+});

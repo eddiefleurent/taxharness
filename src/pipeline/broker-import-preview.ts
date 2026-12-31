@@ -1,5 +1,4 @@
 import type { TxfReferenceProfile, ZipBudget } from "../parsers/index.js";
-import { maskedCopyOf } from "../redaction/index.js";
 import { documentMimeType } from "../security/document-format.js";
 import { form8949AdjustmentCents, form8949GainLossCents } from "../tax/core/capital-adjustments.js";
 import { sumSafeCents } from "../tax/core/money.js";
@@ -13,6 +12,7 @@ import {
 import type { TaxCalculationResult } from "../tax/results.js";
 import { CAPITAL_LOT_LIMIT_MESSAGE } from "./capital-lot-limit.js";
 import { saleDateKey } from "./dedupe.js";
+import { maskedLotMatcher } from "./masked-lot-key.js";
 import { RECORD_KEYS } from "./return-merge.js";
 import { importStructuredDocument, type StructuredImportSink } from "./structured-import.js";
 import type { IngestDocument } from "./types.js";
@@ -247,12 +247,12 @@ export async function previewBrokerImport(
     return parsed.success ? [parsed.data] : [];
   });
   const bases = pieceBases(existing);
-  const available = countKeys(existing.filter((entry) => !walletFilled(entry, bases)).map(importKey));
+  const matchable = existing.filter((entry) => !walletFilled(entry, bases));
+  const matcher = maskedLotMatcher(matchable, sink.capitalLots, importKey, RECORD_KEYS.capitalLots);
+  const available = countKeys(matchable.map(matcher.keyOf));
   const filled = filledDisposals(existing, bases);
-  const rows: BrokerImportRow[] = sink.capitalLots.slice(0, MAX_PREVIEW_ROWS).map((lot) => {
-    const matches = (row: CapitalLot) => claim(available, importKey(row)) || claim(filled, disposalKey(row, row.proceedsCents));
-    const masked = maskedCopyOf(lot);
-    const onReturn = matches(lot) || (masked !== undefined && matches(masked));
+  const rows: BrokerImportRow[] = matcher.incoming.slice(0, MAX_PREVIEW_ROWS).map((lot) => {
+    const onReturn = claim(available, matcher.keyOf(lot)) || claim(filled, disposalKey(lot, lot.proceedsCents));
     return { lot, filename: sink.sources?.get(lot)?.filename ?? "", status: onReturn ? "on_return" : "new", gainCents: gainOf(lot) };
   });
   warnings.push(...nearDuplicateWarning(rows, existing));

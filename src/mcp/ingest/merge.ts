@@ -4,8 +4,8 @@ import {
   hasCompatibleCorrectedScope,
 } from "../../pipeline/corrected-supersession.js";
 import { crossFormatDuplicateWarnings } from "../../pipeline/cross-format-warnings.js";
-import { isMaskedAccountId, isTokenizedAccountId, structuredLotKey } from "../../pipeline/dedupe-lots.js";
 import { isCorrectedDraftRecord, reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
+import { maskedLotMatcher } from "../../pipeline/masked-lot-key.js";
 import {
   extractCarryforwardDraft,
   mergeCarryforwardFields,
@@ -19,70 +19,6 @@ import { isRecord } from "../../tax/core/guards.js";
 import { CapitalLotSchema, Form1099DivSchema, Form1099IntSchema, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { inputAfterEdit } from "../workspace/binding.js";
 import type { IngestWarning } from "./fs.js";
-
-const MASKED_ACCOUNT_PREFIX = /^(?:\*+|•+|#+|…|\.{2,}|x{2,})[\s._-]*[\p{L}\p{N}]{0,4}$/iu;
-const LABELED_LAST_FOUR_SUFFIX = /\b(?:ending\s+in|last[\s-]*(?:4|four))\b(.*)$/i;
-const LEADING_MASK_TOKENS = /^(?:[*•#….\s_-]|x{2,}|x(?=[\s._-]|$|[*•#….\d]))+/iu;
-
-function isMaskedLotAccount(accountId: string): boolean {
-  const trimmed = accountId.trim();
-  if (trimmed === "" || isTokenizedAccountId(trimmed)) return false;
-  return isMaskedAccountId(trimmed) || MASKED_ACCOUNT_PREFIX.test(trimmed);
-}
-
-function canonicalMaskedAccountId(accountId: string): string | undefined {
-  const trimmed = accountId.trim();
-  if (trimmed === "" || isTokenizedAccountId(trimmed)) return undefined;
-  if (isMaskedLotAccount(trimmed)) {
-    const labeled = LABELED_LAST_FOUR_SUFFIX.exec(trimmed)?.[1] ?? trimmed;
-    const stripped = labeled.replace(LEADING_MASK_TOKENS, "");
-    const characters = [...stripped.replace(/[^\p{L}\p{N}]/gu, "")];
-    if (characters.length === 0) return undefined;
-    return `****${characters.slice(-4).join("").toLowerCase()}`;
-  }
-  const characters = [...trimmed.replace(/[^\p{L}\p{N}]/gu, "")];
-  if (characters.length <= 4) return undefined;
-  return `****${characters.slice(-4).join("").toLowerCase()}`;
-}
-
-function lotKeyFor(existing: readonly unknown[], incoming: readonly unknown[]): (record: unknown) => string {
-  const keyOf = RECORD_KEYS.capitalLots;
-  const buckets = new Map<string, { hasMasked: boolean; unmaskedExactKeys: Set<string> }>();
-  const inspect = (record: unknown): { exactKey: string; canonicalKey?: string; masked: boolean } => {
-    const exactKey = keyOf(record);
-    if (isCorrectedDraftRecord(record)) return { exactKey, masked: false };
-    const parsed = CapitalLotSchema.safeParse(record);
-    if (!parsed.success || parsed.data.accountId === undefined) return { exactKey, masked: false };
-    const canonicalAccount = canonicalMaskedAccountId(parsed.data.accountId);
-    if (canonicalAccount === undefined) return { exactKey, masked: false };
-    return {
-      exactKey,
-      canonicalKey: structuredLotKey({ ...parsed.data, accountId: canonicalAccount }),
-      masked: isMaskedLotAccount(parsed.data.accountId),
-    };
-  };
-  for (const collection of [existing, incoming]) {
-    for (const record of collection) {
-      const info = inspect(record);
-      if (info.canonicalKey === undefined) continue;
-      let bucket = buckets.get(info.canonicalKey);
-      if (!bucket) {
-        bucket = { hasMasked: false, unmaskedExactKeys: new Set() };
-        buckets.set(info.canonicalKey, bucket);
-      }
-      if (info.masked) bucket.hasMasked = true;
-      else bucket.unmaskedExactKeys.add(info.exactKey);
-    }
-  }
-  const foldableCanonicalKeys = new Set<string>();
-  for (const [canonicalKey, bucket] of buckets) {
-    if (bucket.hasMasked && bucket.unmaskedExactKeys.size <= 1) foldableCanonicalKeys.add(canonicalKey);
-  }
-  return (record) => {
-    const info = inspect(record);
-    return info.canonicalKey !== undefined && foldableCanonicalKeys.has(info.canonicalKey) ? info.canonicalKey : info.exactKey;
-  };
-}
 
 function partitionIncoming<T>(
   keyOf: (record: unknown) => string,
@@ -164,7 +100,8 @@ export function mergeStructuredIngest(
   const rawBaseLots = arr("capitalLots");
   const mergedInts = mergeRecordKind("form1099Ints", rawBaseInts, sink.structured1099Ints);
   const mergedDivs = mergeRecordKind("form1099Divs", rawBaseDivs, sink.structured1099Divs);
-  const lotKeyOf = lotKeyFor(rawBaseLots, sink.capitalLots);
+  const lotMatcher = maskedLotMatcher(rawBaseLots, sink.capitalLots, RECORD_KEYS.capitalLots, RECORD_KEYS.capitalLots);
+  const { keyOf: lotKeyOf, incoming: incomingLots } = lotMatcher;
   const baseLotCounts = new Map<string, number>();
   for (const record of rawBaseLots) {
     const key = lotKeyOf(record);
@@ -172,7 +109,7 @@ export function mergeStructuredIngest(
   }
   const supersedingLotScopes = collectSupersedingCorrectedLotScopes({
     existingCountByKey: baseLotCounts,
-    incoming: sink.capitalLots,
+    incoming: incomingLots,
     keyOf: (record) => lotKeyOf(record),
     parsedOf: (record) => record,
     isCorrected: (record) => isCorrectedDraftRecord(record),
@@ -182,10 +119,7 @@ export function mergeStructuredIngest(
     const parsed = CapitalLotSchema.safeParse(record);
     return parsed.success && hasCompatibleCorrectedScope(capitalLotSupersessionScope(parsed.data), supersedingLotScopes);
   };
-  const mergedLots = mergeRecordKind("capitalLots", rawBaseLots, sink.capitalLots, {
-    keyOf: lotKeyOf,
-    retainDuplicate: retainSupersedingLot,
-  });
+  const mergedLots = mergeRecordKind("capitalLots", rawBaseLots, incomingLots, { keyOf: lotKeyOf, retainDuplicate: retainSupersedingLot });
   const reconciledInts = reconcileCrossBatchKind({
     kind: "form1099Ints",
     existingCount: rawBaseInts.length,
@@ -209,7 +143,7 @@ export function mergeStructuredIngest(
   const keptLots = new Set<unknown>(reconciledLots.keptIncoming);
   const intsPartition = partitionIncoming(RECORD_KEYS.form1099Ints, rawBaseInts, sink.structured1099Ints);
   const divsPartition = partitionIncoming(RECORD_KEYS.form1099Divs, rawBaseDivs, sink.structured1099Divs);
-  const lotsPartition = partitionIncoming(lotKeyOf, rawBaseLots, sink.capitalLots, retainSupersedingLot);
+  const lotsPartition = partitionIncoming(lotKeyOf, rawBaseLots, incomingLots, retainSupersedingLot);
   const ints = {
     kept: intsPartition.kept.filter((record) => keptInts.has(record)),
     unmatched: intsPartition.unmatched.filter((record) => keptInts.has(record)),
@@ -292,6 +226,7 @@ export function mergeStructuredIngest(
     mergedInts.skipped +
     mergedDivs.skipped +
     mergedLots.skipped +
+    (sink.capitalLots.length - incomingLots.length) +
     reconciledInts.supersededIncoming.length +
     reconciledDivs.supersededIncoming.length +
     reconciledLots.supersededIncoming.length;
