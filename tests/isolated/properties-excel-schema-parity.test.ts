@@ -305,13 +305,13 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
   });
 
   it("Property: multi-payer sheets preserve per-block payers and identities across .xlsx and .xls and honor options.broker", async () => {
-    const normalizePayer = (name: string) => name.toLowerCase().replace(/[.,]/g, "").replace(/\s+/g, " ").trim();
-    const payerPairArb = fc
-      .tuple(
-        fc.constantFrom("Fidelity Investments", "Charles Schwab", "Vanguard Brokerage", "Ally Bank"),
-        fc.constantFrom("Fidelity Investments", "Charles Schwab", "Vanguard Brokerage", "Ally Bank"),
-      )
-      .filter(([a, b]) => a !== b);
+    const payerArb = fc.constantFrom(
+      { name: "Fidelity Investments, Inc.", identity: "fidelity investments inc" },
+      { name: "Charles Schwab & Co.", identity: "charles schwab & co" },
+      { name: "  Vanguard Brokerage ", identity: "vanguard brokerage" },
+      { name: "Apex Clearing as agent for Ally Bank", identity: "ally bank" },
+    );
+    const payerPairArb = fc.tuple(payerArb, payerArb).filter(([a, b]) => a !== b);
     const acctPairArb = fc
       .tuple(fc.integer({ min: 10000000, max: 49999999 }), fc.integer({ min: 50000000, max: 99999999 }))
       .map(([a, b]) => [String(a), String(b)] as const);
@@ -327,11 +327,11 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
         fc.option(fc.constantFrom("Override Broker", "Custom Custodian"), { nil: undefined }),
         async ([payerA, payerB], [acctA, acctB], divCents, intCents, trailingMeta, useXls, explicitBroker) => {
           const divRows = trailingMeta
-            ? [["1099-DIV"], ["Ordinary Dividends", divCents / 100], ["Payer", payerA], ["Account Number", acctA]]
-            : [["1099-DIV"], ["Payer", payerA], ["Account Number", acctA], ["Ordinary Dividends", divCents / 100]];
+            ? [["1099-DIV"], ["Ordinary Dividends", divCents / 100], ["Payer", payerA.name], ["Account Number", acctA]]
+            : [["1099-DIV"], ["Payer", payerA.name], ["Account Number", acctA], ["Ordinary Dividends", divCents / 100]];
           const intRows = trailingMeta
-            ? [["1099-INT"], ["Interest Income", intCents / 100], ["Payer", payerB], ["Account Number", acctB]]
-            : [["1099-INT"], ["Payer", payerB], ["Account Number", acctB], ["Interest Income", intCents / 100]];
+            ? [["1099-INT"], ["Interest Income", intCents / 100], ["Payer", payerB.name], ["Account Number", acctB]]
+            : [["1099-INT"], ["Payer", payerB.name], ["Account Number", acctB], ["Interest Income", intCents / 100]];
           const sheets: FixtureSheet[] = [{ name: "Consolidated", rows: [...divRows, ...intRows] }];
           const bytes = useXls ? makeXls(sheets) : makeXlsx(sheets);
           const identities = new WeakMap<object, IncomeIdentity>();
@@ -344,14 +344,10 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
           expect(result.form1099Ints).toHaveLength(1);
           const div = result.form1099Divs[0];
           const intForm = result.form1099Ints[0];
-          expect(div?.payer).toBe(explicitBroker ?? payerA);
-          expect(intForm?.payer).toBe(explicitBroker ?? payerB);
-          expect(div ? identities.get(div) : undefined).toEqual({ account: acctA, payer: normalizePayer(payerA), taxYear: undefined });
-          expect(intForm ? identities.get(intForm) : undefined).toEqual({
-            account: acctB,
-            payer: normalizePayer(payerB),
-            taxYear: undefined,
-          });
+          expect(div?.payer).toBe(explicitBroker ?? payerA.name.trim());
+          expect(intForm?.payer).toBe(explicitBroker ?? payerB.name.trim());
+          expect(div ? identities.get(div) : undefined).toEqual({ account: acctA, payer: payerA.identity, taxYear: undefined });
+          expect(intForm ? identities.get(intForm) : undefined).toEqual({ account: acctB, payer: payerB.identity, taxYear: undefined });
         },
       ),
       { numRuns: 30 },
@@ -466,7 +462,7 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
     );
   });
 
-  it("Property: cover-sheet metadata supplies missing identity half and lot-section metadata does not leak into later income blocks", async () => {
+  it("Property: cover-sheet payer completes identities, a cover-sheet account is not shared across payers, and lot-section metadata does not leak into later income blocks", async () => {
     await fc.assert(
       fc.asyncProperty(
         fc.constantFrom("coverPayer" as const, "coverAccount" as const),
@@ -518,16 +514,76 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
           } else {
             expect(div?.payer).toBe("Block One Bank");
             expect(intForm?.payer).toBe("Block Two Bank");
-            expect(div ? identities.get(div) : undefined).toEqual({ account: "77778888", payer: "block one bank", taxYear: undefined });
-            expect(intForm ? identities.get(intForm) : undefined).toEqual({
-              account: "77778888",
-              payer: "block two bank",
-              taxYear: undefined,
-            });
+            expect(div ? identities.has(div) : true).toBe(false);
+            expect(intForm ? identities.has(intForm) : true).toBe(false);
           }
         },
       ),
       { numRuns: 20 },
+    );
+  });
+
+  it("Property: a lot-section account is never assigned to dividend blocks that name different payers", async () => {
+    await fc.assert(
+      fc.asyncProperty(nonzeroCentsArb, nonzeroCentsArb, fc.boolean(), async (centsA, centsB, useXls) => {
+        const sheets: FixtureSheet[] = [
+          {
+            name: "Consolidated",
+            rows: [
+              ["1099-B"],
+              ["Account Number", "99990000"],
+              ["Description", "Date Acquired", "Date Sold", "Proceeds", "Cost Basis", "Box"],
+              ["AAPL", "2024-01-02", "2025-01-03", 200, 100, "D"],
+              ["1099-DIV"],
+              ["Payer", "Block One Bank"],
+              ["Ordinary Dividends", centsA / 100],
+              ["1099-DIV"],
+              ["Payer", "Block Two Bank"],
+              ["Ordinary Dividends", centsB / 100],
+            ],
+          },
+        ];
+        const identities = new WeakMap<object, IncomeIdentity>();
+        const result = await parseExcel1099(useXls ? makeXls(sheets) : makeXlsx(sheets), { incomeIdentities: identities });
+        expect(result.form1099Divs.map((form) => form.payer)).toEqual(["Block One Bank", "Block Two Bank"]);
+        expect(result.form1099Divs.map((form) => identities.has(form))).toEqual([false, false]);
+      }),
+      { numRuns: 12 },
+    );
+  });
+
+  it("Property: an income section with no recognized box row does not pass its payer or account to the next section", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom(["1099-DIV", "1099-INT"], ["1099-DIV", "1099-DIV"]),
+        nonzeroCentsArb,
+        fc.boolean(),
+        async ([emptyTitle, nextTitle], cents, useXls) => {
+          const sheets: FixtureSheet[] = [
+            {
+              name: "Consolidated",
+              rows: [
+                ["1099-B"],
+                ["Payer", "Lot Broker"],
+                ["Account Number", "99990000"],
+                ["Description", "Date Acquired", "Date Sold", "Proceeds", "Cost Basis", "Box"],
+                ["AAPL", "2024-01-02", "2025-01-03", 200, 100, "D"],
+                [emptyTitle ?? ""],
+                ["Payer", "Empty Section Bank"],
+                ["Account Number", "11112222"],
+                [nextTitle ?? ""],
+                [nextTitle === "1099-INT" ? "Interest Income" : "Ordinary Dividends", cents / 100],
+              ],
+            },
+          ];
+          const identities = new WeakMap<object, IncomeIdentity>();
+          const result = await parseExcel1099(useXls ? makeXls(sheets) : makeXlsx(sheets), { incomeIdentities: identities });
+          const forms = [...result.form1099Divs, ...result.form1099Ints];
+          expect(forms.map((form) => form.payer)).toEqual(["Brokerage"]);
+          expect(forms.map((form) => identities.has(form))).toEqual([false]);
+        },
+      ),
+      { numRuns: 12 },
     );
   });
 });

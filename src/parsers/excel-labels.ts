@@ -270,6 +270,10 @@ export class IncomeIdentityCollector {
     return account?.trim() || undefined;
   }
 
+  resolveSharedAccount(): string | undefined {
+    return this.hasPayerConflict() ? undefined : this.resolveAccount();
+  }
+
   hasPayerConflict(): boolean {
     return this.payers.size > 1;
   }
@@ -300,7 +304,7 @@ export function finalizeSheetIncomeBlocks(
   pendingWorkbookIdentityRecords: PendingWorkbookIdentity[],
 ): void {
   const sheetPayer = sheetIdentityCollector.resolvePayer();
-  const sheetAccount = sheetIdentityCollector.resolveAccount();
+  const sheetAccount = sheetIdentityCollector.resolveSharedAccount();
   for (const b of blocks) {
     const id = `xls-${b.context}-${sheetIndex + 1}-${b.title + 1}`;
     const payerConflict = b.identity.hasPayerConflict();
@@ -340,7 +344,7 @@ export function finalizeWorkbookIncomeIdentities(
     for (const record of pendingWorkbookPayerRecords) record.payer = workbookPayer;
   }
   if (incomeIdentities && pendingWorkbookIdentityRecords.length > 0) {
-    const workbookAccount = workbookIdentityCollector.resolveAccount();
+    const workbookAccount = workbookIdentityCollector.resolveSharedAccount();
     for (const pending of pendingWorkbookIdentityRecords) {
       const payer = pending.payer ?? workbookPayer;
       const account = pending.account ?? workbookAccount;
