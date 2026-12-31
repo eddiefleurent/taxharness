@@ -195,7 +195,7 @@ describe("Midwest and South progressive states", () => {
 describe("Midwest and South statutory schedules", () => {
   it("MS-9: Ohio uses one schedule and applies the same MAGI exemption limits to each filer", () => {
     const rows = [
-      { year: 2024 as const, baseCents: 36_069, topRate: 0.035, cap: Infinity },
+      { year: 2024 as const, baseCents: 36_069, topRate: 0.035, cap: d(750_000) },
       { year: 2025 as const, baseCents: 34_200, topRate: 0.03125, cap: d(750_000) },
       { year: 2026 as const, baseCents: 33_200, topRate: 0.0275, cap: d(500_000) },
     ];

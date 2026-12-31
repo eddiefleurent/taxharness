@@ -172,7 +172,7 @@ function oracleGreatLakesSouthwest(params: {
 
   if (state === "OH") {
     const magi = federalAgi - lineTsy;
-    const exDisallowed = (taxYear === 2025 && magi >= 75_000_000) || (taxYear === 2026 && magi >= 50_000_000);
+    const exDisallowed = (taxYear <= 2025 && magi >= 75_000_000) || (taxYear === 2026 && magi >= 50_000_000);
     const perFiler = magi <= 4_000_000 ? 240_000 : magi <= 8_000_000 ? 215_000 : 190_000;
     const ex = exDisallowed ? 0 : perFiler * filers;
     const fullTaxable = Math.max(0, magi - ex);

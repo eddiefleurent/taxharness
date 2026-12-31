@@ -99,12 +99,113 @@ describe("Ohio statutory audit", () => {
           draft("OH", year, { w2s: [wage("OH", wages)], scheduleF: { raisedProductsSalesCents: farm * 100 } }),
         );
         const agi = result.federal.agiCents;
-        const exemption = (year === 2025 && agi >= 75_000_000) || (year === 2026 && agi >= 50_000_000) ? 0 : 190_000;
+        const exemption = (year <= 2025 && agi >= 75_000_000) || (year === 2026 && agi >= 50_000_000) ? 0 : 190_000;
         const taxable = agi - Math.min(farm, 250_000) * 100 - exemption;
         expect(row.taxableIncomeCents).toBe(taxable);
         const businessPart = Math.max(0, farm - 250_000) * 100;
         const wageOnly = stateOf(draft("OH", year, { w2s: [{ ...wage("OH", 0), box1WagesCents: taxable - businessPart + 190_000 }] })).row;
         expect(row.totalTaxCents).toBe(wageOnly.totalTaxCents + share(businessPart, 3, 100));
+      },
+    });
+  });
+
+  it("property: ORC 5747.025(C) personal exemption MAGI cliff applies at $750,000 for 2022-2025 and $500,000 for 2026", () => {
+    const topRateMillionths: Record<TaxYear, number> = { 2022: 39_900, 2023: 37_500, 2024: 35_000, 2025: 31_250, 2026: 27_500 };
+    const cliffCentsFor = (year: TaxYear): number => (year === 2026 ? 50_000_000 : 75_000_000);
+    const makeDeps = (count: number) =>
+      Array.from({ length: count }, () => ({ qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" as const }));
+    runProperty({
+      name: "OH_PERSONAL_EXEMPTION_MAGI_CLIFF_2022_2026",
+      runs: 60,
+      baseSeed: 0x4f48_0604,
+      generate: (rng) => ({
+        year: rng.pick(YEARS),
+        joint: rng.bool(),
+        depCount: rng.int(0, 3),
+        nonresident: rng.bool(),
+        nrcBp: rng.int(2_000, 8_000),
+        offsetCents: rng.pick([-250_000, -1, 0, 1, 5_000_000]),
+      }),
+      check: ({ year, joint, depCount, nonresident, nrcBp, offsetCents }) => {
+        const cliffCents = cliffCentsFor(year);
+        const magiCents = cliffCents + offsetCents;
+        const exemptions = (joint ? 2 : 1) + depCount;
+        const expectedExemptionCents = magiCents >= cliffCents ? 0 : 190_000 * exemptions;
+        const buildInput = (wagesCents: number) =>
+          draft("OH", year, {
+            filingStatus: joint ? "mfj" : "single",
+            w2s: [{ ...wage("OH", 0), box1WagesCents: wagesCents }],
+            ...(depCount > 0
+              ? {
+                  federalDependentCredits: {
+                    primaryTin: "work_ssn",
+                    ...(joint ? { spouseTin: "work_ssn" as const } : {}),
+                    specialSituations: false,
+                    dependents: makeDeps(depCount),
+                  },
+                }
+              : {}),
+            ...(nonresident ? { partYearStates: [{ state: "OH", residency: "nonresident", apportionmentRatio: nrcBp / 10_000 }] } : {}),
+          });
+        const { row } = stateOf(buildInput(magiCents));
+        const line4 = row.lines.find((l) => l.line === "4")?.amountCents;
+        expect(line4).toBe(expectedExemptionCents);
+        const belowRow = stateOf(buildInput(cliffCents - 1)).row;
+        const atRow = stateOf(buildInput(cliffCents)).row;
+        expect(belowRow.lines.find((l) => l.line === "4")?.amountCents).toBe(190_000 * exemptions);
+        expect(atRow.lines.find((l) => l.line === "4")?.amountCents).toBe(0);
+        const expectedResidentJump = share(190_000 * exemptions, topRateMillionths[year], 1_000_000);
+        if (!nonresident) {
+          expect(atRow.totalTaxCents - belowRow.totalTaxCents).toBeGreaterThanOrEqual(expectedResidentJump - 1);
+          expect(atRow.totalTaxCents - belowRow.totalTaxCents).toBeLessThanOrEqual(expectedResidentJump + 1);
+        } else {
+          const belowResidentTax = belowRow.lines.find((l) => l.line === "NRC 17")?.amountCents ?? 0;
+          const atResidentTax = atRow.lines.find((l) => l.line === "NRC 17")?.amountCents ?? 0;
+          expect(atResidentTax - belowResidentTax).toBeGreaterThanOrEqual(expectedResidentJump - 1);
+          expect(atResidentTax - belowResidentTax).toBeLessThanOrEqual(expectedResidentJump + 1);
+          expect(atRow.totalTaxCents).toBeGreaterThan(belowRow.totalTaxCents);
+        }
+      },
+    });
+  });
+
+  it("property: Ohio subtractions lower MAGI below the cliff while IT BUS deduction does not", () => {
+    runProperty({
+      name: "OH_MAGI_SUBTRACTIONS_VS_BUSINESS_DEDUCTION_CLIFF",
+      runs: 30,
+      baseSeed: 0x4f48_0605,
+      generate: (rng) => ({
+        year: rng.pick([2022, 2023, 2024, 2025] as const),
+        subtractionKind: rng.pick(["treasury", "ss", "refund", "medical"] as const),
+      }),
+      check: ({ year, subtractionKind }) => {
+        const subInput: Partial<TaxReturnInputDraft> =
+          subtractionKind === "treasury"
+            ? {
+                w2s: [{ ...wage("OH", 0), box1WagesCents: 74_999_999 }],
+                form1099Ints: [{ id: "tsy", payer: "US Treasury", box1InterestCents: 0, box3UsTreasuryInterestCents: 500_000 }],
+              }
+            : subtractionKind === "ss"
+              ? {
+                  w2s: [{ ...wage("OH", 0), box1WagesCents: 74_999_999 }],
+                  ssa1099s: [{ recipient: "primary", box5NetBenefitsCents: 2_000_000 }],
+                }
+              : subtractionKind === "refund"
+                ? {
+                    w2s: [{ ...wage("OH", 0), box1WagesCents: 74_999_999 }],
+                    form1099Gs: [refund("oh-ref", "OH", 5_000)],
+                    priorYearStateRefundWorksheet: refundWorksheet,
+                  }
+                : { w2s: [{ ...wage("OH", 0), box1WagesCents: 75_100_000 }], scheduleA: { medicalExpensesCents: 6_000_000 } };
+        const subRes = stateOf(draft("OH", year, subInput));
+        expect(subRes.result.federal.agiCents).toBeGreaterThan(75_000_000);
+        expect(subRes.row.lines.find((l) => l.line === "4")?.amountCents).toBe(190_000);
+
+        const busRes = stateOf(
+          draft("OH", year, { w2s: [{ ...wage("OH", 0), box1WagesCents: 60_000_000 }], scheduleCNetProfitCents: 20_000_000 }),
+        );
+        expect(busRes.row.lines.find((l) => l.line === "3")?.amountCents).toBeLessThan(75_000_000);
+        expect(busRes.row.lines.find((l) => l.line === "4")?.amountCents).toBe(0);
       },
     });
   });

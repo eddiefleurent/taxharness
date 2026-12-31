@@ -142,7 +142,7 @@ describe("Great Lakes and Southwest statutory part-year and nonresident apportio
           expect(row.totalTaxCents).toBe(bigApply(paTaxable, 30_700n, 1_000_000n, mode));
         } else if (state === "OH") {
           const magi = lineAgi - lineTsy;
-          const exDisallowed = (taxYear === 2025 && magi >= 75_000_000) || (taxYear === 2026 && magi >= 50_000_000);
+          const exDisallowed = (taxYear <= 2025 && magi >= 75_000_000) || (taxYear === 2026 && magi >= 50_000_000);
           const perFiler = magi <= 4_000_000 ? 240_000 : magi <= 8_000_000 ? 215_000 : 190_000;
           const ex = exDisallowed ? 0 : perFiler * filers;
           const fullTaxable = Math.max(0, magi - ex);

@@ -699,8 +699,8 @@ export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gai
       if (taxYear === 2025) add("OH", [100_000], 1_869, "taxable");
       add("OH", [40_000], Math.round(250 * filers * (taxYear === 2022 ? 2.765 : 2.75)));
       add("OH", [80_000], Math.round(250 * filers * (taxYear === 2022 ? 3.226 : 2.75)));
-      if (taxYear >= 2025) add("OH", [taxYear === 2025 ? 750_000 : 500_000],
-        Math.round(1_900 * filers * (taxYear === 2025 ? 3.125 : 2.75)), "agi", 0);
+      const topRate = { 2022: 3.99, 2023: 3.75, 2024: 3.5, 2025: 3.125, 2026: 2.75 }[taxYear];
+      add("OH", [taxYear <= 2025 ? 750_000 : 500_000], Math.round(1_900 * filers * topRate), "agi", 0);
       break;
     }
     case "OK": {

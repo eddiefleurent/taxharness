@@ -84,7 +84,7 @@ function ohQualifyingIncomeCents(
 }
 
 function personalExemptionCents(magiCents: number, count: number, year: TaxYear): number {
-  if ((year === 2025 && magiCents >= d(750_000)) || (year === 2026 && magiCents >= d(500_000))) {
+  if ((year <= 2025 && magiCents >= d(750_000)) || (year === 2026 && magiCents >= d(500_000))) {
     return 0;
   }
   const perExemptionCents = magiCents <= d(40_000) ? d(2_400) : magiCents <= d(80_000) ? d(2_150) : d(1_900);
