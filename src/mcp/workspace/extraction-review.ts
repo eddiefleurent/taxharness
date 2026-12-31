@@ -42,7 +42,7 @@ export {
 
 const MAX_ENTRY_CODE_LENGTH = 120;
 
-type SubmittedFinding = Omit<ExtractionReview, "revision"> & { syntheticPage?: boolean };
+type SubmittedFinding = Omit<ExtractionReview, "revision"> & { syntheticPage?: boolean; formKey?: string };
 
 function reviewEntryCode({ code, pathDigest, pageNumber, syntheticPage }: SubmittedFinding): string {
   const page = pageNumber !== undefined && pageNumber < 1_000_000 ? `${syntheticPage ? "s" : ""}${pageNumber}` : "-";
@@ -61,11 +61,15 @@ export const PERSISTED_SUBMIT_WARNING_CODES: ReadonlySet<string> = new Set([
 export function unrecordedExtractionReviews(loaded: WorkspaceLoadedState, findings: readonly SubmittedFinding[]): SubmittedFinding[] {
   const sidecar = readWorkspaceSidecar(loaded.ref);
   const recorded = new Set(
-    (sidecar.ok ? branchSidecarEntries(sidecar.value, loaded) : []).map((entry) => JSON.stringify([entry.code, entry.message])),
+    (sidecar.ok ? branchSidecarEntries(sidecar.value, loaded) : []).map((entry) =>
+      JSON.stringify([entry.code, entry.message, entry.formKey ?? null]),
+    ),
   );
   return findings.filter((finding) => {
     const canDeduplicate = finding.pathDigest !== null || PERSISTED_SUBMIT_WARNING_CODES.has(finding.code);
-    return !canDeduplicate || !recorded.has(JSON.stringify([reviewEntryCode(finding), finding.message.slice(0, 2000)]));
+    if (!canDeduplicate) return true;
+    const key = [reviewEntryCode(finding), finding.message.slice(0, 2000)];
+    return !recorded.has(JSON.stringify([...key, finding.formKey ?? null])) && !recorded.has(JSON.stringify([...key, null]));
   });
 }
 
@@ -75,6 +79,7 @@ type ResolutionDocument = {
   pageNumber?: number;
   syntheticPage?: boolean;
   alternatePathDigests?: readonly string[];
+  recordCounts?: Readonly<Record<string, number>>;
 };
 
 function withAppliedSchemaValidationCleared(
@@ -103,6 +108,7 @@ export function withExtractionReviewEntries(
       code: reviewEntryCode(finding),
       message: finding.message.slice(0, 2000) || EXTRACTION_REVIEW_CODE,
       ...(revision !== undefined ? { revision } : {}),
+      ...(finding.formKey !== undefined ? { formKey: finding.formKey } : {}),
     })),
   );
 }
@@ -122,6 +128,7 @@ const SalvagedWarningSchema = z.strictObject({
   revision: z.number().int().min(1).optional(),
   resolvedAtRevision: z.number().int().min(1).optional(),
   resolvedAtRevisions: z.array(z.number().int().min(1)).max(500).optional(),
+  formKey: z.string().max(40).optional(),
 });
 
 const SIDECAR_REPAIRED_ENTRY: IngestWarningEntry = {

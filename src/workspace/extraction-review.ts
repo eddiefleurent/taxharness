@@ -25,7 +25,9 @@ type ResolutionTarget = {
   pageNumber?: number;
   syntheticPage?: boolean;
   alternatePathDigests?: readonly string[];
+  recordCounts?: Readonly<Record<string, number>>;
 };
+type ReviewSlot = { digest: string; synthetic: boolean; page: string; formKey: string | undefined };
 type BranchState = { revisions: Set<number>; oldest: { revision: number; parent: number | null } };
 
 type WorkpaperExtractionReviewGateResult =
@@ -122,48 +124,56 @@ function isResolvedOnBranch(entry: IngestWarningEntry, state: BranchState | null
   return state ? resolved.some((rev) => inBranch(state, rev)) : true;
 }
 
-function targetMatches(
-  target: ResolutionTarget,
-  digest: string,
-  entrySynthetic: boolean,
-  page: string,
-  allowCrossPageSynthetic: boolean,
-): boolean {
+function coversDigest(target: ResolutionTarget, digest: string): boolean {
   if (!target.pathDigest) return false;
-  if (digest !== target.pathDigest && !target.alternatePathDigests?.includes(digest)) return false;
+  return digest === target.pathDigest || (target.alternatePathDigests?.includes(digest) ?? false);
+}
+
+function retriedRecordCount(targets: readonly ResolutionTarget[], { digest, formKey }: ReviewSlot): number {
+  if (formKey === undefined) return 0;
+  return targets.reduce((sum, target) => sum + (coversDigest(target, digest) ? (target.recordCounts?.[formKey] ?? 0) : 0), 0);
+}
+
+function targetMatches(target: ResolutionTarget, slot: ReviewSlot, openPages: number, retried: number): boolean {
+  if (!coversDigest(target, slot.digest)) return false;
+  if ((target.syntheticPage || slot.synthetic) && slot.formKey !== undefined && !target.recordCounts?.[slot.formKey]) return false;
   if (target.syntheticPage) {
-    if (page === "-") return true;
-    if (target.pageNumber !== undefined && page === String(target.pageNumber)) return true;
-    return entrySynthetic && allowCrossPageSynthetic;
+    if (slot.page === "-") return true;
+    if (target.pageNumber !== undefined && slot.page === String(target.pageNumber)) return true;
+    return slot.synthetic && (openPages === 1 || (slot.formKey !== undefined && retried >= openPages));
   }
-  if (target.pageNumber === undefined) return page === "-";
-  return page === String(target.pageNumber);
+  if (target.pageNumber === undefined) return slot.page === "-";
+  return slot.page === String(target.pageNumber);
 }
 
-function entryMatches(
-  targets: readonly ResolutionTarget[],
-  digest: string,
-  entrySynthetic: boolean,
-  page: string,
-  allowCrossPageSynthetic: boolean,
-): boolean {
-  return targets.some((target) => targetMatches(target, digest, entrySynthetic, page, allowCrossPageSynthetic));
+function entryMatches(targets: readonly ResolutionTarget[], slot: ReviewSlot, openPages: number): boolean {
+  const retried = retriedRecordCount(targets, slot);
+  return targets.some((target) => targetMatches(target, slot, openPages, retried));
 }
 
-function activeSyntheticSchemaPagesByDigest(entries: readonly IngestWarningEntry[], state: BranchState | null): Map<string, Set<string>> {
-  const pagesByDigest = new Map<string, Set<string>>();
+function schemaSlotOf(entry: IngestWarningEntry): ReviewSlot | null {
+  const [, digest, marker, page, code] = REVIEW_ENTRY_CODE.exec(entry.code ?? "") ?? [];
+  if (code !== "schema_validation" || digest === undefined || page === undefined) return null;
+  return { digest, synthetic: marker === "s", page, formKey: entry.formKey };
+}
+
+function pageGroupKey({ digest, formKey }: ReviewSlot): string {
+  return `${digest}:${formKey ?? ""}`;
+}
+
+function activeSyntheticSchemaPages(entries: readonly IngestWarningEntry[], state: BranchState | null): Map<string, Set<string>> {
+  const pagesByGroup = new Map<string, Set<string>>();
   for (const entry of entries) {
     if (state && entry.revision !== undefined && !inBranch(state, entry.revision)) continue;
     if (isResolvedOnBranch(entry, state)) continue;
-    const match = REVIEW_ENTRY_CODE.exec(entry.code ?? "");
-    if (!match) continue;
-    const [, digest, syntheticMarker, page, code] = match;
-    if (code !== "schema_validation" || digest === undefined || syntheticMarker !== "s" || page === undefined) continue;
-    const pages = pagesByDigest.get(digest) ?? new Set<string>();
-    pages.add(page);
-    pagesByDigest.set(digest, pages);
+    const slot = schemaSlotOf(entry);
+    if (!slot?.synthetic) continue;
+    for (const key of new Set([pageGroupKey(slot), pageGroupKey({ ...slot, formKey: undefined })])) {
+      const pages = pagesByGroup.get(key) ?? new Set<string>();
+      pagesByGroup.set(key, pages.add(slot.page));
+    }
   }
-  return pagesByDigest;
+  return pagesByGroup;
 }
 
 export function resolveSupersededSchemaValidationEntries(
@@ -175,21 +185,12 @@ export function resolveSupersededSchemaValidationEntries(
   if (revision === undefined || targets.length === 0 || !current.ingestWarnings?.length) return current;
   if (!targets.some((target) => target.pathDigest)) return current;
   const state = loaded ? branchState(current.ingestWarnings, loaded) : null;
-  const activeSyntheticPages = activeSyntheticSchemaPagesByDigest(current.ingestWarnings, state);
+  const activePages = activeSyntheticSchemaPages(current.ingestWarnings, state);
   let changed = false;
   const next = current.ingestWarnings.map((entry) => {
     if (state && entry.revision !== undefined && !inBranch(state, entry.revision)) return entry;
-    const match = REVIEW_ENTRY_CODE.exec(entry.code ?? "");
-    if (!match) return entry;
-    const [, digest, syntheticMarker, page, code] = match;
-    if (
-      code !== "schema_validation" ||
-      digest === undefined ||
-      syntheticMarker === undefined ||
-      page === undefined ||
-      !entryMatches(targets, digest, syntheticMarker === "s", page, (activeSyntheticPages.get(digest)?.size ?? 0) === 1)
-    )
-      return entry;
+    const slot = schemaSlotOf(entry);
+    if (!slot || !entryMatches(targets, slot, activePages.get(pageGroupKey(slot))?.size ?? 0)) return entry;
     const existingResolved = resolvedRevisionsOf(entry);
     if (isResolvedOnBranch(entry, state)) return entry;
     if (existingResolved.includes(revision)) return entry;

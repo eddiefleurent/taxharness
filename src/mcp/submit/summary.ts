@@ -8,7 +8,7 @@ import { PERSISTED_SUBMIT_WARNING_CODES } from "../workspace/extraction-review.j
 import { COUNTED_SUBMIT_KEYS } from "./definition.js";
 import { pathDigestFor } from "./digests.js";
 import { isPaginatedPage, paginatedTaxYear } from "./pages.js";
-import { type DocState, type Finding, isRecord } from "./records.js";
+import { ALL_ARRAY_KEYS, type DocState, type Finding, isRecord } from "./records.js";
 
 export function buildMergedTargetMap(keptObjects: ReadonlySet<object>, mergeLineage?: RecordMergeLineage): Map<object, object> {
   const targetOf = new Map<object, object>();
@@ -237,12 +237,9 @@ function legacyDocumentDigest(rawDoc: unknown): string | null {
   return pathDigestFor(rawDoc.documentId);
 }
 
-function digestCounts(items: readonly { pathDigest: string | null }[]): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const item of items) {
-    if (item.pathDigest) counts.set(item.pathDigest, (counts.get(item.pathDigest) ?? 0) + 1);
-  }
-  return counts;
+function findingFormKey(path: string | undefined): string | undefined {
+  const key = path?.match(/^(\w+)\[/)?.[1];
+  return ALL_ARRAY_KEYS.find((candidate) => candidate === key);
 }
 
 export function resolutionDocuments(
@@ -250,19 +247,12 @@ export function resolutionDocuments(
   states: readonly { pageNumber?: number; explicitPageNumber?: number }[],
   documents: readonly { status: string; pathDigest: string | null; pageNumber?: number }[],
 ) {
-  const counts = digestCounts(documents);
   return documents.map((doc, index) => {
     const state = states[index];
     const legacy = doc.pathDigest ? legacyDocumentDigest(pages[index]) : null;
-    const syntheticPage =
-      state !== undefined &&
-      state.explicitPageNumber === undefined &&
-      doc.pageNumber !== undefined &&
-      doc.pathDigest !== null &&
-      counts.get(doc.pathDigest) === 1;
     return {
       ...doc,
-      ...(syntheticPage ? { syntheticPage: true } : {}),
+      ...(state && state.explicitPageNumber === undefined && doc.pageNumber !== undefined ? { syntheticPage: true } : {}),
       ...(legacy && legacy !== doc.pathDigest ? { alternatePathDigests: [legacy] } : {}),
     };
   });
@@ -274,15 +264,15 @@ export function persistedSubmitReviewFindings(
   docStates: readonly DocState[] = [],
 ) {
   const persistedWarnings = warnings.filter((warning) => PERSISTED_SUBMIT_WARNING_CODES.has(warning.code));
-  const counts = digestCounts(docStates);
   const syntheticPages = new Set(
     docStates.flatMap((state) =>
-      state.pathDigest && counts.get(state.pathDigest) === 1 && state.explicitPageNumber === undefined && state.pageNumber !== undefined
+      state.pathDigest && state.explicitPageNumber === undefined && state.pageNumber !== undefined
         ? [`${state.pathDigest}:${state.pageNumber}`]
         : [],
     ),
   );
-  return [...needsReview, ...persistedWarnings].map(({ code, message, pathDigest, pageNumber }) => ({
+  return [...needsReview, ...persistedWarnings].map(({ code, message, path, pathDigest, pageNumber }) => ({
+    ...(findingFormKey(path) !== undefined ? { formKey: findingFormKey(path) } : {}),
     code,
     message,
     pathDigest: pathDigest ?? null,

@@ -29,6 +29,7 @@ const IngestWarningEntrySchema = z.strictObject({
   revision: z.number().int().min(1).optional(),
   resolvedAtRevision: z.number().int().min(1).optional(),
   resolvedAtRevisions: z.array(z.number().int().min(1)).max(500).optional(),
+  formKey: z.string().max(40).optional(),
 });
 
 export type IngestWarningEntry = z.infer<typeof IngestWarningEntrySchema>;
