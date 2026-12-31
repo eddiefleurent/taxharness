@@ -30,6 +30,10 @@ import {
 } from "../../src/tax/state-tax-refund.ts";
 import { evaluateStatutoryExclusions } from "../../src/tax/statutory-exclusions.ts";
 import { run as amtWorksheets } from "./amt_worksheets_sync.js";
+import { run as federalDeductions } from "./federal_deductions_sync.js";
+import { run as form1116GrossIncome } from "./form_1116_gross_income_sync.js";
+import { run as incomeFixedPoint } from "./income_fixed_point_sync.js";
+import { run as premiumDeduction } from "./premium_deduction_sync.js";
 
 function evalStatutoryExclusions(c) {
   const math = makeLineMath(c.mode);
@@ -560,5 +564,9 @@ export function runCoreFederalSync(extraForms) {
     standardDeduction: (extraForms.standardDeduction ?? []).map(evalStandardDeduction),
     form2555Magi: (extraForms.form2555Magi ?? []).map(evalForm2555Magi),
     excessSocialSecurity: (extraForms.excessSocialSecurity ?? []).map(evalExcessSocialSecurity),
+    incomeFixedPoint: (extraForms.incomeFixedPoint ?? []).map(incomeFixedPoint),
+    form1116GrossIncome: (extraForms.form1116GrossIncome ?? []).map(form1116GrossIncome),
+    federalDeductions: (extraForms.federalDeductions ?? []).map(federalDeductions),
+    premiumDeduction: (extraForms.premiumDeduction ?? []).map(premiumDeduction),
   };
 }
