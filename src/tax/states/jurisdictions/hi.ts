@@ -324,7 +324,7 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
       ...(cdccCents > 0 && { partYearWarnings: [HI_PART_YEAR_CDCC_RESIDENCY_EXPENSES] }),
       credits: {
         nonrefundableCents: sumSafeCents([taxBeforeCreditsCents, -taxAfterNonrefundableCents]),
-        refundableCents: sumSafeCents([refundableEitcCents, cdccCents]),
+        refundableCents: refundableEitcCents,
       },
       lines: { income: "35B", deduction: "40b/42b", taxable: "43", tax: "Tax" },
     },
@@ -336,13 +336,14 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
       ...baseApportionment,
       calculate(entry, ratio) {
         const result = baseApportionment.calculate(entry, ratio);
-        if (foodExciseCents <= 0) return result;
+        const unproratedRefundableCents = sumSafeCents([foodExciseCents, entry.residency === "part_year" ? cdccCents : 0]);
+        if (unproratedRefundableCents <= 0) return result;
         const { totalTaxCents: netTax, refundableCreditsCents: netRefundable } = splitRefundableCredits(
           result.totalTaxCents,
-          sumSafeCents([result.refundableCreditsCents ?? 0, foodExciseCents]),
+          sumSafeCents([result.refundableCreditsCents ?? 0, unproratedRefundableCents]),
         );
-        const foodAbsorbed = sumSafeCents([result.totalTaxCents, -netTax]);
-        const totalAbsorbed = sumSafeCents([result.absorbedRefundableCreditsCents ?? 0, foodAbsorbed]);
+        const unproratedAbsorbed = sumSafeCents([result.totalTaxCents, -netTax]);
+        const totalAbsorbed = sumSafeCents([result.absorbedRefundableCreditsCents ?? 0, unproratedAbsorbed]);
         return {
           ...result,
           totalTaxCents: netTax,
