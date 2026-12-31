@@ -113,6 +113,7 @@ export const WARNING_CODE_TARGETS: Readonly<Record<string, string>> = {
   FORM_1040_DEPENDENT_DETAILS: "review-section-dependents",
   FORM_1098_SCHEDULE_A_MISMATCH: SCHEDULE_A_ANCHOR,
   DISABILITY_PENSION_REVIEW: "review-section-tech",
+  FORM_1099K_CLASSIFICATION_REVIEW: "review-group-form1099Ks",
   FORM_1099R_EARLY_DISTRIBUTION_PENALTY: "review-section-tech",
   FORM_1099_STATE_MISSING: "review-section-tech",
   FORM_5329_DISASTER_FORM_8915F: "review-section-tech",

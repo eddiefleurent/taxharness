@@ -32,6 +32,7 @@ export function cleanReturn(overrides: Partial<TaxReturnInputDraft> = {}): TaxRe
 export interface AuditedWarningCase {
   code: string;
   draft: TaxReturnInputDraft;
+  expectedConfirmLabel?: string;
 }
 
 const w2 = (id: string, owner: "primary" | "spouse", wages: number, box12?: Array<{ code: "D" | "V"; amountCents: number }>) => ({
@@ -539,6 +540,33 @@ export function confirmableFederalWarningCases(): AuditedWarningCase[] {
             box4QualifiedContract: true,
             box5ChronicallyIll: true,
             box5TerminallyIll: false,
+          },
+        ],
+      }),
+    },
+    {
+      code: "FORM_1099K_CLASSIFICATION_REVIEW",
+      expectedConfirmLabel: "Confirm as separate business income",
+      draft: cleanReturn({ form1099Ks: [{ id: "k1", payerName: "Payment Processor", box1aGrossAmountCents: dollars(8_000) }] }),
+    },
+    {
+      code: "FORM_8606_POTENTIAL_CONVERSION_DOUBLE_COUNT",
+      expectedConfirmLabel: "Confirm amounts are separate",
+      draft: cleanReturn({
+        form8606: {
+          priorBasisCents: dollars(2_000),
+          yearEndTraditionalIraValueCents: 0,
+          traditionalIraDistributionsCents: dollars(1_000),
+          rothConversionCents: dollars(7_000),
+        },
+        form1099Rs: [
+          {
+            id: "r-unsplit",
+            owner: "primary",
+            payer: "Custodian",
+            box1GrossDistributionCents: dollars(8_000),
+            iraSepSimple: true,
+            box7DistributionCode: "7",
           },
         ],
       }),

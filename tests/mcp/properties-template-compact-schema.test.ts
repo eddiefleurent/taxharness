@@ -85,6 +85,19 @@ describe("taxharness_template compact field schemas", () => {
     );
   });
 
+  it("hoists the shared state enum into $defs when k1s and state are selected together", () => {
+    for (const fields of [
+      ["k1s", "state"],
+      ["state", "k1s"],
+    ]) {
+      expectLossless(fields);
+      const compact = payload({ fields });
+      const defs = record(compact.$defs);
+      expect(inlineEnums([compact.fieldSchemas]).length).toBe(0);
+      expect(inlineEnums([defs]).length).toBe(1);
+    }
+  });
+
   it("omits safe-integer noise while keeping domain bounds", () => {
     const text = textOf({ fields: ["w2s", "scheduleCBusinesses", "seRetirement"] });
     expect(text).not.toContain(String(Number.MAX_SAFE_INTEGER));

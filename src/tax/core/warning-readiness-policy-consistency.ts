@@ -23,6 +23,13 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
   DEPENDENT_AGE_CONTRADICTS_UNDER_17: blockStep(
     "Set qualifyingChildUnder17 to false for any dependent age 17 or older at year-end, or correct the dependent's age or birthYear.",
   ),
+  FORM_1099K_CLASSIFICATION_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Mark non-business Form 1099-K receipts as isPersonalOrNonBusiness: true or remove duplicated Schedule C profit, or confirm that the Form 1099-K represents separate business income.",
+    confirmLabel: "Confirm as separate business income",
+    confirmedSummary: "Form 1099-K business classification confirmed",
+  },
   FORM_1099Q_BOX_SUM_MISMATCH: {
     disposition: "confirmable",
     manualStep:
@@ -49,6 +56,13 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
       "Verify Form 8606 Line 1 nondeductibleBasisCents against the annual IRA contribution limit (move prior-year basis to priorBasisCents), or confirm the amount.",
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Form 8606 Line 1 basis amount confirmed",
+  },
+  FORM_8606_POTENTIAL_CONVERSION_DOUBLE_COUNT: {
+    disposition: "confirmable",
+    manualStep:
+      "Mark any Roth-converted Form 1099-R with isRothConversion: true or split partial conversions into separate records, or confirm that the Form 1099-R distributions and Form 8606 Roth conversion are separate amounts.",
+    confirmLabel: "Confirm amounts are separate",
+    confirmedSummary: "Form 8606 IRA distribution and Roth conversion amounts confirmed as separate",
   },
   FORM_8829_BUSINESS_SQFT_EXCEEDS_HOME: blockStep(
     "Correct homeOffice.squareFeet / totalHomeSquareFeet (or Schedule C homeBusinessSquareFeet / homeTotalSquareFeet) so business area does not exceed total home area.",
