@@ -108,7 +108,11 @@ export function hasAvailableObbbOpportunity(
   const obbb = params.federal.obbbDeductions?.[params.filingStatus];
   if (!obbb) return false;
   if ((result?.federal.obbbDeductions?.seniorDeductionCents ?? 0) > 0) return true;
-  if (result !== null && sumSafeCents([result.federal.incomeTaxCents, result.federal.amtCents]) <= 0) return false;
+  if (result !== null) {
+    const federalTax = sumSafeCents([result.federal.incomeTaxCents, result.federal.amtCents]) > 0;
+    const stateTax = result.state.totalTaxCents > 0 || (result.stateReturns ?? []).some((s) => s.totalTaxCents > 0);
+    if (!federalTax && !stateTax) return false;
+  }
   const wagesCents = result?.federal.wagesCents ?? 0;
   const earnedIncomeCents = result
     ? Math.max(0, sumSafeCents([wagesCents, result.federal.seNetEarningsCents, -result.federal.deductibleHalfSeTaxCents]))

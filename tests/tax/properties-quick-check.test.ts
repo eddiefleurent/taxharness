@@ -320,4 +320,19 @@ describe("Quick Check gap-analysis properties", () => {
     const analysis = analyzeReturnGaps(pensionOnly, result);
     expect(analysis.opportunities.map((o) => o.id)).not.toContain("obbb");
   });
+
+  it("offers OBBB opportunity to a zero-federal-tax Massachusetts filer with positive state tax", () => {
+    const maFiler = baseReturn({
+      taxYear: 2026,
+      filingStatus: "single",
+      state: "MA",
+      w2s: [{ id: "w1", owner: "primary", employer: "Employer", box1WagesCents: d(10_000), box2FedWithheldCents: 0, state: "MA" }],
+    });
+    const result = calculateReturn(maFiler);
+    expect(result.federal.incomeTaxCents + result.federal.amtCents).toBe(0);
+    expect(result.state.totalTaxCents).toBeGreaterThan(0);
+    expect(result.federal.agiCents).toBeGreaterThan(0);
+    const analysis = analyzeReturnGaps(maFiler, result);
+    expect(analysis.opportunities.map((o) => o.id)).toContain("obbb");
+  });
 });
