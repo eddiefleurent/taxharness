@@ -176,7 +176,7 @@ export function priorSummaryToHints(
 
 const title = /\b(?:form\s*1040(?:\s*-\s*sr)?(?!\s*-\s*(?:es|x|nr|v|pr|ss)\b)|u\.?s\.?\s+individual income tax return)\b/i;
 const excluded = /\b(?:instructions\s+for\s+form\s*1040|form\s*1040\s*-\s*(?:es|x|nr|v|pr|ss))\b/i;
-const hallmark = /\b(?:adjusted gross income|filing status|total tax|line\s*11|omb\s*(?:no\.?\s*)?1545-0074)\b/i;
+const hallmark = /\b(?:adjusted gross income|filing status|total tax|line\s*11a?|omb\s*(?:no\.?\s*)?1545-0074)\b/i;
 const caseSensitivePayers = new Set(["Ally", "Chase", "Discover", "Stripe", "Marcus"]);
 const payers = [
   "Fidelity",
@@ -309,7 +309,7 @@ export function parsePriorYear1040Text(
   const priorTaxYear = extractPriorTaxYear(text, titleMatch);
   const filingStatus = statusFrom(text);
   const dependentCount = dependentsFrom(text);
-  const agi = valueAfter(text, /(?:\bline\s*11\b|\badjusted gross income\b)/i, 11);
+  const agi = valueAfter(text, /(?:\bline\s*11a?\b|\badjusted gross income\b)/i, 11);
   const totalTax = valueAfter(text, /(?:\bline\s*24\b|\btotal tax\b)/i, 24);
   const capital = valueAfter(text, /\bline\s*7a?\b(?:\s+capital gain(?: or loss)?|\s*[:|])|\bcapital gain or \(loss\)\b/i, 7);
   const interest = valueAfter(text, /\bline\s*2b\b(?:\s+taxable interest|\s*[:|])|\btaxable interest\b/i);
