@@ -258,7 +258,7 @@ function calculateMe(
   const eitcCents = math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, eitcRate, 100n);
   const cdccBaseCents = federal.childAndDependentCareCreditCents ?? 0;
   const cdccRawCents = math.applyRationalRate(cdccBaseCents, 25n, 100n);
-  const cdccRefundableCents = Math.min(d(500), cdccRawCents);
+  const cdccRefundableCents = nonresidentCredits ? 0 : Math.min(d(500), cdccRawCents);
   const cdccNonrefundableCents = Math.min(Math.max(0, taxBeforeCreditsCents), Math.max(0, cdccRawCents - cdccRefundableCents));
   const deps = dependentCount(input);
   const stfcIdx = status === "single" ? 0 : status === "mfj" ? Math.min(3, 1 + deps) : Math.min(3, deps);
