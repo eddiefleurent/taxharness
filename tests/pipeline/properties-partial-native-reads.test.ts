@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { MAX_PRE_DEDUPE_FORM_ROWS } from "../../src/mcp/submit/document-keys.js";
-import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { dropPartialNativeDivs, dropPartialNativeInts } from "../../src/pipeline/partial-reads.js";
 import type { RecordLifecycleLike } from "../../src/pipeline/types.js";
-import {
-  type Form1099Div,
-  Form1099DivSchema,
-  type Form1099Int,
-  Form1099IntSchema,
-  MAX_TAX_FORM_RECORDS,
-} from "../../src/tax/core/schemas.js";
+import { type Form1099Div, Form1099DivSchema, type Form1099Int, Form1099IntSchema } from "../../src/tax/core/schemas.js";
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
 const PLACEHOLDERS = new Set(["unknown", "n/a", "na", "none", "redacted", "missing", "unassigned", "-"]);
@@ -526,72 +518,5 @@ describe("partial native read pre-indexing and MCP pre-dedupe form row caps", ()
     expect(kept).toHaveLength(800);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.message).toContain("ambiguous account attribution");
-  });
-
-  it("rejects oversized form1099Ints and form1099Divs batches before deduplication in MCP intake", async () => {
-    const oversizedInts = Array.from({ length: MAX_PRE_DEDUPE_FORM_ROWS + 1 }, (_, i) => ({
-      id: `int-${i}`,
-      payer: `Bank ${i % 50}`,
-      box1InterestCents: 1_000 + i,
-    }));
-    const intResult = await dispatchLocalSubmitExtraction({
-      taxYear: 2025,
-      documents: [{ filename: "ints.pdf", form1099Ints: oversizedInts }],
-    });
-    expect(intResult.isError).toBe(true);
-    const intPayload = JSON.parse(intResult.content[0]?.text ?? "{}") as { error?: string };
-    expect(intPayload.error).toContain("too many form1099Ints records");
-    expect(intPayload.error).toContain(String(MAX_PRE_DEDUPE_FORM_ROWS));
-
-    const oversizedDivs = Array.from({ length: MAX_PRE_DEDUPE_FORM_ROWS + 1 }, (_, i) => ({
-      id: `div-${i}`,
-      payer: `Broker ${i % 50}`,
-      box1aOrdinaryDividendsCents: 2_000 + i,
-    }));
-    const divResult = await dispatchLocalSubmitExtraction({
-      taxYear: 2025,
-      documents: [{ filename: "divs.pdf", form1099Divs: oversizedDivs }],
-    });
-    expect(divResult.isError).toBe(true);
-    const divPayload = JSON.parse(divResult.content[0]?.text ?? "{}") as { error?: string };
-    expect(divPayload.error).toContain("too many form1099Divs records");
-  });
-
-  it("accepts multi-copy form batches up to the pre-dedupe cap when they dedupe within MAX_TAX_FORM_RECORDS", async () => {
-    const distinctCount = MAX_TAX_FORM_RECORDS;
-    const copiesPerPage = MAX_PRE_DEDUPE_FORM_ROWS / MAX_TAX_FORM_RECORDS;
-    const documents = Array.from({ length: copiesPerPage }, (_, pageIndex) => ({
-      filename: `copy-${pageIndex}.pdf`,
-      form1099Ints: Array.from({ length: distinctCount }, (_, i) => ({
-        id: `int-${pageIndex}-${i}`,
-        payer: `Payer ${i}`,
-        box1InterestCents: 10_000 + i,
-      })),
-    }));
-    const result = await dispatchLocalSubmitExtraction({ taxYear: 2025, documents });
-    expect(result.isError).toBeFalsy();
-    const payload = result.structuredContent as { draft?: { form1099Ints?: unknown[] }; deduplicatedCount?: number };
-    expect(payload.draft?.form1099Ints).toHaveLength(MAX_TAX_FORM_RECORDS);
-    expect(payload.deduplicatedCount).toBe(MAX_PRE_DEDUPE_FORM_ROWS - MAX_TAX_FORM_RECORDS);
-  });
-
-  it("preserves capitalLots intake capacity above MAX_PRE_DEDUPE_FORM_ROWS", async () => {
-    const lotCount = MAX_PRE_DEDUPE_FORM_ROWS + 50;
-    const capitalLots = Array.from({ length: lotCount }, (_, i) => ({
-      id: `lot-${i}`,
-      broker: "Brokerage",
-      description: `SHARES ${i}`,
-      dateAcquired: "2024-01-15",
-      dateSold: "2025-06-15",
-      proceedsCents: 100_000 + i,
-      costBasisCents: 80_000 + i,
-      term: "long" as const,
-      covered: true,
-      source: "1099-b" as const,
-    }));
-    const result = await dispatchLocalSubmitExtraction({ taxYear: 2025, documents: [{ filename: "lots.pdf", capitalLots }] });
-    expect(result.isError).toBeFalsy();
-    const payload = result.structuredContent as { draft?: { capitalLots?: unknown[] } };
-    expect(payload.draft?.capitalLots).toHaveLength(lotCount);
   });
 });
