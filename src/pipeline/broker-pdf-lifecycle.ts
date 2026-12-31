@@ -45,7 +45,7 @@ function registerStructuredBrokerLifecycles(
     const ownerHint = hint === "primary" || hint === "spouse" || hint === "joint" ? hint : null;
     const statementKey =
       kind === "1099_b"
-        ? `structured:1099_b:${normalizeLifecycleParty(broker ?? "")}:${account ?? ""}:${recipient ?? ""}:${index}`
+        ? `structured:1099_b:${normalizeLifecycleParty(broker ?? "")}:${account ?? ""}:${recipient ?? ""}:${ownerHint ?? ""}`
         : `structured:${kind}:${account ?? ""}:${index}`;
     lifecycles.set(record, {
       lifecycle: record.corrected === true ? "corrected" : "normal",

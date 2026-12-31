@@ -145,7 +145,7 @@ function lifecycleMetaFor(
   const ownerHint = ownerHintOfDraftRecord(record);
   const broker = kind === "capitalLots" ? normalizeLifecycleParty(strProp(record, "broker") ?? "") : "";
   const statementKey =
-    kind === "capitalLots" ? `${batch}:${broker}:${account ?? ""}:${recipient ?? ""}:${ownerHint ?? ""}:${index}` : `${batch}:${index}`;
+    kind === "capitalLots" ? `${batch}:${broker}:${account ?? ""}:${recipient ?? ""}:${ownerHint ?? ""}` : `${batch}:${index}`;
   return {
     lifecycle: isCorrectedDraftRecord(record) ? "corrected" : "normal",
     account,
