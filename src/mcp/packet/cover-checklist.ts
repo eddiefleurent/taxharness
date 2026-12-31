@@ -2,6 +2,7 @@ import { breakTextIntoLines, rgb, StandardFonts } from "pdf-lib";
 import { type buildFilingPlan, MFS_SPOUSE_HAND_FILL_FIELD, TAX_DISCLAIMER } from "../../export/index.js";
 import { createDeterministicPdfDocument } from "../../export/pdf/pdf-metadata.js";
 import { formatUsd } from "../../tax/core/money.js";
+import type { ApportionedStateReturn, MultiStateSummary, StateReturnResult } from "../../tax/core/state-types.js";
 
 interface CoverStateOutput {
   code: string;
@@ -16,6 +17,7 @@ interface CoverChecklistOptions {
   stateHandFillPiiFields?: readonly string[];
   attachedForms: readonly string[];
   voucherFiles?: readonly string[];
+  multiStateSummary?: MultiStateSummary;
 }
 
 const FORM_LABELS: Readonly<Record<string, string>> = {
@@ -43,6 +45,28 @@ const FILER_PREFILLED_NOTICE =
 
 export function formLabel(key: string): string {
   return FORM_LABELS[key] ?? `Form ${key.replace(/^f/, "").toUpperCase()}`;
+}
+
+export function buildCoverStateOutputs(
+  stateExports: readonly { code: string; isOfficialForm: boolean }[],
+  stateReturns: readonly ApportionedStateReturn[] | undefined,
+  fallbackState: StateReturnResult | undefined,
+  stateWarningsByCode: Readonly<Record<string, readonly string[]>>,
+): CoverStateOutput[] {
+  return stateExports.map((entry) => {
+    const matched = stateReturns?.find((s) => s.code === entry.code) ?? (fallbackState?.code === entry.code ? fallbackState : undefined);
+    const otherStateTaxCreditCents =
+      matched && "otherStateTaxCreditCents" in matched && typeof matched.otherStateTaxCreditCents === "number"
+        ? matched.otherStateTaxCreditCents
+        : 0;
+    const warnings = stateWarningsByCode[entry.code];
+    return {
+      code: entry.code,
+      isOfficialForm: entry.isOfficialForm,
+      otherStateTaxCreditCents,
+      ...(warnings && warnings.length > 0 ? { warnings } : {}),
+    };
+  });
 }
 
 export async function buildCoverChecklistPdf(
@@ -174,6 +198,21 @@ export async function buildCoverChecklistPdf(
           9,
         );
       }
+    }
+    if (options.multiStateSummary && stateOutputs.length > 1) {
+      const summary = options.multiStateSummary;
+      y -= 4;
+      drawWrapped("MULTI-STATE SUMMARY", 9.5, true, rgb(0.15, 0.25, 0.55));
+      const creditNote =
+        summary.totalOtherStateTaxCreditCents > 0 ? ` | Other-State Credits: ${formatUsd(summary.totalOtherStateTaxCreditCents)}` : "";
+      drawWrapped(`Gross Tax Before Credits: ${formatUsd(summary.totalTaxBeforeCreditsCents)}${creditNote}`, 9.5);
+      drawWrapped(
+        `Combined Tax: ${formatUsd(summary.totalTaxCents)} | Payments: ${formatUsd(summary.totalPaymentsCents)} | ${
+          summary.netBalanceCents >= 0 ? "Net Refund" : "Net Owed"
+        }: ${formatUsd(Math.abs(summary.netBalanceCents))}`,
+        9.5,
+        true,
+      );
     }
     drawWrapped(
       options.filerProvided
