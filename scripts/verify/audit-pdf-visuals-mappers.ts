@@ -227,7 +227,6 @@ export async function collectMapperSharedFieldEntriesWithFailures(root: string):
     }
     for (const [exportName, value] of Object.entries(mod)) {
       if (Array.isArray(value) && /_CHECKBOXES$/i.test(exportName)) continue;
-      if (baseName === "ut-ar-field-maps.ts" && exportName === "UT_TC40_FIELDS") continue;
       const leaves: { logicalKey: string; fieldName: string }[] = [];
       if (typeof value === "function") {
         const template = inferTemplateKey(baseName, exportName);

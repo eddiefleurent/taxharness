@@ -1,56 +1,12 @@
 import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
-import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
+import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import {
-  mapStandard,
-  otherStateCreditCentsOf,
-  ptetAddbackCentsOf,
-  ptetCreditAppliedCentsOf,
-  ptetExclusionCentsOf,
-  stateLineCents,
-  wholeDollarDigits,
-} from "./state-field-map-kit.js";
+import { mapStandard, otherStateCreditCentsOf, ptetExclusionCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { ar1000fRadios } from "./state-radio-maps.js";
-import { utExportStateTaxInItemizedCents } from "./ut-tc40-fields.js";
-
-export const UT_TC40_FIELDS = {
-  federalAgi: "40 Line 4",
-  additions: "40 Line 5",
-  totalIncome: "40 Line 6",
-  stateRefund: "40 Line 7",
-  subtractions: "40 Line 8",
-  taxableIncome: "40 Line 9",
-  tax: "40 Line 10",
-  personalExemption: "40 Line 11",
-  federalDeduction: "40 Line 12",
-  exemptionPlusDeduction: "40 Line 13",
-  stateTaxInItemized: "40 Line 14",
-  creditBase: "40 Line 15",
-  initialCredit: "40 Line 16",
-  phaseoutThreshold: "40 Line 17",
-  incomeSubjectPhaseout: "40 Line 18",
-  phaseoutAmount: "40 Line 19",
-  taxpayerCredit: "40 Line 20",
-  taxAfterCredit: "40 Line 22",
-  dependentExemptionTotal: "40 Exemption total d",
-  taxFromPage1: "40 Line 23",
-  apportionableNonrefCredits: "40 Line 24",
-  enterTax: "40 Line 25",
-  nonapportionableNonref: "40 Line 26",
-  taxAfterNonref: "40 Line 27",
-  totalTax: "40 Line 32",
-  withholding: "40 Line 33",
-  prepaid: "40 Line 34",
-  totalPayments: "40 Line 38",
-  taxDue: "40 Line 39",
-  totalDue: "40 Line 41",
-  refund: "40 Line 42",
-} as const;
 
 export const AR_AR1000F_FIELDS = {
   personalCredit7aCount: "F_NR-1-48",
@@ -85,69 +41,6 @@ const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n)
 const w = wholeDollarDigits;
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
 const depCount = (input: TaxReturnInputDraft): number => input.federalDependentCredits?.dependents?.length ?? 0;
-
-const UT_RATES: Record<number, number> = { 2022: 48_500, 2023: 46_500, 2024: 45_500, 2025: 45_000, 2026: 44_500 };
-const UT_DEP_EXEMPTION: Record<number, number> = { 2022: 180_200, 2023: 194_100, 2024: 204_600, 2025: 211_100, 2026: 217_500 };
-const UT_PHASEOUT_2025: Record<string, number> = { single: 1_821_300, mfs: 1_821_300, hoh: 2_732_000, mfj: 3_642_600 };
-
-export function mapUtTc40Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
-  const F = UT_TC40_FIELDS;
-  const year = input.taxYear ?? 2025;
-  const grossTax = computeFlatTaxCents(s.taxableIncomeCents, UT_RATES[year] ?? 45_000, r.federal.roundingMode);
-  const taxpayerCredit = lineOf(s, "4");
-  const threshold = UT_PHASEOUT_2025[input.filingStatus ?? "single"] ?? 1_821_300;
-  const phaseoutAmount = computeFlatTaxCents(Math.max(0, sumSafeCents([s.taxableIncomeCents, -threshold])), 13_000, r.federal.roundingMode);
-  const depExemption = depCount(input) * (UT_DEP_EXEMPTION[year] ?? 211_100);
-  const federalDeduction = r.federal.deductionCents;
-  const math = makeLineMath(r.federal.roundingMode);
-  const itemizedUsed = r.federal.deductionUsed === "itemized" && !!input.scheduleA;
-  const stateTaxInItemized = utExportStateTaxInItemizedCents(input, r, year, math);
-  const creditBase = Math.max(0, sumSafeCents([depExemption, federalDeduction, -stateTaxInItemized]));
-  const initialCredit = computeFlatTaxCents(creditBase, 60_000, r.federal.roundingMode);
-  const taxAfterCredit = Math.max(0, sumSafeCents([grossTax, -taxpayerCredit]));
-  const mapped = mapStandard(
-    s,
-    r,
-    {
-      agi: F.federalAgi,
-      taxable: F.taxableIncome,
-      tax: [F.enterTax, F.taxAfterNonref, F.totalTax],
-      withholding: F.withholding,
-      estimated: F.prepaid,
-      totalPayments: F.totalPayments,
-      refund: F.refund,
-      owed: [F.taxDue, F.totalDue],
-    },
-    [
-      [F.additions, w(ptetAddbackCentsOf(s))],
-      [F.totalIncome, w(sumSafeCents([r.federal.agiCents, ptetAddbackCentsOf(s)]))],
-      [F.stateRefund, "0"],
-      [F.subtractions, w(lineOf(s, "2"))],
-      [F.tax, w(grossTax)],
-      [F.personalExemption, w(depExemption)],
-      [F.federalDeduction, w(federalDeduction)],
-      [F.exemptionPlusDeduction, w(sumSafeCents([depExemption, federalDeduction]))],
-      [F.stateTaxInItemized, w(stateTaxInItemized)],
-      [F.creditBase, w(creditBase)],
-      [F.initialCredit, w(initialCredit)],
-      [F.phaseoutThreshold, w(threshold)],
-      [F.incomeSubjectPhaseout, w(Math.max(0, sumSafeCents([s.taxableIncomeCents, -threshold])))],
-      [F.phaseoutAmount, w(phaseoutAmount)],
-      [F.taxpayerCredit, w(taxpayerCredit)],
-      [F.taxAfterCredit, w(taxAfterCredit)],
-      [F.taxFromPage1, w(taxAfterCredit)],
-      [F.apportionableNonrefCredits, w(sumSafeCents([lineOf(s, "4a"), lineOf(s, "4b")]))],
-      [F.nonapportionableNonref, w(ptetCreditAppliedCentsOf(s))],
-      [F.dependentExemptionTotal, String(depCount(input))],
-    ],
-  );
-  if (itemizedUsed && stateTaxInItemized > 0) {
-    mapped.warnings.push(
-      `UT_ITEMIZED_CREDIT_BASE_BUNDLED: Utah taxpayer-credit base on Line 15 of this PDF export excludes the Schedule A state income tax subtraction of $${w(stateTaxInItemized)} on Line 14 because itemized deductions were used on the federal return; verify Lines 12-14 before filing.`,
-    );
-  }
-  return mapped;
-}
 
 export function mapArAr1000fFields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const F = AR_AR1000F_FIELDS;

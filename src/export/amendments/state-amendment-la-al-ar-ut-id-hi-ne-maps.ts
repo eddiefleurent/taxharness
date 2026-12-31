@@ -4,7 +4,8 @@ import { ID_40_FIELDS, mapId40Fields } from "../states/id-dc-mt-field-maps.js";
 import { mapLaIt540Fields } from "../states/la-ky-or-field-maps.js";
 import { mapNe1040nFields, NE_1040N_FIELDS } from "../states/ne-ky-in-field-maps.js";
 import { otherStateCreditCentsOf, stateLineCents, wholeDollarDigits as w } from "../states/state-field-map-kit.js";
-import { AR_AR1000F_FIELDS, mapArAr1000fFields, mapUtTc40Fields, UT_TC40_FIELDS } from "../states/ut-ar-field-maps.js";
+import { AR_AR1000F_FIELDS, mapArAr1000fFields } from "../states/ut-ar-field-maps.js";
+import { mapUtTc40Fields, UT_TC40_FIELDS } from "../states/ut-ia-ks-field-maps.js";
 import { mandatoryPagesOf, STATE_AMENDMENT_PAGE_MANIFESTS } from "./state-amendment-page-manifests.js";
 import type { StateAmendmentPlanArgs } from "./state-amendment-resident-maps.js";
 import {
@@ -224,8 +225,8 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
     const v = mapUtTc40Fields(input, s, after);
     const F = UT_TC40_FIELDS;
     const A = UT_TC40_AMENDED_FIELDS;
-    const taxAfterNonref27 = parseWholeDollarsCents(v.text[F.taxAfterNonref]);
-    const basePayments = parseWholeDollarsCents(v.text[F.totalPayments]);
+    const taxAfterNonref27 = parseWholeDollarsCents(v.text[F.afterApportionment]);
+    const basePayments = parseWholeDollarsCents(v.text[F.totalWithholdingRefundable]);
     const totalTax32 = sumSafeCents([taxAfterNonref27, prior]);
     const totalPayments38 = sumSafeCents([basePayments, paid]);
     const due39 = Math.max(0, sumSafeCents([totalTax32, -totalPayments38]));
@@ -233,9 +234,9 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
     Object.assign(v.text, {
       [A.amendedCode]: federalChanged ? "1" : "2",
       [A.priorOverpayment]: w(prior),
-      [F.totalTax]: w(totalTax32),
+      [F.totalTaxUseTax]: w(totalTax32),
       [A.priorPaid]: w(paid),
-      [F.totalPayments]: w(totalPayments38),
+      [F.totalWithholdingRefundable]: w(totalPayments38),
       [F.taxDue]: w(due39),
       [F.totalDue]: w(due39),
       [F.refund]: w(refund42),
@@ -248,7 +249,24 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
         "ut_tc40",
         "UT Form TC-40 (Amended)",
         v,
-        [A.amendedCode, A.priorOverpayment, F.totalTax, A.priorPaid, F.totalPayments, F.taxDue, F.totalDue, F.refund],
+        [
+          F.filingStatus,
+          F.additions,
+          F.stateRefund,
+          F.taxableIncome,
+          F.phaseoutThreshold,
+          F.afterNonrefundable,
+          F.nonresidentTax,
+          F.afterApportionment,
+          A.amendedCode,
+          A.priorOverpayment,
+          F.totalTaxUseTax,
+          A.priorPaid,
+          F.totalWithholdingRefundable,
+          F.taxDue,
+          F.totalDue,
+          F.refund,
+        ],
         [],
         RESIDENT_SHA256.ut_tc40 ?? "",
         [0, 1, 2],

@@ -226,6 +226,8 @@ export const RESIDENT_AMENDMENT_LINE_SUMS = {
     sumCheck("Line 52c = Line 51", [term("F_NR-3-17")], [term("F_NR-3-14")]),
   ],
   UT: [
+    sumCheck("Line 6 = Line 4 + Line 5", [term("40 Line 6")], terms(["40 Line 4", "40 Line 5"])),
+    sumCheck("Line 13 = Line 11 + Line 12", [term("40 Line 13")], terms(["40 Line 11", "40 Line 12"])),
     sumCheck("Line 32 = Line 27 + Line 29", [term("40 Line 32")], terms(["40 Line 27", "40 Line 29"])),
     sumCheck("Line 38 = Line 33 + Line 34 + Line 35", [term("40 Line 38")], terms(["40 Line 33", "40 Line 34", "40 Line 35"])),
     sumCheck(
