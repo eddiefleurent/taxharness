@@ -3,6 +3,7 @@ import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { individualBreakAmounts, scheduleOneAdditionalIncomeCents } from "../../tax/index.js";
 import { lineRound } from "../field-format.js";
+import { describeSchedule1 } from "../schedule-descriptors.js";
 import { form4797Triggered } from "./f4797-fields.js";
 import { type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
@@ -19,6 +20,7 @@ export const SCHEDULE_1_FIELDS = {
   line8aNetOperatingLoss: "topmostSubform[0].Page1[0].Line8a_ReadOrder[0].f1_13[0]",
   line8bGambling: p1("14"),
   line8dForeignEarnedIncomeExclusion: p1("16"),
+  line8eForm8853: p1("17"),
   line8fForm8889: p1("18"),
   line8gAlaskaDividends: p1("19"),
   line8pExcessBusinessLoss: p1("28"),
@@ -117,45 +119,23 @@ export function mapSchedule1WithFields(
   const amounts = scheduleOneAmounts(input, result);
   const F = fields;
 
-  const taxableStateTaxRefundCents = federal.taxableStateTaxRefundCents ?? 0;
-  out.nonZero(F.line1TaxableStateTaxRefunds, taxableStateTaxRefundCents);
-  out.nonZero(F.line3BusinessIncome, federal.scheduleCNetProfitCents);
-  out.nonZero(F.line4OtherGainsLosses, federal.form4797OrdinaryLossCents);
-  out.nonZero(F.line5RentalIncome, federal.scheduleEOrdinaryIncomeCents);
-  out.nonZero(F.line6FarmIncome, amounts.farmIncomeCents);
-  const hsaDistTaxableCents = federal.hsa
-    ? sumSafeCents([
-        federal.hsa.primary.taxableDistributionCents,
-        federal.hsa.spouse?.taxableDistributionCents ?? 0,
-        federal.hsa.part3TotalIncomeCents,
-      ])
-    : 0;
-  const nolLine8aCents = federal.nolCarryforward?.schedule1Line8aCents ?? 0;
-  out.nonZero(F.line8aNetOperatingLoss, Math.abs(nolLine8aCents));
-  const excessBusinessLossLine8pCents = federal.form461?.schedule1Line8pCents ?? federal.excessBusinessLoss?.schedule1Line8pCents ?? 0;
-  out.nonZero(F.line8pExcessBusinessLoss, excessBusinessLossLine8pCents);
-  const gambling = federal.gamblingWinningsCents ?? 0;
-  out.nonZero(F.line8bGambling, gambling);
-  const unemployment = federal.unemploymentCompensationCents ?? 0;
-  out.nonZero(F.line7Unemployment, unemployment);
-  const alaska = federal.alaskaPermanentFundDividendsCents ?? 0;
-  out.nonZero(F.line8gAlaskaDividends, alaska);
-  const foreignExclusionCents = -(federal.form2555?.netExclusionCents ?? 0);
-  out.nonZero(F.line8dForeignEarnedIncomeExclusion, foreignExclusionCents);
-  const genericOtherIncomeCents = sumSafeCents([
-    federal.otherIncomeCents,
-    -foreignExclusionCents,
-    -nolLine8aCents,
-    -excessBusinessLossLine8pCents,
-    -hsaDistTaxableCents,
-    -alaska,
-    -gambling,
-    -unemployment,
-    -taxableStateTaxRefundCents,
-  ]);
-  out.nonZero(F.line8fForm8889, hsaDistTaxableCents);
+  const { partOne } = describeSchedule1(federal);
+  out.nonZero(F.line1TaxableStateTaxRefunds, partOne.line1TaxableStateTaxRefundCents);
+  out.nonZero(F.line3BusinessIncome, partOne.line3BusinessIncomeCents);
+  out.nonZero(F.line4OtherGainsLosses, partOne.line4OtherGainsLossesCents);
+  out.nonZero(F.line5RentalIncome, partOne.line5RentalIncomeCents);
+  out.nonZero(F.line6FarmIncome, partOne.line6FarmIncomeCents);
+  out.nonZero(F.line7Unemployment, partOne.line7UnemploymentCents);
+  out.nonZero(F.line8aNetOperatingLoss, Math.abs(partOne.line8aNolCents));
+  out.nonZero(F.line8bGambling, partOne.line8bGamblingCents);
+  out.nonZero(F.line8dForeignEarnedIncomeExclusion, partOne.line8dForeignExclusionCents);
+  out.nonZero(F.line8eForm8853, partOne.line8eForm8853Cents);
+  out.nonZero(F.line8fForm8889, partOne.line8fForm8889Cents);
+  out.nonZero(F.line8gAlaskaDividends, partOne.line8gAlaskaDividendsCents);
+  out.nonZero(F.line8pExcessBusinessLoss, partOne.line8pExcessBusinessLossCents);
+  const genericOtherIncomeCents = partOne.line8zOtherIncomeCents;
   if (genericOtherIncomeCents !== 0) {
-    const hsaOtherCents = sumSafeCents([federal.hsa?.taxableIncomeCents ?? 0, -hsaDistTaxableCents]);
+    const hsaOtherCents = sumSafeCents([federal.hsa?.taxableIncomeCents ?? 0, -partOne.line8fForm8889Cents]);
     const has1099Q = (federal.form1099Q?.totalTaxableEarningsCents ?? 0) > 0;
     const has982Taxable = (federal.form982?.taxableCanceledDebtCents ?? 0) > 0;
     const hasStatExclusion = (federal.statutoryExclusions?.schedule1ExclusionAdjustmentCents ?? 0) !== 0;
@@ -176,9 +156,8 @@ export function mapSchedule1WithFields(
     out.note(F.line8zDescription, description);
     out.amount(F.line8zOtherIncome, genericOtherIncomeCents);
   }
-  const line9OtherIncomeCents = sumSafeCents([federal.otherIncomeCents, -unemployment, -taxableStateTaxRefundCents]);
-  if (line9OtherIncomeCents !== 0) {
-    out.amount(F.line9TotalOtherIncome, line9OtherIncomeCents);
+  if (partOne.line9TotalOtherIncomeCents !== 0) {
+    out.amount(F.line9TotalOtherIncome, partOne.line9TotalOtherIncomeCents);
   }
   out.amount(F.line10AdditionalIncome, amounts.line10AdditionalIncomeCents);
 

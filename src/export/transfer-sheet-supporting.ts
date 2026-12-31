@@ -170,6 +170,54 @@ export function supportingBreakdownRows(f: TaxCalculationResult["federal"]): Sup
       );
     }
   }
+  const adb = f.individualBreaks?.acceleratedDeathBenefits;
+  if (adb && adb.illnessStatus === "chronically_ill" && adb.grossBenefitsReceivedCents > 0) {
+    const line20Cents = sumSafeCents([adb.qualifiedLtcPaymentsCents, adb.acceleratedDeathBenefitsCents]);
+    push("Form 8853", "20", "Total qualified LTC and accelerated death benefits", line20Cents, "form8853_mismatch");
+    push("Form 8853", "25", "Per-diem limitation (excluded benefits)", adb.excludedCents, "form8853_mismatch");
+    push("Form 8853", "26 (Sch 1 L8e)", "Taxable accelerated death benefits", adb.taxableExcessCents, "form8853_mismatch");
+  }
+  const f8829 = f.individualBreaks?.form8829;
+  if (f8829?.method === "regular" && (f8829.deductionCents > 0 || (f8829.totalCarryoverOutCents ?? 0) > 0)) {
+    push("Form 8829", "36 (Sch C L30)", "Allowable expenses for business use of home", f8829.deductionCents, "form8829_mismatch");
+    const operatingCarryoverCents = f8829.regular?.line43OperatingCarryoverOutCents ?? f8829.operatingCarryoverOutCents ?? 0;
+    if (operatingCarryoverCents > 0) {
+      push("Form 8829", "43 (Carryfwd)", "Operating expenses carryover to next year", operatingCarryoverCents, "form8829_mismatch");
+    }
+    const depreciationCarryoverCents = f8829.regular?.line44DepreciationCarryoverOutCents ?? f8829.depreciationCarryoverOutCents ?? 0;
+    if (depreciationCarryoverCents > 0) {
+      push(
+        "Form 8829",
+        "44 (Carryfwd)",
+        "Excess casualty losses and depreciation carryover to next year",
+        depreciationCarryoverCents,
+        "form8829_mismatch",
+      );
+    }
+  }
+  const pushForm8915F = (form: "Form 8915-F" | "Form 8915-F (Spouse)", partOne: NonNullable<typeof f.form5329>["primary"]["partOne"]) => {
+    if (partOne.disasterDistributionCents <= 0 && partOne.disasterDeferredIncomeCents <= 0) return;
+    const qualifiedTaxableCents =
+      partOne.disasterLines.length > 0
+        ? sumSafeCents(partOne.disasterLines.map((line) => line.qualifiedTaxableCents))
+        : partOne.disasterDistributionCents;
+    const currentYearTaxableCents = sumSafeCents([qualifiedTaxableCents, -partOne.disasterDeferredIncomeCents]);
+    push(form, "6", "Qualified disaster retirement distributions", partOne.disasterDistributionCents, "form8915f_mismatch");
+    push(form, "Current Yr", "Current-year taxable qualified disaster distributions", currentYearTaxableCents, "form8915f_mismatch");
+    if (partOne.disasterDeferredIncomeCents > 0) {
+      push(
+        form,
+        "Deferred",
+        "Deferred qualified disaster distribution income (3-year spread)",
+        partOne.disasterDeferredIncomeCents,
+        "form8915f_mismatch",
+      );
+    }
+  };
+  if (f.form5329) {
+    pushForm8915F("Form 8915-F", f.form5329.primary.partOne);
+    if (f.form5329.spouse) pushForm8915F("Form 8915-F (Spouse)", f.form5329.spouse.partOne);
+  }
   return rows;
 }
 

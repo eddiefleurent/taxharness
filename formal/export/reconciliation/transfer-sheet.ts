@@ -93,10 +93,17 @@ export function checkTransferSheet(
     optLine("Form 1040", "Sch 1 L5") +
     optLine("Form 1040", "Sch 1 L6") +
     optLine("Form 1040", "Sch 1 L8b") +
+    optLine("Form 1040", "Sch 1 L8e") +
     optLine("Form 8889", "16 (Sch 1 L8f)") +
     optLine("Form 8889", "20 (Sch 1 L8f)") +
     optLine("Form 1040", "Sch 1 L8g") +
     optLine("Form 1040", "Sch 1 L8z");
+  checkPair(
+    "Sch 1 L8e",
+    optLine("Form 1040", "Sch 1 L8e"),
+    BigInt(f.individualBreaks?.acceleratedDeathBenefits?.taxableExcessCents ?? 0),
+    s1?.(SCHEDULE_1_FIELDS.line8eForm8853),
+  );
   checkPair(
     "8",
     sheetSch1Income,

@@ -138,14 +138,17 @@ export function checkScheduleBagExtended(ctx: ScheduleCheckContext): number {
   }
   if (bagHas(bag, "f1040s1")) {
     const S1 = SCHEDULE_1_FIELDS;
+    const expectedForm8853 = exact(engine.individualBreaks?.acceleratedDeathBenefits?.taxableExcessCents ?? 0);
     const expectedHsaDist = engine.hsa
       ? exact(engine.hsa.primary.taxableDistributionCents) + exact(engine.hsa.spouse?.taxableDistributionCents ?? 0) + exact(engine.hsa.part3TotalIncomeCents)
       : 0n;
+    const l8e = read("f1040s1", S1.line8eForm8853);
     const l8f = read("f1040s1", S1.line8fForm8889);
     const l8z = read("f1040s1", S1.line8zOtherIncome);
+    assertCents(`${label} f1040s1 line 8e`, l8e, expectedForm8853);
     assertCents(`${label} f1040s1 line 8f`, l8f, expectedHsaDist);
-    assertCents(`${label} f1040s1 line 9`, l8f + l8z, read("f1040s1", S1.line9TotalOtherIncome));
-    checks += 2;
+    assertCents(`${label} f1040s1 line 9`, l8e + l8f + l8z, read("f1040s1", S1.line9TotalOtherIncome));
+    checks += 3;
   }
   if (bagHas(bag, "f8889") && engine.hsa) {
     const F88 = FORM_8889_FIELDS;

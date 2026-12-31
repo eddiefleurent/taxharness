@@ -76,10 +76,13 @@ export function reconcileSupportingForms(
     check(s1, s1Fields.line8pExcessBusinessLoss, excessBusinessLossLine8pCents);
     const foreignExclusionCents = f.form2555?.netExclusionCents ?? 0;
     check(s1, s1Fields.line8dForeignEarnedIncomeExclusion, -foreignExclusionCents);
+    const form8853Line8eCents = f.individualBreaks?.acceleratedDeathBenefits?.taxableExcessCents ?? 0;
+    check(s1, s1Fields.line8eForm8853, form8853Line8eCents);
     check(s1, s1Fields.line24jForeignHousingDeduction, f.form2555?.housingDeductionCents ?? 0);
     const line8zCents = sumSafeCents([
       f.otherIncomeCents,
       foreignExclusionCents,
+      -form8853Line8eCents,
       -hsaOtherIncomeCents,
       -(f.alaskaPermanentFundDividendsCents ?? 0),
       -(f.gamblingWinningsCents ?? 0),
