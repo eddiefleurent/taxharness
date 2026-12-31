@@ -253,8 +253,13 @@ describe("official 2025 Form 2555 PDF", () => {
         for (const [index, lines] of expected.entries()) expectLines(merged, prefixes[index] as string, lines);
         if (expected.length === 0) return;
         const total = (key: FieldKey) => expected.reduce((sum, lines) => sum + Number(lines[key] ?? 0), 0);
-        expect(amount(merged, `f1040s1.${SCHEDULE_1_FIELDS.line8dForeignEarnedIncomeExclusion}`)).toBe(total("line45NetExclusion"));
-        expect(amount(merged, `f1040s1.${SCHEDULE_1_FIELDS.line24jForeignHousingDeduction}`)).toBe(total("line50HousingDeduction"));
+        const totalLine45 = total("line45NetExclusion");
+        const totalLine50 = total("line50HousingDeduction");
+        const hasSchedule1 = names.has(`f1040s1.${SCHEDULE_1_FIELDS.line8dForeignEarnedIncomeExclusion}`);
+        if (totalLine45 === 0 && totalLine50 === 0 && !hasSchedule1) return;
+        expect(hasSchedule1).toBe(true);
+        expect(amount(merged, `f1040s1.${SCHEDULE_1_FIELDS.line8dForeignEarnedIncomeExclusion}`)).toBe(totalLine45);
+        expect(amount(merged, `f1040s1.${SCHEDULE_1_FIELDS.line24jForeignHousingDeduction}`)).toBe(totalLine50);
       }),
       { numRuns: 25 },
     );
