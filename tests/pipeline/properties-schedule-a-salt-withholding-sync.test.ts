@@ -437,15 +437,14 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
     const explicitDraft = draftOf({ w2s: [origW2], scheduleA: { stateAndLocalTaxesCents: 400_000, mortgageInterestCents: 1_500_000 } });
     const extraW2 = W2Schema.parse({ ...makeW2("w2-extra", 200_000, false), employer: "Beta LLC", accountLast4: "8899" });
     const increasedRecords = { ...emptyMergedRecords(), w2s: [origW2, extraW2] };
-    const refreshedExplicit = runAssembly({ draft: explicitDraft, mergedRecords: increasedRecords, scheduleAPopulated: true });
-    expect(refreshedExplicit.scheduleAApplied).toBe(true);
-    expect(refreshedExplicit.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
+    const preservedExplicit = runAssembly({ draft: explicitDraft, mergedRecords: increasedRecords, scheduleAPopulated: true });
+    expect(preservedExplicit.scheduleAApplied).toBe(false);
+    expect(preservedExplicit.scheduleA).toBeUndefined();
 
     const blockedExplicit = runAssembly({ ...blockedOpts, draft: explicitDraft, mergedRecords: increasedRecords });
     expect(blockedExplicit.form1098Applied).toBe(false);
-    expect(blockedExplicit.scheduleAApplied).toBe(true);
-    expect(blockedExplicit.scheduleA?.stateAndLocalTaxesCents).toBe(600_000);
-    expect(blockedExplicit.scheduleA?.mortgageInterestCents).toBe(1_500_000);
+    expect(blockedExplicit.scheduleAApplied).toBe(false);
+    expect(blockedExplicit.scheduleA).toBeUndefined();
 
     const blockedExplicitDownward = runAssembly({ ...blockedOpts, draft: explicitDraft });
     expect(blockedExplicitDownward.scheduleAApplied).toBe(false);
@@ -501,9 +500,9 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
     });
   });
 
-  it("adds positive withholding deltas onto explicit base SALT and handles duplicate-skip and carried capital-lot withholding", () => {
+  it("preserves explicit base SALT across positive withholding deltas and handles duplicate-skip and carried capital-lot withholding", () => {
     runProperty({
-      name: "schedule-a-salt-explicit-base-positive-delta",
+      name: "schedule-a-salt-explicit-base-preserved-on-delta",
       runs: 30,
       baseSeed: 0x5a17_2028,
       generate: (rng) => ({
@@ -516,10 +515,9 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
         const baseDraft = draftOf({ scheduleA: { stateAndLocalTaxesCents: explicitBaseSalt, mortgageInterestCents: mortgageInterest } });
         const incomingUndef = draftOf({ w2s: [newW2] });
         const incomingAuto = draftOf({ w2s: [newW2], scheduleA: { stateAndLocalTaxesCents: addedWithheld } });
-        const expectedSalt = explicitBaseSalt + addedWithheld;
         const oracleCalc = calculateReturnWithState(
           TaxReturnInputSchema.parse(
-            draftOf({ w2s: [newW2], scheduleA: { stateAndLocalTaxesCents: expectedSalt, mortgageInterestCents: mortgageInterest } }),
+            draftOf({ w2s: [newW2], scheduleA: { stateAndLocalTaxesCents: explicitBaseSalt, mortgageInterestCents: mortgageInterest } }),
           ),
         );
         expect(oracleCalc.invariants).toEqual([]);
@@ -530,7 +528,7 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
           mergeIngestBatch({ taxInput: baseDraft, audit: [], importWarnings: [], totalCostUsd: 0 }, { taxInput: incomingAuto }),
         ];
         for (const outcome of outcomes) {
-          expect(outcome.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(expectedSalt);
+          expect(outcome.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(explicitBaseSalt);
           const calc = calculateReturnWithState(TaxReturnInputSchema.parse(outcome.taxInput));
           expect(calc.invariants).toEqual([]);
           expect(calc.federal.totalTaxCents).toBe(oracleCalc.federal.totalTaxCents);
@@ -556,12 +554,18 @@ describe("property: auto-seeded Schedule A SALT stays synced across downward and
 
     const lotBase = make1099BLot("lot-1", 0, false);
     const lotWithState = make1099BLot("lot-2", 150_000, false);
-    const carriedMerged = mergeDraftBatch(
+    const carriedAutoMerged = mergeDraftBatch(
+      batchOf(draftOf({ capitalLots: [lotBase], scheduleA: { stateAndLocalTaxesCents: 0, mortgageInterestCents: 1_500_000 } }), ["l1.pdf"]),
+      { taxInput: draftOf({ capitalLots: [lotWithState] }), fileKeys: ["l2.pdf"] },
+    );
+    expect(carriedAutoMerged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(150_000);
+
+    const carriedExplicitMerged = mergeDraftBatch(
       batchOf(draftOf({ capitalLots: [lotBase], scheduleA: { stateAndLocalTaxesCents: 400_000, mortgageInterestCents: 1_500_000 } }), [
         "l1.pdf",
       ]),
       { taxInput: draftOf({ capitalLots: [lotWithState] }), fileKeys: ["l2.pdf"] },
     );
-    expect(carriedMerged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(550_000);
+    expect(carriedExplicitMerged.taxInput.scheduleA?.stateAndLocalTaxesCents).toBe(400_000);
   });
 });
