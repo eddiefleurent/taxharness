@@ -1,5 +1,59 @@
 import { parseMoneyCents } from "./amount.js";
+import { ACCOUNT_ID_HEADERS } from "./broker-dialect-headers.js";
 import { OPTIONAL_PLACEHOLDER } from "./broker-dialects.js";
+
+const BOX2B_COLS =
+  "unrecapsec1250gain unrecap1250gain unrecap1250 unrecapturedsec1250gain unrecapturedsection1250gain box2bunrecapsec1250gain box2bunrecapturedsection1250gain 2bunrecapsec1250gain 2bunrecapturedsection1250gain box2b".split(
+    " ",
+  );
+const BOX2D_COLS =
+  "collectibles28 collectibles28gain collectiblesgain collectibles 28rategain box2dcollectiblesgain box2dcollectibles28gain 2dcollectiblesgain 2dcollectibles28gain box2d".split(
+    " ",
+  );
+const BOX3_COLS =
+  "nondividenddist nondividenddistributions nondivdist returnofcapital box3nondividenddistributions 3nondividenddistributions box3".split(
+    " ",
+  );
+const STATE_WH_COLS = "statetaxwh statetaxwithheld stateincometaxwithheld statewithholding statetaxwh1 statetaxwithheld1".split(" ");
+const DIV_STATE_WH_COLS = [...STATE_WH_COLS, "box16statetaxwithheld", "16statetaxwithheld"];
+const INT_STATE_WH_COLS = [...STATE_WH_COLS, "box17statetaxwithheld", "17statetaxwithheld"];
+const ACCOUNT_COLS = [...ACCOUNT_ID_HEADERS, "acctnumber", "account"];
+
+export interface ConsolidatedIdentityColumns {
+  payer1: number;
+  payer2: number;
+  account: number;
+  taxYear: number;
+  mappedIndices: ReadonlySet<number>;
+}
+
+export interface ConsolidatedDivColumns extends ConsolidatedIdentityColumns {
+  box1a: number;
+  box1b: number;
+  box2a: number;
+  box2b: number;
+  box2d: number;
+  box3: number;
+  box4: number;
+  sec199a: number;
+  box7: number;
+  exempt: number;
+  box13: number;
+  state: number;
+  box16: number;
+}
+
+export interface ConsolidatedIntColumns extends ConsolidatedIdentityColumns {
+  box1: number;
+  box2: number;
+  box3: number;
+  box4: number;
+  box6: number;
+  box8: number;
+  box9: number;
+  state: number;
+  box17: number;
+}
 
 export function moneyOrZero(raw: string): number {
   const trimmed = raw.trim();
@@ -19,26 +73,88 @@ export function normalizeState(raw: string): string | undefined {
   return trimmed.toUpperCase();
 }
 
-export function colIndex(headers: readonly string[], ...names: string[]): number {
+function indexHeaderColumns(headers: readonly string[]): Map<string, number> {
+  const index = new Map<string, number>();
+  for (let col = 0; col < headers.length; col++) {
+    const name = headers[col] ?? "";
+    if (name && !index.has(name)) index.set(name, col);
+  }
+  return index;
+}
+
+function firstHeaderIndex(headerIndex: ReadonlyMap<string, number>, names: readonly string[]): number {
   for (const name of names) {
-    const idx = headers.indexOf(name);
-    if (idx >= 0) return idx;
+    const idx = headerIndex.get(name);
+    if (idx !== undefined) return idx;
   }
   return -1;
 }
 
-export function readMappedCell(row: readonly string[], headers: readonly string[], mappedIndices: Set<number>, ...names: string[]): string {
-  const idx = colIndex(headers, ...names);
-  if (idx < 0) return "";
-  mappedIndices.add(idx);
-  return row[idx] ?? "";
+function resolveMappedIndex(headerIndex: ReadonlyMap<string, number>, mappedIndices: Set<number>, names: readonly string[]): number {
+  const idx = firstHeaderIndex(headerIndex, names);
+  if (idx >= 0) mappedIndices.add(idx);
+  return idx;
 }
 
-export function resolvePayer(row: readonly string[], headers: readonly string[], fallback: string): string {
-  const p1 = colIndex(headers, "payername1", "payername", "payer");
-  const p2 = colIndex(headers, "payername2");
-  const parts = [p1 >= 0 ? (row[p1] ?? "").trim() : "", p2 >= 0 ? (row[p2] ?? "").trim() : ""].filter(Boolean);
-  return parts.join(" ") || fallback;
+function resolveIdentityColumns(headerIndex: ReadonlyMap<string, number>, mappedIndices: ReadonlySet<number>): ConsolidatedIdentityColumns {
+  return {
+    payer1: firstHeaderIndex(headerIndex, ["payername1", "payername", "payer"]),
+    payer2: firstHeaderIndex(headerIndex, ["payername2"]),
+    account: firstHeaderIndex(headerIndex, ACCOUNT_COLS),
+    taxYear: firstHeaderIndex(headerIndex, ["taxyear"]),
+    mappedIndices,
+  };
+}
+
+export function resolveConsolidatedDivColumns(headers: readonly string[]): ConsolidatedDivColumns {
+  const headerIndex = indexHeaderColumns(headers);
+  const mappedIndices = new Set<number>([0]);
+  const mapCol = (...names: string[]) => resolveMappedIndex(headerIndex, mappedIndices, names);
+  return {
+    ...resolveIdentityColumns(headerIndex, mappedIndices),
+    box1a: mapCol("ordinarydiv", "totalordinarydividends"),
+    box1b: mapCol("qualifieddiv", "qualifieddividends"),
+    box2a: mapCol("totalcapgain", "capitalgaindistributions"),
+    box2b: resolveMappedIndex(headerIndex, mappedIndices, BOX2B_COLS),
+    box2d: resolveMappedIndex(headerIndex, mappedIndices, BOX2D_COLS),
+    box3: resolveMappedIndex(headerIndex, mappedIndices, BOX3_COLS),
+    box4: mapCol("fedtaxwh", "federalincometaxwithheld"),
+    sec199a: mapCol("sec199a", "section199adividends"),
+    box7: mapCol("fortaxpd", "foreigntaxpaid"),
+    exempt: mapCol("exemptintdiv", "exemptinterestdividends"),
+    box13: mapCol("pabintdiv", "specifiedprivateactivitybondinterestdividends"),
+    state: mapCol("state", "state1", "statecode", "box14state", "14state"),
+    box16: resolveMappedIndex(headerIndex, mappedIndices, DIV_STATE_WH_COLS),
+  };
+}
+
+export function resolveConsolidatedIntColumns(headers: readonly string[]): ConsolidatedIntColumns {
+  const headerIndex = indexHeaderColumns(headers);
+  const mappedIndices = new Set<number>([0]);
+  const mapCol = (...names: string[]) => resolveMappedIndex(headerIndex, mappedIndices, names);
+  return {
+    ...resolveIdentityColumns(headerIndex, mappedIndices),
+    box1: mapCol("intincome", "interestincome"),
+    box2: mapCol("earlywithdrawalpenalty", "earlywdpenalty"),
+    box3: mapCol("intusbonds", "ustreasuryinterest"),
+    box4: mapCol("fedtaxwh", "federalincometaxwithheld"),
+    box6: mapCol("fortaxpd", "foreigntaxpaid", "box6foreigntaxpaid", "6foreigntaxpaid", "box6"),
+    box8: mapCol("taxexpmtint", "taxexemptinterest"),
+    box9: mapCol("pabint", "specifiedprivateactivitybondinterest"),
+    state: mapCol("state", "state1", "statecode", "box15state", "15state"),
+    box17: resolveMappedIndex(headerIndex, mappedIndices, INT_STATE_WH_COLS),
+  };
+}
+
+export function cellAt(row: readonly string[], idx: number): string {
+  return idx >= 0 ? (row[idx] ?? "") : "";
+}
+
+export function resolvePayerAt(row: readonly string[], cols: ConsolidatedIdentityColumns, fallback: string): string {
+  const p1 = cols.payer1 >= 0 ? (row[cols.payer1] ?? "").trim() : "";
+  const p2 = cols.payer2 >= 0 ? (row[cols.payer2] ?? "").trim() : "";
+  if (p1 && p2) return `${p1} ${p2}`;
+  return p1 || p2 || fallback;
 }
 
 export function sameNormalizedHeaders(a: readonly string[], b: readonly string[]): boolean {
