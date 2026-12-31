@@ -15,6 +15,7 @@ import {
 } from "../security/index.js";
 import { TaxReturnInputSchema } from "../tax/core/schemas.js";
 import { handleExportPdf, renderFilingPacketPdf } from "./export-pdf.js";
+import { exportReviewGate } from "./hub-review-gate.js";
 import {
   type HubEnv,
   handleHubCreate,
@@ -147,13 +148,20 @@ async function handleExportSheet(c: AppContext): Promise<Response> {
   const parsed = await parseJsonBody(c, TaxReturnInputSchema);
   if (!parsed.ok) return parsed.response;
   const input = parsed.data;
+  const gated = await exportReviewGate(c, input);
+  if (!gated.ok) return gated.response;
   const [{ calculateReturn }, { buildFilingTransferSheet }, { ExportReconciliationError, reconcileTransferSheet }] = await Promise.all([
     import("../tax/engine.js"),
     import("../export/transfer-sheet.js"),
     import("../export/index.js"),
   ]);
   const result = calculateReturn(input);
-  const gate = evaluateExportReadiness(input, result, { mode: "transfer-sheet", parsedInput: input });
+  const gate = evaluateExportReadiness(input, result, {
+    mode: "transfer-sheet",
+    parsedInput: input,
+    additionalReasons: gated.review.reasons,
+    manualSteps: gated.review.manualSteps,
+  });
   if (!gate.ok) return gate.response;
   const lines = buildFilingTransferSheet(result);
   try {
@@ -171,12 +179,19 @@ async function handleExportTxf(c: AppContext): Promise<Response> {
   const parsed = await parseJsonBody(c, TaxReturnInputSchema);
   if (!parsed.ok) return parsed.response;
   const input = parsed.data;
+  const gated = await exportReviewGate(c, input);
+  if (!gated.ok) return gated.response;
   const [{ exportTxf, ExportReconciliationError }, { calculateReturn }] = await Promise.all([
     import("../export/index.js"),
     import("../tax/engine.js"),
   ]);
   const result = calculateReturn(input);
-  const gate = evaluateExportReadiness(input, result, { mode: "transfer-sheet", parsedInput: input });
+  const gate = evaluateExportReadiness(input, result, {
+    mode: "transfer-sheet",
+    parsedInput: input,
+    additionalReasons: gated.review.reasons,
+    manualSteps: gated.review.manualSteps,
+  });
   if (!gate.ok) return gate.response;
   let body: string;
   try {

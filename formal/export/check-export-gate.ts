@@ -25,6 +25,7 @@ import { defaultSyntheticStateTemplate } from "../../tests/helpers/synthetic-tem
 import { CSV } from "../../tests/helpers/hardening-harness.js";
 import { verifyAmendmentMissingStatePaymentsGate } from "./check-amendment-state-payments.js";
 import { verifyDivergenceParity } from "./check-divergence-parity.js";
+import { verifyExtractionReviewParity } from "./check-extraction-review-parity.js";
 import { verifyRealWarningFixturesHttpGate } from "./real-warning-http-gate.js";
 
 const routes = [
@@ -1065,15 +1066,14 @@ export async function verifyExportGate(): Promise<ExportGateReport> {
   combinations += await verifyAmendmentDualReturnGate();
   combinations += await verifyAmendmentMissingStatePaymentsGate();
   combinations += await verifyDivergenceParity();
+  combinations += await verifyExtractionReviewParity(dynamicTemplateLoader);
   return { combinations };
 }
 
 if ("main" in import.meta && import.meta.main === true) {
   const report = await verifyExportGate();
-  const floors: ReadonlyArray<readonly [keyof ExportGateReport, number]> = [["combinations", 700]];
-  for (const [key, floor] of floors) {
-    if (report[key] < floor) throw new Error(`export gate coverage drift: ${key} = ${report[key]}, expected >= ${floor}`);
-  }
+  const floor = 1_050;
+  if (report.combinations < floor) throw new Error(`export gate coverage drift: ${report.combinations} combinations, expected >= ${floor}`);
   console.log(report.combinations, "local export gate combinations");
   console.log("RESULT ok");
 }

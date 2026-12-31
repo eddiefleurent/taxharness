@@ -7,6 +7,10 @@ const IRA = "src/tax/ira-deduction.ts";
 const F4562 = "src/tax/form-4562.ts";
 const MAGI = "src/tax/core/form-2555-magi.ts";
 const FSA = "src/tax/federal-state-allocations.ts";
+const AFP = "src/tax/federal-adjusted-income-fixed-point.ts";
+const FGI = "src/tax/form-1116-gross-income.ts";
+const FDED = "src/tax/federal-deductions.ts";
+const PTC = "src/tax/se-health-ptc-iteration.ts";
 
 const UNDEF_GT_ZERO = "undefined > 0 evaluates false identically to 0 > 0";
 const ZERO_MUL = "when the numerator factor is 0, rational multiplication and rounding still return 0";
@@ -158,4 +162,82 @@ export const EQUIVALENT_MUTANTS_FEDERAL_FORMS: Readonly<Record<string, Equivalen
     mathEntry("with no exclusion and no housing deduction, max(0, total - 0) equals max(0, total)"),
   [`${MAGI}|resolveTerritoryExclusionMagiContext|const totalTerritoryAddBackCents = itemizedCents > 0 && !hasConflict ? itemizedCents : Math.max(itemizedCents, ...possessionTotals);|0->1#1`]:
     mathEntry("an itemized total of 1 cent only exists in cents mode, where no conflict means every other positive total is also 1 cent, so the maximum is 1 cent"),
+
+  [`${AFP}|advanceBracket|const nextLo = next > cur ? Math.max(lo, cur) : Math.max(lo, next);|>->>=#1`]:
+    mathEntry("advanceBracket is only called when next !== cur, so > and >= select the same branch"),
+  [`${AFP}|advanceBracket|const nextHi = next > cur ? Math.min(hi, next) : Math.min(hi, cur);|>->>=#1`]:
+    mathEntry("advanceBracket is only called when next !== cur, so > and >= select the same branch"),
+  [`${AFP}|advanceBracket|const probe = nextHi - nextLo <= 1 ? (next > cur ? nextHi : nextLo) : Math.floor((nextLo + nextHi) / 2);|>->>=#1`]:
+    mathEntry("advanceBracket is only called when next !== cur, so > and >= select the same branch"),
+  [`${AFP}|resolveAdjustedIncomeFixedPoint|let primLo = 0;|0->1#1`]:
+    mathEntry("the first advance replaces the lower bound while the upper bound is still MAX_SAFE_INTEGER, and until then the width test is false for 0 and 1 alike"),
+  [`${AFP}|resolveAdjustedIncomeFixedPoint|let spouseLo = 0;|0->1#1`]:
+    mathEntry("the first advance replaces the lower bound while the upper bound is still MAX_SAFE_INTEGER, and until then the width test is false for 0 and 1 alike"),
+  [`${AFP}|form8606SameYearBasisWarnings|nonded: iraDeduction.spouse?.nondeductibleContributionCents ?? 0,|iraDeduction.spouse?.nondeductibleContributionCents ?? 0->iraDeduction.spouse?.nondeductibleContributionCents#1`]:
+    mathEntry("undefined > 0 evaluates false identically to 0 > 0"),
+
+  [`${FGI}|scheduleCDeductionsCents|includesSpouse || input.scheduleCOwner === "primary" ? line(input.scheduleCNetProfitCents) : 0,|0->1#1`]:
+    mathEntry("lossOnly(1) is max(0, -1) = 0, the same as lossOnly(0)"),
+  [`${FGI}|scheduleCDeductionsCents|includesSpouse ? line(input.spouseScheduleCNetProfitCents) : 0,|0->1#1`]:
+    mathEntry("lossOnly(1) is max(0, -1) = 0, the same as lossOnly(0)"),
+
+  [`${FDED}|calculateFederalDeductions|const seRetirementDeductionCents = adj.seRetirement?.deductionCents ?? 0;|adj.seRetirement?.deductionCents ?? 0->adj.seRetirement?.deductionCents#1`]:
+    mathEntry("calculateQbiDeduction defaults an absent retirement or health deduction with ?? 0"),
+  [`${FDED}|calculateFederalDeductions|const seHealthInsuranceDeductionCents = seHealthInsurance?.deductionCents ?? 0;|seHealthInsurance?.deductionCents ?? 0->seHealthInsurance?.deductionCents#1`]:
+    mathEntry("calculateQbiDeduction defaults an absent retirement or health deduction with ?? 0"),
+  [`${FDED}|calculateFederalDeductions|sources.netLongTermGainLossCents > 0 && sources.combinedCapitalGainLossCents > 0|>->>=#1`]:
+    mathEntry("when either gain is exactly 0 and the other is not negative, the smaller of the two is 0"),
+  [`${FDED}|calculateFederalDeductions|sources.netLongTermGainLossCents > 0 && sources.combinedCapitalGainLossCents > 0|>->>=#2`]:
+    mathEntry("when either gain is exactly 0 and the other is not negative, the smaller of the two is 0"),
+  [`${FDED}|calculateFederalDeductions|grossUnrecaptured1250Cents > 0|>->>=#1`]:
+    mathEntry("with no depreciation gain, max(0, 0 - residual loss) is 0 because the residual loss is never negative"),
+  [`${FDED}|calculateFederalDeductions|taxableIncomeBeforeQbiCents: Math.max(0, taxableIncomeBeforeQbiCents),|0->1#1`]:
+    mathEntry("20% of 1 cent rounds to 0 in both modes, and 1 cent is below every QBI threshold"),
+  [`${FDED}|calculateFederalDeductions|section199aDividendsCents: Math.max(0, reitAndPtpCents),|0->1#1`]:
+    mathEntry("20% of 1 cent rounds to 0 in both modes"),
+  [`${FDED}|calculateFederalDeductions|const seLtcUsed = seHealthInsurance?.ltcDeductionCents ?? 0;|seHealthInsurance?.ltcDeductionCents ?? 0->seHealthInsurance?.ltcDeductionCents#1`]:
+    mathEntry("undefined > 0 evaluates false identically to 0 > 0"),
+  [`${FDED}|calculateFederalDeductions|seLtcUsed > 0|>->>=#1`]:
+    mathEntry("a long-term care deduction of 0 lowers the Schedule A premium cap by 0, the same as no context"),
+  [`${FDED}|calculateFederalDeductions|sources.form8396CurrentYear?.scheduleAMortgageInterestReductionCents ?? 0,|sources.form8396CurrentYear?.scheduleAMortgageInterestReductionCents ?? 0->sources.form8396CurrentYear?.scheduleAMortgageInterestReductionCents#1`]:
+    mathEntry("selectDeductions defaults mccInterestReductionCents to 0"),
+  [`${FDED}|calculateFederalDeductions|!useItemized && election > 0|&&->||#1`]:
+    mathEntry("the recomputed QBI uses the same gain and taxable income as the selected QBI unless a standard-deduction filer elected gain"),
+  [`${FDED}|calculateFederalDeductions|!useItemized && election > 0|>->>=#1`]:
+    mathEntry("the recomputed QBI uses the same gain and taxable income as the selected QBI unless a standard-deduction filer elected gain"),
+  [`${FDED}|calculateFederalDeductions|const taxableIncomeBeforeQbiCents = Math.max(0, sumSafeCents([agiCents, -deductionCents, -obbbDeductionsCents]));|0->1#1`]:
+    mathEntry("the amount is only compared with the QBI threshold, which is far above 1 cent"),
+
+  [`${PTC}|iterateSeHealthPtc|let converged = false;|false->true#1`]:
+    mathEntry("the loop always runs at least once and assigns converged before it is read"),
+  [`${PTC}|iterateSeHealthPtc|if (sumSafeCents([deductionCents, ptcCents]) <= specifiedPremiumsCents) {|<=-><#1`]:
+    mathEntry("a deduction whose sum with the credit equals the premiums is its own successor, so the loop ends converged and the fallback is unread"),
+  [`${PTC}|planSpecifiedPremiums|const { premiumsPaidCents: premiumsEnteredCents, eligibleMonths: specifiedMonths = 12 } = expectDefined(input.seHealthInsurance);|12->13#1`]:
+    mathEntry("specifiedMonths is only compared with 12, and neither 12 nor 13 is below it"),
+  [`${PTC}|planSpecifiedPremiums|const forSpecifiedMonths = (cents: number) => (specifiedMonths < 12 ? applyRationalRate(cents, BigInt(specifiedMonths), 12n) : cents);|<-><=#1`]:
+    mathEntry("twelve twelfths of an already rounded amount is the same amount"),
+  [`${PTC}|planSpecifiedPremiums|const forSpecifiedMonths = (cents: number) => (specifiedMonths < 12 ? applyRationalRate(cents, BigInt(specifiedMonths), 12n) : cents);|12->13#1`]:
+    mathEntry("twelve twelfths of an already rounded amount is the same amount"),
+  [`${PTC}|applySpecifiedDeduction|status: outcome?.status ?? "not_converged",|outcome?.status ?? "not_converged"->outcome?.status#1`]:
+    mathEntry("readers only test the status against unresolved, and this provisional record is replaced before it is returned"),
+  [`${PTC}|applySpecifiedDeduction|iterations: outcome?.iterations ?? 0,|outcome?.iterations ?? 0->outcome?.iterations#1`]:
+    mathEntry("the provisional iteration count is never read and is replaced before it is returned"),
+  [`${PTC}|applySpecifiedDeduction|iterations: outcome?.iterations ?? 0,|0->1#1`]:
+    mathEntry("the provisional iteration count is never read and is replaced before it is returned"),
+  [`${PTC}|calculateCoordinatedAdjustedIncome|if (!baseForm8962 || !exactForm8962) return base;|||->&&#1`]:
+    mathEntry("both Form 8962 outcomes are absent for the same inputs, so they are missing together or not at all"),
+  [`${PTC}|calculateCoordinatedAdjustedIncome|const form8962 = form8962With(adj, evaluationMath) ?? baseForm8962;|form8962With(adj, evaluationMath) ?? baseForm8962->form8962With(adj, evaluationMath)#1`]:
+    mathEntry("Form 8962 is absent only when the form or the filer's claim to it is, and both are checked before evaluateAt runs"),
+  [`${PTC}|calculateCoordinatedAdjustedIncome|plan.specifiedMonths < 12|<-><=#1`]:
+    mathEntry("twelve twelfths of an already rounded credit is the same credit"),
+  [`${PTC}|calculateCoordinatedAdjustedIncome|plan.specifiedMonths < 12|12->13#1`]:
+    mathEntry("twelve twelfths of an already rounded credit is the same credit"),
+  [`${PTC}|calculateCoordinatedAdjustedIncome|sumSafeCents([outOfPocketCents, plan.aptcCents > 0 ? repayableAptcCents : 0]),|>->>=#1`]:
+    mathEntry("without an advance credit repayableAptcCents is itself 0"),
+  [`${PTC}|calculateCoordinatedAdjustedIncome|sumSafeCents([outOfPocketCents, plan.aptcCents > 0 ? repayableAptcCents : 0]),|0->1#2`]:
+    mathEntry("without an advance credit the out-of-pocket amount equals the specified premiums, which already bound the limit"),
+  [`${PTC}|calculateCoordinatedAdjustedIncome|!settled.form8962.eligible && settled.form8962.fplPercent < 100 && evaluateAt(0, math, repaymentLimitationCents).ptcCents > 0;|<-><=#1`]:
+    mathEntry("an ineligible filer at exactly 100% of the poverty line is married filing separately, whose credit is 0 at every deduction"),
+  [`${PTC}|calculateCoordinatedAdjustedIncome|!settled.form8962.eligible && settled.form8962.fplPercent < 100 && evaluateAt(0, math, repaymentLimitationCents).ptcCents > 0;|100->101#1`]:
+    mathEntry("an ineligible filer at exactly 100% of the poverty line is married filing separately, whose credit is 0 at every deduction"),
 };

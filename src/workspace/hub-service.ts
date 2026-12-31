@@ -1,7 +1,15 @@
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import type { ExtractionReview } from "../export/index.js";
 import { stripRootSchema } from "../pipeline/input/parse-input.js";
 import { TAX_YEARS } from "../tax/core/schemas.js";
 import { diffReturns } from "./diff.js";
-import { branchSidecarEntries } from "./extraction-review.js";
+import {
+  branchExtractionReviews,
+  branchSidecarEntries,
+  isExtractionReviewEntry,
+  pendingWorkspaceExtractionReviews,
+} from "./extraction-review.js";
 import {
   createHouseholdWithReturn,
   createHubReturn,
@@ -14,8 +22,15 @@ import {
 } from "./hub.js";
 import type { HubReturn, HubStatus } from "./hub-index.js";
 import { type ValidationIssue, validateHubReturnInput } from "./hub-input.js";
-import { writeWorkspaceSidecarUnlocked } from "./sidecar-store.js";
-import { RunnerDeltaSchema, readRunnerCheckoffs, saveRunnerDelta, type WorkspaceRef, workspaceState } from "./store.js";
+import { readWorkspaceSidecarUnlocked, SIDECAR_FILE, writeWorkspaceSidecarUnlocked } from "./sidecar-store.js";
+import {
+  RunnerDeltaSchema,
+  readRunnerCheckoffs,
+  saveRunnerDelta,
+  tryWithWorkspaceReadRecovery,
+  type WorkspaceRef,
+  workspaceState,
+} from "./store.js";
 
 export type { ValidationIssue } from "./hub-input.js";
 export { findDuplicateCollectionIdIssues } from "./hub-input.js";
@@ -201,10 +216,42 @@ function requireHubWorkspaceRef(root: string, workspaceId: string): WorkspaceRef
   return ref;
 }
 
-export {
-  evaluateWorkpaperExtractionReviewGate,
-  pendingWorkspaceExtractionReviews,
-} from "./extraction-review.js";
+export { evaluateWorkpaperExtractionReviewGate } from "./extraction-review.js";
+export { SIDECAR_FILE } from "./sidecar-store.js";
+
+type ReviewSnapshot = { stamp: string; reviews: string };
+
+export function storedReviewSnapshot(ref: WorkspaceRef, last: ReviewSnapshot | null): ReviewSnapshot | null {
+  try {
+    const info = statSync(join(ref.dir, SIDECAR_FILE), { throwIfNoEntry: false });
+    const stamp = info ? `${info.ino}:${info.mtimeMs}:${info.size}` : "";
+    if (last?.stamp === stamp) return last;
+    const read = tryWithWorkspaceReadRecovery(ref, () => readWorkspaceSidecarUnlocked(ref));
+    if (!read.acquired || !read.value.ok) return last;
+    return { stamp, reviews: JSON.stringify((read.value.value.ingestWarnings ?? []).filter(isExtractionReviewEntry)) };
+  } catch {
+    return last;
+  }
+}
+
+type HubReturnRead = Extract<ReturnType<typeof readHubReturnInput>, { ok: true }>["value"];
+
+function hubReviewBranch({ ref, head, parent }: HubReturnRead) {
+  return { ref, head: { head }, record: { revision: head, parent } };
+}
+
+export function hubExtractionReviews(read: HubReturnRead): ExtractionReview[] {
+  return branchExtractionReviews(read.sidecar, hubReviewBranch(read));
+}
+
+export function pendingHubExtractionReviews(
+  read: HubReturnRead,
+  submitted: { reviewedWarnings?: unknown } = read.input,
+): ExtractionReview[] {
+  const branch = hubReviewBranch(read);
+  const saved = pendingWorkspaceExtractionReviews(read.sidecar, branch, read.input);
+  return saved.length > 0 ? saved : pendingWorkspaceExtractionReviews(read.sidecar, branch, submitted);
+}
 
 export function readHubRunnerCheckoffs(root: string, workspaceId: string): HubRunnerCheckoffs {
   return readRunnerCheckoffs(requireHubWorkspaceRef(root, workspaceId));

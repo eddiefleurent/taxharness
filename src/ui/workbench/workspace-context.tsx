@@ -6,6 +6,7 @@ import type { TaxCalculationResult } from "../../tax/results.js";
 import type { ReturnOptions } from "../../workspace/return-options.js";
 import type { ReturnImportWarnings } from "../draft/return-state.js";
 import type { JsonDraftController } from "../draft/use-json-draft.js";
+import { ExportScope, type HubExportScope } from "../shared/export-scope.js";
 import type { PdfSourceLink } from "../shared/PdfSourceLink.js";
 import type { ReviewFinding } from "../shared/review-findings.js";
 import type { CaseAuditAction } from "../shared/review-types.js";
@@ -38,6 +39,7 @@ export interface ReturnDocumentValue {
 export interface WorkbenchUiValue {
   active?: boolean;
   hubWorkspaceId?: string | undefined;
+  exportScope?: HubExportScope | null;
   tab: WorkspaceTab;
   onTabChange: (tab: WorkspaceTab) => void;
   onJump: (anchor: string) => void;
@@ -68,7 +70,9 @@ export function WorkbenchProviders({
 }) {
   return (
     <ReturnDocumentContext.Provider value={document}>
-      <WorkbenchUiContext.Provider value={ui}>{children}</WorkbenchUiContext.Provider>
+      <WorkbenchUiContext.Provider value={ui}>
+        <ExportScope.Provider value={ui.exportScope ?? null}>{children}</ExportScope.Provider>
+      </WorkbenchUiContext.Provider>
     </ReturnDocumentContext.Provider>
   );
 }

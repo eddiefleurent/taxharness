@@ -84,6 +84,10 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/core/standard-deduction.ts": 0,
   "src/tax/core/form-2555-magi.ts": 0,
   "src/tax/credits.ts": 0,
+  "src/tax/federal-adjusted-income-fixed-point.ts": 0,
+  "src/tax/form-1116-gross-income.ts": 0,
+  "src/tax/federal-deductions.ts": 0,
+  "src/tax/se-health-ptc-iteration.ts": 0,
   "src/tax/form-1099q.ts": 0,
   "src/tax/form-4137-8919.ts": 0,
   "src/tax/form-8815.ts": 0,
@@ -161,12 +165,12 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
 };
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 159,
-  coveredAnchoredCount: 142,
-  killableLiveCount: 20449,
+  targetCount: 163,
+  coveredAnchoredCount: 146,
+  killableLiveCount: 21054,
   maxAllowlistedCount: 0,
   maxAstCheckKills: 0,
-  minZ3CertifiedKills: 20449,
+  minZ3CertifiedKills: 21054,
 } as const;
 
 export const CLAIM_BUDGET = {
