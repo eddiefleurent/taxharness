@@ -1,77 +1,30 @@
 import { isNonNullObject } from "../tax/core/guards.js";
+import {
+  type AdditionalStateRow,
+  type AdditionalStateTuple,
+  type CopySupersessionOptions,
+  type CopySupersessionWork,
+  getOrSet,
+  type IndexedEntry,
+  lifecycleInsertSlots,
+  lifecycleQuerySlots,
+  SlotOrderedList,
+  type StateLocalSnapshot,
+  textInsertSlots,
+  textQuerySlots,
+} from "./copy-supersession-buckets.js";
 import { isSummaryRow, knownOwnerOf, normalizedRecipientOf } from "./multi-account-summary.js";
-import type {
-  RecordAccountIds,
-  RecordDocIdSets,
-  RecordDocIds,
-  RecordIdentities,
-  RecordLifecycleLike,
-  RecordMergeLineage,
-  RecordOwners,
-  RecordSummaryFlags,
-} from "./types.js";
+import type { RecordAccountIds, RecordDocIdSets, RecordDocIds } from "./types.js";
 
-export type AdditionalStateRow = { state: string; withheldCents: number; incomeCents?: number | undefined };
-export type AdditionalStateTuple = readonly [state: string, withheldCents: number, incomeCents: number];
-
-export interface StateLocalSnapshot {
-  state: string;
-  stateWages?: number;
-  stateWithheld: number;
-  additionalStates: readonly AdditionalStateTuple[];
-  locals?: readonly number[];
-  locality?: string;
-}
-
-export interface CopySupersessionWork {
-  entriesIndexed: number;
-  coveringChecks: number;
-  disjointBucketChecks: number;
-  disjointPeerChecks: number;
-}
-
-export interface CopySupersessionOptions<T extends object> {
-  identities?: RecordIdentities;
-  docIds?: RecordDocIds;
-  docIdSets?: RecordDocIdSets;
-  accountIds?: RecordAccountIds;
-  recordOwners?: RecordOwners;
-  lifecycles?: RecordLifecycleLike;
-  summaryFlags?: RecordSummaryFlags;
-  mergeLineage?: RecordMergeLineage;
-  ownerOf?: (record: T) => string;
-  work?: CopySupersessionWork;
-}
-
-export interface IndexedEntry<T extends object> {
-  origIdx: number;
-  slotIdx: number;
-  record: T;
-  docs: Set<string>;
-  account: string;
-  owner: string;
-  metaOwner: string;
-  federalKey: string;
-  partitionKey: string;
-  stateLocal: StateLocalSnapshot;
-  isSummary: boolean;
-  lifecycle: { lifecycle: string; recipient?: string | null } | undefined;
-  recipient: string;
-  isAmbiguous: boolean;
-  stateListLen: number;
-  uniqueStates: readonly string[];
-  stateSig: string;
-  inBuckets: boolean;
-}
-
-export function getOrSet<K, V>(map: Map<K, V>, key: K, create: () => V): V {
-  let value = map.get(key);
-  if (value === undefined) {
-    value = create();
-    map.set(key, value);
-  }
-  return value;
-}
+export {
+  type AdditionalStateRow,
+  type AdditionalStateTuple,
+  type CopySupersessionOptions,
+  type CopySupersessionWork,
+  getOrSet,
+  type IndexedEntry,
+  type StateLocalSnapshot,
+};
 
 function textProp(record: object, keys: readonly string[]): string {
   if (!isNonNullObject(record)) return "";
@@ -92,14 +45,6 @@ function docSetOf(record: object, docIds?: RecordDocIds, docIdSets?: RecordDocId
 const accountOf = (record: object, accountIds?: RecordAccountIds): string =>
   accountIds?.get(record)?.trim().toLowerCase() || textProp(record, ["accountLast4"]);
 
-export const compatibleText = (left: string, right: string): boolean => left === "" || right === "" || left === right;
-
-export function lifecyclesCompatible(left: { lifecycle: string } | undefined, right: { lifecycle: string } | undefined): boolean {
-  const lifeA = left?.lifecycle;
-  const lifeB = right?.lifecycle;
-  return (lifeA === "corrected") === (lifeB === "corrected") && (!lifeA || !lifeB || lifeA === lifeB);
-}
-
 function localsMergeable(left: StateLocalSnapshot, right: StateLocalSnapshot): boolean {
   const a = left.locals ?? [];
   const b = right.locals ?? [];
@@ -110,6 +55,15 @@ function localsMergeable(left: StateLocalSnapshot, right: StateLocalSnapshot): b
     if (leftVal !== 0 && rightVal !== 0 && leftVal !== rightVal) return false;
   }
   return true;
+}
+
+function nonZeroLocalIndices(locals: readonly number[] | undefined): number[] {
+  const indices: number[] = [];
+  if (!locals) return indices;
+  for (let i = 0; i < locals.length; i++) {
+    if ((locals[i] ?? 0) !== 0) indices.push(i);
+  }
+  return indices;
 }
 
 function stateStatsOf(snapshot: StateLocalSnapshot): { stateListLen: number; uniqueStates: string[]; stateSig: string } {
@@ -143,6 +97,7 @@ export function buildIndexedEntry<T extends object>(
   const federalKey = federalKeyOf(record);
   const stateLocal = stateLocalOf(record);
   const { stateListLen, uniqueStates, stateSig } = stateStatsOf(stateLocal);
+  const localIndices = nonZeroLocalIndices(stateLocal.locals);
   return {
     origIdx,
     slotIdx,
@@ -161,6 +116,8 @@ export function buildIndexedEntry<T extends object>(
     stateListLen,
     uniqueStates,
     stateSig,
+    localIndices,
+    localMask: localIndices.join(","),
     inBuckets: false,
   };
 }
@@ -187,36 +144,72 @@ export function partitionEntries<T extends object>(
   return { entries, partitions };
 }
 
+interface LocalMaskBucket<T extends object> {
+  indices: readonly number[];
+  all: SlotOrderedList<T>;
+  byIndexVal: Map<number, Map<number, SlotOrderedList<T>>>;
+  byFullSig: Map<string, SlotOrderedList<T>>;
+}
+
+interface MetaBucket<T extends object> {
+  byLocalMask: Map<string, LocalMaskBucket<T>>;
+}
+
 interface SigBucket<T extends object> {
   states: readonly string[];
-  all: IndexedEntry<T>[];
-  byAccount: Map<string, IndexedEntry<T>[]>;
+  cappedLen: number;
+  byMeta: Map<string, MetaBucket<T>>;
 }
 
-function lowerBound<T extends object>(arr: readonly IndexedEntry<T>[], minSlotIdx: number): number {
-  let lo = 0;
-  let hi = arr.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    const item = arr[mid];
-    if (item && item.slotIdx < minSlotIdx) lo = mid + 1;
-    else hi = mid;
+function localSigOf(locals: readonly number[] | undefined, indices: readonly number[]): string {
+  const parts: number[] = [];
+  for (const idx of indices) parts.push(locals?.[idx] ?? 0);
+  return parts.join("\0");
+}
+
+function addToLocalBucket<T extends object>(meta: MetaBucket<T>, entry: IndexedEntry<T>): void {
+  const bucket = getOrSet(meta.byLocalMask, entry.localMask, () => ({
+    indices: entry.localIndices,
+    all: new SlotOrderedList<T>(),
+    byIndexVal: new Map(),
+    byFullSig: new Map(),
+  }));
+  bucket.all.insert(entry);
+  const locals = entry.stateLocal.locals;
+  for (const idx of bucket.indices) {
+    const val = locals?.[idx] ?? 0;
+    const valMap = getOrSet(bucket.byIndexVal, idx, () => new Map());
+    getOrSet(valMap, val, () => new SlotOrderedList<T>()).insert(entry);
   }
-  return lo;
-}
-
-function insertSorted<T extends object>(arr: IndexedEntry<T>[], entry: IndexedEntry<T>): void {
-  const pos = lowerBound(arr, entry.slotIdx);
-  if (pos === arr.length) arr.push(entry);
-  else arr.splice(pos, 0, entry);
-}
-
-function removeSorted<T extends object>(arr: IndexedEntry<T>[], slotIdx: number): void {
-  const pos = lowerBound(arr, slotIdx);
-  if (pos < arr.length && arr[pos]?.slotIdx === slotIdx) {
-    if (pos === 0) arr.shift();
-    else arr.splice(pos, 1);
+  if (bucket.indices.length >= 2) {
+    getOrSet(bucket.byFullSig, localSigOf(locals, bucket.indices), () => new SlotOrderedList<T>()).insert(entry);
   }
+}
+
+function removeFromLocalBucket<T extends object>(meta: MetaBucket<T>, entry: IndexedEntry<T>): void {
+  const bucket = meta.byLocalMask.get(entry.localMask);
+  if (!bucket) return;
+  bucket.all.remove(entry.slotIdx);
+  const locals = entry.stateLocal.locals;
+  for (const idx of bucket.indices) {
+    const val = locals?.[idx] ?? 0;
+    const valMap = bucket.byIndexVal.get(idx);
+    const list = valMap?.get(val);
+    if (list) {
+      list.remove(entry.slotIdx);
+      if (list.size === 0) valMap?.delete(val);
+    }
+    if (valMap && valMap.size === 0) bucket.byIndexVal.delete(idx);
+  }
+  if (bucket.indices.length >= 2) {
+    const sig = localSigOf(locals, bucket.indices);
+    const list = bucket.byFullSig.get(sig);
+    if (list) {
+      list.remove(entry.slotIdx);
+      if (list.size === 0) bucket.byFullSig.delete(sig);
+    }
+  }
+  if (bucket.all.size === 0) meta.byLocalMask.delete(entry.localMask);
 }
 
 function statesDisjoint(left: readonly string[], right: readonly string[]): boolean {
@@ -241,76 +234,132 @@ export class DisjointStateBucketIndex<T extends object> {
   add(entry: IndexedEntry<T>): void {
     if (entry.inBuckets) return;
     entry.inBuckets = true;
+    const cappedLen = Math.min(entry.stateListLen, 5);
+    const sigKey = `${entry.stateSig}\0${cappedLen}`;
+    const lifeSlots = lifecycleInsertSlots(entry.lifecycle);
+    const accSlots = textInsertSlots(entry.account);
+    const recSlots = textInsertSlots(entry.recipient);
     for (const docId of entry.docs) {
       const sigMap = getOrSet(this.byDoc, docId, () => new Map());
-      const bucket = getOrSet(sigMap, entry.stateSig, () => ({ states: entry.uniqueStates, all: [], byAccount: new Map() }));
-      insertSorted(bucket.all, entry);
-      insertSorted(
-        getOrSet(bucket.byAccount, entry.account, () => []),
-        entry,
-      );
+      const sigBucket = getOrSet(sigMap, sigKey, () => ({ states: entry.uniqueStates, cappedLen, byMeta: new Map() }));
+      for (const ls of lifeSlots) {
+        for (const as of accSlots) {
+          for (const rs of recSlots) {
+            const meta = getOrSet(sigBucket.byMeta, `${ls}\0${as}\0${rs}`, () => ({ byLocalMask: new Map() }));
+            addToLocalBucket(meta, entry);
+          }
+        }
+      }
     }
   }
 
   remove(entry: IndexedEntry<T>): void {
     if (!entry.inBuckets) return;
     entry.inBuckets = false;
+    const sigKey = `${entry.stateSig}\0${Math.min(entry.stateListLen, 5)}`;
+    const lifeSlots = lifecycleInsertSlots(entry.lifecycle);
+    const accSlots = textInsertSlots(entry.account);
+    const recSlots = textInsertSlots(entry.recipient);
     for (const docId of entry.docs) {
       const sigMap = this.byDoc.get(docId);
-      const bucket = sigMap?.get(entry.stateSig);
-      if (!sigMap || !bucket) continue;
-      removeSorted(bucket.all, entry.slotIdx);
-      const accList = bucket.byAccount.get(entry.account);
-      if (accList) {
-        removeSorted(accList, entry.slotIdx);
-        if (accList.length === 0) bucket.byAccount.delete(entry.account);
+      const sigBucket = sigMap?.get(sigKey);
+      if (!sigMap || !sigBucket) continue;
+      for (const ls of lifeSlots) {
+        for (const as of accSlots) {
+          for (const rs of recSlots) {
+            const metaKey = `${ls}\0${as}\0${rs}`;
+            const meta = sigBucket.byMeta.get(metaKey);
+            if (!meta) continue;
+            removeFromLocalBucket(meta, entry);
+            if (meta.byLocalMask.size === 0) sigBucket.byMeta.delete(metaKey);
+          }
+        }
       }
-      if (bucket.all.length === 0) sigMap.delete(entry.stateSig);
+      if (sigBucket.byMeta.size === 0) sigMap.delete(sigKey);
       if (sigMap.size === 0) this.byDoc.delete(docId);
     }
   }
 
   findBestDisjointPeer(left: IndexedEntry<T>): IndexedEntry<T> | undefined {
-    return this.findPeer(left, left.slotIdx + 1, Number.POSITIVE_INFINITY, (states) => left.stateListLen + states.length <= 5);
+    return this.findPeer(left, left.slotIdx + 1, Number.POSITIVE_INFINITY, (bucket) => left.stateListLen + bucket.states.length <= 5);
   }
 
   findEarliestLeftPeer(right: IndexedEntry<T>, beforeSlotIdx: number): IndexedEntry<T> | undefined {
     const limit = Math.min(beforeSlotIdx, right.slotIdx);
-    return this.findPeer(right, 0, limit, (_, left) => left.stateListLen + right.uniqueStates.length <= 5);
+    return this.findPeer(right, 0, limit, (bucket) => bucket.cappedLen + right.uniqueStates.length <= 5);
   }
 
   private findPeer(
     probe: IndexedEntry<T>,
     fromSlotIdx: number,
     toSlotIdx: number,
-    fits: (bucketStates: readonly string[], candidate: IndexedEntry<T>) => boolean,
+    fitsBucket: (bucket: SigBucket<T>) => boolean,
   ): IndexedEntry<T> | undefined {
     let best: IndexedEntry<T> | undefined;
-    const scanList = (states: readonly string[], list: readonly IndexedEntry<T>[] | undefined): void => {
-      if (!list || list.length === 0) return;
-      for (let i = lowerBound(list, fromSlotIdx); i < list.length; i++) {
-        const other = list[i];
-        if (!other) continue;
-        if (this.work) this.work.disjointPeerChecks += 1;
-        if (other.slotIdx >= (best?.slotIdx ?? toSlotIdx)) break;
-        if (!fits(states, other) || !lifecyclesCompatible(probe.lifecycle, other.lifecycle)) continue;
-        if (!compatibleText(probe.recipient, other.recipient) || !compatibleText(probe.account, other.account)) continue;
-        if (!localsMergeable(probe.stateLocal, other.stateLocal)) continue;
-        best = other;
-        break;
+    const probeLocals = probe.stateLocal.locals ?? [];
+    const lifeSlots = lifecycleQuerySlots(probe.lifecycle);
+    const accSlots = textQuerySlots(probe.account);
+    const recSlots = textQuerySlots(probe.recipient);
+
+    const checkListFirst = (list: SlotOrderedList<T> | undefined): void => {
+      if (!list || list.size === 0) return;
+      const cand = list.firstAtOrAfter(fromSlotIdx, best?.slotIdx ?? toSlotIdx);
+      if (!cand) return;
+      if (this.work) this.work.disjointPeerChecks += 1;
+      best = cand;
+    };
+
+    const scanMeta = (meta: MetaBucket<T>): void => {
+      for (const maskBucket of meta.byLocalMask.values()) {
+        if (maskBucket.indices.length === 0 || probe.localIndices.length === 0) {
+          checkListFirst(maskBucket.all);
+          continue;
+        }
+        const overlap: number[] = [];
+        for (const idx of maskBucket.indices) {
+          if ((probeLocals[idx] ?? 0) !== 0) overlap.push(idx);
+        }
+        if (overlap.length === 0) {
+          checkListFirst(maskBucket.all);
+        } else if (overlap.length === 1) {
+          const idx = overlap[0] ?? 0;
+          checkListFirst(maskBucket.byIndexVal.get(idx)?.get(probeLocals[idx] ?? 0));
+        } else if (overlap.length === maskBucket.indices.length) {
+          checkListFirst(maskBucket.byFullSig.get(localSigOf(probeLocals, maskBucket.indices)));
+        } else {
+          let smallest: SlotOrderedList<T> | undefined;
+          for (const idx of overlap) {
+            const list = maskBucket.byIndexVal.get(idx)?.get(probeLocals[idx] ?? 0);
+            if (!list || list.size === 0) {
+              smallest = undefined;
+              break;
+            }
+            if (!smallest || list.size < smallest.size) smallest = list;
+          }
+          if (!smallest) continue;
+          smallest.forEachFrom(fromSlotIdx, best?.slotIdx ?? toSlotIdx, (other) => {
+            if (this.work) this.work.disjointPeerChecks += 1;
+            if (!localsMergeable(probe.stateLocal, other.stateLocal)) return false;
+            best = other;
+            return true;
+          });
+        }
       }
     };
+
     for (const docId of probe.docs) {
       const sigMap = this.byDoc.get(docId);
       if (!sigMap) continue;
-      for (const bucket of sigMap.values()) {
+      for (const sigBucket of sigMap.values()) {
         if (this.work) this.work.disjointBucketChecks += 1;
-        if (!statesDisjoint(probe.uniqueStates, bucket.states)) continue;
-        if (probe.account === "") {
-          scanList(bucket.states, bucket.all);
-        } else {
-          scanList(bucket.states, bucket.byAccount.get(probe.account));
-          scanList(bucket.states, bucket.byAccount.get(""));
+        if (!fitsBucket(sigBucket) || !statesDisjoint(probe.uniqueStates, sigBucket.states)) continue;
+        for (const ls of lifeSlots) {
+          for (const as of accSlots) {
+            for (const rs of recSlots) {
+              const meta = sigBucket.byMeta.get(`${ls}\0${as}\0${rs}`);
+              if (meta) scanMeta(meta);
+            }
+          }
         }
       }
     }

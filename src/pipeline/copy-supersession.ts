@@ -1,15 +1,13 @@
 import { computePartitionAmbiguity, MutableAmbiguityIndex } from "./copy-supersession-ambiguity.js";
+import { SupersessionIndex } from "./copy-supersession-buckets.js";
 import {
   type AdditionalStateRow,
   type AdditionalStateTuple,
   buildIndexedEntry,
   type CopySupersessionOptions,
   type CopySupersessionWork,
-  compatibleText,
   DisjointStateBucketIndex,
-  getOrSet,
   type IndexedEntry,
-  lifecyclesCompatible,
   partitionEntries,
   type StateLocalSnapshot,
 } from "./copy-supersession-index.js";
@@ -78,55 +76,6 @@ export function stateLocalWeight(snapshot: StateLocalSnapshot): number {
   return score;
 }
 
-interface DocSupersessionBuckets<T extends object> {
-  all: IndexedEntry<T>[];
-  byState: Map<string, IndexedEntry<T>[]>;
-  byWithheld: Map<number, IndexedEntry<T>[]>;
-  byExact: Map<string, IndexedEntry<T>[]>;
-}
-
-class SupersessionIndex<T extends object> {
-  private readonly byDoc = new Map<string, DocSupersessionBuckets<T>>();
-
-  constructor(private readonly work?: CopySupersessionWork) {}
-
-  insert(entry: IndexedEntry<T>): void {
-    const { state, stateWithheld } = entry.stateLocal;
-    for (const docId of entry.docs) {
-      const bucket = getOrSet(this.byDoc, docId, () => ({ all: [], byState: new Map(), byWithheld: new Map(), byExact: new Map() }));
-      bucket.all.push(entry);
-      if (state !== "") getOrSet(bucket.byState, state, () => []).push(entry);
-      if (stateWithheld !== 0) getOrSet(bucket.byWithheld, stateWithheld, () => []).push(entry);
-      if (state !== "" && stateWithheld !== 0) getOrSet(bucket.byExact, `${state}\0${stateWithheld}`, () => []).push(entry);
-    }
-  }
-
-  hasCoveringPeer(entry: IndexedEntry<T>): boolean {
-    const { state, stateWithheld } = entry.stateLocal;
-    for (const docId of entry.docs) {
-      const bucket = this.byDoc.get(docId);
-      if (!bucket) continue;
-      const candidates =
-        state !== "" && stateWithheld !== 0
-          ? bucket.byExact.get(`${state}\0${stateWithheld}`)
-          : state !== ""
-            ? bucket.byState.get(state)
-            : stateWithheld !== 0
-              ? bucket.byWithheld.get(stateWithheld)
-              : bucket.all;
-      if (!candidates) continue;
-      for (const other of candidates) {
-        if (this.work) this.work.coveringChecks += 1;
-        if (other.isSummary && !entry.isSummary) continue;
-        if (!lifecyclesCompatible(other.lifecycle, entry.lifecycle)) continue;
-        if (!compatibleText(other.recipient, entry.recipient) || !compatibleText(other.account, entry.account)) continue;
-        if (coversStateLocal(other.stateLocal, entry.stateLocal)) return true;
-      }
-    }
-    return false;
-  }
-}
-
 const isMergeableEntry = <T extends object>(entry: IndexedEntry<T>): boolean =>
   !entry.isSummary && !entry.isAmbiguous && entry.uniqueStates.length > 0 && entry.uniqueStates.length <= 4;
 
@@ -175,7 +124,7 @@ export function supersedeSameDocCopies<T extends object>(
     }
     if (byWeight.size < 2) continue;
     const weights = [...byWeight.keys()].sort((a, b) => b - a);
-    const index = new SupersessionIndex<T>(options.work);
+    const index = new SupersessionIndex<T>(coversStateLocal, options.work);
     for (const weight of weights) {
       const group = byWeight.get(weight);
       if (!group) continue;
@@ -277,33 +226,23 @@ export function mergeSameDocDisjointStates<T extends object>(
       transferRecordMetadata(merged, [left.record, right.record], options);
       bucketIndex.remove(left);
       bucketIndex.remove(right);
-      ambIndex.remove(left);
-      ambIndex.remove(right);
       slots[right.slotIdx] = undefined;
       output[right.origIdx] = undefined;
       const mergedEntry = buildIndexedEntry(merged, left.origIdx, left.slotIdx, federalKeyOf, stateLocalOf, options);
       slots[left.slotIdx] = mergedEntry;
       output[left.origIdx] = merged;
       const samePartition = mergedEntry.partitionKey === partitionKey && mergedEntry.docs.size > 0;
-      if (samePartition) ambIndex.add(mergedEntry);
       const newlyEligible: IndexedEntry<T>[] = [];
-      if (left.account !== "" || right.account !== "" || (samePartition && mergedEntry.account !== "")) {
-        const touchedDocs = new Set<string>(left.docs);
-        for (const docId of right.docs) touchedDocs.add(docId);
-        if (samePartition) {
-          for (const docId of mergedEntry.docs) touchedDocs.add(docId);
-        }
-        for (const affected of ambIndex.affectedEmptyEntries(touchedDocs)) {
-          if (affected === mergedEntry) continue;
-          const nowAmb = ambIndex.isAmbiguous(affected);
-          if (affected.isAmbiguous === nowAmb) continue;
-          affected.isAmbiguous = nowAmb;
-          if (nowAmb) {
-            bucketIndex.remove(affected);
-          } else if (isMergeableEntry(affected)) {
-            bucketIndex.add(affected);
-            newlyEligible.push(affected);
-          }
+      for (const affected of ambIndex.replaceMerged(left, right, samePartition ? mergedEntry : undefined)) {
+        if (options.work) options.work.ambiguityChecks = (options.work.ambiguityChecks ?? 0) + 1;
+        const nowAmb = ambIndex.isAmbiguous(affected);
+        if (affected.isAmbiguous === nowAmb) continue;
+        affected.isAmbiguous = nowAmb;
+        if (nowAmb) {
+          bucketIndex.remove(affected);
+        } else if (isMergeableEntry(affected)) {
+          bucketIndex.add(affected);
+          newlyEligible.push(affected);
         }
       }
       if (samePartition) {
