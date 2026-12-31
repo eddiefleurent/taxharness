@@ -228,7 +228,12 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
               ? roundStateRatio({ num: BigInt(Math.min(allDays, entry.residentDays)), den: BigInt(allDays) }, 10_000n)
               : undefined;
           const apportionedTaxableCents = prorate(taxableIncomeCents);
-          const apportionedTaxBeforeCreditsCents = prorate(taxBeforeCreditsCents);
+          const apportionedTaxBeforeCreditsCents = computeProgressiveTaxCents(
+            apportionedTaxableCents,
+            jointBracket ? schedule.jointBounds : schedule.singleBounds,
+            schedule.rates,
+            input.roundingMode,
+          );
           const apportionedCtcCents = residencyRatio
             ? math.applyRationalRate(childTaxCreditCents, residencyRatio.num, residencyRatio.den)
             : 0;

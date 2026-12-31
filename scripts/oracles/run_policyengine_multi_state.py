@@ -26,7 +26,13 @@ def apportioned_tax(simulation, sim, case, resident_tax):
     income = total(sim, "adjusted_gross_income", year)
     deduction_share = 1.0 if method["deductions"] == "full" else ratio
     state_taxable = max(0.0, case["source"] - (income - taxable) * deduction_share)
-    credits = total(sim, method["taxVariable"], year) - resident_tax
+    refundable, resident_only, flat = (
+        sum(total(sim, name, year) for name in method.get(key, []))
+        for key in ("refundableCredits", "residentOnlyCredits", "unproratedTaxes")
+    )
+    credits = total(sim, method["taxVariable"], year) - (
+        resident_tax + refundable + resident_only - flat
+    )
 
     override = deepcopy(case["situation"])
     if method["entity"] == "person":
@@ -39,7 +45,7 @@ def apportioned_tax(simulation, sim, case, resident_tax):
             str(year): state_taxable
         }
     tax = total(simulation(situation=override), method["taxVariable"], year)
-    return max(0.0, tax - credits * ratio)
+    return max(0.0, tax - credits * ratio) - refundable * ratio + flat
 
 
 def ratio_of_tax(sim, case, resident_tax):

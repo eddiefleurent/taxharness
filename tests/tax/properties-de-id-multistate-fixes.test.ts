@@ -255,7 +255,7 @@ describe("Idaho credit for tax paid to other states (Form 39R Part C, Form 40)",
         }),
         "ID",
       );
-      const line42 = halfUp(BigInt(scheduleTaxCents(usd(120_000 - federalDeduction), schedule)), 2n);
+      const line42 = scheduleTaxCents(halfUp(BigInt(usd(120_000 - federalDeduction)), 2n), schedule);
       expect(row.otherStateTaxCreditCents).toBe(halfUp(BigInt(line42), 4n));
     }
   });
@@ -277,7 +277,7 @@ describe("Idaho credit for tax paid to other states (Form 39R Part C, Form 40)",
       }),
       "NY",
     );
-    const line42 = halfUp(BigInt(usd(100_000 - 31_500 - 9_622)) * 53n, 2_000n);
+    const line42 = halfUp(BigInt(usd(34_250 - 9_622)) * 53n, 1_000n);
     expect(row.otherStateTaxCredits.map((item) => item.nonresidentTaxPaidOnOverlapCents)).toEqual([line42 - usd(410)]);
   });
 });
@@ -471,5 +471,110 @@ describe("Idaho part-year grocery credit estimated from residentDays alone", () 
     expect(idRow(2025, { residentDays: 365 }).estimated).toBe(0);
     expect(idRow(2024, { residentDays: 366 }).estimated).toBe(0);
     expect(idRow(2024, { residentDays: 365 }).estimated).toBe(1);
+  });
+});
+
+describe("Idaho Form 43 direct tax schedule on apportioned taxable income (Idaho Code 63-3024, 63-3026A)", () => {
+  const stdDed: Record<2025 | 2026, Record<FilingStatus, number>> = {
+    2025: { single: 15_750, mfs: 15_750, hoh: 23_625, mfj: 31_500 },
+    2026: { single: 16_100, mfs: 16_100, hoh: 24_150, mfj: 32_200 },
+  };
+  const blindAddDed: Record<2025 | 2026, Record<FilingStatus, number>> = {
+    2025: { single: 2_000, mfs: 1_600, hoh: 2_000, mfj: 1_600 },
+    2026: { single: 2_050, mfs: 1_650, hoh: 2_050, mfj: 1_650 },
+  };
+  const zeroThreshold: Record<2025 | 2026, Record<FilingStatus, number>> = {
+    2025: { single: 4_811, mfs: 4_811, hoh: 9_622, mfj: 9_622 },
+    2026: { single: 4_938, mfs: 4_938, hoh: 9_876, mfj: 9_876 },
+  };
+  const roundRate = (amountCents: number, num: bigint, den: bigint, mode: "cents" | "wholeDollar") => {
+    const prod = BigInt(amountCents) * num;
+    if (mode === "wholeDollar") return Number(((prod + 50n * den) / (100n * den)) * 100n);
+    return Number((2n * prod + den) / (2n * den));
+  };
+
+  it("applies the full statutory zero-tax threshold directly to Form 43 taxable income across years, statuses, ratios, and rounding modes", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<2025 | 2026>(2025, 2026),
+        fc.constantFrom<FilingStatus>("single", "mfj", "mfs", "hoh"),
+        fc.constantFrom("part_year" as const, "nonresident" as const),
+        fc.constantFrom("cents" as const, "wholeDollar" as const),
+        fc.constantFrom(40_000, 65_000, 100_000, 180_000),
+        fc.oneof(fc.constantFrom(0, 500, 1_000, 1_400, 1_500, 2_500, 5_000, 10_000), fc.integer({ min: 1, max: 9_999 })),
+        fc.boolean(),
+        (taxYear, filingStatus, residency, roundingMode, wages, ratioBp, primaryBlind) => {
+          const entry = { state: "ID" as const, residency, apportionmentRatio: ratioBp / 10_000 };
+          const input = draft(taxYear, "ID", wages, 0, { filingStatus, roundingMode, primaryBlind, partYearStates: [entry] });
+          const result = calculateReturn(input);
+          const row = result.stateReturns?.find((r) => r.code === "ID");
+          if (!row) throw new Error("Missing ID return");
+
+          const ded = stdDed[taxYear][filingStatus] + (primaryBlind ? blindAddDed[taxYear][filingStatus] : 0);
+          const fullTaxableCents = Math.max(0, usd(wages - ded));
+          const expTaxableCents = roundRate(fullTaxableCents, BigInt(ratioBp), 10_000n, roundingMode);
+          const thresholdCents = usd(zeroThreshold[taxYear][filingStatus]);
+          const excessCents = Math.max(0, expTaxableCents - thresholdCents);
+          const expLine42Cents = roundRate(excessCents, 53_000n, 1_000_000n, roundingMode);
+          const expPbfCents = expTaxableCents > 0 && !primaryBlind ? PBF_CENTS : 0;
+
+          expect(row.formName).toBe("Form 43");
+          expect(row.taxableIncomeCents).toBe(expTaxableCents);
+          expect(amountOf(row, "3")).toBe(expLine42Cents);
+          expect(row.ostcEligibleTaxCents).toBe(expLine42Cents);
+          expect(row.totalTaxCents).toBe(expLine42Cents + expPbfCents);
+          if (expTaxableCents > 0 && expTaxableCents <= thresholdCents) {
+            expect(amountOf(row, "3")).toBe(0);
+            expect(row.totalTaxCents).toBe(primaryBlind ? 0 : PBF_CENTS);
+          }
+
+          const pdf = mapId43Fields(input, row, result, entry);
+          expect(pdf.text[ID_43_FIELDS.taxableIncome41]).toBe(String(Math.round(expTaxableCents / 100)));
+          expect(pdf.text[ID_43_FIELDS.tax42]).toBe(String(Math.round(expLine42Cents / 100)));
+        },
+      ),
+      { numRuns: 160 },
+    );
+  });
+
+  it("gives full zero-tax threshold to MFJ nonresidents at 50% and 10% ratios and caps part-year child tax credit at Line 42", () => {
+    for (const [taxYear, ded, threshold] of [
+      [2025, 31_500, 9_622],
+      [2026, 32_200, 9_876],
+    ] as const) {
+      const half = rowFor(
+        draft(taxYear, "ID", 100_000, 0, {
+          filingStatus: "mfj",
+          partYearStates: [{ state: "ID", residency: "nonresident", apportionmentRatio: 0.5 }],
+        }),
+        "ID",
+      );
+      const halfTaxable = usd((100_000 - ded) / 2);
+      expect(amountOf(half, "3")).toBe(halfUp(BigInt(halfTaxable - usd(threshold)) * 53n, 1_000n));
+
+      const tenth = rowFor(
+        draft(taxYear, "ID", 100_000, 0, {
+          filingStatus: "mfj",
+          partYearStates: [{ state: "ID", residency: "nonresident", apportionmentRatio: 0.1 }],
+        }),
+        "ID",
+      );
+      expect(tenth.taxableIncomeCents).toBe(usd((100_000 - ded) / 10));
+      expect(amountOf(tenth, "3")).toBe(0);
+      expect(tenth.totalTaxCents).toBe(PBF_CENTS);
+    }
+
+    const lowTaxWithCtc = rowFor(
+      draft(2025, "ID", 100_000, 0, {
+        filingStatus: "mfj",
+        ...children(3),
+        partYearStates: [{ state: "ID", residency: "part_year", apportionmentRatio: 0.15, residentDays: 365, residentMonths: 0 }],
+      }),
+      "ID",
+    );
+    const line42 = halfUp(BigInt(usd(10_275 - 9_622)) * 53n, 1_000n);
+    expect(amountOf(lowTaxWithCtc, "3")).toBe(line42);
+    expect(amountOf(lowTaxWithCtc, "4a")).toBe(line42);
+    expect(lowTaxWithCtc.totalTaxCents).toBe(PBF_CENTS);
   });
 });

@@ -17,6 +17,9 @@ export type OracleMethod =
       taxableVariable: string;
       taxVariable: string;
       deductions: "prorated" | "full";
+      refundableCredits?: readonly string[];
+      residentOnlyCredits?: readonly string[];
+      unproratedTaxes?: readonly string[];
     }
   | { kind: "scope_gap"; reason: string };
 
@@ -97,14 +100,30 @@ const STATE_METHODS: Partial<Record<FilingStateCode, Partial<Record<ApportionedR
   ),
   ID: {
     nonresident: {
-      method: { kind: "ratio_of_tax", residentOnlyCredits: ["id_grocery_credit"], unproratedTaxes: ["id_pbf"] },
+      method: {
+        kind: "apportioned_income",
+        entity: "tax_unit",
+        taxableVariable: "id_taxable_income",
+        taxVariable: "id_income_tax_before_non_refundable_credits",
+        deductions: "prorated",
+        residentOnlyCredits: ["id_grocery_credit"],
+        unproratedTaxes: ["id_pbf"],
+      },
       citation:
-        "2025 Idaho Form 43 instructions: nonresidents do not qualify for the food tax credit (line 63); $10 PBF tax is flat (line 52)",
+        "Idaho Code §§ 63-3024, 63-3026A and 2025 Form 43: tax schedule applied to Idaho taxable income (line 42); no food tax credit for nonresidents (line 63); flat $10 PBF (line 52)",
     },
     part_year: {
-      method: { kind: "ratio_of_tax", unproratedTaxes: ["id_pbf"] },
+      method: {
+        kind: "apportioned_income",
+        entity: "tax_unit",
+        taxableVariable: "id_taxable_income",
+        taxVariable: "id_income_tax_before_non_refundable_credits",
+        deductions: "prorated",
+        refundableCredits: ["id_grocery_credit"],
+        unproratedTaxes: ["id_pbf"],
+      },
       citation:
-        "2025 Idaho Form 43 instructions: the food tax credit is prorated for part-year residents (line 63); $10 PBF tax is flat (line 52)",
+        "Idaho Code §§ 63-3024, 63-3026A and 2025 Form 43: tax schedule applied to Idaho taxable income (line 42); food tax credit prorated (line 63); flat $10 PBF (line 52)",
     },
   },
   KY: both(

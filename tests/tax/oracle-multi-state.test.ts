@@ -12,6 +12,7 @@ import {
   summarizeTaxHarness,
   type TaxHarnessMultiState,
 } from "../../scripts/oracles/multi-state.js";
+import { methodFor } from "../../scripts/oracles/multi-state-methods.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { CALCULATED_STATES } from "../../src/tax/states/registry.js";
 
@@ -34,7 +35,8 @@ class Simulation:
 
     def calculate(self, name, year):
         fixed = {"adjusted_gross_income": 100000, "state_income_tax": 4000, "zz_refund": 200, "zz_flat": 10,
-                 "zz_taxable": 80000, "zz_taxable_person": 80000, "zz_gross": 4567}
+                 "zz_taxable": 80000, "zz_taxable_person": 80000, "zz_gross": 4567,
+                 "id_taxable_income": 64250, "id_grocery_credit": 155, "id_pbf": 10}
         override = self.filer.get(name) or self.head.get(name)
         if override:
             return [override[str(year)]]
@@ -44,6 +46,12 @@ class Simulation:
             return [0.05 * self.calculate("zz_taxable", year)[0] + 100]
         if name == "zz_before_credits_person":
             return [0.05 * self.calculate("zz_taxable_person", year)[0], 0]
+        if name == "zz_before_credits_high":
+            return [0.05 * self.calculate("zz_taxable", year)[0] + 500]
+        if name == "id_income_tax_before_non_refundable_credits":
+            return [0.053 * max(0, self.calculate("id_taxable_income", year)[0] - 4811)]
+        if name == "state_income_tax" and self.filer.get("idaho"):
+            return [0.053 * (64250 - 4811) - 155 + 10]
         return [fixed[name]]
 `;
 
@@ -140,6 +148,39 @@ describe("PolicyEngine multi-state bridge", () => {
       person: 1_600,
       home: 4_190,
     });
+  });
+});
+
+describe("PolicyEngine multi-state bridge credits and flat taxes on apportioned income", () => {
+  it("floors only nonrefundable credits, then prorates or drops refundable ones and adds flat taxes whole", () => {
+    const method = {
+      kind: "apportioned_income",
+      entity: "tax_unit",
+      taxableVariable: "zz_taxable",
+      taxVariable: "zz_before_credits_high",
+      deductions: "prorated",
+      unproratedTaxes: ["zz_flat"],
+    };
+    const result = runBridge([
+      bridgeCase("part_year", { ...method, refundableCredits: ["zz_refund"] }),
+      bridgeCase("nonresident", { ...method, residentOnlyCredits: ["zz_refund"] }),
+    ]);
+    expect(result.get("part_year")?.expected).toBe(1_906);
+    expect(result.get("nonresident")?.expected).toBe(1_986);
+  });
+
+  it("applies Idaho's schedule to Idaho taxable income instead of prorating resident tax", () => {
+    const idahoCase = (residency: "nonresident" | "part_year") => ({
+      id: residency,
+      year: 2025,
+      ratio: 0.25,
+      source: 25_000,
+      method: methodFor("ID", residency).method,
+      situation: { people: { primary: {} }, tax_units: { filer: { idaho: true } } },
+    });
+    const result = runBridge([idahoCase("nonresident"), idahoCase("part_year")]);
+    expect(result.get("nonresident")?.expected).toBe(606.33);
+    expect(result.get("part_year")?.expected).toBe(567.58);
   });
 });
 
