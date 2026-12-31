@@ -1,8 +1,9 @@
 import { normalizeStatutoryEmployeeW2s, SCHEDULE_E_EXPENSE_KEYS, w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
-import { ScheduleEPropertyInputSchema, type TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { ScheduleEPropertyInputSchema, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
+import { txfScheduleCAdjustments, txfScheduleEWithDepreciation } from "../federal/txf-deductions.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 
 export type TxfCategoryId =
@@ -107,10 +108,13 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     "stateWithheldCents",
   ]);
   const has1099Nec = anyAmount(includedByOwner(input.form1099Necs), ["box1NonemployeeCompensationCents", "box4FedWithheldCents"]);
+  const scheduleCAdjustments = txfScheduleCAdjustments(result, includesSpouse);
   const hasScheduleC =
     ((includesSpouse || input.scheduleCOwner !== "spouse") &&
       ((input.scheduleCNetProfitCents ?? 0) !== 0 || (input.scheduleCExpensesCents ?? 0) > 0)) ||
     (includesSpouse && (input.spouseScheduleCNetProfitCents ?? 0) !== 0) ||
+    scheduleCAdjustments.primaryExtraCents > 0 ||
+    scheduleCAdjustments.spouseExtraCents > 0 ||
     anyAmount(includedByOwner(input.scheduleCBusinesses), [
       "grossReceiptsCents",
       "returnsAndAllowancesCents",
@@ -167,10 +171,11 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
         safePositiveCents(f.box10PropertyTaxesCents) > 0,
     );
   const hasScheduleA = hasExplicitScheduleA || hasForm1098ScheduleA;
-  const scheduleEEntries = txfScheduleEEntries(
-    input.scheduleEProperties?.map((prop) => ScheduleEPropertyInputSchema.parse(prop)),
-    result?.federal.roundingMode ?? input.roundingMode ?? "cents",
-  );
+  const hydratedScheduleE =
+    result?.federal.form4562 && result.federal.form4562.scheduleEDepreciationCents > 0
+      ? txfScheduleEWithDepreciation(TaxReturnInputSchema.parse(input), result)
+      : { properties: input.scheduleEProperties?.map((prop) => ScheduleEPropertyInputSchema.parse(prop)), additionalRentalCents: 0 };
+  const scheduleEEntries = txfScheduleEEntries(hydratedScheduleE.properties, result?.federal.roundingMode ?? input.roundingMode ?? "cents");
   const reportableScheduleEAmounts = scheduleEEntries.filter((entry) => !entry.excluded).map((entry) => entry.amounts);
   const hasScheduleE =
     ((input.passiveActivities ?? []).length === 0 && (input.scheduleEOrdinaryIncomeCents ?? 0) !== 0) ||
@@ -250,7 +255,8 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
   if (has1099Nec) coveredFormStepKeys.push("form-1099-nec");
   if (has1099Misc) coveredFormStepKeys.push("form-1099-misc");
   if (hasScheduleA) coveredFormStepKeys.push("schedule-a");
-  if ((hasScheduleE || hasK1) && (input.passiveActivities?.length ?? 0) === 0) coveredFormStepKeys.push("schedule-e");
+  if ((hasScheduleE || hasK1) && (input.passiveActivities?.length ?? 0) === 0 && hydratedScheduleE.additionalRentalCents === 0)
+    coveredFormStepKeys.push("schedule-e");
 
   const manualEntryNotices: string[] = [];
   const movedStatutoryW2Cents = sumSafeCents(
@@ -345,5 +351,26 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     }
   }
 
+  if (hydratedScheduleE.additionalRentalCents < 0) {
+    manualEntryNotices.push(
+      `Form 4562 Schedule E depreciation (${formatUsd(Math.abs(hydratedScheduleE.additionalRentalCents))}) could not be attached to a Schedule E rental property in TXF; enter it manually on Schedule E and Form 4562 in desktop tax software.`,
+    );
+  }
+  const hasScheduleCForm4562 = scheduleCAdjustments.primaryDepreciationCents > 0 || scheduleCAdjustments.spouseDepreciationCents > 0;
+  const hasScheduleCForm8829 = scheduleCAdjustments.primaryHomeOfficeCents > 0 || scheduleCAdjustments.spouseHomeOfficeCents > 0;
+  const hasAttachedScheduleEForm4562 =
+    (result?.federal.form4562?.scheduleEDepreciationCents ?? 0) > 0 && hydratedScheduleE.additionalRentalCents === 0;
+  if (hasScheduleCForm4562 || hasScheduleCForm8829 || hasAttachedScheduleEForm4562) {
+    const parts: string[] = [];
+    if (hasScheduleCForm4562 || hasAttachedScheduleEForm4562) parts.push("Form 4562 asset depreciation schedules");
+    if (hasScheduleCForm8829) parts.push("Form 8829 home office details");
+    const placement =
+      hasScheduleCForm4562 || hasScheduleCForm8829
+        ? " and review Schedule C Line 13 (depreciation) and Line 30 (home office) placement"
+        : "";
+    manualEntryNotices.push(
+      `TXF carries computed deduction totals only; attach ${parts.join(" and ")}${placement} in desktop tax software.`,
+    );
+  }
   return { hasRecords: categories.length > 0, categories, formLabels, coveredFormStepKeys, manualEntryNotices };
 }

@@ -1,6 +1,8 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import type { RoundingMode, TaxReturnInput } from "../../tax/core/schemas.js";
+import type { TaxCalculationResult } from "../../tax/results.js";
+import { txfScheduleEWithDepreciation } from "../federal/txf-deductions.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import type { TxfRecord } from "./txf-record.js";
 
@@ -26,14 +28,15 @@ function includesSpouseFor(input: TaxReturnInput): boolean {
   return taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
 }
 
-export function scheduleERecords(input: TaxReturnInput, mode: RoundingMode): TxfRecord[] {
+export function scheduleERecords(input: TaxReturnInput, mode: RoundingMode, result?: TaxCalculationResult): TxfRecord[] {
   const records: TxfRecord[] = [];
   let line = 1;
   if ((input.passiveActivities ?? []).length === 0 && input.scheduleEOrdinaryIncomeCents !== 0) {
     records.push(...summaryRecords([[325, input.scheduleEOrdinaryIncomeCents]], line, "Schedule E"));
   }
+  const { properties } = txfScheduleEWithDepreciation(input, result);
   let copy = 0;
-  for (const { prop, amounts, excluded } of txfScheduleEEntries(input.scheduleEProperties, mode)) {
+  for (const { prop, amounts, excluded } of txfScheduleEEntries(properties, mode)) {
     if (excluded) continue;
     const label = prop.isRoyalty || prop.propertyType === "6" ? "Schedule E royalty" : "Schedule E rental";
     const boxes: Array<[number, number]> = [
