@@ -25,6 +25,7 @@ export function compactReceiptBundle(
       taxableIncomeCents: federal.taxableIncomeCents,
       totalTaxCents: federal.totalTaxCents,
       totalPaymentsCents: federal.totalPaymentsCents,
+      ...(balance.penaltyCents > 0 ? { estimatedTaxPenaltyCents: balance.penaltyCents } : {}),
       refundOrOwedCents: sumSafeCents([balance.refundCents, -balance.owedCents]),
     },
     receipts: headline.map(({ id, line, label, amountCents, citation, evidenceTier }) => ({

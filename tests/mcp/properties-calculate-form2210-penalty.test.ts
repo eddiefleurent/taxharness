@@ -93,11 +93,13 @@ describe("taxharness_calculate Form 2210 penalty summary", () => {
         const input = penaltyInput(mode, priorYearDollars, withheldDollars);
         const federal = calculate(input).federal;
         const engine = calculateReturn(input).federal;
-        expect(federal.refundOrOwedCents).toBe(engine.refundOrOwedCents);
-        expect(federal.refundOrOwedCents).toBeLessThan(0);
         expect(federal.estimatedTaxPenaltyCents).toBeGreaterThan(0);
-        expect(federal.amountDueWithPenaltyCents).toBe(-federal.refundOrOwedCents + (federal.estimatedTaxPenaltyCents ?? 0));
-        expect(federal.amountDueWithPenaltyCents).toBeGreaterThan(-federal.refundOrOwedCents);
+        expect(federal.refundOrOwedCents).toBe(
+          federal.totalPaymentsCents - federal.totalTaxCents - (federal.estimatedTaxPenaltyCents ?? 0),
+        );
+        expect(federal.refundOrOwedCents).toBeLessThan(engine.refundOrOwedCents);
+        expect(federal.amountDueWithPenaltyCents).toBe(-federal.refundOrOwedCents);
+        expect(federal.amountDueWithPenaltyCents).toBeGreaterThan(-engine.refundOrOwedCents);
       }),
       { numRuns: 40 },
     );

@@ -390,16 +390,22 @@ describe("MCP compact payloads and line-filtered receipts", () => {
       { overCents: 10_100, line: "37", selectors: ["37", "f1040.37"] },
     ]) {
       const input = late(taxCents + overCents);
-      const calculated = responseJson<{ federal: { estimatedTaxPenaltyCents: number } }>(
-        dispatchToolCall("taxharness_calculate", { input }),
-      );
+      const calculated = responseJson<{
+        federal: { totalPaymentsCents: number; totalTaxCents: number; estimatedTaxPenaltyCents: number; refundOrOwedCents: number };
+      }>(dispatchToolCall("taxharness_calculate", { input }));
       const netCents = overCents - calculated.federal.estimatedTaxPenaltyCents;
       expect(Math.sign(netCents)).toBe(line === "35a" ? 1 : -1);
+      expect(calculated.federal.refundOrOwedCents).toBe(netCents);
 
       const compact = assertParity(dispatchToolCall("taxharness_receipts", { input })) as ReceiptBundlePayload & {
-        totals: { refundOrOwedCents: number };
+        totals: { totalPaymentsCents: number; totalTaxCents: number; estimatedTaxPenaltyCents?: number; refundOrOwedCents: number };
       };
+      expect(compact.totals.estimatedTaxPenaltyCents).toBe(calculated.federal.estimatedTaxPenaltyCents);
+      expect(compact.totals.refundOrOwedCents).toBe(calculated.federal.refundOrOwedCents);
       expect(compact.totals.refundOrOwedCents).toBe(netCents);
+      expect(compact.totals.totalPaymentsCents - compact.totals.totalTaxCents - (compact.totals.estimatedTaxPenaltyCents ?? 0)).toBe(
+        compact.totals.refundOrOwedCents,
+      );
 
       for (const selector of selectors) {
         const payload = assertParity(dispatchToolCall("taxharness_receipts", { input, lines: [selector] })) as ReceiptBundlePayload;
