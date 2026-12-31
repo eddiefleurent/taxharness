@@ -1,9 +1,59 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
 import { d } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
-import type { TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { StateResidency, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import type { StateReturnLine } from "../../core/state-types.js";
 import { isJointSpouseReturn } from "../brackets.js";
+import { parseIsoDate } from "../move-dates.js";
+
+function daysBeforeYear(year: number): number {
+  const y = year - 1;
+  return 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400);
+}
+
+function isoSerial(year: number, month: number, day: number): number {
+  const offsets = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  return daysBeforeYear(year) + (offsets[month - 1] ?? 0) + (leap && month > 2 ? 1 : 0) + day;
+}
+
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
+  return [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 0;
+}
+
+function nmLictrDateSpanAtLeastSixMonths(startDate: string | undefined, endDate: string | undefined, taxYear: number): boolean | null {
+  if (!startDate || !endDate) return null;
+  const rawStart = parseIsoDate(startDate);
+  const rawEnd = parseIsoDate(endDate);
+  if (!rawStart || !rawEnd) return null;
+  const startYear = Math.max(rawStart.year, taxYear);
+  const startMonth = rawStart.year < taxYear ? 1 : rawStart.month;
+  const startDay = rawStart.year < taxYear ? 1 : rawStart.day;
+  const endYear = Math.min(rawEnd.year, taxYear);
+  const endMonth = rawEnd.year > taxYear ? 12 : rawEnd.month;
+  const endDay = rawEnd.year > taxYear ? 31 : rawEnd.day;
+  if (startYear > taxYear || endYear < taxYear) return false;
+  const startSerial = isoSerial(startYear, startMonth, startDay);
+  const endSerial = isoSerial(endYear, endMonth, endDay);
+  if (endSerial < startSerial) return null;
+  if (endSerial - startSerial + 1 >= 183) return true;
+  const targetZero = startYear * 12 + (startMonth - 1) + 6;
+  const targetYear = Math.floor(targetZero / 12);
+  const targetMonth = (targetZero % 12) + 1;
+  const targetDay = Math.min(startDay, daysInMonth(targetYear, targetMonth));
+  return endSerial >= isoSerial(targetYear, targetMonth, targetDay) - 1;
+}
+
+export function nmLictrResidencyStatus(entry: StateResidency | undefined, taxYear: number): { eligible: boolean; unverified: boolean } {
+  if (!entry || entry.residency === "full_year") return { eligible: true, unverified: false };
+  if (entry.residency !== "part_year") return { eligible: false, unverified: false };
+  if (entry.residentDays !== undefined) return { eligible: entry.residentDays >= 183, unverified: false };
+  const dateSpan = nmLictrDateSpanAtLeastSixMonths(entry.startDate, entry.endDate, taxYear);
+  if (dateSpan !== null) return { eligible: dateSpan, unverified: false };
+  if (entry.residentMonths !== undefined) return { eligible: entry.residentMonths >= 6, unverified: false };
+  return { eligible: true, unverified: true };
+}
 
 const NM_LICTR_UPPER_BOUNDS_DOLLARS = [
   1_000, 1_500, 2_500, 7_500, 8_000, 9_000, 10_000, 11_500, 13_000, 14_500, 16_500, 18_000, 19_500, 21_000, 23_000, 24_500, 26_000, 27_500,

@@ -264,7 +264,7 @@ describe("New Mexico part-year refundable credits are not prorated by Schedule P
     });
     const withShortDates = nmStateRow({
       ...base,
-      partYearStates: [{ state: "NM", residency: "part_year", startDate: "2025-01-01", endDate: "2025-07-01", apportionmentRatio: 0.5 }],
+      partYearStates: [{ state: "NM", residency: "part_year", startDate: "2025-01-01", endDate: "2025-06-29", apportionmentRatio: 0.5 }],
     });
 
     expect(ratioOnly.lines.find((line) => line.line === "24")?.amountCents ?? 0).toBeGreaterThan(0);
@@ -275,5 +275,30 @@ describe("New Mexico part-year refundable credits are not prorated by Schedule P
     expect(withLongDates.warnings.map((w) => w.code)).not.toContain("NM_LICTR_RESIDENCY_DURATION_REVIEW");
     expect(withShortDates.lines.find((line) => line.line === "24")?.amountCents ?? 0).toBe(0);
     expect(withShortDates.warnings.map((w) => w.code)).not.toContain("NM_LICTR_RESIDENCY_DURATION_REVIEW");
+  });
+
+  it("grants the full 2025 LICTR for six full calendar months from move dates even below 183 days", () => {
+    const base = nmFamilyDraft(2025, "cents", d(25_000), 2);
+    const withMonths = nmStateRow({
+      ...base,
+      partYearStates: [{ state: "NM", residency: "part_year", residentMonths: 6, apportionmentRatio: 0.4 }],
+    });
+    const sixCalendarMonths = nmStateRow({
+      ...base,
+      partYearStates: [{ state: "NM", residency: "part_year", startDate: "2025-01-01", endDate: "2025-06-30", apportionmentRatio: 0.4 }],
+    });
+    const lessThanSixCalendarMonths = nmStateRow({
+      ...base,
+      partYearStates: [{ state: "NM", residency: "part_year", startDate: "2025-01-01", endDate: "2025-06-29", apportionmentRatio: 0.4 }],
+    });
+    const withMonthsLictr = withMonths.lines.find((line) => line.line === "24")?.amountCents ?? 0;
+    const sixCalendarMonthsLictr = sixCalendarMonths.lines.find((line) => line.line === "24")?.amountCents ?? 0;
+    const lessThanSixCalendarMonthsLictr = lessThanSixCalendarMonths.lines.find((line) => line.line === "24")?.amountCents ?? 0;
+
+    expect(withMonthsLictr).toBeGreaterThan(0);
+    expect(sixCalendarMonthsLictr).toBe(withMonthsLictr);
+    expect(sixCalendarMonths.warnings.map((w) => w.code)).not.toContain("NM_LICTR_RESIDENCY_DURATION_REVIEW");
+    expect(lessThanSixCalendarMonthsLictr).toBe(0);
+    expect(lessThanSixCalendarMonths.warnings.map((w) => w.code)).not.toContain("NM_LICTR_RESIDENCY_DURATION_REVIEW");
   });
 });

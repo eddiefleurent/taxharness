@@ -19,13 +19,18 @@ import {
   splitRefundableCredits,
   stateLines,
 } from "../brackets.js";
-import { computeMoveDateProration } from "../move-dates.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { ratioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule, StateModuleOutput } from "../types.js";
-import { buildNmPartYearLines, buildNmWarnings, nmChildDayCareCreditCents, nmLictrCreditCents } from "./nm-tables.js";
+import {
+  buildNmPartYearLines,
+  buildNmWarnings,
+  nmChildDayCareCreditCents,
+  nmLictrCreditCents,
+  nmLictrResidencyStatus,
+} from "./nm-tables.js";
 
 interface NmYearParams {
   brackets: Record<FilingStatus, ProgressiveBracket[]>;
@@ -243,16 +248,7 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
   const wftcCents = nmNonresident ? 0 : math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, wftcPct, 100n);
   const rawCtcCents = nmNonresident ? 0 : nmChildTaxCreditCents(federal.agiCents, input.taxYear, nmChildTaxCreditQualifyingCount(input));
   const ctcCents = math.applyRationalRate(rawCtcCents, 1n, nm.separateDivisor);
-  const nmDateSpan =
-    nmEntry?.residency === "part_year" ? computeMoveDateProration(nmEntry.startDate, nmEntry.endDate, input.taxYear) : null;
-  const nmResidentDays = nmEntry?.residentDays ?? (nmDateSpan?.ok ? nmDateSpan.residentDays : undefined);
-  const nmLictrDurationUnverified =
-    nmEntry?.residency === "part_year" && nmResidentDays === undefined && nmEntry.residentMonths === undefined;
-  const nmLictrResidencyEligible =
-    !nmEntry ||
-    nmEntry.residency === "full_year" ||
-    (nmEntry.residency === "part_year" &&
-      (nmResidentDays !== undefined ? nmResidentDays >= 183 : nmEntry.residentMonths !== undefined ? nmEntry.residentMonths >= 6 : true));
+  const nmLictr = nmLictrResidencyStatus(nmEntry, input.taxYear);
   const taxExemptInterestCents = sumSafeCents([
     ...input.form1099Ints.map((f) => f.box8TaxExemptInterestCents),
     ...input.form1099Divs.map((f) => f.exemptInterestDividendsCents),
@@ -263,7 +259,7 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
     Math.max(0, sumSafeCents([federal.socialSecurityGrossCents ?? 0, -(federal.socialSecurityTaxableCents ?? 0)])),
   ]);
   const blindExemptionCount = (input.primaryBlind ? 1 : 0) + (isJointSpouseReturn(input) && input.spouseBlind ? 1 : 0);
-  const lictrCents = nmLictrResidencyEligible
+  const lictrCents = nmLictr.eligible
     ? nmLictrCreditCents(
         nmMgiCents,
         input.taxYear,
@@ -294,7 +290,7 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
     muniInterestWarnings: muni.muniInterestWarnings,
     childDayCareCents,
     lictrCents,
-    lictrDurationUnverified: nmLictrDurationUnverified,
+    lictrDurationUnverified: nmLictr.unverified,
     primaryCentenarian: nm.primaryCentenarian,
     spouseCentenarian: nm.spouseCentenarian,
     netLtcgCents: nm.netLtcgCents,
