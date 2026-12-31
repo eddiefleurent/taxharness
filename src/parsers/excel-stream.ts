@@ -28,11 +28,17 @@ import {
 } from "./excel-banners.js";
 import { cellText, parseMoneyOrNull } from "./excel-cell.js";
 import {
-  buildIncomeRecord,
+  closeIncomeBlock,
+  createIncomeSectionAccumulator,
   type ExcelImportOptions,
+  finalizeSheetIncomeBlocks,
+  finalizeWorkbookIncomeIdentities,
   IncomeIdentityCollector,
-  type IncomeSectionAccumulator,
+  observeIncomeBlockIdentity,
+  type PendingWorkbookIdentity,
   processIncomeBoxRow,
+  resetIncomeSectionSheet,
+  resetPendingIncomeIdentity,
 } from "./excel-labels.js";
 import type { Cell } from "./workbook.js";
 
@@ -75,9 +81,9 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
   const filename = options.filename ?? "";
   const result: ExcelImportResult = { capitalLots: [], form1099Ints: [], form1099Divs: [], warnings: [] };
   const workbookIdentityCollector = new IncomeIdentityCollector();
-  const pendingWorkbookIdentityRecords: object[] = [];
+  const pendingWorkbookIdentityRecords: PendingWorkbookIdentity[] = [];
   const pendingWorkbookPayerRecords: Array<Form1099Div | Form1099Int> = [];
-  const incomeAcc: IncomeSectionAccumulator = { block: undefined, blocks: [], pendingUnsupported: 0, incomeRowsSeen: 0 };
+  const incomeAcc = createIncomeSectionAccumulator();
 
   let sheetIndex = 0;
   let label = "Sheet 1";
@@ -116,6 +122,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
   };
 
   const openLotBlock = (row: string[], headerRowIndex: number, hasError: boolean): void => {
+    resetPendingIncomeIdentity(incomeAcc);
     const headerCols = columnsFor(row);
     if (isSplitGainsSummary(headerCols)) {
       throw new Error("Spreadsheet contains position totals. Export the individual tax lots.");
@@ -161,6 +168,9 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
   const processTextRow = (rowIndex: number, row: string[], hasError: boolean): void => {
     sheetIdentityCollector.observeRow(row);
     workbookIdentityCollector.observeRow(row);
+    if (!activeLotBlock && (sectionState.context === undefined || sectionState.context === "div" || sectionState.context === "int")) {
+      observeIncomeBlockIdentity(incomeAcc, row);
+    }
     const filledCells = row.filter((cell) => cell !== "");
     const filledCount = filledCells.length;
     const firstFilled = filledCells[0] ?? "";
@@ -285,13 +295,14 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
     }
 
     if (filledCount === 0 && !hasError) return;
-
     if (banner) {
       const titleContext = banner.context;
       if (hasBannerUpdate) {
+        const resetPending = sectionState.sawFormBanner;
         if (applySectionBanner(sectionState, banner, rowIndex, isDigitalContext)) {
-          incomeAcc.block = undefined;
-          incomeAcc.pendingUnsupported = 0;
+          const enteringNonIncome = sectionState.context !== undefined && sectionState.context !== "div" && sectionState.context !== "int";
+          const preservePreBanner = !resetPending && !enteringNonIncome && (banner.context !== undefined || banner.box !== undefined);
+          closeIncomeBlock(incomeAcc, resetPending || enteringNonIncome, preservePreBanner);
         }
       }
       if (reopen && (!titleContext || titleContext === "b" || titleContext === "da")) {
@@ -330,9 +341,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
       sheetContext = sectionState.context;
       warnedOtherForms = new Set<string>();
       warnedNoCoverageHeaders = new Set<number>();
-      incomeAcc.block = undefined;
-      incomeAcc.blocks = [];
-      incomeAcc.pendingUnsupported = 0;
+      resetIncomeSectionSheet(incomeAcc);
       sheetIdentityCollector = new IncomeIdentityCollector();
       activeLotBlock = undefined;
     },
@@ -356,41 +365,32 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
 
     onSheetEnd(): void {
       flushLotBlock();
-      const sheetIdentity = options.incomeIdentities ? sheetIdentityCollector.resolve() : undefined;
-      const sheetPayer = explicitBroker ? undefined : sheetIdentityCollector.resolvePayer();
-      const formPayer = explicitBroker ?? sheetPayer ?? broker;
-      for (const b of incomeAcc.blocks) {
-        const id = `xls-${b.context}-${sheetIndex + 1}-${b.title + 1}`;
-        const record = buildIncomeRecord(b, id, formPayer, label);
-        if (b.context === "div" && "box1aOrdinaryDividendsCents" in record) {
-          result.form1099Divs.push(record);
-        } else if (b.context === "int" && "box1InterestCents" in record) {
-          result.form1099Ints.push(record);
-        }
-        if (!explicitBroker && !sheetPayer) pendingWorkbookPayerRecords.push(record);
-        if (b.unsupported === 0 && options.incomeIdentities) {
-          if (sheetIdentity) options.incomeIdentities.set(record, sheetIdentity);
-          else pendingWorkbookIdentityRecords.push(record);
-        }
-      }
+      finalizeSheetIncomeBlocks(
+        incomeAcc.blocks,
+        sheetIndex,
+        label,
+        explicitBroker,
+        broker,
+        sheetIdentityCollector,
+        options.incomeIdentities,
+        result.form1099Divs,
+        result.form1099Ints,
+        pendingWorkbookPayerRecords,
+        pendingWorkbookIdentityRecords,
+      );
       if (sheetContext && (sheetContext === "div" || sheetContext === "int") && !incomeAcc.blocks.length) {
         result.warnings.push(`${label}: no 1099-${sheetContext.toUpperCase()} box rows recognized`);
       }
     },
 
     finish(): ExcelImportResult {
-      if (!explicitBroker && pendingWorkbookPayerRecords.length > 0) {
-        const workbookPayer = workbookIdentityCollector.resolvePayer();
-        if (workbookPayer) {
-          for (const record of pendingWorkbookPayerRecords) record.payer = workbookPayer;
-        }
-      }
-      if (options.incomeIdentities && pendingWorkbookIdentityRecords.length > 0) {
-        const workbookIdentity = workbookIdentityCollector.resolve();
-        if (workbookIdentity) {
-          for (const record of pendingWorkbookIdentityRecords) options.incomeIdentities.set(record, workbookIdentity);
-        }
-      }
+      finalizeWorkbookIncomeIdentities(
+        explicitBroker,
+        workbookIdentityCollector,
+        options.incomeIdentities,
+        pendingWorkbookPayerRecords,
+        pendingWorkbookIdentityRecords,
+      );
       if (!result.capitalLots.length && !result.form1099Divs.length && !result.form1099Ints.length && !incomeAcc.incomeRowsSeen) {
         throw new Error("Spreadsheet has no 1099-B lot table and no 1099-DIV or 1099-INT box rows");
       }

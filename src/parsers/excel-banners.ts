@@ -121,6 +121,7 @@ export interface SectionBannerState {
   coverage: SectionCoverage | undefined;
   outerCoverage: SectionCoverage | undefined;
   coverageHadLots: boolean;
+  sawFormBanner: boolean;
 }
 
 export interface RowFallbackFill {
@@ -196,11 +197,13 @@ export function initSectionBannerState(sheetName: string): SectionBannerState {
     coverage,
     outerCoverage: !term && coverage ? coverage : undefined,
     coverageHadLots: false,
+    sawFormBanner: false,
   };
 }
 
 export function applySectionBanner(state: SectionBannerState, banner: RowBanner, rowIndex: number, digitalContext: boolean): boolean {
   const prevContext = state.context;
+  if (banner.context !== undefined || banner.box !== undefined) state.sawFormBanner = true;
   const titleContext = banner.context;
   if (titleContext !== undefined) {
     if (titleContext === "other") {
