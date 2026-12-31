@@ -6,13 +6,8 @@ import type { FormFieldValues } from "../field-format.js";
 import { MT_FORM2_2026_EXTRA_OVERRIDES, mapMtForm2Fields, mtForm2FieldsForYear } from "./mt-form2-field-map.js";
 import { mapNe1040nFields, NE_1040N_FIELDS } from "./ne-ky-in-field-maps.js";
 import { mtPyNrLines, nePyNrLines } from "./pynr-mountain-east-lines.js";
-import {
-  apportionmentRatioOf,
-  otherStateCreditCentsOf,
-  stateLineCents,
-  statePaymentsTotal,
-  wholeDollarDigits,
-} from "./state-field-map-kit.js";
+import { apportionmentRatioOf, otherStateCreditCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
+import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 
 const w = wholeDollarDigits;
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
@@ -84,8 +79,10 @@ export function mapNe1040nFieldsPyNr(
   const fedAgi = r.federal.agiCents;
   const { fullTaxable, deduction, incomeBeforeAdjustments, increasing, decreasing } = nePyNrLines(input, s, r);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const refundable = s.refundableCreditsCents ?? 0;
-  const totalPayments = statePaymentsTotal(s);
+  const ptet = ptetPaymentExportAmounts(s);
+  const ostc = otherStateCreditCentsOf(s);
+  const prePtetTax = ptet.prePtetTaxCents;
+  const taxBeforeOstc = sumSafeCents([prePtetTax, ostc]);
   const text: Record<string, string> = {
     ...base.text,
     ...pairs([
@@ -98,20 +95,21 @@ export function mapNe1040nFieldsPyNr(
       [F.adjustmentsIncreasing, increasing],
       [F.adjustmentsDecreasing, decreasing],
       [F.taxableIncome, fullTaxable],
-      [F.taxBeforeCredits, s.totalTaxCents],
-      [F.taxBeforePersonalCredit, s.totalTaxCents],
+      [F.taxBeforeCredits, taxBeforeOstc],
+      [F.taxBeforePersonalCredit, taxBeforeOstc],
       [F.personalExemptionCredit, 0],
-      [F.otherStateCredit, otherStateCreditCentsOf(s)],
+      [F.otherStateCredit, ostc],
       [F.cdccNonrefundable, 0],
-      [F.totalNonrefundableCredits, otherStateCreditCentsOf(s)],
-      [F.taxAfterCredits, s.totalTaxCents],
+      [F.totalNonrefundableCredits, ostc],
+      [F.taxAfterCredits, prePtetTax],
       [F.withholdingW2, withholding],
+      [F.ptetCredit, ptet.ptetTotalCents],
       [F.estimatedPayments, s.estimatedPaymentsCents],
-      [F.eitcRefundable, refundable],
+      [F.eitcRefundable, ptet.nonPtetRefundableCents],
       [F.cdccRefundable, 0],
-      [F.totalPayments, totalPayments],
-      [F.actualTaxPaid, totalPayments],
-      [F.totalTaxPenalty, s.totalTaxCents],
+      [F.totalPayments, ptet.totalPaymentsCents],
+      [F.actualTaxPaid, ptet.totalPaymentsCents],
+      [F.totalTaxPenalty, prePtetTax],
       [F.amountOwed, s.amountOwedCents],
       [F.overpayment, s.refundCents],
       [F.refund, s.refundCents],
@@ -145,11 +143,12 @@ export function mapNe1040nSch3Fields(
   const { whole, frac5 } = splitRatio5(neSource, worldwideNeAgi);
   const exemptions = 1 + (isJoint(input) ? 1 : 0) + depCount(input);
   const personalCredit = exemptions * 17_100;
-  const fullTaxAfterPersonal = stateLineCents(s, "Full") ?? s.totalTaxCents;
+  const ptet = ptetPaymentExportAmounts(s);
+  const fullTaxAfterPersonal = stateLineCents(s, "Full") ?? ptet.prePtetTaxCents;
   const taxBeforePersonal = sumSafeCents([fullTaxAfterPersonal, personalCredit]);
   const fedEic = residency?.residency === "part_year" ? (r.federal.earnedIncomeCreditCents ?? 0) : 0;
   const fullEitc = mulRateHalfUp(fedEic, 10, 100);
-  const proratedEitc = s.refundableCreditsCents ?? 0;
+  const proratedEitc = ptet.nonPtetRefundableCents;
   const text: Record<string, string> = {
     ...pairs([
       [F.neSourceIncome1, neSource],
@@ -169,7 +168,7 @@ export function mapNe1040nSch3Fields(
       [F.taxAfterCredits6, taxBeforePersonal],
       [F.personalExemptionCredit7, personalCredit],
       [F.taxAfterPersonal8, fullTaxAfterPersonal],
-      [F.neIncomeTax9, s.totalTaxCents],
+      [F.neIncomeTax9, ptet.prePtetTaxCents],
       [F.eitcFederal11b, fedEic],
       [F.eitcFull11, fullEitc],
       [F.eitcProrated12, proratedEitc],
@@ -258,11 +257,13 @@ export function mapMtForm2FieldsPyNr(
       : mulRateHalfUp(mt.netLtcg, ratioMillionths, 1_000_000);
   const mtOrdinary = Math.max(0, sumSafeCents([mtTotalSource, -mtLtcg]));
   const everywhereOrd = Math.max(0, sumSafeCents([fedAgi, -mt.netLtcg]));
-  const fullTax = stateLineCents(s, "Full") ?? s.totalTaxCents;
+  const ptet = ptetPaymentExportAmounts(s);
+  const prePtetTax = ptet.prePtetTaxCents;
+  const fullTax = stateLineCents(s, "Full") ?? prePtetTax;
   const fullOrdTax = Math.max(0, sumSafeCents([fullTax, -mt.fullLtcgTax]));
   const mtOrdTax =
-    stateLineCents(s, "Ord") ?? Math.max(0, sumSafeCents([s.totalTaxCents, -mulRateHalfUp(mt.fullLtcgTax, ratioMillionths, 1_000_000)]));
-  const mtLtcgTax = stateLineCents(s, "LTCG") ?? Math.max(0, sumSafeCents([s.totalTaxCents, -mtOrdTax]));
+    stateLineCents(s, "Ord") ?? Math.max(0, sumSafeCents([prePtetTax, -mulRateHalfUp(mt.fullLtcgTax, ratioMillionths, 1_000_000)]));
+  const mtLtcgTax = stateLineCents(s, "LTCG") ?? Math.max(0, sumSafeCents([prePtetTax, -mtOrdTax]));
   const totalMtTax25 = sumSafeCents([mtOrdTax, mtLtcgTax]);
   const changeDate = partYear ? isoToMmDdYyyyDigits(residency?.startDate ?? residency?.endDate) : "";
   const text: Record<string, string> = {
@@ -276,7 +277,7 @@ export function mapMtForm2FieldsPyNr(
       [F.seniorExemption, mt.seniorExemption],
       [F.taxableIncome, mt.fullTaxable],
       [F.taxBeforeCredits, totalMtTax25],
-      [F.taxAfterCredits, s.totalTaxCents],
+      [F.taxAfterCredits, prePtetTax],
       [F.p2TaxableIncome, mt.fullTaxable],
       [F.p2LesserLtcg, mt.p2Lesser],
       ...(is2026Plus

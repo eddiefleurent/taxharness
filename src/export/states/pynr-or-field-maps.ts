@@ -5,6 +5,7 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import { orRegularExemptions, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
+import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 import { orFilingStatusRadios } from "./state-radio-maps.js";
 
 export const OR_40P_FIELDS = {
@@ -170,6 +171,22 @@ function orExemptionFields(F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS, c: Re
     [F.exemptionTotal]: String(c.total),
   };
 }
+function orCheckboxes(
+  F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS,
+  input: TaxReturnInputDraft,
+  c: ReturnType<typeof orRegularExemptions>,
+) {
+  return {
+    [F.age65PrimaryCheckbox]: isPrimaryAtLeastAge(input, 65),
+    [F.blindPrimaryCheckbox]: input.primaryBlind === true,
+    [F.age65SpouseCheckbox]: c.joint && isSpouseAtLeastAge(input, 65),
+    [F.blindSpouseCheckbox]: c.joint && input.spouseBlind === true,
+    [F.regularSelfCheckbox]: c.self,
+    [F.regularSpouseCheckbox]: c.spouse,
+    [F.claimableSelfCheckbox]: !c.self,
+    [F.claimableSpouseCheckbox]: c.joint && !c.spouse,
+  };
+}
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
 const isoToUs = (iso?: string): string | undefined => (iso ? iso.split("-").reverse().join("/") : undefined);
@@ -178,12 +195,14 @@ function percentParts(ratio: number): [string, string] {
   return [String(Math.floor(tenth / 10)), String(tenth % 10)];
 }
 function orCommon(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult) {
+  const ptet = ptetPaymentExportAmounts(s);
   const kicker = lineOf(s, s.formName === "Form OR-40-P" ? "56" : "57");
   const eitc = lineOf(s, "EITC");
   const kids = lineOf(s, "KIDS");
   const wfhdc = lineOf(s, "WFHDC");
-  const otherRefundable = Math.max(0, sumSafeCents([s.refundableCreditsCents ?? 0, -eitc, -kids, -kicker]));
-  const refundableOther = wfhdc > 0 ? sumSafeCents([wfhdc, Math.max(0, otherRefundable - wfhdc)]) : otherRefundable;
+  const otherRefundable = Math.max(0, sumSafeCents([ptet.nonPtetRefundableCents, -eitc, -kids, -kicker]));
+  const nonPtetOther = wfhdc > 0 ? sumSafeCents([wfhdc, Math.max(0, otherRefundable - wfhdc)]) : otherRefundable;
+  const refundableOther = sumSafeCents([nonPtetOther, ptet.ptetTotalCents]);
   const totalPayments = sumSafeCents([
     s.withholdingCents,
     s.localWithholdingCents ?? 0,
@@ -195,7 +214,40 @@ function orCommon(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalcul
   ]);
   const fedTaxSub = lineOf(s, "FED-SUB");
   const ss = r.federal.socialSecurityTaxableCents ?? 0;
-  return { ...orRegularExemptions(input), kicker, eitc, kids, refundableOther, totalPayments, fedTaxSub, ss };
+  const ptetWarn =
+    ptet.ptetTotalCents > 0
+      ? [
+          "OR_PTET_BUNDLED: Oregon pass-through entity tax credit is bundled on the other refundable credits line of this PDF export so total payments and balance reconcile to pre-PTET tax; verify Schedule OR-ASC-NP before filing.",
+        ]
+      : [];
+  return { ...orRegularExemptions(input), ptet, kicker, eitc, kids, refundableOther, totalPayments, fedTaxSub, ss, ptetWarn };
+}
+
+function orFillPayments(
+  put: (field: string, cents: number) => void,
+  F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS,
+  s: StateReturnResult,
+  c: ReturnType<typeof orCommon>,
+): void {
+  put(F.taxMinusStandard, c.ptet.prePtetTaxCents);
+  put(F.carryforwardCredits, 0);
+  put(F.taxAfterCredits, c.ptet.prePtetTaxCents);
+  put(F.kicker, c.kicker);
+  put(F.withholding, sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]));
+  put(F.priorYearApplied, 0);
+  put(F.estimatedPayments, s.estimatedPaymentsCents);
+  put(F.k1Estimated, 0);
+  put(F.eitc, c.eitc);
+  put(F.kidsCredit, c.kids);
+  put(F.otherRefundable, c.refundableOther);
+  put(F.totalPayments, c.totalPayments);
+  put(F.overpayment, s.refundCents);
+  put(F.netTax, s.amountOwedCents);
+  for (const f of [F.penaltyInterest, F.underpaymentInterest, F.totalPenaltyInterest]) put(f, 0);
+  put(F.amountOwed, s.amountOwedCents);
+  put(F.refund, s.refundCents);
+  for (const f of [F.appliedNextYear, F.donations, F.educationDeposits, F.refundTotal]) put(f, 0);
+  put(F.netRefund, s.refundCents);
 }
 
 export function mapOr40PFields(
@@ -256,41 +308,15 @@ export function mapOr40PFields(
   put(F.exemptionCredit, exemptionProrated);
   put(F.standardCredits, 0);
   put(F.totalStandardCredits, exemptionProrated);
-  put(F.taxMinusStandard, s.totalTaxCents);
-  put(F.carryforwardCredits, 0);
-  put(F.taxAfterCredits, s.totalTaxCents);
-  put(F.kicker, c.kicker);
-  put(F.withholding, sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]));
-  put(F.priorYearApplied, 0);
-  put(F.estimatedPayments, s.estimatedPaymentsCents);
-  put(F.k1Estimated, 0);
-  put(F.eitc, c.eitc);
-  put(F.kidsCredit, c.kids);
-  put(F.otherRefundable, c.refundableOther);
-  put(F.totalPayments, c.totalPayments);
-  put(F.overpayment, s.refundCents);
-  put(F.netTax, s.amountOwedCents);
-  for (const f of [F.penaltyInterest, F.underpaymentInterest, F.totalPenaltyInterest]) put(f, 0);
-  put(F.amountOwed, s.amountOwedCents);
-  put(F.refund, s.refundCents);
-  for (const f of [F.appliedNextYear, F.donations, F.educationDeposits, F.refundTotal]) put(f, 0);
-  put(F.netRefund, s.refundCents);
+  orFillPayments(put, F, s, c);
   return {
     text,
-    checkboxes: {
-      [F.age65PrimaryCheckbox]: isPrimaryAtLeastAge(input, 65),
-      [F.blindPrimaryCheckbox]: input.primaryBlind === true,
-      [F.age65SpouseCheckbox]: c.joint && isSpouseAtLeastAge(input, 65),
-      [F.blindSpouseCheckbox]: c.joint && input.spouseBlind === true,
-      [F.regularSelfCheckbox]: c.self,
-      [F.regularSpouseCheckbox]: c.spouse,
-      [F.claimableSelfCheckbox]: !c.self,
-      [F.claimableSpouseCheckbox]: c.joint && !c.spouse,
-    },
+    checkboxes: orCheckboxes(F, input, c),
     radios: orFilingStatusRadios("or-40_p2_1", input),
     warnings: [
       "OR_40P_INCOME_AGGREGATED: Oregon income detail on Lines 7 through 19 of this PDF export is aggregated on Line 7 in each column so Lines 20, 29, 31, and 34 equal the engine amounts; verify the Federal/Oregon column sourcing detail before filing.",
       "OR_40P_DEDUCTION_BUNDLED: Oregon standard/itemized deductions on Line 38 of this PDF export bundle the engine deduction amount (net of the federal tax subtraction on Line 40) so Line 43 equals the engine worldwide taxable income; verify Schedule OR-A and Line 38 before filing.",
+      ...c.ptetWarn,
     ],
   };
 }
@@ -354,41 +380,15 @@ export function mapOr40NFields(
   put(F.exemptionCredit, lineOf(s, "52"));
   put(F.standardCredits, 0);
   put(F.totalStandardCredits, lineOf(s, "52"));
-  put(F.taxMinusStandard, s.totalTaxCents);
-  put(F.carryforwardCredits, 0);
-  put(F.taxAfterCredits, s.totalTaxCents);
-  put(F.kicker, c.kicker);
-  put(F.withholding, sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]));
-  put(F.priorYearApplied, 0);
-  put(F.estimatedPayments, s.estimatedPaymentsCents);
-  put(F.k1Estimated, 0);
-  put(F.eitc, c.eitc);
-  put(F.kidsCredit, c.kids);
-  put(F.otherRefundable, c.refundableOther);
-  put(F.totalPayments, c.totalPayments);
-  put(F.overpayment, s.refundCents);
-  put(F.netTax, s.amountOwedCents);
-  for (const f of [F.penaltyInterest, F.underpaymentInterest, F.totalPenaltyInterest]) put(f, 0);
-  put(F.amountOwed, s.amountOwedCents);
-  put(F.refund, s.refundCents);
-  for (const f of [F.appliedNextYear, F.donations, F.educationDeposits, F.refundTotal]) put(f, 0);
-  put(F.netRefund, s.refundCents);
+  orFillPayments(put, F, s, c);
   return {
     text,
-    checkboxes: {
-      [F.age65PrimaryCheckbox]: isPrimaryAtLeastAge(input, 65),
-      [F.blindPrimaryCheckbox]: input.primaryBlind === true,
-      [F.age65SpouseCheckbox]: c.joint && isSpouseAtLeastAge(input, 65),
-      [F.blindSpouseCheckbox]: c.joint && input.spouseBlind === true,
-      [F.regularSelfCheckbox]: c.self,
-      [F.regularSpouseCheckbox]: c.spouse,
-      [F.claimableSelfCheckbox]: !c.self,
-      [F.claimableSpouseCheckbox]: c.joint && !c.spouse,
-    },
+    checkboxes: orCheckboxes(F, input, c),
     radios: orFilingStatusRadios("or-40_n_p1_35", input),
     warnings: [
       "OR_40N_INCOME_AGGREGATED: Oregon income detail on Lines 7 through 19 of this PDF export is aggregated on Line 7 in each column so Lines 20, 29, 31, and 34 equal the engine amounts; verify the Federal/Oregon column sourcing detail before filing.",
       "OR_40N_DEDUCTION_BUNDLED: Oregon standard/itemized deductions on Line 38 of this PDF export bundle the engine deduction amount (net of the federal tax subtraction on Line 40) so Line 42 (after multiplying by the Oregon percentage) plus Line 43 equals Line 44 and Line 36 minus Line 44 reconciles to Line 45; verify Schedule OR-A and Line 38 before filing.",
+      ...c.ptetWarn,
     ],
   };
 }

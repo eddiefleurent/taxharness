@@ -11,7 +11,14 @@ import {
   ok511NrDeductionLines,
   resolvePynrSourceIncomeRatio,
 } from "./pynr-midwest-south-lines.js";
-import { isoDateToMmDdYyyy, stateAdditionsCentsOf, stateLineCents, wholeDollarDigits as w } from "./state-field-map-kit.js";
+import {
+  isoDateToMmDdYyyy,
+  otherStateCreditCentsOf,
+  stateAdditionsCentsOf,
+  stateLineCents,
+  wholeDollarDigits as w,
+} from "./state-field-map-kit.js";
+import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 
 export const AL_40NR_FIELDS = {
   withholdingLine5a: "LINE5A",
@@ -125,8 +132,11 @@ export function mapAlForm40FieldsPy(
   const al = alPyNrDeductionLines(input, s, r, residency, true);
   const totalAdjustments = sumSafeCents([r.federal.agiCents, -al.alIncome]);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, s.refundableCreditsCents ?? 0]);
-  const overpaid = Math.max(0, sumSafeCents([totalPayments, -s.totalTaxCents]));
+  const ptet = ptetPaymentExportAmounts(s);
+  const ostc = otherStateCreditCentsOf(s);
+  const grossTax17 = sumSafeCents([ptet.prePtetTaxCents, ostc]);
+  const refundable = sumSafeCents([ptet.nonPtetRefundableCents, ptet.ptetTotalCents]);
+  const overpaid = Math.max(0, sumSafeCents([ptet.totalPaymentsCents, -ptet.prePtetTaxCents]));
   const begDate = isoDateToMmDdYyyy(residency?.startDate);
   const endDate = isoDateToMmDdYyyy(residency?.endDate);
   return {
@@ -141,14 +151,15 @@ export function mapAlForm40FieldsPy(
       [F.dependentExemption]: w(al.dependentExemption),
       [F.totalDeductions]: w(al.totalDeductions),
       [F.taxableIncome]: w(s.taxableIncomeCents),
-      [F.taxLine17]: w(s.totalTaxCents),
-      [F.netTaxDue]: w(s.totalTaxCents),
-      [F.totalTaxLiability]: w(s.totalTaxCents),
+      [F.taxLine17]: w(grossTax17),
+      [F.netTaxDue]: w(ptet.prePtetTaxCents),
+      [F.totalTaxLiability]: w(ptet.prePtetTaxCents),
       [F.withholding5a]: w(withholding),
       [F.withholdingTotal]: w(withholding),
       [F.estimatedPayments]: w(s.estimatedPaymentsCents),
-      [F.totalPayments]: w(totalPayments),
-      [F.adjustedTotalPayments]: w(totalPayments),
+      [F.refundableCredits]: w(refundable),
+      [F.totalPayments]: w(ptet.totalPaymentsCents),
+      [F.adjustedTotalPayments]: w(ptet.totalPaymentsCents),
       [F.amountOwed]: w(s.amountOwedCents),
       [F.overpaid]: w(overpaid),
       [F.refund]: w(s.refundCents),
@@ -176,8 +187,8 @@ export function mapAl40NrFields(
   const al = alPyNrDeductionLines(input, s, r, residency, false);
   const ratio = resolvePynrSourceIncomeRatio(s, r, residency);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, s.refundableCreditsCents ?? 0]);
-  const overpaid = Math.max(0, sumSafeCents([totalPayments, -s.totalTaxCents]));
+  const ptet = ptetPaymentExportAmounts(s);
+  const overpaid = Math.max(0, sumSafeCents([ptet.totalPaymentsCents, -ptet.prePtetTaxCents]));
   return {
     text: {
       [F.withholdingLine5a]: w(withholding),
@@ -196,12 +207,12 @@ export function mapAl40NrFields(
       [F.dependentExemption16]: w(al.dependentExemption),
       [F.totalDeductions17]: w(al.totalDeductions),
       [F.taxableIncome18]: w(s.taxableIncomeCents),
-      [F.taxDue19]: w(s.totalTaxCents),
-      [F.netTaxDue20]: w(s.totalTaxCents),
+      [F.taxDue19]: w(ptet.prePtetTaxCents),
+      [F.netTaxDue20]: w(ptet.prePtetTaxCents),
       [F.withholding21]: w(withholding),
       [F.estimated22]: w(s.estimatedPaymentsCents),
-      [F.totalPayments26]: w(totalPayments),
-      [F.adjustedTotalPayments28]: w(totalPayments),
+      [F.totalPayments26]: w(ptet.totalPaymentsCents),
+      [F.adjustedTotalPayments28]: w(ptet.totalPaymentsCents),
       [F.amountOwed29]: w(s.amountOwedCents),
       [F.overpaid31]: w(overpaid),
       [F.refund33]: w(s.refundCents),
@@ -214,7 +225,12 @@ export function mapAl40NrFields(
       [F.itemizedCheckbox]: al.itemized,
       [F.standardCheckbox]: !al.itemized,
     },
-    warnings: [],
+    warnings:
+      ptet.ptetTotalCents > 0
+        ? [
+            `AL_40NR_PTET_BUNDLED: Alabama Electing Pass-Through Entity credit of $${w(ptet.ptetTotalCents)} is included in Line 26 total payments on this Form 40NR PDF export; enter it on Line 25 refundable credits (Schedule EPT) before filing.`,
+          ]
+        : [],
   };
 }
 

@@ -5,6 +5,7 @@ import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { md505Checkboxes, mdUsesItemized } from "./state-checkbox-maps.js";
 import { stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
+import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 
 export const MD_505_FIELDS = {
   wagesFederal: "1. Fill in federal income loss of wages, salaries ips, etc",
@@ -98,9 +99,10 @@ export function mapMd505Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   const specialNonresidentTax = s.localTaxCents ?? lineOf(s, "32b");
   const povertyCredit = lineOf(s, "33");
   const capGainSurtax = lineOf(s, "32d");
+  const ptet = ptetPaymentExportAmounts(s);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const refundable = s.refundableCreditsCents ?? 0;
-  const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, refundable]);
+  const refundable = sumSafeCents([ptet.nonPtetRefundableCents, ptet.ptetTotalCents]);
+  const totalPayments = ptet.totalPaymentsCents;
   const nonWageIncome =
     (r.federal.taxableInterestCents ?? 0) +
     (r.federal.ordinaryDividendsCents ?? 0) +
@@ -112,6 +114,11 @@ export function mapMd505Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   if (nonWageIncome !== 0) {
     warnings.push(
       "MD505_INCOME_BUNDLED: Total income is entered on the wages line of this PDF export; verify the income columns on Page 2 before filing.",
+    );
+  }
+  if (ptet.ptetTotalCents > 0) {
+    warnings.push(
+      "MD505_PTET_BUNDLED: Maryland pass-through entity tax credit is bundled on Form 505 Line 46 (refundable credits) so Line 47 total payments and balance reconcile against pre-PTET tax on Line 42; verify Form 502CR Part CC before filing.",
     );
   }
   const text: Record<string, string> = {};
@@ -152,8 +159,8 @@ export function mapMd505Fields(input: TaxReturnInputDraft, s: StateReturnResult,
   put(F.povertyCredit33, povertyCredit);
   put(F.otherCredits34, 0);
   put(F.totalCredits36, povertyCredit);
-  put(F.taxAfterCredits37, s.totalTaxCents);
-  put(F.totalTaxContributions43, s.totalTaxCents);
+  put(F.taxAfterCredits37, ptet.prePtetTaxCents);
+  put(F.totalTaxContributions43, ptet.prePtetTaxCents);
   putSplit(F.withholdingDollars44, F.withholdingCents44, withholding);
   putSplit(F.estimatedDollars46, F.estimatedCents46, s.estimatedPaymentsCents);
   putSplit(F.refundableDollars48, F.refundableCents48, refundable);

@@ -12,6 +12,7 @@ import {
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
+import { ptetCreditExportAmounts } from "./state-ptet-export.js";
 import { wiExemptionCounts } from "./wi-mn-field-maps.js";
 
 export const WI_1NPR_FIELDS = {
@@ -327,7 +328,8 @@ export function mapUtTc40BFields(
   put(F.agiB, baseTaxable);
   text[F.ratio] = ratioText;
   const ostcCents = otherStateCreditCentsOf(s);
-  const apportionedBeforeOstc = sumSafeCents([s.totalTaxCents, ostcCents]);
+  const ptet = ptetCreditExportAmounts(s, ostcCents);
+  const apportionedBeforeOstc = sumSafeCents([ptet.prePtetTaxCents, ostcCents]);
   put(F.line40, fullTax);
   put(F.line41, apportionedBeforeOstc);
   const warnings: string[] = [

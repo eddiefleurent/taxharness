@@ -23,6 +23,7 @@ import {
 } from "./state-checkbox-maps.js";
 import { muniAddbackCentsOf } from "./state-field-map-kit.js";
 import type { StateAmountRounding, StateFieldRef, StateReconciliationDescriptor, StateTemplateSpec } from "./state-pdf-plan.js";
+import { prePtetTaxCents } from "./state-ptet-export.js";
 
 function readRefCents(issues: ExportReconciliationIssue[], text: Record<string, string>, ref: StateFieldRef, label: string): bigint {
   if (typeof ref === "string") return readFieldCents(issues, "state", text, ref);
@@ -106,7 +107,11 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
     },
     {
       field: MT_FORM2_SCH2_FIELDS.sch2TotalMtTax25,
-      expectedCents: (_i, s, _r, res) => (isPyOrNrResidency(res) ? s.totalTaxCents : undefined),
+      expectedCents: (_i, s, _r, res) => (isPyOrNrResidency(res) ? prePtetTaxCents(s) : undefined),
+    },
+    {
+      field: MT_2026_RECONCILE_FIELDS.taxAfterCredits,
+      expectedCents: (_i, s, _r, res) => (isPyOrNrResidency(res) ? prePtetTaxCents(s) : undefined),
     },
   ],
   radios: [
@@ -126,7 +131,6 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
       subtract: [MT_2026_RECONCILE_FIELDS.taxAfterCredits, MT_2026_RECONCILE_FIELDS.refund],
       equals: [],
       toleranceCents: 100,
-      when: (_i, _s, _r, res) => isFullYearResidency(res),
     },
     {
       label: "mt_taxable",

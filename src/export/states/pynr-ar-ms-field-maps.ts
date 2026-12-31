@@ -13,6 +13,7 @@ import {
   statePaymentsTotal,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
+import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 
 const w = wholeDollarDigits;
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
@@ -252,9 +253,16 @@ export function mapMs80205Fields(
   const scaledPct = Math.round(Math.min(1, Math.max(0, ratio)) * 1_000_000);
   const pctWhole = Math.min(99, Math.trunc(scaledPct / 10_000));
   const pctFrac = scaledPct >= 1_000_000 ? "9999" : String(scaledPct % 10_000).padStart(4, "0");
+  const ptet = ptetPaymentExportAmounts(s);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const refundableExcess = s.refundableCreditsCents ?? 0;
-  const totalPayments = statePaymentsTotal(s);
+  const passThroughCredit = sumSafeCents([ptet.nonPtetRefundableCents, ptet.ptetTotalCents]);
+  const totalPayments = ptet.totalPaymentsCents;
+  const warnings: string[] = [];
+  if (ptet.ptetTotalCents > 0 && ptet.nonPtetRefundableCents > 0) {
+    warnings.push(
+      "MS_80205_PTET_BUNDLED: Mississippi pass-through entity tax credit and other refundable credits are combined on Form 80-205 Line 28; verify Form 80-161 and Line 28 before filing.",
+    );
+  }
   const text: Record<string, string> = {
     [F.dependentsTotalLine7Count]: String(deps),
     [F.dependentsPlusBoxesLine9Count]: String(deps + boxesChecked),
@@ -277,15 +285,15 @@ export function mapMs80205Fields(
     [F.exemptionsSpouse18B]: "0",
     [F.taxableTaxpayer19A]: w(s.taxableIncomeCents),
     [F.taxableSpouse19B]: "0",
-    [F.incomeTaxDue20]: w(s.totalTaxCents),
+    [F.incomeTaxDue20]: w(ptet.prePtetTaxCents),
     [F.otherCredits21]: "0",
-    [F.netIncomeTax22]: w(s.totalTaxCents),
+    [F.netIncomeTax22]: w(ptet.prePtetTaxCents),
     [F.useTax23]: "0",
     [F.catastropheTax24]: "0",
-    [F.totalTaxDue25]: w(s.totalTaxCents),
+    [F.totalTaxDue25]: w(ptet.prePtetTaxCents),
     [F.withholding26]: w(withholding),
     [F.estimatedPayments27]: w(s.estimatedPaymentsCents),
-    [F.passThroughCredit28]: w(refundableExcess),
+    [F.passThroughCredit28]: w(passThroughCredit),
     [F.priorRefund29]: "0",
     [F.totalPayments30]: w(totalPayments),
     [F.overpayment31]: w(s.refundCents),
@@ -322,6 +330,6 @@ export function mapMs80205Fields(
       [F.spouseOver65Checkbox]: seniorSpouse,
       [F.spouseBlindCheckbox]: blindSpouse,
     },
-    warnings: [],
+    warnings,
   };
 }

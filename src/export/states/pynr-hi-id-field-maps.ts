@@ -14,6 +14,7 @@ import {
   statePaymentsTotal,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
+import { ptetCreditExportAmounts, ptetPaymentExportAmounts } from "./state-ptet-export.js";
 
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
@@ -148,7 +149,8 @@ export function mapId43Fields(
   const pbf = taxable > 0 && !blindPbfWaived ? 1_000 : 0;
   const totalTax53 = sumSafeCents([taxAfterCredits, pbf]);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, grocery]);
+  const ptet = ptetPaymentExportAmounts(s);
+  const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, grocery, ptet.ptetTotalCents]);
   const deps = depCount(input);
   const you = input.primaryClaimable === true ? 0 : 1;
   const sp = joint && input.spouseClaimable !== true ? 1 : 0;
@@ -203,6 +205,11 @@ export function mapId43Fields(
   if (pbf === 0 && taxable === 0) {
     warnings.push(
       "ID_43_PBF_PRINTED: Permanent Building Fund tax does not apply, but $10 is printed on Line 52 of Form 43; cross it out and verify Line 53 before filing.",
+    );
+  }
+  if (ptet.ptetTotalCents > 0) {
+    warnings.push(
+      `ID_43_PTET_BUNDLED: Idaho Affected Business Entity (ABE) / PTET credit of $${w(ptet.ptetTotalCents)} is included in Line 70 total payments on this Form 43 PDF export; enter it on the ABE/PTET payment line and attach Form ID K-1 before filing.`,
     );
   }
   return {
@@ -312,10 +319,15 @@ export function mapHiN15Fields(
   const fullStdCents = HI_STD_2025[input.filingStatus ?? "single"] ?? 440_000;
   const afterDed41 = Math.max(0, sumSafeCents([hiAgiB, -proratedDed]));
   const ostc = otherStateCreditCentsOf(s);
+  const ptet = ptetCreditExportAmounts(
+    s,
+    ostc,
+    `HI_N15_PTET_BUNDLED: Hawaii Pass-Through Entity Tax credit of $${w(s.ptetCreditAppliedCents ?? 0)} is included in Line 52 nonrefundable credits (Schedule CR) on this Form N-15 PDF export; attach Schedule CR before filing.`,
+  );
   const refundableExcess = s.refundableCreditsCents ?? 0;
-  const tax44 = sumSafeCents([s.totalTaxCents, ostc]);
+  const tax44 = sumSafeCents([ptet.prePtetTaxCents, ostc]);
   const adjusted51 = sumSafeCents([tax44, -refundableExcess]);
-  const balance53 = sumSafeCents([adjusted51, -ostc]);
+  const balance53 = sumSafeCents([adjusted51, -ptet.combinedNonrefundableCents]);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalPayments58 = sumSafeCents([withholding, s.estimatedPaymentsCents]);
   const text: Record<string, string> = {
@@ -342,7 +354,7 @@ export function mapHiN15Fields(
       [F.scheduleCrRefundable49, refundableExcess],
       [F.totalRefundable50, refundableExcess],
       [F.adjustedTaxLiability51, adjusted51],
-      [F.nonrefundableCredits52, ostc],
+      [F.nonrefundableCredits52, ptet.combinedNonrefundableCents],
       [F.balance53, balance53],
       [F.withholding54, withholding],
       [F.estimatedPayments55, s.estimatedPaymentsCents],
@@ -377,7 +389,7 @@ export function mapHiN15Fields(
     if (start) text[F.partYearFromDate] = start.replaceAll("-", "");
     if (end) text[F.partYearToDate] = end.replaceAll("-", "");
   }
-  const warnings: string[] = [];
+  const warnings: string[] = ptet.warning ? [ptet.warning] : [];
   if (statePaymentsTotal(s) !== sumSafeCents([totalPayments58, refundableExcess])) {
     warnings.push("HI_N15_CREDITS_BUNDLED: Verify Hawaii refundable credits on Lines 45-50 before filing.");
   }

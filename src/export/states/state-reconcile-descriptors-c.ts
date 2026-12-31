@@ -20,7 +20,13 @@ import {
 } from "./pynr-midwest-south-lines.js";
 import { mtPyNrLines, nePyNrLines } from "./pynr-mountain-east-lines.js";
 import { MT_FORM2_SCH2_FIELDS, NE_1040N_SCH3_FIELDS } from "./pynr-mt-ne-field-maps.js";
-import { isoDateToMmDdYyyy, stateLineCents } from "./state-field-map-kit.js";
+import {
+  isoDateToMmDdYyyy,
+  otherStateCreditCentsOf,
+  ptetCreditAppliedCentsOf,
+  ptetCreditTotalCentsOf,
+  stateLineCents,
+} from "./state-field-map-kit.js";
 import type {
   StateCheckboxReconcileCheck,
   StateDollarCentPairCheck,
@@ -28,6 +34,7 @@ import type {
   StateReconciliationDescriptor,
   StateTextReconcileCheck,
 } from "./state-pdf-plan.js";
+import { prePtetPairChecks, prePtetTaxCents, prePtetTaxExpected } from "./state-ptet-export.js";
 import { std } from "./state-reconcile-ostc.js";
 import { STATE_CHECKBOX_CHECKS } from "./state-reconcile-selections.js";
 import { IA_1040_FIELDS } from "./ut-ia-ks-field-maps.js";
@@ -76,7 +83,7 @@ export const IA_1040_PYNR_PAIRS: readonly StateDollarCentPairCheck[] = [
     label: "balanceAfterPartYear",
     dollarsField: IA_1040_FIELDS.balanceAfterPartYear,
     centsField: `${IA_1040_FIELDS.balanceAfterPartYear} (cents)`,
-    expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? s.totalTaxCents : undefined),
+    expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? prePtetTaxCents(s) : undefined),
   },
 ];
 
@@ -97,6 +104,8 @@ export const MO_1040_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
     field: MO_MO1040_FIELDS.allocatedY,
     expectedCents: (i, s, r, res) => (isPyOrNr(res) ? moPyNrIntermediateLines(i, s, r).subtotal : undefined),
   },
+  { field: MO_MO1040_FIELDS.totalTax, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? prePtetTaxCents(s) : undefined) },
+  { field: MO_MO1040_FIELDS.miscCredits, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? ptetCreditAppliedCentsOf(s) : undefined) },
 ];
 
 export const KS_K40_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
@@ -179,7 +188,8 @@ export const MT_FORM2_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
   { field: MT_FORM2_FIELDS.startingBase, expectedCents: (i, s, r, res) => (isPyOrNr(res) ? mtPyNrLines(i, s, r).startingBase : undefined) },
   { field: MT_FORM2_FIELDS.p2LtcgLowerTax, expectedCents: (i, s, r, res) => (isPyOrNr(res) ? mtPyNrLines(i, s, r).lowerTax : undefined) },
   { field: MT_FORM2_FIELDS.p2LtcgUpperTax, expectedCents: (i, s, r, res) => (isPyOrNr(res) ? mtPyNrLines(i, s, r).upperTax : undefined) },
-  { field: MT_FORM2_SCH2_FIELDS.sch2TotalMtTax25, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? s.totalTaxCents : undefined) },
+  { field: MT_FORM2_SCH2_FIELDS.sch2TotalMtTax25, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? prePtetTaxCents(s) : undefined) },
+  { field: MT_FORM2_FIELDS.taxAfterCredits, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? prePtetTaxCents(s) : undefined) },
 ];
 
 export const MT_FORM2_PYNR_CHECKBOXES: readonly StateCheckboxReconcileCheck[] = [
@@ -203,12 +213,12 @@ export const STATE_RECONCILE_DESCRIPTORS_C = {
   },
   al_40nr: std({
     taxable: AL_40NR_FIELDS.taxableIncome18,
-    tax: AL_40NR_FIELDS.netTaxDue20,
     withholdingWithLocal: AL_40NR_FIELDS.withholding21,
     estimated: AL_40NR_FIELDS.estimated22,
     refund: AL_40NR_FIELDS.refund33,
     owed: AL_40NR_FIELDS.amountOwed29,
     extra: [
+      ...prePtetPairChecks(AL_40NR_FIELDS.netTaxDue20, AL_40NR_FIELDS.adjustedTotalPayments28),
       { field: AL_40NR_FIELDS.alAgi12c, expectedCents: (i, s, r, res) => alPyNrDeductionLines(i, s, r, res, false).alIncome },
       { field: AL_40NR_FIELDS.deduction13, expectedCents: (i, s, r, res) => alPyNrDeductionLines(i, s, r, res, false).deduction },
       {
@@ -292,7 +302,10 @@ export const STATE_RECONCILE_DESCRIPTORS_C = {
         label: "nonresidentCredit",
         dollarsField: IA_126_FIELDS.nonresidentCreditLine34,
         centsField: `${IA_126_FIELDS.nonresidentCreditLine34} (cents)`,
-        expectedCents: (_i, s) => Math.max(0, sumSafeCents([stateLineCents(s, "Full") ?? s.totalTaxCents, -s.totalTaxCents])),
+        expectedCents: (_i, s) => {
+          const prePtet = prePtetTaxCents(s);
+          return Math.max(0, sumSafeCents([stateLineCents(s, "Full") ?? prePtet, -prePtet]));
+        },
       },
     ],
     checkboxes: STATE_CHECKBOX_CHECKS.ia_126,
@@ -310,6 +323,19 @@ export const STATE_RECONCILE_DESCRIPTORS_C = {
     estimated: ID_43_FIELDS.estimatedPayments67,
     refund: ID_43_FIELDS.refund76,
     owed: ID_43_FIELDS.totalDue74,
+    extra: [
+      {
+        field: ID_43_FIELDS.totalPayments70,
+        expectedCents: (_i, s) =>
+          sumSafeCents([
+            s.withholdingCents,
+            s.localWithholdingCents ?? 0,
+            s.estimatedPaymentsCents,
+            stateLineCents(s, "4b") ?? 0,
+            ptetCreditTotalCentsOf(s),
+          ]),
+      },
+    ],
     checkboxes: [
       { field: ID_43_FIELDS.yourselfPartYearCheckbox, expected: (_i, _s, _r, res) => res?.residency === "part_year" },
       { field: ID_43_FIELDS.yourselfNonresidentCheckbox, expected: (_i, _s, _r, res) => res?.residency !== "part_year" },
@@ -322,6 +348,13 @@ export const STATE_RECONCILE_DESCRIPTORS_C = {
     estimated: HI_N15_FIELDS.estimatedPayments55,
     refund: HI_N15_FIELDS.refund64a,
     owed: HI_N15_FIELDS.amountOwed65,
+    extra: [
+      {
+        field: HI_N15_FIELDS.nonrefundableCredits52,
+        expectedCents: (_i, s) => sumSafeCents([otherStateCreditCentsOf(s), ptetCreditAppliedCentsOf(s)]),
+      },
+      { field: HI_N15_FIELDS.balance53, expectedCents: (_i, s) => sumSafeCents([s.totalTaxCents, -(s.refundableCreditsCents ?? 0)]) },
+    ],
     textFields: [
       { field: HI_N15_FIELDS.partYearMark, expected: (_i, _s, _r, res) => (res?.residency === "part_year" ? "X" : "") },
       { field: HI_N15_FIELDS.nonresidentMark, expected: (_i, _s, _r, res) => (res?.residency === "part_year" ? "" : "X") },
@@ -331,7 +364,7 @@ export const STATE_RECONCILE_DESCRIPTORS_C = {
     fields: [
       { field: NE_1040N_SCH3_FIELDS.ratioFedAgi, expectedCents: (_i, _s, r) => r.federal.agiCents },
       { field: NE_1040N_SCH3_FIELDS.neTaxableIncome5, expectedCents: (_i, s) => stateLineCents(s, "Base") ?? s.taxableIncomeCents },
-      { field: NE_1040N_SCH3_FIELDS.neIncomeTax9, expectedCents: (_i, s) => s.totalTaxCents },
+      { field: NE_1040N_SCH3_FIELDS.neIncomeTax9, expectedCents: prePtetTaxExpected },
     ],
   },
   de_200_02: std({

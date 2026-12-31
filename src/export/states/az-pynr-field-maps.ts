@@ -5,7 +5,14 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import { azDeductionOutcome, positiveNetLongTermGainCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues, RadioFieldValue } from "../field-format.js";
 import { parseExportInput } from "../parse-export-input.js";
-import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
+import {
+  apportionedCentsByRatio,
+  apportionmentRatioOf,
+  ptetCreditCarryforwardCentsOf,
+  stateLineCents,
+  wholeDollarDigits,
+} from "./state-field-map-kit.js";
+import { ptetCreditExportAmounts } from "./state-ptet-export.js";
 import { az140NrRadios, az140PyRadios } from "./state-radio-maps.js";
 
 const w = wholeDollarDigits;
@@ -167,6 +174,11 @@ function mapAzPyNrFields(
   const azAgi52 = Math.max(0, sumSafeCents([afterSub, -exemptionsProrated]));
   const grossTax = mulRateHalfUp(s.taxableIncomeCents, 25, 1000);
   const depCredit = stateLineCents(s, "59") ?? stateLineCents(s, "49") ?? 0;
+  const ptet = ptetCreditExportAmounts(
+    s,
+    depCredit,
+    `AZ_PYNR_PTET_BUNDLED: Arizona Pass-Through Entity Tax credit of $${w(s.ptetCreditAppliedCents ?? 0)} (Form 355 / Form 301) is combined with Line 59 nonrefundable credits on this PDF export so the balance of tax equals the engine tax; enter it on the Form 301 nonrefundable credits line and attach Form 355/301 before filing.`,
+  );
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const refundable = s.refundableCreditsCents ?? 0;
   const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, refundable]);
@@ -182,6 +194,11 @@ function mapAzPyNrFields(
     warnings.push(
       "AZ_PYNRC_CHARITABLE_ITEMIZED_BUNDLED: Arizona charitable standard-deduction add-on is $0 on Line 54 of this PDF export because itemized deductions are claimed instead; verify Line 53 against the Arizona itemized worksheet before filing.",
     );
+  }
+  if (ptet.warning) warnings.push(ptet.warning);
+  const azPtetCf = ptetCreditCarryforwardCentsOf(s);
+  if (azPtetCf > 0) {
+    warnings.push(`AZ_PTET_CARRYFORWARD: $${w(azPtetCf)} unused Arizona PTET credit (Form 355) carries forward.`);
   }
   const text: Record<string, string> = {};
   const put = (field: string, cents: number): void => {
@@ -209,7 +226,7 @@ function mapAzPyNrFields(
   put(AZ_140PY_FIELDS.taxableIncome55, s.taxableIncomeCents);
   put(AZ_140PY_FIELDS.tax56, grossTax);
   put(AZ_140PY_FIELDS.taxSubtotal58, grossTax);
-  put(AZ_140PY_FIELDS.dependentCredit59, depCredit);
+  put(AZ_140PY_FIELDS.dependentCredit59, ptet.combinedNonrefundableCents);
   put(spec.balanceOfTax, s.totalTaxCents);
   put(spec.withholding, withholding);
   put(spec.estimatedPayments, s.estimatedPaymentsCents);
