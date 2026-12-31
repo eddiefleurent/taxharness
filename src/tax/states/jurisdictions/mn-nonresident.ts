@@ -1,9 +1,10 @@
+import type { EngineWarning } from "../../core/engine-warning.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { StateResidency, TaxReturnInput } from "../../core/schemas.js";
 import { clampUnit, roundStateRatio, ZERO } from "../apportionment-ratio.js";
 import { stateLines } from "../brackets.js";
-import { MN_STANDARD_DEDUCTION_CENTS, mnSpouseEarnedCents } from "../mn-tables.js";
+import { isMnDependentFiler, isMnRentersTaxYear, MN_STANDARD_DEDUCTION_CENTS, mnSpouseEarnedCents } from "../mn-tables.js";
 import type { StateApportionment } from "../part-year-methods.js";
 import type { StateReturnLine } from "../types.js";
 import { mnRentersCreditCents } from "./mn-credits.js";
@@ -23,6 +24,7 @@ interface MnScheduleM1NrInputs {
   marriageCreditCents: number;
   workingFamilyCreditCents: number;
   dependentCareCreditCents: number;
+  rentersAdditionsCents: number;
   additionLines: readonly (readonly [string, string, number])[];
   formM1: { deductionCents: number; stateRefundCents: number; subtractionsCents: number };
 }
@@ -89,7 +91,15 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
           : entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
             ? math.line(entry.stateSourceIncomeCents)
             : prorate(mn.federalAgiCents);
-      const rentersCreditCents = entry.residency === "part_year" ? mnRentersCreditCents(input, residentPeriodAgiCents, math) : 0;
+      const residentPeriodAdditionsCents = prorate(mn.rentersAdditionsCents);
+      const rentersCreditCents =
+        entry.residency === "part_year" ? mnRentersCreditCents(input, residentPeriodAgiCents, math, residentPeriodAdditionsCents) : 0;
+      const partYearRentersAdditionsWarning =
+        entry.residency === "part_year" &&
+        isMnRentersTaxYear(input.taxYear) &&
+        !isMnDependentFiler(input) &&
+        math.line(input.mnRentPaidCents ?? 0) > 0 &&
+        mn.rentersAdditionsCents > 0;
       const refundableTotalCents = sumSafeCents([
         entry.residency === "part_year" ? prorate(mn.workingFamilyCreditCents) : 0,
         math.applyRationalRate(mn.dependentCareCreditCents, careRatio.num, careRatio.den),
@@ -131,6 +141,26 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
         ...(refundableTotalCents > 0 ? [["22", "Minnesota refundable credits (Schedule M1REF)", refundableTotalCents] as const] : []),
         ["M1 12", "Minnesota total income tax", totalTaxCents],
       ]);
+      const warnings: EngineWarning[] = [
+        ...(mn.excessNiiCents > 0 && ratio.num > 0n
+          ? [
+              {
+                code: "MN_NIIT_APPORTIONMENT_REVIEW" as const,
+                message:
+                  "Minnesota 1% net investment income tax is apportioned using MN-allocable NII / total NII on Schedule NIIT; verify Minnesota-sourced net investment income before filing.",
+              },
+            ]
+          : []),
+        ...(partYearRentersAdditionsWarning
+          ? [
+              {
+                code: "MN_RENTERS_PART_YEAR_ADDITIONS_REVIEW" as const,
+                message:
+                  "Minnesota part-year Schedule M1RENT household income additions (Lines 2–5) were prorated using the Minnesota residency ratio; verify actual resident-period nontaxable Social Security, retirement deferrals/deductions, and tax-exempt interest on Schedule M1RENT.",
+              },
+            ]
+          : []),
+      ];
       return {
         formName: "Minnesota Form M1 (Schedule M1NR)",
         taxableIncomeCents: prorateTax(mn.taxableIncomeCents),
@@ -138,19 +168,9 @@ export function mnScheduleM1Nr(input: TaxReturnInput, mn: MnScheduleM1NrInputs, 
         ostcEligibleTaxCents: taxAfterMarriageCents,
         ...(absorbedRefundableCreditsCents > 0 ? { absorbedRefundableCreditsCents } : {}),
         ...(refundableCreditsCents > 0 ? { refundableCreditsCents } : {}),
-        ...(absorbedRefundableCreditsCents > 0 ? { absorbedRefundableCreditsCents } : {}),
         paymentLines: { withholding: "20", estimated: "21", refund: "24", owed: "26" },
         lines,
-        ...(mn.excessNiiCents > 0 &&
-          ratio.num > 0n && {
-            warnings: [
-              {
-                code: "MN_NIIT_APPORTIONMENT_REVIEW" as const,
-                message:
-                  "Minnesota 1% net investment income tax is apportioned using MN-allocable NII / total NII on Schedule NIIT; verify Minnesota-sourced net investment income before filing.",
-              },
-            ],
-          }),
+        ...(warnings.length > 0 ? { warnings } : {}),
       };
     },
   };
