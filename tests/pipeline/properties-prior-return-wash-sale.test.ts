@@ -127,7 +127,8 @@ it("merges distinct same-year wash-sale lots across permutations, deduplicates s
     normalizePriorSummary({ priorTaxYear: 2025, deferredWashSaleLots: secondHalf, deferredWashSaleBasisCents: 30_000 }),
   ]);
   expect(capped?.summary.deferredWashSaleLots?.length).toBe(500);
-  expect(capped?.summary.deferredWashSaleBasisCents).toBe(50_000);
+  expect(capped?.summary.deferredWashSaleBasisCents).toBe(60_000);
+  expect(capped?.conflicts).toEqual([]);
   expect(PriorYearReturnSummarySchema.parse(capped?.summary).deferredWashSaleLots?.length).toBe(500);
 });
 
@@ -181,6 +182,57 @@ it("flags conflicts and emits warnings for differing wash-sale basis, filing sta
       ]);
       expect(matching?.conflicts).toEqual([]);
       expect(priorReturnConflictWarnings(matching)).toEqual([]);
+    },
+  });
+});
+
+const washLot = (id: string, cents: number) => ({
+  acquisitionId: `acq-${id}`,
+  lossLotId: `loss-${id}`,
+  securityKey: "VTI",
+  microShares: 1_000_000,
+  basisAdjustmentCents: cents,
+  tackedAcquiredDate: "2025-01-02",
+});
+
+const washSummary = (basis: number | undefined, lots: ReturnType<typeof washLot>[] = []) =>
+  normalizePriorSummary({
+    priorTaxYear: 2025,
+    ...(basis !== undefined ? { deferredWashSaleBasisCents: basis } : {}),
+    ...(lots.length > 0 ? { deferredWashSaleLots: lots } : {}),
+  });
+
+it("never lowers a reported wash-sale total and warns only when totals cannot be reconciled from lots", () => {
+  runProperty({
+    name: "prior-return wash-sale unitemized basis and disjoint lots",
+    baseSeed: 53362,
+    runs: 60,
+    generate: (rng) => ({ first: rng.int(1, 500_000), second: rng.int(1, 500_000), unitemized: rng.int(1, 500_000) }),
+    check: ({ first, second, unitemized }) => {
+      const reported = first + unitemized;
+      const partial = washSummary(reported, [washLot("a", first)]);
+      for (const batch of [
+        [partial, washSummary(undefined)],
+        [washSummary(undefined), partial],
+      ]) {
+        const merged = mergePriorReturnSummaries(batch);
+        expect(merged?.summary.deferredWashSaleBasisCents).toBe(reported);
+        expect(merged?.conflicts).toEqual([]);
+      }
+
+      const disjoint = mergePriorReturnSummaries([washSummary(first, [washLot("a", first)]), washSummary(second, [washLot("b", second)])]);
+      expect(disjoint?.summary.deferredWashSaleBasisCents).toBe(first + second);
+      expect(priorReturnConflictWarnings(disjoint)).toEqual([]);
+
+      const ambiguous = mergePriorReturnSummaries([partial, washSummary(second, [washLot("b", second)])]);
+      expect(ambiguous?.summary.deferredWashSaleBasisCents).toBeGreaterThanOrEqual(Math.max(reported, first + second));
+      expect(priorReturnConflictWarnings(ambiguous).length).toBe(reported === second ? 0 : 1);
+
+      const overlapping = mergePriorReturnSummaries([
+        washSummary(first, [washLot("a", first)]),
+        washSummary(first + unitemized, [washLot("a", first + unitemized)]),
+      ]);
+      expect(overlapping?.conflicts).toEqual(["deferredWashSaleLots (overlapping lots disagree)"]);
     },
   });
 });

@@ -22,6 +22,10 @@ function deferredWashSaleLotKey(lot: DeferredWashSaleLot): string {
   ]);
 }
 
+function lotBasisCents(lots: readonly DeferredWashSaleLot[]): number {
+  return sumSafeCents(lots.map((lot) => lot.basisAdjustmentCents));
+}
+
 function mergeDeferredWashSales(sameYear: readonly PriorYearReturnSummary[]): {
   deferredWashSaleLots?: DeferredWashSaleLot[];
   deferredWashSaleBasisCents?: number;
@@ -33,21 +37,45 @@ function mergeDeferredWashSales(sameYear: readonly PriorYearReturnSummary[]): {
       if (!uniqueLots.has(key)) uniqueLots.set(key, lot);
     }
   }
-  if (uniqueLots.size > 0) {
-    const mergedLots = [...uniqueLots.entries()]
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .slice(0, MAX_DEFERRED_WASH_SALE_LOTS)
-      .map(([, lot]) => lot);
-    return {
-      deferredWashSaleLots: mergedLots,
-      deferredWashSaleBasisCents: sumSafeCents(mergedLots.map((lot) => lot.basisAdjustmentCents)),
-    };
+  const allLots = [...uniqueLots.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, lot]) => lot);
+  const basisCents = Math.max(lotBasisCents(allLots), ...sameYear.map((s) => s.deferredWashSaleBasisCents ?? 0));
+  return {
+    ...(allLots.length > 0 ? { deferredWashSaleLots: allLots.slice(0, MAX_DEFERRED_WASH_SALE_LOTS) } : {}),
+    ...(allLots.length > 0 || basisCents > 0 ? { deferredWashSaleBasisCents: basisCents } : {}),
+  };
+}
+
+function overlappingLotsDisagree(sameYear: readonly PriorYearReturnSummary[]): boolean {
+  const seen = new Map<string, string>();
+  for (const summary of sameYear) {
+    const versions = new Map<string, string[]>();
+    for (const lot of summary.deferredWashSaleLots ?? []) {
+      const identity = JSON.stringify([lot.acquisitionId, lot.lossLotId, lot.securityKey]);
+      versions.set(identity, [...(versions.get(identity) ?? []), deferredWashSaleLotKey(lot)]);
+    }
+    for (const [identity, keys] of versions) {
+      const version = keys.sort().join();
+      const prior = seen.get(identity);
+      if (prior !== undefined && prior !== version) return true;
+      seen.set(identity, version);
+    }
   }
-  const positiveBases = sameYear.map((s) => s.deferredWashSaleBasisCents).filter((v): v is number => v !== undefined && v > 0);
-  if (positiveBases.length > 0) {
-    return { deferredWashSaleBasisCents: Math.max(...positiveBases) };
+  return false;
+}
+
+function washSaleConflicts(sameYear: readonly PriorYearReturnSummary[]): string[] {
+  const conflicts: string[] = [];
+  if (overlappingLotsDisagree(sameYear)) conflicts.push("deferredWashSaleLots (overlapping lots disagree)");
+  const reported = sameYear.flatMap((s) => {
+    const itemized = lotBasisCents(s.deferredWashSaleLots ?? []);
+    const total = s.deferredWashSaleBasisCents ?? itemized;
+    return total > 0 ? [{ total, unexplained: total !== itemized }] : [];
+  });
+  const totals = [...new Set(reported.map((r) => r.total))];
+  if (totals.length > 1 && reported.some((r) => r.unexplained)) {
+    conflicts.push(`deferredWashSaleBasisCents (${totals.join(" vs ")} cents)`);
   }
-  return {};
+  return conflicts;
 }
 
 function priorReturnConflicts(sameYear: readonly PriorYearReturnSummary[]): string[] {
@@ -62,8 +90,7 @@ function priorReturnConflicts(sameYear: readonly PriorYearReturnSummary[]): stri
     const values = [...new Set(sameYear.map((s) => s[key]).filter((v) => v !== undefined && v !== 0))];
     if (values.length > 1) conflicts.push(`${key} (${values.join(" vs ")} cents)`);
   }
-  const washBasisValues = [...new Set(sameYear.map((s) => s.deferredWashSaleBasisCents).filter((v) => v !== undefined && v > 0))];
-  if (washBasisValues.length > 1) conflicts.push(`deferredWashSaleBasisCents (${washBasisValues.join(" vs ")} cents)`);
+  conflicts.push(...washSaleConflicts(sameYear));
   for (const key of ["agiCents", "totalTaxCents"] as const) {
     const values = [...new Set(sameYear.map((s) => s[key]).filter((v) => v !== undefined))];
     if (values.length > 1) conflicts.push(`${key} (${values.join(" vs ")} cents)`);
