@@ -1,5 +1,11 @@
 import type { TaxReturnInput } from "../tax/core/schemas.js";
-import { amendmentInputs, calculateAmendment, type FiledValues, type FilingReadinessReason } from "../tax/index.js";
+import {
+  amendmentInputs,
+  calculateAmendment,
+  type FiledValues,
+  type FilingReadinessReason,
+  statesMissingPaymentHistory,
+} from "../tax/index.js";
 import { amendmentExportReadiness } from "./f1040x-fields.js";
 import { ExportValidationError } from "./pdf/pdf-field-apply.js";
 import { ExportReconciliationError } from "./reconcile/runtime-reconcile-shared.js";
@@ -140,10 +146,7 @@ export function checkMissingAmendmentStatePayments(
 ): MissingStatePaymentsBlock | null {
   const { args } = amendmentInputs(corrected, amendment);
   const preview = calculateAmendment(corrected, amendment, (c) => (c === corrected ? gate.after : gate.before), filedValues);
-  const missingStates = preview.states
-    .filter((s) => s.changed && s.settlement !== null && !Object.hasOwn(args.statePayments ?? {}, s.code))
-    .filter((s) => preview.warnings.some((w) => w.startsWith(`Missing amendment.statePayments.${s.code}:`)))
-    .map((s) => s.code);
+  const missingStates = statesMissingPaymentHistory(preview, args.statePayments);
   if (missingStates.length === 0) return null;
   const needed = missingStates.map((st) => `amendment.statePayments.${st} = { paidCents, overpaymentCents }`).join("; ");
   const message = `Packet 1040-X export blocked: missing prior state payment history for changed state(s) ${missingStates.join(", ")}. Provide ${needed} (even if both are 0).`;

@@ -41,13 +41,11 @@ export function evaluateStatePaymentDraft(code: string, paidRaw: string, overRaw
 interface AmendStatePaymentsProps {
   stateCodes: readonly string[];
   values: StatePaymentDrafts;
-  touched: Readonly<Record<string, boolean>>;
-  submitted: boolean;
+  requiredCodes: readonly string[];
   onValueChange: (code: string, field: "paid" | "overpayment", value: string) => void;
-  onBlur: (code: string) => void;
 }
 
-export function AmendStatePayments({ stateCodes, values, touched, submitted, onValueChange, onBlur }: AmendStatePaymentsProps) {
+export function AmendStatePayments({ stateCodes, values, requiredCodes, onValueChange }: AmendStatePaymentsProps) {
   if (stateCodes.length === 0) return null;
   return (
     <div className="amend-state-section" data-testid="amend-state-payments">
@@ -57,7 +55,7 @@ export function AmendStatePayments({ stateCodes, values, touched, submitted, onV
         const showError =
           evaluation.status === "invalid" ||
           evaluation.status === "incomplete" ||
-          (evaluation.status === "empty" && (submitted || Boolean(touched[code])));
+          (evaluation.status === "empty" && requiredCodes.includes(code));
         const slug = code.toLowerCase();
         const feedbackId = `state-payment-feedback-${slug}`;
         const describedBy = showError || evaluation.isExplicitZero ? feedbackId : undefined;
@@ -69,14 +67,13 @@ export function AmendStatePayments({ stateCodes, values, touched, submitted, onV
                 <input
                   className="amend-money-input"
                   name={`state_paid_${code}`}
-                  required
+                  aria-required={requiredCodes.includes(code) || undefined}
                   inputMode="decimal"
                   placeholder="0.00"
                   defaultValue=""
                   aria-invalid={showError || undefined}
                   aria-describedby={describedBy}
                   onChange={(event) => onValueChange(code, "paid", event.currentTarget.value)}
-                  onBlur={() => onBlur(code)}
                 />
               </label>
               <label className="amend-field">
@@ -84,14 +81,13 @@ export function AmendStatePayments({ stateCodes, values, touched, submitted, onV
                 <input
                   className="amend-money-input"
                   name={`state_overpayment_${code}`}
-                  required
+                  aria-required={requiredCodes.includes(code) || undefined}
                   inputMode="decimal"
                   placeholder="0.00"
                   defaultValue=""
                   aria-invalid={showError || undefined}
                   aria-describedby={describedBy}
                   onChange={(event) => onValueChange(code, "overpayment", event.currentTarget.value)}
-                  onBlur={() => onBlur(code)}
                 />
               </label>
             </div>

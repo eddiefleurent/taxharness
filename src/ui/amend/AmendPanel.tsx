@@ -2,7 +2,7 @@ import { useContext, useId, useState } from "react";
 import { hasOfficialAcroFormTemplates } from "../../export/acroform-years.js";
 import { parseReturnJson } from "../../security/json-guard.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
-import { type AmendmentReport, amendmentInputs, calculateAmendment } from "../../tax/index.js";
+import { type AmendmentReport, amendmentInputs, calculateAmendment, statesMissingPaymentHistory } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { GlassboxInspectionDrawer } from "../components/GlassboxInspectionDrawer.js";
 import { ShieldIcon } from "../components/icons.js";
@@ -93,14 +93,18 @@ function Comparison({
   const [exportingTarget, setExportingTarget] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [stateDrafts, setStateDrafts] = useState<StatePaymentDrafts>({});
-  const [touchedStates, setTouchedStates] = useState<Record<string, boolean>>({});
-  const [stateValidationAttempted, setStateValidationAttempted] = useState(false);
+  const [missingStates, setMissingStates] = useState<string[]>([]);
 
   const noopJump = onJump ?? (() => undefined);
   const priorGlassbox = useGlassboxInspection({ taxInput: view?.baseline ?? input, result: view?.priorResult ?? null, onJump: noopJump });
   const correctedGlassbox = useGlassboxInspection({ taxInput: input, result, onJump: noopJump });
 
   function reset() {
+    setMissingStates([]);
+    discardDraft();
+  }
+
+  function discardDraft() {
     guard.cancel();
     exportGuard.cancel();
     priorGlassbox.closeInspection();
@@ -118,6 +122,7 @@ function Comparison({
     exportGuard.cancel();
     setView(null);
     setError(false);
+    setMissingStates([]);
     setExportingTarget(null);
     setExportError(null);
     try {
@@ -135,15 +140,14 @@ function Comparison({
         const overRaw = String(d.get(`state_overpayment_${code}`) ?? "").trim();
         submittedDrafts[code] = { paid: paidRaw, overpayment: overRaw };
         const evaluation = evaluateStatePaymentDraft(code, paidRaw, overRaw);
-        if (evaluation.status !== "valid") {
+        if (evaluation.status === "invalid" || evaluation.status === "incomplete") {
           hasInvalidStatePayment = true;
-        } else {
+        } else if (evaluation.status === "valid") {
           statePayments[code] = { paidCents: evaluation.paidCents, overpaymentCents: evaluation.overpaymentCents };
         }
       }
       if (hasInvalidStatePayment) {
         setStateDrafts((prev) => ({ ...prev, ...submittedDrafts }));
-        setStateValidationAttempted(true);
         setError(true);
         return;
       }
@@ -163,6 +167,13 @@ function Comparison({
       const prior = frozen ? result : await calculateReturnAsync(baseline);
       if (!guard.isCurrent(gen)) return;
       const report = calculateAmendment(input, raw, (i) => (i === input ? result : prior), frozen);
+      const missing = statesMissingPaymentHistory(report, statePayments);
+      if (missing.length > 0) {
+        setStateDrafts((prev) => ({ ...prev, ...submittedDrafts }));
+        setMissingStates(missing);
+        setError(true);
+        return;
+      }
       const exportRequest: Form1040XExportRequest = { input, amendment: raw, ...(frozen ? { filedValues: frozen } : {}) };
       setView({ result, report, exportRequest, baseline, priorResult: frozen ? null : prior });
     } catch {
@@ -320,8 +331,7 @@ function Comparison({
           <AmendStatePayments
             stateCodes={activeStates.map((s) => s.code)}
             values={stateDrafts}
-            touched={touchedStates}
-            submitted={stateValidationAttempted}
+            requiredCodes={missingStates}
             onValueChange={(code, field, value) => {
               setStateDrafts((prev) => ({
                 ...prev,
@@ -330,10 +340,7 @@ function Comparison({
                   overpayment: field === "overpayment" ? value : (prev[code]?.overpayment ?? ""),
                 },
               }));
-              reset();
-            }}
-            onBlur={(code) => {
-              setTouchedStates((prev) => (prev[code] ? prev : { ...prev, [code]: true }));
+              discardDraft();
             }}
           />
           <label className="amend-confirm">

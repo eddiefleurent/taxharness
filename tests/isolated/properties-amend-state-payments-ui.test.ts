@@ -89,8 +89,8 @@ describe("AmendPanel state payment inputs and inline validation", () => {
 
       expect(paidInput.value).toBe("");
       expect(overInput.value).toBe("");
-      expect(paidInput.required).toBe(true);
-      expect(overInput.required).toBe(true);
+      expect(paidInput.required).toBe(false);
+      expect(overInput.required).toBe(false);
       expect(paidInput.placeholder).toBe("0.00");
       expect(overInput.placeholder).toBe("0.00");
       expect(node.querySelector('[data-testid="state-zero-confirm-ca"]')).toBeNull();
@@ -115,6 +115,7 @@ describe("AmendPanel state payment inputs and inline validation", () => {
       await act(async () => checkbox.click());
       await act(async () => {
         form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        await new Promise((resolve) => setTimeout(resolve, 40));
       });
       expect(node.querySelector('[aria-label="Amendment draft"]')).toBeNull();
       expect(node.querySelector('[data-testid="state-payment-error-ca"]')?.textContent).toContain("Enter both prior CA tax paid");
@@ -238,6 +239,64 @@ describe("AmendPanel state payment inputs and inline validation", () => {
         }
       }),
       { numRuns: 5 },
+    );
+  });
+});
+
+describe("AmendPanel payment history follows the changed-state export gate", () => {
+  it("previews and exports blank CA payments only when the CA return is unchanged", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.boolean(), fc.integer({ min: 40_000, max: 200_000 }), async (caChanged, wagesDollars) => {
+        const { win, node, root } = await mountDom();
+        const original = stateReturn(wagesDollars * 100, "CA");
+        const corrected = stateReturn((wagesDollars + (caChanged ? 10_000 : 0)) * 100, "CA");
+        try {
+          await act(async () => root.render(createElement(AmendPanel, { input: corrected, result: calculateReturn(corrected) })));
+          const form = node.querySelector<HTMLFormElement>("form");
+          const checkbox = node.querySelector<HTMLInputElement>('.amend-confirm input[type="checkbox"]');
+          if (!form || !checkbox) throw new Error("Missing controls");
+          await act(async () => {
+            setInputValue(form.querySelector<HTMLTextAreaElement>('textarea[name="original"]')!, JSON.stringify(original));
+            setInputValue(form.querySelector<HTMLSelectElement>('select[name="adjusted"]')!, "no");
+            setInputValue(form.querySelector<HTMLInputElement>('input[name="paid"]')!, "0");
+            setInputValue(form.querySelector<HTMLInputElement>('input[name="overpayment"]')!, "0");
+            setInputValue(form.querySelector<HTMLSelectElement>('select[name="reason"]')!, "other");
+          });
+          await act(async () => checkbox.click());
+          expect(form.checkValidity()).toBe(true);
+          await act(async () => {
+            form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+            await new Promise((resolve) => setTimeout(resolve, 40));
+          });
+          const downloadBtn = node.querySelector<HTMLButtonElement>('[data-testid="download-1040x-pdf"]');
+          if (caChanged) {
+            expect(downloadBtn).toBeNull();
+            expect(node.querySelector('[data-testid="state-payment-error-ca"]')).not.toBeNull();
+            return;
+          }
+          expect(node.querySelector('[data-testid="state-payment-error-ca"]')).toBeNull();
+          if (!downloadBtn) throw new Error("Unchanged state blocked the preview");
+          const fetchMock = vi.fn().mockResolvedValueOnce(new Response("{}", { status: 503 }));
+          vi.stubGlobal("fetch", fetchMock);
+          await act(async () => {
+            downloadBtn.click();
+            await new Promise((resolve) => setTimeout(resolve, 40));
+          });
+          const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+          expect(body.amendment.statePayments).toBeUndefined();
+        } finally {
+          await act(async () => root.unmount());
+          vi.unstubAllGlobals();
+          await win.happyDOM.close();
+        }
+      }),
+      {
+        numRuns: 6,
+        examples: [
+          [false, 85_000],
+          [true, 85_000],
+        ],
+      },
     );
   });
 });

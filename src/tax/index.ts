@@ -157,6 +157,7 @@ export {
   type StateAmendmentReport,
   type StateAmendmentRow,
   type StateAmendmentSettlement,
+  statesMissingPaymentHistory,
 } from "./form-1040x.js";
 export * from "./form-1095a-coverage.js";
 export * from "./form-2210.js";
