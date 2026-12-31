@@ -12,6 +12,7 @@ import { parseJsonBody } from "../security/index.js";
 import type { TaxReturnInput } from "../tax/core/schemas.js";
 import { TaxReturnInputSchema } from "../tax/core/schemas.js";
 import type { FilingReadiness, FilingReadinessReason } from "../tax/index.js";
+import { exportReviewGate } from "./hub-review-gate.js";
 import type { TemplateAssetEnv } from "./ingest/templates.js";
 
 interface RenderFilingPacketOptions {
@@ -157,7 +158,16 @@ export async function handleExportPdf<E extends TemplateAssetEnv>(c: Context<{ B
   }
   const checked = await parseJsonBody(c, TaxReturnInputSchema);
   if (!checked.ok) return checked.response;
-  const rendered = await renderFilingPacketPdf(checked.data, { env: c.env, requestUrl: c.req.url, form, mode: c.req.query("mode") });
+  const gated = await exportReviewGate(c, checked.data);
+  if (!gated.ok) return gated.response;
+  const rendered = await renderFilingPacketPdf(checked.data, {
+    env: c.env,
+    requestUrl: c.req.url,
+    form,
+    mode: c.req.query("mode"),
+    additionalReasons: gated.review.reasons,
+    manualSteps: gated.review.manualSteps,
+  });
   if (!rendered.ok) return rendered.response;
   const bodyBytes = new Uint8Array(new ArrayBuffer(rendered.pdf.byteLength));
   bodyBytes.set(rendered.pdf);

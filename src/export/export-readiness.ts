@@ -29,7 +29,9 @@ export function isWarningReviewed(input: { reviewedWarnings?: unknown }, code: s
   return Array.isArray(input.reviewedWarnings) && input.reviewedWarnings.includes(code);
 }
 
-export function extractionReviewSummary(reviews: readonly ExtractionReview[]): string {
+export type ExtractionReviewFacts = Pick<ExtractionReview, "pageNumber" | "overflowCount">;
+
+export function extractionReviewSummary(reviews: readonly ExtractionReviewFacts[]): string {
   const pages = [...new Set(reviews.flatMap(({ pageNumber }) => (pageNumber === undefined ? [] : [pageNumber])))];
   const named = pages.slice(0, MAX_PAGES_IN_MESSAGE).map((page) => `page ${page}`);
   const where = [...named, ...(pages.length > named.length ? [`${pages.length - named.length} more`] : [])].join(", ");
@@ -41,7 +43,7 @@ export function extractionReviewSummary(reviews: readonly ExtractionReview[]): s
   return `${subject} manual verification${where ? ` (${where})` : ""}.${unlisted} Check needs_review against the source, then call taxharness_workspace_confirm with confirmWarnings ["${EXTRACTION_REVIEW_CODE}"].`;
 }
 
-export function extractionReviewReadiness(reviews: readonly ExtractionReview[]): {
+export function extractionReviewReadiness(reviews: readonly ExtractionReviewFacts[]): {
   reasons: FilingReadinessReason[];
   manualSteps: FilingReadinessReason[];
 } {

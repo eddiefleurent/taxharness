@@ -1,10 +1,11 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import { structuralEqual } from "../../workspace/return-edits.js";
 import { cancelPendingCommits, flushPendingCommits } from "../draft/use-debounced-commit.js";
 import { moveExternalSummariesToHub } from "../review/filing-runner-store.js";
 import { parseTaxReturnInput } from "../shared/return-parse-cache.js";
 import { forgetHubReturn, rememberHubReturn } from "./active-hub-return.js";
-import { type HubActiveReturn, hubSyncApi, subscribeHubRevisions } from "./hub-client.js";
+import { type HubActiveReturn, hubSyncApi, readHubReturn, subscribeHubRevisions } from "./hub-client.js";
 import { bindHubRunner } from "./hub-runner.js";
 import { createHubSync, type HubSyncStatus } from "./hub-sync.js";
 
@@ -46,6 +47,19 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
   optionsRef.current = options;
   const [active, setActive] = useState<HubActiveReturn | null>(null);
   const [status, setStatus] = useState<HubSyncStatus>("saved");
+  const reviewReads = useRef(0);
+  const refreshReviews = useCallback(async (workspaceId: string) => {
+    reviewReads.current += 1;
+    const latest = reviewReads.current;
+    const outcome = await readHubReturn(workspaceId);
+    if (outcome.kind !== "read" || latest !== reviewReads.current) return;
+    const { extractionReviews } = outcome.active;
+    setActive((current) =>
+      current?.workspaceId === workspaceId && !structuralEqual(current.extractionReviews, extractionReviews)
+        ? { ...current, extractionReviews }
+        : current,
+    );
+  }, []);
   const [sync] = useState(() =>
     createHubSync({
       api: hubSyncApi,
@@ -72,7 +86,10 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
     if (!activeId || activeYear === undefined) return;
     const runner = bindHubRunner({ workspaceId: activeId, taxYear: activeYear, adoptDevice: adoptRef.current === activeId });
     adoptRef.current = null;
-    const unsubscribe = subscribeHubRevisions(activeId, sync.noteRemote, runner.refresh);
+    const unsubscribe = subscribeHubRevisions(activeId, sync.noteRemote, () => {
+      runner.refresh();
+      void refreshReviews(activeId);
+    });
     const onHidden = () => {
       if (document.visibilityState === "hidden") void sync.flush();
     };
@@ -85,7 +102,7 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
       document.removeEventListener("visibilitychange", onHidden);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [activeId, activeYear, sync]);
+  }, [activeId, activeYear, sync, refreshReviews]);
 
   useEffect(() => () => sync.detach(), [sync]);
 
@@ -99,6 +116,9 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
     },
     [sync],
   );
+  const update = useCallback((next: HubActiveReturn) => {
+    setActive((current) => (current?.workspaceId === next.workspaceId ? { ...next, extractionReviews: current.extractionReviews } : next));
+  }, []);
   const detach = useCallback(() => {
     sync.detach();
     forgetHubReturn();
@@ -110,7 +130,7 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
     active,
     status,
     attach,
-    update: setActive,
+    update,
     detach,
     flush: sync.flush,
     confirmLeave,

@@ -18,6 +18,7 @@ import {
 import { parseJsonBody } from "../security/index.js";
 import { US_STATE_CODES } from "../tax/core/schemas.js";
 import { AuditInputSchema, FiledValuesSchema } from "../tax/index.js";
+import { exportReviewGate } from "./hub-review-gate.js";
 import { loadOfficialIrsTemplate, loadOfficialStateTemplate, type TemplateAssetEnv } from "./ingest/templates.js";
 
 const Form1040XExportRequestSchema = z.strictObject({
@@ -58,10 +59,12 @@ export async function handleExportForm1040XPdf<E extends TemplateAssetEnv>(c: Co
   const checked = await parseJsonBody(c, Form1040XExportRequestSchema);
   if (!checked.ok) return checked.response;
   const { input, amendment, filedValues } = checked.data;
+  const gated = await exportReviewGate(c, input);
+  if (!gated.ok) return gated.response;
 
   let preflight: ReturnType<typeof preflightAmendmentExport>;
   try {
-    preflight = preflightAmendmentExport(input, amendment, [], { mode: "packet", filedValues });
+    preflight = preflightAmendmentExport(input, amendment, gated.review.reasons, { mode: "packet", filedValues });
   } catch {
     return c.json({ error: "invalid_amendment_request" }, 400);
   }
@@ -71,7 +74,7 @@ export async function handleExportForm1040XPdf<E extends TemplateAssetEnv>(c: Co
       return c.json({ error: preflight.error, missingStates: preflight.missingStates, message: preflight.message }, 422);
     }
     const reasons = [...preflight.corrected.reasons, ...preflight.baseline.reasons];
-    return exportBlockedResponse({ status: preflight.status, reasons, manualSteps: [] });
+    return exportBlockedResponse({ status: preflight.status, reasons, manualSteps: gated.review.manualSteps });
   }
   const { gate } = preflight;
 

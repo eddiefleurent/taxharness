@@ -162,7 +162,11 @@ export function useHubWorkspaces(enabled: boolean, store?: HubActiveStore) {
           const body = { ...target, taxYear: input.taxYear, input };
           const created = await request(CreateSchema, HUB_WORKSPACES, hubJson("POST", body));
           const { workspaceId, label, taxYear } = created.entry;
-          const next: HubActiveReturn = { workspaceId, label, taxYear, revision: 1, head: 1, lineage: { kind: "root" } };
+          const next: HubActiveReturn = {
+            ...{ workspaceId, label, taxYear, revision: 1, head: 1 },
+            lineage: { kind: "root" },
+            extractionReviews: [],
+          };
           if (store) store.attach(next, input, { adoptDeviceCheckoffs: true });
           else setOwnActive(next);
           return created.entry;

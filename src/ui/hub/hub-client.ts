@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ExtractionReviewFacts } from "../../export/export-readiness.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { apiFetch, subscribeEvents } from "../shared/local-client.js";
 
@@ -34,12 +35,19 @@ const LineageSchema = z.union([
   }),
 ]);
 const DraftSchema = z.custom<TaxReturnInputDraft>((value) => TaxReturnInputSchema.safeParse(value).success);
-export const ReadSchema = z.object({ entry: ReturnRowSchema, head: z.number().int(), input: DraftSchema, lineage: LineageSchema });
+const ReviewSchema = z.object({ code: z.string(), pageNumber: z.number().int().optional(), overflowCount: z.number().int().optional() });
+export const ReadSchema = z.object({
+  entry: ReturnRowSchema,
+  head: z.number().int(),
+  input: DraftSchema,
+  lineage: LineageSchema,
+  extractionReviews: z.array(ReviewSchema).default([]),
+});
 const CheckoffReplySchema = z.object({ checkoffs: z.record(z.string(), z.record(z.string(), z.string())) });
 export const PatchSchema = z.object({ entry: ReturnRowSchema, head: z.number().int(), adjusted: z.boolean().optional() });
 const EventSchema = z.union([
   z.object({ type: z.literal("workspace_changed"), workspaceId: z.string(), revision: z.number().int() }),
-  z.object({ type: z.literal("checkoffs_changed"), workspaceId: z.string() }),
+  z.object({ type: z.enum(["checkoffs_changed", "reviews_changed"]), workspaceId: z.string() }),
 ]);
 
 export interface HubActiveReturn {
@@ -49,6 +57,7 @@ export interface HubActiveReturn {
   revision: number;
   head: number;
   lineage: z.infer<typeof LineageSchema>;
+  extractionReviews: readonly ExtractionReviewFacts[];
 }
 
 export const HUB_WORKSPACES = "/api/hub/workspaces";
@@ -69,9 +78,9 @@ export interface HubSyncApi {
   save(workspaceId: string, expectedHead: number, input: TaxReturnInputDraft, explicit?: boolean): Promise<HubSaveOutcome>;
 }
 
-export function hubActiveReturn({ entry, head, lineage }: z.infer<typeof ReadSchema>): HubActiveReturn {
+export function hubActiveReturn({ entry, head, lineage, extractionReviews }: z.infer<typeof ReadSchema>): HubActiveReturn {
   const { workspaceId, label, taxYear, revision } = entry;
-  return { workspaceId, label, taxYear, revision, head, lineage };
+  return { workspaceId, label, taxYear, revision, head, lineage, extractionReviews };
 }
 
 export async function readHubReturn(workspaceId: string): Promise<(HubRead & { active: HubActiveReturn }) | HubFailure> {
@@ -126,11 +135,11 @@ export const hubCheckoffApi = {
   save: (workspaceId: string, checkoffs: RunnerDelta) => checkoffRequest(workspaceId, hubJson("PATCH", { checkoffs })),
 };
 
-export function subscribeHubRevisions(workspaceId: string, onRevision: (revision: number) => void, onCheckoffs: () => void): () => void {
+export function subscribeHubRevisions(workspaceId: string, onRevision: (revision: number) => void, onAnyChange: () => void): () => void {
   return subscribeEvents(`${hubReturnPath(workspaceId)}/events`, (data) => {
     const event = EventSchema.safeParse(data);
     if (!event.success || event.data.workspaceId !== workspaceId) return;
     if (event.data.type === "workspace_changed") onRevision(event.data.revision);
-    onCheckoffs();
+    onAnyChange();
   });
 }

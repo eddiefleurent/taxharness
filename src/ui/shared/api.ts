@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { TaxReturnInput, TaxReturnInputDraft, UnreadPage } from "../../tax/core/schemas.js";
 import type { FiledValues, FilingReadiness } from "../../tax/index.js";
+import { HUB_EXPORT_ERRORS, type HubExportScope, scopedExportPath } from "./export-scope.js";
 import { apiFetch, readJsonBody } from "./local-client.js";
 
 export {
@@ -29,6 +30,7 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
 }
 
 export const PDF_EXPORT_ERRORS: Record<string, string> = {
+  ...HUB_EXPORT_ERRORS,
   export_year_unsupported: "Filled IRS PDFs are available for 2025 returns only. Your transfer sheet is still available.",
   too_many_form_8949_sheets: "Too many Form 8949 sheets for PDF export. Export TXF or the transfer sheet instead.",
   export_validation_failed:
@@ -110,6 +112,7 @@ type PdfExportResult =
 export interface PdfExportOptions {
   mode?: "transfer-sheet";
   form?: "1040v" | "4868" | "1040es";
+  scope?: HubExportScope | null;
 }
 
 export async function requestPdfExport(
@@ -126,7 +129,7 @@ export async function requestPdfExport(
         : form8949
           ? "/api/export/pdf?form=8949"
           : "/api/export/pdf";
-  const res = await apiFetch(url, {
+  const res = await apiFetch(await scopedExportPath(url, options?.scope ?? null), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(taxInput),
@@ -165,10 +168,11 @@ export async function requestForm1040XPdfExport(
   payload: Form1040XExportRequest,
   signal?: AbortSignal,
   stateCode?: string,
+  scope: HubExportScope | null = null,
 ): Promise<PdfExportResult> {
   const normalizedState = stateCode?.trim().toUpperCase();
   const url = normalizedState ? `/api/export/pdf?form=1040x&state=${encodeURIComponent(normalizedState)}` : "/api/export/pdf?form=1040x";
-  const res = await apiFetch(url, {
+  const res = await apiFetch(await scopedExportPath(url, scope), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

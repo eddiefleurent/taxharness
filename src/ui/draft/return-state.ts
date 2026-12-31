@@ -1,4 +1,10 @@
-import { evaluateExportReadiness } from "../../export/export-readiness.js";
+import {
+  EXTRACTION_REVIEW_CODE,
+  type ExtractionReviewFacts,
+  evaluateExportReadiness,
+  extractionReviewReadiness,
+  isWarningReviewed,
+} from "../../export/export-readiness.js";
 import type { PageAuditRecord, RecordSources } from "../../pipeline/types.js";
 import { type StateCode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { type FilingReadiness, filingReadiness, isTemplateOutageOnlyReadiness } from "../../tax/index.js";
@@ -12,6 +18,7 @@ import { type ReviewFinding, reviewFindingsForW2s } from "../shared/review-findi
 import { emptyInfoReturns } from "./info-returns-edits.js";
 import { type IngestBatch, mergeIngestBatch } from "./return-merge.js";
 import { sampleFor } from "./sample-return.js";
+import { mergeServerReadiness } from "./server-readiness.js";
 
 export type { ReturnImportSources, ReturnImportWarnings };
 export type ReturnDocumentState =
@@ -194,38 +201,21 @@ function workspaceStateView(taxInput: TaxReturnInputDraft | null, state: StateCo
   };
 }
 
-function mergeServerReadiness(local: FilingReadiness | null, server: FilingReadiness | null): FilingReadiness | null {
-  if (!server) return local;
-  if (!local) return server;
-  const seen = new Set<string>();
-  const reasons = [...server.reasons, ...local.reasons].filter((item) => {
-    const key = `${item.code}\u0000${item.message}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  const stepSeen = new Set<string>();
-  const manualSteps = [...server.manualSteps, ...local.manualSteps].filter((item) => {
-    const key = `${item.code}\u0000${item.message}`;
-    if (stepSeen.has(key)) return false;
-    stepSeen.add(key);
-    return true;
-  });
-  return { status: server.status === "draft" || local.status === "draft" || reasons.length > 0 ? "draft" : "ready", reasons, manualSteps };
-}
-
 export function workspaceDocumentReadiness(
   taxInput: TaxReturnInputDraft | null,
   result: TaxCalculationResult | null,
   state: StateCode | null,
   serverReadiness?: FilingReadiness | null,
+  extractionReviews: readonly ExtractionReviewFacts[] = [],
 ) {
   const stateView = workspaceStateView(taxInput, state);
   const parsed = taxInput ? TaxReturnInputSchema.safeParse(taxInput) : null;
+  const pending = taxInput && isWarningReviewed(taxInput, EXTRACTION_REVIEW_CODE) ? [] : extractionReviews;
+  const { reasons, manualSteps } = extractionReviewReadiness(pending);
   const local = result
     ? taxInput && parsed?.success
-      ? evaluateExportReadiness(taxInput, result, { parsedInput: parsed.data }).readiness
-      : filingReadiness(taxInput ?? undefined, result)
+      ? evaluateExportReadiness(taxInput, result, { parsedInput: parsed.data, additionalReasons: reasons, manualSteps }).readiness
+      : filingReadiness(taxInput ?? undefined, result, reasons, { manualSteps })
     : null;
   const readiness = mergeServerReadiness(local, serverReadiness ?? null);
   return { ...stateView, readiness };
