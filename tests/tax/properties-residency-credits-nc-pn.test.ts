@@ -87,14 +87,14 @@ describe("ratio-of-tax state residency credit gating", () => {
     expect(warningCodes(nonresident.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
   });
 
-  it("MO: blocks Working Family Tax Credit for nonresidents and warns on part-year nonrefundable WFTC", () => {
+  it("MO: blocks Working Family Tax Credit for nonresidents and applies it post-apportionment for part-year residents", () => {
     const base = eitcReturn("MO", 2025, d(28_000));
     const partYear = rowOf({ ...base, partYearStates: [{ state: "MO", residency: "part_year", apportionmentRatio: 0.5 }] }, "MO");
     const nonresident = rowOf({ ...base, partYearStates: [{ state: "MO", residency: "nonresident", apportionmentRatio: 0.5 }] }, "MO");
 
     expect(partYear.refundableCreditsCents ?? 0).toBe(0);
     expect(nonresident.totalTaxCents).toBeGreaterThan(partYear.totalTaxCents);
-    expect(warningCodes(partYear.warnings)).toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+    expect(warningCodes(partYear.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
     expect(warningCodes(nonresident.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
   });
 

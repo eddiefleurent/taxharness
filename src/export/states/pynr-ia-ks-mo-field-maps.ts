@@ -84,9 +84,18 @@ export function mapMoMo1040FieldsPyNr(
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const ptet = ptetPaymentExportAmounts(s);
   const prePtetTax = ptet.prePtetTaxCents;
-  const totalPayments = ptet.totalPaymentsCents;
-  const overpayment = Math.max(0, sumSafeCents([totalPayments, -prePtetTax]));
-  const underpayment = Math.max(0, sumSafeCents([prePtetTax, -totalPayments]));
+  const appliedWftc = stateLineCents(s, "PostCredit") ?? 0;
+  const totalTax = sumSafeCents([prePtetTax, appliedWftc]);
+  const totalPayments = sumSafeCents([ptet.totalPaymentsCents, appliedWftc]);
+  const overpayment = Math.max(0, sumSafeCents([totalPayments, -totalTax]));
+  const underpayment = Math.max(0, sumSafeCents([totalTax, -totalPayments]));
+  const warnings =
+    appliedWftc > 0 && !base.warnings.some((msg) => msg.includes("MO_WFTC_IN_PAYMENTS"))
+      ? [
+          ...base.warnings,
+          "MO_WFTC_IN_PAYMENTS: The Missouri Working Family Tax Credit is entered on Line 44 of this PDF export (in total payments) rather than as a reduction of Line 36 total tax; attach Form MO-WFTC before filing.",
+        ]
+      : base.warnings;
   return {
     ...base,
     text: {
@@ -102,18 +111,20 @@ export function mapMoMo1040FieldsPyNr(
       [F.taxableY]: w(fullTaxable),
       [F.taxY]: w(fullTax),
       [F.moPctY]: pct,
-      [F.balanceY]: w(prePtetTax),
-      [F.subtotalTaxY]: w(prePtetTax),
-      [F.totalTax]: w(prePtetTax),
+      [F.balanceY]: w(totalTax),
+      [F.subtotalTaxY]: w(totalTax),
+      [F.totalTax]: w(totalTax),
       [F.withholding]: w(withholding),
       [F.estimatedPayments]: w(s.estimatedPaymentsCents),
       [F.miscCredits]: w(ptet.ptetAppliedCents),
+      [F.workingFamilyCredit]: w(appliedWftc),
       [F.totalPayments]: w(totalPayments),
       [F.overpayment]: w(overpayment),
       [F.refund]: w(s.refundCents),
       [F.underpayment]: w(underpayment),
       [F.amountDue]: w(s.amountOwedCents),
     },
+    warnings,
   };
 }
 
