@@ -111,11 +111,16 @@ export function setObbbFlag(input: TaxReturnInputDraft, field: ObbbFlagField, ch
 
 export function setDeductionChoice(
   input: TaxReturnInputDraft,
-  field: "electItemized" | "spouseItemizes" | "mfsLivedApartAllYear",
+  field: "electItemized" | "spouseItemizes",
   value: boolean | undefined,
 ): TaxReturnInputDraft {
   const { [field]: _previous, ...rest } = input;
   return value === undefined ? rest : { ...rest, [field]: value };
+}
+
+export function setMfsLivedApartChoice(input: TaxReturnInputDraft, value: boolean | undefined): TaxReturnInputDraft {
+  const { mfsLivedApartAllYear: _previous, scheduleEMfsLivedApartAllYear: _previousScheduleE, ...rest } = input;
+  return value === undefined ? rest : { ...rest, mfsLivedApartAllYear: value, scheduleEMfsLivedApartAllYear: value };
 }
 
 export function setDependentCareMoney(

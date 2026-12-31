@@ -55,6 +55,7 @@ describe("MFS lived-apart review target", () => {
       await act(async () => radio.click());
 
       expect(current.mfsLivedApartAllYear).toBe(expected);
+      expect(current.scheduleEMfsLivedApartAllYear).toBe(expected);
       expect(isBlocking(current)).toBe(false);
       await act(async () => root.unmount());
       container.remove();

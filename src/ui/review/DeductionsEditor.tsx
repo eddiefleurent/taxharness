@@ -21,6 +21,7 @@ import {
   setDeductionChoice,
   setDependentCareMoney,
   setDependentCarePersons,
+  setMfsLivedApartChoice,
   setMortgageGrandfathered,
   setObbbFlag,
   setObbbMoney,
@@ -191,7 +192,7 @@ function MfsLivedApartChoice({ input, onChange }: EditorProps) {
         { value: "yes", label: "Yes, we lived apart all year" },
         { value: "no", label: "No, we lived together at some point" },
       ]}
-      onChange={(choice) => onChange(setDeductionChoice(input, "mfsLivedApartAllYear", choice === "yes"))}
+      onChange={(choice) => onChange(setMfsLivedApartChoice(input, choice === "yes"))}
     />
   );
 }
