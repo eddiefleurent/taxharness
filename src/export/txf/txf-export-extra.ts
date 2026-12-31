@@ -2,7 +2,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import type { RoundingMode, TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
-import { txfScheduleEWithDepreciation } from "../federal/txf-deductions.js";
+import { txfScheduleEWithDepreciation, txfTaxableStateRefundCents } from "../federal/txf-deductions.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import type { TxfRecord } from "./txf-record.js";
 
@@ -90,20 +90,24 @@ export function k1TxfRecords(input: TaxReturnInput, _safeLabelFn: (value: string
   return records;
 }
 
-export function form1099GRecords(input: TaxReturnInput): TxfRecord[] {
+export function form1099GRecords(input: TaxReturnInput, result?: TaxCalculationResult): TxfRecord[] {
   const includesSpouse = includesSpouseFor(input);
   const included = includesSpouse ? input.form1099Gs : input.form1099Gs.filter((f) => f.owner !== "spouse");
-  return included.flatMap((form, index) =>
+  const records = included.flatMap((form, index) =>
     summaryRecords(
       [
         [479, form.box1UnemploymentCents],
-        [260, form.box2StateLocalRefundCents ?? 0],
         [606, form.box4FederalWithholdingCents],
       ],
       index + 1,
       "1099-G unemployment compensation",
     ),
   );
+  const taxableStateRefundCents = txfTaxableStateRefundCents(input, result);
+  if (taxableStateRefundCents > 0) {
+    records.push(...summaryRecords([[260, taxableStateRefundCents]], 1, "1099-G state tax refund"));
+  }
+  return records;
 }
 
 export function form1099MiscRecords(input: TaxReturnInput): TxfRecord[] {

@@ -58,8 +58,10 @@ export function parseCapitalCsvStream(
       ibkrOrders.onRow(row, index);
       return;
     }
-    if (consolidatedDetector.onRow(row)) format.consolidated = true;
-    else if (format.ibkr || isIbkrMultiSectionRow(row)) {
+    if (consolidatedDetector.onRow(row)) {
+      format.consolidated = true;
+      ibkrOrders.onRow(row, index);
+    } else if (format.ibkr || isIbkrMultiSectionRow(row)) {
       format.ibkr = true;
       ibkrOrders.onRow(row, index);
     } else if (headerIndex < 0) {

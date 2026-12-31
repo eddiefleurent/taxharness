@@ -357,7 +357,7 @@ export function exportTxf(rawInput: TaxReturnInput, result?: TaxCalculationResul
     ...scheduleCRecords(input, result),
     ...scheduleERecords(input, mode, result),
     ...k1TxfRecords(input, safeLabel),
-    ...form1099GRecords(input),
+    ...form1099GRecords(input, result),
     ...form1099MiscRecords(input),
     ...ssaRecords(input),
     ...form1098ERecords(input, safeLabel),
