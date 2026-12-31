@@ -73,7 +73,9 @@ function coCdccCreditCents(
   const earnedByOwner = (["primary", "spouse"] as const).map((owner) =>
     sumSafeCents(input.w2s.filter((w2) => w2.owner === owner).map((w2) => w2.box1WagesCents)),
   );
-  const earnedLimitCents = isJointSpouseReturn(input) ? Math.min(earnedByOwner[0] ?? 0, earnedByOwner[1] ?? 0) : (earnedByOwner[0] ?? 0);
+  const earnedLimitCents =
+    federal.form2441EarnedIncomeLimitCents ??
+    (isJointSpouseReturn(input) ? Math.min(earnedByOwner[0] ?? 0, earnedByOwner[1] ?? 0) : (earnedByOwner[0] ?? 0));
   const baseCents = Math.min(input.dependentCareExpensesCents ?? 0, Math.max(0, earnedLimitCents));
   const tentativeCents = applyRationalRate(baseCents, 25n, 100n);
   return Math.min(tentativeCents, d(qualifyingCount >= 2 ? 1_000 : 500));

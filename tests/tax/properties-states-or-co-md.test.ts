@@ -193,6 +193,50 @@ describe("Colorado child and dependent care credit (DR 0347)", () => {
     } satisfies TaxReturnInputDraft);
     expect(lineAmount(result, "DR 0347")).toBe(0);
   });
+
+  it("uses Form 2441 earned income for 2022-2025 Schedule C and student/disabled spouse returns", () => {
+    const biz = (owner: "primary" | "spouse", grossReceiptsCents: number, advertisingCents = 0) => ({
+      id: `c-${owner}`,
+      owner,
+      businessName: "Sole Prop",
+      grossReceiptsCents,
+      advertisingCents,
+    });
+    const oneKid = { dependents: [child(6)], primaryTin: "work_ssn" as const };
+    const twoKids = { dependents: [child(6), child(10)], primaryTin: "work_ssn" as const };
+    const mixedKids = {
+      dependents: [child(6), { ...child(15), isDisabled: true, qualifyingChildUnder17: false }],
+      primaryTin: "work_ssn" as const,
+    };
+    const run = (taxYear: TaxYear, overrides: Partial<TaxReturnInputDraft>) =>
+      calculateReturn({ taxYear, state: "CO", filingStatus: "single", dependentCareExpensesCents: 400_000, ...overrides });
+    const amt = (taxYear: TaxYear, overrides: Partial<TaxReturnInputDraft>) => lineAmount(run(taxYear, overrides), "DR 0347");
+    const mfjStudent = (y: TaxYear, months: number, federalDependentCredits: typeof twoKids | typeof mixedKids) =>
+      amt(y, {
+        filingStatus: "mfj",
+        w2s: [w2("primary", 1_800_000)],
+        dependentCareSpouseStudentOrDisabledMonths: months,
+        federalDependentCredits,
+      });
+    for (const y of [2022, 2023, 2024, 2025] as const) {
+      const singleOne = run(y, { scheduleCBusinesses: [biz("primary", 1_200_000)], federalDependentCredits: oneKid });
+      expect(singleOne.federal.childAndDependentCareCreditCents).toBe(0);
+      expect(lineAmount(singleOne, "DR 0347")).toBe(50_000);
+      expect(amt(y, { scheduleCBusinesses: [biz("primary", 1_200_000)], federalDependentCredits: twoKids })).toBe(100_000);
+      expect(amt(y, { scheduleCBusinesses: [biz("primary", 500_000, 800_000)], federalDependentCredits: oneKid })).toBe(0);
+      const mfj = run(y, {
+        filingStatus: "mfj",
+        w2s: [w2("primary", 1_200_000)],
+        scheduleCBusinesses: [biz("spouse", 1_000_000)],
+        federalDependentCredits: twoKids,
+      });
+      expect(mfj.federal.childAndDependentCareCreditCents).toBe(0);
+      expect(lineAmount(mfj, "DR 0347")).toBe(100_000);
+      expect(mfjStudent(y, 12, twoKids)).toBe(100_000);
+      expect(mfjStudent(y, 8, mixedKids)).toBe(50_000);
+    }
+    expect(amt(2026, { scheduleCBusinesses: [biz("primary", 1_200_000)], federalDependentCredits: twoKids })).toBe(140_000);
+  });
 });
 
 describe("Maryland pension exclusion (Worksheet 13A)", () => {
