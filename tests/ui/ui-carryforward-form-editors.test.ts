@@ -125,12 +125,12 @@ describe("negative prior-year AGI carryforward", () => {
         expect(next.federal.form2210?.priorYearAgiCents).toBe(result.federal.agiCents);
 
         const high = computeSafeHarbor(
-          parsed.carryforward.priorYearFederalTaxCents,
+          parsed.carryforward.priorYearFederalTaxCents ?? Number.NaN,
           parsed.safeHarbor.highIncomeThresholdCents + 1,
           filingStatus,
         );
         expect(high.highIncomeThresholdApplies).toBe(true);
-        if (parsed.carryforward.priorYearFederalTaxCents > 0) {
+        if ((parsed.carryforward.priorYearFederalTaxCents ?? 0) > 0) {
           expect(high.requiredAnnualPaymentCents).toBeGreaterThan(parsed.safeHarbor.requiredAnnualPaymentCents);
         }
 

@@ -73,6 +73,9 @@ def prior_packet_rollover_cases() -> list[dict]:
         {"kind": "harbor_partial", "target": 2026, "agiCents": 9_000_000, "status": "single"},
         {"kind": "harbor_partial", "target": 2026, "taxCents": 900_000, "status": "single"},
         {"kind": "harbor_partial", "target": 2026, "taxCents": 900_000, "agiCents": 9_000_000},
+        {"kind": "harbor_partial", "target": 2026, "taxCents": 900_000, "agiCents": 9_000_000, "status": "single"},
+        {"kind": "harbor_partial", "target": 2026, "status": "single"},
+        {"kind": "harbor_partial", "target": 2026, "taxCents": 0, "agiCents": -500_000, "status": "single"},
     ]
     ledgers = [
         _ledger("single", [300_000, 0, 125_000, 50_000, 0, 9_900, 0], 400_000, 0, 77_700),

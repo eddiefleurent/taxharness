@@ -46,7 +46,7 @@ def form_2210_model(
         p_tax = raw_p_tax + _line_nonneg(spouse_prior_tax, mode)
     else:
         p_tax = raw_p_tax
-    p_agi = _line_signed(prior_agi, mode)
+    p_agi = _line_signed(IntVal(0) if prior_agi is None else prior_agi, mode)
     high_income = (p_agi > agi_threshold) if strict_agi else (p_agi >= agi_threshold)
     cur_thr = _round_nonneg(cur_tax * 9, 10, mode)
     prior_thr = If(high_income, _round_nonneg(p_tax * 11, 10, mode), p_tax)
@@ -164,7 +164,7 @@ def form_2210_expected(case: dict) -> dict:
         IntVal(case["actc"]),
         IntVal(case["excessSs"]),
         IntVal(case["priorTax"]),
-        IntVal(case["priorAgi"]),
+        None if case.get("priorAgi") is None else IntVal(case["priorAgi"]),
         IntVal(threshold),
         IntVal(case["withheld"]),
         IntVal(case["estimated"]),

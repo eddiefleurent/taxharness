@@ -4,6 +4,7 @@ import { type CarryoverLedger, CarryoverLedgerSchema, FTC_BASKET_KINDS } from ".
 import { sumSafeCents } from "../tax/core/money.js";
 import {
   CentsSchema,
+  type FilingStatus,
   FilingStatusSchema,
   NonNegativeCentsSchema,
   type TaxReturnInputDraft,
@@ -100,6 +101,25 @@ export const CarryforwardPayloadSchema = z.strictObject({
   federal: FederalSummarySchema.optional(),
   result: z.object({ filingStatus: FilingStatusSchema.optional(), federal: FederalSummarySchema }).optional(),
 });
+
+export interface PriorYearCarryforward {
+  schemaVersion: typeof CARRYFORWARD_SCHEMA_VERSION;
+  priorTaxYear?: number;
+  filingStatus?: FilingStatus;
+  shortTermLossCarryforwardCents: number;
+  longTermLossCarryforwardCents: number;
+  priorYearFederalTaxCents?: number;
+  priorYearAgiCents?: number;
+  amtCreditCarryforwardCents: number;
+  passiveActivityLossCarryforwardCents: number;
+  charitableContributionCarryoverCents: number;
+  qbiLossCarryforwardCents: number;
+  qbiSstbLossCarryforwardCents?: number;
+  traditionalIraBasisCarryforwardCents?: number;
+  spouseForm8606BasisCarryforwardCents?: number;
+  deferredWashSaleBasisCents?: number;
+  deferredWashSaleLots?: DeferredWashSaleLotSummary[];
+}
 
 export type ForeignTaxVintageDraft = NonNullable<TaxReturnInputDraft["foreignTaxCreditVintages"]>[number];
 

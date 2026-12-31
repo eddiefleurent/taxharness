@@ -24,7 +24,7 @@ const Form2210ScheduleAIInputSchema = z.object({
 
 const Form2210InputBaseSchema = z.object({
   priorYearTaxCents: NonNegativeCentsSchema.optional(),
-  priorYearAgiCents: CentsSchema.default(0),
+  priorYearAgiCents: CentsSchema.optional(),
   priorYearFilingStatus: FilingStatusSchema.optional(),
   priorYearJointTaxAllocationRatio: z.number().min(0).max(1).optional(),
   priorYearSpouseSeparateTaxCents: NonNegativeCentsSchema.optional(),
@@ -64,7 +64,10 @@ const Form2210InputBaseSchema = z.object({
     .optional(),
 });
 export const Form2210InputSchema = Form2210InputBaseSchema.refine(
-  (v) => v.priorYearTaxCents !== undefined || v.letIrsCalculatePenalty === true,
-  { message: "priorYearTaxCents is required unless letIrsCalculatePenalty is true", path: ["priorYearTaxCents"] },
+  (v) => v.priorYearTaxCents !== undefined || (v.priorYearAgiCents ?? 0) !== 0 || v.letIrsCalculatePenalty === true,
+  {
+    message: "priorYearTaxCents is required unless letIrsCalculatePenalty is true or a nonzero priorYearAgiCents is given",
+    path: ["priorYearTaxCents"],
+  },
 );
 export type Form2210Input = z.infer<typeof Form2210InputSchema>;
