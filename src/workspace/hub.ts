@@ -40,7 +40,7 @@ import {
   workspaceState,
 } from "./store.js";
 
-export { HubInputInvalidError, LabelSchema };
+export { HUB_INDEX_FILE, HubInputInvalidError, type HubStatus, LabelSchema, readHubIndex };
 
 const HUB_LOCK_FILE = ".hub-index.lock";
 

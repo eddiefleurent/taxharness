@@ -1,6 +1,6 @@
 import { FORM_8962_STATUS_RULES, FORM_8962_YEAR_PARAMS } from "./core/index.js";
 import { type LineMath, makeLineMath } from "./core/line-math.js";
-import { sumSafeCents } from "./core/money.js";
+import { expectDefined, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 import { calculateFederalAdjustedIncome } from "./federal-adjusted-income.js";
@@ -82,8 +82,7 @@ function planSpecifiedPremiums(
   form8962: Form8962Outcome,
   { line, applyRationalRate }: LineMath,
 ): SpecifiedPremiumPlan | undefined {
-  const premiumsEnteredCents = input.seHealthInsurance?.premiumsPaidCents ?? 0;
-  const specifiedMonths = input.seHealthInsurance?.eligibleMonths ?? 12;
+  const { premiumsPaidCents: premiumsEnteredCents, eligibleMonths: specifiedMonths = 12 } = expectDefined(input.seHealthInsurance);
   const aptcCents = form8962.totalAptcCents;
   if (exact.totalEnrollmentPremiumsCents <= 0) return undefined;
   if (specifiedMonths < 12 && (aptcCents > 0 || !hasUniformFullYearCoverage(input))) return undefined;
