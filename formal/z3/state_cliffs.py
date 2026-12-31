@@ -190,6 +190,16 @@ CLIFF_CASES = [
      near(AR_UPPER + AR_STD, AR_UPPER + AR_STD + 100), {}),
 ]
 
+# Arkansas reads its tax from $100 table bands. Cutting the wage domain on those band edges leaves
+# one band (and its successor) per query, so no strategy has to search all of them at once.
+_AR_BAND_CUTS = range(AR_STD + 100, 10_500_001, 10_000)
+CLIFF_CUTS = {"AR regular-to-transition join": _AR_BAND_CUTS, "AR transition-to-top join": _AR_BAND_CUTS}
+
+
+def segments(lo, hi, cuts):
+    starts = [lo, *sorted({cut for cut in cuts if lo < cut <= hi})]
+    return list(zip(starts, [start - 1 for start in starts[1:]] + [hi], strict=True))
+
 
 CLIFF_ANCHORS = {
     "src/tax/states/jurisdictions/ny.ts": [

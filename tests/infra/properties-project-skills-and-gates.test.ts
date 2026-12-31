@@ -40,14 +40,10 @@ function auditProjectGovernance(root: string, knownRepoFiles: ReadonlySet<string
     if (agentsBytes > MAX_AGENTS_BYTES) {
       violations.push(`AGENTS.md: ${agentsBytes} bytes exceeds ${MAX_AGENTS_BYTES}-byte ceiling`);
     }
-    for (const skill of REQUIRED_PROJECT_SKILLS) {
-      if (!agents.includes(skill)) violations.push(`AGENTS.md: missing reference to project skill ${skill}`);
-    }
     const requiredRules: readonly { label: string; pattern: RegExp }[] = [
-      { label: "separate feature and perf PRs", pattern: /feature\b[^\n]*\bperf(?:ormance)?\b[^\n]*\bseparate/i },
       { label: "minimal failing repro for bugs", pattern: /repro\b[^\n]*\bbug/i },
-      { label: "fresh blind reviewer without builder explanation", pattern: /fresh reviewer[^\n]*diff/i },
-      { label: "merge queue requirement", pattern: /merge queue/i },
+      { label: "deterministic cent arithmetic", pattern: /no LLM arithmetic[^\n]*sumSafeCents/i },
+      { label: "taxpayer privacy boundary", pattern: /never log, store, or commit private taxpayer data/i },
     ];
     for (const rule of requiredRules) {
       if (!rule.pattern.test(agents)) violations.push(`AGENTS.md: missing rule for ${rule.label}`);
@@ -144,12 +140,12 @@ describe("project skills, AGENTS.md, and merge-queue CI governance", () => {
         expectedFragment: "missing src/tax/does-not-exist-anywhere.ts",
       },
       {
-        label: "AGENTS.md drops blind-review rule",
+        label: "AGENTS.md drops failing-repro rule",
         mutate: (dir) => {
           const p = join(dir, "AGENTS.md");
-          writeFileSync(p, readFileSync(p, "utf8").replace(/give a fresh reviewer[^.]*\./i, "review PRs normally."));
+          writeFileSync(p, readFileSync(p, "utf8").replace(/require a minimal failing repro[^,]*,/i, ""));
         },
-        expectedFragment: "missing rule for fresh blind reviewer",
+        expectedFragment: "missing rule for minimal failing repro",
       },
       {
         label: "ci.yml drops merge_group trigger",

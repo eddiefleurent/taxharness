@@ -2,6 +2,7 @@ import path from "node:path";
 import { configDefaults, defineConfig, mergeConfig } from "vitest/config";
 import { BaseSequencer, type TestSpecification } from "vitest/node";
 import { longestFirst } from "./scripts/verify/test-weights.js";
+import { resolveReporters } from "./scripts/verify/vitest-reporters.js";
 import viteConfig from "./vite.config.js";
 import { ISOLATED_TEST_GLOBS, SHARED_TEST_EXCLUDES, SHARED_TEST_GLOBS, TEST_TIMEOUT_MS } from "./vitest-projects.js";
 
@@ -41,6 +42,7 @@ export default mergeConfig(
       execArgv: ["--disable-warning=ExperimentalWarning"],
       fsModuleCachePath: ".cache/vitest-modules",
       testTimeout: TEST_TIMEOUT_MS,
+      reporters: resolveReporters(configDefaults.reporters, { isTTY: Boolean(process.stdout.isTTY), term: process.env.TERM }),
       sequence: { sequencer: LongestFirstSequencer },
       onConsoleLog: suppressHarmlessTestLog,
       projects: [

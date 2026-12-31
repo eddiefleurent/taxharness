@@ -68,6 +68,10 @@ export const CHECK_FAST_STEPS: readonly Step[] = [
   { name: "lint-schema-reachability", cmd: ["make", "lint-schema-reachability"] },
   { name: "lint-app-mount", cmd: ["make", "lint-app-mount"] },
   { name: "lint-wall-clock", cmd: ["make", "lint-wall-clock"] },
+  {
+    name: "structural-invariants",
+    cmd: ["bunx", "vitest", "run", "--maxWorkers=2", "--reporter=dot", "tests/infra/structural-invariants.test.ts"],
+  },
 ];
 
 function resolveCommand(cmd: readonly string[]): string[] {
@@ -248,9 +252,13 @@ export function reportGraph(label: string, results: readonly StepResult[], total
   return ok;
 }
 
+export function resolveKeepGoing(args: readonly string[], env: NodeJS.ProcessEnv = process.env): boolean {
+  return args.includes("--keep-going") || env.TAXHARNESS_CHECK_KEEP_GOING === "1";
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const keepGoing = args.includes("--keep-going") || process.env.TAXHARNESS_CHECK_KEEP_GOING === "1";
+  const keepGoing = resolveKeepGoing(args);
   const mode = args.find((arg) => !arg.startsWith("--"));
   const steps = mode === "check-static" ? STATIC_CHECK_STEPS : mode === "check-fast" ? CHECK_FAST_STEPS : undefined;
   if (!steps || !mode) {

@@ -32,8 +32,9 @@ bun install                  # install dependencies (does not modify git config)
 make install-hooks           # opt-in: set core.hooksPath to .githooks
 make fetch-forms             # download official 2025 IRS & state PDF templates
 
-# Fast static + build checks (secret scan, Biome, Ruff, Semguard, typecheck, comments, filesize, active docs, Vite build)
+# Fast static + build checks (secret scan, Biome, Ruff, Semguard, typecheck, comments, filesize, structural invariants, active docs, Vite build)
 make check-fast
+TAXHARNESS_CHECK_KEEP_GOING=1 make check-fast   # report every failure, not just the first
 
 # Format with Biome
 make format                  # wraps `bun run format`
@@ -43,7 +44,7 @@ make test
 make golden
 
 # Targeted Vitest run (preferred while iterating in feature branches/worktrees)
-bunx vitest run --maxWorkers=2 tests/tax/golden.test.ts
+bunx vitest run --maxWorkers=2 --reporter=dot tests/tax/golden.test.ts
 
 # Full verification graph: static checks, build, all Vitest files, export gates, state/TXF, and Z3 formal checks
 make verify-all
@@ -58,6 +59,35 @@ make verify-release
 Both `make test` and `make verify-all` use content-hash caching (`scripts/verify/run-tests-cached.ts` and `scripts/verify/verify-all.ts`) keyed by each file's import graph, configs, fixtures, and runtime versions (24-hour TTL; bypassed in CI push/schedule runs or with `TAXHARNESS_TEST_NOCACHE=1` / `TAXHARNESS_FORMAL_NOCACHE=1`).
 
 Biome is pinned in `package.json` (`biome.json`) and enforces `--error-on-warnings` (`make check-biome`, `make lint`, `make format-check`). CI runs `pr-check` on PRs as parallel lanes (`bun scripts/verify/pr-check.ts --base origin/main --lane <checks|formal|tests:1/3|mutation:1/3>` runs one locally; omit `--lane` for all of them), and the full sharded suite on `main` pushes, `merge_group`, and `workflow_dispatch` (`.github/workflows/ci.yml`).
+
+### Environment variables
+
+Every variable is optional. Set flags to `1`; any other value leaves them off.
+
+| Variable | Effect |
+| :--- | :--- |
+| `TAXHARNESS_WORKSPACE_DIR` | Root directory for workspaces (default: `taxharness/workspaces` in the OS app-data directory). Point it at a temp directory when testing. |
+| `TAXHARNESS_PORT` | Local server port (default `8787`; `--port` wins). |
+| `TAXHARNESS_MCP_TOOL_MODE` | MCP tool listing: `compact` (default) or `full`. |
+| `TAXHARNESS_CHECK_KEEP_GOING` | Flag: `make check-fast` and `make check-static` run every check and report all failures instead of stopping at the first. |
+| `TAXHARNESS_CHECK_CONCURRENCY` | Parallel steps in `check-fast`, `check-static`, and `verify-all` (default: CPU count, at most 4). |
+| `TAXHARNESS_PR_CHECK_CONCURRENCY` | Parallel light steps in `scripts/verify/pr-check.ts`. |
+| `TAXHARNESS_TEST_WORKERS` | Vitest workers in the cached and fast runners (default: CPU count, at most 4). |
+| `TAXHARNESS_MAX_WORKERS` | Vitest workers in `make verify-all`, capped at the CPU count. |
+| `TAXHARNESS_TEST_NOCACHE` | Flag: ignore cached test verdicts. |
+| `TAXHARNESS_FORMAL_NOCACHE` | Flag: ignore cached formal and test verdicts. |
+| `TAXHARNESS_FAIL_ON_STDERR` | Flag: fail a test run that writes unexpected stderr (on by default in `pr-check` test steps). |
+| `TAXHARNESS_FORMAL_WORKERS` | Worker processes for the state and export formal checks. |
+| `TAXHARNESS_FORMAL_CHECK_TIMEOUT_MS` | Time limit for each check in `run-formal-z3.ts` (default `600000`; `0` disables it). |
+| `TAXHARNESS_PROOF_CACHE` | `read-write` or `write-only` reuse of finished Z3 proofs (off by default; see [formal/README.md](formal/README.md)). |
+| `TAXHARNESS_Z3_WORKERS` | Proof processes in `check-tax.py` (default: CPU count, at most 8). |
+| `TAXHARNESS_Z3_TIMEOUT_MS` | Solver budget per proof (default `180000`). |
+| `TAXHARNESS_Z3_MUTANT_TIMEOUT_MS` | Solver budget per mutant without its own limit (default `60000`). |
+| `TAXHARNESS_Z3_FAST_PATH_MS` | Budget for the first single-solver attempt before the fallback strategies (default `200`; `0` skips it). |
+| `TAXHARNESS_Z3_RACE_THREADS` | Fallback strategies raced at once, up to 3. With more than one proof worker the default is 1, which tries them in turn. |
+| `TAXHARNESS_Z3_RETRY_TIMEOUT_MS` | Diagnostic retry budget for a timed-out proof. Keep it at `0` (default): a retried proof still fails the check. |
+
+If a proof times out, `check-tax.py` prints that task last and names it as `[task <name>]`. Split the proof into smaller domains or clauses (see `CLIFF_CUTS` in `formal/z3/state_cliffs.py`) instead of raising the budget.
 
 ## Engineering & Tax-Law Rules
 

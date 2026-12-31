@@ -162,7 +162,57 @@ describe("Z3 proof retry policy", () => {
       expect(run.stdout).not.toContain("RESULT ok");
       expect(`${run.stdout}\n${run.stderr}`).not.toMatch(/^[ \t]*retry:/m);
       expect(`${run.stdout}\n${run.stderr}`).toContain("solver timeout or unknown");
+      expect(run.stdout).toMatch(/solver timeout or unknown[^\n]*\[task form_1116\]/);
     },
     120_000,
   );
+
+  it.skipIf(!z3Python)("prints a failing task last so a later passing task is never blamed for its timeout", () => {
+    const code = `
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("check_tax", ${JSON.stringify(CHECK_TAX)})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+def attempts(task_specs, workers, allow_retry=False):
+    entries = {}
+    for name, _ in task_specs:
+        failed = name == "state_cliffs"
+        error = (1, "solver timeout or unknown: timeout") if failed else None
+        entries[name] = (name, None, f"prove: {name} lemma\\n", error, 0.1)
+    return entries, {name: {"outcome": "fail" if entry[3] else "pass"} for name, entry in entries.items()}
+mod._run_first_attempts = attempts
+sys.argv = ["check-tax.py", "--only", "state_cliffs,schedule_d_worksheet"]
+try:
+    mod.main()
+except mod.CheckError as exc:
+    print(exc)
+`;
+    const run = spawnSync(z3Python!, ["-c", code], { cwd: ROOT, encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout.trimEnd().split("\n").slice(-3)).toEqual([
+      "prove: schedule_d_worksheet lemma",
+      "prove: state_cliffs lemma",
+      "solver timeout or unknown: timeout [task state_cliffs]",
+    ]);
+  });
+
+  it.skipIf(!z3Python)("splits a state cliff wage domain without gaps, overlaps, or added wages", () => {
+    const rng = new SeededRng(0x2c1f_f500);
+    const cases = Array.from({ length: 80 }, () => {
+      const lo = rng.int(0, 50);
+      const hi = lo + rng.int(0, 60);
+      return { lo, hi, cuts: Array.from({ length: rng.int(0, 12) }, () => rng.int(-10, 130)) };
+    });
+    const code =
+      "import json, sys; sys.path.insert(0, 'formal/z3'); from state_cliffs import segments; " +
+      "print(json.dumps([segments(c['lo'], c['hi'], c['cuts']) for c in json.load(sys.stdin)]))";
+    const run = spawnSync(z3Python!, ["-c", code], { cwd: ROOT, encoding: "utf8", input: JSON.stringify(cases) });
+    expect(run.status, run.stderr).toBe(0);
+    const parts = JSON.parse(run.stdout) as [number, number][][];
+    cases.forEach(({ lo, hi }, index) => {
+      const covered = parts[index]!.flatMap(([start, end]) => Array.from({ length: end - start + 1 }, (_, offset) => start + offset));
+      expect(covered).toEqual(Array.from({ length: hi - lo + 1 }, (_, offset) => lo + offset));
+      expect(parts[index]!.every(([start, end]) => start <= end)).toBe(true);
+    });
+  });
 });

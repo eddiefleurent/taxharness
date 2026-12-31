@@ -1,17 +1,30 @@
 """State cliff theorems and Bun witnesses for the supported wage-only slices."""
 
+import contextlib
+import io
 import json
 import shutil
 import subprocess
 from pathlib import Path
 
-from z3 import Int, IntVal, Not, Or
+from z3 import Int, IntVal, Not, Or, With
 
 import proof_cache
 from anchors import AnchorDrift, check_snippets
 from common import CheckError, ROOT, ROUNDING_MODES, concrete_values, expect_counterexample, prove, read
-from state_cliffs import CLIFF_ANCHORS, CLIFF_CASES
+from state_cliffs import CLIFF_ANCHORS, CLIFF_CASES, CLIFF_CUTS, segments
 from state_cliffs_midatlantic import MIDATLANTIC_ANCHORS, MIDATLANTIC_CASES
+
+
+def _prove_split(label: str, wage, law, parts: list[tuple[int, int]]) -> None:
+    for start, end in parts:
+        for index, clause in enumerate(law.children()):
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    prove(label, [wage >= start, wage <= end, Not(clause)], tactic=With("smt", "arith.solver", 2))
+                except CheckError as exc:
+                    raise CheckError(exc.code, f"{exc} ({label}, wage {start}..{end}, clause {index})") from exc
+    print(f"prove: {label}")
 
 
 def _prove_rows() -> list[dict]:
@@ -22,7 +35,10 @@ def _prove_rows() -> list[dict]:
             wage = Int("cliffWage")
             domain = [wage >= lo, wage <= hi]
             _, law = model(wage, mode, False)
-            prove(label, [*domain, Not(law)])
+            if name in CLIFF_CUTS:
+                _prove_split(label, wage, law, segments(lo, hi, CLIFF_CUTS[name]))
+            else:
+                prove(label, [*domain, Not(law)])
             _, broken = model(wage, mode, True)
             expect_counterexample(f"{label} mutant", [*domain, Or(*(wage == w for w in fixtures)), Not(broken)])
             for cents in fixtures:

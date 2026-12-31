@@ -252,6 +252,9 @@ describe("hard-coded replay check guard", () => {
     writeFileSync(path.join(root, entry), 'import { run } from "./helper.js";\nexport const rows = run({});\n');
     writeFileSync(path.join(root, helper), 'export function run(c) { if (c.x !== 5) throw new RangeError("x"); }\n');
     expect(checkReplayAssertions(root, {}, [entry])).toEqual([expect.stringContaining(`${helper} can fail in 1 places and 0 are allowed`)]);
+    expect(checkReplayAssertions(root, {}, [entry])[0]).toMatch(
+      /do not put parity throws.*emit the engine's direct values.*let Z3 verify/i,
+    );
     expect(checkReplayAssertions(root, { [helper]: { failures: 1 } }, [entry])).toEqual([]);
     expect(checkReplayAssertions(root, { [helper]: { failures: 2 } }, [entry])).toEqual([expect.stringContaining("lower its")]);
     expect(checkReplayAssertions(root, { [helper]: { failures: 1 }, "formal/z3/gone.js": { failures: 1 } }, [entry])).toEqual([
