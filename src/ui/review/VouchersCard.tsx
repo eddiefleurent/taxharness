@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { computeSafeHarbor } from "../../parsers/carryforward.js";
 import { formatUsd, mulRateHalfUp, roundToWholeDollarsCents, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
@@ -8,6 +8,7 @@ import { DownloadIcon } from "../components/icons.js";
 import { Button } from "../components/primitives.js";
 import { type PdfExportOptions, requestPdfExport, triggerBlobDownload } from "../shared/api.js";
 import { isAbortError, useRequestGuard } from "../shared/async-guard.js";
+import { ExportScope } from "../shared/export-scope.js";
 
 type VoucherForm = NonNullable<PdfExportOptions["form"]>;
 
@@ -43,6 +44,7 @@ interface VouchersCardProps {
 export function VouchersCard({ input, result, readiness, onServerReadiness, serverReadinessEpoch }: VouchersCardProps) {
   const [busyForm, setBusyForm] = useState<VoucherForm | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const scope = useContext(ExportScope);
   const guard = useRequestGuard();
   const balanceDueCents = form1040BalanceLines(result.federal).owedCents;
   const quarterly = estimatedTaxSummary(result);
@@ -62,7 +64,7 @@ export function VouchersCard({ input, result, readiness, onServerReadiness, serv
     setBusyForm(form);
     setMessage(null);
     try {
-      const exported = await requestPdfExport(input, false, signal, { form });
+      const exported = await requestPdfExport(input, false, signal, { form, scope });
       if (!guard.isCurrent(gen)) return;
       if (!exported.ok) {
         if (exported.readiness) onServerReadiness?.(exported.readiness, input, serverReadinessEpoch);

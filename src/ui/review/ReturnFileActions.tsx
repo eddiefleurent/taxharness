@@ -14,6 +14,7 @@ import type { ReturnImportSources, ReturnImportWarnings } from "../draft/return-
 import { readSnapshotFile } from "../draft/snapshot-file.js";
 import { isTemplateOutageOnlyReadiness, requestPdfExport, triggerBlobDownload } from "../shared/api.js";
 import { isAbortError, useRequestGuard } from "../shared/async-guard.js";
+import { HUB_EXPORT_ERRORS, type HubExportScope } from "../shared/export-scope.js";
 import { recordPacket } from "../shared/packet-digests.js";
 import { INVALID_REVIEW_FIELD_SELECTOR } from "../shared/review-targets.js";
 import { INITIAL_EXPORT_PHASE, reduceExportPhase } from "../shared/state-machines.js";
@@ -157,6 +158,7 @@ export function usePdfExport({
   onError,
   onServerReadiness,
   getServerReadinessEpoch,
+  getExportScope,
 }: {
   taxInput: TaxReturnInputDraft | null;
   result: TaxCalculationResult | null;
@@ -164,6 +166,7 @@ export function usePdfExport({
   onError: (message: string | null) => void;
   onServerReadiness?: (readiness: FilingReadiness, submittedInput?: TaxReturnInputDraft, epoch?: number) => void;
   getServerReadinessEpoch?: () => number;
+  getExportScope?: () => HubExportScope | null;
 }) {
   const [phase, dispatch] = useReducer(reduceExportPhase, INITIAL_EXPORT_PHASE);
   const [transferSheetFallback, setTransferSheetFallback] = useState(false);
@@ -198,17 +201,16 @@ export function usePdfExport({
     setExportNotice(null);
     dispatch({ type: "start", target, gen });
     try {
-      const exported = await requestPdfExport(
-        taxInput,
-        target === "8949",
-        signal,
-        target === "transfer-sheet" ? { mode: "transfer-sheet" } : undefined,
-      );
+      const exported = await requestPdfExport(taxInput, target === "8949", signal, {
+        ...(target === "transfer-sheet" ? { mode: "transfer-sheet" } : {}),
+        scope: getExportScope?.() ?? null,
+      });
       if (!guard.isCurrent(gen)) return;
       if (!exported.ok) {
         const templateOnly = isTemplateOutageOnlyReadiness(exported.readiness);
         if (exported.readiness && !templateOnly) onServerReadiness?.(exported.readiness, taxInput, epoch);
-        if (target !== "transfer-sheet" && !exported.readiness) {
+        const hubBlocked = Object.hasOwn(HUB_EXPORT_ERRORS, exported.code ?? "");
+        if (target !== "transfer-sheet" && !exported.readiness && !hubBlocked) {
           if (
             exported.status === 503 ||
             exported.status === 422 ||

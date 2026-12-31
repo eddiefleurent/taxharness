@@ -128,18 +128,26 @@ describe("ratio-of-tax state residency credit gating", () => {
     expect(warningCodes(nrDual.warnings)).toContain("STATE_PART_YEAR_CREDIT_PRORATION");
   });
 
-  it("NM: blocks WFTC, CTC, and LICTR for nonresidents while keeping part-year prorated credits", () => {
+  it("NM: blocks WFTC, CTC, and LICTR for nonresidents while keeping part-year refundable credits unprorated", () => {
     const base = eitcReturn("NM", 2025, d(40_000));
+    const fullYear = calculateReturn(base).state;
     const partYear = rowOf(
       { ...base, partYearStates: [{ state: "NM", residency: "part_year", residentDays: 200, apportionmentRatio: 0.5 }] },
       "NM",
     );
     const nonresident = rowOf({ ...base, partYearStates: [{ state: "NM", residency: "nonresident", apportionmentRatio: 0.5 }] }, "NM");
+    const fullYearCredits = sumSafeCents([
+      fullYear.lines.find((line) => line.line === "24")?.amountCents ?? 0,
+      fullYear.lines.find((line) => line.line === "25")?.amountCents ?? 0,
+      fullYear.lines.find((line) => line.line === "26")?.amountCents ?? 0,
+    ]);
+    const partYearBenefit = sumSafeCents([partYear.refundableCreditsCents ?? 0, partYear.absorbedRefundableCreditsCents ?? 0]);
 
+    expect(partYearBenefit).toBe(fullYearCredits);
     expect(partYear.refundableCreditsCents ?? 0).toBeGreaterThan(0);
     expect(nonresident.refundableCreditsCents ?? 0).toBe(0);
     expect(nonresident.totalTaxCents).toBeGreaterThan(partYear.totalTaxCents);
-    expect(warningCodes(partYear.warnings)).toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+    expect(warningCodes(partYear.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
     expect(warningCodes(nonresident.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
   });
 

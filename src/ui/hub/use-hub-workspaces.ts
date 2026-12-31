@@ -193,6 +193,7 @@ export function useHubWorkspaces(enabled: boolean, store?: HubActiveStore) {
             status,
             ...(archivedAt !== undefined && { archivedAt }),
             lineage: { kind: "root" },
+            extractionReviews: [],
           };
           refreshedKeyRef.current = refreshKey(includeArchived, next.revision);
           activeRevisionRef.current = next.revision;

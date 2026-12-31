@@ -1,6 +1,7 @@
 import { type FSWatcher, statSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { HUB_INDEX_FILE, type HubStatus, hubWorkspaceRef, readHubIndexAt } from "../workspace/hub.js";
+import { SIDECAR_FILE, storedReviewSnapshot } from "../workspace/hub-service.js";
 import {
   CHECKOFF_FILE,
   HEAD_FILE,
@@ -111,16 +112,14 @@ function readCheckoffsSafe(ref: WorkspaceRef): string | null {
   }
 }
 
-function openWorkspaceWatcher(dir: string, onHeadChange: () => void, onCheckoffChange: () => void, onError: () => void): FSWatcher | null {
+function openWorkspaceWatcher(dir: string, onChange: Readonly<Record<string, () => void>>, onError: () => void): FSWatcher | null {
   try {
     const watcher = watch(dir, (_event, filename) => {
       if (!filename) {
-        onHeadChange();
-        onCheckoffChange();
+        for (const check of Object.values(onChange)) check();
         return;
       }
-      if (filename === HEAD_FILE) onHeadChange();
-      else if (filename === CHECKOFF_FILE) onCheckoffChange();
+      if (Object.hasOwn(onChange, filename)) onChange[filename]?.();
     });
     watcher.on("error", () => {
       safeCloseWatcher(watcher);
@@ -151,9 +150,11 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
   const subscribers = new Set<Subscriber>();
   const rootDir = dirname(ref.dir);
   const checkoffFrame = encodeDataFrame({ type: "checkoffs_changed", workspaceId });
+  const reviewFrame = encodeDataFrame({ type: "reviews_changed", workspaceId });
   let lastRevision = readRevisionSafe(root, workspaceId);
   let lastMetadata = readMetadataSafe(rootDir, workspaceId);
   let lastCheckoffs = readCheckoffsSafe(ref);
+  let lastReviews = storedReviewSnapshot(ref, null);
   let closed = false;
   let watcher: FSWatcher | null = null;
   let hubWatcher: FSWatcher | null = null;
@@ -219,6 +220,14 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
     broadcast(checkoffFrame);
   };
 
+  const checkReviews = () => {
+    if (closed) return;
+    const next = storedReviewSnapshot(ref, lastReviews);
+    const changed = next?.reviews !== lastReviews?.reviews;
+    lastReviews = next;
+    if (changed) broadcast(reviewFrame);
+  };
+
   const checkUpdates = () => {
     checkRevision();
     checkMetadata();
@@ -236,15 +245,17 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
     close,
   };
 
+  const onFileChange = { [HEAD_FILE]: checkRevision, [CHECKOFF_FILE]: checkCheckoffs, [SIDECAR_FILE]: checkReviews };
   poll = setInterval(() => {
     checkRevision();
     checkMetadata();
     checkCheckoffs();
+    checkReviews();
   }, POLL_MS);
   heartbeat = setInterval(() => {
     broadcast(KEEP_ALIVE_FRAME, true);
   }, HEARTBEAT_MS);
-  watcher = openWorkspaceWatcher(ref.dir, checkRevision, checkCheckoffs, () => {
+  watcher = openWorkspaceWatcher(ref.dir, onFileChange, () => {
     watcher = null;
     checkRevision();
   });

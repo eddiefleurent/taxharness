@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useReducer, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useReducer, useState } from "react";
 import { buildFilingPlan, describeTxfCoverage, type FilingPlan } from "../../export/filing-plan/filing-plan.js";
 import { formatUsd } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
@@ -8,6 +8,7 @@ import { DownloadIcon } from "../components/icons.js";
 import { Button, Tabs } from "../components/primitives.js";
 import { apiFetch, formatExportErrorWithReadiness, isTemplateOutageOnlyReadiness, triggerBlobDownload } from "../shared/api.js";
 import { isAbortError, useRequestGuard } from "../shared/async-guard.js";
+import { ExportScope, HUB_EXPORT_ERRORS, scopedExportPath } from "../shared/export-scope.js";
 import { formSteps, type GuideStep, guideStates, stateStep, txfManualSteps } from "../shared/return-guide.js";
 import { INITIAL_TXF_PHASE, reduceTxfPhase } from "../shared/state-machines.js";
 import { ExternalSummaryCard } from "./ExternalSummaryCard.js";
@@ -19,6 +20,7 @@ import { VouchersCard } from "./VouchersCard.js";
 type GuidePath = "freetaxusa" | "cashapp" | "desktop";
 
 const TXF_EXPORT_ERRORS: Record<string, string> = {
+  ...HUB_EXPORT_ERRORS,
   export_reconciliation_failed:
     "TXF export was blocked because totals did not reconcile to the exact cent. Review your inputs and try again.",
   export_validation_failed: "TXF export failed validation. Review your inputs and try again.",
@@ -206,6 +208,7 @@ export const EFileGuide = memo(function EFileGuide({
     if (nextProvider !== provider) onProviderChange?.(nextProvider);
   }
 
+  const exportScope = useContext(ExportScope);
   const busy = txfPhase.kind === "exporting";
   const blocked = readiness?.status === "draft";
   const primaryBlocker = blocked ? (readiness.reasons[0]?.message ?? "Resolve blocking items in 2. Review before exporting.") : null;
@@ -221,7 +224,7 @@ export const EFileGuide = memo(function EFileGuide({
     const { gen, signal } = txfGuard.start();
     dispatchTxf({ type: "start", gen });
     try {
-      const response = await apiFetch("/api/export/txf", {
+      const response = await apiFetch(await scopedExportPath("/api/export/txf", exportScope), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),

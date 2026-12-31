@@ -22,7 +22,8 @@ import {
   createHubReturnValidated,
   diffHubReturns,
   evaluateWorkpaperExtractionReviewGate,
-  pendingWorkspaceExtractionReviews,
+  hubExtractionReviews,
+  pendingHubExtractionReviews,
   readHubRunnerCheckoffs,
   updateHubRunnerCheckoffs,
 } from "../workspace/hub-service.js";
@@ -103,7 +104,7 @@ function errorResponse(c: HubContext, error: unknown): Response {
   throw error;
 }
 
-async function guarded(c: HubContext, fn: (root: string) => Promise<Response> | Response): Promise<Response> {
+export async function guarded<T = never>(c: HubContext, fn: (root: string) => Promise<T | Response> | T | Response): Promise<T | Response> {
   const blocked = localApiGuard(c.req.raw);
   if (blocked) return blocked;
   const root = hubRoot(c);
@@ -159,7 +160,13 @@ export function handleHubRead(c: HubContext): Promise<Response> {
     if (!read.ok) return c.json({ error: "not_found" }, 404);
     const checkoffs = readHubRunnerCheckoffs(root, id);
     const { entry, head, input, sidecarError } = read.value;
-    return c.json({ entry, head, input, ...(sidecarError ? { sidecarError } : {}), lineage: lineageStatus(root, id), checkoffs });
+    const extractionReviews = hubExtractionReviews(read.value).map(({ code, pageNumber, overflowCount }) => ({
+      code,
+      pageNumber,
+      overflowCount,
+    }));
+    const lineage = lineageStatus(root, id);
+    return c.json({ entry, head, input, ...(sidecarError ? { sidecarError } : {}), extractionReviews, lineage, checkoffs });
   });
 }
 
@@ -278,11 +285,7 @@ export function handleHubWorkpaper(c: HubContext, loadFilingPacket: FilingPacket
     if (!read.ok) return c.json({ error: "not_found" }, 404);
     if (read.value.sidecarError) return c.json({ error: "sidecar_corrupt" }, 422);
     if (body.data.includeFilingPacket && body.data.mode === "redacted") return c.json({ error: "pdf_not_allowed_in_redacted_mode" }, 422);
-    const reviews = pendingWorkspaceExtractionReviews(
-      read.value.sidecar,
-      { ref: read.value.ref, head: { head: read.value.head }, record: { revision: read.value.head, parent: read.value.parent } },
-      read.value.input,
-    );
+    const reviews = pendingHubExtractionReviews(read.value);
     const reviewGate = evaluateWorkpaperExtractionReviewGate(read.value.input, reviews, {
       includeFilingPacket: body.data.includeFilingPacket === true,
     });
