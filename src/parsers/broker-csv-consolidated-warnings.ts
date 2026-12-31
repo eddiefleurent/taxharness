@@ -74,12 +74,13 @@ export function createConsolidatedWarningTracker(): ConsolidatedWarningTracker {
     const unmappedCols: string[] = [];
     const unmappedIndices: number[] = [];
     let unmappedCount = 0;
-    const totalCols = Math.max(activeHeaders.length, row.length);
-    for (let col = 1; col < totalCols; col++) {
+    for (let col = 1; col < row.length; col++) {
+      const rawCell = row[col];
+      if (!rawCell) continue;
       if (mappedIndices.has(col)) continue;
       const normalized = activeHeaders[col] ?? "";
       if (normalized && NON_AMOUNT_METADATA_HEADERS.has(normalized)) continue;
-      if (unmappedNonZeroCents(row[col] ?? "") === null) continue;
+      if (unmappedNonZeroCents(rawCell) === null) continue;
       const colName = truncateColLabel((activeRawHeaders[col] ?? "").trim() || normalized || `column ${col + 1}`);
       unmappedCount++;
       if (unmappedCols.length < MAX_UNMAPPED_LIST_COLS) unmappedCols.push(colName);
