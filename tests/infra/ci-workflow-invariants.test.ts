@@ -456,6 +456,16 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(mutationRuns).toContain("--changed-from");
     expect(mutationRuns).toContain(`"${"$"}{EVENT_NAME:-}" != "schedule"`);
     expect(mutationRuns).not.toContain('base_ref="HEAD~1"');
+    expect(mutationSteps.some((step) => step.with?.path === "formal/.venv" || (step.run ?? "").includes("formal/.venv"))).toBe(false);
+    expect(mutationRuns).toContain("--python python3");
+    expect(mutationRuns).not.toContain("formal/.venv/bin/python");
+    const prMutationSteps = jobSteps(ci, "pr-mutation");
+    expect(prMutationSteps.find((step) => step.id === "judge-diff")?.run).toContain("changedJudgeFiles");
+    expect(prMutationSteps.find((step) => step.id === "z3-python-version")?.if).toBe("steps.judge-diff.outputs.needed == 'true'");
+    expect(prMutationSteps.find((step) => step.id === "z3-venv-cache")?.if).toBe("steps.judge-diff.outputs.needed == 'true'");
+    expect(prMutationSteps.find((step) => step.name === "Install Z3")?.if).toBe(
+      "steps.judge-diff.outputs.needed == 'true' && steps.z3-venv-cache.outputs.cache-hit != 'true'",
+    );
     for (const anchored of [
       "src/pipeline/crossfoot.ts",
       "src/pipeline/dedupe.ts",

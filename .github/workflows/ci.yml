@@ -432,19 +432,30 @@ jobs:
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
 
+      - name: Check whether PR edits mutation judge files
+        id: judge-diff
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          needed="$(bun -e 'import { changedJudgeFiles, mergeBase } from "./formal/mutation/main-judge.ts"; const base = mergeBase(process.cwd(), `origin/${process.env.PR_BASE_REF}`); console.log(changedJudgeFiles(process.cwd(), base).length > 0 ? "true" : "false");')"
+          echo "needed=${needed}" >> "$GITHUB_OUTPUT"
+
       - name: Detect Python version for Z3 cache
         id: z3-python-version
+        if: steps.judge-diff.outputs.needed == 'true'
         run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
 
       - name: Cache Z3 Python virtualenv
         id: z3-venv-cache
+        if: steps.judge-diff.outputs.needed == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: formal/.venv
           key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.z3-python-version.outputs.version }}-z3-solver-5.4.1.0
 
       - name: Install Z3
-        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
+        if: steps.judge-diff.outputs.needed == 'true' && steps.z3-venv-cache.outputs.cache-hit != 'true'
         run: |
           python3 -m venv formal/.venv
           formal/.venv/bin/pip install "z3-solver==5.4.1.0"
@@ -1322,30 +1333,6 @@ jobs:
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
 
-      - name: Detect Python version and patch level
-        id: python-version
-        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Z3 Python virtualenv
-        id: z3-venv-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: formal/.venv
-          key: z3-venv-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
-
-      - name: Cache pip
-        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/pip
-          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ steps.python-version.outputs.version }}-z3-solver-${{ env.Z3_SOLVER_VERSION }}
-
-      - name: Install Z3
-        if: steps.z3-venv-cache.outputs.cache-hit != 'true'
-        run: |
-          python3 -m venv formal/.venv
-          formal/.venv/bin/pip install "z3-solver==${Z3_SOLVER_VERSION}"
-
       - name: Download mutation Z3 oracles
         if: needs.formal-mutation-oracles.outputs.needed == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1371,7 +1358,7 @@ jobs:
           base_ref="${LAST_PASSED_SHA:-}"
           if [ "${EVENT_NAME:-}" != "schedule" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
             echo "event=${EVENT_NAME:-unknown} base_ref=${base_ref:-none}; running full mutation fidelity checks"
-            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
+            bun formal/mutation/check-mutation-fidelity.ts --python python3 --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
             exit 0
           fi
           if [ -n "$(git diff --name-only "${base_ref}...HEAD" -- \
@@ -1383,7 +1370,7 @@ jobs:
             src/pipeline/dedupe-lots.ts \
             src/ai/native-pdf/native-pdf-crossfoot.ts \
             src/ai/native-pdf/native-pdf-statement.ts)" ]; then
-            bun formal/mutation/check-mutation-fidelity.ts --python formal/.venv/bin/python --changed-from "$base_ref" --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
+            bun formal/mutation/check-mutation-fidelity.ts --python python3 --changed-from "$base_ref" --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
           else
             echo "no changes under src/tax/, formal/, or anchored pipeline/native-pdf modules since $base_ref; skipping diff-scoped mutation gate"
             printf '{"version":1,"shard":{"index":%s,"count":%s},"fullSweep":false,"staleEquivalents":0,"modules":[]}\n' "$SHARD_INDEX" "$SHARD_TOTAL" > "$SUMMARY_OUT"
