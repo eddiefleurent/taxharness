@@ -14,7 +14,9 @@ import {
   taperRoundingFor,
 } from "./core/index.js";
 import type { TaxReturnInputDraft } from "./core/schemas.js";
+import { calculateReturnWithState } from "./core-engine.js";
 import type { TaxCalculationResult } from "./results.js";
+import { resolveRegisteredStateModule } from "./states/client.js";
 
 interface IraEligibility {
   primaryEligible: boolean;
@@ -97,21 +99,28 @@ export function evaluateHsaEligibility(input: TaxReturnInputDraft, params: Retur
   };
 }
 
-export function hasAvailableObbbOpportunity(
+function calculatedStates(result: TaxCalculationResult) {
+  if (result.stateReturns && result.stateReturns.length > 0) {
+    return result.stateReturns.filter((entry) => entry.status === "calculated");
+  }
+  return result.state.status === "calculated" ? [result.state] : [];
+}
+
+function netRefundOrOwedCents(result: TaxCalculationResult): number {
+  const stateBalances = calculatedStates(result).map((state) => sumSafeCents([state.refundCents, -state.amountOwedCents]));
+  return sumSafeCents([result.federal.refundOrOwedCents, ...stateBalances]);
+}
+
+function buildObbbProbeDrafts(
   input: TaxReturnInputDraft,
   result: TaxCalculationResult | null,
   params: ReturnTaxParams,
   agiCents: number,
   f2555: number,
   terr: number,
-): boolean {
+): TaxReturnInputDraft[] {
   const obbb = params.federal.obbbDeductions?.[params.filingStatus];
-  if (!obbb) return false;
-  const hasFederalTax = result === null || sumSafeCents([result.federal.incomeTaxCents, result.federal.amtCents]) > 0;
-  const hasStateTax = result !== null && (result.state.totalTaxCents > 0 || (result.stateReturns ?? []).some((s) => s.totalTaxCents > 0));
-  const hasCharityTaxOffset = hasFederalTax || (input.taxYear >= 2026 && hasStateTax);
-  if (!hasCharityTaxOffset) return false;
-  if (hasFederalTax && (result?.federal.obbbDeductions?.seniorDeductionCents ?? 0) > 0) return true;
+  if (!obbb) return [];
   const wagesCents = result?.federal.wagesCents ?? 0;
   const earnedIncomeCents = result
     ? Math.max(0, sumSafeCents([wagesCents, result.federal.seNetEarningsCents, -result.federal.deductibleHalfSeTaxCents]))
@@ -129,12 +138,24 @@ export function hasAvailableObbbOpportunity(
           stepMode: mode,
         })
       : 0;
-  if (hasFederalTax && (result === null || earnedIncomeCents > 0) && stepCap(obbb.tips, "floor") > 0) return true;
-  if (hasFederalTax && (result === null || wagesCents > 0) && stepCap(obbb.overtime, "floor") > 0) return true;
-  if (hasFederalTax && stepCap(obbb.auto, "ceil") > 0) return true;
+  const probes: TaxReturnInputDraft[] = [];
+  if (
+    (input.obbbDeductions?.qualifiedTipsCents ?? 0) <= 0 &&
+    (result === null || earnedIncomeCents > 0) &&
+    stepCap(obbb.tips, "floor") > 0
+  ) {
+    probes.push({ ...input, obbbDeductions: { ...input.obbbDeductions, qualifiedTipsCents: obbb.tips.max } });
+  }
+  const otUsed =
+    (input.obbbDeductions?.qualifiedOvertimeCents ?? 0) > 0 ||
+    (input.obbbDeductions?.primaryQualifiedOvertimeCents ?? 0) > 0 ||
+    (params.includesSpouseWages && (input.obbbDeductions?.spouseQualifiedOvertimeCents ?? 0) > 0);
+  if (!otUsed && (result === null || wagesCents > 0) && stepCap(obbb.overtime, "floor") > 0) {
+    probes.push({ ...input, obbbDeductions: { ...input.obbbDeductions, qualifiedOvertimeCents: obbb.overtime.max } });
+  }
   const unknownP = input.primaryAge === undefined && !isPrimaryAtLeastAge(input, 65);
   const unknownS = params.includesSpouseWages && input.spouseAge === undefined && !isSpouseAtLeastAge(input, 65);
-  if (hasFederalTax && obbb.senior.ok && (unknownP || unknownS)) {
+  if (obbb.senior.ok && (unknownP || unknownS)) {
     const { num: rateNum, den: rateDen } = rateToRational(obbb.senior.rate);
     const rounding = taperRoundingFor(makeLineMath(input.roundingMode ?? "wholeDollar"));
     const per = linearPhaseoutCents({
@@ -146,7 +167,43 @@ export function hasAvailableObbbOpportunity(
       rateDen,
       rounding,
     });
-    if (per > 0) return true;
+    if (per > 0) {
+      probes.push({ ...input, ...(unknownP ? { primaryAge: 65 } : {}), ...(unknownS ? { spouseAge: 65 } : {}) });
+    }
   }
-  return obbb.charityCap > 0 && hasCharityTaxOffset && (result === null || (result.federal.deductionUsed === "standard" && agiCents > 0));
+  if ((input.obbbDeductions?.qualifiedAutoLoanInterestCents ?? 0) <= 0 && stepCap(obbb.auto, "ceil") > 0) {
+    probes.push({ ...input, obbbDeductions: { ...input.obbbDeductions, qualifiedAutoLoanInterestCents: obbb.auto.max } });
+  }
+  if (
+    obbb.charityCap > 0 &&
+    (result === null ||
+      (result.federal.deductionUsed === "standard" &&
+        (result.federal.obbbDeductions?.nonItemizerCharitableDeductionCents ?? 0) <= 0 &&
+        (input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0) <= 0 &&
+        (input.scheduleA?.charitableCashCents ?? 0) <= 0 &&
+        agiCents > 0))
+  ) {
+    probes.push({ ...input, obbbDeductions: { ...input.obbbDeductions, nonItemizerCharitableCashCents: obbb.charityCap } });
+  }
+  return probes;
+}
+
+export function hasAvailableObbbOpportunity(
+  input: TaxReturnInputDraft,
+  result: TaxCalculationResult | null,
+  params: ReturnTaxParams,
+  agiCents: number,
+  f2555: number,
+  terr: number,
+): boolean {
+  const obbb = params.federal.obbbDeductions?.[params.filingStatus];
+  if (!obbb) return false;
+  if (result !== null) {
+    const hasFederalTax = sumSafeCents([result.federal.incomeTaxCents, result.federal.amtCents]) > 0;
+    if (hasFederalTax && (result.federal.obbbDeductions?.seniorDeductionCents ?? 0) > 0) return true;
+  }
+  const probes = buildObbbProbeDrafts(input, result, params, agiCents, f2555, terr);
+  if (result === null) return probes.length > 0;
+  const baselineNet = netRefundOrOwedCents(result);
+  return probes.some((draft) => netRefundOrOwedCents(calculateReturnWithState(draft, resolveRegisteredStateModule)) > baselineNet);
 }
