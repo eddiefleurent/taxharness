@@ -103,11 +103,14 @@ function hasUnseparatedStateAllocation(r: Form1099R): boolean {
   const primaryState = normalizedState(r.state);
   const extras = r.additionalStates ?? [];
   if (!hasAnyStateTag(r)) return true;
-  return extras.some((row) => {
-    const extraState = normalizedState(row.state);
-    if (extraState.length === 0) return true;
-    return (extraState === "LA" || primaryState === "LA") && row.incomeCents === undefined;
-  });
+  if (extras.some((row) => normalizedState(row.state).length === 0)) return true;
+  if (primaryState.length === 0) {
+    if (extras.some((row) => row.incomeCents === undefined)) return true;
+    const taxable = Math.max(0, taxableAmountFor1099R(r));
+    const assignedCents = sumSafeCents(extras.map((row) => Math.max(0, row.incomeCents ?? 0)));
+    return assignedCents < taxable;
+  }
+  return extras.some((row) => (normalizedState(row.state) === "LA" || primaryState === "LA") && row.incomeCents === undefined);
 }
 
 function laTaggedRetirementIncomeCents(input: TaxReturnInput, owner: "primary" | "spouse"): number {
@@ -341,8 +344,15 @@ export const LA_STATE_MODULE: StateModule<"LA"> = {
           const extraWarnings = partYearRetirement.needsReviewWarning ? [LA_PART_YEAR_RETIREMENT_WARNING] : [];
           const excludeResidentWarningCodes =
             laRetirementExemptionCents <= 0 || !partYearRetirement.hitCap ? (["LA_PUBLIC_PENSION_REVIEW"] as const) : undefined;
+          const extraLines = [
+            { line: "Worldwide", label: "Louisiana income from all sources", amountCents: laAgiCents },
+            ...(laRetirementExemptionCents > 0
+              ? [{ line: "RET-EX", label: "Louisiana part-year age-65 retirement exemption", amountCents: laRetirementExemptionCents }]
+              : []),
+          ];
           return {
             ...inner,
+            lines: [...inner.lines, ...extraLines],
             ...(laRetirementExemptionCents > 0 ? { ostcIncomeBaseCents: adjustedSourceCents } : {}),
             ...(extraWarnings.length > 0 ? { warnings: [...(inner.warnings ?? []), ...extraWarnings] } : {}),
             ...(excludeResidentWarningCodes ? { excludeResidentWarningCodes } : {}),
