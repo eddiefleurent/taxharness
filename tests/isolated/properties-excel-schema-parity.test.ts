@@ -538,6 +538,25 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       { numRuns: 12 },
     );
   });
+  it("Property: first 1099-DIV payer does not inherit a different pre-banner payer's account", async () => {
+    await fc.assert(
+      fc.asyncProperty(nonzeroCentsArb, fc.boolean(), async (divCents, useXls) => {
+        const rows = [
+          ["Payer", "Alpha Corp"],
+          ["Account Number", "11112222"],
+          ["1099-DIV"],
+          ["Payer", "Beta LLC"],
+          ["Ordinary Dividends", divCents / 100],
+        ];
+        const sheets: FixtureSheet[] = [{ name: "1099-DIV", rows }];
+        const identities = new WeakMap<object, IncomeIdentity>();
+        const result = await parseExcel1099(useXls ? makeXls(sheets) : makeXlsx(sheets), { incomeIdentities: identities });
+        expect(result.form1099Divs.map((form) => form.payer)).toEqual(["Beta LLC"]);
+        expect(result.form1099Divs.map((form) => identities.get(form))).toEqual([undefined]);
+      }),
+      { numRuns: 12 },
+    );
+  });
   it("Property: standalone Long-Term heading keeps first dividend payer before a later 1099-INT section", async () => {
     await fc.assert(
       fc.asyncProperty(nonzeroCentsArb, nonzeroCentsArb, fc.boolean(), async (divCents, intCents, useXls) => {

@@ -1,6 +1,6 @@
 import { type Form1099Div, Form1099DivSchema, type Form1099Int, Form1099IntSchema } from "../tax/core/schemas.js";
 import { incomeRow, parseMoneyOrNull } from "./excel-cell.js";
-import { type IncomeIdentities, incomeIdentity } from "./income-identity.js";
+import { type IncomeIdentities, incomeIdentity, normalizePayer } from "./income-identity.js";
 import type { RowBudget } from "./row-limit.js";
 import type { ZipBudget } from "./zip.js";
 
@@ -331,8 +331,17 @@ export function finalizeSheetIncomeBlocks(
     const payerConflict = b.identity.hasPayerConflict();
     const accountConflict = b.identity.hasAccountConflict();
     const fallback = b.preBannerIdentity;
-    const resolvedPayer = payerConflict ? undefined : (b.identity.resolvePayer() ?? fallback?.resolvePayer() ?? sheetPayer);
-    const resolvedAccount = accountConflict ? undefined : (b.identity.resolveAccount() ?? fallback?.resolveAccount() ?? sheetAccount);
+    const blockPayer = payerConflict ? undefined : b.identity.resolvePayer();
+    const blockAccount = accountConflict ? undefined : b.identity.resolveAccount();
+    const fallbackPayer = fallback?.resolvePayer();
+    const payerCompatible = (candidate: string | undefined) =>
+      blockPayer === undefined || candidate === undefined || normalizePayer(blockPayer) === normalizePayer(candidate);
+    const resolvedPayer = payerConflict ? undefined : (blockPayer ?? fallbackPayer ?? sheetPayer);
+    const resolvedAccount = accountConflict
+      ? undefined
+      : (blockAccount ??
+        (payerCompatible(fallbackPayer) ? fallback?.resolveAccount() : undefined) ??
+        (payerCompatible(sheetPayer) ? sheetAccount : undefined));
     const formPayer = explicitBroker ?? resolvedPayer ?? defaultBroker;
     const record = buildIncomeRecord(b, id, formPayer, label);
     if (b.context === "div" && "box1aOrdinaryDividendsCents" in record) {
