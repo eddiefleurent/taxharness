@@ -1,5 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { reconcileIngestRecords } from "../../src/pipeline/broker-pdf-lifecycle.js";
+import { reconcileCrossBatchKind } from "../../src/pipeline/draft-lifecycle-merge.js";
 import { ingestDocuments } from "../../src/pipeline/ingest.js";
 import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";
 import { type RecordLifecycles, reconcileStatementLifecycle } from "../../src/pipeline/statement-lifecycle.js";
@@ -412,6 +414,163 @@ describe("Capital-lot statement lifecycle source and owner partitioning", () => 
         );
         expect(distinctRes.capitalLots).toEqual([corrSamePdf]);
         expect(distinctRes.supersededCount).toBe(1);
+      },
+    });
+  });
+
+  it("Property SL-CL-7: supersedes multi-lot accountless 1099-B and 1099-DA statements with mixed unchanged and changed lots in cross-batch merges", () => {
+    const lot = (id: string, source: "1099-b" | "crypto", broker: string, d: string, p: number, b: number, corrected = false) =>
+      CapitalLotSchema.parse({ ...makeOwnedLot(id, source, broker, p, b), description: d, ...(corrected ? { corrected: true } : {}) });
+    runProperty({
+      name: "multi-lot accountless cross-batch supersession with mixed unchanged and changed lots",
+      runs: 40,
+      baseSeed: 0x5100_0107,
+      generate: (rng) => {
+        const mk = (n: number, tag: string, minP: number, maxP: number) =>
+          Array.from({ length: n }, (_, i) => ({ d: `${tag}-${i}`, p: rng.cents(minP, maxP), b: rng.cents(200, 15_000) }));
+        return {
+          source: rng.pick(["1099-b", "crypto"] as const),
+          unchanged: mk(rng.int(0, 2), "SAME", 500, 30_000),
+          changedOrig: mk(rng.int(2, 3), "ORIG", 500, 30_000),
+          changedCorr: mk(rng.int(1, 3), "CORR", 31_000, 60_000),
+        };
+      },
+      check: ({ source, unchanged, changedOrig, changedCorr }) => {
+        const origBroker = source === "crypto" ? "Coinbase Inc." : "Fidelity Brokerage Services LLC";
+        const corrBroker = source === "crypto" ? "Coinbase" : "Fidelity";
+        const existingLots = [
+          ...unchanged.map((l, i) => lot(`u-o-${i}`, source, origBroker, l.d, l.p, l.b)),
+          ...changedOrig.map((l, i) => lot(`c-o-${i}`, source, origBroker, l.d, l.p, l.b)),
+        ];
+        const incomingLots = [
+          ...unchanged.map((l, i) => lot(`u-c-${i}`, source, corrBroker, l.d, l.p, l.b, true)),
+          ...changedCorr.map((l, i) => lot(`c-c-${i}`, source, corrBroker, l.d, l.p, l.b, true)),
+        ];
+        const expectedProceeds = incomingLots.reduce((sum, l) => sum + l.proceedsCents, 0);
+        const cross = reconcileCrossBatchKind({
+          kind: "capitalLots",
+          existingCount: existingLots.length,
+          merged: [...existingLots, ...incomingLots],
+        });
+        expect(cross.records).toHaveLength(incomingLots.length);
+        expect(cross.supersededExisting).toHaveLength(existingLots.length);
+        expect(cross.records.reduce((sum, l) => sum + l.proceedsCents, 0)).toBe(expectedProceeds);
+        expect(cross.warnings.some((w) => /Multiple original .* statements match/i.test(w.message))).toBe(false);
+
+        const merged = mergeDraftBatch(
+          {
+            taxInput: TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "mfj", state: "none", capitalLots: existingLots }),
+            audit: [],
+            recordSources: { w2s: {}, form1099Ints: {}, form1099Divs: {}, capitalLots: {} },
+            importWarnings: [],
+            totalCostUsd: 0,
+          },
+          { taxInput: TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "mfj", state: "none", capitalLots: incomingLots }) },
+        );
+        const mergedLots = merged.taxInput.capitalLots ?? [];
+        expect(mergedLots).toHaveLength(incomingLots.length);
+        expect(mergedLots.reduce((sum, l) => sum + l.proceedsCents, 0)).toBe(expectedProceeds);
+        expect(merged.importWarnings.some((w) => /Multiple original .* statements match/i.test(w.message))).toBe(false);
+      },
+    });
+  });
+
+  it("Property SL-CL-8: supersedes multi-lot accountless structured lots in reconcileIngestRecords while preserving multi-account and ownerHint ambiguity", async () => {
+    const runIngest = (extractedLots: ReturnType<typeof makeOwnedLot>[], capitalLots: ReturnType<typeof makeOwnedLot>[], key: string) => {
+      const lifecycles: RecordLifecycles = new WeakMap();
+      extractedLots.forEach((lot, pageIndex) => {
+        lifecycles.set(lot, { lifecycle: "corrected", account: null, recipient: null, documentIndex: 1, pageIndex, statementKey: key });
+      });
+      return reconcileIngestRecords({
+        deduped: { w2s: [], form1099Ints: [], form1099Divs: [] },
+        extractedLots,
+        structured: {
+          structured1099Ints: [],
+          structured1099Divs: [],
+          capitalLots,
+          pdfIncomeIdentities: new WeakMap(),
+          tabularIncomeIdentities: new WeakMap(),
+        },
+        lifecycles,
+      });
+    };
+    await runAsyncProperty({
+      name: "structured capital-lot statementKey grouping and ambiguity preservation in reconcileIngestRecords",
+      runs: 30,
+      baseSeed: 0x5100_0108,
+      generate: (rng) => ({
+        source: rng.pick(["1099-b", "crypto"] as const),
+        structuredCount: rng.int(2, 4),
+        correctedCount: rng.int(1, 3),
+        ambiguityKind: rng.pick(["account", "ownerHint"] as const),
+        origProceeds: Array.from({ length: 4 }, () => rng.cents(500, 30_000)),
+        corrProceeds: Array.from({ length: 3 }, () => rng.cents(31_000, 60_000)),
+      }),
+      check: async ({ source, structuredCount, correctedCount, ambiguityKind, origProceeds, corrProceeds }) => {
+        const broker = source === "crypto" ? "Robinhood Crypto LLC" : "Charles Schwab & Co.";
+        const corrBroker = source === "crypto" ? "Robinhood Crypto" : "Schwab";
+        const structuredLots = origProceeds.slice(0, structuredCount).map((p, i) => makeOwnedLot(`struct-${i}`, source, broker, p, 200));
+        const extractedCorr = corrProceeds
+          .slice(0, correctedCount)
+          .map((p, i) => makeOwnedLot(`pdf-corr-${i}`, source, corrBroker, p, 200));
+        const res = await runIngest(extractedCorr, structuredLots, `native:1:${source}:shared`);
+        expect(res.tabularLots).toHaveLength(0);
+        expect(res.reconciled.capitalLots).toEqual(extractedCorr);
+        expect(res.reconciled.warnings.some((w) => /Multiple original .* statements match/i.test(w.message))).toBe(false);
+
+        const ambigStructured = [
+          CapitalLotSchema.parse({
+            ...makeOwnedLot("ambig-1", source, broker, origProceeds[0] ?? 1000, 200),
+            ...(ambiguityKind === "account" ? { accountLast4: "1111" } : { ownerHint: "primary" }),
+          }),
+          CapitalLotSchema.parse({
+            ...makeOwnedLot("ambig-2", source, broker, origProceeds[1] ?? 2000, 200),
+            ...(ambiguityKind === "account" ? { accountLast4: "2222" } : { ownerHint: "spouse" }),
+          }),
+        ];
+        const ambigCorr = [makeOwnedLot("ambig-corr", source, corrBroker, corrProceeds[0] ?? 40_000, 200)];
+        const ambigRes = await runIngest(ambigCorr, ambigStructured, `native:1:${source}:ambig`);
+        expect(ambigRes.tabularLots).toHaveLength(2);
+        expect(ambigRes.reconciled.capitalLots).toEqual(ambigCorr);
+        expect(ambigRes.reconciled.warnings.some((w) => /Multiple original .* statements match/i.test(w.message))).toBe(true);
+      },
+    });
+  });
+
+  it("Property SL-CL-9: preserves multi-account, multi-recipient, and multi-ownerHint ambiguity for multi-lot statements in cross-batch merges", () => {
+    runProperty({
+      name: "multi-statement discriminator ambiguity preservation in reconcileCrossBatchKind",
+      runs: 30,
+      baseSeed: 0x5100_0109,
+      generate: (rng) => ({
+        source: rng.pick(["1099-b", "crypto"] as const),
+        discriminator: rng.pick(["account", "recipient", "ownerHint"] as const),
+        p1: rng.cents(500, 25_000),
+        p2: rng.cents(500, 25_000),
+        pCorr: rng.cents(26_000, 50_000),
+      }),
+      check: ({ source, discriminator, p1, p2, pCorr }) => {
+        const broker = source === "crypto" ? "Coinbase" : "Fidelity";
+        const meta =
+          discriminator === "account"
+            ? [{ accountLast4: "1111" }, { accountLast4: "2222" }]
+            : discriminator === "recipient"
+              ? [{ recipientName: "Alice Smith" }, { recipientName: "Bob Smith" }]
+              : [{ ownerHint: "primary" as const }, { ownerHint: "spouse" as const }];
+        const existingLots = [
+          CapitalLotSchema.parse({ ...makeOwnedLot("s1-a", source, broker, p1, 100), ...meta[0] }),
+          CapitalLotSchema.parse({ ...makeOwnedLot("s2-a", source, broker, p2, 100), ...meta[1] }),
+        ];
+        const incomingLots = [CapitalLotSchema.parse({ ...makeOwnedLot("corr-a", source, broker, pCorr, 100), corrected: true })];
+        const cross = reconcileCrossBatchKind({
+          kind: "capitalLots",
+          existingCount: existingLots.length,
+          merged: [...existingLots, ...incomingLots],
+        });
+        expect(cross.supersededExisting).toHaveLength(0);
+        expect(cross.records).toHaveLength(3);
+        expect(cross.records.reduce((sum, l) => sum + l.proceedsCents, 0)).toBe(p1 + p2 + pCorr);
+        expect(cross.warnings.some((w) => /Multiple original .* statements match/i.test(w.message))).toBe(true);
       },
     });
   });
