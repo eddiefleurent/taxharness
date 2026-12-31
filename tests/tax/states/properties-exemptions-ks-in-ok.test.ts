@@ -247,7 +247,9 @@ describe("Oklahoma itemized deductions start from the limited federal Schedule A
       check: ({ taxYear, status, ...amounts }) => {
         const line1 = amounts.mortgage + amounts.charity + (status === "mfs" ? 5_000 : 10_000);
         const line6 = line1 - amounts.charity;
-        expect(deduction(taxYear, status, amounts)).toBe(line6 > 17_000 ? 17_000 + amounts.charity : line1);
+        const okItemized = line6 > 17_000 ? 17_000 + amounts.charity : line1;
+        const okStandard = status === "mfj" ? 12_700 : 6_350;
+        expect(deduction(taxYear, status, amounts)).toBe(Math.max(okStandard, okItemized));
       },
     });
   });

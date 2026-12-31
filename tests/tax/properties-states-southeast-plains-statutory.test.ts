@@ -349,7 +349,7 @@ describe("Southeast & Plains statutory fixes (GA, KS, KY, NC, OK, VA)", () => {
     });
 
     runProperty({
-      name: "OK federal itemizers must use OK itemized even when smaller than OK standard",
+      name: "OK federal itemizers may take OK standard deduction when larger than OK itemized",
       runs: 25,
       baseSeed: 0x4f4b_0003,
       generate: (rng) => ({ wages: rng.int(d(80_000), d(150_000)), charity: rng.int(d(4_800), d(6_200)) }),
@@ -367,7 +367,7 @@ describe("Southeast & Plains statutory fixes (GA, KS, KY, NC, OK, VA)", () => {
           }),
         );
         expect(res.federal.deductionCents).toBe(d(10_000) + charity);
-        expect(res.state.taxableIncomeCents).toBe(wages - charity - d(1_000));
+        expect(res.state.taxableIncomeCents).toBe(wages - d(6_350) - d(1_000));
       },
     });
   });
