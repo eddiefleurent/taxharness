@@ -199,13 +199,38 @@ function fieldMatch(
   return { points: 0, strong: false };
 }
 
+const PHRASE_FILLER_WORDS: ReadonlySet<string> = new Set([
+  "a",
+  "an",
+  "and",
+  "for",
+  "from",
+  "her",
+  "his",
+  "in",
+  "its",
+  "my",
+  "of",
+  "on",
+  "our",
+  "that",
+  "the",
+  "their",
+  "these",
+  "this",
+  "those",
+  "to",
+  "with",
+  "your",
+]);
+
 function normalizePhrase(text: string): string {
   const words = splitCamelCase(text)
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, " ")
     .trim()
     .split(" ")
-    .filter((w) => w.length > 0 && w !== "taxharness")
+    .filter((w) => w.length > 0 && w !== "taxharness" && !PHRASE_FILLER_WORDS.has(w))
     .slice(0, MAX_QUERY_TOKENS);
   const out: string[] = [];
   for (let i = 0; i < words.length; i++) {
@@ -242,7 +267,8 @@ function scoreTool(
   const descriptionTokens = indexField(tool.description);
   let total = 0;
   const covered = new Set<string>();
-  const required = new Set([...direct].filter((word) => !QUERY_STOPWORDS.has(word)));
+  const filterStopwords = [...direct].some((word) => !QUERY_STOPWORDS.has(word));
+  const required = new Set([...direct].filter((word) => !filterStopwords || !QUERY_STOPWORDS.has(word)));
   for (const phrase of phraseAliases) {
     const norm = normalizePhrase(phrase);
     if (norm.length > 0 && paddedQuery.includes(` ${norm} `)) {
@@ -253,7 +279,7 @@ function scoreTool(
     }
   }
   for (const word of words) {
-    if (QUERY_STOPWORDS.has(word)) continue;
+    if (filterStopwords && QUERY_STOPWORDS.has(word)) continue;
     const form = isFormToken(word);
     const literalNumeric = /^\d+$/.test(word) && exactAliases.has(word);
     const name = fieldMatch(nameTokens.direct, word, form ? 10 : 5, 2);

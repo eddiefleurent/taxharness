@@ -302,6 +302,23 @@ describe("clean-agent MCP tool search ergonomics", () => {
       expectTop(query, expectedTools);
     }
   });
+
+  it("keeps generic tax return, delete return and workspace setup queries ranked", () => {
+    const taxReturn = topMatches("tax return", 10);
+    expect(taxReturn.length).toBeGreaterThan(0);
+    expect(taxReturn).toContain("taxharness_calculate");
+
+    const deleteReturn = topMatches("delete a return", 10);
+    expect(deleteReturn[0]).toBe("taxharness_hub_manage");
+    expect(deleteReturn).toContain("taxharness_workspace_patch");
+
+    const setup = topMatches("set up workspace", 10);
+    const openIndex = setup.indexOf("taxharness_workspace_open");
+    const patchIndex = setup.indexOf("taxharness_workspace_patch");
+    expect(openIndex).toBeGreaterThanOrEqual(0);
+    expect(patchIndex).toBeGreaterThanOrEqual(0);
+    expect(openIndex).toBeLessThan(patchIndex);
+  });
 });
 
 it("ranks tool name fragments first", () => {
@@ -336,7 +353,7 @@ it("ranks all 15 frozen intents and natural-language probes first with inline in
     const structured = asRecord(searchTools(registered, { query }).structuredContent);
     const list = Array.isArray(structured.matches) ? structured.matches.map(asRecord) : [];
     expect(list[0]?.name, query).toBe(expected);
-    expect(list[0]?.inputSchema, query).toBeDefined();
+    expect(list[0]?.inputSchema, query).toEqual(expect.any(Object));
   }
 });
 

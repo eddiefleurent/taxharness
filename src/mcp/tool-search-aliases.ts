@@ -13,7 +13,7 @@ const COMMON_TAX_CONCEPTS: readonly string[] = [
 ];
 
 export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
-  taxharness_workspace_open: ["create workspace", "new workspace"],
+  taxharness_workspace_open: ["create workspace", "new workspace", "set up workspace", "setup workspace", "set up", "setup"],
   taxharness_workspace_patch: [
     "edit",
     "update",
