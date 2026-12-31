@@ -180,6 +180,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/form_1040x.py": "full-suite",
   "formal/z3/form_1099_da_reconcile_sync.py": "full-suite",
   "formal/z3/form_1099q_sync.py": "full-suite",
+  "formal/z3/form_1099q_sync_cases.py": "full-suite",
   "formal/z3/form_1099r_facts.py": "full-suite",
   "formal/z3/form_1116.py": "full-suite",
   "formal/z3/form_1116_baskets.py": "full-suite",

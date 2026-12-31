@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from filer_facts_sync import filer_facts_expected, prove_filer_facts
 from filer_facts_sync_cases import filer_facts_cases
-from form_1099q_sync import form_1099q_sync_cases, form_1099q_sync_expected, prove_form_1099q_sync
+from form_1099q_sync import form_1099q_sync_expected, prove_form_1099q_sync
+from form_1099q_sync_cases import form_1099q_sync_cases
 from form_4137_8919_sync import form_4137_8919_sync_cases, form_4137_8919_sync_expected, prove_form_4137_8919_sync
 from form_8815_sync import form_8815_sync_cases, form_8815_sync_expected, prove_form_8815_sync
 from form_8958_sync import form_8958_sync_cases, form_8958_sync_expected, prove_form_8958_sync

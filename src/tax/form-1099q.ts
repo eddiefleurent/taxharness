@@ -43,9 +43,9 @@ interface Form1099QBeneficiaryContext {
 interface BeneficiaryCapState {
   beneficiaryIraContributionsCents: number;
   priorRothRolloverCents: number;
-  hasExplicitComp: boolean;
+  explicitCompCents: number | undefined;
   taxableCompensationCents: number | undefined;
-  hasExplicitAge: boolean;
+  explicitAge50: boolean | undefined;
   age50OrOlder: boolean;
   statutoryAnnualCapCents: number;
   availableAnnualRothCents: number;
@@ -71,14 +71,7 @@ function buildForm1099QBeneficiaryContext(
   math: LineMath,
 ): Form1099QBeneficiaryContext {
   const { line } = math;
-  const iraParams = individualBreaksParamsFor(params.taxYear).ira;
-  const baseLimit = line(iraParams.contributionLimitCents);
-  const catchUpLimit = line(iraParams.catchUpLimitCents);
-  const allowsSpousalIra = params.includesSpouseWages && !params.isQualifyingSurvivingSpouse;
   const primaryAge50 = resolveAge50OrOlder(input.iraDeduction?.primary, input.primaryAge);
-  const spouseAge50 = params.includesSpouseWages ? resolveAge50OrOlder(input.iraDeduction?.spouse, input.spouseAge) : false;
-  const primaryStatutory = primaryAge50 ? sumSafeCents([baseLimit, catchUpLimit]) : baseLimit;
-  const spouseStatutory = spouseAge50 ? sumSafeCents([baseLimit, catchUpLimit]) : baseLimit;
   const primaryOwnComp = ownerCompensationCents(
     input.iraDeduction?.primary,
     iraComp.primaryWagesCents,
@@ -88,33 +81,38 @@ function buildForm1099QBeneficiaryContext(
     line,
     line(iraComp.primaryExcludedForeignEarnedIncomeCents ?? 0),
   );
-  const spouseOwnComp = params.includesSpouseWages
-    ? ownerCompensationCents(
-        input.iraDeduction?.spouse,
-        iraComp.spouseWagesCents,
-        iraComp.spouseSeProfitCents,
-        iraComp.spouseDeductibleHalfSeTaxCents,
-        line(iraComp.spouseSeRetirementDeductionCents ?? 0),
-        line,
-        line(iraComp.spouseExcludedForeignEarnedIncomeCents ?? 0),
-      )
-    : 0;
-  let primaryComp = primaryOwnComp;
-  let spouseComp = spouseOwnComp;
-  if (allowsSpousalIra) {
-    const combinedComp = sumSafeCents([primaryOwnComp, spouseOwnComp]);
-    const primaryIraContrib = ownerIraContributionsCents(input.iraDeduction, "primary", line);
-    const spouseIraContrib = ownerIraContributionsCents(input.iraDeduction, "spouse", line);
-    if (primaryOwnComp < spouseOwnComp) {
-      primaryComp = Math.max(0, sumSafeCents([combinedComp, -Math.min(spouseIraContrib, spouseStatutory, spouseOwnComp)]));
-    }
-    if (spouseOwnComp < primaryOwnComp) {
-      spouseComp = Math.max(0, sumSafeCents([combinedComp, -Math.min(primaryIraContrib, primaryStatutory, primaryOwnComp)]));
-    }
+  if (!params.includesSpouseWages) {
+    return { primary: { taxableCompensationCents: primaryOwnComp, age50OrOlder: primaryAge50 } };
   }
+  const iraParams = individualBreaksParamsFor(params.taxYear).ira;
+  const baseLimit = line(iraParams.contributionLimitCents);
+  const catchUpLimit = line(iraParams.catchUpLimitCents);
+  const spouseAge50 = resolveAge50OrOlder(input.iraDeduction?.spouse, input.spouseAge);
+  const primaryStatutory = primaryAge50 ? sumSafeCents([baseLimit, catchUpLimit]) : baseLimit;
+  const spouseStatutory = spouseAge50 ? sumSafeCents([baseLimit, catchUpLimit]) : baseLimit;
+  const spouseOwnComp = ownerCompensationCents(
+    input.iraDeduction?.spouse,
+    iraComp.spouseWagesCents,
+    iraComp.spouseSeProfitCents,
+    iraComp.spouseDeductibleHalfSeTaxCents,
+    line(iraComp.spouseSeRetirementDeductionCents ?? 0),
+    line,
+    line(iraComp.spouseExcludedForeignEarnedIncomeCents ?? 0),
+  );
+  const combinedComp = sumSafeCents([primaryOwnComp, spouseOwnComp]);
+  const primaryIraContrib = ownerIraContributionsCents(input.iraDeduction, "primary", line);
+  const spouseIraContrib = ownerIraContributionsCents(input.iraDeduction, "spouse", line);
+  const primaryComp =
+    primaryOwnComp < spouseOwnComp
+      ? Math.max(0, sumSafeCents([combinedComp, -Math.min(spouseIraContrib, spouseStatutory, spouseOwnComp)]))
+      : primaryOwnComp;
+  const spouseComp =
+    spouseOwnComp < primaryOwnComp
+      ? Math.max(0, sumSafeCents([combinedComp, -Math.min(primaryIraContrib, primaryStatutory, primaryOwnComp)]))
+      : spouseOwnComp;
   return {
     primary: { taxableCompensationCents: primaryComp, age50OrOlder: primaryAge50 },
-    ...(params.includesSpouseWages ? { spouse: { taxableCompensationCents: spouseComp, age50OrOlder: spouseAge50 } } : {}),
+    spouse: { taxableCompensationCents: spouseComp, age50OrOlder: spouseAge50 },
   };
 }
 
@@ -152,9 +150,9 @@ export function calculateForm1099Qs(
     ownerState.set(owner, {
       beneficiaryIraContributionsCents: 0,
       priorRothRolloverCents: 0,
-      hasExplicitComp: false,
+      explicitCompCents: undefined,
       taxableCompensationCents: ctx?.taxableCompensationCents === undefined ? undefined : line(ctx.taxableCompensationCents),
-      hasExplicitAge: false,
+      explicitAge50: undefined,
       age50OrOlder: ctx?.age50OrOlder === true,
       statutoryAnnualCapCents: baseAnnualIraLimitCents,
       availableAnnualRothCents: 0,
@@ -174,16 +172,20 @@ export function calculateForm1099Qs(
     state.priorRothRolloverCents = Math.max(state.priorRothRolloverCents, line(form.priorRothRolloverCents));
     if (form.beneficiaryTaxableCompensationCents !== undefined) {
       const explicitComp = line(form.beneficiaryTaxableCompensationCents);
-      state.taxableCompensationCents = state.hasExplicitComp ? Math.max(state.taxableCompensationCents ?? 0, explicitComp) : explicitComp;
-      state.hasExplicitComp = true;
+      state.explicitCompCents = state.explicitCompCents === undefined ? explicitComp : Math.max(state.explicitCompCents, explicitComp);
     }
     if (form.beneficiaryAge !== undefined) {
       const formAge50 = form.beneficiaryAge >= 50;
-      state.age50OrOlder = state.hasExplicitAge ? state.age50OrOlder || formAge50 : formAge50;
-      state.hasExplicitAge = true;
+      state.explicitAge50 = state.explicitAge50 === undefined ? formAge50 : state.explicitAge50 || formAge50;
     }
   }
   for (const state of ownerState.values()) {
+    if (state.explicitCompCents !== undefined) {
+      state.taxableCompensationCents = state.explicitCompCents;
+    }
+    if (state.explicitAge50 !== undefined) {
+      state.age50OrOlder = state.explicitAge50;
+    }
     state.statutoryAnnualCapCents = state.age50OrOlder
       ? sumSafeCents([baseAnnualIraLimitCents, catchUpIraLimitCents])
       : baseAnnualIraLimitCents;

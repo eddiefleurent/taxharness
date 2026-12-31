@@ -1,6 +1,6 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
-import { calculateForm1099Qs } from "../../src/tax/form-1099q.ts";
+import { calculateForm1099Qs, calculateForm1099QsForReturn } from "../../src/tax/form-1099q.ts";
 import { calculateForms4137And8919, ssTaxableTipsAndWagesByOwner, tips8919IncomeCents } from "../../src/tax/form-4137-8919.ts";
 import { applyForm8815Exclusion, calculateForm8815, form8815InputWithKnownAge } from "../../src/tax/form-8815.ts";
 import { evaluateForm8958, evaluateForm8958FromEngine } from "../../src/tax/form-8958.ts";
@@ -17,7 +17,7 @@ const FORM_8958_CATEGORY_ORDER = [
 
 function evalForm1099q(c) {
   const math = makeLineMath(c.mode);
-  const params = taxParamsFor(c.year, c.status);
+  const params = taxParamsFor(c.year, c.status, Boolean(c.qss));
   const ira = c.ira
     ? {
         ...(c.ira.primary
@@ -28,27 +28,40 @@ function evalForm1099q(c) {
           : {}),
       }
     : undefined;
-  const ctx = c.ctx
-    ? {
-        ...(c.ctx.primary
-          ? {
-              primary: {
-                ...(c.ctx.primary.comp !== undefined ? { taxableCompensationCents: c.ctx.primary.comp } : {}),
-                ...(c.ctx.primary.age50 !== undefined ? { age50OrOlder: c.ctx.primary.age50 } : {}),
-              },
-            }
-          : {}),
-        ...(c.ctx.spouse
-          ? {
-              spouse: {
-                ...(c.ctx.spouse.comp !== undefined ? { taxableCompensationCents: c.ctx.spouse.comp } : {}),
-                ...(c.ctx.spouse.age50 !== undefined ? { age50OrOlder: c.ctx.spouse.age50 } : {}),
-              },
-            }
-          : {}),
-      }
-    : undefined;
-  const ev = calculateForm1099Qs(c.forms === null ? undefined : c.forms, params, math, ira, ctx);
+  let ev;
+  if (c.ret) {
+    const input = {
+      taxYear: c.year,
+      filingStatus: c.status,
+      form1099Qs: c.forms === null ? undefined : c.forms,
+      ...(ira ? { iraDeduction: ira } : {}),
+      ...(c.ret.primaryAge !== undefined ? { primaryAge: c.ret.primaryAge } : {}),
+      ...(c.ret.spouseAge !== undefined ? { spouseAge: c.ret.spouseAge } : {}),
+    };
+    ev = calculateForm1099QsForReturn(input, params, c.ret.iraComp, math);
+  } else {
+    const ctx = c.ctx
+      ? {
+          ...(c.ctx.primary
+            ? {
+                primary: {
+                  ...(c.ctx.primary.comp !== undefined ? { taxableCompensationCents: c.ctx.primary.comp } : {}),
+                  ...(c.ctx.primary.age50 !== undefined ? { age50OrOlder: c.ctx.primary.age50 } : {}),
+                },
+              }
+            : {}),
+          ...(c.ctx.spouse
+            ? {
+                spouse: {
+                  ...(c.ctx.spouse.comp !== undefined ? { taxableCompensationCents: c.ctx.spouse.comp } : {}),
+                  ...(c.ctx.spouse.age50 !== undefined ? { age50OrOlder: c.ctx.spouse.age50 } : {}),
+                },
+              }
+            : {}),
+        }
+      : undefined;
+    ev = calculateForm1099Qs(c.forms === null ? undefined : c.forms, params, math, ira, ctx);
+  }
   if (!ev.result) {
     return {
       present: false,
@@ -71,6 +84,9 @@ function evalForm1099q(c) {
       f2AdditionalTax: 0,
       warnCappedCount: 0,
       warnHasIraDetail: false,
+      warnHasCompDetail: false,
+      warnHas15YearDetail: false,
+      warnHas5YearDetail: false,
     };
   }
   const r = ev.result;
@@ -98,6 +114,9 @@ function evalForm1099q(c) {
     f2AdditionalTax: f2?.additionalTaxCents ?? 0,
     warnCappedCount: capWarns.length,
     warnHasIraDetail: capWarns.some((w) => w.message.includes("remaining after")),
+    warnHasCompDetail: capWarns.some((w) => w.message.includes("of beneficiary taxable compensation")),
+    warnHas15YearDetail: capWarns.some((w) => w.message.includes("maintained for at least 15 years")),
+    warnHas5YearDetail: capWarns.some((w) => w.message.includes("within 5 years")),
   };
 }
 

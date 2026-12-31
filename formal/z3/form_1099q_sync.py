@@ -27,6 +27,9 @@ def _eval_single_1099q(
     rem_ann,
     rem_life,
     owner_ira,
+    owner_has_comp,
+    owner_comp,
+    owner_stat,
     mode: str,
     mutant: str | None = None,
 ):
@@ -47,6 +50,9 @@ def _eval_single_1099q(
     excess = If(active, req - elig, IntVal(0))
     warn_cap = And(active, excess > 0, req > 0)
     warn_ira = And(warn_cap, owner_ira > 0)
+    warn_comp = And(warn_cap, owner_has_comp, owner_comp < owner_stat)
+    warn_15 = And(warn_cap, Not(acct15))
+    warn_5 = And(warn_cap, acct15, unseas > 0)
     excluded = _min2(gross, qual_net + elig)
     taxable = If(
         Or(Not(active), gross <= 0, earnings <= 0),
@@ -68,6 +74,9 @@ def _eval_single_1099q(
             addTax=add_tax,
             warnCap=warn_cap,
             warnIra=warn_ira,
+            warnComp=warn_comp,
+            warn15=warn_15,
+            warn5=warn_5,
         ),
         next_ann,
         next_life,
@@ -145,6 +154,7 @@ def form_1099q_full_model(
     r1, n_ann1, n_life1 = _eval_single_1099q(
         act1, year, f1_acct, f1_gross, f1_earn, f1_basis, f1_qual, f1_cred, f1_req, f1_pen, f1_acct15, f1_unseas,
         If(own1_sp, avail_s, avail_p), If(own1_sp, life_s, life_p), If(own1_sp, ben_ira_s, ben_ira_p),
+        If(own1_sp, has_ec_s, has_ec_p), If(own1_sp, ec_s, ec_p), If(own1_sp, stat_s, stat_p),
         mode, mutant=mutant,
     )
     ann_p_after1 = If(own1_sp, avail_p, n_ann1)
@@ -155,6 +165,7 @@ def form_1099q_full_model(
     r2, _, _ = _eval_single_1099q(
         act2, year, f2_acct, f2_gross, f2_earn, f2_basis, f2_qual, f2_cred, f2_req, f2_pen, f2_acct15, f2_unseas,
         If(own2_sp, ann_s_after1, ann_p_after1), If(own2_sp, life_s_after1, life_p_after1), If(own2_sp, ben_ira_s, ben_ira_p),
+        If(own2_sp, has_ec_s, has_ec_p), If(own2_sp, ec_s, ec_p), If(own2_sp, stat_s, stat_p),
         mode, mutant=mutant,
     )
 
@@ -179,6 +190,9 @@ def form_1099q_full_model(
         f2AdditionalTax=r2["addTax"],
         warnCappedCount=If(r1["warnCap"], IntVal(1), IntVal(0)) + If(r2["warnCap"], IntVal(1), IntVal(0)),
         warnHasIraDetail=Or(r1["warnIra"], r2["warnIra"]),
+        warnHasCompDetail=Or(r1["warnComp"], r2["warnComp"]),
+        warnHas15YearDetail=Or(r1["warn15"], r2["warn15"]),
+        warnHas5YearDetail=Or(r1["warn5"], r2["warn5"]),
     )
 
     same_owner = own1_sp == own2_sp
@@ -238,81 +252,41 @@ def prove_form_1099q_sync() -> None:
             expect_counterexample(f"form-1099q full {mode} {mut}", [*dom, Not(bad)])
 
 
-def _f(
-    acct="529", gross=1_000_000, earn=400_000, basis=600_000, qual=0, cred=0, req=0, prior=0,
-    pen=0, owner="primary", exp_ira=None, comp=None, age=None, acct15=None, unseas=None,
-):
-    row = {
-        "accountType": acct, "owner": owner, "box1GrossDistributionCents": gross,
-        "box2EarningsCents": earn, "box3BasisCents": basis,
-        "qualifiedEducationExpensesCents": qual, "educationCreditClaimedExpensesCents": cred,
-        "rothRolloverCents": req, "priorRothRolloverCents": prior, "penaltyExceptionAmountCents": pen,
-    }
-    if exp_ira is not None:
-        row["beneficiaryIraContributionsCents"] = exp_ira
-    if comp is not None:
-        row["beneficiaryTaxableCompensationCents"] = comp
-    if age is not None:
-        row["beneficiaryAge"] = age
-    if acct15 is not None:
-        row["accountMaintainedAtLeast15Years"] = acct15
-    if unseas is not None:
-        row["unseasonedRolloverCents"] = unseas
-    return row
+def _build_return_ctx_z3(case: dict, is_joint: bool, ann_lim: int, catch_up: int, mode: str):
+    ret = case["ret"]
+    ic = ret["iraComp"]
+    ira = case.get("ira") or {}
+    p_ira, s_ira = ira.get("primary") or {}, ira.get("spouse") or {}
+    p_age = ret.get("primaryAge")
+    s_age = ret.get("spouseAge")
+    p_age50 = p_age is not None and p_age >= 50
+    s_age50 = s_age is not None and s_age >= 50
 
+    def _own_comp(wages, se, hse, seret, feie):
+        se_ret_v = _line_nonneg(IntVal(seret or 0), mode)
+        feie_v = _line_nonneg(IntVal(feie or 0), mode)
+        se_comp = _max0(IntVal(se) - IntVal(hse) - se_ret_v)
+        return _max0(IntVal(wages) + se_comp - feie_v)
 
-def form_1099q_sync_cases() -> list[dict]:
-    base = [
-        {"year": 2025, "status": "single", "forms": None},
-        {"year": 2025, "status": "single", "forms": []},
-        {"year": 2023, "status": "single", "forms": [_f(req=300_000)]},
-        {"year": 2024, "status": "single", "forms": [_f(req=700_000)]},
-        {"year": 2026, "status": "single", "forms": [_f(req=750_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(acct="rothRolled529", req=500_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(acct="coverdell", req=500_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(gross=0, earn=100_000, basis=0)]},
-        {"year": 2025, "status": "single", "forms": [_f(gross=1, earn=1, basis=0, qual=0)]},
-        {"year": 2025, "status": "single", "forms": [_f(gross=1_000_000, earn=0, basis=1_000_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(gross=1_000_000, earn=1, basis=999_999)]},
-        {"year": 2025, "status": "single", "forms": [_f(gross=1_000_000, earn=400_000, qual=200_000, cred=500_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(gross=1_000_000, earn=400_000, qual=600_050, cred=100_050, pen=50_050)]},
-        {"year": 2025, "status": "single", "forms": [_f(gross=1_000_000, earn=400_000, qual=900_000, req=400_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(gross=1_000_000, earn=400_000, pen=500_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(gross=1_000_000, earn=400_000, pen=399_990)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=100_000, prior=3_500_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=100_000, prior=3_499_999)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=100_000, prior=3_499_900)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=1, prior=3_500_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=700_001)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=700_000, exp_ira=1)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=700_000, exp_ira=200_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=700_000, exp_ira=900_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=700_000, exp_ira=0)], "ira": {"primary": {"trad": 300_000, "roth": 200_000}}},
-        {"year": 2025, "status": "single", "forms": [_f(req=700_000)], "ira": {"primary": {"trad": 150_050, "roth": 250_050}}},
-        {"year": 2025, "status": "single", "forms": [_f(req=700_000)], "ira": {"spouse": {"trad": 400_000, "roth": 0}}},
-        {"year": 2025, "status": "single", "forms": [_f(owner="primary", req=500_000), _f(owner="spouse", req=500_000)]},
-        {"year": 2025, "status": "mfj", "forms": [_f(owner="primary", req=500_000), _f(owner="spouse", req=500_000)]},
-        {
-            "year": 2025, "status": "mfj",
-            "forms": [_f(owner="primary", req=700_000), _f(owner="spouse", req=700_000, prior=3_200_000)],
-            "ira": {"primary": {"trad": 100_000, "roth": 100_000}, "spouse": {"trad": 50_000, "roth": 150_000}},
-        },
-        {"year": 2025, "status": "single", "forms": [_f(req=400_000, exp_ira=100_000, prior=3_000_000), _f(req=400_000, exp_ira=200_000, prior=3_100_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=500_000, prior=3_200_000), _f(req=500_000, prior=3_100_000)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=800_000, exp_ira=0)]},
-        {"year": 2025, "status": "single", "forms": [_f(req=800_000, exp_ira=100_000)]},
-        {"year": 2025, "status": "mfj", "forms": [_f(owner="primary", req=500_000)], "ira": {"primary": {"trad": 500_000, "roth": 0}, "spouse": {"trad": 0, "roth": 0}}},
-        {"year": 2025, "status": "single", "forms": [_f(req=700_000), _f(req=100_000)]},
-        # Compensation, age 50+ catch-up, and 15-year / 5-year seasoning cases
-        {"year": 2025, "status": "single", "forms": [_f(req=700_000)], "ctx": {"primary": {"comp": 0, "age50": False}}},
-        {"year": 2025, "status": "single", "forms": [_f(req=700_000, exp_ira=100_000)], "ctx": {"primary": {"comp": 400_000, "age50": False}}},
-        {"year": 2025, "status": "single", "forms": [_f(req=800_000)], "ctx": {"primary": {"comp": 5_000_000, "age50": True}}},
-        {"year": 2026, "status": "single", "forms": [_f(req=860_000)], "ctx": {"primary": {"comp": 5_000_000, "age50": True}}},
-        {"year": 2025, "status": "single", "forms": [_f(req=800_000, comp=0, age=22)], "ctx": {"primary": {"comp": 5_000_000, "age50": True}}},
-        {"year": 2025, "status": "single", "forms": [_f(req=500_000, acct15=False)], "ctx": {"primary": {"comp": 5_000_000, "age50": False}}},
-        {"year": 2025, "status": "single", "forms": [_f(req=600_000, unseas=200_000)], "ctx": {"primary": {"comp": 5_000_000, "age50": False}}},
-    ]
-    return [{"mode": mode, **r} for mode in ROUNDING_MODES for r in base]
+    p_own = _own_comp(
+        ic["primaryWagesCents"], ic["primarySeProfitCents"], ic["primaryDeductibleHalfSeTaxCents"],
+        ic.get("primarySeRetirementDeductionCents"), ic.get("primaryExcludedForeignEarnedIncomeCents"),
+    )
+    if not is_joint:
+        return BoolVal(True), p_own, BoolVal(p_age50), BoolVal(False), IntVal(0), BoolVal(False)
+    s_own = _own_comp(
+        ic["spouseWagesCents"], ic["spouseSeProfitCents"], ic["spouseDeductibleHalfSeTaxCents"],
+        ic.get("spouseSeRetirementDeductionCents"), ic.get("spouseExcludedForeignEarnedIncomeCents"),
+    )
+    base_v, catch_v = _line_nonneg(IntVal(ann_lim), mode), _line_nonneg(IntVal(catch_up), mode)
+    p_stat = base_v + catch_v if p_age50 else base_v
+    s_stat = base_v + catch_v if s_age50 else base_v
+    p_contrib = _line_nonneg(IntVal(p_ira.get("trad", 0)), mode) + _line_nonneg(IntVal(p_ira.get("roth", 0)), mode)
+    s_contrib = _line_nonneg(IntVal(s_ira.get("trad", 0)), mode) + _line_nonneg(IntVal(s_ira.get("roth", 0)), mode)
+    comb = p_own + s_own
+    p_comp = If(p_own < s_own, _max0(comb - _min2(s_contrib, _min2(s_stat, s_own))), p_own)
+    s_comp = If(s_own < p_own, _max0(comb - _min2(p_contrib, _min2(p_stat, p_own))), s_own)
+    return BoolVal(True), p_comp, BoolVal(p_age50), BoolVal(True), s_comp, BoolVal(s_age50)
 
 
 def form_1099q_sync_expected(case: dict) -> dict:
@@ -321,8 +295,19 @@ def form_1099q_sync_expected(case: dict) -> dict:
     acct_map = {"529": 0, "rothRolled529": 1, "coverdell": 2}
     ira = case.get("ira") or {}
     p_ira, s_ira = ira.get("primary"), ira.get("spouse")
-    ctx = case.get("ctx") or {}
-    p_ctx, s_ctx = ctx.get("primary") or {}, ctx.get("spouse") or {}
+    is_joint = case["status"] == "mfj" and not bool(case.get("qss", False))
+    ann_lim = IRA_ANNUAL_LIMITS[case["year"]]
+    catch_up = IRA_CATCH_UP_LIMITS[case["year"]]
+
+    if "ret" in case:
+        has_p_comp, p_comp, p_age50, has_s_comp, s_comp, s_age50 = _build_return_ctx_z3(
+            case, is_joint, ann_lim, catch_up, case["mode"],
+        )
+    else:
+        ctx = case.get("ctx") or {}
+        p_ctx, s_ctx = ctx.get("primary") or {}, ctx.get("spouse") or {}
+        has_p_comp, p_comp, p_age50 = BoolVal("comp" in p_ctx), IntVal(p_ctx.get("comp", 0)), BoolVal(bool(p_ctx.get("age50", False)))
+        has_s_comp, s_comp, s_age50 = BoolVal("comp" in s_ctx), IntVal(s_ctx.get("comp", 0)), BoolVal(bool(s_ctx.get("age50", False)))
 
     def _unpack(idx: int):
         if idx >= len(flist):
@@ -356,13 +341,13 @@ def form_1099q_sync_expected(case: dict) -> dict:
         BoolVal(forms is not None),
         IntVal(len(flist)),
         IntVal(case["year"]),
-        IntVal(IRA_ANNUAL_LIMITS[case["year"]]),
-        IntVal(IRA_CATCH_UP_LIMITS[case["year"]]),
-        BoolVal(case["status"] == "mfj"),
+        IntVal(ann_lim),
+        IntVal(catch_up),
+        BoolVal(is_joint),
         BoolVal(p_ira is not None), IntVal((p_ira or {}).get("trad", 0)), IntVal((p_ira or {}).get("roth", 0)),
         BoolVal(s_ira is not None), IntVal((s_ira or {}).get("trad", 0)), IntVal((s_ira or {}).get("roth", 0)),
-        BoolVal("comp" in p_ctx), IntVal(p_ctx.get("comp", 0)), BoolVal(bool(p_ctx.get("age50", False))),
-        BoolVal("comp" in s_ctx), IntVal(s_ctx.get("comp", 0)), BoolVal(bool(s_ctx.get("age50", False))),
+        has_p_comp, p_comp, p_age50,
+        has_s_comp, s_comp, s_age50,
         *_unpack(0),
         *_unpack(1),
         case["mode"],
@@ -370,4 +355,7 @@ def form_1099q_sync_expected(case: dict) -> dict:
     v = concrete_values(fields)
     v["present"] = bool(v["present"])
     v["warnHasIraDetail"] = bool(v["warnHasIraDetail"])
+    v["warnHasCompDetail"] = bool(v["warnHasCompDetail"])
+    v["warnHas15YearDetail"] = bool(v["warnHas15YearDetail"])
+    v["warnHas5YearDetail"] = bool(v["warnHas5YearDetail"])
     return v
