@@ -1,4 +1,4 @@
-import type { IncomeIdentities, PriorYearCarryforward } from "../parsers/index.js";
+import type { CarryforwardHydrationExtras, IncomeIdentities, PriorYearCarryforward } from "../parsers/index.js";
 import {
   carryforwardConflictFields,
   detectBrokerDialect,
@@ -313,11 +313,30 @@ export function carryforwardWarnings(
   return warnings;
 }
 
-export function mergeCarryforwardExtras(existing: Partial<TaxReturnInputDraft>, cf: PriorYearCarryforward): Partial<TaxReturnInputDraft> {
+export function mergeCarryforwardExtras(
+  existing: Partial<TaxReturnInputDraft>,
+  cf: PriorYearCarryforward,
+  extras?: CarryforwardHydrationExtras,
+  taxYear?: TaxYear,
+): Partial<TaxReturnInputDraft> {
   const next = mergeCarryforwardIntoTaxInput(existing, cf);
   if (cf.amtCreditCarryforwardCents > 0 && !existing.priorYearAmtCreditCents) next.priorYearAmtCreditCents = cf.amtCreditCarryforwardCents;
   if ((cf.priorYearFederalTaxCents > 0 || cf.priorYearAgiCents > 0) && existing.form2210 === undefined) {
     next.form2210 = { priorYearTaxCents: cf.priorYearFederalTaxCents, priorYearAgiCents: cf.priorYearAgiCents };
+  }
+  if (
+    extras?.foreignTaxCreditVintages?.length &&
+    !existing.foreignTaxCreditVintages?.length &&
+    (taxYear === undefined || extras.foreignTaxCreditVintages.every((v) => v.taxYear < taxYear))
+  ) {
+    next.foreignTaxCreditVintages = extras.foreignTaxCreditVintages;
+  }
+  if (
+    extras?.carryoverLedger &&
+    existing.carryoverLedger === undefined &&
+    (taxYear === undefined || extras.carryoverLedger.sourceYear + 1 === taxYear)
+  ) {
+    next.carryoverLedger = { ...extras.carryoverLedger, reviewed: extras.carryoverLedger.reviewed ?? false };
   }
   return next;
 }

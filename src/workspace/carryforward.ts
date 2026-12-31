@@ -1,22 +1,35 @@
 import { buildCarryforwardFromReturn, type PriorYearCarryforward, parsePriorYearCarryforward } from "../parsers/carryforward.js";
+import {
+  type CarryforwardHydrationExtras,
+  type ForeignTaxVintageDraft,
+  REJECTED_VINTAGES_WARNING,
+  stripCarryforwardExtras,
+} from "../parsers/carryforward-schemas.js";
 import { parseReturnJson } from "../security/json-guard.js";
 import { hydrateCarryovers } from "../tax/carryover-hydration.js";
-import { type CarryoverLedger, CarryoverLedgerSchema, type CarryRow, FTC_BASKET_KINDS } from "../tax/core/index.js";
+import { type CarryoverLedger, type CarryRow, FTC_BASKET_KINDS } from "../tax/core/index.js";
 import { formatUsd } from "../tax/core/money.js";
-import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../tax/core/schemas.js";
+import type { TaxReturnInputDraft } from "../tax/core/schemas.js";
 import type { PriorYearCarryoverExtract } from "../tax/filed-packet-evidence.js";
 import type { TaxCalculationResult } from "../tax/results.js";
 
-type ForeignTaxVintageDraft = NonNullable<TaxReturnInputDraft["foreignTaxCreditVintages"]>[number];
+const LEDGER_REVIEW_WARNING = "Imported prior-year carryforward balances require review before filing.";
 
-interface CarryforwardHydrationExtras {
-  carryoverLedger?: CarryoverLedger;
-  foreignTaxCreditVintages?: ForeignTaxVintageDraft[];
-  rejectedVintages?: boolean;
+function mergeLedgerEntries(existing: readonly CarryRow[], incoming: readonly CarryRow[]): CarryRow[] {
+  const merged = [...existing];
+  for (const row of incoming) {
+    const index = merged.findIndex(
+      (entry) =>
+        entry.kind === row.kind &&
+        entry.originYear === row.originYear &&
+        entry.source === row.source &&
+        entry.lossCategory === row.lossCategory,
+    );
+    if (index >= 0) merged[index] = row;
+    else merged.push(row);
+  }
+  return merged;
 }
-
-const REJECTED_VINTAGES_WARNING =
-  "Foreign tax credit vintages were not imported: each needs a taxYear of 1980 or later, a non-negative amountCents and a known basket, with at most 32 entries.";
 
 function buildCarryoverLedgerEntries(carryforward: PriorYearCarryforwardSummary, vintages?: readonly ForeignTaxVintageDraft[]): CarryRow[] {
   const entries: CarryRow[] = [];
@@ -59,21 +72,6 @@ function extractVintagesFromLedger(ledger: CarryoverLedger | undefined): Foreign
     }
   }
   return vintages;
-}
-
-function extractHydrationExtras(raw: unknown): CarryforwardHydrationExtras {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
-  const extras: CarryforwardHydrationExtras = {};
-  if ("carryoverLedger" in raw && raw.carryoverLedger !== undefined) {
-    const parsed = CarryoverLedgerSchema.safeParse(raw.carryoverLedger);
-    if (parsed.success) extras.carryoverLedger = parsed.data;
-  }
-  if ("foreignTaxCreditVintages" in raw && raw.foreignTaxCreditVintages !== undefined) {
-    const parsed = TaxReturnInputSchema.shape.foreignTaxCreditVintages.safeParse(raw.foreignTaxCreditVintages);
-    if (!parsed.success) extras.rejectedVintages = true;
-    else if (parsed.data && parsed.data.length > 0) extras.foreignTaxCreditVintages = parsed.data;
-  }
-  return extras;
 }
 
 export { CARRYFORWARD_SCHEMA_VERSION } from "../parsers/carryforward.js";
@@ -150,22 +148,35 @@ export function applyCarryforwardToInput(
   const hydratedLedger: CarryoverLedger | undefined =
     explicitLedger && validSourceYear
       ? { ...explicitLedger, reviewed: explicitLedger.reviewed ?? false }
-      : !existing.carryoverLedger && validSourceYear && ledgerEntries.length > 0
-        ? {
-            version: 1,
-            reviewed: false,
-            sourceYear,
-            provenance: "user_attested",
-            entries: ledgerEntries,
-            expectedDocuments: [],
-            warnings: ["Imported prior-year carryforward balances require review before filing."],
-          }
+      : !explicitLedger && validSourceYear && ledgerEntries.length > 0
+        ? existing.carryoverLedger
+          ? {
+              ...existing.carryoverLedger,
+              reviewed: false,
+              entries: mergeLedgerEntries(existing.carryoverLedger.entries, ledgerEntries),
+              warnings: existing.carryoverLedger.warnings.length > 0 ? existing.carryoverLedger.warnings : [LEDGER_REVIEW_WARNING],
+            }
+          : {
+              version: 1,
+              reviewed: false,
+              sourceYear,
+              provenance: "user_attested",
+              entries: ledgerEntries,
+              expectedDocuments: [],
+              warnings: [LEDGER_REVIEW_WARNING],
+            }
         : existing.carryoverLedger;
   const sstb = carryforward.qbiSstbLossCarryforwardCents ?? 0;
   const extract: PriorYearCarryoverExtract = {
-    shortTermLossCarryforwardCents: carryforward.shortTermLossCarryforwardCents,
-    longTermLossCarryforwardCents: carryforward.longTermLossCarryforwardCents,
-    qbiLossCarryforwardCents: carryforward.qbiLossCarryforwardCents,
+    ...((carryforward.shortTermLossCarryforwardCents > 0 || existing.priorShortTermLossCarryforwardCents === undefined) && {
+      shortTermLossCarryforwardCents: carryforward.shortTermLossCarryforwardCents,
+    }),
+    ...((carryforward.longTermLossCarryforwardCents > 0 || existing.priorLongTermLossCarryforwardCents === undefined) && {
+      longTermLossCarryforwardCents: carryforward.longTermLossCarryforwardCents,
+    }),
+    ...((carryforward.qbiLossCarryforwardCents > 0 || existing.priorQbiLossCarryforwardCents === undefined) && {
+      qbiLossCarryforwardCents: carryforward.qbiLossCarryforwardCents,
+    }),
     ...(sstb > 0 && { qbiSstbLossCarryforwardCents: sstb }),
     ...(carryforward.amtCreditCarryforwardCents > 0 && { amtCreditCarryforwardCents: carryforward.amtCreditCarryforwardCents }),
     ...(iraBasis > 0 && { primaryIraBasisCents: iraBasis }),
@@ -189,11 +200,7 @@ export function importCarryforwardJson(existing: TaxReturnInputDraft, jsonText: 
     return { ok: false, error: "Invalid prior-year carryforward JSON" };
   }
   try {
-    const extras = extractHydrationExtras(raw);
-    const stripped =
-      typeof raw === "object" && raw !== null && !Array.isArray(raw) && ("carryoverLedger" in raw || "foreignTaxCreditVintages" in raw)
-        ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== "carryoverLedger" && k !== "foreignTaxCreditVintages"))
-        : raw;
+    const { stripped, extras } = stripCarryforwardExtras(raw);
     const { carryforward, warnings } = parseCarryforwardPayload(stripped);
     const expectedPriorYear = existing.taxYear - 1;
     if (carryforward.priorTaxYear !== undefined && carryforward.priorTaxYear !== expectedPriorYear) {

@@ -8,9 +8,11 @@ import {
   IngestRowLimitError,
   type PriorYearCarryforward,
   parseCapitalCsv,
+  parseCarryforwardJsonExtras,
   parseExcel1099,
   parsePriorYearCarryforward,
   parseTxf,
+  REJECTED_VINTAGES_WARNING,
   type RowBudget,
   spendRows,
   unpackZipForIngest,
@@ -62,9 +64,7 @@ const STRUCTURED_IMPORT_TYPES: ReadonlySet<PipelineMimeType> = new Set<PipelineM
   ...SPREADSHEET_TYPES,
 ]);
 
-function isJsonFilename(filename: string): boolean {
-  return /\.json$/i.test(filename.trim());
-}
+const isJsonFilename = (filename: string): boolean => /\.json$/i.test(filename.trim());
 
 function withDocumentType(doc: IngestDocument, mimeType: PipelineMimeType): IngestDocument {
   const { txfReferenceProfile, ...common } = doc;
@@ -242,8 +242,9 @@ export async function importStructuredDocument(
     const input = typeof doc.content === "string" ? doc.content : new TextDecoder().decode(doc.content);
     if (rowBudget) spendRows(rowBudget, countLines(input));
     try {
-      const parsed = parsePriorYearCarryforward(input);
-      const dedupKey = JSON.stringify(parsed.carryforward);
+      const { stripped, extras } = parseCarryforwardJsonExtras(input);
+      const parsed = parsePriorYearCarryforward(stripped);
+      const dedupKey = JSON.stringify([parsed.carryforward, extras.foreignTaxCreditVintages ?? null, extras.carryoverLedger ?? null]);
       sink.carryforwardKeys ??= new Set<string>();
       if (sink.carryforwardKeys.has(dedupKey)) {
         sink.duplicatesDropped += 1;
@@ -254,12 +255,12 @@ export async function importStructuredDocument(
       sink.carryforwards ??= [];
       for (const message of carryforwardWarnings(parsed.carryforward, sink.carryforwards[0], sink.taxYear)) warn(message);
       sink.carryforwards.push(parsed.carryforward);
-      sink.carryforwardTaxInput = mergeCarryforwardExtras(sink.carryforwardTaxInput ?? {}, parsed.carryforward);
+      sink.carryforwardTaxInput = mergeCarryforwardExtras(sink.carryforwardTaxInput ?? {}, parsed.carryforward, extras, sink.taxYear);
       recordStructuredFileIntake(sink.fileStats, doc.filename, { recordCount: 1, forms: ["carryforward"] });
       for (const message of parsed.warnings) warn(message);
+      if (extras.rejectedVintages) warn(REJECTED_VINTAGES_WARNING);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Invalid carryforward JSON document";
-      throw new DocumentImportError(message, { cause: error });
+      throw new DocumentImportError(error instanceof Error ? error.message : "Invalid carryforward JSON document", { cause: error });
     }
     return true;
   }
@@ -315,8 +316,7 @@ export async function importStructuredDocument(
       for (const message of parsed.warnings) warn(message);
     } catch (error) {
       if (error instanceof IngestRowLimitError) throw error;
-      const message = error instanceof Error ? error.message : "Invalid spreadsheet";
-      throw new DocumentImportError(message, { cause: error });
+      throw new DocumentImportError(error instanceof Error ? error.message : "Invalid spreadsheet", { cause: error });
     }
     return true;
   }
@@ -391,8 +391,7 @@ export async function importStructuredDocument(
       }
     } catch (error) {
       if (error instanceof IngestRowLimitError) throw error;
-      const message = error instanceof Error ? error.message : "Invalid structured document";
-      throw new DocumentImportError(message, { cause: error });
+      throw new DocumentImportError(error instanceof Error ? error.message : "Invalid structured document", { cause: error });
     }
     return true;
   }
