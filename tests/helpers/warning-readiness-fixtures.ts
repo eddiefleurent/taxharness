@@ -32,6 +32,7 @@ export function cleanReturn(overrides: Partial<TaxReturnInputDraft> = {}): TaxRe
 export interface AuditedWarningCase {
   code: string;
   draft: TaxReturnInputDraft;
+  expectedConfirmLabel?: string;
 }
 
 const w2 = (id: string, owner: "primary" | "spouse", wages: number, box12?: Array<{ code: "D" | "V"; amountCents: number }>) => ({
@@ -545,10 +546,12 @@ export function confirmableFederalWarningCases(): AuditedWarningCase[] {
     },
     {
       code: "FORM_1099K_CLASSIFICATION_REVIEW",
+      expectedConfirmLabel: "Confirm as separate business income",
       draft: cleanReturn({ form1099Ks: [{ id: "k1", payerName: "Payment Processor", box1aGrossAmountCents: dollars(8_000) }] }),
     },
     {
       code: "FORM_8606_POTENTIAL_CONVERSION_DOUBLE_COUNT",
+      expectedConfirmLabel: "Confirm amounts are separate",
       draft: cleanReturn({
         form8606: {
           priorBasisCents: dollars(2_000),

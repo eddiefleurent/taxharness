@@ -101,6 +101,7 @@ function SlipCard<T, F extends string>({
         </div>
         {config.flagLabel && config.flagOf && (
           <CheckboxField
+            id={config.flagField ? fieldAnchorId(config.group, index, config.flagField) : undefined}
             label={config.flagLabel}
             checked={config.flagOf(item)}
             onChange={(on) => config.setFlag && update(config.setFlag(item, on))}
