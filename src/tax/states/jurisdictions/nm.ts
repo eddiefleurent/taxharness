@@ -1,4 +1,3 @@
-import type { EngineWarning } from "../../core/engine-warning.js";
 import { d, FILING_STATUS_LABELS, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
@@ -22,10 +21,10 @@ import {
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
-import { withRatioOfTaxApportionment } from "../part-year-methods.js";
+import { ratioOfTaxApportionment } from "../part-year-methods.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule, StateModuleOutput } from "../types.js";
-import { nmChildDayCareCreditCents, nmLictrCreditCents } from "./nm-tables.js";
+import { buildNmWarnings, nmChildDayCareCreditCents, nmLictrCreditCents } from "./nm-tables.js";
 
 interface NmYearParams {
   brackets: Record<FilingStatus, ProgressiveBracket[]>;
@@ -198,19 +197,8 @@ function nmModifiedAgiComponents(input: TaxReturnInput, federal: StateFederalCon
 function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): StateModuleOutput {
   const { line } = math;
   const params = NM_PARAMS[input.taxYear];
-  const {
-    treasuryCents,
-    refund,
-    subtractionsCents,
-    separateDivisor,
-    netLtcgCents,
-    ltcgDeductionCents,
-    primaryCentenarian,
-    spouseCentenarian,
-    centenarianExemptionCents,
-    ptetExclusionCents,
-    muni,
-  } = nmModifiedAgiComponents(input, federal, math);
+  const nm = nmModifiedAgiComponents(input, federal, math);
+  const { muni, refund } = nm;
   const federalDeductionCents = federal.deductionCents;
   const saltAddBackCents =
     federal.usedItemizedDeduction === true && input.scheduleA
@@ -240,7 +228,7 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
       federal.agiCents,
       saltAddBackCents,
       muni.outOfStateMuniInterestCents,
-      -subtractionsCents,
+      -nm.subtractionsCents,
       -federalDeductionCents,
       -certainDepDeductionCents,
       -ageBlindExemptionCents,
@@ -253,7 +241,7 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
   const wftcPct = NM_WFTC_PERCENT[input.taxYear];
   const wftcCents = nmNonresident ? 0 : math.applyRationalRate(federal.earnedIncomeCreditCents ?? 0, wftcPct, 100n);
   const rawCtcCents = nmNonresident ? 0 : nmChildTaxCreditCents(federal.agiCents, input.taxYear, nmChildTaxCreditQualifyingCount(input));
-  const ctcCents = math.applyRationalRate(rawCtcCents, 1n, separateDivisor);
+  const ctcCents = math.applyRationalRate(rawCtcCents, 1n, nm.separateDivisor);
   const nmLictrResidencyEligible =
     !nmEntry ||
     nmEntry.residency === "full_year" ||
@@ -278,13 +266,19 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
         nmMgiCents,
         input.taxYear,
         exemptionCount(input) + 2 * seniorCount(input) + blindExemptionCount,
-        separateDivisor,
+        nm.separateDivisor,
         math.applyRationalRate,
       )
     : 0;
   const childDayCareCents = nmNonresident
     ? 0
-    : nmChildDayCareCreditCents(input, nmMgiCents, federal.childAndDependentCareCreditCents ?? 0, separateDivisor, math.applyRationalRate);
+    : nmChildDayCareCreditCents(
+        input,
+        nmMgiCents,
+        federal.childAndDependentCareCreditCents ?? 0,
+        nm.separateDivisor,
+        math.applyRationalRate,
+      );
   const totalRefundableCents = sumSafeCents([wftcCents, ctcCents, lictrCents, childDayCareCents]);
   const {
     totalTaxCents: taxCents,
@@ -292,49 +286,17 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
     ostcEligibleTaxCents,
     absorbedRefundableCreditsCents,
   } = splitRefundableCredits(taxBeforeCreditsCents, totalRefundableCents);
-  const warnings: EngineWarning[] = [...muni.muniInterestWarnings];
-  if (childDayCareCents > 0) {
-    warnings.push({
-      code: "NM_CHILD_DAY_CARE_PIT_CG_REVIEW",
-      message:
-        "New Mexico Child Day Care Credit (Schedule PIT-RC) requires attaching Form PIT-CG (New Mexico Caregiver's Statement) and verifying Modified Gross Income does not exceed $30,160.",
-    });
-  }
-  if (lictrCents > 0) {
-    warnings.push({
-      code: "NM_LICTR_MGI_NONTAXABLE_INCOME_REVIEW",
-      message:
-        "New Mexico LICTR Modified Gross Income (MGI) includes public assistance and other nontaxable income not modeled here; verify total MGI on Schedule PIT-RC before claiming.",
-    });
-  }
-  const retirementIncomeCents = sumSafeCents([
-    Math.max(0, federal.primaryTaxableNonIraPensionCents ?? 0),
-    Math.max(0, federal.primaryTaxableIraDistributionCents ?? 0),
-    isJointSpouseReturn(input) ? Math.max(0, federal.spouseTaxableNonIraPensionCents ?? 0) : 0,
-    isJointSpouseReturn(input) ? Math.max(0, federal.spouseTaxableIraDistributionCents ?? 0) : 0,
-  ]);
-  if (isJointSpouseReturn(input) && ((primaryCentenarian && !spouseCentenarian) || (!primaryCentenarian && spouseCentenarian))) {
-    warnings.push({
-      code: "NM_CENTENARIAN_COMMUNITY_PROPERTY_REVIEW",
-      message:
-        "New Mexico applies the centenarian exemption as half of joint income for each spouse age 100 or older on a joint return; the community and separate-property split may differ from 50/50, so verify the centenarian spouse's share on Schedule PIT-ADJ before filing.",
-    });
-  }
-  if (input.taxYear >= 2024 && retirementIncomeCents > 0) {
-    warnings.push({
-      code: "NM_MILITARY_RETIREMENT_REVIEW",
-      message:
-        "New Mexico exempts up to $30,000 of armed forces retirement pay (NMSA 1978 § 7-2-5.13) for tax years 2024 and later; if any retirement income here is military retired pay or Survivor Benefit Plan payments, claim the exemption on Schedule PIT-ADJ before filing.",
-    });
-  }
-  if (input.taxYear >= 2025 && netLtcgCents > d(2_500)) {
-    warnings.push({
-      code: "NM_BUSINESS_CAPITAL_GAINS_REVIEW",
-      message:
-        "New Mexico caps the general capital gain deduction at $2,500 starting in 2025. Review Schedule PIT-ADJ if any gain comes from selling a qualifying New Mexico business.",
-    });
-  }
-  return buildCalculatedStateResult(input, math, {
+  const warnings = buildNmWarnings({
+    input,
+    federal,
+    muniInterestWarnings: muni.muniInterestWarnings,
+    childDayCareCents,
+    lictrCents,
+    primaryCentenarian: nm.primaryCentenarian,
+    spouseCentenarian: nm.spouseCentenarian,
+    netLtcgCents: nm.netLtcgCents,
+  });
+  const resident = buildCalculatedStateResult(input, math, {
     code: "NM",
     formName: NM_FORM_NAME,
     federal,
@@ -355,15 +317,21 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
             },
           ]
         : []),
-      ...(ptetExclusionCents > 0
-        ? [{ line: "PTET-EXCL", label: "New Mexico PTET pass-through income exclusion", amountCents: ptetExclusionCents }]
+      ...(nm.ptetExclusionCents > 0
+        ? [{ line: "PTET-EXCL", label: "New Mexico PTET pass-through income exclusion", amountCents: nm.ptetExclusionCents }]
         : []),
       ...(saltAddBackCents > 0 ? [{ line: "10", label: "Itemized state and local tax add-back", amountCents: saltAddBackCents }] : []),
-      { line: "Sub", label: "U.S. Treasury interest subtraction", amountCents: treasuryCents },
+      { line: "Sub", label: "U.S. Treasury interest subtraction", amountCents: nm.treasuryCents },
       ...stateLines(refund.rows),
-      { line: "CG", label: "New Mexico net capital gain deduction", amountCents: ltcgDeductionCents },
-      ...(centenarianExemptionCents > 0
-        ? [{ line: "ADJ12", label: "Income of person age 100 or older (Schedule PIT-ADJ line 12)", amountCents: centenarianExemptionCents }]
+      { line: "CG", label: "New Mexico net capital gain deduction", amountCents: nm.ltcgDeductionCents },
+      ...(nm.centenarianExemptionCents > 0
+        ? [
+            {
+              line: "ADJ12",
+              label: "Income of person age 100 or older (Schedule PIT-ADJ line 12)",
+              amountCents: nm.centenarianExemptionCents,
+            },
+          ]
         : []),
       { line: "12", label: `Federal deduction (${FILING_STATUS_LABELS[input.filingStatus]})`, amountCents: federalDeductionCents },
       ...(certainDepDeductionCents > 0
@@ -383,12 +351,38 @@ function calculateNmPit1Output(input: TaxReturnInput, federal: StateFederalConte
     stateNamedPaymentLines: { withholding: "Payments", refund: "Refund", owed: "Balance due" },
     warnings,
   });
+  const preCreditResident: StateModuleOutput = {
+    ...resident,
+    state: { ...resident.state, totalTaxCents: taxBeforeCreditsCents, refundableCreditsCents: 0 },
+    ostcEligibleTaxCents: taxBeforeCreditsCents,
+    absorbedRefundableCreditsCents: 0,
+    appliedCreditsCents: 0,
+  };
+  const baseApportionment = ratioOfTaxApportionment("NM", "Form PIT-1 (Schedule PIT-B)", preCreditResident, nm.nmAgiCents, math);
+  return {
+    ...resident,
+    apportionment: {
+      ...baseApportionment,
+      calculate(entry, ratio) {
+        const base = baseApportionment.calculate(entry, ratio);
+        if (totalRefundableCents <= 0) return base;
+        const settled = splitRefundableCredits(base.totalTaxCents, totalRefundableCents);
+        return {
+          ...base,
+          totalTaxCents: settled.totalTaxCents,
+          ostcEligibleTaxCents: settled.ostcEligibleTaxCents,
+          ...(settled.absorbedRefundableCreditsCents > 0
+            ? {
+                ptetCreditEligibleTaxCents: settled.ostcEligibleTaxCents,
+                absorbedRefundableCreditsCents: settled.absorbedRefundableCreditsCents,
+              }
+            : {}),
+          refundableCreditsCents: settled.refundableCreditsCents,
+          lines: base.lines.map((row) => (row.line === "Tax" ? { ...row, amountCents: settled.totalTaxCents } : row)),
+        };
+      },
+    },
+  };
 }
 
-const NM_RESIDENT_MODULE: StateModule<"NM"> = { code: "NM", calculate: calculateNmPit1Output };
-
-export const NM_STATE_MODULE = withRatioOfTaxApportionment(
-  NM_RESIDENT_MODULE,
-  "Form PIT-1 (Schedule PIT-B)",
-  (input, federal, math) => nmModifiedAgiComponents(input, federal, math).nmAgiCents,
-);
+export const NM_STATE_MODULE: StateModule<"NM"> = { code: "NM", calculate: calculateNmPit1Output };

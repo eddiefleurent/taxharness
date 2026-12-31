@@ -1,6 +1,9 @@
+import type { EngineWarning } from "../../core/engine-warning.js";
 import { d } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import { isJointSpouseReturn } from "../brackets.js";
+import type { StateFederalContext } from "../types.js";
 
 const NM_LICTR_UPPER_BOUNDS_DOLLARS = [
   1_000, 1_500, 2_500, 7_500, 8_000, 9_000, 10_000, 11_500, 13_000, 14_500, 16_500, 18_000, 19_500, 21_000, 23_000, 24_500, 26_000, 27_500,
@@ -178,4 +181,61 @@ export function nmChildDayCareCreditCents(
   );
   const netCents = Math.max(0, sumSafeCents([grossCents, -fedCdccCents]));
   return applyRate(netCents, 1n, separateDivisor);
+}
+
+export function buildNmWarnings(params: {
+  input: TaxReturnInput;
+  federal: StateFederalContext;
+  muniInterestWarnings: readonly EngineWarning[];
+  childDayCareCents: number;
+  lictrCents: number;
+  primaryCentenarian: boolean;
+  spouseCentenarian: boolean;
+  netLtcgCents: number;
+}): EngineWarning[] {
+  const { input, federal, muniInterestWarnings, childDayCareCents, lictrCents, primaryCentenarian, spouseCentenarian, netLtcgCents } =
+    params;
+  const warnings: EngineWarning[] = [...muniInterestWarnings];
+  if (childDayCareCents > 0) {
+    warnings.push({
+      code: "NM_CHILD_DAY_CARE_PIT_CG_REVIEW",
+      message:
+        "New Mexico Child Day Care Credit (Schedule PIT-RC) requires attaching Form PIT-CG (New Mexico Caregiver's Statement) and verifying Modified Gross Income does not exceed $30,160.",
+    });
+  }
+  if (lictrCents > 0) {
+    warnings.push({
+      code: "NM_LICTR_MGI_NONTAXABLE_INCOME_REVIEW",
+      message:
+        "New Mexico LICTR Modified Gross Income (MGI) includes public assistance and other nontaxable income not modeled here; verify total MGI on Schedule PIT-RC before claiming.",
+    });
+  }
+  const retirementIncomeCents = sumSafeCents([
+    Math.max(0, federal.primaryTaxableNonIraPensionCents ?? 0),
+    Math.max(0, federal.primaryTaxableIraDistributionCents ?? 0),
+    isJointSpouseReturn(input) ? Math.max(0, federal.spouseTaxableNonIraPensionCents ?? 0) : 0,
+    isJointSpouseReturn(input) ? Math.max(0, federal.spouseTaxableIraDistributionCents ?? 0) : 0,
+  ]);
+  if (isJointSpouseReturn(input) && ((primaryCentenarian && !spouseCentenarian) || (!primaryCentenarian && spouseCentenarian))) {
+    warnings.push({
+      code: "NM_CENTENARIAN_COMMUNITY_PROPERTY_REVIEW",
+      message:
+        "New Mexico applies the centenarian exemption as half of joint income for each spouse age 100 or older on a joint return; the community and separate-property split may differ from 50/50, so verify the centenarian spouse's share on Schedule PIT-ADJ before filing.",
+    });
+  }
+  if (input.taxYear >= 2024 && retirementIncomeCents > 0) {
+    warnings.push({
+      code: "NM_MILITARY_RETIREMENT_REVIEW",
+      message:
+        "New Mexico exempts up to $30,000 of armed forces retirement pay (NMSA 1978 § 7-2-5.13) for tax years 2024 and later; if any retirement income here is military retired pay or Survivor Benefit Plan payments, claim the exemption on Schedule PIT-ADJ before filing.",
+    });
+  }
+  if (input.taxYear >= 2025 && netLtcgCents > d(2_500)) {
+    warnings.push({
+      code: "NM_BUSINESS_CAPITAL_GAINS_REVIEW",
+      message:
+        "New Mexico caps the general capital gain deduction at $2,500 starting in 2025. Review Schedule PIT-ADJ if any gain comes from selling a qualifying New Mexico business.",
+    });
+  }
+  return warnings;
 }

@@ -359,12 +359,62 @@ function verifyStateEitcOracles(): number {
   return checks;
 }
 
+function verifyNmPartYearRefundableCreditsOracle(): number {
+  let checks = 0;
+  for (const taxYear of TAX_YEARS) {
+    for (const mode of MODES) {
+      const base: TaxReturnInputDraft = {
+        taxYear,
+        filingStatus: "hoh",
+        state: "NM",
+        roundingMode: mode,
+        w2s: [{ id: "w", owner: "primary", employer: "Co", state: "NM", box1WagesCents: 2_500_049, box2FedWithheldCents: 0, box17StateWithheldCents: 50_000 }],
+        earnedIncomeCredit: { qualifyingChildrenCount: 2, allRequiredSsnsValidForEmployment: true },
+        federalDependentCredits: {
+          primaryTin: "work_ssn",
+          dependents: [
+            { age: 3, qualifyingChildUnder17: true, tin: "work_ssn", meetsCitizenshipRequirement: true },
+            { age: 5, qualifyingChildUnder17: true, tin: "work_ssn", meetsCitizenshipRequirement: true },
+          ],
+        },
+      };
+      const resident = calculateReturn(base);
+      const fullCredits = lineAmount(resident, "24") + lineAmount(resident, "25") + lineAmount(resident, "26");
+      assert.ok(fullCredits > 0, `Expected positive NM refundable credits for ${taxYear}/${mode}`);
+      const pyRow = calculateReturn({
+        ...base,
+        partYearStates: [{ state: "NM", residency: "part_year", residentDays: 200, apportionmentRatio: 0.4 }],
+      }).stateReturns?.[0];
+      assert.ok(pyRow, `Missing NM part-year return for ${taxYear}/${mode}`);
+      assert.equal(
+        (pyRow.refundableCreditsCents ?? 0) + (pyRow.absorbedRefundableCreditsCents ?? 0),
+        fullCredits,
+        `NM PY unprorated refundable credits ${taxYear}/${mode}`,
+      );
+      assert.equal(
+        pyRow.warnings.some((w) => w.code === "STATE_PART_YEAR_CREDIT_PRORATION"),
+        false,
+        `NM PY no proration warning ${taxYear}/${mode}`,
+      );
+      const nrRow = calculateReturn({
+        ...base,
+        partYearStates: [{ state: "NM", residency: "nonresident", apportionmentRatio: 0.4 }],
+      }).stateReturns?.[0];
+      assert.ok(nrRow, `Missing NM nonresident return for ${taxYear}/${mode}`);
+      assert.equal(nrRow.refundableCreditsCents ?? 0, 0, `NM NR refundable ${taxYear}/${mode}`);
+      checks += 3;
+    }
+  }
+  return checks;
+}
+
 export function verifyStateCreditsAndSpecializedOracles(): number {
   return (
     verifyStateAmtOracles() +
     verifyMdSurtaxAndOrFedSubOracles() +
     verifyNjAndGaSpecializedOracles() +
-    verifyStateEitcOracles()
+    verifyStateEitcOracles() +
+    verifyNmPartYearRefundableCreditsOracle()
   );
 }
 
