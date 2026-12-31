@@ -2,7 +2,7 @@ import type { EngineWarning } from "../../core/engine-warning.js";
 import { taxableAmountFor1099R } from "../../core/form-1099r-helpers.js";
 import { d, isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../core/index.js";
 import { type Rational, sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, StateResidency, TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { FilingStatus, Form1099R, StateResidency, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import { clampUnit, ONE, ZERO } from "../apportionment-ratio.js";
 import {
   bracketTable,
@@ -73,13 +73,48 @@ function normalizedState(state?: string): string {
   return state?.trim().toUpperCase() ?? "";
 }
 
+function isLaEligibleRetirement1099R(r: Form1099R): boolean {
+  return !r.isRothConversion;
+}
+
+function la1099RIncomeCents(r: Form1099R): number {
+  const taxable = Math.max(0, taxableAmountFor1099R(r));
+  if (taxable <= 0) return 0;
+  const primaryState = normalizedState(r.state);
+  const extras = r.additionalStates ?? [];
+  const laExtraCents = sumSafeCents(
+    extras.filter((row) => normalizedState(row.state) === "LA").map((row) => Math.max(0, row.incomeCents ?? 0)),
+  );
+  if (primaryState !== "LA") {
+    return Math.min(taxable, laExtraCents);
+  }
+  const otherAllocatedCents = sumSafeCents(
+    extras.filter((row) => normalizedState(row.state) !== "LA").map((row) => Math.max(0, row.incomeCents ?? 0)),
+  );
+  const primaryCents = Math.max(0, sumSafeCents([taxable, -otherAllocatedCents]));
+  return Math.min(taxable, sumSafeCents([primaryCents, laExtraCents]));
+}
+
+function hasAnyStateTag(r: Form1099R): boolean {
+  return normalizedState(r.state).length > 0 || (r.additionalStates ?? []).some((row) => normalizedState(row.state).length > 0);
+}
+
+function hasUnseparatedStateAllocation(r: Form1099R): boolean {
+  const primaryState = normalizedState(r.state);
+  const extras = r.additionalStates ?? [];
+  if (!hasAnyStateTag(r)) return true;
+  return extras.some((row) => {
+    const extraState = normalizedState(row.state);
+    if (extraState.length === 0) return true;
+    return (extraState === "LA" || primaryState === "LA") && row.incomeCents === undefined;
+  });
+}
+
 function laTaggedRetirementIncomeCents(input: TaxReturnInput, owner: "primary" | "spouse"): number {
   return Math.max(
     0,
     sumSafeCents(
-      input.form1099Rs
-        .filter((r) => (r.owner ?? "primary") === owner && normalizedState(r.state) === "LA")
-        .map((r) => Math.max(0, taxableAmountFor1099R(r))),
+      input.form1099Rs.filter((r) => (r.owner ?? "primary") === owner && isLaEligibleRetirement1099R(r)).map(la1099RIncomeCents),
     ),
   );
 }
@@ -104,10 +139,10 @@ function laPartYearRetirementExemption(
     (spouseEligible && laRetirementIncomeCents(federal, "spouse") > 0);
   const eligible1099Rs = input.form1099Rs.filter((r) => {
     const owner = r.owner ?? "primary";
-    return (owner === "primary" ? primaryEligible : spouseEligible) && taxableAmountFor1099R(r) > 0;
+    return (owner === "primary" ? primaryEligible : spouseEligible) && isLaEligibleRetirement1099R(r) && taxableAmountFor1099R(r) > 0;
   });
-  const hasUnseparated1099R = eligible1099Rs.some((r) => normalizedState(r.state).length === 0);
-  const hasAnyTagged1099R = eligible1099Rs.some((r) => normalizedState(r.state).length > 0);
+  const hasUnseparated1099R = eligible1099Rs.some(hasUnseparatedStateAllocation);
+  const hasAnyTagged1099R = eligible1099Rs.some(hasAnyStateTag);
   const needsReviewWarning = hasEligibleFederalRetirement && (hasUnseparated1099R || !hasAnyTagged1099R);
   return { cents: sumSafeCents([primaryCents, spouseCents]), hitCap, needsReviewWarning };
 }
@@ -261,7 +296,7 @@ export const LA_STATE_MODULE: StateModule<"LA"> = {
           const laRetirementExemptionCents = Math.min(rawSourceCents, math.line(partYearRetirement.cents));
           const adjustedSourceCents = Math.max(0, sumSafeCents([rawSourceCents, -laRetirementExemptionCents]));
           const effectiveRatio =
-            laRetirementExemptionCents > 0 && entry.apportionmentRatio === undefined
+            laRetirementExemptionCents > 0
               ? adjustedSourceCents <= 0
                 ? ZERO
                 : laAgiCents > 0

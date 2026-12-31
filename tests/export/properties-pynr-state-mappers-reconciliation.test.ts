@@ -589,10 +589,10 @@ describe("LA Form IT-540B excess itemized deduction separation and export", () =
         const seniorPlan = planStatePdfExports(seniorInput, seniorRes).find((p) => p.code === "LA");
         if (!seniorPlan?.specs[0]) throw new Error("Missing senior LA plan");
         const st = seniorPlan.specs[0].mapFields(seniorInput, seniorPlan.stateReturn, seniorRes, seniorPlan.residency);
-        expect(st.text[F.standardDeduction]).toBe(expectedStd);
-        expect(
-          Math.abs(intField(st.text, F.laAgi) - intField(st.text, F.standardDeduction) - intField(st.text, F.taxableIncome)),
-        ).toBeLessThanOrEqual(1);
+        const seniorAdj = residency === "part_year" ? 7_000_000 - (taxYear === 2025 ? 1_200_000 : 1_232_400) : 7_000_000;
+        expect(st.text[F.standardDeduction]).toBe(String(Math.round((LA_STD_BY_YEAR_SINGLE[taxYear] * seniorAdj) / 14_000_000 / 100)));
+        const stDiff = Math.abs(intField(st.text, F.laAgi) - intField(st.text, F.standardDeduction) - intField(st.text, F.taxableIncome));
+        expect(stDiff).toBeLessThanOrEqual(1);
         reconcileStateReadback(seniorPlan.specs[0], st, seniorInput, seniorPlan.stateReturn, seniorRes, seniorPlan.residency);
       }
     }

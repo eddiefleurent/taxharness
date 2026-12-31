@@ -37,6 +37,19 @@ function lineAmount(lines: readonly { line: string; amountCents: number }[], lin
   return lines.find((row) => row.line === line)?.amountCents;
 }
 
+function makeLaW2(employer: string, wagesCents: number): NonNullable<TaxReturnInputDraft["w2s"]>[number] {
+  return {
+    id: "w-la",
+    owner: "primary",
+    employer,
+    box1WagesCents: wagesCents,
+    box2FedWithheldCents: 0,
+    state: "LA",
+    box16StateWagesCents: wagesCents,
+    box17StateWithheldCents: 0,
+  };
+}
+
 function make1099R(
   id: string,
   owner: "primary" | "spouse",
@@ -435,5 +448,118 @@ describe("LA Form IT-540B unbundled age-65 retirement exemption (4 U.S.C. 114, L
         expect(result.state.warnings.some((w) => w.code === "LA_PUBLIC_PENSION_REVIEW")).toBe(true);
       }
     }
+  });
+
+  it("excludes LA-tagged taxable Roth conversions from the part-year IT-540B age-65 retirement exemption", () => {
+    const laWages = 5_000_000;
+    const rothConversion = 2_000_000;
+    const rawSource = laWages + rothConversion;
+    const draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "LA",
+      roundingMode: "cents",
+      primaryAge: 68,
+      w2s: [makeLaW2("Pelican Corp", laWages)],
+      form1099Rs: [{ ...make1099R("r-roth", "primary", rothConversion, "LA"), iraSepSimple: true, isRothConversion: true }],
+      partYearStates: [
+        { state: "LA", residency: "part_year", stateSourceIncomeCents: rawSource },
+        { state: "TX", residency: "part_year", stateSourceIncomeCents: 0 },
+      ],
+    };
+    const result = calculateReturn(draft);
+    const laRow = result.stateReturns?.find((r) => r.code === "LA");
+    if (!laRow) throw new Error("Missing LA row");
+    const expectedStd = oracleStdDedCents(2025, "single");
+    const expectedTaxable = rawSource - expectedStd;
+    expect(lineAmount(laRow.lines, "1")).toBe(rawSource);
+    expect(lineAmount(laRow.lines, "3")).toBe(expectedStd);
+    expect(laRow.taxableIncomeCents).toBe(expectedTaxable);
+    expect(laRow.totalTaxCents).toBe(oracleFlatTax(expectedTaxable));
+    expect(laRow.warnings.some((w) => w.code === "LA_PUBLIC_PENSION_REVIEW")).toBe(false);
+    expect(laRow.warnings.some((w) => w.code === "LA_PART_YEAR_RETIREMENT_EXEMPTION_REVIEW")).toBe(false);
+  });
+
+  it("includes LA retirement income from additionalStates and warns when LA secondary allocation lacks incomeCents", () => {
+    const laWages = 5_000_000;
+    const txPension = 1_000_000;
+    const laSecondaryPension = 2_000_000;
+    const allocatedDraft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "LA",
+      roundingMode: "cents",
+      primaryAge: 68,
+      w2s: [makeLaW2("Pelican Corp", laWages)],
+      form1099Rs: [
+        {
+          ...make1099R("r-multi", "primary", txPension + laSecondaryPension, "TX"),
+          additionalStates: [{ state: "LA", withheldCents: 0, incomeCents: laSecondaryPension }],
+        },
+      ],
+      partYearStates: [
+        { state: "LA", residency: "part_year", stateSourceIncomeCents: laWages + laSecondaryPension },
+        { state: "TX", residency: "part_year", stateSourceIncomeCents: txPension },
+      ],
+    };
+    const allocatedLa = calculateReturn(allocatedDraft).stateReturns?.find((r) => r.code === "LA");
+    if (!allocatedLa) throw new Error("Missing LA row");
+    const adjustedLaAgi = laWages + laSecondaryPension - LA_RETIREMENT_CAP_CENTS[2025];
+    const expectedStd = oracleProrate(oracleStdDedCents(2025, "single"), adjustedLaAgi, laWages + txPension + laSecondaryPension);
+    const expectedTaxable = adjustedLaAgi - expectedStd;
+    expect(lineAmount(allocatedLa.lines, "1")).toBe(adjustedLaAgi);
+    expect(lineAmount(allocatedLa.lines, "3")).toBe(expectedStd);
+    expect(allocatedLa.taxableIncomeCents).toBe(expectedTaxable);
+    expect(allocatedLa.totalTaxCents).toBe(oracleFlatTax(expectedTaxable));
+    expect(allocatedLa.warnings.some((w) => w.code === "LA_PUBLIC_PENSION_REVIEW")).toBe(true);
+    expect(allocatedLa.warnings.some((w) => w.code === "LA_PART_YEAR_RETIREMENT_EXEMPTION_REVIEW")).toBe(false);
+
+    const unallocatedDraft: TaxReturnInputDraft = {
+      ...allocatedDraft,
+      form1099Rs: [
+        { ...make1099R("r-multi", "primary", txPension + laSecondaryPension, "TX"), additionalStates: [{ state: "LA", withheldCents: 0 }] },
+      ],
+    };
+    const unallocatedLa = calculateReturn(unallocatedDraft).stateReturns?.find((r) => r.code === "LA");
+    if (!unallocatedLa) throw new Error("Missing LA row");
+    expect(lineAmount(unallocatedLa.lines, "1")).toBe(laWages + laSecondaryPension);
+    expect(unallocatedLa.warnings.some((w) => w.code === "LA_PART_YEAR_RETIREMENT_EXEMPTION_REVIEW")).toBe(true);
+    expect(unallocatedLa.warnings.some((w) => w.code === "LA_PUBLIC_PENSION_REVIEW")).toBe(false);
+  });
+
+  it("produces identical tax and Form IT-540B line 3 ratio for equivalent stateSourceIncomeCents and apportionmentRatio override", () => {
+    const build = (laEntry: { stateSourceIncomeCents: number } | { apportionmentRatio: number }): TaxReturnInputDraft => ({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "LA",
+      roundingMode: "cents",
+      primaryAge: 68,
+      w2s: [makeLaW2("Gulf Co", 3_000_000)],
+      form1099Rs: [make1099R("r-la", "primary", 2_000_000, "LA"), make1099R("r-tx", "primary", 5_000_000, "TX")],
+      partYearStates: [
+        { state: "LA", residency: "part_year", ...laEntry },
+        { state: "TX", residency: "part_year", stateSourceIncomeCents: 5_000_000 },
+      ],
+    });
+    const byAmountRes = calculateReturn(build({ stateSourceIncomeCents: 5_000_000 }));
+    const byRatioDraft = build({ apportionmentRatio: 0.5 });
+    const byRatioRes = calculateReturn(byRatioDraft);
+    const byAmountLa = byAmountRes.stateReturns?.find((r) => r.code === "LA");
+    const byRatioLa = byRatioRes.stateReturns?.find((r) => r.code === "LA");
+    if (!byAmountLa || !byRatioLa) throw new Error("Missing LA row");
+    expect(lineAmount(byAmountLa.lines, "1")).toBe(3_800_000);
+    expect(lineAmount(byAmountLa.lines, "3")).toBe(475_000);
+    expect(byAmountLa.taxableIncomeCents).toBe(3_325_000);
+    expect(byAmountLa.totalTaxCents).toBe(99_750);
+    expect(lineAmount(byRatioLa.lines, "1")).toBe(lineAmount(byAmountLa.lines, "1"));
+    expect(lineAmount(byRatioLa.lines, "3")).toBe(lineAmount(byAmountLa.lines, "3"));
+    expect(byRatioLa.taxableIncomeCents).toBe(byAmountLa.taxableIncomeCents);
+    expect(byRatioLa.totalTaxCents).toBe(byAmountLa.totalTaxCents);
+    const byRatioPlan = planStatePdfExports(byRatioDraft, byRatioRes).find((p) => p.code === "LA");
+    if (!byRatioPlan?.specs[0]) throw new Error("Missing LA export plan");
+    const mapped = byRatioPlan.specs[0].mapFields(byRatioDraft, byRatioPlan.stateReturn, byRatioRes, byRatioPlan.residency);
+    expect(mapped.text[LA_IT540B_FIELDS.ratioWhole]).toBe("38");
+    expect(mapped.text[LA_IT540B_FIELDS.ratioDecimal]).toBe("00");
+    reconcileStateReadback(byRatioPlan.specs[0], mapped, byRatioDraft, byRatioPlan.stateReturn, byRatioRes, byRatioPlan.residency);
   });
 });
