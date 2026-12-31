@@ -65,9 +65,11 @@ interface OracleScope {
   ownerHint?: string | null;
   account: string | null;
   recipient: string | null;
+  statementKey?: string;
 }
 
 function oracleScopesCompatible(a: OracleScope, b: OracleScope): boolean {
+  if (a.statementKey !== undefined && b.statementKey !== undefined && a.statementKey === b.statementKey) return false;
   if (!a.party || !b.party || a.party !== b.party) return false;
   if (a.owner !== undefined && b.owner !== undefined && a.owner !== b.owner) return false;
   return (
@@ -107,6 +109,7 @@ function oracleReconcileCapitalLots(
       ...(meta.ownerHint ? { ownerHint: meta.ownerHint } : {}),
       account: meta.account,
       recipient: meta.recipient,
+      ...(meta.statementKey !== undefined ? { statementKey: meta.statementKey } : {}),
     });
     for (const lot of subset) {
       const meta = lifecycles.get(lot);
