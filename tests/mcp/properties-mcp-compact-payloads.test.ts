@@ -370,4 +370,42 @@ describe("MCP compact payloads and line-filtered receipts", () => {
       { numRuns: 6 },
     );
   });
+
+  it("nets the estimated tax penalty in compact totals and keeps line 34 addressable beside 35a", () => {
+    const late = (paymentCents: number): TaxReturnInputDraft => ({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      w2s: [{ id: "w2-late", owner: "primary", employer: "Synthetic Co", box1WagesCents: 14_000_000, box2FedWithheldCents: 0 }],
+      fedEstimatedPaymentsCents: paymentCents,
+      form2210: {
+        priorYearTaxCents: 4_000_000,
+        priorYearAgiCents: 18_000_000,
+        penaltyTiming: { estimatedPayments: [{ date: "2026-04-10", amountCents: paymentCents }], asOfDate: "2026-04-15" },
+      },
+    });
+    const taxCents = calculateReturn(late(0)).federal.totalTaxCents;
+    for (const { overCents, line, selectors } of [
+      { overCents: 500_000, line: "35a", selectors: ["34", "f1040.34", "35a", "f1040.35a"] },
+      { overCents: 10_100, line: "37", selectors: ["37", "f1040.37"] },
+    ]) {
+      const input = late(taxCents + overCents);
+      const calculated = responseJson<{ federal: { estimatedTaxPenaltyCents: number } }>(
+        dispatchToolCall("taxharness_calculate", { input }),
+      );
+      const netCents = overCents - calculated.federal.estimatedTaxPenaltyCents;
+      expect(Math.sign(netCents)).toBe(line === "35a" ? 1 : -1);
+
+      const compact = assertParity(dispatchToolCall("taxharness_receipts", { input })) as ReceiptBundlePayload & {
+        totals: { refundOrOwedCents: number };
+      };
+      expect(compact.totals.refundOrOwedCents).toBe(netCents);
+
+      for (const selector of selectors) {
+        const payload = assertParity(dispatchToolCall("taxharness_receipts", { input, lines: [selector] })) as ReceiptBundlePayload;
+        expect(payload.receipts).toMatchObject([{ id: "f1040.34_or_37", line, amountCents: netCents }]);
+        expect(Object.hasOwn(payload, "unmatchedLines")).toBe(false);
+      }
+    }
+  });
 });

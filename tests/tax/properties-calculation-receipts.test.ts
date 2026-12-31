@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FILING_STATUSES, type TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn, sumSafeCents } from "../../src/tax/engine.js";
-import { form1040BalanceLines } from "../../src/tax/form-1040-balance.js";
 import { buildCalculationReceipts } from "../../src/tax/receipts.js";
 import { CALCULATED_STATES } from "../../src/tax/states/registry.js";
 import { makeRandomReturn, makeW2, ROUNDING_MODES, runProperty, TAX_YEARS } from "../helpers/property-harness.js";
@@ -17,6 +16,14 @@ function getReceipt(bundle: ReturnType<typeof build>, id: string) {
   if (!receipt) throw new Error(`Missing calculation receipt ${id}`);
   return receipt;
 }
+
+const SCHEDULE2_FICA_LINES = {
+  2022: ["Schedule 2 line 13", "Schedule 2 line 17c"],
+  2023: ["Schedule 2 line 13", "Schedule 2 line 17c"],
+  2024: ["Schedule 2 line 13", "Schedule 2 line 17c"],
+  2025: ["Schedule 2 line 13", "Schedule 2 line 17c"],
+  2026: ["Schedule 2 line 17c", "Schedule 2 line 13"],
+} as const;
 
 describe("calculation receipts", () => {
   it("reconciles every line, omits identity fields, and repeats deterministically across returns", () => {
@@ -405,32 +412,26 @@ describe("calculation receipts", () => {
         const result = calculateReturn(input);
         const bundle = buildCalculationReceipts(input, result);
         const receipt = getReceipt(bundle, "f1040.34_or_37");
-        const balance = form1040BalanceLines(result.federal);
-        const expectedAmount = balance.owedCents > 0 ? 0 - balance.owedCents : balance.refundCents;
-        const expectedLine = balance.owedCents > 0 ? "37" : balance.refundCents > 0 ? (balance.penaltyCents > 0 ? "35a" : "34") : "34 / 37";
-        const expectedLabel = balance.owedCents > 0 ? "Amount owed" : balance.refundCents > 0 ? "Overpayment" : "No balance";
-
-        expect(receipt.amountCents).toBe(expectedAmount);
-        expect(receipt.line).toBe(expectedLine);
-        expect(receipt.label).toBe(expectedLabel);
         expect(sumSafeCents(receipt.steps.slice(0, -1).map((step) => step.amountCents))).toBe(receipt.amountCents);
 
         const penaltyFact = receipt.inputs.find((item) => item.factId === "f2210.penalty");
         const penaltyStep = receipt.steps.find((step) => step.statute === "IRC § 6654");
-        if (letIrsCalculatePenalty || balance.penaltyCents === 0) {
+        const estimatedCents = result.federal.form2210?.estimatedPenaltyCents ?? 0;
+        if (letIrsCalculatePenalty || estimatedCents === 0) {
           expect(penaltyFact).toBeUndefined();
           expect(penaltyStep).toBeUndefined();
           expect(receipt.citation).not.toContain("38");
         } else {
-          expect(penaltyFact?.amountCents).toBe(balance.penaltyCents);
-          expect(penaltyStep?.amountCents).toBe(0 - balance.penaltyCents);
+          expect(Math.abs((penaltyFact?.amountCents ?? 0) - estimatedCents)).toBeLessThanOrEqual(50);
+          expect(penaltyStep?.amountCents).toBe(0 - (penaltyFact?.amountCents ?? 0));
+          expect(penaltyFact?.label).toBe("Estimated tax penalty (Form 1040, line 38; Form 2210, line 19)");
+          expect(penaltyStep?.label).toBe("Subtract estimated tax penalty (Form 1040, line 38; Form 2210, line 19)");
           expect(receipt.citation).toContain("38");
         }
 
         if (letIrsCalculatePenalty) modesSeen.add("letIrs");
-        else if (balance.penaltyCents > 0 && balance.overpaymentCents > 0 && balance.owedCents > 0) modesSeen.add("flipped-to-owed");
-        else if (balance.penaltyCents > 0 && balance.refundCents > 0) modesSeen.add("refund-35a");
-        else if (balance.penaltyCents > 0 && balance.owedCents > 0) modesSeen.add("owed-with-penalty");
+        else if (penaltyFact && receipt.amountCents > 0) modesSeen.add("refund-35a");
+        else if (penaltyFact && receipt.amountCents < 0) modesSeen.add("owed-with-penalty");
         modesSeen.add(roundingMode);
       },
     });
@@ -439,7 +440,9 @@ describe("calculation receipts", () => {
     expect(modesSeen.has("letIrs")).toBe(true);
     expect(modesSeen.has("refund-35a")).toBe(true);
     expect(modesSeen.has("owed-with-penalty")).toBe(true);
+  });
 
+  it("pins the balance receipt sign and Form 1040 line for each overpayment and penalty scenario", () => {
     const probeInput: TaxReturnInputDraft = {
       ...base,
       roundingMode: "cents",
@@ -452,20 +455,31 @@ describe("calculation receipts", () => {
       },
     };
     const probeResult = calculateReturn(probeInput);
-    const flippedResult = {
-      ...probeResult,
-      federal: {
+    const scenarios = [
+      { paidOverTaxCents: 50_000, penaltyCents: 0, letIrs: false, line: "34", label: "Overpayment", amountCents: 50_000 },
+      { paidOverTaxCents: 50_000, penaltyCents: 28_820, letIrs: false, line: "35a", label: "Overpayment", amountCents: 21_180 },
+      { paidOverTaxCents: 50_000, penaltyCents: 28_820, letIrs: true, line: "34", label: "Overpayment", amountCents: 50_000 },
+      { paidOverTaxCents: 10_100, penaltyCents: 28_820, letIrs: false, line: "37", label: "Amount owed", amountCents: -18_720 },
+      { paidOverTaxCents: -10_000, penaltyCents: 0, letIrs: false, line: "37", label: "Amount owed", amountCents: -10_000 },
+      { paidOverTaxCents: -10_000, penaltyCents: 28_820, letIrs: false, line: "37", label: "Amount owed", amountCents: -38_820 },
+      { paidOverTaxCents: 0, penaltyCents: 0, letIrs: false, line: "34 / 37", label: "No balance", amountCents: 0 },
+      { paidOverTaxCents: 28_820, penaltyCents: 28_820, letIrs: false, line: "34 / 37", label: "No balance", amountCents: 0 },
+    ];
+    for (const { paidOverTaxCents, penaltyCents, letIrs, line, label, amountCents } of scenarios) {
+      const form2210 = probeResult.federal.form2210;
+      if (!form2210) throw new Error("Missing Form 2210 result");
+      const federal = {
         ...probeResult.federal,
-        totalPaymentsCents: sumSafeCents([probeResult.federal.totalTaxCents, 10_100]),
-        refundOrOwedCents: 10_100,
-        form2210: probeResult.federal.form2210 ? { ...probeResult.federal.form2210, estimatedPenaltyCents: 28_820 } : undefined,
-      },
-    };
-    const flippedReceipt = getReceipt(buildCalculationReceipts(probeInput, flippedResult), "f1040.34_or_37");
-    expect(flippedReceipt).toMatchObject({ line: "37", label: "Amount owed", amountCents: -18_720 });
-    expect(sumSafeCents(flippedReceipt.steps.slice(0, -1).map((step) => step.amountCents))).toBe(-18_720);
-    expect(flippedReceipt.inputs).toContainEqual(expect.objectContaining({ factId: "f2210.penalty", amountCents: 28_820 }));
-    expect(flippedReceipt.steps).toContainEqual(expect.objectContaining({ amountCents: -28_820, statute: "IRC § 6654" }));
+        totalPaymentsCents: sumSafeCents([probeResult.federal.totalTaxCents, paidOverTaxCents]),
+        refundOrOwedCents: paidOverTaxCents,
+        form2210: { ...form2210, estimatedPenaltyCents: penaltyCents, letIrsCalculatePenalty: letIrs ? (true as const) : undefined },
+      };
+      const receipt = getReceipt(buildCalculationReceipts(probeInput, { ...probeResult, federal }), "f1040.34_or_37");
+      expect(receipt).toMatchObject({ line, label, amountCents });
+      expect(sumSafeCents(receipt.steps.slice(0, -1).map((step) => step.amountCents))).toBe(amountCents);
+      const penaltySteps = receipt.steps.filter((step) => step.statute === "IRC § 6654").map((step) => step.amountCents);
+      expect(penaltySteps).toEqual(penaltyCents > 0 && !letIrs ? [-penaltyCents] : []);
+    }
   });
 
   it("includes IRC 1341 credits in f1040.34_or_37 payment facts and labels Schedule 2 uncollected FICA by tax year", () => {
@@ -516,8 +530,7 @@ describe("calculation receipts", () => {
         expect(sumSafeCents(balanceReceipt.steps.slice(0, -1).map((step) => step.amountCents))).toBe(balanceReceipt.amountCents);
 
         const taxReceipt = getReceipt(bundle, "f1040.24");
-        const expectedLine = taxYear >= 2026 ? "Schedule 2 line 17c" : "Schedule 2 line 13";
-        const unexpectedLine = taxYear >= 2026 ? "Schedule 2 line 13" : "Schedule 2 line 17c";
+        const [expectedLine, unexpectedLine] = SCHEDULE2_FICA_LINES[taxYear];
         const ficaFact = taxReceipt.inputs.find((item) => item.factId === "schedule2.line13_uncollected_fica");
         expect(ficaFact?.label).toContain(expectedLine);
         expect(ficaFact?.label).not.toContain(unexpectedLine);

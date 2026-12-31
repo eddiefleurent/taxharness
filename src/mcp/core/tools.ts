@@ -163,13 +163,12 @@ function receiptSelectors(receipt: { line: string; id: string }): Set<string> {
   const suffix = key.slice(dot + 1);
   const selectors = new Set<string>([label, key, prefix + label]);
   if (suffix) selectors.add(suffix);
-  if (label.includes("/")) {
-    for (const part of label.split("/")) {
-      const trimmed = part.trim();
-      if (trimmed) {
-        selectors.add(trimmed);
-        selectors.add(prefix + trimmed);
-      }
+  const overpaymentAlias = key === "f1040.34_or_37" && label === "35a" ? ["34"] : [];
+  for (const part of [...label.split("/"), ...overpaymentAlias]) {
+    const trimmed = part.trim();
+    if (trimmed) {
+      selectors.add(trimmed);
+      selectors.add(prefix + trimmed);
     }
   }
   return selectors;

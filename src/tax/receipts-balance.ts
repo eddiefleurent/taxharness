@@ -38,7 +38,9 @@ export function balanceReceipt(f: Federal1040Result): CalculationReceipt {
   const steps: ReceiptAmount[] = [
     step("Total payments and refundable credits", line(f.totalPaymentsCents), paymentStatute),
     step("Subtract total federal tax", 0 - line(f.totalTaxCents), "IRC § 6151"),
-    ...(hasPenalty ? [step("Subtract estimated tax penalty (Form 2210, line 38)", 0 - balance.penaltyCents, "IRC § 6654")] : []),
+    ...(hasPenalty
+      ? [step("Subtract estimated tax penalty (Form 1040, line 38; Form 2210, line 19)", 0 - balance.penaltyCents, "IRC § 6654")]
+      : []),
     step(label, amountCents, statute),
   ];
 
@@ -67,7 +69,9 @@ export function balanceReceipt(f: Federal1040Result): CalculationReceipt {
         ? [fact("irc1341.credit", "IRC 1341 claim of right credit (Schedule 3)", irc1341CreditCents, "IRC § 1341")]
         : []),
       fact("f1040.24", "Total federal tax", f.totalTaxCents),
-      ...(hasPenalty ? [fact("f2210.penalty", "Estimated tax penalty (Form 2210, line 38)", balance.penaltyCents, "IRC § 6654")] : []),
+      ...(hasPenalty
+        ? [fact("f2210.penalty", "Estimated tax penalty (Form 1040, line 38; Form 2210, line 19)", balance.penaltyCents, "IRC § 6654")]
+        : []),
     ],
     steps,
     notes: ["Positive amounts are overpayments. Negative amounts are owed and appear as positive amounts on line 37."],
