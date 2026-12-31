@@ -1,8 +1,6 @@
-import type { EngineWarning } from "../../core/engine-warning.js";
-import { d, form1099MiscOtherIncomeCents, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner } from "../../core/index.js";
-import type { LineMath } from "../../core/line-math.js";
+import { d } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
-import type { TaxReturnInput } from "../../core/schemas.js";
+import { clampUnit, roundStateRatio, ZERO } from "../apportionment-ratio.js";
 import {
   buildCalculatedStateResult,
   exemptionCount,
@@ -16,7 +14,7 @@ import {
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { otherStatesRefundCents, stateRefundSubtraction } from "../own-state-refund.js";
 import { ptetExclusionForStateCents } from "../ptet-settlement.js";
-import type { StateFederalContext, StateModule } from "../types.js";
+import type { StateModule } from "../types.js";
 import {
   ga529DeductionCents,
   gaAdditionalStandardDeductionCents,
@@ -30,168 +28,10 @@ import {
 } from "./ga-deductions.js";
 import { gaItemizerCreditEligibility } from "./ga-itemizer-credit.js";
 import { gaItemizes } from "./ga-itemizing.js";
+import { gaRetirementExclusion, gaSchedule3ColumnCAdjustments } from "./ga-retirement.js";
 import { computeGaTaxCents, gaTaxOnOtherStateIncomeCents } from "./ga-tax.js";
 
 const GA_OSTC_REBUILT_LINES = new Set(["22", "23", "24", "26", "28", "29", "30", "45", "46", "est"]);
-
-function gaSpouseIncomeCents(
-  input: TaxReturnInput,
-  owner: "primary" | "spouse",
-  seProfitCents: number,
-  taxableIraCents: number,
-  netRentsCents: number,
-  nonIraPensionCents: number,
-): { earnedCents: number; retirementAndMiscCents: number } {
-  const w2 = input.w2s.filter((w) => w.owner === owner).map((w) => w.box1WagesCents);
-  const misc = input.form1099Miscs
-    .filter((m) => miscOwner(m, input) === owner)
-    .map((m) => sumSafeCents([m.subjectToSeTax ? 0 : m.box2RoyaltiesCents, form1099MiscOtherIncomeCents(m)]));
-  return {
-    earnedCents: Math.max(0, sumSafeCents([...w2, seProfitCents])),
-    retirementAndMiscCents: sumSafeCents([taxableIraCents, netRentsCents, nonIraPensionCents, ...misc]),
-  };
-}
-
-function gaPersonRetirementCapCents(age: number | undefined, atLeast65: boolean): number {
-  if (atLeast65) return d(65_000);
-  if (age !== undefined && age >= 62) return d(35_000);
-  return 0;
-}
-
-function gaInvestmentByOwnerCents(input: TaxReturnInput): {
-  primaryCents: number;
-  spouseCents: number;
-  jointCents: number;
-  unattributedCents: number;
-} {
-  let primaryCents = 0;
-  let spouseCents = 0;
-  let jointCents = 0;
-  let unattributedCents = 0;
-  const add = (owner: "primary" | "spouse" | "joint" | undefined, cents: number) => {
-    if (owner === "primary") primaryCents = sumSafeCents([primaryCents, cents]);
-    else if (owner === "spouse") spouseCents = sumSafeCents([spouseCents, cents]);
-    else if (owner === "joint") jointCents = sumSafeCents([jointCents, cents]);
-    else unattributedCents = sumSafeCents([unattributedCents, cents]);
-  };
-  for (const form of input.form1099Ints) add(form.owner, Math.max(0, form.box1InterestCents));
-  for (const form of input.form1099Divs)
-    add(form.owner, Math.max(0, sumSafeCents([form.box1aOrdinaryDividendsCents, -form.usTreasuryDividendCents])));
-  return { primaryCents, spouseCents, jointCents, unattributedCents };
-}
-
-function gaRetirementExclusion(
-  input: TaxReturnInput,
-  federal: StateFederalContext,
-  gaAgiCents: number,
-  treasuryCents: number,
-  math: LineMath,
-): { exclusionCents: number; warnings: EngineWarning[] } {
-  const isJoint = filerCount(input) === 2;
-  const primaryCap = gaPersonRetirementCapCents(input.primaryAge, isPrimaryAtLeastAge(input, 65));
-  const spouseCap = isJoint ? gaPersonRetirementCapCents(input.spouseAge, isSpouseAtLeastAge(input, 65)) : 0;
-  const qualifyingCount = (primaryCap > 0 ? 1 : 0) + (spouseCap > 0 ? 1 : 0);
-  if (qualifyingCount === 0) return { exclusionCents: 0, warnings: [] };
-  const primaryIraCents = federal.primaryTaxableIraDistributionCents ?? 0;
-  const spouseIraCents = federal.spouseTaxableIraDistributionCents ?? 0;
-  const primaryRentsCents = federal.primaryNetMiscRentsCents ?? 0;
-  const spouseRentsCents = federal.spouseNetMiscRentsCents ?? 0;
-  const earnedLimit = d(input.taxYear >= 2024 ? 5_000 : 4_000);
-  const otherUnearnedCents = sumSafeCents([
-    federal.allowableCapitalGainLossCents ?? 0,
-    sumSafeCents([federal.scheduleEOrdinaryIncomeCents ?? 0, -primaryRentsCents, -spouseRentsCents, -(federal.miscRoyaltiesCents ?? 0)]),
-  ]);
-  const primaryNonIraPensionCents = federal.primaryTaxableNonIraPensionCents ?? 0;
-  const spouseNonIraPensionCents = federal.spouseTaxableNonIraPensionCents ?? 0;
-  const primarySeProfitCents = federal.primarySeProfitCents ?? 0;
-  const spouseSeProfitCents = federal.spouseSeProfitCents ?? 0;
-  const jointUnearnedCents = sumSafeCents([
-    federal.taxableInterestCents,
-    federal.ordinaryDividendsCents,
-    -treasuryCents,
-    otherUnearnedCents,
-  ]);
-  const attributedInvestment = gaInvestmentByOwnerCents(input);
-  const attributedInvestmentCents = sumSafeCents([
-    attributedInvestment.primaryCents,
-    attributedInvestment.spouseCents,
-    attributedInvestment.jointCents,
-  ]);
-  const unattributedUnearnedCents = sumSafeCents([jointUnearnedCents, -attributedInvestmentCents]);
-  const jointPrimaryShareCents = math.applyRationalRate(attributedInvestment.jointCents, 1n, 2n);
-  const jointSpouseShareCents = sumSafeCents([attributedInvestment.jointCents, -jointPrimaryShareCents]);
-  if (!isJoint) {
-    const primaryIncome = gaSpouseIncomeCents(
-      input,
-      "primary",
-      primarySeProfitCents,
-      primaryIraCents,
-      primaryRentsCents,
-      primaryNonIraPensionCents,
-    );
-    const unearnedCents = Math.max(0, sumSafeCents([primaryIncome.retirementAndMiscCents, jointUnearnedCents]));
-    const eligibleEarnedCents = Math.min(earnedLimit, primaryIncome.earnedCents);
-    return { exclusionCents: Math.min(gaAgiCents, primaryCap, sumSafeCents([unearnedCents, eligibleEarnedCents])), warnings: [] };
-  }
-  if (primaryCap > 0 && spouseCap > 0) {
-    const primaryIncome = gaSpouseIncomeCents(
-      input,
-      "primary",
-      primarySeProfitCents,
-      primaryIraCents,
-      primaryRentsCents,
-      primaryNonIraPensionCents,
-    );
-    const spouseIncome = gaSpouseIncomeCents(
-      input,
-      "spouse",
-      spouseSeProfitCents,
-      spouseIraCents,
-      spouseRentsCents,
-      spouseNonIraPensionCents,
-    );
-    const primaryUnattributedShareCents = math.applyRationalRate(unattributedUnearnedCents, 1n, 2n);
-    const primaryJoint = sumSafeCents([attributedInvestment.primaryCents, jointPrimaryShareCents, primaryUnattributedShareCents]);
-    const spouseJoint = sumSafeCents([
-      attributedInvestment.spouseCents,
-      jointSpouseShareCents,
-      sumSafeCents([unattributedUnearnedCents, -primaryUnattributedShareCents]),
-    ]);
-    const primaryUnearned = Math.max(0, sumSafeCents([primaryIncome.retirementAndMiscCents, primaryJoint]));
-    const spouseUnearned = Math.max(0, sumSafeCents([spouseIncome.retirementAndMiscCents, spouseJoint]));
-    const primaryExcl = Math.min(primaryCap, sumSafeCents([primaryUnearned, Math.min(earnedLimit, primaryIncome.earnedCents)]));
-    const spouseExcl = Math.min(spouseCap, sumSafeCents([spouseUnearned, Math.min(earnedLimit, spouseIncome.earnedCents)]));
-    return { exclusionCents: Math.min(gaAgiCents, sumSafeCents([primaryExcl, spouseExcl])), warnings: [] };
-  }
-  const seniorOwner = primaryCap > 0 ? "primary" : "spouse";
-  const qualifyingCapCents = primaryCap > 0 ? primaryCap : spouseCap;
-  const seniorSe = seniorOwner === "primary" ? primarySeProfitCents : spouseSeProfitCents;
-  const seniorIra = seniorOwner === "primary" ? primaryIraCents : spouseIraCents;
-  const seniorRents = seniorOwner === "primary" ? primaryRentsCents : spouseRentsCents;
-  const seniorNonIraPension = seniorOwner === "primary" ? primaryNonIraPensionCents : spouseNonIraPensionCents;
-  const seniorIncome = gaSpouseIncomeCents(input, seniorOwner, seniorSe, seniorIra, seniorRents, seniorNonIraPension);
-  const eligibleEarnedCents = Math.min(earnedLimit, seniorIncome.earnedCents);
-  const seniorInvestmentCents =
-    seniorOwner === "primary"
-      ? sumSafeCents([attributedInvestment.primaryCents, jointPrimaryShareCents])
-      : sumSafeCents([attributedInvestment.spouseCents, jointSpouseShareCents]);
-  const exclusionCents = Math.min(
-    gaAgiCents,
-    qualifyingCapCents,
-    sumSafeCents([Math.max(0, sumSafeCents([seniorIncome.retirementAndMiscCents, seniorInvestmentCents])), eligibleEarnedCents]),
-  );
-  const warnings: EngineWarning[] =
-    sumSafeCents([attributedInvestment.unattributedCents, otherUnearnedCents]) > 0 && unattributedUnearnedCents > 0
-      ? [
-          {
-            code: "GA_MIXED_AGE_RETIREMENT_EXCLUSION_REVIEW",
-            message:
-              "Only one spouse qualifies by age (62-64 or 65+); Georgia's retirement exclusion is limited to the qualifying spouse's own allocated wages and retirement income. Verify any unallocated joint investment or retirement income before filing.",
-          },
-        ]
-      : [];
-  return { exclusionCents, warnings };
-}
 
 export const GA_STATE_MODULE: StateModule<"GA"> = {
   code: "GA",
@@ -254,7 +94,6 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
     const gaLine10Cents = sumSafeCents([math.line(federal.agiCents), sch1NetAdjustmentCents]);
     const line13Cents = taxableAfter(gaLine10Cents, math.line(deductionCents));
     const taxableIncomeCents = taxableAfter(line13Cents, math.line(exemptionCents));
-    const totalDedExempCents = sumSafeCents([deductionCents, exemptionCents, retirementExclusionCents, tipsOvertimeExclusionCents]);
     const { totalTaxCents: grossTaxCents, rateLabel } = computeGaTaxCents(
       taxableIncomeCents,
       input.taxYear,
@@ -345,6 +184,22 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
     };
     const positiveGaLine10Cents = Math.max(0, gaLine10Cents);
     const deductionsAndExemptionsCents = sumSafeCents([deductionCents, exemptionCents]);
+    const columnCDetail = (entry: NonNullable<typeof gaEntry>) => {
+      if (entry.stateSourceIncomeCents === undefined) return undefined;
+      const rawSourceCents = Math.max(0, math.line(entry.stateSourceIncomeCents));
+      const adj = gaSchedule3ColumnCAdjustments(
+        input,
+        federal,
+        entry,
+        gaAgiCents,
+        rawSourceCents,
+        retirementExclusionCents,
+        tipsOvertimeExclusionCents,
+        math,
+      );
+      const adjustedSourceCents = Math.max(0, sumSafeCents([rawSourceCents, -adj.totalExclusionCents]));
+      return { adjustedSourceCents, gaSourceAgiCents: Math.min(positiveGaLine10Cents, adjustedSourceCents), warnings: adj.warnings };
+    };
     return {
       ...resident,
       otherStateIncomeTaxCents: (incomeCents) =>
@@ -353,12 +208,15 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
         worldwideIncomeCents: () => gaAgiCents,
         ratioScale: 10_000n,
         calculate(entry, ratio) {
-          const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
-          const gaSourceAgiCents =
-            entry.apportionmentRatio === undefined && entry.stateSourceIncomeCents !== undefined
-              ? Math.min(gaAgiCents, Math.max(0, math.line(entry.stateSourceIncomeCents)))
-              : prorate(gaAgiCents);
-          const proratedDedExempCents = prorate(totalDedExempCents);
+          const colC = entry.apportionmentRatio === undefined ? columnCDetail(entry) : undefined;
+          const sch3Ratio = colC
+            ? positiveGaLine10Cents > 0
+              ? roundStateRatio(clampUnit({ num: BigInt(colC.gaSourceAgiCents), den: BigInt(positiveGaLine10Cents) }), 10_000n)
+              : ZERO
+            : ratio;
+          const prorate = (amount: number) => math.applyRationalRate(amount, sch3Ratio.num, sch3Ratio.den);
+          const gaSourceAgiCents = colC ? colC.gaSourceAgiCents : math.applyRationalRate(positiveGaLine10Cents, ratio.num, ratio.den);
+          const proratedDedExempCents = prorate(deductionsAndExemptionsCents);
           const gaTaxableCents = Math.min(taxableIncomeCents, taxableAfter(gaSourceAgiCents, proratedDedExempCents));
           const { totalTaxCents: grossGaTaxCents } = computeGaTaxCents(
             gaTaxableCents,
@@ -371,17 +229,24 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
           const proratedCreditsCents = sumSafeCents([prorate(proratableCreditsCents), partYearItemizerCreditCents]);
           const gaCreditsUsedCents = Math.min(grossGaTaxCents, proratedCreditsCents);
           const gaTaxCents = Math.max(0, sumSafeCents([grossGaTaxCents, -proratedCreditsCents]));
+          const statutoryWarnings = colC?.warnings ?? [];
           return {
             formName: "Form 500 (Schedule 3)",
             taxableIncomeCents: gaTaxableCents,
             totalTaxCents: gaTaxCents,
+            ostcIncomeBaseCents: gaSourceAgiCents,
+            ...(statutoryWarnings.length > 0 ? { warnings: statutoryWarnings } : {}),
             paymentLines: { withholding: "24", estimated: "26", refund: "46", owed: "45" },
             lines: stateLines([
               ...(ga529Cents > 0 ? [["Sch 3 S1 9", "Path2College 529 plan deduction", ga529Cents] as const] : []),
-              ["Sch 3 8A", "Total adjusted gross income", gaAgiCents],
+              ["Sch 3 8A", "Total adjusted gross income", positiveGaLine10Cents],
               ["Sch 3 8C", "Georgia adjusted gross income", gaSourceAgiCents],
-              ["Sch 3 10", "Total Georgia standard deduction and exemptions", totalDedExempCents],
-              ["Sch 3 12", `Prorated deductions and exemptions (ratio ${(Number(ratio.num) / 10_000).toFixed(4)})`, proratedDedExempCents],
+              ["Sch 3 10", "Total Georgia standard deduction and exemptions", deductionsAndExemptionsCents],
+              [
+                "Sch 3 12",
+                `Prorated deductions and exemptions (ratio ${(Number(sch3Ratio.num) / Number(sch3Ratio.den)).toFixed(4)})`,
+                proratedDedExempCents,
+              ],
               ["Sch 3 13", "Georgia taxable income", gaTaxableCents],
               ["16", rateLabel, grossGaTaxCents],
               ...(partYearItemizerCreditCents > 0

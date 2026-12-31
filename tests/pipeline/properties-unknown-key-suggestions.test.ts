@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { findUnknownKeys, unknownKeyIssues } from "../../src/pipeline/input/unknown-keys.js";
 
@@ -122,5 +123,39 @@ describe("unknown-key suggestions for high-frequency clean-agent field misses", 
       ],
     });
     expect(found).toEqual([{ path: "w2s.0", key: "ny" }]);
+  });
+
+  it("ranks close W-2/1099 edit-distance matches ahead of short substring keys like state", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<[string, string]>(
+          ["box17StateWithholdingCents", "box17StateWithheldCents"],
+          ["box16StateWageCents", "box16StateWagesCents"],
+          ["box2FedWithholdingCents", "box2FedWithheldCents"],
+          ["box17SateWithheldCents", "box17StateWithheldCents"],
+          ["box6MedicareWithholdingCents", "box6MedicareWithheldCents"],
+        ),
+        ([badKey, expected]) => {
+          const found = findUnknownKeys({
+            taxYear: 2025,
+            filingStatus: "single",
+            state: "CA",
+            w2s: [
+              {
+                id: "w2-1",
+                owner: "primary",
+                employer: "Alderbrook",
+                box1WagesCents: 100_000_00,
+                box2FedWithheldCents: 10_000_00,
+                [badKey]: 1_000_00,
+              },
+            ],
+          });
+          expect(found).toEqual([{ path: "w2s.0", key: badKey, suggestion: expected }]);
+          const issues = unknownKeyIssues(found, "reject");
+          expect(issues[0]?.message).toContain(`Did you mean "${expected}"?`);
+        },
+      ),
+    );
   });
 });
