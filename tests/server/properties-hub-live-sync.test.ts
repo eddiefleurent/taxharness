@@ -33,6 +33,9 @@ const EventSchema = z.strictObject({
   workspaceId: z.string(),
   revision: z.number().int(),
   updatedAt: z.iso.datetime(),
+  hubRevision: z.number().int().optional(),
+  status: z.enum(["draft", "ready", "filed", "amended"]).optional(),
+  archived: z.boolean().optional(),
 });
 const CheckoffEventSchema = z.strictObject({ type: z.literal("checkoffs_changed"), workspaceId: z.string() });
 const AnyEventSchema = z.union([EventSchema, CheckoffEventSchema]);
