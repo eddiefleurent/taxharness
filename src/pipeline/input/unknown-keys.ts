@@ -103,8 +103,8 @@ function suggestionFor(key: string, known: readonly string[]): string | undefine
       gap = hay.length - needle.length;
     } else {
       const maxLen = Math.max(needle.length, hay.length);
-      const dist = editDistance(needle, hay);
       const maxDist = maxLen >= 5 ? Math.floor(maxLen / 5) : 0;
+      const dist = maxDist > 0 && Math.abs(needle.length - hay.length) <= maxDist ? editDistance(needle, hay) : maxDist + 1;
       if (dist > 0 && dist <= maxDist) {
         tier = 1;
         gap = dist / maxLen;
@@ -132,10 +132,16 @@ export function safeKeyLabel(key: string): string {
   return IDENTIFIER.test(key) ? key : "<non-identifier key>";
 }
 
-function describeUnknown(key: string, path: string, known: readonly string[]): UnknownKey {
-  const safe = IDENTIFIER.test(key);
-  const suggestion = safe ? suggestionFor(key, known) : undefined;
-  return { path, key: safe ? key : "<non-identifier key>", ...(suggestion ? { suggestion } : {}) };
+interface RawUnknownKey {
+  path: string;
+  key: string;
+  known: readonly string[];
+}
+
+function describeUnknown(entry: RawUnknownKey): UnknownKey {
+  const safe = IDENTIFIER.test(entry.key);
+  const suggestion = safe ? suggestionFor(entry.key, entry.known) : undefined;
+  return { path: entry.path, key: safe ? entry.key : "<non-identifier key>", ...(suggestion ? { suggestion } : {}) };
 }
 
 function matchesKind(alt: JsonSchema, value: unknown): boolean {
@@ -151,11 +157,11 @@ function knownMatches(schema: unknown, value: unknown): number {
   return matches;
 }
 
-function collect(schema: unknown, value: unknown, path: string, depth: number): UnknownKey[] {
+function collect(schema: unknown, value: unknown, path: string, depth: number): RawUnknownKey[] {
   if (!isRecord(schema) || depth > MAX_DEPTH) return [];
   const alts: unknown[] = Array.isArray(schema.anyOf) ? schema.anyOf : Array.isArray(schema.oneOf) ? schema.oneOf : [];
   if (alts.length > 0) {
-    let best: UnknownKey[] | null = null;
+    let best: RawUnknownKey[] | null = null;
     let bestMatches = -1;
     for (const alt of alts) {
       if (!isRecord(alt) || !matchesKind(alt, value)) continue;
@@ -178,7 +184,7 @@ function collect(schema: unknown, value: unknown, path: string, depth: number): 
   const extra = isRecord(schema.additionalProperties) ? schema.additionalProperties : undefined;
   if (props === undefined && extra === undefined) return [];
   const open = (schema.additionalProperties !== undefined && schema.additionalProperties !== false) || schema.propertyNames !== undefined;
-  const found: UnknownKey[] = [];
+  const found: RawUnknownKey[] = [];
   const known = props === undefined ? [] : Object.keys(props);
   for (const [key, child] of Object.entries(value)) {
     if (props !== undefined && Object.hasOwn(props, key)) {
@@ -187,14 +193,14 @@ function collect(schema: unknown, value: unknown, path: string, depth: number): 
       const segment = safeKeyLabel(key);
       found.push(...collect(extra, child, path ? `${path}.${segment}` : segment, depth + 1));
     } else if (!open && !(depth === 0 && key === "$schema")) {
-      found.push(describeUnknown(key, path, known));
+      found.push({ path, key, known });
     }
   }
   return found;
 }
 
 export function findUnknownKeys(raw: unknown, schema: Record<string, unknown> = taxInputJsonSchema()): UnknownKey[] {
-  return collect(schema, raw, "", 0).slice(0, MAX_UNKNOWN_KEYS);
+  return collect(schema, raw, "", 0).slice(0, MAX_UNKNOWN_KEYS).map(describeUnknown);
 }
 
 export function unknownKeyIssues(
