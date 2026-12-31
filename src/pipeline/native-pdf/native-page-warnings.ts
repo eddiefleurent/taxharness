@@ -116,11 +116,12 @@ export function collectNativePageWarnings(
   if (
     page.form1099BSummaries?.some(
       (row) => !row.voided && (row.marketDiscountCents || (row.fedWithheldCents && !options?.appliedSummaries?.has(row))),
-    )
+    ) ||
+    page.capitalLots?.some((row) => !row.voided && row.marketDiscountCents)
   ) {
     warnings.push({
       code: "broker_summary_unapplied",
-      message: "A broker summary reports market discount or withholding that needs manual review.",
+      message: "A broker summary or sale detail reports market discount or withholding that needs manual review.",
     });
   }
   if (page.w2s?.some((row) => !row.voided && (row.states?.length ?? 0) > 1)) {

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { NativePageExtractionSchema, normalizePageToCents, verifyLotRowChecksums, verifyStatementTotals } from "../../src/ai/index.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { reconcileNativeBrokerSales } from "../../src/pipeline/native-pdf/native-1099-b.js";
+import { collectNativePageWarnings } from "../../src/pipeline/native-pdf/native-page-warnings.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
@@ -276,5 +277,35 @@ describe("property: native PDF Form 1099-B Box 4 withholding and Box 1f market d
       ),
       { numRuns: 50, seed: 0x1099b1f2 },
     );
+  });
+
+  it("flags manual review when a detail 1099-B lot reports Box 1f market discount so overstated capital gain is never silently imported", async () => {
+    const lotRow = {
+      payerOrEmployerName: "Bond Broker",
+      accountLast4: "8888",
+      form8949Box: "D",
+      description: "Bond with accrued market discount",
+      dateAcquired: "2022-01-10",
+      dateSold: "2025-06-15",
+      term: "long",
+      covered: true,
+      source: "1099-b",
+      proceeds: "100.00",
+      basis: "80.00",
+      marketDiscount: "5.00",
+      gainLoss: "15.00",
+    };
+
+    const page = normalizeNativePage({ capitalLots: [lotRow] });
+    expect(verifyLotRowChecksums(page.capitalLots ?? []).failingIndices).toEqual([]);
+    const warnings = collectNativePageWarnings(page, 2025);
+    expect(warnings.map((warning) => warning.code)).toEqual(["broker_summary_unapplied"]);
+
+    const response = await submitNative([{ documentId: "bond-detail-discount", pageNumber: 1, capitalLots: [lotRow] }]);
+    expect(response.draft.capitalLots).toHaveLength(1);
+    expect(response.warnings).toEqual([expect.objectContaining({ pageNumber: 1, code: "broker_summary_unapplied" })]);
+
+    const voidedPage = normalizeNativePage({ capitalLots: [{ ...lotRow, voided: true }] });
+    expect(collectNativePageWarnings(voidedPage, 2025)).toEqual([]);
   });
 });
