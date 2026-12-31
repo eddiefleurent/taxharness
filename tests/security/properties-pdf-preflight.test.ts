@@ -360,3 +360,28 @@ it("property: resolves base encodings and /Differences arrays and falls back on 
     await expect(check(pdf), malformed).rejects.toMatchObject({ reason: "too_complex" });
   }
 });
+
+it("falls back conservatively after exceeding the q/Q save-stack limit instead of restoring a stale non-Type3 font", async () => {
+  const deepSave = "q ".repeat(256);
+  const deepRestore = "Q ".repeat(256);
+  const singleOverflow = buildType3Pdf({
+    pageContents: [`BT /T1 10 Tf ${deepSave}/T3 10 Tf q Q (${"a".repeat(100)}) Tj ${deepRestore}ET`],
+    glyphStreams: { a: "/F Do ".repeat(50) },
+    encoding: "/WinAnsiEncoding",
+  });
+  await expect(check(singleOverflow)).rejects.toMatchObject({ reason: "too_large" });
+
+  const nestedOverflow = buildType3Pdf({
+    pageContents: [`BT /T1 10 Tf ${deepSave}/T3 10 Tf q q Q /T1 10 Tf Q (${"a".repeat(100)}) Tj ${deepRestore}ET`],
+    glyphStreams: { a: "/F Do ".repeat(50) },
+    encoding: "/WinAnsiEncoding",
+  });
+  await expect(check(nestedOverflow)).rejects.toMatchObject({ reason: "too_large" });
+
+  const restoredBaseFrame = buildType3Pdf({
+    pageContents: [`BT /T1 10 Tf ${deepSave}/T3 10 Tf q Q Q (${"a".repeat(200)}) Tj ${"Q ".repeat(255)}ET`],
+    glyphStreams: { a: "/F Do ".repeat(50) },
+    encoding: "/WinAnsiEncoding",
+  });
+  await expect(check(restoredBaseFrame)).resolves.toEqual({ compressed: false });
+});

@@ -288,7 +288,7 @@ export function scanContentOperations(bytes: Uint8Array, onAmbiguous: Ambiguous)
   const operands: TopOperand[] = [];
   const containers = new ContainerTracker(onAmbiguous);
   const cursor = new ContentCursor(bytes, 0);
-  let [uncertainFrom, detachedDoCount, unknownFontDraws] = [-1, 0, 0];
+  let [uncertainFrom, detachedDoCount, unknownFontDraws, overflowDepth] = [-1, 0, 0, 0];
   let [adjacentName, currentFont]: [string | null, string | null] = [null, null];
   let [ambiguousText, inTopArray, arrayInvalid] = [false, false, false];
   let arrayStrings: number[] = [];
@@ -362,9 +362,11 @@ export function scanContentOperations(bytes: Uint8Array, onAmbiguous: Ambiguous)
           const word = cursor.text();
           if (word === "q") {
             if (fontStack.length < MAX_CONTAINER_DEPTH) fontStack.push(currentFont);
-            else currentFont = null;
-          } else if (word === "Q") currentFont = fontStack.length > 0 ? (fontStack.pop() ?? null) : null;
-          else if (word === "Tf") {
+            else overflowDepth += 1;
+          } else if (word === "Q") {
+            if (overflowDepth > 0) [overflowDepth, currentFont] = [overflowDepth - 1, null];
+            else currentFont = fontStack.length > 0 ? (fontStack.pop() ?? null) : null;
+          } else if (word === "Tf") {
             const [fontOp, sizeOp] = [operands.at(-2), operands.at(-1)];
             currentFont = fontOp?.kind === "name" && sizeOp?.kind === "number" ? fontOp.name : null;
           } else if (word === "Tj" || word === "'") {
