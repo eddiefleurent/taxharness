@@ -236,6 +236,30 @@ describe("Linear PDF structure inspection budgets and indirect memoization", { t
     expect(await inspectRawPdfStructure(ascii(`${lines.join("\n")}\n`), false)).toEqual({ ok: false, error: "too_complex" });
   });
 
+  it("extracts a text field /V sharing an indirect string ref with a malformed checkbox /AS", async () => {
+    const pdf = ascii(
+      [
+        "%PDF-1.4",
+        "1 0 obj << /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >> endobj",
+        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj",
+        "4 0 obj << /Fields [5 0 R 6 0 R] >> endobj",
+        "5 0 obj << /FT /Btn /T (cb) /AS 7 0 R >> endobj",
+        "6 0 obj << /FT /Tx /T (name) /V 7 0 R >> endobj",
+        "7 0 obj (Hello) endobj",
+        "trailer << /Root 1 0 R >>",
+        "%%EOF",
+      ].join("\n"),
+    );
+    const result = await inspectRawPdfStructure(pdf, false);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.fallback.checkboxFields.has("cb")).toBe(true);
+    expect(result.fallback.textFields.has("name")).toBe(true);
+    expect(result.fallback.text.get("name")).toBe("Hello");
+    expect(result.fallback.checked.size).toBe(0);
+  });
+
   it("memoizes shared padded /Filter arrays across compressed ObjStms", async () => {
     const compressed = new Uint8Array(deflateSync(ascii("9000 0 0\n")));
     const parts: Uint8Array[] = [

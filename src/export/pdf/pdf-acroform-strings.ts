@@ -173,8 +173,9 @@ function decodeMemoizedFieldValue(
 ): FieldValueResult {
   if (!rawSlice) return { ok: true, present: false, value: undefined, isName: false };
   const ref = readRef(rawSlice.buf, rawSlice.start, rawSlice.end)?.ref;
-  if (ref && structCache?.names.has(ref)) {
-    return { ok: true, present: true, value: structCache.names.get(ref), isName: true };
+  if (ref) {
+    const cachedName = structCache?.names.get(ref);
+    if (cachedName !== undefined) return { ok: true, present: true, value: cachedName, isName: true };
   }
   const slice = ref ? objects.get(ref) : rawSlice;
   if (!slice) return { ok: true, present: false, value: undefined, isName: false };
