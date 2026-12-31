@@ -21,6 +21,7 @@ import {
 } from "./state-field-map-kit.js";
 import { CA_540_FIELDS, CA_540NR_FIELDS, MA_FORM1_FIELDS, VA_760_FIELDS } from "./state-field-maps.js";
 import type { StateFieldReconcileCheck, StateReconciliationDescriptor } from "./state-pdf-plan.js";
+import { prePtetPairChecks, prePtetPaymentsExpected, prePtetTaxExpected } from "./state-ptet-export.js";
 import { IL_SCHEDULE_NR_FIELDS, MA_FORM1_NRPY_FIELDS, NJ_1040NR_FIELDS } from "./state-pynr-field-maps.js";
 import { KS_K40_PYNR_FIELDS } from "./state-reconcile-descriptors-c.js";
 import {
@@ -51,12 +52,6 @@ const pair = (label: string, dollarsField: string, centsField: string, expectedC
   centsField,
   expectedCents,
 });
-
-const prePtetTax: StateFieldReconcileCheck["expectedCents"] = (_i, s) => sumSafeCents([s.totalTaxCents, ptetCreditAppliedCentsOf(s)]);
-const prePtetPair = (taxField: string, payField: string): StateFieldReconcileCheck[] => [
-  { field: taxField, expectedCents: prePtetTax },
-  { field: payField, expectedCents: (_i, s) => sumSafeCents([statePaymentsTotal(s), ptetCreditAppliedCentsOf(s)]) },
-];
 
 const ncAllIncomeCents = (s: StateReturnResult, r: TaxCalculationResult): number =>
   Math.max(0, sumSafeCents([r.federal.totalIncomeCents, stateLineCents(s, "7") ?? 0, -(stateLineCents(s, "9") ?? 0)]));
@@ -166,10 +161,10 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
   },
   nj_1040nr: {
     dollarCentPairs: [
-      pair("totalTaxDue", NJ_1040NR_FIELDS.totalTaxDueDollars, NJ_1040NR_FIELDS.totalTaxDueCents, (_i, s) => s.totalTaxCents),
+      pair("totalTaxDue", NJ_1040NR_FIELDS.totalTaxDueDollars, NJ_1040NR_FIELDS.totalTaxDueCents, prePtetTaxExpected),
       pair("withholding", NJ_1040NR_FIELDS.withholdingDollars, NJ_1040NR_FIELDS.withholdingCents, (_i, s) => s.withholdingCents),
       pair("estimated", NJ_1040NR_FIELDS.estimatedDollars, NJ_1040NR_FIELDS.estimatedCents, (_i, s) => s.estimatedPaymentsCents),
-      pair("totalPayments", NJ_1040NR_FIELDS.totalPaymentsDollars, NJ_1040NR_FIELDS.totalPaymentsCents, (_i, s) => statePaymentsTotal(s)),
+      pair("totalPayments", NJ_1040NR_FIELDS.totalPaymentsDollars, NJ_1040NR_FIELDS.totalPaymentsCents, prePtetPaymentsExpected),
       pair("balanceDue", NJ_1040NR_FIELDS.balanceDueDollars, NJ_1040NR_FIELDS.balanceDueCents, (_i, s) => s.amountOwedCents),
       pair("refund", NJ_1040NR_FIELDS.refundDollars, NJ_1040NR_FIELDS.refundCents, (_i, s) => s.refundCents),
     ],
@@ -211,17 +206,16 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
     estimated: MA_FORM1_FIELDS.estimatedPayments,
     refund: MA_FORM1_FIELDS.refund,
     owed: MA_FORM1_FIELDS.taxDue,
-    extra: prePtetPair(MA_FORM1_FIELDS.totalTaxLine37, MA_FORM1_FIELDS.totalPayments),
+    extra: prePtetPairChecks(MA_FORM1_FIELDS.totalTaxLine37, MA_FORM1_FIELDS.totalPayments),
     radios: STATE_RADIO_CHECKS.ma_form1,
   }),
   ma_form1_nrpy: std({
     agi: MA_FORM1_NRPY_FIELDS.federalAgi,
-    tax: MA_FORM1_NRPY_FIELDS.totalTaxLine41,
     withholding: MA_FORM1_NRPY_FIELDS.withholding,
     estimated: MA_FORM1_NRPY_FIELDS.estimatedPayments,
-    totalPayments: MA_FORM1_NRPY_FIELDS.totalPayments,
     refund: MA_FORM1_NRPY_FIELDS.refund,
     owed: MA_FORM1_NRPY_FIELDS.taxDue,
+    extra: prePtetPairChecks(MA_FORM1_NRPY_FIELDS.totalTaxLine41, MA_FORM1_NRPY_FIELDS.totalPayments),
     radios: STATE_RADIO_CHECKS.ma_form1_nrpy,
   }),
   il_1040: std({
@@ -259,7 +253,7 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
     estimated: OH_IT1040_FIELDS.estimatedPayments,
     refund: OH_IT1040_FIELDS.refund,
     owed: OH_IT1040_FIELDS.amountDue,
-    extra: [...prePtetPair(OH_IT1040_FIELDS.totalTax, OH_IT1040_FIELDS.totalPayments), ...OH_IT1040_OSTC_FIELDS],
+    extra: [...prePtetPairChecks(OH_IT1040_FIELDS.totalTax, OH_IT1040_FIELDS.totalPayments), ...OH_IT1040_OSTC_FIELDS],
     checkboxes: STATE_CHECKBOX_CHECKS.oh_it1040,
   }),
   ga_500: std({
@@ -288,6 +282,16 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
     estimated: CO_DR0104_FIELDS.estimatedPayments,
     refund: CO_DR0104_FIELDS.refund,
     owed: CO_DR0104_FIELDS.amountOwed,
+    extra: [
+      {
+        field: CO_DR0104_FIELDS.netTaxAndRepayment,
+        expectedCents: (i, s, r, res) => (res && res.residency !== "full_year" ? prePtetTaxExpected(i, s, r, res) : undefined),
+      },
+      {
+        field: CO_DR0104_FIELDS.totalPayments,
+        expectedCents: (i, s, r, res) => (res && res.residency !== "full_year" ? prePtetPaymentsExpected(i, s, r, res) : undefined),
+      },
+    ],
     radios: STATE_RADIO_CHECKS.co_dr0104,
   }),
   az_140: std({
@@ -343,7 +347,7 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
     refund: KS_K40_FIELDS.refund,
     owed: KS_K40_FIELDS.amountOwed,
     extra: [
-      { field: KS_K40_FIELDS.totalTaxBalance, expectedCents: prePtetTax },
+      { field: KS_K40_FIELDS.totalTaxBalance, expectedCents: prePtetTaxExpected },
       {
         field: KS_K40_FIELDS.taxableIncome,
         expectedCents: (_i, s, _r, res) =>
@@ -368,7 +372,7 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
     estimated: KY_740_FIELDS.line31b,
     refund: KY_740_FIELDS.line41,
     owed: KY_740_FIELDS.line36,
-    extra: prePtetPair(KY_740_FIELDS.line30, KY_740_FIELDS.line32),
+    extra: prePtetPairChecks(KY_740_FIELDS.line30, KY_740_FIELDS.line32),
     checkboxes: STATE_CHECKBOX_CHECKS.ky_740,
   }),
   or_40: std({
@@ -378,7 +382,7 @@ export const STATE_RECONCILE_DESCRIPTORS_A = {
     estimated: OR_40_FIELDS.estimated35,
     refund: OR_40_FIELDS.netRefund53,
     owed: OR_40_FIELDS.amountOwed46,
-    extra: prePtetPair(OR_40_FIELDS.taxAfterCredits31, OR_40_FIELDS.totalPayments40),
+    extra: prePtetPairChecks(OR_40_FIELDS.taxAfterCredits31, OR_40_FIELDS.totalPayments40),
     radios: STATE_RADIO_CHECKS.or_40,
   }),
   ar_ar1000f: std({

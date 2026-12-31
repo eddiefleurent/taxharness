@@ -125,7 +125,7 @@ export function mapMtForm2Fields(input: TaxReturnInputDraft, s: StateReturnResul
   const fullEitc = lineOf(s, "15");
   const nonPtetRefundable = Math.max(0, sumSafeCents([s.refundableCreditsCents ?? 0, -ptetCreditRefundableCentsOf(s)]));
   const grossTax = sumSafeCents([s.totalTaxCents, ptetApplied, fullEitc, -nonPtetRefundable]);
-  const eitc = fullEitc;
+  const eitc = stateLineCents(s, "15") ?? nonPtetRefundable;
   const totalWithholding = sumSafeCents([withholding, ptetTotal]);
   const totalPayments21 = sumSafeCents([totalWithholding, s.estimatedPaymentsCents, eitc]);
   const combinedCapitalGainLoss = r.federal.scheduleD?.combinedCapitalGainLossCents ?? 0;

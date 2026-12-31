@@ -3,7 +3,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
-import { apportionedCentsByRatio, stateLineCents } from "./state-field-map-kit.js";
+import { apportionedCentsByRatio, ptetCreditAppliedCentsOf, stateLineCents } from "./state-field-map-kit.js";
 
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
 const isQss = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true;
@@ -56,10 +56,11 @@ export function iaPyNrLines(
 ): { fullTaxable: number; iaModifications: number; exemptionTotal: number; grossIaTax: number; fullTax: number; pyCredit: number } {
   const fullTaxable = stateLineCents(s, "Base") ?? s.taxableIncomeCents;
   const iaModifications = sumSafeCents([fullTaxable, -r.federal.taxableIncomeCents]);
-  const fullTax = stateLineCents(s, "Full") ?? s.totalTaxCents;
+  const prePtetTax = sumSafeCents([s.totalTaxCents, ptetCreditAppliedCentsOf(s)]);
+  const fullTax = stateLineCents(s, "Full") ?? prePtetTax;
   const exemptionTotal = iaExemptionCreditTotalCents(input);
   const grossIaTax = fullTax > 0 ? sumSafeCents([fullTax, exemptionTotal]) : 0;
-  const pyCredit = Math.max(0, sumSafeCents([fullTax, -(stateLineCents(s, "Tax") ?? s.totalTaxCents)]));
+  const pyCredit = Math.max(0, sumSafeCents([fullTax, -(stateLineCents(s, "Tax") ?? prePtetTax)]));
   return { fullTaxable, iaModifications, exemptionTotal, grossIaTax, fullTax, pyCredit };
 }
 

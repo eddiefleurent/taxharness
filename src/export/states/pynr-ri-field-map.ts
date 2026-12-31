@@ -3,7 +3,8 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { apportionedCentsByRatio, apportionmentRatioOf, formatRatio4, stateLineCents, statePaymentsTotal } from "./state-field-map-kit.js";
+import { apportionedCentsByRatio, apportionmentRatioOf, formatRatio4, stateLineCents } from "./state-field-map-kit.js";
+import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
 const isQss = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true;
@@ -148,12 +149,13 @@ export function ri1040nrTextFieldNames(): string[] {
 }
 
 export function riAllocatedAmounts(s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency, taxYear?: number) {
+  const ptet = ptetPaymentExportAmounts(s);
   const fedEic = r.federal.earnedIncomeCreditCents ?? 0;
   const eitcRate = taxYear !== undefined && taxYear <= 2023 ? 15 : 16;
   const schEicRi37 = mulRateHalfUp(fedEic, eitcRate, 100);
   const schEicTotal39 = apportionedCentsByRatio(schEicRi37, apportionmentRatioOf(s, residency));
-  const applied = sumSafeCents([schEicTotal39, -(s.refundableCreditsCents ?? 0)]);
-  return { fedEic, schEicRi37, schEicTotal39, applied, allocatedTax: sumSafeCents([s.totalTaxCents, applied]) };
+  const applied = Math.max(0, sumSafeCents([schEicTotal39, -ptet.nonPtetRefundableCents]));
+  return { fedEic, schEicRi37, schEicTotal39, applied, allocatedTax: sumSafeCents([ptet.prePtetTaxCents, applied]), ptet };
 }
 
 export function mapRi1040nrFields(
@@ -168,10 +170,10 @@ export function mapRi1040nrFields(
   const ratio = apportionmentRatioOf(s, residency);
   const fedAgi = r.federal.agiCents;
   const fullTaxable = stateLineCents(s, "Base") ?? s.taxableIncomeCents;
-  const { fedEic, schEicRi37, schEicTotal39, applied, allocatedTax } = riAllocatedAmounts(s, r, residency, input.taxYear);
-  const fullTax = sumSafeCents([stateLineCents(s, "Full") ?? s.totalTaxCents, schEicRi37, -(stateLineCents(s, "FullExcess") ?? 0)]);
+  const { fedEic, schEicRi37, schEicTotal39, applied, allocatedTax, ptet } = riAllocatedAmounts(s, r, residency, input.taxYear);
+  const fullTax = sumSafeCents([stateLineCents(s, "Full") ?? ptet.prePtetTaxCents, schEicRi37, -(stateLineCents(s, "FullExcess") ?? 0)]);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const totalPayments = sumSafeCents([statePaymentsTotal(s), applied]);
+  const totalPayments = sumSafeCents([ptet.totalPaymentsCents, applied]);
   const deps = depCount(input);
   const filerBoxes = joint ? 2 : 1;
   const exemptionCount = filerBoxes + deps;
@@ -203,7 +205,7 @@ export function mapRi1040nrFields(
     [F.estimatedPayments17b, s.estimatedPaymentsCents],
     [F.nonresidentWithholding17c, 0],
     [F.eitc17d, schEicTotal39],
-    [F.otherPayments17e, 0],
+    [F.otherPayments17e, ptet.ptetTotalCents],
     [F.totalPayments17f, totalPayments],
     [F.previouslyIssued17g, 0],
     [F.netPayments17h, totalPayments],
@@ -242,6 +244,11 @@ export function mapRi1040nrFields(
       [F.scheduleEYourselfCheckbox]: true,
       [F.scheduleESpouseCheckbox]: joint,
     },
-    warnings: [],
+    warnings:
+      ptet.ptetTotalCents > 0
+        ? [
+            "RI_1040NR_PTET_ON_LINE_17E: Rhode Island pass-through entity tax credit is entered on Form RI-1040NR Line 17e (other payments) so Line 17f total payments and balance reconcile to pre-PTET tax on Line 16a/16b; verify Form RI-PTE before filing.",
+          ]
+        : [],
   };
 }

@@ -11,9 +11,9 @@ import {
   mapStandard,
   otherStateCreditCentsOf,
   stateLineCents,
-  statePaymentsTotal,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
+import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 import { maForm1NrPyRadios, nj1040NrRadios } from "./state-radio-maps.js";
 
 const line = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
@@ -125,23 +125,25 @@ export function mapNj1040NrFields(
   const mode = r.federal.roundingMode;
   const ratio = apportionmentRatioOf(s, residency);
   const ostcCents = otherStateCreditCentsOf(s);
+  const ptet = ptetPaymentExportAmounts(s);
+  const prePtetTax = ptet.prePtetTaxCents;
   const text: Record<string, string> = {};
   const grossAll = stateLineCents(s, "29 A") ?? r.federal.agiCents;
   const grossNj = stateLineCents(s, "29 B") ?? apportionedCentsByRatio(grossAll, ratio);
   const taxable = stateLineCents(s, "39") ?? s.taxableIncomeCents;
-  const worldwideTax = stateLineCents(s, "40") ?? sumSafeCents([s.totalTaxCents, ostcCents]);
-  const njTax = stateLineCents(s, "42") ?? sumSafeCents([s.totalTaxCents, ostcCents]);
+  const worldwideTax = stateLineCents(s, "40") ?? sumSafeCents([prePtetTax, ostcCents]);
+  const njTax = stateLineCents(s, "42") ?? sumSafeCents([prePtetTax, ostcCents]);
   const moneyPairs: Array<readonly [string, string, number]> = [
     [F.grossAllDollars, F.grossAllCents, grossAll],
     [F.grossNjDollars, F.grossNjCents, grossNj],
     [F.taxableDollars, F.taxableCents, taxable],
     [F.taxWorldwideDollars, F.taxWorldwideCents, worldwideTax],
     [F.njTaxDollars, F.njTaxCents, njTax],
-    [F.balanceAfterCreditsDollars, F.balanceAfterCreditsCents, s.totalTaxCents],
-    [F.totalTaxDueDollars, F.totalTaxDueCents, s.totalTaxCents],
+    [F.balanceAfterCreditsDollars, F.balanceAfterCreditsCents, prePtetTax],
+    [F.totalTaxDueDollars, F.totalTaxDueCents, prePtetTax],
     [F.withholdingDollars, F.withholdingCents, s.withholdingCents],
     [F.estimatedDollars, F.estimatedCents, s.estimatedPaymentsCents],
-    [F.totalPaymentsDollars, F.totalPaymentsCents, statePaymentsTotal(s)],
+    [F.totalPaymentsDollars, F.totalPaymentsCents, ptet.totalPaymentsCents],
     [F.taxDueDollars, F.taxDueCents, s.amountOwedCents],
     [F.overpaymentDollars, F.overpaymentCents, s.refundCents],
     [F.balanceDueDollars, F.balanceDueCents, s.amountOwedCents],
@@ -152,7 +154,17 @@ export function mapNj1040NrFields(
   text[F.incomePercentage] = pct;
   text[F.line42Amount] = w(worldwideTax);
   text[F.line42Percentage] = pct;
-  return { text, checkboxes: {}, radios: nj1040NrRadios(input), warnings: [] };
+  return {
+    text,
+    checkboxes: {},
+    radios: nj1040NrRadios(input),
+    warnings:
+      ptet.ptetTotalCents > 0
+        ? [
+            `NJ_1040NR_PTET_BUNDLED: New Jersey Pass-Through Business Alternative Income Tax (BAIT) credit of $${w(ptet.ptetTotalCents)} is included in Line 55 total payments on this Form NJ-1040NR PDF export; enter it on the BAIT credit line and attach Schedule NJK-1 before filing.`,
+          ]
+        : [],
+  };
 }
 
 export { mapVa760PyFields, mapVa763Fields, VA_760PY_FIELDS, VA_763_FIELDS } from "./va-pynr-field-maps.js";
@@ -167,9 +179,11 @@ export function mapMaForm1NrPyFields(
   const ratio = apportionmentRatioOf(s, residency);
   const limited = line(s, "33");
   const ostcCents = otherStateCreditCentsOf(s);
-  const grossTax = sumSafeCents([s.totalTaxCents, limited, ostcCents]);
-  const taxAfterCredits = sumSafeCents([grossTax, -limited, -ostcCents]);
-  const refundable = s.refundableCreditsCents ?? 0;
+  const ptet = ptetPaymentExportAmounts(s);
+  const prePtetTax = ptet.prePtetTaxCents;
+  const grossTax = sumSafeCents([prePtetTax, limited, ostcCents]);
+  const taxAfterCredits = prePtetTax;
+  const refundable = sumSafeCents([ptet.nonPtetRefundableCents, ptet.ptetTotalCents]);
   const totalIncomeCents = stateLineCents(s, "14f") ?? r.federal.agiCents;
   const extra: Array<readonly [string, string]> = [
     [F.sourceIncome, w(stateLineCents(s, "14d") ?? apportionedCentsByRatio(totalIncomeCents, ratio))],
@@ -181,7 +195,8 @@ export function mapMaForm1NrPyFields(
     [F.surtax, w(line(s, "32b"))],
     [F.totalTax, w(grossTax)],
     [F.taxAfterCredits, w(stateLineCents(s, "36") ?? taxAfterCredits)],
-    [F.totalTaxLine41, w(s.totalTaxCents)],
+    [F.totalTaxLine41, w(prePtetTax)],
+    [F.totalPayments, w(ptet.totalPaymentsCents)],
   ];
   if (line(s, "18") > 0) {
     extra.push([F.rentPaid, w(line(s, "18a"))], [F.rentalDeduction, w(line(s, "18"))]);
@@ -217,6 +232,11 @@ export function mapMaForm1NrPyFields(
     extra,
   );
   mapped.radios = maForm1NrPyRadios(input, residency);
+  if (ptet.ptetTotalCents > 0) {
+    mapped.warnings.push(
+      `MA_FORM1_NRPY_PTET_BUNDLED: Massachusetts Pass-Through Entity Excise credit of $${w(ptet.ptetTotalCents)} is included in Line 52 total refundable credits and Line 55 total payments on this Form 1-NR/PY PDF export; enter it on Line 51 (Schedule CMS) before filing.`,
+    );
+  }
   return mapped;
 }
 

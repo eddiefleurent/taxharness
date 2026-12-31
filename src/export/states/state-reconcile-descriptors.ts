@@ -1,8 +1,6 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { BaseOfficialStateTemplateKey } from "../acroform-manifest.js";
 import { AL_FORM40_FIELDS, HI_N11_FIELDS } from "./al-hi-field-maps.js";
-import { MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
-import { AZ_140NR_FIELDS, AZ_140PY_FIELDS } from "./az-pynr-field-maps.js";
 import { DE_PIT_RES_FIELDS, VT_IN111_FIELDS } from "./de-vt-field-maps.js";
 import { DC_D40_FIELDS, ID_40_FIELDS } from "./id-dc-mt-field-maps.js";
 import { ME_1040ME_FIELDS } from "./me-mo-field-maps.js";
@@ -20,6 +18,7 @@ import { MN_M1NR_FIELDS, UT_TC40B_FIELDS, WI_1NPR_FIELDS } from "./pynr-wi-mn-ut
 import { RI_RI1040_FIELDS } from "./ri-field-map.js";
 import { otherStateCreditCentsOf, ptetCreditAppliedCentsOf, stateLineCents } from "./state-field-map-kit.js";
 import type { StateReconciliationDescriptor } from "./state-pdf-plan.js";
+import { prePtetPairChecks, prePtetTaxCents } from "./state-ptet-export.js";
 import { attachArithmeticChecks } from "./state-reconcile-arithmetic.js";
 import { STATE_RECONCILE_DESCRIPTORS_A, std } from "./state-reconcile-descriptors-a.js";
 import {
@@ -123,54 +122,6 @@ const STATE_RECONCILE_DESCRIPTORS_B = {
     extra: MT_FORM2_PYNR_FIELDS,
     checkboxes: MT_FORM2_PYNR_CHECKBOXES,
   }),
-  md_505: {
-    fields: [
-      { field: MD_505_FIELDS.taxableIncome31, expectedCents: (_i, s) => s.taxableIncomeCents },
-      { field: MD_505_FIELDS.povertyCredit33, expectedCents: (_i, s) => stateLineCents(s, "33") },
-      { field: MD_505_FIELDS.totalTaxContributions43, expectedCents: (_i, s) => s.totalTaxCents },
-    ],
-    dollarCentPairs: [
-      {
-        label: "withholding",
-        dollarsField: MD_505_FIELDS.withholdingDollars44,
-        centsField: MD_505_FIELDS.withholdingCents44,
-        expectedCents: (_i, s) => sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]),
-      },
-      {
-        label: "estimated",
-        dollarsField: MD_505_FIELDS.estimatedDollars46,
-        centsField: MD_505_FIELDS.estimatedCents46,
-        expectedCents: (_i, s) => s.estimatedPaymentsCents,
-      },
-      {
-        label: "refund",
-        dollarsField: MD_505_FIELDS.refundDollars53,
-        centsField: MD_505_FIELDS.refundCents53,
-        expectedCents: (_i, s) => s.refundCents,
-      },
-      {
-        label: "totalDue",
-        dollarsField: MD_505_FIELDS.totalDueDollars55,
-        centsField: MD_505_FIELDS.totalDueCents55,
-        expectedCents: (_i, s) => s.amountOwedCents,
-      },
-    ],
-    checkboxes: STATE_CHECKBOX_CHECKS.md_505,
-  },
-  az_140py: std({
-    withholdingWithLocal: AZ_140PY_FIELDS.withholding63,
-    estimated: AZ_140PY_FIELDS.estimatedPayments64a,
-    refund: AZ_140PY_FIELDS.refund88,
-    owed: AZ_140PY_FIELDS.amountOwed89,
-    radios: STATE_RADIO_CHECKS.az_140py,
-  }),
-  az_140nr: std({
-    withholdingWithLocal: AZ_140NR_FIELDS.withholding62,
-    estimated: AZ_140NR_FIELDS.estimatedPayments63a,
-    refund: AZ_140NR_FIELDS.refund86,
-    owed: AZ_140NR_FIELDS.amountOwed87,
-    radios: STATE_RADIO_CHECKS.az_140nr,
-  }),
   ne_1040n: std({
     withholdingWithLocal: NE_1040N_FIELDS.withholdingW2,
     estimated: NE_1040N_FIELDS.estimatedPayments,
@@ -215,7 +166,12 @@ const STATE_RECONCILE_DESCRIPTORS_B = {
     checkboxes: STATE_CHECKBOX_CHECKS.mn_m1nr,
   },
   ut_tc40b: {
-    fields: [{ field: UT_TC40B_FIELDS.line41, expectedCents: (_i, s) => sumSafeCents([s.totalTaxCents, otherStateCreditCentsOf(s)]) }],
+    fields: [
+      {
+        field: UT_TC40B_FIELDS.line41,
+        expectedCents: (_i, s) => sumSafeCents([s.totalTaxCents, otherStateCreditCentsOf(s), ptetCreditAppliedCentsOf(s)]),
+      },
+    ],
     checkboxes: STATE_CHECKBOX_CHECKS.ut_tc40b,
   },
   de_pit_res: std({
@@ -357,24 +313,24 @@ const STATE_RECONCILE_DESCRIPTORS_B = {
   }),
   pa_nrh: { fields: [{ field: PA_NRH_FIELDS.apportionedCompensation, expectedCents: (_i, s) => s.taxableIncomeCents }] },
   co_dr0104pn: {
-    fields: [{ field: CO_DR0104PN_FIELDS.apportionedTax, expectedCents: (_i, s) => stateLineCents(s, "PN 36") ?? s.totalTaxCents }],
+    fields: [{ field: CO_DR0104PN_FIELDS.apportionedTax, expectedCents: (_i, s) => stateLineCents(s, "PN 36") ?? prePtetTaxCents(s) }],
     radios: STATE_RADIO_CHECKS.co_dr0104pn,
   },
   or_40p: std({
-    tax: OR_40P_FIELDS.taxAfterCredits,
     withholdingWithLocal: OR_40P_FIELDS.withholding,
     estimated: OR_40P_FIELDS.estimatedPayments,
     refund: OR_40P_FIELDS.netRefund,
     owed: OR_40P_FIELDS.amountOwed,
+    extra: prePtetPairChecks(OR_40P_FIELDS.taxAfterCredits, OR_40P_FIELDS.totalPayments),
     radios: STATE_RADIO_CHECKS.or_40p,
   }),
   or_40n: std({
     taxable: OR_40N_FIELDS.taxableIncome,
-    tax: OR_40N_FIELDS.taxAfterCredits,
     withholdingWithLocal: OR_40N_FIELDS.withholding,
     estimated: OR_40N_FIELDS.estimatedPayments,
     refund: OR_40N_FIELDS.netRefund,
     owed: OR_40N_FIELDS.amountOwed,
+    extra: prePtetPairChecks(OR_40N_FIELDS.taxAfterCredits, OR_40N_FIELDS.totalPayments),
     radios: STATE_RADIO_CHECKS.or_40n,
   }),
   oh_itnrc: {

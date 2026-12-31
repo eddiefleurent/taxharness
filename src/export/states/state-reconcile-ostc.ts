@@ -28,6 +28,7 @@ import type {
   StateReconciliationDescriptor,
   StateTextReconcileCheck,
 } from "./state-pdf-plan.js";
+import { prePtetTaxCents, ptetPaymentExportAmounts } from "./state-ptet-export.js";
 import { AR_AR1000F_FIELDS } from "./ut-ar-field-maps.js";
 import { IA_1040_FIELDS } from "./ut-ia-ks-field-maps.js";
 import { UT_TC40_FIELDS } from "./ut-tc40-fields.js";
@@ -76,19 +77,26 @@ export function std(spec: StandardStateDescriptorSpec): StateReconciliationDescr
 
 export function vaTaxAndCreditChecks(taxField: string, totalPaymentsField: string): readonly StateFieldReconcileCheck[] {
   return [
-    { field: taxField, expectedCents: (_i, s) => stateLineCents(s, "18") ?? s.totalTaxCents },
+    {
+      field: taxField,
+      expectedCents: (_i, s) =>
+        stateLineCents(s, "18") ?? sumSafeCents([s.totalTaxCents, ptetCreditAppliedCentsOf(s), otherStateCreditCentsOf(s)]),
+    },
     {
       field: totalPaymentsField,
-      expectedCents: (_i, s) =>
-        sumSafeCents([
+      expectedCents: (_i, s) => {
+        const ptet = ptetPaymentExportAmounts(s);
+        return sumSafeCents([
           s.withholdingCents,
           s.localWithholdingCents ?? 0,
           s.estimatedPaymentsCents,
           stateLineCents(s, "21") ?? 0,
           stateLineCents(s, "22") ?? 0,
-          stateLineCents(s, "23") ?? s.refundableCreditsCents ?? 0,
+          stateLineCents(s, "23") ?? ptet.nonPtetRefundableCents,
           Math.max(otherStateCreditCentsOf(s), stateLineCents(s, "24") ?? 0),
-        ]),
+          ptet.ptetTotalCents,
+        ]);
+      },
     },
   ];
 }
@@ -181,9 +189,9 @@ export const AR_AR1000F_OSTC_FIELDS: readonly StateFieldReconcileCheck[] = [
 export const KS_K40_OSTC_FIELDS: readonly StateFieldReconcileCheck[] = [
   {
     field: KS_K40_FIELDS.tax,
-    expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? (stateLineCents(s, "Full") ?? s.totalTaxCents) : ksGrossTaxCents(s, r)),
+    expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? (stateLineCents(s, "Full") ?? prePtetTaxCents(s)) : ksGrossTaxCents(s, r)),
   },
-  { field: KS_K40_FIELDS.totalIncomeTax, expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? s.totalTaxCents : ksGrossTaxCents(s, r)) },
+  { field: KS_K40_FIELDS.totalIncomeTax, expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? prePtetTaxCents(s) : ksGrossTaxCents(s, r)) },
   { field: KS_K40_FIELDS.otherStateCredit, expectedCents: (_i, s) => otherStateCreditCentsOf(s) },
 ];
 

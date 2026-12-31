@@ -12,6 +12,7 @@ import {
   resolvePynrSourceIncomeRatio,
 } from "./pynr-midwest-south-lines.js";
 import { stateAdditionsCentsOf, stateLineCents, wholeDollarDigits as w } from "./state-field-map-kit.js";
+import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 import { IA_1040_FIELDS, KS_K40_FIELDS, mapIa1040Fields, mapKsK40Fields } from "./ut-ia-ks-field-maps.js";
 
 export const MO_NRI_FIELDS = {
@@ -81,9 +82,11 @@ export function mapMoMo1040FieldsPyNr(
   const ratio = resolvePynrSourceIncomeRatio(s, r, residency);
   const pct = String(Math.round(ratio * 100));
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, s.refundableCreditsCents ?? 0]);
-  const overpayment = Math.max(0, sumSafeCents([totalPayments, -s.totalTaxCents]));
-  const underpayment = Math.max(0, sumSafeCents([s.totalTaxCents, -totalPayments]));
+  const ptet = ptetPaymentExportAmounts(s);
+  const prePtetTax = ptet.prePtetTaxCents;
+  const totalPayments = ptet.totalPaymentsCents;
+  const overpayment = Math.max(0, sumSafeCents([totalPayments, -prePtetTax]));
+  const underpayment = Math.max(0, sumSafeCents([prePtetTax, -totalPayments]));
   return {
     ...base,
     text: {
@@ -99,11 +102,12 @@ export function mapMoMo1040FieldsPyNr(
       [F.taxableY]: w(fullTaxable),
       [F.taxY]: w(fullTax),
       [F.moPctY]: pct,
-      [F.balanceY]: w(s.totalTaxCents),
-      [F.subtotalTaxY]: w(s.totalTaxCents),
-      [F.totalTax]: w(s.totalTaxCents),
+      [F.balanceY]: w(prePtetTax),
+      [F.subtotalTaxY]: w(prePtetTax),
+      [F.totalTax]: w(prePtetTax),
       [F.withholding]: w(withholding),
       [F.estimatedPayments]: w(s.estimatedPaymentsCents),
+      [F.miscCredits]: w(ptet.ptetAppliedCents),
       [F.totalPayments]: w(totalPayments),
       [F.overpayment]: w(overpayment),
       [F.refund]: w(s.refundCents),
@@ -157,10 +161,11 @@ export function mapIa1040FieldsPyNr(input: TaxReturnInputDraft, s: StateReturnRe
   const base = mapIa1040Fields(input, s, r);
   const F = IA_1040_FIELDS;
   const { fullTaxable, iaModifications, exemptionTotal, grossIaTax, fullTax, pyCredit } = iaPyNrLines(input, s, r);
-  const totalStateLocal = s.totalTaxCents;
+  const ptet = ptetPaymentExportAmounts(s);
+  const totalStateLocal = ptet.prePtetTaxCents;
   const netState = sumSafeCents([totalStateLocal, -(s.localTaxCents ?? 0)]);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, s.refundableCreditsCents ?? 0]);
+  const totalPayments = ptet.totalPaymentsCents;
   const overpayment = Math.max(0, sumSafeCents([totalPayments, -totalStateLocal]));
   const amountDue = Math.max(0, sumSafeCents([totalStateLocal, -totalPayments]));
   return {
@@ -182,6 +187,7 @@ export function mapIa1040FieldsPyNr(input: TaxReturnInputDraft, s: StateReturnRe
         [F.localSurtax, s.localTaxCents ?? 0],
         [F.totalStateLocal, totalStateLocal],
         [F.totalWithContributions, totalStateLocal],
+        [F.otherRefundable, ptet.ptetTotalCents],
         [F.withholding, withholding],
         [F.estimatedPayments, s.estimatedPaymentsCents],
         [F.totalPayments, totalPayments],
@@ -241,10 +247,12 @@ export function mapKsK40FieldsPyNr(
   const { fullTaxable, deduction, exemption, totalDeductions } = ksPyNrDeductionLines(input, s, r);
   const ksAgi = pynrAllSourcesIncomeCents(s, r);
   const modifications = sumSafeCents([ksAgi, -r.federal.agiCents]);
-  const fullTax = stateLineCents(s, "Full") ?? s.totalTaxCents;
+  const ptet = ptetPaymentExportAmounts(s);
+  const prePtetTax = ptet.prePtetTaxCents;
+  const fullTax = stateLineCents(s, "Full") ?? prePtetTax;
   const ratio = resolvePynrSourceIncomeRatio(s, r, residency);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const totalPayments = sumSafeCents([withholding, s.estimatedPaymentsCents, s.refundableCreditsCents ?? 0]);
+  const totalPayments = ptet.totalPaymentsCents;
   return {
     ...base,
     text: {
@@ -258,19 +266,20 @@ export function mapKsK40FieldsPyNr(
       [F.taxableIncome]: w(fullTaxable),
       [F.tax]: w(fullTax),
       "9 nonresident percentage, from sch s line b23 or if 100% enter 100.0000": (ratio * 100).toFixed(4),
-      "10 nonresident tax, multiply line 8 by line 9": w(s.totalTaxCents),
-      [F.totalIncomeTax]: w(s.totalTaxCents),
+      "10 nonresident tax, multiply line 8 by line 9": w(prePtetTax),
+      [F.totalIncomeTax]: w(prePtetTax),
       [F.cdccCredit]: w(0),
-      [F.subtotal]: w(s.totalTaxCents),
+      [F.subtotal]: w(prePtetTax),
       [F.eitc]: w(0),
-      [F.totalTaxBalance]: w(s.totalTaxCents),
+      [F.totalTaxBalance]: w(prePtetTax),
       [F.withholding]: w(withholding),
       [F.estimatedPayments]: w(s.estimatedPaymentsCents),
-      [F.eitcRefundable]: w(0),
+      [F.eitcRefundable]: w(ptet.nonPtetRefundableCents),
+      ...(ptet.ptetTotalCents > 0 ? { [F.ptetCredit]: w(ptet.ptetTotalCents) } : {}),
       [F.totalRefundable]: w(totalPayments),
       [F.underpayment]: w(s.amountOwedCents),
       [F.amountOwed]: w(s.amountOwedCents),
-      [F.overpayment]: w(Math.max(0, sumSafeCents([totalPayments, -s.totalTaxCents]))),
+      [F.overpayment]: w(Math.max(0, sumSafeCents([totalPayments, -prePtetTax]))),
       [F.refund]: w(s.refundCents),
     },
     checkboxes: {

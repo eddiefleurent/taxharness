@@ -5,6 +5,7 @@ import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/cl
 import type { FormFieldValues } from "../field-format.js";
 import { mnM1NrLine28Cents } from "./pynr-wi-mn-ut-field-maps.js";
 import { apportionmentRatioOf, otherStateCreditCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
+import { ptetCreditExportAmounts } from "./state-ptet-export.js";
 import { mnRefundableCreditsCents } from "./state-schedule-attachments.js";
 import { mapUtTc40Fields } from "./ut-ia-ks-field-maps.js";
 import { UT_RATES, UT_TC40_FIELDS, utTc40CreditCents } from "./ut-tc40-fields.js";
@@ -102,7 +103,12 @@ export function mapUtTc40FieldsPyNr(
   const taxpayerCredit = Math.max(0, sumSafeCents([initialCredit, -phaseout]));
   const taxAfterCredit = Math.max(0, sumSafeCents([grossTax, -taxpayerCredit]));
   const ostcCents = otherStateCreditCentsOf(s);
-  const apportionedBeforeOstc = sumSafeCents([s.totalTaxCents, ostcCents]);
+  const ptet = ptetCreditExportAmounts(
+    s,
+    ostcCents,
+    `UT_TC40_PTET_BUNDLED: Utah Pass-Through Entity Tax credit of $${w(s.ptetCreditAppliedCents ?? 0)} is combined with other-state credits on Line 26 of this PDF export so Line 27 equals the engine tax; verify Form TC-40A Part 4 before filing.`,
+  );
+  const apportionedBeforeCredits = sumSafeCents([ptet.prePtetTaxCents, ostcCents]);
   const apportionable = Math.max(0, sumSafeCents([taxAfterCredit, -fullTax]));
   const put = (field: string, cents: number): void => {
     text[field] = w(cents);
@@ -116,8 +122,8 @@ export function mapUtTc40FieldsPyNr(
   put(F.taxAfterCredit, taxAfterCredit);
   put(F.carryTax, taxAfterCredit);
   put(F.apportionableNonrefundable, apportionable);
-  put(F.afterNonrefundable, apportionedBeforeOstc);
-  put(F.nonresidentTax, ostcCents);
+  put(F.afterNonrefundable, apportionedBeforeCredits);
+  put(F.nonresidentTax, ptet.combinedNonrefundableCents);
   put(F.afterApportionment, s.totalTaxCents);
   put(F.totalTaxUseTax, s.totalTaxCents);
   put(F.taxDue, s.amountOwedCents);
@@ -133,5 +139,6 @@ export function mapUtTc40FieldsPyNr(
       `UT_TC40_OTHER_STATE_CREDIT_BUNDLED: Other-state credit of $${w(ostcCents)} on Line 26 of this PDF export is subtracted from Line 25 (Schedule TC-40B Line 41 before the credit) so Line 27 equals the engine tax; verify other-state credit forms before filing.`,
     );
   }
+  if (ptet.warning) warnings.push(ptet.warning);
   return { text, checkboxes: base.checkboxes, warnings };
 }

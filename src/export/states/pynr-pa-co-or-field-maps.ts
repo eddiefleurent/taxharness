@@ -12,9 +12,9 @@ import {
   formatRatio4,
   mapStandard,
   stateLineCents,
-  statePaymentsTotal,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
+import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 import { coDr0104PnRadios, coDr0104Radios } from "./state-radio-maps.js";
 import { stateScheduleAttachments } from "./state-schedule-attachments.js";
 
@@ -240,7 +240,7 @@ export function mapCoDr0104PnFields(
   put(F.modifiedColorado, coModified);
   text[F.ratio] = pct4(coModified, worldwideModified);
   put(F.taxWorldwide, lineOf(s, "PN 35"));
-  put(F.apportionedTax, stateLineCents(s, "PN 36") ?? s.totalTaxCents);
+  put(F.apportionedTax, stateLineCents(s, "PN 36") ?? ptetPaymentExportAmounts(s).prePtetTaxCents);
   const begin = monthYear(residency?.startDate);
   const end = monthYear(residency?.endDate);
   if (begin) text[F.beginningTaxpayer] = begin;
@@ -274,9 +274,10 @@ export function mapCoDr0104FieldsPyNr(
   const fullYearTaxable = stateLineCents(s, "PN 12") ?? grossUp(s.taxableIncomeCents);
   const subtractions = stateLineCents(s, "PN 11") ?? Math.max(0, sumSafeCents([grossUp(s.taxableIncomeCents), -s.taxableIncomeCents]));
   const federalTaxable = sumSafeCents([fullYearTaxable, subtractions]);
-  const grossTax = s.totalTaxCents;
-  const refundable = s.refundableCreditsCents ?? 0;
-  const payments = statePaymentsTotal(s);
+  const ptet = ptetPaymentExportAmounts(s);
+  const grossTax = ptet.prePtetTaxCents;
+  const refundable = sumSafeCents([ptet.nonPtetRefundableCents, ptet.ptetTotalCents]);
+  const payments = ptet.totalPaymentsCents;
   const F = CO_DR0104_FIELDS;
   const text: Record<string, string> = {};
   const put = (field: string, cents: number): void => {

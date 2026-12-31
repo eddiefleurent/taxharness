@@ -23,6 +23,7 @@ import { RI_RI1040_FIELDS } from "./ri-field-map.js";
 import { CA_540_FIELDS, CA_540NR_FIELDS, MA_FORM1_FIELDS, VA_760_FIELDS } from "./state-field-maps.js";
 import type { StateArithmeticReconcileCheck, StateFieldRef, StateReconciliationDescriptor } from "./state-pdf-plan.js";
 import { isFullYearState, STATE_ADDITIONS_CHECKS, STATE_FED_AGI_FIELDS } from "./state-reconcile-additions.js";
+import { pynrBalanceChecksFor } from "./state-reconcile-pynr-arithmetic.js";
 import { AR_AR1000F_FIELDS } from "./ut-ar-field-maps.js";
 import { IA_1040_FIELDS } from "./ut-ia-ks-field-maps.js";
 import { UT_TC40_FIELDS } from "./ut-tc40-fields.js";
@@ -38,6 +39,8 @@ const riPair = (dollarsField: string): StateFieldRef => {
 };
 
 const iaPair = (dollarsField: string): StateFieldRef => pair(dollarsField, `${dollarsField} (cents)`);
+
+const always = (): boolean => true;
 
 const bal = (
   totalPayments: StateFieldRef,
@@ -56,7 +59,9 @@ const bal = (
 });
 
 const STATE_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonly StateArithmeticReconcileCheck[]>> = {
-  al_40: [bal(AL_FORM40_FIELDS.totalPayments, AL_FORM40_FIELDS.totalTaxLiability, AL_FORM40_FIELDS.refund, AL_FORM40_FIELDS.amountOwed)],
+  al_40: [
+    bal(AL_FORM40_FIELDS.totalPayments, AL_FORM40_FIELDS.totalTaxLiability, AL_FORM40_FIELDS.refund, AL_FORM40_FIELDS.amountOwed, always),
+  ],
   ar_ar1000f: [
     bal(AR_AR1000F_FIELDS.totalPayments44, AR_AR1000F_FIELDS.netTax38, AR_AR1000F_FIELDS.refund50, AR_AR1000F_FIELDS.totalDue52c),
   ],
@@ -93,7 +98,7 @@ const STATE_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonl
     },
   ],
   co_dr0104: [
-    bal(CO_DR0104_FIELDS.totalPayments, CO_DR0104_FIELDS.netTaxAndRepayment, CO_DR0104_FIELDS.refund, CO_DR0104_FIELDS.amountOwed),
+    bal(CO_DR0104_FIELDS.totalPayments, CO_DR0104_FIELDS.netTaxAndRepayment, CO_DR0104_FIELDS.refund, CO_DR0104_FIELDS.amountOwed, always),
   ],
   ga_500: [
     {
@@ -114,29 +119,35 @@ const STATE_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonl
       iaPair(IA_1040_FIELDS.totalWithContributions),
       iaPair(IA_1040_FIELDS.refund),
       iaPair(IA_1040_FIELDS.totalAmountDue),
+      always,
     ),
   ],
   id_40: [bal(ID_40_FIELDS.totalPayments, ID_40_FIELDS.totalTax, ID_40_FIELDS.refund, ID_40_FIELDS.totalDue)],
-  il_1040: [bal(IL_1040_FIELDS.totalPayments, IL_1040_FIELDS.totalTax, IL_1040_FIELDS.refund, IL_1040_FIELDS.amountOwed)],
+  il_1040: [bal(IL_1040_FIELDS.totalPayments, IL_1040_FIELDS.totalTax, IL_1040_FIELDS.refund, IL_1040_FIELDS.amountOwed, always)],
   in_it40: [bal(IN_IT40_FIELDS.totalCredits, IN_IT40_FIELDS.totalTaxes, IN_IT40_FIELDS.refund, IN_IT40_FIELDS.amountOwed)],
-  ks_k40: [bal(KS_K40_FIELDS.totalRefundable, KS_K40_FIELDS.totalTaxBalance, KS_K40_FIELDS.refund, KS_K40_FIELDS.amountOwed)],
+  ks_k40: [bal(KS_K40_FIELDS.totalRefundable, KS_K40_FIELDS.totalTaxBalance, KS_K40_FIELDS.refund, KS_K40_FIELDS.amountOwed, always)],
   ky_740: [bal(KY_740_FIELDS.line32, KY_740_FIELDS.line30, KY_740_FIELDS.line41, KY_740_FIELDS.line36)],
   la_it540: [bal(LA_IT540_FIELDS.totalPayments, LA_IT540_FIELDS.totalTax, LA_IT540_FIELDS.refund, LA_IT540_FIELDS.balanceDue)],
   ma_form1: [bal(MA_FORM1_FIELDS.totalPayments, MA_FORM1_FIELDS.totalTaxLine37, MA_FORM1_FIELDS.refund, MA_FORM1_FIELDS.taxDue)],
-  md_502: [bal(MD_502_FIELDS.totalPayments, MD_502_FIELDS.totalWithContributions, MD_502_FIELDS.refund, MD_502_FIELDS.totalAmountDue)],
-  mi_1040: [bal(MI_1040_FIELDS.totalPayments, MI_1040_FIELDS.totalTaxLiability, MI_1040_FIELDS.refund, MI_1040_FIELDS.amountOwed)],
-  mn_m1: [bal(MN_M1_FIELDS.totalPayments, MN_M1_FIELDS.totalTax, MN_M1_FIELDS.refund, MN_M1_FIELDS.amountOwed)],
-  mo_1040: [bal(MO_MO1040_FIELDS.totalPayments, MO_MO1040_FIELDS.totalTax, MO_MO1040_FIELDS.refund, MO_MO1040_FIELDS.amountDue)],
+  md_502: [
+    bal(MD_502_FIELDS.totalPayments, MD_502_FIELDS.totalWithContributions, MD_502_FIELDS.refund, MD_502_FIELDS.totalAmountDue, always),
+  ],
+  mi_1040: [bal(MI_1040_FIELDS.totalPayments, MI_1040_FIELDS.totalTaxLiability, MI_1040_FIELDS.refund, MI_1040_FIELDS.amountOwed, always)],
+  mn_m1: [bal(MN_M1_FIELDS.totalPayments, MN_M1_FIELDS.totalTax, MN_M1_FIELDS.refund, MN_M1_FIELDS.amountOwed, always)],
+  mo_1040: [bal(MO_MO1040_FIELDS.totalPayments, MO_MO1040_FIELDS.totalTax, MO_MO1040_FIELDS.refund, MO_MO1040_FIELDS.amountDue, always)],
   ms_80105: [bal(MS_80105_FIELDS.totalPayments, MS_80105_FIELDS.totalTax, MS_80105_FIELDS.refund, MS_80105_FIELDS.totalDue)],
-  mt_form2: [bal(MT_FORM2_FIELDS.totalPayments, MT_FORM2_FIELDS.taxAfterCredits, MT_FORM2_FIELDS.refund, MT_FORM2_FIELDS.taxDue)],
-  nc_d400: [bal(NC_D400_FIELDS.totalPayments, NC_D400_FIELDS.totalTax, NC_D400_FIELDS.refund, NC_D400_FIELDS.amountDue)],
-  ne_1040n: [bal(NE_1040N_FIELDS.totalPayments, NE_1040N_FIELDS.totalTaxPenalty, NE_1040N_FIELDS.refund, NE_1040N_FIELDS.amountOwed)],
+  mt_form2: [bal(MT_FORM2_FIELDS.totalPayments, MT_FORM2_FIELDS.taxAfterCredits, MT_FORM2_FIELDS.refund, MT_FORM2_FIELDS.taxDue, always)],
+  nc_d400: [bal(NC_D400_FIELDS.totalPayments, NC_D400_FIELDS.totalTax, NC_D400_FIELDS.refund, NC_D400_FIELDS.amountDue, always)],
+  ne_1040n: [
+    bal(NE_1040N_FIELDS.totalPayments, NE_1040N_FIELDS.totalTaxPenalty, NE_1040N_FIELDS.refund, NE_1040N_FIELDS.amountOwed, always),
+  ],
   nj_1040: [
     bal(
       boxes(NJ_1040_DIGIT_BOXES.totalPayments),
       boxes(NJ_1040_DIGIT_BOXES.totalTax),
       boxes(NJ_1040_DIGIT_BOXES.refund),
       boxes(NJ_1040_DIGIT_BOXES.balanceDue),
+      always,
     ),
   ],
   ny_it201: [
@@ -158,7 +169,7 @@ const STATE_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonl
       clampMinZero: true,
       toleranceCents: 100,
     },
-    bal(OH_IT1040_FIELDS.totalPayments, OH_IT1040_FIELDS.totalTax, OH_IT1040_FIELDS.refund, OH_IT1040_FIELDS.amountDue),
+    bal(OH_IT1040_FIELDS.totalPayments, OH_IT1040_FIELDS.totalTax, OH_IT1040_FIELDS.refund, OH_IT1040_FIELDS.amountDue, always),
   ],
   ok_511: [bal(OK_511_FIELDS.totalPayments33, OK_511_FIELDS.balance20, OK_511_FIELDS.refund38, OK_511_FIELDS.totalDue42)],
   or_40: [bal(OR_40_FIELDS.totalPayments40, OR_40_FIELDS.taxAfterCredits31, OR_40_FIELDS.netRefund53, OR_40_FIELDS.amountOwed46)],
@@ -170,7 +181,9 @@ const STATE_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonl
       riPair(RI_RI1040_FIELDS.totalAmountDue),
     ),
   ],
-  ut_tc40: [bal(UT_TC40_FIELDS.totalWithholdingRefundable, UT_TC40_FIELDS.totalTaxUseTax, UT_TC40_FIELDS.refund, UT_TC40_FIELDS.totalDue)],
+  ut_tc40: [
+    bal(UT_TC40_FIELDS.totalWithholdingRefundable, UT_TC40_FIELDS.totalTaxUseTax, UT_TC40_FIELDS.refund, UT_TC40_FIELDS.totalDue, always),
+  ],
   va_760: [
     ...VA_760_ARITHMETIC_CHECKS,
     {
@@ -198,7 +211,7 @@ export function attachArithmeticChecks(
   const out = { ...descriptors };
   for (const key of Object.keys(out)) {
     if (!isTemplateKey(out, key)) continue;
-    const checks = [...(STATE_ADDITIONS_CHECKS[key] ?? []), ...(STATE_BALANCE_CHECKS[key] ?? [])];
+    const checks = [...(STATE_ADDITIONS_CHECKS[key] ?? []), ...(STATE_BALANCE_CHECKS[key] ?? []), ...pynrBalanceChecksFor(key)];
     const agiField = STATE_FED_AGI_FIELDS[key];
     const existing = out[key];
     const existingFields = existing.fields ?? [];

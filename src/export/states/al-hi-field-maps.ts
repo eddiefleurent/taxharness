@@ -196,7 +196,7 @@ export function mapAlForm40Fields(input: TaxReturnInputDraft, s: StateReturnResu
   }
   if (ostc > 0) {
     warnings.push(
-      `AL_SCHEDULE_CR_OC_REQUIRED: Alabama credit for taxes paid to another state of $${w(ostc)} reduces Form 40 Line 17 tax ($${w(grossTax17)}) to Line 18 net tax ($${w(s.totalTaxCents)}) and checks the Schedule OC box (CHKOC) on this PDF export; complete and attach Schedule CR and Schedule OC before filing.`,
+      `AL_SCHEDULE_CR_OC_REQUIRED: Alabama credit for taxes paid to another state of $${w(ostc)} reduces Form 40 Line 17 tax ($${w(grossTax17)}) to Line 18 net tax ($${w(prePtetTax)}) and checks the Schedule OC box (CHKOC) on this PDF export; complete and attach Schedule CR and Schedule OC before filing.`,
     );
   }
   const text = pairs([

@@ -12,6 +12,7 @@ import {
   treasuryObligationCentsOf,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
+import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 
 export const VA_760PY_2026_FIELD_OVERRIDES = { priorYearApplied: "Line 21 2022 overpayment" } as const;
 
@@ -69,13 +70,14 @@ export const VA_763_FIELDS = {
 } as const;
 
 function vaAmounts(s: StateReturnResult) {
+  const ptet = ptetPaymentExportAmounts(s);
   const otherStateCents = Math.max(otherStateCreditCentsOf(s), stateLineCents(s, "24") ?? 0);
   const grossTaxCents =
     stateLineCents(s, "18") ??
     ("apportionedTaxBeforeCreditsCents" in s && typeof s.apportionedTaxBeforeCreditsCents === "number"
       ? s.apportionedTaxBeforeCreditsCents
-      : sumSafeCents([s.totalTaxCents, otherStateCents]));
-  const credit23Cents = stateLineCents(s, "23") ?? s.refundableCreditsCents ?? 0;
+      : sumSafeCents([ptet.prePtetTaxCents, otherStateCents]));
+  const credit23Cents = stateLineCents(s, "23") ?? ptet.nonPtetRefundableCents;
   const totalPaymentsCents = sumSafeCents([
     s.withholdingCents,
     s.localWithholdingCents ?? 0,
@@ -84,8 +86,10 @@ function vaAmounts(s: StateReturnResult) {
     line(s, "22"),
     credit23Cents,
     otherStateCents,
+    ptet.ptetTotalCents,
   ]);
   return {
+    ptet,
     grossTaxCents,
     otherStateCents,
     credit23Cents,
@@ -176,6 +180,10 @@ export function mapVa760PyFields(input: TaxReturnInputDraft, s: StateReturnResul
     mapped.warnings.push(
       "VA_760PY_VAGI_ESTIMATED: No Virginia AGI line was present on the engine result, so Line 10 VAGI was recomputed without part-year proration; verify Line 10 before filing.",
     );
+  if (amounts.ptet.ptetTotalCents > 0)
+    mapped.warnings.push(
+      "VA_760PY_PTET_BUNDLED: Virginia pass-through entity tax credit is included in Form 760PY Line 26 (total payments and credits) without a separate Line 25 field on this PDF export; verify Schedule CR before filing.",
+    );
   mapped.checkboxes = va760PyCheckboxes(input);
   return mapped;
 }
@@ -225,6 +233,10 @@ export function mapVa763Fields(
   if (vagiLineCents === undefined && ((input.primaryAge ?? 0) >= 65 || (input.spouseAge ?? 0) >= 65))
     mapped.warnings.push(
       "VA_763_VAGI_AGE_DEDUCTION_REVIEW: No Virginia AGI line was present on the engine result, so Line 9 VAGI was recomputed before the age deduction; verify the age deduction and Line 9 before filing.",
+    );
+  if (amounts.ptet.ptetTotalCents > 0)
+    mapped.warnings.push(
+      "VA_763_PTET_BUNDLED: Virginia pass-through entity tax credit is included in Form 763 Line 26 (total payments and credits) without a separate Line 25 field on this PDF export; verify Schedule CR before filing.",
     );
   mapped.checkboxes = va763Checkboxes(input);
   return mapped;
