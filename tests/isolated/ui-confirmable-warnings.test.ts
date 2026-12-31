@@ -3,6 +3,7 @@ import { act, createElement, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { evaluateExportGate } from "../../src/export/export-gate.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { NextActionBar } from "../../src/ui/review/NextActionBar.js";
@@ -35,8 +36,11 @@ describe("inline confirmable warning controls", () => {
       const readiness = filingReadiness(draft, result);
       expect(readiness.status, code).toBe("draft");
       const reason = readiness.reasons.find((item) => item.code === code);
+      const expectedLabel = warningReadinessPolicy(code)?.confirmLabel ?? "Confirm as accurate";
       expect(reason?.confirmable, code).toBe(true);
-      expect(reason?.confirmLabel, code).toBe("Confirm as accurate");
+      expect(reason?.confirmLabel, code).toBe(expectedLabel);
+      expect(expectedLabel.length, code).toBeGreaterThan(0);
+      expect(reason?.confirmLabel, code).not.toContain("reviewedWarnings");
       expect(reason?.message, code).not.toContain("reviewedWarnings");
       for (const step of readiness.manualSteps) {
         expect(step.message, code).not.toContain("reviewedWarnings");
@@ -60,7 +64,8 @@ describe("inline confirmable warning controls", () => {
       expect(item?.category, code).toBe("blocking");
       expect(item?.confirmable, code).toBe(true);
       expect(item?.confirmWarningCode, code).toBe(code);
-      expect(item?.confirmLabel, code).toBe("Confirm as accurate");
+      const expectedLabel = warningReadinessPolicy(code)?.confirmLabel ?? "Confirm as accurate";
+      expect(item?.confirmLabel, code).toBe(expectedLabel);
       expect(queue.confirmedWarnings, code).toEqual([]);
 
       const confirmedInput = toggleReviewedWarning(draft, code, true);
