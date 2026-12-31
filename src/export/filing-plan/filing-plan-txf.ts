@@ -85,6 +85,9 @@ const TXF_FALLBACK_KEYS: readonly (keyof TaxReturnInputDraft)[] = [
   "form1099Gs",
   "priorYearItemizedDeductions",
   "priorYearSaltPaidCents",
+  "priorYearSaltCapCents",
+  "priorYearItemizedExcessOverStandardCents",
+  "priorYearStateRefundWorksheet",
   "form1099Miscs",
   "ssa1099s",
   "form1098Es",
@@ -101,7 +104,7 @@ function sanitizePartialForm1098s(forms: TaxReturnInputDraft["form1098s"]): unkn
   return forms.map((form, index) => ({
     ...form,
     id: typeof form?.id === "string" && form.id.length > 0 ? form.id : `f1098-${index + 1}`,
-    lender: typeof form?.lender === "string" ? form.lender : "",
+    lender: typeof form?.lender === "string" && form.lender.trim().length > 0 ? form.lender : "Mortgage Lender",
     box1MortgageInterestCents: safePositiveCents(form?.box1MortgageInterestCents),
     box2OutstandingPrincipalCents: safePositiveCents(form?.box2OutstandingPrincipalCents),
     box5MortgageInsurancePremiumsCents: safePositiveCents(form?.box5MortgageInsurancePremiumsCents),
