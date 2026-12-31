@@ -1,4 +1,5 @@
 import type { StateCode } from "../core/schemas.js";
+import type { StateModuleResolver } from "../core/state-types.js";
 import type { FilingStateCode, StateModule } from "./types.js";
 
 const STATE_LOADERS: Partial<Record<FilingStateCode, () => Promise<StateModule>>> = {
@@ -49,6 +50,15 @@ const STATE_LOADERS: Partial<Record<FilingStateCode, () => Promise<StateModule>>
 };
 
 const loadedModules = new Map<FilingStateCode, StateModule>();
+let syncStateModuleResolver: StateModuleResolver | undefined;
+
+export function registerSyncStateModuleResolver(resolver: StateModuleResolver): void {
+  syncStateModuleResolver = resolver;
+}
+
+export function resolveRegisteredStateModule(code: FilingStateCode): StateModule | undefined {
+  return loadedModules.get(code) ?? syncStateModuleResolver?.(code);
+}
 
 export function hasStateModuleLoader(code: StateCode): boolean {
   return code !== "none" && STATE_LOADERS[code] !== undefined;

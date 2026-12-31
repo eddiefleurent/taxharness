@@ -275,6 +275,7 @@ describe("Property: modeled tax-break discovery edge cases", () => {
     const orBreak = byId(base.breaks).get("or_kicker_credit");
     expect(orBreak?.scope).toBe("OR");
     expect(orBreak?.inputField).toBe("or2024TaxLiabilityCents");
+    expect(orBreak?.maxPotentialBenefitCents).toBeNull();
 
     const withKicker = calc({ ...baseDraft, or2024TaxLiabilityCents: dollars(5_000) });
     expect(byId(withKicker.breaks).has("or_kicker_credit")).toBe(false);

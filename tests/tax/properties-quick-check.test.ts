@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { FILING_STATUSES, type TaxReturnInputDraft, type TaxYear } from "../../src/tax/core/schemas.js";
+import { discoverEligibleTaxBreaks } from "../../src/mcp/core/tax-break-discovery.js";
+import { FILING_STATUSES, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { analyzeReturnGaps, inferReturnBasics, type PriorReturnDiffContext } from "../../src/tax/quick-check.js";
+import { registerSyncStateModuleResolver } from "../../src/tax/states/client.js";
+import { resolveSyncStateModule } from "../../src/tax/states/index.js";
 import { makeRandomReturn, runProperty, TAX_YEARS } from "../helpers/property-harness.js";
 
 const d = (dollars: number): number => Math.round(dollars * 100);
@@ -304,5 +307,93 @@ describe("Quick Check gap-analysis properties", () => {
     });
     const qssAnalysis = analyzeReturnGaps(qssMidAgi, calculateReturn(qssMidAgi));
     expect(qssAnalysis.opportunities.map((o) => o.id)).not.toContain("student_loan");
+  });
+
+  it("does not offer OBBB opportunity to a zero-federal-tax Illinois wage filer in 2025 or 2026", () => {
+    for (const taxYear of [2025, 2026] as const) {
+      const illinois = baseReturn({
+        taxYear,
+        filingStatus: "single",
+        state: "IL",
+        primaryAge: 50,
+        w2s: [{ id: "w1", owner: "primary", employer: "Employer", box1WagesCents: d(10_000), box2FedWithheldCents: 0, state: "IL" }],
+      });
+      const result = calculateReturn(illinois);
+      expect(result.federal.incomeTaxCents + result.federal.amtCents).toBe(0);
+      expect(result.state.totalTaxCents).toBeGreaterThan(0);
+      const obbbBreaks = discoverEligibleTaxBreaks(TaxReturnInputSchema.parse(illinois), result).filter((b) => b.id.startsWith("obbb"));
+      expect(obbbBreaks).toEqual([]);
+      expect(analyzeReturnGaps(illinois, result).opportunities.map((o) => o.id)).not.toContain("obbb");
+    }
+  });
+
+  it("does not flag OBBB savings when the server result has Illinois tax but the local probe lacks the state module", () => {
+    const illinois = baseReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "IL",
+      primaryAge: 50,
+      w2s: [{ id: "w1", owner: "primary", employer: "Employer", box1WagesCents: d(10_000), box2FedWithheldCents: 0, state: "IL" }],
+    });
+    const result = calculateReturn(illinois);
+    expect(result.federal.incomeTaxCents + result.federal.amtCents).toBe(0);
+    expect(result.state.totalTaxCents).toBeGreaterThan(0);
+    expect(result.state.amountOwedCents).toBeGreaterThan(0);
+    registerSyncStateModuleResolver(() => undefined);
+    try {
+      const analysis = analyzeReturnGaps(illinois, result);
+      expect(analysis.opportunities.map((o) => o.id)).not.toContain("obbb");
+    } finally {
+      registerSyncStateModuleResolver(resolveSyncStateModule);
+    }
+  });
+
+  it("offers OBBB opportunity to a zero-federal-tax Oregon wage filer in 2025", () => {
+    const oregon = baseReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "OR",
+      w2s: [{ id: "w1", owner: "primary", employer: "Employer", box1WagesCents: d(15_000), box2FedWithheldCents: 0, state: "OR" }],
+    });
+    const result = calculateReturn(oregon);
+    expect(result.federal.incomeTaxCents + result.federal.amtCents).toBe(0);
+    expect(result.state.totalTaxCents).toBeGreaterThan(0);
+    const obbbBreaks = discoverEligibleTaxBreaks(TaxReturnInputSchema.parse(oregon), result).filter((b) => b.id.startsWith("obbb"));
+    expect(obbbBreaks.length).toBeGreaterThan(0);
+    expect(analyzeReturnGaps(oregon, result).opportunities.map((o) => o.id)).toContain("obbb");
+  });
+
+  it("does not offer OBBB opportunity to a 50-year-old zero-tax pension-only filer with no wages", () => {
+    const pensionOnly = baseReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      primaryAge: 50,
+      form1099Rs: [{ id: "r1", payer: "Pension", box1GrossDistributionCents: d(10_000), box2aTaxableAmountCents: d(10_000) }],
+    });
+    const result = calculateReturn(pensionOnly);
+    expect(result.federal.incomeTaxCents).toBe(0);
+    expect(result.federal.wagesCents).toBe(0);
+    const obbbBreaks = discoverEligibleTaxBreaks(TaxReturnInputSchema.parse(pensionOnly), result).filter((b) => b.id.startsWith("obbb"));
+    expect(obbbBreaks).toEqual([]);
+    const analysis = analyzeReturnGaps(pensionOnly, result);
+    expect(analysis.opportunities.map((o) => o.id)).not.toContain("obbb");
+  });
+
+  it("offers OBBB opportunity to a zero-federal-tax Massachusetts filer with positive state tax", () => {
+    const maFiler = baseReturn({
+      taxYear: 2026,
+      filingStatus: "single",
+      state: "MA",
+      w2s: [{ id: "w1", owner: "primary", employer: "Employer", box1WagesCents: d(10_000), box2FedWithheldCents: 0, state: "MA" }],
+    });
+    const result = calculateReturn(maFiler);
+    expect(result.federal.incomeTaxCents + result.federal.amtCents).toBe(0);
+    expect(result.state.totalTaxCents).toBeGreaterThan(0);
+    expect(result.federal.agiCents).toBeGreaterThan(0);
+    const obbbBreaks = discoverEligibleTaxBreaks(TaxReturnInputSchema.parse(maFiler), result).filter((b) => b.id.startsWith("obbb"));
+    expect(obbbBreaks.map((b) => b.id)).toContain("obbb_non_itemizer_charitable");
+    const analysis = analyzeReturnGaps(maFiler, result);
+    expect(analysis.opportunities.map((o) => o.id)).toContain("obbb");
   });
 });

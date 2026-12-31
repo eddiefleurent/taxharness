@@ -71,6 +71,7 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/core/elective-deferrals.ts": ("formal/z3/workplace_deferrals_sync.py", "formal/z3/workplace_deferrals_sync_cases.py"),
     "src/tax/core/form-2441.ts": ("formal/z3/extra_form_cases.py", "formal/z3/dependent_care_sync.py"),
     "src/tax/core/form-8962.ts": ("formal/z3/premium_credit_months_sync.py", "formal/z3/premium_credit_months_sync_cases.py"),
+    "src/tax/core/form-2555-magi.ts": ("formal/z3/form_2555_magi_sync.py",),
     "src/tax/core/individual-adjustments.ts": (
         "formal/z3/magi_addbacks.py",
         "formal/z3/individual_limits_sync.py",
@@ -85,6 +86,8 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/core/schedule-h-form-2210-params.ts": ("formal/z3/form_2210.py", "formal/z3/form_2210_proofs.py", "formal/z3/federal_worksheet_models.py"),
     "src/tax/core/schemas-info-returns.ts": ("formal/z3/form_8959.py", "formal/z3/cases.py"),
     "src/tax/core/self-employment.ts": ("formal/z3/se.py", "formal/z3/self_employment_sync.py"),
+    "src/tax/core/standard-deduction.ts": ("formal/z3/standard_deduction_sync.py",),
+    "src/tax/credits.ts": ("formal/z3/excess_social_security_sync.py",),
     "src/tax/crypto-1099da-lots.ts": ("formal/z3/crypto_1099da_lots.py", "formal/z3/wallet_basis_sync.py"),
     "src/tax/deduction-selection.ts": ("formal/z3/itemize_or_standard_sync.py", "formal/z3/itemize_or_standard_sync_cases.py"),
     "src/tax/dependent-credits-special.ts": ("formal/z3/dependent_credits.py",),
