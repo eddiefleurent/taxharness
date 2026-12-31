@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
+import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 
@@ -121,5 +125,52 @@ describe("taxharness_calculate Form 2210 penalty summary", () => {
       }),
       { numRuns: 40 },
     );
+  });
+
+  it("aligns workspace status, calculate, and compact receipts on post-penalty balance", async () => {
+    const root = mkdtempSync(join(tmpdir(), "taxharness-ws-penalty-"));
+    try {
+      const late = (paymentCents: number): TaxReturnInputDraft => ({
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "none",
+        w2s: [{ id: "w2-late", owner: "primary", employer: "Synthetic Co", box1WagesCents: 14_000_000, box2FedWithheldCents: 0 }],
+        fedEstimatedPaymentsCents: paymentCents,
+        form2210: {
+          priorYearTaxCents: 4_000_000,
+          priorYearAgiCents: 18_000_000,
+          penaltyTiming: { estimatedPayments: [{ date: "2026-04-10", amountCents: paymentCents }], asOfDate: "2026-04-15" },
+        },
+      });
+      const taxCents = calculateReturn(late(0)).federal.totalTaxCents;
+      const input = late(taxCents + 10_100);
+      const calculated = calculate(input).federal;
+      const receipts = dispatchToolCall("taxharness_receipts", { input }).structuredContent as {
+        totals: { totalTaxCents: number; totalPaymentsCents: number; estimatedTaxPenaltyCents?: number; refundOrOwedCents: number };
+      };
+      const opened = await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: "penalty-check", input }, { root });
+      expect(opened.isError, opened.content[0]?.text).toBeUndefined();
+      const statusRes = await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: "penalty-check" }, { root });
+      expect(statusRes.isError, statusRes.content[0]?.text).toBeUndefined();
+      const status = statusRes.structuredContent as {
+        totals: {
+          federal: { totalTaxCents: number; totalPaymentsCents: number; estimatedTaxPenaltyCents?: number; refundOrOwedCents: number };
+        };
+      };
+      expect(calculated.estimatedTaxPenaltyCents).toBeGreaterThan(0);
+      expect(calculated.refundOrOwedCents).toBe(10_100 - (calculated.estimatedTaxPenaltyCents ?? 0));
+      expect(calculated.refundOrOwedCents).toBeLessThan(0);
+      expect(status.totals.federal.refundOrOwedCents).toBe(calculated.refundOrOwedCents);
+      expect(status.totals.federal.refundOrOwedCents).toBe(receipts.totals.refundOrOwedCents);
+      expect(status.totals.federal.estimatedTaxPenaltyCents).toBe(calculated.estimatedTaxPenaltyCents);
+      expect(status.totals.federal.estimatedTaxPenaltyCents).toBe(receipts.totals.estimatedTaxPenaltyCents);
+      expect(
+        status.totals.federal.totalPaymentsCents -
+          status.totals.federal.totalTaxCents -
+          (status.totals.federal.estimatedTaxPenaltyCents ?? 0),
+      ).toBe(status.totals.federal.refundOrOwedCents);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

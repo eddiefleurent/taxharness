@@ -1,6 +1,7 @@
 import { sumSafeCents } from "../../tax/core/index.js";
 import type { StateCode, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { calculateReturn } from "../../tax/engine.js";
+import { form1040BalanceLines } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
 export type ProbePatch = (draft: TaxReturnInputDraft) => void;
@@ -37,8 +38,9 @@ function stateNetBalanceCents(result: TaxCalculationResult, code: StateCode): nu
 }
 
 function netRefundOrOwedCents(result: TaxCalculationResult): number {
+  const balance = form1040BalanceLines(result.federal);
   const stateBalances = calculatedStates(result).map((state) => sumSafeCents([state.refundCents, -state.amountOwedCents]));
-  return sumSafeCents([result.federal.refundOrOwedCents, ...stateBalances]);
+  return sumSafeCents([balance.refundCents, -balance.owedCents, ...stateBalances]);
 }
 
 function simulateTaxBreakBenefitCents(

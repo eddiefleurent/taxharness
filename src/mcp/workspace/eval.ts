@@ -2,6 +2,7 @@ import { stateRefundableCreditSummary } from "../../export/filing-plan/filing-pl
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { ApportionedStateReturn, StateReturnResult } from "../../tax/core/state-types.js";
 import { calculateReturn } from "../../tax/engine.js";
+import { form1040BalanceLines } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { findDuplicateCollectionIdIssues } from "../../workspace/hub-service.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
@@ -81,6 +82,7 @@ export function evaluateWorkspaceInput(raw: unknown): EvaluationOutcome {
 export function totalsOf(evaluation: WorkspaceEvaluation): Record<string, unknown> | null {
   const snapshot = evaluation.snapshot;
   if (!snapshot) return null;
+  const balance = evaluation.result ? form1040BalanceLines(evaluation.result.federal) : null;
   const rawStates: ReadonlyArray<StateReturnResult | ApportionedStateReturn> = evaluation.result
     ? evaluation.result.stateReturns && evaluation.result.stateReturns.length > 0
       ? evaluation.result.stateReturns
@@ -95,6 +97,7 @@ export function totalsOf(evaluation: WorkspaceEvaluation): Record<string, unknow
       taxableIncomeCents: snapshot.federal.taxableIncomeCents,
       totalTaxCents: snapshot.federal.totalTaxCents,
       totalPaymentsCents: snapshot.federal.totalPaymentsCents,
+      ...(balance && balance.penaltyCents > 0 ? { estimatedTaxPenaltyCents: balance.penaltyCents } : {}),
       refundOrOwedCents: snapshot.federal.refundOrOwedCents,
     },
     states: Object.entries(snapshot.states).map(([code, state]) => {
