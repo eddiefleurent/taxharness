@@ -19,7 +19,7 @@ import {
 } from "./federal-adjusted-income-fixed-point.js";
 import type { calculateFederalIncomeSources } from "./federal-income-sources.js";
 import { mergeExcessBusinessLossIntoNolCarryforward } from "./form-461.js";
-import { calculateForm1099Qs } from "./form-1099q.js";
+import { calculateForm1099QsForReturn } from "./form-1099q.js";
 import { form2555AgiItems } from "./form-2555.js";
 import { applyScheduleEDepreciation } from "./form-4562.js";
 import { applyForm5329IraExcessParts, calculateRetirementWithForm5329 } from "./form-5329.js";
@@ -49,25 +49,10 @@ export function calculateFederalAdjustedIncome(
   const warnings: ReturnType<typeof calculateSocialSecurityBenefits>["warnings"] = [];
   const hsa = calculateHsaDeduction(input, params, math);
   const taxableStateTaxRefundCentsValue = line(taxableStateTaxRefundCents(input));
-  const form1099Q = calculateForm1099Qs(input.form1099Qs, params, math, input.iraDeduction);
   const form982Eval = evaluateForm982ForAdjustedIncome(input, params, math);
   const adbEval = calculateAcceleratedDeathBenefits(input.acceleratedDeathBenefits, params, math);
-  warnings.push(...form1099Q.warnings, ...form982Eval.warnings, ...(adbEval?.warnings ?? []));
+  warnings.push(...form982Eval.warnings, ...(adbEval?.warnings ?? []));
   const form2555 = form2555AgiItems(input, params, math);
-  const otherIncomeCents = sumSafeCents([
-    necMisc.otherIncomeCents,
-    hsa?.taxableIncomeCents ?? 0,
-    line(input.alaskaPermanentFundDividendsCents ?? 0),
-    sources.gamblingWinningsTotalCents,
-    sources.unemploymentCompensationCents,
-    taxableStateTaxRefundCentsValue,
-    line(input.additionalIncomeCents),
-    form1099Q.result?.totalTaxableEarningsCents ?? 0,
-    form982Eval.taxableCanceledDebtCents,
-    adbEval?.result.taxableExcessCents ?? 0,
-    sources.statutoryExclusions?.schedule1ExclusionAdjustmentCents ?? 0,
-    form2555.schedule1Line8dCents,
-  ]);
   const earlyWithdrawalPenaltyCents = line(sumSafeCents(input.form1099Ints.map((f) => f.box2EarlyWithdrawalPenaltyCents ?? 0)));
   const otherAdjustmentsCents = line(input.adjustmentsToIncomeCents);
   const educatorExpenses = calculateEducatorExpenses(input.educatorExpenses, params, math);
@@ -96,6 +81,21 @@ export function calculateFederalAdjustedIncome(
     primaryExcludedForeignEarnedIncomeCents: form2555.primaryExcludedForeignEarnedIncomeCents,
     spouseExcludedForeignEarnedIncomeCents: form2555.spouseExcludedForeignEarnedIncomeCents,
   };
+  const form1099Q = calculateForm1099QsForReturn(input, params, iraComp, math);
+  const otherIncomeCents = sumSafeCents([
+    necMisc.otherIncomeCents,
+    hsa?.taxableIncomeCents ?? 0,
+    line(input.alaskaPermanentFundDividendsCents ?? 0),
+    sources.gamblingWinningsTotalCents,
+    sources.unemploymentCompensationCents,
+    taxableStateTaxRefundCentsValue,
+    line(input.additionalIncomeCents),
+    form1099Q.result?.totalTaxableEarningsCents ?? 0,
+    form982Eval.taxableCanceledDebtCents,
+    adbEval?.result.taxableExcessCents ?? 0,
+    sources.statutoryExclusions?.schedule1ExclusionAdjustmentCents ?? 0,
+    form2555.schedule1Line8dCents,
+  ]);
   const studentLoanClaimable = input.primaryClaimable === true || (params.includesSpouseWages && input.spouseClaimable === true);
   const form1098EInterestCents = sources.form1098EStudentLoanInterestCents;
   const manualSli = input.studentLoanInterest;
@@ -108,7 +108,7 @@ export function calculateFederalAdjustedIncome(
   const studentLoanInput =
     mergedStudentLoanInput && studentLoanClaimable ? { ...mergedStudentLoanInput, disqualified: true } : mergedStudentLoanInput;
   const { passiveInput, additionalRentalCents, ...schedE } = applyScheduleEDepreciation(input, sources.form4562, necMisc.miscRentsCents);
-  warnings.push(...schedE.warnings, ...missingDepreciationWarnings(passiveInput));
+  warnings.push(...form1099Q.warnings, ...schedE.warnings, ...missingDepreciationWarnings(passiveInput));
   warnings.push(...evaluateRentalSafeHarbors(passiveInput.scheduleEProperties, math));
   const evaluateCycle = (
     primaryIraForQcd: number,

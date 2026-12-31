@@ -9,7 +9,8 @@ import {
   toEngineRecords,
 } from "../../src/ai/index.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
-import { dedupeExtractedRecords, form1099DivDedupKey, form1099IntDedupKey } from "../../src/pipeline/dedupe.js";
+import { dedupeExtractedRecords, form1099DivDedupKey, form1099IntDedupKey, form1099QDedupKey } from "../../src/pipeline/dedupe.js";
+import { dedupeInfoReturnRecords } from "../../src/pipeline/dedupe-info-returns.js";
 import { mergeForm1098ScheduleA } from "../../src/pipeline/ingest-records.js";
 import {
   assembleEducationHealth,
@@ -20,6 +21,7 @@ import {
 import { nativePageRecords } from "../../src/pipeline/native-pdf/native-pdf-records.js";
 import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";
 import { Form1099DivSchema, Form1099IntSchema } from "../../src/tax/core/schemas.js";
+import { Form1099QSchema } from "../../src/tax/core/schemas-form-1099q.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const dollars = (cents: number): string => `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
@@ -302,5 +304,36 @@ describe("round 3 pipeline/ai audit properties", () => {
     expect(result.structuredContent?.warnings).toContainEqual(
       expect.objectContaining({ code: "form_1099_misc", message: FORM_1099_MISC_SE_TAX_REVIEW_WARNING }),
     );
+  });
+
+  it("keeps 1099-Q distributions that differ only in rollover eligibility facts", () => {
+    runProperty({
+      name: "dedupe-1099q-rollover-eligibility",
+      runs: 40,
+      baseSeed: 0x3003_0099,
+      generate: (rng) => ({ grossCents: rng.cents(100_00, 9_000_00), compensationCents: rng.cents(0, 9_000_00), age: rng.int(18, 80) }),
+      check: ({ grossCents, compensationCents, age }) => {
+        const base = {
+          payerName: "Example 529 Plan",
+          owner: "primary" as const,
+          box1GrossDistributionCents: grossCents,
+          box2EarningsCents: Math.trunc(grossCents / 4),
+          rothRolloverCents: grossCents,
+        };
+        const older = Form1099QSchema.parse({ ...base, accountMaintainedAtLeast15Years: true });
+        const distinct = [
+          { accountMaintainedAtLeast15Years: false },
+          { unseasonedRolloverCents: grossCents },
+          { beneficiaryAge: age },
+          { beneficiaryTaxableCompensationCents: compensationCents },
+        ].map((change) => Form1099QSchema.parse({ ...older, ...change }));
+        for (const newer of distinct) {
+          expect(dedupeInfoReturnRecords({ form1099Qs: [older, newer] }).form1099Qs).toEqual([older, newer]);
+        }
+        const spelledOut = Form1099QSchema.parse({ ...base, unseasonedRolloverCents: 0 });
+        expect(form1099QDedupKey(spelledOut)).toBe(form1099QDedupKey(Form1099QSchema.parse(base)));
+        expect(dedupeInfoReturnRecords({ form1099Qs: [older, spelledOut] }).duplicatesDropped).toBe(1);
+      },
+    });
   });
 });

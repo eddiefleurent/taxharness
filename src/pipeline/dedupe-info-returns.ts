@@ -54,6 +54,10 @@ export const form1099QDedupKey = (f: Form1099Q): string =>
     f.rothRolloverCents,
     f.priorRothRolloverCents,
     f.beneficiaryIraContributionsCents ?? null,
+    f.beneficiaryTaxableCompensationCents ?? null,
+    f.beneficiaryAge ?? null,
+    f.accountMaintainedAtLeast15Years ?? true,
+    f.unseasonedRolloverCents ?? 0,
   ]);
 
 export const form1099SaDedupKey = (f: Form1099Sa): string =>

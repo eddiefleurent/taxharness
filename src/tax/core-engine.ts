@@ -83,6 +83,7 @@ export function calculateReturnWithState(
     capitalGainRates: t,
     incomeTaxCents: finalIncomeTaxCents,
     preScheduleJIncomeTaxCents: form8615Eval?.result.line18FinalTaxCents ?? baseTax.incomeTaxCents,
+    form1099Q: adj.form1099Q,
   });
   const { foreignCredit, regularTaxAfterForeignCreditCents, amtRegularTaxAfterForeignCreditCents, niitCents, otherTaxesSection } = other;
   const { additionalMedicareTaxCents, additionalMedicareWithheldCents, additionalMedicareWageTaxCents } = other;

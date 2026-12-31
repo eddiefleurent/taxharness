@@ -58,7 +58,7 @@ export const EQUIVALENT_MUTANTS_EXPANDED: Readonly<Record<string, EquivalenceEnt
   ["src/tax/dependent-credits.ts|calculateDependentCredits|if (uncollectedFicaCents > 0 || UNCOLLECTED_FICA_BOX12_CODES.some((code) => hasPositiveW2Box12Code(includedW2s, input, code))) {|0->1#1"]:
     mathEntry("whenever uncollectedFicaCents === 1, at least one W-2 in includedW2s has a positive Box 12 A/B/M/N entry, so the .some(...) predicate is already true"),
   ["src/tax/form-1099q.ts|calculateForm1099Qs|priorRothRolloverCents: 0,|0->1#1"]: yearCoincidence(
-    "across all shipped tax years 2022-2026, annual IRA contribution limit (<= 750_000 cents) is strictly below FORM_1099Q_ROTH_LIFETIME_CAP_CENTS - 1 (3_499_999 cents), so when priorRothRolloverCents is 0 the annual cap always binds before the 1-cent lifetime difference",
+    "across all shipped tax years 2022-2026, annual IRA contribution + catch-up limit (<= 860_000 cents) is strictly below FORM_1099Q_ROTH_LIFETIME_CAP_CENTS - 1 (3_499_999 cents), so when priorRothRolloverCents is 0 the annual cap always binds before the 1-cent lifetime difference",
   ),
   ["src/tax/form-1099q.ts|calculateForm1099Qs|availableAnnualRothCents: 0,|0->1#1"]: mathEntry(
     "placeholder overwritten unconditionally by state.availableAnnualRothCents = Math.max(...) before any reader inspects it",

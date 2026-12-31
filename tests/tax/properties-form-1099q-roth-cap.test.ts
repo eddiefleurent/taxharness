@@ -6,6 +6,13 @@ import { runProperty } from "../helpers/property-harness.js";
 const d = (dollars: number): number => dollars * 100;
 
 const BASE_IRA_LIMIT_CENTS: Record<TaxYear, number> = { 2022: d(6_000), 2023: d(6_500), 2024: d(7_000), 2025: d(7_000), 2026: d(7_500) };
+const CATCH_UP_IRA_LIMIT_CENTS: Record<TaxYear, number> = {
+  2022: d(1_000),
+  2023: d(1_000),
+  2024: d(1_000),
+  2025: d(1_000),
+  2026: d(1_100),
+};
 
 const LIFETIME_LIMIT_CENTS = d(35_000);
 
@@ -393,6 +400,188 @@ describe("Form 1099-Q 529-to-Roth annual cap and beneficiary IRA coordination", 
         } else {
           expect(result.warnings.map((entry) => entry.code)).not.toContain("FORM_1099Q_ROTH_ROLLOVER_CAPPED");
         }
+      },
+    });
+  });
+
+  it("caps rollovers by earned income, supports IRC 219(c) spousal compensation, and honors explicit beneficiary overrides", () => {
+    const qForm = (
+      gross: number,
+      earnings: number,
+      rollover: number,
+      extra?: Partial<NonNullable<TaxReturnInputDraft["form1099Qs"]>[number]>,
+    ) => ({
+      box1GrossDistributionCents: gross,
+      box2EarningsCents: earnings,
+      box3BasisCents: gross - earnings,
+      rothRolloverCents: rollover,
+      ...extra,
+    });
+
+    const zeroWages = calculateReturn({ ...baseReturn(2025, "single", 0), form1099Qs: [qForm(d(7_000), d(3_000), d(7_000))] });
+    expect(zeroWages.invariants).toEqual([]);
+    expect(zeroWages.federal.form1099Q?.forms[0]?.eligibleRothRolloverCents).toBe(0);
+    expect(zeroWages.federal.form1099Q?.forms[0]?.taxableEarningsCents).toBe(d(3_000));
+    expect(zeroWages.federal.otherIncomeCents).toBe(d(3_000));
+    expect(zeroWages.federal.otherTaxesCents).toBe(d(300));
+    expect(zeroWages.warnings.find((e) => e.code === "FORM_1099Q_ROTH_ROLLOVER_CAPPED")?.message).toContain(
+      "$0.00 of beneficiary taxable compensation",
+    );
+
+    const partialWages = calculateReturn({
+      ...baseReturn(2025, "single", d(4_000)),
+      iraDeduction: { primary: { traditionalContributionCents: d(1_000) } },
+      form1099Qs: [qForm(d(6_000), d(3_000), d(6_000))],
+    });
+    expect(partialWages.federal.form1099Q?.forms[0]?.eligibleRothRolloverCents).toBe(d(3_000));
+    expect(partialWages.federal.form1099Q?.forms[0]?.taxableEarningsCents).toBe(d(1_500));
+    expect(partialWages.federal.otherTaxesCents).toBe(d(150));
+
+    const mfjSpousal = calculateReturn({
+      ...baseReturn(2025, "mfj", d(10_000)),
+      iraDeduction: { primary: { rothContributionCents: d(6_000) } },
+      form1099Qs: [qForm(d(6_000), d(3_000), d(6_000), { owner: "spouse" })],
+    });
+    expect(mfjSpousal.federal.form1099Q?.forms[0]?.eligibleRothRolloverCents).toBe(d(4_000));
+    expect(mfjSpousal.federal.otherTaxesCents).toBe(d(100));
+
+    const childZeroComp = calculateReturn({
+      ...baseReturn(2025, "single", d(80_000)),
+      primaryAge: 55,
+      form1099Qs: [qForm(d(8_000), d(4_000), d(8_000), { beneficiaryTaxableCompensationCents: 0, beneficiaryAge: 22 })],
+    });
+    expect(childZeroComp.federal.form1099Q?.forms[0]?.eligibleRothRolloverCents).toBe(0);
+    expect(childZeroComp.federal.otherTaxesCents).toBe(d(400));
+
+    const childYoungAge = calculateReturn({
+      ...baseReturn(2025, "single", d(80_000)),
+      primaryAge: 55,
+      form1099Qs: [qForm(d(8_000), d(4_000), d(8_000), { beneficiaryTaxableCompensationCents: d(20_000), beneficiaryAge: 22 })],
+    });
+    expect(childYoungAge.federal.form1099Q?.forms[0]?.eligibleRothRolloverCents).toBe(d(7_000));
+    expect(childYoungAge.federal.form1099Q?.forms[0]?.excessRothRolloverCents).toBe(d(1_000));
+  });
+
+  it("applies age 50+ catch-up limits in 2024 ($8,000), 2025 ($8,000), and 2026 ($8,600) consistently on Schedule 1 and 2", () => {
+    for (const [taxYear, expectedCap] of [
+      [2024, d(8_000)],
+      [2025, d(8_000)],
+      [2026, d(8_600)],
+    ] as const) {
+      const exact = calculateReturn({
+        ...baseReturn(taxYear, "single", d(50_000)),
+        primaryAge: 55,
+        form1099Qs: [
+          {
+            box1GrossDistributionCents: expectedCap,
+            box2EarningsCents: d(2_000),
+            box3BasisCents: expectedCap - d(2_000),
+            rothRolloverCents: expectedCap,
+          },
+        ],
+      });
+      expect(exact.invariants).toEqual([]);
+      expect(exact.federal.form1099Q?.forms[0]?.eligibleRothRolloverCents).toBe(expectedCap);
+      expect(exact.federal.otherTaxesCents).toBe(0);
+      expect(exact.warnings.map((w) => w.code)).not.toContain("FORM_1099Q_ROTH_ROLLOVER_CAPPED");
+
+      const over = calculateReturn({
+        ...baseReturn(taxYear, "single", d(50_000)),
+        primaryAge: 55,
+        form1099Qs: [
+          { box1GrossDistributionCents: d(10_000), box2EarningsCents: d(5_000), box3BasisCents: d(5_000), rothRolloverCents: d(10_000) },
+        ],
+      });
+      const expectedTaxable = oracleProratedEarnings(d(5_000), d(10_000), expectedCap);
+      expect(over.federal.form1099Q?.forms[0]?.eligibleRothRolloverCents).toBe(expectedCap);
+      expect(over.federal.form1099Q?.forms[0]?.taxableEarningsCents).toBe(expectedTaxable);
+      expect(over.federal.otherTaxesCents).toBe(oracleTenPercentTaxCents(expectedTaxable));
+    }
+  });
+
+  it("enforces 15-year account age and 5-year contribution seasoning rules", () => {
+    const unseasonedAccount = calculateReturn({
+      ...baseReturn(2025, "single", d(50_000)),
+      form1099Qs: [
+        {
+          box1GrossDistributionCents: d(5_000),
+          box2EarningsCents: d(2_000),
+          box3BasisCents: d(3_000),
+          rothRolloverCents: d(5_000),
+          accountMaintainedAtLeast15Years: false,
+        },
+      ],
+    });
+    expect(unseasonedAccount.invariants).toEqual([]);
+    expect(unseasonedAccount.federal.form1099Q?.forms[0]?.eligibleRothRolloverCents).toBe(0);
+    expect(unseasonedAccount.federal.otherTaxesCents).toBe(d(200));
+    expect(unseasonedAccount.warnings.find((w) => w.code === "FORM_1099Q_ROTH_ROLLOVER_CAPPED")?.message).toContain("15 years");
+
+    const partial5Year = calculateReturn({
+      ...baseReturn(2025, "single", d(50_000)),
+      form1099Qs: [
+        {
+          box1GrossDistributionCents: d(6_000),
+          box2EarningsCents: d(3_000),
+          box3BasisCents: d(3_000),
+          rothRolloverCents: d(6_000),
+          unseasonedRolloverCents: d(2_000),
+        },
+      ],
+    });
+    expect(partial5Year.invariants).toEqual([]);
+    expect(partial5Year.federal.form1099Q?.forms[0]?.eligibleRothRolloverCents).toBe(d(4_000));
+    expect(partial5Year.federal.form1099Q?.forms[0]?.taxableEarningsCents).toBe(d(1_000));
+    expect(partial5Year.federal.otherTaxesCents).toBe(d(100));
+    expect(partial5Year.warnings.find((w) => w.code === "FORM_1099Q_ROTH_ROLLOVER_CAPPED")?.message).toContain("5 years");
+  });
+
+  it("property: compensation, age 50+ catch-up, and seasoning match independent statutory oracle", () => {
+    runProperty({
+      name: "form-1099q-comp-catchup-seasoning",
+      runs: 120,
+      baseSeed: 0x1099_529e,
+      generate: (rng) => {
+        const taxYear = rng.pick([2024, 2025, 2026] as const);
+        const wages = rng.int(0, 15_000) * 100;
+        const age = rng.int(20, 70);
+        const gross = rng.int(1_000, 15_000) * 100;
+        const earnings = rng.int(0, gross / 100) * 100;
+        const rollover = rng.int(0, gross / 100) * 100;
+        const iraContrib = rng.int(0, 9_000) * 100;
+        const seasoned15 = rng.bool();
+        const unseasoned = rng.int(0, rollover / 100) * 100;
+        return { taxYear, wages, age, gross, earnings, rollover, iraContrib, seasoned15, unseasoned };
+      },
+      check: (c) => {
+        const result = calculateReturn({
+          ...baseReturn(c.taxYear, "single", c.wages),
+          primaryAge: c.age,
+          form1099Qs: [
+            {
+              box1GrossDistributionCents: c.gross,
+              box2EarningsCents: c.earnings,
+              box3BasisCents: c.gross - c.earnings,
+              rothRolloverCents: c.rollover,
+              beneficiaryIraContributionsCents: c.iraContrib,
+              accountMaintainedAtLeast15Years: c.seasoned15,
+              unseasonedRolloverCents: c.unseasoned,
+            },
+          ],
+        });
+        expect(result.invariants).toEqual([]);
+        const statutoryCap = BASE_IRA_LIMIT_CENTS[c.taxYear] + (c.age >= 50 ? CATCH_UP_IRA_LIMIT_CENTS[c.taxYear] : 0);
+        const availableAnnual = Math.max(0, Math.min(statutoryCap, c.wages) - c.iraContrib);
+        const seasonedReq = c.seasoned15 ? Math.max(0, c.rollover - c.unseasoned) : 0;
+        const eligible = Math.min(seasonedReq, availableAnnual, LIFETIME_LIMIT_CENTS);
+        const taxable = oracleProratedEarnings(c.earnings, c.gross, Math.min(c.gross, eligible));
+        const penalty = oracleTenPercentTaxCents(taxable);
+        const form = result.federal.form1099Q?.forms[0];
+        expect(form?.eligibleRothRolloverCents).toBe(eligible);
+        expect(form?.excessRothRolloverCents).toBe(c.rollover - eligible);
+        expect(form?.taxableEarningsCents).toBe(taxable);
+        expect(form?.additionalTaxCents).toBe(penalty);
+        expect(result.federal.otherTaxesCents).toBe(penalty);
       },
     });
   });

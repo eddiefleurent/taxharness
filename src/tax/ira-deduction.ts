@@ -73,7 +73,7 @@ function computeIraPhaseoutLimitCents(statutoryLimitCents: number, magiCents: nu
   return Math.min(statutoryLimitCents, Math.max(MIN_PARTIAL_DEDUCTION_CENTS, roundedUpCents));
 }
 
-function ownerCompensationCents(
+export function ownerCompensationCents(
   entry: IraSpouseContribution | undefined,
   wagesCents: number,
   seProfitCents: number,
@@ -90,7 +90,7 @@ function ownerCompensationCents(
   return Math.max(0, sumSafeCents([wagesCents, seComp, -excludedForeignEarnedIncomeCents]));
 }
 
-function resolveAge50OrOlder(entry: IraSpouseContribution | undefined, returnAge: number | undefined): boolean {
+export function resolveAge50OrOlder(entry: IraSpouseContribution | undefined, returnAge: number | undefined): boolean {
   if (entry?.age50OrOlder !== undefined) return entry.age50OrOlder;
   const age = entry?.age ?? returnAge;
   return age !== undefined && age >= 50;

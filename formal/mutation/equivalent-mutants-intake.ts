@@ -57,6 +57,10 @@ export const EQUIVALENT_MUTANTS_INTAKE: Readonly<Record<string, EquivalenceEntry
     mathEntry("An absent row count fails the positive comparison both as undefined and as zero."),
   ["src/pipeline/dedupe-info-returns.ts|form1099QDedupKey|f.beneficiaryIraContributionsCents ?? null,|f.beneficiaryIraContributionsCents ?? null->f.beneficiaryIraContributionsCents#1"]:
     mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
+  ["src/pipeline/dedupe-info-returns.ts|form1099QDedupKey|f.beneficiaryTaxableCompensationCents ?? null,|f.beneficiaryTaxableCompensationCents ?? null->f.beneficiaryTaxableCompensationCents#1"]:
+    mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
+  ["src/pipeline/dedupe-info-returns.ts|form1099QDedupKey|f.beneficiaryAge ?? null,|f.beneficiaryAge ?? null->f.beneficiaryAge#1"]:
+    mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
   ["src/pipeline/dedupe-info-returns.ts|form1099SaDedupKey|f.box4FmvOnDateOfDeathCents ?? null,|f.box4FmvOnDateOfDeathCents ?? null->f.box4FmvOnDateOfDeathCents#1"]:
     mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
   ["src/pipeline/dedupe-lots.ts|saleDateKey|return `${year}-${(month ?? \"\").padStart(2, \"0\")}-${(day ?? \"\").padStart(2, \"0\")}`;|month ?? \"\"->month#1"]:
