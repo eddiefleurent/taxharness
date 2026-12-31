@@ -246,7 +246,10 @@ class Resolution:
             "combined": Or(rarer, has_general), "form": And(wants_form, Not(expired_only)),
         })
         if route["combined"]:
-            return self.combined(route)
+            result = self.combined(route)
+            if self._holds(rarer) and not self.input.get("foreignGeneralCarryback"):
+                return {**result, "directExtended": result}
+            return result
         return self.passive_only() if route["form"] else self.direct()
 
 

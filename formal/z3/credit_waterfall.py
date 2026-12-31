@@ -285,21 +285,16 @@ def _savers_input(case: dict, spouse_claimable: bool) -> dict:
     return savers
 
 
+_HOUSEHOLD_KEYS = (
+    "educationNonrefundableCreditCents", "scheduleRCreditCents", "saversCreditCents",
+    "form5695PartIICreditCents", "childTaxCreditAndOdcCents", "mortgageInterestCreditCents",
+    "adoptionNonrefundableCreditCents", "form5695PartICreditCents", "oasdiOvercollectionWarningCount",
+)
 _WATERFALL_KEYS = (
-    "amtCents",
-    "excessAptcRepaymentCents",
-    "priorYearMinTaxCreditCents",
-    "taxAfterForeignCreditCents",
-    "childAndDependentCareCreditCents",
-    "educationNonrefundableCreditCents",
-    "scheduleRCreditCents",
-    "saversCreditCents",
-    "form5695PartIICreditCents",
-    "childTaxCreditAndOdcCents",
-    "mortgageInterestCreditCents",
-    "adoptionNonrefundableCreditCents",
-    "form5695PartICreditCents",
-    "priorYearAmtCreditUsedCents",
+    "amtCents", "excessAptcRepaymentCents", "priorYearMinTaxCreditCents", "taxAfterForeignCreditCents",
+    "childAndDependentCareCreditCents", "educationNonrefundableCreditCents", "scheduleRCreditCents",
+    "saversCreditCents", "form5695PartIICreditCents", "childTaxCreditAndOdcCents", "mortgageInterestCreditCents",
+    "adoptionNonrefundableCreditCents", "form5695PartICreditCents", "priorYearAmtCreditUsedCents",
     "federalIncomeTaxAfterCreditsCents",
 )
 
@@ -394,7 +389,8 @@ def credit_waterfall_expected(case: dict, table: dict) -> dict[str, int]:
         IntVal(prior_mtc),
         t_schedule_r=IntVal(t_schedule_r), t_form5695_part2=IntVal(t_f5695_p2), t_form5695_part1=IntVal(t_f5695_p1),
     )
-    return {
+    row = {
         **concrete_cents({k: model[k] for k in _WATERFALL_KEYS}),
         "oasdiOvercollectionWarningCount": _oasdi_overcollection_warning_count(case.get("extraW2s", []), year, status == "mfj"),
     }
+    return {**row, "composedHousehold": {k: row[k] for k in _HOUSEHOLD_KEYS}}

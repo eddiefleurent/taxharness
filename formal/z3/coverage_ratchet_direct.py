@@ -28,7 +28,7 @@ TRANSITIVE_IMPORT_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/se-benefits.ts",
 })
 MAX_TRANSITIVE_IMPORT_ALLOWLIST = 14
-MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST = 13
+MAX_ENGINE_FACADE_INDIRECT_ALLOWLIST = 0
 
 
 def check_runner_reachability(
@@ -221,6 +221,8 @@ def self_test_direct_runner_imports(
         "allowlist-overlap",
         "in both engine-facade and transitive-import allowlists",
         ordered,
+        facade_indirect_allowlist=frozenset({"src/tax/core-engine.ts"}),
+        facade_indirect_baseline=frozenset({"src/tax/core-engine.ts"}),
         transitive_allowlist=(TRANSITIVE_IMPORT_ALLOWLIST - {real_trans}) | {"src/tax/core-engine.ts"},
         transitive_baseline=TRANSITIVE_IMPORT_ALLOWLIST | {"src/tax/core-engine.ts"},
         **shared,
