@@ -92,10 +92,15 @@ const MAXIMAL_DRAFT: TaxReturnInputDraft = {
     { state: "MD", residency: "nonresident", stateSourceIncomeCents: 100_000 },
     { state: "IN", residency: "nonresident", stateSourceIncomeCents: 100_000 },
     { state: "IA", residency: "nonresident", stateSourceIncomeCents: 100_000 },
-    { state: "NY", residency: "nonresident", stateSourceIncomeCents: 100_000 },
+    { state: "NY", residency: "part_year", stateSourceIncomeCents: 100_000 },
     { state: "OR", residency: "nonresident", stateSourceIncomeCents: 100_000 },
     { state: "NH", residency: "nonresident", stateSourceIncomeCents: 100_000 },
+    { state: "CO", residency: "nonresident", stateSourceIncomeCents: 100_000 },
+    { state: "NC", residency: "nonresident", stateSourceIncomeCents: 100_000 },
+    { state: "SC", residency: "nonresident", stateSourceIncomeCents: 100_000 },
   ],
+  nyLocalResidency: { nycPartYearResident: true },
+  dependentCareExpensesCents: 300_000,
   w2s: [
     {
       id: "w1",
@@ -149,7 +154,7 @@ function renderWorkbench(root: Root, input: TaxReturnInputDraft) {
 
 describe("Review anchor resolution properties", () => {
   it("resolves 100% of blocking and confirmable WARNING_READINESS_POLICY codes and registry anchors to rendered DOM elements", async () => {
-    const { root } = await setupDom();
+    const { root, window } = await setupDom();
     renderWorkbench(root, MAXIMAL_DRAFT);
 
     const activePolicyCodes = Object.entries(WARNING_READINESS_POLICY)
@@ -159,6 +164,7 @@ describe("Review anchor resolution properties", () => {
 
     const unresolvedCodes: string[] = [];
     const deadPolicyAnchors: string[] = [];
+    const duplicatePolicyAnchors: string[] = [];
     for (const code of activePolicyCodes) {
       const anchor = warningAnchor(code, MAXIMAL_DRAFT);
       if (!anchor) {
@@ -167,10 +173,13 @@ describe("Review anchor resolution properties", () => {
       }
       if (!findAnchorElement(anchor)) {
         deadPolicyAnchors.push(`${code} -> ${anchor}`);
+      } else if (window.document.querySelectorAll(`[id="${anchor}"]`).length !== 1) {
+        duplicatePolicyAnchors.push(`${code} -> ${anchor}`);
       }
     }
     expect(unresolvedCodes).toEqual([]);
     expect(deadPolicyAnchors).toEqual([]);
+    expect(duplicatePolicyAnchors).toEqual([]);
 
     const allRegistryAnchors = new Set<string>([
       ...Object.values(WARNING_CODE_TARGETS),
