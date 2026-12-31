@@ -7,6 +7,7 @@ from common import ROUNDING_MODES
 from k1_cases import k1_qbi_cases, k1_self_employment_cases, schedule_k1_cases
 from pass_through_gains import pass_through_gains_cases
 from section_904j import section_904j_cases
+from wash_sale_budget import wash_sale_budget_cases
 from form_2555 import form_2555_cases
 from foreign_assets import foreign_assets_cases
 from passthrough_cases import form_6198_cases, form_7203_cases, form_8801_cases
@@ -54,6 +55,7 @@ def reconciler_extra_cases() -> dict[str, list[dict]]:
             {"kind": "eligibility", "lossSoldDay": 20_200, "repAcqDay": 20_210, "repSoldDay": 20_250, "sameAccount": False, "isCrypto": False, "repIsMarkToMarket": True},
             {"kind": "link", "disallowedCents": 50_000, "lossSoldDay": 20_200, "pieceAcqDay": 20_100, "repAcqDay": 20_210, "repIra": False},
             {"kind": "link", "disallowedCents": 50_000, "lossSoldDay": 20_200, "pieceAcqDay": 20_100, "repAcqDay": 20_210, "repIra": True},
+            *wash_sale_budget_cases(),
         ],
         "crypto1099daLots": [
             {"kind": "missing_basis", "isCrypto": True, "reportedOn1099B": True, "proceedsCents": 100_000, "costBasisCents": 0, "covered": False, "hasBasisAcquisitionId": False},
