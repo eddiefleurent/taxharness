@@ -227,7 +227,7 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     sortQuirk("Array.prototype.sort only reads the comparator sign"),
   [`${P1}|evaluateOwnerPartOne|for (let formIndex = 0; formIndex < ownerForms.length; formIndex += 1) {|<-><=#1`]:
     mathEntry("at formIndex === ownerForms.length, ownerForms[formIndex] is undefined and the immediate if (!form) continue guard skips it"),
-  [`${P1}|evaluateOwnerPartOne|const ok = recipientAge === undefined || recipientAge >= 50 || (form.publicSafetyYearsOfService ?? 0) >= 25;|0->1#1`]:
+  [`${P1}|evaluateOwnerPartOne|else if ((form.publicSafetyYearsOfService ?? 0) >= 25) {|0->1#1`]:
     mathEntry("both 0 >= 25 and 1 >= 25 evaluate to false"),
   [`${P1}|evaluateOwnerPartOne|if (yearParams.domesticAbuseCapCents > 0) {|>->>=#1`]:
     mathEntry("when domesticAbuseCapCents == 0, allocateDeterministic with cap 0 allocates 0 to every eligible form"),

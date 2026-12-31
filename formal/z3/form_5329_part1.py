@@ -9,13 +9,20 @@ from form_1099r_facts import (
     NON_PENALTY_CODES, NON_TRADITIONAL_CODES, any_ira, is_covered, is_early, is_simple_ira, net_gross, omitted_box2a_is_zero, parse_box7_codes,
 )
 
-FORM_5329_PARAMS: dict[int, dict[str, int | bool]] = {
-    2022: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 0, "emergency": 0, "ltc": 0, "rmdAge": 72, "rmdStdNum": 1, "rmdStdDen": 2, "rmdRedNum": 1, "rmdRedDen": 2, "rmdRedAvail": False},
-    2023: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 0, "emergency": 0, "ltc": 0, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
-    2024: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 1_000_000, "emergency": 100_000, "ltc": 0, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
-    2025: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 1_030_000, "emergency": 100_000, "ltc": 250_000, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
-    2026: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 1_050_000, "emergency": 100_000, "ltc": 260_000, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
+FORM_5329_PARAMS: dict[int, dict[str, int | bool | None]] = {
+    2022: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 0, "emergency": 0, "ltc": 0, "ps25After": 20221229, "c20After": 20221229, "ltcAfter": None, "rmdAge": 72, "rmdStdNum": 1, "rmdStdDen": 2, "rmdRedNum": 1, "rmdRedDen": 2, "rmdRedAvail": False},
+    2023: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 0, "emergency": 0, "ltc": 0, "ps25After": None, "c20After": None, "ltcAfter": None, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
+    2024: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 1_000_000, "emergency": 100_000, "ltc": 0, "ps25After": None, "c20After": None, "ltcAfter": None, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
+    2025: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 1_030_000, "emergency": 100_000, "ltc": 250_000, "ps25After": None, "c20After": None, "ltcAfter": 20251229, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
+    2026: {"homebuyer": 1_000_000, "birth": 500_000, "disaster": 2_200_000, "domestic": 1_050_000, "emergency": 100_000, "ltc": 260_000, "ps25After": None, "c20After": None, "ltcAfter": None, "rmdAge": 73, "rmdStdNum": 1, "rmdStdDen": 4, "rmdRedNum": 1, "rmdRedDen": 10, "rmdRedAvail": True},
 }
+
+
+def _after_ymd(dist_date: str | None, after_ymd: int | None) -> bool:
+    if after_ymd is None:
+        return True
+    digits = dist_date[:4] + dist_date[5:7] + dist_date[8:10] if dist_date and len(dist_date) == 10 and dist_date[4] == "-" and dist_date[7] == "-" else ""
+    return digits.isdigit() and int(digits) > after_ymd
 
 
 def _max2(a, b):
@@ -225,16 +232,26 @@ def evaluate_owner_part1_concrete(
                 if is_ira:
                     warnings.append("FORM_5329_CODE_01_EMPLOYER_PLAN_ONLY")
                 elif f.get("isPublicSafetyEmployee"):
-                    if age is None or age >= 50 or (f.get("publicSafetyYearsOfService") or 0) >= 25:
+                    if age is None or age >= 50:
                         excl = taxable
+                    elif (f.get("publicSafetyYearsOfService") or 0) >= 25:
+                        if _after_ymd(f.get("distributionDate"), yp["ps25After"]):
+                            excl = taxable
+                        else:
+                            warnings.append("FORM_5329_CODE_01_PUBLIC_SAFETY_DATE_INELIGIBLE")
                     else:
                         warnings.append("FORM_5329_CODE_01_PUBLIC_SAFETY_INELIGIBLE")
                 elif age is None or age >= 55:
                     excl = taxable
                 else:
                     warnings.append("FORM_5329_CODE_01_AGE_INELIGIBLE")
-            elif code in ("02", "11", "20", "21"):
+            elif code in ("02", "11", "21"):
                 excl = taxable
+            elif code == "20":
+                if _after_ymd(f.get("distributionDate"), yp["c20After"]):
+                    excl = taxable
+                else:
+                    warnings.append("FORM_5329_CODE_20_DATE_INELIGIBLE")
             elif code == "06":
                 if is_ira:
                     warnings.append("FORM_5329_CODE_06_EMPLOYER_PLAN_ONLY")
@@ -266,7 +283,7 @@ def evaluate_owner_part1_concrete(
                         excl = min(taxable, rem)
                         emg_used += excl
             elif code == "24":
-                if int(yp["ltc"]) <= 0:
+                if int(yp["ltc"]) <= 0 or not _after_ymd(f.get("distributionDate"), yp["ltcAfter"]):
                     warnings.append("FORM_5329_CODE_24_YEAR_INELIGIBLE")
                 elif is_ira:
                     warnings.append("FORM_5329_CODE_24_EMPLOYER_PLAN_ONLY")
@@ -316,45 +333,21 @@ def prove_form_5329_part1(prove, expect_counterexample) -> None:
     for mode in ROUNDING_MODES:
         hb_fwd = part1_two_form_code09_model(t1, p1, t2, p2, mode, prescan=True)
         hb_rev = part1_two_form_code09_model(t2, p2, t1, p1, mode, prescan=True)
-        prove(
-            f"form-5329-part1 code 09 {mode} permutation invariance and lifetime cap",
-            [
-                *dom,
-                Not(And(
-                    hb_fwd["excluded"] == hb_rev["excluded"],
-                    hb_fwd["tax"] == hb_rev["tax"],
-                    hb_fwd["excluded"] <= 1_000_000,
-                    hb_fwd["excluded"] + hb_fwd["subject"] == _line_nonneg(t1, mode) + _line_nonneg(t2, mode),
-                )),
-            ],
-        )
+        prove(f"form-5329-part1 code 09 {mode} permutation invariance and lifetime cap", [
+            *dom, Not(And(hb_fwd["excluded"] == hb_rev["excluded"], hb_fwd["tax"] == hb_rev["tax"], hb_fwd["excluded"] <= 1_000_000, hb_fwd["excluded"] + hb_fwd["subject"] == _line_nonneg(t1, mode) + _line_nonneg(t2, mode))),
+        ])
         hb_bad_f = part1_two_form_code09_model(t1, p1, t2, p2, mode, prescan=False)
         hb_bad_r = part1_two_form_code09_model(t2, p2, t1, p1, mode, prescan=False)
-        expect_counterexample(
-            f"form-5329-part1 code 09 mutant in-loop max breaks permutation invariance {mode}",
-            [*dom, Not(hb_bad_f["excluded"] == hb_bad_r["excluded"])],
-        )
+        expect_counterexample(f"form-5329-part1 code 09 mutant in-loop max breaks permutation invariance {mode}", [*dom, Not(hb_bad_f["excluded"] == hb_bad_r["excluded"])])
 
         da_fwd = part1_two_form_code22_model(t1, v1, t2, v2, 1_030_000, mode, separate_vested=True)
         da_rev = part1_two_form_code22_model(t2, v2, t1, v1, 1_030_000, mode, separate_vested=True)
-        prove(
-            f"form-5329-part1 code 22 {mode} permutation invariance and annual cap",
-            [
-                *dom,
-                Not(And(
-                    da_fwd["excluded"] == da_rev["excluded"],
-                    da_fwd["tax"] == da_rev["tax"],
-                    da_fwd["excluded"] <= 1_030_000,
-                    da_fwd["excluded"] + da_fwd["subject"] == _line_nonneg(t1, mode) + _line_nonneg(t2, mode),
-                )),
-            ],
-        )
+        prove(f"form-5329-part1 code 22 {mode} permutation invariance and annual cap", [
+            *dom, Not(And(da_fwd["excluded"] == da_rev["excluded"], da_fwd["tax"] == da_rev["tax"], da_fwd["excluded"] <= 1_030_000, da_fwd["excluded"] + da_fwd["subject"] == _line_nonneg(t1, mode) + _line_nonneg(t2, mode))),
+        ])
         da_bad_f = part1_two_form_code22_model(t1, v1, t2, v2, 1_030_000, mode, separate_vested=False)
         da_bad_r = part1_two_form_code22_model(t2, v2, t1, v1, 1_030_000, mode, separate_vested=False)
-        expect_counterexample(
-            f"form-5329-part1 code 22 mutant sequential cap mixing breaks permutation invariance {mode}",
-            [*dom, Not(da_bad_f["excluded"] == da_bad_r["excluded"])],
-        )
+        expect_counterexample(f"form-5329-part1 code 22 mutant sequential cap mixing breaks permutation invariance {mode}", [*dom, Not(da_bad_f["excluded"] == da_bad_r["excluded"])])
 
     g, r, tot, tx = Ints("p1Gross p1Roll p1Tot p1Tx")
     rdom = [g >= 0, r >= 0, tot > 0, tx >= 0, tx <= tot]

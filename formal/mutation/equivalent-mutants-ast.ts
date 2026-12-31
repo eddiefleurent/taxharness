@@ -64,7 +64,7 @@ export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> 
   // section-1244.ts
 
   // form-5329-part1.ts & part9.ts
-  [`${P1}|evaluateOwnerPartOne|const ok = recipientAge === undefined || recipientAge >= 50 || (form.publicSafetyYearsOfService ?? 0) >= 25;|form.publicSafetyYearsOfService ?? 0->form.publicSafetyYearsOfService#1`]:
+  [`${P1}|evaluateOwnerPartOne|else if ((form.publicSafetyYearsOfService ?? 0) >= 25) {|form.publicSafetyYearsOfService ?? 0->form.publicSafetyYearsOfService#1`]:
     mathEntry(UNDEF_GTE_25),
   [`${P9}|evaluateOwnerPartNine|const rateNum = useReduced ? yearParams.rmdReducedRateNum : yearParams.rmdStandardRateNum;|yearParams.rmdReducedRateNum : yearParams.rmdStandardRateNum->yearParams.rmdStandardRateNum : yearParams.rmdReducedRateNum#1`]:
     yearCoincidence("every shipped tax year (2022-2026) has rmdReducedRateNum === rmdStandardRateNum === 1n (1/2, 1/4, or 1/10)"),

@@ -4,6 +4,7 @@ import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/co
 import type { TaxYear } from "../../src/tax/core/tax-year.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { runBox7Form5329PropertyTests } from "../helpers/box7-multi-code-property.js";
+import { runForm5329DateGatePropertyTests } from "../helpers/form-5329-date-gate-property.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const TAX_YEARS: readonly TaxYear[] = [2022, 2023, 2024, 2025, 2026];
@@ -309,6 +310,7 @@ describe("Form 5329 Part I IRC §72(t) exceptions and Part IX missed RMD engine"
             box7DistributionCode: "1",
             iraSepSimple: false,
             earlyDistributionExceptionCode: "24",
+            distributionDate: "2025-12-30",
             vestedPlanBalanceCents: 20_000_00,
           },
         ],
@@ -579,7 +581,8 @@ describe("Form 5329 Part I IRC §72(t) exceptions and Part IX missed RMD engine"
         let cap = 0;
         if (code === "22") cap = Math.min(DOMESTIC[taxYear], Math.floor(vestedCents / 2));
         if (code === "23" && taxYear >= 2024 && !isIra) cap = Math.min(1_000_00, Math.max(0, vestedCents - 1_000_00));
-        if (code === "24" && yearHasLtc(taxYear) && !isIra) cap = Math.min(LTC[taxYear], Math.floor(vestedCents / 10), premiumsCents);
+        if (code === "24" && (taxYear === 2025 || taxYear === 2026) && !isIra)
+          cap = Math.min(LTC[taxYear], Math.floor(vestedCents / 10), premiumsCents);
         const expectedExcluded = Math.min(grossCents, Math.max(0, cap));
         const expectedTax = Math.floor((grossCents - expectedExcluded) / 10);
         expect(result.federal.form5329?.primary.partOne.line2ExcludedAmountCents).toBe(expectedExcluded);
@@ -591,8 +594,7 @@ describe("Form 5329 Part I IRC §72(t) exceptions and Part IX missed RMD engine"
   it("property: exempts Box 7 codes N, R, 8, P and two-character pairs from Form 5329 Part I penalties", () => {
     runBox7Form5329PropertyTests();
   });
+  it("property: enforces SECURE 2.0 post-Dec 29 effective-date gates across 2022-2026", () => {
+    runForm5329DateGatePropertyTests();
+  });
 });
-
-function yearHasLtc(taxYear: TaxYear): boolean {
-  return taxYear === 2025 || taxYear === 2026;
-}

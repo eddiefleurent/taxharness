@@ -134,6 +134,7 @@ const form1099RFederalKey = (f: Form1099R): string =>
     f.isRothConversion,
     f.earlyDistributionException,
     f.earlyDistributionExceptionCode ?? null,
+    f.distributionDate,
     f.isPublicSafetyEmployee ?? null,
     f.publicSafetyYearsOfService ?? null,
     f.retiredPublicSafetyOfficer ?? null,
