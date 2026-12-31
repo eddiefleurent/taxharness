@@ -1,4 +1,5 @@
 import { parseDate } from "../tax/index.js";
+import { EventCandidateIndex } from "./statement-event-index.js";
 import type { PageStatementMeta, StatementLifecycle } from "./types.js";
 
 const CORPORATE_SUFFIXES = new Set([
@@ -245,14 +246,6 @@ export function canonicalIsoDate(value: string | undefined): string | undefined 
   return `${String(parsed.year).padStart(4, "0")}-${String(parsed.month).padStart(2, "0")}-${String(parsed.day).padStart(2, "0")}`;
 }
 
-export function form3921DatesCompatible(original: EventDateKey, corrected: EventDateKey): boolean {
-  const sameOrMissing = (a: string | undefined, b: string | undefined) => a === undefined || b === undefined || a === b;
-  return (
-    sameOrMissing(canonicalIsoDate(original.dateGranted), canonicalIsoDate(corrected.dateGranted)) &&
-    sameOrMissing(canonicalIsoDate(original.dateExercised), canonicalIsoDate(corrected.dateExercised))
-  );
-}
-
 export interface EventScopedCandidate<T> {
   record: T;
   scope: ScopeKey;
@@ -268,16 +261,30 @@ export function resolveEventScopedSupersession<T>(
   const superseded = new Set<T>();
   const accountScopedAmbiguous = new Set<T>();
   const multiMatchAmbiguous = new Set<T>();
+  if (normals.length === 0 || corrected.length === 0) return { superseded, accountScopedAmbiguous, multiMatchAmbiguous };
+  const normalIndex = new EventCandidateIndex<EventScopedCandidate<T>>();
+  for (const orig of normals) {
+    normalIndex.add(orig, canonicalIsoDate(orig.dates.dateGranted), canonicalIsoDate(orig.dates.dateExercised));
+  }
   const flagCandidate = (orig: EventScopedCandidate<T>, corr: EventScopedCandidate<T>) => {
     (orig.scope.account === null && corr.scope.account !== null ? accountScopedAmbiguous : multiMatchAmbiguous).add(orig.record);
   };
+  const seenCorrected = new Set<string>();
   for (const corr of corrected) {
-    const compat = normals.filter(
-      (orig) =>
+    const granted = canonicalIsoDate(corr.dates.dateGranted);
+    const exercised = canonicalIsoDate(corr.dates.dateExercised);
+    const dedupKey = normalIndex.dedupKeyFor(corr, granted, exercised);
+    if (seenCorrected.has(dedupKey)) continue;
+    seenCorrected.add(dedupKey);
+    const compat: EventScopedCandidate<T>[] = [];
+    normalIndex.forEachCompatible(corr, granted, exercised, (orig) => {
+      if (
         (orig.statementKey === undefined || corr.statementKey === undefined || orig.statementKey !== corr.statementKey) &&
-        scopesCompatible(orig.scope, corr.scope) &&
-        form3921DatesCompatible(orig.dates, corr.dates),
-    );
+        scopesCompatible(orig.scope, corr.scope)
+      ) {
+        compat.push(orig);
+      }
+    });
     if (compat.length === 0) continue;
     if (corr.matched) {
       for (const orig of compat) flagCandidate(orig, corr);

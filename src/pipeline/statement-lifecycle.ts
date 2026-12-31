@@ -1,13 +1,12 @@
 import type { CapitalLot, Form1099Div, Form1099Int, W2 } from "../tax/core/schemas.js";
 import type { ScheduleK1Detail } from "../tax/core/schemas-k1.js";
 import type { Native1099C, Native1099Ltc } from "./special-forms-assembly.js";
-import { buildPartyStatementCounts, ScopeIndex } from "./statement-lifecycle-index.js";
+import { buildPartyStatementCounts, EventScopeIndex, ScopeIndex } from "./statement-lifecycle-index.js";
 import {
   accountsCompatible,
   type EventDateKey,
   type EventScopedCandidate,
   explicitKindsCompatible,
-  form3921DatesCompatible,
   inferRecordKind,
   isCorrectedStatementPage,
   knownFormKindsMatch,
@@ -17,7 +16,6 @@ import {
   recipientsConflict,
   resolveEventScopedSupersession,
   type ScopeKey,
-  scopesCompatible,
 } from "./statement-scope.js";
 import type {
   ExtractedInfoRecordLists,
@@ -80,9 +78,9 @@ export function reconcileKind<T extends object>(
 ): { kept: T[]; superseded: number } {
   if (!lifecycles || records.length === 0) return { kept: [...records], superseded: 0 };
   const originalIndex = new ScopeIndex();
+  const originalEventIndex = new EventScopeIndex();
   const correctedIndex = new ScopeIndex();
   const unmatchedCorrectedScopes: Array<{ scope: ScopeKey; statementKey?: string }> = [];
-  const originalCandidates: EventScopedCandidate<T>[] = [];
   const normalStatementsByParty = new Map<string, Map<string, string | null>>();
   const normalCandidates: EventScopedCandidate<T>[] = [];
   const correctedCandidates: EventScopedCandidate<T>[] = [];
@@ -120,21 +118,15 @@ export function reconcileKind<T extends object>(
       }
     } else if (meta.lifecycle === "superseded_original") {
       if (eventDatesOf) {
-        originalCandidates.push({
-          record,
-          scope,
-          dates: eventDatesOf(record),
-          matched: Boolean(meta.matched),
-          statementKey: meta.statementKey,
-        });
+        originalEventIndex.add(scope, eventDatesOf(record), meta.statementKey);
       } else {
         originalIndex.add(scope, meta.statementKey);
       }
     } else if (meta.lifecycle === "normal" && scope.party) {
       if (eventDatesOf) {
-        const cand = { record, scope, dates: eventDatesOf(record), matched: Boolean(meta.matched), statementKey: meta.statementKey };
-        normalCandidates.push(cand);
-        originalCandidates.push(cand);
+        const dates = eventDatesOf(record);
+        normalCandidates.push({ record, scope, dates, matched: Boolean(meta.matched), statementKey: meta.statementKey });
+        originalEventIndex.add(scope, dates, meta.statementKey);
       } else {
         originalIndex.add(scope, meta.statementKey);
       }
@@ -163,12 +155,7 @@ export function reconcileKind<T extends object>(
     const scope = scopes[i];
     if (meta?.lifecycle === "corrected" && scope) {
       const hasMatchingOriginal = eventDatesOf
-        ? originalCandidates.some(
-            (original) =>
-              (original.statementKey === undefined || meta.statementKey === undefined || original.statementKey !== meta.statementKey) &&
-              scopesCompatible(original.scope, scope) &&
-              form3921DatesCompatible(original.dates, eventDatesOf(record)),
-          )
+        ? originalEventIndex.hasCompatible(scope, eventDatesOf(record), meta.statementKey)
         : originalIndex.hasCompatible(scope, meta.statementKey);
       if (!hasMatchingOriginal) {
         addLifecycleWarning(
