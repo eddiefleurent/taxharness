@@ -16,6 +16,7 @@ export type AttachedIrsForm =
   | "f2106"
   | "f2210"
   | "f2441"
+  | "f2555"
   | "f3903"
   | "f4562"
   | "f461"
@@ -69,6 +70,7 @@ export const ATTACHED_IRS_FORMS: readonly AttachedIrsForm[] = [
   "f2106",
   "f2210",
   "f2441",
+  "f2555",
   "f3903",
   "f4562",
   "f461",

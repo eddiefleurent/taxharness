@@ -57,6 +57,7 @@ import type { SupportingFormFields } from "../../src/export/federal/supporting-k
 import { type TaxReturnInput, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn, type TaxCalculationResult } from "../../src/tax/engine.js";
 import * as deferralCases from "../helpers/acroform-deferral-case.js";
+import { form2555Cases } from "../helpers/form-2555-cases.js";
 
 const templates = ["public/forms/2025", "assets/forms/2025"].find((directory) => existsSync(directory));
 const templatesRequired = process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES === "1";
@@ -437,6 +438,7 @@ const cases = {
   "unreported tips and uncollected wages for both spouses": deferralCases.form4137And8919Case,
   "section 1256 contracts and canceled debt insolvency": deferralCases.form6781And982Case,
   ...deferralCases.lateSupportingCases,
+  ...form2555Cases,
 } satisfies Record<string, Omit<TaxReturnInputDraft, "taxYear">>;
 function withCopies(values: SupportingFormFields): FormFieldValues[] {
   return [values, ...(values.extraCopies ?? []).map((copy) => copy.values)];
@@ -504,6 +506,7 @@ const contracts: Contract[] = [
   ["f6781", (input, result) => withCopies(SUPPORTING_FORMS.f6781.map(input, result)), 12, 3],
   ["f982", (input, result) => withCopies(SUPPORTING_FORMS.f982.map(input, result)), 3, 1],
   ["f2106", (input, result) => withCopies(SUPPORTING_FORMS.f2106.map(input, result)), 14],
+  ["f2555", (input, result) => withCopies(SUPPORTING_FORMS.f2555.map(input, result)), 27, 3],
   ["f3903", (input, result) => withCopies(SUPPORTING_FORMS.f3903.map(input, result)), 5, 2],
   ["f1040sf", (input, result) => withCopies(SUPPORTING_FORMS.f1040sf.map(input, result)), 15, 2],
   ["f1040sj", (input, result) => withCopies(SUPPORTING_FORMS.f1040sj.map(input, result)), 23],

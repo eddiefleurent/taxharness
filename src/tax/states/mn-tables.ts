@@ -5,7 +5,13 @@ import { scheduleCProfitForOwner } from "../core/self-employment.js";
 import { bracketTable, computeBracketTaxCents, filerCount } from "./brackets.js";
 import type { StateFederalContext } from "./types.js";
 
-export { isMnRentersTaxYear, mnRentersCreditBracket, mnRentersHouseholdIncomeCents } from "./mn-renters-tables.js";
+export {
+  isMnRentersTaxYear,
+  type MnRentersFederalContext,
+  mnRentersAdditionsCents,
+  mnRentersCreditBracket,
+  mnRentersHouseholdIncomeCents,
+} from "./mn-renters-tables.js";
 
 interface StandardDeductionLimit {
   startCents: number;

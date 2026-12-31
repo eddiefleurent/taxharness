@@ -1,4 +1,3 @@
-import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
@@ -97,38 +96,6 @@ function ratio4Trunc(numCents: number, denCents: number): string {
   const scaled = Number((BigInt(Math.max(0, numCents)) * 10_000n) / BigInt(denCents));
   const clamped = Math.min(10_000, scaled);
   return `${Math.floor(clamped / 10_000)}.${String(clamped % 10_000).padStart(4, "0")}`;
-}
-
-function gaStandardAndExemptionCents(input: TaxReturnInputDraft): number {
-  const status = input.qualifyingSurvivingSpouse === true ? "hoh" : input.filingStatus;
-  const year = input.taxYear ?? 2025;
-  const standard =
-    year >= 2026
-      ? status === "mfj"
-        ? 3_000_000
-        : 1_500_000
-      : year >= 2024
-        ? status === "mfj"
-          ? 2_400_000
-          : 1_200_000
-        : status === "mfj"
-          ? 710_000
-          : status === "mfs"
-            ? 355_000
-            : 540_000;
-  const perDep = year >= 2026 ? 500_000 : year >= 2024 ? 400_000 : 300_000;
-  const depCents = perDep * (input.federalDependentCredits?.dependents?.length ?? 0);
-  const filerExemption = year < 2024 ? (status === "mfj" ? 740_000 : status === "mfs" ? 370_000 : 270_000) : 0;
-  const joint = status === "mfj";
-  const additionalStandard =
-    year < 2024
-      ? 130_000 *
-        ((isPrimaryAtLeastAge(input, 65) ? 1 : 0) +
-          (input.primaryBlind === true ? 1 : 0) +
-          (joint && isSpouseAtLeastAge(input, 65) ? 1 : 0) +
-          (joint && input.spouseBlind === true ? 1 : 0))
-      : 0;
-  return sumSafeCents([standard, additionalStandard, depCents, filerExemption]);
 }
 
 function pct2(numCents: number, denCents: number): string {
@@ -235,7 +202,7 @@ export function mapGa500FieldsPyNr(
   const G = GA_500_SCH3_FIELDS;
   const fedAgi = r.federal.agiCents;
   const totalAgi =
-    lineOf(s, "Sch 3 8A") ||
+    stateLineCents(s, "Sch 3 8A") ??
     Math.max(0, sumSafeCents([fedAgi, -treasuryObligationCentsOf(input), -(r.federal.socialSecurityTaxableCents ?? 0)]));
   const gaAgi = Math.min(totalAgi, lineOf(s, "Sch 3 8C"));
   const nonGaAgi = Math.max(0, sumSafeCents([totalAgi, -gaAgi]));
@@ -303,26 +270,6 @@ export function mapGa500FieldsPyNr(
       `GA_SCH3_PRORATION_RECONCILED: Schedule 3 Line 13 on this PDF export ($${w(sch3Prorated)}) is the engine prorated deductions and exemptions, which differs from Line 9 times Line 12 because the engine applies the exact income ratio; verify Schedule 3 Lines 9-14 before filing.`,
     );
   }
-  const tipsOvertimeCents =
-    (input.taxYear ?? 2025) >= 2026
-      ? sumSafeCents([input.obbbDeductions?.qualifiedTipsCents ?? 0, input.obbbDeductions?.qualifiedOvertimeCents ?? 0])
-      : 0;
   const itemizedGa = gaItemizes(parseExportInput(input), r.federal.deductionUsed === "itemized", r.federal.stateScheduleA);
-  const jointGa = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
-  const retirementPresentCents =
-    (r.federal.taxableIraAndPensionCents ?? 0) > 0 &&
-    ((input.primaryAge ?? 0) >= 62 ||
-      input.obbbDeductions?.primaryAge65OrOlder === true ||
-      (jointGa && ((input.spouseAge ?? 0) >= 62 || input.obbbDeductions?.spouseAge65OrOlder === true)))
-      ? 101
-      : 0;
-  const residualCents = itemizedGa
-    ? retirementPresentCents
-    : Math.max(retirementPresentCents, Math.max(0, sumSafeCents([sch3TotalDed, -gaStandardAndExemptionCents(input)])));
-  if (tipsOvertimeCents > 0 || residualCents > 100) {
-    warnings.push(
-      `GA_SCH3_L10_RETIREMENT_TIPS_FOLDED: Schedule 3 Line 10 on this PDF export ($${w(Math.max(0, sumSafeCents([sch3TotalDed, -depFull])))}) includes the Georgia retirement exclusion and any 2026 tips/overtime adjustments folded into the engine deductions total; verify the Schedule 3 Line 10 worksheet before filing.`,
-    );
-  }
   return { text, checkboxes: { ...base.checkboxes, [G.deductionType]: itemizedGa ? "I" : "S" }, warnings };
 }
