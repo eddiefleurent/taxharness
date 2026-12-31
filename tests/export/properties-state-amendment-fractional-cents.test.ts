@@ -10,6 +10,7 @@ import {
 } from "../../src/export/amendments/state-amendment-la-al-ar-ut-id-hi-ne-maps.js";
 import {
   DC_D40_AMENDED_FIELDS,
+  MT_FORM2_2026_AMENDED_FIELDS,
   MT_FORM2_AMENDED_FIELDS,
   planMtDeDcVtRiNdAmendment,
 } from "../../src/export/amendments/state-amendment-mt-de-dc-vt-ri-nd-maps.js";
@@ -17,6 +18,7 @@ import { type OfficialAmendedFormEntry, verifyReconciliation } from "../../src/e
 import { IA_1040_AMENDED_FIELDS, planWiInIaKsKyOrAmendment } from "../../src/export/amendments/state-amendment-wi-in-ia-ks-ky-or-maps.js";
 import { AL_FORM40_FIELDS } from "../../src/export/states/al-hi-field-maps.js";
 import { DC_D40_FIELDS, ID_40_FIELDS, MT_FORM2_FIELDS } from "../../src/export/states/id-dc-mt-field-maps.js";
+import { mtForm2FieldsForYear } from "../../src/export/states/mt-form2-field-map.js";
 import { RI_RI1040_FIELDS } from "../../src/export/states/nd-ri-field-maps.js";
 import { NE_1040N_FIELDS } from "../../src/export/states/ne-ky-in-field-maps.js";
 import { AR_AR1000F_FIELDS } from "../../src/export/states/ut-ar-field-maps.js";
@@ -39,11 +41,12 @@ interface AmendmentScenario {
   estimatedCents: number;
   priorPaidCents: number;
   priorOverpaymentCents: number;
+  taxYear?: 2025 | 2026;
 }
 
 function buildInput(s: AmendmentScenario, interestCents: number) {
   return AuditInputSchema.parse({
-    taxYear: 2025,
+    taxYear: s.taxYear ?? 2025,
     filingStatus: "single",
     state: s.state,
     ...(s.state === "IA" ? { iaSchoolDistrictSurtaxRate: 0 } : {}),
@@ -208,6 +211,36 @@ describe("State amendment PDF fractional-cent payment rounding", () => {
     });
     expect(verifyReconciliation(entry, entry.values)).toBeUndefined();
     assertExactWholeDollarPaymentFootings(state, entry);
+  });
+
+  it("excludes tax and withholding from base payments on 2026 Montana amended returns and reconciles strictly", () => {
+    const { entry } = runAmendment({
+      state: "MT",
+      taxYear: 2026,
+      roundingMode: "cents",
+      withheldCents: 200_049,
+      estimatedCents: 50_049,
+      priorPaidCents: 12_345,
+      priorOverpaymentCents: 6_750,
+    });
+    expect(verifyReconciliation(entry, entry.values)).toBeUndefined();
+    const F = mtForm2FieldsForYear(2026);
+    const A = MT_FORM2_2026_AMENDED_FIELDS;
+    const t = entry.values.text;
+    expect(intVal(t, F.taxAfterCredits)).toBeGreaterThan(0);
+    expect(intVal(t, F.totalWithholding)).toBeGreaterThan(0);
+    expect(intVal(t, F.totalPayments)).toBe(
+      intVal(t, F.totalWithholding) +
+        intVal(t, F.estimatedPayments) +
+        intVal(t, F.earnedIncomeCredit) +
+        intVal(t, A.priorPaid) -
+        intVal(t, A.priorOverpayment),
+    );
+    expect(intVal(t, F.totalPayments)).not.toBe(
+      intVal(t, F.taxAfterCredits) + intVal(t, F.totalWithholding) + intVal(t, A.priorPaid) - intVal(t, A.priorOverpayment),
+    );
+    expect(intVal(t, F.overpaid) - intVal(t, F.taxDue)).toBe(intVal(t, F.totalPayments) - intVal(t, F.taxAfterCredits));
+    expect(intVal(t, F.refund)).toBe(intVal(t, F.overpaid));
   });
 
   it.each(CENTS_STATES)("preserves exact cents for prior payments on %s in cents mode", (state) => {
