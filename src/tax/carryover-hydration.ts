@@ -67,29 +67,28 @@ export function hydrateCarryovers<T extends Partial<TaxReturnInputDraft>>(
     else if (has && existing.spouseForm8606?.priorBasisCents !== spouse) kept("spouse Form 8606 IRA basis");
   }
   const harbor = extract.safeHarbor;
-  if (harbor?.priorYearTaxCents !== undefined && harbor.priorYearAgiCents !== undefined) {
+  if (harbor && (existing.form2210 !== undefined || harbor.priorYearTaxCents !== undefined)) {
     const current = existing.form2210;
-    const taxConflict = current?.priorYearTaxCents !== undefined && current.priorYearTaxCents !== harbor.priorYearTaxCents;
-    const agiConflict = current?.priorYearAgiCents !== undefined && current.priorYearAgiCents !== harbor.priorYearAgiCents;
-    const statusConflict =
-      harbor.priorYearFilingStatus !== undefined &&
-      current?.priorYearFilingStatus !== undefined &&
-      current.priorYearFilingStatus !== harbor.priorYearFilingStatus;
-    const nextTax = current?.priorYearTaxCents === undefined || overwrite ? harbor.priorYearTaxCents : current.priorYearTaxCents;
-    const nextAgi = current?.priorYearAgiCents === undefined || overwrite ? harbor.priorYearAgiCents : current.priorYearAgiCents;
-    const nextStatus =
-      harbor.priorYearFilingStatus !== undefined && (current?.priorYearFilingStatus === undefined || overwrite)
-        ? harbor.priorYearFilingStatus
-        : current?.priorYearFilingStatus;
-    next.form2210 = {
-      ...current,
-      priorYearTaxCents: nextTax,
-      priorYearAgiCents: nextAgi,
-      ...(nextStatus !== undefined ? { priorYearFilingStatus: nextStatus } : {}),
-    };
-    if (!overwrite && (taxConflict || agiConflict)) kept("Form 2210 prior-year tax and AGI");
-    if (!overwrite && statusConflict)
-      warnings.push("Kept your entered Form 2210 prior-year filing status. The prior-year return shows a different filing status.");
+    const form2210 = { ...current };
+    const conflicts: string[] = [];
+    const tax = harbor.priorYearTaxCents;
+    if (tax !== undefined) {
+      if (current?.priorYearTaxCents === undefined || overwrite) form2210.priorYearTaxCents = tax;
+      else if (current.priorYearTaxCents !== tax) conflicts.push("tax");
+    }
+    const agi = harbor.priorYearAgiCents;
+    if (agi !== undefined) {
+      if (current?.priorYearAgiCents === undefined || overwrite) form2210.priorYearAgiCents = agi;
+      else if (current.priorYearAgiCents !== agi) conflicts.push("AGI");
+    }
+    if (conflicts.length > 0) kept(`Form 2210 prior-year ${conflicts.join(" and ")}`);
+    const status = harbor.priorYearFilingStatus;
+    if (status !== undefined) {
+      if (current?.priorYearFilingStatus === undefined || overwrite) form2210.priorYearFilingStatus = status;
+      else if (current.priorYearFilingStatus !== status)
+        warnings.push("Kept your entered Form 2210 prior-year filing status. The prior-year return shows a different filing status.");
+    }
+    next.form2210 = form2210;
   }
   const vintages = extract.foreignTaxCreditVintages;
   if (vintages?.length) {

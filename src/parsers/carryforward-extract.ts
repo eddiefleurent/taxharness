@@ -1,7 +1,6 @@
 import type { TaxReturnInputDraft } from "../tax/core/schemas.js";
 import type { PriorYearCarryoverExtract } from "../tax/filed-packet-evidence.js";
-import type { PriorYearCarryforward } from "./carryforward.js";
-import type { ForeignTaxVintageDraft } from "./carryforward-schemas.js";
+import type { ForeignTaxVintageDraft, PriorYearCarryforward } from "./carryforward-schemas.js";
 
 interface LedgerScalars {
   shortTermLossCarryforwardCents?: number;
@@ -27,12 +26,13 @@ interface CarryoverExtractBuildOptions {
 
 function buildSafeHarborExtract(carryforward: PriorYearCarryforward): PriorYearCarryoverExtract["safeHarbor"] {
   const { priorYearFederalTaxCents, priorYearAgiCents, filingStatus } = carryforward;
-  if (priorYearFederalTaxCents <= 0 && priorYearAgiCents === 0 && filingStatus === undefined) return undefined;
-  return {
-    priorYearTaxCents: priorYearFederalTaxCents,
-    priorYearAgiCents,
-    ...(filingStatus !== undefined ? { priorYearFilingStatus: filingStatus } : {}),
+  if ((priorYearFederalTaxCents ?? 0) === 0 && (priorYearAgiCents ?? 0) === 0 && filingStatus === undefined) return undefined;
+  const harbor = {
+    ...(priorYearFederalTaxCents !== undefined && { priorYearTaxCents: priorYearFederalTaxCents }),
+    ...(priorYearAgiCents !== undefined && { priorYearAgiCents }),
+    ...(filingStatus !== undefined && { priorYearFilingStatus: filingStatus }),
   };
+  return harbor;
 }
 
 export function carryoverExtractFromCarryforward(

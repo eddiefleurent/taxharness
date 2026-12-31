@@ -165,10 +165,13 @@ function summaryParts(carryforward: PriorYearCarryforwardSummary): string[] {
   if (spouseIraBasis > 0) parts.push(`Spouse Form 8606 IRA basis ${formatUsd(spouseIraBasis)}`);
   const deferredWashBasis = carryforward.deferredWashSaleBasisCents ?? 0;
   if (deferredWashBasis > 0) parts.push(`deferred wash-sale basis ${formatUsd(deferredWashBasis)}`);
-  if (carryforward.priorYearFederalTaxCents > 0 || carryforward.priorYearAgiCents !== 0) {
-    parts.push(
-      `Form 2210 prior tax ${formatUsd(carryforward.priorYearFederalTaxCents)} / AGI ${formatUsd(carryforward.priorYearAgiCents)}`,
-    );
+  const { priorYearFederalTaxCents: priorTax, priorYearAgiCents: priorAgi } = carryforward;
+  if ((priorTax ?? 0) > 0 || (priorAgi ?? 0) !== 0) {
+    const amounts = [
+      ...(priorTax !== undefined ? [`prior tax ${formatUsd(priorTax)}`] : []),
+      ...(priorAgi !== undefined ? [`AGI ${formatUsd(priorAgi)}`] : []),
+    ];
+    parts.push(`Form 2210 ${amounts.join(" / ")}`);
   }
   return parts;
 }

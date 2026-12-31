@@ -10,6 +10,7 @@ import {
   CarryforwardPayloadSchema,
   type DeferredWashSaleLotSummary,
   MAX_DEFERRED_WASH_SALE_LOTS,
+  type PriorYearCarryforward,
 } from "./carryforward-schemas.js";
 
 export { carryoverExtractFromCarryforward } from "./carryforward-extract.js";
@@ -20,6 +21,7 @@ export {
   extractScalarsFromLedger,
   extractVintagesFromLedger,
   type ForeignTaxVintageDraft,
+  type PriorYearCarryforward,
   REJECTED_LEDGER_WARNING,
   REJECTED_VINTAGES_WARNING,
   rejectedExtrasWarnings,
@@ -29,25 +31,6 @@ export {
 
 export class CarryforwardImportError extends Error {
   override name = "CarryforwardImportError";
-}
-
-export interface PriorYearCarryforward {
-  schemaVersion: typeof CARRYFORWARD_SCHEMA_VERSION;
-  priorTaxYear?: number;
-  filingStatus?: FilingStatus;
-  shortTermLossCarryforwardCents: number;
-  longTermLossCarryforwardCents: number;
-  priorYearFederalTaxCents: number;
-  priorYearAgiCents: number;
-  amtCreditCarryforwardCents: number;
-  passiveActivityLossCarryforwardCents: number;
-  charitableContributionCarryoverCents: number;
-  qbiLossCarryforwardCents: number;
-  qbiSstbLossCarryforwardCents?: number;
-  traditionalIraBasisCarryforwardCents?: number;
-  spouseForm8606BasisCarryforwardCents?: number;
-  deferredWashSaleBasisCents?: number;
-  deferredWashSaleLots?: DeferredWashSaleLotSummary[];
 }
 
 export interface SafeHarborSummary {
@@ -221,8 +204,8 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
     summary?.qbiLossCarryforwardOutCents ?? 0,
   );
   const qbiSstbLossCarryforwardCents = data.qbiSstbLossCarryforwardCents ?? summary?.qbiSstbLossCarryforwardOutCents ?? 0;
-  const priorYearFederalTaxCents = data.priorYearFederalTaxCents ?? summary?.totalTaxCents ?? 0;
-  const priorYearAgiCents = data.priorYearAgiCents ?? summary?.agiCents ?? 0;
+  const priorYearFederalTaxCents = data.priorYearFederalTaxCents ?? summary?.totalTaxCents;
+  const priorYearAgiCents = data.priorYearAgiCents ?? summary?.agiCents;
   const amtCreditCarryforwardCents = data.amtCreditCarryforwardCents ?? Math.max(0, summary?.amtCreditCarryforwardOutCents ?? 0);
   const traditionalIraBasisCarryforwardCents =
     data.traditionalIraBasisCarryforwardCents ?? Math.max(0, summary?.form8606?.remainingBasisCarryforwardCents ?? 0);
@@ -264,7 +247,7 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
         ? sumSafeCents(explicitWashLots.map((lot) => lot.basisAdjustmentCents))
         : (snapshotWashSaleBasisCents ?? 0));
     sumSafeCents([shortTermLossCarryforwardCents, longTermLossCarryforwardCents]);
-    safeHarbor = computeSafeHarbor(priorYearFederalTaxCents, priorYearAgiCents, filingStatus);
+    safeHarbor = computeSafeHarbor(priorYearFederalTaxCents ?? 0, priorYearAgiCents ?? 0, filingStatus);
   } catch (error) {
     throw new CarryforwardImportError(error instanceof Error ? error.message : "Carryforward amount exceeds safe integer cent range", {
       cause: error,
@@ -277,8 +260,8 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
     ...(filingStatus !== undefined ? { filingStatus } : {}),
     shortTermLossCarryforwardCents,
     longTermLossCarryforwardCents,
-    priorYearFederalTaxCents,
-    priorYearAgiCents,
+    ...(priorYearFederalTaxCents !== undefined && { priorYearFederalTaxCents }),
+    ...(priorYearAgiCents !== undefined && { priorYearAgiCents }),
     amtCreditCarryforwardCents,
     passiveActivityLossCarryforwardCents,
     charitableContributionCarryoverCents,

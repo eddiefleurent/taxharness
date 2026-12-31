@@ -266,4 +266,72 @@ describe("unified Form 2210 safe harbor carryover hydration", () => {
       { numRuns: 50 },
     );
   });
+
+  it("never fabricates or overwrites prior-year tax and AGI from a loss-only carryforward with a filing status", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 500_000 }),
+        fc.constantFrom(...FILING_STATUSES),
+        fc.integer({ min: 1, max: 3_000_000 }),
+        fc.integer({ min: 1, max: 20_000_000 }),
+        (loss, status, enteredTax, enteredAgi) => {
+          const cf = parsePriorYearCarryforward({
+            schemaVersion: 1,
+            priorTaxYear: 2024,
+            filingStatus: status,
+            shortTermLossCarryforwardCents: loss,
+          }).carryforward;
+          const empty: TaxReturnInputDraft = { taxYear: 2025, filingStatus: "single", state: "none" };
+          const entered: TaxReturnInputDraft = { ...empty, form2210: { priorYearTaxCents: enteredTax, priorYearAgiCents: enteredAgi } };
+          for (const merge of [
+            (input: TaxReturnInputDraft) => mergeCarryforwardExtras(input, cf, undefined, 2025),
+            (input: TaxReturnInputDraft) => applyCarryforwardToInput(input, cf),
+            (input: TaxReturnInputDraft) => mergeCarryforwardIntoTaxInput(input, cf, { overwriteNonZero: true }),
+          ]) {
+            expect(merge(empty).form2210).toBeUndefined();
+            expect(merge(entered).form2210).toEqual({
+              priorYearTaxCents: enteredTax,
+              priorYearAgiCents: enteredAgi,
+              priorYearFilingStatus: status,
+            });
+          }
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  it("imports only the reported amounts and names only the entered amounts it kept", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 3_000_000 }),
+        fc.integer({ min: 0, max: 20_000_000 }),
+        fc.integer({ min: 1, max: 500_000 }),
+        (tax, agi, delta) => {
+          const harbor = { safeHarbor: { priorYearTaxCents: tax + delta, priorYearAgiCents: agi + delta } };
+          const message = (fields: string) =>
+            `Kept your entered Form 2210 prior-year ${fields}. The prior-year return shows a different amount.`;
+          const draft = (form2210: TaxReturnInputDraft["form2210"]): TaxReturnInputDraft => ({ taxYear: 2025, form2210 });
+
+          const agiOnly = hydrateCarryovers(draft({ priorYearAgiCents: agi }), harbor);
+          expect(agiOnly.nextInput.form2210).toEqual({ priorYearTaxCents: tax + delta, priorYearAgiCents: agi });
+          expect(agiOnly.warnings).toEqual([message("AGI")]);
+
+          const taxOnly = hydrateCarryovers(draft({ priorYearTaxCents: tax }), harbor);
+          expect(taxOnly.nextInput.form2210).toEqual({ priorYearTaxCents: tax, priorYearAgiCents: agi + delta });
+          expect(taxOnly.warnings).toEqual([message("tax")]);
+
+          const both = hydrateCarryovers(draft({ priorYearTaxCents: tax, priorYearAgiCents: agi }), harbor);
+          expect(both.warnings).toEqual([message("tax and AGI")]);
+
+          const fresh: TaxReturnInputDraft = { taxYear: 2025 };
+          expect(hydrateCarryovers(fresh, { safeHarbor: { priorYearAgiCents: agi } }).nextInput.form2210).toBeUndefined();
+          expect(hydrateCarryovers(fresh, { safeHarbor: { priorYearTaxCents: tax } }).nextInput.form2210).toEqual({
+            priorYearTaxCents: tax,
+          });
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
 });
