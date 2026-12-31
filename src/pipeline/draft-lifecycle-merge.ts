@@ -133,6 +133,13 @@ function ownerHintOfDraftRecord(record: object): "primary" | "spouse" | "joint" 
   return hint === "primary" || hint === "spouse" || hint === "joint" ? hint : null;
 }
 
+const LOT_DOCUMENT_ID_PREFIX = /^(doc:[0-9a-f]{16}(?=:)|import-\d+(?=-))/;
+
+function lotDocumentOf(record: object, source?: PdfSource): string {
+  if (source) return `upload-${source.uploadIndex}`;
+  return LOT_DOCUMENT_ID_PREFIX.exec(strProp(record, "id") ?? "")?.[1] ?? "";
+}
+
 function lifecycleMetaFor(
   record: object,
   kind: LifecycleDraftKind,
@@ -145,7 +152,9 @@ function lifecycleMetaFor(
   const ownerHint = ownerHintOfDraftRecord(record);
   const broker = kind === "capitalLots" ? normalizeLifecycleParty(strProp(record, "broker") ?? "") : "";
   const statementKey =
-    kind === "capitalLots" ? `${batch}:${broker}:${account ?? ""}:${recipient ?? ""}:${ownerHint ?? ""}` : `${batch}:${index}`;
+    kind === "capitalLots"
+      ? `${batch}:${lotDocumentOf(record, source)}:${broker}:${account ?? ""}:${recipient ?? ""}:${ownerHint ?? ""}`
+      : `${batch}:${index}`;
   return {
     lifecycle: isCorrectedDraftRecord(record) ? "corrected" : "normal",
     account,
