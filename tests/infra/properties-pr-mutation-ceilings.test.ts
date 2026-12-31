@@ -284,6 +284,7 @@ describe("pull_request mutation lanes enforce whole-module kill ceilings", () =>
     const ci = parse(readFileSync(".github/workflows/ci.yml", "utf8")) as { jobs: { verify: { steps: Step[] } } };
     const verifyStep = ci.jobs.verify.steps.find((step) => step.name === "Verify all required checks succeeded");
     expect(verifyStep?.env?.PR_RUN_MUTATION).toBe("$" + "{{ needs.pr-plan.outputs.run_mutation }}");
+    expect(verifyStep?.env?.PR_LANES).toBe("$" + "{{ needs.pr-plan.outputs.lanes }}");
     expect(verifyStep?.env?.FORMAL_MUTATION_NEEDED).toBe("$" + "{{ needs.formal-mutation-oracles.outputs.needed }}");
     const script = verifyStep?.run ?? "exit 1";
 
@@ -309,6 +310,7 @@ describe("pull_request mutation lanes enforce whole-module kill ceilings", () =>
         FORMAL_MUTATION: isPr ? "skipped" : "success",
         FORMAL_MUTATION_SUMMARY: "success",
         PR_RUN_MUTATION: isPr ? "true" : "",
+        PR_LANES: isPr ? '["checks","tests:1/1"]' : "",
         FORMAL_MUTATION_NEEDED: isPr ? "" : "true",
         ...overrides,
       };
@@ -337,6 +339,10 @@ describe("pull_request mutation lanes enforce whole-module kill ceilings", () =>
       ["pull_request", { PR_RUN_MUTATION: "false" }],
       ["pull_request", { ...planSkipped, PR_PLAN: "failure" }],
       ["pull_request", { ...planSkipped, PR_PLAN: "cancelled" }],
+      ["pull_request", { PR_LANES: "" }],
+      ["pull_request", { PR_LANES: '["tests:1/1"]' }],
+      ["pull_request", { PR_LANES: "[]" }],
+      ["pull_request", { PR_LANES: '{"checks":true}' }],
       ["push", { FORMAL_MUTATION_NEEDED: "", FORMAL_MUTATION: "skipped", FORMAL_MUTATION_SUMMARY: "skipped" }],
       ["push", { FORMAL_MUTATION_NEEDED: "true", FORMAL_MUTATION: "skipped", FORMAL_MUTATION_SUMMARY: "skipped" }],
       [

@@ -5,7 +5,7 @@ import path from "node:path";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EQUIVALENT_MUTANTS } from "../../formal/mutation/equivalent-mutants.ts";
-import { isJudgeFile, stripOracleDirArgs } from "../../formal/mutation/main-judge.ts";
+import { changedJudgeFiles, isJudgeFile, judgeFilesAt, stripOracleDirArgs } from "../../formal/mutation/main-judge.ts";
 import {
   compareRules,
   disprovedClaimErrors,
@@ -20,6 +20,10 @@ const RULES_CLI = "formal/mutation/check-mutation-rules.ts";
 const LIMITS = "formal/mutation/mutation-limits.ts";
 const RULES = "formal/mutation/mutation-rules.ts";
 const GUARD = "tests/infra/properties-mutation-rules.test.ts";
+const PR_PLAN_GUARD = "tests/infra/properties-pr-plan.test.ts";
+const PR_LANES_GUARD = "tests/infra/properties-pr-check-lanes.test.ts";
+const PR_PLAN = "scripts/verify/pr-plan.ts";
+const PR_LANES = "scripts/verify/pr-check-lanes.ts";
 const directories: string[] = [];
 
 afterAll(() => {
@@ -199,6 +203,9 @@ describe("mutation rule comparison", () => {
     ]) {
       expect(isJudgeFile(`formal/mutation/${file}`)).toBe(true);
     }
+    expect(isJudgeFile(PR_PLAN)).toBe(true);
+    expect(isJudgeFile(PR_LANES)).toBe(true);
+    expect(isJudgeFile("scripts/verify/pr-check.ts")).toBe(false);
   });
 });
 
@@ -277,6 +284,19 @@ it("still rejects a raised ceiling", () => {
   expect(compareRules({ limits, modules: new Map() }, head as never, facts as never).length).toBeGreaterThan(0);
 });
 `;
+const SMALL_PR_PLAN_TEST = `import { expect, it } from "vitest";
+import { planPrLanes } from "../../scripts/verify/pr-plan.js";
+it("always keeps checks lane in planner", () => {
+  expect(planPrLanes({ base: "base", changed: ["NOTICE"], affected: null }).lanes).toContain("checks");
+});
+`;
+const SMALL_PR_LANES_TEST = `import { expect, it } from "vitest";
+import { laneForStep } from "../../scripts/verify/pr-check-lanes.js";
+it("maps mutation steps to their lanes", () => {
+  expect(laneForStep("mutation-rules")).toBe("checks");
+  expect(laneForStep("formal-mutation")).toBe("mutation");
+});
+`;
 const raiseProbeCeiling = (text: string): string => text.replace(/("src\/tax\/core\/tapers\.ts": )0/, "$11");
 const blindRules = (text: string): string =>
   text.replace(/(export function compareRules\([^)]*\): string\[\] \{)/, "$1\n  if (main !== undefined) return [];");
@@ -311,6 +331,8 @@ describe.concurrent("mutation rules on a real change", () => {
       symlinkSync(path.join(ROOT, entry), path.join(template.dir, entry), "dir");
     }
     template.write(GUARD, SMALL_GUARD_TEST);
+    template.write(PR_PLAN_GUARD, SMALL_PR_PLAN_TEST);
+    template.write(PR_LANES_GUARD, SMALL_PR_LANES_TEST);
     template.write("NOTICE", "taxharness\n");
     template.write(".gitignore", "node_modules\n.cache\nformal/.claim-finds\n");
     symlinkSync(path.join(ROOT, "node_modules"), path.join(template.dir, "node_modules"), "dir");
@@ -379,6 +401,58 @@ describe.concurrent("mutation rules on a real change", () => {
     const { status, output } = await repo.runAsync(RULES_CLI);
     expect(output).toContain('loses the test "still rejects a raised ceiling"');
     expect(output).toContain(`no longer runs ${RULES_CLI}`);
+    expect(status).toBe(1);
+  }, 60_000);
+
+  it("rejects pr-plan.ts edits that omit checks or disable run_mutation while judging with main", async () => {
+    const dropChecks = cloneRepo();
+    dropChecks.change({ [PR_PLAN]: (text) => text.replace('const lanes = ["checks"];', "const lanes: string[] = [];") });
+    expect(changedJudgeFiles(dropChecks.dir, "base")).toEqual([PR_PLAN]);
+    expect(judgeFilesAt(dropChecks.dir, "base")).not.toContain(PR_PLAN);
+    const checksRes = await dropChecks.runAsync(RULES_CLI);
+    expect(checksRes.output).toContain("main's version judges it");
+    expect(checksRes.output).toContain('RULE: scripts/verify/pr-plan.ts omits the "checks" lane for NOTICE.');
+    expect(checksRes.output).toContain('RULE: scripts/verify/pr-plan.ts omits the "checks" lane for src/tax/engine.ts.');
+    expect(checksRes.output).toContain('RULE: scripts/verify/pr-plan.ts omits the "checks" lane for formal/mutation/mutation-limits.ts.');
+    expect(checksRes.output).toContain('RULE: scripts/verify/pr-plan.ts omits the "checks" lane for changed: null.');
+    expect(checksRes.output).toContain("The edited judge fails main's own guard tests");
+    expect(checksRes.status).toBe(1);
+
+    const dropMutation = cloneRepo();
+    dropMutation.change({ [PR_PLAN]: (text) => text.replace("run_mutation: runMutation", "run_mutation: false") });
+    const mutRes = await dropMutation.runAsync(RULES_CLI);
+    expect(mutRes.output).toContain("main's version judges it");
+    expect(mutRes.output).toContain("RULE: scripts/verify/pr-plan.ts sets run_mutation to false for src/tax/engine.ts.");
+    expect(mutRes.output).toContain("RULE: scripts/verify/pr-plan.ts sets run_mutation to false for formal/mutation/mutation-limits.ts.");
+    expect(mutRes.output).toContain("RULE: scripts/verify/pr-plan.ts sets run_mutation to false for changed: null.");
+    expect(mutRes.status).toBe(1);
+  }, 120_000);
+
+  it("rejects pr-check-lanes.ts edits that remap mutation-rules or formal-mutation while judging with main", async () => {
+    const repo = cloneRepo();
+    repo.change({
+      [PR_LANES]: (text) =>
+        text.replace('"formal-mutation": "mutation"', '"formal-mutation": "tests"').replace('?? "checks"', '?? "tests"'),
+    });
+    expect(changedJudgeFiles(repo.dir, "base")).toEqual([PR_LANES]);
+    expect(judgeFilesAt(repo.dir, "base")).not.toContain(PR_LANES);
+    const { status, output } = await repo.runAsync(RULES_CLI);
+    expect(output).toContain("main's version judges it");
+    expect(output).toContain('RULE: scripts/verify/pr-check-lanes.ts maps mutation-rules to "tests" instead of "checks".');
+    expect(output).toContain('RULE: scripts/verify/pr-check-lanes.ts maps formal-mutation to "tests" instead of "mutation".');
+    expect(output).toContain("The edited judge fails main's own guard tests");
+    expect(status).toBe(1);
+  }, 120_000);
+
+  it("rejects deleted test titles in pr-plan and pr-check-lanes guard tests", async () => {
+    const repo = cloneRepo();
+    repo.change({
+      [PR_PLAN_GUARD]: (text) => text.replace("always keeps checks lane in planner", "renamed planner test"),
+      [PR_LANES_GUARD]: (text) => text.replace("maps mutation steps to their lanes", "renamed lanes test"),
+    });
+    const { status, output } = await repo.runAsync(RULES_CLI);
+    expect(output).toContain(`${PR_PLAN_GUARD} loses the test "always keeps checks lane in planner"`);
+    expect(output).toContain(`${PR_LANES_GUARD} loses the test "maps mutation steps to their lanes"`);
     expect(status).toBe(1);
   }, 60_000);
 });
