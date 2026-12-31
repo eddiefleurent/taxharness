@@ -303,6 +303,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/prior_packet_rollover.py": "full-suite",
   "formal/z3/proof_cache.py": "full-suite",
   "formal/z3/proof_sync_gate.py": "full-suite",
+  "formal/z3/proof_sync_map.py": "full-suite",
   "formal/z3/qbi_boundary_cases.py": "full-suite",
   "formal/z3/qcd_sync.py": "full-suite",
   "formal/z3/qdcg.py": "full-suite",

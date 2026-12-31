@@ -178,12 +178,15 @@ test:
 golden:
 	$(Q)$(BUN_RUN) golden
 
-.PHONY: check-active-docs check-coverage-tracker evidence-rollover
+.PHONY: check-active-docs check-coverage-tracker check-proof-sync-gate evidence-rollover
 check-active-docs:
 	$(BUN) --no-env-file scripts/verify/check-active-docs.ts
 
 check-coverage-tracker:
 	$(Q)$(BUN_RUN) check:coverage-tracker
+
+check-proof-sync-gate:
+	$(Q)PYTHONDONTWRITEBYTECODE=1 python3 -S formal/z3/proof_sync_gate.py --self-test
 
 evidence-rollover:
 	$(BUN) --no-env-file scripts/e2e/evidence.ts rollover

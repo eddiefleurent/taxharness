@@ -323,7 +323,9 @@ jobs:
           PR_BASE_REF: ${{ github.base_ref }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -S formal/z3/proof_sync_gate.py --base "origin/$PR_BASE_REF"
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 -S formal/z3/proof_sync_gate.py --self-test
+          PYTHONDONTWRITEBYTECODE=1 python3 -S formal/z3/proof_sync_gate.py --base "origin/$PR_BASE_REF"
 
       # The nightly sweep tries new inputs on every harmless claim. What it disproves is saved here,
       # so the next PR fails until the claim is gone.
@@ -609,6 +611,9 @@ jobs:
           restore-keys: |
             semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-${{ hashFiles('semguard.toml', '.semguard/rules/**') }}-
             semguard-cache-${{ runner.os }}-${{ runner.arch }}-0.11.0-
+
+      - name: Self-test proof sync gate
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -S formal/z3/proof_sync_gate.py --self-test
 
       - name: Required static checks
         run: make check-static RUFF="$RUNNER_TEMP/taxharness-ruff/bin/ruff"

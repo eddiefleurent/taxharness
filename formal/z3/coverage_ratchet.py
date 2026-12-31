@@ -43,7 +43,7 @@ UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset({
 })
 
 _ES_FROM_IMPORT_RE = re.compile(
-    r"""(?m)^\s*(?:import|export)\s+(?!type\b)(?:[^;\n]*?\bfrom\s+|\{[^;]*?\}\s*from\s+)["']([^"']+)["']""",
+    r"""(?m)(?:^|;)\s*(?:import|export)\s+(?!type\b)(?:[^;\n]*?\bfrom\s+|\{[^;]*?\}\s*from\s+)["']([^"']+)["']""",
 )
 _ES_SIDE_EFFECT_IMPORT_RE = re.compile(r"""(?m)^\s*import\s+["']([^"']+)["']""")
 
