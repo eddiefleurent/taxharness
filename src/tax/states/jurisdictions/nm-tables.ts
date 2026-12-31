@@ -2,8 +2,8 @@ import type { EngineWarning } from "../../core/engine-warning.js";
 import { d } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput, TaxYear } from "../../core/schemas.js";
+import type { StateReturnLine } from "../../core/state-types.js";
 import { isJointSpouseReturn } from "../brackets.js";
-import type { StateFederalContext } from "../types.js";
 
 const NM_LICTR_UPPER_BOUNDS_DOLLARS = [
   1_000, 1_500, 2_500, 7_500, 8_000, 9_000, 10_000, 11_500, 13_000, 14_500, 16_500, 18_000, 19_500, 21_000, 23_000, 24_500, 26_000, 27_500,
@@ -183,18 +183,49 @@ export function nmChildDayCareCreditCents(
   return applyRate(netCents, 1n, separateDivisor);
 }
 
+import type { StateFederalContext } from "../types.js";
+
+export function buildNmPartYearLines(
+  baseLines: readonly StateReturnLine[],
+  credits: { lictrCents: number; wftcCents: number; wftcPct: bigint; ctcCents: number; childDayCareCents: number },
+  netTaxCents: number,
+): StateReturnLine[] {
+  return [
+    ...baseLines,
+    ...(credits.lictrCents > 0 ? [{ line: "24", label: "Low-income comprehensive tax rebate", amountCents: credits.lictrCents }] : []),
+    ...(credits.wftcCents > 0
+      ? [{ line: "25", label: `Working families tax credit (${credits.wftcPct}%)`, amountCents: credits.wftcCents }]
+      : []),
+    ...(credits.ctcCents > 0 ? [{ line: "26", label: "New Mexico child tax credit", amountCents: credits.ctcCents }] : []),
+    ...(credits.childDayCareCents > 0
+      ? [{ line: "CDCC", label: "New Mexico child day care credit", amountCents: credits.childDayCareCents }]
+      : []),
+    { line: "NetTax", label: "New Mexico tax after refundable credits", amountCents: netTaxCents },
+  ];
+}
+
 export function buildNmWarnings(params: {
   input: TaxReturnInput;
   federal: StateFederalContext;
   muniInterestWarnings: readonly EngineWarning[];
   childDayCareCents: number;
   lictrCents: number;
+  lictrDurationUnverified?: boolean;
   primaryCentenarian: boolean;
   spouseCentenarian: boolean;
   netLtcgCents: number;
 }): EngineWarning[] {
-  const { input, federal, muniInterestWarnings, childDayCareCents, lictrCents, primaryCentenarian, spouseCentenarian, netLtcgCents } =
-    params;
+  const {
+    input,
+    federal,
+    muniInterestWarnings,
+    childDayCareCents,
+    lictrCents,
+    lictrDurationUnverified,
+    primaryCentenarian,
+    spouseCentenarian,
+    netLtcgCents,
+  } = params;
   const warnings: EngineWarning[] = [...muniInterestWarnings];
   if (childDayCareCents > 0) {
     warnings.push({
@@ -209,6 +240,13 @@ export function buildNmWarnings(params: {
       message:
         "New Mexico LICTR Modified Gross Income (MGI) includes public assistance and other nontaxable income not modeled here; verify total MGI on Schedule PIT-RC before claiming.",
     });
+    if (lictrDurationUnverified) {
+      warnings.push({
+        code: "NM_LICTR_RESIDENCY_DURATION_REVIEW",
+        message:
+          "New Mexico LICTR requires physical presence in New Mexico for at least 6 months (183 days) during the tax year; enter residentDays, residentMonths, or move dates to verify eligibility before claiming.",
+      });
+    }
   }
   const retirementIncomeCents = sumSafeCents([
     Math.max(0, federal.primaryTaxableNonIraPensionCents ?? 0),

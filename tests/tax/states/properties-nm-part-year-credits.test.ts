@@ -221,4 +221,59 @@ describe("New Mexico part-year refundable credits are not prorated by Schedule P
     expect(partYear.refundableCreditsCents).toBe(fullCredits);
     expect(partYear.refundCents).toBe(fullCredits);
   });
+
+  it("keeps part-year worksheet Tax equal to Full * Ratio and itemizes refundable credits before NetTax", () => {
+    const base = nmFamilyDraft(2025, "cents", d(40_000), 2, d(1_000));
+    const partYear = nmStateRow({
+      ...base,
+      partYearStates: [{ state: "NM", residency: "part_year", residentDays: 200, apportionmentRatio: 0.8 }],
+    });
+    const fullLine = partYear.lines.find((line) => line.line === "Full")?.amountCents ?? -1;
+    const taxLine = partYear.lines.find((line) => line.line === "Tax")?.amountCents ?? -1;
+    const netTaxLine = partYear.lines.find((line) => line.line === "NetTax")?.amountCents ?? -1;
+    const itemizedCredits = sumSafeCents([
+      partYear.lines.find((line) => line.line === "24")?.amountCents ?? 0,
+      partYear.lines.find((line) => line.line === "25")?.amountCents ?? 0,
+      partYear.lines.find((line) => line.line === "26")?.amountCents ?? 0,
+      partYear.lines.find((line) => line.line === "CDCC")?.amountCents ?? 0,
+    ]);
+    const expectedApportionedTax = roundRatio(fullLine, 80n, 100n, "cents");
+
+    expect(fullLine).toBeGreaterThan(0);
+    expect(itemizedCredits).toBeGreaterThan(0);
+    expect(taxLine).toBe(expectedApportionedTax);
+    expect(itemizedCredits).toBe(sumSafeCents([partYear.absorbedRefundableCreditsCents ?? 0, partYear.refundableCreditsCents ?? 0]));
+    expect(netTaxLine).toBe(partYear.totalTaxCents);
+    expect(netTaxLine).toBe(Math.max(0, sumSafeCents([taxLine, -itemizedCredits])));
+  });
+
+  it("warns when a part-year NM filer claims LICTR without stay duration and respects move dates", () => {
+    const base = nmFamilyDraft(2025, "cents", d(25_000), 2);
+    const ratioOnly = nmStateRow({ ...base, partYearStates: [{ state: "NM", residency: "part_year", apportionmentRatio: 0.4 }] });
+    const withDays = nmStateRow({
+      ...base,
+      partYearStates: [{ state: "NM", residency: "part_year", residentDays: 183, apportionmentRatio: 0.4 }],
+    });
+    const withMonths = nmStateRow({
+      ...base,
+      partYearStates: [{ state: "NM", residency: "part_year", residentMonths: 6, apportionmentRatio: 0.4 }],
+    });
+    const withLongDates = nmStateRow({
+      ...base,
+      partYearStates: [{ state: "NM", residency: "part_year", startDate: "2025-01-01", endDate: "2025-07-02", apportionmentRatio: 0.5 }],
+    });
+    const withShortDates = nmStateRow({
+      ...base,
+      partYearStates: [{ state: "NM", residency: "part_year", startDate: "2025-01-01", endDate: "2025-07-01", apportionmentRatio: 0.5 }],
+    });
+
+    expect(ratioOnly.lines.find((line) => line.line === "24")?.amountCents ?? 0).toBeGreaterThan(0);
+    expect(ratioOnly.warnings.map((w) => w.code)).toContain("NM_LICTR_RESIDENCY_DURATION_REVIEW");
+    expect(withDays.warnings.map((w) => w.code)).not.toContain("NM_LICTR_RESIDENCY_DURATION_REVIEW");
+    expect(withMonths.warnings.map((w) => w.code)).not.toContain("NM_LICTR_RESIDENCY_DURATION_REVIEW");
+    expect(withLongDates.lines.find((line) => line.line === "24")?.amountCents ?? 0).toBeGreaterThan(0);
+    expect(withLongDates.warnings.map((w) => w.code)).not.toContain("NM_LICTR_RESIDENCY_DURATION_REVIEW");
+    expect(withShortDates.lines.find((line) => line.line === "24")?.amountCents ?? 0).toBe(0);
+    expect(withShortDates.warnings.map((w) => w.code)).not.toContain("NM_LICTR_RESIDENCY_DURATION_REVIEW");
+  });
 });
