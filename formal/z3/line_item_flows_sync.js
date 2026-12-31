@@ -1,11 +1,14 @@
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
+import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { schedule8812Exclusions } from "../../src/tax/dependent-credits-special.ts";
 import { calculateReturn } from "../../src/tax/engine.ts";
+import { calculateFederalIncomeSources } from "../../src/tax/federal-income-sources.ts";
 import { investmentCapitalGains } from "../../src/tax/form-4952.ts";
 import { calculateForm8396CurrentYear, finalizeForm8396Credit } from "../../src/tax/form-8396.ts";
 import { k1ScheduleSeCents } from "../../src/tax/k1-self-employment.ts";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../../src/tax/obbb-deductions.ts";
+import { evaluateNolForAdjustedIncome } from "../../src/tax/pre-nol-deductions.ts";
 import { allocateCentsByBigIntWeights } from "../../src/tax/qbi-shared-deductions.ts";
 
 function mortgageCredit(c, math) {
@@ -50,14 +53,22 @@ function investmentGains({ combined, longTerm, scheduleD, homeSale, conversion }
   });
 }
 
-function preNolIncome(c) {
-  const { federal } = calculateReturn({
+function preNolIncome(c, math) {
+  const input = TaxReturnInputSchema.parse({
     taxYear: 2025, filingStatus: c.status, roundingMode: c.mode, state: "none",
     w2s: [{ id: "w", owner: "primary", employer: "Synthetic", box1WagesCents: c.wages, box2FedWithheldCents: 0 }],
     obbbDeductions: { qualifiedTipsCents: c.tips, qualifiedOvertimeCents: c.overtime },
     nolCarryforward: { pre2018CarryforwardCents: c.pre2018, post2017CarryforwardCents: c.post2017 },
   });
-  const nol = federal.nolCarryforward;
+  const params = taxParamsFor(2025, c.status);
+  const sources = calculateFederalIncomeSources(input, params, math);
+  const { nolCarryforward: nol } = evaluateNolForAdjustedIncome(input, params, sources.wagesBeforeTipsCents, math, {
+    sources,
+    f8815: { taxableInterestCents: sources.taxableInterestCents, usTreasuryInterestCents: sources.usTreasuryInterestCents },
+    adj: { form461: { excessBusinessLossCents: 0 } },
+    specialLine16Extras: {},
+    unmergedK1CharitableCashCents: 0,
+  });
   if (!nol) return null;
   return {
     taxableIncomeBeforeNolCents: nol.taxableIncomeBeforeNolCents, pre2018AllowedCents: nol.pre2018AllowedCents,
