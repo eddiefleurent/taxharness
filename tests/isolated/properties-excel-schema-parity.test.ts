@@ -303,4 +303,231 @@ describe("Excel 1099 schema-parity boxes, payer fallback, unrecognized rows, and
       expect(result.capitalLots[1]?.quantity).toBe(0.12345678);
     }
   });
+
+  it("Property: multi-payer sheets preserve per-block payers and identities across .xlsx and .xls and honor options.broker", async () => {
+    const normalizePayer = (name: string) => name.toLowerCase().replace(/[.,]/g, "").replace(/\s+/g, " ").trim();
+    const payerPairArb = fc
+      .tuple(
+        fc.constantFrom("Fidelity Investments", "Charles Schwab", "Vanguard Brokerage", "Ally Bank"),
+        fc.constantFrom("Fidelity Investments", "Charles Schwab", "Vanguard Brokerage", "Ally Bank"),
+      )
+      .filter(([a, b]) => a !== b);
+    const acctPairArb = fc
+      .tuple(fc.integer({ min: 10000000, max: 49999999 }), fc.integer({ min: 50000000, max: 99999999 }))
+      .map(([a, b]) => [String(a), String(b)] as const);
+
+    await fc.assert(
+      fc.asyncProperty(
+        payerPairArb,
+        acctPairArb,
+        nonzeroCentsArb,
+        nonzeroCentsArb,
+        fc.boolean(),
+        fc.boolean(),
+        fc.option(fc.constantFrom("Override Broker", "Custom Custodian"), { nil: undefined }),
+        async ([payerA, payerB], [acctA, acctB], divCents, intCents, trailingMeta, useXls, explicitBroker) => {
+          const divRows = trailingMeta
+            ? [["1099-DIV"], ["Ordinary Dividends", divCents / 100], ["Payer", payerA], ["Account Number", acctA]]
+            : [["1099-DIV"], ["Payer", payerA], ["Account Number", acctA], ["Ordinary Dividends", divCents / 100]];
+          const intRows = trailingMeta
+            ? [["1099-INT"], ["Interest Income", intCents / 100], ["Payer", payerB], ["Account Number", acctB]]
+            : [["1099-INT"], ["Payer", payerB], ["Account Number", acctB], ["Interest Income", intCents / 100]];
+          const sheets: FixtureSheet[] = [{ name: "Consolidated", rows: [...divRows, ...intRows] }];
+          const bytes = useXls ? makeXls(sheets) : makeXlsx(sheets);
+          const identities = new WeakMap<object, IncomeIdentity>();
+          const result = await parseExcel1099(bytes, {
+            incomeIdentities: identities,
+            ...(explicitBroker ? { broker: explicitBroker } : {}),
+          });
+          expect(result.warnings).toEqual([]);
+          expect(result.form1099Divs).toHaveLength(1);
+          expect(result.form1099Ints).toHaveLength(1);
+          const div = result.form1099Divs[0];
+          const intForm = result.form1099Ints[0];
+          expect(div?.payer).toBe(explicitBroker ?? payerA);
+          expect(intForm?.payer).toBe(explicitBroker ?? payerB);
+          expect(div ? identities.get(div) : undefined).toEqual({ account: acctA, payer: normalizePayer(payerA), taxYear: undefined });
+          expect(intForm ? identities.get(intForm) : undefined).toEqual({
+            account: acctB,
+            payer: normalizePayer(payerB),
+            taxYear: undefined,
+          });
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  it("Property: single-payer multi-account sheets inherit shared sheet-top payer for every account block across .xlsx and .xls", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("Fidelity Investments", "Vanguard Brokerage", "Charles Schwab"),
+        fc.integer({ min: 10000000, max: 49999999 }),
+        fc.integer({ min: 50000000, max: 99999999 }),
+        nonzeroCentsArb,
+        nonzeroCentsArb,
+        fc.boolean(),
+        async (sharedPayer, acctNumA, acctNumB, centsA, centsB, useXls) => {
+          const acctA = String(acctNumA);
+          const acctB = String(acctNumB);
+          const sheets: FixtureSheet[] = [
+            {
+              name: "Tax Summary",
+              rows: [
+                ["Payer", sharedPayer],
+                ["1099-DIV"],
+                ["Account Number", acctA],
+                ["Ordinary Dividends", centsA / 100],
+                ["1099-DIV"],
+                ["Account Number", acctB],
+                ["Ordinary Dividends", centsB / 100],
+              ],
+            },
+          ];
+          const bytes = useXls ? makeXls(sheets) : makeXlsx(sheets);
+          const identities = new WeakMap<object, IncomeIdentity>();
+          const result = await parseExcel1099(bytes, { incomeIdentities: identities });
+          expect(result.warnings).toEqual([]);
+          expect(result.form1099Divs).toHaveLength(2);
+          const [first, second] = result.form1099Divs;
+          expect(first?.payer).toBe(sharedPayer);
+          expect(second?.payer).toBe(sharedPayer);
+          expect(first ? identities.get(first) : undefined).toEqual({
+            account: acctA,
+            payer: sharedPayer.toLowerCase(),
+            taxYear: undefined,
+          });
+          expect(second ? identities.get(second) : undefined).toEqual({
+            account: acctB,
+            payer: sharedPayer.toLowerCase(),
+            taxYear: undefined,
+          });
+        },
+      ),
+      { numRuns: 24 },
+    );
+  });
+
+  it("Property: in-block conflicts and unsupported rows suppress identity only on the affected block while sibling blocks keep theirs", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("payerConflict" as const, "accountConflict" as const, "unsupportedRow" as const),
+        nonzeroCentsArb,
+        nonzeroCentsArb,
+        fc.boolean(),
+        async (faultKind, centsA, centsB, useXls) => {
+          const faultRows =
+            faultKind === "payerConflict"
+              ? [
+                  ["1099-DIV"],
+                  ["Payer", "Conflict Alpha"],
+                  ["Payer", "Conflict Beta"],
+                  ["Account Number", "11111111"],
+                  ["Ordinary Dividends", centsA / 100],
+                ]
+              : faultKind === "accountConflict"
+                ? [
+                    ["1099-DIV"],
+                    ["Payer", "Conflict Alpha"],
+                    ["Account Number", "11111111"],
+                    ["Account Number", "33333333"],
+                    ["Ordinary Dividends", centsA / 100],
+                  ]
+                : [
+                    ["1099-DIV"],
+                    ["Payer", "Conflict Alpha"],
+                    ["Account Number", "11111111"],
+                    ["Ordinary Dividends", centsA / 100],
+                    ["Advisory Fee", 15.25],
+                  ];
+          const cleanRows = [
+            ["1099-DIV"],
+            ["Payer", "Clean Custodian"],
+            ["Account Number", "22222222"],
+            ["Ordinary Dividends", centsB / 100],
+          ];
+          const sheets: FixtureSheet[] = [{ name: "Mixed", rows: [...faultRows, ...cleanRows] }];
+          const bytes = useXls ? makeXls(sheets) : makeXlsx(sheets);
+          const identities = new WeakMap<object, IncomeIdentity>();
+          const result = await parseExcel1099(bytes, { incomeIdentities: identities });
+          expect(result.form1099Divs).toHaveLength(2);
+          const [affected, sibling] = result.form1099Divs;
+          expect(affected?.payer).toBe(faultKind === "payerConflict" ? "Brokerage" : "Conflict Alpha");
+          expect(affected ? identities.has(affected) : true).toBe(false);
+          expect(sibling?.payer).toBe("Clean Custodian");
+          expect(sibling ? identities.get(sibling) : undefined).toEqual({
+            account: "22222222",
+            payer: "clean custodian",
+            taxYear: undefined,
+          });
+        },
+      ),
+      { numRuns: 24 },
+    );
+  });
+
+  it("Property: cover-sheet metadata supplies missing identity half and lot-section metadata does not leak into later income blocks", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("coverPayer" as const, "coverAccount" as const),
+        nonzeroCentsArb,
+        nonzeroCentsArb,
+        fc.boolean(),
+        async (coverKind, centsA, centsB, useXls) => {
+          const coverSheet: FixtureSheet =
+            coverKind === "coverPayer"
+              ? { name: "Cover", rows: [["Payer", "Shared Custodian"]] }
+              : { name: "Cover", rows: [["Account Number", "77778888"]] };
+          const incomeSheet: FixtureSheet = {
+            name: "Activity",
+            rows: [
+              ["1099-B"],
+              ["Payer", "Unrelated Lot Broker"],
+              ["Account Number", "99990000"],
+              ["Description", "Date Acquired", "Date Sold", "Proceeds", "Cost Basis", "Box"],
+              ["AAPL", "2024-01-02", "2025-01-03", 200, 100, "D"],
+              ["1099-DIV"],
+              ...(coverKind === "coverPayer" ? [["Account Number", "11112222"]] : [["Payer", "Block One Bank"]]),
+              ["Ordinary Dividends", centsA / 100],
+              ["1099-INT"],
+              ...(coverKind === "coverPayer" ? [["Account Number", "33334444"]] : [["Payer", "Block Two Bank"]]),
+              ["Interest Income", centsB / 100],
+            ],
+          };
+          const sheets =
+            coverKind === "coverPayer"
+              ? [coverSheet, { ...incomeSheet, rows: incomeSheet.rows.filter((r) => r[0] !== "Payer" || r[1] !== "Unrelated Lot Broker") }]
+              : [coverSheet, { ...incomeSheet, rows: incomeSheet.rows.filter((r) => r[0] !== "Account Number" || r[1] !== "99990000") }];
+          const bytes = useXls ? makeXls(sheets) : makeXlsx(sheets);
+          const identities = new WeakMap<object, IncomeIdentity>();
+          const result = await parseExcel1099(bytes, { incomeIdentities: identities });
+          expect(result.capitalLots).toHaveLength(1);
+          expect(result.form1099Divs).toHaveLength(1);
+          expect(result.form1099Ints).toHaveLength(1);
+          const div = result.form1099Divs[0];
+          const intForm = result.form1099Ints[0];
+          if (coverKind === "coverPayer") {
+            expect(div?.payer).toBe("Shared Custodian");
+            expect(intForm?.payer).toBe("Shared Custodian");
+            expect(div ? identities.get(div) : undefined).toEqual({ account: "11112222", payer: "shared custodian", taxYear: undefined });
+            expect(intForm ? identities.get(intForm) : undefined).toEqual({
+              account: "33334444",
+              payer: "shared custodian",
+              taxYear: undefined,
+            });
+          } else {
+            expect(div?.payer).toBe("Block One Bank");
+            expect(intForm?.payer).toBe("Block Two Bank");
+            expect(div ? identities.get(div) : undefined).toEqual({ account: "77778888", payer: "block one bank", taxYear: undefined });
+            expect(intForm ? identities.get(intForm) : undefined).toEqual({
+              account: "77778888",
+              payer: "block two bank",
+              taxYear: undefined,
+            });
+          }
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
 });

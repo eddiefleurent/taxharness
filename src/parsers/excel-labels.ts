@@ -75,13 +75,47 @@ export interface IncomeBlock {
   title: number;
   boxes: Map<string, number>;
   unsupported: number;
+  identity: IncomeIdentityCollector;
 }
 
-export interface IncomeSectionAccumulator {
+interface IncomeSectionAccumulator {
   block: IncomeBlock | undefined;
   blocks: IncomeBlock[];
   pendingUnsupported: number;
+  pendingIdentity: IncomeIdentityCollector;
   incomeRowsSeen: number;
+}
+
+export interface PendingWorkbookIdentity {
+  record: object;
+  payer: string | undefined;
+  account: string | undefined;
+}
+
+export function createIncomeSectionAccumulator(): IncomeSectionAccumulator {
+  return { block: undefined, blocks: [], pendingUnsupported: 0, pendingIdentity: new IncomeIdentityCollector(), incomeRowsSeen: 0 };
+}
+
+export function resetIncomeSectionSheet(acc: IncomeSectionAccumulator): void {
+  acc.block = undefined;
+  acc.blocks = [];
+  acc.pendingUnsupported = 0;
+  acc.pendingIdentity = new IncomeIdentityCollector();
+}
+
+export function observeIncomeBlockIdentity(acc: IncomeSectionAccumulator, row: readonly string[]): void {
+  (acc.block?.identity ?? acc.pendingIdentity).observeRow(row);
+}
+
+export function resetPendingIncomeIdentity(acc: IncomeSectionAccumulator): void {
+  acc.pendingIdentity = new IncomeIdentityCollector();
+}
+
+export function closeIncomeBlock(acc: IncomeSectionAccumulator, resetPending: boolean): void {
+  const hadBlock = acc.block !== undefined;
+  acc.block = undefined;
+  acc.pendingUnsupported = 0;
+  if (hadBlock || resetPending) acc.pendingIdentity = new IncomeIdentityCollector();
 }
 
 export function processIncomeBoxRow(
@@ -114,8 +148,9 @@ export function processIncomeBoxRow(
   }
   acc.incomeRowsSeen++;
   if (!acc.block || acc.block.context !== context) {
-    acc.block = { context, title: rowIndex, boxes: new Map(), unsupported: acc.pendingUnsupported };
+    acc.block = { context, title: rowIndex, boxes: new Map(), unsupported: acc.pendingUnsupported, identity: acc.pendingIdentity };
     acc.pendingUnsupported = 0;
+    acc.pendingIdentity = new IncomeIdentityCollector();
     acc.blocks.push(acc.block);
   }
   const cents = parseMoneyOrNull(income.amount);
@@ -141,7 +176,7 @@ export function processIncomeBoxRow(
   acc.block.boxes.set(target, cents);
 }
 
-export function buildIncomeRecord(b: IncomeBlock, id: string, payer: string, label: string): Form1099Div | Form1099Int {
+function buildIncomeRecord(b: IncomeBlock, id: string, payer: string, label: string): Form1099Div | Form1099Int {
   const value = (key: string, magnitude = false) => {
     const v = b.boxes.get(key);
     if (v === undefined) return undefined;
@@ -229,11 +264,90 @@ export class IncomeIdentityCollector {
     return payer?.trim() || undefined;
   }
 
+  resolveAccount(): string | undefined {
+    if (this.accounts.size !== 1) return undefined;
+    const [account] = this.accounts;
+    return account?.trim() || undefined;
+  }
+
+  hasPayerConflict(): boolean {
+    return this.payers.size > 1;
+  }
+
+  hasAccountConflict(): boolean {
+    return this.accounts.size > 1;
+  }
+
   resolve() {
     if (this.payers.size !== 1 || this.accounts.size !== 1) return undefined;
     const [payer] = this.payers;
     const [account] = this.accounts;
     return incomeIdentity(account ?? "", payer ?? "");
+  }
+}
+
+export function finalizeSheetIncomeBlocks(
+  blocks: readonly IncomeBlock[],
+  sheetIndex: number,
+  label: string,
+  explicitBroker: string | undefined,
+  defaultBroker: string,
+  sheetIdentityCollector: IncomeIdentityCollector,
+  incomeIdentities: IncomeIdentities | undefined,
+  form1099Divs: Form1099Div[],
+  form1099Ints: Form1099Int[],
+  pendingWorkbookPayerRecords: Array<Form1099Div | Form1099Int>,
+  pendingWorkbookIdentityRecords: PendingWorkbookIdentity[],
+): void {
+  const sheetPayer = sheetIdentityCollector.resolvePayer();
+  const sheetAccount = sheetIdentityCollector.resolveAccount();
+  for (const b of blocks) {
+    const id = `xls-${b.context}-${sheetIndex + 1}-${b.title + 1}`;
+    const payerConflict = b.identity.hasPayerConflict();
+    const accountConflict = b.identity.hasAccountConflict();
+    const resolvedPayer = payerConflict ? undefined : (b.identity.resolvePayer() ?? sheetPayer);
+    const resolvedAccount = accountConflict ? undefined : (b.identity.resolveAccount() ?? sheetAccount);
+    const formPayer = explicitBroker ?? resolvedPayer ?? defaultBroker;
+    const record = buildIncomeRecord(b, id, formPayer, label);
+    if (b.context === "div" && "box1aOrdinaryDividendsCents" in record) {
+      form1099Divs.push(record);
+    } else if (b.context === "int" && "box1InterestCents" in record) {
+      form1099Ints.push(record);
+    }
+    if (!explicitBroker && !payerConflict && !resolvedPayer) {
+      pendingWorkbookPayerRecords.push(record);
+    }
+    if (b.unsupported === 0 && incomeIdentities && !payerConflict && !accountConflict) {
+      if (resolvedPayer && resolvedAccount) {
+        const identity = incomeIdentity(resolvedAccount, resolvedPayer);
+        if (identity) incomeIdentities.set(record, identity);
+      } else {
+        pendingWorkbookIdentityRecords.push({ record, payer: resolvedPayer, account: resolvedAccount });
+      }
+    }
+  }
+}
+
+export function finalizeWorkbookIncomeIdentities(
+  explicitBroker: string | undefined,
+  workbookIdentityCollector: IncomeIdentityCollector,
+  incomeIdentities: IncomeIdentities | undefined,
+  pendingWorkbookPayerRecords: readonly (Form1099Div | Form1099Int)[],
+  pendingWorkbookIdentityRecords: readonly PendingWorkbookIdentity[],
+): void {
+  const workbookPayer = workbookIdentityCollector.resolvePayer();
+  if (!explicitBroker && workbookPayer) {
+    for (const record of pendingWorkbookPayerRecords) record.payer = workbookPayer;
+  }
+  if (incomeIdentities && pendingWorkbookIdentityRecords.length > 0) {
+    const workbookAccount = workbookIdentityCollector.resolveAccount();
+    for (const pending of pendingWorkbookIdentityRecords) {
+      const payer = pending.payer ?? workbookPayer;
+      const account = pending.account ?? workbookAccount;
+      if (!payer || !account) continue;
+      const identity = incomeIdentity(account, payer);
+      if (identity) incomeIdentities.set(pending.record, identity);
+    }
   }
 }
 
