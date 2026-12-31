@@ -1,7 +1,12 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge, mulRateHalfUp, sumSafeCents } from "../../tax/core/index.js";
 import type { FilingStatus, StateCode, StateResidency, TaxReturnInput, TaxYear } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
-import { isMnDependentFiler, mnRentersCreditBracket, mnRentersHouseholdIncomeCents } from "../../tax/states/mn-tables.js";
+import {
+  isMnDependentFiler,
+  mnRentersAdditionsCents,
+  mnRentersCreditBracket,
+  mnRentersHouseholdIncomeCents,
+} from "../../tax/states/mn-tables.js";
 
 export interface EligibleTaxBreak {
   id: string;
@@ -156,7 +161,23 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
               ? Math.round(agiCents * mnEntry.apportionmentRatio)
               : agiCents))
         : agiCents;
-    const mnHouseholdIncomeCents = mnRentersHouseholdIncomeCents(input, mnRentAgiCents);
+    const ira = result.federal.individualBreaks?.iraDeduction;
+    const seRet = result.federal.individualBreaks?.seRetirement;
+    const mnFullYearAdditionsCents = mnRentersAdditionsCents(input, {
+      socialSecurityGrossCents: result.federal.socialSecurityGrossCents,
+      socialSecurityTaxableCents: result.federal.socialSecurityTaxableCents,
+      primaryIraDeductionCents: ira?.primary.deductionCents,
+      spouseIraDeductionCents: ira?.spouse?.deductionCents,
+      primarySeRetirementDeductionCents: seRet?.deductionCents,
+    });
+    const mnApportionedRatio =
+      result.stateReturns?.find((entry) => entry.code === "MN" && entry.status === "calculated")?.apportionmentRatio ??
+      mnEntry?.apportionmentRatio;
+    const mnRentAdditionsCents =
+      mnEntry?.residency === "part_year" && mnApportionedRatio !== undefined
+        ? Math.round(mnFullYearAdditionsCents * mnApportionedRatio)
+        : mnFullYearAdditionsCents;
+    const mnHouseholdIncomeCents = mnRentersHouseholdIncomeCents(input, mnRentAgiCents, undefined, mnRentAdditionsCents);
     const mnRentBracket = mnRentersCreditBracket(input.taxYear, mnHouseholdIncomeCents);
     if (mnRentBracket) {
       push(
