@@ -1,6 +1,6 @@
 import { type FSWatcher, statSync, watch } from "node:fs";
-import { join } from "node:path";
-import { hubWorkspaceRef, readHubIndexAt } from "../workspace/hub.js";
+import { dirname, join } from "node:path";
+import { HUB_INDEX_FILE, type HubStatus, hubWorkspaceRef, readHubIndex, readHubIndexAt } from "../workspace/hub.js";
 import {
   CHECKOFF_FILE,
   HEAD_FILE,
@@ -18,7 +18,22 @@ interface HubRevisionEvent {
   updatedAt: string;
 }
 
+interface HubMetadataEvent {
+  type: "metadata_changed";
+  workspaceId: string;
+  revision: number;
+  status: HubStatus;
+  archived: boolean;
+  updatedAt: string;
+}
+
+interface MetadataSnapshot {
+  signature: string;
+  event: HubMetadataEvent;
+}
+
 type RevisionRead = HubRevisionEvent | "busy" | null;
+type MetadataRead = MetadataSnapshot | "busy" | null;
 
 interface Subscriber {
   send(frame: Uint8Array, onlyIfReady?: boolean): void;
@@ -89,6 +104,28 @@ function readRevisionSafe(root: string, workspaceId: string): RevisionRead {
   }
 }
 
+function readMetadataSafe(rootDir: string, workspaceId: string): MetadataRead {
+  try {
+    const index = readHubIndex(rootDir);
+    if (!index.ok) return "busy";
+    const entry = index.value.returns.find((candidate) => candidate.workspaceId === workspaceId);
+    if (!entry) return null;
+    return {
+      signature: JSON.stringify([entry.revision, entry.status, entry.label, entry.archivedAt ?? null]),
+      event: {
+        type: "metadata_changed",
+        workspaceId,
+        revision: entry.revision,
+        status: entry.status,
+        archived: entry.archivedAt !== undefined,
+        updatedAt: entry.updatedAt,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 function readCheckoffsSafe(ref: WorkspaceRef): string | null {
   try {
     if (!statSync(ref.dir, { throwIfNoEntry: false })?.isDirectory()) return null;
@@ -119,13 +156,31 @@ function openWorkspaceWatcher(dir: string, onHeadChange: () => void, onCheckoffC
   }
 }
 
+function openHubIndexWatcher(rootDir: string, onMetadataChange: () => void, onError: () => void): FSWatcher | null {
+  try {
+    const watcher = watch(rootDir, (_event, filename) => {
+      if (!filename || filename === HUB_INDEX_FILE) onMetadataChange();
+    });
+    watcher.on("error", () => {
+      safeCloseWatcher(watcher);
+      onError();
+    });
+    return watcher;
+  } catch {
+    return null;
+  }
+}
+
 function createSharedWatcher(key: string, root: string, workspaceId: string, ref: WorkspaceRef): SharedWorkspaceWatcher {
   const subscribers = new Set<Subscriber>();
+  const rootDir = dirname(ref.dir);
   const checkoffFrame = encodeDataFrame({ type: "checkoffs_changed", workspaceId });
   let lastRevision = readRevisionSafe(root, workspaceId);
+  let lastMetadata = readMetadataSafe(rootDir, workspaceId);
   let lastCheckoffs = readCheckoffsSafe(ref);
   let closed = false;
   let watcher: FSWatcher | null = null;
+  let hubWatcher: FSWatcher | null = null;
   let poll: ReturnType<typeof setInterval> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
 
@@ -138,8 +193,11 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
     poll = undefined;
     heartbeat = undefined;
     const currentWatcher = watcher;
+    const currentHubWatcher = hubWatcher;
     watcher = null;
+    hubWatcher = null;
     safeCloseWatcher(currentWatcher);
+    safeCloseWatcher(currentHubWatcher);
     for (const subscriber of [...subscribers]) subscriber.close();
   };
 
@@ -162,6 +220,19 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
     broadcast(encodeDataFrame(event));
   };
 
+  const checkMetadata = () => {
+    if (closed) return;
+    const next = readMetadataSafe(rootDir, workspaceId);
+    if (next === "busy") return;
+    if (next === null) {
+      close();
+      return;
+    }
+    if (lastMetadata !== "busy" && next.signature === lastMetadata?.signature) return;
+    lastMetadata = next;
+    broadcast(encodeDataFrame(next.event));
+  };
+
   const checkCheckoffs = () => {
     if (closed) return;
     const next = readCheckoffsSafe(ref);
@@ -170,18 +241,24 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
     broadcast(checkoffFrame);
   };
 
+  const checkUpdates = () => {
+    checkRevision();
+    checkMetadata();
+  };
+
   const entry: SharedWorkspaceWatcher = {
     subscribers,
     lastRevision,
     isClosed: () => closed,
-    hasWatcher: () => watcher !== null,
+    hasWatcher: () => watcher !== null || hubWatcher !== null,
     activeTimers: () => (poll !== undefined ? 1 : 0) + (heartbeat !== undefined ? 1 : 0),
-    checkRevision,
+    checkRevision: checkUpdates,
     close,
   };
 
   poll = setInterval(() => {
     checkRevision();
+    checkMetadata();
     checkCheckoffs();
   }, POLL_MS);
   heartbeat = setInterval(() => {
@@ -190,6 +267,10 @@ function createSharedWatcher(key: string, root: string, workspaceId: string, ref
   watcher = openWorkspaceWatcher(ref.dir, checkRevision, checkCheckoffs, () => {
     watcher = null;
     checkRevision();
+  });
+  hubWatcher = openHubIndexWatcher(rootDir, checkMetadata, () => {
+    hubWatcher = null;
+    checkMetadata();
   });
 
   return entry;

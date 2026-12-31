@@ -4,7 +4,7 @@ import { cancelPendingCommits, flushPendingCommits } from "../draft/use-debounce
 import { moveExternalSummariesToHub } from "../review/filing-runner-store.js";
 import { parseTaxReturnInput } from "../shared/return-parse-cache.js";
 import { forgetHubReturn, rememberHubReturn } from "./active-hub-return.js";
-import { type HubActiveReturn, hubSyncApi, subscribeHubRevisions } from "./hub-client.js";
+import { type HubActiveReturn, hubSyncApi, readHubReturn, subscribeHubRevisions } from "./hub-client.js";
 import { bindHubRunner } from "./hub-runner.js";
 import { createHubSync, type HubSyncStatus } from "./hub-sync.js";
 
@@ -70,9 +70,18 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
 
   useEffect(() => {
     if (!activeId || activeYear === undefined) return;
+    let live = true;
+    let metadataSeq = 0;
     const runner = bindHubRunner({ workspaceId: activeId, taxYear: activeYear, adoptDevice: adoptRef.current === activeId });
     adoptRef.current = null;
-    const unsubscribe = subscribeHubRevisions(activeId, sync.noteRemote, runner.refresh);
+    const refreshMetadata = () => {
+      const seq = ++metadataSeq;
+      void readHubReturn(activeId).then((outcome) => {
+        if (!live || seq !== metadataSeq || outcome.kind !== "read") return;
+        setActive((current) => (current?.workspaceId === activeId ? outcome.active : current));
+      });
+    };
+    const unsubscribe = subscribeHubRevisions(activeId, sync.noteRemote, runner.refresh, refreshMetadata);
     const onHidden = () => {
       if (document.visibilityState === "hidden") void sync.flush();
     };
@@ -80,6 +89,7 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
     document.addEventListener("visibilitychange", onHidden);
     window.addEventListener("pagehide", onPageHide);
     return () => {
+      live = false;
       unsubscribe();
       runner.dispose();
       document.removeEventListener("visibilitychange", onHidden);

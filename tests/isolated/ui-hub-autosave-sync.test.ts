@@ -277,6 +277,21 @@ describe("Workbench live sync from taxharness mcp", () => {
     expect(view.stored()).toEqual({ head: 3, wages: 6_100_000 });
     expect(dollars(view.wages())).toBe(61_000);
   });
+
+  it("refreshes active return metadata on remote metadata-only updates without wiping unsaved local edits", async () => {
+    const view = await openHubReturn();
+    vi.useFakeTimers();
+    await view.type("62500");
+    updateHubReturn(view.root, view.id, 1, { label: "Alpha Renamed", status: "ready" }, NOW);
+    await actUntil(() => {
+      const btn = document.querySelector('[data-testid="hub-drawer-open"]');
+      return btn?.textContent?.includes("Alpha Renamed") ? btn : null;
+    });
+    expect(dollars(view.wages())).toBe(62_500);
+    await actUntil(() => (view.status() === "Saving…" ? true : null));
+    await waitStatus(view, "Saved");
+    expect(view.stored()).toEqual({ head: 2, wages: 6_250_000 });
+  });
 });
 
 describe("Hub sync controller", () => {

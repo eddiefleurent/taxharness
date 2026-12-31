@@ -83,6 +83,7 @@ export function useHubWorkspaces(enabled: boolean, store?: HubActiveStore) {
   const [ownActive, setOwnActive] = useState<HubActiveReturn | null>(null);
   const active = store ? store.active : ownActive;
   const activeId = active?.workspaceId;
+  const activeRevision = active?.revision;
   const flush = store?.flush;
   const updateActive = store?.update ?? setOwnActive;
   const forgetActive = store?.detach ?? (() => setOwnActive(null));
@@ -106,8 +107,8 @@ export function useHubWorkspaces(enabled: boolean, store?: HubActiveStore) {
   }, [includeArchived]);
 
   useEffect(() => {
-    if (enabled) void refresh();
-  }, [enabled, refresh]);
+    if (enabled && activeRevision !== -1) void refresh();
+  }, [enabled, activeRevision, refresh]);
 
   const run = useCallback(
     async <T>(work: () => Promise<T>, success?: (value: T) => string | null): Promise<T | null> => {
@@ -161,8 +162,17 @@ export function useHubWorkspaces(enabled: boolean, store?: HubActiveStore) {
           }
           const body = { ...target, taxYear: input.taxYear, input };
           const created = await request(CreateSchema, HUB_WORKSPACES, hubJson("POST", body));
-          const { workspaceId, label, taxYear } = created.entry;
-          const next: HubActiveReturn = { workspaceId, label, taxYear, revision: 1, head: 1, lineage: { kind: "root" } };
+          const { workspaceId, label, taxYear, status, archivedAt } = created.entry;
+          const next: HubActiveReturn = {
+            workspaceId,
+            label,
+            taxYear,
+            revision: 1,
+            head: 1,
+            status,
+            ...(archivedAt !== undefined && { archivedAt }),
+            lineage: { kind: "root" },
+          };
           if (store) store.attach(next, input, { adoptDeviceCheckoffs: true });
           else setOwnActive(next);
           return created.entry;
@@ -181,8 +191,16 @@ export function useHubWorkspaces(enabled: boolean, store?: HubActiveStore) {
             hubReturnPath(row.workspaceId),
             hubJson("PATCH", { expectedRevision: row.revision, ...patch }),
           );
-          if (active?.workspaceId === row.workspaceId)
-            updateActive({ ...active, label: saved.entry.label, revision: saved.entry.revision });
+          if (active?.workspaceId === row.workspaceId) {
+            const { archivedAt: _prevArchived, ...rest } = active;
+            updateActive({
+              ...rest,
+              label: saved.entry.label,
+              revision: saved.entry.revision,
+              status: saved.entry.status,
+              ...(saved.entry.archivedAt !== undefined && { archivedAt: saved.entry.archivedAt }),
+            });
+          }
           return saved.entry;
         },
         (entry) =>
