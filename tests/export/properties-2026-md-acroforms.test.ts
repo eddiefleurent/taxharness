@@ -4,6 +4,7 @@ import * as fc from "fast-check";
 import { PDFDict, PDFDocument, PDFName, PDFTextField } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { applyFieldValuesToDocument } from "../../src/export/acroform-filler.js";
+import { ExportReconciliationError } from "../../src/export/reconcile/runtime-reconcile-shared.js";
 import {
   MD_505_2026_FIELD_OVERRIDES,
   MD_505_FIELDS,
@@ -17,6 +18,7 @@ import {
   mapMd502Fields,
   md502FieldsForYear,
 } from "../../src/export/states/md-502-field-map.js";
+import { fillStatePlanSpecs, planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
 import {
   MD_505_2026_ITEMIZED_CHECKBOX,
   MD_505_2026_STANDARD_CHECKBOX,
@@ -203,6 +205,86 @@ describe("TY2026 Maryland AcroForm field maps and filer PII tags", () => {
     expect(md505Tags2026?.["Enter last name 1"]).toBeUndefined();
   });
 
+  it("reconciles md_502 and md_505 readback across TY2025 and TY2026 residencies and rejects field or checkbox perturbations", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom<FilingStatus>("single", "mfj", "mfs", "hoh"),
+        fc.integer({ min: 3_000_000, max: 35_000_000 }),
+        fc.boolean(),
+        fc.constantFrom<"full_year" | "part_year" | "nonresident">("full_year", "part_year", "nonresident"),
+        async (filingStatus, wagesCents, itemized, residencyMode) => {
+          for (const taxYear of [2025, 2026] as const) {
+            const input = buildMdInput(taxYear, filingStatus, wagesCents, {
+              partYear: residencyMode === "part_year",
+              nonresident: residencyMode === "nonresident",
+              itemized,
+            });
+            const result = calculateReturn(input);
+            const plan = planStatePdfExports(input, result).find((p) => p.code === "MD");
+            if (!plan) throw new Error("Missing MD export plan");
+            expect(plan.specs).toHaveLength(1);
+            const spec = plan.specs[0];
+            if (!spec) throw new Error("Missing MD template spec");
+            const mapped = spec.mapFields(input, plan.stateReturn, result, plan.residency);
+            expect(() => reconcileStateReadback(spec, mapped, input, plan.stateReturn, result, plan.residency)).not.toThrow();
+
+            if (spec.key === "md_502" && residencyMode === "part_year") {
+              const partYearField = md502FieldsForYear(taxYear).partYearIndicator;
+              expect(() =>
+                reconcileStateReadback(
+                  spec,
+                  { ...mapped, text: { ...mapped.text, [partYearField]: "" } },
+                  input,
+                  plan.stateReturn,
+                  result,
+                  plan.residency,
+                ),
+              ).toThrow(ExportReconciliationError);
+            }
+
+            if (spec.key === "md_505") {
+              const taxableField = md505FieldsForYear(taxYear).taxableIncome31;
+              const standardBox = taxYear >= 2026 ? MD_505_2026_STANDARD_CHECKBOX : MD_505_STANDARD_CHECKBOX;
+              const itemizedBox = taxYear >= 2026 ? MD_505_2026_ITEMIZED_CHECKBOX : MD_505_ITEMIZED_CHECKBOX;
+              const perturbedTaxable = String(Number(mapped.text[taxableField] ?? "0") + 10);
+              expect(() =>
+                reconcileStateReadback(
+                  spec,
+                  { ...mapped, text: { ...mapped.text, [taxableField]: perturbedTaxable } },
+                  input,
+                  plan.stateReturn,
+                  result,
+                  plan.residency,
+                ),
+              ).toThrow(ExportReconciliationError);
+              expect(() =>
+                reconcileStateReadback(
+                  spec,
+                  { ...mapped, checkboxes: { ...mapped.checkboxes, [standardBox]: !mapped.checkboxes[standardBox] } },
+                  input,
+                  plan.stateReturn,
+                  result,
+                  plan.residency,
+                ),
+              ).toThrow(ExportReconciliationError);
+              expect(() =>
+                reconcileStateReadback(
+                  spec,
+                  { ...mapped, checkboxes: { ...mapped.checkboxes, [itemizedBox]: !mapped.checkboxes[itemizedBox] } },
+                  input,
+                  plan.stateReturn,
+                  result,
+                  plan.residency,
+                ),
+              ).toThrow(ExportReconciliationError);
+            }
+          }
+        },
+      ),
+      { numRuns: 36 },
+    );
+  });
+
   it.skipIf(!HAS_2026_MD_PDFS)(
     "fills and reads back every 2026 md_502 and md_505 field, checkbox, and filer PII tag with zero unmapped fields",
     async () => {
@@ -241,6 +323,11 @@ describe("TY2026 Maryland AcroForm field maps and filer PII tags", () => {
         expect(md505Schema.has(fieldName), `md_505 MFS missing ${fieldName}`).toBe(true);
       }
 
+      const stateTemplates = {
+        md_502: new Uint8Array(readFileSync(MD_502_2026_PATH)),
+        md_505: new Uint8Array(readFileSync(MD_505_2026_PATH)),
+      };
+
       await fc.assert(
         fc.asyncProperty(
           fc.constantFrom<FilingStatus>("single", "mfj", "mfs"),
@@ -265,6 +352,15 @@ describe("TY2026 Maryland AcroForm field maps and filer PII tags", () => {
               expect(readText(saved502, fieldName), `md_502 ${fieldName}`).toBe(expected);
             }
             expect(readText(saved502, "Enter your social security number").replaceAll("-", "")).toBe(SAMPLE_FILER.primary.ssn);
+            const md502Plan = planStatePdfExports(md502Input, md502Result).find((p) => p.code === "MD");
+            if (!md502Plan) throw new Error("Missing MD 502 export plan");
+            const md502Strict = await fillStatePlanSpecs(md502Plan, md502Input, md502Result, stateTemplates, {
+              includeForms: true,
+              flatten: false,
+              strict: true,
+            });
+            expect(md502Strict.unmappedFields).toEqual([]);
+            expect(md502Strict.entries).toHaveLength(1);
 
             const md505Input = buildMdInput(2026, filingStatus, wagesCents, { nonresident: true, itemized });
             const md505Result = calculateReturn(md505Input);
@@ -284,6 +380,15 @@ describe("TY2026 Maryland AcroForm field maps and filer PII tags", () => {
             }
             expect(readText(saved505, "Enter Social Security Number").replaceAll("-", "")).toBe(SAMPLE_FILER.primary.ssn);
             expect(readText(saved505, "Enter last name")).toBe(SAMPLE_FILER.primary.last);
+            const md505Plan = planStatePdfExports(md505Input, md505Result).find((p) => p.code === "MD");
+            if (!md505Plan) throw new Error("Missing MD 505 export plan");
+            const md505Strict = await fillStatePlanSpecs(md505Plan, md505Input, md505Result, stateTemplates, {
+              includeForms: true,
+              flatten: false,
+              strict: true,
+            });
+            expect(md505Strict.unmappedFields).toEqual([]);
+            expect(md505Strict.entries).toHaveLength(1);
           },
         ),
         { numRuns: 8 },

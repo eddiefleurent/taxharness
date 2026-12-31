@@ -10,9 +10,17 @@ import {
   readFieldCents,
   roundCents,
 } from "../reconcile/runtime-reconcile-shared.js";
+import { MD_505_2026_FIELD_OVERRIDES, MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
+import { MD_502_2026_FIELD_OVERRIDES, MD_502_FIELDS } from "./md-502-field-map.js";
 import { mtForm2FieldsForYear } from "./mt-form2-field-map.js";
 import { mtPyNrLines } from "./pynr-mountain-east-lines.js";
 import { MT_FORM2_2026_STATUS_RADIOS, MT_FORM2_SCH2_FIELDS } from "./pynr-mt-ne-field-maps.js";
+import {
+  MD_505_2026_ITEMIZED_CHECKBOX,
+  MD_505_2026_STANDARD_CHECKBOX,
+  MD_505_ITEMIZED_CHECKBOX,
+  MD_505_STANDARD_CHECKBOX,
+} from "./state-checkbox-maps.js";
 import { muniAddbackCentsOf } from "./state-field-map-kit.js";
 import type { StateAmountRounding, StateFieldRef, StateReconciliationDescriptor, StateTemplateSpec } from "./state-pdf-plan.js";
 
@@ -141,7 +149,31 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
 };
 
 function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: number): StateReconciliationDescriptor {
-  if (spec.key === "mt_form2" && (taxYear ?? 2025) >= 2026) return MT_FORM2_2026_RECONCILE_DESCRIPTOR;
+  const is2026OrLater = (taxYear ?? 2025) >= 2026;
+  if (spec.key === "mt_form2" && is2026OrLater) return MT_FORM2_2026_RECONCILE_DESCRIPTOR;
+  if (spec.key === "md_502" && is2026OrLater) {
+    return {
+      ...spec.reconcile,
+      textFields: spec.reconcile.textFields?.map((check) =>
+        check.field === MD_502_FIELDS.partYearIndicator ? { ...check, field: MD_502_2026_FIELD_OVERRIDES.partYearIndicator } : check,
+      ),
+    };
+  }
+  if (spec.key === "md_505" && is2026OrLater) {
+    return {
+      ...spec.reconcile,
+      fields: spec.reconcile.fields?.map((check) =>
+        check.field === MD_505_FIELDS.taxableIncome31 ? { ...check, field: MD_505_2026_FIELD_OVERRIDES.taxableIncome31 } : check,
+      ),
+      checkboxes: spec.reconcile.checkboxes?.map((check) =>
+        check.field === MD_505_STANDARD_CHECKBOX
+          ? { ...check, field: MD_505_2026_STANDARD_CHECKBOX }
+          : check.field === MD_505_ITEMIZED_CHECKBOX
+            ? { ...check, field: MD_505_2026_ITEMIZED_CHECKBOX }
+            : check,
+      ),
+    };
+  }
   return spec.reconcile;
 }
 
