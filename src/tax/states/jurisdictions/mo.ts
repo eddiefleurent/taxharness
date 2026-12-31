@@ -355,7 +355,6 @@ const MO_RESIDENT_MODULE: StateModule<"MO"> = {
       formName: FORM_NAME,
       taxableIncomeCents,
       totalTaxCents: taxCents,
-      appliedCreditsCents: wftcCents,
       postApportionmentCreditCents: math.line(wftcCents),
       lines: [
         { line: "1", label: "Federal AGI", amountCents: federal.agiCents },

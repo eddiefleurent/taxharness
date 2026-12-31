@@ -1,5 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { MO_MO1040_FIELDS } from "../../../src/export/states/mo-field-map.js";
+import { mapMoMo1040FieldsPyNr } from "../../../src/export/states/pynr-ia-ks-mo-field-maps.js";
+import { planStatePdfExports } from "../../../src/export/states/state-acroform-registry.js";
+import { reconcileStateReadback } from "../../../src/export/states/state-reconcile.js";
 import { d } from "../../../src/tax/core/index.js";
 import type { FilingStatus, RoundingMode, TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
@@ -141,6 +145,7 @@ describe("Missouri part-year Working Family Tax Credit post-apportionment (RSMo 
       expect(nr.totalTaxCents - py.totalTaxCents).toBe(Math.min(expectedApportionedBeforeCredit, fullWftc));
       expect(py.refundableCreditsCents ?? 0).toBe(0);
       expect(nr.refundableCreditsCents ?? 0).toBe(0);
+      expect(py.warnings.some((w) => w.code === "STATE_PART_YEAR_CREDIT_PRORATION")).toBe(false);
     }
   });
 
@@ -201,6 +206,7 @@ describe("Missouri part-year Working Family Tax Credit post-apportionment (RSMo 
           expect(py.refundableCreditsCents ?? 0).toBe(0);
           expect(nr.refundableCreditsCents ?? 0).toBe(0);
           expect(nr.totalTaxCents - py.totalTaxCents).toBe(Math.min(expectedApportionedTax, rawWftc));
+          expect(py.warnings.some((w) => w.code === "STATE_PART_YEAR_CREDIT_PRORATION")).toBe(false);
           if (roundingMode === "wholeDollar") {
             expect(py.totalTaxCents % 100).toBe(0);
             expect(nr.totalTaxCents % 100).toBe(0);
@@ -261,5 +267,55 @@ describe("Missouri part-year Working Family Tax Credit post-apportionment (RSMo 
       ),
       { numRuns: 60, seed: 20261232 },
     );
+  });
+
+  it("maps 2025 part-year HoH MO-1040 line 30/32/33/44 consistently and passes strict readback reconciliation", () => {
+    const F = MO_MO1040_FIELDS;
+    const whole = (cents: number) => Math.round(cents / 100);
+    for (const roundingMode of ["cents", "wholeDollar"] as const) {
+      for (const ratioPct of [50, 5] as const) {
+        const ratio = ratioPct / 100;
+        const full = calculateReturn(
+          buildMoWftcDraft({ taxYear: 2025, filingStatus: "hoh", roundingMode, wagesCents: d(45_000), qualifyingChildren: 1 }),
+        );
+        const pyInput = buildMoWftcDraft({
+          taxYear: 2025,
+          filingStatus: "hoh",
+          roundingMode,
+          wagesCents: d(45_000),
+          qualifyingChildren: 1,
+          residency: "part_year",
+          apportionmentRatio: ratio,
+        });
+        const pyResult = calculateReturn(pyInput);
+        const py = moRow(pyResult);
+        const residency = pyInput.partYearStates?.[0];
+        const fullPreWftc = lineCents(full, "7");
+        const fullWftc = lineCents(full, "8");
+        const expectedApportionedPreWftc = roundHalfUpCents(BigInt(fullPreWftc) * BigInt(ratioPct), 100n, roundingMode);
+        const expectedAppliedWftc = Math.min(expectedApportionedPreWftc, fullWftc);
+
+        expect(py.warnings.some((w) => w.code === "STATE_PART_YEAR_CREDIT_PRORATION")).toBe(false);
+
+        const mapped = mapMoMo1040FieldsPyNr(pyInput, py, pyResult, residency);
+        expect(Number(mapped.text[F.taxY])).toBe(whole(fullPreWftc));
+        expect(mapped.text[F.moPctY]).toBe(String(ratioPct));
+        expect(Number(mapped.text[F.balanceY])).toBe(whole(expectedApportionedPreWftc));
+        expect(Number(mapped.text[F.totalTax])).toBe(whole(expectedApportionedPreWftc));
+        expect(Number(mapped.text[F.workingFamilyCredit])).toBe(whole(expectedAppliedWftc));
+        const netFromLines = Number(mapped.text[F.balanceY]) - Number(mapped.text[F.workingFamilyCredit]);
+        if (roundingMode === "wholeDollar") {
+          expect(netFromLines).toBe(whole(py.totalTaxCents));
+        } else {
+          expect(Math.abs(netFromLines - whole(py.totalTaxCents))).toBeLessThanOrEqual(1);
+        }
+        expect(mapped.warnings.some((w) => w.includes("MO_WFTC_IN_PAYMENTS"))).toBe(true);
+
+        const plan = planStatePdfExports(pyInput, pyResult).find((p) => p.code === "MO");
+        const mo1040Spec = plan?.specs.find((s) => s.key === "mo_1040");
+        if (!mo1040Spec) throw new Error("Missing mo_1040 spec");
+        expect(() => reconcileStateReadback(mo1040Spec, mapped, pyInput, py, pyResult, residency)).not.toThrow();
+      }
+    }
   });
 });

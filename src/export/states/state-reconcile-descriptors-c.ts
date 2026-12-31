@@ -94,7 +94,15 @@ export const MO_1040_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
     field: MO_MO1040_FIELDS.allocatedY,
     expectedCents: (i, s, r, res) => (isPyOrNr(res) ? moPyNrIntermediateLines(i, s, r).subtotal : undefined),
   },
-  { field: MO_MO1040_FIELDS.totalTax, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? prePtetTaxCents(s) : undefined) },
+  {
+    field: MO_MO1040_FIELDS.totalTax,
+    expectedCents: (_i, s, _r, res) =>
+      isPyOrNr(res) ? sumSafeCents([prePtetTaxCents(s), stateLineCents(s, "PostCredit") ?? 0]) : undefined,
+  },
+  {
+    field: MO_MO1040_FIELDS.workingFamilyCredit,
+    expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? (stateLineCents(s, "PostCredit") ?? 0) : undefined),
+  },
   { field: MO_MO1040_FIELDS.miscCredits, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? ptetCreditAppliedCentsOf(s) : undefined) },
 ];
 
