@@ -365,4 +365,58 @@ describe("unified Form 2210 safe harbor carryover hydration", () => {
       { numRuns: 30 },
     );
   });
+
+  it("keeps omitted priorYearAgiCents unset after validation so non-overwrite import applies 110% safe harbor without false conflict", () => {
+    const validated = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 25_000_000, box2FedWithheldCents: 2_000_000 }],
+      form2210: { priorYearTaxCents: 2_000_000 },
+    });
+    expect(validated.form2210?.priorYearAgiCents).toBeUndefined();
+
+    const hydrated = hydrateCarryovers(
+      validated,
+      { safeHarbor: { priorYearTaxCents: 2_000_000, priorYearAgiCents: 20_000_000 } },
+      { overwrite: false },
+    );
+    expect(hydrated.warnings).toEqual([]);
+    expect(hydrated.nextInput.form2210).toEqual({ priorYearTaxCents: 2_000_000, priorYearAgiCents: 20_000_000 });
+
+    const evaluated = calculateReturnWithState(TaxReturnInputSchema.parse(hydrated.nextInput));
+    expect(evaluated.federal.form2210?.priorYearSafeHarborPercent).toBe(110);
+    expect(evaluated.federal.form2210?.priorYearThresholdCents).toBe(2_200_000);
+
+    const parsedCarryforward = parsePriorYearCarryforward({
+      schemaVersion: 1,
+      priorTaxYear: 2024,
+      priorYearFederalTaxCents: 2_000_000,
+      priorYearAgiCents: 20_000_000,
+    }).carryforward;
+    const mergedWarnings: string[] = [];
+    const merged = mergeCarryforwardIntoTaxInput(validated, parsedCarryforward, {
+      overwriteNonZero: false,
+      onWarning: (message) => mergedWarnings.push(message),
+    });
+    expect(mergedWarnings).toEqual([]);
+    expect(merged.form2210).toEqual({ priorYearTaxCents: 2_000_000, priorYearAgiCents: 20_000_000 });
+
+    for (const explicitAgi of [10_000_000, 0]) {
+      const explicitValidated = TaxReturnInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "none",
+        form2210: { priorYearTaxCents: 2_000_000, priorYearAgiCents: explicitAgi },
+      });
+      expect(explicitValidated.form2210?.priorYearAgiCents).toBe(explicitAgi);
+      const conflict = hydrateCarryovers(
+        explicitValidated,
+        { safeHarbor: { priorYearTaxCents: 2_000_000, priorYearAgiCents: 20_000_000 } },
+        { overwrite: false },
+      );
+      expect(conflict.nextInput.form2210?.priorYearAgiCents).toBe(explicitAgi);
+      expect(conflict.warnings).toEqual(["Kept your entered Form 2210 prior-year AGI. The prior-year return shows a different amount."]);
+    }
+  });
 });
