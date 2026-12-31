@@ -1,7 +1,7 @@
 import { normalizeStatutoryEmployeeW2s } from "../tax/core/index.js";
 import { taxParamsFor } from "../tax/core/params.js";
 import type { TaxReturnInput, TaxReturnInputDraft } from "../tax/core/schemas.js";
-import { parseReturnDraft } from "../tax/index.js";
+import { expandFormCollections, parseReturnDraft } from "../tax/index.js";
 import { expandReturnScheduleK1s } from "../tax/schedule-k1-routing.js";
 
 export function expandExportScheduleK1s(parsed: TaxReturnInput): TaxReturnInput {
@@ -12,7 +12,8 @@ export function expandExportScheduleK1s(parsed: TaxReturnInput): TaxReturnInput 
 }
 
 export function expandExportInput(input: TaxReturnInput): TaxReturnInput {
-  const expanded = expandExportScheduleK1s(input);
+  const collected = expandFormCollections(input).input;
+  const expanded = expandExportScheduleK1s(collected);
   const includesSpouse = taxParamsFor(
     expanded.taxYear,
     expanded.filingStatus,

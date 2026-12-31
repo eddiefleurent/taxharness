@@ -224,6 +224,7 @@ export {
   type Form8958Result,
 } from "./form-8958.js";
 export { type Form8962DraftInput, mergeForm8962 } from "./form-8962-merge.js";
+export { expandFormCollections } from "./form-collection-expansion.js";
 export type { EngineWarning } from "./guards.js";
 export {
   dayNumber,

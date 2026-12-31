@@ -55,12 +55,13 @@ function anyAmount<T extends object>(records: readonly T[], fields: readonly (ke
   );
 }
 
+function safePositiveCents(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
 export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalculationResult): TxfCoverage {
-  const includesSpouse = taxParamsFor(
-    input.taxYear,
-    input.filingStatus ?? "mfj",
-    input.qualifyingSurvivingSpouse === true,
-  ).includesSpouseWages;
+  const params = taxParamsFor(input.taxYear, input.filingStatus ?? "mfj", input.qualifyingSurvivingSpouse === true);
+  const includesSpouse = params.includesSpouseWages;
   const normalized = normalizeStatutoryEmployeeW2s(input, includesSpouse);
   const includedByOwner = <T extends { owner?: string }>(forms: readonly T[] | undefined): T[] =>
     includesSpouse ? [...(forms ?? [])] : (forms ?? []).filter((form) => form.owner !== "spouse");
@@ -141,7 +142,8 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
       "homeOfficeCents",
     ]) ||
     includedByOwner(input.scheduleCBusinesses).some((b) => (b.otherExpenses ?? []).some((expense) => expense.amountCents !== 0));
-  const hasScheduleA = input.scheduleA
+  const form1098s = input.form1098s ?? [];
+  const hasExplicitScheduleA = input.scheduleA
     ? anyAmount(
         [input.scheduleA],
         [
@@ -155,6 +157,16 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
         ],
       )
     : false;
+  const lumpSumPreserved = !input.scheduleA && safePositiveCents(input.itemizedDeductionsCents) > 0;
+  const hasForm1098ScheduleA =
+    !lumpSumPreserved &&
+    form1098s.some(
+      (f) =>
+        safePositiveCents(f.box1MortgageInterestCents) > 0 ||
+        safePositiveCents(f.box6PointsPaidCents) > 0 ||
+        safePositiveCents(f.box10PropertyTaxesCents) > 0,
+    );
+  const hasScheduleA = hasExplicitScheduleA || hasForm1098ScheduleA;
   const scheduleEEntries = txfScheduleEEntries(
     input.scheduleEProperties?.map((prop) => ScheduleEPropertyInputSchema.parse(prop)),
     result?.federal.roundingMode ?? input.roundingMode ?? "cents",
@@ -290,6 +302,47 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     manualEntryNotices.push(
       "Schedule E mixed-use vacation home expenses reflect IRC Section 280A(c)(5) day-ratio allocation and gross-rent caps in TXF; verify personal-use days, rental days, and any Section 280A carryover in desktop tax software.",
     );
+  }
+  if (form1098s.length > 0) {
+    const box5PmiCents = sumSafeCents(form1098s.map((f) => safePositiveCents(f.box5MortgageInsurancePremiumsCents)));
+    const sumBox2PrincipalCents = sumSafeCents(form1098s.map((f) => safePositiveCents(f.box2OutstandingPrincipalCents)));
+    const hasSplitBalance =
+      input.scheduleA?.mortgagePreDec2017AverageBalanceCents !== undefined ||
+      input.scheduleA?.mortgagePostDec2017AverageBalanceCents !== undefined;
+    const explicitBalanceCents = hasSplitBalance
+      ? sumSafeCents([
+          safePositiveCents(input.scheduleA?.mortgagePreDec2017AverageBalanceCents),
+          safePositiveCents(input.scheduleA?.mortgagePostDec2017AverageBalanceCents),
+        ])
+      : safePositiveCents(input.scheduleA?.mortgageAverageBalanceCents);
+    const hasExplicitBalance = hasSplitBalance || explicitBalanceCents > 0;
+    const effectiveBalanceCents = hasExplicitBalance ? explicitBalanceCents : sumBox2PrincipalCents;
+    const scheduleAResult = result?.federal.scheduleA;
+    const debtLimitCents = scheduleAResult?.mortgageDebtLimitCents ?? params.federal.mortgageDebtLimitCents;
+    const debtLimitProrated =
+      scheduleAResult !== undefined &&
+      scheduleAResult.mortgageInterestDisallowedCents > scheduleAResult.mortgageInterestCreditReductionCents;
+    const details: string[] = [];
+    if (box5PmiCents > 0) {
+      details.push(`Box 5 mortgage insurance premiums (${formatUsd(box5PmiCents)})`);
+    }
+    const balanceLabel = hasExplicitBalance ? "Schedule A average mortgage balance" : "Form 1098 Box 2 outstanding principal";
+    if (effectiveBalanceCents > debtLimitCents) {
+      const multiFormNote =
+        !hasExplicitBalance && form1098s.length > 1 ? " across multiple Forms 1098 (confirm average balance if refinanced)" : "";
+      details.push(
+        `${balanceLabel} (${formatUsd(effectiveBalanceCents)}) above the ${formatUsd(debtLimitCents)} debt limit${multiFormNote}`,
+      );
+    } else if (debtLimitProrated) {
+      details.push(
+        `mortgage interest limited by the ${formatUsd(debtLimitCents)} mortgage debt cap (${balanceLabel} ${formatUsd(effectiveBalanceCents)})`,
+      );
+    }
+    if (details.length > 0) {
+      manualEntryNotices.push(
+        `Form 1098 includes ${details.join(" and ")}, which TXF V042 N283 does not carry (N283 carries only gross mortgage interest and points); verify mortgage interest limitations and enter Box 2 / Box 5 details manually in desktop tax software.`,
+      );
+    }
   }
 
   return { hasRecords: categories.length > 0, categories, formLabels, coveredFormStepKeys, manualEntryNotices };
