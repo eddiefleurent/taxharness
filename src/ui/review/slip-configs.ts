@@ -28,6 +28,7 @@ export interface SlipConfig<T, F extends string> {
   moneyOf: (item: T) => Partial<Record<F, number>>;
   setMoney: (item: T, field: F, cents: number | undefined) => T;
   stateCode?: { of: (item: T) => string | undefined; set: (item: T, code: string) => T };
+  flagField?: string;
   flagLabel?: string;
   flagOf?: (item: T) => boolean;
   setFlag?: (item: T, on: boolean) => T;
@@ -175,6 +176,7 @@ export const K_SLIPS: SlipConfig<Item<"form1099Ks">, KMoney> = {
   required: [],
   moneyOf: (slip) => slip,
   setMoney: (slip, field, cents) => withField(slip, field, cents),
+  flagField: "isPersonalOrNonBusiness",
   flagLabel: "Personal sales or reimbursements, not business income",
   flagOf: (slip) => slip.isPersonalOrNonBusiness === true,
   setFlag: (slip, on) => withField(slip, "isPersonalOrNonBusiness", on || undefined),

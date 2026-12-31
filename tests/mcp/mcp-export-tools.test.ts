@@ -99,6 +99,7 @@ describe("MCP export tools readiness, parity, and PII redaction", () => {
       form1099Gs: [{ id: "g1", payerName: "Secret G Payer", box1UnemploymentCents: 1200000 }],
       form1099Miscs: [{ id: "m1", payer: "Secret Misc Payer", box3OtherIncomeCents: 200000 }],
       form1099Ks: [{ id: "k1", payerName: "Secret K Payer", box1aGrossAmountCents: 800000 }],
+      reviewedWarnings: ["FORM_1099K_CLASSIFICATION_REVIEW"],
       form2210: { priorYearTaxCents: 0, letIrsCalculatePenalty: true },
     };
     const txf = callTool("taxharness_txf", { input });

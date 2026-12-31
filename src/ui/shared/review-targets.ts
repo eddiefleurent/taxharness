@@ -173,6 +173,11 @@ export function warningAnchor(code: string, input: TaxReturnInputDraft | null | 
     const targetIndex = index >= 0 ? index : fallbackIndex;
     return targetIndex >= 0 ? fieldAnchorId("form1099Rs", targetIndex, "disabilityBeforeMinimumRetirementAge") : "review-section-tech";
   }
+  if (code === "FORM_1099K_CLASSIFICATION_REVIEW") {
+    const rows = input?.form1099Ks ?? [];
+    const index = rows.findIndex((row) => !row.isPersonalOrNonBusiness && (row.box1aGrossAmountCents ?? 0) > 0);
+    return index >= 0 ? fieldAnchorId("form1099Ks", index, "isPersonalOrNonBusiness") : fallbackWarningAnchor(code);
+  }
   return fallbackWarningAnchor(code);
 }
 
