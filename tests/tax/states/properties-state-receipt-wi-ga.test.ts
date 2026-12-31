@@ -176,7 +176,7 @@ describe("Property: WI and GA statutory calculation receipt steps", () => {
               taxYear === 2026
                 ? "Subtract Georgia child and dependent care and young child credits (Form 500 Line 20)"
                 : "Subtract Georgia child and dependent care credit (Form 500 Line 20)",
-            amountCents: -cdccCents,
+            amountCents: -Math.min(cdccCents, stateLineCents(claimedResult, "16") - stateLineCents(claimedResult, "23") - itemizerCents),
             statute: taxYear === 2026 ? "O.C.G.A. §§ 48-7-29.10, 48-7-29.27" : "O.C.G.A. § 48-7-29.10",
           });
 

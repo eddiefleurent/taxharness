@@ -1,7 +1,7 @@
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import type { ApportionedStateReturn, StateReturnResult } from "./core/state-types.js";
 import { stateTaxStatutes } from "./state-citations.js";
-import { GA_LINE_20_CREDITS } from "./states/index.js";
+import { gaAppliedCredits } from "./states/index.js";
 
 export interface ReceiptAmount {
   label: string;
@@ -79,9 +79,7 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
   const neCapCents = state.code === "NE" ? lineAmountCents(state, "8f") : 0;
   const wi = state.code === "WI" ? wiCredits(state, residency === "full_year") : undefined;
   const ga529Cents = state.code === "GA" ? lineAmountCents(state, "S1 9") || lineAmountCents(state, "Sch 3 S1 9") : 0;
-  const gaItemizerCreditCents = state.code === "GA" ? lineAmountCents(state, "19") : 0;
-  const gaLine20 = state.code === "GA" ? state.lines.find((line) => line.line === "20") : undefined;
-  const gaLine20Credit = Object.values(GA_LINE_20_CREDITS).find(({ lineLabel }) => lineLabel === gaLine20?.label);
+  const gaCredits = state.code === "GA" ? gaAppliedCredits(state.lines) : undefined;
   if (ga529Cents > 0) {
     inputs.push(
       fact("state.GA.path2college_529", "Path2College 529 plan deduction (Schedule 1 Line 9)", ga529Cents, "O.C.G.A. § 48-7-27(a)(11.1)"),
@@ -134,13 +132,17 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
   if (wi && wi.eicReductionCents > 0) {
     steps.push(amount("Subtract Wisconsin earned income credit (Form 1 Line 30)", 0 - wi.eicReductionCents, "Wis. Stat. § 71.07(9e)"));
   }
-  if (gaItemizerCreditCents > 0) {
-    steps.push(amount("Subtract Georgia eligible itemizer tax credit (Form 500 Line 19)", 0 - gaItemizerCreditCents, "O.C.G.A. § 48-7-20"));
+  if (!apportioned && gaCredits && gaCredits.lowIncomeUsedCents > 0) {
+    steps.push(amount("Subtract Georgia low-income credit (Form 500 Line 17)", 0 - gaCredits.lowIncomeUsedCents, "O.C.G.A. § 48-7A-3"));
   }
-  if (gaLine20 && gaLine20Credit && gaLine20.amountCents > 0) {
+  if (gaCredits && gaCredits.itemizerUsedCents > 0) {
     steps.push(
-      amount(`Subtract Georgia ${gaLine20Credit.receiptName} (Form 500 Line 20)`, 0 - gaLine20.amountCents, gaLine20Credit.statute),
+      amount("Subtract Georgia eligible itemizer tax credit (Form 500 Line 19)", 0 - gaCredits.itemizerUsedCents, "O.C.G.A. § 48-7-20"),
     );
+  }
+  const gaLine20 = gaCredits?.line20;
+  if (gaLine20 && gaLine20.usedCents > 0) {
+    steps.push(amount(`Subtract Georgia ${gaLine20.receiptName} (Form 500 Line 20)`, 0 - gaLine20.usedCents, gaLine20.statute));
   }
   steps.push(amount(label, state.totalTaxCents, statutes?.statute));
 
@@ -168,6 +170,14 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
               ? "Path2College 529 plan deduction (Schedule 1 Line 9, O.C.G.A. § 48-7-27(a)(11.1)) reduces Georgia AGI and taxable income."
               : "Path2College 529 plan deduction (Schedule 1 Line 9, O.C.G.A. § 48-7-27(a)(11.1)) is taken into total Georgia AGI before Schedule 3 income allocation.",
           ]
+        : []),
+      ...(apportioned && gaCredits && gaCredits.lowIncomeUsedCents > 0
+        ? [
+            "The Georgia low-income credit (Form 500 Line 17, O.C.G.A. § 48-7A-3) is already reflected in apportioned state tax before other-state credit.",
+          ]
+        : []),
+      ...(gaCredits?.limited
+        ? ["Georgia nonrefundable credits are limited to the tax they can offset (Form 500 Line 22); unused amounts do not reduce tax."]
         : []),
       ...(wi?.isPartYearSchool && apportioned
         ? [
