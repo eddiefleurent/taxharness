@@ -16,6 +16,7 @@ import {
   itemizableScheduleA,
   optionalScheduleA,
   type ProgressiveBracket,
+  resolveStateDeduction,
   resolveStateScheduleAComponents,
   seniorCount,
   splitRefundableCredits,
@@ -184,9 +185,10 @@ const OK_RESIDENT_MODULE: StateModule<"OK"> = {
     const { treasuryCents, refund, ssSubtractionCents, jointSpouse, pensionSubtractionCents, ptetExclusionCents, muni, okAgiCents } =
       okModifiedAgiComponents(input, federal, math);
     const standardDeductionCents = STANDARD_DEDUCTION_CENTS[input.filingStatus];
-    const usedItemized =
+    const canItemize =
       isMfsMandatoryItemized(input) || (Boolean(federal.usedItemizedDeduction) && Boolean(itemizableScheduleA(input, federal)));
-    const deductionCents = usedItemized ? okItemizedDeductionCents(input, okAgiCents, federal, math) : standardDeductionCents;
+    const okItemizedCents = canItemize ? okItemizedDeductionCents(input, okAgiCents, federal, math) : 0;
+    const { deductionCents, usedItemized } = resolveStateDeduction(input, standardDeductionCents, okItemizedCents);
     const exemptions = exemptionCount(input);
     const seniorSpecialLimitCents: Record<FilingStatus, number> = { single: d(15_000), mfj: d(25_000), hoh: d(19_000), mfs: d(12_500) };
     const primarySeniorLimitCents = input.filingStatus === "mfj" && !jointSpouse ? d(15_000) : seniorSpecialLimitCents[input.filingStatus];

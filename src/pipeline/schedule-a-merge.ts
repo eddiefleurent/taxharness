@@ -90,7 +90,8 @@ export function mergeScheduleAWithSeeding(args: {
   lumpSumItemizedCents?: number | undefined;
 }): TaxReturnInputDraft["scheduleA"] {
   const incomingSaltCents = args.incoming?.stateAndLocalTaxesCents ?? 0;
-  const incomingExplicit = args.incoming !== undefined && incomingSaltCents !== args.incomingWithheldCents;
+  const incomingExplicit =
+    args.incoming !== undefined && args.incoming.stateAndLocalTaxesCents !== undefined && incomingSaltCents !== args.incomingWithheldCents;
   if (args.base === undefined) {
     if (args.incoming === undefined) return undefined;
     if (incomingExplicit) return args.incoming;
@@ -110,7 +111,11 @@ export function mergeScheduleAWithSeeding(args: {
   }
   if (incomingExplicit) {
     const explicitIncoming = Math.max(0, sumSafeCents([incomingSaltCents, -args.skippedWithheldCents]));
-    return mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: explicitIncoming });
+    const keptIncomingWithheldCents = Math.max(0, sumSafeCents([args.incomingWithheldCents, -args.skippedWithheldCents]));
+    const survivingBaseWithheldCents = Math.max(0, sumSafeCents([args.mergedWithheldCents, -keptIncomingWithheldCents]));
+    const baseForMerge =
+      survivingBaseWithheldCents === baseSaltCents ? args.base : { ...args.base, stateAndLocalTaxesCents: survivingBaseWithheldCents };
+    return mergeScheduleA(baseForMerge, { ...args.incoming, stateAndLocalTaxesCents: explicitIncoming });
   }
   const merged = mergeScheduleA(args.base, { ...args.incoming, stateAndLocalTaxesCents: 0 });
   if (!merged || (merged.stateAndLocalTaxesCents ?? 0) === args.mergedWithheldCents) return merged;

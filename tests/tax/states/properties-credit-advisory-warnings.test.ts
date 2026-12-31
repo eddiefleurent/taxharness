@@ -561,7 +561,9 @@ describe("OK Schedule 511-D personal property taxes (68 O.S. § 2358)", () => {
         const saltCap = taxYear >= 2025 ? (status === "mfs" ? 20_000 : 40_000) : status === "mfs" ? 5_000 : 10_000;
         const allowedProperty = Math.min(saltCap, realEstate + personalProperty);
         const deductibleCharity = Math.max(0, charity - (taxYear >= 2026 ? 750 : 0));
-        const expectedDeduction = deductibleCharity + Math.min(17_000, mortgage + allowedProperty);
+        const okItemized = deductibleCharity + Math.min(17_000, mortgage + allowedProperty);
+        const okStandard = status === "mfj" ? 12_700 : 6_350;
+        const expectedDeduction = Math.max(okStandard, okItemized);
         const deductionLine = result.state.lines.find((row) => row.line === "3")?.amountCents ?? 0;
         expect(deductionLine).toBe(usd(expectedDeduction));
       },

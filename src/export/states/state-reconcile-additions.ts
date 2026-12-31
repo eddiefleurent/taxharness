@@ -139,10 +139,10 @@ export const STATE_ADDITIONS_CHECKS: Partial<Record<BaseOfficialStateTemplateKey
       [ME_1040ME_FIELDS.federalAgi, ME_1040ME_FIELDS.additions],
       [ME_1040ME_FIELDS.subtractions],
       ME_1040ME_FIELDS.maineAgi,
-      isFullYearState,
+      () => true,
       true,
     ),
-    nonNeg("me_subtractions", ME_1040ME_FIELDS.subtractions),
+    nonNeg("me_subtractions", ME_1040ME_FIELDS.subtractions, () => true),
     muniMin("me_muni_add", ME_1040ME_FIELDS.additions),
   ],
   mi_1040: [
