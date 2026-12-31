@@ -39,6 +39,18 @@ type WorkpaperExtractionReviewGateResult =
 const MAX_SIDECAR_ENTRIES = 500;
 const REVIEW_ENTRY_CODE = /^nr:([0-9a-f]{64}|-):(s?)(\d{1,6}|-):(.+)$/;
 const OVERFLOW_ENTRY_CODE = /^nr:-:-:review_overflow:(\d{1,15})$/;
+const REVIEW_FORM_KEY_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["form1099BSummaries", "capitalLots"],
+  ["form_1098e", "form1098Es"],
+]);
+
+function canonicalReviewFormKey(key: string): string {
+  return REVIEW_FORM_KEY_ALIASES.get(key) ?? key;
+}
+
+function appliedCountOf({ recordCounts }: ResolutionTarget, formKey: string): number {
+  return Object.entries(recordCounts ?? {}).reduce((sum, [key, count]) => sum + (canonicalReviewFormKey(key) === formKey ? count : 0), 0);
+}
 
 export function isExtractionReviewEntry(entry: IngestWarningEntry): boolean {
   return entry.code !== undefined && REVIEW_ENTRY_CODE.test(entry.code);
@@ -131,12 +143,12 @@ function coversDigest(target: ResolutionTarget, digest: string): boolean {
 
 function retriedRecordCount(targets: readonly ResolutionTarget[], { digest, formKey }: ReviewSlot): number {
   if (formKey === undefined) return 0;
-  return targets.reduce((sum, target) => sum + (coversDigest(target, digest) ? (target.recordCounts?.[formKey] ?? 0) : 0), 0);
+  return targets.reduce((sum, target) => sum + (coversDigest(target, digest) ? appliedCountOf(target, formKey) : 0), 0);
 }
 
 function targetMatches(target: ResolutionTarget, slot: ReviewSlot, openPages: number, retried: number): boolean {
   if (!coversDigest(target, slot.digest)) return false;
-  if ((target.syntheticPage || slot.synthetic) && slot.formKey !== undefined && !target.recordCounts?.[slot.formKey]) return false;
+  if ((target.syntheticPage || slot.synthetic) && slot.formKey !== undefined && !appliedCountOf(target, slot.formKey)) return false;
   if (target.syntheticPage) {
     if (slot.page === "-") return true;
     if (target.pageNumber !== undefined && slot.page === String(target.pageNumber)) return true;
@@ -154,7 +166,8 @@ function entryMatches(targets: readonly ResolutionTarget[], slot: ReviewSlot, op
 function schemaSlotOf(entry: IngestWarningEntry): ReviewSlot | null {
   const [, digest, marker, page, code] = REVIEW_ENTRY_CODE.exec(entry.code ?? "") ?? [];
   if (code !== "schema_validation" || digest === undefined || page === undefined) return null;
-  return { digest, synthetic: marker === "s", page, formKey: entry.formKey };
+  const formKey = entry.formKey === undefined ? undefined : canonicalReviewFormKey(entry.formKey);
+  return { digest, synthetic: marker === "s", page, formKey };
 }
 
 function pageGroupKey({ digest, formKey }: ReviewSlot): string {

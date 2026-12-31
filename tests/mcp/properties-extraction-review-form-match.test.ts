@@ -26,6 +26,24 @@ const w2 = (employer: string) => ({
   box6MedicareWithheldCents: 116_000,
 });
 const interest = (payer: string, cents: number) => ({ payer, box1InterestCents: cents });
+const summary = (cents: number) => ({
+  payerOrEmployerName: "Example Broker",
+  term: "short",
+  form8949Box: "A",
+  proceedsCents: cents,
+  basisCents: cents,
+});
+const lot = (cents: number) => ({
+  description: "Example Shares",
+  broker: "Example Broker",
+  dateAcquired: "2025-01-02",
+  dateSold: "2025-02-03",
+  proceedsCents: cents,
+  costBasisCents: cents,
+  term: "short",
+  covered: true,
+  source: "1099-b",
+});
 const broken = <T extends object>(record: T) => ({ ...record, mysteryCents: 7 });
 
 const dirs: string[] = [];
@@ -101,6 +119,36 @@ describe("synthetic-page extraction review matching by form type", () => {
     await submit([{ documentId, w2s: [w2("Good One")] }]);
     expect(openPagesOf(await status())).toEqual([2]);
     await submit([{ documentId, w2s: [w2("Good One"), w2("Good Two")] }]);
+    expect((await status()).needs_review ?? []).toEqual([]);
+  });
+
+  it("a corrected 1099-B summary and lot clear the summary review but not an unrelated W-2 review", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.boolean(), fc.integer({ min: 100, max: 99_999 }), async (w2First, cents) => {
+        const { submit, status } = await openWorkspace("summary-retry");
+        const documentId = "shared-doc";
+        const failed = [
+          { documentId, w2s: [broken(w2("Bad Employer"))] },
+          { documentId, form1099BSummaries: [broken(summary(cents))] },
+        ];
+        await submit(w2First ? failed : [...failed].reverse());
+        const retried = await submit([{ documentId, form1099BSummaries: [summary(cents)], capitalLots: [lot(cents)] }]);
+        expect(retried).toMatchObject({ appliedCount: 1 });
+        const after = await status();
+        expect(openPagesOf(after)).toEqual([w2First ? 1 : 2]);
+        expect(after.filingReadiness).not.toBe("ready");
+      }),
+      { numRuns: 6 },
+    );
+  });
+
+  it("a corrected 1098-E submitted in printed-document form clears its earlier review", async () => {
+    const { submit, status } = await openWorkspace("student-loan-retry");
+    const documentId = "loan-doc";
+    await submit([{ documentId, form1098Es: [{ lenderName: "Bad Lender", box1StudentLoanInterestCents: 50_000, mysteryCents: 7 }] }]);
+    expect(openPagesOf(await status())).toEqual([1]);
+    const retried = await submit([{ documentId, form1098Es: [{ payerOrEmployerName: "Good Lender", box1StudentLoanInterest: "500.00" }] }]);
+    expect(retried).toMatchObject({ appliedCount: 1 });
     expect((await status()).needs_review ?? []).toEqual([]);
   });
 });
