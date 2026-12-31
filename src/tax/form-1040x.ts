@@ -48,6 +48,7 @@ export interface StateAmendmentReport {
   netChangeCents: number | null;
   rows: StateAmendmentRow[];
   settlement: StateAmendmentSettlement | null;
+  missingPaymentHistory?: boolean;
 }
 export interface AmendmentRefundableCredits {
   schedule8812: boolean;
@@ -129,7 +130,16 @@ function stateChanges(
     const priorResidency = baseline.partYearStates?.find((i) => i.state === code)?.residency ?? "full_year";
     if (old?.status !== "calculated" || next?.status !== "calculated") {
       const changed = old?.status !== next?.status || priorResidency !== residency;
-      return { code, residency, changed, taxChangeCents: null, netChangeCents: null, rows: [], settlement: null };
+      return {
+        code,
+        residency,
+        changed,
+        taxChangeCents: null,
+        netChangeCents: null,
+        rows: [],
+        settlement: null,
+        missingPaymentHistory: false,
+      };
     }
     const rows = diffStateLines(old.lines, next.lines);
     const taxChangeCents = sumSafeCents([next.totalTaxCents, -old.totalTaxCents]);
@@ -147,10 +157,9 @@ function stateChanges(
       old.refundCents !== 0 ||
       next.refundCents !== 0 ||
       old.amountOwedCents !== 0 ||
-      next.amountOwedCents !== 0 ||
-      taxChangeCents !== 0 ||
-      netChangeCents !== 0;
-    if (changed && hasTaxOrRefund && !hasStatePaymentEntry) {
+      next.amountOwedCents !== 0;
+    const missingPaymentHistory = changed && hasTaxOrRefund && !hasStatePaymentEntry;
+    if (missingPaymentHistory) {
       warnings.push(
         `Missing amendment.statePayments.${code}: ${code} state settlement assumes $0 previously paid and $0 previously refunded. Provide amendment.statePayments.${code} = { paidCents, overpaymentCents } to match the original ${code} filing.`,
       );
@@ -164,7 +173,7 @@ function stateChanges(
       additionalOwedCents: Math.max(0, -net),
       additionalRefundCents: Math.max(0, net),
     };
-    return { code, residency, changed, taxChangeCents, netChangeCents, rows, settlement };
+    return { code, residency, changed, taxChangeCents, netChangeCents, rows, settlement, missingPaymentHistory };
   });
   return { states, warnings };
 }

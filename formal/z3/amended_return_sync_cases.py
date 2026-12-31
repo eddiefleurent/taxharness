@@ -65,5 +65,133 @@ def basis_rows():
     return rows + [row(corrected={"agi": agi, "tax": tax}, mode=mode) for mode in ROUNDING_MODES for agi, tax in ((11_574_999, 5), (11_575_000, 5), (0, 0), (0, 5))]
 
 
+def state_entry(code="NC", *, status="calculated", tax=0, refund=0, owed=0, lines=()):
+    return {
+        "code": code,
+        "status": status,
+        "totalTaxCents": tax,
+        "refundCents": refund,
+        "amountOwedCents": owed,
+        "lines": list(lines),
+    }
+
+
+def py_state(state, residency="part_year"):
+    return {"state": state, "residency": residency, "stateIncomeCents": 100_000, "stateWithheldCents": 0}
+
+
+def state_change_rows():
+    nc_old = state_entry("NC", tax=40_000, refund=5_000, owed=0)
+    nc_new = state_entry("NC", tax=52_000, refund=0, owed=7_000)
+    rows = [
+        row(
+            {"state": "NC", "states": [nc_old]},
+            {"state": "NC", "states": [nc_new]},
+            mode=mode,
+            **({} if sp is None else {"statePayments": sp}),
+        )
+        for mode in ROUNDING_MODES
+        for sp in (
+            None,
+            {"CA": {"paidCents": 1_050, "overpaymentCents": 2_049}},
+            {"NC": {"paidCents": 0, "overpaymentCents": 0}},
+            {"NC": {"paidCents": 10_050, "overpaymentCents": 2_049}},
+            {"NC": {"paidCents": 2_049, "overpaymentCents": 15_050}},
+            {"NC": {"paidCents": 7_000, "overpaymentCents": 0}},
+        )
+    ]
+    rows += [
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=20_000, refund=3_000, owed=1_000)]},
+            {"state": "NC", "states": [state_entry("NC", tax=20_000, refund=3_000, owed=1_000)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=0)]},
+            {"state": "NC", "states": [state_entry("NC", tax=12_000, refund=0, owed=0)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=0)]},
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=500, owed=0)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=0)]},
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=500)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=500, owed=0)]},
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=0)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=500)]},
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=0)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=0)], "partYearStates": [py_state("CA", "nonresident")]},
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=0)], "partYearStates": [py_state("CA", "nonresident"), py_state("NC", "part_year")]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=0)], "partYearStates": [py_state("CA", "part_year")]},
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=0)], "partYearStates": [py_state("CA", "part_year")]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=0)], "partYearStates": [py_state("NC", "part_year")]},
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, refund=0, owed=0)], "partYearStates": [py_state("NC", "nonresident")]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, lines=[{"line": "1", "label": "AGI", "amountCents": 100}])]},
+            {"state": "NC", "states": [state_entry("NC", tax=10_000, lines=[{"line": "1", "label": "AGI", "amountCents": 101}])]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=0, lines=[{"line": "1", "label": "AGI", "amountCents": 100}])]},
+            {"state": "NC", "states": [state_entry("NC", tax=0, lines=[{"line": "1", "label": "AGI", "amountCents": 200}])]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=100)]},
+            {"state": "NC", "states": [state_entry("NC", tax=0)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", tax=0)]},
+            {"state": "NC", "states": [state_entry("NC", tax=100)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", refund=100)]},
+            {"state": "NC", "states": [state_entry("NC", refund=0)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", refund=0)]},
+            {"state": "NC", "states": [state_entry("NC", refund=100)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", owed=100)]},
+            {"state": "NC", "states": [state_entry("NC", owed=0)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", owed=0)]},
+            {"state": "NC", "states": [state_entry("NC", owed=100)]},
+        ),
+        row(
+            {"state": "TX", "states": [state_entry("TX", status="no_income_tax")]},
+            {"state": "TX", "states": [state_entry("TX", status="no_income_tax")]},
+        ),
+        row(
+            {"state": "TX", "states": [state_entry("TX", status="no_income_tax")]},
+            {"state": "TX", "states": [state_entry("TX", status="no_income_tax")], "partYearStates": [py_state("TX", "part_year")]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", status="coming_soon")]},
+            {"state": "NC", "states": [state_entry("NC", status="calculated", tax=5_000)]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", status="calculated", tax=5_000)]},
+            {"state": "none", "states": []},
+        ),
+        row(
+            {"state": "none", "states": []},
+            {"state": "NC", "states": [state_entry("NC", status="calculated", tax=5_000)]},
+        ),
+    ]
+    return rows
+
+
 def amended_return_sync_cases():
-    return [*settlement_rows(), *credit_rows(), *balance_rows(), *basis_rows()]
+    return [*settlement_rows(), *credit_rows(), *balance_rows(), *basis_rows(), *state_change_rows()]

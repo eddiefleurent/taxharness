@@ -1,22 +1,62 @@
 import type { TaxReturnInput } from "../tax/core/schemas.js";
+import { calculateReturn, type TaxCalculationResult } from "../tax/engine.js";
 import {
+  type AmendmentReport,
+  AuditInputSchema,
   amendmentInputs,
   calculateAmendment,
   type FiledValues,
   type FilingReadinessReason,
+  hasUnresolvedW2Owners,
+  markUnresolvedW2Owners,
   statesMissingPaymentHistory,
 } from "../tax/index.js";
-import { amendmentExportReadiness } from "./f1040x-fields.js";
+import { evaluateExportReadiness } from "./export-readiness.js";
 import { ExportValidationError } from "./pdf/pdf-field-apply.js";
 import { ExportReconciliationError } from "./reconcile/runtime-reconcile-shared.js";
+
+function gateFor(input: TaxReturnInput, result: TaxCalculationResult, additionalReasons: readonly FilingReadinessReason[] = []) {
+  const gate = evaluateExportReadiness(input, result, { additionalReasons, parsedInput: input });
+  return { ok: result.invariants.length === 0 && gate.ok, status: gate.readiness.status, reasons: gate.readiness.reasons };
+}
+
+export function amendmentExportReadiness(
+  corrected: TaxReturnInput,
+  raw: unknown,
+  additionalReasons: readonly FilingReadinessReason[] = [],
+) {
+  const input = AuditInputSchema.parse(corrected);
+  const { baseline, args } = amendmentInputs(input, raw);
+  if (hasUnresolvedW2Owners(corrected)) markUnresolvedW2Owners(input);
+  if (typeof raw === "object" && raw !== null) {
+    const source = args.previouslyAdjusted && "adjusted" in raw ? raw.adjusted : "original" in raw ? raw.original : undefined;
+    if (hasUnresolvedW2Owners(source)) markUnresolvedW2Owners(baseline);
+  }
+  const before = calculateReturn(baseline);
+  const after = calculateReturn(input);
+  const baselineGate = gateFor(baseline, before);
+  const correctedGate = gateFor(input, after, additionalReasons);
+  return { input, baseline, args, before, after, baselineGate, correctedGate, ok: baselineGate.ok && correctedGate.ok };
+}
 
 type AmendmentReadinessGate = ReturnType<typeof amendmentExportReadiness>;
 type AmendmentReadinessReason = AmendmentReadinessGate["baselineGate"]["reasons"][number];
 type AmendmentInvariant = AmendmentReadinessGate["before"]["invariants"][number];
 type AmendmentDiagnosticLike = { code: string; message: string; confirmable?: boolean; confirmLabel?: string };
 
+export class MissingStatePaymentsError extends Error {
+  readonly code = "missing_state_payments" as const;
+  readonly missingStates: string[];
+  constructor(missingStates: string[], message: string) {
+    super(message);
+    this.name = "MissingStatePaymentsError";
+    this.missingStates = missingStates;
+  }
+}
+
 interface AmendmentBlockedPreflight {
   ok: false;
+  error: "export_blocked_not_ready";
   gate: AmendmentReadinessGate;
   status: AmendmentReadinessGate["correctedGate"]["status"];
   baseline: {
@@ -33,31 +73,65 @@ interface AmendmentBlockedPreflight {
   invariants: AmendmentInvariant[];
 }
 
-type AmendmentPreflightResult = { ok: true; gate: AmendmentReadinessGate } | AmendmentBlockedPreflight;
+interface AmendmentMissingStatePaymentsPreflight {
+  ok: false;
+  error: "missing_state_payments";
+  gate: AmendmentReadinessGate;
+  missingStates: string[];
+  message: string;
+}
+
+type AmendmentPreflightResult =
+  { ok: true; gate: AmendmentReadinessGate; report?: AmendmentReport } | AmendmentBlockedPreflight | AmendmentMissingStatePaymentsPreflight;
+
+interface AmendmentPreflightOptions {
+  mode?: "draft" | "packet";
+  filedValues?: FiledValues;
+}
 
 export function preflightAmendmentExport(
   corrected: TaxReturnInput,
   amendment: unknown,
   additionalReasons: readonly FilingReadinessReason[] = [],
+  options: AmendmentPreflightOptions = {},
 ): AmendmentPreflightResult {
   const gate = amendmentExportReadiness(corrected, amendment, additionalReasons);
-  if (gate.ok) return { ok: true, gate };
-  const baseline = { status: gate.baselineGate.status, reasons: [...gate.baselineGate.reasons], invariants: [...gate.before.invariants] };
-  const correctedBlock = {
-    status: gate.correctedGate.status,
-    reasons: [...gate.correctedGate.reasons],
-    invariants: [...gate.after.invariants],
-  };
-  const status = gate.correctedGate.status !== "ready" ? gate.correctedGate.status : gate.baselineGate.status;
-  return {
-    ok: false,
-    gate,
-    status,
-    baseline,
-    corrected: correctedBlock,
-    reasons: [...baseline.reasons, ...correctedBlock.reasons],
-    invariants: [...baseline.invariants, ...correctedBlock.invariants],
-  };
+  if (!gate.ok) {
+    const baseline = { status: gate.baselineGate.status, reasons: [...gate.baselineGate.reasons], invariants: [...gate.before.invariants] };
+    const correctedBlock = {
+      status: gate.correctedGate.status,
+      reasons: [...gate.correctedGate.reasons],
+      invariants: [...gate.after.invariants],
+    };
+    const status = gate.correctedGate.status !== "ready" ? gate.correctedGate.status : gate.baselineGate.status;
+    return {
+      ok: false,
+      error: "export_blocked_not_ready",
+      gate,
+      status,
+      baseline,
+      corrected: correctedBlock,
+      reasons: [...baseline.reasons, ...correctedBlock.reasons],
+      invariants: [...baseline.invariants, ...correctedBlock.invariants],
+    };
+  }
+  const mode = options.mode ?? "packet";
+  if (mode === "packet") {
+    const report = calculateAmendment(
+      gate.input,
+      gate.args,
+      (candidate) => (candidate === gate.input ? gate.after : gate.before),
+      options.filedValues,
+    );
+    const missingStates = statesMissingPaymentHistory(report, gate.args.statePayments);
+    if (missingStates.length > 0) {
+      const needed = missingStates.map((st) => `amendment.statePayments.${st} = { paidCents, overpaymentCents }`).join("; ");
+      const message = `Packet 1040-X export blocked: missing prior state payment history for changed state(s) ${missingStates.join(", ")}. Provide ${needed} (even if both are 0).`;
+      return { ok: false, error: "missing_state_payments", gate, missingStates, message };
+    }
+    return { ok: true, gate, report };
+  }
+  return { ok: true, gate };
 }
 
 export function buildAmendmentBlockedPayload(
@@ -130,25 +204,4 @@ export function mapAmendmentExportError(
     };
   }
   return null;
-}
-
-interface MissingStatePaymentsBlock {
-  error: "missing_state_payments";
-  missingStates: string[];
-  message: string;
-}
-
-export function checkMissingAmendmentStatePayments(
-  corrected: TaxReturnInput,
-  amendment: unknown,
-  gate: AmendmentReadinessGate,
-  filedValues?: FiledValues,
-): MissingStatePaymentsBlock | null {
-  const { args } = amendmentInputs(corrected, amendment);
-  const preview = calculateAmendment(corrected, amendment, (c) => (c === corrected ? gate.after : gate.before), filedValues);
-  const missingStates = statesMissingPaymentHistory(preview, args.statePayments);
-  if (missingStates.length === 0) return null;
-  const needed = missingStates.map((st) => `amendment.statePayments.${st} = { paidCents, overpaymentCents }`).join("; ");
-  const message = `Packet 1040-X export blocked: missing prior state payment history for changed state(s) ${missingStates.join(", ")}. Provide ${needed} (even if both are 0).`;
-  return { error: "missing_state_payments", missingStates, message };
 }

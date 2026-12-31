@@ -96,6 +96,7 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/federal-other-taxes.ts": ("formal/z3/form_8960.py",),
     "src/tax/filed-values.ts": ("formal/z3/amended_return_sync.py", "formal/z3/amended_return_sync_cases.py", "formal/z3/record_copies_sync.py"),
     "src/tax/foreign-tax-credit.ts": ("formal/z3/form_1116.py", "formal/z3/form_1116_rate_groups.py", "formal/z3/extra_form_cases.py"),
+    "src/tax/form-1040x.ts": ("formal/z3/form_1040x.py", "formal/z3/amended_return_sync.py", "formal/z3/amended_return_sync_cases.py"),
     "src/tax/form-1095a-coverage.ts": ("formal/z3/form_collection_expansion.py", "formal/z3/form_collection_expansion_sync.py"),
     "src/tax/form-1116-baskets.ts": ("formal/z3/extra_form_cases_baskets.py",),
     "src/tax/form-1116-extended.ts": ("formal/z3/form_1116_baskets.py", "formal/z3/extra_form_cases_baskets.py"),

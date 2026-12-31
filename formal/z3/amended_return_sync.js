@@ -38,7 +38,8 @@ function calculated(spec, { taxYear, roundingMode }) {
     },
     invariants: [],
     warnings: spec.warned ? [{ code: "SYNTHETIC", message: "synthetic" }] : [],
-    state: { code: "none" },
+    state: spec.states?.[0] ?? { code: "none" },
+    ...(spec.states ? { stateReturns: spec.states } : {}),
   };
 }
 
@@ -50,12 +51,14 @@ function savedValues(spec, input) {
 export function run(c) {
   const inputs = new Map();
   const returnFor = (name) => {
+    const spec = c[name];
     const input = TaxReturnInputSchema.parse({
       taxYear: c.year,
       filingStatus: c.status,
       qualifyingSurvivingSpouse: c.survivingSpouse,
       roundingMode: c.mode,
-      state: "none",
+      state: spec.state ?? "none",
+      ...(spec.partYearStates ? { partYearStates: spec.partYearStates } : {}),
       form1099Ints: [{ id: name, payer: "Synthetic", box1InterestCents: 1 }],
     });
     inputs.set(name, input);
@@ -69,11 +72,16 @@ export function run(c) {
       ...(c.adjusted && { adjusted: returnFor("adjusted") }),
       paidCents: c.paid,
       overpaymentCents: c.refunded,
+      ...(c.statePayments !== undefined && { statePayments: c.statePayments }),
       reason: c.reason,
       confirmed: true,
     },
     (input) => calculated(c[input.form1099Ints[0].id], input),
     c.filed && savedValues(c.filed, inputs.get("original")),
   );
-  return { ...report, warnings: report.warnings.length };
+  return {
+    ...report,
+    warnings: report.warnings.length,
+    stateWarnings: report.warnings.filter((w) => w.startsWith("Missing amendment.statePayments.")),
+  };
 }
