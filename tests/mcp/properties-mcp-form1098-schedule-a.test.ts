@@ -73,7 +73,7 @@ const statusInput = async (root: string, workspace: string) => {
 };
 
 const submitDocs = (root: string, workspace: string, documents: unknown[]) =>
-  dispatchLocalSubmitExtraction({ workspace, documents }, { root, now: NOW }).then(parseSubmit);
+  dispatchLocalSubmitExtraction({ workspace, includeInput: true, documents }, { root, now: NOW }).then(parseSubmit);
 
 const zeroMortgageScheduleA = (charitableCashCents: number, stateAndLocalTaxesCents: number) => ({
   charitableCashCents,

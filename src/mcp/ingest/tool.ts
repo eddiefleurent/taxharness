@@ -2,12 +2,12 @@ import { basename, dirname } from "node:path";
 import { createZipBudget, type ZipBudget } from "../../parsers/index.js";
 import { mergePriorReturnSummaries, priorReturnConflictWarnings } from "../../pipeline/prior-return.js";
 import { expandDocuments, importStructuredDocument, type StructuredImportSink } from "../../pipeline/structured-import.js";
-import { maskAccountIds } from "../../redaction/index.js";
 import { ingestLimitsFor } from "../../security/limits.js";
 import { isRecord } from "../../tax/core/guards.js";
 import { FilingStatusSchema, StateCodeSchema, TAX_YEARS, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { applyPriorReturnSummaryToInput, type PriorYearReturnSummary, parsePriorYear1040Text } from "../../tax/prior-return-summary.js";
 import { validateOutputDir } from "../../workspace/fs-safe.js";
+import { resolveInlineDraft } from "../core/inline-draft.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { collectCallerLabels, createDiagnosticSanitizer, sanitizeIssues } from "../core/sanitize.js";
 import { validateLocalFilePath, writeBytesExclusive } from "../io/local-fs.js";
@@ -332,7 +332,9 @@ export async function dispatchLocalIngestFiles(
     };
   });
   if (options.signal?.aborted) return localResult({ error: "Local ingest aborted." }, true);
-  if (preview) return localResult({ ...preview, input: maskAccountIds(input) });
+  if (preview) {
+    return localResult({ ...preview, ...resolveInlineDraft("input", input, { includeInput: rawArgs.includeInput, dryRun: true }) });
+  }
   let workspaceCommit: { workspace: string; revision: number } | undefined;
   if (outputPath !== undefined) {
     try {
@@ -357,9 +359,10 @@ export async function dispatchLocalIngestFiles(
     if (!committed.ok) return localResult({ error: committed.error, ...(committed.extra ?? {}) }, true);
     workspaceCommit = { workspace: committed.workspace, revision: committed.revision };
   }
-  const includeInput =
-    rawArgs.includeInput === true ||
-    (rawArgs.includeInput === undefined && outputPath === undefined && JSON.stringify(input).length <= 32_768);
+  const inlineInput = resolveInlineDraft("input", input, {
+    includeInput: rawArgs.includeInput,
+    destination: outputPath !== undefined ? "outputPath" : ws.loaded ? "workspace" : undefined,
+  });
   const baseParsedCounts = {
     ...formCountsOf({}),
     capitalLots: sink.capitalLots.length,
@@ -378,6 +381,6 @@ export async function dispatchLocalIngestFiles(
     ...(outputPath !== undefined ? { outputPath } : {}),
     ...(workspaceCommit ?? {}),
     ...(mergedPrior ? { priorReturnSummary: mergedPrior.summary } : {}),
-    ...(includeInput ? { input: maskAccountIds(input) } : {}),
+    ...inlineInput,
   });
 }

@@ -285,7 +285,7 @@ describe("disk-backed staged batch persistence and workspace/draft binding", () 
       expect(String(bothErr.error)).toContain("not both");
 
       const startedWs = await client.call("taxharness_submit_extraction", {
-        batch: { action: "start", documentId, workspace: "joint-return" },
+        batch: { action: "start", documentId, workspace: "joint-return", includeInput: true },
       });
       const wsToken = String(startedWs.token);
 

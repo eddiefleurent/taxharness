@@ -214,9 +214,27 @@ describe("MCP ergonomics round 2 polish", () => {
     expect(omittedDraft.payload.appliedCount).toBe(1);
     expect(Array.isArray(omittedDraft.payload.documents)).toBe(true);
 
+    const defaultOmittedDraft = parsePayload(
+      await dispatchLocalSubmitExtraction(
+        {
+          workspace: wsId,
+          expectedRevision: 2,
+          documents: [{ form1099Ints: [{ id: "int-default", payer: "Bank", box1InterestCents: 250 }] }],
+        },
+        { root, now: () => NOW },
+      ),
+    );
+    expect(defaultOmittedDraft.isError).toBe(false);
+    expect(defaultOmittedDraft.payload.draft).toBeUndefined();
+
     const withDraft = parsePayload(
       await dispatchLocalSubmitExtraction(
-        { workspace: wsId, expectedRevision: 2, documents: [{ form1099Ints: [{ id: "int-2", payer: "Bank", box1InterestCents: 500 }] }] },
+        {
+          workspace: wsId,
+          expectedRevision: 3,
+          includeInput: true,
+          documents: [{ form1099Ints: [{ id: "int-2", payer: "Bank", box1InterestCents: 500 }] }],
+        },
         { root, now: () => NOW },
       ),
     );
@@ -228,7 +246,7 @@ describe("MCP ergonomics round 2 polish", () => {
     );
     expect(statusCompact.isError).toBe(false);
     expect(statusCompact.payload.history).toBeUndefined();
-    expect(statusCompact.payload.revision).toBe(3);
+    expect(statusCompact.payload.revision).toBe(4);
     expect(statusCompact.payload.canUndo).toBe(true);
 
     const statusDefault = parsePayload(
@@ -241,7 +259,7 @@ describe("MCP ergonomics round 2 polish", () => {
         "taxharness_workspace_patch",
         {
           workspace: wsId,
-          expectedRevision: 3,
+          expectedRevision: 4,
           includeHistory: false,
           operations: [{ op: "set", field: "roundingMode", value: "wholeDollar" }],
         },
@@ -250,7 +268,7 @@ describe("MCP ergonomics round 2 polish", () => {
     );
     expect(patchCompact.isError).toBe(false);
     expect(patchCompact.payload.history).toBeUndefined();
-    expect(patchCompact.payload.revision).toBe(4);
+    expect(patchCompact.payload.revision).toBe(5);
     expect(patchCompact.payload.applied).toBe(1);
   });
 

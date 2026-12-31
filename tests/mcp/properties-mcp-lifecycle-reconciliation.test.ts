@@ -52,7 +52,7 @@ describe("MCP sequential workspace lifecycle reconciliation", () => {
       expect(opened.isError).toBeUndefined();
 
       const submit = (documents: unknown[]) =>
-        dispatchLocalSubmitExtraction({ workspace: "lifecycle-ws", documents }, { root, now: NOW }).then(parseSubmit);
+        dispatchLocalSubmitExtraction({ workspace: "lifecycle-ws", includeInput: true, documents }, { root, now: NOW }).then(parseSubmit);
 
       const first1098 = await submit([
         {
@@ -259,7 +259,7 @@ describe("MCP sequential workspace lifecycle reconciliation", () => {
       expect(patched.isError).toBeUndefined();
 
       const submit = (documents: unknown[]) =>
-        dispatchLocalSubmitExtraction({ workspace: "iso-patch-ws", documents }, { root, now: NOW }).then(parseSubmit);
+        dispatchLocalSubmitExtraction({ workspace: "iso-patch-ws", includeInput: true, documents }, { root, now: NOW }).then(parseSubmit);
 
       const distinct = await submit([
         {
@@ -477,7 +477,9 @@ describe("MCP sequential workspace lifecycle reconciliation", () => {
           expect(patched.isError).toBeUndefined();
 
           const submit = (documents: unknown[]) =>
-            dispatchLocalSubmitExtraction({ workspace: "iso-date-ws", documents }, { root, now: NOW }).then(parseSubmit);
+            dispatchLocalSubmitExtraction({ workspace: "iso-date-ws", includeInput: true, documents }, { root, now: NOW }).then(
+              parseSubmit,
+            );
 
           const replayIso = await submit([
             {

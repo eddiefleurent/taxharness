@@ -72,6 +72,7 @@ describe("MCP Schedule A SALT withholding sync", () => {
         await dispatchLocalSubmitExtraction(
           {
             workspace: "salt-sync-ws",
+            includeInput: true,
             documents: [
               {
                 sourcePath: "/docs/w2-corrected.pdf",
@@ -198,6 +199,7 @@ describe("MCP Schedule A SALT withholding sync", () => {
         await dispatchLocalSubmitExtraction(
           {
             workspace: "salt-seq-ws",
+            includeInput: true,
             documents: [
               {
                 sourcePath: "/docs/1099r-corrected.pdf",
@@ -228,6 +230,7 @@ describe("MCP Schedule A SALT withholding sync", () => {
         await dispatchLocalSubmitExtraction(
           {
             workspace: "salt-seq-ws",
+            includeInput: true,
             documents: [
               {
                 sourcePath: "/docs/w2-corrected-up.pdf",
@@ -300,6 +303,7 @@ describe("MCP Schedule A SALT withholding sync", () => {
         await dispatchLocalSubmitExtraction(
           {
             workspace: "salt-manual-ws",
+            includeInput: true,
             documents: [
               { sourcePath: "/docs/1099int.pdf", form1099Ints: [{ payerOrEmployerName: "Harbor Bank", box1Interest: "1,200.00" }] },
             ],
@@ -313,6 +317,7 @@ describe("MCP Schedule A SALT withholding sync", () => {
         await dispatchLocalSubmitExtraction(
           {
             workspace: "salt-manual-ws",
+            includeInput: true,
             documents: [
               {
                 sourcePath: "/docs/w2-corr.pdf",

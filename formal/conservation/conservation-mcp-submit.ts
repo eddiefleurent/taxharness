@@ -120,6 +120,7 @@ export function createStagedSubmitPath(baseline: Record<string, unknown>, root: 
         primaryNames: PRIMARY_NAMES,
         workspace,
         expectedRevision: revision,
+        includeInput: true,
       });
       for (const [index, page] of [...pages.entries()].reverse()) {
         await call({ action: "append", token, documents: [{ documentId, pageNumber: index + 1, ...nativeTranscription(page) }] });

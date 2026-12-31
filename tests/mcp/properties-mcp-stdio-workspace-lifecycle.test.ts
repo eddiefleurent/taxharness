@@ -80,6 +80,7 @@ describe("unified stdio MCP workspace lifecycle and argument validation", () => 
       const ingested = await client.call("taxharness_ingest_files", {
         workspace: "ca-return",
         expectedRevision: 1,
+        includeInput: true,
         paths: [csvPath],
         intent: "ingest brokerage csv",
       });
@@ -91,6 +92,7 @@ describe("unified stdio MCP workspace lifecycle and argument validation", () => 
       const extracted = await client.call("taxharness_submit_extraction", {
         workspace: "ca-return",
         expectedRevision: 2,
+        includeInput: true,
         documents: [W2_DOC],
         intent: "submit extracted w2",
       });

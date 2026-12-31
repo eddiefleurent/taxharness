@@ -105,7 +105,9 @@ describe("account numbers in local MCP responses", () => {
       payloadOf(await dispatchLocalIngestFiles({ workspace: "w", paths: [csvPath], includeInput: true }, { root })),
       payloadOf(await dispatchLocalIngestFiles({ ...setup, paths: [csvPath] }, { root })),
       payloadOf(await dispatchLocalIngestFiles({ ...setup, paths: [csvPath], outputPath, includeInput: true }, { root })),
-      payloadOf(await dispatchLocalSubmitExtraction({ workspace: "w", documents: [statement("/tmp/a.pdf")] }, { root })),
+      payloadOf(
+        await dispatchLocalSubmitExtraction({ workspace: "w", includeInput: true, documents: [statement("/tmp/a.pdf")] }, { root }),
+      ),
       payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: "w", includeInput: true }, { root })),
     ];
     expect(replies.map((reply) => reply.text.includes("998172"))).toEqual(replies.map(() => false));
@@ -122,7 +124,7 @@ describe("account numbers in local MCP responses", () => {
     const documentId = `taxharness-pdf-v1:1:${"a".repeat(64)}`;
     const { token } = z
       .object({ token: z.string() })
-      .parse(payloadOf(await staged.dispatch({ action: "start", documentId, workspace: "w" })).payload);
+      .parse(payloadOf(await staged.dispatch({ action: "start", documentId, workspace: "w", includeInput: true })).payload);
     const page = { documentId, pageNumber: 1, pageKind: "tax_form", legibility: "clear", capitalLots: [{ ...lot, accountId: FULL }] };
     payloadOf(await staged.dispatch({ action: "append", token, documents: [page] }));
     payloadOf(await staged.dispatch({ action: "finalize", token }));

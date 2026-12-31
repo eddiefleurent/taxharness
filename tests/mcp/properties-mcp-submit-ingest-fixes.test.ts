@@ -194,7 +194,7 @@ describe("Round 4 submit extraction fixes", () => {
     }
   });
 
-  it("leaves the workspace revision unchanged when a staged batch finalize would exceed the result budget", async () => {
+  it("finalizes a staged batch compactly without exceeding the result budget on a large workspace", async () => {
     const root = tempRoot();
     const description = "A".repeat(500);
     const capitalLots = Array.from({ length: 5000 }, (_, index) => ({
@@ -234,10 +234,15 @@ describe("Round 4 submit extraction fixes", () => {
     });
     expect(appended.isError).toBeUndefined();
     const finalized = await staged.dispatch({ action: "finalize", token });
-    expect(finalized.isError).toBe(true);
-    expect(String(payloadOf(finalized).error)).toContain("bounded batch budget");
+    expect(finalized.isError).toBeUndefined();
+    const output = await readBatchOutput(async (offset) => {
+      const read = await staged.dispatch({ action: "read", token, offset });
+      return { isError: Boolean(read.isError), payload: payloadOf(read) };
+    });
+    expect(output).not.toHaveProperty("draft");
+    expect(output.revision).toBe(2);
     const status = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: "ws" }, { root, now: NOW }));
-    expect(status.revision).toBe(1);
+    expect(status.revision).toBe(2);
   });
 
   it("checks the result budget before branching past a revision digit boundary after undo", async () => {
