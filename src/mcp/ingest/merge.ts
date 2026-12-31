@@ -5,6 +5,7 @@ import {
 } from "../../pipeline/corrected-supersession.js";
 import { crossFormatDuplicateWarnings } from "../../pipeline/cross-format-warnings.js";
 import { isCorrectedDraftRecord, reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
+import { maskedLotMatcher } from "../../pipeline/masked-lot-key.js";
 import {
   extractCarryforwardDraft,
   mergeCarryforwardFields,
@@ -14,23 +15,10 @@ import {
 } from "../../pipeline/return-merge.js";
 import { scheduleAWithholdingCents } from "../../pipeline/schedule-a-merge.js";
 import type { SourceFormat, StructuredImportSink } from "../../pipeline/structured-import.js";
-import { maskedCopyOf } from "../../redaction/index.js";
 import { isRecord } from "../../tax/core/guards.js";
 import { CapitalLotSchema, Form1099DivSchema, Form1099IntSchema, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { inputAfterEdit } from "../workspace/binding.js";
 import type { IngestWarning } from "./fs.js";
-
-function lotKeyFor(existing: readonly unknown[]): (record: unknown) => string {
-  const keyOf = RECORD_KEYS.capitalLots;
-  const existingKeys = new Set(existing.map(keyOf));
-  return (record) => {
-    const key = keyOf(record);
-    const parsed = existingKeys.has(key) ? undefined : CapitalLotSchema.safeParse(record);
-    const masked = parsed?.success ? maskedCopyOf(parsed.data) : undefined;
-    const maskedKey = masked && keyOf(masked);
-    return maskedKey !== undefined && existingKeys.has(maskedKey) ? maskedKey : key;
-  };
-}
 
 function partitionIncoming<T>(
   keyOf: (record: unknown) => string,
@@ -112,7 +100,8 @@ export function mergeStructuredIngest(
   const rawBaseLots = arr("capitalLots");
   const mergedInts = mergeRecordKind("form1099Ints", rawBaseInts, sink.structured1099Ints);
   const mergedDivs = mergeRecordKind("form1099Divs", rawBaseDivs, sink.structured1099Divs);
-  const lotKeyOf = lotKeyFor(rawBaseLots);
+  const lotMatcher = maskedLotMatcher(rawBaseLots, sink.capitalLots, RECORD_KEYS.capitalLots, RECORD_KEYS.capitalLots);
+  const { keyOf: lotKeyOf, incoming: incomingLots } = lotMatcher;
   const baseLotCounts = new Map<string, number>();
   for (const record of rawBaseLots) {
     const key = lotKeyOf(record);
@@ -120,7 +109,7 @@ export function mergeStructuredIngest(
   }
   const supersedingLotScopes = collectSupersedingCorrectedLotScopes({
     existingCountByKey: baseLotCounts,
-    incoming: sink.capitalLots,
+    incoming: incomingLots,
     keyOf: (record) => lotKeyOf(record),
     parsedOf: (record) => record,
     isCorrected: (record) => isCorrectedDraftRecord(record),
@@ -130,10 +119,7 @@ export function mergeStructuredIngest(
     const parsed = CapitalLotSchema.safeParse(record);
     return parsed.success && hasCompatibleCorrectedScope(capitalLotSupersessionScope(parsed.data), supersedingLotScopes);
   };
-  const mergedLots = mergeRecordKind("capitalLots", rawBaseLots, sink.capitalLots, {
-    keyOf: lotKeyOf,
-    retainDuplicate: retainSupersedingLot,
-  });
+  const mergedLots = mergeRecordKind("capitalLots", rawBaseLots, incomingLots, { keyOf: lotKeyOf, retainDuplicate: retainSupersedingLot });
   const reconciledInts = reconcileCrossBatchKind({
     kind: "form1099Ints",
     existingCount: rawBaseInts.length,
@@ -157,7 +143,7 @@ export function mergeStructuredIngest(
   const keptLots = new Set<unknown>(reconciledLots.keptIncoming);
   const intsPartition = partitionIncoming(RECORD_KEYS.form1099Ints, rawBaseInts, sink.structured1099Ints);
   const divsPartition = partitionIncoming(RECORD_KEYS.form1099Divs, rawBaseDivs, sink.structured1099Divs);
-  const lotsPartition = partitionIncoming(lotKeyOf, rawBaseLots, sink.capitalLots, retainSupersedingLot);
+  const lotsPartition = partitionIncoming(lotKeyOf, rawBaseLots, incomingLots, retainSupersedingLot);
   const ints = {
     kept: intsPartition.kept.filter((record) => keptInts.has(record)),
     unmatched: intsPartition.unmatched.filter((record) => keptInts.has(record)),
@@ -240,6 +226,7 @@ export function mergeStructuredIngest(
     mergedInts.skipped +
     mergedDivs.skipped +
     mergedLots.skipped +
+    (sink.capitalLots.length - incomingLots.length) +
     reconciledInts.supersededIncoming.length +
     reconciledDivs.supersededIncoming.length +
     reconciledLots.supersededIncoming.length;

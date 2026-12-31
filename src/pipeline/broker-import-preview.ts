@@ -1,5 +1,4 @@
 import type { TxfReferenceProfile, ZipBudget } from "../parsers/index.js";
-import { maskedCopyOf } from "../redaction/index.js";
 import { documentMimeType } from "../security/document-format.js";
 import { form8949AdjustmentCents, form8949GainLossCents } from "../tax/core/capital-adjustments.js";
 import { sumSafeCents } from "../tax/core/money.js";
@@ -13,6 +12,7 @@ import {
 import type { TaxCalculationResult } from "../tax/results.js";
 import { CAPITAL_LOT_LIMIT_MESSAGE } from "./capital-lot-limit.js";
 import { saleDateKey } from "./dedupe.js";
+import { maskedLotMatcher } from "./masked-lot-key.js";
 import { RECORD_KEYS } from "./return-merge.js";
 import { importStructuredDocument, type StructuredImportSink } from "./structured-import.js";
 import type { IngestDocument } from "./types.js";
@@ -137,20 +137,19 @@ function disposalKey(lot: CapitalLot, proceedsCents: number): string {
   return JSON.stringify({ ...rest, proceedsCents });
 }
 
-function filledDisposals(lots: readonly CapitalLot[], bases: ReadonlySet<string>): Map<string, number> {
+function filledDisposals(lots: readonly CapitalLot[], bases: ReadonlySet<string>): CapitalLot[] {
   const groups = new Map<string, CapitalLot[]>();
   for (const lot of lots.filter((entry) => walletFilled(entry, bases))) {
     const base = lot.id.replace(WALLET_PIECE, "");
     groups.set(base, [...(groups.get(base) ?? []), lot]);
   }
-  const counts = new Map<string, number>();
+  const disposals: CapitalLot[] = [];
   for (const pieces of groups.values()) {
     const first = pieces[0];
     if (first === undefined) continue;
-    const key = disposalKey(first, sumSafeCents(pieces.map((piece) => piece.proceedsCents)));
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    disposals.push({ ...first, proceedsCents: sumSafeCents(pieces.map((piece) => piece.proceedsCents)) });
   }
-  return counts;
+  return disposals;
 }
 
 function countKeys(keys: readonly string[]): Map<string, number> {
@@ -247,12 +246,16 @@ export async function previewBrokerImport(
     return parsed.success ? [parsed.data] : [];
   });
   const bases = pieceBases(existing);
-  const available = countKeys(existing.filter((entry) => !walletFilled(entry, bases)).map(importKey));
-  const filled = filledDisposals(existing, bases);
-  const rows: BrokerImportRow[] = sink.capitalLots.slice(0, MAX_PREVIEW_ROWS).map((lot) => {
-    const matches = (row: CapitalLot) => claim(available, importKey(row)) || claim(filled, disposalKey(row, row.proceedsCents));
-    const masked = maskedCopyOf(lot);
-    const onReturn = matches(lot) || (masked !== undefined && matches(masked));
+  const matchable = existing.filter((entry) => !walletFilled(entry, bases));
+  const matcher = maskedLotMatcher(matchable, sink.capitalLots, importKey, RECORD_KEYS.capitalLots);
+  const available = countKeys(matchable.map(matcher.keyOf));
+  const filledLots = filledDisposals(existing, bases);
+  const disposalKeyOf = (lot: CapitalLot): string => disposalKey(lot, lot.proceedsCents);
+  const disposalMatcher =
+    filledLots.length > 0 ? maskedLotMatcher(filledLots, matcher.incoming, disposalKeyOf, RECORD_KEYS.capitalLots) : undefined;
+  const filled = disposalMatcher ? countKeys(filledLots.map(disposalMatcher.keyOf)) : new Map<string, number>();
+  const rows: BrokerImportRow[] = matcher.incoming.slice(0, MAX_PREVIEW_ROWS).map((lot) => {
+    const onReturn = claim(available, matcher.keyOf(lot)) || (disposalMatcher !== undefined && claim(filled, disposalMatcher.keyOf(lot)));
     return { lot, filename: sink.sources?.get(lot)?.filename ?? "", status: onReturn ? "on_return" : "new", gainCents: gainOf(lot) };
   });
   warnings.push(...nearDuplicateWarning(rows, existing));
