@@ -4,6 +4,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner } from "../../tax/core/params.js";
 import { computeScheduleCBusinessAmounts, type TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
+import { txfScheduleCAdjustments, txfScheduleEWithDepreciation } from "../federal/txf-deductions.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import { checkEqual, type ExportReconciliationIssue, reconcile1099RAccountBucket, roundCents } from "./runtime-reconcile-shared.js";
 
@@ -157,7 +158,12 @@ function reconcileScheduleASection(input: TaxReturnInput, check: SectionCheck): 
   check(485, a ? -BigInt(Math.abs(a.charitableNonCashCents ?? 0)) : 0n, "schedule_a_charity_noncash_mismatch");
 }
 
-function reconcileScheduleCSection(input: TaxReturnInput, includesSpouse: boolean, check: SectionCheck): void {
+function reconcileScheduleCSection(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  includesSpouse: boolean,
+  check: SectionCheck,
+): void {
   let gross293 = 0n;
   let cogs295 = 0n;
   let returns296 = 0n;
@@ -186,6 +192,8 @@ function reconcileScheduleCSection(input: TaxReturnInput, includesSpouse: boolea
     otherIncome303 += BigInt(amounts.otherIncomeCents);
     expenses302 -= BigInt(Math.abs(sumSafeCents([amounts.totalExpensesCents, amounts.homeOfficeCents])));
   }
+  const adjustments = txfScheduleCAdjustments(result, includesSpouse);
+  expenses302 -= BigInt(adjustments.primaryExtraCents) + BigInt(adjustments.spouseExtraCents);
 
   check(293, gross293, "schedule_c_gross_mismatch");
   check(295, cogs295, "schedule_c_cogs_mismatch");
@@ -208,7 +216,8 @@ function reconcileScheduleEAndK1Sections(
       : 0n;
   check(325, ordinary325, "schedule_e_ordinary_mismatch");
 
-  const amounts = txfScheduleEEntries(input.scheduleEProperties, result.federal.roundingMode)
+  const { properties: hydratedScheduleEProperties } = txfScheduleEWithDepreciation(input, result);
+  const amounts = txfScheduleEEntries(hydratedScheduleEProperties, result.federal.roundingMode)
     .filter((entry) => !entry.excluded)
     .map((entry) => entry.amounts);
   check(326, sumBigInt(amounts.map((a) => a.rentsCents)), "schedule_e_rents_mismatch");
@@ -258,7 +267,7 @@ export function reconcileTxfSections(
   reconcile1099RSection(input, result, includesSpouse, codeTotals, check, issues);
   reconcileOther1099And1098Sections(input, includesSpouse, check);
   reconcileScheduleASection(input, check);
-  reconcileScheduleCSection(input, includesSpouse, check);
+  reconcileScheduleCSection(input, result, includesSpouse, check);
   reconcileScheduleEAndK1Sections(input, result, includesSpouse, codeTotals, check, issues);
   for (const code of codeTotals.keys()) {
     if (!checkedCodes.has(code)) issues.push({ scope: "txf", code: "unexpected_txf_code", field: `N${code}` });
