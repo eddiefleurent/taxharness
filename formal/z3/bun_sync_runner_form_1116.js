@@ -264,7 +264,7 @@ function evalForm1116Resolution(c) {
         (_input, general) => general,
       ),
     );
-    return direct;
+    return { ...projected, directExtended: direct };
   }
   return projected;
 }
