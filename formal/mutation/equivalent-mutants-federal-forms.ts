@@ -5,6 +5,7 @@ const ED = "src/tax/core/elective-deferrals.ts";
 const SA = "src/tax/special-adjustments.ts";
 const IRA = "src/tax/ira-deduction.ts";
 const F4562 = "src/tax/form-4562.ts";
+const MAGI = "src/tax/core/form-2555-magi.ts";
 const FSA = "src/tax/federal-state-allocations.ts";
 
 const UNDEF_GT_ZERO = "undefined > 0 evaluates false identically to 0 > 0";
@@ -146,4 +147,15 @@ export const EQUIVALENT_MUTANTS_FEDERAL_FORMS: Readonly<Record<string, Equivalen
     mathEntry("when studentLoanDeductionCents === 0, roundRational(0n * weight, total) and the fallback both evaluate to 0"),
   [`${FSA}|calculateAdjustedTmtCents|amtTaxableExcessCents: Math.max(0, sumSafeCents([amti, -exemption])),|0->1#1`]:
     mathEntry("applyRate(1, 0.26) and applyRate(0, 0.26) both round to 0 in cents and whole-dollar modes"),
+
+  [`${MAGI}|resolveForm2555MagiContext|dependentCreditsExclusionCents > 0 &&|>->>=#1`]:
+    mathEntry("with a zero dependent-credit total both branches give the component exclusion as gross and net plus housing as the add-back, and totalConflict tests the zero total itself"),
+  [`${MAGI}|resolveForm2555MagiContext|(componentExclusionCents === 0 && housingDeductionCents > 0 && dependentCreditsExclusionCents === housingDeductionCents)|>->>=#1`]:
+    mathEntry("the clause only differs when every amount is 0, and max(0, 0 - 0) also gives a gross exclusion of 0"),
+  [`${MAGI}|resolveForm2555MagiContext|(componentExclusionCents === 0 && housingDeductionCents > 0 && dependentCreditsExclusionCents === housingDeductionCents)|0->1#2`]:
+    mathEntry("when the exclusion is 0 and the total equals a positive housing deduction, dependentMatchesKnownTotal is already true through componentGrossWithHousingCents"),
+  [`${MAGI}|resolveForm2555MagiContext|: componentExclusionCents === 0 && housingDeductionCents > 0|>->>=#1`]:
+    mathEntry("with no exclusion and no housing deduction, max(0, total - 0) equals max(0, total)"),
+  [`${MAGI}|resolveTerritoryExclusionMagiContext|const totalTerritoryAddBackCents = itemizedCents > 0 && !hasConflict ? itemizedCents : Math.max(itemizedCents, ...possessionTotals);|0->1#1`]:
+    mathEntry("an itemized total of 1 cent only exists in cents mode, where no conflict means every other positive total is also 1 cent, so the maximum is 1 cent"),
 };

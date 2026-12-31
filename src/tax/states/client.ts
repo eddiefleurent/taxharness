@@ -41,7 +41,13 @@ export { assessNyLocalDuration } from "./jurisdictions/ny-local-duration.js";
 export { type OhBusinessIncome, ohBusinessIncome } from "./jurisdictions/oh-business-income.js";
 export { orRegularExemptions } from "./jurisdictions/or-exemptions.js";
 export { orFederalTaxSubtractionCents } from "./jurisdictions/or-federal-subtraction.js";
-export { getLoadedStateModule, hasStateModuleLoader, loadStateModule } from "./loader.js";
+export {
+  getLoadedStateModule,
+  hasStateModuleLoader,
+  loadStateModule,
+  registerSyncStateModuleResolver,
+  resolveRegisteredStateModule,
+} from "./loader.js";
 export {
   computeMoveDateProration,
   dayOfYear,

@@ -4,6 +4,12 @@ import { nonJointFilingStatus, type ReturnTaxParams, taxParamsFor } from "./core
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import { federalStandardDeductionFor } from "./core/standard-deduction.js";
 import { calculateReturnWithState } from "./core-engine.js";
+import {
+  evaluateHsaEligibility,
+  evaluateIraEligibility,
+  hasAvailableObbbOpportunity,
+  resolveMagiAddBacks,
+} from "./quick-check-eligibility.js";
 import { CTC_PHASEOUT_BUFFER_CENTS, ESTIMATED_PAYMENT_DUE_THRESHOLD_CENTS, hasW2Box12Code } from "./quick-check-helpers.js";
 import { combinedScheduleCProfit } from "./quick-check-schedule-c.js";
 import type { DeductionOpportunity, ItemizedGapSummary, MissingDocCategory, PriorReturnDiffContext } from "./quick-check-types.js";
@@ -180,6 +186,7 @@ export function buildOpportunities(
 ): DeductionOpportunity[] {
   const opportunities: DeductionOpportunity[] = [];
   const agiCents = result?.federal.agiCents ?? 0;
+  const { f2555, terr } = resolveMagiAddBacks(input, result);
   const dependentCount = input.federalDependentCredits?.dependents?.length ?? 0;
   const ctcCeilingCents = sumSafeCents([params.federal.dependentCreditsPhaseoutThresholdCents, CTC_PHASEOUT_BUFFER_CENTS]);
   const addOpp = (id: string, title: string, reason: string, targetAnchor: string, entered: boolean) =>
@@ -204,13 +211,23 @@ export function buildOpportunities(
     );
   }
   const hasHsaOrIra = hasHsaContribution(input) || Boolean(input.form8606) || hasIraContribution(input);
-  addOpp(
-    "hsa_ira",
-    "HSA & IRA Contributions",
-    "Pre-tax HSA and deductible IRA contributions lower AGI directly.",
-    "#review-section-breaks-iraDeduction",
-    hasHsaOrIra,
-  );
+  const hsaElig = evaluateHsaEligibility(input, params);
+  const earnedIncomeCents = result
+    ? Math.max(0, sumSafeCents([result.federal.wagesCents, result.federal.seNetEarningsCents, -result.federal.deductibleHalfSeTaxCents]))
+    : 1;
+  const iraElig =
+    earnedIncomeCents > 0
+      ? evaluateIraEligibility(input, result, params, agiCents, f2555)
+      : { primaryEligible: false, spouseEligible: false, iraMagiCents: agiCents };
+  if (hasHsaOrIra || hsaElig.primaryEligible || hsaElig.spouseEligible || iraElig.primaryEligible || iraElig.spouseEligible) {
+    addOpp(
+      "hsa_ira",
+      "HSA & IRA Contributions",
+      "Pre-tax HSA and deductible IRA contributions lower AGI directly.",
+      "#review-section-breaks-iraDeduction",
+      hasHsaOrIra,
+    );
+  }
 
   const studentLoanCeiling = individualBreaksParamsFor(input.taxYear).studentLoanPhaseout[nonJointFilingStatus(params)]?.endCents ?? 0;
   if (studentLoanCeiling > 0 && agiCents < studentLoanCeiling) {
@@ -224,7 +241,10 @@ export function buildOpportunities(
         (input.form1098Es ?? []).some((row) => (row.box1StudentLoanInterestCents ?? 0) > 0),
     );
   }
-  if (params.federal.obbbDeductions) {
+  if (
+    params.federal.obbbDeductions &&
+    (Boolean(input.obbbDeductions) || hasAvailableObbbOpportunity(input, result, params, agiCents, f2555, terr))
+  ) {
     addOpp(
       "obbb",
       "2025+ OBBB Deductions (Tips, Overtime, Auto, Senior)",
