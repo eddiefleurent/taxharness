@@ -69,7 +69,7 @@ _CATEGORY_RULES: tuple[tuple[str, re.Pattern[str], frozenset[str]], ...] = (
             r".*(?:-warnings|-readiness|-review|scope-fences)\.ts"
             r"|quick-check(?:-[a-z0-9-]+)?\.ts"
             r"|second-opinion(?:-[a-z0-9-]+)?\.ts"
-            r"|receipts\.ts"
+            r"|receipts(?:-[a-z0-9-]+)?\.ts"
             r"|invariants\.ts"
             r"|cross-check-1040\.ts"
             r"|form-1099-misc-guards\.ts"
