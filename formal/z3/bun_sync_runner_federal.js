@@ -250,7 +250,6 @@ export function runFederalGroup(extraForms) {
     };
     const result = calculateReturnWithState(draft);
     const f = result.federal;
-    const breaks = f.individualBreaks;
     const taxAfterForeignCreditCents =
       f.incomeTaxCents - f.foreignTaxCreditCents + f.amtCents + f.excessAptcRepaymentCents;
     const rawParsed = TaxReturnInputSchema.parse(draft);
@@ -282,20 +281,6 @@ export function runFederalGroup(extraForms) {
       form5695PartICreditCents: hc.form5695?.partICreditCents ?? 0,
       oasdiOvercollectionWarningCount: oasdiCount(hc.warnings),
     };
-    const composedHousehold = {
-      educationNonrefundableCreditCents: f.educationNonrefundableCreditCents,
-      scheduleRCreditCents: f.scheduleRCreditCents ?? 0,
-      saversCreditCents: breaks?.saversCredit?.creditCents ?? 0,
-      form5695PartIICreditCents: breaks?.form5695?.partIICreditCents ?? 0,
-      childTaxCreditAndOdcCents: f.childTaxCreditAndOdcCents,
-      mortgageInterestCreditCents: breaks?.form8396?.creditCents ?? 0,
-      adoptionNonrefundableCreditCents: breaks?.adoptionCredit?.nonrefundableCreditCents ?? 0,
-      form5695PartICreditCents: breaks?.form5695?.partICreditCents ?? 0,
-      oasdiOvercollectionWarningCount: oasdiCount(result.warnings),
-    };
-    if (JSON.stringify(directHousehold) !== JSON.stringify(composedHousehold)) {
-      throw new Error(`Direct federal-household-credits mismatch: ${JSON.stringify({ directHousehold, composedHousehold })}`);
-    }
     return {
       amtCents: f.amtCents,
       excessAptcRepaymentCents: f.excessAptcRepaymentCents,

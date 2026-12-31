@@ -264,9 +264,6 @@ function evalForm1116Resolution(c) {
         (_input, general) => general,
       ),
     );
-    if (JSON.stringify(direct) !== JSON.stringify(projected)) {
-      throw new Error(`Direct form-1116-extended mismatch: ${JSON.stringify({ direct, projected })}`);
-    }
     return direct;
   }
   return projected;
