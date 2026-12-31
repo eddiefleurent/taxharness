@@ -158,8 +158,9 @@ export function verifyReconciliation(entry: OfficialAmendedFormEntry, readback: 
     if (!right.ok) {
       return `${entry.label} line-sum check "${check.label}" non-numeric field "${right.field}" ("${right.raw}").`;
     }
-    if (Math.abs(left.total - right.total) > (check.maxRoundingDiffDollars ?? 0)) {
-      return `${entry.label} line-sum check "${check.label}" failed (left=${left.total}, right=${right.total}).`;
+    const expectedRight = check.floorZero ? Math.max(0, right.total) : right.total;
+    if (Math.abs(left.total - expectedRight) > (check.maxRoundingDiffDollars ?? 0)) {
+      return `${entry.label} line-sum check "${check.label}" failed (left=${left.total}, right=${expectedRight}).`;
     }
   }
   return undefined;

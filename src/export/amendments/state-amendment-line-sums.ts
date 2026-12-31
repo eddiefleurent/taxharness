@@ -1,3 +1,5 @@
+import { NJ_1040X_FIELDS as NJ } from "./state-amendment-nj-map.js";
+
 export interface LineSumTerm {
   field: string;
   sign?: 1 | -1;
@@ -10,6 +12,7 @@ export interface LineSumCheck {
   left: readonly LineSumTerm[];
   right: readonly LineSumTerm[];
   maxRoundingDiffDollars?: number;
+  floorZero?: boolean;
 }
 
 const term = (field: string, sign: 1 | -1 = 1, negField?: string, centsField?: string): LineSumTerm => ({
@@ -25,12 +28,35 @@ const RI_P2 = "topmostSubform[0].Page2[0].";
 const riTerm = (name: string, sign: 1 | -1 = 1, centsName?: string): LineSumTerm =>
   term(`${RI_P2}${name}[0]`, sign, undefined, `${RI_P2}${centsName ?? `${name}-00`}[0]`);
 
+const nj = (d: string, c: string, sign: 1 | -1 = 1): LineSumTerm => term(d, sign, undefined, c);
+const flooredCheck = (label: string, left: readonly LineSumTerm[], right: readonly LineSumTerm[]): LineSumCheck => ({
+  ...sumCheck(label, left, right),
+  floorZero: true,
+});
+const NJ_FIELDS: Readonly<Record<string, string>> = NJ;
+const NJ_INC = ["wages", "interest", "dividends", "business", "gains", "pension", "partnership", "sCorp", "rents", "otherIncome"] as const;
+const njCol = (col: "Orig" | "Amended"): LineSumCheck[] => {
+  const p = (base: string, sign: 1 | -1 = 1) => nj(NJ_FIELDS[`${base}${col}Dollars`] ?? "", NJ_FIELDS[`${base}${col}Cents`] ?? "", sign);
+  return [
+    sumCheck(
+      `${col} Line 27 = sum(Lines 15..26)`,
+      [p("totalIncome")],
+      NJ_INC.map((b) => p(b)),
+    ),
+    sumCheck(`${col} Line 28c = Line 28a + Line 28b`, [p("totalExcl")], [p("pensionExcl"), p("otherExcl")]),
+    flooredCheck(`${col} Line 29 = max(0, Line 27 - Line 28c)`, [p("grossIncome")], [p("totalIncome"), p("totalExcl", -1)]),
+    sumCheck(`${col} Line 38 = Line 30 + Line 31`, [p("totalDeductions")], [p("exemptions"), p("medical")]),
+    flooredCheck(`${col} Line 39 = max(0, Line 29 - Line 38)`, [p("taxableBeforeProp")], [p("grossIncome"), p("totalDeductions", -1)]),
+    flooredCheck(`${col} Line 42 = max(0, Line 39 - Line 41)`, [p("taxable")], [p("taxableBeforeProp"), p("propTaxDed", -1)]),
+  ];
+};
+
 const roundedSumCheck = (label: string, left: readonly LineSumTerm[], right: readonly LineSumTerm[]): LineSumCheck => ({
   ...sumCheck(label, left, right),
   maxRoundingDiffDollars: 1,
 });
 export const exactLineSums = (checks: readonly LineSumCheck[]): LineSumCheck[] =>
-  checks.map(({ label, left, right }) => sumCheck(label, left, right));
+  checks.map(({ label, left, right, floorZero }) => ({ ...sumCheck(label, left, right), ...(floorZero ? { floorZero } : {}) }));
 
 export const RESIDENT_AMENDMENT_LINE_SUMS = {
   IL: [
@@ -336,5 +362,24 @@ export const RESIDENT_AMENDMENT_LINE_SUMS = {
     ),
     sumCheck("Line 15c = Line 15a + Line 15b", [riTerm("TotalAmountDue")], [riTerm("AmountDue"), riTerm("UnderestimatingInterestDue")]),
     sumCheck("Line 17 = Line 16 - Line 18", [riTerm("AmountToBeRefunded")], [riTerm("AmountOverpaid"), riTerm("AmountToBeApplied", -1)]),
+  ],
+  NJ: [
+    ...njCol("Orig"),
+    ...njCol("Amended"),
+    sumCheck(
+      "Line 69 = Line 67 - Line 68",
+      [nj(NJ.netPaymentsDollars, NJ.netPaymentsCents)],
+      [nj(NJ.totalPaymentsDollars, NJ.totalPaymentsCents), nj(NJ.priorOverpaymentDollars, NJ.priorOverpaymentCents, -1)],
+    ),
+    sumCheck(
+      "Line 71 - Line 70 = Line 69 - Line 54",
+      [nj(NJ.overpaymentDollars, NJ.overpaymentCents), nj(NJ.amountOwedDollars, NJ.amountOwedCents, -1)],
+      [nj(NJ.netPaymentsDollars, NJ.netPaymentsCents), nj(NJ.totalTaxAmendedDollars, NJ.totalTaxAmendedCents, -1)],
+    ),
+    sumCheck(
+      "Line 72a + Line 72b = Line 71",
+      [nj(NJ.refundDollars, NJ.refundCents), nj(NJ.creditedDollars, NJ.creditedCents)],
+      [nj(NJ.overpaymentDollars, NJ.overpaymentCents)],
+    ),
   ],
 } as const;
