@@ -1,3 +1,4 @@
+import { sumSafeCents } from "../../tax/core/money.js";
 import type { FormFieldValues } from "../field-format.js";
 import type { PdfFillDiagnostic } from "../pdf/pdf-merge.js";
 import { exactLineSums, type LineSumCheck, type LineSumTerm, RESIDENT_AMENDMENT_LINE_SUMS } from "./state-amendment-line-sums.js";
@@ -63,6 +64,10 @@ const BLOCKING_FILL_DIAGNOSTIC_CODES = new Set([
 export function parseWholeDollarsCents(raw: string | undefined): number {
   const n = Number((raw ?? "0").trim());
   return Number.isFinite(n) ? Math.trunc(n) * 100 : 0;
+}
+
+export function sumWholeDollarsCents(text: Record<string, string>, fields: readonly string[]): number {
+  return sumSafeCents(fields.map((f) => parseWholeDollarsCents(text[f])));
 }
 
 export function reconcilePairs(

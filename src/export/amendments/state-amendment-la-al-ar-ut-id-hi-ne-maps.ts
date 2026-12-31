@@ -14,6 +14,7 @@ import {
   type OfficialAmendedFormEntry,
   parseWholeDollarsCents,
   RESIDENT_AMENDMENT_LINE_SUMS,
+  sumWholeDollarsCents as sumPrinted,
 } from "./state-amendment-verify.js";
 
 const RESIDENT_SHA256: Record<string, string> = {
@@ -145,13 +146,13 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
     const F = AL_FORM40_FIELDS;
     const A = AL_FORM40_AMENDED_FIELDS;
     const totalTax21 = parseWholeDollarsCents(v.text[F.totalTaxLiability]);
-    const basePayments = parseWholeDollarsCents(v.text[F.totalPayments]);
+    const basePayments = sumPrinted(v.text, [F.withholdingTotal, F.estimatedPayments, F.refundableCredits]);
     const totalPayments27 = sumSafeCents([basePayments, paid]);
     const adjusted29 = sumSafeCents([totalPayments27, -prior]);
     const due30 = Math.max(0, sumSafeCents([totalTax21, -adjusted29]));
     const overpaid32 = Math.max(0, sumSafeCents([adjusted29, -totalTax21]));
     v.checkboxes[A.amendedCheckbox] = true;
-    Object.assign(v.text, {
+    const patch = {
       [A.priorPaid]: w(paid),
       [F.totalPayments]: w(totalPayments27),
       [A.priorOverpayment]: w(prior),
@@ -159,14 +160,15 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
       [F.amountOwed]: w(due30),
       [F.overpaid]: w(overpaid32),
       [F.refund]: w(overpaid32),
-    });
+    };
+    Object.assign(v.text, patch);
     v.warnings.push("Attach a written explanation of changes and federal Form 1040-X if applicable with Alabama Form 40.");
     return [
       makeEntry(
         "al_40",
         "AL Form 40 (Amended)",
         v,
-        [A.priorPaid, F.totalPayments, A.priorOverpayment, F.adjustedTotalPayments, F.amountOwed, F.overpaid, F.refund],
+        Object.keys(patch),
         [A.amendedCheckbox],
         RESIDENT_SHA256.al_40 ?? "",
         mandatoryPagesOf(STATE_AMENDMENT_PAGE_MANIFESTS.al_40),
@@ -181,13 +183,13 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
     const F = AR_AR1000F_FIELDS;
     const A = AR_AR1000F_AMENDED_FIELDS;
     const netTax38 = parseWholeDollarsCents(v.text[F.netTax38]);
-    const basePayments = parseWholeDollarsCents(v.text[F.totalPayments44]);
+    const basePayments = sumPrinted(v.text, [F.withholding39a, F.estimated40]);
     const totalPayments44 = sumSafeCents([basePayments, paid]);
     const adjusted46 = sumSafeCents([totalPayments44, -prior]);
     const overpaid47 = Math.max(0, sumSafeCents([adjusted46, -netTax38]));
     const due51 = Math.max(0, sumSafeCents([netTax38, -adjusted46]));
     v.checkboxes[A.amendedCheckbox] = true;
-    Object.assign(v.text, {
+    const patch = {
       [A.priorPaid]: w(paid),
       [F.totalPayments44]: w(totalPayments44),
       [A.priorOverpayment]: w(prior),
@@ -196,23 +198,15 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
       [F.refund50]: w(overpaid47),
       [F.amountDue51]: w(due51),
       [F.totalDue52c]: w(due51),
-    });
+    };
+    Object.assign(v.text, patch);
     v.warnings.push("Attach a written explanation of changes and federal Form 1040-X if applicable with Arkansas Form AR1000F.");
     return [
       makeEntry(
         "ar_ar1000f",
         "AR Form AR1000F (Amended)",
         v,
-        [
-          A.priorPaid,
-          F.totalPayments44,
-          A.priorOverpayment,
-          F.adjustedPayments46,
-          F.overpayment47,
-          F.refund50,
-          F.amountDue51,
-          F.totalDue52c,
-        ],
+        Object.keys(patch),
         [A.amendedCheckbox],
         RESIDENT_SHA256.ar_ar1000f ?? "",
         [0, 1, 2],
@@ -227,7 +221,7 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
     const F = UT_TC40_FIELDS;
     const A = UT_TC40_AMENDED_FIELDS;
     const taxAfterNonref27 = parseWholeDollarsCents(v.text[F.afterApportionment]);
-    const basePayments = parseWholeDollarsCents(v.text[F.totalWithholdingRefundable]);
+    const basePayments = sumPrinted(v.text, [F.withholding, F.prepaid]);
     const totalTax32 = sumSafeCents([taxAfterNonref27, prior]);
     const totalPayments38 = sumSafeCents([basePayments, paid]);
     const due39 = Math.max(0, sumSafeCents([totalTax32, -totalPayments38]));
@@ -283,18 +277,26 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
     const v = mapId40Fields(input, s, after);
     const F = ID_40_FIELDS;
     const A = ID_40_AMENDED_FIELDS;
-    const line54 = parseWholeDollarsCents(v.text[F.totalDue]);
-    const line55 = parseWholeDollarsCents(v.text[F.overpaid]);
+    const totalTax41 = parseWholeDollarsCents(v.text[F.totalPlusDonations]);
+    const totalPayments50 = sumPrinted(v.text, [F.foodTaxCredit, F.withholding, F.estimatedPayments, F.entityPayments]);
+    const line54 = Math.max(0, sumSafeCents([totalTax41, -totalPayments50]));
+    const line55 = Math.max(0, sumSafeCents([totalPayments50, -totalTax41]));
     const line58 = sumSafeCents([line54, -line55]);
     const line61 = sumSafeCents([line58, prior, -paid]);
     v.checkboxes[A.amendedCheckbox] = true;
-    Object.assign(v.text, {
+    const patch = {
+      [F.totalPayments]: w(totalPayments50),
+      [F.taxDue]: w(line54),
+      [F.totalDue]: w(line54),
+      [F.overpaid]: w(line55),
+      [F.refund]: w(line55),
       [A.reasonCodeDigit]: federalChanged ? "3" : "4",
       [A.line58]: w(line58),
       [A.priorOverpayment]: w(prior),
       [A.priorPaid]: w(paid),
       [A.amendedNet]: w(line61),
-    });
+    };
+    Object.assign(v.text, patch);
     v.warnings.push(
       "Attach a complete copy of federal Form 1040-X (for reason code 3) or a written explanation of changes (for reason code 4) with Idaho Form 40.",
     );
@@ -303,7 +305,7 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
         "id_40",
         "ID Form 40 (Amended)",
         v,
-        [A.reasonCodeDigit, A.line58, A.priorOverpayment, A.priorPaid, A.amendedNet],
+        Object.keys(patch),
         [A.amendedCheckbox],
         RESIDENT_SHA256.id_40 ?? "",
         mandatoryPagesOf(STATE_AMENDMENT_PAGE_MANIFESTS.id_40),
@@ -340,7 +342,15 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
     const F = NE_1040N_FIELDS;
     const A = NE_1040N_AMENDED_FIELDS;
     const taxAfterCredits35 = parseWholeDollarsCents(v.text[F.taxAfterCredits]);
-    const basePayments = parseWholeDollarsCents(v.text[F.totalPayments]);
+    const basePayments = sumPrinted(v.text, [
+      F.withholdingW2,
+      F.withholdingOther,
+      F.withholdingK1n,
+      F.ptetCredit,
+      F.estimatedPayments,
+      F.cdccRefundable,
+      F.eitcRefundable,
+    ]);
     const totalPayments53 = sumSafeCents([basePayments, paid]);
     const actualPaid55 = sumSafeCents([totalPayments53, -prior]);
     const due59 = Math.max(0, sumSafeCents([taxAfterCredits35, -actualPaid55]));

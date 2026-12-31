@@ -120,7 +120,7 @@ describe("Utah amended TC-40 printed-line reconciliation", () => {
 
   it("prints the same balance due on Lines 39 and 41", () => {
     const { line } = reconciledLines({ ...noOtherIncome, agiCents: 5_000_000, withheldCents: 10_049, estimatedCents: 10_049 });
-    expect([line(39), line(41)]).toEqual([1_517, 1_517]);
+    expect([line(39), line(41)]).toEqual([1_518, 1_518]);
   });
 
   it("rejects a footing gap above one dollar and any gap in wholeDollar mode", () => {
@@ -153,7 +153,7 @@ describe("Utah amended TC-40 printed-line reconciliation", () => {
           expect(line(5)).toBe(printedDollars(c.muniCents));
           expect(Math.abs(line(6) - line(4) - line(5))).toBeLessThanOrEqual(slack);
           expect(Math.abs(line(13) - line(11) - line(12))).toBeLessThanOrEqual(slack);
-          expect(Math.abs(line(38) - line(33) - line(34) - line(35))).toBeLessThanOrEqual(slack);
+          expect(line(38)).toBe(line(33) + line(34) + line(35));
         },
       ),
       { numRuns: 60 },
