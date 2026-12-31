@@ -20,6 +20,16 @@ export interface TaxBreakPatchHint {
 const MAX_DEPTH = 4;
 const hintCache = new Map<string, TaxBreakPatchHint | null>();
 
+const DEFAULTED_CLAIM_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  saversCredit: ["primary.contributionsCents"],
+  hsa: ["directContributionsCents"],
+  nyRealPropertyTaxCredit: ["rentPaidCents", "propertyTaxesPaidCents"],
+  seRetirement: ["employerContributionCents", "employeeDeferralCents"],
+  seHealthInsurance: ["premiumsPaidCents"],
+  homeOffice: ["squareFeet"],
+  qcd: ["primary.distributionCents"],
+};
+
 function extractRequired(node: JsonSchemaNode): readonly string[] {
   return Array.isArray(node.required) ? node.required.filter((entry): entry is string => typeof entry === "string") : [];
 }
@@ -97,6 +107,46 @@ function collectAllEnums(node: JsonSchemaNode): Readonly<Record<string, readonly
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function mergeDefaultedFieldPath(node: JsonSchemaNode, target: TaxBreakFieldHint, segments: readonly string[], index: number): void {
+  const key = segments[index];
+  if (!key || !isRecord(node.properties) || !Object.hasOwn(node.properties, key)) return;
+  const childNode = node.properties[key];
+  if (!isRecord(childNode)) return;
+  const existingReq = target.required ?? [];
+  const nextReq = existingReq.includes(key) ? existingReq : [...existingReq, key];
+  const existingFields = target.requiredFields ?? {};
+  const existingChild = existingFields[key];
+  const childType = typeof childNode.type === "string" ? childNode.type : "unknown";
+  const enumValues = extractStringEnum(childNode);
+  const childHint: TaxBreakFieldHint = existingChild
+    ? { ...existingChild }
+    : { type: childType, ...(enumValues.length > 0 ? { enum: enumValues } : {}) };
+  if (index + 1 < segments.length) {
+    mergeDefaultedFieldPath(childNode, childHint, segments, index + 1);
+  }
+  target.required = nextReq;
+  target.requiredFields = { ...existingFields, [key]: childHint };
+}
+
+function applyDefaultedClaimFields(node: JsonSchemaNode, hint: TaxBreakPatchHint, inputField: string): TaxBreakPatchHint {
+  const paths = DEFAULTED_CLAIM_FIELDS[inputField];
+  if (!paths || paths.length === 0) return hint;
+  const mutable: TaxBreakFieldHint = {
+    type: hint.type,
+    required: [...hint.required],
+    ...(hint.requiredFields !== undefined ? { requiredFields: structuredClone(hint.requiredFields) } : {}),
+  };
+  for (const path of paths) {
+    mergeDefaultedFieldPath(node, mutable, path.split("."), 0);
+  }
+  return {
+    type: hint.type,
+    required: mutable.required ?? hint.required,
+    ...(mutable.requiredFields !== undefined ? { requiredFields: mutable.requiredFields } : {}),
+    ...(hint.enums !== undefined ? { enums: hint.enums } : {}),
+  };
+}
+
 export function deriveTaxBreakPatchHint(inputField: string): TaxBreakPatchHint | undefined {
   const cached = hintCache.get(inputField);
   if (cached !== undefined) return cached ?? undefined;
@@ -110,12 +160,13 @@ export function deriveTaxBreakPatchHint(inputField: string): TaxBreakPatchHint |
     const required = itemSchema ? extractRequired(itemSchema) : [];
     const requiredFields = itemSchema ? buildRequiredFields(itemSchema, required, 0) : undefined;
     const enums = itemSchema ? collectAllEnums(itemSchema) : undefined;
-    const hint: TaxBreakPatchHint = {
+    const baseHint: TaxBreakPatchHint = {
       type: "array",
       required,
       ...(requiredFields !== undefined ? { requiredFields } : {}),
       ...(enums !== undefined ? { enums } : {}),
     };
+    const hint = itemSchema ? applyDefaultedClaimFields(itemSchema, baseHint, inputField) : baseHint;
     hintCache.set(inputField, hint);
     return hint;
   }
@@ -123,12 +174,13 @@ export function deriveTaxBreakPatchHint(inputField: string): TaxBreakPatchHint |
     const required = extractRequired(resolved);
     const requiredFields = buildRequiredFields(resolved, required, 0);
     const enums = collectAllEnums(resolved);
-    const hint: TaxBreakPatchHint = {
+    const baseHint: TaxBreakPatchHint = {
       type: "object",
       required,
       ...(requiredFields !== undefined ? { requiredFields } : {}),
       ...(enums !== undefined ? { enums } : {}),
     };
+    const hint = applyDefaultedClaimFields(resolved, baseHint, inputField);
     hintCache.set(inputField, hint);
     return hint;
   }

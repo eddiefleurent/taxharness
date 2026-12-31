@@ -120,6 +120,8 @@ describe("Property: schema-derived patchHint on complex EligibleTaxBreak entries
     expect(savers?.patchHint?.type).toBe("object");
     expect(savers?.patchHint?.required).toEqual(["primary"]);
     expect(savers?.patchHint?.requiredFields?.primary?.type).toBe("object");
+    expect(savers?.patchHint?.requiredFields?.primary?.required).toEqual(["contributionsCents"]);
+    expect(savers?.patchHint?.requiredFields?.primary?.requiredFields?.contributionsCents?.type).toBe("integer");
     expect(savers?.patchHint?.enums?.["primary.ableJurisdiction"]).toEqual(["contiguous", "alaska", "hawaii"]);
 
     const edu = fedMap.get("education_credits");
@@ -131,7 +133,8 @@ describe("Property: schema-derived patchHint on complex EligibleTaxBreak entries
     const hsa = fedMap.get("hsa_contribution");
     expect(hsa?.inputField).toBe("hsa");
     expect(hsa?.patchHint?.type).toBe("object");
-    expect(hsa?.patchHint?.required).toEqual(["coverage"]);
+    expect(hsa?.patchHint?.required).toEqual(["coverage", "directContributionsCents"]);
+    expect(hsa?.patchHint?.requiredFields?.directContributionsCents?.type).toBe("integer");
     expect(hsa?.patchHint?.enums?.coverage).toEqual(["self", "family"]);
 
     const caRent = caMap.get("ca_renters_credit");
@@ -143,7 +146,9 @@ describe("Property: schema-derived patchHint on complex EligibleTaxBreak entries
     const nyProp = nyMap.get("ny_real_property_tax_credit");
     expect(nyProp?.inputField).toBe("nyRealPropertyTaxCredit");
     expect(nyProp?.patchHint?.type).toBe("object");
-    expect(nyProp?.patchHint?.required).toEqual(["tenure"]);
+    expect(nyProp?.patchHint?.required).toEqual(["tenure", "rentPaidCents", "propertyTaxesPaidCents"]);
+    expect(nyProp?.patchHint?.requiredFields?.rentPaidCents?.type).toBe("integer");
+    expect(nyProp?.patchHint?.requiredFields?.propertyTaxesPaidCents?.type).toBe("integer");
     expect(nyProp?.patchHint?.enums?.tenure).toEqual(["renter", "homeowner"]);
 
     for (const scalarId of [
@@ -232,5 +237,98 @@ describe("Property: schema-derived patchHint on complex EligibleTaxBreak entries
     for (const field of expectedComplexFields) {
       expect(validatedComplexFields.has(field), field).toBe(true);
     }
+  });
+
+  it("populates positive claim amounts from emitted Saver's Credit and sibling patchHints to produce strictly positive tax benefit", () => {
+    const populatePositive = (field: FieldShape, positiveCents: number): unknown => {
+      if (field.enum && field.enum.length > 0) return field.enum[0];
+      if (field.type === "integer" || field.type === "number") return positiveCents;
+      if (field.type === "boolean") return true;
+      if (field.type === "string") return "item-1";
+      if (field.type === "object") {
+        const obj: Record<string, unknown> = {};
+        for (const key of field.required ?? []) {
+          obj[key] = populatePositive(field.requiredFields?.[key] ?? { type: "string" }, positiveCents);
+        }
+        return obj;
+      }
+      if (field.type === "array") {
+        return field.required && field.required.length > 0
+          ? [populatePositive({ type: "object", required: field.required, requiredFields: field.requiredFields }, positiveCents)]
+          : [];
+      }
+      return null;
+    };
+
+    const saversBase: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Shop", box1WagesCents: dollars(20_000), box2FedWithheldCents: dollars(2_000) }],
+    };
+    const saversBaseline = calculateReturn(TaxReturnInputSchema.parse(saversBase));
+    const saversBreak = discoverFor(saversBase).find((b) => b.id === "savers_credit");
+    expect(saversBreak?.inputField).toBe("saversCredit");
+    expect(saversBreak?.patchHint?.required).toEqual(["primary"]);
+
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 2_000 }), (contributionDollars) => {
+        const hint = saversBreak?.patchHint;
+        if (!hint) throw new Error("expected savers_credit patchHint");
+        const value = populatePositive(
+          { type: hint.type, required: hint.required, requiredFields: hint.requiredFields },
+          dollars(contributionDollars),
+        );
+        const patched = structuredClone(saversBase) as Record<string, unknown>;
+        setNestedField(patched, "saversCredit", value);
+        const parsed = TaxReturnInputSchema.safeParse(patched);
+        expect(parsed.success).toBe(true);
+        if (!parsed.success) return;
+        const result = calculateReturn(parsed.data);
+        expect(result.federal.individualBreaks?.saversCredit?.creditCents ?? 0).toBeGreaterThan(0);
+        expect(result.federal.refundOrOwedCents).toBeGreaterThan(saversBaseline.federal.refundOrOwedCents);
+      }),
+      { numRuns: 10 },
+    );
+
+    const seBase: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      primaryAge: 42,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      scheduleCNetProfitCents: dollars(80_000),
+    };
+    const seBreaks = new Map(discoverFor(seBase).map((b) => [b.id, b]));
+    expect(seBreaks.get("se_retirement")?.patchHint?.required).toEqual(["employerContributionCents", "employeeDeferralCents"]);
+    expect(seBreaks.get("se_health_insurance")?.patchHint?.required).toEqual(["premiumsPaidCents"]);
+    expect(seBreaks.get("home_office")?.patchHint?.required).toEqual(["squareFeet"]);
+
+    const hsaBase: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "TX",
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Shop", box1WagesCents: dollars(50_000), box2FedWithheldCents: dollars(6_000) }],
+    };
+    const hsaBaseline = calculateReturn(TaxReturnInputSchema.parse(hsaBase));
+    const hsaBreak = discoverFor(hsaBase).find((b) => b.id === "hsa_contribution");
+    expect(hsaBreak?.patchHint?.required).toContain("directContributionsCents");
+    const hsaPatched = structuredClone(hsaBase) as Record<string, unknown>;
+    setNestedField(
+      hsaPatched,
+      hsaBreak!.inputField,
+      populatePositive(
+        { type: hsaBreak!.patchHint!.type, required: hsaBreak!.patchHint!.required, requiredFields: hsaBreak!.patchHint!.requiredFields },
+        dollars(1_000),
+      ),
+    );
+    const hsaParsed = TaxReturnInputSchema.safeParse(hsaPatched);
+    expect(hsaParsed.success).toBe(true);
+    expect(calculateReturn(hsaParsed.data!).federal.refundOrOwedCents).toBeGreaterThan(hsaBaseline.federal.refundOrOwedCents);
   });
 });

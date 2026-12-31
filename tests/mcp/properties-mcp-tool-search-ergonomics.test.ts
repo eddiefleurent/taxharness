@@ -70,6 +70,36 @@ describe("clean-agent MCP tool search ergonomics", () => {
     expect(topMatches("explain a line on form 1040", 1)).toEqual(["taxharness_explain_line"]);
   });
 
+  it("ranks refund explanation questions ahead of savings checker while keeping tax-lowering queries ranked to check_gaps", () => {
+    const headless = resolveStdioTools(true);
+    const refundExplainQueries = ["why is my refund lower", "why did my refund drop", "why is my refund smaller"] as const;
+    const taxLoweringQueries = [
+      "how can I lower my taxes",
+      "lower my tax bill",
+      "lower taxes",
+      "reduce my tax bill",
+      "find tax savings",
+    ] as const;
+
+    fc.assert(
+      fc.property(fc.constantFrom(...refundExplainQueries), fc.boolean(), (query, useHeadless) => {
+        const pool = useHeadless ? headless : registered;
+        const structured = asRecord(searchTools(pool, { query }).structuredContent);
+        const matches = Array.isArray(structured.matches) ? structured.matches.map(asRecord) : [];
+        expect(matches[0]?.name, query).toBe("taxharness_explain_line");
+      }),
+    );
+
+    fc.assert(
+      fc.property(fc.constantFrom(...taxLoweringQueries), fc.boolean(), (query, useHeadless) => {
+        const pool = useHeadless ? headless : registered;
+        const structured = asRecord(searchTools(pool, { query }).structuredContent);
+        const matches = Array.isArray(structured.matches) ? structured.matches.map(asRecord) : [];
+        expect(matches[0]?.name, query).toBe("taxharness_check_gaps");
+      }),
+    );
+  });
+
   it("ranks deduction, credit and tax-break questions to interview and gap tools", () => {
     fc.assert(
       fc.property(
