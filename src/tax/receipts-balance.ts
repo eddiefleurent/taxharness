@@ -16,7 +16,7 @@ export function balanceReceipt(f: Federal1040Result): CalculationReceipt {
   const adoptionRefundableCents = individualBreakAmounts(f.individualBreaks).adoptionRefundableCreditCents;
   const irc1341CreditCents = f.irc1341?.schedule3Line13zCreditCents ?? 0;
   const hasPenalty = balance.penaltyCents > 0;
-  const amountCents = balance.owedCents > 0 ? 0 - balance.owedCents : Math.max(balance.refundCents, 0);
+  const amountCents = balance.owedCents > 0 ? 0 - balance.owedCents : balance.refundCents;
   const balanceLine = balance.owedCents > 0 ? "37" : balance.refundCents > 0 ? (hasPenalty ? "35a" : "34") : "34 / 37";
   const label = balance.owedCents > 0 ? "Amount owed" : balance.refundCents > 0 ? "Overpayment" : "No balance";
   const citation = hasPenalty
