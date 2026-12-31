@@ -2,7 +2,14 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { mirrorGroups } from "../../src/ui/shared/form-preview-model.js";
+import {
+  buildTraceIndex,
+  mirrorGroups,
+  mirrorTrace,
+  traceForFormLine,
+  traceForRow,
+  traceRelations,
+} from "../../src/ui/shared/form-preview-model.js";
 
 const TAX_YEARS = [2022, 2023, 2024, 2025, 2026] as const;
 
@@ -43,6 +50,35 @@ describe("Form Preview Schedule 2 surtax lines across 2022-2026", () => {
     expect(result.federal.niitCents).toBeGreaterThan(0);
     expect(entries.map((entry) => entry.line)).toEqual(["6", "17b"]);
     expect(entries.map((entry) => entry.amountCents)).toEqual([result.federal.niitCents, result.federal.additionalMedicareTaxCents]);
+  });
+
+  it("resolves every Schedule 2 surtax preview row to a real trace node for both 2025 and 2026", () => {
+    for (const taxYear of [2025, 2026] as const) {
+      const input = buildInput(taxYear, 26_000_000, 0, 2_000_000);
+      const { result, entries } = schedule2Entries(input);
+      expect(result.federal.additionalMedicareTaxCents).toBeGreaterThan(0);
+      expect(result.federal.niitCents).toBeGreaterThan(0);
+      const surtaxRows = entries.filter((entry) => /net investment income|additional medicare tax/i.test(entry.label));
+      expect(surtaxRows.map((entry) => entry.line)).toEqual(taxYear >= 2026 ? ["6", "17b"] : ["11", "12"]);
+
+      const traces = mirrorTrace(input, result);
+      const index = buildTraceIndex(traces);
+      for (const row of surtaxRows) {
+        const trace = traceForRow(row, index);
+        if (!trace) throw new Error(`Missing ${taxYear} Schedule 2 line ${row.line} trace`);
+        expect(trace.form).toBe("Schedule 2");
+        expect(trace.line).toBe(row.line);
+        expect(trace.amountCents).toBe(row.amountCents);
+        expect(trace.label.length).toBeGreaterThan(0);
+        expect(trace.steps.length).toBeGreaterThan(0);
+
+        const formLineTrace = traceForFormLine(row.form, row.line, index);
+        if (!formLineTrace) throw new Error(`Missing ${taxYear} Schedule 2 line ${row.line} form-line trace`);
+        expect(formLineTrace.line).toBe(row.line);
+        expect(formLineTrace.amountCents).toBe(row.amountCents);
+        expect(traceRelations(trace, traces).facts.length).toBeGreaterThan(0);
+      }
+    }
   });
 
   it("never emits duplicate Schedule 2 lines or duplicate surtax rows across 2022-2026", () => {

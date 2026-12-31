@@ -1,3 +1,5 @@
+import { sumSafeCents } from "./money.js";
+
 export interface Form1040LineLabels {
   capitalGain: "7" | "7a";
   agi: "11" | "11a";
@@ -20,4 +22,47 @@ export function form1040LineLabels(taxYear: number): Form1040LineLabels {
     qbi: is2026Plus ? "13b" : is2025Plus ? "13a" : "13",
     schedule2Amt: taxYear >= 2024 ? "2" : "1",
   };
+}
+
+export interface Schedule2LineLabels {
+  readonly earlyDistAnd1099Q: "5" | "8";
+  readonly excessAndRmd: "8" | "18";
+  readonly niit: "6" | "12";
+  readonly addlMedSe: "11";
+  readonly addlMedWage: "11" | "17b";
+  readonly hsaDistTax: "13c" | "17c";
+  readonly hsaEligTax: "13d" | "17d";
+  readonly form4137: "5" | "16a";
+  readonly form8919: "6" | "16b";
+  readonly scheduleH: "9" | "17a";
+  readonly uncollectedFica: "13" | "17c";
+}
+
+export function schedule2LineLabels(taxYear: number): Schedule2LineLabels {
+  const is2026Plus = taxYear >= 2026;
+  return {
+    earlyDistAnd1099Q: is2026Plus ? "5" : "8",
+    excessAndRmd: is2026Plus ? "18" : "8",
+    niit: is2026Plus ? "6" : "12",
+    addlMedSe: "11",
+    addlMedWage: is2026Plus ? "17b" : "11",
+    hsaDistTax: is2026Plus ? "13c" : "17c",
+    hsaEligTax: is2026Plus ? "13d" : "17d",
+    form4137: is2026Plus ? "16a" : "5",
+    form8919: is2026Plus ? "16b" : "6",
+    scheduleH: is2026Plus ? "17a" : "9",
+    uncollectedFica: is2026Plus ? "17c" : "13",
+  };
+}
+
+export function schedule2AdditionalMedicareCents(f: {
+  additionalMedicareTaxCents: number;
+  additionalMedicareSeTaxCents?: number;
+  additionalMedicareWageAndRrtaTaxCents?: number;
+  seNetEarningsCents: number;
+  wagesCents: number;
+}): { seCents: number; wageCents: number } {
+  const seCents = f.additionalMedicareSeTaxCents ?? (f.seNetEarningsCents > 0 && f.wagesCents === 0 ? f.additionalMedicareTaxCents : 0);
+  const wageCents = f.additionalMedicareWageAndRrtaTaxCents ?? sumSafeCents([f.additionalMedicareTaxCents, -seCents]);
+  return { seCents, wageCents };
 }
