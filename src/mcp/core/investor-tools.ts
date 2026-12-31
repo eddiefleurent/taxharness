@@ -13,6 +13,7 @@ import {
   type WalletBasisPreviewData,
   type WalletLotMethod,
   walletKey,
+  washSaleChainComplexityWarning,
 } from "../../tax/index.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import { labelsFrom, parseTaxInput } from "./parse-input.js";
@@ -239,6 +240,7 @@ function buildWashSalesPayload(input: TaxReturnInput, labels: readonly string[])
         }
       : undefined;
   return {
+    ...(chain.truncated ? { truncated: true, warnings: sanitizeDiagnostics([washSaleChainComplexityWarning()], sanitize) } : {}),
     excludesSpouse: spouseOut,
     brokerReportedDisallowedCents,
     totalDisallowedCents: sumSafeCents([brokerReportedDisallowedCents, chain.appliedDisallowedCents]),

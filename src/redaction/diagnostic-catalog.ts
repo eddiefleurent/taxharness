@@ -54,6 +54,8 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
     "Equity-compensation ordinary income for sold shares is not matched by W-2 Box 12 Code V or a Box 14 memo; confirm it is in wages.",
   WASH_SALE_CHAIN_APPLIED:
     "Cross-account wash sale applied: the disallowed loss moved to the replacement basis and holding period; review Form 8949 before filing.",
+  WASH_SALE_CHAIN_COMPLEXITY_LIMIT:
+    "Automatic cross-account wash-sale chaining reached its safety complexity limit; review Schedule D and Form 8949 manually before filing.",
   WASH_SALE_ROLLOVER_APPLIED:
     "Prior-year deferred wash-sale basis was added to a sold replacement lot (Form 8949 code B) with a tacked holding period; review before filing.",
   WASH_SALE_ROLLOVER_REVIEW:

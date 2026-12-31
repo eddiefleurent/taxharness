@@ -5,6 +5,7 @@ from __future__ import annotations
 from z3 import And, Bool, BoolVal, If, Implies, Int, Ints, IntVal, Not, Or, Q, Real, ToReal
 
 from common import _abs, _max0, _min2, concrete_values
+from wash_sale_budget import prove_wash_sale_budget, wash_sale_budget_expected
 
 WASH_WINDOW_DAYS = 30
 SHARE_UNITS_FAST_MARGIN = Q(1, 1000)
@@ -137,6 +138,8 @@ def wash_link_model(
 
 
 def wash_sale_chains_expected(case: dict) -> dict:
+    if case["kind"].startswith("budget_"):
+        return wash_sale_budget_expected(case)
     if case["kind"] == "pro_rata_3lot":
         whole = int(case["whole"])
         vals = concrete_values(
@@ -187,6 +190,7 @@ def wash_sale_chains_expected(case: dict) -> dict:
 
 
 def prove_wash_sale_chains(prove, expect_counterexample) -> None:
+    prove_wash_sale_budget(prove, expect_counterexample)
     loss_cents, u1, u2, u3 = Ints("wsLossCents wsU1 wsU2 wsU3")
     for whole in (3, 7, 10):
         m = wash_sale_3lot_model(loss_cents, u1, u2, u3, whole)
