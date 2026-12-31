@@ -367,4 +367,42 @@ describe("prior year return summary", () => {
       },
     });
   });
+
+  it("property: recognizes and parses 2025 Form 1040 Line 11a across signed, parenthesized, and dot-leader formats", () => {
+    const formatUsd = (absCents: number) =>
+      `${Math.floor(absCents / 100).toLocaleString("en-US")}.${String(absCents % 100).padStart(2, "0")}`;
+    runProperty({
+      name: "prior-1040-line-11a-parsing",
+      runs: 100,
+      baseSeed: 1040_1101,
+      generate: (rng) => ({
+        absCents: rng.int(1, 50_000_000),
+        taxCents: rng.int(0, 5_000_000),
+        format: rng.pick(["positive", "negative", "paren", "dot_leader"] as const),
+      }),
+      check: ({ absCents, taxCents, format }) => {
+        const expectedAgi = format === "negative" || format === "paren" ? -absCents : absCents;
+        const rawAmount =
+          format === "negative" ? `-${formatUsd(absCents)}` : format === "paren" ? `($${formatUsd(absCents)})` : `$${formatUsd(absCents)}`;
+        const line11a = format === "dot_leader" ? `Line 11a . . . . . . ${rawAmount}` : `Line 11a: ${rawAmount}`;
+        const minimalText = `2025 Form 1040\n${line11a}`;
+        expect(isPriorYear1040Text(minimalText)).toBe(true);
+        const minimalParsed = parsed(minimalText);
+        expect(minimalParsed.summary.priorTaxYear).toBe(2025);
+        expect(minimalParsed.summary.agiCents).toBe(expectedAgi);
+
+        const withTax = parsed(`2025 Form 1040\n${line11a}\nLine 24: ${formatUsd(taxCents)}`);
+        const applied = applyPriorReturnSummaryToInput({ taxYear: 2026 }, withTax.summary);
+        expect(applied.form2210).toEqual({ priorYearTaxCents: taxCents, priorYearAgiCents: expectedAgi });
+      },
+    });
+
+    for (const blankText of [
+      "2025 Form 1040\nAdjusted gross income . . . . . . 11a",
+      "2025 Form 1040\nLine 11a Adjusted gross income . . . . . . 11a",
+    ]) {
+      expect(isPriorYear1040Text(blankText)).toBe(true);
+      expect(parsed(blankText).summary.agiCents).toBeUndefined();
+    }
+  });
 });
