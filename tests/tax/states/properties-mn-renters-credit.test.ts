@@ -13,6 +13,7 @@ import {
   type TaxYear,
 } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
+import { mnRentersAdditionsCents, mnRentersHouseholdIncomeCents } from "../../../src/tax/states/mn-renters-tables.js";
 import { fillStateOnly } from "../../helpers/state-only-fill.js";
 
 const d = (dollars: number): number => Math.round(dollars * 100);
@@ -573,5 +574,20 @@ describe("Property: Minnesota Renter's Credit (Schedule M1RENT -> Schedule M1REF
       }),
     );
     expect(discoveryWithIraStillEligible.get("mn_renters_credit")?.maxPotentialBenefitCents).toBe(d(680));
+  });
+
+  it("excludes excess Box 12 elective deferrals already added back to federal AGI from M1RENT household income", () => {
+    const base = mnDraft(2025, "single", d(45_000), { primaryAge: 45, mnRentPaidCents: d(20_000) });
+    const excessDraft: TaxReturnInputDraft = { ...base, w2s: [{ ...base.w2s![0]!, box12: [{ code: "D", amountCents: d(30_000) }] }] };
+    const parsed = TaxReturnInputSchema.parse(excessDraft);
+    const excessResult = calculateReturn(parsed);
+    const equivalentAt75k = calculateReturn(mnDraft(2025, "single", d(75_000), { primaryAge: 45, mnRentPaidCents: d(20_000) }));
+    const additions = mnRentersAdditionsCents(parsed, excessResult.federal);
+    expect(excessResult.federal.agiCents).toBe(d(51_500));
+    expect(additions).toBe(d(23_500));
+    expect(mnRentersHouseholdIncomeCents(parsed, excessResult.federal.agiCents, undefined, additions)).toBe(d(75_000));
+    expect(lineCents(excessResult.state.lines, "M1RENT")).toBe(d(680));
+    expect(lineCents(excessResult.state.lines, "M1RENT")).toBe(lineCents(equivalentAt75k.state.lines, "M1RENT"));
+    expect(discoverBreaks({ ...excessDraft, mnRentPaidCents: 0 }).get("mn_renters_credit")?.maxPotentialBenefitCents).toBe(d(680));
   });
 });

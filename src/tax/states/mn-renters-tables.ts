@@ -1,4 +1,4 @@
-import { d, includedSsa1099s, taxParamsFor } from "../core/index.js";
+import { d, evaluateElectiveDeferrals, includedSsa1099s, taxParamsFor } from "../core/index.js";
 import { sumSafeCents } from "../core/money.js";
 import { normalizeBox12Code, type TaxReturnInput, type TaxYear } from "../core/schemas.js";
 import { dependentCount, isJointSpouseReturn, seniorCount } from "./brackets.js";
@@ -142,13 +142,17 @@ export function mnRentersAdditionsCents(
           .map((entry) => entry.amountCents),
       ),
   );
+  const excessDeferralsAddedToAgiCents =
+    evaluateElectiveDeferrals(input, { taxYear: input.taxYear, includesSpouseWages: includesSpouse }, { line }).result
+      ?.totalTaxableExcessAddBackCents ?? 0;
+  const nontaxableW2DeferralsCents = Math.max(0, sumSafeCents([w2DeferralsCents, -excessDeferralsAddedToAgiCents]));
   const retirementAdditionsCents = line(
     sumSafeCents([
       federal?.primaryIraDeductionCents ?? 0,
       includesSpouse ? (federal?.spouseIraDeductionCents ?? 0) : 0,
       federal?.primarySeRetirementDeductionCents ?? 0,
       includesSpouse ? (federal?.spouseSeRetirementDeductionCents ?? 0) : 0,
-      w2DeferralsCents,
+      nontaxableW2DeferralsCents,
     ]),
   );
   const taxExemptInterestCents = line(
