@@ -126,7 +126,7 @@ export function mergeStructuredIngest(
     isCorrected: (record) => isCorrectedDraftRecord(record),
   });
   const retainSupersedingLot = (record: unknown): boolean => {
-    if (supersedingLotScopes.length === 0 || !isCorrectedDraftRecord(record)) return false;
+    if (supersedingLotScopes.isEmpty() || !isCorrectedDraftRecord(record)) return false;
     const parsed = CapitalLotSchema.safeParse(record);
     return parsed.success && hasCompatibleCorrectedScope(capitalLotSupersessionScope(parsed.data), supersedingLotScopes);
   };

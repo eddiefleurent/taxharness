@@ -212,6 +212,10 @@ export class ScopeIndex {
   private readonly seen = new Map<string, string | null>();
   private readonly parties = new Map<string, PartyBucket>();
 
+  isEmpty(): boolean {
+    return this.parties.size === 0;
+  }
+
   add(scope: ScopeKey, statementKey?: string): void {
     if (!scope.party) return;
     const key = scopeTupleKey(scope);
