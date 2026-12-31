@@ -89,9 +89,10 @@ export function mapMe1040meFields(
   const math = makeLineMath(r.federal.roundingMode);
   const cdccBase = r.federal.form2441?.tentativeCreditCents ?? r.federal.childAndDependentCareCreditCents ?? 0;
   const cdccRaw = math.applyRationalRate(cdccBase, 25n, 100n);
-  const cdccRefundable = Math.min(50_000, cdccRaw);
+  const isNonresident = residency?.residency === "nonresident";
+  const cdccRefundable = isNonresident ? 0 : Math.min(50_000, cdccRaw);
   const cdccNonrefundable = Math.max(0, sumSafeCents([cdccLine, -cdccRefundable]));
-  const depRefundable = input.taxYear >= 2024 ? depLine : 0;
+  const depRefundable = !isNonresident && input.taxYear >= 2024 ? depLine : 0;
   const depNonrefundable = Math.max(0, sumSafeCents([depLine, -depRefundable]));
   const nonrefundableCredits = sumSafeCents([cdccNonrefundable, depNonrefundable, otherStateCreditCentsOf(s)]);
   const refundableTotal = sumSafeCents([cdccRefundable, depRefundable, eitcLine, stfcLine]);

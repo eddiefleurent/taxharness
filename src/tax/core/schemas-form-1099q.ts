@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { NonNegativeCentsSchema, nonEmpty, optText, ownerSchema, STATEMENT_LIFECYCLE_FIELDS, zeroCents } from "./schemas-primitives.js";
+import {
+  NonNegativeCentsSchema,
+  nonEmpty,
+  optText,
+  ownerSchema,
+  STATEMENT_LIFECYCLE_FIELDS,
+  signedZeroCents,
+  zeroCents,
+} from "./schemas-primitives.js";
 
 export const Form1099QSchema = z.object({
   owner: ownerSchema.optional(),
@@ -7,7 +15,7 @@ export const Form1099QSchema = z.object({
   payerName: optText,
   accountType: z.enum(["529", "coverdell", "rothRolled529"]).default("529"),
   box1GrossDistributionCents: NonNegativeCentsSchema,
-  box2EarningsCents: zeroCents,
+  box2EarningsCents: signedZeroCents,
   box3BasisCents: zeroCents,
   qualifiedEducationExpensesCents: zeroCents,
   educationCreditClaimedExpensesCents: zeroCents,

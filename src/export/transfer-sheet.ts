@@ -32,7 +32,7 @@ export interface FilingLine {
   amountCents: number;
 }
 
-export function buildFilingTransferSheet(res: TaxCalculationResult): FilingLine[] {
+export function buildFilingTransferSheet(res: TaxCalculationResult, options?: { includeStates?: boolean }): FilingLine[] {
   const { federal: f, state } = res;
   const f1040Lines = form1040LineLabels(f.taxYear);
   const statusLabel = FILING_STATUS_LABELS[res.filingStatus];
@@ -284,6 +284,7 @@ export function buildFilingTransferSheet(res: TaxCalculationResult): FilingLine[
   }
   appendSpecializedTransferLines(f, add);
 
+  if (options?.includeStates === false) return lines;
   const stateEntries = res.stateReturns && res.stateReturns.length > 0 ? res.stateReturns : [state];
   for (const entry of stateEntries) {
     if (entry.status !== "calculated" || entry.formName === null) continue;
