@@ -541,41 +541,27 @@ describe("LA Form IT-540B excess itemized deduction separation and export", () =
     const template = await defaultSyntheticStateTemplate("la_it540b");
     expect(template === undefined).toBe(false);
     if (!template) return;
-
+    const F = LA_IT540B_FIELDS;
     for (const taxYear of [2025, 2026] as const) {
       for (const residency of ["part_year", "nonresident"] as const) {
-        const itemizedInput = TaxReturnInputSchema.parse(
-          makeLaIt540bItemizerDraft({
-            taxYear,
-            filingStatus: "single",
-            residency,
-            wagesCents: 12_000_000,
-            itemizedCents: 4_500_000,
-            ratio: 0.5,
-          }),
-        );
-        const standardInput = TaxReturnInputSchema.parse(
-          makeLaIt540bItemizerDraft({ taxYear, filingStatus: "single", residency, wagesCents: 12_000_000, itemizedCents: 0, ratio: 0.5 }),
-        );
+        const base = { taxYear, filingStatus: "single" as const, residency, wagesCents: 12_000_000, ratio: 0.5 };
+        const itemizedInput = TaxReturnInputSchema.parse(makeLaIt540bItemizerDraft({ ...base, itemizedCents: 4_500_000 }));
+        const standardInput = TaxReturnInputSchema.parse(makeLaIt540bItemizerDraft({ ...base, itemizedCents: 0 }));
         const itemizedRes = calculateReturn(itemizedInput);
         const standardRes = calculateReturn(standardInput);
         expect(itemizedRes.federal.deductionUsed).toBe("itemized");
-
         const itemPlan = planStatePdfExports(itemizedInput, itemizedRes).find((p) => p.code === "LA");
         const stdPlan = planStatePdfExports(standardInput, standardRes).find((p) => p.code === "LA");
-        if (!itemPlan || !stdPlan) throw new Error("Missing LA plan");
+        if (!itemPlan?.specs[0] || !stdPlan) throw new Error("Missing LA plan");
         const spec = itemPlan.specs[0];
-        if (!spec) throw new Error("Missing LA spec");
-
         const itemMapped = spec.mapFields(itemizedInput, itemPlan.stateReturn, itemizedRes, itemPlan.residency);
         const stdMapped = spec.mapFields(standardInput, stdPlan.stateReturn, standardRes, stdPlan.residency);
         const expectedStd = String(Math.round((LA_STD_BY_YEAR_SINGLE[taxYear] * 0.5) / 100));
-        expect(itemMapped.text[LA_IT540B_FIELDS.standardDeduction]).toBe(expectedStd);
-        expect(itemMapped.text[LA_IT540B_FIELDS.excessItemized]).toBe("0");
-        expect(itemMapped.text[LA_IT540B_FIELDS.allowableDeductions]).toBe("0");
-        expect(itemMapped.text[LA_IT540B_FIELDS.taxableIncome]).toBe(stdMapped.text[LA_IT540B_FIELDS.taxableIncome]);
-        expect(itemMapped.text[LA_IT540B_FIELDS.tax]).toBe(stdMapped.text[LA_IT540B_FIELDS.tax]);
-
+        expect(itemMapped.text[F.standardDeduction]).toBe(expectedStd);
+        expect(itemMapped.text[F.excessItemized]).toBe("0");
+        expect(itemMapped.text[F.allowableDeductions]).toBe("0");
+        expect(itemMapped.text[F.taxableIncome]).toBe(stdMapped.text[F.taxableIncome]);
+        expect(itemMapped.text[F.tax]).toBe(stdMapped.text[F.tax]);
         const filled = await fillStatePlanSpecs(
           itemPlan,
           itemizedInput,
@@ -585,6 +571,29 @@ describe("LA Form IT-540B excess itemized deduction separation and export", () =
         );
         expect(filled.unmappedFields).toEqual([]);
         reconcileStateReadback(spec, itemMapped, itemizedInput, itemPlan.stateReturn, itemizedRes, itemPlan.residency);
+        const seniorInput = TaxReturnInputSchema.parse({
+          ...standardInput,
+          primaryAge: 67,
+          form1099Rs: [
+            {
+              id: "r-la",
+              payer: "Ret",
+              box1GrossDistributionCents: 2_000_000,
+              box2aTaxableAmountCents: 2_000_000,
+              box7DistributionCode: "7",
+              state: residency === "part_year" ? "LA" : "TX",
+            },
+          ],
+        });
+        const seniorRes = calculateReturn(seniorInput);
+        const seniorPlan = planStatePdfExports(seniorInput, seniorRes).find((p) => p.code === "LA");
+        if (!seniorPlan?.specs[0]) throw new Error("Missing senior LA plan");
+        const st = seniorPlan.specs[0].mapFields(seniorInput, seniorPlan.stateReturn, seniorRes, seniorPlan.residency);
+        const seniorAdj = residency === "part_year" ? 7_000_000 - (taxYear === 2025 ? 1_200_000 : 1_232_400) : 7_000_000;
+        expect(st.text[F.standardDeduction]).toBe(String(Math.round((LA_STD_BY_YEAR_SINGLE[taxYear] * seniorAdj) / 14_000_000 / 100)));
+        const stDiff = Math.abs(intField(st.text, F.laAgi) - intField(st.text, F.standardDeduction) - intField(st.text, F.taxableIncome));
+        expect(stDiff).toBeLessThanOrEqual(1);
+        reconcileStateReadback(seniorPlan.specs[0], st, seniorInput, seniorPlan.stateReturn, seniorRes, seniorPlan.residency);
       }
     }
   });

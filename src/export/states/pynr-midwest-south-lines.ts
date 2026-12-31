@@ -13,14 +13,14 @@ export function pynrAllSourcesIncomeCents(s: StateReturnResult, r: TaxCalculatio
 }
 
 export function resolvePynrSourceIncomeRatio(s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency): number {
-  if (residency?.apportionmentRatio !== undefined) return Math.min(1, Math.max(0, residency.apportionmentRatio));
-  const source =
-    stateLineCents(s, "Ratio") ??
-    stateLineCents(s, "AL Income") ??
-    (s.code === "LA" ? stateLineCents(s, "1") : undefined) ??
-    residency?.stateSourceIncomeCents ??
-    0;
   const agi = pynrAllSourcesIncomeCents(s, r);
+  const laLine1 = s.code === "LA" ? stateLineCents(s, "1") : undefined;
+  if (laLine1 !== undefined && (stateLineCents(s, "RET-EX") ?? 0) > 0) {
+    if (agi <= 0) return 0;
+    return Math.min(1, Math.max(0, laLine1 / agi));
+  }
+  if (residency?.apportionmentRatio !== undefined) return Math.min(1, Math.max(0, residency.apportionmentRatio));
+  const source = stateLineCents(s, "Ratio") ?? stateLineCents(s, "AL Income") ?? laLine1 ?? residency?.stateSourceIncomeCents ?? 0;
   if (agi <= 0) return 0;
   return Math.min(1, Math.max(0, source / agi));
 }
