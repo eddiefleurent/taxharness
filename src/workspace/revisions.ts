@@ -24,7 +24,7 @@ import {
   type SubmittedProvenanceEntry,
 } from "./submitted-provenance.js";
 
-type RevisionExtras = { confirmations?: WorkspaceConfirmations; submittedProvenance?: SubmittedProvenanceEntry[] };
+type RevisionExtras = { confirmations?: WorkspaceConfirmations; submittedProvenance?: SubmittedProvenanceEntry[]; hubCommitId?: string };
 export type RevisionRecord = RevisionRecordOf<RevisionExtras>;
 export type RevisionEntry = RevisionEntryOf<RevisionExtras>;
 
@@ -32,9 +32,11 @@ function parseRevisionExtras(raw: Record<string, unknown>): RevisionExtras | nul
   const confirmations = parseRevisionConfirmations(raw.confirmations);
   const provenance = parseRevisionProvenance(raw.submittedProvenance);
   if (!confirmations.ok || !provenance.ok) return null;
+  if (raw.hubCommitId !== undefined && (typeof raw.hubCommitId !== "string" || raw.hubCommitId.length === 0)) return null;
   const extras: RevisionExtras = {};
   if (confirmations.value) extras.confirmations = confirmations.value;
   if (provenance.value) extras.submittedProvenance = provenance.value;
+  if (typeof raw.hubCommitId === "string") extras.hubCommitId = raw.hubCommitId;
   return extras;
 }
 
