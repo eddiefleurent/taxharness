@@ -191,7 +191,11 @@ describe("Georgia Schedule 3 Form IND-CR 202 unprorated vs Form IND-CR 215 prora
           const receipt = buildCalculationReceipts(draft, result).receipts.find((item) => item.id === "state.GA");
           if (!receipt) throw new Error("Expected state.GA receipt");
           const line20Step = receipt.steps.find((step) => step.label.includes("Line 20"));
-          expect(line20Step?.amountCents).toBe(-expectedLine20);
+          if (expectedCreditsUsed > 0) {
+            expect(line20Step?.amountCents).toBe(-expectedCreditsUsed);
+          } else {
+            expect(line20Step).toBeUndefined();
+          }
         },
       ),
       { numRuns: 50, seed: 20260202 },
@@ -355,6 +359,40 @@ describe("Georgia Schedule 3 Form IND-CR 202 unprorated vs Form IND-CR 215 prora
         },
       ),
       { numRuns: 30, seed: 20260205 },
+    );
+  });
+
+  it("never reports more receipt credit than the Georgia tax it actually offsets", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<TaxYear>(...TAX_YEARS),
+        fc.constantFrom<"part_year" | "nonresident">("part_year", "nonresident"),
+        fc.constantFrom<"cents" | "wholeDollar">("cents", "wholeDollar"),
+        (taxYear, residency, roundingMode) => {
+          const scenario = {
+            taxYear,
+            residency,
+            roundingMode,
+            gaWagesDollars: 2_000,
+            otherWagesDollars: 98_000,
+            youngChildrenUnder6: 0,
+            olderChildren: 2,
+          };
+          const draft = buildPyNrDraft({ ...scenario, careExpensesDollars: 3_000 });
+          const result = calculateReturn(draft);
+          const ga = gaRowOf(result);
+          const uncreditedTax = gaRowOf(calculateReturn(buildPyNrDraft({ ...scenario, careExpensesDollars: 0 }))).totalTaxCents;
+          const creditUsed = uncreditedTax - ga.totalTaxCents;
+          expect(creditUsed).toBeGreaterThan(0);
+          expect(lineEntry(ga.lines, "20")?.amountCents).toBeGreaterThan(uncreditedTax);
+
+          const receipt = buildCalculationReceipts(draft, result).receipts.find((item) => item.id === "state.GA");
+          if (!receipt) throw new Error("Expected state.GA receipt");
+          const line20Step = receipt.steps.find((step) => step.label.includes("Line 20"));
+          expect(line20Step?.amountCents).toBe(-creditUsed);
+        },
+      ),
+      { numRuns: 20, seed: 20260203 },
     );
   });
 });
