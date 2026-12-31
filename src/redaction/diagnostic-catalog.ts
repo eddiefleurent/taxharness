@@ -90,10 +90,14 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
   FORM_5329_DISASTER_FORM_8915F:
     "Form 1099-R qualified disaster recovery distribution is reported on Form 8915-F rather than Form 5329 line 2.",
   FORM_5329_CODE_01_EMPLOYER_PLAN_ONLY: "Form 1099-R exception code 01 applies only to employer retirement plans, not IRAs.",
+  FORM_5329_CODE_01_PUBLIC_SAFETY_DATE_INELIGIBLE:
+    "Form 1099-R public safety 25-year exception (code 01) applies only to 2022 distributions made after December 29, 2022; supply distributionDate to claim this exclusion on a 2022 return.",
   FORM_5329_CODE_01_PUBLIC_SAFETY_INELIGIBLE: "Form 1099-R public safety exception (code 01) requires age 50+ or 25+ years of service.",
   FORM_5329_CODE_01_AGE_INELIGIBLE: "Form 1099-R Rule of 55 exception (code 01) requires separation from service at age 55 or older.",
   FORM_5329_CODE_06_EMPLOYER_PLAN_ONLY: "Form 1099-R QDRO exception (code 06) applies only to qualified employer plans, not IRAs.",
   FORM_5329_CODE_09_IRA_ONLY: "Form 1099-R first-time homebuyer exception (code 09) applies only to IRAs.",
+  FORM_5329_CODE_20_DATE_INELIGIBLE:
+    "Form 1099-R terminal illness exception (code 20) applies only to 2022 distributions made after December 29, 2022; supply distributionDate to claim this exclusion on a 2022 return.",
   FORM_5329_CODE_22_YEAR_INELIGIBLE:
     "Form 1099-R domestic abuse victim exception (code 22) applies to distributions made in 2024 or later.",
   FORM_5329_CODE_23_YEAR_INELIGIBLE:
@@ -102,7 +106,7 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
     "Schedule H FUTA tax was assumed from annual wages between $1,000 and $3,999.99 without quarterly wage maxima. Enter maxQuarterlyFutaWagesCents or futaApplies: false if total household cash wages stayed below $1,000 in every calendar quarter of the current and prior year.",
   FORM_5329_CODE_23_ONE_PER_YEAR: "Form 1099-R allows only one emergency personal expense distribution exception per calendar year.",
   FORM_5329_CODE_24_YEAR_INELIGIBLE:
-    "Form 1099-R qualified long-term care exception (code 24) applies to distributions made after December 29, 2025.",
+    "Form 1099-R qualified long-term care exception (code 24) applies to distributions made after December 29, 2025; supply distributionDate to claim this exclusion on a 2025 return.",
   FORM_5329_CODE_24_EMPLOYER_PLAN_ONLY:
     "Form 1099-R qualified long-term care exception (code 24) applies only to employer retirement plans, not IRAs.",
   FORM_1099R_EXCESS_RETURN_MISSING_BOX2A:

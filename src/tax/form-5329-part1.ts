@@ -253,10 +253,11 @@ export function evaluateOwnerPartOne(
             message: `${ownerPrefix} (${form.payer}): exception code 01 (Rule of 55 / public safety) applies only to employer retirement plans, not IRAs.`,
           });
         } else if (form.isPublicSafetyEmployee) {
-          if (recipientAge === undefined || recipientAge >= 50) excluded = formTaxable;
+          if (recipientAge !== undefined && recipientAge >= 50) excluded = formTaxable;
           else if ((form.publicSafetyYearsOfService ?? 0) >= 25) {
             if (checkForm5329DateGate("01", form.distributionDate, yearParams, ownerPrefix, warnings)) excluded = formTaxable;
-          } else {
+          } else if (recipientAge === undefined) excluded = formTaxable;
+          else {
             warnings.push({
               code: "FORM_5329_CODE_01_PUBLIC_SAFETY_INELIGIBLE",
               message: `${ownerPrefix} (${form.payer}): public safety exception (code 01) requires age 50+ or 25+ years of service.`,

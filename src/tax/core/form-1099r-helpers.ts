@@ -99,7 +99,7 @@ function isDistributionAfterYmd(distributionDate: string | undefined, afterYmd: 
   if (!distributionDate) return false;
   const match = ISO_DATE_RE.exec(distributionDate);
   if (!match) return false;
-  return Number(`${match[1]}${match[2]}${match[3]}`) > afterYmd;
+  return Number(`${match[1]}${match[2]}${match[3]}`) > afterYmd && match[1] === String(afterYmd).slice(0, 4);
 }
 
 const FORM_5329_DATE_GATES = {

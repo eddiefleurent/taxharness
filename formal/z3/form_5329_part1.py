@@ -22,7 +22,7 @@ def _after_ymd(dist_date: str | None, after_ymd: int | None) -> bool:
     if after_ymd is None:
         return True
     digits = dist_date[:4] + dist_date[5:7] + dist_date[8:10] if dist_date and len(dist_date) == 10 and dist_date[4] == "-" and dist_date[7] == "-" else ""
-    return digits.isdigit() and int(digits) > after_ymd
+    return digits.isdigit() and int(digits) > after_ymd and int(digits[:4]) == after_ymd // 10000
 
 
 def _max2(a, b):
@@ -232,13 +232,15 @@ def evaluate_owner_part1_concrete(
                 if is_ira:
                     warnings.append("FORM_5329_CODE_01_EMPLOYER_PLAN_ONLY")
                 elif f.get("isPublicSafetyEmployee"):
-                    if age is None or age >= 50:
+                    if age is not None and age >= 50:
                         excl = taxable
                     elif (f.get("publicSafetyYearsOfService") or 0) >= 25:
                         if _after_ymd(f.get("distributionDate"), yp["ps25After"]):
                             excl = taxable
                         else:
                             warnings.append("FORM_5329_CODE_01_PUBLIC_SAFETY_DATE_INELIGIBLE")
+                    elif age is None:
+                        excl = taxable
                     else:
                         warnings.append("FORM_5329_CODE_01_PUBLIC_SAFETY_INELIGIBLE")
                 elif age is None or age >= 55:
