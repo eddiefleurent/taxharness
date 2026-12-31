@@ -2,7 +2,6 @@ import { normalizeStatutoryEmployeeW2s, SCHEDULE_E_EXPENSE_KEYS, w2TotalLocalWit
 import { formatUsd, sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import { ScheduleEPropertyInputSchema, type TaxReturnInputDraft } from "../../tax/core/schemas.js";
-import { expandFormCollections, parseReturnDraft } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 
@@ -54,6 +53,10 @@ function anyAmount<T extends object>(records: readonly T[], fields: readonly (ke
       return typeof value === "number" && value !== 0;
     }),
   );
+}
+
+function safePositiveCents(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
 export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalculationResult): TxfCoverage {
@@ -139,10 +142,10 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
       "homeOfficeCents",
     ]) ||
     includedByOwner(input.scheduleCBusinesses).some((b) => (b.otherExpenses ?? []).some((expense) => expense.amountCents !== 0));
-  const expandedScheduleA = input.form1098s?.length ? expandFormCollections(parseReturnDraft(input)).input.scheduleA : input.scheduleA;
-  const hasScheduleA = expandedScheduleA
+  const form1098s = input.form1098s ?? [];
+  const hasExplicitScheduleA = input.scheduleA
     ? anyAmount(
-        [expandedScheduleA],
+        [input.scheduleA],
         [
           "medicalExpensesCents",
           "stateAndLocalTaxesCents",
@@ -154,6 +157,16 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
         ],
       )
     : false;
+  const lumpSumPreserved = !input.scheduleA && safePositiveCents(input.itemizedDeductionsCents) > 0;
+  const hasForm1098ScheduleA =
+    !lumpSumPreserved &&
+    form1098s.some(
+      (f) =>
+        safePositiveCents(f.box1MortgageInterestCents) > 0 ||
+        safePositiveCents(f.box6PointsPaidCents) > 0 ||
+        safePositiveCents(f.box10PropertyTaxesCents) > 0,
+    );
+  const hasScheduleA = hasExplicitScheduleA || hasForm1098ScheduleA;
   const scheduleEEntries = txfScheduleEEntries(
     input.scheduleEProperties?.map((prop) => ScheduleEPropertyInputSchema.parse(prop)),
     result?.federal.roundingMode ?? input.roundingMode ?? "cents",
@@ -290,10 +303,9 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
       "Schedule E mixed-use vacation home expenses reflect IRC Section 280A(c)(5) day-ratio allocation and gross-rent caps in TXF; verify personal-use days, rental days, and any Section 280A carryover in desktop tax software.",
     );
   }
-  const form1098s = input.form1098s ?? [];
   if (form1098s.length > 0) {
-    const box5PmiCents = sumSafeCents(form1098s.map((f) => Math.max(0, f.box5MortgageInsurancePremiumsCents ?? 0)));
-    const box2PrincipalCents = sumSafeCents(form1098s.map((f) => Math.max(0, f.box2OutstandingPrincipalCents ?? 0)));
+    const box5PmiCents = sumSafeCents(form1098s.map((f) => safePositiveCents(f.box5MortgageInsurancePremiumsCents)));
+    const box2PrincipalCents = form1098s.reduce((max, f) => Math.max(max, safePositiveCents(f.box2OutstandingPrincipalCents)), 0);
     const debtLimitCents = params.federal.mortgageDebtLimitCents;
     const details: string[] = [];
     if (box5PmiCents > 0) {
