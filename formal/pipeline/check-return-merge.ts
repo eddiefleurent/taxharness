@@ -21,6 +21,7 @@ import { applyPriorReturnSummaryToInput, type PriorYearReturnSummary } from "../
 import { mergeIngestBatch } from "../../src/ui/draft/return-merge.js";
 import { assertSupplementalConservation } from "../conservation/conservation-harness.js";
 import { assertConservationRegistryExhaustive } from "../conservation/conservation-registry.js";
+import { verifySubmitRecordMerge } from "./submit-record-merge.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -578,8 +579,9 @@ function main(): void {
   verifyScheduleAInvariants();
   verifySaltSeedingConservation();
   verifyCarryforwardAndIdempotency();
+  const submitKinds = verifySubmitRecordMerge();
   runSelfTests(returnMergeScheduleASource, schemaSource, healthGivingSchemaSource, form2210SchemaSource);
-  console.log("return-merge formal check: ok (31 Schedule A fields, 12 Form 2210 fields, 11 carryforward fields, 23 conservation form families, 24 ordered anchors)");
+  console.log(`return-merge formal check: ok (${submitKinds} submitted record kinds, 31 Schedule A fields, 12 Form 2210 fields, 11 carryforward fields, 23 conservation form families, 24 ordered anchors)`);
   console.log("RESULT ok");
 }
 

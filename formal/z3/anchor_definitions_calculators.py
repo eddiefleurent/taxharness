@@ -1,4 +1,4 @@
-"""Ordered source anchors for the 11 computational calculators promoted out of NON_COMPUTATIONAL_ALLOWLIST."""
+"""Ordered source anchors for the calculators promoted out of NON_COMPUTATIONAL_ALLOWLIST and UNANCHORED_CALCULATOR_BACKLOG."""
 
 from __future__ import annotations
 
@@ -121,5 +121,39 @@ def _ordered_calculators() -> dict[str, list[str]]:
             "const rawRothExcessCents = sumSafeCents([rawExcessCents, -rawPretaxExcessCents]);",
             "const rawDesignatedRothExcessCents = sumSafeCents([rawRothExcessCents, -rawSection501c18dExcessCents]);",
             "export function evaluateElectiveDeferrals(",
+        ],
+        "src/tax/core/standard-deduction.ts": [
+            "if (input.primaryAge !== undefined) return input.primaryAge >= minAge;",
+            "if (input.spouseAge !== undefined) return input.spouseAge >= minAge;",
+            "return (isPrimaryAtLeastAge(input, minAge) ? 1 : 0) + (includesSpouse && isSpouseAtLeastAge(input, minAge) ? 1 : 0);",
+            "return (input.primaryBlind ? 1 : 0) + (params.includesSpouseWages && input.spouseBlind ? 1 : 0);",
+            "return boxes * params.federal.agedAdditionalStandardDeductionCents[params.filingStatus];",
+            "return Math.max(0, sumSafeCents([wages, scheduleC, -(input.deductibleHalfSeTaxCents ?? 0)]));",
+            "input.primaryClaimable === true || (input.spouseClaimable === true && params.federal.spouseClaimableLimitsStandard === true);",
+            "params.federal.dependentStandardDeduction.minimumCents,",
+            "sumSafeCents([dependentEarnedIncomeCents(input, params), params.federal.dependentStandardDeduction.earnedAddonCents]),",
+            "return sumSafeCents([limitedBase, agedAdditionalStandardDeductionCents(input, params)]);",
+        ],
+        "src/tax/core/form-2555-magi.ts": [
+            "return new Set(values.filter((value) => value > 0)).size > 1;",
+            "const foreignEarnedIncomeExclusionCents = Math.max(0, ...feieValues);",
+            "const foreignHousingExclusionCents = Math.max(0, ...housingExclusionValues);",
+            "const housingDeductionCents = sumSafeCents([explicitHousingDeductionCents, extraCombinedHousingCents]);",
+            "const componentNetExclusionCents = Math.max(0, sumSafeCents([componentExclusionCents, -disallowedDeductionsCents]));",
+            ": Math.max(componentExclusionCents, dependentCreditsExclusionCents);",
+            "const netExclusionCents = Math.max(0, sumSafeCents([grossSection911ExclusionCents, -disallowedDeductionsCents]));",
+            "dependentMatchesKnownTotal ? componentNetWithHousingCents : dependentCreditsExclusionCents,",
+            "const niitNetAddBackCents = netExclusionCents;",
+            "const totalTerritoryAddBackCents = itemizedCents > 0 && !hasConflict ? itemizedCents : Math.max(itemizedCents, ...possessionTotals);",
+        ],
+        "src/tax/credits.ts": [
+            'const employer = w2.employer.trim().toLowerCase().replace(/\\s+/g, " ");',
+            "const excessCents = Math.max(0, withheldCents - maxTaxCents);",
+            "const creditableWithholdingCents = sumSafeCents(employerWithholding.map((amount) => Math.min(amount, maxTaxCents)));",
+            "const wouldBeRefundableCents = Math.max(0, creditableWithholdingCents - maxTaxCents);",
+            "const employerOvercollectionCents = sumSafeCents([withheldCents, -creditableWithholdingCents]);",
+            "refundableCents: hasUnconfirmedOwnership ? 0 : wouldBeRefundableCents,",
+            "employerMustRefundCents: byEmployer.size === 1 ? employerOvercollectionCents : 0,",
+            "return { creditCents: sumSafeCents(owners.map((o) => o.refundableCents)), owners };",
         ],
     }

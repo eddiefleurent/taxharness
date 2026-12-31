@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import amt_worksheets_sync
+import excess_social_security_sync
+import form_2555_magi_sync
+import standard_deduction_sync
 from charitable_gifts_sync import charitable_gifts_sync_cases, charitable_gifts_sync_expected, prove_charitable_gifts_sync
 from dependent_credits_sync import dependent_credits_sync_cases, dependent_credits_sync_expected, prove_dependent_credits_sync
 from health_exclusions_sync import health_exclusions_sync_cases, health_exclusions_sync_expected, prove_health_exclusions_sync
@@ -18,6 +21,9 @@ CORE_FEDERAL_SYNC_EVALUATORS = {
     "qcd": qcd_sync_expected,
     "dependentCredits": dependent_credits_sync_expected,
     "amtWorksheets": amt_worksheets_sync.expected,
+    "standardDeduction": standard_deduction_sync.expected,
+    "form2555Magi": form_2555_magi_sync.expected,
+    "excessSocialSecurity": excess_social_security_sync.expected,
 }
 
 CORE_FEDERAL_SYNC_SPECS = (
@@ -28,6 +34,9 @@ CORE_FEDERAL_SYNC_SPECS = (
     ("qcd", "qualified charitable distribution, split-interest, anti-abuse, and Schedule A guard rows across both modes"),
     ("dependentCredits", "Schedule 8812 dependent credit classification, finding, exclusion, and Part II-B rows across both modes"),
     ("amtWorksheets", "Form 6251 Part III, IRC 911(f) AMT worksheet, AMT credit basket and Form 8801 exclusion item rows"),
+    ("standardDeduction", "IRC 63 basic, dependent, aged and blind standard deduction rows for 2022-2026 and every filing status"),
+    ("form2555Magi", "IRC 911 and territory exclusion MAGI add-back, repeated report and conflict rows across both modes"),
+    ("excessSocialSecurity", "IRC 6413(c) excess social security credit rows by owner and employer for 2022-2026"),
 )
 
 
@@ -40,6 +49,9 @@ def core_federal_sync_cases() -> dict[str, list[dict]]:
         "qcd": qcd_sync_cases(),
         "dependentCredits": dependent_credits_sync_cases(),
         "amtWorksheets": amt_worksheets_sync.cases(),
+        "standardDeduction": standard_deduction_sync.cases(),
+        "form2555Magi": form_2555_magi_sync.cases(),
+        "excessSocialSecurity": excess_social_security_sync.cases(),
     }
 
 
@@ -51,3 +63,6 @@ def prove_core_federal_sync() -> None:
     prove_qcd_sync()
     prove_dependent_credits_sync()
     amt_worksheets_sync.proof()
+    standard_deduction_sync.proof()
+    form_2555_magi_sync.proof()
+    excess_social_security_sync.proof()

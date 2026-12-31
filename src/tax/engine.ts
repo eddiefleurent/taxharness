@@ -2,7 +2,10 @@ import { mulRateHalfUp, roundToWholeDollarsCents, sumSafeCents } from "./core/mo
 import type { TaxReturnInputDraft } from "./core/schemas.js";
 import { calculateReturnWithState } from "./core-engine.js";
 import type { TaxCalculationResult } from "./results.js";
+import { registerSyncStateModuleResolver } from "./states/client.js";
 import { resolveSyncStateModule } from "./states/index.js";
+
+registerSyncStateModuleResolver(resolveSyncStateModule);
 
 export { computeBracketTax, taxTableMidpointCents } from "./brackets.js";
 export type { Form2441Result } from "./core/form-2441.js";

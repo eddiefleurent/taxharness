@@ -250,11 +250,8 @@ describe("pr-check path-gated pre-merge checks", () => {
       const mutation = step(plan, "formal-mutation");
       expect(mutation.skipped).toBe(false);
       expect(mutation.commands).toEqual([
-        { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "formal/.venv/bin/python"] },
-        {
-          command: "bun",
-          args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python", "--changed-from", "origin/main"],
-        },
+        { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "python3"] },
+        { command: "bun", args: ["formal/mutation/check-mutation-fidelity.ts", "--changed-from", "origin/main"] },
       ]);
     }
     const readinessPlan = planPrCheck({
@@ -320,8 +317,8 @@ describe("pr-check path-gated pre-merge checks", () => {
     }
     expect(step(plan, "formal-mutation").skipped).toBe(false);
     expect(step(plan, "formal-mutation").commands).toEqual([
-      { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "formal/.venv/bin/python"] },
-      { command: "bun", args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python"] },
+      { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "python3"] },
+      { command: "bun", args: ["formal/mutation/check-mutation-fidelity.ts"] },
     ]);
     expect(step(plan, "formal-conservation").commands).toEqual([CONSERVATION]);
   });

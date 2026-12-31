@@ -61,7 +61,10 @@ export function changedJudgeFiles(root: string, base: string): string[] {
 
 function runIn(judged: string, dir: string, script: string, args: readonly string[], clearOracleEnv = false): number {
   const env: NodeJS.ProcessEnv = { ...process.env, [ACTIVE]: judged };
-  if (clearOracleEnv) delete env.TAXHARNESS_ORACLE_CAPTURE_DIR;
+  if (clearOracleEnv) {
+    delete env.TAXHARNESS_ORACLE_CAPTURE_DIR;
+    delete env.TAXHARNESS_REQUIRE_ORACLE_CAPTURE;
+  }
   const run = spawnSync(process.execPath, [path.join(dir, script), ...args], { cwd: dir, stdio: "inherit", env });
   return run.status ?? 1;
 }

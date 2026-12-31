@@ -8,7 +8,13 @@ import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { MUTATION_TARGETS } from "../../formal/mutation/mutants.ts";
 import { oracleScopeForChangedFiles, sidecarIdsForTargets } from "../../formal/mutation/oracle-scope.ts";
-import { CERTIFIED_SIDECAR_RUNNERS, certify, loadReplayCapture, resolveOracleCapturePaths } from "../../formal/mutation/oracles.ts";
+import {
+  CERTIFIED_SIDECAR_RUNNERS,
+  certify,
+  loadReplayCapture,
+  resolveCertifiedOracles,
+  resolveOracleCapturePaths,
+} from "../../formal/mutation/oracles.ts";
 
 const ROOT = process.cwd();
 const ALL_IDS = CERTIFIED_SIDECAR_RUNNERS.map((spec) => spec.id);
@@ -154,5 +160,37 @@ describe("diff-scoped mutation oracle certification", () => {
     const certifyRun = (job: string) => ci.jobs[job]?.steps.find((step) => step.run?.includes("certify-oracles.ts"))?.run;
     expect(certifyRun("pr-mutation-oracles")).toContain('--changed-from "origin/$' + '{PR_BASE_REF}"');
     expect(certifyRun("formal-mutation-oracles")).not.toContain("--changed-from");
+  });
+
+  it("fails fast without rebuilding when a required pre-certified oracle capture is missing or invalid", async () => {
+    const missingDir = freshDir();
+    writeCaptures(missingDir, ["gap-sweep"]);
+    const scratch = freshDir();
+    const sentinel = path.join(scratch, "certify-ran");
+    const fakePython = path.join(scratch, "fake-python");
+    writeFileSync(fakePython, ["#!/bin/sh", `echo ran > "${sentinel}"`, "exit 1"].join("\n"));
+    chmodSync(fakePython, 0o755);
+
+    await expect(resolveCertifiedOracles(fakePython, ROOT, scratch, ["gap-sweep", "federal-worksheets"], missingDir, true)).rejects.toThrow(
+      /missing required file\(s\): federal-worksheets-oracle\.json/,
+    );
+    expect(existsSync(sentinel)).toBe(false);
+
+    const corruptDir = freshDir();
+    writeCaptures(corruptDir, ["gap-sweep", "federal-worksheets"]);
+    writeFileSync(path.join(corruptDir, "federal-worksheets-oracle.json"), "{not-json");
+    await expect(resolveCertifiedOracles(fakePython, ROOT, scratch, ["gap-sweep", "federal-worksheets"], corruptDir, true)).rejects.toThrow(
+      /invalid or misaligned oracle capture JSON/,
+    );
+    expect(existsSync(sentinel)).toBe(false);
+
+    const valid = await resolveCertifiedOracles(fakePython, ROOT, scratch, ["gap-sweep"], missingDir, true);
+    expect(valid.fromCaptureDir).toBe(path.resolve(missingDir));
+    expect(existsSync(sentinel)).toBe(false);
+
+    await expect(
+      resolveCertifiedOracles(fakePython, ROOT, scratch, ["gap-sweep", "federal-worksheets"], missingDir, false),
+    ).rejects.toThrow(/pristine Z3 replay did not certify/);
+    expect(existsSync(sentinel)).toBe(true);
   });
 });

@@ -162,11 +162,8 @@ describe("pr-check path triggers", () => {
       const gate = step(plan, "formal-mutation");
       expect(gate.skipped).toBe(false);
       expect(gate.commands).toEqual([
-        { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "formal/.venv/bin/python"] },
-        {
-          command: "bun",
-          args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python", "--changed-from", "origin/main"],
-        },
+        { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "python3"] },
+        { command: "bun", args: ["formal/mutation/check-mutation-fidelity.ts", "--changed-from", "origin/main"] },
       ]);
       expect(step(plan, "formal-conservation").commands).toEqual(CONSERVATION);
     }
@@ -194,8 +191,8 @@ describe("pr-check path triggers", () => {
 
   it("fails closed to full check-mutation-fidelity.ts without --changed-from when diffFailed is true or base is empty", () => {
     const expectedFull = [
-      { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "formal/.venv/bin/python"] },
-      { command: "bun", args: ["formal/mutation/check-mutation-fidelity.ts", "--python", "formal/.venv/bin/python"] },
+      { command: "bun", args: ["formal/mutation/coverage-manifest.ts", "--python", "python3"] },
+      { command: "bun", args: ["formal/mutation/check-mutation-fidelity.ts"] },
     ];
 
     const diffFailedPlan = planPrCheck({ base: "origin/main", changed: [], diffFailed: true, root: process.cwd() });
