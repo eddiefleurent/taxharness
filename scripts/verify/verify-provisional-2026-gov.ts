@@ -75,6 +75,11 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
     agency: "Comptroller of Maryland",
     url: "https://www.marylandcomptroller.gov/individuals/tax-services.html",
   },
+  MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE: {
+    formName: "Form MI-1040 Schedule 1 (2026) Senior Interest, Dividend, and Capital Gain Subtraction",
+    agency: "Michigan Department of Treasury",
+    url: "https://www.michigan.gov/taxes/iit/forms",
+  },
   NY_IT214_2026_ESTIMATE: {
     formName: "Form IT-214 (2026) Real Property Tax Credit",
     agency: "NYS Department of Taxation and Finance",

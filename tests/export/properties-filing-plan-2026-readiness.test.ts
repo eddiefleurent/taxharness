@@ -13,7 +13,7 @@ function evaluate(draft: TaxReturnInputDraft) {
   return { input, result, readiness, keys: readiness.requiredForms.map((entry) => entry.formKey) };
 }
 
-function w2(id: string, wagesCents: number, state?: "CA" | "OR" | "AR" | "ID" | "MD" | "NY" | "NJ") {
+function w2(id: string, wagesCents: number, state?: "CA" | "OR" | "AR" | "ID" | "MD" | "MI" | "NY" | "NJ") {
   return {
     id,
     owner: "primary" as const,
@@ -95,6 +95,7 @@ const BLOCKING_PARAMS_BY_STATE = {
   CA: [],
   ID: ["ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"],
   MD: ["MD_CDCC_AGI_CAP_2026_ESTIMATE"],
+  MI: ["MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE"],
 } as const;
 
 describe("per-return 2026 readiness", () => {
@@ -175,7 +176,7 @@ describe("per-return 2026 readiness", () => {
 
   it("surfaces exactly the blocking provisional parameters of each state", () => {
     for (const [code, expected] of Object.entries(BLOCKING_PARAMS_BY_STATE)) {
-      const state = code === "OR" || code === "AR" || code === "CA" || code === "ID" || code === "MD" ? code : "NY";
+      const state = code === "OR" || code === "AR" || code === "CA" || code === "ID" || code === "MD" || code === "MI" ? code : "NY";
       const { input, result } = evaluate({ taxYear: 2026, filingStatus: "single", state, w2s: [w2("w2-st", 7_000_000, state)] });
       const surfaced = buildFilingPlan(input, result).exportReadiness2026?.provisionalStateParams ?? [];
       expect(surfaced.map((param) => param.code).sort(), code).toEqual(expected);

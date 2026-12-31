@@ -10,7 +10,7 @@ Public tracker of verification coverage, provisional parameters, and open techni
 
 ## 2. Provisional 2026 State Parameters
 
-Tracked in `src/tax/states/provisional-params.ts` (7 confirmed, 5 blocking pending final 2026 state forms):
+Tracked in `src/tax/states/provisional-params.ts` (7 confirmed, 6 blocking pending final 2026 state forms):
 
 - **Confirmed (7):**
   - **AR (3):** regular tax tables and `$2,540`/`$5,080` standard deduction (`AR_TAX_TABLES_2026_ESTIMATE`), low-income tables (`AR_LOW_INCOME_TABLE_2026_ESTIMATE`), and additional qualified credit `$27,300`–`$28,400` phaseout (`AR_ADDITIONAL_CREDIT_2026_ESTIMATE`) — confirmed by 2026 Form AR1000F instructions.
@@ -18,9 +18,10 @@ Tracked in `src/tax/states/provisional-params.ts` (7 confirmed, 5 blocking pendi
   - **DC (1):** standard deduction (`DC_STANDARD_DEDUCTION_2026_ESTIMATE`, `$15,000/$22,500/$30,000`).
   - **NY (1):** IT-214 real property tax credit (`NY_IT214_2026_ESTIMATE`).
   - **OR (1):** Multnomah County PFA (`OR_MULTNOMAH_PFA_2026_RATE_REVIEW`, 1.5%/3.0%).
-- **Provisional / blocking (5 across 3 states):**
+- **Provisional / blocking (6 across 4 states):**
   - **ID (1):** zero-tax thresholds (`ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE`) — awaiting 2026 Form 40 rate schedule.
   - **MD (1):** CDCC AGI cap (`MD_CDCC_AGI_CAP_2026_ESTIMATE`) — awaiting 2026 Form 502CR.
+  - **MI (1):** pre-1946 senior investment subtraction cap (`MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE`) — awaiting 2026 Form MI-1040 Schedule 1 instructions.
   - **OR (3):** final OR-40 tax tables (`OR_TAX_TABLES_2026_ESTIMATE`), Kids Credit (`OR_KIDS_CREDIT_2026_ESTIMATE`), and WFHDC (`OR_WFHDC_2026_ESTIMATE`) — awaiting 2026 OR-40/WFHDC instructions.
 
 ## 3. Federal Engine & External Oracles
