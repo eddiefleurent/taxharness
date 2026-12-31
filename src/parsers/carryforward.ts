@@ -2,14 +2,17 @@ import { z } from "zod";
 import { CARRYFORWARD_JSON_LIMITS, parseBoundedJson, valueExceedsLimits } from "../security/json-guard.js";
 import { mulRateHalfUp, sumSafeCents } from "../tax/core/money.js";
 import { type FilingStatus, NonNegativeCentsSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
-import { carriedWashBasis, hydrateCarryovers, type PriorYearCarryoverExtract } from "../tax/index.js";
+import { carriedWashBasis, hydrateCarryovers } from "../tax/index.js";
 import type { TaxCalculationResult } from "../tax/results.js";
+import { carryoverExtractFromCarryforward } from "./carryforward-extract.js";
 import {
   CARRYFORWARD_SCHEMA_VERSION,
   CarryforwardPayloadSchema,
   type DeferredWashSaleLotSummary,
   MAX_DEFERRED_WASH_SALE_LOTS,
 } from "./carryforward-schemas.js";
+
+export { carryoverExtractFromCarryforward } from "./carryforward-extract.js";
 
 export {
   CARRYFORWARD_SCHEMA_VERSION,
@@ -65,6 +68,7 @@ export interface CarryforwardParseResult {
 
 export interface MergeCarryforwardOptions {
   overwriteNonZero?: boolean;
+  onWarning?: (message: string) => void;
 }
 
 const SINGLE_OR_JOINT_SAFE_HARBOR_AGI_CENTS = 15_000_000;
@@ -367,26 +371,6 @@ export function carryforwardConflictFields(first: PriorYearCarryforward, second:
   return conflicts;
 }
 
-function carryoverExtractFromCarryforward(
-  carryforward: PriorYearCarryforward,
-  overwrite: boolean,
-  existing: Partial<TaxReturnInputDraft> = {},
-): PriorYearCarryoverExtract {
-  const pick = (value: number | undefined) => (value !== undefined && (value > 0 || overwrite) ? value : undefined);
-  const spouse = carryforward.spouseForm8606BasisCarryforwardCents;
-  const spouseAllowed = existing.filingStatus === undefined || existing.filingStatus === "mfj";
-  const entries = {
-    shortTermLossCarryforwardCents: pick(carryforward.shortTermLossCarryforwardCents),
-    longTermLossCarryforwardCents: pick(carryforward.longTermLossCarryforwardCents),
-    qbiLossCarryforwardCents: pick(carryforward.qbiLossCarryforwardCents),
-    qbiSstbLossCarryforwardCents: pick(carryforward.qbiSstbLossCarryforwardCents ?? 0),
-    amtCreditCarryforwardCents: pick(carryforward.amtCreditCarryforwardCents),
-    primaryIraBasisCents: pick(carryforward.traditionalIraBasisCarryforwardCents ?? 0),
-    spouseIraBasisCents: spouseAllowed ? spouse : undefined,
-  };
-  return Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== undefined));
-}
-
 export function mergeCarryforwardIntoTaxInput(
   existing: Partial<TaxReturnInputDraft>,
   carryforward: PriorYearCarryforward,
@@ -394,6 +378,8 @@ export function mergeCarryforwardIntoTaxInput(
 ): Partial<TaxReturnInputDraft> {
   const validated = parsePriorYearCarryforward(carryforward).carryforward;
   const overwrite = options.overwriteNonZero === true;
-  const extract = carryoverExtractFromCarryforward(validated, overwrite, existing);
-  return hydrateCarryovers(existing, extract, { overwrite }).nextInput;
+  const extract = carryoverExtractFromCarryforward(validated, { overwrite, existing });
+  const hydrated = hydrateCarryovers(existing, extract, { overwrite });
+  for (const warning of hydrated.warnings) options.onWarning?.(warning);
+  return hydrated.nextInput;
 }

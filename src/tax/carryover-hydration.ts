@@ -69,15 +69,27 @@ export function hydrateCarryovers<T extends Partial<TaxReturnInputDraft>>(
   const harbor = extract.safeHarbor;
   if (harbor?.priorYearTaxCents !== undefined && harbor.priorYearAgiCents !== undefined) {
     const current = existing.form2210;
-    const same = current?.priorYearTaxCents === harbor.priorYearTaxCents && current?.priorYearAgiCents === harbor.priorYearAgiCents;
-    if (!current || overwrite || same)
-      next.form2210 = {
-        ...current,
-        priorYearTaxCents: harbor.priorYearTaxCents,
-        priorYearAgiCents: harbor.priorYearAgiCents,
-        ...(harbor.priorYearFilingStatus && { priorYearFilingStatus: harbor.priorYearFilingStatus }),
-      };
-    else kept("Form 2210 prior-year tax and AGI");
+    const taxConflict = current?.priorYearTaxCents !== undefined && current.priorYearTaxCents !== harbor.priorYearTaxCents;
+    const agiConflict = current?.priorYearAgiCents !== undefined && current.priorYearAgiCents !== harbor.priorYearAgiCents;
+    const statusConflict =
+      harbor.priorYearFilingStatus !== undefined &&
+      current?.priorYearFilingStatus !== undefined &&
+      current.priorYearFilingStatus !== harbor.priorYearFilingStatus;
+    const nextTax = current?.priorYearTaxCents === undefined || overwrite ? harbor.priorYearTaxCents : current.priorYearTaxCents;
+    const nextAgi = current?.priorYearAgiCents === undefined || overwrite ? harbor.priorYearAgiCents : current.priorYearAgiCents;
+    const nextStatus =
+      harbor.priorYearFilingStatus !== undefined && (current?.priorYearFilingStatus === undefined || overwrite)
+        ? harbor.priorYearFilingStatus
+        : current?.priorYearFilingStatus;
+    next.form2210 = {
+      ...current,
+      priorYearTaxCents: nextTax,
+      priorYearAgiCents: nextAgi,
+      ...(nextStatus !== undefined ? { priorYearFilingStatus: nextStatus } : {}),
+    };
+    if (!overwrite && (taxConflict || agiConflict)) kept("Form 2210 prior-year tax and AGI");
+    if (!overwrite && statusConflict)
+      warnings.push("Kept your entered Form 2210 prior-year filing status. The prior-year return shows a different filing status.");
   }
   const vintages = extract.foreignTaxCreditVintages;
   if (vintages?.length) {

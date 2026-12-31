@@ -39,10 +39,11 @@ describe("UI carryforward JSON import and tech-investor summary cards", () => {
         if (amtCredit > 0) {
           expect(imported.nextInput.priorYearAmtCreditCents).toBe(amtCredit);
         }
-        if (payload.priorYearFederalTaxCents > 0 || payload.priorYearAgiCents > 0) {
+        if (payload.priorYearFederalTaxCents > 0 || payload.priorYearAgiCents !== 0 || payload.filingStatus !== undefined) {
           expect(imported.nextInput.form2210).toEqual({
             priorYearTaxCents: payload.priorYearFederalTaxCents,
             priorYearAgiCents: payload.priorYearAgiCents,
+            ...(payload.filingStatus !== undefined ? { priorYearFilingStatus: payload.filingStatus } : {}),
           });
         }
         const baseInvariantCodes = new Set(calculateReturn(currentReturn).invariants.map((i) => i.code));
