@@ -1,7 +1,7 @@
 import { isRecord } from "../tax/core/guards.js";
 import type { RecordLifecycleMeta } from "./statement-lifecycle.js";
-import { ScopeIndex } from "./statement-lifecycle-index.js";
-import { canonicalIsoDate, type EventDateKey, normalizeLifecycleParty, type ScopeKey } from "./statement-scope.js";
+import { EventScopeIndex, ScopeIndex } from "./statement-lifecycle-index.js";
+import { type EventDateKey, normalizeLifecycleParty, type ScopeKey } from "./statement-scope.js";
 
 export interface LifecycleDemotionEntry<T extends object = object> {
   data: T;
@@ -103,40 +103,6 @@ export function collectSupersedingCorrectedLotScopes<T, P extends CapitalLotScop
     }
   }
   return scopes;
-}
-
-const MISSING_DATE = "missing";
-const ANY_DATE = "any";
-
-function indexedDateKeys(date: string | undefined): readonly string[] {
-  return [date === undefined ? MISSING_DATE : `on:${date}`, ANY_DATE];
-}
-
-function compatibleDateKeys(date: string | undefined): readonly string[] {
-  return date === undefined ? [ANY_DATE] : [`on:${date}`, MISSING_DATE];
-}
-
-function eventDatePairs(dates: EventDateKey, keysOf: (date: string | undefined) => readonly string[]): string[] {
-  const exercisedKeys = keysOf(canonicalIsoDate(dates.dateExercised));
-  return keysOf(canonicalIsoDate(dates.dateGranted)).flatMap((granted) =>
-    exercisedKeys.map((exercised) => JSON.stringify([granted, exercised])),
-  );
-}
-
-class EventScopeIndex {
-  private readonly byDatePair = new Map<string, ScopeIndex>();
-
-  add(scope: ScopeKey, dates: EventDateKey): void {
-    for (const pair of eventDatePairs(dates, indexedDateKeys)) {
-      const index = this.byDatePair.get(pair) ?? new ScopeIndex();
-      this.byDatePair.set(pair, index);
-      index.add(scope);
-    }
-  }
-
-  hasCompatible(scope: ScopeKey, dates: EventDateKey): boolean {
-    return eventDatePairs(dates, compatibleDateKeys).some((pair) => this.byDatePair.get(pair)?.hasCompatible(scope) ?? false);
-  }
 }
 
 function buildSupersessionMatcher<T extends object>(
