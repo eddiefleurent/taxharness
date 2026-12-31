@@ -14,7 +14,7 @@ import { evaluateOwnerPartOne } from "../../src/tax/form-5329-part1.ts";
 import { calculateForm5695PartII } from "../../src/tax/form-5695.ts";
 import { calculateForm6781 } from "../../src/tax/form-6781.ts";
 import { clampCents, line5WorksheetPreferential, prorateCents } from "../../src/tax/form-8615-worksheet.ts";
-import { calculateIraDeduction } from "../../src/tax/ira-deduction.ts";
+import { calculateIraDeduction, ownerCompensationCents, resolveAge50OrOlder } from "../../src/tax/ira-deduction.ts";
 import { calculateNolCarryforward } from "../../src/tax/nol-carryforward.ts";
 import {
   buildOwnerSeEarnings,
@@ -465,5 +465,13 @@ export function runLossAmendment(extraForms) {
     return out ? { exteriorDoorsCreditCents: out.result.exteriorDoorsCreditCents, warningCodes: out.warnings.map((w) => w.code) } : null;
   });
 
+  const centsMath = makeLineMath("cents");
+  if (
+    ownerCompensationCents(undefined, 500_000, 0, 0, 0, centsMath.line, 0) !== 500_000 ||
+    !resolveAge50OrOlder(undefined, 50) ||
+    resolveAge50OrOlder(undefined, 49)
+  ) {
+    throw new Error("IRA deduction exported helper parity failed");
+  }
   return { form982, form6781, section1244, nolCarryforward, form8615Worksheet, form5329Part1, form5329, form1040x, seBenefitsBusinesses, magiAddBacks, retirementExcise: (extraForms.retirementExcise ?? []).map(retirementExciseRow), ...(extraForms.form5695 ? { form5695 } : {}) };
 }

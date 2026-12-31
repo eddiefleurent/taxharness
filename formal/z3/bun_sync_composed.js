@@ -193,4 +193,32 @@ if (
 ) {
   throw new Error(`Composed Form 8960 Line 5a Form 4797 handoff failed: ${niitForm4797.federal.niitCents}`);
 }
+const form1099QRothCap = calculateReturn({
+  taxYear: 2025,
+  filingStatus: "single",
+  state: "none",
+  roundingMode: "cents",
+  primaryAge: 52,
+  w2s: [{ id: "w", employer: "Synthetic", owner: "primary", box1WagesCents: 300_000, box2FedWithheldCents: 0 }],
+  form1099Qs: [
+    {
+      id: "q",
+      accountType: "529",
+      owner: "primary",
+      box1GrossDistributionCents: 1_000_000,
+      box2EarningsCents: 400_000,
+      box3BasisCents: 600_000,
+      rothRolloverCents: 800_000,
+    },
+  ],
+});
+if (
+  form1099QRothCap.federal.form1099Q?.forms[0]?.eligibleRothRolloverCents !== 300_000 ||
+  form1099QRothCap.federal.form1099Q?.totalTaxableEarningsCents !== 280_000 ||
+  form1099QRothCap.federal.form1099Q?.totalAdditionalTaxCents !== 28_000 ||
+  form1099QRothCap.federal.otherIncomeCents !== 280_000 ||
+  form1099QRothCap.federal.otherTaxesCents !== 28_000
+) {
+  throw new Error(`Composed Form 1099-Q compensation cap handoff failed: ${JSON.stringify(form1099QRothCap.federal.form1099Q)}`);
+}
 console.log(rows.length);
