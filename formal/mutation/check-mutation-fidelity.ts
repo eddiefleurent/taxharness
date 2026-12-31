@@ -25,11 +25,8 @@ import {
 import { sidecarIdsForTargets } from "./oracle-scope.ts";
 import {
   CERTIFIED_SIDECAR_RUNNERS,
-  type CertifiedReplay,
-  certify,
-  loadReplayCapture,
   REPLAY_RUNNER,
-  resolveOracleCapturePaths,
+  resolveCertifiedOracles,
   run,
 } from "./oracles.ts";
 import { buildShardSummary, type MutationShardSummary, type Outcome, reportMutationRun } from "./report.ts";
@@ -145,28 +142,6 @@ async function anchorVerdicts(python: string, mutants: Mutant[]): Promise<Map<st
   return parseAnchorVerdicts(result.stdout);
 }
 
-async function resolveCertifiedOracles(
-  pythonPath: string,
-  firstDir: string,
-  scratch: string,
-  sidecarIds: readonly string[],
-  oracleDir?: string,
-): Promise<{ replay: CertifiedReplay; replayPath: string; gapPath: string; sidecarPaths: Record<string, string>; fromCaptureDir?: string }> {
-  if (oracleDir !== undefined && oracleDir.length > 0) {
-    const resolvedDir = path.resolve(oracleDir);
-    const { replayPath, gapPath, sidecarPaths } = resolveOracleCapturePaths(resolvedDir, sidecarIds);
-    const loaded = loadReplayCapture(replayPath, gapPath, sidecarPaths);
-    if (loaded !== null) {
-      return { replay: loaded, replayPath, gapPath, sidecarPaths, fromCaptureDir: resolvedDir };
-    }
-  }
-  const replay = await certify(pythonPath, firstDir, scratch, sidecarIds);
-  return {
-    replay,
-    ...resolveOracleCapturePaths(scratch, sidecarIds),
-  };
-}
-
 function writeSummaryIfRequested(summaryOut: string | undefined, summary: MutationShardSummary): void {
   if (summaryOut === undefined) return;
   mkdirSync(path.dirname(summaryOut), { recursive: true });
@@ -205,6 +180,7 @@ async function main(): Promise<number> {
     if (delegated !== null) return delegated;
   }
   const oracleDir = argValue("--oracle-dir") ?? process.env.TAXHARNESS_ORACLE_CAPTURE_DIR;
+  const requireOracleDir = process.argv.includes("--require-oracle-dir") || process.env.TAXHARNESS_REQUIRE_ORACLE_CAPTURE === "1";
   const verbose = process.argv.includes("--verbose");
   const cliCategories = parseCategorySelection();
   const shard = process.argv.includes("--shard") ? parseShardSpec(argValue("--shard") ?? "") : undefined;
@@ -302,7 +278,7 @@ async function main(): Promise<number> {
     prepareCopy(controlDir);
     const firstDir = required(dirs[0], "first worker dir");
     const [{ replay, replayPath, gapPath, sidecarPaths, fromCaptureDir }, anchors] = await Promise.all([
-      resolveCertifiedOracles(pythonPath, firstDir, scratch, sidecarIdsForTargets(ROOT, targets), oracleDir),
+      resolveCertifiedOracles(pythonPath, firstDir, scratch, sidecarIdsForTargets(ROOT, targets), oracleDir, requireOracleDir),
       anchorVerdicts(pythonPath, live),
     ]);
     const liveRels = new Set(live.map((m) => m.rel));
