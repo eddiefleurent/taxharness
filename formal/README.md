@@ -41,11 +41,12 @@ Z3 remains primary because it is fast, runs offline in CI, and is tied to `src/t
 
 ## Source-Record Conservation
 
-Run `bun formal/conservation/check-conservation.ts` (also included in `make verify-formal-z3`). It checks 342 document-order scenarios of up to 3 W-2, 1099-INT, 1099-DIV, or 1099-B observations from up to 2 accounts against `ingestDocuments` offline, comparing the multiset of payer labels and integer-cent amounts against an independent oracle:
+Run `bun formal/conservation/check-conservation.ts` (also included in `make verify-formal-z3`). It checks 1,018 scenarios, including document orders of up to 3 W-2, 1099-INT, 1099-DIV, or 1099-B observations from up to 2 accounts against `ingestDocuments` offline, comparing the multiset of payer labels and integer-cent amounts against an independent oracle:
 
 - Agreeing duplicate observations of one source collapse to one record; distinct accounts or distinct payers with identical amounts both survive regardless of upload order.
 - Conflicting amounts for the same source both survive with review warnings; a missing expected record fails even if total tax happens to match.
 - Overlapping PDF and TXF imports of the same record both survive (because they share no account identifier) and emit the `Possible duplicate` import warning.
+- Multi-batch scenarios replay every registered form family through `mergeDraftBatch`, the UI draft merge, MCP structured ingest, MCP workspace edits, and MCP submission. The submission path (`conservation-mcp-submit.ts`) runs both a direct `draft` call and a staged workspace batch, covering distinct documents, multi-page bundles in either order, replays, successive corrections, and a late replay of a superseded original.
 
 | Output | Meaning | Action |
 | :--- | :--- | :--- |

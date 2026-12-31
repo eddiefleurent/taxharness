@@ -195,7 +195,7 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
   for (const warning of assembled.duplicateWarnings) warningsList.push({ code: "native_duplicate", message: warning.message });
   for (const warning of assembled.lifecycleWarnings) warningsList.push({ code: "statement_lifecycle", message: warning.message });
   for (const warning of mergedRecords.lifecycleWarnings) {
-    if (!warning.message.includes("Form 1098")) warningsList.push({ code: "statement_lifecycle", message: warning.message });
+    if (!/Form 1098(?!-)/.test(warning.message)) warningsList.push({ code: "statement_lifecycle", message: warning.message });
   }
   for (const warning of assembled.incompleteEquityWarnings) warningsList.push({ code: "incomplete_equity", message: warning.message });
   const excluded = new Set<object>();

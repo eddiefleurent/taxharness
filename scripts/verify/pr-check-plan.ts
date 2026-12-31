@@ -55,12 +55,14 @@ const FORMAL_Z3_TRIGGERS: readonly RegExp[] = [
 const FORMAL_MUTATION_TRIGGERS: readonly RegExp[] = [...FORMAL_CORE_TRIGGERS, /^scripts\/verify\/shard-spec\.ts$/];
 const FORMAL_RETURN_MERGE_TRIGGERS: readonly RegExp[] = [
   /^src\/(?:pipeline\/return-merge[^/]*|ui\/draft\/return-merge\.ts|mcp\/(?:ingest|workspace)\/merge\.ts)$/,
+  /^src\/mcp\/submit\//,
   /^formal\/(?:pipeline|conservation)\//,
   /^src\/tax\//,
 ];
 const FORMAL_SOURCE_CONSERVATION_TRIGGERS: readonly RegExp[] = [
   /^formal\/conservation\//,
   /^src\/(?:pipeline\/|ui\/draft\/return-merge\.ts$|mcp\/(?:ingest|workspace)\/merge\.ts$|workspace\/three-way-merge\.ts$)/,
+  /^src\/mcp\/submit\//,
   /^src\/ai\//,
   /^src\/redaction\//,
   /^src\/security\/(?:pdf-[^/]+\.ts|document-format\.ts|limits\.ts|index\.ts)$/,
@@ -127,14 +129,14 @@ const PATH_GATES: readonly PathGate[] = [
     kind: "formal-return-merge",
     triggers: FORMAL_RETURN_MERGE_TRIGGERS,
     command: { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "return-merge"] },
-    skipReason: "no return-merge, formal pipeline, or tax changes",
+    skipReason: "no return-merge, MCP submit, formal pipeline, or tax changes",
   },
   {
     name: "formal-source-conservation",
     kind: "formal-source-conservation",
     triggers: FORMAL_SOURCE_CONSERVATION_TRIGGERS,
     command: { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "source-conservation"] },
-    skipReason: "no conservation, pipeline, AI, redaction, PDF security, TXF parser, or tax changes",
+    skipReason: "no conservation, pipeline, MCP submit, AI, redaction, PDF security, TXF parser, or tax changes",
   },
   {
     name: "export-gates",
