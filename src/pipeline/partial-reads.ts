@@ -1,69 +1,22 @@
-import { isNonNullObject } from "../tax/core/guards.js";
 import type { Form1099Div, Form1099Int } from "../tax/core/schemas.js";
-import { coversStateLocal, normState, type StateLocalSnapshot, sortedAdditionalStates, stateLocalWeight } from "./copy-supersession.js";
-import { knownOwnerOf, normalizedRecipientOf } from "./multi-account-summary.js";
+import { normState, type StateLocalSnapshot, sortedAdditionalStates } from "./copy-supersession.js";
+import {
+  type AccountIds,
+  buildPartialReadIndex,
+  coversEntries,
+  type DocIds,
+  forEachCompatibleCandidate,
+  hasProvenanceMismatch,
+  type IndexedPartialRecord,
+  type NativeRecordSet,
+  type Owners,
+  type PartialReadBucket,
+} from "./partial-reads-index.js";
 import type { RecordLifecycleLike } from "./types.js";
 
-export type NativeRecordSet = { has(record: object): boolean };
+export type { NativeRecordSet };
 
-type AccountIds = WeakMap<object, string>;
-type DocIds = WeakMap<object, string>;
-type Owners = WeakMap<object, string>;
 type Lifecycles = RecordLifecycleLike;
-
-const UNKNOWN_PAYER = "unknown payer";
-const PLACEHOLDER_ACCOUNTS = new Set(["unknown", "n/a", "na", "none", "redacted", "missing", "unassigned", "-"]);
-
-const normalizeText = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase().replace(/\.$/, "");
-
-function normalizeAccountLabel(raw: string | undefined): string {
-  const normalized = raw?.trim().toLowerCase() ?? "";
-  return PLACEHOLDER_ACCOUNTS.has(normalized) ? "" : normalized;
-}
-
-function partiesCompatible(a: string, b: string): boolean {
-  const left = normalizeText(a);
-  const right = normalizeText(b);
-  return left === right || left === UNKNOWN_PAYER || right === UNKNOWN_PAYER;
-}
-
-function accountsCompatible(a: string | undefined, b: string | undefined): boolean {
-  const left = a?.trim().toLowerCase();
-  const right = b?.trim().toLowerCase();
-  return !left || !right || left === right;
-}
-
-function textProp(record: object, keys: readonly string[]): string {
-  if (!isNonNullObject(record)) return "";
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string" && value.trim() !== "") return value.trim().toLowerCase();
-  }
-  return "";
-}
-
-function knownDocId(record: object, docIds?: DocIds): string {
-  return docIds?.get(record)?.trim().toLowerCase() || textProp(record, ["sourceDocId", "docId", "documentId"]);
-}
-
-function identityProvenance(identity: string): string {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(identity);
-  } catch {
-    return identity;
-  }
-  if (!Array.isArray(parsed)) return identity;
-  if (parsed.length === 2 && typeof parsed[0] === "string") {
-    try {
-      const inner: unknown = JSON.parse(parsed[0]);
-      if (Array.isArray(inner)) return JSON.stringify([[inner[0]], parsed[1]]);
-    } catch {
-      return identity;
-    }
-  }
-  return JSON.stringify([parsed[0]]);
-}
 
 function dropPartialNativeReads<T extends object>(
   records: readonly T[],
@@ -82,162 +35,135 @@ function dropPartialNativeReads<T extends object>(
   formLabel = "Form 1099",
 ): T[] {
   if (!native) return [...records];
-  const docsOf = (record: T): Set<string> => {
-    const merged = docIdSets?.get(record);
-    if (merged && merged.size > 0) return new Set([...merged].map((d) => d.trim().toLowerCase()).filter((d) => d !== ""));
-    const single = knownDocId(record, docIds);
-    return single ? new Set([single]) : new Set();
-  };
-  const accountOf = (r: T): string => normalizeAccountLabel(accountIds?.get(r) || textProp(r, ["accountLast4"]));
-  const recipientOf = (r: T): string => normalizedRecipientOf(r, lifecycles);
-  const covers = (rich: T, partial: T): boolean => {
-    if (rich === partial || !native.has(rich) || !native.has(partial)) return false;
-    const lifeA = lifecycles?.get(rich)?.lifecycle;
-    const lifeB = lifecycles?.get(partial)?.lifecycle;
-    if ((lifeA === "corrected") !== (lifeB === "corrected") || (lifeA && lifeB && lifeA !== lifeB)) return false;
-    const richRecipient = recipientOf(rich);
-    const partialRecipient = recipientOf(partial);
-    if (richRecipient !== "" && partialRecipient !== "" && richRecipient !== partialRecipient) return false;
-    const richDocs = docsOf(rich);
-    const partialDocs = docsOf(partial);
-    const accountA = accountOf(rich);
-    const accountB = accountOf(partial);
-    if ((!accountA || !accountB) && richDocs.size > 0 && partialDocs.size > 0 && ![...richDocs].some((d) => partialDocs.has(d)))
-      return false;
-    const richOwner = knownOwnerOf(rich, owners);
-    const partialOwner = knownOwnerOf(partial, owners);
-    if (richOwner !== "" && partialOwner !== "" && richOwner !== partialOwner) return false;
-    if (anchor(rich) !== anchor(partial)) return false;
-    if (!partiesCompatible(payer(rich), payer(partial))) return false;
-    if (!accountsCompatible(accountA, accountB)) return false;
-    const richAmounts = amounts(rich);
-    const partialAmounts = amounts(partial);
-    if (!partialAmounts.every((value, index) => value === 0 || value === richAmounts[index])) return false;
-    if (!coversStateLocal(stateLocal(rich), stateLocal(partial))) return false;
-    return (
-      anchor(partial) !== 0 ||
-      partialAmounts.some((value, index) => value !== 0 && value === richAmounts[index]) ||
-      stateLocalWeight(stateLocal(partial)) > 0
-    );
-  };
-  const weight = (r: T) => amounts(r).filter((value) => value !== 0).length + stateLocalWeight(stateLocal(r));
-  const hasAmbiguousAccounts = (u: T): boolean => {
-    const uIdentity = identities?.get(u)?.trim();
-    const accounts = new Set<string>();
-    for (const candidate of records) {
-      if (candidate === u) continue;
-      const candidateAccount = accountOf(candidate);
-      if (candidateAccount === "" || (!covers(u, candidate) && !covers(candidate, u))) continue;
-      const candidateIdentity = identities?.get(candidate)?.trim();
-      const candidatePayer = normalizeText(payer(candidate));
-      const candidateExact = candidatePayer !== UNKNOWN_PAYER && candidatePayer !== "" && normalizeText(payer(u)) === candidatePayer;
-      if (candidateExact && uIdentity && candidateIdentity && identityProvenance(uIdentity) !== identityProvenance(candidateIdentity))
-        continue;
-      accounts.add(candidateAccount);
-      if (accounts.size >= 2) return true;
-    }
-    return false;
-  };
-  const coversMultiple = (other: T, otherIdentity: string | undefined, attrOf: (r: T) => string): boolean => {
-    const seen = new Set<string>();
-    for (const candidate of records) {
-      const value = attrOf(candidate);
-      if (candidate === other || value === "" || !covers(other, candidate)) continue;
-      const candidateIdentity = identities?.get(candidate)?.trim();
-      const candidatePayer = normalizeText(payer(candidate));
-      const candidateExact = candidatePayer !== UNKNOWN_PAYER && candidatePayer !== "" && normalizeText(payer(other)) === candidatePayer;
-      if (
-        candidateExact &&
-        otherIdentity &&
-        candidateIdentity &&
-        identityProvenance(otherIdentity) !== identityProvenance(candidateIdentity)
-      )
-        continue;
-      seen.add(value);
-      if (seen.size >= 2) return true;
-    }
-    return false;
-  };
-  const pendingAmbiguities: Array<{ record: T; other: T; target: T; reason: string }> = [];
-  const kept = records.filter(
-    (record, index) =>
-      !records.some((other, otherIndex) => {
-        if (!covers(other, record)) return false;
-        const otherIdentity = identities?.get(other)?.trim();
-        const recordIdentity = identities?.get(record)?.trim();
-        const normalizedPayer = normalizeText(payer(record));
-        const exactExplicitPayer =
-          normalizedPayer !== UNKNOWN_PAYER && normalizedPayer !== "" && normalizeText(payer(other)) === normalizedPayer;
-        if (
-          exactExplicitPayer &&
-          otherIdentity &&
-          recordIdentity &&
-          identityProvenance(otherIdentity) !== identityProvenance(recordIdentity)
-        )
-          return false;
-        const otherOwner = knownOwnerOf(other, owners);
-        const recordOwner = knownOwnerOf(record, owners);
-        if (otherOwner === "" && recordOwner !== "" && coversMultiple(other, otherIdentity, (r) => knownOwnerOf(r, owners))) {
-          pendingAmbiguities.push({ record, other, target: other, reason: "owner" });
-          return false;
-        }
-        const otherRecipient = recipientOf(other);
-        const recordRecipient = recipientOf(record);
-        if (otherRecipient === "" && recordRecipient !== "" && coversMultiple(other, otherIdentity, recipientOf)) {
-          pendingAmbiguities.push({ record, other, target: other, reason: "recipient" });
-          return false;
-        }
-        const otherPayer = normalizeText(payer(other));
-        const recordPayer = normalizeText(payer(record));
-        const otherUnknown = otherPayer === UNKNOWN_PAYER;
-        const recordUnknown = recordPayer === UNKNOWN_PAYER;
-        const otherNamed = !otherUnknown && otherPayer !== "";
-        const recordNamed = !recordUnknown && recordPayer !== "";
-        if (otherUnknown && recordNamed) {
-          const distinctNamedPayers = new Set<string>();
-          for (const candidate of records) {
-            if (candidate === other) continue;
-            const candidatePayer = normalizeText(payer(candidate));
-            if (candidatePayer === "" || candidatePayer === UNKNOWN_PAYER) continue;
-            if (!covers(other, candidate)) continue;
-            distinctNamedPayers.add(candidatePayer);
-            if (distinctNamedPayers.size >= 2) break;
-          }
-          if (distinctNamedPayers.size >= 2) {
-            pendingAmbiguities.push({ record, other, target: other, reason: "payer" });
-            return false;
-          }
-        }
-        if (!accountOf(other) && hasAmbiguousAccounts(other)) {
-          pendingAmbiguities.push({ record, other, target: other, reason: "account" });
-          return false;
-        }
-        if (!accountOf(record) && hasAmbiguousAccounts(record)) {
-          pendingAmbiguities.push({ record, other, target: record, reason: "account" });
-          return false;
-        }
-        if (weight(other) > weight(record)) return true;
-        if (!covers(record, other)) return true;
-        if (otherUnknown && recordNamed) return false;
-        if (otherNamed && recordUnknown) return true;
-        if (otherOwner === "" && recordOwner !== "") return false;
-        if (otherOwner !== "" && recordOwner === "") return true;
-        if (otherRecipient === "" && recordRecipient !== "") return false;
-        if (otherRecipient !== "" && recordRecipient === "") return true;
-        return otherIndex < index;
-      }),
+  const { entries, bucketByIndex } = buildPartialReadIndex(
+    records,
+    native,
+    accountIds,
+    payer,
+    anchor,
+    amounts,
+    stateLocal,
+    identities,
+    docIds,
+    owners,
+    docIdSets,
+    lifecycles,
   );
-  const keptSet = new Set(kept);
-  const messages = new Set<string>();
-  for (const { record, other, target, reason } of pendingAmbiguities) {
-    if (!ambiguities || !keptSet.has(record) || !keptSet.has(other)) continue;
-    const filename = [...docsOf(target)][0] ?? formLabel;
-    const label = payer(target).trim() || "Unknown payer";
-    const message = `${formLabel} for ${label} has ambiguous ${reason} attribution across matching records. TaxHarness kept the matching records; review for possible duplicates before filing.`;
-    const key = JSON.stringify([filename, message]);
-    if (messages.has(key)) continue;
-    messages.add(key);
-    ambiguities.push({ filename, message });
+  const hasAmbiguousAccounts = (u: IndexedPartialRecord<T>, bucket: PartialReadBucket<T>): boolean => {
+    if (u.accountAmbiguous !== undefined) return u.accountAmbiguous;
+    const accounts = new Set<string>();
+    const ambiguous = forEachCompatibleCandidate(bucket, u, (candidate) => {
+      if (candidate.record === u.record || candidate.account === "") return false;
+      if (!coversEntries(u, candidate) && !coversEntries(candidate, u)) return false;
+      if (hasProvenanceMismatch(u, candidate)) return false;
+      accounts.add(candidate.account);
+      return accounts.size >= 2;
+    });
+    u.accountAmbiguous = ambiguous;
+    return ambiguous;
+  };
+  const coversMultipleOwners = (other: IndexedPartialRecord<T>, bucket: PartialReadBucket<T>): boolean => {
+    if (other.ownerAmbiguous !== undefined) return other.ownerAmbiguous;
+    const seen = new Set<string>();
+    const ambiguous = forEachCompatibleCandidate(bucket, other, (candidate) => {
+      if (candidate.record === other.record || candidate.owner === "" || !coversEntries(other, candidate)) return false;
+      if (hasProvenanceMismatch(other, candidate)) return false;
+      seen.add(candidate.owner);
+      return seen.size >= 2;
+    });
+    other.ownerAmbiguous = ambiguous;
+    return ambiguous;
+  };
+  const coversMultipleRecipients = (other: IndexedPartialRecord<T>, bucket: PartialReadBucket<T>): boolean => {
+    if (other.recipientAmbiguous !== undefined) return other.recipientAmbiguous;
+    const seen = new Set<string>();
+    const ambiguous = forEachCompatibleCandidate(bucket, other, (candidate) => {
+      if (candidate.record === other.record || candidate.recipient === "" || !coversEntries(other, candidate)) return false;
+      if (hasProvenanceMismatch(other, candidate)) return false;
+      seen.add(candidate.recipient);
+      return seen.size >= 2;
+    });
+    other.recipientAmbiguous = ambiguous;
+    return ambiguous;
+  };
+  const coversMultipleNamedPayers = (other: IndexedPartialRecord<T>, bucket: PartialReadBucket<T>): boolean => {
+    if (other.payerAmbiguous !== undefined) return other.payerAmbiguous;
+    const distinctNamedPayers = new Set<string>();
+    let ambiguous = false;
+    for (const candidate of bucket.namedPayers) {
+      if (candidate.record === other.record || !coversEntries(other, candidate)) continue;
+      distinctNamedPayers.add(candidate.normPayer);
+      if (distinctNamedPayers.size >= 2) {
+        ambiguous = true;
+        break;
+      }
+    }
+    other.payerAmbiguous = ambiguous;
+    return ambiguous;
+  };
+  const pendingAmbiguities: Array<{ record: T; other: T; target: IndexedPartialRecord<T>; reason: string }> = [];
+  const kept: T[] = [];
+  for (let index = 0; index < records.length; index++) {
+    const record = records[index];
+    if (!record) continue;
+    const entry = entries[index];
+    const bucket = bucketByIndex[index];
+    if (!entry || !bucket) {
+      kept.push(record);
+      continue;
+    }
+    const dropped = forEachCompatibleCandidate(bucket, entry, (other) => {
+      if (!coversEntries(other, entry)) return false;
+      if (hasProvenanceMismatch(other, entry)) return false;
+      if (other.owner === "" && entry.owner !== "" && coversMultipleOwners(other, bucket)) {
+        if (ambiguities) pendingAmbiguities.push({ record, other: other.record, target: other, reason: "owner" });
+        return false;
+      }
+      if (other.recipient === "" && entry.recipient !== "" && coversMultipleRecipients(other, bucket)) {
+        if (ambiguities) pendingAmbiguities.push({ record, other: other.record, target: other, reason: "recipient" });
+        return false;
+      }
+      if (other.isUnknownPayer && entry.isNamedPayer && coversMultipleNamedPayers(other, bucket)) {
+        if (ambiguities) pendingAmbiguities.push({ record, other: other.record, target: other, reason: "payer" });
+        return false;
+      }
+      if (!other.account && hasAmbiguousAccounts(other, bucket)) {
+        if (ambiguities) pendingAmbiguities.push({ record, other: other.record, target: other, reason: "account" });
+        return false;
+      }
+      if (!entry.account && hasAmbiguousAccounts(entry, bucket)) {
+        if (ambiguities) pendingAmbiguities.push({ record, other: other.record, target: entry, reason: "account" });
+        return false;
+      }
+      if (other.weight > entry.weight) return true;
+      if (!coversEntries(entry, other)) return true;
+      if (other.isUnknownPayer && entry.isNamedPayer) return false;
+      if (other.isNamedPayer && entry.isUnknownPayer) return true;
+      if (other.owner === "" && entry.owner !== "") return false;
+      if (other.owner !== "" && entry.owner === "") return true;
+      if (other.recipient === "" && entry.recipient !== "") return false;
+      if (other.recipient !== "" && entry.recipient === "") return true;
+      return other.index < entry.index;
+    });
+    if (!dropped) kept.push(record);
+  }
+  if (ambiguities && pendingAmbiguities.length > 0) {
+    const keptSet = new Set(kept);
+    const seenTargets = new Set<string>();
+    const messages = new Set<string>();
+    for (const { record, other, target, reason } of pendingAmbiguities) {
+      if (!keptSet.has(record) || !keptSet.has(other)) continue;
+      const targetKey = `${target.index}:${reason}`;
+      if (seenTargets.has(targetKey)) continue;
+      seenTargets.add(targetKey);
+      const filename = target.firstDoc ?? formLabel;
+      const label = target.rawPayer.trim() || "Unknown payer";
+      const message = `${formLabel} for ${label} has ambiguous ${reason} attribution across matching records. TaxHarness kept the matching records; review for possible duplicates before filing.`;
+      const key = JSON.stringify([filename, message]);
+      if (messages.has(key)) continue;
+      messages.add(key);
+      ambiguities.push({ filename, message });
+    }
   }
   return kept;
 }
