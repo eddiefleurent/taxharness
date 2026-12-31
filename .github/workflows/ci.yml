@@ -993,6 +993,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_PLAN: ${{ needs.pr-plan.result }}
           PR_RUN_MUTATION: ${{ needs.pr-plan.outputs.run_mutation }}
+          PR_LANES: ${{ needs.pr-plan.outputs.lanes }}
           PR_CHECK: ${{ needs.pr-check.result }}
           PR_MUTATION_ORACLES: ${{ needs.pr-mutation-oracles.result }}
           PR_MUTATION: ${{ needs.pr-mutation.result }}
@@ -1012,11 +1013,16 @@ jobs:
         run: |
           set -euo pipefail
           mutation_skipped=0
+          failed=0
           if [ "${EVENT_NAME}" = "pull_request" ]; then
             expected_pr="success"
             expected_push="skipped"
             if [ "${PR_PLAN}" = "success" ] && [ "${PR_RUN_MUTATION:-}" = "false" ]; then
               mutation_skipped=1
+            fi
+            if ! printf '%s' "${PR_LANES:-}" | jq -e 'type == "array" and index("checks") != null' >/dev/null 2>&1; then
+              echo "::error::pr-plan lanes (${PR_LANES:-empty}) did not include \"checks\" on ${EVENT_NAME}" >&2
+              failed=1
             fi
           else
             expected_pr="skipped"
@@ -1025,7 +1031,6 @@ jobs:
               mutation_skipped=1
             fi
           fi
-          failed=0
           for pair in \
             "pr-plan:${PR_PLAN}" \
             "pr-check:${PR_CHECK}" \

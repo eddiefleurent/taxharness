@@ -4,10 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const JUDGE_DIR = "formal/mutation/";
+const PLANNER_JUDGE_FILES = ["scripts/verify/pr-plan.ts", "scripts/verify/pr-check-lanes.ts"] as const;
+const PLANNER_JUDGE_SET: ReadonlySet<string> = new Set(PLANNER_JUDGE_FILES);
 const ACTIVE = "TAXHARNESS_MAIN_JUDGE";
 const DATA_FILES = /^formal\/mutation\/(?:equivalent-mutants[^/]*|mutation-limits|mutation-targets|replay-sections|state-mutation-roster|year-coincidence-guards|z3-target-groups|z3-target-manifest)\.ts$/;
 
 export function isJudgeFile(rel: string): boolean {
+  if (PLANNER_JUDGE_SET.has(rel)) return true;
   return rel.startsWith(JUDGE_DIR) && rel.endsWith(".ts") && !DATA_FILES.test(rel);
 }
 
@@ -53,7 +56,7 @@ export function judgeFilesAt(root: string, ref: string): string[] {
 }
 
 export function changedJudgeFiles(root: string, base: string): string[] {
-  return lines(git(root, ["diff", "--name-only", base, "HEAD", "--", JUDGE_DIR])).filter(isJudgeFile);
+  return lines(git(root, ["diff", "--name-only", base, "HEAD", "--", JUDGE_DIR, ...PLANNER_JUDGE_FILES])).filter(isJudgeFile);
 }
 
 function runIn(judged: string, dir: string, script: string, args: readonly string[], clearOracleEnv = false): number {

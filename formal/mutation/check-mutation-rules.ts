@@ -14,7 +14,9 @@ import { compareRules, disprovedClaimErrors, type HeadFacts, type LimitSnapshot,
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT = "formal/mutation/check-mutation-rules.ts";
 
-const GUARD_TESTS = ["harmless-claims", "mutation-rules"].map((name) => `tests/infra/properties-${name}.test.ts`);
+const GUARD_TESTS = ["harmless-claims", "mutation-rules", "pr-plan", "pr-check-lanes"].map(
+  (name) => `tests/infra/properties-${name}.test.ts`,
+);
 
 type Generator = typeof generator;
 
@@ -128,6 +130,11 @@ interface PlanStep {
   readonly commands: readonly { readonly args: readonly string[] }[];
 }
 
+interface LanePlan {
+  readonly lanes: readonly string[];
+  readonly run_mutation: boolean;
+}
+
 async function planErrors(own: string): Promise<string[]> {
   const rel = "scripts/verify/pr-check-plan.ts";
   const module: Record<string, unknown> = await import(path.join(own, rel));
@@ -137,11 +144,49 @@ async function planErrors(own: string): Promise<string[]> {
     ["src/tax/engine.ts", "formal-mutation", ["formal/mutation/coverage-manifest.ts", "formal/mutation/check-mutation-fidelity.ts"]],
     ["formal/mutation/mutation-limits.ts", "formal-mutation", ["formal/mutation/coverage-manifest.ts", "formal/mutation/check-mutation-fidelity.ts"]],
   ];
-  return needed.flatMap(([changed, name, scripts]) => {
+  const errors = needed.flatMap(([changed, name, scripts]) => {
     const step = plan({ base: "origin/main", changed: [changed], root: own }).steps.find((candidate) => candidate.name === name);
     const ran = new Set(step === undefined || step.skipped ? [] : step.commands.flatMap((command) => [...command.args]));
     return scripts.filter((script) => !ran.has(script)).map((script) => `The PR check no longer runs ${script} when ${changed} changes.`);
   });
+
+  const prPlanRel = "scripts/verify/pr-plan.ts";
+  const prPlanModule: Record<string, unknown> = await import(path.join(own, prPlanRel));
+  const planPrLanes = pick<(input: { base: string; changed: readonly string[] | null; affected: null; root: string }) => LanePlan>(
+    prPlanModule,
+    prPlanRel,
+    "planPrLanes",
+  );
+  const laneCases: readonly [readonly string[] | null, string, boolean][] = [
+    [["NOTICE"], "NOTICE", false],
+    [["src/tax/engine.ts"], "src/tax/engine.ts", true],
+    [["formal/mutation/mutation-limits.ts"], "formal/mutation/mutation-limits.ts", true],
+    [null, "changed: null", true],
+  ];
+  for (const [changed, label, needsMutation] of laneCases) {
+    const lanePlan = planPrLanes({ base: "origin/main", changed, affected: null, root: own });
+    if (!Array.isArray(lanePlan.lanes) || !lanePlan.lanes.includes("checks")) {
+      errors.push(`${prPlanRel} omits the "checks" lane for ${label}.`);
+    }
+    if (needsMutation && lanePlan.run_mutation !== true) {
+      errors.push(`${prPlanRel} sets run_mutation to ${String(lanePlan.run_mutation)} for ${label}.`);
+    }
+  }
+
+  const lanesRel = "scripts/verify/pr-check-lanes.ts";
+  const lanesModule: Record<string, unknown> = await import(path.join(own, lanesRel));
+  const laneForStep = pick<(kind: string) => string>(lanesModule, lanesRel, "laneForStep");
+  const requiredLanes: readonly [string, string][] = [
+    ["mutation-rules", "checks"],
+    ["formal-mutation", "mutation"],
+  ];
+  for (const [stepKind, expectedLane] of requiredLanes) {
+    const actualLane = laneForStep(stepKind);
+    if (actualLane !== expectedLane) {
+      errors.push(`${lanesRel} maps ${stepKind} to "${actualLane}" instead of "${expectedLane}".`);
+    }
+  }
+  return errors;
 }
 
 function testTitles(source: string): string[] {
