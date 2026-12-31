@@ -132,7 +132,7 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
   if (wi && wi.eicReductionCents > 0) {
     steps.push(amount("Subtract Wisconsin earned income credit (Form 1 Line 30)", 0 - wi.eicReductionCents, "Wis. Stat. § 71.07(9e)"));
   }
-  if (gaCredits && gaCredits.lowIncomeUsedCents > 0) {
+  if (!apportioned && gaCredits && gaCredits.lowIncomeUsedCents > 0) {
     steps.push(amount("Subtract Georgia low-income credit (Form 500 Line 17)", 0 - gaCredits.lowIncomeUsedCents, "O.C.G.A. § 48-7A-3"));
   }
   if (gaCredits && gaCredits.itemizerUsedCents > 0) {
@@ -169,6 +169,11 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
             residency === "full_year"
               ? "Path2College 529 plan deduction (Schedule 1 Line 9, O.C.G.A. § 48-7-27(a)(11.1)) reduces Georgia AGI and taxable income."
               : "Path2College 529 plan deduction (Schedule 1 Line 9, O.C.G.A. § 48-7-27(a)(11.1)) is taken into total Georgia AGI before Schedule 3 income allocation.",
+          ]
+        : []),
+      ...(apportioned && gaCredits && gaCredits.lowIncomeUsedCents > 0
+        ? [
+            "The Georgia low-income credit (Form 500 Line 17, O.C.G.A. § 48-7A-3) is already reflected in apportioned state tax before other-state credit.",
           ]
         : []),
       ...(gaCredits?.limited
