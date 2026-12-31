@@ -6,7 +6,7 @@ import type { FormFieldValues } from "../field-format.js";
 import { mapVtIn111Fields, VT_IN111_FIELDS } from "./de-vt-field-maps.js";
 import { ME_1040ME_FIELDS, mapMe1040meFields } from "./me-mo-field-maps.js";
 import { mapNdNd1Fields, ND_ND1_FIELDS } from "./nd-ri-field-maps.js";
-import { mePyNrLines, vtPyNrLines } from "./pynr-mountain-east-lines.js";
+import { mePyNrLines, meScheduleNrLines, vtPyNrLines } from "./pynr-mountain-east-lines.js";
 import {
   apportionedCentsByRatio,
   apportionmentRatioOf,
@@ -61,19 +61,19 @@ export function mapMe1040meFieldsPyNr(
 ): FormFieldValues {
   const mapped = mapMe1040meFields(input, s, r, residency);
   const F = ME_1040ME_FIELDS;
-  const me = mePyNrLines(input, s, r);
+  const me = mePyNrLines(s, r);
   const fullTax = stateLineCents(s, "Full") ?? s.totalTaxCents;
   const nonresidentCredit = Math.max(0, sumSafeCents([fullTax, -s.totalTaxCents]));
   const totalPayments = statePaymentsTotal(s);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const refundableExcess = s.refundableCreditsCents ?? 0;
-  mapped.text[F.federalAgi] = w(r.federal.agiCents);
+  mapped.text[F.federalAgi] = w(me.federalAgi);
   mapped.text[F.additions] = w(me.additions);
   mapped.text[F.subtractions] = w(me.subtractions);
   mapped.text[F.maineAgi] = w(me.maineAgi);
   mapped.text[F.deduction] = w(me.deduction);
   mapped.text[F.exemption] = w(me.exemption);
-  mapped.text[F.taxableIncome] = w(me.fullTaxable);
+  mapped.text[F.taxableIncome] = w(me.taxableIncome);
   mapped.text[F.incomeTax] = w(fullTax);
   mapped.text[F.nonresidentCredit] = w(nonresidentCredit);
   mapped.text[F.totalTax] = w(s.totalTaxCents);
@@ -107,21 +107,20 @@ export function mapMe1040meNrFields(
 ): FormFieldValues {
   const F = ME_1040ME_NR_FIELDS;
   const ratio = apportionmentRatioOf(s, residency);
-  const fedAgi = r.federal.agiCents;
-  const meSource = stateLineCents(s, "Ratio") ?? residency?.stateSourceIncomeCents ?? apportionedCentsByRatio(fedAgi, ratio);
-  const nonMeIncome = Math.max(0, sumSafeCents([fedAgi, -meSource]));
+  const lines = meScheduleNrLines(s, r, residency);
+  const incomeRatio2 = lines.federalIncome > 0 ? lines.nonMaineIncome / lines.federalIncome : 0;
   const nonMeRatio = Math.max(0, Math.min(1, 1 - ratio));
   const fullTax = stateLineCents(s, "Full") ?? s.totalTaxCents;
   const nonresidentCredit = Math.max(0, sumSafeCents([fullTax, -s.totalTaxCents]));
   const text: Record<string, string> = {
-    [F.federalIncome1a]: w(fedAgi),
-    [F.maineIncome1b]: w(meSource),
-    [F.nonMaineIncome1c]: w(nonMeIncome),
-    [F.incomeRatio2]: formatRatio4(nonMeRatio),
+    [F.federalIncome1a]: w(lines.federalIncome),
+    [F.maineIncome1b]: w(lines.maineIncome),
+    [F.nonMaineIncome1c]: w(lines.nonMaineIncome),
+    [F.incomeRatio2]: formatRatio4(incomeRatio2),
     [F.nonMaineFedAdj3]: "0",
-    [F.nonMaineFedAgi4]: w(nonMeIncome),
-    [F.nonMaineModsTotal5c]: "0",
-    [F.nonMaineAgi6]: w(nonMeIncome),
+    [F.nonMaineFedAgi4]: w(lines.nonMaineIncome),
+    [F.nonMaineModsTotal5c]: w(lines.nonMaineModifications),
+    [F.nonMaineAgi6]: w(lines.nonMaineAgi),
     [F.maineAgiRatio7]: formatRatio4(nonMeRatio),
     [F.maineIncomeTax8]: w(fullTax),
     [F.nonresidentCredit9]: w(nonresidentCredit),

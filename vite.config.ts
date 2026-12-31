@@ -69,6 +69,29 @@ const PDF_LIB_PNG_DECODER_STUB = [
   "export default { decode: u, toRGBA8: u };",
 ].join("\n");
 
+const PDF_LIB_STANDARD_FONTS_STUB = [
+  'const u = () => { throw new Error("Standard font embedding is unavailable in browser builds."); };',
+  "const e = { canEncodeUnicodeCodePoint: u, encodeUnicodeCodePoint: u };",
+  "export const FontNames = {",
+  '  Courier: "Courier",',
+  '  CourierBold: "Courier-Bold",',
+  '  CourierOblique: "Courier-Oblique",',
+  '  CourierBoldOblique: "Courier-BoldOblique",',
+  '  Helvetica: "Helvetica",',
+  '  HelveticaBold: "Helvetica-Bold",',
+  '  HelveticaOblique: "Helvetica-Oblique",',
+  '  HelveticaBoldOblique: "Helvetica-BoldOblique",',
+  '  TimesRoman: "Times-Roman",',
+  '  TimesRomanBold: "Times-Bold",',
+  '  TimesRomanItalic: "Times-Italic",',
+  '  TimesRomanBoldItalic: "Times-BoldItalic",',
+  '  Symbol: "Symbol",',
+  '  ZapfDingbats: "ZapfDingbats",',
+  "};",
+  "export const Font = { load: u };",
+  "export const Encodings = { Symbol: e, ZapfDingbats: e, WinAnsi: e };",
+].join("\n");
+
 const PDF_LIB_SCOPED_IMPORTER_PATTERN = /[\\/]node_modules[\\/]@pdf-lib[\\/]/;
 
 function sharePdfLibPakoPlugin(): Plugin {
@@ -87,10 +110,12 @@ function sharePdfLibPakoPlugin(): Plugin {
 function stripUnusedPdfLibAssetsPlugin(): Plugin {
   return {
     name: "strip-unused-pdf-lib-assets",
-    apply: "build",
+    apply(config, { command }) {
+      return command === "build" && !config.build?.ssr && !process.env.VITEST;
+    },
     load(id) {
       const cleanId = id.split("?", 1)[0]?.replaceAll("\\", "/") ?? "";
-      if (/\/@pdf-lib\/standard-fonts\/es\/Times-[^/]+\.compressed\.json$/.test(cleanId)) return "null";
+      if (/\/@pdf-lib\/standard-fonts\/es\/index\.js$/.test(cleanId)) return PDF_LIB_STANDARD_FONTS_STUB;
       return cleanId.endsWith("/@pdf-lib/upng/UPNG.js") ? PDF_LIB_PNG_DECODER_STUB : null;
     },
   };

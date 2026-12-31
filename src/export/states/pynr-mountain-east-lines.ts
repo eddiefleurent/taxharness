@@ -1,10 +1,9 @@
 import { countTaxpayersAtLeastAge } from "../../tax/core/index.js";
-import { makeLineMath } from "../../tax/core/line-math.js";
-import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
-import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../tax/core/schemas.js";
+import { mulRateHalfUp, roundToWholeDollarsCents, sumSafeCents } from "../../tax/core/money.js";
+import type { FilingStatus, StateResidency, TaxReturnInputDraft, TaxYear } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
-import { stateLineCents } from "./state-field-map-kit.js";
+import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents } from "./state-field-map-kit.js";
 
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
 
@@ -134,80 +133,56 @@ export function nePyNrLines(input: TaxReturnInputDraft, s: StateReturnResult, r:
   return { fullTaxable, deduction, incomeBeforeAdjustments, increasing, decreasing };
 }
 
-const ME_STANDARD_CENTS: Record<TaxYear, Record<FilingStatus, number>> = {
-  2022: { single: 1_295_000, mfs: 1_295_000, hoh: 1_940_000, mfj: 2_590_000 },
-  2023: { single: 1_385_000, mfs: 1_385_000, hoh: 2_080_000, mfj: 2_770_000 },
-  2024: { single: 1_460_000, mfs: 1_460_000, hoh: 2_190_000, mfj: 2_920_000 },
-  2025: { single: 1_500_000, mfs: 1_500_000, hoh: 2_250_000, mfj: 3_000_000 },
-  2026: { single: 1_570_000, mfs: 1_570_000, hoh: 2_355_000, mfj: 3_140_000 },
-};
-
-const ME_SENIOR_ADDL_CENTS: Record<TaxYear, Record<FilingStatus, number>> = {
-  2022: { single: 175_000, hoh: 175_000, mfj: 140_000, mfs: 140_000 },
-  2023: { single: 185_000, hoh: 185_000, mfj: 150_000, mfs: 150_000 },
-  2024: { single: 195_000, hoh: 195_000, mfj: 155_000, mfs: 155_000 },
-  2025: { single: 200_000, hoh: 200_000, mfj: 160_000, mfs: 160_000 },
-  2026: { single: 205_000, hoh: 205_000, mfj: 165_000, mfs: 165_000 },
-};
-
-const ME_PHASE_START_CENTS: Record<TaxYear, Record<FilingStatus, number>> = {
-  2022: { single: 8_585_000, mfs: 8_585_000, hoh: 12_875_000, mfj: 17_170_000 },
-  2023: { single: 9_150_000, mfs: 9_150_000, hoh: 13_730_000, mfj: 18_305_000 },
-  2024: { single: 9_715_000, mfs: 9_715_000, hoh: 14_575_000, mfj: 19_430_000 },
-  2025: { single: 10_000_000, mfs: 10_000_000, hoh: 15_000_000, mfj: 20_005_000 },
-  2026: { single: 10_225_000, mfs: 10_225_000, hoh: 15_340_000, mfj: 20_455_000 },
-};
-
-const ME_PHASE_WIDTH_CENTS: Record<FilingStatus, number> = { single: 7_500_000, mfs: 7_500_000, hoh: 11_250_000, mfj: 15_000_000 };
-
-const ME_EXEMPTION_CENTS: Record<TaxYear, number> = { 2022: 445_000, 2023: 470_000, 2024: 500_000, 2025: 515_000, 2026: 530_000 };
-
-const ME_EXEMPTION_PHASE_START_CENTS: Record<TaxYear, Record<FilingStatus, number>> = {
-  2022: { single: 28_620_000, hoh: 31_480_000, mfj: 34_340_000, mfs: 17_170_000 },
-  2023: { single: 30_515_000, hoh: 33_565_000, mfj: 36_610_000, mfs: 18_305_000 },
-  2024: { single: 32_390_000, hoh: 35_630_000, mfj: 38_865_000, mfs: 19_432_500 },
-  2025: { single: 33_345_000, hoh: 36_675_000, mfj: 40_010_000, mfs: 20_005_000 },
-  2026: { single: 34_100_000, hoh: 37_505_000, mfj: 40_915_000, mfs: 20_457_500 },
-};
-
-const ME_EXEMPTION_PHASE_WIDTH_CENTS: Record<FilingStatus, number> = {
-  single: 12_500_000,
-  hoh: 12_500_000,
-  mfj: 12_500_000,
-  mfs: 6_250_000,
-};
-
 interface MePyNrLines {
-  fullTaxable: number;
+  federalAgi: number;
   additions: number;
   subtractions: number;
   maineAgi: number;
   deduction: number;
   exemption: number;
+  taxableIncome: number;
 }
 
-export function mePyNrLines(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): MePyNrLines {
-  const year = resolveYear(input.taxYear);
-  const status = resolveStatus(input.filingStatus);
-  const math = makeLineMath(r.federal.roundingMode);
-  const fedAgi = r.federal.agiCents;
-  const fullTaxable = stateLineCents(s, "Base") ?? s.taxableIncomeCents;
-  const baseStandard = sumSafeCents([ME_STANDARD_CENTS[year][status], ME_SENIOR_ADDL_CENTS[year][status] * seniorAndBlindCount(input)]);
-  const phaseWidth = ME_PHASE_WIDTH_CENTS[status];
-  const phaseCents = Math.min(phaseWidth, Math.max(0, sumSafeCents([fedAgi, -ME_PHASE_START_CENTS[year][status]])));
-  const deduction = sumSafeCents([baseStandard, -math.applyRationalRate(baseStandard, BigInt(phaseCents), BigInt(phaseWidth))]);
-  const baseExemption = ME_EXEMPTION_CENTS[year] * (isJoint(input) ? 2 : 1);
-  const exPhaseWidth = ME_EXEMPTION_PHASE_WIDTH_CENTS[status];
-  const exPhaseCents = Math.min(exPhaseWidth, Math.max(0, sumSafeCents([fedAgi, -ME_EXEMPTION_PHASE_START_CENTS[year][status]])));
-  const exemption = sumSafeCents([baseExemption, -math.applyRationalRate(baseExemption, BigInt(exPhaseCents), BigInt(exPhaseWidth))]);
-  if (fullTaxable <= 0) {
-    return { fullTaxable, additions: 0, subtractions: 0, maineAgi: fedAgi, deduction, exemption };
-  }
-  const impliedMeAgi = sumSafeCents([fullTaxable, deduction, exemption]);
-  const additions = Math.max(0, sumSafeCents([impliedMeAgi, -fedAgi]));
-  const subtractions = Math.max(0, sumSafeCents([fedAgi, -impliedMeAgi]));
-  const maineAgi = sumSafeCents([fedAgi, additions, -subtractions]);
-  return { fullTaxable, additions, subtractions, maineAgi, deduction, exemption };
+export function mePyNrLines(s: StateReturnResult, r: TaxCalculationResult): MePyNrLines {
+  const federalAgi = roundToWholeDollarsCents(r.federal.agiCents);
+  const maineAgi = roundToWholeDollarsCents(stateLineCents(s, "Worldwide") ?? stateLineCents(s, "1") ?? r.federal.agiCents);
+  const deduction = roundToWholeDollarsCents(stateLineCents(s, "2") ?? 0);
+  const exemption = roundToWholeDollarsCents(stateLineCents(s, "3") ?? 0);
+  return {
+    federalAgi,
+    additions: Math.max(0, sumSafeCents([maineAgi, -federalAgi])),
+    subtractions: Math.max(0, sumSafeCents([federalAgi, -maineAgi])),
+    maineAgi,
+    deduction,
+    exemption,
+    taxableIncome: Math.max(0, sumSafeCents([maineAgi, -deduction, -exemption])),
+  };
+}
+
+interface MeScheduleNrLines {
+  federalIncome: number;
+  maineIncome: number;
+  nonMaineIncome: number;
+  nonMaineModifications: number;
+  nonMaineAgi: number;
+}
+
+export function meScheduleNrLines(s: StateReturnResult, r: TaxCalculationResult, residency?: StateResidency): MeScheduleNrLines {
+  const { federalAgi, maineAgi } = mePyNrLines(s, r);
+  const maineIncome = roundToWholeDollarsCents(
+    stateLineCents(s, "Ratio") ??
+      residency?.stateSourceIncomeCents ??
+      apportionedCentsByRatio(maineAgi, apportionmentRatioOf(s, residency)),
+  );
+  const nonMaineIncome = Math.max(0, sumSafeCents([federalAgi, -maineIncome]));
+  const nonMaineAgi = Math.max(0, sumSafeCents([maineAgi, -maineIncome]));
+  return {
+    federalIncome: federalAgi,
+    maineIncome,
+    nonMaineIncome,
+    nonMaineModifications: sumSafeCents([nonMaineAgi, -nonMaineIncome]),
+    nonMaineAgi,
+  };
 }
 
 const VT_STANDARD_CENTS: Record<TaxYear, Record<FilingStatus, number>> = {
