@@ -44,6 +44,14 @@ const DC_STD_DED: Record<TaxYear, Record<FilingStatus, number>> = {
 const KY_RATES: Record<TaxYear, bigint> = { 2022: 50_000n, 2023: 45_000n, 2024: 40_000n, 2025: 40_000n, 2026: 35_000n };
 const KY_STD_DED: Record<TaxYear, number> = { 2022: 277_000, 2023: 298_000, 2024: 316_000, 2025: 327_000, 2026: 336_000 };
 
+const ID_SCHEDULES: Record<TaxYear, { singleEdges: readonly number[]; jointEdges: readonly number[]; rates: readonly number[] }> = {
+  2022: { singleEdges: [166_200, 498_700, 831_100], jointEdges: [332_400, 997_400, 1_662_200], rates: [10_000, 30_000, 45_000, 60_000] },
+  2023: { singleEdges: [448_900], jointEdges: [897_800], rates: [0, 58_000] },
+  2024: { singleEdges: [467_300], jointEdges: [934_600], rates: [0, 56_950] },
+  2025: { singleEdges: [481_100], jointEdges: [962_200], rates: [0, 53_000] },
+  2026: { singleEdges: [493_800], jointEdges: [987_600], rates: [0, 53_000] },
+};
+
 const VA_TOPS = [300_000, 500_000, 1_700_000];
 const VA_RATES = [20_000, 30_000, 50_000, 57_500];
 const VA_STD_DED_SINGLE: Record<TaxYear, number> = { 2022: 800_000, 2023: 800_000, 2024: 850_000, 2025: 875_000, 2026: 875_000 };
@@ -216,8 +224,9 @@ function oracleCoastalInterior(params: {
     const pbf = expTaxable > 0 ? 1_000 : 0;
     const groceryPerPerson = taxYear >= 2025 ? 15_500 : taxYear >= 2023 ? 12_000 : 10_000;
     const grocery = groceryPerPerson * filers;
-    const resTaxBefore = requireLine(resident.state.lines, "4", "ID").amountCents;
-    const appTaxBefore = bigRational(resTaxBefore, rNum, rDen, mode);
+    const idSched = ID_SCHEDULES[taxYear];
+    const idJoint = filingStatus === "mfj" || filingStatus === "hoh";
+    const appTaxBefore = bigBrackets(expTaxable, idJoint ? idSched.jointEdges : idSched.singleEdges, idSched.rates, mode);
     const appGrocery =
       residency === "part_year" && residentMonths !== undefined
         ? bigRational(grocery, BigInt(residentMonths), 12n, mode)
