@@ -1,8 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { ParseSpeeds, PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
+import { mapNj1040XFields } from "../../src/export/amendments/state-amendment-nj-map.js";
+import { buildStateAmendmentPackets } from "../../src/export/amendments/state-amendment-packet.js";
 import { generateAmendmentPacket, IL_1040X_FIELDS, NJ_1040X_FIELDS, NY_IT201X_FIELDS } from "../../src/export/index.js";
-import { AuditInputSchema } from "../../src/tax/index.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+import { AuditInputSchema, calculateAmendment } from "../../src/tax/index.js";
 import type { FilingStateCode } from "../../src/tax/states/registry.js";
 
 const asset = (key: string) => `assets/forms/2025/${key}.pdf`;
@@ -337,6 +340,221 @@ describe.skipIf(!federalInstalled && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEM
         expect(form.getCheckBox(`il_1040x.${IL_1040X_FIELDS.reasonFederal}`).isChecked()).toBe(true);
         expect(form.getRadioGroup(`il_1040x.${IL_1040X_FIELDS.filedFederal1040X}`).getSelected()).toBe("Yes");
       }
+    }, 60_000);
+
+    it("maps NJ-1040X wages, dividends, 1099-NEC business profit, Schedule E lines, and Line 31 medical deductions directly without a wage plug", async () => {
+      const makeNj = (opts: {
+        wages: number;
+        dividends: number;
+        nec: number;
+        partnership: number;
+        sCorp: number;
+        rents: number;
+        medical: number;
+      }) =>
+        AuditInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "NJ",
+          roundingMode: "wholeDollar",
+          federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
+          w2s: [
+            {
+              id: "w1",
+              owner: "primary",
+              employer: "Garden State Tech",
+              box1WagesCents: opts.wages * 100,
+              box2FedWithheldCents: 1_800_000,
+              state: "NJ",
+              box16StateWagesCents: opts.wages * 100,
+              box17StateWithheldCents: 450_000,
+            },
+          ],
+          form1099Divs: [{ id: "d1", payer: "Index Fund", box1aOrdinaryDividendsCents: opts.dividends * 100 }],
+          form1099Necs: [{ id: "n1", payer: "Client LLC", box1NonemployeeCompensationCents: opts.nec * 100 }],
+          k1s: [
+            { id: "k1p", owner: "primary", entityName: "Alpha LP", entityType: "P", nonpassiveIncomeCents: opts.partnership * 100 },
+            { id: "k1s", owner: "primary", entityName: "Beta Inc", entityType: "S", nonpassiveIncomeCents: opts.sCorp * 100 },
+          ],
+          scheduleEOrdinaryIncomeCents: opts.rents * 100,
+          scheduleA: { medicalExpensesCents: opts.medical * 100 },
+        });
+
+      const origSpec = { wages: 85_000, dividends: 4_000, nec: 12_000, partnership: 6_000, sCorp: 5_000, rents: 3_000, medical: 8_000 };
+      const amndSpec = { wages: 85_000, dividends: 7_000, nec: 15_000, partnership: 9_000, sCorp: 5_000, rents: 4_500, medical: 11_000 };
+      const original = makeNj(origSpec);
+      const corrected = makeNj(amndSpec);
+      const before = calculateReturn(original);
+      const after = calculateReturn(corrected);
+      const report = calculateAmendment(
+        corrected,
+        {
+          original,
+          previouslyAdjusted: false,
+          paidCents: 0,
+          overpaymentCents: 0,
+          statePayments: { NJ: { paidCents: 0, overpaymentCents: 0 } },
+          reason: "income",
+          confirmed: true,
+        },
+        calculateReturn,
+      );
+      const packets = await buildStateAmendmentPackets({ input: corrected, before, after, report, loadTemplate: loadAllTemplates });
+      const sp = packets[0];
+      expect(sp?.tier).toBe("official");
+      expect(sp?.fallback).toBe(false);
+      expect(sp?.warnings).toEqual([]);
+      if (!sp) return;
+
+      const doc = await PDFDocument.load(sp.pdf, { parseSpeed: ParseSpeeds.Fastest });
+      const form = doc.getForm();
+      const val = (f: string) => form.getTextField(`nj_1040x.${f}`).getText();
+
+      const origGross = origSpec.wages + origSpec.dividends + origSpec.nec + origSpec.partnership + origSpec.sCorp + origSpec.rents;
+      const amndGross = amndSpec.wages + amndSpec.dividends + amndSpec.nec + amndSpec.partnership + amndSpec.sCorp + amndSpec.rents;
+      const origMedicalDed = Math.max(0, origSpec.medical - Math.round(origGross * 0.02));
+      const amndMedicalDed = Math.max(0, amndSpec.medical - Math.round(amndGross * 0.02));
+
+      expect(val(NJ_1040X_FIELDS.wagesOrigDollars)).toBe(String(origSpec.wages));
+      expect(val(NJ_1040X_FIELDS.wagesAmendedDollars)).toBe(String(amndSpec.wages));
+      expect(val(NJ_1040X_FIELDS.dividendsOrigDollars)).toBe(String(origSpec.dividends));
+      expect(val(NJ_1040X_FIELDS.dividendsAmendedDollars)).toBe(String(amndSpec.dividends));
+      expect(val(NJ_1040X_FIELDS.businessOrigDollars)).toBe(String(origSpec.nec));
+      expect(val(NJ_1040X_FIELDS.businessAmendedDollars)).toBe(String(amndSpec.nec));
+      expect(val(NJ_1040X_FIELDS.partnershipOrigDollars)).toBe(String(origSpec.partnership));
+      expect(val(NJ_1040X_FIELDS.partnershipAmendedDollars)).toBe(String(amndSpec.partnership));
+      expect(val(NJ_1040X_FIELDS.sCorpOrigDollars)).toBe(String(origSpec.sCorp));
+      expect(val(NJ_1040X_FIELDS.sCorpAmendedDollars)).toBe(String(amndSpec.sCorp));
+      expect(val(NJ_1040X_FIELDS.rentsOrigDollars)).toBe(String(origSpec.rents));
+      expect(val(NJ_1040X_FIELDS.rentsAmendedDollars)).toBe(String(amndSpec.rents));
+      expect(val(NJ_1040X_FIELDS.totalIncomeOrigDollars)).toBe(String(origGross));
+      expect(val(NJ_1040X_FIELDS.totalIncomeAmendedDollars)).toBe(String(amndGross));
+      expect(val(NJ_1040X_FIELDS.grossIncomeOrigDollars)).toBe(String(origGross));
+      expect(val(NJ_1040X_FIELDS.grossIncomeAmendedDollars)).toBe(String(amndGross));
+      expect(val(NJ_1040X_FIELDS.exemptionsOrigDollars)).toBe("1000");
+      expect(val(NJ_1040X_FIELDS.exemptionsAmendedDollars)).toBe("1000");
+      expect(val(NJ_1040X_FIELDS.medicalOrigDollars)).toBe(String(origMedicalDed));
+      expect(val(NJ_1040X_FIELDS.medicalAmendedDollars)).toBe(String(amndMedicalDed));
+      expect(val(NJ_1040X_FIELDS.totalDeductionsOrigDollars)).toBe(String(1000 + origMedicalDed));
+      expect(val(NJ_1040X_FIELDS.totalDeductionsAmendedDollars)).toBe(String(1000 + amndMedicalDed));
+      expect(val(NJ_1040X_FIELDS.taxableBeforePropOrigDollars)).toBe(String(origGross - 1000 - origMedicalDed));
+      expect(val(NJ_1040X_FIELDS.taxableBeforePropAmendedDollars)).toBe(String(amndGross - 1000 - amndMedicalDed));
+      expect(val(NJ_1040X_FIELDS.taxableOrigDollars)).toBe(String(origGross - 1000 - origMedicalDed));
+      expect(val(NJ_1040X_FIELDS.taxableAmendedDollars)).toBe(String(amndGross - 1000 - amndMedicalDed));
+    }, 60_000);
+
+    it("passes NJ-1040X floorZero line-sum checks when medical deductions exceed gross income", async () => {
+      const makeZeroTaxable = (wagesDollars: number, medicalDollars: number) =>
+        AuditInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "NJ",
+          roundingMode: "wholeDollar",
+          federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
+          w2s: [
+            {
+              id: "w1",
+              owner: "primary",
+              employer: "Local Co",
+              box1WagesCents: wagesDollars * 100,
+              box2FedWithheldCents: 100_000,
+              state: "NJ",
+              box16StateWagesCents: wagesDollars * 100,
+              box17StateWithheldCents: 50_000,
+            },
+          ],
+          scheduleA: { medicalExpensesCents: medicalDollars * 100 },
+        });
+      const packet = await generateAmendmentPacket(
+        makeZeroTaxable(22_000, 30_000),
+        {
+          original: makeZeroTaxable(22_000, 10_000),
+          previouslyAdjusted: false,
+          paidCents: 0,
+          overpaymentCents: 0,
+          statePayments: { NJ: { paidCents: 0, overpaymentCents: 0 } },
+          reason: "deductions",
+          confirmed: true,
+        },
+        loadAllTemplates,
+      );
+      const sp = packet.statePackets[0];
+      expect(sp?.tier).toBe("official");
+      expect(sp?.fallback).toBe(false);
+      if (sp) {
+        const doc = await PDFDocument.load(sp.pdf, { parseSpeed: ParseSpeeds.Fastest });
+        const form = doc.getForm();
+        expect(form.getTextField(`nj_1040x.${NJ_1040X_FIELDS.taxableBeforePropAmendedDollars}`).getText()).toBe("0");
+        expect(form.getTextField(`nj_1040x.${NJ_1040X_FIELDS.taxableAmendedDollars}`).getText()).toBe("0");
+      }
+    }, 60_000);
+
+    it("emits an advisory warning and falls back to Tier 2 worksheet when NJ PTET-ADD creates an unmapped NJ-1040X income residual", async () => {
+      const makePtetNj = (ptetDollars: number) =>
+        AuditInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          state: "NJ",
+          roundingMode: "wholeDollar",
+          federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
+          w2s: [
+            {
+              id: "w1",
+              owner: "primary",
+              employer: "Garden State LLC",
+              box1WagesCents: 8_000_000,
+              box2FedWithheldCents: 1_500_000,
+              state: "NJ",
+              box16StateWagesCents: 8_000_000,
+              box17StateWithheldCents: 350_000,
+            },
+          ],
+          k1s: [
+            {
+              id: "k1",
+              owner: "primary",
+              entityName: "NJ PassThrough LP",
+              entityType: "P",
+              nonpassiveIncomeCents: 2_000_000,
+              ptetElections:
+                ptetDollars > 0 ? [{ state: "NJ", entityPtetPaidCents: ptetDollars * 100, ownerCreditCents: ptetDollars * 100 }] : [],
+            },
+          ],
+        });
+      const original = makePtetNj(0);
+      const corrected = makePtetNj(4_000);
+      const before = calculateReturn(original);
+      const after = calculateReturn(corrected);
+      const report = calculateAmendment(
+        corrected,
+        {
+          original,
+          previouslyAdjusted: false,
+          paidCents: 0,
+          overpaymentCents: 0,
+          statePayments: { NJ: { paidCents: 0, overpaymentCents: 0 } },
+          reason: "income",
+          confirmed: true,
+        },
+        calculateReturn,
+      );
+      const stateReport = report.states.find((s) => s.code === "NJ");
+      expect(stateReport).toBeDefined();
+      if (stateReport) {
+        const mapped = mapNj1040XFields(corrected, before.state, after.state, stateReport, report);
+        expect(mapped.text[NJ_1040X_FIELDS.wagesOrigDollars]).toBe("80000");
+        expect(mapped.text[NJ_1040X_FIELDS.wagesAmendedDollars]).toBe("80000");
+        expect(mapped.text[NJ_1040X_FIELDS.partnershipAmendedDollars]).toBe("20000");
+        expect(mapped.warnings.some((w) => w.startsWith("NJ_1040X_UNMAPPED_INCOME_RESIDUAL:"))).toBe(true);
+      }
+
+      const packets = await buildStateAmendmentPackets({ input: corrected, before, after, report, loadTemplate: loadAllTemplates });
+      const sp = packets[0];
+      expect(sp?.tier).toBe("worksheet");
+      expect(sp?.fallback).toBe(true);
+      expect(sp?.fallbackReason).toMatch(/reconciliation check failed/i);
+      expect(sp?.warnings.some((w) => w.startsWith("NJ_1040X_UNMAPPED_INCOME_RESIDUAL:"))).toBe(true);
+      expect(sp?.warnings.some((w) => w.includes("NOT A FILEABLE TAX FORM"))).toBe(true);
     }, 60_000);
   },
 );

@@ -167,8 +167,29 @@ function planOfficialStateAmendedForms(args: {
           pageIndices: NJ_1040X_FORM_PAGE_INDICES,
           expectedTemplateSha256: NJ_1040X_2025_TEMPLATE_SHA256,
           reconcileFields: reconcilePairs(values, [
-            F.totalTaxOrigDollars,
-            F.totalTaxAmendedDollars,
+            ...(
+              [
+                "wages",
+                "interest",
+                "dividends",
+                "business",
+                "gains",
+                "pension",
+                "partnership",
+                "sCorp",
+                "rents",
+                "otherIncome",
+                "totalIncome",
+                "grossIncome",
+                "exemptions",
+                "medical",
+                "totalDeductions",
+                "taxableBeforeProp",
+                "propTaxDed",
+                "taxable",
+                "totalTax",
+              ] as const
+            ).flatMap((b) => [F[`${b}OrigDollars`], F[`${b}AmendedDollars`]]),
             F.priorPaidOrigDollars,
             F.priorPaidDollars,
             F.priorOverpaymentDollars,
@@ -178,6 +199,7 @@ function planOfficialStateAmendedForms(args: {
             F.refundDollars,
           ]),
           reconcileRadios: reconcileRadioPairs(values, [F.filingStatusOrig, F.filingStatusAmended]),
+          reconcileLineSums: RESIDENT_AMENDMENT_LINE_SUMS.NJ,
         },
       ],
     };
@@ -296,6 +318,7 @@ export async function buildStateAmendmentPackets(args: {
             }
             const mismatch = verifyReconciliation(entry, filled.readback);
             if (mismatch) {
+              warnings.push(...entry.values.warnings);
               failureReason = `Official ${formName} reconciliation check failed (${mismatch}); included the structured ${code} amendment worksheet instead.`;
               break;
             }

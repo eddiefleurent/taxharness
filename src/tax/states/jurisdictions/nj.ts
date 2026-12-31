@@ -112,14 +112,15 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
     );
     const businessCents = njNetProfitsFromBusinessCents(federal, imported.scheduleCNetProfitCents);
     const structuredScheduleE = structuredScheduleEStateAmounts(input, math);
-    const supplementalCents = line(
+    const partnershipCents = Math.max(0, structuredScheduleE.k1PartnershipCents);
+    const sCorpCents = Math.max(0, structuredScheduleE.k1SCorpCents);
+    const rentsRoyaltiesCents = line(
       sumSafeCents([
         Math.max(0, sumSafeCents([input.scheduleEOrdinaryIncomeCents, imported.miscScheduleECents])),
-        Math.max(0, structuredScheduleE.k1PartnershipCents),
-        Math.max(0, structuredScheduleE.k1SCorpCents),
         Math.max(0, structuredScheduleE.rentalNetCents),
       ]),
     );
+    const supplementalCents = sumSafeCents([partnershipCents, sCorpCents, rentsRoyaltiesCents]);
     const pensionCents = line(federal.taxableIraAndPensionCents ?? 0);
     const otherCents = njTaxableOtherIncomeCents(input, federal, math);
     const ptetAddbackCents = ptetAddbackForStateCents(input, "NJ", math);
@@ -234,6 +235,11 @@ export const NJ_STATE_MODULE: StateModule<"NJ"> = {
         ...(businessCents > 0 ? [{ line: "18", label: "Net profits from business", amountCents: businessCents }] : []),
         { line: "19", label: "Net gains from disposition of property", amountCents: gainsCents },
         { line: "20a", label: "Taxable pensions, annuities, and IRA withdrawals", amountCents: pensionCents },
+        ...(partnershipCents > 0 ? [{ line: "21", label: "Distributive share of partnership income", amountCents: partnershipCents }] : []),
+        ...(sCorpCents > 0 ? [{ line: "22", label: "Net pro rata share of S corporation income", amountCents: sCorpCents }] : []),
+        ...(rentsRoyaltiesCents > 0
+          ? [{ line: "23", label: "Net gains or income from rents, royalties, patents, and copyrights", amountCents: rentsRoyaltiesCents }]
+          : []),
         { line: "25", label: "Other income", amountCents: otherCents },
         ...(ptetAddbackCents > 0
           ? [{ line: "PTET-ADD", label: "New Jersey PTET federal deduction add-back", amountCents: ptetAddbackCents }]

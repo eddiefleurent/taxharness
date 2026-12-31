@@ -17,6 +17,14 @@ export const NJ_1040X_FIELDS = {
   interestOrigCents: "17s",
   interestAmendedDollars: "17a",
   interestAmendedCents: "17sa",
+  dividendsOrigDollars: "171122",
+  dividendsOrigCents: "17s1122",
+  dividendsAmendedDollars: "17a1122",
+  dividendsAmendedCents: "17sa1122",
+  businessOrigDollars: "15a",
+  businessOrigCents: "15s",
+  businessAmendedDollars: "15aa",
+  businessAmendedCents: "15sa",
   gainsOrigDollars: "16a",
   gainsOrigCents: "16s",
   gainsAmendedDollars: "16aa",
@@ -25,6 +33,18 @@ export const NJ_1040X_FIELDS = {
   pensionOrigCents: "18s",
   pensionAmendedDollars: "18a",
   pensionAmendedCents: "18sa",
+  partnershipOrigDollars: "19",
+  partnershipOrigCents: "19s",
+  partnershipAmendedDollars: "19a",
+  partnershipAmendedCents: "19sa",
+  sCorpOrigDollars: "20a",
+  sCorpOrigCents: "20s",
+  sCorpAmendedDollars: "20aa",
+  sCorpAmendedCents: "20sa",
+  rentsOrigDollars: "21",
+  rentsOrigCents: "21s",
+  rentsAmendedDollars: "21a",
+  rentsAmendedCents: "21sa",
   otherIncomeOrigDollars: "24",
   otherIncomeOrigCents: "24s",
   otherIncomeAmendedDollars: "24a",
@@ -53,6 +73,10 @@ export const NJ_1040X_FIELDS = {
   exemptionsOrigCents: "28cs",
   exemptionsAmendedDollars: "28ca",
   exemptionsAmendedCents: "28csa",
+  medicalOrigDollars: "29",
+  medicalOrigCents: "29s",
+  medicalAmendedDollars: "29a",
+  medicalAmendedCents: "29sa",
   totalDeductionsOrigDollars: "371312",
   totalDeductionsOrigCents: "37s371312",
   totalDeductionsAmendedDollars: "38aa5533",
@@ -159,18 +183,27 @@ function splitDollarsCents(cents: number, allowNegative = false): [string, strin
 
 function njIncomeBreakdown(state: StateReturnResult) {
   const gross = stateLineCents(state, "29") ?? state.taxableIncomeCents;
+  const wages = stateLineCents(state, "15") ?? 0;
   const interest = stateLineCents(state, "16a") ?? 0;
+  const dividends = stateLineCents(state, "17") ?? 0;
+  const business = stateLineCents(state, "18") ?? 0;
   const gains = stateLineCents(state, "19") ?? 0;
   const pension = stateLineCents(state, "20a") ?? 0;
+  const partnership = stateLineCents(state, "21") ?? 0;
+  const sCorp = stateLineCents(state, "22") ?? 0;
+  const rents = stateLineCents(state, "23") ?? 0;
   const other = stateLineCents(state, "25") ?? 0;
   const pensionExcl = stateLineCents(state, "28a") ?? 0;
   const otherExcl = stateLineCents(state, "28b") ?? 0;
   const totalExcl = sumSafeCents([pensionExcl, otherExcl]);
-  const totalIncome = sumSafeCents([gross, totalExcl]);
-  const wages = Math.max(0, sumSafeCents([totalIncome, -interest, -gains, -pension, -other]));
+  const totalIncome = stateLineCents(state, "27") ?? sumSafeCents([gross, totalExcl]);
+  const mappedIncome = sumSafeCents([wages, interest, dividends, business, gains, pension, partnership, sCorp, rents, other]);
+  const incomeResidual = sumSafeCents([totalIncome, -mappedIncome]);
   const exemptions = stateLineCents(state, "30") ?? 0;
+  const medical = stateLineCents(state, "31") ?? 0;
+  const totalDeductions = sumSafeCents([exemptions, medical]);
   const propTaxDed = stateLineCents(state, "41") ?? 0;
-  const taxableBeforeProp = Math.max(0, sumSafeCents([gross, -exemptions]));
+  const taxableBeforeProp = Math.max(0, sumSafeCents([gross, -totalDeductions]));
   const ostc = otherStateCreditCentsOf(state);
   const taxBeforeCredits = stateLineCents(state, "43") ?? sumSafeCents([state.totalTaxCents, ostc]);
   const balance = Math.max(0, sumSafeCents([taxBeforeCredits, -ostc]));
@@ -180,15 +213,23 @@ function njIncomeBreakdown(state: StateReturnResult) {
   return {
     wages,
     interest,
+    dividends,
+    business,
     gains,
     pension,
+    partnership,
+    sCorp,
+    rents,
     other,
     totalIncome,
+    incomeResidual,
     pensionExcl,
     otherExcl,
     totalExcl,
     gross,
     exemptions,
+    medical,
+    totalDeductions,
     taxableBeforeProp,
     propTaxDed,
     ostc,
@@ -238,10 +279,20 @@ export function mapNj1040XFields(
   setPair(F.wagesAmendedDollars, F.wagesAmendedCents, amnd.wages);
   setPair(F.interestOrigDollars, F.interestOrigCents, orig.interest);
   setPair(F.interestAmendedDollars, F.interestAmendedCents, amnd.interest);
+  setPair(F.dividendsOrigDollars, F.dividendsOrigCents, orig.dividends);
+  setPair(F.dividendsAmendedDollars, F.dividendsAmendedCents, amnd.dividends);
+  setPair(F.businessOrigDollars, F.businessOrigCents, orig.business);
+  setPair(F.businessAmendedDollars, F.businessAmendedCents, amnd.business);
   setPair(F.gainsOrigDollars, F.gainsOrigCents, orig.gains);
   setPair(F.gainsAmendedDollars, F.gainsAmendedCents, amnd.gains);
   setPair(F.pensionOrigDollars, F.pensionOrigCents, orig.pension);
   setPair(F.pensionAmendedDollars, F.pensionAmendedCents, amnd.pension);
+  setPair(F.partnershipOrigDollars, F.partnershipOrigCents, orig.partnership);
+  setPair(F.partnershipAmendedDollars, F.partnershipAmendedCents, amnd.partnership);
+  setPair(F.sCorpOrigDollars, F.sCorpOrigCents, orig.sCorp);
+  setPair(F.sCorpAmendedDollars, F.sCorpAmendedCents, amnd.sCorp);
+  setPair(F.rentsOrigDollars, F.rentsOrigCents, orig.rents);
+  setPair(F.rentsAmendedDollars, F.rentsAmendedCents, amnd.rents);
   setPair(F.otherIncomeOrigDollars, F.otherIncomeOrigCents, orig.other);
   setPair(F.otherIncomeAmendedDollars, F.otherIncomeAmendedCents, amnd.other);
   setPair(F.totalIncomeOrigDollars, F.totalIncomeOrigCents, orig.totalIncome);
@@ -262,8 +313,10 @@ export function mapNj1040XFields(
   setPair(F.grossIncomeAmendedDollars, F.grossIncomeAmendedCents, amnd.gross);
   setPair(F.exemptionsOrigDollars, F.exemptionsOrigCents, orig.exemptions);
   setPair(F.exemptionsAmendedDollars, F.exemptionsAmendedCents, amnd.exemptions);
-  setPair(F.totalDeductionsOrigDollars, F.totalDeductionsOrigCents, orig.exemptions);
-  setPair(F.totalDeductionsAmendedDollars, F.totalDeductionsAmendedCents, amnd.exemptions);
+  setPair(F.medicalOrigDollars, F.medicalOrigCents, orig.medical);
+  setPair(F.medicalAmendedDollars, F.medicalAmendedCents, amnd.medical);
+  setPair(F.totalDeductionsOrigDollars, F.totalDeductionsOrigCents, orig.totalDeductions);
+  setPair(F.totalDeductionsAmendedDollars, F.totalDeductionsAmendedCents, amnd.totalDeductions);
   setPair(F.taxableBeforePropOrigDollars, F.taxableBeforePropOrigCents, orig.taxableBeforeProp);
   setPair(F.taxableBeforePropAmendedDollars, F.taxableBeforePropAmendedCents, amnd.taxableBeforeProp);
   setPair(F.propTaxDedOrigDollars, F.propTaxDedOrigCents, orig.propTaxDed);
@@ -319,5 +372,16 @@ export function mapNj1040XFields(
     [F.filingStatusAmended]: NJ_1040X_AMENDED_STATUS[status],
   };
 
-  return { text, checkboxes: {}, radios, warnings: [] };
+  const warnings: string[] = [];
+  for (const [column, residual] of [
+    ["Original", orig.incomeResidual],
+    ["Amended", amnd.incomeResidual],
+  ] as const) {
+    if (residual !== 0) {
+      warnings.push(
+        `NJ_1040X_UNMAPPED_INCOME_RESIDUAL: NJ-1040X ${column} Column Line 27 total income differs from mapped income lines by $${(residual / 100).toFixed(2)} (e.g., PTET-ADD or unmapped income line); verify and transfer using the structured NJ amendment worksheet.`,
+      );
+    }
+  }
+  return { text, checkboxes: {}, radios, warnings };
 }
