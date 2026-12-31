@@ -274,7 +274,11 @@ describe("CI workflow: GitHub-hosted ubuntu-24.04-arm posture and PR fast path",
 describe("verify aggregator behavior: PR accepts only pr-check, full-suite events require every sharded job", () => {
   function verifyRun(eventName: string, overrides: Record<string, string> = {}): { status: number | null; output: string } {
     const script = stepRun("verify", "Verify all required checks succeeded");
-    const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, EVENT_NAME: eventName };
+    const env: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH,
+      EVENT_NAME: eventName,
+      PR_LANES: eventName === "pull_request" ? '["checks"]' : "",
+    };
     for (const jobId of VERIFIED_JOBS) {
       const isPrJob = (PR_ONLY_JOBS as readonly string[]).includes(jobId);
       const runs = jobId === EVERY_EVENT_JOB || (eventName === "pull_request") === isPrJob;

@@ -241,6 +241,7 @@ describe("lifecycle reconciliation review regressions", () => {
     const csv1 = CapitalLotSchema.parse({
       ...lotBase,
       id: "csv-1",
+      accountLast4: "1111",
       description: "5 sh VTI",
       proceedsCents: 120_000,
       costBasisCents: 100_000,
@@ -248,6 +249,7 @@ describe("lifecycle reconciliation review regressions", () => {
     const csv2 = CapitalLotSchema.parse({
       ...lotBase,
       id: "csv-2",
+      accountLast4: "2222",
       description: "7 sh VOO",
       proceedsCents: 220_000,
       costBasisCents: 200_000,
@@ -289,7 +291,7 @@ describe("lifecycle reconciliation review regressions", () => {
     });
   });
 
-  it("does not let an accountless corrected draft lot supersede multiple existing lots", () => {
+  it("does not let an accountless corrected draft lot supersede multiple existing statements", () => {
     const baseLot = {
       broker: "Vanguard",
       dateAcquired: "2023-01-10",
@@ -300,8 +302,22 @@ describe("lifecycle reconciliation review regressions", () => {
     };
     const base = draftOf({
       capitalLots: [
-        CapitalLotSchema.parse({ ...baseLot, id: "base-1", description: "5 sh VTI", proceedsCents: 120_000, costBasisCents: 100_000 }),
-        CapitalLotSchema.parse({ ...baseLot, id: "base-2", description: "7 sh VOO", proceedsCents: 220_000, costBasisCents: 200_000 }),
+        CapitalLotSchema.parse({
+          ...baseLot,
+          id: "base-1",
+          accountLast4: "1111",
+          description: "5 sh VTI",
+          proceedsCents: 120_000,
+          costBasisCents: 100_000,
+        }),
+        CapitalLotSchema.parse({
+          ...baseLot,
+          id: "base-2",
+          accountLast4: "2222",
+          description: "7 sh VOO",
+          proceedsCents: 220_000,
+          costBasisCents: 200_000,
+        }),
       ],
     });
     const incoming = draftOf({

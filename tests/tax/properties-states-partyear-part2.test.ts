@@ -409,4 +409,136 @@ describe("part-year review findings: out-of-state losses, SC/HI/KY/AL/WI statuto
       },
     });
   });
+
+  it("MT gates resident-only EITC out of nonresident apportionment on single-ratio and dual-ratio paths while keeping part-year proration", () => {
+    const roundHalfUp = (num: bigint, den: bigint): number => Number((2n * num + den) / (2n * den));
+    const mtTwoBracketTaxOracle = (taxYear: 2025 | 2026, taxableCents: number, netLtcgCents: number): { ord: number; ltcg: number } => {
+      const edge = taxYear === 2025 ? 2_110_000 : 4_750_000;
+      const topRate = taxYear === 2025 ? 59_000n : 56_500n;
+      const ltcgTaxable = Math.min(taxableCents, Math.max(0, netLtcgCents));
+      const ordTaxable = taxableCents - ltcgTaxable;
+      const lowOrd = Math.min(ordTaxable, edge);
+      const highOrd = Math.max(0, ordTaxable - edge);
+      const ord = roundHalfUp(BigInt(lowOrd) * 47_000n + BigInt(highOrd) * topRate, 1_000_000n);
+      const lowerRoom = Math.max(0, edge - ordTaxable);
+      const ltcgLow = Math.min(ltcgTaxable, lowerRoom);
+      const ltcgHigh = ltcgTaxable - ltcgLow;
+      const ltcg = roundHalfUp(BigInt(ltcgLow) * 30_000n, 1_000_000n) + roundHalfUp(BigInt(ltcgHigh) * 41_000n, 1_000_000n);
+      return { ord, ltcg };
+    };
+    const mtClampedRatioOracle = (numCents: number, denCents: number): { num: bigint; den: bigint } => {
+      if (denCents <= 0 || numCents <= 0) return { num: 0n, den: 1n };
+      if (numCents >= denCents) return { num: 1n, den: 1n };
+      return { num: BigInt(roundHalfUp(1_000_000n * BigInt(numCents), BigInt(denCents))), den: 1_000_000n };
+    };
+    const eicBase = {
+      qualifyingChildrenCount: 3,
+      meetsAgeAndResidencyRules: true,
+      allRequiredSsnsValidForEmployment: true,
+      mfsSeparatedSpouseException: false,
+    };
+    for (const taxYear of [2025, 2026] as const) {
+      const eitcRatePct = taxYear === 2025 ? 10n : 20n;
+      runProperty({
+        name: `MT ${taxYear} nonresident vs part-year EITC Path A`,
+        runs: 24,
+        baseSeed: 0x4d54_e100 + taxYear,
+        generate: (rng) => ({ wagesCents: rng.cents(18_000, 42_000, false), bp: rng.int(1_000, 9_000) }),
+        check: ({ wagesCents, bp }) => {
+          const base: TaxReturnInputDraft = { ...draft("MT", taxYear, "single", "cents", wagesCents), earnedIncomeCredit: eicBase };
+          const fullYear = calculateReturn(base);
+          expect(fullYear.federal.earnedIncomeCreditCents).toBeGreaterThan(0);
+          const expectedFullEitc = roundHalfUp(BigInt(fullYear.federal.earnedIncomeCreditCents) * eitcRatePct, 100n);
+          const { ord } = mtTwoBracketTaxOracle(taxYear, fullYear.state.taxableIncomeCents, 0);
+          expect(fullYear.state.totalTaxCents).toBe(Math.max(0, ord - expectedFullEitc));
+          expect(fullYear.state.refundableCreditsCents ?? 0).toBe(Math.max(0, expectedFullEitc - ord));
+
+          const nrRow = rowFor(base, { state: "MT", residency: "nonresident", apportionmentRatio: bp / 10_000 });
+          const expectedNrTax = roundHalfUp(BigInt(ord) * BigInt(bp), 10_000n);
+          expect(nrRow.totalTaxCents).toBe(expectedNrTax);
+          expect(nrRow.refundableCreditsCents ?? 0).toBe(0);
+          expect(codes(nrRow.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+
+          const pyRow = rowFor(base, { state: "MT", residency: "part_year", apportionmentRatio: bp / 10_000 });
+          expect(pyRow.totalTaxCents).toBe(roundHalfUp(BigInt(fullYear.state.totalTaxCents) * BigInt(bp), 10_000n));
+          expect(pyRow.refundableCreditsCents ?? 0).toBe(
+            roundHalfUp(BigInt(fullYear.state.refundableCreditsCents ?? 0) * BigInt(bp), 10_000n),
+          );
+          if ((fullYear.state.refundableCreditsCents ?? 0) > 0) {
+            expect(codes(pyRow.warnings)).toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+          }
+        },
+      });
+
+      runProperty({
+        name: `MT ${taxYear} nonresident vs part-year EITC Path B`,
+        runs: 24,
+        baseSeed: 0x4d54_e200 + taxYear,
+        generate: (rng) => ({
+          wagesCents: rng.cents(18_000, 38_000, false),
+          gainCents: rng.cents(1_000, 6_000, false),
+          mtOrdBp: rng.int(1_000, 9_000),
+          mtGainBp: rng.int(1_000, 9_000),
+        }),
+        check: ({ wagesCents, gainCents, mtOrdBp, mtGainBp }) => {
+          const base: TaxReturnInputDraft = {
+            ...draft("MT", taxYear, "single", "cents", wagesCents),
+            capitalLots: [ltcgLot(gainCents, "long")],
+            earnedIncomeCredit: eicBase,
+          };
+          const fullYear = calculateReturn(base);
+          expect(fullYear.federal.earnedIncomeCreditCents).toBeGreaterThan(0);
+          const mtOrdCents = roundHalfUp(BigInt(wagesCents) * BigInt(mtOrdBp), 10_000n);
+          const mtGainCents = roundHalfUp(BigInt(gainCents) * BigInt(mtGainBp), 10_000n);
+          const mtTotalCents = mtOrdCents + mtGainCents;
+          const { ord, ltcg } = mtTwoBracketTaxOracle(taxYear, fullYear.state.taxableIncomeCents, gainCents);
+          const ordRatio = mtClampedRatioOracle(mtOrdCents, wagesCents);
+          const ltcgRatio = mtClampedRatioOracle(mtGainCents, gainCents);
+          const grossDualTax =
+            roundHalfUp(BigInt(ord) * ordRatio.num, ordRatio.den) + roundHalfUp(BigInt(ltcg) * ltcgRatio.num, ltcgRatio.den);
+
+          const nrRow = rowFor(base, {
+            state: "MT",
+            residency: "nonresident",
+            stateSourceIncomeCents: mtTotalCents,
+            stateSourceLongTermCapitalGainCents: mtGainCents,
+          });
+          expect(nrRow.totalTaxCents).toBe(grossDualTax);
+          expect(nrRow.refundableCreditsCents ?? 0).toBe(0);
+          expect(codes(nrRow.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+
+          const pyRow = rowFor(base, {
+            state: "MT",
+            residency: "part_year",
+            stateSourceIncomeCents: mtTotalCents,
+            stateSourceLongTermCapitalGainCents: mtGainCents,
+          });
+          const expectedFullEitc = roundHalfUp(BigInt(fullYear.federal.earnedIncomeCreditCents) * eitcRatePct, 100n);
+          const proratedEitc = roundHalfUp(BigInt(expectedFullEitc) * BigInt(mtTotalCents), BigInt(wagesCents + gainCents));
+          expect(pyRow.totalTaxCents).toBe(Math.max(0, grossDualTax - proratedEitc));
+          expect(pyRow.refundableCreditsCents ?? 0).toBe(Math.max(0, proratedEitc - grossDualTax));
+          expect(codes(pyRow.warnings)).toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+        },
+      });
+    }
+
+    const lossBase: TaxReturnInputDraft = {
+      ...draft("MT", 2026, "single", "cents", 3_000_000),
+      scheduleCNetProfitCents: -1_000_000,
+      earnedIncomeCredit: eicBase,
+    };
+    const nrLossPathA = rowFor(lossBase, { state: "MT", residency: "nonresident", stateSourceIncomeCents: 3_000_000 });
+    expect(codes(nrLossPathA.warnings)).toContain("STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW");
+    expect(codes(nrLossPathA.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+    expect(nrLossPathA.refundableCreditsCents ?? 0).toBe(0);
+    const nrLossPathB = rowFor(lossBase, {
+      state: "MT",
+      residency: "nonresident",
+      stateSourceIncomeCents: 3_000_000,
+      stateSourceLongTermCapitalGainCents: 0,
+    });
+    expect(codes(nrLossPathB.warnings)).toContain("STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW");
+    expect(codes(nrLossPathB.warnings)).not.toContain("STATE_PART_YEAR_CREDIT_PRORATION");
+    expect(nrLossPathB.refundableCreditsCents ?? 0).toBe(0);
+  });
 });
