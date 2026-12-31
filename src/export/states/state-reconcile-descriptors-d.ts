@@ -45,7 +45,10 @@ export const ND_ND1_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
 ];
 
 export const ME_1040ME_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
-  { field: ME_1040ME_FIELDS.federalAgi, expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).federalAgi : undefined) },
+  {
+    field: ME_1040ME_FIELDS.federalAgi,
+    expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).federalAgi : r.federal.agiCents),
+  },
   { field: ME_1040ME_FIELDS.additions, expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).additions : undefined) },
   { field: ME_1040ME_FIELDS.subtractions, expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).subtractions : undefined) },
   {
@@ -56,7 +59,7 @@ export const ME_1040ME_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
   { field: ME_1040ME_FIELDS.exemption, expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).exemption : undefined) },
   {
     field: ME_1040ME_FIELDS.taxableIncome,
-    expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).taxableIncome : undefined),
+    expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).taxableIncome : s.taxableIncomeCents),
   },
   { field: ME_1040ME_FIELDS.totalTax, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? s.totalTaxCents : undefined), whenPresent: true },
 ];
