@@ -22,7 +22,17 @@ import {
   windowStart,
 } from "./wash-sale-holdings.js";
 import { SHARE_SCALE, WASH_SALE_WINDOW_DAYS } from "./wash-sale-ledger.js";
-import { closesCycle, isSale, proRata, revise, type Sale, splitReplacement } from "./wash-sale-revisions.js";
+import {
+  closesCycle,
+  createWashSaleChainBudget,
+  isSale,
+  proRata,
+  revise,
+  type Sale,
+  takeReplacementUnits,
+  type WashSaleChainBudget,
+  type WashSaleChainLimits,
+} from "./wash-sale-revisions.js";
 import { applyWashSaleRollover, priorDeferredWash, type WashSaleRolloverSummary } from "./wash-sale-rollover.js";
 
 export { shareOfCents } from "./wash-sale-holdings.js";
@@ -61,6 +71,7 @@ export interface WashSaleChainResult {
   permanentIraDisallowedCents: number;
   eligibleIds: ReadonlySet<string>;
   rollover?: WashSaleRolloverSummary;
+  truncated?: boolean;
 }
 
 function compareSales(a: Sale, b: Sale): number {
@@ -87,30 +98,19 @@ function reserve(loss: Sale, units: number, group: SecurityGroup): void {
   }
 }
 
-function takeReplacementUnits(holding: Holding, wanted: number, links: WashSaleChainLink[]): Piece[] {
-  const taken: Piece[] = [];
-  let remaining = wanted;
-  for (let i = 0; i < holding.pieces.length && remaining > 0; i++) {
-    const piece = holding.pieces[i];
-    if (piece === undefined) throw new Error("Wash-sale piece is missing");
-    if (piece.used) continue;
-    const units = Math.min(remaining, piece.units);
-    const part = units === piece.units ? piece : splitReplacement(piece, units, links);
-    if (part !== piece) holding.pieces.push(part);
-    part.used = true;
-    taken.push(part);
-    remaining -= units;
-    holding.unused -= units;
-  }
-  return taken;
-}
-
 function orderedPieces(holding: Holding): Piece[] {
   const [first, ...rest] = holding.pieces;
   return first === undefined ? [] : [first, ...rest.reverse()];
 }
 
-function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSaleChainLink[], pending: Set<Sale>): void {
+function washPiece(
+  loss: Sale,
+  piece: Piece,
+  group: SecurityGroup,
+  links: WashSaleChainLink[],
+  pending: Set<Sale>,
+  budget: WashSaleChainBudget,
+): void {
   const lossCents = -pieceGainCents(piece);
   if (lossCents <= 0) return;
   const { soldDay } = loss;
@@ -143,7 +143,9 @@ function washPiece(loss: Sale, piece: Piece, group: SecurityGroup, links: WashSa
     }
     const wanted = Math.min(piece.units - matched, rep.unused);
     if (wanted > 0) {
-      for (const part of takeReplacementUnits(rep, wanted, links)) {
+      const taken = takeReplacementUnits(rep, wanted, links, budget);
+      if (taken === undefined) break;
+      for (const part of taken) {
         matched += part.units;
         const disallowed = sumSafeCents([proRata(lossCents, matched, piece.units), -allocated]);
         allocated = sumSafeCents([allocated, disallowed]);
@@ -216,10 +218,12 @@ function makeWashSaleChainResult(
   deferred: DeferredWashBasis[],
   computeEligibleIds: () => ReadonlySet<string>,
   rollover?: WashSaleRolloverSummary,
+  truncated?: boolean,
 ): WashSaleChainResult {
   let cached: ReadonlySet<string> | undefined;
   return {
     ...(rollover && { rollover }),
+    ...(truncated && { truncated }),
     lots,
     links,
     deferred,
@@ -233,7 +237,7 @@ function makeWashSaleChainResult(
   };
 }
 
-export function applyWashSaleChainsWithContext(context: CapitalLotContext): WashSaleChainResult {
+export function applyWashSaleChainsWithContext(context: CapitalLotContext, limits?: WashSaleChainLimits): WashSaleChainResult {
   const lazyEligible = () => computeWashSaleEligibleIds(context);
   if (context.singleAccount) return makeWashSaleChainResult([...context.rawLots], [], [], lazyEligible);
   const activeSecurities = new Set<string>();
@@ -275,13 +279,19 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext): Wash
     const group = groups.get(sale.security);
     if (group) reserve(sale, sale.reserves, group);
   }
+  const budget = createWashSaleChainBudget(
+    holdings.reduce((sum, h) => sum + h.pieces.length, 0),
+    limits?.maxPieces,
+    limits?.maxLinks,
+  );
   const pending = new Set<Sale>();
   const washSale = (sale: Sale) => {
     if (sale.blocker) return;
     const group = groups.get(sale.security);
     if (!group || hasUndatedReplacement(undatedIndex, sale)) return;
     for (const piece of orderedPieces(sale)) {
-      if (!piece.allocation) washPiece(sale, piece, group, links, pending);
+      if (budget.truncated) return;
+      if (!piece.allocation) washPiece(sale, piece, group, links, pending, budget);
     }
   };
   for (const sale of sales) washSale(sale);
@@ -321,7 +331,7 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext): Wash
         replacementAcquiredDate: isoDay(h.acquiredDay),
       }));
   });
-  return makeWashSaleChainResult([...outLots, ...extras], links, deferred, lazyEligible);
+  return makeWashSaleChainResult([...outLots, ...extras], links, deferred, lazyEligible, undefined, budget.truncated);
 }
 
 export function applyWashSaleChains(lots: readonly CapitalLot[], acquisitions: readonly CapitalAcquisition[] = []): WashSaleChainResult {
@@ -341,12 +351,20 @@ export interface WashSaleChainSummary {
   appliedDisallowedCents: number;
   deferredBasisCarryforwardCents: number;
   permanentIraDisallowedCents: number;
+  truncated?: boolean;
 }
 
 export function washSaleChainSummary(chain: WashSaleChainResult): WashSaleChainSummary | undefined {
-  if (chain.links.length === 0) return undefined;
-  const { links, deferred, appliedDisallowedCents, deferredBasisCarryforwardCents, permanentIraDisallowedCents } = chain;
-  return { links, deferred, appliedDisallowedCents, deferredBasisCarryforwardCents, permanentIraDisallowedCents };
+  if (chain.links.length === 0 && !chain.truncated) return undefined;
+  const { links, deferred, appliedDisallowedCents, deferredBasisCarryforwardCents, permanentIraDisallowedCents, truncated } = chain;
+  return {
+    links,
+    deferred,
+    appliedDisallowedCents,
+    deferredBasisCarryforwardCents,
+    permanentIraDisallowedCents,
+    ...(truncated && { truncated }),
+  };
 }
 
 type ChainInput = Parameters<typeof priorDeferredWash>[0] & { capitalLots: CapitalLot[]; capitalAcquisitions: CapitalAcquisition[] };
@@ -376,5 +394,5 @@ export function withoutLossLots(chain: WashSaleChainResult, lossLotIds: Readonly
   if (lossLotIds.size === 0) return chain;
   const links = chain.links.filter((link) => !lossLotIds.has(link.lossLotId));
   const deferred = chain.deferred.filter((entry) => !lossLotIds.has(entry.lossLotId));
-  return makeWashSaleChainResult(chain.lots, links, deferred, () => chain.eligibleIds, chain.rollover);
+  return makeWashSaleChainResult(chain.lots, links, deferred, () => chain.eligibleIds, chain.rollover, chain.truncated);
 }

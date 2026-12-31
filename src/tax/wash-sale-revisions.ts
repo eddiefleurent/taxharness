@@ -23,6 +23,108 @@ export function closesCycle(piece: Piece, target: Piece): boolean {
 type Allocation = NonNullable<Piece["allocation"]>;
 type Link = Allocation["matches"][number]["link"];
 
+export const MAX_WASH_SALE_CHAIN_PIECES = 25_000;
+export const MAX_WASH_SALE_CHAIN_LINKS = 25_000;
+
+export interface WashSaleChainLimits {
+  maxPieces: number;
+  maxLinks: number;
+}
+
+export interface WashSaleChainBudget extends WashSaleChainLimits {
+  pieces: number;
+  links: number;
+  truncated: boolean;
+}
+
+interface SplitCost {
+  pieces: number;
+  links: number;
+  exceeded: boolean;
+}
+
+export function createWashSaleChainBudget(
+  initialPieces: number,
+  maxPieces = MAX_WASH_SALE_CHAIN_PIECES,
+  maxLinks = MAX_WASH_SALE_CHAIN_LINKS,
+): WashSaleChainBudget {
+  return { pieces: initialPieces, links: 0, maxPieces, maxLinks, truncated: false };
+}
+
+export function estimateSplitCost(piece: Piece, units: number, maxPieces: number, maxLinks: number): SplitCost {
+  let addedPieces = 1;
+  let addedLinks = 0;
+  if (addedPieces > maxPieces) return { pieces: addedPieces, links: addedLinks, exceeded: true };
+  let current: Piece | undefined = piece;
+  let needed = units;
+  while (current) {
+    const plan = current.allocation;
+    if (!plan) break;
+    let left = needed;
+    let next: Piece | undefined;
+    for (const match of plan.matches) {
+      if (!left) break;
+      if (match.link.matchedMicroShares <= left) {
+        left -= match.link.matchedMicroShares;
+        continue;
+      }
+      addedPieces++;
+      addedLinks++;
+      if (addedPieces > maxPieces || addedLinks > maxLinks) {
+        return { pieces: addedPieces, links: addedLinks, exceeded: true };
+      }
+      next = match.target;
+      needed = left;
+      break;
+    }
+    current = next;
+  }
+  return { pieces: addedPieces, links: addedLinks, exceeded: false };
+}
+
+function estimateTakeCost(holding: Holding, wanted: number, budget: WashSaleChainBudget): Pick<SplitCost, "pieces" | "links"> | undefined {
+  let remaining = wanted;
+  let links = 0;
+  const maxLinks = budget.maxLinks - budget.links;
+  for (const piece of holding.pieces) {
+    if (!remaining) break;
+    if (piece.used) continue;
+    links++;
+    if (links > maxLinks) return undefined;
+    if (remaining < piece.units) {
+      const split = estimateSplitCost(piece, remaining, budget.maxPieces - budget.pieces, maxLinks - links);
+      return split.exceeded ? undefined : { pieces: split.pieces, links: links + split.links };
+    }
+    remaining -= piece.units;
+  }
+  return { pieces: 0, links };
+}
+
+export function takeReplacementUnits(holding: Holding, wanted: number, links: Link[], budget: WashSaleChainBudget): Piece[] | undefined {
+  const cost = estimateTakeCost(holding, wanted, budget);
+  if (cost === undefined) {
+    budget.truncated = true;
+    return undefined;
+  }
+  const taken: Piece[] = [];
+  let remaining = wanted;
+  for (let i = 0; i < holding.pieces.length && remaining > 0; i++) {
+    const piece = holding.pieces[i];
+    if (piece === undefined) throw new Error("Wash-sale piece is missing");
+    if (piece.used) continue;
+    const units = Math.min(remaining, piece.units);
+    const part = units === piece.units ? piece : splitReplacement(piece, units, links);
+    if (part !== piece) holding.pieces.push(part);
+    part.used = true;
+    taken.push(part);
+    remaining -= units;
+    holding.unused -= units;
+  }
+  budget.pieces += cost.pieces;
+  budget.links += cost.links;
+  return taken;
+}
+
 export function splitReplacement(piece: Piece, units: number, links: Link[]): Piece {
   const taken = splitPiece(piece, units);
   const queue = [{ original: piece, part: taken }];
