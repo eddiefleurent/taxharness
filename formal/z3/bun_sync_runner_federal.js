@@ -16,8 +16,11 @@ import { calculateEarnedIncomeCredit } from "../../src/tax/core/eic.ts";
 import { calculateForm8863 } from "../../src/tax/core/form-8863.ts";
 import { Form8962InputSchema } from "../../src/tax/core/form-8962.ts";
 import { makeLineMath } from "../../src/tax/core/line-math.ts";
-import { taxParamsFor } from "../../src/tax/core/params.ts";
+import { excludeSpouseW2sAndMiscs, taxParamsFor } from "../../src/tax/core/params.ts";
+import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateReturnWithState } from "../../src/tax/core-engine.ts";
+import { calculateFederalHouseholdCredits } from "../../src/tax/federal-household-credits.ts";
+import { calculateFederalIncomeSources } from "../../src/tax/federal-income-sources.ts";
 import { calculateAdoptionCredit, calculateSaversCredit } from "../../src/tax/individual-credits.ts";
 
 export function runFederalGroup(extraForms) {
@@ -198,7 +201,7 @@ export function runFederalGroup(extraForms) {
     // household credits, Form 8396 mortgage credit, Form 8839 adoption credit, the Form 8801
     // net-regular-tax input (including the mortgage subtraction), and final tax all come from
     // calculateReturnWithState's own result fields — nothing is rebuilt inline here.
-    const result = calculateReturnWithState({
+    const draft = {
       taxYear: c.year,
       filingStatus: c.status,
       roundingMode: c.mode,
@@ -244,16 +247,42 @@ export function runFederalGroup(extraForms) {
       }),
       adoptionCredit: { children: [], carryforwards: c.adoptionCarryforwards },
       ...(c.form8962 ? { form8962: Form8962InputSchema.parse(c.form8962) } : {}),
-    });
+    };
+    const result = calculateReturnWithState(draft);
     const f = result.federal;
     const breaks = f.individualBreaks;
-    return {
-      amtCents: f.amtCents,
-      excessAptcRepaymentCents: f.excessAptcRepaymentCents,
-      priorYearMinTaxCreditCents: f.priorYearAmtCreditUsedCents,
-      taxAfterForeignCreditCents:
-        f.incomeTaxCents - f.foreignTaxCreditCents + f.amtCents + f.excessAptcRepaymentCents,
+    const taxAfterForeignCreditCents =
+      f.incomeTaxCents - f.foreignTaxCreditCents + f.amtCents + f.excessAptcRepaymentCents;
+    const rawParsed = TaxReturnInputSchema.parse(draft);
+    const params = taxParamsFor(rawParsed.taxYear, rawParsed.filingStatus, rawParsed.qualifyingSurvivingSpouse === true);
+    const parsed = params.includesSpouseWages ? rawParsed : excludeSpouseW2sAndMiscs(rawParsed);
+    const math = makeLineMath(parsed.roundingMode);
+    const sources = calculateFederalIncomeSources(parsed, params, math);
+    const hc = calculateFederalHouseholdCredits(parsed, params, math, sources, {
+      agiCents: f.agiCents,
+      wagesCents: f.wagesCents,
+      taxAfterForeignCreditCents,
       childAndDependentCareCreditCents: f.childAndDependentCareCreditCents,
+      foreignTaxCreditRequiresForm1116: false,
+      additionalMedicareWageTaxCents: f.additionalMedicareWageAndRrtaTaxCents,
+      additionalMedicareSeTaxCents: f.additionalMedicareSeTaxCents,
+      additionalMedicareWithheldCents: f.additionalMedicareWithheldCents,
+      nontaxableSocialSecurityCents: 0,
+    });
+    const oasdiCount = (warnings) =>
+      warnings.filter((w) => w.code === "SINGLE_EMPLOYER_EXCESS_SOCIAL_SECURITY" && w.message.startsWith("For the ")).length;
+    const directHousehold = {
+      educationNonrefundableCreditCents: hc.educationNonrefundableCreditCents,
+      scheduleRCreditCents: hc.scheduleRCreditCents,
+      saversCreditCents: hc.saversCreditCents,
+      form5695PartIICreditCents: hc.form5695PartIICreditCents,
+      childTaxCreditAndOdcCents: hc.childTaxCreditAndOdcCents,
+      mortgageInterestCreditCents: hc.mortgageInterestCreditCents,
+      adoptionNonrefundableCreditCents: hc.adoptionNonrefundableCreditCents,
+      form5695PartICreditCents: hc.form5695?.partICreditCents ?? 0,
+      oasdiOvercollectionWarningCount: oasdiCount(hc.warnings),
+    };
+    const composedHousehold = {
       educationNonrefundableCreditCents: f.educationNonrefundableCreditCents,
       scheduleRCreditCents: f.scheduleRCreditCents ?? 0,
       saversCreditCents: breaks?.saversCredit?.creditCents ?? 0,
@@ -262,9 +291,20 @@ export function runFederalGroup(extraForms) {
       mortgageInterestCreditCents: breaks?.form8396?.creditCents ?? 0,
       adoptionNonrefundableCreditCents: breaks?.adoptionCredit?.nonrefundableCreditCents ?? 0,
       form5695PartICreditCents: breaks?.form5695?.partICreditCents ?? 0,
+      oasdiOvercollectionWarningCount: oasdiCount(result.warnings),
+    };
+    if (JSON.stringify(directHousehold) !== JSON.stringify(composedHousehold)) {
+      throw new Error(`Direct federal-household-credits mismatch: ${JSON.stringify({ directHousehold, composedHousehold })}`);
+    }
+    return {
+      amtCents: f.amtCents,
+      excessAptcRepaymentCents: f.excessAptcRepaymentCents,
+      priorYearMinTaxCreditCents: f.priorYearAmtCreditUsedCents,
+      taxAfterForeignCreditCents,
+      childAndDependentCareCreditCents: f.childAndDependentCareCreditCents,
+      ...directHousehold,
       priorYearAmtCreditUsedCents: f.priorYearAmtCreditUsedCents,
       federalIncomeTaxAfterCreditsCents: f.totalTaxCents,
-      oasdiOvercollectionWarningCount: result.warnings.filter((w) => w.code === "SINGLE_EMPLOYER_EXCESS_SOCIAL_SECURITY" && w.message.startsWith("For the ")).length,
     };
   });
   return { form8959, form8960, form8949, form8880, form8863, form8839, eic, creditWaterfall };

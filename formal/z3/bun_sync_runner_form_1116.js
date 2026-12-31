@@ -2,7 +2,10 @@ import { makeLineMath } from "../../src/tax/core/line-math.ts";
 import { taxParamsFor } from "../../src/tax/core/params.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateForm1116PassiveCredit } from "../../src/tax/credits.ts";
+import { totalForeignPassiveIncomeCents } from "../../src/tax/foreign-tax-credit.ts";
 import { resolveForeignTaxCredit } from "../../src/tax/form-1116-baskets.ts";
+import { resolveExtendedForm1116Baskets } from "../../src/tax/form-1116-extended.ts";
+import { basketVintages } from "../../src/tax/form-1116-vintages.ts";
 import { buildForm1116BasketResolution, form1116PartOneWarnings } from "../../src/tax/form-1116-warnings.ts";
 
 const FORM_1116_FIELDS = [
@@ -204,12 +207,7 @@ function paramsForCase(c) {
   return { ...params, federal: { ...params.federal, ordinaryBrackets } };
 }
 
-function evalForm1116Resolution(c) {
-  if (c.kind === "partOne") return evalPartOne(c);
-  if (c.kind === "untaxed") return evalUntaxedCategories(c);
-  const input = taxInput(c, { ...c.input, ...(c.lots && { capitalLots: Array.from({ length: c.lots }, capitalLot) }) });
-  const ctx = { seniorDeductionCents: 0, netCapitalGainCents: 0, ...c.ctx };
-  const res = resolveForeignTaxCredit(input, ctx, makeLineMath(c.mode), paramsForCase(c));
+function projectResolution(res) {
   const summary = res.form1116Baskets;
   return {
     allowedCents: res.allowedCents,
@@ -233,6 +231,45 @@ function evalForm1116Resolution(c) {
     amt: res.amtForm1116Baskets ? mapPresent(res.amtForm1116Baskets, amtRow) : null,
     warnings: res.warnings.map((w) => [w.code, messageCents(w.message), warningDetail(w)]),
   };
+}
+
+function evalForm1116Resolution(c) {
+  if (c.kind === "partOne") return evalPartOne(c);
+  if (c.kind === "untaxed") return evalUntaxedCategories(c);
+  const input = taxInput(c, { ...c.input, ...(c.lots && { capitalLots: Array.from({ length: c.lots }, capitalLot) }) });
+  const ctx = { seniorDeductionCents: 0, netCapitalGainCents: 0, ...c.ctx };
+  const math = makeLineMath(c.mode);
+  const params = paramsForCase(c);
+  const projected = projectResolution(resolveForeignTaxCredit(input, ctx, math, params));
+  const branchLedger = basketVintages(input, "foreign_branch", input.priorForeignBranchTaxCreditCarryforwardCents);
+  const branchPriorCents = branchLedger?.priorCents ?? math.line(input.priorForeignBranchTaxCreditCarryforwardCents);
+  const hasRarerBaskets =
+    input.foreignBranchIncomeCents !== undefined ||
+    math.line(input.foreignBranchTaxPaidCents) > 0 ||
+    branchPriorCents > 0 ||
+    Boolean(branchLedger?.expiredCents) ||
+    input.foreignSection951aIncomeCents !== undefined ||
+    math.line(input.foreignSection951aTaxPaidCents) > 0;
+  if (hasRarerBaskets && !input.foreignGeneralCarryback) {
+    const direct = projectResolution(
+      resolveExtendedForm1116Baskets(
+        input,
+        ctx,
+        math,
+        params,
+        totalForeignPassiveIncomeCents(input),
+        basketVintages(input, "passive", input.priorForeignTaxCreditCarryforwardCents),
+        basketVintages(input, "general", input.priorForeignGeneralTaxCreditCarryforwardCents),
+        branchLedger,
+        (_input, general) => general,
+      ),
+    );
+    if (JSON.stringify(direct) !== JSON.stringify(projected)) {
+      throw new Error(`Direct form-1116-extended mismatch: ${JSON.stringify({ direct, projected })}`);
+    }
+    return direct;
+  }
+  return projected;
 }
 
 export function runForm1116Sync(extraForms) {
