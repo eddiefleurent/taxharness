@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { diffReturns } from "../../src/workspace/diff.js";
 
 type CalculatePayload = {
   federal: {
@@ -172,5 +174,63 @@ describe("taxharness_calculate Form 2210 penalty summary", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("reports identical Form 2210 penalty-only balance deltas in Returns Hub diff and taxharness_diff_returns", () => {
+    const roundingArb = fc.constantFrom("cents", "wholeDollar") as fc.Arbitrary<"cents" | "wholeDollar">;
+    const caseArb = fc.tuple(roundingArb, fc.integer({ min: 80_000, max: 200_000 }), fc.integer({ min: 5_000, max: 35_000 }));
+    const withPaymentDate = (
+      roundingMode: "cents" | "wholeDollar",
+      wagesCents: number,
+      paymentCents: number,
+      date: string,
+    ): TaxReturnInputDraft => ({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      roundingMode,
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Synthetic Co", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }],
+      fedEstimatedPaymentsCents: paymentCents,
+      form2210: {
+        priorYearTaxCents: 4_000_000,
+        priorYearAgiCents: 18_000_000,
+        penaltyTiming: { estimatedPayments: [{ date, amountCents: paymentCents }], asOfDate: "2026-04-15" },
+      },
+    });
+    fc.assert(
+      fc.property(caseArb, ([roundingMode, wagesDollars, paymentDollars]) => {
+        const before = withPaymentDate(roundingMode, wagesDollars * 100, paymentDollars * 100, "2025-04-15");
+        const after = withPaymentDate(roundingMode, wagesDollars * 100, paymentDollars * 100, "2026-04-10");
+        const beforeCalc = calculate(before).federal;
+        const afterCalc = calculate(after).federal;
+        expect(beforeCalc.totalTaxCents).toBe(afterCalc.totalTaxCents);
+        expect(beforeCalc.totalPaymentsCents).toBe(afterCalc.totalPaymentsCents);
+        const expectedDelta = (beforeCalc.estimatedTaxPenaltyCents ?? 0) - (afterCalc.estimatedTaxPenaltyCents ?? 0);
+        expect(expectedDelta).toBeLessThan(0);
+
+        const hubDiff = diffReturns(before, after);
+        expect(hubDiff.ok).toBe(true);
+        if (!hubDiff.ok) return;
+        const hubRefundLine = hubDiff.value.lines.find((line) => line.key === "refundOrOwed");
+        expect(hubRefundLine?.deltaCents).toBe(expectedDelta);
+        expect(hubRefundLine?.priorCents).toBe(beforeCalc.refundOrOwedCents);
+        expect(hubRefundLine?.currentCents).toBe(afterCalc.refundOrOwedCents);
+        expect(hubDiff.value.changed).toBe(1);
+
+        const mcpRes = dispatchReasoningTool("taxharness_diff_returns", { before: { input: before }, after: { input: after } });
+        expect(mcpRes.isError, mcpRes.content[0]?.text).toBeUndefined();
+        const mcpDiff = mcpRes.structuredContent as {
+          federal: Array<{ field: string; beforeCents: number; afterCents: number; deltaCents: number }>;
+          refundOrOwedDeltaCents: number;
+        };
+        const mcpRefundLine = mcpDiff.federal.find((change) => change.field === "refundOrOwedCents");
+        expect(mcpRefundLine?.beforeCents).toBe(hubRefundLine?.priorCents);
+        expect(mcpRefundLine?.afterCents).toBe(hubRefundLine?.currentCents);
+        expect(mcpRefundLine?.deltaCents).toBe(hubRefundLine?.deltaCents);
+        expect(mcpDiff.refundOrOwedDeltaCents).toBe(hubRefundLine?.deltaCents);
+      }),
+      { numRuns: 30 },
+    );
   });
 });
