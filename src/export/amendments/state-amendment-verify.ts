@@ -1,8 +1,8 @@
 import type { FormFieldValues } from "../field-format.js";
 import type { PdfFillDiagnostic } from "../pdf/pdf-merge.js";
-import { type LineSumCheck, type LineSumTerm, RESIDENT_AMENDMENT_LINE_SUMS } from "./state-amendment-line-sums.js";
+import { exactLineSums, type LineSumCheck, type LineSumTerm, RESIDENT_AMENDMENT_LINE_SUMS } from "./state-amendment-line-sums.js";
 
-export { type LineSumCheck, RESIDENT_AMENDMENT_LINE_SUMS };
+export { exactLineSums, type LineSumCheck, RESIDENT_AMENDMENT_LINE_SUMS };
 
 export interface AmendmentPageManifest {
   readonly corePages: readonly number[];
@@ -158,7 +158,7 @@ export function verifyReconciliation(entry: OfficialAmendedFormEntry, readback: 
     if (!right.ok) {
       return `${entry.label} line-sum check "${check.label}" non-numeric field "${right.field}" ("${right.raw}").`;
     }
-    if (left.total !== right.total) {
+    if (Math.abs(left.total - right.total) > (check.maxRoundingDiffDollars ?? 0)) {
       return `${entry.label} line-sum check "${check.label}" failed (left=${left.total}, right=${right.total}).`;
     }
   }

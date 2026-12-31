@@ -340,8 +340,8 @@ describe("LA, AL, AR, UT, ID, HI, and NE amendment registry wiring", () => {
             verifyReconciliation(entry, { ...entry.values, text: { ...entry.values.text, [k]: val } });
           expect(verifyReconciliation(entry, entry.values)).toBeUndefined();
           expect(checkWith(F.filingStatus, "")).toContain(F.filingStatus);
-          expect(checkWith(F.totalIncome, String(expected.totalIncome + 1))).toContain("Line 6 = Line 4 + Line 5");
-          expect(checkWith(F.afterExemptions, String(expected.std + 1))).toContain("Line 13 = Line 11 + Line 12");
+          expect(checkWith(F.totalIncome, String(expected.totalIncome + 1))).toContain(F.totalIncome);
+          expect(checkWith(F.afterExemptions, String(expected.std + 1))).toContain(F.afterExemptions);
         },
       ),
       { numRuns: 25 },

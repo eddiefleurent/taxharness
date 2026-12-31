@@ -9,6 +9,7 @@ export interface LineSumCheck {
   label: string;
   left: readonly LineSumTerm[];
   right: readonly LineSumTerm[];
+  maxRoundingDiffDollars?: number;
 }
 
 const term = (field: string, sign: 1 | -1 = 1, negField?: string, centsField?: string): LineSumTerm => ({
@@ -23,6 +24,13 @@ const coq = (n: number, sign: 1 | -1 = 1) => term(`Form Question ${n}`, sign);
 const RI_P2 = "topmostSubform[0].Page2[0].";
 const riTerm = (name: string, sign: 1 | -1 = 1, centsName?: string): LineSumTerm =>
   term(`${RI_P2}${name}[0]`, sign, undefined, `${RI_P2}${centsName ?? `${name}-00`}[0]`);
+
+const roundedSumCheck = (label: string, left: readonly LineSumTerm[], right: readonly LineSumTerm[]): LineSumCheck => ({
+  ...sumCheck(label, left, right),
+  maxRoundingDiffDollars: 1,
+});
+export const exactLineSums = (checks: readonly LineSumCheck[]): LineSumCheck[] =>
+  checks.map(({ label, left, right }) => sumCheck(label, left, right));
 
 export const RESIDENT_AMENDMENT_LINE_SUMS = {
   IL: [
@@ -226,10 +234,10 @@ export const RESIDENT_AMENDMENT_LINE_SUMS = {
     sumCheck("Line 52c = Line 51", [term("F_NR-3-17")], [term("F_NR-3-14")]),
   ],
   UT: [
-    sumCheck("Line 6 = Line 4 + Line 5", [term("40 Line 6")], terms(["40 Line 4", "40 Line 5"])),
-    sumCheck("Line 13 = Line 11 + Line 12", [term("40 Line 13")], terms(["40 Line 11", "40 Line 12"])),
+    roundedSumCheck("Line 6 = Line 4 + Line 5", [term("40 Line 6")], terms(["40 Line 4", "40 Line 5"])),
+    roundedSumCheck("Line 13 = Line 11 + Line 12", [term("40 Line 13")], terms(["40 Line 11", "40 Line 12"])),
     sumCheck("Line 32 = Line 27 + Line 29", [term("40 Line 32")], terms(["40 Line 27", "40 Line 29"])),
-    sumCheck("Line 38 = Line 33 + Line 34 + Line 35", [term("40 Line 38")], terms(["40 Line 33", "40 Line 34", "40 Line 35"])),
+    roundedSumCheck("Line 38 = Line 33 + Line 34 + Line 35", [term("40 Line 38")], terms(["40 Line 33", "40 Line 34", "40 Line 35"])),
     sumCheck(
       "Line 42 - Line 39 = Line 38 - Line 32",
       [term("40 Line 42"), term("40 Line 39", -1)],

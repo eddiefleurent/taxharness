@@ -9,6 +9,7 @@ import { mapUtTc40Fields, UT_TC40_FIELDS } from "../states/ut-ia-ks-field-maps.j
 import { mandatoryPagesOf, STATE_AMENDMENT_PAGE_MANIFESTS } from "./state-amendment-page-manifests.js";
 import type { StateAmendmentPlanArgs } from "./state-amendment-resident-maps.js";
 import {
+  exactLineSums,
   makeAmendedFormEntry as makeEntry,
   type OfficialAmendedFormEntry,
   parseWholeDollarsCents,
@@ -252,6 +253,8 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
         [
           F.filingStatus,
           F.additions,
+          F.totalIncome,
+          F.afterExemptions,
           F.stateRefund,
           F.taxableIncome,
           F.phaseoutThreshold,
@@ -271,7 +274,7 @@ export function planLaAlArUtIdHiNeAmendment(args: StateAmendmentPlanArgs): Offic
         RESIDENT_SHA256.ut_tc40 ?? "",
         [0, 1, 2],
         undefined,
-        RESIDENT_AMENDMENT_LINE_SUMS.UT,
+        after.federal.roundingMode === "wholeDollar" ? exactLineSums(RESIDENT_AMENDMENT_LINE_SUMS.UT) : RESIDENT_AMENDMENT_LINE_SUMS.UT,
       ),
     ];
   }

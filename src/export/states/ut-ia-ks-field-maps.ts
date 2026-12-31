@@ -1,6 +1,6 @@
 import { isPrimaryAtLeastAge, isSpouseAtLeastAge } from "../../tax/core/index.js";
 import { makeLineMath } from "../../tax/core/line-math.js";
-import { mulRateHalfUp, roundToWholeDollarsCents, sumSafeCents } from "../../tax/core/money.js";
+import { mulRateHalfUp, sumSafeCents } from "../../tax/core/money.js";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
@@ -92,19 +92,19 @@ export function mapUtTc40Fields(input: TaxReturnInputDraft, s: StateReturnResult
     input.taxYear === 2022 || input.taxYear === 2023 || input.taxYear === 2024 || input.taxYear === 2026 ? input.taxYear : 2025;
   const fedAgi = r.federal.agiCents;
   const additions = stateAdditionsCentsOf(s);
-  const totalIncome = sumSafeCents([roundToWholeDollarsCents(fedAgi), roundToWholeDollarsCents(additions)]);
+  const totalIncome = sumSafeCents([fedAgi, additions]);
   const subtraction = line("2");
   const taxable = s.taxableIncomeCents;
   const grossTax = computeFlatTaxCents(taxable, UT_RATES[taxYear] ?? 45_000, mode);
   const depExemption = (input.federalDependentCredits?.dependents?.length ?? 0) * (UT_DEP_EXEMPTION_CENTS[taxYear] ?? 211_100);
   const fedDeduction = r.federal.deductionCents;
-  const afterExemptions = sumSafeCents([roundToWholeDollarsCents(depExemption), roundToWholeDollarsCents(fedDeduction)]);
+  const afterExemptions = sumSafeCents([depExemption, fedDeduction]);
   const utStatus = input.filingStatus ?? "single";
   const threshold = UT_PHASEOUT_CENTS[taxYear]?.[utStatus] ?? UT_PHASEOUT_CENTS[2025][utStatus] ?? 0;
   const phaseoutIncome = Math.max(0, sumSafeCents([taxable, -threshold]));
   const phaseout = computeFlatTaxCents(phaseoutIncome, 13_000, mode);
   const stateTaxInItemized = utExportStateTaxInItemizedCents(input, r, taxYear, math);
-  const creditBase = Math.max(0, sumSafeCents([afterExemptions, -roundToWholeDollarsCents(stateTaxInItemized)]));
+  const creditBase = Math.max(0, sumSafeCents([afterExemptions, -stateTaxInItemized]));
   const initialCredit = computeFlatTaxCents(creditBase, 60_000, mode);
   const taxpayerCredit = Math.max(0, sumSafeCents([initialCredit, -phaseout]));
   const taxAfterCredit = Math.max(0, sumSafeCents([grossTax, -taxpayerCredit]));
@@ -118,7 +118,7 @@ export function mapUtTc40Fields(input: TaxReturnInputDraft, s: StateReturnResult
   const afterApportionment = Math.max(0, sumSafeCents([afterNonrefundable, -nonApportionableCredits]));
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const prepaid = s.estimatedPaymentsCents;
-  const totalWithholding = sumSafeCents([roundToWholeDollarsCents(withholding), roundToWholeDollarsCents(prepaid)]);
+  const totalWithholding = sumSafeCents([withholding, prepaid]);
   const statusCode =
     input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true
       ? "5"
