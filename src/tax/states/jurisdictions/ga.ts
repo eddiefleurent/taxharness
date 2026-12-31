@@ -1,5 +1,6 @@
 import { d } from "../../core/index.js";
 import { sumSafeCents } from "../../core/money.js";
+import { clampUnit, roundStateRatio, ZERO } from "../apportionment-ratio.js";
 import {
   buildCalculatedStateResult,
   exemptionCount,
@@ -204,13 +205,17 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
       otherStateIncomeTaxCents: (incomeCents) =>
         gaTaxOnOtherStateIncomeCents(incomeCents, positiveGaLine10Cents, deductionsAndExemptionsCents, input, math),
       apportionment: {
-        worldwideIncomeCents: () => positiveGaLine10Cents,
-        sourcedIncomeCents: (entry) => columnCDetail(entry)?.adjustedSourceCents,
+        worldwideIncomeCents: () => gaAgiCents,
         ratioScale: 10_000n,
         calculate(entry, ratio) {
-          const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
           const colC = entry.apportionmentRatio === undefined ? columnCDetail(entry) : undefined;
-          const gaSourceAgiCents = colC ? colC.gaSourceAgiCents : prorate(positiveGaLine10Cents);
+          const sch3Ratio = colC
+            ? positiveGaLine10Cents > 0
+              ? roundStateRatio(clampUnit({ num: BigInt(colC.gaSourceAgiCents), den: BigInt(positiveGaLine10Cents) }), 10_000n)
+              : ZERO
+            : ratio;
+          const prorate = (amount: number) => math.applyRationalRate(amount, sch3Ratio.num, sch3Ratio.den);
+          const gaSourceAgiCents = colC ? colC.gaSourceAgiCents : math.applyRationalRate(positiveGaLine10Cents, ratio.num, ratio.den);
           const proratedDedExempCents = prorate(deductionsAndExemptionsCents);
           const gaTaxableCents = Math.min(taxableIncomeCents, taxableAfter(gaSourceAgiCents, proratedDedExempCents));
           const { totalTaxCents: grossGaTaxCents } = computeGaTaxCents(
@@ -237,7 +242,11 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
               ["Sch 3 8A", "Total adjusted gross income", positiveGaLine10Cents],
               ["Sch 3 8C", "Georgia adjusted gross income", gaSourceAgiCents],
               ["Sch 3 10", "Total Georgia standard deduction and exemptions", deductionsAndExemptionsCents],
-              ["Sch 3 12", `Prorated deductions and exemptions (ratio ${(Number(ratio.num) / 10_000).toFixed(4)})`, proratedDedExempCents],
+              [
+                "Sch 3 12",
+                `Prorated deductions and exemptions (ratio ${(Number(sch3Ratio.num) / Number(sch3Ratio.den)).toFixed(4)})`,
+                proratedDedExempCents,
+              ],
               ["Sch 3 13", "Georgia taxable income", gaTaxableCents],
               ["16", rateLabel, grossGaTaxCents],
               ...(partYearItemizerCreditCents > 0

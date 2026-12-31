@@ -253,9 +253,9 @@ describe("Georgia Form 500 Schedule 3 Line 7 retirement and tips/overtime exclus
     const unseparatedResult = calculateReturn(basePartYear(undefined));
     const unseparatedGa = gaRowOf(unseparatedResult);
     expect(lineCents(unseparatedGa.lines, "Sch 3 8A")).toBe(d(65_000));
-    expect(lineCents(unseparatedGa.lines, "Sch 3 8C")).toBe(0);
-    expect(lineCents(unseparatedGa.lines, "Sch 3 13")).toBe(0);
-    expect(unseparatedGa.totalTaxCents).toBe(0);
+    expect(lineCents(unseparatedGa.lines, "Sch 3 8C")).toBe(d(65_000));
+    expect(lineCents(unseparatedGa.lines, "Sch 3 13")).toBe(d(53_000));
+    expect(unseparatedGa.totalTaxCents).toBe(gaOracleTaxCents(d(53_000), 2025, "single"));
     expect(unseparatedGa.warnings.some((w) => w.code === "GA_PART_YEAR_RETIREMENT_EXCLUSION_REVIEW")).toBe(true);
     expect(unseparatedResult.invariants).toEqual([]);
   });
@@ -315,6 +315,7 @@ describe("Georgia Form 500 Schedule 3 Line 7 retirement and tips/overtime exclus
     expect(lineCents(ga.lines, "Sch 3 13")).toBe(d(34_200));
     expect(ga.totalTaxCents).toBe(gaOracleTaxCents(d(34_200), 2025, "single"));
     expect(ga.warnings.some((w) => w.code === "GA_PART_YEAR_RETIREMENT_EXCLUSION_REVIEW")).toBe(false);
+    expect(result.warnings.some((w) => w.code === "STATE_APPORTIONMENT_RATIO_TOTAL")).toBe(false);
   });
 
   it("handles mixed-age MFJ nonresidents where only the non-qualifying spouse earns GA wages", () => {

@@ -187,6 +187,10 @@ export function gaRetirementExclusion(
   return { exclusionCents, warnings };
 }
 
+function gaW2Box16OrBox1Cents(w: TaxReturnInput["w2s"][number]): number {
+  return w.box16StateWagesCents > 0 ? w.box16StateWagesCents : w.box1WagesCents;
+}
+
 function gaW2WagesByOwnerCents(input: TaxReturnInput, owner: "primary" | "spouse", includeUntaggedWhenNoTagged: boolean): number {
   const hasAnyTaggedW2 = input.w2s.some((w) => hasStateTag(w.state));
   return Math.max(
@@ -194,7 +198,7 @@ function gaW2WagesByOwnerCents(input: TaxReturnInput, owner: "primary" | "spouse
     sumSafeCents(
       input.w2s
         .filter((w) => w.owner === owner && (isGaState(w.state) || (includeUntaggedWhenNoTagged && !hasAnyTaggedW2)))
-        .map((w) => w.box1WagesCents),
+        .map((w) => (isGaState(w.state) ? gaW2Box16OrBox1Cents(w) : w.box1WagesCents)),
     ),
   );
 }
@@ -325,7 +329,7 @@ function gaColumnCTipsOvertimeExclusionCents(
   const hasAnyTaggedW2 = input.w2s.some((w) => hasStateTag(w.state));
   const totalW2Cents = Math.max(0, sumSafeCents(input.w2s.map((w) => w.box1WagesCents)));
   if (hasAnyTaggedW2 && totalW2Cents > 0) {
-    const gaW2Cents = Math.max(0, sumSafeCents(input.w2s.filter((w) => isGaState(w.state)).map((w) => w.box1WagesCents)));
+    const gaW2Cents = Math.max(0, sumSafeCents(input.w2s.filter((w) => isGaState(w.state)).map(gaW2Box16OrBox1Cents)));
     const shareCents = math.applyRationalRate(tipsOvertimeExclusionCents, BigInt(gaW2Cents), BigInt(totalW2Cents));
     return Math.min(remainingSourceCents, tipsOvertimeExclusionCents, shareCents);
   }
@@ -350,14 +354,12 @@ export function gaSchedule3ColumnCAdjustments(
     if (entry.residency === "nonresident") {
       colCRetirementCents = gaNonresidentRetirementExclusionCents(input, federal, rawSourceCents, worldwideRetirementExclusionCents);
     } else if (entry.residency === "part_year") {
-      if (hasSeparatedGaPeriodRetirementInputs(input, federal)) {
-        colCRetirementCents = gaPeriodSeparatedRetirementExclusionCents(input, rawSourceCents, worldwideRetirementExclusionCents, math);
-      } else {
-        colCRetirementCents = Math.min(rawSourceCents, worldwideRetirementExclusionCents);
+      colCRetirementCents = gaPeriodSeparatedRetirementExclusionCents(input, rawSourceCents, worldwideRetirementExclusionCents, math);
+      if (!hasSeparatedGaPeriodRetirementInputs(input, federal)) {
         warnings.push({
           code: "GA_PART_YEAR_RETIREMENT_EXCLUSION_REVIEW",
           message:
-            "Georgia part-year Schedule 3 Line 7 Column C subtracts the retirement income exclusion directly against Georgia-source income, but the input does not separate Georgia-period retirement income by state; verify the Georgia-period retirement exclusion amount before filing.",
+            "Georgia part-year Schedule 3 Line 7 Column C limits the retirement income exclusion to Georgia-tagged retirement income plus eligible Georgia earned income when inputs are not separated by state; verify the Georgia-period retirement exclusion amount before filing.",
         });
       }
     }
