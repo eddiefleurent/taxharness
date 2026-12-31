@@ -53,15 +53,35 @@ export function iaPyNrLines(
   input: TaxReturnInputDraft,
   s: StateReturnResult,
   r: TaxCalculationResult,
-): { fullTaxable: number; iaModifications: number; exemptionTotal: number; grossIaTax: number; fullTax: number; pyCredit: number } {
+): {
+  fullTaxable: number;
+  iaModifications: number;
+  exemptionTotal: number;
+  grossIaTax: number;
+  fullTax: number;
+  pyCredit: number;
+  balanceAfterPartYear: number;
+  balanceAfterOtherState: number;
+} {
   const fullTaxable = stateLineCents(s, "Base") ?? s.taxableIncomeCents;
   const iaModifications = sumSafeCents([fullTaxable, -r.federal.taxableIncomeCents]);
   const prePtetTax = sumSafeCents([s.totalTaxCents, ptetCreditAppliedCentsOf(s)]);
+  const netState = sumSafeCents([prePtetTax, -(s.localTaxCents ?? 0)]);
   const fullTax = stateLineCents(s, "Full") ?? prePtetTax;
   const exemptionTotal = iaExemptionCreditTotalCents(input);
   const grossIaTax = fullTax > 0 ? sumSafeCents([fullTax, exemptionTotal]) : 0;
-  const pyCredit = Math.max(0, sumSafeCents([fullTax, -(stateLineCents(s, "Tax") ?? prePtetTax)]));
-  return { fullTaxable, iaModifications, exemptionTotal, grossIaTax, fullTax, pyCredit };
+  const balanceAfterPartYear = stateLineCents(s, "Tax") ?? netState;
+  const pyCredit = Math.max(0, sumSafeCents([fullTax, -balanceAfterPartYear]));
+  return {
+    fullTaxable,
+    iaModifications,
+    exemptionTotal,
+    grossIaTax,
+    fullTax,
+    pyCredit,
+    balanceAfterPartYear,
+    balanceAfterOtherState: netState,
+  };
 }
 
 export function moPyNrIntermediateLines(

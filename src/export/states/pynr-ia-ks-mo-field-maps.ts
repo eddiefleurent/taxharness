@@ -160,10 +160,10 @@ function iaCentsPairs(list: ReadonlyArray<readonly [string, number]>): Record<st
 export function mapIa1040FieldsPyNr(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const base = mapIa1040Fields(input, s, r);
   const F = IA_1040_FIELDS;
-  const { fullTaxable, iaModifications, exemptionTotal, grossIaTax, fullTax, pyCredit } = iaPyNrLines(input, s, r);
+  const { fullTaxable, iaModifications, exemptionTotal, grossIaTax, fullTax, pyCredit, balanceAfterPartYear, balanceAfterOtherState } =
+    iaPyNrLines(input, s, r);
   const ptet = ptetPaymentExportAmounts(s);
   const totalStateLocal = ptet.prePtetTaxCents;
-  const netState = sumSafeCents([totalStateLocal, -(s.localTaxCents ?? 0)]);
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalPayments = ptet.totalPaymentsCents;
   const overpayment = Math.max(0, sumSafeCents([totalPayments, -totalStateLocal]));
@@ -181,9 +181,9 @@ export function mapIa1040FieldsPyNr(input: TaxReturnInputDraft, s: StateReturnRe
         [F.totalCredits, exemptionTotal],
         [F.balanceAfterCredits, fullTax],
         [F.partYearCredit, pyCredit],
-        [F.balanceAfterPartYear, stateLineCents(s, "Tax") ?? netState],
-        [F.balanceAfterOtherState, netState],
-        [F.balanceAfterOtherNonrefundable, netState],
+        [F.balanceAfterPartYear, balanceAfterPartYear],
+        [F.balanceAfterOtherState, balanceAfterOtherState],
+        [F.balanceAfterOtherNonrefundable, balanceAfterOtherState],
         [F.localSurtax, s.localTaxCents ?? 0],
         [F.totalStateLocal, totalStateLocal],
         [F.totalWithContributions, totalStateLocal],
