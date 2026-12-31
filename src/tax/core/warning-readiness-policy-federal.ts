@@ -97,7 +97,6 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
   FORM_1099G_STATE_REFUND_REVIEW: blockStep(
     "Confirm the prior-year state/local tax refund worksheet (including priorYearSaltCapCents for 2026 returns when prior-year SALT exceeded the OBBBA floor) before filing.",
   ),
-  FORM_1099K_CLASSIFICATION_REVIEW: ADVISORY,
   FORM_1099_LTC_RECONCILIATION: ADVISORY,
   FORM_1099Q_ROTH_ROLLOVER_CAPPED: ADVISORY,
   FORM_1099R_EARLY_DISTRIBUTION_PENALTY: ADVISORY,
@@ -182,7 +181,6 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
     "Enter Form 8606 prior basis and year-end traditional, SEP, and SIMPLE IRA balances to compute the pro-rata nontaxable share.",
   ),
   FORM_8606_OVERRIDES_1099R_BOX2A: ADVISORY,
-  FORM_8606_POTENTIAL_CONVERSION_DOUBLE_COUNT: ADVISORY,
   FORM_8606_PRO_RATA_TAXABLE_CONVERSION: ADVISORY,
   FORM_8615_PARENT_INFO_MISSING: blockReason(
     "Form 8615 applies but parent filing status or parent taxable income is missing; enter the parent information required for the kiddie-tax computation.",

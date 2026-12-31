@@ -543,5 +543,30 @@ export function confirmableFederalWarningCases(): AuditedWarningCase[] {
         ],
       }),
     },
+    {
+      code: "FORM_1099K_CLASSIFICATION_REVIEW",
+      draft: cleanReturn({ form1099Ks: [{ id: "k1", payerName: "Payment Processor", box1aGrossAmountCents: dollars(8_000) }] }),
+    },
+    {
+      code: "FORM_8606_POTENTIAL_CONVERSION_DOUBLE_COUNT",
+      draft: cleanReturn({
+        form8606: {
+          priorBasisCents: dollars(2_000),
+          yearEndTraditionalIraValueCents: 0,
+          traditionalIraDistributionsCents: dollars(1_000),
+          rothConversionCents: dollars(7_000),
+        },
+        form1099Rs: [
+          {
+            id: "r-unsplit",
+            owner: "primary",
+            payer: "Custodian",
+            box1GrossDistributionCents: dollars(8_000),
+            iraSepSimple: true,
+            box7DistributionCode: "7",
+          },
+        ],
+      }),
+    },
   ];
 }
