@@ -13,16 +13,16 @@ import { calculateReturnAsync } from "../shared/cold-load.js";
 import { useGlassboxInspection } from "../shared/use-glassbox-inspection.js";
 import { AmendBaseline } from "./AmendBaseline.js";
 import { AmendReport, form1040Candidates } from "./AmendReport.js";
+import { AmendStatePayments, evaluateStatePaymentDraft, parseDollarAmountToCents, type StatePaymentDrafts } from "./AmendStatePayments.js";
 import { FiledOwner, FiledPicker } from "./FiledPicker.js";
 import type { FiledArchive } from "./filed-archive.js";
 import { type AmendmentDraft, centsToDollarText, useAmendmentHandoff } from "./second-opinion-amend-bridge.js";
 import "./amend-panel.css";
 
 function parseDollarsToCents(raw: string) {
-  const text = raw.trim();
-  if (!/^\d{1,14}(?:\.\d{1,2})?$/.test(text)) throw new Error("Invalid amount");
-  const [whole, part = ""] = text.split(".");
-  return Number(whole) * 100 + Number(part.padEnd(2, "0"));
+  const cents = parseDollarAmountToCents(raw);
+  if (cents === null) throw new Error("Invalid amount");
+  return cents;
 }
 
 type InspectLineFn = (form: string, line: string, trigger: HTMLElement) => boolean;
@@ -92,6 +92,9 @@ function Comparison({
   const [error, setError] = useState(false);
   const [exportingTarget, setExportingTarget] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [stateDrafts, setStateDrafts] = useState<StatePaymentDrafts>({});
+  const [touchedStates, setTouchedStates] = useState<Record<string, boolean>>({});
+  const [stateValidationAttempted, setStateValidationAttempted] = useState(false);
 
   const noopJump = onJump ?? (() => undefined);
   const priorGlassbox = useGlassboxInspection({ taxInput: view?.baseline ?? input, result: view?.priorResult ?? null, onJump: noopJump });
@@ -125,15 +128,24 @@ function Comparison({
         .filter((s) => s.status === "calculated" && s.code !== "none")
         .map((s) => s.code);
       const statePayments: Record<string, { paidCents: number; overpaymentCents: number }> = {};
+      const submittedDrafts: StatePaymentDrafts = {};
+      let hasInvalidStatePayment = false;
       for (const code of stateCodes) {
         const paidRaw = String(d.get(`state_paid_${code}`) ?? "").trim();
         const overRaw = String(d.get(`state_overpayment_${code}`) ?? "").trim();
-        if (paidRaw || overRaw) {
-          statePayments[code] = {
-            paidCents: paidRaw ? parseDollarsToCents(paidRaw) : 0,
-            overpaymentCents: overRaw ? parseDollarsToCents(overRaw) : 0,
-          };
+        submittedDrafts[code] = { paid: paidRaw, overpayment: overRaw };
+        const evaluation = evaluateStatePaymentDraft(code, paidRaw, overRaw);
+        if (evaluation.status !== "valid") {
+          hasInvalidStatePayment = true;
+        } else {
+          statePayments[code] = { paidCents: evaluation.paidCents, overpaymentCents: evaluation.overpaymentCents };
         }
+      }
+      if (hasInvalidStatePayment) {
+        setStateDrafts((prev) => ({ ...prev, ...submittedDrafts }));
+        setStateValidationAttempted(true);
+        setError(true);
+        return;
       }
       const raw: Record<string, unknown> = {
         original: archive?.body.input ?? parseReturnJson(String(d.get("original") ?? "")),
@@ -305,34 +317,25 @@ function Comparison({
               <textarea name="latest" required maxLength={1000000} onChange={reset} />
             </label>
           )}
-          {activeStates.length > 0 && (
-            <div className="amend-state-grid">
-              {activeStates.map((s) => (
-                <div key={s.code} className="amend-state-grid">
-                  <label className="amend-field">
-                    {s.code} · Prior state tax paid ($)
-                    <input
-                      className="amend-money-input"
-                      name={`state_paid_${s.code}`}
-                      inputMode="decimal"
-                      defaultValue="0"
-                      onChange={reset}
-                    />
-                  </label>
-                  <label className="amend-field">
-                    {s.code} · Prior state overpayment ($)
-                    <input
-                      className="amend-money-input"
-                      name={`state_overpayment_${s.code}`}
-                      inputMode="decimal"
-                      defaultValue="0"
-                      onChange={reset}
-                    />
-                  </label>
-                </div>
-              ))}
-            </div>
-          )}
+          <AmendStatePayments
+            stateCodes={activeStates.map((s) => s.code)}
+            values={stateDrafts}
+            touched={touchedStates}
+            submitted={stateValidationAttempted}
+            onValueChange={(code, field, value) => {
+              setStateDrafts((prev) => ({
+                ...prev,
+                [code]: {
+                  paid: field === "paid" ? value : (prev[code]?.paid ?? ""),
+                  overpayment: field === "overpayment" ? value : (prev[code]?.overpayment ?? ""),
+                },
+              }));
+              reset();
+            }}
+            onBlur={(code) => {
+              setTouchedStates((prev) => (prev[code] ? prev : { ...prev, [code]: true }));
+            }}
+          />
           <label className="amend-confirm">
             <input
               type="checkbox"

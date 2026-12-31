@@ -4,6 +4,7 @@ import {
   AMENDMENT_IRS_FORM_TEMPLATE_KEYS,
   AMENDMENT_STATE_FORM_TEMPLATE_KEYS,
   type AmendmentStateTemplateKey,
+  checkMissingAmendmentStatePayments,
   exportBlockedResponse,
   generateAmendmentPacket,
   mapAmendmentExportError,
@@ -71,6 +72,11 @@ export async function handleExportForm1040XPdf<E extends TemplateAssetEnv>(c: Co
     return exportBlockedResponse({ status: preflight.status, reasons, manualSteps: [] });
   }
   const { gate } = preflight;
+
+  const missingStatePayments = checkMissingAmendmentStatePayments(input, amendment, gate, filedValues);
+  if (missingStatePayments) {
+    return c.json(missingStatePayments, 422);
+  }
 
   let missingFederalTemplate = false;
   const loadTemplate = async (key: string): Promise<Uint8Array | undefined> => {

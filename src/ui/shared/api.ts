@@ -43,6 +43,8 @@ export const PDF_EXPORT_ERRORS: Record<string, string> = {
   form_1040x_template_unavailable:
     "The official Form 1040-X PDF template is unavailable on the server. Install the IRS form templates or try again shortly.",
   invalid_amendment_request: "Check the original and adjusted inputs, settings, and prior payment amounts before exporting Form 1040-X.",
+  missing_state_payments:
+    "Prior state tax paid and prior state overpayment are required for every changed state before exporting (enter 0.00 if none).",
   invalid_state_code: "The requested state code is invalid for amendment packet export.",
   state_amendment_packet_not_found: "No changed state amendment packet is available for that state.",
   f1040v_not_applicable: "Form 1040-V is only available when a federal balance is due.",
