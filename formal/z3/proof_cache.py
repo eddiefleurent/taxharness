@@ -1,12 +1,13 @@
 """Reuse of finished proofs whose inputs have not changed.
 
 Off unless TAXHARNESS_PROOF_CACHE is "read-write" or "write-only"; the nightly run never sets it.
-An entry records every repository file the process opened up to the end of the proof, with its hash.
-It is reused only when each of those files still has the same hash, the same modules exist next to
-this one, and Python, Z3, the solver budgets and the proof's own arguments are the same.
-Only a proof that returned normally is saved. A proof that started a process, listed a folder of
-the repository or loaded a module from UNTRACKED_MODULES is never saved, because the file record
-cannot show what it depended on.
+An entry records every repository file the process opened up to the end of the proof, with its hash,
+and every absent file or package name in formal/z3/ that could shadow a module the proof imported.
+It is reused only when each opened file still has the same hash, none of those absent shadow names
+now exist next to this module, and Python, Z3, the solver budgets and the proof's own arguments are
+the same. Only a proof that returned normally is saved. A proof that started a process, listed a
+folder of the repository or loaded a module from UNTRACKED_MODULES is never saved, because the file
+record cannot show what it depended on.
 """
 
 from __future__ import annotations
@@ -22,8 +23,9 @@ from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-SCHEMA = "1"
+SCHEMA = "2"
 HERE = Path(__file__).resolve().parent
+_HERE_ENTRIES = frozenset(path.name for path in HERE.iterdir() if path.suffix != ".pyc" and path.name != "__pycache__")
 ROOT = HERE.parents[1]
 CACHE_DIR = Path(os.environ.get("TAXHARNESS_FORMAL_CACHE_DIR") or Path.home() / ".cache" / "taxharness-formal").resolve() / "proofs"
 _OWN_DIRS = (ROOT / "formal" / ".venv", CACHE_DIR)
@@ -32,6 +34,8 @@ SOLVER_ENV = ("TAXHARNESS_Z3_TIMEOUT_MS", "TAXHARNESS_Z3_MUTANT_TIMEOUT_MS", "TA
 MODES = ("read-write", "write-only")
 
 _opened: set[str] = set()
+_imported: set[str] = set()
+_replayed_absent: set[str] = set()
 _escapes = 0
 _hashes: dict[str, str | None] = {}
 
@@ -53,6 +57,11 @@ def _audit(event: str, args: tuple) -> None:
         rel = _repo_path(args[0])
         if rel is not None:
             _opened.add(rel)
+    elif event == "import":
+        if args and isinstance(args[0], str):
+            top = args[0].partition(".")[0]
+            if top:
+                _imported.add(top)
     elif event in ("os.listdir", "os.scandir"):
         rel = _repo_path(args[0] if args[0] is not None else ".")
         if rel is not None and rel != "formal/z3":
@@ -104,7 +113,6 @@ def _entry_path(name: str, args: object) -> Path:
         "python": sys.version,
         "z3": _Z3_VERSION,
         "env": {key: os.environ.get(key) for key in SOLVER_ENV},
-        "modules": sorted(path.name for path in HERE.iterdir() if path.suffix != ".pyc" and path.name != "__pycache__"),
     }
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     return CACHE_DIR / f"{key}.json"
@@ -121,6 +129,12 @@ def _same_json(value: object) -> bool:
     return plain(value)
 
 
+def _absent_names() -> list[str]:
+    top_names = {name.partition(".")[0] for name in list(sys.modules) if name} | _imported
+    candidates = {candidate for mod in top_names for candidate in (f"{mod}.py", mod)}
+    return sorted((candidates | _replayed_absent) - _HERE_ENTRIES)
+
+
 def lookup(name: str, args: object) -> dict | None:
     if not enabled() or MODE != "read-write":
         return None
@@ -129,7 +143,15 @@ def lookup(name: str, args: object) -> dict | None:
     except (OSError, ValueError):
         return None
     files = entry.get("files")
-    if entry.get("name") != name or not files or any(_digest(rel) != seen for rel, seen in files.items()):
+    absent = entry.get("absent")
+    if (
+        entry.get("name") != name
+        or not isinstance(files, dict)
+        or not files
+        or not isinstance(absent, list)
+        or any(not isinstance(candidate, str) or candidate in _HERE_ENTRIES for candidate in absent)
+        or any(_digest(rel) != seen for rel, seen in files.items())
+    ):
         return None
     return entry
 
@@ -142,12 +164,13 @@ def _save(name: str, args: object, value: object, output: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(dir=target.parent, suffix=".tmp")
     with os.fdopen(handle, "w") as out:
-        json.dump({"name": name, "files": files, "value": value, "output": output}, out)
+        json.dump({"name": name, "files": files, "absent": _absent_names(), "value": value, "output": output}, out)
     os.replace(temporary, target)
 
 
 def replay(name: str, entry: dict, announce: bool = True) -> None:
     _opened.update(entry["files"])
+    _replayed_absent.update(entry["absent"])
     print(entry["output"], end="")
     if announce:
         print(f"reused: {name}, no input changed")

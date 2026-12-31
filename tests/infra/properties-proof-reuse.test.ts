@@ -49,6 +49,14 @@ def lists_a_folder():
 def wraps_reads_rates():
     return proof_cache.reuse("reads_rates", "2025", reads_rates)
 
+def imports_fractions():
+    import fractions
+    print("frac", fractions.Fraction(1, 2))
+    return "1/2"
+
+def wraps_imports_fractions():
+    return proof_cache.reuse("imports_fractions", "2025", imports_fractions)
+
 def returns_a_tuple():
     return (1, 2)
 `;
@@ -74,7 +82,9 @@ class Workspace {
   }
 
   write(rel: string, text: string): void {
-    writeFileSync(path.join(this.root, rel), text);
+    const full = path.join(this.root, rel);
+    mkdirSync(path.dirname(full), { recursive: true });
+    writeFileSync(full, text);
   }
 
   runEach(names: readonly string[], env: NodeJS.ProcessEnv = {}, argument = "2025"): { ran: string[]; output: string } {
@@ -109,13 +119,15 @@ describe("reusing a finished proof", () => {
       "the file one proof read": { edit: (at) => at.write("data/rates.txt", "12"), again: ["reads_rates"] },
       "the proof code": { edit: (at) => at.write("formal/z3/toy.py", `${TOY}\nEXTRA = 1\n`), again: SAVED },
       "the runner": { edit: (at) => at.write("formal/z3/check-tax.py", `${MAIN}\n`), again: SAVED },
-      "a new module that could shadow another": { edit: (at) => at.write("formal/z3/json2.py", ""), again: SAVED },
+      "an unrelated file in formal/z3": { edit: (at) => at.write("formal/z3/unrelated.py", ""), again: [] },
+      "a file shadowing an imported stdlib module": { edit: (at) => at.write("formal/z3/subprocess.py", ""), again: SAVED },
+      "a package shadowing an imported stdlib module": { edit: (at) => at.write("formal/z3/subprocess/__init__.py", ""), again: SAVED },
       "the arguments": { argument: "2026", again: SAVED },
       "a solver limit": { env: { TAXHARNESS_Z3_TIMEOUT_MS: "5" }, again: SAVED },
     };
     runProperty({
       name: "reuse follows the inputs",
-      runs: 16,
+      runs: 24,
       baseSeed: 0x9e0f_ca5e,
       generate: (rng) => ({
         change: Object.keys(changes)[rng.int(0, Object.keys(changes).length - 1)] ?? "nothing",
@@ -145,6 +157,23 @@ describe("reusing a finished proof", () => {
     const changed = at.run(["wraps_reads_rates"]);
     expect(changed.ran).toEqual(["wraps_reads_rates"]);
     expect(changed.output).toContain("proved 12");
+  });
+
+  it("reruns a proof built on a reused one when a new module shadows an import from only the inner proof", () => {
+    const at = new Workspace();
+    expect(at.run(["imports_fractions"]).ran).toEqual(["imports_fractions"]);
+    const outer = at.run(["wraps_imports_fractions"]);
+    expect(outer.output).toContain("reused: imports_fractions");
+    expect(outer.ran).toEqual(["wraps_imports_fractions"]);
+    at.write("formal/z3/unrelated.py", "");
+    expect(at.run(["wraps_imports_fractions"]).ran).toEqual([]);
+    at.write(
+      "formal/z3/fractions.py",
+      'class Fraction:\n    def __init__(self, a, b): self.v = f"{a}/{b}!"\n    def __str__(self): return self.v\n',
+    );
+    const shadowed = at.run(["wraps_imports_fractions"]);
+    expect(shadowed.ran).toEqual(["wraps_imports_fractions"]);
+    expect(shadowed.output).toContain("frac 1/2!");
   });
 
   it("never saves a failure or a proof whose inputs it cannot see", () => {
