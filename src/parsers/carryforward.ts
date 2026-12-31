@@ -9,10 +9,20 @@ import {
   CarryforwardPayloadSchema,
   type DeferredWashSaleLotSummary,
   MAX_DEFERRED_WASH_SALE_LOTS,
-  SUPPORTED_CARRYFORWARD_SCHEMA_VERSIONS,
 } from "./carryforward-schemas.js";
 
-export { CARRYFORWARD_SCHEMA_VERSION, SUPPORTED_CARRYFORWARD_SCHEMA_VERSIONS };
+export {
+  CARRYFORWARD_SCHEMA_VERSION,
+  type CarryforwardHydrationExtras,
+  extractScalarsFromLedger,
+  extractVintagesFromLedger,
+  type ForeignTaxVintageDraft,
+  REJECTED_LEDGER_WARNING,
+  REJECTED_VINTAGES_WARNING,
+  rejectedExtrasWarnings,
+  SUPPORTED_CARRYFORWARD_SCHEMA_VERSIONS,
+  stripCarryforwardExtras,
+} from "./carryforward-schemas.js";
 
 export class CarryforwardImportError extends Error {
   override name = "CarryforwardImportError";
@@ -287,26 +297,19 @@ export function parsePriorYearCarryforward(input: string | unknown): Carryforwar
   };
 
   const warnings: string[] = [];
-  if (amtCreditCarryforwardCents > 0) {
-    warnings.push("Prior-year AMT credit carryforward imported for review (Form 8801).");
-  }
-  if (passiveActivityLossCarryforwardCents > 0) {
+  if (amtCreditCarryforwardCents > 0) warnings.push("Prior-year AMT credit carryforward imported for review (Form 8801).");
+  if (passiveActivityLossCarryforwardCents > 0)
     warnings.push("Prior-year passive activity loss carryforward was NOT applied automatically. Enter it manually on Form 8582.");
-  }
-  if (charitableContributionCarryoverCents > 0) {
+  if (charitableContributionCarryoverCents > 0)
     warnings.push("Prior-year charitable contribution carryover was NOT applied automatically. Enter it manually on Schedule A.");
-  }
-  if (traditionalIraBasisCarryforwardCents > 0) {
+  if (traditionalIraBasisCarryforwardCents > 0)
     warnings.push("Prior-year nondeductible traditional IRA basis imported for review (Form 8606 line 2).");
-  }
-  if (spouseForm8606BasisCarryforwardCents > 0) {
+  if (spouseForm8606BasisCarryforwardCents > 0)
     warnings.push("Prior-year spouse nondeductible traditional IRA basis imported for review (Form 8606 line 2).");
-  }
-  if (deferredWashSaleBasisCents > 0) {
+  if (deferredWashSaleBasisCents > 0)
     warnings.push(
       "Prior-year deferred wash-sale basis on open positions was imported for review. Adjust replacement lot basis when those positions are sold.",
     );
-  }
 
   warnings.push(
     "Legacy prior-year history is user-attested. Verify missing amounts, original years and activities; omitted balances are not confirmed zero.",

@@ -25,6 +25,17 @@ export {
   SUPPORTED_CARRYFORWARD_SCHEMA_VERSIONS,
   totalCapitalLossCarryforwardCents,
 } from "./carryforward.js";
+export {
+  type CarryforwardHydrationExtras,
+  extractScalarsFromLedger,
+  extractVintagesFromLedger,
+  type ForeignTaxVintageDraft,
+  parseCarryforwardJsonExtras,
+  REJECTED_LEDGER_WARNING,
+  REJECTED_VINTAGES_WARNING,
+  rejectedExtrasWarnings,
+  stripCarryforwardExtras,
+} from "./carryforward-schemas.js";
 export { type ExcelImportResult, parseExcel1099, WorkbookError } from "./excel.js";
 export { type IncomeIdentities, type IncomeIdentity, incomeIdentity } from "./income-identity.js";
 export { type LayoutMode, reconstructLayoutPages } from "./pdf-layout-grid.js";

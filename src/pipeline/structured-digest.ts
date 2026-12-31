@@ -1,14 +1,12 @@
-import type { IncomeIdentities, PriorYearCarryforward } from "../parsers/index.js";
 import {
-  carryforwardConflictFields,
   detectBrokerDialect,
+  type IncomeIdentities,
   IngestRowLimitError,
   isCapitalHeaderRow,
-  mergeCarryforwardIntoTaxInput,
   type RowBudget,
   readCsv,
 } from "../parsers/index.js";
-import type { CapitalLot, Form1099Div, Form1099Int, TaxReturnInputDraft, TaxYear } from "../tax/core/schemas.js";
+import type { CapitalLot, Form1099Div, Form1099Int } from "../tax/core/schemas.js";
 import { form1099DivDedupKey, form1099IntDedupKey, type SourceFormat, structuredLotKey } from "./dedupe.js";
 import { dropMatchedByKey, partitionMatched } from "./dedupe-lots.js";
 import {
@@ -24,6 +22,7 @@ import {
 } from "./dedupe-payer-index.js";
 import { pushImportWarning } from "./import-warnings.js";
 
+export { applyCarryforwardImport, carryforwardWarnings, mergeCarryforwardExtras } from "./structured-carryforward.js";
 export { accountsConflict, dropMatchedByKey, payersCompatible };
 
 interface StructuredDigestSink {
@@ -291,33 +290,4 @@ export function reconcileStructuredIncome(
         "add an account identifier to each file.",
     );
   return { ints: intResult.kept, divs: divResult.kept };
-}
-
-export function carryforwardWarnings(
-  cf: PriorYearCarryforward,
-  first: PriorYearCarryforward | undefined,
-  taxYear: TaxYear | undefined,
-): string[] {
-  const warnings: string[] = [];
-  if (taxYear !== undefined && cf.priorTaxYear !== undefined && cf.priorTaxYear !== taxYear - 1) {
-    warnings.push(
-      `Carryforward file is for tax year ${cf.priorTaxYear}, but a ${taxYear} return needs the ${taxYear - 1} carryforward. Verify the file before relying on these amounts.`,
-    );
-  }
-  const conflicts = first ? carryforwardConflictFields(first, cf) : [];
-  if (conflicts.length > 0) {
-    warnings.push(
-      `A second carryforward file conflicts with the first (${conflicts.join(", ")}). Amounts from the first file were kept. Verify which prior-year return is correct.`,
-    );
-  }
-  return warnings;
-}
-
-export function mergeCarryforwardExtras(existing: Partial<TaxReturnInputDraft>, cf: PriorYearCarryforward): Partial<TaxReturnInputDraft> {
-  const next = mergeCarryforwardIntoTaxInput(existing, cf);
-  if (cf.amtCreditCarryforwardCents > 0 && !existing.priorYearAmtCreditCents) next.priorYearAmtCreditCents = cf.amtCreditCarryforwardCents;
-  if ((cf.priorYearFederalTaxCents > 0 || cf.priorYearAgiCents > 0) && existing.form2210 === undefined) {
-    next.form2210 = { priorYearTaxCents: cf.priorYearFederalTaxCents, priorYearAgiCents: cf.priorYearAgiCents };
-  }
-  return next;
 }

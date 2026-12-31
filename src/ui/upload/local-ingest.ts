@@ -161,6 +161,7 @@ export async function runLocalDeterministicIngest(
     carryforwards: [],
     carryforwardKeys: new Set<string>(),
     taxYear: options.taxYear,
+    filingStatus: options.filingStatus,
     brokerIdentities: new WeakMap<object, string>(),
     fileStats: new Map(),
   };
@@ -192,8 +193,11 @@ export async function runLocalDeterministicIngest(
   );
 
   assertCapitalLotLimit(sink.capitalLots);
+  const incomingCarryforward = sink.carryforwardTaxInput ?? {};
+  const { spouseForm8606: _nonJointSpouseBasis, ...nonJointCarryforward } = incomingCarryforward;
+  const carryforwardFields = options.filingStatus === "mfj" ? incomingCarryforward : nonJointCarryforward;
   const taxInput = TaxReturnInputSchema.parse({
-    ...sink.carryforwardTaxInput,
+    ...carryforwardFields,
     taxYear: options.taxYear,
     filingStatus: options.filingStatus,
     roundingMode: options.roundingMode,

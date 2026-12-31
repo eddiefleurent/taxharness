@@ -1,5 +1,5 @@
 import type { IncomeIdentities, PriorYearCarryforward } from "../parsers/index.js";
-import type { CapitalLot, Form1099Div, Form1099Int, TaxReturnInputDraft, TaxYear } from "../tax/core/schemas.js";
+import type { CapitalLot, FilingStatus, Form1099Div, Form1099Int, TaxReturnInputDraft, TaxYear } from "../tax/core/schemas.js";
 import type { FileIntakeSourceKind, FileIntakeTelemetry, StructuredFileIntakeStats } from "./dedupe-intake-stats.js";
 import type { StructuredSource } from "./import-reconcile.js";
 import type { RecordLifecycles } from "./statement-lifecycle.js";
@@ -9,6 +9,7 @@ export type { FileIntakeSourceKind, FileIntakeTelemetry, StructuredFileIntakeSta
 
 export function createStructuredIngestSink(input: {
   taxYear: TaxYear;
+  filingStatus?: FilingStatus;
   importWarnings: IngestPipelineResult["importWarnings"];
   sources: WeakMap<object, StructuredSource>;
   pdfSources: WeakMap<object, PdfSource>;
@@ -30,6 +31,7 @@ export function createStructuredIngestSink(input: {
   carryforwards: PriorYearCarryforward[];
   carryforwardKeys: Set<string>;
   taxYear: TaxYear;
+  filingStatus?: FilingStatus;
   accountIds: WeakMap<object, string>;
   brokerIdentities: WeakMap<object, string>;
   fileStats: Map<string, StructuredFileIntakeStats>;
@@ -50,6 +52,7 @@ export function createStructuredIngestSink(input: {
     carryforwards: [],
     carryforwardKeys: new Set<string>(),
     taxYear: input.taxYear,
+    ...(input.filingStatus !== undefined ? { filingStatus: input.filingStatus } : {}),
     accountIds: input.accountIds,
     brokerIdentities: new WeakMap<object, string>(),
     fileStats: new Map<string, StructuredFileIntakeStats>(),

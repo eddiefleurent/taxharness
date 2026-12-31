@@ -177,6 +177,11 @@ export async function dispatchLocalIngestFiles(
     carryforwards: [],
     carryforwardKeys: new Set<string>(),
     taxYear,
+    ...(filingStatus?.success
+      ? { filingStatus: filingStatus.data }
+      : FilingStatusSchema.safeParse(base.filingStatus).success
+        ? { filingStatus: FilingStatusSchema.parse(base.filingStatus) }
+        : {}),
   };
   const labelSet = new Set<string>([...ownerNames.primaryNames, ...ownerNames.spouseNames]);
   collectCallerLabels(base, labelSet);
