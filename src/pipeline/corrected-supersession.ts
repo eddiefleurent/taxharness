@@ -1,6 +1,7 @@
 import { isRecord } from "../tax/core/guards.js";
 import type { RecordLifecycleMeta } from "./statement-lifecycle.js";
-import { type EventDateKey, form3921DatesCompatible, normalizeLifecycleParty, type ScopeKey, scopesCompatible } from "./statement-scope.js";
+import { ScopeIndex } from "./statement-lifecycle-index.js";
+import { canonicalIsoDate, type EventDateKey, normalizeLifecycleParty, type ScopeKey } from "./statement-scope.js";
 
 export interface LifecycleDemotionEntry<T extends object = object> {
   data: T;
@@ -65,8 +66,8 @@ export function capitalLotSupersessionScope(lot: CapitalLotScopeInput): ScopeKey
   });
 }
 
-export function hasCompatibleCorrectedScope(candidate: ScopeKey, incomingCorrectedScopes: readonly ScopeKey[]): boolean {
-  return incomingCorrectedScopes.some((incoming) => scopesCompatible(candidate, incoming));
+export function hasCompatibleCorrectedScope(candidate: ScopeKey, incomingCorrectedScopes: ScopeIndex): boolean {
+  return incomingCorrectedScopes.hasCompatible(candidate);
 }
 
 export function collectSupersedingCorrectedLotScopes<T, P extends CapitalLotScopeInput = CapitalLotScopeInput>(args: {
@@ -78,7 +79,7 @@ export function collectSupersedingCorrectedLotScopes<T, P extends CapitalLotScop
   isExcluded?: (record: T, index: number) => boolean;
   countOf?: (record: T, index: number) => number;
   includeUnverified?: (parsed: P, record: T, index: number) => boolean;
-}): ScopeKey[] {
+}): ScopeIndex {
   const incomingCountByKey = new Map<string, number>();
   for (let index = 0; index < args.incoming.length; index++) {
     const record = args.incoming[index];
@@ -89,7 +90,7 @@ export function collectSupersedingCorrectedLotScopes<T, P extends CapitalLotScop
       : (incomingCountByKey.get(key) ?? 0) + 1;
     incomingCountByKey.set(key, next);
   }
-  const scopes: ScopeKey[] = [];
+  const scopes = new ScopeIndex();
   for (let index = 0; index < args.incoming.length; index++) {
     const record = args.incoming[index];
     if (record === undefined || args.isExcluded?.(record, index) || !args.isCorrected(record, index)) continue;
@@ -98,10 +99,59 @@ export function collectSupersedingCorrectedLotScopes<T, P extends CapitalLotScop
     const key = args.keyOf(record, index);
     const excess = (incomingCountByKey.get(key) ?? 0) > (args.existingCountByKey.get(key) ?? 0);
     if (excess || args.includeUnverified?.(parsed, record, index)) {
-      scopes.push(capitalLotSupersessionScope(parsed));
+      scopes.add(capitalLotSupersessionScope(parsed));
     }
   }
   return scopes;
+}
+
+const MISSING_DATE = "missing";
+const ANY_DATE = "any";
+
+function indexedDateKeys(date: string | undefined): readonly string[] {
+  return [date === undefined ? MISSING_DATE : `on:${date}`, ANY_DATE];
+}
+
+function compatibleDateKeys(date: string | undefined): readonly string[] {
+  return date === undefined ? [ANY_DATE] : [`on:${date}`, MISSING_DATE];
+}
+
+function eventDatePairs(dates: EventDateKey, keysOf: (date: string | undefined) => readonly string[]): string[] {
+  const exercisedKeys = keysOf(canonicalIsoDate(dates.dateExercised));
+  return keysOf(canonicalIsoDate(dates.dateGranted)).flatMap((granted) =>
+    exercisedKeys.map((exercised) => JSON.stringify([granted, exercised])),
+  );
+}
+
+class EventScopeIndex {
+  private readonly byDatePair = new Map<string, ScopeIndex>();
+
+  add(scope: ScopeKey, dates: EventDateKey): void {
+    for (const pair of eventDatePairs(dates, indexedDateKeys)) {
+      const index = this.byDatePair.get(pair) ?? new ScopeIndex();
+      this.byDatePair.set(pair, index);
+      index.add(scope);
+    }
+  }
+
+  hasCompatible(scope: ScopeKey, dates: EventDateKey): boolean {
+    return eventDatePairs(dates, compatibleDateKeys).some((pair) => this.byDatePair.get(pair)?.hasCompatible(scope) ?? false);
+  }
+}
+
+function buildSupersessionMatcher<T extends object>(
+  incomingCorrected: readonly LifecycleDemotionEntry<T>[],
+  scopeOf: (entry: LifecycleDemotionEntry<T>) => ScopeKey,
+  eventDatesOf?: (record: T) => EventDateKey,
+): (prior: LifecycleDemotionEntry<T>) => boolean {
+  if (eventDatesOf) {
+    const eventIndex = new EventScopeIndex();
+    for (const entry of incomingCorrected) eventIndex.add(scopeOf(entry), eventDatesOf(entry.data));
+    return (prior) => eventIndex.hasCompatible(scopeOf(prior), eventDatesOf(prior.data));
+  }
+  const index = new ScopeIndex();
+  for (const entry of incomingCorrected) index.add(scopeOf(entry));
+  return (prior) => index.hasCompatible(scopeOf(prior));
 }
 
 export function demotePriorCorrectedLifecycles<T extends object>(
@@ -110,22 +160,14 @@ export function demotePriorCorrectedLifecycles<T extends object>(
   defaultParty = "",
   eventDatesOf?: (record: T) => EventDateKey,
 ): void {
-  const incomingCorrected = incoming
-    .filter((entry) => entry.meta.lifecycle === "corrected")
-    .map((entry) => ({ scope: draftRecordScope(entry.data, entry.meta, defaultParty), dates: eventDatesOf?.(entry.data) }));
+  const incomingCorrected = incoming.filter((entry) => entry.meta.lifecycle === "corrected");
   if (incomingCorrected.length === 0) return;
+  const isSuperseded = buildSupersessionMatcher(
+    incomingCorrected,
+    (entry) => draftRecordScope(entry.data, entry.meta, defaultParty),
+    eventDatesOf,
+  );
   for (const entry of existing) {
-    if (entry.meta.lifecycle !== "corrected") continue;
-    const priorScope = draftRecordScope(entry.data, entry.meta, defaultParty);
-    const priorDates = eventDatesOf?.(entry.data);
-    if (
-      incomingCorrected.some(
-        (inc) =>
-          scopesCompatible(priorScope, inc.scope) &&
-          (!eventDatesOf || (priorDates !== undefined && inc.dates !== undefined && form3921DatesCompatible(priorDates, inc.dates))),
-      )
-    ) {
-      entry.meta.lifecycle = "normal";
-    }
+    if (entry.meta.lifecycle === "corrected" && isSuperseded(entry)) entry.meta.lifecycle = "normal";
   }
 }
