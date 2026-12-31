@@ -124,7 +124,7 @@ export const ExtractedForm1099QSchema = z.object({
   recipientName: z.string().min(1).optional(),
   owner: Owner,
   box1GrossDistributionCents: BoxCents,
-  box2EarningsCents: BoxCents,
+  box2EarningsCents: SignedBoxCents,
   box3BasisCents: BoxCents,
   accountType: Opt1099QAccountType,
   evidence: EvidenceSchema,
