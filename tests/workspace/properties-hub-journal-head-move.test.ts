@@ -211,13 +211,13 @@ describe("Returns Hub commit journal recovery when workspace head moves", () => 
     );
   });
 
-  it("replays legacy journals without commitId after workspace edit or undo", () => {
+  it("replays legacy journals without commitId only when head matches targetHead exactly", () => {
     fc.assert(
       fc.property(
         labelArb(),
         statusArb(),
         fc.boolean(),
-        fc.constantFrom("edit" as const, "undo" as const, "undo_then_edit" as const, "undo_edit_undo" as const),
+        fc.constantFrom("exact" as const, "edit" as const, "undo" as const, "undo_then_edit" as const, "undo_edit_undo" as const),
         (label, status, archived, move) => {
           const root = tempRoot();
           const household = createHousehold(root, "Home", NOW);
@@ -240,7 +240,7 @@ describe("Returns Hub commit journal recovery when workspace head moves", () => 
           } else if (move === "undo_then_edit") {
             moveHead(ref, { head: 2, redo: [] }, { head: 1, redo: [2] });
             appendRevisionUnlocked(ref, { parent: 1, op: "patch", changes: [], input: sampleInput(7_500_000), createdAt: LATER_NOW });
-          } else {
+          } else if (move === "undo_edit_undo") {
             moveHead(ref, { head: 2, redo: [] }, { head: 1, redo: [2] });
             appendRevisionUnlocked(ref, { parent: 1, op: "patch", changes: [], input: sampleInput(7_500_000), createdAt: LATER_NOW });
             moveHead(ref, { head: 3, redo: [] }, { head: 1, redo: [3] });
@@ -248,11 +248,44 @@ describe("Returns Hub commit journal recovery when workspace head moves", () => 
 
           runDirectRecovery(root);
           expect(existsSync(join(root, HUB_COMMIT_JOURNAL_FILE))).toBe(false);
-          expect(readHubIndexAt(root).returns.find((entry) => entry.workspaceId === created.workspaceId)).toEqual(staged);
+          expect(readHubIndexAt(root).returns.find((entry) => entry.workspaceId === created.workspaceId)).toEqual(
+            move === "exact" ? staged : created,
+          );
         },
       ),
       { numRuns: 15 },
     );
+  });
+
+  it("discards a legacy journal without commitId after unrelated edit takes targetHead and is undone", async () => {
+    const root = tempRoot();
+    const household = createHousehold(root, "Home", NOW);
+    const created = createHubReturn(root, {
+      householdId: household.id,
+      taxYear: 2025,
+      label: "Initial 2025",
+      input: sampleInput(5_000_000),
+      now: NOW,
+    });
+    const staged = {
+      ...created,
+      label: "Uncommitted Legacy",
+      status: "filed" as const,
+      archivedAt: CRASH_NOW,
+      updatedAt: CRASH_NOW,
+      revision: 2,
+    };
+    stageHubCommitJournal(root, created.workspaceId, 2, staged);
+    const ref = hubWorkspaceRef(root, created.workspaceId);
+    const rev1 = readRevision(ref, 1);
+    if (!rev1.ok) throw new Error(rev1.error);
+    appendWorkspaceEdit(ref, 1, rev1.value, { parent: 1, op: "patch", changes: [], input: sampleInput(6_100_000), createdAt: LATER_NOW });
+    const undoRes = await dispatchWorkspaceTool("taxharness_workspace_undo", { workspace: created.workspaceId }, { root });
+    expect(undoRes.isError).toBeUndefined();
+    expect(readHead(ref)).toEqual({ ok: true, value: { head: 1, redo: [2] } });
+    runDirectRecovery(root);
+    expect(existsSync(join(root, HUB_COMMIT_JOURNAL_FILE))).toBe(false);
+    expect(readHubIndexAt(root).returns.find((entry) => entry.workspaceId === created.workspaceId)).toEqual(created);
   });
 
   it("is idempotent across repeated recovery calls and preserves newer hub revisions", () => {
@@ -349,6 +382,49 @@ describe("Returns Hub commit journal recovery when workspace head moves", () => 
       updatedAt: CRASH_NOW,
       revision: 2,
     });
+  });
+
+  it("discards an uncommitted journal with commitId even if later edits reuse and prune targetHead", () => {
+    const root = tempRoot();
+    const household = createHousehold(root, "Home", NOW);
+    const created = createHubReturn(root, {
+      householdId: household.id,
+      taxYear: 2025,
+      label: "Initial 2025",
+      input: sampleInput(5_000_000),
+      now: NOW,
+    });
+    const ref = hubWorkspaceRef(root, created.workspaceId);
+    const prior = patchHubReturn(root, created.workspaceId, {
+      expectedRevision: 1,
+      patch: { label: "Committed Save", status: "ready" },
+      input: { expectedHead: 1, value: sampleInput(5_200_000) },
+      now: NOW,
+    });
+    const staged = {
+      ...prior.entry,
+      label: "Never Committed",
+      status: "filed" as const,
+      archivedAt: CRASH_NOW,
+      updatedAt: CRASH_NOW,
+      revision: prior.entry.revision + 1,
+    };
+    stageHubCommitJournal(root, created.workspaceId, 3, staged, "uncommitted-after-prior-save");
+    for (let i = 0; i < 205; i += 1) {
+      const head = readHead(ref);
+      if (!head.ok) throw new Error(head.error);
+      appendRevisionUnlocked(ref, {
+        parent: head.value.head,
+        op: "patch",
+        changes: [],
+        input: sampleInput(5_300_000 + i * 1_000),
+        createdAt: LATER_NOW,
+      });
+    }
+    expect(existsSync(join(ref.dir, "revisions", "000003.json"))).toBe(false);
+    runDirectRecovery(root);
+    expect(existsSync(join(root, HUB_COMMIT_JOURNAL_FILE))).toBe(false);
+    expect(readHubIndexAt(root).returns.find((entry) => entry.workspaceId === created.workspaceId)).toEqual(prior.entry);
   });
 
   it("discards an uncommitted journal with commitId even if a later workspace edit claims targetHead", async () => {

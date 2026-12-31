@@ -138,13 +138,30 @@ export function removeWorkspaceCommitJournal(dir: string): void {
   if (unlinkIfPresent(join(dir, WORKSPACE_COMMIT_JOURNAL_FILE))) syncDir(dir);
 }
 
-function readValidHead(dir: string): { head: number; redo: number[] } | null {
+function readValidHead(dir: string): { head: number; redo: number[]; lastHubCommitId?: string } | null {
   const read = readJson(join(dir, HEAD_FILE_NAME), "workspace head");
   if (!read.ok) return null;
-  const { head, redo } = read.value;
+  const { head, redo, lastHubCommitId } = read.value;
   if (typeof head !== "number" || !Number.isInteger(head)) return null;
   if (!Array.isArray(redo) || !redo.every((v: unknown): v is number => typeof v === "number" && Number.isInteger(v))) return null;
-  return { head, redo };
+  if (lastHubCommitId !== undefined && (typeof lastHubCommitId !== "string" || lastHubCommitId.length === 0)) return null;
+  return { head, redo, ...(typeof lastHubCommitId === "string" ? { lastHubCommitId } : {}) };
+}
+
+export function readPersistedHubCommitId(dir: string): string | undefined {
+  const read = readFileRegularNoFollow(join(dir, HEAD_FILE_NAME), LOCAL_STDIO_MAX_FILE_BYTES, "workspace head");
+  if (!read.ok) {
+    if (read.code === "ENOENT") return undefined;
+    if (read.code === "ELOOP") throw Object.assign(new Error(read.error), { code: read.code });
+    return undefined;
+  }
+  try {
+    const parsed: unknown = parseReturnJson(new TextDecoder("utf-8", { fatal: true }).decode(read.bytes), LOCAL_STDIO_MAX_FILE_BYTES);
+    const id = isRecord(parsed) ? parsed.lastHubCommitId : undefined;
+    return typeof id === "string" && id.length > 0 ? id : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function removeUncommittedRevisionsAboveHead(dir: string, currentHead: { head: number; redo: number[] }): void {
@@ -270,15 +287,15 @@ function isHubJournalCommitted(wsDir: string | null, journal: Pick<ParsedHubJour
   if (!wsDir) return false;
   const currentHead = readValidHead(wsDir);
   if (!currentHead) return false;
+  if (journal.commitId === undefined) return currentHead.head === journal.targetHead;
   let maxReached = currentHead.head;
   for (const rev of currentHead.redo) if (rev > maxReached) maxReached = rev;
   if (maxReached < journal.targetHead) return false;
-  if (journal.commitId === undefined) return true;
   assertWorkspaceRevisionsDir(wsDir, REVISIONS_DIR_NAME, { allowMissing: true });
   const revPath = join(wsDir, REVISIONS_DIR_NAME, `${String(journal.targetHead).padStart(6, "0")}.json`);
   const read = readFileRegularNoFollow(revPath, LOCAL_STDIO_MAX_FILE_BYTES, "workspace revision");
   if (!read.ok) {
-    if (read.code === "ENOENT") return maxReached > journal.targetHead;
+    if (read.code === "ENOENT") return currentHead.lastHubCommitId === journal.commitId;
     if (read.code === "ELOOP") throw Object.assign(new Error(read.error), { code: read.code });
     return false;
   }
