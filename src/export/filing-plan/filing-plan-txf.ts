@@ -4,7 +4,12 @@ import { miscOwner, taxParamsFor } from "../../tax/core/params.js";
 import { ScheduleEPropertyInputSchema, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { normalizeMarketplaceDraft } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
-import { txfScheduleCAdjustments, txfScheduleEWithDepreciation } from "../federal/txf-deductions.js";
+import {
+  txf1099GStateRefundNotice,
+  txfScheduleCAdjustments,
+  txfScheduleEWithDepreciation,
+  txfTaxableStateRefundCents,
+} from "../federal/txf-deductions.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 
 export type TxfCategoryId =
@@ -218,11 +223,10 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     ) ||
     (input.k1ShortTermCapitalGainCents ?? 0) !== 0 ||
     (input.k1LongTermCapitalGainCents ?? 0) !== 0;
-  const has1099G = anyAmount(includedByOwner(input.form1099Gs), [
-    "box1UnemploymentCents",
-    "box2StateLocalRefundCents",
-    "box4FederalWithholdingCents",
-  ]);
+  const included1099Gs = includedByOwner(input.form1099Gs);
+  const raw1099GStateRefundCents = sumSafeCents(included1099Gs.map((form) => Math.max(0, form.box2StateLocalRefundCents ?? 0)));
+  const taxable1099GStateRefundCents = txfTaxableStateRefundCents(input, result);
+  const has1099G = anyAmount(included1099Gs, ["box1UnemploymentCents", "box4FederalWithholdingCents"]) || taxable1099GStateRefundCents > 0;
   const has1099Misc = anyAmount(miscIncluded, [
     "box1RentsCents",
     "box2RoyaltiesCents",
@@ -310,6 +314,10 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     manualEntryNotices.push(
       "Form 8606 nondeductible IRA basis modifies per-slip 1099-R taxable amounts beyond TXF codes; complete Form 8606 manually in desktop tax software and verify Form 1040 line 4b.",
     );
+  }
+  const stateRefundNotice = txf1099GStateRefundNotice(input, raw1099GStateRefundCents, taxable1099GStateRefundCents);
+  if (stateRefundNotice) {
+    manualEntryNotices.push(stateRefundNotice);
   }
   if (scheduleEEntries.some((entry) => entry.excluded)) {
     manualEntryNotices.push(
