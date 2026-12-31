@@ -20,6 +20,7 @@ import {
 } from "../../tax/core/index.js";
 import type { FilingStatus, TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
+import { discoverModeledFederalTaxBreaks } from "./tax-break-discovery-modeled.js";
 import { discoverObbbTaxBreaks } from "./tax-break-discovery-obbb.js";
 import { discoverStateTaxBreaks, type EligibleTaxBreak } from "./tax-break-discovery-states.js";
 
@@ -352,6 +353,8 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
       yearParams.educatorExpenseCapCents * (joint ? 2 : 1),
     );
   }
+
+  discoverModeledFederalTaxBreaks({ input, result, params, joint, yearParams, taxLimitCents: ctx.taxLimitCents, add, pushDed });
 
   discoverObbbTaxBreaks({
     input,
