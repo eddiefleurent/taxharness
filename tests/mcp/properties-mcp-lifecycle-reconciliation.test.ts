@@ -8,6 +8,7 @@ import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { form3921RecordKey } from "../../src/pipeline/dedupe.js";
 import { type TaxReturnInput, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { makeSubmittedLotPage as page, sumCapitalLots } from "../helpers/capital-lot-fixtures.js";
 import { runAsyncProperty } from "../helpers/property-harness.js";
 
 const NOW = () => "2026-03-20T12:00:00.000Z";
@@ -546,6 +547,45 @@ describe("MCP sequential workspace lifecycle reconciliation", () => {
         } finally {
           rmSync(root, { recursive: true, force: true });
         }
+      },
+    });
+  });
+
+  it("conserves continuation lots, exact proceeds/basis, and corrected flags on multi-page corrected 1099-B and 1099-DA submissions", async () => {
+    const base = TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", state: "none" });
+    const sub = (draft: TaxReturnInput, documents: unknown[]) => dispatchLocalSubmitExtraction({ draft, documents }).then(parseSubmit);
+    await runAsyncProperty({
+      name: "multi-page corrected 1099-B and 1099-DA MCP submission conservation and supersession",
+      runs: 10,
+      baseSeed: 0x1099_b001,
+      generate: (rng) => ({
+        source: rng.pick(["1099-b", "crypto"] as const),
+        k2: rng.pick(["continuation", "tax_form"] as const),
+        rev: rng.bool(),
+        accountLast4: String(rng.int(1000, 9999)),
+        o: rng.cents(500, 30_000),
+        p1: rng.cents(500, 40_000),
+        p2: rng.cents(500, 40_000),
+        b1: rng.cents(200, 20_000),
+        b2: rng.cents(200, 20_000),
+      }),
+      check: async ({ source, k2, rev, accountLast4, o, p1, p2, b1, b2 }) => {
+        const payer = source === "crypto" ? "Coinbase" : "Schwab";
+        const mk = (s: string, n: number, k: string, d: string, proceedsCents: number, basisCents: number, corrected = false, py = payer) =>
+          page(s, n, k, { source, payer: py, accountLast4, description: d, proceedsCents, basisCents, corrected });
+        const corr = rev
+          ? [mk("/docs/c.pdf", 2, k2, "L2", p2, b2), mk("/docs/c.pdf", 1, "tax_form", "L1", p1, b1, true)]
+          : [mk("/docs/c.pdf", 1, "tax_form", "L1", p1, b1, true), mk("/docs/c.pdf", 2, k2, "L2", p2, b2)];
+        const solo = await sub(base, corr);
+        expect(sumCapitalLots(solo.draft.capitalLots)).toEqual([2, p1 + p2, b1 + b2]);
+        expect(solo.draft.capitalLots.every((l) => l.corrected === true)).toBe(true);
+        expect(solo.warnings.some((w) => /superseded original|was replaced by a corrected statement/i.test(w.message))).toBe(false);
+        const r1 = await sub(base, [mk("/docs/o.pdf", 1, "tax_form", "O", o, b1)]);
+        const r2 = await sub(r1.draft, corr);
+        expect(sumCapitalLots(r2.draft.capitalLots)).toEqual([2, p1 + p2, b1 + b2]);
+        expect(r2.draft.capitalLots.every((l) => l.corrected === true)).toBe(true);
+        const r3 = await sub(r2.draft, [mk("/docs/v.pdf", 1, "tax_form", "V", 10_000, 5_000, false, "Vanguard")]);
+        expect(sumCapitalLots(r3.draft.capitalLots)).toEqual([3, p1 + p2 + 10_000, b1 + b2 + 5_000]);
       },
     });
   });
