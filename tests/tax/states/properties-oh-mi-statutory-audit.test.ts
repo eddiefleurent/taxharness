@@ -136,7 +136,7 @@ describe("Ohio statutory audit", () => {
 const MI_RATE = { 2022: 425, 2023: 405, 2024: 425, 2025: 425, 2026: 425 } as const;
 const MI_EXEMPTION = { 2022: 5_000, 2023: 5_400, 2024: 5_600, 2025: 5_800, 2026: 5_900 } as const;
 const MI_BLIND = { 2022: 2_900, 2023: 3_100, 2024: 3_300, 2025: 3_400, 2026: 3_500 } as const;
-const MI_INVESTMENT_CAP = { 2022: 12_697, 2023: 13_712, 2024: 14_274, 2025: 14_688 } as const;
+const MI_INVESTMENT_CAP = { 2022: 12_697, 2023: 13_712, 2024: 14_274, 2025: 14_688, 2026: 14_688 } as const;
 const miTax = (year: TaxYear, dollars: number): number => share(Math.max(0, dollars) * 100, MI_RATE[year], 10_000);
 
 describe("Michigan statutory audit", () => {
@@ -212,16 +212,17 @@ describe("Michigan statutory audit", () => {
   it("property: filers born before 1946 deduct capped investment income after their retirement deduction", () => {
     runProperty({
       name: "MI_PRE_1946_INVESTMENT_INCOME",
-      runs: 40,
+      runs: 50,
       baseSeed: 0x4d49_0604,
       generate: (rng) => ({
-        year: rng.pick([2022, 2023, 2024, 2025] as const),
+        year: rng.pick(YEARS),
         joint: rng.bool(),
         wages: rng.int(30_000, 90_000),
-        interest: rng.int(0, 40_000),
+        interest: rng.pick([0, rng.int(1, 40_000)]),
+        treasury: rng.pick([0, 2_500, 12_000]),
         pension: rng.pick([0, 4_000, 9_000, 20_000]),
       }),
-      check: ({ year, joint, wages, interest, pension }) => {
+      check: ({ year, joint, wages, interest, treasury, pension }) => {
         const age = year - 1943;
         const { row } = stateOf(
           draft("MI", year, {
@@ -229,7 +230,9 @@ describe("Michigan statutory audit", () => {
             primaryAge: age,
             ...(joint ? { spouseAge: age } : {}),
             w2s: [wage("MI", wages)],
-            form1099Ints: [{ id: "i", payer: "Synthetic Bank", box1InterestCents: interest * 100 }],
+            form1099Ints: [
+              { id: "i", payer: "Synthetic Bank", box1InterestCents: interest * 100, box3UsTreasuryInterestCents: treasury * 100 },
+            ],
             ...(pension > 0
               ? {
                   form1099Rs: [
@@ -249,6 +252,35 @@ describe("Michigan statutory audit", () => {
         const filers = joint ? 2 : 1;
         const investment = Math.min(interest, Math.max(0, MI_INVESTMENT_CAP[year] * filers - pension));
         expect(row.totalTaxCents).toBe(miTax(year, wages + interest - investment - MI_EXEMPTION[year] * filers));
+        const has2026CapWarning = row.warnings.some((w) => w.code === "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+        expect(has2026CapWarning).toBe(year === 2026 && interest > 0);
+      },
+    });
+  });
+
+  it("property: MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE does not fire for post-1945 filers", () => {
+    runProperty({
+      name: "MI_POST_1945_NO_2026_INVESTMENT_CAP_WARNING",
+      runs: 20,
+      baseSeed: 0x4d49_0605,
+      generate: (rng) => ({
+        birthYear: rng.int(1946, 1985),
+        joint: rng.bool(),
+        wages: rng.int(30_000, 90_000),
+        interest: rng.int(1_000, 30_000),
+      }),
+      check: ({ birthYear, joint, wages, interest }) => {
+        const age = 2026 - birthYear;
+        const { row } = stateOf(
+          draft("MI", 2026, {
+            filingStatus: joint ? "mfj" : "single",
+            primaryAge: age,
+            ...(joint ? { spouseAge: age } : {}),
+            w2s: [wage("MI", wages)],
+            form1099Ints: [{ id: "i", payer: "Synthetic Bank", box1InterestCents: interest * 100 }],
+          }),
+        );
+        expect(row.warnings.some((w) => w.code === "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE")).toBe(false);
       },
     });
   });

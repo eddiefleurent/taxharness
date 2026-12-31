@@ -16,6 +16,7 @@ import {
 } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { ownStateRefundCents } from "../own-state-refund.js";
+import { provisional2026WarningsIf } from "../provisional-params.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateFederalContext, StateModule } from "../types.js";
 
@@ -25,11 +26,12 @@ const MI_EXEMPTION: Record<TaxYear, number> = { 2022: d(5_000), 2023: d(5_400), 
 
 const MI_DEPENDENT_FILER_EXEMPTION_CENTS = d(1_500);
 
-const MI_SENIOR_INVESTMENT_CAP_SINGLE: Partial<Record<TaxYear, number>> = {
+const MI_SENIOR_INVESTMENT_CAP_SINGLE: Record<TaxYear, number> = {
   2022: d(12_697),
   2023: d(13_712),
   2024: d(14_274),
   2025: d(14_688),
+  2026: d(14_688),
 };
 
 const MI_PENSION_CAP_SINGLE: Record<TaxYear, number> = {
@@ -71,10 +73,10 @@ function miSeniorAndPensionDeductionCents(
   treasuryCents: number,
   personalExemptionCents: number,
   math: LineMath,
-): { deductionCents: number; hasExactAge: boolean } {
+): { deductionCents: number; hasExactAge: boolean; usedSeniorInvestmentCap: boolean } {
   const effectiveAge = miEffectiveAge(input);
   if (effectiveAge === undefined) {
-    return { deductionCents: 0, hasExactAge: false };
+    return { deductionCents: 0, hasExactAge: false, usedSeniorInvestmentCap: false };
   }
   const birthYear = input.taxYear - effectiveAge;
   const isJoint = isJointSpouseReturn(input);
@@ -91,20 +93,24 @@ function miSeniorAndPensionDeductionCents(
         -treasuryCents,
       ]),
     );
-    const investmentCapCents = (MI_SENIOR_INVESTMENT_CAP_SINGLE[input.taxYear] ?? 0) * (isJoint ? 2 : 1);
+    const investmentCapCents = MI_SENIOR_INVESTMENT_CAP_SINGLE[input.taxYear] * (isJoint ? 2 : 1);
     const investmentDeductionCents = Math.min(investmentIncomeCents, taxableAfter(investmentCapCents, pensionDeductionCents));
-    return { deductionCents: sumSafeCents([pensionDeductionCents, investmentDeductionCents]), hasExactAge: true };
+    return {
+      deductionCents: sumSafeCents([pensionDeductionCents, investmentDeductionCents]),
+      hasExactAge: true,
+      usedSeniorInvestmentCap: investmentIncomeCents > 0,
+    };
   }
   const pa4Pct = miPa4BirthYearEligible(input.taxYear, birthYear) ? MI_PA4_PHASE_PCT[input.taxYear] : 0;
   const pa4CapCents = pa4Pct > 0 ? math.applyRationalRate(pensionCapCents, BigInt(pa4Pct), 100n) : 0;
   const pa4PensionCents = Math.min(pensionCents, pa4CapCents);
   const baseStdCents = isJoint ? d(40_000) : d(20_000);
   if (birthYear <= 1952) {
-    return { deductionCents: Math.max(baseStdCents, pa4PensionCents), hasExactAge: true };
+    return { deductionCents: Math.max(baseStdCents, pa4PensionCents), hasExactAge: true, usedSeniorInvestmentCap: false };
   }
   const ssOffsetCents = input.taxYear >= 2026 ? 0 : ssSubtractionCents;
   const tier3StdCents = effectiveAge >= 67 ? Math.max(0, sumSafeCents([baseStdCents, -personalExemptionCents, -ssOffsetCents])) : 0;
-  return { deductionCents: Math.max(tier3StdCents, pa4PensionCents), hasExactAge: true };
+  return { deductionCents: Math.max(tier3StdCents, pa4PensionCents), hasExactAge: true, usedSeniorInvestmentCap: false };
 }
 
 export const MI_STATE_MODULE: StateModule<"MI"> = {
@@ -139,14 +145,11 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
       MI_DEPENDENT_FILER_EXEMPTION_CENTS * claimableFilers,
       MI_SPECIAL_EXEMPTION[input.taxYear] * blindSpecialCount,
     ]);
-    const { deductionCents: seniorPensionCents, hasExactAge } = miSeniorAndPensionDeductionCents(
-      input,
-      federal,
-      ssSubtractionCents,
-      treasuryCents,
-      personalExemptionCents,
-      math,
-    );
+    const {
+      deductionCents: seniorPensionCents,
+      hasExactAge,
+      usedSeniorInvestmentCap,
+    } = miSeniorAndPensionDeductionCents(input, federal, ssSubtractionCents, treasuryCents, personalExemptionCents, math);
     const subtraction = math.line(
       sumSafeCents([treasuryCents, ssSubtractionCents, obbbTipsOvertimeCents, refundSubtractionCents, seniorPensionCents, allowance]),
     );
@@ -178,6 +181,7 @@ export const MI_STATE_MODULE: StateModule<"MI"> = {
             },
           ]
         : []),
+      ...provisional2026WarningsIf(input.taxYear, usedSeniorInvestmentCap, "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE"),
     ];
     const resident = buildCalculatedStateResult(input, math, {
       code: "MI",
