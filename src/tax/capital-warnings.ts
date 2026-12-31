@@ -110,6 +110,15 @@ function washSaleChainWarning(link: WashSaleChainLink, lotIndexById: ReadonlyMap
   };
 }
 
+function washSaleChainComplexityWarning(): EngineWarning {
+  return {
+    code: "WASH_SALE_CHAIN_COMPLEXITY_LIMIT",
+    message:
+      "Wash-sale chaining stopped after reaching the safety complexity limit; remaining cross-account wash sales were not automatically chained. Review Schedule D and Form 8949 manually before filing.",
+    target: { section: "review-group-capitalLots" },
+  };
+}
+
 function form1099DADuplicateWarning(entry: Form1099DADuplicateDisposal, lotIndexById: ReadonlyMap<string, number>): EngineWarning {
   return {
     code: "FORM_1099_DA_DUPLICATE_DISPOSAL",
@@ -239,6 +248,7 @@ export function capitalWarningsWithContext(
     }
   }
   for (const link of shown) warnings.push(washSaleChainWarning(link, lotIndexById));
+  if (chain.truncated) warnings.push(washSaleChainComplexityWarning());
   if (chain.rollover) warnings.push(...washSaleRolloverWarnings(chain.rollover, lotIndexById));
   for (const { match, partial } of advisory) warnings.push(washSaleWarning(match, lotIndexById, partial));
   if (form1099DA) {

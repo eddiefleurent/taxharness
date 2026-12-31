@@ -96,6 +96,7 @@ export const WARNING_CODE_TARGETS: Readonly<Record<string, string>> = {
   WITHHOLDING_EXCEEDS_GROSS_PAYMENT: "review-group-w2s",
   CROSS_ACCOUNT_WASH_SALE_POSSIBLE: "review-group-capitalLots",
   WASH_SALE_CHAIN_APPLIED: "review-group-capitalLots",
+  WASH_SALE_CHAIN_COMPLEXITY_LIMIT: "review-group-capitalLots",
   WASH_SALE_ROLLOVER_APPLIED: "review-group-capitalLots",
   WASH_SALE_ROLLOVER_REVIEW: "review-group-capitalLots",
   EQUITY_COMP_BASIS_MISMATCH: "review-group-capitalLots",
