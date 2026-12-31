@@ -270,8 +270,10 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
   const taxOn = (amount: number) => computeProgressiveTaxCents(amount, DE_TOPS, DE_RATES, input.roundingMode);
   let beforeCreditCents = taxOn(taxableCents);
   let separateElected = false;
-  const creditAge60Count = (pAge60 ? 1 : 0) + (sAge60 ? 1 : 0);
-  const creditCents = DE_PERSONAL_CREDIT_CENTS * (exemptionCount(input) + creditAge60Count);
+  const deResidency = input.partYearStates?.find((entry) => entry.state === "DE")?.residency ?? "full_year";
+  const deNonresident = deResidency === "nonresident";
+  const fullYear = deResidency === "full_year";
+  const creditCents = DE_PERSONAL_CREDIT_CENTS * (exemptionCount(input) + (pAge60 ? 1 : 0) + (sAge60 ? 1 : 0));
   let effectiveCreditCents = creditCents;
   if (agiCents > 0) {
     const portions = jointSpouseAgiPortionsCents(input, federal, baseAgiCents, federal.spouseSocialSecurityTaxableCents ?? 0);
@@ -287,20 +289,19 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
       const pTax = taxOn(Math.max(0, sumSafeCents([pAgi, -pDed])));
       const sTax = taxOn(Math.max(0, sumSafeCents([sAgi, -sDed])));
       const combinedTax = sumSafeCents([pTax, sTax]);
-      const separateCreditCents = sumSafeCents([
-        Math.min(pTax, DE_PERSONAL_CREDIT_CENTS * (1 + (pAge60 ? 1 : 0))),
-        Math.min(sTax, DE_PERSONAL_CREDIT_CENTS * (1 + (sAge60 ? 1 : 0))),
-        DE_PERSONAL_CREDIT_CENTS * dependentCount(input),
-      ]);
-      if (Math.max(0, combinedTax - separateCreditCents) < Math.max(0, beforeCreditCents - creditCents)) {
+      const pCap = Math.min(pTax, DE_PERSONAL_CREDIT_CENTS * (1 + (pAge60 ? 1 : 0)));
+      const sCap = Math.min(sTax, DE_PERSONAL_CREDIT_CENTS * (1 + (sAge60 ? 1 : 0)));
+      const sepCredit = fullYear ? creditCents : sumSafeCents([pCap, sCap, DE_PERSONAL_CREDIT_CENTS * dependentCount(input)]);
+      const sepWins = fullYear
+        ? combinedTax < beforeCreditCents
+        : Math.max(0, combinedTax - sepCredit) < Math.max(0, beforeCreditCents - creditCents);
+      if (sepWins) {
         beforeCreditCents = combinedTax;
-        effectiveCreditCents = separateCreditCents;
-        separateElected = true;
+        effectiveCreditCents = sepCredit;
+        separateElected = !fullYear;
       }
     }
   }
-  const deResidency = input.partYearStates?.find((entry) => entry.state === "DE")?.residency ?? "full_year";
-  const deNonresident = deResidency === "nonresident";
   const appliedPersonalCreditCents = Math.min(beforeCreditCents, effectiveCreditCents);
   const afterPersonalCreditCents = beforeCreditCents - appliedPersonalCreditCents;
   const fullCdccPotentialCents = math.applyRationalRate(federal.childAndDependentCareCreditCents ?? 0, 50n, 100n);

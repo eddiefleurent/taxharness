@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { mapDe20002Fields } from "../../../src/export/states/pynr-de-field-map.js";
+import { DE_200_02_FIELDS, mapDe20002Fields } from "../../../src/export/states/pynr-de-field-map.js";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
 import { warningReadinessPolicy } from "../../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
@@ -151,14 +151,42 @@ describe("Delaware PIT-NON separate tax election for joint federal filers (30 De
     );
   });
 
-  it("matches the full-year resident tax when all income is Delaware-source", () => {
+  it("keeps the full $220 personal credit on full-year resident MFJ returns when separate tax wins", () => {
+    const { row } = deRow(draft(2025, "mfj", 80_000, 5_000));
+    expect(row.lines.find((line) => line.line === "27")?.amountCents).toBe(22_000);
+    expect(row.totalTaxCents).toBe(382_900);
+    expect(row.warnings.some((warning) => warning.code === SEPARATE_CODE)).toBe(false);
+  });
+
+  it("matches the engine's capped credit and line 43 tax on the PIT-NON worksheet when separate tax wins", () => {
+    const input = draft(2025, "mfj", 80_000, 5_000, sourced("nonresident", 5_000));
+    const { row, result } = deRow(input);
+    expect(row.lines.find((line) => line.line === "28")?.amountCents).toBe(202_450);
+    expect(row.lines.find((line) => line.line === "Credits")?.amountCents).toBe(5_500);
+    expect(row.totalTaxCents).toBe(196_950);
+
+    const fields = mapDe20002Fields(input, row, result, input.partYearStates?.[0]);
+    expect(fields.text[DE_200_02_FIELDS.personalCredits44a]).toBe("55");
+    expect(fields.text[DE_200_02_FIELDS.totalNonrefCredits47]).toBe("55");
+    expect(fields.text[DE_200_02_FIELDS.taxLiability43]).toBe("2025");
+    expect(fields.text[DE_200_02_FIELDS.balance48]).toBe("1970");
+  });
+
+  it("matches the full-year resident tax when all income is Delaware-source unless separate credit caps apply", () => {
     fc.assert(
       fc.property(yearArb, residencyArb, wagesArb, wagesArb, (taxYear, residency, primary, spouse) => {
         const resident = deRow(draft(taxYear, "mfj", primary, spouse)).row;
         const allSource = deRow(draft(taxYear, "mfj", primary, spouse, sourced(residency, 10_000))).row;
-        expect(allSource.totalTaxCents).toBe(resident.totalTaxCents);
+        const pTax = tableTaxCents(primary - 3_250);
+        const sTax = tableTaxCents(spouse - 3_250);
+        const residentUsesSeparate = pTax + sTax < tableTaxCents(primary + spouse - 6_500);
+        const bothCoverCredit = pTax >= usd(110) && sTax >= usd(110);
+        expect(allSource.totalTaxCents).toBeGreaterThanOrEqual(resident.totalTaxCents);
+        if (!residentUsesSeparate || bothCoverCredit) {
+          expect(allSource.totalTaxCents).toBe(resident.totalTaxCents);
+        }
       }),
-      { numRuns: 60 },
+      { numRuns: 200 },
     );
   });
 

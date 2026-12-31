@@ -149,14 +149,20 @@ export function mapDe20002Fields(
   const sAge60 = joint && (isSpouseAtLeastAge(input, 60) || isSpouseAtLeastAge(input, 65));
   const exemptions = 1 + (joint ? 1 : 0) + depCount(input);
   const age60Boxes = (pAge60 ? 1 : 0) + (sAge60 ? 1 : 0);
+  const separateElected = s.warnings.some((warning) => warning.code === "DE_PYNR_SEPARATE_TAX_ELECTION");
   const fullPersonalCredit = exemptions * 11_000;
   const fullAge60Credit = age60Boxes * 11_000;
-  const proratedPersonalCredit = mulRateHalfUp(fullPersonalCredit, ratioBps, 10_000);
-  const proratedAge60Credit = mulRateHalfUp(fullAge60Credit, ratioBps, 10_000);
+  const rawPersonalCredit = mulRateHalfUp(fullPersonalCredit, ratioBps, 10_000);
+  const rawAge60Credit = mulRateHalfUp(fullAge60Credit, ratioBps, 10_000);
+  const engineCredits = stateLineCents(s, "Credits") ?? 0;
+  const proratedPersonalCredit = separateElected ? Math.min(rawPersonalCredit, engineCredits) : rawPersonalCredit;
+  const proratedAge60Credit = separateElected
+    ? Math.min(rawAge60Credit, Math.max(0, sumSafeCents([engineCredits, -proratedPersonalCredit])))
+    : rawAge60Credit;
   const ostc = otherStateCreditCentsOf(s);
   const refundableExcess = s.refundableCreditsCents ?? 0;
   const totalNonrefCredits = sumSafeCents([proratedPersonalCredit, proratedAge60Credit, ostc]);
-  const taxLiability43 = sumSafeCents([s.totalTaxCents, totalNonrefCredits]);
+  const taxLiability43 = separateElected ? lineOf(s, "28") : sumSafeCents([s.totalTaxCents, totalNonrefCredits]);
   const scheduleTax43 = ratioBps > 0 ? mulRateHalfUp(taxLiability43, 10_000, ratioBps) : taxLiability43;
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
   const totalRefundable54 = sumSafeCents([withholding, s.estimatedPaymentsCents, refundableExcess]);
@@ -233,7 +239,7 @@ export function mapDe20002Fields(
     },
     radios: de20002Radios(input, itemizing),
     warnings: [
-      ...(s.warnings.some((warning) => warning.code === "DE_PYNR_SEPARATE_TAX_ELECTION")
+      ...(separateElected
         ? [
             "DE_200_02_SEPARATE_RETURNS_REQUIRED: Line 43 tax uses separate spouse computation, so this joint-column PDF is a worksheet only; prepare two Form PIT-NON returns under Filing Status 3, each with that spouse's own income and proration decimal.",
           ]
