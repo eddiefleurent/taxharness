@@ -114,6 +114,15 @@ const STATE_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonl
   ],
   hi_n11: [bal(HI_N11_FIELDS.totalPayments, HI_N11_FIELDS.balance, HI_N11_FIELDS.refund, HI_N11_FIELDS.amountOwed)],
   ia_1040: [
+    {
+      label: "balance_after_other_state",
+      add: [iaPair(IA_1040_FIELDS.balanceAfterPartYear)],
+      subtract: [iaPair(IA_1040_FIELDS.otherStateCredit)],
+      equals: iaPair(IA_1040_FIELDS.balanceAfterOtherState),
+      clampMinZero: true,
+      toleranceCents: 0,
+      when: always,
+    },
     bal(
       iaPair(IA_1040_FIELDS.totalPayments),
       iaPair(IA_1040_FIELDS.totalWithContributions),

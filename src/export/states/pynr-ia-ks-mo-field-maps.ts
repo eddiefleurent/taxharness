@@ -11,7 +11,7 @@ import {
   pynrAllSourcesIncomeCents,
   resolvePynrSourceIncomeRatio,
 } from "./pynr-midwest-south-lines.js";
-import { stateAdditionsCentsOf, stateLineCents, wholeDollarDigits as w } from "./state-field-map-kit.js";
+import { ptetCreditTotalCentsOf, stateAdditionsCentsOf, stateLineCents, wholeDollarDigits as w } from "./state-field-map-kit.js";
 import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 import { IA_1040_FIELDS, KS_K40_FIELDS, mapIa1040Fields, mapKsK40Fields } from "./ut-ia-ks-field-maps.js";
 
@@ -160,12 +160,9 @@ function iaCentsPairs(list: ReadonlyArray<readonly [string, number]>): Record<st
 export function mapIa1040FieldsPyNr(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
   const base = mapIa1040Fields(input, s, r);
   const F = IA_1040_FIELDS;
-  const { fullTaxable, iaModifications, exemptionTotal, grossIaTax, fullTax, pyCredit } = iaPyNrLines(input, s, r);
-  const ptet = ptetPaymentExportAmounts(s);
-  const totalStateLocal = ptet.prePtetTaxCents;
-  const netState = sumSafeCents([totalStateLocal, -(s.localTaxCents ?? 0)]);
+  const { fullTaxable, iaModifications, exemptionTotal, grossIaTax, fullTax, pyCredit, ...balances } = iaPyNrLines(input, s, r);
+  const { balanceAfterPartYear, balanceAfterOtherState, totalStateLocal, eitc, cdcc, totalPayments } = balances;
   const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
-  const totalPayments = ptet.totalPaymentsCents;
   const overpayment = Math.max(0, sumSafeCents([totalPayments, -totalStateLocal]));
   const amountDue = Math.max(0, sumSafeCents([totalStateLocal, -totalPayments]));
   return {
@@ -181,13 +178,15 @@ export function mapIa1040FieldsPyNr(input: TaxReturnInputDraft, s: StateReturnRe
         [F.totalCredits, exemptionTotal],
         [F.balanceAfterCredits, fullTax],
         [F.partYearCredit, pyCredit],
-        [F.balanceAfterPartYear, stateLineCents(s, "Tax") ?? netState],
-        [F.balanceAfterOtherState, netState],
-        [F.balanceAfterOtherNonrefundable, netState],
+        [F.balanceAfterPartYear, balanceAfterPartYear],
+        [F.balanceAfterOtherState, balanceAfterOtherState],
+        [F.balanceAfterOtherNonrefundable, balanceAfterOtherState],
         [F.localSurtax, s.localTaxCents ?? 0],
         [F.totalStateLocal, totalStateLocal],
         [F.totalWithContributions, totalStateLocal],
-        [F.otherRefundable, ptet.ptetTotalCents],
+        [F.cdccCredit, cdcc],
+        [F.eitc, eitc],
+        [F.otherRefundable, ptetCreditTotalCentsOf(s)],
         [F.withholding, withholding],
         [F.estimatedPayments, s.estimatedPaymentsCents],
         [F.totalPayments, totalPayments],
