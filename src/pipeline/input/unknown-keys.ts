@@ -68,6 +68,22 @@ const KEY_HINTS: ReadonlyMap<string, string> = new Map([
   ["sepcontributioncents", SE_RETIREMENT_KEY_HINT],
 ]);
 
+function editDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  let prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i += 1) {
+    const curr = new Array<number>(n + 1);
+    curr[0] = i;
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min((prev[j] ?? 0) + 1, (curr[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost);
+    }
+    prev = curr;
+  }
+  return prev[n] ?? 0;
+}
+
 function suggestionFor(key: string, known: readonly string[]): string | undefined {
   const mapped = KEY_SUGGESTIONS.get(key.toLowerCase());
   if (mapped !== undefined && known.includes(mapped)) return mapped;
@@ -85,15 +101,23 @@ function suggestionFor(key: string, known: readonly string[]): string | undefine
     if (hay.includes(needle)) {
       tier = 0;
       gap = hay.length - needle.length;
-    } else if (needle.includes(hay)) {
-      tier = 1;
-      gap = needle.length - hay.length;
-    } else if (needleLetters.length >= 4 && hayLetters.length >= 4 && hayLetters.includes(needleLetters)) {
-      tier = 2;
-      gap = hayLetters.length - needleLetters.length;
-    } else if (needleLetters.length >= 4 && hayLetters.length >= 4 && needleLetters.includes(hayLetters)) {
-      tier = 3;
-      gap = needleLetters.length - hayLetters.length;
+    } else {
+      const maxLen = Math.max(needle.length, hay.length);
+      const maxDist = maxLen >= 5 ? Math.floor(maxLen / 5) : 0;
+      const dist = maxDist > 0 && Math.abs(needle.length - hay.length) <= maxDist ? editDistance(needle, hay) : maxDist + 1;
+      if (dist > 0 && dist <= maxDist) {
+        tier = 1;
+        gap = dist / maxLen;
+      } else if (needle.includes(hay)) {
+        tier = 2;
+        gap = needle.length - hay.length;
+      } else if (needleLetters.length >= 4 && hayLetters.length >= 4 && hayLetters.includes(needleLetters)) {
+        tier = 3;
+        gap = hayLetters.length - needleLetters.length;
+      } else if (needleLetters.length >= 4 && hayLetters.length >= 4 && needleLetters.includes(hayLetters)) {
+        tier = 4;
+        gap = needleLetters.length - hayLetters.length;
+      }
     }
     if (tier < bestTier || (tier === bestTier && gap < bestGap)) {
       bestCandidate = candidate;
@@ -108,10 +132,16 @@ export function safeKeyLabel(key: string): string {
   return IDENTIFIER.test(key) ? key : "<non-identifier key>";
 }
 
-function describeUnknown(key: string, path: string, known: readonly string[]): UnknownKey {
-  const safe = IDENTIFIER.test(key);
-  const suggestion = safe ? suggestionFor(key, known) : undefined;
-  return { path, key: safe ? key : "<non-identifier key>", ...(suggestion ? { suggestion } : {}) };
+interface RawUnknownKey {
+  path: string;
+  key: string;
+  known: readonly string[];
+}
+
+function describeUnknown(entry: RawUnknownKey): UnknownKey {
+  const safe = IDENTIFIER.test(entry.key);
+  const suggestion = safe ? suggestionFor(entry.key, entry.known) : undefined;
+  return { path: entry.path, key: safe ? entry.key : "<non-identifier key>", ...(suggestion ? { suggestion } : {}) };
 }
 
 function matchesKind(alt: JsonSchema, value: unknown): boolean {
@@ -127,11 +157,11 @@ function knownMatches(schema: unknown, value: unknown): number {
   return matches;
 }
 
-function collect(schema: unknown, value: unknown, path: string, depth: number): UnknownKey[] {
+function collect(schema: unknown, value: unknown, path: string, depth: number): RawUnknownKey[] {
   if (!isRecord(schema) || depth > MAX_DEPTH) return [];
   const alts: unknown[] = Array.isArray(schema.anyOf) ? schema.anyOf : Array.isArray(schema.oneOf) ? schema.oneOf : [];
   if (alts.length > 0) {
-    let best: UnknownKey[] | null = null;
+    let best: RawUnknownKey[] | null = null;
     let bestMatches = -1;
     for (const alt of alts) {
       if (!isRecord(alt) || !matchesKind(alt, value)) continue;
@@ -154,7 +184,7 @@ function collect(schema: unknown, value: unknown, path: string, depth: number): 
   const extra = isRecord(schema.additionalProperties) ? schema.additionalProperties : undefined;
   if (props === undefined && extra === undefined) return [];
   const open = (schema.additionalProperties !== undefined && schema.additionalProperties !== false) || schema.propertyNames !== undefined;
-  const found: UnknownKey[] = [];
+  const found: RawUnknownKey[] = [];
   const known = props === undefined ? [] : Object.keys(props);
   for (const [key, child] of Object.entries(value)) {
     if (props !== undefined && Object.hasOwn(props, key)) {
@@ -163,14 +193,14 @@ function collect(schema: unknown, value: unknown, path: string, depth: number): 
       const segment = safeKeyLabel(key);
       found.push(...collect(extra, child, path ? `${path}.${segment}` : segment, depth + 1));
     } else if (!open && !(depth === 0 && key === "$schema")) {
-      found.push(describeUnknown(key, path, known));
+      found.push({ path, key, known });
     }
   }
   return found;
 }
 
 export function findUnknownKeys(raw: unknown, schema: Record<string, unknown> = taxInputJsonSchema()): UnknownKey[] {
-  return collect(schema, raw, "", 0).slice(0, MAX_UNKNOWN_KEYS);
+  return collect(schema, raw, "", 0).slice(0, MAX_UNKNOWN_KEYS).map(describeUnknown);
 }
 
 export function unknownKeyIssues(
