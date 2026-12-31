@@ -28,7 +28,27 @@ function evalForm1099q(c) {
           : {}),
       }
     : undefined;
-  const ev = calculateForm1099Qs(c.forms === null ? undefined : c.forms, params, math, ira);
+  const ctx = c.ctx
+    ? {
+        ...(c.ctx.primary
+          ? {
+              primary: {
+                ...(c.ctx.primary.comp !== undefined ? { taxableCompensationCents: c.ctx.primary.comp } : {}),
+                ...(c.ctx.primary.age50 !== undefined ? { age50OrOlder: c.ctx.primary.age50 } : {}),
+              },
+            }
+          : {}),
+        ...(c.ctx.spouse
+          ? {
+              spouse: {
+                ...(c.ctx.spouse.comp !== undefined ? { taxableCompensationCents: c.ctx.spouse.comp } : {}),
+                ...(c.ctx.spouse.age50 !== undefined ? { age50OrOlder: c.ctx.spouse.age50 } : {}),
+              },
+            }
+          : {}),
+      }
+    : undefined;
+  const ev = calculateForm1099Qs(c.forms === null ? undefined : c.forms, params, math, ira, ctx);
   if (!ev.result) {
     return {
       present: false,

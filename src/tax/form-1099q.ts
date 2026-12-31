@@ -5,6 +5,7 @@ import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
 import type { Form1099Q } from "./core/schemas-forms.js";
+import { type IraCompensationContext, ownerCompensationCents, resolveAge50OrOlder } from "./ira-deduction.js";
 
 export const FORM_1099Q_ROTH_LIFETIME_CAP_CENTS = 3_500_000;
 
@@ -29,9 +30,24 @@ export interface Form1099QResult {
 
 type BeneficiaryOwner = "primary" | "spouse";
 
+interface Form1099QOwnerContext {
+  taxableCompensationCents?: number;
+  age50OrOlder?: boolean;
+}
+
+interface Form1099QBeneficiaryContext {
+  primary?: Form1099QOwnerContext;
+  spouse?: Form1099QOwnerContext;
+}
+
 interface BeneficiaryCapState {
   beneficiaryIraContributionsCents: number;
   priorRothRolloverCents: number;
+  hasExplicitComp: boolean;
+  taxableCompensationCents: number | undefined;
+  hasExplicitAge: boolean;
+  age50OrOlder: boolean;
+  statutoryAnnualCapCents: number;
   availableAnnualRothCents: number;
   remainingAnnualRothCents: number;
   remainingLifetimeRothCents: number;
@@ -48,21 +64,99 @@ function formatCapCents(cents: number): string {
   return formatted.endsWith(".00") ? formatted.slice(0, -3) : formatted;
 }
 
+function buildForm1099QBeneficiaryContext(
+  input: TaxReturnInput,
+  params: ReturnTaxParams,
+  iraComp: IraCompensationContext,
+  math: LineMath,
+): Form1099QBeneficiaryContext {
+  const { line } = math;
+  const iraParams = individualBreaksParamsFor(params.taxYear).ira;
+  const baseLimit = line(iraParams.contributionLimitCents);
+  const catchUpLimit = line(iraParams.catchUpLimitCents);
+  const allowsSpousalIra = params.includesSpouseWages && !params.isQualifyingSurvivingSpouse;
+  const primaryAge50 = resolveAge50OrOlder(input.iraDeduction?.primary, input.primaryAge);
+  const spouseAge50 = params.includesSpouseWages ? resolveAge50OrOlder(input.iraDeduction?.spouse, input.spouseAge) : false;
+  const primaryStatutory = primaryAge50 ? sumSafeCents([baseLimit, catchUpLimit]) : baseLimit;
+  const spouseStatutory = spouseAge50 ? sumSafeCents([baseLimit, catchUpLimit]) : baseLimit;
+  const primaryOwnComp = ownerCompensationCents(
+    input.iraDeduction?.primary,
+    iraComp.primaryWagesCents,
+    iraComp.primarySeProfitCents,
+    iraComp.primaryDeductibleHalfSeTaxCents,
+    line(iraComp.primarySeRetirementDeductionCents ?? 0),
+    line,
+    line(iraComp.primaryExcludedForeignEarnedIncomeCents ?? 0),
+  );
+  const spouseOwnComp = params.includesSpouseWages
+    ? ownerCompensationCents(
+        input.iraDeduction?.spouse,
+        iraComp.spouseWagesCents,
+        iraComp.spouseSeProfitCents,
+        iraComp.spouseDeductibleHalfSeTaxCents,
+        line(iraComp.spouseSeRetirementDeductionCents ?? 0),
+        line,
+        line(iraComp.spouseExcludedForeignEarnedIncomeCents ?? 0),
+      )
+    : 0;
+  let primaryComp = primaryOwnComp;
+  let spouseComp = spouseOwnComp;
+  if (allowsSpousalIra) {
+    const combinedComp = sumSafeCents([primaryOwnComp, spouseOwnComp]);
+    const primaryIraContrib = ownerIraContributionsCents(input.iraDeduction, "primary", line);
+    const spouseIraContrib = ownerIraContributionsCents(input.iraDeduction, "spouse", line);
+    if (primaryOwnComp < spouseOwnComp) {
+      primaryComp = Math.max(0, sumSafeCents([combinedComp, -Math.min(spouseIraContrib, spouseStatutory, spouseOwnComp)]));
+    }
+    if (spouseOwnComp < primaryOwnComp) {
+      spouseComp = Math.max(0, sumSafeCents([combinedComp, -Math.min(primaryIraContrib, primaryStatutory, primaryOwnComp)]));
+    }
+  }
+  return {
+    primary: { taxableCompensationCents: primaryComp, age50OrOlder: primaryAge50 },
+    ...(params.includesSpouseWages ? { spouse: { taxableCompensationCents: spouseComp, age50OrOlder: spouseAge50 } } : {}),
+  };
+}
+
+export function calculateForm1099QsForReturn(
+  input: TaxReturnInput,
+  params: ReturnTaxParams,
+  iraComp: IraCompensationContext,
+  math: LineMath,
+): { result?: Form1099QResult; warnings: EngineWarning[] } {
+  return calculateForm1099Qs(
+    input.form1099Qs,
+    params,
+    math,
+    input.iraDeduction,
+    buildForm1099QBeneficiaryContext(input, params, iraComp, math),
+  );
+}
+
 export function calculateForm1099Qs(
   forms: readonly Form1099Q[] | undefined,
   params: ReturnTaxParams,
   math: LineMath,
   iraInput?: TaxReturnInput["iraDeduction"],
+  beneficiaryContext?: Form1099QBeneficiaryContext,
 ): { result?: Form1099QResult; warnings: EngineWarning[] } {
   const warnings: EngineWarning[] = [];
   if (!forms || forms.length === 0) return { warnings };
   const { line, roundRational, applyRationalRate } = math;
-  const annualIraLimitCents = line(individualBreaksParamsFor(params.taxYear).ira.contributionLimitCents);
+  const iraParams = individualBreaksParamsFor(params.taxYear).ira;
+  const baseAnnualIraLimitCents = line(iraParams.contributionLimitCents);
+  const catchUpIraLimitCents = line(iraParams.catchUpLimitCents);
   const ownerState = new Map<BeneficiaryOwner, BeneficiaryCapState>();
   for (const owner of ["primary", "spouse"] as const) {
+    const ctx = beneficiaryContext?.[owner];
     ownerState.set(owner, {
       beneficiaryIraContributionsCents: 0,
       priorRothRolloverCents: 0,
+      hasExplicitComp: false,
+      taxableCompensationCents: ctx?.taxableCompensationCents === undefined ? undefined : line(ctx.taxableCompensationCents),
+      hasExplicitAge: false,
+      age50OrOlder: ctx?.age50OrOlder === true,
+      statutoryAnnualCapCents: baseAnnualIraLimitCents,
       availableAnnualRothCents: 0,
       remainingAnnualRothCents: 0,
       remainingLifetimeRothCents: 0,
@@ -78,9 +172,26 @@ export function calculateForm1099Qs(
     const effective = explicit === undefined ? inferred : line(explicit);
     state.beneficiaryIraContributionsCents = Math.max(state.beneficiaryIraContributionsCents, effective);
     state.priorRothRolloverCents = Math.max(state.priorRothRolloverCents, line(form.priorRothRolloverCents));
+    if (form.beneficiaryTaxableCompensationCents !== undefined) {
+      const explicitComp = line(form.beneficiaryTaxableCompensationCents);
+      state.taxableCompensationCents = state.hasExplicitComp ? Math.max(state.taxableCompensationCents ?? 0, explicitComp) : explicitComp;
+      state.hasExplicitComp = true;
+    }
+    if (form.beneficiaryAge !== undefined) {
+      const formAge50 = form.beneficiaryAge >= 50;
+      state.age50OrOlder = state.hasExplicitAge ? state.age50OrOlder || formAge50 : formAge50;
+      state.hasExplicitAge = true;
+    }
   }
   for (const state of ownerState.values()) {
-    state.availableAnnualRothCents = Math.max(0, sumSafeCents([annualIraLimitCents, -state.beneficiaryIraContributionsCents]));
+    state.statutoryAnnualCapCents = state.age50OrOlder
+      ? sumSafeCents([baseAnnualIraLimitCents, catchUpIraLimitCents])
+      : baseAnnualIraLimitCents;
+    const annualCapCents =
+      state.taxableCompensationCents === undefined
+        ? state.statutoryAnnualCapCents
+        : Math.min(state.statutoryAnnualCapCents, state.taxableCompensationCents);
+    state.availableAnnualRothCents = Math.max(0, sumSafeCents([annualCapCents, -state.beneficiaryIraContributionsCents]));
     state.remainingAnnualRothCents = state.availableAnnualRothCents;
     state.remainingLifetimeRothCents = Math.max(0, sumSafeCents([FORM_1099Q_ROTH_LIFETIME_CAP_CENTS, -state.priorRothRolloverCents]));
   }
@@ -95,20 +206,34 @@ export function calculateForm1099Qs(
       sumSafeCents([line(form.qualifiedEducationExpensesCents), -line(form.educationCreditClaimedExpensesCents)]),
     );
     const requestedRollover = line(form.rothRolloverCents);
+    const unseasonedRollover = line(form.unseasonedRolloverCents ?? 0);
+    const accountSeasoned15Years = form.accountMaintainedAtLeast15Years !== false;
+    const seasonedRequestedRollover = accountSeasoned15Years ? Math.max(0, sumSafeCents([requestedRollover, -unseasonedRollover])) : 0;
     const is529 = form.accountType === "529" || form.accountType === "rothRolled529";
     const eligibleRollover =
-      params.taxYear >= 2024 && is529 ? Math.min(requestedRollover, state.remainingAnnualRothCents, state.remainingLifetimeRothCents) : 0;
+      params.taxYear >= 2024 && is529
+        ? Math.min(seasonedRequestedRollover, state.remainingAnnualRothCents, state.remainingLifetimeRothCents)
+        : 0;
     state.remainingAnnualRothCents = Math.max(0, sumSafeCents([state.remainingAnnualRothCents, -eligibleRollover]));
     state.remainingLifetimeRothCents = Math.max(0, sumSafeCents([state.remainingLifetimeRothCents, -eligibleRollover]));
     const excessRollover = sumSafeCents([requestedRollover, -eligibleRollover]);
     if (excessRollover > 0 && requestedRollover > 0) {
+      const compDetail =
+        state.taxableCompensationCents !== undefined && state.taxableCompensationCents < state.statutoryAnnualCapCents
+          ? `, limited to ${formatUsd(state.taxableCompensationCents)} of beneficiary taxable compensation`
+          : "";
       const iraDetail =
         state.beneficiaryIraContributionsCents > 0
           ? ` (${formatCapCents(state.availableAnnualRothCents)} remaining after ${formatUsd(state.beneficiaryIraContributionsCents)} of beneficiary IRA contributions)`
           : "";
+      const seasoningDetail = !accountSeasoned15Years
+        ? ", and requires a 529 account maintained for at least 15 years"
+        : unseasonedRollover > 0
+          ? `, excluding ${formatUsd(unseasonedRollover)} of unseasoned contributions/earnings within 5 years`
+          : "";
       warnings.push({
         code: "FORM_1099Q_ROTH_ROLLOVER_CAPPED",
-        message: `529-to-Roth rollover is capped at ${formatCapCents(annualIraLimitCents)} per year for tax year ${params.taxYear}${iraDetail} and ${formatCapCents(FORM_1099Q_ROTH_LIFETIME_CAP_CENTS)} lifetime (SECURE 2.0, 2024+). ${formatUsd(excessRollover)} of the requested rollover is not excluded from the distribution.`,
+        message: `529-to-Roth rollover is capped at ${formatCapCents(state.statutoryAnnualCapCents)} per year for tax year ${params.taxYear}${compDetail}${iraDetail} and ${formatCapCents(FORM_1099Q_ROTH_LIFETIME_CAP_CENTS)} lifetime (SECURE 2.0, 2024+)${seasoningDetail}. ${formatUsd(excessRollover)} of the requested rollover is not excluded from the distribution.`,
       });
     }
     const excluded = Math.min(gross, sumSafeCents([qualifiedNet, eligibleRollover]));

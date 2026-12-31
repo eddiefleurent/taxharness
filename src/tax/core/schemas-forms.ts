@@ -14,6 +14,7 @@ import {
   zeroCents,
 } from "./schemas-primitives.js";
 
+export * from "./schemas-form-1099q.js";
 export * from "./schemas-form-2210.js";
 export * from "./schemas-form-8615.js";
 export * from "./schemas-form-8958.js";
@@ -68,26 +69,6 @@ export const ScheduleHInputSchema = z.object({
   employees: z.array(ScheduleHHouseholdEmployeeSchema).max(200).optional(),
 });
 export type ScheduleHInput = z.infer<typeof ScheduleHInputSchema>;
-
-export const Form1099QSchema = z.object({
-  owner: ownerSchema.optional(),
-  id: nonEmpty.optional(),
-  payerName: optText,
-  accountType: z.enum(["529", "coverdell", "rothRolled529"]).default("529"),
-  box1GrossDistributionCents: NonNegativeCentsSchema,
-  box2EarningsCents: zeroCents,
-  box3BasisCents: zeroCents,
-  qualifiedEducationExpensesCents: zeroCents,
-  educationCreditClaimedExpensesCents: zeroCents,
-  penaltyExceptionAmountCents: zeroCents,
-  rothRolloverCents: zeroCents,
-  priorRothRolloverCents: zeroCents.describe(
-    "Beneficiary's total 529-to-Roth rollovers from all prior years and all 529 accounts, in integer cents. Repeat the same total on each form; it is counted once per beneficiary.",
-  ),
-  beneficiaryIraContributionsCents: NonNegativeCentsSchema.optional(),
-  ...STATEMENT_LIFECYCLE_FIELDS,
-});
-export type Form1099Q = z.infer<typeof Form1099QSchema>;
 
 export const TimelyTinSchema = z.enum(["work_ssn", "other_timely_tin", "none"]);
 export type TimelyTin = z.infer<typeof TimelyTinSchema>;

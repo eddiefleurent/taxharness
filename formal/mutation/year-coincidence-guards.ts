@@ -204,9 +204,9 @@ function checkQcdSplitInterestCapNotOneCent(healthGivingByYear: Readonly<Record<
 
 function checkIraLimitBelowForm1099qLifetimeCap(breaksByYear: Readonly<Record<TaxYear, ShippedIndividualBreaksParams>>): string | null {
   for (const year of TAX_YEARS) {
-    const limit = breaksByYear[year].ira.contributionLimitCents;
+    const limit = breaksByYear[year].ira.contributionLimitCents + breaksByYear[year].ira.catchUpLimitCents;
     if (limit >= FORM_1099Q_ROTH_LIFETIME_CAP_CENTS - 1) {
-      return `${year} ira.contributionLimitCents (${limit}) >= FORM_1099Q_ROTH_LIFETIME_CAP_CENTS - 1 (breaks 0->1 equivalence)`;
+      return `${year} ira annual + catch-up limit (${limit}) >= FORM_1099Q_ROTH_LIFETIME_CAP_CENTS - 1 (breaks 0->1 equivalence)`;
     }
   }
   return null;

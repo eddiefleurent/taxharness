@@ -715,6 +715,7 @@ function verifyForm1099QBoundarySweeps(): number {
   });
   const runQ = (taxYear: TaxYear, mode: RoundingMode, specs: readonly Q1099Spec[], filingStatus: FilingStatus = "single") => calculateReturn({
     taxYear, filingStatus, state: "none", roundingMode: mode,
+    w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: 5_000_000, box2FedWithheldCents: 0 }],
     form1099Qs: specs.map((spec) => ({
       ...(spec.accountType ? { accountType: spec.accountType } : {}),
       box1GrossDistributionCents: spec.gross,

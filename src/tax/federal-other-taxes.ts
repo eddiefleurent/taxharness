@@ -10,7 +10,7 @@ import { resolveForeignTaxCredit } from "./credits.js";
 import type { selectDeductions } from "./deduction-selection.js";
 import { uncollectedFicaBox12Cents } from "./dependent-credits-special.js";
 import type { calculateFederalIncomeSources } from "./federal-income-sources.js";
-import { calculateForm1099Qs } from "./form-1099q.js";
+import { calculateForm1099Qs, type Form1099QResult } from "./form-1099q.js";
 import type { Form1116GrossIncome } from "./form-1116-gross-income.js";
 import { form1116PartOneWarnings } from "./form-1116-warnings.js";
 import { form1116GeneralIncome } from "./form-2555.js";
@@ -191,6 +191,7 @@ export function calculateFederalOtherTaxes(
     };
     incomeTaxCents: number;
     preScheduleJIncomeTaxCents?: number;
+    form1099Q?: Form1099QResult;
   },
 ) {
   const { line } = math;
@@ -283,7 +284,8 @@ export function calculateFederalOtherTaxes(
     -regularForeignCreditCents,
   ]);
   const scheduleH = input.scheduleH ? calculateScheduleH(input.scheduleH, params, math) : undefined;
-  const form1099Q = calculateForm1099Qs(input.form1099Qs, params, math, input.iraDeduction).result;
+  const form1099Q =
+    "form1099Q" in values ? values.form1099Q : calculateForm1099Qs(input.form1099Qs, params, math, input.iraDeduction).result;
   const includedW2s = params.includesSpouseWages ? input.w2s : input.w2s.filter((w2) => w2.owner !== "spouse");
   const uncollectedFicaTaxCents = math.line(uncollectedFicaBox12Cents(includedW2s));
   const otherTaxesCents = sumSafeCents([
