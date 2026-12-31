@@ -8,7 +8,7 @@ import {
 } from "./state-field-map-kit.js";
 import type { StateFieldReconcileCheck } from "./state-pdf-plan.js";
 
-export interface PtetPaymentExportAmounts {
+interface PtetPaymentExportAmounts {
   readonly ptetAppliedCents: number;
   readonly ptetRefundableCents: number;
   readonly ptetTotalCents: number;
@@ -17,7 +17,7 @@ export interface PtetPaymentExportAmounts {
   readonly totalPaymentsCents: number;
 }
 
-export interface PtetCreditExportAmounts {
+interface PtetCreditExportAmounts {
   readonly ptetAppliedCents: number;
   readonly prePtetTaxCents: number;
   readonly combinedNonrefundableCents: number;
