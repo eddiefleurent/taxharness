@@ -304,21 +304,20 @@ describe("RI-1040NR and GA Form 500 Schedule 3 export alignment", () => {
     expect(amounts2024.schEicTotal39).toBe(dollars(320));
   });
 
-  it("omits false GA_SCH3_L10_RETIREMENT_TIPS_FOLDED warnings for 2022-2023 blind/65+ standard filers without retirement exclusion", () => {
+  it("keeps GA Schedule 3 Line 10 strictly to deductions and exemptions and omits GA_SCH3_L10_RETIREMENT_TIPS_FOLDED for 2022-2023 filers", () => {
     const hasFoldedWarning = (warnings: readonly string[]): boolean =>
       warnings.some((warning) => warning.includes("GA_SCH3_L10_RETIREMENT_TIPS_FOLDED"));
+    const lineCents = (row: NonNullable<ReturnType<typeof calculateReturn>["stateReturns"]>[number] | undefined, line: string): number =>
+      row?.lines.find((item) => item.line === line)?.amountCents ?? 0;
 
     for (const taxYear of [2022, 2023] as const) {
       const residency = { state: "GA" as const, residency: "part_year" as const, apportionmentRatio: 0.5 };
       const blindSingle = gaDraft(taxYear, "single", dollars(60_000), { primaryAge: 45, primaryBlind: true, partYearStates: [residency] });
       const blindSingleRes = calculateReturn(blindSingle);
-      const blindSingleMap = mapGa500FieldsPyNr(
-        blindSingle,
-        blindSingleRes.stateReturns?.[0] ?? blindSingleRes.state,
-        blindSingleRes,
-        residency,
-      );
+      const blindSingleRow = blindSingleRes.stateReturns?.[0];
+      const blindSingleMap = mapGa500FieldsPyNr(blindSingle, blindSingleRow ?? blindSingleRes.state, blindSingleRes, residency);
       expect(hasFoldedWarning(blindSingleMap.warnings)).toBe(false);
+      expect(lineCents(blindSingleRow, "Sch 3 10")).toBe(dollars(5_400 + 1_300 + 2_700));
 
       const blindMfj = gaDraft(taxYear, "mfj", dollars(100_000), {
         primaryAge: 45,
@@ -328,28 +327,36 @@ describe("RI-1040NR and GA Form 500 Schedule 3 export alignment", () => {
         partYearStates: [residency],
       });
       const blindMfjRes = calculateReturn(blindMfj);
-      const blindMfjMap = mapGa500FieldsPyNr(blindMfj, blindMfjRes.stateReturns?.[0] ?? blindMfjRes.state, blindMfjRes, residency);
+      const blindMfjRow = blindMfjRes.stateReturns?.[0];
+      const blindMfjMap = mapGa500FieldsPyNr(blindMfj, blindMfjRow ?? blindMfjRes.state, blindMfjRes, residency);
       expect(hasFoldedWarning(blindMfjMap.warnings)).toBe(false);
+      expect(lineCents(blindMfjRow, "Sch 3 10")).toBe(dollars(7_100 + 2_600 + 7_400));
 
       const seniorNoIncome = gaDraft(taxYear, "single", 0, { primaryAge: 67, partYearStates: [residency] });
       const seniorNoIncomeRes = calculateReturn(seniorNoIncome);
+      const seniorNoIncomeRow = seniorNoIncomeRes.stateReturns?.[0];
       const seniorNoIncomeMap = mapGa500FieldsPyNr(
         seniorNoIncome,
-        seniorNoIncomeRes.stateReturns?.[0] ?? seniorNoIncomeRes.state,
+        seniorNoIncomeRow ?? seniorNoIncomeRes.state,
         seniorNoIncomeRes,
         residency,
       );
       expect(hasFoldedWarning(seniorNoIncomeMap.warnings)).toBe(false);
+      expect(lineCents(seniorNoIncomeRow, "Sch 3 8A")).toBe(0);
+      expect(lineCents(seniorNoIncomeRow, "Sch 3 10")).toBe(dollars(5_400 + 1_300 + 2_700));
 
       const seniorWithWages = gaDraft(taxYear, "single", dollars(60_000), { primaryAge: 67, partYearStates: [residency] });
       const seniorWithWagesRes = calculateReturn(seniorWithWages);
+      const seniorWithWagesRow = seniorWithWagesRes.stateReturns?.[0];
       const seniorWithWagesMap = mapGa500FieldsPyNr(
         seniorWithWages,
-        seniorWithWagesRes.stateReturns?.[0] ?? seniorWithWagesRes.state,
+        seniorWithWagesRow ?? seniorWithWagesRes.state,
         seniorWithWagesRes,
         residency,
       );
-      expect(hasFoldedWarning(seniorWithWagesMap.warnings)).toBe(true);
+      expect(hasFoldedWarning(seniorWithWagesMap.warnings)).toBe(false);
+      expect(lineCents(seniorWithWagesRow, "Sch 3 8A")).toBe(dollars(56_000));
+      expect(lineCents(seniorWithWagesRow, "Sch 3 10")).toBe(dollars(5_400 + 1_300 + 2_700));
 
       const blindMfs = gaDraft(taxYear, "mfs", dollars(60_000), {
         primaryAge: 45,
@@ -359,8 +366,10 @@ describe("RI-1040NR and GA Form 500 Schedule 3 export alignment", () => {
         partYearStates: [residency],
       });
       const blindMfsRes = calculateReturn(blindMfs);
-      const blindMfsMap = mapGa500FieldsPyNr(blindMfs, blindMfsRes.stateReturns?.[0] ?? blindMfsRes.state, blindMfsRes, residency);
+      const blindMfsRow = blindMfsRes.stateReturns?.[0];
+      const blindMfsMap = mapGa500FieldsPyNr(blindMfs, blindMfsRow ?? blindMfsRes.state, blindMfsRes, residency);
       expect(hasFoldedWarning(blindMfsMap.warnings)).toBe(false);
+      expect(lineCents(blindMfsRow, "Sch 3 10")).toBe(dollars(3_550 + 1_300 + 3_700));
     }
   });
 });
