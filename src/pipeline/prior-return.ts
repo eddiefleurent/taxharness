@@ -26,19 +26,25 @@ function lotBasisCents(lots: readonly DeferredWashSaleLot[]): number {
   return sumSafeCents(lots.map((lot) => lot.basisAdjustmentCents));
 }
 
+function distinctLots(lots: readonly DeferredWashSaleLot[]): Map<string, DeferredWashSaleLot> {
+  return new Map(lots.map((lot) => [deferredWashSaleLotKey(lot), lot]));
+}
+
+function recordWashBasis(summary: PriorYearReturnSummary): { total: number; unexplained: boolean } {
+  const rows = summary.deferredWashSaleLots ?? [];
+  const itemized = lotBasisCents([...distinctLots(rows).values()]);
+  const reported = summary.deferredWashSaleBasisCents;
+  const total = reported === undefined || reported === lotBasisCents(rows) ? itemized : reported;
+  return { total, unexplained: total !== itemized };
+}
+
 function mergeDeferredWashSales(sameYear: readonly PriorYearReturnSummary[]): {
   deferredWashSaleLots?: DeferredWashSaleLot[];
   deferredWashSaleBasisCents?: number;
 } {
-  const uniqueLots = new Map<string, DeferredWashSaleLot>();
-  for (const summary of sameYear) {
-    for (const lot of summary.deferredWashSaleLots ?? []) {
-      const key = deferredWashSaleLotKey(lot);
-      if (!uniqueLots.has(key)) uniqueLots.set(key, lot);
-    }
-  }
+  const uniqueLots = distinctLots(sameYear.flatMap((s) => s.deferredWashSaleLots ?? []));
   const allLots = [...uniqueLots.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, lot]) => lot);
-  const basisCents = Math.max(lotBasisCents(allLots), ...sameYear.map((s) => s.deferredWashSaleBasisCents ?? 0));
+  const basisCents = Math.max(lotBasisCents(allLots), ...sameYear.map((s) => recordWashBasis(s).total));
   return {
     ...(allLots.length > 0 ? { deferredWashSaleLots: allLots.slice(0, MAX_DEFERRED_WASH_SALE_LOTS) } : {}),
     ...(allLots.length > 0 || basisCents > 0 ? { deferredWashSaleBasisCents: basisCents } : {}),
@@ -49,7 +55,7 @@ function overlappingLotsDisagree(sameYear: readonly PriorYearReturnSummary[]): b
   const seen = new Map<string, string>();
   for (const summary of sameYear) {
     const versions = new Map<string, string[]>();
-    for (const lot of summary.deferredWashSaleLots ?? []) {
+    for (const lot of distinctLots(summary.deferredWashSaleLots ?? []).values()) {
       const identity = JSON.stringify([lot.acquisitionId, lot.lossLotId, lot.securityKey]);
       versions.set(identity, [...(versions.get(identity) ?? []), deferredWashSaleLotKey(lot)]);
     }
@@ -66,11 +72,7 @@ function overlappingLotsDisagree(sameYear: readonly PriorYearReturnSummary[]): b
 function washSaleConflicts(sameYear: readonly PriorYearReturnSummary[]): string[] {
   const conflicts: string[] = [];
   if (overlappingLotsDisagree(sameYear)) conflicts.push("deferredWashSaleLots (overlapping lots disagree)");
-  const reported = sameYear.flatMap((s) => {
-    const itemized = lotBasisCents(s.deferredWashSaleLots ?? []);
-    const total = s.deferredWashSaleBasisCents ?? itemized;
-    return total > 0 ? [{ total, unexplained: total !== itemized }] : [];
-  });
+  const reported = sameYear.map(recordWashBasis).filter((r) => r.total > 0);
   const totals = [...new Set(reported.map((r) => r.total))];
   if (totals.length > 1 && reported.some((r) => r.unexplained)) {
     conflicts.push(`deferredWashSaleBasisCents (${totals.join(" vs ")} cents)`);

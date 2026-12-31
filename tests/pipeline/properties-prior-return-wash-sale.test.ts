@@ -104,11 +104,16 @@ it("merges distinct same-year wash-sale lots across permutations, deduplicates s
         expect(PriorYearReturnSummarySchema.parse(merged?.summary).deferredWashSaleLots?.length).toBe(3);
       }
 
-      const basisOnly1 = normalizePriorSummary({ priorTaxYear: 2025, deferredWashSaleBasisCents: basisA });
-      const basisOnly2 = normalizePriorSummary({ priorTaxYear: 2025, deferredWashSaleBasisCents: basisB });
-      const mergedBasisOnly = mergePriorReturnSummaries([basisOnly1, basisOnly2]);
-      expect(mergedBasisOnly?.summary.deferredWashSaleBasisCents).toBe(Math.max(basisA, basisB));
-      expect(mergedBasisOnly?.summary.deferredWashSaleLots).toBeUndefined();
+      const smaller = normalizePriorSummary({ priorTaxYear: 2025, deferredWashSaleBasisCents: basisA });
+      const larger = normalizePriorSummary({ priorTaxYear: 2025, deferredWashSaleBasisCents: basisA + basisB });
+      for (const batch of [
+        [smaller, larger],
+        [larger, smaller],
+      ]) {
+        const mergedBasisOnly = mergePriorReturnSummaries(batch);
+        expect(mergedBasisOnly?.summary.deferredWashSaleBasisCents).toBe(basisA + basisB);
+        expect(mergedBasisOnly?.summary.deferredWashSaleLots).toBeUndefined();
+      }
     },
   });
 
@@ -224,15 +229,56 @@ it("never lowers a reported wash-sale total and warns only when totals cannot be
       expect(disjoint?.summary.deferredWashSaleBasisCents).toBe(first + second);
       expect(priorReturnConflictWarnings(disjoint)).toEqual([]);
 
-      const ambiguous = mergePriorReturnSummaries([partial, washSummary(second, [washLot("b", second)])]);
-      expect(ambiguous?.summary.deferredWashSaleBasisCents).toBeGreaterThanOrEqual(Math.max(reported, first + second));
-      expect(priorReturnConflictWarnings(ambiguous).length).toBe(reported === second ? 0 : 1);
+      const aboveLots = first + second + unitemized;
+      const totalExceedsLots = mergePriorReturnSummaries([
+        washSummary(aboveLots, [washLot("a", first)]),
+        washSummary(second, [washLot("b", second)]),
+      ]);
+      expect(totalExceedsLots?.summary.deferredWashSaleBasisCents).toBe(aboveLots);
+      expect(priorReturnConflictWarnings(totalExceedsLots).length).toBe(1);
+
+      const totalMatchesOther = mergePriorReturnSummaries([partial, washSummary(reported, [washLot("b", reported)])]);
+      expect(totalMatchesOther?.summary.deferredWashSaleBasisCents).toBe(first + reported);
+      expect(priorReturnConflictWarnings(totalMatchesOther)).toEqual([]);
+
+      const larger = reported + second;
+      const lotsExceedTotal = mergePriorReturnSummaries([partial, washSummary(larger, [washLot("b", larger)])]);
+      expect(lotsExceedTotal?.summary.deferredWashSaleBasisCents).toBe(first + larger);
+      expect(priorReturnConflictWarnings(lotsExceedTotal).length).toBe(1);
 
       const overlapping = mergePriorReturnSummaries([
         washSummary(first, [washLot("a", first)]),
         washSummary(first + unitemized, [washLot("a", first + unitemized)]),
       ]);
       expect(overlapping?.conflicts).toEqual(["deferredWashSaleLots (overlapping lots disagree)"]);
+    },
+  });
+});
+
+it("counts an identical lot row repeated within one summary only once and raises no conflict", () => {
+  runProperty({
+    name: "prior-return repeated identical wash-sale lot row",
+    baseSeed: 53363,
+    runs: 40,
+    generate: (rng) => ({ cents: rng.int(1, 500_000), other: rng.int(1, 500_000), copies: rng.int(2, 4) }),
+    check: ({ cents, other, copies }) => {
+      const lot = washLot("a", cents);
+      const rows = Array.from({ length: copies }, () => lot);
+      const single = washSummary(cents, [lot]);
+      for (const repeated of [washSummary(undefined, rows), washSummary(cents, rows), washSummary(cents * copies, rows)]) {
+        for (const batch of [
+          [repeated, single],
+          [single, repeated],
+        ]) {
+          const merged = mergePriorReturnSummaries(batch);
+          expect(merged?.summary.deferredWashSaleLots).toEqual([lot]);
+          expect(merged?.summary.deferredWashSaleBasisCents).toBe(cents);
+          expect(merged?.conflicts).toEqual([]);
+        }
+        const disjoint = mergePriorReturnSummaries([repeated, washSummary(other, [washLot("b", other)])]);
+        expect(disjoint?.summary.deferredWashSaleBasisCents).toBe(cents + other);
+        expect(disjoint?.conflicts).toEqual([]);
+      }
     },
   });
 });
