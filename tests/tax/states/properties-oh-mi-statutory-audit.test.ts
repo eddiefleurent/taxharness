@@ -253,7 +253,7 @@ describe("Michigan statutory audit", () => {
         const investment = Math.min(interest, Math.max(0, MI_INVESTMENT_CAP[year] * filers - pension));
         expect(row.totalTaxCents).toBe(miTax(year, wages + interest - investment - MI_EXEMPTION[year] * filers));
         const has2026CapWarning = row.warnings.some((w) => w.code === "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
-        expect(has2026CapWarning).toBe(year === 2026 && interest > 0);
+        expect(has2026CapWarning).toBe(year === 2026 && investment > 0);
       },
     });
   });

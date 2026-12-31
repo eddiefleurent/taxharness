@@ -98,7 +98,7 @@ function miSeniorAndPensionDeductionCents(
     return {
       deductionCents: sumSafeCents([pensionDeductionCents, investmentDeductionCents]),
       hasExactAge: true,
-      usedSeniorInvestmentCap: investmentIncomeCents > 0,
+      usedSeniorInvestmentCap: investmentDeductionCents > 0,
     };
   }
   const pa4Pct = miPa4BirthYearEligible(input.taxYear, birthYear) ? MI_PA4_PHASE_PCT[input.taxYear] : 0;

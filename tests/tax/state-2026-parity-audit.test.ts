@@ -298,6 +298,33 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     expect(warningCodes(mi2025Pre1946)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
   });
 
+  it("does not emit MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE when pension deduction exhausts the senior investment cap", () => {
+    const draft = baseDraft("MI", 2026, "single", d(0), {
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      fedEstimatedPaymentsCents: d(15_000),
+      primaryAge: 85,
+      form1099Ints: [{ id: "i1", payer: "Example Bank", box1InterestCents: d(10_000) }],
+      form1099Rs: [
+        {
+          id: "r1",
+          payer: "Example Pension",
+          owner: "primary",
+          box1GrossDistributionCents: d(80_000),
+          box2aTaxableAmountCents: d(80_000),
+          box7DistributionCode: "7",
+        },
+      ],
+    });
+    const result = calculateReturn(draft);
+    expect(warningCodes(result)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+    expect(lineAmount(result, "2")).toBe(d(73_510));
+    expect(lineAmount(result, "3")).toBe(d(16_490));
+    const readiness = filingReadiness(draft, result);
+    expect(readiness.reasons.map((r) => r.code)).not.toContain("MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE");
+    expect(evaluateExportGate(draft, result).ok).toBe(true);
+  });
+
   it("unblocks confirmed 2026 state parameters and blocks all unconfirmed 2026 provisional state parameters", () => {
     const readyExtra: Partial<TaxReturnInputDraft> = { roundingMode: "wholeDollar", federalDependentCredits: { dependents: [] } };
     const checkedUnconfirmed = new Set<Provisional2026WarningCode>();
