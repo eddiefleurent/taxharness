@@ -6,6 +6,7 @@ import { z } from "zod";
 import { hasOfficialAcroFormTemplates, SUPPORTED_ACROFORM_YEARS } from "../../export/acroform-years.js";
 import {
   buildAmendmentBlockedPayload,
+  checkMissingAmendmentStatePayments,
   fill1040XDraft,
   generateAmendmentPacket,
   mapAmendmentExportError,
@@ -239,17 +240,16 @@ export async function amendReturn(
       const dir = validateOutputDir(args.outputDir);
       if (!dir.ok) return toolResult({ error: dir.error }, true);
       if (hasUnresolvedW2Owners(rawInput)) markUnresolvedW2Owners(input.data);
-      const preflight = preflightAmendmentExport(input.data, amendment, reviewReasons, { mode: "packet", filedValues: frozen.values });
+      const preflight = preflightAmendmentExport(input.data, amendment, reviewReasons);
       if (!preflight.ok) {
-        if (preflight.error === "missing_state_payments") {
-          return toolResult({ error: preflight.error, missingStates: preflight.missingStates, message: preflight.message }, true);
-        }
         const sanitize = amendmentSanitizer([args.input, preflight.gate.input, preflight.gate.baseline], [...pathLabels, dir.dir]);
         return toolResult(
           buildAmendmentBlockedPayload(preflight, (items) => attachBlockerFieldPaths(sanitizeDiagnostics(items, sanitize)), "packet"),
           true,
         );
       }
+      const missingStatePayments = checkMissingAmendmentStatePayments(input.data, amendment, preflight.gate, frozen.values);
+      if (missingStatePayments) return toolResult(missingStatePayments, true);
       const scopedTemplateLoader = createScopedTemplateLoader(input.data.taxYear, options?.templatesDir, options?.packageRoot);
       const packet = "f1040x-packet.pdf";
       const runPacket = options?.generatePacket ?? generateAmendmentPacket;
@@ -304,8 +304,8 @@ export async function amendReturn(
       const dir = validateOutputDir(args.outputDir);
       if (!dir.ok) return toolResult({ error: dir.error }, true);
       dirPath = dir.dir;
-      const preflight = preflightAmendmentExport(input.data, amendment, reviewReasons, { mode: "draft" });
-      if (!preflight.ok && preflight.error === "export_blocked_not_ready") {
+      const preflight = preflightAmendmentExport(input.data, amendment, reviewReasons);
+      if (!preflight.ok) {
         const sanitize = amendmentSanitizer([args.input, preflight.gate.input, preflight.gate.baseline], [...pathLabels, dir.dir]);
         return toolResult(
           buildAmendmentBlockedPayload(preflight, (items) => attachBlockerFieldPaths(sanitizeDiagnostics(items, sanitize)), "draft"),

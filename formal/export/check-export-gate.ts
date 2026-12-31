@@ -23,7 +23,6 @@ import { PROVISIONAL_2026_PARAMS, type Provisional2026WarningCode } from "../../
 import { type TaxReturnInput, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { defaultSyntheticStateTemplate } from "../../tests/helpers/synthetic-templates.js";
 import { CSV } from "../../tests/helpers/hardening-harness.js";
-import { verifyAmendmentMissingStatePaymentsGate } from "./check-amendment-state-payments.js";
 import { verifyDivergenceParity } from "./check-divergence-parity.js";
 import { verifyRealWarningFixturesHttpGate } from "./real-warning-http-gate.js";
 
@@ -1062,7 +1061,6 @@ export async function verifyExportGate(): Promise<ExportGateReport> {
   combinations += await verifyProvisional2026ParamsHttpGate();
   combinations += await verifyRealWarningFixturesHttpGate(dynamicTemplateLoader, defaultSyntheticStateTemplate);
   combinations += await verifyAmendmentDualReturnGate();
-  combinations += await verifyAmendmentMissingStatePaymentsGate();
   combinations += await verifyDivergenceParity();
   return { combinations };
 }

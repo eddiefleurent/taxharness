@@ -99,8 +99,15 @@ def prove_state_settlement():
     ])
     changed, has_tax_or_refund, has_entry = Bools("st_changed st_has_tax st_has_entry")
     gate = state_missing_payment(changed, has_tax_or_refund, has_entry)
-    prove("missing state payment flag holds iff changed, nonzero tax/refund/owed, and omitted entry", [
+    prove("missing state payment warning holds iff changed, nonzero tax/refund/owed, and omitted entry", [
         gate != And(changed, has_tax_or_refund, Not(has_entry)),
+    ])
+    old_tax, old_refund, old_owed = Ints("st_old_tax st_old_refund st_old_owed")
+    six_terms = Or(old_tax != 0, next_tax != 0, old_refund != 0, next_refund != 0, old_owed != 0, next_owed != 0)
+    tax_change = next_tax - old_tax
+    net_change = next_refund - next_owed - old_refund + old_owed
+    prove("hasTaxOrRefund 6-term disjunction is equivalent to including taxChange and netChange", [
+        six_terms != Or(six_terms, tax_change != 0, net_change != 0),
     ])
     expect_counterexample("dropping has_tax_or_refund warns on zero-tax changed state", [
         changed, Not(has_tax_or_refund), Not(has_entry), And(changed, Not(has_entry)) != gate,
@@ -186,7 +193,7 @@ def expected_states(baseline_input, before, after, mode, state_payments):
             changed = (old or {}).get("status") != (nxt or {}).get("status") or prior_residency != residency
             states.append({
                 "code": code, "residency": residency, "changed": changed,
-                "taxChangeCents": None, "netChangeCents": None, "rows": [], "settlement": None, "missingPaymentHistory": False,
+                "taxChangeCents": None, "netChangeCents": None, "rows": [], "settlement": None,
             })
             continue
         rows = diff_state_lines(old.get("lines", ()), nxt.get("lines", ()))
@@ -215,7 +222,7 @@ def expected_states(baseline_input, before, after, mode, state_payments):
         states.append({
             "code": code, "residency": residency, "changed": changed,
             "taxChangeCents": tax_change, "netChangeCents": net_change,
-            "rows": rows, "settlement": settlement, "missingPaymentHistory": missing,
+            "rows": rows, "settlement": settlement,
         })
     return states, state_warnings
 

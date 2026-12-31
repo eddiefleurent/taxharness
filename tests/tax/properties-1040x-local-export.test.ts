@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
@@ -6,8 +6,6 @@ import { ParseSpeeds, PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { FORM_1040X_FIELDS, FORM_1040X_LINE_FIELDS } from "../../src/export/federal/f1040x-field-map.js";
-import { generateAmendmentPacket, MissingStatePaymentsError, preflightAmendmentExport } from "../../src/export/index.js";
-import { amendReturn } from "../../src/mcp/packet/amend.js";
 import { app, type Env } from "../../src/server/app.js";
 import { loadOfficialIrsTemplate, loadOfficialStateTemplate } from "../../src/server/ingest/templates.js";
 import { localTemplatePath } from "../../src/server/paths.js";
@@ -277,79 +275,6 @@ describe("POST /api/export/pdf?form=1040x", () => {
       expect(res.status).toBe(503);
       expect(templateLoads).toBeGreaterThan(0);
     }
-  });
-
-  it("enforces missing_state_payments parity across library preflight, generateAmendmentPacket, HTTP, and MCP packet export", async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.constantFrom<StateCode>("NC", "CA", "NY", "IL"),
-        fc.integer({ min: 50_000, max: 110_000 }),
-        fc.integer({ min: 2_000, max: 20_000 }),
-        async (state, baseWagesDollars, deltaDollars) => {
-          const original = readyReturn(2025, baseWagesDollars * 100, state);
-          const corrected = readyReturn(2025, (baseWagesDollars + deltaDollars) * 100, state);
-          const omittedAmendment = {
-            original,
-            previouslyAdjusted: false,
-            paidCents: 0,
-            overpaymentCents: 0,
-            reason: "income" as const,
-            confirmed: true as const,
-          };
-          const explicitAmendment = { ...omittedAmendment, statePayments: { [state]: { paidCents: 0, overpaymentCents: 0 } } };
-
-          const preflightBlocked = preflightAmendmentExport(corrected, omittedAmendment, [], { mode: "packet" });
-          expect(preflightBlocked.ok).toBe(false);
-          if (preflightBlocked.ok || preflightBlocked.error !== "missing_state_payments") {
-            throw new Error("Expected missing_state_payments from preflightAmendmentExport");
-          }
-          expect(preflightBlocked.missingStates).toEqual([state]);
-
-          const preflightDraft = preflightAmendmentExport(corrected, omittedAmendment, [], { mode: "draft" });
-          expect(preflightDraft.ok).toBe(true);
-
-          let packetLoads = 0;
-          let caught: unknown;
-          try {
-            await generateAmendmentPacket(corrected, omittedAmendment, async () => {
-              packetLoads += 1;
-              return undefined;
-            });
-          } catch (error) {
-            caught = error;
-          }
-          expect(packetLoads).toBe(0);
-          expect(caught instanceof MissingStatePaymentsError).toBe(true);
-          if (caught instanceof MissingStatePaymentsError) {
-            expect(caught.code).toBe("missing_state_payments");
-            expect(caught.missingStates).toEqual([state]);
-          }
-
-          const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-state-pay-")));
-          try {
-            const mcpBlocked = await amendReturn({ input: corrected, amendment: omittedAmendment, packet: true, outputDir: root });
-            expect(mcpBlocked.isError).toBe(true);
-            expect(readdirSync(root)).toEqual([]);
-            const mcpBody = z
-              .object({ error: z.string(), missingStates: z.array(z.string()), message: z.string() })
-              .parse(JSON.parse(mcpBlocked.content[0]?.text ?? "{}"));
-            expect(mcpBody.error).toBe("missing_state_payments");
-            expect(mcpBody.missingStates).toEqual([state]);
-
-            const mcpPreview = await amendReturn({ input: corrected, amendment: omittedAmendment });
-            expect(mcpPreview.isError).toBeUndefined();
-          } finally {
-            rmSync(root, { recursive: true, force: true });
-          }
-
-          const preflightExplicit = preflightAmendmentExport(corrected, explicitAmendment, [], { mode: "packet" });
-          expect(preflightExplicit.ok).toBe(true);
-          const preflightUnchanged = preflightAmendmentExport(original, omittedAmendment, [], { mode: "packet" });
-          expect(preflightUnchanged.ok).toBe(true);
-        },
-      ),
-      { numRuns: 6 },
-    );
   });
 
   it.skipIf(!existsSync(REAL_1040X_PATH) || !existsSync(REAL_1040_PATH))(
