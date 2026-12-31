@@ -34,9 +34,6 @@ class CoverageRatchetError(Exception):
 # only shrink. Anchoring one of these files without removing it here fails the ratchet.
 UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset({
     "src/tax/form-1116-gross-income.ts",
-    "src/tax/core/form-2555-magi.ts",
-    "src/tax/core/standard-deduction.ts",
-    "src/tax/credits.ts",
     "src/tax/federal-deductions.ts",
     "src/tax/se-health-ptc-iteration.ts",
     "src/tax/federal-adjusted-income-fixed-point.ts",

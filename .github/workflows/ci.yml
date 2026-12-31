@@ -1108,7 +1108,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-formal
-          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**', 'src/tax/**', 'src/pipeline/**', 'src/ai/**', 'src/ui/draft/return-merge.ts', 'src/mcp/ingest/merge.ts', 'src/mcp/workspace/merge.ts', 'src/workspace/three-way-merge.ts', 'src/security/**', 'src/parsers/**', 'config/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-z3.ts') }}
+          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**', 'src/tax/**', 'src/pipeline/**', 'src/ai/**', 'src/ui/draft/return-merge.ts', 'src/mcp/ingest/merge.ts', 'src/mcp/submit/**', 'src/mcp/workspace/merge.ts', 'src/workspace/three-way-merge.ts', 'src/security/**', 'src/parsers/**', 'config/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-z3.ts') }}
 
       - name: Detect Python version and patch level
         id: python-version

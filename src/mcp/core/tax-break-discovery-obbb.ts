@@ -10,6 +10,8 @@ import {
 } from "../../tax/core/index.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
+import { obbbFieldProbePatch, obbbSeniorProbePatch } from "./tax-break-probes.js";
+import type { ProbePatch } from "./tax-break-simulator.js";
 
 interface ObbbDiscoveryInput {
   input: TaxReturnInput;
@@ -20,11 +22,11 @@ interface ObbbDiscoveryInput {
   earnedIncomeCents: number;
   obbbMagiCents: number;
   rounding: TaperRounding;
-  pushDed: (id: string, title: string, question: string, inputField: string, capCents: number) => void;
+  addSimulated: (id: string, title: string, question: string, inputField: string, patch: ProbePatch) => void;
 }
 
 export function discoverObbbTaxBreaks(arg: ObbbDiscoveryInput): void {
-  const { input, result, params, joint, agiCents, earnedIncomeCents, obbbMagiCents, rounding, pushDed } = arg;
+  const { input, result, params, joint, agiCents, earnedIncomeCents, obbbMagiCents, rounding, addSimulated } = arg;
   const obbb = params.federal.obbbDeductions?.[params.filingStatus];
   if (!obbb) return;
   const stepCap = (c: typeof obbb.tips, mode: "floor" | "ceil") =>
@@ -41,23 +43,23 @@ export function discoverObbbTaxBreaks(arg: ObbbDiscoveryInput): void {
       : 0;
   const tipsCap = (input.obbbDeductions?.qualifiedTipsCents ?? 0) <= 0 && earnedIncomeCents > 0 ? stepCap(obbb.tips, "floor") : 0;
   if (tipsCap > 0) {
-    pushDed(
+    addSimulated(
       "obbb_tips",
       "Qualified Tips Deduction",
       "Did you earn qualified cash or charged tips in an eligible tipped occupation this year?",
       "obbbDeductions.qualifiedTipsCents",
-      tipsCap,
+      obbbFieldProbePatch("qualifiedTipsCents", obbb.tips.max),
     );
   }
   const otUsed = resolvedObbbOvertimeCents(input.obbbDeductions, params.includesSpouseWages) > 0;
   const otCap = !otUsed && result.federal.wagesCents > 0 ? stepCap(obbb.overtime, "floor") : 0;
   if (otCap > 0) {
-    pushDed(
+    addSimulated(
       "obbb_overtime",
       "Qualified Overtime Deduction",
       "Did you earn FLSA-qualified overtime pay (the premium half-time portion) on your W-2 this year?",
       "obbbDeductions.qualifiedOvertimeCents",
-      otCap,
+      obbbFieldProbePatch("qualifiedOvertimeCents", obbb.overtime.max),
     );
   }
   const unknownP = input.primaryAge === undefined && !isPrimaryAtLeastAge(input, 65);
@@ -74,24 +76,23 @@ export function discoverObbbTaxBreaks(arg: ObbbDiscoveryInput): void {
       rounding,
     });
     if (per > 0) {
-      const count = Math.min(Number(unknownP) + Number(unknownS), obbb.senior.maxN);
-      pushDed(
+      addSimulated(
         "obbb_senior",
         "Senior 65+ Additional Deduction",
         "Were you (or your spouse, if joint) age 65 or older by the end of the tax year?",
         unknownP ? "primaryAge" : "spouseAge",
-        count * per,
+        obbbSeniorProbePatch(unknownP, unknownS),
       );
     }
   }
   const autoCap = (input.obbbDeductions?.qualifiedAutoLoanInterestCents ?? 0) <= 0 ? stepCap(obbb.auto, "ceil") : 0;
   if (autoCap > 0) {
-    pushDed(
+    addSimulated(
       "obbb_auto_loan_interest",
       "Qualified Auto-Loan Interest Deduction",
       "Did you pay interest on a loan for a new US-assembled personal-use vehicle this year?",
       "obbbDeductions.qualifiedAutoLoanInterestCents",
-      autoCap,
+      obbbFieldProbePatch("qualifiedAutoLoanInterestCents", obbb.auto.max),
     );
   }
   if (
@@ -103,12 +104,12 @@ export function discoverObbbTaxBreaks(arg: ObbbDiscoveryInput): void {
   ) {
     const cap = Math.min(obbb.charityCap, Math.floor((Math.max(0, agiCents) * 3) / 5));
     if (cap > 0) {
-      pushDed(
+      addSimulated(
         "obbb_non_itemizer_charitable",
         "Non-Itemizer Charitable Cash Deduction",
         "Did you make cash donations to qualified charities even though you take the standard deduction?",
         "obbbDeductions.nonItemizerCharitableCashCents",
-        cap,
+        obbbFieldProbePatch("nonItemizerCharitableCashCents", obbb.charityCap),
       );
     }
   }
