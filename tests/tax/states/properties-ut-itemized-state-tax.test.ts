@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { mapUtTc40Fields as mapUtTc40FieldsAr } from "../../../src/export/states/ut-ar-field-maps.js";
 import { mapUtTc40Fields, UT_TC40_FIELDS } from "../../../src/export/states/ut-ia-ks-field-maps.js";
 import { type FilingStatus, TaxReturnInputSchema, type TaxYear } from "../../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../../src/tax/engine.js";
@@ -368,7 +367,6 @@ describe("Utah TC-40 Line 14 state income tax subtraction (Utah Code § 59-10-10
     );
     const res2024 = calculateReturn(draft2024);
     expect(mapUtTc40Fields(draft2024, res2024.state, res2024).text[UT_TC40_FIELDS.stateTaxInItemized]).toBe("10000");
-    expect(mapUtTc40FieldsAr(draft2024, res2024.state, res2024).text["40 Line 14"]).toBe("10000");
 
     const draft2025 = TaxReturnInputSchema.parse(
       utDraft({
@@ -383,7 +381,6 @@ describe("Utah TC-40 Line 14 state income tax subtraction (Utah Code § 59-10-10
     );
     const res2025 = calculateReturn(draft2025);
     expect(mapUtTc40Fields(draft2025, res2025.state, res2025).text[UT_TC40_FIELDS.stateTaxInItemized]).toBe("16000");
-    expect(mapUtTc40FieldsAr(draft2025, res2025.state, res2025).text["40 Line 14"]).toBe("16000");
 
     const receipt = stateReceipt(res2025.state, draft2025);
     expect(receipt.statute).toContain("59-10-1018");

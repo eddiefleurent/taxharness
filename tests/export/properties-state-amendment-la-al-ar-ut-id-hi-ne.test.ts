@@ -12,13 +12,17 @@ import {
   planLaAlArUtIdHiNeAmendment,
   UT_TC40_AMENDED_FIELDS,
 } from "../../src/export/amendments/state-amendment-la-al-ar-ut-id-hi-ne-maps.js";
+import { verifyReconciliation } from "../../src/export/amendments/state-amendment-verify.js";
 import { stateAmendmentRuleFor } from "../../src/export/filing-plan-state-amendments.js";
 import { generateAmendmentPacket } from "../../src/export/index.js";
 import { AL_FORM40_FIELDS } from "../../src/export/states/al-hi-field-maps.js";
 import { NE_1040N_FIELDS } from "../../src/export/states/ne-ky-in-field-maps.js";
-import { AR_AR1000F_FIELDS, UT_TC40_FIELDS } from "../../src/export/states/ut-ar-field-maps.js";
+import { AR_AR1000F_FIELDS } from "../../src/export/states/ut-ar-field-maps.js";
+import { UT_TC40_FIELDS } from "../../src/export/states/ut-ia-ks-field-maps.js";
+import type { FilingStatus } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { AuditInputSchema, calculateAmendment } from "../../src/tax/index.js";
+import { buildUtAmendmentInputs, expectedUtAmendedFields } from "../helpers/ut-amendment-oracle.js";
 
 const asset = (key: string) => `assets/forms/2025/${key}.pdf`;
 const loadAll = async (key: string): Promise<Uint8Array | undefined> => (existsSync(asset(key)) ? readFileSync(asset(key)) : undefined);
@@ -126,6 +130,7 @@ function planNeAmendmentEntry(
   corrected: ReturnType<typeof AuditInputSchema.parse>,
   priorPaidDollars = 0,
   priorOverpaymentDollars = 0,
+  code: "NE" | "UT" = "NE",
 ) {
   const before = calculateReturn(original);
   const after = calculateReturn(corrected);
@@ -140,17 +145,17 @@ function planNeAmendmentEntry(
       previouslyAdjusted: false,
       paidCents: 0,
       overpaymentCents: 0,
-      statePayments: { NE: { paidCents: priorPaidDollars * 100, overpaymentCents: priorOverpaymentDollars * 100 } },
+      statePayments: { [code]: { paidCents: priorPaidDollars * 100, overpaymentCents: priorOverpaymentDollars * 100 } },
       reason: "income",
       confirmed: true,
     },
     calculateReturn,
   );
-  const baseStateReport = report.states.find((item) => item.code === "NE");
-  if (!baseStateReport) throw Error("missing NE state report");
+  const baseStateReport = report.states.find((item) => item.code === code);
+  if (!baseStateReport) throw Error(`missing ${code} state report`);
   const stateReport = original.filingStatus === corrected.filingStatus ? baseStateReport : { ...baseStateReport, changed: true };
   const entries = planLaAlArUtIdHiNeAmendment({
-    code: "NE",
+    code,
     input: corrected,
     beforeState: before.state,
     before,
@@ -166,7 +171,7 @@ function planNeAmendmentEntry(
     },
   });
   const entry = entries?.[0];
-  if (!entry) throw Error("missing NE amended entry");
+  if (!entry) throw Error(`missing ${code} amended entry`);
   return { entry, stateReport, report };
 }
 
@@ -310,6 +315,38 @@ describe("LA, AL, AR, UT, ID, HI, and NE amendment registry wiring", () => {
     expect(eitcOnly.entry.reconcileCheckboxes).toEqual([A.amendedCheckbox, A.earnedIncomeCreditChangeCheckbox]);
     expect(eitcOnly.entry.values.checkboxes[A.otherReasonCheckbox]).toBe(undefined);
   });
+
+  it("maps 2024 and 2025 UT amended TC-40 lines against independent tax-year formulas and full verifyReconciliation", () => {
+    const F = UT_TC40_FIELDS;
+    fc.assert(
+      fc.property(
+        fc.record({
+          taxYear: fc.constantFrom<2024 | 2025>(2024, 2025),
+          filingStatus: fc.constantFrom<FilingStatus>("single", "mfj", "mfs", "hoh"),
+          wages: fc.integer({ min: 65_000, max: 140_000 }),
+          refundD: fc.integer({ min: 500, max: 3_000 }),
+          muniD: fc.integer({ min: 500, max: 4_000 }),
+          ostcD: fc.integer({ min: 100, max: 500 }),
+          priorPaid: fc.integer({ min: 0, max: 800 }),
+          priorOverpay: fc.integer({ min: 0, max: 800 }),
+        }),
+        (c) => {
+          const { orig, corr } = buildUtAmendmentInputs(c);
+          const { entry } = planNeAmendmentEntry(orig, corr, c.priorPaid, c.priorOverpay, "UT");
+          const expected = expectedUtAmendedFields(c);
+          expect(entry.values.text).toMatchObject(expected.text);
+          expect(entry.values.warnings.some((w) => w.startsWith("UT_TC40S_REQUIRED:"))).toBe(true);
+          const checkWith = (k: string, val: string) =>
+            verifyReconciliation(entry, { ...entry.values, text: { ...entry.values.text, [k]: val } });
+          expect(verifyReconciliation(entry, entry.values)).toBeUndefined();
+          expect(checkWith(F.filingStatus, "")).toContain(F.filingStatus);
+          expect(checkWith(F.totalIncome, String(expected.totalIncome + 1))).toContain(F.totalIncome);
+          expect(checkWith(F.afterExemptions, String(expected.std + 1))).toContain(F.afterExemptions);
+        },
+      ),
+      { numRuns: 25 },
+    );
+  });
 });
 
 describe.skipIf(!installed && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES !== "1")(
@@ -361,7 +398,7 @@ describe.skipIf(!installed && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES 
           expect(form.getTextField(`ut_tc40.${UT_TC40_AMENDED_FIELDS.amendedCode}`).getText()).toBe("1");
           expect(readInt(form, `ut_tc40.${UT_TC40_AMENDED_FIELDS.priorOverpayment}`)).toBe(150);
           expect(readInt(form, `ut_tc40.${UT_TC40_AMENDED_FIELDS.priorPaid}`)).toBe(400);
-          expect(readInt(form, `ut_tc40.${UT_TC40_FIELDS.totalPayments}`)).toBe(3800);
+          expect(readInt(form, `ut_tc40.${UT_TC40_FIELDS.totalWithholdingRefundable}`)).toBe(3800);
           expect(readReconciledNet("UT", form)).toBe(expectedNet);
         }
 

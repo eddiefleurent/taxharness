@@ -13,7 +13,8 @@ import {
   OR_40_FIELDS,
 } from "../../src/export/states/la-ky-or-field-maps.js";
 import { type OfficialStateTemplates, planStatePdfExports } from "../../src/export/states/state-acroform-registry.js";
-import { AR_AR1000F_FIELDS, mapArAr1000fFields, mapUtTc40Fields, UT_TC40_FIELDS } from "../../src/export/states/ut-ar-field-maps.js";
+import { AR_AR1000F_FIELDS, mapArAr1000fFields } from "../../src/export/states/ut-ar-field-maps.js";
+import { mapUtTc40Fields, UT_TC40_FIELDS } from "../../src/export/states/ut-ia-ks-field-maps.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { fillStateOnly } from "../helpers/state-only-fill.js";
@@ -302,10 +303,10 @@ describe.skipIf(!hasRealAssets)("official 2025 LA KY OR UT AR AcroForm PDFs", ()
     expect(rs.code).toBe("UT");
     expect(rs.refundCents).toBeGreaterThan(0);
     const rm = mapUtTc40Fields(refundInput, rs, refundResult);
-    expect(rm.text[UT_TC40_FIELDS.federalAgi]).toBe(whole(refundResult.federal.agiCents));
+    expect(rm.text[UT_TC40_FIELDS.fedAgi]).toBe(whole(refundResult.federal.agiCents));
     expect(rm.text[UT_TC40_FIELDS.taxableIncome]).toBe(whole(rs.taxableIncomeCents));
     expect(rm.text[UT_TC40_FIELDS.federalDeduction]).toBe(whole(refundResult.federal.deductionCents));
-    expect(rm.text[UT_TC40_FIELDS.totalTax]).toBe(whole(rs.totalTaxCents));
+    expect(rm.text[UT_TC40_FIELDS.totalTaxUseTax]).toBe(whole(rs.totalTaxCents));
     expect(rm.text[UT_TC40_FIELDS.withholding]).toBe("4500");
     expect(rm.text[UT_TC40_FIELDS.refund]).toBe(whole(rs.refundCents));
     const filled = await fillStateOnly(refundInput, refundResult);
@@ -327,7 +328,7 @@ describe.skipIf(!hasRealAssets)("official 2025 LA KY OR UT AR AcroForm PDFs", ()
     const ms = stateOf(mfjResult);
     const mm = mapUtTc40Fields(mfjInput, ms, mfjResult);
     expect(mm.text[UT_TC40_FIELDS.phaseoutThreshold]).toBe("36426");
-    expect(mm.text[UT_TC40_FIELDS.totalTax]).toBe(whole(ms.totalTaxCents));
+    expect(mm.text[UT_TC40_FIELDS.totalTaxUseTax]).toBe(whole(ms.totalTaxCents));
     expect(mm.text[UT_TC40_FIELDS.refund]).toBe(whole(ms.refundCents));
 
     const creditInput = TaxReturnInputSchema.parse(makeCreditInput("UT"));
@@ -513,7 +514,7 @@ describe.skipIf(!hasRealAssets)("official 2025 LA KY OR UT AR AcroForm PDFs", ()
     expect(am.text[F.personalCredit7c]).toBe("87");
     expect(am.text[F.personalCredits34]).toBe("87");
   });
-  it("derives UT itemized credit base without division and warns when state tax excluded", () => {
+  it("derives UT itemized credit base without division and reconciles Lines 13-15", () => {
     const input = TaxReturnInputSchema.parse(
       makeInput("UT", 300_000, 0, {
         scheduleA: {
@@ -533,8 +534,8 @@ describe.skipIf(!hasRealAssets)("official 2025 LA KY OR UT AR AcroForm PDFs", ()
     const n = (f: string): number => Number(m.text[f] ?? 0);
     expect(n(F.stateTaxInItemized)).toBeGreaterThan(0);
     expect(n(F.creditBase)).toBe(n(F.personalExemption) + n(F.federalDeduction) - n(F.stateTaxInItemized));
-    expect(Number(m.text[F.exemptionPlusDeduction])).toBe(n(F.creditBase) + n(F.stateTaxInItemized));
-    expect(m.warnings.some((w) => w.includes("UT_ITEMIZED_CREDIT_BASE_BUNDLED"))).toBe(true);
+    expect(Number(m.text[F.afterExemptions])).toBe(n(F.creditBase) + n(F.stateTaxInItemized));
+    expect(m.warnings).toEqual([]);
   });
   it("uses official LA/KY/UT/OR/AR PY/NR templates", () => {
     for (const state of ["LA", "KY", "OR", "UT", "AR"] as const) {
