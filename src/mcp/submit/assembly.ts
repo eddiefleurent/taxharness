@@ -193,9 +193,16 @@ export function applyGlobalAssemblies(args: AssemblyArgs) {
   const { keptObjects, mergeLineage, warningsList, hasWorkspace, priorProvenance } = args;
   const { reconciled } = assembled;
   for (const warning of assembled.duplicateWarnings) warningsList.push({ code: "native_duplicate", message: warning.message });
-  for (const warning of assembled.lifecycleWarnings) warningsList.push({ code: "statement_lifecycle", message: warning.message });
+  const replacedForms = new Set<string>();
   for (const warning of mergedRecords.lifecycleWarnings) {
+    const replaced = /^Superseded original (.+?) on .+ was replaced by a corrected statement\./.exec(warning.message);
+    if (replaced?.[1]) replacedForms.add(replaced[1]);
     if (!/Form 1098(?!-)/.test(warning.message)) warningsList.push({ code: "statement_lifecycle", message: warning.message });
+  }
+  for (const warning of assembled.lifecycleWarnings) {
+    const unmatched = /^Corrected (.+?) on .+ does not match any original statement/.exec(warning.message);
+    if (unmatched?.[1] && replacedForms.has(unmatched[1])) continue;
+    warningsList.push({ code: "statement_lifecycle", message: warning.message });
   }
   for (const warning of assembled.incompleteEquityWarnings) warningsList.push({ code: "incomplete_equity", message: warning.message });
   const excluded = new Set<object>();

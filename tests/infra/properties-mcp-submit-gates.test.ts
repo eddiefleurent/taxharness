@@ -40,6 +40,27 @@ it("selects both merge conservation gates for every MCP submit module, alone or 
   });
 });
 
+it("selects and invalidates source conservation when workspace revisions change", async () => {
+  const gate = planPrCheck({ base: "origin/main", changed: ["src/workspace/revisions.ts"] }).steps.find(
+    (step) => step.name === "formal-source-conservation",
+  );
+  expect(gate?.skipped).toBe(false);
+  expect(gate?.commands).toEqual([{ command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "source-conservation"] }]);
+  const cwd = mkdtempSync(path.join(tmpdir(), "taxharness-revision-cache-"));
+  try {
+    mkdirSync(path.join(cwd, "src/workspace"), { recursive: true });
+    const revisionPath = path.join(cwd, "src/workspace/revisions.ts");
+    cpSync("src/workspace/revisions.ts", revisionPath);
+    const spec = { name: "source-conservation", cwd, ...formalZ3CacheMap("formal", "python3")["source-conservation"], entrypoints: [] };
+    const before = await computeFormalCacheKey(spec);
+    expect(await computeFormalCacheKey(spec)).toBe(before);
+    appendFileSync(revisionPath, "\nexport const cacheProbe = 1;\n");
+    expect(await computeFormalCacheKey(spec)).not.toBe(before);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 it("invalidates cached merge conservation verdicts when an MCP submit module changes", async () => {
   const cwd = mkdtempSync(path.join(tmpdir(), "taxharness-submit-cache-"));
   try {

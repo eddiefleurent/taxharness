@@ -128,6 +128,27 @@ describe("MCP submission source conservation", () => {
     ).toHaveLength(1);
   });
 
+  it("drops the stale no-match notice when a Form 1098-E correction replaces an original", async () => {
+    for (const path of [
+      createDraftSubmitPath(submitBaseline("form_1098e")),
+      createStagedSubmitPath(submitBaseline("form_1098e"), tempRoot(), "stale-1098e"),
+    ]) {
+      await path.submit("original", [makeObs("original", "form_1098e", "source", PARTIES[0], 120_000)]);
+      const corrected = await path.submit("corrected", [makeObs("corrected", "form_1098e", "source", PARTIES[0], 180_000, "corrected")]);
+      expect(survivingAmounts("form_1098e", corrected.taxInput), path.label).toEqual([`${PARTIES[0]}=180000`]);
+      expect(
+        corrected.notices.filter((notice) => notice.message.includes("Form 1098-E") && notice.message.includes("was replaced")),
+        path.label,
+      ).toHaveLength(1);
+      expect(
+        corrected.notices.filter(
+          (notice) => notice.message.includes("Form 1098-E") && notice.message.includes("does not match any original"),
+        ),
+        path.label,
+      ).toEqual([]);
+    }
+  });
+
   it("reports a replaced Form 1098 once on both submit paths", async () => {
     for (const path of [
       createDraftSubmitPath(submitBaseline("form_1098")),

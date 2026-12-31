@@ -78,6 +78,7 @@ export function formalZ3CacheMap(formalDir: string, pythonPath: string): Record<
         "src/mcp/ingest/merge.ts",
         "src/mcp/workspace/merge.ts",
         "src/workspace/three-way-merge.ts",
+        "src/workspace/revisions.ts",
         "src/security/pdf-preflight.ts",
         "src/parsers/txf.ts",
         "src/tax/**",

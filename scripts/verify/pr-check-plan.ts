@@ -61,7 +61,7 @@ const FORMAL_RETURN_MERGE_TRIGGERS: readonly RegExp[] = [
 ];
 const FORMAL_SOURCE_CONSERVATION_TRIGGERS: readonly RegExp[] = [
   /^formal\/conservation\//,
-  /^src\/(?:pipeline\/|ui\/draft\/return-merge\.ts$|mcp\/(?:ingest|workspace)\/merge\.ts$|workspace\/three-way-merge\.ts$)/,
+  /^src\/(?:pipeline\/|ui\/draft\/return-merge\.ts$|mcp\/(?:ingest|workspace)\/merge\.ts$|workspace\/(?:three-way-merge|revisions)\.ts$)/,
   /^src\/mcp\/submit\//,
   /^src\/ai\//,
   /^src\/redaction\//,
