@@ -142,7 +142,14 @@ it("selects a saved filing and flags its older engine in the amendment panel", a
     const form = node.querySelector("form");
     const checkbox = node.querySelector<HTMLInputElement>('input[type="checkbox"]');
     if (!form || !checkbox) throw new Error("Missing comparison form");
-    for (const [name, value] of Object.entries({ adjusted: "no", paid: "0", overpayment: "0", reason: "income" })) {
+    for (const [name, value] of Object.entries({
+      adjusted: "no",
+      paid: "0",
+      overpayment: "0",
+      reason: "income",
+      state_paid_NC: "0",
+      state_overpayment_NC: "0",
+    })) {
       const field = form.querySelector(`[name="${name}"]`);
       if (!field || !("value" in field)) throw new Error("Missing comparison field");
       field.value = value;

@@ -382,6 +382,8 @@ describe("Unified provenance graph and shared Glassbox inspection drawer", () =>
       setVal('input[name="paid"]', "0");
       setVal('input[name="overpayment"]', "0");
       setVal('select[name="reason"]', "income");
+      setVal('input[name="state_paid_OH"]', "0");
+      setVal('input[name="state_overpayment_OH"]', "0");
       const checkbox = form.querySelector<HTMLInputElement>('input[type="checkbox"]');
       if (!checkbox) throw new Error("Missing confirmation checkbox");
       await act(async () => checkbox.click());

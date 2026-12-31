@@ -6,6 +6,7 @@ import { z } from "zod";
 import { hasOfficialAcroFormTemplates, SUPPORTED_ACROFORM_YEARS } from "../../export/acroform-years.js";
 import {
   buildAmendmentBlockedPayload,
+  checkMissingAmendmentStatePayments,
   fill1040XDraft,
   generateAmendmentPacket,
   mapAmendmentExportError,
@@ -247,17 +248,8 @@ export async function amendReturn(
           true,
         );
       }
-      const g = preflight.gate;
-      const preview = calculateAmendment(input.data, amendment, (c) => (c === input.data ? g.after : g.before), frozen.values);
-      const missingStates = preview.states
-        .filter((s) => s.changed && s.settlement !== null && !Object.hasOwn(parsedAmendment.data.statePayments ?? {}, s.code))
-        .filter((s) => preview.warnings.some((w) => w.startsWith(`Missing amendment.statePayments.${s.code}:`)))
-        .map((s) => s.code);
-      if (missingStates.length > 0) {
-        const needed = missingStates.map((st) => `amendment.statePayments.${st} = { paidCents, overpaymentCents }`).join("; ");
-        const message = `Packet 1040-X export blocked: missing prior state payment history for changed state(s) ${missingStates.join(", ")}. Provide ${needed} (even if both are 0).`;
-        return toolResult({ error: "missing_state_payments", missingStates, message }, true);
-      }
+      const missingStatePayments = checkMissingAmendmentStatePayments(input.data, amendment, preflight.gate, frozen.values);
+      if (missingStatePayments) return toolResult(missingStatePayments, true);
       const scopedTemplateLoader = createScopedTemplateLoader(input.data.taxYear, options?.templatesDir, options?.packageRoot);
       const packet = "f1040x-packet.pdf";
       const runPacket = options?.generatePacket ?? generateAmendmentPacket;

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as fc from "fast-check";
 import { ParseSpeeds, PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -32,7 +33,13 @@ function readyReturn(taxYear: 2024 | 2025, wagesCents: number, state: StateCode 
   });
 }
 
-function amendmentPayload(taxYear: 2024 | 2025, originalWages = 85_000_00, correctedWages = 95_000_00, state: StateCode = "none") {
+function amendmentPayload(
+  taxYear: 2024 | 2025,
+  originalWages = 85_000_00,
+  correctedWages = 95_000_00,
+  state: StateCode = "none",
+  statePayments?: Record<string, { paidCents: number; overpaymentCents: number }>,
+) {
   return {
     input: readyReturn(taxYear, correctedWages, state),
     amendment: {
@@ -40,6 +47,7 @@ function amendmentPayload(taxYear: 2024 | 2025, originalWages = 85_000_00, corre
       previouslyAdjusted: false,
       paidCents: 0,
       overpaymentCents: 0,
+      ...(statePayments !== undefined ? { statePayments } : {}),
       reason: "income",
       confirmed: true,
     },
@@ -187,11 +195,93 @@ describe("POST /api/export/pdf?form=1040x", () => {
     30_000,
   );
 
+  it("blocks changed taxable states with 422 missing_state_payments before template loading and allows explicit statePayments", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom<StateCode>("CA", "NY", "IL", "NC"),
+        fc.integer({ min: 50_000, max: 120_000 }),
+        fc.integer({ min: 2_000, max: 25_000 }),
+        fc.integer({ min: 0, max: 150_000 }),
+        fc.integer({ min: 0, max: 150_000 }),
+        async (state, baseWagesDollars, deltaDollars, paidCents, overpaymentCents) => {
+          const originalWages = baseWagesDollars * 100;
+          const correctedWages = (baseWagesDollars + deltaDollars) * 100;
+          const otherState: StateCode = state === "CA" ? "NY" : "CA";
+
+          for (const query of ["?form=1040x", `?form=1040x&state=${state}`]) {
+            for (const missing of [undefined, { [otherState]: { paidCents: 0, overpaymentCents: 0 } }]) {
+              let templateLoads = 0;
+              const countingEnv: Env = {
+                LOAD_OFFICIAL_IRS_TEMPLATE: async () => {
+                  templateLoads += 1;
+                  return undefined;
+                },
+                LOAD_OFFICIAL_STATE_TEMPLATE: async () => {
+                  templateLoads += 1;
+                  return undefined;
+                },
+              };
+              const blocked = await post1040X(amendmentPayload(2025, originalWages, correctedWages, state, missing), countingEnv, query);
+              expect(blocked.status).toBe(422);
+              expect(templateLoads).toBe(0);
+              const body = z
+                .object({ error: z.string(), missingStates: z.array(z.string()), message: z.string() })
+                .parse(await blocked.json());
+              expect(body.error).toBe("missing_state_payments");
+              expect(body.missingStates).toEqual([state]);
+              expect(body.message).toContain(`amendment.statePayments.${state}`);
+            }
+
+            for (const explicit of [{ [state]: { paidCents: 0, overpaymentCents: 0 } }, { [state]: { paidCents, overpaymentCents } }]) {
+              let templateLoads = 0;
+              const countingEnv: Env = {
+                LOAD_OFFICIAL_IRS_TEMPLATE: async () => {
+                  templateLoads += 1;
+                  return undefined;
+                },
+                LOAD_OFFICIAL_STATE_TEMPLATE: async () => {
+                  templateLoads += 1;
+                  return undefined;
+                },
+              };
+              const passedGate = await post1040X(
+                amendmentPayload(2025, originalWages, correctedWages, state, explicit),
+                countingEnv,
+                query,
+              );
+              expect(passedGate.status).toBe(503);
+              expect(templateLoads).toBeGreaterThan(0);
+            }
+          }
+        },
+      ),
+      { numRuns: 8 },
+    );
+  });
+
+  it("does not trigger missing_state_payments for unchanged states or no-income-tax states", async () => {
+    for (const [originalWages, correctedWages, state] of [
+      [85_000_00, 85_000_00, "CA"],
+      [85_000_00, 95_000_00, "TX"],
+      [85_000_00, 95_000_00, "FL"],
+    ] as const) {
+      let templateLoads = 0;
+      const res = await post1040X(amendmentPayload(2025, originalWages, correctedWages, state), {
+        LOAD_OFFICIAL_IRS_TEMPLATE: async () => {
+          templateLoads += 1;
+          return undefined;
+        },
+      });
+      expect(res.status).toBe(503);
+      expect(templateLoads).toBeGreaterThan(0);
+    }
+  });
+
   it.skipIf(!existsSync(REAL_1040X_PATH) || !existsSync(REAL_1040_PATH))(
     "exports full 2025 federal packet and state=CA amendment packet, returning 404 when no changed state packet exists",
     async () => {
       const env = diskTemplatesEnv();
-      const caPayload = amendmentPayload(2025, 85_000_00, 95_000_00, "CA");
+      const caPayload = amendmentPayload(2025, 85_000_00, 95_000_00, "CA", { CA: { paidCents: 0, overpaymentCents: 0 } });
 
       const federalRes = await post1040X(caPayload, env);
       expect(federalRes.status).toBe(200);
