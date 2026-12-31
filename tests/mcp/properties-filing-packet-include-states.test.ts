@@ -9,8 +9,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { generateValidatedFilingPacket } from "../../src/export/filing-pack.js";
 import { dispatchLocalFilingPacket } from "../../src/mcp/packet/filing-packet.js";
 import { pdfTextPages } from "../../src/parsers/pdf-text-pages.js";
+import { formatUsd } from "../../src/tax/core/money.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { summarizeMultiStateReturns } from "../../src/tax/states/client.js";
 import { testWithOfficialForms } from "../helpers/official-forms.js";
 
 const tempDirs: string[] = [];
@@ -192,6 +194,61 @@ describe("MCP filing packet state isolation across fallback and official years",
         const federalPageCount = (await PDFDocument.load(federalOnly.pdf)).getPageCount();
         const combinedPageCount = (await PDFDocument.load(combined.pdf)).getPageCount();
         expect(federalPageCount).toBeLessThanOrEqual(combinedPageCount);
+      }),
+      { numRuns: 4 },
+    );
+  });
+
+  it("preserves combined multi-state summary totals on the cover checklist only when includeState is true", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 50_000, max: 140_000 }), async (wagesDollars) => {
+        const input = TaxReturnInputSchema.parse({
+          ...makeInput(2026, "CA", wagesDollars),
+          partYearStates: [
+            { state: "CA", residency: "part_year", apportionmentRatio: 0.4 },
+            { state: "NC", residency: "part_year", apportionmentRatio: 0.6 },
+          ],
+        });
+        const result = calculateReturn(input);
+        const summary = summarizeMultiStateReturns(result.stateReturns ?? []);
+        const included = await runPacket(input, true);
+        const excluded = await runPacket(input, false);
+
+        const includedCover = included.files.find((file) => file.kind === "cover_checklist");
+        const includedFederal = included.files.find((file) => file.kind === "federal_packet");
+        const excludedCover = excluded.files.find((file) => file.kind === "cover_checklist");
+        const excludedFederal = excluded.files.find((file) => file.kind === "federal_packet");
+        expect(includedCover?.path ?? "").not.toBe("");
+        expect(includedFederal?.path ?? "").not.toBe("");
+        expect(excludedCover?.path ?? "").not.toBe("");
+        expect(excludedFederal?.path ?? "").not.toBe("");
+        expect(included.stateExports.map((entry) => entry.code).sort()).toEqual(["CA", "NC"]);
+        expect(excluded.stateExports).toEqual([]);
+
+        const includedFederalText = await pdfTextOf(includedFederal?.path ?? "");
+        expect(includedFederalText).toContain("Federal-only");
+        expect(includedFederalText.toUpperCase()).not.toContain("FORM 540");
+        expect(includedFederalText.toUpperCase()).not.toContain("D-400");
+        expect(includedFederalText).not.toContain("MULTI-STATE SUMMARY");
+
+        const excludedFederalText = await pdfTextOf(excludedFederal?.path ?? "");
+        expect(excludedFederalText).toContain("Federal-only");
+        expect(excludedFederalText.toUpperCase()).not.toContain("FORM 540");
+        expect(excludedFederalText.toUpperCase()).not.toContain("D-400");
+        expect(excludedFederalText).not.toContain("MULTI-STATE SUMMARY");
+
+        const includedCoverText = await pdfTextOf(includedCover?.path ?? "");
+        expect(includedCoverText).toContain("5. STATE SUMMARY");
+        expect(includedCoverText).toContain("MULTI-STATE SUMMARY");
+        expect(includedCoverText).toContain(`Gross Tax Before Credits: ${formatUsd(summary.totalTaxBeforeCreditsCents)}`);
+        expect(includedCoverText).toContain(`Combined Tax: ${formatUsd(summary.totalTaxCents)}`);
+        expect(includedCoverText).toContain(`Payments: ${formatUsd(summary.totalPaymentsCents)}`);
+        const balanceLabel = summary.netBalanceCents >= 0 ? "Net Refund" : "Net Owed";
+        expect(includedCoverText).toContain(`${balanceLabel}: ${formatUsd(Math.abs(summary.netBalanceCents))}`);
+
+        const excludedCoverText = await pdfTextOf(excludedCover?.path ?? "");
+        expect(excludedCoverText).not.toContain("5. STATE SUMMARY");
+        expect(excludedCoverText).not.toContain("MULTI-STATE SUMMARY");
       }),
       { numRuns: 4 },
     );

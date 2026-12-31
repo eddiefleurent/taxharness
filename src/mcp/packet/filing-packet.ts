@@ -21,6 +21,7 @@ import { extractPdfPages } from "../../export/pdf/pdf-merge.js";
 import { isRecord } from "../../tax/core/guards.js";
 import { calculateReturn } from "../../tax/engine.js";
 import { SCHEDULE_8812_IDENTITY } from "../../tax/index.js";
+import { summarizeMultiStateReturns } from "../../tax/states/client.js";
 import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { validateOutputDir } from "../../workspace/fs-safe.js";
 import { findLocalFormsDir, loadLocalTemplate } from "../../workspace/local-templates.js";
@@ -45,7 +46,7 @@ import { parseTaxInput } from "../core/tools.js";
 import { applyFilerToFederalPacket, applyFilerToFederalPacketWithForm8949 } from "../filer/fields.js";
 import { type FilerIdentity, parseFiler } from "../filer/input.js";
 import { cleanupWrittenFiles, sanitizePacketError, writePdfExclusive } from "../io/local-fs.js";
-import { buildCoverChecklistPdf } from "./cover-checklist.js";
+import { buildCoverChecklistPdf, buildCoverStateOutputs } from "./cover-checklist.js";
 import { writeStatePackets } from "./states.js";
 import { isTemplateFailureError, LocalTemplateError, templateErrorMessage, wrapTemplateLoad } from "./template-error.js";
 import { parseVoucherOptions, writeVoucherPackets } from "./vouchers.js";
@@ -315,34 +316,23 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       }));
     }
 
-    const coverStates = stateExports.map((entry) => {
-      const matched =
-        result.stateReturns?.find((s) => s.code === entry.code) ?? (result.state?.code === entry.code ? result.state : undefined);
-      const otherStateTaxCreditCents =
-        matched && "otherStateTaxCreditCents" in matched && typeof matched.otherStateTaxCreditCents === "number"
-          ? matched.otherStateTaxCreditCents
-          : 0;
-      const warnings = stateWarningsByCode[entry.code];
-      return {
-        code: entry.code,
-        isOfficialForm: entry.isOfficialForm,
-        otherStateTaxCreditCents,
-        ...(warnings && warnings.length > 0 ? { warnings } : {}),
-      };
-    });
+    const coverStates = buildCoverStateOutputs(stateExports, result.stateReturns, result.state, stateWarningsByCode);
     const attachedForms = hasOfficialTemplates
       ? ["f1040", ...CORE_ATTACHABLE_FORMS.filter((key) => key in federalPacket.fieldCounts), ...federalPacket.attachedForms]
       : [];
     const voucherFiles = files
-      .filter((file) => file.kind === "form_1040v_voucher" || file.kind === "form_4868_extension" || file.kind === "form_1040es_quarterly")
-      .map((file) => basename(file.path));
+      .filter((f) => f.kind === "form_1040v_voucher" || f.kind === "form_4868_extension" || f.kind === "form_1040es_quarterly")
+      .map((f) => basename(f.path));
     const missingMfsSpouse = input.filingStatus === "mfs" && !filer?.spouse;
+    const multiStateSummary =
+      includeState && result.stateReturns && result.stateReturns.length > 1 ? summarizeMultiStateReturns(result.stateReturns) : undefined;
     const coverBytes = await buildCoverChecklistPdf(input.taxYear, plan, coverStates, {
       filerProvided: identityPrefilled,
       missingMfsSpouse,
       stateHandFillPiiFields: unfilledStatePii,
       attachedForms,
       voucherFiles,
+      ...(multiStateSummary ? { multiStateSummary } : {}),
     });
     const coverPath = join(dirCheck.dir, "00-cover-checklist.pdf");
     writePdfExclusive(coverPath, coverBytes, writtenPaths);
