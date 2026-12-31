@@ -13,8 +13,11 @@ import {
   IN_COUNTY_ANCHOR,
   MCTMT_ZONE_ANCHOR,
   MD_COUNTY_ANCHOR,
+  NC_SCHEDULE_S_ADDITIONS_ANCHOR,
   NH_EXEMPT_MUNICIPAL_INTEREST_ANCHOR,
   OR_METRO_SHS_RESIDENT_ANCHOR,
+  SC_OTHER_ADDITIONS_ANCHOR,
+  SC_OTHER_SUBTRACTIONS_ANCHOR,
 } from "../shared/review-anchor-registry.js";
 import { pruned, setReturnField, withField } from "./editor-patch.js";
 import { residencyEntries } from "./multi-state-edits.js";
@@ -73,9 +76,11 @@ export function StateLocalFields({ input, result, onChange }: StateLocalProps) {
   const showNy = states.has("NY") || input.mctmtZone !== undefined || input.nyLocalResidency !== undefined;
   const showOr = states.has("OR") || input.orLocalResidency !== undefined;
   const showNh = states.has("NH") || input.nhExemptMunicipalInterestCents !== undefined;
+  const showNc = states.has("NC") || (input.ncScheduleSAdditionsCents ?? 0) !== 0;
+  const showSc = states.has("SC") || (input.scOtherAdditionsCents ?? 0) !== 0 || (input.scOtherSubtractionsCents ?? 0) !== 0;
   const showForm8958 = input.filingStatus === "mfs" || input.form8958 !== undefined;
 
-  if (!showMd && !showIn && !showIa && !showNy && !showOr && !showNh && !showForm8958) return null;
+  if (!showMd && !showIn && !showIa && !showNy && !showOr && !showNh && !showNc && !showSc && !showForm8958) return null;
 
   const mctmtValue = input.mctmtZone ?? input.nyLocalResidency?.mctmtZone ?? "";
   const metroShsValue =
@@ -151,6 +156,33 @@ export function StateLocalFields({ input, result, onChange }: StateLocalProps) {
             value={input.nhExemptMunicipalInterestCents}
             onChange={(cents) => onChange(setReturnField(input, "nhExemptMunicipalInterestCents", cents))}
           />
+        )}
+        {showNc && (
+          <MoneyInput
+            id={NC_SCHEDULE_S_ADDITIONS_ANCHOR}
+            label="North Carolina Schedule S additions (Form D-400 Schedule S Part A)"
+            optional
+            value={input.ncScheduleSAdditionsCents}
+            onChange={(cents) => onChange(setReturnField(input, "ncScheduleSAdditionsCents", cents))}
+          />
+        )}
+        {showSc && (
+          <>
+            <MoneyInput
+              id={SC_OTHER_ADDITIONS_ANCHOR}
+              label="South Carolina other additions (SC1040 lines b / e)"
+              optional
+              value={input.scOtherAdditionsCents}
+              onChange={(cents) => onChange(setReturnField(input, "scOtherAdditionsCents", cents))}
+            />
+            <MoneyInput
+              id={SC_OTHER_SUBTRACTIONS_ANCHOR}
+              label="South Carolina other subtractions (SC1040 line h)"
+              optional
+              value={input.scOtherSubtractionsCents}
+              onChange={(cents) => onChange(setReturnField(input, "scOtherSubtractionsCents", cents))}
+            />
+          </>
         )}
       </div>
       {showNy && <NyLocalFields input={input} result={result} onChange={onChange} />}
