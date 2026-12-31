@@ -203,7 +203,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
             includeStates: false,
             strict: true,
           })
-        : await generateValidatedFilingPacket(result, { input, strict: true });
+        : await generateValidatedFilingPacket(result, { input, includeStates: false, strict: true });
     const hasMissingTemplate =
       templatesRoot !== null &&
       (federalPacket.missingTemplates.length > 0 || federalPacket.diagnostics.some((diagnostic) => diagnostic.code === "missing_field"));
