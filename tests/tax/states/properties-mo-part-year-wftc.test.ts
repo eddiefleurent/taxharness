@@ -377,7 +377,7 @@ describe("Missouri part-year Working Family Tax Credit post-apportionment (RSMo 
     }
   });
 
-  it("pairs part-year MO-WFTC with an other-state tax credit on lines 33/36/44 and passes strict readback", () => {
+  it("pairs part-year MO-WFTC with an other-state tax credit on lines 33/34/35/36/44 and passes strict readback", () => {
     const F = MO_MO1040_FIELDS;
     const whole = (cents: number) => Math.round(cents / 100);
     for (const taxYear of [2025, 2026] as const) {
@@ -394,10 +394,17 @@ describe("Missouri part-year Working Family Tax Credit post-apportionment (RSMo 
         expect(ostc).toBeGreaterThan(0);
 
         const mapped = mapMoMo1040FieldsPyNr(pyInput, py, pyResult, residency);
-        expect(Number(mapped.text[F.balanceY])).toBe(whole(preCreditTax));
-        expect(Number(mapped.text[F.subtotalTaxY])).toBe(whole(preCreditTax - ostc));
-        expect(Number(mapped.text[F.totalTax])).toBe(whole(preCreditTax - ostc));
-        expect(Number(mapped.text[F.totalTax])).toBe(whole(py.totalTaxCents + appliedWftc));
+        const line33 = Number(mapped.text[F.balanceY]);
+        const line34 = Number(mapped.text[F.otherTaxesY]);
+        const line35 = Number(mapped.text[F.subtotalTaxY]);
+        const line36 = Number(mapped.text[F.totalTax]);
+        expect(line33).toBe(whole(preCreditTax - ostc));
+        expect(line34).toBe(0);
+        expect(line35).toBe(whole(preCreditTax - ostc));
+        expect(line36).toBe(whole(preCreditTax - ostc));
+        expect(line33 + line34).toBe(line35);
+        expect(line35).toBe(line36);
+        expect(line36).toBe(whole(py.totalTaxCents + appliedWftc));
         expect(Number(mapped.text[F.workingFamilyCredit])).toBe(whole(appliedWftc));
         const expectedTotalPayments = whole(
           sumSafeCents([
