@@ -38,3 +38,7 @@ When two good things conflict in TaxHarness, the higher-priority principle wins.
 
 ## 6. Executable Invariants Over Prose
 - Enforce conventions with lints, types, structural invariants, and property tests rather than growing `AGENTS.md` (capped at `<= 2,500` bytes). Keep zero comments in `src/`, `scripts/`, and `tests/`, and split modules before hitting line ceilings (`scripts/lint/lint-filesize.ts`).
+
+## 7. Tax Year 2025+ Active Focus (2022–2024 Maintenance-Only)
+- Scope all new tax-law parity, PDF/TXF export work, audits, and automated bug-hunting strictly to **tax year 2025 and later (`2025+`)**.
+- Keep existing `2022–2024` engine code, parameters, and tests intact so prior-year amendments and carryforwards continue to pass, but do not chase historical-only `2022–2024` gaps unless a real user reports a regression.
