@@ -132,6 +132,9 @@ export function stateReceipt(state: StateReturnResult | ApportionedStateReturn, 
   if (wi && wi.eicReductionCents > 0) {
     steps.push(amount("Subtract Wisconsin earned income credit (Form 1 Line 30)", 0 - wi.eicReductionCents, "Wis. Stat. § 71.07(9e)"));
   }
+  if (gaCredits && gaCredits.lowIncomeUsedCents > 0) {
+    steps.push(amount("Subtract Georgia low-income credit (Form 500 Line 17)", 0 - gaCredits.lowIncomeUsedCents, "O.C.G.A. § 48-7A-3"));
+  }
   if (gaCredits && gaCredits.itemizerUsedCents > 0) {
     steps.push(
       amount("Subtract Georgia eligible itemizer tax credit (Form 500 Line 19)", 0 - gaCredits.itemizerUsedCents, "O.C.G.A. § 48-7-20"),

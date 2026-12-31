@@ -37,15 +37,18 @@ const GA_OSTC_REBUILT_LINES = new Set(["22", "23", "24", "26", "28", "29", "30",
 
 export function gaAppliedCredits(lines: readonly StateReturnLine[]) {
   const lineCents = (code: string) => lines.find((row) => row.line === code)?.amountCents ?? 0;
-  const creditsAfterLine17Cents = Math.max(0, sumSafeCents([lineCents("22"), -lineCents("17")]));
+  const line22Cents = lineCents("22");
+  const lowIncomeUsedCents = Math.min(lineCents("17"), line22Cents);
+  const creditsAfterLine17Cents = Math.max(0, sumSafeCents([line22Cents, -lowIncomeUsedCents]));
   const itemizerUsedCents = Math.min(lineCents("19"), creditsAfterLine17Cents);
   const line20 = lines.find((row) => row.line === "20");
   const credit = Object.values(GA_LINE_20_CREDITS).find(({ lineLabel }) => lineLabel === line20?.label);
   const line20UsedCents = Math.min(lineCents("20"), sumSafeCents([creditsAfterLine17Cents, -itemizerUsedCents]));
   return {
+    lowIncomeUsedCents,
     itemizerUsedCents,
     line20: credit ? { ...credit, usedCents: line20UsedCents } : undefined,
-    limited: itemizerUsedCents < lineCents("19") || line20UsedCents < lineCents("20"),
+    limited: lowIncomeUsedCents < lineCents("17") || itemizerUsedCents < lineCents("19") || line20UsedCents < lineCents("20"),
   };
 }
 
