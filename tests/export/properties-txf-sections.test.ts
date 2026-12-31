@@ -172,6 +172,9 @@ function makeAllSectionsReturn(rng: SeededRng): TaxReturnInputDraft {
         box4FedWithheldCents: c(100, 2_000),
       },
     ],
+    priorYearItemizedDeductions: true,
+    priorYearSaltPaidCents: 400_000,
+    priorYearItemizedExcessOverStandardCents: 500_000,
     form1099Gs: [
       {
         id: "g-1",

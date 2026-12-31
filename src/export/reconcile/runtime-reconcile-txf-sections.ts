@@ -111,7 +111,12 @@ function reconcile1099RSection(
   }
 }
 
-function reconcileOther1099And1098Sections(input: TaxReturnInput, includesSpouse: boolean, check: SectionCheck): void {
+function reconcileOther1099And1098Sections(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  includesSpouse: boolean,
+  check: SectionCheck,
+): void {
   const necs = includesSpouse ? input.form1099Necs : input.form1099Necs.filter((f) => f.owner !== "spouse");
   const miscs = includesSpouse ? input.form1099Miscs : input.form1099Miscs.filter((f) => miscOwner(f, input) !== "spouse");
   const gs = includesSpouse ? input.form1099Gs : input.form1099Gs.filter((f) => f.owner !== "spouse");
@@ -128,7 +133,7 @@ function reconcileOther1099And1098Sections(input: TaxReturnInput, includesSpouse
   );
 
   check(479, sumBigInt(gs.map((f) => f.box1UnemploymentCents)), "f1099g_unemployment_mismatch");
-  check(260, sumBigInt(gs.map((f) => f.box2StateLocalRefundCents ?? 0)), "f1099g_state_refund_mismatch");
+  check(260, BigInt(result.federal.taxableStateTaxRefundCents ?? 0), "f1099g_state_refund_mismatch");
   check(606, sumNegAbs(gs.map((f) => f.box4FederalWithholdingCents)), "f1099g_fed_withheld_mismatch");
 
   check(555, sumBigInt(miscs.map((f) => f.box1RentsCents)), "f1099misc_rents_mismatch");
@@ -265,7 +270,7 @@ export function reconcileTxfSections(
   };
   reconcileW2Section(input, result, includesSpouse, codeTotals, check, issues);
   reconcile1099RSection(input, result, includesSpouse, codeTotals, check, issues);
-  reconcileOther1099And1098Sections(input, includesSpouse, check);
+  reconcileOther1099And1098Sections(input, result, includesSpouse, check);
   reconcileScheduleASection(input, check);
   reconcileScheduleCSection(input, result, includesSpouse, check);
   reconcileScheduleEAndK1Sections(input, result, includesSpouse, codeTotals, check, issues);

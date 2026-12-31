@@ -228,13 +228,7 @@ export {
 export { type Form8962DraftInput, mergeForm8962 } from "./form-8962-merge.js";
 export { expandFormCollections } from "./form-collection-expansion.js";
 export type { EngineWarning } from "./guards.js";
-export {
-  dayNumber,
-  type HoldingPeriod,
-  inferHoldingPeriod,
-  parseDate,
-  parseHoldingPeriod,
-} from "./holding-period.js";
+export * from "./holding-period.js";
 export { calculateHomeSaleExclusion, type HomeSaleExclusionResult } from "./home-sale-exclusion.js";
 export { individualBreakAmounts } from "./individual-breaks.js";
 export { internationalTransferLines } from "./international-transfer-lines.js";
@@ -386,6 +380,7 @@ export {
   type Form3903Result,
   type LegalFeeAdjustmentsResult,
 } from "./special-adjustments.js";
+export { hasConfirmedPriorYearStateRefundWorksheet, taxableStateTaxRefundCentsForTotal } from "./state-tax-refund.js";
 export { evaluateStatutoryExclusions, type StatutoryExclusionsResult } from "./statutory-exclusions.js";
 export { SUPPORTING_FORMS, type SupportingFormDefinition, unmappedRequiredSupportingForms } from "./supporting-forms.js";
 export { evaluateTraderMtm, type TraderMtmEntryResult, type TraderMtmEvaluation, type TraderMtmResult } from "./trader-mtm.js";
