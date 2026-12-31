@@ -273,11 +273,13 @@ export function mapVtIn111Fields(
     vtCtcBaseCents > 0 && vtAgi > 12_500_000 ? Math.min(vtCtcBaseCents, Math.ceil((vtAgi - 12_500_000) / 100_000) * 2_000) : 0;
   const vtCtcPresent = vtCtcBaseCents > vtCtcReductionCents;
   const tentativeCdccCents = input.taxYear >= 2026 ? (r.federal.form2441?.tentativeCreditCents ?? 0) : 0;
+  const includeResidentCredits = residency?.residency !== "nonresident";
   const creditsPresent =
-    (r.federal.earnedIncomeCreditCents ?? 0) > 0 ||
-    (r.federal.childAndDependentCareCreditCents ?? 0) > 0 ||
-    tentativeCdccCents > 0 ||
-    vtCtcPresent ||
+    (includeResidentCredits &&
+      ((r.federal.earnedIncomeCreditCents ?? 0) > 0 ||
+        (r.federal.childAndDependentCareCreditCents ?? 0) > 0 ||
+        tentativeCdccCents > 0 ||
+        vtCtcPresent)) ||
     refundableExcess > 0 ||
     (input.scheduleA?.charitableCashCents ?? 0) + (input.scheduleA?.charitableNonCashCents ?? 0) > 0 ||
     (input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0) > 0;
