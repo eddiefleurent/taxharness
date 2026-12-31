@@ -10,7 +10,6 @@ import { RI_1040NR_FIELDS } from "../../src/export/states/pynr-ri-field-map.js";
 import { fillStatePlanSpecs, planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
 import type { FilingStatus, TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-
 import { hasStateTemplates, loadAvailablePyNrTemplates, type PyNrTemplateState } from "../helpers/pynr-state-templates.js";
 
 function pynrDraft(
@@ -47,6 +46,10 @@ function pynrDraft(
   };
 }
 
+function simpleW2(id: string, state: PyNrTemplateState, box1WagesCents: number, box2FedWithheldCents = 0) {
+  return { id, owner: "primary" as const, employer: "Synthetic", box1WagesCents, box2FedWithheldCents, state };
+}
+
 function intField(text: Record<string, string>, field: string): number {
   return Number.parseInt(text[field] ?? "NaN", 10);
 }
@@ -59,7 +62,10 @@ function riCentsField(text: Record<string, string>, dollarsField: string): numbe
   return dollars * 100 + cents;
 }
 
-function expectReconcileError(fn: () => void, expectedCode: "line_mismatch" | "checkbox_mismatch" | "radio_mismatch"): void {
+function expectReconcileError(
+  fn: () => void,
+  expectedCode: "line_mismatch" | "checkbox_mismatch" | "radio_mismatch" | "text_mismatch" | "arithmetic_mismatch",
+): void {
   let caught: unknown;
   try {
     fn();
@@ -75,23 +81,33 @@ function expectReconcileError(fn: () => void, expectedCode: "line_mismatch" | "c
 describe("AR, ME, VT, RI, ND, and MS PY/NR state AcroForm PDF fill and readback", () => {
   const templates = loadAvailablePyNrTemplates();
 
+  async function fillPyNr(
+    state: PyNrTemplateState,
+    status: FilingStatus,
+    residency: "part_year" | "nonresident",
+    expectedKeys: readonly string[],
+  ) {
+    const draft = pynrDraft(state, status, residency);
+    const result = calculateReturn(draft);
+    const plan = planStatePdfExports(draft, result).find((p) => p.code === state);
+    expect(plan?.tier).toBe("official");
+    expect(plan?.specs.map((s) => s.key)).toEqual(expectedKeys);
+    if (!plan) return [];
+    const { entries, unmappedFields } = await fillStatePlanSpecs(plan, draft, result, templates, {
+      includeForms: true,
+      flatten: false,
+      strict: true,
+    });
+    expect(unmappedFields).toEqual([]);
+    return entries;
+  }
+
   for (const status of ["single", "mfj"] as const) {
     for (const residency of ["part_year", "nonresident"] as const) {
       it.skipIf(!hasStateTemplates("AR"))(
         `AR Form AR1000NR (${status}, ${residency}) fills, reads back, and reconciles`,
         async () => {
-          const draft = pynrDraft("AR", status, residency);
-          const result = calculateReturn(draft);
-          const plan = planStatePdfExports(draft, result).find((p) => p.code === "AR");
-          expect(plan?.tier).toBe("official");
-          expect(plan?.specs.map((s) => s.key)).toEqual(["ar_ar1000nr"]);
-          if (!plan) return;
-          const { entries, unmappedFields } = await fillStatePlanSpecs(plan, draft, result, templates, {
-            includeForms: true,
-            flatten: false,
-            strict: true,
-          });
-          expect(unmappedFields).toEqual([]);
+          const entries = await fillPyNr("AR", status, residency, ["ar_ar1000nr"]);
           const readback = entries[0]?.readback;
           expect(readback === undefined).toBe(false);
           if (!readback) return;
@@ -124,18 +140,7 @@ describe("AR, ME, VT, RI, ND, and MS PY/NR state AcroForm PDF fill and readback"
       it.skipIf(!hasStateTemplates("ME"))(
         `ME Form 1040ME + Schedule NR (${status}, ${residency}) fills, reads back, and reconciles`,
         async () => {
-          const draft = pynrDraft("ME", status, residency);
-          const result = calculateReturn(draft);
-          const plan = planStatePdfExports(draft, result).find((p) => p.code === "ME");
-          expect(plan?.tier).toBe("official");
-          expect(plan?.specs.map((s) => s.key)).toEqual(["me_1040me", "me_1040me_nr"]);
-          if (!plan) return;
-          const { entries, unmappedFields } = await fillStatePlanSpecs(plan, draft, result, templates, {
-            includeForms: true,
-            flatten: false,
-            strict: true,
-          });
-          expect(unmappedFields).toEqual([]);
+          const entries = await fillPyNr("ME", status, residency, ["me_1040me", "me_1040me_nr"]);
           const parent = entries[0]?.readback;
           const sch = entries[1]?.readback;
           expect(parent === undefined || sch === undefined).toBe(false);
@@ -168,18 +173,7 @@ describe("AR, ME, VT, RI, ND, and MS PY/NR state AcroForm PDF fill and readback"
       it.skipIf(!hasStateTemplates("VT"))(
         `VT Form IN-111 + Schedule IN-113 (${status}, ${residency}) fills, reads back, and reconciles`,
         async () => {
-          const draft = pynrDraft("VT", status, residency);
-          const result = calculateReturn(draft);
-          const plan = planStatePdfExports(draft, result).find((p) => p.code === "VT");
-          expect(plan?.tier).toBe("official");
-          expect(plan?.specs.map((s) => s.key)).toEqual(["vt_in111", "vt_in113"]);
-          if (!plan) return;
-          const { entries, unmappedFields } = await fillStatePlanSpecs(plan, draft, result, templates, {
-            includeForms: true,
-            flatten: false,
-            strict: true,
-          });
-          expect(unmappedFields).toEqual([]);
+          const entries = await fillPyNr("VT", status, residency, ["vt_in111", "vt_in113"]);
           const parent = entries[0]?.readback;
           const sch = entries[1]?.readback;
           expect(parent === undefined || sch === undefined).toBe(false);
@@ -212,18 +206,7 @@ describe("AR, ME, VT, RI, ND, and MS PY/NR state AcroForm PDF fill and readback"
       it.skipIf(!hasStateTemplates("ND"))(
         `ND Form ND-1 + Schedule ND-1NR (${status}, ${residency}) fills, reads back, and reconciles`,
         async () => {
-          const draft = pynrDraft("ND", status, residency);
-          const result = calculateReturn(draft);
-          const plan = planStatePdfExports(draft, result).find((p) => p.code === "ND");
-          expect(plan?.tier).toBe("official");
-          expect(plan?.specs.map((s) => s.key)).toEqual(["nd_nd1", "nd_1nr"]);
-          if (!plan) return;
-          const { entries, unmappedFields } = await fillStatePlanSpecs(plan, draft, result, templates, {
-            includeForms: true,
-            flatten: false,
-            strict: true,
-          });
-          expect(unmappedFields).toEqual([]);
+          const entries = await fillPyNr("ND", status, residency, ["nd_nd1", "nd_1nr"]);
           const parent = entries[0]?.readback;
           const sch = entries[1]?.readback;
           expect(parent === undefined || sch === undefined).toBe(false);
@@ -239,18 +222,7 @@ describe("AR, ME, VT, RI, ND, and MS PY/NR state AcroForm PDF fill and readback"
       it.skipIf(!hasStateTemplates("MS"))(
         `MS Form 80-205 (${status}, ${residency}) fills, reads back, and reconciles`,
         async () => {
-          const draft = pynrDraft("MS", status, residency);
-          const result = calculateReturn(draft);
-          const plan = planStatePdfExports(draft, result).find((p) => p.code === "MS");
-          expect(plan?.tier).toBe("official");
-          expect(plan?.specs.map((s) => s.key)).toEqual(["ms_80205"]);
-          if (!plan) return;
-          const { entries, unmappedFields } = await fillStatePlanSpecs(plan, draft, result, templates, {
-            includeForms: true,
-            flatten: false,
-            strict: true,
-          });
-          expect(unmappedFields).toEqual([]);
+          const entries = await fillPyNr("MS", status, residency, ["ms_80205"]);
           const readback = entries[0]?.readback;
           expect(readback === undefined).toBe(false);
           if (!readback) return;
@@ -272,18 +244,7 @@ describe("AR, ME, VT, RI, ND, and MS PY/NR state AcroForm PDF fill and readback"
       it.skipIf(!hasStateTemplates("RI"))(
         `RI Form RI-1040NR (${status}, ${residency}) fills, reads back, and reconciles`,
         async () => {
-          const draft = pynrDraft("RI", status, residency);
-          const result = calculateReturn(draft);
-          const plan = planStatePdfExports(draft, result).find((p) => p.code === "RI");
-          expect(plan?.tier).toBe("official");
-          expect(plan?.specs.map((s) => s.key)).toEqual(["ri_1040nr"]);
-          if (!plan) return;
-          const { entries, unmappedFields } = await fillStatePlanSpecs(plan, draft, result, templates, {
-            includeForms: true,
-            flatten: false,
-            strict: true,
-          });
-          expect(unmappedFields).toEqual([]);
+          const entries = await fillPyNr("RI", status, residency, ["ri_1040nr"]);
           const readback = entries[0]?.readback;
           expect(readback === undefined).toBe(false);
           if (!readback) return;
@@ -462,19 +423,7 @@ describe("ME and VT PY/NR wrapper footing, warnings, and intermediate reconcilia
       expectReconcileError(() => reconcileStateReadback(spec, tampered, draft, plan.stateReturn, result, plan.residency), "line_mismatch");
     }
 
-    const highAgiDraft: TaxReturnInputDraft = {
-      ...draft,
-      w2s: [
-        {
-          id: "w2-me-hi",
-          owner: "primary",
-          employer: "Synthetic",
-          box1WagesCents: 40_000_000,
-          box2FedWithheldCents: 8_000_000,
-          state: "ME",
-        },
-      ],
-    };
+    const highAgiDraft: TaxReturnInputDraft = { ...draft, w2s: [simpleW2("w2-me-hi", "ME", 40_000_000, 8_000_000)] };
     const highRes = calculateReturn(highAgiDraft);
     const highPlan = planStatePdfExports(highAgiDraft, highRes).find((p) => p.code === "ME");
     const highSpec = highPlan?.specs[0];
@@ -563,16 +512,7 @@ describe("ME and VT PY/NR wrapper footing, warnings, and intermediate reconcilia
           taxYear,
           filingStatus: "single",
           state,
-          w2s: [
-            {
-              id: `low-${state}-${taxYear}`,
-              owner: "primary",
-              employer: "Synthetic",
-              box1WagesCents: 400_000,
-              box2FedWithheldCents: 0,
-              state,
-            },
-          ],
+          w2s: [simpleW2(`low-${state}-${taxYear}`, state, 400_000)],
           partYearStates: [{ state, residency: "nonresident", apportionmentRatio: 0.5 }],
         };
         const lowRes = calculateReturn(lowDraft);

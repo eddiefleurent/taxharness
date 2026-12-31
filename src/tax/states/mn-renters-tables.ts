@@ -1,9 +1,20 @@
-import { d } from "../core/index.js";
+import { d, evaluateElectiveDeferrals, includedSsa1099s, taxParamsFor } from "../core/index.js";
 import { sumSafeCents } from "../core/money.js";
-import type { TaxReturnInput, TaxYear } from "../core/schemas.js";
+import { normalizeBox12Code, type TaxReturnInput, type TaxYear } from "../core/schemas.js";
 import { dependentCount, isJointSpouseReturn, seniorCount } from "./brackets.js";
 
 type MnRentersTaxYear = 2024 | 2025 | 2026;
+
+export interface MnRentersFederalContext {
+  readonly socialSecurityGrossCents?: number;
+  readonly socialSecurityTaxableCents?: number;
+  readonly primaryIraDeductionCents?: number;
+  readonly spouseIraDeductionCents?: number;
+  readonly primarySeRetirementDeductionCents?: number;
+  readonly spouseSeRetirementDeductionCents?: number;
+}
+
+const MN_RENTERS_PRETAX_BOX12_CODES = new Set(["D", "E", "F", "G", "H", "S"]);
 
 interface MnRentersCreditBracket {
   readonly upperExclusiveCents: number;
@@ -111,18 +122,63 @@ export function isMnRentersTaxYear(taxYear: TaxYear): taxYear is MnRentersTaxYea
   return taxYear === 2024 || taxYear === 2025 || taxYear === 2026;
 }
 
+export function mnRentersAdditionsCents(
+  input: TaxReturnInput,
+  federal?: MnRentersFederalContext,
+  line: (cents: number) => number = (cents) => cents,
+): number {
+  if (!isMnRentersTaxYear(input.taxYear)) return 0;
+  const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
+  const ssGrossCents =
+    federal?.socialSecurityGrossCents ?? sumSafeCents(includedSsa1099s(input.ssa1099s, includesSpouse).map((s) => s.box5NetBenefitsCents));
+  const ssTaxableCents = federal?.socialSecurityTaxableCents ?? 0;
+  const nontaxableSsCents = line(Math.max(0, sumSafeCents([ssGrossCents, -ssTaxableCents])));
+  const w2DeferralsCents = sumSafeCents(
+    input.w2s
+      .filter((w2) => includesSpouse || w2.owner !== "spouse")
+      .flatMap((w2) =>
+        (w2.box12 ?? [])
+          .filter((entry) => MN_RENTERS_PRETAX_BOX12_CODES.has(normalizeBox12Code(entry.code)))
+          .map((entry) => entry.amountCents),
+      ),
+  );
+  const excessDeferralsAddedToAgiCents =
+    evaluateElectiveDeferrals(input, { taxYear: input.taxYear, includesSpouseWages: includesSpouse }, { line }).result
+      ?.totalTaxableExcessAddBackCents ?? 0;
+  const nontaxableW2DeferralsCents = Math.max(0, sumSafeCents([w2DeferralsCents, -excessDeferralsAddedToAgiCents]));
+  const retirementAdditionsCents = line(
+    sumSafeCents([
+      federal?.primaryIraDeductionCents ?? 0,
+      includesSpouse ? (federal?.spouseIraDeductionCents ?? 0) : 0,
+      federal?.primarySeRetirementDeductionCents ?? 0,
+      includesSpouse ? (federal?.spouseSeRetirementDeductionCents ?? 0) : 0,
+      nontaxableW2DeferralsCents,
+    ]),
+  );
+  const taxExemptInterestCents = line(
+    sumSafeCents([
+      ...input.form1099Ints.map((f) => f.box8TaxExemptInterestCents),
+      ...input.form1099Divs.map((f) => f.exemptInterestDividendsCents),
+    ]),
+  );
+  return sumSafeCents([nontaxableSsCents, retirementAdditionsCents, taxExemptInterestCents]);
+}
+
 export function mnRentersHouseholdIncomeCents(
   input: TaxReturnInput,
   agiCents: number,
   line: (cents: number) => number = (cents) => cents,
+  additionsOrFederal: number | MnRentersFederalContext = 0,
 ): number {
   const baseAgiCents = line(agiCents);
   if (!isMnRentersTaxYear(input.taxYear)) return Math.max(0, baseAgiCents);
+  const additionsCents =
+    typeof additionsOrFederal === "number" ? line(additionsOrFederal) : mnRentersAdditionsCents(input, additionsOrFederal, line);
   const hasSeniorOrBlind =
     seniorCount(input) > 0 || input.primaryBlind === true || (isJointSpouseReturn(input) && input.spouseBlind === true);
   const seniorSubCents = hasSeniorOrBlind ? MN_RENTERS_SENIOR_DISABLED_SUBTRACTION_CENTS[input.taxYear] : 0;
   const depSubCents = MN_RENTERS_DEPENDENT_SUBTRACTION_CENTS[input.taxYear][Math.min(5, dependentCount(input))] ?? 0;
-  return Math.max(0, sumSafeCents([baseAgiCents, -seniorSubCents, -depSubCents]));
+  return Math.max(0, sumSafeCents([baseAgiCents, additionsCents, -seniorSubCents, -depSubCents]));
 }
 
 export function mnRentersCreditBracket(taxYear: TaxYear, householdIncomeCents: number): MnRentersCreditBracket | undefined {

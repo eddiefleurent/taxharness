@@ -5,9 +5,9 @@ import { ME_1040ME_FIELDS } from "./me-mo-field-maps.js";
 import { ND_ND1_FIELDS } from "./nd-ri-field-maps.js";
 import { AR_AR1000NR_FIELDS, MS_80205_FIELDS } from "./pynr-ar-ms-field-maps.js";
 import { ME_1040ME_NR_FIELDS, ND_1NR_FIELDS, VT_IN113_FIELDS } from "./pynr-me-vt-nd-field-maps.js";
-import { mePyNrLines, vtPyNrLines } from "./pynr-mountain-east-lines.js";
+import { mePyNrLines, meScheduleNrLines, vtPyNrLines } from "./pynr-mountain-east-lines.js";
 import { RI_1040NR_FIELDS, riAllocatedAmounts } from "./pynr-ri-field-map.js";
-import { stateLineCents } from "./state-field-map-kit.js";
+import { apportionmentRatioOf, formatRatio4, stateLineCents } from "./state-field-map-kit.js";
 import type { StateFieldReconcileCheck, StateReconciliationDescriptor } from "./state-pdf-plan.js";
 import { std } from "./state-reconcile-ostc.js";
 
@@ -45,11 +45,21 @@ export const ND_ND1_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
 ];
 
 export const ME_1040ME_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [
-  { field: ME_1040ME_FIELDS.deduction, expectedCents: (i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(i, s, r).deduction : undefined) },
-  { field: ME_1040ME_FIELDS.exemption, expectedCents: (i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(i, s, r).exemption : undefined) },
+  {
+    field: ME_1040ME_FIELDS.federalAgi,
+    expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).federalAgi : r.federal.agiCents),
+  },
+  { field: ME_1040ME_FIELDS.additions, expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).additions : undefined) },
+  { field: ME_1040ME_FIELDS.subtractions, expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).subtractions : undefined) },
+  {
+    field: ME_1040ME_FIELDS.maineAgi,
+    expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).maineAgi : stateLineCents(s, "1")),
+  },
+  { field: ME_1040ME_FIELDS.deduction, expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).deduction : undefined) },
+  { field: ME_1040ME_FIELDS.exemption, expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).exemption : undefined) },
   {
     field: ME_1040ME_FIELDS.taxableIncome,
-    expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? (stateLineCents(s, "Base") ?? s.taxableIncomeCents) : s.taxableIncomeCents),
+    expectedCents: (_i, s, r, res) => (isPyOrNr(res) ? mePyNrLines(s, r).taxableIncome : s.taxableIncomeCents),
   },
   { field: ME_1040ME_FIELDS.totalTax, expectedCents: (_i, s, _r, res) => (isPyOrNr(res) ? s.totalTaxCents : undefined), whenPresent: true },
 ];
@@ -82,11 +92,32 @@ export const STATE_RECONCILE_DESCRIPTORS_D = {
   }),
   me_1040me_nr: {
     fields: [
-      { field: ME_1040ME_NR_FIELDS.federalIncome1a, expectedCents: (_i, _s, r) => r.federal.agiCents },
+      { field: ME_1040ME_NR_FIELDS.federalIncome1a, expectedCents: (_i, s, r, res) => meScheduleNrLines(s, r, res).federalIncome },
+      { field: ME_1040ME_NR_FIELDS.maineIncome1b, expectedCents: (_i, s, r, res) => meScheduleNrLines(s, r, res).maineIncome },
+      { field: ME_1040ME_NR_FIELDS.nonMaineIncome1c, expectedCents: (_i, s, r, res) => meScheduleNrLines(s, r, res).nonMaineIncome },
+      { field: ME_1040ME_NR_FIELDS.nonMaineFedAgi4, expectedCents: (_i, s, r, res) => meScheduleNrLines(s, r, res).nonMaineIncome },
+      {
+        field: ME_1040ME_NR_FIELDS.nonMaineModsTotal5c,
+        expectedCents: (_i, s, r, res) => meScheduleNrLines(s, r, res).nonMaineModifications,
+      },
+      { field: ME_1040ME_NR_FIELDS.nonMaineAgi6, expectedCents: (_i, s, r, res) => meScheduleNrLines(s, r, res).nonMaineAgi },
       { field: ME_1040ME_NR_FIELDS.maineIncomeTax8, expectedCents: (_i, s) => stateLineCents(s, "Full") ?? s.totalTaxCents },
       {
         field: ME_1040ME_NR_FIELDS.nonresidentCredit9,
         expectedCents: (_i, s) => Math.max(0, sumSafeCents([stateLineCents(s, "Full") ?? s.totalTaxCents, -s.totalTaxCents])),
+      },
+    ],
+    textFields: [
+      {
+        field: ME_1040ME_NR_FIELDS.incomeRatio2,
+        expected: (_i, s, r, res) => {
+          const { federalIncome, nonMaineIncome } = meScheduleNrLines(s, r, res);
+          return formatRatio4(federalIncome > 0 ? nonMaineIncome / federalIncome : 0);
+        },
+      },
+      {
+        field: ME_1040ME_NR_FIELDS.maineAgiRatio7,
+        expected: (_i, s, _r, res) => formatRatio4(Math.max(0, Math.min(1, 1 - apportionmentRatioOf(s, res)))),
       },
     ],
   },

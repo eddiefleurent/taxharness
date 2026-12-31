@@ -9,6 +9,7 @@ import {
   MN_CDCC_PHASEOUT_START_DOLLARS,
   MN_CWFC_PARAMS,
   MN_MFS_LIMIT,
+  type MnRentersFederalContext,
   mnOlderChildCounts,
   mnRentersCreditBracket,
   mnRentersHouseholdIncomeCents,
@@ -152,11 +153,12 @@ export function mnRentersCreditCents(
   input: TaxReturnInput,
   agiCents: number,
   math: Pick<LineMath, "line" | "applyRationalRate" | "roundRational">,
+  additionsOrFederal: number | MnRentersFederalContext = 0,
 ): number {
   if (!isMnRentersTaxYear(input.taxYear) || isMnDependentFiler(input)) return 0;
   const rentPaidCents = math.line(input.mnRentPaidCents ?? 0);
   if (rentPaidCents <= 0) return 0;
-  const householdIncomeCents = mnRentersHouseholdIncomeCents(input, agiCents, math.line);
+  const householdIncomeCents = mnRentersHouseholdIncomeCents(input, agiCents, math.line, additionsOrFederal);
   const bracket = mnRentersCreditBracket(input.taxYear, householdIncomeCents);
   if (!bracket) return 0;
   const rentConstitutingTaxCents = math.applyRationalRate(rentPaidCents, 17n, 100n);
