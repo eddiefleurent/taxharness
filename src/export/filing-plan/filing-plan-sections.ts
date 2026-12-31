@@ -5,6 +5,7 @@ import { includedSsa1099s } from "../../tax/core/social-security.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { FILING_STATUS_LABELS, form8949Box, individualBreakAmounts, type ReportingBox } from "../../tax/index.js";
 import { exactLotColumns, scheduleDForm8949Lots, sumColumns } from "../federal/capital-form-amounts.js";
+import { projectForm8606Entries } from "../federal/form-8606-projection.js";
 import { scheduleCExportSources } from "../federal/schedule-c-sources.js";
 import { parseExportInput } from "../parse-export-input.js";
 import { primaryStateLabel } from "./filing-plan-data.js";
@@ -154,7 +155,9 @@ export function buildFilingPlanSections(
     ...filterOwner(input.form1099Rs).flatMap(retirementSlipFields),
     ...includedSsa1099s(input.ssa1099s ?? [], includesSpouse).flatMap(socialSecuritySlipFields),
   ];
-  if (f.form8606) retItems.push(moneyField("Form 8606 Taxable conversion", f.form8606.taxableConversionCents));
+  for (const entry of projectForm8606Entries(f)) {
+    retItems.push(moneyField(entry.filingPlanLabel, entry.amountCents));
+  }
   sections.push({
     id: "retirement",
     title: "Retirement (1099-R / SSA-1099 / Form 8606)",

@@ -1,5 +1,5 @@
 import { sumSafeCents } from "../../tax/core/money.js";
-import type { StateCode, TaxReturnInputDraft } from "../../tax/core/schemas.js";
+import type { StateCode, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { type FilingReadinessReason, form1040BalanceLines, form1040NetBalanceCents, parseReturnDraft } from "../../tax/index.js";
 import { NO_INCOME_TAX_STATES } from "../../tax/states/client.js";
@@ -145,12 +145,17 @@ function hasActiveForm1116(result: TaxCalculationResult): boolean {
   );
 }
 
-function buildOptions(input: TaxReturnInputDraft, result: TaxCalculationResult, agiLimitCents: number): FilingOptionPlan[] {
+function buildOptions(
+  input: TaxReturnInputDraft,
+  result: TaxCalculationResult,
+  agiLimitCents: number,
+  preParsedInput?: TaxReturnInput,
+): FilingOptionPlan[] {
   const incomeStates = activeIncomeStates(input, result);
   const hasStateReturn = incomeStates.length > 0;
   const isMultiStateOrPartYear = (input.partYearStates?.length ?? 0) > 0 || incomeStates.length > 1;
   const hasComplex1116 = hasActiveForm1116(result);
-  const txfCoverage = computeTxfCoverage(input, result);
+  const txfCoverage = computeTxfCoverage(input, result, preParsedInput);
   const hasTxfRecords = txfCoverage.hasRecords;
   const paperSupported = hasOfficialAcroFormTemplates(input.taxYear);
   const oltFreeState = result.federal.agiCents <= agiLimitCents;
@@ -329,7 +334,7 @@ export function buildFilingPlan(input: TaxReturnInputDraft, result: TaxCalculati
     readinessStatus: gate.readiness.status,
     blockingReasons,
     manualSteps: gate.readiness.manualSteps.map(mapReason),
-    options: buildOptions(input, result, options?.irsFreeFileAgiLimitCents ?? 5_100_000),
+    options: buildOptions(input, result, options?.irsFreeFileAgiLimitCents ?? 5_100_000, parsedInput),
     officialChannels: officialChannelsWithPortals,
     statePortals,
     sections: buildFilingPlanSections(input, result, parsedInput),

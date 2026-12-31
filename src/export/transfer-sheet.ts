@@ -11,6 +11,7 @@ import {
 } from "../tax/index.js";
 import { summarizeMultiStateReturns } from "../tax/states/client.js";
 import { form1040Line1h } from "./federal/f1040-fields.js";
+import { projectForm8606Entries } from "./federal/form-8606-projection.js";
 import { describeSchedule1, describeSchedule2, describeSchedule3 } from "./schedule-descriptors.js";
 import { appendSpecializedTransferLines } from "./transfer-sheet-supporting.js";
 
@@ -233,14 +234,9 @@ export function buildFilingTransferSheet(res: TaxCalculationResult): FilingLine[
   if (f.form8815) {
     add("Form 8815", "14 (Sch B L3)", "Excludable savings bond interest (Form 8815)", f.form8815.appliedExclusionCents);
   }
-  const addForm8606 = (form: "Form 8606" | "Form 8606 (Spouse)", form8606: NonNullable<typeof f.form8606>) => {
-    if (form8606.rothConversionCents > 0) {
-      add(form, "18", "Taxable Roth IRA conversion (pro-rata)", form8606.taxableConversionCents);
-    }
-    add(form, "14", "Nondeductible IRA basis carryforward", form8606.remainingBasisCarryforwardCents);
-  };
-  if (f.form8606) addForm8606("Form 8606", f.form8606);
-  if (f.spouseForm8606) addForm8606("Form 8606 (Spouse)", f.spouseForm8606);
+  for (const entry of projectForm8606Entries(f)) {
+    add(entry.form, entry.line, entry.transferLabel, entry.amountCents);
+  }
   if (f.hsa) {
     const hsaDistTaxable = sumSafeCents([f.hsa.primary.taxableDistributionCents, f.hsa.spouse?.taxableDistributionCents ?? 0]);
     if (f.hsa.deductionCents > 0) {
