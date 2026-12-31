@@ -347,7 +347,7 @@ describe("TXF Form 1098 form-collection expansion properties", () => {
           const notice = notices[0] ?? "";
           expect(notice).toContain("N283");
           expect(notice.includes("Box 5 mortgage insurance premiums")).toBe(triggerPmi);
-          expect(notice.includes("Box 2 outstanding mortgage principal")).toBe(triggerPrincipal);
+          expect(notice.includes("Form 1098 Box 2 outstanding principal")).toBe(triggerPrincipal);
         }
       },
     });
@@ -385,7 +385,7 @@ describe("TXF Form 1098 form-collection expansion properties", () => {
     const notices = describeTxfCoverage(withHighPrincipalAndPmi).manualEntryNotices.filter((n) => n.includes("Form 1098"));
     expect(notices).toHaveLength(1);
     expect(notices[0]).toContain("Box 5 mortgage insurance premiums");
-    expect(notices[0]).toContain("Box 2 outstanding mortgage principal");
+    expect(notices[0]).toContain("Form 1098 Box 2 outstanding principal");
   });
 
   it("emits a debt-limit notice for combined balances over the limit while honoring explicit refinance average balance", () => {
@@ -489,10 +489,91 @@ describe("TXF Form 1098 form-collection expansion properties", () => {
         const notices = describeTxfCoverage(draft, result).manualEntryNotices.filter((n) => n.includes("Form 1098"));
         expect(notices.length).toBe(shouldNotice ? 1 : 0);
         if (shouldNotice) {
-          expect(notices[0]).toContain("Box 2 outstanding mortgage principal");
+          expect(notices[0]).toContain(hasExplicit ? "Schedule A average mortgage balance" : "Form 1098 Box 2 outstanding principal");
           expect(notices[0]?.includes("multiple Forms 1098")).toBe(!hasExplicit);
         }
       },
     });
+  });
+
+  it("labels debt-limit notices with the Schedule A average balance or debt cap instead of misattributing Box 2", () => {
+    const explicitScheduleADraft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 20_000_000, box2FedWithheldCents: 3_000_000 }],
+      scheduleA: { mortgageAverageBalanceCents: 100_000_000 },
+      form1098s: [
+        {
+          id: "f1098-1",
+          lender: "Home Lender",
+          box1MortgageInterestCents: 2_500_000,
+          box2OutstandingPrincipalCents: 50_000_000,
+          box6PointsPaidCents: 0,
+          box10PropertyTaxesCents: 400_000,
+        },
+      ],
+    };
+    const explicitResult = calculateReturn(explicitScheduleADraft);
+    const explicitNotice = describeTxfCoverage(explicitScheduleADraft, explicitResult).manualEntryNotices.find((n) =>
+      n.includes("Form 1098"),
+    );
+    expect(explicitNotice).toContain("Schedule A average mortgage balance");
+    expect(explicitNotice).toContain("$1,000,000.00");
+    expect(explicitNotice).not.toContain("Form 1098 Box 2 outstanding principal");
+    expect(explicitNotice).not.toContain("$500,000.00");
+
+    const blankBox2Draft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 20_000_000, box2FedWithheldCents: 3_000_000 }],
+      scheduleA: { mortgageAverageBalanceCents: 90_000_000 },
+      form1098s: [
+        {
+          id: "f1098-blank-box2",
+          lender: "Home Lender",
+          box1MortgageInterestCents: 2_500_000,
+          box6PointsPaidCents: 0,
+          box10PropertyTaxesCents: 400_000,
+        },
+      ],
+    };
+    const blankBox2Result = calculateReturn(blankBox2Draft);
+    const blankBox2Notice = describeTxfCoverage(blankBox2Draft, blankBox2Result).manualEntryNotices.find((n) => n.includes("Form 1098"));
+    expect(blankBox2Notice).toContain("Schedule A average mortgage balance");
+    expect(blankBox2Notice).toContain("$900,000.00");
+    expect(blankBox2Notice).not.toContain("Box 2 outstanding principal");
+
+    const secondHomeDraft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 20_000_000, box2FedWithheldCents: 3_000_000 }],
+      scheduleA: {
+        secondHomeBoatOrRv: {
+          interestCents: 2_500_000,
+          averageBalanceCents: 50_000_000,
+          hasSleepingSpace: true,
+          hasCookingFacilities: true,
+          hasToiletFacilities: true,
+          rentedDuringYear: false,
+          personalUseDays: 0,
+          rentalDays: 0,
+        },
+      },
+      form1098s: [
+        {
+          id: "f1098-primary",
+          lender: "Primary Lender",
+          box1MortgageInterestCents: 2_000_000,
+          box2OutstandingPrincipalCents: 50_000_000,
+          box6PointsPaidCents: 0,
+          box10PropertyTaxesCents: 400_000,
+        },
+      ],
+    };
+    const secondHomeResult = calculateReturn(secondHomeDraft);
+    expect(secondHomeResult.federal.scheduleA?.mortgageInterestDisallowedCents ?? 0).toBeGreaterThan(0);
+    const secondHomeNotice = describeTxfCoverage(secondHomeDraft, secondHomeResult).manualEntryNotices.find((n) => n.includes("Form 1098"));
+    expect(secondHomeNotice).toContain("mortgage debt cap");
+    expect(secondHomeNotice).not.toContain("above the $750,000.00 debt limit");
   });
 });

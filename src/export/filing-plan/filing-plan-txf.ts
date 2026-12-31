@@ -326,11 +326,16 @@ export function describeTxfCoverage(input: TaxReturnInputDraft, result?: TaxCalc
     if (box5PmiCents > 0) {
       details.push(`Box 5 mortgage insurance premiums (${formatUsd(box5PmiCents)})`);
     }
-    if (effectiveBalanceCents > debtLimitCents || debtLimitProrated) {
+    const balanceLabel = hasExplicitBalance ? "Schedule A average mortgage balance" : "Form 1098 Box 2 outstanding principal";
+    if (effectiveBalanceCents > debtLimitCents) {
       const multiFormNote =
         !hasExplicitBalance && form1098s.length > 1 ? " across multiple Forms 1098 (confirm average balance if refinanced)" : "";
       details.push(
-        `Box 2 outstanding mortgage principal (${formatUsd(effectiveBalanceCents)}) above the ${formatUsd(debtLimitCents)} debt limit${multiFormNote}`,
+        `${balanceLabel} (${formatUsd(effectiveBalanceCents)}) above the ${formatUsd(debtLimitCents)} debt limit${multiFormNote}`,
+      );
+    } else if (debtLimitProrated) {
+      details.push(
+        `mortgage interest limited by the ${formatUsd(debtLimitCents)} mortgage debt cap (${balanceLabel} ${formatUsd(effectiveBalanceCents)})`,
       );
     }
     if (details.length > 0) {
