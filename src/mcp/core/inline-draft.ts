@@ -9,6 +9,7 @@ interface InlineDraftOptions {
   includeInput: boolean | undefined;
   destination?: PersistedDestination;
   dryRun?: boolean;
+  uncapped?: boolean;
 }
 
 function omissionHint(key: InlineDraftKey, destination: PersistedDestination | undefined, dryRun: boolean): string {
@@ -33,6 +34,7 @@ export function resolveInlineDraft(
   if (options.includeInput === false) return {};
   if (options.includeInput === undefined && options.destination !== undefined) return {};
   const masked = maskAccountIds(value);
+  if (options.uncapped === true) return { [key]: masked };
   const bytes = Buffer.byteLength(JSON.stringify(masked));
   if (bytes <= MAX_INLINE_DRAFT_BYTES) return { [key]: masked };
   return { [`${key}Omitted`]: true, [`${key}Bytes`]: bytes, hint: omissionHint(key, options.destination, options.dryRun === true) };

@@ -65,7 +65,7 @@ export const contentHashFor = computeContentHash;
 
 export async function dispatchLocalSubmitExtraction(
   rawArgs: unknown,
-  options: { root?: string; now?: () => string; maxResultBytes?: number; work?: CopySupersessionWork } = {},
+  options: { root?: string; now?: () => string; maxResultBytes?: number; work?: CopySupersessionWork; paginatedResult?: boolean } = {},
 ): Promise<McpToolCallResult> {
   if (!isRecord(rawArgs)) return localResult({ error: "Invalid params: expected object." }, true);
   const envelope = validateStdioToolArgs(LOCAL_SUBMIT_EXTRACTION_TOOL, rawArgs);
@@ -369,6 +369,7 @@ export async function dispatchLocalSubmitExtraction(
   const inlineDraft = resolveInlineDraft("draft", commitInput, {
     includeInput: args.includeInput,
     destination: ws.loaded !== null ? "workspace" : undefined,
+    uncapped: options.paginatedResult === true && ws.loaded === null,
   });
   const basePayload = {
     ...inlineDraft,

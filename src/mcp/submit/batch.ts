@@ -315,6 +315,7 @@ export function createStagedSubmit(submitOptions: StagedSubmitOptions = {}) {
             root,
             now: () => new Date(getNow()).toISOString(),
             maxResultBytes: 2 * MAX_BATCH,
+            paginatedResult: true,
           });
         } catch (err) {
           clearFinalizing();

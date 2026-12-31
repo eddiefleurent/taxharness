@@ -5,6 +5,7 @@ import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchLocalIngestFiles } from "../../src/mcp/ingest/tool.js";
+import { createStagedSubmit } from "../../src/mcp/submit/batch.js";
 import { dispatchLocalSubmitExtraction } from "../../src/mcp/submit/extraction.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 
@@ -256,6 +257,54 @@ describe("workspace-mode compact responses and inline draft cap", () => {
         expect(String(dryRunLarge.hint)).toContain("Dry-run");
       }),
       { numRuns: 3 },
+    );
+  });
+
+  it("preserves oversized draft in stateless paginated batch results", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 230, max: 260 }), async (lotCount) => {
+        const dir = tempDir();
+        const root = join(dir, "store");
+        const staged = createStagedSubmit({ root, now: () => Date.parse(NOW) });
+        const documentId = `taxharness-pdf-v1:1:${"a".repeat(64)}`;
+        const started = payloadOf(
+          await staged.dispatch({ action: "start", documentId, taxYear: 2025, filingStatus: "single", state: "none" }),
+        );
+        const token = String(started.token);
+        const lots = buildExtractedLots(lotCount, 7);
+        const chunkSize = 20;
+        let fragmentIndex = 0;
+        for (let index = 0; index < lots.length; index += chunkSize, fragmentIndex++) {
+          const complete = index + chunkSize >= lots.length;
+          const appended = await staged.dispatch({
+            action: "append",
+            token,
+            documents: [
+              {
+                documentId,
+                pageNumber: 1,
+                fragmentIndex,
+                ...(complete ? {} : { complete: false }),
+                capitalLots: lots.slice(index, index + chunkSize),
+              },
+            ],
+          });
+          expect(appended.isError, appended.content[0]?.text).toBeUndefined();
+        }
+        const finalized = payloadOf(await staged.dispatch({ action: "finalize", token }));
+        expect(finalized.resultOffset).toBe(0);
+        let offset: number | null = 0;
+        let json = "";
+        while (offset !== null) {
+          const part = payloadOf(await staged.dispatch({ action: "read", token, offset }));
+          json += String(part.json);
+          offset = part.nextOffset as number | null;
+        }
+        const output = JSON.parse(json) as { draft?: { capitalLots?: unknown[] } };
+        expect(output.draft?.capitalLots).toHaveLength(lotCount);
+        expect(Buffer.byteLength(JSON.stringify(output.draft))).toBeGreaterThan(INLINE_CAP_BYTES);
+      }),
+      { numRuns: 2 },
     );
   });
 
