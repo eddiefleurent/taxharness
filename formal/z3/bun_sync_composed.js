@@ -193,4 +193,32 @@ if (
 ) {
   throw new Error(`Composed Form 8960 Line 5a Form 4797 handoff failed: ${niitForm4797.federal.niitCents}`);
 }
+const q1099Base = {
+  taxYear: 2025,
+  filingStatus: "single",
+  state: "none",
+  primaryAge: 55,
+  roundingMode: "cents",
+  form1099Qs: [{ id: "q", box1GrossDistributionCents: 800_000, box2EarningsCents: 300_000, box3BasisCents: 500_000, rothRolloverCents: 800_000 }],
+};
+const q1099CatchUp = calculateReturn({
+  ...q1099Base,
+  w2s: [{ id: "w", employer: "Synthetic", owner: "primary", box1WagesCents: 5_000_000, box2FedWithheldCents: 0 }],
+});
+const q1099NoComp = calculateReturn(q1099Base);
+if (
+  q1099CatchUp.federal.agiCents !== 5_000_000 ||
+  q1099CatchUp.federal.form1099Q?.totalTaxableEarningsCents !== 0 ||
+  q1099CatchUp.federal.form1099Q?.totalAdditionalTaxCents !== 0 ||
+  q1099CatchUp.federal.otherTaxesCents !== 0 ||
+  q1099NoComp.federal.agiCents !== 300_000 ||
+  q1099NoComp.federal.form1099Q?.totalTaxableEarningsCents !== 300_000 ||
+  q1099NoComp.federal.form1099Q?.totalAdditionalTaxCents !== 30_000 ||
+  q1099NoComp.federal.otherTaxesCents !== 30_000 ||
+  !q1099NoComp.warnings.some((w) => w.code === "FORM_1099Q_ROTH_ROLLOVER_CAPPED")
+) {
+  throw new Error(
+    `Composed Form 1099-Q Schedule 1/2 rollover cap reuse failed: ${JSON.stringify([q1099CatchUp.federal.form1099Q, q1099NoComp.federal.form1099Q])}`,
+  );
+}
 console.log(rows.length);
