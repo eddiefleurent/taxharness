@@ -258,8 +258,8 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
         const result = calculateReturn(draft);
         const plans = planStatePdfExports(draft, result);
         const iaPlan = plans.find((p) => p.code === "IA");
-        expect(iaPlan).toBeDefined();
-        if (!iaPlan) return;
+        expect(iaPlan?.code).toBe("IA");
+        if (!iaPlan) throw new Error("expected IA export plan");
 
         const mappedByKey = new Map<string, Record<string, string>>();
         for (const spec of iaPlan.specs) {
@@ -270,9 +270,9 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
 
         const ia1040 = mappedByKey.get("ia_1040");
         const ia126 = mappedByKey.get("ia_126");
-        expect(ia1040).toBeDefined();
-        expect(ia126).toBeDefined();
-        if (!ia1040 || !ia126) return;
+        expect([...mappedByKey.keys()]).toContain("ia_1040");
+        expect([...mappedByKey.keys()]).toContain("ia_126");
+        if (!ia1040 || !ia126) throw new Error("expected ia_1040 and ia_126 mapped fields");
 
         const line12 = parseIaCents(ia1040, IA_1040_FIELDS.balanceAfterCredits);
         const line13 = parseIaCents(ia1040, IA_1040_FIELDS.partYearCredit);
@@ -320,8 +320,8 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
         const result = calculateReturn(draft);
         const plans = planStatePdfExports(draft, result);
         const mnPlan = plans.find((p) => p.code === "MN");
-        expect(mnPlan).toBeDefined();
-        if (!mnPlan) return;
+        expect(mnPlan?.code).toBe("MN");
+        if (!mnPlan) throw new Error("expected MN export plan");
 
         const mappedByKey = new Map<string, Record<string, string>>();
         for (const spec of mnPlan.specs) {
@@ -332,9 +332,9 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
 
         const mnM1 = mappedByKey.get("mn_m1");
         const mnM1Nr = mappedByKey.get("mn_m1nr");
-        expect(mnM1).toBeDefined();
-        expect(mnM1Nr).toBeDefined();
-        if (!mnM1 || !mnM1Nr) return;
+        expect([...mappedByKey.keys()]).toContain("mn_m1");
+        expect([...mappedByKey.keys()]).toContain("mn_m1nr");
+        if (!mnM1 || !mnM1Nr) throw new Error("expected mn_m1 and mn_m1nr mapped fields");
 
         const m1m1Cents = lineAmount(mnPlan.stateReturn.lines, "M1M-1");
         const ptetAddCents = lineAmount(mnPlan.stateReturn.lines, "PTET-ADD");
@@ -370,15 +370,18 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
       });
       const iaResult = calculateReturn(iaDraft);
       const iaPlan = planStatePdfExports(iaDraft, iaResult).find((p) => p.code === "IA");
-      expect(iaPlan).toBeDefined();
-      expect(lineAmount(iaPlan?.stateReturn.lines ?? [], "Credit")).toBeGreaterThan(0);
-      expect(iaPlan?.stateReturn.localTaxCents ?? 0).toBeGreaterThan(0);
-      if (iaPlan) {
-        const templates = await loadStateTemplatesForReturn(iaDraft, iaResult, loadRealStatePdf);
-        const filled = await fillStatePlanSpecs(iaPlan, iaDraft, iaResult, templates, { includeForms: true, flatten: false, strict: true });
-        expect(filled.unmappedFields).toEqual([]);
-        expect(filled.entries.map((entry) => entry.key)).toEqual(["ia_1040", "ia_126"]);
-      }
+      expect(iaPlan?.code).toBe("IA");
+      if (!iaPlan) throw new Error("expected IA export plan");
+      expect(lineAmount(iaPlan.stateReturn.lines, "Credit")).toBeGreaterThan(0);
+      expect(iaPlan.stateReturn.localTaxCents ?? 0).toBeGreaterThan(0);
+      const iaTemplates = await loadStateTemplatesForReturn(iaDraft, iaResult, loadRealStatePdf);
+      const iaFilled = await fillStatePlanSpecs(iaPlan, iaDraft, iaResult, iaTemplates, {
+        includeForms: true,
+        flatten: false,
+        strict: true,
+      });
+      expect(iaFilled.unmappedFields).toEqual([]);
+      expect(iaFilled.entries.map((entry) => entry.key)).toEqual(["ia_1040", "ia_126"]);
 
       const mnDraft = buildMnPyNrDraft({
         residency: "part_year",
@@ -392,14 +395,17 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
       });
       const mnResult = calculateReturn(mnDraft);
       const mnPlan = planStatePdfExports(mnDraft, mnResult).find((p) => p.code === "MN");
-      expect(mnPlan).toBeDefined();
-      expect(lineAmount(mnPlan?.stateReturn.lines ?? [], "PTET-OOS-ADD")).toBe(350_000);
-      if (mnPlan) {
-        const templates = await loadStateTemplatesForReturn(mnDraft, mnResult, loadRealStatePdf);
-        const filled = await fillStatePlanSpecs(mnPlan, mnDraft, mnResult, templates, { includeForms: true, flatten: false, strict: true });
-        expect(filled.unmappedFields).toEqual([]);
-        expect(filled.entries.map((entry) => entry.key)).toEqual(["mn_m1", "mn_m1nr"]);
-      }
+      expect(mnPlan?.code).toBe("MN");
+      if (!mnPlan) throw new Error("expected MN export plan");
+      expect(lineAmount(mnPlan.stateReturn.lines, "PTET-OOS-ADD")).toBe(350_000);
+      const mnTemplates = await loadStateTemplatesForReturn(mnDraft, mnResult, loadRealStatePdf);
+      const mnFilled = await fillStatePlanSpecs(mnPlan, mnDraft, mnResult, mnTemplates, {
+        includeForms: true,
+        flatten: false,
+        strict: true,
+      });
+      expect(mnFilled.unmappedFields).toEqual([]);
+      expect(mnFilled.entries.map((entry) => entry.key)).toEqual(["mn_m1", "mn_m1nr"]);
     },
     60_000,
   );
