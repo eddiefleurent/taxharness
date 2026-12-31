@@ -1,3 +1,4 @@
+import type { AttachedIrsForms } from "./attached-irs-forms.js";
 import { formatUsd } from "./core/money.js";
 import type { TaxCalculationResult } from "./results.js";
 
@@ -10,13 +11,13 @@ type Federal = TaxCalculationResult["federal"];
 
 const yesNo = (value: boolean) => (value ? "Yes" : "No");
 
-export function internationalFilingSteps(federal: Federal): InternationalFilingStep[] {
+export function internationalFilingSteps(federal: Federal, attached?: AttachedIrsForms): InternationalFilingStep[] {
   const steps: InternationalFilingStep[] = [];
   const f2555 = federal.form2555;
   if (f2555)
     steps.push({
       code: "FORM_2555_ATTACHMENT_REQUIRED",
-      message: `Complete and attach a Form 2555 for each person claiming the exclusion: ${formatUsd(f2555.netExclusionCents)} on Schedule 1, line 8d and ${formatUsd(f2555.housingDeductionCents)} of housing deduction on line 24j.`,
+      message: `${attached?.has("f2555") ? "Complete Part I (foreign address, employer, and tax home) and either Part II or Part III (residence or presence details) on the attached Form 2555" : "Complete and attach a Form 2555"} for each person claiming the exclusion: ${formatUsd(f2555.netExclusionCents)} on Schedule 1, line 8d and ${formatUsd(f2555.housingDeductionCents)} of housing deduction on line 24j.`,
     });
   const assets = federal.foreignAssets;
   if (!assets) return steps;

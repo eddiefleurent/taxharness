@@ -28,6 +28,7 @@ import { form2106Triggered, mapForm2106Fields } from "./f2106-fields.js";
 import { form2210Triggered, mapForm2210Fields } from "./f2210-fields.js";
 import { form2441Triggered, mapForm2441Fields } from "./f2441-fields.js";
 import { mapForm24412026Fields } from "./f2441-fields-2026.js";
+import { form2555Triggered, mapForm2555Fields } from "./f2555-fields.js";
 import { form3903Triggered, mapForm3903Fields } from "./f3903-fields.js";
 import { form4137Triggered, mapForm4137Fields } from "./f4137-fields.js";
 import { form4562Triggered, mapForm4562Fields } from "./f4562-fields.js";
@@ -72,7 +73,12 @@ import {
   deriveSupportingFormKeys,
   type SupportingIrsFormKey,
 } from "./irs-attachment-order.js";
-import type { SupportingFormFields, SupportingFormMapper } from "./supporting-kit.js";
+import {
+  ATTACHED_IDENTITY_CODE,
+  PREFILLED_IDENTITY_CODES,
+  type SupportingFormFields,
+  type SupportingFormMapper,
+} from "./supporting-kit.js";
 
 export type { CoreAttachedFormKey, SupportingIrsFormKey };
 
@@ -147,6 +153,7 @@ export const SUPPORTING_FORMS: Record<SupportingIrsFormKey, SupportingFormDefini
     },
   },
   f2441: { label: "Form 2441", triggered: form2441Triggered, map: mapForm2441Fields, mapByYear: { 2026: mapForm24412026Fields } },
+  f2555: { label: "Form 2555", triggered: form2555Triggered, map: mapForm2555Fields },
   f3903: { label: "Form 3903", triggered: form3903Triggered, map: mapForm3903Fields },
   f4137: {
     label: "Form 4137",
@@ -248,15 +255,6 @@ export interface SupportingFormPlan {
   manualSteps: FamilyFilingItem[];
   reasons: FamilyFilingItem[];
 }
-
-const ATTACHED_IDENTITY_CODE = "ATTACHED_FORMS_IDENTITY";
-const PREFILLED_IDENTITY_CODES = new Set<string>([
-  ATTACHED_IDENTITY_CODE,
-  "SCHEDULE_8812_IDENTITY",
-  "FORM_5329_SPOUSE_IDENTITY",
-  "FORM_8889_SPOUSE_IDENTITY",
-  "FORM_8915F_SPOUSE_IDENTITY",
-]);
 
 export const CORE_FORM_LABELS: Record<CoreAttachedFormKey, string> = {
   f1040sb: "Schedule B",

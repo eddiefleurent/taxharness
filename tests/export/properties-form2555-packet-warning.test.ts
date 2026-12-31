@@ -14,6 +14,11 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+const IDENTITY_REMINDER = "Enter the name(s) and social security number shown on Form 1040 on each attached form:";
+const ATTACHED_REMINDER =
+  "Complete Part I (foreign address, employer, and tax home) and either Part II or Part III (residence or presence details) on the attached Form 2555 for each person claiming the exclusion";
+const TRANSFER_REMINDER = "Complete and attach a Form 2555 for each person claiming the exclusion";
+
 const usd = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 type GeneratedScenario =
@@ -110,17 +115,13 @@ test("emits exactly one Form 2555 attachment warning with the exact exclusion an
       };
       if (response.isError) throw new Error(payload.error ?? "Filing packet failed");
       const warnings = payload.warnings ?? [];
-      const form2555Warnings = warnings.filter((warning) => /Form 2555/i.test(warning));
+      const form2555Warnings = warnings.filter((warning) => /Form 2555/i.test(warning) && !warning.startsWith(IDENTITY_REMINDER));
       expect(form2555Warnings).toHaveLength(1);
       expect(form2555Warnings).toEqual([
-        `Complete and attach a Form 2555 for each person claiming the exclusion: ${usd(expectedExclusionCents)} on Schedule 1, line 8d and ${usd(expectedHousingDeductionCents)} of housing deduction on line 24j.`,
+        `${ATTACHED_REMINDER}: ${usd(expectedExclusionCents)} on Schedule 1, line 8d and ${usd(expectedHousingDeductionCents)} of housing deduction on line 24j.`,
       ]);
-      expect(warnings.filter((warning) => warning.startsWith("Complete and attach Form 2555"))).toEqual([]);
-      expect(
-        warnings.some((warning) =>
-          warning.startsWith("Enter the name(s) and social security number shown on Form 1040 on each attached form:"),
-        ),
-      ).toBe(true);
+      expect(warnings.filter((warning) => /^Complete and attach (a )?Form 2555/.test(warning))).toEqual([]);
+      expect(warnings.some((warning) => warning.startsWith(IDENTITY_REMINDER) && warning.includes("Form 2555"))).toBe(true);
       expect((payload.requiredAttachments?.length ?? 0) > 0).toBe(true);
     }),
     { numRuns: 8 },
@@ -249,7 +250,7 @@ test.each([2025, 2026] as const)("does not duplicate the Form 2555 reminder in t
     .map((item) => item.str)
     .join(" ")
     .replace(/\s+/g, " ");
-  const reminder = "Complete and attach a Form 2555 for each person claiming the exclusion";
+  const reminder = taxYear === 2025 ? ATTACHED_REMINDER : TRANSFER_REMINDER;
   expect(packetText.split(reminder).length - 1).toBe(1);
   const coverText = (await pdfPages(join(outputDir, "00-cover-checklist.pdf")))
     .flat()
