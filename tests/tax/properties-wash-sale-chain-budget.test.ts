@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dispatchInvestorTool } from "../../src/mcp/core/investor-tools.js";
 import { capitalWarnings } from "../../src/tax/capital-warnings.js";
 import { sumSafeCents } from "../../src/tax/core/money.js";
 import { type CapitalLot, MAX_CAPITAL_LOTS, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
@@ -163,6 +164,31 @@ describe("Wash-sale chain fail-closed split budget", () => {
     const draft = makeDraft(lots);
     const result = calculateReturnWithState(draft);
     expect(result.warnings.some((w) => w.code === "WASH_SALE_CHAIN_COMPLEXITY_LIMIT")).toBe(false);
+  });
+
+  it("tells taxharness_inspect_wash_sales callers when the chain is incomplete", () => {
+    const inspect = (lots: CapitalLot[]) => {
+      const result = dispatchInvestorTool("taxharness_inspect_wash_sales", {
+        input: { taxYear: 2025, filingStatus: "single", capitalLots: lots },
+      });
+      expect(result.isError).toBeUndefined();
+      return JSON.parse(result.content[0]?.text ?? "") as {
+        truncated?: boolean;
+        warnings?: { code: string; message: string }[];
+        linkCount: number;
+      };
+    };
+
+    const partial = inspect(buildCascadePortfolio(400, 400));
+    expect(partial.truncated).toBe(true);
+    expect(partial.linkCount).toBeGreaterThan(0);
+    expect(partial.warnings?.map((w) => w.code)).toEqual(["WASH_SALE_CHAIN_COMPLEXITY_LIMIT"]);
+    expect(partial.warnings?.[0]?.message).toMatch(/complexity limit/);
+
+    const complete = inspect(buildCascadePortfolio(6, 5));
+    expect(complete.linkCount).toBeGreaterThan(0);
+    expect(complete).not.toHaveProperty("truncated");
+    expect(complete).not.toHaveProperty("warnings");
   });
 
   it("estimates multi-hop split cost accurately and fails closed before mutating when over budget", () => {

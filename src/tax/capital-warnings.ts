@@ -110,7 +110,7 @@ function washSaleChainWarning(link: WashSaleChainLink, lotIndexById: ReadonlyMap
   };
 }
 
-function washSaleChainComplexityWarning(): EngineWarning {
+export function washSaleChainComplexityWarning(): EngineWarning {
   return {
     code: "WASH_SALE_CHAIN_COMPLEXITY_LIMIT",
     message:

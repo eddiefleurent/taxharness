@@ -28,6 +28,7 @@ TASK_PROOF_MODULES: dict[str, tuple[str, ...]] = {
 }
 
 WASH_MATCHING_PROOFS = (
+    "formal/z3/wash_sale_budget.py",
     "formal/z3/wash_sale_chains.py",
     "formal/z3/wash_matching_sync.py",
     "formal/z3/wash_index_sync.py",

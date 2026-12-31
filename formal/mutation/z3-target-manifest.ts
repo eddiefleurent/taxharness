@@ -413,6 +413,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/wash_rollover_sync.js": ["src/tax/core/capital-adjustments.ts", "src/tax/core/money.ts", "src/tax/wash-sale-holdings.ts", "src/tax/wash-sale-ledger.ts", "src/tax/wash-sale-rollover.ts"],
   "formal/z3/wash_rollover_sync.py": "full-suite",
   "formal/z3/wash_rollover_sync_cases.py": "full-suite",
+  "formal/z3/wash_sale_budget.py": "full-suite",
   "formal/z3/wash_sale_chains.py": "full-suite",
   "formal/z3/wash_sale_ledger_shared_ids.py": "full-suite",
   "formal/z3/wash_sale_rollover.py": "full-suite",

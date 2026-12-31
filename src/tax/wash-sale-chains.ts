@@ -31,6 +31,7 @@ import {
   type Sale,
   takeReplacementUnits,
   type WashSaleChainBudget,
+  type WashSaleChainLimits,
 } from "./wash-sale-revisions.js";
 import { applyWashSaleRollover, priorDeferredWash, type WashSaleRolloverSummary } from "./wash-sale-rollover.js";
 
@@ -236,7 +237,7 @@ function makeWashSaleChainResult(
   };
 }
 
-export function applyWashSaleChainsWithContext(context: CapitalLotContext): WashSaleChainResult {
+export function applyWashSaleChainsWithContext(context: CapitalLotContext, limits?: WashSaleChainLimits): WashSaleChainResult {
   const lazyEligible = () => computeWashSaleEligibleIds(context);
   if (context.singleAccount) return makeWashSaleChainResult([...context.rawLots], [], [], lazyEligible);
   const activeSecurities = new Set<string>();
@@ -278,26 +279,26 @@ export function applyWashSaleChainsWithContext(context: CapitalLotContext): Wash
     const group = groups.get(sale.security);
     if (group) reserve(sale, sale.reserves, group);
   }
-  const budget = createWashSaleChainBudget(holdings.reduce((sum, h) => sum + h.pieces.length, 0));
+  const budget = createWashSaleChainBudget(
+    holdings.reduce((sum, h) => sum + h.pieces.length, 0),
+    limits?.maxPieces,
+    limits?.maxLinks,
+  );
   const pending = new Set<Sale>();
   const washSale = (sale: Sale) => {
-    if (budget.truncated || sale.blocker) return;
+    if (sale.blocker) return;
     const group = groups.get(sale.security);
     if (!group || hasUndatedReplacement(undatedIndex, sale)) return;
-    const { pieces } = sale;
-    const count = pieces.length;
-    const first = pieces[0];
-    if (first !== undefined && !first.allocation) washPiece(sale, first, group, links, pending, budget);
-    for (let i = count - 1; i >= 1 && !budget.truncated; i--) {
-      const piece = pieces[i];
-      if (piece !== undefined && !piece.allocation) washPiece(sale, piece, group, links, pending, budget);
+    for (const piece of orderedPieces(sale)) {
+      if (budget.truncated) return;
+      if (!piece.allocation) washPiece(sale, piece, group, links, pending, budget);
     }
   };
-  for (const sale of sales) if (!budget.truncated) washSale(sale);
-  while (pending.size && !budget.truncated) {
+  for (const sale of sales) washSale(sale);
+  while (pending.size) {
     const batch = [...pending].sort(compareSales);
     pending.clear();
-    for (const sale of batch) if (!budget.truncated) washSale(sale);
+    for (const sale of batch) washSale(sale);
   }
   const byLot = new Map<CapitalLot, Holding>();
   for (const holding of holdings) if (holding.lot) byLot.set(holding.lot, holding);
