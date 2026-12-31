@@ -223,7 +223,9 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
   LUMP_SUM_ADJUSTMENTS_TO_INCOME: ADVISORY,
   LUMP_SUM_ITEMIZED_DEDUCTIONS: ADVISORY,
   MANDATORY_ROTH_CATCHUP_414V7_REVIEW: ADVISORY,
-  MFS_SOCIAL_SECURITY_LIVED_APART_CHECK: ADVISORY,
+  MFS_SOCIAL_SECURITY_LIVED_APART_CHECK: blockStep(
+    "Set mfsLivedApartAllYear to true or false before filing so IRC section 86(c)(1)(C) Social Security thresholds apply accurately.",
+  ),
   MORTGAGE_BALANCE_SPLIT_AMBIGUOUS_REVIEW: blockStep(
     "Provide mortgagePreDec2017AverageBalanceCents explicitly instead of mixing mortgageAverageBalanceCents with mortgagePostDec2017AverageBalanceCents.",
   ),

@@ -118,6 +118,11 @@ export function setDeductionChoice(
   return value === undefined ? rest : { ...rest, [field]: value };
 }
 
+export function setMfsLivedApartChoice(input: TaxReturnInputDraft, value: boolean | undefined): TaxReturnInputDraft {
+  const { mfsLivedApartAllYear: _previous, scheduleEMfsLivedApartAllYear: _previousScheduleE, ...rest } = input;
+  return value === undefined ? rest : { ...rest, mfsLivedApartAllYear: value, scheduleEMfsLivedApartAllYear: value };
+}
+
 export function setDependentCareMoney(
   input: TaxReturnInputDraft,
   field: DependentCareMoneyField,

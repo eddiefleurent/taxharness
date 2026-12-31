@@ -16,6 +16,7 @@ import {
   FORM_1116_ANCHOR,
   fieldAnchorId,
   jumpToAnchor,
+  MFS_LIVED_APART_ANCHOR,
   recordAnchorId,
   SCHEDULE_A_ANCHOR,
   UNREAD_PAGES_ANCHOR,
@@ -336,7 +337,7 @@ describe("Structured warning targets and fallback registry", () => {
 
   it("routes updated warning codes and prefixes to their matching review anchors", () => {
     const expected: readonly (readonly [string, string])[] = [
-      ["MFS_SOCIAL_SECURITY_LIVED_APART_CHECK", "review-group-ssa1099s"],
+      ["MFS_SOCIAL_SECURITY_LIVED_APART_CHECK", MFS_LIVED_APART_ANCHOR],
       ["LUMP_SUM_ADJUSTMENTS_TO_INCOME", "review-section-breaks"],
       ["LUMP_SUM_ITEMIZED_DEDUCTIONS", SCHEDULE_A_ANCHOR],
       ["SCHEDULE_1_LINE_11", "review-section-breaks-educatorExpenses"],
