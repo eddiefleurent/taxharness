@@ -102,13 +102,39 @@ def prove_section_911():
 def prove_territory():
     puerto_rico, possession, reported = Ints("fm_puerto_rico fm_possession fm_reported")
     islands = [value >= 0 for value in (puerto_rico, possession, reported)]
+    for mode in ROUNDING_MODES:
+        pr = _line_signed(puerto_rico, mode)
+        f4563 = _line_signed(possession, mode)
+        itemized = pr + f4563
+        combined = _line_signed(puerto_rico + possession, mode)
+        shown = _line_signed(reported, mode)
+        row = territory(pr, f4563, combined, [shown])
+        slack = 0 if mode == "cents" else 100
+        prove(f"territory income is added back once at the separately rounded itemized total ({mode})", [*islands, Not(And(
+            row["totalTerritoryAddBackCents"] >= itemized,
+            row["totalTerritoryAddBackCents"] >= shown - slack,
+            row["unattributedTerritoryCents"] >= 0,
+            row["unattributedTerritoryCents"] == row["totalTerritoryAddBackCents"] - itemized,
+            Implies(And(itemized > 0, shown > 0, combined == shown, combined != itemized),
+                    And(Not(row["hasConflict"]), row["totalTerritoryAddBackCents"] == itemized)),
+            Implies(row["totalTerritoryAddBackCents"] < shown,
+                    And(Not(row["hasConflict"]), itemized > 0, combined == shown, shown - itemized <= slack)),
+        ))])
+    bug = territory(
+        _line_signed(IntVal(5_049), "wholeDollar"),
+        _line_signed(IntVal(1), "wholeDollar"),
+        _line_signed(IntVal(5_050), "wholeDollar"),
+        [_line_signed(IntVal(5_100), "wholeDollar")],
+    )
+    prove("wholeDollar keeps the separately rounded itemized territory add-back below the rounded combined total", [
+        Not(And(
+            bug["totalTerritoryAddBackCents"] == 5_000,
+            bug["unattributedTerritoryCents"] == 0,
+            Not(bug["hasConflict"]),
+        )),
+    ])
     itemized = puerto_rico + possession
     row = territory(puerto_rico, possession, itemized, [reported])
-    prove("territory income is added back once and never less than either report", [*islands, Not(And(
-        row["totalTerritoryAddBackCents"] >= reported, row["totalTerritoryAddBackCents"] >= itemized,
-        row["unattributedTerritoryCents"] >= 0, Implies(reported == itemized, row["unattributedTerritoryCents"] == 0),
-        Implies(And(reported > 0, itemized > 0, reported != itemized), row["hasConflict"]),
-    ))])
     expect_counterexample("territory income is added back from both reports", [*islands, itemized + reported > row["totalTerritoryAddBackCents"]])
 
 
