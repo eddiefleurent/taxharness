@@ -192,21 +192,17 @@ export function mePyNrLines(input: TaxReturnInputDraft, s: StateReturnResult, r:
   const math = makeLineMath(r.federal.roundingMode);
   const fedAgi = r.federal.agiCents;
   const fullTaxable = stateLineCents(s, "Base") ?? s.taxableIncomeCents;
+  const maineAgi = stateLineCents(s, "Worldwide") ?? fedAgi;
   const baseStandard = sumSafeCents([ME_STANDARD_CENTS[year][status], ME_SENIOR_ADDL_CENTS[year][status] * seniorAndBlindCount(input)]);
   const phaseWidth = ME_PHASE_WIDTH_CENTS[status];
-  const phaseCents = Math.min(phaseWidth, Math.max(0, sumSafeCents([fedAgi, -ME_PHASE_START_CENTS[year][status]])));
+  const phaseCents = Math.min(phaseWidth, Math.max(0, sumSafeCents([maineAgi, -ME_PHASE_START_CENTS[year][status]])));
   const deduction = sumSafeCents([baseStandard, -math.applyRationalRate(baseStandard, BigInt(phaseCents), BigInt(phaseWidth))]);
   const baseExemption = ME_EXEMPTION_CENTS[year] * (isJoint(input) ? 2 : 1);
   const exPhaseWidth = ME_EXEMPTION_PHASE_WIDTH_CENTS[status];
-  const exPhaseCents = Math.min(exPhaseWidth, Math.max(0, sumSafeCents([fedAgi, -ME_EXEMPTION_PHASE_START_CENTS[year][status]])));
+  const exPhaseCents = Math.min(exPhaseWidth, Math.max(0, sumSafeCents([maineAgi, -ME_EXEMPTION_PHASE_START_CENTS[year][status]])));
   const exemption = sumSafeCents([baseExemption, -math.applyRationalRate(baseExemption, BigInt(exPhaseCents), BigInt(exPhaseWidth))]);
-  if (fullTaxable <= 0) {
-    return { fullTaxable, additions: 0, subtractions: 0, maineAgi: fedAgi, deduction, exemption };
-  }
-  const impliedMeAgi = sumSafeCents([fullTaxable, deduction, exemption]);
-  const additions = Math.max(0, sumSafeCents([impliedMeAgi, -fedAgi]));
-  const subtractions = Math.max(0, sumSafeCents([fedAgi, -impliedMeAgi]));
-  const maineAgi = sumSafeCents([fedAgi, additions, -subtractions]);
+  const additions = Math.max(0, sumSafeCents([maineAgi, -fedAgi]));
+  const subtractions = Math.max(0, sumSafeCents([fedAgi, -maineAgi]));
   return { fullTaxable, additions, subtractions, maineAgi, deduction, exemption };
 }
 

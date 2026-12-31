@@ -108,8 +108,12 @@ export function mapMe1040meNrFields(
   const F = ME_1040ME_NR_FIELDS;
   const ratio = apportionmentRatioOf(s, residency);
   const fedAgi = r.federal.agiCents;
-  const meSource = stateLineCents(s, "Ratio") ?? residency?.stateSourceIncomeCents ?? apportionedCentsByRatio(fedAgi, ratio);
+  const maineAgi = stateLineCents(s, "Worldwide") ?? fedAgi;
+  const meSource = stateLineCents(s, "Ratio") ?? residency?.stateSourceIncomeCents ?? apportionedCentsByRatio(maineAgi, ratio);
   const nonMeIncome = Math.max(0, sumSafeCents([fedAgi, -meSource]));
+  const incomeRatio2 = fedAgi > 0 ? nonMeIncome / fedAgi : 0;
+  const nonMaineAgi6 = Math.max(0, sumSafeCents([maineAgi, -meSource]));
+  const nonMaineModsTotal5c = sumSafeCents([nonMaineAgi6, -nonMeIncome]);
   const nonMeRatio = Math.max(0, Math.min(1, 1 - ratio));
   const fullTax = stateLineCents(s, "Full") ?? s.totalTaxCents;
   const nonresidentCredit = Math.max(0, sumSafeCents([fullTax, -s.totalTaxCents]));
@@ -117,11 +121,11 @@ export function mapMe1040meNrFields(
     [F.federalIncome1a]: w(fedAgi),
     [F.maineIncome1b]: w(meSource),
     [F.nonMaineIncome1c]: w(nonMeIncome),
-    [F.incomeRatio2]: formatRatio4(nonMeRatio),
+    [F.incomeRatio2]: formatRatio4(incomeRatio2),
     [F.nonMaineFedAdj3]: "0",
     [F.nonMaineFedAgi4]: w(nonMeIncome),
-    [F.nonMaineModsTotal5c]: "0",
-    [F.nonMaineAgi6]: w(nonMeIncome),
+    [F.nonMaineModsTotal5c]: w(nonMaineModsTotal5c),
+    [F.nonMaineAgi6]: w(nonMaineAgi6),
     [F.maineAgiRatio7]: formatRatio4(nonMeRatio),
     [F.maineIncomeTax8]: w(fullTax),
     [F.nonresidentCredit9]: w(nonresidentCredit),
