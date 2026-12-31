@@ -202,6 +202,10 @@ export function initSectionBannerState(sheetName: string): SectionBannerState {
 }
 
 export function applySectionBanner(state: SectionBannerState, banner: RowBanner, rowIndex: number, digitalContext: boolean): boolean {
+  if (banner.ambiguous) {
+    clearLotSection(state);
+    return false;
+  }
   const prevContext = state.context;
   if (banner.context !== undefined || banner.box !== undefined) state.sawFormBanner = true;
   const titleContext = banner.context;
@@ -246,7 +250,7 @@ export function applySectionBanner(state: SectionBannerState, banner: RowBanner,
   } else if (banner.term !== undefined) {
     const prevTerm = state.term;
     state.term = banner.term;
-    if (prevTerm === banner.term && state.coverage !== undefined) {
+    if (!banner.coverageConflict && prevTerm === banner.term && state.coverage !== undefined) {
       state.box = boxFromTermAndCoverage(banner.term, state.coverage, digital);
     } else if (!banner.coverageConflict && state.outerCoverage !== undefined) {
       state.coverage = state.outerCoverage;

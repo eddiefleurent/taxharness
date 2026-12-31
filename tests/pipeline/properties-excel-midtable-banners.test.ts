@@ -376,7 +376,7 @@ describe("Excel mid-table banner lot preservation and parity", () => {
     expect(result.warnings).toEqual(["Sheet 1 row 2: no coverage column; lots use covered (Form 8949 box A or D). Check the 1099-B box."]);
   });
 
-  it("ignores conflicting or ambiguous mid-table headings without erasing active Box B coverage", async () => {
+  it("clears active Box B coverage on conflicting or ambiguous mid-table headings and emits the missing-coverage warning", async () => {
     const sheets: FixtureSheet[] = [
       {
         name: "1099-B",
@@ -398,12 +398,12 @@ describe("Excel mid-table banner lot preservation and parity", () => {
     const result = await parseAllModes(sheets);
     expect(result.capitalLots.map((lot) => [lot.description, lot.term, lot.covered])).toEqual([
       ["AAPL", "short", false],
-      ["MSFT", "short", false],
-      ["VTI", "short", false],
-      ["GOOG", "short", false],
-      ["NVDA", "short", false],
+      ["MSFT", "short", true],
+      ["VTI", "short", true],
+      ["GOOG", "short", true],
+      ["NVDA", "short", true],
     ]);
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toEqual(["Sheet 1 row 2: no coverage column; lots use covered (Form 8949 box A or D). Check the 1099-B box."]);
   });
 
   it("preserves active box across inline same-form account headings while still switching on a different form context", async () => {
