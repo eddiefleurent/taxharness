@@ -1,11 +1,20 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { EXTRACTION_REVIEW_CODE } from "../../export/export-readiness.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { structuralEqual } from "../../workspace/return-edits.js";
 import { cancelPendingCommits, flushPendingCommits } from "../draft/use-debounced-commit.js";
 import { moveExternalSummariesToHub } from "../review/filing-runner-store.js";
+import { unconfirmReviewedWarning } from "../review/review-edits.js";
 import { parseTaxReturnInput } from "../shared/return-parse-cache.js";
 import { forgetHubReturn, rememberHubReturn } from "./active-hub-return.js";
-import { type HubActiveReturn, hubSyncApi, readHubReturn, subscribeHubRevisions } from "./hub-client.js";
+import {
+  type HubActiveReturn,
+  type HubMetadataUpdate,
+  hubSyncApi,
+  readHubReturn,
+  shouldClearExtractionConfirmation,
+  subscribeHubRevisions,
+} from "./hub-client.js";
 import { bindHubRunner } from "./hub-runner.js";
 import { createHubSync, type HubSyncStatus } from "./hub-sync.js";
 
@@ -46,20 +55,39 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const [active, setActive] = useState<HubActiveReturn | null>(null);
+  const activeRef = useRef<HubActiveReturn | null>(active);
+  activeRef.current = active;
   const [status, setStatus] = useState<HubSyncStatus>("saved");
   const reviewReads = useRef(0);
-  const refreshReviews = useCallback(async (workspaceId: string) => {
-    reviewReads.current += 1;
-    const latest = reviewReads.current;
-    const outcome = await readHubReturn(workspaceId);
-    if (outcome.kind !== "read" || latest !== reviewReads.current) return;
-    const { extractionReviews } = outcome.active;
-    setActive((current) =>
-      current?.workspaceId === workspaceId && !structuralEqual(current.extractionReviews, extractionReviews)
-        ? { ...current, extractionReviews }
-        : current,
-    );
+  const clearStaleExtractionConfirmation = useCallback(() => {
+    const local = optionsRef.current.taxInputRef.current;
+    if (!local) return;
+    const cleared = unconfirmReviewedWarning(local, EXTRACTION_REVIEW_CODE);
+    if (cleared !== local) optionsRef.current.applyRemote(cleared);
   }, []);
+  const refreshReviews = useCallback(
+    async (workspaceId: string) => {
+      reviewReads.current += 1;
+      const latest = reviewReads.current;
+      const outcome = await readHubReturn(workspaceId);
+      if (outcome.kind !== "read" || latest !== reviewReads.current) return;
+      const { extractionReviews, sidecarError } = outcome.active;
+      const current = activeRef.current;
+      if (
+        current?.workspaceId === workspaceId &&
+        shouldClearExtractionConfirmation(current.extractionReviews, extractionReviews, outcome.input)
+      ) {
+        clearStaleExtractionConfirmation();
+      }
+      setActive((prev) => {
+        if (prev?.workspaceId !== workspaceId) return prev;
+        if (structuralEqual(prev.extractionReviews, extractionReviews) && prev.sidecarError === sidecarError) return prev;
+        const { sidecarError: _prevSidecar, ...rest } = prev;
+        return { ...rest, extractionReviews, ...(sidecarError !== undefined && { sidecarError }) };
+      });
+    },
+    [clearStaleExtractionConfirmation],
+  );
   const [sync] = useState(() =>
     createHubSync({
       api: hubSyncApi,
@@ -75,6 +103,8 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
   );
   const activeId = active?.workspaceId;
   const activeYear = active?.taxYear;
+  const activeRevisionRef = useRef<number | undefined>(active?.revision);
+  activeRevisionRef.current = active?.revision;
   const adoptRef = useRef<string | null>(null);
   const { taxInput } = options;
 
@@ -84,10 +114,26 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
 
   useEffect(() => {
     if (!activeId || activeYear === undefined) return;
+    let live = true;
+    let metadataSeq = 0;
     const runner = bindHubRunner({ workspaceId: activeId, taxYear: activeYear, adoptDevice: adoptRef.current === activeId });
     adoptRef.current = null;
-    const unsubscribe = subscribeHubRevisions(activeId, sync.noteRemote, () => {
-      runner.refresh();
+    const refreshMetadata = (update?: HubMetadataUpdate) => {
+      if (update?.connected && update.revision === activeRevisionRef.current) return;
+      const seq = ++metadataSeq;
+      void readHubReturn(activeId).then((outcome) => {
+        if (!live || seq !== metadataSeq || outcome.kind !== "read") return;
+        const current = activeRef.current;
+        if (
+          current?.workspaceId === activeId &&
+          shouldClearExtractionConfirmation(current.extractionReviews, outcome.active.extractionReviews, outcome.input)
+        ) {
+          clearStaleExtractionConfirmation();
+        }
+        setActive((prev) => (prev?.workspaceId === activeId ? outcome.active : prev));
+      });
+    };
+    const unsubscribe = subscribeHubRevisions(activeId, sync.noteRemote, runner.refresh, refreshMetadata, () => {
       void refreshReviews(activeId);
     });
     const onHidden = () => {
@@ -97,12 +143,13 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
     document.addEventListener("visibilitychange", onHidden);
     window.addEventListener("pagehide", onPageHide);
     return () => {
+      live = false;
       unsubscribe();
       runner.dispose();
       document.removeEventListener("visibilitychange", onHidden);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [activeId, activeYear, sync, refreshReviews]);
+  }, [activeId, activeYear, sync, refreshReviews, clearStaleExtractionConfirmation]);
 
   useEffect(() => () => sync.detach(), [sync]);
 
@@ -117,7 +164,15 @@ export function useHubSync(options: HubSyncHookOptions): HubSyncView {
     [sync],
   );
   const update = useCallback((next: HubActiveReturn) => {
-    setActive((current) => (current?.workspaceId === next.workspaceId ? { ...next, extractionReviews: current.extractionReviews } : next));
+    setActive((current) =>
+      current?.workspaceId === next.workspaceId
+        ? {
+            ...next,
+            extractionReviews: current.extractionReviews,
+            ...(current.sidecarError !== undefined && { sidecarError: current.sidecarError }),
+          }
+        : next,
+    );
   }, []);
   const detach = useCallback(() => {
     sync.detach();

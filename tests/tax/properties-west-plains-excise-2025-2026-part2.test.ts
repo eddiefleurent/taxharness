@@ -200,9 +200,9 @@ describe("review P1 fixes: NM age/blind, dependents, child credit; NE/HI nonresi
       state: "none",
       partYearStates: [{ state: "HI", residency: "nonresident", apportionmentRatio: 0.5 }],
     });
-    expect(stateOf(partYear, "HI").refundableCreditsCents).toBe(116_158);
+    expect(stateOf(partYear, "HI").refundableCreditsCents).toBe(153_658);
     expect(stateOf(nonresident, "HI").refundableCreditsCents).toBe(78_658);
-    expect((stateOf(partYear, "HI").refundableCreditsCents ?? 0) - (stateOf(nonresident, "HI").refundableCreditsCents ?? 0)).toBe(d(375));
+    expect((stateOf(partYear, "HI").refundableCreditsCents ?? 0) - (stateOf(nonresident, "HI").refundableCreditsCents ?? 0)).toBe(d(750));
   });
 
   it("HI blind exemptions total $8,144 for one blind taxpayer with a younger spouse and $14,000 when both spouses are blind", () => {

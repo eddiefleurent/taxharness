@@ -32,12 +32,7 @@ class CoverageRatchetError(Exception):
 
 # Ratchet debt: computational src/tax/ calculators that still lack ordered anchors. This set may
 # only shrink. Anchoring one of these files without removing it here fails the ratchet.
-UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset({
-    "src/tax/form-1116-gross-income.ts",
-    "src/tax/federal-deductions.ts",
-    "src/tax/se-health-ptc-iteration.ts",
-    "src/tax/federal-adjusted-income-fixed-point.ts",
-})
+UNANCHORED_CALCULATOR_BACKLOG: frozenset[str] = frozenset()
 
 _ES_FROM_IMPORT_RE = re.compile(
     r"""(?m)(?:^|;)\s*(?:import|export)\s+(?!type\b)(?:[^;\n]*?\bfrom\s+|\{[^;]*?\}\s*from\s+)["']([^"']+)["']""",

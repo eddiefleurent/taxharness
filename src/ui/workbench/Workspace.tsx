@@ -179,11 +179,11 @@ export function Workspace(props: WorkspaceProps) {
     calculateIntoDoc(input, false);
   };
   const hubSync = useHubSync({ taxInput, taxInputRef, hasInvalidField, applyRemote });
-  const { workspaceId: hubWorkspaceId, extractionReviews } = hubSync.active ?? {};
+  const { workspaceId: hubWorkspaceId, extractionReviews, sidecarError } = hubSync.active ?? {};
   const exportScope = useHubExportScope(hubWorkspaceId, hubSync.flush);
   const { stateCalculated, headerState, readiness } = useMemo(
-    () => workspaceDocumentReadiness(taxInput, result, state, serverReadiness, extractionReviews),
-    [taxInput, result, state, serverReadiness, extractionReviews],
+    () => workspaceDocumentReadiness(taxInput, result, state, serverReadiness, extractionReviews, sidecarError),
+    [taxInput, result, state, serverReadiness, extractionReviews, sidecarError],
   );
   const liveBridge = useLocalBridge({
     ...{ taxInput, taxInputRef, dispatchDoc, applyCalculation, calculateIntoDoc, setError },

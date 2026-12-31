@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { clearExternalSummaries } from "../review/filing-runner-store.js";
@@ -76,6 +76,8 @@ async function request<T>(schema: z.ZodType<T>, path: string, init: RequestInit 
   return schema.parse(await response.json());
 }
 
+const refreshKey = (includeArchived: boolean, revision: number | undefined) => `${includeArchived ? 1 : 0}:${revision ?? "none"}`;
+
 export function useHubWorkspaces(enabled: boolean, store?: HubActiveStore) {
   const [availability, setAvailability] = useState<HubAvailability>("checking");
   const [listing, setListing] = useState<HubListing>({ revision: 0, households: [] });
@@ -83,6 +85,7 @@ export function useHubWorkspaces(enabled: boolean, store?: HubActiveStore) {
   const [ownActive, setOwnActive] = useState<HubActiveReturn | null>(null);
   const active = store ? store.active : ownActive;
   const activeId = active?.workspaceId;
+  const activeRevision = active?.revision;
   const flush = store?.flush;
   const updateActive = store?.update ?? setOwnActive;
   const forgetActive = store?.detach ?? (() => setOwnActive(null));
@@ -94,20 +97,37 @@ export function useHubWorkspaces(enabled: boolean, store?: HubActiveStore) {
   );
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const refreshedKeyRef = useRef<string | null>(null);
+  const activeRevisionRef = useRef<number | undefined>(activeRevision);
+  activeRevisionRef.current = activeRevision;
 
-  const refresh = useCallback(async () => {
-    try {
-      const next = await request(ListingSchema, `${HUB_WORKSPACES}${includeArchived ? "?archived=1" : ""}`);
-      setListing(next);
-      setAvailability("available");
-    } catch {
-      setAvailability((current) => (current === "available" ? current : "unavailable"));
-    }
-  }, [includeArchived]);
+  const fetchListing = useCallback(
+    async (revision?: number) => {
+      const key = refreshKey(includeArchived, revision);
+      refreshedKeyRef.current = key;
+      try {
+        const next = await request(ListingSchema, `${HUB_WORKSPACES}${includeArchived ? "?archived=1" : ""}`);
+        setListing(next);
+        setAvailability("available");
+      } catch {
+        if (refreshedKeyRef.current === key) refreshedKeyRef.current = null;
+        setAvailability((current) => (current === "available" ? current : "unavailable"));
+      }
+    },
+    [includeArchived],
+  );
+
+  const refresh = useCallback(() => fetchListing(activeRevisionRef.current), [fetchListing]);
 
   useEffect(() => {
-    if (enabled) void refresh();
-  }, [enabled, refresh]);
+    if (!enabled) {
+      refreshedKeyRef.current = null;
+      return;
+    }
+    if (activeRevision === -1) return;
+    if (refreshedKeyRef.current === refreshKey(includeArchived, activeRevision)) return;
+    void fetchListing(activeRevision);
+  }, [enabled, activeRevision, includeArchived, fetchListing]);
 
   const run = useCallback(
     async <T>(work: () => Promise<T>, success?: (value: T) => string | null): Promise<T | null> => {
@@ -156,24 +176,34 @@ export function useHubWorkspaces(enabled: boolean, store?: HubActiveStore) {
               hubReturnPath(active.workspaceId),
               hubJson("PATCH", { expectedRevision: active.revision, input: { expectedHead: active.head, value: input } }),
             );
+            refreshedKeyRef.current = refreshKey(includeArchived, saved.entry.revision);
+            activeRevisionRef.current = saved.entry.revision;
             setOwnActive({ ...active, revision: saved.entry.revision, head: saved.head });
             return saved.entry;
           }
           const body = { ...target, taxYear: input.taxYear, input };
           const created = await request(CreateSchema, HUB_WORKSPACES, hubJson("POST", body));
-          const { workspaceId, label, taxYear } = created.entry;
+          const { workspaceId, label, taxYear, status, archivedAt } = created.entry;
           const next: HubActiveReturn = {
-            ...{ workspaceId, label, taxYear, revision: 1, head: 1 },
+            workspaceId,
+            label,
+            taxYear,
+            revision: 1,
+            head: 1,
+            status,
+            ...(archivedAt !== undefined && { archivedAt }),
             lineage: { kind: "root" },
             extractionReviews: [],
           };
+          refreshedKeyRef.current = refreshKey(includeArchived, next.revision);
+          activeRevisionRef.current = next.revision;
           if (store) store.attach(next, input, { adoptDeviceCheckoffs: true });
           else setOwnActive(next);
           return created.entry;
         },
         (entry) => `Saved ${entry.label} to the Returns Hub.`,
       ),
-    [active, flushActive, run, store],
+    [active, flushActive, includeArchived, run, store],
   );
 
   const updateReturn = useCallback(
@@ -185,14 +215,24 @@ export function useHubWorkspaces(enabled: boolean, store?: HubActiveStore) {
             hubReturnPath(row.workspaceId),
             hubJson("PATCH", { expectedRevision: row.revision, ...patch }),
           );
-          if (active?.workspaceId === row.workspaceId)
-            updateActive({ ...active, label: saved.entry.label, revision: saved.entry.revision });
+          if (active?.workspaceId === row.workspaceId) {
+            const { archivedAt: _prevArchived, ...rest } = active;
+            refreshedKeyRef.current = refreshKey(includeArchived, saved.entry.revision);
+            activeRevisionRef.current = saved.entry.revision;
+            updateActive({
+              ...rest,
+              label: saved.entry.label,
+              revision: saved.entry.revision,
+              status: saved.entry.status,
+              ...(saved.entry.archivedAt !== undefined && { archivedAt: saved.entry.archivedAt }),
+            });
+          }
           return saved.entry;
         },
         (entry) =>
           patch.archived === undefined ? `Updated ${entry.label}.` : `${patch.archived ? "Archived" : "Restored"} ${entry.label}.`,
       ),
-    [active, run, updateActive],
+    [active, includeArchived, run, updateActive],
   );
 
   const renameHousehold = useCallback(

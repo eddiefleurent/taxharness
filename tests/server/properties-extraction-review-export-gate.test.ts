@@ -8,7 +8,8 @@ import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { createApp } from "../../src/server/app.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { workspaceDocumentReadiness } from "../../src/ui/draft/return-state.js";
-import { ReadSchema } from "../../src/ui/hub/hub-client.js";
+import { ReadSchema, shouldClearExtractionConfirmation } from "../../src/ui/hub/hub-client.js";
+import { unconfirmReviewedWarning } from "../../src/ui/review/review-edits.js";
 import { createHousehold, createHubReturn, hubWorkspaceRef } from "../../src/workspace/hub.js";
 
 const NOW = "2026-05-01T00:00:00.000Z";
@@ -251,5 +252,52 @@ describe("extraction review gate across read, UI, and export surfaces", () => {
     expect(extractionReviews.map(({ pageNumber }) => pageNumber).sort()).toEqual([1, 2]);
     expect(JSON.stringify(extractionReviews)).not.toContain("private-name");
     for (const review of extractionReviews) expect(Object.keys(review).sort()).toEqual(["code", "pageNumber"]);
+  });
+
+  it("re-blocks UI readiness when a new extraction finding arrives after local confirmation", async () => {
+    const { root, id } = openHub();
+    await submitUnclearPages(root, id, "first", 1);
+    const initial = await readHub(root, id);
+    const locallyConfirmed = { ...initial.input, reviewedWarnings: [CODE] };
+    expect(
+      workspaceDocumentReadiness(locallyConfirmed, calculateReturn(locallyConfirmed), "TX", null, initial.extractionReviews).readiness
+        ?.status,
+    ).toBe("ready");
+    await submitUnclearPages(root, id, "second", 1);
+    const refreshed = await readHub(root, id);
+    expect(refreshed.extractionReviews.length).toBeGreaterThan(initial.extractionReviews.length);
+    expect(shouldClearExtractionConfirmation(initial.extractionReviews, refreshed.extractionReviews, refreshed.input)).toBe(true);
+    const nextDraft = unconfirmReviewedWarning(locallyConfirmed, CODE);
+    const { readiness } = workspaceDocumentReadiness(
+      nextDraft,
+      calculateReturn(nextDraft),
+      "TX",
+      null,
+      refreshed.extractionReviews,
+      refreshed.sidecarError,
+    );
+    expect(readiness?.status).toBe("draft");
+    expect(readiness?.reasons.map(({ code }) => code)).toEqual([CODE]);
+    expect(shouldClearExtractionConfirmation(refreshed.extractionReviews, refreshed.extractionReviews, refreshed.input)).toBe(false);
+  });
+
+  it("blocks UI export readiness when the hub read reports a corrupt sidecar", async () => {
+    const { root, id } = openHub();
+    writeFileSync(join(hubWorkspaceRef(root, id).dir, "sidecar.json"), "{");
+    const parsed = await readHub(root, id);
+    expect(typeof parsed.sidecarError).toBe("string");
+    expect(parsed.extractionReviews).toEqual([]);
+    const confirmedInput = { ...parsed.input, reviewedWarnings: [CODE] };
+    const { readiness } = workspaceDocumentReadiness(
+      confirmedInput,
+      calculateReturn(confirmedInput),
+      "TX",
+      null,
+      parsed.extractionReviews,
+      parsed.sidecarError,
+    );
+    expect(readiness?.status).toBe("draft");
+    expect(readiness?.reasons.map(({ code }) => code)).toEqual(["sidecar_corrupt"]);
+    expect(readiness?.reasons[0]?.confirmable).toBe(false);
   });
 });

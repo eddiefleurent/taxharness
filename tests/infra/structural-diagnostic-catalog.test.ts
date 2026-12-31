@@ -78,6 +78,7 @@ describe("structural invariant: shared sanitizer diagnostic catalog", () => {
 
     const exportTools = read("src/mcp/core/export-tools.ts");
     expect(exportTools).toMatch(/\bsanitizeDiagnostics\(\s*gate\.readiness\.reasons\b/);
+    expect(exportTools).toMatch(/\bsanitizeDiagnostics\(\s*mcpReturnWarnings\(\s*input\s*,\s*result\.warnings\s*\)/);
 
     const reasoningTools = read("src/mcp/core/reasoning-tools.ts");
     expect(reasoningTools).toMatch(/\breadinessReport\(/);

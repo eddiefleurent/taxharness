@@ -207,15 +207,26 @@ export function workspaceDocumentReadiness(
   state: StateCode | null,
   serverReadiness?: FilingReadiness | null,
   extractionReviews: readonly ExtractionReviewFacts[] = [],
+  sidecarError?: string,
 ) {
   const stateView = workspaceStateView(taxInput, state);
   const parsed = taxInput ? TaxReturnInputSchema.safeParse(taxInput) : null;
   const pending = taxInput && isWarningReviewed(taxInput, EXTRACTION_REVIEW_CODE) ? [] : extractionReviews;
   const { reasons, manualSteps } = extractionReviewReadiness(pending);
+  const sidecarReasons = sidecarError
+    ? [
+        {
+          code: "sidecar_corrupt",
+          confirmable: false,
+          message: "Export is blocked because this return's saved review records could not be read.",
+        },
+      ]
+    : [];
+  const additionalReasons = [...sidecarReasons, ...reasons];
   const local = result
     ? taxInput && parsed?.success
-      ? evaluateExportReadiness(taxInput, result, { parsedInput: parsed.data, additionalReasons: reasons, manualSteps }).readiness
-      : filingReadiness(taxInput ?? undefined, result, reasons, { manualSteps })
+      ? evaluateExportReadiness(taxInput, result, { parsedInput: parsed.data, additionalReasons, manualSteps }).readiness
+      : filingReadiness(taxInput ?? undefined, result, additionalReasons, { manualSteps })
     : null;
   const readiness = mergeServerReadiness(local, serverReadiness ?? null);
   return { ...stateView, readiness };

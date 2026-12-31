@@ -1,6 +1,7 @@
 import { z } from "zod";
-import type { ExtractionReviewFacts } from "../../export/export-readiness.js";
+import { EXTRACTION_REVIEW_CODE, type ExtractionReviewFacts, isWarningReviewed } from "../../export/export-readiness.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../tax/core/schemas.js";
+import { structuralEqual } from "../../workspace/return-edits.js";
 import { apiFetch, subscribeEvents } from "../shared/local-client.js";
 
 const STATUSES = ["draft", "ready", "filed", "amended"] as const;
@@ -41,14 +42,38 @@ export const ReadSchema = z.object({
   head: z.number().int(),
   input: DraftSchema,
   lineage: LineageSchema,
+  sidecarError: z.string().optional(),
   extractionReviews: z.array(ReviewSchema).default([]),
 });
 const CheckoffReplySchema = z.object({ checkoffs: z.record(z.string(), z.record(z.string(), z.string())) });
 export const PatchSchema = z.object({ entry: ReturnRowSchema, head: z.number().int(), adjusted: z.boolean().optional() });
 const EventSchema = z.union([
-  z.object({ type: z.literal("workspace_changed"), workspaceId: z.string(), revision: z.number().int() }),
+  z.object({
+    type: z.literal("workspace_changed"),
+    workspaceId: z.string(),
+    revision: z.number().int(),
+    hubRevision: z.number().int().optional(),
+    status: z.enum(STATUSES).optional(),
+    archived: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal("metadata_changed"),
+    workspaceId: z.string(),
+    revision: z.number().int(),
+    status: z.enum(STATUSES),
+    archived: z.boolean(),
+    updatedAt: z.string(),
+  }),
   z.object({ type: z.enum(["checkoffs_changed", "reviews_changed"]), workspaceId: z.string() }),
 ]);
+
+export interface HubMetadataUpdate {
+  revision: number;
+  status: z.infer<typeof ReturnRowSchema>["status"];
+  archived: boolean;
+  updatedAt?: string;
+  connected?: boolean;
+}
 
 export interface HubActiveReturn {
   workspaceId: string;
@@ -56,7 +81,10 @@ export interface HubActiveReturn {
   taxYear: number;
   revision: number;
   head: number;
+  status?: z.infer<typeof ReturnRowSchema>["status"];
+  archivedAt?: string;
   lineage: z.infer<typeof LineageSchema>;
+  sidecarError?: string;
   extractionReviews: readonly ExtractionReviewFacts[];
 }
 
@@ -78,9 +106,28 @@ export interface HubSyncApi {
   save(workspaceId: string, expectedHead: number, input: TaxReturnInputDraft, explicit?: boolean): Promise<HubSaveOutcome>;
 }
 
-export function hubActiveReturn({ entry, head, lineage, extractionReviews }: z.infer<typeof ReadSchema>): HubActiveReturn {
-  const { workspaceId, label, taxYear, revision } = entry;
-  return { workspaceId, label, taxYear, revision, head, lineage, extractionReviews };
+export function shouldClearExtractionConfirmation(
+  previous: readonly ExtractionReviewFacts[],
+  next: readonly ExtractionReviewFacts[],
+  remoteInput: { reviewedWarnings?: unknown },
+): boolean {
+  return next.length > 0 && !structuralEqual(previous, next) && !isWarningReviewed(remoteInput, EXTRACTION_REVIEW_CODE);
+}
+
+export function hubActiveReturn({ entry, head, lineage, sidecarError, extractionReviews }: z.infer<typeof ReadSchema>): HubActiveReturn {
+  const { workspaceId, label, taxYear, revision, status, archivedAt } = entry;
+  return {
+    workspaceId,
+    label,
+    taxYear,
+    revision,
+    head,
+    status,
+    ...(archivedAt !== undefined && { archivedAt }),
+    lineage,
+    ...(sidecarError !== undefined && { sidecarError }),
+    extractionReviews,
+  };
 }
 
 export async function readHubReturn(workspaceId: string): Promise<(HubRead & { active: HubActiveReturn }) | HubFailure> {
@@ -135,11 +182,34 @@ export const hubCheckoffApi = {
   save: (workspaceId: string, checkoffs: RunnerDelta) => checkoffRequest(workspaceId, hubJson("PATCH", { checkoffs })),
 };
 
-export function subscribeHubRevisions(workspaceId: string, onRevision: (revision: number) => void, onAnyChange: () => void): () => void {
+export function subscribeHubRevisions(
+  workspaceId: string,
+  onRevision: (revision: number) => void,
+  onCheckoffs: () => void,
+  onMetadata?: (update: HubMetadataUpdate) => void,
+  onReviews?: () => void,
+): () => void {
   return subscribeEvents(`${hubReturnPath(workspaceId)}/events`, (data) => {
     const event = EventSchema.safeParse(data);
     if (!event.success || event.data.workspaceId !== workspaceId) return;
-    if (event.data.type === "workspace_changed") onRevision(event.data.revision);
-    onAnyChange();
+    if (event.data.type === "workspace_changed") {
+      onRevision(event.data.revision);
+      onCheckoffs();
+      onReviews?.();
+      if (event.data.hubRevision !== undefined && event.data.status !== undefined && event.data.archived !== undefined) {
+        onMetadata?.({ revision: event.data.hubRevision, status: event.data.status, archived: event.data.archived, connected: true });
+      }
+    } else if (event.data.type === "metadata_changed") {
+      onMetadata?.({
+        revision: event.data.revision,
+        status: event.data.status,
+        archived: event.data.archived,
+        updatedAt: event.data.updatedAt,
+      });
+    } else if (event.data.type === "reviews_changed") {
+      onReviews?.();
+    } else {
+      onCheckoffs();
+    }
   });
 }

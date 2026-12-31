@@ -28,25 +28,36 @@ function serve(root: string, path: string, init: RequestInit = {}): Promise<Resp
   return Promise.resolve(app.fetch(new Request(`http://127.0.0.1:8787${path}`, { ...init, headers }), { TAXHARNESS_HUB_ROOT: root }));
 }
 
-function eventSourceFor(root: string, streams: Set<object>) {
+function eventSourceFor(root: string, streams: Set<{ reconnect?: () => void }>) {
   return class {
     readyState = 0;
     onmessage: ((event: { data: string }) => void) | null = null;
     onerror: (() => void) | null = null;
-    private readonly abort = new AbortController();
+    private abort = new AbortController();
+    private readonly path: string;
     constructor(path: string) {
+      this.path = path;
       streams.add(this);
-      void this.pump(path);
+      void this.pump(path, this.abort.signal);
     }
-    private async pump(path: string): Promise<void> {
-      const response = await serve(root, path, { signal: this.abort.signal });
-      const decoder = new TextDecoder();
-      let pending = "";
-      for await (const chunk of response.body ?? []) {
-        pending += decoder.decode(chunk, { stream: true });
-        const frames = pending.split("\n\n");
-        pending = frames.pop() ?? "";
-        for (const frame of frames) if (frame.startsWith("data: ")) this.onmessage?.({ data: frame.slice(6) });
+    reconnect(): void {
+      this.abort.abort();
+      this.abort = new AbortController();
+      void this.pump(this.path, this.abort.signal);
+    }
+    private async pump(path: string, signal: AbortSignal): Promise<void> {
+      try {
+        const response = await serve(root, path, { signal });
+        const decoder = new TextDecoder();
+        let pending = "";
+        for await (const chunk of response.body ?? []) {
+          pending += decoder.decode(chunk, { stream: true });
+          const frames = pending.split("\n\n");
+          pending = frames.pop() ?? "";
+          for (const frame of frames) if (frame.startsWith("data: ")) this.onmessage?.({ data: frame.slice(6) });
+        }
+      } catch {
+        return;
       }
     }
     close(): void {
@@ -62,7 +73,7 @@ interface HubView {
   id: string;
   other: string;
   requests: string[];
-  streams: Set<object>;
+  streams: Set<{ reconnect?: () => void }>;
   offline: { value: boolean };
   dom: Awaited<ReturnType<typeof mountStrict>>;
   button: (label: string) => HTMLButtonElement | null;
@@ -93,7 +104,7 @@ async function openHubReturn(): Promise<HubView> {
   const id = create("Alpha", 6_000_000);
   const other = create("Beta", 1_000_000);
   const requests: string[] = [];
-  const streams = new Set<object>();
+  const streams = new Set<{ reconnect?: () => void }>();
   const offline = { value: false };
   vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
     requests.push(`${init.method ?? "GET"} ${path}`);
@@ -276,6 +287,56 @@ describe("Workbench live sync from taxharness mcp", () => {
     expect(conflictBanner()).toBeNull();
     expect(view.stored()).toEqual({ head: 3, wages: 6_100_000 });
     expect(dollars(view.wages())).toBe(61_000);
+  });
+
+  it("refreshes active return metadata on remote metadata-only updates without wiping unsaved local edits", async () => {
+    const view = await openHubReturn();
+    vi.useFakeTimers();
+    await view.type("62500");
+    updateHubReturn(view.root, view.id, 1, { label: "Alpha Renamed", status: "ready" }, NOW);
+    await actUntil(() => {
+      const btn = document.querySelector('[data-testid="hub-drawer-open"]');
+      return btn?.textContent?.includes("Alpha Renamed") ? btn : null;
+    });
+    expect(dollars(view.wages())).toBe(62_500);
+    await actUntil(() => (view.status() === "Saving…" ? true : null));
+    await waitStatus(view, "Saved");
+    expect(view.stored()).toEqual({ head: 2, wages: 6_250_000 });
+  });
+
+  it("refreshes active return metadata on SSE reconnect after a rename while disconnected", async () => {
+    const view = await openHubReturn();
+    const [stream] = [...view.streams];
+    if (!stream?.reconnect) throw new Error("Missing SSE reconnect handle");
+    updateHubReturn(view.root, view.id, 1, { label: "Alpha Reconnected", status: "ready" }, NOW);
+    await act(async () => {
+      stream.reconnect?.();
+    });
+    await actUntil(() => {
+      const btn = document.querySelector('[data-testid="hub-drawer-open"]');
+      return btn?.textContent?.includes("Alpha Reconnected") ? btn : null;
+    });
+  });
+
+  it("issues only one listing request when renaming the active return with the drawer open", async () => {
+    const view = await openHubReturn();
+    await view.click("Returns Hub");
+    const row = await actUntil(() => document.querySelector(`[data-testid="hub-return-${view.id}"]`));
+    const renameBtn = [...row.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Rename");
+    if (!renameBtn) throw new Error("Rename button not found");
+    await act(async () => renameBtn.click());
+    const input = await actUntil(() => row.querySelector("input"));
+    const saveBtn = [...row.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save name");
+    if (!saveBtn) throw new Error("Save name button not found");
+    await act(async () => setInputValue(view.dom.win, input, "Alpha Renamed Once"));
+    const listingCountBefore = view.requests.filter((req) => req === "GET /api/hub/workspaces").length;
+    await act(async () => saveBtn.click());
+    await actUntil(() => (row.textContent?.includes("Alpha Renamed Once") ? true : null));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const listingCountAfter = view.requests.filter((req) => req === "GET /api/hub/workspaces").length;
+    expect(listingCountAfter - listingCountBefore).toBe(1);
   });
 });
 
