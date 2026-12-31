@@ -11,6 +11,7 @@ import {
   type TaxYear,
 } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { seniorCount } from "../../src/tax/states/brackets.js";
 import { mergeIngestBatch } from "../../src/ui/draft/return-merge.js";
 import { applyRationalTestRate, SeededRng } from "../helpers/property-harness.js";
@@ -393,5 +394,99 @@ describe("schema, export, and Social Security parity properties", () => {
     const f1040 = mapForm1040Fields(input, res);
     expect(f1040.text[FORM_1040_FIELDS.line25aW2Withholding]).toBe("0");
     expect(f1040.text[FORM_1040_FIELDS.line25bForm1099Withholding]).toBe("1");
+  });
+
+  it("blocks MFS filing readiness until mfsLivedApartAllYear is set and applies IRC § 86(c)(1)(C) thresholds independently", () => {
+    const rng = new SeededRng(20261210);
+    const statuses: readonly FilingStatus[] = ["single", "mfj", "hoh", "mfs"];
+    const apartChoices: readonly (boolean | undefined)[] = [undefined, true, false];
+
+    const expectedIrc86TaxableCents = (
+      grossSsCents: number,
+      otherIncomeCents: number,
+      baseCents: number,
+      adjustedBaseCents: number,
+    ): number => {
+      const provisionalCents = otherIncomeCents + Math.round(grossSsCents / 2);
+      if (provisionalCents <= baseCents) return 0;
+      const cap85Cents = Math.round((grossSsCents * 85) / 100);
+      if (baseCents === 0 && adjustedBaseCents === 0) {
+        return Math.min(cap85Cents, Math.round((provisionalCents * 85) / 100));
+      }
+      const tier1Cents = Math.min(Math.round(grossSsCents / 2), Math.round((provisionalCents - baseCents) / 2));
+      if (provisionalCents <= adjustedBaseCents) return tier1Cents;
+      const tier1CapCents = Math.round((adjustedBaseCents - baseCents) / 2);
+      const tier2Cents = Math.round(((provisionalCents - adjustedBaseCents) * 85) / 100);
+      return Math.min(cap85Cents, Math.min(tier1Cents, tier1CapCents) + tier2Cents);
+    };
+
+    for (let i = 0; i < 60; i++) {
+      const filingStatus = rng.pick(statuses);
+      const mfsLivedApartAllYear = filingStatus === "mfs" ? rng.pick(apartChoices) : undefined;
+      const grossSsCents = rng.int(1, 200) * 20_000;
+      const wagesCents = rng.int(0, 300) * 20_000;
+      const input: TaxReturnInputDraft = {
+        taxYear: 2025,
+        filingStatus,
+        roundingMode: "wholeDollar",
+        state: "none",
+        federalDependentCredits: { dependents: [] },
+        earnedIncomeCredit: {
+          qualifyingChildrenCount: 0,
+          meetsAgeAndResidencyRules: false,
+          allRequiredSsnsValidForEmployment: true,
+          canBeClaimedAsDependent: false,
+          isQualifyingChildOfAnother: false,
+        },
+        spouseItemizes: filingStatus === "mfs" ? false : undefined,
+        mfsLivedApartAllYear,
+        form2210: { letIrsCalculatePenalty: true },
+        reviewedWarnings: filingStatus === "hoh" ? ["HOH_NO_QUALIFYING_PERSON"] : undefined,
+        w2s: wagesCents > 0 ? [{ id: "w1", owner: "primary", employer: "E", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }] : [],
+        ssa1099s: [{ box5NetBenefitsCents: grossSsCents, box6FederalTaxWithheldCents: 0, recipient: "primary" }],
+      };
+
+      const res = calculateReturn(input);
+      const readiness = filingReadiness(input, res);
+      const shouldBlock = filingStatus === "mfs" && mfsLivedApartAllYear === undefined;
+      expect(readiness.status).toBe(shouldBlock ? "draft" : "ready");
+      expect(readiness.reasons.some((r) => r.code === "MFS_SOCIAL_SECURITY_LIVED_APART_CHECK")).toBe(shouldBlock);
+      expect(readiness.manualSteps.some((s) => s.code === "MFS_SOCIAL_SECURITY_LIVED_APART_CHECK")).toBe(shouldBlock);
+      expect(res.invariants).toEqual([]);
+
+      if (filingStatus === "mfs") {
+        const apartInput: TaxReturnInputDraft = { ...input, mfsLivedApartAllYear: true };
+        const apartRes = calculateReturn(apartInput);
+        const apartReadiness = filingReadiness(apartInput, apartRes);
+        expect(apartReadiness.status).toBe("ready");
+        expect(apartReadiness.reasons.some((r) => r.code === "MFS_SOCIAL_SECURITY_LIVED_APART_CHECK")).toBe(false);
+        expect(apartRes.federal.socialSecurityTaxableCents).toBe(expectedIrc86TaxableCents(grossSsCents, wagesCents, 2_500_000, 3_400_000));
+
+        const togetherInput: TaxReturnInputDraft = { ...input, mfsLivedApartAllYear: false };
+        const togetherRes = calculateReturn(togetherInput);
+        const togetherReadiness = filingReadiness(togetherInput, togetherRes);
+        expect(togetherReadiness.status).toBe("ready");
+        expect(togetherReadiness.reasons.some((r) => r.code === "MFS_SOCIAL_SECURITY_LIVED_APART_CHECK")).toBe(false);
+        expect(togetherRes.federal.socialSecurityTaxableCents).toBe(expectedIrc86TaxableCents(grossSsCents, wagesCents, 0, 0));
+      }
+    }
+
+    for (const nonPositiveGrossCents of [0, -100_000]) {
+      const mfsNonPositive: TaxReturnInputDraft = {
+        taxYear: 2025,
+        filingStatus: "mfs",
+        roundingMode: "wholeDollar",
+        state: "none",
+        federalDependentCredits: { dependents: [] },
+        spouseItemizes: false,
+        form2210: { letIrsCalculatePenalty: true },
+        w2s: [{ id: "w1", owner: "primary", employer: "E", box1WagesCents: 3_000_000, box2FedWithheldCents: 0 }],
+        ssa1099s: [{ box5NetBenefitsCents: nonPositiveGrossCents, box6FederalTaxWithheldCents: 0, recipient: "primary" }],
+      };
+      const nonPositiveRes = calculateReturn(mfsNonPositive);
+      const nonPositiveReadiness = filingReadiness(mfsNonPositive, nonPositiveRes);
+      expect(nonPositiveReadiness.status).toBe("ready");
+      expect(nonPositiveReadiness.reasons.some((r) => r.code === "MFS_SOCIAL_SECURITY_LIVED_APART_CHECK")).toBe(false);
+    }
   });
 });
