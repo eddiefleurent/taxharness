@@ -1,8 +1,8 @@
-import { form1040LineLabels, schedule2AdditionalMedicareCents, schedule2LineLabels } from "../core/index.js";
+import { form1040LineLabels, schedule2LineLabels } from "../core/index.js";
 import { sumSafeCents } from "../core/money.js";
 import { scheduleThreeCreditsCents } from "../family-filing-readiness.js";
 import { individualBreakAmounts } from "../individual-breaks.js";
-import { buildScheduleSE } from "./line-provenance-business.js";
+import { buildScheduleSE, schedule2AdditionalMedicareCents } from "./line-provenance-business.js";
 import { buildScheduleC } from "./line-provenance-schedule-c.js";
 import { buildSchedule1 } from "./line-provenance-schedule1.js";
 import {

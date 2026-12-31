@@ -1,5 +1,3 @@
-import { sumSafeCents } from "./money.js";
-
 export interface Form1040LineLabels {
   capitalGain: "7" | "7a";
   agi: "11" | "11a";
@@ -53,16 +51,4 @@ export function schedule2LineLabels(taxYear: number): Schedule2LineLabels {
     scheduleH: is2026Plus ? "17a" : "9",
     uncollectedFica: is2026Plus ? "17c" : "13",
   };
-}
-
-export function schedule2AdditionalMedicareCents(f: {
-  additionalMedicareTaxCents: number;
-  additionalMedicareSeTaxCents?: number;
-  additionalMedicareWageAndRrtaTaxCents?: number;
-  seNetEarningsCents: number;
-  wagesCents: number;
-}): { seCents: number; wageCents: number } {
-  const seCents = f.additionalMedicareSeTaxCents ?? (f.seNetEarningsCents > 0 && f.wagesCents === 0 ? f.additionalMedicareTaxCents : 0);
-  const wageCents = f.additionalMedicareWageAndRrtaTaxCents ?? sumSafeCents([f.additionalMedicareTaxCents, -seCents]);
-  return { seCents, wageCents };
 }

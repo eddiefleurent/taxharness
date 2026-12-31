@@ -10,6 +10,18 @@ import { type Ctx, finish, formTrace, priorLine } from "./line-provenance-suppor
 import type { LineTrace } from "./line-provenance-trace.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
+export function schedule2AdditionalMedicareCents(f: {
+  additionalMedicareTaxCents: number;
+  additionalMedicareSeTaxCents?: number;
+  additionalMedicareWageAndRrtaTaxCents?: number;
+  seNetEarningsCents: number;
+  wagesCents: number;
+}): { seCents: number; wageCents: number } {
+  const seCents = f.additionalMedicareSeTaxCents ?? (f.seNetEarningsCents > 0 && f.wagesCents === 0 ? f.additionalMedicareTaxCents : 0);
+  const wageCents = f.additionalMedicareWageAndRrtaTaxCents ?? sumSafeCents([f.additionalMedicareTaxCents, -seCents]);
+  return { seCents, wageCents };
+}
+
 function netCapitalGain({ input, fed }: Ctx): { cents: number; source: string } {
   const { netLongTermGainLossCents: longTerm, combinedCapitalGainLossCents: combined } = fed.scheduleD;
   const gainCents = longTerm > 0 && combined > 0 ? Math.min(longTerm, combined) : 0;
