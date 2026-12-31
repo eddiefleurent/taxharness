@@ -39,20 +39,46 @@ export function schedule2LineLabels(taxYear: number): Schedule2LineLabels {
   };
 }
 
+interface Schedule1PartOneAmounts {
+  readonly line1TaxableStateTaxRefundCents: number;
+  readonly line3BusinessIncomeCents: number;
+  readonly line4OtherGainsLossesCents: number;
+  readonly line5RentalIncomeCents: number;
+  readonly line6FarmIncomeCents: number;
+  readonly line7UnemploymentCents: number;
+  readonly line8aNolCents: number;
+  readonly line8bGamblingCents: number;
+  readonly line8dForeignExclusionCents: number;
+  readonly line8eForm8853Cents: number;
+  readonly line8fForm8889Cents: number;
+  readonly line8gAlaskaDividendsCents: number;
+  readonly line8pExcessBusinessLossCents: number;
+  readonly line8zOtherIncomeCents: number;
+  readonly line9TotalOtherIncomeCents: number;
+}
+
 interface Schedule1Descriptor {
+  readonly partOne: Schedule1PartOneAmounts;
   readonly partOneLines: readonly ScheduleDescriptorLine[];
   readonly partTwoLines: readonly ScheduleDescriptorLine[];
   readonly hsaOtherIncomeCents: number;
   readonly adjustmentsTotalCents: number;
 }
 
+export function form8853Schedule1Line8eCents(f: Federal1040Result): number {
+  const adb = f.individualBreaks?.acceleratedDeathBenefits;
+  return adb?.illnessStatus === "chronically_ill" && adb.grossBenefitsReceivedCents > 0 ? adb.taxableExcessCents : 0;
+}
+
 export function describeSchedule1(f: Federal1040Result): Schedule1Descriptor {
   const breaks = individualBreakAmounts(f.individualBreaks);
   const taxableStateTaxRefundCents = f.taxableStateTaxRefundCents ?? 0;
+  const farmIncomeCents = f.scheduleF?.line34NetFarmProfitCents ?? 0;
   const gambling = f.gamblingWinningsCents ?? 0;
   const unemployment = f.unemploymentCompensationCents ?? 0;
   const alaska = f.alaskaPermanentFundDividendsCents ?? 0;
   const nolLine8aCents = f.nolCarryforward?.schedule1Line8aCents ?? 0;
+  const form8853Line8eCents = form8853Schedule1Line8eCents(f);
   const hsaOtherIncomeCents = f.hsa
     ? sumSafeCents([f.hsa.primary.taxableDistributionCents, f.hsa.spouse?.taxableDistributionCents ?? 0, f.hsa.part3TotalIncomeCents])
     : 0;
@@ -64,12 +90,14 @@ export function describeSchedule1(f: Federal1040Result): Schedule1Descriptor {
     -foreignExclusionCents,
     -nolLine8aCents,
     -gambling,
+    -form8853Line8eCents,
     -alaska,
     -hsaOtherIncomeCents,
     -excessBusinessLossLine8pCents,
     -unemployment,
     -taxableStateTaxRefundCents,
   ]);
+  const line9TotalOtherIncomeCents = sumSafeCents([f.otherIncomeCents, -unemployment, -taxableStateTaxRefundCents]);
   const form1099QTaxableCents = f.form1099Q?.totalTaxableEarningsCents ?? 0;
   const sch1Line8zLabel =
     form1099QTaxableCents > 0
@@ -77,6 +105,24 @@ export function describeSchedule1(f: Federal1040Result): Schedule1Descriptor {
         ? "Other income (Form 1099-Q taxable earnings)"
         : "Other income"
       : "Other income (Form 1099-MISC)";
+
+  const partOne: Schedule1PartOneAmounts = {
+    line1TaxableStateTaxRefundCents: taxableStateTaxRefundCents,
+    line3BusinessIncomeCents: f.scheduleCNetProfitCents,
+    line4OtherGainsLossesCents: f.form4797OrdinaryLossCents,
+    line5RentalIncomeCents: f.scheduleEOrdinaryIncomeCents,
+    line6FarmIncomeCents: farmIncomeCents,
+    line7UnemploymentCents: unemployment,
+    line8aNolCents: nolLine8aCents,
+    line8bGamblingCents: gambling,
+    line8dForeignExclusionCents: foreignExclusionCents,
+    line8eForm8853Cents: form8853Line8eCents,
+    line8fForm8889Cents: hsaOtherIncomeCents,
+    line8gAlaskaDividendsCents: alaska,
+    line8pExcessBusinessLossCents: excessBusinessLossLine8pCents,
+    line8zOtherIncomeCents: sch1Line8zCents,
+    line9TotalOtherIncomeCents,
+  };
 
   const partOneLines: ScheduleDescriptorLine[] = [
     {
@@ -91,11 +137,12 @@ export function describeSchedule1(f: Federal1040Result): Schedule1Descriptor {
       label: "Rental, royalty, partnership, S corporation, or trust income or (loss) (Schedule E)",
       amountCents: f.scheduleEOrdinaryIncomeCents,
     },
-    { line: "Sch 1 L6", label: "Farm income or (loss) (Schedule F)", amountCents: f.scheduleF?.line34NetFarmProfitCents ?? 0 },
+    { line: "Sch 1 L6", label: "Farm income or (loss) (Schedule F)", amountCents: farmIncomeCents },
     { line: "Sch 1 L7", label: "Unemployment compensation", amountCents: unemployment },
     { line: "Sch 1 L8a", label: "Net operating loss (NOL) carryforward", amountCents: nolLine8aCents },
     { line: "Sch 1 L8b", label: "Gambling winnings", amountCents: gambling },
     { line: "Sch 1 L8d", label: "Foreign earned income exclusion (Form 2555)", amountCents: foreignExclusionCents },
+    { line: "Sch 1 L8e", label: "Income from Form 8853", amountCents: form8853Line8eCents },
     { line: "Sch 1 L8g", label: "Alaska Permanent Fund dividends", amountCents: alaska },
     { line: "Sch 1 L8p", label: "Excess business loss (Form 461)", amountCents: excessBusinessLossLine8pCents },
     { line: "Sch 1 L8z", label: sch1Line8zLabel, amountCents: sch1Line8zCents },
@@ -130,7 +177,7 @@ export function describeSchedule1(f: Federal1040Result): Schedule1Descriptor {
     { line: "Sch 1 L24z", label: "Other adjustments to income", amountCents: f.otherAdjustmentsCents },
   ];
 
-  return { partOneLines, partTwoLines, hsaOtherIncomeCents, adjustmentsTotalCents: f.adjustmentsCents };
+  return { partOne, partOneLines, partTwoLines, hsaOtherIncomeCents, adjustmentsTotalCents: f.adjustmentsCents };
 }
 
 interface Schedule2Descriptor {

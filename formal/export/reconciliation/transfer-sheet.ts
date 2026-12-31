@@ -1,4 +1,5 @@
 import { FORM_1040_FIELDS, SCHEDULE_1_FIELDS, SCHEDULE_2_FIELDS, SCHEDULE_D_FIELDS } from "../../../src/export/federal/irs-field-maps.js";
+import { form8853Schedule1Line8eCents } from "../../../src/export/schedule-descriptors.js";
 import { type FilingLine, buildFilingTransferSheet } from "../../../src/export/transfer-sheet.js";
 import { form1040LineLabels } from "../../../src/tax/core/form-1040-lines.js";
 import type { TaxCalculationResult } from "../../../src/tax/engine.js";
@@ -93,10 +94,17 @@ export function checkTransferSheet(
     optLine("Form 1040", "Sch 1 L5") +
     optLine("Form 1040", "Sch 1 L6") +
     optLine("Form 1040", "Sch 1 L8b") +
+    optLine("Form 1040", "Sch 1 L8e") +
     optLine("Form 8889", "16 (Sch 1 L8f)") +
     optLine("Form 8889", "20 (Sch 1 L8f)") +
     optLine("Form 1040", "Sch 1 L8g") +
     optLine("Form 1040", "Sch 1 L8z");
+  checkPair(
+    "Sch 1 L8e",
+    optLine("Form 1040", "Sch 1 L8e"),
+    BigInt(form8853Schedule1Line8eCents(f)),
+    s1?.(SCHEDULE_1_FIELDS.line8eForm8853),
+  );
   checkPair(
     "8",
     sheetSch1Income,

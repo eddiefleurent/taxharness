@@ -62,6 +62,7 @@ def adb_full_model(
     pos_gross = And(has_input, g_l > 0)
     base_cap = If(is_per_diem, If(pd_lim >= costs_l, pd_lim, costs_l), costs_l)
     net_lim = _max0(base_cap - reimb_l)
+    per_diem_limitation = If(And(pos_gross, licensed, illness == ILLNESS_CHRONIC), net_lim, IntVal(0))
     chronic_excl = _min2(g_l, net_lim)
     if mutant == "allow_unlicensed":
         excl = If(
@@ -96,6 +97,7 @@ def adb_full_model(
         perDiemLimitCents=If(has_input, pd_lim, IntVal(0)),
         qualifiedCostsCents=If(has_input, costs_l, IntVal(0)),
         reimbursementsCents=If(has_input, reimb_l, IntVal(0)),
+        perDiemLimitationCents=per_diem_limitation,
         excludedCents=excl,
         taxableExcessCents=taxable,
         warn1099Ltc=warn_1099,

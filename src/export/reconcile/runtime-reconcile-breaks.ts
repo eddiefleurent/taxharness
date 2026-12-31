@@ -343,6 +343,7 @@ export function reconcileBusinessInvestorBreaks(
     const line20 = readFieldCents(issues, "supporting", f8853.text, FORM_8853_FIELDS.line20TotalLtcAndAdb);
     checkEqual(issues, "supporting", "line_mismatch", line18 + line19, line20, FORM_8853_FIELDS.line20TotalLtcAndAdb);
     check(f8853, FORM_8853_FIELDS.line20TotalLtcAndAdb, sumSafeCents([adb.qualifiedLtcPaymentsCents, adb.acceleratedDeathBenefitsCents]));
+    check(f8853, FORM_8853_FIELDS.line25PerDiemLimitation, adb.perDiemLimitationCents);
     check(f8853, FORM_8853_FIELDS.line26TaxablePayments, adb.taxableExcessCents);
     const line25 = readFieldCents(issues, "supporting", f8853.text, FORM_8853_FIELDS.line25PerDiemLimitation);
     const line26 = readFieldCents(issues, "supporting", f8853.text, FORM_8853_FIELDS.line26TaxablePayments);

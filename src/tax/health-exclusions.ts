@@ -16,6 +16,7 @@ export interface AcceleratedDeathBenefitsResult {
   perDiemLimitCents: number;
   qualifiedCostsCents: number;
   reimbursementsCents: number;
+  perDiemLimitationCents: number;
   excludedCents: number;
   taxableExcessCents: number;
 }
@@ -68,6 +69,7 @@ export function calculateAcceleratedDeathBenefits(
         perDiemLimitCents,
         qualifiedCostsCents,
         reimbursementsCents,
+        perDiemLimitationCents: 0,
         excludedCents: 0,
         taxableExcessCents: 0,
       },
@@ -81,6 +83,7 @@ export function calculateAcceleratedDeathBenefits(
     },
   ];
   let excludedCents = 0;
+  let perDiemLimitationCents = 0;
   if (!input.viaticalSettlementProviderLicensed) {
     warnings.push({
       code: "ACCELERATED_DEATH_BENEFITS_UNLICENSED_PROVIDER",
@@ -92,6 +95,7 @@ export function calculateAcceleratedDeathBenefits(
   } else if (input.illnessStatus === "chronically_ill") {
     const baseCapCents = input.isPerDiem ? Math.max(perDiemLimitCents, qualifiedCostsCents) : qualifiedCostsCents;
     const netLimitCents = Math.max(0, sumSafeCents([baseCapCents, -reimbursementsCents]));
+    perDiemLimitationCents = netLimitCents;
     excludedCents = Math.min(grossBenefitsReceivedCents, netLimitCents);
   }
   const taxableExcessCents = sumSafeCents([grossBenefitsReceivedCents, -excludedCents]);
@@ -106,6 +110,7 @@ export function calculateAcceleratedDeathBenefits(
       perDiemLimitCents,
       qualifiedCostsCents,
       reimbursementsCents,
+      perDiemLimitationCents,
       excludedCents,
       taxableExcessCents,
     },

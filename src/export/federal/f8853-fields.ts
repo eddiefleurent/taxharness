@@ -83,7 +83,11 @@ export function mapForm8853Fields(input: TaxReturnInput, result: TaxCalculationR
   const line26Cents = positive(sumSafeCents([line20Cents, -line25Cents]));
   out.amount(F.line26TaxablePayments, line26Cents);
 
-  if (line26Cents !== adb.taxableExcessCents || sumSafeCents([line20Cents, -line26Cents]) !== adb.excludedCents) {
+  if (
+    line25Cents !== adb.perDiemLimitationCents ||
+    line26Cents !== adb.taxableExcessCents ||
+    sumSafeCents([line20Cents, -line26Cents]) !== adb.excludedCents
+  ) {
     out.diverge(
       divergence(
         "FORM_8853_MISMATCH",

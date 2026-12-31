@@ -121,6 +121,7 @@ function evalHealthExclusions(c) {
         perDiemLimitCents: 0,
         qualifiedCostsCents: 0,
         reimbursementsCents: 0,
+        perDiemLimitationCents: 0,
         excludedCents: 0,
         taxableExcessCents: 0,
         warn1099Ltc: false,
