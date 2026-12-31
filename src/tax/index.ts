@@ -206,6 +206,7 @@ export {
 export { calculateForm8815, type Form8815Result } from "./form-8815.js";
 export { calculateForm8824, type Form8824Result } from "./form-8824.js";
 export { applyRevProc200514Coordination } from "./form-8824-section121.js";
+export { FORM_8829_SIMPLIFIED_MAX_DEDUCTION_CENTS } from "./form-8829.js";
 export { type Form8863Input, type Form8863Student, mergeForm8863, mergeForm8863WithStats } from "./form-8863-merge.js";
 export * from "./form-8949-allocation.js";
 export {

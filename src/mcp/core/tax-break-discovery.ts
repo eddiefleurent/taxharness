@@ -354,7 +354,7 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
     );
   }
 
-  discoverModeledFederalTaxBreaks({ input, result, joint, yearParams, taxLimitCents: ctx.taxLimitCents, add, pushDed });
+  discoverModeledFederalTaxBreaks({ input, result, params, joint, yearParams, taxLimitCents: ctx.taxLimitCents, add, pushDed });
 
   discoverObbbTaxBreaks({
     input,

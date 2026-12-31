@@ -5,17 +5,21 @@ import {
   isPrimaryAtLeastAge,
   isRothIraDistribution,
   isSpouseAtLeastAge,
+  makeLineMath,
   mulRateHalfUp,
+  type ReturnTaxParams,
+  summarizeNecAndMisc,
   sumSafeCents,
   taxableAmountFor1099R,
 } from "../../tax/core/index.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
-import { FORM_8829_SIMPLIFIED_MAX_DEDUCTION_CENTS } from "../../tax/form-8829.js";
+import { FORM_8829_SIMPLIFIED_MAX_DEDUCTION_CENTS, k1SeEarnings } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
 interface ModeledFederalDiscoveryInput {
   input: TaxReturnInput;
   result: TaxCalculationResult;
+  params: ReturnTaxParams;
   joint: boolean;
   yearParams: ReturnType<typeof individualBreaksParamsFor>;
   taxLimitCents: number;
@@ -24,8 +28,22 @@ interface ModeledFederalDiscoveryInput {
 }
 
 export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInput): void {
-  const { input, result, joint, yearParams, taxLimitCents, add, pushDed } = arg;
+  const { input, result, params, joint, yearParams, taxLimitCents, add, pushDed } = arg;
   const seNetEarningsCents = result.federal.seNetEarningsCents;
+  const math = makeLineMath(input.roundingMode);
+  const necMisc = summarizeNecAndMisc(input, params, math);
+  const dep = result.federal.form4562;
+  const primaryScheduleCProfitCents = sumSafeCents([necMisc.primarySeProfitCents, -(dep?.primaryScheduleCDepreciationCents ?? 0)]);
+  const spouseScheduleCProfitCents = joint ? sumSafeCents([necMisc.spouseSeProfitCents, -(dep?.spouseScheduleCDepreciationCents ?? 0)]) : 0;
+  const farm = result.federal.scheduleF;
+  const primaryFarmCents = farm?.owner === "primary" ? farm.line34NetFarmProfitCents : 0;
+  const spouseFarmCents = joint && farm?.owner === "spouse" ? farm.line34NetFarmProfitCents : 0;
+  const k1Se = k1SeEarnings(input.k1s ?? [], joint, math.line);
+  const primarySeEarningsCents = sumSafeCents([primaryScheduleCProfitCents, primaryFarmCents, k1Se.primaryK1SeEarningsCents]);
+  const spouseSeEarningsCents = joint ? sumSafeCents([spouseScheduleCProfitCents, spouseFarmCents, k1Se.spouseK1SeEarningsCents]) : 0;
+  const primaryOnlySe = primarySeEarningsCents > 0 && spouseSeEarningsCents <= 0;
+  const spouseOnlySe = joint && primarySeEarningsCents <= 0 && spouseSeEarningsCents > 0;
+  const spouseOnlyHomeOffice = joint && primaryScheduleCProfitCents <= 0 && spouseScheduleCProfitCents > 0;
 
   if (seNetEarningsCents > 0) {
     const hasBusinessSep =
@@ -33,11 +51,13 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
     const seRetClaimed = (result.federal.individualBreaks?.seRetirement?.deductionCents ?? 0) > 0;
     if (input.seRetirement === undefined && !hasBusinessSep && !seRetClaimed) {
       const seRet = yearParams.seRetirement;
-      const seBaseCents = Math.max(result.federal.scheduleCNetProfitCents, seNetEarningsCents);
+      const seBaseCents = spouseOnlySe
+        ? Math.max(0, spouseSeEarningsCents)
+        : Math.max(result.federal.scheduleCNetProfitCents, seNetEarningsCents);
       const netAdjustedSeCents = Math.max(0, sumSafeCents([seBaseCents, -result.federal.deductibleHalfSeTaxCents]));
       const primaryCatchUp = catchUpLimitForAge(input.primaryAge, seRet.catchUp50PlusCents, seRet.superCatchUp60To63Cents);
       const spouseCatchUp = joint ? catchUpLimitForAge(input.spouseAge, seRet.catchUp50PlusCents, seRet.superCatchUp60To63Cents) : 0;
-      const catchUpCents = Math.max(primaryCatchUp, spouseCatchUp);
+      const catchUpCents = spouseOnlySe ? spouseCatchUp : primaryOnlySe ? primaryCatchUp : Math.max(primaryCatchUp, spouseCatchUp);
       const maxEmployeeCents = Math.min(netAdjustedSeCents, sumSafeCents([seRet.electiveDeferral402gCents, catchUpCents]));
       const maxEmployerCents = mulRateHalfUp(netAdjustedSeCents, 1n, 5n);
       const seRetCapCents = Math.min(
@@ -46,13 +66,10 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
         sumSafeCents([maxEmployeeCents, maxEmployerCents]),
       );
       if (seRetCapCents > 0) {
-        pushDed(
-          "se_retirement",
-          "Self-Employed Retirement Plan (SEP-IRA / Solo 401(k))",
-          "Did you contribute (or plan to contribute before the filing deadline) to a SEP-IRA or Solo 401(k) from your self-employment income?",
-          "seRetirement",
-          seRetCapCents,
-        );
+        const seRetQuestion = spouseOnlySe
+          ? 'Did your spouse contribute (or plan to contribute before the filing deadline) to a SEP-IRA or Solo 401(k) from their self-employment income? Set seRetirement.owner to "spouse" so the deduction uses your spouse\'s earnings.'
+          : "Did you contribute (or plan to contribute before the filing deadline) to a SEP-IRA or Solo 401(k) from your self-employment income?";
+        pushDed("se_retirement", "Self-Employed Retirement Plan (SEP-IRA / Solo 401(k))", seRetQuestion, "seRetirement", seRetCapCents);
       }
     }
 
@@ -68,15 +85,17 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
     }
   }
 
-  if (result.federal.scheduleCNetProfitCents > 0 && input.homeOffice === undefined) {
-    const homeOfficeCapCents = Math.min(FORM_8829_SIMPLIFIED_MAX_DEDUCTION_CENTS, result.federal.scheduleCNetProfitCents);
-    pushDed(
-      "home_office",
-      "Home Office Deduction (Form 8829)",
-      "Did you use part of your home regularly and exclusively for your Schedule C business?",
-      "homeOffice",
-      homeOfficeCapCents,
-    );
+  const hasBusinessHomeOffice =
+    input.scheduleCBusinesses?.some((b) => (joint || b.owner !== "spouse") && (b.homeOfficeCents ?? 0) > 0) ?? false;
+  const homeOfficeClaimed = (result.federal.individualBreaks?.form8829?.deductionCents ?? 0) > 0;
+  if (result.federal.scheduleCNetProfitCents > 0 && input.homeOffice === undefined && !hasBusinessHomeOffice && !homeOfficeClaimed) {
+    const homeOfficeBaseCents =
+      spouseOnlyHomeOffice && primaryScheduleCProfitCents < 0 ? spouseScheduleCProfitCents : result.federal.scheduleCNetProfitCents;
+    const homeOfficeCapCents = Math.min(FORM_8829_SIMPLIFIED_MAX_DEDUCTION_CENTS, homeOfficeBaseCents);
+    const homeOfficeQuestion = spouseOnlyHomeOffice
+      ? 'Did your spouse use part of your home regularly and exclusively for their Schedule C business? Set homeOffice.owner to "spouse" so the deduction uses your spouse\'s Schedule C profit.'
+      : "Did you use part of your home regularly and exclusively for your Schedule C business?";
+    pushDed("home_office", "Home Office Deduction (Form 8829)", homeOfficeQuestion, "homeOffice", homeOfficeCapCents);
   }
 
   if (input.qcd === undefined && input.form1099Rs.length > 0) {
@@ -100,13 +119,15 @@ export function discoverModeledFederalTaxBreaks(arg: ModeledFederalDiscoveryInpu
         Math.min(spouseIraCents, yearParams.qcdAnnualCapCents),
       ]);
       if (qcdCapCents > 0) {
-        pushDed(
-          "qcd",
-          "Qualified Charitable Distribution (QCD)",
-          "Did you transfer any of your traditional IRA distributions directly to a qualified charity (age 70.5 or older on the distribution date)?",
-          "qcd",
-          qcdCapCents,
-        );
+        const confirmFields = [
+          ...(primaryEligible && primaryIraCents > 0 && input.primaryAge === 70 ? ["qcd.primary.age70HalfOrOlder: true"] : []),
+          ...(spouseEligible && spouseIraCents > 0 && input.spouseAge === 70 ? ["qcd.spouse.age70HalfOrOlder: true"] : []),
+        ];
+        const qcdQuestion =
+          confirmFields.length > 0
+            ? `Did you transfer any of your traditional IRA distributions directly to a qualified charity (age 70.5 or older on the distribution date)? Because age is 70, also set ${confirmFields.join(" and ")} alongside the distribution amount.`
+            : "Did you transfer any of your traditional IRA distributions directly to a qualified charity (age 70.5 or older on the distribution date)?";
+        pushDed("qcd", "Qualified Charitable Distribution (QCD)", qcdQuestion, "qcd", qcdCapCents);
       }
     }
   }

@@ -511,21 +511,18 @@ describe("Property: modular federal and Oregon modeled tax-break discovery", () 
     expect(byId(calc(baseSingle(2025, { w2s: w2(8_000) })).breaks).has("residential_energy_credits")).toBe(false);
   });
 
-  it("surfaces 2025 Oregon kicker credit for residents only and verifies counterfactual Oregon savings", () => {
+  it("surfaces 2025 Oregon kicker credit for full-year, part-year, and nonresident filers and verifies counterfactual Oregon savings", () => {
     const w2 = [{ id: "w1", owner: "primary" as const, employer: "Co", box1WagesCents: dollars(80_000), box2FedWithheldCents: 0 }];
     fc.assert(
       fc.property(
-        fc.constantFrom<"full_year" | "part_year">("full_year", "part_year"),
+        fc.constantFrom<"full_year" | "part_year" | "nonresident">("full_year", "part_year", "nonresident"),
         fc.integer({ min: 1_000, max: 15_000 }),
         (res, liab) => {
           const baseDraft = baseSingle(2025, {
             w2s: w2,
             ...(res === "full_year"
               ? { state: "OR" as const }
-              : {
-                  state: "none" as const,
-                  partYearStates: [{ state: "OR" as const, residency: "part_year" as const, apportionmentRatio: 0.6 }],
-                }),
+              : { state: "none" as const, partYearStates: [{ state: "OR" as const, residency: res, apportionmentRatio: 0.6 }] }),
           });
           const base = calc(baseDraft);
           const orBreak = byId(base.breaks).get("or_kicker_credit");
@@ -543,15 +540,13 @@ describe("Property: modular federal and Oregon modeled tax-break discovery", () 
           }
         },
       ),
-      { numRuns: 10 },
+      { numRuns: 15 },
     );
 
     for (const taxYear of [2024, 2026] as const) {
       expect(byId(calc(baseSingle(taxYear, { state: "OR", w2s: w2 })).breaks).has("or_kicker_credit")).toBe(false);
     }
-    const nonresident = calc(
-      baseSingle(2025, { state: "none", partYearStates: [{ state: "OR", residency: "nonresident", apportionmentRatio: 0.5 }], w2s: w2 }),
-    );
-    expect(byId(nonresident.breaks).has("or_kicker_credit")).toBe(false);
+    const nonOr = calc(baseSingle(2025, { state: "CA", w2s: w2 }));
+    expect(byId(nonOr.breaks).has("or_kicker_credit")).toBe(false);
   });
 });

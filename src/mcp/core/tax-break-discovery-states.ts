@@ -342,7 +342,7 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
     );
   }
 
-  if (resident("OR") && input.taxYear === 2025 && input.or2024TaxLiabilityCents === undefined) {
+  if (residencies.has("OR") && input.taxYear === 2025 && input.or2024TaxLiabilityCents === undefined) {
     push(
       "or_kicker_credit",
       "Oregon 2025 Surplus Kicker Credit",
