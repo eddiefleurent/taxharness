@@ -233,6 +233,11 @@ export function mapDe20002Fields(
     },
     radios: de20002Radios(input, itemizing),
     warnings: [
+      ...(s.warnings.some((warning) => warning.code === "DE_PYNR_SEPARATE_TAX_ELECTION")
+        ? [
+            "DE_200_02_SEPARATE_RETURNS_REQUIRED: Line 43 tax uses separate spouse computation, so this joint-column PDF is a worksheet only; prepare two Form PIT-NON returns under Filing Status 3, each with that spouse's own income and proration decimal.",
+          ]
+        : []),
       "DE_200_02_PRORATED_DEDUCTION_BASIS: Delaware Form PIT-NON Section E lines 39-43 reconstruct pre-proration tax from statutory prorated-deduction apportionment; verify Section E lines 38-43 before filing.",
     ],
   };

@@ -37,6 +37,12 @@ const DE_LOCAL_INCOME_TAX_WARNING: EngineWarning = {
     "Delaware local wage taxes (such as the City of Wilmington earned income tax) are not included. Review any applicable local return separately.",
 };
 
+const DE_PYNR_SEPARATE_TAX_WARNING: EngineWarning = {
+  code: "DE_PYNR_SEPARATE_TAX_ELECTION",
+  message:
+    "Delaware tax uses separate computation for spouses who file a joint federal return. Form PIT-NON has no combined status: file two Filing Status 3 returns. The estimate applies one household proration decimal; recompute each spouse's own decimal before filing.",
+};
+
 function allocatePart(total: number, part: number, whole: number, math: LineMath) {
   return part === 0 || whole <= 0 ? 0 : part === whole ? total : math.roundRational(BigInt(total) * BigInt(part), BigInt(whole));
 }
@@ -263,6 +269,7 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
   const taxableCents = Math.max(0, sumSafeCents([agiCents, -deductionCents]));
   const taxOn = (amount: number) => computeProgressiveTaxCents(amount, DE_TOPS, DE_RATES, input.roundingMode);
   let beforeCreditCents = taxOn(taxableCents);
+  let separateElected = false;
   const creditAge60Count = (pAge60 ? 1 : 0) + (sAge60 ? 1 : 0);
   const creditCents = DE_PERSONAL_CREDIT_CENTS * (exemptionCount(input) + creditAge60Count);
   if (agiCents > 0) {
@@ -281,6 +288,7 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
       const combinedTax = sumSafeCents([taxOn(pTaxable), taxOn(sTaxable)]);
       if (combinedTax < beforeCreditCents) {
         beforeCreditCents = combinedTax;
+        separateElected = true;
       }
     }
   }
@@ -360,7 +368,8 @@ function calculateDe(input: TaxReturnInput, federal: StateFederalContext, math: 
         totalIncomeCents: agiCents,
         deductionCents,
         ratioScale: 10_000n,
-        taxBeforeCredits: (_sourceTaxableCents, prorate) => prorate(taxOn(taxableCents)),
+        taxBeforeCredits: (_sourceTaxableCents, prorate) => prorate(beforeCreditCents),
+        ...(separateElected && { warnings: [DE_PYNR_SEPARATE_TAX_WARNING] }),
         credits: (taxBeforeCreditsCents, prorate, entry) => {
           if (entry.residency === "nonresident") {
             return { nonrefundableCents: creditCents, refundableCents: 0 };
