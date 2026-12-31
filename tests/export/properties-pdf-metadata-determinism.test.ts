@@ -167,7 +167,15 @@ describe("generated PDF metadata follows the tax year", () => {
         });
         const amendment = await generateAmendmentPacket(
           corrected,
-          { original: filed, previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "income", confirmed: true },
+          {
+            original: filed,
+            previouslyAdjusted: false,
+            paidCents: 0,
+            overpaymentCents: 0,
+            statePayments: { CA: { paidCents: 0, overpaymentCents: 0 } },
+            reason: "income",
+            confirmed: true,
+          },
           loadTemplate,
         );
         const outputs = new Map<string, Uint8Array>([["f1040x", amendment.pdf]]);
