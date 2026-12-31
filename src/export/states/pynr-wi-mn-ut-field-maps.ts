@@ -9,6 +9,7 @@ import {
   apportionedCentsByRatio,
   apportionmentRatioOf,
   otherStateCreditCentsOf,
+  ptetAddbackCentsOf,
   stateLineCents,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
@@ -253,7 +254,7 @@ export function mapMnM1NrFields(
   const residentBonds = residency?.residency === "part_year" ? Math.min(mnAgi, apportionedCentsByRatio(bonds, ratio)) : 0;
   const nonresidentLoanInterest =
     residency?.residency === "nonresident" ? individualBreakAmounts(r.federal.individualBreaks).studentLoanInterestDeductionCents : 0;
-  const totalA = sumSafeCents([fedAgi, bonds, lineOf(s, "PTET-ADD"), nonresidentLoanInterest]);
+  const totalA = sumSafeCents([fedAgi, bonds, ptetAddbackCentsOf(s), nonresidentLoanInterest]);
   const adjA = Math.max(0, sumSafeCents([totalA, -worldwideLine]));
   const adjB = Math.max(0, sumSafeCents([sourceLine, -mnAgi]));
   const totalB = sumSafeCents([mnAgi, adjB]);
