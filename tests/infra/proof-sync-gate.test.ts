@@ -22,6 +22,7 @@ function runGate(args: string[], extraEnv?: Record<string, string>): { status: n
     const out = execFileSync(PYTHON_BIN, ["-S", GATE_SCRIPT, ...args], {
       cwd: REPO_ROOT,
       encoding: "utf8",
+      stdio: "pipe",
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", ...extraEnv },
     });
     return { status: 0, output: out };
@@ -35,6 +36,7 @@ function git(cwd: string, args: string[]): void {
   execFileSync("git", args, {
     cwd,
     encoding: "utf8",
+    stdio: "pipe",
     env: {
       ...process.env,
       GIT_AUTHOR_NAME: "Test",
@@ -189,6 +191,45 @@ describe("proof_sync_gate.py", () => {
     expect(baseRes.status).toBe(1);
     expect(baseRes.output).not.toContain("- src/tax/form-6251.ts");
     expect(baseRes.output).toContain("- src/tax/form-4562.ts");
+
+    const baseMultiOverride = runGate(["--base", "main", "--cwd", dir, "--override-text", "Proof-Sync: non-semantic"], {
+      PR_TITLE: "",
+      PR_BODY: "",
+      PROOF_SYNC_OVERRIDE: "",
+    });
+    expect(baseMultiOverride.status).toBe(1);
+    expect(baseMultiOverride.output).toContain("- src/tax/form-4562.ts");
+    expect(baseMultiOverride.output).toContain("ignored");
+  });
+
+  it("honors explicit unscoped override for a single unannotated file in --base mode", () => {
+    const dir = mkdtempSync(join(tmpdir(), "taxharness-proof-sync-single-"));
+    tempDirs.push(dir);
+    git(dir, ["init", "-b", "main"]);
+    writeRepoFile(dir, "src/tax/form-4562.ts", "export const b = 1;\n");
+    git(dir, ["add", "."]);
+    git(dir, ["commit", "-m", "base"]);
+    git(dir, ["checkout", "-q", "-b", "feature"]);
+
+    writeRepoFile(dir, "src/tax/form-4562.ts", "export const b = 2;\n");
+    git(dir, ["add", "src/tax/form-4562.ts"]);
+    git(dir, ["commit", "-m", "Rename helper"]);
+
+    const cliRes = runGate(["--base", "main", "--cwd", dir, "--override-text", "Proof-Sync: non-semantic"], {
+      PR_TITLE: "",
+      PR_BODY: "",
+      PROOF_SYNC_OVERRIDE: "",
+    });
+    expect(cliRes.status).toBe(0);
+    expect(cliRes.output).toContain("non-semantic override applied");
+
+    const prBodyRes = runGate(["--base", "main", "--cwd", dir], {
+      PR_TITLE: "",
+      PR_BODY: "Rename helper\n\nProof-Sync: non-semantic",
+      PROOF_SYNC_OVERRIDE: "",
+    });
+    expect(prBodyRes.status).toBe(0);
+    expect(prBodyRes.output).toContain("non-semantic override applied");
   });
 
   it("ignores non-anchored files", () => {

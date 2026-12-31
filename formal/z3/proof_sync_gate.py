@@ -125,18 +125,14 @@ def has_non_semantic_override(override_text: str) -> bool:
     return has_unscoped
 
 
-def _commit_exempt_files(commit_records: Iterable[tuple[str, Iterable[str]]]) -> frozenset[str]:
+def _commit_override_sets(commit_records: Iterable[tuple[str, Iterable[str]]]) -> tuple[set[str], set[str]]:
     marked: set[str] = set()
     unannotated: set[str] = set()
     for message, raw_files in commit_records:
         unscoped, scoped = parse_non_semantic_overrides(message)
-        files = {_norm(f) for f in raw_files if _norm(f)}
-        for rel in files:
-            if unscoped or rel in scoped:
-                marked.add(rel)
-            else:
-                unannotated.add(rel)
-    return frozenset(marked - unannotated)
+        for rel in (_norm(f) for f in raw_files if _norm(f)):
+            (marked if (unscoped or rel in scoped) else unannotated).add(rel)
+    return marked, unannotated
 
 
 def check_proof_sync(
@@ -157,7 +153,10 @@ def check_proof_sync(
     has_unscoped, scoped = parse_non_semantic_overrides(override_text)
     exempt.update(scoped)
     if commit_records is not None:
-        exempt.update(_commit_exempt_files(commit_records))
+        marked, unannotated = _commit_override_sets(commit_records)
+        exempt.update(marked - unannotated)
+        if has_unscoped and not scoped and len(checked) == 1 and checked[0] not in marked:
+            exempt.add(checked[0])
     elif has_unscoped and not scoped and len(checked) == 1:
         exempt.add(checked[0])
 
@@ -349,7 +348,8 @@ def _self_test() -> None:
         ],
     )
     assert not r_mixed_file.ok and [m.source_file for m in r_mixed_file.missing] == ["src/tax/form-6251.ts"]
-
+    r_single_base = check_proof_sync(["src/tax/form-4562.ts"], override_text="Proof-Sync: non-semantic", commit_records=[("Rename helper", ("src/tax/form-4562.ts",))])
+    assert r_single_base.ok and r_single_base.overridden
     print("proof_sync_gate self-test: ok")
 
 
@@ -387,6 +387,8 @@ def main(argv: list[str] | None = None) -> int:
         for item in result.missing:
             accepted = ", ".join(item.accepted)
             print(f"  - {item.source_file} -> task={item.task_name}, runner=formal/z3/{item.runner}, accepted=[{accepted}]")
+        if parse_non_semantic_overrides(override_text)[0]:
+            print("Note: unscoped 'Proof-Sync: non-semantic' override was ignored (multi-file change, scoped override present, or mixed commit markers).")
         print("Update a mapped Z3 proof/runner, or use a commit-scoped 'Proof-Sync: non-semantic' trailer or 'Proof-Sync: non-semantic <repo-path>'.")
         return 1
     print(f"proof-sync: ok ({len(result.checked_sources)} anchored file(s) checked)")
