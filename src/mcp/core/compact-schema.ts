@@ -58,6 +58,26 @@ interface EnumUse {
   base?: string;
 }
 
+function addSharedBases(found: Map<string, EnumUse>): void {
+  const entries = [...found.values()];
+  for (let i = 0; i < entries.length; i += 1) {
+    const left = entries[i];
+    if (!left) continue;
+    for (let j = i + 1; j < entries.length; j += 1) {
+      const right = entries[j];
+      if (!right) continue;
+      const rightMembers = new Set(right.values);
+      const shared = [...new Set(left.values.filter((value) => rightMembers.has(value)))];
+      if (shared.length < MIN_SHARED_ENUM_LENGTH || shared.length === left.values.length || shared.length === right.values.length) {
+        continue;
+      }
+      const key = JSON.stringify(shared);
+      if (key.length < MIN_COMPOSED_BASE_BYTES || found.has(key)) continue;
+      found.set(key, { values: shared, uses: 0 });
+    }
+  }
+}
+
 function collectEnumUses(schemas: readonly unknown[]): Map<string, EnumUse> {
   const found = new Map<string, EnumUse>();
   for (const schema of schemas) {
@@ -70,6 +90,7 @@ function collectEnumUses(schemas: readonly unknown[]): Map<string, EnumUse> {
       return node;
     });
   }
+  addSharedBases(found);
   const largestFirst = [...found].sort((a, b) => b[1].values.length - a[1].values.length);
   for (const [, entry] of largestFirst) {
     const members = new Set(entry.values);
