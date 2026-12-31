@@ -1,5 +1,6 @@
 import type * as PdfLib from "pdf-lib";
 import { type ContentScanResult, canonicalPdfName } from "./pdf-preflight-content-scan.js";
+import type { PdfDictLookup } from "./pdf-preflight-dict.js";
 
 type PdfLibModule = typeof PdfLib;
 
@@ -102,45 +103,21 @@ function buildBaseEncoding(name: string): Array<string | undefined> | null {
   return null;
 }
 
-export function lookupPlainKey(
-  pdfLib: PdfLibModule,
-  dict: PdfLib.PDFDict,
-  name: string,
-  onTooComplex: () => never,
-): PdfLib.PDFObject | undefined {
-  const plain = pdfLib.PDFName.of(name);
-  for (const key of dict.keys()) if (key !== plain && canonicalPdfName(key.decodeText()) === name) onTooComplex();
-  const value = dict.lookup(plain);
-  return value === pdfLib.PDFNull ? undefined : value;
-}
-
-export function lookupResourcesDict(
-  pdfLib: PdfLibModule,
-  dict: PdfLib.PDFDict,
-  fallback: PdfLib.PDFDict | undefined,
-  onTooComplex: () => never,
-): PdfLib.PDFDict | undefined {
-  const raw = lookupPlainKey(pdfLib, dict, "Resources", onTooComplex);
-  if (raw === undefined) return fallback;
-  if (!(raw instanceof pdfLib.PDFDict)) onTooComplex();
-  return raw;
-}
-
 function resolveType3Encoding(
   pdfLib: PdfLibModule,
   font: PdfLib.PDFDict,
+  dictLookup: PdfDictLookup,
   onVisit: () => void,
-  onTooComplex: () => never,
 ): { codeToGlyph: ReadonlyArray<string | undefined>; ambiguous: boolean } {
   const { PDFArray, PDFDict, PDFName, PDFNumber } = pdfLib;
-  const encoding = lookupPlainKey(pdfLib, font, "Encoding", onTooComplex);
+  const encoding = dictLookup.lookupPlainKey(font, "Encoding");
   if (encoding === undefined) return { codeToGlyph: [], ambiguous: true };
   if (encoding instanceof PDFName) {
     const table = buildBaseEncoding(canonicalPdfName(encoding.decodeText()));
     return table ? { codeToGlyph: table, ambiguous: false } : { codeToGlyph: [], ambiguous: true };
   }
   if (!(encoding instanceof PDFDict)) return { codeToGlyph: [], ambiguous: true };
-  const baseObj = lookupPlainKey(pdfLib, encoding, "BaseEncoding", onTooComplex);
+  const baseObj = dictLookup.lookupPlainKey(encoding, "BaseEncoding");
   let table: Array<string | undefined>;
   if (baseObj === undefined) table = new Array<string | undefined>(256).fill(undefined);
   else if (baseObj instanceof PDFName) {
@@ -148,7 +125,7 @@ function resolveType3Encoding(
     if (!base) return { codeToGlyph: [], ambiguous: true };
     table = base;
   } else return { codeToGlyph: [], ambiguous: true };
-  const diffs = lookupPlainKey(pdfLib, encoding, "Differences", onTooComplex);
+  const diffs = dictLookup.lookupPlainKey(encoding, "Differences");
   if (diffs === undefined) return { codeToGlyph: table, ambiguous: false };
   if (!(diffs instanceof PDFArray)) return { codeToGlyph: [], ambiguous: true };
   let code = -1;
@@ -171,13 +148,14 @@ function resolveType3Encoding(
 export function indexType3Fonts(
   pdfLib: PdfLibModule,
   resources: PdfLib.PDFDict,
+  dictLookup: PdfDictLookup,
   onVisit: () => void,
   onTooComplex: () => never,
 ): Type3Scope {
   const fonts = new Map<string, Type3FontInfo[]>();
   const fontList: Type3FontInfo[] = [];
   const { PDFDict, PDFName, PDFRawStream, PDFRef } = pdfLib;
-  const fontDict = lookupPlainKey(pdfLib, resources, "Font", onTooComplex);
+  const fontDict = dictLookup.lookupPlainKey(resources, "Font");
   if (fontDict === undefined) return { fonts, fontList };
   if (!(fontDict instanceof PDFDict)) onTooComplex();
   for (const key of fontDict.keys()) {
@@ -185,10 +163,10 @@ export function indexType3Fonts(
     const font = fontDict.lookup(key);
     if (font instanceof PDFRef) onTooComplex();
     if (!(font instanceof PDFDict)) continue;
-    const subtype = lookupPlainKey(pdfLib, font, "Subtype", onTooComplex);
+    const subtype = dictLookup.lookupPlainKey(font, "Subtype");
     if (!(subtype instanceof PDFName) || canonicalPdfName(subtype.decodeText()) !== "Type3") continue;
-    const scope = lookupResourcesDict(pdfLib, font, resources, onTooComplex);
-    const charProcsRaw = lookupPlainKey(pdfLib, font, "CharProcs", onTooComplex);
+    const scope = dictLookup.lookupResourcesDict(font, resources);
+    const charProcsRaw = dictLookup.lookupPlainKey(font, "CharProcs");
     if (charProcsRaw !== undefined && !(charProcsRaw instanceof PDFDict)) onTooComplex();
     const charProcs = new Map<string, PdfLib.PDFRawStream[]>();
     const uniqueStreams = new Set<PdfLib.PDFRawStream>();
@@ -205,7 +183,7 @@ export function indexType3Fonts(
         uniqueStreams.add(glyph);
       }
     }
-    const { codeToGlyph, ambiguous } = resolveType3Encoding(pdfLib, font, onVisit, onTooComplex);
+    const { codeToGlyph, ambiguous } = resolveType3Encoding(pdfLib, font, dictLookup, onVisit);
     const info: Type3FontInfo = { scope, charProcs, allStreams: [...uniqueStreams], codeToGlyph, encodingAmbiguous: ambiguous };
     const name = canonicalPdfName(key.decodeText());
     const sameName = fonts.get(name);

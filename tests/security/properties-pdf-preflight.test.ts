@@ -385,3 +385,146 @@ it("falls back conservatively after exceeding the q/Q save-stack limit instead o
   });
   await expect(check(restoredBaseFrame)).resolves.toEqual({ compressed: false });
 });
+
+it("completes in linear time on 2,000-entry shared /Annots and /ExtGState dictionaries while preserving multiplicity accounting", async () => {
+  const buildSharedAnnots = async (entries: number, keys: number, body?: string) => {
+    const doc = await PDFDocument.create();
+    const child = doc.context.register(doc.context.stream("q Q", { Type: "XObject", Subtype: "Form", BBox: [0, 0, 10, 10] }));
+    const apExtra = body
+      ? {
+          N: doc.context.register(
+            doc.context.stream(body, { Type: "XObject", Subtype: "Form", BBox: [0, 0, 10, 10], Resources: { XObject: { F: child } } }),
+          ),
+        }
+      : {};
+    const apRef = doc.context.register(
+      doc.context.obj({ ...apExtra, ...Object.fromEntries(Array.from({ length: keys }, (_, i) => [`K${i}`, i])) }),
+    );
+    const annotRef = doc.context.register(
+      doc.context.obj({ Subtype: "Widget", AP: apRef, ...Object.fromEntries(Array.from({ length: keys }, (_, i) => [`A${i}`, i])) }),
+    );
+    doc.addPage().node.set(PDFName.of("Annots"), doc.context.obj(Array.from({ length: entries }, () => annotRef)));
+    return doc.save({ useObjectStreams: false });
+  };
+
+  const buildSharedExtGState = async (entries: number, keys: number) => {
+    const doc = await PDFDocument.create();
+    const smaskRef = doc.context.register(doc.context.obj(Object.fromEntries(Array.from({ length: keys }, (_, i) => [`M${i}`, i]))));
+    const gsRef = doc.context.register(
+      doc.context.obj({ SMask: smaskRef, ...Object.fromEntries(Array.from({ length: keys }, (_, i) => [`G${i}`, i])) }),
+    );
+    const extGState = doc.context.obj(Object.fromEntries(Array.from({ length: entries }, (_, i) => [`E${i}`, gsRef])));
+    const resources = doc.context.register(doc.context.obj({ ExtGState: extGState }));
+    doc.addPage().node.set(PDFName.of("Resources"), resources);
+    return doc.save({ useObjectStreams: false });
+  };
+
+  const annotsBytes = await buildSharedAnnots(2_000, 2_000);
+  const annotsStats = { visitedNodes: 0, formEvaluations: 0, inflatedBytes: 0 };
+  await expect(preflightPdfBytes(annotsBytes, 5_000_000, { budgetStats: annotsStats })).resolves.toEqual({ compressed: false });
+  expect(annotsStats.visitedNodes).toBe(2);
+
+  const gsBytes = await buildSharedExtGState(2_000, 2_000);
+  const gsStats = { visitedNodes: 0, formEvaluations: 0, inflatedBytes: 0 };
+  await expect(preflightPdfBytes(gsBytes, 5_000_000, { budgetStats: gsStats })).resolves.toEqual({ compressed: false });
+  expect(gsStats.visitedNodes).toBe(2);
+
+  const distinctDoc = await PDFDocument.create();
+  const distinctAnnots = Array.from({ length: 50 }, (_, d) =>
+    distinctDoc.context.register(
+      distinctDoc.context.obj({ Subtype: "Widget", ...Object.fromEntries(Array.from({ length: 1_500 }, (_, i) => [`K${d}_${i}`, i])) }),
+    ),
+  );
+  distinctDoc.addPage().node.set(PDFName.of("Annots"), distinctDoc.context.obj(distinctAnnots));
+  await expect(preflightPdfBytes(await distinctDoc.save({ useObjectStreams: false }), 5_000_000)).rejects.toMatchObject({
+    reason: "too_complex",
+  });
+
+  await expect(preflightPdfBytes(await buildSharedAnnots(40, 20, "/F Do ".repeat(100)), 5_000_000)).resolves.toEqual({ compressed: false });
+  await expect(preflightPdfBytes(await buildSharedAnnots(41, 20, "/F Do ".repeat(100)), 5_000_000)).rejects.toMatchObject({
+    reason: "too_large",
+  });
+});
+
+it("property: rejects hex-escaped alias keys on checked PDF dictionaries with too_complex", async () => {
+  const buildPdf = (objects: readonly string[]) => {
+    let pdf = "%PDF-1.7\n";
+    let rows = "";
+    for (const [i, value] of objects.entries()) {
+      rows += row(pdf.length);
+      pdf += `${i + 1} 0 obj\n${value}\nendobj\n`;
+    }
+    const prev = pdf.length;
+    return `${pdf}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${rows}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${prev}\n%%EOF\n`;
+  };
+  const base = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << ${xobjects} >> /Contents 4 0 R >>`,
+    stream("q Q"),
+    stream("q Q", form),
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  const withObj = (index: number, value: string) => buildPdf(base.map((obj, i) => (i === index ? value : obj)));
+  const cases = [
+    { name: "Catalog/Pages", build: () => withObj(0, "<< /Type /Catalog /P#2361ges 2 0 R >>") },
+    { name: "Pages/Kids", build: () => withObj(1, "<< /Type /Pages /Count 1 /#4bids [3 0 R] >>") },
+    {
+      name: "Page/Resources",
+      build: () => withObj(2, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Res#6furces << ${xobjects} >> >>`),
+    },
+    { name: "Page/Contents", build: () => fixture("", "/C#6fntents 4 0 R", "q Q", "").pdf },
+    { name: "Page/Annots", build: () => fixture("", "/Ann#6fts [<< /Subtype /Widget >>]", "q Q", "").pdf },
+    { name: "Resources/XObject", build: () => fixture("/X#4fbject << /F 5 0 R >>", "", "q Q", "").pdf },
+    { name: "Resources/Font", build: () => fixture("/F#6fnt << /H 6 0 R >>", "", "q Q", "").pdf },
+    { name: "Stream/Filter", build: () => fixture("", "/Contents 4 0 R", "712051>", "/Fi#6cter /ASCIIHexDecode").pdf },
+    { name: "Form/Subtype", build: () => withObj(4, stream("q Q", "/Type /XObject /S#2375btype /Form /BBox [0 0 10 10]")) },
+    { name: "ExtGState/SMask", build: () => fixture("/ExtGState << /E << /S#4dask << /G 4 0 R >> >> >>", "", "q Q", form).pdf },
+  ];
+  await runAsyncProperty({
+    name: "hex-escaped checked dictionary keys fail closed with too_complex",
+    runs: 20,
+    baseSeed: 0x7303_0004,
+    generate: (rng) => rng.pick(cases),
+    check: async ({ name, build }) => {
+      await expect(check(build()), name).rejects.toMatchObject({ reason: "too_complex" });
+    },
+  });
+  for (const item of cases) {
+    await expect(check(item.build()), item.name).rejects.toMatchObject({ reason: "too_complex" });
+  }
+});
+
+it("property: accepts benign custom hex-escaped dictionary keys when not queried", async () => {
+  await runAsyncProperty({
+    name: "benign custom hex-escaped keys do not trigger false too_complex",
+    runs: 12,
+    baseSeed: 0x7303_0005,
+    generate: (rng) => ({
+      customKey: rng.pick(["/Custom#20Key", "/Custom#2aKey", "/Meta#6fData", "/Vendor#4fTag"]),
+      target: rng.pick(["page", "resources", "annot", "extgstate", "stream"] as const),
+    }),
+    check: async ({ customKey, target }) => {
+      const resources =
+        target === "resources"
+          ? `${xobjects} ${customKey} 1`
+          : target === "extgstate"
+            ? `/ExtGState << /E << ${customKey} 1 >> >>`
+            : xobjects;
+      const extra =
+        target === "page"
+          ? `/Contents 4 0 R ${customKey} 1`
+          : target === "annot"
+            ? `/Contents 4 0 R /Annots [<< /Subtype /Widget ${customKey} 1 >>]`
+            : "/Contents 4 0 R";
+      const dict = target === "stream" ? `${customKey} 1` : "";
+      await expect(check(fixture(resources, extra, "q Q", dict).pdf)).resolves.toEqual({ compressed: false });
+    },
+  });
+});
+
+it("rejects oversized /XObject dictionaries that exceed MAX_MEMO_VISITS with too_complex", async () => {
+  const entries = Array.from({ length: 65_540 }, (_, i) => `/X${i} 5 0 R`).join(" ");
+  const pdf = fixture(`/XObject << ${entries} >>`, "/Contents 4 0 R", "q Q", "").pdf;
+  await expect(preflightPdfBytes(encode(pdf), 5_000_000)).rejects.toMatchObject({ reason: "too_complex" });
+});
