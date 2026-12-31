@@ -3,6 +3,8 @@ import { discoverEligibleTaxBreaks } from "../../src/mcp/core/tax-break-discover
 import { FILING_STATUSES, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { analyzeReturnGaps, inferReturnBasics, type PriorReturnDiffContext } from "../../src/tax/quick-check.js";
+import { registerSyncStateModuleResolver } from "../../src/tax/states/client.js";
+import { resolveSyncStateModule } from "../../src/tax/states/index.js";
 import { makeRandomReturn, runProperty, TAX_YEARS } from "../helpers/property-harness.js";
 
 const d = (dollars: number): number => Math.round(dollars * 100);
@@ -322,6 +324,27 @@ describe("Quick Check gap-analysis properties", () => {
       const obbbBreaks = discoverEligibleTaxBreaks(TaxReturnInputSchema.parse(illinois), result).filter((b) => b.id.startsWith("obbb"));
       expect(obbbBreaks).toEqual([]);
       expect(analyzeReturnGaps(illinois, result).opportunities.map((o) => o.id)).not.toContain("obbb");
+    }
+  });
+
+  it("does not flag OBBB savings when the server result has Illinois tax but the local probe lacks the state module", () => {
+    const illinois = baseReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "IL",
+      primaryAge: 50,
+      w2s: [{ id: "w1", owner: "primary", employer: "Employer", box1WagesCents: d(10_000), box2FedWithheldCents: 0, state: "IL" }],
+    });
+    const result = calculateReturn(illinois);
+    expect(result.federal.incomeTaxCents + result.federal.amtCents).toBe(0);
+    expect(result.state.totalTaxCents).toBeGreaterThan(0);
+    expect(result.state.amountOwedCents).toBeGreaterThan(0);
+    registerSyncStateModuleResolver(() => undefined);
+    try {
+      const analysis = analyzeReturnGaps(illinois, result);
+      expect(analysis.opportunities.map((o) => o.id)).not.toContain("obbb");
+    } finally {
+      registerSyncStateModuleResolver(resolveSyncStateModule);
     }
   });
 

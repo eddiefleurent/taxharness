@@ -101,13 +101,15 @@ export function evaluateHsaEligibility(input: TaxReturnInputDraft, params: Retur
 
 function calculatedStates(result: TaxCalculationResult) {
   if (result.stateReturns && result.stateReturns.length > 0) {
-    return result.stateReturns.filter((entry) => entry.status === "calculated");
+    return result.stateReturns.filter((entry) => entry.status === "calculated" && entry.formName !== null);
   }
-  return result.state.status === "calculated" ? [result.state] : [];
+  return result.state.status === "calculated" && result.state.formName !== null ? [result.state] : [];
 }
 
-function netRefundOrOwedCents(result: TaxCalculationResult): number {
-  const stateBalances = calculatedStates(result).map((state) => sumSafeCents([state.refundCents, -state.amountOwedCents]));
+function netRefundOrOwedCents(result: TaxCalculationResult, stateCodes: ReadonlySet<string>): number {
+  const stateBalances = calculatedStates(result)
+    .filter((state) => stateCodes.has(state.code))
+    .map((state) => sumSafeCents([state.refundCents, -state.amountOwedCents]));
   return sumSafeCents([result.federal.refundOrOwedCents, ...stateBalances]);
 }
 
@@ -204,6 +206,9 @@ export function hasAvailableObbbOpportunity(
   }
   const probes = buildObbbProbeDrafts(input, result, params, agiCents, f2555, terr);
   if (result === null) return probes.length > 0;
-  const baselineNet = netRefundOrOwedCents(result);
-  return probes.some((draft) => netRefundOrOwedCents(calculateReturnWithState(draft, resolveRegisteredStateModule)) > baselineNet);
+  return probes.some((draft) => {
+    const probed = calculateReturnWithState(draft, resolveRegisteredStateModule);
+    const stateCodes = new Set(calculatedStates(probed).map((state) => state.code));
+    return netRefundOrOwedCents(probed, stateCodes) > netRefundOrOwedCents(result, stateCodes);
+  });
 }
