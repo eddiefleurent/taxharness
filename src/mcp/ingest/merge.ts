@@ -4,6 +4,7 @@ import {
   hasCompatibleCorrectedScope,
 } from "../../pipeline/corrected-supersession.js";
 import { crossFormatDuplicateWarnings } from "../../pipeline/cross-format-warnings.js";
+import { isMaskedAccountId, isTokenizedAccountId, structuredLotKey } from "../../pipeline/dedupe-lots.js";
 import { isCorrectedDraftRecord, reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
 import {
   extractCarryforwardDraft,
@@ -14,21 +15,72 @@ import {
 } from "../../pipeline/return-merge.js";
 import { scheduleAWithholdingCents } from "../../pipeline/schedule-a-merge.js";
 import type { SourceFormat, StructuredImportSink } from "../../pipeline/structured-import.js";
-import { maskedCopyOf } from "../../redaction/index.js";
 import { isRecord } from "../../tax/core/guards.js";
 import { CapitalLotSchema, Form1099DivSchema, Form1099IntSchema, TaxReturnInputSchema } from "../../tax/core/schemas.js";
 import { inputAfterEdit } from "../workspace/binding.js";
 import type { IngestWarning } from "./fs.js";
 
-function lotKeyFor(existing: readonly unknown[]): (record: unknown) => string {
+const MASKED_ACCOUNT_PREFIX = /^(?:\*+|•+|#+|…|\.{2,}|x{2,})[\s._-]*[\p{L}\p{N}]{0,4}$/iu;
+const LABELED_LAST_FOUR_SUFFIX = /\b(?:ending\s+in|last[\s-]*(?:4|four))\b(.*)$/i;
+const LEADING_MASK_TOKENS = /^(?:[*•#….\s_-]|x{2,}|x(?=[\s._-]|$|[*•#….\d]))+/iu;
+
+function isMaskedLotAccount(accountId: string): boolean {
+  const trimmed = accountId.trim();
+  if (trimmed === "" || isTokenizedAccountId(trimmed)) return false;
+  return isMaskedAccountId(trimmed) || MASKED_ACCOUNT_PREFIX.test(trimmed);
+}
+
+function canonicalMaskedAccountId(accountId: string): string | undefined {
+  const trimmed = accountId.trim();
+  if (trimmed === "" || isTokenizedAccountId(trimmed)) return undefined;
+  if (isMaskedLotAccount(trimmed)) {
+    const labeled = LABELED_LAST_FOUR_SUFFIX.exec(trimmed)?.[1] ?? trimmed;
+    const stripped = labeled.replace(LEADING_MASK_TOKENS, "");
+    const characters = [...stripped.replace(/[^\p{L}\p{N}]/gu, "")];
+    if (characters.length === 0) return undefined;
+    return `****${characters.slice(-4).join("").toLowerCase()}`;
+  }
+  const characters = [...trimmed.replace(/[^\p{L}\p{N}]/gu, "")];
+  if (characters.length <= 4) return undefined;
+  return `****${characters.slice(-4).join("").toLowerCase()}`;
+}
+
+function lotKeyFor(existing: readonly unknown[], incoming: readonly unknown[]): (record: unknown) => string {
   const keyOf = RECORD_KEYS.capitalLots;
-  const existingKeys = new Set(existing.map(keyOf));
+  const buckets = new Map<string, { hasMasked: boolean; unmaskedExactKeys: Set<string> }>();
+  const inspect = (record: unknown): { exactKey: string; canonicalKey?: string; masked: boolean } => {
+    const exactKey = keyOf(record);
+    if (isCorrectedDraftRecord(record)) return { exactKey, masked: false };
+    const parsed = CapitalLotSchema.safeParse(record);
+    if (!parsed.success || parsed.data.accountId === undefined) return { exactKey, masked: false };
+    const canonicalAccount = canonicalMaskedAccountId(parsed.data.accountId);
+    if (canonicalAccount === undefined) return { exactKey, masked: false };
+    return {
+      exactKey,
+      canonicalKey: structuredLotKey({ ...parsed.data, accountId: canonicalAccount }),
+      masked: isMaskedLotAccount(parsed.data.accountId),
+    };
+  };
+  for (const collection of [existing, incoming]) {
+    for (const record of collection) {
+      const info = inspect(record);
+      if (info.canonicalKey === undefined) continue;
+      let bucket = buckets.get(info.canonicalKey);
+      if (!bucket) {
+        bucket = { hasMasked: false, unmaskedExactKeys: new Set() };
+        buckets.set(info.canonicalKey, bucket);
+      }
+      if (info.masked) bucket.hasMasked = true;
+      else bucket.unmaskedExactKeys.add(info.exactKey);
+    }
+  }
+  const foldableCanonicalKeys = new Set<string>();
+  for (const [canonicalKey, bucket] of buckets) {
+    if (bucket.hasMasked && bucket.unmaskedExactKeys.size <= 1) foldableCanonicalKeys.add(canonicalKey);
+  }
   return (record) => {
-    const key = keyOf(record);
-    const parsed = existingKeys.has(key) ? undefined : CapitalLotSchema.safeParse(record);
-    const masked = parsed?.success ? maskedCopyOf(parsed.data) : undefined;
-    const maskedKey = masked && keyOf(masked);
-    return maskedKey !== undefined && existingKeys.has(maskedKey) ? maskedKey : key;
+    const info = inspect(record);
+    return info.canonicalKey !== undefined && foldableCanonicalKeys.has(info.canonicalKey) ? info.canonicalKey : info.exactKey;
   };
 }
 
@@ -112,7 +164,7 @@ export function mergeStructuredIngest(
   const rawBaseLots = arr("capitalLots");
   const mergedInts = mergeRecordKind("form1099Ints", rawBaseInts, sink.structured1099Ints);
   const mergedDivs = mergeRecordKind("form1099Divs", rawBaseDivs, sink.structured1099Divs);
-  const lotKeyOf = lotKeyFor(rawBaseLots);
+  const lotKeyOf = lotKeyFor(rawBaseLots, sink.capitalLots);
   const baseLotCounts = new Map<string, number>();
   for (const record of rawBaseLots) {
     const key = lotKeyOf(record);
