@@ -3,7 +3,13 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
-import { apportionedCentsByRatio, ptetCreditAppliedCentsOf, stateLineCents } from "./state-field-map-kit.js";
+import {
+  apportionedCentsByRatio,
+  otherStateCreditCentsOf,
+  ptetCreditAppliedCentsOf,
+  ptetCreditTotalCentsOf,
+  stateLineCents,
+} from "./state-field-map-kit.js";
 
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
 const isQss = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse === true;
@@ -62,15 +68,26 @@ export function iaPyNrLines(
   pyCredit: number;
   balanceAfterPartYear: number;
   balanceAfterOtherState: number;
+  totalStateLocal: number;
+  eitc: number;
+  cdcc: number;
+  totalPayments: number;
 } {
   const fullTaxable = stateLineCents(s, "Base") ?? s.taxableIncomeCents;
   const iaModifications = sumSafeCents([fullTaxable, -r.federal.taxableIncomeCents]);
   const prePtetTax = sumSafeCents([s.totalTaxCents, ptetCreditAppliedCentsOf(s)]);
-  const netState = sumSafeCents([prePtetTax, -(s.localTaxCents ?? 0)]);
   const fullTax = stateLineCents(s, "Full") ?? prePtetTax;
   const exemptionTotal = iaExemptionCreditTotalCents(input);
   const grossIaTax = fullTax > 0 ? sumSafeCents([fullTax, exemptionTotal]) : 0;
-  const balanceAfterPartYear = stateLineCents(s, "Tax") ?? netState;
+  const absorbedCents = s.absorbedRefundableCreditsCents ?? 0;
+  const otherStateCredit = otherStateCreditCentsOf(s);
+  const balanceAfterPartYear =
+    stateLineCents(s, "Tax") ?? sumSafeCents([s.totalTaxCents, absorbedCents, otherStateCredit, -(s.localTaxCents ?? 0)]);
+  const balanceAfterOtherState = Math.max(0, sumSafeCents([balanceAfterPartYear, -otherStateCredit]));
+  const ptetTotalCents = ptetCreditTotalCentsOf(s);
+  const creditPool = Math.max(0, sumSafeCents([s.refundableCreditsCents ?? 0, absorbedCents, -ptetTotalCents]));
+  const eitc = Math.min(creditPool, stateLineCents(s, "4b") ?? 0);
+  const cdcc = sumSafeCents([creditPool, -eitc]);
   const pyCredit = Math.max(0, sumSafeCents([fullTax, -balanceAfterPartYear]));
   return {
     fullTaxable,
@@ -80,7 +97,11 @@ export function iaPyNrLines(
     fullTax,
     pyCredit,
     balanceAfterPartYear,
-    balanceAfterOtherState: netState,
+    balanceAfterOtherState,
+    totalStateLocal: sumSafeCents([balanceAfterOtherState, s.localTaxCents ?? 0]),
+    eitc,
+    cdcc,
+    totalPayments: sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0, s.estimatedPaymentsCents, ptetTotalCents, creditPool]),
   };
 }
 

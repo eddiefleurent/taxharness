@@ -66,6 +66,15 @@ export const IA_1040_PYNR_PAIRS: readonly StateDollarCentPairCheck[] = [
   iaPair("balanceAfterOtherState", IA_1040_FIELDS.balanceAfterOtherState, (i, s, r, res) =>
     isPyOrNr(res) ? iaPyNrLines(i, s, r).balanceAfterOtherState : undefined,
   ),
+  iaPair("balanceAfterOtherNonrefundable", IA_1040_FIELDS.balanceAfterOtherNonrefundable, (i, s, r, res) =>
+    isPyOrNr(res) ? iaPyNrLines(i, s, r).balanceAfterOtherState : undefined,
+  ),
+  iaPair("totalStateLocal", IA_1040_FIELDS.totalStateLocal, (i, s, r, res) =>
+    isPyOrNr(res) ? iaPyNrLines(i, s, r).totalStateLocal : undefined,
+  ),
+  iaPair("cdccCredit", IA_1040_FIELDS.cdccCredit, (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).cdcc : undefined)),
+  iaPair("eitc", IA_1040_FIELDS.eitc, (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).eitc : undefined)),
+  iaPair("totalPayments", IA_1040_FIELDS.totalPayments, (i, s, r, res) => (isPyOrNr(res) ? iaPyNrLines(i, s, r).totalPayments : undefined)),
 ];
 
 export const MO_1040_PYNR_FIELDS: readonly StateFieldReconcileCheck[] = [

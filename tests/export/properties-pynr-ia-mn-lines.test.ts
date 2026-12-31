@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ExportReconciliationError } from "../../src/export/reconcile/runtime-reconcile-shared.js";
 import { IA_126_FIELDS } from "../../src/export/states/pynr-ia-ks-mo-field-maps.js";
 import { MN_M1NR_FIELDS } from "../../src/export/states/pynr-wi-mn-ut-field-maps.js";
 import {
@@ -231,6 +232,44 @@ function buildMnPyNrDraft(opts: {
   };
 }
 
+function buildIaAbsorbedEitcDraft(): TaxReturnInputDraft {
+  return {
+    taxYear: 2025,
+    filingStatus: "hoh",
+    roundingMode: "wholeDollar",
+    state: "IA",
+    w2s: [
+      {
+        id: "w2-ia",
+        owner: "primary",
+        employer: "Iowa Employer",
+        box1WagesCents: 4_252_500,
+        box2FedWithheldCents: 0,
+        state: "IA",
+        box16StateWagesCents: 4_252_500,
+        box17StateWithheldCents: 0,
+      },
+    ],
+    federalDependentCredits: {
+      primaryTin: "work_ssn",
+      specialSituations: false,
+      dependents: [{ age: 3, qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" }],
+    },
+    earnedIncomeCredit: { qualifyingChildrenCount: 1, allRequiredSsnsValidForEmployment: true, meetsAgeAndResidencyRules: true },
+    partYearStates: [
+      {
+        state: "IA",
+        residency: "part_year",
+        startDate: "2025-01-01",
+        endDate: "2025-07-31",
+        residentDays: 212,
+        apportionmentRatio: 0.72742,
+        stateSourceIncomeCents: 3_093_357,
+      },
+    ],
+  };
+}
+
 describe("IA and MN PY/NR unified line helpers and strict reconciliation", () => {
   it("reconciles IA PY/NR returns with OSTC, local surtax, and PTET across randomized inputs", () => {
     const statuses: readonly FilingStatus[] = ["single", "mfj", "mfs", "hoh"];
@@ -258,8 +297,7 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
         const result = calculateReturn(draft);
         const plans = planStatePdfExports(draft, result);
         const iaPlan = plans.find((p) => p.code === "IA");
-        expect(iaPlan).toBeDefined();
-        if (!iaPlan) return;
+        if (!iaPlan) throw new Error("expected IA plan");
 
         const mappedByKey = new Map<string, Record<string, string>>();
         for (const spec of iaPlan.specs) {
@@ -270,9 +308,7 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
 
         const ia1040 = mappedByKey.get("ia_1040");
         const ia126 = mappedByKey.get("ia_126");
-        expect(ia1040).toBeDefined();
-        expect(ia126).toBeDefined();
-        if (!ia1040 || !ia126) return;
+        if (!ia1040 || !ia126) throw new Error("expected IA 1040 and IA 126 mappings");
 
         const line12 = parseIaCents(ia1040, IA_1040_FIELDS.balanceAfterCredits);
         const line13 = parseIaCents(ia1040, IA_1040_FIELDS.partYearCredit);
@@ -320,8 +356,7 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
         const result = calculateReturn(draft);
         const plans = planStatePdfExports(draft, result);
         const mnPlan = plans.find((p) => p.code === "MN");
-        expect(mnPlan).toBeDefined();
-        if (!mnPlan) return;
+        if (!mnPlan) throw new Error("expected MN plan");
 
         const mappedByKey = new Map<string, Record<string, string>>();
         for (const spec of mnPlan.specs) {
@@ -332,9 +367,7 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
 
         const mnM1 = mappedByKey.get("mn_m1");
         const mnM1Nr = mappedByKey.get("mn_m1nr");
-        expect(mnM1).toBeDefined();
-        expect(mnM1Nr).toBeDefined();
-        if (!mnM1 || !mnM1Nr) return;
+        if (!mnM1 || !mnM1Nr) throw new Error("expected M1 and M1NR mappings");
 
         const m1m1Cents = lineAmount(mnPlan.stateReturn.lines, "M1M-1");
         const ptetAddCents = lineAmount(mnPlan.stateReturn.lines, "PTET-ADD");
@@ -355,6 +388,54 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
     });
   });
 
+  it("prints gross IA balances and reports an absorbed EITC as a payment, rejecting a netted line 16", () => {
+    const draft = buildIaAbsorbedEitcDraft();
+    const result = calculateReturn(draft);
+    const plan = planStatePdfExports(draft, result).find((p) => p.code === "IA");
+    const spec = plan?.specs.find((s) => s.key === "ia_1040");
+    if (!plan || !spec) throw new Error("expected IA 1040 plan");
+    expect(plan.stateReturn.totalTaxCents).toBe(29_700);
+    expect(plan.stateReturn.absorbedRefundableCreditsCents).toBe(13_800);
+
+    const values = spec.mapFields(draft, plan.stateReturn, result, plan.residency);
+    const printed = (field: string) => parseIaCents(values.text, field);
+    expect(printed(IA_1040_FIELDS.balanceAfterPartYear)).toBe(43_500);
+    expect(printed(IA_1040_FIELDS.otherStateCredit)).toBe(0);
+    expect(printed(IA_1040_FIELDS.balanceAfterOtherState)).toBe(43_500);
+    expect(printed(IA_1040_FIELDS.balanceAfterOtherNonrefundable)).toBe(43_500);
+    expect(printed(IA_1040_FIELDS.totalStateLocal)).toBe(43_500);
+    expect(printed(IA_1040_FIELDS.eitc)).toBe(13_800);
+    expect(printed(IA_1040_FIELDS.cdccCredit)).toBe(0);
+    expect(printed(IA_1040_FIELDS.totalPayments)).toBe(13_800);
+    expect(printed(IA_1040_FIELDS.amountDueBeforePenalty)).toBe(29_700);
+    expect(() => reconcileStateReadback(spec, values, draft, plan.stateReturn, result, plan.residency)).not.toThrow();
+
+    const tampered = { ...values, text: { ...values.text, [IA_1040_FIELDS.balanceAfterOtherState]: "297" } };
+    let rejection: unknown;
+    try {
+      reconcileStateReadback(spec, tampered, draft, plan.stateReturn, result, plan.residency);
+    } catch (error) {
+      rejection = error;
+    }
+    if (!(rejection instanceof ExportReconciliationError)) throw new Error("expected tampered line 16 to be rejected");
+    expect(rejection.issues.map((issue) => issue.field)).toContain("ia_1040:balance_after_other_state");
+  });
+
+  it.skipIf(!HAVE_IA_MN_PDFS)(
+    "strictly fills the real 2025 IA PDFs when an absorbed EITC offsets part-year tax",
+    async () => {
+      const draft = buildIaAbsorbedEitcDraft();
+      const result = calculateReturn(draft);
+      const plan = planStatePdfExports(draft, result).find((p) => p.code === "IA");
+      if (!plan) throw new Error("expected IA plan");
+      const templates = await loadStateTemplatesForReturn(draft, result, loadRealStatePdf);
+      const filled = await fillStatePlanSpecs(plan, draft, result, templates, { includeForms: true, flatten: false, strict: true });
+      expect(filled.unmappedFields).toEqual([]);
+      expect(filled.entries.map((entry) => entry.key)).toEqual(["ia_1040", "ia_126"]);
+    },
+    60_000,
+  );
+
   it.skipIf(!HAVE_IA_MN_PDFS)(
     "strictly fills and reconciles real 2025 PDFs for IA part-year OSTC + surtax and MN part-year PTET-OOS-ADD",
     async () => {
@@ -370,15 +451,17 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
       });
       const iaResult = calculateReturn(iaDraft);
       const iaPlan = planStatePdfExports(iaDraft, iaResult).find((p) => p.code === "IA");
-      expect(iaPlan).toBeDefined();
-      expect(lineAmount(iaPlan?.stateReturn.lines ?? [], "Credit")).toBeGreaterThan(0);
-      expect(iaPlan?.stateReturn.localTaxCents ?? 0).toBeGreaterThan(0);
-      if (iaPlan) {
-        const templates = await loadStateTemplatesForReturn(iaDraft, iaResult, loadRealStatePdf);
-        const filled = await fillStatePlanSpecs(iaPlan, iaDraft, iaResult, templates, { includeForms: true, flatten: false, strict: true });
-        expect(filled.unmappedFields).toEqual([]);
-        expect(filled.entries.map((entry) => entry.key)).toEqual(["ia_1040", "ia_126"]);
-      }
+      if (!iaPlan) throw new Error("expected IA plan");
+      expect(lineAmount(iaPlan.stateReturn.lines, "Credit")).toBeGreaterThan(0);
+      expect(iaPlan.stateReturn.localTaxCents ?? 0).toBeGreaterThan(0);
+      const iaTemplates = await loadStateTemplatesForReturn(iaDraft, iaResult, loadRealStatePdf);
+      const iaFilled = await fillStatePlanSpecs(iaPlan, iaDraft, iaResult, iaTemplates, {
+        includeForms: true,
+        flatten: false,
+        strict: true,
+      });
+      expect(iaFilled.unmappedFields).toEqual([]);
+      expect(iaFilled.entries.map((entry) => entry.key)).toEqual(["ia_1040", "ia_126"]);
 
       const mnDraft = buildMnPyNrDraft({
         residency: "part_year",
@@ -392,14 +475,16 @@ describe("IA and MN PY/NR unified line helpers and strict reconciliation", () =>
       });
       const mnResult = calculateReturn(mnDraft);
       const mnPlan = planStatePdfExports(mnDraft, mnResult).find((p) => p.code === "MN");
-      expect(mnPlan).toBeDefined();
-      expect(lineAmount(mnPlan?.stateReturn.lines ?? [], "PTET-OOS-ADD")).toBe(350_000);
-      if (mnPlan) {
-        const templates = await loadStateTemplatesForReturn(mnDraft, mnResult, loadRealStatePdf);
-        const filled = await fillStatePlanSpecs(mnPlan, mnDraft, mnResult, templates, { includeForms: true, flatten: false, strict: true });
-        expect(filled.unmappedFields).toEqual([]);
-        expect(filled.entries.map((entry) => entry.key)).toEqual(["mn_m1", "mn_m1nr"]);
-      }
+      if (!mnPlan) throw new Error("expected MN plan");
+      expect(lineAmount(mnPlan.stateReturn.lines, "PTET-OOS-ADD")).toBe(350_000);
+      const mnTemplates = await loadStateTemplatesForReturn(mnDraft, mnResult, loadRealStatePdf);
+      const mnFilled = await fillStatePlanSpecs(mnPlan, mnDraft, mnResult, mnTemplates, {
+        includeForms: true,
+        flatten: false,
+        strict: true,
+      });
+      expect(mnFilled.unmappedFields).toEqual([]);
+      expect(mnFilled.entries.map((entry) => entry.key)).toEqual(["mn_m1", "mn_m1nr"]);
     },
     60_000,
   );
