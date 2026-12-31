@@ -8,6 +8,7 @@ import { analyzeSlices, type ModuleSlices, primeSlices } from "./affected-slice.
 export const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 export const TEST_FILE = /^tests\/.+\.test\.tsx?$/;
 export const REPO_TOOLING = /^scripts\/(?:lint|verify)\//;
+export const MIN_PARALLEL_FILES = 64;
 
 export interface FileAnalysis {
   source: string;
@@ -60,7 +61,10 @@ export async function analyzeInParallel(
   files: readonly string[],
   topNames: ReadonlySet<string>,
 ): Promise<Map<string, FileAnalysis>> {
-  const lanes = Math.max(1, Math.min(6, os.availableParallelism() - 1));
+  const lanes = Math.min(6, os.availableParallelism() - 1, files.length);
+  if (lanes <= 1 || files.length < MIN_PARALLEL_FILES) {
+    return new Map(analyzeEagerly({ root, files: [...files], topNames: [...topNames] }));
+  }
   const buckets = Array.from({ length: lanes }, (_, lane) => files.filter((_, index) => index % lanes === lane));
   const results = await Promise.all(buckets.map((bucket) => runWorker({ root, files: bucket, topNames: [...topNames] })));
   return new Map(results.flat());
