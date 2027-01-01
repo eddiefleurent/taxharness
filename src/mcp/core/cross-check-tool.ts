@@ -2,49 +2,27 @@ import { z } from "zod";
 import { form1040LineLabels } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { calculateReturn } from "../../tax/engine.js";
-import { compareAgainstFiled1040, type Filed1040Lines, form1040CrossCheckLineSpecs, parseFiled1040LinesFromText } from "../../tax/index.js";
+import { compareAgainstFiled1040, parseFiled1040LinesFromText } from "../../tax/index.js";
+import { FILED_LINES_SCHEMA, lineLookupForYear, type McpLines, parseFiledLinesMap, qualified } from "./cross-check-filed-lines.js";
+import { supplementalCrossCheckAmounts } from "./cross-check-transfer-lines.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import { invalidTaxInputResult, labelsFrom, parseTaxInput } from "./parse-input.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
-import { isRecord, toolResult } from "./result.js";
+import { toolResult } from "./result.js";
 import type { ComplexityLimits } from "./sanitize.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
 export const MAX_FILED_TEXT_CHARS = 128_000;
 const ROUNDING_TOLERANCE_CENTS = 100;
 
-const qualified = { key: "line3aQualifiedDividendsCents", line: "3a", label: "Qualified dividends" } as const;
-type McpLines = Filed1040Lines & { line3aQualifiedDividendsCents?: number };
-function lineLookupForYear(taxYear: number) {
-  const specs = [...form1040CrossCheckLineSpecs(taxYear), { ...qualified, aliases: [] }];
-  const keyByAlias = new Map<string, keyof McpLines>(
-    specs.flatMap((spec) => [
-      [spec.key, spec.key],
-      ...[spec.line, ...(spec.aliases ?? [])].flatMap((alias): [string, keyof McpLines][] => [
-        [alias, spec.key],
-        [alias.toLowerCase(), spec.key],
-        [`line${alias}`, spec.key],
-        [`line${alias}`.toLowerCase(), spec.key],
-      ]),
-    ]),
-  );
-  for (const alias of ["line13bObbbDeductionsCents", "line13ObbbDeductionsCents", "line13aScheduleOneADeductionCents"]) {
-    keyByAlias.set(alias, "line13ScheduleOneADeductionCents");
-    keyByAlias.set(alias.toLowerCase(), "line13ScheduleOneADeductionCents");
-  }
-  const acceptedLines = specs.map((spec) => ({
-    line: spec.line,
-    ...(spec.aliases ? { aliases: spec.aliases } : {}),
-    key: spec.key,
-    label: spec.label,
-  }));
-  const acceptedSummary = acceptedLines.map((entry) => `${[entry.line, ...(entry.aliases ?? [])].join("/")} (${entry.key})`).join(", ");
-  return { keyByAlias, acceptedLines, acceptedSummary };
-}
+type OutputRow = Omit<ReturnType<typeof compareAgainstFiled1040>["rows"][number], "key"> & {
+  key: string;
+  taxHarnessChecked?: boolean;
+  filedChecked?: boolean;
+};
+
 const FILED_TEXT_HINT =
   "No Form 1040 lines were found in filedText. Pass plain text such as `pdftotext -layout return.pdf -` output of the filed Form 1040 (lines like '1z Add lines 1a through 1h ... 85,000'), or pass structured filedLines keyed by Form 1040 line number or Filed1040Lines key.";
-const SAFE_KEY = /^[A-Za-z0-9_]{1,40}$/;
-const SSN_LIKE = /^\d{4,}$/;
 
 const CrossCheckEnvelopeSchema = z.object({
   input: z.unknown().optional(),
@@ -52,15 +30,6 @@ const CrossCheckEnvelopeSchema = z.object({
   filedLines: z.unknown().optional(),
   includeAll: z.unknown().optional(),
 });
-
-const FILED_LINE_SPECS = [2024, 2025, 2026].flatMap((taxYear) => form1040CrossCheckLineSpecs(taxYear));
-const FILED_LINE_NUMBERS = [...new Set([qualified.line, ...FILED_LINE_SPECS.flatMap((spec) => [spec.line, ...(spec.aliases ?? [])])])];
-const FILED_LINE_KEYS = [...new Set([qualified.key, ...FILED_LINE_SPECS.map((spec) => spec.key)])];
-const FILED_LINES_SCHEMA = {
-  type: "object",
-  description: `Integer cents keyed by Form 1040 line (${FILED_LINE_NUMBERS.join(" ")}), taxYear, or ${FILED_LINE_KEYS.join(" ")}`,
-  additionalProperties: { type: "integer" },
-};
 
 export const CROSS_CHECK_TOOL: McpToolDefinition = {
   name: "taxharness_cross_check",
@@ -95,36 +64,22 @@ const SCHEDULE_C_TEXT = /\bschedule c\b[^\n]*\bnet (?:profit|loss)\b|\bnet profi
 const SCHEDULE_C_HINT =
   "Schedule C net profit is not a Form 1040 line. Compare it with taxharness_second_opinion (Schedule C line 31 or Schedule 1 line 3).";
 
-function keyLabel(key: string): string {
-  return SAFE_KEY.test(key) && !SSN_LIKE.test(key) ? key : "<invalid key>";
+function recordRowStatus(
+  summary: ReturnType<typeof compareAgainstFiled1040>["summary"],
+  status: OutputRow["status"],
+  diffCents: number | null,
+) {
+  if (status === "match") summary.matchedCount++;
+  else if (status === "rounding") summary.roundingCount++;
+  else if (status === "mismatch") summary.mismatchCount++;
+  else summary.missingCount++;
+  if (diffCents !== null) summary.maxAbsDiffCents = Math.max(summary.maxAbsDiffCents, Math.abs(diffCents));
 }
 
-function parseFiledLinesMap(
-  raw: unknown,
-  lookup: ReturnType<typeof lineLookupForYear>,
-): { ok: true; lines: McpLines } | { ok: false; error: string; acceptedKeys?: ReturnType<typeof lineLookupForYear>["acceptedLines"] } {
-  if (!isRecord(raw))
-    return { ok: false, error: "filedLines must be an object mapping Form 1040 line numbers or Filed1040Lines keys to integer cents." };
-  const lines: McpLines = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (typeof value !== "number" || !Number.isSafeInteger(value)) {
-      return { ok: false, error: `filedLines value for "${keyLabel(key)}" must be a safe integer (cents).` };
-    }
-    if (key === "taxYear") {
-      lines.taxYear = value;
-      continue;
-    }
-    const resolved = lookup.keyByAlias.get(key) ?? lookup.keyByAlias.get(key.toLowerCase());
-    if (!resolved) {
-      return {
-        ok: false,
-        error: `Unknown filedLines key "${keyLabel(key)}". Accepted keys: ${lookup.acceptedSummary}, taxYear.`,
-        acceptedKeys: lookup.acceptedLines,
-      };
-    }
-    lines[resolved] = value;
-  }
-  return { ok: true, lines };
+function statusForDiff(diffCents: number): Exclude<OutputRow["status"], "missing"> {
+  const magnitude = Math.abs(diffCents);
+  if (magnitude === 0) return "match";
+  return magnitude <= ROUNDING_TOLERANCE_CENTS ? "rounding" : "mismatch";
 }
 
 function line13Hint(taxYear: number): string | undefined {
@@ -145,6 +100,8 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
     return toolResult({ error: "Provide either filedText or filedLines." }, true);
   }
   let filed: McpLines = {};
+  let supplementalFiled: Record<string, number> = {};
+  let ignoredNonForm1040Count = 0;
   const hints: string[] = [];
   let textLineCount = 0;
   const text = env.data.filedText === undefined ? undefined : z.string().max(MAX_FILED_TEXT_CHARS).safeParse(env.data.filedText);
@@ -158,7 +115,14 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
     textLineCount = Object.keys(fromText).filter((key) => key !== "taxYear").length;
     filed = { ...fromText };
   }
-  const lookup = lineLookupForYear(parsed.data.taxYear);
+  let calculated: ReturnType<typeof calculateReturn>;
+  try {
+    calculated = calculateReturn(parsed.data);
+  } catch {
+    return toolResult({ error: "Calculation could not complete; resolve tax invariants first." }, true);
+  }
+  const supplementalAmounts = supplementalCrossCheckAmounts(calculated.federal);
+  const lookup = lineLookupForYear(parsed.data.taxYear, supplementalAmounts);
   if (env.data.filedLines !== undefined) {
     const parsedLines = parseFiledLinesMap(env.data.filedLines, lookup);
     if (!parsedLines.ok) {
@@ -168,6 +132,8 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
       );
     }
     filed = { ...filed, ...parsedLines.lines };
+    supplementalFiled = parsedLines.supplementalLines;
+    ignoredNonForm1040Count = parsedLines.ignoredNonForm1040Count;
   }
   if (env.data.filedText !== undefined && textLineCount === 0) {
     if (env.data.filedLines === undefined) {
@@ -182,30 +148,47 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
     }
     hints.push(FILED_TEXT_HINT);
   }
-  let calculated: ReturnType<typeof calculateReturn>;
-  try {
-    calculated = calculateReturn(parsed.data);
-  } catch {
-    return toolResult({ error: "Calculation could not complete; resolve tax invariants first." }, true);
-  }
   const report = compareAgainstFiled1040(calculated, filed);
   const filedCents = filed[qualified.key];
-  const rows: Array<Omit<(typeof report.rows)[number], "key"> & { key: keyof McpLines }> = [...report.rows];
+  const rows: OutputRow[] = [...report.rows];
   const taxHarnessCents = calculated.federal.qualifiedDividendsCents;
   const summary = report.summary;
   const diffCents = filedCents === undefined ? null : sumSafeCents([taxHarnessCents, -filedCents]);
   let status: (typeof rows)[number]["status"] = "missing";
-  if (diffCents !== null) {
-    const magnitude = Math.abs(diffCents);
-    status = magnitude === 0 ? "match" : magnitude <= ROUNDING_TOLERANCE_CENTS ? "rounding" : "mismatch";
-    summary.maxAbsDiffCents = Math.max(summary.maxAbsDiffCents, magnitude);
-  }
-  summary[`${status === "match" ? "matched" : status}Count`]++;
+  if (diffCents !== null) status = statusForDiff(diffCents);
+  recordRowStatus(summary, status, diffCents);
   rows.splice(
     rows.findIndex((row) => row.line === "3b"),
     0,
     { ...qualified, taxHarnessCents, filedCents: filedCents ?? null, diffCents, status },
   );
+  for (const line of supplementalAmounts) {
+    const supplementalFiledCents = supplementalFiled[line.key];
+    if (supplementalFiledCents === undefined) continue;
+    let supplementalDiffCents: number | null;
+    let supplementalStatus: OutputRow["status"];
+    if (line.checkboxExpected === undefined) {
+      supplementalDiffCents = sumSafeCents([line.amountCents, -supplementalFiledCents]);
+      supplementalStatus = statusForDiff(supplementalDiffCents);
+    } else {
+      supplementalDiffCents = null;
+      supplementalStatus = line.checkboxExpected ? "match" : "mismatch";
+    }
+    rows.push({
+      key: line.key,
+      line: line.line,
+      label: line.label,
+      taxHarnessCents: line.amountCents,
+      filedCents: supplementalFiledCents,
+      diffCents: supplementalDiffCents,
+      status: supplementalStatus,
+      ...(line.checkboxExpected === undefined ? {} : { taxHarnessChecked: line.checkboxExpected, filedChecked: true }),
+    });
+    recordRowStatus(summary, supplementalStatus, supplementalDiffCents);
+  }
+  if (ignoredNonForm1040Count > 0) {
+    hints.push(`Ignored ${ignoredNonForm1040Count} non-Form 1040 transfer-sheet entries; cross_check compares federal Form 1040 lines.`);
+  }
   if (filed.line13QbiDeductionCents !== undefined || filed.line13ScheduleOneADeductionCents !== undefined) {
     const hint = line13Hint(report.taxYear);
     if (hint) hints.push(hint);

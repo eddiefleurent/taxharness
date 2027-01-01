@@ -63,7 +63,14 @@ function withLocalSecondOpinionPdfSchema(tool: McpToolDefinition): McpToolDefini
   return {
     ...tool,
     description: `${tool.description}; or packetPdfPath`,
-    inputSchema: { ...schema, properties: { ...properties, packetPdfPath: { type: "string" } }, required },
+    inputSchema: {
+      ...schema,
+      properties: {
+        ...properties,
+        packetPdfPath: { type: "string", description: "Absolute filed-packet PDF path; requires input, inputPath, or workspace" },
+      },
+      required,
+    },
   };
 }
 
@@ -149,6 +156,9 @@ async function dispatchLocalSecondOpinion(rawArgs: unknown, root: string): Promi
   }
   if (!hasPacket && !hasPacketPdfPath) {
     return toolResult({ error: "Provide either packet or packetPdfPath." }, true);
+  }
+  if (hasPacketPdfPath && args.input === undefined && args.inputPath === undefined && args.workspace === undefined) {
+    return toolResult({ error: "packetPdfPath requires input, inputPath, or workspace." }, true);
   }
   const { packetPdfPath, ...restArgs } = args;
   const resolved = await resolveLocalToolArgs(SECOND_OPINION_TOOL.name, restArgs, root);
