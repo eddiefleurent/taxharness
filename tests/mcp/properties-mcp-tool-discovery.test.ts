@@ -101,7 +101,7 @@ describe("compact tool discovery", () => {
     expect(
       workspace.every((match) => match.area === "workspace" && match.inputSchema === undefined && match.outputSchema === undefined),
     ).toBe(true);
-    expect(structured(workspaceRes).next).toBe("Pass names: [...] or includeSchema: true for input schemas.");
+    expect(structured(workspaceRes).next).toBe('Pass names: [...] for argKeys; add detail: "full" for full JSON Schema.');
     expect(matches(searchTools(registered, { category: "workspace", includeSchema: true })).every((match) => match.inputSchema)).toBe(true);
     const calcAreaWithoutSchema = matches(searchTools(registered, { category: "calculate" }));
     expect(calcAreaWithoutSchema.length).toBeGreaterThan(3);
@@ -162,7 +162,7 @@ describe("compact tool discovery", () => {
     }
   });
 
-  it("resolves hyphenated and compact IRS form queries and tax-domain aliases with inline schemas", () => {
+  it("resolves hyphenated and compact IRS form queries and tax-domain aliases with inline argument keys", () => {
     for (const query of ["W-2", "w-2", "w2"]) {
       const payload = structured(searchTools(registered, { query }));
       const found = matches(searchTools(registered, { query }));
@@ -170,7 +170,7 @@ describe("compact tool discovery", () => {
       expect(Number(payload.total)).toBeLessThanOrEqual(3);
       expect(foundNames).toContain("taxharness_workspace_confirm");
       expect(foundNames).toContain("taxharness_reconcile_equity_comp");
-      expect(found.every((match) => match.inputSchema !== undefined)).toBe(true);
+      expect(found.every((match) => match.argKeys !== undefined)).toBe(true);
     }
 
     for (const query of ["1099-DA", "1099-da", "1099da"]) {
@@ -181,7 +181,7 @@ describe("compact tool discovery", () => {
       expect(foundNames[0]).toBe("taxharness_fill_wallet_basis");
       expect(foundNames).not.toContain("taxharness_validate");
       expect(foundNames).not.toContain("taxharness_check_gaps");
-      expect(found.every((match) => match.inputSchema !== undefined)).toBe(true);
+      expect(found.every((match) => match.argKeys !== undefined)).toBe(true);
     }
 
     for (const query of ["1040-X", "1040-x", "1040x"]) {
@@ -191,7 +191,7 @@ describe("compact tool discovery", () => {
       expect(Number(structured(res).total)).toBeLessThanOrEqual(3);
       expect(foundNames[0]).toBe("taxharness_amend_return");
       expect(foundNames).not.toContain("taxharness_cross_check");
-      expect(found.every((match) => match.inputSchema !== undefined)).toBe(true);
+      expect(found.every((match) => match.argKeys !== undefined)).toBe(true);
     }
 
     for (const query of ["K-1", "k-1", "k1", "crypto", "bitcoin", "turbotax"]) {
@@ -199,7 +199,7 @@ describe("compact tool discovery", () => {
       const found = matches(res);
       expect(found.length).toBeGreaterThanOrEqual(1);
       expect(Number(structured(res).total)).toBeLessThanOrEqual(3);
-      expect(found.every((match) => names.includes(String(match.name)) && match.inputSchema !== undefined)).toBe(true);
+      expect(found.every((match) => names.includes(String(match.name)) && match.argKeys !== undefined)).toBe(true);
     }
 
     const daMatches = matches(searchTools(registered, { query: "da" })).map((match) => match.name);

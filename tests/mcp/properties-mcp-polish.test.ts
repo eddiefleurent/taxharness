@@ -192,7 +192,7 @@ describe("MCP ergonomics round 2 polish", () => {
     const wsId = "compact-flags";
     await dispatchWorkspaceTool(
       "taxharness_workspace_open",
-      { workspace: wsId, taxYear: 2025, filingStatus: "single", state: "NC" },
+      { workspace: wsId, taxYear: 2025, filingStatus: "single", state: "NC", roundingMode: "cents" },
       { root, now: () => NOW },
     );
 
@@ -388,7 +388,7 @@ describe("MCP ergonomics round 2 polish", () => {
     const open = parsePayload(
       await dispatchWorkspaceTool(
         "taxharness_workspace_open",
-        { workspace: wsId, taxYear: 2025, filingStatus: "single", state: "NC" },
+        { workspace: wsId, taxYear: 2025, filingStatus: "single", state: "NC", roundingMode: "cents" },
         { root, now: () => NOW },
       ),
     );

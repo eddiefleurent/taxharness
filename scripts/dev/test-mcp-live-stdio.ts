@@ -184,8 +184,8 @@ async function runCompactStdio(ctx: LiveCheckContext): Promise<void> {
   check(`compact browse lists ${EXPECTED_STDIO_TOOL_COUNT} tools`, browsed.length === EXPECTED_STDIO_TOOL_COUNT, String(browsed.length));
   const wash = readArray(structured(4), "matches");
   check(
-    "compact keyword search finds wash sales with schema",
-    JSON.stringify(wash).includes("taxharness_inspect_wash_sales") && JSON.stringify(wash).includes("inputSchema"),
+    "compact keyword search finds wash sales with argument keys",
+    JSON.stringify(wash).includes("taxharness_inspect_wash_sales") && JSON.stringify(wash).includes("argKeys"),
   );
   const exports = readToolNames(readArray(structured(5), "matches")).sort();
   check(

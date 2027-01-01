@@ -33,6 +33,36 @@ function prune(node: unknown, depth: number, keepDescriptions: boolean): unknown
   return out;
 }
 
+function propertyKeys(schema: Record<string, unknown>): string {
+  if (!isRecord(schema.properties)) return "object";
+  const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+  return `{${Object.keys(schema.properties)
+    .map((key) => (required.has(key) ? key : `${key}?`))
+    .join(",")}}`;
+}
+
+function typeSummary(schema: unknown): string {
+  if (!isRecord(schema)) return "any";
+  if (Array.isArray(schema.enum)) return schema.enum.map(String).join("|");
+  const variants = [schema.oneOf, schema.anyOf].find(Array.isArray);
+  if (variants) return [...new Set(variants.map(typeSummary))].join("|");
+  if (schema.type === "array") {
+    const item = typeSummary(schema.items);
+    return item.includes("|") ? `(${item})[]` : `${item}[]`;
+  }
+  if (schema.type === "object") return propertyKeys(schema);
+  if (Array.isArray(schema.type)) return schema.type.join("|");
+  return typeof schema.type === "string" ? schema.type : "any";
+}
+
+export function argumentSummary(schema: Record<string, unknown>): { required: string[]; argKeys: Record<string, string> } {
+  const properties = isRecord(schema.properties) ? schema.properties : {};
+  return {
+    required: Array.isArray(schema.required) ? schema.required.map(String) : [],
+    argKeys: Object.fromEntries(Object.entries(properties).map(([key, child]) => [key, typeSummary(child)])),
+  };
+}
+
 export function compactSearchSchema(schema: Record<string, unknown>, keepDescriptions = false): Record<string, unknown> {
   const pruned = prune(schema, 0, keepDescriptions);
   return isRecord(pruned) ? pruned : schema;

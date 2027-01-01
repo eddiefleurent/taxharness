@@ -364,7 +364,7 @@ describe("taxharness_workspace_patch actionable errors", () => {
 describe("field/tax-break search aliases and tools/list byte budgets", () => {
   const registered = resolveStdioTools(false);
 
-  it("matches hsa, 8889, health savings, student loan, 1098-e, adjustments, itemized, dependents, and extension with inline schemas", () => {
+  it("matches hsa, 8889, health savings, student loan, 1098-e, adjustments, itemized, dependents, and extension with inline argument keys", () => {
     const cases: readonly [string, readonly string[]][] = [
       ["hsa", ["taxharness_template", "taxharness_check_gaps", "taxharness_workspace_patch"]],
       ["8889", ["taxharness_template", "taxharness_check_gaps"]],
@@ -386,7 +386,7 @@ describe("field/tax-break search aliases and tools/list byte budgets", () => {
       expect(Number(structured.total), query).toBeLessThanOrEqual(3);
       for (const expected of expectedTools) expect(foundNames, query).toContain(expected);
       expect(
-        found.every((entry) => entry.inputSchema !== undefined),
+        found.every((entry) => entry.argKeys !== undefined && entry.inputSchema === undefined),
         query,
       ).toBe(true);
     }

@@ -51,12 +51,16 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
           description:
             'Blank return (taxYear): required unless partYearStates is set; use "none" for no state. Ignored if partYearStates set',
         },
-        roundingMode: { type: "string", enum: [...RoundingModeSchema.options] },
+        roundingMode: { type: "string", enum: [...RoundingModeSchema.options], description: "Blank return default: wholeDollar" },
         partYearStates: {
           type: "array",
           description:
             "Replaces state: blank return needs state or partYearStates. Items: {state, residency, residentDays?, stateSourceIncomeCents?}",
-          items: { type: "object", required: ["state", "residency"] },
+          items: {
+            type: "object",
+            properties: { state: { type: "string" }, residency: { type: "string", enum: ["full_year", "part_year", "nonresident"] } },
+            required: ["state", "residency"],
+          },
           minItems: 1,
         },
         repairSidecar: { type: "boolean" },

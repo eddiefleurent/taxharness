@@ -23,14 +23,14 @@ function topMatches(query: string, limit = 3): string[] {
     .slice(0, limit);
 }
 
-function searchMeta(query: string): { total: number; names: string[]; hasInlineSchemas: boolean } {
+function searchMeta(query: string): { total: number; names: string[]; hasInlineArgKeys: boolean } {
   const result = searchTools(registered, { query });
   const structured = asRecord(result.structuredContent);
   const matches = Array.isArray(structured.matches) ? structured.matches.map(asRecord) : [];
   return {
     total: Number(structured.total),
     names: matches.map((match) => (typeof match.name === "string" ? match.name : "")).filter((name) => name.length > 0),
-    hasInlineSchemas: matches.length > 0 && matches.every((match) => match.inputSchema !== undefined),
+    hasInlineArgKeys: matches.length > 0 && matches.every((match) => match.argKeys !== undefined),
   };
 }
 
@@ -262,12 +262,12 @@ describe("clean-agent MCP tool search ergonomics", () => {
     expect(topMatches("loss", 1)).toEqual(["taxharness_inspect_wash_sales"]);
   });
 
-  it("delivers inline schemas for high-precision short queries", () => {
+  it("delivers inline argument keys for high-precision short queries", () => {
     for (const query of ["upload csv", "upload pdf", "pdf", "missing documents", "compare", "equity comp", "reconcile totals", "manual"]) {
       const meta = searchMeta(query);
       expect(meta.total, query).toBeGreaterThan(0);
       expect(meta.total, query).toBeLessThanOrEqual(3);
-      expect(meta.hasInlineSchemas, query).toBe(true);
+      expect(meta.hasInlineArgKeys, query).toBe(true);
     }
   });
 
@@ -296,7 +296,7 @@ describe("clean-agent MCP tool search ergonomics", () => {
     expect(ingest?.description).not.toMatch(/image\s+triage|pdf\/image/i);
   });
 
-  it("resolves short tool names to exact single matches with inline input schemas", () => {
+  it("resolves short tool names to exact single matches with inline argument keys", () => {
     fc.assert(
       fc.property(
         fc.constantFrom(
@@ -313,18 +313,18 @@ describe("clean-agent MCP tool search ergonomics", () => {
           const meta = searchMeta(shortName);
           expect(meta.total, shortName).toBe(1);
           expect(meta.names, shortName).toEqual([`taxharness_${shortName}`]);
-          expect(meta.hasInlineSchemas, shortName).toBe(true);
+          expect(meta.hasInlineArgKeys, shortName).toBe(true);
         },
       ),
     );
   });
 
-  it("ranks ingest_files and submit_extraction above fill_wallet_basis with inline schemas for generic 1099 forms", () => {
+  it("ranks ingest_files and submit_extraction above fill_wallet_basis with inline argument keys for generic 1099 forms", () => {
     fc.assert(
       fc.property(fc.constantFrom("1099-INT", "1099-DIV", "1099-NEC", "1099-MISC", "1099-R", "SSA-1099"), (formQuery) => {
         const meta = searchMeta(formQuery);
         expect(meta.total, formQuery).toBeLessThanOrEqual(3);
-        expect(meta.hasInlineSchemas, formQuery).toBe(true);
+        expect(meta.hasInlineArgKeys, formQuery).toBe(true);
         const ingestIdx = meta.names.indexOf("taxharness_ingest_files");
         const submitIdx = meta.names.indexOf("taxharness_submit_extraction");
         const walletIdx = meta.names.indexOf("taxharness_fill_wallet_basis");
@@ -404,7 +404,7 @@ it("ranks tool name fragments first", () => {
   expect(topMatches("wash_sale")[0]).toBe("taxharness_inspect_wash_sales");
 });
 
-it("ranks all 15 frozen intents and natural-language probes first with inline input schemas", () => {
+it("ranks all 15 frozen intents and natural-language probes first with inline argument keys", () => {
   const expectedTop1: readonly (readonly [string, string])[] = [
     ["ingest W-2 and 1099 files", "taxharness_ingest_files"],
     ["submit extracted W-2 data", "taxharness_submit_extraction"],
@@ -431,12 +431,18 @@ it("ranks all 15 frozen intents and natural-language probes first with inline in
     const structured = asRecord(searchTools(registered, { query }).structuredContent);
     const list = Array.isArray(structured.matches) ? structured.matches.map(asRecord) : [];
     expect(list[0]?.name, query).toBe(expected);
-    expect(list[0]?.inputSchema, query).toEqual(expect.any(Object));
+    expect(list[0]?.argKeys, query).toEqual(expect.any(Object));
   }
 });
 
-it("attaches inline schemas to the top 3 matches on multi-match queries and guides callers for remaining matches", () => {
-  const defaultRes = asRecord(searchTools(registered, { query: "open workspace" }).structuredContent);
+it("lists argument keys on every multi-match result by default and attaches full schemas to the top 3 with detail full", () => {
+  const leanRes = asRecord(searchTools(registered, { query: "open workspace" }).structuredContent);
+  const leanMatches = Array.isArray(leanRes.matches) ? leanRes.matches.map(asRecord) : [];
+  expect(leanMatches.length).toBeGreaterThan(3);
+  expect(leanMatches.every((match) => match.argKeys !== undefined && match.inputSchema === undefined)).toBe(true);
+  expect(String(leanRes.next)).toContain('detail: "full"');
+
+  const defaultRes = asRecord(searchTools(registered, { query: "open workspace", detail: "full" }).structuredContent);
   const defaultMatches = Array.isArray(defaultRes.matches) ? defaultRes.matches.map(asRecord) : [];
   expect(Number(defaultRes.total)).toBeGreaterThan(3);
   expect(defaultMatches.slice(0, 3).every((match) => match.inputSchema !== undefined)).toBe(true);
