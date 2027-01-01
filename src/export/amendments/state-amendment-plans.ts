@@ -11,6 +11,7 @@ import {
   mapVa760AmendedFields,
   VA_760_AMENDED_FIELDS,
 } from "./state-amendment-ma-va-maps.js";
+import { MD_502X_LINE_SUMS } from "./state-amendment-md-line-sums.js";
 import { MD_502X_FIELDS, MD_502X_FORM_PAGE_INDICES, MD_502X_ROWS, mapMd502XFields } from "./state-amendment-md-map.js";
 import { planMtDeDcVtRiNdAmendment } from "./state-amendment-mt-de-dc-vt-ri-nd-maps.js";
 import {
@@ -157,6 +158,7 @@ export function planStateAmendmentEntries(args: StateAmendmentPlanArgs): Officia
           F.totalAmountDue,
         ]),
         reconcileCheckboxes: [F.amendedFederal],
+        reconcileLineSums: MD_502X_LINE_SUMS,
       },
     ];
   }
