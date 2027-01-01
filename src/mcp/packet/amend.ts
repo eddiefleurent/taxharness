@@ -24,6 +24,7 @@ import {
 } from "../../tax/index.js";
 import { errorCode, isRecord, readFileRegularNoFollow, validateOutputDir } from "../../workspace/fs-safe.js";
 import { attachBlockerFieldPaths } from "../core/input-diagnostics.js";
+import { validationHintFields } from "../core/parse-input.js";
 import { LEGACY_FILED_VALUE_KEYS, toolResult } from "../core/result.js";
 import { extractionReviewReasons, pendingExtractionReviews } from "../core/review-queue.js";
 import { collectCallerLabels, createDiagnosticSanitizer, sanitizeDiagnostics, sanitizeIssues } from "../core/sanitize.js";
@@ -199,13 +200,15 @@ export async function amendReturn(
     }
     const input = AuditInputSchema.safeParse(rawInput);
     if (!input.success) {
+      const sanitized = sanitizeIssues(
+        input.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+        callerLabels,
+      );
       return toolResult(
         {
           error: "Invalid corrected return input.",
-          issues: sanitizeIssues(
-            input.error.issues.map((issue) => ({ path: ["input", ...issue.path].join("."), message: issue.message })),
-            callerLabels,
-          ),
+          issues: sanitized.map((issue) => ({ ...issue, path: issue.path ? `input.${issue.path}` : "input" })),
+          ...validationHintFields(sanitized),
         },
         true,
       );

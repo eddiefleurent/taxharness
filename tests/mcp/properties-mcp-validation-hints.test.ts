@@ -6,8 +6,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
+import { amendReturn } from "../../src/mcp/packet/amend.js";
 import { dispatchLocalFilingPacket } from "../../src/mcp/packet/filing-packet.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
+import { app } from "../../src/server/app.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 
 const JsonRecord = z.record(z.string(), z.unknown());
@@ -40,6 +42,27 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 function payloadOf(result: McpToolCallResult): Record<string, unknown> {
   return JsonRecord.parse(JSON.parse(result.content[0]?.text ?? "{}"));
+}
+
+const RpcToolCallResponseSchema = z.object({
+  result: z.object({ isError: z.boolean().optional(), content: z.array(z.object({ type: z.string(), text: z.string() })) }),
+});
+
+async function callHttpMcpTool(name: string, args: Record<string, unknown>): Promise<McpToolCallResult> {
+  const response = await app.fetch(
+    new Request("http://127.0.0.1/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    }),
+    {},
+  );
+  expect(response.status, `HTTP ${name}`).toBe(200);
+  const parsed = RpcToolCallResponseSchema.parse(JSON.parse(await response.text()));
+  return {
+    content: parsed.result.content.map((item) => ({ type: "text" as const, text: item.text })),
+    ...(parsed.result.isError !== undefined ? { isError: parsed.result.isError } : {}),
+  };
 }
 
 function schemaObjectKeys(node: unknown): string[] {
@@ -293,5 +316,63 @@ describe("shared MCP validation hints parity", () => {
       expect(ValidKeysSchema.parse(payload.validKeys).w2s).toEqual(oracleKeysForPath(["w2s"]));
       expect(payload.hint).toBe('Inspect exact field shapes with taxharness_template({ fields: ["w2s"] }).');
     }
+  });
+
+  it("returns matching validKeys and hint over HTTP MCP for core and reasoning tools as well as taxharness_amend", async () => {
+    const expectedStudentKeys = oracleKeysForPath(["form8863", "students"]);
+    const expectedHint = 'Inspect exact field shapes with taxharness_template({ fields: ["form8863"] }).';
+    const invalidInput = {
+      ...BASE_INPUT,
+      form8863: { students: [{ studentWrongField: "Alex", creditType: "aotc", qualifiedExpensesCents: 400_000 }] },
+    };
+    const packet = { taxYear: 2025, lines: [{ form: "f1040", line: "11", amountCents: 0 }] };
+
+    const httpValidate = await callHttpMcpTool("taxharness_validate", { input: invalidInput });
+    expect(httpValidate.isError).toBeUndefined();
+    const httpValidatePayload = payloadOf(httpValidate);
+    expect(httpValidatePayload.ok).toBe(false);
+    expect(ValidKeysSchema.parse(httpValidatePayload.validKeys)["form8863.students"]).toEqual(expectedStudentKeys);
+    expect(httpValidatePayload.hint).toBe(expectedHint);
+
+    const httpTools: Array<{ name: string; args: Record<string, unknown>; prefix?: string }> = [
+      { name: "taxharness_calculate", args: { input: invalidInput } },
+      { name: "taxharness_explain_line", args: { input: invalidInput }, prefix: "input." },
+      { name: "taxharness_diff_returns", args: { before: { input: invalidInput }, after: { input: BASE_INPUT } }, prefix: "before.input." },
+      { name: "taxharness_diff_returns", args: { before: { input: BASE_INPUT }, after: { input: invalidInput } }, prefix: "after.input." },
+      { name: "taxharness_check_gaps", args: { input: invalidInput }, prefix: "input." },
+      { name: "taxharness_second_opinion", args: { input: invalidInput, packet } },
+      { name: "taxharness_reconcile_equity_comp", args: { input: invalidInput } },
+      { name: "taxharness_fill_wallet_basis", args: { input: invalidInput } },
+      { name: "taxharness_inspect_wash_sales", args: { input: invalidInput } },
+    ];
+
+    for (const entry of httpTools) {
+      const result = await callHttpMcpTool(entry.name, entry.args);
+      expect(result.isError, `HTTP ${entry.name}`).toBe(true);
+      const payload = payloadOf(result);
+      expect(payload.error, `HTTP ${entry.name}`).toBe("Invalid TaxReturnInput");
+      const issues = IssuesSchema.parse(payload.issues);
+      expect(issues.length, `HTTP ${entry.name}`).toBeGreaterThan(0);
+      if (entry.prefix) {
+        expect(
+          issues.every((issue) => issue.path.startsWith(entry.prefix ?? "")),
+          `HTTP ${entry.name}`,
+        ).toBe(true);
+      }
+      expect(ValidKeysSchema.parse(payload.validKeys)["form8863.students"], `HTTP ${entry.name}`).toEqual(expectedStudentKeys);
+      expect(payload.hint, `HTTP ${entry.name}`).toBe(expectedHint);
+    }
+
+    const amendResult = await amendReturn({
+      input: invalidInput,
+      amendment: { original: BASE_INPUT, explanation: "Update education credit." },
+    });
+    expect(amendResult.isError).toBe(true);
+    const amendPayload = payloadOf(amendResult);
+    expect(amendPayload.error).toBe("Invalid corrected return input.");
+    const amendIssues = IssuesSchema.parse(amendPayload.issues);
+    expect(amendIssues.every((issue) => issue.path.startsWith("input."))).toBe(true);
+    expect(ValidKeysSchema.parse(amendPayload.validKeys)["form8863.students"]).toEqual(expectedStudentKeys);
+    expect(amendPayload.hint).toBe(expectedHint);
   });
 });
