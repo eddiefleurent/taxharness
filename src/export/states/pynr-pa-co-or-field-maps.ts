@@ -7,7 +7,7 @@ import { CO_DR0104_FIELDS } from "./co-az-md-in-field-maps.js";
 import { applyPa40CreditsAndScheduleWarnings, PA_40_FIELDS } from "./pa-40-field-map.js";
 import { pa40Checkboxes } from "./state-checkbox-maps.js";
 import {
-  apportionedCentsByRatio,
+  apportionedCentsByUncappedRatio,
   apportionmentRatioOf,
   formatRatio4,
   mapStandard,
@@ -209,13 +209,27 @@ export function mapCoDr0104PnFields(
   const ratio = apportionmentRatioOf(s, residency);
   const fedAgi = r.federal.agiCents;
   const worldwideModified = stateLineCents(s, "PN 32") ?? Math.max(0, fedAgi);
-  const coModified = stateLineCents(s, "PN 33") ?? apportionedCentsByRatio(worldwideModified, ratio);
-  const subtractionsFederal = Math.max(0, sumSafeCents([fedAgi, -worldwideModified]));
-  const subtractionsColorado = Math.min(coModified + subtractionsFederal, apportionedCentsByRatio(subtractionsFederal, ratio) || 0);
-  const coAgi = Math.min(
-    Math.max(0, sumSafeCents([coModified, subtractionsColorado])),
-    Math.max(0, sumSafeCents([coModified, subtractionsFederal])),
-  );
+  const coModified = stateLineCents(s, "PN 33") ?? apportionedCentsByUncappedRatio(worldwideModified, ratio);
+  const additionsFederal = Math.max(0, stateLineCents(s, "PN 26") ?? 0);
+  const totalFederal28 = sumSafeCents([fedAgi, additionsFederal]);
+  const subtractionsFederal = Math.max(0, stateLineCents(s, "PN 11") ?? Math.max(0, sumSafeCents([totalFederal28, -worldwideModified])));
+  const rawAdditionsColorado = apportionedCentsByUncappedRatio(additionsFederal, ratio);
+  const rawSubtractionsColorado = apportionedCentsByUncappedRatio(subtractionsFederal, ratio);
+  let coAgi: number;
+  let additionsColorado: number;
+  let totalColorado29: number;
+  let subtractionsColorado: number;
+  if (coModified > 0) {
+    totalColorado29 = sumSafeCents([coModified, rawSubtractionsColorado]);
+    additionsColorado = Math.min(rawAdditionsColorado, totalColorado29);
+    coAgi = sumSafeCents([totalColorado29, -additionsColorado]);
+    subtractionsColorado = rawSubtractionsColorado;
+  } else {
+    coAgi = apportionedCentsByUncappedRatio(Math.max(0, fedAgi), ratio);
+    additionsColorado = rawAdditionsColorado;
+    totalColorado29 = sumSafeCents([coAgi, additionsColorado]);
+    subtractionsColorado = Math.max(rawSubtractionsColorado, totalColorado29);
+  }
   const text: Record<string, string> = {};
   const put = (field: string, cents: number): void => {
     text[field] = w(cents);
@@ -230,10 +244,10 @@ export function mapCoDr0104PnFields(
   put(F.adjustmentsColorado, 0);
   put(F.agiFederal, fedAgi);
   put(F.agiColorado, coAgi);
-  put(F.additionsFederal, 0);
-  put(F.additionsColorado, 0);
-  put(F.totalFederal28, fedAgi);
-  put(F.totalColorado29, coAgi);
+  put(F.additionsFederal, additionsFederal);
+  put(F.additionsColorado, additionsColorado);
+  put(F.totalFederal28, totalFederal28);
+  put(F.totalColorado29, totalColorado29);
   put(F.subtractionsFederal, subtractionsFederal);
   put(F.subtractionsColorado, subtractionsColorado);
   put(F.modifiedFederal, worldwideModified);
@@ -249,14 +263,15 @@ export function mapCoDr0104PnFields(
     if (begin) text[F.beginningSpouse] = begin;
     if (end) text[F.endingSpouse] = end;
   }
-  return {
-    text,
-    checkboxes: {},
-    radios: coDr0104PnRadios(input, residency),
-    warnings: [
-      "CO_DR0104PN_COLUMNS_AGGREGATED: Colorado income detail on Lines 4 through 19 of this PDF export is aggregated on Line 18 (federal) and Line 19 (Colorado) so Lines 20, 21, 24, 25, 32, and 33 equal the engine amounts; verify the income sourcing detail before filing.",
-    ],
-  };
+  const warnings = [
+    "CO_DR0104PN_COLUMNS_AGGREGATED: Colorado income detail on Lines 4 through 19 of this PDF export is aggregated on Line 18 (federal) and Line 19 (Colorado) so Lines 20, 21, 24, 25, 32, and 33 equal the engine amounts; verify the income sourcing detail before filing.",
+    ...(additionsFederal > 0
+      ? [
+          "CO_DR0104PN_ADDITIONS_PRORATED: Colorado column additions on Line 27 of this PDF export are prorated from worldwide additions on Line 26 using the Colorado apportionment ratio because the return input does not provide separate Colorado-sourced additions; verify DR 0104PN Line 27 against your Colorado-source additions before filing.",
+        ]
+      : []),
+  ];
+  return { text, checkboxes: {}, radios: coDr0104PnRadios(input, residency), warnings };
 }
 
 export function mapCoDr0104FieldsPyNr(

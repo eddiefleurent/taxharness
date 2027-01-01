@@ -72,10 +72,11 @@ export const treasuryObligationCentsOf = (input: TaxReturnInputDraft): number =>
     ...includedDivs.map((f) => f.usTreasuryDividendCents ?? 0),
   ]);
 };
-export const apportionedCentsByRatio = (cents: number, ratio: number): number => {
-  const millionths = BigInt(Math.round(Math.min(1, Math.max(0, ratio)) * 1_000_000));
+export const apportionedCentsByUncappedRatio = (cents: number, ratio: number): number => {
+  const millionths = BigInt(Math.round(Math.max(0, ratio) * 1_000_000));
   return Number((BigInt(Math.max(0, cents)) * millionths + 500_000n) / 1_000_000n);
 };
+export const apportionedCentsByRatio = (cents: number, ratio: number): number => apportionedCentsByUncappedRatio(cents, Math.min(1, ratio));
 
 export const ptetAddbackCentsOf = (s: StateReturnResult): number =>
   s.ptetAddbackCents ?? sumSafeCents([stateLineCents(s, "PTET-ADD") ?? 0, stateLineCents(s, "PTET-OOS-ADD") ?? 0]);
