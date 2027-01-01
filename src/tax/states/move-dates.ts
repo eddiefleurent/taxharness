@@ -108,6 +108,16 @@ export function computeMoveDateProration(
   return { ok: true, residentDays, totalDays, apportionmentRatio };
 }
 
+export function resolvePartYearResidentDays(
+  entry: Pick<StateResidency, "residentDays" | "startDate" | "endDate"> | undefined,
+  taxYear: number,
+): number | undefined {
+  if (!entry) return undefined;
+  if (entry.residentDays !== undefined) return entry.residentDays;
+  const proration = computeMoveDateProration(entry.startDate, entry.endDate, taxYear);
+  return proration.ok ? proration.residentDays : undefined;
+}
+
 function countResidentMonthsWithMinDays(
   startDate: string | undefined,
   endDate: string | undefined,

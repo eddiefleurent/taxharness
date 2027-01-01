@@ -8,6 +8,7 @@ import {
   FILED_1040_LINE_SPECS,
   type Filed1040LineKey,
   type Filed1040Lines,
+  form1040CrossCheckLineSpecs,
   ROUNDING_TOLERANCE_CENTS,
 } from "../../src/tax/cross-check-1040.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -81,7 +82,8 @@ function randomResult(rng: SeededRng) {
 }
 
 function renderLine(line: string, cents: number, layout: number): string {
-  const wording = IRS_WORDING[line]!;
+  const canonicalLine = line === "7a" ? "7" : line === "11a" ? "11" : line === "12e" ? "12" : line;
+  const wording = IRS_WORDING[canonicalLine]!;
   const amount = dollars(cents);
   if (layout === 0) return `${wording.text} . . . . . . . . ${wording.box}   ${amount}`;
   if (layout === 1) {
@@ -90,7 +92,7 @@ function renderLine(line: string, cents: number, layout: number): string {
     return `${head}${wording.text.slice(cut < 0 ? 0 : cut + 2)} . . . . ${wording.box}  ${amount}`;
   }
   if (layout === 2) return `Line ${line}: $${amount.replace(/^\((.*)\)$/, "-$1")}`;
-  return `| ${wording.box} | ${LABEL_WORDING[line]} | ${amount} |`;
+  return `| ${wording.box} | ${LABEL_WORDING[canonicalLine]} | ${amount} |`;
 }
 
 function rowByLine(rows: readonly CrossCheckRow[], line: string): CrossCheckRow {
@@ -117,9 +119,10 @@ describe("cross-check diff engine", () => {
         return { result, offsets };
       },
       check: ({ result, offsets }) => {
+        const specs = form1040CrossCheckLineSpecs(result.federal.taxYear);
         const baseline = compareAgainstFiled1040(result, {});
         const filed: Filed1040Lines = {};
-        FILED_1040_LINE_SPECS.forEach((spec, index) => {
+        specs.forEach((spec, index) => {
           const offset = offsets[index]!;
           if (offset !== null) filed[spec.key] = rowByLine(baseline.rows, spec.line).taxHarnessCents - offset;
         });
@@ -168,7 +171,7 @@ describe("cross-check diff engine", () => {
         const mapped = mapForm1040Fields(input, result).text;
         const rendered: string[] = [`Form 1040 ${result.federal.taxYear} U.S. Individual Income Tax Return`];
         const expected = new Map<string, number>();
-        for (const spec of FILED_1040_LINE_SPECS) {
+        for (const spec of form1040CrossCheckLineSpecs(result.federal.taxYear)) {
           const raw = mapped[FIELD_FOR_LINE[spec.key]];
           if (raw === undefined) continue;
           const cents = Math.round(Number(raw.replace(/,/g, "")) * 100);
@@ -232,13 +235,14 @@ describe("sanitized cross-check report", () => {
         const sanitized = buildSanitizedCrossCheckReport(result, filed, tampered);
         const json = JSON.stringify(sanitized);
         for (const secret of secrets) expect(json).not.toContain(secret);
+        const specs = form1040CrossCheckLineSpecs(result.federal.taxYear);
         const allowedStrings = new Set([
           result.filingStatus,
           "match",
           "rounding",
           "mismatch",
           "missing",
-          ...FILED_1040_LINE_SPECS.map((spec) => spec.line),
+          ...specs.map((spec) => spec.line),
         ]);
         const strings: string[] = [];
         JSON.stringify(sanitized, (_key, value: unknown) => {
@@ -248,7 +252,7 @@ describe("sanitized cross-check report", () => {
         for (const value of strings) expect(allowedStrings.has(value)).toBe(true);
         expect(Object.keys(sanitized).sort()).toEqual(["filedTaxYear", "filingStatus", "rows", "summary", "taxYear"]);
         expect(sanitized.summary).toEqual(report.summary);
-        expect(sanitized.rows.map((row) => row.line)).toEqual(FILED_1040_LINE_SPECS.map((spec) => spec.line));
+        expect(sanitized.rows.map((row) => row.line)).toEqual(specs.map((spec) => spec.line));
         for (const row of sanitized.rows)
           expect(Object.keys(row).sort()).toEqual(["diffCents", "filedCents", "line", "status", "taxHarnessCents"]);
       },

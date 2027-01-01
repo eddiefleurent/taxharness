@@ -4,6 +4,7 @@ import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput } from "../../core/schemas.js";
 import { roundStateRatio } from "../apportionment-ratio.js";
 import { stateLines, taxableAfter } from "../brackets.js";
+import { daysInTaxYear, resolvePartYearResidentDays } from "../move-dates.js";
 import type { StateApportionment } from "../part-year-methods.js";
 import type { StateFederalContext, StatutoryStateApportionment } from "../types.js";
 import { vaSettlementLines, vaSettlementParts } from "./va-payments.js";
@@ -83,11 +84,12 @@ export function buildVaApportionment(facts: VaApportionmentFacts): StateApportio
           ],
         };
       }
-      const allDays = input.taxYear % 4 === 0 ? 366 : 365;
+      const allDays = daysInTaxYear(input.taxYear);
+      const residentDays = resolvePartYearResidentDays(entry, input.taxYear);
       const residencyRatio =
-        entry.residentDays === undefined
+        residentDays === undefined
           ? ratio
-          : roundStateRatio({ num: BigInt(Math.min(allDays, entry.residentDays)), den: BigInt(allDays) }, 1_000n);
+          : roundStateRatio({ num: BigInt(Math.min(allDays, residentDays)), den: BigInt(allDays) }, 1_000n);
       const sourcedAgiCents = entry.stateSourceIncomeCents !== undefined ? math.line(entry.stateSourceIncomeCents) : prorate(agiCents);
       const allIncomeWhileResident = sourcedAgiCents > 0 && sourcedAgiCents >= agiCents;
       const exemptionRatio = allIncomeWhileResident ? { num: 1n, den: 1n } : residencyRatio;
@@ -117,11 +119,11 @@ export function buildVaApportionment(facts: VaApportionmentFacts): StateApportio
       };
       const chosen = lowerTax(evaluate(withAgeBenefits, 0), evaluate(withoutAgeBenefits, lowIncomeCreditCents));
       const warnings: EngineWarning[] =
-        entry.residentDays === undefined
+        residentDays === undefined
           ? [
               {
                 code: "VA_RESIDENCY_DAYS_REQUIRED",
-                message: "Enter Virginia residency days to calculate the part-year personal exemption.",
+                message: "Enter Virginia residency days or move dates to calculate the part-year personal exemption.",
               },
             ]
           : [];

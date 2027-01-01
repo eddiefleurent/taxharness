@@ -7,6 +7,7 @@ import {
   residentMonthsAtLeast15Days,
   residentMonthsMoreThan15Days,
   resolveIdahoPartYearMonths,
+  resolvePartYearResidentDays,
   summarizePartYearAllocation,
   validatePartYearMoveDates,
 } from "../../src/tax/states/move-dates.ts";
@@ -21,6 +22,7 @@ export function evalStateMoveDatesRow(vector) {
     const { startDate, endDate } = entry ?? {};
     return {
       proration: computeMoveDateProration(startDate, endDate, year),
+      resolvedResidentDays: resolvePartYearResidentDays(entry, year) ?? null,
       months: resolveIdahoPartYearMonths(entry, year) ?? null,
       estimated: entry ? isIdahoPartYearMonthsEstimated(entry, year) : false,
       m15: residentMonthsAtLeast15Days(startDate, endDate, year),

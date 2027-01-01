@@ -138,23 +138,23 @@ describe("CrossCheckPanel", () => {
     expect(panel.textContent).toContain("Cross-check against a filed 1040");
     expect(panel.open).toBe(false);
     expect(m.container.querySelectorAll('[data-testid^="cross-check-row-"]')).toHaveLength(15);
-    expect(rowText(m, "11")).toContain("$");
-    expect(rowText(m, "11")).toContain("Not entered");
+    expect(rowText(m, "11a")).toContain("$");
+    expect(rowText(m, "11a")).toContain("Not entered");
     expect(query(m, '[data-testid="cross-check-summary"]').textContent).toContain("15 not entered");
     expect(buttonByText(m, "Copy sanitized diff").disabled).toBe(true);
   });
 
   it("shows differences and status badges as filed values are typed", async () => {
     const m = await mount(createElement(CrossCheckPanel, { result }));
-    const agi = taxHarnessCents("11");
+    const agi = taxHarnessCents("11a");
     const tax = taxHarnessCents("24");
-    await typeLine(m, "11", dollarsOf(agi));
+    await typeLine(m, "11a", dollarsOf(agi));
     await typeLine(m, "24", dollarsOf(tax + 100));
     await typeLine(m, "9", dollarsOf(taxHarnessCents("9") - 5000));
     await typeLine(m, "15", "12abc");
 
-    expect(rowText(m, "11")).toContain("Match");
-    expect(query(m, '[data-testid="cross-check-diff-11"]').textContent).toBe("$0.00");
+    expect(rowText(m, "11a")).toContain("Match");
+    expect(query(m, '[data-testid="cross-check-diff-11a"]').textContent).toBe("$0.00");
     expect(rowText(m, "24")).toContain("±$1 Rounding");
     expect(query(m, '[data-testid="cross-check-diff-24"]').textContent).toBe("-$1.00");
     expect(rowText(m, "9")).toContain("Mismatch");
@@ -177,7 +177,7 @@ describe("CrossCheckPanel", () => {
     const hint = query(m, '[data-testid="cross-check-invalid-hint"]');
     expect(hint.textContent).toBe("");
     expect(hint.getAttribute("role")).toBe("status");
-    await typeLine(m, "11", dollarsOf(taxHarnessCents("11")));
+    await typeLine(m, "11a", dollarsOf(taxHarnessCents("11a")));
     expect(buttonByText(m, "Copy sanitized diff").disabled).toBe(false);
     expect(buttonByText(m, "Report this diff").disabled).toBe(false);
 
@@ -190,7 +190,7 @@ describe("CrossCheckPanel", () => {
     expect(buttonByText(m, "Copy sanitized diff").getAttribute("aria-describedby")).toBe(hint.id);
 
     await act(async () => buttonByText(m, "Clear").click());
-    expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-11"]').value).toBe("");
+    expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-11a"]').value).toBe("");
     expect(hint.textContent).toBe("");
     expect(buttonByText(m, "Copy sanitized diff").disabled).toBe(true);
 
@@ -206,12 +206,12 @@ describe("CrossCheckPanel", () => {
 
   it("fills lines from a dropped text file and from pasted text without any upload", async () => {
     const m = await mount(createElement(CrossCheckPanel, { result }));
-    const agi = taxHarnessCents("11");
+    const agi = taxHarnessCents("11a");
     const text = `Form 1040 2025\nFiling Status: Single\n11a Subtract line 10 from line 9. This is your adjusted gross income . . . 11a  ${dollarsOf(agi + 25_000)}\n7a Capital gain or (loss). Attach Schedule D if required . . 7a (3,000)\n`;
     await dropFile(m, new File([text], "return-2025.txt", { type: "text/plain" }));
-    expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-11"]').value).toBe(dollarsOf(agi + 25_000));
-    expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-7"]').value).toBe("-3000");
-    expect(rowText(m, "11")).toContain("Mismatch");
+    expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-11a"]').value).toBe(dollarsOf(agi + 25_000));
+    expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-7a"]').value).toBe("-3000");
+    expect(rowText(m, "11a")).toContain("Mismatch");
     expect(query(m, '[data-testid="cross-check-notice"]').textContent).toContain("filled 2 lines locally");
 
     const paste = query<HTMLTextAreaElement>(m, '[data-testid="cross-check-paste"]');
@@ -308,7 +308,7 @@ describe("CrossCheckPanel", () => {
       }),
     );
     const copied = captureClipboard();
-    await typeLine(m, "11", dollarsOf(taxHarnessCents("11") + 20_000));
+    await typeLine(m, "11a", dollarsOf(taxHarnessCents("11a") + 20_000));
     await act(async () => buttonByText(m, "Copy sanitized diff").click());
     await act(async () => buttonByText(m, "Report this diff").click());
 
@@ -324,7 +324,7 @@ describe("CrossCheckPanel", () => {
     expect(query(m, '[data-testid="cross-check-notice"]').textContent).toContain("Sanitized diff copied");
 
     await act(async () => buttonByText(m, "Clear").click());
-    expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-11"]').value).toBe("");
+    expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-11a"]').value).toBe("");
     expect(buttonByText(m, "Copy sanitized diff").disabled).toBe(true);
   });
 
@@ -357,7 +357,7 @@ describe("CrossCheckPanel", () => {
     expect(copyBtn?.disabled).toBe(true);
     expect(clearBtn?.disabled).toBe(true);
 
-    await typeLine(m, "11", "100000");
+    await typeLine(m, "11a", "100000");
     expect(copyBtn?.disabled).toBe(false);
     expect(clearBtn?.disabled).toBe(false);
     expect(panelButtons().some((button) => button.textContent?.includes("Report this diff"))).toBe(false);
@@ -374,10 +374,10 @@ it("replaces rather than combines independent quick-check imports", async () => 
   const file = (text: string) => new File([text], "return.txt", { type: "text/plain" });
   await dropFile(m, file("Form 1040 2023\nLine 1z: $99,000\nAdjusted gross income  50,000\nTotal tax  5,000\nTaxable income  40,000"));
   expect(query(m, '[data-testid="cross-check-year-warning"]').textContent).toContain("2023");
-  expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-11"]').value).not.toBe("");
+  expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-11a"]').value).not.toBe("");
   await dropFile(m, file("Taxable interest  125\nTotal tax  999\nTaxable income  40,000"));
   expect(m.container.querySelector('[data-testid="cross-check-year-warning"]')).toBeNull();
-  expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-11"]').value).toBe("");
+  expect(query<HTMLInputElement>(m, '[data-testid="cross-check-input-11a"]').value).toBe("");
 });
 
 it("clears mirror overlays and year when replacing a packet with just interest", async () => {
