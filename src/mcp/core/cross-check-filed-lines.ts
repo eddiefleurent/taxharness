@@ -17,12 +17,18 @@ function numericLineAlias(alias: string): boolean {
   return /^\d+[a-z]?$/i.test(alias);
 }
 
-export function lineLookupForYear(taxYear: number, supplementalLines: readonly { line: string; key: string; label?: string }[]) {
+export function lineLookupForYear(
+  taxYear: number,
+  supplementalLines: readonly { line: string; key: string; label?: string; checkboxExpected?: boolean }[],
+) {
   const labels = form1040LineLabels(taxYear);
   const specs = [...form1040CrossCheckLineSpecs(taxYear), { ...qualified, aliases: [] }];
   const keyByAlias = new Map<string, keyof McpLines>();
   const supplementalKeyByAlias = new Map<string, string>();
   const acceptedByLine = new Map<string, AcceptedLine>();
+  const checkboxSupplementalKeys = new Set(
+    supplementalLines.filter((entry) => entry.checkboxExpected !== undefined).map((entry) => entry.key),
+  );
   const accept = (line: string, key: string, label: string | undefined, aliases: readonly string[]) => {
     const existing = acceptedByLine.get(line);
     const mergedAliases = [...new Set([...(existing?.aliases ?? []), ...aliases.filter(numericLineAlias)])];
@@ -64,7 +70,7 @@ export function lineLookupForYear(taxYear: number, supplementalLines: readonly {
   const acceptedLines = [...acceptedByLine.values()].sort((a, b) => a.line.localeCompare(b.line, undefined, { numeric: true }));
   const acceptedSummary =
     'examples: 2a (line2aTaxExemptInterestCents), 20 (line20Schedule3CreditsCents), 25d (line25dWithholdingCents), 26 (line26EstimatedPaymentsCents), 35a (line35aRefundedCents); pass filedLines as {"35a": 188472} or as transfer_sheet rows like [{"form":"Form 1040","line":"35a","amountCents":188472}]';
-  return { keyByAlias, supplementalKeyByAlias, acceptedLines, acceptedSummary };
+  return { keyByAlias, supplementalKeyByAlias, checkboxSupplementalKeys, acceptedLines, acceptedSummary };
 }
 
 const SAFE_KEY = /^[\w ()/-]{1,60}$/;
@@ -108,7 +114,12 @@ export function parseFiledLinesMap(raw: unknown, lookup: LineLookup): ParsedFile
     const resolved = resolveFiledLine(lookup, rawKey);
     if (!resolved) return unknownFiledLine(rawKey, lookup);
     if (resolved.kind === "core") lines[resolved.key] = value;
-    else supplementalLines[resolved.key] = value;
+    else {
+      if (lookup.checkboxSupplementalKeys.has(resolved.key) && value !== 0) {
+        return { ok: false, error: `filedLines value for "${keyLabel(rawKey)}" must be 0 because line 6d represents a checked checkbox.` };
+      }
+      supplementalLines[resolved.key] = value;
+    }
     return null;
   };
   if (Array.isArray(raw)) {

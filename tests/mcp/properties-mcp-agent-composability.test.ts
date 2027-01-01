@@ -157,19 +157,19 @@ describe("MCP agent composability and input-shape ergonomics", () => {
   });
 
   it("does not treat the line 6d checkbox zero as an unchecked numeric amount", () => {
+    const inputFor = (livedApart: boolean): TaxReturnInputDraft => ({
+      taxYear: 2025,
+      filingStatus: "mfs",
+      state: "none",
+      roundingMode: "wholeDollar",
+      mfsLivedApartAllYear: livedApart,
+      federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
+      w2s: [{ id: "w", owner: "primary", employer: "Synthetic Co", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
+      ssa1099s: [{ recipient: "primary", box5NetBenefitsCents: 2_000_000, box6FederalTaxWithheldCents: 0 }],
+    });
     fc.assert(
       fc.property(fc.boolean(), (livedApart) => {
-        const input: TaxReturnInputDraft = {
-          taxYear: 2025,
-          filingStatus: "mfs",
-          state: "none",
-          roundingMode: "wholeDollar",
-          mfsLivedApartAllYear: livedApart,
-          federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
-          w2s: [{ id: "w", owner: "primary", employer: "Synthetic Co", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
-          ssa1099s: [{ recipient: "primary", box5NetBenefitsCents: 2_000_000, box6FederalTaxWithheldCents: 0 }],
-        };
-        const result = dispatchCrossCheck({ input, filedLines: { "6d": 0 } });
+        const result = dispatchCrossCheck({ input: inputFor(livedApart), filedLines: { "6d": 0 } });
         expect(result.isError, result.content[0]?.text).not.toBe(true);
         const payload = payloadOf<{
           rows: Array<{
@@ -191,6 +191,18 @@ describe("MCP agent composability and input-shape ergonomics", () => {
         });
       }),
       { numRuns: 10, seed: 606 },
+    );
+    fc.assert(
+      fc.property(
+        fc.boolean(),
+        fc.integer({ min: -10_000, max: 10_000 }).filter((value) => value !== 0),
+        (livedApart, checkboxCents) => {
+          const result = dispatchCrossCheck({ input: inputFor(livedApart), filedLines: { "6d": checkboxCents } });
+          expect(result.isError).toBe(true);
+          expect(payloadOf<{ error: string }>(result).error).toContain("line 6d represents a checked checkbox");
+        },
+      ),
+      { numRuns: 20, seed: 607 },
     );
   });
 
