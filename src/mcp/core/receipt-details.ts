@@ -6,6 +6,8 @@ type Federal = ReturnType<typeof calculateReturn>["federal"];
 export function penaltyDetails(f: Federal) {
   const form = f.form2210;
   if (!form) return undefined;
+  const irsBillsPenalty = form.letIrsCalculatePenalty === true;
+  const estimate = form.estimatedPenaltyCents ?? null;
   return {
     requiredAnnualPaymentCents: form.requiredAnnualPaymentCents,
     currentYearThresholdCents: form.currentYearThresholdCents,
@@ -14,9 +16,15 @@ export function penaltyDetails(f: Federal) {
     totalPaymentsCents: form.totalPaidCents,
     shortfallCents: form.shortfallCents,
     installments: form.installments,
-    penaltyCents: form.estimatedPenaltyCents ?? null,
+    penaltyCents: irsBillsPenalty ? 0 : estimate,
+    ...(irsBillsPenalty && { letIrsCalculatePenalty: true, estimatedPenaltyIfSelfComputedCents: estimate }),
     safeHarborMet: form.safeHarborMet,
   };
+}
+
+function penaltyNotes(penalty: NonNullable<ReturnType<typeof penaltyDetails>>): string[] {
+  if (penalty.letIrsCalculatePenalty) return ["The IRS figures and bills any penalty; line 38 is left blank."];
+  return penalty.penaltyCents === null ? ["Penalty not calculated."] : [];
 }
 
 export function detailReceipts(f: Federal): CalculationReceipt[] {
@@ -52,7 +60,7 @@ export function detailReceipts(f: Federal): CalculationReceipt[] {
             ]
           : [],
         steps: [{ label, amountCents }],
-        notes: penalty?.penaltyCents === null ? ["Penalty not calculated."] : [],
+        notes: penalty ? penaltyNotes(penalty) : [],
         ...(penalty ? { form2210: penalty } : {}),
       };
     });

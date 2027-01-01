@@ -1,12 +1,16 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as fc from "fast-check";
 import { expect, it } from "vitest";
 import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
-import { dispatchToolCall } from "../../src/mcp/core/tools.js";
+import { dispatchToolCall, MCP_TOOLS } from "../../src/mcp/core/tools.js";
 import { amendReturn } from "../../src/mcp/packet/amend.js";
 import { resolveStdioTools } from "../../src/mcp/server.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { AuditInputSchema, filingReadiness } from "../../src/tax/index.js";
+import { AuditInputSchema, calculateAmendment, filingReadiness } from "../../src/tax/index.js";
 
 const base = { taxYear: 2025, filingStatus: "single", state: "none", roundingMode: "wholeDollar" };
 function read(result: McpToolCallResult) {
@@ -100,6 +104,42 @@ it("keeps advisory-only amendments as manual drafts", async () => {
   );
   expect(report.draft).toBe(true);
   expect(report.warnings.join(" ")).not.toMatch(/unresolved warnings/i);
+  expect(report.warnings.join(" ")).toMatch(/Review the notices/);
+  const outputDir = mkdtempSync(join(tmpdir(), "amend-advisory-"));
+  try {
+    const packet = read(
+      await amendReturn(
+        {
+          input,
+          packet: true,
+          outputDir,
+          amendment: { original: input, previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "income", confirmed: true },
+        },
+        {
+          generatePacket: async (corrected, args) => {
+            const draftReport = calculateAmendment(corrected, args, calculateReturn);
+            return {
+              pdf: new Uint8Array([1]),
+              report: draftReport,
+              forms: [],
+              removedForms: [],
+              warnings: draftReport.warnings,
+              manualSteps: [],
+              diagnostics: [],
+              pageCount: 1,
+              statePackets: [],
+            };
+          },
+        },
+      ),
+    );
+    for (const warnings of [packet.warnings, packet.report.warnings]) {
+      expect(warnings.join(" ")).not.toMatch(/unresolved warnings/i);
+      expect(warnings.join(" ")).toMatch(/Review the notices/);
+    }
+  } finally {
+    rmSync(outputDir, { recursive: true, force: true });
+  }
 });
 it.each(["full_year", "part_year", "nonresident"])("names the NY form for %s", (residency) => {
   const input = AuditInputSchema.parse({
@@ -117,5 +157,56 @@ it.each(["full_year", "part_year", "nonresident"])("names the NY form for %s", (
   });
   expect(calculateReturn(input).warnings.find((w) => w.code === "NY_LOCAL_INCOME_TAX_NOT_INCLUDED")?.message).toContain(
     residency === "full_year" ? "Form IT-201" : "Form IT-203",
+  );
+});
+
+type Schema = { type?: string; enum?: unknown[]; properties?: Record<string, Schema>; additionalProperties?: Schema | boolean };
+function violations(schema: Schema, value: unknown, path: string): string[] {
+  const actual = Array.isArray(value) ? "array" : Number.isInteger(value) ? "integer" : value === null ? "null" : typeof value;
+  if (schema.type && schema.type !== actual) return [`${path}: ${actual} is not ${schema.type}`];
+  if (schema.enum && !schema.enum.includes(value)) return [`${path}: not in enum`];
+  if (actual !== "object") return [];
+  return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) => {
+    const next = schema.properties?.[key] ?? schema.additionalProperties;
+    return typeof next === "object" ? violations(next, child, `${path}.${key}`) : [];
+  });
+}
+const timedInput = (scheduleCNetProfitCents: number) => ({
+  ...base,
+  scheduleCNetProfitCents,
+  form2210: { priorYearTaxCents: 1000000, priorYearAgiCents: 10000000, penaltyTiming: { asOfDate: "2026-04-15", estimatedPayments: [] } },
+});
+const profit = fc.integer({ min: 60000, max: 200000 }).map((dollars) => dollars * 100);
+
+it("returns Form 2210 calculations that satisfy the published output schema", () => {
+  const schema = MCP_TOOLS.find((tool) => tool.name === "taxharness_calculate")?.outputSchema as Schema;
+  fc.assert(
+    fc.property(profit, (cents) => {
+      const result = dispatchToolCall("taxharness_calculate", { input: timedInput(cents) });
+      expect(result.structuredContent).toHaveProperty("federal.form2210.installments");
+      expect(violations(schema, result.structuredContent, "$")).toEqual([]);
+    }),
+    { numRuns: 10 },
+  );
+});
+
+it("charges no penalty on any surface when the IRS figures it", () => {
+  fc.assert(
+    fc.property(profit, (cents) => {
+      const selfComputed = timedInput(cents);
+      const input = { ...selfComputed, form2210: { ...selfComputed.form2210, letIrsCalculatePenalty: true } };
+      const estimate = read(dispatchToolCall("taxharness_calculate", { input: selfComputed })).federal.form2210.penaltyCents;
+      expect(estimate).toBeGreaterThan(0);
+      const expected = { penaltyCents: 0, letIrsCalculatePenalty: true, estimatedPenaltyIfSelfComputedCents: estimate };
+      const { federal } = read(dispatchToolCall("taxharness_calculate", { input }));
+      expect(federal.form2210).toMatchObject(expected);
+      expect(federal.refundOrOwedCents).toBe(federal.totalPaymentsCents - federal.totalTaxCents);
+      const { receipts } = read(dispatchToolCall("taxharness_receipts", { input, detail: "full" }));
+      expect(receipts).toContainEqual(
+        expect.objectContaining({ id: "f2210.penalty", amountCents: 0, form2210: expect.objectContaining(expected) }),
+      );
+      expect(receipts).toContainEqual(expect.objectContaining({ id: "f1040.34_or_37", amountCents: federal.refundOrOwedCents }));
+    }),
+    { numRuns: 10 },
   );
 });

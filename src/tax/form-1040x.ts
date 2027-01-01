@@ -318,7 +318,7 @@ export function calculateAmendment(
       "Complete taxpayer details, dependents, tax method, credit sources, Part II reasons and signatures. Attach the completed corrected return and applicable changed schedules and evidence.",
       "All overpayment is shown as a refund, not applied forward. Review state amendments separately. No submission.",
       ...(before.hasWarnings || after.warnings.length
-        ? ["Review the notices on the original and corrected returns for any action that applies to this amendment."]
+        ? ["One or both calculations have unresolved warnings; review them before relying on this draft."]
         : []),
       ...stateDiff.warnings,
     ],
