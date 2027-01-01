@@ -151,4 +151,165 @@ describe("property: incremental Form 1098 merge does not double-count duplicates
     expect(duplicate.stats.duplicatesSkipped).toBe(1);
     expect(TaxReturnInputSchema.parse(duplicate.taxInput).scheduleA).toEqual(TaxReturnInputSchema.parse(first.taxInput).scheduleA);
   });
+
+  it("seeds corrected Form 1098 totals when incoming Schedule A has non-1098 fields and state withholding", () => {
+    runProperty({
+      name: "form1098-corrected-with-non-1098-schedule-a-and-withholding",
+      runs: 50,
+      baseSeed: 0x1098_2000,
+      generate: (rng) => ({
+        taxYear: rng.pick([2025, 2026] as const),
+        origInterest: rng.cents(100, 60_000),
+        origPrincipal: rng.cents(10_000, 800_000),
+        origPmi: rng.cents(50, 3_000),
+        origPoints: rng.cents(50, 2_000),
+        origPropertyTax: rng.cents(100, 10_000),
+        corrInterest: rng.cents(100, 60_000),
+        corrPrincipal: rng.cents(10_000, 800_000),
+        corrPmi: rng.cents(50, 3_000),
+        corrPoints: rng.cents(50, 2_000),
+        corrPropertyTax: rng.cents(100, 10_000),
+        baseCharity: rng.cents(100, 5_000),
+        incomingCharity: rng.cents(100, 5_000),
+        incomingMedical: rng.cents(100, 5_000),
+        baseStateWithheld: rng.cents(100, 12_000),
+        incomingStateWithheld: rng.cents(100, 12_000),
+      }),
+      check: (tc) => {
+        const base = { ...baseInput(), taxYear: tc.taxYear };
+        const original: Form1098Record = {
+          ...form1098(tc.origInterest, tc.origPrincipal, tc.origPmi, tc.origPoints, tc.origPropertyTax),
+          id: "1098-orig",
+          accountLast4: "4321",
+          corrected: false,
+        };
+        const corrected: Form1098Record = {
+          ...form1098(tc.corrInterest, tc.corrPrincipal, tc.corrPmi, tc.corrPoints, tc.corrPropertyTax),
+          id: "1098-corr",
+          accountLast4: "4321",
+          corrected: true,
+        };
+        const baseW2 = {
+          id: "w2-base",
+          owner: "primary" as const,
+          employer: "Base Corp",
+          box1WagesCents: 10_000_000,
+          box2FedWithheldCents: 1_500_000,
+          box17StateWithheldCents: tc.baseStateWithheld,
+          state: "NC" as const,
+        };
+        const incomingW2 = {
+          id: "w2-inc",
+          owner: "spouse" as const,
+          employer: "Incoming Corp",
+          box1WagesCents: 8_000_000,
+          box2FedWithheldCents: 1_200_000,
+          box17StateWithheldCents: tc.incomingStateWithheld,
+          state: "NC" as const,
+        };
+        const firstScheduleA = {
+          ...mergeForm1098ScheduleA(undefined, [original], tc.baseStateWithheld),
+          charitableCashCents: tc.baseCharity,
+        };
+        const first = mergeDraftBatch(
+          { taxInput: base, audit: [], fileKeys: [], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: { ...base, w2s: [baseW2], form1098s: [original], scheduleA: firstScheduleA }, fileKeys: ["orig-1098.pdf"] },
+        );
+        const merged = mergeDraftBatch(
+          { taxInput: first.taxInput, audit: first.audit, fileKeys: first.fileKeys, importWarnings: first.importWarnings, totalCostUsd: 0 },
+          {
+            taxInput: {
+              ...base,
+              w2s: [incomingW2],
+              form1098s: [corrected],
+              scheduleA: { charitableCashCents: tc.incomingCharity, medicalExpensesCents: tc.incomingMedical },
+            },
+            fileKeys: ["corr-1098.pdf"],
+          },
+        );
+        const parsed = TaxReturnInputSchema.parse(merged.taxInput);
+        expect(parsed.form1098s).toHaveLength(1);
+        expect(parsed.form1098s?.[0]?.corrected).toBe(true);
+        expect(parsed.scheduleA?.mortgageInterestCents).toBe(tc.corrInterest + tc.corrPoints);
+        expect(parsed.scheduleA?.mortgageAverageBalanceCents).toBe(tc.corrPrincipal);
+        expect(parsed.scheduleA?.mortgageInsurancePremiumsCents).toBe(tc.corrPmi);
+        expect(parsed.scheduleA?.realEstateTaxesCents).toBe(tc.corrPropertyTax);
+        expect(parsed.scheduleA?.charitableCashCents).toBe(tc.baseCharity + tc.incomingCharity);
+        expect(parsed.scheduleA?.medicalExpensesCents).toBe(tc.incomingMedical);
+        expect(parsed.scheduleA?.stateAndLocalTaxesCents).toBe(tc.baseStateWithheld + tc.incomingStateWithheld);
+      },
+    });
+  });
+
+  it("does not double-count pre-summed incoming Form 1098 fields and clears base totals on all-zero corrections", () => {
+    runProperty({
+      name: "form1098-corrected-presummed-and-all-zero",
+      runs: 50,
+      baseSeed: 0x1098_3000,
+      generate: (rng) => ({
+        taxYear: rng.pick([2025, 2026] as const),
+        origInterest: rng.cents(100, 60_000),
+        origPrincipal: rng.cents(10_000, 800_000),
+        origPmi: rng.cents(50, 3_000),
+        origPoints: rng.cents(50, 2_000),
+        origPropertyTax: rng.cents(100, 10_000),
+        corrInterest: rng.cents(100, 60_000),
+        corrPrincipal: rng.cents(10_000, 800_000),
+        corrPmi: rng.cents(50, 3_000),
+        corrPoints: rng.cents(50, 2_000),
+        corrPropertyTax: rng.cents(100, 10_000),
+        incomingCharity: rng.cents(100, 5_000),
+      }),
+      check: (tc) => {
+        const base = { ...baseInput(), taxYear: tc.taxYear };
+        const original: Form1098Record = {
+          ...form1098(tc.origInterest, tc.origPrincipal, tc.origPmi, tc.origPoints, tc.origPropertyTax),
+          id: "1098-orig",
+          accountLast4: "9876",
+          corrected: false,
+        };
+        const first = mergeDraftBatch(
+          { taxInput: base, audit: [], fileKeys: [], importWarnings: [], totalCostUsd: 0 },
+          {
+            taxInput: { ...base, form1098s: [original], scheduleA: mergeForm1098ScheduleA(undefined, [original], 0) },
+            fileKeys: ["orig.pdf"],
+          },
+        );
+
+        const corrected: Form1098Record = {
+          ...form1098(tc.corrInterest, tc.corrPrincipal, tc.corrPmi, tc.corrPoints, tc.corrPropertyTax),
+          id: "1098-corr",
+          accountLast4: "9876",
+          corrected: true,
+        };
+        const preSummedIncoming = { ...mergeForm1098ScheduleA(undefined, [corrected], 0), charitableCashCents: tc.incomingCharity };
+        const mergedPreSummed = mergeDraftBatch(
+          { taxInput: first.taxInput, audit: first.audit, fileKeys: first.fileKeys, importWarnings: first.importWarnings, totalCostUsd: 0 },
+          { taxInput: { ...base, form1098s: [corrected], scheduleA: preSummedIncoming }, fileKeys: ["corr-presummed.pdf"] },
+        );
+        const parsedPreSummed = TaxReturnInputSchema.parse(mergedPreSummed.taxInput);
+        expect(parsedPreSummed.scheduleA?.mortgageInterestCents).toBe(tc.corrInterest + tc.corrPoints);
+        expect(parsedPreSummed.scheduleA?.mortgageAverageBalanceCents).toBe(tc.corrPrincipal);
+        expect(parsedPreSummed.scheduleA?.mortgageInsurancePremiumsCents).toBe(tc.corrPmi);
+        expect(parsedPreSummed.scheduleA?.realEstateTaxesCents).toBe(tc.corrPropertyTax);
+        expect(parsedPreSummed.scheduleA?.charitableCashCents).toBe(tc.incomingCharity);
+
+        const allZeroCorrected: Form1098Record = { ...form1098(0, 0, 0, 0, 0), id: "1098-zero", accountLast4: "9876", corrected: true };
+        const mergedZero = mergeDraftBatch(
+          { taxInput: first.taxInput, audit: first.audit, fileKeys: first.fileKeys, importWarnings: first.importWarnings, totalCostUsd: 0 },
+          {
+            taxInput: { ...base, form1098s: [allZeroCorrected], scheduleA: { charitableCashCents: tc.incomingCharity } },
+            fileKeys: ["corr-zero.pdf"],
+          },
+        );
+        const parsedZero = TaxReturnInputSchema.parse(mergedZero.taxInput);
+        expect(parsedZero.form1098s).toHaveLength(1);
+        expect(parsedZero.scheduleA?.mortgageInterestCents).toBe(0);
+        expect(parsedZero.scheduleA?.mortgageAverageBalanceCents).toBeUndefined();
+        expect(parsedZero.scheduleA?.mortgageInsurancePremiumsCents).toBeUndefined();
+        expect(parsedZero.scheduleA?.realEstateTaxesCents).toBeUndefined();
+        expect(parsedZero.scheduleA?.charitableCashCents).toBe(tc.incomingCharity);
+      },
+    });
+  });
 });
