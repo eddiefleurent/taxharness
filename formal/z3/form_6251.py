@@ -151,6 +151,7 @@ def form_6251_model(
             prior_carryforward=amt_f1116_passive.get("priorCarryforward", 0),
             worldwide_gross=_max0(amt_f1116_passive["worldwideGross"] + iso_l + pab_l),
             deduction=amt_deduction,
+            home_mortgage_interest=amt_f1116_passive.get("homeMortgageInterest", 0),
             qdcg=amt_qdcg,
             alloc_ratio_vars=amt_f1116_passive.get("allocRatioVars"),
             ratio_vars=amt_f1116_passive.get("limRatioVars"),

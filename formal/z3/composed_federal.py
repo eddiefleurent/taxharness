@@ -72,8 +72,10 @@ def federal_model(profile, money, mode, table, *, mutant=None, force=False):
         "foreignQdcg": z, "worldwideNcg": gains, "l1": ltcg[0], "l2": ltcg[1],
         "exception": pos(taxable - gains) <= ordinary[3],
     }
+    section68_mort = low(mort, rate(reduction * mort, item_before.as_long(), mode))
     ftc = form_1116_model(
         foreign_tax, gross, taxable_raw, regular, mode, worldwide_gross=gross, deduction=simplify(If(choose_item, z, STANDARD)), qdcg=f1116_qdcg,
+        home_mortgage_interest=simplify(If(choose_item, mort - section68_mort, z)),
     )
     allowed_ftc = simplify(line(foreign_tax, mode) if mutant == "ftc-cap" else ftc["allowedCreditCents"])
     net_regular = simplify(regular - allowed_ftc)
@@ -81,7 +83,10 @@ def federal_model(profile, money, mode, table, *, mutant=None, force=False):
     amt = form_6251_model(
         iso, mtc, taxable_raw, taxable, gains, If(choose_item, -reduction, STANDARD),
         exemption, phaseout, tier, pct, ltcg, z, net_regular, z, mode, pab=z,
-        amt_f1116_passive={"paid": foreign_tax, "foreignPassive": gross, "worldwideGross": gross, "qdcg": f1116_qdcg},
+        amt_f1116_passive={
+            "paid": foreign_tax, "foreignPassive": gross, "worldwideGross": gross, "qdcg": f1116_qdcg,
+            "homeMortgageInterest": simplify(If(choose_item, mort, z)),
+        },
         amt_deduction=z,
     )
     ptc = form_8962_model(YEAR, STATUS, "contiguous", IntVal(1), agi, z, z, BoolVal(False), mode,
