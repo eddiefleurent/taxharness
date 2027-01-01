@@ -200,4 +200,61 @@ describe("native recursion isolation", () => {
     },
     30_000,
   );
+
+  it.each(["executeCode", "runCodeInWorker"])(
+    "preserves stack-limit failure when a nested callback discards the runtime during bridge handling in %s",
+    async (entry) => {
+      const evil = 'const evil = { get y() { return eval("(".repeat(4000) + "1" + ")".repeat(4000)); } };';
+      const innerTriggers = {
+        log: "try { console.log(evil); } catch {}",
+        call: 'try { taxharness.call("taxharness_calculate", evil); } catch {}',
+        search: "try { taxharness.search(evil); } catch {}",
+      };
+      const outerShapes: Array<[string, (trigger: string) => string]> = [
+        ["returnGetter", (t) => `${evil} return { get x() { ${t} return 1; } };`],
+        ["throwNameGetter", (t) => `${evil} throw { get name() { ${t} return "CustomError"; }, message: "benign" };`],
+        ["throwMessageGetter", (t) => `${evil} throw { name: "CustomError", get message() { ${t} return "benign"; } };`],
+        [
+          "throwDetailsGetter",
+          (t) =>
+            `${evil} const e = new Error("benign"); Object.defineProperty(e, "details", { get() { ${t} return { ok: true }; } }); throw e;`,
+        ],
+        ["logGetter", (t) => `${evil} console.log({ get x() { ${t} return "ok"; } }); return 1;`],
+        ["callArgsGetter", (t) => `${evil} await taxharness.call("taxharness_calculate", { get x() { ${t} return 1; } }); return 1;`],
+        ["searchQueryGetter", (t) => `${evil} await taxharness.search({ get x() { ${t} return 1; } }); return 1;`],
+      ];
+      const nestedCases = Object.fromEntries(
+        outerShapes.flatMap(([outerName, build]) =>
+          Object.entries(innerTriggers).map(([innerName, trigger]) => [`${outerName}:${innerName}`, build(trigger)]),
+        ),
+      );
+      const run = await runBunScript(`
+        import { CODE_LIMITS, executeCode } from "./src/mcp/sandbox/code-execute.ts";
+        import { runCodeInWorker } from "./src/mcp/sandbox/code-sandbox.ts";
+        const invoke = async (code) => {
+          const response = await ${entry}(
+            code,
+            { call: async () => ({ ok: true, data: {} }), search: async () => ({ ok: true, data: {} }) },
+            CODE_LIMITS,
+          );
+          return { failed: Boolean(response.isError), ...JSON.parse(response.content[0].text) };
+        };
+        for (const [name, code] of Object.entries(${JSON.stringify(nestedCases)})) {
+          console.log(JSON.stringify([name, await invoke(code), await invoke("return 42;")]));
+        }
+      `);
+      expect(run.code, run.stderr).toBe(0);
+      const rows = run.stdout
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(rows.map(([name]) => name)).toEqual(Object.keys(nestedCases));
+      for (const [name, failure, recovery] of rows) {
+        expect.soft(failure, name).toEqual({ failed: true, error: "Script exceeded the stack limit.", calls: [], logs: [] });
+        expect.soft(recovery, name).toEqual({ failed: false, result: 42, calls: [], logs: [] });
+      }
+      expect(run.stderr).toBe("");
+    },
+    30_000,
+  );
 });

@@ -79,12 +79,18 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
   const bridge = installGuestBridge(ctx);
   session.handles.push(bridge.serializeJson, bridge.formatLog, bridge.extractError);
   session.bridge = bridge;
+  const isDiscarded = () => session.discardModule;
   const runHostBridge = <T>(fn: () => T): { ok: true; value: T } | { ok: false } => {
+    if (session.discardModule) return { ok: false };
     try {
       return { ok: true, value: fn() };
     } catch (err) {
       if (isHostStackOverflowError(err)) {
         session.abort(new ScriptLimitError(runtimeFailure(session, err)));
+        return { ok: false };
+      }
+      if (err instanceof ScriptLimitError && session.discardModule) {
+        session.abort(err);
         return { ok: false };
       }
       throw err;
@@ -162,7 +168,7 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
     if (nameHandle === undefined || ctx.typeof(nameHandle) !== "string") {
       return rejectAsync("taxharness.call needs a tool name and an arguments object.");
     }
-    const nameBridge = runHostBridge(() => serializeFromGuest(ctx, session.bridge, nameHandle, MAX_TOOL_NAME_BYTES, 1));
+    const nameBridge = runHostBridge(() => serializeFromGuest(ctx, session.bridge, nameHandle, MAX_TOOL_NAME_BYTES, 1, isDiscarded));
     if (!nameBridge.ok) return;
     const nameResult = nameBridge.value;
     if (!nameResult.ok || typeof nameResult.value !== "string") {
@@ -175,7 +181,9 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
       if (ctx.typeof(argsHandle) !== "object") {
         return rejectAsync("taxharness.call needs a tool name and an arguments object.");
       }
-      const argsBridge = runHostBridge(() => serializeFromGuest(ctx, session.bridge, argsHandle, maxCallArgsBytes, MAX_SERIALIZE_DEPTH));
+      const argsBridge = runHostBridge(() =>
+        serializeFromGuest(ctx, session.bridge, argsHandle, maxCallArgsBytes, MAX_SERIALIZE_DEPTH, isDiscarded),
+      );
       if (!argsBridge.ok) return;
       const argsResult = argsBridge.value;
       if (!argsResult.ok) {
@@ -213,7 +221,7 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
     let query: unknown;
     if (queryHandle !== undefined && ctx.typeof(queryHandle) !== "undefined") {
       const queryBridge = runHostBridge(() =>
-        serializeFromGuest(ctx, session.bridge, queryHandle, MAX_SEARCH_ARG_BYTES, MAX_SERIALIZE_DEPTH),
+        serializeFromGuest(ctx, session.bridge, queryHandle, MAX_SEARCH_ARG_BYTES, MAX_SERIALIZE_DEPTH, isDiscarded),
       );
       if (!queryBridge.ok) return;
       const queryResult = queryBridge.value;
@@ -225,7 +233,7 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
     let category: unknown;
     if (categoryHandle !== undefined && ctx.typeof(categoryHandle) !== "undefined") {
       const categoryBridge = runHostBridge(() =>
-        serializeFromGuest(ctx, session.bridge, categoryHandle, MAX_SEARCH_ARG_BYTES, MAX_SERIALIZE_DEPTH),
+        serializeFromGuest(ctx, session.bridge, categoryHandle, MAX_SEARCH_ARG_BYTES, MAX_SERIALIZE_DEPTH, isDiscarded),
       );
       if (!categoryBridge.ok) return;
       const categoryResult = categoryBridge.value;
@@ -255,7 +263,7 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
   const log = ctx.newFunction("log", (...args) => {
     if (session.finished) return;
     if (session.logs.length < limits.maxLogs) {
-      const line = runHostBridge(() => formatGuestLog(ctx, session.bridge, args, limits.maxLogChars));
+      const line = runHostBridge(() => formatGuestLog(ctx, session.bridge, args, limits.maxLogChars, isDiscarded));
       if (line.ok) session.logs.push(line.value);
     } else session.droppedLogs += 1;
   });

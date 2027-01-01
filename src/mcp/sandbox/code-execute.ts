@@ -40,10 +40,12 @@ export function resolveCodeLimits(env: Readonly<Record<string, string | undefine
 
 async function runScript(session: SandboxSession, code: string, limits: CodeLimits, deadline: number): Promise<unknown> {
   const { ctx } = session;
+  const isDiscarded = () => session.discardModule;
   const evaluated = ctx.evalCode(`(async () => {\n${code}\n})()`, "taxharness-code.js");
   if (session.discardModule) throw new ScriptLimitError(STACK_LIMIT_ERROR);
   if (evaluated.error) {
-    const guestError = readGuestError(ctx, session.bridge, evaluated.error, deadline, memoryFull(session));
+    const guestError = readGuestError(ctx, session.bridge, evaluated.error, deadline, memoryFull(session), isDiscarded);
+    if (session.discardModule) throw new ScriptLimitError(STACK_LIMIT_ERROR);
     safeDispose(evaluated.error);
     throw new ScriptLimitError(guestError.message, guestError.details);
   }
@@ -61,11 +63,13 @@ async function runScript(session: SandboxSession, code: string, limits: CodeLimi
     const result = await Promise.race([settled, timeout, session.fatal]);
     if (session.discardModule) throw new ScriptLimitError(STACK_LIMIT_ERROR);
     if (result.error) {
-      const guestError = readGuestError(ctx, session.bridge, result.error, deadline, memoryFull(session));
+      const guestError = readGuestError(ctx, session.bridge, result.error, deadline, memoryFull(session), isDiscarded);
+      if (session.discardModule) throw new ScriptLimitError(STACK_LIMIT_ERROR);
       safeDispose(result.error);
       throw new ScriptLimitError(guestError.message, guestError.details);
     }
-    const serialized = serializeFromGuest(ctx, session.bridge, result.value, limits.maxResultBytes, MAX_SERIALIZE_DEPTH);
+    const serialized = serializeFromGuest(ctx, session.bridge, result.value, limits.maxResultBytes, MAX_SERIALIZE_DEPTH, isDiscarded);
+    if (session.discardModule) throw new ScriptLimitError(STACK_LIMIT_ERROR);
     safeDispose(result.value);
     if (!serialized.ok) {
       if (serialized.reason === "limit") {
