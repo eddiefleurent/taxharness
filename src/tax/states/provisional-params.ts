@@ -106,9 +106,12 @@ export const PROVISIONAL_2026_PARAMS: Record<Provisional2026WarningCode, Provisi
     state: "MD",
     taxYear: 2026,
     parameter: "MD_CDCC_AGI_CAP",
-    status: "carried_over",
+    status: "confirmed",
     message:
-      "The 2026 Maryland child and dependent care credit AGI cap uses 2025 limits ($112,100 single / $174,300 MFJ). Verify indexed 2026 Form 502CR limits before filing.",
+      "Maryland 2026 Form 502CR confirms child and dependent care credit AGI limits of $115,700 individual / $179,850 joint and refundable limits of $62,900 individual / $94,350 joint.",
+    sourceCitation: "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/502cr.pdf",
+    publicationTitle: "2026 Maryland Form 502CR, Part B and Worksheet 21B",
+    verifiedDate: "2027-01-01",
   },
   MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE: {
     code: "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE",

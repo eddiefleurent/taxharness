@@ -558,7 +558,7 @@ describe("Southeast & Plains statutory fixes (GA, KS, KY, NC, OK, VA)", () => {
     expect(result.state.lines.find((l) => l.line === "16")?.amountCents).toBe(6_080_000);
   });
 
-  it("MD: CDCC 2025 MFJ boundary at $174,300 and AGI caps never decrease 2022-2026", () => {
+  it("MD: Form 502CR eligibility boundaries for 2022-2026 and 2026 Worksheet 21B refund limits", () => {
     const mdCdcc = (taxYear: TaxYear, status: "single" | "mfj", agiCents: number, withCare: boolean) => {
       const draft = baseReturn("MD", taxYear, status, agiCents, {
         federalDependentCredits: { dependents: [{ age: 10, qualifyingChildUnder17: true }] },
@@ -583,10 +583,14 @@ describe("Southeast & Plains statutory fixes (GA, KS, KY, NC, OK, VA)", () => {
     expect(cdccCredit(2025, "mfj", d(174_300))).toBeGreaterThan(0);
     expect(cdccCredit(2025, "mfj", d(174_300) + 1)).toBe(0);
     const caps = {
-      single: [d(92_000), d(103_650), d(109_300), d(112_100), d(112_100)],
-      mfj: [d(143_000), d(161_100), d(169_900), d(174_300), d(174_300)],
+      single: [d(92_000), d(103_650), d(109_300), d(112_100), d(115_700)],
+      mfj: [d(143_000), d(161_100), d(169_900), d(174_300), d(179_850)],
     } as const;
+    const refundCaps = { single: d(62_900), mfj: d(94_350) };
     for (const status of ["single", "mfj"] as const) {
+      const refundable = (agi: number) => mdCdcc(2026, status, agi, true).state.absorbedRefundableCreditsCents ?? 0;
+      expect(refundable(refundCaps[status])).toBeGreaterThan(0);
+      expect(refundable(refundCaps[status] + 1)).toBe(0);
       caps[status].forEach((cap, idx) => {
         expect(cdccCredit((idx + 2022) as TaxYear, status, cap)).toBeGreaterThan(0);
         expect(cdccCredit((idx + 2022) as TaxYear, status, cap + 1)).toBe(0);

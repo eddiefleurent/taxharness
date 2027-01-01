@@ -20,7 +20,7 @@ const MD_CARE_LIMITS: Record<TaxYear, Record<"single" | "mfj", MdCareLimits>> = 
   2023: { single: limits(103_650, 56_300), mfj: limits(161_100, 84_500) },
   2024: { single: limits(109_300, 59_400), mfj: limits(169_900, 89_100) },
   2025: { single: limits(112_100, 60_900), mfj: limits(174_300, 91_400) },
-  2026: { single: limits(112_100, 62_400), mfj: limits(174_300, 93_650) },
+  2026: { single: limits(115_700, 62_900), mfj: limits(179_850, 94_350) },
 };
 const MD_2024_INDIVIDUAL_THOUSAND_STEPS_START = 103_001;
 
