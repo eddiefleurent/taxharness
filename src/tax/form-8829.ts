@@ -300,7 +300,8 @@ export function calculateSimplifiedForm8829(
 ): Form8829Result | undefined {
   if (!input) return undefined;
   const owner = input.owner ?? defaultOwner;
-  const ownerProfitCents = owner === "primary" ? primaryTentativeProfitCents : params.includesSpouseWages ? spouseTentativeProfitCents : 0;
+  if (owner === "spouse" && !params.includesSpouseWages) return undefined;
+  const ownerProfitCents = owner === "primary" ? primaryTentativeProfitCents : spouseTentativeProfitCents;
   const grossIncomeLimitCents = Math.max(0, ownerProfitCents);
   const method = resolveForm8829Method(input);
   if (method === "regular") {

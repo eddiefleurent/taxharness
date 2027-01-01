@@ -10,6 +10,7 @@ import {
   txfScheduleEWithDepreciation,
   txfTaxableStateRefundCents,
 } from "../federal/txf-deductions.js";
+import { txfScheduleCManualEntryNotices } from "../federal/txf-schedule-c.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import { expandExportInput } from "../parse-export-input.js";
 import { buildCategorizedTxfRecordsFromExpanded, type TxfCategoryId } from "../txf/txf-records.js";
@@ -72,6 +73,7 @@ const TXF_FALLBACK_KEYS: readonly (keyof TaxReturnInputDraft)[] = [
   "scheduleCExpensesCents",
   "spouseScheduleCNetProfitCents",
   "scheduleCBusinesses",
+  "oilGasBreaks",
   "scheduleA",
   "itemizedDeductionsCents",
   "form1098s",
@@ -319,5 +321,8 @@ export function describeTxfCoverage(
       `TXF carries computed deduction totals only; attach ${parts.join(" and ")}${placement} in desktop tax software.`,
     );
   }
+  manualEntryNotices.push(
+    ...txfScheduleCManualEntryNotices(expandedInput, includesSpouse, result?.federal.roundingMode ?? expandedInput.roundingMode, result),
+  );
   return { hasRecords: categories.length > 0, categories, formLabels, coveredFormStepKeys, manualEntryNotices };
 }

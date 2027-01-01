@@ -29,14 +29,14 @@ export function txfScheduleCAdjustments(result: TaxCalculationResult | undefined
   const primaryDepreciationCents = Math.max(0, form4562?.primaryScheduleCDepreciationCents ?? 0);
   const spouseDepreciationCents = includesSpouse ? Math.max(0, form4562?.spouseScheduleCDepreciationCents ?? 0) : 0;
   const primaryHomeOfficeCents = form8829?.owner === "primary" ? Math.max(0, form8829.deductionCents) : 0;
-  const spouseHomeOfficeCents = includesSpouse && form8829?.owner === "spouse" ? Math.max(0, form8829.deductionCents) : 0;
+  const spouseHomeOfficeCents = form8829?.owner === "spouse" ? Math.max(0, form8829.deductionCents) : 0;
   return {
     primaryDepreciationCents,
     spouseDepreciationCents,
     primaryHomeOfficeCents,
     spouseHomeOfficeCents,
     primaryExtraCents: sumSafeCents([primaryDepreciationCents, primaryHomeOfficeCents]),
-    spouseExtraCents: sumSafeCents([spouseDepreciationCents, spouseHomeOfficeCents]),
+    spouseExtraCents: includesSpouse ? sumSafeCents([spouseDepreciationCents, spouseHomeOfficeCents]) : 0,
   };
 }
 

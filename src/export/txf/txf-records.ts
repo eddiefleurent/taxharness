@@ -3,11 +3,12 @@ import { isCalendarDate } from "../../tax/core/guards.js";
 import { w2TotalLocalWithheldCents } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { taxParamsFor } from "../../tax/core/params.js";
-import { type CapitalLot, computeScheduleCBusinessAmounts, type RoundingMode, type TaxReturnInput } from "../../tax/core/schemas.js";
+import type { CapitalLot, RoundingMode, TaxReturnInput } from "../../tax/core/schemas.js";
 import { form8949Lots } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { reconcileTxfBasisAdjustments, txfCostBasisCents, txfWashCents } from "../federal/txf-capital-amounts.js";
 import { txfScheduleCAdjustments } from "../federal/txf-deductions.js";
+import { txfScheduleCBusinesses } from "../federal/txf-schedule-c.js";
 import { expandExportInput } from "../parse-export-input.js";
 import {
   form1098ERecords,
@@ -233,12 +234,12 @@ function scheduleARecords(input: TaxReturnInput): TxfRecord[] {
   );
 }
 
-function scheduleCRecords(input: TaxReturnInput, result?: TaxCalculationResult): TxfRecord[] {
+function scheduleCRecords(input: TaxReturnInput, mode: RoundingMode, result?: TaxCalculationResult): TxfRecord[] {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   const adjustments = txfScheduleCAdjustments(result, includesSpouse);
-  const businesses = input.scheduleCBusinesses ?? [];
-  const firstPrimaryBizIdx = businesses.findIndex((b) => b.owner !== "spouse");
-  const firstSpouseBizIdx = includesSpouse ? businesses.findIndex((b) => b.owner === "spouse") : -1;
+  const businesses = txfScheduleCBusinesses(input, includesSpouse, mode, result);
+  const firstPrimaryBizIdx = businesses.findIndex((b) => b.business.owner !== "spouse");
+  const firstSpouseBizIdx = includesSpouse ? businesses.findIndex((b) => b.business.owner === "spouse") : -1;
   const block1IsSpouse = input.scheduleCOwner === "spouse";
   const block1Included = includesSpouse || !block1IsSpouse;
   const block1Gross = block1Included ? Math.max(input.scheduleCNetProfitCents, 0) : 0;
@@ -287,13 +288,12 @@ function scheduleCRecords(input: TaxReturnInput, result?: TaxCalculationResult):
     copy += 1;
     records.push(...summaryRecords([[302, extraPrimaryScalar]], line, "Schedule C", copy));
   }
-  for (const [bizIndex, business] of businesses.entries()) {
-    if (business.owner === "spouse" && !includesSpouse) continue;
+  for (const entry of businesses) {
+    const { business, index: bizIndex, resolved, baseExpenseTotalCents } = entry;
     line += 1;
-    const amounts = computeScheduleCBusinessAmounts(business);
+    const amounts = resolved.amounts;
     const expenseTotal = sumSafeCents([
-      amounts.totalExpensesCents,
-      amounts.homeOfficeCents,
+      baseExpenseTotalCents,
       bizIndex === primaryBizExtraIdx ? adjustments.primaryExtraCents : 0,
       bizIndex === spouseBizExtraIdx ? adjustments.spouseExtraCents : 0,
     ]);
@@ -324,7 +324,7 @@ export function buildCategorizedTxfRecordsFromExpanded(
     form_8949: capitalRecords(input, mode, labelFn),
     form_1099_r: retirementRecords(input),
     form_1099_nec: necRecords(input),
-    schedule_c: scheduleCRecords(input, result),
+    schedule_c: scheduleCRecords(input, mode, result),
     schedule_a: scheduleARecords(input),
     schedule_e: scheduleERecords(input, mode, result),
     k1: k1TxfRecords(input, labelFn),
