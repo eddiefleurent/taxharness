@@ -135,12 +135,15 @@ describe("compact template and tool search defaults", () => {
       fc.property(fc.subarray(names, { minLength: 2, maxLength: names.length }), (selected) => {
         const compact = searchTools(registered, { names: selected });
         const full = searchTools(registered, { names: selected, detail: "full" });
+        const requested = searchTools(registered, { names: selected, includeSchema: true });
+        const requestedMatches = (requested.structuredContent?.matches ?? []) as Array<Record<string, unknown>>;
         const compactMatches = (compact.structuredContent?.matches ?? []) as Array<Record<string, unknown>>;
         const fullMatches = (full.structuredContent?.matches ?? []) as Array<Record<string, unknown>>;
         expect(compactMatches).toHaveLength(selected.length);
         expect(bytes(textOf(compact))).toBeLessThan(bytes(textOf(full)));
         for (const match of compactMatches) {
-          expect(match.inputSchema).toEqual(expect.any(Object));
+          expect(match.argKeys).toEqual(expect.any(Object));
+          expect(match.inputSchema).toBeUndefined();
           expect(match.title).toBeUndefined();
           expect(match.annotations).toBeUndefined();
           expect(match.outputSchema).toBeUndefined();
@@ -150,16 +153,16 @@ describe("compact template and tool search defaults", () => {
           expect(match.annotations).toEqual(expect.any(Object));
           expect(match.title).toBe(originals.get(String(match.name))?.title);
         }
-        const open = compactMatches.find((match) => match.name === "taxharness_workspace_open");
+        const open = requestedMatches.find((match) => match.name === "taxharness_workspace_open");
         if (selected.includes("taxharness_workspace_open")) {
           expect(JSON.stringify(open?.inputSchema)).toContain("partYearStates");
         }
-        const patch = compactMatches.find((match) => match.name === "taxharness_workspace_patch");
+        const patch = requestedMatches.find((match) => match.name === "taxharness_workspace_patch");
         if (selected.includes("taxharness_workspace_patch")) {
           expect(JSON.stringify(patch?.inputSchema)).toContain("box3UsTreasuryInterestCents");
           expect(JSON.stringify(patch?.inputSchema)).toContain("box4FedWithheldCents");
         }
-        const cross = compactMatches.find((match) => match.name === "taxharness_cross_check");
+        const cross = requestedMatches.find((match) => match.name === "taxharness_cross_check");
         if (selected.includes("taxharness_cross_check")) {
           expect(JSON.stringify(cross?.inputSchema)).toContain("line13ScheduleOneADeductionCents");
         }

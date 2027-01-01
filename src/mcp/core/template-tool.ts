@@ -99,7 +99,7 @@ function lookupFieldSchemas(
       : { fieldSchemas }),
     ...(listAll
       ? {
-          hint: 'fields: ["*"] lists all available field names in availableFields with empty fieldSchemas. Call taxharness_template with specific names (e.g. fields: ["w2s", "form1099Rs"]) to inspect their schemas.',
+          hint: 'fields: ["*"] lists all available field names in availableFields with empty fieldSchemas. Call taxharness_template with specific names (e.g. fields: ["w2s", "form1099Rs"]) to inspect their schemas. Dotted/indexed paths work too (e.g. "form8863.students", "scheduleCBusinesses[0].otherExpenses"). Default detail: "compact" returns compact signatures, not 30-50 KB schema dumps.',
         }
       : {}),
     ...(unknownFieldCount > 0 ? { unknownFieldCount, unknownFieldIndices } : {}),

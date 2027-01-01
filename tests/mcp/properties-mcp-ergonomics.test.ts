@@ -146,7 +146,7 @@ describe("MCP ergonomics and schema improvements", () => {
     expect(batch.payload.total).toBe(2);
     const matchList = Array.isArray(batch.payload.matches) ? batch.payload.matches.map(asRecord) : [];
     expect(matchList.map((m) => m.name)).toEqual(["taxharness_calculate", "taxharness_hub_list"]);
-    expect(matchList.every((m) => asRecord(m.inputSchema).type === "object")).toBe(true);
+    expect(matchList.every((m) => asRecord(m.argKeys).intent === "string" && m.inputSchema === undefined)).toBe(true);
     expect(batch.payload.notFound).toEqual(["taxharness_nonexistent"]);
 
     const noSchema = parsePayload(searchTools(registered, { names: ["taxharness_hub_list"], includeSchema: false }));

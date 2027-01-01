@@ -5,7 +5,7 @@ import { validateStdioToolArgs } from "./io/stdio-envelope.js";
 import type { HostOutcome } from "./sandbox/code-execute.js";
 import { CODE_LIMITS, type CodeLimits } from "./sandbox/code-execute.js";
 import { CODE_EXECUTE_TOOL, runCodeInWorker } from "./sandbox/code-sandbox.js";
-import { compactSearchSchema } from "./search-compact.js";
+import { argumentSummary, compactSearchSchema } from "./search-compact.js";
 import type { StdioToolDispatcher, StdioToolOutcome } from "./stdio-dispatch.js";
 import { lookupToolsByName, rankTools } from "./tool-search.js";
 
@@ -66,7 +66,7 @@ function buildToolSearchTool(categories: readonly ToolCategory[]): McpToolDefini
   return {
     name: "taxharness_tool_search",
     title: "Search TaxHarness tools",
-    description: `Search TaxHarness tools by question or keyword. Areas: ${categories.join(", ")}. No query: browse every tool by area. Gives input schemas for names, includeSchema or <=3 matches. Run one with taxharness_tool_call, or chain several in taxharness_code_execute.`,
+    description: `Search TaxHarness tools by question or keyword. Areas: ${categories.join(", ")}. No query: browse every tool by area. Gives compact argKeys; pass detail: "full" or includeSchema: true for nested JSON Schema. Run one with taxharness_tool_call; batch reads in taxharness_code_execute.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -89,7 +89,7 @@ const TOOL_CALL_TOOL: McpToolDefinition = {
   name: "taxharness_tool_call",
   title: "Call a TaxHarness tool",
   description:
-    "Run a TaxHarness tool by exact name with its arguments. Same validation, local path guards and result as a direct call. Get names and schemas from taxharness_tool_search.",
+    "Run a TaxHarness tool by exact name with its arguments. Same validation, path guards and result as a direct call. Get names and args from taxharness_tool_search.",
   inputSchema: {
     type: "object",
     properties: { name: { type: "string", maxLength: MAX_TOOL_NAME_LENGTH }, arguments: { type: "object" } },
@@ -108,7 +108,10 @@ export function discoveryToolsFor(registered: readonly McpToolDefinition[]): rea
 const META_NAMES = new Set(DISCOVERY_TOOLS.map((tool) => tool.name));
 const MAX_MATCHES = 10;
 const SCHEMA_MATCH_LIMIT = 3;
+const ARG_KEYS_NOTE = 'argKeys gives argument types; pass detail: "full" for full JSON Schema.';
+const BARE_NOTE = 'Pass names: [...] for argKeys; add detail: "full" for full JSON Schema.';
 
+type SchemaView = "none" | "args" | "schema";
 type ToolMode = "compact" | "full";
 
 export function resolveToolMode(
@@ -148,11 +151,11 @@ function browse(tools: readonly McpToolDefinition[]): McpToolCallResult {
   return toolResult({
     total: tools.length,
     areas,
-    next: "Search with query or category for input schemas; run a tool with taxharness_tool_call.",
+    next: 'Search with query, names or category for argKeys; add detail: "full" for full JSON Schema, then run a tool with taxharness_tool_call.',
   });
 }
 
-function formatSearchMatch(tool: McpToolDefinition, withSchema: boolean, detail: "compact" | "full") {
+function formatSearchMatch(tool: McpToolDefinition, view: SchemaView, detail: ToolMode) {
   const full = detail === "full";
   return {
     name: tool.name,
@@ -160,11 +163,22 @@ function formatSearchMatch(tool: McpToolDefinition, withSchema: boolean, detail:
     ...(full && tool.title && { title: tool.title }),
     description: tool.description,
     ...(full && { annotations: tool.annotations }),
-    ...(withSchema && {
+    ...(view === "args" && argumentSummary(tool.inputSchema)),
+    ...(view === "schema" && {
       inputSchema: full ? tool.inputSchema : compactSearchSchema(tool.inputSchema, SCHEMA_DESCRIPTION_TOOLS.has(tool.name)),
     }),
-    ...(full && withSchema && tool.outputSchema && { outputSchema: tool.outputSchema }),
+    ...(full && view === "schema" && tool.outputSchema && { outputSchema: tool.outputSchema }),
   };
+}
+
+function searchNote(mode: ToolMode, includeSchema: boolean, shown: number, detailedCount: number): string | undefined {
+  if (shown === 0) return "No tools matched. Omit query to browse every tool by area.";
+  if (includeSchema) return undefined;
+  if (mode === "compact") return detailedCount > 0 ? ARG_KEYS_NOTE : BARE_NOTE;
+  if (shown <= detailedCount) return undefined;
+  return detailedCount > 0
+    ? "Pass names: [...] or includeSchema: true for input schemas on remaining matches."
+    : "Pass names: [...] or includeSchema: true for input schemas.";
 }
 
 export function searchTools(registered: readonly McpToolDefinition[], args: Record<string, unknown>): McpToolCallResult {
@@ -181,6 +195,7 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
   if (detail !== undefined && detail !== "compact" && detail !== "full") return fail('detail must be "compact" or "full".');
   if (verbose !== undefined && typeof verbose !== "boolean") return fail("verbose must be a boolean.");
   const mode = detail === "full" || verbose === true ? "full" : "compact";
+  const defaultView: SchemaView = mode === "full" || includeSchema === true ? "schema" : "args";
   const tools = mode === "full" ? registered : compactToolDefinitions(registered);
   if (names !== undefined) {
     if (
@@ -191,11 +206,12 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
       return fail("names must be an array of up to 20 tool name strings.");
     }
     const { found, notFound } = lookupToolsByName(tools, names);
-    const withSchema = includeSchema !== false;
+    const view = includeSchema === false ? "none" : defaultView;
     return toolResult({
       total: found.length,
-      matches: found.map((tool) => formatSearchMatch(tool, withSchema, mode)),
+      matches: found.map((tool) => formatSearchMatch(tool, view, mode)),
       ...(notFound.length > 0 && { notFound }),
+      ...(view === "args" && found.length > 0 && { next: ARG_KEYS_NOTE }),
     });
   }
   const text = (query ?? "").trim();
@@ -203,27 +219,19 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
   const inArea = tools.filter((tool) => category === undefined || toolCategory(tool.name) === category);
   const ranked = rankTools(inArea, text, toolCategory);
   const shown = ranked.slice(0, MAX_MATCHES);
-  const schemaLimit =
+  const detailedCount =
     includeSchema === false
       ? 0
-      : includeSchema === true
+      : includeSchema === true || (mode === "compact" && text.length > 0)
         ? shown.length
         : text.length > 0 || ranked.length <= SCHEMA_MATCH_LIMIT
           ? SCHEMA_MATCH_LIMIT
           : 0;
+  const next = searchNote(mode, includeSchema === true, shown.length, detailedCount);
   return toolResult({
     total: ranked.length,
-    matches: shown.map((tool, index) => formatSearchMatch(tool, index < schemaLimit, mode)),
-    ...(ranked.length === 0
-      ? { next: "No tools matched. Omit query to browse every tool by area." }
-      : includeSchema !== true && shown.length > schemaLimit
-        ? {
-            next:
-              schemaLimit > 0
-                ? "Pass names: [...] or includeSchema: true for input schemas on remaining matches."
-                : "Pass names: [...] or includeSchema: true for input schemas.",
-          }
-        : {}),
+    matches: shown.map((tool, index) => formatSearchMatch(tool, index < detailedCount ? defaultView : "none", mode)),
+    ...(next && { next }),
   });
 }
 

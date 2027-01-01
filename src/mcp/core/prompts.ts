@@ -70,9 +70,9 @@ function message(text: string): { description: string; messages: McpPromptMessag
 }
 
 const COMPACT_MODE_NOTE =
-  "If tools/list shows only taxharness_tool_search, taxharness_tool_call and taxharness_code_execute, run the tools below through taxharness_tool_call; pass names: [...] to taxharness_tool_search to fetch all needed input schemas in one batch call.";
+  'If tools/list shows only taxharness_tool_search, taxharness_tool_call and taxharness_code_execute, run the tools below through taxharness_tool_call; call taxharness_tool_search with names: [...] for compact argKeys summaries, and add detail: "full" (or includeSchema: true) for full nested JSON Schema such as taxharness_workspace_patch.';
 const COMPACT_MODE_ACTIVE_NOTE =
-  "Compact tool mode is active: tools/list exposes only taxharness_tool_search, taxharness_tool_call, and taxharness_code_execute. Pass names: [...] to taxharness_tool_search to batch-fetch needed input schemas, run the tools below through taxharness_tool_call, or chain read-only local tools in taxharness_code_execute.";
+  'Compact tool mode is active: tools/list exposes only taxharness_tool_search, taxharness_tool_call, and taxharness_code_execute. Call taxharness_tool_search with names: [...] for compact argKeys summaries, or add detail: "full" (or includeSchema: true) for full nested JSON Schema such as taxharness_workspace_patch; run the tools below through taxharness_tool_call, or chain read-only local tools in taxharness_code_execute.';
 
 function withCompactNote(rawLines: readonly string[], compact: boolean | undefined): string[] {
   const filtered = rawLines.filter(Boolean);

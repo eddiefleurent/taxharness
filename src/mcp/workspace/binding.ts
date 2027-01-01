@@ -303,7 +303,7 @@ export async function resolveInitialWorkspaceInput(
     return { ok: true, input: read.input, ...(read.snapshot ? { snapshot: read.snapshot } : {}) };
   }
   if (args.taxYear === undefined) return { ok: true, input: null };
-  const blank: Record<string, unknown> = { taxYear: args.taxYear, roundingMode: "cents" };
+  const blank: Record<string, unknown> = { taxYear: args.taxYear, roundingMode: "wholeDollar" };
   for (const field of setupFields) if (args[field] !== undefined) blank[field] = args[field];
   return { ok: true, input: blank };
 }

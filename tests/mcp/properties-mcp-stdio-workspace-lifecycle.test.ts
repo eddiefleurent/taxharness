@@ -75,7 +75,7 @@ describe("unified stdio MCP workspace lifecycle and argument validation", () => 
       expect(opened.revision).toBe(1);
 
       const openedStatus = await client.call("taxharness_workspace_status", { workspace: "ca-return", includeInput: true });
-      expect(openedStatus.input).toMatchObject({ state: "CA", filingStatus: "single", roundingMode: "cents" });
+      expect(openedStatus.input).toMatchObject({ state: "CA", filingStatus: "single", roundingMode: "wholeDollar" });
 
       const ingested = await client.call("taxharness_ingest_files", {
         workspace: "ca-return",
@@ -87,7 +87,7 @@ describe("unified stdio MCP workspace lifecycle and argument validation", () => 
       expect(ingested.workspace).toBe("ca-return");
       expect(ingested.revision).toBe(2);
       expect(ingested.counts).toMatchObject({ capitalLots: 1 });
-      expect(ingested.input).toMatchObject({ state: "CA", roundingMode: "cents" });
+      expect(ingested.input).toMatchObject({ state: "CA", roundingMode: "wholeDollar" });
 
       const extracted = await client.call("taxharness_submit_extraction", {
         workspace: "ca-return",
@@ -100,7 +100,7 @@ describe("unified stdio MCP workspace lifecycle and argument validation", () => 
       expect(extracted.revision).toBe(3);
       expect(extracted.appliedCount).toBe(1);
       const mergedDraft = TaxReturnInputSchema.parse(extracted.draft);
-      expect(mergedDraft).toMatchObject({ state: "CA", filingStatus: "single", roundingMode: "cents" });
+      expect(mergedDraft).toMatchObject({ state: "CA", filingStatus: "single", roundingMode: "wholeDollar" });
       expect(mergedDraft.w2s).toHaveLength(1);
       expect(mergedDraft.capitalLots).toHaveLength(1);
 
@@ -115,7 +115,7 @@ describe("unified stdio MCP workspace lifecycle and argument validation", () => 
       expect(secondOpinion.rows).toHaveProperty("0.deltaCents", 0);
 
       const amendment = {
-        original: { taxYear: 2025, filingStatus: "single", state: "CA", roundingMode: "cents" },
+        original: { taxYear: 2025, filingStatus: "single", state: "CA", roundingMode: "wholeDollar" },
         previouslyAdjusted: false,
         paidCents: 0,
         overpaymentCents: 0,
@@ -146,7 +146,7 @@ describe("unified stdio MCP workspace lifecycle and argument validation", () => 
       expect(rolled.continuity).toMatchObject({ sourceYear: 2025 });
 
       const rolledStatus = await client.call("taxharness_workspace_status", { workspace: "ca-2026", includeInput: true });
-      expect(rolledStatus.input).toMatchObject({ roundingMode: "cents" });
+      expect(rolledStatus.input).toMatchObject({ roundingMode: "wholeDollar" });
     } finally {
       await client.stop();
     }

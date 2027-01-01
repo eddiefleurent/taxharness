@@ -11,7 +11,7 @@ See the live tool and resource matrix in [skills/README.md](../skills/README.md#
 
 Local stdio starts in **compact mode** by default so `tools/list` returns only three discovery tools (~2 KB instead of ~32 KB):
 
-- `taxharness_tool_search` — browse or search tools by area and inspect their JSON schemas.
+- `taxharness_tool_search` — browse or search tools by area for compact `argKeys` summaries; pass `detail: "full"` (or `includeSchema: true`) when full nested JSON Schema is needed (for example, `taxharness_workspace_patch`).
 - `taxharness_tool_call` — invoke any tool by name with identical validation and path guards.
 - `taxharness_code_execute` — run a short async JavaScript snippet in a QuickJS WebAssembly sandbox to chain read-only local tool calls and return compact results.
 

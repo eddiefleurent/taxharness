@@ -252,11 +252,9 @@ describe("Ledger workspace storage boundary", () => {
     expect(status.input).toMatchObject({ taxYear: 2025, filingStatus: "single", state: "TX" });
     expect(status.input).not.toHaveProperty("federalDependentCredits");
     expect(status.blockingReasons).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "CENTS_ESTIMATE" }),
-        expect.objectContaining({ code: "DEPENDENT_CREDIT_DEPENDENT_ROSTER" }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ code: "DEPENDENT_CREDIT_DEPENDENT_ROSTER" })]),
     );
+    expect(status.blockingReasons).not.toEqual(expect.arrayContaining([expect.objectContaining({ code: "CENTS_ESTIMATE" })]));
   });
   it("opens a workspace inside an existing empty folder without touching its parent", async () => {
     const root = tempRoot();

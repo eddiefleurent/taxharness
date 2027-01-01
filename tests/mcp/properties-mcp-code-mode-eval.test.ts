@@ -363,7 +363,7 @@ describe("MCP Code Mode clean-agent eval invariants", () => {
           'const byQuery = await taxharness.search({ query: "1099-INT" });',
           'const byPositional = await taxharness.search("1099", "investor");',
           "return {",
-          "  byNames: byNames.matches.map((m) => ({ name: m.name, hasSchema: m.inputSchema !== undefined })),",
+          "  byNames: byNames.matches.map((m) => ({ name: m.name, lean: m.argKeys !== undefined && m.inputSchema === undefined })),",
           "  byCategoryAllHaveSchemas: byCategory.matches.length > 3 && byCategory.matches.every((m) => m.inputSchema !== undefined),",
           "  byQuery: byQuery.matches.map((m) => m.name),",
           "  byPositional: byPositional.matches.map((m) => m.name),",
@@ -374,7 +374,7 @@ describe("MCP Code Mode clean-agent eval invariants", () => {
       const searchResult = z
         .object({
           result: z.object({
-            byNames: z.array(z.object({ name: z.string(), hasSchema: z.boolean() })),
+            byNames: z.array(z.object({ name: z.string(), lean: z.boolean() })),
             byCategoryAllHaveSchemas: z.boolean(),
             byQuery: z.array(z.string()),
             byPositional: z.array(z.string()),
@@ -382,8 +382,8 @@ describe("MCP Code Mode clean-agent eval invariants", () => {
         })
         .parse(objSearch.payload).result;
       expect(searchResult.byNames).toEqual([
-        { name: "taxharness_calculate", hasSchema: true },
-        { name: "taxharness_validate", hasSchema: true },
+        { name: "taxharness_calculate", lean: true },
+        { name: "taxharness_validate", lean: true },
       ]);
       expect(searchResult.byCategoryAllHaveSchemas).toBe(true);
       expect(searchResult.byQuery).toEqual(["taxharness_ingest_files", "taxharness_submit_extraction"]);
