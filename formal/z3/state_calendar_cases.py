@@ -112,6 +112,7 @@ def move_expected(row):
     days, months = e.get("residentDays"), e.get("residentMonths")
     estimated = False
     m15 = m16 = None
+    resolved_days = days
     if isinstance(span, str):
         result = dict(ok=False, error=span)
         if months is None and days is not None:
@@ -120,6 +121,8 @@ def move_expected(row):
     else:
         start, end = span
         n = (end-start).days+1
+        if resolved_days is None:
+            resolved_days = n
         counts = [0]*12
         for i in range(n):
             counts[(start+timedelta(days=i)).month-1] += 1
@@ -149,7 +152,7 @@ def move_expected(row):
     allocation = dict(partYearCount=len(parts), totalPercent=pct/100, remainingPercent=(10000-pct)/100,
                       totalResidentDays=resident, daysInYear=total, isBalanced=pct == 10000)
     start = parse(e.get("startDate"))
-    return dict(proration=result, months=months, estimated=estimated, m15=m15, m16=m16,
+    return dict(proration=result, resolvedDays=resolved_days, months=months, estimated=estimated, m15=m15, m16=m16,
                 doy=start.timetuple().tm_yday if start else None,
                 iso=(date(year, 1, 1)+timedelta(days=row.get("probe", 1)-1)).isoformat(),
                 validation=dict(byState=errors, overlaps=overlaps, hasErrors=bool(errors)), allocation=allocation)
