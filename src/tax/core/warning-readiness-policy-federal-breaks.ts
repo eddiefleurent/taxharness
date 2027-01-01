@@ -185,4 +185,18 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm prior eligible gain",
     confirmedSummary: "QSBS prior eligible gain confirmed",
   },
+  FORM_2210_BOX_E_ALLOCATION_ESTIMATE: {
+    disposition: "confirmable",
+    manualStep:
+      "Enter form2210.priorYearJointTaxAllocationRatio to allocate prior-year joint tax for Form 2210 Box E, or confirm that using 100% of prior-year joint tax is accurate.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Form 2210 Box E prior-year joint tax allocation confirmed",
+  },
+  SSA_1099_NEGATIVE_NET_BENEFITS_REVIEW: {
+    disposition: "confirmable",
+    manualStep:
+      "Review IRS Pub. 915 and IRC section 1341 repayment rules for negative SSA-1099 Box 5 net benefits (taxable Social Security is $0), or confirm that no additional repayment relief applies.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Negative SSA-1099 net benefits and IRC section 1341 rules reviewed",
+  },
 } satisfies Record<string, WarningReadinessPolicy>;
