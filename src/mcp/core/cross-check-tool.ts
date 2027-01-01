@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { calculateReturn } from "../../tax/engine.js";
-import { compareAgainstFiled1040, FILED_1040_LINE_SPECS, type Filed1040Lines, parseFiled1040LinesFromText } from "../../tax/index.js";
+import { compareAgainstFiled1040, type Filed1040Lines, form1040CrossCheckLineSpecs, parseFiled1040LinesFromText } from "../../tax/index.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import { labelsFrom, parseTaxInput } from "./parse-input.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
@@ -14,26 +14,28 @@ const ROUNDING_TOLERANCE_CENTS = 100;
 
 const qualified = { key: "line3aQualifiedDividendsCents", line: "3a", label: "Qualified dividends" } as const;
 type McpLines = Filed1040Lines & { line3aQualifiedDividendsCents?: number };
-const specs = [...FILED_1040_LINE_SPECS, { ...qualified, aliases: [] }];
-const LINE_KEY_BY_ALIAS = new Map<string, keyof McpLines>(
-  specs.flatMap((spec) => [
-    [spec.key, spec.key],
-    ...[spec.line, ...(spec.aliases ?? [])].flatMap((alias): [string, keyof McpLines][] => [
-      [alias, spec.key],
-      [alias.toLowerCase(), spec.key],
-      [`line${alias}`, spec.key],
-      [`line${alias}`.toLowerCase(), spec.key],
+function lineLookupForYear(taxYear: number) {
+  const specs = [...form1040CrossCheckLineSpecs(taxYear), { ...qualified, aliases: [] }];
+  const keyByAlias = new Map<string, keyof McpLines>(
+    specs.flatMap((spec) => [
+      [spec.key, spec.key],
+      ...[spec.line, ...(spec.aliases ?? [])].flatMap((alias): [string, keyof McpLines][] => [
+        [alias, spec.key],
+        [alias.toLowerCase(), spec.key],
+        [`line${alias}`, spec.key],
+        [`line${alias}`.toLowerCase(), spec.key],
+      ]),
     ]),
-  ]),
-);
-
-const ACCEPTED_LINES = specs.map((spec) => ({
-  line: spec.line,
-  ...(spec.aliases ? { aliases: spec.aliases } : {}),
-  key: spec.key,
-  label: spec.label,
-}));
-const ACCEPTED_SUMMARY = ACCEPTED_LINES.map((entry) => `${[entry.line, ...(entry.aliases ?? [])].join("/")} (${entry.key})`).join(", ");
+  );
+  const acceptedLines = specs.map((spec) => ({
+    line: spec.line,
+    ...(spec.aliases ? { aliases: spec.aliases } : {}),
+    key: spec.key,
+    label: spec.label,
+  }));
+  const acceptedSummary = acceptedLines.map((entry) => `${[entry.line, ...(entry.aliases ?? [])].join("/")} (${entry.key})`).join(", ");
+  return { keyByAlias, acceptedLines, acceptedSummary };
+}
 const FILED_TEXT_HINT =
   "No Form 1040 lines were found in filedText. Pass plain text such as `pdftotext -layout return.pdf -` output of the filed Form 1040 (lines like '1z Add lines 1a through 1h ... 85,000'), or pass structured filedLines keyed by Form 1040 line number or Filed1040Lines key.";
 const SAFE_KEY = /^[A-Za-z0-9_]{1,40}$/;
@@ -80,7 +82,8 @@ function keyLabel(key: string): string {
 
 function parseFiledLinesMap(
   raw: unknown,
-): { ok: true; lines: McpLines } | { ok: false; error: string; acceptedKeys?: typeof ACCEPTED_LINES } {
+  lookup: ReturnType<typeof lineLookupForYear>,
+): { ok: true; lines: McpLines } | { ok: false; error: string; acceptedKeys?: ReturnType<typeof lineLookupForYear>["acceptedLines"] } {
   if (!isRecord(raw))
     return { ok: false, error: "filedLines must be an object mapping Form 1040 line numbers or Filed1040Lines keys to integer cents." };
   const lines: McpLines = {};
@@ -92,12 +95,12 @@ function parseFiledLinesMap(
       lines.taxYear = value;
       continue;
     }
-    const resolved = LINE_KEY_BY_ALIAS.get(key) ?? LINE_KEY_BY_ALIAS.get(key.toLowerCase());
+    const resolved = lookup.keyByAlias.get(key) ?? lookup.keyByAlias.get(key.toLowerCase());
     if (!resolved) {
       return {
         ok: false,
-        error: `Unknown filedLines key "${keyLabel(key)}". Accepted keys: ${ACCEPTED_SUMMARY}, taxYear.`,
-        acceptedKeys: ACCEPTED_LINES,
+        error: `Unknown filedLines key "${keyLabel(key)}". Accepted keys: ${lookup.acceptedSummary}, taxYear.`,
+        acceptedKeys: lookup.acceptedLines,
       };
     }
     lines[resolved] = value;
@@ -123,8 +126,9 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
     textLineCount = Object.keys(fromText).filter((key) => key !== "taxYear").length;
     filed = { ...fromText };
   }
+  const lookup = lineLookupForYear(parsed.data.taxYear);
   if (env.data.filedLines !== undefined) {
-    const parsedLines = parseFiledLinesMap(env.data.filedLines);
+    const parsedLines = parseFiledLinesMap(env.data.filedLines, lookup);
     if (!parsedLines.ok) {
       return toolResult(
         { error: parsedLines.error, ...(parsedLines.acceptedKeys ? { acceptedKeys: parsedLines.acceptedKeys } : {}) },
@@ -165,7 +169,7 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
   const comparedCount = report.summary.matchedCount + report.summary.roundingCount + report.summary.mismatchCount;
   if (comparedCount === 0 && hints.length === 0) {
     hints.push(
-      `No Form 1040 line values were provided to compare. Pass at least one line in filedLines (${ACCEPTED_SUMMARY}) or filedText.`,
+      `No Form 1040 line values were provided to compare. Pass at least one line in filedLines (${lookup.acceptedSummary}) or filedText.`,
     );
   }
   return toolResult({
