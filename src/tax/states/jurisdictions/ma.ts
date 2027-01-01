@@ -17,7 +17,7 @@ import {
   taxableAfter,
 } from "../brackets.js";
 import { maSeniorCircuitBreakerWarnings } from "../credit-advisory-warnings.js";
-import { dayOfYear, parseIsoDate } from "../move-dates.js";
+import { daysInTaxYear, resolvePartYearResidentDays } from "../move-dates.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
@@ -251,17 +251,8 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
         ratioScale: 10_000n,
         calculate(entry, ratio) {
           const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
-          const allDays = input.taxYear % 4 === 0 ? 366 : 365;
-          const dateDays = (() => {
-            if (!entry.startDate || !entry.endDate) return undefined;
-            const s = parseIsoDate(entry.startDate);
-            const e = parseIsoDate(entry.endDate);
-            if (!s || !e || s.year !== input.taxYear || e.year !== input.taxYear) return undefined;
-            const sd = dayOfYear(entry.startDate);
-            const ed = dayOfYear(entry.endDate);
-            return sd !== null && ed !== null && ed >= sd ? ed - sd + 1 : undefined;
-          })();
-          const resolvedResidentDays = entry.residentDays ?? dateDays;
+          const allDays = daysInTaxYear(input.taxYear);
+          const resolvedResidentDays = resolvePartYearResidentDays(entry, input.taxYear);
           const exemptionRatio =
             entry.residency === "part_year" && resolvedResidentDays !== undefined
               ? roundStateRatio({ num: BigInt(Math.min(allDays, resolvedResidentDays)), den: BigInt(allDays) }, 10_000n)
