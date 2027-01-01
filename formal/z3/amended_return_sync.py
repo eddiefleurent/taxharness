@@ -47,9 +47,9 @@ def settle_state(next_tax, next_refund, next_owed, paid, overpayment, mode, *, r
     }
 
 
-def state_missing_payment(changed, has_tax_or_refund, has_entry):
-    """A calculated state requires payment history iff it changed, has nonzero tax/refund/owed, and has no entry."""
-    return And(changed, has_tax_or_refund, Not(has_entry))
+def state_missing_payment(changed, has_tax_or_refund, has_entry, *, is_added=BoolVal(False)):
+    """A calculated state requires payment history iff not added, changed, has nonzero tax/refund/owed, and has no entry."""
+    return And(Not(is_added), changed, has_tax_or_refund, Not(has_entry))
 
 
 def on_either_return(before, after, *, corrected_only=False):
@@ -97,13 +97,16 @@ def prove_state_settlement():
     expect_counterexample("state settlement omitting wholeDollar rounding leaves fractional prior payment cents", [
         *domain, Not(And(unrounded["priorPaidCents"] % 100 == 0, unrounded["priorOverpaymentCents"] % 100 == 0)),
     ])
-    changed, has_tax_or_refund, has_entry = Bools("st_changed st_has_tax st_has_entry")
-    gate = state_missing_payment(changed, has_tax_or_refund, has_entry)
-    prove("missing state payment flag holds iff changed, nonzero tax/refund/owed, and omitted entry", [
-        gate != And(changed, has_tax_or_refund, Not(has_entry)),
+    changed, has_tax_or_refund, has_entry, is_added = Bools("st_changed st_has_tax st_has_entry st_is_added")
+    gate = state_missing_payment(changed, has_tax_or_refund, has_entry, is_added=is_added)
+    prove("missing state payment flag holds iff not added, changed, nonzero tax/refund/owed, and omitted entry", [
+        gate != And(Not(is_added), changed, has_tax_or_refund, Not(has_entry)),
     ])
     expect_counterexample("dropping has_tax_or_refund warns on zero-tax changed state", [
-        changed, Not(has_tax_or_refund), Not(has_entry), And(changed, Not(has_entry)) != gate,
+        Not(is_added), changed, Not(has_tax_or_refund), Not(has_entry), And(changed, Not(has_entry)) != gate,
+    ])
+    expect_counterexample("dropping Not(is_added) blocks newly added state without prior payment history", [
+        is_added, changed, has_tax_or_refund, Not(has_entry), And(changed, has_tax_or_refund, Not(has_entry)) != gate,
     ])
 
 
@@ -180,40 +183,53 @@ def expected_states(baseline_input, before, after, mode, state_payments):
     states, state_warnings = [], []
     for code in codes:
         old, nxt = a_map.get(code), c_map.get(code)
-        residency = residency_for(after, code)
+        corrected_residency = residency_for(after, code)
         prior_residency = residency_for(baseline_input, code)
-        if (old or {}).get("status") != "calculated" or (nxt or {}).get("status") != "calculated":
-            changed = (old or {}).get("status") != (nxt or {}).get("status") or prior_residency != residency
+        old_calc = (old or {}).get("status") == "calculated"
+        nxt_calc = (nxt or {}).get("status") == "calculated"
+        if not old_calc and not nxt_calc:
+            changed = (old or {}).get("status") != (nxt or {}).get("status") or prior_residency != corrected_residency
             states.append({
-                "code": code, "residency": residency, "changed": changed,
+                "code": code, "residency": corrected_residency, "changed": changed,
                 "taxChangeCents": None, "netChangeCents": None, "rows": [], "settlement": None, "missingPaymentHistory": False,
             })
             continue
-        rows = diff_state_lines(old.get("lines", ()), nxt.get("lines", ()))
-        tax_change = nxt["totalTaxCents"] - old["totalTaxCents"]
-        net_change = nxt["refundCents"] - nxt["amountOwedCents"] - old["refundCents"] + old["amountOwedCents"]
+        change_kind = "added" if not old_calc else "removed" if not nxt_calc else "modified"
+        residency = prior_residency if change_kind == "removed" else corrected_residency
+        old_tax = old["totalTaxCents"] if old_calc else 0
+        old_refund = old["refundCents"] if old_calc else 0
+        old_owed = old["amountOwedCents"] if old_calc else 0
+        nxt_tax = nxt["totalTaxCents"] if nxt_calc else 0
+        nxt_refund = nxt["refundCents"] if nxt_calc else 0
+        nxt_owed = nxt["amountOwedCents"] if nxt_calc else 0
+        rows = diff_state_lines(old.get("lines", ()) if old_calc else (), nxt.get("lines", ()) if nxt_calc else ())
+        tax_change = nxt_tax - old_tax
+        net_change = nxt_refund - nxt_owed - old_refund + old_owed
         has_entry = state_payments is not None and code in state_payments
         entry = state_payments[code] if has_entry else {"paidCents": 0, "overpaymentCents": 0}
         settlement = concrete_values(settle_state(
-            IntVal(nxt["totalTaxCents"]), IntVal(nxt["refundCents"]), IntVal(nxt["amountOwedCents"]),
+            IntVal(nxt_tax), IntVal(nxt_refund), IntVal(nxt_owed),
             IntVal(entry["paidCents"]), IntVal(entry["overpaymentCents"]), mode,
         ))
-        changed = tax_change != 0 or net_change != 0 or prior_residency != residency or any(r["changeCents"] != 0 for r in rows)
-        has_tax_or_refund = any(
-            v != 0
-            for v in (
-                old["totalTaxCents"], nxt["totalTaxCents"],
-                old["refundCents"], nxt["refundCents"],
-                old["amountOwedCents"], nxt["amountOwedCents"],
-            )
-        )
-        missing = concrete_values({"v": state_missing_payment(BoolVal(changed), BoolVal(has_tax_or_refund), BoolVal(has_entry))})["v"]
+        changed = change_kind != "modified" or tax_change != 0 or net_change != 0 or prior_residency != residency or any(r["changeCents"] != 0 for r in rows)
+        has_tax_or_refund = any(v != 0 for v in (old_tax, nxt_tax, old_refund, nxt_refund, old_owed, nxt_owed))
+        missing = concrete_values({
+            "v": state_missing_payment(BoolVal(changed), BoolVal(has_tax_or_refund), BoolVal(has_entry), is_added=BoolVal(change_kind == "added")),
+        })["v"]
         if missing:
             state_warnings.append(
                 f"Missing amendment.statePayments.{code}: {code} state settlement assumes $0 previously paid and $0 previously refunded. Provide amendment.statePayments.{code} = {{ paidCents, overpaymentCents }} to match the original {code} filing."
             )
+        if change_kind == "added":
+            state_warnings.append(
+                f"State {code} was newly added on the amended return. File an original {code} state return separately from federal Form 1040-X."
+            )
+        if change_kind == "removed":
+            state_warnings.append(
+                f"State {code} was removed from the amended return. File a zeroed {code} amended return or withdrawal request separately from federal Form 1040-X if a prior {code} return was submitted."
+            )
         states.append({
-            "code": code, "residency": residency, "changed": changed,
+            "code": code, "residency": residency, "changeKind": change_kind, "changed": changed,
             "taxChangeCents": tax_change, "netChangeCents": net_change,
             "rows": rows, "settlement": settlement, "missingPaymentHistory": missing,
         })

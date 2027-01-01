@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { preflightAmendmentExport } from "../../src/export/f1040x-preflight.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { calculateAmendment } from "../../src/tax/index.js";
+import { AuditInputSchema, calculateAmendment, statesMissingPaymentHistory } from "../../src/tax/index.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const halfUpDollars = (cents: number): number => Number((BigInt(cents) + 50n) / 100n) * 100;
@@ -138,6 +139,198 @@ describe("state amendment settlement", () => {
           calculateReturn,
         );
         expect(noTax.warnings.some((w) => w.includes("statePayments"))).toBe(false);
+        expect(noTax.states[0]?.settlement).toBeNull();
+        expect(noTax.states[0]?.changeKind).toBeUndefined();
+      },
+    });
+  });
+
+  it("computes one-sided settlements, advisory warnings, and preflight checks for added states across rounding modes", () => {
+    runProperty({
+      name: "added calculated state settles against zero baseline and passes packet preflight",
+      runs: 30,
+      baseSeed: 0x1040_5003,
+      generate: (rng) => ({
+        state: rng.pick(["CA", "NJ", "NC", "IL"] as const),
+        wagesDollars: rng.int(45_000, 120_000),
+        stateWithheldDollars: rng.int(1_500, 6_000),
+        includePriorPayments: rng.bool(),
+        paidCents: rng.cents(0, 1_500),
+        overpaymentCents: rng.cents(0, 1_500),
+        roundingMode: rng.pick(["cents", "wholeDollar"] as const),
+      }),
+      check: ({ state, wagesDollars, stateWithheldDollars, includePriorPayments, paidCents, overpaymentCents, roundingMode }) => {
+        const fedWithheldCents = Math.round(wagesDollars * 0.25) * 100;
+        const original = AuditInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode,
+          state: "none",
+          federalDependentCredits: { dependents: [] },
+          w2s: [
+            { id: "w1", owner: "primary", employer: "Acme", box1WagesCents: wagesDollars * 100, box2FedWithheldCents: fedWithheldCents },
+          ],
+        });
+        const corrected = AuditInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode,
+          state,
+          federalDependentCredits: { dependents: [] },
+          w2s: [
+            {
+              id: "w1",
+              owner: "primary",
+              employer: "Acme",
+              box1WagesCents: wagesDollars * 100,
+              box2FedWithheldCents: fedWithheldCents,
+              state,
+              box16StateWagesCents: wagesDollars * 100,
+              box17StateWithheldCents: stateWithheldDollars * 100,
+            },
+          ],
+        });
+        const statePayments = includePriorPayments ? { [state]: { paidCents, overpaymentCents } } : undefined;
+        const amendArgs = {
+          original,
+          previouslyAdjusted: false,
+          paidCents: 0,
+          overpaymentCents: 0,
+          ...(statePayments ? { statePayments } : {}),
+          reason: "other" as const,
+          confirmed: true as const,
+        };
+        const afterState = calculateReturn(corrected).state;
+        const report = calculateAmendment(corrected, amendArgs, calculateReturn);
+        const st = report.states.find((item) => item.code === state);
+        if (!st?.settlement) throw new Error(`expected one-sided settlement for added ${state}`);
+        const shown = roundingMode === "wholeDollar" ? halfUpDollars : (cents: number) => cents;
+        const priorPaid = includePriorPayments ? shown(paidCents) : 0;
+        const priorOver = includePriorPayments ? shown(overpaymentCents) : 0;
+        const expectedNet = afterState.refundCents - afterState.amountOwedCents + priorPaid - priorOver;
+
+        expect(st.changeKind).toBe("added");
+        expect(st.changed).toBe(true);
+        expect(st.missingPaymentHistory).toBe(false);
+        expect(st.taxChangeCents).toBe(afterState.totalTaxCents);
+        expect(st.netChangeCents).toBe(afterState.refundCents - afterState.amountOwedCents);
+        expect(st.rows.length).toBeGreaterThan(0);
+        for (const row of st.rows) {
+          expect(row.originalCents).toBe(0);
+          expect(row.changeCents).toBe(row.correctedCents);
+        }
+        expect(st.settlement.correctedTaxCents).toBe(afterState.totalTaxCents);
+        expect(st.settlement.priorPaidCents).toBe(priorPaid);
+        expect(st.settlement.priorOverpaymentCents).toBe(priorOver);
+        expect(st.settlement.additionalRefundCents).toBe(Math.max(0, expectedNet));
+        expect(st.settlement.additionalOwedCents).toBe(Math.max(0, -expectedNet));
+        expect(report.warnings.some((w) => w.includes(`State ${state} was newly added`))).toBe(true);
+        expect(report.warnings.some((w) => w.includes(`Missing amendment.statePayments.${state}`))).toBe(false);
+        expect(statesMissingPaymentHistory(report, statePayments)).toEqual([]);
+
+        if (roundingMode === "wholeDollar") {
+          const preflight = preflightAmendmentExport(corrected, amendArgs, [], { mode: "packet" });
+          expect(preflight.ok).toBe(true);
+        }
+      },
+    });
+  });
+
+  it("blocks removed calculated states lacking statePayments and settles exact refund or repayment once supplied", () => {
+    runProperty({
+      name: "removed calculated state requires statePayments and settles against zero corrected tax",
+      runs: 30,
+      baseSeed: 0x1040_5004,
+      generate: (rng) => ({
+        state: rng.pick(["CA", "NJ", "NC", "IL"] as const),
+        wagesDollars: rng.int(45_000, 120_000),
+        stateWithheldDollars: rng.int(1_500, 6_000),
+        paidCents: rng.cents(0, 3_000),
+        overpaymentCents: rng.cents(0, 3_000),
+        roundingMode: rng.pick(["cents", "wholeDollar"] as const),
+      }),
+      check: ({ state, wagesDollars, stateWithheldDollars, paidCents, overpaymentCents, roundingMode }) => {
+        const fedWithheldCents = Math.round(wagesDollars * 0.25) * 100;
+        const original = AuditInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode,
+          state,
+          federalDependentCredits: { dependents: [] },
+          w2s: [
+            {
+              id: "w1",
+              owner: "primary",
+              employer: "Acme",
+              box1WagesCents: wagesDollars * 100,
+              box2FedWithheldCents: fedWithheldCents,
+              state,
+              box16StateWagesCents: wagesDollars * 100,
+              box17StateWithheldCents: stateWithheldDollars * 100,
+            },
+          ],
+        });
+        const corrected = AuditInputSchema.parse({
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode,
+          state: "none",
+          federalDependentCredits: { dependents: [] },
+          w2s: [
+            { id: "w1", owner: "primary", employer: "Acme", box1WagesCents: wagesDollars * 100, box2FedWithheldCents: fedWithheldCents },
+          ],
+        });
+        const beforeState = calculateReturn(original).state;
+        const omittedArgs = {
+          original,
+          previouslyAdjusted: false,
+          paidCents: 0,
+          overpaymentCents: 0,
+          reason: "other" as const,
+          confirmed: true as const,
+        };
+        const omitted = calculateAmendment(corrected, omittedArgs, calculateReturn);
+        const omittedSt = omitted.states.find((item) => item.code === state);
+        expect(omittedSt?.changeKind).toBe("removed");
+        expect(omittedSt?.changed).toBe(true);
+        expect(omittedSt?.missingPaymentHistory).toBe(true);
+        expect(omittedSt?.taxChangeCents).toBe(-beforeState.totalTaxCents);
+        expect(omittedSt?.netChangeCents).toBe(beforeState.amountOwedCents - beforeState.refundCents);
+        expect(omittedSt?.rows.length).toBeGreaterThan(0);
+        for (const row of omittedSt?.rows ?? []) {
+          expect(row.correctedCents).toBe(0);
+          expect(row.originalCents + row.changeCents).toBe(0);
+        }
+        expect(omitted.warnings.some((w) => w.includes(`Missing amendment.statePayments.${state}`))).toBe(true);
+        expect(omitted.warnings.some((w) => w.includes(`State ${state} was removed`))).toBe(true);
+        expect(statesMissingPaymentHistory(omitted)).toEqual([state]);
+
+        if (roundingMode === "wholeDollar") {
+          const blocked = preflightAmendmentExport(corrected, omittedArgs, [], { mode: "packet" });
+          expect(blocked.ok).toBe(false);
+          if (!blocked.ok) {
+            expect(blocked.error).toBe("missing_state_payments");
+            if (blocked.error === "missing_state_payments") expect(blocked.missingStates).toEqual([state]);
+          }
+        }
+
+        const suppliedArgs = { ...omittedArgs, statePayments: { [state]: { paidCents, overpaymentCents } } };
+        const supplied = calculateAmendment(corrected, suppliedArgs, calculateReturn);
+        const settled = supplied.states.find((item) => item.code === state)?.settlement;
+        if (!settled) throw new Error(`expected settlement for removed ${state}`);
+        const shown = roundingMode === "wholeDollar" ? halfUpDollars : (cents: number) => cents;
+        const expectedNet = shown(paidCents) - shown(overpaymentCents);
+        expect(settled.correctedTaxCents).toBe(0);
+        expect(settled.correctedPaymentsCents).toBe(0);
+        expect(settled.priorPaidCents).toBe(shown(paidCents));
+        expect(settled.priorOverpaymentCents).toBe(shown(overpaymentCents));
+        expect(settled.additionalRefundCents).toBe(Math.max(0, expectedNet));
+        expect(settled.additionalOwedCents).toBe(Math.max(0, -expectedNet));
+        expect(supplied.warnings.some((w) => w.includes(`Missing amendment.statePayments.${state}`))).toBe(false);
+        expect(supplied.warnings.some((w) => w.includes(`State ${state} was removed`))).toBe(true);
+        if (roundingMode === "wholeDollar") {
+          expect(preflightAmendmentExport(corrected, suppliedArgs, [], { mode: "packet" }).ok).toBe(true);
+        }
       },
     });
   });

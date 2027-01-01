@@ -183,11 +183,49 @@ def state_change_rows():
         ),
         row(
             {"state": "NC", "states": [state_entry("NC", status="calculated", tax=5_000)]},
+            {"state": "NC", "states": [state_entry("NC", status="coming_soon")]},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", status="calculated", tax=5_000, lines=[{"line": "1", "label": "AGI", "amountCents": 100}])]},
             {"state": "none", "states": []},
         ),
         row(
+            {"state": "NC", "states": [state_entry("NC", status="calculated", tax=0, refund=0, owed=0)]},
             {"state": "none", "states": []},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", status="calculated", tax=0, refund=500, owed=0)]},
+            {"state": "none", "states": []},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", status="calculated", tax=0, refund=0, owed=500)]},
+            {"state": "none", "states": []},
+        ),
+        row(
+            {"state": "NC", "states": [state_entry("NC", status="calculated", tax=5_000)], "partYearStates": [py_state("NC", "nonresident")]},
+            {"state": "none", "states": []},
+            statePayments={"NC": {"paidCents": 2_050, "overpaymentCents": 549}},
+            mode="wholeDollar",
+        ),
+        row(
             {"state": "NC", "states": [state_entry("NC", status="calculated", tax=5_000)]},
+            {"state": "none", "states": []},
+            statePayments={"NC": {"paidCents": 500, "overpaymentCents": 2_000}},
+            mode="cents",
+        ),
+        row(
+            {"state": "none", "states": []},
+            {"state": "NC", "states": [state_entry("NC", status="calculated", tax=5_000, owed=1_200, lines=[{"line": "1", "label": "AGI", "amountCents": 100}])]},
+        ),
+        row(
+            {"state": "none", "states": []},
+            {"state": "NC", "states": [state_entry("NC", status="calculated", tax=0, refund=0, owed=0)]},
+        ),
+        row(
+            {"state": "none", "states": []},
+            {"state": "NC", "states": [state_entry("NC", status="calculated", tax=5_000, refund=1_000)], "partYearStates": [py_state("NC", "nonresident")]},
+            statePayments={"NC": {"paidCents": 1_050, "overpaymentCents": 549}},
+            mode="wholeDollar",
         ),
     ]
     return rows

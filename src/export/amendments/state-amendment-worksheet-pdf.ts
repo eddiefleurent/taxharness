@@ -70,9 +70,10 @@ export async function appendStateAmendmentWorksheetPages(
     input?: TaxReturnInputDraft;
     fallbackNotice?: string;
     hasOfficialForm?: boolean;
+    checklistOverride?: readonly string[];
   },
 ): Promise<string[]> {
-  const { report, stateReport, after, input, fallbackNotice, hasOfficialForm = false } = args;
+  const { report, stateReport, after, input, fallbackNotice, hasOfficialForm = false, checklistOverride } = args;
   stampDeterministicPdfMetadata(pdf, report.taxYear);
   const code = stateReport.code;
   const rule = stateAmendmentRuleFor(code);
@@ -215,7 +216,9 @@ export async function appendStateAmendmentWorksheetPages(
     `Replace this draft prompt with the specific ${code} line references and reasons for your amendment before filing.`,
   ]);
 
-  const checklist = buildStateAmendmentChecklist(code, stateReport, input, hasOfficialForm, report.taxYear);
+  const checklist = checklistOverride
+    ? [...checklistOverride]
+    : buildStateAmendmentChecklist(code, stateReport, input, hasOfficialForm, report.taxYear);
   drawSection("STATE ATTACHMENT CHECKLIST", checklist);
 
   const portal = stateFilingPortalsFor([code])[0];
