@@ -16,6 +16,7 @@ import { type Form1099R, type Form8606Input, Form8606InputSchema } from "./core/
 import { calculatePublicSafety402l, type PublicSafety402lResult } from "./occupation-rules.js";
 
 const NON_TRADITIONAL_CODES = new Set(["4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"]);
+const ROTH_BASIS_REQUIRED_CODES = new Set(["J", "T"]);
 
 export { isEarlyDistribution, isIraDistribution, isSubjectToEarlyDistributionPenalty, taxableAmountFor1099R };
 
@@ -193,11 +194,18 @@ function evaluateOwnerDistributions(
       }
       continue;
     }
-    if (form.box1GrossDistributionCents > 0 && form.box2aTaxableAmountCents === undefined && isIraOrRothExcessReturn(form)) {
-      warnings.push({
-        code: "FORM_1099R_EXCESS_RETURN_MISSING_BOX2A",
-        message: `${ownerLabel} Form 1099-R (${form.payer}) has excess contribution return code ${form.box7DistributionCode} with omitted Box 2a; taxable amount defaults to $0 instead of Box 1 gross (${formatUsd(form.box1GrossDistributionCents)}). Enter only the taxable net income in Box 2a (0 if no earnings).`,
-      });
+    if (form.box1GrossDistributionCents > 0 && form.box2aTaxableAmountCents === undefined) {
+      if (isIraOrRothExcessReturn(form)) {
+        warnings.push({
+          code: "FORM_1099R_EXCESS_RETURN_MISSING_BOX2A",
+          message: `${ownerLabel} Form 1099-R (${form.payer}) has excess contribution return code ${form.box7DistributionCode} with omitted Box 2a; taxable amount defaults to $0 instead of Box 1 gross (${formatUsd(form.box1GrossDistributionCents)}). Enter only the taxable net income in Box 2a (0 if no earnings).`,
+        });
+      } else if (parseBox7DistributionCodes(form.box7DistributionCode).some((code) => ROTH_BASIS_REQUIRED_CODES.has(code))) {
+        warnings.push({
+          code: "FORM_8606_PART_III_ROTH_BASIS_REQUIRED",
+          message: `${ownerLabel} Form 1099-R (${form.payer}) has nonqualified Roth IRA distribution code ${form.box7DistributionCode} with omitted Box 2a; gross distribution (${formatUsd(form.box1GrossDistributionCents)}) requires Form 8606 Part III basis ordering. Compute Form 8606 Part III and enter the taxable earnings in Box 2a (0 if covered by Roth basis).`,
+        });
+      }
     }
     const taxable = taxableAmountFor1099R(form);
     if (isIraDistribution(form)) {

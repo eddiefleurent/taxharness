@@ -90,6 +90,18 @@ export function defaultExportGateChecks(options: Pick<RunnerOptions, "formalDir"
   ];
 }
 
+export function selectExportGateChecks(options: Pick<RunnerOptions, "formalDir" | "bunPath" | "specs">): FormalCheckSpec[] {
+  const checks = defaultExportGateChecks(options);
+  const wanted = (options.specs ?? []).flatMap((entry) => entry.split(",")).map((name) => name.trim());
+  if (wanted.length === 0) return checks;
+  const known = new Set(checks.map((check) => check.name));
+  const unknown = wanted.filter((name) => name.length === 0 || !known.has(name));
+  if (unknown.length > 0) {
+    throw new Error(`unknown export gate spec: ${unknown.map((name) => name || "<missing>").join(", ")}`);
+  }
+  return checks.filter((check) => wanted.includes(check.name));
+}
+
 export interface RunExportGatesOptions {
   cwd?: string;
   cacheDir?: string;
@@ -135,7 +147,14 @@ export async function runExportGates(
 
 async function main(argv: readonly string[]): Promise<number> {
   const options = parseRunnerArgs(argv);
-  const specs = defaultExportGateChecks(options);
+  let specs: FormalCheckSpec[];
+  try {
+    specs = selectExportGateChecks(options);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`${message}\n`);
+    return 2;
+  }
   const { results, wallMs, exitCode } = await runExportGates(specs);
   process.stdout.write(formatReport(results, wallMs, "verify-export-gates"));
   return exitCode;

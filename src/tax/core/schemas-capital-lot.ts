@@ -14,7 +14,12 @@ const QSBS_LOT_FIELDS = {
   qsbsIssuer: optText,
   qsbsAcquiredDate: z.string().optional(),
   qsbsExclusionPercent: z.union([z.literal(50), z.literal(75), z.literal(100)]).optional(),
-  qsbsPriorExcludedCents: NonNegativeCentsSchema.optional(),
+  qsbsPriorEligibleGainCents: NonNegativeCentsSchema.optional().describe(
+    "Aggregate IRC section 1202(b)(1)(A) eligible gain taken into account for this issuer in prior taxable years, in integer cents.",
+  ),
+  qsbsPriorExcludedCents: NonNegativeCentsSchema.optional().describe(
+    "Retired legacy alias for qsbsPriorEligibleGainCents; kept so saved drafts load.",
+  ),
   qsbsAggregateBasisCents: NonNegativeCentsSchema.optional(),
   section1045RolloverCostCents: NonNegativeCentsSchema.optional(),
   section1045ReplacementDate: z.string().optional(),

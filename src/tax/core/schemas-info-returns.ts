@@ -32,6 +32,7 @@ export const W2Schema = z.object({
   box6MedicareWithheldCents: zeroCents,
   rrtaCompensationCents: NonNegativeCentsSchema.optional(),
   rrtaTier1TaxCents: NonNegativeCentsSchema.optional(),
+  rrtaAdditionalMedicareWithheldCents: NonNegativeCentsSchema.optional(),
   dependentCareBenefitsIncludedInBox1Cents: NonNegativeCentsSchema.optional(),
   box10DependentCareBenefitsCents: NonNegativeCentsSchema.optional().describe(
     "W-2 Box 10 dependent care benefits in integer cents. Enter either on w2s[].box10DependentCareBenefitsCents or top-level employerDependentCareBenefitsCents, not both.",
@@ -249,6 +250,14 @@ export const INFO_RETURN_INPUT_FIELDS = {
 
 export function medicareWagesForW2(w: W2): number {
   return w.box5MedicareWagesCents ?? ((w.rrtaCompensationCents ?? 0) > 0 ? 0 : w.box1WagesCents);
+}
+
+export function isRrtaOnlyW2(w: W2): boolean {
+  return medicareWagesForW2(w) === 0 && (w.rrtaCompensationCents ?? 0) > 0;
+}
+
+export function medicareTaxWithheldForW2(w: W2): number {
+  return isRrtaOnlyW2(w) ? 0 : w.box6MedicareWithheldCents;
 }
 
 export const Form1099MiscSchema = z.object({

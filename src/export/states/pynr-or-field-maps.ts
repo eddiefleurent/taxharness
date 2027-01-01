@@ -4,163 +4,12 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { orRegularExemptions, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
+import { OR_40N_FIELDS, OR_40P_FIELDS } from "./pynr-or-fields.js";
 import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
 import { orFilingStatusRadios } from "./state-radio-maps.js";
 
-export const OR_40P_FIELDS = {
-  exemptionSelf: "or-40-p2-6",
-  exemptionSpouse: "or-40-p2-10",
-  exemptionDependents: "or-40-p2-36",
-  exemptionDisability: "or-40-p2-37",
-  exemptionTotal: "or-40-p3-1",
-  residentFrom: "or-40-p1-13",
-  residentTo: "or-40-p1-14",
-  wagesFederal: "or-40-p3-2",
-  wagesOregon: "or-40-p3-3",
-  totalIncomeFederal: "or-40-p4-11",
-  totalIncomeOregon: "or-40-p4-12",
-  adjustmentsFederal: "or-40-p5-11",
-  adjustmentsOregon: "or-40-p5-12",
-  incomeAfterAdjustmentsFederal: "or-40-p5-13",
-  incomeAfterAdjustmentsOregon: "or-40-p5-14",
-  additionsFederal: "or-40-p5-15",
-  incomeAfterAdditionsFederal: "or-40-p6-1",
-  incomeAfterAdditionsOregon: "or-40-p6-2",
-  socialSecuritySubtraction: "or-40-p6-3",
-  subtractionsFederal: "or-40-p6-4",
-  subtractionsOregon: "or-40-p6-5",
-  incomeAfterSubtractionsFederal: "or-40-p6-6",
-  incomeAfterSubtractionsOregon: "or-40-p6-7",
-  oregonPercentageWhole: "or-40-p6-8",
-  oregonPercentageDigit: "or-40-p6-9",
-  amountFrom34F: "or-40-p6-10",
-  itemizedDeduction: "or-40-p6-11",
-  standardDeduction: "or-40-p6-12",
-  largerDeduction: "or-40-p6-17",
-  federalTaxSubtraction: "or-40-p6-18",
-  modifications: "or-40-p7-1",
-  deductionsTotal: "or-40-p7-2",
-  taxableIncome: "or-40-p7-3",
-  taxWorldwide: "or-40-p7-4",
-  taxApportioned: "or-40-p7-9",
-  installmentInterest: "or-40-p7-10",
-  recaptures: "or-40-p7-11",
-  additionsToTax: "or-40-p7-12",
-  taxBeforeCredits: "or-40-p7-13",
-  exemptionCredit: "or-40-p7-14",
-  standardCredits: "or-40-p7-15",
-  totalStandardCredits: "or-40-p7-16",
-  taxMinusStandard: "or-40-p7-17",
-  carryforwardCredits: "or-40-p9-1",
-  taxAfterCredits: "or-40-p9-2",
-  kicker: "or-40-p9-3",
-  withholding: "or-40-p9-4",
-  priorYearApplied: "or-40-p9-5",
-  estimatedPayments: "or-40-p9-6",
-  k1Estimated: "or-40-p9-7",
-  eitc: "or-40-p9-8",
-  kidsCredit: "or-40-p9-9",
-  otherRefundable: "or-40-p9-10",
-  totalPayments: "or-40-p9-11",
-  overpayment: "or-40-p9-12",
-  netTax: "or-40-p9-13",
-  penaltyInterest: "or-40-n-p9-1",
-  underpaymentInterest: "or-40-n-p9-2",
-  totalPenaltyInterest: "or-40-n-p9-5",
-  amountOwed: "or-40-n-p9-6",
-  refund: "or-40-n-p9-7",
-  appliedNextYear: "or-40-n-p9-8",
-  donations: "or-40-n-p9-9",
-  educationDeposits: "or-40-n-p9-10",
-  refundTotal: "or-40-n-p9-11",
-  netRefund: "or-40-n-p9-12",
-  age65PrimaryCheckbox: "or-40-p6-13",
-  blindPrimaryCheckbox: "or-40-p6-14",
-  age65SpouseCheckbox: "or-40-p6-15",
-  blindSpouseCheckbox: "or-40-p6-16",
-  regularSelfCheckbox: "or-40-p2-7",
-  claimableSelfCheckbox: "or-40-p2-9",
-  regularSpouseCheckbox: "or-40-p2-11",
-  claimableSpouseCheckbox: "or-40-p2-13",
-} as const;
-
-export const OR_40N_FIELDS = {
-  exemptionSelf: "or-40-n-p2-1",
-  exemptionSpouse: "or-40-n-p2-5",
-  exemptionDependents: "or-40-n-p2-31",
-  exemptionDisability: "or-40-n-p2-32",
-  exemptionTotal: "or-40-n-p2-33",
-  wagesFederal: "or-40-n-p3-1",
-  wagesOregon: "or-40-n-p3-2",
-  totalIncomeFederal: "or-40-n-p4-9",
-  totalIncomeOregon: "or-40-n-p4-10",
-  adjustmentsFederal: "or-40-n-p5-9",
-  adjustmentsOregon: "or-40-n-p5-10",
-  incomeAfterAdjustmentsFederal: "or-40-n-p5-11",
-  incomeAfterAdjustmentsOregon: "or-40-n-p5-12",
-  additionsFederal: "or-40-n-p5-13",
-  additionsOregon: "or-40-n-p5-14",
-  incomeAfterAdditionsFederal: "or-40-n-p5-15",
-  incomeAfterAdditionsOregon: "or-40-n-p5-16",
-  socialSecuritySubtraction: "or-40-n-p6-1",
-  subtractionsFederal: "or-40-n-p6-2",
-  subtractionsOregon: "or-40-n-p6-3",
-  incomeAfterSubtractionsFederal: "or-40-n-p6-4",
-  incomeAfterSubtractionsOregon: "or-40-n-p6-5",
-  oregonPercentageWhole: "or-40-n-p6-6",
-  oregonPercentageDigit: "or-40-n-p6-7",
-  amountFrom34S: "or-40-n-p6-8",
-  itemizedDeduction: "or-40-n-p6-9",
-  standardDeduction: "or-40-n-p6-10",
-  largerDeduction: "or-40-n-p6-15",
-  federalTaxSubtraction: "or-40-n-p6-16",
-  modifications: "or-40-n-p6-17",
-  deductionsTimesPercentage: "or-40-n-p6-18",
-  modificationsNotMultiplied: "or-40-n-p7-1",
-  totalDeductionsModifications: "or-40-n-p7-2",
-  taxableIncome: "or-40-n-p7-3",
-  tax: "or-40-n-p7-4",
-  installmentInterest: "or-40-n-p7-8",
-  recaptures: "or-40-n-p7-9",
-  additionsToTax: "or-40-n-p7-10",
-  taxBeforeCredits: "or-40-n-p7-11",
-  exemptionCredit: "or-40-n-p7-12",
-  standardCredits: "or-40-n-p7-13",
-  totalStandardCredits: "or-40-n-p7-14",
-  taxMinusStandard: "or-40-n-p7-15",
-  carryforwardCredits: "or-40-n-p7-16",
-  taxAfterCredits: "or-40-n-p8-1",
-  kicker: "or-40-n-p8-2",
-  withholding: "or-40-n-p8-3",
-  priorYearApplied: "or-40-n-p8-4",
-  estimatedPayments: "or-40-n-p8-5",
-  k1Estimated: "or-40-n-p8-6",
-  eitc: "or-40-n-p8-8",
-  kidsCredit: "or-40-n-p8-7",
-  otherRefundable: "or-40-n-p8-10",
-  totalPayments: "or-40-n-p8-11",
-  overpayment: "or-40-n-p8-12",
-  netTax: "or-40-n-p8-13",
-  penaltyInterest: "or-40-n-p8-14",
-  underpaymentInterest: "or-40-n-p9-1",
-  totalPenaltyInterest: "or-40-n-p9-4",
-  amountOwed: "or-40-n-p9-5",
-  refund: "or-40-n-p9-6",
-  appliedNextYear: "or-40-n-p9-7",
-  donations: "or-40-n-p9-8",
-  educationDeposits: "or-40-n-p9-9",
-  refundTotal: "or-40-n-p9-10",
-  netRefund: "or-40-n-p9-11",
-  age65PrimaryCheckbox: "or-40-n-p6-11",
-  blindPrimaryCheckbox: "or-40-n-p6-12",
-  age65SpouseCheckbox: "or-40-n-p6-13",
-  blindSpouseCheckbox: "or-40-n-p6-14",
-  regularSelfCheckbox: "or-40-n-p2-2",
-  claimableSelfCheckbox: "or-40-n-p2-4",
-  regularSpouseCheckbox: "or-40-n-p2-6",
-  claimableSpouseCheckbox: "or-40-n-p2-8",
-} as const;
+export { OR_40N_FIELDS, OR_40P_FIELDS };
 
 function orExemptionFields(F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS, c: ReturnType<typeof orRegularExemptions>) {
   return {
@@ -223,6 +72,58 @@ function orCommon(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalcul
   return { ...orRegularExemptions(input), ptet, kicker, eitc, kids, refundableOther, totalPayments, fedTaxSub, ss, ptetWarn };
 }
 
+function orFillIncomeColumns(
+  put: (field: string, cents: number) => void,
+  F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS,
+  s: StateReturnResult,
+  agi: number,
+  ss: number,
+  ratio: number,
+  income34F: number,
+  income34S: number,
+): { additionsFederal: number } {
+  const additionsFederal = Math.max(0, stateLineCents(s, "30F") ?? 0);
+  const incomeAfterAdditionsFederal = sumSafeCents([agi, additionsFederal]);
+  const subtractionsFederal = Math.max(
+    0,
+    stateLineCents(s, "33F") ?? Math.max(0, sumSafeCents([incomeAfterAdditionsFederal, -ss, -income34F])),
+  );
+  const totalFedSubtractions = sumSafeCents([ss, subtractionsFederal]);
+  const rawAdditionsOregon = apportionedCentsByRatio(additionsFederal, ratio);
+  const rawSubtractionsOregon = apportionedCentsByRatio(totalFedSubtractions, ratio);
+  let orAgi: number;
+  let additionsOregon: number;
+  let incomeAfterAdditionsOregon: number;
+  let subtractionsOregon: number;
+  if (income34S > 0) {
+    incomeAfterAdditionsOregon = sumSafeCents([income34S, rawSubtractionsOregon]);
+    additionsOregon = Math.min(rawAdditionsOregon, incomeAfterAdditionsOregon);
+    orAgi = sumSafeCents([incomeAfterAdditionsOregon, -additionsOregon]);
+    subtractionsOregon = rawSubtractionsOregon;
+  } else {
+    orAgi = apportionedCentsByRatio(Math.max(0, agi), ratio);
+    additionsOregon = rawAdditionsOregon;
+    incomeAfterAdditionsOregon = sumSafeCents([orAgi, additionsOregon]);
+    subtractionsOregon = Math.max(rawSubtractionsOregon, incomeAfterAdditionsOregon);
+  }
+  put(F.wagesFederal, agi);
+  put(F.wagesOregon, orAgi);
+  put(F.totalIncomeFederal, agi);
+  put(F.totalIncomeOregon, orAgi);
+  put(F.incomeAfterAdjustmentsFederal, agi);
+  put(F.incomeAfterAdjustmentsOregon, orAgi);
+  put(F.additionsFederal, additionsFederal);
+  put(F.additionsOregon, additionsOregon);
+  put(F.incomeAfterAdditionsFederal, incomeAfterAdditionsFederal);
+  put(F.incomeAfterAdditionsOregon, incomeAfterAdditionsOregon);
+  put(F.socialSecuritySubtraction, ss);
+  put(F.subtractionsFederal, subtractionsFederal);
+  put(F.subtractionsOregon, subtractionsOregon);
+  put(F.incomeAfterSubtractionsFederal, income34F);
+  put(F.incomeAfterSubtractionsOregon, income34S);
+  return { additionsFederal };
+}
+
 function orFillPayments(
   put: (field: string, cents: number) => void,
   F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS,
@@ -260,7 +161,6 @@ export function mapOr40PFields(
   const c = orCommon(input, s, r);
   const ratio = apportionmentRatioOf(s, residency);
   const agi = r.federal.agiCents;
-  const orAgi = apportionedCentsByRatio(agi, ratio);
   const income34F = stateLineCents(s, "34F") ?? Math.max(0, sumSafeCents([agi, -c.ss]));
   const income34S = apportionedCentsByRatio(income34F, ratio);
   const taxableWorldwide = stateLineCents(s, "43") ?? s.taxableIncomeCents;
@@ -277,20 +177,7 @@ export function mapOr40PFields(
   const to = isoToUs(residency?.endDate);
   if (from) text[F.residentFrom] = from;
   if (to) text[F.residentTo] = to;
-  put(F.wagesFederal, agi);
-  put(F.wagesOregon, orAgi);
-  put(F.totalIncomeFederal, agi);
-  put(F.totalIncomeOregon, orAgi);
-  put(F.incomeAfterAdjustmentsFederal, agi);
-  put(F.incomeAfterAdjustmentsOregon, orAgi);
-  put(F.additionsFederal, 0);
-  put(F.incomeAfterAdditionsFederal, agi);
-  put(F.incomeAfterAdditionsOregon, orAgi);
-  put(F.socialSecuritySubtraction, c.ss);
-  put(F.subtractionsFederal, Math.max(0, sumSafeCents([agi, -c.ss, -income34F])));
-  put(F.subtractionsOregon, Math.max(0, sumSafeCents([orAgi, -income34S])));
-  put(F.incomeAfterSubtractionsFederal, income34F);
-  put(F.incomeAfterSubtractionsOregon, income34S);
+  const { additionsFederal } = orFillIncomeColumns(put, F, s, agi, c.ss, ratio, income34F, income34S);
   text[F.oregonPercentageWhole] = pctWhole;
   text[F.oregonPercentageDigit] = pctDigit;
   put(F.amountFrom34F, income34F);
@@ -309,6 +196,12 @@ export function mapOr40PFields(
   put(F.standardCredits, 0);
   put(F.totalStandardCredits, exemptionProrated);
   orFillPayments(put, F, s, c);
+  const additionsWarn =
+    additionsFederal > 0
+      ? [
+          "OR_40P_ADDITIONS_PRORATED: Oregon column additions on Line 30S of this PDF export are prorated from worldwide additions on Line 30F using the Oregon apportionment ratio because the return input does not provide separate Oregon-sourced additions; verify Schedule OR-ASC-NP and Line 30S before filing.",
+        ]
+      : [];
   return {
     text,
     checkboxes: orCheckboxes(F, input, c),
@@ -316,6 +209,7 @@ export function mapOr40PFields(
     warnings: [
       "OR_40P_INCOME_AGGREGATED: Oregon income detail on Lines 7 through 19 of this PDF export is aggregated on Line 7 in each column so Lines 20, 29, 31, and 34 equal the engine amounts; verify the Federal/Oregon column sourcing detail before filing.",
       "OR_40P_DEDUCTION_BUNDLED: Oregon standard/itemized deductions on Line 38 of this PDF export bundle the engine deduction amount (net of the federal tax subtraction on Line 40) so Line 43 equals the engine worldwide taxable income; verify Schedule OR-A and Line 38 before filing.",
+      ...additionsWarn,
       ...c.ptetWarn,
     ],
   };
@@ -331,7 +225,6 @@ export function mapOr40NFields(
   const c = orCommon(input, s, r);
   const ratio = apportionmentRatioOf(s, residency);
   const agi = r.federal.agiCents;
-  const orAgi = apportionedCentsByRatio(agi, ratio);
   const income34F = stateLineCents(s, "34F") ?? Math.max(0, sumSafeCents([agi, -c.ss]));
   const income34S = stateLineCents(s, "34S") ?? apportionedCentsByRatio(income34F, ratio);
   const proratedDeductions = lineOf(s, "42");
@@ -347,21 +240,7 @@ export function mapOr40NFields(
   const put = (field: string, cents: number): void => {
     text[field] = w(cents);
   };
-  put(F.wagesFederal, agi);
-  put(F.wagesOregon, orAgi);
-  put(F.totalIncomeFederal, agi);
-  put(F.totalIncomeOregon, orAgi);
-  put(F.incomeAfterAdjustmentsFederal, agi);
-  put(F.incomeAfterAdjustmentsOregon, orAgi);
-  put(F.additionsFederal, 0);
-  put(F.additionsOregon, 0);
-  put(F.incomeAfterAdditionsFederal, agi);
-  put(F.incomeAfterAdditionsOregon, orAgi);
-  put(F.socialSecuritySubtraction, c.ss);
-  put(F.subtractionsFederal, Math.max(0, sumSafeCents([agi, -c.ss, -income34F])));
-  put(F.subtractionsOregon, Math.max(0, sumSafeCents([orAgi, -income34S])));
-  put(F.incomeAfterSubtractionsFederal, income34F);
-  put(F.incomeAfterSubtractionsOregon, income34S);
+  const { additionsFederal } = orFillIncomeColumns(put, F, s, agi, c.ss, ratio, income34F, income34S);
   text[F.oregonPercentageWhole] = pctWhole;
   text[F.oregonPercentageDigit] = pctDigit;
   put(F.amountFrom34S, income34S);
@@ -381,6 +260,12 @@ export function mapOr40NFields(
   put(F.standardCredits, 0);
   put(F.totalStandardCredits, lineOf(s, "52"));
   orFillPayments(put, F, s, c);
+  const additionsWarn =
+    additionsFederal > 0
+      ? [
+          "OR_40N_ADDITIONS_PRORATED: Oregon column additions on Line 30S of this PDF export are prorated from worldwide additions on Line 30F using the Oregon apportionment ratio because the return input does not provide separate Oregon-sourced additions; verify Schedule OR-ASC-NP and Line 30S before filing.",
+        ]
+      : [];
   return {
     text,
     checkboxes: orCheckboxes(F, input, c),
@@ -388,6 +273,7 @@ export function mapOr40NFields(
     warnings: [
       "OR_40N_INCOME_AGGREGATED: Oregon income detail on Lines 7 through 19 of this PDF export is aggregated on Line 7 in each column so Lines 20, 29, 31, and 34 equal the engine amounts; verify the Federal/Oregon column sourcing detail before filing.",
       "OR_40N_DEDUCTION_BUNDLED: Oregon standard/itemized deductions on Line 38 of this PDF export bundle the engine deduction amount (net of the federal tax subtraction on Line 40) so Line 42 (after multiplying by the Oregon percentage) plus Line 43 equals Line 44 and Line 36 minus Line 44 reconciles to Line 45; verify Schedule OR-A and Line 38 before filing.",
+      ...additionsWarn,
       ...c.ptetWarn,
     ],
   };

@@ -1,5 +1,5 @@
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
-import { droppedInputHardBlockingCases } from "./dropped-input-warning-scenarios.js";
+import { contradictoryInputHardBlockingCases, droppedInputHardBlockingCases } from "./dropped-input-warning-scenarios.js";
 
 const dollars = (n: number): number => n * 100;
 
@@ -364,6 +364,7 @@ export function hardBlockingFederalWarningCases(): AuditedWarningCase[] {
       }),
     },
     ...droppedInputHardBlockingCases(cleanReturn),
+    ...contradictoryInputHardBlockingCases(cleanReturn),
   ];
 }
 
@@ -583,6 +584,14 @@ export function confirmableFederalWarningCases(): AuditedWarningCase[] {
             box7DistributionCode: "7",
           },
         ],
+      }),
+    },
+    {
+      code: "IRA_WORKPLACE_PLAN_CONFLICT",
+      expectedConfirmLabel: "Confirm W-2 Box 13 coverage",
+      draft: cleanReturn({
+        w2s: [{ ...cleanReturn().w2s![0]!, box13: { retirementPlan: true } }],
+        iraDeduction: { primary: { traditionalContributionCents: dollars(5_000), coveredByWorkplacePlan: false } },
       }),
     },
   ];

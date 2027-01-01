@@ -185,12 +185,12 @@ describe("typed warning readiness contract", () => {
     }
   });
 
-  it("blocks all 45 audited federal warnings by default, never bypasses 29 hard blockers, and confirms 16 confirmable warnings", async () => {
+  it("blocks all 51 audited federal warnings by default, never bypasses 34 hard blockers, and confirms 17 confirmable warnings", async () => {
     const hardBlockingCases = hardBlockingFederalWarningCases();
     const confirmableCases = confirmableFederalWarningCases();
 
-    expect(hardBlockingCases).toHaveLength(29);
-    expect(confirmableCases).toHaveLength(16);
+    expect(hardBlockingCases).toHaveLength(34);
+    expect(confirmableCases).toHaveLength(17);
 
     for (const { code, draft } of hardBlockingCases) {
       expect(warningReadinessPolicy(code)?.disposition, code).toBe("blocking");

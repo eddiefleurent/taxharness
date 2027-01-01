@@ -153,6 +153,71 @@ export function droppedInputHardBlockingCases(
   ];
 }
 
+export function contradictoryInputHardBlockingCases(makeReturn: MakeReturnFn): Array<{ code: string; draft: TaxReturnInputDraft }> {
+  return [
+    {
+      code: "IRA_SPOUSE_IGNORED_NON_JOINT",
+      draft: makeReturn({
+        iraDeduction: {
+          primary: { traditionalContributionCents: dollars(3_000) },
+          spouse: { traditionalContributionCents: dollars(2_000) },
+        },
+      }),
+    },
+    {
+      code: "QCD_SPOUSE_IGNORED_NON_JOINT",
+      draft: makeReturn({ qcd: { spouse: { distributionCents: dollars(2_500), age70HalfOrOlder: true } } }),
+    },
+    {
+      code: "FORM_4562_COST_SEG_BASIS_EXCEEDED",
+      draft: makeReturn({
+        scheduleEProperties: [{ name: "Rental A", rentsReceivedCents: dollars(24_000) }],
+        form4562: {
+          assets: [
+            {
+              activity: "scheduleE",
+              activityIndex: 0,
+              description: "Rental Building",
+              costBasisCents: dollars(200_000),
+              placedInServiceDate: "2025-01-15",
+              acquisitionDate: "2025-01-15",
+              recoveryPeriodYears: 27.5,
+              bonusEligible: false,
+              costSegregation: {
+                studyCompleted: true,
+                fiveYearCents: dollars(120_000),
+                sevenYearCents: dollars(60_000),
+                fifteenYearCents: dollars(50_000),
+              },
+            },
+          ],
+        },
+      }),
+    },
+    {
+      code: "PASS_THROUGH_K1_SE_NOT_PARTNERSHIP",
+      draft: makeReturn({
+        scheduleK1s: [
+          {
+            id: "k1-scorp-se",
+            entityName: "Acme S Corp",
+            form: "1120S",
+            materialParticipation: true,
+            ordinaryBusinessCents: dollars(40_000),
+            selfEmploymentEarningsCents: dollars(15_000),
+          },
+        ],
+      }),
+    },
+    {
+      code: "SPOUSE_HSA_ON_NON_JOINT_RETURN",
+      draft: makeReturn({
+        hsa: { coverage: "self", directContributionsCents: dollars(1_000), spouseDirectContributionsCents: dollars(1_500) },
+      }),
+    },
+  ];
+}
+
 export function generateDroppedInputScenario(
   rng: SeededRng,
   code: DroppedInputBlockingCode,

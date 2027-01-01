@@ -187,7 +187,7 @@ const dependent = input.worksheets.dependent.map((c) => {
     excessSocialSecurityCreditCents: c.excessSs ?? 0,
     additionalMedicareWageTaxCents: c.addlMedWage ?? 0,
     additionalMedicareSeTaxCents: c.addlMedSe ?? 0,
-    additionalMedicareWithheldCents: c.addlMedWithheld ?? 0,
+    ficaAdditionalMedicareWithheldCents: c.addlMedWithheld ?? 0,
   });
   return {
     finding: result.finding?.code, nonrefundable: result.childTaxCreditAndOdcCents,

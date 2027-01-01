@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { isBiomeConfiguredPath, loadBiomeScope } from "./pr-check-biome.js";
 import { hasSelectedMutationTargets, planFormalMutation, planMutationRules } from "./pr-check-mutation-plan.js";
 import { activeStep, type PrCheckCommand, type PrCheckStepKind, type PrCheckStepPlan, skippedStep } from "./pr-check-steps.js";
+import { exportGateSpecNames, isTracedGateTriggered, type TracedGateName } from "./pr-check-traced-gates.js";
 
 export type { PrCheckCommand, PrCheckStepKind, PrCheckStepPlan } from "./pr-check-steps.js";
 
@@ -55,23 +56,6 @@ const FORMAL_RETURN_MERGE_TRIGGERS: readonly RegExp[] = [
   /^formal\/(?:pipeline|conservation)\//,
   /^src\/tax\//,
 ];
-const FORMAL_SOURCE_CONSERVATION_TRIGGERS: readonly RegExp[] = [
-  /^formal\/conservation\//,
-  /^src\/(?:pipeline\/|ui\/draft\/return-merge\.ts$|mcp\/(?:ingest|workspace)\/merge\.ts$|workspace\/(?:three-way-merge|revisions)\.ts$)/,
-  /^src\/mcp\/submit\//,
-  /^src\/ai\//,
-  /^src\/redaction\//,
-  /^src\/security\/(?:pdf-[^/]+\.ts|document-format\.ts|limits\.ts|index\.ts)$/,
-  /^src\/parsers\/(?:txf|amount|row-limit|income-identity|index|zip)\.ts$/,
-  /^src\/tax\//,
-];
-const EXPORT_GATES_TRIGGERS: readonly RegExp[] = [
-  /^src\/export\//,
-  /^assets\/forms\//,
-  /^config\/forms-\d{4}\.manifest\.json$/,
-  /^scripts\/dev\/forms-\d{4}\.sha256$/,
-  /^formal\/export\//,
-];
 const FORMAL_STATES_TXF_TRIGGERS: readonly RegExp[] = [
   /^src\/tax\/core\/params\.ts$/,
   /^src\/tax\/states\//,
@@ -100,7 +84,8 @@ const LINT_STEPS: readonly { name: string; script: string }[] = [
 interface PathGate {
   name: string;
   kind: PrCheckStepKind;
-  triggers: readonly RegExp[];
+  triggers?: readonly RegExp[];
+  tracedGate?: TracedGateName;
   command: PrCheckCommand;
   skipReason: string;
 }
@@ -130,16 +115,23 @@ const PATH_GATES: readonly PathGate[] = [
   {
     name: "formal-source-conservation",
     kind: "formal-source-conservation",
-    triggers: FORMAL_SOURCE_CONSERVATION_TRIGGERS,
+    tracedGate: "formal-source-conservation",
     command: { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "source-conservation"] },
-    skipReason: "no conservation, pipeline, MCP submit, AI, redaction, PDF security, TXF parser, or tax changes",
+    skipReason: "no source-conservation traced inputs changed",
+  },
+  {
+    name: "formal-readiness-matrix",
+    kind: "formal-readiness-matrix",
+    tracedGate: "formal-readiness-matrix",
+    command: { command: "bun", args: ["scripts/verify/run-export-gates.ts", "--spec", "readiness-matrix"] },
+    skipReason: "no readiness-matrix traced inputs changed",
   },
   {
     name: "export-gates",
     kind: "export-gates",
-    triggers: EXPORT_GATES_TRIGGERS,
-    command: { command: "make", args: ["verify-export-gates"] },
-    skipReason: "no export, form asset, or formal export changes",
+    tracedGate: "export-gates",
+    command: { command: "make", args: ["verify-export-gates", `SPECS=${exportGateSpecNames().join(",")}`] },
+    skipReason: "no export-gate traced inputs or form asset changes",
   },
   {
     name: "formal-states-txf",
@@ -257,12 +249,14 @@ function planE2e(changed: readonly string[], diffFailed: boolean): PrCheckStepPl
   return activeStep("e2e", "e2e", [{ command: "make", args: ["e2e", "E2E_PREBUILT=1"] }], ["vite-build", "bundle-budget"]);
 }
 
-function planPathGates(changed: readonly string[], diffFailed: boolean, formalTargetSelected: boolean): PrCheckStepPlan[] {
+function planPathGates(changed: readonly string[], root: string, diffFailed: boolean, formalTargetSelected: boolean): PrCheckStepPlan[] {
   return PATH_GATES.map((gate) => {
     const triggered =
       diffFailed ||
       (gate.name === "formal-z3" && formalTargetSelected) ||
-      changed.some((file) => gate.triggers.some((pattern) => pattern.test(file)));
+      (gate.tracedGate !== undefined
+        ? isTracedGateTriggered(gate.tracedGate, changed, root)
+        : (gate.triggers?.some((pattern) => changed.some((file) => pattern.test(file))) ?? false));
     if (!triggered) return skippedStep(gate.name, gate.kind, gate.skipReason);
     return activeStep(gate.name, gate.kind, [gate.command]);
   });
@@ -296,7 +290,7 @@ export function planPrCheck(input: PrCheckPlanInput): PrCheckPlan {
     planGitleaks(base, diffFailed),
     planRuff(changed, root, diffFailed),
     activeStep("semguard", "semguard", [{ command: "semguard", args: ["check", "--no-server"] }]),
-    ...planPathGates(changed, diffFailed, formalTargetSelected),
+    ...planPathGates(changed, root, diffFailed, formalTargetSelected),
     ...planFormalMutation(base, changed, diffFailed, FORMAL_MUTATION_TRIGGERS, formalTargetSelected),
     planMutationRules(base),
     ...LINT_STEPS.map((lint) => activeStep(lint.name, "lint", [{ command: "bun", args: [lint.script] }])),

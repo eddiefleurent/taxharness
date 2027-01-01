@@ -137,10 +137,10 @@ describe("CrossCheckPanel", () => {
     const panel = query<HTMLDetailsElement>(m, '[data-testid="cross-check-panel"]');
     expect(panel.textContent).toContain("Cross-check against a filed 1040");
     expect(panel.open).toBe(false);
-    expect(m.container.querySelectorAll('[data-testid^="cross-check-row-"]')).toHaveLength(15);
+    expect(m.container.querySelectorAll('[data-testid^="cross-check-row-"]')).toHaveLength(20);
     expect(rowText(m, "11a")).toContain("$");
     expect(rowText(m, "11a")).toContain("Not entered");
-    expect(query(m, '[data-testid="cross-check-summary"]').textContent).toContain("15 not entered");
+    expect(query(m, '[data-testid="cross-check-summary"]').textContent).toContain("20 not entered");
     expect(buttonByText(m, "Copy sanitized diff").disabled).toBe(true);
   });
 
@@ -168,7 +168,7 @@ describe("CrossCheckPanel", () => {
     const errorEl = m.container.querySelector(`#${describedBy}`);
     expect(errorEl?.textContent).toBe("Enter a dollar amount.");
     expect(errorEl?.getAttribute("role")).toBe("alert");
-    expect(query(m, '[data-testid="cross-check-summary"]').textContent).toContain("1 match · 1 rounding · 1 mismatch · 12 not entered");
+    expect(query(m, '[data-testid="cross-check-summary"]').textContent).toContain("1 match · 1 rounding · 1 mismatch · 17 not entered");
     expect(query(m, '[data-testid="cross-check-panel"]').textContent).toContain("1 mismatch");
   });
 
@@ -318,7 +318,7 @@ describe("CrossCheckPanel", () => {
     expect(parsed).toMatchObject({
       taxYear: 2025,
       filingStatus: "single",
-      summary: { mismatchCount: 1, missingCount: 14, maxAbsDiffCents: 20_000 },
+      summary: { mismatchCount: 1, missingCount: 19, maxAbsDiffCents: 20_000 },
     });
     expect(copied[0]).not.toContain(SECRET_EMPLOYER);
     expect(query(m, '[data-testid="cross-check-notice"]').textContent).toContain("Sanitized diff copied");
