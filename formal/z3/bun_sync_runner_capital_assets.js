@@ -6,6 +6,7 @@ import { reconcileForm1099DA } from "../../src/tax/form-1099-da-reconcile.ts";
 import { calculateHomeSaleExclusion } from "../../src/tax/home-sale-exclusion.ts";
 import { applyOpportunityZones, opportunityZoneDeadlineWarnings } from "../../src/tax/opportunity-zones.ts";
 import { applyQsbsToLots } from "../../src/tax/qsbs.ts";
+import { walletMatcher } from "../../src/tax/wallet-account-alignment.ts";
 import { run as scheduleDNetting } from "./schedule_d_sync.js";
 import { run as washRollover } from "./wash_rollover_sync.js";
 
@@ -196,7 +197,8 @@ function replayWalletBasis(c) {
 function projectWalletBasis(c) {
   const lots = c.lots.map((lot, index) => toLot(lot, index, "crypto"));
   const acquisitions = (c.acquisitions ?? []).map(toAcquisition);
-  const out = c.options ? assignWalletBasis(lots, acquisitions, c.options) : assignWalletBasis(lots, acquisitions);
+  const walletOf = c.maskedWallets ? walletMatcher(lots, acquisitions) : undefined;
+  const out = assignWalletBasis(lots, acquisitions, c.options ?? {}, walletOf);
   return {
     ...out,
     missingBasis: lots.map(isMissingBasisDisposal),

@@ -17,6 +17,13 @@ SPLIT_FIELDS = ("adjustmentCents", "washSaleDisallowedCents", "esppOrdinaryIncom
 WITHHOLDING = ("box4FedWithheldCents", "state", "box16StateWithholdingCents")
 COPY_SUFFIX = re.compile(r"#\d+$")
 PIECE_SUFFIX = re.compile(r"(#lot-\d+)+$")
+TOKENIZED_ACCOUNT = re.compile(r"^<[a-z0-9_]+_[0-9a-f]+>$", re.I)
+MASKED_ACCOUNT_PREFIX = re.compile(r"^(?:\*+|•+|#+|…|\.{2,}|x{2,})[\s._-]*[^\W_]{0,4}$", re.I)
+MASK_SYMBOLS = re.compile(r"[*•…]|##|\.{2,}|(?<![^\W\d_])x{2,}(?![^\W\d_])", re.I)
+SHORT_SUFFIX_AFTER_MARK = re.compile(r"(?:(?<![^\W\d_])x|#)[\s._-]*\d{1,4}$", re.I)
+LABELED_LAST_FOUR_SUFFIX = re.compile(r"\b(?:ending\s+in|last[\s-]*(?:4|four))\b(.*)$", re.I)
+LEADING_MASK_TOKENS = re.compile(r"^(?:[*•#….\s_-]|x{2,}|x(?=[\s._-]|$|[*•#….\d]))+", re.I)
+LAST_FOUR_ACCOUNT = re.compile(r"^\*{4}[^\W_]{4}$")
 
 
 def share_z3(total, part, whole: int, *, signed: bool = True):
@@ -61,6 +68,57 @@ def _wallet(row: dict) -> str:
     return f"{row.get('broker', 'Broker').strip().lower()}\0{(row.get('accountId') or '').strip().lower()}"
 
 
+def _canonical_account(account_id: str) -> dict | None:
+    trimmed = account_id.strip()
+    if trimmed == "" or TOKENIZED_ACCOUNT.fullmatch(trimmed) is not None:
+        return None
+    labeled = LABELED_LAST_FOUR_SUFFIX.search(trimmed)
+    if re.fullmatch(r"\d{1,4}", re.sub(r"[\s._-]", "", trimmed)) is not None:
+        masked = True
+    elif labeled is not None:
+        masked = re.fullmatch(r"\d{1,4}", re.sub(r"\D", "", labeled.group(1))) is not None
+    elif len(re.sub(r"\D", "", trimmed)) > 4:
+        masked = False
+    else:
+        masked = any(pattern.search(trimmed) is not None for pattern in (MASKED_ACCOUNT_PREFIX, MASK_SYMBOLS, SHORT_SUFFIX_AFTER_MARK))
+    visible = (labeled.group(1) if labeled is not None else trimmed) if masked else trimmed
+    visible = LEADING_MASK_TOKENS.sub("", visible, count=1)
+    characters = [char for char in visible if char.isalnum()]
+    suffix = "" if not masked and len(characters) <= 4 else "".join(characters[-4:]).lower()
+    return {"accountId": f"****{suffix}", "masked": masked}
+
+
+def _last_four(row: dict) -> tuple[str, bool] | None:
+    account_id = row.get("accountId")
+    if account_id is None:
+        return None
+    canonical = _canonical_account(account_id)
+    if canonical is None or LAST_FOUR_ACCOUNT.fullmatch(canonical["accountId"]) is None:
+        return None
+    return _wallet({**row, "accountId": canonical["accountId"]}), canonical["masked"]
+
+
+def _wallet_matcher(lots: list[dict], acquisitions: list[dict]):
+    wallets: dict[str, dict] = {}
+    for row in [*lots, *acquisitions]:
+        last_four = _last_four(row)
+        if last_four is None:
+            continue
+        key, masked = last_four
+        wallet = wallets.setdefault(key, {"hasMasked": False, "fullAccounts": set()})
+        if masked:
+            wallet["hasMasked"] = True
+        else:
+            wallet["fullAccounts"].add(_wallet(row))
+
+    def match(row: dict) -> str:
+        last_four = _last_four(row)
+        wallet = wallets.get(last_four[0]) if last_four is not None else None
+        return last_four[0] if last_four is not None and wallet is not None and wallet["hasMasked"] and len(wallet["fullAccounts"]) <= 1 else _wallet(row)
+
+    return match
+
+
 def _asset(row: dict) -> str:
     return first_text(row.get("symbol"), row.get("cusip"), row.get("description", "Lot"))
 
@@ -75,9 +133,9 @@ def _missing_basis(lot: dict) -> bool:
 class _Holding:
     """One purchased lot; every draw re-prices the cumulative share so cents are conserved."""
 
-    def __init__(self, row: dict, units: int, day: int, entered: str) -> None:
+    def __init__(self, row: dict, units: int, day: int, entered: str, wallet_of) -> None:
         self.row, self.units, self.day, self.entered = row, units, day, entered
-        self.key, self.cost, self.used, self.spent = (_wallet(row), _asset(row)), row.get("costBasisCents"), 0, 0
+        self.key, self.cost, self.used, self.spent = (wallet_of(row), _asset(row)), row.get("costBasisCents"), 0, 0
 
     @property
     def open(self) -> int:
@@ -105,12 +163,12 @@ def _costliest(holdings: list[_Holding]) -> list[_Holding]:
     return sorted(sorted(holdings, key=_oldest), key=cmp_to_key(compare))
 
 
-def _holdings(acquisitions: list[dict]) -> list[_Holding]:
+def _holdings(acquisitions: list[dict], wallet_of) -> list[_Holding]:
     held: list[_Holding] = []
     for row, given in zip(own_ids(acquisitions), acquisitions, strict=True):
         units, day = micro_units(row.get("quantity")), day_of(row["dateAcquired"])
         if units is not None and day is not None:
-            held.append(_Holding(row, units, day, given["id"]))
+            held.append(_Holding(row, units, day, given["id"], wallet_of))
     return held
 
 
@@ -124,13 +182,13 @@ def _source_rank(name: str | None, day: int, holding: _Holding) -> int | None:
     return 2 if exact else None
 
 
-def _consume_known(lots: list[dict], holdings: list[_Holding]) -> None:
+def _consume_known(lots: list[dict], holdings: list[_Holding], wallet_of) -> None:
     known = [lot for lot in lots if lot.get("source", "crypto") == "crypto" and not _missing_basis(lot)]
     for lot in sorted(known, key=lambda row: ("basisAcquisitionId" not in row, row.get("dateSold") or "", row["id"])):
         need, day = micro_units(lot.get("quantity")), day_of(lot.get("dateAcquired"))
         if need is None or day is None:
             continue
-        pool = [holding for holding in sorted(holdings, key=_oldest) if holding.key == (_wallet(lot), _asset(lot))]
+        pool = [holding for holding in sorted(holdings, key=_oldest) if holding.key == (wallet_of(lot), _asset(lot))]
         ranks = [_source_rank(lot.get("basisAcquisitionId"), day, holding) for holding in pool]
         for holding, rank in zip(pool, ranks, strict=True):
             if rank is not None and rank == min(other for other in ranks if other is not None):
@@ -139,8 +197,8 @@ def _consume_known(lots: list[dict], holdings: list[_Holding]) -> None:
                 need -= drawn
 
 
-def _choose(lot: dict, sold: int, holdings: list[_Holding], options: dict) -> list[_Holding]:
-    usable = [h for h in holdings if h.key == (_wallet(lot), _asset(lot)) and h.day <= sold and h.open > 0]
+def _choose(lot: dict, sold: int, holdings: list[_Holding], options: dict, wallet_of) -> list[_Holding]:
+    usable = [h for h in holdings if h.key == (wallet_of(lot), _asset(lot)) and h.day <= sold and h.open > 0]
     chosen = options.get("specificIds", {})
     picks = chosen.get(lot["id"], chosen.get(PIECE_SUFFIX.sub("", lot["id"])))
     if picks is not None:
@@ -184,8 +242,10 @@ def _cumulative(total: int, units: int, drawn: int, whole: int) -> int:
 
 def wallet_basis_sync_expected(case: dict) -> dict:
     lots, options = case["lots"], case.get("options", {})
-    holdings = _holdings(case.get("acquisitions", []))
-    _consume_known(lots, holdings)
+    acquisitions = case.get("acquisitions", [])
+    wallet_of = _wallet_matcher(lots, acquisitions) if case.get("maskedWallets") else _wallet
+    holdings = _holdings(acquisitions, wallet_of)
+    _consume_known(lots, holdings, wallet_of)
     output, appended = [_view(lot) for lot in lots], []
     assignments, shortfalls = [], []
     names = {lot["id"] for lot in lots}
@@ -196,7 +256,7 @@ def wallet_basis_sync_expected(case: dict) -> dict:
             eligible.append((sold, lot["id"], index, whole))
     for sold, name, index, whole in sorted(eligible):
         lot = {"washSaleDisallowedCents": 0, **lots[index]}
-        pieces = _pieces(whole, _choose(lot, sold, holdings, options))
+        pieces = _pieces(whole, _choose(lot, sold, holdings, options, wallet_of))
         matched = any(piece["priced"] for piece in pieces)
         running, suffix = 0, 1
         for position, piece in enumerate(pieces):
