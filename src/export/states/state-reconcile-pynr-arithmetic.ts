@@ -8,8 +8,10 @@ import { AR_AR1000NR_FIELDS, MS_80205_FIELDS } from "./pynr-ar-ms-field-maps.js"
 import { DE_200_02_FIELDS } from "./pynr-de-field-map.js";
 import { HI_N15_FIELDS, ID_43_FIELDS } from "./pynr-hi-id-field-maps.js";
 import { OR_40N_FIELDS, OR_40P_FIELDS } from "./pynr-or-field-maps.js";
+import { CO_DR0104PN_FIELDS } from "./pynr-pa-co-or-field-maps.js";
 import { RI_1040NR_FIELDS } from "./pynr-ri-field-map.js";
 import { WI_1NPR_FIELDS } from "./pynr-wi-mn-ut-field-maps.js";
+import { stateLineCents } from "./state-field-map-kit.js";
 import type { StateArithmeticReconcileCheck, StateFieldRef } from "./state-pdf-plan.js";
 import { MA_FORM1_NRPY_FIELDS, NJ_1040NR_FIELDS } from "./state-pynr-field-maps.js";
 import { VA_760PY_FIELDS, VA_763_FIELDS } from "./va-pynr-field-maps.js";
@@ -37,6 +39,91 @@ const pynrBal = (
   ...(when ? { when } : {}),
 });
 
+const orColumnChecks = (prefix: string, F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS): readonly StateArithmeticReconcileCheck[] => [
+  pynrBal(F.totalPayments, F.taxAfterCredits, F.netRefund, F.amountOwed),
+  {
+    label: `${prefix}_fed_additions`,
+    add: [F.incomeAfterAdjustmentsFederal, F.additionsFederal],
+    equals: F.incomeAfterAdditionsFederal,
+    toleranceCents: 100,
+  },
+  {
+    label: `${prefix}_fed_subtractions`,
+    add: [F.incomeAfterAdditionsFederal],
+    subtract: [F.socialSecuritySubtraction, F.subtractionsFederal],
+    equals: F.incomeAfterSubtractionsFederal,
+    clampMinZero: true,
+    toleranceCents: 100,
+  },
+  {
+    label: `${prefix}_or_additions`,
+    add: [F.incomeAfterAdjustmentsOregon, F.additionsOregon],
+    equals: F.incomeAfterAdditionsOregon,
+    toleranceCents: 100,
+  },
+  {
+    label: `${prefix}_or_subtractions`,
+    add: [F.incomeAfterAdditionsOregon],
+    subtract: [F.subtractionsOregon],
+    equals: F.incomeAfterSubtractionsOregon,
+    clampMinZero: true,
+    toleranceCents: 100,
+  },
+  { label: `${prefix}_additions_fed_nonneg`, add: [F.additionsFederal], minCents: 0 },
+  { label: `${prefix}_additions_or_nonneg`, add: [F.additionsOregon], minCents: 0 },
+  { label: `${prefix}_subtractions_fed_nonneg`, add: [F.subtractionsFederal], minCents: 0 },
+  { label: `${prefix}_subtractions_or_nonneg`, add: [F.subtractionsOregon], minCents: 0 },
+  {
+    label: `${prefix}_additions_fed_min`,
+    add: [F.additionsFederal],
+    minCents: (_i, s) => stateLineCents(s, "30F") ?? 0,
+    toleranceCents: 100,
+    when: (_i, s) => (stateLineCents(s, "30F") ?? 0) > 0,
+  },
+];
+
+const CO_DR0104PN_CHECKS: readonly StateArithmeticReconcileCheck[] = [
+  {
+    label: "co_pn_fed_additions",
+    add: [CO_DR0104PN_FIELDS.agiFederal, CO_DR0104PN_FIELDS.additionsFederal],
+    equals: CO_DR0104PN_FIELDS.totalFederal28,
+    toleranceCents: 100,
+  },
+  {
+    label: "co_pn_fed_modified",
+    add: [CO_DR0104PN_FIELDS.totalFederal28],
+    subtract: [CO_DR0104PN_FIELDS.subtractionsFederal],
+    equals: CO_DR0104PN_FIELDS.modifiedFederal,
+    clampMinZero: true,
+    toleranceCents: 100,
+  },
+  {
+    label: "co_pn_co_additions",
+    add: [CO_DR0104PN_FIELDS.agiColorado, CO_DR0104PN_FIELDS.additionsColorado],
+    equals: CO_DR0104PN_FIELDS.totalColorado29,
+    toleranceCents: 100,
+  },
+  {
+    label: "co_pn_co_modified",
+    add: [CO_DR0104PN_FIELDS.totalColorado29],
+    subtract: [CO_DR0104PN_FIELDS.subtractionsColorado],
+    equals: CO_DR0104PN_FIELDS.modifiedColorado,
+    clampMinZero: true,
+    toleranceCents: 100,
+  },
+  { label: "co_pn_additions_fed_nonneg", add: [CO_DR0104PN_FIELDS.additionsFederal], minCents: 0 },
+  { label: "co_pn_additions_co_nonneg", add: [CO_DR0104PN_FIELDS.additionsColorado], minCents: 0 },
+  { label: "co_pn_subtractions_fed_nonneg", add: [CO_DR0104PN_FIELDS.subtractionsFederal], minCents: 0 },
+  { label: "co_pn_subtractions_co_nonneg", add: [CO_DR0104PN_FIELDS.subtractionsColorado], minCents: 0 },
+  {
+    label: "co_pn_additions_fed_min",
+    add: [CO_DR0104PN_FIELDS.additionsFederal],
+    minCents: (_i, s) => stateLineCents(s, "PN 26") ?? 0,
+    toleranceCents: 100,
+    when: (_i, s) => (stateLineCents(s, "PN 26") ?? 0) > 0,
+  },
+];
+
 const PYNR_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonly StateArithmeticReconcileCheck[]>> = {
   al_40nr: [
     pynrBal(AL_40NR_FIELDS.adjustedTotalPayments28, AL_40NR_FIELDS.netTaxDue20, AL_40NR_FIELDS.refund33, AL_40NR_FIELDS.amountOwed29),
@@ -55,6 +142,7 @@ const PYNR_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonly
   az_140nr: [
     pynrBal(AZ_140NR_FIELDS.totalPayments66, AZ_140NR_FIELDS.balanceOfTax61, AZ_140NR_FIELDS.refund86, AZ_140NR_FIELDS.amountOwed87),
   ],
+  co_dr0104pn: CO_DR0104PN_CHECKS,
   de_200_02: [
     pynrBal(DE_200_02_FIELDS.totalRefundable54, DE_200_02_FIELDS.balance48, DE_200_02_FIELDS.netRefund61, DE_200_02_FIELDS.netBalanceDue60),
   ],
@@ -101,8 +189,8 @@ const PYNR_BALANCE_CHECKS: Partial<Record<BaseOfficialStateTemplateKey, readonly
     ),
   ],
   ok_511nr: [pynrBal(OK_511NR_FIELDS.totalPayments33, OK_511NR_FIELDS.balance23, OK_511NR_FIELDS.refund38, OK_511NR_FIELDS.totalDue43)],
-  or_40p: [pynrBal(OR_40P_FIELDS.totalPayments, OR_40P_FIELDS.taxAfterCredits, OR_40P_FIELDS.netRefund, OR_40P_FIELDS.amountOwed)],
-  or_40n: [pynrBal(OR_40N_FIELDS.totalPayments, OR_40N_FIELDS.taxAfterCredits, OR_40N_FIELDS.netRefund, OR_40N_FIELDS.amountOwed)],
+  or_40p: orColumnChecks("or_40p", OR_40P_FIELDS),
+  or_40n: orColumnChecks("or_40n", OR_40N_FIELDS),
   ri_1040nr: [
     pynrBal(
       riPair(RI_1040NR_FIELDS.totalPayments17f),
