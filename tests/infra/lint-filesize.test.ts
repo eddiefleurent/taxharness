@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkRatchet, countLines, listSourceFiles, updateRatchet } from "../../scripts/lint/lint-filesize";
+import { checkRatchet, countLines, findNearCeiling, listSourceFiles, updateRatchet } from "../../scripts/lint/lint-filesize";
 
 describe("file-size ratchet", () => {
   it.each([
@@ -111,5 +111,15 @@ describe("file-size ratchet", () => {
     const updated = updateRatchet(counts, ratchet, true);
     expect(updated).toEqual({ files: { "src/a.ts": 451, "tests/new.ts": 601 } });
     expect(checkRatchet(counts, updated)).toEqual([]);
+  });
+
+  it("finds files within the requested headroom margin sorted by tightest headroom", () => {
+    const counts = { "src/exact.ts": 400, "src/tight.ts": 395, "src/roomy.ts": 350, "scripts/over.ts": 352, "formal/z3/a.py": 391 };
+    expect(findNearCeiling(counts, { files: {} }, 10)).toEqual([
+      { file: "scripts/over.ts", count: 352, ceiling: 350, headroom: -2 },
+      { file: "src/exact.ts", count: 400, ceiling: 400, headroom: 0 },
+      { file: "src/tight.ts", count: 395, ceiling: 400, headroom: 5 },
+      { file: "formal/z3/a.py", count: 391, ceiling: 400, headroom: 9 },
+    ]);
   });
 });

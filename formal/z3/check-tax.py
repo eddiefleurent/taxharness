@@ -361,17 +361,18 @@ def main() -> int:
     if hard_failure is None:
         retried = _retry_undecided(order, specs, results, decisions, retry_timeout_ms)
 
-    for name in order:
+    failure = hard_failure or next((name for name in order if results[name][3] is not None), None)
+    # The failing task prints last, so its last finished proof sits next to the error and survives log capping.
+    for name in sorted(order, key=lambda task: task == failure):
         out = results[name][2]
         if out:
             print(out, end="")
     for name, first_s, outcome, retry_s in retried:
         print(format_retry_summary(name, first_s, outcome, retry_s))
 
-    failure = hard_failure or next((name for name in order if results[name][3] is not None), None)
     if failure is not None:
         err = results[failure][3]
-        raise CheckError(err[0], err[1])
+        raise CheckError(err[0], f"{err[1]} [task {failure}]")
     if retried:
         names = ", ".join(name for name, _, _, _ in retried)
         raise CheckError(1, f"FAIL retry: proof(s) timed out on first attempt and required retry: {names}")

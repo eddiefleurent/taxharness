@@ -25,4 +25,4 @@ make typecheck
 make lint-comments
 make lint-filesize
 make lint-exports
-bunx vitest run tests/infra/structural-invariants.test.ts
+bunx vitest run --reporter=dot tests/infra/structural-invariants.test.ts

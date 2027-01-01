@@ -63,7 +63,7 @@ export function checkReplayAssertions(
     const allowed = budget[rel]?.failures ?? 0;
     if (found > allowed) {
       errors.push(
-        `${rel} can fail in ${found} places and ${allowed} are allowed. A hard-coded check in the replay counts its kills as certified. Return the value in a row and certify it with Z3.`,
+        `${rel} can fail in ${found} places and ${allowed} are allowed. A hard-coded check in the replay counts its kills as certified. Do not put parity throws, asserts, or process exits in bun_sync_runner*.js: emit the engine's direct values in a row and let Z3 verify them in formal/z3/*.py.`,
       );
     } else if (found < allowed) {
       errors.push(`${rel} can fail in ${found} places, so lower its REPLAY_FAILURE_BUDGET from ${allowed}.`);
