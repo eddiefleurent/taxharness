@@ -26,6 +26,7 @@ import { allLanesPlan } from "../../scripts/verify/pr-plan.js";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.js";
 import { runProperty } from "../helpers/property-harness.js";
 
+const COVERAGE_MANIFEST = "formal/mutation/coverage-manifest.ts";
 const FIDELITY = "formal/mutation/check-mutation-fidelity.ts";
 const CHANGE_POOL = [
   "src/tax/engine.ts",
@@ -116,12 +117,23 @@ describe("CI lanes cover the whole pr-check plan", () => {
             expect(step.skipped).toBe(original?.skipped);
             const shardArgs = ["--shard", `${lane.shard.index}/${lane.shard.count}`];
             expect(step.commands).toEqual(
-              original?.commands.map((command) =>
-                command.args.includes(FIDELITY) ? { ...command, args: [...command.args, ...shardArgs] } : command,
-              ),
+              original?.commands
+                .filter((command) => step.kind !== "formal-mutation" || lane.shard.index === 1 || !command.args.includes(COVERAGE_MANIFEST))
+                .map((command) => (command.args.includes(FIDELITY) ? { ...command, args: [...command.args, ...shardArgs] } : command)),
             );
             if (step.kind === "tests" && !step.skipped) expect(step.shard).toEqual(lane.shard);
           }
+        }
+        const mutationSteps = laned
+          .filter(({ lane }) => lane.name === "mutation")
+          .flatMap(({ steps }) => steps)
+          .filter((step) => !step.skipped);
+        if (mutationSteps.length > 0) {
+          const allCmds = mutationSteps.flatMap((step) => step.commands);
+          const fidelityCmds = allCmds.filter((command) => command.args.includes(FIDELITY));
+          expect(allCmds.filter((command) => command.args.includes(COVERAGE_MANIFEST)).length).toBe(1);
+          expect(fidelityCmds.length).toBe(lanes.filter((lane) => lane.name === "mutation").length);
+          expect(fidelityCmds.every((command) => command.args.includes("--shard"))).toBe(true);
         }
       },
     });

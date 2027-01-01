@@ -22,6 +22,7 @@ const LANE_BY_KIND: Partial<Record<PrCheckStepKind, PrCheckLaneName>> = {
   "formal-state-cliffs": "cliffs",
   "formal-mutation": "mutation",
 };
+const COVERAGE_MANIFEST_SCRIPT = "formal/mutation/coverage-manifest.ts";
 const MUTATION_FIDELITY_SCRIPT = "formal/mutation/check-mutation-fidelity.ts";
 
 function isLaneName(value: string): value is PrCheckLaneName {
@@ -48,11 +49,13 @@ function shardMutationCommands(commands: readonly PrCheckCommand[], shard: TestS
   if (!commands.some((command) => command.args.includes(MUTATION_FIDELITY_SCRIPT))) {
     throw new Error(`formal-mutation no longer runs ${MUTATION_FIDELITY_SCRIPT}; update its lane sharding`);
   }
-  return commands.map((command) =>
-    command.args.includes(MUTATION_FIDELITY_SCRIPT)
-      ? { command: command.command, args: [...command.args, "--shard", `${shard.index}/${shard.count}`] }
-      : command,
-  );
+  return commands
+    .filter((command) => shard.index === 1 || !command.args.includes(COVERAGE_MANIFEST_SCRIPT))
+    .map((command) =>
+      command.args.includes(MUTATION_FIDELITY_SCRIPT)
+        ? { command: command.command, args: [...command.args, "--shard", `${shard.index}/${shard.count}`] }
+        : command,
+    );
 }
 
 function shardStep(step: PrCheckStepPlan, shard: TestShard): PrCheckStepPlan {
