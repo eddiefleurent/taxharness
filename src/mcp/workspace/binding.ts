@@ -184,9 +184,14 @@ export function commitRevisionWithSidecar(
         ...(entry ? { record: appendRevisionUnlocked(ref, entry) } : {}),
       });
       const nextRevision = entry ? (listRevisionNumbers(ref).at(-1) ?? 0) + 1 : expected;
-      return updateSidecar
+      const committed = updateSidecar
         ? withSidecarRollback(ref, updateSidecar(current.value, nextRevision), append, nextRevision)
         : append(current.value);
+      if (committed.ok && entry) {
+        const latest = readWorkspaceSidecarUnlocked(ref);
+        if (latest.ok) return { ...committed, sidecar: latest.value };
+      }
+      return committed;
     });
   } catch (err) {
     return { ok: false, error: sanitizeStoreError(err), extra: storeErrorFlags(err) };

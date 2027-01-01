@@ -28,7 +28,7 @@ type ResolutionTarget = {
   recordCounts?: Readonly<Record<string, number>>;
 };
 type ReviewSlot = { digest: string; synthetic: boolean; page: string; formKey: string | undefined };
-type BranchState = { revisions: Set<number>; oldest: { revision: number; parent: number | null } };
+type BranchState = { revisions: Set<number> };
 
 type WorkpaperExtractionReviewGateResult =
   | { ok: true }
@@ -123,11 +123,11 @@ function branchState(entries: readonly IngestWarningEntry[], loaded: ExtractionR
     oldest = parent.value;
     revisions.add(oldest.revision);
   }
-  return { revisions, oldest };
+  return { revisions };
 }
 
 function inBranch(state: BranchState, revision: number): boolean {
-  return state.revisions.has(revision) || (state.oldest.parent === null && revision < state.oldest.revision);
+  return state.revisions.has(revision);
 }
 
 function isResolvedOnBranch(entry: IngestWarningEntry, state: BranchState | null): boolean {

@@ -17,7 +17,8 @@ import {
   writeAtomicReplace,
 } from "./fs-safe.js";
 import { type TryLockResult, tryWithFileLock, WorkspaceConflictError, withFileLock } from "./lock.js";
-import { DEFAULT_MAX_REVISIONS, selectRetainedRevisions } from "./retention.js";
+import { DEFAULT_MAX_REVISIONS, planRevisionPrune } from "./retention.js";
+import { deferPruneIfActive, reconcileWorkspaceSidecarForPrune, type SidecarWriter } from "./sidecar-io.js";
 
 const WORKSPACE_SCHEMA_VERSION = 1;
 export const WORKSPACE_KIND = "taxharness-workspace";
@@ -259,24 +260,26 @@ function parentOf(ref: WorkspaceRef, revision: number): number | null {
   return read.ok ? read.value.base.parent : null;
 }
 
-function pruneRevisions(ref: WorkspaceRef, head: WorkspaceHead, maxRevisions: number): void {
+export function pruneRevisionsWith(ref: WorkspaceRef, head: WorkspaceHead, maxRevisions: number, writeSidecar?: SidecarWriter): boolean {
   assertWorkspaceRevisionsDir(ref.dir, REVISIONS_DIR);
   const all = listRevisionNumbers(ref);
-  if (all.length <= Math.max(1, maxRevisions)) return;
-  const keep = selectRetainedRevisions(head, (rev) => parentOf(ref, rev), Math.max(1, maxRevisions));
-  for (const rev of keep) {
+  const plan = planRevisionPrune(all, head, (rev) => parentOf(ref, rev), maxRevisions);
+  if (!plan) return false;
+  if (!reconcileWorkspaceSidecarForPrune(ref, plan.activeAncestors, plan.keep, writeSidecar).ok) return false;
+  for (const rev of plan.keep) {
     const read = readRawRevision(ref, rev);
-    if (!read.ok || read.value.base.parent === null || keep.has(read.value.base.parent)) continue;
+    if (!read.ok || read.value.base.parent === null || plan.keep.has(read.value.base.parent)) continue;
     writeAtomicReplace(revisionPath(ref, rev), `${JSON.stringify({ ...read.value.raw, parent: null })}\n`);
   }
   for (const rev of all) {
-    if (keep.has(rev)) continue;
+    if (plan.keep.has(rev)) continue;
     try {
       unlinkSync(revisionPath(ref, rev));
     } catch (err) {
       if (errorCode(err) !== "ENOENT") throw err;
     }
   }
+  return true;
 }
 
 export function appendRevisionUnlocked<Extras extends object>(
@@ -303,11 +306,14 @@ export function appendRevisionUnlocked<Extras extends object>(
     unlinkSync(revisionPath(ref, revision));
     throw err;
   }
-  try {
-    pruneRevisions(ref, nextHead, maxRevisions);
-  } catch {
-    return record;
-  }
+  const runPrune = () => {
+    try {
+      pruneRevisionsWith(ref, nextHead, maxRevisions);
+    } catch {
+      return;
+    }
+  };
+  if (!deferPruneIfActive(ref.dir, runPrune)) runPrune();
   return record;
 }
 
