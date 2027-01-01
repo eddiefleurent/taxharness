@@ -62,10 +62,12 @@ interface McpRequestContext {
   headless?: boolean;
   compact?: boolean;
   listedTools?: readonly McpToolDefinition[];
+  signal?: AbortSignal;
   dispatchTool?: (
     name: string,
     rawArgs: Record<string, unknown>,
     requestParams?: Record<string, unknown>,
+    signal?: AbortSignal,
   ) => Promise<McpToolDispatchOutcome>;
 }
 
@@ -213,7 +215,7 @@ export async function handleMcpRequestAsync(request: unknown, context?: McpReque
   if (parsed.kind === "done") return parsed.response;
   try {
     if (context?.dispatchTool) {
-      const outcome = await context.dispatchTool(parsed.name, parsed.rawArgs, parsed.requestParams);
+      const outcome = await context.dispatchTool(parsed.name, parsed.rawArgs, parsed.requestParams, context.signal);
       return outcome.kind === "result"
         ? okResponse(parsed.responseId, outcome.result)
         : errResponse(parsed.responseId, outcome.error.code, outcome.error.message, outcome.error.data);

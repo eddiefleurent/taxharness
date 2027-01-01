@@ -44,6 +44,8 @@ port?.on("message", (message: unknown) => {
     return;
   }
   if (message.type !== "run" || typeof message.code !== "string") return;
+  const cancelView = message.cancelBuffer instanceof SharedArrayBuffer ? new Int32Array(message.cancelBuffer) : undefined;
+  const isCancelled = cancelView ? () => Atomics.load(cancelView, 0) !== 0 : undefined;
   void executeCode(
     message.code,
     {
@@ -52,6 +54,7 @@ port?.on("message", (message: unknown) => {
     },
     asLimits(message.limits),
     () => port.postMessage({ type: "started" }),
+    isCancelled,
   ).then(
     (result) => port.postMessage({ type: "done", result }),
     () => port.postMessage({ type: "done", result: toolResult({ error: "Script failed.", logs: [], calls: [] }, true) }),

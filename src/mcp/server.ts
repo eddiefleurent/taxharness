@@ -2,6 +2,7 @@
 import { parseReturnJson } from "../security/json-guard.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../workspace/local-limits.js";
 import { stopActiveUiBridge, UI_BRIDGE_TOOLS } from "./bridge/tools.js";
+import { isRecord } from "./core/result.js";
 import { handleMcpRequestAsync, INVALID_REQUEST, MCP_TOOLS, type McpToolDefinition, PARSE_ERROR } from "./core/server.js";
 import { compactToolDefinitions } from "./core/tool-list.js";
 import { LOCAL_INGEST_TOOL } from "./ingest/tool.js";
@@ -61,6 +62,32 @@ function writeResponse(payload: unknown): void {
 const SHUTDOWN_DRAIN_MS = 2_000;
 const SHUTDOWN_BRIDGE_MS = 1_000;
 
+const CONTROL_PLANE_METHODS = new Set([
+  "ping",
+  "initialize",
+  "server/discover",
+  "tools/list",
+  "resources/list",
+  "resources/read",
+  "prompts/list",
+  "prompts/get",
+]);
+
+type RequestCancelKey = string | number;
+
+interface QueuedFrame {
+  parsed: unknown;
+  requestId: RequestCancelKey | undefined;
+  controller: AbortController;
+  cancelled: boolean;
+}
+
+function extractCancelKey(value: unknown): RequestCancelKey | undefined {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  return undefined;
+}
+
 function raceTimeout(work: Promise<unknown>, ms: number): Promise<void> {
   return new Promise((resolveTimeout) => {
     const timer = setTimeout(resolveTimeout, ms);
@@ -100,36 +127,51 @@ export function runStdioServer(
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let shuttingDown = false;
   let stdinEnded = false;
-  const processFrame = async (frame: Buffer): Promise<void> => {
-    const bytes = frame.length > 0 && frame[frame.length - 1] === 13 ? frame.subarray(0, frame.length - 1) : frame;
-    let line: string;
-    try {
-      line = decoder.decode(bytes);
-    } catch {
-      writeResponse({ jsonrpc: "2.0", id: null, error: { code: PARSE_ERROR, message: "Parse error: invalid UTF-8." } });
+  let controlChain: Promise<void> = Promise.resolve();
+  const pendingFrames = new WeakMap<Buffer, QueuedFrame>();
+  const activeControllers = new Map<RequestCancelKey, QueuedFrame>();
+  let activeEntry: QueuedFrame | undefined;
+  const runControl = (task: () => Promise<void> | void): void => {
+    controlChain = controlChain.then(task).catch(() => undefined);
+  };
+  const dispatchControl = (parsed: unknown): void => {
+    runControl(async () => {
+      const response = await handleMcpRequestAsync(parsed, requestContext);
+      if (response !== null) writeResponse(response);
+    });
+  };
+  const processQueuedFrame = async (frame: Buffer): Promise<void> => {
+    const entry = pendingFrames.get(frame);
+    pendingFrames.delete(frame);
+    if (!entry) return;
+    if (entry.cancelled) {
+      if (entry.requestId !== undefined && activeControllers.get(entry.requestId) === entry) {
+        activeControllers.delete(entry.requestId);
+      }
       return;
     }
-    const trimmed = line.trim();
-    if (trimmed.length === 0) return;
-    let parsed: unknown;
+    activeEntry = entry;
     try {
-      parsed = parseReturnJson(trimmed, LOCAL_STDIO_MAX_BYTES);
-    } catch {
-      writeResponse({ jsonrpc: "2.0", id: null, error: { code: PARSE_ERROR, message: "Parse error: invalid JSON." } });
-      return;
+      const response = await handleMcpRequestAsync(entry.parsed, { ...requestContext, signal: entry.controller.signal });
+      if (!entry.cancelled && response !== null) writeResponse(response);
+    } finally {
+      if (activeEntry === entry) activeEntry = undefined;
+      if (entry.requestId !== undefined && activeControllers.get(entry.requestId) === entry) {
+        activeControllers.delete(entry.requestId);
+      }
     }
-    const response = await handleMcpRequestAsync(parsed, requestContext);
-    if (response !== null) writeResponse(response);
   };
   const rejectOversized = (): void => {
-    writeResponse({
-      jsonrpc: "2.0",
-      id: null,
-      error: { code: INVALID_REQUEST, message: "Invalid Request: message exceeds maximum size." },
+    runControl(() => {
+      writeResponse({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: INVALID_REQUEST, message: "Invalid Request: message exceeds maximum size." },
+      });
     });
   };
   const queue = createBoundedFrameQueue({
-    onFrame: processFrame,
+    onFrame: processQueuedFrame,
     maxPendingFrames: DEFAULT_MAX_PENDING_FRAMES,
     maxPendingBytes: DEFAULT_MAX_PENDING_BYTES,
     onPause: () => {
@@ -139,19 +181,64 @@ export function runStdioServer(
       if (!shuttingDown && !stdinEnded) process.stdin.resume();
     },
   });
-  const framer = createStdioLineFramer({
-    maxBytes: LOCAL_STDIO_MAX_BYTES,
-    onFrame: (frame) => {
-      queue.enqueue(frame);
-    },
-    onOversized: rejectOversized,
-  });
+  const handleIncomingFrame = (frame: Buffer): void => {
+    const bytes = frame.length > 0 && frame[frame.length - 1] === 13 ? frame.subarray(0, frame.length - 1) : frame;
+    let line: string;
+    try {
+      line = decoder.decode(bytes);
+    } catch {
+      runControl(() => {
+        writeResponse({ jsonrpc: "2.0", id: null, error: { code: PARSE_ERROR, message: "Parse error: invalid UTF-8." } });
+      });
+      return;
+    }
+    const trimmed = line.trim();
+    if (trimmed.length === 0) return;
+    let parsed: unknown;
+    try {
+      parsed = parseReturnJson(trimmed, LOCAL_STDIO_MAX_BYTES);
+    } catch {
+      runControl(() => {
+        writeResponse({ jsonrpc: "2.0", id: null, error: { code: PARSE_ERROR, message: "Parse error: invalid JSON." } });
+      });
+      return;
+    }
+    if (!isRecord(parsed) || parsed.jsonrpc !== "2.0" || typeof parsed.method !== "string" || parsed.method.length === 0) {
+      dispatchControl(parsed);
+      return;
+    }
+    const hasId = "id" in parsed && parsed.id !== undefined;
+    if (!hasId) {
+      if (parsed.method === "notifications/cancelled") {
+        const cancelId = isRecord(parsed.params) ? extractCancelKey(parsed.params.requestId) : undefined;
+        if (cancelId !== undefined) {
+          const target = activeControllers.get(cancelId);
+          if (target) {
+            target.cancelled = true;
+            target.controller.abort();
+          }
+        }
+      }
+      return;
+    }
+    if (CONTROL_PLANE_METHODS.has(parsed.method)) {
+      dispatchControl(parsed);
+      return;
+    }
+    const requestId = extractCancelKey(parsed.id);
+    const entry: QueuedFrame = { parsed, requestId, controller: new AbortController(), cancelled: false };
+    pendingFrames.set(frame, entry);
+    if (requestId !== undefined) activeControllers.set(requestId, entry);
+    queue.enqueue(frame);
+  };
+  const framer = createStdioLineFramer({ maxBytes: LOCAL_STDIO_MAX_BYTES, onFrame: handleIncomingFrame, onOversized: rejectOversized });
   const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
     process.stdin.pause();
+    activeEntry?.controller.abort();
     void (async () => {
-      await raceTimeout(queue.drain(), SHUTDOWN_DRAIN_MS);
+      await raceTimeout(Promise.all([queue.drain(), controlChain]), SHUTDOWN_DRAIN_MS);
       await raceTimeout(
         stopActiveUiBridge().catch(() => undefined),
         SHUTDOWN_BRIDGE_MS,
@@ -167,7 +254,7 @@ export function runStdioServer(
   process.stdin.on("end", () => {
     stdinEnded = true;
     if (!shuttingDown) framer.flush();
-    void queue.drain().then(async () => {
+    void Promise.all([queue.drain(), controlChain]).then(async () => {
       await stopActiveUiBridge();
     });
   });

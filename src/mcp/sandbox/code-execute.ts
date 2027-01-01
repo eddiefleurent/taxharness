@@ -322,6 +322,7 @@ export async function executeCode(
   host: CodeHost,
   limits: CodeLimits = CODE_LIMITS,
   onStart: () => void = () => undefined,
+  isCancelled: () => boolean = () => false,
 ): Promise<McpToolCallResult> {
   const memory = new WebAssembly.Memory({
     initial: Math.floor(limits.initialMemoryBytes / WASM_PAGE_BYTES),
@@ -367,7 +368,7 @@ export async function executeCode(
     installHost(session, host, limits);
     onStart();
     session.deadline = Date.now() + limits.timeoutMs;
-    runtime.setInterruptHandler(() => Date.now() > session.deadline);
+    runtime.setInterruptHandler(() => Date.now() > session.deadline || isCancelled());
     const result = await runScript(session, code, limits, session.deadline);
     outcome = { ok: true, result };
   } catch (error) {
