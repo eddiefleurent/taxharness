@@ -88,6 +88,10 @@ function expectCompactGuidance(text: string): void {
     expect(text).toContain(toolName);
   }
   expect(text).toContain("names: [...]");
+  expect(text).toContain("argKeys");
+  expect(text).toContain('detail: "full"');
+  expect(text).toContain("includeSchema: true");
+  expect(text).toContain("taxharness_workspace_patch");
 }
 
 function expectNoCompactGuidance(text: string): void {

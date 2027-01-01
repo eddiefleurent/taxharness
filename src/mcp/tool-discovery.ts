@@ -66,7 +66,7 @@ function buildToolSearchTool(categories: readonly ToolCategory[]): McpToolDefini
   return {
     name: "taxharness_tool_search",
     title: "Search TaxHarness tools",
-    description: `Search TaxHarness tools by question or keyword. Areas: ${categories.join(", ")}. No query: browse every tool by area. Gives arg keys; detail full gives JSON Schema. Run one with taxharness_tool_call; batch reads in taxharness_code_execute.`,
+    description: `Search TaxHarness tools by question or keyword. Areas: ${categories.join(", ")}. No query: browse every tool by area. Gives compact argKeys; pass detail: "full" or includeSchema: true for nested JSON Schema. Run one with taxharness_tool_call; batch reads in taxharness_code_execute.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -151,7 +151,7 @@ function browse(tools: readonly McpToolDefinition[]): McpToolCallResult {
   return toolResult({
     total: tools.length,
     areas,
-    next: "Search with query, names or category for argument keys; run a tool with taxharness_tool_call.",
+    next: 'Search with query, names or category for argKeys; add detail: "full" for full JSON Schema, then run a tool with taxharness_tool_call.',
   });
 }
 

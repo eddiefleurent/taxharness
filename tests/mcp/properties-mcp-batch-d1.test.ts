@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
+import { readMcpResource, WORKSPACE_GUIDE_URI } from "../../src/mcp/core/resources.js";
 import { dispatchTemplateCall } from "../../src/mcp/core/template-tool.js";
 import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
 import { resolveStdioTools } from "../../src/mcp/server.js";
@@ -151,5 +152,18 @@ describe("MCP batch D1 template and workspace defaults", () => {
       const result = await openAndRead({ input: { taxYear: 2025, filingStatus: "single", state: "none", roundingMode } });
       expect(result.roundingMode).toBe(roundingMode);
     }
+  });
+
+  it("documents wholeDollar blank drafts and full-schema lookup in the workspace guide", () => {
+    const guide = readMcpResource(WORKSPACE_GUIDE_URI, true, false, true);
+    expect(guide.ok).toBe(true);
+    if (!guide.ok) return;
+    const text = guide.content.text;
+    expect(text).toMatch(/blank draft opens in `wholeDollar` by default/);
+    expect(text).toContain('roundingMode: "cents"');
+    expect(text).toContain("CENTS_ESTIMATE");
+    expect(text).toContain("compact `argKeys` summaries");
+    expect(text).toContain('detail: "full"');
+    expect(text).toContain("includeSchema: true");
   });
 });
