@@ -12,7 +12,6 @@ import {
   mapFilingPacketError,
   PdfPacketLimitError,
   renderFullFilingPacketPdf,
-  requiredCoreIrsTemplates,
 } from "../../src/export/index.js";
 import { createDiagnosticSanitizer } from "../../src/mcp/core/sanitize.js";
 import { dispatchLocalFilingPacket, findTemplatesRoot, renderLocalFilingPacketPdf } from "../../src/mcp/packet/filing-packet.js";
@@ -163,9 +162,13 @@ describe("property: HTTP-to-MCP filing packet error mapping parity", () => {
         const parsed = TaxReturnInputSchema.parse(draft);
         const result = calculateReturn(parsed);
 
-        const expectedRequired = requiredCoreIrsTemplates(parsed, result);
-        expect(expectedRequired.includes("f1040sb")).toBe(needsScheduleB);
-        expect(expectedRequired.includes("f1040s8")).toBe(needsSchedule8812);
+        const expectedRequired = [
+          "f1040",
+          ...(needsScheduleB ? (["f1040sb"] as const) : []),
+          "f1040sd",
+          "f8949",
+          ...(needsSchedule8812 ? (["f1040s8"] as const) : []),
+        ] as const;
 
         const rendered = await renderFullFilingPacketPdf(parsed, {
           loadIrsTemplate: async () => undefined,
@@ -195,7 +198,7 @@ describe("property: HTTP-to-MCP filing packet error mapping parity", () => {
         const httpBody: unknown = await httpRes.json();
         expect(httpBody).toEqual({ error: "irs_template_unavailable", missingTemplates: expectedRequired });
 
-        const missingPayload = buildMissingTemplatesPayload(2025, expectedRequired);
+        const missingPayload = buildMissingTemplatesPayload(2025, [...expectedRequired]);
         expect(missingPayload.code).toBe("irs_template_unavailable");
         expect(missingPayload.missingTemplates).toEqual(expectedRequired);
         expect(missingPayload.error.includes("make fetch-forms")).toBe(true);
@@ -228,7 +231,7 @@ describe("property: HTTP-to-MCP filing packet error mapping parity", () => {
             expect(formatted.payload.code).toBe("schedule_8812_template_missing");
             expect(formatted.payload.missingTemplates).toEqual(["f1040s8"]);
           }
-          const postGen = mcpPostGenBlockedPayload({ status: "draft", reasons: [], manualSteps: [] }, [], ["f1040s8"], true, (t) => t);
+          const postGen = mcpPostGenBlockedPayload({ status: "draft", reasons: [], manualSteps: [] }, [], ["f1040s8"], false, (t) => t);
           expect(postGen.code).toBe("schedule_8812_template_missing");
           expect(postGen.missingTemplates).toEqual(["f1040s8"]);
           expect(Array.isArray(postGen.manualSteps)).toBe(true);

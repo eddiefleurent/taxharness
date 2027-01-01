@@ -36,28 +36,35 @@ export function mcpBlockedPayload(
   });
 }
 
+function postGenBlock(missingTemplates: readonly OfficialIrsFormKey[], hasMissingField: boolean) {
+  if (missingTemplates.length > 0) {
+    const onlySchedule8812 = missingTemplates.length === 1 && missingTemplates[0] === "f1040s8";
+    return {
+      error: "Export blocked: required IRS PDF template is missing locally. Run make fetch-forms.",
+      details: {
+        code: onlySchedule8812 ? "schedule_8812_template_missing" : "irs_template_unavailable",
+        missingTemplates: [...missingTemplates],
+      },
+    };
+  }
+  if (hasMissingField) {
+    return {
+      error: "Export blocked: an installed IRS PDF template lacks an expected form field. Run make fetch-forms.",
+      details: { code: "missing_field" },
+    };
+  }
+  return { error: "Export blocked: generated federal packet fell back to draft and is not filing-ready.", details: {} };
+}
+
 export function mcpPostGenBlockedPayload(
   readiness: Pick<FilingReadiness, "status" | "reasons" | "manualSteps">,
   invariants: readonly TaxCalculationResult["invariants"][number][],
   missingTemplates: readonly OfficialIrsFormKey[],
-  hasMissingTemplate: boolean,
+  hasMissingField: boolean,
   sanitize: (text: string) => string,
 ): Record<string, unknown> {
-  const error = hasMissingTemplate
-    ? "Export blocked: required IRS PDF template is missing locally. Run make fetch-forms."
-    : "Export blocked: generated federal packet fell back to draft and is not filing-ready.";
-  return {
-    ...mcpBlockedPayload(readiness, invariants, sanitize, error),
-    ...(hasMissingTemplate
-      ? {
-          code:
-            missingTemplates.length === 1 && missingTemplates[0] === "f1040s8"
-              ? "schedule_8812_template_missing"
-              : "irs_template_unavailable",
-          ...(missingTemplates.length > 0 ? { missingTemplates: [...missingTemplates] } : {}),
-        }
-      : {}),
-  };
+  const { error, details } = postGenBlock(missingTemplates, hasMissingField);
+  return { ...mcpBlockedPayload(readiness, invariants, sanitize, error), ...details };
 }
 
 export function formatRenderedPacketError(

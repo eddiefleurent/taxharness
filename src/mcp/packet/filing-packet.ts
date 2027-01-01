@@ -208,12 +208,12 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
             strict: true,
           })
         : await generateValidatedFilingPacket(result, { input, includeStates: false, strict: true });
-    const hasMissingTemplate =
-      templatesRoot !== null &&
-      (federalPacket.missingTemplates.length > 0 || federalPacket.diagnostics.some((diagnostic) => diagnostic.code === "missing_field"));
-    if (federalPacket.readiness.status !== "ready" || federalPacket.pdf.byteLength === 0 || hasMissingTemplate) {
+    const missingTemplates = templatesRoot === null ? [] : federalPacket.missingTemplates;
+    const hasMissingField = templatesRoot !== null && federalPacket.diagnostics.some((diagnostic) => diagnostic.code === "missing_field");
+    const notReady = federalPacket.readiness.status !== "ready" || federalPacket.pdf.byteLength === 0;
+    if (notReady || missingTemplates.length > 0 || hasMissingField) {
       return toolResult(
-        mcpPostGenBlockedPayload(federalPacket.readiness, result.invariants, federalPacket.missingTemplates, hasMissingTemplate, sanitize),
+        mcpPostGenBlockedPayload(federalPacket.readiness, result.invariants, missingTemplates, hasMissingField, sanitize),
         true,
       );
     }
