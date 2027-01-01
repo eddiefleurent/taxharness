@@ -5,7 +5,7 @@ import { applyRevProc200514Coordination } from "./form-8824-section121.js";
 import type { EngineWarning } from "./guards.js";
 
 export interface Form8824Result {
-  propertyType: DeferralPropertyType;
+  propertyType?: DeferralPropertyType;
   term: DeferralTerm;
   isRealProperty: boolean;
   relinquishedBasisCents: number;
@@ -149,7 +149,7 @@ export function calculateForm8824(
 
   return {
     result: {
-      propertyType: input.propertyType,
+      ...(input.propertyType !== undefined && { propertyType: input.propertyType }),
       term: input.term,
       isRealProperty: input.isRealProperty,
       relinquishedBasisCents,

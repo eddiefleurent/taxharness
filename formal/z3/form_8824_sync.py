@@ -94,6 +94,8 @@ def form_8824_sync_cases() -> list[dict]:
     base = [
         {"absent": True},
         {**swap},
+        {**swap, "propertyType": "section1231"},
+        {**swap, "propertyType": "capital"},
         {**swap, "relatedParty": True, "recapture": 1_500_000, "s1250": 2_000_000},
         {**swap, "short": True, "recapture": 1_500_000, "s1250": 2_000_000},
         {**swap, "recapture": 9_000_000},
@@ -134,5 +136,5 @@ def form_8824_sync_expected(case: dict) -> dict:
         has_cap=BoolVal("cap" in case),
     )
     fields, _ = form_8824_full_model(x, case["mode"])
-    facts = ["section1231", "short" if case.get("short", False) else "long", case.get("real", True)]
+    facts = [case.get("propertyType"), "short" if case.get("short", False) else "long", case.get("real", True)]
     return {"present": True, "facts": facts, **concrete_values(fields), "relatedPartyWarning": case.get("relatedParty", False)}

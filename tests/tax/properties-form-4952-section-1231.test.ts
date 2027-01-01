@@ -341,6 +341,124 @@ describe("Form 4952 Section 1231 business gain exclusion", () => {
     });
   });
 
+  it("repro: $50,000 Form 8824 exchange gain with blank propertyType stays on Form 4952 Lines 4d and 4e in TY2025 and TY2026", () => {
+    for (const taxYear of [2025, 2026] as const) {
+      const input = TaxReturnInputSchema.parse({
+        taxYear,
+        filingStatus: "single",
+        w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: 250_000_00, box2FedWithheldCents: 40_000_00 }],
+        form8824: {
+          relinquishedBasisCents: 100_000_00,
+          likeKindFmvReceivedCents: 200_000_00,
+          cashBootReceivedCents: 50_000_00,
+          term: "long",
+          isRealProperty: true,
+        },
+        scheduleA: { stateAndLocalTaxesCents: 10_000_00, mortgageInterestCents: 20_000_00 },
+        investmentInterestExpenseCents: 50_000_00,
+        electQualifiedDividendsAndLtcgCents: 50_000_00,
+      });
+
+      const result = calculateReturn(input);
+      expect(result.invariants).toEqual([]);
+      expect(result.federal.form8824?.propertyType).toBeUndefined();
+      expect(result.federal.form4952?.grossInvestmentIncomeCents).toBe(0);
+      expect(result.federal.form4952?.electedQualifiedDividendsAndLtcgCents).toBe(50_000_00);
+      expect(result.federal.form4952?.netInvestmentIncomeCents).toBe(50_000_00);
+      expect(result.federal.form4952?.deductibleCents).toBe(50_000_00);
+      expect(result.federal.form4952?.carryforwardOutCents).toBe(0);
+      expect(result.warnings.some((w) => w.code === "FORM_8824_PROPERTY_TYPE_UNSPECIFIED")).toBe(true);
+
+      const pdf = mapForm4952Fields(input, result);
+      const F = form4952FieldsForYear(taxYear);
+      expect(pdf.divergence).toBeUndefined();
+      expect(parsedOrZero(pdf.text, F.line4dNetGainFromDisposition)).toBe(50_000_00);
+      expect(parsedOrZero(pdf.text, F.line4eNetCapitalGainFromDisposition)).toBe(50_000_00);
+      expect(parsedOrZero(pdf.text, F.line4gElectedQualifiedDivAndLtcg)).toBe(50_000_00);
+      expect(parsedOrZero(pdf.text, F.line4hInvestmentIncome)).toBe(50_000_00);
+      expect(parsedOrZero(pdf.text, F.line6NetInvestmentIncome)).toBe(50_000_00);
+      expect(parsedOrZero(pdf.text, F.line7DisallowedCarryforward)).toBe(0);
+      expect(parsedOrZero(pdf.text, F.line8InvestmentInterestDeduction)).toBe(50_000_00);
+    }
+  });
+
+  it("property: Form 8824 blank propertyType includes gain with a review warning while section1231 excludes it", () => {
+    runProperty({
+      name: "Form 4952 handles omitted, capital, and section1231 Form 8824 propertyType",
+      runs: 60,
+      baseSeed: 20268825,
+      generate: (rng) => ({
+        taxYear: rng.pick([2025, 2026] as const),
+        roundingMode: rng.pick(ROUNDING_MODES),
+        term: rng.pick(["short", "long"] as const),
+        propertyType: rng.pick([undefined, "capital", "section1231"] as const),
+        bootDollars: rng.int(0, 60_000),
+        expenseDollars: rng.int(10_000, 80_000),
+        electionDollars: rng.int(0, 60_000),
+      }),
+      check: ({ taxYear, roundingMode, term, propertyType, bootDollars, expenseDollars, electionDollars }) => {
+        const wholeDollar = roundingMode === "wholeDollar";
+        const bootCents = bootDollars * 100;
+        const input = TaxReturnInputSchema.parse({
+          taxYear,
+          filingStatus: "single",
+          roundingMode,
+          w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: 180_000_00, box2FedWithheldCents: 25_000_00 }],
+          form8824: {
+            relinquishedBasisCents: 100_000_00,
+            likeKindFmvReceivedCents: 200_000_00,
+            cashBootReceivedCents: bootCents,
+            ...(propertyType !== undefined && { propertyType }),
+            term,
+            isRealProperty: true,
+          },
+          scheduleA: {
+            stateAndLocalTaxesCents: 10_000_00,
+            mortgageInterestCents: 15_000_00,
+            investmentInterest: {
+              expensesCents: expenseDollars * 100,
+              carryforwardCents: 0,
+              electionCents: electionDollars * 100,
+              investmentExpensesCents: 0,
+            },
+          },
+        });
+        const result = calculateReturn(input);
+        const includedCents = propertyType === "section1231" ? 0 : oracleRound(bootCents, wholeDollar);
+        const expected = oracleForm4952({
+          taxableInterestCents: 0,
+          ordinaryDividendsCents: 0,
+          qualifiedDividendsCents: 0,
+          investmentShortTermCents: term === "short" ? includedCents : 0,
+          investmentLongTermCents: term === "long" ? includedCents : 0,
+          expenseCents: oracleRound(expenseDollars * 100, wholeDollar),
+          electionCents: oracleRound(electionDollars * 100, wholeDollar),
+        });
+        expect(result.invariants).toEqual([]);
+        expect(result.federal.form8824?.propertyType).toBe(propertyType);
+        expect(result.federal.form4952?.electedQualifiedDividendsAndLtcgCents).toBe(expected.line4gCents);
+        expect(result.federal.form4952?.netInvestmentIncomeCents).toBe(expected.netInvestmentIncomeCents);
+        expect(result.federal.form4952?.deductibleCents).toBe(expected.deductibleCents);
+        expect(result.federal.form4952?.carryforwardOutCents).toBe(expected.carryforwardOutCents);
+        expect(result.warnings.some((w) => w.code === "FORM_8824_PROPERTY_TYPE_UNSPECIFIED")).toBe(
+          propertyType === undefined && oracleRound(bootCents, wholeDollar) > 0,
+        );
+
+        const pdf = mapForm4952Fields(input, result);
+        const F = form4952FieldsForYear(taxYear);
+        expect(pdf.divergence).toBeUndefined();
+        expect(parsedOrZero(pdf.text, F.line4dNetGainFromDisposition)).toBe(expected.line4dCents);
+        expect(parsedOrZero(pdf.text, F.line4eNetCapitalGainFromDisposition)).toBe(expected.line4eCents);
+        expect(parsedOrZero(pdf.text, F.line4fNonPreferentialCapGain)).toBe(expected.line4fCents);
+        expect(parsedOrZero(pdf.text, F.line4gElectedQualifiedDivAndLtcg)).toBe(expected.line4gCents);
+        expect(parsedOrZero(pdf.text, F.line4hInvestmentIncome)).toBe(expected.line4hCents);
+        expect(parsedOrZero(pdf.text, F.line6NetInvestmentIncome)).toBe(expected.netInvestmentIncomeCents);
+        expect(parsedOrZero(pdf.text, F.line7DisallowedCarryforward)).toBe(expected.carryforwardOutCents);
+        expect(parsedOrZero(pdf.text, F.line8InvestmentInterestDeduction)).toBe(expected.deductibleCents);
+      },
+    });
+  });
+
   it("property: non-positive form4797Section1231GainLossCents never inflates investmentCapitalGains", () => {
     runProperty({
       name: "non-positive Section 1231 gain clamped to zero",

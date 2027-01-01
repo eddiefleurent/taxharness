@@ -65,7 +65,7 @@ function investmentGains({ combined, longTerm, scheduleD, homeSale, conversion, 
     }),
     ...(form8824 && {
       form8824: {
-        propertyType: form8824.propertyType,
+        ...(form8824.propertyType !== undefined && { propertyType: form8824.propertyType }),
         recognizedShortTermGainCents: form8824.short,
         recognizedLongTermGainCents: form8824.long,
       },

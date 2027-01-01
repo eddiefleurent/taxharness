@@ -188,6 +188,10 @@ def schedule_one_a_expected(case):
     return concrete_values({"charitableCents": IntVal(parts["charity"] if parts else 0), "scheduleOneACents": Sum(lines)})
 
 
+def _section1231_gain(source, key):
+    return IntVal(source.get(key, 0)) if source.get("propertyType") == "section1231" else IntVal(0)
+
+
 def investment_expected(case):
     sale = case.get("scheduleD", case.get("homeSale", {}))
     conversion = case.get("conversion", {})
@@ -195,14 +199,8 @@ def investment_expected(case):
     form6252 = case.get("form6252", {})
     form8824 = case.get("form8824", {})
     sec1231_4797 = IntVal(case.get("scheduleD", {}).get("section1231", 0))
-    sec1231_short = (
-        (IntVal(form6252.get("short", 0)) if form6252.get("propertyType") == "section1231" else IntVal(0))
-        + (IntVal(form8824.get("short", 0)) if form8824.get("propertyType") == "section1231" else IntVal(0))
-    )
-    sec1231_long = (
-        (IntVal(form6252.get("long", 0)) if form6252.get("propertyType") == "section1231" else IntVal(0))
-        + (IntVal(form8824.get("long", 0)) if form8824.get("propertyType") == "section1231" else IntVal(0))
-    )
+    sec1231_short = _section1231_gain(form6252, "short") + _section1231_gain(form8824, "short")
+    sec1231_long = _section1231_gain(form6252, "long") + _section1231_gain(form8824, "long")
     combined, long_term = investment_gains(
         IntVal(case["combined"]), IntVal(case["longTerm"]), IntVal(sale.get("short", 0)), IntVal(sale.get("long", 0)),
         IntVal(residence.get("recognized", 0)), IntVal(residence.get("recognizedLong", 0)),

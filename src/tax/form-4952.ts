@@ -8,7 +8,7 @@ import type { InvoluntaryConversionResult } from "./involuntary-conversion.js";
 import type { OilGasPropertyResult } from "./oil-gas-breaks.js";
 
 interface DeferredPropertyGainSource {
-  propertyType: DeferralPropertyType;
+  propertyType?: DeferralPropertyType;
   recognizedShortTermGainCents: number;
   recognizedLongTermGainCents: number;
 }
@@ -124,16 +124,25 @@ export function calculateForm4952(input: TaxReturnInput, sources: Form4952Source
 
   const manualInvestmentExpensesCents = line(schInterest?.investmentExpensesCents ?? 0);
   const investmentExpensesCents = sumSafeCents([manualInvestmentExpensesCents, portfolioRoyaltyExpensesCents]);
-  const warnings: EngineWarning[] =
-    manualInvestmentExpensesCents > 0 && portfolioRoyaltyExpensesCents > 0
-      ? [
-          {
-            code: "FORM_4952_ROYALTY_EXPENSES_COMBINED",
-            message:
-              "Form 4952 Line 5 combines entered investmentExpensesCents with Schedule E portfolio royalty expenses and depletion. Confirm royalty expenses are not duplicated in investmentExpensesCents.",
-          },
-        ]
-      : [];
+  const warnings: EngineWarning[] = [];
+  if (manualInvestmentExpensesCents > 0 && portfolioRoyaltyExpensesCents > 0) {
+    warnings.push({
+      code: "FORM_4952_ROYALTY_EXPENSES_COMBINED",
+      message:
+        "Form 4952 Line 5 combines entered investmentExpensesCents with Schedule E portfolio royalty expenses and depletion. Confirm royalty expenses are not duplicated in investmentExpensesCents.",
+    });
+  }
+  if (
+    sources.form8824 !== undefined &&
+    sources.form8824.propertyType === undefined &&
+    (sources.form8824.recognizedShortTermGainCents > 0 || sources.form8824.recognizedLongTermGainCents > 0)
+  ) {
+    warnings.push({
+      code: "FORM_8824_PROPERTY_TYPE_UNSPECIFIED",
+      message:
+        "Form 8824 recognized gain has no propertyType specified and is included on Form 4952 Lines 4d and 4e as investment (capital) gain. Set form8824.propertyType to 'section1231' for trade or business real property or 'capital' for investment property.",
+    });
+  }
   const netInvestmentIncomeCents = Math.max(
     0,
     sumSafeCents([

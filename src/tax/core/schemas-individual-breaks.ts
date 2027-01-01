@@ -242,7 +242,7 @@ const Form8824InputSchema = z.object({
   liabilitiesRelievedCents: zeroCents,
   liabilitiesAssumedCents: zeroCents,
   exchangeExpensesCents: zeroCents,
-  propertyType: DeferralPropertyTypeSchema.default("section1231"),
+  propertyType: DeferralPropertyTypeSchema.optional(),
   term: DeferralTermSchema.default("long"),
   isRealProperty: z.boolean().default(true),
   relatedParty: falseBool,
