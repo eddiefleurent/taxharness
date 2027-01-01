@@ -15,7 +15,11 @@ import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schema
 export const MAX_FILED_TEXT_CHARS = 128_000;
 const ROUNDING_TOLERANCE_CENTS = 100;
 
-type OutputRow = Omit<ReturnType<typeof compareAgainstFiled1040>["rows"][number], "key"> & { key: string };
+type OutputRow = Omit<ReturnType<typeof compareAgainstFiled1040>["rows"][number], "key"> & {
+  key: string;
+  taxHarnessChecked?: boolean;
+  filedChecked?: boolean;
+};
 
 const FILED_TEXT_HINT =
   "No Form 1040 lines were found in filedText. Pass plain text such as `pdftotext -layout return.pdf -` output of the filed Form 1040 (lines like '1z Add lines 1a through 1h ... 85,000'), or pass structured filedLines keyed by Form 1040 line number or Filed1040Lines key.";
@@ -161,8 +165,15 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
   for (const line of supplementalAmounts) {
     const supplementalFiledCents = supplementalFiled[line.key];
     if (supplementalFiledCents === undefined) continue;
-    const supplementalDiffCents = sumSafeCents([line.amountCents, -supplementalFiledCents]);
-    const supplementalStatus = statusForDiff(supplementalDiffCents);
+    let supplementalDiffCents: number | null;
+    let supplementalStatus: OutputRow["status"];
+    if (line.checkboxExpected === undefined) {
+      supplementalDiffCents = sumSafeCents([line.amountCents, -supplementalFiledCents]);
+      supplementalStatus = statusForDiff(supplementalDiffCents);
+    } else {
+      supplementalDiffCents = null;
+      supplementalStatus = line.checkboxExpected ? "match" : "mismatch";
+    }
     rows.push({
       key: line.key,
       line: line.line,
@@ -171,6 +182,7 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
       filedCents: supplementalFiledCents,
       diffCents: supplementalDiffCents,
       status: supplementalStatus,
+      ...(line.checkboxExpected === undefined ? {} : { taxHarnessChecked: line.checkboxExpected, filedChecked: true }),
     });
     recordRowStatus(summary, supplementalStatus, supplementalDiffCents);
   }

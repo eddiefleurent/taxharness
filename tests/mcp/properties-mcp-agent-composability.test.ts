@@ -171,13 +171,24 @@ describe("MCP agent composability and input-shape ergonomics", () => {
         };
         const result = dispatchCrossCheck({ input, filedLines: { "6d": 0 } });
         expect(result.isError, result.content[0]?.text).not.toBe(true);
-        const payload = payloadOf<{ rows: Array<{ line: string; filedCents: number | null; diffCents: number | null; status: string }> }>(
-          result,
-        );
+        const payload = payloadOf<{
+          rows: Array<{
+            line: string;
+            filedCents: number | null;
+            diffCents: number | null;
+            status: string;
+            taxHarnessChecked?: boolean;
+            filedChecked?: boolean;
+          }>;
+        }>(result);
         const row = payload.rows.find((candidate) => candidate.line === "6d");
-        expect(row?.filedCents).toBe(0);
-        expect(row?.status).toBe(livedApart ? "match" : "mismatch");
-        if (!livedApart) expect(row?.diffCents).not.toBe(0);
+        expect(row).toMatchObject({
+          filedCents: 0,
+          diffCents: null,
+          taxHarnessChecked: livedApart,
+          filedChecked: true,
+          status: livedApart ? "match" : "mismatch",
+        });
       }),
       { numRuns: 10, seed: 606 },
     );

@@ -25,17 +25,18 @@ interface SupplementalLineAmount {
   key: string;
   label: string;
   amountCents: number;
+  checkboxExpected?: boolean;
 }
 
 export function supplementalCrossCheckAmounts(federal: Federal): SupplementalLineAmount[] {
   const entries = new Map<string, SupplementalLineAmount>();
-  const put = (line: string, key: string, label: string, amountCents: number) => {
-    entries.set(key, { line, key, label, amountCents });
+  const put = (line: string, key: string, label: string, amountCents: number, checkboxExpected?: boolean) => {
+    entries.set(key, { line, key, label, amountCents, ...(checkboxExpected === undefined ? {} : { checkboxExpected }) });
   };
   const labels = form1040LineLabels(federal.taxYear);
   const balance = form1040BalanceLines(federal);
   const adoptionRefundableCents = individualBreakAmounts(federal.individualBreaks).adoptionRefundableCreditCents;
-  const values: Array<readonly [string, string, string, number]> = [
+  const values: Array<readonly [string, string, string, number, boolean?]> = [
     ["1c", "line1cTipIncomeCents", "Tip income not reported on Form W-2", federal.form4137?.unreportedTipsIncomeCents ?? 0],
     ["1e", "line1eDependentCareBenefitsCents", "Taxable dependent care benefits", federal.form2441?.taxableEmployerBenefitsCents ?? 0],
     ["1g", "line1gForm8919WagesCents", "Wages from Form 8919", federal.form8919?.totalWagesCents ?? 0],
@@ -53,7 +54,8 @@ export function supplementalCrossCheckAmounts(federal: Federal): SupplementalLin
       "6d",
       "line6dMfsLivedApartCents",
       "MFS lived apart from spouse all year checkbox (0 when checked)",
-      federal.socialSecurityMfsLivedApart ? 0 : 10_000,
+      0,
+      federal.socialSecurityMfsLivedApart === true,
     ],
     ["19", "line19ChildTaxCreditAndOdcCents", "Child tax credit and credit for other dependents", federal.childTaxCreditAndOdcCents],
     ["20", "line20Schedule3CreditsCents", "Schedule 3 nonrefundable credits", scheduleThreeCreditsCents(federal)],
@@ -74,7 +76,7 @@ export function supplementalCrossCheckAmounts(federal: Federal): SupplementalLin
       nonItemizerCharitableDeductionCents(federal),
     ]);
   }
-  for (const [line, key, label, amountCents] of values) put(line, key, label, amountCents);
+  for (const [line, key, label, amountCents, checkboxExpected] of values) put(line, key, label, amountCents, checkboxExpected);
 
   const scheduleOne = describeSchedule1(federal);
   for (const entry of [...scheduleOne.partOneLines, ...scheduleOne.partTwoLines])
