@@ -94,6 +94,10 @@ export function walletKey(broker: string, accountId: string | undefined): string
   return `${broker.trim().toLowerCase()}\0${accountId?.trim().toLowerCase() ?? ""}`;
 }
 
+export type WalletOf = (record: { broker: string; accountId?: string | undefined }) => string;
+
+const submittedWallet: WalletOf = (record) => walletKey(record.broker, record.accountId);
+
 export function isMissingBasisDisposal(lot: CapitalLot): boolean {
   return (
     lot.source === "crypto" &&
@@ -150,13 +154,13 @@ function fifoCompare(a: InventoryLot, b: InventoryLot): number {
   return a.acquiredDay - b.acquiredDay || a.acquisition.id.localeCompare(b.acquisition.id);
 }
 
-function inventoryFor(acquisitions: readonly CapitalAcquisition[]): Map<string, InventoryLot[]> {
+function inventoryFor(acquisitions: readonly CapitalAcquisition[], walletOf: WalletOf): Map<string, InventoryLot[]> {
   const groups = new Map<string, InventoryLot[]>();
   for (const [acquisition, { id: submittedId }] of zip(withOwnIds(acquisitions), acquisitions)) {
     const units = shareUnits(acquisition.quantity);
     const acquiredDay = dayNumber(acquisition.dateAcquired);
     if (units === undefined || acquiredDay === undefined) continue;
-    const wallet = walletKey(acquisition.broker, acquisition.accountId);
+    const wallet = walletOf(acquisition);
     const assetKey = (acquisition.symbol?.trim() || acquisition.cusip?.trim() || acquisition.description.trim()).toUpperCase();
     const entry: InventoryLot = {
       acquisition,
@@ -192,7 +196,11 @@ function methodCompare(options: WalletLotOptions): (a: InventoryLot, b: Inventor
   return options.method === "hifo" ? unitCostCompare : fifoCompare;
 }
 
-function consumeIdentified(lots: readonly CapitalLot[], pools: ReadonlyMap<string, WalletBucketPool<InventoryLot>>): void {
+function consumeIdentified(
+  lots: readonly CapitalLot[],
+  pools: ReadonlyMap<string, WalletBucketPool<InventoryLot>>,
+  walletOf: WalletOf,
+): void {
   const identified = lots
     .map((lot) => ({ lot, units: shareUnits(lot.quantity), acquiredDay: dayNumber(lot.dateAcquired) }))
     .filter((entry) => entry.lot.source === "crypto" && !isMissingBasisDisposal(entry.lot))
@@ -200,7 +208,7 @@ function consumeIdentified(lots: readonly CapitalLot[], pools: ReadonlyMap<strin
   const exactFirst = [...identified].sort((a, b) => Number(!a.lot.basisAcquisitionId) - Number(!b.lot.basisAcquisitionId));
   for (const { lot, units, acquiredDay } of exactFirst) {
     if (units === undefined || acquiredDay === undefined) continue;
-    const pool = pools.get(`${walletKey(lot.broker, lot.accountId)}\0\0${form1099DAAssetKey(lot)}`);
+    const pool = pools.get(`${walletOf(lot)}\0\0${form1099DAAssetKey(lot)}`);
     if (!pool) continue;
     let needed = units;
     for (const inventory of pool.identifiedCandidates(acquiredDay, lot.basisAcquisitionId)) {
@@ -268,17 +276,18 @@ export function assignWalletBasis(
   lots: readonly CapitalLot[],
   acquisitions: readonly CapitalAcquisition[],
   options: WalletLotOptions = {},
+  walletOf: WalletOf = submittedWallet,
 ): WalletBasisResult {
-  const groups = inventoryFor(acquisitions);
+  const groups = inventoryFor(acquisitions, walletOf);
   const pools = createWalletBucketPools(groups, fifoCompare, methodCompare(options));
-  consumeIdentified(lots, pools);
+  consumeIdentified(lots, pools, walletOf);
   const output: CapitalLot[] = [...lots];
   const appended: CapitalLot[] = [];
   const assignments: WalletBasisAssignment[] = [];
   const shortfalls: WalletShortfall[] = [];
   const usedIds = new Set(lots.map((lot) => lot.id));
   for (const disposal of disposalsFor(lots)) {
-    const pool = pools.get(`${disposal.wallet}\0\0${disposal.assetKey}`);
+    const pool = pools.get(`${walletOf(disposal.lot)}\0\0${disposal.assetKey}`);
     const chunks = chunksFor(disposal, pool, options);
     const unmatched = chunks.every((chunk) => chunk.inventory === undefined);
     let cumulativeUnits = 0;

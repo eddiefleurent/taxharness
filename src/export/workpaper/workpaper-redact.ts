@@ -78,6 +78,7 @@ const CLASS_BY_KEY: Readonly<Record<string, RedactionClass>> = {
   postalCode: "address",
   ssn: "identifier",
   ein: "identifier",
+  qualifyingVehicleVin: "identifier",
   qofEin: "identifier",
   itin: "identifier",
   ptin: "identifier",

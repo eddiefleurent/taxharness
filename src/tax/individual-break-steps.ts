@@ -1,5 +1,7 @@
 import type { AttachedIrsForms } from "./attached-irs-forms.js";
+import { form1040LineLabels, scheduleOneAVehicleSteps } from "./core/index.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
+import { scheduleOneADeductionsCents } from "./obbb-deductions.js";
 import type { TaxCalculationResult } from "./results.js";
 import { form7206DeductionCents } from "./se-benefits.js";
 
@@ -19,7 +21,21 @@ export function publicSafetyOfficerSteps(federal: TaxCalculationResult["federal"
   ];
 }
 
-export function individualBreakSteps(federal: TaxCalculationResult["federal"], attached: AttachedIrsForms): IndividualBreakStep[] {
+export function scheduleOneAAttachmentSteps(federal: TaxCalculationResult["federal"], attached: AttachedIrsForms): IndividualBreakStep[] {
+  if (scheduleOneADeductionsCents(federal) <= 0 || attached.has("f1040s1a")) return [];
+  return [
+    {
+      code: "SCHEDULE_1A_LINE_13B",
+      message: `Complete and attach Schedule 1-A for the additional deductions already included on Form 1040, line ${form1040LineLabels(federal.taxYear).scheduleOneA}.`,
+    },
+  ];
+}
+
+export function individualBreakSteps(
+  federal: TaxCalculationResult["federal"],
+  attached: AttachedIrsForms,
+  vehicleVin?: string,
+): IndividualBreakStep[] {
   const amounts = individualBreakAmounts(federal.individualBreaks);
   const steps: IndividualBreakStep[] = [];
   if (amounts.educatorExpenseDeductionCents > 0 && !attached.has("f1040s1")) {
@@ -109,19 +125,7 @@ export function individualBreakSteps(federal: TaxCalculationResult["federal"], a
     });
   }
   if ((federal.obbbDeductions?.autoLoanInterestDeductionCents ?? 0) > 0 && attached.has("f1040s1a")) {
-    steps.push(
-      federal.taxYear >= 2026
-        ? {
-            code: "SCHEDULE_1A_VEHICLE_VIN_2026",
-            message:
-              "Schedule 1-A, lines 28a–28b: enter each qualifying vehicle's VIN and answer the original-use and final-assembly questions, splitting interest between lines 28a and 28b if there are two vehicles.",
-          }
-        : {
-            code: "SCHEDULE_1A_VEHICLE_VIN",
-            message:
-              "Schedule 1-A, line 22: enter the vehicle identification number for each qualifying vehicle loan, splitting the interest between lines 22a and 22b if there are two vehicles.",
-          },
-    );
+    steps.push(...scheduleOneAVehicleSteps(federal.taxYear, vehicleVin));
   }
   return steps;
 }

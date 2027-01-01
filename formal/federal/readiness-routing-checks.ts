@@ -22,6 +22,7 @@ const NON_WARNING_TAX_FILES = new Set([
   "src/tax/individual-break-steps.ts",
   "src/tax/pass-through-filing-steps.ts",
   "src/tax/international-filing-steps.ts",
+  "src/tax/core/schedule-1a-vehicle-steps.ts",
   "src/tax/filing-readiness.ts",
   "src/tax/state-scope-fences.ts",
   "src/tax/core/warning-readiness-policy.ts",
