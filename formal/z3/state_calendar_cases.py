@@ -149,7 +149,13 @@ def move_expected(row):
     allocation = dict(partYearCount=len(parts), totalPercent=pct/100, remainingPercent=(10000-pct)/100,
                       totalResidentDays=resident, daysInYear=total, isBalanced=pct == 10000)
     start = parse(e.get("startDate"))
-    return dict(proration=result, months=months, estimated=estimated, m15=m15, m16=m16,
+    resolved_days = None
+    if entries:
+        if days is not None:
+            resolved_days = days
+        elif not isinstance(span, str):
+            resolved_days = (span[1] - span[0]).days + 1
+    return dict(proration=result, resolvedResidentDays=resolved_days, months=months, estimated=estimated, m15=m15, m16=m16,
                 doy=start.timetuple().tm_yday if start else None,
                 iso=(date(year, 1, 1)+timedelta(days=row.get("probe", 1)-1)).isoformat(),
                 validation=dict(byState=errors, overlaps=overlaps, hasErrors=bool(errors)), allocation=allocation)
