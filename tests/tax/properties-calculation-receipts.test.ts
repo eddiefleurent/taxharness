@@ -418,7 +418,7 @@ describe("calculation receipts", () => {
         const penaltyStep = receipt.steps.find((step) => step.statute === "IRC § 6654");
         const estimatedCents = result.federal.form2210?.estimatedPenaltyCents ?? 0;
         if (letIrsCalculatePenalty || estimatedCents === 0) {
-          expect(penaltyFact).toBeUndefined();
+          expect(penaltyFact?.amountCents).toBe(0);
           expect(penaltyStep).toBeUndefined();
           expect(receipt.citation).not.toContain("38");
         } else {
@@ -430,8 +430,8 @@ describe("calculation receipts", () => {
         }
 
         if (letIrsCalculatePenalty) modesSeen.add("letIrs");
-        else if (penaltyFact && receipt.amountCents > 0) modesSeen.add("refund-35a");
-        else if (penaltyFact && receipt.amountCents < 0) modesSeen.add("owed-with-penalty");
+        else if (penaltyFact && penaltyFact.amountCents > 0 && receipt.amountCents > 0) modesSeen.add("refund-35a");
+        else if (penaltyFact && penaltyFact.amountCents > 0 && receipt.amountCents < 0) modesSeen.add("owed-with-penalty");
         modesSeen.add(roundingMode);
       },
     });

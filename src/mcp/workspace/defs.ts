@@ -19,7 +19,7 @@ const OPERATION_SCHEMA = {
     field: { type: "string", description: "Top-level key; no dots" },
     value: { description: "null clears" },
     collection: { type: "string", description: "Array key e.g. w2s" },
-    id: { type: "string", description: "Id" },
+    id: { type: "string", description: "If record has one" },
     index: { type: "integer", minimum: 0, description: "0-based" },
     record: { description: "New item" },
     changes: { description: "Partial merge; null deletes" },

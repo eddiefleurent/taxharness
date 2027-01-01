@@ -20,14 +20,18 @@ export const amendmentSchema = {
     intent: INTENT_SCHEMA_PROPERTY,
     outputDir: { type: "string" },
     packet: { type: "boolean" },
-    filer: { type: "object" },
+    filer: { type: "object", description: "As in taxharness_filing_packet" },
     filedValues: filedValueProperty,
     amendment: {
       type: "object",
       additionalProperties: false,
       required: ["original", "previouslyAdjusted", "paidCents", "overpaymentCents", "reason", "confirmed"],
       properties: {
-        original: taxInput,
+        original: {
+          type: "object",
+          description: "TaxReturnInput as filed",
+          required: ["taxYear", "filingStatus", "state", "roundingMode"],
+        },
         adjusted: taxInput,
         previouslyAdjusted: { type: "boolean" },
         paidCents: amount,

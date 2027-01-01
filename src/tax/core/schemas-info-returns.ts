@@ -288,3 +288,19 @@ export const Form1099MiscSchema = z.object({
   ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type Form1099Misc = z.infer<typeof Form1099MiscSchema>;
+
+export const Form1099NecSchema = z.object({
+  id: nonEmpty,
+  payer: nonEmpty,
+  owner: ownerSchema.default("primary"),
+  box1NonemployeeCompensationCents: NonNegativeCentsSchema,
+  box4FedWithheldCents: zeroCents,
+  scheduleCBusinessId: optText.describe(
+    "Optional id or exact businessName of the scheduleCBusinesses entry (same owner) that earned this 1099-NEC. Box 1 then counts in that business's gross receipts, so leave it out of grossReceiptsCents and enter only the remaining receipts there.",
+  ),
+  additionalStates,
+  state: z.string().optional(),
+  stateWithheldCents: NonNegativeCentsSchema.optional(),
+  ...STATEMENT_LIFECYCLE_FIELDS,
+});
+export type Form1099Nec = z.infer<typeof Form1099NecSchema>;

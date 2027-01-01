@@ -1,6 +1,6 @@
 import { lotFederalWithheldCents } from "./capital-lot-withholding.js";
 import { sumSafeCents } from "./money.js";
-import type { Form1099K, TaxReturnInput } from "./schemas.js";
+import type { Form1099K, Form1099Nec, TaxReturnInput } from "./schemas.js";
 
 type InfoInput = Pick<TaxReturnInput, "form1099Gs" | "form1099Ks" | "formW2Gs" | "form1098Es" | "gamblingWinningsCents" | "capitalLots">;
 
@@ -91,5 +91,38 @@ export function normalizeStatutoryEmployeeW2s<T extends StatutoryNormalizeInput>
       if (!covered) return w;
       return { ...w, box1WagesCents: 0, box5MedicareWagesCents: w.box5MedicareWagesCents ?? w.box1WagesCents, box16StateWagesCents: 0 };
     }),
+  };
+}
+
+type LinkedNecInput = Pick<TaxReturnInput, "form1099Necs" | "scheduleCBusinesses">;
+
+export function linkedNecBusinessIndex(
+  nec: Pick<Form1099Nec, "owner" | "scheduleCBusinessId">,
+  businesses: TaxReturnInput["scheduleCBusinesses"] = [],
+): number {
+  const key = nec.scheduleCBusinessId;
+  if (!key) return -1;
+  const matching = (field: "id" | "businessName") =>
+    businesses.flatMap((b, index) =>
+      b[field] === key && b.owner === nec.owner && !b.statutoryEmployee && !b.isTraderBusiness ? [index] : [],
+    );
+  const byId = matching("id");
+  const matches = byId.length > 0 ? byId : matching("businessName");
+  return matches.length === 1 ? (matches[0] ?? -1) : -1;
+}
+
+export function withLinkedNecReceipts<T extends LinkedNecInput>(input: T): T {
+  const links = input.form1099Necs.map((nec) => linkedNecBusinessIndex(nec, input.scheduleCBusinesses));
+  if (links.every((index) => index < 0)) return input;
+  return {
+    ...input,
+    form1099Necs: input.form1099Necs.map((nec, i) => ((links[i] ?? -1) < 0 ? nec : { ...nec, box1NonemployeeCompensationCents: 0 })),
+    scheduleCBusinesses: input.scheduleCBusinesses?.map((business, index) => ({
+      ...business,
+      grossReceiptsCents: sumSafeCents([
+        business.grossReceiptsCents,
+        ...input.form1099Necs.filter((_, i) => links[i] === index).map((nec) => nec.box1NonemployeeCompensationCents),
+      ]),
+    })),
   };
 }

@@ -1970,6 +1970,14 @@ function verifyAdditionalReadinessCodes(): number {
       },
     },
     {
+      label: "Schedule C 1099-NEC business link unmatched",
+      expectedCode: "SCHEDULE_C_NEC_LINK_UNMATCHED",
+      draft: {
+        ...cleanBase(),
+        form1099Necs: [{ id: "nec-1", payer: "Client LLC", owner: "primary", box1NonemployeeCompensationCents: 1_000_000, scheduleCBusinessId: "missing" }],
+      },
+    },
+    {
       label: "Schedule C itemized businesses and scalar combined",
       expectedCode: "SCHEDULE_C_BUSINESSES_AND_SCALAR_COMBINED",
       draft: {

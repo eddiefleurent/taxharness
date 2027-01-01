@@ -19,11 +19,15 @@ const TAX_INPUT_PROPERTIES = {
   partYearStates: { type: "array", description: "Replaces state" },
   roundingMode: { type: "string", enum: ["cents", "wholeDollar"] },
   w2s: ARRAY_SCHEMA,
+  federalDependentCredits: { type: "object" },
+};
+
+const CALCULATE_INPUT_PROPERTIES = {
+  ...TAX_INPUT_PROPERTIES,
   form1099Ints: ARRAY_SCHEMA,
   form1099Divs: ARRAY_SCHEMA,
   capitalLots: ARRAY_SCHEMA,
   scheduleCNetProfitCents: { type: "integer" },
-  federalDependentCredits: { type: "object" },
 };
 
 export const COMPACT_TAX_INPUT_PROPERTY = { type: "object", additionalProperties: true };
@@ -33,6 +37,14 @@ export const TAX_INPUT_OBJECT_SCHEMA = {
   properties: { input: { type: "object", properties: TAX_INPUT_PROPERTIES, additionalProperties: true }, intent: INTENT_SCHEMA_PROPERTY },
   required: ["input"],
   additionalProperties: false,
+};
+
+export const CALCULATE_INPUT_OBJECT_SCHEMA = {
+  ...TAX_INPUT_OBJECT_SCHEMA,
+  properties: {
+    input: { type: "object", properties: CALCULATE_INPUT_PROPERTIES, additionalProperties: true },
+    intent: INTENT_SCHEMA_PROPERTY,
+  },
 };
 
 export const COMPACT_TAX_INPUT_OBJECT_SCHEMA = {

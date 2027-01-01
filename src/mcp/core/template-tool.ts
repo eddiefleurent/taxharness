@@ -93,7 +93,7 @@ function lookupFieldSchemas(fields: readonly string[], raw: boolean): Record<str
 function exampleRecords(): Record<string, unknown> {
   return {
     w2s: [{ id: "w2-1", owner: "primary", employer: "Example Employer", box1WagesCents: 0, box2FedWithheldCents: 0 }],
-    form1099Ints: [{ id: "int-1", payer: "Example Bank", box1InterestCents: 0 }],
+    form1099Ints: [{ id: "int-1", payer: "Example Bank", box1InterestCents: 0, box3UsTreasuryInterestCents: 0 }],
     form1099Divs: [{ id: "div-1", payer: "Example Broker", box1aOrdinaryDividendsCents: 0 }],
     form1099Necs: [{ id: "nec-1", payer: "Example Client", box1NonemployeeCompensationCents: 0 }],
     capitalLots: [

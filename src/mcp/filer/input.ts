@@ -57,6 +57,32 @@ const FilerSchema = z.strictObject({
   accountType: z.enum(["checking", "savings"]).optional(),
 });
 
+const textProperty = { type: "string" };
+
+export const FILER_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    firstName: textProperty,
+    lastName: textProperty,
+    ssn: textProperty,
+    spouseFirstName: textProperty,
+    spouseLastName: textProperty,
+    spouseSsn: textProperty,
+    streetAddress: textProperty,
+    apt: textProperty,
+    city: textProperty,
+    state: textProperty,
+    zip: textProperty,
+    routingNumber: textProperty,
+    accountNumber: textProperty,
+    accountType: { type: "string", enum: ["checking", "savings"] },
+  },
+  required: ["firstName", "lastName", "ssn", "streetAddress", "city", "state", "zip"],
+  additionalProperties: false,
+};
+
+const FILER_KEYS = Object.keys(FilerSchema.shape).join(", ");
+
 type FilerParseResult = { ok: true; filer: FilerIdentity | undefined } | { ok: false; error: string };
 
 function failure(message: string): FilerParseResult {
@@ -70,7 +96,9 @@ export function parseFiler(raw: unknown): FilerParseResult {
     const detail = parsed.error.issues
       .slice(0, 5)
       .map((issue) =>
-        issue.code === "unrecognized_keys" ? "filer has unexpected field" : `${issue.path.join(".") || "filer"} ${issue.message}`,
+        issue.code === "unrecognized_keys"
+          ? `filer has unexpected field (allowed: ${FILER_KEYS})`
+          : `${issue.path.join(".") || "filer"} ${issue.message}`,
       )
       .join("; ");
     return failure(detail);

@@ -22,7 +22,10 @@ export * from "./schemas-primitives.js";
 export const additionalStates = z
   .array(z.object({ state: z.string(), withheldCents: NonNegativeCentsSchema, incomeCents: NonNegativeCentsSchema.optional() }))
   .max(4)
-  .optional();
+  .optional()
+  .describe(
+    "Second and later state rows printed on one slip: [{ state, incomeCents, withheldCents }] in integer cents. The first row stays in the slip's own state, income and withholding fields; do not repeat it here.",
+  );
 export const Form8606InputSchema = z.object({
   nondeductibleBasisCents: zeroCents,
   priorBasisCents: zeroCents,

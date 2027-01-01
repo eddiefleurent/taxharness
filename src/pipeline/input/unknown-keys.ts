@@ -84,6 +84,16 @@ function editDistance(a: string, b: string): number {
   return prev[n] ?? 0;
 }
 
+function boxNumber(key: string): string | undefined {
+  return /^box(\d+[a-z]?)(?=[A-Z])/.exec(key)?.[1];
+}
+
+function sameBoxCandidate(key: string, known: readonly string[]): string | undefined {
+  const box = boxNumber(key);
+  const matches = box === undefined ? [] : known.filter((candidate) => boxNumber(candidate) === box);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 function suggestionFor(key: string, known: readonly string[]): string | undefined {
   const mapped = KEY_SUGGESTIONS.get(key.toLowerCase());
   if (mapped !== undefined && known.includes(mapped)) return mapped;
@@ -125,7 +135,7 @@ function suggestionFor(key: string, known: readonly string[]): string | undefine
       bestGap = gap;
     }
   }
-  return bestCandidate;
+  return bestCandidate ?? sameBoxCandidate(key, known);
 }
 
 export function safeKeyLabel(key: string): string {
@@ -213,9 +223,10 @@ export function unknownKeyIssues(
     const detailHint = entry.path === "" ? KEY_HINTS.get(entry.key.toLowerCase()) : undefined;
     const hint = detailHint ?? (entry.suggestion ? ` Did you mean "${entry.suggestion}"?` : "");
     const effect = handling === "reject" ? "is not accepted" : "would be silently ignored";
+    const lookup = JSON.stringify(entry.path.split(".")[0] || "*");
     return {
       path,
-      message: `Unknown field "${entry.key}"${where} ${effect}.${hint} Check spelling against taxharness://schema/tax-return-input.`,
+      message: `Unknown field "${entry.key}"${where} ${effect}.${hint} Check spelling with taxharness_template({ fields: [${lookup}] }).`,
     };
   });
 }

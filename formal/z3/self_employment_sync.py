@@ -191,7 +191,29 @@ def net_business(row, mode):
     return Sum(income) - Sum([IntVal(0), *[_line_signed(IntVal(cost), mode) for cost in costs.values()]])
 
 
+def linked_business(slip, businesses):
+    """Index of the one same-owner business that owes self-employment tax and answers to the link, id before name."""
+    link = slip.get("scheduleCBusinessId")
+    for field in ("id", "businessName"):
+        found = [
+            index for index, row in enumerate(businesses)
+            if link and row.get(field) == link and row["owner"] == slip["owner"]
+            and not (row.get("statutoryEmployee") or row.get("isTraderBusiness"))
+        ]
+        if found:
+            return found[0] if len(found) == 1 else None
+    return None
+
+
 def concrete_facts(given, mode):
+    shops = given.get("scheduleCBusinesses", [])
+    links = [linked_business(slip, shops) for slip in given.get("form1099Necs", [])]
+    receipts = [
+        row["grossReceiptsCents"] + sum(
+            slip["box1NonemployeeCompensationCents"] for slip, link in zip(given.get("form1099Necs", []), links, strict=True) if link == index
+        )
+        for index, row in enumerate(shops)
+    ]
     scalar_owner = IntVal(OWNERS[given["scheduleCOwner"]])
     miscs = [
         misc_row(
@@ -204,14 +226,17 @@ def concrete_facts(given, mode):
         "scalarOwner": scalar_owner, "base": IntVal(given["scheduleCNetProfitCents"]),
         "spouseBase": IntVal(given["spouseScheduleCNetProfitCents"]), "expenses": IntVal(given.get("scheduleCExpensesCents", 0)),
         "necs": [
-            (IntVal(row["box1NonemployeeCompensationCents"]), IntVal(OWNERS[row["owner"]]), IntVal(row.get("box4FedWithheldCents", 0)))
-            for row in given.get("form1099Necs", [])
+            (IntVal(row["box1NonemployeeCompensationCents"] if link is None else 0), IntVal(OWNERS[row["owner"]]), IntVal(row.get("box4FedWithheldCents", 0)))
+            for row, link in zip(given.get("form1099Necs", []), links, strict=True)
         ],
         "ks": [
             (IntVal(row["box1aGrossAmountCents"]), IntVal(OWNERS[row["owner"]]), BoolVal(not row.get("isPersonalOrNonBusiness")))
             for row in given.get("form1099Ks", [])
         ],
-        "businesses": [(net_business(row, mode), IntVal(OWNERS[row["owner"]]), BoolVal(True)) for row in given.get("scheduleCBusinesses", [])],
+        "businesses": [
+            (net_business({**row, "grossReceiptsCents": total}, mode), IntVal(OWNERS[row["owner"]]), BoolVal(True))
+            for row, total in zip(shops, receipts, strict=True)
+        ],
         "miscs": miscs,
     }
 

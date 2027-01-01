@@ -73,13 +73,18 @@ function anonymizeTxfInput(input: TaxReturnInput): TaxReturnInput {
     }
     return anonymous;
   };
+  const businessRef = (ref: string): string => ((input.scheduleCBusinesses ?? []).some((b) => b.id === ref) ? ref : label("Business", ref));
   return {
     ...input,
     w2s: input.w2s.map((w2) => ({ ...w2, employer: label("Employer", w2.employer) })),
     form1099Ints: input.form1099Ints.map((form) => ({ ...form, payer: label("Payer", form.payer) })),
     form1099Divs: input.form1099Divs.map((form) => ({ ...form, payer: label("Payer", form.payer) })),
     form1099Rs: input.form1099Rs.map((form) => ({ ...form, payer: label("Payer", form.payer) })),
-    form1099Necs: input.form1099Necs.map((form) => ({ ...form, payer: label("Payer", form.payer) })),
+    form1099Necs: input.form1099Necs.map((form) => ({
+      ...form,
+      payer: label("Payer", form.payer),
+      ...(form.scheduleCBusinessId !== undefined ? { scheduleCBusinessId: businessRef(form.scheduleCBusinessId) } : {}),
+    })),
     form1099Miscs: input.form1099Miscs.map((form) => ({ ...form, payer: label("Payer", form.payer) })),
     form1099Gs: input.form1099Gs.map((form) => ({
       ...form,
@@ -115,14 +120,7 @@ function anonymizeTxfInput(input: TaxReturnInput): TaxReturnInput {
       ...(business.businessName !== undefined ? { businessName: label("Business", business.businessName) } : {}),
     })),
     ...(input.seRetirement?.scheduleCBusinessId !== undefined
-      ? {
-          seRetirement: {
-            ...input.seRetirement,
-            scheduleCBusinessId: (input.scheduleCBusinesses ?? []).some((b) => b.id === input.seRetirement?.scheduleCBusinessId)
-              ? input.seRetirement.scheduleCBusinessId
-              : label("Business", input.seRetirement.scheduleCBusinessId),
-          },
-        }
+      ? { seRetirement: { ...input.seRetirement, scheduleCBusinessId: businessRef(input.seRetirement.scheduleCBusinessId) } }
       : {}),
     scheduleEProperties: (input.scheduleEProperties ?? []).map((prop) => ({
       ...prop,

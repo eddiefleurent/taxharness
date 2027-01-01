@@ -1,4 +1,5 @@
 import type { EngineWarning } from "./core/engine-warning.js";
+import { linkedNecBusinessIndex, withLinkedNecReceipts } from "./core/info-return-totals.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import { miscOwner, taxParamsFor } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
@@ -55,4 +56,69 @@ export function scheduleCMiscCombinedWarnings(input: TaxReturnInput): EngineWarn
       target: { section: "review-section-tech" },
     },
   ];
+}
+
+export function scheduleCNecCombinedWarnings(rawInput: TaxReturnInput): EngineWarning[] {
+  const input = withLinkedNecReceipts(rawInput);
+  const joint = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
+  const primaryNecCents = sumSafeCents(
+    input.form1099Necs.filter((f) => f.owner !== "spouse").map((f) => f.box1NonemployeeCompensationCents),
+  );
+  const primaryBizGrossCents = sumSafeCents(
+    (input.scheduleCBusinesses ?? []).filter((b) => b.owner !== "spouse").map((b) => b.grossReceiptsCents),
+  );
+  const primaryEnteredCents = sumSafeCents([
+    Math.max(0, input.scheduleCOwner === "primary" ? input.scheduleCNetProfitCents : 0),
+    primaryBizGrossCents,
+  ]);
+  const spouseNecCents = joint
+    ? sumSafeCents(input.form1099Necs.filter((f) => f.owner === "spouse").map((f) => f.box1NonemployeeCompensationCents))
+    : 0;
+  const spouseBizGrossCents = joint
+    ? sumSafeCents((input.scheduleCBusinesses ?? []).filter((b) => b.owner === "spouse").map((b) => b.grossReceiptsCents))
+    : 0;
+  const spouseEnteredCents = joint
+    ? sumSafeCents([
+        Math.max(0, input.scheduleCOwner === "spouse" ? input.scheduleCNetProfitCents : 0),
+        Math.max(0, input.spouseScheduleCNetProfitCents),
+        spouseBizGrossCents,
+      ])
+    : 0;
+  const overlaps: Array<{ field: string; necCents: number; baseCents: number }> = [];
+  if (primaryNecCents > 0 && primaryEnteredCents > 0) {
+    overlaps.push({ field: "your Schedule C net profit", necCents: primaryNecCents, baseCents: primaryEnteredCents });
+  }
+  if (spouseNecCents > 0 && spouseEnteredCents > 0) {
+    const field = "your spouse’s Schedule C net profit";
+    overlaps.push({ field, necCents: spouseNecCents, baseCents: spouseEnteredCents });
+  }
+  if (overlaps.length === 0) return [];
+  const necCents = sumSafeCents(overlaps.map((o) => o.necCents));
+  const baseCents = sumSafeCents(overlaps.map((o) => o.baseCents));
+  const fields = Array.from(new Set(overlaps.map((o) => o.field))).join(" and ");
+  const hasSpouseMismatch = spouseNecCents > 0 && spouseEnteredCents > 0 && input.scheduleCOwner !== "spouse";
+  const expenseNote = hasSpouseMismatch
+    ? "Business expenses currently apply to the primary filer. For spouse-only expenses, select your spouse as the business owner or subtract them from your spouse’s Schedule C net profit."
+    : "Enter business expenses for the selected Schedule C owner.";
+  return [
+    {
+      code: "SCHEDULE_C_NEC_AND_NET_PROFIT_COMBINED",
+      message: `Form 1099-NEC income (${formatUsd(necCents)}) and ${fields} (${formatUsd(baseCents)}) are added together as ${formatUsd(sumSafeCents([necCents, baseCents]))} before expenses. If the 1099-NEC income is already included in ${fields}, keep the Form 1099-NEC record (so any Box 4 withholding is preserved) and remove the duplicated amount from ${fields}; if they are separate business income streams, keep both. To count a 1099-NEC as receipts of one of your listed businesses, link the 1099-NEC record to that business and leave the amount out of its gross receipts. ${expenseNote}`,
+      target: { section: "review-section-tech" },
+    },
+  ];
+}
+
+export function unmatchedNecLinkWarnings(input: TaxReturnInput): EngineWarning[] {
+  return input.form1099Necs.flatMap((nec, index) =>
+    nec.scheduleCBusinessId && nec.box1NonemployeeCompensationCents > 0 && linkedNecBusinessIndex(nec, input.scheduleCBusinesses) < 0
+      ? [
+          {
+            code: "SCHEDULE_C_NEC_LINK_UNMATCHED",
+            message: `Form 1099-NEC record ${index + 1} is linked to a Schedule C business that does not match exactly one ${nec.owner} business that owes self-employment tax. Its ${formatUsd(nec.box1NonemployeeCompensationCents)} was counted as a separate income stream; correct or clear the business link on that record.`,
+            target: { section: "review-section-tech" },
+          },
+        ]
+      : [],
+  );
 }

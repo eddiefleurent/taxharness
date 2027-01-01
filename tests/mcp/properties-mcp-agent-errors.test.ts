@@ -230,8 +230,8 @@ describe("MCP workspace patch, undo, and redo diagnostics over stdio", () => {
 
     const setPrimCol = toolPayload(rows[5]);
     expect(setPrimCol.isError).toBe(true);
-    expect(JSON.stringify(setPrimCol.body.issues)).toContain("primitive collection");
-    expect(JSON.stringify(setPrimCol.body.issues)).toContain("value");
+    expect(JSON.stringify(setPrimCol.body.issues)).toContain("reviewedWarnings.0");
+    expect(JSON.stringify(setPrimCol.body.issues)).toContain("Unknown warning code");
 
     const addBadKey = toolPayload(rows[6]);
     expect(addBadKey.isError).toBe(true);

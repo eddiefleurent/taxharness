@@ -393,6 +393,20 @@ export function confirmableFederalWarningCases(): AuditedWarningCase[] {
       }),
     },
     {
+      code: "SCHEDULE_C_NEC_LINK_UNMATCHED",
+      draft: cleanReturn({
+        form1099Necs: [
+          {
+            id: "nec1",
+            payer: "Client LLC",
+            owner: "primary",
+            box1NonemployeeCompensationCents: dollars(10_000),
+            scheduleCBusinessId: "missing",
+          },
+        ],
+      }),
+    },
+    {
       code: "SCHEDULE_C_BUSINESSES_AND_SCALAR_COMBINED",
       draft: cleanReturn({
         scheduleCBusinesses: [{ id: "biz1", businessName: "Studio", owner: "primary", grossReceiptsCents: dollars(15_000) }],

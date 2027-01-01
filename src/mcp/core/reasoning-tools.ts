@@ -96,6 +96,8 @@ export const REASONING_TOOLS: readonly McpToolDefinition[] = [
 export const REASONING_TOOL_NAMES: ReadonlySet<string> = new Set(REASONING_TOOLS.map((tool) => tool.name));
 
 const MAX_TRANSITIVE_FACTS = 50;
+const READINESS_NOTE =
+  "Only filingReadiness and blockingReasons decide readiness. clues, missingDocRadar, itemizedGap, opportunities and eligibleTaxBreaks are optional questions, and manualSteps are finished on the exported forms; none of them makes a ready return a draft.";
 
 function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, includeLocalRecordIds = false): McpToolCallResult {
   if (args.state !== undefined && typeof args.state !== "string") return toolResult({ error: "state must be a string." }, true);
@@ -196,6 +198,7 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
   return toolResult({
     taxYear: result.federal.taxYear,
     ...readiness,
+    readinessNote: READINESS_NOTE,
     reviewQueue,
     confirmedWarnings: [
       ...confirmedWarnings,

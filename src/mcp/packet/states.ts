@@ -18,7 +18,7 @@ import { INTENT_SCHEMA_PROPERTY } from "../core/intent.js";
 import type { McpToolDefinition } from "../core/protocol.js";
 import { COMPACT_TAX_INPUT_PROPERTY } from "../core/tool-schemas.js";
 import { applyFilerToStateDocument } from "../filer/fields.js";
-import type { FilerIdentity } from "../filer/input.js";
+import { FILER_JSON_SCHEMA, type FilerIdentity } from "../filer/input.js";
 import { writePdfExclusive } from "../io/local-fs.js";
 import { wrapTemplateLoad } from "./template-error.js";
 
@@ -69,27 +69,7 @@ export const LOCAL_FILING_PACKET_TOOL: McpToolDefinition = {
     properties: {
       input: COMPACT_TAX_INPUT_PROPERTY,
       outputDir: { type: "string" },
-      filer: {
-        type: "object",
-        properties: {
-          firstName: { type: "string" },
-          lastName: { type: "string" },
-          ssn: { type: "string" },
-          spouseFirstName: { type: "string" },
-          spouseLastName: { type: "string" },
-          spouseSsn: { type: "string" },
-          streetAddress: { type: "string" },
-          apt: { type: "string" },
-          city: { type: "string" },
-          state: { type: "string" },
-          zip: { type: "string" },
-          routingNumber: { type: "string" },
-          accountNumber: { type: "string" },
-          accountType: { type: "string", enum: ["checking", "savings"] },
-        },
-        required: ["firstName", "lastName", "ssn", "streetAddress", "city", "state", "zip"],
-        additionalProperties: false,
-      },
+      filer: FILER_JSON_SCHEMA,
       includeState: { type: "boolean" },
       includeVouchers: { type: "boolean" },
       includeExtension4868: { type: "boolean" },

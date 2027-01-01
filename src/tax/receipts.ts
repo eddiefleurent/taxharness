@@ -5,6 +5,7 @@ import { taxParamsFor } from "./core/params.js";
 import type { FilingStatus, RoundingMode, TaxReturnInputDraft } from "./core/schemas.js";
 import { federalStandardDeductionFor } from "./core/standard-deduction.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
+import { scheduleOneADeductionsCents } from "./obbb-deductions.js";
 import { balanceReceipt } from "./receipts-balance.js";
 import { benefitReceipts, standardDeductionReceiptSteps } from "./receipts-benefits.js";
 import type { Federal1040Result, TaxCalculationResult } from "./results.js";
@@ -316,6 +317,9 @@ export function buildCalculationReceipts(input: TaxReturnInputDraft, result: Tax
         fact("f1040.12", "Standard or itemized deduction", f.deductionCents),
         fact("f1040.qbi_deduction", "Qualified business income deduction", f.qbiDeductionCents),
         fact("f1040.additional_deductions", "Additional deductions", f.obbbDeductionsCents),
+        ...(taxYear >= 2025
+          ? [fact("f1040.schedule_1a_deductions", "Additional deductions (Schedule 1-A)", scheduleOneADeductionsCents(f))]
+          : []),
       ],
       steps: [
         amount("Start with adjusted gross income", f.agiCents, "IRC § 62"),

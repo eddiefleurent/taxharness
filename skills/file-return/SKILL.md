@@ -23,9 +23,10 @@ On the local stdio MCP server (which starts in compact mode — `tools/list` sho
 ## 1. Pre-Flight Readiness Check
 
 1. Call `taxharness_validate` on the `TaxReturnInput` payload. Fix every issue before continuing: unknown keys fail validation, and `hints` flag amounts that look like whole dollars instead of integer cents.
-2. Call `taxharness_calculate` to confirm deterministic totals and zero unresolved `invariants`. Both tools return `filingReadiness` and `blockingReasons` (for example `CENTS_ESTIMATE`: set `roundingMode` to `wholeDollar`; `DEPENDENT_CREDIT_DEPENDENT_ROSTER`: enter the confirmed roster in `federalDependentCredits`).
+2. Call `taxharness_calculate` to confirm deterministic totals and zero unresolved `invariants`. Both tools return `filingReadiness` and `blockingReasons` (for example `CENTS_ESTIMATE`: set `roundingMode` to `wholeDollar`; `DEPENDENT_CREDIT_DEPENDENT_ROSTER`: enter the confirmed roster in `federalDependentCredits`). Only `blockingReasons` stop a return from being ready. `taxharness_check_gaps` `clues`, `opportunities`, `eligibleTaxBreaks` and `missingDocRadar` are optional questions to ask, and `manualSteps` are completed on the exported forms.
 3. Call `taxharness_filing_plan` with `{ input }` (or `{ workspace }`) using the default `compact: true` for readiness checks.
-   - **If `readyToFile === false`:** STOP immediately. Present `blockingReasons` and `manualSteps` to the user and resolve them before transferring any numbers.
+   - **If `readyToFile === false`:** STOP immediately. Present `blockingReasons` to the user and resolve them before transferring any numbers.
+   - Show `manualSteps` even when the return is ready; the user finishes them on the exported forms before filing.
    - Do not assume IRS Direct File is available; see `officialChannels[]` and confirm current status on irs.gov and your state revenue department's portal.
 
 ## 2. Present All Eligible Filing Options
