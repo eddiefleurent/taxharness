@@ -13,6 +13,7 @@ import { validateLocalFilePath, writeBytesExclusive } from "../io/local-fs.js";
 import { loadWorkspaceState } from "./binding.js";
 import { evaluateWorkspaceInput } from "./eval.js";
 import { branchSidecarEntries } from "./extraction-review.js";
+import { validationFailureExtra } from "./patch-diagnostics.js";
 import { loadEffectiveWorkspaceInput } from "./sidecar.js";
 
 function fail(error: string, extra: Record<string, unknown> = {}): McpToolCallResult {
@@ -59,7 +60,8 @@ export async function exportWorkspaceSnapshot(args: Record<string, unknown>, roo
   const effective = loadEffectiveWorkspaceInput(loaded.loaded);
   if (!effective.sidecar) return fail(effective.sidecarWarning ?? "Invalid workspace sidecar.");
   const outcome = evaluateWorkspaceInput(effective.input);
-  if (!outcome.ok) return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.", { issues: outcome.issues });
+  if (!outcome.ok)
+    return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.", validationFailureExtra(outcome.issues));
   const data = outcome.evaluation.data;
   const options: ReturnOptions = {
     taxYear: data.taxYear,
@@ -124,7 +126,8 @@ export function exportWorkspaceCarryforward(args: Record<string, unknown>, root:
   const effective = loadEffectiveWorkspaceInput(loaded.loaded);
   if (!effective.sidecar) return fail(effective.sidecarWarning ?? "Invalid workspace sidecar.");
   const outcome = evaluateWorkspaceInput(effective.input);
-  if (!outcome.ok) return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.", { issues: outcome.issues });
+  if (!outcome.ok)
+    return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.", validationFailureExtra(outcome.issues));
   const result = outcome.evaluation.result;
   if (!result || result.invariants.length > 0) {
     return fail("Resolve source return calculation errors before exporting carryforward.");

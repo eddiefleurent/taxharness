@@ -23,6 +23,7 @@ import {
 } from "./binding.js";
 import { evaluateWorkspaceInput } from "./eval.js";
 import { activeConfirmableWarnings } from "./ingest-warnings.js";
+import { validationFailureExtra } from "./patch-diagnostics.js";
 import { loadEffectiveWorkspaceInput, type WorkspaceSidecar } from "./sidecar.js";
 
 function omitSidecarConfirmations(sidecar: WorkspaceSidecar): WorkspaceSidecar {
@@ -125,7 +126,10 @@ export function confirmWorkspaceFindings(
     : merged.confirmations;
   const evaluated = evaluateWorkspaceInput(nextInput);
   if (!evaluated.ok) {
-    return toolResult({ error: "Confirmed TaxReturnInput is invalid; workspace unchanged.", issues: evaluated.issues }, true);
+    return toolResult(
+      { error: "Confirmed TaxReturnInput is invalid; workspace unchanged.", ...validationFailureExtra(evaluated.issues) },
+      true,
+    );
   }
   const normalized = normalizeWorkspaceInput(nextInput, evaluated.evaluation.data);
   if (same(loaded.record.input, normalized)) {

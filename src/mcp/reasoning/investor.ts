@@ -24,6 +24,7 @@ import { exceedsComplexityLimits } from "../core/sanitize.js";
 import { withLocalInputPathSchema } from "../io/local-input.js";
 import { appendWorkspaceEdit, inputAfterEdit, normalizeWorkspaceInput } from "../workspace/binding.js";
 import { evaluateWorkspaceInput, totalsOf } from "../workspace/eval.js";
+import { validationFailureExtra } from "../workspace/patch-diagnostics.js";
 import { hydrateWorkspaceToolArgs, loadEffectiveWorkspaceInput } from "../workspace/sidecar.js";
 import {
   deltaPayload,
@@ -109,7 +110,10 @@ function applyToWorkspace(name: string, args: Record<string, unknown>, root: str
   }
   const before = evaluateWorkspaceInput(effective.input);
   if (!before.ok) {
-    return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.", { revision: head.head });
+    return fail(
+      "Workspace input no longer validates; patch it to a valid TaxReturnInput.",
+      validationFailureExtra(before.issues, head.head),
+    );
   }
   const labels = labelsFrom(effective.input);
   const unchangedMeta = {
@@ -134,7 +138,7 @@ function applyToWorkspace(name: string, args: Record<string, unknown>, root: str
     const nextRaw = inputAfterEdit(record.input, { ...record.input, capitalLots: updatedData.capitalLots });
     const after = evaluateWorkspaceInput(nextRaw);
     if (!after.ok)
-      return fail("Applying equity comp fixes failed validation; workspace unchanged.", { issues: after.issues, revision: head.head });
+      return fail("Applying equity comp fixes failed validation; workspace unchanged.", validationFailureExtra(after.issues, head.head));
     const normalized = inputAfterEdit(record.input, normalizeWorkspaceInput(nextRaw, after.evaluation.data));
     if (same(record.input, normalized)) {
       return toolResult({
@@ -187,7 +191,7 @@ function applyToWorkspace(name: string, args: Record<string, unknown>, root: str
   const nextRaw = inputAfterEdit(record.input, { ...record.input, capitalLots: preview.lots });
   const after = evaluateWorkspaceInput(nextRaw);
   if (!after.ok)
-    return fail("Applying wallet basis failed validation; workspace unchanged.", { issues: after.issues, revision: head.head });
+    return fail("Applying wallet basis failed validation; workspace unchanged.", validationFailureExtra(after.issues, head.head));
   const normalized = inputAfterEdit(record.input, normalizeWorkspaceInput(nextRaw, after.evaluation.data));
   if (same(record.input, normalized)) {
     return toolResult({ ...buildWalletBasisPayload(preview, labels, false), ...unchangedMeta });

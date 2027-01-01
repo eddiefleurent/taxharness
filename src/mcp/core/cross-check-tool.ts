@@ -4,10 +4,10 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import { calculateReturn } from "../../tax/engine.js";
 import { compareAgainstFiled1040, type Filed1040Lines, form1040CrossCheckLineSpecs, parseFiled1040LinesFromText } from "../../tax/index.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
-import { labelsFrom, parseTaxInput } from "./parse-input.js";
+import { invalidTaxInputResult, labelsFrom, parseTaxInput } from "./parse-input.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { isRecord, toolResult } from "./result.js";
-import { type ComplexityLimits, sanitizeIssues } from "./sanitize.js";
+import type { ComplexityLimits } from "./sanitize.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
 export const MAX_FILED_TEXT_CHARS = 128_000;
@@ -140,7 +140,7 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
   }
   const rawInput = env.success ? env.data.input : undefined;
   const parsed = parseTaxInput(rawInput, limits);
-  if (!parsed.ok) return toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, labelsFrom(rawInput)) }, true);
+  if (!parsed.ok) return invalidTaxInputResult(parsed.issues, labelsFrom(rawInput));
   if (!env.success || (env.data.filedText === undefined && env.data.filedLines === undefined)) {
     return toolResult({ error: "Provide either filedText or filedLines." }, true);
   }

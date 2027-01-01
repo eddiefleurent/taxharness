@@ -39,6 +39,7 @@ import { carryForwardProvenance, type SubmittedProvenanceEntry } from "../../wor
 import { same } from "../../workspace/three-way-merge.js";
 import { readLocalTaxInputFile } from "../io/local-input.js";
 import { evaluateWorkspaceInput, type WorkspaceEvaluation } from "./eval.js";
+import { validationFailureExtra } from "./patch-diagnostics.js";
 
 export interface WorkspaceLoadedState {
   ref: WorkspaceRef;
@@ -206,7 +207,7 @@ export function commitWorkspaceRevision(
     return {
       ok: false,
       error: "Merged TaxReturnInput is invalid; workspace unchanged.",
-      extra: { issues: evaluated.issues, revision: loaded.head.head },
+      extra: validationFailureExtra(evaluated.issues, loaded.head.head),
     };
   }
   const normalized = inputAfterEdit(loaded.record.input, normalizeWorkspaceInput(candidate, evaluated.evaluation.data));

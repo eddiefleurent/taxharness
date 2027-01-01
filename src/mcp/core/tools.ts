@@ -17,7 +17,7 @@ import {
 } from "./input-diagnostics.js";
 import { validateIntent } from "./intent.js";
 import { dispatchInterview, INTERVIEW_TOOL } from "./interview-tool.js";
-import { labelsFrom, parseTaxInput } from "./parse-input.js";
+import { invalidTaxInputResult, labelsFrom, parseTaxInput, validationHintFields } from "./parse-input.js";
 import { passThroughSummary } from "./pass-through-summary.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { complexityParts, dispatchReasoningTool, REASONING_TOOL_NAMES, REASONING_TOOLS } from "./reasoning-tools.js";
@@ -117,8 +117,8 @@ function validateInput(rawArgs: unknown, limits?: ComplexityLimits): McpToolCall
   const unknownKeys = findUnknownKeys(rawArgs.input);
   const parsed = parseTaxInput(rawArgs.input, limits);
   if (!parsed.ok || unknownKeys.length > 0) {
-    const issues = parsed.ok ? unknownKeyIssues(unknownKeys) : parsed.issues;
-    return toolResult({ ok: false, issues: sanitizeIssues(issues, labels), unknownKeys });
+    const issues = sanitizeIssues(parsed.ok ? unknownKeyIssues(unknownKeys) : parsed.issues, labels);
+    return toolResult({ ok: false, issues, unknownKeys, ...validationHintFields(issues) });
   }
   const sanitize = createDiagnosticSanitizer(labels);
   const reviews = pendingExtractionReviews(rawArgs.input, parsed.data);
@@ -184,7 +184,7 @@ function receiptSelectors(receipt: { line: string; id: string }, taxYear: number
 function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult {
   const rawInput = isRecord(rawArgs) ? rawArgs.input : undefined;
   const parsed = parseTaxInput(rawInput, limits);
-  if (!parsed.ok) return toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, labelsFrom(rawInput)) }, true);
+  if (!parsed.ok) return invalidTaxInputResult(parsed.issues, labelsFrom(rawInput));
   let result: ReturnType<typeof calculateReturn>;
   try {
     result = calculateReturn(parsed.data);

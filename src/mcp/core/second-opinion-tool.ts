@@ -2,7 +2,7 @@ import { calculateReturn } from "../../tax/engine.js";
 import { AuditInputSchema, FiledPacketSchema, PACKET_FORMS, secondOpinion } from "../../tax/index.js";
 import { amendmentReadiness } from "./amend-readiness.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
-import { labelsFrom, parseTaxInput, stripRootSchema } from "./parse-input.js";
+import { invalidTaxInputResult, labelsFrom, parseTaxInput, stripRootSchema } from "./parse-input.js";
 import type { McpToolDefinition } from "./protocol.js";
 import { isRecord, toolResult } from "./result.js";
 import { type ComplexityLimits, sanitizeIssues } from "./sanitize.js";
@@ -68,7 +68,7 @@ export function auditPacket(args: Record<string, unknown>, limits?: ComplexityLi
     const rawInput = isRecord(args.input) ? stripRootSchema(args.input) : args.input;
     const inputLabels = labelsFrom(args.input);
     const parsed = parseTaxInput(rawInput, limits);
-    if (!parsed.ok) return toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, inputLabels) }, true);
+    if (!parsed.ok) return invalidTaxInputResult(parsed.issues, inputLabels);
     const auditInput = AuditInputSchema.safeParse(rawInput);
     if (!auditInput.success)
       return toolResult(
