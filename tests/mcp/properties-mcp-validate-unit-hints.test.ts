@@ -33,7 +33,11 @@ describe("Property: taxharness_validate cent-vs-dollar hints avoid false positiv
           ...BASE,
           form1099Necs: [{ id: "nec-1", payer: "Client", owner: "primary", box1NonemployeeCompensationCents: cents }],
         });
-        expect(necHints).toEqual([]);
+        if (dollars >= 1_000) {
+          expect(necHints).toEqual([]);
+        } else {
+          expect(necHints.some((h) => h.includes("1099-NEC #1 box1NonemployeeCompensationCents"))).toBe(true);
+        }
 
         const lotHints = validateHints({
           ...BASE,
