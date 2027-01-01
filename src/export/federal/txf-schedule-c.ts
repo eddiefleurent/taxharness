@@ -68,21 +68,22 @@ export function txfScheduleCManualEntryNotices(
   if (mealsEntries.length > 0) {
     const totalDeductibleMealsCents = sumSafeCents(mealsEntries.map((entry) => entry.resolved.deductibleMealsCents));
     const hasDot = mealsEntries.some((entry) => entry.resolved.dotMealsRateApplied);
-    const hasStandardCap = mealsEntries.some((entry) => entry.resolved.mealsCapApplied && !entry.resolved.dotMealsRateApplied);
-    const capLabel =
-      hasDot && hasStandardCap
-        ? "50% / 80% DOT cap"
-        : hasDot
-          ? "80% DOT hours-of-service cap"
-          : hasStandardCap
-            ? "50% cap"
-            : "applicable meals cap";
+    const isFullRestaurantRate = (entry: TxfResolvedScheduleCBusiness) =>
+      input.taxYear === 2022 && entry.business.restaurantMeals2022 === true && entry.resolved.mealsCapApplied;
+    const hasRestaurant = mealsEntries.some(isFullRestaurantRate);
+    const hasStandardCap = mealsEntries.some(
+      (entry) => entry.resolved.mealsCapApplied && !entry.resolved.dotMealsRateApplied && !isFullRestaurantRate(entry),
+    );
+    const limitedLabel =
+      hasDot && hasStandardCap ? "50% / 80% DOT cap" : hasDot ? "80% DOT hours-of-service cap" : hasStandardCap ? "50% cap" : undefined;
+    const rateLabels = [limitedLabel, hasRestaurant ? "100% restaurant-meals rate for 2022" : undefined].filter(Boolean);
+    const capLabel = rateLabels.join(" and ") || "applicable meals cap";
     notices.push(
       `Schedule C deductible meals (${formatUsd(totalDeductibleMealsCents)} after the ${capLabel}) are carried in TXF N302 as a lump-sum expense; verify Schedule C Line 24b in desktop tax software so the meals limit is not applied twice.`,
     );
   }
 
-  const startupEntries = entries.filter((entry) => entry.resolved.startup !== undefined);
+  const startupEntries = entries.filter((entry) => (entry.resolved.startup?.totalCurrentYearDeductionCents ?? 0) > 0);
   if (startupEntries.length > 0) {
     const totalStartupCents = sumSafeCents(startupEntries.map((entry) => entry.resolved.startup?.totalCurrentYearDeductionCents ?? 0));
     const totalAmortCents = sumSafeCents(startupEntries.map((entry) => entry.resolved.startup?.currentYearAmortizationCents ?? 0));
@@ -122,15 +123,18 @@ export function txfScheduleCManualEntryNotices(
   if (totalWorkClothesCents > 0 || hasDisallowedWorkClothes) {
     safeHarborParts.push(`work clothes (${formatUsd(totalWorkClothesCents)})`);
   }
-  const hasAugustaRule = entries.some((entry) => (entry.resolved.safeHarbors?.augustaRule?.grossRentCents ?? 0) > 0);
-  if (hasAugustaRule) {
-    safeHarborParts.push("Augusta rule (self-rental excluded on Schedule C)");
-  }
   if (safeHarborParts.length > 0) {
     const deMinimisElection =
       totalDeMinimisCents > 0 ? " and attach the annual Treas. Reg. 1.263(a)-1(f) de minimis safe harbor election statement" : "";
     notices.push(
       `Schedule C safe harbor items (${safeHarborParts.join(", ")}) are reflected in TXF N302; verify line placement${deMinimisElection} in desktop tax software.`,
+    );
+  }
+
+  const totalAugustaRentCents = sumSafeCents(entries.map((entry) => entry.resolved.safeHarbors?.augustaRule?.grossRentCents ?? 0));
+  if (totalAugustaRentCents > 0) {
+    notices.push(
+      `Schedule C Augusta rule self-rental (${formatUsd(totalAugustaRentCents)}) is not deductible on Schedule C and is not included in TXF N302.`,
     );
   }
 
