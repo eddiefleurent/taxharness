@@ -314,11 +314,11 @@ describe("taxharness_txf outputPath", () => {
       const outputPath = join(dir, "return.txf");
       const written = await client.call("taxharness_txf", { input, outputPath });
       expect(written.path).toBe(outputPath);
-      const txf = z.string().parse(written.txf);
+      expect(written.txf).toBeUndefined();
+      const txf = readFileSync(outputPath, "utf8");
       expect(txf).toContain("V042");
       const byteLength = z.number().int().positive().parse(written.bytes);
       expect(byteLength).toBe(Buffer.byteLength(txf, "utf8"));
-      expect(readFileSync(outputPath, "utf8")).toBe(txf);
       expect(statSync(outputPath).mode & 0o777).toBe(0o600);
 
       const exists = await client.error("taxharness_txf", { input, outputPath });
@@ -335,7 +335,8 @@ describe("taxharness_txf outputPath", () => {
       const workspaceOutput = join(dir, "workspace-return.txf");
       const fromWorkspace = await client.call("taxharness_txf", { workspace: "txf-ws", outputPath: workspaceOutput });
       expect(fromWorkspace.path).toBe(workspaceOutput);
-      expect(readFileSync(workspaceOutput, "utf8")).toBe(z.string().parse(fromWorkspace.txf));
+      expect(fromWorkspace.txf).toBeUndefined();
+      expect(readFileSync(workspaceOutput, "utf8")).toContain("V042");
     } finally {
       await client.stop();
     }

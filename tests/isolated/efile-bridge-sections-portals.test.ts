@@ -234,7 +234,7 @@ describe("expanded TXF export", () => {
       expect(text, `N${code}`).toContain(`\r\nN${code}\r\n`);
     }
     expect(text).not.toContain("\r\nN686\r\n");
-    expect(text).toContain("TS\r\nN461\r\nL1\r\n$-9000.00\r\nPW-2 wages");
+    expect(text).toContain("TS\r\nN461\r\nL1\r\n$-9000.00\r\nPAcme");
     expect(text).toContain("TS\r\nN283\r\nL1\r\n$-12000.00\r\nPSchedule A");
     expect(text).toContain("TS\r\nN293\r\nC1\r\nL1\r\n$25000.00\r\nPSchedule C");
     expect(text).toContain("TS\r\nN302\r\nC1\r\nL1\r\n$-5000.00\r\nPSchedule C");
@@ -278,7 +278,7 @@ describe("expanded TXF export", () => {
     expect(serialized).toContain("Box 13 State");
   });
 
-  it("property: expanded TXF amounts round-trip DIV box 12 and never leak employer or payer identifiers", () => {
+  it("property: expanded TXF amounts round-trip DIV box 12 and strip employer account identifiers", () => {
     runProperty({
       name: "expanded txf div boxes",
       runs: 40,
@@ -291,7 +291,7 @@ describe("expanded TXF export", () => {
           form1099Divs: [{ id: "d", payer: "Fund", box1aOrdinaryDividendsCents: 500_00, exemptInterestDividendsCents: exempt }],
         });
         const text = exportTxf(input);
-        expect(text).not.toContain("Secret Employer");
+        expect(text).toContain("PSecret Employer");
         expect(text).not.toContain("12345678");
         const parsed = parseTxf(text, { exportVerification: true });
         expect(parsed.warnings).toEqual([]);

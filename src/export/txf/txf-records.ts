@@ -143,7 +143,7 @@ function capitalRecords(input: TaxReturnInput, mode: RoundingMode, labelFn: Labe
   });
 }
 
-function w2Records(input: TaxReturnInput): TxfRecord[] {
+function w2Records(input: TaxReturnInput, labelFn: LabelFn): TxfRecord[] {
   const includesSpouse = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
   const included = includesSpouse ? input.w2s : input.w2s.filter((w) => w.owner !== "spouse");
   return included.flatMap((w2, index) => {
@@ -166,7 +166,7 @@ function w2Records(input: TaxReturnInput): TxfRecord[] {
           [464, w2.box17StateWithheldCents],
           [463, localWithheld],
         ];
-    return summaryRecords(boxes, index + 1, "W-2 wages");
+    return summaryRecords(boxes, index + 1, labelFn(w2.employer, "W-2 wages"));
   });
 }
 
@@ -318,7 +318,7 @@ export function buildCategorizedTxfRecordsFromExpanded(
 ): CategorizedTxfRecords {
   const mode = result?.federal.roundingMode ?? input.roundingMode;
   return {
-    w2: w2Records(input),
+    w2: w2Records(input, labelFn),
     form_1099_int: intRecords(input, labelFn),
     form_1099_div: divRecords(input, labelFn),
     form_8949: capitalRecords(input, mode, labelFn),

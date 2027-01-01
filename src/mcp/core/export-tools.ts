@@ -144,7 +144,16 @@ function anonymizeTxfInput(input: TaxReturnInput): TaxReturnInput {
 function escapeCell(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
 }
-export function dispatchExportToolCall(name: string, rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult | null {
+export interface ExportToolDispatchOptions {
+  txfInput?: "anonymized" | "local-file";
+}
+
+export function dispatchExportToolCall(
+  name: string,
+  rawArgs: unknown,
+  limits?: ComplexityLimits,
+  options?: ExportToolDispatchOptions,
+): McpToolCallResult | null {
   const filingResult = dispatchFilingToolCall(name, rawArgs, limits);
   if (filingResult !== null) return filingResult;
   if (name !== "taxharness_transfer_sheet" && name !== "taxharness_txf") return null;
@@ -211,7 +220,7 @@ export function dispatchExportToolCall(name: string, rawArgs: unknown, limits?: 
   }
   try {
     const anonymized = anonymizeTxfInput(input);
-    const txf = exportTxf(anonymized, result);
+    const txf = exportTxf(options?.txfInput === "local-file" ? input : anonymized, result);
     const recordCount = Math.max(0, txf.split(/\r?\n/).filter((line) => line === "^").length - 1);
     const manualEntryNotices = describeTxfCoverage(anonymized, result).manualEntryNotices.map((notice) => sanitize(notice));
     return toolResult({
