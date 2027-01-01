@@ -28,7 +28,7 @@ export function calculateFederalHouseholdCredits(
     foreignTaxCreditRequiresForm1116: boolean;
     additionalMedicareWageTaxCents: number;
     additionalMedicareSeTaxCents: number;
-    additionalMedicareWithheldCents: number;
+    ficaAdditionalMedicareWithheldCents: number;
     nontaxableSocialSecurityCents: number;
     eicScheduleEInvestmentIncomeCents?: number;
   },
@@ -45,7 +45,7 @@ export function calculateFederalHouseholdCredits(
     foreignTaxCreditRequiresForm1116,
     additionalMedicareWageTaxCents,
     additionalMedicareSeTaxCents,
-    additionalMedicareWithheldCents,
+    ficaAdditionalMedicareWithheldCents,
     nontaxableSocialSecurityCents,
     eicScheduleEInvestmentIncomeCents,
   } = values;
@@ -132,7 +132,7 @@ export function calculateFederalHouseholdCredits(
     excessSocialSecurityCreditCents,
     additionalMedicareWageTaxCents,
     additionalMedicareSeTaxCents,
-    additionalMedicareWithheldCents,
+    ficaAdditionalMedicareWithheldCents,
   };
   const { dependentCredits, coordinatedDependentCreditInputs, form8396Eval, adoptionCredit, form5695PartIEval } =
     coordinateSchedule8812WorksheetB(input, params, math, dependentCreditInputs, {

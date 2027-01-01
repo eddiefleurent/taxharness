@@ -4,6 +4,7 @@ import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { FederalDependent, TaxReturnInput } from "./core/schemas.js";
+import { medicareTaxWithheldForW2 } from "./core/schemas-info-returns.js";
 import { hasPositiveW2Box12Code, sumW2Box12CodeByOwner } from "./core/w2-box12-evidence.js";
 import { missingDependentFactsMessage, missingTaxpayerTinMessage } from "./credit-readiness.js";
 import {
@@ -95,7 +96,7 @@ export function calculateDependentCredits(
     excessSocialSecurityCreditCents?: number;
     additionalMedicareWageTaxCents?: number;
     additionalMedicareSeTaxCents?: number;
-    additionalMedicareWithheldCents?: number;
+    ficaAdditionalMedicareWithheldCents?: number;
     creditLimitWorksheetBCents?: number;
   },
 ): DependentCreditsResult {
@@ -293,7 +294,7 @@ export function calculateDependentCredits(
   lines[20] = earnedIncomeLimit;
   if (childCount >= law.payrollAlternativeMinimumChildren && earnedIncomeLimit < refundableLimit) {
     const w2SsWithheldCents = math.line(sumSafeCents(includedW2s.map((w) => w.socialSecurityTaxWithheldCents)));
-    const w2MedicareWithheldCents = math.line(sumSafeCents(includedW2s.map((w) => w.box6MedicareWithheldCents)));
+    const w2MedicareWithheldCents = math.line(sumSafeCents(includedW2s.map(medicareTaxWithheldForW2)));
     const halfAdditionalMedicareSeTaxCents = math.applyRationalRate(amounts.additionalMedicareSeTaxCents ?? 0, 1n, 2n);
     const { uncollectedFicaCents, rrtaTier1TaxCents } = schedule8812UncollectedFicaAndRrtaCents(includedW2s, math);
     const line21 = Math.max(
@@ -302,7 +303,7 @@ export function calculateDependentCredits(
         w2SsWithheldCents,
         w2MedicareWithheldCents,
         rrtaTier1TaxCents,
-        -(amounts.additionalMedicareWithheldCents ?? 0),
+        -(amounts.ficaAdditionalMedicareWithheldCents ?? 0),
         amounts.additionalMedicareWageTaxCents ?? 0,
         halfAdditionalMedicareSeTaxCents,
       ]),

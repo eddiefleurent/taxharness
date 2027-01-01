@@ -175,7 +175,7 @@ export function runWorksheetB(row) {
       excessSocialSecurityCreditCents: 0,
       additionalMedicareWageTaxCents: 0,
       additionalMedicareSeTaxCents: 0,
-      additionalMedicareWithheldCents: 0,
+      ficaAdditionalMedicareWithheldCents: 0,
     },
     { form8396CurrentYear, section911MagiCents: wages, taxAfterForm5695PartIICents: taxAvail },
   );

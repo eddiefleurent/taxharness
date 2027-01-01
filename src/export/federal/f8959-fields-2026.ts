@@ -4,6 +4,7 @@ import { medicareWagesForW2 } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { makeLineMath } from "../../tax/index.js";
 import { lineRound } from "../field-format.js";
+import { writeForm8959PartV } from "./f8959-fields.js";
 import {
   divergence,
   includedW2s,
@@ -39,6 +40,7 @@ export const FORM_8959_2026_FIELDS = {
   line20MedicareWages: p1(22),
   line21RegularWithholding: p1(23),
   line22AdditionalWithholding: p1(24),
+  line23RrtaAdditionalWithholding: p1(25),
   line24TotalWithholding: p1(26),
 } as const;
 
@@ -145,20 +147,6 @@ export function mapForm89592026Fields(input: TaxReturnInput, result: TaxCalculat
     );
   }
 
-  const withheldCents = lineRound(sumSafeCents(w2s.map((w2) => w2.box6MedicareWithheldCents)), mode);
-  if (withheldCents > 0) {
-    const regularCents = math.applyRationalRate(split.w2WagesCents, 145n, 10000n);
-    const additionalCents = positive(minus(withheldCents, regularCents));
-    out.amount(F.line19MedicareWithheld, withheldCents);
-    out.amount(F.line20MedicareWages, split.w2WagesCents);
-    out.amount(F.line21RegularWithholding, regularCents);
-    out.amount(F.line22AdditionalWithholding, additionalCents);
-    out.amount(F.line24TotalWithholding, additionalCents);
-    if (additionalCents !== federal.additionalMedicareWithheldCents) {
-      out.diverge(divergence("FORM_8959_WITHHOLDING_MISMATCH", "Form 8959", "line 24 does not equal Form 1040, line 25c."));
-    }
-  } else if (federal.additionalMedicareWithheldCents !== 0) {
-    out.diverge(divergence("FORM_8959_WITHHOLDING_MISMATCH", "Form 8959", "line 24 does not equal Form 1040, line 25c."));
-  }
+  writeForm8959PartV(F, w2s, split.w2WagesCents, federal.additionalMedicareWithheldCents, mode, math, out);
   return out.done();
 }
