@@ -24,9 +24,10 @@ import {
 import { buildForm1116, buildForm4684And5695, buildForm8889, buildSupplementalFederalLines } from "./line-provenance-forms-extra.js";
 import { line1z, line2b, line3b, line7, line9, line11, line12, line15, line16 } from "./line-provenance-income.js";
 import { buildPassThroughLines } from "./line-provenance-pass-through.js";
-import { balanceLine, line23, line24, line25a, line25b, line25c, line25d, line33 } from "./line-provenance-payments.js";
+import { balanceLine, line23, line25a, line25b, line25c, line25d, line33 } from "./line-provenance-payments.js";
 import { buildOtherSchedules, buildSchedule1, buildSchedule2, buildSchedule3, buildScheduleB } from "./line-provenance-schedules.js";
 import type { Ctx } from "./line-provenance-support.js";
+import { line24 } from "./line-provenance-tax.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
 export function buildFederalLines(

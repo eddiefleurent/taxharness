@@ -36,13 +36,13 @@ export function form1040Candidates(amendLine: string, taxYear: number): readonly
     "5": ["15"],
     "6": ["16"],
     "7": ["20", "19"],
-    "8": ["24", "16"],
+    "8": [lines.totalTax, "16"],
     "10": ["23"],
-    "11": ["24"],
+    "11": [lines.totalTax],
     "12": ["25d"],
     "13": ["26"],
-    "14": ["27a", "32", "33"],
-    "15": ["32", "33"],
+    "14": ["27a", lines.otherPayments, "33"],
+    "15": [lines.otherPayments, "33"],
   };
   return map[amendLine] ?? [];
 }

@@ -60,16 +60,16 @@ export function buildTaxWaterfall(fed: Federal1040Result) {
 
   const tax: Step[] = [
     total("Income tax", fed.incomeTaxCents, "16"),
-    change("AMT and premium credit repayment", fed.incomeTaxCents, taxBeforeCredits, "24", "review-section-tech"),
-    change("Nonrefundable credits", taxBeforeCredits, taxAfterCredits, "24", "review-section-breaks"),
+    change("AMT and premium credit repayment", fed.incomeTaxCents, taxBeforeCredits, f1040Lines.totalTax, "review-section-tech"),
+    change("Nonrefundable credits", taxBeforeCredits, taxAfterCredits, f1040Lines.totalTax, "review-section-breaks"),
     change("Other taxes", taxAfterCredits, fed.totalTaxCents, "23", "review-section-tech"),
-    total("Total tax", fed.totalTaxCents, "24"),
+    total("Total tax", fed.totalTaxCents, f1040Lines.totalTax),
   ];
 
   const penaltyCents = form1040Line38PenaltyCents(fed);
   const netCents = form1040NetBalanceCents(fed);
   const settlement: Step[] = [
-    total("Tax to cover", -fed.totalTaxCents, "24"),
+    total("Tax to cover", -fed.totalTaxCents, f1040Lines.totalTax),
     change("Federal withholding", -fed.totalTaxCents, afterWithholding, "25d"),
     change("Estimated payments", afterWithholding, afterEstimatedPayments, "33", "review-section-manual"),
     change("Refundable credits", afterEstimatedPayments, fed.refundOrOwedCents, "33", "review-section-dependents"),

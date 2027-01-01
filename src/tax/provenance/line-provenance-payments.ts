@@ -256,9 +256,9 @@ export function balanceLine(ctx: Ctx, line: "34" | "37"): LineProvenance {
   const diff = t.step(
     "balance",
     "1040.balance",
-    "Form 1040 lines 33 and 24",
+    `Form 1040 lines 33 and ${form1040LineLabels(fed.taxYear).totalTax}`,
     "Total payments less total tax",
-    [priorLine(final, "33"), priorLine(final, "24")],
+    [priorLine(final, "33"), priorLine(final, form1040LineLabels(fed.taxYear).totalTax)],
     fed.refundOrOwedCents,
   );
   const { owedCents, penaltyCents } = form1040BalanceLines(fed);
@@ -363,36 +363,5 @@ export function line23(ctx: Ctx): LineProvenance {
     amountCents: p.cents,
   }));
   t.total("other-taxes", "1040.23.total", "Form 1040 line 23; Schedule 2 Part II", "Other taxes are the sum of the listed taxes", parts);
-  return finish(ctx, t);
-}
-
-export function line24(ctx: Ctx): LineProvenance {
-  const { fed, final } = ctx;
-  const t = trace("24", "Total tax");
-  const before =
-    fed.totalTaxCents -
-    (fed.seTaxCents +
-      fed.niitCents +
-      fed.additionalMedicareTaxCents +
-      fed.earlyDistributionPenaltyCents +
-      (fed.form5329?.totalPartThreeTaxCents ?? 0) +
-      (fed.form5329?.totalPartFourTaxCents ?? 0) +
-      (fed.form5329?.totalPartNineTaxCents ?? 0) +
-      fed.otherTaxesCents +
-      (fed.hsa?.additionalTaxesCents ?? 0));
-  const credits = t.step(
-    "tax-after-credits",
-    "1040.22.after-credits",
-    "Form 1040 lines 17-22; Schedules 2 and 3",
-    "Tax after nonrefundable credits (line 16 plus AMT, less credits including Schedule R via Schedule 3 line 6d)",
-    fed.amtCents > 0
-      ? [priorLine(final, "16"), priorLine(final, `Schedule 2::${form1040LineLabels(fed.taxYear).schedule2Amt}`)]
-      : [priorLine(final, "16")],
-    before,
-  );
-  t.total("total-tax", "1040.24.total", "Form 1040 line 24", "Total tax is tax after credits plus other taxes", [
-    { id: credits, amountCents: before },
-    { id: priorLine(final, "23"), amountCents: fed.totalTaxCents - before },
-  ]);
   return finish(ctx, t);
 }

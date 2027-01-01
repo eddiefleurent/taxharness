@@ -249,8 +249,8 @@ export function SummaryCards({
             <span>{effectiveRate(federal.totalTaxCents, federal.agiCents)}</span>
             {onInspect && (
               <InspectLink
-                ariaLabel="Inspect Federal Total Tax (Form 1040 line 24)"
-                onClick={(trigger) => onInspect("Form 1040", "24", trigger)}
+                ariaLabel={`Inspect Federal Total Tax (Form 1040 line ${f1040Lines.totalTax})`}
+                onClick={(trigger) => onInspect("Form 1040", f1040Lines.totalTax, trigger)}
               />
             )}
           </div>

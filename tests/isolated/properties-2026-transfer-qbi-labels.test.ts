@@ -6,6 +6,7 @@ import { ExportReconciliationError, reconcileTransferSheet } from "../../src/exp
 import { buildFilingTransferSheet } from "../../src/export/transfer-sheet.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { buildTraceIndex, mirrorTrace, traceForFormLine, traceForRow } from "../../src/ui/shared/form-preview-model.js";
 
 const dollars = (value: number): number => value * 100;
 
@@ -216,6 +217,64 @@ describe("Year-aware transfer sheet and QBI notice line labels", () => {
         },
       ),
       { numRuns: 15, seed: 20260402 },
+    );
+  });
+
+  it("Property: Inspect resolves calculation traces for year-aware Form 1040 total tax, other payments, and Form 8962 repayment rows in 2023-2026", () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom<2023 | 2024 | 2025 | 2026>(2023, 2024, 2025, 2026),
+        fc.integer({ min: 18_000, max: 110_000 }),
+        fc.integer({ min: 100, max: 6_000 }),
+        (taxYear, wagesDollars, annualAptcDollars) => {
+          const input = TaxReturnInputSchema.parse(marketplaceDraft(taxYear, wagesDollars, annualAptcDollars, wagesDollars < 20_000));
+          const result = calculateReturn(input);
+          const sheet = buildFilingTransferSheet(result);
+          const traces = mirrorTrace(input, result);
+          const index = buildTraceIndex(traces);
+
+          const expectedTotalTaxLine = expected1040TotalTaxLine(taxYear);
+          const expectedOtherPaymentsLine = expected1040OtherPaymentsLine(taxYear);
+          const expectedRepaymentLine = taxYear >= 2026 ? "27" : "29";
+          const expectedRepaymentSheetLine = expectedForm8962RepaymentLine(taxYear);
+
+          const totalTaxRow = sheet.find((row) => row.form === "Form 1040" && row.line === expectedTotalTaxLine);
+          if (!totalTaxRow) throw new Error(`Missing Form 1040 ${expectedTotalTaxLine} row for ${taxYear}`);
+          const totalTaxTrace = traceForRow(totalTaxRow, index);
+          expect(totalTaxTrace?.form).toBe("Form 1040");
+          expect(totalTaxTrace?.line).toBe(expectedTotalTaxLine);
+          expect(totalTaxTrace?.amountCents).toBe(result.federal.totalTaxCents);
+          expect(totalTaxTrace?.steps.length).toBeGreaterThan(0);
+          expect(traceForFormLine("Form 1040", expectedTotalTaxLine, index)).toBe(totalTaxTrace);
+
+          const repaymentRow = sheet.find((row) => row.form === "Form 8962" && row.line === expectedRepaymentSheetLine);
+          if (!repaymentRow) throw new Error(`Missing Form 8962 ${expectedRepaymentSheetLine} row for ${taxYear}`);
+          const repaymentTrace = traceForRow(repaymentRow, index);
+          expect(repaymentTrace?.form).toBe("Form 8962");
+          expect(repaymentTrace?.line).toBe(expectedRepaymentLine);
+          expect(repaymentTrace?.amountCents).toBe(result.federal.excessAptcRepaymentCents);
+          expect(repaymentTrace?.steps.length).toBeGreaterThan(0);
+          expect(traceForFormLine("Form 8962", expectedRepaymentSheetLine, index)).toBe(repaymentTrace);
+
+          const otherPaymentsRow = sheet.find((row) => row.form === "Form 1040" && row.line === expectedOtherPaymentsLine);
+          if (otherPaymentsRow) {
+            const otherPaymentsTrace = traceForRow(otherPaymentsRow, index);
+            expect(otherPaymentsTrace?.form).toBe("Form 1040");
+            expect(otherPaymentsTrace?.line).toBe(expectedOtherPaymentsLine);
+            expect(otherPaymentsTrace?.amountCents).toBe(otherPaymentsRow.amountCents);
+            expect(otherPaymentsTrace?.steps.length).toBeGreaterThan(0);
+            expect(traceForFormLine("Form 1040", expectedOtherPaymentsLine, index)).toBe(otherPaymentsTrace);
+          }
+
+          const staleTotalTax = taxYear >= 2026 ? "24" : "24c";
+          const staleOtherPayments = taxYear >= 2026 ? "32" : "32c";
+          const staleRepayment = taxYear >= 2026 ? "29" : "27";
+          expect(traces.some((trace) => trace.form === "Form 1040" && trace.line === staleTotalTax)).toBe(false);
+          expect(traces.some((trace) => trace.form === "Form 1040" && trace.line === staleOtherPayments)).toBe(false);
+          expect(traces.some((trace) => trace.form === "Form 8962" && trace.line === staleRepayment)).toBe(false);
+        },
+      ),
+      { numRuns: 40, seed: 20260403 },
     );
   });
 });
