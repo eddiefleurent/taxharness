@@ -129,12 +129,13 @@ async function runWorkspaceOps(
   return workspaceLocked;
 }
 
-function assertNoOrphanRevisions(root: string, workspaceId: string): void {
+function assertNoOrphanRevisions(root: string, workspaceId: string, abortedCommitId: string): void {
   const ref = hubWorkspaceRef(root, workspaceId);
-  const head = readHead(ref);
-  if (!head.ok) throw new Error(head.error);
-  const redoSet = new Set(head.value.redo);
-  expect(listRevisionNumbers(ref).filter((rev) => rev > head.value.head && !redoSet.has(rev))).toEqual([]);
+  for (const rev of listRevisionNumbers(ref)) {
+    const record = readRevision(ref, rev);
+    if (!record.ok) throw new Error(record.error);
+    expect(record.value.hubCommitId).not.toBe(abortedCommitId);
+  }
 }
 
 function createSeededReturn(now = NOW) {
@@ -550,7 +551,7 @@ describe("Returns Hub commit journal recovery when workspace head moves", () => 
           );
 
           const workspaceLocked = await runWorkspaceOps(root, created.workspaceId, ops, 6_000_000);
-          if (workspaceLocked) assertNoOrphanRevisions(root, created.workspaceId);
+          if (workspaceLocked) assertNoOrphanRevisions(root, created.workspaceId, abortedCommitId);
 
           if (trigger === "read") {
             readHubIndexAt(root);
@@ -586,7 +587,7 @@ describe("Returns Hub commit journal recovery when workspace head moves", () => 
           expect(autosaved.entry.status).toBe(baseline.status);
           expect(autosaved.entry.label).toBe(baseline.label);
           expect(autosaved.entry.archivedAt).toBeUndefined();
-          assertNoOrphanRevisions(root, created.workspaceId);
+          assertNoOrphanRevisions(root, created.workspaceId, abortedCommitId);
         },
       ),
       { numRuns: 25 },
