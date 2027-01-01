@@ -94,6 +94,7 @@ export function w2SlipFields(w2: Slip<"w2s">, index: number): FilingPlanField[] 
   rows
     .money("Box 14 RRTA compensation", w2.rrtaCompensationCents)
     .money("Box 14 RRTA Tier 1 tax", w2.rrtaTier1TaxCents)
+    .money("Box 14 RRTA Additional Medicare Tax withheld", w2.rrtaAdditionalMedicareWithheldCents)
     .value("Box 15 State", safeStateCode(w2.state))
     .money("Box 16 State wages", w2.box16StateWagesCents)
     .money("Box 17 State withheld", w2.box17StateWithheldCents)

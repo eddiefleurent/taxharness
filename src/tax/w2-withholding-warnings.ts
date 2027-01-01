@@ -3,7 +3,7 @@ import { individualBreaksParamsFor } from "./core/individual-breaks-params.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import { miscOwner, TAX_PARAMS } from "./core/params.js";
 import type { TaxReturnInput, W2 } from "./core/schemas.js";
-import { medicareWagesForW2 } from "./core/schemas-info-returns.js";
+import { isRrtaOnlyW2, medicareWagesForW2 } from "./core/schemas-info-returns.js";
 
 const FICA_ROUNDING_TOLERANCE_CENTS = 500;
 const PRETAX_DEFERRAL_CODES = new Set(["D", "E", "F", "G", "S"]);
@@ -39,8 +39,7 @@ function w2BoxConsistencyWarnings(input: TaxReturnInput, includedW2s: readonly W
       issues.push(`Box 5 Medicare wages (${formatUsd(box5Explicit)}) is below Box 3 + Box 7 (${formatUsd(ssTotal)})`);
     }
 
-    const isRrtaOnly = medicareWagesForW2(w) === 0 && (w.rrtaCompensationCents ?? 0) > 0;
-    if (isRrtaOnly) {
+    if (isRrtaOnlyW2(w)) {
       if (box6 > 0) {
         issues.push(
           `RRTA-only W-2 has Box 6 Medicare tax (${formatUsd(box6)}); enter RRTA Additional Medicare Tax withheld in rrtaAdditionalMedicareWithheldCents instead`,

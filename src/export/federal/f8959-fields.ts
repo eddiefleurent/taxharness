@@ -1,6 +1,6 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
-import { medicareWagesForW2 } from "../../tax/core/schemas.js";
+import { medicareTaxWithheldForW2, medicareWagesForW2 } from "../../tax/core/schemas-info-returns.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { makeLineMath } from "../../tax/index.js";
 import { lineRound } from "../field-format.js";
@@ -74,10 +74,7 @@ export function writeForm8959PartV(
   math: ReturnType<typeof makeLineMath>,
   out: ReturnType<typeof supportingFieldWriter>,
 ): void {
-  const withheldCents = lineRound(
-    sumSafeCents(w2s.map((w2) => (medicareWagesForW2(w2) === 0 && (w2.rrtaCompensationCents ?? 0) > 0 ? 0 : w2.box6MedicareWithheldCents))),
-    mode,
-  );
+  const withheldCents = lineRound(sumSafeCents(w2s.map(medicareTaxWithheldForW2)), mode);
   const rrtaWithheldCents = lineRound(sumSafeCents(w2s.map((w2) => w2.rrtaAdditionalMedicareWithheldCents ?? 0)), mode);
   let line22 = 0;
   if (withheldCents > 0) {

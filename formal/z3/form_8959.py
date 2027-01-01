@@ -58,6 +58,7 @@ def form_8959_model(
         "selfEmploymentTaxCents": se_tax,
         "rrtaTaxCents": rrta_tax,
         "additionalMedicareTaxCents": total_tax,
+        "ficaAdditionalMedicareWithheldCents": fica_addl_wh,
         "additionalMedicareWithheldCents": addl_wh,
         "remainingThresholdCents": rem_thr,
         "thresholdCents": thr,
@@ -95,6 +96,7 @@ def form_8959_expected(case: dict) -> dict[str, int]:
         "selfEmploymentTaxCents": vals["selfEmploymentTaxCents"],
         "rrtaTaxCents": vals["rrtaTaxCents"],
         "additionalMedicareTaxCents": vals["additionalMedicareTaxCents"],
+        "ficaAdditionalMedicareWithheldCents": vals["ficaAdditionalMedicareWithheldCents"],
         "additionalMedicareWithheldCents": vals["additionalMedicareWithheldCents"],
     }
 
@@ -124,6 +126,9 @@ def prove_form_8959(prove, expect_counterexample) -> None:
                         m1["additionalMedicareWithheldCents"] <= _line_nonneg(wh1, mode),
                         Implies(_line_nonneg(wh1, mode) == 0, m1["additionalMedicareWithheldCents"] == 0),
                         m_rwh1["additionalMedicareWithheldCents"] >= _line_nonneg(rwh1, mode),
+                        m_rwh1["ficaAdditionalMedicareWithheldCents"] == m1["ficaAdditionalMedicareWithheldCents"],
+                        m_rwh1["additionalMedicareWithheldCents"]
+                        == m_rwh1["ficaAdditionalMedicareWithheldCents"] + _line_nonneg(rwh1, mode),
                         m_rwh1["additionalMedicareWithheldCents"] <= _line_nonneg(wh1, mode) + _line_nonneg(rwh1, mode),
                         Implies(_line_nonneg(wh1, mode) == 0, m_rwh1["additionalMedicareWithheldCents"] == _line_nonneg(rwh1, mode)),
                         Implies(m1["medicareWagesCents"] <= thr, m1["wageTaxCents"] == 0),

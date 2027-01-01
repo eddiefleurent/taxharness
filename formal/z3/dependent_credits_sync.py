@@ -272,6 +272,7 @@ def dependent_credits_sync_cases() -> list[dict]:
         {"year": 2025, "status": "single", "facts": {"dependents": [d_ctc, d_ctc, d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 600_000, "halfSe": 10_000, "w2s": [{"owner": "primary", "ss": 120_050, "med": 30_050, "rrta": 25_050, "box12": [{"code": "A", "amountCents": 15_050}]}], "addlMedWage": 5_000, "addlMedSe": 3_050, "addlMedWh": 2_000, "eic": 20_000, "excessSs": 4_000},
         {"year": 2025, "status": "single", "facts": {"dependents": [d_ctc, d_ctc, d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 600_000, "w2s": [{"owner": "primary", "ss": 100_000, "med": 20_000, "box12": [{"code": "M", "amountCents": 1}]}]},
         {"year": 2025, "status": "single", "facts": {"dependents": [d_ctc, d_ctc, d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 600_000, "w2s": [{"owner": "primary", "ss": 10_000, "med": 5_000}], "addlMedWh": 50_000, "eic": 50_000},
+        {"year": 2025, "status": "single", "facts": {"dependents": [d_ctc, d_ctc, d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 500_000, "w2s": [{"owner": "primary", "med": 50_000, "rrtaComp": 500_000, "rrta": 40_000}, {"owner": "primary", "med": 3_050}]},
         {"year": 2025, "status": "single", "facts": {"dependents": [d_ctc, d_ctc, d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 3_650_000, "w2s": [{"owner": "primary", "ss": 400_000, "med": 100_000}]},
     ]
     return [{"mode": mode, **r} for mode in ROUNDING_MODES for r in rows]
@@ -359,7 +360,7 @@ def dependent_credits_sync_expected(case: dict) -> dict:
     )
     med_waiver_z = _line_nonneg(IntVal(med_ii_all), mode) if case.get("includeMedicaid") is True else IntVal(0)
     ss_wh_z = _line_nonneg(IntVal(sum(w.get("ss", 0) for w in inc_w2s)), mode)
-    med_wh_z = _line_nonneg(IntVal(sum(w.get("med", 0) for w in inc_w2s)), mode)
+    med_wh_z = _line_nonneg(IntVal(sum(0 if w.get("rrtaComp", 0) > 0 else w.get("med", 0) for w in inc_w2s)), mode)
     rrta_z = _line_nonneg(IntVal(sum(w.get("rrta", 0) for w in inc_w2s)), mode)
     uncoll_raw = _box12_sum(inc_w2s, {"A", "B", "M", "N"})
     uncoll_z = _line_nonneg(IntVal(uncoll_raw), mode)

@@ -366,6 +366,7 @@ function evalDependentCredits(c) {
     box2FedWithheldCents: 0,
     socialSecurityTaxWithheldCents: w.ss ?? 0,
     box6MedicareWithheldCents: w.med ?? 0,
+    ...(w.rrtaComp !== undefined ? { rrtaCompensationCents: w.rrtaComp } : {}),
     ...(w.rrta !== undefined ? { rrtaTier1TaxCents: w.rrta } : {}),
     box12: w.box12 ?? [],
   }));
@@ -395,7 +396,7 @@ function evalDependentCredits(c) {
     ...(c.excessSs !== undefined ? { excessSocialSecurityCreditCents: c.excessSs } : {}),
     ...(c.addlMedWage !== undefined ? { additionalMedicareWageTaxCents: c.addlMedWage } : {}),
     ...(c.addlMedSe !== undefined ? { additionalMedicareSeTaxCents: c.addlMedSe } : {}),
-    ...(c.addlMedWh !== undefined ? { additionalMedicareWithheldCents: c.addlMedWh } : {}),
+    ...(c.addlMedWh !== undefined ? { ficaAdditionalMedicareWithheldCents: c.addlMedWh } : {}),
     ...(c.wsB !== undefined ? { creditLimitWorksheetBCents: c.wsB } : {}),
   });
   const l = res.schedule8812?.lines;

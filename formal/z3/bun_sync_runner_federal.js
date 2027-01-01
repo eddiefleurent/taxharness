@@ -269,7 +269,7 @@ export function runFederalGroup(extraForms) {
       foreignTaxCreditRequiresForm1116: false,
       additionalMedicareWageTaxCents: f.additionalMedicareWageAndRrtaTaxCents,
       additionalMedicareSeTaxCents: f.additionalMedicareSeTaxCents,
-      additionalMedicareWithheldCents: f.additionalMedicareWithheldCents,
+      ficaAdditionalMedicareWithheldCents: f.additionalMedicareWithheldCents,
       nontaxableSocialSecurityCents: 0,
     });
     const oasdiCount = (warnings) =>

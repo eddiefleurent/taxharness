@@ -252,6 +252,14 @@ export function medicareWagesForW2(w: W2): number {
   return w.box5MedicareWagesCents ?? ((w.rrtaCompensationCents ?? 0) > 0 ? 0 : w.box1WagesCents);
 }
 
+export function isRrtaOnlyW2(w: W2): boolean {
+  return medicareWagesForW2(w) === 0 && (w.rrtaCompensationCents ?? 0) > 0;
+}
+
+export function medicareTaxWithheldForW2(w: W2): number {
+  return isRrtaOnlyW2(w) ? 0 : w.box6MedicareWithheldCents;
+}
+
 export const Form1099MiscSchema = z.object({
   id: nonEmpty,
   payer: nonEmpty,

@@ -33,6 +33,7 @@ def federal_credits_surtax_cases(tables: list[dict]) -> dict[str, list[dict]]:
                 ([{"box1WagesCents": thr + 100_000, "rrtaCompensationCents": thr + 100_000, "rrtaAdditionalMedicareWithheldCents": 900}], 50_000),
                 ([{"box1WagesCents": thr + 100_000, "rrtaCompensationCents": thr + 100_000, "box6MedicareWithheldCents": 362_500}], 0),
                 ([{"box1WagesCents": 1, "rrtaCompensationCents": 1}], thr),
+                ([{"box1WagesCents": 1, "rrtaCompensationCents": 1, "box6MedicareWithheldCents": 50_000}], 0),
                 ([{"box1WagesCents": 0, "box6MedicareWithheldCents": 1}], 0),
                 ([{"box1WagesCents": thr - 100_000, "box6MedicareWithheldCents": 200_000}], 50_000),
                 ([{"box1WagesCents": thr - 500_050, "box6MedicareWithheldCents": 350_050}], 1_200_050),
