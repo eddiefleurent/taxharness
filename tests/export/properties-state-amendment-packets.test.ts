@@ -8,6 +8,7 @@ import {
   buildStateAmendmentChecklist,
 } from "../../src/export/amendments/state-amendment-worksheet-pdf.js";
 import {
+  buildStateAmendmentPackets,
   CA_540_AMENDED_CHECKBOX,
   CA_SCHX_FIELDS,
   generateAmendmentPacket,
@@ -257,6 +258,7 @@ describe("42-state amendment registry and state diff/settlement math", () => {
       );
       const st = report.states.find((item) => item.code === code);
       expect(st?.changed).toBe(true);
+      expect(st?.changeKind).toBe("modified");
       expect(st?.rows.length).toBeGreaterThan(0);
       for (const row of st?.rows ?? []) {
         expect(row.originalCents + row.changeCents).toBe(row.correctedCents);
@@ -271,6 +273,80 @@ describe("42-state amendment registry and state diff/settlement math", () => {
       }
     }
   });
+
+  it("emits structured worksheet packets for added CA, added nonresident NJ alongside NY, and removed states, while skipping TX", async () => {
+    const noTemplates = async () => undefined;
+    const base = { previouslyAdjusted: false, paidCents: 0, overpaymentCents: 0, reason: "other" as const, confirmed: true as const };
+    const build = (
+      beforeInput: ReturnType<typeof AuditInputSchema.parse>,
+      afterInput: ReturnType<typeof AuditInputSchema.parse>,
+      statePayments?: Record<string, { paidCents: number; overpaymentCents: number }>,
+    ) => {
+      const report = calculateAmendment(
+        afterInput,
+        { ...base, original: beforeInput, ...(statePayments ? { statePayments } : {}) },
+        calculateReturn,
+      );
+      return buildStateAmendmentPackets({
+        input: afterInput,
+        before: calculateReturn(beforeInput),
+        after: calculateReturn(afterInput),
+        report,
+        loadTemplate: noTemplates,
+      });
+    };
+    for (const roundingMode of ["cents", "wholeDollar"] as const) {
+      const fedOnly = AuditInputSchema.parse({
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "none",
+        roundingMode,
+        federalDependentCredits: { dependents: [] },
+        w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: 9_000_000, box2FedWithheldCents: 1_200_000 }],
+      });
+      const addedCa = AuditInputSchema.parse({
+        ...fedOnly,
+        state: "CA",
+        w2s: [{ ...fedOnly.w2s[0], state: "CA", box16StateWagesCents: 9_000_000, box17StateWithheldCents: 400_000 }],
+      });
+      const addPackets = await build(fedOnly, addedCa);
+      expect(addPackets).toHaveLength(1);
+      const caPkt = addPackets[0];
+      expect(caPkt).toMatchObject({ code: "CA", tier: "worksheet", fallback: true, templateKeys: [] });
+      expect(caPkt?.fallbackReason).toMatch(/newly added|original/i);
+      expect(caPkt?.checklist.some((item) => /original/i.test(item))).toBe(true);
+      expect(caPkt?.warnings.some((w) => w.includes("NOT A FILEABLE TAX FORM"))).toBe(true);
+      if (caPkt) {
+        const text = (await readPdfText(caPkt.pdf)).join(" ");
+        expect(text).toContain(STATE_AMENDMENT_DRAFT_STAMP);
+        expect(text).toContain("STATE SETTLEMENT RECONCILIATION");
+      }
+
+      const remPackets = await build(addedCa, fedOnly, { CA: { paidCents: 25_000, overpaymentCents: 0 } });
+      expect(remPackets).toHaveLength(1);
+      expect(remPackets[0]).toMatchObject({ code: "CA", tier: "worksheet", fallback: true, templateKeys: [] });
+      expect(remPackets[0]?.fallbackReason).toMatch(/removed|withdrawal/i);
+      expect(remPackets[0]?.checklist.some((item) => /withdrawal|zeroed/i.test(item))).toBe(true);
+    }
+
+    const nyOrig = stateInput("NY", 100_000);
+    const nyWithNj = AuditInputSchema.parse({
+      ...nyOrig,
+      partYearStates: [
+        { state: "NY", residency: "full_year", apportionmentRatio: 1 },
+        { state: "NJ", residency: "nonresident", apportionmentRatio: 0.5 },
+      ],
+    });
+    const nyNjPackets = await build(nyOrig, nyWithNj, { NY: { paidCents: 0, overpaymentCents: 0 } });
+    expect(nyNjPackets.map((p) => p.code).sort()).toEqual(["NJ", "NY"]);
+    expect(nyNjPackets.find((p) => p.code === "NJ")).toMatchObject({
+      tier: "worksheet",
+      fallback: true,
+      formName: stateAmendmentFormName("NJ", "nonresident"),
+    });
+
+    expect(await build(stateInput("TX", 100_000), stateInput("TX", 200_000))).toEqual([]);
+  }, 60_000);
 });
 
 describe.skipIf(!federalInstalled && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES !== "1")("tiered state amendment packets", () => {

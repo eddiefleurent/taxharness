@@ -43,6 +43,7 @@ export interface StateAmendmentSettlement {
 export interface StateAmendmentReport {
   code: string;
   residency: "full_year" | "part_year" | "nonresident";
+  changeKind?: "modified" | "added" | "removed";
   changed: boolean;
   taxChangeCents: number | null;
   netChangeCents: number | null;
@@ -126,13 +127,15 @@ function stateChanges(
   const states = Array.from(new Set([...a.keys(), ...c.keys()]), (code) => {
     const old = a.get(code);
     const next = c.get(code);
-    const residency = corrected.partYearStates?.find((i) => i.state === code)?.residency ?? "full_year";
+    const correctedResidency = corrected.partYearStates?.find((i) => i.state === code)?.residency ?? "full_year";
     const priorResidency = baseline.partYearStates?.find((i) => i.state === code)?.residency ?? "full_year";
-    if (old?.status !== "calculated" || next?.status !== "calculated") {
-      const changed = old?.status !== next?.status || priorResidency !== residency;
+    const oldCalculated = old?.status === "calculated";
+    const nextCalculated = next?.status === "calculated";
+    if (!oldCalculated && !nextCalculated) {
+      const changed = old?.status !== next?.status || priorResidency !== correctedResidency;
       return {
         code,
-        residency,
+        residency: correctedResidency,
         changed,
         taxChangeCents: null,
         netChangeCents: null,
@@ -141,31 +144,48 @@ function stateChanges(
         missingPaymentHistory: false,
       };
     }
-    const rows = diffStateLines(old.lines, next.lines);
-    const taxChangeCents = sumSafeCents([next.totalTaxCents, -old.totalTaxCents]);
-    const netChangeCents = sumSafeCents([next.refundCents, -next.amountOwedCents, -old.refundCents, old.amountOwedCents]);
+    const changeKind: "modified" | "added" | "removed" = !oldCalculated ? "added" : !nextCalculated ? "removed" : "modified";
+    const residency = changeKind === "removed" ? priorResidency : correctedResidency;
+    const oldTax = oldCalculated ? old.totalTaxCents : 0;
+    const oldRefund = oldCalculated ? old.refundCents : 0;
+    const oldOwed = oldCalculated ? old.amountOwedCents : 0;
+    const nextTax = nextCalculated ? next.totalTaxCents : 0;
+    const nextRefund = nextCalculated ? next.refundCents : 0;
+    const nextOwed = nextCalculated ? next.amountOwedCents : 0;
+    const rows = diffStateLines(oldCalculated ? old.lines : [], nextCalculated ? next.lines : []);
+    const taxChangeCents = sumSafeCents([nextTax, -oldTax]);
+    const netChangeCents = sumSafeCents([nextRefund, -nextOwed, -oldRefund, oldOwed]);
     const hasStatePaymentEntry = statePayments !== undefined && Object.hasOwn(statePayments, code);
     const priorPaidCents = roundForSettlement(statePayments?.[code]?.paidCents ?? 0, corrected.roundingMode);
     const priorOverpaymentCents = roundForSettlement(statePayments?.[code]?.overpaymentCents ?? 0, corrected.roundingMode);
-    const correctedPaymentsCents = sumSafeCents([next.totalTaxCents, next.refundCents, -next.amountOwedCents]);
+    const correctedPaymentsCents = sumSafeCents([nextTax, nextRefund, -nextOwed]);
     const netPaymentsCents = sumSafeCents([correctedPaymentsCents, priorPaidCents, -priorOverpaymentCents]);
-    const net = sumSafeCents([netPaymentsCents, -next.totalTaxCents]);
-    const changed = taxChangeCents !== 0 || netChangeCents !== 0 || priorResidency !== residency || rows.some((r) => r.changeCents !== 0);
-    const hasTaxOrRefund =
-      old.totalTaxCents !== 0 ||
-      next.totalTaxCents !== 0 ||
-      old.refundCents !== 0 ||
-      next.refundCents !== 0 ||
-      old.amountOwedCents !== 0 ||
-      next.amountOwedCents !== 0;
-    const missingPaymentHistory = changed && hasTaxOrRefund && !hasStatePaymentEntry;
+    const net = sumSafeCents([netPaymentsCents, -nextTax]);
+    const changed =
+      changeKind !== "modified" ||
+      taxChangeCents !== 0 ||
+      netChangeCents !== 0 ||
+      priorResidency !== residency ||
+      rows.some((r) => r.changeCents !== 0);
+    const hasTaxOrRefund = oldTax !== 0 || nextTax !== 0 || oldRefund !== 0 || nextRefund !== 0 || oldOwed !== 0 || nextOwed !== 0;
+    const missingPaymentHistory = changeKind !== "added" && changed && hasTaxOrRefund && !hasStatePaymentEntry;
     if (missingPaymentHistory) {
       warnings.push(
         `Missing amendment.statePayments.${code}: ${code} state settlement assumes $0 previously paid and $0 previously refunded. Provide amendment.statePayments.${code} = { paidCents, overpaymentCents } to match the original ${code} filing.`,
       );
     }
+    if (changeKind === "added") {
+      warnings.push(
+        `State ${code} was newly added on the amended return. File an original ${code} state return separately from federal Form 1040-X.`,
+      );
+    }
+    if (changeKind === "removed") {
+      warnings.push(
+        `State ${code} was removed from the amended return. File a zeroed ${code} amended return or withdrawal request separately from federal Form 1040-X if a prior ${code} return was submitted.`,
+      );
+    }
     const settlement: StateAmendmentSettlement = {
-      correctedTaxCents: next.totalTaxCents,
+      correctedTaxCents: nextTax,
       correctedPaymentsCents,
       priorPaidCents,
       priorOverpaymentCents,
@@ -173,7 +193,7 @@ function stateChanges(
       additionalOwedCents: Math.max(0, -net),
       additionalRefundCents: Math.max(0, net),
     };
-    return { code, residency, changed, taxChangeCents, netChangeCents, rows, settlement, missingPaymentHistory };
+    return { code, residency, changeKind, changed, taxChangeCents, netChangeCents, rows, settlement, missingPaymentHistory };
   });
   return { states, warnings };
 }

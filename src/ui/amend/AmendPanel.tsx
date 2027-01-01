@@ -7,24 +7,26 @@ import type { TaxCalculationResult } from "../../tax/results.js";
 import { GlassboxInspectionDrawer } from "../components/GlassboxInspectionDrawer.js";
 import { ShieldIcon } from "../components/icons.js";
 import { Badge, Button } from "../components/primitives.js";
-import { type Form1040XExportRequest, requestForm1040XPdfExport, triggerBlobDownload } from "../shared/api.js";
+import type { Form1040XExportRequest } from "../shared/api.js";
 import { useRequestGuard } from "../shared/async-guard.js";
 import { calculateReturnAsync } from "../shared/cold-load.js";
-import { ExportScope } from "../shared/export-scope.js";
 import { useGlassboxInspection } from "../shared/use-glassbox-inspection.js";
 import { AmendBaseline } from "./AmendBaseline.js";
 import { AmendReport, form1040Candidates } from "./AmendReport.js";
-import { AmendStatePayments, evaluateStatePaymentDraft, parseDollarAmountToCents, type StatePaymentDrafts } from "./AmendStatePayments.js";
+import {
+  AmendStatePayments,
+  MissingStatePaymentsAlert,
+  parseRequiredDollarsToCents,
+  readStatePaymentDraftsFromForm,
+  resolveAmendStateCodes,
+  type StatePaymentDrafts,
+  unresolvedMissingStateCodes,
+} from "./AmendStatePayments.js";
 import { FiledOwner, FiledPicker } from "./FiledPicker.js";
 import type { FiledArchive } from "./filed-archive.js";
 import { type AmendmentDraft, centsToDollarText, useAmendmentHandoff } from "./second-opinion-amend-bridge.js";
+import { useAmendmentPdfExport } from "./use-amendment-export.js";
 import "./amend-panel.css";
-
-function parseDollarsToCents(raw: string) {
-  const cents = parseDollarAmountToCents(raw);
-  if (cents === null) throw new Error("Invalid amount");
-  return cents;
-}
 
 type InspectLineFn = (form: string, line: string, trigger: HTMLElement) => boolean;
 
@@ -86,14 +88,13 @@ function Comparison({
   const headingId = useId();
   const [archive, setArchive] = useState<FiledArchive | null>(null);
   const [showLatest, setShowLatest] = useState(false);
+  const [originalText, setOriginalText] = useState(draft?.originalInputJson ?? "");
+  const [latestText, setLatestText] = useState("");
   const guard = useRequestGuard();
-  const exportScope = useContext(ExportScope);
-  const exportGuard = useRequestGuard();
+  const { exportingTarget, exportError, cancelExport, downloadPdf } = useAmendmentPdfExport();
   const [view, setView] = useState<CalculatedAmendmentView | null>(null);
   const [confirmed, setConfirmed] = useState<TaxCalculationResult | null>(null);
   const [error, setError] = useState(false);
-  const [exportingTarget, setExportingTarget] = useState<string | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
   const [stateDrafts, setStateDrafts] = useState<StatePaymentDrafts>({});
   const [missingStates, setMissingStates] = useState<string[]>([]);
 
@@ -108,57 +109,39 @@ function Comparison({
 
   function discardDraft() {
     guard.cancel();
-    exportGuard.cancel();
+    cancelExport();
     priorGlassbox.closeInspection();
     correctedGlassbox.closeInspection();
     setConfirmed(null);
     setView(null);
     setError(false);
-    setExportingTarget(null);
-    setExportError(null);
   }
 
   async function compare(form: HTMLFormElement) {
     if (confirmed !== result) return;
     const { gen } = guard.start();
-    exportGuard.cancel();
+    cancelExport();
     setView(null);
     setError(false);
     setMissingStates([]);
-    setExportingTarget(null);
-    setExportError(null);
     try {
       const d = new FormData(form);
       const adjusted = d.get("adjusted") === "yes";
+      const originalRaw = String(d.get("original") ?? "");
       const latestRaw = String(d.get("latest") ?? "").trim();
-      const stateCodes = (result.stateReturns?.length ? result.stateReturns : [result.state])
-        .filter((s) => s.status === "calculated" && s.code !== "none")
-        .map((s) => s.code);
-      const statePayments: Record<string, { paidCents: number; overpaymentCents: number }> = {};
-      const submittedDrafts: StatePaymentDrafts = {};
-      let hasInvalidStatePayment = false;
-      for (const code of stateCodes) {
-        const paidRaw = String(d.get(`state_paid_${code}`) ?? "").trim();
-        const overRaw = String(d.get(`state_overpayment_${code}`) ?? "").trim();
-        submittedDrafts[code] = { paid: paidRaw, overpayment: overRaw };
-        const evaluation = evaluateStatePaymentDraft(code, paidRaw, overRaw);
-        if (evaluation.status === "invalid" || evaluation.status === "incomplete") {
-          hasInvalidStatePayment = true;
-        } else if (evaluation.status === "valid") {
-          statePayments[code] = { paidCents: evaluation.paidCents, overpaymentCents: evaluation.overpaymentCents };
-        }
-      }
-      if (hasInvalidStatePayment) {
+      const stateCodes = resolveAmendStateCodes({ result, archive, adjusted, originalRaw, latestRaw, requiredCodes: missingStates });
+      const { statePayments, submittedDrafts, hasInvalid } = readStatePaymentDraftsFromForm(d, stateCodes);
+      if (hasInvalid) {
         setStateDrafts((prev) => ({ ...prev, ...submittedDrafts }));
         setError(true);
         return;
       }
       const raw: Record<string, unknown> = {
-        original: archive?.body.input ?? parseReturnJson(String(d.get("original") ?? "")),
+        original: archive?.body.input ?? parseReturnJson(originalRaw),
         previouslyAdjusted: adjusted,
         ...(adjusted && { adjusted: parseReturnJson(latestRaw) }),
-        paidCents: parseDollarsToCents(String(d.get("paid") ?? "")),
-        overpaymentCents: parseDollarsToCents(String(d.get("overpayment") ?? "")),
+        paidCents: parseRequiredDollarsToCents(String(d.get("paid") ?? "")),
+        overpaymentCents: parseRequiredDollarsToCents(String(d.get("overpayment") ?? "")),
         ...(Object.keys(statePayments).length > 0 && { statePayments }),
         reason: d.get("reason"),
         confirmed: true,
@@ -173,7 +156,7 @@ function Comparison({
       if (missing.length > 0) {
         setStateDrafts((prev) => ({ ...prev, ...submittedDrafts }));
         setMissingStates(missing);
-        setError(true);
+        setError(false);
         return;
       }
       const exportRequest: Form1040XExportRequest = { input, amendment: raw, ...(frozen ? { filedValues: frozen } : {}) };
@@ -185,31 +168,9 @@ function Comparison({
     }
   }
 
-  async function downloadPdf(stateCode?: string) {
+  function handleDownloadPdf(stateCode?: string) {
     if (!view || view.result !== result) return;
-    const { gen, signal } = exportGuard.start();
-    setExportingTarget(stateCode ?? "federal");
-    setExportError(null);
-    try {
-      const outcome = await requestForm1040XPdfExport(view.exportRequest, signal, stateCode, exportScope);
-      if (!exportGuard.isCurrent(gen)) return;
-      if (!outcome.ok) {
-        setExportError(outcome.error);
-        return;
-      }
-      triggerBlobDownload(outcome.blob, outcome.filename);
-    } catch (err) {
-      if (!exportGuard.isCurrent(gen)) return;
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      setExportError(
-        stateCode
-          ? `Could not reach the local server to generate the ${stateCode} amendment packet. Try again.`
-          : "Could not reach the local server to generate the Form 1040-X amendment packet. Try again.",
-      );
-    } finally {
-      if (exportGuard.isCurrent(gen)) setExportingTarget(null);
-      exportGuard.finish(gen);
-    }
+    void downloadPdf(view.exportRequest, stateCode);
   }
 
   function handleInspectPrior(amendLine: string, trigger: HTMLElement): boolean {
@@ -228,9 +189,15 @@ function Comparison({
 
   const activeGlassbox = priorGlassbox.activeTrace ? priorGlassbox : correctedGlassbox.activeTrace ? correctedGlassbox : null;
   const hasCurrentYearSchedules = hasOfficialAcroFormTemplates(input.taxYear);
-  const activeStates = (result.stateReturns?.length ? result.stateReturns : [result.state]).filter(
-    (s) => s.status === "calculated" && s.code !== "none",
-  );
+  const activeStateCodes = resolveAmendStateCodes({
+    result,
+    archive,
+    adjusted: showLatest,
+    originalRaw: originalText,
+    latestRaw: latestText,
+    requiredCodes: missingStates,
+  });
+  const unresolvedMissingStates = unresolvedMissingStateCodes(missingStates, stateDrafts);
 
   return (
     <section className="card amend-panel" data-testid="amend-panel" aria-labelledby={headingId}>
@@ -268,7 +235,16 @@ function Comparison({
           {!archive && (
             <label className="amend-field">
               As originally filed (TaxHarness return JSON)
-              <textarea name="original" required maxLength={1000000} defaultValue={draft?.originalInputJson ?? ""} onChange={reset} />
+              <textarea
+                name="original"
+                required
+                maxLength={1000000}
+                defaultValue={draft?.originalInputJson ?? ""}
+                onChange={(event) => {
+                  setOriginalText(event.currentTarget.value);
+                  reset();
+                }}
+              />
             </label>
           )}
           <div className="amend-inputs-grid">
@@ -327,11 +303,19 @@ function Comparison({
           {showLatest && (
             <label className="amend-field">
               Latest adjusted return JSON (replaces the filed baseline and is recalculated)
-              <textarea name="latest" required maxLength={1000000} onChange={reset} />
+              <textarea
+                name="latest"
+                required
+                maxLength={1000000}
+                onChange={(event) => {
+                  setLatestText(event.currentTarget.value);
+                  reset();
+                }}
+              />
             </label>
           )}
           <AmendStatePayments
-            stateCodes={activeStates.map((s) => s.code)}
+            stateCodes={activeStateCodes}
             values={stateDrafts}
             requiredCodes={missingStates}
             onValueChange={(code, field, value) => {
@@ -362,6 +346,7 @@ function Comparison({
             </Button>
           </div>
         </form>
+        <MissingStatePaymentsAlert missingStates={unresolvedMissingStates} />
         {error && (
           <p className="amend-alert" role="alert">
             Check the original and adjusted inputs, settings, and amounts. Only matching {input.taxYear} returns are supported.
@@ -373,7 +358,7 @@ function Comparison({
           report={view.report}
           exportingTarget={exportingTarget}
           exportError={exportError}
-          onDownloadPdf={(stateCode) => void downloadPdf(stateCode)}
+          onDownloadPdf={handleDownloadPdf}
           canInspectPrior={Boolean(view.priorResult)}
           onInspectPrior={handleInspectPrior}
           onInspectCorrected={handleInspectCorrected}

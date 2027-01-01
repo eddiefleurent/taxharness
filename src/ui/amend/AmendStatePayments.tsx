@@ -1,13 +1,110 @@
+import { parseReturnJson } from "../../security/json-guard.js";
+import type { TaxCalculationResult } from "../../tax/results.js";
+import { CALCULATED_STATES } from "../../tax/states/registry.js";
+import type { FiledArchive } from "./filed-archive.js";
+
 export type StatePaymentDrafts = Record<string, { paid: string; overpayment: string }>;
 
-export function parseDollarAmountToCents(raw: string): number | null {
+const POTENTIAL_CALCULATED_STATES: ReadonlySet<string> = new Set([...CALCULATED_STATES, "NH", "WA"]);
+
+interface StateLike {
+  code: string;
+  status: string;
+}
+
+function calculatedStateCodesFromStates(states: readonly StateLike[]): string[] {
+  return states.filter((s) => s.status === "calculated" && s.code !== "none").map((s) => s.code);
+}
+
+function parseBaselineStateCodes(rawJson: string): string[] {
+  const trimmed = rawJson.trim();
+  if (!trimmed) return [];
+  let parsed: unknown;
+  try {
+    parsed = parseReturnJson(trimmed);
+  } catch {
+    return [];
+  }
+  if (typeof parsed !== "object" || parsed === null) return [];
+  const codes = new Set<string>();
+  const partYearStates = "partYearStates" in parsed ? parsed.partYearStates : undefined;
+  const state = "state" in parsed ? parsed.state : undefined;
+  if (Array.isArray(partYearStates)) {
+    for (const entry of partYearStates) {
+      if (typeof entry !== "object" || entry === null || !("state" in entry)) continue;
+      const code = entry.state;
+      if (typeof code === "string" && POTENTIAL_CALCULATED_STATES.has(code)) codes.add(code);
+    }
+  } else if (typeof state === "string" && POTENTIAL_CALCULATED_STATES.has(state)) {
+    codes.add(state);
+  }
+  return [...codes];
+}
+
+function amendmentPaymentStateCodes(args: {
+  correctedCodes: readonly string[];
+  baselineCodes: readonly string[];
+  requiredCodes?: readonly string[];
+}): string[] {
+  return [...new Set([...args.correctedCodes, ...args.baselineCodes, ...(args.requiredCodes ?? [])])];
+}
+
+export function resolveAmendStateCodes(args: {
+  result: TaxCalculationResult;
+  archive: FiledArchive | null;
+  adjusted: boolean;
+  originalRaw: string;
+  latestRaw: string;
+  requiredCodes: readonly string[];
+}): string[] {
+  const correctedCodes = calculatedStateCodesFromStates(args.result.stateReturns?.length ? args.result.stateReturns : [args.result.state]);
+  const baselineCodes = args.adjusted
+    ? parseBaselineStateCodes(args.latestRaw)
+    : args.archive
+      ? calculatedStateCodesFromStates(args.archive.body.values.states)
+      : parseBaselineStateCodes(args.originalRaw);
+  return amendmentPaymentStateCodes({ correctedCodes, baselineCodes, requiredCodes: args.requiredCodes });
+}
+
+export function readStatePaymentDraftsFromForm(formData: FormData, stateCodes: readonly string[]) {
+  const statePayments: Record<string, { paidCents: number; overpaymentCents: number }> = {};
+  const submittedDrafts: StatePaymentDrafts = {};
+  let hasInvalid = false;
+  for (const code of stateCodes) {
+    const paidRaw = String(formData.get(`state_paid_${code}`) ?? "").trim();
+    const overRaw = String(formData.get(`state_overpayment_${code}`) ?? "").trim();
+    submittedDrafts[code] = { paid: paidRaw, overpayment: overRaw };
+    const evaluation = evaluateStatePaymentDraft(code, paidRaw, overRaw);
+    if (evaluation.status === "invalid" || evaluation.status === "incomplete") {
+      hasInvalid = true;
+    } else if (evaluation.status === "valid") {
+      statePayments[code] = { paidCents: evaluation.paidCents, overpaymentCents: evaluation.overpaymentCents };
+    }
+  }
+  return { statePayments, submittedDrafts, hasInvalid };
+}
+
+export function unresolvedMissingStateCodes(missingStates: readonly string[], drafts: StatePaymentDrafts): string[] {
+  return missingStates.filter((code) => {
+    const entry = drafts[code];
+    return !entry || evaluateStatePaymentDraft(code, entry.paid, entry.overpayment).status !== "valid";
+  });
+}
+
+function parseDollarAmountToCents(raw: string): number | null {
   const text = raw.trim();
   if (!/^\d{1,14}(?:\.\d{1,2})?$/.test(text)) return null;
   const [whole, part = ""] = text.split(".");
   return Number(whole) * 100 + Number(part.padEnd(2, "0"));
 }
 
-export function evaluateStatePaymentDraft(code: string, paidRaw: string, overRaw: string) {
+export function parseRequiredDollarsToCents(raw: string): number {
+  const cents = parseDollarAmountToCents(raw);
+  if (cents === null) throw new Error("Invalid amount");
+  return cents;
+}
+
+function evaluateStatePaymentDraft(code: string, paidRaw: string, overRaw: string) {
   const paidTrimmed = paidRaw.trim();
   const overTrimmed = overRaw.trim();
   const paidBlank = paidTrimmed.length === 0;
@@ -36,6 +133,16 @@ export function evaluateStatePaymentDraft(code: string, paidRaw: string, overRaw
     };
   }
   return { status: "valid" as const, paidCents, overpaymentCents, error: null, isExplicitZero: paidCents === 0 && overpaymentCents === 0 };
+}
+
+export function MissingStatePaymentsAlert({ missingStates }: { missingStates: readonly string[] }) {
+  if (missingStates.length === 0) return null;
+  return (
+    <p className="amend-alert" role="alert" data-testid="amend-missing-state-payments">
+      Prior state payment history is required for {missingStates.join(", ")} (including states dropped from the corrected return with prior
+      tax or refund). Enter both prior tax paid and prior overpayment above (enter 0.00 if none).
+    </p>
+  );
 }
 
 interface AmendStatePaymentsProps {
