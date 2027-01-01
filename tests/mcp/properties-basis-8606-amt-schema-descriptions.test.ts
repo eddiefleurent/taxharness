@@ -12,8 +12,13 @@ type Json = Record<string, unknown>;
 const record = (value: unknown): Json =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
 
-function templateFields(fields: string[], raw = false): Json {
-  const result = dispatchToolCall("taxharness_template", { fields, ...(raw ? { raw: true } : { detail: "full" }) });
+type TemplateMode = "compact" | "full" | "raw";
+
+const TEMPLATE_MODES: readonly TemplateMode[] = ["compact", "full", "raw"];
+
+function templateFields(fields: string[], mode: TemplateMode): Json {
+  const args = mode === "compact" ? { fields } : mode === "full" ? { fields, detail: "full" } : { fields, raw: true };
+  const result = dispatchToolCall("taxharness_template", args);
   expect(result.isError).not.toBe(true);
   const [block] = result.content;
   if (block?.type !== "text") throw new Error("expected a text block");
@@ -47,46 +52,51 @@ const BASE_RETURN: TaxReturnInputDraft = {
 };
 
 describe("basis, Form 8606, and AMT inline schema descriptions", () => {
-  it("documents wash-sale and basis adjustment fields on capitalLots in full and raw templates", () => {
-    for (const raw of [false, true]) {
-      const schemas = templateFields(["capitalLots"], raw);
+  it("documents wash-sale, basis adjustment, and adjustmentCents fields on capitalLots in default compact, full, and raw templates", () => {
+    for (const mode of TEMPLATE_MODES) {
+      const schemas = templateFields(["capitalLots"], mode);
       const lotProps = record(record(record(schemas.capitalLots).items).properties);
 
-      const washDisallowed = fieldDescription(lotProps.washSaleDisallowedCents, `washSaleDisallowedCents(raw=${raw})`);
+      const washDisallowed = fieldDescription(lotProps.washSaleDisallowedCents, `washSaleDisallowedCents(${mode})`);
       expect(washDisallowed).toMatch(/positive.*cents/i);
       expect(washDisallowed).toMatch(/code\s*W/i);
       expect(washDisallowed).toMatch(/disallowed|increases gain|reduces.*loss/i);
 
-      const washBasis = fieldDescription(lotProps.washBasisAdjustmentCents, `washBasisAdjustmentCents(raw=${raw})`);
+      const washBasis = fieldDescription(lotProps.washBasisAdjustmentCents, `washBasisAdjustmentCents(${mode})`);
       expect(washBasis).toMatch(/positive.*cents/i);
       expect(washBasis).toMatch(/code\s*B/i);
       expect(washBasis).toMatch(/increases basis|reduces gain/i);
 
-      const basisReduction = fieldDescription(lotProps.basisReductionCents, `basisReductionCents(raw=${raw})`);
+      const basisReduction = fieldDescription(lotProps.basisReductionCents, `basisReductionCents(${mode})`);
       expect(basisReduction).toMatch(/positive.*cents/i);
       expect(basisReduction).toMatch(/code\s*B/i);
       expect(basisReduction).toMatch(/reduces basis|increases gain/i);
+
+      const adjustment = fieldDescription(lotProps.adjustmentCents, `adjustmentCents(${mode})`);
+      expect(adjustment).toContain("Form 8949 column (g)");
+      expect(adjustment).toContain("NEGATIVE increases basis");
+      expect(adjustment).toContain("-1800000");
     }
   });
 
-  it("documents Form 8606 Line 1, Line 2, and year-end IRA value accumulation semantics", () => {
-    for (const raw of [false, true]) {
-      const schemas = templateFields(["form8606", "spouseForm8606"], raw);
+  it("documents Form 8606 Line 1, Line 2, and year-end IRA value accumulation semantics in default compact, full, and raw templates", () => {
+    for (const mode of TEMPLATE_MODES) {
+      const schemas = templateFields(["form8606", "spouseForm8606"], mode);
       for (const root of ["form8606", "spouseForm8606"]) {
         const props = record(record(schemas[root]).properties);
 
-        const nondeductible = fieldDescription(props.nondeductibleBasisCents, `${root}.nondeductibleBasisCents`);
+        const nondeductible = fieldDescription(props.nondeductibleBasisCents, `${root}.nondeductibleBasisCents(${mode})`);
         expect(nondeductible).toMatch(/line 1/i);
         expect(nondeductible).toMatch(/current-year/i);
         expect(nondeductible).toContain("priorBasisCents");
         expect(nondeductible).toMatch(/summed/i);
 
-        const priorBasis = fieldDescription(props.priorBasisCents, `${root}.priorBasisCents`);
+        const priorBasis = fieldDescription(props.priorBasisCents, `${root}.priorBasisCents(${mode})`);
         expect(priorBasis).toMatch(/line 2/i);
         expect(priorBasis).toMatch(/prior/i);
         expect(priorBasis).toContain("nondeductibleBasisCents");
 
-        const yearEnd = fieldDescription(props.yearEndTraditionalIraValueCents, `${root}.yearEndTraditionalIraValueCents`);
+        const yearEnd = fieldDescription(props.yearEndTraditionalIraValueCents, `${root}.yearEndTraditionalIraValueCents(${mode})`);
         expect(yearEnd).toMatch(/line 6/i);
         expect(yearEnd).toMatch(/dec 31|year-end/i);
         expect(yearEnd).toMatch(/cents/i);
@@ -94,25 +104,25 @@ describe("basis, Form 8606, and AMT inline schema descriptions", () => {
     }
   });
 
-  it("documents AMTI sign semantics on all 7 amtPreferences fields", () => {
-    for (const raw of [false, true]) {
-      const schemas = templateFields(["amtPreferences"], raw);
+  it("documents AMTI sign semantics on all 7 amtPreferences fields in default compact, full, and raw templates", () => {
+    for (const mode of TEMPLATE_MODES) {
+      const schemas = templateFields(["amtPreferences"], mode);
       const props = record(record(schemas.amtPreferences).properties);
 
       for (const field of SIGNED_AMT_FIELDS) {
-        const text = fieldDescription(props[field], `${field}(raw=${raw})`);
+        const text = fieldDescription(props[field], `${field}(${mode})`);
         expect(text).toMatch(/signed.*cents/i);
         expect(text).toMatch(/positive increases AMTI/i);
         expect(text).toMatch(/negative decreases AMTI/i);
       }
 
       for (const field of POSITIVE_AMT_PREFERENCE_FIELDS) {
-        const text = fieldDescription(props[field], `${field}(raw=${raw})`);
+        const text = fieldDescription(props[field], `${field}(${mode})`);
         expect(text).toMatch(/positive.*cents/i);
         expect(text).toMatch(/positive increases AMTI/i);
       }
 
-      const taxRefund = fieldDescription(props.taxRefundAdjustmentCents, `taxRefundAdjustmentCents(raw=${raw})`);
+      const taxRefund = fieldDescription(props.taxRefundAdjustmentCents, `taxRefundAdjustmentCents(${mode})`);
       expect(taxRefund).toMatch(/positive.*cents/i);
       expect(taxRefund).toMatch(/subtracted from AMTI/i);
     }
