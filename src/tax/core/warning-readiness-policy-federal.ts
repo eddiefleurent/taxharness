@@ -181,6 +181,9 @@ export const FEDERAL_WARNING_READINESS_POLICY = {
     "Enter Form 8606 prior basis and year-end traditional, SEP, and SIMPLE IRA balances to compute the pro-rata nontaxable share.",
   ),
   FORM_8606_OVERRIDES_1099R_BOX2A: ADVISORY,
+  FORM_8606_PART_III_ROTH_BASIS_REQUIRED: blockStep(
+    "Compute Form 8606 Part III Roth IRA basis ordering for each Code J or Code T Form 1099-R with omitted Box 2a and enter the taxable earnings in Box 2a (0 if covered by Roth basis) before filing.",
+  ),
   FORM_8606_PRO_RATA_TAXABLE_CONVERSION: ADVISORY,
   FORM_8615_PARENT_INFO_MISSING: blockReason(
     "Form 8615 applies but parent filing status or parent taxable income is missing; enter the parent information required for the kiddie-tax computation.",

@@ -13,6 +13,7 @@ import {
   status,
 } from "../../src/tax/core/params-years-builders.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
+import { isBlockingWarningCode } from "../../src/tax/core/warning-readiness-policy.ts";
 import { selectDeductions } from "../../src/tax/deduction-selection.ts";
 import { FiledValuesSchema, freezeValues, hasSchedule1ADeductions } from "../../src/tax/filed-values.ts";
 import {
@@ -190,6 +191,14 @@ const RETIREMENT_KINDS = {
   covered: (c) => c.forms.map(isCoveredTraditionalDistribution),
   form8606: (c) => calculateForm8606(c.input, c.reported, makeLineMath(c.mode), c.donated),
   return: (c) => withWarnings(calculateRetirementDistributions(c.forms, c.form8606, makeLineMath(c.mode), c.options)),
+  warningReadiness: (c) => {
+    const result = calculateRetirementDistributions(c.forms, c.form8606, makeLineMath(c.mode), c.options);
+    return {
+      taxableIraAndPensionCents: result.taxableIraAndPensionCents,
+      earlyDistributionPenaltyCents: result.earlyDistributionPenaltyCents,
+      warnings: result.warnings.map((w) => ({ code: w.code, cents: usdCents(w.message), blocking: isBlockingWarningCode(w.code) })),
+    };
+  },
 };
 
 const warningCodes = (evaluation) => (evaluation ? { ...evaluation, warnings: evaluation.warnings.map((w) => w.code) } : null);
