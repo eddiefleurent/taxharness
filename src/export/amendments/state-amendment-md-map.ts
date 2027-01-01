@@ -102,11 +102,11 @@ function md502XColumn(s: StateReturnResult, r: TaxCalculationResult): Md502XColu
   const passThroughPaymentsRaw = Math.max(0, Math.min(ptetCreditTotalCentsOf(s), remainingRefundableRaw));
   const refundableCreditsRaw = Math.max(0, sumSafeCents([remainingRefundableRaw, -passThroughPaymentsRaw]));
   const { amounts: payments, totalCents: totalPayments } = footToRoundedTotal({
+    withholding: sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]),
     passThroughPayments: passThroughPaymentsRaw,
     refundableEitc: eitcRefundableRaw,
     refundableCredits: refundableCreditsRaw,
     nonresidentWithholding: 0,
-    withholding: sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]),
     estimatedPayments: s.estimatedPaymentsCents,
   });
   return {

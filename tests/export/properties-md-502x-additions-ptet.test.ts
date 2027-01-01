@@ -232,7 +232,7 @@ describe("Maryland Form 502X additions, PTET Line 15c, and line-sum verification
             expect(parseDollars(t, R.refundableCredits[2])).toBe(0);
           } else {
             expect(Math.abs(parseDollars(t, R.additions[2]) - roundDollars(corrMuni + corrPtet))).toBeLessThanOrEqual(1);
-            expect(parseDollars(t, R.passThroughPayments[2])).toBe(roundDollars(corrPtet));
+            expect(Math.abs(parseDollars(t, R.passThroughPayments[2]) - roundDollars(corrPtet))).toBeLessThanOrEqual(1);
             expect(parseDollars(t, R.refundableCredits[2])).toBe(0);
           }
 
@@ -311,6 +311,36 @@ describe("Maryland Form 502X additions, PTET Line 15c, and line-sum verification
           expect(verifyReconciliation(entry, entry.values)).toBeUndefined();
         },
       ),
+      { numRuns: 30 },
+    );
+  });
+
+  it("rounds Line 15 withholding independently of PTET so $1,200.49 + $800.49 prints $1,200 and $2,001", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 0, max: 99 }), fc.integer({ min: 0, max: 99 }), (withheldCents, ptetCents) => {
+        const withheld = 120_000 + withheldCents;
+        const ptet = 80_000 + ptetCents;
+        const params: Md502XInputParams = {
+          roundingMode: "cents",
+          wagesCents: 7_500_000,
+          k1OrdinaryCents: 500_000,
+          muniInterestCents: 0,
+          ptetCents: ptet,
+          withheldCents: withheld,
+          estimatedCents: 0,
+        };
+        const { entry } = runMd502XAmendment(params, { ...params, wagesCents: 8_000_000 }, 0, 0);
+        const t = entry.values.text;
+        const R = MD_502X_ROWS;
+        expect(parseDollars(t, R.withholding[2])).toBe(roundDollars(withheld));
+        expect(parseDollars(t, R.totalPayments[2])).toBe(roundDollars(withheld + ptet));
+        expect(parseDollars(t, R.withholding[2]) + parseDollars(t, R.passThroughPayments[2])).toBe(parseDollars(t, R.totalPayments[2]));
+        if (withheldCents === 49 && ptetCents === 49) {
+          expect(parseDollars(t, R.withholding[2])).toBe(1_200);
+          expect(parseDollars(t, R.totalPayments[2])).toBe(2_001);
+        }
+        expect(verifyReconciliation(entry, entry.values)).toBeUndefined();
+      }),
       { numRuns: 30 },
     );
   });
