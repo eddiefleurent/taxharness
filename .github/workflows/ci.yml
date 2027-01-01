@@ -1238,6 +1238,27 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
+      - name: Hydrate base commit blobs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base_ref="${LAST_PASSED_SHA:-}"
+          if [ "${EVENT_NAME:-}" != "schedule" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+            exit 0
+          fi
+          base_sha="$(git merge-base "$base_ref" HEAD)"
+          git_args=()
+          if [ -n "${GH_TOKEN:-}" ]; then
+            auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
+            git_args=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
+          fi
+          git rev-list --objects --missing=print --no-walk "$base_sha" \
+            | awk '/^\?/ { print substr($1, 2) }' \
+            | xargs -r git ${git_args[@]+"${git_args[@]}"} fetch --no-tags --no-write-fetch-head origin
+
       - name: Check coarse mutation roots before Bun setup
         id: check-roots
         env:

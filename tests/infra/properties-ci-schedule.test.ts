@@ -173,6 +173,7 @@ describe("PR setup cost", () => {
     const cases: Array<{ jobId: string; branch: string; env: Record<string, string> }> = [
       { jobId: "pr-mutation", branch: "feature", env: { PR_BASE_REF: "main", GH_TOKEN: "" } },
       { jobId: "formal-mutation", branch: "feature", env: { EVENT_NAME: "schedule", LAST_PASSED_SHA: baseSha, GH_TOKEN: "" } },
+      { jobId: "formal-mutation-oracles", branch: "feature", env: { EVENT_NAME: "schedule", LAST_PASSED_SHA: baseSha, GH_TOKEN: "" } },
     ];
 
     for (const { jobId, branch, env } of cases) {
@@ -221,6 +222,11 @@ describe("PR setup cost", () => {
       });
       expect(skipped.status, skipped.stderr).toBe(0);
     }
+  });
+
+  it.each(["formal-mutation-oracles", "formal-mutation"])("hydrates %s before any later step can read base blobs", (jobId) => {
+    const names = ci.jobs[jobId]?.steps.map((candidate) => candidate.uses?.split("@")[0] ?? candidate.name) ?? [];
+    expect(names.slice(0, 2)).toEqual(["actions/checkout", "Hydrate base commit blobs"]);
   });
 
   it("restores from the main run exactly the combined verdict cache that the main run saves", () => {
