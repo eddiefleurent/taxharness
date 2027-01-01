@@ -7,7 +7,7 @@ import { CO_DR0104_FIELDS } from "./co-az-md-in-field-maps.js";
 import { applyPa40CreditsAndScheduleWarnings, PA_40_FIELDS } from "./pa-40-field-map.js";
 import { pa40Checkboxes } from "./state-checkbox-maps.js";
 import {
-  apportionedCentsByRatio,
+  apportionedCentsByUncappedRatio,
   apportionmentRatioOf,
   formatRatio4,
   mapStandard,
@@ -209,12 +209,12 @@ export function mapCoDr0104PnFields(
   const ratio = apportionmentRatioOf(s, residency);
   const fedAgi = r.federal.agiCents;
   const worldwideModified = stateLineCents(s, "PN 32") ?? Math.max(0, fedAgi);
-  const coModified = stateLineCents(s, "PN 33") ?? apportionedCentsByRatio(worldwideModified, ratio);
+  const coModified = stateLineCents(s, "PN 33") ?? apportionedCentsByUncappedRatio(worldwideModified, ratio);
   const additionsFederal = Math.max(0, stateLineCents(s, "PN 26") ?? 0);
   const totalFederal28 = sumSafeCents([fedAgi, additionsFederal]);
   const subtractionsFederal = Math.max(0, stateLineCents(s, "PN 11") ?? Math.max(0, sumSafeCents([totalFederal28, -worldwideModified])));
-  const rawAdditionsColorado = apportionedCentsByRatio(additionsFederal, ratio);
-  const rawSubtractionsColorado = apportionedCentsByRatio(subtractionsFederal, ratio);
+  const rawAdditionsColorado = apportionedCentsByUncappedRatio(additionsFederal, ratio);
+  const rawSubtractionsColorado = apportionedCentsByUncappedRatio(subtractionsFederal, ratio);
   let coAgi: number;
   let additionsColorado: number;
   let totalColorado29: number;
@@ -225,7 +225,7 @@ export function mapCoDr0104PnFields(
     coAgi = sumSafeCents([totalColorado29, -additionsColorado]);
     subtractionsColorado = rawSubtractionsColorado;
   } else {
-    coAgi = apportionedCentsByRatio(Math.max(0, fedAgi), ratio);
+    coAgi = apportionedCentsByUncappedRatio(Math.max(0, fedAgi), ratio);
     additionsColorado = rawAdditionsColorado;
     totalColorado29 = sumSafeCents([coAgi, additionsColorado]);
     subtractionsColorado = Math.max(rawSubtractionsColorado, totalColorado29);

@@ -17,7 +17,7 @@ import { CO_DR0104PN_FIELDS, PA_NRH_FIELDS } from "./pynr-pa-co-or-field-maps.js
 import { MN_M1NR_FIELDS, UT_TC40B_FIELDS, WI_1NPR_FIELDS } from "./pynr-wi-mn-ut-field-maps.js";
 import { RI_RI1040_FIELDS } from "./ri-field-map.js";
 import {
-  apportionedCentsByRatio,
+  apportionedCentsByUncappedRatio,
   apportionmentRatioOf,
   otherStateCreditCentsOf,
   ptetCreditAppliedCentsOf,
@@ -329,7 +329,7 @@ const STATE_RECONCILE_DESCRIPTORS_B = {
         field: CO_DR0104PN_FIELDS.modifiedColorado,
         expectedCents: (_i, s, r, res) =>
           stateLineCents(s, "PN 33") ??
-          apportionedCentsByRatio(stateLineCents(s, "PN 32") ?? Math.max(0, r.federal.agiCents), apportionmentRatioOf(s, res)),
+          apportionedCentsByUncappedRatio(stateLineCents(s, "PN 32") ?? Math.max(0, r.federal.agiCents), apportionmentRatioOf(s, res)),
       },
       { field: CO_DR0104PN_FIELDS.apportionedTax, expectedCents: (_i, s) => stateLineCents(s, "PN 36") ?? prePtetTaxCents(s) },
     ],

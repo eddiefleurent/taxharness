@@ -429,4 +429,49 @@ describe("CO DR 0104PN and OR-40-P/N explicit additions and column reconciliatio
       },
     });
   });
+
+  it("property: CO DR 0104PN Lines 27 and 31 prorate above 100% and reconcile", () => {
+    const F = CO_DR0104PN_FIELDS;
+    const halfUp = (num: bigint, den: bigint): bigint => (2n * num + den) / (2n * den);
+    runProperty({
+      name: "CO DR 0104PN uncapped additions and subtractions proration",
+      runs: 40,
+      baseSeed: 0xc0_14_2025,
+      generate: (rng) => {
+        const wages = rng.int(50_000, 150_000);
+        return {
+          wages,
+          source: wages + rng.int(20_000, 200_000),
+          ptet: rng.int(1_000, 5_000),
+          treasury: rng.int(1_000, 5_000),
+          taxYear: rng.pick([2025, 2026] as const),
+        };
+      },
+      check: ({ wages, source, ptet, treasury, taxYear }) => {
+        const draft = buildDraft({
+          state: "CO",
+          residency: "nonresident",
+          taxYear,
+          wagesCents: d(wages),
+          ptetCents: d(ptet),
+          treasuryCents: d(treasury),
+          stateSourceIncomeCents: d(source),
+        });
+        const { values } = mapAndReconcile(draft, "CO", "co_dr0104pn");
+        const millionths = halfUp(BigInt(source + ptet) * 1_000_000n, BigInt(wages + ptet));
+        const proratedCents = (dollars: number): bigint => halfUp(BigInt(dollars) * 100n * millionths, 1_000_000n);
+        const additionsCents = proratedCents(ptet);
+        const subtractionsCents = proratedCents(treasury);
+        const totalCents = BigInt(source + ptet) * 100n + subtractionsCents;
+        expect(values.text[F.additionsColorado]).toBe(String(halfUp(additionsCents, 100n)));
+        expect(values.text[F.subtractionsColorado]).toBe(String(halfUp(subtractionsCents, 100n)));
+        expect(values.text[F.totalColorado29]).toBe(String(halfUp(totalCents, 100n)));
+        expect(values.text[F.agiColorado]).toBe(String(halfUp(totalCents - additionsCents, 100n)));
+        expect(values.text[F.modifiedColorado]).toBe(String(source + ptet));
+        expectCoColumnIdentities(values.text);
+        expectTamperThrows(draft, "CO", "co_dr0104pn", F.additionsColorado, String(ptet));
+        expectTamperThrows(draft, "CO", "co_dr0104pn", F.subtractionsColorado, String(treasury));
+      },
+    });
+  });
 });
