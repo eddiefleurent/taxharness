@@ -192,6 +192,11 @@ def _section1231_gain(source, key):
     return IntVal(source.get(key, 0)) if source.get("propertyType") == "section1231" else IntVal(0)
 
 
+def _unclassified_like_kind_gain(source):
+    gain = Or(IntVal(source.get("short", 0)) > 0, IntVal(source.get("long", 0)) > 0)
+    return And(BoolVal(bool(source) and "propertyType" not in source), gain)
+
+
 def investment_expected(case):
     sale = case.get("scheduleD", case.get("homeSale", {}))
     conversion = case.get("conversion", {})
@@ -206,7 +211,10 @@ def investment_expected(case):
         IntVal(residence.get("recognized", 0)), IntVal(residence.get("recognizedLong", 0)),
         sec1231_4797, sec1231_short, sec1231_long,
     )
-    return concrete_values({"investmentCombinedCents": combined, "investmentNetLongTermCents": long_term})
+    return concrete_values({
+        "investmentCombinedCents": combined, "investmentNetLongTermCents": long_term,
+        "unspecifiedPropertyTypeWarning": _unclassified_like_kind_gain(form8824),
+    })
 
 
 def pre_nol_expected(case):

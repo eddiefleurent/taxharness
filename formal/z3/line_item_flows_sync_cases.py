@@ -84,6 +84,7 @@ def investment_gain_rows():
         row("investmentGains", **gains, form8824=sec1231_8824),
         row("investmentGains", **gains, form8824=cap_8824),
         row("investmentGains", combined=50_000, longTerm=50_000, form8824=unspec_8824),
+        *[row("investmentGains", **gains, form8824={"short": short, "long": long}) for short, long in ((0, 0), (1, 0), (0, 1))],
         row("investmentGains", **gains, scheduleD={**sale, "section1231": 80_000}, conversion=residence, form6252=sec1231_6252, form8824=sec1231_8824),
     ]
 
