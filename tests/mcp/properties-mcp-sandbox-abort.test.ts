@@ -138,6 +138,7 @@ describe("sandbox AbortSignal propagation properties", () => {
 
 describe("native recursion isolation", () => {
   const nested = "let a = 1; for (let i = 0; i < 20000; i++) a = [a];";
+  const nativeGetter = 'const o = { get x() { return eval("(".repeat(4000) + "1" + ")".repeat(4000)); } };';
   const cases = {
     stringify: nested + "return JSON.stringify(a);",
     parse: 'return JSON.parse("[".repeat(20000) + "1" + "]".repeat(20000));',
@@ -150,7 +151,21 @@ describe("native recursion isolation", () => {
     flat: nested + "return a.flat(Infinity);",
     getter: "return { get x() { return this.x; } }.x;",
     proxy: "let a = {}; for (let i = 0; i < 20000; i++) a = new Proxy(a, {}); return a.x;",
+    proxyConstruct: "let F = function () {}; for (let i = 0; i < 20000; i++) F = new Proxy(F, {}); return new F();",
+    logGetter: nativeGetter + "console.log(o); return 1;",
+    logGetterCatch: nativeGetter + 'try { console.log(o); } catch {} console.log("after"); return 1;',
+    callGetter: nativeGetter + 'return await taxharness.call("taxharness_calculate", o);',
+    callGetterCatch: nativeGetter + 'try { await taxharness.call("taxharness_calculate", o); } catch {} return 1;',
+    searchGetter: nativeGetter + "return await taxharness.search(o);",
+    searchGetterCatch: nativeGetter + "try { await taxharness.search(o); } catch {} return 1;",
+    searchCategoryGetter: nativeGetter + 'return await taxharness.search("test", o);',
+    resumedLogGetterCatch:
+      'await taxharness.search("test"); ' + nativeGetter + 'try { console.log(o); } catch {} console.log("after"); return 1;',
+    resumedCallGetterCatch:
+      'await taxharness.search("test"); ' + nativeGetter + 'try { await taxharness.call("taxharness_calculate", o); } catch {} return 1;',
+    resumedSearchGetterCatch: 'await taxharness.search("test"); ' + nativeGetter + "try { await taxharness.search(o); } catch {} return 1;",
   };
+  const resumedCases = new Set(["resumedSyntax", "resumedLogGetterCatch", "resumedCallGetterCatch", "resumedSearchGetterCatch"]);
 
   it.each(["executeCode", "runCodeInWorker"])(
     "bounds failures and recovers after every shape in %s",
@@ -159,7 +174,11 @@ describe("native recursion isolation", () => {
       import { CODE_LIMITS, executeCode } from "./src/mcp/sandbox/code-execute.ts";
       import { runCodeInWorker } from "./src/mcp/sandbox/code-sandbox.ts";
       const invoke = async code => {
-        const response = await ${entry}(code, { search: async () => ({ ok: true, data: {} }) }, CODE_LIMITS);
+        const response = await ${entry}(
+          code,
+          { call: async () => ({ ok: true, data: {} }), search: async () => ({ ok: true, data: {} }) },
+          CODE_LIMITS,
+        );
         return { failed: Boolean(response.isError), ...JSON.parse(response.content[0].text) };
       };
       for (const [name, code] of Object.entries(${JSON.stringify(cases)})) {
@@ -173,7 +192,7 @@ describe("native recursion isolation", () => {
         .map((line) => JSON.parse(line));
       expect(rows.map(([name]) => name)).toEqual(Object.keys(cases));
       for (const [name, failure, recovery] of rows) {
-        const calls = name === "resumedSyntax" ? [{ name: "taxharness_tool_search", ok: true }] : [];
+        const calls = resumedCases.has(name) ? [{ name: "taxharness_tool_search", ok: true }] : [];
         expect.soft(failure, name).toEqual({ failed: true, error: "Script exceeded the stack limit.", calls, logs: [] });
         expect.soft(recovery, name).toEqual({ failed: false, result: 42, calls: [], logs: [] });
       }
