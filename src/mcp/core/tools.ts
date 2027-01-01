@@ -22,6 +22,7 @@ import { passThroughSummary } from "./pass-through-summary.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { complexityParts, dispatchReasoningTool, REASONING_TOOL_NAMES, REASONING_TOOLS } from "./reasoning-tools.js";
 import { resolveReceiptAlias } from "./receipt-aliases.js";
+import { detailReceipts, penaltyDetails } from "./receipt-details.js";
 import { isRecord, toolResult, unexpectedArgument } from "./result.js";
 import { pendingExtractionReviews, withPendingExtractionReviews } from "./review-queue.js";
 import {
@@ -163,13 +164,15 @@ function normalizeReceiptSelector(raw: string): string {
 
 function receiptSelectors(receipt: { line: string; id: string }, taxYear: number): Set<string> {
   const label = receipt.line.toLowerCase();
-  const key = receipt.id.toLowerCase();
-  const dot = key.lastIndexOf(".");
-  const prefix = key.slice(0, dot + 1);
-  const suffix = key.slice(dot + 1);
-  const selectors = new Set<string>([label, key, prefix + label]);
+  const receiptId = receipt.id.toLowerCase();
+  const dot = receiptId.lastIndexOf(".");
+  const prefix = receiptId.slice(0, dot + 1);
+  const suffix = receiptId.slice(dot + 1);
+  if (receiptId === "schedule_c.31") return new Set([receiptId, "schedule_c.net_profit"]);
+  if (prefix === "schedule_1." || receiptId === "f2210.penalty") return new Set([receiptId]);
+  const selectors = new Set<string>([label, receiptId, prefix + label]);
   if (suffix) selectors.add(suffix);
-  const overpaymentAlias = key === "f1040.34_or_37" && label === "35a" ? ["34"] : [];
+  const overpaymentAlias = receiptId === "f1040.34_or_37" && label === "35a" ? ["34"] : [];
   const form1040Aliases = prefix === "f1040." ? form1040LineAliasesFor(taxYear, label) : [];
   for (const part of [...label.split("/"), ...overpaymentAlias, ...form1040Aliases]) {
     const trimmed = part.trim();
@@ -193,6 +196,7 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
   }
   if (name === "taxharness_receipts") {
     const bundle = buildCalculationReceipts(parsed.data, result);
+    bundle.receipts.push(...detailReceipts(result.federal));
     const linesArg = isRecord(rawArgs) ? rawArgs.lines : undefined;
     const includeAll = isRecord(rawArgs) ? rawArgs.includeAll : undefined;
     const detail = isRecord(rawArgs) ? rawArgs.detail : undefined;
@@ -227,7 +231,8 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
     const receipts = perReceipt
       .filter(
         ({ receipt, selectors }) =>
-          [...wanted].some((entry) => selectors.has(entry)) || aliases.some(({ receiptId }) => receiptId === receipt.id),
+          [...wanted].some((entry) => selectors.has(entry)) ||
+          aliases.some(({ receiptId, factId }) => receiptId === receipt.id || factId === receipt.id),
       )
       .map(({ receipt }) => receipt);
     return toolResult({
@@ -251,6 +256,7 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
     filingStatus: result.filingStatus,
     roundingMode: f.roundingMode,
     federal: {
+      form2210: penaltyDetails(f),
       wagesCents: f.wagesCents,
       totalIncomeCents: f.totalIncomeCents,
       adjustmentsCents: f.adjustmentsCents,

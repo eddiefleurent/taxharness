@@ -84,7 +84,7 @@ export const CALCULATION_OUTPUT_SCHEMA = {
     roundingMode: { type: "string" },
     federal: {
       type: "object",
-      properties: { deductionUsed: { type: "string", enum: ["standard", "itemized"] } },
+      properties: { deductionUsed: { type: "string", enum: ["standard", "itemized"] }, form2210: { type: "object" } },
       additionalProperties: { type: "integer" },
     },
     states: ARRAY_SCHEMA,

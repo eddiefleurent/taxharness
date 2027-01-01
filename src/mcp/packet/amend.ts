@@ -29,6 +29,7 @@ import { LEGACY_FILED_VALUE_KEYS, toolResult } from "../core/result.js";
 import { extractionReviewReasons, pendingExtractionReviews } from "../core/review-queue.js";
 import { collectCallerLabels, createDiagnosticSanitizer, sanitizeDiagnostics, sanitizeIssues } from "../core/sanitize.js";
 import { rollbackWrittenFiles, type WrittenFile, writePdfExclusive } from "../io/local-fs.js";
+import { clarifyAmendmentAdvisory } from "./amend-advisory.js";
 import { amendmentSchema, applyAmendFilerToFederal, applyAmendFilerToState, parseAmendFiler } from "./amend-filer.js";
 import { AMENDMENT_HINT } from "./amend-hint.js";
 import { isTemplateFailureError, LocalTemplateError, templateErrorMessage } from "./template-error.js";
@@ -292,10 +293,10 @@ export async function amendReturn(
       return toolResult({
         packet,
         path: join(dir.dir, packet),
-        report,
+        report: { ...report, warnings: clarifyAmendmentAdvisory(report.warnings) },
         forms,
         removedForms,
-        warnings,
+        warnings: clarifyAmendmentAdvisory(warnings),
         manualSteps,
         pageCount,
         ...(filer ? { identityPrefilled: true } : {}),
@@ -329,7 +330,7 @@ export async function amendReturn(
       await saveDraft(dirPath, draft, bytes, written);
     }
     return toolResult({
-      report,
+      report: { ...report, warnings: clarifyAmendmentAdvisory(report.warnings) },
       ...(written.length && dirPath !== undefined ? { draft, path: join(dirPath, draft) } : {}),
       ...(written.length && filer ? { identityPrefilled: true } : {}),
       notice: "Draft only. Complete and verify the form and attach the corrected return and supporting schedules. Nothing filed.",

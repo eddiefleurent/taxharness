@@ -4,6 +4,7 @@ import { INTENT_SCHEMA_PROPERTY } from "../core/intent.js";
 import { applyFilerToFederalPacket, applyFilerToPrefixedStatePacket } from "../filer/fields.js";
 import { type FilerIdentity, parseFiler } from "../filer/input.js";
 
+const stringField = { type: "string" };
 const taxInput = { type: "object" };
 const amount = { type: "integer", minimum: 0 };
 const filedValueProperty = { type: "object" };
@@ -20,7 +21,12 @@ export const amendmentSchema = {
     intent: INTENT_SCHEMA_PROPERTY,
     outputDir: { type: "string" },
     packet: { type: "boolean" },
-    filer: { type: "object", description: "As in taxharness_filing_packet" },
+    filer: {
+      description: "As in taxharness_filing_packet",
+      type: "object",
+      properties: { firstName: stringField },
+      required: ["firstName", "lastName", "ssn", "streetAddress", "city", "state", "zip"],
+    },
     filedValues: filedValueProperty,
     amendment: {
       type: "object",
@@ -30,16 +36,25 @@ export const amendmentSchema = {
         original: {
           type: "object",
           description: "TaxReturnInput as filed",
+          properties: { taxYear: { type: "integer" } },
           required: ["taxYear", "filingStatus", "state", "roundingMode"],
         },
         adjusted: taxInput,
         previouslyAdjusted: { type: "boolean" },
         paidCents: amount,
         overpaymentCents: amount,
-        statePayments: { type: "object", description: "{ST:{paidCents,overpaymentCents}} for packet" },
+        statePayments: {
+          description: "{ST:{paidCents,overpaymentCents}} for packet",
+          type: "object",
+          additionalProperties: {
+            type: "object",
+            properties: { paidCents: amount, overpaymentCents: amount },
+            required: ["paidCents", "overpaymentCents"],
+          },
+        },
         filedValues: filedValueProperty,
-        reason: { type: "string", enum: ["income", "deductions", "credits", "payments", "other"] },
-        confirmed: { type: "boolean", const: true },
+        reason: { enum: ["income", "deductions", "credits", "payments", "other"] },
+        confirmed: { const: true },
       },
     },
   },
