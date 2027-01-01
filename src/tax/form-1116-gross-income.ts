@@ -1,5 +1,6 @@
 import { standaloneOilGasRoyaltiesFor } from "./business-investor-breaks.js";
 import { form8949GainLossCents } from "./core/capital-adjustments.js";
+import { withLinkedNecReceipts } from "./core/info-return-totals.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import { computeScheduleCBusinessAmounts, computeScheduleEPropertyAmounts, type TaxReturnInput } from "./core/schemas.js";
@@ -37,7 +38,7 @@ function scheduleCDeductionsCents(input: TaxReturnInput, sources: Sources, inclu
     necMisc.primaryExpensesCents,
     necMisc.spouseExpensesCents,
     ...manualNetCents.map(lossOnly),
-    ...(input.scheduleCBusinesses ?? [])
+    ...(withLinkedNecReceipts(input).scheduleCBusinesses ?? [])
       .filter((business) => includesSpouse || business.owner !== "spouse")
       .map((business) => computeScheduleCBusinessAmounts(business, line).grossIncomeCents),
     ...(sources.oilGasBreaks?.properties ?? [])

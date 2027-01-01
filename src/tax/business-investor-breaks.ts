@@ -1,5 +1,6 @@
 import type { CapitalLossSpecialResult } from "./capital-loss-special.js";
 import type { EngineWarning } from "./core/engine-warning.js";
+import { withLinkedNecReceipts } from "./core/info-return-totals.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
@@ -163,7 +164,8 @@ export function evaluateBusinessInvestorSources(
   useDirectTaxableBase = false,
 ): BusinessInvestorSourcesEval {
   const warnings: EngineWarning[] = [];
-  const allBusinesses = input.scheduleCBusinesses ?? [];
+  const linkedInput = withLinkedNecReceipts(input);
+  const allBusinesses = linkedInput.scheduleCBusinesses ?? [];
   const includedBusinesses = params.includesSpouseWages ? allBusinesses : allBusinesses.filter((b) => b.owner !== "spouse");
   const scheduleCBreaks = summarizeScheduleCBreaks(includedBusinesses, params.taxYear, math, input.scheduleEProperties);
   const scheduleCBusinessProfits: ScheduleCBusinessProfit[] = includedBusinesses.map((biz, i) => ({
@@ -247,7 +249,7 @@ export function evaluateBusinessInvestorSources(
       });
     }
   }
-  const receipts = soleBusinessNecReceipts(includedBusinesses, input, math);
+  const receipts = soleBusinessNecReceipts(includedBusinesses, linkedInput, math);
   for (const target of scheduleCBusinessProfits) {
     const necCents = receipts.get(target.owner);
     if (necCents !== undefined) target.profitCents = sumSafeCents([target.profitCents, necCents]);

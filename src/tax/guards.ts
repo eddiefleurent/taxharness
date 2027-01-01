@@ -12,7 +12,12 @@ import { type AmtForm1116BasketsInputs, socialSecurityWithholdingByOwner } from 
 import { disabilityPensionReview } from "./disability-retirement.js";
 import { equityCompWarnings } from "./equity-comp-reconciler.js";
 import { filingConsistencyWarnings, withRawScheduleK1sForWarnings } from "./filing-consistency-warnings.js";
-import { form1099MiscBox6SeWarnings, scheduleCMiscCombinedWarnings } from "./form-1099-misc-guards.js";
+import {
+  form1099MiscBox6SeWarnings,
+  scheduleCMiscCombinedWarnings,
+  scheduleCNecCombinedWarnings,
+  unmatchedNecLinkWarnings,
+} from "./form-1099-misc-guards.js";
 import { foreignTaxCapViolations } from "./form-1116-guards.js";
 import type { Form6251Result } from "./form-6251.js";
 import { nonJointSpouseWarnings } from "./non-joint-spouse-guards.js";
@@ -223,56 +228,6 @@ function form1099KClassificationWarnings(input: TaxReturnInput): EngineWarning[]
   );
 }
 
-function scheduleCNecCombinedWarnings(input: TaxReturnInput): EngineWarning[] {
-  const joint = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true).includesSpouseWages;
-  const primaryNecCents = sumSafeCents(
-    input.form1099Necs.filter((f) => f.owner !== "spouse").map((f) => f.box1NonemployeeCompensationCents),
-  );
-  const primaryBizGrossCents = sumSafeCents(
-    (input.scheduleCBusinesses ?? []).filter((b) => b.owner !== "spouse").map((b) => b.grossReceiptsCents),
-  );
-  const primaryEnteredCents = sumSafeCents([
-    Math.max(0, input.scheduleCOwner === "primary" ? input.scheduleCNetProfitCents : 0),
-    primaryBizGrossCents,
-  ]);
-  const spouseNecCents = joint
-    ? sumSafeCents(input.form1099Necs.filter((f) => f.owner === "spouse").map((f) => f.box1NonemployeeCompensationCents))
-    : 0;
-  const spouseBizGrossCents = joint
-    ? sumSafeCents((input.scheduleCBusinesses ?? []).filter((b) => b.owner === "spouse").map((b) => b.grossReceiptsCents))
-    : 0;
-  const spouseEnteredCents = joint
-    ? sumSafeCents([
-        Math.max(0, input.scheduleCOwner === "spouse" ? input.scheduleCNetProfitCents : 0),
-        Math.max(0, input.spouseScheduleCNetProfitCents),
-        spouseBizGrossCents,
-      ])
-    : 0;
-  const overlaps: Array<{ field: string; necCents: number; baseCents: number }> = [];
-  if (primaryNecCents > 0 && primaryEnteredCents > 0) {
-    overlaps.push({ field: "your Schedule C net profit", necCents: primaryNecCents, baseCents: primaryEnteredCents });
-  }
-  if (spouseNecCents > 0 && spouseEnteredCents > 0) {
-    const field = "your spouse’s Schedule C net profit";
-    overlaps.push({ field, necCents: spouseNecCents, baseCents: spouseEnteredCents });
-  }
-  if (overlaps.length === 0) return [];
-  const necCents = sumSafeCents(overlaps.map((o) => o.necCents));
-  const baseCents = sumSafeCents(overlaps.map((o) => o.baseCents));
-  const fields = Array.from(new Set(overlaps.map((o) => o.field))).join(" and ");
-  const hasSpouseMismatch = spouseNecCents > 0 && spouseEnteredCents > 0 && input.scheduleCOwner !== "spouse";
-  const expenseNote = hasSpouseMismatch
-    ? "Business expenses currently apply to the primary filer. For spouse-only expenses, select your spouse as the business owner or subtract them from your spouse’s Schedule C net profit."
-    : "Enter business expenses for the selected Schedule C owner.";
-  return [
-    {
-      code: "SCHEDULE_C_NEC_AND_NET_PROFIT_COMBINED",
-      message: `Form 1099-NEC income (${formatUsd(necCents)}) and ${fields} (${formatUsd(baseCents)}) are added together as ${formatUsd(sumSafeCents([necCents, baseCents]))} before expenses. If the 1099-NEC income is already included in ${fields}, keep the Form 1099-NEC record (so any Box 4 withholding is preserved) and remove the duplicated amount from ${fields}; if they are separate business income streams, keep both. ${expenseNote}`,
-      target: { section: "review-section-tech" },
-    },
-  ];
-}
-
 function scheduleCBusinessAndScalarWarnings(input: TaxReturnInput): EngineWarning[] {
   const businesses = input.scheduleCBusinesses ?? [];
   if (businesses.length === 0) return [];
@@ -341,6 +296,7 @@ export function collectWarnings(
     ...form1099KClassificationWarnings(input),
     ...form1099MiscBox6SeWarnings(input),
     ...scheduleCNecCombinedWarnings(input),
+    ...unmatchedNecLinkWarnings(input),
     ...scheduleCMiscCombinedWarnings(input),
     ...scheduleCBusinessAndScalarWarnings(input),
     ...(missingStateW2Index >= 0

@@ -1,3 +1,4 @@
+import { withLinkedNecReceipts } from "../../tax/core/info-return-totals.js";
 import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
@@ -6,7 +7,8 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import { resolveScheduleCBusinessForYear, soleBusinessNecReceipts } from "../../tax/index.js";
 import { returnParams } from "./supporting-kit.js";
 
-export function scheduleCExportSources(input: TaxReturnInput, { federal }: TaxCalculationResult) {
+export function scheduleCExportSources(rawInput: TaxReturnInput, { federal }: TaxCalculationResult) {
+  const input = withLinkedNecReceipts(rawInput);
   const params = returnParams(input);
   const math = makeLineMath(federal.roundingMode);
   const included = (input.scheduleCBusinesses ?? []).filter((b) => params.includesSpouseWages || b.owner !== "spouse");

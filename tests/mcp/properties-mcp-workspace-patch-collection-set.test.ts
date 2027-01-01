@@ -116,8 +116,14 @@ describe("workspace_patch op set on empty/absent collections", () => {
     }
 
     const primitiveSet = parseOperations([{ op: "set", field: "reviewedWarnings", value: ["WARN"] }]);
-    expect(primitiveSet.ok).toBe(false);
-    if (!primitiveSet.ok) expect(primitiveSet.issues[0]?.message).toContain("primitive collection");
+    expect(primitiveSet.ok).toBe(true);
+    if (primitiveSet.ok) {
+      const onEmpty = applyOperations(BASE, primitiveSet.operations);
+      expect(onEmpty.ok && onEmpty.input.reviewedWarnings).toEqual(["WARN"]);
+      const onFilled = applyOperations({ ...BASE, reviewedWarnings: ["EXISTING"] }, primitiveSet.operations);
+      expect(onFilled.ok).toBe(false);
+      if (!onFilled.ok) expect(onFilled.issues[0]?.message).toContain("already has 1 value(s)");
+    }
   });
 
   it("preserves object replacement and null clearing for op set on foreignAssets while supporting array set when empty", () => {

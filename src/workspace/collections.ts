@@ -221,8 +221,6 @@ export const PRIMITIVE_COLLECTIONS: ReadonlySet<WorkspaceCollection> = new Set(
   }),
 );
 
-export const OBJECT_COLLECTIONS: readonly WorkspaceCollection[] = COLLECTION_NAMES.filter((name) => !PRIMITIVE_COLLECTIONS.has(name));
-
 export function knownCollection(raw: unknown): WorkspaceCollection | undefined {
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
@@ -233,7 +231,7 @@ function collectionFieldIssue(col: WorkspaceCollection, path: string): { path: s
   if (PRIMITIVE_COLLECTIONS.has(col)) {
     return {
       path,
-      message: `"${col}" is a primitive collection, not a settable field. Use op "add" with collection: "${col}" and value, op "update" with collection, index, and value, or op "remove" with collection and index.`,
+      message: `"${col}" is a primitive collection, not a mergeable field. Use op "set" with an array while it is empty, op "add" with collection: "${col}" and value, op "update" with collection, index, and value, or op "remove" with collection and index.`,
     };
   }
   return {
@@ -243,10 +241,17 @@ function collectionFieldIssue(col: WorkspaceCollection, path: string): { path: s
 }
 
 export function setCollectionIssue(col: WorkspaceCollection, path: string, existingCount: number): { path: string; message: string } {
+  const primitive = PRIMITIVE_COLLECTIONS.has(col);
   const reason =
     existingCount > 0
-      ? `"${col}" is a collection that already has ${existingCount} record(s), and op "set" only fills an empty one.`
-      : `op "set" on the collection "${col}" needs an array of records.`;
+      ? `"${col}" is a collection that already has ${existingCount} ${primitive ? "value" : "record"}(s), and op "set" only fills an empty one.`
+      : `op "set" on the collection "${col}" needs an array of ${primitive ? "values" : "records"}.`;
+  if (primitive) {
+    return {
+      path,
+      message: `${reason} Use op "add" with collection: "${col}" and value, op "update" with collection, index, and value, or op "remove" with collection and index.`,
+    };
+  }
   return {
     path,
     message: `${reason} Use op "add" with collection: "${col}" and record, op "update" with collection, id (or index), and changes, or op "remove" with collection and id (or index).`,

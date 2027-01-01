@@ -25,7 +25,8 @@ export const MCP_RESOURCES: readonly McpResource[] = [
     uri: "taxharness://schema/tax-return-input",
     name: "tax-return-input-schema",
     title: "TaxReturnInput schema",
-    description: "Full JSON schema for TaxReturnInput, generated on demand.",
+    description:
+      "Full JSON schema for TaxReturnInput (over 200 KB). Prefer taxharness_template with fields: [...] for the fields you need.",
     mimeType: "application/json",
   },
   {
@@ -131,7 +132,7 @@ const STDIO_ONLY_TOOLS: ReadonlyArray<{ name: string; note: string }> = [
 let cachedSchema: string | null = null;
 
 function schemaText(): string {
-  if (cachedSchema === null) cachedSchema = JSON.stringify(taxInputJsonSchema(), null, 2);
+  if (cachedSchema === null) cachedSchema = JSON.stringify(taxInputJsonSchema());
   return cachedSchema;
 }
 
@@ -157,7 +158,7 @@ function catalogText(headless = false): string {
 const INTERVIEW_GUIDE = [
   "# TaxHarness interview guide",
   "",
-  "1. Start from `taxharness_template` (or read `taxharness://schema/tax-return-input`) and remove example records.",
+  '1. Start from `taxharness_template` and remove example records. For exact record shapes call it with `fields: ["w2s", ...]` instead of reading the full schema resource (over 200 KB).',
   "2. Call `taxharness_interview` with `input` and caller-held `answers` (plus optional non-PII `intent`); ask the question it returns as `next`, then repeat with confirmed answers.",
   "3. Never send real SSNs, passwords, PINs, or bank details. Use anonymous local labels for people, employers, and accounts.",
   "4. Keep all tax arithmetic in TaxHarness: call `taxharness_validate` then `taxharness_calculate`. Do not compute taxes in the agent.",
@@ -185,7 +186,7 @@ const WORKSPACE_GUIDE_BASE = [
   "",
   "Workspaces are local stdio only. Start with `bun run mcp` from the TaxHarness checkout (equivalent to `bun src/mcp/server.ts`). Workspaces live under `taxharness/workspaces/<id>` in the OS per-user app-data directory by default; set `TAXHARNESS_WORKSPACE_DIR` to change the root, or pass an absolute directory path as `workspace`.",
   "",
-  "`taxharness_workspace_patch` examples (`field` is a top-level `TaxReturnInput` key, never a dotted path; replace whole nested objects, shallow-merge with `merge`, or use `add`/`update`/`remove` with `collection` — `add`/`update`/`remove` apply to every collection, including `ssa1099s`, `scheduleCBusinesses`, `passiveActivities`, and `form1099SAs`; `set` with an array of records is also allowed only when a collection is currently empty or absent):",
+  "`taxharness_workspace_patch` examples (`field` is a top-level `TaxReturnInput` key, never a dotted path; replace whole nested objects, shallow-merge with `merge`, or use `add`/`update`/`remove` with `collection` — `add`/`update`/`remove` apply to every collection, including `ssa1099s`, `scheduleCBusinesses`, `passiveActivities`, and `form1099SAs`; `set` with an array is also allowed, for record collections and scalar ones such as `reviewedWarnings`, only while the collection is empty or absent):",
   "```json",
   '{"workspace":"my-return","expectedRevision":1,"operations":[',
   '  {"op":"set","field":"roundingMode","value":"wholeDollar"},',
@@ -220,9 +221,9 @@ const WORKSPACE_GUIDE = [...WORKSPACE_GUIDE_BASE, WORKSPACE_GUIDE_UI_BRIDGE_STEP
 const HEADLESS_WORKSPACE_GUIDE = [...WORKSPACE_GUIDE_BASE, ""].join("\n");
 
 const EXTRACTION_RECORDS_GUIDE = [
-  "# Extraction records & CSV header guide",
+  "# Extraction records & CSV headers",
   "",
-  "`Cents` fields are **integer cents** (`$1`=`100`); `Micros` are micro-dollars (`$1`=`1000000`). No dollar strings on engine records.",
+  "`Cents` fields are **integer cents** (`$1`=`100`); `Micros` are micro-dollars (`$1`=`1000000`).",
   "`capitalLots[].accountId` is masked in drafts. Never put SSNs, full account numbers, or passwords in `id`, `payer`, `employer`, or `description`.",
   "",
   "## `taxharness_submit_extraction` wrapper",
@@ -232,7 +233,7 @@ const EXTRACTION_RECORDS_GUIDE = [
   "## Record arrays",
   "",
   "### `w2s`",
-  "Req: `id`, `owner` (`primary`|`spouse`), `employer`, `box1WagesCents`, `box2FedWithheldCents`. Opt: `box3SsWagesCents`, `socialSecurityTaxWithheldCents`, `box5MedicareWagesCents`, `box6MedicareWithheldCents`, `state`, `box16StateWagesCents`, `box17StateWithheldCents`, `box12` (`[{code,amountCents}]`), `box14Items`.",
+  "Req: `id`, `owner` (`primary`|`spouse`), `employer`, `box1WagesCents`, `box2FedWithheldCents`. Opt: `box3SsWagesCents`, `socialSecurityTaxWithheldCents`, `box5MedicareWagesCents`, `box6MedicareWithheldCents`, `state`, `box16StateWagesCents`, `box17StateWithheldCents`, `additionalStates` (`[{state,incomeCents,withheldCents}]`), `box12` (`[{code,amountCents}]`), `box14Items`.",
   "```json",
   '{"w2s":[{"id":"w2-1","owner":"primary","employer":"Acme","box1WagesCents":8500000,"box2FedWithheldCents":1200000,"state":"NC","box16StateWagesCents":8500000,"box17StateWithheldCents":350000}]}',
   "```",
@@ -256,7 +257,7 @@ const EXTRACTION_RECORDS_GUIDE = [
   "```",
   "",
   "### `form1099Necs`",
-  "Req: `id`, `payer`, `box1NonemployeeCompensationCents`. Opt: `owner`, `box4FedWithheldCents`, `state`, `stateWithheldCents`.",
+  "Req: `id`, `payer`, `box1NonemployeeCompensationCents`. Opt: `owner`, `box4FedWithheldCents`, `state`, `stateWithheldCents`, `scheduleCBusinessId`.",
   "```json",
   '{"form1099Necs":[{"id":"nec-1","payer":"Client","owner":"primary","box1NonemployeeCompensationCents":500000}]}',
   "```",
@@ -280,7 +281,7 @@ const EXTRACTION_RECORDS_GUIDE = [
   "```",
   "",
   "### `form3921s`",
-  "ISO exercises -> `isoExercises` + `isoBargainElementCents` (Form 6251 AMT; exclude same-year disqualifying sales). Req: `corporation`, `exercisePricePerShareMicros` (Box 3, `$1`=`1000000`), `fmvPerShareAtExerciseMicros` (Box 4, micro-dollars), `sharesTransferred` (Box 5, **share count**). Opt: `id`, `dateGranted`, `dateExercised`.",
+  "ISO exercises -> `isoExercises` + `isoBargainElementCents` (Form 6251 AMT; exclude same-year disqualifying sales). Req: `corporation`, `exercisePricePerShareMicros` (Box 3), `fmvPerShareAtExerciseMicros` (Box 4), `sharesTransferred` (Box 5, **share count**). Opt: `id`, `dateGranted`, `dateExercised`.",
   "```json",
   '{"form3921s":[{"id":"iso-1","corporation":"Acme","dateGranted":"2022-01-15","dateExercised":"2025-03-15","exercisePricePerShareMicros":10000000,"fmvPerShareAtExerciseMicros":50000000,"sharesTransferred":100}]}',
   "```",
@@ -291,7 +292,7 @@ const EXTRACTION_RECORDS_GUIDE = [
   '{"capitalLots":[{"id":"lot-1","source":"1099-b","broker":"Broker","accountId":"1234","description":"ETF","term":"long","covered":true,"dateAcquired":"2023-01-10","dateSold":"2025-06-15","proceedsCents":500000,"costBasisCents":400000}]}',
   "```",
   "",
-  "## Brokerage CSV headers (`taxharness_ingest_files`)",
+  "## Broker CSV headers (`taxharness_ingest_files`)",
   "Case/punctuation-insensitive. Req: description, proceeds, cost basis.",
   "- **Description:** `Description`, `Security Description`, `Symbol`, `Ticker`",
   "- **Account:** `Account Number`, `Account`, `Account ID` (`accountId`)",

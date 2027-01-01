@@ -74,6 +74,9 @@ export function balanceReceipt(f: Federal1040Result): CalculationReceipt {
         : []),
     ],
     steps,
-    notes: ["Positive amounts are overpayments. Negative amounts are owed and appear as positive amounts on line 37."],
+    notes: [
+      "Positive amounts are overpayments. Negative amounts are owed and appear as positive amounts on line 37.",
+      ...(hasPenalty ? ["Line 38 is already included in line 37 when tax is owed; do not add it again."] : []),
+    ],
   };
 }

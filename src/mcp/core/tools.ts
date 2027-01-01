@@ -19,6 +19,7 @@ import { dispatchInterview, INTERVIEW_TOOL } from "./interview-tool.js";
 import { labelsFrom, parseTaxInput } from "./parse-input.js";
 import { passThroughSummary } from "./pass-through-summary.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
+import { resolveReceiptAlias } from "./receipt-aliases.js";
 import { isRecord, toolResult, unexpectedArgument } from "./result.js";
 import { pendingExtractionReviews, withPendingExtractionReviews } from "./review-queue.js";
 import {
@@ -31,6 +32,7 @@ import {
 } from "./sanitize.js";
 import { dispatchTemplateCall, TEMPLATE_TOOL } from "./template-tool.js";
 import {
+  CALCULATE_INPUT_OBJECT_SCHEMA,
   CALCULATION_OUTPUT_SCHEMA,
   READ_ONLY_ANNOTATIONS,
   RECEIPTS_INPUT_SCHEMA,
@@ -58,7 +60,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
     name: "taxharness_calculate",
     title: "Calculate return",
     description: "Calculate federal/state tax (cents)",
-    inputSchema: TAX_INPUT_OBJECT_SCHEMA,
+    inputSchema: CALCULATE_INPUT_OBJECT_SCHEMA,
     outputSchema: CALCULATION_OUTPUT_SCHEMA,
     annotations: READ_ONLY_ANNOTATIONS,
   },
@@ -203,12 +205,22 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
     const normalizedLines = linesArg.map(normalizeReceiptSelector);
     const wanted = new Set(normalizedLines);
     const perReceipt = bundle.receipts.map((receipt) => ({ receipt, selectors: receiptSelectors(receipt) }));
-    const receipts = perReceipt.filter(({ selectors }) => [...wanted].some((entry) => selectors.has(entry))).map(({ receipt }) => receipt);
     const allSelectors = new Set(perReceipt.flatMap(({ selectors }) => [...selectors]));
-    const unmatchedLines = linesArg.filter((entry) => !allSelectors.has(normalizeReceiptSelector(entry)));
+    const indirect = [...new Set(linesArg)]
+      .filter((entry) => !allSelectors.has(normalizeReceiptSelector(entry)))
+      .map((entry) => ({ entry, alias: resolveReceiptAlias(entry, normalizeReceiptSelector(entry), bundle) }));
+    const aliases = indirect.flatMap(({ alias }) => (alias ? [alias] : []));
+    const unmatchedLines = linesArg.filter((entry) => indirect.some((row) => row.entry === entry && !row.alias));
+    const receipts = perReceipt
+      .filter(
+        ({ receipt, selectors }) =>
+          [...wanted].some((entry) => selectors.has(entry)) || aliases.some(({ receiptId }) => receiptId === receipt.id),
+      )
+      .map(({ receipt }) => receipt);
     return toolResult({
       ...bundle,
       receipts,
+      ...(aliases.length > 0 ? { containedLines: aliases } : {}),
       ...(unmatchedLines.length > 0 ? { unmatchedLines, available: bundle.receipts.map((r) => ({ id: r.id, line: r.line })) } : {}),
     });
   }

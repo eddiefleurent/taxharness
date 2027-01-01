@@ -103,13 +103,25 @@ export function addScheduleCBusiness(input: TaxReturnInputDraft): TaxReturnInput
 
 export function removeScheduleCBusiness(input: TaxReturnInputDraft, index: number): TaxReturnInputDraft {
   const removed = (input.scheduleCBusinesses ?? [])[index];
+  const isRemovedRef = (ref: string | undefined): boolean =>
+    Boolean(ref && removed && (removed.id === ref || removed.businessName === ref));
+  const unlinked = input.form1099Necs?.some((nec) => isRemovedRef(nec.scheduleCBusinessId))
+    ? {
+        ...input,
+        form1099Necs: input.form1099Necs.map((nec) => {
+          if (!isRemovedRef(nec.scheduleCBusinessId)) return nec;
+          const { scheduleCBusinessId: _cleared, ...rest } = nec;
+          return rest;
+        }),
+      }
+    : input;
   const next = withBusinesses(
-    input,
+    unlinked,
     (input.scheduleCBusinesses ?? []).filter((_, position) => position !== index),
   );
   const plan = next.seRetirement;
   const ref = plan?.scheduleCBusinessId;
-  if (removed && plan && ref && (removed.id === ref || removed.businessName === ref)) {
+  if (plan && isRemovedRef(ref)) {
     const { scheduleCBusinessId: _cleared, ...restPlan } = plan;
     return { ...next, seRetirement: Object.keys(restPlan).length > 0 ? restPlan : undefined };
   }

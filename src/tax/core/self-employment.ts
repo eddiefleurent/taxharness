@@ -1,5 +1,5 @@
 import type { EngineWarning } from "./engine-warning.js";
-import { form1099KBusinessCentsForOwner } from "./info-return-totals.js";
+import { form1099KBusinessCentsForOwner, withLinkedNecReceipts } from "./info-return-totals.js";
 import type { LineMath } from "./line-math.js";
 import { formatUsd, sumSafeCents } from "./money.js";
 import { miscOwner, type ReturnTaxParams } from "./params.js";
@@ -89,7 +89,8 @@ interface NecAndMiscSummary {
   necAndMiscFedWithheldCents: number;
 }
 
-export function summarizeNecAndMisc(input: TaxReturnInput, params: ReturnTaxParams, { line }: LineMath): NecAndMiscSummary {
+export function summarizeNecAndMisc(rawInput: TaxReturnInput, params: ReturnTaxParams, { line }: LineMath): NecAndMiscSummary {
+  const input = withLinkedNecReceipts(rawInput);
   const includedNecs = params.includesSpouseWages ? input.form1099Necs : input.form1099Necs.filter((f) => f.owner !== "spouse");
   const primaryNecCents = line(
     sumSafeCents(includedNecs.filter((f) => f.owner === "primary").map((f) => f.box1NonemployeeCompensationCents)),

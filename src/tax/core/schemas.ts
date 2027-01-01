@@ -10,7 +10,6 @@ import { EQUITY_COMP_INPUT_FIELDS } from "./schemas-equity-comp.js";
 import { FORM_5329_INPUT_FIELDS, Form1099RSchema } from "./schemas-form-5329.js";
 import {
   AmtPreferencesInputSchema,
-  additionalStates,
   CapitalAcquisitionSchema,
   CentsSchema,
   careMonths,
@@ -29,7 +28,6 @@ import {
   HsaInputSchema,
   NonNegativeCentsSchema as N,
   NonNegativeCentsSchema,
-  nonEmpty,
   ownerSchema as O,
   ObbbDeductionsInputSchema,
   ownerSchema,
@@ -48,7 +46,14 @@ import {
   zeroCents,
 } from "./schemas-forms.js";
 import { Form2555ManualInputSchema, INDIVIDUAL_BREAKS_INPUT_FIELDS } from "./schemas-individual-breaks.js";
-import { Form1099DivSchema, Form1099IntSchema, Form1099MiscSchema, INFO_RETURN_INPUT_FIELDS, W2Schema } from "./schemas-info-returns.js";
+import {
+  Form1099DivSchema,
+  Form1099IntSchema,
+  Form1099MiscSchema,
+  Form1099NecSchema,
+  INFO_RETURN_INPUT_FIELDS,
+  W2Schema,
+} from "./schemas-info-returns.js";
 import { INTERNATIONAL_INPUT_FIELDS } from "./schemas-international.js";
 import { SCHEDULE_K1_DETAIL_FIELDS } from "./schemas-k1.js";
 import { PASS_THROUGH_BASIS_FIELDS } from "./schemas-pass-through.js";
@@ -157,6 +162,8 @@ export {
   Form1099KSchema,
   type Form1099Misc,
   Form1099MiscSchema,
+  type Form1099Nec,
+  Form1099NecSchema,
   type FormW2G,
   FormW2GSchema,
   INFO_RETURN_INPUT_FIELDS,
@@ -184,18 +191,6 @@ export const FormSSA1099Schema = z.object({
   ...STATEMENT_LIFECYCLE_FIELDS,
 });
 export type FormSSA1099 = z.infer<typeof FormSSA1099Schema>;
-export const Form1099NecSchema = z.object({
-  id: nonEmpty,
-  payer: nonEmpty,
-  owner: ownerSchema.default("primary"),
-  box1NonemployeeCompensationCents: NonNegativeCentsSchema,
-  box4FedWithheldCents: zeroCents,
-  additionalStates,
-  state: z.string().optional(),
-  stateWithheldCents: NonNegativeCentsSchema.optional(),
-  ...STATEMENT_LIFECYCLE_FIELDS,
-});
-export type Form1099Nec = z.infer<typeof Form1099NecSchema>;
 export const MAX_CAPITAL_LOTS = 5_000,
   MAX_TAX_FORM_RECORDS = 200;
 const MAX_PART_YEAR_STATES = 60;
