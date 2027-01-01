@@ -252,7 +252,7 @@ def form_1116_resolution_sync_cases() -> list[dict]:
     assets = {"foreignPassiveAssetsCents": 10, "foreignGeneralAssetsCents": 20, "worldwideTotalAssetsCents": 100}
     specs.extend({"input": {**assets, **fields}, "ctx": {"foreignTaxPaidCents": 80_000,
                   "itemizedInterest": {"mortgageInterestCents": 200_000, "investmentInterestCents": 0}}}
-                 for fields in ({"foreignPassiveIncomeCents": 2_000_000}, _MIXED))
+                 for fields in ({"foreignPassiveIncomeCents": 2_000_000}, _MIXED, {**_MIXED, "foreignBranchIncomeCents": 1_500_051}))
     cases = [
         {"kind": "resolve", "mode": mode, "year": 2025, "status": "single", **spec, "ctx": {**_CTX, **spec.get("ctx", {})}}
         for mode in ROUNDING_MODES for spec in specs
