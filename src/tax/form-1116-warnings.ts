@@ -73,6 +73,7 @@ interface GrossIncomeFacts {
 }
 
 interface Form1116Categories {
+  totalGrossForeignIncomeCents?: number;
   form1116: Form1116PassiveResult | undefined;
   form1116General: Form1116PassiveResult | undefined;
   form1116ForeignBranch: Form1116PassiveResult | undefined;
@@ -94,9 +95,9 @@ export function form1116PartOneWarnings(
     { key: "section951a" as const, name: "section 951A", basket: categories.form1116Section951a },
   ];
   if (!baskets.some(({ basket }) => basket && sumSafeCents([basket.foreignTaxPaidCents, basket.priorCarryforwardCents]) > 0)) return [];
-  const totalGrossForeignIncomeCents = sumSafeCents(
-    baskets.map(({ basket }) => (basket ? (basket.grossForeignIncomeCents ?? basket.foreignPassiveIncomeCents) : 0)),
-  );
+  const totalGrossForeignIncomeCents =
+    categories.totalGrossForeignIncomeCents ??
+    sumSafeCents(baskets.map(({ basket }) => (basket ? (basket.grossForeignIncomeCents ?? basket.foreignPassiveIncomeCents) : 0)));
   const activeBasketKeys = baskets.filter(({ basket }) => basket !== undefined).map(({ key }) => key);
   if (
     itemized &&
@@ -108,7 +109,7 @@ export function form1116PartOneWarnings(
       code: "FTC_FORM_1116_LINE_4_INTEREST_REVIEW",
       message:
         "Investment interest is excluded from Form 1116 line 3a. Enter foreign category and worldwide total asset values to apportion investment interest on Form 1116 line 4b under the asset method (Treas. Reg. 1.861-9T) before filing; otherwise the credit may be too high.",
-      target,
+      target: { section: "review-section-json-fields" },
     });
   if (itemized && !input.scheduleA && input.itemizedDeductionsCents > 0)
     warnings.push({
@@ -160,6 +161,7 @@ export function form1116PartOneWarnings(
 }
 
 interface Form1116BasketResolutionArgs {
+  totalGrossForeignIncomeCents: number;
   input: TaxReturnInput;
   ctx: ForeignTaxCreditContext;
   params?: ReturnTaxParams;
@@ -220,14 +222,10 @@ export function buildForm1116BasketResolution(args: Form1116BasketResolutionArgs
     general?.carryforwardOutCents ?? 0,
     foreignBranch?.carryforwardOutCents ?? 0,
   ]);
-  const totalGrossForeignIncomeCents = sumSafeCents([
-    passive?.grossForeignIncomeCents ?? 0,
-    general?.grossForeignIncomeCents ?? 0,
-    foreignBranch?.grossForeignIncomeCents ?? 0,
-    section951a?.grossForeignIncomeCents ?? 0,
-  ]);
+  const { totalGrossForeignIncomeCents } = args;
   const passiveQdcg = buildBasketQdcgInputs("passive", input, ctx, params);
   return {
+    totalGrossForeignIncomeCents,
     allowedCents: totalAllowedCents,
     regularCreditCents: totalAllowedCents,
     amtDirectCreditCents: 0,

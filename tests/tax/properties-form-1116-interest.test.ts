@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { verifyFullReturnReconciliation } from "../../formal/export/reconciliation/random-full-return.js";
 import { FORM_1116_FIELDS, mapForm1116Fields } from "../../src/export/federal/f1116-fields.js";
 import { FORM_1116_2026_FIELDS } from "../../src/export/federal/f1116-fields-2026.js";
 import { type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { JSON_BACKED_REVIEW_ANCHORS, WARNING_CODE_TARGETS } from "../../src/ui/shared/review-anchor-registry.js";
 import { ROUNDING_MODES, runProperty } from "../helpers/property-harness.js";
 
 function oracleRoundRational(num: bigint, den: bigint, mode: RoundingMode): number {
@@ -173,7 +175,9 @@ describe("Form 1116 Lines 4a and 4b interest apportionment", () => {
         };
         const withoutAssets = calculateReturn(baseDraft);
         expect(withoutAssets.invariants).toEqual([]);
-        expect(withoutAssets.warnings.some((w) => w.code === "FTC_FORM_1116_LINE_4_INTEREST_REVIEW")).toBe(true);
+        const warning = withoutAssets.warnings.find((w) => w.code === "FTC_FORM_1116_LINE_4_INTEREST_REVIEW");
+        expect(JSON_BACKED_REVIEW_ANCHORS).toContain(warning?.target?.section);
+        expect(WARNING_CODE_TARGETS.FTC_FORM_1116_LINE_4_INTEREST_REVIEW).toBe(warning?.target?.section);
         expect(withoutAssets.federal.form1116?.line4bInterestCents).toBe(0);
 
         const withAssetsDraft: TaxReturnInputDraft = {
@@ -214,6 +218,9 @@ describe("Form 1116 Lines 4a and 4b interest apportionment", () => {
         expect(line4a).toBe(expectedLine4a);
         expect(line4b).toBe(expectedLine4b);
         expect(line6).toBe(line2 + line3g + line4a + line4b);
+        expect(parsePdfMoneyCents(mapped.text[fields.line6Total])).toBe(line3g + expectedLine4a + expectedLine4b);
+        if (taxYear === 2025)
+          expect(verifyFullReturnReconciliation(withAssetsDraft, "itemized interest").scheduleChecks).toBeGreaterThan(0);
       },
     });
   });
@@ -269,4 +276,20 @@ describe("Form 1116 Lines 4a and 4b interest apportionment", () => {
       withoutInterest.federal.form6251?.amtForeignTaxCreditCents ?? 0,
     );
   });
+});
+
+it.each([0, 1, 24, 25, 49, 50, 99])("uses combined foreign income at the whole-dollar cutoff with %i extra cents per category", (extra) => {
+  const result = calculateReturn({
+    taxYear: 2025,
+    filingStatus: "single",
+    roundingMode: "wholeDollar",
+    w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: 10000000, box2FedWithheldCents: 0 }],
+    form1099Ints: [{ id: "i", payer: "B", box1InterestCents: 1000000 }],
+    scheduleA: { mortgageInterestCents: 2000000, investmentInterest: { expensesCents: 100000 } },
+    foreignBranchIncomeCents: 250000 + extra,
+    foreignSection951aIncomeCents: 250000 + extra,
+    foreignBranchTaxPaidCents: 50000,
+    foreignSection951aTaxPaidCents: 50000,
+  });
+  expect(result.warnings.some((w) => w.code === "FTC_FORM_1116_LINE_4_INTEREST_REVIEW")).toBe(extra >= 25);
 });

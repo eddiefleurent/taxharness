@@ -32,6 +32,9 @@ def threshold_rows():
         row("investment", {}, {**income, "agiCents": LIMITS[status] + over}, status=status, surviving=surviving, mode=mode, year=year)
         for mode in ROUNDING_MODES for status, surviving in STATUSES for over in (-1, 0, 100_050, 900_000) for year in (2025, 2026)
     ]
+    rows += [row("scheduleTwo", {"foreignGeneralIncomeCents": 1_000_000, "foreignGeneralAssetsCents": 200_000, "worldwideTotalAssetsCents": 800_000},
+                 {"grossCents": 5_000_000, "form1116Itemized": {"mortgageInterestCents": 500_050, "investmentInterestCents": 100_050}}, mode=mode)
+             for mode in ROUNDING_MODES]
     abroad = {"foreignEarnedIncomeExclusionCents": 9_000_050, "foreignHousingExclusionCents": 1_000_049, "disallowedDeductionsCents": 500_050}
     rows += [row("investment", {"form2555": abroad}, {**income, "agiCents": 10_000_000 + agi}, mode=mode) for mode in ROUNDING_MODES for agi in (0, 400_000, 600_000)]
     return [*rows, row("investment"), row("investment", {"niitAdditionalModificationsCents": 100_050}, income), row("investment", {"niitAdditionalModificationsCents": 900_050}, income)]

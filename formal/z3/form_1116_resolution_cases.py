@@ -76,7 +76,7 @@ def _routing_specs() -> list[dict]:
 def _amount_specs() -> list[dict]:
     paid = {"foreignTaxPaidCents": 250_051}
     general_income = {"foreignIncomeCents": 2_500_050, "relatedExpensesCents": 70_051, "grossForeignIncomeCents": 2_900_049}
-    specs = []
+    specs = [{"input": {"foreignBranchIncomeCents": 250_049, "foreignSection951aIncomeCents": 250_049, "foreignBranchTaxPaidCents": 50_000}}]
     for base in (_MIXED, {**_MIXED, **_RARER}, _RARER, {**_RARER, "foreignPassiveIncomeCents": 900_000}):
         priors = {_PRIOR: 40_051, _GENERAL_PRIOR: 30_049, **({_BRANCH_PRIOR: 20_051} if "foreignBranchIncomeCents" in base else {})}
         specs += [

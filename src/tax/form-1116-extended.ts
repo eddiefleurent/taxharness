@@ -219,6 +219,7 @@ export function resolveExtendedForm1116Baskets(
     });
   }
   return buildForm1116BasketResolution({
+    totalGrossForeignIncomeCents: math.line(totalGrossForeignIncomeCents),
     input,
     ctx,
     params,

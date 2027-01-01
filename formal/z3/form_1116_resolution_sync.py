@@ -208,7 +208,10 @@ class Resolution:
         }
         credit = {name: baskets[name]["allowedCreditCents"] if name in baskets else None for name in CATEGORIES}
         summary = cap | {"credits": [credit["passive"] or 0, credit["general"] or 0, credit["foreignBranch"], credit["section951a"]]}
-        total_gross = sum(basket["grossForeignIncomeCents"] for basket in baskets.values())
+        gross = {name: max(0, income or 0) for name, income in self.incomes.items()}
+        if supplied := self.ctx.get("generalIncome"):
+            gross["general"] = max(0, supplied["foreignIncomeCents"], supplied.get("grossForeignIncomeCents", 0))
+        total_gross = concrete_values({"total": self._line(sum(gross.values()))})["total"]
         return self.result(baskets, totals, summary, {name: self.amt_row(name, basket, total_gross) for name, basket in baskets.items()})
 
     def carryover_notices(self, baskets: dict) -> None:

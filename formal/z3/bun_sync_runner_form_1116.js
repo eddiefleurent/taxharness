@@ -209,7 +209,7 @@ function evalUntaxedCategories(c) {
   const [general, foreignBranch, section951a] = c.incomes.map(category);
   const baskets = { passiveAllowedCreditCents: 0, generalAllowedCreditCents: 0, regularTaxCapCents: 0, regularTaxCapAppliedCents: 0 };
   const ctx = { totalIncomeCents: c.gross, netCapitalGainCents: 0 };
-  const res = buildForm1116BasketResolution({ input: taxInput(c, {}), ctx, general, foreignBranch, section951a, baskets, warnings: [] });
+  const res = buildForm1116BasketResolution({ totalGrossForeignIncomeCents: c.incomes.reduce((sum, income) => sum + income, 0), input: taxInput(c, {}), ctx, general, foreignBranch, section951a, baskets, warnings: [] });
   return { allowedCents: res.allowedCents, carryforwardOutCents: res.carryforwardOutCents, amt: mapPresent(res.amtForm1116Baskets, amtRow) };
 }
 

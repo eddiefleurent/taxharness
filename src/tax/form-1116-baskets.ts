@@ -257,6 +257,7 @@ export function resolveForeignTaxCredit(input: TaxReturnInput, ctx: ForeignTaxCr
     });
   }
   return buildForm1116BasketResolution({
+    totalGrossForeignIncomeCents: math.line(totalGrossForeignIncomeCents),
     input,
     ctx,
     params,
