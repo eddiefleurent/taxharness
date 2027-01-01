@@ -6,9 +6,15 @@ interface LinePattern {
   key: Filed1040LineKey;
   id: string;
   label: RegExp;
+  requiresLabel?: boolean;
+  stopAt?: RegExp;
 }
 
+const QBI_LABEL = /\bqualified business income deduction\b/i;
+const SCHEDULE_ONE_A_LABEL = /\badditional deductions from schedule 1-?a\b|\bschedule 1-?a deductions?\b/i;
+
 const LINE_PATTERNS: readonly LinePattern[] = [
+  { key: "line1aWagesCents", id: "1a", label: /\btotal amount from form\(s\) w-?2\b|\bw-?2 box 1 wages\b/i },
   { key: "line1zWagesCents", id: "1z", label: /add lines 1a through 1h|\btotal (?:amount of )?wages\b/i },
   { key: "line2bTaxableInterestCents", id: "2b", label: /\btaxable interest\b/i },
   { key: "line3bOrdinaryDividendsCents", id: "3b", label: /\bordinary dividends\b/i },
@@ -17,13 +23,21 @@ const LINE_PATTERNS: readonly LinePattern[] = [
   { key: "line10AdjustmentsCents", id: "10", label: /\badjustments to income\b/i },
   { key: "line11AgiCents", id: "11[ab]?", label: /\badjusted gross income\b/i },
   { key: "line12DeductionCents", id: "12[a-e]?", label: /\bstandard (?:deduction|or itemized)\b/i },
+  { key: "line13QbiDeductionCents", id: "13[ab]?", label: QBI_LABEL, requiresLabel: true, stopAt: SCHEDULE_ONE_A_LABEL },
+  { key: "line13ScheduleOneADeductionCents", id: "13[ab]", label: SCHEDULE_ONE_A_LABEL, requiresLabel: true, stopAt: QBI_LABEL },
   { key: "line15TaxableIncomeCents", id: "15", label: /\btaxable income\b/i },
   { key: "line16TaxCents", id: "16", label: /\btax \(see instructions\)|^\W*(?:line\s*)?16\W+tax\b/i },
+  {
+    key: "line23OtherTaxesCents",
+    id: "23",
+    label: /\bother taxes, including self-employment\b|\b23\b\W{0,5}other taxes\b|^\W*other taxes\s*[:|]/i,
+  },
   { key: "line24TotalTaxCents", id: "24", label: /\bthis is your total tax\b|\btotal tax\b/i },
   { key: "line25dWithholdingCents", id: "25d", label: /add lines 25a through 25c|\bfederal (?:income )?tax withheld\b/i },
   { key: "line33TotalPaymentsCents", id: "33", label: /\bthis is your total payments\b|\btotal payments\b/i },
   { key: "line34RefundCents", id: "34", label: /\bamount you overpaid\b|\boverpaid\b|\boverpayment\b/i },
   { key: "line37AmountOwedCents", id: "37", label: /\bamount you owe\b/i },
+  { key: "line38PenaltyCents", id: "38", label: /\bestimated tax penalty\b/i },
 ];
 
 const MAX_LINE_CHARS = 400;
@@ -137,7 +151,8 @@ function explicitLineAmount(text: string, compiled: CompiledPattern): number | u
   const tail = trailingAmount(text);
   if (!tail) return undefined;
   const before = text.slice(0, tail.start);
-  if (compiled.startsWithWord.test(before)) return parseFiled1040Amount(tail.token);
+  if (compiled.startsWithWord.test(before) && (!compiled.requiresLabel || compiled.label.test(text)))
+    return parseFiled1040Amount(tail.token);
   if (compiled.label.test(text) && compiled.startsWithId.test(before)) return parseFiled1040Amount(tail.token);
   return undefined;
 }
@@ -146,6 +161,7 @@ function labelOnlyAmount(line: string): number | undefined {
   const tail = trailingAmount(line);
   if (!tail) return undefined;
   const token = tail.token;
+  if (/\b(?:form|schedule|line)\s*$/i.test(line.slice(0, tail.start))) return undefined;
   const cued = /[$.,()-]/.test(token) || /[:|]/.test(line.slice(0, tail.start + 1)) || token.replace(/\D/g, "").length >= 3;
   return cued ? parseFiled1040Amount(token) : undefined;
 }
@@ -158,6 +174,7 @@ function findLine(lines: readonly string[], compiled: CompiledPattern): number |
     if (explicit !== undefined) return explicit;
     if (!compiled.label.test(lineText)) continue;
     for (let width = 1; width <= MAX_WINDOW_LINES && index + width <= lines.length; width++) {
+      if (width > 1 && compiled.stopAt?.test(lines[index + width - 1] ?? "")) break;
       const window = lines
         .slice(index, index + width)
         .join(" ")
@@ -188,6 +205,16 @@ function detectTaxYear(text: string): number | undefined {
   return undefined;
 }
 
+function isExplicitLineSnippet(lines: readonly string[]): boolean {
+  const filled = lines.filter((line) => line.trim() !== "");
+  return filled.every((line) => {
+    const tail = trailingAmount(line);
+    if (!tail) return false;
+    const before = line.slice(0, tail.start);
+    return COMPILED_PATTERNS.some((pattern) => pattern.startsWithWord.test(before) && pattern.label.test(before));
+  });
+}
+
 export function parseFiled1040LinesFromText(text: string): Filed1040Lines {
   const lines = text
     .split(/\r?\n/)
@@ -202,7 +229,7 @@ export function parseFiled1040LinesFromText(text: string): Filed1040Lines {
     found[pattern.key] = value;
     count++;
   }
-  if (count < MIN_LINES_WITHOUT_TITLE && !isPriorYear1040Text(text)) return {};
+  if (count < MIN_LINES_WITHOUT_TITLE && !isPriorYear1040Text(text) && !isExplicitLineSnippet(lines)) return {};
   const taxYear = detectTaxYear(text);
   return taxYear === undefined ? found : { taxYear, ...found };
 }

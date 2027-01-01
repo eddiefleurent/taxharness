@@ -197,7 +197,7 @@ describe("taxharness_cross_check line keys", () => {
     expect(isError).toBe(true);
     expect(payload.error).toContain('"99x"');
     expect(payload.error).toContain("25d (line25dWithholdingCents)");
-    expect(payload.acceptedKeys).toHaveLength(16);
+    expect(payload.acceptedKeys).toHaveLength(21);
     expect(payload.acceptedKeys).toContainEqual(expect.objectContaining({ line: "3a", label: "Qualified dividends" }));
   });
 
