@@ -33,7 +33,7 @@ import { printedWashSaleCents } from "./wash-sale-helpers.js";
 export const RECONCILE_EQUITY_COMP_TOOL: McpToolDefinition = {
   name: "taxharness_reconcile_equity_comp",
   title: "Reconcile equity comp",
-  description: "RSU/ESPP/ISO/NSO fixes; apply:true or esppOrdinaryIncomeCents/basisReductionCents",
+  description: "RSU/ESPP/ISO/NSO fixes; esppOrdinaryIncomeCents/basisReductionCents",
   inputSchema: {
     type: "object",
     properties: {

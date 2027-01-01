@@ -319,6 +319,50 @@ describe("HTTP MCP stateless reasoning tools", () => {
     expect(JSON.stringify(oversizedSide)).not.toContain("w2-secret");
   });
 
+  it("never echoes prior-year payer names from priorSummary in check_gaps responses", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.uniqueArray(fc.integer({ min: 0, max: 999_999 }), { minLength: 1, maxLength: 6 }),
+        fc.constantFrom("payers", "detectedPayers"),
+        fc.constantFrom("compact", "full"),
+        async (ids, key, detail) => {
+          const payers = ids.map((id) => `Zyxwo${id} Private Holdings`);
+          const args = { input: makeReturnInput(8_000_000, 1_000_000), priorSummary: { [key]: payers }, detail };
+          const local = await dispatchLocalReasoningTool("taxharness_check_gaps", args);
+          const http = await callHttpTool("taxharness_check_gaps", args);
+          for (const text of [http.text, local.content[0]?.text ?? ""]) {
+            expect(text).toContain("prior_year_missing_payers");
+            for (const payer of payers) expect(text).not.toContain(payer.split(" ")[0]);
+          }
+        },
+      ),
+      { numRuns: 10 },
+    );
+  });
+
+  it("advertises in HTTP tool descriptions no argument that the HTTP schema rejects", async () => {
+    const list = await postMcp({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const { tools } = list.json.result as {
+      tools: Array<{ name: string; description: string; inputSchema: { properties?: Record<string, unknown> } }>;
+    };
+    const stdioTools = resolveStdioTools(false);
+    const localOnlyKeys = new Set(
+      stdioTools.flatMap((local) => {
+        const remote = tools.find((tool) => tool.name === local.name);
+        if (!remote) return [];
+        return Object.keys(local.inputSchema.properties ?? {}).filter((key) => !Object.hasOwn(remote.inputSchema.properties ?? {}, key));
+      }),
+    );
+    expect([...localOnlyKeys]).toEqual(expect.arrayContaining(["apply", "expectedRevision", "workspace", "inputPath"]));
+    for (const tool of tools) {
+      for (const key of localOnlyKeys) {
+        if (Object.hasOwn(tool.inputSchema.properties ?? {}, key)) continue;
+        expect(tool.description, `${tool.name}:${key}`).not.toMatch(new RegExp(`\\b${key}\\b`, "i"));
+      }
+    }
+    expect(stdioTools.find((tool) => tool.name === "taxharness_reconcile_equity_comp")?.description).toContain("apply:true");
+  });
+
   it("completes the second_opinion_reconcile workflow end-to-end over POST /mcp with zero Unknown tool errors", async () => {
     const promptRes = await postMcp({
       jsonrpc: "2.0",

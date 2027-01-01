@@ -199,6 +199,8 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
   if (!inventoryResolved.ok) return inventoryResolved.error;
   const { data, result, labels } = computed.value;
   const sanitize = createDiagnosticSanitizer(labels);
+  const sanitizePriorPayers = createDiagnosticSanitizer(priorResolved.prior?.payers ?? []);
+  const sanitizeClue = (text: string) => sanitize(sanitizePriorPayers(text));
   const analysis = analyzeReturnGaps(data, result, priorResolved.prior);
   const reviews = extractionReviewsOf(args.input);
   const reviewed = isWarningReviewed(data, EXTRACTION_REVIEW_CODE);
@@ -224,8 +226,8 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
     ],
     clues: analysis.clues.map(({ targetAnchor: _anchor, ...clue }) => ({
       ...clue,
-      title: sanitize(clue.title),
-      detail: sanitize(clue.detail),
+      title: sanitizeClue(clue.title),
+      detail: sanitizeClue(clue.detail),
     })),
     ...((data.carryoverLedger || inventoryResolved.inventory !== undefined) && {
       expectedDocuments: reconcileInventory(data, merged),
