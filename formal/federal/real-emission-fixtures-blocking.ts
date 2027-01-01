@@ -69,6 +69,19 @@ export const REAL_FEDERAL_BLOCKING_FIXTURES: readonly RealEmissionFixture[] = [
     }),
   },
   {
+    code: "TERRITORY_EXCLUSION_MAGI_CONFLICT",
+    label: "Conflicting IRC 931/933 territory income exclusions across schedules",
+    draft: baseDraft({
+      federalDependentCredits: {
+        primaryTin: "work_ssn",
+        specialSituations: false,
+        dependents: [],
+        puertoRicoExcludedIncomeCents: 1_000_000,
+      },
+      scheduleA: { possessionIncomeExclusionCents: 1_500_000 },
+    }),
+  },
+  {
     code: "FORM_2441_QUALIFYING_PERSON_AGE_UNCONFIRMED",
     label: "Form 2441 care expenses with dependent lacking age",
     draft: baseDraft({
