@@ -1,4 +1,4 @@
-import { isPrimaryAtLeastAge, isSpouseAtLeastAge, resolvedObbbOvertimeCents } from "../../tax/core/index.js";
+import { isPrimaryAtLeastAge, isSpouseAtLeastAge, resolvedObbbOvertimeCents, scheduleOneAVehicleSteps } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
@@ -48,6 +48,7 @@ export const SCHEDULE_1A_FIELDS = {
     deduction: p1("31"),
   },
   autoLoan: {
+    vin: "form1[0].Page2[0].Table_Line22[0].Line22a[0].VIN-1_Comb[0].f2_01[0]",
     claimed: "form1[0].Page2[0].Table_Line22[0].Line22a[0].f2_03[0]",
     total: p2("07"),
     capped: p2("08"),
@@ -93,7 +94,7 @@ interface Schedule1AFieldMap {
   line3Magi: string;
   tips: Schedule1AStepFields;
   overtime: Schedule1AStepFields;
-  autoLoan: Schedule1AStepFields;
+  autoLoan: Schedule1AStepFields & { vin: string };
   senior: {
     magi: string;
     threshold: string;
@@ -117,7 +118,6 @@ interface Schedule1ALineConfig {
   expectedTotalCents: (federal: TaxCalculationResult["federal"]) => number;
   tipsStep?: { code: string; message: string };
   overtimeStep?: { code: string; message: string };
-  autoLoanStep: { code: string; message: string };
 }
 
 function stepPart(
@@ -186,7 +186,9 @@ export function mapSchedule1AWithFields(
   const overtime = cfg.overtime.ok && overtimeCents > 0 ? stepPart(out, F.overtime, overtimeCents, magiCents, cfg.overtime, false) : 0;
   if (overtime > 0 && cfgLines.overtimeStep) out.step(cfgLines.overtimeStep);
   const autoLoan = cfg.auto.ok && autoLoanCents > 0 ? stepPart(out, F.autoLoan, autoLoanCents, magiCents, cfg.auto, true) : 0;
-  if (autoLoan > 0) out.step(cfgLines.autoLoanStep);
+  const vehicleVin = obbb?.qualifyingVehicleVin;
+  if (cfg.auto.ok && autoLoanCents > 0 && vehicleVin) out.note(F.autoLoan.vin, vehicleVin);
+  if (autoLoan > 0) for (const step of scheduleOneAVehicleSteps(input.taxYear, vehicleVin)) out.step(step);
 
   let senior = 0;
   const primarySenior = isPrimaryAtLeastAge(input, 65);
@@ -240,11 +242,6 @@ export function mapSchedule1AFields(input: TaxReturnInput, result: TaxCalculatio
       totalLabel: "line 38 (total)",
       form1040Line: "line 13b",
       expectedTotalCents: (federal) => federal.obbbDeductionsCents,
-      autoLoanStep: {
-        code: "SCHEDULE_1A_VEHICLE_VIN",
-        message:
-          "Schedule 1-A, line 22: enter the vehicle identification number for each qualifying vehicle loan, splitting the interest between lines 22a and 22b if there are two vehicles.",
-      },
     },
   );
 }

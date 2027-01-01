@@ -96,6 +96,7 @@ export async function buildBrokerDryRunPreview(options: {
     rows: preview.rows.slice(0, MAX_PREVIEW_ROWS),
     newCount: preview.newCount,
     onReturnCount: preview.onReturnCount,
+    ...(preview.acquisitions.length > 0 ? { capitalAcquisitions: preview.acquisitions } : {}),
     otherRecordCount: preview.otherRecordCount,
     proceedsCents: preview.proceedsCents,
     basisCents: preview.basisCents,

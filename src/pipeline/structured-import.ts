@@ -28,6 +28,7 @@ import {
   type StructuredSource,
   structuredLotKey,
 } from "./dedupe.js";
+import { type AcquisitionImportSink, importAcquisitions } from "./dedupe-acquisitions.js";
 import { recordStructuredFileIntake, type StructuredFileIntakeStats } from "./dedupe-intake-stats.js";
 import { pushImportWarning } from "./import-warnings.js";
 import type { RecordLifecycles } from "./statement-lifecycle.js";
@@ -107,7 +108,7 @@ export async function* expandDocuments(
   }
 }
 
-export interface StructuredImportSink extends StructuredIncomeSink {
+export interface StructuredImportSink extends StructuredIncomeSink, AcquisitionImportSink {
   capitalLots: CapitalLot[];
   structured1099Ints: Form1099Int[];
   structured1099Divs: Form1099Div[];
@@ -375,13 +376,14 @@ export async function importStructuredDocument(
           incomeIdentities: sink.tabularIncomeIdentities,
           rowBudget: parserBudget,
         });
+        const acquired = importAcquisitions(sink, doc, documentIndex, parsed.capitalAcquisitions, warn);
         pushLots(parsed.capitalLots, "csv", retainDuplicateLots, identity);
         pushIncome(parsed.form1099Ints ?? [], parsed.form1099Divs ?? [], "csv");
         rememberStructuredDigest(
           sink,
           rawDigest,
           identity,
-          parsed.capitalLots.length + (parsed.form1099Ints?.length ?? 0) + (parsed.form1099Divs?.length ?? 0),
+          acquired + parsed.capitalLots.length + (parsed.form1099Ints?.length ?? 0) + (parsed.form1099Divs?.length ?? 0),
         );
         for (const message of parsed.warnings) warn(message);
       }

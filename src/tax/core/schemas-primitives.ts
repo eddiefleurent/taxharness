@@ -13,6 +13,16 @@ export const careMonths = monthCount.default(0);
 export const MAX_TEXT_FIELD_LENGTH = 500;
 export const nonEmpty = z.string().min(1).max(MAX_TEXT_FIELD_LENGTH);
 export const optText = z.string().max(MAX_TEXT_FIELD_LENGTH).trim().min(1).optional();
+export const vehicleVinSchema = z
+  .string()
+  .max(MAX_TEXT_FIELD_LENGTH)
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9]{17}$/, "Expected a 17-character vehicle identification number (letters and digits only).")
+  .optional()
+  .describe(
+    "17-character VIN for Schedule 1-A car loan interest. Set it only when one vehicle accounts for all qualifiedAutoLoanInterestCents; omit it for two vehicles and split the rows by hand.",
+  );
 export const ownerSchema = z.enum(["primary", "spouse"]);
 export const STATEMENT_LIFECYCLE_FIELDS = {
   accountLast4: optText,

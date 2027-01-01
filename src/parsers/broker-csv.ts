@@ -1,4 +1,5 @@
 import type { CapitalLot } from "../tax/core/schemas.js";
+import { createAcquisitionCsvAccumulator } from "./acquisition-csv.js";
 import {
   type ActiveSection,
   type CapitalCsvResult,
@@ -101,7 +102,13 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
     return retryHeaders.size > 0 ? feed(retryHeaders).finalize() : first.finalize();
   }
   const header = rows.findIndex(isCapitalHeaderRow);
-  if (header < 0) throw new Error(`${kind} missing required columns (description, proceeds, cost basis)`);
+  if (header < 0) {
+    const acquisitions = createAcquisitionCsvAccumulator(broker, options);
+    rows.forEach(acquisitions.onRow);
+    const parsed = acquisitions.finalize();
+    if (parsed) return parsed;
+    throw new Error(`${kind} missing required columns (description, proceeds, cost basis)`);
+  }
 
   const firstHeaders = rows[header] ?? [];
   const firstCols = columnsFor(firstHeaders);

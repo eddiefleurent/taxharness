@@ -39,6 +39,7 @@ export const SCHEDULE_1A_2026_FIELDS = {
     deduction: p2("45"),
   },
   autoLoan: {
+    vin: "form1[0].Page3[0].Table_Line28a[0].Line28a[0].VIN-1_Comb[0].f3_01[0]",
     claimed: "form1[0].Page3[0].Table_Line28a[0].Line28a[0].f3_03[0]",
     total: p3("07"),
     capped: p3("08"),
@@ -84,11 +85,6 @@ export function mapSchedule1A2026Fields(input: TaxReturnInput, result: TaxCalcul
         code: "SCHEDULE_1A_OVERTIME_EMPLOYER_ROWS",
         message:
           "Schedule 1-A, lines 16a–16e and 18a–18e: enter each employer or business name, EIN, payer TIN, and qualified overtime amount on the table rows, and move any Form 1099 overtime from line 17 to line 19.",
-      },
-      autoLoanStep: {
-        code: "SCHEDULE_1A_VEHICLE_VIN_2026",
-        message:
-          "Schedule 1-A, lines 28a–28b: enter each qualifying vehicle's VIN and answer the original-use and final-assembly questions, splitting interest between lines 28a and 28b if there are two vehicles.",
       },
     },
   );

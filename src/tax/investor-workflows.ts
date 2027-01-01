@@ -19,6 +19,7 @@ import {
   reconcileEquityComp,
 } from "./equity-comp-reconciler.js";
 import { dayNumber } from "./holding-period.js";
+import { alignWalletAccounts, restoreWalletAccounts } from "./wallet-account-alignment.js";
 import {
   applyWashSaleChainsWithContext,
   type WashSaleChainLink,
@@ -239,20 +240,21 @@ export function previewWalletBasisForReturn(
 ): WalletBasisPreviewData {
   const method: WalletLotMethod = options.method ?? "fifo";
   const spouseOut = options.excludesSpouse === true;
+  const aligned = alignWalletAccounts(capitalLots, capitalAcquisitions);
   let mergedResult: WalletBasisResult;
   if (!spouseOut) {
-    mergedResult = assignWalletBasis(capitalLots, capitalAcquisitions, { method, specificIds: options.specificIds });
+    mergedResult = assignWalletBasis(aligned.lots, aligned.acquisitions, { method, specificIds: options.specificIds });
   } else {
     const activeIndices: number[] = [];
     const activeLots: CapitalLot[] = [];
-    capitalLots.forEach((lot, index) => {
+    aligned.lots.forEach((lot, index) => {
       if (lot.owner !== "spouse") {
         activeIndices.push(index);
         activeLots.push(lot);
       }
     });
-    const activeResult = assignWalletBasis(activeLots, capitalAcquisitions, { method, specificIds: options.specificIds });
-    const reassembled = [...capitalLots];
+    const activeResult = assignWalletBasis(activeLots, aligned.acquisitions, { method, specificIds: options.specificIds });
+    const reassembled = [...aligned.lots];
     activeIndices.forEach((origIndex, activeIndex) => {
       const updated = activeResult.lots[activeIndex];
       if (updated !== undefined) reassembled[origIndex] = updated;
@@ -261,11 +263,12 @@ export function previewWalletBasisForReturn(
     const shortfalls = activeResult.shortfalls.map((row) => ({ ...row, lotIndex: expectDefined(activeIndices[row.lotIndex]) }));
     mergedResult = { ...activeResult, shortfalls, lots: [...reassembled, ...appended] };
   }
-  const rows = buildWalletBasisDiffRows(capitalLots, mergedResult);
-  const skippedLots = collectSkippedWalletLots(capitalLots, mergedResult.lots, spouseOut);
-  const mismatchHint = hasCrossWalletAssetMatch(mergedResult.shortfalls, capitalLots, capitalAcquisitions)
+  const mismatchHint = hasCrossWalletAssetMatch(mergedResult.shortfalls, aligned.lots, aligned.acquisitions)
     ? WALLET_MISMATCH_HINT
     : undefined;
+  mergedResult = restoreWalletAccounts(mergedResult, capitalLots, aligned.lots);
+  const rows = buildWalletBasisDiffRows(capitalLots, mergedResult);
+  const skippedLots = collectSkippedWalletLots(capitalLots, mergedResult.lots, spouseOut);
   return {
     method,
     excludesSpouse: spouseOut,

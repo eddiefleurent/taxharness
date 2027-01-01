@@ -26,6 +26,7 @@ const CALLER_LABEL_POLICIES: Readonly<Record<string, CallerLabelPolicy>> = {
   institution: { kind: "redact" },
   ein: { kind: "redact" },
   ssn: { kind: "redact" },
+  qualifyingVehicleVin: { kind: "redact" },
   accountNumber: { kind: "redact" },
   address: { kind: "redact" },
   businessAddress: { kind: "redact" },
