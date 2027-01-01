@@ -1,3 +1,4 @@
+import { resolveForm1040LineAlias } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { LineProvenance, ReturnProvenance } from "../../tax/engine.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
@@ -33,11 +34,12 @@ export function explainLineListing(
   rawForm: string | undefined,
   provenance: { taxYear: number; filingStatus: string },
   scope: string,
+  warnings: readonly unknown[] = [],
 ): Record<string, unknown> {
   const { taxYear, filingStatus } = provenance;
   const lines = filterByForm(available, rawForm);
   const hasFilter = typeof rawForm === "string" && rawForm.trim().length > 0;
-  if (!hasFilter || lines.length > 0) return { taxYear, filingStatus, scope, lines };
+  if (!hasFilter || lines.length > 0) return { taxYear, filingStatus, scope, lines, warnings };
   const availableForms = [...new Set(available.map((line) => line.form))].sort();
   return {
     taxYear,
@@ -47,6 +49,7 @@ export function explainLineListing(
     form: rawForm,
     availableForms,
     hint: `No ${scope} lines match form "${rawForm}". Available forms: ${availableForms.join(", ") || "none"}.`,
+    warnings,
   };
 }
 
@@ -293,20 +296,35 @@ export function resolveExplainLine(args: {
   const byCase = exactCase.length > 0 ? exactCase : rawMatches;
   const exactForm = byCase.length > 1 && form !== null ? byCase.filter((line) => normalizeFormName(line.form) === form) : byCase;
   const matches = exactForm.length > 0 ? exactForm : byCase;
+  const f1040Alias = !stateCode ? resolveForm1040LineAlias(provenance.taxYear, wanted) : undefined;
+  const aliasLines = f1040Alias
+    ? pool.filter((line) => line.form === "Form 1040" && lineKey(line.line) === lineKey(f1040Alias.target))
+    : [];
   const subLines = !stateCode
     ? pool.filter((line) => line.form === "Form 1040" && line.line.toLowerCase().replace(/[a-z]+$/, "") === wanted)
     : [];
+  const f1040Matches = aliasLines.length > 0 ? aliasLines : subLines;
+  const extraForm1040 = form === null ? f1040Matches.filter((line) => !matches.includes(line)) : [];
+  if (extraForm1040.length > 0 && matches.some((line) => line.form !== "Form 1040")) {
+    const combined = [...extraForm1040, ...matches];
+    const sanitizeLabel = createDiagnosticSanitizer(labels);
+    return {
+      ok: false,
+      error: ambiguityError(combined),
+      available: combined.map((l) => ({ form: l.form, line: l.line, label: sanitizeLabel(l.label) })),
+    };
+  }
   let [selected] = matches;
   let subLineNote: string | undefined;
   if (!selected && formMatches("Form 1040", form)) {
-    if (subLines.length === 1) {
-      selected = subLines[0];
-      subLineNote = `Form 1040 uses line ${selected?.line} for tax year ${provenance.taxYear}.`;
-    } else if (subLines.length > 1) {
+    if (f1040Matches.length === 1) {
+      selected = f1040Matches[0];
+      subLineNote = f1040Alias?.note ?? `Form 1040 uses line ${selected?.line} for tax year ${provenance.taxYear}.`;
+    } else if (f1040Matches.length > 1) {
       return {
         ok: false,
-        error: `Form 1040 splits line ${wanted} into ${subLines.map((l) => l.line).join(", ")}; pass the specific line.`,
-        available: subLines.map((l) => ({ form: l.form, line: l.line, label: l.label })),
+        error: `Form 1040 splits line ${wanted} into ${f1040Matches.map((l) => l.line).join(", ")}; pass the specific line.`,
+        available: f1040Matches.map((l) => ({ form: l.form, line: l.line, label: l.label })),
       };
     }
   }
@@ -346,11 +364,6 @@ export function resolveExplainLine(args: {
     !stateCode && form === null && wanted === "17" && selected.form !== "Form 1040"
       ? `This is ${selected.form}. For Form 1040 line 17 (AMT / Schedule 2 Part I), ask for line "1040.17", line "amt", or pass form: "Form 1040".`
       : undefined;
-  const note =
-    subLineNote ??
-    line17CrossFormNote ??
-    (form === null && selected.form !== "Form 1040" && subLines.length > 0
-      ? `This is ${selected.form}. For Form 1040, ask for line ${subLines.map((l) => l.line).join(" or ")}.`
-      : undefined);
+  const note = subLineNote ?? line17CrossFormNote;
   return { ok: true, selected, ...(note ? { note } : {}) };
 }

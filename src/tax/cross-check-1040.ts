@@ -1,4 +1,4 @@
-import { form1040LineLabels } from "./core/index.js";
+import { form1040CrossCheckAliases, form1040LineLabels } from "./core/index.js";
 import { sumSafeCents } from "./core/money.js";
 import type { FilingStatus } from "./core/schemas.js";
 import { scheduleTwoPartTwoTaxCents } from "./family-filing-readiness.js";
@@ -112,7 +112,7 @@ export function form1040CrossCheckLineSpecs(taxYear: number): readonly LineSpec[
     {
       key: "line7CapitalGainLossCents",
       line: labels.capitalGain,
-      aliases: labels.capitalGain === "7a" ? ["7"] : ["7a"],
+      aliases: form1040CrossCheckAliases(taxYear, labels.capitalGain),
       label: "Capital gain or (loss)",
       taxharness: (f) => f.scheduleD.allowableCapitalGainLossCents,
     },
@@ -121,14 +121,14 @@ export function form1040CrossCheckLineSpecs(taxYear: number): readonly LineSpec[
     {
       key: "line11AgiCents",
       line: labels.agi,
-      aliases: labels.agi === "11a" ? ["11", "11b"] : ["11a", "11b"],
+      aliases: form1040CrossCheckAliases(taxYear, labels.agi),
       label: "Adjusted gross income",
       taxharness: (f) => f.agiCents,
     },
     {
       key: "line12DeductionCents",
       line: labels.deduction,
-      aliases: labels.deduction === "12e" ? ["12"] : ["12e"],
+      aliases: form1040CrossCheckAliases(taxYear, labels.deduction),
       label: "Standard or itemized deduction",
       taxharness: (f) => f.deductionCents,
     },

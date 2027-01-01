@@ -26,6 +26,52 @@ export function form1040LineLabels(taxYear: number): Form1040LineLabels {
   };
 }
 
+interface Form1040LineAlias {
+  readonly alias: string;
+  readonly target: string;
+  readonly note?: string;
+}
+
+function form1040LineAliases(taxYear: number): readonly Form1040LineAlias[] {
+  const labels = form1040LineLabels(taxYear);
+  const aliases: Form1040LineAlias[] = [];
+  if (labels.capitalGain !== "7") aliases.push({ alias: "7", target: labels.capitalGain });
+  if (labels.agi !== "11") {
+    aliases.push({ alias: "11", target: labels.agi });
+    aliases.push({
+      alias: "11b",
+      target: labels.agi,
+      note: `Form 1040 line 11b repeats line ${labels.agi} (adjusted gross income) on page 2 for tax year ${taxYear}.`,
+    });
+  }
+  if (labels.deduction !== "12") aliases.push({ alias: "12", target: labels.deduction });
+  if (labels.totalTax !== "24") aliases.push({ alias: "24", target: labels.totalTax });
+  if (labels.otherPayments !== "32") aliases.push({ alias: "32", target: labels.otherPayments });
+  return aliases;
+}
+
+export function resolveForm1040LineAlias(taxYear: number, rawLine: string): Form1040LineAlias | undefined {
+  const key = rawLine.trim().toLowerCase();
+  return form1040LineAliases(taxYear).find((entry) => entry.alias === key);
+}
+
+export function form1040LineAliasesFor(taxYear: number, canonicalLine: string): readonly string[] {
+  const key = canonicalLine.trim().toLowerCase();
+  return form1040LineAliases(taxYear)
+    .filter((entry) => entry.target.toLowerCase() === key)
+    .map((entry) => entry.alias);
+}
+
+export function form1040CrossCheckAliases(taxYear: number, canonicalLine: string): readonly string[] {
+  const direct = form1040LineAliasesFor(taxYear, canonicalLine);
+  if (direct.length > 0) return direct;
+  const key = canonicalLine.trim().toLowerCase();
+  const future = form1040LineAliases(2025);
+  const futureTarget = future.find((entry) => entry.alias === key)?.target;
+  if (!futureTarget) return [];
+  return [futureTarget, ...future.filter((entry) => entry.target === futureTarget && entry.alias !== key).map((entry) => entry.alias)];
+}
+
 export function form8962ExcessAptcRepaymentLine(taxYear: number): "27" | "29" {
   return taxYear >= 2026 ? "27" : "29";
 }

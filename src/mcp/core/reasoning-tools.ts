@@ -121,8 +121,13 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
   if (stateCode && !(stateCode in provenance.states)) {
     return toolResult({ error: "No explainable lines for that state on this return.", states: Object.keys(provenance.states) }, true);
   }
+  const supersession = partYearStateSupersessionWarning(data, result.warnings);
+  const warnings = withConfirmable([
+    ...sanitizeDiagnostics(result.warnings, sanitize),
+    ...(supersession ? sanitizeDiagnostics([supersession], sanitize) : []),
+  ]);
   if (args.line === undefined) {
-    return toolResult(explainLineListing(available, args.form, provenance, scope));
+    return toolResult(explainLineListing(available, args.form, provenance, scope, warnings));
   }
   if (typeof args.line !== "string" || args.line.trim().length === 0)
     return toolResult({ error: 'Pass line as a string, e.g. "16" or "16a".' }, true);
@@ -169,7 +174,6 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
         : {}),
     };
   }
-  const supersession = partYearStateSupersessionWarning(data, result.warnings);
   return toolResult({
     taxYear: provenance.taxYear,
     filingStatus: provenance.filingStatus,
@@ -177,10 +181,7 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     line: sanitizeLine(selected, sanitize, localInput),
     ...(note ? { note } : {}),
     ...(graph ? { graph } : {}),
-    warnings: withConfirmable([
-      ...sanitizeDiagnostics(result.warnings, sanitize),
-      ...(supersession ? sanitizeDiagnostics([supersession], sanitize) : []),
-    ]),
+    warnings,
   });
 }
 

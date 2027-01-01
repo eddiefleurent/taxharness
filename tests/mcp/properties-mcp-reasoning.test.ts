@@ -366,7 +366,7 @@ describe("UI and MCP parity for explain and gaps", () => {
     expect(payloadOf<{ issues: Array<{ path: string }> }>(invalid).issues[0]!.path.startsWith("before.input")).toBe(true);
   });
 
-  it("points a bare line number found only on a schedule back to the matching Form 1040 line", () => {
+  it("fails closed when a bare line collides across a schedule and a Form 1040 sub-line", () => {
     const input = {
       taxYear: 2025,
       filingStatus: "single",
@@ -375,14 +375,13 @@ describe("UI and MCP parity for explain and gaps", () => {
       form1099Ints: [{ id: "i", payer: "B", box1InterestCents: 6_000_000 }],
     };
     type Explained = { line: { form: string; line: string }; note?: string };
-    const bare = ok<Explained>(dispatchReasoningTool("taxharness_explain_line", { input, line: "12" }));
-    expect(bare.line.form).toBe("Schedule 2");
-    expect(bare.note).toContain("12e");
+    const bare = dispatchReasoningTool("taxharness_explain_line", { input, line: "12" });
+    const bareBody = payloadOf<{ error: string; available: Array<{ form: string; line: string }> }>(bare);
+    expect([bare.isError, bareBody.error]).toEqual([true, expect.stringContaining("pass form")]);
+    expect(bareBody.available.map((e) => `${e.form}:${e.line}`)).toEqual(expect.arrayContaining(["Form 1040:12e", "Schedule 2:12"]));
     const named = ok<Explained>(dispatchReasoningTool("taxharness_explain_line", { input, line: "12", form: "Schedule 2" }));
-    expect(named).not.toHaveProperty("note");
     const form1040 = ok<Explained>(dispatchReasoningTool("taxharness_explain_line", { input, line: "12e" }));
-    expect(form1040.line.form).toBe("Form 1040");
-    expect(form1040).not.toHaveProperty("note");
+    expect([named.note, form1040.line.form, form1040.note]).toEqual([undefined, "Form 1040", undefined]);
   });
 
   it("reads a blank state as federal and holds each diff side to the limits on its own", () => {

@@ -1,4 +1,5 @@
 import { stateRefundableCreditSummary } from "../../export/filing-plan/filing-plan.js";
+import { form1040LineAliasesFor } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { calculateReturn } from "../../tax/engine.js";
 import { buildCalculationReceipts, form1040BalanceLines } from "../../tax/index.js";
@@ -158,7 +159,7 @@ function normalizeReceiptSelector(raw: string): string {
   return collapsed;
 }
 
-function receiptSelectors(receipt: { line: string; id: string }): Set<string> {
+function receiptSelectors(receipt: { line: string; id: string }, taxYear: number): Set<string> {
   const label = receipt.line.toLowerCase();
   const key = receipt.id.toLowerCase();
   const dot = key.lastIndexOf(".");
@@ -167,7 +168,8 @@ function receiptSelectors(receipt: { line: string; id: string }): Set<string> {
   const selectors = new Set<string>([label, key, prefix + label]);
   if (suffix) selectors.add(suffix);
   const overpaymentAlias = key === "f1040.34_or_37" && label === "35a" ? ["34"] : [];
-  for (const part of [...label.split("/"), ...overpaymentAlias]) {
+  const form1040Aliases = prefix === "f1040." ? form1040LineAliasesFor(taxYear, label) : [];
+  for (const part of [...label.split("/"), ...overpaymentAlias, ...form1040Aliases]) {
     const trimmed = part.trim();
     if (trimmed) {
       selectors.add(trimmed);
@@ -213,7 +215,7 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
     }
     const normalizedLines = linesArg.map(normalizeReceiptSelector);
     const wanted = new Set(normalizedLines);
-    const perReceipt = bundle.receipts.map((receipt) => ({ receipt, selectors: receiptSelectors(receipt) }));
+    const perReceipt = bundle.receipts.map((receipt) => ({ receipt, selectors: receiptSelectors(receipt, bundle.taxYear) }));
     const allSelectors = new Set(perReceipt.flatMap(({ selectors }) => [...selectors]));
     const indirect = [...new Set(linesArg)]
       .filter((entry) => !allSelectors.has(normalizeReceiptSelector(entry)))
