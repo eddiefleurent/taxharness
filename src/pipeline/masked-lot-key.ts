@@ -37,7 +37,7 @@ export function maskedLotMatcher<T>(
   incoming: readonly T[],
   keyOf: (lot: CapitalLot) => string,
   fallbackKeyOf: (record: unknown) => string,
-): { keyOf: (record: unknown) => string; incoming: T[] } {
+): { keyOf: (record: unknown) => string; ambiguityOf: (record: unknown) => { key: string; masked: boolean } | undefined; incoming: T[] } {
   const inspect = (record: unknown): LotKeyInfo => {
     const parsed = CapitalLotSchema.safeParse(record);
     if (!parsed.success) return { exactKey: fallbackKeyOf(record), masked: false };
@@ -74,5 +74,11 @@ export function maskedLotMatcher<T>(
   }
   const chosen = new Set([...representatives.values()].map(({ index }) => index));
 
-  return { keyOf: (record) => foldedKey(inspect(record)), incoming: incoming.filter((_, index) => chosen.has(index)) };
+  const ambiguityOf = (record: unknown) => {
+    const { canonicalKey, masked } = inspect(record);
+    const bucket = canonicalKey === undefined ? undefined : buckets.get(canonicalKey);
+    return canonicalKey !== undefined && bucket?.hasMasked && bucket.unmaskedExactKeys.size > 1 ? { key: canonicalKey, masked } : undefined;
+  };
+
+  return { keyOf: (record) => foldedKey(inspect(record)), ambiguityOf, incoming: incoming.filter((_, index) => chosen.has(index)) };
 }
