@@ -347,6 +347,7 @@ export function calculateApportionedStateReturns(
         ostcEligibleTaxCents: row.ostcEligibleTaxCents,
         otherStateTaxCreditCents,
         otherStateTaxCredits,
+        ...(postOstc.statutory?.deductionUsed !== undefined && { deductionUsed: postOstc.statutory.deductionUsed }),
         taxableIncomeCents,
         totalTaxCents,
         withholdingCents,

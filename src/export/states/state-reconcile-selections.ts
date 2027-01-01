@@ -46,7 +46,7 @@ function dcUsesItemized(stateReturn: StateReturnResult, result: TaxCalculationRe
 }
 
 function arUsesItemized(stateReturn: StateReturnResult): boolean {
-  return (stateReturn.lines.find((row) => row.line === "3")?.label ?? "").toLowerCase().includes("itemized");
+  return stateReturn.deductionUsed === "itemized";
 }
 
 function deUsesItemized(stateReturn: StateReturnResult): boolean {
@@ -211,7 +211,7 @@ export const STATE_RADIO_CHECKS: Readonly<Record<string, readonly StateRadioReco
       expected: (_i, _s, _r, res) =>
         res?.residency === "part_year" ? "Part-year resident" : res?.residency === "nonresident" ? "Nonresident" : "Resident",
     },
-    { field: "Type of filing", expected: (_i, _s, r) => (r.federal.deductionUsed === "itemized" ? "Itemized" : "Standard") },
+    { field: "Type of filing", expected: (_i, s) => (s.deductionUsed === "itemized" ? "Itemized" : "Standard") },
   ],
 };
 

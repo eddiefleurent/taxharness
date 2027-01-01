@@ -232,6 +232,7 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       formName: FORM_NAME,
       taxableIncomeCents,
       totalTaxCents: taxCents,
+      deductionUsed: itemizing ? "itemized" : "standard",
       appliedCreditsCents: creditCents,
       lines: [
         { line: "1", label: "Federal AGI", amountCents: federal.agiCents },
