@@ -160,8 +160,8 @@ describe("Property: taxharness_validate non-wage unit sanity hints cover all maj
   it("flags mixed-scale returns with cent-scaled W-2 and whole-dollar high-magnitude forms while staying silent on small 1099-INT/DIV", () => {
     fc.assert(
       fc.property(
-        fc.integer({ min: 1_000, max: 99_999 }),
-        fc.integer({ min: 1_000, max: 99_999 }),
+        fc.integer({ min: 1_000, max: 9_999 }),
+        fc.integer({ min: 1_000, max: 9_999 }),
         fc.integer({ min: 100, max: 99_999 }),
         (a, b, smallInterestCents) => {
           const mixedProfiles: Array<[Record<string, unknown>, string]> = [
@@ -329,10 +329,7 @@ describe("Property: taxharness_validate non-wage unit sanity hints cover all maj
       expect(standaloneHints.some((h) => h.includes(expectedLabel))).toBe(true);
       expect(standaloneHints.at(-1)?.startsWith("Summary:")).toBe(true);
 
-      const mixedHints = validateHints({ ...profile, w2s: CENT_W2 });
-      expect(mixedHints.some((h) => h.includes("W-2 #1"))).toBe(false);
-      expect(mixedHints.some((h) => h.includes(expectedLabel))).toBe(true);
-      expect(mixedHints.at(-1)?.startsWith("Summary:")).toBe(true);
+      expect(validateHints({ ...profile, w2s: CENT_W2 })).toEqual([]);
     }
 
     const quietProfiles: Array<Record<string, unknown>> = [
@@ -354,6 +351,82 @@ describe("Property: taxharness_validate non-wage unit sanity hints cover all maj
     for (const profile of quietProfiles) {
       expect(validateHints(profile)).toEqual([]);
     }
+  });
+
+  it("stays quiet on side income from $100 to $999.99 when a W-2 is already cent-scaled", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 10_000, max: 99_999 }), (cents) => {
+        const sideForms: Array<Record<string, unknown>> = [
+          { form1099Necs: [{ id: "nec-1", payer: "Client", owner: "primary", box1NonemployeeCompensationCents: cents }] },
+          { form1099Rs: [{ id: "r-1", payer: "IRA", box1GrossDistributionCents: cents, box2aTaxableAmountCents: cents }] },
+          { ssa1099s: [{ box5NetBenefitsCents: cents, box6FederalTaxWithheldCents: 0 }] },
+          { scheduleCBusinesses: [{ id: "b-1", businessName: "Studio", grossReceiptsCents: cents }] },
+        ];
+        for (const form of sideForms) {
+          expect(validateHints({ ...BASE, w2s: CENT_W2, ...form })).toEqual([]);
+        }
+      }),
+      { numRuns: 20 },
+    );
+  });
+
+  it("flags a whole-dollar estimated payment whatever correct income accompanies it", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 100, max: 9_999 }), fc.integer({ min: 100_000, max: 5_000_000 }), (payment, interest) => {
+        const correctIncome: Array<Record<string, unknown>> = [
+          { form1099Ints: [{ id: "int-1", payer: "Bank", box1InterestCents: interest }] },
+          { w2s: CENT_W2 },
+        ];
+        for (const income of correctIncome) {
+          const hints = validateHints({
+            ...BASE,
+            ...income,
+            fedEstimatedPaymentsCents: payment,
+            ncEstimatedPaymentsCents: payment,
+            stateEstimatedPaymentsCents: { CA: payment },
+          });
+          expect(hints).toHaveLength(4);
+          expect(hints.some((h) => h.startsWith("fedEstimatedPaymentsCents "))).toBe(true);
+          expect(hints.some((h) => h.startsWith("ncEstimatedPaymentsCents "))).toBe(true);
+          expect(hints.some((h) => h.startsWith("stateEstimatedPaymentsCents.CA "))).toBe(true);
+        }
+      }),
+      { numRuns: 20 },
+    );
+  });
+
+  it("does not let a retirement, benefit, or payment hint make $100 to $999.99 capital lots suspect", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 10_000, max: 99_999 }),
+        fc.integer({ min: 10_000, max: 99_999 }),
+        fc.integer({ min: 100, max: 9_999 }),
+        (proceeds, basis, tiny) => {
+          const lot = {
+            id: "lot-1",
+            source: "1099-b",
+            broker: "Broker",
+            description: "ETF",
+            term: "long",
+            covered: true,
+            proceedsCents: proceeds,
+            costBasisCents: basis,
+          };
+          const others: Array<Record<string, unknown>> = [
+            { form1099Rs: [{ id: "r-1", payer: "IRA", box1GrossDistributionCents: 60_000, box2aTaxableAmountCents: 60_000 }] },
+            { ssa1099s: [{ box5NetBenefitsCents: tiny, box6FederalTaxWithheldCents: 0 }] },
+            { fedEstimatedPaymentsCents: tiny },
+            { priorShortTermLossCarryforwardCents: tiny },
+          ];
+          for (const other of others) {
+            const hints = validateHints({ ...BASE, ...other, capitalLots: [lot] });
+            expect(hints.length).toBeGreaterThan(0);
+            expect(hints.some((h) => h.includes("capitalLots"))).toBe(false);
+          }
+        },
+      ),
+      { numRuns: 20 },
+    );
   });
 
   it("caps individual hints at 25 and preserves the trailing Summary line", () => {

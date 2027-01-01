@@ -16,6 +16,8 @@ interface NonWageGroup {
   highMagnitude?: boolean;
   internalContradiction?: boolean;
   capitalLot?: boolean;
+  alwaysSuspect?: boolean;
+  raisesLotThreshold?: boolean;
   records: ReadonlyArray<ReadonlyArray<NonWageField>>;
 }
 
@@ -75,12 +77,14 @@ function buildNonWageGroups(input: TaxReturnInput): NonWageGroup[] {
     },
     { highMagnitude: true, records: [[{ label: "itemizedDeductionsCents", cents: input.itemizedDeductionsCents }]] },
     {
+      raisesLotThreshold: true,
       records: input.form1099Ints.map((form, index) => [
         { label: `1099-INT #${index + 1} box1InterestCents`, cents: form.box1InterestCents },
         { label: `1099-INT #${index + 1} box3UsTreasuryInterestCents`, cents: form.box3UsTreasuryInterestCents },
       ]),
     },
     {
+      raisesLotThreshold: true,
       records: input.form1099Divs.map((form, index) => [
         { label: `1099-DIV #${index + 1} box1aOrdinaryDividendsCents`, cents: form.box1aOrdinaryDividendsCents },
         { label: `1099-DIV #${index + 1} usTreasuryDividendCents`, cents: form.usTreasuryDividendCents },
@@ -88,11 +92,13 @@ function buildNonWageGroups(input: TaxReturnInput): NonWageGroup[] {
     },
     {
       highMagnitude: true,
+      raisesLotThreshold: true,
       records: input.form1099Necs.map((nec, index) => [
         { label: `1099-NEC #${index + 1} box1NonemployeeCompensationCents`, cents: nec.box1NonemployeeCompensationCents },
       ]),
     },
     {
+      raisesLotThreshold: true,
       records: input.form1099Miscs.map((form, index) => [
         { label: `1099-MISC #${index + 1} box1RentsCents`, cents: form.box1RentsCents },
         { label: `1099-MISC #${index + 1} box2RoyaltiesCents`, cents: form.box2RoyaltiesCents },
@@ -102,16 +108,19 @@ function buildNonWageGroups(input: TaxReturnInput): NonWageGroup[] {
       ]),
     },
     {
+      raisesLotThreshold: true,
       records: input.form1099Gs.map((form, index) => [
         { label: `1099-G #${index + 1} box1UnemploymentCents`, cents: form.box1UnemploymentCents },
       ]),
     },
     {
+      raisesLotThreshold: true,
       records: input.form1099Ks.map((form, index) => [
         { label: `1099-K #${index + 1} box1aGrossAmountCents`, cents: form.box1aGrossAmountCents },
       ]),
     },
     {
+      raisesLotThreshold: true,
       records: input.formW2Gs.map((form, index) => [
         { label: `W-2G #${index + 1} box1GrossWinningsCents`, cents: form.box1GrossWinningsCents },
       ]),
@@ -125,12 +134,14 @@ function buildNonWageGroups(input: TaxReturnInput): NonWageGroup[] {
     },
     {
       highMagnitude: true,
+      raisesLotThreshold: true,
       records: [
         [{ label: "scheduleCNetProfitCents", cents: input.scheduleCNetProfitCents }],
         [{ label: "spouseScheduleCNetProfitCents", cents: input.spouseScheduleCNetProfitCents }],
       ],
     },
     {
+      raisesLotThreshold: true,
       records: [
         [
           { label: "scheduleEOrdinaryIncomeCents", cents: input.scheduleEOrdinaryIncomeCents },
@@ -175,6 +186,7 @@ function buildNonWageGroups(input: TaxReturnInput): NonWageGroup[] {
     { records: input.form8606 ? [form8606Fields("form8606", input.form8606)] : [] },
     { records: input.spouseForm8606 ? [form8606Fields("spouseForm8606", input.spouseForm8606)] : [] },
     {
+      alwaysSuspect: true,
       records: [
         [
           { label: "fedEstimatedPaymentsCents", cents: input.fedEstimatedPaymentsCents },
@@ -256,29 +268,36 @@ export function unitSanityHints(input: TaxReturnInput): string[] {
     flag(`W-2 #${index + 1} box1WagesCents`, w2.box1WagesCents, suspectWage);
     flag(`W-2 #${index + 1} box2FedWithheldCents`, w2.box2FedWithheldCents, suspectWage);
   });
+  const wageFlagged = flaggedCount > 0;
+  const highMagnitudePredicate = hasCentScale ? suspectNonWage : suspectUnderNonWageScale;
   for (const group of nonWageGroups) {
+    if (group.alwaysSuspect) {
+      for (const record of group.records) {
+        for (const field of record) flag(field.label, field.cents);
+      }
+    }
     if (!group.highMagnitude) continue;
     for (const record of group.records) {
       if (!recordHasAmountAtLeast(record, NON_WAGE_CENT_SCALE_CENTS)) {
-        for (const field of record) flag(field.label, field.cents, suspectUnderNonWageScale);
+        for (const field of record) flag(field.label, field.cents, highMagnitudePredicate);
       } else if (group.internalContradiction && recordHasAmountAtLeast(record, WHOLE_DOLLAR_SUSPECT_CENTS)) {
-        for (const field of record) flag(field.label, field.cents, suspectNonWage);
+        for (const field of record) flag(field.label, field.cents);
       }
     }
   }
   if (!hasCentScale && !hasNonWageAmountAtLeast(nonWageGroups, NON_WAGE_CENT_SCALE_CENTS)) {
-    const standardFields: NonWageField[] = [];
     const capitalLotFields: NonWageField[] = [];
+    let hasStrongDollarSignal = wageFlagged;
     for (const group of nonWageGroups) {
-      if (group.highMagnitude) continue;
-      const target = group.capitalLot ? capitalLotFields : standardFields;
-      for (const record of group.records) {
-        for (const field of record) target.push(field);
+      const fields = group.records.flat();
+      if (group.raisesLotThreshold || group.capitalLot) {
+        hasStrongDollarSignal ||= fields.some((field) => field.cents !== undefined && suspectNonWage(field.cents));
+      }
+      if (group.capitalLot) capitalLotFields.push(...fields);
+      else if (!group.highMagnitude && !group.alwaysSuspect) {
+        for (const field of fields) flag(field.label, field.cents);
       }
     }
-    for (const field of standardFields) flag(field.label, field.cents, suspectNonWage);
-    const hasStrongDollarSignal =
-      flaggedCount > 0 || capitalLotFields.some((field) => field.cents !== undefined && suspectNonWage(field.cents));
     const lotPredicate = hasStrongDollarSignal ? suspectUnderNonWageScale : suspectNonWage;
     for (const field of capitalLotFields) flag(field.label, field.cents, lotPredicate);
   }
