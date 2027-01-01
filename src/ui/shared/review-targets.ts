@@ -5,6 +5,7 @@ import type { WarningTarget } from "../../tax/core/engine-warning.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { hasPositiveW2Box12Code } from "../../tax/core/w2-box12-evidence.js";
 import { capitalDateWarnings, isW2Jurisdiction } from "../../tax/index.js";
+import { STATE_NAMES } from "../../tax/states/registry.js";
 import { findAnchorElement, openSectionAndFocus } from "./anchor-focus.js";
 
 export const UNREAD_PAGES_ANCHOR = "review-unread-pages";
@@ -26,7 +27,7 @@ import {
   WARNING_PREFIX_TARGETS,
 } from "./review-anchor-registry.js";
 
-const STATE_WARNING_PREFIX = /^[A-Z]{2}_/;
+const STATE_WARNING_PREFIX = /^([A-Z]{2})_/;
 
 function resolveTargetAnchor(target: WarningTarget | undefined): string | undefined {
   if (!target) return undefined;
@@ -45,7 +46,8 @@ function fallbackWarningAnchor(code: string): string | undefined {
   for (const [prefix, anchor] of WARNING_PREFIX_TARGETS) {
     if (code.startsWith(prefix)) return anchor;
   }
-  if (STATE_WARNING_PREFIX.test(code)) return "review-section-multistate";
+  const stateMatch = STATE_WARNING_PREFIX.exec(code);
+  if (stateMatch?.[1] !== undefined && Object.hasOwn(STATE_NAMES, stateMatch[1])) return "review-section-multistate";
   return undefined;
 }
 
