@@ -85,6 +85,7 @@ const TARGET_FIELDS = [
     pattern: /0-25.*whole-percentage/i,
   },
   { root: "capitalLots", path: ["items", "properties", "qsbsExclusionPercent"], pattern: /whole-percentage.*50, 75, or 100/i },
+  { root: "partYearStates", path: ["items", "properties", "apportionmentRatio"], pattern: /0\.\.1; >1 allowed/i },
 ] as const;
 
 describe("rate, percentage, and ratio scale guidance in template and schemas", () => {
@@ -112,6 +113,23 @@ describe("rate, percentage, and ratio scale guidance in template and schemas", (
         },
       ),
       { numRuns: 18 },
+    );
+  });
+
+  it("keeps apportionmentRatio above-1 guidance and avoids restricting all ratios to 0-1 in default compact template", () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...TEMPLATE_MODES), (mode) => {
+        const payload = templatePayload(["partYearStates"], mode);
+        const units = String(payload.units ?? "");
+        expect(units).not.toMatch(/\*Ratio fields are 0-1/i);
+        expect(units).toMatch(/\*Ratio fields are decimal fractions \(50% = 0\.5\)/);
+        expect(units).toMatch(/exceptions.*apportionmentRatio.*exceed 1/i);
+        const ratio = walkSchema(record(payload.fieldSchemas).partYearStates, ["items", "properties", "apportionmentRatio"]);
+        const description = fieldDescription(ratio, `partYearStates.apportionmentRatio(${mode})`);
+        expect(description).toMatch(/>1 allowed/i);
+        expect(description).toMatch(/NY/);
+      }),
+      { numRuns: 6 },
     );
   });
 

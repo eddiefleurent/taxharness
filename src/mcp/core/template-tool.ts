@@ -89,7 +89,7 @@ function lookupFieldSchemas(
   return {
     $schema: SCHEMA_URI,
     units:
-      "All *Cents fields are integer cents ($1 = 100); *Micros fields are micro-dollars ($1 = 1000000); *Bps and *BasisPoints fields are integer basis points (1% = 100, 100% = 10000); *Percent fields are 0-100 percentages (20% = 20); *Ratio fields are 0-1 decimal fractions (50% = 0.5).",
+      "All *Cents fields are integer cents ($1 = 100); *Micros fields are micro-dollars ($1 = 1000000); *Bps and *BasisPoints fields are integer basis points (1% = 100, 100% = 10000); *Percent fields are 0-100 percentages (20% = 20); *Ratio fields are decimal fractions (50% = 0.5); exceptions such as apportionmentRatio may exceed 1 per field schema (e.g. NY/NC).",
     ...(compact
       ? {
           ...(hasCompactFields ? { conventions: full ? COMPACT_SCHEMA_CONVENTIONS : SIGNATURE_SCHEMA_CONVENTIONS } : {}),

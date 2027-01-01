@@ -25,7 +25,7 @@ export const SIGNATURE_SCHEMA_CONVENTIONS =
   'Integers are integer cents unless noted; only listed properties are accepted; $ref points into $defs. Pass detail: "full" or raw: true for full descriptions, defaults and limits.';
 
 const STATUTORY_DESCRIPTION_PATTERN =
-  /FLSA|premium half|not gross overtime|statutory|IRC|§|U\.S\.C\.|O\.C\.G\.A\.|RCW|R&TC|M\.G\.L\.|Minn\. Stat|Wis\. Stat\.|Ind\. Code|NOT cents|micro-dollars|basis points|0-100|0-25|0-1 decimal|whole-percentage|Form 8949 (?:code [WB]|column \(g\))|Form 8606 Line [126]|(?:increases|decreases|subtracted from) AMTI/i;
+  /FLSA|premium half|not gross overtime|statutory|IRC|§|U\.S\.C\.|O\.C\.G\.A\.|RCW|R&TC|M\.G\.L\.|Minn\. Stat|Wis\. Stat\.|Ind\. Code|NOT cents|micro-dollars|basis points|0-100|0-25|0-1 decimal|whole-percentage|>1 allowed|0\.\.1|Form 8949 (?:code [WB]|column \(g\))|Form 8606 Line [126]|(?:increases|decreases|subtracted from) AMTI/i;
 
 const SIGNATURE_DROP_KEYS = new Set([
   "default",
