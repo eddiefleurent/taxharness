@@ -136,7 +136,12 @@ describe("Workbench undo and redo history", () => {
     await click(dom, "Load Sample Return");
     await waitFor(() => dom.container.querySelector('[data-testid="confirm-load-sample"]') !== null);
     await act(async () => dom.container.querySelector<HTMLButtonElement>('[data-testid="confirm-load-sample"]')?.click());
-    await waitFor(() => dom.container.querySelector('[data-testid="sample-return-badge"]') !== null);
+    await waitFor(
+      () =>
+        dom.container.querySelector('[data-testid="sample-return-badge"]') !== null &&
+        dom.container.querySelector('[data-testid="cross-check-panel"]') !== null &&
+        dom.container.querySelector('[data-testid="tax-waterfall"]') !== null,
+    );
     expect(undoEnabled(dom)).toBe(false);
   });
 });
