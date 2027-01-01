@@ -99,17 +99,25 @@ export function hsaProbePatch(args: {
 
 export function studentLoanProbePatch(maxCents: number): ProbePatch {
   return (draft) => {
-    draft.studentLoanInterest = { ...draft.studentLoanInterest, interestPaidCents: maxCents, form1098EReceived: true, disqualified: false };
+    draft.studentLoanInterest = {
+      ...draft.studentLoanInterest,
+      interestPaidCents: maxCents,
+      form1098EReceived: true,
+      disqualified: draft.studentLoanInterest?.disqualified === true,
+    };
   };
 }
 
-export function educatorExpensesProbePatch(capPerEducatorCents: number, joint: boolean): ProbePatch {
+export function educatorExpensesProbePatch(capPerEducatorCents: number, primaryEligible: boolean, spouseEligible: boolean): ProbePatch {
   return (draft) => {
+    const primaryOk = primaryEligible && draft.educatorExpenses?.primaryEligibleEducator !== false;
+    const spouseOk = spouseEligible && draft.educatorExpenses?.spouseEligibleEducator !== false;
     draft.educatorExpenses = {
-      primaryExpensesCents: capPerEducatorCents,
-      spouseExpensesCents: joint ? capPerEducatorCents : 0,
-      primaryEligibleEducator: true,
-      spouseEligibleEducator: true,
+      ...draft.educatorExpenses,
+      primaryExpensesCents: primaryOk ? capPerEducatorCents : (draft.educatorExpenses?.primaryExpensesCents ?? 0),
+      spouseExpensesCents: spouseOk ? capPerEducatorCents : (draft.educatorExpenses?.spouseExpensesCents ?? 0),
+      primaryEligibleEducator: primaryOk,
+      spouseEligibleEducator: spouseOk,
     };
   };
 }

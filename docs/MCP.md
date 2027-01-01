@@ -26,7 +26,7 @@ Direct `tools/call` still works for every tool even in compact mode. For clients
 - **Resource limits:**
   - Wall-clock timeout: **30 s** (`TAXHARNESS_MCP_CODE_TIMEOUT_MS` can only shorten this, down to 100 ms).
   - Memory limit: **128 MB** inside the QuickJS WebAssembly heap (note: under Bun, this caps guest WASM heap allocations, not host process memory used by host tool calls).
-  - Stack: **512 KB**, max **100** tool calls, max **256 KB** serialized result, max **50** log entries.
+  - Stack: **128 KB**, max **100** tool calls, max **256 KB** serialized result, max **50** log entries.
 
 ## Local document ingestion
 

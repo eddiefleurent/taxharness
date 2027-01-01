@@ -23,7 +23,10 @@ function guestErrorMessage(value: unknown, memoryFull: boolean): string {
   if (/interrupted/i.test(raw)) return "Script stopped at the time limit.";
   if (/out of memory/i.test(raw) || (memoryFull && raw === "")) return MEMORY_LIMIT_ERROR;
   if (raw === "") return SCRIPT_FAILED_ERROR;
-  if (/stack overflow/i.test(raw)) return "Script exceeded the stack limit.";
+  const isStackOverflowType = name === "RangeError" || name === "InternalError";
+  if (isStackOverflowType && /stack overflow|maximum call stack size exceeded/i.test(raw)) {
+    return "Script exceeded the stack limit.";
+  }
   return `${name}: ${raw}`.slice(0, MAX_ERROR_CHARS);
 }
 
