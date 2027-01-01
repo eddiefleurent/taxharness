@@ -293,7 +293,7 @@ export function buildCalculatedStateResult(input: TaxReturnInput, math: LineMath
       formName,
       taxableIncomeCents,
       totalTaxCents,
-      ...(amounts.deductionUsed !== undefined ? { deductionUsed: amounts.deductionUsed } : {}),
+      deductionUsed: amounts.deductionUsed,
       ...(amounts.localTaxCents !== undefined ? { localTaxCents: math.line(amounts.localTaxCents) } : {}),
       ...(localWithholdingCents > 0 ? { localWithholdingCents } : {}),
       withholdingCents,
