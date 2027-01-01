@@ -66,4 +66,22 @@ describe("QuickJS stack limit through the worker", () => {
       { numRuns: 2 },
     );
   }, 60_000);
+
+  it("preserves script errors whose message merely resembles a stack overflow", async () => {
+    const recursion = "function f() { return f(); } f();";
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("maximum call stack size exceeded", "stack overflow", "Maximum call stack size exceeded"),
+        async (message) => {
+          const spoof = `throw new Error(${JSON.stringify(message)});`;
+          const { payloads, stderr } = await runScripts([recursion, spoof, "return 7;"]);
+          expect(payloads[0]?.error).toBe(STACK_LIMIT_ERROR);
+          expect(payloads[1]?.error).toBe(`Error: ${message}`);
+          expect(payloads[2]?.result).toBe(7);
+          expect(stderr).not.toContain("Aborted(");
+        },
+      ),
+      { numRuns: 2 },
+    );
+  }, 60_000);
 });
