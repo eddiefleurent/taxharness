@@ -146,6 +146,7 @@ export function reconcileSupportingForms(
         const irc1341Cents = scheduleA.irc1341DeductionCents ?? 0;
         const excessEducatorCents = scheduleA.excessEducatorExpensesCents ?? 0;
         const pmiCents = scheduleA.mortgageInsurancePremiumsCents ?? 0;
+        const otherTaxesCents = scheduleA.otherTaxesCents;
         const nonDisasterCents = sumSafeCents([
           line15Cents,
           sectionBTheftCents,
@@ -153,6 +154,7 @@ export function reconcileSupportingForms(
           irc1341Cents,
           excessEducatorCents,
           scheduleA.saltCappedCents,
+          otherTaxesCents,
           scheduleA.medicalDeductibleCents,
           scheduleA.charitableCashDeductibleCents,
           scheduleA.charitableNonCashDeductibleCents,
@@ -164,6 +166,8 @@ export function reconcileSupportingForms(
           scheduleA.otherItemizedCents,
         ]);
         const disasterCents = Math.max(0, sumSafeCents([scheduleA.itemizedBeforeSection68Cents, -nonDisasterCents]));
+        check(sa, SCHEDULE_A_FIELDS.line6OtherTaxes, otherTaxesCents);
+        check(sa, SCHEDULE_A_FIELDS.line7Taxes, sumSafeCents([scheduleA.saltCappedCents, otherTaxesCents]));
         checkNz(sa, SCHEDULE_A_FIELDS.line8dMortgageInsurance, pmiCents);
         check(sa, SCHEDULE_A_FIELDS.line9Interest, scheduleA.investmentInterestCents);
         check(

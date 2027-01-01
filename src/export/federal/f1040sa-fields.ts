@@ -8,7 +8,7 @@ import {
   seHealthMedicalExpenseReductionCents,
   taxParamsFor,
 } from "../../tax/index.js";
-import { formatIrsDollarString, lineRound } from "../field-format.js";
+import { buildTwoColumnContinuation, formatIrsDollarString, lineRound } from "../field-format.js";
 import { divergence, minus, positive, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
 const p1 = (n: number) => `form1[0].Page1[0].f1_${n}[0]`;
@@ -24,6 +24,8 @@ export const SCHEDULE_A_FIELDS = {
   line5cPersonalPropertyTaxes: p1(9),
   line5dStateAndLocalTaxes: p1(10),
   line5eSaltDeduction: p1(11),
+  line6OtherTaxesDescription: p1(12),
+  line6OtherTaxes: p1(13),
   line7Taxes: p1(14),
   line8aMortgageInterest: p1(15),
   line8dMortgageInsurance: p1(19),
@@ -124,7 +126,15 @@ export function mapScheduleAFields(input: TaxReturnInput, result: TaxCalculation
     out.nonZero(F.line5cPersonalPropertyTaxes, personalCents);
     out.amount(F.line5dStateAndLocalTaxes, saltCents);
     out.amount(F.line5eSaltDeduction, engine.saltCappedCents);
-    out.amount(F.line7Taxes, engine.saltCappedCents);
+  }
+  const otherTaxesCents = engine.otherTaxesCents;
+  if (otherTaxesCents > 0) {
+    out.note(F.line6OtherTaxesDescription, `Other taxes ${money(otherTaxesCents)}`);
+    out.amount(F.line6OtherTaxes, otherTaxesCents);
+  }
+  const line7TaxesCents = sumSafeCents([engine.saltCappedCents, otherTaxesCents]);
+  if (engine.saltCappedCents > 0 || otherTaxesCents > 0) {
+    out.amount(F.line7Taxes, line7TaxesCents);
   }
   const homeMortgageTotalCents = sumSafeCents([engine.mortgageInterestCents, engine.mortgageInsurancePremiumsCents]);
   if (engine.mortgageInterestCents > 0) {
@@ -190,6 +200,7 @@ export function mapScheduleAFields(input: TaxReturnInput, result: TaxCalculation
   const linesCents = sumSafeCents([
     engine.medicalDeductibleCents,
     engine.saltCappedCents,
+    otherTaxesCents,
     engine.mortgageInterestCents,
     engine.mortgageInsurancePremiumsCents,
     engine.investmentInterestCents,
@@ -197,8 +208,35 @@ export function mapScheduleAFields(input: TaxReturnInput, result: TaxCalculation
     line15CasualtyCents,
     other,
   ]);
-  if (linesCents !== federal.deductionCents) {
+  const expectedTotalCents = sumSafeCents([linesCents, -engine.section68ReductionCents]);
+  if (expectedTotalCents !== federal.deductionCents) {
     out.diverge(divergence("SCHEDULE_A_TOTAL_MISMATCH", "Schedule A", "its lines do not add up to Form 1040, line 12e."));
+  }
+  if (engine.section68ReductionCents > 0) {
+    out.addContinuation(
+      buildTwoColumnContinuation({
+        formTitle: "Schedule A (Form 1040)",
+        taxYear: federal.taxYear,
+        partLabel: "Line 17 - Section 68 Itemized Deduction Limitation",
+        subtitle: "IRC section 68 (2/37) high-income itemized deduction limitation reconciliation",
+        roundingMode: mode,
+        labelHeader: "Item",
+        items: [
+          {
+            label: "Total itemized deductions before Section 68 limitation (Lines 4-16)",
+            amountCents: engine.itemizedBeforeSection68Cents,
+          },
+          { label: "Section 68 (2/37) itemized deduction reduction", amountCents: -engine.section68ReductionCents },
+        ],
+        totalLabel: "Total itemized deductions (Schedule A, Line 17 / Form 1040, Line 12e)",
+        totalCents: federal.deductionCents,
+        parentField: F.line17Total,
+      }),
+    );
+    out.step({
+      code: "SCHEDULE_A_SECTION_68_LIMITATION",
+      message: `Review the attached Schedule A Section 68 continuation statement (${money(engine.itemizedBeforeSection68Cents)} pre-cap less ${money(engine.section68ReductionCents)} Section 68 reduction = ${money(federal.deductionCents)} on Line 17) before filing.`,
+    });
   }
   return out.done();
 }
