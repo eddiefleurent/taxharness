@@ -20,6 +20,7 @@ export interface Form6251Inputs {
   otherTaxesCents?: number;
   section68ReductionCents?: number;
   amtLine3aExcludedDeductionsCents?: number;
+  form1116Itemized?: { mortgageInterestCents: number; investmentInterestCents: number };
   taxAfterForeignCreditCents: number;
   appliedForeignTaxCreditCents: number;
   amtForm1116Baskets?: AmtForm1116BasketsInputs;

@@ -261,6 +261,7 @@ def settlement_cases():
                 dict(
                     foreignPassiveIncomeCents=1000000,
                     form1099Ints=[dict(interest, box1InterestCents=1000000, box6ForeignTaxPaidCents=50000)],
+                    investmentInterestExpenseCents=500000,
                     scheduleA=dict(mortgageInterestCents=2000000),
                 ),
             ),

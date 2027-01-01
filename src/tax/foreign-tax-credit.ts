@@ -3,34 +3,24 @@ import type { LineMath } from "./core/line-math.js";
 import { expectDefined, sumSafeCents } from "./core/money.js";
 import { type ReturnTaxParams, STATUTORY_PARAMS_BY_STATUS, type TaxBracket, taxParamsFor } from "./core/params.js";
 import type { FilingStatus, TaxReturnInput } from "./core/schemas.js";
+import {
+  type AmtForm1116BasketInputs,
+  type AmtForm1116BasketsInputs,
+  apportionForm1116Interest,
+  buildBasketInterestInputs,
+  type Form1116BasketSummary,
+  type Form1116CategoryIncome,
+  type Form1116InterestInputs,
+  type Form1116ItemizedInterestContext,
+  type Form1116QdcgInputs,
+} from "./form-1116-interest.js";
 import type { VintageLedger } from "./form-1116-vintage-ledger.js";
+
+export type { AmtForm1116BasketInputs, AmtForm1116BasketsInputs, Form1116BasketSummary, Form1116CategoryIncome, Form1116QdcgInputs };
 
 export const DIRECT_FOREIGN_TAX_CREDIT_CAP_MFJ_CENTS = STATUTORY_PARAMS_BY_STATUS.mfj.directForeignTaxCreditCapCents;
 export const DIRECT_FOREIGN_TAX_CREDIT_CAP_OTHER_CENTS = STATUTORY_PARAMS_BY_STATUS.single.directForeignTaxCreditCapCents;
 export const FORM_1116_QDCG_EXCEPTION_THRESHOLD_CENTS = 2_000_000;
-
-interface ForeignTaxCreditAllowance {
-  capCents: number;
-  allowedCents: number;
-  exceedsCap: boolean;
-}
-
-export interface Form1116QdcgInputs {
-  foreignQdcgCents: number;
-  worldwideNetCapitalGainCents: number;
-  ltcgBrackets: readonly TaxBracket[];
-  exception?: {
-    regularOrdinaryIncomeCents: number;
-    ordinaryTop24CeilingCents: number;
-    allBasketForeignQdcgCents: number;
-    amtOrdinaryCeilingCents: number;
-  };
-  topRatePercent?: 37 | 28;
-  stackingBaseCents?: number;
-  worldwide25Cents?: number;
-  worldwide28Cents?: number;
-  amtRateGroups?: { line17: number; line30: number; line33: number };
-}
 
 interface Form1116PassiveInputs {
   vintagePriorCents?: number;
@@ -43,6 +33,7 @@ interface Form1116PassiveInputs {
   deductionCents?: number;
   worldwideTaxableIncomeCents: number;
   regularTaxCents: number;
+  interest?: Form1116InterestInputs;
   qdcg?: Form1116QdcgInputs;
 }
 
@@ -56,6 +47,8 @@ export interface Form1116PassiveResult {
   worldwideGrossIncomeCents: number;
   line3aDeductionCents: number;
   allocatedDeductionCents: number;
+  line4aInterestCents: number;
+  line4bInterestCents: number;
   netForeignPassiveIncomeCents: number;
   worldwideTaxableIncomeCents: number;
   regularTaxCents: number;
@@ -76,26 +69,6 @@ export interface Form1116PassiveResult {
   adjustedWorldwideTaxableIncomeCents: number;
 }
 
-export interface Form1116CategoryIncome {
-  foreignIncomeCents: number;
-  relatedExpensesCents?: number;
-  grossForeignIncomeCents?: number;
-}
-
-export interface AmtForm1116BasketInputs extends Form1116CategoryIncome {
-  foreignTaxPaidCents: number;
-  priorCarryforwardCents?: number;
-  worldwideGrossIncomeCents: number;
-  qdcg?: Form1116QdcgInputs;
-}
-
-export interface AmtForm1116BasketsInputs {
-  passive?: AmtForm1116BasketInputs;
-  general?: AmtForm1116BasketInputs;
-  foreignBranch?: AmtForm1116BasketInputs;
-  section951a?: AmtForm1116BasketInputs;
-}
-
 export interface ForeignTaxCreditContext {
   foreignTaxPaidCents: number;
   priorCarryforwardCents?: number;
@@ -111,27 +84,19 @@ export interface ForeignTaxCreditContext {
   incomeTaxCents: number;
   ltcgBrackets?: readonly TaxBracket[];
   generalIncome?: Form1116CategoryIncome;
-}
-
-export interface Form1116BasketSummary {
-  passiveAllowedCreditCents: number;
-  generalAllowedCreditCents: number;
-  foreignBranchAllowedCreditCents?: number;
-  section951aAllowedCreditCents?: number;
-  regularTaxCapCents: number;
-  regularTaxCapAppliedCents: number;
+  itemizedInterest?: Form1116ItemizedInterestContext;
 }
 
 export function directForeignTaxCreditCapCents(filingStatus: FilingStatus): number {
   return STATUTORY_PARAMS_BY_STATUS[filingStatus].directForeignTaxCreditCapCents;
 }
 
-export function foreignTaxCreditAllowance(foreignTaxPaidCents: number, filingStatus: FilingStatus): ForeignTaxCreditAllowance {
+export function foreignTaxCreditAllowance(foreignTaxPaidCents: number, filingStatus: FilingStatus) {
   const capCents = directForeignTaxCreditCapCents(filingStatus);
   return { capCents, allowedCents: Math.min(foreignTaxPaidCents, capCents), exceedsCap: foreignTaxPaidCents > capCents };
 }
 
-export function foreignTaxCreditAllowanceForParams(foreignTaxPaidCents: number, params: ReturnTaxParams): ForeignTaxCreditAllowance {
+export function foreignTaxCreditAllowanceForParams(foreignTaxPaidCents: number, params: ReturnTaxParams) {
   const capCents = params.federal.directForeignTaxCreditCapCents;
   return { capCents, allowedCents: Math.min(foreignTaxPaidCents, capCents), exceedsCap: foreignTaxPaidCents > capCents };
 }
@@ -268,9 +233,21 @@ export function calculateForm1116PassiveCredit(inputs: Form1116PassiveInputs, ma
   const worldwideTaxableIncomeCents = Math.max(0, inputs.worldwideTaxableIncomeCents);
   const { qdcgAdjustmentApplied, foreignQdcgCents, adjustedForeignPassiveIncomeCents, adjustedWorldwideTaxableIncomeCents } =
     applyForm1116QdcgAdjustment(foreignPassiveIncomeCents, worldwideTaxableIncomeCents, inputs.qdcg, math);
+  const { line4aInterestCents, line4bInterestCents } = apportionForm1116Interest(
+    grossForeignIncomeCents,
+    effectiveGrossIncomeCents,
+    inputs.interest,
+    math,
+  );
   const netForeignPassiveIncomeCents = Math.max(
     0,
-    sumSafeCents([adjustedForeignPassiveIncomeCents, -relatedExpensesCents, -allocatedDeductionCents]),
+    sumSafeCents([
+      adjustedForeignPassiveIncomeCents,
+      -relatedExpensesCents,
+      -allocatedDeductionCents,
+      -line4aInterestCents,
+      -line4bInterestCents,
+    ]),
   );
   const regularTaxCents = Math.max(0, inputs.regularTaxCents);
   const cappedForeignIncomeCents = Math.min(netForeignPassiveIncomeCents, adjustedWorldwideTaxableIncomeCents);
@@ -292,6 +269,8 @@ export function calculateForm1116PassiveCredit(inputs: Form1116PassiveInputs, ma
     worldwideGrossIncomeCents: effectiveGrossIncomeCents,
     line3aDeductionCents: deductionCents,
     allocatedDeductionCents,
+    line4aInterestCents,
+    line4bInterestCents,
     netForeignPassiveIncomeCents,
     worldwideTaxableIncomeCents,
     regularTaxCents,
@@ -378,8 +357,10 @@ export function computePassiveBasket(
   params: ReturnTaxParams | undefined,
   foreignPassiveIncomeCents: number,
   vintagePriorCents?: number,
+  totalGrossForeignIncomeCents = foreignPassiveIncomeCents,
 ): Form1116PassiveResult {
   const qdcg = buildBasketQdcgInputs("passive", input, ctx, params);
+  const interest = buildBasketInterestInputs("passive", input, ctx.itemizedInterest, totalGrossForeignIncomeCents);
   return calculateForm1116PassiveCredit(
     {
       ...(vintagePriorCents !== undefined && { vintagePriorCents }),
@@ -391,6 +372,7 @@ export function computePassiveBasket(
       deductionCents: ctx.deductionCents,
       worldwideTaxableIncomeCents: line18TaxableIncomeCents(ctx),
       regularTaxCents: ctx.incomeTaxCents,
+      ...(interest && { interest }),
       ...(qdcg && { qdcg }),
     },
     math,

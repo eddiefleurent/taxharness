@@ -90,6 +90,15 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "const futaTaxCents = applyRationalRate(futaTaxableWagesCents, BigInt(futaNetRateBps), 10_000n);",
             "const totalTaxCents = sumSafeCents([socialSecurityTaxCents, medicareTaxCents, futaTaxCents, federalIncomeTaxWithheldCents]);",
         ],
+        "src/tax/form-1116-interest.ts": [
+            "export const FORM_1116_INTEREST_DE_MINIMIS_CENTS = 500_000;",
+            "export function scaleItemizedInterestForSection68(",
+            "roundRational(BigInt(section68ReductionCents) * BigInt(interestCents), BigInt(itemizedBeforeSection68Cents)),",
+            "export function apportionForm1116Interest(",
+            "if (totalGrossForeignIncomeCents <= FORM_1116_INTEREST_DE_MINIMIS_CENTS) {",
+            "roundRational(BigInt(homeMortgageInterestCents) * BigInt(grossForeignIncomeCents), BigInt(effectiveGrossIncomeCents)),",
+            "roundRational(BigInt(investmentInterestCents) * BigInt(foreignAssetsCents), BigInt(effectiveWorldwideAssetsCents)),",
+        ],
         "src/tax/form-1116-baskets.ts": [
             "function combineBaskets(",
             "const regularTaxCapCents = Math.max(0, regularTaxCents);",
@@ -230,7 +239,9 @@ def _ordered_multi_item() -> dict[str, list[str]]:
             "s951aRes = reduce(s951aRes, sRed, false);",
             "export function resolveExtendedForm1116Baskets(",
             "const section951a = hasSection951a",
-            "? computeCategoryBasket(categoryIncome(input.foreignSection951aIncomeCents, 0), s951aTaxPaidCents, 0, false, ctx, math, false, section951aQdcg)",
+            "? computeCategoryBasket(",
+            "categoryIncome(input.foreignSection951aIncomeCents, 0),",
+            "buildBasketInterestInputs(\"section951a\", input, ctx.itemizedInterest, totalGrossForeignIncomeCents),",
             "return buildForm1116BasketResolution({",
         ],
         "src/tax/health-exclusions.ts": [

@@ -12,6 +12,7 @@ import { uncollectedFicaBox12Cents } from "./dependent-credits-special.js";
 import type { calculateFederalIncomeSources } from "./federal-income-sources.js";
 import { calculateForm1099Qs, type Form1099QResult } from "./form-1099q.js";
 import type { Form1116GrossIncome } from "./form-1116-gross-income.js";
+import type { Form1116ItemizedInterestContext } from "./form-1116-interest.js";
 import { form1116PartOneWarnings } from "./form-1116-warnings.js";
 import { form1116GeneralIncome } from "./form-2555.js";
 import { calculateForms4137And8919 } from "./form-4137-8919.js";
@@ -180,7 +181,7 @@ export function calculateFederalOtherTaxes(
     totalIncomeCents: number;
     form1116Gross: Form1116GrossIncome;
     deductionCents: number;
-    form1116Itemized?: { mortgageInterestCents: number; investmentInterestCents: number };
+    form1116Itemized?: Form1116ItemizedInterestContext;
     taxableIncomeBeforeFloorCents: number;
     obbbDeductions: ReturnType<typeof selectDeductions>["obbbDeductions"];
     capitalGainRates: {
@@ -258,6 +259,7 @@ export function calculateFederalOtherTaxes(
       incomeTaxCents,
       ltcgBrackets: params.federal.ltcgBrackets,
       ...(generalIncome && { generalIncome }),
+      ...(values.form1116Itemized && { itemizedInterest: values.form1116Itemized }),
     },
     math,
     params,

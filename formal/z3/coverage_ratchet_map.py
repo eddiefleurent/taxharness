@@ -65,6 +65,7 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/form-1099q.ts": ("supplemental_income_worksheets", "bun_sync_worksheets.js"),
     "src/tax/form-1116-baskets.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_form_1116.js"),
     "src/tax/form-1116-extended.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_form_1116.js"),
+    "src/tax/form-1116-interest.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_form_1116.js"),
     "src/tax/form-1116-warnings.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_form_1116.js"),
     "src/tax/form-1116-vintages.ts": ("federal_worksheet_gaps", "bun_sync_federal_worksheet_gaps.js"),
     "src/tax/form-2210.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_individual_return.js"),

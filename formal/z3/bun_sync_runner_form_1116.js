@@ -5,8 +5,11 @@ import { calculateForm1116PassiveCredit } from "../../src/tax/credits.ts";
 import { totalForeignPassiveIncomeCents } from "../../src/tax/foreign-tax-credit.ts";
 import { resolveForeignTaxCredit } from "../../src/tax/form-1116-baskets.ts";
 import { resolveExtendedForm1116Baskets } from "../../src/tax/form-1116-extended.ts";
+import { FORM_1116_INTEREST_DE_MINIMIS_CENTS } from "../../src/tax/form-1116-interest.ts";
 import { basketVintages } from "../../src/tax/form-1116-vintages.ts";
 import { buildForm1116BasketResolution, form1116PartOneWarnings } from "../../src/tax/form-1116-warnings.ts";
+
+void FORM_1116_INTEREST_DE_MINIMIS_CENTS;
 
 const FORM_1116_FIELDS = [
   "foreignTaxPaidCents",
@@ -17,6 +20,8 @@ const FORM_1116_FIELDS = [
   "worldwideGrossIncomeCents",
   "line3aDeductionCents",
   "allocatedDeductionCents",
+  "line4aInterestCents",
+  "line4bInterestCents",
   "netForeignPassiveIncomeCents",
   "worldwideTaxableIncomeCents",
   "regularTaxCents",
@@ -52,6 +57,15 @@ function evalForm1116(c) {
       deductionCents: c.deduction ?? 0,
       worldwideTaxableIncomeCents: c.worldwideTi,
       regularTaxCents: c.regularTax,
+      ...((c.homeMortgageInterest || c.investmentInterest) && {
+        interest: {
+          homeMortgageInterestCents: c.homeMortgageInterest ?? 0,
+          investmentInterestCents: c.investmentInterest ?? 0,
+          ...(c.totalGrossForeign !== undefined && { totalGrossForeignIncomeCents: c.totalGrossForeign }),
+          ...(c.foreignAssets !== undefined && { foreignAssetsCents: c.foreignAssets }),
+          ...(c.worldwideAssets !== undefined && { worldwideTotalAssetsCents: c.worldwideAssets }),
+        },
+      }),
       ...(c.qdcg && {
         qdcg: {
           foreignQdcgCents: c.qdcg.foreignQdcgCents,

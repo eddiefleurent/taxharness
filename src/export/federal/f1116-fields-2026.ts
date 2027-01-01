@@ -18,6 +18,8 @@ export const FORM_1116_2026_FIELDS = {
   line3eColA: p1("Table_Part1_Lines2-6[0].Line3e[0].f1_27[0]"),
   line3fColA: p1("Table_Part1_Lines2-6[0].Line3f[0].f1_30[0]"),
   line3gColA: p1("Table_Part1_Lines2-6[0].Line3g[0].f1_33[0]"),
+  line4aColA: p1("Table_Part1_Lines2-6[0].Line4a[0].f1_36[0]"),
+  line4bColA: p1("Table_Part1_Lines2-6[0].Line4b[0].f1_39[0]"),
   line6ColA: p1("Table_Part1_Lines2-6[0].Line6[0].f1_45[0]"),
   line6Total: p1("f1_48[0]"),
   line7NetForeignIncome: p1("f1_49[0]"),

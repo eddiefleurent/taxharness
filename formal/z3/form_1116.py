@@ -12,6 +12,9 @@ from form_1116_rate_groups import (
     prove_form_1116_qdcg_and_rate_groups,
 )
 
+FORM_1116_INTEREST_DE_MINIMIS_CENTS = 500_000
+
+
 def form_1116_model(
     paid,
     foreign_passive,
@@ -24,20 +27,18 @@ def form_1116_model(
     deduction=0,
     related_expenses=None,
     gross_foreign=None,
+    home_mortgage_interest=0,
+    investment_interest=0,
+    total_gross_foreign=None,
+    foreign_assets=0,
+    worldwide_assets=0,
     qdcg: dict | None = None,
-    alloc_ratio_vars=None,
-    ratio_vars=None,
-    allocate_deduction: bool = True,
-    subtract_line_2: bool = True,
-    cap_ratio_one: bool = True,
-    clamp_nonpos_ti: bool = True,
-    cap_by_limit: bool = True,
-    enforce_qdcg_exception: bool = True,
-    use_uncapped_qdcg_for_exception: bool = True,
-    scale_qdcg_numerator: bool = True,
-    scale_qdcg_denominator: bool = True,
-    scale_rate_25_28: bool = True,
-    zero_ww28_at_amt: bool = True,
+    alloc_ratio_vars=None, line4a_ratio_vars=None, line4b_ratio_vars=None, ratio_vars=None,
+    allocate_deduction: bool = True, subtract_line_2: bool = True, subtract_line_4: bool = True,
+    cap_ratio_one: bool = True, clamp_nonpos_ti: bool = True, cap_by_limit: bool = True,
+    enforce_qdcg_exception: bool = True, use_uncapped_qdcg_for_exception: bool = True,
+    scale_qdcg_numerator: bool = True, scale_qdcg_denominator: bool = True,
+    scale_rate_25_28: bool = True, zero_ww28_at_amt: bool = True,
 ):
     paid_l = _line_nonneg(paid, mode)
     prior_cf_l = _line_nonneg(_max0(prior_carryforward), mode)
@@ -103,13 +104,27 @@ def form_1116_model(
         )
         adj_fi = If(qdcg_applied, scaled_fi, fi_l) if scale_qdcg_numerator else fi_l
         adj_ti = If(And(qdcg_applied, qdcg.get("adjustLine18", True)), scaled_ti, ti_pos) if scale_qdcg_denominator else ti_pos
-    net_fi = _max0(adj_fi - alloc_ded if related_expenses is None or not subtract_line_2 else adj_fi - exp_l - alloc_ded)
+    tot_gross_in = IntVal(0) if total_gross_foreign is None else _line_nonneg(_max0(total_gross_foreign), mode)
+    tot_gross_fi = If(tot_gross_in > gross_fi, tot_gross_in, gross_fi)
+    above_de_minimis = tot_gross_fi > FORM_1116_INTEREST_DE_MINIMIS_CENTS
+    mort_l = _line_nonneg(_max0(home_mortgage_interest), mode)
+    raw_4a, l4a_constraints = _round_div_rel(mort_l * gross_fi, alloc_den, mode, line4a_ratio_vars)
+    line_4a = If(And(above_de_minimis, mort_l > 0, gross_fi > 0, eff_gross > 0), _min2(mort_l, raw_4a), IntVal(0))
+    inv_l = _line_nonneg(_max0(investment_interest), mode)
+    fa_pos = _max0(foreign_assets)
+    wa_pos = _max0(worldwide_assets)
+    eff_wa = If(wa_pos > 0, If(fa_pos > wa_pos, fa_pos, wa_pos), IntVal(0))
+    wa_den = If(eff_wa > 0, eff_wa, 1)
+    raw_4b, l4b_constraints = _round_div_rel(inv_l * fa_pos, wa_den, mode, line4b_ratio_vars)
+    line_4b = If(And(above_de_minimis, inv_l > 0, fa_pos > 0, eff_wa > 0), _min2(inv_l, raw_4b), IntVal(0))
+    base_net = adj_fi - alloc_ded if related_expenses is None or not subtract_line_2 else adj_fi - exp_l - alloc_ded
+    net_fi = _max0(base_net - line_4a - line_4b if subtract_line_4 else base_net)
     reg_pos = _max0(regular_tax)
     capped_fi = _min2(net_fi, adj_ti) if cap_ratio_one else net_fi
     active = And(adj_ti > 0, reg_pos > 0, capped_fi > 0)
     den = If(adj_ti > 0, adj_ti, 1)
     raw_lim, lim_constraints = _round_div_rel(reg_pos * capped_fi, den, mode, ratio_vars)
-    ratio_constraints = And(alloc_constraints, lim_constraints)
+    ratio_constraints = And(alloc_constraints, l4a_constraints, l4b_constraints, lim_constraints)
     bounded_lim = _min2(reg_pos, raw_lim) if cap_ratio_one else raw_lim
     limitation = If(active, bounded_lim, IntVal(0) if clamp_nonpos_ti else If(worldwide_ti <= 0, reg_pos, IntVal(0)))
     allowed = _min2(total_avail_tax, limitation) if cap_by_limit else total_avail_tax
@@ -126,6 +141,8 @@ def form_1116_model(
         "worldwideGrossIncomeCents": eff_gross,
         "line3aDeductionCents": ded_l,
         "allocatedDeductionCents": alloc_ded,
+        "line4aInterestCents": line_4a,
+        "line4bInterestCents": line_4b,
         "netForeignPassiveIncomeCents": net_fi,
         "worldwideTaxableIncomeCents": ti_pos,
         "regularTaxCents": reg_pos,
@@ -148,6 +165,8 @@ FORM_1116_OUTPUT_KEYS = (
     "worldwideGrossIncomeCents",
     "line3aDeductionCents",
     "allocatedDeductionCents",
+    "line4aInterestCents",
+    "line4bInterestCents",
     "netForeignPassiveIncomeCents",
     "worldwideTaxableIncomeCents",
     "regularTaxCents",
@@ -188,6 +207,11 @@ def form_1116_expected(case: dict) -> dict:
         deduction=IntVal(case.get("deduction", 0)),
         related_expenses=IntVal(case.get("relatedExpenses", 0)),
         gross_foreign=IntVal(case.get("grossForeign", 0)),
+        home_mortgage_interest=IntVal(case.get("homeMortgageInterest", 0)),
+        investment_interest=IntVal(case.get("investmentInterest", 0)),
+        total_gross_foreign=IntVal(case["totalGrossForeign"]) if "totalGrossForeign" in case else None,
+        foreign_assets=IntVal(case.get("foreignAssets", 0)),
+        worldwide_assets=IntVal(case.get("worldwideAssets", 0)),
         qdcg=qdcg_arg,
     )
     return concrete_values({k: res[k] for k in FORM_1116_OUTPUT_KEYS})
@@ -336,6 +360,39 @@ def prove_form_1116(prove, expect_counterexample) -> None:
     expect_counterexample(
         "form-1116 without limitation cap on allowed foreign tax credit",
         [domain, uncapped_credit["ratioConstraints"], Not(uncapped_credit["allowedCreditCents"] <= uncapped_credit["limitationCents"])],
+    )
+    mort, inv, fa, wa = Ints("mort1116 inv1116 fa1116 wa1116")
+    q4a, r4a, q4b, r4b = Ints("q4a1116 r4a1116 q4b1116 r4b1116")
+    int_domain = And(domain, mort >= 0, inv >= 0, fa >= 0, wa >= 0)
+    with_int = form_1116_model(
+        paid, fi, ti, reg, "cents", worldwide_gross=wg, deduction=ded, home_mortgage_interest=mort,
+        investment_interest=inv, foreign_assets=fa, worldwide_assets=wa,
+        alloc_ratio_vars=(qa0, ra0), line4a_ratio_vars=(q4a, r4a), line4b_ratio_vars=(q4b, r4b), ratio_vars=(q0, r0),
+    )
+    prove(
+        "form-1116 Line 4a and Line 4b interest bounds, $5,000 de minimis exemption, and net income subtraction",
+        [int_domain, with_int["ratioConstraints"], Not(And(
+            with_int["line4aInterestCents"] >= 0, with_int["line4aInterestCents"] <= mort,
+            with_int["line4bInterestCents"] >= 0, with_int["line4bInterestCents"] <= inv,
+            with_int["netForeignPassiveIncomeCents"] >= 0,
+            with_int["netForeignPassiveIncomeCents"] == _max0(
+                fi - with_int["allocatedDeductionCents"] - with_int["line4aInterestCents"] - with_int["line4bInterestCents"],
+            ),
+            Implies(fi <= FORM_1116_INTEREST_DE_MINIMIS_CENTS, And(
+                with_int["line4aInterestCents"] == 0, with_int["line4bInterestCents"] == 0,
+            )),
+        ))],
+    )
+    no_line4 = form_1116_model(
+        paid, fi, ti, reg, "cents", worldwide_gross=wg, deduction=ded, home_mortgage_interest=mort,
+        investment_interest=inv, foreign_assets=fa, worldwide_assets=wa,
+        alloc_ratio_vars=(qa0, ra0), line4a_ratio_vars=(q4a, r4a), line4b_ratio_vars=(q4b, r4b), ratio_vars=(q0, r0),
+        subtract_line_4=False,
+    )
+    expect_counterexample(
+        "form-1116 omitting Lines 4a and 4b interest subtraction overstates net foreign income",
+        [int_domain, fi > FORM_1116_INTEREST_DE_MINIMIS_CENTS, mort > 0, wg >= fi, no_line4["ratioConstraints"],
+         Not(no_line4["netForeignPassiveIncomeCents"] < fi)],
     )
 
     prove_form_1116_qdcg_and_rate_groups(prove, expect_counterexample, form_1116_model)

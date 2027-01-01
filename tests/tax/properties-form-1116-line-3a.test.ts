@@ -39,6 +39,8 @@ interface OracleForm1116WorksheetInput {
   foreignIncomeCents: number;
   worldwideGrossCents: number;
   line3aDeductionCents: number;
+  mortgageInterestCents?: number;
+  totalGrossForeignCents?: number;
   worldwideTaxableCents: number;
   usTaxCents: number;
   foreignTaxPaidCents: number;
@@ -52,7 +54,13 @@ function oracleForm1116Worksheet(args: OracleForm1116WorksheetInput, mode: Round
     line3a > 0 && foreignGross > 0 && worldwideGross > 0
       ? Math.min(line3a, roundRatio(BigInt(line3a) * BigInt(foreignGross), BigInt(worldwideGross), mode))
       : 0;
-  const line7 = Math.max(0, foreignGross - line3g);
+  const totalGrossForeign = Math.max(foreignGross, roundLine(Math.max(0, args.totalGrossForeignCents ?? 0), mode));
+  const mortgage = roundLine(Math.max(0, args.mortgageInterestCents ?? 0), mode);
+  const line4a =
+    totalGrossForeign > 500_000 && mortgage > 0 && foreignGross > 0 && worldwideGross > 0
+      ? Math.min(mortgage, roundRatio(BigInt(mortgage) * BigInt(foreignGross), BigInt(worldwideGross), mode))
+      : 0;
+  const line7 = Math.max(0, foreignGross - line3g - line4a);
   const line18 = Math.max(0, args.worldwideTaxableCents);
   const line17Capped = Math.min(line7, line18);
   const line20 = Math.max(0, args.usTaxCents);
@@ -331,6 +339,17 @@ describe("Form 1116 Line 3a eligible deductions across regular tax, AMT, and PDF
               );
 
         const expectedAmtLine3a = f.deductionUsed === "standard" || !sa ? 0 : sa.medicalDeductibleCents + sa.otherItemizedCents;
+        const expectedRegMortgage =
+          f.deductionUsed === "standard" || !sa
+            ? 0
+            : oracleProportionalSection68(
+                sa.mortgageInterestCents,
+                sa.itemizedBeforeSection68Cents,
+                sa.section68ReductionCents,
+                c.roundingMode,
+              );
+        const expectedAmtMortgage = f.deductionUsed === "standard" || !sa ? 0 : sa.mortgageInterestCents;
+        const totalGrossForeign = (c.withPassive ? c.passiveIncome : 0) + (c.withGeneral ? c.generalIncome : 0);
 
         let rawRegFtcSum = 0;
         let engineRegFtcSum = 0;
@@ -341,6 +360,8 @@ describe("Form 1116 Line 3a eligible deductions across regular tax, AMT, and PDF
               foreignIncomeCents: c.passiveIncome,
               worldwideGrossCents: f.totalIncomeCents,
               line3aDeductionCents: expectedRegLine3a,
+              mortgageInterestCents: expectedRegMortgage,
+              totalGrossForeignCents: totalGrossForeign,
               worldwideTaxableCents: f.taxableIncomeCents,
               usTaxCents: f.incomeTaxCents,
               foreignTaxPaidCents: c.passiveTax,
@@ -361,6 +382,8 @@ describe("Form 1116 Line 3a eligible deductions across regular tax, AMT, and PDF
               foreignIncomeCents: c.generalIncome,
               worldwideGrossCents: f.totalIncomeCents,
               line3aDeductionCents: expectedRegLine3a,
+              mortgageInterestCents: expectedRegMortgage,
+              totalGrossForeignCents: totalGrossForeign,
               worldwideTaxableCents: f.taxableIncomeCents,
               usTaxCents: f.incomeTaxCents,
               foreignTaxPaidCents: c.generalTax,
@@ -384,6 +407,8 @@ describe("Form 1116 Line 3a eligible deductions across regular tax, AMT, and PDF
                   foreignIncomeCents: c.passiveIncome,
                   worldwideGrossCents: amtWorldGross,
                   line3aDeductionCents: expectedAmtLine3a,
+                  mortgageInterestCents: expectedAmtMortgage,
+                  totalGrossForeignCents: totalGrossForeign,
                   worldwideTaxableCents: f6251.amtiCents,
                   usTaxCents: f6251.tentativeMinimumTaxBeforeFtcCents,
                   foreignTaxPaidCents: c.passiveTax,
@@ -397,6 +422,8 @@ describe("Form 1116 Line 3a eligible deductions across regular tax, AMT, and PDF
                   foreignIncomeCents: c.generalIncome,
                   worldwideGrossCents: amtWorldGross,
                   line3aDeductionCents: expectedAmtLine3a,
+                  mortgageInterestCents: expectedAmtMortgage,
+                  totalGrossForeignCents: totalGrossForeign,
                   worldwideTaxableCents: f6251.amtiCents,
                   usTaxCents: f6251.tentativeMinimumTaxBeforeFtcCents,
                   foreignTaxPaidCents: c.generalTax,
@@ -435,7 +462,8 @@ describe("Form 1116 Line 3a eligible deductions across regular tax, AMT, and PDF
     );
     expect(withMortgage.invariants).toEqual([]);
     expect(withMortgage.federal.form1116General?.line3aDeductionCents).toBe(0);
-    expect(withMortgage.warnings.some((w) => w.code === "FTC_FORM_1116_LINE_4_INTEREST_REVIEW")).toBe(true);
+    expect(withMortgage.federal.form1116General?.line4aInterestCents).toBeGreaterThan(0);
+    expect(withMortgage.warnings.some((w) => w.code === "FTC_FORM_1116_LINE_4_INTEREST_REVIEW")).toBe(false);
     expect(withMortgage.warnings.some((w) => w.code === "FTC_FORM_1116_LINE_3A_LUMP_SUM_REVIEW")).toBe(false);
 
     const withInvInterest = calculateReturn(

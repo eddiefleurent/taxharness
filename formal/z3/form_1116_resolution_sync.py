@@ -120,12 +120,13 @@ class Resolution:
         if self._holds(review):
             self.warnings.append(["FTC_FORM_1116_QDCG_ADJUSTMENT", [], ""])
 
-    def amt_row(self, name: str, basket: dict) -> dict:
+    def amt_row(self, name: str, basket: dict, total_gross: int) -> dict:
         paid = self.paid_raw if name == "passive" else self.paid[name]
         gain = self._gain_facts(name)
         return {
             **{key: basket[key] for key in ("priorCarryforwardCents", "relatedExpensesCents", "grossForeignIncomeCents")},
             "foreignIncomeCents": basket["foreignPassiveIncomeCents"],
+            "totalGrossForeignIncomeCents": total_gross,
             **concrete_values({"foreignTaxPaidCents": paid, "worldwideGrossIncomeCents": self.gross, "gainCents": gain["foreignQdcg"] if gain else -1}),
         }
 
@@ -147,7 +148,7 @@ class Resolution:
             "allowedCents": credit, "regularCreditCents": credit, "amtDirectCreditCents": 0, "carryforwardOutCents": basket["carryforwardOutCents"],
             "requiresForm1116Review": self.incomes["passive"] is None,
         }
-        return self.result({"passive": basket}, totals, None, {"passive": self.amt_row("passive", basket)})
+        return self.result({"passive": basket}, totals, None, {"passive": self.amt_row("passive", basket, basket["grossForeignIncomeCents"])})
 
     def direct(self) -> dict:
         cap = IntVal(DIRECT_CAP[self.case["status"]])
@@ -207,7 +208,8 @@ class Resolution:
         }
         credit = {name: baskets[name]["allowedCreditCents"] if name in baskets else None for name in CATEGORIES}
         summary = cap | {"credits": [credit["passive"] or 0, credit["general"] or 0, credit["foreignBranch"], credit["section951a"]]}
-        return self.result(baskets, totals, summary, {name: self.amt_row(name, basket) for name, basket in baskets.items()})
+        total_gross = sum(basket["grossForeignIncomeCents"] for basket in baskets.values())
+        return self.result(baskets, totals, summary, {name: self.amt_row(name, basket, total_gross) for name, basket in baskets.items()})
 
     def carryover_notices(self, baskets: dict) -> None:
         general, branch, minimum = (baskets.get(name) for name in CATEGORIES[1:])
@@ -263,10 +265,15 @@ def _part_one(case: dict) -> dict:
     def unexpensed(prefix: str):
         return And(IntVal(entered.get(f"{prefix}IncomeCents", 0)) > 0, BoolVal(f"{prefix}ExpensesCents" not in entered))
 
-    mortgage, investment = case.get("interest", (0, 0))
+    _mortgage, investment = case.get("interest", (0, 0))
     itemized = BoolVal("interest" in case)
+    total_gross_foreign = sum((basket or {}).get("income", 0) for basket in given)
+    active_keys = [name for name, basket in zip(CATEGORIES, given, strict=True) if basket is not None]
+    missing_assets = entered.get("worldwideTotalAssetsCents", 0) <= 0 or any(
+        f"{INPUT_PREFIX[name]}AssetsCents" not in entered for name in active_keys
+    )
     flags = concrete_values({
-        "interest": And(review["active"], itemized, Or(IntVal(mortgage) > 0, IntVal(investment) > 0)),
+        "interest": And(review["active"], itemized, IntVal(investment) > 0, IntVal(total_gross_foreign) > 500_000, BoolVal(missing_assets)),
         "lumpSum": And(review["active"], itemized, BoolVal(not case.get("scheduleA", False)), IntVal(entered.get("itemizedDeductionsCents", 0)) > 0),
         "line2": And(review["active"], Or(unexpensed("foreignGeneral"), unexpensed("foreignBranch")), IntVal(case["businessDeductions"]) > 0),
         "active": review["active"], **{f"loss{i}": loss for i, loss in enumerate(review["losses"])},
@@ -279,10 +286,12 @@ def _part_one(case: dict) -> dict:
 
 def _untaxed(case: dict) -> dict:
     """Categories entered without any foreign tax still reach the AMT Form 1116, with zero tax."""
+    total_gross = sum(case["incomes"])
     amt = {
         name: {
             "foreignTaxPaidCents": 0, "priorCarryforwardCents": 0, "foreignIncomeCents": income, "relatedExpensesCents": 0,
-            "grossForeignIncomeCents": income, "worldwideGrossIncomeCents": case["gross"], "gainCents": -1,
+            "grossForeignIncomeCents": income, "worldwideGrossIncomeCents": case["gross"],
+            "totalGrossForeignIncomeCents": total_gross, "gainCents": -1,
         }
         for name, income in zip(CATEGORIES[1:], case["incomes"], strict=True)
     }
