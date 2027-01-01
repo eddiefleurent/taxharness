@@ -410,6 +410,44 @@ describe("vitest isolation partition", () => {
     expect(shared).toContain("tests/export/properties-pdf-visual-integrity.test.ts");
     expect(new Set([...isolated, ...shared]).size).toBe(listTestFiles().length);
   });
+
+  it("forbids happy-dom and react-dom/client imports in shared tests directly or via tests/helpers", () => {
+    const { shared } = partitionTestFiles();
+    const domPackages = new Set(["happy-dom", "react-dom/client"]);
+    const importRe = /(?:^|\n)(?:import|export)\s+(?:type\s+)?(?:[^;'"]*?\s+from\s+)?["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
+    const resolveHelper = (fromFile: string, specifier: string): string | null => {
+      if (!specifier.startsWith(".")) return null;
+      const base = path.resolve(path.dirname(fromFile), specifier.replace(/\.(?:js|ts|tsx)$/, ""));
+      const candidate = [`${base}.ts`, `${base}.tsx`, path.join(base, "index.ts"), path.join(base, "index.tsx")].find((file) =>
+        existsSync(file),
+      );
+      if (!candidate) return null;
+      const rel = path.relative(process.cwd(), candidate).replace(/\\/g, "/");
+      return rel.startsWith("tests/helpers/") ? rel : null;
+    };
+    const offenders: string[] = [];
+    for (const testFile of shared) {
+      const queue = [testFile];
+      const visited = new Set<string>();
+      while (queue.length > 0) {
+        const current = queue.pop()!;
+        if (visited.has(current)) continue;
+        visited.add(current);
+        const source = readFileSync(current, "utf8");
+        for (const match of source.matchAll(importRe)) {
+          const specifier = match[1] ?? match[2];
+          if (!specifier) continue;
+          if (domPackages.has(specifier)) {
+            offenders.push(current === testFile ? `${testFile} -> ${specifier}` : `${testFile} -> ${current} -> ${specifier}`);
+            continue;
+          }
+          const helper = resolveHelper(current, specifier);
+          if (helper) queue.push(helper);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
 });
 
 describe("shared stderr policy and CI annotation formatting", () => {
