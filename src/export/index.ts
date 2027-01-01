@@ -32,6 +32,7 @@ export {
   generateValidatedFilingPacket,
   type ValidatedFilingPacket,
 } from "./filing-pack.js";
+export * from "./filing-packet-errors.js";
 export {
   type FilingPacketTemplateLoaders,
   type RenderFullFilingPacketError,

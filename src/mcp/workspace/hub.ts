@@ -314,7 +314,7 @@ async function exportWorkpaper(args: Record<string, unknown>, root: string): Pro
   let filingPacketPdf: Uint8Array | undefined;
   if (args.includeFilingPacket === true) {
     const packet = await renderLocalFilingPacketPdf(input, LOCAL_COMPLEXITY_LIMITS, reviews);
-    if (!packet.ok) return fail(packet.error);
+    if (!packet.ok) return fail(packet.error, packet.details);
     filingPacketPdf = packet.pdf;
   }
   const built = buildWorkpaperBundle(input, { mode: args.mode, ...(filingPacketPdf && { filingPacketPdf }) });
