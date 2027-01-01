@@ -1,8 +1,11 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { discoverEligibleTaxBreaks, type EligibleTaxBreak } from "../../src/mcp/core/tax-break-discovery.js";
-import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { sumSafeCents } from "../../src/tax/core/index.js";
+import { type StateCode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import type { TaxCalculationResult } from "../../src/tax/results.js";
 
 const d = (dollars: number): number => Math.round(dollars * 100);
 
@@ -395,5 +398,162 @@ describe("Property: counterfactual tax-break simulation parity across all 12 ben
     expect(kicker.scope).toBe("OR");
     expect(kicker.inputField).toBe("or2024TaxLiabilityCents");
     expect(kicker.maxPotentialBenefitCents).toBeNull();
+  });
+});
+
+function directStateDeltaCents(baseline: TaxCalculationResult, probed: TaxCalculationResult, code: StateCode): number {
+  const findNet = (result: TaxCalculationResult): number => {
+    const entries = result.stateReturns && result.stateReturns.length > 0 ? result.stateReturns : [result.state];
+    const match = entries.find((entry) => entry.code === code && entry.status === "calculated");
+    if (!match) throw new Error(`Expected calculated state ${code}`);
+    return sumSafeCents([match.refundCents, -match.amountOwedCents]);
+  };
+  return Math.max(0, sumSafeCents([findNet(probed), -findNet(baseline)]));
+}
+
+function itemizerDraft(
+  state: StateCode,
+  roundingMode: "cents" | "wholeDollar",
+  wages: number,
+  mortgage: number,
+  fedWithheld: number,
+): TaxReturnInputDraft {
+  return {
+    taxYear: 2025,
+    filingStatus: "single",
+    state,
+    primaryAge: 40,
+    roundingMode,
+    federalDependentCredits: { dependents: [] },
+    w2s: [
+      {
+        id: "w1",
+        owner: "primary",
+        employer: "Co",
+        state,
+        box1WagesCents: d(wages),
+        box2FedWithheldCents: d(fedWithheld),
+        box17StateWithheldCents: d(5_000),
+      },
+    ],
+    scheduleA: { mortgageInterestCents: d(mortgage) },
+  };
+}
+
+describe("Property: state-scoped probe deltas isolate target state balance changes", () => {
+  it("reports NJ-only property tax benefit for itemizers and ranks it below higher-value federal breaks", () => {
+    const reproDraft = itemizerDraft("NJ", "cents", 140_000, 20_000, 20_000);
+    const { input, baseline, breaks, map } = discover(reproDraft);
+    const probed = calculateReturn({ ...input, scheduleA: { ...input.scheduleA, realEstateTaxesCents: d(15_000) } });
+    const njBreak = map.get("nj_property_tax_benefit");
+    const overtimeBreak = map.get("obbb_overtime");
+    expect(njBreak?.maxPotentialBenefitCents).toBe(95_550);
+    expect(njBreak?.maxPotentialBenefitCents).toBe(directStateDeltaCents(baseline, probed, "NJ"));
+    expect(overtimeBreak?.maxPotentialBenefitCents).toBe(300_000);
+    expect(breaks.findIndex((b) => b.id === "obbb_overtime")).toBeLessThan(breaks.findIndex((b) => b.id === "nj_property_tax_benefit"));
+
+    fc.assert(
+      fc.property(fc.integer({ min: 110_000, max: 180_000 }), fc.integer({ min: 18_000, max: 30_000 }), (wages, mortgage) => {
+        const run = discover(itemizerDraft("NJ", "cents", wages, mortgage, 20_000));
+        const direct = calculateReturn({ ...run.input, scheduleA: { ...run.input.scheduleA, realEstateTaxesCents: d(15_000) } });
+        expect(run.map.get("nj_property_tax_benefit")?.maxPotentialBenefitCents).toBe(directStateDeltaCents(run.baseline, direct, "NJ"));
+      }),
+      { numRuns: 10 },
+    );
+  });
+
+  it("caps WI school property tax credit to the WI-only delta for federal itemizers", () => {
+    const reproDraft = itemizerDraft("WI", "wholeDollar", 120_000, 20_000, 18_000);
+    const { input, baseline, map } = discover(reproDraft);
+    const probed = calculateReturn({ ...input, scheduleA: { ...input.scheduleA, realEstateTaxesCents: d(2_500) } });
+    expect(map.get("wi_school_property_tax_credit")?.maxPotentialBenefitCents).toBe(30_000);
+    expect(map.get("wi_school_property_tax_credit")?.maxPotentialBenefitCents).toBe(directStateDeltaCents(baseline, probed, "WI"));
+
+    fc.assert(
+      fc.property(fc.integer({ min: 90_000, max: 200_000 }), fc.integer({ min: 18_000, max: 35_000 }), (wages, mortgage) => {
+        const run = discover(itemizerDraft("WI", "wholeDollar", wages, mortgage, 18_000));
+        const direct = calculateReturn({ ...run.input, scheduleA: { ...run.input.scheduleA, realEstateTaxesCents: d(2_500) } });
+        const reported = run.map.get("wi_school_property_tax_credit")?.maxPotentialBenefitCents ?? 0;
+        expect(reported).toBe(directStateDeltaCents(run.baseline, direct, "WI"));
+        expect(reported).toBeLessThanOrEqual(30_000);
+      }),
+      { numRuns: 10 },
+    );
+  });
+
+  it("separates 2026 MN charitable subtraction from federal OBBB non-itemizer charitable benefit", () => {
+    const reproDraft: TaxReturnInputDraft = {
+      taxYear: 2026,
+      filingStatus: "mfj",
+      state: "MN",
+      primaryAge: 40,
+      spouseAge: 39,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", state: "MN", box1WagesCents: d(150_000), box2FedWithheldCents: d(18_000) }],
+    };
+    const { input, baseline, map } = discover(reproDraft);
+    const probed = calculateReturn({ ...input, obbbDeductions: { nonItemizerCharitableCashCents: d(5_000) } });
+    expect(map.get("mn_charitable_subtraction")?.maxPotentialBenefitCents).toBe(10_200);
+    expect(map.get("mn_charitable_subtraction")?.maxPotentialBenefitCents).toBe(directStateDeltaCents(baseline, probed, "MN"));
+    expect(map.get("obbb_non_itemizer_charitable")?.maxPotentialBenefitCents).toBe(44_000);
+
+    fc.assert(
+      fc.property(fc.integer({ min: 80_000, max: 220_000 }), (wages) => {
+        const draft: TaxReturnInputDraft = {
+          ...reproDraft,
+          w2s: [{ id: "w1", owner: "primary", employer: "Co", state: "MN", box1WagesCents: d(wages), box2FedWithheldCents: d(18_000) }],
+        };
+        const run = discover(draft);
+        const direct = calculateReturn({ ...run.input, obbbDeductions: { nonItemizerCharitableCashCents: d(5_000) } });
+        expect(run.map.get("mn_charitable_subtraction")?.maxPotentialBenefitCents).toBe(directStateDeltaCents(run.baseline, direct, "MN"));
+      }),
+      { numRuns: 10 },
+    );
+  });
+
+  it("prevents cross-state spillover between part-year NJ and WI property tax probes", () => {
+    const reproDraft: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      partYearStates: [
+        { state: "NJ", residency: "part_year", apportionmentRatio: 0.5 },
+        { state: "WI", residency: "part_year", apportionmentRatio: 0.5 },
+      ],
+      primaryAge: 40,
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [
+        { id: "w1", owner: "primary", employer: "CoNJ", state: "NJ", box1WagesCents: d(50_000), box2FedWithheldCents: d(6_000) },
+        { id: "w2", owner: "primary", employer: "CoWI", state: "WI", box1WagesCents: d(50_000), box2FedWithheldCents: d(6_000) },
+      ],
+    };
+    const { input, baseline, map } = discover(reproDraft);
+    const probedNj = calculateReturn({ ...input, scheduleA: { ...input.scheduleA, realEstateTaxesCents: d(15_000) } });
+    const probedWi = calculateReturn({ ...input, scheduleA: { ...input.scheduleA, realEstateTaxesCents: d(2_500) } });
+    expect(map.get("nj_property_tax_benefit")?.maxPotentialBenefitCents).toBe(41_500);
+    expect(map.get("nj_property_tax_benefit")?.maxPotentialBenefitCents).toBe(directStateDeltaCents(baseline, probedNj, "NJ"));
+    expect(map.get("wi_school_property_tax_credit")?.maxPotentialBenefitCents).toBe(15_000);
+    expect(map.get("wi_school_property_tax_credit")?.maxPotentialBenefitCents).toBe(directStateDeltaCents(baseline, probedWi, "WI"));
+
+    fc.assert(
+      fc.property(fc.integer({ min: 35_000, max: 80_000 }), fc.integer({ min: 35_000, max: 80_000 }), (njWages, wiWages) => {
+        const draft: TaxReturnInputDraft = {
+          ...reproDraft,
+          w2s: [
+            { id: "w1", owner: "primary", employer: "CoNJ", state: "NJ", box1WagesCents: d(njWages), box2FedWithheldCents: d(6_000) },
+            { id: "w2", owner: "primary", employer: "CoWI", state: "WI", box1WagesCents: d(wiWages), box2FedWithheldCents: d(6_000) },
+          ],
+        };
+        const run = discover(draft);
+        const directNj = calculateReturn({ ...run.input, scheduleA: { ...run.input.scheduleA, realEstateTaxesCents: d(15_000) } });
+        const directWi = calculateReturn({ ...run.input, scheduleA: { ...run.input.scheduleA, realEstateTaxesCents: d(2_500) } });
+        expect(run.map.get("nj_property_tax_benefit")?.maxPotentialBenefitCents).toBe(directStateDeltaCents(run.baseline, directNj, "NJ"));
+        expect(run.map.get("wi_school_property_tax_credit")?.maxPotentialBenefitCents).toBe(
+          directStateDeltaCents(run.baseline, directWi, "WI"),
+        );
+      }),
+      { numRuns: 10 },
+    );
   });
 });
