@@ -1,11 +1,13 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { MutationTarget } from "../../formal/mutation/mutants.ts";
+import { MUTATION_TARGETS, type MutationTarget } from "../../formal/mutation/mutants.ts";
 import { buildReverseTaxImportGraph, selectTargetsForChangedFiles } from "../../formal/mutation/target-selection.ts";
 import type { Z3TargetManifestEntry } from "../../formal/mutation/z3-target-manifest.ts";
 import { type PrCheckPlan, type PrCheckStepPlan, planPrCheck } from "../../scripts/verify/pr-check-plan.js";
+import { planPrLanes } from "../../scripts/verify/pr-plan.js";
 import { runProperty, type SeededRng } from "../helpers/property-harness.js";
 
 const workspaces: string[] = [];
@@ -363,6 +365,11 @@ function normalizeChanged(files: readonly string[]): string[] {
 }
 
 describe("fail-closed mutation gate planning properties", () => {
+  const repoRoot = process.cwd();
+  const repoReverseGraph = buildReverseTaxImportGraph(repoRoot);
+  const hasTargetSelection = (candidates: readonly string[]): boolean =>
+    selectTargetsForChangedFiles(candidates, MUTATION_TARGETS, repoReverseGraph).targets.length > 0;
+
   it("plans full or diff-scoped fidelity commands deterministically for arbitrary changes and bases", () => {
     runProperty({
       name: "formal-mutation step triggers and fail-closed arguments match independent oracle",
@@ -379,7 +386,13 @@ describe("fail-closed mutation gate planning properties", () => {
         const changed = normalizeChanged(input.files);
         const triggered = input.diffFailed || changed.some(mutationTriggered);
         const scoped = !input.diffFailed && input.base.trim().length > 0;
-        const plan = planPrCheck({ base: input.base, changed: input.files, diffFailed: input.diffFailed, root: process.cwd() });
+        const plan = planPrCheck({
+          base: input.base,
+          changed: input.files,
+          diffFailed: input.diffFailed,
+          root: repoRoot,
+          hasTargetSelection,
+        });
         const mutation = step(plan, "formal-mutation");
         expect(mutation.skipped).toBe(!triggered);
         expect(step(plan, "formal-conservation").skipped).toBe(!triggered);
@@ -414,7 +427,13 @@ describe("fail-closed mutation gate planning properties", () => {
         return { files, base: rng.pick(["", "   ", "\t\t"]), diffFailed };
       },
       check: (input) => {
-        const plan = planPrCheck({ base: input.base, changed: input.files, diffFailed: input.diffFailed, root: process.cwd() });
+        const plan = planPrCheck({
+          base: input.base,
+          changed: input.files,
+          diffFailed: input.diffFailed,
+          root: repoRoot,
+          hasTargetSelection,
+        });
         const mutation = step(plan, "formal-mutation");
         expect(mutation.skipped).toBe(false);
         expect(mutation.commands.map((item) => item.args[0])).toEqual([
@@ -427,5 +446,106 @@ describe("fail-closed mutation gate planning properties", () => {
         expect(mutation.commands.flatMap((item) => item.args)).not.toContain("--changed-from");
       },
     });
+  });
+
+  it("aligns every target-selecting tracked file with CI coarse roots, planPrCheck, and planPrLanes while skipping return-merge", () => {
+    const coarseRootMatch = (file: string): boolean =>
+      file.startsWith("src/tax/") ||
+      file.startsWith("src/pipeline/") ||
+      file.startsWith("src/ai/native-pdf/") ||
+      file.startsWith("formal/") ||
+      file === "scripts/verify/shard-spec.ts";
+    const tracked = execFileSync("git", ["ls-files"], { cwd: repoRoot, encoding: "utf8" })
+      .split(/\r?\n/)
+      .filter((file) => file.length > 0);
+    const selecting = tracked.filter((file) => selectTargetsForChangedFiles([file], MUTATION_TARGETS, repoReverseGraph).targets.length > 0);
+    expect(selecting.length).toBeGreaterThan(0);
+
+    for (const file of selecting) {
+      expect(coarseRootMatch(file), `${file} must match formal-mutation-oracles coarse roots`).toBe(true);
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root: repoRoot, hasTargetSelection });
+      expect(step(plan, "formal-mutation").skipped, `${file} must enable formal-mutation`).toBe(false);
+      expect(step(plan, "formal-conservation").skipped, `${file} must enable formal-conservation`).toBe(false);
+      expect(step(plan, "formal-z3").skipped, `${file} formal-z3`).toBe(file === "scripts/verify/shard-spec.ts");
+    }
+
+    const unreferenced = "src/pipeline/return-merge.ts";
+    expect(selectTargetsForChangedFiles([unreferenced], MUTATION_TARGETS, repoReverseGraph).targets).toEqual([]);
+    const unreferencedPlan = planPrCheck({ base: "origin/main", changed: [unreferenced], root: repoRoot, hasTargetSelection });
+    expect(step(unreferencedPlan, "formal-mutation").skipped).toBe(true);
+    expect(step(unreferencedPlan, "formal-conservation").skipped).toBe(true);
+    expect(step(unreferencedPlan, "formal-z3").skipped).toBe(true);
+
+    const transitiveLanes = planPrLanes({ base: "origin/main", changed: ["src/pipeline/dedupe-w2.ts"], affected: null, root: repoRoot });
+    expect(transitiveLanes.run_mutation).toBe(true);
+    const nativePdfLanes = planPrLanes({
+      base: "origin/main",
+      changed: ["src/ai/native-pdf/native-pdf-summary-evidence.ts"],
+      affected: null,
+      root: repoRoot,
+    });
+    expect(nativePdfLanes.run_mutation).toBe(true);
+    const unreferencedLanes = planPrLanes({ base: "origin/main", changed: [unreferenced], affected: null, root: repoRoot });
+    expect(unreferencedLanes.run_mutation).toBe(false);
+  });
+
+  it("reports needed=true/false from the target-selection CLI for transitive helpers, shard-spec, unreferenced files, and bad refs", () => {
+    const dir = workspace();
+    const git = (args: readonly string[]): string =>
+      execFileSync("git", args, {
+        cwd: dir,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "Test",
+          GIT_AUTHOR_EMAIL: "test@example.com",
+          GIT_COMMITTER_NAME: "Test",
+          GIT_COMMITTER_EMAIL: "test@example.com",
+        },
+      }).trim();
+    const write = (rel: string, content: string): void => {
+      mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      writeFileSync(path.join(dir, rel), content);
+    };
+    git(["init", "-q"]);
+    write("src/pipeline/dedupe-w2.ts", "export const w2 = 1;\n");
+    write("src/pipeline/dedupe.ts", 'import { w2 } from "./dedupe-w2.js";\nexport const dedupe = w2;\n');
+    write("src/pipeline/return-merge.ts", "export const merge = 1;\n");
+    write("scripts/verify/shard-spec.ts", "export const shard = 1;\n");
+    git(["add", "."]);
+    git(["commit", "-q", "-m", "base"]);
+    const baseSha = git(["rev-parse", "HEAD"]);
+
+    const runCli = (ref: string) =>
+      spawnSync("bun", [path.join(repoRoot, "formal/mutation/target-selection.ts"), "--changed-from", ref, "--root", dir], {
+        cwd: repoRoot,
+        encoding: "utf8",
+      });
+
+    write("src/pipeline/return-merge.ts", "export const merge = 2;\n");
+    git(["add", "src/pipeline/return-merge.ts"]);
+    git(["commit", "-q", "-m", "unreferenced"]);
+    const unrefRun = runCli(baseSha);
+    expect(unrefRun.status, unrefRun.stderr).toBe(0);
+    expect(unrefRun.stdout.trim()).toBe("needed=false");
+
+    const afterUnref = git(["rev-parse", "HEAD"]);
+    write("src/pipeline/dedupe-w2.ts", "export const w2 = 2;\n");
+    git(["add", "src/pipeline/dedupe-w2.ts"]);
+    git(["commit", "-q", "-m", "transitive"]);
+    const transRun = runCli(afterUnref);
+    expect(transRun.status, transRun.stderr).toBe(0);
+    expect(transRun.stdout.trim()).toBe("needed=true");
+
+    const afterTrans = git(["rev-parse", "HEAD"]);
+    write("scripts/verify/shard-spec.ts", "export const shard = 2;\n");
+    git(["add", "scripts/verify/shard-spec.ts"]);
+    git(["commit", "-q", "-m", "shard-spec"]);
+    const shardRun = runCli(afterTrans);
+    expect(shardRun.status, shardRun.stderr).toBe(0);
+    expect(shardRun.stdout.trim()).toBe("needed=true");
+
+    const badRefRun = runCli("deadbeefdeadbeefdeadbeefdeadbeefdeadbeef");
+    expect(badRefRun.status).not.toBe(0);
   });
 });

@@ -1,6 +1,12 @@
 import { sumSafeCents } from "../../tax/core/money.js";
-import { form1040Line38PenaltyCents, form1040LineLabels, form1040NetBalanceCents } from "../../tax/index.js";
+import { form1040DeductionLines, form1040Line38PenaltyCents, form1040LineLabels, form1040NetBalanceCents } from "../../tax/index.js";
 import type { Federal1040Result } from "../../tax/results.js";
+
+const DEDUCTION_STEPS = {
+  nonItemizerCharitable: { label: "Charitable deduction (non-itemizers)", editor: "review-section-obbb" },
+  scheduleOneA: { label: "Schedule 1-A deductions", editor: "review-section-obbb" },
+  qbi: { label: "Qualified business income deduction", editor: "review-section-business-rentals" },
+} as const;
 
 type Step = { label: string; start: number; end: number; line: string; editor?: string; tone: "total" | "subtract" | "add" };
 
@@ -15,8 +21,6 @@ function change(label: string, start: number, end: number, line: string, editor?
 export function buildTaxWaterfall(fed: Federal1040Result) {
   const f1040Lines = form1040LineLabels(fed.taxYear);
   const afterBaseDeduction = sumSafeCents([fed.agiCents, -fed.deductionCents]);
-  const afterAdditionalDeductions = sumSafeCents([afterBaseDeduction, -fed.obbbDeductionsCents]);
-  const beforeFloor = sumSafeCents([afterAdditionalDeductions, -fed.qbiDeductionCents]);
   const taxBeforeCredits = sumSafeCents([fed.incomeTaxCents, fed.amtCents, fed.excessAptcRepaymentCents]);
   const additionalTaxes = sumSafeCents([
     fed.seTaxCents,
@@ -43,15 +47,15 @@ export function buildTaxWaterfall(fed: Federal1040Result) {
       "review-section-obbb",
     ),
   ];
-  if (fed.obbbDeductionsCents !== 0) {
-    income.push(change("Schedule 1-A deductions", afterBaseDeduction, afterAdditionalDeductions, "15", "review-section-obbb"));
+  let running = afterBaseDeduction;
+  for (const row of form1040DeductionLines(fed)) {
+    if (row.cents === 0) continue;
+    const next = sumSafeCents([running, -row.cents]);
+    const step = DEDUCTION_STEPS[row.kind];
+    income.push(change(step.label, running, next, row.line, step.editor));
+    running = next;
   }
-  if (fed.qbiDeductionCents !== 0) {
-    income.push(
-      change("Qualified business income deduction", afterAdditionalDeductions, beforeFloor, "15", "review-section-business-rentals"),
-    );
-  }
-  if (beforeFloor < 0) income.push(change("Taxable income floor", beforeFloor, fed.taxableIncomeCents, "15"));
+  if (running < 0) income.push(change("Taxable income floor", running, fed.taxableIncomeCents, "15"));
   income.push(total("Taxable income", fed.taxableIncomeCents, "15"));
 
   const tax: Step[] = [
@@ -69,7 +73,7 @@ export function buildTaxWaterfall(fed: Federal1040Result) {
     change("Federal withholding", -fed.totalTaxCents, afterWithholding, "25d"),
     change("Estimated payments", afterWithholding, afterEstimatedPayments, "33", "review-section-manual"),
     change("Refundable credits", afterEstimatedPayments, fed.refundOrOwedCents, "33", "review-section-dependents"),
-    ...(penaltyCents > 0 ? [change("Estimated tax penalty", fed.refundOrOwedCents, netCents, netCents < 0 ? "37" : "34")] : []),
+    ...(penaltyCents > 0 ? [change("Estimated tax penalty", fed.refundOrOwedCents, netCents, "38")] : []),
     total(netCents > 0 ? "Refund" : netCents < 0 ? "Balance due" : "No refund or balance due", netCents, netCents < 0 ? "37" : "34"),
   ];
 
