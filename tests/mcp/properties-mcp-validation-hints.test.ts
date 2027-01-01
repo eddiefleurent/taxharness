@@ -375,4 +375,65 @@ describe("shared MCP validation hints parity", () => {
     expect(ValidKeysSchema.parse(amendPayload.validKeys)["form8863.students"]).toEqual(expectedStudentKeys);
     expect(amendPayload.hint).toBe(expectedHint);
   });
+
+  it("reports root-level invalid input paths as the argument prefix instead of a synthetic root segment", async () => {
+    const nullRootValue = fc.constant<null>(null);
+    const otherRootValues = fc.constantFrom<unknown>(7, "invalid", true, []);
+    await fc.assert(
+      fc.asyncProperty(nullRootValue, otherRootValues, async (nullValue, otherValue) => {
+        for (const badValue of [nullValue, otherValue]) {
+          const amendResult = await amendReturn({
+            input: badValue,
+            amendment: { original: BASE_INPUT, explanation: "Update education credit." },
+          });
+          expect(amendResult.isError).toBe(true);
+          const amendPayload = payloadOf(amendResult);
+          expect(amendPayload.error).toBe("Invalid corrected return input.");
+          const amendIssues = IssuesSchema.parse(amendPayload.issues);
+          expect(amendIssues.length).toBeGreaterThan(0);
+          expect(amendIssues.every((issue) => issue.path === "input")).toBe(true);
+
+          const toolCases: Array<{ name: string; result: McpToolCallResult; expectedPath: string }> = [
+            {
+              name: "taxharness_explain_line",
+              result: dispatchToolCall("taxharness_explain_line", { input: badValue }),
+              expectedPath: "input",
+            },
+            {
+              name: "taxharness_check_gaps",
+              result: dispatchToolCall("taxharness_check_gaps", { input: badValue }),
+              expectedPath: "input",
+            },
+            {
+              name: "taxharness_diff_returns(before)",
+              result: dispatchToolCall("taxharness_diff_returns", { before: { input: badValue }, after: { input: BASE_INPUT } }),
+              expectedPath: "before.input",
+            },
+            {
+              name: "taxharness_diff_returns(after)",
+              result: dispatchToolCall("taxharness_diff_returns", { before: { input: BASE_INPUT }, after: { input: badValue } }),
+              expectedPath: "after.input",
+            },
+          ];
+
+          for (const entry of toolCases) {
+            expect(entry.result.isError, entry.name).toBe(true);
+            const payload = payloadOf(entry.result);
+            expect(payload.error, entry.name).toBe("Invalid TaxReturnInput");
+            const issues = IssuesSchema.parse(payload.issues);
+            expect(issues.length, entry.name).toBeGreaterThan(0);
+            expect(
+              issues.every((issue) => issue.path === entry.expectedPath),
+              entry.name,
+            ).toBe(true);
+            expect(
+              issues.some((issue) => issue.path.endsWith(".root")),
+              entry.name,
+            ).toBe(false);
+          }
+        }
+      }),
+      { numRuns: 4 },
+    );
+  });
 });

@@ -207,7 +207,10 @@ export async function amendReturn(
       return toolResult(
         {
           error: "Invalid corrected return input.",
-          issues: sanitized.map((issue) => ({ ...issue, path: issue.path ? `input.${issue.path}` : "input" })),
+          issues: sanitizeIssues(
+            input.error.issues.map((issue) => ({ path: ["input", ...issue.path].join("."), message: issue.message })),
+            callerLabels,
+          ),
           ...validationHintFields(sanitized),
         },
         true,

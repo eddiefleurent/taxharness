@@ -14,7 +14,12 @@ export function invalidTaxInputResult(
 ): McpToolCallResult {
   const sanitized = sanitizeIssues(rawIssues, labels);
   const hints = validationHintFields(sanitized);
-  const issues = pathPrefix ? sanitized.map((issue) => ({ ...issue, path: `${pathPrefix}.${issue.path}` })) : sanitized;
+  const issues = pathPrefix
+    ? sanitizeIssues(
+        rawIssues.map((issue) => ({ ...issue, path: !issue.path || issue.path === "root" ? pathPrefix : `${pathPrefix}.${issue.path}` })),
+        labels,
+      )
+    : sanitized;
   return toolResult({ error: "Invalid TaxReturnInput", issues, ...hints }, true);
 }
 
