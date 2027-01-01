@@ -12,7 +12,11 @@ const flooredCheck = (label: string, left: readonly LineSumTerm[], right: readon
 
 const mdIncomeColumnChecks = (label: "Col A" | "Col C", idx: 0 | 2): readonly LineSumCheck[] => [
   sumCheck(`${label} Line 3 = Line 1 + Line 2`, [term(R.totalIncome[idx])], [term(R.federalAgi[idx]), term(R.additions[idx])]),
-  sumCheck(`${label} Line 5 = Line 3 - Line 4`, [term(R.mdAgi[idx])], [term(R.totalIncome[idx]), term(R.subtractions[idx], -1)]),
+  flooredCheck(
+    `${label} Line 5 = max(0, Line 3 - Line 4)`,
+    [term(R.mdAgi[idx])],
+    [term(R.totalIncome[idx]), term(R.subtractions[idx], -1)],
+  ),
   flooredCheck(`${label} Line 7 = max(0, Line 5 - Line 6)`, [term(R.netIncome[idx])], [term(R.mdAgi[idx]), term(R.deduction[idx], -1)]),
 ];
 

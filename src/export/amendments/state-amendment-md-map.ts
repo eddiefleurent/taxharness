@@ -72,18 +72,28 @@ type Md502XColumn = Record<keyof typeof MD_502X_ROWS | "marylandTax", number>;
 
 const wholeCents = roundToWholeDollarsCents;
 
+function footToRoundedTotal<K extends string>(exactCents: Record<K, number>): { amounts: Record<K, number>; totalCents: number } {
+  let runningCents = 0;
+  let printedCents = 0;
+  const amounts = { ...exactCents };
+  for (const key in exactCents) {
+    runningCents = sumSafeCents([runningCents, exactCents[key]]);
+    const nextPrintedCents = wholeCents(runningCents);
+    amounts[key] = sumSafeCents([nextPrintedCents, -printedCents]);
+    printedCents = nextPrintedCents;
+  }
+  return { amounts, totalCents: printedCents };
+}
+
 function md502XColumn(s: StateReturnResult, r: TaxCalculationResult): Md502XColumn {
-  const { additionsTotal, additionsAndAgi, subtractions15, mdAgi } = md502SubtractionLines(s, r);
+  const { additionsTotal, additionsAndAgi, mdAgi } = md502SubtractionLines(s, r);
   const t = md502TaxSummary(s);
   const federalAgi = wholeCents(r.federal.agiCents);
   const rawAdditions = wholeCents(additionsTotal);
   const totalIncome = additionsTotal === 0 ? federalAgi : wholeCents(additionsAndAgi);
   const additions = totalIncome === sumSafeCents([federalAgi, rawAdditions]) ? rawAdditions : sumSafeCents([totalIncome, -federalAgi]);
-  const rawSubtractions = wholeCents(subtractions15);
-  const rawMdAgi = wholeCents(mdAgi);
-  const subtractions =
-    rawMdAgi === sumSafeCents([totalIncome, -rawSubtractions]) ? rawSubtractions : Math.max(0, sumSafeCents([totalIncome, -rawMdAgi]));
-  const mdAgiWhole = sumSafeCents([totalIncome, -subtractions]);
+  const mdAgiWhole = wholeCents(mdAgi);
+  const subtractions = Math.max(0, sumSafeCents([totalIncome, -mdAgiWhole]));
   const deduction = wholeCents(stateLineCents(s, "17") ?? 0);
   const netIncome = Math.max(0, sumSafeCents([mdAgiWhole, -deduction]));
   const eitcRefundableRaw = stateLineCents(s, "44") ?? 0;
@@ -91,20 +101,14 @@ function md502XColumn(s: StateReturnResult, r: TaxCalculationResult): Md502XColu
   const remainingRefundableRaw = Math.max(0, sumSafeCents([totalRefundableRaw, -eitcRefundableRaw]));
   const passThroughPaymentsRaw = Math.max(0, Math.min(ptetCreditTotalCentsOf(s), remainingRefundableRaw));
   const refundableCreditsRaw = Math.max(0, sumSafeCents([remainingRefundableRaw, -passThroughPaymentsRaw]));
-  const withholding = wholeCents(sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]));
-  const estimatedPayments = wholeCents(s.estimatedPaymentsCents);
-  const nonresidentWithholding = 0;
-  const refundableEitc = wholeCents(eitcRefundableRaw);
-  const passThroughPayments = wholeCents(passThroughPaymentsRaw);
-  const refundableCredits = wholeCents(refundableCreditsRaw);
-  const totalPayments = sumSafeCents([
-    withholding,
-    estimatedPayments,
-    nonresidentWithholding,
-    refundableEitc,
-    passThroughPayments,
-    refundableCredits,
-  ]);
+  const { amounts: payments, totalCents: totalPayments } = footToRoundedTotal({
+    passThroughPayments: passThroughPaymentsRaw,
+    refundableEitc: eitcRefundableRaw,
+    refundableCredits: refundableCreditsRaw,
+    nonresidentWithholding: 0,
+    withholding: sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]),
+    estimatedPayments: s.estimatedPaymentsCents,
+  });
   return {
     federalAgi,
     additions,
@@ -125,12 +129,7 @@ function md502XColumn(s: StateReturnResult, r: TaxCalculationResult): Md502XColu
     totalTax: t.totalTax34,
     contributions: 0,
     totalWithContributions: t.totalTax34,
-    withholding,
-    estimatedPayments,
-    nonresidentWithholding,
-    refundableEitc,
-    passThroughPayments,
-    refundableCredits,
+    ...payments,
     totalPayments,
   };
 }

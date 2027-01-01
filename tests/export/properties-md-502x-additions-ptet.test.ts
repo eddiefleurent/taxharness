@@ -16,6 +16,7 @@ interface Md502XInputParams {
   ptetCents: number;
   withheldCents: number;
   estimatedCents: number;
+  scheduleCCents?: number;
 }
 
 const parseDollars = (text: Record<string, string>, field: string): number => Number((text[field] ?? "0").trim());
@@ -68,6 +69,7 @@ function buildMdInput(p: Md502XInputParams) {
             },
           ]
         : [],
+    scheduleCNetProfitCents: p.scheduleCCents ?? 0,
     stateEstimatedPaymentsCents: p.estimatedCents > 0 ? { MD: p.estimatedCents } : {},
   });
 }
@@ -155,8 +157,8 @@ describe("Maryland Form 502X additions, PTET Line 15c, and line-sum verification
     expect(verifyReconciliation(entry, entry.values)).toBeUndefined();
   });
 
-  it("foots Columns A/B/C, additions, PTET Line 15c, payments, and settlement in both wholeDollar and cents modes", () => {
-    fc.assert(
+  it("foots Columns A/B/C, additions, PTET Line 15c, payments, and settlement in both wholeDollar and cents modes", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom<RoundingMode>("wholeDollar", "cents"),
         fc.integer({ min: 0, max: 1_500_099 }),
@@ -218,7 +220,7 @@ describe("Maryland Form 502X additions, PTET Line 15c, and line-sum verification
             const l6 = parseDollars(t, R.deduction[idx]);
             const l7 = parseDollars(t, R.netIncome[idx]);
             expect(l1 + l2).toBe(l3);
-            expect(l3 - l4).toBe(l5);
+            expect(Math.max(0, l3 - l4)).toBe(l5);
             expect(Math.max(0, l5 - l6)).toBe(l7);
           }
 
@@ -270,8 +272,84 @@ describe("Maryland Form 502X additions, PTET Line 15c, and line-sum verification
     );
   });
 
-  it("rejects $1 drift on every checked income, payment, and settlement field via verifyReconciliation line-sum checks", () => {
-    fc.assert(
+  it("prints Line 21 as the rounded combined payments, not the sum of separately rounded payments", async () => {
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 300_099 }),
+        fc.integer({ min: 0, max: 200_099 }),
+        fc.integer({ min: 0, max: 200_099 }),
+        (withheldCents, estimatedCents, ptetCents) => {
+          const params: Md502XInputParams = {
+            roundingMode: "cents",
+            wagesCents: 7_500_000,
+            k1OrdinaryCents: 500_000,
+            muniInterestCents: 0,
+            ptetCents,
+            withheldCents,
+            estimatedCents,
+          };
+          const { entry } = runMd502XAmendment(params, { ...params, wagesCents: 8_000_000 }, 0, 0);
+          const t = entry.values.text;
+          const R = MD_502X_ROWS;
+          const components = [
+            [R.withholding, withheldCents],
+            [R.estimatedPayments, estimatedCents],
+            [R.passThroughPayments, ptetCents],
+          ] as const;
+
+          for (const idx of [0, 2] as const) {
+            expect(parseDollars(t, R.totalPayments[idx])).toBe(roundDollars(withheldCents + estimatedCents + ptetCents));
+            let printedSum = 0;
+            for (const [row, cents] of components) {
+              const printed = parseDollars(t, row[idx]);
+              printedSum += printed;
+              expect(Math.abs(printed * 100 - cents)).toBeLessThan(100);
+              if (cents === 0) expect(printed).toBe(0);
+            }
+            expect(printedSum).toBe(parseDollars(t, R.totalPayments[idx]));
+          }
+          expect(verifyReconciliation(entry, entry.values)).toBeUndefined();
+        },
+      ),
+      { numRuns: 30 },
+    );
+  });
+
+  it("floors original Maryland AGI at $0 after a business loss so Column B shows only the true increase", async () => {
+    await fc.assert(
+      fc.property(
+        fc.constantFrom<RoundingMode>("wholeDollar", "cents"),
+        fc.integer({ min: 100, max: 50_000 }),
+        fc.integer({ min: 6_000_000, max: 12_000_000 }),
+        (roundingMode, lossDollars, correctedWagesCents) => {
+          const params: Md502XInputParams = {
+            roundingMode,
+            wagesCents: 0,
+            k1OrdinaryCents: 0,
+            muniInterestCents: 0,
+            ptetCents: 0,
+            withheldCents: 0,
+            estimatedCents: 0,
+            scheduleCCents: -lossDollars * 100,
+          };
+          const { entry } = runMd502XAmendment(params, { ...params, wagesCents: correctedWagesCents }, 0, 0);
+          const t = entry.values.text;
+          const R = MD_502X_ROWS;
+
+          expect(parseDollars(t, R.federalAgi[0])).toBe(-lossDollars);
+          expect(parseDollars(t, R.subtractions[0])).toBe(0);
+          expect(parseDollars(t, R.mdAgi[0])).toBe(0);
+          expect(parseDollars(t, R.mdAgi[1])).toBe(parseDollars(t, R.mdAgi[2]));
+          expect(parseDollars(t, R.mdAgi[2])).toBeGreaterThan(0);
+          expect(verifyReconciliation(entry, entry.values)).toBeUndefined();
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
+
+  it("rejects $1 drift on every checked income, payment, and settlement field via verifyReconciliation line-sum checks", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 100, max: 5_000 }),
         fc.integer({ min: 100, max: 3_000 }),
