@@ -22,10 +22,12 @@ export const COMPACT_SCHEMA_CONVENTIONS =
   "Integers with no stated minimum/maximum are limited to the JS safe-integer range; objects accept only listed properties unless additionalProperties is given; $ref points into $defs. Pass raw: true for unabridged JSON Schema.";
 
 export const SIGNATURE_SCHEMA_CONVENTIONS =
-  'Integers are integer cents unless noted; only listed properties are accepted; $ref points into $defs. Pass detail: "full" or raw: true for descriptions, defaults and limits.';
+  'Integers are integer cents unless noted; only listed properties are accepted; $ref points into $defs. Pass detail: "full" or raw: true for full descriptions, defaults and limits.';
+
+const STATUTORY_DESCRIPTION_PATTERN =
+  /FLSA|premium half|not gross overtime|statutory|IRC|§|U\.S\.C\.|O\.C\.G\.A\.|RCW|R&TC|M\.G\.L\.|Minn\. Stat|Wis\. Stat\.|Ind\. Code|NOT cents|micro-dollars/i;
 
 const SIGNATURE_DROP_KEYS = new Set([
-  "description",
   "default",
   "minLength",
   "maxLength",
@@ -48,6 +50,10 @@ function signatureNode(node: unknown): unknown {
   if (!isRecord(node)) return node;
   const out: JsonSchema = {};
   for (const [key, value] of Object.entries(node)) {
+    if (key === "description") {
+      if (typeof value === "string" && STATUTORY_DESCRIPTION_PATTERN.test(value)) out[key] = value;
+      continue;
+    }
     if (SIGNATURE_DROP_KEYS.has(key)) continue;
     if (SCHEMA_NAME_MAPS.has(key) && isRecord(value)) {
       out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, signatureNode(child)]));
