@@ -1,7 +1,7 @@
 import { FORM_1040_FIELDS, SCHEDULE_1_FIELDS, SCHEDULE_2_FIELDS, SCHEDULE_D_FIELDS } from "../../../src/export/federal/irs-field-maps.js";
 import { form8853Schedule1Line8eCents } from "../../../src/export/schedule-descriptors.js";
 import { type FilingLine, buildFilingTransferSheet } from "../../../src/export/transfer-sheet.js";
-import { form1040LineLabels } from "../../../src/tax/core/form-1040-lines.js";
+import { form1040LineLabels, form8962ExcessAptcRepaymentLine } from "../../../src/tax/core/form-1040-lines.js";
 import type { TaxCalculationResult } from "../../../src/tax/engine.js";
 import { form1040BalanceLines } from "../../../src/tax/form-1040-balance.js";
 import { readBreakAmounts } from "./form1040-and-8949-checks.js";
@@ -221,7 +221,12 @@ export function checkTransferSheet(
     checkPair("8962 L24", mustLine("Form 8962", "24"), BigInt(f.form8962.totalPtcCents));
     checkPair("8962 L25", mustLine("Form 8962", "25"), BigInt(f.form8962.totalAptcCents));
     checkPair("8962 L26", mustLine("Form 8962", "26 (Sch 3 L9)"), BigInt(f.netPremiumTaxCreditCents));
-    checkPair("8962 L29", mustLine("Form 8962", "29 (Sch 2 L1a)"), BigInt(f.excessAptcRepaymentCents));
+    const f8962RepaymentLine = form8962ExcessAptcRepaymentLine(f.taxYear);
+    checkPair(
+      `8962 L${f8962RepaymentLine}`,
+      mustLine("Form 8962", `${f8962RepaymentLine} (Sch 2 L1a)`),
+      BigInt(f.excessAptcRepaymentCents),
+    );
   }
   checkPair(
     "31",
@@ -235,7 +240,7 @@ export function checkTransferSheet(
   checkPair("Sch 2 L4", optLine("Form 1040", "Sch 2 L4"), BigInt(f.seTaxCents), s2?.(SCHEDULE_2_FIELDS.line4SelfEmploymentTax));
   checkPair("Sch 2 L8", optLine("Form 1040", "Sch 2 L8"), f5329Total, s2?.(SCHEDULE_2_FIELDS.line8AdditionalRetirementTax));
   checkPair("Sch 2 L13", optLine("Form 1040", "Sch 2 L13"), BigInt(f.uncollectedFicaTaxCents), s2?.(SCHEDULE_2_FIELDS.line13UncollectedFicaTax));
-  checkPair("24", mustLine("Form 1040", "24"), BigInt(f.totalTaxCents), f1040(F.line24TotalTax));
+  checkPair(f1040Lines.totalTax, mustLine("Form 1040", f1040Lines.totalTax), BigInt(f.totalTaxCents), f1040(F.line24TotalTax));
   checkPair("33", mustLine("Form 1040", "33"), BigInt(f.totalPaymentsCents), f1040(F.line33TotalPayments));
   if (f.refundOrOwedCents >= 0) checkPair("34", mustLine("Form 1040", "34"), BigInt(f.refundOrOwedCents), f1040(F.line34Overpayment));
   const owed37 = BigInt(form1040BalanceLines(f).owedCents);

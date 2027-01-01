@@ -118,7 +118,7 @@ export function checkTransferSheet(violations: LawViolation[], caseId: string, r
   check("reconcile-1040-line12", "Form 1040", f1040Lines.deduction, f.deductionCents);
   check("reconcile-1040-line15", "Form 1040", "15", f.taxableIncomeCents);
   check("reconcile-1040-line16", "Form 1040", "16", f.incomeTaxCents);
-  check("reconcile-1040-line24", "Form 1040", "24", f.totalTaxCents);
+  check("reconcile-1040-line24", "Form 1040", f1040Lines.totalTax, f.totalTaxCents);
   check("reconcile-1040-line25d", "Form 1040", "25d", f.totalWithheldCents);
   check("reconcile-1040-line26", "Form 1040", "26", f.estimatedPaymentsCents);
   check("reconcile-1040-line33", "Form 1040", "33", f.totalPaymentsCents);
@@ -138,7 +138,7 @@ export function checkTransferSheet(violations: LawViolation[], caseId: string, r
   if (rowAmount(rows, "Form 1040", "31") !== undefined) {
     check("reconcile-schedule3-line13", "Form 1040", "31", f.excessSocialSecurityCreditCents + f.netPremiumTaxCreditCents);
   }
-  if (rowAmount(rows, "Form 1040", "32") !== undefined) {
+  if (rowAmount(rows, "Form 1040", f1040Lines.otherPayments) !== undefined) {
     const otherPayments =
       f.excessSocialSecurityCreditCents +
       f.netPremiumTaxCreditCents +
@@ -146,7 +146,7 @@ export function checkTransferSheet(violations: LawViolation[], caseId: string, r
       f.additionalChildTaxCreditCents +
       f.educationRefundableCreditCents +
       breaks.adoptionRefundableCreditCents;
-    check("reconcile-schedule3-line14", "Form 1040", "32", otherPayments);
+    check("reconcile-schedule3-line14", "Form 1040", f1040Lines.otherPayments, otherPayments);
   }
   if (f.scheduleCNetProfitCents !== 0) check("reconcile-schedule1-line3", "Form 1040", "Sch 1 L3", f.scheduleCNetProfitCents);
   if (f.form4797OrdinaryLossCents !== 0) check("reconcile-schedule1-line4", "Form 1040", "Sch 1 L4", f.form4797OrdinaryLossCents);
