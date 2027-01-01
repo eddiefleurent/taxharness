@@ -438,14 +438,17 @@ jobs:
         run: |
           set -euo pipefail
           base_sha="$(git merge-base "origin/${PR_BASE_REF}" HEAD)"
-          git_args=()
+          missing="$(git rev-list --objects --missing=print --no-walk "$base_sha" | awk '/^\?/ { print substr($1, 2) }')"
+          if [ -z "$missing" ]; then
+            exit 0
+          fi
+          git_args=(-c fetch.negotiationAlgorithm=noop)
           if [ -n "${GH_TOKEN:-}" ]; then
             auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
-            git_args=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
+            git_args+=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
           fi
-          git rev-list --objects --missing=print --no-walk "$base_sha" \
-            | awk '/^\?/ { print substr($1, 2) }' \
-            | xargs -r git ${git_args[@]+"${git_args[@]}"} fetch --no-tags --no-write-fetch-head origin
+          printf '%s\n' "$missing" \
+            | git "${git_args[@]}" fetch --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin origin
 
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
@@ -1250,14 +1253,17 @@ jobs:
             exit 0
           fi
           base_sha="$(git merge-base "$base_ref" HEAD)"
-          git_args=()
+          missing="$(git rev-list --objects --missing=print --no-walk "$base_sha" | awk '/^\?/ { print substr($1, 2) }')"
+          if [ -z "$missing" ]; then
+            exit 0
+          fi
+          git_args=(-c fetch.negotiationAlgorithm=noop)
           if [ -n "${GH_TOKEN:-}" ]; then
             auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
-            git_args=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
+            git_args+=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
           fi
-          git rev-list --objects --missing=print --no-walk "$base_sha" \
-            | awk '/^\?/ { print substr($1, 2) }' \
-            | xargs -r git ${git_args[@]+"${git_args[@]}"} fetch --no-tags --no-write-fetch-head origin
+          printf '%s\n' "$missing" \
+            | git "${git_args[@]}" fetch --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin origin
 
       - name: Check coarse mutation roots before Bun setup
         id: check-roots
@@ -1406,14 +1412,17 @@ jobs:
             exit 0
           fi
           base_sha="$(git merge-base "$base_ref" HEAD)"
-          git_args=()
+          missing="$(git rev-list --objects --missing=print --no-walk "$base_sha" | awk '/^\?/ { print substr($1, 2) }')"
+          if [ -z "$missing" ]; then
+            exit 0
+          fi
+          git_args=(-c fetch.negotiationAlgorithm=noop)
           if [ -n "${GH_TOKEN:-}" ]; then
             auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
-            git_args=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
+            git_args+=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
           fi
-          git rev-list --objects --missing=print --no-walk "$base_sha" \
-            | awk '/^\?/ { print substr($1, 2) }' \
-            | xargs -r git ${git_args[@]+"${git_args[@]}"} fetch --no-tags --no-write-fetch-head origin
+          printf '%s\n' "$missing" \
+            | git "${git_args[@]}" fetch --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin origin
 
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
