@@ -187,6 +187,8 @@ def safe_harbor_calculators_sync_cases() -> list[dict]:
             (dict(electSafeHarbor=True, unadjustedBuildingBasisCents=20_000_000, averageAnnualGrossReceiptsCents=50_000_000, qualifyingMaintenanceAndImprovementsCents=300_050), 100_000),
             (dict(electSafeHarbor=True, unadjustedBuildingBasisCents=20_000_000, averageAnnualGrossReceiptsCents=50_000_000, qualifyingMaintenanceAndImprovementsCents=300_000), 100_000),
             (dict(electSafeHarbor=True, unadjustedBuildingBasisCents=20_000_000, averageAnnualGrossReceiptsCents=50_000_000, qualifyingMaintenanceAndImprovementsCents=300_001), 100_000),
+            (dict(electSafeHarbor=True, unadjustedBuildingBasisCents=20_000_000, averageAnnualGrossReceiptsCents=50_000_000, qualifyingMaintenanceAndImprovementsCents=1), 0),
+            (dict(electSafeHarbor=True, unadjustedBuildingBasisCents=1, averageAnnualGrossReceiptsCents=50_000_000, qualifyingMaintenanceAndImprovementsCents=100), 0),
         ):
             cases.append(dict(kind="safeHarborAllowed", mode=mode, sh=sh, other=other, useDefaultLine=mode == "cents"))
     for amount, rdays, tdays in (
@@ -196,6 +198,8 @@ def safe_harbor_calculators_sync_cases() -> list[dict]:
         (10_000, 100, 0),
         (10_000, 200, 200),
         (10_000, 250, 200),
+        (1, 200, 200),
+        (10_000, 1, 1),
         (101, 1, 2),
         (100, 1, 3),
         (100, 2, 3),
@@ -246,12 +250,11 @@ def safe_harbor_calculators_sync_expected(case: dict) -> dict:
 
 def replay_safe_harbor_calculators() -> None:
     cases = safe_harbor_calculators_sync_cases()
-    payload = [{"case": c, "expected": safe_harbor_calculators_sync_expected(c)} for c in cases]
     runner = Path(__file__).with_name("bun_sync_safe_harbor_calculators.js")
     try:
         result = subprocess.run(
             ["bun", str(runner)],
-            input=json.dumps(payload),
+            input=json.dumps(cases),
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -259,6 +262,13 @@ def replay_safe_harbor_calculators() -> None:
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CheckError(3, f"safe-harbor-calculators Bun replay failed: {exc}") from exc
-    if result.returncode or result.stdout.strip() != str(len(cases)):
-        raise CheckError(3, f"safe-harbor-calculators engine drift: {result.stderr or result.stdout}")
+    if result.returncode:
+        raise CheckError(3, f"safe-harbor-calculators Bun replay failed: {result.stderr or result.stdout}")
+    rows = json.loads(result.stdout)
+    if len(rows) != len(cases):
+        raise CheckError(3, f"safe-harbor-calculators incomplete replay: {len(rows)} of {len(cases)} rows")
+    for case, got in zip(cases, rows, strict=True):
+        want = safe_harbor_calculators_sync_expected(case)
+        if json.dumps(got, sort_keys=True) != json.dumps(want, sort_keys=True):
+            raise CheckError(3, f"safe-harbor-calculators engine drift {case}: engine {got} model {want}")
     print(f"  safe-harbor-calculators replay: {len(cases)} engine cases")

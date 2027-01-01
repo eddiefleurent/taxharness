@@ -95,16 +95,17 @@ describe.skipIf(!HAS_TEMPLATES)("Form 8582 Parts VI-VIII on the official 2025 PD
           for (const row of rows) {
             expect(cents(partEight(form, row, 2)) - cents(partEight(form, row, 3))).toBe(cents(partEight(form, row, 4)));
           }
+          const unallowedByName = new Map(rows.map((row) => [partSeven(form, row, 0), cents(partSeven(form, row, 4))]));
           for (const row of rows.slice(0, losses.length > 5 ? 4 : 5)) {
             const share = (unallowed * losses[row]! * 100) / total;
-            expect(Math.abs(cents(partSeven(form, row, 4)) - share)).toBeLessThanOrEqual(100);
+            expect(Math.abs((unallowedByName.get(partEight(form, row, 0)) ?? 0) - share)).toBeLessThanOrEqual(100);
           }
           expect(cents(field(form, "f2_123[0]"))).toBe(total);
           expect(cents(field(form, "f2_125[0]"))).toBe(allowed);
-          expect(partSeven(form, 4, 0).includes("see attached statement")).toBe(losses.length > 5);
+          expect(partEight(form, 4, 0).includes("see attached statement")).toBe(losses.length > 5);
         },
       ),
-      { numRuns: 25 },
+      { numRuns: 25, examples: [[{ wages: 101_000, losses: [507, 11_997, 11_999], roundingMode: "wholeDollar" }]] },
     );
   }, 120_000);
 

@@ -56,21 +56,13 @@ export function evalForm1099rHelpersRow(c) {
     const key = GATE_PARAM_KEYS[c.code];
     const yearParams = c.afterYmd === null ? {} : { [key]: c.afterYmd };
     const allowed = checkForm5329DateGate(c.code, c.distributionDate ?? undefined, yearParams, "Form 5329", warnings);
-    return { allowed, warningCodes: warnings.map((w) => w.code) };
+    return {
+      allowed,
+      warningCodes: warnings.map((w) => w.code),
+      asksForDate: warnings.map((w) => w.message.includes("supply distributionDate")),
+    };
   }
-  throw new Error(`unknown form-1099r-helpers case kind: ${c.kind}`);
+  return { unknownKind: c.kind };
 }
 
-if (import.meta.main) {
-  const rows = JSON.parse(await Bun.stdin.text());
-  for (let i = 0; i < rows.length; i += 1) {
-    const { case: c, expected } = rows[i];
-    const actual = evalForm1099rHelpersRow(c);
-    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-      throw new RangeError(
-        `form-1099r-helpers case #${i} (${c.kind}): got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`,
-      );
-    }
-  }
-  console.log(rows.length);
-}
+if (import.meta.main) console.log(JSON.stringify((await Bun.stdin.json()).map(evalForm1099rHelpersRow)));

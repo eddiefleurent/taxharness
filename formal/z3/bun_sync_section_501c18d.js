@@ -15,16 +15,4 @@ export function evalSection501c18dRow(c) {
   return evaluateSection501c18d(w2s, c.includesSpouse, math, c.excess ?? undefined) ?? null;
 }
 
-if (import.meta.main) {
-  const rows = JSON.parse(await Bun.stdin.text());
-  for (let i = 0; i < rows.length; i += 1) {
-    const { case: c, expected } = rows[i];
-    const actual = evalSection501c18dRow(c);
-    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-      throw new RangeError(
-        `section-501c18d case #${i} (${c.mode}): got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`,
-      );
-    }
-  }
-  console.log(rows.length);
-}
+if (import.meta.main) console.log(JSON.stringify((await Bun.stdin.json()).map(evalSection501c18dRow)));

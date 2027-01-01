@@ -23,19 +23,7 @@ export function evalSafeHarborCalculatorsRow(c) {
   if (c.kind === "capTier") {
     return { amounts: capTierAmounts(c.raw, c.allowed) };
   }
-  throw new Error(`unknown safe-harbor-calculators case kind: ${c.kind}`);
+  return { unknownKind: c.kind };
 }
 
-if (import.meta.main) {
-  const rows = JSON.parse(await Bun.stdin.text());
-  for (let i = 0; i < rows.length; i += 1) {
-    const { case: c, expected } = rows[i];
-    const actual = evalSafeHarborCalculatorsRow(c);
-    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-      throw new RangeError(
-        `safe-harbor-calculators case #${i} (${c.kind}): got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`,
-      );
-    }
-  }
-  console.log(rows.length);
-}
+if (import.meta.main) console.log(JSON.stringify((await Bun.stdin.json()).map(evalSafeHarborCalculatorsRow)));

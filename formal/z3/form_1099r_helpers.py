@@ -209,6 +209,7 @@ def form_1099r_helpers_sync_cases() -> list[dict]:
         dict(box1GrossDistributionCents=500_000, rolloverCents=0, box7DistributionCode="8", iraSepSimple=True),
         dict(box1GrossDistributionCents=500_000, rolloverCents=0, box7DistributionCode="8B", iraSepSimple=False),
         dict(box1GrossDistributionCents=500_000, rolloverCents=0, box7DistributionCode="8", iraSepSimple=False),
+        dict(box1GrossDistributionCents=500_000, box7DistributionCode="8"),
         dict(box1GrossDistributionCents=500_000),
     ):
         cases.append(dict(kind="taxable", form=form))
@@ -316,18 +317,17 @@ def form_1099r_helpers_sync_expected(case: dict) -> dict:
             IntVal(cutoff_year),
         )
         allowed = bool(concrete_values(fields)["allowed"])
-        return dict(allowed=allowed, warningCodes=[] if allowed else [GATE_WARNING_CODES[case["code"]]])
+        return dict(allowed=allowed, warningCodes=[] if allowed else [GATE_WARNING_CODES[case["code"]]], asksForDate=[] if allowed else [not dist_date])
     raise CheckError(3, f"unknown form_1099r_helpers case kind {kind}")
 
 
 def replay_form_1099r_helpers() -> None:
     cases = form_1099r_helpers_sync_cases()
-    payload = [{"case": c, "expected": form_1099r_helpers_sync_expected(c)} for c in cases]
     runner = Path(__file__).with_name("bun_sync_form_1099r_helpers.js")
     try:
         result = subprocess.run(
             ["bun", str(runner)],
-            input=json.dumps(payload),
+            input=json.dumps(cases),
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -335,6 +335,13 @@ def replay_form_1099r_helpers() -> None:
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CheckError(3, f"form-1099r-helpers Bun replay failed: {exc}") from exc
-    if result.returncode or result.stdout.strip() != str(len(cases)):
-        raise CheckError(3, f"form-1099r-helpers engine drift: {result.stderr or result.stdout}")
+    if result.returncode:
+        raise CheckError(3, f"form-1099r-helpers Bun replay failed: {result.stderr or result.stdout}")
+    rows = json.loads(result.stdout)
+    if len(rows) != len(cases):
+        raise CheckError(3, f"form-1099r-helpers incomplete replay: {len(rows)} of {len(cases)} rows")
+    for case, got in zip(cases, rows, strict=True):
+        want = form_1099r_helpers_sync_expected(case)
+        if json.dumps(got, sort_keys=True) != json.dumps(want, sort_keys=True):
+            raise CheckError(3, f"form-1099r-helpers engine drift {case}: engine {got} model {want}")
     print(f"  form-1099r-helpers replay: {len(cases)} engine cases")

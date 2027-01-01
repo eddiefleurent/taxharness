@@ -205,12 +205,11 @@ def section_501c18d_sync_expected(case: dict) -> dict | None:
 
 def replay_section_501c18d() -> None:
     cases = section_501c18d_sync_cases()
-    payload = [{"case": c, "expected": section_501c18d_sync_expected(c)} for c in cases]
     runner = Path(__file__).with_name("bun_sync_section_501c18d.js")
     try:
         result = subprocess.run(
             ["bun", str(runner)],
-            input=json.dumps(payload),
+            input=json.dumps(cases),
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -218,6 +217,13 @@ def replay_section_501c18d() -> None:
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CheckError(3, f"section-501c18d Bun replay failed: {exc}") from exc
-    if result.returncode or result.stdout.strip() != str(len(cases)):
-        raise CheckError(3, f"section-501c18d engine drift: {result.stderr or result.stdout}")
+    if result.returncode:
+        raise CheckError(3, f"section-501c18d Bun replay failed: {result.stderr or result.stdout}")
+    rows = json.loads(result.stdout)
+    if len(rows) != len(cases):
+        raise CheckError(3, f"section-501c18d incomplete replay: {len(rows)} of {len(cases)} rows")
+    for case, got in zip(cases, rows, strict=True):
+        want = section_501c18d_sync_expected(case)
+        if json.dumps(got, sort_keys=True) != json.dumps(want, sort_keys=True):
+            raise CheckError(3, f"section-501c18d engine drift {case}: engine {got} model {want}")
     print(f"  section-501c18d replay: {len(cases)} engine cases")
