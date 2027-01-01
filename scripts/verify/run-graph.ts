@@ -75,6 +75,9 @@ export const CHECK_FAST_STEPS: readonly Step[] = [
 ];
 
 function resolveCommand(cmd: readonly string[]): string[] {
+  if (cmd[0] === "bunx") {
+    return [process.env.BUN?.trim() || process.execPath, "x", ...cmd.slice(1)];
+  }
   if (cmd[0] !== "make") return [...cmd];
   const resolved = [...cmd];
   const target = cmd[1];

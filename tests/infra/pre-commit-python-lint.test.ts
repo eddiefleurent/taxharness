@@ -103,7 +103,7 @@ describe("pre-commit Python lint scoping and pinned Ruff guard", () => {
       "make lint-comments",
       "make lint-filesize",
       "make lint-exports",
-      "bunx vitest run tests/infra/structural-invariants.test.ts",
+      "bunx vitest run --reporter=dot tests/infra/structural-invariants.test.ts",
     ]);
   });
 
@@ -204,7 +204,7 @@ describe("pre-commit Python lint scoping and pinned Ruff guard", () => {
       "make lint-comments",
       "make lint-filesize",
       "make lint-exports",
-      "bunx vitest run tests/infra/structural-invariants.test.ts",
+      "bunx vitest run --reporter=dot tests/infra/structural-invariants.test.ts",
     ]);
   });
 

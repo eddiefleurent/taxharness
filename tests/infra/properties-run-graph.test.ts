@@ -1,3 +1,6 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHECK_FAST_STEPS, reportGraph, resolveKeepGoing, runGraph, type Step, type StepResult } from "../../scripts/verify/run-graph.js";
 import { resolveReporters } from "../../scripts/verify/vitest-reporters.js";
@@ -79,6 +82,28 @@ describe("check-fast coverage", () => {
   it("runs the structural invariants", () => {
     const step = CHECK_FAST_STEPS.find((candidate) => candidate.name === "structural-invariants");
     expect(step?.cmd).toContain("tests/infra/structural-invariants.test.ts");
+  });
+
+  it("dispatches bunx steps through BUN when bunx is not on PATH", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "taxharness-run-graph-bun-"));
+    const prevBun = process.env.BUN;
+    const prevPath = process.env.PATH;
+    try {
+      const fakeBun = join(dir, "bun");
+      writeFileSync(fakeBun, '#!/bin/sh\nprintf "bun:%s\\n" "$*"\n', "utf8");
+      chmodSync(fakeBun, 0o755);
+      process.env.BUN = fakeBun;
+      process.env.PATH = "";
+      const [result] = await runGraph([{ name: "bunx-step", cmd: ["bunx", "vitest", "run", "tests/infra/structural-invariants.test.ts"] }]);
+      expect(result?.code).toBe(0);
+      expect(result?.output.trim()).toBe("bun:x vitest run tests/infra/structural-invariants.test.ts");
+    } finally {
+      if (prevBun === undefined) delete process.env.BUN;
+      else process.env.BUN = prevBun;
+      if (prevPath === undefined) delete process.env.PATH;
+      else process.env.PATH = prevPath;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
