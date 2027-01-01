@@ -251,6 +251,10 @@ def line_7_expected(case):
 
 
 def basket_credits(given, facts, tax, deduction, mode):
+    itemized = given.get("deductionUsed") == "itemized"
+    interest = given.get("form1116Itemized") or {}
+    mortgage = IntVal(interest.get("mortgageInterestCents", 0) if itemized else 0)
+    investment = IntVal(interest.get("investmentInterestCents", 0) if itemized else 0)
     credits = []
     for name in BASKETS:
         row = given["amtForm1116Baskets"].get(name)
@@ -258,10 +262,13 @@ def basket_credits(given, facts, tax, deduction, mode):
             credits.append(IntVal(0))
             continue
         gross = _max0(IntVal(row["worldwideGrossIncomeCents"]) + facts["isoBargainElementCents"] + facts["privateActivityBondInterestCents"])
+        total_foreign = IntVal(row["totalGrossForeignIncomeCents"]) if "totalGrossForeignIncomeCents" in row else None
         credit = form_1116_model(
             IntVal(row["foreignTaxPaidCents"]), IntVal(row["foreignIncomeCents"]), facts["amtiCents"], tax, mode,
             prior_carryforward=IntVal(0 if name == "section951a" else row.get("priorCarryforwardCents", 0)), worldwide_gross=gross,
             deduction=deduction, related_expenses=IntVal(row["relatedExpensesCents"]), gross_foreign=IntVal(row["grossForeignIncomeCents"]),
+            home_mortgage_interest=mortgage, investment_interest=investment, total_gross_foreign=total_foreign,
+            foreign_assets=IntVal(row.get("foreignAssetsCents", 0)), worldwide_assets=IntVal(row.get("worldwideTotalAssetsCents", 0)),
         )
         credits.append(IntVal(concrete_values({"v": credit["allowedCreditCents"]})["v"]))
     return credits

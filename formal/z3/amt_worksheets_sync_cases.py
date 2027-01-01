@@ -93,6 +93,22 @@ TENTATIVE = (
         amtForm1116Baskets={"passive": basket(10_000, 100_000, 0, worldwide=-500)},
     ),
     return_facts(**ITEMIZED, amtLine3aExcludedDeductionsCents=400_000, amtForm1116Baskets={"general": basket(3_000_000, 5_000_000, 0, 100_000, 6_000_000)}),
+    return_facts(
+        **ITEMIZED,
+        form1116Itemized={"mortgageInterestCents": 3_200_000, "investmentInterestCents": 800_000},
+        amtForm1116Baskets={
+            "passive": {
+                **basket(2_500_000, 5_000_000, 0, 0, 5_000_000, 20_000_000),
+                "totalGrossForeignIncomeCents": 5_000_000,
+                "foreignAssetsCents": 2_000_000,
+                "worldwideTotalAssetsCents": 10_000_000,
+            }
+        },
+    ),
+    return_facts(
+        form1116Itemized={"mortgageInterestCents": 3_200_000, "investmentInterestCents": 800_000},
+        amtForm1116Baskets={"passive": basket(2_500_000, 5_000_000, 0, 0, 5_000_000, 20_000_000)},
+    ),
     return_facts(**ITEMIZED, amtForm1116Baskets={"general": basket(3_000_000, 5_000_000)}), return_facts(**ITEMIZED, **GAINS),
     return_facts(**GAINS, form2555StackingCents=13_000_049, taxAfterForeignCreditCents=0),
     return_facts(

@@ -34,8 +34,9 @@ function scheduleTwo(c, params, math) {
       agiCents: values.agiCents,
       scheduleEOrdinaryIncomeCents: values.scheduleEOrdinaryIncomeCents,
       totalIncomeCents: 0,
-      form1116Gross: { grossIncomeCents: 0, businessDeductionsCents: 0, netOnlySources: [] },
+      form1116Gross: values.form1116Gross ?? { grossIncomeCents: 0, businessDeductionsCents: 0, netOnlySources: [] },
       deductionCents: 0,
+      ...(values.form1116Itemized !== undefined && { form1116Itemized: values.form1116Itemized }),
       taxableIncomeBeforeFloorCents: values.taxableIncomeBeforeFloorCents,
       obbbDeductions: values.seniorDeductionCents === undefined ? undefined : { seniorDeductionCents: values.seniorDeductionCents },
       capitalGainRates: { netCapitalGainCents: 0, unrecapturedSection1250GainCents: 0, rate28GainCents: 0, scheduleDLine10Cents: 0 },
@@ -50,6 +51,7 @@ function scheduleTwo(c, params, math) {
     ...pick(taxes, RETURN_AMOUNTS),
     form1116Line18Cents: section.form1116General?.worldwideTaxableIncomeCents ?? 0,
     form1116GeneralGrossCents: section.form1116General?.grossForeignIncomeCents ?? 0,
+    form1116GeneralLine4aCents: section.form1116General?.line4aInterestCents ?? 0,
     niitWarningCount: taxes.niitWarnings.length,
   };
 }

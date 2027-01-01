@@ -324,9 +324,18 @@ export function checkScheduleBagExtended(ctx: ScheduleCheckContext): number {
       const l1a = read(prefix, F11.line1aTotal);
       assertCents(`${label} ${prefix} line 1a col A`, read(prefix, F11.line1aColA), l1a);
       assertCents(`${label} ${prefix} line 3c`, read(prefix, F11.line3aColA) + read(prefix, F11.line3bColA), read(prefix, F11.line3cColA));
+      const l2 = read(prefix, F11.line2ColA);
+      const l4a = read(prefix, F11.line4aColA);
+      const l4b = read(prefix, F11.line4bColA);
+      assertCents(`${label} ${prefix} engine line 4a`, l4a, exact(f11.line4aInterestCents));
+      assertCents(`${label} ${prefix} engine line 4b`, l4b, exact(f11.line4bInterestCents));
       const l6 = read(prefix, F11.line6Total);
-      assertCents(`${label} ${prefix} line 6`, read(prefix, F11.line3gColA), l6);
-      assertCents(`${label} ${prefix} engine line 6`, l6, exact(f11.allocatedDeductionCents));
+      assertCents(`${label} ${prefix} line 6`, l2 + read(prefix, F11.line3gColA) + l4a + l4b, l6);
+      assertCents(
+        `${label} ${prefix} engine line 6`,
+        l6,
+        exact(f11.relatedExpensesCents) + exact(f11.allocatedDeductionCents) + exact(f11.line4aInterestCents) + exact(f11.line4bInterestCents),
+      );
       const l7 = read(prefix, F11.line7NetForeignIncome);
       assertCents(`${label} ${prefix} line 7`, l1a - l6, l7);
       assertCents(`${label} ${prefix} line 15`, read(prefix, F11.line15ForeignIncome), l7);

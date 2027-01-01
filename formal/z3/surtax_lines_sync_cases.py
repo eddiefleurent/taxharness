@@ -126,6 +126,23 @@ def other_tax_rows():
     ]
     abroad = {"foreignEarnedIncomeExclusionCents": 4_000_050, "foreignHousingExclusionCents": 100_050, "disallowedDeductionsCents": 50_000}
     rows += [row("scheduleTwo", {"foreignGeneralIncomeCents": 6_000_050, "form2555": abroad}, {"agiCents": 5_000_000}, mode=mode) for mode in ROUNDING_MODES]
+    rows += [
+        row(
+            "scheduleTwo",
+            {"foreignGeneralIncomeCents": 5_000_000},
+            {
+                "form1116Gross": {"grossIncomeCents": 20_000_000, "businessDeductionsCents": 0, "netOnlySources": []},
+                "form1116Itemized": {
+                    "mortgageInterestCents": 3_200_000,
+                    "investmentInterestCents": 0,
+                    "regularMortgageInterestCents": 3_000_000,
+                    "regularInvestmentInterestCents": 0,
+                },
+            },
+            mode=mode,
+        )
+        for mode in ROUNDING_MODES
+    ]
     trading = {"agiCents": 90_000_000, "taxableInterestCents": 100_000}
     return [*rows, row("scheduleTwo", {}, {**trading, "traderMtm": {"netOrdinaryGainLossCents": 5_000}}), row("scheduleTwo", {}, trading)]
 

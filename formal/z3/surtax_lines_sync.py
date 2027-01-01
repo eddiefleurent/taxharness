@@ -5,6 +5,7 @@ from __future__ import annotations
 from z3 import And, If, Implies, IntVal, Ints, Not, Sum
 
 from common import OASDI_BASES, ROUNDING_MODES, _alloc_prop_exact_z3, _line_signed, _max0, _min2, _round_nonneg, concrete_values, expect_counterexample, prove
+from form_1116 import form_1116_model
 from form_8960 import FORM_8960_THRESHOLDS
 from surtax_lines_sync_cases import surtax_lines_sync_cases as cases
 
@@ -211,6 +212,17 @@ def schedule_two_expected(case):
     income_tax, foreign = values["incomeTaxCents"], IntVal(values["foreignTaxCreditCents"])
     credit = _min2(foreign, IntVal(income_tax))
     general = "foreignGeneralIncomeCents" in given
+    general_gross = rounded(given["foreignGeneralIncomeCents"], mode) + surtax["magiCents"] - values["agiCents"] if general else IntVal(0)
+    f1116_itemized = values.get("form1116Itemized")
+    if general and f1116_itemized:
+        f1116_gross = (values.get("form1116Gross") or {}).get("grossIncomeCents", 0)
+        mortgage = f1116_itemized.get("regularMortgageInterestCents", f1116_itemized.get("mortgageInterestCents", 0))
+        general_line4a = form_1116_model(
+            IntVal(0), rounded(given["foreignGeneralIncomeCents"], mode), IntVal(0), IntVal(0), mode,
+            worldwide_gross=IntVal(f1116_gross), gross_foreign=general_gross, home_mortgage_interest=IntVal(mortgage),
+        )["line4aInterestCents"]
+    else:
+        general_line4a = IntVal(0)
     attached = {"form1116General": general, "form1116Baskets": general, "scheduleH": "scheduleH" in given, "form1099Q": "form1099Qs" in given, "form4137": "form4137" in given, "form8919": "form8919" in given}
     return {
         "attached": sorted(form for form, present in attached.items() if present),
@@ -224,7 +236,8 @@ def schedule_two_expected(case):
             "foreignTaxCreditCents": credit, "regularTaxAfterForeignCreditCents": income_tax - credit,
             "amtRegularTaxAfterForeignCreditCents": values.get("preScheduleJIncomeTaxCents", income_tax) - credit,
             "form1116Line18Cents": _max0(IntVal(values["taxableIncomeBeforeFloorCents"] + values.get("seniorDeductionCents", 0))) if general else IntVal(0),
-            "form1116GeneralGrossCents": rounded(given["foreignGeneralIncomeCents"], mode) + surtax["magiCents"] - values["agiCents"] if general else IntVal(0),
+            "form1116GeneralGrossCents": general_gross,
+            "form1116GeneralLine4aCents": general_line4a,
             "niitWarningCount": If(And(surtax["excessMagiCents"] > 0, surtax["directForm4797OrdinaryCents"] != 0), IntVal(1), IntVal(0)),
         }),
     }
