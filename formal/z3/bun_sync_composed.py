@@ -97,7 +97,7 @@ def check_composed_anchors():
         ],
         "src/tax/form-6251.ts": [
             "sumSafeCents([inputs.saltCappedCents, inputs.otherTaxesCents ?? 0, -(inputs.section68ReductionCents ?? 0)]);",
-            'amtForm1116MortgageInterestCents: inputs.deductionUsed === "standard" ? 0 : (inputs.form1116Itemized?.mortgageInterestCents ?? 0),',
+            'itemized: inputs.deductionUsed === "standard" ? undefined : inputs.form1116Itemized,',
             "const amtCents = Math.max(0, sumSafeCents([tentativeMinimumTaxCents, -inputs.taxAfterForeignCreditCents]));",
         ],
     }
