@@ -216,10 +216,7 @@ export function verifyStatementTotals(
         sharedRows.has(row)
       )
         continue;
-      mismatches.add(row.pageIndex);
-      const fields = reasons.get(row.pageIndex) ?? new Set<string>();
-      fields.add("unresolved Form 8949 category");
-      reasons.set(row.pageIndex, fields);
+      addReason(row.pageIndex, "unresolved Form 8949 category");
     }
     for (const summary of summaries) {
       const bucket = detailIndex.overlappingFor(summary, sharedRows);
@@ -379,8 +376,12 @@ export function verifyStatementTotals(
           reasons.set(pageIndex, fields);
         }
       }
-      if (importable.has(summary) && !ambiguous && !overlapping.length && hasAmounts(summary))
-        keep(complements.mergedScopes.get(summary) ?? preferPrecise(summary, preciseCopies));
+      if (importable.has(summary) && !ambiguous && !overlapping.length && hasAmounts(summary)) {
+        const keptSummary = complements.mergedScopes.get(summary) ?? preferPrecise(summary, preciseCopies);
+        if (!keptSummary.form8949Box && keptSummary.covered === undefined)
+          addReason(keptSummary.pageIndex, "unresolved Form 8949 category");
+        keep(keptSummary);
+      }
     }
   }
   const verifiedPages = new Set(

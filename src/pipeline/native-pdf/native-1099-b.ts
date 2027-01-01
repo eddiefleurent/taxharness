@@ -22,7 +22,7 @@ function saleLot(row: Sale, id: string, hints?: W2OwnerHints): CapitalLot {
     description: detail?.description ?? (detail ? "1099-B transaction" : "1099-B statement summary"),
     ...(row.account ? { accountId: `****${row.account}` } : {}),
     term: row.term === "long" ? "long" : "short",
-    covered: row.covered !== false,
+    covered: row.covered ?? (row.source !== "crypto" && row.basisCents !== undefined),
     ...(row.reportedOn1099B === false || (box && /^[CFIL]$/.test(box)) ? { reportedOn1099B: false } : {}),
     ...(detail?.dateAcquired ? { dateAcquired: detail.dateAcquired.toUpperCase() } : {}),
     ...(detail?.dateSold ? { dateSold: detail.dateSold.toUpperCase() } : {}),
