@@ -72,6 +72,9 @@ function payloadOf(result: McpToolCallResult): Record<string, unknown> {
   return JSON.parse(result.content[0]?.text ?? "{}") as Record<string, unknown>;
 }
 
+const readinessOf = (payload: Record<string, unknown>) =>
+  (payload.readiness ?? {}) as { needsReviewCount?: number; blockingReasonCount?: number };
+
 const submitDocs = async (root: string, workspace: string, documents: unknown[]) =>
   payloadOf(await dispatchLocalSubmitExtraction({ workspace, includeInput: true, documents }, { root, now: NOW }));
 
@@ -315,10 +318,14 @@ describe("submit_extraction schema_validation retry cleanup", () => {
     const ready = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
     expect(ready.needs_review ?? []).toEqual([]);
     const undone = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_undo", { workspace: ws }, { root, now: NOW }));
-    expect((undone.needs_review as Review[]).map(({ code, pageNumber }) => [code, pageNumber])).toEqual([["schema_validation", 1]]);
-    expect((undone.blockingReasons as Array<{ code: string }>).some((reason) => reason.code === "EXTRACTION_NEEDS_REVIEW")).toBe(true);
+    expect(readinessOf(undone).needsReviewCount).toBe(1);
+    const undoneStatus = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    expect((undoneStatus.needs_review as Review[]).map(({ code, pageNumber }) => [code, pageNumber])).toEqual([["schema_validation", 1]]);
+    expect((undoneStatus.blockingReasons as Array<{ code: string }>).some((reason) => reason.code === "EXTRACTION_NEEDS_REVIEW")).toBe(
+      true,
+    );
     const redone = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_redo", { workspace: ws }, { root, now: NOW }));
-    expect(redone.needs_review ?? []).toEqual([]);
+    expect(readinessOf(redone).needsReviewCount).toBeUndefined();
     expect(redone.filingReadiness).toBe("ready");
   });
 

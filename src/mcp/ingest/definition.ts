@@ -36,8 +36,8 @@ export const LOCAL_INGEST_TOOL: McpToolDefinition = {
     properties: {
       taxYear: { type: "integer" },
       filingStatus: { type: "string" },
-      counts: { type: "object" },
-      parsedCounts: { type: "object" },
+      counts: { type: "object", description: "Sparse final record counts; omitted keys mean zero" },
+      parsedCounts: { type: "object", description: "Sparse batch parse counts; omitted keys mean zero" },
       duplicatesDropped: { type: "integer" },
       warnings: { type: "array" },
       files: { type: "array" },

@@ -147,7 +147,12 @@ function hostAllowed(host: string | undefined, port: number): boolean {
 }
 
 async function runRoute(route: Route, url: URL, body: Record<string, unknown>, workspace: string, options: UiBridgeOptions) {
-  const tool = { root: options.root, fullAccountIds: true, ...(options.now ? { now: options.now } : {}) };
+  const tool = {
+    root: options.root,
+    fullAccountIds: true,
+    mutationResponse: "legacy" as const,
+    ...(options.now ? { now: options.now } : {}),
+  };
   if (route === "read") {
     const after = url.searchParams.get("after");
     if (after !== null) {
