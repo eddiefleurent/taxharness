@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { resolveFormalCacheMode } from "../../scripts/verify/cache-mode.js";
 import {
   computeFormalCacheKey,
   readFormalCache,
@@ -153,10 +154,19 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
       label: "TAXHARNESS_FORMAL_NOCACHE=1 over write-only",
       env: { TAXHARNESS_FORMAL_NOCACHE: "1", TAXHARNESS_FORMAL_CACHE_MODE: "write-only" },
     },
-    { label: "GITHUB_EVENT_NAME=push without write-only", env: { GITHUB_EVENT_NAME: "push" } },
-    { label: "GITHUB_EVENT_NAME=schedule", env: { GITHUB_EVENT_NAME: "schedule" } },
+    {
+      label: "TAXHARNESS_FORMAL_NOCACHE=1 over read-write",
+      env: { TAXHARNESS_FORMAL_NOCACHE: "1", TAXHARNESS_FORMAL_CACHE_MODE: "read-write" },
+    },
+    {
+      label: "TAXHARNESS_FORMAL_NOCACHE=1 over read-write on schedule",
+      env: { GITHUB_EVENT_NAME: "schedule", TAXHARNESS_FORMAL_NOCACHE: "1", TAXHARNESS_FORMAL_CACHE_MODE: "read-write" },
+    },
+    { label: "GITHUB_EVENT_NAME=push without cache mode", env: { GITHUB_EVENT_NAME: "push" } },
+    { label: "GITHUB_EVENT_NAME=schedule without cache mode", env: { GITHUB_EVENT_NAME: "schedule" } },
   ])("bypasses cache completely when $label is set", async ({ env }) => {
     const { repoDir, cacheDir } = setupFixtureRepo();
+    expect(resolveFormalCacheMode(env)).toBe("bypass");
     expect(shouldBypassFormalCache(env)).toBe(true);
     expect(shouldBypassFormalCache({ GITHUB_EVENT_NAME: "pull_request", TAXHARNESS_FORMAL_NOCACHE: "0" })).toBe(false);
 
@@ -234,6 +244,34 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     expect(runs).toBe(3);
   });
 
+  it.each(["push", "schedule"])("reuses cached verdicts in explicit read-write mode on %s", async (event) => {
+    const { repoDir, cacheDir } = setupFixtureRepo();
+    const readWriteEnv = { GITHUB_EVENT_NAME: event, TAXHARNESS_FORMAL_CACHE_MODE: "read-write" };
+    expect(resolveFormalCacheMode(readWriteEnv)).toBe("read-write");
+    expect(shouldBypassFormalCache(readWriteEnv)).toBe(false);
+    const spec = { name: "state-tax", entrypoints: ["check.ts"], cwd: repoDir, cacheDir, env: readWriteEnv };
+
+    let runs = 0;
+    const seeded = await withFormalCache(spec, async () => {
+      runs += 1;
+      return { passed: true, summary: { cases: 11 }, value: "seeded" };
+    });
+    expect(seeded.hit).toBe(false);
+    expect(seeded.bypassed).toBe(false);
+    expect(seeded.entry?.summary).toEqual({ cases: 11 });
+    expect(runs).toBe(1);
+
+    const hit = await withFormalCache(spec, async () => {
+      runs += 1;
+      return { passed: true, summary: { cases: 12 }, value: "should-not-run" };
+    });
+    expect(hit.hit).toBe(true);
+    expect(hit.bypassed).toBe(false);
+    expect(hit.value).toBeNull();
+    expect(hit.entry?.summary).toEqual({ cases: 11 });
+    expect(runs).toBe(1);
+  });
+
   it("tracks local tax, merge, and conservation proofs and normalizes pythonPath parity", () => {
     const relMap = formalZ3CacheMap("formal", "formal/.venv/bin/python");
     const absMap = formalZ3CacheMap("formal", path.resolve(process.cwd(), "formal/.venv/bin/python"));
@@ -308,7 +346,7 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     }
   });
 
-  it("seeds main formal caches in write-only mode under content-addressed keys while keeping formal-mutation uncached", () => {
+  it("uses read-write formal verdict caching under content-addressed keys while keeping formal-mutation uncached", () => {
     const expr = (value: string) => `\${{ ${value} }}`;
     const workflow = parse(readFileSync(path.join(process.cwd(), ".github/workflows/ci.yml"), "utf8")) as {
       jobs: Record<
@@ -320,7 +358,7 @@ describe("formal verdict cache: content-addressed key & PASS-only caching", () =
     for (const jobId of ["formal-and-eval", "export-gates", "formal-verify"]) {
       const job = workflow.jobs[jobId];
       expect(job, `${jobId} job missing from ci.yml`).not.toBeUndefined();
-      expect(job?.env?.TAXHARNESS_FORMAL_CACHE_MODE).toBe(expr("github.event_name == 'schedule' && 'write-only' || 'read-write'"));
+      expect(job?.env?.TAXHARNESS_FORMAL_CACHE_MODE).toBe("read-write");
       expect(job?.env?.TAXHARNESS_FORMAL_NOCACHE).toBeUndefined();
 
       const cacheStep = job?.steps?.find((step) => step.name === "Cache formal verification verdicts");

@@ -246,7 +246,7 @@ function evalForm8824(c) {
     liabilitiesRelievedCents: c.relieved ?? 0,
     liabilitiesAssumedCents: c.assumed ?? 0,
     exchangeExpensesCents: c.expenses ?? 0,
-    propertyType: "section1231",
+    ...(c.propertyType !== undefined ? { propertyType: c.propertyType } : {}),
     term: c.short ? "short" : "long",
     isRealProperty: c.real ?? true,
     relatedParty: c.relatedParty ?? false,
@@ -261,7 +261,7 @@ function evalForm8824(c) {
   const { propertyType, term, isRealProperty, ...amounts } = ev.result;
   return {
     present: true,
-    facts: [propertyType, term, isRealProperty],
+    facts: [propertyType ?? null, term, isRealProperty],
     ...amounts,
     lossWarningCents: warningCents(ev.warnings, "FORM_8824_LOSS_NOT_RECOGNIZED"),
     personalPropertyWarning: hasWarning(ev.warnings, "FORM_8824_NON_REAL_PROPERTY_INELIGIBLE"),

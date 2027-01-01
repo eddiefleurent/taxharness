@@ -28,10 +28,27 @@ def excluded_income(puerto_rico, form2555, form4563, section911, territory, *, d
     return foreign, foreign + zmax(puerto_rico + form4563, territory)
 
 
-def investment_gains(combined, long_term, home_short, home_long, residence, residence_long, *, add_home_sale=False):
-    """IRC 163(d)(4)(B): gain on a personal residence is not from property held for investment."""
+def investment_gains(
+    combined,
+    long_term,
+    home_short,
+    home_long,
+    residence,
+    residence_long,
+    section1231_4797=IntVal(0),
+    section1231_short=IntVal(0),
+    section1231_long=IntVal(0),
+    *,
+    add_home_sale=False,
+    include_section1231=False,
+):
+    """IRC 163(d)(4)(B) and 163(d)(5)(A): personal residence and section 1231 business gains are not investment income."""
     home = home_short + home_long + residence
-    return (combined + home if add_home_sale else combined - home), long_term - home_long - residence_long
+    business_short = _max0(section1231_short)
+    business_long = _max0(section1231_4797) + _max0(section1231_long)
+    excluded_combined = home if include_section1231 else home + business_short + business_long
+    excluded_long = home_long + residence_long if include_section1231 else home_long + residence_long + business_long
+    return (combined + home if add_home_sale else combined - excluded_combined), long_term - excluded_long
 
 
 def partner_earnings(partnership, limited, reported, guaranteed, services, capital, section179, *, ignore_section179=False):
@@ -88,13 +105,20 @@ def prove_credit_flows():
 
 def prove_income_flows():
     combined, long_term, short, long, residence, residence_long = Ints("lf_combined lf_long_term lf_short lf_long lf_res lf_res_long")
+    sec1231_4797, sec1231_short, sec1231_long = Ints("lf_1231_4797 lf_1231_short lf_1231_long")
     sale = [short >= 0, long >= 0, residence_long >= 0, residence >= residence_long]
-    net, net_long = investment_gains(combined, long_term, short, long, residence, residence_long)
-    prove("home sale gain never enters Form 4952 investment income", [*sale, Not(And(
-        net + short + long + residence == combined, net_long + long + residence_long == long_term, net <= combined, net_long <= long_term,
+    net, net_long = investment_gains(combined, long_term, short, long, residence, residence_long, sec1231_4797, sec1231_short, sec1231_long)
+    prove("home sale and section 1231 business gains never enter Form 4952 investment income", [*sale, Not(And(
+        net + short + long + residence + _max0(sec1231_4797) + _max0(sec1231_short) + _max0(sec1231_long) == combined,
+        net_long + long + residence_long + _max0(sec1231_4797) + _max0(sec1231_long) == long_term,
+        net <= combined, net_long <= long_term,
     ))])
-    added = investment_gains(combined, long_term, short, long, residence, residence_long, add_home_sale=True)[0]
+    added = investment_gains(combined, long_term, short, long, residence, residence_long, sec1231_4797, sec1231_short, sec1231_long, add_home_sale=True)[0]
     expect_counterexample("home sale gain added to investment income", [*sale, added > combined])
+    included_net, included_long = investment_gains(
+        combined, long_term, short, long, residence, residence_long, sec1231_4797, sec1231_short, sec1231_long, include_section1231=True,
+    )
+    expect_counterexample("section 1231 business gain left in investment income", [*sale, Or(included_net > net, included_long > net_long)])
     wages, tips, overtime = Ints("lf_wages lf_tips lf_overtime")
     earned = [wages >= 0, tips >= 0, overtime >= 0, tips + overtime <= wages]
     for status in ("single", "mfj"):
@@ -164,15 +188,33 @@ def schedule_one_a_expected(case):
     return concrete_values({"charitableCents": IntVal(parts["charity"] if parts else 0), "scheduleOneACents": Sum(lines)})
 
 
+def _section1231_gain(source, key):
+    return IntVal(source.get(key, 0)) if source.get("propertyType") == "section1231" else IntVal(0)
+
+
+def _unclassified_like_kind_gain(source):
+    gain = Or(IntVal(source.get("short", 0)) > 0, IntVal(source.get("long", 0)) > 0)
+    return And(BoolVal(bool(source) and "propertyType" not in source), gain)
+
+
 def investment_expected(case):
     sale = case.get("scheduleD", case.get("homeSale", {}))
     conversion = case.get("conversion", {})
     residence = conversion if conversion.get("type") == "principal_residence" else {}
+    form6252 = case.get("form6252", {})
+    form8824 = case.get("form8824", {})
+    sec1231_4797 = IntVal(case.get("scheduleD", {}).get("section1231", 0))
+    sec1231_short = _section1231_gain(form6252, "short") + _section1231_gain(form8824, "short")
+    sec1231_long = _section1231_gain(form6252, "long") + _section1231_gain(form8824, "long")
     combined, long_term = investment_gains(
         IntVal(case["combined"]), IntVal(case["longTerm"]), IntVal(sale.get("short", 0)), IntVal(sale.get("long", 0)),
         IntVal(residence.get("recognized", 0)), IntVal(residence.get("recognizedLong", 0)),
+        sec1231_4797, sec1231_short, sec1231_long,
     )
-    return concrete_values({"investmentCombinedCents": combined, "investmentNetLongTermCents": long_term})
+    return concrete_values({
+        "investmentCombinedCents": combined, "investmentNetLongTermCents": long_term,
+        "unspecifiedPropertyTypeWarning": _unclassified_like_kind_gain(form8824),
+    })
 
 
 def pre_nol_expected(case):

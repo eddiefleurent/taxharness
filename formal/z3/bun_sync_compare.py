@@ -39,6 +39,7 @@ EXTRA_SYNC_SPECS = (
     ("eic", "Schedule EIC rows across all 20 year/status pairs and both modes"),
     ("creditWaterfall", "federal nonrefundable credit waterfall rows across all 20 year/status pairs and both modes"),
     ("form461", "Form 461 rows across statuses, modes, and carryforward merge paths"), ("schedule8812WorksheetB", "Schedule 8812 Worksheet B rows across both modes"), ("formCollectionExpansion", "Form collection expansion rows (1098/ISO/1099-C/1099-LTC)"), ("federalStateAllocations", "Federal-state allocation rows (rents/SS/capital/student loan/adjusted TMT)"),
+    ("safeHarborCalculators", "Safe-harbor calculator rows (small landlord cap/allowed, rental proration, tier capping)"), ("section501c18d", "IRC 501(c)(18)(D) rows across both modes"), ("form1099rHelpers", "Form 1099-R helper rows (Box 7 parsing, account classification, taxable amount, early penalty, date gates)"),
     *LOSS_AMENDMENT_SYNC_SPECS, *RECONCILER_SYNC_SPECS, *CORE_FEDERAL_SYNC_SPECS, *CREDITS_FORMS_SYNC_SPECS, *CAPITAL_DEFERRAL_SYNC_SPECS,
     *CREDIT_CARRYOVER_SYNC_SPECS,
     *BUSINESS_DEDUCTIONS_SYNC_SPECS,
