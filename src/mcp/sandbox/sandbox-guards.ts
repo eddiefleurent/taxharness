@@ -3,6 +3,7 @@ import { isRecord } from "../../tax/core/guards.js";
 import { extractGuestErrorParts, type GuestBridge, MAX_ERROR_CHARS } from "./guest-bridge.js";
 
 export const MEMORY_LIMIT_ERROR = "Script exceeded the memory limit.";
+const STACK_LIMIT_ERROR = "Script exceeded the stack limit.";
 export const SCRIPT_FAILED_ERROR = "Script failed.";
 
 export class ScriptLimitError extends Error {
@@ -13,6 +14,7 @@ export class ScriptLimitError extends Error {
   }
 }
 
+const STACK_ERROR_PATTERN = /stack overflow|maximum call stack size exceeded/i;
 const MEMORY_LIMIT_RATIO = 0.9;
 const WASM_TRAP_PATTERN = /out of bounds|memory access|unreachable/i;
 const MEMORY_ERROR_PATTERN = /out of memory|out of bounds memory access|memory access out of bounds/i;
@@ -24,8 +26,8 @@ function guestErrorMessage(value: unknown, memoryFull: boolean): string {
   if (/out of memory/i.test(raw) || (memoryFull && raw === "")) return MEMORY_LIMIT_ERROR;
   if (raw === "") return SCRIPT_FAILED_ERROR;
   const isStackOverflowType = name === "RangeError" || name === "InternalError";
-  if (isStackOverflowType && /stack overflow|maximum call stack size exceeded/i.test(raw)) {
-    return "Script exceeded the stack limit.";
+  if (isStackOverflowType && STACK_ERROR_PATTERN.test(raw)) {
+    return STACK_LIMIT_ERROR;
   }
   return `${name}: ${raw}`.slice(0, MAX_ERROR_CHARS);
 }
@@ -60,8 +62,30 @@ export function isMemoryExhaustionError(error: unknown): boolean {
   return typeof error.message === "string" && MEMORY_ERROR_PATTERN.test(error.message);
 }
 
-export function isMemoryNearLimit(wasmByteLength: number, memoryBytes: number): boolean {
+function isMemoryNearLimit(wasmByteLength: number, memoryBytes: number): boolean {
   return wasmByteLength >= Math.floor(memoryBytes * MEMORY_LIMIT_RATIO);
+}
+
+export interface RuntimeState {
+  memory: WebAssembly.Memory;
+  memoryBytes: number;
+  memoryExhausted: boolean;
+  discardModule: boolean;
+  deadline: number;
+}
+
+export function memoryFull(session: RuntimeState): boolean {
+  return session.memoryExhausted || isMemoryNearLimit(session.memory.buffer.byteLength, session.memoryBytes);
+}
+
+export function runtimeFailure(session: RuntimeState, error: unknown): string {
+  if (error instanceof RangeError && STACK_ERROR_PATTERN.test(error.message)) {
+    session.discardModule = true;
+    return STACK_LIMIT_ERROR;
+  }
+  if (isMemoryExhaustionError(error)) session.memoryExhausted = true;
+  if (memoryFull(session)) return MEMORY_LIMIT_ERROR;
+  return Date.now() > session.deadline ? "Script stopped at the time limit." : SCRIPT_FAILED_ERROR;
 }
 
 interface DisposableResource {
@@ -80,12 +104,14 @@ export function safeDispose(disposable: DisposableResource | undefined): void {
 
 export function disposeSessionResources(session: {
   finished: boolean;
+  discardModule: boolean;
   pending: Set<DisposableResource>;
   handles: DisposableResource[];
   ctx: DisposableResource;
   runtime: DisposableResource;
 }): void {
   session.finished = true;
+  if (session.discardModule) return;
   for (const deferred of session.pending) safeDispose(deferred);
   session.pending.clear();
   for (const handle of session.handles) safeDispose(handle);

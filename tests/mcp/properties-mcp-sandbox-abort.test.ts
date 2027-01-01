@@ -135,3 +135,50 @@ describe("sandbox AbortSignal propagation properties", () => {
     }
   });
 });
+
+describe("native recursion isolation", () => {
+  const nested = "let a = 1; for (let i = 0; i < 20000; i++) a = [a];";
+  const cases = {
+    stringify: nested + "return JSON.stringify(a);",
+    parse: 'return JSON.parse("[".repeat(20000) + "1" + "]".repeat(20000));',
+    syntax: "return " + "(".repeat(4000) + "1" + ")".repeat(4000),
+    dynamicSyntax: 'return eval("(".repeat(4000) + "1" + ")".repeat(4000));',
+    resumedSyntax: 'await taxharness.search("test"); return eval("(".repeat(4000) + "1" + ")".repeat(4000));',
+    toString: "return String({ toString() { return String(this); } });",
+    valueOf: "return +{ valueOf() { return +this; } };",
+    primitive: "return +{ [Symbol.toPrimitive]() { return +this; } };",
+    flat: nested + "return a.flat(Infinity);",
+    getter: "return { get x() { return this.x; } }.x;",
+    proxy: "let a = {}; for (let i = 0; i < 20000; i++) a = new Proxy(a, {}); return a.x;",
+  };
+
+  it.each(["executeCode", "runCodeInWorker"])(
+    "bounds failures and recovers after every shape in %s",
+    async (entry) => {
+      const run = await runBunScript(`
+      import { CODE_LIMITS, executeCode } from "./src/mcp/sandbox/code-execute.ts";
+      import { runCodeInWorker } from "./src/mcp/sandbox/code-sandbox.ts";
+      const invoke = async code => {
+        const response = await ${entry}(code, { search: async () => ({ ok: true, data: {} }) }, CODE_LIMITS);
+        return { failed: Boolean(response.isError), ...JSON.parse(response.content[0].text) };
+      };
+      for (const [name, code] of Object.entries(${JSON.stringify(cases)})) {
+        console.log(JSON.stringify([name, await invoke(code), await invoke("return 42;")]));
+      }
+    `);
+      expect(run.code, run.stderr).toBe(0);
+      const rows = run.stdout
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(rows.map(([name]) => name)).toEqual(Object.keys(cases));
+      for (const [name, failure, recovery] of rows) {
+        const calls = name === "resumedSyntax" ? [{ name: "taxharness_tool_search", ok: true }] : [];
+        expect.soft(failure, name).toEqual({ failed: true, error: "Script exceeded the stack limit.", calls, logs: [] });
+        expect.soft(recovery, name).toEqual({ failed: false, result: 42, calls: [], logs: [] });
+      }
+      expect(run.stderr).toBe("");
+    },
+    30_000,
+  );
+});

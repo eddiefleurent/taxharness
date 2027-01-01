@@ -21,12 +21,12 @@ import {
 } from "./guest-bridge.js";
 import {
   disposeSessionResources,
-  isMemoryExhaustionError,
-  isMemoryNearLimit,
   isWasmMemoryTrap,
   MEMORY_LIMIT_ERROR,
+  memoryFull,
+  type RuntimeState,
   readGuestError,
-  SCRIPT_FAILED_ERROR,
+  runtimeFailure,
   ScriptLimitError,
   safeDispose,
 } from "./sandbox-guards.js";
@@ -83,11 +83,7 @@ const PRELUDE = `(() => {
 
 const WASM_PAGE_BYTES = 65_536;
 
-interface Session {
-  memory: WebAssembly.Memory;
-  memoryBytes: number;
-  memoryExhausted: boolean;
-  deadline: number;
+interface Session extends RuntimeState {
   runtime: QuickJSRuntime;
   ctx: QuickJSContext;
   bridge: GuestBridge | undefined;
@@ -154,17 +150,12 @@ function installHost(session: Session, host: CodeHost, limits: CodeLimits): void
         safeDispose(promise);
         safeDispose(session.runtime.executePendingJobs());
       } catch (err) {
+        session.abort(new ScriptLimitError(runtimeFailure(session, err)));
+        if (session.discardModule) return;
         safeDispose(value);
         safeDispose(error);
         session.pending.delete(promise);
         safeDispose(promise);
-        if (isMemoryExhaustionError(err)) session.memoryExhausted = true;
-        const message = memoryFull(session)
-          ? MEMORY_LIMIT_ERROR
-          : Date.now() > session.deadline
-            ? "Script stopped at the time limit."
-            : SCRIPT_FAILED_ERROR;
-        session.abort(new ScriptLimitError(message));
       }
     });
     return promise.handle;
@@ -270,10 +261,6 @@ function installHost(session: Session, host: CodeHost, limits: CodeLimits): void
   ctx.unwrapResult(ctx.evalCode(PRELUDE, "taxharness-prelude.js")).dispose();
 }
 
-function memoryFull(session: Session): boolean {
-  return session.memoryExhausted || isMemoryNearLimit(session.memory.buffer.byteLength, session.memoryBytes);
-}
-
 async function runScript(session: Session, code: string, limits: CodeLimits, deadline: number): Promise<unknown> {
   const { ctx } = session;
   const evaluated = ctx.evalCode(`(async () => {\n${code}\n})()`, "taxharness-code.js");
@@ -344,6 +331,7 @@ export async function executeCode(
     memory,
     memoryBytes: limits.memoryBytes,
     memoryExhausted: false,
+    discardModule: false,
     deadline: Number.POSITIVE_INFINITY,
     runtime,
     ctx: runtime.newContext(),
@@ -375,13 +363,7 @@ export async function executeCode(
     const result = await runScript(session, code, limits, session.deadline);
     outcome = { ok: true, result };
   } catch (error) {
-    if (isMemoryExhaustionError(error)) session.memoryExhausted = true;
-    const fallback = memoryFull(session)
-      ? MEMORY_LIMIT_ERROR
-      : Date.now() > session.deadline
-        ? "Script stopped at the time limit."
-        : SCRIPT_FAILED_ERROR;
-    const message = error instanceof ScriptLimitError ? error.message : fallback;
+    const message = error instanceof ScriptLimitError ? error.message : runtimeFailure(session, error);
     const details = error instanceof ScriptLimitError ? error.details : undefined;
     outcome = details !== undefined ? { ok: false, error: message, details } : { ok: false, error: message };
   } finally {
