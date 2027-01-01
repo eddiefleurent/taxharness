@@ -32,7 +32,9 @@ export function comparablePacketLines(input: TaxReturnInput, result: TaxCalculat
   const f = result.federal;
   const rows: PacketLine[] = [];
   const add = (form: PacketLine["form"], line: string, amountCents: number) => rows.push({ form, line, amountCents });
-  for (const spec of form1040CrossCheckLineSpecs(f.taxYear)) add("Form 1040", spec.line, spec.taxharness(f));
+  for (const spec of form1040CrossCheckLineSpecs(f.taxYear)) {
+    if (spec.key !== "line38PenaltyCents") add("Form 1040", spec.line, spec.taxharness(f));
+  }
   const addIncome = sumSafeCents([
     f.otherIncomeCents,
     f.scheduleCNetProfitCents,
@@ -48,7 +50,6 @@ export function comparablePacketLines(input: TaxReturnInput, result: TaxCalculat
   add("Form 1040", "6b", f.socialSecurityTaxableCents ?? 0);
   add("Form 1040", "8", addIncome);
   add("Form 1040", "20", schedule3);
-  add("Form 1040", "23", otherTaxes);
   add("Form 1040", "26", f.estimatedPaymentsCents);
   add("Form 1040", "28", f.additionalChildTaxCreditCents);
   add("Form 1040", "31", otherPayments);

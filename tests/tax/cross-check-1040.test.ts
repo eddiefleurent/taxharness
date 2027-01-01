@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FORM_1040_FIELDS, mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
+import { FORM_1040_2026_FIELDS, mapForm10402026Fields } from "../../src/export/federal/f1040-fields-2026.js";
 import { parseFiled1040LinesFromText as parseViaParsers } from "../../src/parsers/index.js";
 import {
   buildSanitizedCrossCheckReport,
@@ -16,6 +17,11 @@ import { parseFiled1040LinesFromText } from "../../src/tax/filed-1040-text.js";
 import { makeRandomReturn, runProperty, SeededRng } from "../helpers/property-harness.js";
 
 const FIELD_FOR_LINE: Record<Filed1040LineKey, string> = {
+  line1aWagesCents: FORM_1040_FIELDS.line1aWages,
+  line13QbiDeductionCents: FORM_1040_FIELDS.line13aQbiDeduction,
+  line13ScheduleOneADeductionCents: FORM_1040_FIELDS.line13bScheduleOneADeductions,
+  line23OtherTaxesCents: FORM_1040_FIELDS.line23OtherTaxes,
+  line38PenaltyCents: FORM_1040_FIELDS.line38EstimatedTaxPenalty,
   line1zWagesCents: FORM_1040_FIELDS.line1zTotalWages,
   line2bTaxableInterestCents: FORM_1040_FIELDS.line2bTaxableInterest,
   line3bOrdinaryDividendsCents: FORM_1040_FIELDS.line3bOrdinaryDividends,
@@ -33,7 +39,37 @@ const FIELD_FOR_LINE: Record<Filed1040LineKey, string> = {
   line37AmountOwedCents: FORM_1040_FIELDS.line37AmountOwed,
 };
 
+const FIELD_FOR_LINE_2026: Record<Filed1040LineKey, string> = {
+  ...FIELD_FOR_LINE,
+  line1aWagesCents: FORM_1040_2026_FIELDS.line1aWages,
+  line1zWagesCents: FORM_1040_2026_FIELDS.line1zTotalWages,
+  line2bTaxableInterestCents: FORM_1040_2026_FIELDS.line2bTaxableInterest,
+  line3bOrdinaryDividendsCents: FORM_1040_2026_FIELDS.line3bOrdinaryDividends,
+  line7CapitalGainLossCents: FORM_1040_2026_FIELDS.line7aCapitalGainLoss,
+  line9TotalIncomeCents: FORM_1040_2026_FIELDS.line9TotalIncome,
+  line10AdjustmentsCents: FORM_1040_2026_FIELDS.line10Adjustments,
+  line11AgiCents: FORM_1040_2026_FIELDS.line11aAgi,
+  line12DeductionCents: FORM_1040_2026_FIELDS.line12eDeduction,
+  line13QbiDeductionCents: FORM_1040_2026_FIELDS.line13bQbiDeduction,
+  line13ScheduleOneADeductionCents: FORM_1040_2026_FIELDS.line13aScheduleOneADeductions,
+  line15TaxableIncomeCents: FORM_1040_2026_FIELDS.line15TaxableIncome,
+  line16TaxCents: FORM_1040_2026_FIELDS.line16Tax,
+  line23OtherTaxesCents: FORM_1040_2026_FIELDS.line23OtherTaxes,
+  line24TotalTaxCents: FORM_1040_2026_FIELDS.line24aTotalTax,
+  line25dWithholdingCents: FORM_1040_2026_FIELDS.line25dTotalWithholding,
+  line33TotalPaymentsCents: FORM_1040_2026_FIELDS.line33TotalPayments,
+  line34RefundCents: FORM_1040_2026_FIELDS.line34Overpayment,
+  line37AmountOwedCents: FORM_1040_2026_FIELDS.line37AmountOwed,
+  line38PenaltyCents: FORM_1040_2026_FIELDS.line38EstimatedTaxPenalty,
+};
+
 const IRS_WORDING: Record<string, { box: string; text: string }> = {
+  "1a": { box: "1a", text: "1a Total amount from Form(s) W-2, box 1 (see instructions)" },
+  "13": { box: "13", text: "13 Qualified business income deduction from Form 8995 or Form 8995-A" },
+  "13a": { box: "13a", text: "13a Qualified business income deduction from Form 8995 or Form 8995-A" },
+  "13b": { box: "13b", text: "13b Additional deductions from Schedule 1-A, line 38" },
+  "23": { box: "23", text: "23 Other taxes, including self-employment tax, from Schedule 2, line 21" },
+  "38": { box: "38", text: "38 Estimated tax penalty (see instructions)" },
   "1z": { box: "1z", text: "z Add lines 1a through 1h" },
   "2b": { box: "2b", text: "b Taxable interest" },
   "3b": { box: "3b", text: "b Ordinary dividends" },
@@ -52,6 +88,12 @@ const IRS_WORDING: Record<string, { box: string; text: string }> = {
 };
 
 const LABEL_WORDING: Record<string, string> = {
+  "1a": "W-2 box 1 wages",
+  "13": "Qualified business income deduction",
+  "13a": "Qualified business income deduction",
+  "13b": "Schedule 1-A deductions",
+  "23": "Other taxes",
+  "38": "Estimated tax penalty",
   "1z": "Total wages",
   "2b": "Taxable interest",
   "3b": "Ordinary dividends",
@@ -81,9 +123,10 @@ function randomResult(rng: SeededRng) {
   return { input, result: calculateReturn(input) };
 }
 
-function renderLine(line: string, cents: number, layout: number): string {
+function renderLine(line: string, cents: number, layout: number, label?: string): string {
   const canonicalLine = line === "7a" ? "7" : line === "11a" ? "11" : line === "12e" ? "12" : line;
-  const wording = IRS_WORDING[canonicalLine]!;
+  const wordingLine = label === undefined ? canonicalLine : label.startsWith("Schedule 1-A") ? "13b" : "13a";
+  const wording = { text: IRS_WORDING[wordingLine]!.text.replace(wordingLine, canonicalLine), box: canonicalLine };
   const amount = dollars(cents);
   if (layout === 0) return `${wording.text} . . . . . . . . ${wording.box}   ${amount}`;
   if (layout === 1) {
@@ -91,8 +134,9 @@ function renderLine(line: string, cents: number, layout: number): string {
     const head = cut < 0 ? "" : `${wording.text.slice(0, cut + 1)}\n   `;
     return `${head}${wording.text.slice(cut < 0 ? 0 : cut + 2)} . . . . ${wording.box}  ${amount}`;
   }
-  if (layout === 2) return `Line ${line}: $${amount.replace(/^\((.*)\)$/, "-$1")}`;
-  return `| ${wording.box} | ${LABEL_WORDING[canonicalLine]} | ${amount} |`;
+  if (layout === 2)
+    return `Line ${line}${line.startsWith("13") ? ` ${LABEL_WORDING[wordingLine]}` : ""}: $${amount.replace(/^\((.*)\)$/, "-$1")}`;
+  return `| ${wording.box} | ${LABEL_WORDING[wordingLine]} | ${amount} |`;
 }
 
 function rowByLine(rows: readonly CrossCheckRow[], line: string): CrossCheckRow {
@@ -109,7 +153,7 @@ describe("cross-check diff engine", () => {
       baseSeed: 1040,
       generate: (rng) => {
         const { result } = randomResult(rng);
-        const offsets = FILED_1040_LINE_SPECS.map(() => {
+        const offsets = form1040CrossCheckLineSpecs(result.federal.taxYear).map(() => {
           const kind = rng.int(0, 4);
           if (kind === 0) return null;
           if (kind === 1) return 0;
@@ -168,19 +212,25 @@ describe("cross-check diff engine", () => {
       baseSeed: 4401,
       generate: (rng) => ({ ...randomResult(rng), layout: rng.int(0, 3) }),
       check: ({ input, result, layout }) => {
-        const mapped = mapForm1040Fields(input, result).text;
+        const is2026 = result.federal.taxYear >= 2026;
+        const mapped = (is2026 ? mapForm10402026Fields : mapForm1040Fields)(input, result).text;
+        const fieldFor = is2026 ? FIELD_FOR_LINE_2026 : FIELD_FOR_LINE;
         const rendered: string[] = [`Form 1040 ${result.federal.taxYear} U.S. Individual Income Tax Return`];
         const expected = new Map<string, number>();
         for (const spec of form1040CrossCheckLineSpecs(result.federal.taxYear)) {
-          const raw = mapped[FIELD_FOR_LINE[spec.key]];
+          const raw = mapped[fieldFor[spec.key]];
           if (raw === undefined) continue;
           const cents = Math.round(Number(raw.replace(/,/g, "")) * 100);
           expected.set(spec.line, cents);
-          rendered.push(renderLine(spec.line, cents, layout));
+          rendered.push(
+            renderLine(spec.line, cents, layout, result.federal.taxYear >= 2026 && spec.line.startsWith("13") ? spec.label : undefined),
+          );
         }
         const filed = parseFiled1040LinesFromText(rendered.join("\n"));
         const report = compareAgainstFiled1040(result, filed);
         for (const [line, cents] of expected) {
+          expect([line, rowByLine(report.rows, line).filedCents]).toEqual([line, cents]);
+          expect([line, rowByLine(report.rows, line).taxHarnessCents]).toEqual([line, cents]);
           const row = rowByLine(report.rows, line);
           expect(row.filedCents).toBe(cents);
           expect(row.status).toBe("match");

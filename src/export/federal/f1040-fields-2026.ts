@@ -6,6 +6,7 @@ import {
   ATTACHED_IRS_FORMS,
   type AttachedIrsForms,
   form1040BalanceLines,
+  form1040Line1aCents,
   form1040Line16Box3,
   form1040Line32OtherPaymentsCents,
   form1040ManualSteps,
@@ -133,7 +134,7 @@ export function mapForm10402026Fields(
     : 0;
 
   const text: Record<string, string> = {
-    [F.line1aWages]: fmt(sumSafeCents([federal.wagesCents, -careBenefitsCents, -tipsLine4Cents, -wages8919Cents, -line1h.totalCents])),
+    [F.line1aWages]: fmt(form1040Line1aCents(federal)),
     ...(tipsLine4Cents > 0 && { [F.line1cTipIncome]: fmt(tipsLine4Cents) }),
     ...(careBenefitsCents > 0 && { [F.line1eDependentCareBenefits]: fmt(careBenefitsCents) }),
     ...(wages8919Cents > 0 && { [F.line1gForm8919Wages]: fmt(wages8919Cents) }),
