@@ -17,16 +17,16 @@ const OPERATION_SCHEMA = {
       description:
         "set/merge:field+value; add:collection+record; update:collection+id|index+changes; remove:collection+id|index (index if no id)",
     },
-    field: { type: "string", description: "Top-level key; no dots" },
+    field: { type: "string", description: "No dots" },
     value: { description: "null clears" },
     collection: {
       type: "string",
       description:
-        "Array key e.g. w2s, form1099Ints. 1099-INT fields: box1InterestCents, box3UsTreasuryInterestCents, box4FedWithheldCents (box4FederalTaxWithheldCents), box6ForeignTaxPaidCents, box8TaxExemptInterestCents, box17StateWithholdingCents",
+        "Array, e.g. w2s. 1099-INT: box1InterestCents, box3UsTreasuryInterestCents, box4FedWithheldCents, box6ForeignTaxPaidCents, box8TaxExemptInterestCents, box17StateWithholdingCents",
     },
-    id: { type: "string", description: "If record has one" },
+    id: { type: "string", description: "Item id" },
     index: { type: "integer", minimum: 0, description: "0-based" },
-    record: { description: "New item" },
+    record: { description: "Item" },
     changes: { description: "Partial merge; null deletes" },
   },
   required: ["op"],
@@ -40,25 +40,17 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
       type: "object",
       properties: {
         workspace: WORKSPACE_PROPERTY,
-        rollForwardFrom: {
-          type: "string",
-          description: "Existing source workspace id to roll forward FROM into the new workspace being opened",
-        },
-        rollForwardFromPacket: { type: "object", description: "Prior packet; carryovers" },
+        rollForwardFrom: { type: "string" },
+        rollForwardFromPacket: { type: "object" },
         input: { type: "object" },
         inputPath: { type: "string" },
         taxYear: { type: "integer", enum: [...TAX_YEARS] },
         filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
-        state: {
-          type: "string",
-          description:
-            'Blank return (taxYear): required unless partYearStates is set; use "none" for no state. Ignored if partYearStates set',
-        },
-        roundingMode: { type: "string", enum: [...RoundingModeSchema.options], description: "Blank return default: wholeDollar" },
+        state: { type: "string", description: 'Required unless partYearStates set; "none" = no state' },
+        roundingMode: { type: "string", enum: [...RoundingModeSchema.options], description: "Default wholeDollar" },
         partYearStates: {
           type: "array",
-          description:
-            "Replaces state: blank return needs state or partYearStates. Items: {state, residency, residentDays?, stateSourceIncomeCents?}",
+          description: "Replaces state: {state, residency, residentDays?, stateSourceIncomeCents?}",
           items: {
             type: "object",
             properties: { state: { type: "string" }, residency: { type: "string", enum: ["full_year", "part_year", "nonresident"] } },
@@ -76,7 +68,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_patch",
-    description: "Atomic ops (record/changes); use add/update/remove by id on populated collections; expectedRevision guard",
+    description: "Atomic ops (record/changes); add/update/remove by id on populated collections",
     inputSchema: {
       type: "object",
       properties: {
@@ -93,7 +85,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_undo",
-    description: "Undo (expectedRevision guard)",
+    description: "Undo",
     inputSchema: {
       type: "object",
       properties: {
@@ -109,7 +101,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_redo",
-    description: "Redo (expectedRevision guard)",
+    description: "Redo",
     inputSchema: {
       type: "object",
       properties: {
@@ -226,8 +218,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_roll_forward",
-    description:
-      "Create a target workspace FROM a source workspace. target: workspace/targetWorkspace; source: rollForwardFrom/sourceWorkspace",
+    description: "New target (workspace|targetWorkspace) FROM source (rollForwardFrom|sourceWorkspace)",
     inputSchema: {
       type: "object",
       properties: {
