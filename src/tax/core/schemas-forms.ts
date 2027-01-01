@@ -202,11 +202,14 @@ export const HsaInputSchema = z.object({
   spouseQhfdFailureCents: NonNegativeCentsSchema.optional(),
 });
 
+const OVERTIME_PREMIUM_DESCRIPTION =
+  "FLSA overtime premium half only: the amount above the regular rate (1/3 of 1.5x pay), not gross overtime pay.";
+
 export const ObbbDeductionsInputSchema = z.object({
   qualifiedTipsCents: zeroCents,
-  qualifiedOvertimeCents: zeroCents,
-  primaryQualifiedOvertimeCents: NonNegativeCentsSchema.optional(),
-  spouseQualifiedOvertimeCents: NonNegativeCentsSchema.optional(),
+  qualifiedOvertimeCents: zeroCents.describe(OVERTIME_PREMIUM_DESCRIPTION),
+  primaryQualifiedOvertimeCents: NonNegativeCentsSchema.optional().describe(OVERTIME_PREMIUM_DESCRIPTION),
+  spouseQualifiedOvertimeCents: NonNegativeCentsSchema.optional().describe(OVERTIME_PREMIUM_DESCRIPTION),
   primaryAge65OrOlder: falseBool,
   spouseAge65OrOlder: falseBool,
   qualifiedAutoLoanInterestCents: zeroCents,

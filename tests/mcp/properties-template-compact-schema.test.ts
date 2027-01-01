@@ -137,3 +137,17 @@ describe("taxharness_template compact field schemas", () => {
     expect(bytes({ tools: compactToolDefinitions(MCP_TOOLS) })).toBeLessThanOrEqual(32 * 1024);
   });
 });
+
+describe("statutory input rules in template field schemas", () => {
+  it("marks every obbbDeductions overtime input as premium half only, compact or raw", () => {
+    const names = ["qualifiedOvertimeCents", "primaryQualifiedOvertimeCents", "spouseQualifiedOvertimeCents"] as const;
+    fc.assert(
+      fc.property(fc.constantFrom(...names), fc.boolean(), (name, raw) => {
+        const schemas = record(payload({ fields: ["obbbDeductions"], raw }).fieldSchemas);
+        const field = record(record(record(schemas.obbbDeductions).properties)[name]);
+        expect(field.description).toMatch(/FLSA overtime premium half only/);
+        expect(field.description).toMatch(/not gross overtime pay/);
+      }),
+    );
+  });
+});
