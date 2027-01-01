@@ -58,6 +58,7 @@ describe("QuickJS stack limit through the worker", () => {
         for (const [index, body] of shapes.entries()) {
           const [uncaught, caught, next] = payloads.slice(index * 3, index * 3 + 3);
           expect(uncaught?.error, body).toBe(STACK_LIMIT_ERROR);
+          expect(caught?.error, body).toBeUndefined();
           expect(caught?.result, body).toMatch(GUEST_STACK_MESSAGE);
           expect(next?.result, body).toBe(7);
         }

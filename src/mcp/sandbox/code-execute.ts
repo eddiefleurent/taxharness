@@ -34,7 +34,7 @@ import {
 export const CODE_LIMITS = {
   memoryBytes: 128 * 1024 * 1024,
   initialMemoryBytes: 16 * 1024 * 1024,
-  stackBytes: 256 * 1024,
+  stackBytes: 128 * 1024,
   timeoutMs: 30_000,
   maxCalls: 100,
   maxResultBytes: 256 * 1024,
