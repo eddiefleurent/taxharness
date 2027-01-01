@@ -70,7 +70,11 @@ describe("basis, Form 8606, and AMT inline schema descriptions", () => {
       const basisReduction = fieldDescription(lotProps.basisReductionCents, `basisReductionCents(${mode})`);
       expect(basisReduction).toMatch(/positive.*cents/i);
       expect(basisReduction).toMatch(/code\s*B/i);
-      expect(basisReduction).toMatch(/reduces basis|increases gain/i);
+      expect(basisReduction).toMatch(/reduces basis/i);
+      expect(basisReduction).toMatch(/increases (?:reported )?gain/i);
+      expect(basisReduction).toMatch(/not for deferring .*section 1045/i);
+      expect(basisReduction).toMatch(/code\s*R/i);
+      expect(basisReduction).not.toMatch(/return of capital or section 1045 rollover/i);
 
       const adjustment = fieldDescription(lotProps.adjustmentCents, `adjustmentCents(${mode})`);
       expect(adjustment).toContain("Form 8949 column (g)");

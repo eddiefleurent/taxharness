@@ -8,7 +8,7 @@ const LOT_BASIS_FIELDS = {
     "Prior disallowed wash-sale loss added to this replacement lot's cost basis in positive integer cents (Form 8949 code B; increases basis / reduces gain via a negative column (g) adjustment). Do not use for Box 1g disallowed loss on the sold lot (use washSaleDisallowedCents).",
   ),
   basisReductionCents: NonNegativeCentsSchema.optional().describe(
-    "Cost basis reduction on this lot (e.g. return of capital or Section 1045 rollover) in positive integer cents (Form 8949 code B; reduces basis / increases gain via a positive column (g) adjustment).",
+    "Positive integer-cent Form 8949 code B cost basis reduction on this lot (reduces basis / increases reported gain via a positive column (g) adjustment), e.g. return of capital or replacement-lot basis reduction. Not for deferring gain on a Section 1045 rollover sale lot (code R requires section1045RolloverCostCents).",
   ),
   basisAcquisitionId: optText,
 };
