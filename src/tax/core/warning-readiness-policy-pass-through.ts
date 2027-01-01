@@ -53,7 +53,11 @@ export const PASS_THROUGH_WARNING_READINESS_POLICY = {
   K1_CHARITY_ADDED_TO_ITEMIZED_SUBTOTAL: { disposition: "advisory" },
   PASS_THROUGH_K1_PTP_LOSS_CARRYFORWARD: { disposition: "advisory" },
   PASS_THROUGH_K1_QBI_EXCESS_BUSINESS_LOSS: { disposition: "advisory" },
-  PASS_THROUGH_K1_SE_NOT_PARTNERSHIP: { disposition: "advisory" },
+  PASS_THROUGH_K1_SE_NOT_PARTNERSHIP: {
+    disposition: "blocking",
+    manualStep:
+      "Change the Schedule K-1 form type to 1065 if it is a partnership K-1, or remove selfEmploymentEarningsCents from the S corporation or trust K-1 before filing.",
+  },
   PASS_THROUGH_K1_SE_LIMITED_PARTNER: { disposition: "advisory" },
   PASS_THROUGH_K1_SE_DERIVED: {
     disposition: "confirmable",

@@ -11,7 +11,7 @@ import type { TaxReturnInput, W2 } from "./core/schemas.js";
 import { type AmtForm1116BasketsInputs, socialSecurityWithholdingByOwner } from "./credits.js";
 import { disabilityPensionReview } from "./disability-retirement.js";
 import { equityCompWarnings } from "./equity-comp-reconciler.js";
-import { filingConsistencyWarnings, withRawScheduleK1sForWarnings } from "./filing-consistency-warnings.js";
+import { filingConsistencyWarnings, nonJointSpouseHsaWarnings, withRawScheduleK1sForWarnings } from "./filing-consistency-warnings.js";
 import { form1099MiscBox6SeWarnings, scheduleCMiscCombinedWarnings } from "./form-1099-misc-guards.js";
 import { foreignTaxCapViolations } from "./form-1116-guards.js";
 import type { Form6251Result } from "./form-6251.js";
@@ -356,6 +356,7 @@ export function collectWarnings(
     ...w2CodeWHsaWarnings(input, includesSpouse),
     ...socialSecurityWarnings(input, includedW2s),
     ...nonJointSpouseWarnings(spouseInput, input.w2s.length - includedW2s.length),
+    ...nonJointSpouseHsaWarnings(input),
     ...(input.qualifyingSurvivingSpouse === true && input.filingStatus !== "mfj"
       ? [
           {
