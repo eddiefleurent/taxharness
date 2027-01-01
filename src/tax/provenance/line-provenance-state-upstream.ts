@@ -40,7 +40,7 @@ interface Sources {
 
 type Rule = (s: Sources) => UpstreamLine | string[];
 
-const GA_529_CITATION = "Form 500 Schedule 1 line 9; O.C.G.A. § 48-7-27(a)(11.1)";
+const ga529Citation = (taxYear: number): string => `Form 500 Schedule 1 line ${taxYear >= 2026 ? 10 : 9}; O.C.G.A. § 48-7-27(a)(11.1)`;
 
 const RULES: Partial<Record<StateReturnResult["code"], Readonly<Record<string, Rule>>>> = {
   CO: {
@@ -52,7 +52,7 @@ const RULES: Partial<Record<StateReturnResult["code"], Readonly<Record<string, R
   },
   GA: {
     "8": (s) => s.federal("agi"),
-    "S1 9": (s) => ({ from: s.ga529(), citation: GA_529_CITATION }),
+    "S1 9": (s) => ({ from: s.ga529(), citation: ga529Citation(s.input.taxYear) }),
     "9": (s) => [...s.printed("S1 9", "MUNI-ADD", "PTET-EXCL")],
     "11": (s) => [s.status()],
     "12a": (s) => [s.scheduleA()],

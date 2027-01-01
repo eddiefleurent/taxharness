@@ -89,7 +89,7 @@ export const GA_500_SCH3_FIELDS = {
   incomeBeforeNol: "S3L14",
 } as const;
 
-const GA_500_SCH3_2026_FIELDS = {
+export const GA_500_SCH3_2026_FIELDS = {
   ...GA_500_SCH3_FIELDS,
   federalItemized: "S3L11A",
   adjustments: "S3L11B",
@@ -279,7 +279,7 @@ export function mapGa500FieldsPyNr(
   } else {
     put(G.deduction, deductionFull);
   }
-  text[G.dependentCount] = String(Math.min(deps, 9));
+  text[G.dependentCount] = String(deps);
   put(G.dependentExemption, depFull);
   put(G.proratedTotal, sumSafeCents([deductionFull, depFull]));
   put(G.taxableIncome, sch3Prorated);

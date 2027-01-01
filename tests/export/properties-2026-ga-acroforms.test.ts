@@ -5,12 +5,15 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { loadFormManifest } from "../../scripts/dev/form-manifest.js";
 import { applyFieldValuesToDocument } from "../../src/export/acroform-filler.js";
+import { acroformToFiledPacket } from "../../src/export/acroform-to-filed-packet.js";
 import { residentAmendment } from "../../src/export/amendments/state-amendment-resident-maps.js";
 import type { FormFieldValues } from "../../src/export/field-format.js";
+import { ExportReconciliationError } from "../../src/export/reconcile/runtime-reconcile-shared.js";
+import { residencyFormSourcesForYear } from "../../src/export/states/acroform-packet-residency-sources.js";
 import { planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
-import { calculateReturn } from "../../src/tax/engine.js";
-import { calculateAmendment } from "../../src/tax/index.js";
+import { buildReturnProvenance, calculateReturn } from "../../src/tax/engine.js";
+import { buildCalculationReceipts, calculateAmendment } from "../../src/tax/index.js";
 
 const pdf500 = "assets/forms/2026/states/ga_500.pdf";
 const pdf500x = "assets/forms/2026/states/ga_500x.pdf";
@@ -37,16 +40,17 @@ function draft(overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInputDraf
   };
 }
 
-function schedule3(itemized: boolean, count: number, partYear: boolean) {
+function schedule3(itemized: boolean, count: number, partYear: boolean, taxYear: 2025 | 2026 = 2026) {
   return draft({
+    taxYear,
     partYearStates: [
       partYear
         ? {
             state: "GA",
             residency: "part_year",
             residentDays: 180,
-            startDate: "2026-01-01",
-            endDate: "2026-06-29",
+            startDate: `${taxYear}-01-01`,
+            endDate: `${taxYear}-06-29`,
             apportionmentRatio: 0.5,
           }
         : { state: "GA", residency: "nonresident", apportionmentRatio: 0.5 },
@@ -254,11 +258,99 @@ describe("Georgia 2026 approved Form 500 and 500X", () => {
     );
   });
 
-  it("clamps Schedule 3 dependent count field to a single digit in 2026 and 2025", () => {
+  it("preserves full Schedule 3 dependent count without clamping in 2026 and 2025", () => {
     const current = mapped(schedule3(false, 10, false)).text;
-    expect(current.S3L12_7C).toBe("9");
-    const prior = mapped({ ...schedule3(false, 10, false), taxYear: 2025 }).text;
-    expect(prior.S3L11_7C).toBe("9");
+    expect(current.S3L12_7C).toBe("10");
+    expect(current.S3L12).toBe("50000");
+    const prior = mapped(schedule3(false, 10, false, 2025)).text;
+    expect(prior.S3L11_7C).toBe("10");
+    expect(prior.S3L11).toBe("40000");
+  });
+
+  it("verifies S3L15 on 2026 GA residency readback and S3L14 on 2025", async () => {
+    const fieldsFor = (taxYear: number) =>
+      new Map(
+        residencyFormSourcesForYear(taxYear)
+          .find((source) => source.key === "ga_500")!
+          .lines.map((entry) => [entry.line, entry.field]),
+      );
+    expect(fieldsFor(2026).get("Sch 3 12")).toBe("S3L14");
+    expect(fieldsFor(2026).get("Sch 3 13")).toBe("S3L15");
+    expect(fieldsFor(2025).get("Sch 3 12")).toBe("S3L13");
+    expect(fieldsFor(2025).get("Sch 3 13")).toBe("S3L14");
+
+    await fc.assert(
+      fc.asyncProperty(fc.constantFrom<2025 | 2026>(2025, 2026), fc.boolean(), fc.boolean(), async (taxYear, itemized, partYear) => {
+        const input = schedule3(itemized, 1, partYear, taxYear);
+        const result = calculateReturn(input);
+        const plan = planStatePdfExports(input, result).find((p) => p.code === "GA")!;
+        const spec = plan.specs[0]!;
+        const values = spec.mapFields(input, plan.stateReturn, result, plan.residency);
+        const taxableField = taxYear === 2026 ? "S3L15" : "S3L14";
+        const tampered = { ...values, text: { ...values.text, [taxableField]: String(Number(values.text[taxableField]) + 100) } };
+        expect(() => reconcileStateReadback(spec, values, input, plan.stateReturn, result, plan.residency)).not.toThrow();
+        try {
+          reconcileStateReadback(spec, tampered, input, plan.stateReturn, result, plan.residency);
+          throw new Error("Expected ExportReconciliationError");
+        } catch (error) {
+          expect(error).toBeInstanceOf(ExportReconciliationError);
+          expect((error as ExportReconciliationError).issues.some((issue) => issue.field === `ga_500:${taxableField}`)).toBe(true);
+        }
+
+        const doc = await PDFDocument.create();
+        doc.setTitle(`Form 500 ${taxYear}`);
+        const page = doc.addPage();
+        const form = doc.getForm();
+        for (const [name, value] of Object.entries(values.text)) {
+          const field = form.createTextField(`ga_500.${name}`);
+          field.addToPage(page, { x: 10, y: 10, width: 50, height: 12 });
+          field.setText(value);
+        }
+        const extracted = await acroformToFiledPacket(await doc.save(), { taxYear });
+        expect(extracted.ok).toBe(true);
+        if (!extracted.ok) return;
+        const lineOf = (line: string) => extracted.packet.lines.find((row) => row.state === "GA" && row.line === line)?.amountCents;
+        const expectedDed = Number(values.text[taxYear === 2026 ? "S3L14" : "S3L13"]) * 100;
+        const expectedTaxable = Number(values.text[taxableField]) * 100;
+        expect(lineOf("Sch 3 12")).toBe(expectedDed);
+        expect(lineOf("Sch 3 13")).toBe(expectedTaxable);
+      }),
+      { numRuns: 8 },
+    );
+  });
+
+  it("cites Schedule 1 line 10 in 2026 and line 9 in 2025 for Path2College receipt and provenance", () => {
+    fc.assert(
+      fc.property(fc.constantFrom<2025 | 2026>(2025, 2026), fc.integer({ min: 100, max: 4000 }), (taxYear, amount) => {
+        const expectedLine = taxYear === 2026 ? 10 : 9;
+        const input = TaxReturnInputSchema.parse(draft({ taxYear, ga529ContributionCents: amount * 100 }));
+        const result = calculateReturn(input);
+        const receipt = buildCalculationReceipts(input, result).receipts.find((item) => item.id === "state.GA")!;
+        expect(receipt.inputs.find((item) => item.factId === "state.GA.path2college_529")?.label).toBe(
+          `Path2College 529 plan deduction (Schedule 1 Line ${expectedLine})`,
+        );
+        expect(receipt.notes.some((note) => note.includes(`Schedule 1 Line ${expectedLine}`))).toBe(true);
+        const prov = buildReturnProvenance(input, result);
+        const s1Line = prov.states.GA?.find((row) => row.line === "S1 9");
+        expect(s1Line?.steps.at(-1)?.citation).toContain(`Schedule 1 line ${expectedLine}`);
+      }),
+      { numRuns: 8 },
+    );
+  });
+
+  it("omits Sch 3 11a and 11b on 2025 GA PY/NR returns while emitting them in 2026", () => {
+    fc.assert(
+      fc.property(fc.constantFrom<2025 | 2026>(2025, 2026), fc.boolean(), (taxYear, partYear) => {
+        const input = schedule3(true, 1, partYear, taxYear);
+        const result = calculateReturn(input);
+        const ga = result.stateReturns?.find((row) => row.code === "GA") ?? result.state;
+        const has11a = ga.lines.some((row) => row.line === "Sch 3 11a");
+        const has11b = ga.lines.some((row) => row.line === "Sch 3 11b");
+        expect(has11a).toBe(taxYear === 2026);
+        expect(has11b).toBe(taxYear === 2026);
+      }),
+      { numRuns: 8 },
+    );
   });
 
   it("reports only the additional refund from a corrected Path2College deduction", () => {

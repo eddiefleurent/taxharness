@@ -262,7 +262,7 @@ export const GA_STATE_MODULE: StateModule<"GA"> = {
               ["Sch 3 8A", "Total adjusted gross income", positiveGaLine10Cents],
               ["Sch 3 8C", "Georgia adjusted gross income", gaSourceAgiCents],
               ["Sch 3 10", "Total Georgia standard deduction and exemptions", deductionsAndExemptionsCents],
-              ...(itemizedDetail
+              ...(input.taxYear >= 2026 && itemizedDetail
                 ? ([
                     ["Sch 3 11a", "Federal Schedule A deductions", itemizedDetail.federalItemizedCents],
                     ["Sch 3 11b", "Georgia Schedule A adjustments", itemizedDetail.adjustmentCents],
