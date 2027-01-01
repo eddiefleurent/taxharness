@@ -14,6 +14,7 @@ import {
   sanitizeFact,
   sanitizeLine,
 } from "./reasoning-tool-helpers.js";
+import { penaltyDetails } from "./receipt-details.js";
 import { isRecord, toolResult } from "./result.js";
 import type { LineAmount } from "./return-diff.js";
 import {
@@ -178,6 +179,7 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
     taxYear: provenance.taxYear,
     filingStatus: provenance.filingStatus,
     scope,
+    ...(!stateCode && selected.form === "Form 1040" && selected.line === "38" ? { form2210: penaltyDetails(result.federal) } : {}),
     line: sanitizeLine(selected, sanitize, localInput),
     ...(note ? { note } : {}),
     ...(graph ? { graph } : {}),

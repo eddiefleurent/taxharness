@@ -269,7 +269,7 @@ export function calculateNyLocalTax(params: NyLocalInputs): NyLocalResult {
   } else if (!nycActive && !yonkersActive && !localExplicitlyNo) {
     warn(
       "NY_LOCAL_INCOME_TAX_NOT_INCLUDED",
-      "Form IT-201 amounts shown here cover New York State income tax. Review New York City and Yonkers resident income taxes separately.",
+      `Form ${nyFullYearAllowed ? "IT-201" : "IT-203"} amounts shown here cover New York State income tax. Review New York City and Yonkers resident income taxes separately.`,
     );
   }
 
