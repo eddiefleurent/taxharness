@@ -9,6 +9,7 @@ import { dispatchReasoningTool, EXPLAIN_LINE_TOOL } from "../../src/mcp/core/rea
 import { readMcpResource } from "../../src/mcp/core/resources.js";
 import { handleMcpRequest } from "../../src/mcp/core/server.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
+import { LOCAL_REASONING_TOOLS } from "../../src/mcp/reasoning/reasoning.js";
 import { WORKSPACE_TOOLS } from "../../src/mcp/workspace/defs.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { FILING_STATUSES, TAX_YEARS, type TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
@@ -96,9 +97,13 @@ describe("schema annotations surfaced in taxharness://schema/tax-return-input", 
 
   it("explains the neededAdjustmentCents sign convention in the equity-comp tool description and payload", () => {
     const description = RECONCILE_EQUITY_COMP_TOOL.description ?? "";
-    expect(description).toContain("apply:true");
     expect(description).toContain("esppOrdinaryIncomeCents");
     expect(description).toContain("basisReductionCents");
+    expect(description).not.toContain("apply:true");
+    const localDescription = LOCAL_REASONING_TOOLS.find((tool) => tool.name === RECONCILE_EQUITY_COMP_TOOL.name)?.description ?? "";
+    expect(localDescription).toContain("apply:true");
+    expect(localDescription).toContain("esppOrdinaryIncomeCents");
+    expect(localDescription).toContain("basisReductionCents");
     const input: TaxReturnInputDraft = {
       ...READY_BASE,
       capitalLots: [
