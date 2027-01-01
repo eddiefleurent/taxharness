@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { shouldAttachScheduleB } from "../../export/federal/f1040sb-fields.js";
 import {
   buildFilingPlan,
+  buildMissingTemplatesPayload,
   CORE_IRS_FORM_KEYS,
   evaluateExportReadiness,
   type FilingPacketTemplateLoaders,
@@ -14,6 +15,7 @@ import {
   MFS_SPOUSE_HAND_FILL_FIELD,
   type OfficialIrsTemplates,
   renderFullFilingPacketPdf,
+  requiredCoreIrsTemplates,
   type StatePdfExportSummary,
   shouldAttachForm8949,
 } from "../../export/index.js";
@@ -25,7 +27,6 @@ import { summarizeMultiStateReturns } from "../../tax/states/client.js";
 import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { validateOutputDir } from "../../workspace/fs-safe.js";
 import { findLocalFormsDir, loadLocalTemplate } from "../../workspace/local-templates.js";
-import { attachBlockerFieldPaths } from "../core/input-diagnostics.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { toolResult } from "../core/result.js";
 import {
@@ -34,21 +35,22 @@ import {
   extractionReviewReasons,
   pendingExtractionReviews,
 } from "../core/review-queue.js";
-import {
-  type ComplexityLimits,
-  collectCallerLabels,
-  createDiagnosticSanitizer,
-  exceedsComplexityLimits,
-  sanitizeDiagnostics,
-  sanitizeIssues,
-} from "../core/sanitize.js";
+import { type ComplexityLimits, collectCallerLabels, exceedsComplexityLimits, sanitizeIssues } from "../core/sanitize.js";
 import { parseTaxInput } from "../core/tools.js";
 import { applyFilerToFederalPacket, applyFilerToFederalPacketWithForm8949 } from "../filer/fields.js";
 import { type FilerIdentity, parseFiler } from "../filer/input.js";
-import { commitWrittenFiles, rollbackWrittenFiles, sanitizePacketError, type WrittenFile, writePdfExclusive } from "../io/local-fs.js";
+import { commitWrittenFiles, rollbackWrittenFiles, type WrittenFile, writePdfExclusive } from "../io/local-fs.js";
 import { buildCoverChecklistPdf, buildCoverStateOutputs } from "./cover-checklist.js";
+import {
+  CALCULATION_BLOCKED_PAYLOAD,
+  formatRenderedPacketError,
+  mapLocalPacketCatchError,
+  mcpBlockedPayload,
+  mcpPostGenBlockedPayload,
+  mcpSanitizerFor,
+} from "./packet-error.js";
 import { writeStatePackets } from "./states.js";
-import { isTemplateFailureError, LocalTemplateError, templateErrorMessage, wrapTemplateLoad } from "./template-error.js";
+import { LocalTemplateError, wrapTemplateLoad } from "./template-error.js";
 import { parseVoucherOptions, writeVoucherPackets } from "./vouchers.js";
 
 export { LOCAL_FILING_PACKET_TOOL } from "./states.js";
@@ -79,33 +81,33 @@ export async function renderLocalFilingPacketPdf(
   rawInput: unknown,
   limits?: ComplexityLimits,
   extractionReviews: readonly ExtractionReview[] = [],
-): Promise<{ ok: true; pdf: Uint8Array } | { ok: false; error: string }> {
+): Promise<{ ok: true; pdf: Uint8Array } | { ok: false; error: string; payload?: Record<string, unknown> }> {
   const parsed = parseTaxInput(rawInput, limits);
   if (!parsed.ok) return { ok: false, error: "Invalid TaxReturnInput: return cannot be rendered as a filing packet." };
+  const sanitize = mcpSanitizerFor(parsed.data);
+  let result: ReturnType<typeof calculateReturn>;
+  try {
+    result = calculateReturn(parsed.data);
+  } catch {
+    return { ok: false, error: CALCULATION_BLOCKED_PAYLOAD.error, payload: { ...CALCULATION_BLOCKED_PAYLOAD, invariants: [] } };
+  }
   if (extractionReviews.length > 0) {
-    const result = calculateReturn(parsed.data);
     const gate = evaluateExportReadiness(parsed.data, result, {
       additionalReasons: extractionReviewReasons(extractionReviews),
       manualSteps: extractionReviewManualSteps(extractionReviews),
       parsedInput: parsed.data,
     });
     if (!gate.ok) {
-      return {
-        ok: false,
-        error: result.invariants.length > 0 ? "Export blocked: unresolved tax invariants." : "Export blocked: return is not filing-ready.",
-      };
+      const payload = mcpBlockedPayload(gate.readiness, result.invariants, sanitize);
+      return { ok: false, error: String(payload.error), payload };
     }
   }
   try {
-    const rendered = await renderFullFilingPacketPdf(parsed.data, createLocalFilingPacketTemplateLoaders());
-    if (!rendered.ok) return { ok: false, error: rendered.message };
+    const rendered = await renderFullFilingPacketPdf(parsed.data, createLocalFilingPacketTemplateLoaders(), { sanitize });
+    if (!rendered.ok) return formatRenderedPacketError(rendered, result.invariants, sanitize);
     return { ok: true, pdf: rendered.pdf };
   } catch (err) {
-    if (err instanceof LocalTemplateError) return { ok: false, error: err.message };
-    if (isTemplateFailureError(err)) {
-      return { ok: false, error: templateErrorMessage("Official IRS PDF template is missing or corrupt locally.") };
-    }
-    return { ok: false, error: sanitizePacketError(err) };
+    return { ok: false, ...mapLocalPacketCatchError(err, sanitize) };
   }
 }
 
@@ -154,31 +156,28 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
   if (!dirCheck.ok) return toolResult({ error: dirCheck.error }, true);
 
   const input = parsed.data;
-  const labelSet = new Set<string>();
-  collectCallerLabels(input, labelSet);
-  const sanitize = createDiagnosticSanitizer([...labelSet].sort((a, b) => b.length - a.length));
+  const sanitize = mcpSanitizerFor(input);
 
-  const result = calculateReturn(input);
+  let result: ReturnType<typeof calculateReturn>;
+  try {
+    result = calculateReturn(input);
+  } catch {
+    return toolResult({ error: "Export blocked: unresolved tax invariants.", invariants: [] }, true);
+  }
+  const reviews = pendingExtractionReviews(rawArgs.input, input);
   const gate = evaluateExportReadiness(input, result, {
-    additionalReasons: extractionReviewReasons(pendingExtractionReviews(rawArgs.input, input)),
+    additionalReasons: extractionReviewReasons(reviews),
+    manualSteps: extractionReviewManualSteps(reviews),
     parsedInput: input,
   });
   if (result.invariants.length > 0 || !gate.ok) {
-    return toolResult(
-      {
-        error: result.invariants.length > 0 ? "Export blocked: unresolved tax invariants." : "Export blocked: return is not filing-ready.",
-        status: gate.readiness.status,
-        reasons: attachBlockerFieldPaths(sanitizeDiagnostics(gate.readiness.reasons, sanitize)),
-        invariants: sanitizeDiagnostics(result.invariants, sanitize),
-      },
-      true,
-    );
+    return toolResult(mcpBlockedPayload(gate.readiness, result.invariants, sanitize), true);
   }
 
   const hasOfficialTemplates = hasOfficialAcroFormTemplates(input.taxYear);
   const templatesRoot = hasOfficialTemplates ? findTemplatesRoot(input.taxYear) : null;
   if (hasOfficialTemplates && !templatesRoot) {
-    return toolResult({ error: `Official IRS templates not found locally for ${input.taxYear}. Run make fetch-forms.` }, true);
+    return toolResult(buildMissingTemplatesPayload(input.taxYear, requiredCoreIrsTemplates(input, result)), true);
   }
 
   const flatten = rawArgs.flatten === true;
@@ -214,13 +213,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       (federalPacket.missingTemplates.length > 0 || federalPacket.diagnostics.some((diagnostic) => diagnostic.code === "missing_field"));
     if (federalPacket.readiness.status !== "ready" || federalPacket.pdf.byteLength === 0 || hasMissingTemplate) {
       return toolResult(
-        {
-          error: hasMissingTemplate
-            ? "Export blocked: required IRS PDF template is missing locally. Run make fetch-forms."
-            : "Export blocked: generated federal packet fell back to draft and is not filing-ready.",
-          status: federalPacket.readiness.status,
-          reasons: attachBlockerFieldPaths(sanitizeDiagnostics(federalPacket.readiness.reasons, sanitize)),
-        },
+        mcpPostGenBlockedPayload(federalPacket.readiness, result.invariants, federalPacket.missingTemplates, hasMissingTemplate, sanitize),
         true,
       );
     }
@@ -388,10 +381,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     });
   } catch (err) {
     rollbackWrittenFiles(writtenFiles);
-    if (err instanceof LocalTemplateError) return toolResult({ error: err.message }, true);
-    if (isTemplateFailureError(err)) {
-      return toolResult({ error: templateErrorMessage("Official IRS PDF template is missing or corrupt locally.") }, true);
-    }
-    return toolResult({ error: sanitizePacketError(err) }, true);
+    const handled = mapLocalPacketCatchError(err, sanitize);
+    return toolResult(handled.payload ?? { error: handled.error }, true);
   }
 }

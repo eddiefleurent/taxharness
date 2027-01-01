@@ -5,8 +5,10 @@ import {
   evaluateExportReadiness,
   exportBlockedResponse,
   hasOfficialAcroFormTemplates,
+  mapFilingPacketError,
   readinessHeaders,
   renderFullFilingPacketPdf,
+  tooManyForm8949SheetsError,
 } from "../export/index.js";
 import { parseJsonBody } from "../security/index.js";
 import type { TaxReturnInput } from "../tax/core/schemas.js";
@@ -88,12 +90,14 @@ export async function renderFilingPacketPdf(input: TaxReturnInput, options: Rend
   const [{ calculateReturn }, exportMod] = await Promise.all([import("../tax/engine.js"), import("../export/index.js")]);
   const result = calculateReturn(input);
   const sheetCount = exportMod.countForm8949Sheets(input, result);
-  const tooMany8949Sheets = (actualCount = sheetCount): FilingPacketPdfResult =>
-    jsonError("too_many_form_8949_sheets", 413, {
-      sheetCount: actualCount,
-      maxSheets: exportMod.MAX_FORM_8949_PDF_SHEETS,
-      message: `Form 8949 requires ${actualCount} PDF sheets (limit ${exportMod.MAX_FORM_8949_PDF_SHEETS}). Export TXF or the transfer sheet instead.`,
+  const tooMany8949Sheets = (actualCount = sheetCount): FilingPacketPdfResult => {
+    const mapped = tooManyForm8949SheetsError(actualCount, exportMod.MAX_FORM_8949_PDF_SHEETS);
+    return jsonError(mapped.code, mapped.httpStatus, {
+      sheetCount: mapped.sheetCount,
+      maxSheets: mapped.maxSheets,
+      message: mapped.message,
     });
+  };
 
   if (form === "8949" && sheetCount > exportMod.MAX_FORM_8949_PDF_SHEETS) {
     return tooMany8949Sheets();
@@ -127,16 +131,13 @@ export async function renderFilingPacketPdf(input: TaxReturnInput, options: Rend
       return jsonError("unsupported_pdf_form", 400);
     }
   } catch (error) {
-    if (error instanceof exportMod.Form8949SheetLimitError) return tooMany8949Sheets(error.sheetCount);
-    if (error instanceof exportMod.PdfPacketLimitError) {
-      const payload = error.toPayload();
-      return { ok: false, error: payload.error, response: Response.json(payload, { status: 413 }) };
-    }
-    if (error instanceof exportMod.ExportValidationError) {
-      return jsonError("export_validation_failed", 422, { code: error.code, details: error.diagnostics });
-    }
-    if (error instanceof exportMod.ExportReconciliationError) {
-      return jsonError("export_reconciliation_failed", 422, { code: error.code, details: error.issues });
+    const mapped = mapFilingPacketError(error);
+    if (mapped) {
+      if (mapped.kind === "too_many_form_8949_sheets") return tooMany8949Sheets(mapped.sheetCount);
+      if (mapped.kind === "pdf_packet_limit") {
+        return { ok: false, error: mapped.payload.error, response: Response.json(mapped.payload, { status: mapped.httpStatus }) };
+      }
+      return jsonError(mapped.code, mapped.httpStatus, { code: mapped.detailCode, details: mapped.details });
     }
     throw error;
   }
