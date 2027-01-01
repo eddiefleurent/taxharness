@@ -271,13 +271,15 @@ export function mapGa500FieldsPyNr(
   const itemizedGa = gaItemizes(parseExportInput(input), r.federal.deductionUsed === "itemized", r.federal.stateScheduleA);
   if (is2026 && itemizedGa) {
     const fields = GA_500_SCH3_2026_FIELDS;
-    put(fields.federalItemized, r.federal.deductionCents);
-    put(fields.adjustments, sumSafeCents([r.federal.deductionCents, -deductionFull]));
+    const fedItemized = stateLineCents(s, "Sch 3 11a") ?? Math.max(deductionFull, r.federal.deductionCents);
+    const adjustments = stateLineCents(s, "Sch 3 11b") ?? Math.max(0, sumSafeCents([fedItemized, -deductionFull]));
+    put(fields.federalItemized, fedItemized);
+    put(fields.adjustments, adjustments);
     put(fields.itemized, deductionFull);
   } else {
     put(G.deduction, deductionFull);
   }
-  text[G.dependentCount] = String(deps);
+  text[G.dependentCount] = String(Math.min(deps, 9));
   put(G.dependentExemption, depFull);
   put(G.proratedTotal, sumSafeCents([deductionFull, depFull]));
   put(G.taxableIncome, sch3Prorated);

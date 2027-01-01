@@ -166,6 +166,101 @@ describe("Georgia 2026 approved Form 500 and 500X", () => {
     );
   });
 
+  it("keeps Schedule 3 lines 11a/11b non-negative and aligned with full-year Form 500 under Section 68 and SALT caps", () => {
+    for (const partYear of [true, false]) {
+      const base = draft({
+        w2s: [
+          {
+            id: "ga",
+            owner: "primary",
+            employer: "Example",
+            state: "GA",
+            box1WagesCents: 80_000_000,
+            box2FedWithheldCents: 0,
+            box16StateWagesCents: 80_000_000,
+            box17StateWithheldCents: 0,
+          },
+        ],
+        scheduleA: { stateAndLocalTaxesCents: 0, mortgageInterestCents: 6_000_000 },
+      });
+      const fullYear = mapped(base).text;
+      const pyNr = mapped({
+        ...base,
+        partYearStates: [
+          partYear
+            ? {
+                state: "GA",
+                residency: "part_year",
+                residentDays: 180,
+                startDate: "2026-01-01",
+                endDate: "2026-06-29",
+                apportionmentRatio: 0.5,
+              }
+            : { state: "GA", residency: "nonresident", apportionmentRatio: 0.5 },
+        ],
+      }).text;
+      expect(fullYear).toMatchObject({ L12A: "60000", L12B: "0", L12C: "60000" });
+      expect(pyNr).toMatchObject({ S3L11A: "60000", S3L11B: "0", S3L11C: "60000" });
+    }
+    fc.assert(
+      fc.property(
+        fc.oneof(fc.integer({ min: 150_000, max: 450_000 }), fc.integer({ min: 650_000, max: 1_200_000 })),
+        fc.integer({ min: 45_000, max: 90_000 }),
+        fc.integer({ min: 0, max: 45_000 }),
+        fc.boolean(),
+        (wages, mortgage, salt, partYear) => {
+          const base = draft({
+            w2s: [
+              {
+                id: "ga",
+                owner: "primary",
+                employer: "Example",
+                state: "GA",
+                box1WagesCents: wages * 100,
+                box2FedWithheldCents: 0,
+                box16StateWagesCents: wages * 100,
+                box17StateWithheldCents: 0,
+              },
+            ],
+            scheduleA: { stateAndLocalTaxesCents: salt * 100, mortgageInterestCents: mortgage * 100 },
+          });
+          const fullYear = mapped(base).text;
+          const pyNr = mapped({
+            ...base,
+            partYearStates: [
+              partYear
+                ? {
+                    state: "GA",
+                    residency: "part_year",
+                    residentDays: 180,
+                    startDate: "2026-01-01",
+                    endDate: "2026-06-29",
+                    apportionmentRatio: 0.5,
+                  }
+                : { state: "GA", residency: "nonresident", apportionmentRatio: 0.5 },
+            ],
+          }).text;
+          const fedSaltCap = wages >= 650_000 ? 10_000 : 40_400;
+          const expectedFed = mortgage + Math.min(salt, fedSaltCap);
+          const expectedGa = mortgage + Math.min(salt, 10_000);
+          const expectedAdj = expectedFed - expectedGa;
+          expect(Number(pyNr.S3L11B)).toBeGreaterThanOrEqual(0);
+          expect(Number(pyNr.S3L11A) - Number(pyNr.S3L11B)).toBe(Number(pyNr.S3L11C));
+          expect(pyNr).toMatchObject({ S3L11A: String(expectedFed), S3L11B: String(expectedAdj), S3L11C: String(expectedGa) });
+          expect(fullYear).toMatchObject({ L12A: pyNr.S3L11A, L12B: pyNr.S3L11B, L12C: pyNr.S3L11C });
+        },
+      ),
+      { numRuns: 24 },
+    );
+  });
+
+  it("clamps Schedule 3 dependent count field to a single digit in 2026 and 2025", () => {
+    const current = mapped(schedule3(false, 10, false)).text;
+    expect(current.S3L12_7C).toBe("9");
+    const prior = mapped({ ...schedule3(false, 10, false), taxYear: 2025 }).text;
+    expect(prior.S3L11_7C).toBe("9");
+  });
+
   it("reports only the additional refund from a corrected Path2College deduction", () => {
     for (const [amount, refund] of [
       [1000, "50"],
