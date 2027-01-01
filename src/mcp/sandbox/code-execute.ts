@@ -305,6 +305,9 @@ async function runScript(session: Session, code: string, limits: CodeLimits, dea
       }
       if (serialized.reason === "cycle") throw new ScriptLimitError("Result contains a circular reference.");
       if (serialized.reason === "depth") throw new ScriptLimitError("Result exceeds maximum nesting depth.");
+      if (serialized.reason === "promise") {
+        throw new ScriptLimitError("Result contains an unawaited Promise; await async calls before returning.");
+      }
       if (serialized.reason === "vm") {
         if (Date.now() > deadline) throw new ScriptLimitError("Script stopped at the time limit.");
         if (memoryFull(session)) throw new ScriptLimitError(MEMORY_LIMIT_ERROR);
