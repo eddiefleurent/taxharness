@@ -180,7 +180,9 @@ describe("Schedule 8812 properties", () => {
     const flaggedCombatPay = calculateReturn({ ...combatPay, w2s: [{ ...wage(600_000), box12: [{ code: "Q", amountCents: 100_000 }] }] })
       .federal.dependentCredits;
     expect(flaggedCombatPay.finding?.message).toMatch(/Combat pay/);
-    expect(flaggedCombatPay.schedule8812).toBeUndefined();
+    expect(flaggedCombatPay.additionalChildTaxCreditCents).toBe(0);
+    expect(flaggedCombatPay.schedule8812?.lines[14]).toBe(0);
+    expect(flaggedCombatPay.schedule8812?.lines[27]).toBeUndefined();
     const raw = {
       ...draft(2_500_000),
       federalDependentCredits: { ...creditFacts([child]), ssn: "forbidden-extra", dependents: [{ ...child, name: "forbidden-extra" }] },
