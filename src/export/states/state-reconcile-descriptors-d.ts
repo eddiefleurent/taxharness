@@ -168,6 +168,7 @@ export const STATE_RECONCILE_DESCRIPTORS_D = {
                   ? "5"
                   : "1",
       },
+      { field: "ARNR-2-59", expected: (_i, s) => (s.deductionUsed === "itemized" ? "Choice3" : "Choice2") },
     ],
   }),
   me_1040me_nr: {

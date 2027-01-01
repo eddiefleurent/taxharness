@@ -124,7 +124,6 @@ export function mapArAr1000fFields(input: TaxReturnInputDraft, s: StateReturnRes
       `AR_ADJUSTMENTS_BUNDLED: Arkansas subtractions and exemptions are bundled into Line 24 adjustments on this PDF export; verify Form AR1000ADJ before filing.`,
     );
   }
-  const usingItemized = (s.lines.find((row) => row.line === "3")?.label ?? "").toLowerCase().includes("itemized");
-  mapped.radios = ar1000fRadios(input, usingItemized);
+  mapped.radios = ar1000fRadios(input, s.deductionUsed === "itemized");
   return mapped;
 }

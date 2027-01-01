@@ -214,6 +214,7 @@ export interface StateReturnResult {
   formName: string | null;
   taxableIncomeCents: number;
   totalTaxCents: number;
+  deductionUsed?: "standard" | "itemized";
   maCharitableDeductionAllowedCents?: number;
   localTaxCents?: number;
   withholdingCents: number;
@@ -248,6 +249,7 @@ export interface StatutoryStateApportionment {
   formName: string;
   taxableIncomeCents: number;
   totalTaxCents: number;
+  deductionUsed?: "standard" | "itemized";
   ostcEligibleTaxCents?: number;
   ostcIncomeBaseCents?: number;
   barsOtherStateCredit?: boolean;

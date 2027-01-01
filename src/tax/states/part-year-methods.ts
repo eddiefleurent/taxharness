@@ -96,6 +96,7 @@ export function ratioOfTaxApportionment(
         formName,
         taxableIncomeCents: prorate(state.taxableIncomeCents),
         totalTaxCents,
+        ...(state.deductionUsed !== undefined ? { deductionUsed: state.deductionUsed } : {}),
         ostcEligibleTaxCents,
         ...(ptetCreditEligibleTaxCents !== undefined ? { ptetCreditEligibleTaxCents } : {}),
         ...(absorbedRefundableCreditsCents > 0 ? { absorbedRefundableCreditsCents } : {}),

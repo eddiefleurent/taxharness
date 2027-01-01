@@ -232,7 +232,7 @@ function calculateMe(
     : 0;
   const nonMedicalCents = Math.max(0, sumSafeCents([rawAllItemized, -medicalCents]));
   const meItemizedCents = sumSafeCents([medicalCents, Math.min(nonMedicalCents, ME_ITEMIZED_CAP[input.taxYear])]);
-  const { deductionCents: baseDeductionCents } = resolveStateDeduction(input, standardCents, meItemizedCents);
+  const { deductionCents: baseDeductionCents, usedItemized } = resolveStateDeduction(input, standardCents, meItemizedCents);
   const phaseCents = Math.min(ME_PHASE_WIDTH[status], Math.max(0, agiCents - ME_PHASE_START[input.taxYear][status]));
   const reductionCents = math.applyRationalRate(baseDeductionCents, BigInt(phaseCents), BigInt(ME_PHASE_WIDTH[status]));
   const deductionCents = sumSafeCents([baseDeductionCents, -reductionCents]);
@@ -298,6 +298,7 @@ function calculateMe(
     formName: ME_FORM_NAME,
     taxableIncomeCents: taxableCents,
     totalTaxCents: taxCents,
+    deductionUsed: usedItemized ? "itemized" : "standard",
     ostcEligibleTaxCents,
     refundableCreditsCents,
     absorbedRefundableCreditsCents,
@@ -314,7 +315,7 @@ function calculateMe(
       ...(pensionDeductionCents > 0 ? [{ line: "1p", label: "Pension income deduction", amountCents: pensionDeductionCents }] : []),
       { line: "1t", label: "U.S. Treasury interest subtraction", amountCents: treasuryInterestCents(federal, math) },
       ...stateLines(everyStateRefundSubtraction(federal, math).rows),
-      { line: "2", label: "Maine standard deduction", amountCents: deductionCents },
+      { line: "2", label: usedItemized ? "Maine itemized deductions" : "Maine standard deduction", amountCents: deductionCents },
       { line: "3", label: "Maine personal exemption", amountCents: exemptionCents },
       { line: "4", label: "Maine taxable income", amountCents: taxableCents },
       { line: "25d", label: "Dependent exemption tax credit", amountCents: sumSafeCents([depNonrefundableCents, depRefundableCents]) },
