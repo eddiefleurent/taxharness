@@ -87,6 +87,124 @@ afterEach(() => {
 });
 
 describe("workspace-mode compact responses and inline draft cap", () => {
+  it("keeps sequential workspace mutation responses compact and size-stable", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 6, max: 12 }), async (patchCount) => {
+        const dir = tempDir();
+        const root = join(dir, "store");
+        await openWorkspace(root);
+        const sizes: number[] = [];
+        let revision = 1;
+        for (let index = 0; index < patchCount; index += 1) {
+          const amount = 1_000 + index * 100;
+          const result = await dispatchWorkspaceTool(
+            "taxharness_workspace_patch",
+            { workspace: "ws", expectedRevision: revision, operations: [{ op: "set", field: "fedEstimatedPaymentsCents", value: amount }] },
+            { root, now: () => NOW },
+          );
+          const payload = payloadOf(result);
+          expect(payload.revision).toBe(index + 2);
+          expect(payload.parentRevision).toBe(index + 1);
+          expect(payload.redoCount).toBe(0);
+          expect(payload.canUndo).toBe(true);
+          expect(payload.canRedo).toBe(false);
+          const delta = payload.delta as { refundOrOwedDeltaCents: number; federal: Array<{ field: string; deltaCents: number }> };
+          const expectedDelta = index === 0 ? 1_000 : 100;
+          expect(delta.refundOrOwedDeltaCents).toBe(expectedDelta);
+          expect(delta.federal.find((change) => change.field === "totalPaymentsCents")?.deltaCents).toBe(expectedDelta);
+          const readiness = payload.readiness as Record<string, unknown>;
+          expect(payload.filingReadiness).toBe("draft");
+          expect(typeof readiness.blockingReasonCount).toBe("number");
+          for (const key of [
+            "history",
+            "redoRevisions",
+            "recordIds",
+            "recordIdHint",
+            "path",
+            "totals",
+            "filingProgress",
+            "blockingReasons",
+          ]) {
+            expect(payload).not.toHaveProperty(key);
+          }
+          sizes.push(textBytesOf(result));
+          revision = payload.revision as number;
+        }
+        expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(32);
+
+        const undone = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_undo", { workspace: "ws" }, { root, now: () => NOW }));
+        expect(undone.revision).toBe(patchCount);
+        expect(undone.parentRevision).toBe(patchCount - 1);
+        expect(undone.redoCount).toBe(1);
+        for (const key of ["history", "redoRevisions", "recordIds", "recordIdHint"]) expect(undone).not.toHaveProperty(key);
+
+        const redone = payloadOf(await dispatchWorkspaceTool("taxharness_workspace_redo", { workspace: "ws" }, { root, now: () => NOW }));
+        expect(redone.revision).toBe(patchCount + 1);
+        expect(redone.parentRevision).toBe(patchCount);
+        expect(redone.redoCount).toBe(0);
+        for (const key of ["history", "redoRevisions", "recordIds", "recordIdHint"]) expect(redone).not.toHaveProperty(key);
+      }),
+      { numRuns: 3 },
+    );
+  });
+
+  it("returns record-id discovery once at workspace_open without repeating it in mutations", async () => {
+    const dir = tempDir();
+    const root = join(dir, "store");
+    const input = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "NC",
+      w2s: [{ id: "w2-main", owner: "primary", employer: "Employer", box1WagesCents: 100_000, box2FedWithheldCents: 10_000 }],
+    };
+    const opened = payloadOf(
+      await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: "ws", input }, { root, now: () => NOW }),
+    );
+    expect(opened.recordIds).toEqual({ w2s: ["w2-main"] });
+    expect(String(opened.recordIdHint)).toContain("not array index");
+    expect(opened.parentRevision).toBeNull();
+    expect(opened.redoCount).toBe(0);
+    expect(opened).not.toHaveProperty("history");
+    expect(opened).not.toHaveProperty("redoRevisions");
+
+    const patched = payloadOf(
+      await dispatchWorkspaceTool(
+        "taxharness_workspace_patch",
+        {
+          workspace: "ws",
+          expectedRevision: 1,
+          operations: [{ op: "update", collection: "w2s", id: "w2-main", changes: { box2FedWithheldCents: 11_000 } }],
+        },
+        { root, now: () => NOW },
+      ),
+    );
+    expect(patched.changes).toEqual([{ op: "update", target: "w2s", id: "w2-main" }]);
+    expect(patched).not.toHaveProperty("recordIds");
+    expect(patched).not.toHaveProperty("recordIdHint");
+  });
+
+  it("emits sparse nonzero ingest count objects for the record types present in a batch", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 1, max: 8 }), async (lotCount) => {
+        const dir = tempDir();
+        const csvPath = join(dir, "lots.csv");
+        writeFileSync(csvPath, buildLotCsv(lotCount, 23));
+        const result = await dispatchLocalIngestFiles({ paths: [csvPath], taxYear: 2025, filingStatus: "single", state: "NC" });
+        const payload = payloadOf(result);
+        for (const key of ["counts", "parsedCounts"] as const) {
+          const counts = payload[key] as Record<string, number>;
+          expect(Object.keys(counts)).toEqual(["capitalLots"]);
+          expect(counts.capitalLots).toBe(lotCount);
+          expect(Object.values(counts).every((value) => Number.isInteger(value) && value > 0)).toBe(true);
+          expect(counts.w2s ?? 0).toBe(0);
+          expect(counts.form1099Ints ?? 0).toBe(0);
+          expect(Buffer.byteLength(JSON.stringify(counts))).toBeLessThan(40);
+        }
+      }),
+      { numRuns: 4 },
+    );
+  });
+
   it("omits input by default in workspace-mode taxharness_ingest_files even for 120-lot returns", async () => {
     await fc.assert(
       fc.asyncProperty(fc.integer({ min: 1, max: 500 }), async (seedOffset) => {

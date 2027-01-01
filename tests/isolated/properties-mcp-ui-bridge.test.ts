@@ -198,6 +198,10 @@ describe("UI bridge security fails closed", () => {
       body: patch,
     });
     expect(ok.status).toBe(200);
+    expect(ok.body.redoRevisions).toEqual([]);
+    expect(Array.isArray(ok.body.history)).toBe(true);
+    expect(ok.body.recordIds).toMatchObject({ w2s: ["w2-a", "w2-b"] });
+    expect(String(ok.body.recordIdHint)).toContain("not array index");
     expect((await headInput(ws)).state).toBe("VA");
   });
 

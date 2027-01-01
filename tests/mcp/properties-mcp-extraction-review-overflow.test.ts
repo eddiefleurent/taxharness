@@ -30,6 +30,7 @@ const Body = z.looseObject({
   readinessStatus: z.string().optional(),
   readyToFile: z.boolean().optional(),
   needs_review: z.array(Review).default([]),
+  readiness: z.looseObject({ needsReviewCount: z.number().optional(), blockingReasonCount: z.number().optional() }).default({}),
   blockingReasons: z.array(Coded).default([]),
   files: z.array(z.unknown()).default([]),
   txf: z.string().optional(),
@@ -185,14 +186,15 @@ describe("extraction review overflow", () => {
     for (const batch of ["a", "b", "c"]) await submit(unreadable(batch, 200));
     const undone = await run("undo");
     expect(undone.filingReadiness).toBe("draft");
-    expect(undone.needs_review.map(({ code }) => code)).toEqual(["review_overflow"]);
+    expect(undone.readiness.needsReviewCount).toBe(1);
+    expect((await run("status")).needs_review.map(({ code }) => code)).toEqual(["review_overflow"]);
     const branched = await run("patch", { operations: [{ op: "set", field: "filingStatus", value: "hoh" }] });
     expect(branched.filingReadiness).toBe("draft");
-    expect(codes(branched.blockingReasons)).toContain(CODE);
+    expect(branched.readiness.needsReviewCount).toBe(1);
     await run("confirm", { confirmWarnings: [CODE] });
     expect(codes((await run("status")).blockingReasons)).not.toContain(CODE);
-    expect(codes((await run("undo")).blockingReasons)).toContain(CODE);
-    expect(codes((await run("redo")).blockingReasons)).not.toContain(CODE);
+    expect((await run("undo")).readiness.needsReviewCount).toBe(1);
+    expect((await run("redo")).readiness.needsReviewCount).toBeUndefined();
   });
 
   it("reopens a confirmed overflow on new findings and on return edits", async () => {
@@ -205,7 +207,8 @@ describe("extraction review overflow", () => {
     await run("confirm", { confirmWarnings: [CODE] });
     expect((await run("status")).filingReadiness).toBe("ready");
     const edited = await run("patch", { operations: [{ op: "set", field: "filingStatus", value: "hoh" }] });
-    expect(codes(edited.blockingReasons)).toContain(CODE);
+    expect(edited.filingReadiness).toBe("draft");
+    expect(Number(edited.readiness.needsReviewCount)).toBeGreaterThan(0);
   });
 });
 

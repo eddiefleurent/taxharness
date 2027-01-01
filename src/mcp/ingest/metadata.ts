@@ -53,3 +53,7 @@ export function formCountsOf(input: Record<string, unknown>): Record<string, num
   for (const field of EXTRA_OBJECT_COUNT_FIELDS) counts[field] = isRecord(input[field]) ? 1 : 0;
   return counts;
 }
+
+export function sparseCountsOf(counts: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(counts).filter(([, count]) => count !== 0));
+}

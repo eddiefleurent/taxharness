@@ -379,7 +379,10 @@ describe("Unified sidecar confirmation readiness across all workspace tools", ()
     expect(undone.error).toBe(false);
     expect(undone.body.revision).toBe(1);
     expect(undone.body.filingReadiness).toBe("draft");
-    const undoCodes = asRecords(undone.body.blockingReasons).map((r) => String(r.code));
+    const undoReadiness = isRecord(undone.body.readiness) ? undone.body.readiness : {};
+    expect(Number(undoReadiness.blockingReasonCount)).toBeGreaterThan(0);
+    const undoneStatus = parseTool(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    const undoCodes = asRecords(undoneStatus.body.blockingReasons).map((r) => String(r.code));
     expect(undoCodes).toContain("EXTRACTION_FAILED");
     expect(undoCodes).toContain("W2_OWNER_UNCONFIRMED");
 
@@ -387,7 +390,10 @@ describe("Unified sidecar confirmation readiness across all workspace tools", ()
     expect(redone.error).toBe(false);
     expect(redone.body.revision).toBe(2);
     expect(redone.body.filingReadiness).toBe("ready");
-    expect(redone.body.blockingReasons).toEqual([]);
+    const redoReadiness = isRecord(redone.body.readiness) ? redone.body.readiness : {};
+    expect(redoReadiness.blockingReasonCount).toBe(0);
+    const redoneStatus = parseTool(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    expect(redoneStatus.body.blockingReasons).toEqual([]);
 
     const patched = parseTool(
       await dispatchWorkspaceTool(
@@ -403,7 +409,12 @@ describe("Unified sidecar confirmation readiness across all workspace tools", ()
     expect(patched.error).toBe(false);
     expect(patched.body.revision).toBe(3);
     expect(patched.body.filingReadiness).toBe("draft");
-    expect(asRecords(patched.body.blockingReasons).map((r) => String(r.code))).toEqual(["FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED"]);
+    const patchReadiness = isRecord(patched.body.readiness) ? patched.body.readiness : {};
+    expect(patchReadiness.blockingReasonCount).toBe(1);
+    const patchedStatus = parseTool(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    expect(asRecords(patchedStatus.body.blockingReasons).map((r) => String(r.code))).toEqual([
+      "FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED",
+    ]);
 
     const staged = createStagedSubmit({ root });
     const docId = `taxharness-pdf-v1:1:${createHash("sha256").update("reextract-scope").digest("hex")}`;

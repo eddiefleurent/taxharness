@@ -35,6 +35,16 @@ function parseTool(result: { content: Array<{ text: string }>; isError?: boolean
   return { error: result.isError === true, body: parseObject(result.content[0]?.text ?? "{}") };
 }
 
+function expectMutationWarnings(body: Record<string, unknown>, expected: unknown, fullDetails: boolean) {
+  if (fullDetails) {
+    expect(body.ingestWarnings).toEqual(expected);
+    return;
+  }
+  expect(body.ingestWarnings).toBeUndefined();
+  const readiness = isRecord(body.readiness) ? body.readiness : {};
+  expect(readiness.ingestWarningCount ?? 0).toBe(Array.isArray(expected) ? expected.length : 0);
+}
+
 async function setupLegacyWorkspace(root: string, ws: string, roundingMode: "cents" | "wholeDollar") {
   const opened = parseTool(
     await dispatchWorkspaceTool(
@@ -146,15 +156,21 @@ describe("legacy sidecar INGEST_WARNING confirmation parity across patch and edi
                 ),
               );
               expect(result.body.revision).toBe(afterStatus.body.revision);
-              expect(result.body.ingestWarnings).toEqual(afterStatus.body.ingestWarnings);
+              expectMutationWarnings(result.body, afterStatus.body.ingestWarnings, mutationPath === "edit");
               expect(result.body.filingReadiness).toBe(afterStatus.body.filingReadiness);
-              expect(result.body.blockingReasons).toEqual(afterStatus.body.blockingReasons);
+              if (mutationPath === "edit") expect(result.body.blockingReasons).toEqual(afterStatus.body.blockingReasons);
+              else {
+                const readiness = isRecord(result.body.readiness) ? result.body.readiness : {};
+                expect(readiness.blockingReasonCount).toBe(
+                  Array.isArray(afterStatus.body.blockingReasons) ? afterStatus.body.blockingReasons.length : 0,
+                );
+              }
               if (mutationPath === "edit") {
                 expect(result.body.input).toEqual(afterStatus.body.input);
               }
               const expectedWarnings = mode === "noop" || mode === "nonBasis" ? undefined : activeWarnings;
               expect(result.body.applied).toBe(mode === "noop" ? 0 : 1);
-              expect(result.body.ingestWarnings).toEqual(expectedWarnings);
+              expectMutationWarnings(result.body, expectedWarnings, mutationPath === "edit");
               if (mode === "basisRounding" || mode === "basisState") {
                 if (mutationPath === "patch") expect(result.body.clearedReviewedWarnings).toEqual(["INGEST_WARNING"]);
               }
@@ -178,7 +194,7 @@ describe("legacy sidecar INGEST_WARNING confirmation parity across patch and edi
                 editWorkspace(ws, { baseRevision: Number(afterStatus.body.revision), input: followupInput }, root, () => NOW),
               );
               expect(followupPatch.body.applied).toBe(0);
-              expect(followupPatch.body.ingestWarnings).toEqual(expectedWarnings);
+              expectMutationWarnings(followupPatch.body, expectedWarnings, false);
               expect(followupEdit.body.applied).toBe(0);
               expect(followupEdit.body.ingestWarnings).toEqual(expectedWarnings);
             },

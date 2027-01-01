@@ -285,8 +285,8 @@ describe("taxharness_ingest_files (local stdio only)", () => {
     expect(result.isError).toBeUndefined();
     const payload = payloadOf(result);
     expect((payload.parsedCounts as Record<string, number>).capitalLots).toBe(2);
-    expect((payload.parsedCounts as Record<string, number>).w2s).toBe(0);
-    expect((payload.counts as Record<string, number>).w2s).toBe(0);
+    expect((payload.parsedCounts as Record<string, number>).w2s ?? 0).toBe(0);
+    expect((payload.counts as Record<string, number>).w2s ?? 0).toBe(0);
     expect((payload.counts as Record<string, number>).capitalLots).toBe(2);
     const warnings = payload.warnings as Array<{ filename: string; code?: string; message: string }>;
     for (const filename of ["w2.pdf", "brokerage-1099b.pdf", "w2-scan.png", "w2.txt"]) {

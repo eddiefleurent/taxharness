@@ -19,7 +19,7 @@ import { LOCAL_INGEST_TOOL } from "./definition.js";
 import { discoverIngestPaths, type IngestWarning, prepareLocalPdf, readIngestDocuments, readJsonRecord } from "./fs.js";
 import { FILED_RETURN_PDF_HINT, looksLikeAcquisitionHistory, withAcquisitionHint } from "./hints.js";
 import { mergeStructuredIngest } from "./merge.js";
-import { formCountsOf, parseOwnerNames } from "./metadata.js";
+import { formCountsOf, parseOwnerNames, sparseCountsOf } from "./metadata.js";
 import { ingestPdfPages } from "./pages.js";
 import { buildBrokerDryRunPreview } from "./preview.js";
 import { createWarningIndex } from "./warning-index.js";
@@ -377,8 +377,8 @@ export async function dispatchLocalIngestFiles(
     taxYear,
     filingStatus: input.filingStatus,
     ...recordIdSummary(input),
-    counts: formCountsOf(input),
-    parsedCounts: baseParsedCounts,
+    counts: sparseCountsOf(formCountsOf(input)),
+    parsedCounts: sparseCountsOf(baseParsedCounts),
     duplicatesDropped,
     warnings: sanitizedWarnings,
     files,
