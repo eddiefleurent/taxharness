@@ -14,6 +14,7 @@ import {
   isForm8962Populated,
   mergeSubmittedProvenance,
 } from "../../workspace/submitted-provenance.js";
+import { same } from "../../workspace/three-way-merge.js";
 import { resolveInlineDraft } from "../core/inline-draft.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { EXTRACTION_REVIEW_CODE } from "../core/review-queue.js";
@@ -240,13 +241,15 @@ export async function dispatchLocalSubmitExtraction(
     const issues = sanitizeSchemaIssues(finalParse.error, 10);
     return localResult({ error: "Merged TaxReturnInput is invalid.", issues, needs_review: needsReview, warnings }, true);
   }
+  const inputUnchanged = ws.loaded !== null && same(draft, finalParse.data);
   const nextProvenance = ws.loaded
     ? mergeSubmittedProvenance(carryForwardProvenance(ws.loaded.record.submittedProvenance, finalParse.data), assembly.appliedProvenance)
     : undefined;
   const newReviews = ws.loaded
     ? unrecordedExtractionReviews(ws.loaded, persistedSubmitReviewFindings(needsReview, warnings, docStates))
     : [];
-  const commitInput = newReviews.length > 0 ? stripReviewedWarning(finalParse.data, EXTRACTION_REVIEW_CODE) : finalParse.data;
+  const baseCommitInput = ws.loaded && inputUnchanged ? ws.loaded.record.input : finalParse.data;
+  const commitInput = newReviews.length > 0 ? stripReviewedWarning(baseCommitInput, EXTRACTION_REVIEW_CODE) : baseCommitInput;
   const cleanAppliedDocs = documentsOut.some((doc) => doc.status === "applied" && doc.pathDigest);
   const updateSidecar: SidecarUpdater | undefined =
     newlyAppliedDigests.length > 0 || priors.length > 0 || newReviews.length > 0 || cleanAppliedDocs
