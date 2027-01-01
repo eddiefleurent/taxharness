@@ -1,4 +1,4 @@
-import { canonicalMaskedAccount } from "./core/index.js";
+import { canonicalMaskedAccount } from "./core/masked-account.js";
 import type { CapitalAcquisition, CapitalLot } from "./core/schemas.js";
 import { type WalletOf, walletKey } from "./crypto-1099da-lots.js";
 
