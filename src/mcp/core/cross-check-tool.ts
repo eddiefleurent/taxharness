@@ -65,7 +65,7 @@ const FILED_LINES_SCHEMA = {
 export const CROSS_CHECK_TOOL: McpToolDefinition = {
   name: "taxharness_cross_check",
   title: "Cross-check 1040",
-  description: "Compare 1040 to return",
+  description: "Compare filed 1040 text or cent filedLines vs return",
   inputSchema: {
     type: "object",
     properties: {

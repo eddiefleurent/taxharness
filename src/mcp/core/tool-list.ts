@@ -39,16 +39,11 @@ function isBareType(value: unknown): boolean {
 function compactOutputSchema(schema: Record<string, unknown>): Record<string, unknown> | undefined {
   const compacted = compactSchema(schema, false);
   const properties = compacted.properties;
-  let result = compacted;
-  if (isPlainRecord(properties)) {
-    const required = new Set(Array.isArray(compacted.required) ? compacted.required : []);
-    const kept = Object.entries(properties).filter(([key, value]) => required.has(key) || !isBareType(value));
-    if (kept.length !== Object.keys(properties).length) {
-      const { properties: _all, ...rest } = compacted;
-      result = kept.length === 0 ? rest : { ...rest, properties: Object.fromEntries(kept) };
-    }
-  }
-  return isBareType(result) && result.type === "object" ? undefined : result;
+  if (!isPlainRecord(properties)) return undefined;
+  const required = new Set(Array.isArray(compacted.required) ? compacted.required : []);
+  const kept = Object.entries(properties).filter(([key, value]) => required.has(key) || !isBareType(value));
+  if (!kept.some(([key]) => required.has(key))) return undefined;
+  return kept.length === Object.keys(properties).length ? compacted : { ...compacted, properties: Object.fromEntries(kept) };
 }
 
 function compactAnnotations(annotations: McpToolAnnotations): McpToolAnnotations {

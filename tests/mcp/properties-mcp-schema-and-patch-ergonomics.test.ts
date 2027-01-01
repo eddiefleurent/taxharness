@@ -393,8 +393,8 @@ describe("field/tax-break search aliases and tools/list byte budgets", () => {
   });
 
   it("keeps full tools/list under 30,000 bytes and compact tools/list at most 2,200 bytes", () => {
-    const fullBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(registered)));
-    const compactBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(DISCOVERY_TOOLS)));
+    const fullBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(registered) }));
+    const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(DISCOVERY_TOOLS) }));
     expect(fullBytes).toBeLessThan(30_000);
     expect(compactBytes).toBeLessThanOrEqual(2_200);
   });

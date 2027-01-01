@@ -286,8 +286,8 @@ describe("taxharness_template nested dotted and bracket-indexed path resolution"
   it("updates TEMPLATE_TOOL fields description with zero net byte growth under tools/list ceilings", () => {
     const props = asRecord(asRecord(TEMPLATE_TOOL.inputSchema).properties);
     expect(asRecord(props.fields).description).toBe('Paths or ["*"]');
-    const fullBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(resolveStdioTools(false))));
-    const compactBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(DISCOVERY_TOOLS)));
+    const fullBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(resolveStdioTools(false)) }));
+    const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(DISCOVERY_TOOLS) }));
     expect(fullBytes).toBeLessThan(30_000);
     expect(compactBytes).toBeLessThanOrEqual(2_200);
   });

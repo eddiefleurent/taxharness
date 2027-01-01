@@ -286,9 +286,9 @@ describe("Round 4 Fix C: Form 1040 dependents, stale steps, PA-40 provenance, an
   });
 
   it("adds a wildcard hint without growing tools/list budget and ranks specific W-2 suggestions above state", () => {
-    const listedBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(resolveStdioTools(false))));
+    const listedBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(resolveStdioTools(false)) }));
     expect(listedBytes).toBeLessThan(30_000);
-    const compactBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(DISCOVERY_TOOLS)));
+    const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(DISCOVERY_TOOLS) }));
     expect(compactBytes).toBeLessThanOrEqual(2_200);
 
     const wildcard = parseJson(dispatchTemplateCall({ fields: ["*"] }));

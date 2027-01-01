@@ -103,8 +103,8 @@ describe("Wave 3 schema hints and Schedule EIC blocker detail", () => {
   });
 
   it("keeps tools/list within full and compact byte budgets", () => {
-    const fullBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(resolveStdioTools(false))));
-    const compactBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(DISCOVERY_TOOLS)));
+    const fullBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(resolveStdioTools(false)) }));
+    const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(DISCOVERY_TOOLS) }));
     expect(fullBytes).toBeLessThanOrEqual(30_000);
     expect(compactBytes).toBeLessThanOrEqual(2_200);
   });
