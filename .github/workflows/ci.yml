@@ -361,6 +361,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       - name: Set up Bun and install dependencies
@@ -427,7 +428,24 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
+
+      - name: Hydrate base commit blobs
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base_sha="$(git merge-base "origin/${PR_BASE_REF}" HEAD)"
+          git_args=()
+          if [ -n "${GH_TOKEN:-}" ]; then
+            auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
+            git_args=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
+          fi
+          git rev-list --objects --missing=print --no-walk "$base_sha" \
+            | awk '/^\?/ { print substr($1, 2) }' \
+            | xargs -r git ${git_args[@]+"${git_args[@]}"} fetch --no-tags --no-write-fetch-head origin
 
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
@@ -1217,6 +1235,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       - name: Check coarse mutation roots before Bun setup
@@ -1351,7 +1370,29 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
+
+      - name: Hydrate base commit blobs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base_ref="${LAST_PASSED_SHA:-}"
+          if [ "${EVENT_NAME:-}" != "schedule" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+            exit 0
+          fi
+          base_sha="$(git merge-base "$base_ref" HEAD)"
+          git_args=()
+          if [ -n "${GH_TOKEN:-}" ]; then
+            auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
+            git_args=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
+          fi
+          git rev-list --objects --missing=print --no-walk "$base_sha" \
+            | awk '/^\?/ { print substr($1, 2) }' \
+            | xargs -r git ${git_args[@]+"${git_args[@]}"} fetch --no-tags --no-write-fetch-head origin
 
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
