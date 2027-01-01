@@ -116,7 +116,7 @@ export function form1040CrossCheckLineSpecs(taxYear: number): readonly LineSpec[
     { key: "line24TotalTaxCents", line: "24", label: "Total tax", taxharness: (f) => f.totalTaxCents },
     { key: "line25dWithholdingCents", line: "25d", label: "Federal tax withheld", taxharness: (f) => f.totalWithheldCents },
     { key: "line33TotalPaymentsCents", line: "33", label: "Total payments", taxharness: (f) => f.totalPaymentsCents },
-    { key: "line34RefundCents", line: "34", label: "Overpayment (refund)", taxharness: (f) => form1040BalanceLines(f).refundCents },
+    { key: "line34RefundCents", line: "34", label: "Overpayment (refund)", taxharness: (f) => form1040BalanceLines(f).overpaymentCents },
     { key: "line37AmountOwedCents", line: "37", label: "Amount you owe", taxharness: (f) => form1040BalanceLines(f).owedCents },
   ];
 }

@@ -53,7 +53,7 @@ it("hashes actual packet bytes and rejects changed data and wrong years", async 
   const result = calculateReturn(input);
   recordPacket(result, "packet", new Blob(["abc"]));
   const data = await createArchive(input, result);
-  expect(data.body.packetLines).toContainEqual({ form: "Form 1040", line: "11", amountCents: 100000 });
+  expect(data.body.packetLines).toContainEqual({ form: "Form 1040", line: "11a", amountCents: 100000 });
   expect(data.body.packets.packet).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   await expect(readArchive(JSON.stringify(data), 2024)).rejects.toThrow();
   for (const raw of [

@@ -125,7 +125,7 @@ describe("Canonical Form 1040 review projections across 2024, 2025, and 2026", (
     );
   });
 
-  it("keeps cross-check lines 34 and 37 mutually exclusive and links waterfall penalty to line 38", () => {
+  it("aligns cross-check lines 34 and 37 with form1040BalanceLines and links waterfall penalty to line 38", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 0, max: dollars(15_000) }),
@@ -160,14 +160,13 @@ describe("Canonical Form 1040 review projections across 2024, 2025, and 2026", (
           const result = calculateReturn(input);
           const balance = form1040BalanceLines(result.federal);
           const report = compareAgainstFiled1040(result, {
-            line34RefundCents: balance.refundCents,
+            line34RefundCents: balance.overpaymentCents,
             line37AmountOwedCents: balance.owedCents,
           });
           const row34 = report.rows.find((row) => row.line === "34");
           const row37 = report.rows.find((row) => row.line === "37");
-          expect(row34?.taxHarnessCents).toBe(balance.refundCents);
+          expect(row34?.taxHarnessCents).toBe(balance.overpaymentCents);
           expect(row37?.taxHarnessCents).toBe(balance.owedCents);
-          expect((row34?.taxHarnessCents ?? 0) > 0 && (row37?.taxHarnessCents ?? 0) > 0).toBe(false);
           expect(report.summary.mismatchCount).toBe(0);
 
           const settlementSteps = buildTaxWaterfall(result.federal).at(-1)?.steps ?? [];

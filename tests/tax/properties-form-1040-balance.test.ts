@@ -91,15 +91,11 @@ describe("Form 1040 lines 34, 35a and 37 carry the line 38 penalty", () => {
         const transferSheet = buildFilingTransferSheet(result);
         reconcileOfficialPdfFields(input, result, { form1040: mapped, transferSheet });
         expect(transferSheet.some((row) => row.form === "Form 1040" && row.line === "38")).toBe(penalty > 0);
-        const refund = Math.max(0, balance - penalty);
         const crossCheck = compareAgainstFiled1040(result, {
-          ...(refund > 0 && { line34RefundCents: refund }),
+          ...(balance >= 0 && { line34RefundCents: balance }),
           ...(owed > 0 && { line37AmountOwedCents: owed }),
         });
         expect(crossCheck.summary.mismatchCount).toBe(0);
-        const cc34 = crossCheck.rows.find((row) => row.line === "34")?.taxHarnessCents ?? 0;
-        const cc37 = crossCheck.rows.find((row) => row.line === "37")?.taxHarnessCents ?? 0;
-        expect(cc34 > 0 && cc37 > 0).toBe(false);
         if (penalty > 0) seen.add(balance <= 0 ? "due" : penalty < balance ? "refund-reduced" : "penalty-exceeds-refund");
       },
     });

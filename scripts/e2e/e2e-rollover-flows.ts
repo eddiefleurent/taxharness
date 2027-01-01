@@ -65,7 +65,7 @@ export function runSecondOpinionFlatPdfFlow(session: BrowserSession, url: string
   session.clickButton("4. File");
   session.waitFn("!!document.querySelector('[data-testid=\"amend-baseline\"]')");
   const baseline = session.eval("document.querySelector('[data-testid=\"amend-baseline\"]')?.innerText ?? ''");
-  requireIncludes(baseline, "Form 1040 line 11: filed $291,000.00", "1040-X baseline difference");
+  requireIncludes(baseline, "Form 1040 line 11a: filed $291,000.00", "1040-X baseline difference");
   console.log("    Flattened PDF: local draft, evidence confirmation and the 1040-X handoff all worked.");
 }
 
