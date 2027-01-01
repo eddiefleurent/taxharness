@@ -56,7 +56,7 @@ export async function renderFilingPacketPdf(input: TaxReturnInput, options: Rend
   if (form !== undefined && form !== "8949" && !voucherKey) {
     return jsonError("unsupported_pdf_form", 400);
   }
-  if (mode !== undefined && mode !== "transfer-sheet") {
+  if (mode !== undefined && (form !== undefined || mode !== "transfer-sheet")) {
     return jsonError("unsupported_pdf_mode", 400);
   }
   const supportedYear = hasOfficialAcroFormTemplates(input.taxYear);

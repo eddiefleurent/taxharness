@@ -15,15 +15,39 @@ import { evaluateExportReadiness } from "./export-readiness.js";
 import { ExportValidationError } from "./pdf/pdf-field-apply.js";
 import { ExportReconciliationError } from "./reconcile/runtime-reconcile-shared.js";
 
-function gateFor(input: TaxReturnInput, result: TaxCalculationResult, additionalReasons: readonly FilingReadinessReason[] = []) {
-  const gate = evaluateExportReadiness(input, result, { additionalReasons, parsedInput: input });
-  return { ok: result.invariants.length === 0 && gate.ok, status: gate.readiness.status, reasons: gate.readiness.reasons };
+function dedupeManualSteps(steps: readonly FilingReadinessReason[]): FilingReadinessReason[] {
+  const seen = new Set<string>();
+  const result: FilingReadinessReason[] = [];
+  for (const step of steps) {
+    const key = `${step.code}\0${step.message}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(step);
+    }
+  }
+  return result;
+}
+
+function gateFor(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  additionalReasons: readonly FilingReadinessReason[] = [],
+  manualSteps: readonly FilingReadinessReason[] = [],
+) {
+  const gate = evaluateExportReadiness(input, result, { additionalReasons, manualSteps, parsedInput: input });
+  return {
+    ok: result.invariants.length === 0 && gate.ok,
+    status: gate.readiness.status,
+    reasons: gate.readiness.reasons,
+    manualSteps: gate.readiness.manualSteps,
+  };
 }
 
 export function amendmentExportReadiness(
   corrected: TaxReturnInput,
   raw: unknown,
   additionalReasons: readonly FilingReadinessReason[] = [],
+  additionalManualSteps: readonly FilingReadinessReason[] = [],
 ) {
   const input = AuditInputSchema.parse(corrected);
   const { baseline, args } = amendmentInputs(input, raw);
@@ -35,7 +59,7 @@ export function amendmentExportReadiness(
   const before = calculateReturn(baseline);
   const after = calculateReturn(input);
   const baselineGate = gateFor(baseline, before);
-  const correctedGate = gateFor(input, after, additionalReasons);
+  const correctedGate = gateFor(input, after, additionalReasons, additionalManualSteps);
   return { input, baseline, args, before, after, baselineGate, correctedGate, ok: baselineGate.ok && correctedGate.ok };
 }
 
@@ -70,6 +94,7 @@ interface AmendmentBlockedPreflight {
     invariants: AmendmentInvariant[];
   };
   reasons: AmendmentReadinessReason[];
+  manualSteps: AmendmentReadinessReason[];
   invariants: AmendmentInvariant[];
 }
 
@@ -87,6 +112,7 @@ type AmendmentPreflightResult =
 interface AmendmentPreflightOptions {
   mode?: "draft" | "packet";
   filedValues?: FiledValues;
+  manualSteps?: readonly FilingReadinessReason[];
 }
 
 export function preflightAmendmentExport(
@@ -95,7 +121,7 @@ export function preflightAmendmentExport(
   additionalReasons: readonly FilingReadinessReason[] = [],
   options: AmendmentPreflightOptions = {},
 ): AmendmentPreflightResult {
-  const gate = amendmentExportReadiness(corrected, amendment, additionalReasons);
+  const gate = amendmentExportReadiness(corrected, amendment, additionalReasons, options.manualSteps);
   if (!gate.ok) {
     const baseline = { status: gate.baselineGate.status, reasons: [...gate.baselineGate.reasons], invariants: [...gate.before.invariants] };
     const correctedBlock = {
@@ -112,6 +138,7 @@ export function preflightAmendmentExport(
       baseline,
       corrected: correctedBlock,
       reasons: [...baseline.reasons, ...correctedBlock.reasons],
+      manualSteps: dedupeManualSteps([...gate.correctedGate.manualSteps, ...gate.baselineGate.manualSteps]),
       invariants: [...baseline.invariants, ...correctedBlock.invariants],
     };
   }

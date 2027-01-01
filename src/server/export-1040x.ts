@@ -64,7 +64,11 @@ export async function handleExportForm1040XPdf<E extends TemplateAssetEnv>(c: Co
 
   let preflight: ReturnType<typeof preflightAmendmentExport>;
   try {
-    preflight = preflightAmendmentExport(input, amendment, gated.review.reasons, { mode: "packet", filedValues });
+    preflight = preflightAmendmentExport(input, amendment, gated.review.reasons, {
+      mode: "packet",
+      filedValues,
+      manualSteps: gated.review.manualSteps,
+    });
   } catch {
     return c.json({ error: "invalid_amendment_request" }, 400);
   }
@@ -74,7 +78,7 @@ export async function handleExportForm1040XPdf<E extends TemplateAssetEnv>(c: Co
       return c.json({ error: preflight.error, missingStates: preflight.missingStates, message: preflight.message }, 422);
     }
     const reasons = [...preflight.corrected.reasons, ...preflight.baseline.reasons];
-    return exportBlockedResponse({ status: preflight.status, reasons, manualSteps: gated.review.manualSteps });
+    return exportBlockedResponse({ status: preflight.status, reasons, manualSteps: preflight.manualSteps });
   }
   const { gate } = preflight;
 
@@ -133,7 +137,7 @@ export async function handleExportForm1040XPdf<E extends TemplateAssetEnv>(c: Co
   bodyBytes.set(pdfBytes);
   return new Response(bodyBytes, {
     headers: {
-      ...readinessHeaders({ status: "ready", reasons: [], manualSteps: [] }),
+      ...readinessHeaders({ status: "ready", reasons: [], manualSteps: gate.correctedGate.manualSteps }),
       "Content-Type": "application/pdf",
       "Content-Disposition": `attachment; filename="${filename}"`,
     },
