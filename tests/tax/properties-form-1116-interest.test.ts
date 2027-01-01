@@ -5,7 +5,8 @@ import { FORM_1116_2026_FIELDS } from "../../src/export/federal/f1116-fields-202
 import { type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
-import { JSON_BACKED_REVIEW_ANCHORS, WARNING_CODE_TARGETS } from "../../src/ui/shared/review-anchor-registry.js";
+import { JSON_BACKED_REVIEW_ANCHORS } from "../../src/ui/shared/review-anchor-registry.js";
+import { warningAnchor } from "../../src/ui/shared/review-targets.js";
 import { ROUNDING_MODES, runProperty } from "../helpers/property-harness.js";
 
 function oracleRoundRational(num: bigint, den: bigint, mode: RoundingMode): number {
@@ -177,7 +178,7 @@ describe("Form 1116 Lines 4a and 4b interest apportionment", () => {
         expect(withoutAssets.invariants).toEqual([]);
         const warning = withoutAssets.warnings.find((w) => w.code === "FTC_FORM_1116_LINE_4_INTEREST_REVIEW");
         expect(JSON_BACKED_REVIEW_ANCHORS).toContain(warning?.target?.section);
-        expect(WARNING_CODE_TARGETS.FTC_FORM_1116_LINE_4_INTEREST_REVIEW).toBe(warning?.target?.section);
+        expect(warningAnchor("FTC_FORM_1116_LINE_4_INTEREST_REVIEW", baseDraft)).toBe(warning?.target?.section);
         expect(withoutAssets.federal.form1116?.line4bInterestCents).toBe(0);
 
         const withAssetsDraft: TaxReturnInputDraft = {
