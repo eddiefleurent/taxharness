@@ -227,7 +227,7 @@ audit-pdf-visuals:
 	$(BUN) scripts/verify/audit-pdf-visuals.ts
 
 verify-export-gates:
-	$(BUN) scripts/verify/run-export-gates.ts --formal-dir $(FORMAL_DIR) --bun $(BUN)
+	$(BUN) scripts/verify/run-export-gates.ts --formal-dir $(FORMAL_DIR) --bun $(BUN) $(if $(SPECS),--spec $(SPECS))
 
 verify-formal-states-txf:
 	$(BUN) scripts/verify/run-formal-states-txf.ts --formal-dir $(FORMAL_DIR) --bun $(BUN) $(if $(SPECS),--spec $(SPECS))

@@ -137,10 +137,12 @@ def _amount_cases() -> list[dict]:
         _stock(proceedsCents=1_000_000), _stock(proceedsCents=1_000_001), _stock(proceedsCents=900_000), _stock(proceedsCents=1_000_100),
         _stock(adjustmentCents=-500_000, adjustmentCode="B"), _stock(adjustmentCents=0, adjustmentCode="Q"),
         _stock(adjustmentCents=-1_000, adjustmentCode="R"), _stock(adjustmentCode="Q"), _stock(adjustmentCents=-500_000, adjustmentCode="T"),
-        _stock(costBasisCents=0), _stock(costBasisCents=-1_000, qsbsPriorExcludedCents=2_000_000_000),
-        _stock(costBasisCents=0, qsbsPriorExcludedCents=1_000_000_000), _stock(costBasisCents=10, qsbsPriorExcludedCents=1_000_000_000),
-        _stock(costBasisCents=0, qsbsPriorExcludedCents=999_999_900), _stock(qsbsAggregateBasisCents=0, qsbsPriorExcludedCents=1_000_000_000),
-        _stock(costBasisCents=0, qsbsAggregateBasisCents=1_500_000, qsbsPriorExcludedCents=1_000_000_000),
+        _stock(costBasisCents=0), _stock(costBasisCents=-1_000, qsbsPriorEligibleGainCents=2_000_000_000),
+        _stock(costBasisCents=0, qsbsPriorEligibleGainCents=1_000_000_000), _stock(costBasisCents=10, qsbsPriorEligibleGainCents=1_000_000_000),
+        _stock(costBasisCents=0, qsbsPriorEligibleGainCents=999_999_900), _stock(qsbsAggregateBasisCents=0, qsbsPriorEligibleGainCents=1_000_000_000),
+        _stock(costBasisCents=0, qsbsAggregateBasisCents=1_500_000, qsbsPriorEligibleGainCents=1_000_000_000),
+        _stock(costBasisCents=0, dateAcquired="2008-01-01", qsbsPriorEligibleGainCents=600_000_000, qsbsPriorExcludedCents=300_000_000),
+        _stock(costBasisCents=0, dateAcquired="2008-01-01", qsbsPriorExcludedCents=300_000_000),
         _stock(proceedsCents=900_000_100_000_000, costBasisCents=0, qsbsAggregateBasisCents=900_800_000_000_000),
         *[_stock(costBasisCents=0, proceedsCents=15, dateAcquired="2008-01-01")],
         *[_stock(costBasisCents=0, proceedsCents=2, dateAcquired="2008-01-01"), _stock(costBasisCents=0, proceedsCents=1)],
@@ -156,12 +158,16 @@ def _issuer_cases() -> list[dict]:
     big = {"proceedsCents": 700_000_000, "costBasisCents": 1_000_000}
     return [
         {"lots": []},
+        {"lots": [_stock(**big, qsbsPriorExcludedCents=200_000_000), _stock(**big, dateAcquired="2009-06-01")]},
+        {"lots": [_stock(qsbsPriorExcludedCents=0)]},
+        {"lots": [_stock(qsbsPriorExcludedCents=1), _stock(qsbsPriorExcludedCents=1)]},
+        {"lots": [_stock(qsbsPriorEligibleGainCents=0, qsbsPriorExcludedCents=1)]},
         {"lots": [_stock(isQsbs=False)]},
         {"lots": [_stock(isQsbs=False), _stock()]},
         {"lots": [_stock(adjustmentCents=5, adjustmentCode="Q"), _stock(isQsbs=False)]},
         {"lots": [_stock(**big), _stock(**big), _stock(**big, qsbsIssuer="Other")]},
         {"lots": [_stock(**big, symbol=" acme "), _stock(**big), _stock(**big, symbol=None, cusip="acme"), _stock(**big, symbol=None)]},
-        {"lots": [_stock(**big, qsbsPriorExcludedCents=400_000_000), _stock(**big, qsbsPriorExcludedCents=600_000_000), _stock(**big)]},
+        {"lots": [_stock(**big, qsbsPriorEligibleGainCents=400_000_000), _stock(**big, qsbsPriorEligibleGainCents=600_000_000), _stock(**big)]},
         {"lots": [_stock(**big, qsbsAggregateBasisCents=90_000_000), _stock(**big, qsbsAggregateBasisCents=120_000_000), _stock(**big)]},
         {"lots": [_stock(**big, qsbsAggregateBasisCents=120_000_000), _stock(**big, qsbsAggregateBasisCents=90_000_000)]},
         {"lots": [_stock(proceedsCents=2_000_000_000, costBasisCents=70_000_000), _stock(proceedsCents=2_000_000_000, costBasisCents=60_000_000)]},
@@ -183,7 +189,9 @@ def _issuer(lot: dict) -> str:
 def _issuer_states(lots: list[dict]) -> dict[str, dict]:
     states: dict[str, dict] = {}
     for lot in lots:
-        prior, basis, stated = IntVal(lot.get("qsbsPriorExcludedCents", 0)), _max0(IntVal(lot["costBasisCents"])), lot.get("qsbsAggregateBasisCents")
+        prior_raw = lot.get("qsbsPriorEligibleGainCents")
+        prior = IntVal(lot.get("qsbsPriorExcludedCents", 0) if prior_raw is None else prior_raw)
+        basis, stated = _max0(IntVal(lot["costBasisCents"])), lot.get("qsbsAggregateBasisCents")
         state = states.setdefault(_issuer(lot), {"prior": IntVal(0), "aggregate": IntVal(0), "used": IntVal(0)})
         state["prior"] = zmax(state["prior"], prior)
         state["aggregate"] = state["aggregate"] + basis if stated is None else zmax(state["aggregate"], IntVal(stated))
@@ -222,4 +230,8 @@ def qsbs_exclusion_sync_expected(case: dict) -> dict:
         total28RateGainCents="taxable28RateGainCents", totalAmtPreferenceCents="amtPreferenceCents",
     )
     summary = {**{total: sum(row[key] for row in rows) for total, key in totals.items()}, "lots": rows} if rows else None
-    return {"lots": out_lots, "summary": summary}
+    legacy_issuers = {
+        _issuer(lot) for lot in lots
+        if lot["isQsbs"] and "qsbsPriorEligibleGainCents" not in lot and lot.get("qsbsPriorExcludedCents", 0) > 0
+    }
+    return {"lots": out_lots, "summary": summary, "warningCodes": ["QSBS_LEGACY_PRIOR_EXCLUDED_USED"] * len(legacy_issuers)}

@@ -50,7 +50,7 @@ def _ordered_worksheets() -> dict[str, list[str]]:
             "if (isHeldAtLeastYears(acq, sold, 3)) return 50;",
             "if (sold && !isHeldMoreThanYears(acq, sold, 5)) return 0;",
             "const dollarCapCents = isPostObbba ? POST_OBBBA_DOLLAR_CAP_CENTS[filingStatus] : PRE_OBBBA_DOLLAR_CAP_CENTS[filingStatus];",
-            "const remainingDollarCapCents = Math.max(0, sumSafeCents([dollarCapCents, -state.priorExcludedCents, -state.usedEligibleGainCents]));",
+            "const remainingDollarCapCents = Math.max(0, sumSafeCents([dollarCapCents, -state.priorEligibleGainCents, -state.usedEligibleGainCents]));",
             "const remainingBasisCapCents = Math.max(0, sumSafeCents([tenTimesBasisCapCents, -state.usedEligibleGainCents]));",
             "const remainingCapCents = Math.max(remainingDollarCapCents, remainingBasisCapCents);",
             "eligibleGainCents = Math.min(realizedGainCents, remainingCapCents);",

@@ -32,6 +32,8 @@ const SORT_SIGN = "Array.prototype.sort only reads the comparator sign";
 export const EQUIVALENT_MUTANTS_AST: Readonly<Record<string, EquivalenceEntry>> = {
   [`${SIR}|medicareWagesForW2|return w.box5MedicareWagesCents ?? ((w.rrtaCompensationCents ?? 0) > 0 ? 0 : w.box1WagesCents);|w.rrtaCompensationCents ?? 0->w.rrtaCompensationCents#1`]:
     mathEntry(UNDEF_GT_ZERO),
+  [`${SIR}|isRrtaOnlyW2|return medicareWagesForW2(w) === 0 && (w.rrtaCompensationCents ?? 0) > 0;|w.rrtaCompensationCents ?? 0->w.rrtaCompensationCents#1`]:
+    mathEntry(UNDEF_GT_ZERO),
 
   // form-8995a.ts: parallel array noUncheckedIndexedAccess fallbacks (same lines as existing 0->1 SAME_LEN_FALLBACK entries)
   [`${Q}|calculateMultiTradeQbi|const memberTieKeys = members.map((index) => tieKeys[index] ?? "");|tieKeys[index] ?? ""->tieKeys[index]#1`]:

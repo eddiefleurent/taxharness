@@ -180,17 +180,57 @@ describe("PR setup cost", () => {
       const clone = join(root, `clone-${jobId}`);
       git(root, ["clone", "--filter=blob:none", "--branch", branch, `file://${origin}`, clone]);
       const before = git(clone, ["rev-list", "--objects", "--missing=print", "--no-walk", baseSha]);
-      expect(before).toContain("?");
+      const missingOids = before
+        .split("\n")
+        .filter((line) => line.startsWith("?"))
+        .map((line) => line.slice(1));
+      expect(missingOids.length).toBeGreaterThan(0);
+
+      const shimDir = join(root, `shim-${jobId}`);
+      const logPath = join(shimDir, "git-fetch.log");
+      const stdinPath = join(shimDir, "git-fetch.stdin");
+      mkdirSync(shimDir, { recursive: true });
+      const realGit = spawnSync("which", ["git"], { encoding: "utf8" }).stdout.trim();
+      writeFileSync(
+        join(shimDir, "git"),
+        [
+          "#!/usr/bin/env bash",
+          "set -euo pipefail",
+          'if [[ " $* " == *" fetch "* ]]; then',
+          `  printf '%s\\n' "$@" > "${logPath}"`,
+          `  cat > "${stdinPath}"`,
+          `  exec "${realGit}" "$@" < "${stdinPath}"`,
+          "fi",
+          `exec "${realGit}" "$@"`,
+          "",
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+
       const hydrate = step(jobId, "Hydrate base commit blobs");
-      expect(hydrate.run ?? "").toContain("http.https://github.com/.extraheader");
       const run = spawnSync("bash", ["--norc", "--noprofile", "-c", hydrate.run ?? ""], {
         cwd: clone,
         encoding: "utf8",
-        env: { PATH: process.env.PATH ?? "", ...env },
+        env: { PATH: `${shimDir}:${process.env.PATH ?? ""}`, ...env, GH_TOKEN: "stub-token" },
       });
       expect(run.status, run.stderr).toBe(0);
       expect(git(clone, ["rev-list", "--objects", "--missing=print", "--no-walk", baseSha])).not.toContain("?");
 
+      const fetchArgs = readFileSync(logPath, "utf8").trim().split("\n");
+      const fetchStdin = readFileSync(stdinPath, "utf8").trim().split("\n").filter(Boolean);
+      const expectedAuth = `AUTHORIZATION: basic ${Buffer.from("x-access-token:stub-token").toString("base64")}`;
+      expect(fetchArgs).toContain("fetch.negotiationAlgorithm=noop");
+      expect(fetchArgs).toContain(`http.https://github.com/.extraheader=${expectedAuth}`);
+      expect(fetchArgs).toContain("--stdin");
+      expect(fetchArgs).toContain("--filter=blob:none");
+      expect(fetchArgs).toContain("--recurse-submodules=no");
+      expect(fetchArgs).toContain("--no-tags");
+      expect(fetchArgs).toContain("--no-write-fetch-head");
+      expect(fetchArgs.filter((arg) => missingOids.includes(arg))).toEqual([]);
+      expect(fetchStdin).toEqual(missingOids);
+
+      rmSync(logPath, { force: true });
+      rmSync(stdinPath, { force: true });
       git(clone, ["remote", "set-url", "origin", "file:///nonexistent-remote"]);
       expect(git(clone, ["show", `${baseSha}:judge.ts`])).toBe("export const version = 1;");
       const worktree = join(root, `wt-${jobId}`);
@@ -201,7 +241,7 @@ describe("PR setup cost", () => {
       const rerun = spawnSync("bash", ["--norc", "--noprofile", "-c", hydrate.run ?? ""], {
         cwd: clone,
         encoding: "utf8",
-        env: { PATH: process.env.PATH ?? "", ...env },
+        env: { PATH: `${shimDir}:${process.env.PATH ?? ""}`, ...env, GH_TOKEN: "stub-token" },
       });
       expect(rerun.status, rerun.stderr).toBe(0);
     }

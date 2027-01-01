@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
-import { isBlockingWarningCode } from "../../src/tax/core/warning-readiness-policy.js";
+import { isBlockingWarningCode, warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const d = (dollars: number) => Math.round(dollars * 100);
@@ -185,7 +186,7 @@ describe("property: W-2 box 13 retirement plan drives traditional IRA phase-out 
     expect(iraSpouseCov.primary.deductionCents).toBe(d(3_500));
   });
 
-  it("distinguishes explicit coveredByWorkplacePlan: false from absent and emits an advisory warning on conflict", () => {
+  it("distinguishes explicit coveredByWorkplacePlan: false from absent and emits a confirmable warning on conflict", () => {
     const parsedOmitted = TaxReturnInputSchema.parse(
       base2025({ w2s: [w2("w1", "primary", d(100_000), true)], iraDeduction: { primary: { traditionalContributionCents: d(7_000) } } }),
     );
@@ -206,6 +207,11 @@ describe("property: W-2 box 13 retirement plan drives traditional IRA phase-out 
     const conflictWarn = conflict.warnings.find((w) => w.code === "IRA_WORKPLACE_PLAN_CONFLICT");
     expect(conflictWarn?.code).toBe("IRA_WORKPLACE_PLAN_CONFLICT");
     expect(isBlockingWarningCode("IRA_WORKPLACE_PLAN_CONFLICT")).toBe(false);
+    expect(warningReadinessPolicy("IRA_WORKPLACE_PLAN_CONFLICT")?.disposition).toBe("confirmable");
+    expect(filingReadiness(parsedFalse, conflict).reasons.map((r) => r.code)).toContain("IRA_WORKPLACE_PLAN_CONFLICT");
+    expect(
+      filingReadiness({ ...parsedFalse, reviewedWarnings: ["IRA_WORKPLACE_PLAN_CONFLICT"] }, conflict).reasons.map((r) => r.code),
+    ).not.toContain("IRA_WORKPLACE_PLAN_CONFLICT");
 
     const noConflict = calculateReturn(parsedOmitted);
     expect(noConflict.invariants).toEqual([]);

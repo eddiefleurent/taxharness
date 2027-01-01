@@ -1,6 +1,17 @@
 import { roundToWholeDollarsCents, sumSafeCents } from "./core/money.js";
 import type { Federal1040Result } from "./results.js";
 
+export function form1040Line1aCents(f: Federal1040Result): number {
+  return sumSafeCents([
+    f.wagesCents,
+    -(f.form2441?.taxableEmployerBenefitsCents ?? 0),
+    -(f.form4137?.unreportedTipsIncomeCents ?? 0),
+    -(f.form8919?.totalWagesCents ?? 0),
+    -(f.electiveDeferrals?.totalTaxableExcessAddBackCents ?? 0),
+    -(f.clergyTax?.taxableExcessHousingAllowanceCents ?? 0),
+  ]);
+}
+
 export function form1040Line38PenaltyCents(f: Federal1040Result): number {
   return f.form2210?.letIrsCalculatePenalty === true ? 0 : Math.max(0, f.form2210?.estimatedPenaltyCents ?? 0);
 }

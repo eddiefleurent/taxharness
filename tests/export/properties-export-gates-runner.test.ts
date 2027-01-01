@@ -9,8 +9,9 @@ import {
   EXPORT_RECONCILIATION_TEMPLATE_INPUTS,
   exportGateCacheMap,
   runExportGates,
+  selectExportGateChecks,
 } from "../../scripts/verify/run-export-gates.js";
-import { type FormalCheckSpec, formatReport } from "../../scripts/verify/run-formal-z3.js";
+import { type FormalCheckSpec, formatReport, parseRunnerArgs } from "../../scripts/verify/run-formal-z3.js";
 import { CREDIT_SCHEDULE_STATE_FORM_TEMPLATE_KEYS, OFFICIAL_STATE_FORM_TEMPLATE_KEYS } from "../../src/export/acroform-manifest.js";
 import { SUPPORTING_FORM_KEYS, supportingTemplateKey } from "../../src/export/federal/supporting-forms.js";
 
@@ -67,6 +68,21 @@ describe("export-gates parallel runner", () => {
       "verify-export-gates",
     );
     expect(report).toContain("=== verify-export-gates summary (wall 0.75s) ===");
+  });
+
+  it("filters export gate checks by --spec and fails closed on unknown or missing spec names", () => {
+    const readiness = selectExportGateChecks(parseRunnerArgs(["--spec", "readiness-matrix"]));
+    expect(readiness.map((spec) => spec.name)).toEqual(["readiness-matrix"]);
+    expect(readiness[0]?.env?.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES).toBeUndefined();
+
+    const pair = selectExportGateChecks(parseRunnerArgs(["--spec", "export-gate,readiness-matrix"]));
+    expect(pair.map((spec) => spec.name)).toEqual(["export-gate", "readiness-matrix"]);
+
+    expect(() => selectExportGateChecks(parseRunnerArgs(["--spec", "does-not-exist"]))).toThrow("unknown export gate spec");
+    expect(() => selectExportGateChecks(parseRunnerArgs(["--spec"]))).toThrow("unknown export gate spec");
+    const unknown = spawnSync("bun", ["scripts/verify/run-export-gates.ts", "--spec", "does-not-exist"], { encoding: "utf8" });
+    expect(unknown.status).toBe(2);
+    expect(unknown.stderr).toContain("unknown export gate spec");
   });
 
   it("invalidates export-reconciliation cache keys when 2025 PDFs or acroform-manifest change", async () => {

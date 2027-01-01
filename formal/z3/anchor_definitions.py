@@ -190,6 +190,8 @@ def _ordered() -> dict[str, list[str]]:
             "math.applyRate(incomeAboveFloor, law.earnedIncomeRate)",
             "Math.min(unusedCredit, perChildCap)",
             "if (childCount >= law.payrollAlternativeMinimumChildren && earnedIncomeLimit < refundableLimit) {",
+            "const w2MedicareWithheldCents = math.line(sumSafeCents(includedW2s.map(medicareTaxWithheldForW2)));",
+            "-(amounts.ficaAdditionalMedicareWithheldCents ?? 0),",
             "const line25 = Math.max(0, sumSafeCents([line23, -line24]));",
             "const line26 = Math.max(earnedIncomeLimit, line25);",
             "const line27 = Math.min(refundableLimit, line26);",

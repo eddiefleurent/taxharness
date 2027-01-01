@@ -87,7 +87,7 @@ export function calculateReturnWithState(
   });
   const { foreignCredit, regularTaxAfterForeignCreditCents, amtRegularTaxAfterForeignCreditCents, niitCents, otherTaxesSection } = other;
   const { additionalMedicareTaxCents, additionalMedicareWithheldCents, additionalMedicareWageTaxCents } = other;
-  const { additionalMedicareSeTaxCents } = other;
+  const { additionalMedicareSeTaxCents, ficaAdditionalMedicareWithheldCents } = other;
   const reconciledOilGas = reconcilePassiveOilGasAmt(sources, adj, warnings);
   const { tentativeAmt, exclusionTentativeMinimumTaxCents } = evaluateAmtWithExclusionItems(
     {
@@ -143,7 +143,7 @@ export function calculateReturnWithState(
     foreignTaxCreditRequiresForm1116: foreignCredit.requiresForm1116Review,
     additionalMedicareWageTaxCents,
     additionalMedicareSeTaxCents,
-    additionalMedicareWithheldCents,
+    ficaAdditionalMedicareWithheldCents,
     nontaxableSocialSecurityCents,
     eicScheduleEInvestmentIncomeCents: adj.eicScheduleEInvestmentIncomeCents,
   });

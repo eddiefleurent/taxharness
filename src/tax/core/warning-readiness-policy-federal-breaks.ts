@@ -171,4 +171,11 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmedSummary: "Form 8824 property type confirmed as investment property for Form 4952",
   },
   NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW: { disposition: "advisory" },
+  QSBS_LEGACY_PRIOR_EXCLUDED_USED: {
+    disposition: "confirmable",
+    manualStep:
+      "Confirm that prior excluded gain equals prior eligible gain for each affected issuer. Otherwise, enter the full prior eligible gain and recalculate.",
+    confirmLabel: "Confirm prior eligible gain",
+    confirmedSummary: "QSBS prior eligible gain confirmed",
+  },
 } satisfies Record<string, WarningReadinessPolicy>;

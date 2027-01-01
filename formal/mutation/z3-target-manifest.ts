@@ -223,6 +223,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/form_8582_depreciation_sync.py": "full-suite",
   "formal/z3/form_8582_sources.py": "full-suite",
   "formal/z3/form_8606.py": "full-suite",
+  "formal/z3/form_8606_roth.py": "full-suite",
   "formal/z3/form_8615_worksheet.py": "full-suite",
   "formal/z3/form_8801.py": "full-suite",
   "formal/z3/form_8815_sync.py": "full-suite",

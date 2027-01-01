@@ -91,10 +91,8 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
     const totalSubtractionCents = sumSafeCents([subtraction, refundSubtractionCents, ssSubtractionCents, pensionSubtractionCents]);
     const muni = stateMuniInterestSummary(input, "CO", math);
     const ptetAddbackCents = ptetAddbackForStateCents(input, "CO", math);
-    const modifiedFederalAgiCents = taxableAfter(
-      sumSafeCents([federal.agiCents, ptetAddbackCents, muni.outOfStateMuniInterestCents]),
-      totalSubtractionCents,
-    );
+    const totalAdditionCents = sumSafeCents([ptetAddbackCents, muni.outOfStateMuniInterestCents]);
+    const modifiedFederalAgiCents = taxableAfter(sumSafeCents([federal.agiCents, totalAdditionCents]), totalSubtractionCents);
     const { overtimeAddbackCents, stateIncomeTaxAddbackCents, deductionAddbackCents, qbiAddbackCents } = computeCoAdditions(
       input,
       federal,
@@ -241,6 +239,7 @@ export const CO_STATE_MODULE: StateModule<"CO"> = {
             lines: stateLines([
               ["PN 11", "Colorado subtractions from adjusted gross income", totalSubtractionCents],
               ["PN 12", "Full-year Colorado taxable income", taxableIncomeCents],
+              ["PN 26", "Colorado additions to adjusted gross income", totalAdditionCents],
               ["PN 32", "Modified federal adjusted gross income", modifiedFederalAgiCents],
               ["PN 33", "Modified Colorado adjusted gross income", coAgi],
               ["PN 35", "Colorado tax on total taxable income", grossTaxCents],

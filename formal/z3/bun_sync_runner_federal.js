@@ -30,6 +30,9 @@ export function runFederalGroup(extraForms) {
       box1WagesCents: w.box1WagesCents, box2FedWithheldCents: 0,
       ...(w.box5MedicareWagesCents !== undefined ? { box5MedicareWagesCents: w.box5MedicareWagesCents } : {}),
       ...(w.rrtaCompensationCents !== undefined ? { rrtaCompensationCents: w.rrtaCompensationCents } : {}),
+      ...(w.rrtaAdditionalMedicareWithheldCents !== undefined
+        ? { rrtaAdditionalMedicareWithheldCents: w.rrtaAdditionalMedicareWithheldCents }
+        : {}),
       box6MedicareWithheldCents: w.box6MedicareWithheldCents ?? 0,
     }));
     return calculateAdditionalMedicare(w2s, c.seNetEarnings, taxParamsFor(c.year, c.status), makeLineMath(c.mode));
@@ -266,7 +269,7 @@ export function runFederalGroup(extraForms) {
       foreignTaxCreditRequiresForm1116: false,
       additionalMedicareWageTaxCents: f.additionalMedicareWageAndRrtaTaxCents,
       additionalMedicareSeTaxCents: f.additionalMedicareSeTaxCents,
-      additionalMedicareWithheldCents: f.additionalMedicareWithheldCents,
+      ficaAdditionalMedicareWithheldCents: f.additionalMedicareWithheldCents,
       nontaxableSocialSecurityCents: 0,
     });
     const oasdiCount = (warnings) =>

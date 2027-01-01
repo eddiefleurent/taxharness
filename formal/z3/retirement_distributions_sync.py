@@ -13,10 +13,15 @@ from retirement_distributions_sync_cases import retirement_distributions_sync_ca
 
 OUTSIDE_TRADITIONAL_IRA = set("48GHJNPQRT")
 NO_PENALTY = set("23478GHNPQR")
-NOT_TAXED_BY_DEFAULT = set("GHNR")
+NOT_TAXED_BY_DEFAULT = set("GHNQR")
 RETURNED_EXCESS = set("8P")
 ROTH_IRA = set("JQT")
 ROTH_ACCOUNT = set("BJQT")
+BLOCKING_RETIREMENT_WARNINGS = frozenset({
+    "FORM_8606_PART_III_ROTH_BASIS_REQUIRED",
+    "SPOUSE_FORM_1099R_ON_NON_JOINT_RETURN",
+    "SPOUSE_FORM_8606_ON_NON_JOINT_RETURN",
+})
 OFFICER_CAP = 300_000
 SPLIT_MUTANTS = ("ignore_taxable_pool", "double_exclusion")
 
@@ -78,7 +83,7 @@ def _taxable(form: dict) -> int:
 
 def _penalized(form: dict, age: int | None) -> bool:
     exempt = form["earlyDistributionException"] or form["isRothConversion"] or (age is not None and age >= 61) or bool(_codes(form) & NO_PENALTY)
-    return not exempt and (bool(_codes(form) & {"1", "S"}) or form.get("recipientUnderAge59Half", False))
+    return not exempt and (bool(_codes(form) & {"1", "J", "S"}) or form.get("recipientUnderAge59Half", False))
 
 
 def _form_8606(entry: dict, distributions: int, reported: int, mode: str) -> dict:
@@ -114,10 +119,12 @@ def _owner(forms: list[dict], entry: dict | None, donated: int, age: int | None,
             simple = rated(taxed, min(line_7, sums[True]), line_7, mode)
             early = rated(taxed, min(line_7, sums[True] + sums[False]), line_7, mode) - simple
     separate = [form for form in forms if form not in covered and not (entry and form["isRothConversion"])]
-    warnings += [
-        ("FORM_1099R_EXCESS_RETURN_MISSING_BOX2A", [form["box1GrossDistributionCents"]])
-        for form in separate if form["box1GrossDistributionCents"] and "box2aTaxableAmountCents" not in form and _returned_excess(form)
-    ]
+    for form in separate:
+        if form["box1GrossDistributionCents"] and "box2aTaxableAmountCents" not in form:
+            if _returned_excess(form):
+                warnings.append(("FORM_1099R_EXCESS_RETURN_MISSING_BOX2A", [form["box1GrossDistributionCents"]]))
+            elif _codes(form) & {"J", "T"}:
+                warnings.append(("FORM_8606_PART_III_ROTH_BASIS_REQUIRED", [form["box1GrossDistributionCents"]]))
     for form in separate:
         if _penalized(form, age):
             simple, early = (simple + _taxable(form), early) if _is_simple_ira(form) else (simple, early + _taxable(form))
@@ -199,4 +206,11 @@ def retirement_distributions_sync_expected(case: dict) -> dict | list[bool]:
         mode = case["mode"]
         net = max(0, line(case["input"]["traditionalIraDistributionsCents"], mode) - line(case.get("donated", 0), mode))
         return _form_8606(case["input"], net, case["reported"], mode)
+    if case["kind"] == "warningReadiness":
+        result = _retirement(case)
+        return {
+            "taxableIraAndPensionCents": result["taxableIraAndPensionCents"],
+            "earlyDistributionPenaltyCents": result["earlyDistributionPenaltyCents"],
+            "warnings": [{**warning, "blocking": warning["code"] in BLOCKING_RETIREMENT_WARNINGS} for warning in result["warnings"]],
+        }
     return _retirement(case)

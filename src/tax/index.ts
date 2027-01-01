@@ -142,6 +142,7 @@ export { calculateForm982, type Form982Result } from "./form-982.js";
 export {
   type Form1040BalanceLines,
   form1040BalanceLines,
+  form1040Line1aCents,
   form1040Line38PenaltyCents,
   form1040NetBalanceCents,
 } from "./form-1040-balance.js";

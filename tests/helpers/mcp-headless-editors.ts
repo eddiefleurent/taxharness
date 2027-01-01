@@ -188,7 +188,7 @@ async function contextual(client: HeadlessClient, semanticChecks: Set<string>) {
     qsbsAcquiredDate: "2018-05-01",
     qsbsExclusionPercent: 100,
     qsbsAggregateBasisCents: 430_000,
-    qsbsPriorExcludedCents: 100_000,
+    qsbsPriorEligibleGainCents: 100_000,
   };
   await assertRevision(client, workspace, 1, [add("w2s", wages), add("capitalLots", lot), add("formW2Gs", game)]);
   await assertRevision(client, workspace, 2, [
