@@ -183,6 +183,7 @@ def build_sync_jobs(
         *((k, extra_forms[k], False) for k in INDIVIDUAL_RETURN_SYNC_EVALUATORS),
         *((k, extra_forms[k], False) for k in STATE_SYNC_EVALUATORS),
         ("form461", extra_forms["form461"], False), ("schedule8812WorksheetB", extra_forms["schedule8812WorksheetB"], False), ("formCollectionExpansion", extra_forms["formCollectionExpansion"], False), ("federalStateAllocations", extra_forms["federalStateAllocations"], False),
+        ("safeHarborCalculators", extra_forms["safeHarborCalculators"], False), ("section501c18d", extra_forms["section501c18d"], False), ("form1099rHelpers", extra_forms["form1099rHelpers"], False),
     ]
     jobs: list[tuple[str, int, list[dict], dict[tuple[int, str], dict] | None]] = []
     for kind, cases, needs_tables in series:
