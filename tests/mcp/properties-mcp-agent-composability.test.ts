@@ -269,7 +269,43 @@ describe("MCP agent composability and input-shape ergonomics", () => {
     );
   });
 
-  it("accepts calculate-shaped state balances as refund minus amount owed", () => {
+  it("never echoes PII-shaped filedLines keys in error messages", async () => {
+    const input = baseInput();
+    const digits = (length: number) =>
+      fc.array(fc.integer({ min: 0, max: 9 }), { minLength: length, maxLength: length }).map((parts) => parts.join(""));
+    const word = (prefix: string) => fc.stringMatching(/^[a-z]{3,8}$/).map((tail) => `${prefix}${tail}`);
+    const ssn = fc
+      .tuple(digits(3), digits(2), digits(4), fc.constantFrom("-", " ", "_", "/"))
+      .map(([a, b, c, separator]) => [a, b, c].join(separator));
+    const ein = fc.tuple(digits(2), digits(7)).map(([a, b]) => `${a}-${b}`);
+    const phone = fc.tuple(digits(3), digits(3), digits(4)).map(([a, b, c]) => `(${a}) ${b}-${c}`);
+    const account = fc.integer({ min: 6, max: 12 }).chain(digits);
+    const accountLabel = account.map((number) => `Acct ${number}`);
+    const name = fc.tuple(word("Zq"), word("Xv")).map(([first, last]) => `${first} ${last}`);
+    const annotatedName = name.map((value) => `99 (${value})`);
+    await fc.assert(
+      fc.property(fc.oneof(ssn, ein, phone, account, accountLabel, name, annotatedName), (secret) => {
+        const attempts = [{ [secret]: 100 }, { [secret]: 1.5 }, [{ form: "Form 1040", line: secret, amountCents: 100 }]];
+        for (const filedLines of attempts) {
+          const result = dispatchCrossCheck({ input, filedLines });
+          expect(result.isError).toBe(true);
+          expect(payloadOf<{ error: string }>(result).error).toContain("<invalid key>");
+          expect(result.content[0]?.text).not.toContain(secret);
+        }
+      }),
+      { numRuns: 100, seed: 898 },
+    );
+    await fc.assert(
+      fc.property(fc.constantFrom("4b / 5b", "30 (Form 8839 L13)", "Sch 1 L8z", "35a", "line13bBogusCents"), (label) => {
+        const result = dispatchCrossCheck({ input, filedLines: { [label]: 1.5 } });
+        expect(result.isError).toBe(true);
+        expect(payloadOf<{ error: string }>(result).error).toContain(`"${label}"`);
+      }),
+      { numRuns: 20, seed: 899 },
+    );
+  });
+
+  it("accepts calculate-shaped state balances as refund minus amount owed", async () => {
     const input = stateInput();
     const calculated = calculateReturn(input);
     const state = calculated.state;
@@ -280,8 +316,10 @@ describe("MCP agent composability and input-shape ergonomics", () => {
       totalTaxCents: calculated.federal.totalTaxCents,
       refundOrOwedCents: calculated.federal.refundOrOwedCents,
     };
-    fc.assert(
-      fc.property(fc.integer({ min: 0, max: 500_000 }), fc.integer({ min: 0, max: 500_000 }), (refundCents, amountOwedCents) => {
+    await fc.assert(
+      fc.property(fc.integer({ min: -500_000, max: 500_000 }), (signedCents) => {
+        const refundCents = Math.max(0, signedCents);
+        const amountOwedCents = Math.max(0, -signedCents);
         const result = dispatchFilingToolCall("taxharness_reconcile_external", {
           input,
           external: {

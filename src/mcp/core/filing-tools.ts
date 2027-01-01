@@ -6,6 +6,7 @@ import {
   MAX_EXTERNAL_RECONCILE_TOLERANCE_CENTS,
   reconcileExternalTotals,
 } from "../../export/index.js";
+import { sumSafeCents } from "../../tax/core/money.js";
 import { StateCodeSchema } from "../../tax/core/schemas.js";
 import { calculateReturn } from "../../tax/engine.js";
 import { attachBlockerFieldPaths, mcpReturnWarnings } from "./input-diagnostics.js";
@@ -59,7 +60,7 @@ function normalizeExternalTotals(external: z.output<typeof ExternalReturnTotalsS
     states: external.states?.map((state) => {
       const { refundCents, amountOwedCents, ...rest } = state;
       if (rest.refundOrOwedCents === undefined && refundCents !== undefined && amountOwedCents !== undefined) {
-        return { ...rest, refundOrOwedCents: refundCents - amountOwedCents };
+        return { ...rest, refundOrOwedCents: sumSafeCents([refundCents, -amountOwedCents]) };
       }
       return rest;
     }),
@@ -72,8 +73,20 @@ function conflictingStateBalanceIndex(external: z.output<typeof ExternalReturnTo
       state.refundOrOwedCents !== undefined &&
       state.refundCents !== undefined &&
       state.amountOwedCents !== undefined &&
-      state.refundOrOwedCents !== state.refundCents - state.amountOwedCents,
+      state.refundOrOwedCents !== sumSafeCents([state.refundCents, -state.amountOwedCents]),
   );
+}
+
+function stateBalanceShapeError(external: z.output<typeof ExternalReturnTotalsSchema>): string | null {
+  for (const [index, state] of (external.states ?? []).entries()) {
+    if ((state.refundCents !== undefined) !== (state.amountOwedCents !== undefined)) {
+      return `external.states.${index} must provide refundCents and amountOwedCents together, not only one.`;
+    }
+    if ((state.refundCents ?? 0) > 0 && (state.amountOwedCents ?? 0) > 0) {
+      return `external.states.${index} cannot have both positive refundCents and positive amountOwedCents.`;
+    }
+  }
+  return null;
 }
 
 const EXTERNAL_INPUT_SCHEMA = {
@@ -325,6 +338,10 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
       );
     }
     toleranceCents = rawTol;
+  }
+  const shapeError = stateBalanceShapeError(parsedExternal.data);
+  if (shapeError) {
+    return toolResult({ error: `Invalid params: ${shapeError}` }, true);
   }
   const conflictIndex = conflictingStateBalanceIndex(parsedExternal.data);
   if (conflictIndex >= 0) {

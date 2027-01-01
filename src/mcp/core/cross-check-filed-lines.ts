@@ -1,3 +1,4 @@
+import { containsUnmaskedTin } from "../../redaction/tax-ids.js";
 import { form1040LineLabels } from "../../tax/core/index.js";
 import { type Filed1040Lines, form1040CrossCheckLineSpecs } from "../../tax/index.js";
 import { normalizeFiledLineKey } from "./cross-check-transfer-lines.js";
@@ -73,11 +74,14 @@ export function lineLookupForYear(
   return { keyByAlias, supplementalKeyByAlias, checkboxSupplementalKeys, acceptedLines, acceptedSummary };
 }
 
-const SAFE_KEY = /^[\w ()/-]{1,60}$/;
-const SSN_LIKE = /^\d{4,}$/;
+const SAFE_KEY =
+  /^(?:[A-Za-z0-9_]{1,40}|(?:Sch\s*[1-3]\s*L)?\d+[a-z]?(?:\s*\/\s*\d+[a-z]?)?(?:\s*\((?:Form|Sch)\s*\d{4}(?:\s*L\s*\d{1,2}[a-z]?)?\))?)$/i;
+const FORM_REFERENCE = /\((?:Form|Sch)\s*\d{4}(?:\s*L\s*\d{1,2}[a-z]?)?\)/i;
 
 function keyLabel(key: string): string {
-  return SAFE_KEY.test(key) && !SSN_LIKE.test(key) ? key : "<invalid key>";
+  if (key.length > 60 || !SAFE_KEY.test(key) || containsUnmaskedTin(key)) return "<invalid key>";
+  const digitRuns = key.replace(FORM_REFERENCE, "").replace(/[\s()/_-]/g, "");
+  return /\d{4,}/.test(digitRuns) ? "<invalid key>" : key;
 }
 
 type LineLookup = ReturnType<typeof lineLookupForYear>;
