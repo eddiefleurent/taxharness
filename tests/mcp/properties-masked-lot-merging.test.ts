@@ -254,8 +254,8 @@ describe("symmetric masked capital lot matching in mergeSubmittedLots", () => {
     }
   });
 
-  it("satisfies symmetric masked matching and non-collision properties across generated account identifiers", () => {
-    fc.assert(
+  it("satisfies symmetric masked matching and non-collision properties across generated account identifiers", async () => {
+    await fc.assert(
       fc.property(
         digits(4),
         digits(4),
@@ -306,6 +306,51 @@ describe("symmetric masked capital lot matching in mergeSubmittedLots", () => {
           );
           expect(distinctMerged.lots).toHaveLength(2);
           expect(distinctWarnings).toEqual([]);
+        },
+      ),
+      { numRuns: 50 },
+    );
+  });
+  it("flags a masked sale against two full accounts sharing its suffix without merging any of them", async () => {
+    await fc.assert(
+      fc.property(
+        digits(4),
+        digits(4),
+        digits(4),
+        fc.integer({ min: 0, max: MASKED_FORMS.length - 1 }),
+        fc.boolean(),
+        (headA, headB, tail, maskIdx, maskedFirst) => {
+          fc.pre(headA !== headB);
+          const masked = MASKED_FORMS[maskIdx]!(tail);
+          const full = [`ACCT-${headA}-${tail}`, `ACCT-${headB}-${tail}`];
+          const [draftAccounts, laterAccounts] = maskedFirst ? [[masked], full] : [full, [masked]];
+          const existing = draftAccounts.map((account, index) => makeLot(`doc:${PROV_A}:local-${index}`, account));
+          const incoming = laterAccounts.map((account, index) => makeLot(`doc:${PROV_B}:local-${index}`, account));
+          const warnings: Array<{ code: string; message: string }> = [];
+          const merged = mergeSubmittedLots(
+            existing,
+            incoming,
+            [{ pathDigest: `${PROV_B}0000`, pageNumber: 1, extracted: incoming }],
+            warnings,
+          );
+          expect(merged.lots.map((lot) => lot.accountId).sort()).toEqual([masked, ...full].sort());
+          expect(warnings.map((w) => w.code)).toEqual(["ambiguous_duplicate_lot"]);
+          expect(warnings[0]?.message.startsWith(`${incoming.length} lot(s)`)).toBe(true);
+          expect(incoming.every((lot) => merged.warnedExisting.has(lot))).toBe(true);
+
+          const batch = [...existing, ...incoming];
+          const batchWarnings: Array<{ code: string; message: string }> = [];
+          const batchMerged = mergeSubmittedLots(
+            [],
+            batch,
+            [
+              { pathDigest: `${PROV_A}0000`, pageNumber: 1, extracted: existing },
+              { pathDigest: `${PROV_B}0000`, pageNumber: 2, extracted: incoming },
+            ],
+            batchWarnings,
+          );
+          expect(batchMerged.lots).toHaveLength(3);
+          expect(batchWarnings.map((w) => w.code)).toEqual(["ambiguous_duplicate_lot"]);
         },
       ),
       { numRuns: 50 },

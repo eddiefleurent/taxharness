@@ -130,6 +130,20 @@ export function mergeSubmittedLots(
     provs.add(prov);
     existingProvenancesByKey.set(foldedKey, provs);
   }
+  const ambiguousSeen = new Map<string, { docKey: string | null; masked: boolean }[]>();
+  const noteAmbiguous = (lot: CapitalLot, docKey: string | null) => {
+    const ambiguity = lotMatcher.ambiguityOf(lot);
+    if (!ambiguity) return;
+    const seen = ambiguousSeen.get(ambiguity.key) ?? [];
+    seen.push({ docKey, masked: ambiguity.masked });
+    ambiguousSeen.set(ambiguity.key, seen);
+  };
+  const ambiguousPartners = (lot: CapitalLot, docKey: string) => {
+    const ambiguity = lotMatcher.ambiguityOf(lot);
+    if (!ambiguity) return [];
+    return (ambiguousSeen.get(ambiguity.key) ?? []).filter((prior) => prior.docKey !== docKey && (prior.masked || ambiguity.masked));
+  };
+  for (const row of existing) noteAmbiguous(row, null);
   const inExistingDoc = (prov: string | null, lotKey: string) =>
     prov !== null ? (existingByProvenance.get(JSON.stringify([prov, lotKey])) ?? 0) : 0;
   const docCounts = new Map<string, number>();
@@ -178,7 +192,9 @@ export function mergeSubmittedLots(
         !isSameDocReplay &&
         isCorrectedDraftRecord(row) &&
         hasCompatibleCorrectedScope(capitalLotSupersessionScope(row), supersedingCorrectedScopes);
-      const matchesExistingOther = inOtherDoc && !supersedesPriorCorrected;
+      const partners = ambiguousPartners(row, docKey);
+      const matchesAmbiguous = partners.length > 0;
+      const matchesExistingOther = (inOtherDoc || partners.some((prior) => prior.docKey === null)) && !supersedesPriorCorrected;
       if (hasVerifiedLotIdentity(row)) {
         if (isSameDocReplay) {
           droppedLots.push(row);
@@ -193,7 +209,8 @@ export function mergeSubmittedLots(
         }
         incomingVerifiedSeen.set(exactKey, Math.max(incomingVerifiedSeen.get(exactKey) ?? 0, exactCount));
         pushLot(row);
-        if (foldedKey !== exactKey && (matchesEarlierDoc || matchesExistingOther)) {
+        noteAmbiguous(row, docKey);
+        if (matchesAmbiguous || (foldedKey !== exactKey && (matchesEarlierDoc || matchesExistingOther))) {
           maskedKept++;
           if (matchesExistingOther) warnedExisting.add(row);
         }
@@ -203,8 +220,9 @@ export function mergeSubmittedLots(
           continue;
         }
         pushLot(row);
-        if (matchesEarlierDoc || matchesExistingOther) {
-          if (isMaskedAccountId(row.accountId) || foldedKey !== exactKey) maskedKept++;
+        noteAmbiguous(row, docKey);
+        if (matchesAmbiguous || matchesEarlierDoc || matchesExistingOther) {
+          if (matchesAmbiguous || isMaskedAccountId(row.accountId) || foldedKey !== exactKey) maskedKept++;
           else unverifiedKept++;
           if (matchesExistingOther) warnedExisting.add(row);
         }
