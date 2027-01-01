@@ -9,14 +9,14 @@ const CATALOG_RESOURCE: McpResource = {
   name: "catalog",
   title: "TaxHarness catalog",
   description:
-    "Supported tax years, filing statuses, state codes, and every tool name: the 11 HTTP tools plus the stdio-only packet, ingest, workspace, hub, amendment, reasoning, investor and UI bridge tools.",
+    "Supported tax years, filing statuses, state codes, and every tool name: the 18 HTTP tools plus the stdio-only packet, ingest, workspace, hub, amendment, and UI bridge tools.",
   mimeType: "application/json",
 };
 
 const HEADLESS_CATALOG_RESOURCE: McpResource = {
   ...CATALOG_RESOURCE,
   description:
-    "Supported tax years, filing statuses, state codes, and every tool name: the 11 HTTP tools plus the stdio-only packet, ingest, workspace, hub, amendment, reasoning, and investor tools.",
+    "Supported tax years, filing statuses, state codes, and every tool name: the 18 HTTP tools plus the stdio-only packet, ingest, workspace, hub, and amendment tools.",
 };
 
 export const MCP_RESOURCES: readonly McpResource[] = [
@@ -115,14 +115,6 @@ const STDIO_ONLY_TOOLS: ReadonlyArray<{ name: string; note: string }> = [
     "taxharness_hub_lineage",
     "taxharness_workspace_export_workpaper",
   ].map((name) => ({ name, note: WORKSPACE_NOTE })),
-  ...["taxharness_explain_line", "taxharness_diff_returns", "taxharness_check_gaps", "taxharness_second_opinion"].map((name) => ({
-    name,
-    note: "Available only over local stdio (bun run mcp; equivalent to bun src/mcp/server.ts); explains a return or a workspace revision.",
-  })),
-  ...["taxharness_reconcile_equity_comp", "taxharness_fill_wallet_basis", "taxharness_inspect_wash_sales"].map((name) => ({
-    name,
-    note: "Available only over local stdio (bun run mcp; equivalent to bun src/mcp/server.ts); previews or atomically applies investor adjustments on a local workspace.",
-  })),
   ...["taxharness_ui_bridge_start", "taxharness_ui_bridge_stop"].map((name) => ({
     name,
     note: "Available only over local stdio (bun run mcp; equivalent to bun src/mcp/server.ts); links a local browser tab to a workspace over 127.0.0.1.",

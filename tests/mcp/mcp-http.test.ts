@@ -37,7 +37,7 @@ describe("remote Streamable HTTP MCP transport", () => {
     const list = await post({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     expect(list.status).toBe(200);
     const listJson = (await list.json()) as { result: { tools: Array<{ name: string }> } };
-    expect(listJson.result.tools).toHaveLength(11);
+    expect(listJson.result.tools).toHaveLength(18);
     expect(listJson.result.tools.some((tool) => tool.name === "taxharness_filing_packet")).toBe(false);
 
     const call = await post({

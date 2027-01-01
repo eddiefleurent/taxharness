@@ -113,19 +113,16 @@ describe("TaxHarness local MCP server", () => {
     expect(ping.result).toEqual({});
     const list = expectSuccess(handleMcpRequest({ jsonrpc: "2.0", id: 3, method: "tools/list" }));
     const result = list.result as { tools: typeof MCP_TOOLS };
-    expect(result.tools.map((tool) => tool.name)).toEqual([
-      "taxharness_template",
-      "taxharness_validate",
-      "taxharness_calculate",
-      "taxharness_receipts",
-      "taxharness_interview",
-      "taxharness_cross_check",
-      "taxharness_transfer_sheet",
-      "taxharness_txf",
-      "taxharness_filing_plan",
-      "taxharness_reconcile_external",
-      "taxharness_workpaper_verify",
-    ]);
+    const expectedTools = [
+      "template validate calculate receipts interview cross_check",
+      "transfer_sheet txf filing_plan reconcile_external workpaper_verify",
+      "explain_line diff_returns check_gaps second_opinion",
+      "reconcile_equity_comp fill_wallet_basis inspect_wash_sales",
+    ]
+      .join(" ")
+      .split(" ")
+      .map((name) => `taxharness_${name}`);
+    expect(result.tools.map((tool) => tool.name)).toEqual(expectedTools);
     for (const tool of result.tools) {
       expect(tool.annotations).toEqual({ readOnlyHint: true, openWorldHint: false });
       expect(tool.inputSchema.type).toBe("object");

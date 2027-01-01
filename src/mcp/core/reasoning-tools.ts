@@ -56,8 +56,8 @@ export const DIFF_RETURNS_TOOL: McpToolDefinition = {
   inputSchema: {
     type: "object",
     properties: {
-      before: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"] },
-      after: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"] },
+      before: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"], additionalProperties: false },
+      after: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"], additionalProperties: false },
       includeUnchanged: { type: "boolean" },
       intent: INTENT_SCHEMA_PROPERTY,
     },
@@ -200,6 +200,8 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
   if (!inventoryResolved.ok) return inventoryResolved.error;
   const { data, result, labels } = computed.value;
   const sanitize = createDiagnosticSanitizer(labels);
+  const sanitizePriorPayers = createDiagnosticSanitizer(priorResolved.prior?.payers ?? []);
+  const sanitizeClue = (text: string) => sanitize(sanitizePriorPayers(text));
   const analysis = analyzeReturnGaps(data, result, priorResolved.prior);
   const reviews = extractionReviewsOf(args.input);
   const reviewed = isWarningReviewed(data, EXTRACTION_REVIEW_CODE);
@@ -225,8 +227,8 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
     ],
     clues: analysis.clues.map(({ targetAnchor: _anchor, ...clue }) => ({
       ...clue,
-      title: sanitize(clue.title),
-      detail: sanitize(clue.detail),
+      title: sanitizeClue(clue.title),
+      detail: sanitizeClue(clue.detail),
     })),
     ...((data.carryoverLedger || inventoryResolved.inventory !== undefined) && {
       expectedDocuments: reconcileInventory(data, merged),
@@ -251,7 +253,7 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
   });
 }
 
-function complexityParts(name: string, rawArgs: unknown): unknown[] {
+export function complexityParts(name: string, rawArgs: unknown): unknown[] {
   if (name !== DIFF_RETURNS_TOOL.name || !isRecord(rawArgs)) return [rawArgs];
   const { before, after, ...rest } = rawArgs;
   return [rest, before, after];

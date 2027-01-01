@@ -3,7 +3,6 @@ import { UI_BRIDGE_TOOLS } from "../../src/mcp/bridge/tools.js";
 import { handleMcpRequest } from "../../src/mcp/core/server.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 import { LOCAL_INGEST_TOOL } from "../../src/mcp/ingest/tool.js";
-import { LOCAL_REASONING_TOOLS } from "../../src/mcp/reasoning/reasoning.js";
 import { LOCAL_SUBMIT_EXTRACTION_TOOL } from "../../src/mcp/submit/extraction.js";
 import { WORKSPACE_TOOLS } from "../../src/mcp/workspace/defs.js";
 
@@ -111,13 +110,11 @@ describe("taxharness_interview", () => {
 });
 
 describe("catalog and schema resources", () => {
-  it("lists every tool and marks the stdio-only packet, workspace, reasoning and bridge tools", () => {
+  it("lists every tool and marks the stdio-only packet, workspace and bridge tools", () => {
     const catalog = JSON.parse(readResource("taxharness://catalog")) as Payload;
-    const local = [LOCAL_INGEST_TOOL, LOCAL_SUBMIT_EXTRACTION_TOOL, ...WORKSPACE_TOOLS, ...LOCAL_REASONING_TOOLS, ...UI_BRIDGE_TOOLS].map(
-      (tool) => tool.name,
-    );
-    expect(catalog.httpTools).toHaveLength(11);
-    expect(catalog.tools).toHaveLength(12 + local.length);
+    const local = [LOCAL_INGEST_TOOL, LOCAL_SUBMIT_EXTRACTION_TOOL, ...WORKSPACE_TOOLS, ...UI_BRIDGE_TOOLS].map((tool) => tool.name);
+    expect(catalog.httpTools).toHaveLength(18);
+    expect(catalog.tools).toHaveLength(19 + local.length);
     expect(catalog.stdioOnlyTools.map((tool: Payload) => tool.name)).toEqual(["taxharness_filing_packet", ...local]);
     expect(catalog.stdioOnlyTools.every((tool: Payload) => tool.stdioOnly === true)).toBe(true);
   });

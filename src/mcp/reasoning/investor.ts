@@ -43,12 +43,12 @@ function fail(error: string, extra: Record<string, unknown> = {}): McpToolCallRe
   return toolResult({ error, ...extra }, true);
 }
 
-function withApplySchema(tool: McpToolDefinition): McpToolDefinition {
+function withApplySchema(tool: McpToolDefinition, applyHint?: string): McpToolDefinition {
   const local = withLocalWorkspaceSchema(withLocalInputPathSchema(tool));
   const properties = isRecord(local.inputSchema.properties) ? local.inputSchema.properties : {};
   return {
     ...local,
-    description: `${tool.description}; local/apply`,
+    description: [tool.description, applyHint, "local/apply"].filter(Boolean).join("; "),
     inputSchema: {
       ...local.inputSchema,
       properties: { ...properties, apply: { type: "boolean" }, expectedRevision: { type: "integer", minimum: 1 } },
@@ -64,7 +64,7 @@ function withRevisionSchema(tool: McpToolDefinition): McpToolDefinition {
 }
 
 const LOCAL_INVESTOR_TOOLS: readonly McpToolDefinition[] = [
-  withApplySchema(RECONCILE_EQUITY_COMP_TOOL),
+  withApplySchema(RECONCILE_EQUITY_COMP_TOOL, "apply:true"),
   withApplySchema(FILL_WALLET_BASIS_TOOL),
   withRevisionSchema(INSPECT_WASH_SALES_TOOL),
 ];

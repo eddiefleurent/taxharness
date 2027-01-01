@@ -12,7 +12,7 @@ export const LABELS = [
   "555-867-5309",
 ];
 
-export const EXPECTED_HTTP_TOOL_COUNT = 11;
+export const EXPECTED_HTTP_TOOL_COUNT = 18;
 export const EXPECTED_STDIO_TOOL_COUNT = 38;
 export const EXPECTED_STDIO_RESOURCE_COUNT = 6;
 export const HTTP_TOOLS_LIST_MAX_BYTES = 15_000;

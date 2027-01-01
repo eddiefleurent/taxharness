@@ -3,7 +3,7 @@
 TaxHarness exposes two local MCP transports:
 
 1. **Local stdio (`bun src/mcp/server.ts`, or `bun run mcp`)** — full 38-tool catalog, local workspaces, file ingest, PDF packet generation, and optional loopback UI bridge.
-2. **Loopback Streamable HTTP (`bun run serve`, `http://127.0.0.1:8787/mcp`)** — portable 11-tool subset for stateless validation, calculation, receipts, transfer sheets, TXF, and reconciliation. Loopback only; there is no hosted endpoint.
+2. **Loopback Streamable HTTP (`bun run serve`, `http://127.0.0.1:8787/mcp`)** — portable 18-tool subset for stateless validation, calculation, receipts, reasoning, second-opinion audits, investor previews, transfer sheets, TXF, and reconciliation. Loopback only; there is no hosted endpoint.
 
 See the live tool and resource matrix in [skills/README.md](../skills/README.md#mcp-capabilities). Both transports expose six prompts: `tax_interview`, `cross_check_1040`, `file_return`, `folder_to_filed`, `roll_forward_review`, and `second_opinion_reconcile`.
 

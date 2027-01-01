@@ -8,7 +8,7 @@ import { LOCAL_INGEST_TOOL } from "./ingest/tool.js";
 import { LOCAL_STDIO_MAX_BYTES, withLocalInputPathSchema } from "./io/local-input.js";
 import { LOCAL_FILING_PACKET_TOOL } from "./packet/filing-packet.js";
 import { withLocalOutputPathSchema } from "./packet/txf-output.js";
-import { LOCAL_REASONING_TOOLS } from "./reasoning/reasoning.js";
+import { LOCAL_REASONING_TOOLS, REASONING_TOOL_NAMES } from "./reasoning/reasoning.js";
 import { resolveCodeLimits } from "./sandbox/code-execute.js";
 import { createStdioToolDispatcher } from "./stdio-dispatch.js";
 import { createBoundedFrameQueue, createStdioLineFramer, DEFAULT_MAX_PENDING_BYTES, DEFAULT_MAX_PENDING_FRAMES } from "./stdio-framing.js";
@@ -27,7 +27,7 @@ function localDefinition(tool: McpToolDefinition): McpToolDefinition {
 }
 
 const HEADLESS_STDIO_TOOLS: readonly McpToolDefinition[] = [
-  ...MCP_TOOLS.map((tool) =>
+  ...MCP_TOOLS.filter((tool) => !REASONING_TOOL_NAMES.has(tool.name)).map((tool) =>
     tool.name === LOCAL_WORKPAPER_VERIFY_TOOL.name
       ? LOCAL_WORKPAPER_VERIFY_TOOL
       : withLocalWorkspaceSchema(withLocalInputPathSchema(withLocalOutputPathSchema(tool))),
