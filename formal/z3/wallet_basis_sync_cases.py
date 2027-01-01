@@ -108,6 +108,7 @@ def _masked_cases() -> list[dict]:
         {"lots": [sale("d1", "7781", quantity=1)], "acquisitions": [buy("a", "AAA-7781", quantity=1, cost=700), buy("b", "BBB-7781", quantity=1, cost=800)]},
         {"lots": [sale("d1", "7781", quantity=1)], "acquisitions": [broker(_buy("a", quantity=1, cost=700, accountId="ACCT-7781"), "Kraken")]},
         {"lots": [broker(_sale("d1", accountId="****", quantity=1))], "acquisitions": [buy("a", "ACCT-7781", quantity=1, cost=700)]},
+        {"lots": [sale("d1", "1x12", quantity=1)], "acquisitions": [buy("a", "****1x12", quantity=1, cost=700)]},
         {
             "lots": [
                 sale("k", "7781", quantity=1, costBasisCents=800, covered=True, dateAcquired="2024-01-01", dateSold="2025-02-01", basisAcquisitionId="a"),
