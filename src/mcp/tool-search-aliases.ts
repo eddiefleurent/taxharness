@@ -12,6 +12,8 @@ const COMMON_TAX_CONCEPTS: readonly string[] = [
   "529",
 ];
 
+const ESTIMATED_TAX_PENALTY_CONCEPTS: readonly string[] = ["penalty", "penalties", "underpayment", "estimated tax penalty", "2210"];
+
 export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   taxharness_workspace_open: ["create workspace", "new workspace", "set up workspace", "setup workspace"],
   taxharness_workspace_patch: [
@@ -142,7 +144,17 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     "how to file",
     "extension",
   ],
-  taxharness_calculate: ["1040", "federal", "state", "refund", "owe", "nonresident", "part-year", ...COMMON_TAX_CONCEPTS],
+  taxharness_calculate: [
+    "1040",
+    "federal",
+    "state",
+    "refund",
+    "owe",
+    "nonresident",
+    "part-year",
+    ...COMMON_TAX_CONCEPTS,
+    ...ESTIMATED_TAX_PENALTY_CONCEPTS,
+  ],
   taxharness_cross_check: ["transcript", "verify", "compare"],
   taxharness_second_opinion: ["audit", "review", "filed"],
   taxharness_check_gaps: [
@@ -201,6 +213,7 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     "breakdown",
     "line",
     "calculated",
+    ...ESTIMATED_TAX_PENALTY_CONCEPTS,
   ],
   taxharness_receipts: [
     "receipts",
@@ -214,6 +227,7 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     "explain",
     "how calculated",
     "source",
+    ...ESTIMATED_TAX_PENALTY_CONCEPTS,
   ],
   taxharness_interview: [
     "tax breaks",
