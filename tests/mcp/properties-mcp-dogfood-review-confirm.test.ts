@@ -31,6 +31,7 @@ const Body = z.looseObject({
   readinessStatus: z.string().optional(),
   readyToFile: z.boolean().optional(),
   needs_review: z.array(Review).default([]),
+  readiness: z.looseObject({ needsReviewCount: z.number().optional(), blockingReasonCount: z.number().optional() }).default({}),
   blockingReasons: z.array(Coded).default([]),
   warnings: z.array(Coded).default([]),
   reviewQueue: z.array(Coded.extend({ category: z.string() })).default([]),
@@ -140,9 +141,11 @@ describe("persisted extraction review", () => {
     const { run, submit } = await openWorkspace();
     const pending = async () => (await run("status")).needs_review.map(({ pageNumber }) => pageNumber);
     await submit([page("a", 1, "degraded")]);
-    expect((await run("undo")).needs_review).toEqual([]);
+    expect((await run("undo")).readiness.needsReviewCount).toBeUndefined();
     expect(await pending()).toEqual([]);
-    expect((await run("redo")).filingReadiness).toBe("draft");
+    const redone = await run("redo");
+    expect(redone.filingReadiness).toBe("draft");
+    expect(redone.readiness.needsReviewCount).toBe(1);
     expect(await pending()).toEqual([1]);
 
     await run("confirm", { confirmWarnings: [CODE] });
@@ -154,7 +157,7 @@ describe("persisted extraction review", () => {
 
     const patched = await run("patch", { operations: [{ op: "set", field: "filingStatus", value: "hoh" }] });
     expect(patched.filingReadiness).toBe("draft");
-    expect(codes(patched.blockingReasons)).toContain(CODE);
+    expect(patched.readiness.needsReviewCount).toBe(2);
     await run("undo", { steps: 100 });
     await run("patch", { operations: [{ op: "set", field: "filingStatus", value: "mfs" }] });
     expect(await pending()).toEqual([]);

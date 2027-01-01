@@ -90,6 +90,7 @@ const PRIORITY_LABEL_KEYS: ReadonlySet<string> = new Set([
   "accountNumber",
   "ssn",
   "ein",
+  "qualifyingVehicleVin",
   "broker",
   "employer",
   "payer",

@@ -146,10 +146,12 @@ describe("Fast-path self-healing recovery on workspace and hub reads", () => {
               { root },
             );
             expect(res.isError).toBeUndefined();
-            const content = res.structuredContent as { applied: number; revision: number; filingProgress: { stages: { federal: string } } };
+            const content = res.structuredContent as { applied: number; revision: number };
             expect(content.applied).toBe(0);
             expect(content.revision).toBe(2);
-            expect(content.filingProgress.stages.federal).toBe(nextFederalStatus);
+            const status = await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: "ws" }, { root });
+            const progress = status.structuredContent as { filingProgress: { stages: { federal: string } } };
+            expect(progress.filingProgress.stages.federal).toBe(nextFederalStatus);
           } else if (mode === "open") {
             const res = await dispatchWorkspaceTool("taxharness_workspace_open", { workspace: "ws" }, { root });
             expect(res.isError).toBeUndefined();

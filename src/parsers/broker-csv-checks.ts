@@ -1,4 +1,5 @@
 import { sumSafeCents } from "../tax/core/money.js";
+import type { CapitalAcquisition } from "../tax/core/schemas.js";
 import { CapitalAdjustmentCodeSchema, type CapitalLot, CapitalLotSchema, type Form1099Div, type Form1099Int } from "../tax/core/schemas.js";
 import { form8949GainLossCents } from "../tax/index.js";
 import { parseMoneyCents } from "./amount.js";
@@ -17,6 +18,7 @@ import type { ParserBounds, RowBudget } from "./row-limit.js";
 
 export interface CapitalCsvResult {
   capitalLots: CapitalLot[];
+  capitalAcquisitions?: CapitalAcquisition[];
   form1099Ints?: Form1099Int[];
   form1099Divs?: Form1099Div[];
   warnings: string[];

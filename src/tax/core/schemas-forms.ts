@@ -11,6 +11,7 @@ import {
   ownerSchema,
   STATEMENT_LIFECYCLE_FIELDS,
   signedZeroCents,
+  vehicleVinSchema,
   zeroCents,
 } from "./schemas-primitives.js";
 
@@ -230,6 +231,7 @@ export const ObbbDeductionsInputSchema = z.object({
   primaryAge65OrOlder: falseBool,
   spouseAge65OrOlder: falseBool,
   qualifiedAutoLoanInterestCents: zeroCents,
+  qualifyingVehicleVin: vehicleVinSchema,
   nonItemizerCharitableCashCents: zeroCents,
 });
 export type ObbbDeductionsInput = z.infer<typeof ObbbDeductionsInputSchema>;

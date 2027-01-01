@@ -229,6 +229,7 @@ const EXPOSED_ENTRIES: readonly [string, string][] = [
         schemas-pass-through.ts
         schemas-k1.ts
         zip.ts
+        masked-account.ts
         info-return-totals.ts
         charitable-gifts.ts
         money.ts

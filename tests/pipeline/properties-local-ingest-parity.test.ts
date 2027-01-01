@@ -553,7 +553,7 @@ describe("local MCP ingest routes unstructured PDFs/images to the calling LLM (p
           );
           expect(warnings.find((w) => w.filename === "scan.png")?.code).toBe("needs_ai_or_manual_review");
           const parsedCounts = payload.parsedCounts as Record<string, number>;
-          expect(parsedCounts.w2s).toBe(0);
+          expect(parsedCounts.w2s ?? 0).toBe(0);
           expect(parsedCounts.capitalLots).toBe(2);
           const input = payload.input as { capitalLots: Array<{ proceedsCents: number }> };
           expect(sumSafeCents(input.capitalLots.map((lot) => lot.proceedsCents))).toBe(sumSafeCents(lots.map((lot) => lot.proceedsCents)));

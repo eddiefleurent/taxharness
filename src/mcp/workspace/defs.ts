@@ -40,7 +40,10 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
       type: "object",
       properties: {
         workspace: WORKSPACE_PROPERTY,
-        rollForwardFrom: { type: "string" },
+        rollForwardFrom: {
+          type: "string",
+          description: "Existing source workspace id to roll forward FROM into the new workspace being opened",
+        },
         rollForwardFromPacket: { type: "object", description: "Prior packet; carryovers" },
         input: { type: "object" },
         inputPath: { type: "string" },
@@ -223,11 +226,36 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_roll_forward",
-    description: "Roll return to next year",
+    description:
+      "Create a target workspace FROM a source workspace. target: workspace/targetWorkspace; source: rollForwardFrom/sourceWorkspace",
     inputSchema: {
       type: "object",
-      properties: { workspace: WORKSPACE_PROPERTY, rollForwardFrom: { type: "string" }, intent: INTENT_SCHEMA_PROPERTY },
-      required: ["workspace", "rollForwardFrom"],
+      properties: {
+        workspace: {
+          type: "string",
+          description:
+            "Target workspace to create for the new tax year: a new standalone workspace id, or a new hub return label when the source is in the Returns Hub. Pass only one target name.",
+        },
+        targetWorkspace: {
+          type: "string",
+          description:
+            "Alias for workspace: the target workspace to create for the new tax year. Pass only one target name; do not pass both workspace and targetWorkspace.",
+        },
+        rollForwardFrom: {
+          type: "string",
+          description: "Existing source workspace id to roll forward FROM, usually the prior-year return. Pass only one source name.",
+        },
+        sourceWorkspace: {
+          type: "string",
+          description:
+            "Alias for rollForwardFrom: the existing source workspace id to roll forward FROM. Pass only one source name; do not pass both rollForwardFrom and sourceWorkspace.",
+        },
+        intent: INTENT_SCHEMA_PROPERTY,
+      },
+      allOf: [
+        { oneOf: [{ required: ["workspace"] }, { required: ["targetWorkspace"] }] },
+        { oneOf: [{ required: ["rollForwardFrom"] }, { required: ["sourceWorkspace"] }] },
+      ],
       additionalProperties: false,
     },
     annotations: MUTATING,

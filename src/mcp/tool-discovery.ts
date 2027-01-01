@@ -1,6 +1,7 @@
 import type { McpToolCallResult, McpToolDefinition } from "./core/protocol.js";
 import { toolResult } from "./core/result.js";
 import { compactToolDefinitions, SCHEMA_DESCRIPTION_TOOLS } from "./core/tool-list.js";
+import { MAX_TOOL_NAME_LENGTH, unknownTaxharnessToolError } from "./core/unknown-tool.js";
 import { validateStdioToolArgs } from "./io/stdio-envelope.js";
 import type { HostOutcome } from "./sandbox/code-execute.js";
 import { CODE_LIMITS, type CodeLimits } from "./sandbox/code-execute.js";
@@ -59,7 +60,6 @@ function activeCategories(registered: readonly McpToolDefinition[]): readonly To
 
 const ANY_TOOL = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 const MAX_SEARCH_QUERY_LENGTH = 200;
-const MAX_TOOL_NAME_LENGTH = 100;
 const MAX_NAMES_ITEMS = 20;
 
 function buildToolSearchTool(categories: readonly ToolCategory[]): McpToolDefinition {
@@ -319,15 +319,10 @@ export function createDiscoveryDispatcher(
   const discoveryTools = discoveryToolsFor(registered);
   const toolSearch = discoveryTools[0];
   const byName = new Map(registered.map((tool) => [tool.name, tool]));
-  const unknownToolError = (target: unknown): McpToolCallResult => {
-    if (typeof target === "string" && target.length <= MAX_TOOL_NAME_LENGTH) {
-      const full = `taxharness_${target}`;
-      if (byName.has(full)) {
-        return fail(`Unknown TaxHarness tool "${target}". Did you mean "${full}"?`);
-      }
-    }
-    return fail("Unknown TaxHarness tool. Use taxharness_tool_search to find tool names.");
-  };
+  const registeredNames = registered.map((tool) => tool.name);
+  const directNames = [...registeredNames, ...discoveryTools.map((tool) => tool.name)];
+  const unknownToolError = (target: unknown, toolNames: readonly string[] = registeredNames): McpToolCallResult =>
+    unknownTaxharnessToolError(target, toolNames, "Use taxharness_tool_search to find tool names.");
   const runTool = async (target: unknown, args: unknown, signal?: AbortSignal): Promise<unknown> => {
     if (signal?.aborted) return fail("Tool call aborted.");
     if (typeof target !== "string" || target.length > MAX_TOOL_NAME_LENGTH || META_NAMES.has(target) || !byName.has(target)) {
@@ -378,7 +373,10 @@ export function createDiscoveryDispatcher(
   };
   return async (name, rawArgs, requestParams, signal) => {
     const meta = discoveryTools.find((tool) => tool.name === name);
-    if (!meta) return dispatch(name, rawArgs, requestParams, signal);
+    if (!meta) {
+      if (!byName.has(name)) return { kind: "result", result: unknownToolError(name, directNames) };
+      return dispatch(name, rawArgs, requestParams, signal);
+    }
     const envelope = validateStdioToolArgs(meta, rawArgs);
     if (!envelope.ok) return { kind: "result", result: envelope.result };
     if (meta === toolSearch) return { kind: "result", result: searchTools(registered, envelope.args) };

@@ -3,6 +3,8 @@ import { documentMimeType } from "../security/document-format.js";
 import { form8949AdjustmentCents, form8949GainLossCents } from "../tax/core/capital-adjustments.js";
 import { sumSafeCents } from "../tax/core/money.js";
 import {
+  type CapitalAcquisition,
+  CapitalAcquisitionSchema,
   type CapitalLot,
   CapitalLotSchema,
   MAX_CAPITAL_LOTS,
@@ -12,6 +14,7 @@ import {
 import type { TaxCalculationResult } from "../tax/results.js";
 import { CAPITAL_LOT_LIMIT_MESSAGE } from "./capital-lot-limit.js";
 import { saleDateKey } from "./dedupe.js";
+import { mergeCapitalAcquisitions } from "./dedupe-acquisitions.js";
 import { maskedLotMatcher } from "./masked-lot-key.js";
 import { RECORD_KEYS } from "./return-merge.js";
 import { importStructuredDocument, type StructuredImportSink } from "./structured-import.js";
@@ -42,6 +45,7 @@ interface BrokerImportPreview {
   files: string[];
   rows: BrokerImportRow[];
   lots: CapitalLot[];
+  acquisitions: CapitalAcquisition[];
   newCount: number;
   onReturnCount: number;
   otherRecordCount: number;
@@ -208,6 +212,7 @@ export async function previewBrokerImport(
   const sanitize: NonNullable<typeof sanitizeMessage> = sanitizeMessage ?? ((message) => message);
   const sink: StructuredImportSink = {
     capitalLots: [],
+    capitalAcquisitions: [],
     structured1099Ints: [],
     structured1099Divs: [],
     txfRecordCounts: new Map<string, number>(),
@@ -261,7 +266,18 @@ export async function previewBrokerImport(
   warnings.push(...nearDuplicateWarning(rows, existing));
   const fresh = rows.filter((row) => row.status === "new");
   const freshLots = fresh.map((row) => row.lot);
-  const after = mergeImportedLots(input, freshLots)?.input;
+  const existingAcquisitions = (input.capitalAcquisitions ?? []).flatMap((entry) => {
+    const parsed = CapitalAcquisitionSchema.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
+  const mergedAcquisitions = mergeCapitalAcquisitions(existingAcquisitions, sink.capitalAcquisitions ?? [], sink.sources);
+  warnings.push(...mergedAcquisitions.warnings.map((warning) => sanitize(warning.message)));
+  const acquisitions = mergedAcquisitions.added;
+  const withLots = mergeImportedLots(input, freshLots)?.input;
+  const after =
+    acquisitions.length > 0
+      ? { ...(withLots ?? input), capitalAcquisitions: [...(input.capitalAcquisitions ?? []), ...acquisitions] }
+      : withLots;
   const exceedsLotLimit = (after?.capitalLots?.length ?? 0) > MAX_CAPITAL_LOTS;
   if (exceedsLotLimit) warnings.push(sanitize(CAPITAL_LOT_LIMIT_MESSAGE));
   const before = await scheduleDNet(input, calculate);
@@ -270,9 +286,10 @@ export async function previewBrokerImport(
     files: names,
     rows,
     lots: freshLots,
+    acquisitions,
     newCount: fresh.length,
     onReturnCount: rows.length - fresh.length,
-    otherRecordCount: sink.structured1099Ints.length + sink.structured1099Divs.length,
+    otherRecordCount: sink.structured1099Ints.length + sink.structured1099Divs.length + acquisitions.length,
     warnings,
     proceedsCents: sumSafeCents(fresh.map((row) => row.lot.proceedsCents)),
     basisCents: sumSafeCents(fresh.map((row) => row.lot.costBasisCents)),

@@ -19,7 +19,7 @@ export const toolResultSchema = z.object({ isError: z.boolean().optional(), cont
 export const validationSchema = z.object({ blockingReasons: rows.optional() });
 export const calculationSchema = validationSchema.extend({
   federal,
-  states: z.array(state.extend({ refundCents: cents, amountOwedCents: cents })).optional(),
+  states: z.array(state.extend({ refundCents: cents, amountOwedCents: cents, refundOrOwedCents: cents })).optional(),
   filingReadiness: z.string(),
   invariants: rows.optional(),
 });

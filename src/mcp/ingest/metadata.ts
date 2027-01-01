@@ -41,7 +41,7 @@ export function parseOwnerNames(
   return { ok: true, primaryNames: primary.names, spouseNames: spouse.names };
 }
 
-const EXTRA_ARRAY_COUNT_FIELDS = ["scheduleK1s", "isoExercises", "esppTransfers"] as const;
+const EXTRA_ARRAY_COUNT_FIELDS = ["capitalAcquisitions", "scheduleK1s", "isoExercises", "esppTransfers"] as const;
 const EXTRA_OBJECT_COUNT_FIELDS = ["form8962", "acceleratedDeathBenefits", "form982"] as const;
 
 export function formCountsOf(input: Record<string, unknown>): Record<string, number> {
@@ -52,4 +52,8 @@ export function formCountsOf(input: Record<string, unknown>): Record<string, num
   counts.form8863 = isRecord(form8863) && Array.isArray(form8863.students) ? form8863.students.length : 0;
   for (const field of EXTRA_OBJECT_COUNT_FIELDS) counts[field] = isRecord(input[field]) ? 1 : 0;
   return counts;
+}
+
+export function sparseCountsOf(counts: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(counts).filter(([, count]) => count !== 0));
 }

@@ -4,6 +4,7 @@ import {
   hasCompatibleCorrectedScope,
 } from "../../pipeline/corrected-supersession.js";
 import { crossFormatDuplicateWarnings } from "../../pipeline/cross-format-warnings.js";
+import { mergeCapitalAcquisitions } from "../../pipeline/dedupe-acquisitions.js";
 import { isCorrectedDraftRecord, reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
 import { maskedLotMatcher } from "../../pipeline/masked-lot-key.js";
 import {
@@ -16,7 +17,13 @@ import {
 import { scheduleAWithholdingCents } from "../../pipeline/schedule-a-merge.js";
 import type { SourceFormat, StructuredImportSink } from "../../pipeline/structured-import.js";
 import { isRecord } from "../../tax/core/guards.js";
-import { CapitalLotSchema, Form1099DivSchema, Form1099IntSchema, TaxReturnInputSchema } from "../../tax/core/schemas.js";
+import {
+  CapitalAcquisitionSchema,
+  CapitalLotSchema,
+  Form1099DivSchema,
+  Form1099IntSchema,
+  TaxReturnInputSchema,
+} from "../../tax/core/schemas.js";
 import { inputAfterEdit } from "../workspace/binding.js";
 import type { IngestWarning } from "./fs.js";
 
@@ -217,6 +224,9 @@ export function mergeStructuredIngest(
     );
   }
   warnings.push(...sink.importWarnings);
+  const baseAcquisitions = validBaseRecords(arr("capitalAcquisitions"), CapitalAcquisitionSchema);
+  const mergedAcquisitions = mergeCapitalAcquisitions(baseAcquisitions, sink.capitalAcquisitions ?? [], sink.sources);
+  warnings.push(...mergedAcquisitions.warnings);
   for (const warning of [...reconciledInts.warnings, ...reconciledDivs.warnings, ...reconciledLots.warnings]) {
     warnings.push({ filename: warning.filename, message: warning.message });
   }
@@ -226,6 +236,7 @@ export function mergeStructuredIngest(
     mergedInts.skipped +
     mergedDivs.skipped +
     mergedLots.skipped +
+    mergedAcquisitions.skipped +
     (sink.capitalLots.length - incomingLots.length) +
     reconciledInts.supersededIncoming.length +
     reconciledDivs.supersededIncoming.length +
@@ -249,6 +260,7 @@ export function mergeStructuredIngest(
     form1099Ints: reconciledInts.records,
     form1099Divs: reconciledDivs.records,
     capitalLots: reconciledLots.records,
+    ...(mergedAcquisitions.added.length > 0 ? { capitalAcquisitions: [...arr("capitalAcquisitions"), ...mergedAcquisitions.added] } : {}),
   };
   if (isRecord(base.scheduleA)) {
     const baseParsed = TaxReturnInputSchema.safeParse({

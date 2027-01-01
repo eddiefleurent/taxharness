@@ -3,6 +3,7 @@ import { sanitizeStoreError, storeErrorFlags, WorkspaceBusyError, WorkspaceConfl
 import { dispatchUiBridgeTool, UI_BRIDGE_TOOL_NAMES } from "./bridge/tools.js";
 import { INTERNAL_ERROR, type JsonRpcError, type McpToolDefinition } from "./core/protocol.js";
 import { handleMcpRequest } from "./core/server.js";
+import { unknownTaxharnessToolError } from "./core/unknown-tool.js";
 import { dispatchLocalIngestFiles, LOCAL_INGEST_TOOL } from "./ingest/tool.js";
 import { validateStdioToolArgs } from "./io/stdio-envelope.js";
 import { dispatchLocalFilingPacket, LOCAL_FILING_PACKET_TOOL } from "./packet/filing-packet.js";
@@ -83,11 +84,12 @@ export function createStdioToolDispatcher(headless: boolean, tools: ReadonlyMap<
     }
   };
 
+  const registeredNames = [...tools.keys()];
   return async (name, rawArgs, requestParams, signal) => {
     if (signal?.aborted) return done(toolFailure("Tool call aborted."));
     if (headless && UI_BRIDGE_TOOL_NAMES.has(name)) return done(toolFailure("UI bridge tools are disabled in headless mode."));
     const tool = tools.get(name);
-    if (!tool) return viaCore(name, rawArgs, requestParams);
+    if (!tool) return done(unknownTaxharnessToolError(name, registeredNames, "Use tools/list to find exact tool names."));
     const envelope = validateStdioToolArgs(tool, rawArgs);
     if (!envelope.ok) return done(envelope.result);
     const { args } = envelope;

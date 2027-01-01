@@ -145,12 +145,12 @@ describe("MCP ergonomics round 2 polish", () => {
     const undone = parsePayload(await dispatchWorkspaceTool("taxharness_workspace_undo", { workspace: wsId }, { root, now: () => NOW }));
     expect(undone.isError).toBe(false);
     expect(undone.payload.revision).toBe(1);
-    expect(undone.payload.ingestWarnings).toBeUndefined();
+    expect(asRecord(undone.payload.readiness).ingestWarningCount).toBeUndefined();
 
     const redone = parsePayload(await dispatchWorkspaceTool("taxharness_workspace_redo", { workspace: wsId }, { root, now: () => NOW }));
     expect(redone.isError).toBe(false);
     expect(redone.payload.revision).toBe(2);
-    expect(Array.isArray(redone.payload.ingestWarnings)).toBe(true);
+    expect(asRecord(redone.payload.readiness).ingestWarningCount).toBe(persisted.length);
 
     const confirmed = parsePayload(
       await dispatchWorkspaceTool(
@@ -420,7 +420,7 @@ describe("MCP ergonomics round 2 polish", () => {
     );
     expect(patchApplied.isError).toBe(false);
     expect(patchApplied.payload.applied).toBe(1);
-    expect(patchApplied.payload.ingestWarnings).toEqual(expectedWarnings);
+    expect(asRecord(patchApplied.payload.readiness).ingestWarningCount).toBe((expectedWarnings as unknown[]).length);
 
     const patchNoop = parsePayload(
       await dispatchWorkspaceTool(
@@ -431,7 +431,7 @@ describe("MCP ergonomics round 2 polish", () => {
     );
     expect(patchNoop.isError).toBe(false);
     expect(patchNoop.payload.applied).toBe(0);
-    expect(patchNoop.payload.ingestWarnings).toEqual(expectedWarnings);
+    expect(asRecord(patchNoop.payload.readiness).ingestWarningCount).toBe((expectedWarnings as unknown[]).length);
 
     const beforeEdit = parsePayload(
       await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: wsId, includeInput: true }, { root, now: () => NOW }),
@@ -469,7 +469,7 @@ describe("MCP ergonomics round 2 polish", () => {
     );
     expect(patchReviewedNoop.isError).toBe(false);
     expect(patchReviewedNoop.payload.applied).toBe(0);
-    expect(patchReviewedNoop.payload.ingestWarnings).toBeUndefined();
+    expect(asRecord(patchReviewedNoop.payload.readiness).ingestWarningCount).toBeUndefined();
 
     const patchReviewedPreserved = parsePayload(
       await dispatchWorkspaceTool(
@@ -480,7 +480,7 @@ describe("MCP ergonomics round 2 polish", () => {
     );
     expect(patchReviewedPreserved.isError, JSON.stringify(patchReviewedPreserved.payload)).toBe(false);
     expect(patchReviewedPreserved.payload.applied).toBe(1);
-    expect(patchReviewedPreserved.payload.ingestWarnings).toBeUndefined();
+    expect(asRecord(patchReviewedPreserved.payload.readiness).ingestWarningCount).toBeUndefined();
 
     const reviewedStatus = parsePayload(
       await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: wsId, includeInput: true }, { root, now: () => NOW }),
@@ -523,7 +523,7 @@ describe("MCP ergonomics round 2 polish", () => {
     );
     expect(patchUnconfirmed.isError).toBe(false);
     expect(patchUnconfirmed.payload.applied).toBe(0);
-    expect(patchUnconfirmed.payload.ingestWarnings).toEqual(expectedWarnings);
+    expect(asRecord(patchUnconfirmed.payload.readiness).ingestWarningCount).toBe((expectedWarnings as unknown[]).length);
 
     const reopenedStatus = parsePayload(
       await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: wsId, includeInput: true }, { root, now: () => NOW }),
@@ -547,13 +547,11 @@ describe("MCP ergonomics round 2 polish", () => {
       ),
     );
     expect(corruptPatch.isError).toBe(false);
+    const corruptReadiness = asRecord(corruptPatch.payload.readiness);
     expect(corruptPatch.payload.filingReadiness).toBe("draft");
     expect(corruptPatch.payload.sidecarStatus).toBe("corrupt");
-    expect(corruptPatch.payload.ingestWarnings).toBeUndefined();
-    const corruptPatchReasons = Array.isArray(corruptPatch.payload.blockingReasons)
-      ? corruptPatch.payload.blockingReasons.map(asRecord)
-      : [];
-    expect(corruptPatchReasons.some((reason) => reason.code === "SIDECAR_CORRUPT")).toBe(true);
+    expect(corruptReadiness.ingestWarningCount).toBeUndefined();
+    expect(Number(corruptReadiness.blockingReasonCount)).toBeGreaterThan(0);
 
     const corruptEdit = parsePayload(
       editWorkspace(

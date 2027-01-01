@@ -310,7 +310,11 @@ describe("MCP confirmable blocking warnings parity", () => {
     expect(patchWages.error).toBe(false);
     expect(patchWages.body.revision).toBe(3);
     expect(patchWages.body.filingReadiness).toBe("draft");
-    expect(asRecords(patchWages.body.blockingReasons).map((r) => r.code)).toContain(HSA_CODE);
+    const patchReadiness = isRecord(patchWages.body.readiness) ? patchWages.body.readiness : {};
+    expect(patchReadiness.blockingReasonCount).toBe(1);
+    expect(patchReadiness.confirmableWarningCount).toBe(1);
+    const statusAfterPatch = parseTool(await dispatchWorkspaceTool("taxharness_workspace_status", { workspace: ws }, { root }));
+    expect(asRecords(statusAfterPatch.body.blockingReasons).map((r) => r.code)).toContain(HSA_CODE);
 
     const reconfirm1 = parseTool(
       await dispatchWorkspaceTool(

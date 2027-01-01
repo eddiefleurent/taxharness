@@ -233,7 +233,8 @@ export function mapForm10402026Fields(
     checkboxes[F.moreThanFourDependents] = dependents.length > 4;
     dependentsPrefilled = prefillForm1040Dependents(dependents, 14, 22, text, checkboxes);
   }
-  const warnings = form1040ManualSteps(dependents.length, federal, attachedForms, dependentsPrefilled).map((step) => step.message);
+  const vehicleVin = input.obbbDeductions?.qualifyingVehicleVin;
+  const warnings = form1040ManualSteps(dependents.length, federal, attachedForms, dependentsPrefilled, vehicleVin).map((s) => s.message);
   const line16Box3 = form1040Line16Box3(federal);
   if (line16Box3.checked && line16Box3.formLabel) {
     checkboxes[F.line16Form8615] = true;
