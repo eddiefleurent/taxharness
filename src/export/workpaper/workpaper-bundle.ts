@@ -111,7 +111,7 @@ export function derivedArtifacts(
     omitted.push({ path: "carryover-ledger.json", reason: "not_rollable" });
   }
   try {
-    add("export.txf", exportTxf(input, result, { includeW2Employer: !legacyExportArtifacts }));
+    add("export.txf", exportTxf(input, result));
   } catch {
     omitted.push({ path: "export.txf", reason: "txf_reconciliation_failed" });
   }

@@ -69,7 +69,7 @@ describe("workpaper export schema compatibility", () => {
     const currentTransfer = artifactText(currentEntries, "transfer-sheet.txt");
     expect(rowIndex(currentTransfer, "24")).toBeGreaterThanOrEqual(0);
     expect(rowIndex(currentTransfer, "24")).toBeLessThan(rowIndex(currentTransfer, "25d"));
-    expect(artifactText(currentEntries, "export.txf")).toContain("PNorthwind Holdings LLC");
+    expect(artifactText(currentEntries, "export.txf")).toContain("PW-2 wages");
     expect(verifyWorkpaperBundle(currentZip).ok).toBe(true);
 
     const legacyDerived = derivedArtifacts(input, calculateReturn(input), 2).entries;

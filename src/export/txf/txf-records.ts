@@ -170,7 +170,7 @@ function w2Records(input: TaxReturnInput, labelFn: LabelFn, options?: TxfRecordB
           [464, w2.box17StateWithheldCents],
           [463, localWithheld],
         ];
-    const description = options?.includeW2Employer === false ? "W-2 wages" : labelFn(w2.employer, "W-2 wages");
+    const description = options?.includeW2Employer === true ? labelFn(w2.employer, "W-2 wages") : "W-2 wages";
     return summaryRecords(boxes, index + 1, description);
   });
 }

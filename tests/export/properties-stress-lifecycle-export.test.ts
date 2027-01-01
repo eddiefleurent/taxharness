@@ -212,7 +212,7 @@ it("reconciles the amended TXF down to each detail lot and signed summary amount
   ]);
   const summary = wire
     .split("\r\n^\r\n")
-    .filter((r) => /P(Factory|Schedule [ACE])/.test(r))
+    .filter((r) => /P(W-2|Schedule [ACE])/.test(r))
     .map((r) => [r.match(/^N(\d+)/m)?.[1], r.match(/^\$([^\r\n]+)/m)?.[1]]);
   expect(summary.sort()).toEqual(
     Object.entries({

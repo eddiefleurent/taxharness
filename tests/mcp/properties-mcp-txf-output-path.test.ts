@@ -99,6 +99,8 @@ describe("taxharness_txf local outputPath trust boundary", () => {
         const inlineTxf = String(inlinePayload.txf);
         expect(inlineTxf).toContain("PPayer 1");
         expect(inlineTxf).toContain("PAsset 1");
+        expect(inlineTxf).toContain("PW-2 wages");
+        expect(inlineTxf).not.toContain("PEmployer 1");
         expect(inlineTxf).not.toContain(employerName);
         expect(inlineTxf).not.toContain(payerName);
         expect(inlineTxf).not.toContain(securityName);

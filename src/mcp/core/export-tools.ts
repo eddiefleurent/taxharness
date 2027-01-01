@@ -220,7 +220,8 @@ export function dispatchExportToolCall(
   }
   try {
     const anonymized = anonymizeTxfInput(input);
-    const txf = exportTxf(options?.txfInput === "local-file" ? input : anonymized, result);
+    const localFile = options?.txfInput === "local-file";
+    const txf = exportTxf(localFile ? input : anonymized, result, { includeW2Employer: localFile });
     const recordCount = Math.max(0, txf.split(/\r?\n/).filter((line) => line === "^").length - 1);
     const manualEntryNotices = describeTxfCoverage(anonymized, result).manualEntryNotices.map((notice) => sanitize(notice));
     return toolResult({

@@ -181,7 +181,7 @@ function privacyInput(): TaxReturnInputDraft {
 }
 
 const freeTextFields = {
-  w2s: ["id", "state", "box12.code"],
+  w2s: ["id", "employer", "state", "box12.code"],
   form1099Ints: ["id"],
   form1099Divs: ["id"],
   capitalLots: ["id", "broker", "dateAcquired", "dateSold"],
@@ -237,12 +237,11 @@ function verifyPrivacy(): number {
       required(draft.form1099Ints?.[0], "1099-INT").payer = `Bank${separator}${label}`;
       required(draft.form1099Divs?.[0], "1099-DIV").payer = label;
       required(draft.capitalLots?.[0], "capital lot").description = `Asset${separator}${label}`;
-      required(draft.w2s?.[0], "w2").employer = `Employer${separator}${label}`;
       verifyWire(exportTxf(TaxReturnInputSchema.parse(draft)), [
         ["TS", "N287", "L1", "$1.11", "PBank"],
         ["TS", "N286", "L1", "$2.22", "PDividend payer"],
         ["TD", "N321", "L1", "PAsset", "D", "D", "$4.44", "$3.33"],
-        ["TS", "N460", "L1", "$1.68", "PEmployer"],
+        ["TS", "N460", "L1", "$1.68", "PW-2 wages"],
       ]);
       traces++;
     }
@@ -250,12 +249,11 @@ function verifyPrivacy(): number {
     required(draft.form1099Ints?.[0], "1099-INT").payer = `North${separator}8492${separator}0127 Bank`;
     required(draft.form1099Divs?.[0], "1099-DIV").payer = `Fund84920127 Series`;
     required(draft.capitalLots?.[0], "capital lot").description = `Asset${separator}Name`;
-    required(draft.w2s?.[0], "w2").employer = `North${separator}8492${separator}0127 Employer`;
     verifyWire(exportTxf(TaxReturnInputSchema.parse(draft)), [
       ["TS", "N287", "L1", "$1.11", "PNorth Bank"],
       ["TS", "N286", "L1", "$2.22", "PFund Series"],
       ["TD", "N321", "L1", "PAsset Name", "D", "D", "$4.44", "$3.33"],
-      ["TS", "N460", "L1", "$1.68", "PNorth Employer"],
+      ["TS", "N460", "L1", "$1.68", "PW-2 wages"],
     ]);
     traces++;
   }
