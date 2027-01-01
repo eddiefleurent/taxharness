@@ -54,6 +54,8 @@ export const COMPACT_TAX_INPUT_OBJECT_SCHEMA = {
   additionalProperties: false,
 };
 
+export const DETAIL_SCHEMA_PROPERTY = { type: "string", enum: ["compact", "full"], default: "compact" };
+
 export const RECEIPTS_INPUT_SCHEMA = {
   type: "object",
   properties: {
@@ -61,6 +63,8 @@ export const RECEIPTS_INPUT_SCHEMA = {
     intent: INTENT_SCHEMA_PROPERTY,
     lines: { type: "array", items: { type: "string" } },
     includeAll: { type: "boolean" },
+    detail: DETAIL_SCHEMA_PROPERTY,
+    verbose: { type: "boolean" },
   },
   required: ["input"],
   additionalProperties: false,

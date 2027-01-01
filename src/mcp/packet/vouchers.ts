@@ -90,8 +90,9 @@ export async function writeVoucherPackets(args: {
   writtenPaths: string[];
   files: StatePacketFile[];
   options: VoucherPacketOptions;
+  overwrite?: boolean;
 }): Promise<{ summary: VoucherPacketSummary; voucherWarnings: string[] }> {
-  const { input, result, templatesRoot, filer, flatten, outputDir, writtenPaths, files, options } = args;
+  const { input, result, templatesRoot, filer, flatten, outputDir, writtenPaths, files, options, overwrite = false } = args;
   const templates: PaymentVoucherTemplates = {};
   if (templatesRoot !== null) {
     for (const voucher of VOUCHER_FILES) {
@@ -127,7 +128,7 @@ export async function writeVoucherPackets(args: {
     const bytes = packet.forms[voucher.key];
     if (!bytes) continue;
     const path = join(outputDir, voucher.filename);
-    writePdfExclusive(path, bytes, writtenPaths);
+    writePdfExclusive(path, bytes, writtenPaths, overwrite);
     files.push({ kind: voucher.kind, path, bytes: bytes.byteLength, isOfficialForm: true });
   }
   return {

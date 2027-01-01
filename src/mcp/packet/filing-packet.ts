@@ -141,6 +141,9 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
   if (rawArgs.flatten !== undefined && typeof rawArgs.flatten !== "boolean") {
     return toolResult({ error: "Invalid flatten: must be a boolean." }, true);
   }
+  if (rawArgs.overwrite !== undefined && typeof rawArgs.overwrite !== "boolean") {
+    return toolResult({ error: "Invalid overwrite: must be a boolean." }, true);
+  }
   if (rawArgs.includeState !== undefined && typeof rawArgs.includeState !== "boolean") {
     return toolResult({ error: "Invalid includeState: must be a boolean." }, true);
   }
@@ -179,6 +182,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
   }
 
   const flatten = rawArgs.flatten === true;
+  const overwrite = rawArgs.overwrite === true;
   const includeState = rawArgs.includeState !== false;
   const identityPrefilled = hasOfficialTemplates && filer !== undefined;
 
@@ -254,7 +258,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     }
     const federalFilename = hasOfficialTemplates ? "01-federal-1040-packet.pdf" : "01-federal-transfer-sheet-DO-NOT-MAIL.pdf";
     const federalPath = join(dirCheck.dir, federalFilename);
-    writePdfExclusive(federalPath, federalBytes, writtenPaths);
+    writePdfExclusive(federalPath, federalBytes, writtenPaths, overwrite);
     files.push({ kind: "federal_packet", path: federalPath, bytes: federalBytes.byteLength, isOfficialForm: hasOfficialTemplates });
 
     if (!hasOfficialTemplates) {
@@ -281,7 +285,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
         form8949Bytes = filer ? await applyFilerToFederalPacket(raw8949, filer, flatten, input, result) : raw8949;
       }
       const form8949Path = join(dirCheck.dir, "03-form-8949-freetaxusa.pdf");
-      writePdfExclusive(form8949Path, form8949Bytes, writtenPaths);
+      writePdfExclusive(form8949Path, form8949Bytes, writtenPaths, overwrite);
       files.push({ kind: "form_8949_attachment", path: form8949Path, bytes: form8949Bytes.byteLength, isOfficialForm: true });
     }
 
@@ -293,6 +297,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       filer,
       flatten,
       outputDir: dirCheck.dir,
+      overwrite,
       writtenPaths,
       files,
       options: voucherOptions.options,
@@ -311,6 +316,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
         filer,
         flatten,
         outputDir: dirCheck.dir,
+        overwrite,
         writtenPaths,
         files,
       }));
@@ -335,7 +341,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       ...(multiStateSummary ? { multiStateSummary } : {}),
     });
     const coverPath = join(dirCheck.dir, "00-cover-checklist.pdf");
-    writePdfExclusive(coverPath, coverBytes, writtenPaths);
+    writePdfExclusive(coverPath, coverBytes, writtenPaths, overwrite);
     files.unshift({ kind: "cover_checklist", path: coverPath, bytes: coverBytes.byteLength, isOfficialForm: false });
     const hasWorksheet = stateExports.some((s) => !s.isOfficialForm);
     const warnings = [

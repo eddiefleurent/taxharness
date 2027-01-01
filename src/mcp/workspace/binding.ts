@@ -272,7 +272,7 @@ export async function resolveInitialWorkspaceInput(
     return {
       ok: false,
       error:
-        'A blank return needs taxYear, filingStatus and state (or partYearStates) together. Example: { workspace: "my-return", taxYear: 2025, filingStatus: "single", state: "none" }.',
+        'A blank return needs taxYear, filingStatus and state (or partYearStates) together. Pass state: "none" for no state, or partYearStates: [{ state: "CA", residency: "part_year", residentDays: 182 }]. Example: { workspace: "my-return", taxYear: 2025, filingStatus: "single", state: "none" }.',
     };
   if (args.rollForwardFrom !== undefined) {
     const from = loadWorkspaceState(args.rollForwardFrom, root);

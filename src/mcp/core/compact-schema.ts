@@ -21,6 +21,43 @@ const SCHEMA_KEYS = new Set([
 export const COMPACT_SCHEMA_CONVENTIONS =
   "Integers with no stated minimum/maximum are limited to the JS safe-integer range; objects accept only listed properties unless additionalProperties is given; $ref points into $defs. Pass raw: true for unabridged JSON Schema.";
 
+export const SIGNATURE_SCHEMA_CONVENTIONS =
+  'Integers are integer cents unless noted; only listed properties are accepted; $ref points into $defs. Pass detail: "full" or raw: true for descriptions, defaults and limits.';
+
+const SIGNATURE_DROP_KEYS = new Set([
+  "description",
+  "default",
+  "minLength",
+  "maxLength",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "pattern",
+  "format",
+  "minItems",
+  "maxItems",
+  "examples",
+  "title",
+]);
+const SCHEMA_NAME_MAPS = new Set(["properties", "patternProperties", "$defs"]);
+
+function signatureNode(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(signatureNode);
+  if (!isRecord(node)) return node;
+  const out: JsonSchema = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (SIGNATURE_DROP_KEYS.has(key)) continue;
+    if (SCHEMA_NAME_MAPS.has(key) && isRecord(value)) {
+      out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, signatureNode(child)]));
+      continue;
+    }
+    out[key] = signatureNode(value);
+  }
+  return out;
+}
+
 function mapSchema(node: unknown, visit: SchemaVisitor): unknown {
   if (Array.isArray(node)) return node.map((item) => mapSchema(item, visit));
   if (!isRecord(node)) return node;
@@ -139,4 +176,11 @@ export function compactFieldSchemas(fieldSchemas: JsonSchema): { fieldSchemas: J
     }),
   ]);
   return { fieldSchemas: Object.fromEntries(compacted), $defs };
+}
+
+export function signatureFieldSchemas(fieldSchemas: JsonSchema): { fieldSchemas: JsonSchema; $defs: JsonSchema } {
+  const compact = compactFieldSchemas(fieldSchemas);
+  const prunedFields = signatureNode(compact.fieldSchemas);
+  const prunedDefs = signatureNode(compact.$defs);
+  return { fieldSchemas: isRecord(prunedFields) ? prunedFields : {}, $defs: isRecord(prunedDefs) ? prunedDefs : {} };
 }

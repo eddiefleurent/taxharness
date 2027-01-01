@@ -27,7 +27,7 @@ import {
 import { type ComplexityLimits, createDiagnosticSanitizer, exceedsComplexityLimits, sanitizeDiagnostics } from "./sanitize.js";
 import { auditPacket, SECOND_OPINION_TOOL } from "./second-opinion-tool.js";
 import { discoverEligibleTaxBreaks } from "./tax-break-discovery.js";
-import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
+import { COMPACT_TAX_INPUT_PROPERTY, DETAIL_SCHEMA_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
 export const EXPLAIN_LINE_TOOL: McpToolDefinition = {
   name: "taxharness_explain_line",
@@ -78,6 +78,8 @@ const CHECK_GAPS_TOOL: McpToolDefinition = {
       priorSummary: { type: "object" },
       prior1040Text: { type: "string", maxLength: MAX_PRIOR_1040_TEXT_CHARS },
       inventory: { type: "array", items: { type: "object" } },
+      detail: DETAIL_SCHEMA_PROPERTY,
+      verbose: { type: "boolean" },
       intent: INTENT_SCHEMA_PROPERTY,
     },
     required: ["input"],
@@ -98,6 +100,8 @@ export const REASONING_TOOL_NAMES: ReadonlySet<string> = new Set(REASONING_TOOLS
 const MAX_TRANSITIVE_FACTS = 50;
 const READINESS_NOTE =
   "Only filingReadiness and blockingReasons decide readiness. clues, missingDocRadar, itemizedGap, opportunities and eligibleTaxBreaks are optional questions, and manualSteps are finished on the exported forms; none of them makes a ready return a draft.";
+const COMPACT_READINESS_NOTE =
+  "Only filingReadiness and blockingReasons decide readiness; clues, missingDocRadar, opportunities, eligibleTaxBreaks and itemizedGap are optional questions.";
 
 function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, includeLocalRecordIds = false): McpToolCallResult {
   if (args.state !== undefined && typeof args.state !== "string") return toolResult({ error: "state must be a string." }, true);
@@ -181,6 +185,12 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
 }
 
 function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): McpToolCallResult {
+  if (args.detail !== undefined && args.detail !== "compact" && args.detail !== "full") {
+    return toolResult({ error: 'detail must be "compact" or "full".' }, true);
+  }
+  if (args.verbose !== undefined && typeof args.verbose !== "boolean") {
+    return toolResult({ error: "verbose must be a boolean." }, true);
+  }
   const computed = compute(args.input, limits, "input");
   if (!computed.ok) return computed.error;
   const priorResolved = resolvePriorContext(args);
@@ -195,7 +205,13 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
   const readiness = withPendingExtractionReviews(readinessReport(data, result, sanitize), reviewed ? [] : reviews);
   const { reviewQueue, confirmedWarnings } = buildMcpReviewQueue(data, result, readiness, sanitize);
   const { merged } = mergeInventory(data, inventoryResolved.inventory ?? []);
-  return toolResult({
+  const missingDocRadar = analysis.missingDocRadar.map((category) => ({
+    ...category,
+    status: category.status === "missing" ? "not_reported" : category.status,
+  }));
+  const opportunities = analysis.opportunities.map(({ targetAnchor: _anchor, ...opportunity }) => opportunity);
+  const eligibleTaxBreaks = discoverEligibleTaxBreaks(data, result);
+  const full = {
     taxYear: result.federal.taxYear,
     ...readiness,
     readinessNote: READINESS_NOTE,
@@ -218,14 +234,19 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
           "Index into carryoverLedger.expectedDocuments via workspace_status with includeInput. Match each issuer before filing.",
       }),
     }),
-    missingDocRadar: analysis.missingDocRadar.map((category) => ({
-      ...category,
-      status: category.status === "missing" ? "not_reported" : category.status,
-    })),
+    missingDocRadar,
     itemizedGap: analysis.itemizedGap,
-    opportunities: analysis.opportunities.map(({ targetAnchor: _anchor, ...opportunity }) => opportunity),
-    eligibleTaxBreaks: discoverEligibleTaxBreaks(data, result),
+    opportunities,
+    eligibleTaxBreaks,
     inferred: analysis.inferred,
+  };
+  if (args.detail === "full" || args.verbose === true) return toolResult(full);
+  const { inferred: _inferred, ...compact } = full;
+  return toolResult({
+    ...compact,
+    readinessNote: COMPACT_READINESS_NOTE,
+    missingDocRadar: missingDocRadar.map(({ examples: _examples, ...category }) => category),
+    eligibleTaxBreaks: eligibleTaxBreaks.map(({ patchHint: _patchHint, ...entry }) => entry),
   });
 }
 

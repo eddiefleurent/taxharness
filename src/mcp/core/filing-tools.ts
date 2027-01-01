@@ -15,7 +15,7 @@ import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { isRecord, toolResult } from "./result.js";
 import { EXTRACTION_REVIEW_CODE, pendingExtractionReviews, withConfirmable, withPendingExtractionReviews } from "./review-queue.js";
 import { type ComplexityLimits, createDiagnosticSanitizer, sanitizeDiagnostics, sanitizeIssues } from "./sanitize.js";
-import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
+import { COMPACT_TAX_INPUT_PROPERTY, DETAIL_SCHEMA_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
 const INT = { type: "integer" };
 const REASON_ITEMS = { type: "array" };
@@ -102,6 +102,8 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
         input: COMPACT_TAX_INPUT_PROPERTY,
         irsFreeFileAgiLimitCents: { type: "integer", minimum: 0, default: 5100000 },
         compact: { type: "boolean", default: true },
+        detail: DETAIL_SCHEMA_PROPERTY,
+        verbose: { type: "boolean" },
         intent: INTENT_SCHEMA_PROPERTY,
       },
       required: ["input"],
@@ -141,7 +143,7 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_reconcile_external",
     title: "Reconcile provider totals",
-    description: "Compare totals (toleranceCents default 100, 0 for exact)",
+    description: "Compare totals (default 100; 0 for exact)",
     inputSchema: {
       type: "object",
       properties: {
@@ -176,6 +178,18 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
   const { input, labels } = prepared;
   if (name === "taxharness_filing_plan" && isRecord(rawArgs) && rawArgs.compact !== undefined && typeof rawArgs.compact !== "boolean") {
     return toolResult({ error: "Invalid params: compact must be a boolean." }, true);
+  }
+  if (
+    name === "taxharness_filing_plan" &&
+    isRecord(rawArgs) &&
+    rawArgs.detail !== undefined &&
+    rawArgs.detail !== "compact" &&
+    rawArgs.detail !== "full"
+  ) {
+    return toolResult({ error: 'Invalid params: detail must be "compact" or "full".' }, true);
+  }
+  if (name === "taxharness_filing_plan" && isRecord(rawArgs) && rawArgs.verbose !== undefined && typeof rawArgs.verbose !== "boolean") {
+    return toolResult({ error: "Invalid params: verbose must be a boolean." }, true);
   }
   const sanitize = createDiagnosticSanitizer(labels);
 
@@ -212,7 +226,7 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
       readinessStatus: filingReadiness,
       warnings: withConfirmable(sanitizeDiagnostics(mcpReturnWarnings(input, result.warnings), sanitize)),
     };
-    if (!isRecord(rawArgs) || rawArgs.compact !== false) {
+    if (!isRecord(rawArgs) || (rawArgs.compact !== false && rawArgs.detail !== "full" && rawArgs.verbose !== true)) {
       const compactConsFor = (id: string, cons: readonly string[]) =>
         id === "txf" ? cons.map((con) => (con === LEGACY_TXF_CON ? SELF_CONTAINED_TXF_CON : con)) : cons;
       return toolResult({

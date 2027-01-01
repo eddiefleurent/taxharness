@@ -15,7 +15,7 @@ const record = (value: unknown): Json =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
 
 function templatePayload(fields: string[]): Json {
-  const result = dispatchToolCall("taxharness_template", { fields });
+  const result = dispatchToolCall("taxharness_template", { fields, detail: "full" });
   expect(result.isError).not.toBe(true);
   const [block] = result.content;
   if (block?.type !== "text") throw new Error("expected a text block");

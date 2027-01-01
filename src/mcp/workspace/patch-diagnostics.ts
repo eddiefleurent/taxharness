@@ -100,7 +100,12 @@ export function invalidOperationsExtra(issues: readonly PatchIssue[], revision: 
 }
 
 export function applyFailureExtra(issues: readonly PatchIssue[], revision: number): Record<string, unknown> {
-  return { issues, revision, opExamples: PATCH_OP_EXAMPLES };
+  return {
+    issues,
+    revision,
+    opExamples: PATCH_OP_EXAMPLES,
+    hint: "Select records with ids by id (use index only for collections without ids). Add records with record; edit them with changes.",
+  };
 }
 
 export function validationFailureExtra(issues: readonly PatchIssue[], revision: number): Record<string, unknown> {

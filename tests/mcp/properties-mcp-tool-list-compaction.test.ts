@@ -31,17 +31,28 @@ const effective = (a: McpToolAnnotations) => {
   };
 };
 
-function normalized(value: unknown, keepOpenHints: boolean): unknown {
-  if (Array.isArray(value)) return value.map((item) => normalized(item, keepOpenHints));
+const OMITTED_LIST_KEYS = new Set(["maxLength", "minLength", "minimum", "maximum", "maxItems", "minItems", "pattern", "format"]);
+const KEPT_SCHEMA_DESCRIPTIONS = new Set([
+  "taxharness_template",
+  "taxharness_cross_check",
+  "taxharness_filing_packet",
+  "taxharness_workspace_open",
+  "taxharness_workspace_patch",
+]);
+
+function normalized(value: unknown, keepOpenHints: boolean, stripDescriptions = false): unknown {
+  if (Array.isArray(value)) return value.map((item) => normalized(item, keepOpenHints, stripDescriptions));
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(
     Object.entries(value)
       .filter(
         ([key, child]) =>
           !(key === "additionalProperties" && child === true && !(keepOpenHints && "properties" in value)) &&
-          !(key === "required" && Array.isArray(child) && child.length === 0),
+          !(key === "required" && Array.isArray(child) && child.length === 0) &&
+          !(keepOpenHints && OMITTED_LIST_KEYS.has(key)) &&
+          !(stripDescriptions && key === "description"),
       )
-      .map(([key, child]) => [key, normalized(child, keepOpenHints)]),
+      .map(([key, child]) => [key, normalized(child, keepOpenHints, stripDescriptions)]),
   );
 }
 
@@ -74,7 +85,7 @@ function checkTool(original: McpToolDefinition, listed: McpToolDefinition): void
   expect(listed.description).toBe(original.description);
   expect(listed.title).toBe(original.title);
   expect(effective(listed.annotations)).toEqual(effective(original.annotations));
-  expect(listed.inputSchema).toEqual(normalized(original.inputSchema, true));
+  expect(listed.inputSchema).toEqual(normalized(original.inputSchema, true, !KEPT_SCHEMA_DESCRIPTIONS.has(original.name)));
   if (!original.outputSchema) {
     expect(listed.outputSchema).toBeUndefined();
     return;

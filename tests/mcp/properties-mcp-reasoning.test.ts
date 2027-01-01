@@ -332,7 +332,7 @@ describe("UI and MCP parity for explain and gaps", () => {
       const data = TaxReturnInputSchema.parse(household.input);
       const result = calculateReturn(data);
       const ui = analyzeReturnGaps(data, result, null);
-      const mcp = ok<Record<string, unknown>>(dispatchReasoningTool("taxharness_check_gaps", { input: household.input }));
+      const mcp = ok<Record<string, unknown>>(dispatchReasoningTool("taxharness_check_gaps", { input: household.input, detail: "full" }));
       expect(mcp.missingDocRadar, household.id).toEqual(
         ui.missingDocRadar.map((category) => ({ ...category, status: category.status === "missing" ? "not_reported" : category.status })),
       );

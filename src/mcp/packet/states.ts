@@ -75,6 +75,7 @@ export const LOCAL_FILING_PACKET_TOOL: McpToolDefinition = {
       includeExtension4868: { type: "boolean" },
       amountPayingCents: { type: "integer", minimum: 0 },
       flatten: { type: "boolean" },
+      overwrite: { type: "boolean", default: false },
       intent: INTENT_SCHEMA_PROPERTY,
     },
     required: ["input", "outputDir"],
@@ -105,13 +106,14 @@ export async function writeStatePackets(args: {
   outputDir: string;
   writtenPaths: string[];
   files: StatePacketFile[];
+  overwrite?: boolean;
 }): Promise<{
   stateExports: Array<StatePdfExportSummary & { isOfficialForm: boolean }>;
   unfilledStatePii: string[];
   stateWarnings: string[];
   stateWarningsByCode: Record<string, string[]>;
 }> {
-  const { input, result, templatesRoot, filer, flatten, outputDir, writtenPaths, files } = args;
+  const { input, result, templatesRoot, filer, flatten, outputDir, writtenPaths, files, overwrite = false } = args;
   const stateExports: Array<StatePdfExportSummary & { isOfficialForm: boolean }> = [];
   const unfilledStatePii: string[] = [];
   const stateWarnings: string[] = [];
@@ -220,7 +222,7 @@ export async function writeStatePackets(args: {
     const stateBytes = await stateDoc.save();
     const stateFilename = usedOfficial ? `02-state-${statePlan.code}-packet.pdf` : `02-state-${statePlan.code}-worksheet-DO-NOT-MAIL.pdf`;
     const statePath = join(outputDir, stateFilename);
-    writePdfExclusive(statePath, stateBytes, writtenPaths);
+    writePdfExclusive(statePath, stateBytes, writtenPaths, overwrite);
     files.push({
       kind: usedOfficial ? "state_packet" : "state_worksheet",
       path: statePath,
