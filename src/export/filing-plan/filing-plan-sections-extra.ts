@@ -90,7 +90,7 @@ export function buildExtraFilingPlanSections(
   });
 
   const scheduleAItems: FilingPlanField[] = [];
-  const a = input.scheduleA;
+  const a = parsedBusinessInput.scheduleA;
   if (a) {
     pushPositive(scheduleAItems, "Schedule A mortgage interest (Form 1098)", a.mortgageInterestCents);
     pushPositive(scheduleAItems, "Schedule A real estate taxes", a.realEstateTaxesCents);
