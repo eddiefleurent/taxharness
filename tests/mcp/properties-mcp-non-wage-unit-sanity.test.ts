@@ -192,9 +192,19 @@ describe("Property: taxharness_validate non-wage unit sanity hints cover all maj
               "SSA-1099 #1 box5NetBenefitsCents",
             ],
             [
+              {
+                ...BASE,
+                w2s: CENT_W2,
+                form1099Necs: [{ id: "nec-1", payer: "Client", owner: "primary", box1NonemployeeCompensationCents: a }],
+              },
+              "1099-NEC #1 box1NonemployeeCompensationCents",
+            ],
+            [
               { ...BASE, w2s: CENT_W2, scheduleCBusinesses: [{ id: "b-1", businessName: "Studio", grossReceiptsCents: a }] },
               "scheduleCBusinesses #1 grossReceiptsCents",
             ],
+            [{ ...BASE, w2s: CENT_W2, scheduleCNetProfitCents: a }, "scheduleCNetProfitCents"],
+            [{ ...BASE, filingStatus: "mfj", w2s: CENT_W2, spouseScheduleCNetProfitCents: a }, "spouseScheduleCNetProfitCents"],
             [{ ...BASE, w2s: CENT_W2, itemizedDeductionsCents: a }, "itemizedDeductionsCents"],
           ];
           for (const [profile, expectedLabel] of mixedProfiles) {
@@ -258,6 +268,8 @@ describe("Property: taxharness_validate non-wage unit sanity hints cover all maj
             ssa1099s: [{ box5NetBenefitsCents: cents, box6FederalTaxWithheldCents: 0 }],
           },
           { ...BASE, scheduleCBusinesses: [{ id: "b-1", businessName: "Consulting", grossReceiptsCents: cents }] },
+          { ...BASE, form1099Necs: [{ id: "nec-1", payer: "Client", owner: "primary", box1NonemployeeCompensationCents: cents }] },
+          { ...BASE, scheduleCNetProfitCents: cents },
           {
             ...BASE,
             w2s: CENT_W2,
@@ -292,6 +304,56 @@ describe("Property: taxharness_validate non-wage unit sanity hints cover all maj
       }),
       { numRuns: 15 },
     );
+  });
+
+  it("flags 60000 entered for $60,000 on 1099-R, SSA, NEC, and Schedule C while keeping small 1099-INT and 1099-DIV quiet", () => {
+    const flaggedProfiles: Array<[Record<string, unknown>, string]> = [
+      [
+        { ...BASE, form1099Rs: [{ id: "r-1", payer: "IRA", box1GrossDistributionCents: 60_000, box2aTaxableAmountCents: 60_000 }] },
+        "1099-R #1 box1GrossDistributionCents",
+      ],
+      [{ ...BASE, ssa1099s: [{ box5NetBenefitsCents: 60_000, box6FederalTaxWithheldCents: 0 }] }, "SSA-1099 #1 box5NetBenefitsCents"],
+      [
+        { ...BASE, form1099Necs: [{ id: "nec-1", payer: "Client", owner: "primary", box1NonemployeeCompensationCents: 60_000 }] },
+        "1099-NEC #1 box1NonemployeeCompensationCents",
+      ],
+      [
+        { ...BASE, scheduleCBusinesses: [{ id: "b-1", businessName: "Consulting", grossReceiptsCents: 60_000 }] },
+        "scheduleCBusinesses #1 grossReceiptsCents",
+      ],
+      [{ ...BASE, scheduleCNetProfitCents: 60_000 }, "scheduleCNetProfitCents"],
+      [{ ...BASE, filingStatus: "mfj", spouseScheduleCNetProfitCents: 60_000 }, "spouseScheduleCNetProfitCents"],
+    ];
+    for (const [profile, expectedLabel] of flaggedProfiles) {
+      const standaloneHints = validateHints(profile);
+      expect(standaloneHints.some((h) => h.includes(expectedLabel))).toBe(true);
+      expect(standaloneHints.at(-1)?.startsWith("Summary:")).toBe(true);
+
+      const mixedHints = validateHints({ ...profile, w2s: CENT_W2 });
+      expect(mixedHints.some((h) => h.includes("W-2 #1"))).toBe(false);
+      expect(mixedHints.some((h) => h.includes(expectedLabel))).toBe(true);
+      expect(mixedHints.at(-1)?.startsWith("Summary:")).toBe(true);
+    }
+
+    const quietProfiles: Array<Record<string, unknown>> = [
+      { ...BASE, form1099Ints: [{ id: "int-1", payer: "Bank", box1InterestCents: 60_000 }] },
+      { ...BASE, form1099Divs: [{ id: "div-1", payer: "Fund", box1aOrdinaryDividendsCents: 60_000 }] },
+      {
+        ...BASE,
+        w2s: CENT_W2,
+        form1099Ints: [{ id: "int-1", payer: "Bank", box1InterestCents: 1_500 }],
+        form1099Divs: [{ id: "div-1", payer: "Fund", box1aOrdinaryDividendsCents: 2_500 }],
+      },
+      { ...BASE, form1099Rs: [{ id: "r-1", payer: "IRA", box1GrossDistributionCents: 6_000_000, box2aTaxableAmountCents: 6_000_000 }] },
+      { ...BASE, ssa1099s: [{ box5NetBenefitsCents: 6_000_000, box6FederalTaxWithheldCents: 0 }] },
+      { ...BASE, form1099Necs: [{ id: "nec-1", payer: "Client", owner: "primary", box1NonemployeeCompensationCents: 6_000_000 }] },
+      { ...BASE, scheduleCBusinesses: [{ id: "b-1", businessName: "Consulting", grossReceiptsCents: 6_000_000 }] },
+      { ...BASE, scheduleCNetProfitCents: 6_000_000 },
+      { ...BASE, filingStatus: "mfj", spouseScheduleCNetProfitCents: 6_000_000 },
+    ];
+    for (const profile of quietProfiles) {
+      expect(validateHints(profile)).toEqual([]);
+    }
   });
 
   it("caps individual hints at 25 and preserves the trailing Summary line", () => {

@@ -87,6 +87,7 @@ function buildNonWageGroups(input: TaxReturnInput): NonWageGroup[] {
       ]),
     },
     {
+      highMagnitude: true,
       records: input.form1099Necs.map((nec, index) => [
         { label: `1099-NEC #${index + 1} box1NonemployeeCompensationCents`, cents: nec.box1NonemployeeCompensationCents },
       ]),
@@ -123,10 +124,15 @@ function buildNonWageGroups(input: TaxReturnInput): NonWageGroup[] {
       ]),
     },
     {
+      highMagnitude: true,
+      records: [
+        [{ label: "scheduleCNetProfitCents", cents: input.scheduleCNetProfitCents }],
+        [{ label: "spouseScheduleCNetProfitCents", cents: input.spouseScheduleCNetProfitCents }],
+      ],
+    },
+    {
       records: [
         [
-          { label: "scheduleCNetProfitCents", cents: input.scheduleCNetProfitCents },
-          { label: "spouseScheduleCNetProfitCents", cents: input.spouseScheduleCNetProfitCents },
           { label: "scheduleEOrdinaryIncomeCents", cents: input.scheduleEOrdinaryIncomeCents },
           { label: "additionalIncomeCents", cents: input.additionalIncomeCents },
           { label: "gamblingWinningsCents", cents: input.gamblingWinningsCents },
