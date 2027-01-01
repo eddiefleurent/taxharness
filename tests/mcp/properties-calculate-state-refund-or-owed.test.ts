@@ -15,7 +15,7 @@ type StatePayload = {
 };
 
 type CalculatePayload = {
-  federal: { totalTaxCents: number; totalPaymentsCents: number; refundOrOwedCents: number; estimatedTaxPenaltyCents?: number };
+  federal: { totalTaxCents: number; totalPaymentsCents: number; refundOrOwedCents: number };
   states: StatePayload[];
 };
 
@@ -93,8 +93,7 @@ describe("taxharness_calculate state signed balance output", () => {
           );
           const payload = calculate(input);
           expect(payload.states.length).toBeGreaterThan(0);
-          const federalNetCents =
-            payload.federal.totalPaymentsCents - payload.federal.totalTaxCents - (payload.federal.estimatedTaxPenaltyCents ?? 0);
+          const federalNetCents = payload.federal.totalPaymentsCents - payload.federal.totalTaxCents;
           expect(Math.sign(payload.federal.refundOrOwedCents)).toBe(Math.sign(federalNetCents));
           for (const stateResult of payload.states) {
             expect(Number.isInteger(stateResult.refundOrOwedCents)).toBe(true);
