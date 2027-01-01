@@ -42,6 +42,7 @@ import {
   TAX_INPUT_OBJECT_SCHEMA,
   VALIDATE_OUTPUT_SCHEMA,
 } from "./tool-schemas.js";
+import { unknownTaxharnessToolError } from "./unknown-tool.js";
 import { dispatchWorkpaperVerify, WORKPAPER_VERIFY_TOOL } from "./workpaper-tool.js";
 
 export { MAX_FILED_TEXT_CHARS } from "./cross-check-tool.js";
@@ -301,6 +302,8 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
   });
 }
 
+const MCP_TOOL_NAMES = MCP_TOOLS.map((tool) => tool.name);
+
 export function dispatchToolCall(name: string, rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult {
   if (complexityParts(name, rawArgs).some((part) => exceedsComplexityLimits(part, limits)))
     return toolResult({ error: "Input exceeds maximum allowed length or complexity limits." }, true);
@@ -325,7 +328,10 @@ export function dispatchToolCall(name: string, rawArgs: unknown, limits?: Comple
       return dispatchWorkpaperVerify(rawArgs);
     default:
       if (REASONING_TOOL_NAMES.has(name)) return dispatchReasoningTool(name, rawArgs, limits, false);
-      return dispatchExportToolCall(name, rawArgs, limits) ?? toolResult({ error: "Unknown tool." }, true);
+      return (
+        dispatchExportToolCall(name, rawArgs, limits) ??
+        unknownTaxharnessToolError(name, MCP_TOOL_NAMES, "Use tools/list to find exact tool names.")
+      );
   }
 }
 
