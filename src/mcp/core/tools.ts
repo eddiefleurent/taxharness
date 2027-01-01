@@ -208,7 +208,7 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
     const allSelectors = new Set(perReceipt.flatMap(({ selectors }) => [...selectors]));
     const indirect = [...new Set(linesArg)]
       .filter((entry) => !allSelectors.has(normalizeReceiptSelector(entry)))
-      .map((entry) => ({ entry, alias: resolveReceiptAlias(entry, normalizeReceiptSelector(entry), bundle, result.federal) }));
+      .map((entry) => ({ entry, alias: resolveReceiptAlias(entry, normalizeReceiptSelector(entry), bundle) }));
     const aliases = indirect.flatMap(({ alias }) => (alias ? [alias] : []));
     const unmatchedLines = linesArg.filter((entry) => indirect.some((row) => row.entry === entry && !row.alias));
     const receipts = perReceipt

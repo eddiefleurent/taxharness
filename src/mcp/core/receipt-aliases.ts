@@ -1,6 +1,5 @@
 import { form1040LineLabels } from "../../tax/core/index.js";
-import type { calculateReturn } from "../../tax/engine.js";
-import { type buildCalculationReceipts, scheduleOneADeductionsCents } from "../../tax/index.js";
+import type { buildCalculationReceipts } from "../../tax/index.js";
 
 type ReceiptBundle = ReturnType<typeof buildCalculationReceipts>;
 
@@ -36,18 +35,10 @@ function aliasTarget(selector: string, taxYear: number): AliasTarget | undefined
   return line === scheduleOneA && taxYear >= 2025 ? SCHEDULE_1A : undefined;
 }
 
-export function resolveReceiptAlias(
-  requested: string,
-  selector: string,
-  bundle: ReceiptBundle,
-  federal: ReturnType<typeof calculateReturn>["federal"],
-): ReceiptAlias | undefined {
+export function resolveReceiptAlias(requested: string, selector: string, bundle: ReceiptBundle): ReceiptAlias | undefined {
   const target = aliasTarget(selector, bundle.taxYear);
   const receipt = bundle.receipts.find((entry) => entry.id === target?.receiptId);
   if (!target || !receipt) return undefined;
-  const amountCents =
-    target === SCHEDULE_1A
-      ? scheduleOneADeductionsCents(federal)
-      : (receipt.inputs.find((item) => item.factId === target.factId)?.amountCents ?? 0);
+  const amountCents = receipt.inputs.find((item) => item.factId === target.factId)?.amountCents ?? 0;
   return { requested, ...target, amountCents };
 }

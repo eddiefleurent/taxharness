@@ -15,8 +15,14 @@ interface ContainedLine {
   amountCents: number;
 }
 
+interface ReceiptInput {
+  factId: string;
+  label: string;
+  amountCents: number;
+}
+
 interface ReceiptsPayload {
-  receipts: Array<{ id: string }>;
+  receipts: Array<{ id: string; inputs: ReceiptInput[] }>;
   containedLines?: ContainedLine[];
   unmatchedLines?: string[];
 }
@@ -136,8 +142,43 @@ describe("Schedule 1-A line lookup beside the line 12f charitable deduction", ()
         expect(result.containedLines).toEqual([
           { requested: selector, receiptId: "f1040.15", factId: "f1040.schedule_1a_deductions", amountCents: 0 },
         ]);
+        const target = result.receipts.find((receipt) => receipt.id === "f1040.15");
+        expect(target?.inputs.find((item) => item.factId === "f1040.schedule_1a_deductions")?.amountCents).toBe(0);
       }),
       { numRuns: 20 },
+    );
+  });
+
+  it("backs every contained line 13a or 13b fact with a matching receipt input for 2025 and 2026", async () => {
+    await fc.assert(
+      fc.property(
+        fc.constantFrom(2025, 2026),
+        fc.integer({ min: 0, max: 1_000 }),
+        fc.integer({ min: 0, max: 2_000 }),
+        fc.constantFrom("13a", "f1040.13a", "13b", "f1040.13b"),
+        (taxYear, charityDollars, tipsDollars, selector) => {
+          const input = investor(80_000, 1_000, {
+            taxYear,
+            obbbDeductions: {
+              ...(taxYear === 2026 && charityDollars > 0 ? { nonItemizerCharitableCashCents: charityDollars * 100 } : {}),
+              ...(tipsDollars > 0 ? { qualifiedTipsCents: tipsDollars * 100 } : {}),
+            },
+          });
+          const result = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: [selector] });
+          for (const contained of result.containedLines ?? []) {
+            const target = result.receipts.find((receipt) => receipt.id === contained.receiptId);
+            const supportingFact = target?.inputs.find((item) => item.factId === contained.factId);
+            expect(supportingFact?.amountCents).toBe(contained.amountCents);
+          }
+          if (tipsDollars > 0) {
+            const f15 = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: ["15"] }).receipts.find(
+              (receipt) => receipt.id === "f1040.15",
+            );
+            expect(f15?.inputs.find((item) => item.factId === "f1040.schedule_1a_deductions")?.amountCents).toBe(tipsDollars * 100);
+          }
+        },
+      ),
+      { numRuns: 40 },
     );
   });
 });
