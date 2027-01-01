@@ -206,15 +206,20 @@ export function recoverWorkspaceOnLock(dir: string): void {
   const journalPath = join(dir, WORKSPACE_COMMIT_JOURNAL_FILE);
   const read = readFileRegularNoFollow(journalPath, LOCAL_STDIO_MAX_FILE_BYTES, "workspace commit journal");
   if (!read.ok) {
-    if (read.code === "ENOENT") return;
+    if (read.code === "ENOENT") {
+      const currentHead = readValidHead(dir);
+      if (currentHead) removeUncommittedRevisionsAboveHead(dir, currentHead);
+      return;
+    }
     throw read.code ? Object.assign(new Error(read.error), { code: read.code }) : new Error(read.error);
   }
+  const currentHead = readValidHead(dir);
   const journal = parseWorkspaceJournal(read.bytes);
   if (!journal) {
+    if (currentHead) removeUncommittedRevisionsAboveHead(dir, currentHead);
     removeWorkspaceCommitJournal(dir);
     return;
   }
-  const currentHead = readValidHead(dir);
   if (currentHead && currentHead.head === journal.targetHead) {
     writeAtomicReplace(join(dir, SIDECAR_FILE_NAME), `${JSON.stringify(journal.sidecar, null, 2)}\n`);
     removeWorkspaceCommitJournal(dir);
@@ -288,23 +293,7 @@ function isHubJournalCommitted(wsDir: string | null, journal: Pick<ParsedHubJour
   const currentHead = readValidHead(wsDir);
   if (!currentHead) return false;
   if (journal.commitId === undefined) return currentHead.head === journal.targetHead;
-  let maxReached = currentHead.head;
-  for (const rev of currentHead.redo) if (rev > maxReached) maxReached = rev;
-  if (maxReached < journal.targetHead) return false;
-  assertWorkspaceRevisionsDir(wsDir, REVISIONS_DIR_NAME, { allowMissing: true });
-  const revPath = join(wsDir, REVISIONS_DIR_NAME, `${String(journal.targetHead).padStart(6, "0")}.json`);
-  const read = readFileRegularNoFollow(revPath, LOCAL_STDIO_MAX_FILE_BYTES, "workspace revision");
-  if (!read.ok) {
-    if (read.code === "ENOENT") return currentHead.lastHubCommitId === journal.commitId;
-    if (read.code === "ELOOP") throw Object.assign(new Error(read.error), { code: read.code });
-    return false;
-  }
-  try {
-    const parsed: unknown = parseReturnJson(new TextDecoder("utf-8", { fatal: true }).decode(read.bytes), LOCAL_STDIO_MAX_FILE_BYTES);
-    return isRecord(parsed) && parsed.hubCommitId === journal.commitId;
-  } catch {
-    return false;
-  }
+  return currentHead.lastHubCommitId === journal.commitId;
 }
 
 function shouldReplayHubEntry<TReturn extends HubJournalEntry>(existing: TReturn, entry: TReturn): boolean {
