@@ -772,7 +772,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     env:
-      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: read-write
       TAXHARNESS_FORMAL_WORKERS: "4"
     steps:
       - name: Check out repository
@@ -805,7 +805,7 @@ jobs:
     timeout-minutes: 10
     env:
       TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
-      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: read-write
       TAXHARNESS_FORMAL_WORKERS: "4"
     steps:
       - name: Check out repository
@@ -1124,7 +1124,7 @@ jobs:
     env:
       Z3_SOLVER_VERSION: "5.4.1.0"
       TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
-      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: read-write
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
