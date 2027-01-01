@@ -14,6 +14,7 @@ import { taxInputJsonSchema } from "./input-diagnostics.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { toolResult } from "./result.js";
+import { resolveSchemaPath } from "./schema-path.js";
 import { READ_ONLY_ANNOTATIONS, SCHEMA_URI } from "./tool-schemas.js";
 
 const MAX_SCHEMA_FIELDS = 50;
@@ -29,7 +30,7 @@ export const TEMPLATE_TOOL: McpToolDefinition = {
       filingStatus: { type: "string", enum: [...FILING_STATUSES], default: "single" },
       state: { type: "string", default: "none" },
       includeExamples: { type: "boolean", default: true },
-      fields: { type: "array", items: { type: "string" }, description: 'Names or ["*"]' },
+      fields: { type: "array", items: { type: "string" }, description: 'Paths or ["*"]' },
       detail: { type: "string", enum: ["compact", "full"], default: "compact" },
       verbose: { type: "boolean" },
       raw: { type: "boolean" },
@@ -62,20 +63,26 @@ function lookupFieldSchemas(
   const props = isRecord(schema.properties) ? schema.properties : {};
   const fieldSchemas: Record<string, unknown> = {};
   const seenFields = new Set<string>();
+  const unknownFieldIndices: number[] = [];
   let unknownFieldCount = 0;
   let listAll = false;
-  for (const field of fields) {
-    if (seenFields.has(field)) continue;
+  for (let index = 0; index < fields.length; index += 1) {
+    const field = fields[index];
+    if (field === undefined || seenFields.has(field)) continue;
     seenFields.add(field);
     if (field === "*") {
       listAll = true;
       continue;
     }
-    if (Object.hasOwn(props, field)) {
-      fieldSchemas[field] = props[field];
+    const resolved = resolveSchemaPath(props, field);
+    if (resolved !== null) {
+      if (!Object.hasOwn(fieldSchemas, resolved.canonicalPath)) {
+        fieldSchemas[resolved.canonicalPath] = resolved.schema;
+      }
       continue;
     }
     unknownFieldCount += 1;
+    unknownFieldIndices.push(index);
   }
   const compact = raw ? undefined : full ? compactFieldSchemas(fieldSchemas) : signatureFieldSchemas(fieldSchemas);
   const hasCompactFields = compact !== undefined && Object.keys(compact.fieldSchemas).length > 0;
@@ -94,7 +101,7 @@ function lookupFieldSchemas(
           hint: 'fields: ["*"] lists all available field names in availableFields with empty fieldSchemas. Call taxharness_template with specific names (e.g. fields: ["w2s", "form1099Rs"]) to inspect their schemas.',
         }
       : {}),
-    ...(unknownFieldCount > 0 ? { unknownFieldCount } : {}),
+    ...(unknownFieldCount > 0 ? { unknownFieldCount, unknownFieldIndices } : {}),
     ...(listAll || unknownFieldCount > 0 ? { availableFields: Object.keys(props).sort() } : {}),
   };
 }
