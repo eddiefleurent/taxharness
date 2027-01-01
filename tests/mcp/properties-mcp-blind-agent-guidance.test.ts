@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
+import { receiptAliasSelectors } from "../../src/mcp/core/receipt-aliases.js";
 import { readMcpResource } from "../../src/mcp/core/resources.js";
 import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 import { parseFiler } from "../../src/mcp/filer/input.js";
@@ -22,7 +23,7 @@ interface ReceiptInput {
 }
 
 interface ReceiptsPayload {
-  receipts: Array<{ id: string; inputs: ReceiptInput[] }>;
+  receipts: Array<{ id: string; amountCents: number; inputs: ReceiptInput[] }>;
   containedLines?: ContainedLine[];
   unmatchedLines?: string[];
 }
@@ -179,6 +180,75 @@ describe("Schedule 1-A line lookup beside the line 12f charitable deduction", ()
         },
       ),
       { numRuns: 40 },
+    );
+  });
+});
+
+describe("contained receipt lines are always backed by receipt inputs", () => {
+  const aliasReturn = (taxYear: 2025 | 2026, mode: "zero" | "deductions" | "high", amountDollars: number) => {
+    if (mode === "zero") {
+      return { taxYear, filingStatus: "single", state: "none", roundingMode: "wholeDollar" };
+    }
+    const high = mode === "high";
+    return investor(high ? 320_000 : 80_000, high ? 60_015 : 1_000, {
+      taxYear,
+      ...(high
+        ? {
+            w2s: [{ id: "w1", owner: "primary", employer: "Synthetic Co", box1WagesCents: 32_000_000, box2FedWithheldCents: 0 }],
+            form2210: {
+              priorYearTaxCents: 5_000_000,
+              priorYearAgiCents: 20_000_000,
+              penaltyTiming: { estimatedPayments: [], asOfDate: `${taxYear + 1}-04-15` },
+            },
+          }
+        : {}),
+      obbbDeductions: { qualifiedTipsCents: amountDollars * 100 },
+      qbiTrades: [
+        {
+          id: "trade-1",
+          qbiCents: (high ? 80_000 : 20_000) * 100,
+          w2WagesCents: high ? 20_000_000 : 0,
+          ubiaCents: 0,
+          isSstb: false,
+          materialParticipation: true,
+        },
+      ],
+    });
+  };
+
+  it("backs every contained fact with an exact receipt input for zero and nonzero returns", () => {
+    fc.assert(
+      fc.property(fc.constantFrom(2025, 2026) as fc.Arbitrary<2025 | 2026>, fc.integer({ min: 1, max: 300 }), (taxYear, amountDollars) => {
+        for (const mode of ["zero", "deductions", "high"] as const) {
+          const input = aliasReturn(taxYear, mode, amountDollars);
+          const selectors = receiptAliasSelectors(taxYear);
+          const result = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: selectors });
+          expect(result.unmatchedLines).toBeUndefined();
+          expect(result.containedLines?.length).toBeGreaterThan(0);
+          for (const contained of result.containedLines ?? []) {
+            const target = result.receipts.find((receipt) => receipt.id === contained.receiptId);
+            expect(target?.id, contained.requested).toBe(contained.receiptId);
+            const supportingFact = target?.inputs.find((item) => item.factId === contained.factId);
+            expect(supportingFact?.factId, contained.requested).toBe(contained.factId);
+            expect(supportingFact?.amountCents).toBe(contained.amountCents);
+          }
+          const amountOf = (factId: string) => result.containedLines?.find((entry) => entry.factId === factId)?.amountCents ?? 0;
+          if (mode === "zero") {
+            expect(result.containedLines?.every((entry) => entry.amountCents === 0)).toBe(true);
+          } else if (mode === "deductions") {
+            expect(amountOf("f1040.qbi_deduction")).toBeGreaterThan(0);
+            const scheduleOneA = result.receipts.find((receipt) => /^f1040\.13[ab]$/.test(receipt.id));
+            expect(scheduleOneA?.amountCents).toBeGreaterThan(0);
+            const line15 = result.receipts.find((receipt) => receipt.id === "f1040.15");
+            expect(line15?.inputs.find((item) => item.factId === "f1040.schedule_1a_deductions")?.amountCents).toBeGreaterThan(0);
+          } else {
+            expect(amountOf("f8960.tax")).toBeGreaterThan(0);
+            expect(amountOf("f2210.penalty")).toBeGreaterThan(0);
+            expect(amountOf("f1040.qbi_deduction")).toBeGreaterThan(0);
+          }
+        }
+      }),
+      { numRuns: 12 },
     );
   });
 });

@@ -69,9 +69,7 @@ export function balanceReceipt(f: Federal1040Result): CalculationReceipt {
         ? [fact("irc1341.credit", "IRC 1341 claim of right credit (Schedule 3)", irc1341CreditCents, "IRC § 1341")]
         : []),
       fact("f1040.24", "Total federal tax", f.totalTaxCents),
-      ...(hasPenalty
-        ? [fact("f2210.penalty", "Estimated tax penalty (Form 1040, line 38; Form 2210, line 19)", balance.penaltyCents, "IRC § 6654")]
-        : []),
+      fact("f2210.penalty", "Estimated tax penalty (Form 1040, line 38; Form 2210, line 19)", balance.penaltyCents, "IRC § 6654"),
     ],
     steps,
     notes: [

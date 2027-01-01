@@ -35,6 +35,12 @@ function aliasTarget(selector: string, taxYear: number): AliasTarget | undefined
   return line === scheduleOneA && taxYear >= 2025 ? SCHEDULE_1A : undefined;
 }
 
+export function receiptAliasSelectors(taxYear: number): string[] {
+  const { qbi, scheduleOneA } = form1040LineLabels(taxYear);
+  const lines = taxYear >= 2025 ? [qbi, scheduleOneA] : [qbi];
+  return [...ALIASES.keys(), ...lines.flatMap((line) => [line, `f1040.${line}`])];
+}
+
 export function resolveReceiptAlias(requested: string, selector: string, bundle: ReceiptBundle): ReceiptAlias | undefined {
   const target = aliasTarget(selector, bundle.taxYear);
   const receipt = bundle.receipts.find((entry) => entry.id === target?.receiptId);
