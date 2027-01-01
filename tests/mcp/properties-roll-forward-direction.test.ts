@@ -90,6 +90,30 @@ describe("roll-forward argument direction", () => {
     }
   }, 30_000);
 
+  it("advertises the required target and source alias groups in compact tool search", async () => {
+    const client = await startHeadless(tempDir(), [], { toolMode: "compact" });
+    try {
+      const result = await client.rawToolCall("taxharness_tool_search", { names: ["taxharness_roll_forward"] });
+      expect(result.isError).toBe(false);
+      const matches = Array.isArray(result.payload.matches) ? result.payload.matches : [];
+      expect(matches).toHaveLength(1);
+      const match = asRecord(matches[0]);
+      expect(match.required).toEqual([]);
+      expect(match.requiredOneOf).toEqual([
+        ["workspace", "targetWorkspace"],
+        ["rollForwardFrom", "sourceWorkspace"],
+      ]);
+      expect(asRecord(match.argKeys)).toMatchObject({
+        workspace: "string",
+        targetWorkspace: "string",
+        rollForwardFrom: "string",
+        sourceWorkspace: "string",
+      });
+    } finally {
+      await client.stop();
+    }
+  }, 30_000);
+
   it("exposes the direction in the tool schema and workspace guide", async () => {
     const tool = resolveStdioTools(true).find((candidate) => candidate.name === "taxharness_roll_forward");
     expect(tool?.name).toBe("taxharness_roll_forward");

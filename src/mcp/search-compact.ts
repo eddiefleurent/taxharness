@@ -55,10 +55,35 @@ function typeSummary(schema: unknown): string {
   return typeof schema.type === "string" ? schema.type : "any";
 }
 
-export function argumentSummary(schema: Record<string, unknown>): { required: string[]; argKeys: Record<string, string> } {
+function requiredOneOfGroups(schema: Record<string, unknown>): string[][] | undefined {
+  if (!Array.isArray(schema.allOf)) return undefined;
+  const groups: string[][] = [];
+  for (const branch of schema.allOf) {
+    if (!isRecord(branch) || !Array.isArray(branch.oneOf)) continue;
+    const group: string[] = [];
+    let valid = true;
+    for (const choice of branch.oneOf) {
+      if (!isRecord(choice) || !Array.isArray(choice.required) || choice.required.length !== 1 || typeof choice.required[0] !== "string") {
+        valid = false;
+        break;
+      }
+      group.push(choice.required[0]);
+    }
+    if (valid && group.length > 0) groups.push(group);
+  }
+  return groups.length > 0 ? groups : undefined;
+}
+
+export function argumentSummary(schema: Record<string, unknown>): {
+  required: string[];
+  requiredOneOf?: string[][];
+  argKeys: Record<string, string>;
+} {
   const properties = isRecord(schema.properties) ? schema.properties : {};
+  const requiredOneOf = requiredOneOfGroups(schema);
   return {
     required: Array.isArray(schema.required) ? schema.required.map(String) : [],
+    ...(requiredOneOf !== undefined && { requiredOneOf }),
     argKeys: Object.fromEntries(Object.entries(properties).map(([key, child]) => [key, typeSummary(child)])),
   };
 }
