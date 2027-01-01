@@ -6,6 +6,7 @@ import {
   MAX_EXTERNAL_RECONCILE_TOLERANCE_CENTS,
   reconcileExternalTotals,
 } from "../../export/index.js";
+import { sumSafeCents } from "../../tax/core/money.js";
 import { StateCodeSchema } from "../../tax/core/schemas.js";
 import { calculateReturn } from "../../tax/engine.js";
 import { attachBlockerFieldPaths, mcpReturnWarnings } from "./input-diagnostics.js";
@@ -45,15 +46,53 @@ const ExternalReturnTotalsSchema = z.strictObject({
         totalTaxCents: z.number().int().optional(),
         withholdingCents: z.number().int().optional(),
         refundOrOwedCents: z.number().int().optional(),
+        refundCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+        amountOwedCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
       }),
     )
     .max(60)
     .optional(),
 });
 
+function normalizeExternalTotals(external: z.output<typeof ExternalReturnTotalsSchema>) {
+  return {
+    ...external,
+    states: external.states?.map((state) => {
+      const { refundCents, amountOwedCents, ...rest } = state;
+      if (rest.refundOrOwedCents === undefined && refundCents !== undefined && amountOwedCents !== undefined) {
+        return { ...rest, refundOrOwedCents: sumSafeCents([refundCents, -amountOwedCents]) };
+      }
+      return rest;
+    }),
+  };
+}
+
+function conflictingStateBalanceIndex(external: z.output<typeof ExternalReturnTotalsSchema>): number {
+  return (external.states ?? []).findIndex(
+    (state) =>
+      state.refundOrOwedCents !== undefined &&
+      state.refundCents !== undefined &&
+      state.amountOwedCents !== undefined &&
+      state.refundOrOwedCents !== sumSafeCents([state.refundCents, -state.amountOwedCents]),
+  );
+}
+
+function stateBalanceShapeError(external: z.output<typeof ExternalReturnTotalsSchema>): string | null {
+  for (const [index, state] of (external.states ?? []).entries()) {
+    if ((state.refundCents !== undefined) !== (state.amountOwedCents !== undefined)) {
+      return `external.states.${index} must provide refundCents and amountOwedCents together, not only one.`;
+    }
+    if ((state.refundCents ?? 0) > 0 && (state.amountOwedCents ?? 0) > 0) {
+      return `external.states.${index} cannot have both positive refundCents and positive amountOwedCents.`;
+    }
+  }
+  return null;
+}
+
 const EXTERNAL_INPUT_SCHEMA = {
   type: "object",
-  description: "refundOrOwedCents (+refund/-owed)",
+  description:
+    "Federal refundOrOwedCents is +refund/-owed. Each state accepts signed refundOrOwedCents or the calculate shape refundCents and amountOwedCents (both together), converted as refundCents - amountOwedCents.",
   properties: {
     federal: {
       type: "object",
@@ -82,8 +121,10 @@ const EXTERNAL_INPUT_SCHEMA = {
           refundOrOwedCents: INT,
           withholdingCents: INT,
           taxableIncomeCents: INT,
+          refundCents: INT,
+          amountOwedCents: INT,
         },
-        required: ["code", "totalTaxCents", "refundOrOwedCents"],
+        required: ["code", "totalTaxCents"],
         additionalProperties: false,
       },
     },
@@ -298,7 +339,19 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
     }
     toleranceCents = rawTol;
   }
-  const missing = findMissingExternalCheckpoints(input, result, parsedExternal.data);
+  const shapeError = stateBalanceShapeError(parsedExternal.data);
+  if (shapeError) {
+    return toolResult({ error: `Invalid params: ${shapeError}` }, true);
+  }
+  const conflictIndex = conflictingStateBalanceIndex(parsedExternal.data);
+  if (conflictIndex >= 0) {
+    return toolResult(
+      { error: `Invalid params: external.states.${conflictIndex} refundOrOwedCents conflicts with refundCents - amountOwedCents.` },
+      true,
+    );
+  }
+  const externalTotals = normalizeExternalTotals(parsedExternal.data);
+  const missing = findMissingExternalCheckpoints(input, result, externalTotals);
   if (missing) {
     return toolResult(
       {
@@ -306,14 +359,15 @@ export function dispatchFilingToolCall(name: string, rawArgs: unknown, limits?: 
         missingCheckpoints: missing,
         required: {
           federal: ["agiCents", "taxableIncomeCents", "totalTaxCents", "refundOrOwedCents"],
-          perState: ["totalTaxCents", "refundOrOwedCents"],
-          signConvention: "refundOrOwedCents: positive = refund, negative = amount owed.",
+          perState: ["totalTaxCents", "refundOrOwedCents or refundCents+amountOwedCents"],
+          signConvention:
+            "refundOrOwedCents: positive = refund, negative = amount owed; alternatively refundOrOwedCents = refundCents - amountOwedCents.",
         },
       },
       true,
     );
   }
-  const reconciled = reconcileExternalTotals(input, result, parsedExternal.data, toleranceCents);
+  const reconciled = reconcileExternalTotals(input, result, externalTotals, toleranceCents);
   const pendingReviews = pendingExtractionReviews(isRecord(rawArgs) ? rawArgs.input : undefined, input);
   const readyToSubmit = reconciled.readyToSubmit && pendingReviews.length === 0;
   const likelyCauses = [

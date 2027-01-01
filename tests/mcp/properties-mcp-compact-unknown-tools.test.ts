@@ -82,6 +82,31 @@ describe("direct wrong-name MCP tool calls", () => {
     }
   }, 30_000);
 
+  it("property: headless modes reject UI bridge tools with the same disabled error", async () => {
+    const bridgeNames = ["taxharness_ui_bridge_start", "taxharness_ui_bridge_stop"] as const;
+    const expected = "UI bridge tools are disabled in headless mode.";
+    for (const toolMode of ["compact", "full"] as const) {
+      const client = await startHeadless(tempDir(), [], { toolMode });
+      try {
+        await fc.assert(
+          fc.asyncProperty(fc.constantFrom(...bridgeNames), async (name) => {
+            const direct = await client.rawToolCall(name, {});
+            expect(direct.isError).toBe(true);
+            expect(errorText(direct)).toBe(expected);
+            if (toolMode === "compact") {
+              const wrapped = await client.rawToolCall("taxharness_tool_call", { name, arguments: {} });
+              expect(wrapped.isError).toBe(true);
+              expect(errorText(wrapped)).toBe(expected);
+            }
+          }),
+          { numRuns: 4 },
+        );
+      } finally {
+        await client.stop();
+      }
+    }
+  }, 30_000);
+
   it("points otherwise unknown names at the discovery surface available in each mode", async () => {
     const compact = await startHeadless(tempDir(), [], { toolMode: "compact" });
     try {

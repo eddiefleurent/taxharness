@@ -458,7 +458,10 @@ describe("cross-check filedLines schema and plain-text Schedule 1-A line 13b", (
   it("publishes accepted filedLines keys and extracts 13b from common plain-text layouts", () => {
     const tool = resolveStdioTools(false).find((candidate) => candidate.name === "taxharness_cross_check");
     const filedLines = ((tool?.inputSchema.properties ?? {}) as Record<string, Record<string, unknown>>).filedLines;
-    expect(filedLines).toMatchObject({ type: "object" });
+    const variants = Array.isArray(filedLines?.anyOf) ? filedLines.anyOf : [filedLines];
+    expect(
+      variants.some((variant) => typeof variant === "object" && variant !== null && "type" in variant && variant.type === "object"),
+    ).toBe(true);
     const documented = String(filedLines?.description).split(/[^A-Za-z0-9]+/);
     for (const key of [
       "taxYear",

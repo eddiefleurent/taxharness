@@ -99,6 +99,18 @@ export const REASONING_TOOLS: readonly McpToolDefinition[] = [
 export const REASONING_TOOL_NAMES: ReadonlySet<string> = new Set(REASONING_TOOLS.map((tool) => tool.name));
 
 const MAX_TRANSITIVE_FACTS = 50;
+const EXPLAIN_ERROR_AVAILABLE_LIMIT = 15;
+
+function explainErrorCatalog<T>(available: readonly T[]) {
+  if (available.length <= EXPLAIN_ERROR_AVAILABLE_LIMIT) return { available: [...available] };
+  return {
+    available: available.slice(0, EXPLAIN_ERROR_AVAILABLE_LIMIT),
+    availableTotalCount: available.length,
+    availableTruncatedCount: available.length - EXPLAIN_ERROR_AVAILABLE_LIMIT,
+    hint: `Line catalog truncated to the first ${EXPLAIN_ERROR_AVAILABLE_LIMIT} entries; omit line to list all, or pass form or state to narrow it.`,
+  };
+}
+
 const READINESS_NOTE =
   "Only filingReadiness and blockingReasons decide readiness. clues, missingDocRadar, itemizedGap, opportunities and eligibleTaxBreaks are optional questions, and manualSteps are finished on the exported forms; none of them makes a ready return a draft.";
 const COMPACT_READINESS_NOTE =
@@ -133,7 +145,7 @@ function explainLine(args: Record<string, unknown>, limits?: ComplexityLimits, i
   if (typeof args.line !== "string" || args.line.trim().length === 0)
     return toolResult({ error: 'Pass line as a string, e.g. "16" or "16a".' }, true);
   const resolved = resolveExplainLine({ pool, available, result, provenance, stateCode, rawLine: args.line, rawForm: args.form, labels });
-  if (!resolved.ok) return toolResult({ error: resolved.error, scope, available: resolved.available }, true);
+  if (!resolved.ok) return toolResult({ error: resolved.error, scope, ...explainErrorCatalog(resolved.available) }, true);
   const { selected, note } = resolved;
   const localInput = includeLocalRecordIds ? data : undefined;
   const includeGraph = args.includeGraph !== false;
