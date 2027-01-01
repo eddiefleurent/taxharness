@@ -1,10 +1,14 @@
 import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
 import { w2TotalLocalWithheldCents } from "../../tax/core/index.js";
+import { form1099KBusinessCentsForOwner } from "../../tax/core/info-return-totals.js";
+import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { miscOwner } from "../../tax/core/params.js";
-import { computeScheduleCBusinessAmounts, type TaxReturnInput } from "../../tax/core/schemas.js";
+import type { TaxReturnInput } from "../../tax/core/schemas.js";
+import { form1099MiscSeCents } from "../../tax/core/self-employment.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { txfScheduleCAdjustments, txfScheduleEWithDepreciation } from "../federal/txf-deductions.js";
+import { txfScheduleCBusinesses } from "../federal/txf-schedule-c.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import { checkEqual, type ExportReconciliationIssue, reconcile1099RAccountBucket, roundCents } from "./runtime-reconcile-shared.js";
 
@@ -167,7 +171,9 @@ function reconcileScheduleCSection(
   input: TaxReturnInput,
   result: TaxCalculationResult,
   includesSpouse: boolean,
+  codeTotals: ReadonlyMap<number, bigint>,
   check: SectionCheck,
+  issues: ExportReconciliationIssue[],
 ): void {
   let gross293 = 0n;
   let cogs295 = 0n;
@@ -175,7 +181,8 @@ function reconcileScheduleCSection(
   let expenses302 = 0n;
   let otherIncome303 = 0n;
 
-  if (includesSpouse || input.scheduleCOwner !== "spouse") {
+  const block1Included = includesSpouse || input.scheduleCOwner !== "spouse";
+  if (block1Included) {
     const preExpense = input.scheduleCNetProfitCents;
     gross293 += BigInt(Math.max(preExpense, 0));
     const expenses = sumSafeCents([input.scheduleCExpensesCents, Math.max(-preExpense, 0)]);
@@ -188,14 +195,14 @@ function reconcileScheduleCSection(
       expenses302 -= BigInt(Math.abs(input.spouseScheduleCNetProfitCents));
     }
   }
-  for (const business of input.scheduleCBusinesses ?? []) {
-    if (business.owner === "spouse" && !includesSpouse) continue;
-    const amounts = computeScheduleCBusinessAmounts(business);
+  const mode = result.federal.roundingMode;
+  for (const entry of txfScheduleCBusinesses(input, includesSpouse, mode, result)) {
+    const amounts = entry.resolved.amounts;
     gross293 += BigInt(amounts.grossReceiptsCents);
     returns296 -= BigInt(Math.abs(amounts.returnsAndAllowancesCents));
     cogs295 -= BigInt(Math.abs(amounts.costOfGoodsSoldCents));
     otherIncome303 += BigInt(amounts.otherIncomeCents);
-    expenses302 -= BigInt(Math.abs(sumSafeCents([amounts.totalExpensesCents, amounts.homeOfficeCents])));
+    expenses302 -= BigInt(Math.abs(entry.baseExpenseTotalCents));
   }
   const adjustments = txfScheduleCAdjustments(result, includesSpouse);
   expenses302 -= BigInt(adjustments.primaryExtraCents) + BigInt(adjustments.spouseExtraCents);
@@ -205,6 +212,65 @@ function reconcileScheduleCSection(
   check(296, returns296, "schedule_c_returns_mismatch");
   check(302, expenses302, "schedule_c_expenses_mismatch");
   check(303, otherIncome303, "schedule_c_other_income_mismatch");
+
+  const math = makeLineMath(mode);
+  const includedNecs = includesSpouse ? input.form1099Necs : input.form1099Necs.filter((f) => f.owner !== "spouse");
+  const primaryNecCents = math.line(
+    sumSafeCents(includedNecs.filter((f) => f.owner === "primary").map((f) => f.box1NonemployeeCompensationCents)),
+  );
+  const spouseNecCents = includesSpouse
+    ? math.line(sumSafeCents(includedNecs.filter((f) => f.owner === "spouse").map((f) => f.box1NonemployeeCompensationCents)))
+    : 0;
+  const includedMiscs = includesSpouse ? input.form1099Miscs : input.form1099Miscs.filter((f) => miscOwner(f, input) !== "spouse");
+  const primaryMiscSeCents = math.line(
+    sumSafeCents(includedMiscs.filter((f) => miscOwner(f, input) === "primary").map(form1099MiscSeCents)),
+  );
+  const spouseMiscSeCents = includesSpouse
+    ? math.line(sumSafeCents(includedMiscs.filter((f) => miscOwner(f, input) === "spouse").map(form1099MiscSeCents)))
+    : 0;
+  const primaryKCents = math.line(form1099KBusinessCentsForOwner(input, "primary"));
+  const spouseKCents = includesSpouse ? math.line(form1099KBusinessCentsForOwner(input, "spouse")) : 0;
+  const standaloneWorkingNetCents = sumSafeCents(
+    (result.federal.oilGasBreaks?.properties ?? [])
+      .filter((p) => p.source === "standalone" && p.nonpassiveWorkingInterest)
+      .map((p) => p.netOilGasIncomeCents),
+  );
+  const nonScheduleCTxfSeNet = BigInt(
+    sumSafeCents([
+      primaryNecCents,
+      spouseNecCents,
+      primaryMiscSeCents,
+      spouseMiscSeCents,
+      primaryKCents,
+      spouseKCents,
+      standaloneWorkingNetCents,
+    ]),
+  );
+  const rawScalarNet = sumSafeCents([
+    block1Included ? input.scheduleCNetProfitCents : 0,
+    block1Included ? -input.scheduleCExpensesCents : 0,
+    includesSpouse ? input.spouseScheduleCNetProfitCents : 0,
+  ]);
+  const engineScalarNet = sumSafeCents([
+    block1Included ? math.line(input.scheduleCNetProfitCents) : 0,
+    block1Included ? -math.line(input.scheduleCExpensesCents) : 0,
+    includesSpouse ? math.line(input.spouseScheduleCNetProfitCents) : 0,
+  ]);
+  const scalarRoundingDelta = BigInt(engineScalarNet) - BigInt(rawScalarNet);
+  const emittedScheduleCNet =
+    (codeTotals.get(293) ?? 0n) +
+    (codeTotals.get(303) ?? 0n) +
+    (codeTotals.get(295) ?? 0n) +
+    (codeTotals.get(296) ?? 0n) +
+    (codeTotals.get(302) ?? 0n);
+  checkEqual(
+    issues,
+    "txf",
+    "schedule_c_net_profit_mismatch",
+    emittedScheduleCNet + nonScheduleCTxfSeNet + scalarRoundingDelta,
+    BigInt(result.federal.scheduleCNetProfitCents),
+    "N293+N303+N295+N296+N302",
+  );
 }
 
 function reconcileScheduleEAndK1Sections(
@@ -272,7 +338,7 @@ export function reconcileTxfSections(
   reconcile1099RSection(input, result, includesSpouse, codeTotals, check, issues);
   reconcileOther1099And1098Sections(input, result, includesSpouse, check);
   reconcileScheduleASection(input, check);
-  reconcileScheduleCSection(input, result, includesSpouse, check);
+  reconcileScheduleCSection(input, result, includesSpouse, codeTotals, check, issues);
   reconcileScheduleEAndK1Sections(input, result, includesSpouse, codeTotals, check, issues);
   for (const code of codeTotals.keys()) {
     if (!checkedCodes.has(code)) issues.push({ scope: "txf", code: "unexpected_txf_code", field: `N${code}` });
