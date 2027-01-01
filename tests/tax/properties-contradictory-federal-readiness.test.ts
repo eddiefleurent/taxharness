@@ -1,9 +1,14 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { evaluateExportGate } from "../../src/export/export-gate.js";
 import type { FilingStatus, TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import type { TaxCalculationResult } from "../../src/tax/results.js";
+import { HsaFields } from "../../src/ui/review/BreakAdjustmentSections.js";
+import { clearSpouseHsaAmounts } from "../../src/ui/review/break-edits.js";
 import { runProperty } from "../helpers/property-harness.js";
 import { cleanReturn } from "../helpers/warning-readiness-fixtures.js";
 
@@ -42,6 +47,9 @@ const HARD_BLOCKING_CODES: readonly HardBlockingScenarioCode[] = [
 function makeBaseReturn(taxYear: 2025 | 2026, overrides: Partial<TaxReturnInputDraft> = {}): TaxReturnInputDraft {
   return cleanReturn({ taxYear, state: "none", ...overrides });
 }
+
+const renderHsaEditor = (input: TaxReturnInputDraft, result: TaxCalculationResult): string =>
+  renderToStaticMarkup(createElement(HsaFields, { input, result, onChange: () => undefined }));
 
 describe("contradictory federal inputs and non-joint spouse HSA readiness guards", () => {
   it("property: all five hard-blocking contradictory federal paths stay draft on TY2025 and TY2026 even with reviewedWarnings", () => {
@@ -206,6 +214,50 @@ describe("contradictory federal inputs and non-joint spouse HSA readiness guards
         const mfjResult = calculateReturn(mfj);
         expect(mfjResult.invariants).toEqual([]);
         expect(mfjResult.warnings.map((w) => w.code)).not.toContain("SPOUSE_HSA_ON_NON_JOINT_RETURN");
+      },
+    });
+  });
+
+  it("property: joint-to-non-joint spouse HSA amounts are removable in the Workbench without changing any tax cents", () => {
+    runProperty({
+      name: "spouse-hsa-stranded-amounts-removable",
+      runs: 60,
+      baseSeed: 0x8889_c1ea,
+      generate: (rng) => ({
+        taxYear: rng.pick(SUPPORTED_YEARS),
+        mode: rng.pick(NON_JOINT_MODES),
+        field: rng.pick(SPOUSE_HSA_FIELDS),
+        extraField: rng.pick(SPOUSE_HSA_FIELDS),
+        amountCents: rng.cents(100, 4_000),
+        directCents: rng.cents(100, 2_000),
+      }),
+      check: ({ taxYear, mode, field, extraField, amountCents, directCents }) => {
+        const primary = { coverage: "self" as const, directContributionsCents: directCents };
+        const joint = makeBaseReturn(taxYear, {
+          filingStatus: "mfj",
+          hsa: { ...primary, [field]: amountCents, [extraField]: amountCents },
+        });
+        const switched: TaxReturnInputDraft = {
+          ...joint,
+          filingStatus: mode.filingStatus,
+          ...(mode.qualifyingSurvivingSpouse ? { qualifyingSurvivingSpouse: true } : {}),
+          spouseItemizes: false,
+          ncQualifyingChildCount: 1,
+        };
+        const blocked = calculateReturn(switched);
+        expect(filingReadiness(switched, blocked).status).toBe("draft");
+        expect(renderHsaEditor(switched, blocked)).toContain("breaks-hsa-clear-spouse");
+
+        const cleared = clearSpouseHsaAmounts(switched);
+        expect(cleared.hsa).toEqual({ ...switched.hsa, [field]: undefined, [extraField]: undefined });
+        for (const key of SPOUSE_HSA_FIELDS) expect(cleared.hsa?.[key] ?? 0).toBe(0);
+        const result = calculateReturn(cleared);
+        expect(result.federal.totalTaxCents).toBe(blocked.federal.totalTaxCents);
+        expect(result.federal.agiCents).toBe(blocked.federal.agiCents);
+        expect(filingReadiness(cleared, result).status).toBe("ready");
+        expect(evaluateExportGate(cleared, result).ok).toBe(true);
+        expect(renderHsaEditor(cleared, result)).not.toContain("breaks-hsa-clear-spouse");
+        expect(renderHsaEditor(joint, calculateReturn(joint))).not.toContain("breaks-hsa-clear-spouse");
       },
     });
   });
