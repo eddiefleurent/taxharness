@@ -561,7 +561,7 @@ describe("workpaper bundles: redacted mode", () => {
     expect(report.error).toBe("redaction_incomplete");
   });
 
-  it("verifies both v2 export-readiness bundles and legacy v1 filing-readiness bundles on diverging itemized returns", () => {
+  it("verifies both current export-readiness bundles and legacy v1 filing-readiness bundles on diverging itemized returns", () => {
     const diverging: TaxReturnInputDraft = {
       ...wageReturn(8_500_000, 1_400_000),
       roundingMode: "wholeDollar",
@@ -570,12 +570,13 @@ describe("workpaper bundles: redacted mode", () => {
     const parsed = TaxReturnInputSchema.parse(diverging);
     const v2Entries = entriesOf(build(diverging, "full"));
     const v2Manifest = JSON.parse(text(v2Entries.find((e) => e.path === "manifest.json")!.bytes));
-    expect(v2Manifest.schemaVersion).toBe(2);
+    expect(v2Manifest.schemaVersion).toBe(3);
     expect(
       JSON.parse(text(v2Entries.find((e) => e.path === "readiness.json")!.bytes)).reasons.map((r: { code: string }) => r.code),
     ).toContain("SCHEDULE_A_DETAIL_MISSING");
     expect(verifyWorkpaperBundle(build(diverging, "full")).ok).toBe(true);
-    const legacyReadiness = derivedArtifacts(parsed, calculateReturn(parsed), 1).entries.find((e) => e.path === "readiness.json")!.bytes;
+    const legacyArtifacts = derivedArtifacts(parsed, calculateReturn(parsed), 1).entries;
+    const legacyReadiness = legacyArtifacts.find((e) => e.path === "readiness.json")!.bytes;
     const v2WithV1Readiness = v2Entries.map((e) => (e.path === "readiness.json" ? { ...e, bytes: legacyReadiness } : { ...e }));
     expect(verifyWorkpaperBundle(resealManifest(v2WithV1Readiness)).error).toBe("derived_artifact_drift");
     const enc = new TextEncoder();
@@ -586,6 +587,10 @@ describe("workpaper bundles: redacted mode", () => {
       e.path === "manifest.json" ? { ...e, bytes: v1ManifestBytes } : { ...e },
     );
     expect(verifyWorkpaperBundle(resealManifest(v1ManifestWithV2Snapshot)).error).toBe("invalid_snapshot");
+    for (const entry of v1ManifestWithV2Snapshot) {
+      const legacy = legacyArtifacts.find((artifact) => artifact.path === entry.path);
+      if (legacy) entry.bytes = legacy.bytes;
+    }
     const v1Entries = v1ManifestWithV2Snapshot.map((e) =>
       e.path === "return-snapshot.taxharness.json" ? { ...e, bytes: enc.encode(snapshotDocument(parsed, "full", 1)) } : { ...e },
     );

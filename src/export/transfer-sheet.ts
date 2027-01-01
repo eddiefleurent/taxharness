@@ -33,8 +33,12 @@ export interface FilingLine {
   amountCents: number;
 }
 
-export function buildFilingTransferSheet(res: TaxCalculationResult, options?: { includeStates?: boolean }): FilingLine[] {
+export function buildFilingTransferSheet(
+  res: TaxCalculationResult,
+  options?: { includeStates?: boolean; federalLineOrder?: "form" | "legacy" },
+): FilingLine[] {
   const { federal: f, state } = res;
+  const printedFormOrder = options?.federalLineOrder !== "legacy";
   const f1040Lines = form1040LineLabels(f.taxYear);
   const statusLabel = FILING_STATUS_LABELS[res.filingStatus];
   const lines: FilingLine[] = [];
@@ -123,6 +127,8 @@ export function buildFilingTransferSheet(res: TaxCalculationResult, options?: { 
   }
   add("Form 8960 / 8959", "NIIT", "Net Investment Income Tax (3.8%)", f.niitCents);
   add("Form 8960 / 8959", "Addl Med", "Additional Medicare Tax (0.9%)", f.additionalMedicareTaxCents);
+  const addSch2PartOne = () => f1040Nz("Sch 2 L1a", "Excess advance premium tax credit repayment", sch2.partOneExcessAptcCents);
+  if (printedFormOrder) addSch2PartOne();
   if (f.dependentCredits.schedule8812) {
     f1040("19", "Child tax credit and credit for other dependents", f.childTaxCreditAndOdcCents);
   }
@@ -138,11 +144,19 @@ export function buildFilingTransferSheet(res: TaxCalculationResult, options?: { 
     add("Form 8880", "12 (Sch 3 L4)", "Retirement savings contributions credit", breaks.saversCreditCents);
   }
   for (const [form, line, label, cents] of passThroughTransferLines(f)) add(form, line, label, cents);
-  if (f.earnedIncomeCredit) f1040("27a", "Earned income credit", f.earnedIncomeCreditCents);
-  if (f.form8863) {
-    add("Form 8863", "19 (Sch 3 L3)", "Nonrefundable education credit", f.educationNonrefundableCreditCents);
-    add("Form 8863", "8 (1040 L29)", "Refundable American opportunity credit", f.educationRefundableCreditCents);
-    f1040("29", "Refundable American opportunity credit", f.educationRefundableCreditCents);
+  const addEarnedIncomeCredit = () => {
+    if (f.earnedIncomeCredit) f1040("27a", "Earned income credit", f.earnedIncomeCreditCents);
+  };
+  const addEducationCredits = () => {
+    if (f.form8863) {
+      add("Form 8863", "19 (Sch 3 L3)", "Nonrefundable education credit", f.educationNonrefundableCreditCents);
+      add("Form 8863", "8 (1040 L29)", "Refundable American opportunity credit", f.educationRefundableCreditCents);
+      f1040("29", "Refundable American opportunity credit", f.educationRefundableCreditCents);
+    }
+  };
+  if (!printedFormOrder) {
+    addEarnedIncomeCredit();
+    addEducationCredits();
   }
   if (f.form8962) {
     add("Form 8962", "24", "Premium tax credit", f.form8962.totalPtcCents);
@@ -161,19 +175,40 @@ export function buildFilingTransferSheet(res: TaxCalculationResult, options?: { 
   if ((f.scheduleRCreditCents ?? 0) !== 0) {
     add("Schedule R", "(Sch 3 L6d)", "Credit for the elderly or disabled", f.scheduleRCreditCents ?? 0);
   }
-  if (f.dependentCredits.schedule8812?.lines[27] !== undefined) {
-    f1040("28", "Additional child tax credit", f.additionalChildTaxCreditCents);
+  const addAdditionalChildTaxCredit = () => {
+    if (f.dependentCredits.schedule8812?.lines[27] !== undefined) {
+      f1040("28", "Additional child tax credit", f.additionalChildTaxCreditCents);
+    }
+  };
+  const addOtherTaxes = () => {
+    for (const entry of sch2.partTwoLines) f1040Nz(entry.line, entry.label, entry.amountCents);
+    f1040Nz("23", "Other taxes (Schedule 2, line 21)", sch2.partTwoTotalCents);
+  };
+  const addTotalTax = () => f1040(f1040Lines.totalTax, "Total Federal tax", f.totalTaxCents);
+  const addWithholding = () => f1040("25d", "Total withholding", f.totalWithheldCents);
+  const addEstimatedPayments = () => f1040("26", "Estimated tax payments", f.estimatedPaymentsCents);
+  if (printedFormOrder) {
+    addOtherTaxes();
+    addTotalTax();
+    addWithholding();
+    addEstimatedPayments();
+    addEarnedIncomeCredit();
+    addAdditionalChildTaxCredit();
+    addEducationCredits();
+  } else {
+    addAdditionalChildTaxCredit();
+    addSch2PartOne();
   }
-  f1040Nz("Sch 2 L1a", "Excess advance premium tax credit repayment", sch2.partOneExcessAptcCents);
   f1040Nz("30 (Form 8839 L13)", "Refundable adoption credit", breaks.adoptionRefundableCreditCents);
   for (const entry of sch3.paymentLines) f1040Nz(entry.line, entry.label, entry.amountCents);
   f1040Nz("31", "Schedule 3 payments", sch3.paymentsTotalCents);
   f1040Nz(f1040Lines.otherPayments, "Other payments and refundable credits", form1040Line32OtherPaymentsCents(f));
-  f1040("25d", "Total withholding", f.totalWithheldCents);
-  f1040("26", "Estimated tax payments", f.estimatedPaymentsCents);
-  for (const entry of sch2.partTwoLines) f1040Nz(entry.line, entry.label, entry.amountCents);
-  f1040Nz("23", "Other taxes (Schedule 2, line 21)", sch2.partTwoTotalCents);
-  f1040(f1040Lines.totalTax, "Total Federal tax", f.totalTaxCents);
+  if (!printedFormOrder) {
+    addWithholding();
+    addEstimatedPayments();
+    addOtherTaxes();
+    addTotalTax();
+  }
   f1040("33", "Total Federal payments & withholding", f.totalPaymentsCents);
   const balance = form1040BalanceLines(f);
   if (balance.balanceCents >= 0) f1040("34", "Federal overpayment", balance.overpaymentCents);

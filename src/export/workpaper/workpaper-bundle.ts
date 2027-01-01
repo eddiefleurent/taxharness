@@ -13,8 +13,8 @@ import { type WorkpaperZipEntry, writeCanonicalZip } from "./workpaper-zip.js";
 type WorkpaperMode = "full" | "redacted";
 export const WORKPAPER_BUNDLE_KIND = "taxharness-workpaper-bundle";
 export const WORKPAPER_SNAPSHOT_FORMAT = "taxharness-workpaper-return";
-export const WORKPAPER_SCHEMA_VERSION = 2;
-type WorkpaperSchemaVersion = 1 | 2;
+export const WORKPAPER_SCHEMA_VERSION = 3;
+type WorkpaperSchemaVersion = 1 | 2 | 3;
 export const MANIFEST_PATH = "manifest.json";
 export const SNAPSHOT_PATH = "return-snapshot.taxharness.json";
 export const RESULT_PATH = "calculation-result.json";
@@ -102,7 +102,8 @@ export function derivedArtifacts(
   const readiness =
     version === 1 ? filingReadiness(input, result) : evaluateExportReadiness(input, result, { parsedInput: input }).readiness;
   add("readiness.json", canonicalJson(readiness));
-  const lines = buildFilingTransferSheet(result);
+  const legacyExportArtifacts = version < 3;
+  const lines = buildFilingTransferSheet(result, { federalLineOrder: legacyExportArtifacts ? "legacy" : "form" });
   add("transfer-sheet.txt", formatTransferSheetText(lines));
   try {
     add("carryover-ledger.json", canonicalJson(rollForward(result, input).carryoverLedger));
