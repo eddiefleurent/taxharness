@@ -14,20 +14,19 @@ const OPERATION_SCHEMA = {
     op: {
       type: "string",
       enum: ["set", "add", "update", "remove", "merge"],
-      description:
-        "set/merge:field+value; add:collection+record; update:collection+id|index+changes; remove:collection+id|index (index if no id)",
+      description: "set/merge:field+value;add:collection+record;update:collection+id|index+changes;remove:collection+id|index",
     },
     field: { type: "string", description: "No dots" },
     value: { description: "null clears" },
     collection: {
       type: "string",
       description:
-        "Array, e.g. w2s. 1099-INT: box1InterestCents, box3UsTreasuryInterestCents, box4FedWithheldCents, box6ForeignTaxPaidCents, box8TaxExemptInterestCents, box17StateWithholdingCents",
+        "Array; 1099-INT: box1InterestCents, box3UsTreasuryInterestCents, box4FedWithheldCents, box6ForeignTaxPaidCents, box8TaxExemptInterestCents, box17StateWithholdingCents",
     },
-    id: { type: "string", description: "Item id" },
+    id: { type: "string", description: "Id" },
     index: { type: "integer", minimum: 0, description: "0-based" },
     record: { description: "Item" },
-    changes: { description: "Partial merge; null deletes" },
+    changes: { description: "Merge; null deletes" },
   },
   required: ["op"],
 };
@@ -35,7 +34,7 @@ const OPERATION_SCHEMA = {
 export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_workspace_open",
-    description: "Open/create: input|inputPath|taxYear+filingStatus+state(or partYearStates)|rollForwardFrom|rollForwardFromPacket",
+    description: "input|inputPath|taxYear+filingStatus+state(or partYearStates)|rollForwardFrom|rollForwardFromPacket",
     inputSchema: {
       type: "object",
       properties: {
@@ -46,11 +45,11 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         inputPath: { type: "string" },
         taxYear: { type: "integer", enum: [...TAX_YEARS] },
         filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
-        state: { type: "string", description: 'Required unless partYearStates set; "none" = no state' },
+        state: { type: "string", description: 'Required unless partYearStates (use "none")' },
         roundingMode: { type: "string", enum: [...RoundingModeSchema.options], description: "Default wholeDollar" },
         partYearStates: {
           type: "array",
-          description: "Replaces state: {state, residency, residentDays?, stateSourceIncomeCents?}",
+          description: "Replaces state; optional residentDays/stateSourceIncomeCents",
           items: {
             type: "object",
             properties: { state: { type: "string" }, residency: { type: "string", enum: ["full_year", "part_year", "nonresident"] } },
@@ -68,7 +67,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_patch",
-    description: "Atomic ops (record/changes); add/update/remove by id on populated collections",
+    description: "Atomic (record/changes) add/update/remove by id",
     inputSchema: {
       type: "object",
       properties: {
@@ -152,7 +151,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_export_carryforward",
-    description: "Export carryforward JSON",
+    description: "Carryforward JSON",
     inputSchema: {
       type: "object",
       properties: {
@@ -169,7 +168,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_confirm",
-    description: "Confirm pages/W-2s/warnings/filing",
+    description: "Confirm pages/W-2s/warnings",
     inputSchema: {
       type: "object",
       properties: {
@@ -218,7 +217,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_roll_forward",
-    description: "New target (workspace|targetWorkspace) FROM source (rollForwardFrom|sourceWorkspace)",
+    description: "New target FROM source",
     inputSchema: {
       type: "object",
       properties: {
@@ -251,7 +250,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
     },
     annotations: MUTATING,
   },
-  { name: "taxharness_amend_return", description: "Amend via Form 1040-X", inputSchema: amendmentSchema, annotations: MUTATING },
+  { name: "taxharness_amend_return", description: "Amend (1040-X)", inputSchema: amendmentSchema, annotations: MUTATING },
   ...HUB_TOOLS,
 ];
 

@@ -92,7 +92,7 @@ function stateBalanceShapeError(external: z.output<typeof ExternalReturnTotalsSc
 const EXTERNAL_INPUT_SCHEMA = {
   type: "object",
   description:
-    "Federal refundOrOwedCents is +refund/-owed. Each state accepts signed refundOrOwedCents or the calculate shape refundCents and amountOwedCents (both together), converted as refundCents - amountOwedCents.",
+    "Federal refundOrOwedCents is +refund/-owed. State accepts signed refundOrOwedCents or refundCents+amountOwedCents (both), converted as refundCents - amountOwedCents.",
   properties: {
     federal: {
       type: "object",
@@ -136,7 +136,7 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_filing_plan",
     title: "Filing plan",
-    description: "Filing readiness, channels, forms",
+    description: "Filing readiness/channels/forms",
     inputSchema: {
       type: "object",
       properties: {

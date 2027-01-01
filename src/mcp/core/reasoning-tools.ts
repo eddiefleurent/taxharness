@@ -33,7 +33,7 @@ import { COMPACT_TAX_INPUT_PROPERTY, DETAIL_SCHEMA_PROPERTY, READ_ONLY_ANNOTATIO
 export const EXPLAIN_LINE_TOOL: McpToolDefinition = {
   name: "taxharness_explain_line",
   title: "Explain line",
-  description: "Explain line: steps, citations, graph",
+  description: "Explain line: steps/citations/graph",
   inputSchema: {
     type: "object",
     properties: {
@@ -71,7 +71,7 @@ export const DIFF_RETURNS_TOOL: McpToolDefinition = {
 const CHECK_GAPS_TOOL: McpToolDefinition = {
   name: "taxharness_check_gaps",
   title: "Check gaps",
-  description: "Find missing docs, tax savings, credits",
+  description: "Find missing docs, savings, credits",
   inputSchema: {
     type: "object",
     properties: {

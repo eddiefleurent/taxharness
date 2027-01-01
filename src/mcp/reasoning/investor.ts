@@ -49,7 +49,7 @@ function withApplySchema(tool: McpToolDefinition, applyHint?: string): McpToolDe
   const properties = isRecord(local.inputSchema.properties) ? local.inputSchema.properties : {};
   return {
     ...local,
-    description: [tool.description, applyHint, "local/apply"].filter(Boolean).join("; "),
+    description: [tool.description, applyHint].filter(Boolean).join("; "),
     inputSchema: {
       ...local.inputSchema,
       properties: { ...properties, apply: { type: "boolean" }, expectedRevision: { type: "integer", minimum: 1 } },

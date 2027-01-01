@@ -22,7 +22,7 @@ const MAX_SCHEMA_FIELDS = 50;
 export const TEMPLATE_TOOL: McpToolDefinition = {
   name: "taxharness_template",
   title: "Tax return template",
-  description: "Starter TaxReturnInput or field schemas",
+  description: "Starter TaxReturnInput/fields",
   inputSchema: {
     type: "object",
     properties: {

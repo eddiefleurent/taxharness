@@ -226,7 +226,7 @@ const SCHEMA_FILED_LINE_CAMEL_KEYS = [
   "line38PenaltyCents",
 ];
 export const FILED_LINES_SCHEMA = {
-  description: `${SCHEMA_FILED_LINE_NUMBERS.join(" ")} taxYear ${SCHEMA_FILED_LINE_CAMEL_KEYS.join("/")}; object or transfer_sheet rows.`,
+  description: `${SCHEMA_FILED_LINE_NUMBERS.join(" ")} taxYear ${SCHEMA_FILED_LINE_CAMEL_KEYS.join("/")}`,
   anyOf: [
     { type: "object", additionalProperties: { type: "integer" } },
     {
