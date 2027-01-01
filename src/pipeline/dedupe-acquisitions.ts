@@ -82,7 +82,7 @@ export function mergeCapitalAcquisitions(
   const known = new Set(existing.map(acquisitionKey));
   const unverified = new Map<string, number>();
   for (const record of merged.keptIncoming) {
-    if (!known.has(acquisitionKey(record))) continue;
+    if (hasVerifiedAccountId(record.accountId) || !known.has(acquisitionKey(record))) continue;
     const filename = sources?.get(record)?.filename ?? "the import";
     unverified.set(filename, (unverified.get(filename) ?? 0) + 1);
   }

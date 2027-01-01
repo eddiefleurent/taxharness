@@ -362,4 +362,25 @@ describe("purchases imported into a workspace one file at a time", () => {
       { numRuns: 12 },
     );
   });
+
+  it("keeps a repeated verified purchase without an unverified-account warning", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom({ id: "ACCT-7781", verified: true }, { id: "****7781", verified: false }),
+        fc.integer({ min: 1, max: 5_000_000 }),
+        async ({ id, verified }, cents) => {
+          const ingest = await openWorkspace();
+          await ingest("a.csv", csvOf(id, [cents]));
+          const later = csvOf(id, [cents, cents]);
+          const preview = await ingest("b.csv", later, true);
+          const applied = await ingest("b.csv", later);
+          expect(preview.otherRecordCount).toBe(verified ? 1 : 2);
+          expect(applied.counts).toMatchObject({ capitalAcquisitions: verified ? 2 : 3 });
+          for (const payload of [preview, applied])
+            expect(JSON.stringify(payload.warnings).includes("no verified account identifier")).toBe(!verified);
+        },
+      ),
+      { numRuns: 8 },
+    );
+  });
 });
