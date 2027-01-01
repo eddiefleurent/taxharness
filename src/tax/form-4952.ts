@@ -3,8 +3,15 @@ import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import { computeScheduleEPropertyAmounts, isScheduleERoyaltyProperty, type TaxReturnInput } from "./core/schemas.js";
+import type { DeferralPropertyType } from "./core/schemas-individual-breaks.js";
 import type { InvoluntaryConversionResult } from "./involuntary-conversion.js";
 import type { OilGasPropertyResult } from "./oil-gas-breaks.js";
+
+interface DeferredPropertyGainSource {
+  propertyType: DeferralPropertyType;
+  recognizedShortTermGainCents: number;
+  recognizedLongTermGainCents: number;
+}
 
 interface Form4952Sources {
   taxableInterestCents: number;
@@ -13,8 +20,10 @@ interface Form4952Sources {
   combinedCapitalGainLossCents: number;
   netLongTermGainLossCents: number;
   involuntaryConversion?: InvoluntaryConversionResult;
-  scheduleD?: { homeSaleShortTermGainCents?: number; homeSaleTaxableGainCents?: number };
+  scheduleD?: { homeSaleShortTermGainCents?: number; homeSaleTaxableGainCents?: number; form4797Section1231GainLossCents?: number };
   homeSale?: { taxableShortTermGainCents: number; taxableLongTermGainCents: number };
+  form6252?: DeferredPropertyGainSource;
+  form8824?: DeferredPropertyGainSource;
   necMisc?: { miscRoyaltiesCents: number };
   oilGasBreaks?: { properties: readonly OilGasPropertyResult[] };
   portfolioRoyaltiesGrossCents?: number;
@@ -170,11 +179,29 @@ export function investmentCapitalGains(sources: Form4952Sources) {
     : (sources.homeSale?.taxableLongTermGainCents ?? 0);
   const residence = sources.involuntaryConversion?.propertyType === "principal_residence" ? sources.involuntaryConversion : undefined;
   const homeSaleGainCents = sumSafeCents([homeSaleShortTermCents, homeSaleLongTermCents, residence?.recognizedGainCents ?? 0]);
-  const investmentCombinedCents = sumSafeCents([sources.combinedCapitalGainLossCents, -homeSaleGainCents]);
+  const form4797Section1231GainCents = Math.max(0, sources.scheduleD?.form4797Section1231GainLossCents ?? 0);
+  const section1231Form6252 = sources.form6252?.propertyType === "section1231" ? sources.form6252 : undefined;
+  const section1231Form8824 = sources.form8824?.propertyType === "section1231" ? sources.form8824 : undefined;
+  const section1231ShortTermCents = sumSafeCents([
+    Math.max(0, section1231Form6252?.recognizedShortTermGainCents ?? 0),
+    Math.max(0, section1231Form8824?.recognizedShortTermGainCents ?? 0),
+  ]);
+  const section1231LongTermCents = sumSafeCents([
+    form4797Section1231GainCents,
+    Math.max(0, section1231Form6252?.recognizedLongTermGainCents ?? 0),
+    Math.max(0, section1231Form8824?.recognizedLongTermGainCents ?? 0),
+  ]);
+  const investmentCombinedCents = sumSafeCents([
+    sources.combinedCapitalGainLossCents,
+    -homeSaleGainCents,
+    -section1231ShortTermCents,
+    -section1231LongTermCents,
+  ]);
   const investmentNetLongTermCents = sumSafeCents([
     sources.netLongTermGainLossCents,
     -homeSaleLongTermCents,
     -(residence?.recognizedLongTermGainCents ?? 0),
+    -section1231LongTermCents,
   ]);
   return { investmentCombinedCents, investmentNetLongTermCents };
 }

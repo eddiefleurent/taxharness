@@ -39,15 +39,35 @@ function scheduleOneALines({ total, parts }) {
   return { charitableCents: nonItemizerCharitableDeductionCents(federal), scheduleOneACents: scheduleOneADeductionsCents(federal) };
 }
 
-function investmentGains({ combined, longTerm, scheduleD, homeSale, conversion }) {
+function investmentGains({ combined, longTerm, scheduleD, homeSale, conversion, form6252, form8824 }) {
   return investmentCapitalGains({
     combinedCapitalGainLossCents: combined,
     netLongTermGainLossCents: longTerm,
-    ...(scheduleD && { scheduleD: { homeSaleShortTermGainCents: scheduleD.short, homeSaleTaxableGainCents: scheduleD.long } }),
+    ...(scheduleD && {
+      scheduleD: {
+        homeSaleShortTermGainCents: scheduleD.short,
+        homeSaleTaxableGainCents: scheduleD.long,
+        form4797Section1231GainLossCents: scheduleD.section1231,
+      },
+    }),
     ...(homeSale && { homeSale: { taxableShortTermGainCents: homeSale.short, taxableLongTermGainCents: homeSale.long } }),
     ...(conversion && {
       involuntaryConversion: {
         propertyType: conversion.type, recognizedGainCents: conversion.recognized, recognizedLongTermGainCents: conversion.recognizedLong,
+      },
+    }),
+    ...(form6252 && {
+      form6252: {
+        propertyType: form6252.propertyType,
+        recognizedShortTermGainCents: form6252.short,
+        recognizedLongTermGainCents: form6252.long,
+      },
+    }),
+    ...(form8824 && {
+      form8824: {
+        propertyType: form8824.propertyType,
+        recognizedShortTermGainCents: form8824.short,
+        recognizedLongTermGainCents: form8824.long,
       },
     }),
   });
