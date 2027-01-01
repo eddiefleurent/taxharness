@@ -1,3 +1,4 @@
+import { form1040LineLabels } from "./core/index.js";
 import { sumSafeCents } from "./core/money.js";
 import type { FilingStatus } from "./core/schemas.js";
 import { form1040BalanceLines } from "./form-1040-balance.js";
@@ -81,35 +82,46 @@ interface LineSpec {
   taxharness: (federal: TaxCalculationResult["federal"]) => number;
 }
 
-export const FILED_1040_LINE_SPECS: readonly LineSpec[] = [
-  { key: "line1zWagesCents", line: "1z", label: "Total wages", taxharness: (f) => f.wagesCents },
-  { key: "line2bTaxableInterestCents", line: "2b", label: "Taxable interest", taxharness: (f) => f.taxableInterestCents },
-  { key: "line3bOrdinaryDividendsCents", line: "3b", label: "Ordinary dividends", taxharness: (f) => f.ordinaryDividendsCents },
-  {
-    key: "line7CapitalGainLossCents",
-    line: "7",
-    aliases: ["7a"],
-    label: "Capital gain or (loss)",
-    taxharness: (f) => f.scheduleD.allowableCapitalGainLossCents,
-  },
-  { key: "line9TotalIncomeCents", line: "9", label: "Total income", taxharness: (f) => f.totalIncomeCents },
-  { key: "line10AdjustmentsCents", line: "10", label: "Adjustments to income", taxharness: (f) => f.adjustmentsCents },
-  { key: "line11AgiCents", line: "11", aliases: ["11a", "11b"], label: "Adjusted gross income", taxharness: (f) => f.agiCents },
-  {
-    key: "line12DeductionCents",
-    line: "12",
-    aliases: ["12e"],
-    label: "Standard or itemized deduction",
-    taxharness: (f) => f.deductionCents,
-  },
-  { key: "line15TaxableIncomeCents", line: "15", label: "Taxable income", taxharness: (f) => f.taxableIncomeCents },
-  { key: "line16TaxCents", line: "16", label: "Tax", taxharness: (f) => f.incomeTaxCents },
-  { key: "line24TotalTaxCents", line: "24", label: "Total tax", taxharness: (f) => f.totalTaxCents },
-  { key: "line25dWithholdingCents", line: "25d", label: "Federal tax withheld", taxharness: (f) => f.totalWithheldCents },
-  { key: "line33TotalPaymentsCents", line: "33", label: "Total payments", taxharness: (f) => f.totalPaymentsCents },
-  { key: "line34RefundCents", line: "34", label: "Overpayment (refund)", taxharness: (f) => Math.max(0, f.refundOrOwedCents) },
-  { key: "line37AmountOwedCents", line: "37", label: "Amount you owe", taxharness: (f) => form1040BalanceLines(f).owedCents },
-];
+export function form1040CrossCheckLineSpecs(taxYear: number): readonly LineSpec[] {
+  const labels = form1040LineLabels(taxYear);
+  return [
+    { key: "line1zWagesCents", line: "1z", label: "Total wages", taxharness: (f) => f.wagesCents },
+    { key: "line2bTaxableInterestCents", line: "2b", label: "Taxable interest", taxharness: (f) => f.taxableInterestCents },
+    { key: "line3bOrdinaryDividendsCents", line: "3b", label: "Ordinary dividends", taxharness: (f) => f.ordinaryDividendsCents },
+    {
+      key: "line7CapitalGainLossCents",
+      line: labels.capitalGain,
+      aliases: labels.capitalGain === "7a" ? ["7"] : ["7a"],
+      label: "Capital gain or (loss)",
+      taxharness: (f) => f.scheduleD.allowableCapitalGainLossCents,
+    },
+    { key: "line9TotalIncomeCents", line: "9", label: "Total income", taxharness: (f) => f.totalIncomeCents },
+    { key: "line10AdjustmentsCents", line: "10", label: "Adjustments to income", taxharness: (f) => f.adjustmentsCents },
+    {
+      key: "line11AgiCents",
+      line: labels.agi,
+      aliases: labels.agi === "11a" ? ["11", "11b"] : ["11a", "11b"],
+      label: "Adjusted gross income",
+      taxharness: (f) => f.agiCents,
+    },
+    {
+      key: "line12DeductionCents",
+      line: labels.deduction,
+      aliases: labels.deduction === "12e" ? ["12"] : ["12e"],
+      label: "Standard or itemized deduction",
+      taxharness: (f) => f.deductionCents,
+    },
+    { key: "line15TaxableIncomeCents", line: "15", label: "Taxable income", taxharness: (f) => f.taxableIncomeCents },
+    { key: "line16TaxCents", line: "16", label: "Tax", taxharness: (f) => f.incomeTaxCents },
+    { key: "line24TotalTaxCents", line: "24", label: "Total tax", taxharness: (f) => f.totalTaxCents },
+    { key: "line25dWithholdingCents", line: "25d", label: "Federal tax withheld", taxharness: (f) => f.totalWithheldCents },
+    { key: "line33TotalPaymentsCents", line: "33", label: "Total payments", taxharness: (f) => f.totalPaymentsCents },
+    { key: "line34RefundCents", line: "34", label: "Overpayment (refund)", taxharness: (f) => form1040BalanceLines(f).refundCents },
+    { key: "line37AmountOwedCents", line: "37", label: "Amount you owe", taxharness: (f) => form1040BalanceLines(f).owedCents },
+  ];
+}
+
+export const FILED_1040_LINE_SPECS: readonly LineSpec[] = form1040CrossCheckLineSpecs(2024);
 
 export const CROSS_CHECK_STATUS_LABELS: Record<CrossCheckStatus, string> = {
   match: "Match",
@@ -130,7 +142,7 @@ function filedValue(filed: Filed1040Lines, key: Filed1040LineKey): number | null
 }
 
 export function compareAgainstFiled1040(result: TaxReturnResult, filed: Filed1040Lines): CrossCheckReport {
-  const rows: CrossCheckRow[] = FILED_1040_LINE_SPECS.map((spec) => {
+  const rows: CrossCheckRow[] = form1040CrossCheckLineSpecs(result.federal.taxYear).map((spec) => {
     const taxHarnessCents = spec.taxharness(result.federal);
     const filedCents = filedValue(filed, spec.key);
     const base = { key: spec.key, line: spec.line, label: spec.label, taxHarnessCents };
@@ -166,7 +178,7 @@ export function buildSanitizedCrossCheckReport(
   filed: Filed1040Lines,
   report: CrossCheckReport,
 ): SanitizedCrossCheckReport {
-  const known = new Map(FILED_1040_LINE_SPECS.map((spec) => [spec.key, spec.line]));
+  const known = new Map(form1040CrossCheckLineSpecs(result.federal.taxYear).map((spec) => [spec.key, spec.line]));
   const rows: SanitizedCrossCheckRow[] = [];
   for (const row of report.rows) {
     const line = known.get(row.key);

@@ -1,6 +1,6 @@
 import { roundToWholeDollarsCents, sumSafeCents } from "./core/money.js";
 import type { TaxReturnInput } from "./core/schemas.js";
-import { FILED_1040_LINE_SPECS } from "./cross-check-1040.js";
+import { form1040CrossCheckLineSpecs } from "./cross-check-1040.js";
 import { scheduleThreeCreditsCents, scheduleTwoPartTwoTaxCents } from "./family-filing-readiness.js";
 import { allocateForm8949Lots, form8949Lots, sumColumns } from "./form-8949-allocation.js";
 import { homeSaleForm8949Lots } from "./provenance/home-sale-form-8949.js";
@@ -32,7 +32,7 @@ export function comparablePacketLines(input: TaxReturnInput, result: TaxCalculat
   const f = result.federal;
   const rows: PacketLine[] = [];
   const add = (form: PacketLine["form"], line: string, amountCents: number) => rows.push({ form, line, amountCents });
-  for (const spec of FILED_1040_LINE_SPECS) add("Form 1040", spec.line, spec.taxharness(f));
+  for (const spec of form1040CrossCheckLineSpecs(f.taxYear)) add("Form 1040", spec.line, spec.taxharness(f));
   const addIncome = sumSafeCents([
     f.otherIncomeCents,
     f.scheduleCNetProfitCents,

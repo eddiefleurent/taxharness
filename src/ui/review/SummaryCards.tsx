@@ -182,8 +182,8 @@ export function SummaryCards({
   const previousFederalCents =
     previousResult && previousResult.federal.taxYear === federal.taxYear ? form1040NetBalanceCents(previousResult.federal) : undefined;
   const previousStateCents = compatiblePreviousStateBalance(result, previousResult);
-  const federalLine = federalBalanceCents < 0 ? "line 37" : form1040Line38PenaltyCents(federal) > 0 ? "line 35a" : "line 34";
-  const federalInspectLine = federalBalanceCents < 0 ? "37" : "34";
+  const federalInspectLine = federalBalanceCents < 0 ? "37" : form1040Line38PenaltyCents(federal) > 0 ? "35a" : "34";
+  const federalLine = `line ${federalInspectLine}`;
   const federalSummary = balanceSummaryText("Federal", federalBalanceCents);
   const stateSummary = multiState
     ? balanceSummaryText(`Multi-State (${multiState.stateCount})`, multiState.netBalanceCents)
@@ -206,12 +206,25 @@ export function SummaryCards({
     federal.amtCents > 0 ||
     federal.priorYearAmtCreditUsedCents > 0 ||
     (federal.form6251 !== undefined && federal.form6251.isoBargainElementCents > 0);
-  const f8606 = federal.form8606;
+  const f8606Cards = [
+    ...(federal.form8606
+      ? [
+          {
+            testId: "summary-form8606-card",
+            label: federal.spouseForm8606 ? "Form 8606 Roth Conversion (Primary)" : "Form 8606 Roth Conversion",
+            data: federal.form8606,
+          },
+        ]
+      : []),
+    ...(federal.spouseForm8606
+      ? [{ testId: "summary-spouse-form8606-card", label: "Form 8606 Roth Conversion (Spouse)", data: federal.spouseForm8606 }]
+      : []),
+  ];
   const f2210 = federal.form2210;
   const showPenalty = federal.earlyDistributionPenaltyCents > 0;
   const showCareCredit = federal.childAndDependentCareCreditCents > 0;
   const deductionLines = form1040DeductionLines(federal).filter((row) => row.cents > 0);
-  const hasExtras = showAmt || f8606 !== undefined || f2210 !== undefined || showPenalty || showCareCredit || deductionLines.length > 0;
+  const hasExtras = showAmt || f8606Cards.length > 0 || f2210 !== undefined || showPenalty || showCareCredit || deductionLines.length > 0;
 
   return (
     <>
@@ -298,16 +311,16 @@ export function SummaryCards({
               </div>
             </div>
           )}
-          {f8606 && (
-            <div className="card summary-card" data-testid="summary-form8606-card">
-              <div className="label">Form 8606 Roth Conversion</div>
-              <div className="value">{formatUsd(f8606.taxableConversionCents)}</div>
+          {f8606Cards.map(({ testId, label, data }) => (
+            <div key={testId} className="card summary-card" data-testid={testId}>
+              <div className="label">{label}</div>
+              <div className="value">{formatUsd(data.taxableConversionCents)}</div>
               <div className="meta">
-                Taxable · {(f8606.proRataNontaxableRatio * 100).toFixed(1)}% nontaxable · Basis left{" "}
-                {formatUsd(f8606.remainingBasisCarryforwardCents)}
+                Taxable · {(data.proRataNontaxableRatio * 100).toFixed(1)}% nontaxable · Basis left{" "}
+                {formatUsd(data.remainingBasisCarryforwardCents)}
               </div>
             </div>
-          )}
+          ))}
           {f2210 && (
             <div className="card summary-card" data-testid="summary-form2210-card">
               <div className="label">Form 2210 Safe Harbor</div>
@@ -338,7 +351,8 @@ export function SummaryCards({
             </div>
           )}
           {deductionLines.map(({ kind, line, cents }) => {
-            const [testId, label, meta] = DEDUCTION_CARDS[kind];
+            const [testId, defaultLabel, meta] = DEDUCTION_CARDS[kind];
+            const label = kind === "qbi" && federal.qbiAboveThreshold ? "QBI Deduction (Form 8995-A)" : defaultLabel;
             return (
               <div key={kind} className="card summary-card" data-testid={testId}>
                 <div className="label">{label}</div>

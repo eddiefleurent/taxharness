@@ -64,9 +64,9 @@ export {
   type CrossCheckReport,
   type CrossCheckStatus,
   compareAgainstFiled1040,
-  FILED_1040_LINE_SPECS,
   type Filed1040LineKey,
   type Filed1040Lines,
+  form1040CrossCheckLineSpecs,
   type TaxReturnResult,
 } from "./cross-check-1040.js";
 export {
