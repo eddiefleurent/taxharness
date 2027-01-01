@@ -3,7 +3,7 @@ import { parseReturnJson } from "../security/json-guard.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../workspace/local-limits.js";
 import { stopActiveUiBridge, UI_BRIDGE_TOOLS } from "./bridge/tools.js";
 import { isRecord } from "./core/result.js";
-import { handleMcpRequestAsync, INVALID_REQUEST, MCP_TOOLS, type McpToolDefinition, PARSE_ERROR } from "./core/server.js";
+import { handleMcpRequest, handleMcpRequestAsync, INVALID_REQUEST, MCP_TOOLS, type McpToolDefinition, PARSE_ERROR } from "./core/server.js";
 import { compactToolDefinitions } from "./core/tool-list.js";
 import { LOCAL_INGEST_TOOL } from "./ingest/tool.js";
 import { LOCAL_STDIO_MAX_BYTES, withLocalInputPathSchema } from "./io/local-input.js";
@@ -127,18 +127,12 @@ export function runStdioServer(
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let shuttingDown = false;
   let stdinEnded = false;
-  let controlChain: Promise<void> = Promise.resolve();
   const pendingFrames = new WeakMap<Buffer, QueuedFrame>();
   const activeControllers = new Map<RequestCancelKey, QueuedFrame>();
   let activeEntry: QueuedFrame | undefined;
-  const runControl = (task: () => Promise<void> | void): void => {
-    controlChain = controlChain.then(task).catch(() => undefined);
-  };
   const dispatchControl = (parsed: unknown): void => {
-    runControl(async () => {
-      const response = await handleMcpRequestAsync(parsed, requestContext);
-      if (response !== null) writeResponse(response);
-    });
+    const response = handleMcpRequest(parsed, requestContext);
+    if (response !== null) writeResponse(response);
   };
   const processQueuedFrame = async (frame: Buffer): Promise<void> => {
     const entry = pendingFrames.get(frame);
@@ -162,12 +156,10 @@ export function runStdioServer(
     }
   };
   const rejectOversized = (): void => {
-    runControl(() => {
-      writeResponse({
-        jsonrpc: "2.0",
-        id: null,
-        error: { code: INVALID_REQUEST, message: "Invalid Request: message exceeds maximum size." },
-      });
+    writeResponse({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: INVALID_REQUEST, message: "Invalid Request: message exceeds maximum size." },
     });
   };
   const queue = createBoundedFrameQueue({
@@ -187,9 +179,7 @@ export function runStdioServer(
     try {
       line = decoder.decode(bytes);
     } catch {
-      runControl(() => {
-        writeResponse({ jsonrpc: "2.0", id: null, error: { code: PARSE_ERROR, message: "Parse error: invalid UTF-8." } });
-      });
+      writeResponse({ jsonrpc: "2.0", id: null, error: { code: PARSE_ERROR, message: "Parse error: invalid UTF-8." } });
       return;
     }
     const trimmed = line.trim();
@@ -198,9 +188,7 @@ export function runStdioServer(
     try {
       parsed = parseReturnJson(trimmed, LOCAL_STDIO_MAX_BYTES);
     } catch {
-      runControl(() => {
-        writeResponse({ jsonrpc: "2.0", id: null, error: { code: PARSE_ERROR, message: "Parse error: invalid JSON." } });
-      });
+      writeResponse({ jsonrpc: "2.0", id: null, error: { code: PARSE_ERROR, message: "Parse error: invalid JSON." } });
       return;
     }
     if (!isRecord(parsed) || parsed.jsonrpc !== "2.0" || typeof parsed.method !== "string" || parsed.method.length === 0) {
@@ -238,7 +226,7 @@ export function runStdioServer(
     process.stdin.pause();
     activeEntry?.controller.abort();
     void (async () => {
-      await raceTimeout(Promise.all([queue.drain(), controlChain]), SHUTDOWN_DRAIN_MS);
+      await raceTimeout(queue.drain(), SHUTDOWN_DRAIN_MS);
       await raceTimeout(
         stopActiveUiBridge().catch(() => undefined),
         SHUTDOWN_BRIDGE_MS,
@@ -254,7 +242,7 @@ export function runStdioServer(
   process.stdin.on("end", () => {
     stdinEnded = true;
     if (!shuttingDown) framer.flush();
-    void Promise.all([queue.drain(), controlChain]).then(async () => {
+    void queue.drain().then(async () => {
       await stopActiveUiBridge();
     });
   });

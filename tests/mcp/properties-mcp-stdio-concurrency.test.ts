@@ -353,4 +353,52 @@ describe("MCP stdio control-plane bypass, cancellation, and tool-lane serializat
       { numRuns: 25 },
     );
   });
+
+  it("completes pipelined control-plane and invalid frames in arrival order before trailing tools/call frames", async () => {
+    const server = spawnStdioServer();
+    try {
+      const controlMethods = ["ping", "tools/list", "resources/list", "prompts/list"] as const;
+      await fc.assert(
+        fc.asyncProperty(fc.array(fc.constantFrom(...controlMethods, "invalid-id"), { minLength: 2, maxLength: 6 }), async (kinds) => {
+          const baseCount = server.responses.length;
+          const prefix = `pipe-${baseCount}`;
+          const expectedIds: Array<string | null> = [];
+          const lines: string[] = [];
+          for (let i = 0; i < kinds.length; i += 1) {
+            const kind = kinds[i];
+            if (kind === "invalid-id") {
+              lines.push(JSON.stringify({ jsonrpc: "2.0", id: true, method: "tools/list" }));
+              expectedIds.push(null);
+            } else {
+              const id = `${prefix}-ctrl-${i}`;
+              lines.push(JSON.stringify({ jsonrpc: "2.0", id, method: kind }));
+              expectedIds.push(id);
+            }
+          }
+          const toolId = `${prefix}-tool`;
+          lines.push(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: toolId,
+              method: "tools/call",
+              params: { name: "taxharness_tool_search", arguments: { category: "ui" } },
+            }),
+          );
+          expectedIds.push(toolId);
+
+          server.sendRaw(`${lines.join("\n")}\n`);
+          const all = await server.waitForCount(baseCount + expectedIds.length, 10_000);
+          const slice = all.slice(baseCount, baseCount + expectedIds.length);
+          expect(slice.map((entry) => entry.msg.id)).toEqual(expectedIds);
+        }),
+        { numRuns: 10 },
+      );
+
+      const exitCode = await server.closeAndWait();
+      expect(exitCode).toBe(0);
+      expect(server.stderr()).toBe("");
+    } finally {
+      server.child.kill("SIGKILL");
+    }
+  }, 20_000);
 });
