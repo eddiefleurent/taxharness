@@ -1,5 +1,6 @@
 import { isRecord } from "../../tax/core/guards.js";
 import { taxInputJsonSchema } from "../core/input-diagnostics.js";
+import { parseSchemaPath, resolveObjectKeysForPath } from "../core/schema-path.js";
 
 interface PatchIssue {
   path: string;
@@ -14,81 +15,6 @@ const PATCH_OP_EXAMPLES = {
 } as const;
 
 const MAX_DIAGNOSTIC_FIELDS = 10;
-
-function branchSchemas(schema: Record<string, unknown>): Record<string, unknown>[] {
-  const raw = Array.isArray(schema.anyOf) ? schema.anyOf : Array.isArray(schema.oneOf) ? schema.oneOf : [];
-  return raw.filter(isRecord);
-}
-
-function unwrapArrayItems(schema: unknown): unknown {
-  if (!isRecord(schema)) return undefined;
-  if (schema.type === "array" && isRecord(schema.items)) return schema.items;
-  for (const branch of branchSchemas(schema)) {
-    if (branch.type === "array" && isRecord(branch.items)) return branch.items;
-  }
-  return undefined;
-}
-
-function objectPropertyKeys(schema: unknown): string[] {
-  if (!isRecord(schema)) return [];
-  if (isRecord(schema.properties)) return Object.keys(schema.properties);
-  const keys = new Set<string>();
-  for (const branch of branchSchemas(schema)) {
-    if (isRecord(branch.properties)) {
-      for (const key of Object.keys(branch.properties)) keys.add(key);
-    }
-  }
-  return [...keys];
-}
-
-function childPropertySchema(schema: unknown, key: string): unknown {
-  if (!isRecord(schema)) return undefined;
-  if (isRecord(schema.properties) && Object.hasOwn(schema.properties, key)) return schema.properties[key];
-  for (const branch of branchSchemas(schema)) {
-    if (isRecord(branch.properties) && Object.hasOwn(branch.properties, key)) return branch.properties[key];
-  }
-  return undefined;
-}
-
-function resolveObjectKeysForPath(
-  rootProps: Record<string, unknown>,
-  segments: readonly string[],
-): { label: string; keys: string[] } | null {
-  const topField = segments[0];
-  if (!topField || !Object.hasOwn(rootProps, topField)) return null;
-  let node: unknown = rootProps[topField];
-  const labelParts: string[] = [topField];
-  let lastLabel: string | null = null;
-  let lastKeys: string[] = [];
-
-  const capture = (current: unknown, label: string) => {
-    const items = unwrapArrayItems(current);
-    const keys = items !== undefined ? objectPropertyKeys(items) : objectPropertyKeys(current);
-    if (keys.length > 0) {
-      lastLabel = label;
-      lastKeys = keys;
-    }
-  };
-
-  capture(node, topField);
-  for (const segment of segments.slice(1)) {
-    if (/^\d+$/.test(segment)) {
-      const items = unwrapArrayItems(node);
-      if (items === undefined) break;
-      node = items;
-      capture(node, labelParts.join("."));
-      continue;
-    }
-    const items = unwrapArrayItems(node);
-    const container = items !== undefined ? items : node;
-    const child = childPropertySchema(container, segment);
-    if (child === undefined) break;
-    node = child;
-    labelParts.push(segment);
-    capture(node, labelParts.join("."));
-  }
-  return lastLabel !== null && lastKeys.length > 0 ? { label: lastLabel, keys: lastKeys } : null;
-}
 
 export function invalidOperationsExtra(issues: readonly PatchIssue[], revision: number): Record<string, unknown> {
   return {
@@ -108,6 +34,17 @@ export function applyFailureExtra(issues: readonly PatchIssue[], revision: numbe
   };
 }
 
+function leadingValidPath(rawPath: string): string | null {
+  const parts = rawPath.split(".");
+  let prefix: string | null = null;
+  for (let count = 1; count <= parts.length; count += 1) {
+    const candidate = parts.slice(0, count).join(".");
+    if (parseSchemaPath(candidate) === null) break;
+    prefix = candidate;
+  }
+  return prefix;
+}
+
 export function validationFailureExtra(issues: readonly PatchIssue[], revision: number): Record<string, unknown> {
   const schema = taxInputJsonSchema();
   const rootProps = isRecord(schema.properties) ? schema.properties : {};
@@ -116,14 +53,17 @@ export function validationFailureExtra(issues: readonly PatchIssue[], revision: 
   const validKeys: Record<string, string[]> = {};
 
   for (const issue of issues) {
-    const segments = issue.path.split(".").filter((segment) => segment.length > 0);
-    const topField = segments[0];
-    if (!topField || !Object.hasOwn(rootProps, topField)) continue;
+    const path = leadingValidPath(issue.path);
+    if (path === null) continue;
+    const steps = parseSchemaPath(path);
+    const first = steps?.[0];
+    if (first?.kind !== "property" || !Object.hasOwn(rootProps, first.name)) continue;
+    const topField = first.name;
     if (!seenFields.has(topField) && failingFields.length < MAX_DIAGNOSTIC_FIELDS) {
       seenFields.add(topField);
       failingFields.push(topField);
     }
-    const resolved = resolveObjectKeysForPath(rootProps, segments);
+    const resolved = resolveObjectKeysForPath(rootProps, path);
     if (resolved && !Object.hasOwn(validKeys, resolved.label) && Object.keys(validKeys).length < MAX_DIAGNOSTIC_FIELDS) {
       validKeys[resolved.label] = resolved.keys;
     }
