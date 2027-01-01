@@ -126,7 +126,7 @@ const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> 
     `Roll a prior-year return forward and verify what carried over.${year}`,
     "Never send SSNs or taxpayer PII. This workflow needs local stdio MCP.",
     "Step 1: call taxharness_hub_list and pick the prior-year return. Confirm with the human that it matches what was actually filed.",
-    "Step 2: call taxharness_hub_manage with action roll_forward and the parent workspace (taxharness_roll_forward does the same for standalone workspaces).",
+    "Step 2: call taxharness_hub_manage with action roll_forward and the parent workspace. For standalone workspaces, call taxharness_roll_forward with workspace or targetWorkspace set to the new target being created and rollForwardFrom or sourceWorkspace set to the existing source return.",
     "Step 3: call taxharness_hub_lineage on the new workspace. Review the lineage diff and timeline. If lineage.stale or parentHeadChanged is true, the parent changed after roll-forward: report each delta and roll forward again before relying on balances.",
     "Step 4: call taxharness_workspace_status with includeInput. Go through each carryoverLedger balance and warning with the human against last year's filed forms. If a balance is wrong, correct the prior-year return and roll forward again.",
     "Step 5: ask the human whether filing status, state and dependents changed. Collect this year's documents, then follow the folder_to_filed prompt from its structured-files step.",

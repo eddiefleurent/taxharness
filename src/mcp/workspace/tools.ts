@@ -1,8 +1,6 @@
 import { maskAccountIds, restoreMaskedAccountIds } from "../../redaction/index.js";
 import { carryForwardConfirmations } from "../../workspace/confirmations.js";
 import { isRecord } from "../../workspace/fs-safe.js";
-import { HubNotFoundError, HubRuleError, LabelSchema, readHubIndexAt } from "../../workspace/hub.js";
-import { rollForwardHubReturn } from "../../workspace/lineage.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
 import { sanitizeStoreError, storeErrorFlags } from "../../workspace/lock.js";
 import { applyOperations, parseOperations } from "../../workspace/patch.js";
@@ -13,7 +11,6 @@ import {
   defaultWorkspaceRoot,
   readHead,
   resolveWorkspaceRef,
-  WORKSPACE_ID_PATTERN,
   withWorkspaceLock,
   workspaceState,
   writeHead,
@@ -45,6 +42,7 @@ import { exportWorkspaceCarryforward, exportWorkspaceSnapshot } from "./export.j
 import { dispatchHubTool, HUB_TOOL_NAMES } from "./hub.js";
 import { compactMutationPayload, compactOpenPayload } from "./mutation-response.js";
 import { applyFailureExtra, invalidOperationsExtra, validationFailureExtra } from "./patch-diagnostics.js";
+import { dispatchRollForwardWorkspace } from "./roll-forward.js";
 import {
   commitSidecarReconciliationUnlocked,
   dispatchLocalInterviewTool,
@@ -59,7 +57,7 @@ import {
 export { WORKSPACE_TOOL_NAMES, WORKSPACE_TOOLS } from "./defs.js";
 export { LEDGER_REVIEW, statusPayload } from "./status-payload.js";
 
-import { LEDGER_REVIEW, statusPayload } from "./status-payload.js";
+import { statusPayload } from "./status-payload.js";
 
 export interface WorkspaceToolOptions {
   root?: string;
@@ -289,37 +287,8 @@ export async function dispatchWorkspaceTool(
         if (!resolved.ok) return fail(resolved.error);
         return await amendReturn(resolved.args);
       }
-      case "taxharness_roll_forward": {
-        if (typeof cleanArgs.workspace !== "string" || typeof cleanArgs.rollForwardFrom !== "string" || Object.keys(cleanArgs).length !== 2)
-          return fail("Supply only a new workspace and rollForwardFrom source.");
-        const parentId = cleanArgs.rollForwardFrom;
-        if (WORKSPACE_ID_PATTERN.test(parentId)) {
-          try {
-            if (readHubIndexAt(root).returns.some((entry) => entry.workspaceId === parentId)) {
-              const label = LabelSchema.safeParse(cleanArgs.workspace);
-              if (!label.success) return fail("Invalid label for rolled-forward hub return.");
-              const { entry, preview } = rollForwardHubReturn(root, parentId, { label: label.data, now: now() });
-              const { sourceYear, targetYear, rows, totals, warnings, digest, seed } = preview;
-              const continuity = {
-                sourceYear,
-                provenance: "prior_workspace",
-                expectedDocuments: seed.carryoverLedger?.expectedDocuments?.length ?? 0,
-                warningCount: warnings.length,
-                review: LEDGER_REVIEW,
-              };
-              const summary = { sourceYear, targetYear, rows, totals, warnings, digest };
-              return toolResult({ created: true, workspace: entry.workspaceId, revision: 1, entry, preview: summary, continuity });
-            }
-          } catch (err) {
-            if (err instanceof HubNotFoundError || err instanceof HubRuleError) return fail(err.message);
-            throw err;
-          }
-        }
-        const result = await openWorkspace(cleanArgs, root, now);
-        if (result.isError || !result.structuredContent) return fail("Cannot create next-year draft. Verify source and unused target.");
-        const { created, revision, continuity } = result.structuredContent;
-        return toolResult({ created, revision, continuity });
-      }
+      case "taxharness_roll_forward":
+        return await dispatchRollForwardWorkspace(cleanArgs, root, now, openWorkspace);
       case "taxharness_workspace_open":
         return await openWorkspace(cleanArgs, root, now);
       case "taxharness_workspace_patch":

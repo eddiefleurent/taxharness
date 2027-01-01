@@ -466,7 +466,7 @@ describe("MCP Last-Mile Filing Bridge", () => {
     });
     const httpCallBody = (await httpCallRes.json()) as { result: McpToolCallResult };
     expect(httpCallBody.result.isError).toBe(true);
-    expect(httpCallBody.result.content[0]?.text).toContain("Unknown tool");
+    expect(httpCallBody.result.content[0]?.text).toContain("Unknown TaxHarness tool. Use tools/list to find exact tool names.");
 
     const tempDir = mkdtempSync(join(tmpdir(), "taxharness-filing-packet-"));
     try {

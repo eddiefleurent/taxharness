@@ -13,6 +13,7 @@ export type HeadlessClient = Awaited<ReturnType<typeof startHeadless>>;
 
 export interface StartHeadlessOptions {
   readonly cwd?: string;
+  readonly toolMode?: "compact" | "full";
 }
 
 export async function startHeadless(dir: string, calls: string[], options: StartHeadlessOptions = {}) {
@@ -25,7 +26,7 @@ export async function startHeadless(dir: string, calls: string[], options: Start
       TMPDIR: dir,
       TAXHARNESS_WORKSPACE_DIR: join(dir, "workspaces"),
       TAXHARNESS_MCP_HEADLESS: "1",
-      TAXHARNESS_MCP_TOOL_MODE: "full",
+      TAXHARNESS_MCP_TOOL_MODE: options.toolMode ?? "full",
     },
     stdio: ["pipe", "pipe", "pipe"],
   });
