@@ -205,7 +205,12 @@ describe("MCP agent composability and input-shape ergonomics", () => {
       fc.property(fc.integer({ min: 0, max: 500_000 }), fc.integer({ min: 0, max: 500_000 }), (refundCents, amountOwedCents) => {
         const result = dispatchFilingToolCall("taxharness_reconcile_external", {
           input,
-          external: { federal, states: [{ code: "NC", totalTaxCents: state.totalTaxCents, refundCents, amountOwedCents }] },
+          external: {
+            federal,
+            states: [
+              { code: "NC", totalTaxCents: state.totalTaxCents, withholdingCents: state.withholdingCents, refundCents, amountOwedCents },
+            ],
+          },
         });
         expect(result?.isError, result?.content[0]?.text).not.toBe(true);
         const payload = payloadOf<{ stateDiffs: Array<{ field: string; externalCents: number }> }>(result!);
