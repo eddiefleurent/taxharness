@@ -27,6 +27,7 @@ import { summarizeMultiStateReturns } from "../../tax/states/client.js";
 import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { validateOutputDir } from "../../workspace/fs-safe.js";
 import { findLocalFormsDir, loadLocalTemplate } from "../../workspace/local-templates.js";
+import { invalidTaxInputResult, labelsFrom, parseTaxInput } from "../core/parse-input.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { toolResult } from "../core/result.js";
 import {
@@ -35,8 +36,7 @@ import {
   extractionReviewReasons,
   pendingExtractionReviews,
 } from "../core/review-queue.js";
-import { type ComplexityLimits, collectCallerLabels, exceedsComplexityLimits, sanitizeIssues } from "../core/sanitize.js";
-import { parseTaxInput } from "../core/tools.js";
+import { type ComplexityLimits, exceedsComplexityLimits } from "../core/sanitize.js";
 import { applyFilerToFederalPacket, applyFilerToFederalPacketWithForm8949 } from "../filer/fields.js";
 import { type FilerIdentity, parseFiler } from "../filer/input.js";
 import { commitWrittenFiles, rollbackWrittenFiles, type WrittenFile, writePdfExclusive } from "../io/local-fs.js";
@@ -117,13 +117,8 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
   }
   if (!isRecord(rawArgs)) return toolResult({ error: "Invalid params: expected object." }, true);
 
-  const rawLabelSet = new Set<string>();
-  collectCallerLabels(rawArgs.input, rawLabelSet);
-  const rawLabels = [...rawLabelSet].sort((a, b) => b.length - a.length);
   const parsed = parseTaxInput(rawArgs.input, limits);
-  if (!parsed.ok) {
-    return toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, rawLabels) }, true);
-  }
+  if (!parsed.ok) return invalidTaxInputResult(parsed.issues, labelsFrom(rawArgs.input));
 
   const filerParse = parseFiler(rawArgs.filer);
   if (!filerParse.ok) return toolResult({ error: filerParse.error }, true);

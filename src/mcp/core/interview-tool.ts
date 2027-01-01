@@ -12,10 +12,10 @@ import {
 } from "../../tax/index.js";
 import { safeKeyLabel } from "./input-diagnostics.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
-import { labelsFrom, parseTaxInput } from "./parse-input.js";
+import { invalidTaxInputResult, labelsFrom, parseTaxInput } from "./parse-input.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { toolResult } from "./result.js";
-import { type ComplexityLimits, sanitizeIssues } from "./sanitize.js";
+import type { ComplexityLimits } from "./sanitize.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
 export const INTERVIEW_TOOL: McpToolDefinition = {
@@ -75,9 +75,7 @@ export function dispatchInterview(rawArgs: unknown, limits?: ComplexityLimits): 
     return toolResult({ error: "Provide either prior or prior1040Text, not both." }, true);
   }
   const parsed = parseTaxInput(args.data.input, limits);
-  if (!parsed.ok) {
-    return toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, labelsFrom(args.data.input)) }, true);
-  }
+  if (!parsed.ok) return invalidTaxInputResult(parsed.issues, labelsFrom(args.data.input));
   let prior = args.data.prior;
   if (args.data.prior1040Text !== undefined) {
     const parsedPrior = parsePriorYear1040Text(args.data.prior1040Text);

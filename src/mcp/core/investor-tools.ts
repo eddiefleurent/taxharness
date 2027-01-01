@@ -16,7 +16,7 @@ import {
   washSaleChainComplexityWarning,
 } from "../../tax/index.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
-import { labelsFrom, parseTaxInput } from "./parse-input.js";
+import { invalidTaxInputResult, labelsFrom, parseTaxInput } from "./parse-input.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { isRecord, toolResult } from "./result.js";
 import {
@@ -25,7 +25,6 @@ import {
   createDiagnosticSanitizer,
   exceedsComplexityLimits,
   sanitizeDiagnostics,
-  sanitizeIssues,
 } from "./sanitize.js";
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 import { printedWashSaleCents } from "./wash-sale-helpers.js";
@@ -262,7 +261,7 @@ function parseInputOrError(
   const parsed = parseTaxInput(rawInput, limits);
   const labels = labelsFrom(rawInput);
   if (!parsed.ok) {
-    return { ok: false, error: toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, labels) }, true) };
+    return { ok: false, error: invalidTaxInputResult(parsed.issues, labels) };
   }
   return { ok: true, data: parsed.data, labels };
 }

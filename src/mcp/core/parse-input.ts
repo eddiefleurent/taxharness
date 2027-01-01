@@ -1,11 +1,22 @@
 import { labelsFrom, parseTaxInput, stripRootSchema } from "../../pipeline/input/parse-input.js";
-
-export { labelsFrom, parseTaxInput, stripRootSchema };
-
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { McpToolCallResult } from "./protocol.js";
 import { isRecord, toolResult } from "./result.js";
 import { type ComplexityLimits, sanitizeIssues } from "./sanitize.js";
+import { type ValidationIssue, validationHintFields } from "./validation-hints.js";
+
+export { labelsFrom, parseTaxInput, stripRootSchema, validationHintFields };
+
+export function invalidTaxInputResult(
+  rawIssues: readonly ValidationIssue[],
+  labels: readonly string[],
+  pathPrefix?: string,
+): McpToolCallResult {
+  const sanitized = sanitizeIssues(rawIssues, labels);
+  const hints = validationHintFields(sanitized);
+  const issues = pathPrefix ? sanitized.map((issue) => ({ ...issue, path: `${pathPrefix}.${issue.path}` })) : sanitized;
+  return toolResult({ error: "Invalid TaxReturnInput", issues, ...hints }, true);
+}
 
 export function prepare(
   rawArgs: unknown,
@@ -15,7 +26,7 @@ export function prepare(
   const rawLabels = labelsFrom(envelope);
   const parsed = parseTaxInput(envelope, limits);
   if (!parsed.ok) {
-    return { ok: false, result: toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, rawLabels) }, true) };
+    return { ok: false, result: invalidTaxInputResult(parsed.issues, rawLabels) };
   }
   return { ok: true, input: parsed.data, labels: labelsFrom(parsed.data) };
 }

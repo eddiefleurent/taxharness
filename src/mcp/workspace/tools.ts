@@ -150,14 +150,15 @@ async function openWorkspace(args: Record<string, unknown>, root: string, now: (
     }
     const { input, sidecar, sidecarWarning } = loadEffectiveWorkspaceInput(loaded.loaded);
     const outcome = evaluateWorkspaceInput(input);
-    if (!outcome.ok) return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.", { issues: outcome.issues });
+    if (!outcome.ok)
+      return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.", validationFailureExtra(outcome.issues));
     const flag = args.repairSidecar === true ? { sidecarRepaired: true } : {};
     return toolResult({ created: false, ...flag, ...statusPayload(loaded.loaded, outcome.evaluation, { sidecarWarning, sidecar, input }) });
   }
   if (initial.input === null)
     return fail("Workspace does not exist; pass input, inputPath, taxYear, or rollForwardFromPacket to create it.");
   const outcome = evaluateWorkspaceInput(initial.input);
-  if (!outcome.ok) return fail("Invalid TaxReturnInput", { issues: outcome.issues });
+  if (!outcome.ok) return fail("Invalid TaxReturnInput", validationFailureExtra(outcome.issues));
   const normalized = normalizeWorkspaceInput(initial.input, outcome.evaluation.data);
   try {
     const record = openInitialWorkspace(ref.value, normalized, initial.snapshot, now());
@@ -278,7 +279,8 @@ function workspaceStatus(args: Record<string, unknown>, root: string, fullAccoun
   if (!loaded.ok) return fail(loaded.error);
   const effective = loadEffectiveWorkspaceInput(loaded.loaded);
   const outcome = evaluateWorkspaceInput(effective.input);
-  if (!outcome.ok) return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.", { issues: outcome.issues });
+  if (!outcome.ok)
+    return fail("Workspace input no longer validates; patch it to a valid TaxReturnInput.", validationFailureExtra(outcome.issues));
   const historyLimit =
     typeof args.historyLimit === "number" && Number.isInteger(args.historyLimit) ? Math.min(Math.max(args.historyLimit, 1), 500) : 20;
   const opts = {

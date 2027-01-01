@@ -11,11 +11,11 @@ import {
   priorSummaryToDiffContext,
 } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
-import { labelsFrom, parseTaxInput } from "./parse-input.js";
+import { invalidTaxInputResult, labelsFrom, parseTaxInput } from "./parse-input.js";
 import type { McpToolCallResult } from "./protocol.js";
 import { isRecord, toolResult } from "./result.js";
 import { diffLines, diffSnapshots, effectiveRateBasisPoints, type LineAmount, snapshotReturn } from "./return-diff.js";
-import { type ComplexityLimits, createDiagnosticSanitizer, sanitizeIssues } from "./sanitize.js";
+import { type ComplexityLimits, createDiagnosticSanitizer } from "./sanitize.js";
 
 type Computed = { data: TaxReturnInput; result: TaxCalculationResult; labels: string[] };
 
@@ -27,11 +27,7 @@ export function compute(
   const parsed = parseTaxInput(raw, limits);
   const labels = labelsFrom(raw);
   if (!parsed.ok) {
-    const issues = sanitizeIssues(parsed.issues, labels).map((issue) => ({
-      ...issue,
-      path: where ? `${where}.${issue.path}` : issue.path,
-    }));
-    return { ok: false, error: toolResult({ error: "Invalid TaxReturnInput", issues }, true) };
+    return { ok: false, error: invalidTaxInputResult(parsed.issues, labels, where) };
   }
   try {
     return { ok: true, value: { data: parsed.data, result: calculateReturn(parsed.data), labels } };
