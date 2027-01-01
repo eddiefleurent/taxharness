@@ -224,8 +224,7 @@ export function calculateTentativeForm6251(
         inputs.deductionUsed === "standard"
           ? 0
           : Math.max(0, sumSafeCents([inputs.deductionCents, -deductionAddBackCents, ...(amtLine3aExcl ? [-amtLine3aExcl] : [])])),
-      amtForm1116MortgageInterestCents: inputs.deductionUsed === "standard" ? 0 : (inputs.form1116Itemized?.mortgageInterestCents ?? 0),
-      amtForm1116InvestmentInterestCents: inputs.deductionUsed === "standard" ? 0 : (inputs.form1116Itemized?.investmentInterestCents ?? 0),
+      itemized: inputs.deductionUsed === "standard" ? undefined : inputs.form1116Itemized,
       amtiCents,
       tentativeMinimumTaxBeforeFtcCents,
       amtStackedExcessCents: sumSafeCents([amtTaxableExcessCents, form2555StackingCents]),
@@ -271,8 +270,7 @@ function evaluateAmtForm1116Baskets(
   ctx: {
     amtGrossAddBackCents: number;
     amtForm1116Line3aDeductionCents: number;
-    amtForm1116MortgageInterestCents: number;
-    amtForm1116InvestmentInterestCents: number;
+    itemized: Form6251Inputs["form1116Itemized"];
     amtiCents: number;
     tentativeMinimumTaxBeforeFtcCents: number;
     amtStackedExcessCents: number;
@@ -295,10 +293,10 @@ function evaluateAmtForm1116Baskets(
         deductionCents: ctx.amtForm1116Line3aDeductionCents,
         worldwideTaxableIncomeCents: ctx.amtiCents,
         regularTaxCents: ctx.tentativeMinimumTaxBeforeFtcCents,
-        ...((ctx.amtForm1116MortgageInterestCents > 0 || ctx.amtForm1116InvestmentInterestCents > 0) && {
+        ...(ctx.itemized && {
           interest: {
-            homeMortgageInterestCents: ctx.amtForm1116MortgageInterestCents,
-            investmentInterestCents: ctx.amtForm1116InvestmentInterestCents,
+            homeMortgageInterestCents: ctx.itemized.mortgageInterestCents,
+            investmentInterestCents: ctx.itemized.investmentInterestCents,
             ...(basket.totalGrossForeignIncomeCents !== undefined && { totalGrossForeignIncomeCents: basket.totalGrossForeignIncomeCents }),
             ...(basket.foreignAssetsCents !== undefined && { foreignAssetsCents: basket.foreignAssetsCents }),
             ...(basket.worldwideTotalAssetsCents !== undefined && { worldwideTotalAssetsCents: basket.worldwideTotalAssetsCents }),

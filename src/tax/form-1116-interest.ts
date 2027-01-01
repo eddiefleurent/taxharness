@@ -83,10 +83,10 @@ export function scaleItemizedInterestForSection68(
   roundRational: LineMath["roundRational"],
 ): number {
   const interestCents = Math.max(0, rawInterestCents);
-  if (interestCents <= 0 || section68ReductionCents <= 0 || itemizedBeforeSection68Cents <= 0) return interestCents;
+  if (itemizedBeforeSection68Cents <= 0) return interestCents;
   const reductionCents = Math.min(
     interestCents,
-    roundRational(BigInt(section68ReductionCents) * BigInt(interestCents), BigInt(itemizedBeforeSection68Cents)),
+    roundRational(BigInt(Math.max(0, section68ReductionCents)) * BigInt(interestCents), BigInt(itemizedBeforeSection68Cents)),
   );
   return sumSafeCents([interestCents, -reductionCents]);
 }
@@ -98,29 +98,31 @@ export function apportionForm1116Interest(
   { line, roundRational }: LineMath,
 ): Form1116InterestApportionment {
   if (!interest) return { line4aInterestCents: 0, line4bInterestCents: 0 };
-  const totalGrossForeignIncomeCents = Math.max(grossForeignIncomeCents, line(Math.max(0, interest.totalGrossForeignIncomeCents ?? 0)));
+  const totalGrossForeignIncomeCents = Math.max(
+    grossForeignIncomeCents,
+    line(interest.totalGrossForeignIncomeCents ?? grossForeignIncomeCents),
+  );
   if (totalGrossForeignIncomeCents <= FORM_1116_INTEREST_DE_MINIMIS_CENTS) {
     return { line4aInterestCents: 0, line4bInterestCents: 0 };
   }
   const homeMortgageInterestCents = line(Math.max(0, interest.homeMortgageInterestCents ?? 0));
   const line4aInterestCents =
-    homeMortgageInterestCents > 0 && grossForeignIncomeCents > 0 && effectiveGrossIncomeCents > 0
+    effectiveGrossIncomeCents > 0
       ? Math.min(
           homeMortgageInterestCents,
           roundRational(BigInt(homeMortgageInterestCents) * BigInt(grossForeignIncomeCents), BigInt(effectiveGrossIncomeCents)),
         )
       : 0;
   const investmentInterestCents = line(Math.max(0, interest.investmentInterestCents ?? 0));
-  const foreignAssetsCents = Math.max(0, interest.foreignAssetsCents ?? 0);
-  const worldwideAssetsInputCents = Math.max(0, interest.worldwideTotalAssetsCents ?? 0);
+  const { foreignAssetsCents: foreignAssetsInputCents = 0, worldwideTotalAssetsCents: worldwideAssetsInputCents = 0 } = interest;
+  const foreignAssetsCents = Math.max(0, foreignAssetsInputCents);
   const effectiveWorldwideAssetsCents = worldwideAssetsInputCents > 0 ? Math.max(foreignAssetsCents, worldwideAssetsInputCents) : 0;
-  const line4bInterestCents =
-    investmentInterestCents > 0 && foreignAssetsCents > 0 && effectiveWorldwideAssetsCents > 0
-      ? Math.min(
-          investmentInterestCents,
-          roundRational(BigInt(investmentInterestCents) * BigInt(foreignAssetsCents), BigInt(effectiveWorldwideAssetsCents)),
-        )
-      : 0;
+  const line4bInterestCents = effectiveWorldwideAssetsCents
+    ? Math.min(
+        investmentInterestCents,
+        roundRational(BigInt(investmentInterestCents) * BigInt(foreignAssetsCents), BigInt(effectiveWorldwideAssetsCents)),
+      )
+    : 0;
   return { line4aInterestCents, line4bInterestCents };
 }
 
@@ -152,6 +154,6 @@ export function buildBasketInterestInputs(
 }
 
 export function hasIncompleteLine4bAssetInputs(input: TaxReturnInput, activeBaskets: readonly Form1116InterestBasketKey[]): boolean {
-  if ((input.worldwideTotalAssetsCents ?? 0) <= 0) return true;
+  if (input.worldwideTotalAssetsCents === undefined || input.worldwideTotalAssetsCents <= 0) return true;
   return activeBaskets.some((basket) => basketForeignAssetsCents(input, basket) === undefined);
 }

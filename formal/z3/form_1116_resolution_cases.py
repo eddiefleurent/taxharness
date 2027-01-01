@@ -226,6 +226,12 @@ def _part_one_specs() -> list[dict]:
             specs.append({"baskets": {name: {"income": income, "adjusted": income, "expenses": expenses, "deduction": deduction}, others[0]: good}})
     for interest in ((0, 0), (1, 0), (0, 1), (2, 2)):
         specs.append({"baskets": {"passive": good}, "interest": interest})
+    for gross, investment, assets in ((500_000, 1, {}), (500_001, 0, {}), (500_001, 1, {}),
+                                      (500_001, 1, {"foreignPassiveAssetsCents": 1, "worldwideTotalAssetsCents": 2})):
+        specs.append({"baskets": {"passive": {"income": gross, "adjusted": gross, "paid": 1}},
+                      "input": assets, "interest": (0, investment)})
+    for line in ("line4a", "line4b"):
+        specs.append({"baskets": {"passive": {"income": 100, "adjusted": 100, line: 101}, "general": good}})
     for lump in (0, 1, 2):
         for schedule_a in (False, True):
             given = {"itemizedDeductionsCents": lump}
@@ -243,6 +249,10 @@ def _part_one_specs() -> list[dict]:
 
 def form_1116_resolution_sync_cases() -> list[dict]:
     specs = [*_routing_specs(), *_amount_specs(), *_cap_specs(), *_vintage_specs(), *_carryback_specs(), *_gain_specs()]
+    assets = {"foreignPassiveAssetsCents": 10, "foreignGeneralAssetsCents": 20, "worldwideTotalAssetsCents": 100}
+    specs.extend({"input": {**assets, **fields}, "ctx": {"foreignTaxPaidCents": 80_000,
+                  "itemizedInterest": {"mortgageInterestCents": 200_000, "investmentInterestCents": 0}}}
+                 for fields in ({"foreignPassiveIncomeCents": 2_000_000}, _MIXED))
     cases = [
         {"kind": "resolve", "mode": mode, "year": 2025, "status": "single", **spec, "ctx": {**_CTX, **spec.get("ctx", {})}}
         for mode in ROUNDING_MODES for spec in specs

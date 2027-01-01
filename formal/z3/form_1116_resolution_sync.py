@@ -88,6 +88,7 @@ class Resolution:
             self.paid_raw if name == "passive" else self.paid[name], IntVal(income), self.line18, self.tax, self.mode,
             prior_carryforward=self.prior[name]["amount"] if name in self.prior else IntVal(0),
             worldwide_gross=self.gross, deduction=IntVal(self.ctx["deductionCents"]), related_expenses=IntVal(expenses),
+            home_mortgage_interest=IntVal(self.ctx.get("itemizedInterest", {}).get("mortgageInterestCents", 0)),
             gross_foreign=gross_foreign, qdcg=self._gain_facts(name),
         )
         values = concrete_values({key: row[key] for key in FORM_1116_OUTPUT_KEYS})
@@ -127,6 +128,8 @@ class Resolution:
             **{key: basket[key] for key in ("priorCarryforwardCents", "relatedExpensesCents", "grossForeignIncomeCents")},
             "foreignIncomeCents": basket["foreignPassiveIncomeCents"],
             "totalGrossForeignIncomeCents": total_gross,
+            **({"worldwideTotalAssetsCents": self.input["worldwideTotalAssetsCents"]} if "worldwideTotalAssetsCents" in self.input else {}),
+            **({"foreignAssetsCents": self.input[f"{INPUT_PREFIX[name]}AssetsCents"]} if f"{INPUT_PREFIX[name]}AssetsCents" in self.input else {}),
             **concrete_values({"foreignTaxPaidCents": paid, "worldwideGrossIncomeCents": self.gross, "gainCents": gain["foreignQdcg"] if gain else -1}),
         }
 
@@ -262,6 +265,8 @@ def _part_one(case: dict) -> dict:
     keys = ("income", "expenses", "deduction", "adjusted", "paid", "prior")
     given = [case["baskets"].get(name) for name in CATEGORIES]
     rows = [{**{key: IntVal((basket or {}).get(key, 0)) for key in keys}, "present": BoolVal(basket is not None)} for basket in given]
+    for row, basket in zip(rows, given, strict=True):
+        row["deduction"] += (basket or {}).get("line4a", 0) + (basket or {}).get("line4b", 0)
     review = category_review_model(rows)
     entered = case["input"]
 

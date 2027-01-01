@@ -132,6 +132,24 @@ def resolve_ftc_routing_model(
 
 
 def form_1116_baskets_expected(case: dict) -> dict:
+    if "scale" in case:
+        raw, reduction, total = map(IntVal, case["scale"])
+        base = _max0(raw)
+        share = (2 * base * _max0(reduction) + total) / (2 * total)
+        return concrete_values({"scaled": If(total > 0, _max0(base - share), base)})
+    if "basket" in case:
+        fields = case["assets"]
+        prefix = {"passive": "foreignPassive", "general": "foreignGeneral", "foreignBranch": "foreignBranch", "section951a": "foreignSection951a"}
+        key = prefix[case["basket"]] + "AssetsCents"
+        mortgage = case["itemized"]["mortgageInterestCents"]
+        investment = case["itemized"]["investmentInterestCents"]
+        interest = {"homeMortgageInterestCents": mortgage, "investmentInterestCents": investment, "totalGrossForeignIncomeCents": case["gross"]}
+        if key in fields:
+            interest["foreignAssetsCents"] = fields[key]
+        if "worldwideTotalAssetsCents" in fields:
+            interest["worldwideTotalAssetsCents"] = fields["worldwideTotalAssetsCents"]
+        return {"interest": interest if mortgage + investment > 0 else None,
+                "incomplete": key not in fields or fields.get("worldwideTotalAssetsCents", 0) <= 0}
     mode = case["mode"]
     raw_passive = case.get("foreignPassiveIncomeCents")
     raw_general = case.get("foreignGeneralIncomeCents")

@@ -6,7 +6,15 @@ from common import ROUNDING_MODES
 
 
 def form_1116_baskets_cases() -> list[dict]:
-    cases: list[dict] = []
+    cases = [{"mode": "cents", "scale": values} for values in (
+        (1, 1, 1), (4, 1, 5), (4, 3, 0), (4, -1, 5), (4, 8, 5), (-1, 2, 5), (100, 25, 200),
+    )]
+    assets = {"foreignPassiveAssetsCents": 1, "foreignGeneralAssetsCents": 2, "foreignBranchAssetsCents": 3, "foreignSection951aAssetsCents": 4}
+    for basket in ("passive", "general", "foreignBranch", "section951a"):
+        for mortgage, investment, fields in ((0, 0, assets), (0, 1, {**assets, "worldwideTotalAssetsCents": 0}),
+                                              (1, 0, {**assets, "worldwideTotalAssetsCents": 1}), (1, 1, {"worldwideTotalAssetsCents": 10})):
+            cases.append({"mode": "cents", "year": 2025, "status": "single", "basket": basket, "assets": fields, "gross": 600_000,
+                          "itemized": {"mortgageInterestCents": mortgage, "investmentInterestCents": investment}})
     for mode in ROUNDING_MODES:
         for spec in (
             # Direct credit path: below cap, above cap, and blocked by prior carryforward.

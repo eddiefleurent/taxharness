@@ -93,7 +93,7 @@ def _ordered_multi_item() -> dict[str, list[str]]:
         "src/tax/form-1116-interest.ts": [
             "export const FORM_1116_INTEREST_DE_MINIMIS_CENTS = 500_000;",
             "export function scaleItemizedInterestForSection68(",
-            "roundRational(BigInt(section68ReductionCents) * BigInt(interestCents), BigInt(itemizedBeforeSection68Cents)),",
+            "roundRational(BigInt(Math.max(0, section68ReductionCents)) * BigInt(interestCents), BigInt(itemizedBeforeSection68Cents)),",
             "export function apportionForm1116Interest(",
             "if (totalGrossForeignIncomeCents <= FORM_1116_INTEREST_DE_MINIMIS_CENTS) {",
             "roundRational(BigInt(homeMortgageInterestCents) * BigInt(grossForeignIncomeCents), BigInt(effectiveGrossIncomeCents)),",

@@ -84,6 +84,12 @@ SEPARATE = {
 ITEMIZED = {"deductionUsed": "itemized", "deductionCents": 3_000_000, "saltCappedCents": 1_000_000, "otherTaxesCents": 50_000, "section68ReductionCents": 20_000}
 GAINS = {"netCapitalGainCents": 12_000_000, "unrecapturedSection1250GainCents": 2_000_000, "rate28GainCents": 1_000_000, "scheduleDLine10Cents": 9_000_000}
 TENTATIVE = (
+    *[return_facts(
+        **deductions, form1116Itemized={"mortgageInterestCents": 0, "investmentInterestCents": 100_000},
+        amtForm1116Baskets={"passive": {**basket(300_000, 400_000), "totalGrossForeignIncomeCents": 600_000,
+                                        "foreignAssetsCents": 200_000, "worldwideTotalAssetsCents": 800_000},
+                            "general": basket(10_000, 200_000)},
+    ) for deductions in ({}, ITEMIZED)],
     return_facts(amtForm1116Baskets=SEPARATE), return_facts(amtForm1116Baskets={}), return_facts(),
     *[return_facts(amtForm1116Baskets={name: row}) for name, row in SEPARATE.items()],
     return_facts(amtForm1116Baskets={"passive": basket(7_296_000, 40_000_000, 0), "general": basket(1, 5_000_000, 0)}),
