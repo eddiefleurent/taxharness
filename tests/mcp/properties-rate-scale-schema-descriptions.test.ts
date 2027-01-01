@@ -4,6 +4,7 @@ import { handleMcpRequest, type JsonRpcSuccessResponse, type McpToolCallResult }
 import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
 import { resolveStdioTools } from "../../src/mcp/server.js";
 import { DISCOVERY_TOOLS } from "../../src/mcp/tool-discovery.js";
+import { RATIO_ABOVE_ONE_STATES } from "../../src/tax/core/schemas.js";
 
 type Json = Record<string, unknown>;
 type TemplateMode = "compact" | "full" | "raw";
@@ -127,7 +128,8 @@ describe("rate, percentage, and ratio scale guidance in template and schemas", (
         const ratio = walkSchema(record(payload.fieldSchemas).partYearStates, ["items", "properties", "apportionmentRatio"]);
         const description = fieldDescription(ratio, `partYearStates.apportionmentRatio(${mode})`);
         expect(description).toMatch(/>1 allowed/i);
-        expect(description).toMatch(/NY/);
+        const mentionedStates = [...new Set(description.match(/\b[A-Z]{2}\b/g) ?? [])].sort();
+        expect(mentionedStates).toEqual([...RATIO_ABOVE_ONE_STATES].sort());
       }),
       { numRuns: 6 },
     );

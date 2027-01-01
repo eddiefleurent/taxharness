@@ -70,7 +70,7 @@ export const StateResidencySchema = z
       .number()
       .min(0)
       .optional()
-      .describe("Fraction of income sourced to this state (0..1; >1 allowed only for NY/NC). Omit or set 1 for full_year."),
+      .describe("Fraction of income sourced to this state (0..1; >1 allowed only for CO, NC, NJ, NY). Omit or set 1 for full_year."),
     stateSourceIncomeCents: CentsSchema.optional().describe(
       "State-sourced income in integer cents for part-year or nonresident apportionment. For North and South Carolina enter gross income before federal adjustments, leaving out Social Security, state tax refunds and US Treasury interest.",
     ),
