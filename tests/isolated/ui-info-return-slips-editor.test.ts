@@ -1,7 +1,8 @@
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
+import type { Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
@@ -130,54 +131,62 @@ describe("info-return slip editor rendering and routing", () => {
     expect(html.split("Both of us").length - 1).toBe(1);
   });
 
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
   it("focuses the Form 1099-K isPersonalOrNonBusiness checkbox directly when clicking its review link", async () => {
-    vi.useFakeTimers();
-    const win = new Window({ url: "http://localhost:5173/" });
-    vi.stubGlobal("window", win);
-    vi.stubGlobal("document", win.document);
-    vi.stubGlobal("HTMLElement", win.HTMLElement);
-    vi.stubGlobal("HTMLDetailsElement", win.HTMLDetailsElement);
-    vi.stubGlobal("HTMLInputElement", win.HTMLInputElement);
-    vi.stubGlobal("HTMLButtonElement", win.HTMLButtonElement);
-    vi.stubGlobal("CustomEvent", win.CustomEvent);
-    vi.stubGlobal("Event", win.Event);
-    vi.stubGlobal("MouseEvent", win.MouseEvent);
-    vi.stubGlobal("Node", win.Node);
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    Object.defineProperty(win, "setTimeout", { value: globalThis.setTimeout, configurable: true });
-
-    const { createRoot } = await import("react-dom/client");
-    const container = document.createElement("div");
-    document.body.appendChild(container);
-    const root = createRoot(container);
-    const missed: string[] = [];
-    const succeeded: string[] = [];
-    win.addEventListener(REVIEW_JUMP_MISSED_EVENT, (event) => {
-      const detail = (event as unknown as { detail?: { anchor?: string } }).detail;
-      missed.push(String(detail?.anchor ?? ""));
-    });
-    win.addEventListener(REVIEW_JUMP_SUCCEEDED_EVENT, (event) => {
-      const detail = (event as unknown as { detail?: { anchor?: string } }).detail;
-      succeeded.push(String(detail?.anchor ?? ""));
-    });
-
-    const input: TaxReturnInputDraft = {
-      ...BASE,
-      form1099Ks: [{ id: "k1", payerName: "Payment Processor", box1aGrossAmountCents: dollars(8_000) }],
-    };
-    const result = calculateReturn(input);
-    const readiness = filingReadiness(input, result);
-    const queue = buildReviewQueue({ input, result, readiness, openFindings: [], audit: [], importWarnings: [] });
-    const itemIndex = queue.items.findIndex((entry) => entry.code === "FORM_1099K_CLASSIFICATION_REVIEW");
-    expect(itemIndex).toBeGreaterThanOrEqual(0);
-    const item = queue.items[itemIndex];
-    const expectedAnchor = fieldAnchorId("form1099Ks", 0, "isPersonalOrNonBusiness");
-    expect(item?.anchor).toBe(expectedAnchor);
-
-    const noop = () => undefined;
+    let win: Window | null = null;
+    let root: Root | null = null;
     try {
+      vi.useFakeTimers();
+      win = new Window({ url: "http://localhost:5173/" });
+      vi.stubGlobal("window", win);
+      vi.stubGlobal("document", win.document);
+      vi.stubGlobal("HTMLElement", win.HTMLElement);
+      vi.stubGlobal("HTMLDetailsElement", win.HTMLDetailsElement);
+      vi.stubGlobal("HTMLInputElement", win.HTMLInputElement);
+      vi.stubGlobal("HTMLButtonElement", win.HTMLButtonElement);
+      vi.stubGlobal("CustomEvent", win.CustomEvent);
+      vi.stubGlobal("Event", win.Event);
+      vi.stubGlobal("MouseEvent", win.MouseEvent);
+      vi.stubGlobal("Node", win.Node);
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+      Object.defineProperty(win, "setTimeout", { value: globalThis.setTimeout, configurable: true });
+
+      const { createRoot } = await import("react-dom/client");
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      root = createRoot(container);
+      const missed: string[] = [];
+      const succeeded: string[] = [];
+      win.addEventListener(REVIEW_JUMP_MISSED_EVENT, (event) => {
+        const detail = (event as unknown as { detail?: { anchor?: string } }).detail;
+        missed.push(String(detail?.anchor ?? ""));
+      });
+      win.addEventListener(REVIEW_JUMP_SUCCEEDED_EVENT, (event) => {
+        const detail = (event as unknown as { detail?: { anchor?: string } }).detail;
+        succeeded.push(String(detail?.anchor ?? ""));
+      });
+
+      const input: TaxReturnInputDraft = {
+        ...BASE,
+        form1099Ks: [{ id: "k1", payerName: "Payment Processor", box1aGrossAmountCents: dollars(8_000) }],
+      };
+      const result = calculateReturn(input);
+      const readiness = filingReadiness(input, result);
+      const queue = buildReviewQueue({ input, result, readiness, openFindings: [], audit: [], importWarnings: [] });
+      const itemIndex = queue.items.findIndex((entry) => entry.code === "FORM_1099K_CLASSIFICATION_REVIEW");
+      expect(itemIndex).toBeGreaterThanOrEqual(0);
+      const item = queue.items[itemIndex];
+      const expectedAnchor = fieldAnchorId("form1099Ks", 0, "isPersonalOrNonBusiness");
+      expect(item?.anchor).toBe(expectedAnchor);
+
+      const noop = () => undefined;
       await act(async () => {
-        root.render(
+        root?.render(
           createElement(
             "div",
             null,
@@ -202,7 +211,7 @@ describe("info-return slip editor rendering and routing", () => {
       const fixButton = container.querySelector(`[data-testid="review-queue-fix-${itemIndex}"]`);
       expect(fixButton).not.toBeNull();
       await act(async () => {
-        if (fixButton instanceof win.HTMLButtonElement) fixButton.click();
+        if (fixButton instanceof win!.HTMLButtonElement) fixButton.click();
         vi.advanceTimersByTime(400);
       });
 
@@ -214,8 +223,9 @@ describe("info-return slip editor rendering and routing", () => {
       expect(succeeded).toEqual([expectedAnchor]);
       expect(missed).toEqual([]);
     } finally {
-      await act(async () => root.unmount());
-      await win.happyDOM.close();
+      if (root) await act(async () => root?.unmount());
+      if (win) await win.happyDOM.close();
+      vi.clearAllTimers();
       vi.useRealTimers();
       vi.unstubAllGlobals();
     }

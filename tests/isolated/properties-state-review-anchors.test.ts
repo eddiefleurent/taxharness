@@ -19,33 +19,16 @@ import { jumpToAnchor, REVIEW_JUMP_MISSED_EVENT, warningAnchor } from "../../src
 
 let activeWindow: Window | null = null;
 let activeRoot: Root | null = null;
-let previousGlobals: {
-  window: unknown;
-  document: unknown;
-  HTMLElement: unknown;
-  HTMLDetailsElement: unknown;
-  CustomEvent: unknown;
-  actEnvironment: unknown;
-} | null = null;
 
 async function setupDom() {
   const win = new Window({ url: "http://localhost/" });
   activeWindow = win;
-  const g = globalThis as Record<string, unknown>;
-  previousGlobals = {
-    window: g.window,
-    document: g.document,
-    HTMLElement: g.HTMLElement,
-    HTMLDetailsElement: g.HTMLDetailsElement,
-    CustomEvent: g.CustomEvent,
-    actEnvironment: g.IS_REACT_ACT_ENVIRONMENT,
-  };
-  g.IS_REACT_ACT_ENVIRONMENT = true;
-  Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
-  Object.defineProperty(globalThis, "document", { value: win.document, configurable: true, writable: true });
-  Object.defineProperty(globalThis, "HTMLElement", { value: win.HTMLElement, configurable: true, writable: true });
-  Object.defineProperty(globalThis, "HTMLDetailsElement", { value: win.HTMLDetailsElement, configurable: true, writable: true });
-  Object.defineProperty(globalThis, "CustomEvent", { value: win.CustomEvent, configurable: true, writable: true });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("document", win.document);
+  vi.stubGlobal("HTMLElement", win.HTMLElement);
+  vi.stubGlobal("HTMLDetailsElement", win.HTMLDetailsElement);
+  vi.stubGlobal("CustomEvent", win.CustomEvent);
   const container = win.document.createElement("div");
   win.document.body.appendChild(container);
   const { createRoot } = await import("react-dom/client");
@@ -55,6 +38,7 @@ async function setupDom() {
 }
 
 afterEach(() => {
+  vi.clearAllTimers();
   vi.useRealTimers();
   if (activeRoot) {
     act(() => {
@@ -64,20 +48,7 @@ afterEach(() => {
   }
   activeWindow?.close();
   activeWindow = null;
-  if (previousGlobals) {
-    const g = globalThis as Record<string, unknown>;
-    g.IS_REACT_ACT_ENVIRONMENT = previousGlobals.actEnvironment;
-    Object.defineProperty(globalThis, "window", { value: previousGlobals.window, configurable: true, writable: true });
-    Object.defineProperty(globalThis, "document", { value: previousGlobals.document, configurable: true, writable: true });
-    Object.defineProperty(globalThis, "HTMLElement", { value: previousGlobals.HTMLElement, configurable: true, writable: true });
-    Object.defineProperty(globalThis, "HTMLDetailsElement", {
-      value: previousGlobals.HTMLDetailsElement,
-      configurable: true,
-      writable: true,
-    });
-    Object.defineProperty(globalThis, "CustomEvent", { value: previousGlobals.CustomEvent, configurable: true, writable: true });
-    previousGlobals = null;
-  }
+  vi.unstubAllGlobals();
 });
 
 function setNativeInputValue(win: Window, input: { dispatchEvent(event: unknown): boolean } | null, value: string): void {

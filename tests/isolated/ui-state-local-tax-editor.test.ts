@@ -1,7 +1,7 @@
 import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
@@ -155,33 +155,16 @@ describe("state and local tax blockers", () => {
 
 let activeWindow: Window | null = null;
 let activeRoot: Root | null = null;
-let previousGlobals: {
-  window: unknown;
-  document: unknown;
-  HTMLElement: unknown;
-  HTMLInputElement: unknown;
-  Event: unknown;
-  actEnvironment: unknown;
-} | null = null;
 
 async function mountStateLocalFields(initial: TaxReturnInputDraft) {
   const win = new Window({ url: "http://localhost/" });
   activeWindow = win;
-  const g = globalThis as Record<string, unknown>;
-  previousGlobals = {
-    window: g.window,
-    document: g.document,
-    HTMLElement: g.HTMLElement,
-    HTMLInputElement: g.HTMLInputElement,
-    Event: g.Event,
-    actEnvironment: g.IS_REACT_ACT_ENVIRONMENT,
-  };
-  g.IS_REACT_ACT_ENVIRONMENT = true;
-  Object.defineProperty(globalThis, "window", { value: win, configurable: true, writable: true });
-  Object.defineProperty(globalThis, "document", { value: win.document, configurable: true, writable: true });
-  Object.defineProperty(globalThis, "HTMLElement", { value: win.HTMLElement, configurable: true, writable: true });
-  Object.defineProperty(globalThis, "HTMLInputElement", { value: win.HTMLInputElement, configurable: true, writable: true });
-  Object.defineProperty(globalThis, "Event", { value: win.Event, configurable: true, writable: true });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("document", win.document);
+  vi.stubGlobal("HTMLElement", win.HTMLElement);
+  vi.stubGlobal("HTMLInputElement", win.HTMLInputElement);
+  vi.stubGlobal("Event", win.Event);
   const container = win.document.createElement("div");
   win.document.body.appendChild(container);
   const { createRoot } = await import("react-dom/client");
@@ -234,16 +217,7 @@ afterEach(() => {
   }
   activeWindow?.close();
   activeWindow = null;
-  if (previousGlobals) {
-    const g = globalThis as Record<string, unknown>;
-    g.IS_REACT_ACT_ENVIRONMENT = previousGlobals.actEnvironment;
-    Object.defineProperty(globalThis, "window", { value: previousGlobals.window, configurable: true, writable: true });
-    Object.defineProperty(globalThis, "document", { value: previousGlobals.document, configurable: true, writable: true });
-    Object.defineProperty(globalThis, "HTMLElement", { value: previousGlobals.HTMLElement, configurable: true, writable: true });
-    Object.defineProperty(globalThis, "HTMLInputElement", { value: previousGlobals.HTMLInputElement, configurable: true, writable: true });
-    Object.defineProperty(globalThis, "Event", { value: previousGlobals.Event, configurable: true, writable: true });
-    previousGlobals = null;
-  }
+  vi.unstubAllGlobals();
 });
 
 describe("StateLocalFields Oregon PFA and NY local residency controls", () => {
