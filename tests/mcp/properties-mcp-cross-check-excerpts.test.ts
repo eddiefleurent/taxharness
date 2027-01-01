@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { dispatchCrossCheck } from "../../src/mcp/core/cross-check-tool.js";
+import { dispatchCrossCheck, MAX_FILED_TEXT_CHARS } from "../../src/mcp/core/cross-check-tool.js";
 import { parseFiled1040LinesFromText } from "../../src/tax/index.js";
 
 const money = (cents: number): string => (cents / 100).toFixed(2);
@@ -72,6 +72,17 @@ describe("cross-check argument guidance", () => {
         expect(payload.hints?.join(" ")).toContain("taxharness_second_opinion");
       }),
       { numRuns: 10, seed: 851 },
+    );
+  });
+
+  it("rejects oversized filedText before scanning it for Schedule C hints", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: MAX_FILED_TEXT_CHARS + 1, max: 400_000 }), (length) => {
+        const filedText = "schedule c ".repeat(Math.ceil(length / 11)).slice(0, length);
+        const payload = errorOf({ input, filedText });
+        expect(payload.error).toBe(`filedText must be a string of at most ${MAX_FILED_TEXT_CHARS} characters.`);
+      }),
+      { numRuns: 5, seed: 853 },
     );
   });
 

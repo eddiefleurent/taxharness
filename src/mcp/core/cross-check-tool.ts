@@ -134,11 +134,14 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
   let filed: McpLines = {};
   const hints: string[] = [];
   let textLineCount = 0;
-  const scheduleCHints = typeof env.data.filedText === "string" && SCHEDULE_C_TEXT.test(env.data.filedText) ? [SCHEDULE_C_HINT] : [];
-  if (env.data.filedText !== undefined) {
-    const text = z.string().max(MAX_FILED_TEXT_CHARS).safeParse(env.data.filedText);
-    if (!text.success) return toolResult({ error: `filedText must be a string of at most ${MAX_FILED_TEXT_CHARS} characters.` }, true);
-    const fromText = parseFiled1040LinesFromText(text.data);
+  const text = env.data.filedText === undefined ? undefined : z.string().max(MAX_FILED_TEXT_CHARS).safeParse(env.data.filedText);
+  if (text !== undefined && !text.success) {
+    return toolResult({ error: `filedText must be a string of at most ${MAX_FILED_TEXT_CHARS} characters.` }, true);
+  }
+  const validText = text?.success ? text.data : undefined;
+  const scheduleCHints = validText !== undefined && SCHEDULE_C_TEXT.test(validText) ? [SCHEDULE_C_HINT] : [];
+  if (validText !== undefined) {
+    const fromText = parseFiled1040LinesFromText(validText);
     textLineCount = Object.keys(fromText).filter((key) => key !== "taxYear").length;
     filed = { ...fromText };
   }
