@@ -231,7 +231,7 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     expect(warningCodes(nonPfa2026)).not.toContain("OR_MULTNOMAH_PFA_2026_RATE_REVIEW");
   });
 
-  it("emits MD_CDCC_AGI_CAP_2026_ESTIMATE near/above cap and no DC_STANDARD_DEDUCTION_2026_ESTIMATE now that the DC standard deduction is confirmed", () => {
+  it("suppresses confirmed Maryland care credit and DC standard deduction warnings", () => {
     const care = {
       federalDependentCredits: { dependents: [CHILD_AGE_2] },
       dependentCareExpensesCents: d(3_000),
@@ -239,7 +239,7 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
     };
     const mdNearCap = calculateReturn(baseDraft("MD", 2026, "single", d(115_000), care));
     expect(mdNearCap.federal.childAndDependentCareCreditCents).toBeGreaterThan(0);
-    expect(warningCodes(mdNearCap)).toContain("MD_CDCC_AGI_CAP_2026_ESTIMATE");
+    expect(warningCodes(mdNearCap)).not.toContain("MD_CDCC_AGI_CAP_2026_ESTIMATE");
 
     const mdWellBelowCap = calculateReturn(baseDraft("MD", 2026, "single", d(60_000), care));
     expect(warningCodes(mdWellBelowCap)).not.toContain("MD_CDCC_AGI_CAP_2026_ESTIMATE");
@@ -340,16 +340,17 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
 
     expectProvisionalBlocked(baseDraft("ID", 2026, "single", d(70_000), readyExtra), "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE");
     expectProvisionalBlocked(baseDraft("OR", 2026, "single", d(70_000), readyExtra), "OR_TAX_TABLES_2026_ESTIMATE");
-    expectProvisionalBlocked(
-      baseDraft("MD", 2026, "single", d(115_000), {
-        ...readyExtra,
-        mdCounty: "Montgomery",
-        federalDependentCredits: { dependents: [CHILD_AGE_2] },
-        dependentCareExpensesCents: d(3_000),
-        dependentCareQualifyingPersons: 1,
-      }),
-      "MD_CDCC_AGI_CAP_2026_ESTIMATE",
-    );
+    const mdDraft = baseDraft("MD", 2026, "single", d(115_000), {
+      ...readyExtra,
+      mdCounty: "Montgomery",
+      form2210: { letIrsCalculatePenalty: true },
+      federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [CHILD_AGE_2] },
+      dependentCareExpensesCents: d(3_000),
+      dependentCareQualifyingPersons: 1,
+    });
+    const mdResult = calculateReturn(mdDraft);
+    expect(filingReadiness(mdDraft, mdResult).status).toBe("ready");
+    expect(evaluateExportGate(mdDraft, mdResult).ok).toBe(true);
     expectProvisionalBlocked(
       baseDraft("MI", 2026, "single", d(50_000), {
         ...readyExtra,
