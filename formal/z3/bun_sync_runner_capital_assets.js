@@ -34,8 +34,9 @@ const toAcquisition = (row) => ({ broker: "Broker", description: "Lot", ...prese
 
 function evalQsbs(c) {
   const lots = c.lots.map((lot, index) => toLot(lot, index, "1099-b"));
-  const { lots: adjusted, summary } = applyQsbsToLots(lots, c.status, c.taxYear, makeLineMath(c.mode));
+  const { lots: adjusted, summary, warnings } = applyQsbsToLots(lots, c.status, c.taxYear, makeLineMath(c.mode));
   return {
+    warningCodes: warnings.map((warning) => warning.code),
     lots: adjusted.map((lot) => ({ adjustmentCents: lot.adjustmentCents ?? null, adjustmentCode: lot.adjustmentCode ?? null })),
     summary: summary ?? null,
   };

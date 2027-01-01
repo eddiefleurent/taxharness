@@ -88,16 +88,16 @@ const adapters = {
       mfsLivedApartApplied: res.mfsLivedApartApplied ? 1 : 0,
     };
   },
-  qsbs_exclusion([p1, b1, acq1, sold1, p2, b2, acq2, sold2, priorExcl], math, _mode, params) {
+  qsbs_exclusion([p1, b1, acq1, sold1, p2, b2, acq2, sold2, priorElig], math, _mode, params) {
     const lots = [
       {
         id: "lot1", description: "QSBS 1", proceedsCents: p1, costBasisCents: b1, washSaleDisallowedCents: 0,
-        term: "long", isQsbs: true, qsbsIssuer: "ACME", qsbsPriorExcludedCents: priorExcl,
+        term: "long", isQsbs: true, qsbsIssuer: "ACME", qsbsPriorEligibleGainCents: priorElig,
         dateAcquired: fmtDateKey(acq1), dateSold: fmtDateKey(sold1),
       },
       {
         id: "lot2", description: "QSBS 2", proceedsCents: p2, costBasisCents: b2, washSaleDisallowedCents: 0,
-        term: "long", isQsbs: true, qsbsIssuer: "ACME", qsbsPriorExcludedCents: 0,
+        term: "long", isQsbs: true, qsbsIssuer: "ACME", qsbsPriorEligibleGainCents: 0,
         dateAcquired: fmtDateKey(acq2), dateSold: fmtDateKey(sold2),
       },
     ];

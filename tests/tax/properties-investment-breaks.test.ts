@@ -367,7 +367,7 @@ describe("IRC §1202 QSBS exclusion", () => {
               proceedsCents: basisCents + gainCents,
               costBasisCents: basisCents,
               isQsbs: true,
-              qsbsPriorExcludedCents: priorCents,
+              qsbsPriorEligibleGainCents: priorCents,
             },
           ],
         });
@@ -476,7 +476,7 @@ describe("IRC §1202 QSBS exclusion", () => {
                 proceedsCents: basisCents + gainCents,
                 costBasisCents: basisCents,
                 isQsbs: true,
-                qsbsPriorExcludedCents: priorExhausted ? d(10_000_000) : 0,
+                qsbsPriorEligibleGainCents: priorExhausted ? d(10_000_000) : 0,
               },
             ],
           }),
