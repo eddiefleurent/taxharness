@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { acroFormYearPipeline } from "../../src/export/acroform-year-registry.js";
 import { FORM_1040_FIELDS, mapForm1040Fields } from "../../src/export/federal/f1040-fields.js";
+import { mapForm10402026Fields } from "../../src/export/federal/f1040-fields-2026.js";
 import { mapScheduleDFields, SCHEDULE_D_FIELDS } from "../../src/export/federal/f1040sd-fields.js";
 import { countForm8949Sheets, mapForm8949Sheets } from "../../src/export/federal/f8949-fields.js";
 import { FORM_8995_FIELDS, mapForm8995Fields } from "../../src/export/federal/f8995-fields.js";
@@ -517,5 +518,64 @@ describe("export audit round 4", () => {
     expect(redactionReport.ok).toBe(false);
     expect(redactionReport.error).toBe("derived_artifact_drift");
     expect(originalOrganization).toBeGreaterThan(0);
+  });
+
+  it("Property: Form 1040 line 1i export and reconciliation match EIC combat pay election precedence (2025-2026)", () => {
+    fc.assert(
+      fc.property(
+        fc.record({
+          taxYear: fc.constantFrom(2025 as const, 2026 as const),
+          filingStatus: fc.constantFrom("single" as const, "mfj" as const, "mfs" as const),
+          roundingMode: fc.constantFrom("cents" as const, "wholeDollar" as const),
+          owner: fc.constantFrom("primary" as const, "spouse" as const),
+          combatDollars: fc.integer({ min: 100, max: 5_000 }),
+          topLevel: fc.constantFrom(undefined, true, false),
+          nested: fc.constantFrom(undefined, true, false),
+        }),
+        ({ taxYear, filingStatus, roundingMode, owner, combatDollars, topLevel, nested }) => {
+          const combatCents = combatDollars * 100;
+          const draft = baseReturn({
+            taxYear,
+            filingStatus,
+            roundingMode,
+            w2s: [
+              {
+                id: "w",
+                owner,
+                employer: "Acme",
+                box1WagesCents: 1_000_000,
+                box2FedWithheldCents: 0,
+                box12: [{ code: "Q", amountCents: combatCents }],
+              },
+            ],
+            ...(topLevel === undefined ? {} : { includeCombatPayInEarnedIncome: topLevel }),
+            ...(nested === undefined ? {} : { earnedIncomeCredit: { qualifyingChildrenCount: 1, electNontaxableCombatPay: nested } }),
+          });
+          const result = calculateReturn(draft);
+          const pipeline = acroFormYearPipeline(taxYear).form1040;
+          const mapped = taxYear === 2026 ? mapForm10402026Fields(draft, result) : mapForm1040Fields(draft, result);
+          const line1i = pipeline.fields.line1iCombatPayElection;
+          const includedOwner = filingStatus === "mfj" || owner !== "spouse";
+          const elected = topLevel === true || (topLevel === undefined && nested === true);
+          const expectedCents = elected && includedOwner ? combatCents : 0;
+          const eicEffective = result.federal.earnedIncomeCredit?.effectiveEarnedIncomeCents;
+          if (eicEffective !== undefined) {
+            expect(eicEffective).toBe((includedOwner ? 1_000_000 : 0) + expectedCents);
+          }
+          expect(mapped.text[line1i]).toBe(expectedCents > 0 ? formatIrsDollarString(expectedCents, roundingMode) : undefined);
+          expect(() => reconcileOfficialPdfFields(draft, result, { form1040: mapped })).not.toThrow();
+          if (expectedCents > 0) {
+            const { [line1i]: _omitted, ...withoutLine1i } = mapped.text;
+            expect(() => reconcileOfficialPdfFields(draft, result, { form1040: { ...mapped, text: withoutLine1i } })).toThrow(
+              ExportReconciliationError,
+            );
+          } else {
+            const fabricated = { ...mapped, text: { ...mapped.text, [line1i]: formatIrsDollarString(combatCents, roundingMode) } };
+            expect(() => reconcileOfficialPdfFields(draft, result, { form1040: fabricated })).toThrow(ExportReconciliationError);
+          }
+        },
+      ),
+      { numRuns: 80 },
+    );
   });
 });

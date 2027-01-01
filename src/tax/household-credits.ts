@@ -6,7 +6,7 @@ import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { TaxReturnInput } from "./core/schemas.js";
-import { sumW2Box12CodeByOwner } from "./core/w2-box12-evidence.js";
+import { isCombatPayElectionEnabled, sumW2Box12CodeByOwner } from "./core/w2-box12-evidence.js";
 import type { EngineWarning } from "./guards.js";
 import type { ScheduleDSummary } from "./results.js";
 import { appliedPtcCoordination, type SeHealthInsuranceResult } from "./se-benefits.js";
@@ -176,7 +176,7 @@ export function evaluateEducationAndEicCredits(
       {
         ...input.earnedIncomeCredit,
         meetsAgeAndResidencyRules: input.earnedIncomeCredit.meetsAgeAndResidencyRules && !childlessAgeIneligible,
-        electNontaxableCombatPay: input.includeCombatPayInEarnedIncome ?? input.earnedIncomeCredit.electNontaxableCombatPay,
+        electNontaxableCombatPay: isCombatPayElectionEnabled(input),
         canBeClaimedAsDependent: claimableDependent || input.earnedIncomeCredit.canBeClaimedAsDependent,
       },
       params,

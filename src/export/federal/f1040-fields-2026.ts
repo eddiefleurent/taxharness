@@ -1,4 +1,4 @@
-import { includedSsa1099s, miscOwner, sumW2Box12CodeByOwner } from "../../tax/core/index.js";
+import { includedSsa1099s, isCombatPayElectionEnabled, miscOwner, sumW2Box12CodeByOwner } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
@@ -125,13 +125,12 @@ export function mapForm10402026Fields(
   const tipsLine4Cents = federal.form4137?.unreportedTipsIncomeCents ?? 0;
   const wages8919Cents = federal.form8919?.totalWagesCents ?? 0;
   const line1h = form1040Line1h(federal);
-  const combatPayCents =
-    input.includeCombatPayInEarnedIncome === true
-      ? sumSafeCents([
-          sumW2Box12CodeByOwner(input.w2s, "primary", "Q"),
-          ...(includesSpouse ? [sumW2Box12CodeByOwner(input.w2s, "spouse", "Q")] : []),
-        ])
-      : 0;
+  const combatPayCents = isCombatPayElectionEnabled(input)
+    ? sumSafeCents([
+        sumW2Box12CodeByOwner(input.w2s, "primary", "Q"),
+        ...(includesSpouse ? [sumW2Box12CodeByOwner(input.w2s, "spouse", "Q")] : []),
+      ])
+    : 0;
 
   const text: Record<string, string> = {
     [F.line1aWages]: fmt(sumSafeCents([federal.wagesCents, -careBenefitsCents, -tipsLine4Cents, -wages8919Cents, -line1h.totalCents])),
