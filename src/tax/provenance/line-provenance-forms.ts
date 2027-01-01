@@ -1,4 +1,4 @@
-import { form1040LineLabels, form1099MiscSeCents, schedule2LineLabels } from "../core/index.js";
+import { form1040LineLabels, form1099MiscSeCents, form8962ExcessAptcRepaymentLine, schedule2LineLabels } from "../core/index.js";
 import { sumSafeCents } from "../core/money.js";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../obbb-deductions.js";
 import { seniorDeductionLine, seniorWorksheet } from "./line-provenance-benefits.js";
@@ -365,15 +365,16 @@ export function buildForm8962(ctx: Ctx): LineProvenance[] {
   );
   out.push(finish(ctx, t26));
 
-  const t29 = formTrace("f8962", "Form 8962", "29", "Excess advance credit repayment");
-  t29.step(
+  const repaymentLine = form8962ExcessAptcRepaymentLine(fed.taxYear);
+  const tRepay = formTrace("f8962", "Form 8962", repaymentLine, "Excess advance credit repayment");
+  tRepay.step(
     "repayment",
-    "8962.29.repayment",
-    `Form 8962 line 29; Schedule 2 line ${fed.taxYear <= 2023 ? "2" : "1a"}; IRC §36B(f)(2)`,
+    `8962.${repaymentLine}.repayment`,
+    `Form 8962 line ${repaymentLine}; Schedule 2 line ${fed.taxYear <= 2023 ? "2" : "1a"}; IRC §36B(f)(2)`,
     "Excess advance premium tax credit repayment (subject to statutory repayment cap)",
     [s24, s25],
     fed.excessAptcRepaymentCents,
   );
-  out.push(finish(ctx, t29));
+  out.push(finish(ctx, tRepay));
   return out;
 }

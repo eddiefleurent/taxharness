@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isBiomeConfiguredPath, loadBiomeScope } from "./pr-check-biome.js";
-import { planFormalMutation, planMutationRules } from "./pr-check-mutation-plan.js";
+import { hasSelectedMutationTargets, planFormalMutation, planMutationRules } from "./pr-check-mutation-plan.js";
 import { activeStep, type PrCheckCommand, type PrCheckStepKind, type PrCheckStepPlan, skippedStep } from "./pr-check-steps.js";
 
 export type { PrCheckCommand, PrCheckStepKind, PrCheckStepPlan } from "./pr-check-steps.js";
@@ -12,6 +12,7 @@ export interface PrCheckPlanInput {
   diffFailed?: boolean;
   root?: string;
   allTests?: readonly string[];
+  hasTargetSelection?: (candidates: readonly string[]) => boolean;
 }
 
 export interface PrCheckPlan {
@@ -40,12 +41,7 @@ const MCP_LIVE_TRIGGERS: readonly RegExp[] = [
   /^src\/workspace\//,
   /^src\/pipeline\/return-merge[^/]*$/,
 ];
-const FORMAL_CORE_TRIGGERS: readonly RegExp[] = [
-  /^formal\//,
-  /^src\/tax\//,
-  /^src\/pipeline\/(?:crossfoot|dedupe|dedupe-info-returns|dedupe-lots)\.ts$/,
-  /^src\/ai\/native-pdf\/(?:native-pdf-crossfoot|native-pdf-statement)\.ts$/,
-];
+const FORMAL_CORE_TRIGGERS: readonly RegExp[] = [/^formal\//, /^src\/tax\//];
 const FORMAL_Z3_TRIGGERS: readonly RegExp[] = [
   ...FORMAL_CORE_TRIGGERS,
   /^scripts\/verify\/run-formal-z3\.ts$/,
@@ -261,9 +257,12 @@ function planE2e(changed: readonly string[], diffFailed: boolean): PrCheckStepPl
   return activeStep("e2e", "e2e", [{ command: "make", args: ["e2e", "E2E_PREBUILT=1"] }], ["vite-build", "bundle-budget"]);
 }
 
-function planPathGates(changed: readonly string[], diffFailed: boolean): PrCheckStepPlan[] {
+function planPathGates(changed: readonly string[], diffFailed: boolean, formalTargetSelected: boolean): PrCheckStepPlan[] {
   return PATH_GATES.map((gate) => {
-    const triggered = diffFailed || changed.some((file) => gate.triggers.some((pattern) => pattern.test(file)));
+    const triggered =
+      diffFailed ||
+      (gate.name === "formal-z3" && formalTargetSelected) ||
+      changed.some((file) => gate.triggers.some((pattern) => pattern.test(file)));
     if (!triggered) return skippedStep(gate.name, gate.kind, gate.skipReason);
     return activeStep(gate.name, gate.kind, [gate.command]);
   });
@@ -289,14 +288,16 @@ export function planPrCheck(input: PrCheckPlanInput): PrCheckPlan {
   const diffFailed = input.diffFailed === true;
   const root = input.root ?? process.cwd();
   const changed = normalizeChangedFiles(input.changed);
+  const coreFormalTriggered = diffFailed || changed.some((file) => FORMAL_CORE_TRIGGERS.some((pattern) => pattern.test(file)));
+  const formalTargetSelected = !coreFormalTriggered && hasSelectedMutationTargets(changed, root, input.hasTargetSelection);
   const steps: PrCheckStepPlan[] = [
     activeStep("typecheck", "typecheck", [{ command: "bun", args: ["check", "--no-script"] }]),
     planBiome(changed, root, diffFailed),
     planGitleaks(base, diffFailed),
     planRuff(changed, root, diffFailed),
     activeStep("semguard", "semguard", [{ command: "semguard", args: ["check", "--no-server"] }]),
-    ...planPathGates(changed, diffFailed),
-    ...planFormalMutation(base, changed, diffFailed, FORMAL_MUTATION_TRIGGERS),
+    ...planPathGates(changed, diffFailed, formalTargetSelected),
+    ...planFormalMutation(base, changed, diffFailed, FORMAL_MUTATION_TRIGGERS, formalTargetSelected),
     planMutationRules(base),
     ...LINT_STEPS.map((lint) => activeStep(lint.name, "lint", [{ command: "bun", args: [lint.script] }])),
     ...planUiSteps(changed, diffFailed),

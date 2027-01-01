@@ -1,5 +1,5 @@
 import { taxableAmountFor1099R } from "../../tax/core/form-1099r-helpers.js";
-import { sumW2Box12CodeByOwner } from "../../tax/core/index.js";
+import { isCombatPayElectionEnabled, sumW2Box12CodeByOwner } from "../../tax/core/index.js";
 import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import { taxParamsFor } from "../../tax/core/params.js";
@@ -108,13 +108,12 @@ export function reconcileForm1040(
   const line18TaxPlusSch2Cents = sumSafeCents([f.incomeTaxCents, f.amtCents, f.excessAptcRepaymentCents]);
   const line21TotalCreditsCents = sumSafeCents([scheduleThreeCreditsCents(f), f.childTaxCreditAndOdcCents]);
   const line22TaxAfterCreditsCents = Math.max(0, sumSafeCents([line18TaxPlusSch2Cents, -line21TotalCreditsCents]));
-  const combatPayElectionCents =
-    input.includeCombatPayInEarnedIncome === true
-      ? sumSafeCents([
-          sumW2Box12CodeByOwner(input.w2s, "primary", "Q"),
-          ...(includesSpouse ? [sumW2Box12CodeByOwner(input.w2s, "spouse", "Q")] : []),
-        ])
-      : 0;
+  const combatPayElectionCents = isCombatPayElectionEnabled(input)
+    ? sumSafeCents([
+        sumW2Box12CodeByOwner(input.w2s, "primary", "Q"),
+        ...(includesSpouse ? [sumW2Box12CodeByOwner(input.w2s, "spouse", "Q")] : []),
+      ])
+    : 0;
 
   const yearSpecificPairs: Array<[string, bigint]> =
     yearForm.layout === "2026"

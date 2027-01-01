@@ -76,6 +76,14 @@ export function evaluateSection501c18d(
   };
 }
 
+export function isCombatPayElectionEnabled(
+  input: Pick<TaxReturnInputDraft, "includeCombatPayInEarnedIncome"> & {
+    earnedIncomeCredit?: { electNontaxableCombatPay?: boolean } | undefined;
+  },
+): boolean {
+  return (input.includeCombatPayInEarnedIncome ?? input.earnedIncomeCredit?.electNontaxableCombatPay) === true;
+}
+
 export function sumW2Box12CodeByOwner(w2s: NonNullable<TaxReturnInputDraft["w2s"]>, owner: "primary" | "spouse", code: string): number {
   return sumSafeCents(
     w2s

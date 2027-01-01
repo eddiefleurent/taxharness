@@ -4,8 +4,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   amendmentExportReadiness,
+  buildAmendmentBlockedPayload,
   EXPORT_BLOCKED_ERROR,
   evaluateExportReadiness,
+  preflightAmendmentExport,
+  readinessHeaders,
   reconcileExternalTotals,
 } from "../../src/export/index.js";
 import { derivedArtifacts } from "../../src/export/workpaper/workpaper-bundle.js";
@@ -15,10 +18,11 @@ import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 import { dispatchLocalFilingPacket, renderLocalFilingPacketPdf } from "../../src/mcp/packet/filing-packet.js";
 import { evaluateWorkspaceInput } from "../../src/mcp/workspace/eval.js";
 import { app, type Env } from "../../src/server/app.js";
-import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { type FederalDependent, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { form1040NetBalanceCents } from "../../src/tax/index.js";
 import { workspaceDocumentReadiness } from "../../src/ui/draft/return-state.js";
+import { formatExportErrorWithReadiness, PDF_EXPORT_ERRORS } from "../../src/ui/shared/api.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const NO_TEMPLATES_ENV: Env = { LOAD_OFFICIAL_IRS_TEMPLATE: async () => undefined, LOAD_OFFICIAL_STATE_TEMPLATE: async () => undefined };
@@ -87,7 +91,7 @@ describe("property: single evaluateExportReadiness gate across all export surfac
         expect(transferGate.ok).toBe(true);
         expect(transferGate.readiness.status).toBe("ready");
 
-        for (const query of ["", "?form=8949", "?form=8949&mode=transfer-sheet", "?form=1040v", "?form=4868", "?form=1040es"] as const) {
+        for (const query of ["", "?form=8949", "?form=1040v", "?form=4868", "?form=1040es"] as const) {
           const response = await app.request(
             `http://localhost/api/export/pdf${query}`,
             {
@@ -256,5 +260,173 @@ describe("property: single evaluateExportReadiness gate across all export surfac
         expect(codesFromReasons(wpJson)).toEqual([]);
       },
     });
+  });
+
+  it("propagates deduplicated manualSteps on Form 1040-X blocked 422 and ready readiness headers matching Form 1040", async () => {
+    const samples: Array<{ wagesDollars: number; itemizedDollars: number; childCount: number }> = [];
+    runProperty({
+      name: "generate-dependent-amendment-samples",
+      runs: 6,
+      baseSeed: 0x2026_0403,
+      generate: (rng) => ({ wagesDollars: rng.int(75_000, 150_000), itemizedDollars: rng.int(20_000, 40_000), childCount: rng.int(1, 3) }),
+      check: (sample) => {
+        samples.push(sample);
+      },
+    });
+
+    const child: FederalDependent = { qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" };
+    for (const { wagesDollars, itemizedDollars, childCount } of samples) {
+      const dependents = Array<FederalDependent>(childCount).fill(child);
+      const blockedDraft: TaxReturnInputDraft = {
+        ...makeBaseDraft(wagesDollars, itemizedDollars),
+        federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents },
+      };
+      const readyDraft: TaxReturnInputDraft = {
+        ...makeBaseDraft(wagesDollars),
+        federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents },
+      };
+
+      const f1040Res = await app.request(
+        "http://localhost/api/export/pdf",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-taxharness-request": "1", origin: "http://localhost" },
+          body: JSON.stringify(blockedDraft),
+        },
+        NO_TEMPLATES_ENV,
+      );
+      expect(f1040Res.status).toBe(422);
+      const f1040Body: unknown = await f1040Res.json();
+      const f1040StepCodes =
+        isRecord(f1040Body) && Array.isArray(f1040Body.manualSteps)
+          ? f1040Body.manualSteps.flatMap((entry) => (isRecord(entry) && typeof entry.code === "string" ? [entry.code] : []))
+          : [];
+      expect(f1040StepCodes).toContain("FORM_1040_DEPENDENT_DETAILS");
+      expect(f1040StepCodes).toContain("SCHEDULE_8812_IDENTITY");
+
+      const amendment = {
+        original: blockedDraft,
+        previouslyAdjusted: false,
+        paidCents: 0,
+        overpaymentCents: 0,
+        reason: "deductions",
+        confirmed: true,
+      };
+      const f1040xRes = await app.request(
+        "http://localhost/api/export/pdf?form=1040x",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-taxharness-request": "1", origin: "http://localhost" },
+          body: JSON.stringify({ input: blockedDraft, amendment }),
+        },
+        NO_TEMPLATES_ENV,
+      );
+      expect(f1040xRes.status).toBe(422);
+      const f1040xBody: unknown = await f1040xRes.json();
+      const f1040xSteps = isRecord(f1040xBody) && Array.isArray(f1040xBody.manualSteps) ? f1040xBody.manualSteps : [];
+      const f1040xStepCodes = f1040xSteps.flatMap((entry) => (isRecord(entry) && typeof entry.code === "string" ? [entry.code] : []));
+      expect(f1040xStepCodes).toEqual(f1040StepCodes);
+      const uniqueKeys = new Set(
+        f1040xSteps.flatMap((entry) =>
+          isRecord(entry) && typeof entry.code === "string" && typeof entry.message === "string" ? [`${entry.code}\0${entry.message}`] : [],
+        ),
+      );
+      expect(uniqueKeys.size).toBe(f1040xSteps.length);
+
+      const blockedParsed = TaxReturnInputSchema.parse(blockedDraft);
+      const preflight = preflightAmendmentExport(blockedParsed, amendment, [], { mode: "packet" });
+      expect(preflight.ok).toBe(false);
+      if (!preflight.ok && preflight.error === "export_blocked_not_ready") {
+        expect(preflight.manualSteps.map((step) => step.code)).toEqual(f1040StepCodes);
+        const mcpPayload = buildAmendmentBlockedPayload(preflight, (items) => [...items], "packet");
+        expect(mcpPayload.error).toBe(EXPORT_BLOCKED_ERROR);
+        expect(Array.isArray(mcpPayload.reasons)).toBe(true);
+        expect(Array.isArray(mcpPayload.invariants)).toBe(true);
+      }
+
+      const readyParsed = TaxReturnInputSchema.parse(readyDraft);
+      const readyAmendment = {
+        original: readyDraft,
+        previouslyAdjusted: false,
+        paidCents: 0,
+        overpaymentCents: 0,
+        reason: "income",
+        confirmed: true,
+      };
+      const readyWithFallback = amendmentExportReadiness(
+        readyParsed,
+        readyAmendment,
+        [],
+        [{ code: "STATE_ACROFORM_TEMPLATE_MISSING", message: "State template unavailable." }],
+      );
+      expect(readyWithFallback.ok).toBe(true);
+      expect(readyWithFallback.correctedGate.manualSteps.map((step) => step.code)).toContain("FORM_1040_DEPENDENT_DETAILS");
+      expect(readyWithFallback.correctedGate.manualSteps.map((step) => step.code)).toContain("STATE_ACROFORM_TEMPLATE_MISSING");
+      const headers = readinessHeaders({ status: "ready", reasons: [], manualSteps: readyWithFallback.correctedGate.manualSteps });
+      expect(headers["X-TaxHarness-State-Fallbacks"]).toBe("STATE_ACROFORM_TEMPLATE_MISSING");
+    }
+  });
+
+  it("rejects any defined mode on non-1040 single-form PDF exports with 400 unsupported_pdf_mode while preserving transfer-sheet mode", async () => {
+    const samples: Array<{ wagesDollars: number }> = [];
+    runProperty({
+      name: "generate-non-1040-mode-rejection-samples",
+      runs: 5,
+      baseSeed: 0x2026_0404,
+      generate: (rng) => ({ wagesDollars: rng.int(50_000, 140_000) }),
+      check: (sample) => {
+        samples.push(sample);
+      },
+    });
+
+    for (const { wagesDollars } of samples) {
+      const draft = makeBaseDraft(wagesDollars);
+      for (const form of ["8949", "1040v", "4868", "1040es"] as const) {
+        for (const mode of ["transfer-sheet", "draft"] as const) {
+          const response = await app.request(
+            `http://localhost/api/export/pdf?form=${form}&mode=${mode}`,
+            {
+              method: "POST",
+              headers: { "content-type": "application/json", "x-taxharness-request": "1", origin: "http://localhost" },
+              body: JSON.stringify(draft),
+            },
+            NO_TEMPLATES_ENV,
+          );
+          expect(response.status).toBe(400);
+          expect(await response.json()).toEqual({ error: "unsupported_pdf_mode" });
+        }
+      }
+
+      const transferSheetRes = await app.request(
+        "http://localhost/api/export/pdf?mode=transfer-sheet",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-taxharness-request": "1", origin: "http://localhost" },
+          body: JSON.stringify(draft),
+        },
+        NO_TEMPLATES_ENV,
+      );
+      expect(transferSheetRes.status).toBe(200);
+      expect(transferSheetRes.headers.get("Content-Type")).toBe("application/pdf");
+    }
+  });
+
+  it("maps f4868_not_applicable and form_8949_template_unavailable in PDF_EXPORT_ERRORS", async () => {
+    for (const [code, status] of [
+      ["f4868_not_applicable", 422],
+      ["form_8949_template_unavailable", 503],
+    ] as const) {
+      const message = PDF_EXPORT_ERRORS[code];
+      expect(typeof message).toBe("string");
+      expect(message?.length ?? 0).toBeGreaterThan(10);
+      const outcome = await formatExportErrorWithReadiness(
+        Response.json({ error: code }, { status }),
+        PDF_EXPORT_ERRORS,
+        `PDF export failed (HTTP ${status}).`,
+      );
+      expect(outcome.code).toBe(code);
+      expect(outcome.error).toBe(message);
+      expect(outcome.readiness).toBeNull();
+    }
   });
 });

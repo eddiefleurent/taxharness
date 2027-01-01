@@ -3,8 +3,8 @@ import type { RecordKind } from "../../pipeline/return-merge.js";
 import type { PdfSource, RecordSources } from "../../pipeline/types.js";
 import type { WarningTarget } from "../../tax/core/engine-warning.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
-import { hasPositiveW2Box12Code } from "../../tax/core/w2-box12-evidence.js";
 import { capitalDateWarnings, isW2Jurisdiction } from "../../tax/index.js";
+import { STATE_NAMES } from "../../tax/states/registry.js";
 import { findAnchorElement, openSectionAndFocus } from "./anchor-focus.js";
 
 export const UNREAD_PAGES_ANCHOR = "review-unread-pages";
@@ -17,7 +17,6 @@ export * from "./review-anchor-registry.js";
 import {
   ADVANCED_FORMS_SECTION_ID,
   BLOCKER_FIELD_ANCHORS,
-  COMBAT_PAY_ANCHOR,
   fieldAnchorId,
   HOUSEHOLD_EDUCATION_SECTION_ID,
   recordAnchorId,
@@ -26,7 +25,7 @@ import {
   WARNING_PREFIX_TARGETS,
 } from "./review-anchor-registry.js";
 
-const STATE_WARNING_PREFIX = /^[A-Z]{2}_/;
+const STATE_WARNING_PREFIX = /^([A-Z]{2})_/;
 
 function resolveTargetAnchor(target: WarningTarget | undefined): string | undefined {
   if (!target) return undefined;
@@ -45,7 +44,8 @@ function fallbackWarningAnchor(code: string): string | undefined {
   for (const [prefix, anchor] of WARNING_PREFIX_TARGETS) {
     if (code.startsWith(prefix)) return anchor;
   }
-  if (STATE_WARNING_PREFIX.test(code)) return "review-section-multistate";
+  const stateMatch = STATE_WARNING_PREFIX.exec(code);
+  if (stateMatch?.[1] !== undefined && Object.hasOwn(STATE_NAMES, stateMatch[1])) return "review-section-multistate";
   return undefined;
 }
 
@@ -136,13 +136,6 @@ export function unreadPageSource(page: { document: number; page: number }): PdfS
 }
 
 export function warningAnchor(code: string, input: TaxReturnInputDraft | null | undefined, target?: WarningTarget): string | undefined {
-  if (code === "DEPENDENT_CREDIT_SPECIAL_SITUATIONS") {
-    const hasCombatPayElection =
-      input != null &&
-      hasPositiveW2Box12Code(input.w2s, input, "Q", input.qualifyingSurvivingSpouse === true) &&
-      input.includeCombatPayInEarnedIncome === undefined;
-    return hasCombatPayElection ? COMBAT_PAY_ANCHOR : "review-section-dependents";
-  }
   const blockerAnchor = BLOCKER_FIELD_ANCHORS[code];
   if (blockerAnchor) return blockerAnchor;
   const w2s = input?.w2s ?? [];

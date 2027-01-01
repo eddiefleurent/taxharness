@@ -108,7 +108,7 @@ describe("Unified provenance graph and shared Glassbox inspection drawer", () =>
   });
 
   it("uses canonical 2025+ Form 1040 line labels (7a, 11a, 12e, 13a) and 2024+ Schedule 2 AMT line 2 consistently across surfaces", () => {
-    const earlier = { nonItemizerCharitable: null, scheduleOneA: "13b" };
+    const earlier = { nonItemizerCharitable: null, scheduleOneA: "13b", totalTax: "24", otherPayments: "32" };
     expect(form1040LineLabels(2026)).toEqual({
       capitalGain: "7a",
       agi: "11a",
@@ -117,6 +117,8 @@ describe("Unified provenance graph and shared Glassbox inspection drawer", () =>
       scheduleOneA: "13a",
       qbi: "13b",
       schedule2Amt: "2",
+      totalTax: "24c",
+      otherPayments: "32c",
     });
     expect(form1040LineLabels(2025)).toEqual({
       capitalGain: "7a",

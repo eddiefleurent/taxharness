@@ -150,7 +150,7 @@ export function reconcileTransferSheet(
     ["Form 1040", "15", f.taxableIncomeCents, "f1040_line_mismatch"],
     ["Form 1040", "16", f.incomeTaxCents, "f1040_line_mismatch"],
     ["Form 1040", "20", scheduleThreeCreditsCents(f), "f1040_line_mismatch"],
-    ["Form 1040", "24", f.totalTaxCents, "f1040_line_mismatch"],
+    ["Form 1040", f1040Lines.totalTax, f.totalTaxCents, "f1040_line_mismatch"],
     ["Form 1040", "25d", f.totalWithheldCents, "f1040_line_mismatch"],
     ["Form 1040", "26", f.estimatedPaymentsCents, "f1040_line_mismatch"],
     ["Form 1040", "33", f.totalPaymentsCents, "f1040_line_mismatch"],

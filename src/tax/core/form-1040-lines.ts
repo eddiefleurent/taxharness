@@ -6,6 +6,8 @@ export interface Form1040LineLabels {
   scheduleOneA: "13a" | "13b";
   qbi: "13" | "13a" | "13b";
   schedule2Amt: "1" | "2";
+  totalTax: "24" | "24c";
+  otherPayments: "32" | "32c";
 }
 
 export function form1040LineLabels(taxYear: number): Form1040LineLabels {
@@ -19,7 +21,13 @@ export function form1040LineLabels(taxYear: number): Form1040LineLabels {
     scheduleOneA: is2026Plus ? "13a" : "13b",
     qbi: is2026Plus ? "13b" : is2025Plus ? "13a" : "13",
     schedule2Amt: taxYear >= 2024 ? "2" : "1",
+    totalTax: is2026Plus ? "24c" : "24",
+    otherPayments: is2026Plus ? "32c" : "32",
   };
+}
+
+export function form8962ExcessAptcRepaymentLine(taxYear: number): "27" | "29" {
+  return taxYear >= 2026 ? "27" : "29";
 }
 
 export interface Schedule2LineLabels {

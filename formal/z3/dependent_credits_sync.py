@@ -35,7 +35,7 @@ _FINDING_MAP = {
 def dependent_credits_full_model(
     year, is_joint, empty_deps, primary_claimable, spouse_claimable, has_roster, medicaid_blocked, ftc_1116,
     spec_state, has_struct_excl, l2a, l2b, l2c, has_s911_benefit, tin_none, tin_missing, dep_facts_missing,
-    child_count, odc_count, agi, tax_limit, combat_or_sp_blocked, wages, sch_c, sch_f, dis_pen, med_waiver,
+    child_count, odc_count, agi, tax_limit, spouse_sch_c_blocked, wages, sch_c, sch_f, dis_pen, med_waiver,
     combat_pay, half_se, ss_wh, med_wh, rrta, addl_med_wh, addl_med_wage, addl_med_se, uncoll_fica,
     has_uncoll_box12, eic, excess_ss, mode: str, mutant: str | None = None,
 ):
@@ -79,8 +79,8 @@ def dependent_credits_full_model(
     can_actc_step1 = And(has_l12, unused > 0, Not(f2555_blocks_actc))
     per_child_cap = child_count * max_ref
     can_actc_step2 = And(can_actc_step1, per_child_cap > 0)
-    early_combat = And(can_actc_step2, combat_or_sp_blocked)
-    can_actc = And(can_actc_step2, Not(combat_or_sp_blocked))
+    early_sp_sch_c = And(can_actc_step2, spouse_sch_c_blocked)
+    can_actc = And(can_actc_step2, Not(spouse_sch_c_blocked))
 
     earned = _max0(wages + sch_c + sch_f + dis_pen + med_waiver + combat_pay - half_se)
     above_floor = _max0(earned - 250_000)
@@ -101,16 +101,16 @@ def dependent_credits_full_model(
     line26 = If(earned_lim >= line25, earned_lim, line25)
     line27 = If(part_iib, _min2(ref_lim, line26), _min2(ref_lim, earned_lim))
 
-    out_nonref = If(early_combat, IntVal(0), nonref)
+    out_nonref = If(early_sp_sch_c, IntVal(0), nonref)
     out_actc = If(can_actc, line27, IntVal(0))
-    has_sched = And(active, Not(early_combat))
+    has_sched = And(active, Not(early_sp_sch_c))
 
     finding_code = If(
         early_roster, IntVal(FIND_MISSING_ROSTER),
         If(
             early_medicaid, IntVal(FIND_UNSUP_MEDICAID),
             If(
-                Or(early_ftc, early_spec_unsup, early_combat), IntVal(FIND_UNSUP_SPECIAL),
+                Or(early_ftc, early_spec_unsup, early_sp_sch_c), IntVal(FIND_UNSUP_SPECIAL),
                 If(
                     early_spec_miss, IntVal(FIND_MISSING_SPECIAL),
                     If(
@@ -258,8 +258,9 @@ def dependent_credits_sync_cases() -> list[dict]:
         {"year": 2025, "status": "single", "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 300_000, "wsB": 100_000, "wages": 800_000},
         {"year": 2025, "status": "single", "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "agi": 24_400_000, "tax": 300_000},
         {"year": 2025, "status": "single", "facts": {"dependents": [d_odc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 10_000, "wages": 800_000},
-        # Combat pay (undefined -> blocked, true -> included, non-joint spouse combat pay ignored) + non-joint spouse Sch C
+        # Combat pay (undefined/false/true all included on Schedule 8812, non-joint spouse combat pay ignored) + non-joint spouse Sch C
         {"year": 2025, "status": "single", "w2s": [{"owner": "primary", "box12": [{"code": "Q", "amountCents": 1}]}], "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 200_000},
+        {"year": 2025, "status": "single", "includeCombat": False, "w2s": [{"owner": "primary", "box12": [{"code": "Q", "amountCents": 100_050}]}], "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 200_000},
         {"year": 2025, "status": "single", "includeCombat": True, "w2s": [{"owner": "primary", "box12": [{"code": "Q", "amountCents": 100_050}]}, {"owner": "spouse", "box12": [{"code": "Q", "amountCents": 200_000}]}], "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 200_000},
         {"year": 2025, "status": "single", "scheduleCOwner": "spouse", "profit": 100_000, "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 400_000},
         {"year": 2025, "status": "single", "scheduleCOwner": "spouse", "profit": 0, "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 400_000},
@@ -354,10 +355,7 @@ def dependent_credits_sync_expected(case: dict) -> dict:
     l2c_z = _line_nonneg(IntVal((facts or {}).get("form4563ExclusionCents", 0)), mode)
 
     combat_z = _line_nonneg(IntVal(_box12_sum(inc_w2s, {"Q"})), mode)
-    combat_val = concrete_values({"c": combat_z})["c"]
-    combat_blocked = (combat_val > 0 and case.get("includeCombat") is None) or (
-        not is_joint and case.get("scheduleCOwner") == "spouse" and case.get("profit", 0) != 0
-    )
+    spouse_sch_c_blocked = not is_joint and case.get("scheduleCOwner") == "spouse" and case.get("profit", 0) != 0
     med_waiver_z = _line_nonneg(IntVal(med_ii_all), mode) if case.get("includeMedicaid") is True else IntVal(0)
     ss_wh_z = _line_nonneg(IntVal(sum(w.get("ss", 0) for w in inc_w2s)), mode)
     med_wh_z = _line_nonneg(IntVal(sum(0 if w.get("rrtaComp", 0) > 0 else w.get("med", 0) for w in inc_w2s)), mode)
@@ -374,7 +372,7 @@ def dependent_credits_sync_expected(case: dict) -> dict:
         l2a_z, l2b_z, l2c_z, has_s911_z,
         BoolVal(tin_none), BoolVal(tin_miss), BoolVal(dep_miss),
         IntVal(c_cnt), IntVal(o_cnt),
-        IntVal(case.get("agi", 0)), IntVal(tax_lim), BoolVal(combat_blocked),
+        IntVal(case.get("agi", 0)), IntVal(tax_lim), BoolVal(spouse_sch_c_blocked),
         IntVal(case.get("wages", 0)), IntVal(case.get("profit", 0)),
         IntVal(case.get("schF", 0)), IntVal(case.get("disPen", 0)),
         med_waiver_z, combat_z, IntVal(case.get("halfSe", 0)),

@@ -426,8 +426,8 @@ describe("Schedule 8812 Credit Limit Worksheet B coordinator (2022-2026)", () =>
       fc.property(
         fc.record({
           taxYear: fc.constantFrom<TaxYear>(...TAX_YEARS),
-          wagesDollars: fc.integer({ min: 45_000, max: 190_000 }),
-          combatPayDollars: fc.integer({ min: 100, max: 20_000 }),
+          wagesDollars: fc.integer({ min: 45_000, max: 175_000 }),
+          spouseBusinessDollars: fc.integer({ min: 100, max: 20_000 }),
           mortgageInterestDollars: fc.integer({ min: 500, max: 60_000 }),
         }),
         (c) => {
@@ -436,16 +436,9 @@ describe("Schedule 8812 Credit Limit Worksheet B coordinator (2022-2026)", () =>
             filingStatus: "single",
             roundingMode: "wholeDollar",
             state: "none",
-            w2s: [
-              {
-                id: "w1",
-                owner: "primary",
-                employer: "Acme",
-                box1WagesCents: d(c.wagesDollars),
-                box2FedWithheldCents: 0,
-                box12: [{ code: "Q", amountCents: d(c.combatPayDollars) }],
-              },
-            ],
+            w2s: [{ id: "w1", owner: "primary", employer: "Acme", box1WagesCents: d(c.wagesDollars), box2FedWithheldCents: 0 }],
+            scheduleCOwner: "spouse",
+            form1099Necs: [{ id: "n1", payer: "Client", owner: "primary", box1NonemployeeCompensationCents: d(c.spouseBusinessDollars) }],
             federalDependentCredits: dependentsFor(0, 0),
           };
           const taxCents = calculateReturn(baseDraft).federal.incomeTaxCents;
