@@ -5,6 +5,7 @@ import {
   form1040Line32OtherPaymentsCents,
   form1040LineLabels,
   individualBreakAmounts,
+  nonItemizerCharitableDeductionCents,
   scheduleThreeCreditsCents,
   scheduleThreePaymentsCents,
 } from "../../tax/index.js";
@@ -60,6 +61,14 @@ export function supplementalCrossCheckAmounts(federal: Federal): SupplementalLin
     [labels.otherPayments, "line32OtherPaymentsCents", "Other payments and refundable credits", form1040Line32OtherPaymentsCents(federal)],
     ["35a", "line35aRefundedCents", "Amount of overpayment refunded", balance.refundCents],
   ];
+  if (labels.nonItemizerCharitable) {
+    values.push([
+      labels.nonItemizerCharitable,
+      "line12fNonItemizerCharitableCents",
+      "Charitable contributions deduction for non-itemizers",
+      nonItemizerCharitableDeductionCents(federal),
+    ]);
+  }
   for (const [line, key, label, amountCents] of values) put(line, key, label, amountCents);
 
   const scheduleOne = describeSchedule1(federal);

@@ -127,6 +127,35 @@ describe("MCP agent composability and input-shape ergonomics", () => {
     );
   });
 
+  it("round-trips the 2026 non-itemizer charity line 12f", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 2_500 }).map((dollars) => dollars * 100),
+        (charityCents) => {
+          const input: TaxReturnInputDraft = {
+            taxYear: 2026,
+            filingStatus: "single",
+            state: "none",
+            roundingMode: "wholeDollar",
+            federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
+            obbbDeductions: { nonItemizerCharitableCashCents: charityCents },
+            w2s: [{ id: "w", owner: "primary", employer: "Synthetic Co", box1WagesCents: 8_000_000, box2FedWithheldCents: 1_000_000 }],
+          };
+          const sheetResult = dispatchExportToolCall("taxharness_transfer_sheet", { input });
+          expect(sheetResult?.isError, sheetResult?.content[0]?.text).not.toBe(true);
+          const sheet = payloadOf<{ lines: Array<{ form: string; line: string; amountCents: number }> }>(sheetResult!);
+          const emitted = sheet.lines.find((line) => line.form === "Form 1040" && line.line === "12f");
+          expect(emitted?.amountCents).toBe(Math.min(charityCents, 100_000));
+          const result = dispatchCrossCheck({ input, filedLines: sheet.lines });
+          expect(result.isError, result.content[0]?.text).not.toBe(true);
+          const payload = payloadOf<{ rows: Array<{ line: string; filedCents: number | null; status: string }> }>(result);
+          expect(payload.rows.find((row) => row.line === "12f")).toMatchObject({ filedCents: emitted?.amountCents, status: "match" });
+        },
+      ),
+      { numRuns: 10, seed: 1206 },
+    );
+  });
+
   it("uses the independent Form 1040 balance oracle for lines 34, 35a and 38", () => {
     fc.assert(
       fc.property(fc.integer({ min: -150, max: 150 }), (deltaCents) => {
