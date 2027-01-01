@@ -249,15 +249,16 @@ export function calculateDependentCredits(
   if (perChildCap === 0) return result;
 
   const includedW2s = params.includesSpouseWages ? input.w2s : input.w2s.filter((w) => w.owner !== "spouse");
-  const combatPayCents = math.line(
+  const rawCombatPayCents = math.line(
     sumSafeCents(includedW2s.flatMap((w2) => (w2.box12 ?? []).filter((entry) => entry.code === "Q").map((entry) => entry.amountCents))),
   );
   if (
-    (combatPayCents > 0 && input.includeCombatPayInEarnedIncome === undefined) ||
+    (rawCombatPayCents > 0 && input.includeCombatPayInEarnedIncome === undefined) ||
     (!params.includesSpouseWages && input.scheduleCOwner === "spouse" && scheduleCNetProfitCents !== 0)
   ) {
     return {
-      ...zeroCredits(),
+      ...result,
+      additionalChildTaxCreditCents: 0,
       finding: {
         kind: "unsupported",
         code: "special_situations",
@@ -265,6 +266,7 @@ export function calculateDependentCredits(
       },
     };
   }
+  const combatPayCents = input.includeCombatPayInEarnedIncome === true ? rawCombatPayCents : 0;
   const medicaidWaiverCents =
     input.includeMedicaidWaiverInEarnedIncome === true
       ? math.line(

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { mapSchedule8812Fields, SCHEDULE_8812_FIELDS } from "../../src/export/federal/f1040s8-fields.js";
+import { formatIrsDollarString } from "../../src/export/field-format.js";
 import { type FederalDependent, FILING_STATUSES, TAX_YEARS, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { buildReturnProvenance } from "../../src/tax/provenance/line-provenance.js";
@@ -239,5 +241,98 @@ describe("Schedule 8812 lines 2a-2d exclusions, line 22 uncollected FICA & RRTA,
     const line1zWithout = provWithout.federal.find((p) => p.line === "1z");
     if (!line1zWithout) throw new Error("Expected Form 1040 line 1z provenance");
     expect(line1zWithout.assumed.some((a) => a.id.endsWith("no-rrta"))).toBe(true);
+  });
+
+  it("gates Schedule 8812 combat pay on explicit election, preserves Part I CTC when omitted, and aligns PDF output for TY2025-TY2026", () => {
+    runProperty({
+      name: "Schedule 8812 combat pay election independent oracle",
+      runs: 150,
+      baseSeed: 0x8812_c0ab,
+      generate: (rng) => ({
+        taxYear: rng.pick([2025, 2026] as const),
+        filingStatus: rng.pick(["single", "mfj", "hoh"] as const),
+        wagesCents: rng.int(d(2_000), d(45_000)),
+        combatPayCents: rng.int(d(1_000), d(30_000)),
+        children: rng.int(1, 2),
+        election: rng.pick([true, false, undefined] as const),
+      }),
+      check: ({ taxYear, filingStatus, wagesCents, combatPayCents, children, election }) => {
+        const res = calculateReturn({
+          taxYear,
+          filingStatus,
+          roundingMode: "cents",
+          state: "none",
+          w2s: [
+            {
+              id: "w2-mil",
+              owner: "primary",
+              employer: "DFAS",
+              box1WagesCents: wagesCents,
+              box2FedWithheldCents: 0,
+              box12: [{ code: "Q", amountCents: combatPayCents }],
+            },
+          ],
+          ...(election === undefined ? {} : { includeCombatPayInEarnedIncome: election }),
+          federalDependentCredits: {
+            dependents: Array<FederalDependent>(children).fill(child),
+            primaryTin: "work_ssn",
+            spouseTin: "work_ssn",
+            specialSituations: false,
+          },
+        });
+        expect(res.invariants).toEqual([]);
+        const creditBeforeLimit = children * CTC_PER_CHILD_CENTS[taxYear];
+        const expectedNonrefundable = Math.min(creditBeforeLimit, res.federal.incomeTaxCents);
+        const unusedCredit = creditBeforeLimit - expectedNonrefundable;
+        const lines = res.federal.dependentCredits.schedule8812?.lines;
+        if (!lines) throw new Error("Expected Schedule 8812 lines");
+        const pdf = mapSchedule8812Fields(res.federal);
+
+        expect(res.federal.childTaxCreditAndOdcCents).toBe(expectedNonrefundable);
+        expect(lines[14]).toBe(expectedNonrefundable);
+        expect(pdf.text[SCHEDULE_8812_FIELDS[14]]).toBe(formatIrsDollarString(expectedNonrefundable, "cents"));
+
+        if (unusedCredit === 0) {
+          expect(res.federal.dependentCredits.finding).toBeUndefined();
+          expect(res.federal.additionalChildTaxCreditCents).toBe(0);
+          expect(lines["18a"]).toBeUndefined();
+          expect(lines["18b"]).toBeUndefined();
+          expect(lines[27]).toBeUndefined();
+          expect(pdf.text[SCHEDULE_8812_FIELDS["18a"]]).toBeUndefined();
+          expect(pdf.text[SCHEDULE_8812_FIELDS["18b"]]).toBeUndefined();
+          expect(pdf.text[SCHEDULE_8812_FIELDS[27]]).toBeUndefined();
+          return;
+        }
+
+        if (election === undefined) {
+          expect(res.federal.dependentCredits.finding?.kind).toBe("unsupported");
+          expect(res.federal.dependentCredits.finding?.code).toBe("special_situations");
+          expect(res.federal.additionalChildTaxCreditCents).toBe(0);
+          expect(lines["18a"]).toBeUndefined();
+          expect(lines["18b"]).toBeUndefined();
+          expect(lines[27]).toBeUndefined();
+          expect(pdf.text[SCHEDULE_8812_FIELDS["18a"]]).toBeUndefined();
+          expect(pdf.text[SCHEDULE_8812_FIELDS["18b"]]).toBeUndefined();
+          expect(pdf.text[SCHEDULE_8812_FIELDS[27]]).toBeUndefined();
+          return;
+        }
+
+        const expectedCombatLine = election ? combatPayCents : 0;
+        const expectedEarnedIncome = wagesCents + expectedCombatLine;
+        const aboveFloor = Math.max(0, expectedEarnedIncome - d(2_500));
+        const earnedIncomeLimit = Number((BigInt(aboveFloor) * 15n * 2n + 100n) / 200n);
+        const refundableCap = Math.min(unusedCredit, children * MAX_ACTC_PER_CHILD_CENTS[taxYear]);
+        const expectedActc = Math.min(refundableCap, earnedIncomeLimit);
+
+        expect(res.federal.dependentCredits.finding).toBeUndefined();
+        expect(lines["18a"]).toBe(expectedEarnedIncome);
+        expect(lines["18b"]).toBe(expectedCombatLine);
+        expect(lines[27]).toBe(expectedActc);
+        expect(res.federal.additionalChildTaxCreditCents).toBe(expectedActc);
+        expect(pdf.text[SCHEDULE_8812_FIELDS["18a"]]).toBe(formatIrsDollarString(expectedEarnedIncome, "cents"));
+        expect(pdf.text[SCHEDULE_8812_FIELDS["18b"]]).toBe(formatIrsDollarString(expectedCombatLine, "cents"));
+        expect(pdf.text[SCHEDULE_8812_FIELDS[27]]).toBe(formatIrsDollarString(expectedActc, "cents"));
+      },
+    });
   });
 });

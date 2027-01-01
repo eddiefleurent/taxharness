@@ -107,7 +107,7 @@ describe("clearing federal draft blockers with explicit elections", () => {
     expect(withWaiver(false).federal.earnedIncomeCredit?.effectiveEarnedIncomeCents).toBe(dollars(5_000));
   });
 
-  it("property: combat pay Q always counts on Schedule 8812 lines 18a/18b regardless of the EIC election", () => {
+  it("property: combat pay Q counts on Schedule 8812 lines 18a/18b only when elected and preserves nonrefundable CTC when omitted", () => {
     runProperty({
       name: "combat pay election",
       runs: 120,
@@ -126,13 +126,28 @@ describe("clearing federal draft blockers with explicit elections", () => {
         const blocks = election === undefined && combatCents > 0;
         if (blocks) {
           expect(result.federal.dependentCredits.finding?.message).toMatch(/Combat pay/);
-          expect(result.federal.dependentCredits.schedule8812).toBeUndefined();
+          expect(result.federal.dependentCredits.additionalChildTaxCreditCents).toBe(0);
+          const baselineFalse = calculateReturn(
+            dependentDraft(wagesCents, {
+              w2s: [wage(wagesCents, { box12: [{ code: "Q", amountCents: combatCents }] })],
+              includeCombatPayInEarnedIncome: false,
+            }),
+          );
+          expect(result.federal.dependentCredits.childTaxCreditAndOdcCents).toBe(
+            baselineFalse.federal.dependentCredits.childTaxCreditAndOdcCents,
+          );
+          const lines = result.federal.dependentCredits.schedule8812?.lines;
+          expect(lines?.[14]).toBe(baselineFalse.federal.dependentCredits.childTaxCreditAndOdcCents);
+          expect(lines?.["18a"]).toBeUndefined();
+          expect(lines?.["18b"]).toBeUndefined();
+          expect(lines?.[27]).toBeUndefined();
         } else {
           expect(result.federal.dependentCredits.finding).toBeUndefined();
+          const expectedCombat = election === true ? combatCents : 0;
           const lines = result.federal.dependentCredits.schedule8812?.lines;
           if (lines) {
-            expect(lines["18b"]).toBe(combatCents);
-            expect(lines["18a"]).toBe(wagesCents + combatCents);
+            expect(lines["18b"]).toBe(expectedCombat);
+            expect(lines["18a"]).toBe(wagesCents + expectedCombat);
           }
         }
         expect(result.invariants).toEqual([]);
@@ -150,9 +165,9 @@ describe("clearing federal draft blockers with explicit elections", () => {
     expect(eicWith(false, true).federal.earnedIncomeCredit?.effectiveEarnedIncomeCents).toBe(dollars(5_000));
     expect(eicWith(true, false).federal.earnedIncomeCreditCents).toBeGreaterThan(eicWith(false, true).federal.earnedIncomeCreditCents);
     expect(eicWith(true, false).federal.dependentCredits.schedule8812?.lines["18a"]).toBe(dollars(10_000));
-    expect(eicWith(false, true).federal.dependentCredits.schedule8812?.lines["18a"]).toBe(dollars(10_000));
+    expect(eicWith(false, true).federal.dependentCredits.schedule8812?.lines["18a"]).toBe(dollars(5_000));
     expect(eicWith(true, false).federal.dependentCredits.schedule8812?.lines["18b"]).toBe(dollars(5_000));
-    expect(eicWith(false, true).federal.dependentCredits.schedule8812?.lines["18b"]).toBe(dollars(5_000));
+    expect(eicWith(false, true).federal.dependentCredits.schedule8812?.lines["18b"]).toBe(0);
     const electedInput = dependentDraft(dollars(5_000), {
       w2s: [wage(dollars(5_000), { box12: [{ code: "Q", amountCents: dollars(5_000) }] })],
       includeCombatPayInEarnedIncome: true,

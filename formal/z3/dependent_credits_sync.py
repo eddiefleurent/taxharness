@@ -101,9 +101,9 @@ def dependent_credits_full_model(
     line26 = If(earned_lim >= line25, earned_lim, line25)
     line27 = If(part_iib, _min2(ref_lim, line26), _min2(ref_lim, earned_lim))
 
-    out_nonref = If(early_combat, IntVal(0), nonref)
+    out_nonref = nonref
     out_actc = If(can_actc, line27, IntVal(0))
-    has_sched = And(active, Not(early_combat))
+    has_sched = active
 
     finding_code = If(
         early_roster, IntVal(FIND_MISSING_ROSTER),
@@ -170,7 +170,8 @@ def dependent_credits_full_model(
         out_nonref >= 0,
         out_actc >= 0,
         Implies(early_claimable, And(out_nonref == 0, out_actc == 0)),
-        Implies(finding_code != FIND_NONE, And(out_nonref == 0, out_actc == 0)),
+        Implies(And(finding_code != FIND_NONE, Not(early_combat)), And(out_nonref == 0, out_actc == 0)),
+        Implies(early_combat, And(out_nonref == nonref, out_actc == 0)),
         Implies(And(has_l12, unused > 0, Or(l2b > 0, has_s911_benefit)), out_actc == 0),
         Implies(active, 100_000 * steps >= excess_magi),
         Implies(And(can_actc, child_count >= 3, earned_lim < ref_lim), out_actc == _min2(ref_lim, If(earned_lim >= line25, earned_lim, line25))),
@@ -258,8 +259,9 @@ def dependent_credits_sync_cases() -> list[dict]:
         {"year": 2025, "status": "single", "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 300_000, "wsB": 100_000, "wages": 800_000},
         {"year": 2025, "status": "single", "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "agi": 24_400_000, "tax": 300_000},
         {"year": 2025, "status": "single", "facts": {"dependents": [d_odc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 10_000, "wages": 800_000},
-        # Combat pay (undefined -> blocked, true -> included, non-joint spouse combat pay ignored) + non-joint spouse Sch C
-        {"year": 2025, "status": "single", "w2s": [{"owner": "primary", "box12": [{"code": "Q", "amountCents": 1}]}], "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 200_000},
+        # Combat pay (undefined -> blocked while preserving nonref CTC, false -> excluded, true -> included, non-joint spouse combat pay ignored) + non-joint spouse Sch C
+        {"year": 2025, "status": "single", "w2s": [{"owner": "primary", "box12": [{"code": "Q", "amountCents": 1}]}], "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 100_000, "wages": 200_000},
+        {"year": 2025, "status": "single", "includeCombat": False, "w2s": [{"owner": "primary", "box12": [{"code": "Q", "amountCents": 100_050}]}], "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 200_000},
         {"year": 2025, "status": "single", "includeCombat": True, "w2s": [{"owner": "primary", "box12": [{"code": "Q", "amountCents": 100_050}]}, {"owner": "spouse", "box12": [{"code": "Q", "amountCents": 200_000}]}], "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 200_000},
         {"year": 2025, "status": "single", "scheduleCOwner": "spouse", "profit": 100_000, "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 400_000},
         {"year": 2025, "status": "single", "scheduleCOwner": "spouse", "profit": 0, "facts": {"dependents": [d_ctc], "primaryTin": "work_ssn", "specialSituations": False}, "tax": 0, "wages": 400_000},
@@ -352,11 +354,12 @@ def dependent_credits_sync_expected(case: dict) -> dict:
     l2b_z = If(l2b_raw >= l2b_s911, l2b_raw, l2b_s911)
     l2c_z = _line_nonneg(IntVal((facts or {}).get("form4563ExclusionCents", 0)), mode)
 
-    combat_z = _line_nonneg(IntVal(_box12_sum(inc_w2s, {"Q"})), mode)
-    combat_val = concrete_values({"c": combat_z})["c"]
+    raw_combat_z = _line_nonneg(IntVal(_box12_sum(inc_w2s, {"Q"})), mode)
+    combat_val = concrete_values({"c": raw_combat_z})["c"]
     combat_blocked = (combat_val > 0 and case.get("includeCombat") is None) or (
         not is_joint and case.get("scheduleCOwner") == "spouse" and case.get("profit", 0) != 0
     )
+    combat_z = raw_combat_z if case.get("includeCombat") is True else IntVal(0)
     med_waiver_z = _line_nonneg(IntVal(med_ii_all), mode) if case.get("includeMedicaid") is True else IntVal(0)
     ss_wh_z = _line_nonneg(IntVal(sum(w.get("ss", 0) for w in inc_w2s)), mode)
     med_wh_z = _line_nonneg(IntVal(sum(w.get("med", 0) for w in inc_w2s)), mode)
