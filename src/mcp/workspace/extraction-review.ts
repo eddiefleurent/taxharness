@@ -212,7 +212,8 @@ export function repairWorkspaceSidecar(
               }),
             targetHead,
           );
-          return { ok: true, value: repaired };
+          const latest = readWorkspaceSidecarUnlocked(ref);
+          return { ok: true, value: latest.ok ? latest.value : repaired };
         }
       }
       return writeWorkspaceSidecarUnlocked(ref, repaired);
