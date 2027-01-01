@@ -4,8 +4,12 @@ import { CentsSchema, NonNegativeCentsSchema, nonEmpty, optText, STATEMENT_LIFEC
 
 const LOT_BASIS_FIELDS = {
   esppOrdinaryIncomeCents: NonNegativeCentsSchema.optional(),
-  washBasisAdjustmentCents: NonNegativeCentsSchema.optional(),
-  basisReductionCents: NonNegativeCentsSchema.optional(),
+  washBasisAdjustmentCents: NonNegativeCentsSchema.optional().describe(
+    "Prior disallowed wash-sale loss added to this replacement lot's cost basis in positive integer cents (Form 8949 code B; increases basis / reduces gain via a negative column (g) adjustment). Do not use for Box 1g disallowed loss on the sold lot (use washSaleDisallowedCents).",
+  ),
+  basisReductionCents: NonNegativeCentsSchema.optional().describe(
+    "Cost basis reduction on this lot (e.g. return of capital or Section 1045 rollover) in positive integer cents (Form 8949 code B; reduces basis / increases gain via a positive column (g) adjustment).",
+  ),
   basisAcquisitionId: optText,
 };
 
@@ -78,7 +82,9 @@ export const CapitalLotSchema = z.object({
   dateSold: z.string().optional(),
   proceedsCents: CentsSchema,
   costBasisCents: CentsSchema,
-  washSaleDisallowedCents: zeroCents,
+  washSaleDisallowedCents: zeroCents.describe(
+    "Form 1099-B Box 1g wash-sale loss disallowed on this sold lot in positive integer cents (Form 8949 code W; positive adjustment that reduces deductible loss / increases gain, capped at economic loss). Do not use for replacement-lot basis additions (use washBasisAdjustmentCents).",
+  ),
   ...LOT_BASIS_FIELDS,
   adjustmentCents: CentsSchema.optional().describe(
     "Signed Form 8949 column (g) gain/loss adjustment in integer cents — NEGATIVE increases basis (e.g. Code B on a $0-basis RSU lot with $18,000 FMV is -1800000, opposite FreeTaxUSA's positive corrected basis).",
