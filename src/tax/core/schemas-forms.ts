@@ -27,9 +27,15 @@ export const additionalStates = z
     "Second and later state rows printed on one slip: [{ state, incomeCents, withheldCents }] in integer cents. The first row stays in the slip's own state, income and withholding fields; do not repeat it here.",
   );
 export const Form8606InputSchema = z.object({
-  nondeductibleBasisCents: zeroCents,
-  priorBasisCents: zeroCents,
-  yearEndTraditionalIraValueCents: zeroCents,
+  nondeductibleBasisCents: zeroCents.describe(
+    "Form 8606 Line 1 current-year nondeductible traditional IRA contributions only in positive integer cents; summed with priorBasisCents for Line 3 total basis (never enter cumulative basis here).",
+  ),
+  priorBasisCents: zeroCents.describe(
+    "Form 8606 Line 2 prior-year nondeductible traditional IRA basis carryforward (from prior Form 8606 Line 14) in positive integer cents; summed with nondeductibleBasisCents for Line 3 total basis.",
+  ),
+  yearEndTraditionalIraValueCents: zeroCents.describe(
+    "Form 8606 Line 6 combined Dec 31 value of all traditional, SEP, and SIMPLE IRAs in positive integer cents (used in the pro-rata taxable ratio denominator).",
+  ),
   traditionalIraDistributionsCents: zeroCents.describe(
     "Form 8606 Line 7 non-rollover, non-conversion IRA distributions; floored by covered non-conversion IRA 1099-R Box 1 less rolloverCents.",
   ),
@@ -233,13 +239,27 @@ export const QbiTradeInputSchema = z.object({
 export type QbiTradeInput = z.infer<typeof QbiTradeInputSchema>;
 
 export const AmtPreferencesInputSchema = z.object({
-  depreciationAdjustmentCents: signedZeroCents,
-  passiveActivitiesAdjustmentCents: signedZeroCents,
-  lossLimitationsAdjustmentCents: signedZeroCents,
-  depletionPreferenceCents: zeroCents,
-  intangibleDrillingCostsCents: zeroCents,
-  otherAdjustmentsCents: signedZeroCents,
-  taxRefundAdjustmentCents: zeroCents,
+  depreciationAdjustmentCents: signedZeroCents.describe(
+    "Form 6251 post-1986 depreciation AMT adjustment in signed integer cents; positive increases AMTI, negative decreases AMTI.",
+  ),
+  passiveActivitiesAdjustmentCents: signedZeroCents.describe(
+    "Form 6251 passive activities AMT adjustment in signed integer cents; positive increases AMTI, negative decreases AMTI.",
+  ),
+  lossLimitationsAdjustmentCents: signedZeroCents.describe(
+    "Form 6251 loss limitations AMT adjustment in signed integer cents; positive increases AMTI, negative decreases AMTI.",
+  ),
+  depletionPreferenceCents: zeroCents.describe(
+    "Form 6251 excess percentage depletion AMT preference in positive integer cents; positive increases AMTI.",
+  ),
+  intangibleDrillingCostsCents: zeroCents.describe(
+    "Form 6251 intangible drilling costs AMT preference in positive integer cents; positive increases AMTI.",
+  ),
+  otherAdjustmentsCents: signedZeroCents.describe(
+    "Form 6251 other AMT adjustments in signed integer cents; positive increases AMTI, negative decreases AMTI.",
+  ),
+  taxRefundAdjustmentCents: zeroCents.describe(
+    "Form 6251 Line 2b taxable state/local tax refund in positive integer cents; enter as a positive amount (subtracted from AMTI automatically).",
+  ),
 });
 export type AmtPreferencesInput = z.infer<typeof AmtPreferencesInputSchema>;
 
