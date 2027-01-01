@@ -236,6 +236,7 @@ def _ordered_calculators() -> dict[str, list[str]]:
             "const deductionCents = roundLine(rawDeductionCents);",
         ],
         "src/tax/core/form-1099r-helpers.ts": [
+            'const NON_TAXABLE_DEFAULT_CODES = new Set(["G", "H", "N", "Q", "R"]);',
             "const PENALTY_FREE_AGE = 61;",
             "export function parseBox7DistributionCodes(raw: string): readonly string[] {",
             'if (codes.some((code) => ROTH_IRA_CODES.has(code))) return "roth_ira";',
@@ -245,7 +246,7 @@ def _ordered_calculators() -> dict[str, list[str]]:
             "return Math.max(0, sumSafeCents([form.box1GrossDistributionCents, -(form.rolloverCents ?? 0)]));",
             "return Math.min(form.box2aTaxableAmountCents, netGrossCents);",
             "if (recipientAge !== undefined && recipientAge >= PENALTY_FREE_AGE) return false;",
-            'if (codes.includes("1") || codes.includes("S")) return true;',
+            'if (codes.includes("1") || codes.includes("J") || codes.includes("S")) return true;',
             "return !form.earlyDistributionException && isEarlyDistribution(form, recipientAge);",
             "return Number(`${match[1]}${match[2]}${match[3]}`) > afterYmd && match[1] === String(afterYmd).slice(0, 4);",
         ],

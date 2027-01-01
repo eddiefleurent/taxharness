@@ -4,7 +4,7 @@ import type { Form5329YearParams } from "./params-year-shape.js";
 import type { Form1099R } from "./schemas.js";
 
 const NON_PENALTY_CODES = new Set(["2", "3", "4", "7", "8", "G", "H", "N", "P", "Q", "R"]);
-const NON_TAXABLE_DEFAULT_CODES = new Set(["G", "H", "N", "R"]);
+const NON_TAXABLE_DEFAULT_CODES = new Set(["G", "H", "N", "Q", "R"]);
 const EXCESS_RETURN_CODES = new Set(["8", "P"]);
 const ROTH_IRA_CODES = new Set(["J", "Q", "T"]);
 const ROTH_DISTRIBUTION_CODES = new Set(["B", "J", "Q", "T"]);
@@ -84,7 +84,7 @@ export function isEarlyDistribution(form: Form1099R, recipientAge?: number): boo
   if (recipientAge !== undefined && recipientAge >= PENALTY_FREE_AGE) return false;
   const codes = parseBox7DistributionCodes(form.box7DistributionCode);
   if (codes.some((code) => NON_PENALTY_CODES.has(code))) return false;
-  if (codes.includes("1") || codes.includes("S")) return true;
+  if (codes.includes("1") || codes.includes("J") || codes.includes("S")) return true;
   return form.recipientUnderAge59Half === true;
 }
 

@@ -20,7 +20,7 @@ from common import (
 )
 
 NON_PENALTY_CODES = frozenset({"2", "3", "4", "7", "8", "G", "H", "N", "P", "Q", "R"})
-NON_TAXABLE_DEFAULT_CODES = frozenset({"G", "H", "N", "R"})
+NON_TAXABLE_DEFAULT_CODES = frozenset({"G", "H", "N", "Q", "R"})
 EXCESS_RETURN_CODES = frozenset({"8", "P"})
 ROTH_IRA_CODES = frozenset({"J", "Q", "T"})
 ROTH_DISTRIBUTION_CODES = frozenset({"B", "J", "Q", "T"})
@@ -206,6 +206,9 @@ def form_1099r_helpers_sync_cases() -> list[dict]:
         dict(box1GrossDistributionCents=500_000, rolloverCents=100_000, box2aTaxableAmountCents=600_000, box7DistributionCode="7"),
         dict(box1GrossDistributionCents=500_000, rolloverCents=100_000, box2aTaxableAmountCents=250_000, box7DistributionCode="G"),
         dict(box1GrossDistributionCents=500_000, rolloverCents=0, box7DistributionCode="G"),
+        dict(box1GrossDistributionCents=500_000, rolloverCents=0, box7DistributionCode="Q"),
+        dict(box1GrossDistributionCents=500_000, rolloverCents=0, box7DistributionCode="BQ"),
+        dict(box1GrossDistributionCents=500_000, rolloverCents=0, box2aTaxableAmountCents=120_000, box7DistributionCode="Q"),
         dict(box1GrossDistributionCents=500_000, rolloverCents=0, box7DistributionCode="8", iraSepSimple=True),
         dict(box1GrossDistributionCents=500_000, rolloverCents=0, box7DistributionCode="8B", iraSepSimple=False),
         dict(box1GrossDistributionCents=500_000, rolloverCents=0, box7DistributionCode="8", iraSepSimple=False),
@@ -294,7 +297,7 @@ def form_1099r_helpers_sync_expected(case: dict) -> dict:
             BoolVal(age is not None),
             IntVal(0 if age is None else age),
             BoolVal(any(c in NON_PENALTY_CODES for c in codes)),
-            BoolVal("1" in codes or "S" in codes),
+            BoolVal("1" in codes or "J" in codes or "S" in codes),
             BoolVal(bool(form.get("recipientUnderAge59Half", False))),
             BoolVal(bool(form.get("earlyDistributionException", False))),
         )
