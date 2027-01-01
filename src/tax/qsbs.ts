@@ -114,6 +114,7 @@ export function applyQsbsToLots(
     return { lots: workingLots, summary: undefined, section1045: rollover.summary, warnings: rollover.warnings };
   }
 
+  const legacyIssuers = new Set<string>();
   const issuerState = new Map<string, { priorEligibleGainCents: number; aggregateBasisCents: number; usedEligibleGainCents: number }>();
 
   for (const lot of workingLots) {
@@ -121,6 +122,9 @@ export function applyQsbsToLots(
     const issuer = issuerKeyFor(lot);
     const prev = issuerState.get(issuer);
     const lotPrior = lot.qsbsPriorEligibleGainCents ?? lot.qsbsPriorExcludedCents ?? 0;
+    if (lot.qsbsPriorEligibleGainCents === undefined && lot.qsbsPriorExcludedCents) {
+      legacyIssuers.add(issuer);
+    }
     const lotBasis = Math.max(0, lot.costBasisCents);
     if (!prev) {
       issuerState.set(issuer, {
@@ -143,6 +147,13 @@ export function applyQsbsToLots(
   const qsbsLotResults: QsbsLotResult[] = [];
   const warnings: EngineWarning[] = [...rollover.warnings];
 
+  for (const issuer of legacyIssuers) {
+    warnings.push({
+      code: "QSBS_LEGACY_PRIOR_EXCLUDED_USED",
+      message: `QSBS issuer ${issuer} uses qsbsPriorExcludedCents. If a prior sale was partially excluded, this can overstate the remaining cap. Supply qsbsPriorEligibleGainCents for the full prior eligible gain.`,
+    });
+  }
+
   for (const lot of workingLots) {
     if (!lot.isQsbs) {
       adjustedLots.push(lot);
@@ -163,17 +174,6 @@ export function applyQsbsToLots(
     const acqKey = acq ? dateKey(acq) : undefined;
     const isPostObbba = acqKey !== undefined && acqKey > OBBBA_ENACTMENT_KEY;
     const exclusionPercent = resolveQsbsExclusionPercent(lot, acq, sold, isPostObbba, taxYear);
-
-    if (
-      lot.qsbsPriorEligibleGainCents === undefined &&
-      (lot.qsbsPriorExcludedCents ?? 0) > 0 &&
-      (exclusionPercent === 50 || exclusionPercent === 75)
-    ) {
-      warnings.push({
-        code: "QSBS_LEGACY_PRIOR_EXCLUDED_USED",
-        message: `QSBS lot "${lot.description}" (${issuer}) uses legacy qsbsPriorExcludedCents on a ${exclusionPercent}% exclusion tier; supply qsbsPriorEligibleGainCents (prior eligible gain taken into account under IRC 1202(b)(1)(A), not prior excluded gain) to compute the per-issuer dollar cap accurately.`,
-      });
-    }
 
     const existingAdjCents = form8949AdjustmentCents(lot);
     const realizedGainCents = form8949GainLossCents(lot.proceedsCents, lot.costBasisCents, existingAdjCents);

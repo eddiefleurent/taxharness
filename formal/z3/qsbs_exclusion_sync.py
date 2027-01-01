@@ -158,6 +158,10 @@ def _issuer_cases() -> list[dict]:
     big = {"proceedsCents": 700_000_000, "costBasisCents": 1_000_000}
     return [
         {"lots": []},
+        {"lots": [_stock(**big, qsbsPriorExcludedCents=200_000_000), _stock(**big, dateAcquired="2009-06-01")]},
+        {"lots": [_stock(qsbsPriorExcludedCents=0)]},
+        {"lots": [_stock(qsbsPriorExcludedCents=1), _stock(qsbsPriorExcludedCents=1)]},
+        {"lots": [_stock(qsbsPriorEligibleGainCents=0, qsbsPriorExcludedCents=1)]},
         {"lots": [_stock(isQsbs=False)]},
         {"lots": [_stock(isQsbs=False), _stock()]},
         {"lots": [_stock(adjustmentCents=5, adjustmentCode="Q"), _stock(isQsbs=False)]},
@@ -226,4 +230,8 @@ def qsbs_exclusion_sync_expected(case: dict) -> dict:
         total28RateGainCents="taxable28RateGainCents", totalAmtPreferenceCents="amtPreferenceCents",
     )
     summary = {**{total: sum(row[key] for row in rows) for total, key in totals.items()}, "lots": rows} if rows else None
-    return {"lots": out_lots, "summary": summary}
+    legacy_issuers = {
+        _issuer(lot) for lot in lots
+        if lot["isQsbs"] and "qsbsPriorEligibleGainCents" not in lot and lot.get("qsbsPriorExcludedCents", 0) > 0
+    }
+    return {"lots": out_lots, "summary": summary, "warningCodes": ["QSBS_LEGACY_PRIOR_EXCLUDED_USED"] * len(legacy_issuers)}

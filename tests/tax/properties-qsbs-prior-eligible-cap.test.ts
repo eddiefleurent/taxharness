@@ -24,6 +24,19 @@ function qsbsLot(overrides: Record<string, unknown>) {
 }
 
 describe("IRC §1202(b)(1)(A) prior eligible gain per-issuer dollar cap", () => {
+  it("property: legacy prior exclusion on a 100% lot warns once for the shared issuer in either sale order", () => {
+    const full = qsbsLot({ id: "full", dateAcquired: "2018-06-01", qsbsPriorExcludedCents: d(2_000_000) });
+    const partial = qsbsLot({ id: "partial", dateAcquired: "2009-06-01" });
+    for (const capitalLots of [
+      [full, partial],
+      [partial, full],
+    ]) {
+      const result = calculateReturn(TaxReturnInputSchema.parse({ taxYear: 2025, filingStatus: "single", state: "none", capitalLots }));
+      expect(result.warnings.filter((w) => w.code === "QSBS_LEGACY_PRIOR_EXCLUDED_USED")).toHaveLength(1);
+      expect(result.federal.qsbs?.totalEligibleGainCents).toBe(d(8_000_000));
+    }
+  });
+
   it("property: multi-year 50%/75% and mixed-tier sales cannot exceed statutory pre-OBBBA or post-OBBBA dollar cap", () => {
     const regimes: Array<{
       filingStatus: FilingStatus;
@@ -234,7 +247,7 @@ describe("IRC §1202(b)(1)(A) prior eligible gain per-issuer dollar cap", () => 
     });
   });
 
-  it("property: prefers qsbsPriorEligibleGainCents when both prior fields appear and warns on legacy 50%/75% fallback", () => {
+  it("property: prefers qsbsPriorEligibleGainCents when both prior fields appear and warns on legacy fallback at every tier", () => {
     runProperty({
       name: "qsbsPriorEligibleGainCents precedence and legacy qsbsPriorExcludedCents advisory warning",
       runs: 18,
@@ -303,8 +316,7 @@ describe("IRC §1202(b)(1)(A) prior eligible gain per-issuer dollar cap", () => 
           }),
         );
 
-        const expectLegacyWarning = tier === 0 || tier === 1;
-        expect(withLegacyOnly.warnings.some((w) => w.code === "QSBS_LEGACY_PRIOR_EXCLUDED_USED")).toBe(expectLegacyWarning);
+        expect(withLegacyOnly.warnings.some((w) => w.code === "QSBS_LEGACY_PRIOR_EXCLUDED_USED")).toBe(true);
         expect(withLegacyOnly.invariants).toEqual([]);
       },
     });
