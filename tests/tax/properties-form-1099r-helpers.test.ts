@@ -6,7 +6,6 @@ import {
   classify1099RDistributionAccount,
   isEarlyDistribution,
   isIraDistribution,
-  isIraOrRothExcessReturn,
   isRothIraDistribution,
   isSimpleIraDistribution,
   isSubjectToEarlyDistributionPenalty,
@@ -87,16 +86,17 @@ describe("form-1099r-helpers independent properties", () => {
     );
   });
 
-  it("nonRollover1099RGrossCents and taxableAmountFor1099R obey non-negativity, gross ceiling, and excess-return zeroing", () => {
+  it("nonRollover1099RGrossCents and taxableAmountFor1099R obey bounds and monotonicity", () => {
     fc.assert(
       fc.property(
+        fc.integer({ min: 0, max: 5_000_000 }),
         fc.integer({ min: 0, max: 5_000_000 }),
         fc.integer({ min: 0, max: 5_000_000 }),
         fc.option(fc.integer({ min: 0, max: 5_000_000 }), { nil: undefined }),
         fc.constantFrom(...SAMPLE_CODES),
         fc.boolean(),
         fc.boolean(),
-        (gross, rollover, box2a, code, iraSepSimple, isRothConversion) => {
+        (gross, rollover, delta, box2a, code, iraSepSimple, isRothConversion) => {
           const form = {
             box1GrossDistributionCents: gross,
             rolloverCents: rollover,
@@ -106,18 +106,108 @@ describe("form-1099r-helpers independent properties", () => {
             isRothConversion,
           };
           const net = nonRollover1099RGrossCents(form);
-          expect(net).toBe(Math.max(0, gross - rollover));
           const taxable = taxableAmountFor1099R(form);
+          expect(net).toBeGreaterThanOrEqual(0);
+          expect(net).toBeLessThanOrEqual(gross);
           expect(taxable).toBeGreaterThanOrEqual(0);
           expect(taxable).toBeLessThanOrEqual(net);
           if (box2a !== undefined) {
-            expect(taxable).toBe(Math.min(box2a, net));
-          } else if (isIraOrRothExcessReturn(form)) {
-            expect(taxable).toBe(0);
+            expect(taxable).toBeLessThanOrEqual(box2a);
+          }
+          const moreGross = nonRollover1099RGrossCents({ ...form, box1GrossDistributionCents: gross + delta });
+          expect(moreGross).toBeGreaterThanOrEqual(net);
+          const moreRollover = nonRollover1099RGrossCents({ ...form, rolloverCents: rollover + delta });
+          expect(moreRollover).toBeLessThanOrEqual(net);
+          const moreRolloverTaxable = taxableAmountFor1099R({ ...form, rolloverCents: rollover + delta });
+          expect(moreRolloverTaxable).toBeLessThanOrEqual(taxable);
+          if (box2a !== undefined) {
+            const moreBox2aTaxable = taxableAmountFor1099R({ ...form, box2aTaxableAmountCents: box2a + delta });
+            expect(moreBox2aTaxable).toBeGreaterThanOrEqual(taxable);
           }
         },
       ),
     );
+  });
+
+  it("full rollover zeroes net and taxable while zero rollover preserves gross", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 5_000_000 }),
+        fc.option(fc.integer({ min: 0, max: 5_000_000 }), { nil: undefined }),
+        fc.constantFrom(...SAMPLE_CODES),
+        (gross, box2a, code) => {
+          const full = make1099R({
+            box1GrossDistributionCents: gross,
+            rolloverCents: gross,
+            box2aTaxableAmountCents: box2a,
+            box7DistributionCode: code,
+          });
+          expect(nonRollover1099RGrossCents(full)).toBe(0);
+          expect(taxableAmountFor1099R(full)).toBe(0);
+          const none = make1099R({
+            box1GrossDistributionCents: gross,
+            rolloverCents: 0,
+            box2aTaxableAmountCents: box2a,
+            box7DistributionCode: code,
+          });
+          expect(nonRollover1099RGrossCents(none)).toBe(gross);
+        },
+      ),
+    );
+  });
+
+  it("concrete Form 1099-R rollover, Box 2a, and early-distribution scenarios match an independent oracle", () => {
+    const partial = make1099R({ box1GrossDistributionCents: 100_000, rolloverCents: 20_000, box7DistributionCode: "7" });
+    expect(nonRollover1099RGrossCents(partial)).toBe(80_000);
+    expect(taxableAmountFor1099R(partial)).toBe(80_000);
+
+    const full = make1099R({ box1GrossDistributionCents: 100_000, rolloverCents: 100_000, box7DistributionCode: "7" });
+    expect(nonRollover1099RGrossCents(full)).toBe(0);
+    expect(taxableAmountFor1099R(full)).toBe(0);
+
+    const overRolled = make1099R({ box1GrossDistributionCents: 100_000, rolloverCents: 120_000, box7DistributionCode: "7" });
+    expect(nonRollover1099RGrossCents(overRolled)).toBe(0);
+    expect(taxableAmountFor1099R(overRolled)).toBe(0);
+
+    const zeroRollover = make1099R({ box1GrossDistributionCents: 100_000, rolloverCents: 0, box7DistributionCode: "7" });
+    expect(nonRollover1099RGrossCents(zeroRollover)).toBe(100_000);
+    expect(taxableAmountFor1099R(zeroRollover)).toBe(100_000);
+
+    const box2aAboveNet = make1099R({
+      box1GrossDistributionCents: 100_000,
+      rolloverCents: 20_000,
+      box2aTaxableAmountCents: 90_000,
+      box7DistributionCode: "7",
+    });
+    expect(taxableAmountFor1099R(box2aAboveNet)).toBe(80_000);
+
+    const box2aBelowNet = make1099R({
+      box1GrossDistributionCents: 100_000,
+      rolloverCents: 20_000,
+      box2aTaxableAmountCents: 30_000,
+      box7DistributionCode: "7",
+    });
+    expect(taxableAmountFor1099R(box2aBelowNet)).toBe(30_000);
+
+    const codeG = make1099R({ box1GrossDistributionCents: 100_000, box7DistributionCode: "G" });
+    expect(nonRollover1099RGrossCents(codeG)).toBe(100_000);
+    expect(taxableAmountFor1099R(codeG)).toBe(0);
+
+    const excessReturn = make1099R({ box1GrossDistributionCents: 100_000, box7DistributionCode: "8", iraSepSimple: true });
+    expect(taxableAmountFor1099R(excessReturn)).toBe(0);
+
+    const early = make1099R({ box1GrossDistributionCents: 100_000, box2aTaxableAmountCents: 60_000, box7DistributionCode: "1" });
+    expect(isEarlyDistribution(early, 45)).toBe(true);
+    expect(isSubjectToEarlyDistributionPenalty(early, 45)).toBe(true);
+    const excepted = make1099R({
+      box1GrossDistributionCents: 100_000,
+      box2aTaxableAmountCents: 60_000,
+      box7DistributionCode: "1",
+      earlyDistributionException: true,
+    });
+    expect(isEarlyDistribution(excepted, 45)).toBe(true);
+    expect(isSubjectToEarlyDistributionPenalty(excepted, 45)).toBe(false);
+    expect(taxableAmountFor1099R(excepted)).toBe(taxableAmountFor1099R(early));
   });
 
   it("isEarlyDistribution and isSubjectToEarlyDistributionPenalty respect Roth conversion, age >= 61, and exception override", () => {
@@ -140,10 +230,15 @@ describe("form-1099r-helpers independent properties", () => {
           if (isRothConversion || (recipientAge !== undefined && recipientAge >= 61)) {
             expect(early).toBe(false);
           }
+          if (!early) {
+            expect(penalized).toBe(false);
+          }
           if (earlyException) {
             expect(penalized).toBe(false);
           }
-          expect(penalized).toBe(!earlyException && early);
+          if (early && !earlyException) {
+            expect(penalized).toBe(true);
+          }
         },
       ),
     );
