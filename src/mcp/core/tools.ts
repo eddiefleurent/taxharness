@@ -19,6 +19,7 @@ import { dispatchInterview, INTERVIEW_TOOL } from "./interview-tool.js";
 import { labelsFrom, parseTaxInput } from "./parse-input.js";
 import { passThroughSummary } from "./pass-through-summary.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
+import { complexityParts, dispatchReasoningTool, REASONING_TOOL_NAMES, REASONING_TOOLS } from "./reasoning-tools.js";
 import { resolveReceiptAlias } from "./receipt-aliases.js";
 import { isRecord, toolResult, unexpectedArgument } from "./result.js";
 import { pendingExtractionReviews, withPendingExtractionReviews } from "./review-queue.js";
@@ -80,6 +81,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   CROSS_CHECK_TOOL,
   ...EXPORT_TOOLS,
   WORKPAPER_VERIFY_TOOL,
+  ...REASONING_TOOLS,
 ];
 
 function summarizeState(state: StateReturnResult | ApportionedStateReturn) {
@@ -292,7 +294,7 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
 }
 
 export function dispatchToolCall(name: string, rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult {
-  if (exceedsComplexityLimits(rawArgs, limits))
+  if (complexityParts(name, rawArgs).some((part) => exceedsComplexityLimits(part, limits)))
     return toolResult({ error: "Input exceeds maximum allowed length or complexity limits." }, true);
   const intentCheck = validateIntent(rawArgs);
   if (!intentCheck.ok) return intentCheck.result;
@@ -314,6 +316,7 @@ export function dispatchToolCall(name: string, rawArgs: unknown, limits?: Comple
     case "taxharness_workpaper_verify":
       return dispatchWorkpaperVerify(rawArgs);
     default:
+      if (REASONING_TOOL_NAMES.has(name)) return dispatchReasoningTool(name, rawArgs, limits, false);
       return dispatchExportToolCall(name, rawArgs, limits) ?? toolResult({ error: "Unknown tool." }, true);
   }
 }

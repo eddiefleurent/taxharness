@@ -72,7 +72,7 @@ args = ["/absolute/path/to/taxharness/src/mcp/server.ts"]
 
 ### Local HTTP MCP
 
-The local server (`bun run dev` or `bun run serve`, `http://127.0.0.1:8787/mcp`) serves the portable 11-tool subset over Streamable HTTP on loopback only. Non-browser clients may omit `Origin`; browser calls are allowed only from the same loopback origin that serves `/mcp`. There is no hosted endpoint.
+The local server (`bun run dev` or `bun run serve`, `http://127.0.0.1:8787/mcp`) serves the portable 18-tool subset over Streamable HTTP on loopback only. Non-browser clients may omit `Origin`; browser calls are allowed only from the same loopback origin that serves `/mcp`. There is no hosted endpoint.
 
 Only local stdio accepts `filer` for `taxharness_filing_packet`. Run `bun run test:mcp:live` for a live-socket smoke test of both modes.
 
@@ -83,29 +83,29 @@ Run `tools/list` on the selected transport for its exact input schemas. Regenera
 <!-- BEGIN generated MCP capabilities -->
 Local stdio starts in compact mode: `tools/list` shows only `taxharness_tool_search`, `taxharness_tool_call`, `taxharness_code_execute`. Every tool below is found with the first, run with the second, and can still be called directly; read-only local tools can also be chained in the sandboxed third. Start it with `--tool-mode=full` (`bun run mcp:full`) to list all 38 tools up front.
 
-| Tool | Local stdio (38) | Local HTTP (11) |
+| Tool | Local stdio (38) | Local HTTP (18) |
 | :--- | :---: | :---: |
 | `taxharness_amend_return` | Yes | No |
 | `taxharness_calculate` | Yes | Yes |
-| `taxharness_check_gaps` | Yes | No |
+| `taxharness_check_gaps` | Yes | Yes |
 | `taxharness_cross_check` | Yes | Yes |
-| `taxharness_diff_returns` | Yes | No |
-| `taxharness_explain_line` | Yes | No |
+| `taxharness_diff_returns` | Yes | Yes |
+| `taxharness_explain_line` | Yes | Yes |
 | `taxharness_filing_packet` | Yes | No |
 | `taxharness_filing_plan` | Yes | Yes |
-| `taxharness_fill_wallet_basis` | Yes | No |
+| `taxharness_fill_wallet_basis` | Yes | Yes |
 | `taxharness_hub_archive` | Yes | No |
 | `taxharness_hub_lineage` | Yes | No |
 | `taxharness_hub_list` | Yes | No |
 | `taxharness_hub_manage` | Yes | No |
 | `taxharness_ingest_files` | Yes | No |
-| `taxharness_inspect_wash_sales` | Yes | No |
+| `taxharness_inspect_wash_sales` | Yes | Yes |
 | `taxharness_interview` | Yes | Yes |
 | `taxharness_receipts` | Yes | Yes |
-| `taxharness_reconcile_equity_comp` | Yes | No |
+| `taxharness_reconcile_equity_comp` | Yes | Yes |
 | `taxharness_reconcile_external` | Yes | Yes |
 | `taxharness_roll_forward` | Yes | No |
-| `taxharness_second_opinion` | Yes | No |
+| `taxharness_second_opinion` | Yes | Yes |
 | `taxharness_submit_extraction` | Yes | No |
 | `taxharness_template` | Yes | Yes |
 | `taxharness_transfer_sheet` | Yes | Yes |

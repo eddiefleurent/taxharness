@@ -56,8 +56,8 @@ export const DIFF_RETURNS_TOOL: McpToolDefinition = {
   inputSchema: {
     type: "object",
     properties: {
-      before: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"] },
-      after: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"] },
+      before: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"], additionalProperties: false },
+      after: { type: "object", properties: { input: COMPACT_TAX_INPUT_PROPERTY }, required: ["input"], additionalProperties: false },
       includeUnchanged: { type: "boolean" },
       intent: INTENT_SCHEMA_PROPERTY,
     },
@@ -250,7 +250,7 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
   });
 }
 
-function complexityParts(name: string, rawArgs: unknown): unknown[] {
+export function complexityParts(name: string, rawArgs: unknown): unknown[] {
   if (name !== DIFF_RETURNS_TOOL.name || !isRecord(rawArgs)) return [rawArgs];
   const { before, after, ...rest } = rawArgs;
   return [rest, before, after];

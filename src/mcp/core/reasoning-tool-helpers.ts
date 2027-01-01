@@ -110,6 +110,8 @@ export function diffReturns(args: Record<string, unknown>, limits?: ComplexityLi
     return toolResult({ error: "includeUnchanged must be a boolean." }, true);
   }
   if (!isRecord(args.before) || !isRecord(args.after)) return toolResult({ error: "before and after must each be { input }." }, true);
+  if (Object.keys(args.before).some((key) => key !== "input")) return toolResult({ error: "before accepts only input." }, true);
+  if (Object.keys(args.after).some((key) => key !== "input")) return toolResult({ error: "after accepts only input." }, true);
   const before = compute(args.before.input, limits, "before.input");
   if (!before.ok) return before.error;
   const after = compute(args.after.input, limits, "after.input");
