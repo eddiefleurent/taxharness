@@ -76,7 +76,7 @@ const assertHousehold = (oracle: HouseholdOracle): TaxCalculationResult => {
   const balanceLine = oracle.federal.refundOrOwedCents >= 0 ? FORM_1040_FIELDS.line34Overpayment : FORM_1040_FIELDS.line37AmountOwed;
   expect(fields.text[balanceLine]).toBe(fmt(Math.abs(oracle.federal.refundOrOwedCents)));
   expect(transferAmount(result, "Form 1040", "15")).toBe(oracle.federal.taxableIncomeCents);
-  expect(transferAmount(result, "Form 1040", "24")).toBe(oracle.federal.totalTaxCents);
+  expect(transferAmount(result, "Form 1040", oracle.taxYear >= 2026 ? "24c" : "24")).toBe(oracle.federal.totalTaxCents);
   expect(transferAmount(result, "Form 8960 / 8959", "NIIT")).toBe(oracle.federal.niitCents);
   expect(transferAmount(result, "Form 8960 / 8959", "Addl Med")).toBe(oracle.federal.additionalMedicareTaxCents);
   if (oracle.federal.excessSocialSecurityCreditCents > 0) {

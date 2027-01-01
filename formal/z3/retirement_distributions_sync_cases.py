@@ -70,6 +70,14 @@ def _return_rows(mode: str) -> list[dict]:
     rows += [row([_conversion(1_000, owner="spouse")], None, includesSpouseWages=True, spouseForm8606=_basis(basis_cents, 0, year_end)) for basis_cents in (0, 999, 1_000, 5_000) for year_end in (0, 1, 100)]
     rows += [row([_form(gross, code)]) for gross in (1, 4, 5, 6, 100, 499, 500, 1_000) for code in ("1", "S")]
     rows += [row([_ira(gross, code)], _basis()) for gross in (1, 4, 5, 6, 100) for code in ("1", "S")]
+    rows += [
+        {"kind": "warningReadiness", "forms": [form], "mode": mode, **({"options": {"includesSpouseWages": joint}} if joint else {})}
+        for code in ("J", "T", "Q", "8J", "J8", "JP", "JT", "T8")
+        for gross in (0, 250_000)
+        for extra in ({}, {"box2aTaxableAmountCents": 0}, {"box2aTaxableAmountCents": 50_000})
+        for owner, joint in (("primary", False), ("spouse", True), ("spouse", False))
+        for form in (_form(gross, code, owner=owner, **extra),)
+    ]
     return rows
 
 

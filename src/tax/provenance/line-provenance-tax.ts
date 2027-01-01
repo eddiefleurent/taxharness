@@ -1,5 +1,6 @@
 import { federalTaxTableMidpointCents } from "../brackets.js";
-import { type Ctx, finish, trace } from "./line-provenance-support.js";
+import { form1040LineLabels } from "../core/index.js";
+import { type Ctx, finish, priorLine, trace } from "./line-provenance-support.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
 export function line16(ctx: Ctx): LineProvenance {
@@ -68,6 +69,38 @@ export function line16(ctx: Ctx): LineProvenance {
   t.total("income-tax", "1040.16.total", "Form 1040 line 16", "Tax is ordinary plus preferential-rate tax", [
     { id: ord, amountCents: fed.ordinaryTaxCents },
     { id: pref, amountCents: fed.preferentialTaxCents },
+  ]);
+  return finish(ctx, t);
+}
+
+export function line24(ctx: Ctx): LineProvenance {
+  const { fed, final } = ctx;
+  const totalTaxLine = form1040LineLabels(fed.taxYear).totalTax;
+  const t = trace(totalTaxLine, "Total tax");
+  const before =
+    fed.totalTaxCents -
+    (fed.seTaxCents +
+      fed.niitCents +
+      fed.additionalMedicareTaxCents +
+      fed.earlyDistributionPenaltyCents +
+      (fed.form5329?.totalPartThreeTaxCents ?? 0) +
+      (fed.form5329?.totalPartFourTaxCents ?? 0) +
+      (fed.form5329?.totalPartNineTaxCents ?? 0) +
+      fed.otherTaxesCents +
+      (fed.hsa?.additionalTaxesCents ?? 0));
+  const credits = t.step(
+    "tax-after-credits",
+    "1040.22.after-credits",
+    "Form 1040 lines 17-22; Schedules 2 and 3",
+    "Tax after nonrefundable credits (line 16 plus AMT, less credits including Schedule R via Schedule 3 line 6d)",
+    fed.amtCents > 0
+      ? [priorLine(final, "16"), priorLine(final, `Schedule 2::${form1040LineLabels(fed.taxYear).schedule2Amt}`)]
+      : [priorLine(final, "16")],
+    before,
+  );
+  t.total("total-tax", "1040.24.total", `Form 1040 line ${totalTaxLine}`, "Total tax is tax after credits plus other taxes", [
+    { id: credits, amountCents: before },
+    { id: priorLine(final, "23"), amountCents: fed.totalTaxCents - before },
   ]);
   return finish(ctx, t);
 }

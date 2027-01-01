@@ -7,7 +7,7 @@ import re
 NON_PENALTY_CODES = frozenset({"2", "3", "4", "7", "8", "G", "H", "N", "P", "Q", "R"})
 NON_TRADITIONAL_CODES = frozenset({"4", "8", "G", "H", "J", "N", "P", "Q", "R", "T"})
 ROTH_IRA_CODES = frozenset({"J", "Q", "T"})
-_ROLLOVER_CODES, _EXCESS_RETURN_CODES = frozenset("GHNR"), frozenset("8P")
+_ROLLOVER_CODES, _EXCESS_RETURN_CODES = frozenset("GHNQR"), frozenset("8P")
 _LABELED_BOX7_RE = re.compile(r"^([A-Z0-9](?:(?:\s*[,/-]\s*|\s+)?[A-Z0-9])?)\s*(?:\(|[-–—:]\s+)")
 
 
@@ -33,7 +33,7 @@ def is_early(form: dict, age: int | None) -> bool:
     codes = parse_box7_codes(form["box7DistributionCode"])
     if any(c in NON_PENALTY_CODES for c in codes):
         return False
-    if "1" in codes or "S" in codes:
+    if "1" in codes or "J" in codes or "S" in codes:
         return True
     return bool(form.get("recipientUnderAge59Half"))
 

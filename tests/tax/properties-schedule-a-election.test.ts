@@ -260,7 +260,9 @@ describe("personal property taxes within the SALT cap", () => {
         expect(sched.saltCappedCents).toBeLessThanOrEqual(sched.saltLimitCents);
         const parsed = TaxReturnInputSchema.parse(input);
         const mapped = mapScheduleAFields(parsed, result);
-        expect(mapped.divergence === undefined).toBe(sched.section68ReductionCents === 0);
+        expect(mapped.divergence).toBeUndefined();
+        expect((mapped.continuations?.length ?? 0) > 0).toBe(sched.section68ReductionCents > 0);
+        expect(mapped.manualSteps.length > 0).toBe(sched.section68ReductionCents > 0);
         const line5a = printedCents(mapped.text[SCHEDULE_A_FIELDS.line5aIncomeOrSalesTaxes]);
         const line5b = printedCents(mapped.text[SCHEDULE_A_FIELDS.line5bRealEstateTaxes]);
         const line5c = printedCents(mapped.text[SCHEDULE_A_FIELDS.line5cPersonalPropertyTaxes]);

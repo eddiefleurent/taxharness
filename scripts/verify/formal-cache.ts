@@ -5,6 +5,7 @@ import path from "node:path";
 import { z } from "zod";
 import { resolveFormalCacheMode } from "./cache-mode.js";
 import { resolveNodeVersion } from "./runtime-version.js";
+import { globToRegExp, isGlobPattern, isNodeModulesPath, traceStaticImports } from "./static-import-graph.js";
 
 export const FORMAL_CACHE_SCHEMA_VERSION = "formal-cache-v1";
 
@@ -52,11 +53,6 @@ function getBunRuntime(): BunRuntime | undefined {
   return typeof Bun === "undefined" ? undefined : Bun;
 }
 
-const IMPORT_RE =
-  /(?:^|\n)[ \t]*(?:import|export)\s+(?:type\s+)?(?:[^;'"]*?\s+from\s+)?["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
-const GLOB_CHARS_RE = /[*?[\]{}]/;
-const RESOLVE_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".mjs", ".json"] as const;
-
 export function resolveFormalCacheDir(cacheDir?: string, env: NodeJS.ProcessEnv = process.env): string {
   return cacheDir ?? env.TAXHARNESS_FORMAL_CACHE_DIR ?? path.join(os.homedir(), ".cache", "taxharness-formal");
 }
@@ -67,44 +63,6 @@ export function shouldBypassFormalCache(env: NodeJS.ProcessEnv = process.env): b
 
 function safeCheckName(name: string): string {
   return name.replace(/[^A-Za-z0-9._-]+/g, "_");
-}
-
-function isNodeModulesPath(filePath: string): boolean {
-  return filePath.includes(`${path.sep}node_modules${path.sep}`) || filePath.includes("/node_modules/");
-}
-
-function resolveImportTarget(fromFile: string, specifier: string): string | null {
-  if (!specifier.startsWith(".")) return null;
-  const raw = path.resolve(path.dirname(fromFile), specifier);
-  const candidates: string[] = [raw];
-  const stripped = raw.replace(/\.(?:js|mjs|cjs|ts|tsx|mts)$/, "");
-  for (const ext of RESOLVE_EXTENSIONS) candidates.push(`${stripped}${ext}`);
-  for (const ext of RESOLVE_EXTENSIONS) candidates.push(path.join(stripped, `index${ext}`));
-  for (const candidate of candidates) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
-  }
-  return null;
-}
-
-function traceImportsFallback(entrypoints: readonly string[], cwd: string): string[] {
-  const visited = new Set<string>();
-  const queue = entrypoints.map((ep) => path.resolve(cwd, ep));
-  while (queue.length > 0) {
-    const file = queue.pop() ?? "";
-    if (visited.has(file)) continue;
-    visited.add(file);
-    if (!existsSync(file) || !statSync(file).isFile()) continue;
-    const source = readFileSync(file, "utf8");
-    for (const match of source.matchAll(IMPORT_RE)) {
-      const specifier = match[1] ?? match[2];
-      if (!specifier) continue;
-      const target = resolveImportTarget(file, specifier);
-      if (target && !isNodeModulesPath(target) && !visited.has(target)) {
-        queue.push(target);
-      }
-    }
-  }
-  return [...visited];
 }
 
 class FormalCacheTraceError extends Error {}
@@ -132,17 +90,7 @@ async function traceTsEntrypoints(entrypoints: readonly string[], cwd: string): 
     }
     return [...files];
   }
-  return traceImportsFallback(resolved, cwd);
-}
-
-function globToRegExp(pattern: string): RegExp {
-  const literal = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const body = literal
-    .replace(/\\\*\\\*\//g, "(?:.*/)?")
-    .replace(/\\\*\\\*/g, ".*")
-    .replace(/\\\*/g, "[^/]*")
-    .replace(/\\\?/g, "[^/]");
-  return new RegExp(`^${body}$`);
+  return traceStaticImports(resolved, cwd);
 }
 
 function isIgnoredCachePath(filePath: string): boolean {
@@ -165,7 +113,7 @@ function expandExtraInputs(inputs: readonly string[], cwd: string): string[] {
   let allFiles: string[] | null = null;
   const bun = getBunRuntime();
   for (const raw of inputs) {
-    if (GLOB_CHARS_RE.test(raw)) {
+    if (isGlobPattern(raw)) {
       if (typeof bun?.Glob === "function") {
         const glob = new bun.Glob(raw);
         for (const match of glob.scanSync({ cwd, onlyFiles: true })) {

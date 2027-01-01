@@ -114,22 +114,26 @@ export function applyQsbsToLots(
     return { lots: workingLots, summary: undefined, section1045: rollover.summary, warnings: rollover.warnings };
   }
 
-  const issuerState = new Map<string, { priorExcludedCents: number; aggregateBasisCents: number; usedEligibleGainCents: number }>();
+  const legacyIssuers = new Set<string>();
+  const issuerState = new Map<string, { priorEligibleGainCents: number; aggregateBasisCents: number; usedEligibleGainCents: number }>();
 
   for (const lot of workingLots) {
     if (!lot.isQsbs) continue;
     const issuer = issuerKeyFor(lot);
     const prev = issuerState.get(issuer);
-    const lotPrior = lot.qsbsPriorExcludedCents ?? 0;
+    const lotPrior = lot.qsbsPriorEligibleGainCents ?? lot.qsbsPriorExcludedCents ?? 0;
+    if (lot.qsbsPriorEligibleGainCents === undefined && lot.qsbsPriorExcludedCents) {
+      legacyIssuers.add(issuer);
+    }
     const lotBasis = Math.max(0, lot.costBasisCents);
     if (!prev) {
       issuerState.set(issuer, {
-        priorExcludedCents: lotPrior,
+        priorEligibleGainCents: lotPrior,
         aggregateBasisCents: lot.qsbsAggregateBasisCents ?? lotBasis,
         usedEligibleGainCents: 0,
       });
     } else {
-      prev.priorExcludedCents = Math.max(prev.priorExcludedCents, lotPrior);
+      prev.priorEligibleGainCents = Math.max(prev.priorEligibleGainCents, lotPrior);
       if (lot.qsbsAggregateBasisCents !== undefined) {
         prev.aggregateBasisCents = Math.max(prev.aggregateBasisCents, lot.qsbsAggregateBasisCents);
       } else {
@@ -141,6 +145,14 @@ export function applyQsbsToLots(
   const { applyRationalRate } = math;
   const adjustedLots: CapitalLot[] = [];
   const qsbsLotResults: QsbsLotResult[] = [];
+  const warnings: EngineWarning[] = [...rollover.warnings];
+
+  for (const issuer of legacyIssuers) {
+    warnings.push({
+      code: "QSBS_LEGACY_PRIOR_EXCLUDED_USED",
+      message: `QSBS issuer ${issuer} uses qsbsPriorExcludedCents. If a prior sale was partially excluded, this can overstate the remaining cap. Supply qsbsPriorEligibleGainCents for the full prior eligible gain.`,
+    });
+  }
 
   for (const lot of workingLots) {
     if (!lot.isQsbs) {
@@ -176,7 +188,10 @@ export function applyQsbsToLots(
       const dollarCapCents = isPostObbba ? POST_OBBBA_DOLLAR_CAP_CENTS[filingStatus] : PRE_OBBBA_DOLLAR_CAP_CENTS[filingStatus];
       const tenTimesBasisBig = BigInt(state.aggregateBasisCents) * 10n;
       const tenTimesBasisCapCents = tenTimesBasisBig > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(tenTimesBasisBig);
-      const remainingDollarCapCents = Math.max(0, sumSafeCents([dollarCapCents, -state.priorExcludedCents, -state.usedEligibleGainCents]));
+      const remainingDollarCapCents = Math.max(
+        0,
+        sumSafeCents([dollarCapCents, -state.priorEligibleGainCents, -state.usedEligibleGainCents]),
+      );
       const remainingBasisCapCents = Math.max(0, sumSafeCents([tenTimesBasisCapCents, -state.usedEligibleGainCents]));
       const remainingCapCents = Math.max(remainingDollarCapCents, remainingBasisCapCents);
 
@@ -217,7 +232,7 @@ export function applyQsbsToLots(
   }
 
   if (qsbsLotResults.length === 0) {
-    return { lots: adjustedLots, summary: undefined, section1045: rollover.summary, warnings: rollover.warnings };
+    return { lots: adjustedLots, summary: undefined, section1045: rollover.summary, warnings };
   }
 
   return {
@@ -231,6 +246,6 @@ export function applyQsbsToLots(
       lots: qsbsLotResults,
     },
     section1045: rollover.summary,
-    warnings: rollover.warnings,
+    warnings,
   };
 }

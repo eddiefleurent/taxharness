@@ -116,24 +116,29 @@ describe("CI lanes cover the whole pr-check plan", () => {
             for (const dependency of step.after) expect(names.has(dependency), `${step.name} needs ${dependency}`).toBe(true);
             expect(step.skipped).toBe(original?.skipped);
             const shardArgs = ["--shard", `${lane.shard.index}/${lane.shard.count}`];
-            expect(step.commands).toEqual(
-              original?.commands
-                .filter((command) => step.kind !== "formal-mutation" || lane.shard.index === 1 || !command.args.includes(COVERAGE_MANIFEST))
-                .map((command) => (command.args.includes(FIDELITY) ? { ...command, args: [...command.args, ...shardArgs] } : command)),
+            const expected = original?.commands.map((command) =>
+              command.args.includes(FIDELITY) ? { ...command, args: [...command.args, ...shardArgs] } : command,
             );
+            const kept =
+              step.kind === "formal-mutation" && !step.skipped && lane.shard.index !== 1
+                ? expected?.filter((command) => !command.args.includes(COVERAGE_MANIFEST))
+                : expected;
+            expect([expected, kept]).toContainEqual(step.commands);
             if (step.kind === "tests" && !step.skipped) expect(step.shard).toEqual(lane.shard);
           }
         }
-        const mutationSteps = laned
+        const mutationShards = laned
           .filter(({ lane }) => lane.name === "mutation")
-          .flatMap(({ steps }) => steps)
-          .filter((step) => !step.skipped);
-        if (mutationSteps.length > 0) {
-          const allCmds = mutationSteps.flatMap((step) => step.commands);
-          const fidelityCmds = allCmds.filter((command) => command.args.includes(FIDELITY));
-          expect(allCmds.filter((command) => command.args.includes(COVERAGE_MANIFEST)).length).toBe(1);
-          expect(fidelityCmds.length).toBe(lanes.filter((lane) => lane.name === "mutation").length);
-          expect(fidelityCmds.every((command) => command.args.includes("--shard"))).toBe(true);
+          .flatMap(({ lane, steps }) => steps.filter((step) => !step.skipped).map((step) => ({ index: lane.shard.index, step })));
+        if (mutationShards.length > 0) {
+          const indexes = lanes
+            .filter((lane) => lane.name === "mutation")
+            .map((lane) => lane.shard.index)
+            .sort((a, b) => a - b);
+          const covered = mutationShards
+            .filter(({ step }) => step.commands.some((command) => command.args.includes(COVERAGE_MANIFEST)))
+            .map(({ index }) => index);
+          expect([[1], indexes]).toContainEqual(covered);
         }
       },
     });

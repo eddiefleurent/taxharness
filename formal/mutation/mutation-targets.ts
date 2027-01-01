@@ -355,5 +355,8 @@ export const MUTATION_TARGETS: readonly MutationTarget[] = [
   { rel: "src/tax/wash-sale-holdings.ts", slice: ["extraForms.washIndex"] },
   { rel: "src/tax/wash-sale-ledger.ts", slice: ["extraForms.washIndex", "extraForms.washMatching"] },
   { rel: "src/tax/form-8615.ts", slice: ["extraForms.kiddieTax"] },
+  { rel: "src/tax/core/safe-harbor-calculators.ts", slice: ["extraForms.safeHarborCalculators"] },
+  { rel: "src/tax/core/section-501c18d.ts", slice: ["extraForms.section501c18d"] },
+  { rel: "src/tax/core/form-1099r-helpers.ts", slice: ["extraForms.form1099rHelpers"] },
   ...GRADUATED_STATE_TARGETS,
 ];

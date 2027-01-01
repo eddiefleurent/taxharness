@@ -10,6 +10,7 @@ export type PrCheckStepKind =
   | "formal-z3"
   | "formal-return-merge"
   | "formal-source-conservation"
+  | "formal-readiness-matrix"
   | "export-gates"
   | "formal-states-txf"
   | "formal-state-cliffs"

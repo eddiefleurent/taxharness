@@ -13,6 +13,7 @@ import {
   splitRefundableCredits,
   taxableAfter,
 } from "../brackets.js";
+import { daysInTaxYear, resolvePartYearResidentDays } from "../move-dates.js";
 import { jointSpouseAgiPortionsCents, stateAgiCents, treasuryInterestCents } from "../northeast-helpers.js";
 import { GENERIC_PAYMENT_LINES, proratedDeductionApportionment } from "../part-year-methods.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
@@ -48,8 +49,10 @@ function dcStandardDeductionCents(input: TaxReturnInput, federal: StateFederalCo
 }
 
 function dcResidentDayShare(input: TaxReturnInput, entry: StateResidency, ratio: Rational): Rational {
-  if (entry.residentDays === undefined) return ratio;
-  return roundRatioToFourDecimals({ num: BigInt(entry.residentDays), den: input.taxYear % 4 === 0 ? 366n : 365n });
+  const residentDays = resolvePartYearResidentDays(entry, input.taxYear);
+  if (residentDays === undefined) return ratio;
+  const allDays = daysInTaxYear(input.taxYear);
+  return roundRatioToFourDecimals({ num: BigInt(Math.min(allDays, residentDays)), den: BigInt(allDays) });
 }
 
 function calculateDc(input: TaxReturnInput, federal: StateFederalContext, math: LineMath) {

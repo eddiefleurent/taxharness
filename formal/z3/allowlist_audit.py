@@ -8,29 +8,15 @@ from pathlib import Path
 
 from coverage_ratchet_tasks import merge_shared
 
-_REGEX_PREFIX_KEYWORDS = frozenset(
-    {
-        "await",
-        "case",
-        "default",
-        "delete",
-        "do",
-        "else",
-        "in",
-        "instanceof",
-        "new",
-        "of",
-        "return",
-        "throw",
-        "typeof",
-        "void",
-        "yield",
-    }
-)
+_REGEX_PREFIX_KEYWORDS = frozenset({
+    "await", "case", "default", "delete", "do", "else", "in", "instanceof",
+    "new", "of", "return", "throw", "typeof", "void", "yield",
+})
 
 _INDICATOR_PATTERNS: dict[str, re.Pattern[str]] = {
     "BigInt": re.compile(r"\bBigInt\b"),
     "sumSafeCents": re.compile(r"\bsumSafeCents\b"),
+    "Math.abs": re.compile(r"\bMath\.abs\b"),
     "Math.trunc": re.compile(r"\bMath\.trunc\b"),
     "Math.max": re.compile(r"\bMath\.max\b"),
     "Math.min": re.compile(r"\bMath\.min\b"),
@@ -38,10 +24,13 @@ _INDICATOR_PATTERNS: dict[str, re.Pattern[str]] = {
     "Math.round": re.compile(r"\bMath\.round\b"),
     "Math.ceil": re.compile(r"\bMath\.ceil\b"),
     "applyRate": re.compile(r"\bapply(?:Rational)?Rate\b"),
+    "rateToRational": re.compile(r"\brateToRational\b"),
     "roundRational": re.compile(r"\broundRational\b"),
     "roundToWholeDollarsCents": re.compile(r"\broundToWholeDollarsCents\b"),
+    "roundRationalToWholeDollarsCents": re.compile(r"\broundRationalToWholeDollarsCents\b"),
     "roundRationalHalfUpToCents": re.compile(r"\broundRationalHalfUpToCents\b"),
     "allocateProportionally": re.compile(r"\ballocateProportionally(?:Exact)?\b"),
+    "allocateWholeDollarsCents": re.compile(r"\ballocateWholeDollarsCents\b"),
     "mulRateHalfUp": re.compile(r"\bmulRateHalfUp\b"),
     "fixed_point_loop": re.compile(
         r"\b(?:while\s*\(|converge(?:d|nce)?|maxIter|MAX_ITER|fixedPoint|bisect(?:ion)?|tolerance)\b",
@@ -55,7 +44,7 @@ _CATEGORY_RULES: tuple[tuple[str, re.Pattern[str], frozenset[str]], ...] = (
     (
         "provenance",
         re.compile(r"^src/tax/provenance/"),
-        frozenset({"sumSafeCents", "Math.max", "Math.min", "applyRate"}),
+        frozenset({"sumSafeCents", "Math.abs", "Math.max", "Math.min", "applyRate"}),
     ),
     (
         "schema",
@@ -79,7 +68,7 @@ _CATEGORY_RULES: tuple[tuple[str, re.Pattern[str], frozenset[str]], ...] = (
             r"|states/warnings\.ts"
             r")$"
         ),
-        frozenset({"BigInt", "sumSafeCents", "Math.max", "Math.min"}),
+        frozenset({"BigInt", "sumSafeCents", "Math.abs", "Math.max", "Math.min"}),
     ),
 )
 
@@ -92,13 +81,11 @@ STRUCTURAL_ALLOWLIST_EXCEPTIONS: dict[str, frozenset[str]] = {
     "src/tax/carryover-pass-through.ts": frozenset({"Math.min"}),
     "src/tax/core/box14-ny.ts": frozenset({"sumSafeCents"}),
     "src/tax/core/capital-lot-withholding.ts": frozenset({"sumSafeCents"}),
-    "src/tax/core/form-1099r-helpers.ts": frozenset({"Math.max", "Math.min", "sumSafeCents"}),
     "src/tax/core/form-8962-params.ts": frozenset({"Math.floor", "Math.max"}),
     "src/tax/core/health-giving-params.ts": frozenset({"Math.max", "Math.min", "sumSafeCents"}),
     "src/tax/core/info-return-totals.ts": frozenset({"sumSafeCents"}),
     "src/tax/core/param-indexing.ts": frozenset({"Math.max"}),
-    "src/tax/core/schemas-safe-harbors.ts": frozenset({"BigInt", "Math.min", "allocateProportionally", "sumSafeCents"}),
-    "src/tax/core/w2-box12-evidence.ts": frozenset({"Math.max", "Math.min", "applyRate", "sumSafeCents"}),
+    "src/tax/core/w2-box12-evidence.ts": frozenset({"sumSafeCents"}),
     "src/tax/core/w2-local-withholding.ts": frozenset({"Math.min", "sumSafeCents"}),
     "src/tax/engine.ts": frozenset({"mulRateHalfUp", "roundToWholeDollarsCents", "sumSafeCents"}),
     "src/tax/federal-adjusted-income.ts": frozenset({"sumSafeCents"}),
@@ -113,7 +100,8 @@ STRUCTURAL_ALLOWLIST_EXCEPTIONS: dict[str, frozenset[str]] = {
     "src/tax/pass-through-basis.ts": frozenset({"Math.max"}),
     "src/tax/pass-through-transfer-lines.ts": frozenset({"sumSafeCents"}),
     "src/tax/qbi-inputs.ts": frozenset({"sumSafeCents"}),
-    "src/tax/quick-check.ts": frozenset({"Math.max", "mulRateHalfUp", "roundRationalHalfUpToCents", "sumSafeCents"}),
+    "src/tax/quick-check-eligibility.ts": frozenset({"Math.max", "rateToRational", "sumSafeCents"}),
+    "src/tax/quick-check.ts": frozenset({"Math.max", "mulRateHalfUp", "rateToRational", "roundRationalHalfUpToCents", "sumSafeCents"}),
     "src/tax/schedule-a-seed.ts": frozenset({"sumSafeCents"}),
     "src/tax/second-opinion-lines.ts": frozenset({"Math.max", "roundToWholeDollarsCents", "sumSafeCents"}),
     "src/tax/states/client.ts": frozenset({"sumSafeCents"}),
@@ -362,10 +350,14 @@ def self_test_allowlist_audit(
         ("allowlist-math-max-min", "export const f = (a: number, b: number) => Math.max(0, Math.min(a, b));"),
         ("allowlist-math-round", "export const f = (x: number) => Math.round(x * 100);"),
         ("allowlist-math-ceil", "export const f = (x: number) => Math.ceil(x / 100);"),
+        ("allowlist-math-abs", "export const f = (x: number) => Math.abs(x);"),
+        ("allowlist-rate-to-rational", "export const f = (r: number) => rateToRational(r);"),
         ("allowlist-round-whole-dollars", "export const f = (x: number) => roundToWholeDollarsCents(x);"),
+        ("allowlist-round-rational-whole-dollars", "export const f = (n: bigint, d: bigint) => roundRationalToWholeDollarsCents(n, d);"),
         ("allowlist-round-rational-half-up", "export const f = (n: bigint, d: bigint) => roundRationalHalfUpToCents(n, d);"),
         ("allowlist-allocate-proportionally", "export const f = (t: number, w: number[]) => allocateProportionally(t, w, r);"),
         ("allowlist-allocate-proportionally-exact", "export const f = (t: number, w: number[]) => allocateProportionallyExact(t, w, r);"),
+        ("allowlist-allocate-whole-dollars", "export const f = (t: number, w: number[]) => allocateWholeDollarsCents(t, w);"),
         ("allowlist-mul-rate-half-up", "export const f = (x: number) => mulRateHalfUp(x, 1, 2);"),
         ("allowlist-fixed-point", "export function solve(x: number) { while (x > 0) x -= 1; return x; }"),
     ):
@@ -373,8 +365,8 @@ def self_test_allowlist_audit(
     # Legitimate schema, provenance, and warning helpers pass without false positives.
     legit_fixtures = {
         "src/tax/core/schemas-synthetic.ts": "export const s = (a: number) => Math.max(0, sumSafeCents([a]));",
-        "src/tax/provenance/line-provenance-synthetic.ts": "export const p = (a: number) => sumSafeCents([a]);",
-        "src/tax/synthetic-warnings.ts": 'export const w = (a: number) => ({ msg: "Math.trunc while(x)", n: Math.min(a, 1) });',
+        "src/tax/provenance/line-provenance-synthetic.ts": "export const p = (a: number) => Math.abs(sumSafeCents([a]));",
+        "src/tax/synthetic-warnings.ts": 'export const w = (a: number) => ({ msg: "Math.trunc while(x)", n: Math.abs(Math.min(a, 1)) });',
     }
     check_fn(ordered, **merge_shared(shared, files=[*files, *legit_fixtures.keys()], allowlist=allowlist | frozenset(legit_fixtures.keys()), allowlist_sources=legit_fixtures))
     # Category rules still reject unauthorized indicators (e.g. Math.trunc in a schema file).

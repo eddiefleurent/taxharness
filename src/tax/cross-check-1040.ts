@@ -1,13 +1,16 @@
 import { form1040LineLabels } from "./core/index.js";
 import { sumSafeCents } from "./core/money.js";
 import type { FilingStatus } from "./core/schemas.js";
-import { form1040BalanceLines } from "./form-1040-balance.js";
+import { scheduleTwoPartTwoTaxCents } from "./family-filing-readiness.js";
+import { form1040BalanceLines, form1040Line1aCents } from "./form-1040-balance.js";
+import { scheduleOneADeductionsCents } from "./obbb-deductions.js";
 import type { TaxCalculationResult } from "./results.js";
 
 export type TaxReturnResult = TaxCalculationResult;
 
 export interface Filed1040Lines {
   taxYear?: number;
+  line1aWagesCents?: number;
   line1zWagesCents?: number;
   line2bTaxableInterestCents?: number;
   line3bOrdinaryDividendsCents?: number;
@@ -16,13 +19,17 @@ export interface Filed1040Lines {
   line10AdjustmentsCents?: number;
   line11AgiCents?: number;
   line12DeductionCents?: number;
+  line13QbiDeductionCents?: number;
+  line13ScheduleOneADeductionCents?: number;
   line15TaxableIncomeCents?: number;
   line16TaxCents?: number;
+  line23OtherTaxesCents?: number;
   line24TotalTaxCents?: number;
   line25dWithholdingCents?: number;
   line33TotalPaymentsCents?: number;
   line34RefundCents?: number;
   line37AmountOwedCents?: number;
+  line38PenaltyCents?: number;
 }
 
 export type Filed1040LineKey = Exclude<keyof Filed1040Lines, "taxYear">;
@@ -84,7 +91,21 @@ interface LineSpec {
 
 export function form1040CrossCheckLineSpecs(taxYear: number): readonly LineSpec[] {
   const labels = form1040LineLabels(taxYear);
+  const scheduleOneA: LineSpec = {
+    key: "line13ScheduleOneADeductionCents",
+    line: labels.scheduleOneA,
+    label: "Schedule 1-A deductions",
+    taxharness: scheduleOneADeductionsCents,
+  };
+  const qbi: LineSpec = {
+    key: "line13QbiDeductionCents",
+    line: labels.qbi,
+    label: "Qualified business income deduction",
+    taxharness: (f) => f.qbiDeductionCents,
+  };
+  const line13 = taxYear >= 2025 ? [qbi, scheduleOneA].sort((a, b) => a.line.localeCompare(b.line)) : [qbi];
   return [
+    { key: "line1aWagesCents", line: "1a", label: "W-2 box 1 wages", taxharness: form1040Line1aCents },
     { key: "line1zWagesCents", line: "1z", label: "Total wages", taxharness: (f) => f.wagesCents },
     { key: "line2bTaxableInterestCents", line: "2b", label: "Taxable interest", taxharness: (f) => f.taxableInterestCents },
     { key: "line3bOrdinaryDividendsCents", line: "3b", label: "Ordinary dividends", taxharness: (f) => f.ordinaryDividendsCents },
@@ -111,13 +132,16 @@ export function form1040CrossCheckLineSpecs(taxYear: number): readonly LineSpec[
       label: "Standard or itemized deduction",
       taxharness: (f) => f.deductionCents,
     },
+    ...line13,
     { key: "line15TaxableIncomeCents", line: "15", label: "Taxable income", taxharness: (f) => f.taxableIncomeCents },
     { key: "line16TaxCents", line: "16", label: "Tax", taxharness: (f) => f.incomeTaxCents },
+    { key: "line23OtherTaxesCents", line: "23", label: "Other taxes (Schedule 2)", taxharness: scheduleTwoPartTwoTaxCents },
     { key: "line24TotalTaxCents", line: "24", label: "Total tax", taxharness: (f) => f.totalTaxCents },
     { key: "line25dWithholdingCents", line: "25d", label: "Federal tax withheld", taxharness: (f) => f.totalWithheldCents },
     { key: "line33TotalPaymentsCents", line: "33", label: "Total payments", taxharness: (f) => f.totalPaymentsCents },
     { key: "line34RefundCents", line: "34", label: "Overpayment (refund)", taxharness: (f) => form1040BalanceLines(f).overpaymentCents },
     { key: "line37AmountOwedCents", line: "37", label: "Amount you owe", taxharness: (f) => form1040BalanceLines(f).owedCents },
+    { key: "line38PenaltyCents", line: "38", label: "Estimated tax penalty", taxharness: (f) => form1040BalanceLines(f).penaltyCents },
   ];
 }
 

@@ -1,5 +1,4 @@
 import { form1040LineLabels, miscOwner, taxParamsFor } from "../core/index.js";
-import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
 import { form1040BalanceLines } from "../form-1040-balance.js";
 import { seSlipFacts } from "./line-provenance-schedule-c.js";
@@ -101,80 +100,6 @@ export function line25b(ctx: Ctx): LineProvenance {
   return finish(ctx, t);
 }
 
-export function line25c(ctx: Ctx): LineProvenance {
-  const { input, fed } = ctx;
-  const math = makeLineMath(fed.roundingMode);
-  const t = trace("25c", "Other forms (Form 8959 Part V Additional Medicare Tax withholding)");
-  const entries = includedW2Entries(input);
-  const wagesIds = entries.map(({ w2: w, index: i }) =>
-    t.fact(
-      `w2.${i + 1}.b5`,
-      `W-2 #${i + 1}`,
-      `input.w2s[${i}]`,
-      w.box5MedicareWagesCents ?? w.box1WagesCents,
-      "box 5 Medicare wages (box 1 if box 5 blank)",
-    ),
-  );
-  const taxIds = entries.map(({ w2: w, index: i }) =>
-    t.fact(`w2.${i + 1}.b6`, `W-2 #${i + 1}`, `input.w2s[${i}]`, w.box6MedicareWithheldCents, "box 6 Medicare tax withheld"),
-  );
-  const wages = math.line(sumSafeCents(entries.map(({ w2: w }) => w.box5MedicareWagesCents ?? w.box1WagesCents)));
-  const withheld = math.line(sumSafeCents(entries.map(({ w2: w }) => w.box6MedicareWithheldCents)));
-  const from: string[] = [];
-  if (entries.length === 0) from.push(t.assume("no-w2", "No Form W-2 provided -> $0", "No Medicare wages or Medicare tax withheld", 0));
-  const withheldStep = t.step(
-    "medicare-withheld",
-    "8959.part5.line19",
-    "Form 8959 Part V line 19; W-2 box 6",
-    "Medicare tax withheld total",
-    entries.length === 0 ? [...from] : [...taxIds],
-    withheld,
-  );
-  const wagesStep = t.step(
-    "medicare-wages",
-    "8959.part5.line20",
-    "Form 8959 Part V line 20; W-2 box 5",
-    "Medicare wages total",
-    entries.length === 0 ? [...from] : [...wagesIds],
-    wages,
-  );
-  const regular = math.applyRationalRate(wages, 145n, 10000n);
-  const regularStep = t.step(
-    "regular-medicare",
-    "8959.part5.line21",
-    "Form 8959 Part V line 21; IRC §3101(b)(1)",
-    "Regular Medicare tax at 1.45% of Medicare wages (line 20)",
-    [wagesStep],
-    regular,
-  );
-  if (withheld === 0)
-    from.push(
-      t.assume(
-        "no-medicare-withheld",
-        "No Medicare tax withheld -> additional withholding $0",
-        "Nothing was withheld to exceed the regular amount",
-        0,
-      ),
-    );
-  const additionalStep = t.step(
-    "additional-withheld",
-    "8959.part5.line22",
-    "Form 8959 Part V line 22; IRC §3102(f)",
-    "Additional Medicare Tax withheld is Medicare tax withheld (line 19) less regular Medicare tax (line 21)",
-    [withheldStep, regularStep, ...from],
-    fed.additionalMedicareWithheldCents,
-  );
-  t.step(
-    "to-1040-25c",
-    "8959.part5.line24",
-    "Form 8959 Part V line 24; Form 1040 line 25c",
-    "Additional Medicare Tax withholding to Form 1040 line 25c is Form 8959 line 24 (line 22 plus any RRTA withholding)",
-    [additionalStep],
-    fed.additionalMedicareWithheldCents,
-  );
-  return finish(ctx, t);
-}
-
 export function line25d(ctx: Ctx): LineProvenance {
   const { fed, final } = ctx;
   const t = trace("25d", "Total federal tax withheld");
@@ -256,9 +181,9 @@ export function balanceLine(ctx: Ctx, line: "34" | "37"): LineProvenance {
   const diff = t.step(
     "balance",
     "1040.balance",
-    "Form 1040 lines 33 and 24",
+    `Form 1040 lines 33 and ${form1040LineLabels(fed.taxYear).totalTax}`,
     "Total payments less total tax",
-    [priorLine(final, "33"), priorLine(final, "24")],
+    [priorLine(final, "33"), priorLine(final, form1040LineLabels(fed.taxYear).totalTax)],
     fed.refundOrOwedCents,
   );
   const { owedCents, penaltyCents } = form1040BalanceLines(fed);
@@ -363,36 +288,5 @@ export function line23(ctx: Ctx): LineProvenance {
     amountCents: p.cents,
   }));
   t.total("other-taxes", "1040.23.total", "Form 1040 line 23; Schedule 2 Part II", "Other taxes are the sum of the listed taxes", parts);
-  return finish(ctx, t);
-}
-
-export function line24(ctx: Ctx): LineProvenance {
-  const { fed, final } = ctx;
-  const t = trace("24", "Total tax");
-  const before =
-    fed.totalTaxCents -
-    (fed.seTaxCents +
-      fed.niitCents +
-      fed.additionalMedicareTaxCents +
-      fed.earlyDistributionPenaltyCents +
-      (fed.form5329?.totalPartThreeTaxCents ?? 0) +
-      (fed.form5329?.totalPartFourTaxCents ?? 0) +
-      (fed.form5329?.totalPartNineTaxCents ?? 0) +
-      fed.otherTaxesCents +
-      (fed.hsa?.additionalTaxesCents ?? 0));
-  const credits = t.step(
-    "tax-after-credits",
-    "1040.22.after-credits",
-    "Form 1040 lines 17-22; Schedules 2 and 3",
-    "Tax after nonrefundable credits (line 16 plus AMT, less credits including Schedule R via Schedule 3 line 6d)",
-    fed.amtCents > 0
-      ? [priorLine(final, "16"), priorLine(final, `Schedule 2::${form1040LineLabels(fed.taxYear).schedule2Amt}`)]
-      : [priorLine(final, "16")],
-    before,
-  );
-  t.total("total-tax", "1040.24.total", "Form 1040 line 24", "Total tax is tax after credits plus other taxes", [
-    { id: credits, amountCents: before },
-    { id: priorLine(final, "23"), amountCents: fed.totalTaxCents - before },
-  ]);
   return finish(ctx, t);
 }

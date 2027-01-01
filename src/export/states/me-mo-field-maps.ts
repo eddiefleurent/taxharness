@@ -165,7 +165,7 @@ export function mapMe1040meFields(
       [F.itemizedFederalCheckbox]: r.federal.deductionUsed === "itemized",
       ...(amendment?.isAmended ? { [F.amendedCheckbox]: true } : {}),
     },
-    radios: me1040meRadios(input, r.federal.deductionUsed === "itemized", residency),
+    radios: me1040meRadios(input, s.deductionUsed === "itemized", residency),
     warnings,
   };
 }

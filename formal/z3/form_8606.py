@@ -5,6 +5,7 @@ from __future__ import annotations
 from z3 import And, BoolVal, If, Implies, Ints, IntVal, Not
 
 from common import ROUNDING_MODES, _line_nonneg, _min2, _round_nonneg, concrete_values
+from form_8606_roth import prove_roth_part_iii_gate
 
 def form_8606_model(
     nd_basis,
@@ -388,3 +389,4 @@ def prove_form_8606(prove, expect_counterexample) -> None:
             [base_domain, conv == 0, dist > 0, prior_basis > 0,
              Not(swept["remainingBasisCarryforwardCents"] == swept["totalBasisCents"])],
         )
+    prove_roth_part_iii_gate(prove, expect_counterexample)

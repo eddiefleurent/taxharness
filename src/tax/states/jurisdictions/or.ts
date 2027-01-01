@@ -95,6 +95,7 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
   const refund = stateRefundSubtraction(ownStateRefundCents(input, federal, "OR", math));
   const orAdditionsCents = sumSafeCents([ptetAddbackCents, qsbsAddbackCents, muni.outOfStateMuniInterestCents]);
   const orSubtractionsCents = sumSafeCents([treasuryCents, refund.cents, ssSubtractionCents, obbbSubtractionCents]);
+  const orNonSsSubtractionsCents = Math.max(0, sumSafeCents([orSubtractionsCents, -ssSubtractionCents]));
   const orTotalIncomeCents = taxableAfter(sumSafeCents([federal.agiCents, orAdditionsCents]), orSubtractionsCents);
   const maximumFederalTaxSubtractionCents = orFederalTaxSubtractionCents(federal.agiCents, input.taxYear, input.filingStatus);
   const federalTaxSubtractionCents = Math.min(line(orFederalTaxSubtractionBaseCents(federal)), maximumFederalTaxSubtractionCents);
@@ -246,6 +247,8 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
             ...local.fields,
             paymentLines: { withholding: "58", estimated: "59", refund: "71", owed: "70" },
             lines: stateLines([
+              ["30F", "Federal column additions", orAdditionsCents],
+              ["33F", "Federal column subtractions", orNonSsSubtractionsCents],
               ["34F", "Federal column income after subtractions", orTotalIncomeCents],
               federalTaxSubtractionRow,
               ["43", "Total taxable income", taxableIncomeCents],
@@ -276,6 +279,8 @@ function computeOrModule(input: TaxReturnInput, federal: StateFederalContext, ma
           ...local.fields,
           paymentLines: { withholding: "59", estimated: "60", refund: "72", owed: "71" },
           lines: stateLines([
+            ["30F", "Federal column additions", orAdditionsCents],
+            ["33F", "Federal column subtractions", orNonSsSubtractionsCents],
             ["34F", "Federal column income after subtractions", orTotalIncomeCents],
             ["34S", "Oregon column income after subtractions", orSourceIncomeCents],
             federalTaxSubtractionRow,

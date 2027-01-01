@@ -2,13 +2,15 @@ import type { EngineWarning } from "./core/engine-warning.js";
 import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import {
+  SMALL_LANDLORD_MAX_BUILDING_BASIS_CENTS,
+  SMALL_LANDLORD_MAX_GROSS_RECEIPTS_CENTS,
+  smallLandlordAnnualCapCents,
+} from "./core/safe-harbor-calculators.js";
+import {
   isScheduleERoyaltyProperty,
   isScheduleEUnderMastersExclusion,
   type PassiveActivityInput,
   type ScheduleEPropertyInput,
-  SMALL_LANDLORD_MAX_BUILDING_BASIS_CENTS,
-  SMALL_LANDLORD_MAX_GROSS_RECEIPTS_CENTS,
-  smallLandlordAnnualCapCents,
 } from "./core/schemas.js";
 
 const SHORT_TERM_RENTAL_MAX_AVG_STAY_DAYS = 7;

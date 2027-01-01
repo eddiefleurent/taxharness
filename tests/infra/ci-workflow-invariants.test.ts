@@ -468,16 +468,13 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     expect(prMutationSteps.find((step) => step.name === "Install Z3")?.if).toBe(
       "steps.judge-diff.outputs.needed == 'true' && steps.z3-venv-cache.outputs.cache-hit != 'true'",
     );
-    for (const anchored of [
-      "src/pipeline/crossfoot.ts",
-      "src/pipeline/dedupe.ts",
-      "src/pipeline/dedupe-info-returns.ts",
-      "src/pipeline/dedupe-lots.ts",
-      "src/ai/native-pdf/native-pdf-crossfoot.ts",
-      "src/ai/native-pdf/native-pdf-statement.ts",
-    ]) {
-      expect(mutationRuns).toContain(anchored);
-    }
+    const oracleRuns = jobRuns(ci, "formal-mutation-oracles");
+    const leafList = /crossfoot\.ts|dedupe(?:-info-returns|-lots)?\.ts|native-pdf-(?:crossfoot|statement)\.ts/;
+    expect(oracleRuns).toContain("formal/mutation/target-selection.ts --changed-from");
+    expect(oracleRuns).toContain("scripts/verify/shard-spec.ts");
+    expect(oracleRuns).not.toMatch(leafList);
+    expect(mutationRuns).not.toMatch(leafList);
+    expect(mutationRuns).not.toContain("git diff --name-only");
     expect(ci["pr-check"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(45);
     expect(ci["formal-verify"]?.["timeout-minutes"]).toBeGreaterThanOrEqual(30);
   });

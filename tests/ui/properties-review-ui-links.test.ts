@@ -120,29 +120,68 @@ describe("Flagged pages link to records", () => {
       source,
     }) as unknown as PageAuditRecord;
 
-  it("Property: dependent special-situation anchors route to combat pay only for unresolved included code Q", () => {
+  it("Property: dependent special-situation anchors never misroute to combat pay (including spouse business income with code Q)", () => {
     runProperty({
       name: "dependent special situations anchor",
-      runs: 40,
+      runs: 60,
       baseSeed: 0x1620_0001,
       generate: (rng) => ({
-        filingStatus: rng.pick(["single", "mfj"] as const),
+        filingStatus: rng.pick(["single", "mfj", "mfs", "hoh"] as const),
         owner: rng.pick(["primary", "spouse"] as const),
         hasQ: rng.bool(),
         election: rng.pick([undefined, true, false] as const),
+        nestedElection: rng.pick([undefined, true, false] as const),
+        spouseBusiness: rng.bool(),
       }),
-      check: ({ filingStatus, owner, hasQ, election }) => {
+      check: ({ filingStatus, owner, hasQ, election, nestedElection, spouseBusiness }) => {
         const input: TaxReturnInputDraft = {
           ...SAMPLE_2025_INPUT,
           filingStatus,
-          w2s: [{ ...w2Base, owner, box12: hasQ ? [{ code: "Q", amountCents: 100 }] : [] }],
+          w2s: [{ ...w2Base, owner, box12: hasQ ? [{ code: "Q", amountCents: 100_00 }] : [] }],
           includeCombatPayInEarnedIncome: election,
+          ...(nestedElection === undefined
+            ? {}
+            : { earnedIncomeCredit: { qualifyingChildrenCount: 1, electNontaxableCombatPay: nestedElection } }),
+          ...(spouseBusiness
+            ? {
+                scheduleCOwner: "spouse" as const,
+                form1099Necs: [{ id: "n1", payer: "Client", owner: "primary" as const, box1NonemployeeCompensationCents: 500_000 }],
+                federalDependentCredits: {
+                  dependents: [{ qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" as const }],
+                  primaryTin: "work_ssn" as const,
+                  spouseTin: "work_ssn" as const,
+                  specialSituations: false,
+                },
+              }
+            : {}),
         };
-        const included = filingStatus === "mfj" || owner !== "spouse";
-        const expected = hasQ && included && election === undefined ? COMBAT_PAY_ANCHOR : "review-section-dependents";
-        expect(warningAnchor("DEPENDENT_CREDIT_SPECIAL_SITUATIONS", input)).toBe(expected);
+        const anchor = warningAnchor("DEPENDENT_CREDIT_SPECIAL_SITUATIONS", input);
+        expect(anchor).toBe("review-section-dependents");
+        expect(anchor).not.toBe(COMBAT_PAY_ANCHOR);
       },
     });
+    const spouseBizInput: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      roundingMode: "wholeDollar",
+      state: "none",
+      w2s: [{ ...w2Base, owner: "primary", box1WagesCents: 100_000, box2FedWithheldCents: 0, box12: [{ code: "Q", amountCents: 50_000 }] }],
+      scheduleCOwner: "spouse",
+      form1099Necs: [{ id: "n1", payer: "Client", owner: "primary", box1NonemployeeCompensationCents: 500_000 }],
+      federalDependentCredits: {
+        dependents: [{ qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" }],
+        primaryTin: "work_ssn",
+        specialSituations: false,
+      },
+    };
+    const result = calculateReturn(spouseBizInput);
+    const readiness = filingReadiness(spouseBizInput, result);
+    const reason = readiness.reasons.find((r) => r.code === "DEPENDENT_CREDIT_SPECIAL_SITUATIONS");
+    expect(reason?.message).toMatch(/spouse business income/i);
+    const queue = buildReviewQueue({ input: spouseBizInput, result, readiness, openFindings: [], audit: [], importWarnings: [] });
+    const item = queue.items.find((entry) => entry.code === "DEPENDENT_CREDIT_SPECIAL_SITUATIONS");
+    expect(item?.anchor).toBe("review-section-dependents");
+    expect(item?.anchor).not.toBe(COMBAT_PAY_ANCHOR);
   });
 
   it("Property 161: every finding anchor resolves to the record the finding is about", () => {

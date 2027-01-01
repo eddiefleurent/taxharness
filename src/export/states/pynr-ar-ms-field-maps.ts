@@ -144,7 +144,7 @@ export function mapArAr1000nrFields(
     radios: {
       "ARNR-21": isPartYear ? "Part" : "Non",
       "ARNR-34": filingChoice,
-      "ARNR-2-59": r.federal.deductionUsed === "itemized" ? "Choice3" : "Choice2",
+      "ARNR-2-59": s.deductionUsed === "itemized" ? "Choice3" : "Choice2",
     },
     warnings: [],
   };

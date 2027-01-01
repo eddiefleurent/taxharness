@@ -11,6 +11,7 @@ import {
   line26,
   line35aIfActive,
 } from "./line-provenance-1040-extra.js";
+import { line25c } from "./line-provenance-additional-medicare.js";
 import { socialSecurityLine } from "./line-provenance-benefits.js";
 import { buildForm8949AndScheduleD } from "./line-provenance-capital.js";
 import { buildForm8582 } from "./line-provenance-f8582.js";
@@ -24,9 +25,10 @@ import {
 import { buildForm1116, buildForm4684And5695, buildForm8889, buildSupplementalFederalLines } from "./line-provenance-forms-extra.js";
 import { line1z, line2b, line3b, line7, line9, line11, line12, line15, line16 } from "./line-provenance-income.js";
 import { buildPassThroughLines } from "./line-provenance-pass-through.js";
-import { balanceLine, line23, line24, line25a, line25b, line25c, line25d, line33 } from "./line-provenance-payments.js";
+import { balanceLine, line23, line25a, line25b, line25d, line33 } from "./line-provenance-payments.js";
 import { buildOtherSchedules, buildSchedule1, buildSchedule2, buildSchedule3, buildScheduleB } from "./line-provenance-schedules.js";
 import type { Ctx } from "./line-provenance-support.js";
+import { line24 } from "./line-provenance-tax.js";
 import type { LineProvenance } from "./line-provenance-types.js";
 
 export function buildFederalLines(

@@ -1,7 +1,7 @@
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { individualBreakAmounts, k1PtpIncomeCents, makeLineMath } from "../../tax/index.js";
+import { form1040LineLabels, individualBreakAmounts, k1PtpIncomeCents, makeLineMath } from "../../tax/index.js";
 import { allocateWholeDollarsCents, buildTwoColumnContinuation } from "../field-format.js";
 import { scheduleCExportSources } from "./schedule-c-sources.js";
 import { positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
@@ -178,8 +178,7 @@ export function mapForm8995Fields(input: TaxReturnInput, result: TaxCalculationR
   )
     out.step({
       code: "FORM_8995_QBI_MINIMUM_2026",
-      message:
-        "Form 8995: the 2026 IRC section 199A(i) $400 minimum qualified business income deduction exceeds the regular lesser of lines 10 and 14, but the pinned 2025 Form 8995 lacks the 2026 line 16 minimum box; line 15 carries the section 199A(i) minimum to Form 1040, line 13a.",
+      message: `Form 8995: the 2026 IRC section 199A(i) $400 minimum qualified business income deduction exceeds the regular lesser of lines 10 and 14, but the pinned 2025 Form 8995 lacks the 2026 line 16 minimum box; line 15 carries the section 199A(i) minimum to Form 1040, line ${form1040LineLabels(federal.taxYear).qbi}.`,
     });
   out.nonZero(F.line16QbiLossCarryforwardOut, federal.qbiLossCarryforwardOutCents);
   return out.done();

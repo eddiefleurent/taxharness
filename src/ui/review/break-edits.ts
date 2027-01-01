@@ -54,6 +54,19 @@ export function setHsaField<F extends keyof HsaDraft>(input: Draft, field: F, va
   return hsa ? { ...input, hsa: withField(hsa, field, value) } : input;
 }
 
+export function clearSpouseHsaAmounts(input: Draft): Draft {
+  const hsa = input.hsa;
+  if (!hsa) return input;
+  const {
+    spouseDirectContributionsCents: _direct,
+    spousePriorYearExcessHsaCents: _excess,
+    spouseLastMonthRuleFailureCents: _lastMonth,
+    spouseQhfdFailureCents: _qhfd,
+    ...kept
+  } = hsa;
+  return { ...input, hsa: kept };
+}
+
 export function setIraField<F extends keyof IraPerson>(input: Draft, who: Owner, field: F, value: IraPerson[F] | undefined): Draft {
   const ira = input.iraDeduction ?? {};
   const person: IraPerson = ira[who] ?? {};

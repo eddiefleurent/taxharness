@@ -163,5 +163,19 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmedSummary: "Section 83(i) election timing reviewed",
   },
   FORM_4952_ROYALTY_EXPENSES_COMBINED: { disposition: "advisory" },
+  FORM_8824_PROPERTY_TYPE_UNSPECIFIED: {
+    disposition: "confirmable",
+    manualStep:
+      "Set form8824.propertyType to 'capital' if the exchanged property was held for investment (included on Form 4952) or 'section1231' if held for trade or business use (excluded from Form 4952), or confirm the current investment-income treatment.",
+    confirmLabel: "Confirm as investment property",
+    confirmedSummary: "Form 8824 property type confirmed as investment property for Form 4952",
+  },
   NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW: { disposition: "advisory" },
+  QSBS_LEGACY_PRIOR_EXCLUDED_USED: {
+    disposition: "confirmable",
+    manualStep:
+      "Confirm that prior excluded gain equals prior eligible gain for each affected issuer. Otherwise, enter the full prior eligible gain and recalculate.",
+    confirmLabel: "Confirm prior eligible gain",
+    confirmedSummary: "QSBS prior eligible gain confirmed",
+  },
 } satisfies Record<string, WarningReadinessPolicy>;

@@ -4,7 +4,7 @@ import type { LineMath } from "./core/line-math.js";
 import { formatUsd, sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
 import type { Irc1341RepaymentInput, TaxReturnInput } from "./core/schemas.js";
-import type { Section501c18dResult } from "./core/w2-box12-evidence.js";
+import type { Section501c18dResult } from "./core/section-501c18d.js";
 import { calculateScheduleJ, type ScheduleFResult, type ScheduleJCurrentYearGains, type ScheduleJResult } from "./farm-schedule.js";
 import type { ClergyTaxResult, PublicSafety402lResult } from "./occupation-rules.js";
 import type { ScheduleALine16Extras } from "./schedule-a.js";

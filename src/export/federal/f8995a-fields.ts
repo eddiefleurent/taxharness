@@ -1,7 +1,14 @@
 import { type Rational, sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { extractQbiWagesAndUbia, individualBreakAmounts, k1PtpIncomeCents, makeLineMath, type ReturnTaxParams } from "../../tax/index.js";
+import {
+  extractQbiWagesAndUbia,
+  form1040LineLabels,
+  individualBreakAmounts,
+  k1PtpIncomeCents,
+  makeLineMath,
+  type ReturnTaxParams,
+} from "../../tax/index.js";
 import { scheduleCTradeName } from "./f8995-fields.js";
 import { type Form8995AColumnData, fillForm8995ACopyColumns } from "./f8995a-columns.js";
 import { divergence, positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
@@ -256,12 +263,13 @@ export function mapForm8995AFields(input: TaxReturnInput, result: TaxCalculation
   const minimumQbi = params.federal.minimumQbi;
   const qbiMinimumBinds =
     minimumQbi !== undefined && federal.qbiDeductionCents > line37QbiBeforeDpad && federal.qbiDeductionCents >= minimumQbi.deductionCents;
+  const qbiLine = form1040LineLabels(federal.taxYear).qbi;
   if (line37QbiBeforeDpad !== federal.qbiDeductionCents && !qbiMinimumBinds) {
     out.diverge(
       divergence(
         "FORM_8995A_MISMATCH",
         "Form 8995-A",
-        "line 39 does not equal the qualified business income deduction on Form 1040, line 13a.",
+        `line 39 does not equal the qualified business income deduction on Form 1040, line ${qbiLine}.`,
       ),
     );
     return out.done();
@@ -269,8 +277,7 @@ export function mapForm8995AFields(input: TaxReturnInput, result: TaxCalculation
   if (qbiMinimumBinds)
     out.step({
       code: "FORM_8995A_QBI_MINIMUM_2026",
-      message:
-        "Form 8995-A: the 2026 IRC section 199A(i) $400 minimum qualified business income deduction exceeds line 37, but the pinned 2025 Form 8995-A lacks the draft 2026 line 40/41 minimum box; line 39 carries the section 199A(i) minimum to Form 1040, line 13a.",
+      message: `Form 8995-A: the 2026 IRC section 199A(i) $400 minimum qualified business income deduction exceeds line 37, but the pinned 2025 Form 8995-A lacks the draft 2026 line 40/41 minimum box; line 39 carries the section 199A(i) minimum to Form 1040, line ${qbiLine}.`,
     });
 
   out.nonZero(F.line28ReitDividends, section199aDividends);

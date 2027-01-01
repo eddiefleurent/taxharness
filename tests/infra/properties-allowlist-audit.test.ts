@@ -16,13 +16,13 @@ function python(): string {
 }
 
 describe("allowlist audit and pr-check trigger properties", () => {
-  it("skips export-gates and triggers state formal checks for the shared cliff worker pool", () => {
+  it("triggers export-gates and state formal checks for the shared cliff worker pool", () => {
     const file = "formal/states/cliff-catalog.ts";
     const plan = planPrCheck({ base: "origin/main", changed: [file], root: ROOT });
     const exportGates = plan.steps.find((candidate) => candidate.name === "export-gates");
     const statesTxf = plan.steps.find((candidate) => candidate.name === "formal-states-txf");
     const stateCliffs = plan.steps.find((candidate) => candidate.name === "formal-state-cliffs");
-    expect(exportGates?.skipped).toBe(true);
+    expect(exportGates?.skipped).toBe(false);
     expect(statesTxf?.skipped).toBe(false);
     expect(stateCliffs?.skipped).toBe(false);
   });
@@ -38,11 +38,18 @@ describe("allowlist audit and pr-check trigger properties", () => {
       ["const escaped = /\\\\/; const flag = 'it\\'s'; const worst = Math.min(a, b);", ["Math.min"]],
       ["const r = Math.round(x * 100); const c = Math.ceil(y / 100);", ["Math.ceil", "Math.round"]],
       ["const w = roundToWholeDollarsCents(x);", ["roundToWholeDollarsCents"]],
+      ["const rw = roundRationalToWholeDollarsCents(n, d);", ["roundRationalToWholeDollarsCents"]],
       ["const h = roundRationalHalfUpToCents(n, d);", ["roundRationalHalfUpToCents"]],
       ["const p = allocateProportionally(t, w, r);", ["allocateProportionally"]],
       ["const e = allocateProportionallyExact(t, w, r);", ["allocateProportionally"]],
+      ["const aw = allocateWholeDollarsCents(t, w);", ["allocateWholeDollarsCents"]],
+      ["const rr = rateToRational(0.24);", ["rateToRational"]],
+      ["const a = Math.abs(delta);", ["Math.abs"]],
       ["const m = mulRateHalfUp(x, 1, 2);", ["mulRateHalfUp"]],
-      ['const ignored = "Math.round Math.ceil roundToWholeDollarsCents mulRateHalfUp allocateProportionallyExact";', []],
+      [
+        'const ignored = "Math.abs Math.round Math.ceil rateToRational roundToWholeDollarsCents roundRationalToWholeDollarsCents allocateWholeDollarsCents mulRateHalfUp allocateProportionallyExact";',
+        [],
+      ],
     ];
     const script = [
       "import json, sys",

@@ -113,4 +113,38 @@ export const EQUIVALENT_MUTANTS_INDIVIDUAL_RETURN: Readonly<Record<string, Equiv
     mathEntry("at 0 the child's share numerator is 0 and the denominator is 1, so the allocated tax is 0"),
   ["src/tax/form-8615.ts|calculateForm8615|applies && !parentInfoMissing ? Math.max(line16Line13PlusLine15Cents, line17RegularTaxOnLine4Cents) : line17RegularTaxOnLine4Cents;|&&->||#1"]:
     mathEntry("when the form does not fully apply, line 16 is 0 and max(0, regular tax) === regular tax"),
+  ["src/tax/core/safe-harbor-calculators.ts|smallLandlordAnnualCapCents|const twoPercentCents = Number((BigInt(unadjustedBuildingBasisCents) * 2n * 2n + 100n) / 200n);|100n->101n#1"]:
+    mathEntry("4 * basis + 101 is odd, so it is never a multiple of 200 and the floor is the same as for 4 * basis + 100"),
+  ["src/tax/core/safe-harbor-calculators.ts|smallLandlordSafeHarborAllowedCents|if (basis <= 0 || qualifying <= 0) return 0;|<=-><#1"]:
+    mathEntry("a basis of 0 or 1 cent has an annual cap of 0, and maintenance is at least the positive qualifying amount, so the total exceeds the cap and the result is still 0"),
+  ["src/tax/core/safe-harbor-calculators.ts|smallLandlordSafeHarborAllowedCents|if (basis <= 0 || qualifying <= 0) return 0;|0->1#1"]:
+    mathEntry("a basis of 0 or 1 cent has an annual cap of 0, and maintenance is at least the positive qualifying amount, so the total exceeds the cap and the result is still 0"),
+  ["src/tax/core/safe-harbor-calculators.ts|smallLandlordSafeHarborAllowedCents|if (basis <= 0 || qualifying <= 0) return 0;|||->&&#1"]:
+    mathEntry("a basis of 0 or 1 cent has an annual cap of 0, and maintenance is at least the positive qualifying amount, so the total exceeds the cap and the result is still 0; a qualifying amount of 0 is returned as 0"),
+  ["src/tax/core/safe-harbor-calculators.ts|smallLandlordSafeHarborAllowedCents|if (basis <= 0 || qualifying <= 0) return 0;|<=-><#2"]:
+    mathEntry("a qualifying amount of 0 is returned as 0 by both later branches"),
+  ["src/tax/core/safe-harbor-calculators.ts|prorateRentalDaysCents|if (amountCents <= 0 || rentalDays <= 0 || totalDaysUsed <= 0) return 0;|<=-><#1"]:
+    mathEntry("an amount of 0 prorates to 0 on both later branches"),
+  ["src/tax/core/safe-harbor-calculators.ts|prorateRentalDaysCents|if (amountCents <= 0 || rentalDays <= 0 || totalDaysUsed <= 0) return 0;|<=-><#2"]:
+    mathEntry("0 rental days out of a positive number of days prorates to 0, and a total of 0 or fewer days still returns 0"),
+  ["src/tax/core/safe-harbor-calculators.ts|prorateRentalDaysCents|if (rentalDays >= totalDaysUsed) return amountCents;|>=->>#1"]:
+    mathEntry("when the days are equal, the half-up quotient (2an + n) / 2n floors to the amount"),
+  ["src/tax/core/safe-harbor-calculators.ts|capTierAmounts|if (sumSafeCents([...raw]) <= allowedCents) return [...raw];|<=-><#1"]:
+    mathEntry("when the total equals the allowance, every proportional share equals its own weight"),
+  ["src/tax/core/form-1099r-helpers.ts|parseBox7DistributionCodes|if (compact.length >= 1 && compact.length <= 2 && /^[A-Z0-9]+$/.test(compact)) {|1->0#1"]:
+    mathEntry("the pattern needs at least one character, so an empty string still fails the check"),
+  ["src/tax/core/form-1099r-helpers.ts|parseBox7DistributionCodes|if (!labeled?.[1]) return [];|1->0#1"]:
+    mathEntry("the first group is required and never empty, so the whole match and the group are both present or both absent"),
+  ["src/tax/core/form-1099r-helpers.ts|parseBox7DistributionCodes|return prefix.length >= 1 && prefix.length <= 2 && /^[A-Z0-9]+$/.test(prefix) ? [...prefix] : [];|1->0#1"]:
+    mathEntry("the label pattern captures one or two characters from A-Z and 0-9 around separators that the replace removes, so every part of this check is always true"),
+  ["src/tax/core/form-1099r-helpers.ts|parseBox7DistributionCodes|return prefix.length >= 1 && prefix.length <= 2 && /^[A-Z0-9]+$/.test(prefix) ? [...prefix] : [];|&&->||#1"]:
+    mathEntry("the label pattern captures one or two characters from A-Z and 0-9 around separators that the replace removes, so every part of this check is always true"),
+  ["src/tax/core/form-1099r-helpers.ts|parseBox7DistributionCodes|return prefix.length >= 1 && prefix.length <= 2 && /^[A-Z0-9]+$/.test(prefix) ? [...prefix] : [];|2->3#1"]:
+    mathEntry("the label pattern captures one or two characters from A-Z and 0-9 around separators that the replace removes, so every part of this check is always true"),
+  ["src/tax/core/form-1099r-helpers.ts|parseBox7DistributionCodes|return prefix.length >= 1 && prefix.length <= 2 && /^[A-Z0-9]+$/.test(prefix) ? [...prefix] : [];|&&->||#2"]:
+    mathEntry("the label pattern captures one or two characters from A-Z and 0-9 around separators that the replace removes, so every part of this check is always true"),
+  ["src/tax/core/form-1099r-helpers.ts|taxableAmountFor1099R|iraSepSimple: form.iraSepSimple ?? false,|form.iraSepSimple ?? false->form.iraSepSimple#1"]:
+    mathEntry("the flag is only tested for truth, and undefined is falsy like false"),
+  ["src/tax/core/form-1099r-helpers.ts|taxableAmountFor1099R|isRothConversion: form.isRothConversion ?? false,|form.isRothConversion ?? false->form.isRothConversion#1"]:
+    mathEntry("the flag is only tested for truth, and undefined is falsy like false"),
 };

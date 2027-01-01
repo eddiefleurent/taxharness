@@ -77,4 +77,22 @@ describe("Structured warning targets", () => {
       expect(warningAnchor(warn.code, ftcInput, warn.target)).toBe(FORM_1116_ANCHOR);
     }
   });
+
+  it("maps federal two-letter-prefix warnings to their workbench sections instead of multistate", () => {
+    expect(warningAnchor("AT_RISK_LOSS_LIMITED", SAMPLE_2025_INPUT)).toBe("review-section-business-rentals");
+    expect(warningAnchor("SE_HEALTH_INSURANCE_PTC_ITERATION_APPLIED", SAMPLE_2025_INPUT)).toBe("review-section-breaks-seHealthInsurance");
+    expect(
+      warningAnchor("SE_HEALTH_INSURANCE_PTC_ITERATION_APPLIED", SAMPLE_2025_INPUT, { section: "review-section-breaks-seHealthInsurance" }),
+    ).toBe("review-section-breaks-seHealthInsurance");
+    expect(warningAnchor("SE_RETIREMENT_CONTRIBUTION_LIMITED", SAMPLE_2025_INPUT)).toBe("review-section-breaks-seRetirement");
+  });
+
+  it("routes valid state and DC prefixes to multistate and returns undefined for unknown non-state two-letter prefixes", () => {
+    expect(warningAnchor("CA_UNMAPPED_WARNING", SAMPLE_2025_INPUT)).toBe("review-section-multistate");
+    expect(warningAnchor("DC_UNMAPPED_WARNING", SAMPLE_2025_INPUT)).toBe("review-section-multistate");
+    expect(warningAnchor("AT_UNMAPPED_WARNING", SAMPLE_2025_INPUT)).toBeUndefined();
+    expect(warningAnchor("SE_UNMAPPED_WARNING", SAMPLE_2025_INPUT)).toBeUndefined();
+    expect(warningAnchor("XX_UNMAPPED_WARNING", SAMPLE_2025_INPUT)).toBeUndefined();
+    expect(warningAnchor("ZZ_UNMAPPED_WARNING", SAMPLE_2025_INPUT)).toBeUndefined();
+  });
 });

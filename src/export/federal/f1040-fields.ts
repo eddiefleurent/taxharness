@@ -1,4 +1,11 @@
-import { includedSsa1099s, isPrimaryAtLeastAge, isSpouseAtLeastAge, miscOwner, sumW2Box12CodeByOwner } from "../../tax/core/index.js";
+import {
+  includedSsa1099s,
+  isCombatPayElectionEnabled,
+  isPrimaryAtLeastAge,
+  isSpouseAtLeastAge,
+  miscOwner,
+  sumW2Box12CodeByOwner,
+} from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
@@ -6,6 +13,7 @@ import {
   ATTACHED_IRS_FORMS,
   type AttachedIrsForms,
   form1040BalanceLines,
+  form1040Line1aCents,
   form1040Line16Box3,
   form1040Line32OtherPaymentsCents,
   form1040ManualSteps,
@@ -193,17 +201,14 @@ export function mapForm1040Fields(
   const form4137Line4Cents = federal.form4137?.unreportedTipsIncomeCents ?? 0;
   const form8919Line6Cents = federal.form8919?.totalWagesCents ?? 0;
   const line1h = form1040Line1h(federal);
-  const combatPayElectionCents =
-    input.includeCombatPayInEarnedIncome === true
-      ? sumSafeCents([
-          sumW2Box12CodeByOwner(input.w2s, "primary", "Q"),
-          ...(includesSpouse ? [sumW2Box12CodeByOwner(input.w2s, "spouse", "Q")] : []),
-        ])
-      : 0;
+  const combatPayElectionCents = isCombatPayElectionEnabled(input)
+    ? sumSafeCents([
+        sumW2Box12CodeByOwner(input.w2s, "primary", "Q"),
+        ...(includesSpouse ? [sumW2Box12CodeByOwner(input.w2s, "spouse", "Q")] : []),
+      ])
+    : 0;
   const text: Record<string, string> = {
-    [FORM_1040_FIELDS.line1aWages]: fmt(
-      sumSafeCents([federal.wagesCents, -taxableCareBenefitsCents, -form4137Line4Cents, -form8919Line6Cents, -line1h.totalCents]),
-    ),
+    [FORM_1040_FIELDS.line1aWages]: fmt(form1040Line1aCents(federal)),
     ...(form4137Line4Cents > 0 && { [FORM_1040_FIELDS.line1cTipIncome]: fmt(form4137Line4Cents) }),
     ...(taxableCareBenefitsCents > 0 && { [FORM_1040_FIELDS.line1eDependentCareBenefits]: fmt(taxableCareBenefitsCents) }),
     ...(form8919Line6Cents > 0 && { [FORM_1040_FIELDS.line1gForm8919Wages]: fmt(form8919Line6Cents) }),

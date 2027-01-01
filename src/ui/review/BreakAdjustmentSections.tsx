@@ -17,6 +17,7 @@ import { MoneyGrid, type MoneySpec, OwnerField, ResultLine } from "./EditorKit.j
 import { isJoint, type Owner } from "./editor-patch.js";
 import { CountInput, MoneyInput } from "./ReviewInputs.js";
 import { CheckboxField, SelectField } from "./ReviewSelect.js";
+import { SpouseHsaCleanup } from "./SpouseHsaCleanup.js";
 
 export interface BreakSectionProps {
   input: TaxReturnInputDraft;
@@ -128,6 +129,7 @@ export function HsaFields({ input, result, onChange }: BreakSectionProps) {
           ? "No Form 1099-SA distributions on this return."
           : `${slips.length} Form 1099-SA distribution${slips.length === 1 ? "" : "s"} totaling ${formatCents(grossCents)}. Edit them with the info-return slips.`}
       </p>
+      <SpouseHsaCleanup {...{ input, result, onChange }} />
       <ResultLine label="HSA deduction" cents={hsaResult?.deductionCents} testId="breaks-result-hsa" />
       <ResultLine label="Taxable HSA distributions" cents={hsaResult?.taxableIncomeCents || undefined} testId="breaks-result-hsa-taxable" />
     </fieldset>

@@ -11,7 +11,7 @@ import type {
   LegalFeeAdjustmentInput,
   TaxReturnInput,
 } from "./core/schemas.js";
-import { evaluateSection501c18d, type Section501c18dResult } from "./core/w2-box12-evidence.js";
+import { evaluateSection501c18d, type Section501c18dResult } from "./core/section-501c18d.js";
 
 const PERFORMING_ARTIST_AGI_CAP_CENTS = 1_600_000;
 const PERFORMING_ARTIST_MIN_WAGES_CENTS = 20_000;

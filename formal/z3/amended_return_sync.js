@@ -82,6 +82,6 @@ export function run(c) {
   return {
     ...report,
     warnings: report.warnings.length,
-    stateWarnings: report.warnings.filter((w) => w.startsWith("Missing amendment.statePayments.")),
+    stateWarnings: report.warnings.filter((w) => w.startsWith("Missing amendment.statePayments.") || w.startsWith("State ")),
   };
 }

@@ -1,7 +1,7 @@
 import type { LineMath } from "./core/line-math.js";
 import { sumSafeCents } from "./core/money.js";
 import type { ReturnTaxParams } from "./core/params.js";
-import { medicareWagesForW2, type W2 } from "./core/schemas.js";
+import { medicareTaxWithheldForW2, medicareWagesForW2, type W2 } from "./core/schemas-info-returns.js";
 
 interface AdditionalMedicareResult {
   medicareWagesCents: number;
@@ -10,6 +10,7 @@ interface AdditionalMedicareResult {
   selfEmploymentTaxCents: number;
   rrtaTaxCents: number;
   additionalMedicareTaxCents: number;
+  ficaAdditionalMedicareWithheldCents: number;
   additionalMedicareWithheldCents: number;
 }
 
@@ -21,9 +22,11 @@ export function calculateAdditionalMedicare(
 ): AdditionalMedicareResult {
   const medicareWagesCents = line(sumSafeCents(w2s.map(medicareWagesForW2)));
   const rrtaCompensationCents = line(sumSafeCents(w2s.map((w) => w.rrtaCompensationCents ?? 0)));
-  const medicareTaxWithheldCents = line(sumSafeCents(w2s.map((w) => w.box6MedicareWithheldCents)));
-  const additionalMedicareWithheldCents =
+  const medicareTaxWithheldCents = line(sumSafeCents(w2s.map(medicareTaxWithheldForW2)));
+  const ficaAdditionalMedicareWithheldCents =
     medicareTaxWithheldCents > 0 ? Math.max(0, medicareTaxWithheldCents - applyRationalRate(medicareWagesCents, 145n, 10000n)) : 0;
+  const rrtaAdditionalMedicareWithheldCents = line(sumSafeCents(w2s.map((w) => w.rrtaAdditionalMedicareWithheldCents ?? 0)));
+  const additionalMedicareWithheldCents = sumSafeCents([ficaAdditionalMedicareWithheldCents, rrtaAdditionalMedicareWithheldCents]);
   const thresholdCents = params.federal.additionalMedicareThresholdCents;
   const rate = params.federal.additionalMedicareRate;
   const wageTaxCents = applyRate(Math.max(0, sumSafeCents([medicareWagesCents, -thresholdCents])), rate);
@@ -37,6 +40,7 @@ export function calculateAdditionalMedicare(
     selfEmploymentTaxCents,
     rrtaTaxCents,
     additionalMedicareTaxCents: sumSafeCents([wageTaxCents, selfEmploymentTaxCents, rrtaTaxCents]),
+    ficaAdditionalMedicareWithheldCents,
     additionalMedicareWithheldCents,
   };
 }

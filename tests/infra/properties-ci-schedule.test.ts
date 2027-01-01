@@ -131,10 +131,142 @@ describe("PR setup cost", () => {
     expect(formsNeeded("checks", [{ name: "e2e", skipped: false }])).toBe("true");
   });
 
-  it("keeps full blob history for the checks lane and every mutation job", () => {
+  it("uses blobless checkouts for mutation jobs while keeping full blob history for checks and static-checks", () => {
     const checkout = (id: string) => ci.jobs[id]?.steps.find((candidate) => candidate.uses?.startsWith("actions/checkout@"));
     expect(checkout("pr-check")?.with?.filter).toBe("$" + "{{ matrix.lane != 'checks' && 'blob:none' || '' }}");
-    for (const id of ["pr-mutation-oracles", "pr-mutation", "static-checks"]) expect(checkout(id)?.with?.filter).toBeUndefined();
+    expect(checkout("static-checks")?.with?.filter).toBeUndefined();
+    for (const id of ["pr-mutation-oracles", "pr-mutation", "formal-mutation-oracles", "formal-mutation"]) {
+      expect(checkout(id)?.with?.filter).toBe("blob:none");
+    }
+  });
+
+  it("hydrates base commit blobs on blobless clones so offline git show and worktree add succeed", () => {
+    const git = (cwd: string, args: readonly string[]): string => {
+      const run = spawnSync("git", args, { cwd, encoding: "utf8" });
+      expect(run.status, `git ${args.join(" ")}: ${run.stderr}`).toBe(0);
+      return run.stdout.trim();
+    };
+    const root = tempDir();
+    const origin = join(root, "origin.git");
+    const seed = join(root, "seed");
+    mkdirSync(origin, { recursive: true });
+    mkdirSync(seed, { recursive: true });
+    git(origin, ["init", "--bare"]);
+    git(origin, ["config", "uploadpack.allowFilter", "true"]);
+    git(origin, ["config", "uploadpack.allowAnySHA1InWant", "true"]);
+    git(seed, ["init", "-b", "main"]);
+    git(seed, ["config", "user.email", "test@example.com"]);
+    git(seed, ["config", "user.name", "Test"]);
+    writeFileSync(join(seed, "judge.ts"), "export const version = 1;\n");
+    writeFileSync(join(seed, "unchanged.ts"), "export const steady = true;\n");
+    git(seed, ["add", "judge.ts", "unchanged.ts"]);
+    git(seed, ["commit", "-m", "base"]);
+    const baseSha = git(seed, ["rev-parse", "HEAD"]);
+    git(seed, ["remote", "add", "origin", origin]);
+    git(seed, ["push", "origin", "main"]);
+    git(seed, ["checkout", "-b", "feature"]);
+    writeFileSync(join(seed, "judge.ts"), "export const version = 2;\n");
+    git(seed, ["add", "judge.ts"]);
+    git(seed, ["commit", "-m", "head"]);
+    git(seed, ["push", "origin", "feature"]);
+
+    const cases: Array<{ jobId: string; branch: string; env: Record<string, string> }> = [
+      { jobId: "pr-mutation", branch: "feature", env: { PR_BASE_REF: "main", GH_TOKEN: "" } },
+      { jobId: "formal-mutation", branch: "feature", env: { EVENT_NAME: "schedule", LAST_PASSED_SHA: baseSha, GH_TOKEN: "" } },
+      { jobId: "formal-mutation-oracles", branch: "feature", env: { EVENT_NAME: "schedule", LAST_PASSED_SHA: baseSha, GH_TOKEN: "" } },
+    ];
+
+    for (const { jobId, branch, env } of cases) {
+      const clone = join(root, `clone-${jobId}`);
+      git(root, ["clone", "--filter=blob:none", "--branch", branch, `file://${origin}`, clone]);
+      const before = git(clone, ["rev-list", "--objects", "--missing=print", "--no-walk", baseSha]);
+      const missingOids = before
+        .split("\n")
+        .filter((line) => line.startsWith("?"))
+        .map((line) => line.slice(1));
+      expect(missingOids.length).toBeGreaterThan(0);
+
+      const shimDir = join(root, `shim-${jobId}`);
+      const logPath = join(shimDir, "git-fetch.log");
+      const stdinPath = join(shimDir, "git-fetch.stdin");
+      mkdirSync(shimDir, { recursive: true });
+      const realGit = spawnSync("which", ["git"], { encoding: "utf8" }).stdout.trim();
+      writeFileSync(
+        join(shimDir, "git"),
+        [
+          "#!/usr/bin/env bash",
+          "set -euo pipefail",
+          'if [[ " $* " == *" fetch "* ]]; then',
+          `  printf '%s\\n' "$@" > "${logPath}"`,
+          `  cat > "${stdinPath}"`,
+          `  exec "${realGit}" "$@" < "${stdinPath}"`,
+          "fi",
+          `exec "${realGit}" "$@"`,
+          "",
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+
+      const hydrate = step(jobId, "Hydrate base commit blobs");
+      const run = spawnSync("bash", ["--norc", "--noprofile", "-c", hydrate.run ?? ""], {
+        cwd: clone,
+        encoding: "utf8",
+        env: { PATH: `${shimDir}:${process.env.PATH ?? ""}`, ...env, GH_TOKEN: "stub-token" },
+      });
+      expect(run.status, run.stderr).toBe(0);
+      expect(git(clone, ["rev-list", "--objects", "--missing=print", "--no-walk", baseSha])).not.toContain("?");
+
+      const fetchArgs = readFileSync(logPath, "utf8").trim().split("\n");
+      const fetchStdin = readFileSync(stdinPath, "utf8").trim().split("\n").filter(Boolean);
+      const expectedAuth = `AUTHORIZATION: basic ${Buffer.from("x-access-token:stub-token").toString("base64")}`;
+      expect(fetchArgs).toContain("fetch.negotiationAlgorithm=noop");
+      expect(fetchArgs).toContain(`http.https://github.com/.extraheader=${expectedAuth}`);
+      expect(fetchArgs).toContain("--stdin");
+      expect(fetchArgs).toContain("--filter=blob:none");
+      expect(fetchArgs).toContain("--recurse-submodules=no");
+      expect(fetchArgs).toContain("--no-tags");
+      expect(fetchArgs).toContain("--no-write-fetch-head");
+      expect(fetchArgs.filter((arg) => missingOids.includes(arg))).toEqual([]);
+      expect(fetchStdin).toEqual(missingOids);
+
+      rmSync(logPath, { force: true });
+      rmSync(stdinPath, { force: true });
+      git(clone, ["remote", "set-url", "origin", "file:///nonexistent-remote"]);
+      expect(git(clone, ["show", `${baseSha}:judge.ts`])).toBe("export const version = 1;");
+      const worktree = join(root, `wt-${jobId}`);
+      git(clone, ["worktree", "add", "--quiet", "--detach", worktree, baseSha]);
+      expect(readFileSync(join(worktree, "judge.ts"), "utf8")).toBe("export const version = 1;\n");
+      expect(readFileSync(join(worktree, "unchanged.ts"), "utf8")).toBe("export const steady = true;\n");
+
+      const rerun = spawnSync("bash", ["--norc", "--noprofile", "-c", hydrate.run ?? ""], {
+        cwd: clone,
+        encoding: "utf8",
+        env: { PATH: `${shimDir}:${process.env.PATH ?? ""}`, ...env, GH_TOKEN: "stub-token" },
+      });
+      expect(rerun.status, rerun.stderr).toBe(0);
+    }
+
+    const formalHydrate = step("formal-mutation", "Hydrate base commit blobs").run ?? "";
+    const skippedClone = join(root, "clone-formal-skip");
+    git(root, ["clone", "--filter=blob:none", "--branch", "feature", `file://${origin}`, skippedClone]);
+    git(skippedClone, ["remote", "set-url", "origin", "file:///nonexistent-remote"]);
+    for (const env of [
+      { EVENT_NAME: "workflow_dispatch", LAST_PASSED_SHA: baseSha, GH_TOKEN: "" },
+      { EVENT_NAME: "schedule", LAST_PASSED_SHA: "", GH_TOKEN: "" },
+      { EVENT_NAME: "schedule", LAST_PASSED_SHA: "0000000000000000000000000000000000000000", GH_TOKEN: "" },
+    ]) {
+      const skipped = spawnSync("bash", ["--norc", "--noprofile", "-c", formalHydrate], {
+        cwd: skippedClone,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "", ...env },
+      });
+      expect(skipped.status, skipped.stderr).toBe(0);
+    }
+  });
+
+  it.each(["formal-mutation-oracles", "formal-mutation"])("hydrates %s before any later step can read base blobs", (jobId) => {
+    const names = ci.jobs[jobId]?.steps.map((candidate) => candidate.uses?.split("@")[0] ?? candidate.name) ?? [];
+    expect(names.slice(0, 2)).toEqual(["actions/checkout", "Hydrate base commit blobs"]);
   });
 
   it("restores from the main run exactly the combined verdict cache that the main run saves", () => {

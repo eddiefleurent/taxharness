@@ -219,7 +219,7 @@ export function calculateFederalOtherTaxes(
       : [];
 
   const additionalMedicare = calculateAdditionalMedicare(input.w2s, sources.seNetEarningsCents, params, math);
-  const { additionalMedicareWithheldCents } = additionalMedicare;
+  const { additionalMedicareWithheldCents, ficaAdditionalMedicareWithheldCents } = additionalMedicare;
   let additionalMedicareWageTaxCents = additionalMedicare.wageTaxCents;
   let additionalMedicareSeTaxCents = additionalMedicare.selfEmploymentTaxCents;
   const additionalMedicareRrtaTaxCents = additionalMedicare.rrtaTaxCents;
@@ -325,6 +325,7 @@ export function calculateFederalOtherTaxes(
     niitWarnings,
     additionalMedicareTaxCents,
     additionalMedicareWithheldCents,
+    ficaAdditionalMedicareWithheldCents,
     additionalMedicareWageTaxCents,
     additionalMedicareSeTaxCents,
     foreignCredit,

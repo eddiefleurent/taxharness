@@ -25,6 +25,7 @@ import {
 } from "./state-amendment-ca-il-maps.js";
 import { mapNj1040XFields, NJ_1040X_FIELDS } from "./state-amendment-nj-map.js";
 import { mapNyIt201XFields, NY_IT201X_FIELDS } from "./state-amendment-ny-nj-maps.js";
+import { buildOneSidedStateAmendmentPacket, type GeneratedStateAmendmentPacket } from "./state-amendment-one-sided.js";
 import { resolveSelectedAmendmentPages } from "./state-amendment-page-manifests.js";
 import { planStateAmendmentEntries } from "./state-amendment-plans.js";
 import {
@@ -40,29 +41,13 @@ import {
 } from "./state-amendment-verify.js";
 import { appendStateAmendmentWorksheetPages, stampDraftOnPages } from "./state-amendment-worksheet-pdf.js";
 
-export { NJ_1040X_2025_TEMPLATE_SHA256, NJ_1040X_FORM_PAGE_INDICES, NY_IT201X_2025_TEMPLATE_SHA256 };
+export { type GeneratedStateAmendmentPacket, NJ_1040X_2025_TEMPLATE_SHA256, NJ_1040X_FORM_PAGE_INDICES, NY_IT201X_2025_TEMPLATE_SHA256 };
 
 export const OFFICIAL_STATE_AMENDMENT_CODES = STATE_AMENDMENT_REGISTRY.filter((rule) => rule.filingMode !== "worksheet_only").map(
   (rule) => rule.code,
 );
 
 type StateAmendmentTemplateLoader = (key: string) => Promise<Uint8Array | undefined>;
-
-export interface GeneratedStateAmendmentPacket {
-  code: string;
-  filename: string;
-  tier: "official" | "worksheet";
-  filingMode: StateAmendmentFilingMode;
-  formName: string;
-  templateKeys: string[];
-  fallback: boolean;
-  fallbackReason?: string;
-  pdf: Uint8Array;
-  pageCount: number;
-  checklist: string[];
-  warnings: string[];
-  diagnostics: PdfFillDiagnostic[];
-}
 
 function stateReturnByCode(result: TaxCalculationResult, code: string): StateReturnResult | undefined {
   const list = result.stateReturns?.length ? result.stateReturns : [result.state];
@@ -244,6 +229,10 @@ export async function buildStateAmendmentPackets(args: {
   for (const stateReport of report.states) {
     if (!stateReport.changed || stateReport.settlement === null) continue;
     const code = stateReport.code;
+    if (stateReport.changeKind === "added" || stateReport.changeKind === "removed") {
+      packets.push(await buildOneSidedStateAmendmentPacket({ input, after, report, stateReport, changeKind: stateReport.changeKind }));
+      continue;
+    }
     const beforeState = stateReturnByCode(before, code);
     const afterState = stateReturnByCode(after, code);
     if (!beforeState || !afterState) continue;

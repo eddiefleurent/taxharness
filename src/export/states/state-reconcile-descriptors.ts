@@ -16,7 +16,13 @@ import { OR_40N_FIELDS, OR_40P_FIELDS } from "./pynr-or-field-maps.js";
 import { CO_DR0104PN_FIELDS, PA_NRH_FIELDS } from "./pynr-pa-co-or-field-maps.js";
 import { MN_M1NR_FIELDS, UT_TC40B_FIELDS, WI_1NPR_FIELDS } from "./pynr-wi-mn-ut-field-maps.js";
 import { RI_RI1040_FIELDS } from "./ri-field-map.js";
-import { otherStateCreditCentsOf, ptetCreditAppliedCentsOf, stateLineCents } from "./state-field-map-kit.js";
+import {
+  apportionedCentsByUncappedRatio,
+  apportionmentRatioOf,
+  otherStateCreditCentsOf,
+  ptetCreditAppliedCentsOf,
+  stateLineCents,
+} from "./state-field-map-kit.js";
 import type { StateReconciliationDescriptor } from "./state-pdf-plan.js";
 import { prePtetPairChecks, prePtetTaxCents } from "./state-ptet-export.js";
 import { attachArithmeticChecks } from "./state-reconcile-arithmetic.js";
@@ -313,7 +319,20 @@ const STATE_RECONCILE_DESCRIPTORS_B = {
   }),
   pa_nrh: { fields: [{ field: PA_NRH_FIELDS.apportionedCompensation, expectedCents: (_i, s) => s.taxableIncomeCents }] },
   co_dr0104pn: {
-    fields: [{ field: CO_DR0104PN_FIELDS.apportionedTax, expectedCents: (_i, s) => stateLineCents(s, "PN 36") ?? prePtetTaxCents(s) }],
+    fields: [
+      { field: CO_DR0104PN_FIELDS.agiFederal, expectedCents: (_i, _s, r) => r.federal.agiCents },
+      {
+        field: CO_DR0104PN_FIELDS.modifiedFederal,
+        expectedCents: (_i, s, r) => stateLineCents(s, "PN 32") ?? Math.max(0, r.federal.agiCents),
+      },
+      {
+        field: CO_DR0104PN_FIELDS.modifiedColorado,
+        expectedCents: (_i, s, r, res) =>
+          stateLineCents(s, "PN 33") ??
+          apportionedCentsByUncappedRatio(stateLineCents(s, "PN 32") ?? Math.max(0, r.federal.agiCents), apportionmentRatioOf(s, res)),
+      },
+      { field: CO_DR0104PN_FIELDS.apportionedTax, expectedCents: (_i, s) => stateLineCents(s, "PN 36") ?? prePtetTaxCents(s) },
+    ],
     radios: STATE_RADIO_CHECKS.co_dr0104pn,
   },
   or_40p: std({

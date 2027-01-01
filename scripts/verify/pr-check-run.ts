@@ -15,6 +15,7 @@ export const HEAVY_GATE_KINDS = new Set<PrCheckStepKind>([
   "formal-z3",
   "formal-return-merge",
   "formal-source-conservation",
+  "formal-readiness-matrix",
   "export-gates",
   "formal-states-txf",
   "formal-state-cliffs",

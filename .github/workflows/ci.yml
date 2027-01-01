@@ -361,6 +361,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       - name: Set up Bun and install dependencies
@@ -427,7 +428,27 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
+
+      - name: Hydrate base commit blobs
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base_sha="$(git merge-base "origin/${PR_BASE_REF}" HEAD)"
+          missing="$(git rev-list --objects --missing=print --no-walk "$base_sha" | awk '/^\?/ { print substr($1, 2) }')"
+          if [ -z "$missing" ]; then
+            exit 0
+          fi
+          git_args=(-c fetch.negotiationAlgorithm=noop)
+          if [ -n "${GH_TOKEN:-}" ]; then
+            auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
+            git_args+=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
+          fi
+          printf '%s\n' "$missing" \
+            | git "${git_args[@]}" fetch --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin origin
 
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
@@ -754,7 +775,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     env:
-      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: read-write
       TAXHARNESS_FORMAL_WORKERS: "4"
     steps:
       - name: Check out repository
@@ -787,7 +808,7 @@ jobs:
     timeout-minutes: 10
     env:
       TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES: "1"
-      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: read-write
       TAXHARNESS_FORMAL_WORKERS: "4"
     steps:
       - name: Check out repository
@@ -1106,7 +1127,7 @@ jobs:
     env:
       Z3_SOLVER_VERSION: "5.4.1.0"
       TAXHARNESS_Z3_RETRY_TIMEOUT_MS: "0"
-      TAXHARNESS_FORMAL_CACHE_MODE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
+      TAXHARNESS_FORMAL_CACHE_MODE: read-write
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1217,10 +1238,35 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
-      - name: Check whether mutation oracles are needed
-        id: check-needed
+      - name: Hydrate base commit blobs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base_ref="${LAST_PASSED_SHA:-}"
+          if [ "${EVENT_NAME:-}" != "schedule" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+            exit 0
+          fi
+          base_sha="$(git merge-base "$base_ref" HEAD)"
+          missing="$(git rev-list --objects --missing=print --no-walk "$base_sha" | awk '/^\?/ { print substr($1, 2) }')"
+          if [ -z "$missing" ]; then
+            exit 0
+          fi
+          git_args=(-c fetch.negotiationAlgorithm=noop)
+          if [ -n "${GH_TOKEN:-}" ]; then
+            auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
+            git_args+=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
+          fi
+          printf '%s\n' "$missing" \
+            | git "${git_args[@]}" fetch --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin origin
+
+      - name: Check coarse mutation roots before Bun setup
+        id: check-roots
         env:
           EVENT_NAME: ${{ github.event_name }}
           LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
@@ -1228,27 +1274,49 @@ jobs:
           set -euo pipefail
           base_ref="${LAST_PASSED_SHA:-}"
           if [ "${EVENT_NAME:-}" != "schedule" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
-            echo "needed=true" >> "$GITHUB_OUTPUT"
+            echo "status=needed" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ -n "$(git diff --name-only "${base_ref}...HEAD" -- \
+          if ! changed="$(git diff --name-only "${base_ref}...HEAD" -- \
             src/tax/ \
+            src/pipeline/ \
+            src/ai/native-pdf/ \
             formal/ \
-            src/pipeline/crossfoot.ts \
-            src/pipeline/dedupe.ts \
-            src/pipeline/dedupe-info-returns.ts \
-            src/pipeline/dedupe-lots.ts \
-            src/ai/native-pdf/native-pdf-crossfoot.ts \
-            src/ai/native-pdf/native-pdf-statement.ts)" ]; then
-            echo "needed=true" >> "$GITHUB_OUTPUT"
+            scripts/verify/shard-spec.ts)"; then
+            echo "git diff failed for $base_ref; failing closed to needed=true" >&2
+            echo "status=needed" >> "$GITHUB_OUTPUT"
+          elif [ -n "$changed" ]; then
+            echo "status=inspect" >> "$GITHUB_OUTPUT"
           else
-            echo "no changes under src/tax/, formal/, or anchored pipeline/native-pdf modules since $base_ref; skipping oracle certification"
-            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "no changes under mutation candidate roots since $base_ref; skipping Bun setup and oracle certification"
+            echo "status=skip" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Set up Bun and install dependencies
-        if: steps.check-needed.outputs.needed == 'true'
+        if: steps.check-roots.outputs.status != 'skip'
         uses: ./.github/actions/setup-bun
+
+      - name: Check whether mutation oracles are needed
+        id: check-needed
+        env:
+          ROOTS_STATUS: ${{ steps.check-roots.outputs.status }}
+          LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "${ROOTS_STATUS:-}" = "skip" ]; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${ROOTS_STATUS:-}" != "inspect" ] || [ -z "${LAST_PASSED_SHA:-}" ]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if result="$(bun formal/mutation/target-selection.ts --changed-from "$LAST_PASSED_SHA")" && [ "$result" = "needed=false" ]; then
+            echo "no mutation targets affected since $LAST_PASSED_SHA; skipping oracle certification"
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Detect Python version and patch level
         if: steps.check-needed.outputs.needed == 'true'
@@ -1329,7 +1397,32 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
+
+      - name: Hydrate base commit blobs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base_ref="${LAST_PASSED_SHA:-}"
+          if [ "${EVENT_NAME:-}" != "schedule" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+            exit 0
+          fi
+          base_sha="$(git merge-base "$base_ref" HEAD)"
+          missing="$(git rev-list --objects --missing=print --no-walk "$base_sha" | awk '/^\?/ { print substr($1, 2) }')"
+          if [ -z "$missing" ]; then
+            exit 0
+          fi
+          git_args=(-c fetch.negotiationAlgorithm=noop)
+          if [ -n "${GH_TOKEN:-}" ]; then
+            auth="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
+            git_args+=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}")
+          fi
+          printf '%s\n' "$missing" \
+            | git "${git_args[@]}" fetch --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin origin
 
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
@@ -1352,8 +1445,6 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
           MUTATION_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-          SHARD_INDEX: ${{ matrix.shard }}
-          SHARD_TOTAL: ${{ strategy.job-total }}
           SUMMARY_OUT: ${{ runner.temp }}/mutation-summary-${{ matrix.shard }}.json
         run: |
           set -euo pipefail
@@ -1363,20 +1454,7 @@ jobs:
             bun formal/mutation/check-mutation-fidelity.ts --python python3 --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
             exit 0
           fi
-          if [ -n "$(git diff --name-only "${base_ref}...HEAD" -- \
-            src/tax/ \
-            formal/ \
-            src/pipeline/crossfoot.ts \
-            src/pipeline/dedupe.ts \
-            src/pipeline/dedupe-info-returns.ts \
-            src/pipeline/dedupe-lots.ts \
-            src/ai/native-pdf/native-pdf-crossfoot.ts \
-            src/ai/native-pdf/native-pdf-statement.ts)" ]; then
-            bun formal/mutation/check-mutation-fidelity.ts --python python3 --changed-from "$base_ref" --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
-          else
-            echo "no changes under src/tax/, formal/, or anchored pipeline/native-pdf modules since $base_ref; skipping diff-scoped mutation gate"
-            printf '{"version":1,"shard":{"index":%s,"count":%s},"fullSweep":false,"staleEquivalents":0,"modules":[]}\n' "$SHARD_INDEX" "$SHARD_TOTAL" > "$SUMMARY_OUT"
-          fi
+          bun formal/mutation/check-mutation-fidelity.ts --python python3 --changed-from "$base_ref" --shard "$MUTATION_SHARD" --summary-out "$SUMMARY_OUT"
 
       - name: Upload mutation shard summary
         if: ${{ !cancelled() }}

@@ -3,7 +3,7 @@ import { taxParamsFor } from "../../tax/core/params.js";
 import { computeScheduleCBusinessAmounts, type TaxReturnInput, type TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { includedSsa1099s } from "../../tax/core/social-security.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { FILING_STATUS_LABELS, form8949Box, individualBreakAmounts, type ReportingBox } from "../../tax/index.js";
+import { FILING_STATUS_LABELS, form1040DeductionLines, form8949Box, individualBreakAmounts, type ReportingBox } from "../../tax/index.js";
 import { exactLotColumns, scheduleDForm8949Lots, sumColumns } from "../federal/capital-form-amounts.js";
 import { projectForm8606Entries } from "../federal/form-8606-projection.js";
 import { scheduleCExportSources } from "../federal/schedule-c-sources.js";
@@ -179,7 +179,14 @@ export function buildFilingPlanSections(
   if (breaks.educatorExpenseDeductionCents > 0) {
     dedItems.push(moneyField("Educator expense deduction", breaks.educatorExpenseDeductionCents));
   }
-  if (f.obbbDeductionsCents > 0) dedItems.push(moneyField("Schedule 1-A additional deductions", f.obbbDeductionsCents));
+  for (const { kind, line, cents } of form1040DeductionLines(f)) {
+    if (cents <= 0) continue;
+    if (kind === "nonItemizerCharitable") {
+      dedItems.push(moneyField(`Non-itemizer charitable deduction (Form 1040 Line ${line})`, cents));
+    } else if (kind === "scheduleOneA") {
+      dedItems.push(moneyField("Schedule 1-A additional deductions", cents));
+    }
+  }
   sections.push({ id: "deductions", title: "Deductions & Adjustments", wizardOrder: 8, present: true, notes: [], items: dedItems });
 
   const creditItems: FilingPlanField[] = [];

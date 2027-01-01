@@ -40,6 +40,8 @@ export const PDF_EXPORT_ERRORS: Record<string, string> = {
   irs_template_unavailable:
     "Official IRS PDF templates are temporarily unavailable on the server. Export the transfer sheet or try again shortly.",
   schedule_8812_template_missing: "The IRS Schedule 8812 PDF template is unavailable on the server. Export the transfer sheet instead.",
+  form_8949_template_unavailable:
+    "The official Form 8949 PDF template is unavailable on the server. Export TXF or the transfer sheet instead.",
   payment_voucher_template_unavailable:
     "The official payment voucher template is temporarily unavailable on the server. Try again shortly.",
   form_1040x_template_unavailable:
@@ -50,6 +52,7 @@ export const PDF_EXPORT_ERRORS: Record<string, string> = {
   invalid_state_code: "The requested state code is invalid for amendment packet export.",
   state_amendment_packet_not_found: "No changed state amendment packet is available for that state.",
   f1040v_not_applicable: "Form 1040-V is only available when a federal balance is due.",
+  f4868_not_applicable: "Form 4868 is not applicable for this return.",
   f1040es_not_applicable: "Form 1040-ES vouchers are only available when the estimated-tax threshold is met.",
   export_blocked_not_ready: "Export is blocked until filing readiness checks pass.",
 };
