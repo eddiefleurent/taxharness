@@ -19,7 +19,7 @@ import {
   taxableAfter,
 } from "../brackets.js";
 import { excludedDependentCareBenefitsCents } from "../dependent-care-benefits.js";
-import { daysInTaxYear, isIdahoPartYearMonthsEstimated, resolveIdahoPartYearMonths } from "../move-dates.js";
+import { daysInTaxYear, isIdahoPartYearMonthsEstimated, resolveIdahoPartYearMonths, resolvePartYearResidentDays } from "../move-dates.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { provisional2026WarningsIf } from "../provisional-params.js";
@@ -223,9 +223,10 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
           const prorate = (amount: number) => math.applyRationalRate(amount, ratio.num, ratio.den);
           const partYear = entry.residency === "part_year";
           const allDays = daysInTaxYear(input.taxYear);
+          const residentDays = partYear ? resolvePartYearResidentDays(entry, input.taxYear) : undefined;
           const residencyRatio =
-            partYear && entry.residentDays !== undefined
-              ? roundStateRatio({ num: BigInt(Math.min(allDays, entry.residentDays)), den: BigInt(allDays) }, 10_000n)
+            residentDays !== undefined
+              ? roundStateRatio({ num: BigInt(Math.min(allDays, residentDays)), den: BigInt(allDays) }, 10_000n)
               : undefined;
           const apportionedTaxableCents = prorate(taxableIncomeCents);
           const apportionedTaxBeforeCreditsCents = computeProgressiveTaxCents(
@@ -238,11 +239,11 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
             ? math.applyRationalRate(childTaxCreditCents, residencyRatio.num, residencyRatio.den)
             : 0;
           const ctcWarnings =
-            partYear && entry.residentDays === undefined && childTaxCreditCents > 0
+            partYear && residentDays === undefined && childTaxCreditCents > 0
               ? [
                   {
                     code: "ID_CTC_RESIDENCY_DAYS_REQUIRED" as const,
-                    message: "Enter Idaho residency days to prorate the part-year Idaho child tax credit (Form 43).",
+                    message: "Enter Idaho residency days or move dates to prorate the part-year Idaho child tax credit (Form 43).",
                   },
                 ]
               : [];
