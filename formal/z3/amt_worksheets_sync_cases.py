@@ -84,6 +84,12 @@ SEPARATE = {
 ITEMIZED = {"deductionUsed": "itemized", "deductionCents": 3_000_000, "saltCappedCents": 1_000_000, "otherTaxesCents": 50_000, "section68ReductionCents": 20_000}
 GAINS = {"netCapitalGainCents": 12_000_000, "unrecapturedSection1250GainCents": 2_000_000, "rate28GainCents": 1_000_000, "scheduleDLine10Cents": 9_000_000}
 TENTATIVE = (
+    *[return_facts(
+        **deductions, form1116Itemized={"mortgageInterestCents": 0, "investmentInterestCents": 100_000},
+        amtForm1116Baskets={"passive": {**basket(300_000, 400_000), "totalGrossForeignIncomeCents": 600_000,
+                                        "foreignAssetsCents": 200_000, "worldwideTotalAssetsCents": 800_000},
+                            "general": basket(10_000, 200_000)},
+    ) for deductions in ({}, ITEMIZED)],
     return_facts(amtForm1116Baskets=SEPARATE), return_facts(amtForm1116Baskets={}), return_facts(),
     *[return_facts(amtForm1116Baskets={name: row}) for name, row in SEPARATE.items()],
     return_facts(amtForm1116Baskets={"passive": basket(7_296_000, 40_000_000, 0), "general": basket(1, 5_000_000, 0)}),
@@ -92,6 +98,9 @@ TENTATIVE = (
         isoBargainElementCents=100, taxableIncomeBeforeFloorCents=0, taxableIncomeCents=0, deductionCents=0, taxAfterForeignCreditCents=0,
         amtForm1116Baskets={"passive": basket(10_000, 100_000, 0, worldwide=-500)},
     ),
+    return_facts(**ITEMIZED, amtLine3aExcludedDeductionsCents=600_000,
+                 form1116Itemized={"mortgageInterestCents": 500_000, "investmentInterestCents": 100_000},
+                 amtForm1116Baskets={"general": {**basket(3_000_000, 5_000_000), "foreignAssetsCents": 200_000, "worldwideTotalAssetsCents": 800_000}}),
     return_facts(**ITEMIZED, amtLine3aExcludedDeductionsCents=400_000, amtForm1116Baskets={"general": basket(3_000_000, 5_000_000, 0, 100_000, 6_000_000)}),
     return_facts(**ITEMIZED, amtForm1116Baskets={"general": basket(3_000_000, 5_000_000)}), return_facts(**ITEMIZED, **GAINS),
     return_facts(**GAINS, form2555StackingCents=13_000_049, taxAfterForeignCreditCents=0),

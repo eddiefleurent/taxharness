@@ -5,6 +5,7 @@ import type { ReturnTaxParams } from "./core/params.js";
 import { ScheduleAInputSchema, type TaxReturnInput } from "./core/schemas.js";
 import { federalStandardDeductionFor } from "./core/standard-deduction.js";
 import type { StateFederalScheduleAContext } from "./core/state-types.js";
+import { scaleItemizedInterestForSection68 } from "./form-1116-interest.js";
 import { type Form4684Result, finalizeForm4684Deductions } from "./form-4684.js";
 import type { QbiDeduction } from "./form-8995a.js";
 import type { EngineWarning } from "./guards.js";
@@ -284,10 +285,26 @@ export function selectDeductions(
   };
   const form1116Line3aDeductionCents = useItemized ? itemizedForm1116Line3aCents : standardDeductionCents;
   const amtForm1116ExcludedDeductionsCents = useItemized ? amtForm1116ExcludedRawCents : 0;
+  const rawMortgageInterestCents = sumSafeCents([scheduleA?.mortgageInterestCents ?? 0, scheduleA?.mortgageInsurancePremiumsCents ?? 0]);
+  const rawInvestmentInterestCents = scheduleA?.investmentInterestCents ?? investmentInterestCents;
   const form1116Itemized = useItemized
     ? {
-        mortgageInterestCents: sumSafeCents([scheduleA?.mortgageInterestCents ?? 0, scheduleA?.mortgageInsurancePremiumsCents ?? 0]),
-        investmentInterestCents: scheduleA?.investmentInterestCents ?? investmentInterestCents,
+        mortgageInterestCents: rawMortgageInterestCents,
+        investmentInterestCents: rawInvestmentInterestCents,
+        ...(section68ReductionCents > 0 && {
+          regularMortgageInterestCents: scaleItemizedInterestForSection68(
+            rawMortgageInterestCents,
+            section68ReductionCents,
+            itemizedBeforeSection68Cents,
+            math.roundRational,
+          ),
+          regularInvestmentInterestCents: scaleItemizedInterestForSection68(
+            rawInvestmentInterestCents,
+            section68ReductionCents,
+            itemizedBeforeSection68Cents,
+            math.roundRational,
+          ),
+        }),
       }
     : undefined;
   const spouseForcedWithoutEnteredItemizing =

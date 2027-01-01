@@ -55,6 +55,17 @@ def extra_form_cases(tables: list[dict]) -> dict[str, list[dict]]:
             {"paid": 500_000, "foreignPassive": 2_000_000, "relatedExpenses": 1_900_000, "grossForeign": 60_000_000, "worldwideGross": 50_000_000, "deduction": 1_575_000, "worldwideTi": 9_000_000, "regularTax": 1_500_000},
         ):
             cases["form1116"].append({"mode": mode, **spec})
+        for fields in (
+            {"foreignPassive": 500_000}, {"foreignPassive": 500_001}, {"foreignPassive": 1, "totalGrossForeign": 600_000},
+            {"foreignPassive": 0, "totalGrossForeign": 600_000}, {"foreignPassive": 600_000, "worldwideAssets": 0},
+            {"foreignPassive": 600_000, "worldwideAssets": 1, "foreignAssets": 1, "investmentInterest": 1},
+            {"foreignPassive": 600_000, "worldwideAssets": 1, "investmentInterest": None},
+            {"foreignPassive": 600_000, "homeMortgageInterest": None}, {"foreignPassive": 600_000, "foreignAssets": None},
+            {"foreignPassive": 600_000, "worldwideAssets": None},
+        ):
+            row = {"mode": mode, "paid": 100_000, "worldwideTi": 800_000, "regularTax": 200_000,
+                   "homeMortgageInterest": 40_000, "investmentInterest": 30_000, "foreignAssets": 2, "worldwideAssets": 5, **fields}
+            cases["form1116"].append({k: v for k, v in row.items() if v is not None})
     for table in tables:
         year, status = table["year"], table["status"]
         base_ex, phase_thr, r28_thr, pct = AMT_PARAMS[(year, status)]

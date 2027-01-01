@@ -261,7 +261,18 @@ def settlement_cases():
                 dict(
                     foreignPassiveIncomeCents=1000000,
                     form1099Ints=[dict(interest, box1InterestCents=1000000, box6ForeignTaxPaidCents=50000)],
+                    investmentInterestExpenseCents=500000,
                     scheduleA=dict(mortgageInterestCents=2000000),
+                ),
+            ),
+            (
+                "foreignAmt",
+                dict(
+                    w2s=[dict(wage, box1WagesCents=9000000)],
+                    foreignPassiveIncomeCents=1000000,
+                    form1099Ints=[dict(interest, box1InterestCents=1000000, box6ForeignTaxPaidCents=200000)],
+                    scheduleA=dict(mortgageInterestCents=2000000),
+                    isoBargainElementCents=5000000,
                 ),
             ),
             (
@@ -301,6 +312,15 @@ def settlement_expected(c):
         value = r["w2s"][0]["box1WagesCents"] - r["scheduleA"]["mortgageInterestCents"] + r["isoBargainElementCents"]
     elif kind == "foreign":
         value = True
+    elif kind == "foreignAmt":
+        gross = r["w2s"][0]["box1WagesCents"] + r["form1099Ints"][0]["box1InterestCents"]
+        mortgage = r["scheduleA"]["mortgageInterestCents"]
+        amti = gross - mortgage + r["isoBargainElementCents"]
+        tmt = (amti - 8810000) * 26 // 100
+        amt_gross = gross + r["isoBargainElementCents"]
+        line4a = (mortgage * r["foreignPassiveIncomeCents"] + amt_gross // 2) // amt_gross
+        net_foreign = r["foreignPassiveIncomeCents"] - line4a
+        value = (tmt * net_foreign + amti // 2) // amti
     elif kind == "averaging":
         regular = schedule_tax(12000000 - STANDARD_DEDUCTION[2025, "single"], 2025, "single", "cents")
         value = (22000000 - 8810000) * 26 // 100 - regular

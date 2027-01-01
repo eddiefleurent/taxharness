@@ -224,6 +224,7 @@ export function calculateTentativeForm6251(
         inputs.deductionUsed === "standard"
           ? 0
           : Math.max(0, sumSafeCents([inputs.deductionCents, -deductionAddBackCents, ...(amtLine3aExcl ? [-amtLine3aExcl] : [])])),
+      itemized: inputs.deductionUsed === "standard" ? undefined : inputs.form1116Itemized,
       amtiCents,
       tentativeMinimumTaxBeforeFtcCents,
       amtStackedExcessCents: sumSafeCents([amtTaxableExcessCents, form2555StackingCents]),
@@ -269,6 +270,7 @@ function evaluateAmtForm1116Baskets(
   ctx: {
     amtGrossAddBackCents: number;
     amtForm1116Line3aDeductionCents: number;
+    itemized: Form6251Inputs["form1116Itemized"];
     amtiCents: number;
     tentativeMinimumTaxBeforeFtcCents: number;
     amtStackedExcessCents: number;
@@ -291,6 +293,15 @@ function evaluateAmtForm1116Baskets(
         deductionCents: ctx.amtForm1116Line3aDeductionCents,
         worldwideTaxableIncomeCents: ctx.amtiCents,
         regularTaxCents: ctx.tentativeMinimumTaxBeforeFtcCents,
+        ...(ctx.itemized && {
+          interest: {
+            homeMortgageInterestCents: ctx.itemized.mortgageInterestCents,
+            investmentInterestCents: ctx.itemized.investmentInterestCents,
+            ...(basket.totalGrossForeignIncomeCents !== undefined && { totalGrossForeignIncomeCents: basket.totalGrossForeignIncomeCents }),
+            ...(basket.foreignAssetsCents !== undefined && { foreignAssetsCents: basket.foreignAssetsCents }),
+            ...(basket.worldwideTotalAssetsCents !== undefined && { worldwideTotalAssetsCents: basket.worldwideTotalAssetsCents }),
+          },
+        }),
         ...(basket.qdcg &&
           amtPartThreeApplies && {
             qdcg: {

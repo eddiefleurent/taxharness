@@ -14,6 +14,13 @@ import {
   line18TaxableIncomeCents,
   totalForeignQdcgCents,
 } from "./foreign-tax-credit.js";
+import {
+  basketForeignAssetsCents,
+  FORM_1116_INTEREST_DE_MINIMIS_CENTS,
+  type Form1116InterestBasketKey,
+  type Form1116ItemizedInterestContext,
+  hasIncompleteLine4bAssetInputs,
+} from "./form-1116-interest.js";
 
 export function passiveBasketWarnings(
   input: TaxReturnInput,
@@ -66,38 +73,43 @@ interface GrossIncomeFacts {
 }
 
 interface Form1116Categories {
+  totalGrossForeignIncomeCents?: number;
   form1116: Form1116PassiveResult | undefined;
   form1116General: Form1116PassiveResult | undefined;
   form1116ForeignBranch: Form1116PassiveResult | undefined;
   form1116Section951a: Form1116PassiveResult | undefined;
 }
 
-interface Form1116ItemizedContext {
-  mortgageInterestCents: number;
-  investmentInterestCents: number;
-}
-
 export function form1116PartOneWarnings(
   input: TaxReturnInput,
   gross: GrossIncomeFacts,
   categories: Form1116Categories,
-  itemized?: Form1116ItemizedContext,
+  itemized?: Form1116ItemizedInterestContext,
 ): EngineWarning[] {
   const target = { section: "review-section-advanced-forms-form1116" } as const;
   const warnings: EngineWarning[] = [];
   const baskets = [
-    { name: "passive", basket: categories.form1116 },
-    { name: "general", basket: categories.form1116General },
-    { name: "foreign branch", basket: categories.form1116ForeignBranch },
-    { name: "section 951A", basket: categories.form1116Section951a },
+    { key: "passive" as const, name: "passive", basket: categories.form1116 },
+    { key: "general" as const, name: "general", basket: categories.form1116General },
+    { key: "foreignBranch" as const, name: "foreign branch", basket: categories.form1116ForeignBranch },
+    { key: "section951a" as const, name: "section 951A", basket: categories.form1116Section951a },
   ];
   if (!baskets.some(({ basket }) => basket && sumSafeCents([basket.foreignTaxPaidCents, basket.priorCarryforwardCents]) > 0)) return [];
-  if (itemized && (itemized.mortgageInterestCents > 0 || itemized.investmentInterestCents > 0))
+  const totalGrossForeignIncomeCents =
+    categories.totalGrossForeignIncomeCents ??
+    sumSafeCents(baskets.map(({ basket }) => (basket ? (basket.grossForeignIncomeCents ?? basket.foreignPassiveIncomeCents) : 0)));
+  const activeBasketKeys = baskets.filter(({ basket }) => basket !== undefined).map(({ key }) => key);
+  if (
+    itemized &&
+    itemized.investmentInterestCents > 0 &&
+    totalGrossForeignIncomeCents > FORM_1116_INTEREST_DE_MINIMIS_CENTS &&
+    hasIncompleteLine4bAssetInputs(input, activeBasketKeys)
+  )
     warnings.push({
       code: "FTC_FORM_1116_LINE_4_INTEREST_REVIEW",
       message:
-        "Home mortgage interest and investment interest are excluded from Form 1116 line 3a. Apportion interest expense on Form 1116 lines 4a and 4b under the asset method (Treas. Reg. 1.861-9T) before filing; otherwise the credit may be too high.",
-      target,
+        "Investment interest is excluded from Form 1116 line 3a. Enter foreign category and worldwide total asset values to apportion investment interest on Form 1116 line 4b under the asset method (Treas. Reg. 1.861-9T) before filing; otherwise the credit may be too high.",
+      target: { section: "review-section-json-fields" },
     });
   if (itemized && !input.scheduleA && input.itemizedDeductionsCents > 0)
     warnings.push({
@@ -123,7 +135,13 @@ export function form1116PartOneWarnings(
       target,
     });
   const categoryNetCents = (basket: Form1116PassiveResult) =>
-    sumSafeCents([basket.adjustedForeignPassiveIncomeCents, -basket.relatedExpensesCents, -basket.allocatedDeductionCents]);
+    sumSafeCents([
+      basket.adjustedForeignPassiveIncomeCents,
+      -basket.relatedExpensesCents,
+      -basket.allocatedDeductionCents,
+      -(basket.line4aInterestCents ?? 0),
+      -(basket.line4bInterestCents ?? 0),
+    ]);
   const hasPositiveCategory = baskets.some(({ basket }) => basket !== undefined && categoryNetCents(basket) > 0);
   const lossNames = hasPositiveCategory
     ? baskets
@@ -143,6 +161,7 @@ export function form1116PartOneWarnings(
 }
 
 interface Form1116BasketResolutionArgs {
+  totalGrossForeignIncomeCents: number;
   input: TaxReturnInput;
   ctx: ForeignTaxCreditContext;
   params?: ReturnTaxParams;
@@ -161,17 +180,24 @@ interface Form1116BasketResolutionArgs {
 }
 
 function amtBasketEntry(
+  basketKey: Form1116InterestBasketKey,
   basket: Form1116PassiveResult,
   foreignTaxPaidCents: number,
   priorCarryforwardCents: number,
+  input: TaxReturnInput,
   ctx: ForeignTaxCreditContext,
+  totalGrossForeignIncomeCents: number,
   qdcg?: Form1116QdcgInputs,
 ) {
+  const foreignAssetsCents = basketForeignAssetsCents(input, basketKey);
   return {
     foreignTaxPaidCents,
     priorCarryforwardCents,
     ...amtCategoryIncome(basket),
     worldwideGrossIncomeCents: line3eWorldwideGrossIncomeCents(ctx),
+    totalGrossForeignIncomeCents,
+    ...(foreignAssetsCents !== undefined && { foreignAssetsCents }),
+    ...(input.worldwideTotalAssetsCents !== undefined && { worldwideTotalAssetsCents: input.worldwideTotalAssetsCents }),
     ...(qdcg && { qdcg }),
   };
 }
@@ -196,26 +222,62 @@ export function buildForm1116BasketResolution(args: Form1116BasketResolutionArgs
     general?.carryforwardOutCents ?? 0,
     foreignBranch?.carryforwardOutCents ?? 0,
   ]);
+  const { totalGrossForeignIncomeCents } = args;
   const passiveQdcg = buildBasketQdcgInputs("passive", input, ctx, params);
   return {
+    totalGrossForeignIncomeCents,
     allowedCents: totalAllowedCents,
     regularCreditCents: totalAllowedCents,
     amtDirectCreditCents: 0,
     amtForm1116Baskets: {
-      ...(passive && { passive: amtBasketEntry(passive, ctx.foreignTaxPaidCents, passive.priorCarryforwardCents, ctx, passiveQdcg) }),
+      ...(passive && {
+        passive: amtBasketEntry(
+          "passive",
+          passive,
+          ctx.foreignTaxPaidCents,
+          passive.priorCarryforwardCents,
+          input,
+          ctx,
+          totalGrossForeignIncomeCents,
+          passiveQdcg,
+        ),
+      }),
       ...(general && {
-        general: amtBasketEntry(general, args.generalTaxPaidCents ?? 0, general.priorCarryforwardCents, ctx, args.generalQdcg),
+        general: amtBasketEntry(
+          "general",
+          general,
+          args.generalTaxPaidCents ?? 0,
+          general.priorCarryforwardCents,
+          input,
+          ctx,
+          totalGrossForeignIncomeCents,
+          args.generalQdcg,
+        ),
       }),
       ...(foreignBranch && {
         foreignBranch: amtBasketEntry(
+          "foreignBranch",
           foreignBranch,
           args.branchTaxPaidCents ?? 0,
           foreignBranch.priorCarryforwardCents,
+          input,
           ctx,
+          totalGrossForeignIncomeCents,
           args.branchQdcg,
         ),
       }),
-      ...(section951a && { section951a: amtBasketEntry(section951a, args.s951aTaxPaidCents ?? 0, 0, ctx, args.section951aQdcg) }),
+      ...(section951a && {
+        section951a: amtBasketEntry(
+          "section951a",
+          section951a,
+          args.s951aTaxPaidCents ?? 0,
+          0,
+          input,
+          ctx,
+          totalGrossForeignIncomeCents,
+          args.section951aQdcg,
+        ),
+      }),
     },
     carryforwardOutCents: totalCarryforwardCents,
     requiresForm1116Review: false,

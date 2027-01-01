@@ -252,6 +252,7 @@ def line_7_expected(case):
 
 def basket_credits(given, facts, tax, deduction, mode):
     credits = []
+    interest = given.get("form1116Itemized", {}) if given["deductionUsed"] == "itemized" else {}
     for name in BASKETS:
         row = given["amtForm1116Baskets"].get(name)
         if row is None:
@@ -261,6 +262,9 @@ def basket_credits(given, facts, tax, deduction, mode):
         credit = form_1116_model(
             IntVal(row["foreignTaxPaidCents"]), IntVal(row["foreignIncomeCents"]), facts["amtiCents"], tax, mode,
             prior_carryforward=IntVal(0 if name == "section951a" else row.get("priorCarryforwardCents", 0)), worldwide_gross=gross,
+            home_mortgage_interest=IntVal(interest.get("mortgageInterestCents", 0)), investment_interest=IntVal(interest.get("investmentInterestCents", 0)),
+            foreign_assets=IntVal(row.get("foreignAssetsCents", 0)), worldwide_assets=IntVal(row.get("worldwideTotalAssetsCents", 0)),
+            total_gross_foreign=IntVal(row.get("totalGrossForeignIncomeCents", 0)),
             deduction=deduction, related_expenses=IntVal(row["relatedExpensesCents"]), gross_foreign=IntVal(row["grossForeignIncomeCents"]),
         )
         credits.append(IntVal(concrete_values({"v": credit["allowedCreditCents"]})["v"]))

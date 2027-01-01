@@ -93,9 +93,11 @@ def check_composed_anchors():
         "src/tax/deduction-selection.ts": [
             "const standardPathCents = sumSafeCents([standardDeductionCents, standardCharityCents]);",
             "itemizedDeductionsCents > standardPathCents;",
+            "regularMortgageInterestCents: scaleItemizedInterestForSection68(",
         ],
         "src/tax/form-6251.ts": [
             "sumSafeCents([inputs.saltCappedCents, inputs.otherTaxesCents ?? 0, -(inputs.section68ReductionCents ?? 0)]);",
+            'itemized: inputs.deductionUsed === "standard" ? undefined : inputs.form1116Itemized,',
             "const amtCents = Math.max(0, sumSafeCents([tentativeMinimumTaxCents, -inputs.taxAfterForeignCreditCents]));",
         ],
     }

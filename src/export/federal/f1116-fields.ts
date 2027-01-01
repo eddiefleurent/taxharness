@@ -26,6 +26,8 @@ export const FORM_1116_FIELDS = {
   line3eColA: p1("Table_Part1_Lines2-6[0].Line3e[0].f1_29[0]"),
   line3fColA: p1("Table_Part1_Lines2-6[0].Line3f[0].f1_32[0]"),
   line3gColA: p1("Table_Part1_Lines2-6[0].Line3g[0].f1_35[0]"),
+  line4aColA: p1("Table_Part1_Lines2-6[0].Line4a[0].f1_38[0]"),
+  line4bColA: p1("Table_Part1_Lines2-6[0].Line4b[0].f1_41[0]"),
   line6ColA: p1("Table_Part1_Lines2-6[0].Line6[0].f1_47[0]"),
   line6Total: p1("f1_50[0]"),
   line7NetForeignIncome: p1("f1_51[0]"),
@@ -121,7 +123,9 @@ function mapBasket(
   const line3e = Math.max(line3d, f1116.worldwideGrossIncomeCents);
   const line3f = form1116Ratio(line3d, line3e);
   const line3g = f1116.allocatedDeductionCents;
-  const line6 = sumSafeCents([line2, line3g]);
+  const line4a = f1116.line4aInterestCents;
+  const line4b = f1116.line4bInterestCents;
+  const line6 = sumSafeCents([line2, line3g, line4a, line4b]);
   const line7 = minus(line1a, line6);
   const line15 = line7;
   const line16 = f1116.qdcgAdjustmentApplied ? minus(f1116.adjustedForeignPassiveIncomeCents, f1116.foreignPassiveIncomeCents) : 0;
@@ -171,6 +175,8 @@ function mapBasket(
   out.amount(F.line3eColA, line3e);
   out.note(F.line3fColA, line3f);
   out.amount(F.line3gColA, line3g);
+  out.amount(F.line4aColA, line4a);
+  out.amount(F.line4bColA, line4b);
   out.amount(F.line6ColA, line6);
   out.amount(F.line6Total, line6);
   out.amount(F.line7NetForeignIncome, line7);

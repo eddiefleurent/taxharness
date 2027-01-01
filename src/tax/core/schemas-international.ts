@@ -59,6 +59,11 @@ export const INTERNATIONAL_INPUT_FIELDS = {
   foreignGeneralQdcgCents: NonNegativeCentsSchema.optional(),
   foreignBranchQdcgCents: NonNegativeCentsSchema.optional(),
   foreignSection951aQdcgCents: NonNegativeCentsSchema.optional(),
+  foreignPassiveAssetsCents: NonNegativeCentsSchema.optional(),
+  foreignGeneralAssetsCents: NonNegativeCentsSchema.optional(),
+  foreignBranchAssetsCents: NonNegativeCentsSchema.optional(),
+  foreignSection951aAssetsCents: NonNegativeCentsSchema.optional(),
+  worldwideTotalAssetsCents: NonNegativeCentsSchema.optional(),
   foreignEarnedIncome: z
     .array(Form2555PersonSchema)
     .max(2)

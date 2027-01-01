@@ -104,6 +104,7 @@ export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/form-1116-baskets.ts",
   "src/tax/form-1116-extended.ts",
   "src/tax/form-1116-gross-income.ts",
+  "src/tax/form-1116-interest.ts",
   "src/tax/form-1116-vintages.ts",
   "src/tax/form-1116-warnings.ts",
   "src/tax/form-2210.ts",

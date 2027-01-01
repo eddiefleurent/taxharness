@@ -5,6 +5,7 @@ from __future__ import annotations
 from z3 import And, If, Implies, IntVal, Ints, Not, Sum
 
 from common import OASDI_BASES, ROUNDING_MODES, _alloc_prop_exact_z3, _line_signed, _max0, _min2, _round_nonneg, concrete_values, expect_counterexample, prove
+from form_1116 import form_1116_model
 from form_8960 import FORM_8960_THRESHOLDS
 from surtax_lines_sync_cases import surtax_lines_sync_cases as cases
 
@@ -211,6 +212,13 @@ def schedule_two_expected(case):
     income_tax, foreign = values["incomeTaxCents"], IntVal(values["foreignTaxCreditCents"])
     credit = _min2(foreign, IntVal(income_tax))
     general = "foreignGeneralIncomeCents" in given
+    interest = values.get("form1116Itemized", {})
+    allocation = form_1116_model(
+        IntVal(0), IntVal(given.get("foreignGeneralIncomeCents", 0)), IntVal(0), IntVal(income_tax), mode,
+        worldwide_gross=IntVal(values.get("grossCents", 0)), home_mortgage_interest=IntVal(interest.get("mortgageInterestCents", 0)),
+        investment_interest=IntVal(interest.get("investmentInterestCents", 0)), foreign_assets=IntVal(given.get("foreignGeneralAssetsCents", 0)),
+        worldwide_assets=IntVal(given.get("worldwideTotalAssetsCents", 0)),
+    ) if interest else None
     attached = {"form1116General": general, "form1116Baskets": general, "scheduleH": "scheduleH" in given, "form1099Q": "form1099Qs" in given, "form4137": "form4137" in given, "form8919": "form8919" in given}
     return {
         "attached": sorted(form for form, present in attached.items() if present),
@@ -223,6 +231,8 @@ def schedule_two_expected(case):
             "additionalMedicareWithheldCents": If(withheld > 0, _max0(withheld - _round_nonneg(wages * 145, 10_000, mode)), IntVal(0)),
             "foreignTaxCreditCents": credit, "regularTaxAfterForeignCreditCents": income_tax - credit,
             "amtRegularTaxAfterForeignCreditCents": values.get("preScheduleJIncomeTaxCents", income_tax) - credit,
+            "form1116MortgageCents": allocation["line4aInterestCents"] if allocation else IntVal(0),
+            "form1116InvestmentCents": allocation["line4bInterestCents"] if allocation else IntVal(0),
             "form1116Line18Cents": _max0(IntVal(values["taxableIncomeBeforeFloorCents"] + values.get("seniorDeductionCents", 0))) if general else IntVal(0),
             "form1116GeneralGrossCents": rounded(given["foreignGeneralIncomeCents"], mode) + surtax["magiCents"] - values["agiCents"] if general else IntVal(0),
             "niitWarningCount": If(And(surtax["excessMagiCents"] > 0, surtax["directForm4797OrdinaryCents"] != 0), IntVal(1), IntVal(0)),

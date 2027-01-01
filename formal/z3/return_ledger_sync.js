@@ -7,6 +7,7 @@ export function run({ input, attachment, kind }) {
     const values = {
       floor: f.form6251?.amtiCents, section68: f.form6251?.amtiCents, lump: f.form6251?.amtiCents,
       foreign: result.warnings.some(w => w.code === "FTC_FORM_1116_LINE_4_INTEREST_REVIEW"),
+      foreignAmt: f.form6251?.amtForeignTaxCreditCents,
       averaging: f.amtCents, elderly: f.priorYearAmtCreditUsedCents, pass: f.scheduleK1Waterfall?.excessBusinessLossCents,
       child: f.form6251?.exemptionCents, drilling: f.oilGasBreaks?.totalIdcAmtPreferenceCents,
       emptyWell: f.oilGasBreaks?.totalIdcAmtPreferenceCents, standard: f.niitCents, itemized: f.niitCents,

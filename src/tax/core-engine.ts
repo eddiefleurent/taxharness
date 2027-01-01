@@ -110,6 +110,7 @@ export function calculateReturnWithState(
       otherTaxesCents: ded.scheduleA?.otherTaxesCents ?? 0,
       section68ReductionCents: ded.useItemized ? ded.section68ReductionCents : 0,
       amtLine3aExcludedDeductionsCents: ded.amtForm1116ExcludedDeductionsCents,
+      ...(ded.form1116Itemized && { form1116Itemized: ded.form1116Itemized }),
       seniorDeductionCents: obbbDeductions?.seniorDeductionCents,
       taxAfterForeignCreditCents: amtRegularTaxAfterForeignCreditCents,
       appliedForeignTaxCreditCents: foreignCredit.amtDirectCreditCents,

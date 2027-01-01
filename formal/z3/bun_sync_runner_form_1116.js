@@ -5,6 +5,7 @@ import { calculateForm1116PassiveCredit } from "../../src/tax/credits.ts";
 import { totalForeignPassiveIncomeCents } from "../../src/tax/foreign-tax-credit.ts";
 import { resolveForeignTaxCredit } from "../../src/tax/form-1116-baskets.ts";
 import { resolveExtendedForm1116Baskets } from "../../src/tax/form-1116-extended.ts";
+import { buildBasketInterestInputs, hasIncompleteLine4bAssetInputs, scaleItemizedInterestForSection68 } from "../../src/tax/form-1116-interest.ts";
 import { basketVintages } from "../../src/tax/form-1116-vintages.ts";
 import { buildForm1116BasketResolution, form1116PartOneWarnings } from "../../src/tax/form-1116-warnings.ts";
 
@@ -17,6 +18,8 @@ const FORM_1116_FIELDS = [
   "worldwideGrossIncomeCents",
   "line3aDeductionCents",
   "allocatedDeductionCents",
+  "line4aInterestCents",
+  "line4bInterestCents",
   "netForeignPassiveIncomeCents",
   "worldwideTaxableIncomeCents",
   "regularTaxCents",
@@ -52,6 +55,15 @@ function evalForm1116(c) {
       deductionCents: c.deduction ?? 0,
       worldwideTaxableIncomeCents: c.worldwideTi,
       regularTaxCents: c.regularTax,
+      ...((c.homeMortgageInterest || c.investmentInterest) && {
+        interest: {
+          homeMortgageInterestCents: c.homeMortgageInterest,
+          investmentInterestCents: c.investmentInterest,
+          ...(c.totalGrossForeign !== undefined && { totalGrossForeignIncomeCents: c.totalGrossForeign }),
+          ...(c.foreignAssets !== undefined && { foreignAssetsCents: c.foreignAssets }),
+          ...(c.worldwideAssets !== undefined && { worldwideTotalAssetsCents: c.worldwideAssets }),
+        },
+      }),
       ...(c.qdcg && {
         qdcg: {
           foreignQdcgCents: c.qdcg.foreignQdcgCents,
@@ -73,6 +85,14 @@ function evalForm1116(c) {
 }
 
 function evalForm1116Baskets(c) {
+  if (c.scale) return { scaled: scaleItemizedInterestForSection68(...c.scale, makeLineMath(c.mode).roundRational) };
+  if (c.basket) {
+    const input = taxInput(c, c.assets);
+    return {
+      interest: buildBasketInterestInputs(c.basket, input, c.itemized, c.gross) ?? null,
+      incomplete: hasIncompleteLine4bAssetInputs(input, [c.basket]),
+    };
+  }
   const filing = taxInput(c, {
     ...(c.foreignPassiveIncomeCents !== undefined ? { foreignPassiveIncomeCents: c.foreignPassiveIncomeCents } : {}),
     ...(c.foreignGeneralIncomeCents !== undefined ? { foreignGeneralIncomeCents: c.foreignGeneralIncomeCents } : {}),
@@ -163,6 +183,8 @@ function evalPartOne(c) {
           foreignPassiveIncomeCents: basket.income ?? 0,
           relatedExpensesCents: basket.expenses ?? 0,
           allocatedDeductionCents: basket.deduction ?? 0,
+          line4aInterestCents: basket.line4a,
+          line4bInterestCents: basket.line4b,
           adjustedForeignPassiveIncomeCents: basket.adjusted ?? 0,
           foreignTaxPaidCents: basket.paid ?? 0,
           priorCarryforwardCents: basket.prior ?? 0,
@@ -195,7 +217,7 @@ function evalUntaxedCategories(c) {
   const [general, foreignBranch, section951a] = c.incomes.map(category);
   const baskets = { passiveAllowedCreditCents: 0, generalAllowedCreditCents: 0, regularTaxCapCents: 0, regularTaxCapAppliedCents: 0 };
   const ctx = { totalIncomeCents: c.gross, netCapitalGainCents: 0 };
-  const res = buildForm1116BasketResolution({ input: taxInput(c, {}), ctx, general, foreignBranch, section951a, baskets, warnings: [] });
+  const res = buildForm1116BasketResolution({ totalGrossForeignIncomeCents: c.incomes.reduce((sum, income) => sum + income, 0), input: taxInput(c, {}), ctx, general, foreignBranch, section951a, baskets, warnings: [] });
   return { allowedCents: res.allowedCents, carryforwardOutCents: res.carryforwardOutCents, amt: mapPresent(res.amtForm1116Baskets, amtRow) };
 }
 

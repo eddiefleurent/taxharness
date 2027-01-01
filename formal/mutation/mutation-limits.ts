@@ -68,6 +68,7 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/schedule-8812-worksheet-b.ts": 0,
   "src/tax/se-benefits-businesses.ts": 0,
   "src/tax/foreign-tax-credit.ts": 0,
+  "src/tax/form-1116-interest.ts": 0,
   "src/tax/form-4562.ts": 0,
   "src/tax/ira-deduction.ts": 0,
   "src/tax/core/elective-deferrals.ts": 0,

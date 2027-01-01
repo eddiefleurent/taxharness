@@ -20,6 +20,7 @@ import {
   totalForeignPassiveIncomeCents,
 } from "./foreign-tax-credit.js";
 import { resolveExtendedForm1116Baskets } from "./form-1116-extended.js";
+import { buildBasketInterestInputs } from "./form-1116-interest.js";
 import { basketVintages } from "./form-1116-vintages.js";
 import { buildForm1116BasketResolution, passiveBasketWarnings } from "./form-1116-warnings.js";
 import { section904jDirectWarnings, section904jForm1116Warnings } from "./section-904j.js";
@@ -155,6 +156,9 @@ export function resolveForeignTaxCredit(input: TaxReturnInput, ctx: ForeignTaxCr
           priorCarryforwardCents: form1116.priorCarryforwardCents,
           ...amtCategoryIncome(form1116),
           worldwideGrossIncomeCents: line3eWorldwideGrossIncomeCents(ctx),
+          totalGrossForeignIncomeCents: form1116.grossForeignIncomeCents,
+          ...(input.foreignPassiveAssetsCents !== undefined && { foreignAssetsCents: input.foreignPassiveAssetsCents }),
+          ...(input.worldwideTotalAssetsCents !== undefined && { worldwideTotalAssetsCents: input.worldwideTotalAssetsCents }),
           ...(qdcg && { qdcg }),
         },
       },
@@ -208,12 +212,17 @@ export function resolveForeignTaxCredit(input: TaxReturnInput, ctx: ForeignTaxCr
     };
   }
 
+  const generalIncome = generalCategoryIncome(input, ctx);
+  const totalGrossForeignIncomeCents = sumSafeCents([
+    Math.max(0, rawForeignPassive ?? 0),
+    Math.max(0, generalIncome.foreignIncomeCents, generalIncome.grossForeignIncomeCents ?? 0),
+  ]);
   const passive =
     hasPassiveHistory || rawForeignPassive !== undefined || ctx.foreignTaxPaidCents > 0 || (ctx.priorCarryforwardCents ?? 0) > 0
-      ? computePassiveBasket(input, ctx, math, params, rawForeignPassive ?? 0, passiveLedger?.priorCents)
+      ? computePassiveBasket(input, ctx, math, params, rawForeignPassive ?? 0, passiveLedger?.priorCents, totalGrossForeignIncomeCents)
       : undefined;
   const generalQdcg = buildBasketQdcgInputs("general", input, ctx, params);
-  const generalIncome = generalCategoryIncome(input, ctx);
+  const generalInterest = buildBasketInterestInputs("general", input, ctx.itemizedInterest, totalGrossForeignIncomeCents);
   const general = calculateForm1116PassiveCredit(
     {
       foreignTaxPaidCents: generalTaxPaidCents,
@@ -225,6 +234,7 @@ export function resolveForeignTaxCredit(input: TaxReturnInput, ctx: ForeignTaxCr
       deductionCents: ctx.deductionCents,
       worldwideTaxableIncomeCents: line18TaxableIncomeCents(ctx),
       regularTaxCents: ctx.incomeTaxCents,
+      ...(generalInterest && { interest: generalInterest }),
       ...(generalQdcg && { qdcg: generalQdcg }),
     },
     math,
@@ -247,6 +257,7 @@ export function resolveForeignTaxCredit(input: TaxReturnInput, ctx: ForeignTaxCr
     });
   }
   return buildForm1116BasketResolution({
+    totalGrossForeignIncomeCents: math.line(totalGrossForeignIncomeCents),
     input,
     ctx,
     params,

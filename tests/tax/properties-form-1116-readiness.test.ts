@@ -202,23 +202,18 @@ describe("Form 1116 unmodeled credit-reduction readiness gates", () => {
       runs: 25,
       baseSeed: 0x1116_0004,
       generate: (rng) => ({
-        useInvestmentInterest: rng.int(0, 1) === 1,
         interestAmount: rng.int(10_000, 35_000),
         charityAmount: rng.int(15_000, 30_000),
         foreignIncome: rng.int(25_000, 90_000),
         foreignTax: rng.int(2_000, 9_000),
       }),
-      check: ({ useInvestmentInterest, interestAmount, charityAmount, foreignIncome, foreignTax }) => {
+      check: ({ interestAmount, charityAmount, foreignIncome, foreignTax }) => {
         const draft = baseFtcReturn({
           foreignGeneralIncomeCents: dollars(foreignIncome),
           foreignGeneralTaxPaidCents: dollars(foreignTax),
           foreignGeneralExpensesCents: 0,
-          ...(useInvestmentInterest
-            ? {
-                form1099Ints: [{ id: "int-1", payer: "Brokerage", box1InterestCents: dollars(interestAmount + 5_000) }],
-                scheduleA: { charitableCashCents: dollars(charityAmount), investmentInterest: { expensesCents: dollars(interestAmount) } },
-              }
-            : { scheduleA: { mortgageInterestCents: dollars(interestAmount), charitableCashCents: dollars(charityAmount) } }),
+          form1099Ints: [{ id: "int-1", payer: "Brokerage", box1InterestCents: dollars(interestAmount + 5_000) }],
+          scheduleA: { charitableCashCents: dollars(charityAmount), investmentInterest: { expensesCents: dollars(interestAmount) } },
         });
         const result = calculateReturn(draft);
         expect(result.invariants).toEqual([]);
@@ -247,7 +242,8 @@ describe("Form 1116 unmodeled credit-reduction readiness gates", () => {
       scheduleCBusinesses: [
         { id: "biz-1", businessName: "Studio", owner: "primary", grossReceiptsCents: dollars(80_000), suppliesCents: dollars(20_000) },
       ],
-      scheduleA: { mortgageInterestCents: dollars(25_000), charitableCashCents: dollars(20_000) },
+      form1099Ints: [{ id: "int-1", payer: "Brokerage", box1InterestCents: dollars(30_000) }],
+      scheduleA: { charitableCashCents: dollars(20_000), investmentInterest: { expensesCents: dollars(25_000) } },
       foreignGeneralIncomeCents: dollars(60_000),
       foreignGeneralTaxPaidCents: dollars(6_000),
     });

@@ -33,6 +33,8 @@ function oracleAmtBasketCredit(
     foreignIncomeCents: number;
     worldwideGrossCents: number;
     amtDeductionCents: number;
+    amtMortgageInterestCents: number;
+    totalGrossForeignIncomeCents: number;
     amtiCents: number;
     line7Cents: number;
     allowCarryover: boolean;
@@ -49,7 +51,12 @@ function oracleAmtBasketCredit(
     amtDed > 0 && foreignIncome > 0 && gross > 0
       ? Math.min(amtDed, oracleRatio(BigInt(amtDed) * BigInt(foreignIncome), BigInt(gross), mode))
       : 0;
-  const netForeign = Math.max(0, foreignIncome - allocated);
+  const mort = oracleLine(Math.max(0, args.amtMortgageInterestCents), mode);
+  const line4a =
+    args.totalGrossForeignIncomeCents > 500_000 && mort > 0 && foreignIncome > 0 && gross > 0
+      ? Math.min(mort, oracleRatio(BigInt(mort) * BigInt(foreignIncome), BigInt(gross), mode))
+      : 0;
+  const netForeign = Math.max(0, foreignIncome - allocated - line4a);
   const cappedForeign = Math.min(netForeign, Math.max(0, args.amtiCents));
   const limit =
     args.amtiCents > 0 && args.line7Cents > 0 && cappedForeign > 0
@@ -183,9 +190,16 @@ describe("Per-basket AMT Form 1116 across all categories", () => {
 
         const amtDeductionCents = 0;
         const worldwideGrossCents = f.totalIncomeCents + f6251.isoBargainElementCents + f6251.privateActivityBondInterestCents;
+        const totalGrossForeignIncomeCents =
+          (c.withPassive ? c.passiveIncome : 0) +
+          (c.withGeneral ? c.generalIncome : 0) +
+          (c.withBranch ? c.branchIncome : 0) +
+          (c.with951a ? c.s951aIncome : 0);
         const common = {
           worldwideGrossCents,
           amtDeductionCents,
+          amtMortgageInterestCents: c.useItemized ? c.mortgageInterestCents : 0,
+          totalGrossForeignIncomeCents,
           amtiCents: f6251.amtiCents,
           line7Cents: f6251.tentativeMinimumTaxBeforeFtcCents,
         };

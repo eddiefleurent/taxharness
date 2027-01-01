@@ -255,11 +255,28 @@ def itemize_or_standard_sync_expected(case: dict, qbi_worksheet=None) -> dict:
     before_floor = form_4684["line16RemainingPersonalLossCents"] if form_4684 else 0
     if state:
         state.update(qualifiedDisasterLossCents=disaster, casualtyLossBeforeFloorCents=before_floor, casualtyAndTheftLossCents=losses)
+    raw_mort = base["mortgageInterestCents"] + base["mortgageInsurancePremiumsCents"] if base else 0
+    form_1116_itemized = (
+        {
+            "mortgageInterestCents": raw_mort,
+            "investmentInterestCents": interest,
+            **(
+                {
+                    "regularMortgageInterestCents": raw_mort - (min(raw_mort, rated(cut * raw_mort, 1, before, mode)) if before > 0 and raw_mort > 0 else 0),
+                    "regularInvestmentInterestCents": interest - (min(interest, rated(cut * interest, 1, before, mode)) if before > 0 and interest > 0 else 0),
+                }
+                if cut > 0
+                else {}
+            ),
+        }
+        if use
+        else None
+    )
     return {
         "form4684": form_4684, "effectiveQualifiedDisasterLossCents": disaster, "casualtyAndDisasterLossCents": disaster + casualty, "scheduleA": schedule,
         "stateScheduleA": state, "itemizedBeforeSection68Cents": before, "section68ReductionCents": cut, "useItemized": use,
         "deductionUsed": "itemized" if use else "standard", "deductionCents": deduction, "form1116Line3aDeductionCents": line_3a if use else standard,
-        "form1116Itemized": {"mortgageInterestCents": base["mortgageInterestCents"] + base["mortgageInsurancePremiumsCents"] if base else 0, "investmentInterestCents": interest} if use else None,
+        "form1116Itemized": form_1116_itemized,
         "amtForm1116ExcludedDeductionsCents": (sum(sched[key] for key in AMT_EXCLUDED) if sched else interest + k1_gift) if use else 0,
         "obbbDeductions": one_a, "obbbDeductionsCents": extra_total, "qbi": qbi, "probes": probes,
         "warnings": [{"code": code, "cents": cents, "california": flag} for code, cents, flag, shown in warnings if shown],
