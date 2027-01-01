@@ -122,11 +122,11 @@ export const GUEST_BRIDGE_SOURCE = `(() => {
       return undefined;
     }
   };
-  const LIMIT = 1;
-  const CYCLE = 2;
-  const DEPTH = 3;
-  const INVALID = 4;
-  const PROMISE = 5;
+  const LIMIT = {};
+  const CYCLE = {};
+  const DEPTH = {};
+  const INVALID = {};
+  const PROMISE = {};
 
   const utf8Bytes = (str) => {
     let bytes = 0;
@@ -161,6 +161,15 @@ export const GUEST_BRIDGE_SOURCE = `(() => {
       remaining -= utf8Bytes(escaped);
       if (remaining < 0) throw LIMIT;
       out += escaped;
+    };
+    const emitProp = (key, prop, depth, first) => {
+      const propKind = typeof prop;
+      if (propKind === "undefined" || propKind === "function" || propKind === "symbol") return first;
+      if (!first) emitAscii(",");
+      emitString(key);
+      emitAscii(":");
+      visit(prop, depth + 1, false);
+      return false;
     };
     const visit = (val, depth, inArray) => {
       if (val === null) { emitAscii("null"); return; }
@@ -243,6 +252,19 @@ export const GUEST_BRIDGE_SOURCE = `(() => {
             emitAscii(',"details":');
             visit(rawDetails, depth + 1, false);
           }
+          const errorKeys = objectKeys(val);
+          for (let i = 0; i < errorKeys.length; i++) {
+            const key = errorKeys[i];
+            if (key === "name" || key === "message" || key === "stack") continue;
+            if (key === "details" && rawDetails !== undefined) continue;
+            let prop;
+            try {
+              prop = val[key];
+            } catch {
+              continue;
+            }
+            emitProp(key, prop, depth, false);
+          }
           emitAscii("}");
           return;
         }
@@ -251,15 +273,7 @@ export const GUEST_BRIDGE_SOURCE = `(() => {
         const keys = objectKeys(val);
         let first = true;
         for (let i = 0; i < keys.length; i++) {
-          const key = keys[i];
-          const prop = val[key];
-          const propKind = typeof prop;
-          if (propKind === "undefined" || propKind === "function" || propKind === "symbol") continue;
-          if (!first) emitAscii(",");
-          first = false;
-          emitString(key);
-          emitAscii(":");
-          visit(prop, depth + 1, false);
+          first = emitProp(keys[i], val[keys[i]], depth, first);
         }
         emitAscii("}");
       } finally {

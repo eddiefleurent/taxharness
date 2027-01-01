@@ -332,4 +332,74 @@ describe("taxharness_code_execute built-in serialization and unawaited Promise r
       expect(String(results[idx]?.body.error)).toMatch(/larger than 262144 bytes/i);
     }
   }, 45_000);
+
+  it("keeps enumerable custom fields on returned Error subclasses without ever exposing stack", async () => {
+    const fieldsArb = fc.record({
+      code: fc.stringMatching(/^E_[A-Z]{1,10}$/),
+      status: fc.integer({ min: 100, max: 599 }),
+      retryable: fc.boolean(),
+      details: fc.oneof(fc.string({ maxLength: 20 }), fc.record({ line: fc.integer({ min: 0, max: 99 }) })),
+      message: fc.string({ maxLength: 40 }),
+    });
+
+    await fc.assert(
+      fc.asyncProperty(fieldsArb, async ({ code, status, retryable, details, message }) => {
+        const script = `
+          class CodedError extends Error {
+            constructor(msg) {
+              super(msg);
+              this.name = "CodedError";
+              this.code = ${JSON.stringify(code)};
+              this.status = ${status};
+              this.retryable = ${retryable};
+              this.details = ${JSON.stringify(details)};
+              this.cause2 = new RangeError("inner");
+              this.skipped = () => 1;
+              Object.defineProperty(this, "stack", { enumerable: true, get: () => "secret-stack" });
+              Object.defineProperty(this, "broken", { enumerable: true, get: () => { throw 5; } });
+            }
+          }
+          return new CodedError(${JSON.stringify(message)});
+        `;
+        const { host } = makeHost();
+        const [direct, [worker]] = await Promise.all([executeCode(script, host), runWorkerBatch([script])]);
+        const expected = {
+          name: "CodedError",
+          message,
+          code,
+          status,
+          retryable,
+          details,
+          cause2: { name: "RangeError", message: "inner" },
+        };
+        expect(direct.isError).toBeFalsy();
+        expect(worker?.isError).toBe(false);
+        expect(payload(direct).result).toEqual(expected);
+        expect(worker?.body.result).toEqual(expected);
+      }),
+      { numRuns: 5 },
+    );
+  }, 45_000);
+
+  it("never reports an unawaited Promise when a getter throws a bare number", async () => {
+    const thrown = [1, 2, 3, 4, 5];
+    const cases = thrown.flatMap((n) => [
+      `return { get boom() { throw ${n}; } };`,
+      `const e = new Error("x"); e.details = { get boom() { throw ${n}; } }; return e;`,
+      `return await taxharness.search({ get boom() { throw ${n}; } });`,
+    ]);
+    const workerItems = await runWorkerBatch(cases);
+    const baseline = String(workerItems[0]?.body.error);
+    for (let i = 0; i < cases.length; i++) {
+      const { host, seenSearches } = makeHost();
+      const direct = await executeCode(cases[i] ?? "", host);
+      const worker = workerItems[i];
+      expect(direct.isError).toBe(true);
+      expect(worker?.isError).toBe(true);
+      expect(String(payload(direct).error)).not.toMatch(/unawaited Promise|circular|nesting depth|larger than/i);
+      expect(worker?.body.error).toBe(payload(direct).error);
+      if (i % 3 === 0) expect(worker?.body.error).toBe(baseline);
+      expect(seenSearches).toHaveLength(0);
+    }
+  }, 45_000);
 });
