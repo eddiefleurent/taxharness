@@ -17,6 +17,11 @@ NOT_TAXED_BY_DEFAULT = set("GHNQR")
 RETURNED_EXCESS = set("8P")
 ROTH_IRA = set("JQT")
 ROTH_ACCOUNT = set("BJQT")
+BLOCKING_RETIREMENT_WARNINGS = frozenset({
+    "FORM_8606_PART_III_ROTH_BASIS_REQUIRED",
+    "SPOUSE_FORM_1099R_ON_NON_JOINT_RETURN",
+    "SPOUSE_FORM_8606_ON_NON_JOINT_RETURN",
+})
 OFFICER_CAP = 300_000
 SPLIT_MUTANTS = ("ignore_taxable_pool", "double_exclusion")
 
@@ -201,4 +206,11 @@ def retirement_distributions_sync_expected(case: dict) -> dict | list[bool]:
         mode = case["mode"]
         net = max(0, line(case["input"]["traditionalIraDistributionsCents"], mode) - line(case.get("donated", 0), mode))
         return _form_8606(case["input"], net, case["reported"], mode)
+    if case["kind"] == "warningReadiness":
+        result = _retirement(case)
+        return {
+            "taxableIraAndPensionCents": result["taxableIraAndPensionCents"],
+            "earlyDistributionPenaltyCents": result["earlyDistributionPenaltyCents"],
+            "warnings": [{**warning, "blocking": warning["code"] in BLOCKING_RETIREMENT_WARNINGS} for warning in result["warnings"]],
+        }
     return _retirement(case)
