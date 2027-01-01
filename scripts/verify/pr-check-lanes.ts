@@ -17,6 +17,7 @@ const SHARDED_LANES: ReadonlySet<PrCheckLaneName> = new Set(["tests", "mutation"
 const LANE_BY_KIND: Partial<Record<PrCheckStepKind, PrCheckLaneName>> = {
   "affected-tests": "tests",
   tests: "tests",
+  "formal-readiness-matrix": "checks",
   "export-gates": "formal",
   "formal-states-txf": "formal",
   "formal-state-cliffs": "cliffs",

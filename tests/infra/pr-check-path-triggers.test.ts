@@ -5,6 +5,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { filterPlanByMode } from "../../scripts/verify/pr-check.js";
 import { laneForStep } from "../../scripts/verify/pr-check-lanes.js";
 import { type PrCheckPlan, type PrCheckStepPlan, planPrCheck } from "../../scripts/verify/pr-check-plan.js";
+import { isTracedGateTriggered } from "../../scripts/verify/pr-check-traced-gates.js";
+import { planPrLanes } from "../../scripts/verify/pr-plan.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const workspaces: string[] = [];
@@ -116,7 +118,7 @@ describe("pr-check path triggers", () => {
 
     const cliffFile = "formal/states/cliff-catalog.ts";
     const cliffPlan = planPrCheck({ base: "origin/main", changed: [cliffFile], root: workspace([cliffFile]) });
-    expect(step(cliffPlan, "export-gates").skipped).toBe(true);
+    expect(step(cliffPlan, "export-gates").skipped).toBe(false);
     expect(step(cliffPlan, "formal-states-txf").skipped).toBe(false);
     expect(step(cliffPlan, "formal-state-cliffs").skipped).toBe(false);
   });
@@ -243,18 +245,20 @@ describe("pr-check path triggers", () => {
     expect(step(statesOnly, "export-gates").skipped).toBe(true);
   });
 
-  it("scopes export-gates, formal-states-txf, and formal-state-cliffs across random tax/export/formal subsets", () => {
-    const tagged: readonly { file: string; exportGates: boolean; statesTxf: boolean; stateCliffs: boolean }[] = [
-      { file: "src/export/reader.ts", exportGates: true, statesTxf: true, stateCliffs: false },
-      { file: "assets/forms/2025/f1040.pdf", exportGates: true, statesTxf: false, stateCliffs: false },
-      { file: "config/forms-2025.manifest.json", exportGates: true, statesTxf: false, stateCliffs: false },
-      { file: "scripts/dev/forms-2025.sha256", exportGates: true, statesTxf: false, stateCliffs: false },
-      { file: "formal/export/check-txf-export.ts", exportGates: true, statesTxf: true, stateCliffs: false },
-      { file: "formal/federal/check-readiness-matrix.ts", exportGates: false, statesTxf: true, stateCliffs: false },
-      { file: "formal/states/check-state-tax.ts", exportGates: false, statesTxf: true, stateCliffs: true },
-      { file: "src/tax/states/ca.ts", exportGates: false, statesTxf: true, stateCliffs: true },
-      { file: "src/tax/engine.ts", exportGates: false, statesTxf: false, stateCliffs: false },
-      { file: "src/mcp/server.ts", exportGates: false, statesTxf: false, stateCliffs: false },
+  it("scopes export-gates, formal-readiness-matrix, formal-states-txf, and formal-state-cliffs across random subsets", () => {
+    const tagged: readonly { file: string; exportGates: boolean; readiness: boolean; statesTxf: boolean; stateCliffs: boolean }[] = [
+      { file: "src/export/reader.ts", exportGates: true, readiness: false, statesTxf: true, stateCliffs: false },
+      { file: "assets/forms/2025/f1040.pdf", exportGates: true, readiness: false, statesTxf: false, stateCliffs: false },
+      { file: "config/forms-2025.manifest.json", exportGates: true, readiness: true, statesTxf: false, stateCliffs: false },
+      { file: "scripts/dev/forms-2025.sha256", exportGates: true, readiness: false, statesTxf: false, stateCliffs: false },
+      { file: "formal/export/check-txf-export.ts", exportGates: true, readiness: false, statesTxf: true, stateCliffs: false },
+      { file: "formal/federal/check-readiness-matrix.ts", exportGates: false, readiness: true, statesTxf: true, stateCliffs: false },
+      { file: "formal/states/check-state-tax.ts", exportGates: false, readiness: false, statesTxf: true, stateCliffs: true },
+      { file: "src/tax/states/ca.ts", exportGates: false, readiness: true, statesTxf: true, stateCliffs: true },
+      { file: "src/tax/engine.ts", exportGates: false, readiness: true, statesTxf: false, stateCliffs: false },
+      { file: "src/mcp/server.ts", exportGates: true, readiness: true, statesTxf: false, stateCliffs: false },
+      { file: "src/mcp/sandbox/code-worker.ts", exportGates: false, readiness: true, statesTxf: false, stateCliffs: false },
+      { file: "docs/guide.md", exportGates: false, readiness: false, statesTxf: false, stateCliffs: false },
     ];
     runProperty({
       name: "tiered export and state formal triggers match independent oracle",
@@ -268,10 +272,65 @@ describe("pr-check path triggers", () => {
         const files = picked.map((entry) => entry.file);
         const plan = planPrCheck({ base: "origin/main", changed: files, root: workspace(files) });
         expect(step(plan, "export-gates").skipped).toBe(!picked.some((entry) => entry.exportGates));
+        expect(step(plan, "formal-readiness-matrix").skipped).toBe(!picked.some((entry) => entry.readiness));
         expect(step(plan, "formal-states-txf").skipped).toBe(!picked.some((entry) => entry.statesTxf));
         expect(step(plan, "formal-state-cliffs").skipped).toBe(!picked.some((entry) => entry.stateCliffs));
       },
     });
+  });
+
+  it("activates export-gates and formal lane for server, MCP, UI readiness, and workspace review deps", () => {
+    const deps = [
+      "src/server/export-pdf.ts",
+      "src/server/export-1040x.ts",
+      "src/server/app.ts",
+      "src/server/hub-routes.ts",
+      "src/mcp/packet/filing-packet.ts",
+      "src/mcp/packet/amend.ts",
+      "src/mcp/core/export-tools.ts",
+      "src/ui/draft/return-state.ts",
+      "src/workspace/extraction-review.ts",
+    ];
+    for (const file of deps) {
+      const root = workspace([file]);
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root });
+      expect(step(plan, "export-gates").skipped, file).toBe(false);
+      const lanes = planPrLanes({ base: "origin/main", changed: [file], affected: { fullSuite: false, affected: [] }, root });
+      expect(lanes.run_formal, file).toBe(true);
+    }
+  });
+
+  it("activates formal-readiness-matrix in checks lane without PDF-template export checks on tax and federal edits", () => {
+    expect(laneForStep("formal-readiness-matrix")).toBe("checks");
+    for (const file of [
+      "src/tax/scope-fences.ts",
+      "src/tax/filing-readiness.ts",
+      "src/tax/engine.ts",
+      "formal/federal/check-readiness-matrix.ts",
+    ]) {
+      const root = workspace([file]);
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root });
+      const readiness = step(plan, "formal-readiness-matrix");
+      expect(readiness.skipped, file).toBe(false);
+      expect(readiness.commands, file).toEqual([
+        { command: "bun", args: ["scripts/verify/run-export-gates.ts", "--spec", "readiness-matrix"] },
+      ]);
+      expect(step(plan, "export-gates").skipped, file).toBe(true);
+      expect(filterPlanByMode(plan, "gates").steps.some((candidate) => candidate.name === "formal-readiness-matrix")).toBe(true);
+    }
+  });
+
+  it("skips export-gates, formal-readiness-matrix, and formal-source-conservation on unrelated files and fails closed on trace errors", () => {
+    for (const file of ["docs/guide.md", "src/parsers/csv.ts", "formal/z3/state_brackets.py"]) {
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+      expect(step(plan, "export-gates").skipped, file).toBe(true);
+      expect(step(plan, "formal-readiness-matrix").skipped, file).toBe(true);
+      expect(step(plan, "formal-source-conservation").skipped, file).toBe(true);
+    }
+    const emptyRoot = workspace(["docs/guide.md"]);
+    for (const gate of ["export-gates", "formal-readiness-matrix", "formal-source-conservation"] as const) {
+      expect(isTracedGateTriggered(gate, ["docs/guide.md"], emptyRoot, { fallbackRoot: emptyRoot }), gate).toBe(true);
+    }
   });
 
   it("triggers formal-source-conservation on every conservation runtime surface and skips unrelated paths", () => {
@@ -283,7 +342,6 @@ describe("pr-check path triggers", () => {
       "src/pipeline/return-merge.ts",
       "src/ai/native-pdf/native-pdf-statement.ts",
       "src/ai/extracted.ts",
-      "src/ai/gateway.ts",
       "src/redaction/tax-ids.ts",
       "src/redaction/encoding.ts",
       "src/security/pdf-preflight.ts",
@@ -299,12 +357,15 @@ describe("pr-check path triggers", () => {
       "src/parsers/income-identity.ts",
       "src/parsers/index.ts",
       "src/parsers/zip.ts",
+      "src/parsers/zip-entries.ts",
       "src/tax/engine.ts",
       "src/tax/core/info-return-totals.ts",
       "src/ui/draft/return-merge.ts",
       "src/mcp/ingest/merge.ts",
       "src/mcp/workspace/merge.ts",
       "src/workspace/three-way-merge.ts",
+      "src/workspace/revisions.ts",
+      "src/workspace/store.ts",
     ];
     for (const file of triggers) {
       const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
@@ -327,13 +388,9 @@ describe("pr-check path triggers", () => {
 
     const nonTriggers = [
       "src/parsers/csv.ts",
-      "src/parsers/broker-csv.ts",
-      "src/parsers/excel.ts",
-      "src/security/headers.ts",
-      "src/security/loopback.ts",
+      "src/ai/gateway.ts",
       "src/ui/App.tsx",
       "src/mcp/server.ts",
-      "src/workspace/store.ts",
       "src/export/reader.ts",
       "formal/z3/state_brackets.py",
       "docs/guide.md",
@@ -356,11 +413,13 @@ describe("pr-check path triggers", () => {
       { file: "src/security/limits.ts", triggers: true },
       { file: "src/parsers/txf.ts", triggers: true },
       { file: "src/parsers/amount.ts", triggers: true },
+      { file: "src/parsers/zip-entries.ts", triggers: true },
+      { file: "src/workspace/revisions.ts", triggers: true },
+      { file: "src/workspace/store.ts", triggers: true },
       { file: "src/tax/core/info-return-totals.ts", triggers: true },
       { file: "src/parsers/csv.ts", triggers: false },
-      { file: "src/security/headers.ts", triggers: false },
+      { file: "src/ai/gateway.ts", triggers: false },
       { file: "src/mcp/server.ts", triggers: false },
-      { file: "src/workspace/store.ts", triggers: false },
       { file: "src/ui/App.tsx", triggers: false },
       { file: "docs/guide.md", triggers: false },
     ];

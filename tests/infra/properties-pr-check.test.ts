@@ -15,6 +15,7 @@ const PATH_GATE_NAMES = [
   "formal-z3",
   "formal-return-merge",
   "formal-source-conservation",
+  "formal-readiness-matrix",
   "export-gates",
   "formal-states-txf",
   "formal-state-cliffs",
@@ -194,7 +195,7 @@ describe("pr-check path-gated pre-merge checks", () => {
     }
     const skip = [
       "src/ui/App.tsx",
-      "src/pipeline/return-merge.ts",
+      "src/parsers/csv.ts",
       "src/tax/filing-readiness.ts",
       "src/tax/states/ca.ts",
       "formal/federal/check-readiness-matrix.ts",
@@ -218,7 +219,7 @@ describe("pr-check path-gated pre-merge checks", () => {
     }
     const mergePlan = planFor(["src/pipeline/return-merge.ts"]);
     expect([step(mergePlan, "mcp-live").skipped, step(mergePlan, "formal-return-merge").skipped]).toEqual([false, false]);
-    for (const skipped of ["formal-z3", "export-gates", "formal-states-txf", "formal-state-cliffs", "formal-mutation"]) {
+    for (const skipped of ["formal-z3", "formal-states-txf", "formal-state-cliffs", "formal-mutation"]) {
       expect([step(mergePlan, skipped).skipped, step(mergePlan, skipped).commands]).toEqual([true, []]);
     }
     const unrelated = step(planFor(["src/export/reader.ts", "formal/z3/check-tax.py"]), "formal-return-merge");
@@ -304,6 +305,7 @@ describe("pr-check path-gated pre-merge checks", () => {
       ["formal-z3", { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "tax-z3"] }],
       ["formal-return-merge", { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "return-merge"] }],
       ["formal-source-conservation", { command: "bun", args: ["scripts/verify/run-formal-z3.ts", "--spec", "source-conservation"] }],
+      ["formal-readiness-matrix", { command: "bun", args: ["scripts/verify/run-export-gates.ts", "--spec", "readiness-matrix"] }],
       ["export-gates", { command: "make", args: ["verify-export-gates"] }],
       ["formal-states-txf", STATES_TXF],
       ["formal-state-cliffs", STATE_CLIFFS],
