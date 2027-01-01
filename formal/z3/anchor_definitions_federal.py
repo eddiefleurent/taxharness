@@ -60,8 +60,10 @@ def _ordered_federal_groups() -> dict[str, list[str]]:
         "src/tax/additional-medicare.ts": [
             "const medicareWagesCents = line(sumSafeCents(w2s.map(medicareWagesForW2)));",
             "const rrtaCompensationCents = line(sumSafeCents(w2s.map((w) => w.rrtaCompensationCents ?? 0)));",
-            "const medicareTaxWithheldCents = line(sumSafeCents(w2s.map((w) => w.box6MedicareWithheldCents)));",
+            "sumSafeCents(w2s.map((w) => (medicareWagesForW2(w) === 0 && (w.rrtaCompensationCents ?? 0) > 0 ? 0 : w.box6MedicareWithheldCents))),",
             "medicareTaxWithheldCents > 0 ? Math.max(0, medicareTaxWithheldCents - applyRationalRate(medicareWagesCents, 145n, 10000n)) : 0;",
+            "const rrtaAdditionalMedicareWithheldCents = line(sumSafeCents(w2s.map((w) => w.rrtaAdditionalMedicareWithheldCents ?? 0)));",
+            "const additionalMedicareWithheldCents = sumSafeCents([ficaAdditionalMedicareWithheldCents, rrtaAdditionalMedicareWithheldCents]);",
             "const thresholdCents = params.federal.additionalMedicareThresholdCents;",
             "const wageTaxCents = applyRate(Math.max(0, sumSafeCents([medicareWagesCents, -thresholdCents])), rate);",
             "const remainingThresholdCents = Math.max(0, sumSafeCents([thresholdCents, -medicareWagesCents]));",

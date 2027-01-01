@@ -30,7 +30,8 @@ def federal_credits_surtax_cases(tables: list[dict]) -> dict[str, list[dict]]:
             row = {"year": year, "status": status, "mode": mode}
 
             for w2s, se_net in (
-                ([{"box1WagesCents": thr + 100_000, "rrtaCompensationCents": thr + 100_000}], 50_000),
+                ([{"box1WagesCents": thr + 100_000, "rrtaCompensationCents": thr + 100_000, "rrtaAdditionalMedicareWithheldCents": 900}], 50_000),
+                ([{"box1WagesCents": thr + 100_000, "rrtaCompensationCents": thr + 100_000, "box6MedicareWithheldCents": 362_500}], 0),
                 ([{"box1WagesCents": 1, "rrtaCompensationCents": 1}], thr),
                 ([{"box1WagesCents": 0, "box6MedicareWithheldCents": 1}], 0),
                 ([{"box1WagesCents": thr - 100_000, "box6MedicareWithheldCents": 200_000}], 50_000),
@@ -38,6 +39,7 @@ def federal_credits_surtax_cases(tables: list[dict]) -> dict[str, list[dict]]:
                 ([
                     {"box1WagesCents": 10_000_000, "box5MedicareWagesCents": thr + 1_500_050, "box6MedicareWithheldCents": 500_050},
                     {"box1WagesCents": 250_050, "box6MedicareWithheldCents": 0},
+                    {"box1WagesCents": thr + 500_000, "rrtaCompensationCents": thr + 500_000, "box6MedicareWithheldCents": 100_000, "rrtaAdditionalMedicareWithheldCents": 4_550},
                 ], 800_000),
             ):
                 cases["form8959"].append({**row, "w2s": w2s, "seNetEarnings": se_net})

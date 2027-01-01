@@ -39,11 +39,20 @@ function w2BoxConsistencyWarnings(input: TaxReturnInput, includedW2s: readonly W
       issues.push(`Box 5 Medicare wages (${formatUsd(box5Explicit)}) is below Box 3 + Box 7 (${formatUsd(ssTotal)})`);
     }
 
-    const medBase = (w.rrtaCompensationCents ?? 0) > 0 ? (w.rrtaCompensationCents ?? 0) : medicareWagesForW2(w);
-    const addlMedBase = Math.max(0, sumSafeCents([medBase, -addlMedThreshold]));
-    const statutoryMaxBox6 = sumSafeCents([ceilBpsCents(medBase, 145n), ceilBpsCents(addlMedBase, 90n), FICA_ROUNDING_TOLERANCE_CENTS]);
-    if (box6 > statutoryMaxBox6) {
-      issues.push(`Box 6 Medicare tax withheld (${formatUsd(box6)}) exceeds the statutory rate on Box 5 wages (${formatUsd(medBase)})`);
+    const isRrtaOnly = medicareWagesForW2(w) === 0 && (w.rrtaCompensationCents ?? 0) > 0;
+    if (isRrtaOnly) {
+      if (box6 > 0) {
+        issues.push(
+          `RRTA-only W-2 has Box 6 Medicare tax (${formatUsd(box6)}); enter RRTA Additional Medicare Tax withheld in rrtaAdditionalMedicareWithheldCents instead`,
+        );
+      }
+    } else {
+      const medBase = medicareWagesForW2(w);
+      const addlMedBase = Math.max(0, sumSafeCents([medBase, -addlMedThreshold]));
+      const statutoryMaxBox6 = sumSafeCents([ceilBpsCents(medBase, 145n), ceilBpsCents(addlMedBase, 90n), FICA_ROUNDING_TOLERANCE_CENTS]);
+      if (box6 > statutoryMaxBox6) {
+        issues.push(`Box 6 Medicare tax withheld (${formatUsd(box6)}) exceeds the statutory rate on Box 5 wages (${formatUsd(medBase)})`);
+      }
     }
 
     if (box1 > 0) {

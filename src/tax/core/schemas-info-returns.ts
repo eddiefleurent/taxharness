@@ -32,6 +32,7 @@ export const W2Schema = z.object({
   box6MedicareWithheldCents: zeroCents,
   rrtaCompensationCents: NonNegativeCentsSchema.optional(),
   rrtaTier1TaxCents: NonNegativeCentsSchema.optional(),
+  rrtaAdditionalMedicareWithheldCents: NonNegativeCentsSchema.optional(),
   dependentCareBenefitsIncludedInBox1Cents: NonNegativeCentsSchema.optional(),
   box10DependentCareBenefitsCents: NonNegativeCentsSchema.optional().describe(
     "W-2 Box 10 dependent care benefits in integer cents. Enter either on w2s[].box10DependentCareBenefitsCents or top-level employerDependentCareBenefitsCents, not both.",
