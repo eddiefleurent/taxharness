@@ -58,7 +58,7 @@ function simulateTaxBreakBenefitCents(
     const baseState = stateNetBalanceCents(baseline, scope);
     const probedState = stateNetBalanceCents(probed, scope);
     if (baseState === null || probedState === null) return 0;
-    if (sumSafeCents([probedState, -baseState]) <= 0) return 0;
+    return Math.max(0, sumSafeCents([probedState, -baseState]));
   }
   const delta = sumSafeCents([netRefundOrOwedCents(probed), -netRefundOrOwedCents(baseline)]);
   return Math.max(0, delta);
