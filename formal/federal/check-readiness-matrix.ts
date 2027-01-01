@@ -6,9 +6,10 @@ import { filingReadiness, markUnresolvedW2Owners, type FilingReadiness } from ".
 import { warningReadinessPolicy, type EngineWarningCode } from "../../src/tax/core/warning-readiness-policy.js";
 import type { FederalDependent, FilingStatus, RoundingMode, TaxReturnInputDraft, TaxYear, TimelyTin } from "../../src/tax/core/schemas.js";
 import { SUPPORTING_FORMS } from "../../src/tax/supporting-forms.js";
-import { verifyWarningPolicyExhaustiveness } from "./readiness-routing-checks.js";
+import { verifyScopeFenceExhaustiveness, verifyWarningPolicyExhaustiveness } from "./readiness-routing-checks.js";
 import { verifyRealBlockingEmissionFixtures } from "./real-emission-fixtures-blocking.js";
 import { verifyRealConfirmableEmissionFixtures } from "./real-emission-fixtures-confirmable.js";
+import { verifyScopeFenceFixtures } from "./scope-fence-fixtures.js";
 
 const FILING_STATUSES = ["single", "mfj", "mfs", "hoh"] as const;
 const TAX_YEARS = [2022, 2023, 2024, 2025, 2026] as const;
@@ -2160,8 +2161,9 @@ export function verifyReadinessMatrix(): ReadinessMatrixReport {
   const additionalReasonChecks =
     verifyAdditionalReadinessCodes() +
     verifyRealBlockingEmissionFixtures() +
-    verifyRealConfirmableEmissionFixtures();
-  const policyChecks = verifyWarningPolicyExhaustiveness();
+    verifyRealConfirmableEmissionFixtures() +
+    verifyScopeFenceFixtures();
+  const policyChecks = verifyWarningPolicyExhaustiveness() + verifyScopeFenceExhaustiveness();
 
   return {
     matrixARows: seenA.size,

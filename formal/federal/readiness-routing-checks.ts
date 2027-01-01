@@ -13,6 +13,7 @@ import {
 import { calculateReturn, type TaxCalculationResult } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { PROVISIONAL_2026_PARAMS } from "../../src/tax/states/provisional-params.js";
+import { SCOPE_FENCE_FIXTURES } from "./scope-fence-fixtures.js";
 
 const NON_WARNING_TAX_FILES = new Set([
   "src/tax/invariants.ts",
@@ -57,6 +58,52 @@ function collectEmittedWarningCodesFromSource(repoRoot: string): string[] {
     }
   }
   return [...codes].sort((a, b) => a.localeCompare(b));
+}
+
+function collectScopeFenceCodesFromSource(repoRoot: string): string[] {
+  const file = join(repoRoot, "src", "tax", "scope-fences.ts");
+  const text = readFileSync(file, "utf8");
+  const start = text.indexOf("export function scopeFences(");
+  assert.ok(start >= 0, "Expected export function scopeFences( in src/tax/scope-fences.ts");
+  const body = text.slice(start);
+  const codes = new Set<string>();
+  for (const match of body.matchAll(/code:\s*"([A-Z][A-Z0-9_]{3,})"/g)) {
+    if (match[1]) codes.add(match[1]);
+  }
+  for (const match of body.matchAll(/code:\s*[^?\n]+\?\s*"([A-Z][A-Z0-9_]{3,})"\s*:\s*"([A-Z][A-Z0-9_]{3,})"/g)) {
+    if (match[1]) codes.add(match[1]);
+    if (match[2]) codes.add(match[2]);
+  }
+  return [...codes].sort((a, b) => a.localeCompare(b));
+}
+
+export function verifyScopeFenceExhaustiveness(): number {
+  const repoRoot = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
+  const sourceCodes = collectScopeFenceCodesFromSource(repoRoot);
+  assert.ok(sourceCodes.length > 0, "Expected to discover static scope-fence codes in src/tax/scope-fences.ts");
+
+  const fixtureCodes = SCOPE_FENCE_FIXTURES.map((fixture) => fixture.code);
+  const uniqueFixtureCodes = [...new Set(fixtureCodes)].sort((a, b) => a.localeCompare(b));
+  assert.equal(
+    uniqueFixtureCodes.length,
+    fixtureCodes.length,
+    "Duplicate code found in SCOPE_FENCE_FIXTURES",
+  );
+
+  const missingFromFixtures = sourceCodes.filter((code) => !uniqueFixtureCodes.includes(code));
+  const extraInFixtures = uniqueFixtureCodes.filter((code) => !sourceCodes.includes(code));
+  assert.deepEqual(
+    missingFromFixtures,
+    [],
+    `Static scope-fence codes in src/tax/scope-fences.ts missing from SCOPE_FENCE_FIXTURES: ${missingFromFixtures.join(", ")}`,
+  );
+  assert.deepEqual(
+    extraInFixtures,
+    [],
+    `SCOPE_FENCE_FIXTURES contains codes absent from src/tax/scope-fences.ts: ${extraInFixtures.join(", ")}`,
+  );
+  assert.deepEqual(uniqueFixtureCodes, sourceCodes);
+  return sourceCodes.length;
 }
 
 function makeCleanDraft(): TaxReturnInputDraft {
