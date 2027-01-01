@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { isBiomeConfiguredPath, loadBiomeScope } from "./pr-check-biome.js";
 import { hasSelectedMutationTargets, planFormalMutation, planMutationRules } from "./pr-check-mutation-plan.js";
 import { activeStep, type PrCheckCommand, type PrCheckStepKind, type PrCheckStepPlan, skippedStep } from "./pr-check-steps.js";
-import { isTracedGateTriggered, type TracedGateName } from "./pr-check-traced-gates.js";
+import { exportGateSpecNames, isTracedGateTriggered, type TracedGateName } from "./pr-check-traced-gates.js";
 
 export type { PrCheckCommand, PrCheckStepKind, PrCheckStepPlan } from "./pr-check-steps.js";
 
@@ -130,7 +130,7 @@ const PATH_GATES: readonly PathGate[] = [
     name: "export-gates",
     kind: "export-gates",
     tracedGate: "export-gates",
-    command: { command: "make", args: ["verify-export-gates"] },
+    command: { command: "make", args: ["verify-export-gates", `SPECS=${exportGateSpecNames().join(",")}`] },
     skipReason: "no export-gate traced inputs or form asset changes",
   },
   {

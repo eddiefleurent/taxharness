@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,6 +8,8 @@ import { laneForStep } from "../../scripts/verify/pr-check-lanes.js";
 import { type PrCheckPlan, type PrCheckStepPlan, planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 import { isTracedGateTriggered } from "../../scripts/verify/pr-check-traced-gates.js";
 import { planPrLanes } from "../../scripts/verify/pr-plan.js";
+import { selectExportGateChecks } from "../../scripts/verify/run-export-gates.js";
+import { parseRunnerArgs } from "../../scripts/verify/run-formal-z3.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const workspaces: string[] = [];
@@ -33,13 +36,70 @@ function step(plan: PrCheckPlan, name: string): PrCheckStepPlan {
 
 const CONSERVATION = [{ command: "bun", args: ["formal/mutation/federal-conservation.ts", "formal/.venv/bin/python"] }];
 
+const EXPORT_GATES_COMMAND = {
+  command: "make",
+  args: ["verify-export-gates", "SPECS=export-reconciliation,export-gate,schema-parity-2026,pdf-visual-audit"],
+};
+const EXPORT_RUNNER_FILES = [
+  "scripts/verify/run-export-gates.ts",
+  "scripts/verify/run-formal-z3.ts",
+  "scripts/verify/formal-cache.ts",
+  "scripts/verify/formal-cache-specs.ts",
+  "scripts/verify/static-import-graph.ts",
+  "scripts/verify/cache-mode.ts",
+  "scripts/verify/runtime-version.ts",
+];
+
+function plannedExportSpecs(plan: PrCheckPlan): string[] {
+  return plan.steps
+    .flatMap((candidate) => candidate.commands)
+    .flatMap(({ command, args }) => {
+      const viaMake = command === "make" && args[0] === "verify-export-gates";
+      if (!viaMake && !args.includes("scripts/verify/run-export-gates.ts")) return [];
+      const runnerArgs = viaMake
+        ? args.flatMap((arg) => (arg.startsWith("SPECS=") ? ["--spec", arg.slice("SPECS=".length)] : []))
+        : args.slice(1);
+      return selectExportGateChecks(parseRunnerArgs(runnerArgs)).map((check) => check.name);
+    });
+}
+
 describe("pr-check path triggers", () => {
+  it("triggers both export runner gates when the runner or any module it imports changes", () => {
+    for (const file of EXPORT_RUNNER_FILES) {
+      const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
+      expect(step(plan, "export-gates").skipped, file).toBe(false);
+      expect(step(plan, "formal-readiness-matrix").skipped, file).toBe(false);
+    }
+  });
+
+  it("never plans any export runner spec twice and always plans readiness-matrix for its inputs", () => {
+    const pool = [...EXPORT_RUNNER_FILES, "src/mcp/server.ts", "src/tax/engine.ts", "src/export/acroform-manifest.ts", "README.md"];
+    const root = workspace([]);
+    runProperty<{ changed: string[]; diffFailed: boolean }>({
+      name: "export runner specs are planned at most once",
+      baseSeed: 836,
+      runs: 50,
+      generate: (rng) => ({ changed: pool.filter(() => rng.int(0, 3) === 0), diffFailed: rng.int(0, 9) === 0 }),
+      check: ({ changed, diffFailed }) => {
+        const specs = plannedExportSpecs(planPrCheck({ base: "origin/main", changed, diffFailed, root }));
+        expect(new Set(specs).size).toBe(specs.length);
+        if (diffFailed || changed.includes("src/mcp/server.ts")) expect(specs).toContain("readiness-matrix");
+      },
+    });
+  });
+
+  it("forwards SPECS from make verify-export-gates to the runner", () => {
+    const dryRun = spawnSync("make", ["-n", "verify-export-gates", "SPECS=export-gate"], { encoding: "utf8" });
+    expect(dryRun.status).toBe(0);
+    expect(dryRun.stdout).toContain("--spec export-gate");
+  });
+
   it("triggers export-gates on form manifest and checksum changes", () => {
     for (const file of ["config/forms-2025.manifest.json", "scripts/dev/forms-2025.sha256"]) {
       const plan = planPrCheck({ base: "origin/main", changed: [file], root: workspace([file]) });
       const gate = step(plan, "export-gates");
       expect(gate.skipped).toBe(false);
-      expect(gate.commands).toEqual([{ command: "make", args: ["verify-export-gates"] }]);
+      expect(gate.commands).toEqual([EXPORT_GATES_COMMAND]);
     }
   });
 

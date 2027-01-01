@@ -16,6 +16,7 @@ type CacheSpecSlice = Omit<FormalCacheSpec, "name" | "cwd">;
 
 interface TracedGateDefinition {
   specs: () => readonly CacheSpecSlice[];
+  runnerEntrypoints?: readonly string[];
   extraPatterns?: readonly RegExp[];
   excludePatterns?: readonly RegExp[];
 }
@@ -35,20 +36,29 @@ const EXPORT_GATES_EXTRA_PATTERNS: readonly RegExp[] = [
 ];
 const EXPORT_GATES_EXCLUDED_PATTERNS: readonly RegExp[] = [/^src\/tax\//];
 
+const EXPORT_RUNNER_ENTRYPOINTS: readonly string[] = ["scripts/verify/run-export-gates.ts"];
+const READINESS_SPEC = "readiness-matrix";
+
+export function exportGateSpecNames(): string[] {
+  return Object.keys(exportGateCacheMap("formal")).filter((name) => name !== READINESS_SPEC);
+}
+
 const TRACED_GATES: Record<TracedGateName, TracedGateDefinition> = {
   "export-gates": {
-    specs: () =>
-      Object.entries(exportGateCacheMap("formal"))
-        .filter(([name]) => name !== "readiness-matrix")
-        .map(([, spec]) => spec),
+    specs: () => {
+      const caches = exportGateCacheMap("formal");
+      return exportGateSpecNames().flatMap((name) => caches[name] ?? []);
+    },
+    runnerEntrypoints: EXPORT_RUNNER_ENTRYPOINTS,
     extraPatterns: EXPORT_GATES_EXTRA_PATTERNS,
     excludePatterns: EXPORT_GATES_EXCLUDED_PATTERNS,
   },
   "formal-readiness-matrix": {
     specs: () => {
-      const spec = exportGateCacheMap("formal")["readiness-matrix"];
+      const spec = exportGateCacheMap("formal")[READINESS_SPEC];
       return spec ? [spec] : [];
     },
+    runnerEntrypoints: EXPORT_RUNNER_ENTRYPOINTS,
   },
   "formal-source-conservation": {
     specs: () => {
@@ -71,7 +81,7 @@ function resolveGateInputs(gateName: TracedGateName, root: string, fallbackRoot:
   const definition = TRACED_GATES[gateName];
   const specs = definition.specs();
   if (specs.length === 0) return { failed: true, tracedFiles: new Set(), extraInputs: [] };
-  const entrypoints = specs.flatMap((spec) => spec.entrypoints ?? []);
+  const entrypoints = [...(definition.runnerEntrypoints ?? []), ...specs.flatMap((spec) => spec.entrypoints ?? [])];
   const extraInputs = specs.flatMap((spec) => spec.extraInputs ?? []);
   const resolvedRoot = path.resolve(root);
   const resolvedFallback = path.resolve(fallbackRoot);
