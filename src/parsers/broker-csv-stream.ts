@@ -1,4 +1,5 @@
 import type { CapitalLot } from "../tax/core/schemas.js";
+import { createAcquisitionCsvAccumulator } from "./acquisition-csv.js";
 import {
   type ActiveSection,
   type CapitalCsvResult,
@@ -108,7 +109,13 @@ export function parseCapitalCsvStream(
 
   if (format.consolidated) return runConsolidatedPass();
   if (format.ibkr) return runIbkrPass();
-  if (headerIndex < 0) throw new Error(`${kind} missing required columns (description, proceeds, cost basis)`);
+  if (headerIndex < 0) {
+    const acquisitions = createAcquisitionCsvAccumulator(broker, options);
+    streamCsv(input, pass2CsvOptions, acquisitions.onRow);
+    const parsed = acquisitions.finalize();
+    if (parsed) return parsed;
+    throw new Error(`${kind} missing required columns (description, proceeds, cost basis)`);
+  }
   let section: ActiveSection | undefined;
   let dialect: BrokerDialect | undefined;
   const capitalLots: CapitalLot[] = [];

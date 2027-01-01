@@ -4,10 +4,9 @@ import type { TaxReturnInputDraft } from "./core/schemas.js";
 import { hasPositiveW2Box12Code } from "./core/w2-box12-evidence.js";
 import { areForm1040DependentsPrefilled, missingDependentFactsMessage } from "./credit-readiness.js";
 import { earnedIncomeCreditReviewMessage, needsEarnedIncomeCreditReview } from "./earned-income-credit-review.js";
-import { individualBreakSteps, publicSafetyOfficerSteps } from "./individual-break-steps.js";
+import { individualBreakSteps, publicSafetyOfficerSteps, scheduleOneAAttachmentSteps } from "./individual-break-steps.js";
 import { individualBreakAmounts } from "./individual-breaks.js";
 import { internationalFilingSteps } from "./international-filing-steps.js";
-import { scheduleOneADeductionsCents } from "./obbb-deductions.js";
 import { passThroughFilingSteps } from "./pass-through-filing-steps.js";
 import type { TaxCalculationResult } from "./results.js";
 
@@ -226,6 +225,7 @@ export function form1040ManualSteps(
   federal: TaxCalculationResult["federal"],
   attached: AttachedIrsForms = NO_ATTACHED_FORMS,
   dependentDetailsPrefilled = false,
+  vehicleVin?: string,
 ): FamilyFilingItem[] {
   const steps: FamilyFilingItem[] = [];
   if (dependentCount > 0 && !dependentDetailsPrefilled) {
@@ -241,12 +241,7 @@ export function form1040ManualSteps(
       message: "Form 1040: attach a statement with the required details for dependents 5 and later.",
     });
   }
-  if (scheduleOneADeductionsCents(federal) > 0 && !attached.has("f1040s1a")) {
-    steps.push({
-      code: "SCHEDULE_1A_LINE_13B",
-      message: `Complete and attach Schedule 1-A for the additional deductions already included on Form 1040, line ${form1040LineLabels(federal.taxYear).scheduleOneA}.`,
-    });
-  }
+  steps.push(...scheduleOneAAttachmentSteps(federal, attached));
   const amtForms = [attached.has("f6251") ? "" : "Form 6251", attached.has("f1040s2") ? "" : "Schedule 2, Part I"].filter(Boolean);
   const needsRepaymentSchedule = federal.excessAptcRepaymentCents > 0 && !attached.has("f1040s2");
   if ((federal.amtCents > 0 && amtForms.length > 0) || needsRepaymentSchedule) {
@@ -293,7 +288,7 @@ export function form1040ManualSteps(
     });
   }
   steps.push(...incomeScheduleSteps(federal, attached));
-  steps.push(...individualBreakSteps(federal, attached), ...passThroughFilingSteps(federal, attached));
+  steps.push(...individualBreakSteps(federal, attached, vehicleVin), ...passThroughFilingSteps(federal, attached));
   steps.push(...internationalFilingSteps(federal, attached));
   const otherTaxes = otherTaxesStep(federal, attached);
   if (otherTaxes) steps.push(otherTaxes);
@@ -392,7 +387,9 @@ export function familyFilingReadiness(
   }
   const dependentCount = input?.federalDependentCredits?.dependents?.length ?? federal.dependentCredits.dependentClasses.length;
   const hasF1040 = attached?.has("f1040") === true;
-  const manualSteps = form1040ManualSteps(dependentCount, federal, attached, hasF1040 && areForm1040DependentsPrefilled(dependents));
+  const prefilled = hasF1040 && areForm1040DependentsPrefilled(dependents);
+  const vehicleVin = input?.obbbDeductions?.qualifyingVehicleVin;
+  const manualSteps = form1040ManualSteps(dependentCount, federal, attached, prefilled, vehicleVin);
   if (!hasF1040) manualSteps.push(...publicSafetyOfficerSteps(federal));
   if (federal.dependentCredits.schedule8812) manualSteps.push(SCHEDULE_8812_IDENTITY);
   return { reasons, manualSteps };

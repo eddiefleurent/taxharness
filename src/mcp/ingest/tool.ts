@@ -166,6 +166,7 @@ export async function dispatchLocalIngestFiles(
 
   const sink: StructuredImportSink = {
     capitalLots: [],
+    capitalAcquisitions: [],
     structured1099Ints: [],
     structured1099Divs: [],
     txfRecordCounts: new Map<string, number>(),
@@ -367,6 +368,7 @@ export async function dispatchLocalIngestFiles(
   const baseParsedCounts = {
     ...formCountsOf({}),
     capitalLots: sink.capitalLots.length,
+    capitalAcquisitions: sink.capitalAcquisitions?.length ?? 0,
     form1099Ints: sink.structured1099Ints.length,
     form1099Divs: sink.structured1099Divs.length,
     form1098s: 0,
