@@ -17,6 +17,7 @@ import {
   writeAtomicReplace,
 } from "./fs-safe.js";
 import { type TryLockResult, tryWithFileLock, WorkspaceConflictError, withFileLock } from "./lock.js";
+import { detachRetainedRoots, type RevisionWriter, unlinkPrunedRevisions } from "./prune-detach.js";
 import { DEFAULT_MAX_REVISIONS, planRevisionPrune } from "./retention.js";
 import { deferPruneIfActive, reconcileWorkspaceSidecarForPrune, type SidecarWriter } from "./sidecar-io.js";
 
@@ -260,25 +261,25 @@ function parentOf(ref: WorkspaceRef, revision: number): number | null {
   return read.ok ? read.value.base.parent : null;
 }
 
-export function pruneRevisionsWith(ref: WorkspaceRef, head: WorkspaceHead, maxRevisions: number, writeSidecar?: SidecarWriter): boolean {
+export function pruneRevisionsWith(
+  ref: WorkspaceRef,
+  head: WorkspaceHead,
+  maxRevisions: number,
+  writeSidecar?: SidecarWriter,
+  writeRevision: RevisionWriter = writeAtomicReplace,
+): boolean {
   assertWorkspaceRevisionsDir(ref.dir, REVISIONS_DIR);
   const all = listRevisionNumbers(ref);
   const plan = planRevisionPrune(all, head, (rev) => parentOf(ref, rev), maxRevisions);
   if (!plan) return false;
-  if (!reconcileWorkspaceSidecarForPrune(ref, plan.activeAncestors, plan.keep, writeSidecar).ok) return false;
-  for (const rev of plan.keep) {
+  const reconciled = reconcileWorkspaceSidecarForPrune(ref, plan, writeSidecar);
+  if (!reconciled.ok) return false;
+  const detachable = (rev: number) => {
     const read = readRawRevision(ref, rev);
-    if (!read.ok || read.value.base.parent === null || plan.keep.has(read.value.base.parent)) continue;
-    writeAtomicReplace(revisionPath(ref, rev), `${JSON.stringify({ ...read.value.raw, parent: null })}\n`);
-  }
-  for (const rev of all) {
-    if (plan.keep.has(rev)) continue;
-    try {
-      unlinkSync(revisionPath(ref, rev));
-    } catch (err) {
-      if (errorCode(err) !== "ENOENT") throw err;
-    }
-  }
+    return read.ok ? { path: revisionPath(ref, rev), raw: read.value.raw, parent: read.value.base.parent } : null;
+  };
+  detachRetainedRoots(plan.keep, detachable, writeRevision, reconciled.value);
+  unlinkPrunedRevisions(all, plan.keep, (rev) => revisionPath(ref, rev));
   return true;
 }
 

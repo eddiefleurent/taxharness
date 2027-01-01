@@ -9,6 +9,7 @@ import { assertNonSymlinkDir, checkNonSymlinkDir } from "./dir-guard.js";
 import { ArchivedFiledReturnSchema } from "./filed-archive-schema.js";
 import { readFileRegularNoFollow, type StoreResult, writeAtomicReplace } from "./fs-safe.js";
 import { LOCAL_COMPLEXITY_LIMITS, LOCAL_STDIO_MAX_FILE_BYTES } from "./local-limits.js";
+import type { PrunePlan } from "./retention.js";
 import { PriorYearsByDigestSchema } from "./return-snapshot-schemas.js";
 
 export const SIDECAR_FILE = "sidecar.json";
@@ -104,11 +105,10 @@ export function writeWorkspaceSidecarUnlocked(ref: { dir: string }, next: Worksp
 
 function reconcileIngestWarnings(
   entries: readonly IngestWarningEntry[] | undefined,
-  activeAncestors: ReadonlySet<number>,
-  retained: ReadonlySet<number>,
+  { activeAncestors, keep: retained, existing }: PrunePlan,
 ): { entries: IngestWarningEntry[] | undefined; changed: boolean } {
   if (!entries || entries.length === 0) return { entries: entries ? [...entries] : undefined, changed: false };
-  const isPrunedOffBranch = (rev: number): boolean => !retained.has(rev) && !activeAncestors.has(rev);
+  const isPrunedOffBranch = (rev: number): boolean => existing.has(rev) && !retained.has(rev) && !activeAncestors.has(rev);
   const isPrunedActive = (rev: number): boolean => !retained.has(rev) && activeAncestors.has(rev);
   let changed = false;
   const next: IngestWarningEntry[] = [];
@@ -120,7 +120,7 @@ function reconcileIngestWarnings(
     const resolved: number[] = [];
     if (entry.resolvedAtRevision !== undefined) resolved.push(entry.resolvedAtRevision);
     if (entry.resolvedAtRevisions) resolved.push(...entry.resolvedAtRevisions);
-    const isPrunedOrInheritedActive = entry.revision === undefined || isPrunedActive(entry.revision);
+    const isPrunedOrInheritedActive = entry.revision === undefined || !existing.has(entry.revision) || isPrunedActive(entry.revision);
     if (isPrunedOrInheritedActive && resolved.some(isPrunedActive)) {
       changed = true;
       continue;
@@ -153,18 +153,23 @@ export type SidecarWriter = (target: { dir: string }, next: WorkspaceSidecar) =>
 
 export function reconcileWorkspaceSidecarForPrune(
   ref: { dir: string },
-  activeAncestors: ReadonlySet<number>,
-  retained: ReadonlySet<number>,
+  plan: PrunePlan,
   writeSidecar: SidecarWriter = writeWorkspaceSidecarUnlocked,
-): StoreResult<boolean> {
+): StoreResult<() => void> {
   const current = readWorkspaceSidecarUnlocked(ref);
   if (!current.ok) return current;
-  const reconciled = reconcileIngestWarnings(current.value.ingestWarnings, activeAncestors, retained);
-  if (!reconciled.changed) return { ok: true, value: false };
-  const next: WorkspaceSidecar = { ...current.value, ingestWarnings: reconciled.entries };
-  const written = writeSidecar(ref, next);
-  if (!written.ok) return written;
-  return { ok: true, value: true };
+  const reconciled = reconcileIngestWarnings(current.value.ingestWarnings, plan);
+  if (!reconciled.changed) return { ok: true, value: () => undefined };
+  const restore = () => {
+    writeWorkspaceSidecarUnlocked(ref, current.value);
+  };
+  try {
+    const written = writeSidecar(ref, { ...current.value, ingestWarnings: reconciled.entries });
+    return written.ok ? { ok: true, value: restore } : written;
+  } catch (err) {
+    restore();
+    throw err;
+  }
 }
 
 const deferredPruneScopes = new Map<string, Array<() => void>>();

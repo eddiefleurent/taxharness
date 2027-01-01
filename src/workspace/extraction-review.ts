@@ -17,7 +17,7 @@ import type { FilingReadiness } from "../tax/index.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "./local-limits.js";
 import { readRevision } from "./revisions.js";
 import type { IngestWarningEntry, WorkspaceSidecar } from "./sidecar-store.js";
-import type { WorkspaceRef } from "./store.js";
+import { listRevisionNumbers, type WorkspaceRef } from "./store.js";
 
 export type ExtractionReviewBranch = { ref: WorkspaceRef; head: { head: number }; record: { revision: number; parent: number | null } };
 type ResolutionTarget = {
@@ -28,7 +28,7 @@ type ResolutionTarget = {
   recordCounts?: Readonly<Record<string, number>>;
 };
 type ReviewSlot = { digest: string; synthetic: boolean; page: string; formKey: string | undefined };
-type BranchState = { revisions: Set<number> };
+type BranchState = { revisions: Set<number>; legacyBefore: number; onDisk: ReadonlySet<number> };
 
 type WorkpaperExtractionReviewGateResult =
   | { ok: true }
@@ -123,11 +123,12 @@ function branchState(entries: readonly IngestWarningEntry[], loaded: ExtractionR
     oldest = parent.value;
     revisions.add(oldest.revision);
   }
-  return { revisions };
+  const legacyBefore = oldest.parent === null ? oldest.revision : 0;
+  return { revisions, legacyBefore, onDisk: new Set(legacyBefore > earliest ? listRevisionNumbers(loaded.ref) : []) };
 }
 
 function inBranch(state: BranchState, revision: number): boolean {
-  return state.revisions.has(revision);
+  return state.revisions.has(revision) || (revision < state.legacyBefore && !state.onDisk.has(revision));
 }
 
 function isResolvedOnBranch(entry: IngestWarningEntry, state: BranchState | null): boolean {

@@ -26,12 +26,14 @@ export function selectRetainedRevisions(
   return keep;
 }
 
+export type PrunePlan = { activeAncestors: Set<number>; keep: Set<number>; existing: Set<number> };
+
 export function planRevisionPrune(
   all: readonly number[],
   head: { head: number; redo: readonly number[] },
   readParent: (revision: number) => number | null,
   maxRevisions = DEFAULT_MAX_REVISIONS,
-): { activeAncestors: Set<number>; keep: Set<number> } | null {
+): PrunePlan | null {
   const cap = Math.max(1, maxRevisions);
   if (all.length <= cap) return null;
   const cache = new Map<number, number | null>();
@@ -41,5 +43,5 @@ export function planRevisionPrune(
   };
   const activeAncestors = collectActiveAncestors(head.head, cachedParent);
   const keep = selectRetainedRevisions(head, cachedParent, cap);
-  return all.every((rev) => keep.has(rev)) ? null : { activeAncestors, keep };
+  return all.every((rev) => keep.has(rev)) ? null : { activeAncestors, keep, existing: new Set(all) };
 }
