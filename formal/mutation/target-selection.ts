@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { isEquivalenceFile } from "./equivalence-diff.ts";
+import { fileURLToPath } from "node:url";
+import { changedEquivalenceModules, isEquivalenceFile } from "./equivalence-diff.ts";
 import { MUTATION_TARGETS, type MutationTarget } from "./mutants.ts";
 import { extractRuntimeRelativeImports } from "./reachability.ts";
 import { Z3_TARGET_MANIFEST, type Z3TargetManifestEntry } from "./z3-target-manifest.ts";
 
-const INDEXED_SOURCE_ROOTS = ["src/tax/", "src/pipeline/", "src/ai/native-pdf/"] as const;
+export const INDEXED_SOURCE_ROOTS = ["src/tax/", "src/pipeline/", "src/ai/native-pdf/"] as const;
 
 function normalizeRel(root: string, filePath: string): string {
   return path.relative(root, filePath).split(path.sep).join("/");
@@ -185,4 +186,101 @@ export function selectTargetsByOnlyFilters(filters: readonly string[], targets: 
     for (const hit of hits) matched.set(hit.rel, hit);
   }
   return [...matched.values()];
+}
+
+export async function evaluateMutationSelectionForRef(
+  root: string,
+  changedFrom: string,
+  targets: readonly MutationTarget[] = MUTATION_TARGETS,
+): Promise<{ needed: boolean; targets: MutationTarget[]; reason: string; changedCount: number }> {
+  const changed = gitChangedFiles(root, changedFrom);
+  const reverse = buildReverseTaxImportGraph(root, targets);
+  const equivalenceModules = await changedEquivalenceModules(root, changedFrom, changed);
+  const selection = selectTargetsForChangedFiles(changed, targets, reverse, undefined, equivalenceModules);
+  return {
+    needed: selection.targets.length > 0,
+    targets: selection.targets,
+    reason: selection.reason,
+    changedCount: changed.length,
+  };
+}
+
+export function evaluateMutationSelectionForFiles(
+  root: string,
+  changed: readonly string[],
+  targets: readonly MutationTarget[] = MUTATION_TARGETS,
+): { needed: boolean; targets: MutationTarget[]; reason: string; changedCount: number } {
+  const direct = selectTargetsForChangedFiles(changed, targets, new Map());
+  if (direct.targets.length > 0) {
+    return { needed: true, targets: direct.targets, reason: direct.reason, changedCount: changed.length };
+  }
+  const reverse = buildReverseTaxImportGraph(root, targets);
+  const selection = selectTargetsForChangedFiles(changed, targets, reverse);
+  return {
+    needed: selection.targets.length > 0,
+    targets: selection.targets,
+    reason: selection.reason,
+    changedCount: changed.length,
+  };
+}
+
+export function listSelectingSourceFiles(
+  root: string,
+  targets: readonly MutationTarget[] = MUTATION_TARGETS,
+): string[] {
+  const reverse = buildReverseTaxImportGraph(root, targets);
+  const selecting = new Set<string>();
+  for (const target of targets) {
+    if (isIndexedSourcePath(target.rel)) selecting.add(target.rel);
+  }
+  for (const rel of reverse.keys()) {
+    if (selectTargetsForChangedFiles([rel], targets, reverse).targets.length > 0) {
+      selecting.add(rel);
+    }
+  }
+  return [...selecting].sort();
+}
+
+function cliArgValue(argv: readonly string[], flag: string): string | undefined {
+  const index = argv.indexOf(flag);
+  return index >= 0 ? argv[index + 1] : undefined;
+}
+
+function parseChangedFilesJson(raw: string): string[] {
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed) || !parsed.every((item): item is string => typeof item === "string")) {
+    throw new Error("--changed-files-json must be a JSON array of file paths");
+  }
+  return parsed;
+}
+
+if (import.meta.main) {
+  try {
+    const argv = process.argv.slice(2);
+    const rootArg = cliArgValue(argv, "--root");
+    const root = rootArg ? path.resolve(rootArg) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    if (argv.includes("--list-selecting-sources-json")) {
+      process.stdout.write(`${JSON.stringify(listSelectingSourceFiles(root))}\n`);
+    } else {
+      const changedFrom = cliArgValue(argv, "--changed-from")?.trim();
+      const changedFilesJson = cliArgValue(argv, "--changed-files-json");
+      if (!changedFrom && changedFilesJson === undefined) {
+        throw new Error("--changed-from <ref>, --changed-files-json <json>, or --list-selecting-sources-json is required");
+      }
+      const result =
+        changedFilesJson !== undefined
+          ? evaluateMutationSelectionForFiles(root, parseChangedFilesJson(changedFilesJson))
+          : await evaluateMutationSelectionForRef(root, changedFrom ?? "");
+      if (argv.includes("--json")) {
+        process.stdout.write(
+          `${JSON.stringify({ needed: result.needed, targetCount: result.targets.length, reason: result.reason, changedCount: result.changedCount })}\n`,
+        );
+      } else {
+        process.stdout.write(`needed=${result.needed ? "true" : "false"}\n`);
+      }
+    }
+  } catch (error: unknown) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exitCode = 1;
+  }
 }
