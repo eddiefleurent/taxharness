@@ -66,6 +66,8 @@ def prove_form_8829_home_office_sync() -> None:
     prove("home-office deduction tiers respect the income limit and conserve carryovers", [*dom, Not(tier_law(None))])
     for mutant in MUTANTS:
         expect_counterexample(f"home-office tiers {mutant}", [*dom, Not(tier_law(mutant))])
+    allowed = expense_tiers_z3(limit, tier_one, operating, depreciation, casualty)["line36AllowableDeductionCents"]
+    expect_counterexample("home-office zero income limit does not exclude tier-one deductions", [*dom, limit == 0, allowed != 0])
     for mode in ROUNDING_MODES:
         def flat_law(mutant: str | None, m_mode: str = mode):
             r = simplified_z3(area, limit, m_mode, mutant)
@@ -137,7 +139,9 @@ def form_8829_home_office_sync_expected(case: dict) -> dict:
     if entry is None:
         return {**constants, "result": None}
     owner = entry.get("owner") or case["defaultOwner"]
-    profit = case["primaryProfit"] if owner == "primary" else case["spouseProfit"] if case["joint"] else 0
+    if owner == "spouse" and not case["joint"]:
+        return {**constants, "result": None}
+    profit = case["primaryProfit"] if owner == "primary" else case["spouseProfit"]
     limit = max(0, profit)
     method = entry.get("method") or ("regular" if any((entry.get(key) or 0) > 0 for key in ACTUAL_FIELDS) else "simplified")
     if method == "regular":

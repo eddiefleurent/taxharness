@@ -40,7 +40,7 @@ function business(id: string, extra: Record<string, unknown> = {}) {
 }
 
 describe("TXF Schedule C notices and spouse home office parity", () => {
-  it("property: spouse-owned regular Form 8829 direct mortgage interest exports and reconciles on MFS and MFJ", () => {
+  it("property: spouse-owned regular Form 8829 direct mortgage interest counts only on joint returns", () => {
     runProperty({
       name: "spouse regular 8829 matches engine net profit",
       runs: 40,
@@ -79,7 +79,13 @@ describe("TXF Schedule C notices and spouse home office parity", () => {
         const txf = exportTxf(input, result);
         const supplies = c.hasPrimaryBusiness ? oracleLine(c.suppliesCents, c.roundingMode) : 0;
 
-        expect(summaryCodeTotal(txf, 302)).toBe(-(supplies + oracleLine(c.mortgageCents, c.roundingMode)));
+        const joint = c.filingStatus === "mfj";
+        const homeOffice = joint ? oracleLine(c.mortgageCents, c.roundingMode) : 0;
+        const spouseNet = joint ? oracleLine(c.grossCents, c.roundingMode) : 0;
+        const primaryNet = c.hasPrimaryBusiness ? oracleLine(c.grossCents, c.roundingMode) - supplies : 0;
+
+        expect(result.federal.scheduleCNetProfitCents).toBe(spouseNet + primaryNet - homeOffice);
+        expect(summaryCodeTotal(txf, 302)).toBe(0 - supplies - homeOffice);
         expect(() => reconcileTxfExport(input, result, txf)).not.toThrow();
       },
     });

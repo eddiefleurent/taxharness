@@ -35,7 +35,7 @@ export function txfScheduleCAdjustments(result: TaxCalculationResult | undefined
     spouseDepreciationCents,
     primaryHomeOfficeCents,
     spouseHomeOfficeCents,
-    primaryExtraCents: sumSafeCents([primaryDepreciationCents, primaryHomeOfficeCents, includesSpouse ? 0 : spouseHomeOfficeCents]),
+    primaryExtraCents: sumSafeCents([primaryDepreciationCents, primaryHomeOfficeCents]),
     spouseExtraCents: includesSpouse ? sumSafeCents([spouseDepreciationCents, spouseHomeOfficeCents]) : 0,
   };
 }
