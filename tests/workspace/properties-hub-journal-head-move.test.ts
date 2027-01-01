@@ -5,18 +5,19 @@ import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import { HUB_COMMIT_JOURNAL_FILE, recoverHubCommitJournal, stageHubCommitJournal } from "../../src/workspace/commit-journal.js";
-import { writeAtomicReplace } from "../../src/workspace/fs-safe.js";
+import { writeAtomicExclusive, writeAtomicReplace } from "../../src/workspace/fs-safe.js";
 import {
   createHousehold,
   createHubReturn,
   hubWorkspaceRef,
+  listHub,
   patchHubReturn,
   readHubIndexAt,
   updateHubReturn,
 } from "../../src/workspace/hub.js";
 import { type HubIndex, parseHubReturn, readHubIndex } from "../../src/workspace/hub-index.js";
 import { appendRevisionUnlocked, appendWorkspaceEdit, readRevision } from "../../src/workspace/revisions.js";
-import { moveHead, readHead, resolveWorkspaceRef } from "../../src/workspace/store.js";
+import { listRevisionNumbers, moveHead, readHead, resolveWorkspaceRef } from "../../src/workspace/store.js";
 
 const NOW = "2026-04-01T00:00:00.000Z";
 const CRASH_NOW = "2026-04-02T12:00:00.000Z";
@@ -89,6 +90,66 @@ function runDirectRecovery(root: string): void {
   });
 }
 
+async function runWorkspaceOps(
+  root: string,
+  workspaceId: string,
+  ops: readonly ("edit" | "undo" | "redo")[],
+  startWages: number,
+): Promise<boolean> {
+  const ref = hubWorkspaceRef(root, workspaceId);
+  let editWages = startWages;
+  let workspaceLocked = false;
+  for (const op of ops) {
+    const current = readHead(ref);
+    if (!current.ok) throw new Error(current.error);
+    if (op === "edit") {
+      editWages += 100_000;
+      const previous = readRevision(ref, current.value.head);
+      if (!previous.ok) throw new Error(previous.error);
+      appendWorkspaceEdit(ref, current.value.head, previous.value, {
+        parent: current.value.head,
+        op: "patch",
+        changes: [],
+        input: sampleInput(editWages),
+        createdAt: LATER_NOW,
+      });
+      workspaceLocked = true;
+    } else if (op === "undo") {
+      const previous = readRevision(ref, current.value.head);
+      if (!previous.ok) throw new Error(previous.error);
+      const res = await dispatchWorkspaceTool("taxharness_workspace_undo", { workspace: workspaceId }, { root });
+      expect(res.isError).toBe(previous.value.parent === null ? true : undefined);
+      if (!res.isError) workspaceLocked = true;
+    } else {
+      const res = await dispatchWorkspaceTool("taxharness_workspace_redo", { workspace: workspaceId }, { root });
+      expect(res.isError).toBe(current.value.redo.length === 0 ? true : undefined);
+      if (!res.isError) workspaceLocked = true;
+    }
+  }
+  return workspaceLocked;
+}
+
+function assertNoOrphanRevisions(root: string, workspaceId: string): void {
+  const ref = hubWorkspaceRef(root, workspaceId);
+  const head = readHead(ref);
+  if (!head.ok) throw new Error(head.error);
+  const redoSet = new Set(head.value.redo);
+  expect(listRevisionNumbers(ref).filter((rev) => rev > head.value.head && !redoSet.has(rev))).toEqual([]);
+}
+
+function createSeededReturn(now = NOW) {
+  const root = tempRoot();
+  const household = createHousehold(root, "Home", NOW);
+  const created = createHubReturn(root, {
+    householdId: household.id,
+    taxYear: 2025,
+    label: "Initial 2025",
+    input: sampleInput(5_000_000),
+    now,
+  });
+  return { root, created, ref: hubWorkspaceRef(root, created.workspaceId) };
+}
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -97,15 +158,7 @@ describe("Returns Hub commit journal recovery when workspace head moves", () => 
   it("replays committed status, label, and archive metadata when workspace head matches exactly", () => {
     fc.assert(
       fc.property(labelArb(), statusArb(), fc.boolean(), fc.integer({ min: 100_000, max: 9_000_000 }), (label, status, archived, wages) => {
-        const root = tempRoot();
-        const household = createHousehold(root, "Home", NOW);
-        const created = createHubReturn(root, {
-          householdId: household.id,
-          taxYear: 2025,
-          label: "Initial 2025",
-          input: sampleInput(5_000_000),
-          now: NOW,
-        });
+        const { root, created } = createSeededReturn();
         const indexRevBefore = readHubIndexAt(root).revision;
 
         crashPatchHubReturn(root, created.workspaceId, { label, status, archived }, wages);
@@ -155,31 +208,7 @@ describe("Returns Hub commit journal recovery when workspace head moves", () => 
           crashPatchHubReturn(root, created.workspaceId, { label, status, archived }, crashWages);
           expect(existsSync(join(root, HUB_COMMIT_JOURNAL_FILE))).toBe(true);
 
-          let editWages = crashWages;
-          for (const op of ops) {
-            const current = readHead(ref);
-            if (!current.ok) throw new Error(current.error);
-            if (op === "edit") {
-              editWages += 100_000;
-              const previous = readRevision(ref, current.value.head);
-              if (!previous.ok) throw new Error(previous.error);
-              appendWorkspaceEdit(ref, current.value.head, previous.value, {
-                parent: current.value.head,
-                op: "patch",
-                changes: [],
-                input: sampleInput(editWages),
-                createdAt: LATER_NOW,
-              });
-            } else if (op === "undo") {
-              const previous = readRevision(ref, current.value.head);
-              if (!previous.ok) throw new Error(previous.error);
-              const res = await dispatchWorkspaceTool("taxharness_workspace_undo", { workspace: created.workspaceId }, { root });
-              expect(res.isError).toBe(previous.value.parent === null ? true : undefined);
-            } else {
-              const res = await dispatchWorkspaceTool("taxharness_workspace_redo", { workspace: created.workspaceId }, { root });
-              expect(res.isError).toBe(current.value.redo.length === 0 ? true : undefined);
-            }
-          }
+          await runWorkspaceOps(root, created.workspaceId, ops, crashWages);
 
           expect(existsSync(join(root, HUB_COMMIT_JOURNAL_FILE))).toBe(true);
           if (trigger === "direct") {
@@ -458,20 +487,109 @@ describe("Returns Hub commit journal recovery when workspace head moves", () => 
   });
 
   it("preserves newer same-revision updatedAt against an older stale journal", () => {
-    const root = tempRoot();
-    const household = createHousehold(root, "Home", NOW);
-    const created = createHubReturn(root, {
-      householdId: household.id,
-      taxYear: 2025,
-      label: "Initial 2025",
-      input: sampleInput(5_000_000),
-      now: EVEN_LATER_NOW,
-    });
-    const ref = hubWorkspaceRef(root, created.workspaceId);
+    const { root, created, ref } = createSeededReturn(EVEN_LATER_NOW);
     appendRevisionUnlocked(ref, { parent: 1, op: "edit", changes: [], input: sampleInput(6_000_000), createdAt: CRASH_NOW });
     stageHubCommitJournal(root, created.workspaceId, 2, { ...created, updatedAt: CRASH_NOW });
     runDirectRecovery(root);
     expect(existsSync(join(root, HUB_COMMIT_JOURNAL_FILE))).toBe(false);
     expect(readHubIndexAt(root).returns.find((entry) => entry.workspaceId === created.workspaceId)).toEqual(created);
+  });
+
+  it("discards aborted hub commits between writeAtomicExclusive and writeHead and sweeps orphan revisions", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        labelArb(),
+        fc.boolean(),
+        fc.boolean(),
+        fc.integer({ min: 100_000, max: 4_000_000 }),
+        fc.array(fc.constantFrom("edit" as const, "undo" as const, "redo" as const), { minLength: 0, maxLength: 4 }),
+        fc.constantFrom("read" as const, "list" as const, "nextWrite" as const, "autosave" as const),
+        async (abortedLabel, archived, hadPriorCommit, abortedWages, ops, trigger) => {
+          const { root, created, ref } = createSeededReturn();
+          const baseline = hadPriorCommit
+            ? patchHubReturn(root, created.workspaceId, {
+                expectedRevision: 1,
+                patch: { label: "Saved Draft", status: "ready" },
+                input: { expectedHead: 1, value: sampleInput(5_100_000) },
+                now: NOW,
+              }).entry
+            : created;
+          const headBeforeCrash = readHead(ref);
+          if (!headBeforeCrash.ok) throw new Error(headBeforeCrash.error);
+          const targetHead = headBeforeCrash.value.head + 1;
+          const abortedCommitId = `aborted-${targetHead}-${abortedWages}`;
+          const indexRevBefore = readHubIndexAt(root).revision;
+
+          stageHubCommitJournal(
+            root,
+            created.workspaceId,
+            targetHead,
+            {
+              ...baseline,
+              label: abortedLabel,
+              status: "filed",
+              updatedAt: CRASH_NOW,
+              revision: baseline.revision + 1,
+              ...(archived ? { archivedAt: CRASH_NOW } : {}),
+            },
+            abortedCommitId,
+          );
+          const orphanPath = join(ref.dir, "revisions", `${String(targetHead).padStart(6, "0")}.json`);
+          writeAtomicExclusive(
+            orphanPath,
+            `${JSON.stringify({
+              schemaVersion: 1,
+              revision: targetHead,
+              parent: headBeforeCrash.value.head,
+              op: "edit",
+              createdAt: CRASH_NOW,
+              changes: [],
+              input: sampleInput(abortedWages),
+              hubCommitId: abortedCommitId,
+            })}\n`,
+          );
+
+          const workspaceLocked = await runWorkspaceOps(root, created.workspaceId, ops, 6_000_000);
+          if (workspaceLocked) assertNoOrphanRevisions(root, created.workspaceId);
+
+          if (trigger === "read") {
+            readHubIndexAt(root);
+          } else if (trigger === "list") {
+            listHub(root);
+          } else if (trigger === "nextWrite") {
+            createHousehold(root, "Second Home", LATER_NOW);
+          } else {
+            const headForAutosave = readHead(ref);
+            if (!headForAutosave.ok) throw new Error(headForAutosave.error);
+            patchHubReturn(root, created.workspaceId, {
+              input: { expectedHead: headForAutosave.value.head, automatic: true, value: sampleInput(7_500_000) },
+              now: EVEN_LATER_NOW,
+            });
+          }
+
+          expect(existsSync(join(root, HUB_COMMIT_JOURNAL_FILE))).toBe(false);
+          const after = readHubIndexAt(root);
+          const expectedIndexRev = trigger === "nextWrite" || trigger === "autosave" ? indexRevBefore + 1 : indexRevBefore;
+          expect(after.revision).toBe(expectedIndexRev);
+          const expectedEntry = trigger === "autosave" ? { ...baseline, updatedAt: EVEN_LATER_NOW } : baseline;
+          expect(after.returns.find((entry) => entry.workspaceId === created.workspaceId)).toEqual(expectedEntry);
+
+          const visibleIds = listHub(root).households.flatMap((h) => h.returns.map((r) => r.workspaceId));
+          expect(visibleIds).toContain(created.workspaceId);
+
+          const headBeforeFinalAutosave = readHead(ref);
+          if (!headBeforeFinalAutosave.ok) throw new Error(headBeforeFinalAutosave.error);
+          const autosaved = patchHubReturn(root, created.workspaceId, {
+            input: { expectedHead: headBeforeFinalAutosave.value.head, automatic: true, value: sampleInput(8_000_000) },
+            now: EVEN_LATER_NOW,
+          });
+          expect(autosaved.entry.status).toBe(baseline.status);
+          expect(autosaved.entry.label).toBe(baseline.label);
+          expect(autosaved.entry.archivedAt).toBeUndefined();
+          assertNoOrphanRevisions(root, created.workspaceId);
+        },
+      ),
+      { numRuns: 25 },
+    );
   });
 });
