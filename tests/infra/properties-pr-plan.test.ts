@@ -55,12 +55,14 @@ describe("PR planner allocates only the runners a diff needs", () => {
     });
   });
 
-  it("skips formal, cliffs, and mutation runners for an MCP change outside formal gates and allocates formal for traced MCP server edits", () => {
-    const isolated = lanesFor(["src/mcp/sandbox/code-worker.ts"]);
-    expect([isolated.run_formal, isolated.run_cliffs, isolated.run_mutation]).toEqual([false, false, false]);
-    expect(isolated.lanes[0]).toBe("checks");
-    expect(isolated.test_shards.length).toBeGreaterThan(0);
+  it("skips formal, cliffs, and mutation runners for an MCP change outside the tax engine", () => {
+    const plan = lanesFor(["src/mcp/sandbox/code-worker.ts"]);
+    expect([plan.run_formal, plan.run_cliffs, plan.run_mutation]).toEqual([false, false, false]);
+    expect(plan.lanes[0]).toBe("checks");
+    expect(plan.test_shards.length).toBeGreaterThan(0);
+  });
 
+  it("allocates the formal lane for traced MCP server edits", () => {
     const server = lanesFor(["src/mcp/server.ts"]);
     expect([server.run_formal, server.run_cliffs, server.run_mutation]).toEqual([true, false, false]);
   });
