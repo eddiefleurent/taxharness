@@ -156,6 +156,33 @@ describe("MCP agent composability and input-shape ergonomics", () => {
     );
   });
 
+  it("does not treat the line 6d checkbox zero as an unchecked numeric amount", () => {
+    fc.assert(
+      fc.property(fc.boolean(), (livedApart) => {
+        const input: TaxReturnInputDraft = {
+          taxYear: 2025,
+          filingStatus: "mfs",
+          state: "none",
+          roundingMode: "wholeDollar",
+          mfsLivedApartAllYear: livedApart,
+          federalDependentCredits: { primaryTin: "work_ssn", specialSituations: false, dependents: [] },
+          w2s: [{ id: "w", owner: "primary", employer: "Synthetic Co", box1WagesCents: 5_000_000, box2FedWithheldCents: 500_000 }],
+          ssa1099s: [{ recipient: "primary", box5NetBenefitsCents: 2_000_000, box6FederalTaxWithheldCents: 0 }],
+        };
+        const result = dispatchCrossCheck({ input, filedLines: { "6d": 0 } });
+        expect(result.isError, result.content[0]?.text).not.toBe(true);
+        const payload = payloadOf<{ rows: Array<{ line: string; filedCents: number | null; diffCents: number | null; status: string }> }>(
+          result,
+        );
+        const row = payload.rows.find((candidate) => candidate.line === "6d");
+        expect(row?.filedCents).toBe(0);
+        expect(row?.status).toBe(livedApart ? "match" : "mismatch");
+        if (!livedApart) expect(row?.diffCents).not.toBe(0);
+      }),
+      { numRuns: 10, seed: 606 },
+    );
+  });
+
   it("uses the independent Form 1040 balance oracle for lines 34, 35a and 38", () => {
     fc.assert(
       fc.property(fc.integer({ min: -150, max: 150 }), (deltaCents) => {

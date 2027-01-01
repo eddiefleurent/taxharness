@@ -49,7 +49,12 @@ export function supplementalCrossCheckAmounts(federal: Federal): SupplementalLin
     ],
     ["6a", "line6aSocialSecurityBenefitsCents", "Social security benefits", federal.socialSecurityGrossCents ?? 0],
     ["6b", "line6bTaxableSocialSecurityCents", "Taxable social security benefits", federal.socialSecurityTaxableCents ?? 0],
-    ["6d", "line6dMfsLivedApartCents", "MFS lived apart from spouse all year checkbox", 0],
+    [
+      "6d",
+      "line6dMfsLivedApartCents",
+      "MFS lived apart from spouse all year checkbox (0 when checked)",
+      federal.socialSecurityMfsLivedApart ? 0 : 10_000,
+    ],
     ["19", "line19ChildTaxCreditAndOdcCents", "Child tax credit and credit for other dependents", federal.childTaxCreditAndOdcCents],
     ["20", "line20Schedule3CreditsCents", "Schedule 3 nonrefundable credits", scheduleThreeCreditsCents(federal)],
     ["26", "line26EstimatedPaymentsCents", "Estimated tax payments", federal.estimatedPaymentsCents],
