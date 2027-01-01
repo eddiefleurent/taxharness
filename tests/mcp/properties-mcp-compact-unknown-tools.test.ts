@@ -107,6 +107,23 @@ describe("direct wrong-name MCP tool calls", () => {
     }
   }, 30_000);
 
+  it("finds revision-guarded workspace tools by expectedRevision", async () => {
+    const client = await startHeadless(tempDir(), [], { toolMode: "compact" });
+    try {
+      const result = await client.rawToolCall("taxharness_tool_search", { category: "workspace", query: "expectedRevision" });
+      expect(result.isError).toBe(false);
+      const matches = Array.isArray(result.payload.matches) ? result.payload.matches : [];
+      const names = matches.map((match) =>
+        typeof match === "object" && match !== null && "name" in match && typeof match.name === "string" ? match.name : "",
+      );
+      expect(names).toEqual(
+        expect.arrayContaining(["taxharness_workspace_patch", "taxharness_workspace_undo", "taxharness_workspace_redo"]),
+      );
+    } finally {
+      await client.stop();
+    }
+  }, 30_000);
+
   it("points otherwise unknown names at the discovery surface available in each mode", async () => {
     const compact = await startHeadless(tempDir(), [], { toolMode: "compact" });
     try {

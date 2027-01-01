@@ -45,7 +45,7 @@ const DIFF_SIDE_SCHEMA = {
 
 const LOCAL_DIFF_TOOL: McpToolDefinition = {
   ...DIFF_RETURNS_TOOL,
-  description: "Compare two returns (what-if); input|inputPath|workspace",
+  description: "Compare returns (what-if); input|inputPath|workspace",
   inputSchema: {
     ...DIFF_RETURNS_TOOL.inputSchema,
     properties: {
@@ -62,7 +62,7 @@ function withLocalSecondOpinionPdfSchema(tool: McpToolDefinition): McpToolDefini
   const required = Array.isArray(schema.required) ? schema.required.filter((entry) => entry !== "packet") : [];
   return {
     ...tool,
-    description: `${tool.description}; or packetPdfPath`,
+    description: `${tool.description}; packetPdfPath`,
     inputSchema: {
       ...schema,
       properties: {

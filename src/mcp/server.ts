@@ -22,7 +22,7 @@ function localDefinition(tool: McpToolDefinition): McpToolDefinition {
   if (tool.name !== "taxharness_interview" && tool.name !== "taxharness_check_gaps") return tool;
   return {
     ...tool,
-    description: `${tool.description}. Workspace saves review.`,
+    description: `${tool.description}. Saves review.`,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   };
 }

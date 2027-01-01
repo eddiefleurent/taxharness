@@ -37,7 +37,10 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     "adjustments",
     "itemized",
     "dependents",
+    "expectedRevision",
   ],
+  taxharness_workspace_undo: ["expectedRevision"],
+  taxharness_workspace_redo: ["expectedRevision"],
   taxharness_template: [
     "hsa",
     "8889",

@@ -11,7 +11,7 @@ export function withLocalOutputPathSchema(tool: McpToolDefinition): McpToolDefin
   const properties = isRecord(schema.properties) ? schema.properties : {};
   return {
     ...tool,
-    description: `${tool.description}; absolute outputPath writes a local non-anonymized file and omits inline txf`,
+    description: `${tool.description}; absolute outputPath writes real-name file, omits inline txf`,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: { ...schema, properties: { ...properties, outputPath: { type: "string" } } },
   };

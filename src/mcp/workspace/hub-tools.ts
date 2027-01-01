@@ -66,7 +66,7 @@ export const HUB_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_hub_lineage",
-    description: "Return timeline, stale data, diff",
+    description: "Timeline, stale, diff",
     inputSchema: {
       type: "object",
       properties: { workspace: WORKSPACE, against: WORKSPACE, intent: INTENT_SCHEMA_PROPERTY },
