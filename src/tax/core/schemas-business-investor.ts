@@ -146,7 +146,13 @@ const OilGasPropertyInputSchema = z.object({
   costDepletionCents: zeroCents,
   adjustedBasisBeforeDepletionCents: zeroCents,
   isIndependentProducer: z.boolean().default(true),
-  percentageDepletionRatePercent: z.number().int().min(0).max(25).default(15),
+  percentageDepletionRatePercent: z
+    .number()
+    .int()
+    .min(0)
+    .max(25)
+    .default(15)
+    .describe("Oil and gas percentage depletion rate on a 0-25 whole-percentage scale (15% = 15)."),
   priorDepletionCarryforwardCents: zeroCents,
 });
 export type OilGasPropertyInput = z.infer<typeof OilGasPropertyInputSchema>;

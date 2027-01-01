@@ -26,9 +26,19 @@ export type ScheduleCDeMinimisSafeHarbor = z.infer<typeof ScheduleCDeMinimisSafe
 
 const ScheduleCPhoneInternetSchema = z.object({
   phoneAnnualCents: zeroCents,
-  phoneBusinessUsePercent: z.number().min(0).max(100).default(0),
+  phoneBusinessUsePercent: z
+    .number()
+    .min(0)
+    .max(100)
+    .default(0)
+    .describe("Business-use percentage of phone service on a 0-100 scale (60% = 60, 100% = 100)."),
   internetAnnualCents: zeroCents,
-  internetBusinessUsePercent: z.number().min(0).max(100).default(0),
+  internetBusinessUsePercent: z
+    .number()
+    .min(0)
+    .max(100)
+    .default(0)
+    .describe("Business-use percentage of internet service on a 0-100 scale (60% = 60, 100% = 100)."),
   isSecondDedicatedLine: falseBool,
 });
 export type ScheduleCPhoneInternet = z.infer<typeof ScheduleCPhoneInternetSchema>;

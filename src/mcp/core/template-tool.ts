@@ -88,7 +88,8 @@ function lookupFieldSchemas(
   const hasCompactFields = compact !== undefined && Object.keys(compact.fieldSchemas).length > 0;
   return {
     $schema: SCHEMA_URI,
-    units: "All *Cents fields are integer cents ($1 = 100); *Micros fields are micro-dollars ($1 = 1000000).",
+    units:
+      "All *Cents fields are integer cents ($1 = 100); *Micros fields are micro-dollars ($1 = 1000000); *Bps and *BasisPoints fields are integer basis points (1% = 100, 100% = 10000); *Percent fields are 0-100 percentages (20% = 20); *Ratio fields are decimal fractions (50% = 0.5); exceptions such as apportionmentRatio may exceed 1 per field schema (e.g. CO, NC, NJ, NY).",
     ...(compact
       ? {
           ...(hasCompactFields ? { conventions: full ? COMPACT_SCHEMA_CONVENTIONS : SIGNATURE_SCHEMA_CONVENTIONS } : {}),

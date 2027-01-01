@@ -28,7 +28,13 @@ const NyLocalResidencyInputSchema = z.object({
     "New York AGI for the New York City resident period: Form IT-360.1 line 20, column B (used on Form IT-215 Worksheet C for part-year NYC earned income credit; required when nycMonthsResident is 0 and eligible).",
   ),
   yonkersPartYearResident: z.boolean().optional(),
-  yonkersIncomePercentageBps: z.number().int().min(0).max(10_000).optional(),
+  yonkersIncomePercentageBps: z
+    .number()
+    .int()
+    .min(0)
+    .max(10_000)
+    .optional()
+    .describe("Part-year Yonkers income percentage in integer basis points (0-10000; 1% = 100, 50% = 5000, 100% = 10000)."),
   yonkersMonthsResident: monthCount
     .optional()
     .describe(
@@ -64,7 +70,7 @@ export const StateResidencySchema = z
       .number()
       .min(0)
       .optional()
-      .describe("Fraction of income sourced to this state (0..1; >1 allowed only for NY/NC). Omit or set 1 for full_year."),
+      .describe("Fraction of income sourced to this state (0..1; >1 allowed only for CO, NC, NJ, NY). Omit or set 1 for full_year."),
     stateSourceIncomeCents: CentsSchema.optional().describe(
       "State-sourced income in integer cents for part-year or nonresident apportionment. For North and South Carolina enter gross income before federal adjustments, leaving out Social Security, state tax refunds and US Treasury interest.",
     ),

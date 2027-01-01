@@ -49,7 +49,12 @@ const retiredMagiCents = NonNegativeCentsSchema.optional().describe("Retired and
 
 export const SharedPolicyAllocationSchema = z.object({
   month: z.number().int().min(1).max(12),
-  taxpayerAllocationBps: z.number().int().min(0).max(10_000),
+  taxpayerAllocationBps: z
+    .number()
+    .int()
+    .min(0)
+    .max(10_000)
+    .describe("Taxpayer share of shared policy allocation in integer basis points (0-10000; 1% = 100, 50% = 5000, 100% = 10000)."),
 });
 
 export const AlternativeMarriageYearSchema = z.object({
@@ -74,7 +79,13 @@ export const ScheduleHInputSchema = z.object({
   futaWagesCents: NonNegativeCentsSchema.optional(),
   maxQuarterlyFutaWagesCents: NonNegativeCentsSchema.optional(),
   futaApplies: z.boolean().optional(),
-  stateUnemploymentCreditRateBps: z.number().int().min(0).max(600).optional(),
+  stateUnemploymentCreditRateBps: z
+    .number()
+    .int()
+    .min(0)
+    .max(600)
+    .optional()
+    .describe("State unemployment credit rate in integer basis points (0-600; 1% = 100, 5.4% = 540)."),
   employees: z.array(ScheduleHHouseholdEmployeeSchema).max(200).optional(),
 });
 export type ScheduleHInput = z.infer<typeof ScheduleHInputSchema>;
