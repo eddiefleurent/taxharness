@@ -376,7 +376,7 @@ export async function importStructuredDocument(
           incomeIdentities: sink.tabularIncomeIdentities,
           rowBudget: parserBudget,
         });
-        const acquired = importAcquisitions(sink, doc, documentIndex, parsed.capitalAcquisitions, warn);
+        const acquired = importAcquisitions(sink, doc, documentIndex, parsed.capitalAcquisitions, rawDigest, warn);
         pushLots(parsed.capitalLots, "csv", retainDuplicateLots, identity);
         pushIncome(parsed.form1099Ints ?? [], parsed.form1099Divs ?? [], "csv");
         rememberStructuredDigest(

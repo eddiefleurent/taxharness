@@ -225,7 +225,8 @@ export function mergeStructuredIngest(
   }
   warnings.push(...sink.importWarnings);
   const baseAcquisitions = validBaseRecords(arr("capitalAcquisitions"), CapitalAcquisitionSchema);
-  const mergedAcquisitions = mergeCapitalAcquisitions(baseAcquisitions, sink.capitalAcquisitions ?? []);
+  const mergedAcquisitions = mergeCapitalAcquisitions(baseAcquisitions, sink.capitalAcquisitions ?? [], sink.sources);
+  warnings.push(...mergedAcquisitions.warnings);
   for (const warning of [...reconciledInts.warnings, ...reconciledDivs.warnings, ...reconciledLots.warnings]) {
     warnings.push({ filename: warning.filename, message: warning.message });
   }

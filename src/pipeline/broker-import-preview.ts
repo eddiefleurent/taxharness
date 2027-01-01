@@ -270,7 +270,9 @@ export async function previewBrokerImport(
     const parsed = CapitalAcquisitionSchema.safeParse(entry);
     return parsed.success ? [parsed.data] : [];
   });
-  const acquisitions = mergeCapitalAcquisitions(existingAcquisitions, sink.capitalAcquisitions ?? []).added;
+  const mergedAcquisitions = mergeCapitalAcquisitions(existingAcquisitions, sink.capitalAcquisitions ?? [], sink.sources);
+  warnings.push(...mergedAcquisitions.warnings.map((warning) => sanitize(warning.message)));
+  const acquisitions = mergedAcquisitions.added;
   const withLots = mergeImportedLots(input, freshLots)?.input;
   const after =
     acquisitions.length > 0
@@ -287,7 +289,7 @@ export async function previewBrokerImport(
     acquisitions,
     newCount: fresh.length,
     onReturnCount: rows.length - fresh.length,
-    otherRecordCount: sink.structured1099Ints.length + sink.structured1099Divs.length,
+    otherRecordCount: sink.structured1099Ints.length + sink.structured1099Divs.length + acquisitions.length,
     warnings,
     proceedsCents: sumSafeCents(fresh.map((row) => row.lot.proceedsCents)),
     basisCents: sumSafeCents(fresh.map((row) => row.lot.costBasisCents)),

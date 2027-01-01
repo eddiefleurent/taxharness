@@ -294,3 +294,72 @@ describe("local ingest of purchases and 1099-DA sales", () => {
     }
   });
 });
+
+describe("purchases imported into a workspace one file at a time", () => {
+  const csvOf = (account: string, cents: readonly number[], padding = "") =>
+    `Date Acquired,Asset,Quantity,Cost Basis,Exchange,Account Number\n${cents
+      .map((value) => `2023-01-05,BTC,1,${usd(value)},Coinbase,${account}`)
+      .join("\n")}\n${padding}`;
+  const costs = fc.array(fc.integer({ min: 1, max: 5_000_000 }), { minLength: 1, maxLength: 5 });
+  const account = fc.constantFrom(
+    { id: "ACCT-7781", verified: true },
+    { id: "7781", verified: false },
+    { id: "****7781", verified: false },
+    { id: "", verified: false },
+  );
+
+  async function openWorkspace() {
+    const root = tempDir();
+    await dispatchWorkspaceTool(
+      "taxharness_workspace_open",
+      { workspace: "w", create: true, taxYear: 2025, filingStatus: "single", state: "none" },
+      { root },
+    );
+    const dir = tempDir();
+    return async (name: string, content: string, dryRun = false) => {
+      const path = join(dir, name);
+      writeFileSync(path, content);
+      return payloadOf(await dispatchLocalIngestFiles({ paths: [path], workspace: "w", dryRun }, { root }));
+    };
+  }
+
+  it("counts in a dry run every purchase that the import then adds", async () => {
+    await fc.assert(
+      fc.asyncProperty(account, costs, async ({ id }, cents) => {
+        const ingest = await openWorkspace();
+        const content = csvOf(id, cents);
+        const preview = await ingest("a.csv", content, true);
+        expect(preview).toMatchObject({ newCount: 0, otherRecordCount: cents.length });
+        const applied = await ingest("a.csv", content);
+        expect(applied.counts).toMatchObject({ capitalAcquisitions: cents.length });
+        expect(await ingest("a.csv", content, true)).toMatchObject({ newCount: 0, otherRecordCount: 0 });
+      }),
+      { numRuns: 8 },
+    );
+  });
+
+  it("keeps a later file's purchases unless the account is verified, and never adds a replayed file twice", async () => {
+    await fc.assert(
+      fc.asyncProperty(account, costs, async ({ id, verified }, cents) => {
+        const ingest = await openWorkspace();
+        await ingest("a.csv", csvOf(id, cents));
+        const later = csvOf(id, cents, "\n");
+        const added = verified ? 0 : cents.length;
+        const preview = await ingest("b.csv", later, true);
+        expect(preview.otherRecordCount).toBe(added);
+        const applied = await ingest("b.csv", later);
+        expect(applied.counts).toMatchObject({ capitalAcquisitions: cents.length + added });
+        for (const payload of [preview, applied])
+          expect(JSON.stringify(payload.warnings).includes("no verified account identifier")).toBe(!verified);
+        for (const [name, content] of [
+          ["a.csv", csvOf(id, cents)],
+          ["b.csv", later],
+        ] as const) {
+          const replay = await ingest(name, content);
+          expect(replay.counts).toMatchObject({ capitalAcquisitions: cents.length + added });
+        }
+      }),
+      { numRuns: 12 },
+    );
+  });
+});
