@@ -6,7 +6,7 @@ import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { md502SubtractionLines } from "../states/md-502-field-map.js";
 import { mdUsesItemized, type ResolvedFilingStatus, resolveCheckboxStatus } from "../states/state-checkbox-maps.js";
-import { md502TaxSummary, stateLineCents, wholeDollarDigits } from "../states/state-field-map-kit.js";
+import { md502TaxSummary, ptetCreditTotalCentsOf, stateLineCents, wholeDollarDigits } from "../states/state-field-map-kit.js";
 
 type ColumnTriple = readonly [string, string, string];
 
@@ -70,21 +70,53 @@ export const MD_502X_FORM_PAGE_INDICES = [0, 1, 2, 3] as const;
 
 type Md502XColumn = Record<keyof typeof MD_502X_ROWS | "marylandTax", number>;
 
+const wholeCents = roundToWholeDollarsCents;
+
+function footToRoundedTotal<K extends string>(exactCents: Record<K, number>): { amounts: Record<K, number>; totalCents: number } {
+  let runningCents = 0;
+  let printedCents = 0;
+  const amounts = { ...exactCents };
+  for (const key in exactCents) {
+    runningCents = sumSafeCents([runningCents, exactCents[key]]);
+    const nextPrintedCents = wholeCents(runningCents);
+    amounts[key] = sumSafeCents([nextPrintedCents, -printedCents]);
+    printedCents = nextPrintedCents;
+  }
+  return { amounts, totalCents: printedCents };
+}
+
 function md502XColumn(s: StateReturnResult, r: TaxCalculationResult): Md502XColumn {
-  const { subtractions15, mdAgi } = md502SubtractionLines(s, r);
+  const { additionsTotal, additionsAndAgi, mdAgi } = md502SubtractionLines(s, r);
   const t = md502TaxSummary(s);
-  const deduction = stateLineCents(s, "17") ?? 0;
-  const eitcRefundable = stateLineCents(s, "44") ?? 0;
-  const totalRefundable = Math.max(0, sumSafeCents([t.totalTax34, -s.totalTaxCents, s.refundableCreditsCents ?? 0]));
-  const withholding = sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]);
+  const federalAgi = wholeCents(r.federal.agiCents);
+  const rawAdditions = wholeCents(additionsTotal);
+  const totalIncome = additionsTotal === 0 ? federalAgi : wholeCents(additionsAndAgi);
+  const additions = totalIncome === sumSafeCents([federalAgi, rawAdditions]) ? rawAdditions : sumSafeCents([totalIncome, -federalAgi]);
+  const mdAgiWhole = wholeCents(mdAgi);
+  const subtractions = Math.max(0, sumSafeCents([totalIncome, -mdAgiWhole]));
+  const deduction = wholeCents(stateLineCents(s, "17") ?? 0);
+  const netIncome = Math.max(0, sumSafeCents([mdAgiWhole, -deduction]));
+  const eitcRefundableRaw = stateLineCents(s, "44") ?? 0;
+  const totalRefundableRaw = Math.max(0, sumSafeCents([t.totalTax34, -s.totalTaxCents, s.refundableCreditsCents ?? 0]));
+  const remainingRefundableRaw = Math.max(0, sumSafeCents([totalRefundableRaw, -eitcRefundableRaw]));
+  const passThroughPaymentsRaw = Math.max(0, Math.min(ptetCreditTotalCentsOf(s), remainingRefundableRaw));
+  const refundableCreditsRaw = Math.max(0, sumSafeCents([remainingRefundableRaw, -passThroughPaymentsRaw]));
+  const { amounts: payments, totalCents: totalPayments } = footToRoundedTotal({
+    withholding: sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]),
+    passThroughPayments: passThroughPaymentsRaw,
+    refundableEitc: eitcRefundableRaw,
+    refundableCredits: refundableCreditsRaw,
+    nonresidentWithholding: 0,
+    estimatedPayments: s.estimatedPaymentsCents,
+  });
   return {
-    federalAgi: r.federal.agiCents,
-    additions: 0,
-    totalIncome: r.federal.agiCents,
-    subtractions: subtractions15,
-    mdAgi,
+    federalAgi,
+    additions,
+    totalIncome,
+    subtractions,
+    mdAgi: mdAgiWhole,
     deduction,
-    netIncome: Math.max(0, sumSafeCents([mdAgi, -deduction])),
+    netIncome,
     exemption: stateLineCents(s, "19") ?? 0,
     taxableIncome: s.taxableIncomeCents,
     marylandTax: t.bracket,
@@ -97,17 +129,10 @@ function md502XColumn(s: StateReturnResult, r: TaxCalculationResult): Md502XColu
     totalTax: t.totalTax34,
     contributions: 0,
     totalWithContributions: t.totalTax34,
-    withholding,
-    estimatedPayments: s.estimatedPaymentsCents,
-    nonresidentWithholding: 0,
-    refundableEitc: eitcRefundable,
-    passThroughPayments: 0,
-    refundableCredits: Math.max(0, sumSafeCents([totalRefundable, -eitcRefundable])),
-    totalPayments: sumSafeCents([withholding, s.estimatedPaymentsCents, totalRefundable]),
+    ...payments,
+    totalPayments,
   };
 }
-
-const wholeCents = roundToWholeDollarsCents;
 
 function columnText(original: number, corrected: number): [string, string, string] {
   const a = wholeCents(original);
