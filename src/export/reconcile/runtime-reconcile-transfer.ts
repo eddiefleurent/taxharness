@@ -1,3 +1,4 @@
+import { form8962ExcessAptcRepaymentLine } from "../../tax/core/index.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import {
@@ -99,7 +100,7 @@ export function supportingTransferPairs(f: Federal): TransferPair[] {
     add("Form 8962", "24", f.form8962.totalPtcCents, "form8962_mismatch");
     add("Form 8962", "25", f.form8962.totalAptcCents, "form8962_mismatch");
     add("Form 8962", "26 (Sch 3 L9)", f.netPremiumTaxCreditCents, "form8962_mismatch");
-    add("Form 8962", "29 (Sch 2 L1a)", f.excessAptcRepaymentCents, "form8962_mismatch");
+    add("Form 8962", `${form8962ExcessAptcRepaymentLine(f.taxYear)} (Sch 2 L1a)`, f.excessAptcRepaymentCents, "form8962_mismatch");
   }
   if (breaks.adoptionNonrefundableCreditCents !== 0) {
     add("Form 8839", "18a (Sch 3 L6c)", breaks.adoptionNonrefundableCreditCents, "form8839_mismatch");
@@ -111,7 +112,7 @@ export function supportingTransferPairs(f: Federal): TransferPair[] {
   nz1040("30 (Form 8839 L13)", breaks.adoptionRefundableCreditCents);
   for (const entry of sch3.paymentLines) nz1040(entry.line, entry.amountCents, "schedule_3_mismatch");
   nz1040("31", sch3.paymentsTotalCents);
-  nz1040("32", form1040Line32OtherPaymentsCents(f));
+  nz1040(f1040Lines.otherPayments, form1040Line32OtherPaymentsCents(f));
   for (const entry of sch2.partTwoLines) nz1040(entry.line, entry.amountCents, "schedule_2_mismatch");
   nz1040("23", sch2.partTwoTotalCents, "schedule_2_mismatch");
 

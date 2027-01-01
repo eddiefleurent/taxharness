@@ -1,3 +1,4 @@
+import { form8962ExcessAptcRepaymentLine } from "../tax/core/index.js";
 import { formatUsd, sumSafeCents } from "../tax/core/money.js";
 import type { TaxCalculationResult } from "../tax/engine.js";
 import {
@@ -147,7 +148,12 @@ export function buildFilingTransferSheet(res: TaxCalculationResult, options?: { 
     add("Form 8962", "24", "Premium tax credit", f.form8962.totalPtcCents);
     add("Form 8962", "25", "Advance premium tax credit", f.form8962.totalAptcCents);
     add("Form 8962", "26 (Sch 3 L9)", "Net premium tax credit", f.netPremiumTaxCreditCents);
-    add("Form 8962", "29 (Sch 2 L1a)", "Excess advance credit repayment", f.excessAptcRepaymentCents);
+    add(
+      "Form 8962",
+      `${form8962ExcessAptcRepaymentLine(f.taxYear)} (Sch 2 L1a)`,
+      "Excess advance credit repayment",
+      f.excessAptcRepaymentCents,
+    );
   }
   if (breaks.adoptionNonrefundableCreditCents !== 0) {
     add("Form 8839", "18a (Sch 3 L6c)", "Nonrefundable adoption credit", breaks.adoptionNonrefundableCreditCents);
@@ -162,12 +168,12 @@ export function buildFilingTransferSheet(res: TaxCalculationResult, options?: { 
   f1040Nz("30 (Form 8839 L13)", "Refundable adoption credit", breaks.adoptionRefundableCreditCents);
   for (const entry of sch3.paymentLines) f1040Nz(entry.line, entry.label, entry.amountCents);
   f1040Nz("31", "Schedule 3 payments", sch3.paymentsTotalCents);
-  f1040Nz("32", "Other payments and refundable credits", form1040Line32OtherPaymentsCents(f));
+  f1040Nz(f1040Lines.otherPayments, "Other payments and refundable credits", form1040Line32OtherPaymentsCents(f));
   f1040("25d", "Total withholding", f.totalWithheldCents);
   f1040("26", "Estimated tax payments", f.estimatedPaymentsCents);
   for (const entry of sch2.partTwoLines) f1040Nz(entry.line, entry.label, entry.amountCents);
   f1040Nz("23", "Other taxes (Schedule 2, line 21)", sch2.partTwoTotalCents);
-  f1040("24", "Total Federal tax", f.totalTaxCents);
+  f1040(f1040Lines.totalTax, "Total Federal tax", f.totalTaxCents);
   f1040("33", "Total Federal payments & withholding", f.totalPaymentsCents);
   const balance = form1040BalanceLines(f);
   if (balance.balanceCents >= 0) f1040("34", "Federal overpayment", balance.overpaymentCents);

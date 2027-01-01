@@ -1,3 +1,4 @@
+import { form1040LineLabels } from "../core/index.js";
 import { sumSafeCents } from "../core/money.js";
 import { form1040Line32OtherPaymentsCents, scheduleThreePaymentsCents } from "../family-filing-readiness.js";
 import { form1040Line38PenaltyCents } from "../form-1040-balance.js";
@@ -260,12 +261,13 @@ export function buildSupplementalFederalLines(ctx: Ctx): LineProvenance[] {
     fed.netPremiumTaxCreditCents !== 0 ? "input.form8962" : "input.w2s",
     "Form 1040 line 31; Schedule 3 line 15",
   );
+  const otherPaymentsLine = form1040LineLabels(fed.taxYear).otherPayments;
   add1040(
-    "32",
+    otherPaymentsLine,
     "Other payments and refundable credits",
     form1040Line32OtherPaymentsCents(fed),
     fed.netPremiumTaxCreditCents !== 0 ? "input.form8962" : "input.w2s",
-    "Form 1040 line 32",
+    `Form 1040 line ${otherPaymentsLine}`,
   );
   const penalty = form1040Line38PenaltyCents(fed);
   if (penalty > 0)

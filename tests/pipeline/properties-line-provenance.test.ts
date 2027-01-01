@@ -66,7 +66,7 @@ describe("per-line provenance trace", () => {
           [f1040.deduction]: f.deductionCents,
           "15": f.taxableIncomeCents,
           "16": f.incomeTaxCents,
-          "24": f.totalTaxCents,
+          [f1040.totalTax]: f.totalTaxCents,
           "25c": f.additionalMedicareWithheldCents,
           "25d": f.totalWithheldCents,
           "33": f.totalPaymentsCents,
