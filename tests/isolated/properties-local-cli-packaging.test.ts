@@ -409,16 +409,17 @@ describe("local CLI packaging and package-root path resolution", () => {
     const subcommand = await runStdio([SERVER_SCRIPT, "mcp", "--tool-mode", "full", "--no-ui-bridge"], frames);
     expect(subcommand.exitCode).toBe(0);
     expect(subcommand.stderr).toBe("");
-    const responses: unknown[] = subcommand.stdout
+    const responses: Array<Record<string, unknown>> = subcommand.stdout
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line));
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(responses).toHaveLength(4);
-    expect(responses[0]).toMatchObject({ id: null, error: { code: -32600 } });
-    expect(responses[1]).toMatchObject({ id: 2, error: { code: -32022 } });
-    expect(responses[2]).toMatchObject({ id: 3, result: { ttlMs: 3600000 } });
-    expect(responses[2]).toHaveProperty("result.tools.length", 36);
-    expect(responses[3]).toMatchObject({ id: 4, result: { isError: true } });
+    const byId = new Map(responses.map((response) => [response.id, response]));
+    expect(byId.get(null)).toMatchObject({ id: null, error: { code: -32600 } });
+    expect(byId.get(2)).toMatchObject({ id: 2, error: { code: -32022 } });
+    expect(byId.get(3)).toMatchObject({ id: 3, result: { ttlMs: 3600000 } });
+    expect(byId.get(3)).toHaveProperty("result.tools.length", 36);
+    expect(byId.get(4)).toMatchObject({ id: 4, result: { isError: true } });
 
     const directCompact = await runStdio(
       [MCP_BIN_SCRIPT, "--no-ui-bridge"],
@@ -434,13 +435,14 @@ describe("local CLI packaging and package-root path resolution", () => {
     );
     expect(directCompact.exitCode).toBe(0);
     expect(directCompact.stderr).toBe("");
-    const compactResponses: unknown[] = directCompact.stdout
+    const compactResponses: Array<Record<string, unknown>> = directCompact.stdout
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line));
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(compactResponses).toHaveLength(2);
-    expect(compactResponses[0]).toHaveProperty("result.tools.length", 3);
-    expect(JSON.stringify(compactResponses[0])).not.toMatch(/"ui"/);
-    expect(compactResponses[1]).toMatchObject({ id: 2, result: { isError: true } });
+    const compactById = new Map(compactResponses.map((response) => [response.id, response]));
+    expect(compactById.get(1)).toHaveProperty("result.tools.length", 3);
+    expect(JSON.stringify(compactById.get(1))).not.toMatch(/"ui"/);
+    expect(compactById.get(2)).toMatchObject({ id: 2, result: { isError: true } });
   }, 30_000);
 });

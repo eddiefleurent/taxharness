@@ -583,16 +583,17 @@ describe("TaxHarness local MCP server", () => {
       const exchange = await runStdioExchange(lines, opts);
       expect(exchange.exitCode).toBe(0);
       expect(exchange.stderr).toBe("");
-      const responses: unknown[] = exchange.stdout
+      const responses: Array<Record<string, unknown>> = exchange.stdout
         .trim()
         .split("\n")
-        .map((line) => JSON.parse(line));
-      expect(responses[0]).toHaveProperty("result.tools.length", 36);
-      expect(JSON.stringify(responses[0])).not.toContain("taxharness_ui_bridge_");
-      expect(responses.slice(1, 3)).toEqual(
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const byId = new Map(responses.map((response) => [response.id, response]));
+      expect(byId.get(1)).toHaveProperty("result.tools.length", 36);
+      expect(JSON.stringify(byId.get(1))).not.toContain("taxharness_ui_bridge_");
+      expect([byId.get(2), byId.get(3)]).toEqual(
         [2, 3].map((id) => expect.objectContaining({ id, result: expect.objectContaining({ isError: true }) })),
       );
-      expect(JSON.stringify(responses.slice(3))).not.toContain("taxharness_ui_bridge_");
+      expect(JSON.stringify([byId.get(4), byId.get(5)])).not.toContain("taxharness_ui_bridge_");
     }
   });
 });

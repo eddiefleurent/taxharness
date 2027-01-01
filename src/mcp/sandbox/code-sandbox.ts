@@ -78,6 +78,8 @@ export function runCodeInWorker(
   const effectiveLimits: CodeLimits = { ...limits, maxCalls, timeoutMs };
   return new Promise((resolve) => {
     const worker = new Worker(new URL("./code-worker.ts", import.meta.url), workerOptionsFor(effectiveLimits));
+    const cancelBuffer = new SharedArrayBuffer(4);
+    const cancelFlag = new Int32Array(cancelBuffer);
     const controller = new AbortController();
     const calls: { name: string; ok: boolean }[] = [];
     const active = new Set<Promise<void>>();
@@ -90,6 +92,7 @@ export function runCodeInWorker(
     const finish = (buildResult: () => McpToolCallResult) => {
       if (finished) return;
       finished = true;
+      Atomics.store(cancelFlag, 0, 1);
       callQueue.length = 0;
       clearTimeout(timer);
       signal?.removeEventListener("abort", onParentAbort);
@@ -214,6 +217,6 @@ export function runCodeInWorker(
       stopped(isMemoryExhaustionError(error) ? MEMORY_LIMIT_ERROR : SCRIPT_FAILED_ERROR);
     });
     worker.on("exit", () => stopped("Script failed."));
-    worker.postMessage({ type: "run", code, limits: effectiveLimits });
+    worker.postMessage({ type: "run", code, limits: effectiveLimits, cancelBuffer });
   });
 }
