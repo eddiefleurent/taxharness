@@ -57,9 +57,9 @@ function uniqueRows(rows: PacketLine[]) {
 function canonical<T extends PacketLine>(row: T, year: number | undefined): T {
   if (row.form !== "Form 1040" || !year || year < 2025) return row;
   const line = new Map([
-    ["7a", "7"],
-    ["11a", "11"],
-    ["12e", "12"],
+    ["7", "7a"],
+    ["11", "11a"],
+    ["12", "12e"],
   ]).get(row.line);
   return line ? { ...row, line } : row;
 }
@@ -80,7 +80,7 @@ function worksheetFor(row: PacketLine, values: Map<string, number | null>, repla
     return (floor && total < 0n ? 0n : total) === BigInt(replay) ? `${row.form} ${a}${sign === 1 ? " + " : " − "}${b}` : null;
   };
   if (row.form === "Form 1040") {
-    if (row.line === "11") return verify("9", "10", -1);
+    if (row.line === "11" || row.line === "11a") return verify("9", "10", -1);
     if (row.line === "34") return verify("33", "24", -1, true);
     if (noPenalty && row.line === "37") return verify("24", "33", -1, true);
   }
