@@ -6,8 +6,8 @@ import {
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "../../pipeline/dedupe-lots.js";
 import { isCorrectedDraftRecord, reconcileCrossBatchKind, withCorrectedDedupKey } from "../../pipeline/draft-lifecycle-merge.js";
 import { carryDroppedLotWithholding, LOT_WITHHOLDING_CONFLICT_MESSAGE } from "../../pipeline/lot-withholding-merge.js";
-import { uniqueId } from "../../pipeline/return-merge.js";
-import { maskedCopyOf } from "../../redaction/index.js";
+import { maskedLotMatcher } from "../../pipeline/masked-lot-key.js";
+import { RECORD_KEYS, uniqueId } from "../../pipeline/return-merge.js";
 import type { CapitalLot } from "../../tax/core/schemas.js";
 
 interface SubmittedLotState {
@@ -95,22 +95,41 @@ export function mergeSubmittedLots(
     rows.push(id !== lot.id ? { ...lot, id } : lot);
   };
   const warnedExisting = new Set<object>();
+  const submitted = new Set(incoming);
+  const submittedLots = states.flatMap((state) => state.extracted.filter(isSubmittedLot));
+  const lotMatcher = maskedLotMatcher(existing, submittedLots, submittedLotKey, RECORD_KEYS.capitalLots);
+  const foldedKeyOf = (lot: CapitalLot) => lotMatcher.keyOf(lot);
+  const stripCorrected = ({ corrected: _c, ...rest }: CapitalLot) => rest;
+  const hasCorrected = existing.some(isCorrectedDraftRecord) || submittedLots.some(isCorrectedDraftRecord);
+  const correctedReplayMatcher = hasCorrected
+    ? maskedLotMatcher(
+        existing.filter(isCorrectedDraftRecord).map(stripCorrected),
+        submittedLots.filter(isCorrectedDraftRecord).map(stripCorrected),
+        structuredLotKey,
+        RECORD_KEYS.capitalLots,
+      )
+    : null;
+  const replayKeyOf = (lot: CapitalLot) =>
+    correctedReplayMatcher && isCorrectedDraftRecord(lot)
+      ? JSON.stringify([correctedReplayMatcher.keyOf(stripCorrected(lot)), "corrected"])
+      : foldedKeyOf(lot);
   const existingVerifiedCount = new Map<string, number>();
   const existingByProvenance = new Map<string, number>();
   const existingProvenancesByKey = new Map<string, Set<string | null>>();
   for (const row of existing) {
-    const key = submittedLotKey(row);
-    if (hasVerifiedLotIdentity(row)) existingVerifiedCount.set(key, (existingVerifiedCount.get(key) ?? 0) + 1);
+    const exactKey = submittedLotKey(row);
+    const foldedKey = foldedKeyOf(row);
+    const replayKey = replayKeyOf(row);
+    if (hasVerifiedLotIdentity(row)) existingVerifiedCount.set(exactKey, (existingVerifiedCount.get(exactKey) ?? 0) + 1);
     const prov = lotProvenancePrefix(row.id);
     if (prov !== null) {
-      const provKey = JSON.stringify([prov, key]);
+      const provKey = JSON.stringify([prov, replayKey]);
       existingByProvenance.set(provKey, (existingByProvenance.get(provKey) ?? 0) + 1);
     }
-    const provs = existingProvenancesByKey.get(key) ?? new Set<string | null>();
+    const provs = existingProvenancesByKey.get(foldedKey) ?? new Set<string | null>();
     provs.add(prov);
-    existingProvenancesByKey.set(key, provs);
+    existingProvenancesByKey.set(foldedKey, provs);
   }
-  const submitted = new Set(incoming);
   const inExistingDoc = (prov: string | null, lotKey: string) =>
     prov !== null ? (existingByProvenance.get(JSON.stringify([prov, lotKey])) ?? 0) : 0;
   const docCounts = new Map<string, number>();
@@ -123,25 +142,24 @@ export function mergeSubmittedLots(
     const docKey = state.pathDigest ?? `single:${index}`;
     const incomingProv = state.pathDigest ? state.pathDigest.slice(0, 16) : null;
     const entries = state.extracted.filter(isSubmittedLot).map((row) => {
-      const key = submittedLotKey(row);
-      const count = bump(JSON.stringify([docKey, key]));
-      const maskedLot = maskedCopyOf(row);
-      const maskedKey = maskedLot && submittedLotKey(maskedLot);
-      const maskedCount = bump(JSON.stringify([docKey, "masked", maskedKey]));
-      const isSameDocReplay = count <= inExistingDoc(incomingProv, key);
-      const isMaskedReplay = maskedKey !== undefined && maskedCount <= inExistingDoc(incomingProv, maskedKey);
-      return { row, key, count, maskedLot, maskedKey, isSameDocReplay, isMaskedReplay };
+      const exactKey = submittedLotKey(row);
+      const foldedKey = foldedKeyOf(row);
+      const replayKey = replayKeyOf(row);
+      const exactCount = bump(JSON.stringify([docKey, "exact", exactKey]));
+      const replayCount = bump(JSON.stringify([docKey, "replay", replayKey]));
+      const isSameDocReplay = replayCount <= inExistingDoc(incomingProv, replayKey);
+      return { row, exactKey, foldedKey, exactCount, isSameDocReplay };
     });
     return { state, docKey, incomingProv, entries };
   });
   const supersedingCorrectedScopes = collectSupersedingCorrectedLotScopes({
     existingCountByKey: existingVerifiedCount,
     incoming: statePlans.flatMap((plan) => plan.entries),
-    keyOf: (item) => item.key,
+    keyOf: (item) => item.exactKey,
     parsedOf: (item) => item.row,
     isCorrected: (item) => isCorrectedDraftRecord(item.row),
-    isExcluded: (item) => item.isSameDocReplay || item.isMaskedReplay,
-    countOf: (item) => item.count,
+    isExcluded: (item) => item.isSameDocReplay,
+    countOf: (item) => item.exactCount,
     includeUnverified: (_parsed, item) => !hasVerifiedLotIdentity(item.row),
   });
   const incomingVerifiedSeen = new Map<string, number>();
@@ -152,53 +170,50 @@ export function mergeSubmittedLots(
     let unverifiedKept = 0;
     const priorRowCount = rows.length;
     const droppedLots: CapitalLot[] = [];
-    for (const { row, key, count, maskedLot, maskedKey, isSameDocReplay, isMaskedReplay } of entries) {
-      const inOtherDoc = (lotKey: string) =>
-        [...(existingProvenancesByKey.get(lotKey) ?? [])].some((prov) => prov === null || prov !== incomingProv);
-      const matchesMaskedOther = maskedKey !== undefined && inOtherDoc(maskedKey);
+    for (const { row, exactKey, foldedKey, exactCount, isSameDocReplay } of entries) {
+      const inOtherDoc = [...(existingProvenancesByKey.get(foldedKey) ?? [])].some((prov) => prov === null || prov !== incomingProv);
+      const priorDocs = seenDocsByKey.get(foldedKey);
+      const matchesEarlierDoc = priorDocs !== undefined && [...priorDocs].some((prior) => prior !== docKey);
       const supersedesPriorCorrected =
         !isSameDocReplay &&
-        !isMaskedReplay &&
         isCorrectedDraftRecord(row) &&
         hasCompatibleCorrectedScope(capitalLotSupersessionScope(row), supersedingCorrectedScopes);
+      const matchesExistingOther = inOtherDoc && !supersedesPriorCorrected;
       if (hasVerifiedLotIdentity(row)) {
-        if (isSameDocReplay || isMaskedReplay) {
-          droppedLots.push(isSameDocReplay ? row : (maskedLot ?? row));
+        if (isSameDocReplay) {
+          droppedLots.push(row);
           continue;
         }
-        const dupIncoming = count <= (incomingVerifiedSeen.get(key) ?? 0);
-        const dupExisting = count <= (existingVerifiedCount.get(key) ?? 0);
+        const dupIncoming = exactCount <= (incomingVerifiedSeen.get(exactKey) ?? 0);
+        const dupExisting = exactCount <= (existingVerifiedCount.get(exactKey) ?? 0);
         if (dupIncoming || (dupExisting && !supersedesPriorCorrected)) {
           verifiedDropped++;
           droppedLots.push(row);
           continue;
         }
-        incomingVerifiedSeen.set(key, Math.max(incomingVerifiedSeen.get(key) ?? 0, count));
+        incomingVerifiedSeen.set(exactKey, Math.max(incomingVerifiedSeen.get(exactKey) ?? 0, exactCount));
         pushLot(row);
-        if (matchesMaskedOther && !supersedesPriorCorrected) {
+        if (foldedKey !== exactKey && (matchesEarlierDoc || matchesExistingOther)) {
           maskedKept++;
-          warnedExisting.add(row);
+          if (matchesExistingOther) warnedExisting.add(row);
         }
       } else {
-        if (isSameDocReplay || isMaskedReplay) {
-          droppedLots.push(isSameDocReplay ? row : (maskedLot ?? row));
+        if (isSameDocReplay) {
+          droppedLots.push(row);
           continue;
         }
         pushLot(row);
-        const priorDocs = seenDocsByKey.get(key);
-        const matchesEarlierDoc = priorDocs !== undefined && [...priorDocs].some((prior) => prior !== docKey);
-        const matchesExistingOther = (inOtherDoc(key) || matchesMaskedOther) && !supersedesPriorCorrected;
         if (matchesEarlierDoc || matchesExistingOther) {
-          if (isMaskedAccountId(row.accountId)) maskedKept++;
+          if (isMaskedAccountId(row.accountId) || foldedKey !== exactKey) maskedKept++;
           else unverifiedKept++;
           if (matchesExistingOther) warnedExisting.add(row);
         }
       }
-      const docs = seenDocsByKey.get(key) ?? new Set<string>();
+      const docs = seenDocsByKey.get(foldedKey) ?? new Set<string>();
       docs.add(docKey);
-      seenDocsByKey.set(key, docs);
+      seenDocsByKey.set(foldedKey, docs);
     }
-    const { conflicts } = carryDroppedLotWithholding(rows, priorRowCount, droppedLots, submittedLotKey);
+    const { conflicts } = carryDroppedLotWithholding(rows, priorRowCount, droppedLots, replayKeyOf);
     if (conflicts > 0) {
       warnings?.push({
         code: "duplicate_lot",
