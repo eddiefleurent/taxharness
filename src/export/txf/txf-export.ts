@@ -5,7 +5,7 @@ import { stripContactPii } from "../contact-pii.js";
 import { txfCostBasisCents } from "../federal/txf-capital-amounts.js";
 import { reconcileTxfExport } from "../reconcile/runtime-reconcile.js";
 import type { TxfRecord } from "./txf-record.js";
-import { buildCategorizedTxfRecords, type CategorizedTxfRecords } from "./txf-records.js";
+import { buildCategorizedTxfRecords, type CategorizedTxfRecords, type TxfRecordBuildOptions } from "./txf-records.js";
 
 export { txfCostBasisCents };
 
@@ -61,12 +61,13 @@ function renderRecord(record: TxfRecord): string[] {
 export function categorizedTxfRecords(
   rawInput: TaxReturnInput,
   result?: TaxCalculationResult,
+  options?: TxfRecordBuildOptions,
 ): { input: TaxReturnInput; recordsByCategory: CategorizedTxfRecords } {
-  return buildCategorizedTxfRecords(rawInput, result, safeLabel);
+  return buildCategorizedTxfRecords(rawInput, result, safeLabel, options);
 }
 
-export function exportTxf(rawInput: TaxReturnInput, result?: TaxCalculationResult): string {
-  const { input, recordsByCategory } = categorizedTxfRecords(rawInput, result);
+export function exportTxf(rawInput: TaxReturnInput, result?: TaxCalculationResult, options?: TxfRecordBuildOptions): string {
+  const { input, recordsByCategory } = categorizedTxfRecords(rawInput, result, options);
   const records = [
     ...recordsByCategory.form_1099_int,
     ...recordsByCategory.form_1099_div,

@@ -11,7 +11,7 @@ export function withLocalOutputPathSchema(tool: McpToolDefinition): McpToolDefin
   const properties = isRecord(schema.properties) ? schema.properties : {};
   return {
     ...tool,
-    description: `${tool.description}; absolute outputPath creates new file`,
+    description: `${tool.description}; absolute outputPath writes a local non-anonymized file and omits inline txf`,
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: { ...schema, properties: { ...properties, outputPath: { type: "string" } } },
   };
@@ -30,7 +30,7 @@ export function dispatchLocalTxfWithOutputPath(rawArgs: Record<string, unknown>)
   const { outputPath, ...args } = rawArgs;
   const checked = validateLocalFilePath(outputPath, "outputPath");
   if (!checked.ok) return toolResult({ error: checked.error }, true);
-  const result = dispatchToolCall("taxharness_txf", args, LOCAL_COMPLEXITY_LIMITS);
+  const result = dispatchToolCall("taxharness_txf", args, LOCAL_COMPLEXITY_LIMITS, { txfInput: "local-file" });
   if (result.isError || !isRecord(result.structuredContent)) return result;
   const txf = result.structuredContent.txf;
   if (typeof txf !== "string") return toolResult({ error: "TXF export did not produce a file body." }, true);
@@ -40,5 +40,7 @@ export function dispatchLocalTxfWithOutputPath(rawArgs: Record<string, unknown>)
   } catch (err) {
     return toolResult({ error: writeError(err) }, true);
   }
-  return toolResult({ ...result.structuredContent, path: checked.path, bytes: bytes.byteLength });
+  const responsePayload = { ...result.structuredContent };
+  delete responsePayload.txf;
+  return toolResult({ ...responsePayload, path: checked.path, bytes: bytes.byteLength });
 }

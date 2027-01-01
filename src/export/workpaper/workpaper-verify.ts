@@ -22,7 +22,7 @@ import { isSafeEntryPath, readCanonicalZip } from "./workpaper-zip.js";
 const ManifestSchema = z
   .object({
     kind: z.literal(WORKPAPER_BUNDLE_KIND),
-    schemaVersion: z.union([z.literal(1), z.literal(WORKPAPER_SCHEMA_VERSION)]),
+    schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(WORKPAPER_SCHEMA_VERSION)]),
     mode: z.enum(["full", "redacted"]),
     taxYear: z.number().int(),
     filingStatus: z.string(),
@@ -30,6 +30,7 @@ const ManifestSchema = z
     engine: z.object({ name: z.literal("taxharness"), calculation: z.literal("calculateReturn") }).strict(),
     snapshotFormat: z.union([
       z.literal(`${WORKPAPER_SNAPSHOT_FORMAT}/1`),
+      z.literal(`${WORKPAPER_SNAPSHOT_FORMAT}/2`),
       z.literal(`${WORKPAPER_SNAPSHOT_FORMAT}/${WORKPAPER_SCHEMA_VERSION}`),
     ]),
     entries: z

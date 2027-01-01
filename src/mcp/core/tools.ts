@@ -6,7 +6,7 @@ import { buildCalculationReceipts, form1040BalanceLines } from "../../tax/index.
 import type { ApportionedStateReturn, StateReturnResult } from "../../tax/states/client.js";
 import { compactReceiptBundle, compactReceiptFields } from "./compact-receipts.js";
 import { CROSS_CHECK_TOOL, dispatchCrossCheck } from "./cross-check-tool.js";
-import { dispatchExportToolCall, EXPORT_TOOLS } from "./export-tools.js";
+import { dispatchExportToolCall, EXPORT_TOOLS, type ExportToolDispatchOptions } from "./export-tools.js";
 import {
   findUnknownKeys,
   mcpReturnWarnings,
@@ -305,7 +305,12 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
 
 const MCP_TOOL_NAMES = MCP_TOOLS.map((tool) => tool.name);
 
-export function dispatchToolCall(name: string, rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult {
+export function dispatchToolCall(
+  name: string,
+  rawArgs: unknown,
+  limits?: ComplexityLimits,
+  options?: ExportToolDispatchOptions,
+): McpToolCallResult {
   if (complexityParts(name, rawArgs).some((part) => exceedsComplexityLimits(part, limits)))
     return toolResult({ error: "Input exceeds maximum allowed length or complexity limits." }, true);
   const intentCheck = validateIntent(rawArgs);
@@ -330,7 +335,7 @@ export function dispatchToolCall(name: string, rawArgs: unknown, limits?: Comple
     default:
       if (REASONING_TOOL_NAMES.has(name)) return dispatchReasoningTool(name, rawArgs, limits, false);
       return (
-        dispatchExportToolCall(name, rawArgs, limits) ??
+        dispatchExportToolCall(name, rawArgs, limits, options) ??
         unknownTaxharnessToolError(name, MCP_TOOL_NAMES, "Use tools/list to find exact tool names.")
       );
   }
