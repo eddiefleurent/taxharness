@@ -20,6 +20,7 @@ export type StateSnapshot = {
   totalTaxCents: number;
   refundCents: number;
   amountOwedCents: number;
+  refundOrOwedCents: number;
 };
 export type PlanSnapshot = {
   readyToFile: boolean;
@@ -179,12 +180,13 @@ function federalSnapshot(values: Omit<FederalSnapshot, "refundCents" | "amountOw
   return { ...values, refundCents: Math.max(0, refundOrOwedCents), amountOwedCents: Math.max(0, -refundOrOwedCents) };
 }
 const stateSnapshots = (states: readonly StateSnapshot[]): StateSnapshot[] =>
-  states.map(({ code, taxableIncomeCents, totalTaxCents, refundCents, amountOwedCents }) => ({
+  states.map(({ code, taxableIncomeCents, totalTaxCents, refundCents, amountOwedCents, refundOrOwedCents }) => ({
     code,
     taxableIncomeCents,
     totalTaxCents,
     refundCents,
     amountOwedCents,
+    refundOrOwedCents,
   }));
 function planSnapshot(plan: ParityPlan): PlanSnapshot {
   const optionEligibility: Record<string, boolean> = {};
@@ -237,7 +239,7 @@ export function runUiPath(input: TaxReturnInputDraft): ParitySnapshot {
       },
       f.refundOrOwedCents,
     ),
-    states: stateSnapshots(states),
+    states: stateSnapshots(states.map((state) => ({ ...state, refundOrOwedCents: state.refundCents - state.amountOwedCents }))),
     readinessStatus: readiness.status,
     blockerCodes,
     validationBlockerCodes: blockerCodes,

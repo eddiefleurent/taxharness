@@ -93,6 +93,7 @@ async function assertEditorResult(
       estimatedPaymentsCents: state.estimatedPaymentsCents,
       refundCents: state.refundCents,
       amountOwedCents: state.amountOwedCents,
+      refundOrOwedCents: state.refundCents - state.amountOwedCents,
       ...("residency" in state && "apportionmentRatio" in state && "otherStateTaxCreditCents" in state
         ? {
             residency: state.residency,
