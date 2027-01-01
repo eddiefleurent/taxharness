@@ -61,3 +61,18 @@ export const prePtetPairChecks = (taxField: string, payField: string): StateFiel
   { field: taxField, expectedCents: prePtetTaxExpected },
   { field: payField, expectedCents: prePtetPaymentsExpected },
 ];
+
+const absorbedRefundableAddbackCents = (s: StateReturnResult): number =>
+  Math.max(s.absorbedRefundableCreditsCents ?? 0, ptetCreditAppliedCentsOf(s));
+
+const preRefundableTaxCents = (s: StateReturnResult): number => sumSafeCents([s.totalTaxCents, absorbedRefundableAddbackCents(s)]);
+
+const preRefundableTaxExpected: StateFieldReconcileCheck["expectedCents"] = (_i, s) => preRefundableTaxCents(s);
+
+const preRefundablePaymentsExpected: StateFieldReconcileCheck["expectedCents"] = (_i, s) =>
+  sumSafeCents([statePaymentsTotal(s), absorbedRefundableAddbackCents(s)]);
+
+export const preRefundablePairChecks = (taxField: string, payField: string): StateFieldReconcileCheck[] => [
+  { field: taxField, expectedCents: preRefundableTaxExpected },
+  { field: payField, expectedCents: preRefundablePaymentsExpected },
+];

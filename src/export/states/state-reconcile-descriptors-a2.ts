@@ -6,7 +6,7 @@ import { MD_502_FIELDS } from "./md-502-field-map.js";
 import { OR_40_FIELDS } from "./or-field-map.js";
 import { stateLineCents } from "./state-field-map-kit.js";
 import type { StateReconciliationDescriptor } from "./state-pdf-plan.js";
-import { prePtetPairChecks, prePtetPaymentsExpected, prePtetTaxExpected } from "./state-ptet-export.js";
+import { prePtetPairChecks, prePtetPaymentsExpected, prePtetTaxExpected, preRefundablePairChecks } from "./state-ptet-export.js";
 import { KS_K40_PYNR_FIELDS } from "./state-reconcile-descriptors-c.js";
 import {
   AR_AR1000F_OSTC_FIELDS,
@@ -169,7 +169,7 @@ export const STATE_RECONCILE_DESCRIPTORS_A2 = {
     estimated: OR_40_FIELDS.estimated35,
     refund: OR_40_FIELDS.netRefund53,
     owed: OR_40_FIELDS.amountOwed46,
-    extra: prePtetPairChecks(OR_40_FIELDS.taxAfterCredits31, OR_40_FIELDS.totalPayments40),
+    extra: preRefundablePairChecks(OR_40_FIELDS.taxAfterCredits31, OR_40_FIELDS.totalPayments40),
     radios: STATE_RADIO_CHECKS.or_40,
   }),
   ar_ar1000f: std({
