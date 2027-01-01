@@ -6,7 +6,7 @@ import { isRecord, mergeInputs, same } from "../../workspace/three-way-merge.js"
 import type { McpToolCallResult } from "../core/protocol.js";
 import { toolResult } from "../core/result.js";
 import { exceedsComplexityLimits } from "../core/sanitize.js";
-import { appendWorkspaceEdit, inputAfterEdit } from "./binding.js";
+import { appendWorkspaceEdit, hubTaxYearForWorkspace, inputAfterEdit } from "./binding.js";
 import { evaluateWorkspaceInput } from "./eval.js";
 import { loadEffectiveWorkspaceInput } from "./sidecar.js";
 import { deltaPayload, loadWorkspace, statusPayload, type WorkspaceLoaded } from "./tools.js";
@@ -75,6 +75,9 @@ function editOnce(
   }
   const after = evaluateWorkspaceInput(candidate);
   if (!after.ok) return fail("Edit rejected; workspace unchanged.", { issues: after.issues, revision: head.head });
+  const hubTaxYear = hubTaxYearForWorkspace(root, ref);
+  if (hubTaxYear !== undefined && after.evaluation.data.taxYear !== hubTaxYear)
+    return fail("Cannot change taxYear on a hub-indexed workspace; create a new return instead.", { revision: head.head });
   try {
     const confirmations = carryForwardConfirmations(record.confirmations, candidate);
     const appended = appendWorkspaceEdit(ref, head.head, record, {
