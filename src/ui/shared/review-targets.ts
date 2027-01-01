@@ -3,7 +3,6 @@ import type { RecordKind } from "../../pipeline/return-merge.js";
 import type { PdfSource, RecordSources } from "../../pipeline/types.js";
 import type { WarningTarget } from "../../tax/core/engine-warning.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
-import { hasPositiveW2Box12Code } from "../../tax/core/w2-box12-evidence.js";
 import { capitalDateWarnings, isW2Jurisdiction } from "../../tax/index.js";
 import { findAnchorElement, openSectionAndFocus } from "./anchor-focus.js";
 
@@ -17,7 +16,6 @@ export * from "./review-anchor-registry.js";
 import {
   ADVANCED_FORMS_SECTION_ID,
   BLOCKER_FIELD_ANCHORS,
-  COMBAT_PAY_ANCHOR,
   fieldAnchorId,
   HOUSEHOLD_EDUCATION_SECTION_ID,
   recordAnchorId,
@@ -136,13 +134,6 @@ export function unreadPageSource(page: { document: number; page: number }): PdfS
 }
 
 export function warningAnchor(code: string, input: TaxReturnInputDraft | null | undefined, target?: WarningTarget): string | undefined {
-  if (code === "DEPENDENT_CREDIT_SPECIAL_SITUATIONS") {
-    const hasCombatPayElection =
-      input != null &&
-      hasPositiveW2Box12Code(input.w2s, input, "Q", input.qualifyingSurvivingSpouse === true) &&
-      input.includeCombatPayInEarnedIncome === undefined;
-    return hasCombatPayElection ? COMBAT_PAY_ANCHOR : "review-section-dependents";
-  }
   const blockerAnchor = BLOCKER_FIELD_ANCHORS[code];
   if (blockerAnchor) return blockerAnchor;
   const w2s = input?.w2s ?? [];
