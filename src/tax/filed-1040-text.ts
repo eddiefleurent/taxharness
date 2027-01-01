@@ -13,6 +13,11 @@ interface LinePattern {
 const QBI_LABEL = /\bqualified business income deduction\b/i;
 const SCHEDULE_ONE_A_LABEL = /\badditional deductions from schedule 1-?a\b|\bschedule 1-?a deductions?\b/i;
 
+const WRAPPED_QBI = /\bqualified business\b|\bqualified\s*$/i;
+const WRAPPED_SCHEDULE_ONE_A = /\badditional deductions?\b|\badditional\s*$|\bschedule\s*1-?a\b/i;
+const LABEL_REFERENCES =
+  /\bschedule\s*1-?a\b(?:\s*,?\s*line\s*38\b)?|\bform\s*8995(?:-a)?\b|(?:\bform\(s\)\s*)?\bw-?2\b(?:\s*,?\s*box\s*1\b)?/gi;
+
 const LINE_PATTERNS: readonly LinePattern[] = [
   { key: "line1aWagesCents", id: "1a", label: /\btotal amount from form\(s\) w-?2\b|\bw-?2 box 1 wages\b/i },
   { key: "line1zWagesCents", id: "1z", label: /add lines 1a through 1h|\btotal (?:amount of )?wages\b/i },
@@ -23,8 +28,8 @@ const LINE_PATTERNS: readonly LinePattern[] = [
   { key: "line10AdjustmentsCents", id: "10", label: /\badjustments to income\b/i },
   { key: "line11AgiCents", id: "11[ab]?", label: /\badjusted gross income\b/i },
   { key: "line12DeductionCents", id: "12[a-e]?", label: /\bstandard (?:deduction|or itemized)\b/i },
-  { key: "line13QbiDeductionCents", id: "13[ab]?", label: QBI_LABEL, requiresLabel: true, stopAt: SCHEDULE_ONE_A_LABEL },
-  { key: "line13ScheduleOneADeductionCents", id: "13[ab]", label: SCHEDULE_ONE_A_LABEL, requiresLabel: true, stopAt: QBI_LABEL },
+  { key: "line13QbiDeductionCents", id: "13[ab]?", label: QBI_LABEL, requiresLabel: true, stopAt: WRAPPED_SCHEDULE_ONE_A },
+  { key: "line13ScheduleOneADeductionCents", id: "13[ab]", label: SCHEDULE_ONE_A_LABEL, requiresLabel: true, stopAt: WRAPPED_QBI },
   { key: "line15TaxableIncomeCents", id: "15", label: /\btaxable income\b/i },
   { key: "line16TaxCents", id: "16", label: /\btax \(see instructions\)|^\W*(?:line\s*)?16\W+tax\b/i },
   {
@@ -147,13 +152,23 @@ function amountFromLine(text: string, anchored: RegExp): number | undefined {
   return parseFiled1040Amount(tail.token);
 }
 
+function isCued(text: string, tail: TrailingAmount): boolean {
+  return /[$.,()-]/.test(tail.token) || /[:|]/.test(text.slice(0, tail.start + 1)) || tail.token.replace(/\D/g, "").length >= 3;
+}
+
+function startsAsLine(text: string, tail: TrailingAmount, prefix: RegExp): boolean {
+  const before = text.slice(0, tail.start);
+  if (prefix.test(before)) return true;
+  if (/\b(?:form|schedule|line|box)\s*$/i.test(before) || !isCued(text, tail)) return false;
+  return prefix.test(before.replace(LABEL_REFERENCES, ""));
+}
+
 function explicitLineAmount(text: string, compiled: CompiledPattern): number | undefined {
   const tail = trailingAmount(text);
   if (!tail) return undefined;
-  const before = text.slice(0, tail.start);
-  if (compiled.startsWithWord.test(before) && (!compiled.requiresLabel || compiled.label.test(text)))
+  if (startsAsLine(text, tail, compiled.startsWithWord) && (!compiled.requiresLabel || compiled.label.test(text)))
     return parseFiled1040Amount(tail.token);
-  if (compiled.label.test(text) && compiled.startsWithId.test(before)) return parseFiled1040Amount(tail.token);
+  if (compiled.label.test(text) && startsAsLine(text, tail, compiled.startsWithId)) return parseFiled1040Amount(tail.token);
   return undefined;
 }
 
@@ -162,8 +177,7 @@ function labelOnlyAmount(line: string): number | undefined {
   if (!tail) return undefined;
   const token = tail.token;
   if (/\b(?:form|schedule|line)\s*$/i.test(line.slice(0, tail.start))) return undefined;
-  const cued = /[$.,()-]/.test(token) || /[:|]/.test(line.slice(0, tail.start + 1)) || token.replace(/\D/g, "").length >= 3;
-  return cued ? parseFiled1040Amount(token) : undefined;
+  return isCued(line, tail) ? parseFiled1040Amount(token) : undefined;
 }
 
 function findLine(lines: readonly string[], compiled: CompiledPattern): number | undefined {
@@ -174,7 +188,7 @@ function findLine(lines: readonly string[], compiled: CompiledPattern): number |
     if (explicit !== undefined) return explicit;
     if (!compiled.label.test(lineText)) continue;
     for (let width = 1; width <= MAX_WINDOW_LINES && index + width <= lines.length; width++) {
-      if (width > 1 && compiled.stopAt?.test(lines[index + width - 1] ?? "")) break;
+      if (width > 1 && compiled.stopAt?.test(lines.slice(index + 1, index + width).join(" "))) break;
       const window = lines
         .slice(index, index + width)
         .join(" ")
@@ -211,7 +225,7 @@ function isExplicitLineSnippet(lines: readonly string[]): boolean {
     const tail = trailingAmount(line);
     if (!tail) return false;
     const before = line.slice(0, tail.start);
-    return COMPILED_PATTERNS.some((pattern) => pattern.startsWithWord.test(before) && pattern.label.test(before));
+    return COMPILED_PATTERNS.some((pattern) => startsAsLine(line, tail, pattern.startsWithWord) && pattern.label.test(before));
   });
 }
 

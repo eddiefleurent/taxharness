@@ -46,7 +46,7 @@ const CrossCheckEnvelopeSchema = z.object({
   input: z.unknown().optional(),
   filedText: z.unknown().optional(),
   filedLines: z.unknown().optional(),
-  includeAll: z.boolean().optional(),
+  includeAll: z.unknown().optional(),
 });
 
 export const CROSS_CHECK_TOOL: McpToolDefinition = {
@@ -77,6 +77,10 @@ export const CROSS_CHECK_TOOL: McpToolDefinition = {
   },
   annotations: READ_ONLY_ANNOTATIONS,
 };
+
+const SCHEDULE_C_TEXT = /\bschedule c\b[^\n]*\bnet (?:profit|loss)\b|\bnet profit or \(?loss\)?/i;
+const SCHEDULE_C_HINT =
+  "Schedule C net profit is not a Form 1040 line. Compare it with taxharness_second_opinion (Schedule C line 31 or Schedule 1 line 3).";
 
 function keyLabel(key: string): string {
   return SAFE_KEY.test(key) && !SSN_LIKE.test(key) ? key : "<invalid key>";
@@ -118,6 +122,9 @@ function line13Hint(taxYear: number): string | undefined {
 
 export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits): McpToolCallResult {
   const env = CrossCheckEnvelopeSchema.safeParse(rawArgs);
+  if (env.success && env.data.includeAll !== undefined && typeof env.data.includeAll !== "boolean") {
+    return toolResult({ error: "includeAll must be a boolean." }, true);
+  }
   const rawInput = env.success ? env.data.input : undefined;
   const parsed = parseTaxInput(rawInput, limits);
   if (!parsed.ok) return toolResult({ error: "Invalid TaxReturnInput", issues: sanitizeIssues(parsed.issues, labelsFrom(rawInput)) }, true);
@@ -127,6 +134,7 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
   let filed: McpLines = {};
   const hints: string[] = [];
   let textLineCount = 0;
+  const scheduleCHints = typeof env.data.filedText === "string" && SCHEDULE_C_TEXT.test(env.data.filedText) ? [SCHEDULE_C_HINT] : [];
   if (env.data.filedText !== undefined) {
     const text = z.string().max(MAX_FILED_TEXT_CHARS).safeParse(env.data.filedText);
     if (!text.success) return toolResult({ error: `filedText must be a string of at most ${MAX_FILED_TEXT_CHARS} characters.` }, true);
@@ -146,7 +154,16 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
     filed = { ...filed, ...parsedLines.lines };
   }
   if (env.data.filedText !== undefined && textLineCount === 0) {
-    if (env.data.filedLines === undefined) return toolResult({ error: "filedText parsed 0 Form 1040 lines.", hint: FILED_TEXT_HINT }, true);
+    if (env.data.filedLines === undefined) {
+      return toolResult(
+        {
+          error: "filedText parsed 0 Form 1040 lines.",
+          hint: FILED_TEXT_HINT,
+          ...(scheduleCHints.length > 0 ? { hints: scheduleCHints } : {}),
+        },
+        true,
+      );
+    }
     hints.push(FILED_TEXT_HINT);
   }
   let calculated: ReturnType<typeof calculateReturn>;
@@ -180,14 +197,7 @@ export function dispatchCrossCheck(rawArgs: unknown, limits?: ComplexityLimits):
   if (filed.line13ScheduleOneADeductionCents !== undefined && report.taxYear < 2025) {
     hints.push(`Schedule 1-A does not apply to tax year ${report.taxYear}, so that filed value was not compared.`);
   }
-  if (
-    typeof env.data.filedText === "string" &&
-    /\bschedule c\b[^\n]*\bnet (?:profit|loss)\b|\bnet profit or \(?loss\)?/i.test(env.data.filedText)
-  ) {
-    hints.push(
-      "Schedule C net profit is not a Form 1040 line. Compare it with taxharness_second_opinion (Schedule C line 31 or Schedule 1 line 3).",
-    );
-  }
+  hints.push(...scheduleCHints);
   const comparedCount = report.summary.matchedCount + report.summary.roundingCount + report.summary.mismatchCount;
   if (comparedCount === 0 && hints.length === 0) {
     hints.push(
