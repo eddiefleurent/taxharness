@@ -4,7 +4,7 @@ import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { schedule8812Exclusions } from "../../src/tax/dependent-credits-special.ts";
 import { calculateReturn } from "../../src/tax/engine.ts";
 import { calculateFederalIncomeSources } from "../../src/tax/federal-income-sources.ts";
-import { investmentCapitalGains } from "../../src/tax/form-4952.ts";
+import { calculateForm4952, investmentCapitalGains } from "../../src/tax/form-4952.ts";
 import { calculateForm8396CurrentYear, finalizeForm8396Credit } from "../../src/tax/form-8396.ts";
 import { k1ScheduleSeCents } from "../../src/tax/k1-self-employment.ts";
 import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "../../src/tax/obbb-deductions.ts";
@@ -39,18 +39,44 @@ function scheduleOneALines({ total, parts }) {
   return { charitableCents: nonItemizerCharitableDeductionCents(federal), scheduleOneACents: scheduleOneADeductionsCents(federal) };
 }
 
-function investmentGains({ combined, longTerm, scheduleD, homeSale, conversion }) {
-  return investmentCapitalGains({
+function investmentGains({ combined, longTerm, scheduleD, homeSale, conversion, form6252, form8824 }, math) {
+  const sources = {
+    taxableInterestCents: 0, ordinaryDividendsCents: 0, qualifiedDividendsCents: 0,
     combinedCapitalGainLossCents: combined,
     netLongTermGainLossCents: longTerm,
-    ...(scheduleD && { scheduleD: { homeSaleShortTermGainCents: scheduleD.short, homeSaleTaxableGainCents: scheduleD.long } }),
+    ...(scheduleD && {
+      scheduleD: {
+        homeSaleShortTermGainCents: scheduleD.short,
+        homeSaleTaxableGainCents: scheduleD.long,
+        form4797Section1231GainLossCents: scheduleD.section1231,
+      },
+    }),
     ...(homeSale && { homeSale: { taxableShortTermGainCents: homeSale.short, taxableLongTermGainCents: homeSale.long } }),
     ...(conversion && {
       involuntaryConversion: {
         propertyType: conversion.type, recognizedGainCents: conversion.recognized, recognizedLongTermGainCents: conversion.recognizedLong,
       },
     }),
-  });
+    ...(form6252 && {
+      form6252: {
+        propertyType: form6252.propertyType,
+        recognizedShortTermGainCents: form6252.short,
+        recognizedLongTermGainCents: form6252.long,
+      },
+    }),
+    ...(form8824 && {
+      form8824: {
+        ...(form8824.propertyType !== undefined && { propertyType: form8824.propertyType }),
+        recognizedShortTermGainCents: form8824.short,
+        recognizedLongTermGainCents: form8824.long,
+      },
+    }),
+  };
+  const { warnings } = calculateForm4952({ investmentInterestExpenseCents: 1 }, sources, math);
+  return {
+    ...investmentCapitalGains(sources),
+    unspecifiedPropertyTypeWarning: warnings.some((w) => w.code === "FORM_8824_PROPERTY_TYPE_UNSPECIFIED"),
+  };
 }
 
 function preNolIncome(c, math) {

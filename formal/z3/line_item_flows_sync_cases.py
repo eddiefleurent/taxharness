@@ -61,6 +61,11 @@ def investment_gain_rows():
     sale = {"short": 50_000, "long": 200_000}
     residence = {"type": "principal_residence", "recognized": 40_000, "recognizedLong": 30_000}
     gains = {"combined": 500_000, "longTerm": 450_000}
+    sec1231_6252 = {"propertyType": "section1231", "short": 15_000, "long": 60_000}
+    cap_6252 = {"propertyType": "capital", "short": 15_000, "long": 60_000}
+    sec1231_8824 = {"propertyType": "section1231", "short": 10_000, "long": 35_000}
+    cap_8824 = {"propertyType": "capital", "short": 10_000, "long": 35_000}
+    unspec_8824 = {"short": 0, "long": 50_000}
     return [
         row("investmentGains", **gains),
         row("investmentGains", **gains, homeSale=sale),
@@ -71,6 +76,16 @@ def investment_gain_rows():
         row("investmentGains", **gains, conversion=residence),
         row("investmentGains", **gains, conversion={**residence, "type": "business"}),
         row("investmentGains", combined=100_000, longTerm=-50_000, homeSale={"short": 0, "long": 200_000}),
+        row("investmentGains", **gains, scheduleD={"section1231": 120_000}),
+        row("investmentGains", **gains, scheduleD={"section1231": -120_000}),
+        row("investmentGains", combined=20_000, longTerm=50_000, scheduleD={"section1231": 50_000}),
+        row("investmentGains", **gains, form6252=sec1231_6252),
+        row("investmentGains", **gains, form6252=cap_6252),
+        row("investmentGains", **gains, form8824=sec1231_8824),
+        row("investmentGains", **gains, form8824=cap_8824),
+        row("investmentGains", combined=50_000, longTerm=50_000, form8824=unspec_8824),
+        *[row("investmentGains", **gains, form8824={"short": short, "long": long}) for short, long in ((0, 0), (1, 0), (0, 1))],
+        row("investmentGains", **gains, scheduleD={**sale, "section1231": 80_000}, conversion=residence, form6252=sec1231_6252, form8824=sec1231_8824),
     ]
 
 
