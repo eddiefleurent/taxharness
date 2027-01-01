@@ -420,8 +420,8 @@ describe("P2 D-7 & P3 #15 amendReturn Zod issues, EEXIST, statePayments schema, 
     const amendProps = (amendmentSchema.properties.amendment.properties as Record<string, Record<string, unknown>>).statePayments;
     expect(String(amendProps?.description)).toContain("paidCents");
     expect(String(amendProps?.description)).toContain("overpaymentCents");
-    const fullBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(resolveStdioTools(false))));
-    const compactBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(DISCOVERY_TOOLS)));
+    const fullBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(resolveStdioTools(false)) }));
+    const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(DISCOVERY_TOOLS) }));
     expect(fullBytes).toBeLessThan(30_000);
     expect(compactBytes).toBeLessThanOrEqual(2_200);
   });

@@ -56,7 +56,7 @@ export async function runHttp(ctx: LiveCheckContext): Promise<void> {
     const listBody = parseRpc(await list.json());
     const httpTools = readArray(listBody.result, "tools");
     check(`http tools/list has ${EXPECTED_HTTP_TOOL_COUNT} tools`, httpTools.length === EXPECTED_HTTP_TOOL_COUNT, String(httpTools.length));
-    const httpBytes = Buffer.byteLength(JSON.stringify(httpTools));
+    const httpBytes = Buffer.byteLength(JSON.stringify(listBody.result ?? {}));
     check(`http tools/list under ${HTTP_TOOLS_LIST_MAX_BYTES} bytes`, httpBytes < HTTP_TOOLS_LIST_MAX_BYTES, String(httpBytes));
     for (const name of ["taxharness_calculate", "taxharness_transfer_sheet", "taxharness_txf"]) {
       const response = await postJson(base, {

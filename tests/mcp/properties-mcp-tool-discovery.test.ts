@@ -33,8 +33,8 @@ describe("compact tool discovery", () => {
     expect(toolCategory("taxharness_tool_call")).toBeUndefined();
     const listed = compactToolDefinitions(DISCOVERY_TOOLS);
     expect(listed.map((tool) => tool.name)).toEqual(["taxharness_tool_search", "taxharness_tool_call", "taxharness_code_execute"]);
-    expect(Buffer.byteLength(JSON.stringify(listed))).toBeLessThanOrEqual(4_500);
-    expect(Buffer.byteLength(JSON.stringify(compactToolDefinitions(registered)))).toBeLessThanOrEqual(30_000);
+    expect(Buffer.byteLength(JSON.stringify({ tools: listed }))).toBeLessThanOrEqual(4_500);
+    expect(Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(registered) }))).toBeLessThanOrEqual(30_000);
     expect(listed[2]?.description).toMatch(/Never do tax math in JS/);
     for (const category of TOOL_CATEGORIES) expect(listed[0]?.description).toContain(category);
   });

@@ -172,8 +172,8 @@ describe("compact template and tool search defaults", () => {
   });
 
   it("keeps compact tools/list under 30,000 bytes and search discovery under 2,200 bytes", () => {
-    expect(bytes(compactToolDefinitions(resolveStdioTools(false)))).toBeLessThan(29_500);
-    expect(bytes(compactToolDefinitions(DISCOVERY_TOOLS))).toBeLessThanOrEqual(2_200);
+    expect(bytes({ tools: compactToolDefinitions(resolveStdioTools(false)) })).toBeLessThan(29_500);
+    expect(bytes({ tools: compactToolDefinitions(DISCOVERY_TOOLS) })).toBeLessThanOrEqual(2_200);
   });
 });
 
@@ -510,6 +510,6 @@ describe("cross-check filedLines schema and plain-text Schedule 1-A line 13b", (
 
   it("requires field schemas and keeps the full tools list bounded", () => {
     const listed = compactToolDefinitions(resolveStdioTools(false)) as McpToolDefinition[];
-    expect(bytes(listed)).toBeLessThan(29_500);
+    expect(bytes({ tools: listed })).toBeLessThan(29_500);
   });
 });

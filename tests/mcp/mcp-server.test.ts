@@ -7,7 +7,7 @@ import {
   type JsonRpcErrorResponse,
   type JsonRpcResponse,
   type JsonRpcSuccessResponse,
-  type MCP_TOOLS,
+  MCP_TOOLS,
   type McpToolCallResult,
 } from "../../src/mcp/core/server.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
@@ -129,7 +129,7 @@ describe("TaxHarness local MCP server", () => {
       expect(tool.title).toMatch(/^[A-Z]/);
       if (tool.outputSchema !== undefined) expect(tool.outputSchema.type).toBe("object");
     }
-    expect(JSON.stringify(result.tools).length).toBeLessThan(30000);
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(30000);
     const validateTool = result.tools.find((tool) => tool.name === "taxharness_validate")!;
     const skeleton = (validateTool.inputSchema.properties as Record<string, unknown>).input as Record<string, unknown>;
     expect(Object.keys((skeleton.properties as Record<string, unknown>) ?? {})).toContain("w2s");
@@ -192,7 +192,9 @@ describe("TaxHarness local MCP server", () => {
     for (const key of Object.keys(inputProps)) {
       expect(key in TaxReturnInputSchema.shape).toBe(true);
     }
-    const federalSchema = (calcTool.outputSchema!.properties as Record<string, Record<string, unknown>>).federal!;
+    expect(calcTool.outputSchema).toBeUndefined();
+    const rawCalcTool = MCP_TOOLS.find((tool) => tool.name === "taxharness_calculate")!;
+    const federalSchema = (rawCalcTool.outputSchema!.properties as Record<string, Record<string, unknown>>).federal!;
     expect((federalSchema.properties as Record<string, unknown>).deductionUsed).toEqual({ type: "string", enum: ["standard", "itemized"] });
     expect(federal.agiCents).toBe(expected.federal.agiCents);
     expect(federal.taxableIncomeCents).toBe(expected.federal.taxableIncomeCents);

@@ -1,6 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import type { McpToolAnnotations, McpToolDefinition } from "../../src/mcp/core/protocol.js";
+import { validateIntent } from "../../src/mcp/core/intent.js";
+import { MCP_PROTOCOL_VERSION_META, type McpToolAnnotations, type McpToolDefinition } from "../../src/mcp/core/protocol.js";
+import { handleMcpRequestAsync } from "../../src/mcp/core/server.js";
 import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
 import { MCP_TOOLS } from "../../src/mcp/core/tools.js";
 import { resolveStdioTools } from "../../src/mcp/server.js";
@@ -89,10 +91,18 @@ function checkTool(original: McpToolDefinition, listed: McpToolDefinition): void
   expect(effective(listed.annotations)).toEqual(effective(original.annotations));
   expect(contract(listed.inputSchema), original.name).toEqual(contract(original.inputSchema));
   const declared = record(record(original.outputSchema).properties);
+  const rawRequired = record(original.outputSchema).required;
+  const survivingRequired = Array.isArray(rawRequired)
+    ? rawRequired.filter((key): key is string => typeof key === "string" && Object.hasOwn(declared, key))
+    : [];
+  if (survivingRequired.length === 0) {
+    expect(listed.outputSchema, original.name).toBeUndefined();
+    return;
+  }
   const shown = record(record(listed.outputSchema).properties);
   for (const [key, schema] of Object.entries(shown)) expect(contract(schema), key).toEqual(contract(declared[key]));
   for (const [key, schema] of Object.entries(declared)) {
-    if (carriesDetail(schema)) expect(shown, `${original.name}.${key}`).toHaveProperty(key);
+    if (survivingRequired.includes(key) || carriesDetail(schema)) expect(shown, `${original.name}.${key}`).toHaveProperty(key);
   }
 }
 
@@ -110,14 +120,38 @@ describe("MCP tools/list compaction", () => {
     }
   });
 
-  it("keeps the full 38-tool compacted list under 30,000 bytes and omits trivial outputSchema", () => {
+  it("keeps the full 38-tool wire payload under 30,000 bytes across protocol versions and omits optional-only outputSchema", async () => {
     const raw = resolveStdioTools(false);
     const listed = compactToolDefinitions(raw);
     expect(listed).toHaveLength(38);
-    const bytes = Buffer.byteLength(JSON.stringify(listed));
-    expect(bytes).toBeLessThan(30_000);
-    const compactBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(DISCOVERY_TOOLS)));
+    const wireBytes = Buffer.byteLength(JSON.stringify({ tools: listed }));
+    expect(wireBytes).toBeLessThanOrEqual(30_000);
+    const defaultWire = await handleMcpRequestAsync({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { listedTools: listed });
+    expect(defaultWire && "result" in defaultWire).toBe(true);
+    if (defaultWire && "result" in defaultWire) {
+      expect(Buffer.byteLength(JSON.stringify(defaultWire.result))).toBe(wireBytes);
+      expect(Buffer.byteLength(JSON.stringify(defaultWire.result))).toBeLessThanOrEqual(30_000);
+    }
+    const wire2026 = await handleMcpRequestAsync(
+      { jsonrpc: "2.0", id: 2, method: "tools/list", params: { _meta: { [MCP_PROTOCOL_VERSION_META]: "2026-07-28" } } },
+      { listedTools: listed },
+    );
+    expect(wire2026 && "result" in wire2026).toBe(true);
+    if (wire2026 && "result" in wire2026) {
+      expect(record(wire2026.result).ttlMs).toBe(3600000);
+      expect(Buffer.byteLength(JSON.stringify(wire2026.result))).toBeLessThanOrEqual(30_000);
+    }
+    const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(DISCOVERY_TOOLS) }));
     expect(compactBytes).toBeLessThanOrEqual(2_200);
+    const crossCheck = listed.find((candidate) => candidate.name === "taxharness_cross_check");
+    expect(crossCheck?.description).toBe("Compare filed 1040 text or cent filedLines vs return");
+    const intentTools = listed.filter((candidate) => Object.hasOwn(record(candidate.inputSchema.properties), "intent"));
+    expect(intentTools).toHaveLength(36);
+    for (const tool of intentTools) {
+      expect(record(tool.inputSchema.properties).intent, tool.name).toEqual({ type: "string" });
+    }
+    expect(validateIntent({ intent: "x".repeat(200) }).ok).toBe(true);
+    expect(validateIntent({ intent: "x".repeat(201) }).ok).toBe(false);
     const schemaText = (name: string): string => JSON.stringify(listed.find((candidate) => candidate.name === name)?.inputSchema);
     expect(schemaText("taxharness_template")).toContain('[\\"*\\"]');
     expect(schemaText("taxharness_workspace_open")).toContain("partYearStates");
@@ -127,17 +161,18 @@ describe("MCP tools/list compaction", () => {
     const oversized = resolveStdioTools(false).find((candidate) => candidate.name === "taxharness_cross_check");
     expect(JSON.stringify(oversized?.inputSchema)).toContain("maxLength");
     expect(schemaText("taxharness_calculate")).not.toContain('"description":"Replaces state');
-    const trivialTools = raw
+    const omittedOutputTools = raw
       .filter((tool) => tool.outputSchema !== undefined)
       .filter((tool) => {
         const shown = listed.find((candidate) => candidate.name === tool.name);
         return shown?.outputSchema === undefined;
       });
-    expect(trivialTools).toHaveLength(10);
+    expect(omittedOutputTools).toHaveLength(13);
+    expect(listed.filter((tool) => tool.outputSchema !== undefined).map((tool) => tool.name)).toEqual(["taxharness_filing_plan"]);
     for (const tool of listed) {
       if (tool.outputSchema !== undefined) {
         expect(tool.outputSchema.type).toBe("object");
-        expect(Object.keys(tool.outputSchema).length).toBeGreaterThan(1);
+        expect(Array.isArray(tool.outputSchema.required) && tool.outputSchema.required.length > 0).toBe(true);
       }
     }
     for (const toolName of ["taxharness_calculate", "taxharness_validate"] as const) {
@@ -253,6 +288,42 @@ describe("MCP tools/list compaction", () => {
         expect(effective(shown?.annotations ?? {})).toEqual(effective(annotations));
         expect(Object.values(shown?.annotations ?? {}).every((value) => typeof value === "boolean")).toBe(true);
       }),
+    );
+  });
+
+  it("omits outputSchema whenever no required properties survive compaction", () => {
+    const fieldName = fc.constantFrom("a", "b", "c", "d");
+    const fieldSchema = fc.oneof(
+      fc.constant({ type: "string" }),
+      fc.constant({ type: "integer" }),
+      fc.constant({ type: "array", items: { type: "string" } }),
+      fc.constant({ type: "string", enum: ["x", "y"] }),
+    );
+    fc.assert(
+      fc.property(
+        fc.dictionary(fieldName, fieldSchema, { minKeys: 1, maxKeys: 4 }),
+        fc.subarray(["a", "b", "c", "d", "missing"]),
+        (properties, required) => {
+          const tool: McpToolDefinition = {
+            name: "synthetic_tool",
+            description: "d",
+            inputSchema: { type: "object" },
+            outputSchema: { type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: true },
+            annotations: { readOnlyHint: true },
+          };
+          const [shown] = compactToolDefinitions([tool]);
+          const survivingRequired = required.filter((key) => Object.hasOwn(properties, key));
+          if (survivingRequired.length === 0) {
+            expect(shown?.outputSchema).toBeUndefined();
+          } else {
+            const shownProps = record(record(shown?.outputSchema).properties);
+            for (const key of survivingRequired) expect(shownProps).toHaveProperty(key);
+            for (const [key, value] of Object.entries(properties)) {
+              if (carriesDetail(value)) expect(shownProps).toHaveProperty(key);
+            }
+          }
+        },
+      ),
     );
   });
 });

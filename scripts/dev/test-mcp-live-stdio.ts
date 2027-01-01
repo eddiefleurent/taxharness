@@ -111,7 +111,7 @@ export async function runStdio(ctx: LiveCheckContext): Promise<void> {
     tools.length === EXPECTED_STDIO_TOOL_COUNT,
     `${tools.length}: ${names.join(",")}`,
   );
-  const stdioBytes = Buffer.byteLength(JSON.stringify(tools));
+  const stdioBytes = Buffer.byteLength(JSON.stringify(byId(4)?.result ?? {}));
   check(`stdio tools/list under ${STDIO_TOOLS_LIST_MAX_BYTES} bytes`, stdioBytes < STDIO_TOOLS_LIST_MAX_BYTES, String(stdioBytes));
   check(
     "stdio tools include exports",
@@ -177,7 +177,7 @@ async function runCompactStdio(ctx: LiveCheckContext): Promise<void> {
     names.join(","),
   );
   check("compact code tool lists its limits", JSON.stringify(tools).includes("30 s, 128 MB, 100 calls, 256 KB result"));
-  const bytes = Buffer.byteLength(JSON.stringify(tools));
+  const bytes = Buffer.byteLength(JSON.stringify(byId(2)?.result ?? {}));
   check(`compact tools/list under ${COMPACT_TOOLS_LIST_MAX_BYTES} bytes`, bytes <= COMPACT_TOOLS_LIST_MAX_BYTES, String(bytes));
   const areas = readRecord(structured(3), "areas") ?? {};
   const browsed = Object.values(areas).flatMap((area) => (area && typeof area === "object" ? Object.keys(area) : []));

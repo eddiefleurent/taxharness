@@ -111,8 +111,8 @@ type ReceiptBundlePayload = {
 
 describe("MCP compact payloads and line-filtered receipts", () => {
   it("keeps full tools/list <= 30,000 bytes and discovery compact list <= 2,200 bytes", () => {
-    const fullBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(resolveStdioTools(false))));
-    const compactBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(DISCOVERY_TOOLS)));
+    const fullBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(resolveStdioTools(false)) }));
+    const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(DISCOVERY_TOOLS) }));
     expect(fullBytes).toBeLessThanOrEqual(30_000);
     expect(compactBytes).toBeLessThanOrEqual(2_200);
   });

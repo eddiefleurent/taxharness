@@ -274,8 +274,8 @@ describe("clean-agent MCP tool search ergonomics", () => {
   it("keeps full and compact tools/list payloads within their byte budgets", () => {
     const full = compactToolDefinitions(registered);
     const compact = compactToolDefinitions(DISCOVERY_TOOLS);
-    const fullBytes = Buffer.byteLength(JSON.stringify(full));
-    const compactBytes = Buffer.byteLength(JSON.stringify(compact));
+    const fullBytes = Buffer.byteLength(JSON.stringify({ tools: full }));
+    const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compact }));
     expect(fullBytes).toBeLessThanOrEqual(30_000);
     expect(compactBytes).toBeLessThanOrEqual(2_200);
     expect(fullBytes).toBeGreaterThan(compactBytes);
