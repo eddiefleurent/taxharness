@@ -99,8 +99,8 @@ export const STATE_WARNING_READINESS_POLICY = {
   ),
   IA_MFS_ALTERNATE_TAX_COMBINED_INCOME: ADVISORY,
   ID_CTC_RESIDENCY_DAYS_REQUIRED: blocking(
-    "Enter residentDays for the Idaho part-year entry so the Form 43 child tax credit can be prorated before filing.",
-    "Idaho part-year child tax credit (Form 43) requires Idaho residency days to prorate the credit.",
+    "Enter residentDays or move dates for the Idaho part-year entry so the Form 43 child tax credit can be prorated before filing.",
+    "Idaho part-year child tax credit (Form 43) requires Idaho residency days or move dates to prorate the credit.",
   ),
   ID_GROCERY_RESIDENCY_MONTHS_ESTIMATED: ADVISORY,
   ID_GROCERY_RESIDENCY_MONTHS_REQUIRED: blocking(
@@ -319,8 +319,8 @@ export const STATE_WARNING_READINESS_POLICY = {
     "Assign primary, spouse, or joint ownership to each affected capital lot, Form 1099-INT, and Form 1099-DIV before filing Virginia Form 760.",
   ),
   VA_RESIDENCY_DAYS_REQUIRED: blocking(
-    "Enter residentDays for the Virginia part-year entry so Form 760PY personal exemptions can be prorated before filing.",
-    "Virginia Form 760PY part-year personal exemption requires Virginia residency days.",
+    "Enter residentDays or move dates for the Virginia part-year entry so Form 760PY personal exemptions can be prorated before filing.",
+    "Virginia Form 760PY part-year personal exemption requires Virginia residency days or move dates.",
   ),
   W2_STATE_WITHHOLDING_WITHOUT_STATE: ADVISORY,
   WA_CAPITAL_GAINS_EXCISE_TAX: blocking(
