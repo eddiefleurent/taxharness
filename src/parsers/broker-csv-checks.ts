@@ -138,9 +138,8 @@ export function parseAdjustmentCodeFast(raw: string): string {
   return [...new Set(upper.replace(/[ ,]/g, ""))].sort().join("");
 }
 
-function isValidNonEmpty(value: string): boolean {
-  return value.length >= 1 && value.length <= MAX_LOT_TEXT_LENGTH;
-}
+const isValidNonEmpty = (value: string): boolean => value.length >= 1 && value.length <= MAX_LOT_TEXT_LENGTH;
+const isOptNonNegCents = (value: number | undefined): boolean => value === undefined || (Number.isSafeInteger(value) && value >= 0);
 
 function isValidOptText(value: string | undefined): boolean {
   if (value === undefined) return true;
@@ -161,10 +160,11 @@ export function validateCapitalLotFast(lot: CapitalLot): CapitalLot {
     (lot.quantity === undefined || (Number.isFinite(lot.quantity) && lot.quantity > 0)) &&
     Number.isSafeInteger(lot.proceedsCents) &&
     Number.isSafeInteger(lot.costBasisCents) &&
-    Number.isSafeInteger(lot.washSaleDisallowedCents) &&
-    lot.washSaleDisallowedCents >= 0 &&
+    isOptNonNegCents(lot.washSaleDisallowedCents) &&
     (lot.adjustmentCents === undefined || Number.isSafeInteger(lot.adjustmentCents)) &&
-    (lot.adjustmentCode === undefined || ADJUSTMENT_CODE_RE.test(lot.adjustmentCode))
+    (lot.adjustmentCode === undefined || ADJUSTMENT_CODE_RE.test(lot.adjustmentCode)) &&
+    isOptNonNegCents(lot.box4FedWithheldCents) &&
+    isOptNonNegCents(lot.box16StateWithholdingCents)
   ) {
     return lot;
   }

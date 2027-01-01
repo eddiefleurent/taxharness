@@ -1,4 +1,13 @@
-import { ACQUIRED_ALIASES, BASIS_ALIASES, FEE_ALIASES, PROCEEDS_ALIASES, SOLD_ALIASES } from "./broker-dialect-aliases.js";
+import {
+  ACQUIRED_ALIASES,
+  BASIS_ALIASES,
+  BOX4_FED_WITHHELD_ALIASES,
+  BOX14_STATE_ALIASES,
+  BOX16_STATE_WITHHELD_ALIASES,
+  FEE_ALIASES,
+  PROCEEDS_ALIASES,
+  SOLD_ALIASES,
+} from "./broker-dialect-aliases.js";
 import {
   ACCOUNT_ID_HEADERS,
   CRYPTO_HEADERS,
@@ -196,6 +205,9 @@ export function columnsFor(row: string[]): CapitalColumns {
       "gainloss1h",
       "1hgainloss",
     ),
+    box4FedWithheld: col(...BOX4_FED_WITHHELD_ALIASES),
+    state: col(...BOX14_STATE_ALIASES),
+    box16StateWithholding: col(...BOX16_STATE_WITHHELD_ALIASES),
     splitGains: col("shorttermgainloss") >= 0 && col("longtermgainloss") >= 0,
     ibkrRowType,
     has1099DaHeaders,

@@ -21,6 +21,7 @@ import {
   validateCapitalLotFast,
   washMoney,
 } from "./broker-csv-checks.js";
+import { normalizeState } from "./broker-csv-consolidated-cells.js";
 import { parseAccountIdCell, resolveLotBroker } from "./broker-dialect-values.js";
 import {
   coveredStatus,
@@ -242,6 +243,14 @@ export function parseCapitalLotRow(
     const accountType = cols.accountType >= 0 ? cell(cols.accountType).trim() || undefined : undefined;
     const quantity = cols.quantity >= 0 ? parseQuantity(cell(cols.quantity)) : undefined;
     const lotBroker = resolveLotBroker(broker, active.filename, cols.broker >= 0 ? cell(cols.broker) : "");
+    const rawBox4 = cols.box4FedWithheld >= 0 ? optionalMoney(cell(cols.box4FedWithheld), roundFractional) : null;
+    const box4FedWithheldCents = rawBox4 !== null ? Math.abs(rawBox4) : 0;
+    const state = cols.state >= 0 ? normalizeState(cell(cols.state)) : undefined;
+    const rawBox16 = cols.box16StateWithholding >= 0 ? optionalMoney(cell(cols.box16StateWithholding), roundFractional) : null;
+    const box16StateWithholdingCents = rawBox16 !== null ? Math.abs(rawBox16) : 0;
+    if (box16StateWithholdingCents > 0 && !state) {
+      warnings.push(`${rowLabel}: Box 16 state tax withheld without a Box 14 state code; specify the state code to credit it.`);
+    }
     const unreported = box === "C" || box === "F" || box === "I" || box === "L" || boxlessCryptoHistory;
     const reportedOn1099B =
       box && isDigitalAssetBox(box) ? box === "G" || box === "H" || box === "J" || box === "K" : unreported ? false : undefined;
@@ -265,6 +274,9 @@ export function parseCapitalLotRow(
       washSaleDisallowedCents: wash,
       ...(adjustmentCents === null ? {} : { adjustmentCents }),
       ...(adjustmentCode === undefined ? {} : { adjustmentCode }),
+      ...(box4FedWithheldCents > 0 ? { box4FedWithheldCents } : {}),
+      ...(state ? { state } : {}),
+      ...(box16StateWithholdingCents > 0 ? { box16StateWithholdingCents } : {}),
     });
     capitalLots.push(lot);
     warnings.push(...capitalDateWarnings(lot).map((warning) => `${rowLabel}: ${warning.message}`));
