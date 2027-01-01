@@ -210,6 +210,57 @@ describe("taxharness_workspace_patch collection hints and shallow merge", () => 
   });
 });
 
+describe("taxharness_workspace_patch unknown-key diagnostics with sanitized paths", () => {
+  it("keeps w2s validKeys and the template hint when a W-2 unknown key sanitizes to [invalid_key], while template still rejects malformed paths", async () => {
+    const unknownKeyArb = fc
+      .tuple(fc.stringMatching(/^[a-z]{1,8}$/), fc.constantFrom(" ", "  ", " - ", "#"), fc.stringMatching(/^[a-z]{1,8}$/))
+      .map(([left, separator, right]) => `${left}${separator}${right}`);
+
+    await fc.assert(
+      fc.asyncProperty(unknownKeyArb, async (unknownKey) => {
+        const root = tempRoot();
+        const opened = await dispatchWorkspaceTool(
+          "taxharness_workspace_open",
+          {
+            workspace: "hints",
+            input: { ...BASE, w2s: [{ id: "w2-1", owner: "primary", employer: "Acme", box1WagesCents: 800_000, box2FedWithheldCents: 0 }] },
+          },
+          { root, now: NOW },
+        );
+        expect(opened.isError).toBeUndefined();
+
+        const failed = await dispatchWorkspaceTool(
+          "taxharness_workspace_patch",
+          {
+            workspace: "hints",
+            expectedRevision: 1,
+            operations: [{ op: "update", collection: "w2s", id: "w2-1", changes: { [unknownKey]: 1 } }],
+          },
+          { root, now: NOW },
+        );
+        expect(failed.isError).toBe(true);
+        const payload = payloadOf(failed);
+        expect(payload.revision).toBe(1);
+        expect(JSON.stringify(payload)).not.toContain(unknownKey);
+        expect(Issues.parse(payload.issues)).toEqual([expect.objectContaining({ path: "w2s.0.[invalid_key]" })]);
+        expect(payload.validKeys).toMatchObject({
+          w2s: expect.arrayContaining(["id", "owner", "employer", "box1WagesCents", "box2FedWithheldCents"]),
+        });
+        expect(payload.hint).toBe('Inspect exact field shapes with taxharness_template({ fields: ["w2s"] }).');
+
+        const template = dispatchToolCall("taxharness_template", { fields: ["w2s[0].[invalid_key]"] });
+        const templateText = template.content[0]?.text ?? "";
+        const templatePayload = payloadOf(template);
+        expect(templatePayload.unknownFieldCount).toBe(1);
+        expect(templatePayload.unknownFieldIndices).toEqual([0]);
+        expect(templatePayload.fieldSchemas).toEqual({});
+        expect(templateText).not.toContain("invalid_key");
+      }),
+      { numRuns: 12 },
+    );
+  });
+});
+
 describe("nested collection blank-parent initialization", () => {
   const nestedCollections = COLLECTION_NAMES.filter((name) => WORKSPACE_COLLECTIONS[name].length > 1);
   const autoInitializedCollections = [

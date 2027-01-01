@@ -34,6 +34,17 @@ export function applyFailureExtra(issues: readonly PatchIssue[], revision: numbe
   };
 }
 
+function leadingValidPath(rawPath: string): string | null {
+  const parts = rawPath.split(".");
+  let prefix: string | null = null;
+  for (let count = 1; count <= parts.length; count += 1) {
+    const candidate = parts.slice(0, count).join(".");
+    if (parseSchemaPath(candidate) === null) break;
+    prefix = candidate;
+  }
+  return prefix;
+}
+
 export function validationFailureExtra(issues: readonly PatchIssue[], revision: number): Record<string, unknown> {
   const schema = taxInputJsonSchema();
   const rootProps = isRecord(schema.properties) ? schema.properties : {};
@@ -42,7 +53,9 @@ export function validationFailureExtra(issues: readonly PatchIssue[], revision: 
   const validKeys: Record<string, string[]> = {};
 
   for (const issue of issues) {
-    const steps = parseSchemaPath(issue.path);
+    const path = leadingValidPath(issue.path);
+    if (path === null) continue;
+    const steps = parseSchemaPath(path);
     const first = steps?.[0];
     if (first?.kind !== "property" || !Object.hasOwn(rootProps, first.name)) continue;
     const topField = first.name;
@@ -50,7 +63,7 @@ export function validationFailureExtra(issues: readonly PatchIssue[], revision: 
       seenFields.add(topField);
       failingFields.push(topField);
     }
-    const resolved = resolveObjectKeysForPath(rootProps, issue.path);
+    const resolved = resolveObjectKeysForPath(rootProps, path);
     if (resolved && !Object.hasOwn(validKeys, resolved.label) && Object.keys(validKeys).length < MAX_DIAGNOSTIC_FIELDS) {
       validKeys[resolved.label] = resolved.keys;
     }
