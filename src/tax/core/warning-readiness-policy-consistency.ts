@@ -47,6 +47,9 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
   FORM_2210_WITHHOLDING_MISMATCH: blockStep(
     "Reconcile form2210.quarterlyWithholdingCents so the four quarterly amounts sum to total federal withholding on the return, or remove quarterlyWithholdingCents to use equal quarterly shares.",
   ),
+  FORM_4562_COST_SEG_BASIS_EXCEEDED: blockStep(
+    "Correct the Form 4562 cost segregation component amounts so their sum does not exceed the parent building cost basis before filing.",
+  ),
   FORM_5329_DISASTER_MIXED_ELECT_OUT: blockStep(
     "Set electOutOfThreeYearDisasterSpread consistently (all true or all false) across all qualified disaster Form 1099-R distributions for the same owner on Form 8915-F.",
   ),
@@ -93,6 +96,16 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm Medicare did not apply",
     confirmedSummary: "HSA Medicare enrollment status confirmed",
   },
+  IRA_SPOUSE_IGNORED_NON_JOINT: blockStep(
+    "Remove spouse IRA contribution inputs from this non-joint return or switch filingStatus to mfj.",
+  ),
+  IRA_WORKPLACE_PLAN_CONFLICT: {
+    disposition: "confirmable",
+    manualStep:
+      "Verify whether Box 13 (Retirement plan) on the flagged W-2 is accurate or remove coveredByWorkplacePlan: false on the IRA input, or confirm that the W-2 workplace plan coverage is accurate.",
+    confirmLabel: "Confirm W-2 Box 13 coverage",
+    confirmedSummary: "IRA workplace plan coverage conflict reviewed",
+  },
   MFS_LIVED_APART_CONFLICT: blockStep(
     "Reconcile mfsLivedApartAllYear and scheduleEMfsLivedApartAllYear so both agree on whether you lived apart from your spouse all year.",
   ),
@@ -106,6 +119,9 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm separate amounts",
     confirmedSummary: "Parallel input entries confirmed as separate",
   },
+  QCD_SPOUSE_IGNORED_NON_JOINT: blockStep(
+    "Remove spouse qualified charitable distribution (QCD) inputs from this non-joint return or switch filingStatus to mfj.",
+  ),
   QOF_COMBINED_ADJUSTMENT_CODE_REVIEW: blockStep(
     "Separate the Form 8949 code Z QOF deferral from any other adjustment code onto separate capital lot rows (or set qofDeferredGainCents explicitly) before filing.",
   ),
@@ -127,6 +143,9 @@ export const CONSISTENCY_WARNING_READINESS_POLICY = {
   ),
   SCHEDULE_E_DAYS_EXCEED_YEAR: blockStep(
     "Correct fairRentalDays and personalUseDays on each Schedule E property so their sum does not exceed 365 (366 in a leap year).",
+  ),
+  SPOUSE_HSA_ON_NON_JOINT_RETURN: blockStep(
+    "Remove spouse HSA contributions, prior-year excess carryovers, and Form 8889 Part III failure amounts from this non-joint return or switch filingStatus to mfj.",
   ),
   STATE_WITHHOLDING_ON_FEDERAL_ONLY_RETURN: ADVISORY,
   STATUTORY_EMPLOYEE_SCHEDULE_C_REQUIRED: blockStep(
