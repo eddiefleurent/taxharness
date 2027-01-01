@@ -246,7 +246,7 @@ function checkGaps(args: Record<string, unknown>, limits?: ComplexityLimits): Mc
     ...compact,
     readinessNote: COMPACT_READINESS_NOTE,
     missingDocRadar: missingDocRadar.map(({ examples: _examples, ...category }) => category),
-    eligibleTaxBreaks: eligibleTaxBreaks.map(({ patchHint: _patchHint, ...entry }) => entry),
+    eligibleTaxBreaks,
   });
 }
 

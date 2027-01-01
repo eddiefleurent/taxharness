@@ -190,7 +190,11 @@ describe("compact default payloads with detail full opt-in", () => {
           const fullResult = dispatchReasoningTool("taxharness_check_gaps", { input, detail: "full" });
           expect(compactResult.isError).not.toBe(true);
           expect(fullResult.isError).not.toBe(true);
-          expect(bytes(textOf(compactResult))).toBeLessThan(bytes(textOf(fullResult)));
+          const compactBytes = bytes(textOf(compactResult));
+          const fullBytes = bytes(textOf(fullResult));
+          expect(compactBytes).toBeLessThan(fullBytes);
+          expect(fullBytes).toBeGreaterThanOrEqual(Math.ceil(compactBytes * 1.05));
+          expect(fullBytes - compactBytes).toBeGreaterThan(400);
           const compact = payloadOf(compactResult);
           const full = payloadOf(fullResult);
           expect(compact.filingReadiness).toBe(full.filingReadiness);
@@ -215,7 +219,15 @@ describe("compact default payloads with detail full opt-in", () => {
             }));
           expect(benefitShape(compact.eligibleTaxBreaks)).toEqual(benefitShape(full.eligibleTaxBreaks));
           expect(compact.inferred).toBeUndefined();
-          expect(JSON.stringify(compact.eligibleTaxBreaks)).not.toContain("patchHint");
+          expect(compact.eligibleTaxBreaks).toEqual(full.eligibleTaxBreaks);
+          const hinted = (compact.eligibleTaxBreaks as Array<{ patchHint?: unknown }>).filter((entry) => entry.patchHint !== undefined);
+          expect(hinted.length).toBeGreaterThan(0);
+          const education = (compact.eligibleTaxBreaks as Array<{ inputField: string; patchHint?: { required?: string[] } }>).find(
+            (entry) => entry.inputField === "form8863.students",
+          );
+          if (education !== undefined) {
+            expect(education.patchHint?.required).toEqual(["id", "creditType", "qualifiedExpensesCents"]);
+          }
           expect(JSON.stringify(compact.missingDocRadar)).not.toContain("examples");
           const probes = (compact.clues as Array<Record<string, unknown>>).every((clue) => "id" in clue && "detail" in clue);
           expect(probes).toBe(true);
