@@ -157,11 +157,11 @@ describe("1099-NEC linked to a Schedule C business", () => {
   it("counts unlinked or unmatched 1099-NECs as separate income and says how to link them", () => {
     const shared = { ...BASE, scheduleCBusinesses: [{ ...BUSINESS, grossReceiptsCents: 9_000_000 }] };
     const unlinked = calculateReturn({ ...shared, form1099Necs: [nec("n", 2_000_000)] });
-    expect(unlinked.warnings.find((w) => w.code === COMBINED)?.message).toContain("scheduleCBusinessId");
+    expect(unlinked.warnings.find((w) => w.code === COMBINED)?.message).toContain("link the 1099-NEC record to that business");
     for (const link of ["missing", "BIZ"]) {
       const result = calculateReturn({ ...shared, form1099Necs: [nec("n", 2_000_000, link)] });
       expect(result.federal).toEqual(unlinked.federal);
-      expect(result.warnings.some((w) => w.code === COMBINED && w.message.includes(`"${link}"`))).toBe(true);
+      expect(result.warnings.some((w) => w.code === COMBINED && w.message.includes("correct or clear the business link"))).toBe(true);
     }
     const wrongOwner = codesOf({ ...shared, filingStatus: "mfj", form1099Necs: [{ ...nec("n", 2_000_000, "biz"), owner: "spouse" }] });
     expect(wrongOwner).toContain(COMBINED);

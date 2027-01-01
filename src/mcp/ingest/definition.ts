@@ -7,7 +7,7 @@ import { PDF_PAGES_SCHEMA } from "./pages.js";
 export const LOCAL_INGEST_TOOL: McpToolDefinition = {
   name: "taxharness_ingest_files",
   title: "Ingest local files",
-  description: "Local imports: CSV/XLS/XLSX/TXF/JSON; PDF extraction via pdfPages",
+  description: "Local imports: CSV/XLS/XLSX/TXF/JSON uploads; PDF pages via pdfPages",
   inputSchema: {
     type: "object",
     properties: {

@@ -103,7 +103,7 @@ export function scheduleCNecCombinedWarnings(rawInput: TaxReturnInput): EngineWa
   return [
     {
       code: "SCHEDULE_C_NEC_AND_NET_PROFIT_COMBINED",
-      message: `Form 1099-NEC income (${formatUsd(necCents)}) and ${fields} (${formatUsd(baseCents)}) are added together as ${formatUsd(sumSafeCents([necCents, baseCents]))} before expenses. If the 1099-NEC income is already included in ${fields}, keep the Form 1099-NEC record (so any Box 4 withholding is preserved) and remove the duplicated amount from ${fields}; if they are separate business income streams, keep both. To count a 1099-NEC as receipts of one of your scheduleCBusinesses, set form1099Necs[].scheduleCBusinessId to that business and leave the amount out of its grossReceiptsCents. ${expenseNote}`,
+      message: `Form 1099-NEC income (${formatUsd(necCents)}) and ${fields} (${formatUsd(baseCents)}) are added together as ${formatUsd(sumSafeCents([necCents, baseCents]))} before expenses. If the 1099-NEC income is already included in ${fields}, keep the Form 1099-NEC record (so any Box 4 withholding is preserved) and remove the duplicated amount from ${fields}; if they are separate business income streams, keep both. To count a 1099-NEC as receipts of one of your listed businesses, link the 1099-NEC record to that business and leave the amount out of its gross receipts. ${expenseNote}`,
       target: { section: "review-section-tech" },
     },
   ];
@@ -115,7 +115,7 @@ export function unmatchedNecLinkWarnings(input: TaxReturnInput): EngineWarning[]
       ? [
           {
             code: "SCHEDULE_C_NEC_AND_NET_PROFIT_COMBINED",
-            message: `Form 1099-NEC record ${index + 1} has a scheduleCBusinessId that does not match exactly one ${nec.owner} scheduleCBusinesses entry that owes self-employment tax. Its ${formatUsd(nec.box1NonemployeeCompensationCents)} was counted as a separate income stream; correct or clear form1099Necs[${index}].scheduleCBusinessId.`,
+            message: `Form 1099-NEC record ${index + 1} is linked to a Schedule C business that does not match exactly one ${nec.owner} business that owes self-employment tax. Its ${formatUsd(nec.box1NonemployeeCompensationCents)} was counted as a separate income stream; correct or clear the business link on that record.`,
             target: { section: "review-section-tech" },
           },
         ]
