@@ -33,6 +33,13 @@ export {
   type ValidatedFilingPacket,
 } from "./filing-pack.js";
 export {
+  buildBlockedReadinessPayload,
+  buildMissingTemplatesPayload,
+  mapFilingPacketError,
+  requiredCoreIrsTemplates,
+  tooManyForm8949SheetsError,
+} from "./filing-packet-errors.js";
+export {
   type FilingPacketTemplateLoaders,
   type RenderFullFilingPacketError,
   type RenderFullFilingPacketOptions,
