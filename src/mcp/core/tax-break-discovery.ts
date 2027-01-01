@@ -275,6 +275,7 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
   }
 
   if (
+    input.studentLoanInterest?.disqualified !== true &&
     (input.studentLoanInterest?.interestPaidCents ?? 0) <= 0 &&
     (input.studentLoanInterest?.spouseInterestPaidCents ?? 0) <= 0 &&
     (input.form1098Es?.length ?? 0) === 0 &&
@@ -294,13 +295,17 @@ function discoverFederalBreaks(ctx: Ctx): EligibleTaxBreak[] {
   }
 
   const eduExpUsed = (input.educatorExpenses?.primaryExpensesCents ?? 0) > 0 || (input.educatorExpenses?.spouseExpensesCents ?? 0) > 0;
-  if (!eduExpUsed && result.federal.wagesCents > 0) {
+  const primaryEducatorEligible = input.educatorExpenses?.primaryEligibleEducator !== false;
+  const spouseEducatorEligible = joint && input.educatorExpenses?.spouseEligibleEducator !== false;
+  if (!eduExpUsed && (primaryEducatorEligible || spouseEducatorEligible) && result.federal.wagesCents > 0) {
+    const inputField =
+      !primaryEducatorEligible && spouseEducatorEligible ? "educatorExpenses.spouseExpensesCents" : "educatorExpenses.primaryExpensesCents";
     addSimulated(
       "educator_expenses",
       "Educator Expenses Deduction",
       "Are you (or your spouse, if joint) an eligible K-12 educator with unreimbursed classroom expenses?",
-      "educatorExpenses.primaryExpensesCents",
-      educatorExpensesProbePatch(yearParams.educatorExpenseCapCents, joint),
+      inputField,
+      educatorExpensesProbePatch(yearParams.educatorExpenseCapCents, primaryEducatorEligible, spouseEducatorEligible),
     );
   }
 
