@@ -252,16 +252,13 @@ export function calculateDependentCredits(
   const combatPayCents = math.line(
     sumSafeCents(includedW2s.flatMap((w2) => (w2.box12 ?? []).filter((entry) => entry.code === "Q").map((entry) => entry.amountCents))),
   );
-  if (
-    (combatPayCents > 0 && input.includeCombatPayInEarnedIncome === undefined) ||
-    (!params.includesSpouseWages && input.scheduleCOwner === "spouse" && scheduleCNetProfitCents !== 0)
-  ) {
+  if (!params.includesSpouseWages && input.scheduleCOwner === "spouse" && scheduleCNetProfitCents !== 0) {
     return {
       ...zeroCredits(),
       finding: {
         kind: "unsupported",
         code: "special_situations",
-        message: "Combat pay or a non-joint return with spouse business income requires manual review of Schedule 8812.",
+        message: "A non-joint return with spouse business income requires manual review of Schedule 8812.",
       },
     };
   }

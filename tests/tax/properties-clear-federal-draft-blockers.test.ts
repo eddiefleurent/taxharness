@@ -123,17 +123,27 @@ describe("clearing federal draft blockers with explicit elections", () => {
           ...(election === undefined ? {} : { includeCombatPayInEarnedIncome: election }),
         });
         const result = calculateReturn(input);
-        const blocks = election === undefined && combatCents > 0;
-        if (blocks) {
-          expect(result.federal.dependentCredits.finding?.message).toMatch(/Combat pay/);
-          expect(result.federal.dependentCredits.schedule8812).toBeUndefined();
-        } else {
-          expect(result.federal.dependentCredits.finding).toBeUndefined();
-          const lines = result.federal.dependentCredits.schedule8812?.lines;
-          if (lines) {
-            expect(lines["18b"]).toBe(combatCents);
-            expect(lines["18a"]).toBe(wagesCents + combatCents);
-          }
+        expect(result.federal.dependentCredits.finding).toBeUndefined();
+        const lines = result.federal.dependentCredits.schedule8812?.lines;
+        if (lines) {
+          expect(lines["18b"]).toBe(combatCents);
+          expect(lines["18a"]).toBe(wagesCents + combatCents);
+        }
+        if (election === undefined) {
+          const withTrue = calculateReturn(
+            dependentDraft(wagesCents, {
+              w2s: [wage(wagesCents, { box12: [{ code: "Q", amountCents: combatCents }] })],
+              includeCombatPayInEarnedIncome: true,
+            }),
+          );
+          const withFalse = calculateReturn(
+            dependentDraft(wagesCents, {
+              w2s: [wage(wagesCents, { box12: [{ code: "Q", amountCents: combatCents }] })],
+              includeCombatPayInEarnedIncome: false,
+            }),
+          );
+          expect(result.federal.dependentCredits).toEqual(withTrue.federal.dependentCredits);
+          expect(result.federal.dependentCredits).toEqual(withFalse.federal.dependentCredits);
         }
         expect(result.invariants).toEqual([]);
       },
