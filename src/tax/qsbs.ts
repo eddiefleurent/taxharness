@@ -114,22 +114,22 @@ export function applyQsbsToLots(
     return { lots: workingLots, summary: undefined, section1045: rollover.summary, warnings: rollover.warnings };
   }
 
-  const issuerState = new Map<string, { priorExcludedCents: number; aggregateBasisCents: number; usedEligibleGainCents: number }>();
+  const issuerState = new Map<string, { priorEligibleGainCents: number; aggregateBasisCents: number; usedEligibleGainCents: number }>();
 
   for (const lot of workingLots) {
     if (!lot.isQsbs) continue;
     const issuer = issuerKeyFor(lot);
     const prev = issuerState.get(issuer);
-    const lotPrior = lot.qsbsPriorExcludedCents ?? 0;
+    const lotPrior = lot.qsbsPriorEligibleGainCents ?? lot.qsbsPriorExcludedCents ?? 0;
     const lotBasis = Math.max(0, lot.costBasisCents);
     if (!prev) {
       issuerState.set(issuer, {
-        priorExcludedCents: lotPrior,
+        priorEligibleGainCents: lotPrior,
         aggregateBasisCents: lot.qsbsAggregateBasisCents ?? lotBasis,
         usedEligibleGainCents: 0,
       });
     } else {
-      prev.priorExcludedCents = Math.max(prev.priorExcludedCents, lotPrior);
+      prev.priorEligibleGainCents = Math.max(prev.priorEligibleGainCents, lotPrior);
       if (lot.qsbsAggregateBasisCents !== undefined) {
         prev.aggregateBasisCents = Math.max(prev.aggregateBasisCents, lot.qsbsAggregateBasisCents);
       } else {
@@ -141,6 +141,7 @@ export function applyQsbsToLots(
   const { applyRationalRate } = math;
   const adjustedLots: CapitalLot[] = [];
   const qsbsLotResults: QsbsLotResult[] = [];
+  const warnings: EngineWarning[] = [...rollover.warnings];
 
   for (const lot of workingLots) {
     if (!lot.isQsbs) {
@@ -163,6 +164,17 @@ export function applyQsbsToLots(
     const isPostObbba = acqKey !== undefined && acqKey > OBBBA_ENACTMENT_KEY;
     const exclusionPercent = resolveQsbsExclusionPercent(lot, acq, sold, isPostObbba, taxYear);
 
+    if (
+      lot.qsbsPriorEligibleGainCents === undefined &&
+      (lot.qsbsPriorExcludedCents ?? 0) > 0 &&
+      (exclusionPercent === 50 || exclusionPercent === 75)
+    ) {
+      warnings.push({
+        code: "QSBS_LEGACY_PRIOR_EXCLUDED_USED",
+        message: `QSBS lot "${lot.description}" (${issuer}) uses legacy qsbsPriorExcludedCents on a ${exclusionPercent}% exclusion tier; supply qsbsPriorEligibleGainCents (prior eligible gain taken into account under IRC 1202(b)(1)(A), not prior excluded gain) to compute the per-issuer dollar cap accurately.`,
+      });
+    }
+
     const existingAdjCents = form8949AdjustmentCents(lot);
     const realizedGainCents = form8949GainLossCents(lot.proceedsCents, lot.costBasisCents, existingAdjCents);
 
@@ -176,7 +188,10 @@ export function applyQsbsToLots(
       const dollarCapCents = isPostObbba ? POST_OBBBA_DOLLAR_CAP_CENTS[filingStatus] : PRE_OBBBA_DOLLAR_CAP_CENTS[filingStatus];
       const tenTimesBasisBig = BigInt(state.aggregateBasisCents) * 10n;
       const tenTimesBasisCapCents = tenTimesBasisBig > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(tenTimesBasisBig);
-      const remainingDollarCapCents = Math.max(0, sumSafeCents([dollarCapCents, -state.priorExcludedCents, -state.usedEligibleGainCents]));
+      const remainingDollarCapCents = Math.max(
+        0,
+        sumSafeCents([dollarCapCents, -state.priorEligibleGainCents, -state.usedEligibleGainCents]),
+      );
       const remainingBasisCapCents = Math.max(0, sumSafeCents([tenTimesBasisCapCents, -state.usedEligibleGainCents]));
       const remainingCapCents = Math.max(remainingDollarCapCents, remainingBasisCapCents);
 
@@ -217,7 +232,7 @@ export function applyQsbsToLots(
   }
 
   if (qsbsLotResults.length === 0) {
-    return { lots: adjustedLots, summary: undefined, section1045: rollover.summary, warnings: rollover.warnings };
+    return { lots: adjustedLots, summary: undefined, section1045: rollover.summary, warnings };
   }
 
   return {
@@ -231,6 +246,6 @@ export function applyQsbsToLots(
       lots: qsbsLotResults,
     },
     section1045: rollover.summary,
-    warnings: rollover.warnings,
+    warnings,
   };
 }

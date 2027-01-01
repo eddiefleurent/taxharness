@@ -171,4 +171,5 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmedSummary: "Form 8824 property type confirmed as investment property for Form 4952",
   },
   NIIT_FORM_4797_BUSINESS_ATTRIBUTION_REVIEW: { disposition: "advisory" },
+  QSBS_LEGACY_PRIOR_EXCLUDED_USED: { disposition: "advisory" },
 } satisfies Record<string, WarningReadinessPolicy>;
