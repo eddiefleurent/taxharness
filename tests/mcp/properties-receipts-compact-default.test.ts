@@ -5,7 +5,11 @@ import { dispatchToolCall } from "../../src/mcp/core/tools.js";
 
 interface Receipt {
   id: string;
+  line: string;
+  label: string;
   amountCents: number;
+  citation: string;
+  evidenceTier: string;
   steps?: unknown[];
   inputs?: unknown[];
 }
@@ -100,7 +104,22 @@ describe("taxharness_receipts compact default", () => {
         const compact = call({ input }).payload;
         const full = call({ input, includeAll: true }).payload;
         for (const id of [...compact.availableLines, ...compact.receipts.map((receipt) => receipt.id)]) {
-          expect(call({ input, lines: [id] }).payload.receipts).toEqual(full.receipts.filter((receipt) => receipt.id === id));
+          const compactLine = call({ input, lines: [id] }).payload;
+          expect(compactLine.receipts).toEqual(
+            full.receipts
+              .filter((receipt) => receipt.id === id)
+              .map(({ id, line, label, amountCents, citation, evidenceTier }) => ({
+                id,
+                line,
+                label,
+                amountCents,
+                citation,
+                evidenceTier,
+              })),
+          );
+          expect(call({ input, lines: [id], detail: "full" }).payload.receipts).toEqual(
+            full.receipts.filter((receipt) => receipt.id === id),
+          );
         }
       }),
       { numRuns: 8 },

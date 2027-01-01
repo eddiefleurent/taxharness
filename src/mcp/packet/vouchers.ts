@@ -9,7 +9,7 @@ import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { isUnpinnedNextYearTemplate, loadLocalTemplate, readLocalPdfTemplate } from "../../workspace/local-templates.js";
 import type { FilerIdentity } from "../filer/input.js";
-import { writePdfExclusive } from "../io/local-fs.js";
+import { type WrittenFile, writePdfExclusive } from "../io/local-fs.js";
 import type { StatePacketFile } from "./states.js";
 import { LocalTemplateError, wrapTemplateLoad } from "./template-error.js";
 
@@ -87,11 +87,12 @@ export async function writeVoucherPackets(args: {
   filer: FilerIdentity | undefined;
   flatten: boolean;
   outputDir: string;
-  writtenPaths: string[];
+  writtenFiles: WrittenFile[];
   files: StatePacketFile[];
   options: VoucherPacketOptions;
+  overwrite?: boolean;
 }): Promise<{ summary: VoucherPacketSummary; voucherWarnings: string[] }> {
-  const { input, result, templatesRoot, filer, flatten, outputDir, writtenPaths, files, options } = args;
+  const { input, result, templatesRoot, filer, flatten, outputDir, writtenFiles, files, options, overwrite = false } = args;
   const templates: PaymentVoucherTemplates = {};
   if (templatesRoot !== null) {
     for (const voucher of VOUCHER_FILES) {
@@ -127,7 +128,7 @@ export async function writeVoucherPackets(args: {
     const bytes = packet.forms[voucher.key];
     if (!bytes) continue;
     const path = join(outputDir, voucher.filename);
-    writePdfExclusive(path, bytes, writtenPaths);
+    writePdfExclusive(path, bytes, writtenFiles, overwrite);
     files.push({ kind: voucher.kind, path, bytes: bytes.byteLength, isOfficialForm: true });
   }
   return {

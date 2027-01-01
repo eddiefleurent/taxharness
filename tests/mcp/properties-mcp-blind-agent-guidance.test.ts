@@ -120,7 +120,7 @@ describe("receipt lookups for amounts that live inside another receipt", () => {
           const { federal } = payload<{ federal: Record<string, number> }>("taxharness_calculate", { input });
           const penalty = (federal.amountDueWithPenaltyCents ?? 0) - (federal.totalTaxCents ?? 0) + (federal.totalPaymentsCents ?? 0);
           expect(penalty).toBeGreaterThan(0);
-          const result = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: [selector, "not-a-line"] });
+          const result = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: [selector, "not-a-line"], detail: "full" });
           expect(result.unmatchedLines).toEqual(["not-a-line"]);
           expect(result.containedLines).toEqual([
             { requested: selector, receiptId: "f1040.34_or_37", factId: "f2210.penalty", amountCents: penalty },
@@ -139,7 +139,7 @@ describe("Schedule 1-A line lookup beside the line 12f charitable deduction", ()
         const input = investor(80_000, 1_000, { taxYear: 2026, obbbDeductions: { nonItemizerCharitableCashCents: dollars * 100 } });
         const { federal } = payload<{ federal: Record<string, number> }>("taxharness_calculate", { input });
         expect(federal.obbbDeductionsCents).toBe(dollars * 100);
-        const result = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: [selector] });
+        const result = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: [selector], detail: "full" });
         expect(result.containedLines).toEqual([
           { requested: selector, receiptId: "f1040.15", factId: "f1040.schedule_1a_deductions", amountCents: 0 },
         ]);
@@ -165,14 +165,14 @@ describe("Schedule 1-A line lookup beside the line 12f charitable deduction", ()
               ...(tipsDollars > 0 ? { qualifiedTipsCents: tipsDollars * 100 } : {}),
             },
           });
-          const result = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: [selector] });
+          const result = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: [selector], detail: "full" });
           for (const contained of result.containedLines ?? []) {
             const target = result.receipts.find((receipt) => receipt.id === contained.receiptId);
             const supportingFact = target?.inputs.find((item) => item.factId === contained.factId);
             expect(supportingFact?.amountCents).toBe(contained.amountCents);
           }
           if (tipsDollars > 0) {
-            const f15 = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: ["15"] }).receipts.find(
+            const f15 = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: ["15"], detail: "full" }).receipts.find(
               (receipt) => receipt.id === "f1040.15",
             );
             expect(f15?.inputs.find((item) => item.factId === "f1040.schedule_1a_deductions")?.amountCents).toBe(tipsDollars * 100);
@@ -222,7 +222,7 @@ describe("contained receipt lines are always backed by receipt inputs", () => {
         for (const mode of ["zero", "deductions", "high"] as const) {
           const input = aliasReturn(taxYear, mode, amountDollars);
           const selectors = receiptAliasSelectors(taxYear);
-          const result = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: selectors });
+          const result = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: selectors, detail: "full" });
           expect(result.unmatchedLines).toBeUndefined();
           expect(result.containedLines?.length).toBeGreaterThan(0);
           for (const contained of result.containedLines ?? []) {

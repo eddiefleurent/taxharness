@@ -13,6 +13,7 @@ import { collectCallerLabels, createDiagnosticSanitizer, sanitizeIssues } from "
 import { validateLocalFilePath, writeBytesExclusive } from "../io/local-fs.js";
 import { commitWorkspaceRevision, inputAfterEdit, loadWorkspaceBaseline } from "../workspace/binding.js";
 import { stripReviewedIngestWarning, withIngestWarnings } from "../workspace/ingest-warnings.js";
+import { recordIdSummary } from "../workspace/record-ids.js";
 import { withPriorSummary } from "../workspace/sidecar.js";
 import { LOCAL_INGEST_TOOL } from "./definition.js";
 import { discoverIngestPaths, type IngestWarning, prepareLocalPdf, readIngestDocuments, readJsonRecord } from "./fs.js";
@@ -373,6 +374,7 @@ export async function dispatchLocalIngestFiles(
   return localResult({
     taxYear,
     filingStatus: input.filingStatus,
+    ...recordIdSummary(input),
     counts: formCountsOf(input),
     parsedCounts: baseParsedCounts,
     duplicatesDropped,

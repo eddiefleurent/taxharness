@@ -14,11 +14,16 @@ const OPERATION_SCHEMA = {
     op: {
       type: "string",
       enum: ["set", "add", "update", "remove", "merge"],
-      description: "set/merge:field+value;add:collection+record;update:collection+id|index+changes;remove:collection+id|index",
+      description:
+        "set/merge:field+value; add:collection+record; update:collection+id|index+changes; remove:collection+id|index (index if no id)",
     },
     field: { type: "string", description: "Top-level key; no dots" },
     value: { description: "null clears" },
-    collection: { type: "string", description: "Array key e.g. w2s" },
+    collection: {
+      type: "string",
+      description:
+        "Array key e.g. w2s, form1099Ints. 1099-INT fields: box1InterestCents, box3UsTreasuryInterestCents, box4FedWithheldCents (box4FederalTaxWithheldCents), box6ForeignTaxPaidCents, box8TaxExemptInterestCents, box17StateWithholdingCents",
+    },
     id: { type: "string", description: "If record has one" },
     index: { type: "integer", minimum: 0, description: "0-based" },
     record: { description: "New item" },
@@ -30,7 +35,7 @@ const OPERATION_SCHEMA = {
 export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_workspace_open",
-    description: "Open/create from one: input|inputPath|taxYear|rollForwardFrom|rollForwardFromPacket",
+    description: "Open/create: input|inputPath|taxYear+filingStatus+state(or partYearStates)|rollForwardFrom|rollForwardFromPacket",
     inputSchema: {
       type: "object",
       properties: {
@@ -41,11 +46,16 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         inputPath: { type: "string" },
         taxYear: { type: "integer", enum: [...TAX_YEARS] },
         filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
-        state: { type: "string", description: "Ignored if partYearStates set" },
+        state: {
+          type: "string",
+          description:
+            'Blank return (taxYear): required unless partYearStates is set; use "none" for no state. Ignored if partYearStates set',
+        },
         roundingMode: { type: "string", enum: [...RoundingModeSchema.options] },
         partYearStates: {
           type: "array",
-          description: "Replaces state",
+          description:
+            "Replaces state: blank return needs state or partYearStates. Items: {state, residency, residentDays?, stateSourceIncomeCents?}",
           items: { type: "object", required: ["state", "residency"] },
           minItems: 1,
         },
@@ -59,7 +69,7 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "taxharness_workspace_patch",
-    description: "Atomic ops (record/changes); expectedRevision guards stale edits",
+    description: "Atomic ops (record/changes); use add/update/remove by id on populated collections; expectedRevision guard",
     inputSchema: {
       type: "object",
       properties: {

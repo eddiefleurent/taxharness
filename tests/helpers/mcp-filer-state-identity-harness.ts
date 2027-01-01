@@ -424,7 +424,7 @@ export async function runStatePacket(
     filer: filer.filer,
     flatten: false,
     outputDir,
-    writtenPaths: [],
+    writtenFiles: [],
     files: [],
   });
   return { payload: { handFillPiiFields: unfilledStatePii, attachedForms: [], stateExports }, outputDir, isError: false };

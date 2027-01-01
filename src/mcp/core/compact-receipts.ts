@@ -4,7 +4,25 @@ import { type buildCalculationReceipts, form1040BalanceLines } from "../../tax/i
 
 const HEADLINE_FEDERAL_IDS: ReadonlySet<string> = new Set(["f1040.11", "f1040.12", "f1040.15", "f1040.16", "f1040.24", "f1040.34_or_37"]);
 
-const COMPACT_RECEIPTS_HINT = "Pass lines: [...] to inspect specific lines or includeAll: true for every receipt.";
+const COMPACT_RECEIPTS_HINT = 'Pass lines: [...] to inspect specific lines, includeAll: true, or detail: "full" for full steps and inputs.';
+
+export function compactReceiptFields(receipt: {
+  id: string;
+  line: string;
+  label: string;
+  amountCents: number;
+  citation: string;
+  evidenceTier: string;
+}) {
+  return {
+    id: receipt.id,
+    line: receipt.line,
+    label: receipt.label,
+    amountCents: receipt.amountCents,
+    citation: receipt.citation,
+    evidenceTier: receipt.evidenceTier,
+  };
+}
 
 export function compactReceiptBundle(
   bundle: ReturnType<typeof buildCalculationReceipts>,
@@ -28,14 +46,7 @@ export function compactReceiptBundle(
       ...(balance.penaltyCents > 0 ? { estimatedTaxPenaltyCents: balance.penaltyCents } : {}),
       refundOrOwedCents: sumSafeCents([balance.refundCents, -balance.owedCents]),
     },
-    receipts: headline.map(({ id, line, label, amountCents, citation, evidenceTier }) => ({
-      id,
-      line,
-      label,
-      amountCents,
-      citation,
-      evidenceTier,
-    })),
+    receipts: headline.map(compactReceiptFields),
     omittedCount: availableLines.length,
     availableLines,
     hint: COMPACT_RECEIPTS_HINT,

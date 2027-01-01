@@ -21,6 +21,49 @@ const SCHEMA_KEYS = new Set([
 export const COMPACT_SCHEMA_CONVENTIONS =
   "Integers with no stated minimum/maximum are limited to the JS safe-integer range; objects accept only listed properties unless additionalProperties is given; $ref points into $defs. Pass raw: true for unabridged JSON Schema.";
 
+export const SIGNATURE_SCHEMA_CONVENTIONS =
+  'Integers are integer cents unless noted; only listed properties are accepted; $ref points into $defs. Pass detail: "full" or raw: true for full descriptions, defaults and limits.';
+
+const STATUTORY_DESCRIPTION_PATTERN =
+  /FLSA|premium half|not gross overtime|statutory|IRC|§|U\.S\.C\.|O\.C\.G\.A\.|RCW|R&TC|M\.G\.L\.|Minn\. Stat|Wis\. Stat\.|Ind\. Code|NOT cents|micro-dollars/i;
+
+const SIGNATURE_DROP_KEYS = new Set([
+  "default",
+  "minLength",
+  "maxLength",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "pattern",
+  "format",
+  "minItems",
+  "maxItems",
+  "examples",
+  "title",
+]);
+const SCHEMA_NAME_MAPS = new Set(["properties", "patternProperties", "$defs"]);
+
+function signatureNode(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(signatureNode);
+  if (!isRecord(node)) return node;
+  const out: JsonSchema = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "description") {
+      if (typeof value === "string" && STATUTORY_DESCRIPTION_PATTERN.test(value)) out[key] = value;
+      continue;
+    }
+    if (SIGNATURE_DROP_KEYS.has(key)) continue;
+    if (SCHEMA_NAME_MAPS.has(key) && isRecord(value)) {
+      out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, signatureNode(child)]));
+      continue;
+    }
+    out[key] = signatureNode(value);
+  }
+  return out;
+}
+
 function mapSchema(node: unknown, visit: SchemaVisitor): unknown {
   if (Array.isArray(node)) return node.map((item) => mapSchema(item, visit));
   if (!isRecord(node)) return node;
@@ -139,4 +182,11 @@ export function compactFieldSchemas(fieldSchemas: JsonSchema): { fieldSchemas: J
     }),
   ]);
   return { fieldSchemas: Object.fromEntries(compacted), $defs };
+}
+
+export function signatureFieldSchemas(fieldSchemas: JsonSchema): { fieldSchemas: JsonSchema; $defs: JsonSchema } {
+  const compact = compactFieldSchemas(fieldSchemas);
+  const prunedFields = signatureNode(compact.fieldSchemas);
+  const prunedDefs = signatureNode(compact.$defs);
+  return { fieldSchemas: isRecord(prunedFields) ? prunedFields : {}, $defs: isRecord(prunedDefs) ? prunedDefs : {} };
 }

@@ -11,7 +11,9 @@ interface LinePattern {
 }
 
 const QBI_LABEL = /\bqualified business income deduction\b/i;
-const SCHEDULE_ONE_A_LABEL = /\badditional deductions from schedule 1-?a\b|\bschedule 1-?a deductions?\b/i;
+const SCHEDULE_ONE_A_LABEL =
+  /\badditional deductions?\b|\bschedule 1-?a deductions?\b|\bobbb deductions?\b|\badditional deductions? from schedule 1-?a\b/i;
+const FORM_1040_TITLE = /\bform\s*1040(?:\s*-\s*sr)?\b|\bu\.?s\.?\s+individual income tax return\b/i;
 
 const WRAPPED_QBI = /\bqualified business\b|\bqualified\s*$/i;
 const WRAPPED_SCHEDULE_ONE_A = /\badditional deductions?\b|\badditional\s*$|\bschedule\s*1-?a\b/i;
@@ -243,7 +245,13 @@ export function parseFiled1040LinesFromText(text: string): Filed1040Lines {
     found[pattern.key] = value;
     count++;
   }
-  if (count < MIN_LINES_WITHOUT_TITLE && !isPriorYear1040Text(text) && !isExplicitLineSnippet(lines)) return {};
+  if (
+    count < MIN_LINES_WITHOUT_TITLE &&
+    !isPriorYear1040Text(text) &&
+    !isExplicitLineSnippet(lines) &&
+    !(FORM_1040_TITLE.test(text) && count > 0)
+  )
+    return {};
   const taxYear = detectTaxYear(text);
   return taxYear === undefined ? found : { taxYear, ...found };
 }

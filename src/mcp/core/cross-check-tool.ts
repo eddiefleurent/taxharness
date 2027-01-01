@@ -28,6 +28,10 @@ function lineLookupForYear(taxYear: number) {
       ]),
     ]),
   );
+  for (const alias of ["line13bObbbDeductionsCents", "line13ObbbDeductionsCents", "line13aScheduleOneADeductionCents"]) {
+    keyByAlias.set(alias, "line13ScheduleOneADeductionCents");
+    keyByAlias.set(alias.toLowerCase(), "line13ScheduleOneADeductionCents");
+  }
   const acceptedLines = specs.map((spec) => ({
     line: spec.line,
     ...(spec.aliases ? { aliases: spec.aliases } : {}),
@@ -49,6 +53,15 @@ const CrossCheckEnvelopeSchema = z.object({
   includeAll: z.unknown().optional(),
 });
 
+const FILED_LINE_SPECS = [2024, 2025, 2026].flatMap((taxYear) => form1040CrossCheckLineSpecs(taxYear));
+const FILED_LINE_NUMBERS = [...new Set([qualified.line, ...FILED_LINE_SPECS.flatMap((spec) => [spec.line, ...(spec.aliases ?? [])])])];
+const FILED_LINE_KEYS = [...new Set([qualified.key, ...FILED_LINE_SPECS.map((spec) => spec.key)])];
+const FILED_LINES_SCHEMA = {
+  type: "object",
+  description: `Integer cents keyed by Form 1040 line (${FILED_LINE_NUMBERS.join(" ")}), taxYear, or ${FILED_LINE_KEYS.join(" ")}`,
+  additionalProperties: { type: "integer" },
+};
+
 export const CROSS_CHECK_TOOL: McpToolDefinition = {
   name: "taxharness_cross_check",
   title: "Cross-check 1040",
@@ -58,7 +71,7 @@ export const CROSS_CHECK_TOOL: McpToolDefinition = {
     properties: {
       input: COMPACT_TAX_INPUT_PROPERTY,
       filedText: { type: "string", maxLength: MAX_FILED_TEXT_CHARS },
-      filedLines: { type: "object", additionalProperties: { type: "integer" } },
+      filedLines: FILED_LINES_SCHEMA,
       includeAll: { type: "boolean" },
       intent: INTENT_SCHEMA_PROPERTY,
     },

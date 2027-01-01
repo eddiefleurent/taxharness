@@ -148,7 +148,10 @@ function locate(
       if (!hasDuplicateId) {
         return {
           ok: false,
-          issue: { path: where, message: "That record has an id; select it by id so a reordered list cannot hit the wrong record." },
+          issue: {
+            path: where,
+            message: `That record has an id ("${picked.id}"); select it by id so a reordered list cannot hit the wrong record.`,
+          },
         };
       }
     }

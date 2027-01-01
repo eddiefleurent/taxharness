@@ -9,7 +9,7 @@ import {
   TaxReturnInputSchema,
   TaxYearSchema,
 } from "../../tax/core/schemas.js";
-import { COMPACT_SCHEMA_CONVENTIONS, compactFieldSchemas } from "./compact-schema.js";
+import { COMPACT_SCHEMA_CONVENTIONS, compactFieldSchemas, SIGNATURE_SCHEMA_CONVENTIONS, signatureFieldSchemas } from "./compact-schema.js";
 import { taxInputJsonSchema } from "./input-diagnostics.js";
 import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
@@ -21,7 +21,7 @@ const MAX_SCHEMA_FIELDS = 50;
 export const TEMPLATE_TOOL: McpToolDefinition = {
   name: "taxharness_template",
   title: "Tax return template",
-  description: `Starter TaxReturnInput or fields; ${SCHEMA_URI}`,
+  description: "Starter TaxReturnInput or field schemas",
   inputSchema: {
     type: "object",
     properties: {
@@ -30,6 +30,8 @@ export const TEMPLATE_TOOL: McpToolDefinition = {
       state: { type: "string", default: "none" },
       includeExamples: { type: "boolean", default: true },
       fields: { type: "array", items: { type: "string" }, description: 'Names or ["*"]' },
+      detail: { type: "string", enum: ["compact", "full"], default: "compact" },
+      verbose: { type: "boolean" },
       raw: { type: "boolean" },
       intent: INTENT_SCHEMA_PROPERTY,
     },
@@ -45,10 +47,17 @@ const TemplateArgsSchema = z.object({
   state: StateCodeSchema.optional(),
   includeExamples: z.boolean().optional(),
   fields: z.array(z.string().trim().min(1).max(120)).min(1).max(MAX_SCHEMA_FIELDS).optional(),
+  detail: z.enum(["compact", "full"]).optional(),
+  verbose: z.boolean().optional(),
   raw: z.boolean().optional(),
 });
 
-function lookupFieldSchemas(fields: readonly string[], raw: boolean): Record<string, unknown> {
+function lookupFieldSchemas(
+  fields: readonly string[],
+  options: { raw?: boolean; detail?: "compact" | "full"; verbose?: boolean } = {},
+): Record<string, unknown> {
+  const raw = options.raw === true;
+  const full = raw || options.detail === "full" || options.verbose === true;
   const schema = taxInputJsonSchema();
   const props = isRecord(schema.properties) ? schema.properties : {};
   const fieldSchemas: Record<string, unknown> = {};
@@ -68,14 +77,14 @@ function lookupFieldSchemas(fields: readonly string[], raw: boolean): Record<str
     }
     unknownFieldCount += 1;
   }
-  const compact = raw ? undefined : compactFieldSchemas(fieldSchemas);
+  const compact = raw ? undefined : full ? compactFieldSchemas(fieldSchemas) : signatureFieldSchemas(fieldSchemas);
   const hasCompactFields = compact !== undefined && Object.keys(compact.fieldSchemas).length > 0;
   return {
     $schema: SCHEMA_URI,
     units: "All *Cents fields are integer cents ($1 = 100); *Micros fields are micro-dollars ($1 = 1000000).",
     ...(compact
       ? {
-          ...(hasCompactFields ? { conventions: COMPACT_SCHEMA_CONVENTIONS } : {}),
+          ...(hasCompactFields ? { conventions: full ? COMPACT_SCHEMA_CONVENTIONS : SIGNATURE_SCHEMA_CONVENTIONS } : {}),
           ...(Object.keys(compact.$defs).length > 0 ? { $defs: compact.$defs } : {}),
           fieldSchemas: compact.fieldSchemas,
         }
@@ -127,7 +136,10 @@ function buildStarterTemplate(options: z.infer<typeof TemplateArgsSchema> = {}):
 export function dispatchTemplateCall(rawArgs: unknown): McpToolCallResult {
   const parsed = TemplateArgsSchema.safeParse(rawArgs ?? {});
   if (parsed.success) {
-    if (parsed.data.fields !== undefined) return toolResult(lookupFieldSchemas(parsed.data.fields, parsed.data.raw === true));
+    if (parsed.data.fields !== undefined)
+      return toolResult(
+        lookupFieldSchemas(parsed.data.fields, { raw: parsed.data.raw, detail: parsed.data.detail, verbose: parsed.data.verbose }),
+      );
     return toolResult(buildStarterTemplate(parsed.data));
   }
   const field = String(parsed.error.issues[0]?.path[0] ?? "arguments");
@@ -143,10 +155,11 @@ export function dispatchTemplateCall(rawArgs: unknown): McpToolCallResult {
     taxYear: TAX_YEARS.join(", "),
     filingStatus: FILING_STATUSES.join(", "),
     state: STATE_CODES.join(", "),
+    detail: "compact, full",
   };
   return toolResult(
     {
-      error: `Unsupported ${field}.${choices[field] ? ` Choose from: ${choices[field]}.` : ` Expected ${field === "raw" ? "raw" : "includeExamples"} to be a boolean.`}`,
+      error: `Unsupported ${field}.${choices[field] ? ` Choose from: ${choices[field]}.` : ` Expected ${field === "raw" || field === "includeExamples" || field === "verbose" ? `${field} to be a boolean.` : "a supported argument."}`}`,
     },
     true,
   );

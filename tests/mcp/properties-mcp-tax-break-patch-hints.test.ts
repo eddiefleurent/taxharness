@@ -224,7 +224,7 @@ describe("Property: schema-derived patchHint on complex EligibleTaxBreak entries
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 7 }), (enumPick) => {
         for (const baseDraft of scenarios) {
-          const res = dispatchReasoningTool("taxharness_check_gaps", { input: baseDraft });
+          const res = dispatchReasoningTool("taxharness_check_gaps", { input: baseDraft, detail: "full" });
           expect(res.isError).not.toBe(true);
           const payload = JSON.parse(res.content[0]?.text ?? "{}") as { eligibleTaxBreaks?: EligibleTaxBreak[] };
           const breaks = payload.eligibleTaxBreaks ?? [];

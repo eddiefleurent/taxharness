@@ -70,7 +70,7 @@ function inlineEnums(value: unknown): string[] {
 }
 
 function expectLossless(fields: string[]): void {
-  const compact = payload({ fields });
+  const compact = payload({ fields, detail: "full" });
   const raw = payload({ fields, raw: true });
   expect(asSets(expand(compact.fieldSchemas, record(compact.$defs)))).toEqual(asSets(withoutImplied(raw.fieldSchemas)));
   expect(inlineEnums([compact.$defs ?? {}, compact.fieldSchemas]).length).toBeLessThanOrEqual(1);
@@ -98,12 +98,16 @@ describe("taxharness_template compact field schemas", () => {
     }
   });
 
-  it("omits safe-integer noise while keeping domain bounds", () => {
-    const text = textOf({ fields: ["w2s", "scheduleCBusinesses", "seRetirement"] });
+  it("omits safe-integer noise while keeping domain bounds in full detail", () => {
+    const text = textOf({ fields: ["w2s", "scheduleCBusinesses", "seRetirement"], detail: "full" });
     expect(text).not.toContain(String(Number.MAX_SAFE_INTEGER));
     expect(text).not.toContain('"additionalProperties":false');
     expect(text).toContain('"minimum":0');
     expect(text).toContain('"maxLength":500');
+    const compact = textOf({ fields: ["w2s", "scheduleCBusinesses", "seRetirement"] });
+    expect(compact).not.toContain("W-2 records. Every amount is integer cents");
+    expect(compact).not.toContain('"default":');
+    expect(compact).toContain('"box1WagesCents":{"type":"integer"}');
   });
 
   it("shrinks multi-field responses", () => {

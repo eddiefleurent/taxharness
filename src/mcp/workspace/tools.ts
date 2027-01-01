@@ -47,6 +47,7 @@ import { exportWorkspaceCarryforward, exportWorkspaceSnapshot } from "./export.j
 import { dispatchHubTool, HUB_TOOL_NAMES } from "./hub.js";
 import { sidecarStatusFields } from "./ingest-warnings.js";
 import { applyFailureExtra, invalidOperationsExtra, validationFailureExtra } from "./patch-diagnostics.js";
+import { recordIdSummary } from "./record-ids.js";
 import {
   commitSidecarReconciliationUnlocked,
   dispatchLocalInterviewTool,
@@ -93,6 +94,7 @@ export function statusPayload(
     workspace: loaded.ref.id,
     path: loaded.ref.dir,
     revision: loaded.head.head,
+    ...recordIdSummary(options.input ?? loaded.record.input),
     canUndo: hist.canUndo,
     canRedo: loaded.head.redo.length > 0,
     redoRevisions: [...loaded.head.redo].reverse(),

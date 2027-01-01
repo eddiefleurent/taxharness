@@ -27,7 +27,7 @@ import { attachBlockerFieldPaths } from "../core/input-diagnostics.js";
 import { LEGACY_FILED_VALUE_KEYS, toolResult } from "../core/result.js";
 import { extractionReviewReasons, pendingExtractionReviews } from "../core/review-queue.js";
 import { collectCallerLabels, createDiagnosticSanitizer, sanitizeDiagnostics, sanitizeIssues } from "../core/sanitize.js";
-import { cleanupWrittenFiles, writePdfExclusive } from "../io/local-fs.js";
+import { rollbackWrittenFiles, type WrittenFile, writePdfExclusive } from "../io/local-fs.js";
 import { amendmentSchema, applyAmendFilerToFederal, applyAmendFilerToState, parseAmendFiler } from "./amend-filer.js";
 import { AMENDMENT_HINT } from "./amend-hint.js";
 import { isTemplateFailureError, LocalTemplateError, templateErrorMessage } from "./template-error.js";
@@ -164,7 +164,7 @@ function createScopedTemplateLoader(taxYear: number, templatesDir?: string, pack
   return hasOfficialAcroFormTemplates(taxYear) ? loadTemplate : async (key: string) => (key === "f1040x" ? loadTemplate(key) : undefined);
 }
 
-async function saveDraft(dir: string, file: string, bytes: Uint8Array, written: string[]) {
+async function saveDraft(dir: string, file: string, bytes: Uint8Array, written: WrittenFile[]) {
   const check = validateOutputDir(dir);
   if (!check.ok) throw new Error(check.error);
   await mkdir(check.dir, { recursive: true, mode: 0o700 });
@@ -187,7 +187,7 @@ export async function amendReturn(
   args: Record<string, unknown>,
   options?: { templatesDir?: string; packageRoot?: string; generatePacket?: typeof generateAmendmentPacket },
 ) {
-  const written: string[] = [];
+  const written: WrittenFile[] = [];
   const pathLabels = typeof args.outputDir === "string" ? [args.outputDir] : [];
   const callerLabels = collectAmendLabels([args.input, args.amendment], pathLabels);
   try {
@@ -329,7 +329,7 @@ export async function amendReturn(
       notice: "Draft only. Complete and verify the form and attach the corrected return and supporting schedules. Nothing filed.",
     });
   } catch (error) {
-    cleanupWrittenFiles(written);
+    rollbackWrittenFiles(written);
     if (error instanceof LocalTemplateError) return toolResult({ error: error.message }, true);
     if (isTemplateFailureError(error)) {
       return toolResult({ error: templateErrorMessage("Required official IRS PDF template is missing or invalid locally.") }, true);

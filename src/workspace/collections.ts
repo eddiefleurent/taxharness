@@ -249,12 +249,12 @@ export function setCollectionIssue(col: WorkspaceCollection, path: string, exist
   if (primitive) {
     return {
       path,
-      message: `${reason} Use op "add" with collection: "${col}" and value, op "update" with collection, index, and value, or op "remove" with collection and index.`,
+      message: `${reason} Use { op: "add", collection: "${col}", value } to append, { op: "update", collection: "${col}", index, value } to edit, or { op: "remove", collection: "${col}", index }.`,
     };
   }
   return {
     path,
-    message: `${reason} Use op "add" with collection: "${col}" and record, op "update" with collection, id (or index), and changes, or op "remove" with collection and id (or index).`,
+    message: `${reason} Use { op: "add", collection: "${col}", record: { id: "new-id", ... } } to append, { op: "update", collection: "${col}", id: "record-id", changes: { ... } } to edit, or { op: "remove", collection: "${col}", id: "record-id" }.`,
   };
 }
 

@@ -1,10 +1,11 @@
 import type { McpToolCallResult, McpToolDefinition } from "./core/protocol.js";
 import { toolResult } from "./core/result.js";
-import { compactToolDefinitions } from "./core/tool-list.js";
+import { compactToolDefinitions, SCHEMA_DESCRIPTION_TOOLS } from "./core/tool-list.js";
 import { validateStdioToolArgs } from "./io/stdio-envelope.js";
 import type { HostOutcome } from "./sandbox/code-execute.js";
 import { CODE_LIMITS, type CodeLimits } from "./sandbox/code-execute.js";
 import { CODE_EXECUTE_TOOL, runCodeInWorker } from "./sandbox/code-sandbox.js";
+import { compactSearchSchema } from "./search-compact.js";
 import type { StdioToolDispatcher, StdioToolOutcome } from "./stdio-dispatch.js";
 import { lookupToolsByName, rankTools } from "./tool-search.js";
 
@@ -73,6 +74,8 @@ function buildToolSearchTool(categories: readonly ToolCategory[]): McpToolDefini
         names: { type: "array", items: { type: "string", maxLength: MAX_TOOL_NAME_LENGTH }, maxItems: MAX_NAMES_ITEMS },
         category: { type: "string", enum: [...categories] },
         includeSchema: { type: "boolean" },
+        detail: { type: "string", enum: ["compact", "full"], default: "compact" },
+        verbose: { type: "boolean" },
       },
       additionalProperties: false,
     },
@@ -149,20 +152,23 @@ function browse(tools: readonly McpToolDefinition[]): McpToolCallResult {
   });
 }
 
-function formatSearchMatch(tool: McpToolDefinition, withSchema: boolean) {
+function formatSearchMatch(tool: McpToolDefinition, withSchema: boolean, detail: "compact" | "full") {
+  const full = detail === "full";
   return {
     name: tool.name,
     area: toolCategory(tool.name) ?? "other",
-    ...(tool.title && { title: tool.title }),
+    ...(full && tool.title && { title: tool.title }),
     description: tool.description,
-    annotations: tool.annotations,
-    ...(withSchema && { inputSchema: tool.inputSchema }),
-    ...(withSchema && tool.outputSchema && { outputSchema: tool.outputSchema }),
+    ...(full && { annotations: tool.annotations }),
+    ...(withSchema && {
+      inputSchema: full ? tool.inputSchema : compactSearchSchema(tool.inputSchema, SCHEMA_DESCRIPTION_TOOLS.has(tool.name)),
+    }),
+    ...(full && withSchema && tool.outputSchema && { outputSchema: tool.outputSchema }),
   };
 }
 
 export function searchTools(registered: readonly McpToolDefinition[], args: Record<string, unknown>): McpToolCallResult {
-  const { query, names, category, includeSchema } = args;
+  const { query, names, category, includeSchema, detail, verbose } = args;
   if (query !== undefined && typeof query !== "string") return fail("query must be a string.");
   if (query !== undefined && query.length > MAX_SEARCH_QUERY_LENGTH) {
     return fail(`query must be at most ${MAX_SEARCH_QUERY_LENGTH} characters.`);
@@ -172,7 +178,10 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
     return fail(`Unknown category. Allowed: ${categories.join(", ")}.`);
   }
   if (includeSchema !== undefined && typeof includeSchema !== "boolean") return fail("includeSchema must be a boolean.");
-  const tools = compactToolDefinitions(registered);
+  if (detail !== undefined && detail !== "compact" && detail !== "full") return fail('detail must be "compact" or "full".');
+  if (verbose !== undefined && typeof verbose !== "boolean") return fail("verbose must be a boolean.");
+  const mode = detail === "full" || verbose === true ? "full" : "compact";
+  const tools = mode === "full" ? registered : compactToolDefinitions(registered);
   if (names !== undefined) {
     if (
       !Array.isArray(names) ||
@@ -185,7 +194,7 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
     const withSchema = includeSchema !== false;
     return toolResult({
       total: found.length,
-      matches: found.map((tool) => formatSearchMatch(tool, withSchema)),
+      matches: found.map((tool) => formatSearchMatch(tool, withSchema, mode)),
       ...(notFound.length > 0 && { notFound }),
     });
   }
@@ -204,7 +213,7 @@ export function searchTools(registered: readonly McpToolDefinition[], args: Reco
           : 0;
   return toolResult({
     total: ranked.length,
-    matches: shown.map((tool, index) => formatSearchMatch(tool, index < schemaLimit)),
+    matches: shown.map((tool, index) => formatSearchMatch(tool, index < schemaLimit, mode)),
     ...(ranked.length === 0
       ? { next: "No tools matched. Omit query to browse every tool by area." }
       : includeSchema !== true && shown.length > schemaLimit

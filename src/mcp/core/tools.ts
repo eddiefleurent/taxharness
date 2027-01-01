@@ -3,7 +3,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import { calculateReturn } from "../../tax/engine.js";
 import { buildCalculationReceipts, form1040BalanceLines } from "../../tax/index.js";
 import type { ApportionedStateReturn, StateReturnResult } from "../../tax/states/client.js";
-import { compactReceiptBundle } from "./compact-receipts.js";
+import { compactReceiptBundle, compactReceiptFields } from "./compact-receipts.js";
 import { CROSS_CHECK_TOOL, dispatchCrossCheck } from "./cross-check-tool.js";
 import { dispatchExportToolCall, EXPORT_TOOLS } from "./export-tools.js";
 import {
@@ -59,7 +59,7 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "taxharness_calculate",
     title: "Calculate return",
-    description: "Calculate federal/state tax (cents)",
+    description: "Calculate federal/state tax",
     inputSchema: CALCULATE_INPUT_OBJECT_SCHEMA,
     outputSchema: CALCULATION_OUTPUT_SCHEMA,
     annotations: READ_ONLY_ANNOTATIONS,
@@ -191,10 +191,19 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
     const bundle = buildCalculationReceipts(parsed.data, result);
     const linesArg = isRecord(rawArgs) ? rawArgs.lines : undefined;
     const includeAll = isRecord(rawArgs) ? rawArgs.includeAll : undefined;
+    const detail = isRecord(rawArgs) ? rawArgs.detail : undefined;
+    const verbose = isRecord(rawArgs) ? rawArgs.verbose : undefined;
     if (includeAll !== undefined && typeof includeAll !== "boolean") {
       return toolResult({ error: "Invalid params: includeAll must be a boolean." }, true);
     }
-    if (linesArg === undefined) return toolResult(includeAll ? bundle : compactReceiptBundle(bundle, result.federal));
+    if (detail !== undefined && detail !== "compact" && detail !== "full") {
+      return toolResult({ error: 'Invalid params: detail must be "compact" or "full".' }, true);
+    }
+    if (verbose !== undefined && typeof verbose !== "boolean") {
+      return toolResult({ error: "Invalid params: verbose must be a boolean." }, true);
+    }
+    const fullReceipts = includeAll === true || detail === "full" || verbose === true;
+    if (linesArg === undefined) return toolResult(fullReceipts ? bundle : compactReceiptBundle(bundle, result.federal));
     if (
       !Array.isArray(linesArg) ||
       linesArg.length === 0 ||
@@ -219,7 +228,7 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
       .map(({ receipt }) => receipt);
     return toolResult({
       ...bundle,
-      receipts,
+      receipts: fullReceipts ? receipts : receipts.map(compactReceiptFields),
       ...(aliases.length > 0 ? { containedLines: aliases } : {}),
       ...(unmatchedLines.length > 0 ? { unmatchedLines, available: bundle.receipts.map((r) => ({ id: r.id, line: r.line })) } : {}),
     });
