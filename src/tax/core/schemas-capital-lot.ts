@@ -17,7 +17,10 @@ const QSBS_LOT_FIELDS = {
   isQsbs: z.boolean().optional(),
   qsbsIssuer: optText,
   qsbsAcquiredDate: z.string().optional(),
-  qsbsExclusionPercent: z.union([z.literal(50), z.literal(75), z.literal(100)]).optional(),
+  qsbsExclusionPercent: z
+    .union([z.literal(50), z.literal(75), z.literal(100)])
+    .optional()
+    .describe("IRC section 1202 QSBS gain exclusion percentage on a whole-percentage scale (50, 75, or 100 for 50%, 75%, or 100%)."),
   qsbsPriorEligibleGainCents: NonNegativeCentsSchema.optional().describe(
     "Aggregate IRC section 1202(b)(1)(A) eligible gain taken into account for this issuer in prior taxable years, in integer cents.",
   ),

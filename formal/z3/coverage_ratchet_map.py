@@ -319,6 +319,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/core/schemas-forms.ts",
     "src/tax/core/schemas-health-giving.ts",
     "src/tax/core/schemas-individual-breaks.ts",
+    "src/tax/core/schemas-individual-property.ts",
     "src/tax/core/schemas-primitives.ts",
     "src/tax/core/schemas-pass-through.ts",
     "src/tax/core/schemas-k1.ts",
