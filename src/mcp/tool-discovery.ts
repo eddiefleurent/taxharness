@@ -1,3 +1,4 @@
+import { UI_BRIDGE_TOOL_NAMES } from "./bridge/tools.js";
 import type { McpToolCallResult, McpToolDefinition } from "./core/protocol.js";
 import { toolResult } from "./core/result.js";
 import { compactToolDefinitions, SCHEMA_DESCRIPTION_TOOLS } from "./core/tool-list.js";
@@ -325,9 +326,10 @@ export function createDiscoveryDispatcher(
     unknownTaxharnessToolError(target, toolNames, "Use taxharness_tool_search to find tool names.");
   const runTool = async (target: unknown, args: unknown, signal?: AbortSignal): Promise<unknown> => {
     if (signal?.aborted) return fail("Tool call aborted.");
-    if (typeof target !== "string" || target.length > MAX_TOOL_NAME_LENGTH || META_NAMES.has(target) || !byName.has(target)) {
+    if (typeof target !== "string" || target.length > MAX_TOOL_NAME_LENGTH || META_NAMES.has(target)) {
       return unknownToolError(target);
     }
+    if (!byName.has(target) && !UI_BRIDGE_TOOL_NAMES.has(target)) return unknownToolError(target);
     if (!isPlainRecord(args)) return fail("arguments must be an object.");
     return outcomeResult(await dispatch(target, args, undefined, signal));
   };
@@ -374,7 +376,7 @@ export function createDiscoveryDispatcher(
   return async (name, rawArgs, requestParams, signal) => {
     const meta = discoveryTools.find((tool) => tool.name === name);
     if (!meta) {
-      if (!byName.has(name)) return { kind: "result", result: unknownToolError(name, directNames) };
+      if (!byName.has(name) && !UI_BRIDGE_TOOL_NAMES.has(name)) return { kind: "result", result: unknownToolError(name, directNames) };
       return dispatch(name, rawArgs, requestParams, signal);
     }
     const envelope = validateStdioToolArgs(meta, rawArgs);
