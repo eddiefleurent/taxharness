@@ -43,10 +43,17 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
         rollForwardFromPacket: { type: "object" },
         input: { type: "object" },
         inputPath: { type: "string" },
-        taxYear: { type: "integer", enum: [...TAX_YEARS] },
+        taxYear: { type: "integer", enum: [...TAX_YEARS], description: "Blank return needs filingStatus and state or partYearStates" },
         filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
-        state: { type: "string", description: 'Required unless partYearStates (use "none")' },
-        roundingMode: { type: "string", enum: [...RoundingModeSchema.options], description: "Default wholeDollar" },
+        state: {
+          type: "string",
+          description: 'Blank taxYear opens only (not input); required unless partYearStates; use "none" for no state',
+        },
+        roundingMode: {
+          type: "string",
+          enum: [...RoundingModeSchema.options],
+          description: "Blank taxYear default wholeDollar; roll-forward keeps workspace rounding; prior packet defaults cents",
+        },
         partYearStates: {
           type: "array",
           description: "Replaces state; optional residentDays/stateSourceIncomeCents",
