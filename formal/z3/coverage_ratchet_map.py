@@ -217,6 +217,7 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/investor-workflows.ts",
     "src/tax/prior-return-summary.ts",
     "src/tax/qbi-inputs.ts",
+    "src/tax/receipts-balance.ts",
     "src/tax/receipts-benefits.ts",
     "src/tax/receipts.ts",
     "src/tax/results.ts",

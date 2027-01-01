@@ -1,6 +1,7 @@
 import { sumSafeCents } from "../tax/core/money.js";
 import { TaxReturnInputSchema } from "../tax/core/schemas.js";
 import { calculateReturn } from "../tax/engine.js";
+import { form1040BalanceLines } from "../tax/index.js";
 import type { TaxCalculationResult } from "../tax/results.js";
 import type { StoreResult } from "./fs-safe.js";
 
@@ -24,7 +25,14 @@ const DIFF_LINES: readonly { key: string; label: string; pick: (f: Federal) => n
   { key: "withheld", label: "Federal income tax withheld", pick: (f) => f.totalWithheldCents },
   { key: "estimatedPayments", label: "Estimated tax payments", pick: (f) => f.estimatedPaymentsCents },
   { key: "totalPayments", label: "Total payments", pick: (f) => f.totalPaymentsCents },
-  { key: "refundOrOwed", label: "Refund (positive) or amount owed (negative)", pick: (f) => f.refundOrOwedCents },
+  {
+    key: "refundOrOwed",
+    label: "Refund (positive) or amount owed (negative)",
+    pick: (f) => {
+      const balance = form1040BalanceLines(f);
+      return sumSafeCents([balance.refundCents, -balance.owedCents]);
+    },
+  },
 ];
 
 interface ReturnDiffLine {

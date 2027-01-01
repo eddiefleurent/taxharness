@@ -1,5 +1,6 @@
+import { sumSafeCents } from "../../tax/core/money.js";
 import type { calculateReturn } from "../../tax/engine.js";
-import type { buildCalculationReceipts } from "../../tax/index.js";
+import { type buildCalculationReceipts, form1040BalanceLines } from "../../tax/index.js";
 
 const HEADLINE_FEDERAL_IDS: ReadonlySet<string> = new Set(["f1040.11", "f1040.12", "f1040.15", "f1040.16", "f1040.24", "f1040.34_or_37"]);
 
@@ -14,6 +15,7 @@ export function compactReceiptBundle(
   );
   const shown = new Set(headline.map((receipt) => receipt.id));
   const availableLines = bundle.receipts.filter((receipt) => !shown.has(receipt.id)).map((receipt) => receipt.id);
+  const balance = form1040BalanceLines(federal);
   return {
     ...bundle,
     totals: {
@@ -23,7 +25,8 @@ export function compactReceiptBundle(
       taxableIncomeCents: federal.taxableIncomeCents,
       totalTaxCents: federal.totalTaxCents,
       totalPaymentsCents: federal.totalPaymentsCents,
-      refundOrOwedCents: federal.refundOrOwedCents,
+      ...(balance.penaltyCents > 0 ? { estimatedTaxPenaltyCents: balance.penaltyCents } : {}),
+      refundOrOwedCents: sumSafeCents([balance.refundCents, -balance.owedCents]),
     },
     receipts: headline.map(({ id, line, label, amountCents, citation, evidenceTier }) => ({
       id,

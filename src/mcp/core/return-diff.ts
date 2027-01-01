@@ -1,4 +1,5 @@
 import { sumSafeCents } from "../../tax/core/money.js";
+import { form1040BalanceLines } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 
 const FEDERAL_DIFF_FIELDS = [
@@ -70,6 +71,7 @@ function calculatedStates(result: TaxCalculationResult) {
 
 export function snapshotReturn(result: TaxCalculationResult): ReturnSnapshot {
   const f = result.federal;
+  const balance = form1040BalanceLines(f);
   const federal = {
     wagesCents: f.wagesCents,
     totalIncomeCents: f.totalIncomeCents,
@@ -89,7 +91,7 @@ export function snapshotReturn(result: TaxCalculationResult): ReturnSnapshot {
     totalWithheldCents: f.totalWithheldCents,
     estimatedPaymentsCents: f.estimatedPaymentsCents,
     totalPaymentsCents: f.totalPaymentsCents,
-    refundOrOwedCents: f.refundOrOwedCents,
+    refundOrOwedCents: sumSafeCents([balance.refundCents, -balance.owedCents]),
   } satisfies Record<FederalDiffField, number>;
   const states: ReturnSnapshot["states"] = {};
   for (const state of calculatedStates(result)) {

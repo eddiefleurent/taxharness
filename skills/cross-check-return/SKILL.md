@@ -66,7 +66,7 @@ For every line where `|TaxHarness - Filed| > $1` (100 cents):
    - **Missing source fields:** W-2 Box 12 codes / Box 14, 1099-INT Box 3 U.S. Treasury interest, 1099-DIV qualified / Section 199A / Treasury dividends, Code B RSU adjusted basis, Form 8889 HSA contributions/distributions, or Form 2210 / Line 38 estimated-tax penalty.
    - **Missing prior-year carryforwards:** Schedule D capital loss carryforward, Form 8606 Roth/traditional IRA basis, AMT credit (Form 8801), foreign tax credit (Form 1116), or passive activity loss (Form 8582). Ask the user before assuming an engine bug.
    - **Household/status/residency mismatch:** Filing status, confirmed dependent roster (`federalDependentCredits`), part-year/multi-state allocation, or standard vs. itemized deduction choice.
-   - **Portal display quirks:** Pre-credit `TOTAL TAX` summary tables (FreeTaxUSA) or Line 38 penalty excluded from `taxharness_calculate`'s pre-penalty `refundOrOwedCents`.
+   - **Portal display quirks:** Pre-credit `TOTAL TAX` summary tables (FreeTaxUSA) or summary totals that omit Form 1040 line 38 estimated-tax penalty.
 3. **Patch and re-run:** Update missing inputs with `taxharness_workspace_patch` (using `expectedRevision`; `field` is a top-level key with no dotted paths) and re-run the comparison.
 
 ## 5. Anonymized Discrepancy Report (Only If a Real Bug or Missing Rule Is Found)

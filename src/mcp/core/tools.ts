@@ -1,6 +1,7 @@
 import { stateRefundableCreditSummary } from "../../export/filing-plan/filing-plan.js";
+import { sumSafeCents } from "../../tax/core/money.js";
 import { calculateReturn } from "../../tax/engine.js";
-import { buildCalculationReceipts, form1040BalanceLines, form1040Line38PenaltyCents } from "../../tax/index.js";
+import { buildCalculationReceipts, form1040BalanceLines } from "../../tax/index.js";
 import type { ApportionedStateReturn, StateReturnResult } from "../../tax/states/client.js";
 import { compactReceiptBundle } from "./compact-receipts.js";
 import { CROSS_CHECK_TOOL, dispatchCrossCheck } from "./cross-check-tool.js";
@@ -163,13 +164,12 @@ function receiptSelectors(receipt: { line: string; id: string }): Set<string> {
   const suffix = key.slice(dot + 1);
   const selectors = new Set<string>([label, key, prefix + label]);
   if (suffix) selectors.add(suffix);
-  if (label.includes("/")) {
-    for (const part of label.split("/")) {
-      const trimmed = part.trim();
-      if (trimmed) {
-        selectors.add(trimmed);
-        selectors.add(prefix + trimmed);
-      }
+  const overpaymentAlias = key === "f1040.34_or_37" && label === "35a" ? ["34"] : [];
+  for (const part of [...label.split("/"), ...overpaymentAlias]) {
+    const trimmed = part.trim();
+    if (trimmed) {
+      selectors.add(trimmed);
+      selectors.add(prefix + trimmed);
     }
   }
   return selectors;
@@ -217,8 +217,10 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
   const callerLabelSet = new Set<string>();
   collectCallerLabels(parsed.data, callerLabelSet);
   const sanitizeMessage = createDiagnosticSanitizer([...callerLabelSet].sort((a, b) => b.length - a.length));
-  const estimatedTaxPenaltyCents = form1040Line38PenaltyCents(f);
-  const amountDueWithPenaltyCents = estimatedTaxPenaltyCents > 0 ? form1040BalanceLines(f).owedCents : 0;
+  const balance = form1040BalanceLines(f);
+  const estimatedTaxPenaltyCents = balance.penaltyCents;
+  const amountDueWithPenaltyCents = estimatedTaxPenaltyCents > 0 ? balance.owedCents : 0;
+  const refundOrOwedCents = sumSafeCents([balance.refundCents, -balance.owedCents]);
   return toolResult({
     taxYear: f.taxYear,
     filingStatus: result.filingStatus,
@@ -256,7 +258,7 @@ function calculateInput(name: string, rawArgs: unknown, limits?: ComplexityLimit
       totalWithheldCents: f.totalWithheldCents,
       estimatedPaymentsCents: f.estimatedPaymentsCents,
       totalPaymentsCents: f.totalPaymentsCents,
-      refundOrOwedCents: f.refundOrOwedCents,
+      refundOrOwedCents,
       ...(estimatedTaxPenaltyCents > 0 ? { estimatedTaxPenaltyCents } : {}),
       ...(amountDueWithPenaltyCents > 0 ? { amountDueWithPenaltyCents } : {}),
     },
