@@ -126,6 +126,10 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/form-6251.ts": ("formal/z3/form_6251.py", "formal/z3/amt_worksheets_sync.py", "formal/z3/federal_gaps_snippets.py"),
     "src/tax/form-8396.ts": ("formal/z3/supplemental_income_worksheets.py", "formal/z3/bun_sync_worksheets.py"),
     "src/tax/form-8582.ts": ("formal/z3/federal_gaps_snippets.py",),
+    "src/tax/form-8606.ts": (
+        "formal/z3/retirement_distributions_sync.py",
+        "formal/z3/retirement_distributions_sync_cases.py",
+    ),
     "src/tax/form-8615.ts": ("formal/z3/kiddie_tax_sync.py",),
     "src/tax/form-8801.ts": ("formal/z3/form_8801.py", "formal/z3/amt_worksheets_sync.py"),
     "src/tax/form-8824-section121.ts": ("formal/z3/form_8824_sync.py", "formal/z3/deduction_election_models_extra.py"),

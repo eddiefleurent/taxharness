@@ -113,6 +113,8 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
     "Form 1099-R qualified long-term care exception (code 24) applies only to employer retirement plans, not IRAs.",
   FORM_1099R_EXCESS_RETURN_MISSING_BOX2A:
     "Form 1099-R excess contribution return (code 8 or P) is missing Box 2a taxable earnings; defaulted to $0 until entered.",
+  FORM_8606_PART_III_ROTH_BASIS_REQUIRED:
+    "Nonqualified Roth IRA distribution (code J or T) is missing Box 2a taxable earnings; complete Form 8606 Part III basis ordering and enter Box 2a before filing.",
   ELECTIVE_DEFERRAL_AGE_UNCONFIRMED:
     "W-2 Box 12 elective deferrals exceed the IRC section 402(g) limit but could be within the age catch-up ceiling; confirm the filer age to determine whether the excess is added back on Form 1040 line 1h.",
   EXCESS_402G_OWNER_UNCONFIRMED:
