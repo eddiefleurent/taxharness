@@ -28,7 +28,13 @@ const NyLocalResidencyInputSchema = z.object({
     "New York AGI for the New York City resident period: Form IT-360.1 line 20, column B (used on Form IT-215 Worksheet C for part-year NYC earned income credit; required when nycMonthsResident is 0 and eligible).",
   ),
   yonkersPartYearResident: z.boolean().optional(),
-  yonkersIncomePercentageBps: z.number().int().min(0).max(10_000).optional(),
+  yonkersIncomePercentageBps: z
+    .number()
+    .int()
+    .min(0)
+    .max(10_000)
+    .optional()
+    .describe("Part-year Yonkers income percentage in integer basis points (0-10000; 1% = 100, 50% = 5000, 100% = 10000)."),
   yonkersMonthsResident: monthCount
     .optional()
     .describe(

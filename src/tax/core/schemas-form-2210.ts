@@ -26,7 +26,12 @@ const Form2210InputBaseSchema = z.object({
   priorYearTaxCents: NonNegativeCentsSchema.optional(),
   priorYearAgiCents: CentsSchema.optional(),
   priorYearFilingStatus: FilingStatusSchema.optional(),
-  priorYearJointTaxAllocationRatio: z.number().min(0).max(1).optional(),
+  priorYearJointTaxAllocationRatio: z
+    .number()
+    .min(0)
+    .max(1)
+    .optional()
+    .describe("Share of prior-year joint tax allocated to this return as a 0-1 decimal ratio (50% = 0.5, 100% = 1)."),
   priorYearSpouseSeparateTaxCents: NonNegativeCentsSchema.optional(),
   quarterlyEstimatedPaymentsCents: fourInstallments.optional(),
   quarterlyWithholdingCents: fourInstallments.optional(),
@@ -39,7 +44,17 @@ const Form2210InputBaseSchema = z.object({
       installmentDueDates: z.tuple([z.iso.date(), z.iso.date(), z.iso.date(), z.iso.date()]).optional(),
       estimatedPayments: z.array(z.object({ date: z.iso.date(), amountCents: NonNegativeCentsSchema })).max(100),
       ratePeriods: z
-        .array(z.object({ startDate: z.iso.date(), annualRateBasisPoints: z.number().int().min(0).max(10_000) }))
+        .array(
+          z.object({
+            startDate: z.iso.date(),
+            annualRateBasisPoints: z
+              .number()
+              .int()
+              .min(0)
+              .max(10_000)
+              .describe("Annual IRS underpayment interest rate in integer basis points (0-10000; 1% = 100, 7% = 700, 8% = 800)."),
+          }),
+        )
         .min(1)
         .max(40)
         .optional(),
