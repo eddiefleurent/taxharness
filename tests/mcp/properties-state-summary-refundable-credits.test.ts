@@ -208,6 +208,7 @@ describe("state summary refundable-credits clarity", () => {
             expect(explainedTax - explainedCredits).toBeLessThanOrEqual(settlementTax);
           }
           expect(calcState.withholdingCents! + calcState.estimatedPaymentsCents! + explainedCredits - explainedTax).toBe(netBalance);
+          expect(calcState.refundOrOwedCents).toBe(netBalance);
           expect(wsState.refundOrOwedCents).toBe(netBalance);
           expect(planState.refundOrOwedCents).toBe(netBalance);
 
@@ -355,6 +356,7 @@ describe("state summary refundable-credits clarity", () => {
               expect(summary.refundableCreditsCents).toBe(explainedCredits);
             }
             expect(calcState.withholdingCents! + calcState.estimatedPaymentsCents! + explainedCredits - explainedTax).toBe(netBalance);
+            expect(calcState.refundOrOwedCents).toBe(netBalance);
             expect(wsState.refundOrOwedCents).toBe(netBalance);
             expect(planState.refundOrOwedCents).toBe(netBalance);
 

@@ -100,6 +100,7 @@ function summarizeState(state: StateReturnResult | ApportionedStateReturn) {
     estimatedPaymentsCents: state.estimatedPaymentsCents,
     refundCents: state.refundCents,
     amountOwedCents: state.amountOwedCents,
+    refundOrOwedCents: sumSafeCents([state.refundCents, -state.amountOwedCents]),
   };
   return "residency" in state
     ? {

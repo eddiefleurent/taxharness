@@ -16,7 +16,15 @@ interface McpCalcPayload {
   taxYear: number;
   filingStatus: string;
   federal: { wagesCents: number; agiCents: number; taxableIncomeCents: number; totalTaxCents: number; refundOrOwedCents: number };
-  states: Array<{ code: string; status: string; formName?: string; totalTaxCents: number; refundCents: number; amountOwedCents: number }>;
+  states: Array<{
+    code: string;
+    status: string;
+    formName?: string;
+    totalTaxCents: number;
+    refundCents: number;
+    amountOwedCents: number;
+    refundOrOwedCents: number;
+  }>;
   warnings: Array<{ code: string; message: string }>;
   invariants: Array<{ code: string; message: string }>;
 }
@@ -154,13 +162,13 @@ function expectUiMatchesMcpAmounts(dom: DomSession, calc: McpCalcPayload) {
   if (calc.states.length === 1) {
     const state = calc.states[0];
     if (!state) return;
-    const net = state.refundCents - state.amountOwedCents;
+    const net = state.refundOrOwedCents;
     expect(summary.textContent).toContain(formatUsd(Math.abs(net)));
     expect(summary.textContent).toContain(
       state.status === "no_income_tax" ? "No General State Income Tax" : `${state.code} tax ${formatUsd(state.totalTaxCents)}`,
     );
   } else if (calc.states.length > 1) {
-    const totalNet = calc.states.reduce((acc, s) => acc + (s.refundCents - s.amountOwedCents), 0);
+    const totalNet = calc.states.reduce((acc, s) => acc + s.refundOrOwedCents, 0);
     expect(summary.textContent).toContain(`Multi-State (${calc.states.length})`);
     expect(summary.textContent).toContain(formatUsd(Math.abs(totalNet)));
   }
