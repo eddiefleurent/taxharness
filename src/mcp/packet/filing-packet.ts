@@ -45,7 +45,7 @@ import {
 import { parseTaxInput } from "../core/tools.js";
 import { applyFilerToFederalPacket, applyFilerToFederalPacketWithForm8949 } from "../filer/fields.js";
 import { type FilerIdentity, parseFiler } from "../filer/input.js";
-import { cleanupWrittenFiles, sanitizePacketError, writePdfExclusive } from "../io/local-fs.js";
+import { commitWrittenFiles, rollbackWrittenFiles, sanitizePacketError, type WrittenFile, writePdfExclusive } from "../io/local-fs.js";
 import { buildCoverChecklistPdf, buildCoverStateOutputs } from "./cover-checklist.js";
 import { writeStatePackets } from "./states.js";
 import { isTemplateFailureError, LocalTemplateError, templateErrorMessage, wrapTemplateLoad } from "./template-error.js";
@@ -186,7 +186,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
   const includeState = rawArgs.includeState !== false;
   const identityPrefilled = hasOfficialTemplates && filer !== undefined;
 
-  const writtenPaths: string[] = [];
+  const writtenFiles: WrittenFile[] = [];
   try {
     const officialTemplates: OfficialIrsTemplates = {};
     if (templatesRoot !== null) {
@@ -258,7 +258,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
     }
     const federalFilename = hasOfficialTemplates ? "01-federal-1040-packet.pdf" : "01-federal-transfer-sheet-DO-NOT-MAIL.pdf";
     const federalPath = join(dirCheck.dir, federalFilename);
-    writePdfExclusive(federalPath, federalBytes, writtenPaths, overwrite);
+    writePdfExclusive(federalPath, federalBytes, writtenFiles, overwrite);
     files.push({ kind: "federal_packet", path: federalPath, bytes: federalBytes.byteLength, isOfficialForm: hasOfficialTemplates });
 
     if (!hasOfficialTemplates) {
@@ -285,7 +285,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
         form8949Bytes = filer ? await applyFilerToFederalPacket(raw8949, filer, flatten, input, result) : raw8949;
       }
       const form8949Path = join(dirCheck.dir, "03-form-8949-freetaxusa.pdf");
-      writePdfExclusive(form8949Path, form8949Bytes, writtenPaths, overwrite);
+      writePdfExclusive(form8949Path, form8949Bytes, writtenFiles, overwrite);
       files.push({ kind: "form_8949_attachment", path: form8949Path, bytes: form8949Bytes.byteLength, isOfficialForm: true });
     }
 
@@ -298,7 +298,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       flatten,
       outputDir: dirCheck.dir,
       overwrite,
-      writtenPaths,
+      writtenFiles,
       files,
       options: voucherOptions.options,
     });
@@ -317,7 +317,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
         flatten,
         outputDir: dirCheck.dir,
         overwrite,
-        writtenPaths,
+        writtenFiles,
         files,
       }));
     }
@@ -341,7 +341,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
       ...(multiStateSummary ? { multiStateSummary } : {}),
     });
     const coverPath = join(dirCheck.dir, "00-cover-checklist.pdf");
-    writePdfExclusive(coverPath, coverBytes, writtenPaths, overwrite);
+    writePdfExclusive(coverPath, coverBytes, writtenFiles, overwrite);
     files.unshift({ kind: "cover_checklist", path: coverPath, bytes: coverBytes.byteLength, isOfficialForm: false });
     const hasWorksheet = stateExports.some((s) => !s.isOfficialForm);
     const warnings = [
@@ -366,6 +366,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
           ...unfilledStatePii,
         ]
       : [...plan.paperPacket.handFillPiiFields];
+    commitWrittenFiles(writtenFiles);
     return toolResult({
       outputDir: dirCheck.dir,
       files,
@@ -386,7 +387,7 @@ export async function dispatchLocalFilingPacket(rawArgs: unknown, limits?: Compl
         : {}),
     });
   } catch (err) {
-    cleanupWrittenFiles(writtenPaths);
+    rollbackWrittenFiles(writtenFiles);
     if (err instanceof LocalTemplateError) return toolResult({ error: err.message }, true);
     if (isTemplateFailureError(err)) {
       return toolResult({ error: templateErrorMessage("Official IRS PDF template is missing or corrupt locally.") }, true);

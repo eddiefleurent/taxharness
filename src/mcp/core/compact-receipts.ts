@@ -4,8 +4,7 @@ import { type buildCalculationReceipts, form1040BalanceLines } from "../../tax/i
 
 const HEADLINE_FEDERAL_IDS: ReadonlySet<string> = new Set(["f1040.11", "f1040.12", "f1040.15", "f1040.16", "f1040.24", "f1040.34_or_37"]);
 
-export const COMPACT_RECEIPTS_HINT =
-  'Pass lines: [...] to inspect specific lines, includeAll: true, or detail: "full" for full steps and inputs.';
+const COMPACT_RECEIPTS_HINT = 'Pass lines: [...] to inspect specific lines, includeAll: true, or detail: "full" for full steps and inputs.';
 
 export function compactReceiptFields(receipt: {
   id: string;

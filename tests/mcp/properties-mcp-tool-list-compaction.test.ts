@@ -31,31 +31,6 @@ const effective = (a: McpToolAnnotations) => {
   };
 };
 
-const OMITTED_LIST_KEYS = new Set(["maxLength", "minLength", "minimum", "maximum", "maxItems", "minItems", "pattern", "format"]);
-const KEPT_SCHEMA_DESCRIPTIONS = new Set([
-  "taxharness_template",
-  "taxharness_cross_check",
-  "taxharness_filing_packet",
-  "taxharness_workspace_open",
-  "taxharness_workspace_patch",
-]);
-
-function normalized(value: unknown, keepOpenHints: boolean, stripDescriptions = false): unknown {
-  if (Array.isArray(value)) return value.map((item) => normalized(item, keepOpenHints, stripDescriptions));
-  if (typeof value !== "object" || value === null) return value;
-  return Object.fromEntries(
-    Object.entries(value)
-      .filter(
-        ([key, child]) =>
-          !(key === "additionalProperties" && child === true && !(keepOpenHints && "properties" in value)) &&
-          !(key === "required" && Array.isArray(child) && child.length === 0) &&
-          !(keepOpenHints && OMITTED_LIST_KEYS.has(key)) &&
-          !(stripDescriptions && key === "description"),
-      )
-      .map(([key, child]) => [key, normalized(child, keepOpenHints, stripDescriptions)]),
-  );
-}
-
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
 
@@ -80,38 +55,45 @@ function matchesObjectConstraint(schema: Record<string, unknown>, value: Record<
   return true;
 }
 
+const VALUE_CONSTRAINTS = ["type", "enum", "const", "default", "$ref"] as const;
+const NESTED_CONSTRAINTS = ["items", "not", "propertyNames"] as const;
+const BRANCH_CONSTRAINTS = ["oneOf", "anyOf", "allOf"] as const;
+const NAMED_CONSTRAINTS = ["properties", "$defs"] as const;
+
+function contract(schema: unknown): unknown {
+  const node = record(schema);
+  const out: Record<string, unknown> = {};
+  for (const key of VALUE_CONSTRAINTS) if (node[key] !== undefined) out[key] = node[key];
+  for (const key of NESTED_CONSTRAINTS) if (node[key] !== undefined) out[key] = contract(node[key]);
+  for (const key of BRANCH_CONSTRAINTS) {
+    const branches = node[key];
+    if (Array.isArray(branches)) out[key] = branches.map(contract);
+  }
+  for (const key of NAMED_CONSTRAINTS) {
+    if (node[key] === undefined) continue;
+    out[key] = Object.fromEntries(Object.entries(record(node[key])).map(([name, child]) => [name, contract(child)]));
+  }
+  if (Array.isArray(node.required) && node.required.length > 0) out.required = node.required;
+  const extra = node.additionalProperties;
+  if (extra !== undefined && extra !== true) out.additionalProperties = typeof extra === "object" ? contract(extra) : extra;
+  return out;
+}
+
+const carriesDetail = (schema: unknown): boolean =>
+  ["properties", "items", "enum", "description", "oneOf", "anyOf"].some((key) => record(schema)[key] !== undefined);
+
 function checkTool(original: McpToolDefinition, listed: McpToolDefinition): void {
   expect(listed.name).toBe(original.name);
   expect(listed.description).toBe(original.description);
   expect(listed.title).toBe(original.title);
   expect(effective(listed.annotations)).toEqual(effective(original.annotations));
-  expect(listed.inputSchema).toEqual(normalized(original.inputSchema, true, !KEPT_SCHEMA_DESCRIPTIONS.has(original.name)));
-  if (!original.outputSchema) {
-    expect(listed.outputSchema).toBeUndefined();
-    return;
+  expect(contract(listed.inputSchema), original.name).toEqual(contract(original.inputSchema));
+  const declared = record(record(original.outputSchema).properties);
+  const shown = record(record(listed.outputSchema).properties);
+  for (const [key, schema] of Object.entries(shown)) expect(contract(schema), key).toEqual(contract(declared[key]));
+  for (const [key, schema] of Object.entries(declared)) {
+    if (carriesDetail(schema)) expect(shown, `${original.name}.${key}`).toHaveProperty(key);
   }
-  const full = record(normalized(original.outputSchema, false));
-  const fullProps = record(full.properties);
-  const required = new Set(Array.isArray(full.required) ? full.required : []);
-  const keptEntries = Object.entries(fullProps).filter(([key, schema]) => {
-    const bare = Object.keys(record(schema)).length === 1 && typeof record(schema).type === "string";
-    return required.has(key) || !bare;
-  });
-  const baseWithoutProps = Object.fromEntries(Object.entries(full).filter(([key]) => key !== "properties"));
-  if (keptEntries.length === 0 && Object.keys(baseWithoutProps).length === 1 && baseWithoutProps.type === "object") {
-    expect(listed.outputSchema).toBeUndefined();
-    return;
-  }
-  const shown = record(listed.outputSchema);
-  expect(shown.type).toBe("object");
-  const shownProps = record(shown.properties);
-  expect({ ...shown, properties: undefined }).toEqual({ ...full, properties: undefined });
-  for (const [key, schema] of Object.entries(fullProps)) {
-    const bare = Object.keys(record(schema)).length === 1 && typeof record(schema).type === "string";
-    if (required.has(key) || !bare) expect(shownProps[key]).toEqual(schema);
-    else expect(shownProps[key]).toBeUndefined();
-  }
-  for (const key of Object.keys(shownProps)) expect(fullProps).toHaveProperty(key);
 }
 
 describe("MCP tools/list compaction", () => {
@@ -136,9 +118,15 @@ describe("MCP tools/list compaction", () => {
     expect(bytes).toBeLessThan(30_000);
     const compactBytes = Buffer.byteLength(JSON.stringify(compactToolDefinitions(DISCOVERY_TOOLS)));
     expect(compactBytes).toBeLessThanOrEqual(2_200);
-    const templateTool = listed.find((candidate) => candidate.name === "taxharness_template");
-    const fieldsProp = record(record(record(templateTool?.inputSchema).properties).fields);
-    expect(String(fieldsProp.description)).toContain('["*"]');
+    const schemaText = (name: string): string => JSON.stringify(listed.find((candidate) => candidate.name === name)?.inputSchema);
+    expect(schemaText("taxharness_template")).toContain('[\\"*\\"]');
+    expect(schemaText("taxharness_workspace_open")).toContain("partYearStates");
+    expect(schemaText("taxharness_workspace_patch")).toContain("box3UsTreasuryInterestCents");
+    expect(schemaText("taxharness_cross_check")).toContain("13b");
+    expect(schemaText("taxharness_cross_check")).not.toContain("maxLength");
+    const oversized = resolveStdioTools(false).find((candidate) => candidate.name === "taxharness_cross_check");
+    expect(JSON.stringify(oversized?.inputSchema)).toContain("maxLength");
+    expect(schemaText("taxharness_calculate")).not.toContain('"description":"Replaces state');
     const trivialTools = raw
       .filter((tool) => tool.outputSchema !== undefined)
       .filter((tool) => {

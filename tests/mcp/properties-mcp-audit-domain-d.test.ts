@@ -367,7 +367,7 @@ describe("P2 D-5, D-6, D-8 & P3 filing packet handFillPiiFields, template errors
         filer: undefined,
         flatten: false,
         outputDir: tempDir("vouchers-out-"),
-        writtenPaths: [],
+        writtenFiles: [],
         files: [],
         options: { includeVouchers: true, includeExtension4868: true },
       }),

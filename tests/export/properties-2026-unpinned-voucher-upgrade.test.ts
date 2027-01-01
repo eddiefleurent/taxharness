@@ -174,7 +174,7 @@ describe("upgraded 2026 checkouts with an awaiting-release 1040-ES voucher", () 
         filer: undefined,
         flatten: false,
         outputDir,
-        writtenPaths: [],
+        writtenFiles: [],
         files,
         options: { includeVouchers: true, includeExtension4868: false },
       });

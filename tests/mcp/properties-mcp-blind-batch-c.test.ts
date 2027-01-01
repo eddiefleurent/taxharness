@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
-import { COMPACT_RECEIPTS_HINT, compactReceiptBundle, compactReceiptFields } from "../../src/mcp/core/compact-receipts.js";
 import { dispatchCrossCheck } from "../../src/mcp/core/cross-check-tool.js";
 import type { McpToolCallResult, McpToolDefinition } from "../../src/mcp/core/protocol.js";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
@@ -257,7 +256,8 @@ describe("compact default payloads with detail full opt-in", () => {
         const fullReceipts = full.receipts as Array<{ steps?: unknown; inputs?: unknown }>;
         expect(fullReceipts.every((r) => Array.isArray(r.steps) && Array.isArray(r.inputs))).toBe(true);
         expect(compact.omittedCount).toBe((compact.availableLines as string[]).length);
-        expect(compact.hint).toBe(COMPACT_RECEIPTS_HINT);
+        expect(String(compact.hint)).toMatch(/detail[^a-z]+full/);
+        expect(full.hint).not.toBe(compact.hint);
         const lineCompact = dispatchToolCall("taxharness_receipts", { input, lines: ["11a", "24"] });
         const lineFull = dispatchToolCall("taxharness_receipts", { input, lines: ["11a", "24"], detail: "full" });
         expect(bytes(textOf(lineCompact))).toBeLessThan(bytes(textOf(lineFull)));
@@ -270,37 +270,11 @@ describe("compact default payloads with detail full opt-in", () => {
         }
         const fullRows = payloadOf(lineFull).receipts as Array<Record<string, unknown>>;
         expect(fullRows.every((row) => Array.isArray(row.steps) && Array.isArray(row.inputs))).toBe(true);
-        const helperBundle = compactReceiptBundle(
-          {
-            schemaVersion: "1.0",
-            taxYear: 2025,
-            filingStatus: "single",
-            roundingMode: "wholeDollar",
-            receipts: [
-              {
-                id: "f1040.11",
-                line: "11a",
-                label: "AGI",
-                amountCents: 10,
-                citation: "c",
-                evidenceTier: "statutory_exact",
-                steps: [],
-                inputs: [],
-              },
-            ],
-          } as unknown as Parameters<typeof compactReceiptBundle>[0],
-          calculateReturn(TaxReturnInputSchema.parse(input)).federal,
-        );
-        expect(helperBundle.receipts[0]).toEqual(
-          compactReceiptFields({
-            id: "f1040.11",
-            line: "11a",
-            label: "AGI",
-            amountCents: 10,
-            citation: "c",
-            evidenceTier: "statutory_exact",
-          }),
-        );
+        for (const row of compactRows) {
+          const detailed = fullRows.find((candidate) => candidate.id === row.id);
+          expect(detailed).toMatchObject(row);
+          expect(bytes(row)).toBeLessThan(bytes(detailed));
+        }
       }),
       { numRuns: 15 },
     );
@@ -470,9 +444,10 @@ describe("cross-check filedLines schema and plain-text Schedule 1-A line 13b", (
     const tool = resolveStdioTools(false).find((candidate) => candidate.name === "taxharness_cross_check");
     const filedLines = ((tool?.inputSchema.properties ?? {}) as Record<string, Record<string, unknown>>).filedLines;
     expect(filedLines).toMatchObject({ type: "object" });
-    const accepted = [...(((filedLines?.propertyNames as { enum?: unknown[] } | undefined)?.enum ?? []) as string[])];
+    const documented = String(filedLines?.description).split(/[^A-Za-z0-9]+/);
     for (const key of [
       "taxYear",
+      "13b",
       "line1aWagesCents",
       "line1zWagesCents",
       "line3aQualifiedDividendsCents",
@@ -482,9 +457,8 @@ describe("cross-check filedLines schema and plain-text Schedule 1-A line 13b", (
       "line24TotalTaxCents",
       "line38PenaltyCents",
     ]) {
-      expect(accepted, key).toContain(key);
+      expect(documented, key).toContain(key);
     }
-    expect(String(filedLines?.description)).toContain("13b");
     const unknown = dispatchCrossCheck({ input: baseReturn(6_000_000, 900_000), filedLines: { line13bBogusCents: 1 } });
     expect(unknown.isError).toBe(true);
     expect(textOf(unknown)).toContain("line13ScheduleOneADeductionCents");

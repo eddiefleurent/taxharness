@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fc from "fast-check";
@@ -45,6 +45,17 @@ function packetInput(wagesCents: number) {
 
 function digest(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function snapshot(dir: string): Record<string, string> {
+  return Object.fromEntries(
+    readdirSync(dir)
+      .sort()
+      .map((name) => {
+        const path = join(dir, name);
+        return [name, statSync(path).isDirectory() ? "directory" : digest(path)];
+      }),
+  );
 }
 
 describe("taxharness_filing_packet overwrite option", () => {
@@ -100,6 +111,32 @@ describe("taxharness_filing_packet overwrite option", () => {
         },
       ),
       { numRuns: 2 },
+    );
+  }, 120_000);
+
+  it("leaves every pre-existing file untouched when an overwrite export fails part way", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 5_000_000, max: 8_000_000 }),
+        fc.integer({ min: 100_000, max: 900_000 }),
+        fc.nat(),
+        async (wagesCents, deltaCents, pick) => {
+          const dir = tempDir();
+          const args = (cents: number) => ({ input: { ...packetInput(cents), state: "NC" }, outputDir: dir });
+          const first = await dispatchLocalFilingPacket(args(wagesCents), LOCAL_COMPLEXITY_LIMITS);
+          expect(first.isError, first.content[0]?.text).not.toBe(true);
+          const later = (payloadOf(first).files as Array<{ path: string; kind: string }>).filter((file) => file.kind !== "federal_packet");
+          const blocked = later[pick % later.length];
+          if (!blocked) throw new Error("missing later packet file");
+          rmSync(blocked.path);
+          mkdirSync(blocked.path);
+          const before = snapshot(dir);
+          const failed = await dispatchLocalFilingPacket({ ...args(wagesCents + deltaCents), overwrite: true }, LOCAL_COMPLEXITY_LIMITS);
+          expect(failed.isError).toBe(true);
+          expect(snapshot(dir)).toEqual(before);
+        },
+      ),
+      { numRuns: 4 },
     );
   }, 120_000);
 });

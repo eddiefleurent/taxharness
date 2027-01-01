@@ -332,16 +332,16 @@ describe("Unified workspace commit primitives and validate-before-mutate", () =>
 
     const symlinkTarget = join(dir, "dangling-link.pdf");
     symlinkSync(join(dir, "nonexistent-target.pdf"), symlinkTarget);
-    const writtenPaths: string[] = [];
-    expect(() => writePdfExclusive(symlinkTarget, new Uint8Array([37, 80, 68, 70]), writtenPaths)).toThrow();
-    expect(writtenPaths).toEqual([]);
+    const writtenFiles: Parameters<typeof writePdfExclusive>[2] = [];
+    expect(() => writePdfExclusive(symlinkTarget, new Uint8Array([37, 80, 68, 70]), writtenFiles)).toThrow();
+    expect(writtenFiles).toEqual([]);
     expect(lstatSync(symlinkTarget).isSymbolicLink()).toBe(true);
     expect(readdirSync(dir).filter((name) => name.startsWith(".tmp-"))).toEqual([]);
 
     const outPdf = join(dir, "packet.pdf");
     const pdfBytes = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]);
-    writePdfExclusive(outPdf, pdfBytes, writtenPaths);
-    expect(writtenPaths).toEqual([outPdf]);
+    writePdfExclusive(outPdf, pdfBytes, writtenFiles);
+    expect(writtenFiles).toEqual([{ path: outPdf }]);
     expect(readFileSync(outPdf)).toEqual(Buffer.from(pdfBytes));
     expect(statSync(outPdf).mode & 0o777).toBe(0o600);
     expect(readdirSync(dir).filter((name) => name.startsWith(".tmp-"))).toEqual([]);

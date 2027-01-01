@@ -53,17 +53,12 @@ const CrossCheckEnvelopeSchema = z.object({
   includeAll: z.unknown().optional(),
 });
 
-const FILED_LINE_SCHEMA_KEYS = [
-  ...new Set([
-    "taxYear",
-    "line3aQualifiedDividendsCents",
-    ...[2024, 2025, 2026].flatMap((taxYear) => form1040CrossCheckLineSpecs(taxYear).map((spec) => spec.key)),
-  ]),
-];
+const FILED_LINE_SPECS = [2024, 2025, 2026].flatMap((taxYear) => form1040CrossCheckLineSpecs(taxYear));
+const FILED_LINE_NUMBERS = [...new Set([qualified.line, ...FILED_LINE_SPECS.flatMap((spec) => [spec.line, ...(spec.aliases ?? [])])])];
+const FILED_LINE_KEYS = [...new Set([qualified.key, ...FILED_LINE_SPECS.map((spec) => spec.key)])];
 const FILED_LINES_SCHEMA = {
   type: "object",
-  description: "Map Form 1040 line numbers (e.g. 1a, 1z, 13a, 13b, 24) or accepted camelCase keys in propertyNames.enum to integer cents.",
-  propertyNames: { enum: FILED_LINE_SCHEMA_KEYS },
+  description: `Integer cents keyed by Form 1040 line (${FILED_LINE_NUMBERS.join(" ")}), taxYear, or ${FILED_LINE_KEYS.join(" ")}`,
   additionalProperties: { type: "integer" },
 };
 

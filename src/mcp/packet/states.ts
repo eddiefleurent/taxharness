@@ -19,7 +19,7 @@ import type { McpToolDefinition } from "../core/protocol.js";
 import { COMPACT_TAX_INPUT_PROPERTY } from "../core/tool-schemas.js";
 import { applyFilerToStateDocument } from "../filer/fields.js";
 import { FILER_JSON_SCHEMA, type FilerIdentity } from "../filer/input.js";
-import { writePdfExclusive } from "../io/local-fs.js";
+import { type WrittenFile, writePdfExclusive } from "../io/local-fs.js";
 import { wrapTemplateLoad } from "./template-error.js";
 
 export interface StatePacketFile {
@@ -104,7 +104,7 @@ export async function writeStatePackets(args: {
   filer: FilerIdentity | undefined;
   flatten: boolean;
   outputDir: string;
-  writtenPaths: string[];
+  writtenFiles: WrittenFile[];
   files: StatePacketFile[];
   overwrite?: boolean;
 }): Promise<{
@@ -113,7 +113,7 @@ export async function writeStatePackets(args: {
   stateWarnings: string[];
   stateWarningsByCode: Record<string, string[]>;
 }> {
-  const { input, result, templatesRoot, filer, flatten, outputDir, writtenPaths, files, overwrite = false } = args;
+  const { input, result, templatesRoot, filer, flatten, outputDir, writtenFiles, files, overwrite = false } = args;
   const stateExports: Array<StatePdfExportSummary & { isOfficialForm: boolean }> = [];
   const unfilledStatePii: string[] = [];
   const stateWarnings: string[] = [];
@@ -222,7 +222,7 @@ export async function writeStatePackets(args: {
     const stateBytes = await stateDoc.save();
     const stateFilename = usedOfficial ? `02-state-${statePlan.code}-packet.pdf` : `02-state-${statePlan.code}-worksheet-DO-NOT-MAIL.pdf`;
     const statePath = join(outputDir, stateFilename);
-    writePdfExclusive(statePath, stateBytes, writtenPaths, overwrite);
+    writePdfExclusive(statePath, stateBytes, writtenFiles, overwrite);
     files.push({
       kind: usedOfficial ? "state_packet" : "state_worksheet",
       path: statePath,
