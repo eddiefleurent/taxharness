@@ -29,6 +29,30 @@ function publishedProperty(toolName: string, property: string): Record<string, u
   return record(record(tool?.inputSchema.properties)[property]);
 }
 
+function objectVariant(schema: Record<string, unknown>): Record<string, unknown> {
+  const variants = Array.isArray(schema.anyOf) ? schema.anyOf : [schema];
+  return record(variants.find((variant) => record(variant).type === "object") ?? schema);
+}
+
+function acceptsAdvertisedTransferRow(schema: Record<string, unknown>, row: Record<string, unknown>): boolean {
+  const variants = Array.isArray(schema.anyOf) ? schema.anyOf : [];
+  const arraySchema = record(variants.find((variant) => record(variant).type === "array"));
+  const items = record(arraySchema.items);
+  const properties = record(items.properties);
+  const required = Array.isArray(items.required) ? items.required : [];
+  return (
+    arraySchema.type === "array" &&
+    items.type === "object" &&
+    ["form", "line", "amountCents"].every((key) => required.includes(key)) &&
+    record(properties.form).type === "string" &&
+    record(properties.line).type === "string" &&
+    record(properties.amountCents).type === "integer" &&
+    typeof row.form === "string" &&
+    typeof row.line === "string" &&
+    Number.isInteger(row.amountCents)
+  );
+}
+
 function violations(schema: Record<string, unknown>, value: Record<string, unknown>): string[] {
   const known = new Set(["type", "description", "properties", "propertyNames", "additionalProperties"]);
   const out = Object.keys(schema)
@@ -67,7 +91,7 @@ describe("advertised cross-check filedLines schema", () => {
     fc.assert(
       fc.property(fc.constantFrom(...FILED_KEYS), fc.integer({ min: 0, max: 5_000_000 }), (key, cents) => {
         const filedLines = { [key]: key === "taxYear" ? 2025 : cents };
-        expect(violations(schema, filedLines)).toEqual([]);
+        expect(violations(objectVariant(schema), filedLines)).toEqual([]);
         const result = dispatchCrossCheck({ input: INPUT, filedLines });
         expect(result.isError, result.content[0]?.text).not.toBe(true);
       }),
@@ -75,9 +99,23 @@ describe("advertised cross-check filedLines schema", () => {
     );
   });
 
+  it("accepts transfer_sheet rows in the advertised filedLines schema", () => {
+    const schema = publishedProperty("taxharness_cross_check", "filedLines");
+    fc.assert(
+      fc.property(fc.constantFrom("2a", "20", "35a"), fc.integer({ min: 0, max: 5_000_000 }), (line, amountCents) => {
+        const row = { form: "Form 1040", line, amountCents };
+        expect(acceptsAdvertisedTransferRow(schema, row)).toBe(true);
+        const result = dispatchCrossCheck({ input: INPUT, filedLines: [row] });
+        expect(result.isError, result.content[0]?.text).not.toBe(true);
+      }),
+      { numRuns: 50 },
+    );
+  });
+
   it("names every camelCase key and line number so agents can discover them", () => {
     const text = String(publishedProperty("taxharness_cross_check", "filedLines").description);
     const words = new Set(text.split(/[^A-Za-z0-9]+/));
+    expect(words).toContain("12f");
     for (const key of FILED_KEYS.filter((k) => /^(\d+[a-z]?|line\d+[a-z]?[A-Z][A-Za-z]+Cents|taxYear)$/.test(k))) {
       if (/^line13[ab]?(Obbb|aSchedule)/.test(key)) continue;
       expect([...words], key).toContain(key);

@@ -150,8 +150,6 @@ export function parseFiledLinesMap(raw: unknown, lookup: LineLookup): ParsedFile
   return { ok: true, lines, supplementalLines, ignoredNonForm1040Count };
 }
 
-const FILED_LINE_SPECS = [2024, 2025, 2026].flatMap((taxYear) => form1040CrossCheckLineSpecs(taxYear));
-const FILED_LINE_KEYS = [...new Set([qualified.key, ...FILED_LINE_SPECS.map((spec) => spec.key)])];
 const SCHEMA_FILED_LINE_NUMBERS = [
   "1a",
   "1c",
@@ -176,6 +174,7 @@ const SCHEMA_FILED_LINE_NUMBERS = [
   "11b",
   "12",
   "12e",
+  "12f",
   "13",
   "13a",
   "13b",
@@ -201,8 +200,27 @@ const SCHEMA_FILED_LINE_NUMBERS = [
   "37",
   "38",
 ];
+const SCHEMA_FILED_LINE_CAMEL_KEYS = [
+  "line1aWagesCents",
+  "line1zWagesCents",
+  "line3aQualifiedDividendsCents",
+  "line11AgiCents",
+  "line13QbiDeductionCents",
+  "line13ScheduleOneADeductionCents",
+  "line24TotalTaxCents",
+  "line38PenaltyCents",
+];
 export const FILED_LINES_SCHEMA = {
-  type: "object",
-  description: `${SCHEMA_FILED_LINE_NUMBERS.join(" ")} taxYear ${FILED_LINE_KEYS.join("/")}; rows [{form,line,amountCents}].`,
-  additionalProperties: { type: "integer" },
+  description: `${SCHEMA_FILED_LINE_NUMBERS.join(" ")} taxYear ${SCHEMA_FILED_LINE_CAMEL_KEYS.join("/")}; object or transfer_sheet rows.`,
+  anyOf: [
+    { type: "object", additionalProperties: { type: "integer" } },
+    {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { form: { type: "string" }, line: { type: "string" }, amountCents: { type: "integer" } },
+        required: ["form", "line", "amountCents"],
+      },
+    },
+  ],
 };
