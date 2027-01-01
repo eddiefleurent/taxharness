@@ -1,5 +1,6 @@
 import { form1040LineLabels } from "../../tax/core/index.js";
-import type { buildCalculationReceipts } from "../../tax/index.js";
+import type { calculateReturn } from "../../tax/engine.js";
+import { type buildCalculationReceipts, scheduleOneADeductionsCents } from "../../tax/index.js";
 
 type ReceiptBundle = ReturnType<typeof buildCalculationReceipts>;
 
@@ -16,7 +17,7 @@ interface ReceiptAlias extends AliasTarget {
 const NIIT: AliasTarget = { receiptId: "f1040.24", factId: "f8960.tax" };
 const PENALTY: AliasTarget = { receiptId: "f1040.34_or_37", factId: "f2210.penalty" };
 const QBI: AliasTarget = { receiptId: "f1040.15", factId: "f1040.qbi_deduction" };
-const SCHEDULE_1A: AliasTarget = { receiptId: "f1040.15", factId: "f1040.additional_deductions" };
+const SCHEDULE_1A: AliasTarget = { receiptId: "f1040.15", factId: "f1040.schedule_1a_deductions" };
 
 const ALIASES: ReadonlyMap<string, AliasTarget> = new Map([
   ...["niit", "niitcents", "f8960", "form8960", "form 8960", "8960"].map((name) => [name, NIIT] as const),
@@ -35,9 +36,18 @@ function aliasTarget(selector: string, taxYear: number): AliasTarget | undefined
   return line === scheduleOneA && taxYear >= 2025 ? SCHEDULE_1A : undefined;
 }
 
-export function resolveReceiptAlias(requested: string, selector: string, bundle: ReceiptBundle): ReceiptAlias | undefined {
+export function resolveReceiptAlias(
+  requested: string,
+  selector: string,
+  bundle: ReceiptBundle,
+  federal: ReturnType<typeof calculateReturn>["federal"],
+): ReceiptAlias | undefined {
   const target = aliasTarget(selector, bundle.taxYear);
   const receipt = bundle.receipts.find((entry) => entry.id === target?.receiptId);
   if (!target || !receipt) return undefined;
-  return { requested, ...target, amountCents: receipt.inputs.find((item) => item.factId === target.factId)?.amountCents ?? 0 };
+  const amountCents =
+    target === SCHEDULE_1A
+      ? scheduleOneADeductionsCents(federal)
+      : (receipt.inputs.find((item) => item.factId === target.factId)?.amountCents ?? 0);
+  return { requested, ...target, amountCents };
 }

@@ -125,6 +125,23 @@ describe("receipt lookups for amounts that live inside another receipt", () => {
   });
 });
 
+describe("Schedule 1-A line lookup beside the line 12f charitable deduction", () => {
+  it("reports no Schedule 1-A amount when the only extra deduction is non-itemizer charity", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 1_000 }), fc.constantFrom("13a", "f1040.13a"), (dollars, selector) => {
+        const input = investor(80_000, 1_000, { taxYear: 2026, obbbDeductions: { nonItemizerCharitableCashCents: dollars * 100 } });
+        const { federal } = payload<{ federal: Record<string, number> }>("taxharness_calculate", { input });
+        expect(federal.obbbDeductionsCents).toBe(dollars * 100);
+        const result = payload<ReceiptsPayload>("taxharness_receipts", { input, lines: [selector] });
+        expect(result.containedLines).toEqual([
+          { requested: selector, receiptId: "f1040.15", factId: "f1040.schedule_1a_deductions", amountCents: 0 },
+        ]);
+      }),
+      { numRuns: 20 },
+    );
+  });
+});
+
 describe("workspace patch on scalar collections", () => {
   it("makes one set on an empty collection equal to adding each value in order", async () => {
     const base = { taxYear: 2025, filingStatus: "single", state: "none" };

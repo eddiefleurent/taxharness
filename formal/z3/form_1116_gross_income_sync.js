@@ -55,6 +55,15 @@ function taxReturn(c) {
         otherIncomeCents: shop.other,
         suppliesCents: shop.expenses,
       })),
+      form1099Necs: c.businesses.flatMap((shop, index) =>
+        (shop.linked ?? []).map(([cents, owner, target], slip) => ({
+          id: `nec-${index}-${slip}`,
+          payer: "Client",
+          owner,
+          box1NonemployeeCompensationCents: cents,
+          scheduleCBusinessId: target ?? `shop-${index}`,
+        })),
+      ),
     }),
     ...(c.properties.length > 0 && {
       scheduleEProperties: c.properties.map((home) => ({

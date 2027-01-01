@@ -61,7 +61,8 @@ class Ledger:
                 self.signed("scheduleC", self.line(facts["manual"]))
         for shop in case["businesses"]:
             if on_return(case, shop["owner"]):
-                sold = self.line(shop["sales"]) - self.line(shop["returns"]) - self.line(shop["goods"]) + self.line(shop["other"])
+                linked = sum(cents for cents, owner, target in shop.get("linked", []) if owner == shop["owner"] and target is None)
+                sold = self.line(shop["sales"] + linked) - self.line(shop["returns"]) - self.line(shop["goods"]) + self.line(shop["other"])
                 self.book("scheduleC", sold, self.line(shop["expenses"]))
         for well in case["wells"]:
             if well["kind"] == "working":
@@ -258,6 +259,9 @@ def _facts():
         _case(mode="wholeDollar", lots=[_lot("short", 0, 100, 0), _lot("short", 0, 50, 20, -30)]),
         _case(lots=[_lot("short", 1, 0, 500_000)]), _case(carryover={"short": 0, "long": 900_000}),
     ]
+    shop = {"owner": "primary", "sales": 149, "returns": 0, "goods": 0, "other": 0, "expenses": 0}
+    slips = [(149, "primary", None), (2, "primary", None), (700, "spouse", None), (900, "primary", "missing")]
+    rows += [_case(businesses=[{**shop, "linked": slips}], mode=mode, joint=joint) for mode in ROUNDING_MODES for joint in (True, False)]
     return rows
 
 

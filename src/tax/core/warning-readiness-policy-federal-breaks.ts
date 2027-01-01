@@ -120,6 +120,13 @@ export const FEDERAL_BREAKS_WARNING_READINESS_POLICY = {
     confirmLabel: "Confirm as accurate",
     confirmedSummary: "Form 1099-LTC and Form 8853 override confirmed",
   },
+  SCHEDULE_C_NEC_LINK_UNMATCHED: {
+    disposition: "confirmable",
+    manualStep:
+      "Correct or clear the Schedule C business link on the Form 1099-NEC record, or confirm that its income is a separate income stream.",
+    confirmLabel: "Confirm as accurate",
+    confirmedSummary: "Unmatched 1099-NEC business link confirmed as separate income",
+  },
   FORM_1099_MISC_BOX6_SE_TAX_REVIEW: {
     disposition: "confirmable",
     manualStep:

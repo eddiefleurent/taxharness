@@ -78,6 +78,25 @@ def activity_inputs():
         yield given(scheduleCOwner="spouse", scheduleCNetProfitCents=cents, spouseScheduleCNetProfitCents=-cents)
 
 
+def linked_inputs():
+    """1099-NECs linked by id or name, including links that must stay separate income."""
+    def shop(key, name, owner, receipts, **extra):
+        return {**business(owner, receipts, **extra), "id": key, "businessName": name}
+
+    def slip(owner, cents, link, withheld=7):
+        return {**nec(owner, cents, withheld), "scheduleCBusinessId": link}
+
+    for owner, other in (("primary", "spouse"), ("spouse", "primary")):
+        mine, theirs = shop("a", "Consulting", owner, 1_049, suppliesCents=51), shop("b", "Consulting", other, 2_000)
+        for link in ("a", "Consulting", "b", "missing"):
+            yield given(scheduleCBusinesses=[mine, theirs], form1099Necs=[slip(owner, 49, link), slip(owner, 2, link)])
+        yield given(scheduleCBusinesses=[mine], form1099Necs=[slip(owner, 150_049, "a"), nec(owner, 250_051, 3)])
+        yield given(scheduleCBusinesses=[mine, shop("c", "Consulting", owner, 0)], form1099Necs=[slip(owner, 100, "Consulting")])
+        yield given(scheduleCBusinesses=[shop("x", "a", owner, 0), mine], form1099Necs=[slip(owner, 100, "a")])
+        for flag in ("statutoryEmployee", "isTraderBusiness"):
+            yield given(scheduleCBusinesses=[shop("a", "Consulting", owner, 500, **{flag: True})], form1099Necs=[slip(owner, 100, "a")])
+
+
 def sparse(owner):
     return {"scheduleCOwner": owner, "scheduleCNetProfitCents": 500_000, "spouseScheduleCNetProfitCents": 100_000}
 
@@ -126,6 +145,10 @@ def self_employment_sync_cases() -> list[dict]:
     rows += [
         {"kind": "summary", "status": status, "mode": "cents", "input": entered}
         for entered in activity_inputs() for status in ("mfj", "single")
+    ]
+    rows += [
+        {"kind": "summary", "status": status, "mode": mode, "input": entered}
+        for entered in linked_inputs() for status in ("mfj", "single") for mode in ("cents", "wholeDollar")
     ]
     profits = [*fulls, sparse("primary"), sparse("spouse"), {**sparse("spouse"), "scheduleCExpensesCents": 50_000}]
     rows += [{"kind": "profit", "joint": joint, "input": entered} for entered in profits for joint in (True, False)]

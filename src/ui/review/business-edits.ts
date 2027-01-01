@@ -105,11 +105,14 @@ export function removeScheduleCBusiness(input: TaxReturnInputDraft, index: numbe
   const removed = (input.scheduleCBusinesses ?? [])[index];
   const isRemovedRef = (ref: string | undefined): boolean =>
     Boolean(ref && removed && (removed.id === ref || removed.businessName === ref));
-  const unlinked = input.form1099Necs?.some((nec) => isRemovedRef(nec.scheduleCBusinessId))
+  const isRemovedNecLink = (nec: { owner?: "primary" | "spouse" | undefined; scheduleCBusinessId?: string | undefined }): boolean =>
+    isRemovedRef(nec.scheduleCBusinessId) &&
+    (nec.scheduleCBusinessId === removed?.id || (nec.owner ?? "primary") === (removed?.owner ?? "primary"));
+  const unlinked = input.form1099Necs?.some(isRemovedNecLink)
     ? {
         ...input,
         form1099Necs: input.form1099Necs.map((nec) => {
-          if (!isRemovedRef(nec.scheduleCBusinessId)) return nec;
+          if (!isRemovedNecLink(nec)) return nec;
           const { scheduleCBusinessId: _cleared, ...rest } = nec;
           return rest;
         }),

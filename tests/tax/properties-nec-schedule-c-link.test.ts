@@ -5,9 +5,11 @@ import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { removeScheduleCBusiness } from "../../src/ui/review/business-edits.js";
 
 type Draft = TaxReturnInputDraft;
 const COMBINED = "SCHEDULE_C_NEC_AND_NET_PROFIT_COMBINED";
+const UNMATCHED = "SCHEDULE_C_NEC_LINK_UNMATCHED";
 const MULTIPLE = "SE_MULTIPLE_BUSINESSES_REVIEW";
 
 const BUSINESS = {
@@ -161,10 +163,32 @@ describe("1099-NEC linked to a Schedule C business", () => {
     for (const link of ["missing", "BIZ"]) {
       const result = calculateReturn({ ...shared, form1099Necs: [nec("n", 2_000_000, link)] });
       expect(result.federal).toEqual(unlinked.federal);
-      expect(result.warnings.some((w) => w.code === COMBINED && w.message.includes("correct or clear the business link"))).toBe(true);
+      expect(result.warnings.some((w) => w.code === UNMATCHED && w.message.includes("correct or clear the business link"))).toBe(true);
     }
     const wrongOwner = codesOf({ ...shared, filingStatus: "mfj", form1099Necs: [{ ...nec("n", 2_000_000, "biz"), owner: "spouse" }] });
-    expect(wrongOwner).toContain(COMBINED);
+    expect(wrongOwner).toContain(UNMATCHED);
+  });
+
+  it("keeps a broken link and possible duplicate income as separate confirmations", async () => {
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: 100_000, max: 9_000_000 }),
+        fc.integer({ min: 100_000, max: 9_000_000 }),
+        fc.constantFrom(COMBINED, UNMATCHED),
+        (receipts, cents, confirmed) => {
+          const input: Draft = {
+            ...BASE,
+            scheduleCBusinesses: [{ ...BUSINESS, grossReceiptsCents: receipts }],
+            form1099Necs: [nec("n", cents, "missing")],
+            reviewedWarnings: [confirmed],
+          };
+          const open = filingReadiness(input, calculateReturn(input)).reasons.map((r) => r.code);
+          expect(open).not.toContain(confirmed);
+          expect(open).toContain(confirmed === COMBINED ? UNMATCHED : COMBINED);
+        },
+      ),
+      { numRuns: 20 },
+    );
   });
 
   it("never lets a link move 1099-NEC income onto a Schedule C that is exempt from self-employment tax", () => {
@@ -179,6 +203,28 @@ describe("1099-NEC linked to a Schedule C business", () => {
       expect(linked.federal.seTaxCents).toBe(calculateReturn({ ...shared, form1099Necs: [nec("n", 4_000_000)] }).federal.seTaxCents);
       expect(linked.federal.seTaxCents).toBeGreaterThan(0);
     }
+  });
+
+  it("unlinks on deletion exactly the 1099-NECs that pointed at the deleted business", async () => {
+    const owners = fc.constantFrom("primary" as const, "spouse" as const);
+    await fc.assert(
+      fc.property(fc.array(fc.record({ owner: owners, byId: fc.boolean() }), { minLength: 1, maxLength: 5 }), owners, (slips, gone) => {
+        const input: Draft = {
+          ...BASE,
+          filingStatus: "mfj",
+          scheduleCBusinesses: [
+            { id: "p", businessName: "Consulting", owner: "primary" },
+            { id: "s", businessName: "Consulting", owner: "spouse" },
+          ],
+          form1099Necs: slips.map(({ owner, byId }, i) => ({ ...nec(`n${i}`, 100_000, byId ? owner.slice(0, 1) : "Consulting"), owner })),
+        };
+        const after = removeScheduleCBusiness(input, gone === "primary" ? 0 : 1);
+        expect(after.form1099Necs?.map((row) => row.scheduleCBusinessId)).toEqual(
+          input.form1099Necs?.map((row) => (row.owner === gone ? undefined : row.scheduleCBusinessId)),
+        );
+      }),
+      { numRuns: 40 },
+    );
   });
 
   it("does not ask which business sponsors the plan when every 1099-NEC belongs to the only business", () => {

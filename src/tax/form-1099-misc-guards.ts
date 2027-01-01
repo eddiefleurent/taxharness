@@ -114,7 +114,7 @@ export function unmatchedNecLinkWarnings(input: TaxReturnInput): EngineWarning[]
     nec.scheduleCBusinessId && nec.box1NonemployeeCompensationCents > 0 && linkedNecBusinessIndex(nec, input.scheduleCBusinesses) < 0
       ? [
           {
-            code: "SCHEDULE_C_NEC_AND_NET_PROFIT_COMBINED",
+            code: "SCHEDULE_C_NEC_LINK_UNMATCHED",
             message: `Form 1099-NEC record ${index + 1} is linked to a Schedule C business that does not match exactly one ${nec.owner} business that owes self-employment tax. Its ${formatUsd(nec.box1NonemployeeCompensationCents)} was counted as a separate income stream; correct or clear the business link on that record.`,
             target: { section: "review-section-tech" },
           },
