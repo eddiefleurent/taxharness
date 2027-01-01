@@ -1,15 +1,12 @@
 import { z } from "zod";
 import { sumSafeCents } from "./money.js";
+import { capTierAmounts, prorateRentalDaysCents, smallLandlordSafeHarborAllowedCents } from "./safe-harbor-calculators.js";
 import { SCHEDULE_C_INVESTOR_FIELDS, SCHEDULE_C_SPECIAL_FIELDS, ScheduleCStartupCostsSchema } from "./schemas-business-investor.js";
 import { falseBool, NonNegativeCentsSchema, nonEmpty, optText, ownerSchema, zeroCents } from "./schemas-forms.js";
 import { ScheduleK1InputSchema } from "./schemas-k1.js";
-import {
-  capTierAmounts,
-  prorateRentalDaysCents,
-  SCHEDULE_C_SAFE_HARBOR_FIELDS,
-  SCHEDULE_E_SAFE_HARBOR_FIELDS,
-  smallLandlordSafeHarborAllowedCents,
-} from "./schemas-safe-harbors.js";
+import { SCHEDULE_C_SAFE_HARBOR_FIELDS, SCHEDULE_E_SAFE_HARBOR_FIELDS } from "./schemas-safe-harbors.js";
+
+export * from "./safe-harbor-calculators.js";
 
 const MAX_BUSINESS_RECORDS = 100;
 const ScheduleCOtherExpenseSchema = z.object({ description: nonEmpty, amountCents: NonNegativeCentsSchema });

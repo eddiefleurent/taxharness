@@ -18,6 +18,9 @@ INFRA_Z3_FILES: frozenset[str] = frozenset({
 # Only single-file tasks belong here; multi-file dispatchers are mapped per source below.
 TASK_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "federal_state_allocations": ("formal/z3/federal_state_allocations.py",),
+    "form_1099r_helpers": ("formal/z3/form_1099r_helpers.py",),
+    "safe_harbor_calculators": ("formal/z3/safe_harbor_calculators.py",),
+    "section_501c18d": ("formal/z3/section_501c18d.py",),
     "continuity": (
         "formal/z3/continuity.py",
         "formal/z3/continuity_credits.py",
