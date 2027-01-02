@@ -71,6 +71,7 @@ export const SHARED_UI = new Set(
     src/pipeline/structured-digest.ts
     src/pipeline/structured-import.ts
     src/pipeline/triage-image-limits.ts
+    src/pipeline/w2-fallback-merge.ts
     src/redaction/diagnostic-catalog.ts
     src/redaction/normalize.ts
     src/security/document-format.ts

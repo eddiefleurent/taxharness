@@ -67,6 +67,7 @@ const DEDUP_IGNORED_FIELDS = new Set([
   "accountLast4Inferred",
   "recipientName",
   "ownerHint",
+  "ownerFallback",
   "corrected",
 ]);
 
@@ -146,20 +147,37 @@ export function extractRecordIdentity(record: unknown): CompatibleIdentity {
   return { accountLast4: normalizedAccountIdentity(record), recipientName: normalizedRecipientIdentity(record) };
 }
 
+export function confirmMergedW2Owner<T>(existing: T, incoming: T): T {
+  if (
+    !isRecord(existing) ||
+    !isRecord(incoming) ||
+    existing.owner !== "primary" ||
+    existing.ownerFallback !== true ||
+    incoming.owner !== "primary" ||
+    incoming.ownerFallback === true ||
+    incoming.ownerUncertain === true
+  )
+    return existing;
+  const confirmed = { ...existing };
+  delete confirmed.ownerFallback;
+  return confirmed;
+}
+
 function printedAccountLast4(record: object): string | undefined {
   if (isRecord(record) && record.accountLast4Inferred === true) return undefined;
   return strProp(record, "accountLast4");
 }
 
 function accountOfDraftRecord(record: object, kind: LifecycleDraftKind): string | null {
+  const rawSuffix = printedAccountLast4(record);
+  const suffix = normalizePersistedAccountLast4(rawSuffix) ?? rawSuffix;
   if (kind === "scheduleK1s") {
     const ein = strProp(record, "ein");
-    return (ein ? ein.replace(/\D/g, "").slice(-4) || ein : undefined) ?? printedAccountLast4(record) ?? null;
+    return (ein ? ein.replace(/\D/g, "").slice(-4) || ein : undefined) ?? suffix ?? null;
   }
-  if (kind === "capitalLots")
-    return (printedAccountLast4(record) ?? strProp(record, "accountId"))?.replace(MASKED_TOKEN_PREFIX, "") ?? null;
-  if (kind === "form1095As") return strProp(record, "policyNumber") ?? printedAccountLast4(record) ?? null;
-  return printedAccountLast4(record) ?? null;
+  if (kind === "capitalLots") return (suffix ?? strProp(record, "accountId"))?.replace(MASKED_TOKEN_PREFIX, "") ?? null;
+  if (kind === "form1095As") return strProp(record, "policyNumber") ?? suffix ?? null;
+  return suffix ?? null;
 }
 
 function ownerHintOfDraftRecord(record: object): "primary" | "spouse" | "joint" | null {

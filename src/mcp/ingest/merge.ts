@@ -208,11 +208,11 @@ export function mergeStructuredIngest(
   const supersededBaseDivs = new Set<unknown>(reconciledDivs.supersededExisting);
   const supersededBaseLots = new Set<unknown>(reconciledLots.supersededExisting);
   const baseInts = validBaseRecords(
-    rawBaseInts.filter((record) => !supersededBaseInts.has(record)),
+    mergedInts.records.slice(0, rawBaseInts.length).filter((record) => !supersededBaseInts.has(record)),
     Form1099IntSchema,
   );
   const baseDivs = validBaseRecords(
-    rawBaseDivs.filter((record) => !supersededBaseDivs.has(record)),
+    mergedDivs.records.slice(0, rawBaseDivs.length).filter((record) => !supersededBaseDivs.has(record)),
     Form1099DivSchema,
   );
   const baseLots = validBaseRecords(

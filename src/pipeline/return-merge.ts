@@ -7,12 +7,13 @@ import { form1099MiscDedupKey } from "./dedupe.js";
 import { mergeDraftForm1095AsAndForm8962, reconcilePatchedForm1095As } from "./dedupe-form1095a.js";
 import { type KindMergeResult, mergeRecordsWithUniqueIds, uniqueId } from "./dedupe-record-merge.js";
 import { ownerConflictWarningMessage } from "./dedupe-record-owner.js";
-import { extractRecordIdentity, reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
+import { confirmMergedW2Owner, extractRecordIdentity, reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
 import { keyed, OWNERLESS_MATCH_CONFIGS, RECORD_KEYS, RECORD_KINDS, type RecordKind } from "./return-merge-keys.js";
 import { mergeCarryforwardFields, mergeDraftIso, mergeFileKeys, mergeSpecialFormFields } from "./return-merge-schedule-a.js";
 import { mergeBatchScheduleA } from "./schedule-a-merge.js";
 import { mergeScheduleK1Records } from "./schedule-k1-merge.js";
 import type { IngestPipelineResult, PageAuditRecord, PdfSource, RecordSources } from "./types.js";
+import { resolveW2FallbackCopies } from "./w2-fallback-merge.js";
 
 export {
   CARRYFORWARD_FIELD_REGISTRY,
@@ -109,6 +110,7 @@ export function mergeRecordKind<T>(
     fallbackPrefix: kind,
     preserveIds: kind === "ssa1099s",
     ...(kind === "capitalLots" || kind === "form1098s" ? {} : { identityOf: extractRecordIdentity }),
+    ...(kind === "w2s" ? { mergeDuplicate: confirmMergedW2Owner } : {}),
     ...(ownerlessMatch ? { ownerlessMatch } : {}),
     ...rest,
   });
@@ -182,7 +184,12 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     }
     return [...merged.skippedRecords, ...reconciled.supersededIncoming];
   };
-  skippedSources.w2s = applyKind("w2s", base.taxInput.w2s, batch.taxInput.w2s);
+  const w2Copies = resolveW2FallbackCopies(base.taxInput.w2s ?? [], batch.taxInput.w2s ?? []);
+  skippedSources.w2s = applyKind(
+    "w2s",
+    base.taxInput.w2s !== undefined ? w2Copies.existing : undefined,
+    batch.taxInput.w2s !== undefined ? w2Copies.incoming : undefined,
+  );
   skippedSources.form1099Ints = applyKind("form1099Ints", base.taxInput.form1099Ints, batch.taxInput.form1099Ints);
   skippedSources.form1099Divs = applyKind("form1099Divs", base.taxInput.form1099Divs, batch.taxInput.form1099Divs);
   skippedSources.form1099Rs = applyKind("form1099Rs", base.taxInput.form1099Rs, batch.taxInput.form1099Rs);

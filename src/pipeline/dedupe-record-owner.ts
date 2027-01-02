@@ -89,16 +89,20 @@ function createOwnerBucket(): OwnerBucket {
 function indexOwnerCandidate(
   bucket: OwnerBucket,
   twinKey: string,
-  acct: string | undefined,
+  knownAcct: string | undefined,
+  printedAcct: string | undefined,
   recip: string | undefined,
   index: number,
 ): void {
-  if (acct !== undefined && recip !== undefined) {
-    pushIdx(bucket.both, JSON.stringify([twinKey, acct, recip]), index);
-    pushIdx(bucket.acctWithRecip, JSON.stringify([twinKey, acct]), index);
+  if (printedAcct !== undefined && recip !== undefined) {
+    pushIdx(bucket.both, JSON.stringify([twinKey, printedAcct, recip]), index);
+    pushIdx(bucket.acctWithRecip, JSON.stringify([twinKey, printedAcct]), index);
     pushIdx(bucket.recipWithAcct, JSON.stringify([twinKey, recip]), index);
-  } else if (acct !== undefined) {
-    pushIdx(bucket.acctNoRecip, JSON.stringify([twinKey, acct]), index);
+  } else if (printedAcct !== undefined) {
+    pushIdx(bucket.acctNoRecip, JSON.stringify([twinKey, printedAcct]), index);
+  } else if (knownAcct !== undefined && recip !== undefined) {
+    pushIdx(bucket.both, JSON.stringify([twinKey, knownAcct, recip]), index);
+    pushIdx(bucket.recipWithAcct, JSON.stringify([twinKey, recip]), index);
   } else if (recip !== undefined) {
     pushIdx(bucket.recipNoAcct, JSON.stringify([twinKey, recip]), index);
   }
@@ -107,21 +111,28 @@ function indexOwnerCandidate(
 function claimOwnerCandidate(
   bucket: OwnerBucket,
   twinKey: string,
-  acct: string | undefined,
+  knownAcct: string | undefined,
+  printedAcct: string | undefined,
   recip: string | undefined,
   claimed: Uint8Array,
 ): number | undefined {
-  if (acct !== undefined && recip !== undefined) {
+  if (printedAcct !== undefined && recip !== undefined) {
     return (
-      popFree(bucket.both, JSON.stringify([twinKey, acct, recip]), claimed) ??
-      popFree(bucket.acctNoRecip, JSON.stringify([twinKey, acct]), claimed) ??
+      popFree(bucket.both, JSON.stringify([twinKey, printedAcct, recip]), claimed) ??
+      popFree(bucket.acctNoRecip, JSON.stringify([twinKey, printedAcct]), claimed) ??
       popFree(bucket.recipNoAcct, JSON.stringify([twinKey, recip]), claimed)
     );
   }
-  if (acct !== undefined) {
+  if (printedAcct !== undefined) {
     return (
-      popFree(bucket.acctNoRecip, JSON.stringify([twinKey, acct]), claimed) ??
-      popFree(bucket.acctWithRecip, JSON.stringify([twinKey, acct]), claimed)
+      popFree(bucket.acctNoRecip, JSON.stringify([twinKey, printedAcct]), claimed) ??
+      popFree(bucket.acctWithRecip, JSON.stringify([twinKey, printedAcct]), claimed)
+    );
+  }
+  if (knownAcct !== undefined && recip !== undefined) {
+    return (
+      popFree(bucket.both, JSON.stringify([twinKey, knownAcct, recip]), claimed) ??
+      popFree(bucket.recipNoAcct, JSON.stringify([twinKey, recip]), claimed)
     );
   }
   if (recip !== undefined) {
@@ -147,24 +158,26 @@ export function matchOwnerlessRecords<T>(
     if (claimed[index]) return;
     const state = recordOwnerState(record, config.ownerField);
     const id = identityOf(record);
-    const acct = printedAccountOf(record, id);
+    const knownAcct = id.accountLast4;
+    const printedAcct = printedAccountOf(record, id);
     const recip = id.recipientName;
-    if (acct === undefined && recip === undefined) return;
+    if (printedAcct === undefined && recip === undefined) return;
     const twinKey = config.twinKeyOf(record);
-    if (state.unattributed) indexOwnerCandidate(unattributed, twinKey, acct, recip, index);
-    else if (state.confirmed !== undefined) indexOwnerCandidate(confirmed, twinKey, acct, recip, index);
+    if (state.unattributed) indexOwnerCandidate(unattributed, twinKey, knownAcct, printedAcct, recip, index);
+    else if (state.confirmed !== undefined) indexOwnerCandidate(confirmed, twinKey, knownAcct, printedAcct, recip, index);
   });
   incoming.forEach((record, i) => {
     if (matched.has(i)) return;
     const state = recordOwnerState(record, config.ownerField);
     const id = identityOf(record);
-    const acct = printedAccountOf(record, id);
+    const knownAcct = id.accountLast4;
+    const printedAcct = printedAccountOf(record, id);
     const recip = id.recipientName;
-    if (acct === undefined && recip === undefined) return;
+    if (printedAcct === undefined && recip === undefined) return;
     const twinKey = config.twinKeyOf(record);
     const target = state.unattributed ? confirmed : state.confirmed !== undefined ? unattributed : undefined;
     if (!target) return;
-    const existingIndex = claimOwnerCandidate(target, twinKey, acct, recip, claimed);
+    const existingIndex = claimOwnerCandidate(target, twinKey, knownAcct, printedAcct, recip, claimed);
     if (existingIndex === undefined) return;
     claimed[existingIndex] = 1;
     matched.set(i, existingIndex);
@@ -197,25 +210,42 @@ export function enrichOwnerPatch(existing: unknown, incoming: unknown, ownerFiel
   return patch;
 }
 
+interface ConflictEntry {
+  owner: string;
+  recip: string | undefined;
+}
+
 export class OwnerConflictIndex<T> {
-  private readonly entries = new Map<string, Array<{ owner: string; recip: string | undefined }>>();
+  private readonly entries = new Map<string, ConflictEntry[]>();
+  private readonly bySlot = new Map<number, { key: string; entry: ConflictEntry }>();
 
   constructor(
     private readonly identityOf: (record: T) => CompatibleIdentity,
     private readonly config: OwnerlessMatchConfig<T>,
   ) {}
 
-  add(record: T): void {
+  set(slot: number, record: T): void {
+    const prev = this.bySlot.get(slot);
+    if (prev) {
+      const list = this.entries.get(prev.key);
+      if (list) {
+        const idx = list.indexOf(prev.entry);
+        if (idx >= 0) list.splice(idx, 1);
+        if (list.length === 0) this.entries.delete(prev.key);
+      }
+      this.bySlot.delete(slot);
+    }
     const state = recordOwnerState(record, this.config.ownerField);
     if (!state.confirmed) return;
     const id = this.identityOf(record);
     const acct = printedAccountOf(record, id);
     if (!acct) return;
     const key = JSON.stringify([this.config.twinKeyOf(record), acct]);
+    const entry: ConflictEntry = { owner: state.confirmed, recip: id.recipientName };
     const list = this.entries.get(key);
-    const entry = { owner: state.confirmed, recip: id.recipientName };
     if (list) list.push(entry);
     else this.entries.set(key, [entry]);
+    this.bySlot.set(slot, { key, entry });
   }
 
   findConflict(record: T): OwnerConflictMatch<T> | undefined {

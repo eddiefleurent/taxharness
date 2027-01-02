@@ -79,7 +79,18 @@ const mkDiv = (id: string, amt: number, o?: { acct?: string; owner?: "primary" |
     ...(o?.corr ? { corrected: true } : {}),
   });
 
-const mkW2 = (id: string, wages: number, o?: { owner?: "primary" | "spouse"; acct?: string; corr?: boolean }): W2 =>
+const mkW2 = (
+  id: string,
+  wages: number,
+  o?: {
+    owner?: "primary" | "spouse";
+    acct?: string;
+    corr?: boolean;
+    fallback?: boolean;
+    hint?: "primary" | "spouse" | "unknown";
+    recip?: string;
+  },
+): W2 =>
   W2Schema.parse({
     id,
     employer: "Acme Corp",
@@ -88,13 +99,18 @@ const mkW2 = (id: string, wages: number, o?: { owner?: "primary" | "spouse"; acc
     box2FedWithheldCents: Math.trunc(wages / 10),
     ...(o?.acct ? { accountLast4: o.acct } : {}),
     ...(o?.corr ? { corrected: true } : {}),
+    ...(o?.fallback ? { ownerFallback: true as const } : {}),
+    ...(o?.hint ? { ownerHint: o.hint } : {}),
+    ...(o?.recip ? { recipientName: o.recip } : {}),
   });
 
-const mkLot = (id: string, proceedsCents: number, o?: { accountId?: string; corr?: boolean }): CapitalLot =>
+const mkLot = (id: string, proceedsCents: number, o?: { accountId?: string; accountLast4?: string; corr?: boolean }): CapitalLot =>
   CapitalLotSchema.parse({
     id, source: "1099-b", broker: "Schwab", description: "AAPL", term: "long", covered: true,
     dateAcquired: "2024-01-01", dateSold: "2025-06-01", proceedsCents, costBasisCents: 100_000, washSaleDisallowedCents: 0,
-    ...(o?.accountId ? { accountId: o.accountId } : {}), ...(o?.corr ? { corrected: true } : {}),
+    ...(o?.accountId ? { accountId: o.accountId } : {}),
+    ...(o?.accountLast4 ? { accountLast4: o.accountLast4 } : {}),
+    ...(o?.corr ? { corrected: true } : {}),
   });
 
 const emptySink = () =>
@@ -121,6 +137,15 @@ function runSubmitInts(filingStatus: FilingStatus, batches: readonly (readonly F
   let draft = baseDraft(filingStatus);
   for (const batch of batches) {
     const merged = mergeReconciledWithDraft(draft, emptyReconciled({ form1099Ints: [...batch] }), "primary");
+    draft = TaxReturnInputSchema.parse({ ...draft, ...merged.records });
+  }
+  return draft;
+}
+
+function runSubmitW2s(filingStatus: FilingStatus, batches: readonly (readonly W2[])[]) {
+  let draft = baseDraft(filingStatus);
+  for (const batch of batches) {
+    const merged = mergeReconciledWithDraft(draft, emptyReconciled({ w2s: [...batch] }), "primary");
     draft = TaxReturnInputSchema.parse({ ...draft, ...merged.records });
   }
   return draft;
@@ -257,6 +282,51 @@ function verifyDraftAndSubmitPermutations(): number {
       assert(v === wBase && out.w2s.length === 2 && out.w2s.reduce((a, w) => a + w.box1WagesCents, 0) === 14_500_000, `3b W-2 failed (${fs})`);
       cases += 1;
     }
+
+    if (fs !== "mfj") {
+      for (const resolvedOwner of ["primary", "spouse"] as const) {
+        const u1 = mkW2("wu1", 7_000_000, { owner: "primary", fallback: true, hint: "unknown" });
+        const res = mkW2("wr", 7_000_000, { owner: resolvedOwner, hint: resolvedOwner });
+        const u2 = mkW2("wu2", 7_000_000, { owner: "primary", fallback: true, hint: "unknown" });
+        for (const order of perms([[u1], [res], [u2]])) {
+          const d = runDraftSeq(fs, order.map((w2s) => ({ w2s: [...w2s] })));
+          const s = runSubmitW2s(fs, order);
+          for (const out of [d, s]) {
+            assert(
+              out.w2s.length === 1 && out.w2s[0]?.owner === resolvedOwner && out.w2s[0]?.ownerFallback === undefined,
+              `cross-batch W-2 fallback (${fs}/${resolvedOwner})`,
+            );
+            cases += 1;
+          }
+        }
+      }
+      const fbAcctless = mkW2("wfa", 7_000_000, { owner: "primary", fallback: true });
+      const spAcct = mkW2("wsa", 7_000_000, { owner: "spouse", acct: "1111", hint: "spouse" });
+      const spCorr = mkW2("wsc", 7_500_000, { owner: "spouse", acct: "1111", hint: "spouse", corr: true });
+      const wInferred = runSubmitW2s(fs, [[fbAcctless], [spAcct], [spCorr]]);
+      assert(wInferred.w2s.length === 2, `W-2 donor-inferred account must not erase accountless original (${fs})`);
+      cases += 1;
+    }
+
+    const bobNoAcct = mkInt("bna", 10_000, { recip: "Bob Smith" });
+    const bob1111 = mkInt("b11", 10_000, { acct: "1111", recip: "Bob Smith" });
+    const bob2222Spouse = mkInt("b22s", 10_000, { acct: "2222", recip: "Bob Smith", owner: "spouse", hint: "spouse" });
+    const keptSeparate = runSubmitInts(fs, [[bobNoAcct], [bob1111], [bob2222Spouse]]);
+    assert(keptSeparate.form1099Ints.length === 2, `inferred 1111 must not allow ownerless matcher to drop spouse 2222 (${fs})`);
+    cases += 1;
+
+    const primNameless = mkInt("pn", 10_000, { acct: "1111", owner: "primary" });
+    const primAlice = mkInt("pa", 10_000, { acct: "1111", owner: "primary", recip: "Alice Smith" });
+    const spouseBob = mkInt("sb", 10_000, { acct: "1111", owner: "spouse", recip: "Bob Smith" });
+    for (const pair of [[primAlice, spouseBob], [spouseBob, primAlice]]) {
+      const m = mergeReconciledWithDraft(
+        TaxReturnInputSchema.parse({ ...baseDraft(fs), form1099Ints: [primNameless] }),
+        emptyReconciled({ form1099Ints: pair }),
+        "primary",
+      );
+      assert(m.records.form1099Ints.length === 2 && m.ownerConflicts.length === 0, `stale nameless conflict index failed (${fs})`);
+      cases += 1;
+    }
   }
   return cases;
 }
@@ -299,6 +369,17 @@ function verifyStructuredIngestAlgebra(): number {
     for (const perm of perms([lotFull, lotCorr, lotDist])) {
       const out = runStruct(perm.map((l) => ({ lots: [l] })));
       assert(out.capitalLots.length === 2 && out.capitalLots.reduce((s, r) => s + r.proceedsCents, 0) === 330_000, `struct lots corr/dist (${fs})`);
+      cases += 1;
+    }
+    const shortOrig = mkLot("ls-orig", 150_000, { accountLast4: "123" });
+    const shortDist = mkLot("ls-dist", 160_000, { accountLast4: "456" });
+    for (const maskedAcct of ["X123", "****X123"]) {
+      const shortCorr = mkLot("ls-corr", 185_000, { accountLast4: maskedAcct, corr: true });
+      const out = runStruct([{ lots: [shortOrig, shortDist] }, { lots: [shortCorr] }]);
+      assert(
+        out.capitalLots.length === 2 && out.capitalLots.reduce((s, r) => s + r.proceedsCents, 0) === 345_000,
+        `legacy short lot ${maskedAcct} supersession (${fs})`,
+      );
       cases += 1;
     }
     let intBase: string | undefined;

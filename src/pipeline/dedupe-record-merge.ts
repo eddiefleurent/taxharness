@@ -165,6 +165,7 @@ export function mergeRecordsWithUniqueIds<T>(
     preserveIds?: boolean;
     retainDuplicate?: (record: T) => boolean;
     identityOf?: (record: T) => CompatibleIdentity;
+    mergeDuplicate?: (existing: T, incoming: T) => T;
     ownerlessMatch?: OwnerlessMatchConfig<T>;
     existingSources?: Partial<Record<number, PdfSource>>;
     incomingSources?: Partial<Record<number, PdfSource>>;
@@ -183,7 +184,11 @@ export function mergeRecordsWithUniqueIds<T>(
     : undefined;
   const conflictIndex =
     options?.identityOf && options?.ownerlessMatch ? new OwnerConflictIndex(options.identityOf, options.ownerlessMatch) : undefined;
-  if (conflictIndex) for (const record of existing) conflictIndex.add(record);
+  if (conflictIndex) {
+    existing.forEach((record, index) => {
+      conflictIndex.set(index, record);
+    });
+  }
   const taken = new Set(existing.flatMap((record) => recordIdOf(record) ?? []));
   const nextSuffix = new Map<string, number>();
   const records: T[] = [...existing];
@@ -195,12 +200,26 @@ export function mergeRecordsWithUniqueIds<T>(
   const keptIncoming: T[] = [];
   const skippedRecords: T[] = [];
   const ownerConflicts: OwnerConflictMatch<T>[] = [];
+  const identityOf = options?.identityOf;
+  if (compatibleMatched && identityOf) {
+    incoming.forEach((record, index) => {
+      const matchedExistingIndex = compatibleMatched.get(index);
+      if (matchedExistingIndex === undefined || options?.retainDuplicate?.(record)) return;
+      const current = records[matchedExistingIndex];
+      if (current === undefined) return;
+      const enrichedRec = enrichMatchedRecord(current, record, identityOf, options?.ownerlessMatch) ?? current;
+      const updated = options?.mergeDuplicate ? options.mergeDuplicate(enrichedRec, record) : enrichedRec;
+      if (updated !== current) {
+        records[matchedExistingIndex] = updated;
+        conflictIndex?.set(matchedExistingIndex, updated);
+        enriched += 1;
+      }
+    });
+  }
   incoming.forEach((record, index) => {
     let isMatch = false;
-    let matchedExistingIndex: number | undefined;
     if (compatibleMatched) {
-      matchedExistingIndex = compatibleMatched.get(index);
-      isMatch = matchedExistingIndex !== undefined;
+      isMatch = compatibleMatched.has(index);
     } else if (available) {
       const key = keyOf(record);
       const remaining = available.get(key) ?? 0;
@@ -210,23 +229,13 @@ export function mergeRecordsWithUniqueIds<T>(
       }
     }
     if (isMatch && !options?.retainDuplicate?.(record)) {
-      if (matchedExistingIndex !== undefined && options?.identityOf) {
-        const current = records[matchedExistingIndex];
-        const updated =
-          current !== undefined ? enrichMatchedRecord(current, record, options.identityOf, options.ownerlessMatch) : undefined;
-        if (updated !== undefined) {
-          records[matchedExistingIndex] = updated;
-          conflictIndex?.add(updated);
-          enriched += 1;
-        }
-      }
       skipped += 1;
       skippedRecords.push(record);
       return;
     }
     const conflict = conflictIndex?.findConflict(record);
     if (conflict) ownerConflicts.push(conflict);
-    conflictIndex?.add(record);
+    conflictIndex?.set(records.length, record);
     const recordId = recordIdOf(record);
     const id = uniqueId(recordId ?? `${prefix}-${records.length}`, taken, nextSuffix);
     taken.add(id);

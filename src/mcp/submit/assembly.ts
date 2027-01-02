@@ -8,6 +8,7 @@ import type { PostExtractionAssemblyResult } from "../../pipeline/post-extract-a
 import { mergeForm8863, mergeRecordKind, type RecordKind } from "../../pipeline/return-merge.js";
 import type { RecordLifecycles } from "../../pipeline/statement-lifecycle.js";
 import type { IngestPipelineResult, Native1095A, RecordMergeLineage } from "../../pipeline/types.js";
+import { resolveW2FallbackCopies } from "../../pipeline/w2-fallback-merge.js";
 import type { FilingStatus, TaxReturnInput } from "../../tax/core/schemas.js";
 import {
   classifySubmissionProvenance,
@@ -53,7 +54,9 @@ export function mergeReconciledWithDraft(
     for (const conflict of merged.ownerConflicts) ownerConflicts.push({ kind, ...conflict });
     return { records: life.records, keptIncoming: life.keptIncoming };
   };
-  const w2s = mergeWithLifecycle("w2s", draft.w2s, reconciled.w2s);
+  const w2Copies = resolveW2FallbackCopies(draft.w2s, reconciled.w2s);
+  const w2s = mergeWithLifecycle("w2s", w2Copies.existing, w2Copies.incoming);
+  w2s.keptIncoming = w2s.keptIncoming.map((row) => w2Copies.original.get(row) ?? row);
   const form1099Ints = mergeWithLifecycle("form1099Ints", draft.form1099Ints, reconciled.form1099Ints);
   const form1099Divs = mergeWithLifecycle("form1099Divs", draft.form1099Divs, reconciled.form1099Divs);
   const form1099Rs = mergeWithLifecycle("form1099Rs", draft.form1099Rs, reconciled.form1099Rs);
