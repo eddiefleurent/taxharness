@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { acroformToFiledPacket } from "../../src/export/acroform-to-filed-packet.js";
 import { residentAmendment } from "../../src/export/amendments/state-amendment-resident-maps.js";
 import { residencyFormSourcesForYear } from "../../src/export/states/acroform-packet-residency-sources.js";
-import { OH_IT1040_FIELDS } from "../../src/export/states/oh-field-map.js";
 import { fillStatePlanSpecs, planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
 import { STATE_IDENTITY_TAGS_OH_WI } from "../../src/mcp/filer/state-tags-oh-wi.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
@@ -27,6 +26,53 @@ const templates = {
     url: "https://forms.tax.ohio.gov/forms/ohio_individual/individual/2026/itnrc-fi.pdf",
     sha256: "0e1e0ac26495d4faa2c3222575e7e4ff93c390166e23a3d3ca951080ea219beb",
     fields: 195,
+  },
+};
+
+const mfjOtherStateExtra: Partial<TaxReturnInputDraft> = {
+  filingStatus: "mfj",
+  w2s: [
+    { id: "p", owner: "primary", employer: "Synthetic A", state: "OH", box1WagesCents: 4_000_000, box2FedWithheldCents: 0 },
+    {
+      id: "s",
+      owner: "spouse",
+      employer: "Synthetic B",
+      state: "CA",
+      box1WagesCents: 5_000_000,
+      box16StateWagesCents: 5_000_000,
+      box2FedWithheldCents: 0,
+    },
+  ],
+  partYearStates: [
+    { state: "OH", residency: "full_year" },
+    {
+      state: "CA",
+      residency: "nonresident",
+      stateSourceIncomeCents: 5_000_000,
+      doubleTaxedIncomeCents: 5_000_000,
+      actualOtherStateTaxPaidCents: 60_000,
+    },
+  ],
+};
+
+const lowWageEicExtra: Partial<TaxReturnInputDraft> = {
+  w2s: [
+    {
+      id: "w",
+      owner: "primary",
+      employer: "Synthetic",
+      state: "OH",
+      box1WagesCents: 2_000_000,
+      box2FedWithheldCents: 0,
+      box17StateWithheldCents: 10_000,
+    },
+  ],
+  earnedIncomeCredit: { qualifyingChildrenCount: 1, meetsAgeAndResidencyRules: true, allRequiredSsnsValidForEmployment: true },
+  federalDependentCredits: {
+    primaryTin: "work_ssn",
+    spouseTin: "work_ssn",
+    specialSituations: false,
+    dependents: [{ tin: "work_ssn", qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, eicDetails: { birthYear: 2018 } }],
   },
 };
 
@@ -102,31 +148,7 @@ describe("2026 Ohio IT 1040 and IT NRC", () => {
   });
 
   it("separates joint filing, resident and total credits on the renumbered schedule", () => {
-    const { values } = ohio(false, 0, 0, {
-      filingStatus: "mfj",
-      w2s: [
-        { id: "p", owner: "primary", employer: "Synthetic A", state: "OH", box1WagesCents: 4_000_000, box2FedWithheldCents: 0 },
-        {
-          id: "s",
-          owner: "spouse",
-          employer: "Synthetic B",
-          state: "CA",
-          box1WagesCents: 5_000_000,
-          box16StateWagesCents: 5_000_000,
-          box2FedWithheldCents: 0,
-        },
-      ],
-      partYearStates: [
-        { state: "OH", residency: "full_year" },
-        {
-          state: "CA",
-          residency: "nonresident",
-          stateSourceIncomeCents: 5_000_000,
-          doubleTaxedIncomeCents: 5_000_000,
-          actualOtherStateTaxPaidCents: 60_000,
-        },
-      ],
-    });
+    const { values } = ohio(false, 0, 0, mfjOtherStateExtra);
     expect(values.text).toMatchObject({
       SchedC_L12_JFC: "5",
       SchedC_L10: "1986",
@@ -218,26 +240,7 @@ describe("2026 Ohio IT 1040 and IT NRC", () => {
   });
 
   it("maps 2026 exemption and earned income credits and rejects tampered resident and total credits", () => {
-    const lowWage = ohio(false, 0, 0, {
-      w2s: [
-        {
-          id: "w",
-          owner: "primary",
-          employer: "Synthetic",
-          state: "OH",
-          box1WagesCents: 2_000_000,
-          box2FedWithheldCents: 0,
-          box17StateWithheldCents: 10_000,
-        },
-      ],
-      earnedIncomeCredit: { qualifyingChildrenCount: 1, meetsAgeAndResidencyRules: true, allRequiredSsnsValidForEmployment: true },
-      federalDependentCredits: {
-        primaryTin: "work_ssn",
-        spouseTin: "work_ssn",
-        specialSituations: false,
-        dependents: [{ tin: "work_ssn", qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, eicDetails: { birthYear: 2018 } }],
-      },
-    });
+    const lowWage = ohio(false, 0, 0, lowWageEicExtra);
     const fedEic = lowWage.result.federal.earnedIncomeCreditCents ?? 0;
     expect(fedEic).toBeGreaterThan(0);
     const expectedOhEic = Math.round((fedEic * 0.3) / 100);
@@ -249,31 +252,7 @@ describe("2026 Ohio IT 1040 and IT NRC", () => {
     });
     expect(lowWage.values.text.SchedC_L13).toBeUndefined();
 
-    const resident = ohio(false, 0, 0, {
-      filingStatus: "mfj",
-      w2s: [
-        { id: "p", owner: "primary", employer: "Synthetic A", state: "OH", box1WagesCents: 4_000_000, box2FedWithheldCents: 0 },
-        {
-          id: "s",
-          owner: "spouse",
-          employer: "Synthetic B",
-          state: "CA",
-          box1WagesCents: 5_000_000,
-          box16StateWagesCents: 5_000_000,
-          box2FedWithheldCents: 0,
-        },
-      ],
-      partYearStates: [
-        { state: "OH", residency: "full_year" },
-        {
-          state: "CA",
-          residency: "nonresident",
-          stateSourceIncomeCents: 5_000_000,
-          doubleTaxedIncomeCents: 5_000_000,
-          actualOtherStateTaxPaidCents: 60_000,
-        },
-      ],
-    });
+    const resident = ohio(false, 0, 0, mfjOtherStateExtra);
     const badResident = { ...resident.values, text: { ...resident.values.text, SchedC_L38: "0" } };
     expect(() =>
       reconcileStateReadback(
@@ -293,20 +272,8 @@ describe("2026 Ohio IT 1040 and IT NRC", () => {
 
   it("keeps legacy schedule field names and Lines 39-40 warning for 2025", () => {
     const legacy = ohio(false, 1000, 500, {
+      ...mfjOtherStateExtra,
       taxYear: 2025,
-      filingStatus: "mfj",
-      w2s: [
-        { id: "p", owner: "primary", employer: "Synthetic A", state: "OH", box1WagesCents: 4_000_000, box2FedWithheldCents: 0 },
-        {
-          id: "s",
-          owner: "spouse",
-          employer: "Synthetic B",
-          state: "CA",
-          box1WagesCents: 5_000_000,
-          box16StateWagesCents: 5_000_000,
-          box2FedWithheldCents: 0,
-        },
-      ],
       k1s: [
         {
           entityName: "Synthetic LLC",
@@ -316,16 +283,6 @@ describe("2026 Ohio IT 1040 and IT NRC", () => {
         },
       ],
       ohioScheduleEBusinessCents: 1_000_000,
-      partYearStates: [
-        { state: "OH", residency: "full_year" },
-        {
-          state: "CA",
-          residency: "nonresident",
-          stateSourceIncomeCents: 5_000_000,
-          doubleTaxedIncomeCents: 5_000_000,
-          actualOtherStateTaxPaidCents: 60_000,
-        },
-      ],
     });
     expect(legacy.values.text).toMatchObject({
       SchedA_L1: "500",
@@ -396,28 +353,18 @@ describe("2026 Ohio IT 1040 and IT NRC", () => {
   });
 
   it("imports standalone OH IT 1040 PDFs using year-specific schedule signatures", async () => {
-    const renames2026: Readonly<Record<string, string>> = {
-      SchedA_L12: "SchedA_L13",
-      SchedA_L13: "SchedA_L16",
-      SchedA_L15: "SchedA_L18",
-      SchedA_L16: "SchedA_L19",
-      SchedA_L26: "SchedA_L29",
-      SchedA_L44: "SchedA_L47",
-      SchedA_L47: "SchedA_L50",
-      SchedC_L9: "SchedC_L8",
-      SchedC_L10: "SchedC_L9",
-      SchedC_L11: "SchedC_L10",
-      SchedC_L12: "SchedC_L11",
-      SchedC_L13: "SchedC_L12",
-      SchedC_L36: "SchedC_L35",
-      SchedC_L37: "SchedC_L36",
-      SchedC_L38: "SchedC_L37",
-      SchedC_L39: "SchedC_L38",
-      SchedC_L40: "SchedC_L39",
-      SchedC_L47: "SchedC_L46",
-    };
+    const range = (prefix: string, end: number) => Array.from({ length: end }, (_, index) => `${prefix}${index + 1}`);
+    const mainFields = [
+      ...["L1", "L2A", "L2B", "L3", "L4", "L5", "L6", "L7", "L8A", "L8B", "L8C", "L9", "L10"],
+      ...["L13", "L14", "L15", "L16", "L17", "L19", "L20", "L22", "L23", "L26"],
+      ...["SchedITBUS_L2", "SchedITBUS_L2_NEG", "SchedITBUS_L4", "SchedITBUS_L4_NEG", "SchedITBUS_L6", "SchedITBUS_L6_NEG"],
+      ...range("SchedITBUS_L", 16).slice(9),
+      "SchedC_L12_JFC",
+    ];
     const fieldsForYear = (taxYear: 2025 | 2026) =>
-      Object.values(OH_IT1040_FIELDS).map((name) => (taxYear === 2026 ? (renames2026[name] ?? name) : name));
+      taxYear === 2026
+        ? [...mainFields, ...range("SchedA_L", 50), ...range("SchedC_L", 46)]
+        : [...mainFields, ...range("SchedA_L", 47), ...range("SchedC_L", 47)];
     const buildStandalone = async (taxYear: 2025 | 2026, fieldNames: readonly string[], values: Readonly<Record<string, string>>) => {
       const doc = await PDFDocument.create();
       doc.setTitle(`Ohio IT 1040 ${taxYear}`);
@@ -505,12 +452,80 @@ describe("2026 Ohio IT 1040 and IT NRC", () => {
         if (entry.key === "oh_it1040") {
           expect(form.getTextField("SchedC_L37").getText()).toBe("1157");
           expect(form.getTextField("L26").getText()).toBe("844");
+          const imported2026 = await acroformToFiledPacket(entry.savedBytes, { taxYear: 2026 });
+          expect(imported2026.ok).toBe(true);
+          expect(await acroformToFiledPacket(entry.savedBytes, { taxYear: 2025 })).toEqual({ ok: false, error: "no_recognized_fields" });
         } else {
           expect(form.getTextField("17b").getText()).toBe("50000");
           expect(form.getTextField("19").getText()).toBe(".5000");
           expect(form.getTextField("20").getText()).toBe("1157");
         }
       }
+
+      const oh2026Bytes = readFileSync(templates.oh_it1040.file);
+      const fillOh2026 = async (scenario: ReturnType<typeof ohio>) => {
+        const res = await fillStatePlanSpecs(
+          scenario.plan,
+          scenario.input,
+          scenario.result,
+          { oh_it1040: oh2026Bytes },
+          { includeForms: true, flatten: false, strict: true },
+        );
+        expect(res.unmappedFields).toEqual([]);
+        expect(res.entries[0]?.diagnostics).toEqual([]);
+        const bytes = res.entries[0]?.savedBytes;
+        if (!bytes) throw new Error("Missing Ohio 2026 PDF");
+        return (await PDFDocument.load(bytes)).getForm();
+      };
+      const rich = ohio(false, 1200, 500, {
+        ...mfjOtherStateExtra,
+        k1s: [
+          {
+            entityName: "Synthetic LLC",
+            entityType: "P",
+            nonpassiveIncomeCents: 1_000_000,
+            ptetElections: [{ state: "OH", entityPtetPaidCents: 40_000, ownerCreditCents: 40_000 }],
+          },
+        ],
+        ohioScheduleEBusinessCents: 1_000_000,
+        form1099Gs: [{ id: "g", state: "OH", box2StateLocalRefundCents: 100_000, box3RefundYear: 2025 }],
+        priorYearItemizedDeductions: true,
+        priorYearSaltPaidCents: 900_000,
+        priorYearSaltCapCents: 4_000_000,
+        priorYearItemizedExcessOverStandardCents: 1_000_000,
+        ssa1099s: [{ recipient: "primary", box5NetBenefitsCents: 2_000_000 }],
+        scheduleA: { medicalExpensesCents: 2_000_000 },
+      });
+      const richForm = await fillOh2026(rich);
+      const expectedSs = Math.round((rich.result.federal.socialSecurityTaxableCents ?? 0) / 100);
+      const expectedRefund = Math.round((rich.result.federal.taxableStateTaxRefundCents ?? 0) / 100);
+      const expectedMedical = Math.max(0, Math.round((2_000_000 - Math.round(rich.result.federal.agiCents * 0.075)) / 100));
+      const expectedDed = 10_000 + expectedRefund + expectedSs + 1200 + expectedMedical;
+      expect(richForm.getTextField("SchedA_L1").getText()).toBe("500");
+      expect(richForm.getTextField("SchedA_L2").getText()).toBe("400");
+      expect(richForm.getTextField("SchedA_L13").getText()).toBe("900");
+      expect(richForm.getTextField("SchedA_L16").getText()).toBe("10000");
+      expect(richForm.getTextField("SchedA_L18").getText()).toBe(String(expectedRefund));
+      expect(richForm.getTextField("SchedA_L19").getText()).toBe(String(expectedSs));
+      expect(richForm.getTextField("SchedA_L29").getText()).toBe("1200");
+      expect(richForm.getTextField("SchedA_L47").getText()).toBe(String(expectedMedical));
+      expect(richForm.getTextField("SchedA_L50").getText()).toBe(String(expectedDed));
+      expect(richForm.getTextField("SchedC_L10").getText()).toBe("1707");
+      expect(richForm.getTextField("SchedC_L11").getText()).toBe("85");
+      expect(richForm.getTextField("SchedC_L35").getText()).toBe("85");
+      expect(richForm.getTextField("SchedC_L36").getText()).toBe("1622");
+      expect(richForm.getTextField("SchedC_L38").getText()).toBe("600");
+      expect(richForm.getTextField("SchedC_L39").getText()).toBe("685");
+      expect(richForm.getTextField("SchedC_L43").getText()).toBe("400");
+      expect(richForm.getTextField("SchedC_L46").getText()).toBe("400");
+
+      const eic = ohio(false, 0, 0, lowWageEicExtra);
+      const eicForm = await fillOh2026(eic);
+      const expectedOhEic = Math.round(((eic.result.federal.earnedIncomeCreditCents ?? 0) * 0.3) / 100);
+      expect(eicForm.getTextField("SchedC_L8").getText()).toBe("40");
+      expect(eicForm.getTextField("SchedC_L9").getText()).toBe("40");
+      expect(eicForm.getTextField("SchedC_L12").getText()).toBe(String(expectedOhEic));
+      expect(eicForm.getTextField("SchedC_L35").getText()).toBe(String(expectedOhEic));
     },
   );
 });
