@@ -134,6 +134,9 @@ const UNGATED_IF: Record<string, string> = {
   "e2e-browser": "github.event_name != 'pull_request'",
   "mcp-contracts": "github.event_name != 'pull_request'",
   "last-passed": "github.event_name != 'pull_request'",
+  "formal-mutation-oracles":
+    "$" +
+    "{{ !cancelled() && github.event_name != 'pull_request' && needs.last-passed.result == 'success' && needs.last-passed.outputs.skip != 'true' }}",
   "formal-mutation": "github.event_name != 'pull_request' && needs.formal-mutation-oracles.outputs.needed == 'true'",
 };
 

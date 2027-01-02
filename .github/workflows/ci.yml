@@ -791,6 +791,7 @@ jobs:
         with:
           path: ~/.cache/taxharness-formal
           key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**/*.ts', 'src/tax/**', 'src/export/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-states-txf.ts') }}
+          restore-keys: formal-cache-${{ github.job }}-${{ runner.os }}-
 
       - name: Verify state tax and TXF properties
         run: make verify-formal-states-txf
@@ -839,6 +840,7 @@ jobs:
         with:
           path: ~/.cache/taxharness-formal
           key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'config/forms-*.manifest.json', 'scripts/dev/form-manifest.ts', 'scripts/dev/forms-*.sha256', 'formal/**/*.ts', 'src/tax/**', 'src/export/**', 'src/mcp/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-export-gates.ts', 'scripts/verify/check-2026-schema-parity.ts') }}
+          restore-keys: formal-cache-${{ github.job }}-${{ runner.os }}-
 
       - name: Verify export gates
         run: make verify-export-gates
@@ -1137,15 +1139,16 @@ jobs:
       - name: Set up Bun and install dependencies
         uses: ./.github/actions/setup-bun
 
+      - name: Detect Python version and patch level
+        id: python-version
+        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+
       - name: Cache formal verification verdicts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/taxharness-formal
-          key: formal-cache-${{ github.job }}-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**', 'src/tax/**', 'src/pipeline/**', 'src/ai/**', 'src/ui/draft/return-merge.ts', 'src/mcp/ingest/merge.ts', 'src/mcp/submit/**', 'src/mcp/workspace/merge.ts', 'src/workspace/three-way-merge.ts', 'src/security/**', 'src/parsers/**', 'config/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-z3.ts') }}
-
-      - name: Detect Python version and patch level
-        id: python-version
-        run: echo "version=$(python3 -c 'import re, sys; print(re.sub(r"[^A-Za-z0-9._-]+", "-", sys.version))')" >> "$GITHUB_OUTPUT"
+          key: formal-cache-${{ github.job }}-${{ runner.os }}-py${{ steps.python-version.outputs.version }}-${{ hashFiles('.bun-version', 'bun.lock', 'tsconfig.json', 'package.json', 'formal/**', 'src/tax/**', 'src/pipeline/**', 'src/ai/**', 'src/ui/draft/return-merge.ts', 'src/mcp/ingest/merge.ts', 'src/mcp/submit/**', 'src/mcp/workspace/merge.ts', 'src/workspace/three-way-merge.ts', 'src/security/**', 'src/parsers/**', 'config/**', 'scripts/verify/formal-cache*.ts', 'scripts/verify/run-formal-z3.ts') }}
+          restore-keys: formal-cache-${{ github.job }}-${{ runner.os }}-
 
       - name: Cache Z3 Python virtualenv
         id: z3-venv-cache
@@ -1171,7 +1174,7 @@ jobs:
         env:
           TAXHARNESS_BUN_SYNC_CAPTURE: ${{ runner.temp }}/taxharness-replay-oracle.json
           TAXHARNESS_GAPS_SWEEP_CAPTURE: ${{ runner.temp }}/taxharness-gap-oracle.json
-          TAXHARNESS_PROOF_CACHE: ${{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}
+          TAXHARNESS_PROOF_CACHE: read-write
         run: make verify-formal-z3
 
       - name: Verify mutation coverage manifest and docs
@@ -1222,8 +1225,8 @@ jobs:
 
   formal-mutation-oracles:
     name: Certify mutation Z3 oracles
-    needs: [last-passed]
-    if: github.event_name != 'pull_request' && needs.last-passed.outputs.skip != 'true'
+    needs: [last-passed, formal-verify]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.last-passed.result == 'success' && needs.last-passed.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     permissions:
@@ -1363,7 +1366,17 @@ jobs:
         if: steps.check-needed.outputs.needed == 'true'
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: bun formal/mutation/certify-oracles.ts --python formal/.venv/bin/python --out-dir "${RUNNER_TEMP}/mutation-oracles"
+          EVENT_NAME: ${{ github.event_name }}
+          LAST_PASSED_SHA: ${{ needs.last-passed.outputs.sha }}
+        run: |
+          set -euo pipefail
+          base_ref="${LAST_PASSED_SHA:-}"
+          if [ "${EVENT_NAME:-}" != "schedule" ] || [ -z "$base_ref" ] || ! git rev-parse --verify "$base_ref" >/dev/null 2>&1; then
+            echo "event=${EVENT_NAME:-unknown} base_ref=${base_ref:-none}; certifying full mutation oracle suite"
+            bun formal/mutation/certify-oracles.ts --python formal/.venv/bin/python --out-dir "${RUNNER_TEMP}/mutation-oracles"
+            exit 0
+          fi
+          bun formal/mutation/certify-oracles.ts --python formal/.venv/bin/python --out-dir "${RUNNER_TEMP}/mutation-oracles" --changed-from "$base_ref"
 
       - name: Upload mutation Z3 oracles
         if: steps.check-needed.outputs.needed == 'true'

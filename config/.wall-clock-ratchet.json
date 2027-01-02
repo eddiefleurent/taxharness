@@ -17,7 +17,6 @@
     "tests/mcp/properties-mcp-workspace-patch-collection-set.test.ts": 2,
     "tests/parsers/properties-structured-integrity.test.ts": 1,
     "tests/pipeline/properties-statement-lifecycle-scaling.test.ts": 1,
-    "tests/security/properties-pdf-preflight-adversarial.test.ts": 1,
     "tests/tax/properties-dedup-crypto-uploads.test.ts": 1,
     "tests/tax/properties-dedup-structured-income.test.ts": 10,
     "tests/tax/properties-large-return-perf.test.ts": 1,
