@@ -10,20 +10,19 @@ Public tracker of verification coverage, provisional parameters, and open techni
 
 ## 2. Provisional 2026 State Parameters
 
-Tracked in `src/tax/states/provisional-params.ts` (9 confirmed, 5 blocking pending final 2026 state forms):
+Tracked in `src/tax/states/provisional-params.ts` (12 confirmed, 2 blocking pending final 2026 state forms):
 
-- **Confirmed (9):**
+- **Confirmed (12):**
   - **AR (3):** regular tax tables and `$2,540`/`$5,080` standard deduction (`AR_TAX_TABLES_2026_ESTIMATE`), low-income tables (`AR_LOW_INCOME_TABLE_2026_ESTIMATE`), and additional qualified credit `$27,300`–`$28,400` phaseout (`AR_ADDITIONAL_CREDIT_2026_ESTIMATE`) — confirmed by 2026 Form AR1000F instructions.
   - **CA (1):** CalEITC `$50`-band table and YCTC `$1,229` max / `$21.58` per `$100` phaseout (`CA_CALEITC_YCTC_2026_ESTIMATE`) — confirmed by 2026 Form FTB 3514 and booklet.
   - **DC (1):** standard deduction (`DC_STANDARD_DEDUCTION_2026_ESTIMATE`, `$15,000/$22,500/$30,000`).
   - **MD (1):** CDCC eligibility and refund limits (`MD_CDCC_AGI_CAP_2026_ESTIMATE`) — [2026 Form 502CR, Part B and Worksheet 21B](https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/forms/2026/502cr.pdf).
   - **MI (1):** pre-1946 senior investment subtraction cap (`MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE`, `$15,070`/`$30,140`) — [2026 Form MI-1040 Schedule 1 (Form 3423), Line 32](https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/Schedule-1.pdf).
   - **NY (1):** IT-214 real property tax credit (`NY_IT214_2026_ESTIMATE`).
-  - **OR (1):** Multnomah County PFA (`OR_MULTNOMAH_PFA_2026_RATE_REVIEW`, 1.5%/3.0%).
-- **Provisional / blocking (5 across 3 states):**
+  - **OR (4):** Form OR-40 tax tables, rate charts, standard deduction (`$2,910`/`$5,820`/`$4,685`), federal tax subtraction cap (`$8,750`/`$4,375`), and `$263` exemption credit (`OR_TAX_TABLES_2026_ESTIMATE`), Oregon Kids Credit (`$1,050`/child, `$27,250`–`$32,250`, `OR_KIDS_CREDIT_2026_ESTIMATE`), WFHDC 300% FPL limits `$64,920`–`$167,160` (`OR_WFHDC_2026_ESTIMATE`), and Multnomah County PFA (`OR_MULTNOMAH_PFA_2026_RATE_REVIEW`, 1.5%/3.0%) — confirmed by 2026 Form OR-40 Instructions, Form OR-40-N/OR-40-P Instructions, and Publication OR-17 (published 2026-12-31).
+- **Provisional / blocking (2 across 2 states):**
   - **DC (1):** childless EITC worksheet (`DC_CHILDLESS_EITC_2026_ESTIMATE`) — awaiting 2026 Form D-40 instructions.
   - **ID (1):** zero-tax thresholds (`ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE`) — awaiting 2026 Form 40 rate schedule.
-  - **OR (3):** final OR-40 tax tables (`OR_TAX_TABLES_2026_ESTIMATE`), Kids Credit (`OR_KIDS_CREDIT_2026_ESTIMATE`), and WFHDC (`OR_WFHDC_2026_ESTIMATE`) — awaiting 2026 OR-40/WFHDC instructions.
 
 ## 3. Federal Engine & External Oracles
 

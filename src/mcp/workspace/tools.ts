@@ -27,7 +27,7 @@ import {
   appendWorkspaceEdit,
   CORRUPT_WORKSPACE_ERROR,
   checkExpectedRevision,
-  hubTaxYearForWorkspace,
+  guardHubTaxYearEdit,
   inputAfterEdit,
   loadWorkspaceState,
   normalizeWorkspaceInput,
@@ -150,9 +150,8 @@ function patchWorkspace(args: Record<string, unknown>, root: string, now: () => 
   const candidate = inputAfterEdit(record.input, restoreMaskedAccountIds(record.input, applied.input));
   const after = evaluateWorkspaceInput(candidate);
   if (!after.ok) return fail("Patch rejected; workspace unchanged.", validationFailureExtra(after.issues, head.head));
-  const hubTaxYear = hubTaxYearForWorkspace(root, ref);
-  if (hubTaxYear !== undefined && after.evaluation.data.taxYear !== hubTaxYear)
-    return fail("Cannot change taxYear on a hub-indexed workspace; create a new return instead.", { revision: head.head });
+  const guard = guardHubTaxYearEdit(root, ref, record.input.taxYear, after.evaluation.data.taxYear);
+  if (!guard.ok) return fail(guard.error, { revision: head.head, ...guard.extra });
   const normalized = inputAfterEdit(record.input, normalizeWorkspaceInput(candidate, after.evaluation.data));
   const effective = loadEffectiveWorkspaceInput(loaded.loaded);
   const beforeOutcome = evaluateWorkspaceInput(effective.input);

@@ -5,7 +5,7 @@ export function evalHoldingPeriodRow(c) {
     return { date: parseDate(c.value) ?? null };
   }
   if (c.kind === "dayNumber") {
-    return { day: dayNumber(c.value ?? undefined) ?? null };
+    return { dayNumber: dayNumber(c.value ?? undefined) ?? null };
   }
   if (c.kind === "infer") {
     return { period: inferHoldingPeriod(c.acquired, c.sold) ?? null };

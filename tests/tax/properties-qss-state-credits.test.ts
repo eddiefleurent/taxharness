@@ -96,7 +96,9 @@ describe("QSS state credits and spouse-gate regression properties", () => {
 
     const qss2026 = calculateReturn({ ...base, taxYear: 2026, qualifyingSurvivingSpouse: true });
     const mfj2026ZeroSpouse = calculateReturn({ ...base, taxYear: 2026, qualifyingSurvivingSpouse: false });
-    expect(qss2026.state.warnings.some((w) => w.code === "OR_WFHDC_2026_ESTIMATE")).toBe(true);
+    expect(wfhdcLine(qss2026)).toBeGreaterThan(0);
+    expect(wfhdcLine(mfj2026ZeroSpouse)).toBe(0);
+    expect(qss2026.state.warnings.some((w) => w.code === "OR_WFHDC_2026_ESTIMATE")).toBe(false);
     expect(mfj2026ZeroSpouse.state.warnings.some((w) => w.code === "OR_WFHDC_2026_ESTIMATE")).toBe(false);
   });
 

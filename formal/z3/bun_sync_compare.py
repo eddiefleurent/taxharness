@@ -16,6 +16,7 @@ from capital_assets_sync_tasks import CAPITAL_ASSETS_SYNC_SPECS
 from business_property_sync_tasks import BUSINESS_PROPERTY_SYNC_SPECS
 from individual_return_sync_tasks import INDIVIDUAL_RETURN_SYNC_SPECS
 from state_sync_tasks import STATE_SYNC_SPECS
+from graduated_ab_sync_tasks import GRADUATED_AB_COMPARE_SPECS
 
 EXTRA_SYNC_SPECS = (
     ("form1116", "form1116 rows across both modes"),
@@ -40,7 +41,7 @@ EXTRA_SYNC_SPECS = (
     ("creditWaterfall", "federal nonrefundable credit waterfall rows across all 20 year/status pairs and both modes"),
     ("form461", "Form 461 rows across statuses, modes, and carryforward merge paths"), ("schedule8812WorksheetB", "Schedule 8812 Worksheet B rows across both modes"), ("formCollectionExpansion", "Form collection expansion rows (1098/ISO/1099-C/1099-LTC)"), ("federalStateAllocations", "Federal-state allocation rows (rents/SS/capital/student loan/adjusted TMT)"),
     ("safeHarborCalculators", "Safe-harbor calculator rows (small landlord cap/allowed, rental proration, tier capping)"), ("section501c18d", "IRC 501(c)(18)(D) rows across both modes"), ("form1099rHelpers", "Form 1099-R helper rows (Box 7 parsing, account classification, taxable amount, early penalty, date gates)"),
-    ("form8962Helpers", "Form 8962 helper rows (IRC 36B interpolation, TY2026 400% cliff, Line 28 repayment caps)"), ("healthGivingCalculators", "Health-giving calculator rows (IRC 213(d)(10) LTC age caps, prior-used cap subtraction, ABLE poverty caps)"), ("holdingPeriod", "Holding-period rows (Hinnant civil day, date parsing, IRC 1222(3) classifier)"), ("form1040Balance", "Form 1040 balance rows (Line 1a, 34, 35a, 37, and 38 reconciliation across both modes)"),
+    ("form8962Helpers", "Form 8962 helper rows (IRC 36B interpolation, TY2026 400% cliff, Line 28 repayment caps)"), ("healthGivingCalculators", "Health-giving calculator rows (IRC 213(d)(10) LTC age caps, prior-used cap subtraction, ABLE poverty caps)"),
     *LOSS_AMENDMENT_SYNC_SPECS, *RECONCILER_SYNC_SPECS, *CORE_FEDERAL_SYNC_SPECS, *CREDITS_FORMS_SYNC_SPECS, *CAPITAL_DEFERRAL_SYNC_SPECS,
     *CREDIT_CARRYOVER_SYNC_SPECS,
     *BUSINESS_DEDUCTIONS_SYNC_SPECS,
@@ -48,6 +49,7 @@ EXTRA_SYNC_SPECS = (
     *BUSINESS_PROPERTY_SYNC_SPECS,
     *INDIVIDUAL_RETURN_SYNC_SPECS,
     *STATE_SYNC_SPECS,
+    *GRADUATED_AB_COMPARE_SPECS,
 )
 
 
