@@ -22,6 +22,7 @@ import { type SwitchSite, switchSource } from "../../formal/mutation/claim-switc
 import type { ClaimBudget } from "../../formal/mutation/claim-worker.ts";
 import { claimsAddedSince } from "../../formal/mutation/equivalence-diff.ts";
 import { equivalenceKey, generateMutants, type Mutant } from "../../formal/mutation/mutants.ts";
+import { buildStaticReachability } from "../../formal/mutation/reachability.ts";
 import { REPLAY_SECTION_ROOTS } from "../../formal/mutation/replay-sections.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 
@@ -379,6 +380,29 @@ describe.concurrent("harmless claim check", () => {
     expect(stats?.scannedSections).toContain("whole return");
     expect(stats?.scannedSections).not.toContain("extraForms.opportunityZones");
     expect(stats?.earlyStoppedSections).toContain("whole return");
+  }, 60_000);
+
+  it("keeps certified self-employment rows reachable for core-engine claims via whole-return callbacks", async () => {
+    const allSections = Object.keys(REPLAY_SECTION_ROOTS);
+    const reachable = buildStaticReachability(process.cwd(), allSections).reachableSectionsFor("src/tax/core-engine.ts", allSections);
+    expect(reachable).toContain("extraForms.seBenefitsBusinesses");
+    const rows = {
+      "extraForms.seBenefitsBusinesses": [
+        { kind: "scopedSep", businesses: [{ grossReceiptsCents: 758_000, keoghContributionsCents: 127_000 }, { suppliesCents: 403_300 }] },
+      ],
+    };
+    let stats: ClaimRunStats | undefined;
+    const verdicts = await testClaims([RETURN_CLAIM], rows, {
+      workers: 1,
+      budget: { rowVariants: 50, returnVariants: 5, freshReturns: 10 },
+      reachableSections: reachable,
+      onStats: (observed) => {
+        stats = observed;
+      },
+    });
+    expect(stats?.scannedSections).toContain("extraForms.seBenefitsBusinesses");
+    expect(verdicts).toHaveLength(1);
+    expect(verdicts[0]).toMatchObject({ key: RETURN_CLAIM, status: "false" });
   }, 60_000);
 
   it("guards claimsAddedSince without git worktrees when equivalence files are untouched or edited", async () => {
