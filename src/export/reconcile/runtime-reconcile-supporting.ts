@@ -22,7 +22,9 @@ import { FORM_8880_FIELDS } from "../federal/f8880-fields.js";
 import { FORM_8889_FIELDS } from "../federal/f8889-fields.js";
 import { FORM_8960_FIELDS } from "../federal/f8960-fields.js";
 import { FORM_8995_FIELDS } from "../federal/f8995-fields.js";
+import { FORM_8995_2026_FIELDS } from "../federal/f8995-fields-2026.js";
 import { FORM_8995A_FIELDS } from "../federal/f8995a-fields.js";
+import { FORM_8995A_2026_FIELDS } from "../federal/f8995a-fields-2026.js";
 import type { SupportingIrsFormKey } from "../federal/supporting-forms.js";
 import { formatIrsDollarString } from "../field-format.js";
 import { form8853Schedule1Line8eCents } from "../schedule-descriptors.js";
@@ -39,6 +41,12 @@ import { reconcileScheduleHAndForm8615 } from "./runtime-reconcile-sch-h-8615.js
 import { reconcileScheduleFAndForm2106 } from "./runtime-reconcile-sf-2106.js";
 import type { SupportingFormValuesMap } from "./runtime-reconcile-shared.js";
 import { checkEqual, type ExportReconciliationIssue, readFieldCents, selectFieldsForYear } from "./runtime-reconcile-shared.js";
+
+function checkGreaterOf(issues: ExportReconciliationIssue[], a: bigint, b: bigint, actual: bigint, field: string): void {
+  let expected = a;
+  if (b > expected) expected = b;
+  checkEqual(issues, "supporting", "line_mismatch", expected, actual, field);
+}
 
 export function reconcileSupportingForms(
   result: TaxCalculationResult,
@@ -312,9 +320,29 @@ export function reconcileSupportingForms(
   const seForm = primary("f1040se");
   if (seForm) check(seForm, yearSupporting.f1040se.line41TotalIncomeOrLoss, f.scheduleEOrdinaryIncomeCents);
   const f8995 = primary("f8995");
-  if (f8995) check(f8995, FORM_8995_FIELDS.line15QbiDeduction, f.qbiDeductionCents);
+  if (f8995) {
+    if (f.taxYear >= 2026) {
+      const line15 = readFieldCents(issues, "supporting", f8995.text, FORM_8995_2026_FIELDS.line15QbiBeforeMinimum);
+      const line16 = readFieldCents(issues, "supporting", f8995.text, FORM_8995_2026_FIELDS.line16MinimumQbiDeduction);
+      const line17 = readFieldCents(issues, "supporting", f8995.text, FORM_8995_2026_FIELDS.line17QbiDeduction);
+      checkGreaterOf(issues, line15, line16, line17, FORM_8995_2026_FIELDS.line17QbiDeduction);
+      check(f8995, FORM_8995_2026_FIELDS.line17QbiDeduction, f.qbiDeductionCents);
+    } else {
+      check(f8995, FORM_8995_FIELDS.line15QbiDeduction, f.qbiDeductionCents);
+    }
+  }
   const f8995a = primary("f8995a");
-  if (f8995a) check(f8995a, FORM_8995A_FIELDS.line39TotalQbiDeduction, f.qbiDeductionCents);
+  if (f8995a) {
+    if (f.taxYear >= 2026) {
+      const line39 = readFieldCents(issues, "supporting", f8995a.text, FORM_8995A_2026_FIELDS.line39QbiBeforeMinimum);
+      const line40 = readFieldCents(issues, "supporting", f8995a.text, FORM_8995A_2026_FIELDS.line40MinimumQbiDeduction);
+      const line41 = readFieldCents(issues, "supporting", f8995a.text, FORM_8995A_2026_FIELDS.line41TotalQbiDeduction);
+      checkGreaterOf(issues, line39, line40, line41, FORM_8995A_2026_FIELDS.line41TotalQbiDeduction);
+      check(f8995a, FORM_8995A_2026_FIELDS.line41TotalQbiDeduction, f.qbiDeductionCents);
+    } else {
+      check(f8995a, FORM_8995A_FIELDS.line39TotalQbiDeduction, f.qbiDeductionCents);
+    }
+  }
   const f8880 = primary("f8880");
   if (f8880) check(f8880, FORM_8880_FIELDS.line12Credit, breaks.saversCreditCents);
   const f7206 = primary("f7206");

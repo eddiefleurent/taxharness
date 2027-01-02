@@ -26,51 +26,7 @@ interface SubmittedLotWarning {
   pathDigest?: string | null;
 }
 
-export function prepareEngineCapitalBox(record: Record<string, unknown>, warn: (message: string) => void) {
-  const box = record.form8949Box;
-  if (box === undefined) return;
-  if (typeof box !== "string" || !/^[A-L]$/.test(box)) {
-    warn("The Form 8949 box is not recognized. Verify the submitted sale category.");
-    return;
-  }
-  const canonical = {
-    source: box < "G" ? "1099-b" : "crypto",
-    term: "ABCGHI".includes(box) ? "short" : "long",
-    covered: "ADGJ".includes(box),
-    reportedOn1099B: !"CFIL".includes(box),
-  };
-  if (Object.entries(canonical).some(([key, value]) => record[key] !== undefined && record[key] !== value))
-    warn("Submitted source, term, coverage or reporting conflicts with the printed Form 8949 box. The printed box was used.");
-  Object.assign(record, canonical);
-}
-
-export function applyBrokerWrapperSource(arrays: Partial<Record<string, unknown[]>>, formType: string | undefined) {
-  const source = formType === "1099-da" ? "crypto" : formType === "1099-b" ? "1099-b" : undefined;
-  if (source)
-    for (const key of ["capitalLots", "form1099BSummaries"]) {
-      const rows = arrays[key];
-      if (rows) arrays[key] = rows.map((row) => (row && typeof row === "object" && !Array.isArray(row) ? { source, ...row } : row));
-    }
-  return arrays;
-}
-
-export interface EngineSaleEvidence {
-  unnamed: boolean;
-  gainLossCents?: number;
-  form8949Box?: string;
-  covered?: boolean;
-  reportedOn1099B?: boolean;
-}
-
-export function engineSaleEvidence(prepared: Record<string, unknown>, gain: unknown, unnamed: boolean): EngineSaleEvidence {
-  return {
-    unnamed,
-    gainLossCents: typeof gain === "number" && Number.isSafeInteger(gain) ? gain : undefined,
-    form8949Box: typeof prepared.form8949Box === "string" && /^[A-L]$/.test(prepared.form8949Box) ? prepared.form8949Box : undefined,
-    covered: typeof prepared.covered === "boolean" ? prepared.covered : undefined,
-    reportedOn1099B: typeof prepared.reportedOn1099B === "boolean" ? prepared.reportedOn1099B : undefined,
-  };
-}
+export { applyBrokerWrapperSource, type EngineSaleEvidence, engineSaleEvidence, prepareEngineCapitalBox } from "./capital-prep.js";
 
 const LOT_PROVENANCE_RE = /^doc:([0-9a-f]{16}):/;
 const submittedLotKey = withCorrectedDedupKey(structuredLotKey);
@@ -101,6 +57,7 @@ export function mergeSubmittedLots(
   const lotMatcher = maskedLotMatcher(existing, submittedLots, submittedLotKey, RECORD_KEYS.capitalLots);
   const foldedKeyOf = (lot: CapitalLot) => lotMatcher.keyOf(lot);
   const stripCorrected = ({ corrected: _c, ...rest }: CapitalLot) => rest;
+  const stripOwner = ({ owner: _o, ...rest }: CapitalLot): CapitalLot => rest;
   const hasCorrected = existing.some(isCorrectedDraftRecord) || submittedLots.some(isCorrectedDraftRecord);
   const correctedReplayMatcher = hasCorrected
     ? maskedLotMatcher(
@@ -148,7 +105,9 @@ export function mergeSubmittedLots(
   const existingReplayKeys = existing.map(replayKeyOf);
   const existingVerifiedCount = new Map<string, number>();
   const existingProvSlots = new Map<string, { slots: number[]; head: number }>();
+  const existingOwnerlessProvSlots = new Map<string, { slots: number[]; head: number }>();
   const existingLegacyProvSlots = new Map<string, { slots: number[]; head: number }>();
+  const existingLegacyOwnerlessProvSlots = new Map<string, { slots: number[]; head: number }>();
   const existingProvenancesByKey = new Map<string, Set<string | null>>();
   const pushSlot = (indexMap: Map<string, { slots: number[]; head: number }>, key: string, slot: number) => {
     const entry = indexMap.get(key);
@@ -163,8 +122,15 @@ export function mergeSubmittedLots(
     const prov = lotProvenancePrefix(row.id);
     if (prov !== null) {
       pushSlot(existingProvSlots, JSON.stringify([prov, replayKey]), slot);
+      if (row.owner === undefined) {
+        pushSlot(existingOwnerlessProvSlots, JSON.stringify([prov, replayKey]), slot);
+      }
       if (legacyLotMatcher && row.source === "crypto" && row.covered === true && row.reportedOn1099B !== false) {
-        pushSlot(existingLegacyProvSlots, JSON.stringify([prov, legacyKeyOf(row, legacyLotMatcher)]), slot);
+        const legacyKey = legacyKeyOf(row, legacyLotMatcher);
+        pushSlot(existingLegacyProvSlots, JSON.stringify([prov, legacyKey]), slot);
+        if (row.owner === undefined) {
+          pushSlot(existingLegacyOwnerlessProvSlots, JSON.stringify([prov, legacyKey]), slot);
+        }
       }
     }
     const provs = existingProvenancesByKey.get(foldedKey) ?? new Set<string | null>();
@@ -222,6 +188,16 @@ export function mergeSubmittedLots(
       if (claimSlot(existingProvSlots, plan.incomingProv, entry.replayKey) >= 0) entry.isSameDocReplay = true;
     }
   }
+  for (const plan of statePlans) {
+    for (const entry of plan.entries) {
+      if (entry.isSameDocReplay || entry.row.owner === undefined) continue;
+      const slot = claimSlot(existingOwnerlessProvSlots, plan.incomingProv, replayKeyOf(stripOwner(entry.row)));
+      if (slot < 0) continue;
+      entry.isSameDocReplay = true;
+      const current = rows[slot];
+      if (current !== undefined) rows[slot] = { ...current, owner: entry.row.owner };
+    }
+  }
   const matchedLegacyReplayKeys = new WeakMap<CapitalLot, string>();
   if (legacyLotMatcher) {
     for (const plan of statePlans) {
@@ -232,6 +208,24 @@ export function mergeSubmittedLots(
         entry.isSameDocReplay = true;
         const existingReplayKey = existingReplayKeys[slot];
         if (existingReplayKey !== undefined) matchedLegacyReplayKeys.set(entry.row, existingReplayKey);
+      }
+    }
+    for (const plan of statePlans) {
+      for (const entry of plan.entries) {
+        if (entry.isSameDocReplay || !legacyEligible.has(entry.row) || entry.row.owner === undefined) continue;
+        const slot = claimSlot(
+          existingLegacyOwnerlessProvSlots,
+          plan.incomingProv,
+          legacyKeyOf({ ...stripOwner(entry.row), covered: true }, legacyLotMatcher),
+        );
+        if (slot < 0) continue;
+        entry.isSameDocReplay = true;
+        const current = rows[slot];
+        if (current !== undefined) {
+          const updated = { ...current, owner: entry.row.owner };
+          rows[slot] = updated;
+          matchedLegacyReplayKeys.set(entry.row, replayKeyOf(updated));
+        }
       }
     }
   }

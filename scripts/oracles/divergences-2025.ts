@@ -70,6 +70,16 @@ export function pe2025DivergenceReason(ctx: DivergenceContext): string | undefin
   const { stratum, externalDelta, externalOracle } = ctx;
   const { state, filingStatus, profile, taxYear } = stratum;
   if (taxYear !== 2025 && taxYear !== 2026) return undefined;
+  if (
+    state === "DC" &&
+    taxYear === 2026 &&
+    filingStatus === "mfj" &&
+    profile === "paired_mover" &&
+    externalOracle === 1752.96 &&
+    externalDelta === 20.04
+  ) {
+    return "D.C. Code § 47-1801.04(3A)(A)(ii)(III); D.C. OTR Notice of Oct. 1, 2026, Tax Changes: $30,000 joint basic deduction in TY2026; PolicyEngine uprates it to $30,650 before part-year proration";
+  }
   if (state === "MA" && filingStatus === "qss") {
     const delta = profile === "millionaire_surtax" ? -216 : profile === "young_child_credit" ? -301.15 : -120;
     if (near(externalDelta, delta, 2)) {

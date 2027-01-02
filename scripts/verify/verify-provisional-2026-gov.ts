@@ -63,12 +63,12 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
   DC_CHILDLESS_EITC_2026_ESTIMATE: {
     formName: "Form D-40 (2026) Childless Earned Income Tax Credit Worksheet",
     agency: "DC Office of Tax and Revenue",
-    url: "https://otr.cfo.dc.gov/page/individual-income-tax-filing",
+    url: "https://otr.cfo.dc.gov/page/individual-income-tax-forms",
   },
   DC_STANDARD_DEDUCTION_2026_ESTIMATE: {
     formName: "Form D-40 (2026) Standard Deduction",
     agency: "DC Office of Tax and Revenue",
-    url: "https://otr.cfo.dc.gov/page/individual-income-tax-filing",
+    url: "https://otr.cfo.dc.gov/page/individual-income-tax-forms",
   },
   ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE: {
     formName: "Form 40 (2026) Rate Schedule and Zero-Tax Threshold",
@@ -83,7 +83,7 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
   MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE: {
     formName: "Form MI-1040 Schedule 1 (2026) Senior Interest, Dividend, and Capital Gain Subtraction",
     agency: "Michigan Department of Treasury",
-    url: "https://www.michigan.gov/taxes/iit/forms",
+    url: "https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/Schedule-1.pdf",
   },
   NY_IT214_2026_ESTIMATE: {
     formName: "Form IT-214 (2026) Real Property Tax Credit",
@@ -93,7 +93,7 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
   OR_KIDS_CREDIT_2026_ESTIMATE: {
     formName: "Form OR-40 (2026) Oregon Kids Credit",
     agency: "Oregon Department of Revenue",
-    url: "https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    url: "https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2026.pdf",
   },
   OR_MULTNOMAH_PFA_2026_RATE_REVIEW: {
     formName: "Multnomah County Preschool for All Tax (2026)",
@@ -103,12 +103,12 @@ export const PROVISIONAL_2026_GOV_SOURCES: Record<Provisional2026WarningCode, Pr
   OR_TAX_TABLES_2026_ESTIMATE: {
     formName: "Form OR-40 (2026) Tax Tables and Indexed Parameters",
     agency: "Oregon Department of Revenue",
-    url: "https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    url: "https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2026.pdf",
   },
   OR_WFHDC_2026_ESTIMATE: {
-    formName: "Schedule OR-WFHDC (2026) Income Unit Tables",
+    formName: "Publication OR-17 (2026) WFHDC Income Limits and 2026 HHS FPL Units",
     agency: "Oregon Department of Revenue",
-    url: "https://www.oregon.gov/dor/forms/Pages/default.aspx",
+    url: "https://www.oregon.gov/dor/forms/FormsPubs/publication-or-17_101-431_2026.pdf",
   },
 };
 
@@ -216,6 +216,8 @@ export function auditProvisional2026Params(
   return { ok: errors.length === 0, total: confirmed.length + unconfirmed.length, confirmed, unconfirmed, errors };
 }
 
+const BROWSER_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 export async function checkLiveGovSources(
   entries: readonly ProvisionalGovEntrySummary[],
   fetchImpl: typeof fetch = fetch,
@@ -226,8 +228,13 @@ export async function checkLiveGovSources(
     try {
       const headResponse = await fetchImpl(url, { method: "HEAD", redirect: "follow", signal: AbortSignal.timeout(10_000) });
       const response =
-        headResponse.status === 405
-          ? await fetchImpl(url, { method: "GET", redirect: "follow", signal: AbortSignal.timeout(10_000) })
+        headResponse.status === 405 || headResponse.status === 403
+          ? await fetchImpl(url, {
+              method: "GET",
+              redirect: "follow",
+              headers: { "User-Agent": BROWSER_USER_AGENT },
+              signal: AbortSignal.timeout(10_000),
+            })
           : headResponse;
       results.push({ url, ok: response.ok, status: response.status });
     } catch (error) {

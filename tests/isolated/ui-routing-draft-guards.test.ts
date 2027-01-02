@@ -175,6 +175,7 @@ describe("Cross-tab draft revocation", () => {
     await act(async () => buttonByText(dom.container, "Keep this return on this device").click());
     await waitFor(() => dom.win.localStorage.getItem(draftKeyForOwner("user-a")) !== null);
     await act(async () => buttonByText(dom.container, "2. Review").click());
+    await act(async () => vi.dynamicImportSettled());
     await waitFor(() => dom.container.querySelector('[data-testid="quick-edit-add-w2"]') !== null);
     await act(async () => buttonByText(dom.container, "Add W-2").click());
     await waitFor(() => dom.container.querySelector('[data-testid="quick-edit-w2-0"] .review-field input') !== null);

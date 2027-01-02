@@ -29,7 +29,7 @@ function crossCheck(args: Record<string, unknown>): Payload {
   return result.structuredContent as unknown as Payload;
 }
 
-function wageReturn(taxYear: 2024 | 2025 | 2026, boxes: number[], tipsCents = 0): TaxReturnInputDraft {
+function wageReturn(taxYear: 2024 | 2025 | 2026, boxes: number[], tipsCents = 0, withheldCents = 0): TaxReturnInputDraft {
   return {
     taxYear,
     filingStatus: "single",
@@ -40,7 +40,7 @@ function wageReturn(taxYear: 2024 | 2025 | 2026, boxes: number[], tipsCents = 0)
       owner: "primary",
       employer: "Synthetic Co",
       box1WagesCents,
-      box2FedWithheldCents: 0,
+      box2FedWithheldCents: index === 0 ? withheldCents : 0,
     })),
     obbbDeductions: { qualifiedTipsCents: tipsCents },
   };
@@ -157,6 +157,232 @@ describe("cross-check Form 1040 lines and compact rows", () => {
         expect(new Set(keys).size).toBe(keys.length);
       }),
       { numRuns: 20, seed: 3801 },
+    );
+  });
+
+  it("parses standard IRS line 33 and 34 layouts without cross-line bleed across 2024-2026", async () => {
+    const layouts = fc.constantFrom(
+      "omittedOverpaid" as const,
+      "wrappedOverpaidWithBox" as const,
+      "wrappedOverpaidNoBox" as const,
+      "blank33Above34" as const,
+      "blank34EndingFromLine33" as const,
+    );
+    await fc.assert(
+      fc.property(
+        years,
+        fc.integer({ min: dollars(40_000), max: dollars(150_000) }),
+        fc.integer({ min: dollars(500), max: dollars(10_000) }),
+        layouts,
+        (taxYear, wagesCents, refundCents, layout) => {
+          const baseTaxCents = calculateReturn(TaxReturnInputSchema.parse(wageReturn(taxYear, [wagesCents]))).federal.totalTaxCents;
+          const paymentsCents = baseTaxCents + refundCents;
+          const input = wageReturn(taxYear, [wagesCents], 0, paymentsCents);
+          const line33Populated = `33 Add lines 25d, 26, and 32. These are your total payments   ${money(paymentsCents)}`;
+          const line33Blank = "33 Add lines 25d, 26, and 32 . . . 33";
+          const line34Omitted = `34 If line 33 is more than line 24, subtract line 24 from line 33   ${money(refundCents)}`;
+          const line34Blank = "34 If line 33 is more than line 24, subtract line 24 from line 33";
+          const body =
+            layout === "omittedOverpaid"
+              ? [line33Populated, line34Omitted]
+              : layout === "wrappedOverpaidWithBox"
+                ? [
+                    line33Populated,
+                    "34 If line 33 is more than line 24, subtract line 24 from line 33.",
+                    `   This is the amount you overpaid . . . . 34   ${money(refundCents)}`,
+                  ]
+                : layout === "wrappedOverpaidNoBox"
+                  ? [
+                      line33Populated,
+                      "34 If line 33 is more than line 24, subtract line 24 from line 33.",
+                      `   This is the amount you overpaid   ${money(refundCents)}`,
+                    ]
+                  : layout === "blank33Above34"
+                    ? [line33Blank, line34Omitted]
+                    : [line33Populated, line34Blank];
+          const filedText = [`Form 1040 ${taxYear}`, ...body].join("\n");
+          const parsed = parseFiled1040LinesFromText(filedText);
+          const expected33 = layout === "blank33Above34" ? undefined : paymentsCents;
+          const expected34 = layout === "blank34EndingFromLine33" ? undefined : refundCents;
+          expect(parsed.line33TotalPaymentsCents).toBe(expected33);
+          expect(parsed.line34RefundCents).toBe(expected34);
+          const payload = crossCheck({ input, filedText });
+          expect(payload.summary.mismatchCount).toBe(0);
+          expect(payload.summary.matchedCount).toBe((expected33 === undefined ? 0 : 1) + (expected34 === undefined ? 0 : 1));
+          if (expected33 !== undefined) {
+            expect(payload.rows.find((row) => row.line === "33")).toMatchObject({ filedCents: paymentsCents, status: "match" });
+          } else {
+            expect(payload.missingLines).toContain("33");
+          }
+          if (expected34 !== undefined) {
+            expect(payload.rows.find((row) => row.line === "34")).toMatchObject({ filedCents: refundCents, status: "match" });
+          } else {
+            expect(payload.missingLines).toContain("34");
+          }
+          const snippet = `Line 33 Total payments: ${money(paymentsCents)}`;
+          expect(parseFiled1040LinesFromText(snippet)).toEqual({ line33TotalPaymentsCents: paymentsCents });
+          const snippetPayload = crossCheck({ input, filedText: snippet });
+          expect(snippetPayload.rows).toMatchObject([{ line: "33", filedCents: paymentsCents, status: "match" }]);
+          expect(snippetPayload.summary.mismatchCount).toBe(0);
+        },
+      ),
+      { numRuns: 50, seed: 3334 },
+    );
+  });
+
+  it("rejects blank box markers with colon or pipe while preserving genuine $33 and $34 amounts", async () => {
+    await fc.assert(
+      fc.property(
+        years,
+        fc.constantFrom("33" as const, "34" as const),
+        fc.constantFrom("colon" as const, "pipe" as const, "plain" as const),
+        fc.constantFrom(". . . . ", "... ", ".. "),
+        (taxYear, lineId, cue, leader) => {
+          const instruction =
+            lineId === "33"
+              ? "Add lines 25d, 26, and 32. These are your total payments"
+              : "If line 33 is more than line 24, subtract line 24 from line 33";
+          const prefix = cue === "colon" ? `Line ${lineId}: ` : cue === "pipe" ? `| Line ${lineId} | ` : `${lineId} `;
+          const suffix = cue === "pipe" ? " |" : "";
+          const blankText = [`Form 1040 ${taxYear}`, `${prefix}${instruction} ${leader}${lineId}${suffix}`].join("\n");
+          const blankParsed = parseFiled1040LinesFromText(blankText);
+          const key = lineId === "33" ? "line33TotalPaymentsCents" : "line34RefundCents";
+          expect(blankParsed[key]).toBeUndefined();
+          const blankWithContext = [
+            `Form 1040 ${taxYear}`,
+            "Line 1a W-2 box 1 wages: 50,000.00",
+            `${prefix}${instruction} ${leader}${lineId}${suffix}`,
+          ].join("\n");
+          const blankPayload = crossCheck({ input: wageReturn(taxYear, [dollars(50_000)]), filedText: blankWithContext });
+          expect(blankPayload.missingLines).toContain(lineId);
+          expect(blankPayload.summary.mismatchCount).toBe(0);
+
+          const genuine = Number(lineId);
+          const genuineCents = dollars(genuine);
+          const validVariants = [
+            `${prefix}${instruction} ${leader}${lineId}   ${genuine}${suffix}`,
+            `${prefix}${instruction} ${leader}$${genuine}${suffix}`,
+            `${prefix}${instruction} ${leader}${genuine}.00${suffix}`,
+            `Line ${lineId}: ${lineId === "33" ? "Total payments" : "Amount you overpaid"}: ${genuine}`,
+            `| ${lineId} | ${lineId === "33" ? "Total payments" : "Amount you overpaid"} | ${genuine} |`,
+            `${lineId} ${instruction}   ${genuine}`,
+          ];
+          for (const row of validVariants) {
+            expect(parseFiled1040LinesFromText([`Form 1040 ${taxYear}`, row].join("\n"))[key]).toBe(genuineCents);
+          }
+        },
+      ),
+      { numRuns: 36, seed: 3434 },
+    );
+  });
+
+  it("reads unadorned one- and two-digit whole-dollar amounts on lines 33 and 34 without capturing blanks", async () => {
+    await fc.assert(
+      fc.property(
+        years,
+        fc.integer({ min: 0, max: 99 }),
+        fc.constantFrom("33" as const, "34" as const),
+        fc.constantFrom("idOnly" as const, "lineWord" as const),
+        (taxYear, wholeDollars, lineId, lead) => {
+          const instruction =
+            lineId === "33"
+              ? "Add lines 25d, 26, and 32. These are your total payments"
+              : "If line 33 is more than line 24, subtract line 24 from line 33";
+          const prefix = lead === "lineWord" ? `Line ${lineId}` : lineId;
+          const cents = dollars(wholeDollars);
+          const key = lineId === "33" ? "line33TotalPaymentsCents" : "line34RefundCents";
+          const text = [`Form 1040 ${taxYear}`, `${prefix} ${instruction}   ${wholeDollars}`].join("\n");
+          expect(parseFiled1040LinesFromText(text)[key]).toBe(cents);
+
+          const blanks = [
+            "Form 1040 2025",
+            "33 Add lines 25d, 26, and 32",
+            "34 If line 33 is more than line 24, subtract line 24 from line 33",
+            "9 Add lines 1z, 2b, 3b, 4b, 5b, 6b, 7, and 8",
+          ].join("\n");
+          expect(parseFiled1040LinesFromText(blanks)).toEqual({});
+        },
+      ),
+      { numRuns: 60, seed: 3375 },
+    );
+  });
+
+  it("keeps wrapped line 34 refund references attached while preserving boundaries for new rows", async () => {
+    await fc.assert(
+      fc.property(
+        years,
+        fc.integer({ min: 1, max: 10_000 }),
+        fc.constantFrom("beforeLine33" as const, "afterLine33" as const, "beforeLine24" as const),
+        (taxYear, wholeDollars, breakKind) => {
+          const cents = dollars(wholeDollars);
+          const body =
+            breakKind === "beforeLine33"
+              ? ["34 If line 33 is more than line 24, subtract line 24 from", `line 33 . . . 34   ${wholeDollars}`]
+              : breakKind === "afterLine33"
+                ? ["34 If line 33 is more than line 24, subtract line 24 from line", `33 . . . 34   ${wholeDollars}`]
+                : ["34 If line 33 is more than", `line 24, subtract line 24 from line 33 . . . 34   ${wholeDollars}`];
+          expect(parseFiled1040LinesFromText([`Form 1040 ${taxYear}`, ...body].join("\n")).line34RefundCents).toBe(cents);
+
+          const blankBeforePopulated33 = [
+            `Form 1040 ${taxYear}`,
+            "34 If line 33 is more than line 24, subtract line 24 from",
+            `line 33 . . . 33   ${wholeDollars}`,
+          ].join("\n");
+          expect(parseFiled1040LinesFromText(blankBeforePopulated33).line34RefundCents).toBeUndefined();
+
+          const blankBeforeNewRow = [
+            `Form 1040 ${taxYear}`,
+            "34 If line 33 is more than line 24, subtract line 24 from",
+            `Line 33: Total payments   ${wholeDollars}`,
+          ].join("\n");
+          const boundaryParsed = parseFiled1040LinesFromText(blankBeforeNewRow);
+          expect(boundaryParsed.line34RefundCents).toBeUndefined();
+          expect(boundaryParsed.line33TotalPaymentsCents).toBe(cents);
+        },
+      ),
+      { numRuns: 45, seed: 3403 },
+    );
+  });
+
+  it("keeps wrapped Schedule 1-A line 13 deductions attached across line 38 without bleeding from line 38", async () => {
+    await fc.assert(
+      fc.property(
+        fc.constantFrom(2025 as const, 2026 as const),
+        fc.integer({ min: 1, max: 25_000 }),
+        fc.boolean(),
+        (taxYear, wholeDollars, withComma) => {
+          const box = taxYear === 2025 ? "13b" : "13a";
+          const cents = dollars(wholeDollars);
+          const comma = withComma ? "," : "";
+          const wrapped = [
+            `Form 1040 ${taxYear}`,
+            `${box} Additional deductions from Schedule 1-A${comma}`,
+            `line 38 . . . . ${box}   ${wholeDollars}`,
+          ].join("\n");
+          expect(parseFiled1040LinesFromText(wrapped).line13ScheduleOneADeductionCents).toBe(cents);
+
+          const payload = crossCheck({ input: wageReturn(taxYear, [dollars(80_000)], cents), filedText: wrapped });
+          expect(payload.rows).toMatchObject([{ line: box, filedCents: cents, status: "match" }]);
+          expect(payload.summary.mismatchCount).toBe(0);
+
+          const bleed = [
+            `Form 1040 ${taxYear}`,
+            `${box} Additional deductions from Schedule 1-A${comma}`,
+            `38 Estimated tax penalty . . . . 38   ${wholeDollars}`,
+          ].join("\n");
+          const bleedParsed = parseFiled1040LinesFromText(bleed);
+          expect(bleedParsed.line13ScheduleOneADeductionCents).toBeUndefined();
+          expect(bleedParsed.line38PenaltyCents).toBe(cents);
+
+          const bleedLineRef = [
+            `Form 1040 ${taxYear}`,
+            `${box} Additional deductions from Schedule 1-A${comma}`,
+            `line 38 . . . . 38   ${wholeDollars}`,
+          ].join("\n");
+          expect(parseFiled1040LinesFromText(bleedLineRef).line13ScheduleOneADeductionCents).toBeUndefined();
+        },
+      ),
+      { numRuns: 40, seed: 1338 },
     );
   });
 });

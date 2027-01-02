@@ -26,6 +26,8 @@ import {
   FORM_8839_2026_PART1_CHILD_FIELDS,
   mapForm88392026Fields,
 } from "../../src/export/federal/f8839-fields-2026.js";
+import { mapForm89952026Fields } from "../../src/export/federal/f8995-fields-2026.js";
+import { mapForm8995A2026Fields } from "../../src/export/federal/f8995a-fields-2026.js";
 import { SUPPORTING_FORMS } from "../../src/export/federal/supporting-forms.js";
 import type { SupportingFormFields } from "../../src/export/federal/supporting-kit.js";
 import { READINESS_MATRIX_2026, summarize2026Readiness } from "../../src/export/index.js";
@@ -104,7 +106,7 @@ describe("2026 readiness promotion, f1040es fetchMode parity, and schema-parity 
       ...Object.keys(manifest2026.federal.paymentVoucher),
       ...Object.keys(manifest2026.federal.amendment),
     ];
-    expect(stagedFederalKeys).toHaveLength(54);
+    expect(stagedFederalKeys).toHaveLength(57);
 
     const byKey = new Map(READINESS_MATRIX_2026.map((entry) => [entry.formKey, entry]));
     for (const key of stagedFederalKeys) {
@@ -140,22 +142,24 @@ describe("2026 readiness promotion, f1040es fetchMode parity, and schema-parity 
     expect(manifest2026.downloads.f1040es.sha256).toBe("");
   });
 
-  it("partitions all 54 staged 2026 federal forms cleanly into 29 zero-drift and 25 dedicated keys", () => {
-    expect(ZERO_DRIFT_2026_FEDERAL_KEYS).toHaveLength(29);
-    expect(DEDICATED_2026_FEDERAL_KEYS).toHaveLength(25);
+  it("partitions all 57 staged 2026 federal forms cleanly into 30 zero-drift and 27 dedicated keys", () => {
+    expect(ZERO_DRIFT_2026_FEDERAL_KEYS).toHaveLength(30);
+    expect(DEDICATED_2026_FEDERAL_KEYS).toHaveLength(27);
     const union = new Set<string>([...ZERO_DRIFT_2026_FEDERAL_KEYS, ...DEDICATED_2026_FEDERAL_KEYS]);
-    expect(union.size).toBe(54);
+    expect(union.size).toBe(57);
     expect(SUPPORTING_FORMS.f1040s1.mapByYear?.[2026]).toBe(mapSchedule12026Fields);
     expect(SUPPORTING_FORMS.f2441.mapByYear?.[2026]).toBe(mapForm24412026Fields);
     expect(SUPPORTING_FORMS.f8839.mapByYear?.[2026]).toBe(mapForm88392026Fields);
+    expect(SUPPORTING_FORMS.f8995.mapByYear?.[2026]).toBe(mapForm89952026Fields);
+    expect(SUPPORTING_FORMS.f8995a.mapByYear?.[2026]).toBe(mapForm8995A2026Fields);
   });
 
   it.skipIf(!HAS_ZERO_DRIFT_PDFS)("passes schema-parity gate on all zero-drift staged 2026 federal PDFs", async () => {
     const report = await verify2026FederalSchemaParity({ requireTemplates: true });
     expect(report.ok, JSON.stringify(report.failures)).toBe(true);
     expect(report.failures).toEqual([]);
-    expect(report.checked.length + report.awaitingRelease.length).toBe(29);
-    expect(report.dedicated).toHaveLength(25);
+    expect(report.checked.length + report.awaitingRelease.length).toBe(30);
+    expect(report.dedicated).toHaveLength(27);
   });
 
   it("fails schema-parity gate when a test fixture introduces a field rename or a field type change", async () => {

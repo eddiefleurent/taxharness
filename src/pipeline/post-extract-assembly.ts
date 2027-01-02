@@ -124,6 +124,10 @@ export function registerNativeBatchMeta(
     occurrences.set(key, occurrence + 1);
     meta.identities.set(record, JSON.stringify([key, occurrence]));
     const native = nativeRecordIdentity(record);
+    if (native?.ownerFallback) {
+      const lifecycle = meta.lifecycles.get(record);
+      if (lifecycle) meta.lifecycles.set(record, { ...lifecycle, ownerFallback: true });
+    }
     if (native && isNative && !isLot) {
       const twinValueKey = twinKeyedRecords[index]?.key ?? valueKey;
       const twinKey = JSON.stringify([batch.kind, pageIdentity, native.accountLast4 ?? null, Boolean(native.corrected), twinValueKey]);

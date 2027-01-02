@@ -138,10 +138,9 @@ describe("typed warning readiness contract", () => {
     }
   });
 
-  it("blocks 2026 ID and OR provisional returns while keeping 2025 ready", () => {
-    const cases: Array<{ state: "ID" | "OR"; wagesCents: number; code: string }> = [
+  it("blocks 2026 ID provisional returns while keeping 2025 ready", () => {
+    const cases: Array<{ state: "ID"; wagesCents: number; code: string }> = [
       { state: "ID", wagesCents: dollars(60_000), code: "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE" },
-      { state: "OR", wagesCents: dollars(60_000), code: "OR_TAX_TABLES_2026_ESTIMATE" },
     ];
     for (const { state, wagesCents, code } of cases) {
       const draft2026 = cleanReturn({

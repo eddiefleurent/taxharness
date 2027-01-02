@@ -28,7 +28,17 @@ describe("verify-provisional-2026-gov", () => {
         "AR_LOW_INCOME_TABLE_2026_ESTIMATE",
         "AR_TAX_TABLES_2026_ESTIMATE",
         "CA_CALEITC_YCTC_2026_ESTIMATE",
+        "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE",
       ]),
+    );
+    expect(PROVISIONAL_2026_GOV_SOURCES.DC_CHILDLESS_EITC_2026_ESTIMATE.url).toBe(
+      "https://otr.cfo.dc.gov/page/individual-income-tax-forms",
+    );
+    expect(PROVISIONAL_2026_GOV_SOURCES.DC_STANDARD_DEDUCTION_2026_ESTIMATE.url).toBe(
+      "https://otr.cfo.dc.gov/page/individual-income-tax-forms",
+    );
+    expect(PROVISIONAL_2026_GOV_SOURCES.MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE.url).toBe(
+      "https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/Schedule-1.pdf",
     );
     expect(report.unconfirmed.map((entry) => entry.code)).toContain("ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE");
     for (const entry of report.unconfirmed) {
@@ -75,14 +85,18 @@ describe("verify-provisional-2026-gov", () => {
     expect(citationHasOfficialGovUrl("NY Tax Law § 606(e); https://www.tax.ny.gov/pit/credits/real_property_tax_credit.htm")).toBe(true);
     expect(citationHasOfficialGovUrl("https://example.org/tax")).toBe(false);
 
-    const calls: Array<{ url: string; method: string }> = [];
+    const calls: Array<{ url: string; method: string; userAgent?: string }> = [];
     const fakeFetch: typeof fetch = async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = init?.method ?? "GET";
-      calls.push({ url, method });
+      const headers = new Headers(init?.headers);
+      calls.push({ url, method, userAgent: headers.get("user-agent") ?? undefined });
       const host = hostnameOf(url);
       if (method === "HEAD" && (host === "arkansas.gov" || host.endsWith(".arkansas.gov"))) {
         return new Response(null, { status: 405 });
+      }
+      if (method === "HEAD" && (host === "michigan.gov" || host.endsWith(".michigan.gov"))) {
+        return new Response(null, { status: 403 });
       }
       return new Response(null, { status: 200 });
     };
@@ -105,13 +119,27 @@ describe("verify-provisional-2026-gov", () => {
           status: "carried_over",
           target: PROVISIONAL_2026_GOV_SOURCES.DC_STANDARD_DEDUCTION_2026_ESTIMATE,
         },
+        {
+          code: "MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE",
+          state: "MI",
+          taxYear: 2026,
+          parameter: "MI_SENIOR_INVESTMENT_CAP_SINGLE",
+          status: "confirmed",
+          target: PROVISIONAL_2026_GOV_SOURCES.MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE,
+        },
       ],
       fakeFetch,
     );
     expect(results).toEqual([
       { url: PROVISIONAL_2026_GOV_SOURCES.AR_TAX_TABLES_2026_ESTIMATE.url, ok: true, status: 200 },
       { url: PROVISIONAL_2026_GOV_SOURCES.DC_STANDARD_DEDUCTION_2026_ESTIMATE.url, ok: true, status: 200 },
+      { url: PROVISIONAL_2026_GOV_SOURCES.MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE.url, ok: true, status: 200 },
     ]);
     expect(calls.some((call) => call.method === "GET" && hostnameOf(call.url).endsWith(".arkansas.gov"))).toBe(true);
+    expect(
+      calls.some(
+        (call) => call.method === "GET" && hostnameOf(call.url).endsWith(".michigan.gov") && call.userAgent?.includes("Mozilla/5.0"),
+      ),
+    ).toBe(true);
   });
 });

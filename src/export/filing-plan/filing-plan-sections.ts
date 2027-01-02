@@ -184,7 +184,23 @@ export function buildFilingPlanSections(
     if (kind === "nonItemizerCharitable") {
       dedItems.push(moneyField(`Non-itemizer charitable deduction (Form 1040 Line ${line})`, cents));
     } else if (kind === "scheduleOneA") {
-      dedItems.push(moneyField("Schedule 1-A additional deductions", cents));
+      const o = f.obbbDeductions;
+      if (o) {
+        if (o.tipsDeductionCents > 0) {
+          dedItems.push(moneyField("Schedule 1-A Part II qualified tips deduction", o.tipsDeductionCents));
+        }
+        if (o.overtimeDeductionCents > 0) {
+          dedItems.push(moneyField("Schedule 1-A Part III qualified overtime deduction", o.overtimeDeductionCents));
+        }
+        if (o.autoLoanInterestDeductionCents > 0) {
+          dedItems.push(moneyField("Schedule 1-A Part IV qualified auto loan interest deduction", o.autoLoanInterestDeductionCents));
+        }
+        if (o.seniorDeductionCents > 0) {
+          dedItems.push(moneyField("Schedule 1-A Part V senior deduction (age 65+)", o.seniorDeductionCents));
+        }
+      } else {
+        dedItems.push(moneyField("Schedule 1-A additional deductions", cents));
+      }
     }
   }
   sections.push({ id: "deductions", title: "Deductions & Adjustments", wizardOrder: 8, present: true, notes: [], items: dedItems });

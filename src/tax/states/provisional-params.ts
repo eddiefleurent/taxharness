@@ -128,9 +128,12 @@ export const PROVISIONAL_2026_PARAMS: Record<Provisional2026WarningCode, Provisi
     state: "MI",
     taxYear: 2026,
     parameter: "MI_SENIOR_INVESTMENT_CAP_SINGLE",
-    status: "carried_over",
+    status: "confirmed",
     message:
-      "The 2026 Michigan pre-1946 senior interest, dividend, and capital gain subtraction cap uses the carried-over 2025 limit ($14,688 single / $29,376 joint). Verify the indexed 2026 Form MI-1040 Schedule 1 cap before filing.",
+      "The 2026 Michigan pre-1946 senior interest, dividend, and capital gain subtraction cap ($15,070 single / $30,140 joint) is confirmed by 2026 Michigan Form MI-1040 Schedule 1 (Form 3423), Line 32.",
+    sourceCitation: "https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/Schedule-1.pdf",
+    publicationTitle: "2026 Michigan Schedule 1 (Form 3423) Additions and Subtractions, Line 32",
+    verifiedDate: "2027-01-02",
   },
   NY_IT214_2026_ESTIMATE: {
     code: "NY_IT214_2026_ESTIMATE",
@@ -148,12 +151,12 @@ export const PROVISIONAL_2026_PARAMS: Record<Provisional2026WarningCode, Provisi
     state: "OR",
     taxYear: 2026,
     parameter: "OR_KIDS_CREDIT_PARAMS",
-    status: "provisional",
+    status: "confirmed",
     message:
-      "The 2026 Oregon Kids Credit parameters ($1,050 per child, $27,250-$32,250 phaseout) reflect 2026 Form OR-40 Instructions Draft 3 and remain provisional pending the final 2026 booklet.",
-    sourceCitation: "https://secure.dor.state.or.us/Services/draftforms/api/document/7872/download",
-    publicationTitle: "Oregon DOR: 2026 Form OR-40 Instructions Draft 3 (150-101-040-1 Rev. 09-11-26)",
-    verifiedDate: "2026-12-21",
+      "The 2026 Oregon Kids Credit parameters ($1,050 per child, $27,250-$32,250 phaseout) are confirmed by the final 2026 Form OR-40 instructions.",
+    sourceCitation: "https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2026.pdf",
+    publicationTitle: "2026 Oregon Income Tax Form OR-40 Instructions (150-101-040-1, Rev. 10-20-26, published 2026-12-31)",
+    verifiedDate: "2027-01-02",
   },
   OR_MULTNOMAH_PFA_2026_RATE_REVIEW: {
     code: "OR_MULTNOMAH_PFA_2026_RATE_REVIEW",
@@ -171,18 +174,27 @@ export const PROVISIONAL_2026_PARAMS: Record<Provisional2026WarningCode, Provisi
     state: "OR",
     taxYear: 2026,
     parameter: "OR_PARAMS[2026]",
-    status: "provisional",
+    status: "confirmed",
     message:
-      "The 2026 Oregon Form OR-40 brackets, standard deduction, federal tax subtraction cap, and exemption credit are provisional estimates pending final 2026 Oregon DOR tables.",
+      "The 2026 Oregon Form OR-40 tax tables, rate charts ($4,550/$11,400/$125,000 Chart S; $9,100/$22,800/$250,000 Chart J), standard deduction ($2,910/$5,820/$4,685), federal tax subtraction cap ($8,750/$4,375 MFS), and $263 exemption credit are confirmed by the final 2026 Form OR-40 and Form OR-40-N/OR-40-P instructions.",
+    sourceCitation:
+      "https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-inst_101-040-1_2026.pdf; https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-n_or-40-p-inst_101-048-1_2026.pdf",
+    publicationTitle:
+      "2026 Oregon Income Tax Form OR-40 Instructions (150-101-040-1, Rev. 10-20-26) and Form OR-40-N/OR-40-P Instructions (150-101-048-1, Rev. 10-20-26)",
+    verifiedDate: "2027-01-02",
   },
   OR_WFHDC_2026_ESTIMATE: {
     code: "OR_WFHDC_2026_ESTIMATE",
     state: "OR",
     taxYear: 2026,
     parameter: "OR_WFHDC_UNIT_DOLLARS",
-    status: "carried_over",
+    status: "confirmed",
     message:
-      "The 2026 Oregon Working Family Household and Dependent Care (WFHDC) credit estimate uses carried-over 2025 income unit tables. Verify indexed 2026 Schedule OR-WFHDC tables.",
+      "The 2026 Oregon Working Family Household and Dependent Care (WFHDC) credit 300% FPL AGI limits ($64,920-$167,160 for household sizes 2-8+) and 10% FPL income units ($2,164-$5,572) are confirmed by 2026 Oregon Publication OR-17 (Table 16) and the 2026 HHS Poverty Guidelines under ORS 315.264.",
+    sourceCitation:
+      "https://www.oregon.gov/dor/forms/FormsPubs/publication-or-17_101-431_2026.pdf; https://aspe.hhs.gov/topics/poverty-economic-mobility/poverty-guidelines",
+    publicationTitle: "2026 Oregon Publication OR-17 (150-101-431, Rev. 12-15-26, Table 16) and 2026 HHS Poverty Guidelines",
+    verifiedDate: "2027-01-02",
   },
 };
 
