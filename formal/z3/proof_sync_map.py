@@ -19,6 +19,15 @@ INFRA_Z3_FILES: frozenset[str] = frozenset({
 TASK_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "federal_state_allocations": ("formal/z3/federal_state_allocations.py",),
     "form_1099r_helpers": ("formal/z3/form_1099r_helpers.py",),
+    "w2_local_withholding": ("formal/z3/w2_local_withholding.py",),
+    "form_1040_balance": ("formal/z3/form_1040_balance.py",),
+    "form_8962_merge": ("formal/z3/form_8962_merge.py",),
+    "household_credits": ("formal/z3/household_credits.py", "formal/z3/household_credits_cases.py"),
+    "holding_period": ("formal/z3/holding_period.py",),
+    "carryover_pass_through": ("formal/z3/carryover_pass_through.py",),
+    "carryover_vintage_merge": ("formal/z3/carryover_vintage_merge.py",),
+    "carryover_ledger_entries": ("formal/z3/carryover_ledger_entries.py", "formal/z3/carryover_ledger_entries_cases.py"),
+    "carryover_ledger": ("formal/z3/carryover_ledger.py", "formal/z3/carryover_ledger_cases.py"),
     "safe_harbor_calculators": ("formal/z3/safe_harbor_calculators.py",),
     "section_501c18d": ("formal/z3/section_501c18d.py",),
     "continuity": (
