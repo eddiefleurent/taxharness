@@ -289,6 +289,17 @@ function parseHubJournal<TReturn extends HubJournalEntry>(
   };
 }
 
+export function readPendingHubJournalMeta(
+  root: string,
+  parseEntry: (raw: unknown) => HubJournalEntry | null,
+): { state: "none" } | { state: "unreadable" } | { state: "pending"; workspaceId: string; legacy: boolean } {
+  const read = readFileRegularNoFollow(join(root, HUB_COMMIT_JOURNAL_FILE), LOCAL_STDIO_MAX_FILE_BYTES, "hub commit journal");
+  if (!read.ok) return read.code === "ENOENT" ? { state: "none" } : { state: "unreadable" };
+  const journal = parseHubJournal(read.bytes, parseEntry);
+  if (!journal) return { state: "none" };
+  return { state: "pending", workspaceId: journal.workspaceId, legacy: journal.commitId === undefined };
+}
+
 function isHubJournalCommitted(wsDir: string | null, journal: Pick<ParsedHubJournal<HubJournalEntry>, "targetHead" | "commitId">): boolean {
   if (!wsDir) return false;
   const currentHead = readValidHead(wsDir);

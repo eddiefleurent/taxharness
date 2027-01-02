@@ -2,9 +2,11 @@ import { stripRootSchema } from "../../pipeline/input/parse-input.js";
 import { rollForward } from "../../tax/carryover-ledger.js";
 import { type TaxReturnInput, type TaxReturnInputDraft, TaxYearSchema } from "../../tax/core/schemas.js";
 import { FiledPacketDraftSchema, type PacketSafeHarbor, rollForwardFromFiledPacket } from "../../tax/index.js";
+import { readPendingHubJournalMeta, readPersistedHubCommitId } from "../../workspace/commit-journal.js";
 import { carryForwardConfirmations } from "../../workspace/confirmations.js";
 import { isRecord } from "../../workspace/fs-safe.js";
 import { HubRuleError, readHubIndexAt } from "../../workspace/hub.js";
+import { parseHubReturn } from "../../workspace/hub-index.js";
 import { sanitizeStoreError, storeErrorFlags } from "../../workspace/lock.js";
 import { inputAfterEdit } from "../../workspace/return-edits.js";
 import type { ReturnSnapshot } from "../../workspace/return-snapshot.js";
@@ -99,16 +101,30 @@ export function workspaceHistory(loaded: WorkspaceLoadedState, limit: number) {
   return { entries, canUndo, missingParent };
 }
 
-type HubTaxYearGuard = { ok: true; taxYear: number | undefined } | { ok: false; error: string; extra: ReturnType<typeof storeErrorFlags> };
+const HUB_RETURN_ID_PATTERN = /^r\d{4}-[0-9a-f]{12}$/;
+const HUB_TAX_YEAR_ERROR = "Cannot change taxYear on a hub-indexed workspace; create a new return instead.";
 
-export function hubTaxYearForWorkspace(root: string, ref: WorkspaceRef): HubTaxYearGuard {
-  if (!WORKSPACE_ID_PATTERN.test(ref.id)) return { ok: true, taxYear: undefined };
+type HubTaxYearEditGuard = { ok: true } | { ok: false; error: string; extra?: Record<string, unknown> };
+
+export function guardHubTaxYearEdit(root: string, ref: WorkspaceRef, currentTaxYear: unknown, nextTaxYear: number): HubTaxYearEditGuard {
+  if (!WORKSPACE_ID_PATTERN.test(ref.id)) return { ok: true };
   const expected = resolveWorkspaceRef(ref.id, root);
-  if (!expected.ok || expected.value.dir !== ref.dir) return { ok: true, taxYear: undefined };
+  if (!expected.ok || expected.value.dir !== ref.dir) return { ok: true };
   try {
     const entry = readHubIndexAt(root).returns.find((candidate) => candidate.workspaceId === ref.id);
-    return { ok: true, taxYear: entry?.taxYear };
+    if (entry !== undefined && nextTaxYear !== entry.taxYear) return { ok: false, error: HUB_TAX_YEAR_ERROR };
+    return { ok: true };
   } catch (err) {
+    const journal = readPendingHubJournalMeta(root, parseHubReturn);
+    const isHubCandidate =
+      HUB_RETURN_ID_PATTERN.test(ref.id) ||
+      readPersistedHubCommitId(ref.dir) !== undefined ||
+      (journal.state === "pending" && journal.workspaceId === ref.id);
+    if (!isHubCandidate) return { ok: true };
+    const changingYear = nextTaxYear !== currentTaxYear;
+    const blocksLegacyJournal =
+      journal.state === "unreadable" || (journal.state === "pending" && journal.legacy && journal.workspaceId === ref.id);
+    if (!changingYear && !blocksLegacyJournal) return { ok: true };
     return { ok: false, error: err instanceof HubRuleError ? err.message : sanitizeStoreError(err), extra: storeErrorFlags(err) };
   }
 }
