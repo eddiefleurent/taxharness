@@ -13,6 +13,7 @@
     "AR": { "fullYear": "AR1000F", "partYear": "AR1000NR", "nonresident": "AR1000NR" },
     "GA": { "fullYear": "Form 500", "partYear": "Form 500 (Schedule 3)", "nonresident": "Form 500 (Schedule 3)" },
     "OH": { "fullYear": "IT 1040", "partYear": "IT 1040 + Schedule IT NRC", "nonresident": "IT 1040 + Schedule IT NRC" },
+    "MI": { "fullYear": "MI-1040", "partYear": "MI-1040 + Schedule NR", "nonresident": "MI-1040 + Schedule NR" },
     "IA": { "fullYear": "IA 1040", "partYear": "IA 1040 + IA 126", "nonresident": "IA 1040 + IA 126" }
   },
   "federal": {
@@ -105,6 +106,8 @@
       "ga_500": "GA",
       "oh_it1040": "OH",
       "oh_itnrc": "OH",
+      "mi_1040": "MI",
+      "mi_schnr": "MI",
       "ia_1040": "IA",
       "ia_126": "IA"
     },
@@ -127,7 +130,8 @@
         "mt_form2",
         "ar_ar1000f",
         "ga_500",
-        "oh_it1040"
+        "oh_it1040",
+        "mi_1040"
       ],
       "residency": [
         "nj_1040",
@@ -147,6 +151,8 @@
         "ga_500",
         "oh_it1040",
         "oh_itnrc",
+        "mi_1040",
+        "mi_schnr",
         "ia_1040",
         "ia_126"
       ]
@@ -719,6 +725,20 @@
       "category": "state_official",
       "url": "https://forms.tax.ohio.gov/forms/ohio_individual/individual/2026/itnrc-fi.pdf",
       "sha256": "0e1e0ac26495d4faa2c3222575e7e4ff93c390166e23a3d3ca951080ea219beb"
+    },
+    "mi_1040": {
+      "file": "states/mi_1040.pdf",
+      "jurisdiction": "MI",
+      "category": "state_official",
+      "url": "https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/MI-1040.pdf",
+      "sha256": "8c4da4856bb0c64028d681f7a2394f9dcbda450af1c883fc806355aaa9dab5a1"
+    },
+    "mi_schnr": {
+      "file": "states/mi_schnr.pdf",
+      "jurisdiction": "MI",
+      "category": "state_official",
+      "url": "https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/Schedule-NR.pdf",
+      "sha256": "337149e40940e30f955e34fc050ca40c2e38f45d20e47c02285be65c9291e573"
     },
     "ia_1040": {
       "file": "states/ia_1040.pdf",
