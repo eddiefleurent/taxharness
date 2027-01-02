@@ -25,9 +25,13 @@ import {
 import { normalizeState } from "./broker-csv-consolidated-cells.js";
 import { parseAccountIdCell, resolveLotBroker } from "./broker-dialect-values.js";
 import {
+  brokerReportedStatus,
+  brokerReportedStatusFromNonBroker,
   coveredStatus,
   coveredStatusFromNoncovered,
+  hasDateCell,
   isBrokerDisclaimerRow,
+  isCapitalSummaryLabel,
   isCryptoIncomeType,
   isDigitalAssetBox,
   isTotalOrSummaryRow,
@@ -64,13 +68,29 @@ export function parseCapitalLotRow(
   const rowLabel = options.rowLabel?.(i) ?? `CSV record ${i + 1}`;
   const cell = (index: number) => (index >= 0 ? (row[index] ?? "") : "");
   const rawDescription = cell(cols.description);
-  const totalLabel = rawDescription || cell(cols.symbol) || cell(0);
+  const rawSymbol = cell(cols.symbol);
+  const rawAssetName = cols.assetName >= 0 ? cell(cols.assetName) : "";
+  const rawCusip = cols.cusip >= 0 ? cell(cols.cusip) : "";
   const rawAcquired = cell(cols.acquired);
   const rawSold = cell(cols.sold);
   const rawType = cell(cols.transactionType);
+  const col0 = cell(0);
+  const col0IsFormTag = /^1099[a-z]+$/.test(normalizeHeader(col0));
+  const totalLabel = rawDescription || rawSymbol || (col0IsFormTag ? "" : col0);
   if (isTotalOrSummaryRow(totalLabel, rawType, rawAcquired, rawSold)) {
     warnings.push(`${rowLabel}: skipped a total row`);
     return;
+  }
+  if (!rawDescription.trim() && !rawSymbol.trim() && !hasDateCell(rawAcquired) && !hasDateCell(rawSold)) {
+    const startCol = col0IsFormTag ? 1 : 0;
+    if (row.slice(startCol).some((field) => isCapitalSummaryLabel(field))) {
+      warnings.push(`${rowLabel}: skipped a total row`);
+      return;
+    }
+    if (capitalLots.length > 0 && !rawAssetName.trim() && !rawCusip.trim()) {
+      warnings.push(`${rowLabel}: skipped an unlabeled summary/total row`);
+      return;
+    }
   }
   if (normalizeNegativeBasis && active.ibkrDiscriminatorCol >= 0 && filterIbkrDiscriminatorRow(rowLabel, row, active, warnings)) return;
   const extraNonEmpty = row.length > headers.length && row.slice(headers.length).some((cellValue) => cellValue.trim() !== "");
@@ -104,6 +124,8 @@ export function parseCapitalLotRow(
     const rawBox = normalizeOptionalPlaceholder(cell(cols.box), "box");
     const rawCoverage = normalizeOptionalPlaceholder(cell(cols.covered), "coverage");
     const rawNoncovered = normalizeOptionalPlaceholder(cell(cols.noncovered), "coverage");
+    const rawBrokerReported = normalizeOptionalPlaceholder(cell(cols.brokerReported), "box");
+    const rawNonBroker = normalizeOptionalPlaceholder(cell(cols.nonBroker), "box");
     const isUndeterminedBoxX = /^x$/i.test(rawBox.trim());
     const box = isUndeterminedBoxX ? undefined : (reportingBox(rawBox) ?? reportingBox(rawCoverage));
     const source: CapitalLot["source"] = options.source ?? (box ? (isDigitalAssetBox(box) ? "crypto" : "1099-b") : defaultSource);
@@ -113,6 +135,22 @@ export function parseCapitalLotRow(
       warnings.push(`${rowLabel}: undetermined Form 8949 box X (noncovered); verify holding period and cost basis before filing`);
     }
     if (box && options.source === "1099-b" && isDigitalAssetBox(box)) throw new Error("Unrecognized reporting box");
+    const brokerReportedFlag = rawBrokerReported
+      ? brokerReportedStatus(rawBrokerReported)
+      : rawNonBroker
+        ? brokerReportedStatusFromNonBroker(rawNonBroker)
+        : undefined;
+    if ((rawBrokerReported || rawNonBroker) && brokerReportedFlag === undefined) {
+      warnings.push(
+        `${rowLabel}: unknown broker-reported status "${(rawBrokerReported || rawNonBroker).trim()}"; verify Form 8949 box before filing`,
+      );
+    }
+    if (box && brokerReportedFlag !== undefined) {
+      const boxIsReported = box !== "C" && box !== "F" && box !== "I" && box !== "L";
+      if (boxIsReported !== brokerReportedFlag) {
+        throw new Error("Reporting box conflicts with broker-reported status");
+      }
+    }
     const boxTerm = box ? ("ABCGHI".includes(box) ? "short" : "long") : undefined;
     const rawTerm = cell(cols.term);
     const explicitTerm = parseHoldingPeriod(rawTerm);
@@ -140,7 +178,7 @@ export function parseCapitalLotRow(
     let basis = parsedBasis !== null && parsedBasis < 0 ? (normalizeNegativeBasis ? Math.abs(parsedBasis) : 0) : parsedBasis;
     const coverageFlag = coveredStatus(rawCoverage || rawBox);
     const noncoveredCoverageFlag = coveredStatusFromNoncovered(rawNoncovered);
-    const covered =
+    const rawCovered =
       basis !== null &&
       (crypto
         ? box
@@ -155,6 +193,10 @@ export function parseCapitalLotRow(
           : isUndeterminedBoxX
             ? false
             : (coverageFlag ?? (rawNoncovered ? noncoveredCoverageFlag === true : !rawCoverage)));
+    const covered = brokerReportedFlag === false ? false : rawCovered;
+    if (brokerReportedFlag === false && rawCovered) {
+      warnings.push(`${rowLabel}: non-broker transaction cannot be covered; uses noncovered (Form 8949 Box I/L or C/F)`);
+    }
     const rawCodes = normalizeNegativeBasis && active.ibkrCodeCol >= 0 && cols.codes === active.ibkrCodeCol ? "" : cell(cols.codes).trim();
     let adjustmentCode =
       rawCodes && !/^[-–—]+$/.test(rawCodes) && !OPTIONAL_PLACEHOLDER.test(rawCodes) ? parseAdjustmentCodeFast(rawCodes) : undefined;
@@ -217,7 +259,13 @@ export function parseCapitalLotRow(
     const gainWarning = crypto ? cryptoGainWarning(rowLabel, proceeds, basis, adjustments, gain) : null;
     if (gainWarning) warnings.push(gainWarning);
     const boxlessCryptoHistory =
-      crypto && box === undefined && !cols.has1099DaFormHeaders && cols.box < 0 && cols.covered < 0 && cols.noncovered < 0;
+      crypto &&
+      box === undefined &&
+      brokerReportedFlag === undefined &&
+      !cols.has1099DaFormHeaders &&
+      cols.box < 0 &&
+      cols.covered < 0 &&
+      cols.noncovered < 0;
     if (options.kind === undefined && !warnedMissingCoverage.has(active)) {
       if (boxlessCryptoHistory) {
         warnedMissingCoverage.add(active);
@@ -260,15 +308,17 @@ export function parseCapitalLotRow(
     }
     const additionalStates =
       box16StateWithholding2Cents > 0 ? [{ state: state2 ?? "", withheldCents: box16StateWithholding2Cents }] : undefined;
-    const unreported = box === "C" || box === "F" || box === "I" || box === "L" || boxlessCryptoHistory;
+    const unreported = box === "C" || box === "F" || box === "I" || box === "L" || brokerReportedFlag === false || boxlessCryptoHistory;
     const reportedOn1099B =
-      box && isDigitalAssetBox(box)
-        ? box === "G" || box === "H" || box === "J" || box === "K"
-        : unreported
-          ? false
-          : crypto && active.isTagged1099Da
-            ? true
-            : undefined;
+      brokerReportedFlag !== undefined
+        ? brokerReportedFlag
+        : box && isDigitalAssetBox(box)
+          ? box === "G" || box === "H" || box === "J" || box === "K"
+          : unreported
+            ? false
+            : crypto && active.isTagged1099Da
+              ? true
+              : undefined;
     const lot = validateCapitalLotFast({
       id: options.lotId?.(source, i) ?? `${source}-${brokerSlug}-${i + 1}`,
       source,

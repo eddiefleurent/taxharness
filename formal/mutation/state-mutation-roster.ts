@@ -1,4 +1,5 @@
 export const GRADUATED_STATE_TARGETS: readonly { readonly rel: string; readonly slice: readonly string[] }[] = [
+  { rel: "src/tax/states/tier-zero.ts", slice: ["extraForms.tierZero"] },
   { rel: "src/tax/states/part-year-methods.ts", slice: ["extraForms.statePartYearMethods"] },
   { rel: "src/tax/states/ostc-drafts.ts", slice: ["extraForms.stateOstcDrafts"] },
   { rel: "src/tax/states/ostc-eligibility.ts", slice: ["extraForms.stateOstcEligibility"] },

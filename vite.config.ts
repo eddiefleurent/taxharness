@@ -153,7 +153,7 @@ const TAX_BREAKS_PATTERN =
 const TAX_CAPITAL_PATTERN =
   /[\\/]src[\\/]tax[\\/](?:capital-(?:loss-special|lot-context|warnings)|crypto-1099da-(?:lots|pool)|equity-comp-reconciler|form-(?:1099-da-reconcile|8824-section121|8949-(?:allocation|boxes))|holding-period|home-sale-exclusion|investment-income|involuntary-conversion|pass-through-gains|qsbs|schedule-d|section-(?:1045|1244)|trader-mtm|wash-sale-[a-z-]+)\./;
 const TAX_FORMS_PATTERN =
-  /[\\/]src[\\/]tax[\\/](?:form-(?:2210|2555|4562|461|4684|4952|6198|6251|6252|6781|7203|8396|8582|8606|8615|8801|8815|8824|8829|8863|8958|8995a|982)|federal-other-taxes)\./;
+  /[\\/]src[\\/]tax[\\/](?:form-(?:2210|2555|4137-8919|4562|461|4684|4952|6198|6251|6252|6781|7203|8396|8582|8606|8615|8801|8815|8824|8829|8863|8958|8995a|982)|federal-other-taxes)\./;
 const TAX_STATE_HELPERS_PATTERN =
   /(?:[\\/]src[\\/]tax[\\/]states[\\/](?:apportionment-ratio|brackets|credit-advisory-warnings|joint-spouse|move-dates|own-state-refund|jurisdictions[\\/]or-federal-subtraction|provisional-params)|[\\/]src[\\/]tax[\\/]core[\\/]box14-ny|[\\/]src[\\/]tax[\\/]federal-state-(?:allocations|context))\./;
 

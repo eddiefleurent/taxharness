@@ -4,7 +4,7 @@ import type { IncomeBlock } from "./excel-labels.js";
 import { resolveStateAndWithholding } from "./excel-state.js";
 import { type IncomeIdentities, incomeIdentity, normalizePayer } from "./income-identity.js";
 
-function buildIncomeRecord(b: IncomeBlock, id: string, payer: string, label: string, warnings: string[]): Form1099Div | Form1099Int {
+export function buildIncomeRecord(b: IncomeBlock, id: string, payer: string, label: string, warnings: string[]): Form1099Div | Form1099Int {
   const value = (key: string, magnitude = false) => {
     const v = b.boxes.get(key);
     if (v === undefined) return undefined;

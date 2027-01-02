@@ -5,6 +5,8 @@ import { isPriorYear1040Text } from "./prior-return-summary.js";
 interface LinePattern {
   key: Filed1040LineKey;
   id: string;
+  preferId?: string;
+  preferLabel?: RegExp;
   label: RegExp;
   requiresLabel?: boolean;
   stopAt?: RegExp;
@@ -28,6 +30,8 @@ const INLINE_LINE_REF_START = /^[\s|*#>_-]*line\s+(\d{1,2}[a-z]?)(?!\s*:)(?=[\s.
 const PROSE_ANCHOR_PREFIX = /\b(?:line|lines|form|schedule|box)\s+$/i;
 const NUMBERED_LINE_START = /^[\s|*#>_-]*(?:line\s*)?(\d{1,2}[a-z]?)(?=[\s|:.)]|$)(?![.,]\d)(?:\s*[a-z|:.)\d$-])/i;
 
+const LINE_24_ADD_LABEL = /\badd\s+lines?\s+24a\s+and\s+24b\b/i;
+
 const LINE_PATTERNS: readonly LinePattern[] = [
   { key: "line1aWagesCents", id: "1a", label: /\btotal amount from form\(s\) w-?2\b|\bw-?2 box 1 wages\b/i },
   { key: "line1zWagesCents", id: "1z", label: /add lines 1a through 1h|\btotal (?:amount of )?wages\b/i },
@@ -47,7 +51,13 @@ const LINE_PATTERNS: readonly LinePattern[] = [
     id: "23",
     label: /\bother taxes, including self-employment\b|\b23\b\W{0,5}other taxes\b|^\W*other taxes\s*[:|]/i,
   },
-  { key: "line24TotalTaxCents", id: "24", label: /\bthis is your total tax\b|\btotal tax\b/i },
+  {
+    key: "line24TotalTaxCents",
+    id: "24c?",
+    preferId: "24c",
+    preferLabel: LINE_24_ADD_LABEL,
+    label: /\bthis is your total tax\b|\btotal tax\b|\badd\s+lines?\s+24a\s+and\s+24b\b/i,
+  },
   { key: "line25dWithholdingCents", id: "25d", label: /add lines 25a through 25c|\bfederal (?:income )?tax withheld\b/i },
   { key: "line33TotalPaymentsCents", id: "33", label: /\bthis is your total payments\b|\btotal payments\b/i },
   {
@@ -148,10 +158,12 @@ interface CompiledPattern extends LinePattern {
   matchesBoxToken: RegExp;
   startsWithWord: RegExp;
   startsWithId: RegExp;
+  preferred?: CompiledPattern;
 }
 
 function compile(pattern: LinePattern): CompiledPattern {
   const lead = String.raw`^[\s|*#>_-]*`;
+  const { preferId, ...rest } = pattern;
   const boxDigits = pattern.id.replace(/\D.*$/, "");
   return {
     ...pattern,
@@ -160,6 +172,7 @@ function compile(pattern: LinePattern): CompiledPattern {
     matchesBoxToken: new RegExp(`^(?:${pattern.id}|${boxDigits})$`, "i"),
     startsWithWord: new RegExp(String.raw`${lead}line\s*${pattern.id}\b[^\d]*$`, "i"),
     startsWithId: new RegExp(String.raw`${lead}${pattern.id}\b[^\d]*$`, "i"),
+    ...(preferId !== undefined && { preferred: compile({ ...rest, id: preferId }) }),
   };
 }
 
@@ -218,7 +231,7 @@ function startsOtherLine(prevLine: string, nextLine: string, compiled: CompiledP
   return id !== undefined && !compiled.matchesId.test(id);
 }
 
-function findLine(lines: readonly string[], compiled: CompiledPattern): number | undefined {
+function findMatchedLine(lines: readonly string[], compiled: CompiledPattern): number | undefined {
   for (let index = 0; index < lines.length; index++) {
     const lineText = lines[index];
     if (lineText === undefined) throw new Error("Filed 1040 line is missing");
@@ -241,12 +254,25 @@ function findLine(lines: readonly string[], compiled: CompiledPattern): number |
       if (value !== undefined) return value;
     }
   }
+  return undefined;
+}
+
+function findLabelOnly(lines: readonly string[], test: RegExp, compiled: CompiledPattern): number | undefined {
   for (const line of lines) {
-    if (!compiled.label.test(line)) continue;
+    if (!test.test(line)) continue;
     const value = labelOnlyAmount(line, compiled);
     if (value !== undefined) return value;
   }
   return undefined;
+}
+
+function findLine(lines: readonly string[], compiled: CompiledPattern): number | undefined {
+  const matched = (compiled.preferred && findMatchedLine(lines, compiled.preferred)) ?? findMatchedLine(lines, compiled);
+  if (matched !== undefined) return matched;
+  return (
+    (compiled.preferLabel && findLabelOnly(lines, compiled.preferLabel, compiled.preferred ?? compiled)) ??
+    findLabelOnly(lines, compiled.label, compiled)
+  );
 }
 
 function detectTaxYear(text: string): number | undefined {

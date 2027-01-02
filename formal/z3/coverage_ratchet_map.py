@@ -8,6 +8,13 @@ from coverage_ratchet_allowlist import (
 )
 
 ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
+    "src/tax/core/box14-ny.ts": ("minimal_drop_and_bun_check", "bun_sync_graduated_c.js"),
+    "src/tax/core/capital-lot-withholding.ts": ("minimal_drop_and_bun_check", "bun_sync_graduated_c.js"),
+    "src/tax/core/form-1040-lines.ts": ("minimal_drop_and_bun_check", "bun_sync_graduated_c.js"),
+    "src/tax/core/info-return-totals.ts": ("minimal_drop_and_bun_check", "bun_sync_graduated_c.js"),
+    "src/tax/core/param-indexing.ts": ("minimal_drop_and_bun_check", "bun_sync_graduated_c.js"),
+    "src/tax/core/w2-box12-evidence.ts": ("minimal_drop_and_bun_check", "bun_sync_graduated_c.js"),
+    "src/tax/states/tier-zero.ts": ("minimal_drop_and_bun_check", "bun_sync_graduated_c.js"),
     "src/ai/native-pdf/native-pdf-crossfoot.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
     "src/ai/native-pdf/native-pdf-statement.ts": ("minimal_drop_and_bun_check", "broker_statement_sync.js"),
     "src/pipeline/crossfoot.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),

@@ -49,6 +49,7 @@ from business_property_sync_tasks import BUSINESS_PROPERTY_SYNC_CHUNK_SIZES, BUS
 from individual_return_sync_tasks import INDIVIDUAL_RETURN_SYNC_CHUNK_SIZES, INDIVIDUAL_RETURN_SYNC_EVALUATORS
 from state_sync_tasks import STATE_SYNC_EVALUATORS
 from graduated_ab_sync_tasks import GRADUATED_AB_SYNC_EVALUATORS
+from graduated_c_sync_tasks import GRADUATED_C_SYNC_EVALUATORS
 
 _WORKSHEET_MODULES = frozenset({"scheduleA", "hsa", "dependent", "se", "form8582"})
 _CHUNK_SIZES: dict[str, int] = {
@@ -95,6 +96,7 @@ _DIRECT_EVALUATORS = {
     **BUSINESS_PROPERTY_SYNC_EVALUATORS,
     **INDIVIDUAL_RETURN_SYNC_EVALUATORS,
     **STATE_SYNC_EVALUATORS,
+    **GRADUATED_C_SYNC_EVALUATORS,
 }
 
 
@@ -187,6 +189,7 @@ def build_sync_jobs(
         *((k, extra_forms[k], False) for k in BUSINESS_PROPERTY_SYNC_EVALUATORS),
         *((k, extra_forms[k], False) for k in INDIVIDUAL_RETURN_SYNC_EVALUATORS),
         *((k, extra_forms[k], False) for k in STATE_SYNC_EVALUATORS),
+        *((k, extra_forms[k], False) for k in GRADUATED_C_SYNC_EVALUATORS),
         ("form461", extra_forms["form461"], False), ("schedule8812WorksheetB", extra_forms["schedule8812WorksheetB"], False), ("formCollectionExpansion", extra_forms["formCollectionExpansion"], False), ("federalStateAllocations", extra_forms["federalStateAllocations"], False),
         *((k, extra_forms[k], False) for k in ("safeHarborCalculators", "section501c18d", "form1099rHelpers", "form8962Helpers", "healthGivingCalculators")),
         *((k, extra_forms[k], False) for k in GRADUATED_AB_SYNC_EVALUATORS),

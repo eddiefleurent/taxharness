@@ -35,6 +35,7 @@ import z3  # noqa: E402
 
 from common import CheckError, env_int, expect_counterexample, parse_tables, prove, read, set_race_threads, set_timeout_floor_ms  # noqa: E402
 from reconciler_tasks import RECONCILER_PROOFS  # noqa: E402
+from replay_tasks import REPLAY_TASKS as _REPLAY_TASKS  # noqa: E402
 from retry_policy import classify, decide  # noqa: E402
 
 _PROVE_PAIR_TASKS = {
@@ -63,52 +64,6 @@ _PROVE_PAIR_TASKS = {
     **RECONCILER_PROOFS,
 }
 
-
-_REPLAY_TASKS = {
-    "state_ostc": ("state_ostc", "prove_state_ostc", "replay_state_ostc"),
-    "state_ostc_eligibility": ("state_ostc_eligibility", "prove_state_ostc_eligibility", "replay_state_ostc_eligibility"),
-    "state_ptet": ("state_ptet", "prove_state_ptet", "replay_state_ptet"),
-    "state_community_property": ("state_community_property", "prove_state_community_property", "replay_state_community_property"),
-    "state_brackets": ("state_brackets", "prove_state_brackets", "replay_state_brackets"),
-    "state_apportionment_input_conflict": ("state_apportionment_input_conflict", "prove_state_apportionment_input_conflict", "replay_state_apportionment_input_conflict"),
-    "state_apportionment_ratio": ("state_apportionment_ratio", "prove_state_apportionment_ratio", "replay_state_apportionment_ratio"),
-    "state_apportionment_summary": ("state_apportionment_summary", "prove_state_apportionment_summary", "replay_state_apportionment_summary"),
-    "state_apportionment": ("state_apportionment", "prove_state_apportionment", "replay_state_apportionment"),
-    "state_part_year_methods": ("state_part_year_methods", "prove_state_part_year_methods", "replay_state_part_year_methods"),
-    "state_move_dates": ("state_move_dates", "prove_state_move_dates", "replay_state_move_dates"),
-    "state_muni_interest": ("state_muni_interest", "prove_state_muni_interest", "replay_state_muni_interest"),
-    "state_estimated_payments": ("state_estimated_payments", "prove_state_estimated_payments", "replay_state_estimated_payments"),
-    "state_withholding": ("state_withholding", "prove_state_withholding", "replay_state_withholding"),
-    "state_own_refund": ("state_own_refund", "prove_state_own_refund", "replay_state_own_refund"),
-    "state_reciprocity": ("state_reciprocity", "prove_state_reciprocity", "replay_state_reciprocity"),
-    "state_northeast_helpers": ("state_northeast_helpers", "prove_state_northeast_helpers", "replay_state_northeast_helpers"),
-    "state_schedule_helpers": ("state_schedule_helpers", "prove_state_schedule_helpers", "replay_state_schedule_helpers"),
-    "state_casualty_loss": ("state_casualty_loss", "prove_state_casualty_loss", "replay_state_casualty_loss"),
-    "state_dependent_care_benefits": ("state_dependent_care_benefits", "prove_state_dependent_care_benefits", "replay_state_dependent_care_benefits"),
-    "state_pre_obbba_dependent_care": ("state_pre_obbba_dependent_care", "prove_state_pre_obbba_dependent_care", "replay_state_pre_obbba_dependent_care"),
-    "federal_worksheet_gaps": ("federal_worksheet_gaps", "prove_federal_worksheet_gaps", "replay_federal_worksheet_gaps"),
-    "federal_gaps_sweep": ("federal_gaps_sweep", "prove_federal_gaps_sweep", "replay_federal_gaps_sweep"),
-    "specialty_income_calculators": ("specialty_income_calculators", "prove_specialty_income_calculators", "replay_specialty_income_calculators"),
-    "deduction_election_calculators": ("deduction_election_calculators", "prove_deduction_election_calculators", "replay_deduction_election_calculators"),
-    "oil_gas_fixed_point": ("oil_gas_fixed_point", "prove_oil_gas_fixed_point", "replay_oil_gas_fixed_point"),
-    "business_loss_qbi_credit_calculators": ("business_loss_qbi_credit_calculators", "prove_business_loss_qbi_credit_calculators", "replay_business_loss_qbi_credit_calculators"),
-    "form_collection_expansion": ("form_collection_expansion", "prove_form_collection_expansion", "replay_form_collection_expansion"),
-    "federal_state_allocations": ("federal_state_allocations", "prove_federal_state_allocations", "replay_federal_state_allocations"),
-    "safe_harbor_calculators": ("safe_harbor_calculators", "prove_safe_harbor_calculators", "replay_safe_harbor_calculators"),
-    "section_501c18d": ("section_501c18d", "prove_section_501c18d", "replay_section_501c18d"),
-    "form_1099r_helpers": ("form_1099r_helpers", "prove_form_1099r_helpers", "replay_form_1099r_helpers"),
-    "form_8962_helpers": ("form_8962_helpers", "prove_form_8962_helpers", "replay_form_8962_helpers"),
-    "health_giving_calculators": ("health_giving_calculators", "prove_health_giving_calculators", "replay_health_giving_calculators"),
-    "w2_local_withholding": ("w2_local_withholding", "prove_w2_local_withholding", "replay_w2_local_withholding"),
-    "form_1040_balance": ("form_1040_balance", "prove_form_1040_balance", "replay_form_1040_balance"),
-    "form_8962_merge": ("form_8962_merge", "prove_form_8962_merge", "replay_form_8962_merge"),
-    "household_credits": ("household_credits", "prove_household_credits", "replay_household_credits"),
-    "holding_period": ("holding_period", "prove_holding_period", "replay_holding_period"),
-    "carryover_pass_through": ("carryover_pass_through", "prove_carryover_pass_through", "replay_carryover_pass_through"),
-    "carryover_vintage_merge": ("carryover_vintage_merge", "prove_carryover_vintage_merge", "replay_carryover_vintage_merge"),
-    "carryover_ledger_entries": ("carryover_ledger_entries", "prove_carryover_ledger_entries", "replay_carryover_ledger_entries"),
-    "carryover_ledger": ("carryover_ledger", "prove_carryover_ledger", "replay_carryover_ledger"),
-}
 
 _ZERO_ARG_TASKS = {
     "schedule_d": ("schedule_d", "prove_schedule_d"),
@@ -325,6 +280,13 @@ def main() -> int:
         ("deduction_election_calculators", None),
         ("oil_gas_fixed_point", None), ("business_loss_qbi_credit_calculators", None), ("form_collection_expansion", None), ("federal_state_allocations", None), ("safe_harbor_calculators", None), ("section_501c18d", None), ("form_1099r_helpers", None), ("form_8962_helpers", None), ("health_giving_calculators", None), ("w2_local_withholding", None), ("form_1040_balance", None), ("form_8962_merge", None), ("household_credits", None), ("holding_period", None), ("carryover_pass_through", None), ("carryover_vintage_merge", None), ("carryover_ledger_entries", None), ("carryover_ledger", None), ("core_federal_sync", None), ("credits_forms_sync", None), ("capital_deferral_sync", None), ("credit_carryover_sync", None), ("business_deductions_sync", None), ("capital_assets_sync", None), ("business_property_sync", None), ("individual_return_sync", None),
         ("form_8582", None),
+        ("box14_ny", None),
+        ("capital_lot_withholding", None),
+        ("form_1040_lines", None),
+        ("info_return_totals", None),
+        ("param_indexing", None),
+        ("state_tier_zero", None),
+        ("w2_box12_evidence", None),
         ("dependent_credits", None),
         ("form_8880", None),
         ("form_8863", None),

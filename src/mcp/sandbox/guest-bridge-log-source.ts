@@ -2,7 +2,7 @@ const MAX_LOG_DEPTH = 32;
 
 export const GUEST_BRIDGE_LOG_SOURCE = `
   const formatLog = (maxChars, ...args) => {
-    if (maxChars <= 0) return "";
+    if (maxChars <= 0) return "0";
     let remaining = maxChars;
     let out = "";
     const active = new SetCtor();
@@ -119,18 +119,24 @@ export const GUEST_BRIDGE_LOG_SOURCE = `
           }
         }
         append("}");
-      } catch {
+      } catch (error) {
+        if (isDepthError(error)) throw error;
         append('"[Unserializable]"');
       } finally {
         setDelete(active, val);
       }
     };
-    for (let i = 0; i < args.length && remaining > 0; i++) {
-      if (i > 0) append(" ");
-      const arg = args[i];
-      if (typeof arg === "string") append(arg);
-      else visit(arg, 0, false);
+    try {
+      for (let i = 0; i < args.length && remaining > 0; i++) {
+        if (i > 0) append(" ");
+        const arg = args[i];
+        if (typeof arg === "string") append(arg);
+        else visit(arg, 0, false);
+      }
+    } catch (error) {
+      if (isDepthError(error)) return "6";
+      throw error;
     }
-    return out;
+    return "0" + out;
   };
 `;

@@ -1,6 +1,7 @@
 import type { QuickJSContext, QuickJSHandle } from "quickjs-emscripten-core";
 import { isRecord } from "../../tax/core/guards.js";
 import { GUEST_BRIDGE_SOURCE, MAX_ERROR_CHARS, MAX_ERROR_DETAILS_BYTES } from "./guest-bridge-source.js";
+import { jsonExceedsDepth, jsonForGuest } from "./json-depth-guard.js";
 import {
   isHostStackOverflowError,
   MEMORY_LIMIT_ERROR,
@@ -9,6 +10,7 @@ import {
   STACK_ERROR_PATTERN,
   STACK_LIMIT_ERROR,
 } from "./sandbox-guards.js";
+import { MAX_NATIVE_DEPTH } from "./source-depth-guard.js";
 
 export const MAX_SERIALIZE_DEPTH = 64;
 
@@ -16,9 +18,10 @@ export interface GuestBridge {
   serializeJson: QuickJSHandle;
   formatLog: QuickJSHandle;
   extractError: QuickJSHandle;
+  makeStackError: QuickJSHandle;
 }
 
-type GuestSerializeFailure = "limit" | "cycle" | "depth" | "invalid" | "promise" | "vm";
+type GuestSerializeFailure = "limit" | "cycle" | "depth" | "invalid" | "promise" | "stack" | "vm";
 type GuestSerializeResult = { ok: true; value: unknown } | { ok: false; reason: GuestSerializeFailure };
 
 export function installGuestBridge(ctx: QuickJSContext): GuestBridge {
@@ -28,6 +31,7 @@ export function installGuestBridge(ctx: QuickJSContext): GuestBridge {
       serializeJson: ctx.getProp(bridgeHandle, "serializeJson"),
       formatLog: ctx.getProp(bridgeHandle, "formatLog"),
       extractError: ctx.getProp(bridgeHandle, "extractError"),
+      makeStackError: ctx.getProp(bridgeHandle, "makeStackError"),
     };
   } finally {
     bridgeHandle.dispose();
@@ -87,6 +91,7 @@ export function serializeFromGuest(
     if (tag === "2") return { ok: false, reason: "cycle" };
     if (tag === "3") return { ok: false, reason: "depth" };
     if (tag === "5") return { ok: false, reason: "promise" };
+    if (tag === "6") return { ok: false, reason: "stack" };
     return { ok: false, reason: "invalid" };
   } catch {
     if (isDiscarded()) throw new ScriptLimitError(STACK_LIMIT_ERROR);
@@ -102,8 +107,14 @@ export function newGuestError(ctx: QuickJSContext, parse: QuickJSHandle, message
   let text: QuickJSHandle | undefined;
   let detailsHandle: QuickJSHandle | undefined;
   try {
-    const serialized = JSON.stringify(details);
-    if (serialized === undefined || Buffer.byteLength(serialized) > MAX_ERROR_DETAILS_BYTES) return error;
+    const serialized = jsonForGuest(details);
+    if (
+      serialized === undefined ||
+      Buffer.byteLength(serialized) > MAX_ERROR_DETAILS_BYTES ||
+      jsonExceedsDepth(serialized, MAX_NATIVE_DEPTH)
+    ) {
+      return error;
+    }
     text = ctx.newString(serialized);
     const parsed = ctx.callFunction(parse, ctx.undefined, text);
     if (parsed.error) {
@@ -209,7 +220,10 @@ export function formatGuestLog(
   }
   const outputHandle = callResult.value;
   try {
-    return ctx.typeof(outputHandle) === "string" ? ctx.getString(outputHandle).slice(0, maxChars) : "";
+    if (ctx.typeof(outputHandle) !== "string") return "";
+    const output = ctx.getString(outputHandle);
+    if (output === "6") throw new ScriptLimitError(STACK_LIMIT_ERROR);
+    return output.slice(1, maxChars + 1);
   } finally {
     if (!isDiscarded()) outputHandle.dispose();
   }

@@ -18,6 +18,7 @@ import {
   isAccountMetadataBannerRow,
   isBannerFootnoteRow,
   type RowFallbackFill,
+  reconcileSectionStateForHeader,
   resolveLotBlockColumns,
   type SectionBannerState,
 } from "./excel-banners.js";
@@ -56,11 +57,13 @@ export function createActiveLotBlock(
   sheetIndex: number,
   label: string,
   lotStartIndex: number,
+  reconcileHeader = true,
 ): ActiveLotBlock {
   const headerCols = columnsFor(row);
   if (isSplitGainsSummary(headerCols)) {
     throw new Error("Spreadsheet contains position totals. Export the individual tax lots.");
   }
+  if (reconcileHeader) reconcileSectionStateForHeader(row, headerCols, sectionState);
   const resolved = resolveLotBlockColumns(row, headerCols, sectionState);
   const { effectiveHeaders, effectiveCols } = resolved;
   const explicitSource = sectionState.context === "da" ? "crypto" : undefined;
@@ -193,7 +196,10 @@ export function appendLotBlockRow(
     sectionState.coverageHadLots = true;
     if (active.appendNotReported || appliedFallbackNotReported) {
       const added = capitalLots[beforeCount];
-      if (added) added.reportedOn1099B = false;
+      if (added) {
+        added.reportedOn1099B = false;
+        added.covered = false;
+      }
     }
     if (trackBlankBox) {
       const rawNoncovered = noncovIdx >= 0 ? normalizeOptionalPlaceholder(preparedRow[noncovIdx] ?? "", "coverage") : "";
