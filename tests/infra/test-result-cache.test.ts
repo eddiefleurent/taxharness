@@ -348,6 +348,7 @@ describe("weighted LPT shardTestFiles and Bun fast-lane routing in runCachedTest
       TAXHARNESS_TEST_WORKERS: "2",
     };
     delete env.TAXHARNESS_TEST_CACHE_MODE;
+    delete env.TAXHARNESS_FC_SEED;
     const first = await runCachedTests({ cwd: root, cacheDir, env, files: [pureFile, fallbackFile] });
     expect(first.exitCode).toBe(0);
     expect(first.bunFast).toEqual([pureFile]);

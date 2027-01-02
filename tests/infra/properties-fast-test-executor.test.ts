@@ -63,6 +63,7 @@ function childEnv(): NodeJS.ProcessEnv {
   };
   delete env.TAXHARNESS_TEST_CACHE_MODE;
   delete env.TAXHARNESS_FORMAL_CACHE_MODE;
+  delete env.TAXHARNESS_FC_SEED;
   return env;
 }
 
