@@ -16,6 +16,22 @@ import { CALCULATED_STATES } from "../../src/tax/states/registry.js";
 
 const ROOT = process.cwd();
 const HEAVY_PARSER_BASENAMES = ["broker-csv.ts", "excel.ts", "txf.ts", "zip.ts", "xlsx.ts", "xls-biff8.ts", "cfb.ts"] as const;
+const SERVER_ONLY_PACKET_READER_MAPPERS = [
+  "src/export/acroform-year-registry.ts",
+  "src/export/federal/f1040s1a-fields.ts",
+  "src/export/federal/f1040s1a-fields-2026.ts",
+  "src/export/federal/f1040sf-fields.ts",
+  "src/export/federal/f1116-fields.ts",
+  "src/export/federal/f1116-fields-2026.ts",
+  "src/export/federal/f5329-fields.ts",
+  "src/export/federal/f5329-fields-2026.ts",
+  "src/export/federal/f5695-fields.ts",
+  "src/export/federal/f8582-fields.ts",
+  "src/export/federal/f8606-fields.ts",
+  "src/export/federal/f8815-fields.ts",
+  "src/export/federal/f8824-fields.ts",
+  "src/export/federal/f8962-fields.ts",
+] as const;
 const ROLLDOWN_RUNTIME_ASSET = /^assets\/rolldown-runtime-[^/]+\.js$/;
 const UNEXPECTED_BUILD_WARNING_PATTERNS = [
   /\[INEFFECTIVE_DYNAMIC_IMPORT\]/,
@@ -205,20 +221,51 @@ describe("workspace production bundle boundary", () => {
       );
       expect(standardFontStubs, "expected @pdf-lib/standard-fonts to be replaced with browser stub").toHaveLength(1);
 
+      const leakedRegistrySources = bundledSources.filter((source) => /(?:^|\/)src\/export\/acroform-year-registry\.ts$/.test(source));
+      expect(leakedRegistrySources, "expected acroform-year-registry.ts to stay out of browser sourcemaps").toEqual([]);
+      expect(
+        assetFiles.filter((name) => /^f8962-fields-.+\.js$/.test(name)),
+        "expected no shared f8962-fields chunk in browser output",
+      ).toEqual([]);
+
+      const packetChunks = assetFiles.filter((name) => /^acroform-to-filed-packet-.+\.js$/.test(name));
+      expect(packetChunks).toHaveLength(1);
+      const packetChunk = packetChunks[0];
+      if (!packetChunk) throw new Error("expected acroform-to-filed-packet-*.js chunk");
+      const packetGraph = collectStaticGraphSources(outDir, [`assets/${packetChunk}`]);
+      const leakedPacketMappers = SERVER_ONLY_PACKET_READER_MAPPERS.filter((suffix) =>
+        packetGraph.sources.some((source) => source.endsWith(suffix)),
+      );
+      expect(leakedPacketMappers, "expected server-only federal field mappers out of packet reader graph").toEqual([]);
+
+      const schemasChunks = assetFiles.filter((name) => /^schemas-[A-Za-z0-9_-]{8}\.js$/.test(name));
+      expect(schemasChunks).toHaveLength(1);
+      const schemasChunk = schemasChunks[0];
+      if (!schemasChunk) throw new Error("expected schemas-*.js chunk");
+      const schemasCode = readFileSync(join(outDir, "assets", schemasChunk), "utf8");
+      expect(schemasCode.includes(".describe("), "expected browser Zod .describe() calls to be stripped").toBe(false);
+      expect(schemasCode.includes("Form 3921 Box 5: Number of shares transferred")).toBe(false);
+      expect(schemasCode.includes("Oil and gas percentage depletion rate")).toBe(false);
+
       const budget = checkBundleBudget(outDir);
       expect(budget.ok).toBe(true);
       expect(budget.emittedAssets.some((asset) => asset.label.endsWith(".mjs"))).toBe(true);
 
+      const coreTaxChunk = assetFiles.find((name) => /^tax-[A-Za-z0-9_-]{8}\.js$/.test(name));
+      if (!coreTaxChunk) throw new Error("expected tax-*.js chunk");
+      expect(readFileSync(join(outDir, "assets", coreTaxChunk)).length, `${coreTaxChunk} exceeded 420 KB raw target`).toBeLessThan(420_000);
+
       const probedChunks = [
-        assetFiles.find((name) => /^tax-[A-Za-z0-9_-]{8}\.js$/.test(name)),
+        coreTaxChunk,
         assetFiles.find((name) => /^tax-breaks-[A-Za-z0-9_-]{8}\.js$/.test(name)),
+        assetFiles.find((name) => /^tax-capital-[A-Za-z0-9_-]{8}\.js$/.test(name)),
         assetFiles.find((name) => /^tax-retirement-[A-Za-z0-9_-]{8}\.js$/.test(name)),
         assetFiles.find((name) => /^es-[A-Za-z0-9_-]{8}\.js$/.test(name)),
       ];
       const chunkUrls = probedChunks
         .filter((name): name is string => typeof name === "string")
         .map((name) => pathToFileURL(resolve(outDir, "assets", name)).href);
-      expect(chunkUrls).toHaveLength(4);
+      expect(chunkUrls).toHaveLength(5);
       const probeScript = [
         'import { Window } from "happy-dom";',
         'const win = new Window({ url: "http://127.0.0.1/" });',

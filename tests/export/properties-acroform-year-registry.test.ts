@@ -6,7 +6,13 @@ import { describe, expect, it } from "vitest";
 import manifest2025 from "../../config/forms-2025.manifest.json";
 import { collectMapperSharedFieldEntries, detectSharedFieldCollisions } from "../../scripts/verify/audit-pdf-visuals-mappers.js";
 import { fillOfficialIrsForms, type OfficialIrsTemplates } from "../../src/export/acroform-filler.js";
+import {
+  FEDERAL_FORM_SOURCES_BY_YEAR,
+  federalFormSourcesForYear,
+  REGISTERED_FEDERAL_SOURCE_YEARS,
+} from "../../src/export/acroform-packet-federal-sources.js";
 import { acroformToFiledPacket } from "../../src/export/acroform-to-filed-packet.js";
+import { acroFormYearPipeline, REGISTERED_ACROFORM_YEARS } from "../../src/export/acroform-year-registry.js";
 import { FORM_1040_FIELDS } from "../../src/export/federal/f1040-fields.js";
 import { FORM_1040_2026_FIELDS } from "../../src/export/federal/f1040-fields-2026.js";
 import { SCHEDULE_1_FIELDS } from "../../src/export/federal/f1040s1-fields.js";
@@ -493,6 +499,15 @@ describe("Unified tax-year AcroForm pipeline registry", () => {
       { numRuns: 8 },
     );
   }, 60_000);
+
+  it("keeps browser-safe federal form sources aligned with the AcroForm year registry", () => {
+    expect(REGISTERED_FEDERAL_SOURCE_YEARS).toEqual(REGISTERED_ACROFORM_YEARS);
+    for (const year of REGISTERED_ACROFORM_YEARS) {
+      expect(FEDERAL_FORM_SOURCES_BY_YEAR[year]).toBe(acroFormYearPipeline(year).federalFormSources);
+      expect(federalFormSourcesForYear(year)).toBe(acroFormYearPipeline(year).federalFormSources);
+    }
+    expect(federalFormSourcesForYear(2024)).toBe(FEDERAL_FORM_SOURCES_BY_YEAR[2025]);
+  });
 
   it("labels staged 2026 state forms as worksheets and preserves mapped 2025 tiers", () => {
     const states2025 = new Set(Object.keys(manifest2025.states));
