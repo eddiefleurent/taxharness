@@ -9,7 +9,7 @@ export const lazyPacketSourceLoaders: {
   loadStateFullYear: (taxYear?: number) => Promise<readonly FormSource[]>;
   loadResidency: (taxYear?: number) => Promise<readonly FormSource[]>;
 } = {
-  loadStateFullYear: async () => (await import("./acroform-packet-state-sources.js")).STATE_FORM_SOURCES,
+  loadStateFullYear: async (taxYear = 2025) => (await import("./acroform-packet-state-sources.js")).stateFormSourcesForYear(taxYear),
   loadResidency: async (taxYear = 2025) => (await import("./acroform-packet-residency-sources.js")).residencyFormSourcesForYear(taxYear),
 };
 

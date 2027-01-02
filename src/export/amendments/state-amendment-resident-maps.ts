@@ -91,7 +91,9 @@ export function residentAmendment({
       expectedTemplateSha256:
         templateKey === "ga_500x" && input.taxYear === 2026
           ? "cd49bef86c557adcd1e6fb0893009f911e48d597156f0767af4f918dc2c92f9b"
-          : hashes[templateKey],
+          : templateKey === "oh_it1040" && input.taxYear >= 2026
+            ? "65e0b6e0f633b266989beb618c14470284311e3f4ad6e386bf3c59e3dcdafd0e"
+            : hashes[templateKey],
       reconcileFields: reconcilePairs(v, Object.keys(v.text)),
       reconcileCheckboxes: Object.keys(v.checkboxes).filter((k) => v.checkboxes[k] === true),
       reconcileRadios: reconcileRadioPairs(v, Object.keys(v.radios ?? {})),
@@ -150,7 +152,7 @@ export function residentAmendment({
     if (ohNet < 0) v.text.L19_NEG = "-";
     else delete v.text.L19_NEG;
     const filled = (schedule: string): boolean => Object.keys(v.text).some((field) => field.startsWith(schedule));
-    v.warnings.push("Complete and attach Ohio IT RE separately. The official 2025 IT RE PDF has no fillable fields.");
+    v.warnings.push(`Complete and attach Ohio IT RE separately. The official ${input.taxYear} IT RE PDF has no fillable fields.`);
     return entry(
       "oh_it1040",
       "OH IT 1040 (Amended)",
