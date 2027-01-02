@@ -16,6 +16,7 @@ import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import { buildTxfUnexportedManifest, type TxfUnexportedDescriptor } from "../federal/txf-unexported.js";
 import { expandExportInput } from "../parse-export-input.js";
 import { buildCategorizedTxfRecordsFromExpanded, type TxfCategoryId } from "../txf/txf-records.js";
+import { detectTxfCoverageModifiers, txfModifierManualEntryNotices } from "./filing-plan-txf-modifiers.js";
 
 export type { TxfCategoryId } from "../txf/txf-records.js";
 
@@ -105,6 +106,9 @@ const TXF_FALLBACK_KEYS: readonly (keyof TaxReturnInputDraft)[] = [
   "form1098Es",
   "form8606",
   "spouseForm8606",
+  "qcd",
+  "primaryAge",
+  "spouseAge",
   "formW2Gs",
   "gamblingWinningsCents",
   "form1099Ks",
@@ -136,11 +140,14 @@ function sanitizePartialForm1098s(forms: TaxReturnInputDraft["form1098s"]): unkn
   }));
 }
 
-function resolveExpandedInput(input: TaxReturnInputDraft, preParsedInput?: TaxReturnInput): TaxReturnInput | null {
-  if (preParsedInput) return preParsedInput;
+function resolveExpandedInput(
+  input: TaxReturnInputDraft,
+  preParsedInput?: TaxReturnInput,
+): { unexpanded: TaxReturnInput; expanded: TaxReturnInput } | null {
+  if (preParsedInput) return { unexpanded: preParsedInput, expanded: preParsedInput };
   const normalized = normalizeMarketplaceDraft(input);
   const direct = TaxReturnInputSchema.safeParse(normalized);
-  if (direct.success) return expandExportInput(direct.data);
+  if (direct.success) return { unexpanded: direct.data, expanded: expandExportInput(direct.data) };
 
   const baseRaw: Record<string, unknown> = { taxYear: input.taxYear, filingStatus: input.filingStatus ?? "mfj" };
   const baseParsed = TaxReturnInputSchema.safeParse(baseRaw);
@@ -170,7 +177,7 @@ function resolveExpandedInput(input: TaxReturnInputDraft, preParsedInput?: TaxRe
       }
     }
   }
-  return expandExportInput(valid);
+  return { unexpanded: valid, expanded: expandExportInput(valid) };
 }
 
 export function describeTxfCoverage(
@@ -178,10 +185,11 @@ export function describeTxfCoverage(
   result?: TaxCalculationResult,
   preParsedInput?: TaxReturnInput,
 ): TxfCoverage {
-  const expandedInput = resolveExpandedInput(input, preParsedInput);
-  if (!expandedInput) {
+  const resolved = resolveExpandedInput(input, preParsedInput);
+  if (!resolved) {
     return { hasRecords: false, categories: [], formLabels: [], coveredFormStepKeys: [], manualEntryNotices: [], unexportedItems: [] };
   }
+  const expandedInput = resolved.expanded;
 
   const params = taxParamsFor(input.taxYear, input.filingStatus ?? "mfj", input.qualifyingSurvivingSpouse === true);
   const includesSpouse = params.includesSpouseWages;
@@ -205,15 +213,18 @@ export function describeTxfCoverage(
   const hydratedScheduleE = txfScheduleEWithDepreciation(expandedInput, result);
   const scheduleEEntries = txfScheduleEEntries(hydratedScheduleE.properties, result?.federal.roundingMode ?? expandedInput.roundingMode);
 
+  const modifiers = detectTxfCoverageModifiers(resolved.unexpanded, expandedInput, includesSpouse, result);
   const coveredFormStepKeys: string[] = [];
-  const hasForm8606 = result
-    ? Boolean(result.federal.form8606 || (includesSpouse && result.federal.spouseForm8606))
-    : Boolean(input.form8606 || (includesSpouse && input.spouseForm8606));
-  if (has1099R && !hasForm8606) coveredFormStepKeys.push("form-1099-r");
+  if (has1099R && !modifiers.has1099RModifier) coveredFormStepKeys.push("form-1099-r");
   if (has1099Nec) coveredFormStepKeys.push("form-1099-nec");
   if (has1099Misc) coveredFormStepKeys.push("form-1099-misc");
   if (hasScheduleA && scheduleACoverage.uncoveredItems.length === 0) coveredFormStepKeys.push("schedule-a");
-  if ((hasScheduleE || hasK1) && (input.passiveActivities?.length ?? 0) === 0 && hydratedScheduleE.additionalRentalCents === 0)
+  if (
+    (hasScheduleE || hasK1) &&
+    (input.passiveActivities?.length ?? 0) === 0 &&
+    hydratedScheduleE.additionalRentalCents === 0 &&
+    !modifiers.hasPassiveLossDisallowance
+  )
     coveredFormStepKeys.push("schedule-e");
 
   const manualEntryNotices: string[] = [];
@@ -257,11 +268,7 @@ export function describeTxfCoverage(
       "Schedule K-1 Section 199A QBI statement items (QBI income, W-2 wages, UBIA, and PTP income) are not supported by TXF V042; enter K-1 Section 199A amounts manually in desktop tax software on Form 8995 / 8995-A.",
     );
   }
-  if (has1099R && hasForm8606) {
-    manualEntryNotices.push(
-      "Form 8606 nondeductible IRA basis modifies per-slip 1099-R taxable amounts beyond TXF codes; complete Form 8606 manually in desktop tax software and verify Form 1040 line 4b.",
-    );
-  }
+  manualEntryNotices.push(...txfModifierManualEntryNotices(modifiers, { has1099R, hasScheduleEOrK1: hasScheduleE || hasK1 }));
   const included1099Gs = includedByOwner(input.form1099Gs);
   const raw1099GStateRefundCents = sumSafeCents(included1099Gs.map((form) => Math.max(0, form.box2StateLocalRefundCents ?? 0)));
   const taxable1099GStateRefundCents = txfTaxableStateRefundCents(expandedInput, result);
