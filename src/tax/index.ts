@@ -36,6 +36,7 @@ export {
   resolveForm2555MagiContext,
   resolveForm2555NiitMagi,
   type Schedule2LineLabels,
+  schedule2AdditionalMedicareCents,
   schedule2LineLabels,
   TAX_PARAMS,
   type TaxBracket,
@@ -320,7 +321,6 @@ export {
   type ProvenanceStep,
   type ReturnProvenance,
 } from "./provenance/line-provenance.js";
-export { schedule2AdditionalMedicareCents } from "./provenance/line-provenance-business.js";
 export { extractQbiWagesAndUbia, resolveTradeW2AndUbia } from "./qbi-inputs.js";
 export { applyQsbsToLots, type QsbsLotResult, type QsbsSummaryResult } from "./qsbs.js";
 export { analyzeReturnGaps, type PriorReturnDiffContext } from "./quick-check.js";
