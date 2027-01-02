@@ -1,4 +1,4 @@
-import type { ChildProcess } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -146,6 +146,23 @@ describe("dist build freshness", () => {
       ),
     ).toThrow(/main-bbb\.css/);
   });
+
+  it("propagates a spawn failure instead of hanging cleanup", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "taxharness-spawn-failure-"));
+    dirs.push(cwd);
+    const missingBin = join(cwd, "missing-bun");
+    const failWithMissingPath = spawnLocalServer({ cwd, env: { ...process.env, PATH: "" }, timeoutMs: 2_000 });
+    await expect(failWithMissingPath).rejects.toThrow(/bun|ENOENT/);
+    const child = spawn(missingBin, [], { stdio: "ignore" });
+    await new Promise<void>((resolvePromise) => child.once("error", () => resolvePromise()));
+    expect(child.pid).toBeUndefined();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const hung = new Promise<never>((_, rejectPromise) => {
+      timer = setTimeout(() => rejectPromise(new Error("stopLocalServer hung after a failed spawn")), 500);
+    });
+    await Promise.race([stopLocalServer(child), hung]);
+    if (timer !== undefined) clearTimeout(timer);
+  }, 5_000);
 
   it("keeps the startup build identity after dist/index.html changes", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "taxharness-live-"));

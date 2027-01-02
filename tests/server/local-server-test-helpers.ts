@@ -1,5 +1,4 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { once } from "node:events";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -34,10 +33,14 @@ export function parseListeningUrl(stdout: string): string | null {
 }
 
 export async function stopLocalServer(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, "exit");
-  child.kill("SIGKILL");
-  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null || child.killed) return;
+  const exited = new Promise<void>((resolvePromise) => {
+    child.once("exit", () => resolvePromise());
+    child.once("close", () => resolvePromise());
+    child.once("error", () => resolvePromise());
+  });
+  const killed = child.kill("SIGKILL");
+  if (!killed || child.exitCode !== null || child.signalCode !== null) return;
   await exited;
 }
 
