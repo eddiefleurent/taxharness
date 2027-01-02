@@ -196,3 +196,83 @@ export const FEE_ALIASES = [
   "feesandorspread",
   "sellingexpenses",
 ];
+
+export const BOX4_FED_WITHHELD_ALIASES = [
+  "4federalincometaxwithheld",
+  "box4federalincometaxwithheld",
+  "federalincometaxwithheld4",
+  "federalincometaxwithheldbox4",
+  "federalincometaxwithheld",
+  "fedtaxwh",
+  "fedtaxwithheld",
+  "federaltaxwithheld",
+  "federalwithholding",
+  "federalincometaxwh",
+  "fedincometaxwithheld",
+  "fedwithholding",
+  "fedwithheld",
+  "4federaltaxwithheld",
+  "box4federaltaxwithheld",
+  "4fedtaxwh",
+  "box4fedtaxwh",
+  "box4fedwithheld",
+  "box4federalwithholding",
+  "box4backupwithholding",
+  "backupwithholding",
+  "box4",
+];
+
+export const BOX14_STATE_ALIASES = [
+  "box14state",
+  "14state",
+  "state14",
+  "14state1",
+  "box14",
+  "state",
+  "state1",
+  "statecode",
+  "withholdingstate",
+];
+
+export const BOX16_STATE_WITHHELD_ALIASES = [
+  "box16statetaxwithheld",
+  "16statetaxwithheld",
+  "statetaxwithheld16",
+  "statetaxwithheldbox16",
+  "box16stateincometaxwithheld",
+  "16stateincometaxwithheld",
+  "box16statewithholding",
+  "16statewithholding",
+  "box16statetaxwh",
+  "16statetaxwh",
+  "statetaxwh",
+  "statetaxwithheld",
+  "stateincometaxwithheld",
+  "stateincometaxwh",
+  "statewithholding",
+  "statewithheld",
+  "statetaxwh1",
+  "statetaxwithheld1",
+  "stateincometaxwithheld1",
+  "statewithholding1",
+  "box16",
+];
+
+export const BOX14_STATE2_ALIASES = ["box14state2", "14state2", "state142", "state2", "statecode2", "withholdingstate2"];
+
+export const BOX16_STATE2_WITHHELD_ALIASES = [
+  "box16statetaxwithheld2",
+  "16statetaxwithheld2",
+  "statetaxwithheld2",
+  "box16stateincometaxwithheld2",
+  "16stateincometaxwithheld2",
+  "stateincometaxwithheld2",
+  "box16statewithholding2",
+  "16statewithholding2",
+  "statewithholding2",
+  "box16statetaxwh2",
+  "16statetaxwh2",
+  "statetaxwh2",
+  "stateincometaxwh2",
+  "statewithheld2",
+];
