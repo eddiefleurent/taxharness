@@ -10,7 +10,7 @@ from z3 import And, BoolVal, Bools, If, Implies, IntVal, Ints, Not, Or
 
 from anchors import AnchorDrift, check_snippets
 from common import ROOT, ROUNDING_MODES, CheckError, concrete_values, expect_counterexample, prove, read, z3_line
-from state_anchor_definitions import STATE_WITHHOLDING_ANCHORS
+from state_anchor_definitions_graduated import STATE_WITHHOLDING_ANCHORS
 
 FORM_SPECS = (
     ("w2", "w2s", "w2", "W-2", "box 17 state income tax withheld"),

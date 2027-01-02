@@ -7,7 +7,7 @@ from pathlib import Path
 from z3 import And, Bool, BoolVal, If, Implies, Ints, IntVal, Not, Or
 
 from common import ROUNDING_MODES, concrete_values, expect_counterexample, prove, z3_apply, z3_line, zmax, zmin
-from state_anchor_definitions import STATE_RECIPROCITY_ANCHORS
+from state_anchor_definitions_graduated import STATE_RECIPROCITY_ANCHORS
 from state_helper_replay import check_anchors, replay
 from z3_rounding import z3_round_half_up_nonneg
 

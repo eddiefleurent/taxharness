@@ -6,7 +6,7 @@ from pathlib import Path
 
 from anchors import AnchorDrift, check_snippets
 from common import ROOT, CheckError, read
-from state_anchor_definitions import STATE_APPORTIONMENT_SUMMARY_ANCHORS
+from state_anchor_definitions_graduated import STATE_APPORTIONMENT_SUMMARY_ANCHORS
 from state_apportionment_summary_amounts import draft_expected, prove_amounts, summary_expected
 from state_apportionment_summary_cases import cases as summary_cases
 from state_apportionment_summary_presentation import (

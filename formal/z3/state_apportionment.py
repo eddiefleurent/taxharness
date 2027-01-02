@@ -9,7 +9,7 @@ from z3 import And, BoolVal, If, IntVal, Or
 
 from anchors import AnchorDrift, check_snippets
 from common import CheckError, ROOT, concrete_values, read, z3_line
-from state_anchor_definitions import STATE_APPORTIONMENT_ANCHORS
+from state_anchor_definitions_graduated import STATE_APPORTIONMENT_ANCHORS
 from state_apportionment_amounts import admission, primary, prove_amounts
 from state_apportionment_cases import cases
 from state_apportionment_outputs import finished_row, module_output, warning

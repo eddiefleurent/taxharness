@@ -10,7 +10,7 @@ from z3 import And, BoolVal, Bools, If, Implies, IntVal, Ints, Not, Or
 
 from anchors import AnchorDrift, check_snippets
 from common import ROOT, ROUNDING_MODES, CheckError, concrete_values, expect_counterexample, prove, read, z3_line
-from state_anchor_definitions import STATE_ESTIMATED_PAYMENTS_ANCHORS
+from state_anchor_definitions_graduated import STATE_ESTIMATED_PAYMENTS_ANCHORS
 
 COMBINED = ("CA", "NY")
 ADJUSTMENTS = ("stateExtensionPaymentsCents", "statePriorYearAppliedCents", "stateUseTaxCents")

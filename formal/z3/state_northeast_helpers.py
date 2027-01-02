@@ -6,7 +6,7 @@ from pathlib import Path
 from z3 import And, Bool, If, Implies, Ints, IntVal, Not
 
 from common import ROUNDING_MODES, concrete_values, expect_counterexample, prove, z3_apply, z3_line, zmax, zmin
-from state_anchor_definitions import STATE_NORTHEAST_HELPERS_ANCHORS
+from state_anchor_definitions_graduated import STATE_NORTHEAST_HELPERS_ANCHORS
 from state_helper_replay import check_anchors, replay
 
 POSITIVE_SPOUSE_FIELDS = (

@@ -10,7 +10,7 @@ from z3 import And, BoolVal, Bools, FPVal, Float64, If, Implies, Ints, IntVal, N
 
 from anchors import AnchorDrift, check_snippets
 from common import ROOT, CheckError, concrete_values, expect_counterexample, prove, read
-from state_anchor_definitions import STATE_APPORTIONMENT_INPUT_CONFLICT_ANCHORS
+from state_anchor_definitions_graduated import STATE_APPORTIONMENT_INPUT_CONFLICT_ANCHORS
 from state_apportionment_ratio import _resolve_ratio_concrete
 
 

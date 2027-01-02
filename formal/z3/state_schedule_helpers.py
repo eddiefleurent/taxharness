@@ -6,7 +6,7 @@ from pathlib import Path
 from z3 import And, Bool, If, Implies, Ints, IntVal, Not, Or
 
 from common import ROUNDING_MODES, concrete_values, expect_counterexample, prove, z3_line, zmax
-from state_anchor_definitions import STATE_SCHEDULE_HELPERS_ANCHORS
+from state_anchor_definitions_graduated import STATE_SCHEDULE_HELPERS_ANCHORS
 from state_helper_replay import check_anchors, replay
 
 
