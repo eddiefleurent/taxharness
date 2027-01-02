@@ -1,3 +1,4 @@
+import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
 import { taxParamsFor } from "../core/params.js";
 import type { FilingStatus, TaxReturnInputDraft } from "../core/schemas.js";
@@ -60,6 +61,19 @@ export function standardDeductionSteps(t: LineTrace, input: StatusedInput, fed: 
       ? [t.step("std-disaster", "1040.12.standard.disaster", "Form 4684", DISASTER_LOSS_LABEL, [], breakdown.disasterLossCents)]
       : []),
   ];
+}
+
+export function nonItemizerCharitableWorksheet(input: StatusedInput, fed: Federal1040Result) {
+  const deductionCents = fed.obbbDeductions?.nonItemizerCharitableDeductionCents ?? 0;
+  if (deductionCents <= 0) return undefined;
+  const params = returnParams(input);
+  const charityCapCents = params.federal.obbbDeductions?.[params.filingStatus]?.charityCap ?? 0;
+  const { line, applyRationalRate } = makeLineMath(fed.roundingMode);
+  const agiLimitCents = applyRationalRate(Math.max(0, fed.agiCents), 3n, 5n);
+  const cashCharityCents =
+    fed.obbbDeductions?.nonItemizerCharitableCashCents ??
+    line(input.obbbDeductions?.nonItemizerCharitableCashCents || (input.scheduleA?.charitableCashCents ?? 0));
+  return { cashCharityCents, charityCapCents, agiLimitCents, deductionCents };
 }
 
 export function seniorWorksheet(input: StatusedInput, fed: Federal1040Result) {

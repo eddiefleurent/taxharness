@@ -354,7 +354,7 @@ def _ordered() -> dict[str, list[str]]:
             "seniorDeductionCents = n * linearPhaseoutCents({",
             "autoLoanInterestDeductionCents = applyStepPhaseout(line(obbb?.qualifiedAutoLoanInterestCents ?? 0), magiCents, cfg.auto, true);",
             'if (deductionUsed === "standard" && cfg.charityCap > 0) {',
-            "nonItemizerCharitableDeductionCents = Math.min(\n        line(obbb?.nonItemizerCharitableCashCents || fallbackCharitableCashCents),\n        cfg.charityCap,\n        applyRationalRate(Math.max(0, agiCents), 3n, 5n),\n      );",
+            "nonItemizerCharitableCashCents = line(obbb?.nonItemizerCharitableCashCents || fallbackCharitableCashCents);\n      nonItemizerCharitableDeductionCents = Math.min(\n        nonItemizerCharitableCashCents,\n        cfg.charityCap,\n        applyRationalRate(Math.max(0, agiCents), 3n, 5n),\n      );",
         ],
         "src/tax/core/social-security.ts": [
             "single: { baseCents: 2_500_000, adjustedBaseCents: 3_400_000, isMfs: false },",
