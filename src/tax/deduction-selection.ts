@@ -333,7 +333,6 @@ export function selectDeductions(
   );
   const stateScheduleA = stateScheduleAComponents && {
     ...stateScheduleAComponents,
-    ...(input.scheduleA && { enteredCharitableCashCents: line(input.scheduleA.charitableCashCents) }),
     qualifiedDisasterLossCents: disaster,
     casualtyLossBeforeFloorCents: form4684?.line16RemainingPersonalLossCents ?? 0,
     casualtyAndTheftLossCents: totalForm4684ItemizedCents,
