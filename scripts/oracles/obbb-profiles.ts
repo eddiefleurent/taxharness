@@ -83,7 +83,7 @@ const profiles = {
   salt_mfs_phaseout: { ...single(270_000), filingStatus: "mfs", scheduleA: salt(19_000, 8_500, 9_000) },
   qbi_schedule_c: { ...single(93_000), scheduleCNetProfitCents: dollars(48_000) },
   qbi_small_active_business: { ...single(105_000), scheduleCNetProfitCents: dollars(1_200) },
-  qbi_wage_limit_phase_in: { ...single(191_000), scheduleCNetProfitCents: dollars(90_000), qbiW2WagesCents: dollars(10_000) },
+  qbi_wage_limit_phase_in: { ...single(155_000), scheduleCNetProfitCents: dollars(90_000), qbiW2WagesCents: dollars(10_000) },
   ctc_odc_full: { ...joint(94_000, 68_500), federalDependentCredits: dependents(10, 17) },
   ctc_odc_phaseout: { ...joint(229_000, 188_500), federalDependentCredits: dependents(10, 17) },
   ctc_refundable: { ...joint(10_025, 0), federalDependentCredits: dependents(8), earnedIncomeCredit: { qualifyingChildrenCount: 1 } },
