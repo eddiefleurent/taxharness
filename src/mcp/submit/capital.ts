@@ -7,6 +7,7 @@ import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "../
 import { isCorrectedDraftRecord, reconcileCrossBatchKind, withCorrectedDedupKey } from "../../pipeline/draft-lifecycle-merge.js";
 import { carryDroppedLotWithholding, LOT_WITHHOLDING_CONFLICT_MESSAGE } from "../../pipeline/lot-withholding-merge.js";
 import { maskedLotMatcher } from "../../pipeline/masked-lot-key.js";
+import { canonicalRecipientName } from "../../pipeline/owner.js";
 import { RECORD_KEYS, uniqueId } from "../../pipeline/return-merge.js";
 import type { CapitalLot } from "../../tax/core/schemas.js";
 
@@ -106,6 +107,7 @@ export function mergeSubmittedLots(
   const existingVerifiedCount = new Map<string, number>();
   const existingProvSlots = new Map<string, { slots: number[]; head: number }>();
   const existingOwnerlessProvSlots = new Map<string, { slots: number[]; head: number }>();
+  const existingOwnerlessVerifiedSlots = new Map<string, { slots: number[]; head: number }>();
   const existingLegacyProvSlots = new Map<string, { slots: number[]; head: number }>();
   const existingLegacyOwnerlessProvSlots = new Map<string, { slots: number[]; head: number }>();
   const existingProvenancesByKey = new Map<string, Set<string | null>>();
@@ -118,7 +120,12 @@ export function mergeSubmittedLots(
     const exactKey = submittedLotKey(row);
     const foldedKey = foldedKeyOf(row);
     const replayKey = existingReplayKeys[slot] ?? foldedKey;
-    if (hasVerifiedLotIdentity(row)) existingVerifiedCount.set(exactKey, (existingVerifiedCount.get(exactKey) ?? 0) + 1);
+    if (hasVerifiedLotIdentity(row)) {
+      existingVerifiedCount.set(exactKey, (existingVerifiedCount.get(exactKey) ?? 0) + 1);
+      if (row.owner === undefined && (!row.ownerHint || row.ownerHint === "unknown")) {
+        pushSlot(existingOwnerlessVerifiedSlots, replayKey, slot);
+      }
+    }
     const prov = lotProvenancePrefix(row.id);
     if (prov !== null) {
       pushSlot(existingProvSlots, JSON.stringify([prov, replayKey]), slot);
@@ -188,10 +195,35 @@ export function mergeSubmittedLots(
       if (claimSlot(existingProvSlots, plan.incomingProv, entry.replayKey) >= 0) entry.isSameDocReplay = true;
     }
   }
+  const claimVerifiedOwnerlessSlot = (lotKey: string, incomingLot: CapitalLot): number => {
+    const entry = existingOwnerlessVerifiedSlots.get(lotKey);
+    if (!entry) return -1;
+    const inRecip = incomingLot.recipientName?.trim() ? canonicalRecipientName(incomingLot.recipientName) : undefined;
+    for (let i = entry.head; i < entry.slots.length; i++) {
+      const slot = entry.slots[i];
+      if (slot === undefined || claimedExisting[slot]) continue;
+      const exLot = rows[slot];
+      const exRecip = exLot?.recipientName?.trim() ? canonicalRecipientName(exLot.recipientName) : undefined;
+      if (exRecip !== undefined && inRecip !== undefined && exRecip !== inRecip) continue;
+      claimedExisting[slot] = 1;
+      return slot;
+    }
+    return -1;
+  };
   for (const plan of statePlans) {
     for (const entry of plan.entries) {
       if (entry.isSameDocReplay || entry.row.owner === undefined) continue;
       const slot = claimSlot(existingOwnerlessProvSlots, plan.incomingProv, replayKeyOf(stripOwner(entry.row)));
+      if (slot < 0) continue;
+      entry.isSameDocReplay = true;
+      const current = rows[slot];
+      if (current !== undefined) rows[slot] = { ...current, owner: entry.row.owner };
+    }
+  }
+  for (const plan of statePlans) {
+    for (const entry of plan.entries) {
+      if (entry.isSameDocReplay || entry.row.owner === undefined || !hasVerifiedLotIdentity(entry.row)) continue;
+      const slot = claimVerifiedOwnerlessSlot(replayKeyOf(stripOwner(entry.row)), entry.row);
       if (slot < 0) continue;
       entry.isSameDocReplay = true;
       const current = rows[slot];

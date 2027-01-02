@@ -39,7 +39,7 @@ function endsWithTokens(tokens: readonly string[], suffix: readonly string[]): b
   return suffix.every((token, index) => tokens[offset + index] === token);
 }
 
-function namesMatch(recipient: string, candidate: string): boolean {
+export function namesMatch(recipient: string, candidate: string): boolean {
   const a = recipient.trim().toLowerCase();
   const b = candidate.trim().toLowerCase();
   if (a === b) return true;
@@ -62,6 +62,36 @@ function namesMatch(recipient: string, candidate: string): boolean {
     return Boolean(commaSide && commaSide.given[0] === otherSide[0] && endsWithTokens(otherSide, commaSide.surname));
   }
   return left[0] === right[0] && left[left.length - 1] === right[right.length - 1];
+}
+
+const PII_RECIPIENT_TOKEN_RE = /^<[a-z][a-z0-9_]*_[a-f0-9]{8}>$/;
+
+export function recipientNameBucketKeys(name: string): string[] {
+  const keys: string[] = [];
+  const comma = parseCommaName(name);
+  if (comma) {
+    const first = comma.given[0];
+    const last = comma.surname.at(-1);
+    if (first && last) keys.push(`${first}\u0000${last}`);
+  }
+  const tokens = nameTokens(name);
+  if (tokens.length >= 2) {
+    const first = tokens[0];
+    const last = tokens.at(-1);
+    const key = first && last ? `${first}\u0000${last}` : undefined;
+    if (key && !keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
+export function canonicalRecipientName(name: string): string {
+  const collapsed = name.trim().replace(/\s+/g, " ").toLowerCase();
+  if (PII_RECIPIENT_TOKEN_RE.test(collapsed)) return collapsed;
+  const comma = parseCommaName(name);
+  if (comma) return [...comma.given, ...comma.surname].join(" ");
+  const tokens = nameTokens(name);
+  if (tokens.length >= 2) return tokens.join(" ");
+  return collapsed;
 }
 
 export function ownerForRecipient(

@@ -24,7 +24,6 @@ import {
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { FilingStatus } from "../../tax/core/schemas.js";
 import { hasExplicitSummaryEvidence } from "../multi-account-summary.js";
-import { ownerForRecipient } from "../owner.js";
 import type { PageStageResult, W2OwnerHints } from "../types.js";
 import { reconcileNativeBrokerSales } from "./native-1099-b.js";
 import { hasEducationHealth, mapNativeEducationHealth } from "./native-education-health.js";
@@ -35,11 +34,13 @@ import { collectDocumentPriorTaxYears, isNativePriorYear1040Candidate, nativePri
 import {
   hasPrintedValues,
   mapNativeRecords,
+  matchedJointCapableOwner,
   type NativeIdentity,
   type NativeSummaryIdentity,
   nativeIdentities,
   recordUncertainOwner,
   resolveIndividualOwner,
+  resolveRecordOwnerMeta,
   type UncertainOwnerNotice,
 } from "./native-record-map.js";
 import { hasSpecialForms, mapNativeSpecialForms } from "./native-special-forms.js";
@@ -57,18 +58,9 @@ export function nativeRecordIsSummary(record: object): boolean {
 }
 
 export function collectNativeRecordMeta(record: object, owners: WeakMap<object, string>, summaryFlags: WeakMap<object, boolean>): void {
-  const ownerHint = nativeIdentities.get(record)?.ownerHint;
-  if (ownerHint) owners.set(record, ownerHint.trim().toLowerCase());
+  const owner = resolveRecordOwnerMeta(record);
+  if (owner) owners.set(record, owner);
   if (nativeRecordIsSummary(record)) summaryFlags.set(record, true);
-}
-
-function matchedRecipientOwner(
-  row: { recipientName?: string; ownerHint?: string },
-  hints: W2OwnerHints | undefined,
-): "primary" | "spouse" | "joint" | undefined {
-  const ownership = ownerForRecipient(row.recipientName, hints, row.ownerHint);
-  if (!ownership.uncertain) return ownership.owner;
-  return row.ownerHint === "spouse" || row.ownerHint === "joint" ? row.ownerHint : undefined;
 }
 
 export { isNativePriorYear1040Candidate, nativePriorReturnSummary };
@@ -138,7 +130,7 @@ export function nativePageRecords(
       ...row,
       id: recId,
       payer,
-      owner: matchedRecipientOwner(row, hints),
+      owner: matchedJointCapableOwner(row, hints),
       state: st?.state ?? null,
       box17StateWithholdingCents: st?.stateTaxWithheldCents ?? null,
     });
@@ -149,7 +141,7 @@ export function nativePageRecords(
     box2aCapitalGainDistCents: row.box2aCapitalGainDistributionsCents,
     section199aDividendsCents: row.box5Section199aDividendsCents,
     exemptInterestDividendsCents: row.box12ExemptInterestDividendsCents,
-    owner: matchedRecipientOwner(row, hints),
+    owner: matchedJointCapableOwner(row, hints),
     state: st?.state ?? null,
     box16StateWithholdingCents: st?.stateTaxWithheldCents ?? null,
   }));
