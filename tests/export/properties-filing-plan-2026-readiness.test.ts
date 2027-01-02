@@ -89,14 +89,7 @@ function otherStateCreditDraft(code: "CA" | "NY"): TaxReturnInputDraft {
   };
 }
 
-const BLOCKING_PARAMS_BY_STATE = {
-  OR: [],
-  AR: [],
-  CA: [],
-  ID: ["ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"],
-  MD: [],
-  MI: ["MI_SENIOR_INVESTMENT_CAP_2026_ESTIMATE"],
-} as const;
+const BLOCKING_PARAMS_BY_STATE = { OR: [], AR: [], CA: [], ID: ["ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"], MD: [], MI: [] } as const;
 
 describe("per-return 2026 readiness", () => {
   it("requires only Form 1040 for a simple W-2 return in a no-income-tax state", () => {

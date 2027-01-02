@@ -22,13 +22,13 @@ import {
   hasUnresolvedW2Owners,
   markUnresolvedW2Owners,
 } from "../../tax/index.js";
-import { errorCode, isRecord, readFileRegularNoFollow, validateOutputDir } from "../../workspace/fs-safe.js";
+import { isRecord, readFileRegularNoFollow, validateOutputDir } from "../../workspace/fs-safe.js";
 import { attachBlockerFieldPaths } from "../core/input-diagnostics.js";
 import { validationHintFields } from "../core/parse-input.js";
 import { LEGACY_FILED_VALUE_KEYS, toolResult } from "../core/result.js";
 import { extractionReviewReasons, pendingExtractionReviews } from "../core/review-queue.js";
 import { collectCallerLabels, createDiagnosticSanitizer, sanitizeDiagnostics, sanitizeIssues } from "../core/sanitize.js";
-import { rollbackWrittenFiles, type WrittenFile, writePdfExclusive } from "../io/local-fs.js";
+import { formatWriteError, rollbackWrittenFiles, type WrittenFile, writePdfExclusive } from "../io/local-fs.js";
 import { clarifyAmendmentAdvisory } from "./amend-advisory.js";
 import { amendmentSchema, applyAmendFilerToFederal, applyAmendFilerToState, parseAmendFiler } from "./amend-filer.js";
 import { AMENDMENT_HINT } from "./amend-hint.js";
@@ -341,10 +341,12 @@ export async function amendReturn(
     if (isTemplateFailureError(error)) {
       return toolResult({ error: templateErrorMessage("Required official IRS PDF template is missing or invalid locally.") }, true);
     }
-    const code = errorCode(error);
-    if (code === "EEXIST") return toolResult({ error: "Output file already exists in outputDir; refusing to overwrite." }, true);
-    if (code === "ELOOP") return toolResult({ error: "Symlink rejected while writing amendment output." }, true);
-    if (code === "EACCES" || code === "EPERM") return toolResult({ error: "Permission denied writing amendment output." }, true);
+    const writeErr = formatWriteError(error, {
+      target: "amendment output",
+      existsHint: "Output file already exists in outputDir; refusing to overwrite.",
+      fallback: "",
+    });
+    if (writeErr !== "") return toolResult({ error: writeErr }, true);
     if (error instanceof z.ZodError) {
       return toolResult(
         {
