@@ -156,7 +156,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const povertyCreditCents = math.applyRationalRate(poverty.earnedIncomeCents, 5n, 100n);
     const residentPovertyCents = poverty.residentQualifies ? povertyCreditCents : 0;
     const afterStateCredits = (bracketCents: number, grossCents: number, eicCents: number, statePovertyCents: number) => {
-      const worksheetTaxCents = input.taxYear === 2026 ? bracketCents : 0;
+      const worksheetTaxCents = input.taxYear === 2026 ? bracketCents : input.taxYear === 2025 ? grossCents : 0;
       const careRefundCents = cdccRefundable ? Math.max(0, sumSafeCents([cdccCents, -worksheetTaxCents])) : 0;
       const careAgainstTaxCents = sumSafeCents([cdccCents, -careRefundCents]);
       return {

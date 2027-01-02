@@ -1,0 +1,87 @@
+import { expect, it } from "vitest";
+import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+import { runProperty } from "../helpers/property-harness.js";
+
+const wages = (dollars: number) => [
+  { id: "w", owner: "primary" as const, employer: "Employer", box1WagesCents: dollars * 100, box2FedWithheldCents: 0 },
+];
+
+const dependent = {
+  primaryTin: "work_ssn" as const,
+  specialSituations: false,
+  dependents: [{ age: 3, qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" as const }],
+};
+
+it("allows NY MFS child care only with the lived-apart fact", () => {
+  runProperty({
+    name: "NY MFS IT-216 eligibility",
+    runs: 24,
+    baseSeed: 0x213216,
+    generate: (rng) => ({ taxYear: rng.pick([2025, 2026] as const), hundreds: rng.int(1, 30) }),
+    check: ({ taxYear, hundreds }) => {
+      const draft: TaxReturnInputDraft = {
+        taxYear,
+        filingStatus: "mfs",
+        state: "NY",
+        w2s: wages(15_000),
+        federalDependentCredits: dependent,
+        dependentCareQualifyingPersons: 1,
+        dependentCareExpensesCents: hundreds * 10_000,
+      };
+      const credit = (extra: Partial<TaxReturnInputDraft>) =>
+        calculateReturn({ ...draft, ...extra }).state.lines.find((line) => line.line === "64")?.amountCents ?? 0;
+      expect(credit({})).toBe(0);
+      expect(credit({ mfsLivedApartAllYear: false })).toBe(0);
+      expect(credit({ mfsLivedApartAllYear: true })).toBe(hundreds * (taxYear === 2025 ? 3_850 : 5_500));
+      expect(credit({ mfsLivedApartAllYear: true, dependentCareExpensesCents: 0 })).toBe(0);
+    },
+  });
+});
+
+it("does not refund 2025 Maryland care credit already covered by tax before EITC", () => {
+  runProperty({
+    name: "MD Worksheet 21B lines 2–4",
+    runs: 24,
+    baseSeed: 0x50221b,
+    generate: (rng) => rng.int(0, 30),
+    check: (hundreds) => {
+      const { state } = calculateReturn({
+        taxYear: 2025,
+        filingStatus: "single",
+        state: "MD",
+        w2s: wages(18_000),
+        federalDependentCredits: dependent,
+        earnedIncomeCredit: { qualifyingChildrenCount: 1, meetsAgeAndResidencyRules: true, allRequiredSsnsValidForEmployment: true },
+        dependentCareQualifyingPersons: 1,
+        dependentCareExpensesCents: hundreds * 10_000,
+      });
+      const bracketTax = state.lines.find((line) => line.line === "21")?.amountCents ?? 0;
+      const eitcRefund = Math.max(0, 194_760 - bracketTax);
+      expect(bracketTax).toBeGreaterThan(7_200);
+      expect(state.refundableCreditsCents).toBe(eitcRefund + 35_000);
+    },
+  });
+});
+
+it("allows Massachusetts 2026 charitable gifts without the federal floor", () => {
+  runProperty({
+    name: "MA TIR 26-4 section 70425 nonconformity",
+    runs: 24,
+    baseSeed: 0x2670425,
+    generate: (rng) => ({ income: rng.int(45_000, 150_000), gift: rng.int(0, 5_000) }),
+    check: ({ income, gift }) => {
+      const draft: TaxReturnInputDraft = {
+        taxYear: 2026,
+        filingStatus: "single",
+        state: "MA",
+        w2s: wages(income),
+        scheduleA: { mortgageInterestCents: 2_000_000, charitableCashCents: gift * 100 },
+      };
+      const { state } = calculateReturn(draft);
+      const baseline = calculateReturn({ ...draft, scheduleA: { ...draft.scheduleA, charitableCashCents: 0 } }).state;
+      expect(state.maCharitableDeductionAllowedCents ?? 0).toBe(gift * 100);
+      expect(baseline.totalTaxCents - state.totalTaxCents).toBe(gift * 5);
+    },
+  });
+});

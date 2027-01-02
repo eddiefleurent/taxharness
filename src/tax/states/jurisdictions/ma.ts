@@ -1,4 +1,4 @@
-import { d } from "../../core/index.js";
+import { d, taxParamsFor } from "../../core/index.js";
 import type { Rational } from "../../core/money.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, RoundingMode, TaxYear } from "../../core/schemas.js";
@@ -17,6 +17,7 @@ import {
   taxableAfter,
 } from "../brackets.js";
 import { maSeniorCircuitBreakerWarnings } from "../credit-advisory-warnings.js";
+import { cappedCharitableDeductionCents } from "../itemized-deductions.js";
 import { daysInTaxYear, resolvePartYearResidentDays } from "../move-dates.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
@@ -116,9 +117,16 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
       sumSafeCents([subtraction, refund.cents, ssSubtractionCents, maCapLossOffsetCents]),
     );
     const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
-    const scheduleACharityCents = scheduleAComponents
-      ? Math.max(0, federal.charitableDeductionCents ?? scheduleAComponents.charitableDeductibleCents)
-      : 0;
+    const scheduleACharityCents =
+      input.taxYear >= 2026 && input.scheduleA
+        ? cappedCharitableDeductionCents(
+            input.scheduleA,
+            federal.agiCents,
+            0,
+            taxParamsFor(input.taxYear, input.filingStatus, isQss(input)),
+            math,
+          ).charitableDeductibleCents
+        : Math.max(0, federal.charitableDeductionCents ?? scheduleAComponents?.charitableDeductibleCents ?? 0);
     const nonItemizerCharityCents = input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0;
     const charitableDeductionCents = input.taxYear >= 2023 ? (input.scheduleA ? scheduleACharityCents : nonItemizerCharityCents) : 0;
     const blindCount = Number(input.primaryBlind === true) + Number(isJointSpouseReturn(input) && input.spouseBlind === true);
