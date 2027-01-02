@@ -39,6 +39,7 @@ export const STATE_SHARED_TARGETS = [
   "src/tax/states/casualty-loss.ts",
   "src/tax/states/community-property.ts",
   "src/tax/states/dependent-care-benefits.ts",
+  "src/tax/states/pre-obbba-dependent-care.ts",
   "src/tax/states/itemized-deductions.ts",
   "src/tax/states/move-dates.ts",
   "src/tax/states/muni-interest.ts",
