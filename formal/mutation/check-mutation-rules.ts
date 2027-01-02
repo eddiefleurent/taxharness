@@ -7,9 +7,17 @@ import { parseSourceFile, selectTargetConstants, selectTargetFunctions } from ".
 import * as generator from "./mutants.ts";
 import { assertSupportedBun } from "./bun-version.ts";
 import { readClaimFinds } from "./claim-finds.ts";
-import { changeRoot, mergeBase, runMainsJudge, withTree } from "./main-judge.ts";
+import { changeRoot, isDelegatedJudge, mergeBase, runMainsJudge, withTree } from "./main-judge.ts";
 import type { MutationTarget } from "./mutation-targets.ts";
-import { compareRules, disprovedClaimErrors, type HeadFacts, type LimitSnapshot, type ModuleSnapshot, type TreeSnapshot } from "./mutation-rules.ts";
+import {
+  canUseFastPath,
+  compareRules,
+  disprovedClaimErrors,
+  type HeadFacts,
+  type LimitSnapshot,
+  type ModuleSnapshot,
+  type TreeSnapshot,
+} from "./mutation-rules.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT = "formal/mutation/check-mutation-rules.ts";
@@ -19,6 +27,31 @@ const GUARD_TESTS = ["harmless-claims", "mutation-rules", "pr-plan", "pr-check-l
 );
 
 type Generator = typeof generator;
+
+interface ParsedTarget {
+  readonly source: string;
+  readonly sf: ReturnType<typeof parseSourceFile>;
+}
+
+function gitLines(root: string, args: readonly string[]): string[] | null {
+  const run = spawnSync("git", ["-c", "core.quotepath=false", ...args], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (run.error !== undefined || run.status !== 0 || typeof run.stdout !== "string") return null;
+  const out = run.stdout.trim();
+  return out.length === 0 ? [] : out.split("\n").filter((line) => line.length > 0);
+}
+
+function changedFiles(root: string, base: string): string[] | null {
+  const tracked = gitLines(root, ["diff", "--no-renames", "--name-only", base]);
+  if (tracked === null) return null;
+  const untracked = gitLines(root, ["ls-files", "--others", "--exclude-standard"]);
+  if (untracked === null) return null;
+  return [...new Set([...tracked, ...untracked])];
+}
 
 async function load(root: string, rel: string): Promise<Record<string, unknown>> {
   const module: Record<string, unknown> = await import(path.join(root, "formal/mutation", rel));
@@ -53,12 +86,13 @@ function isZodSchema(text: string): boolean {
   return /^z\s*\.\s*\w+\(/.test(text.trim());
 }
 
-async function loadTree(root: string): Promise<TreeSnapshot> {
+async function loadTree(root: string, parsed?: Map<string, ParsedTarget>): Promise<TreeSnapshot> {
   const targets = pick<readonly MutationTarget[]>(await load(root, "mutation-targets.ts"), "mutation-targets.ts", "MUTATION_TARGETS");
   const modules = new Map<string, ModuleSnapshot>();
   for (const target of targets) {
     const source = readFileSync(path.join(root, target.rel), "utf8");
     const sf = parseSourceFile(target.rel, source);
+    parsed?.set(target.rel, { source, sf });
     const { discovered } = selectTargetFunctions(target.rel, source, target.excludeFunctions, sf);
     const constants = selectTargetConstants(target.rel, source, target.excludeConstants, sf);
     modules.set(target.rel, {
@@ -70,15 +104,23 @@ async function loadTree(root: string): Promise<TreeSnapshot> {
   return { limits: await loadLimits(root), modules };
 }
 
-function mutantKeys(from: Generator, root: string, targets: Iterable<MutationTarget>): string[] {
-  return [...targets].flatMap((target) =>
-    from
-      .generateMutants(target.rel, readFileSync(path.join(root, target.rel), "utf8"), target.excludeFunctions, {
+function mutantKeys(
+  from: Generator,
+  root: string,
+  targets: Iterable<MutationTarget>,
+  parsed?: ReadonlyMap<string, ParsedTarget>,
+): string[] {
+  return [...targets].flatMap((target) => {
+    const cached = parsed?.get(target.rel);
+    const source = cached?.source ?? readFileSync(path.join(root, target.rel), "utf8");
+    return from
+      .generateMutants(target.rel, source, target.excludeFunctions, {
         excludeConstants: target.excludeConstants,
         categories: from.resolveTargetCategories(target),
+        existingSf: cached?.sf,
       })
-      .map(from.equivalenceKey),
-  );
+      .map(from.equivalenceKey);
+  });
 }
 
 function sourceFiles(root: string): string[] {
@@ -98,11 +140,15 @@ function findHomes(root: string, files: readonly string[], names: ReadonlySet<st
   return homes;
 }
 
-async function headFacts(main: TreeSnapshot, head: TreeSnapshot): Promise<HeadFacts> {
+async function headFacts(
+  main: TreeSnapshot,
+  head: TreeSnapshot,
+  parsed?: ReadonlyMap<string, ParsedTarget>,
+): Promise<HeadFacts> {
   const files = sourceFiles(ROOT);
   const targets = [...head.modules.values()].map((module) => module.target);
   const claims = new Set(Object.keys(pick<Record<string, string>>(await load(ROOT, "equivalent-mutants.ts"), "equivalent-mutants.ts", "EQUIVALENT_MUTANTS")));
-  const keys = mutantKeys(generator, ROOT, targets);
+  const keys = mutantKeys(generator, ROOT, targets, parsed);
   const own = changeRoot(ROOT);
   let missingMutants: string[] = [];
   if (own !== ROOT) {
@@ -230,17 +276,44 @@ async function main(): Promise<number> {
   const delegated = await runMainsJudge(ROOT, SCRIPT, baseRef, process.argv.slice(2));
   if (delegated !== null) return delegated;
   const base = mergeBase(ROOT, baseRef);
-  const before = await withTree(ROOT, base, null, loadTree);
-  const head = await loadTree(ROOT);
-  const facts = await headFacts(before, head);
+  const own = changeRoot(ROOT);
   const findsDir = argValue("--finds");
-  const finds = readClaimFinds(findsDir === undefined ? undefined : path.resolve(changeRoot(ROOT), findsDir));
+  const finds = readClaimFinds(findsDir === undefined ? undefined : path.resolve(own, findsDir));
+  const changed = changedFiles(ROOT, base);
+  const headTargets = pick<readonly MutationTarget[]>(await load(ROOT, "mutation-targets.ts"), "mutation-targets.ts", "MUTATION_TARGETS");
+  const delegatedJudge = isDelegatedJudge();
+  if (changed !== null && canUseFastPath(changed, headTargets, own, ROOT, delegatedJudge)) {
+    const claims =
+      finds.length > 0
+        ? new Set(Object.keys(pick<Record<string, string>>(await load(ROOT, "equivalent-mutants.ts"), "equivalent-mutants.ts", "EQUIVALENT_MUTANTS")))
+        : new Set<string>();
+    const errors = [
+      ...disprovedClaimErrors(finds, claims),
+      ...(await planErrors(own)),
+      ...(await guardTestErrors(own, base)),
+    ];
+    for (const error of errors) console.error(`RULE: ${error}`);
+    console.log(
+      `rules: fast path (${changed.length} changed file(s), no formal/mutation or target edits compared with ${base.slice(0, 8)}); ` +
+        `${finds.length} nightly find(s) read`,
+    );
+    if (errors.length > 0) {
+      console.log(`FAIL rules: ${errors.length} problem(s)`);
+      return 1;
+    }
+    console.log("RESULT ok");
+    return 0;
+  }
+  const before = await withTree(ROOT, base, null, (dir) => loadTree(dir));
+  const headParsed = new Map<string, ParsedTarget>();
+  const head = await loadTree(ROOT, headParsed);
+  const facts = await headFacts(before, head, headParsed);
   const errors = [
     ...compareRules(before, head, facts),
     ...disprovedClaimErrors(finds, facts.claims),
-    ...(await planErrors(changeRoot(ROOT))),
-    ...(changeRoot(ROOT) === ROOT ? [] : manifestErrors()),
-    ...(await guardTestErrors(changeRoot(ROOT), base)),
+    ...(await planErrors(own)),
+    ...(own === ROOT ? [] : manifestErrors()),
+    ...(await guardTestErrors(own, base)),
   ];
   for (const error of errors) console.error(`RULE: ${error}`);
   console.log(

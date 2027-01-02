@@ -256,7 +256,7 @@ describe("reusing a finished proof", () => {
       "TAXHARNESS_PROOF_CACHE: read-write",
       'run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"',
     ]);
-    expect(ci).toMatch(/if: matrix\.lane == 'checks'\n\s+run: echo "TAXHARNESS_PROOF_CACHE/);
+    expect(ci).toMatch(/if: matrix\.lane == 'checks' && needs\.pr-plan\.outputs\.run_z3 != 'false'\n\s+run: echo "TAXHARNESS_PROOF_CACHE/);
     expect(ci).toMatch(/name: Reuse finished Z3 proofs\n\s+run: echo "TAXHARNESS_PROOF_CACHE/);
     expect(ci).toMatch(/if: steps\.check-needed\.outputs\.needed == 'true'\n\s+run: echo "TAXHARNESS_PROOF_CACHE/);
     expect(readFileSync(".github/workflows/formal-nightly.yml", "utf8")).not.toContain("TAXHARNESS_PROOF_CACHE");
