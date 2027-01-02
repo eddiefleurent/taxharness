@@ -31,7 +31,7 @@ import { printedWashSaleCents } from "./wash-sale-helpers.js";
 
 export const RECONCILE_EQUITY_COMP_TOOL: McpToolDefinition = {
   name: "taxharness_reconcile_equity_comp",
-  title: "Reconcile equity comp",
+  title: "Equity comp",
   description: "RSU/ESPP/ISO/NSO; esppOrdinaryIncomeCents/basisReductionCents",
   inputSchema: {
     type: "object",
@@ -48,13 +48,13 @@ export const RECONCILE_EQUITY_COMP_TOOL: McpToolDefinition = {
 
 export const FILL_WALLET_BASIS_TOOL: McpToolDefinition = {
   name: "taxharness_fill_wallet_basis",
-  title: "Fill 1099-DA wallet basis",
+  title: "Wallet basis",
   description: "FIFO/HIFO 1099-DA wallet basis",
   inputSchema: {
     type: "object",
     properties: {
       input: COMPACT_TAX_INPUT_PROPERTY,
-      method: { type: "string", enum: ["fifo", "hifo"] },
+      method: { enum: ["fifo", "hifo"] },
       specificIds: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } },
       intent: INTENT_SCHEMA_PROPERTY,
     },
@@ -66,7 +66,7 @@ export const FILL_WALLET_BASIS_TOOL: McpToolDefinition = {
 
 export const INSPECT_WASH_SALES_TOOL: McpToolDefinition = {
   name: "taxharness_inspect_wash_sales",
-  title: "Inspect wash-sale chains",
+  title: "Wash sales",
   description: "Wash sales, deferred basis, IRA",
   inputSchema: {
     type: "object",

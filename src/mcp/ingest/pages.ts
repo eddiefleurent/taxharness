@@ -27,7 +27,7 @@ export const PDF_PAGES_SCHEMA = {
   type: "object",
   description: "PDF triage first for documentId; read/render",
   properties: {
-    mode: { type: "string", enum: ["triage", "read", "render"] },
+    mode: { enum: ["triage", "read", "render"] },
     documentId: { type: "string", maxLength: 100 },
     pageNumber: { type: "integer", minimum: 1, maximum: PAGE_LIMIT },
     firstPage: { type: "integer", minimum: 1, maximum: PAGE_LIMIT },
@@ -35,7 +35,6 @@ export const PDF_PAGES_SCHEMA = {
     offset: { type: "integer", minimum: 0 },
   },
   required: ["mode"],
-  additionalProperties: false,
 };
 
 const FILED_RETURN_TITLES: ReadonlyArray<readonly [string, readonly string[]]> = [

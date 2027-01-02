@@ -54,7 +54,7 @@ export const COMPACT_TAX_INPUT_OBJECT_SCHEMA = {
   additionalProperties: false,
 };
 
-export const DETAIL_SCHEMA_PROPERTY = { type: "string", enum: ["compact", "full"], default: "compact" };
+export const DETAIL_SCHEMA_PROPERTY = { enum: ["compact", "full"] };
 
 export const RECEIPTS_INPUT_SCHEMA = {
   type: "object",

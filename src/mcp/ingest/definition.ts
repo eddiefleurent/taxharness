@@ -6,18 +6,17 @@ import { PDF_PAGES_SCHEMA } from "./pages.js";
 
 export const LOCAL_INGEST_TOOL: McpToolDefinition = {
   name: "taxharness_ingest_files",
-  title: "Ingest local files",
-  description: "Local imports: CSV/XLS/XLSX/TXF/JSON uploads; PDF extraction (pdfPages)",
+  description: "Local imports: CSV/XLS/XLSX/TXF/JSON uploads; PDF pdfPages",
   inputSchema: {
     type: "object",
     properties: {
       pdfPages: PDF_PAGES_SCHEMA,
       paths: { type: "array", items: { type: "string" } },
       directories: { type: "array", items: { type: "string" } },
-      recursive: { type: "boolean", default: true },
+      recursive: { type: "boolean" },
       taxYear: { type: "integer", enum: [...TAX_YEARS] },
-      txfReferenceProfile: { type: "string", enum: ["v042", "alternate-brokerage"] },
-      filingStatus: { type: "string", enum: ["single", "mfj", "hoh", "mfs"] },
+      txfReferenceProfile: { enum: ["v042", "alternate-brokerage"] },
+      filingStatus: { enum: ["single", "mfj", "hoh", "mfs"] },
       state: { type: "string" },
       primaryNames: OWNER_NAMES_SCHEMA,
       spouseNames: OWNER_NAMES_SCHEMA,
@@ -26,7 +25,7 @@ export const LOCAL_INGEST_TOOL: McpToolDefinition = {
       expectedRevision: { type: "integer" },
       outputPath: { type: "string" },
       includeInput: { type: "boolean" },
-      dryRun: { type: "boolean", default: false },
+      dryRun: { type: "boolean" },
       intent: INTENT_SCHEMA_PROPERTY,
     },
     additionalProperties: false,

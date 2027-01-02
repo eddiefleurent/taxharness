@@ -108,7 +108,6 @@ const EXTERNAL_INPUT_SCHEMA = {
         totalWithheldCents: INT,
       },
       required: ["agiCents", "taxableIncomeCents", "totalTaxCents", "refundOrOwedCents"],
-      additionalProperties: false,
     },
     states: {
       type: "array",
@@ -125,11 +124,9 @@ const EXTERNAL_INPUT_SCHEMA = {
           amountOwedCents: INT,
         },
         required: ["code", "totalTaxCents"],
-        additionalProperties: false,
       },
     },
   },
-  additionalProperties: false,
 };
 
 export const FILING_TOOLS: readonly McpToolDefinition[] = [
@@ -155,7 +152,7 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
       properties: {
         taxYear: INT,
         readyToFile: { type: "boolean" },
-        readinessStatus: { type: "string", enum: ["ready", "draft"] },
+        readinessStatus: { enum: ["ready", "draft"] },
         blockingReasons: REASON_ITEMS,
         manualSteps: REASON_ITEMS,
         warnings: REASON_ITEMS,
@@ -166,24 +163,13 @@ export const FILING_TOOLS: readonly McpToolDefinition[] = [
         expectedTotals: { type: "object" },
         paperPacket: { type: "object" },
       },
-      required: [
-        "taxYear",
-        "readyToFile",
-        "readinessStatus",
-        "blockingReasons",
-        "manualSteps",
-        "warnings",
-        "options",
-        "sections",
-        "expectedTotals",
-        "paperPacket",
-      ],
+      required: ["readinessStatus", "blockingReasons", "manualSteps", "warnings"],
     },
     annotations: READ_ONLY_ANNOTATIONS,
   },
   {
     name: "taxharness_reconcile_external",
-    title: "Reconcile provider totals",
+    title: "Reconcile totals",
     description: "Compare totals (default 100; 0 for exact)",
     inputSchema: {
       type: "object",

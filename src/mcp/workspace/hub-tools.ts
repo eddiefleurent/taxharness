@@ -8,7 +8,7 @@ const MUTATING = { readOnlyHint: false, destructiveHint: false, idempotentHint: 
 const WORKSPACE = { type: "string" };
 const INT = { type: "integer" };
 const BOOL = { type: "boolean" };
-const STATUS = { type: "string", enum: [...HUB_STATUSES] };
+const STATUS = { enum: [...HUB_STATUSES] };
 
 export const MANAGE_ACTIONS = [
   "create_household",
@@ -35,7 +35,7 @@ export const HUB_TOOLS: readonly McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       properties: {
-        action: { type: "string", enum: [...MANAGE_ACTIONS] },
+        action: { enum: [...MANAGE_ACTIONS] },
         householdId: WORKSPACE,
         householdLabel: WORKSPACE,
         workspace: WORKSPACE,
@@ -58,7 +58,7 @@ export const HUB_TOOLS: readonly McpToolDefinition[] = [
     description: "Archive return",
     inputSchema: {
       type: "object",
-      properties: { workspace: WORKSPACE, expectedRevision: INT, archived: { ...BOOL, default: true }, intent: INTENT_SCHEMA_PROPERTY },
+      properties: { workspace: WORKSPACE, expectedRevision: INT, archived: BOOL, intent: INTENT_SCHEMA_PROPERTY },
       required: ["workspace", "expectedRevision"],
       additionalProperties: false,
     },
@@ -82,7 +82,7 @@ export const HUB_TOOLS: readonly McpToolDefinition[] = [
       type: "object",
       properties: {
         workspace: WORKSPACE,
-        mode: { type: "string", enum: ["full", "redacted"] },
+        mode: { enum: ["full", "redacted"] },
         includeFilingPacket: BOOL,
         outputPath: WORKSPACE,
         outputDir: WORKSPACE,

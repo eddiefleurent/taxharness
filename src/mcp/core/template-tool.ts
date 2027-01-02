@@ -15,23 +15,23 @@ import { INTENT_SCHEMA_PROPERTY } from "./intent.js";
 import type { McpToolCallResult, McpToolDefinition } from "./protocol.js";
 import { toolResult } from "./result.js";
 import { resolveSchemaPath } from "./schema-path.js";
-import { READ_ONLY_ANNOTATIONS, SCHEMA_URI } from "./tool-schemas.js";
+import { DETAIL_SCHEMA_PROPERTY, READ_ONLY_ANNOTATIONS, SCHEMA_URI } from "./tool-schemas.js";
 
 const MAX_SCHEMA_FIELDS = 50;
 
 export const TEMPLATE_TOOL: McpToolDefinition = {
   name: "taxharness_template",
-  title: "Tax return template",
+  title: "Template",
   description: "Starter TaxReturnInput/fields",
   inputSchema: {
     type: "object",
     properties: {
-      taxYear: { type: "integer", enum: [...TAX_YEARS], default: 2025 },
-      filingStatus: { type: "string", enum: [...FILING_STATUSES], default: "single" },
+      taxYear: { enum: [...TAX_YEARS], default: 2025 },
+      filingStatus: { enum: [...FILING_STATUSES], default: "single" },
       state: { type: "string", default: "none" },
       includeExamples: { type: "boolean", default: true },
       fields: { type: "array", items: { type: "string" }, description: 'Paths or ["*"]' },
-      detail: { type: "string", enum: ["compact", "full"], default: "compact" },
+      detail: DETAIL_SCHEMA_PROPERTY,
       verbose: { type: "boolean" },
       raw: { type: "boolean" },
       intent: INTENT_SCHEMA_PROPERTY,
