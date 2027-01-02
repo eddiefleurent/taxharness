@@ -94,6 +94,7 @@ export {
   unusedStateEstimatedPaymentWarnings,
 } from "./client.js";
 export { gaAppliedCredits } from "./jurisdictions/ga.js";
+export { maFloorlessCharitableDeductionCents } from "./jurisdictions/ma.js";
 export { mdDependentCareQualifyingPersons } from "./jurisdictions/md-local-credits.js";
 export {
   calculateNcD400,

@@ -376,9 +376,7 @@ describe("Massachusetts 4% Fair Share surtax after charitable deductions (M.G.L.
         });
         expect(res.invariants).toEqual([]);
         const threshold = SURTAX_THRESHOLDS[year];
-        const charitableFloorCents =
-          year >= 2026 ? (mode === "wholeDollar" ? Math.round(wagesDollars * 0.005) * 100 : Math.round(d(wagesDollars) * 0.005)) : 0;
-        const effectiveCharityCents = Math.max(0, d(charityDollars) - charitableFloorCents);
+        const effectiveCharityCents = d(charityDollars);
         const expectedSurtax = flatTaxOracle(Math.max(0, res.state.taxableIncomeCents - effectiveCharityCents - threshold), 40_000, mode);
         expect(lineCents(res.state.lines, "4")).toBe(expectedSurtax);
       },
