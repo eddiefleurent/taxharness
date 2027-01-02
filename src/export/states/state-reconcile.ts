@@ -13,6 +13,7 @@ import {
 import { MD_505_2026_FIELD_OVERRIDES, MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
 import { MD_502_2026_FIELD_OVERRIDES, MD_502_FIELDS } from "./md-502-field-map.js";
 import { mtForm2FieldsForYear } from "./mt-form2-field-map.js";
+import { orFilingStatusCheckboxChecks } from "./or-field-layout.js";
 import { mtPyNrLines } from "./pynr-mountain-east-lines.js";
 import { MT_FORM2_2026_STATUS_RADIOS, MT_FORM2_SCH2_FIELDS } from "./pynr-mt-ne-field-maps.js";
 import { ga500Sch3FieldsForYear } from "./pynr-oh-ga-mi-dc-field-maps.js";
@@ -155,6 +156,9 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
 
 function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: number): StateReconciliationDescriptor {
   const is2026OrLater = (taxYear ?? 2025) >= 2026;
+  if (is2026OrLater && (spec.key === "or_40" || spec.key === "or_40p" || spec.key === "or_40n")) {
+    return { ...spec.reconcile, radios: [], checkboxes: [...(spec.reconcile.checkboxes ?? []), ...orFilingStatusCheckboxChecks(spec.key)] };
+  }
   if (spec.key === "mt_form2" && is2026OrLater) return MT_FORM2_2026_RECONCILE_DESCRIPTOR;
   if (spec.key === "md_502" && is2026OrLater) {
     return {

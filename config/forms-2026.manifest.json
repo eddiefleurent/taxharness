@@ -11,7 +11,8 @@
     "MD": { "fullYear": "Form 502", "partYear": "Form 502", "nonresident": "Form 505" },
     "MT": { "fullYear": "Form 2", "partYear": "Form 2 (Schedule II)", "nonresident": "Form 2 (Schedule II)" },
     "AR": { "fullYear": "AR1000F", "partYear": "AR1000NR", "nonresident": "AR1000NR" },
-    "GA": { "fullYear": "Form 500", "partYear": "Form 500 (Schedule 3)", "nonresident": "Form 500 (Schedule 3)" }
+    "GA": { "fullYear": "Form 500", "partYear": "Form 500 (Schedule 3)", "nonresident": "Form 500 (Schedule 3)" },
+    "OR": { "fullYear": "OR-40", "partYear": "OR-40-P", "nonresident": "OR-40-N" }
   },
   "federal": {
     "core": {
@@ -100,7 +101,10 @@
       "mt_form2": "MT",
       "ar_ar1000f": "AR",
       "ar_ar1000nr": "AR",
-      "ga_500": "GA"
+      "ga_500": "GA",
+      "or_40": "OR",
+      "or_40p": "OR",
+      "or_40n": "OR"
     },
     "creditSchedules": {},
     "amendment": {
@@ -119,7 +123,8 @@
         "md_502",
         "mt_form2",
         "ar_ar1000f",
-        "ga_500"
+        "ga_500",
+        "or_40"
       ],
       "residency": [
         "nj_1040",
@@ -136,7 +141,9 @@
         "md_505",
         "mt_form2",
         "ar_ar1000nr",
-        "ga_500"
+        "ga_500",
+        "or_40p",
+        "or_40n"
       ]
     }
   },
@@ -693,6 +700,27 @@
       "category": "state_amendment",
       "url": "https://portal.dor.ga.gov/FillableFormsV2/webpdf/examples/2026GA500X.pdf",
       "sha256": "cd49bef86c557adcd1e6fb0893009f911e48d597156f0767af4f918dc2c92f9b"
+    },
+    "or_40": {
+      "file": "states/or_40.pdf",
+      "jurisdiction": "OR",
+      "category": "state_official",
+      "url": "https://www.oregon.gov/dor/forms/FormsPubs/form-or-40_101-040_2026.pdf",
+      "sha256": "155f0c5cc66e4a8c427df7418b6eb5c514ff30419ee2113ce6431b9272243b35"
+    },
+    "or_40p": {
+      "file": "states/or_40p.pdf",
+      "jurisdiction": "OR",
+      "category": "state_official",
+      "url": "https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-p_101-055_2026.pdf",
+      "sha256": "7b9cf3f2324e587b7c481b4d7d876cfe8f375a8f432b414fe0dd4a3fbbb49be7"
+    },
+    "or_40n": {
+      "file": "states/or_40n.pdf",
+      "jurisdiction": "OR",
+      "category": "state_official",
+      "url": "https://www.oregon.gov/dor/forms/FormsPubs/form-or-40-n_101-048_2026.pdf",
+      "sha256": "d3cfad104c4d72cba64cddfe1c5a1acac838190fdd98b83b22d9a2220147d39a"
     }
   }
 }

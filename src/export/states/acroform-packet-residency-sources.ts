@@ -7,6 +7,7 @@ import {
   partYearWhen,
   state,
 } from "../acroform-packet-source-kit.js";
+import { or40nSource, or40pSource } from "./acroform-packet-or-sources.js";
 import { RESIDENCY_FORM_SOURCES_EXTRA } from "./acroform-packet-residency-sources-extra.js";
 import { GA_500_ORIGINAL_SIGNATURE, RESIDENCY_MARKERS } from "./acroform-packet-state-sources.js";
 import { AL_FORM40_FIELDS } from "./al-hi-field-maps.js";
@@ -29,7 +30,6 @@ import { IA_126_FIELDS, KS_S_PARTB_FIELDS, MO_NRI_FIELDS } from "./pynr-ia-ks-mo
 import { MI_SCHNR_FIELDS } from "./pynr-mi-dc-field-maps.js";
 import { MT_FORM2_SCH2_FIELDS, NE_1040N_SCH3_FIELDS } from "./pynr-mt-ne-field-maps.js";
 import { GA_500_SCH3_FIELDS, ga500Sch3FieldsForYear, OH_ITNRC_FIELDS } from "./pynr-oh-ga-mi-dc-field-maps.js";
-import { OR_40N_FIELDS, OR_40P_FIELDS } from "./pynr-or-field-maps.js";
 import { CO_DR0104PN_FIELDS } from "./pynr-pa-co-or-field-maps.js";
 import { MN_M1NR_FIELDS, UT_TC40B_FIELDS, WI_1NPR_FIELDS } from "./pynr-wi-mn-ut-field-maps.js";
 import { CA_540NR_FIELDS } from "./state-field-maps.js";
@@ -279,21 +279,8 @@ export const RESIDENCY_FORM_SOURCES: readonly FormSource[] = [
     ["11", "taxableIncome13"],
     ["12", "grossTax14"],
   ]),
-  state("OR", "or_40p", OR_40P_FIELDS, [
-    ["34F", "incomeAfterSubtractionsFederal"],
-    ["43", "taxableIncome"],
-    ["44", "taxWorldwide"],
-    ["45", "taxApportioned"],
-    ["55", "taxMinusStandard"],
-  ]),
-  state("OR", "or_40n", OR_40N_FIELDS, [
-    ["34F", "incomeAfterSubtractionsFederal"],
-    ["34S", "incomeAfterSubtractionsOregon"],
-    ["42", "deductionsTimesPercentage"],
-    ["45", "taxableIncome"],
-    ["46", "tax"],
-    ["56", "taxMinusStandard"],
-  ]),
+  or40pSource(2025),
+  or40nSource(2025),
   partYear("DC", "dc_d40", DC_D40_FIELDS, [
     ["Line 8", "dcAgi"],
     ["Deductions", "deduction"],
@@ -388,5 +375,10 @@ export const RESIDENCY_FORM_SOURCES: readonly FormSource[] = [
 
 export function residencyFormSourcesForYear(taxYear: number): readonly FormSource[] {
   if (taxYear < 2026) return RESIDENCY_FORM_SOURCES;
-  return RESIDENCY_FORM_SOURCES.map((entry) => (entry.key === "ga_500" ? GA_PART_YEAR_2026_SOURCE : entry));
+  const yearSources = new Map([
+    ["ga_500", GA_PART_YEAR_2026_SOURCE],
+    ["or_40p", or40pSource(taxYear)],
+    ["or_40n", or40nSource(taxYear)],
+  ]);
+  return RESIDENCY_FORM_SOURCES.map((entry) => yearSources.get(entry.key) ?? entry);
 }
