@@ -21,13 +21,19 @@ import { STATUTORY_BASELINE_STATES, verifyStatutoryApportionmentOracleState, typ
 import {
   PLAINS_MOUNTAIN_STATES, verifyPlainsMountainApportionmentOracleState, verifyPlainsMountainStateSpecificRules, type PlainsMountainState,
 } from "./state-apportionment-plains-mountain-oracle.js";
-import { COASTAL_INTERIOR_STATES, verifyCoastalInteriorApportionmentOracles } from "./state-apportionment-coastal-interior-oracle.js";
+import {
+  COASTAL_INTERIOR_STATES,
+  verifyCoastalInteriorApportionmentOracleState,
+  verifyCoastalInteriorStateSpecificInputs,
+  type CoastalInteriorState,
+} from "./state-apportionment-coastal-interior-oracle.js";
 import {
   GREAT_LAKES_SOUTHWEST_STATES, verifyGreatLakesSouthwestApportionmentOracleState, verifyGreatLakesSouthwestBoundariesAndWarnings, type GreatLakesSouthwestState,
 } from "./state-apportionment-great-lakes-southwest-oracle.js";
 import { verifyLocalTaxOracles } from "./state-local-tax-oracle.js";
 import { verifyMunicipalBondConformityOracle } from "./state-muni-bond-oracle.js";
 import { ORACLE_FILING_STATUSES, bigRational, bigRoundRatio, type FormalCellExecutionRecord } from "./state-oracle-math.js";
+import { createStateVariantRunner } from "./state-oracle-rows.js";
 import { creditFormTaxOnOtherIncome } from "./state-credit-form-oracle.js";
 import { verifyRetirementAndSocialSecurityOracles } from "./state-retirement-ss-oracle.js";
 import { verifyRatioAndOstcOracles } from "./state-ratio-and-ostc-oracle.js";
@@ -578,15 +584,10 @@ function verifyApportionmentAndOstcVectors(vectors: readonly ApportionmentOstcVe
         box17StateWithheldCents: 300_000,
       }],
     };
-    const resident = calculateReturn(baseDraft);
+    const runner = createStateVariantRunner(baseDraft);
+    const resident = runner.resident;
 
-
-    const fullYear = calculateReturn({
-      ...baseDraft,
-      partYearStates: [{ state, residency: "full_year" }],
-    });
-    const fyRow = fullYear.stateReturns?.[0];
-    assert.ok(fyRow, `missing full_year row ${trace}`);
+    const fyRow = runner.first([{ state, residency: "full_year" }]);
     assert.equal(fyRow.apportionmentRatio, 1, `full_year ratio ${trace}`);
     assert.equal(fyRow.taxableIncomeCents, resident.state.taxableIncomeCents, `full_year taxable ${trace}`);
     assert.equal(fyRow.apportionedTaxBeforeCreditsCents, resident.state.totalTaxCents, `full_year gross tax ${trace}`);
@@ -594,13 +595,7 @@ function verifyApportionmentAndOstcVectors(vectors: readonly ApportionmentOstcVe
     assert.equal(fyRow.totalTaxCents, resident.state.totalTaxCents, `full_year net tax ${trace}`);
     checks++;
 
-
-    const zeroSource = calculateReturn({
-      ...baseDraft,
-      partYearStates: [{ state, residency: "part_year", stateSourceIncomeCents: 0 }],
-    });
-    const zeroRow = zeroSource.stateReturns?.[0];
-    assert.ok(zeroRow, `missing zero-source row ${trace}`);
+    const zeroRow = runner.first([{ state, residency: "part_year", stateSourceIncomeCents: 0 }]);
     assert.equal(zeroRow.apportionmentRatio, 0, `zero-source ratio ${trace}`);
     if (state !== "NY") {
       assert.equal(zeroRow.taxableIncomeCents, 0, `zero-source taxable ${trace}`);
@@ -611,25 +606,19 @@ function verifyApportionmentAndOstcVectors(vectors: readonly ApportionmentOstcVe
     assert.equal(zeroRow.totalTaxCents, 0, `zero-source net tax ${trace}`);
     checks++;
 
-
     const ratioNum = BigInt(ratioBp);
     const ratioDen = 10_000n;
     const explicitRatio = ratioBp / 10_000;
     const residency = tupleIndex % 2 === 0 ? ("part_year" as const) : ("nonresident" as const);
     const vaDays = state === "VA" && residency === "part_year" ? Math.max(1, Math.round(365 * explicitRatio)) : undefined;
     const residentMonths = (state === "NJ" || state === "ID") && residency === "part_year" ? Math.max(1, Math.min(state === "ID" ? 12 : 11, Math.round(12 * explicitRatio))) : undefined;
-    const apportioned = calculateReturn({
-      ...baseDraft,
-      partYearStates: [{
-        state,
-        residency,
-        apportionmentRatio: explicitRatio,
-        ...(vaDays !== undefined ? { residentDays: vaDays } : {}),
-        ...(residentMonths !== undefined ? { residentMonths } : {}),
-      }],
-    });
-    const appRow = apportioned.stateReturns?.[0];
-    assert.ok(appRow, `missing apportioned row ${trace}`);
+    const appRow = runner.first([{
+      state,
+      residency,
+      apportionmentRatio: explicitRatio,
+      ...(vaDays !== undefined ? { residentDays: vaDays } : {}),
+      ...(residentMonths !== undefined ? { residentMonths } : {}),
+    }]);
     assert.ok(appRow.totalTaxCents >= 0, `negative apportioned tax ${trace}`);
     if (
       (PLAINS_MOUNTAIN_STATES.some((code) => code === state) && state !== "DE" && state !== "LA") ||
@@ -672,23 +661,14 @@ function verifyApportionmentAndOstcVectors(vectors: readonly ApportionmentOstcVe
         throw new Error(`Missing partition ratios for ${state} in ${trace}`);
       }
       const p3 = 10_000 - p1 - p2;
-      const partTaxes = [p1, p2, p3].map((bp) => {
-        const res = calculateReturn({
-          ...baseDraft,
-          partYearStates: [{ state, residency: "part_year", apportionmentRatio: bp / 10_000 }],
-        });
-        const row = res.stateReturns?.[0];
-        if (row === undefined) throw new Error(`Missing stateReturns[0] for ${state} in ${trace}`);
-        return row.apportionedTaxBeforeCreditsCents;
-      });
+      const partTaxes = [p1, p2, p3].map((bp) =>
+        runner.first([{ state, residency: "part_year", apportionmentRatio: bp / 10_000 }]).apportionedTaxBeforeCreditsCents,
+      );
       const sumParts = partTaxes.reduce((sum, part) => sum + part, 0);
       const tolerance = mode === "wholeDollar" ? 300 : 3;
       const expectedResidentCents =
         state === "CO"
-          ? (calculateReturn({
-              ...baseDraft,
-              partYearStates: [{ state, residency: "part_year", apportionmentRatio: 1 }],
-            }).stateReturns?.[0]?.lines.find((l) => l.line === "PN 35")?.amountCents ?? resident.state.totalTaxCents)
+          ? (runner.first([{ state, residency: "part_year", apportionmentRatio: 1 }]).lines.find((l) => l.line === "PN 35")?.amountCents ?? resident.state.totalTaxCents)
           : resident.state.totalTaxCents;
       assert.ok(
         Math.abs(sumParts - expectedResidentCents) <= tolerance,
@@ -725,8 +705,7 @@ function verifyApportionmentAndOstcVectors(vectors: readonly ApportionmentOstcVe
               { state: noTaxPartner, residency: "nonresident", apportionmentRatio: 0.5 },
               { state: nr2Distinct, residency: "nonresident", apportionmentRatio: r2 },
             ];
-    const multi = calculateReturn({ ...baseDraft, partYearStates: multiResidencies });
-    const multiRows = multi.stateReturns ?? [];
+    const multiRows = runner.apportion(multiResidencies);
     assert.equal(multiRows.length, multiResidencies.length, `multi-state row count ${trace}`);
     assertMultiStateOstcLaws(multiRows, mode, trace);
     checks++;
@@ -749,21 +728,24 @@ interface EdgeReciprocityShardCounts {
 
 function verifyApportionmentEdgeCasesAndOstcReciprocityForStates(states: readonly FilingStateCode[]): EdgeReciprocityShardCounts {
   let checks = 0;
-
+  const zeroRunner = createStateVariantRunner({ taxYear: 2025, filingStatus: "single", state: "CA", w2s: [] });
+  const tenMRunner = createStateVariantRunner({
+    taxYear: 2025,
+    filingStatus: "single",
+    state: "CA",
+    w2s: [{ id: "w", owner: "primary", employer: "E", box1WagesCents: 10_000_000, box2FedWithheldCents: 0, state: "CA", box17StateWithheldCents: 0 }],
+  });
+  const tenMW2 = tenMRunner.parsedBase.w2s[0];
+  if (tenMW2 === undefined) throw new Error("Missing base W-2 for edge/reciprocity runner");
 
   for (const state of states) {
+    const stateW2s = [{ ...tenMW2, state }];
     for (const residency of ["part_year", "nonresident"] as const) {
       for (const [worldwide, source] of [[0, 1_000_000], [10_000_000, 15_000_000], [10_000_000, 0]] as const) {
-        const res = calculateReturn({
-          taxYear: 2025,
-          filingStatus: "single",
-          state,
-          w2s: worldwide > 0
-            ? [{ id: "w", owner: "primary", employer: "E", box1WagesCents: worldwide, box2FedWithheldCents: 0, state, box17StateWithheldCents: 0 }]
-            : [],
-          partYearStates: [{ state, residency, stateSourceIncomeCents: source }],
-        });
-        const row = res.stateReturns?.find((r) => r.code === state);
+        const rows = worldwide > 0
+          ? tenMRunner.apportion([{ state, residency, stateSourceIncomeCents: source }], { state, w2s: stateW2s })
+          : zeroRunner.apportion([{ state, residency, stateSourceIncomeCents: source }], { state });
+        const row = rows.find((r) => r.code === state);
         assert.ok(row, `Missing edge row for ${state}/${residency} (worldwide=${worldwide}, source=${source})`);
         const allowsAboveOne = state === "NY" || state === "NC" || state === "NJ" || state === "CO";
         const expectedRatio = worldwide === 0
@@ -793,24 +775,20 @@ function verifyApportionmentEdgeCasesAndOstcReciprocityForStates(states: readonl
   let positiveOstcChecked = 0;
   let positiveReverseOstcChecked = 0;
   for (const residentState of states) {
+    const resW2s = [{ ...tenMW2, id: "w1", employer: "R", state: residentState }];
     for (const nrState of nrPairs) {
       if (residentState === nrState) continue;
       for (const nrSource of [2_000_000, 8_000_000, 12_000_000]) {
-        const res = calculateReturn({
-          taxYear: 2025,
-          filingStatus: "single",
-          state: residentState,
-          w2s: [
-            { id: "w1", owner: "primary", employer: "R", box1WagesCents: 10_000_000, box2FedWithheldCents: 0, state: residentState, box17StateWithheldCents: 0 },
-          ],
-          partYearStates: [
+        const stateReturns = tenMRunner.apportion(
+          [
             { state: residentState, residency: "full_year" },
             { state: nrState, residency: "nonresident", stateSourceIncomeCents: nrSource },
           ],
-        });
-        assert.ok(res.stateReturns && res.stateReturns.length === 2, `Missing stateReturns for ${residentState}/${nrState}`);
-        const residentRow = res.stateReturns.find((r) => r.code === residentState);
-        const nrRow = res.stateReturns.find((r) => r.code === nrState);
+          { state: residentState, w2s: resW2s },
+        );
+        assert.ok(stateReturns.length === 2, `Missing stateReturns for ${residentState}/${nrState}`);
+        const residentRow = stateReturns.find((r) => r.code === residentState);
+        const nrRow = stateReturns.find((r) => r.code === nrState);
         assert.ok(residentRow && nrRow, `Missing resident or nonresident row for ${residentState}/${nrState}`);
         const resTax = residentRow.ostcEligibleTaxCents ?? residentRow.apportionedTaxBeforeCreditsCents;
         const nrTax = nrRow.ostcEligibleTaxCents ?? nrRow.apportionedTaxBeforeCreditsCents;
@@ -889,22 +867,22 @@ function verifyDividendCapitalLotsAndQbiScenariosForStates(states: readonly Fili
             box2FedWithheldCents: 0, state, box17StateWithheldCents: withholding,
           }];
 
-          const ordDiv = calculateReturn({
+          const ordDiv = createStateVariantRunner({
             taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,
             w2s: baseW2,
             form1099Divs: [{
               id: "d", payer: "Fund", box1aOrdinaryDividendsCents: 2_500_050,
               box1bQualifiedDividendsCents: 1_000_000, usTreasuryDividendCents: 0,
             }],
-          });
-          const tsyDiv = calculateReturn({
+          }).resident;
+          const tsyDiv = createStateVariantRunner({
             taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,
             w2s: baseW2,
             form1099Divs: [{
               id: "d", payer: "Fund", box1aOrdinaryDividendsCents: 2_500_050,
               box1bQualifiedDividendsCents: 1_000_000, usTreasuryDividendCents: 1_500_050,
             }],
-          });
+          }).resident;
           validateAccounting(ordDiv, row, mode, ordDiv.federal.agiCents, true);
           validateAccounting(tsyDiv, row, mode, tsyDiv.federal.agiCents, true);
           assert.equal(tsyDiv.federal.agiCents, ordDiv.federal.agiCents);
@@ -914,23 +892,23 @@ function verifyDividendCapitalLotsAndQbiScenariosForStates(states: readonly Fili
           );
 
 
-          const capLots = calculateReturn({
+          const capLots = createStateVariantRunner({
             taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,
             w2s: baseW2,
             capitalLots: [
               { id: "st", source: "1099-b", broker: "B", description: "ST", term: "short", covered: true, proceedsCents: 1_500_049, costBasisCents: 1_000_000 },
               { id: "lt", source: "1099-b", broker: "B", description: "LT", term: "long", covered: true, proceedsCents: 4_000_051, costBasisCents: 2_000_000, washSaleDisallowedCents: 100_000 },
             ],
-          });
+          }).resident;
           validateAccounting(capLots, row, mode, capLots.federal.agiCents, true);
 
 
-          const qbiRes = calculateReturn({
+          const qbiRes = createStateVariantRunner({
             taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,
             w2s: baseW2,
             form1099Necs: [{ id: "nec", payer: "Client", owner: "primary", box1NonemployeeCompensationCents: 4_000_050 }],
             qbiMaterialParticipation: true,
-          });
+          }).resident;
           assert.ok(qbiRes.federal.qbiDeductionCents > 0, `expected QBI deduction for ${state}/${taxYear}/${filingStatus}/${mode}`);
           validateAccounting(qbiRes, row, mode, qbiRes.federal.agiCents, true);
           checks += 3;
@@ -1034,7 +1012,7 @@ function verifyTargetedStateProfiles(): number {
           }];
 
 
-          const itemized = calculateReturn({
+          const itemized = createStateVariantRunner({
             taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,
             w2s: w2For(15_000_050),
             scheduleA: {
@@ -1046,27 +1024,27 @@ function verifyTargetedStateProfiles(): number {
               medicalExpensesCents: 1_500_050,
               otherItemizedCents: 100_000,
             },
-          });
+          }).resident;
           assert.equal(itemized.federal.deductionUsed, "itemized", `expected federal itemization for ${state}/${taxYear}/${filingStatus}/${mode}`);
           validateAccounting(itemized, row, mode, itemized.federal.agiCents, true);
           const seniorAges = { primaryAge: 65, ...(joint ? { spouseAge: 65 } : {}) };
-          const seniorLow = calculateReturn({
+          const seniorLow = createStateVariantRunner({
             taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,
             ...seniorAges,
             w2s: w2For(3_500_050),
-          });
-          const seniorHigh = calculateReturn({
+          }).resident;
+          const seniorHigh = createStateVariantRunner({
             taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,
             ...seniorAges,
             w2s: w2For(16_000_050),
-          });
+          }).resident;
           validateAccounting(seniorLow, row, mode, seniorLow.federal.agiCents, true);
           validateAccounting(seniorHigh, row, mode, seniorHigh.federal.agiCents, true);
           if (state === "IN" || state === "MD" || state === "VA") {
-            const nonSeniorLow = calculateReturn({
+            const nonSeniorLow = createStateVariantRunner({
               taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,
               w2s: w2For(3_500_050),
-            });
+            }).resident;
             assert.ok(
               seniorLow.state.totalTaxCents < nonSeniorLow.state.totalTaxCents,
               `expected senior tax benefit below threshold for ${state}/${taxYear}/${filingStatus}/${mode}: ${seniorLow.state.totalTaxCents} >= ${nonSeniorLow.state.totalTaxCents}`,
@@ -1093,16 +1071,16 @@ function verifyTargetedStateProfiles(): number {
               ],
             },
           };
-          const familyLow = calculateReturn({
+          const familyLow = createStateVariantRunner({
             taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,
             w2s: familyW2s(2_400_050),
             ...familyExtra,
-          });
-          const familyMid = calculateReturn({
+          }).resident;
+          const familyMid = createStateVariantRunner({
             taxYear, filingStatus, state, roundingMode: mode, ncEstimatedPaymentsCents: payment,
             w2s: familyW2s(8_500_050),
             ...familyExtra,
-          });
+          }).resident;
           validateAccounting(familyLow, row, mode, familyLow.federal.agiCents, true);
           validateAccounting(familyMid, row, mode, familyMid.federal.agiCents, true);
           if (state === "NC") {
@@ -1256,13 +1234,14 @@ function verifyTargetedStateProfiles(): number {
 }
 
 export type StateTaxShardTask =
-  | { kind: "schedule"; taxYear: TaxYear; filingStatus: FilingStatus; probeBundlePath: string }
+  | { kind: "schedule"; taxYear: TaxYear; filingStatus: FilingStatus; probeBundlePath: string; states?: readonly FilingStateCode[]; includeNoIncomeTax?: boolean }
   | { kind: "apportionment-ostc"; vectors: readonly ApportionmentOstcVector[] }
   | { kind: "apportionment-edge-reciprocity"; states: readonly FilingStateCode[] }
   | { kind: "statutory-apportionment"; state: StatutoryBaselineState; startIdx: number }
   | { kind: "great-lakes-southwest-apportionment"; state: GreatLakesSouthwestState; startIdx: number }
   | { kind: "great-lakes-southwest-boundaries" }
-  | { kind: "coastal-interior-apportionment" }
+  | { kind: "coastal-interior-apportionment"; state: CoastalInteriorState; startIdx: number }
+  | { kind: "coastal-interior-specific" }
   | { kind: "plains-mountain-apportionment"; state: PlainsMountainState; startIdx: number }
   | { kind: "plains-mountain-specific" }
   | { kind: "northeast-plains-mountain-apportionment"; state: NortheastPlainsMountainState; startIdx: number }
@@ -1326,8 +1305,11 @@ export function runStateTaxShard(
   }
   if (task.kind === "coastal-interior-apportionment") {
     const cells = new Map<string, FormalCellExecutionRecord>();
-    const checks = verifyCoastalInteriorApportionmentOracles(cells);
+    const checks = verifyCoastalInteriorApportionmentOracleState(task.state, task.startIdx, cells);
     return { kind: "apportionment-checks", checks, cells: [...cells.values()] };
+  }
+  if (task.kind === "coastal-interior-specific") {
+    return { kind: "apportionment-checks", checks: verifyCoastalInteriorStateSpecificInputs() };
   }
   if (task.kind === "plains-mountain-apportionment") {
     const cells = new Map<string, FormalCellExecutionRecord>();
@@ -1382,17 +1364,19 @@ export function runStateTaxShard(
     }
   };
 
-  for (const state of NO_INCOME_TAX_STATES) {
-    const row = { state, taxYear, filingStatus };
-    for (const mode of modes) for (const amount of [0, 2_500, 500_000, 100_000_000, 2_500_000_000]) {
-      const mix = { interest: amount, gain: amount, treasury: 0 };
-      const result = calculateReturn(inputFor(row, 3 * amount, mode, mix));
-      validateAccounting(result, row, mode, 3 * amount, false);
-      noIncomeTaxCases++;
+  if (task.includeNoIncomeTax !== false) {
+    for (const state of NO_INCOME_TAX_STATES) {
+      const row = { state, taxYear, filingStatus };
+      for (const mode of modes) for (const amount of [0, 2_500, 500_000, 100_000_000, 2_500_000_000]) {
+        const mix = { interest: amount, gain: amount, treasury: 0 };
+        const result = calculateReturn(inputFor(row, 3 * amount, mode, mix));
+        validateAccounting(result, row, mode, 3 * amount, false);
+        noIncomeTaxCases++;
+      }
+      noIncomeTaxCases += verifyNoIncomeTaxWarningBoundaries(row);
     }
-    noIncomeTaxCases += verifyNoIncomeTaxWarningBoundaries(row);
   }
-  for (const state of CALCULATED_STATES) {
+  for (const state of task.states ?? CALCULATED_STATES) {
     const row = { state, taxYear, filingStatus };
     const schedules = probe.collect((calculate) => {
       for (const income of [1, 2_500_000, 50_000_000, maxWages]) {
@@ -1507,9 +1491,13 @@ export async function verifyStateTax(options: {
   const probeBundlePath = await buildStateScheduleProbeBundle();
   try {
     const tasks: StateTaxShardTask[] = [];
+    const scheduleStateChunks = chunkArray(CALCULATED_STATES, 14);
     for (const taxYear of taxYears) for (const filingStatus of filingStatuses) {
-      tasks.push({ kind: "schedule", taxYear, filingStatus, probeBundlePath });
+      for (const [chunkIndex, states] of scheduleStateChunks.entries()) {
+        tasks.push({ kind: "schedule", taxYear, filingStatus, probeBundlePath, states, includeNoIncomeTax: chunkIndex === 0 });
+      }
     }
+    tasks.push({ kind: "targeted-state-profiles" }, { kind: "local-tax-oracles" }, { kind: "ratio-ostc" }, { kind: "retirement-ss-oracles" }, { kind: "specialized-calculators" }, { kind: "muni-bond-conformity" }, { kind: "credits-specialized-oracles" }, { kind: "ptet-community-property" });
     for (const slice of chunkArray(vectors, CALCULATED_STATES.length)) {
       tasks.push({ kind: "apportionment-ostc", vectors: slice });
     }
@@ -1525,7 +1513,11 @@ export async function verifyStateTax(options: {
       tasks.push({ kind: "great-lakes-southwest-apportionment", state, startIdx: i * greatLakesSouthwestPerState });
     }
     tasks.push({ kind: "great-lakes-southwest-boundaries" });
-    tasks.push({ kind: "coastal-interior-apportionment" });
+    const coastalInteriorPerState = TAX_YEARS.length * ORACLE_FILING_STATUSES.length * modes.length;
+    for (const [i, state] of COASTAL_INTERIOR_STATES.entries()) {
+      tasks.push({ kind: "coastal-interior-apportionment", state, startIdx: i * coastalInteriorPerState });
+    }
+    tasks.push({ kind: "coastal-interior-specific" });
     const plainsMountainPerState = TAX_YEARS.length * ORACLE_FILING_STATUSES.length * 2;
     for (const [i, state] of PLAINS_MOUNTAIN_STATES.entries()) {
       tasks.push({ kind: "plains-mountain-apportionment", state, startIdx: i * plainsMountainPerState });
@@ -1535,11 +1527,9 @@ export async function verifyStateTax(options: {
     for (const [i, state] of NORTHEAST_PLAINS_MOUNTAIN_STATES.entries()) {
       tasks.push({ kind: "northeast-plains-mountain-apportionment", state, startIdx: i * northeastPlainsMountainPerState });
     }
-    tasks.push({ kind: "ratio-ostc" });
     for (const stateChunk of chunkArray(CALCULATED_STATES, 6)) {
       tasks.push({ kind: "dividend-caplots-qbi", states: stateChunk });
     }
-    tasks.push({ kind: "targeted-state-profiles" }, { kind: "local-tax-oracles" }, { kind: "specialized-calculators" }, { kind: "ptet-community-property" }, { kind: "muni-bond-conformity" }, { kind: "retirement-ss-oracles" }, { kind: "credits-specialized-oracles" });
 
     const workerCount = resolveFormalWorkerCount(tasks.length);
     const shardResults = workerCount <= 1 || typeof Worker === "undefined"
