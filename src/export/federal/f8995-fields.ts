@@ -63,13 +63,40 @@ export function scheduleCTradeName(input: TaxReturnInput, result: TaxCalculation
   return sole?.biz.businessName?.trim() || "Schedule C business";
 }
 
-export function mapForm8995Fields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+export interface Form8995FieldLayout {
+  readonly line2TotalQbi: string;
+  readonly line3PriorLossCarryforward: string;
+  readonly line4NetQbi: string;
+  readonly line5QbiComponent: string;
+  readonly line6ReitDividends: string;
+  readonly line7PriorReitLoss: string;
+  readonly line8TotalReit: string;
+  readonly line9ReitComponent: string;
+  readonly line10CombinedBeforeLimit: string;
+  readonly line11TaxableIncomeBeforeQbi: string;
+  readonly line12NetCapitalGain: string;
+  readonly line13TaxableIncomeAfterCapGain: string;
+  readonly line14IncomeLimit: string;
+  readonly line15QbiDeduction: string;
+  readonly line16QbiLossCarryforwardOut: string;
+  readonly line17ReitLossCarryforwardOut: string;
+  readonly minimumDeduction?: string;
+  readonly totalDeduction?: string;
+}
+
+type Form8995TradeRowFn = (index: number) => { readonly name: string; readonly tin: string; readonly qbi: string };
+
+export function mapForm8995WithFields(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  F: Form8995FieldLayout,
+  tradeRowFields: Form8995TradeRowFn,
+): SupportingFormFields {
   const { federal } = result;
   const mode = federal.roundingMode;
   const out = supportingFieldWriter(mode);
   if (!form8995Triggered(input, result)) return out.done();
 
-  const F = FORM_8995_FIELDS;
   const params = returnParams(input);
   const { line, applyRationalRate } = makeLineMath(mode);
   const breaks = individualBreakAmounts(federal.individualBreaks);
@@ -78,14 +105,22 @@ export function mapForm8995Fields(input: TaxReturnInput, result: TaxCalculationR
     return out.done();
   }
 
+  const farmProfitCents = federal.scheduleF?.line34NetFarmProfitCents ?? 0;
+  const fallbackName =
+    federal.scheduleCNetProfitCents === 0 && farmProfitCents !== 0
+      ? "Schedule F business"
+      : farmProfitCents !== 0
+        ? `${scheduleCTradeName(input, result)} and Schedule F`
+        : scheduleCTradeName(input, result);
   const trades: Array<{ name: string; qbiCents: number }> =
     federal.qbiTrades && federal.qbiTrades.length > 0
       ? federal.qbiTrades.map((trade, index) => ({ name: trade.name ?? `Trade or business ${index + 1}`, qbiCents: trade.scaledQbiCents }))
       : [
           {
-            name: scheduleCTradeName(input, result),
+            name: fallbackName,
             qbiCents: sumSafeCents([
               federal.scheduleCNetProfitCents,
+              farmProfitCents,
               -federal.deductibleHalfSeTaxCents,
               -breaks.seRetirementDeductionCents,
               -breaks.seHealthInsuranceDeductionCents,
@@ -105,14 +140,14 @@ export function mapForm8995Fields(input: TaxReturnInput, result: TaxCalculationR
   const visibleQbi = mode === "wholeDollar" ? allocateWholeDollarsCents(visibleRaw, line2TotalQbi) : visibleRaw;
 
   directTrades.forEach((trade, index) => {
-    const row = form8995TradeRowFields(index);
+    const row = tradeRowFields(index);
     out.note(row.name, trade.name);
     out.amount(row.qbi, visibleQbi[index] ?? trade.qbiCents);
   });
 
   if (overflow) {
     const summaryIndex = FORM_8995_MAX_TRADE_ROWS - 1;
-    const summaryRow = form8995TradeRowFields(summaryIndex);
+    const summaryRow = tradeRowFields(summaryIndex);
     const overflowRaw = overflowTrades.map((trade) => trade.qbiCents);
     const overflowTotal = visibleQbi[summaryIndex] ?? sumSafeCents(overflowRaw);
     const overflowAlloc = mode === "wholeDollar" ? allocateWholeDollarsCents(overflowRaw, overflowTotal) : overflowRaw;
@@ -168,18 +203,35 @@ export function mapForm8995Fields(input: TaxReturnInput, result: TaxCalculationR
   out.nonZero(F.line12NetCapitalGain, line12NetCapGain);
   out.amount(F.line13TaxableIncomeAfterCapGain, line13NetTaxable);
   out.amount(F.line14IncomeLimit, line14IncomeLimit);
-  out.amount(F.line15QbiDeduction, federal.qbiDeductionCents);
   const minimumQbi = params.federal.minimumQbi;
   const regularCappedDeduction = Math.min(line10Combined, line14IncomeLimit);
-  if (
-    minimumQbi !== undefined &&
-    federal.qbiDeductionCents > regularCappedDeduction &&
-    federal.qbiDeductionCents >= minimumQbi.deductionCents
-  )
-    out.step({
-      code: "FORM_8995_QBI_MINIMUM_2026",
-      message: `Form 8995: the 2026 IRC section 199A(i) $400 minimum qualified business income deduction exceeds the regular lesser of lines 10 and 14, but the pinned 2025 Form 8995 lacks the 2026 line 16 minimum box; line 15 carries the section 199A(i) minimum to Form 1040, line ${form1040LineLabels(federal.taxYear).qbi}.`,
-    });
+  if (F.minimumDeduction && F.totalDeduction) {
+    const activeNetQbiCents =
+      federal.qbiTrades && federal.qbiTrades.length > 0
+        ? sumSafeCents(federal.qbiTrades.map((trade) => (trade.materialParticipation ? trade.netQbiCents : 0)))
+        : input.qbiMaterialParticipation
+          ? line4NetQbi
+          : 0;
+    const minimumDeductionCents = minimumQbi && activeNetQbiCents >= minimumQbi.activeQbiThresholdCents ? minimumQbi.deductionCents : 0;
+    out.amount(F.line15QbiDeduction, regularCappedDeduction);
+    out.nonZero(F.minimumDeduction, minimumDeductionCents);
+    out.amount(F.totalDeduction, federal.qbiDeductionCents);
+  } else {
+    out.amount(F.line15QbiDeduction, federal.qbiDeductionCents);
+    if (
+      minimumQbi !== undefined &&
+      federal.qbiDeductionCents > regularCappedDeduction &&
+      federal.qbiDeductionCents >= minimumQbi.deductionCents
+    )
+      out.step({
+        code: "FORM_8995_QBI_MINIMUM_2026",
+        message: `Form 8995: the 2026 IRC section 199A(i) $400 minimum qualified business income deduction exceeds the regular lesser of lines 10 and 14, but the pinned 2025 Form 8995 lacks the 2026 line 16 minimum box; line 15 carries the section 199A(i) minimum to Form 1040, line ${form1040LineLabels(federal.taxYear).qbi}.`,
+      });
+  }
   out.nonZero(F.line16QbiLossCarryforwardOut, federal.qbiLossCarryforwardOutCents);
   return out.done();
+}
+
+export function mapForm8995Fields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+  return mapForm8995WithFields(input, result, FORM_8995_FIELDS, form8995TradeRowFields);
 }

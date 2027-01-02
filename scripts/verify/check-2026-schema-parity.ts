@@ -12,6 +12,7 @@ export const ZERO_DRIFT_2026_FEDERAL_KEYS = [
   "f1040sj",
   "f1040sr",
   "f2106",
+  "f2555",
   "f3903",
   "f4137",
   "f461",
@@ -61,6 +62,8 @@ export const DEDICATED_2026_FEDERAL_KEYS = [
   "f8863",
   "f8959",
   "f8962",
+  "f8995",
+  "f8995a",
 ] as const;
 
 export interface SchemaFieldTypeChange {
