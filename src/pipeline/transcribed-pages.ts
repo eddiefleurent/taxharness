@@ -2,7 +2,7 @@ import { parseNativeTranscription, promoteRecordPageKind, RECORDLESS_PAGE_KINDS 
 import { DocumentImportError } from "../parsers/index.js";
 import type { TaxYear } from "../tax/core/schemas.js";
 import type { PriorYearReturnSummary } from "../tax/index.js";
-import type { PageWorkItem } from "./native-pdf/native-pdf-pages.js";
+import type { NativePdfDocument, PageWorkItem } from "./native-pdf/native-pdf-pages.js";
 import { isNativePriorYear1040Candidate, reconcileNativePdfDocuments } from "./native-pdf/native-pdf-records.js";
 import { stageDocuments } from "./prepare.js";
 import { mergePriorReturnSummaries, priorReturnConflictWarnings } from "./prior-return.js";
@@ -24,6 +24,14 @@ function priorReturnAuditRecord(doc: IngestDocument): PageAuditRecord {
     recordsExtracted: 0,
     totalCostUsd: 0,
   };
+}
+
+async function resolveFailedPageIdentity(nativePdf: NativePdfDocument, pageIndex: number, fallback: string): Promise<string> {
+  try {
+    return (await nativePdf.page?.(pageIndex))?.pageIdentity ?? fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export async function prepareAndRunPages({
@@ -60,9 +68,44 @@ export async function prepareAndRunPages({
       if (uploadIndex !== undefined) pdfFilenames.set(uploadIndex, filename);
       for (const [pageIndex, wire] of pages.entries()) {
         deps.signal?.throwIfAborted();
-        const page = promoteRecordPageKind(parseNativeTranscription(JSON.stringify(wire)).page);
         const source = uploadIndex === undefined ? undefined : { uploadIndex, physicalPage: pageIndex + 1 };
         work.push({ filename, documentIndex, pageIndex, page: "", isPdf: true, source });
+        let parsed: ReturnType<typeof parseNativeTranscription>;
+        try {
+          const serialized = JSON.stringify(wire);
+          if (typeof serialized !== "string") throw new Error("Invalid transcription payload");
+          parsed = parseNativeTranscription(serialized);
+        } catch {
+          results.push({
+            audit: {
+              filename,
+              pageIndex,
+              triage: { formType: "tax_data", formTypeConfidence: 1, route: "local", model: "deterministic", costUsd: 0 },
+              skippedAsNoise: false,
+              modelUsed: null,
+              escalated: false,
+              recordsExtracted: 0,
+              totalCostUsd: 0,
+              needsHumanReview: true,
+              outcome: "unresolved",
+              extractionFailure: "schema_validation",
+            },
+            importWarnings: [
+              {
+                filename,
+                message: `Page ${pageIndex + 1}: Page transcription failed schema validation and was not imported. Review this page before filing.`,
+              },
+            ],
+            unsupportedForms: [],
+            records: null,
+            nativePage: undefined,
+            pageIdentity: await resolveFailedPageIdentity(nativePdf, pageIndex, `${filename}#${pageIndex + 1}`),
+            pagesNeedingReview: 1,
+            extractionFailure: "schema_validation",
+          });
+          continue;
+        }
+        const page = promoteRecordPageKind(parsed.page);
         const prior = isNativePriorYear1040Candidate(page, taxYear);
         const wrongYear = page.taxYear != null && page.taxYear !== taxYear && !prior;
         const unread = page.legibility === "illegible";

@@ -1,22 +1,26 @@
-import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { LazyBoundary } from "../components/LazyBoundary.js";
+import { type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import type { LazyModuleLoader } from "../components/LazyBoundary.js";
+import { hasOpenModal, MODAL_DIALOG_SELECTOR } from "../components/modal-isolation.js";
+import { WorkspaceLazyBoundary } from "../components/WorkspaceLazyBoundary.js";
 import type { BrowserPdf } from "../shared/PdfSourceLink.js";
 import { type MobileSheetSize, PdfViewerProvider, usePdfViewer } from "../shared/pdf-viewer-context.js";
+import type DocumentWorkbench from "./DocumentWorkbench.js";
 import type { ReviewQueueItem } from "./review-queue.js";
 import "./document-workbench.css";
 
-const loadWorkbench = () => import("./DocumentWorkbench.js");
+const loadWorkbench: LazyModuleLoader<ComponentProps<typeof DocumentWorkbench>> = () => import("./DocumentWorkbench.js");
 
 interface GuidedReviewWorkspaceProps {
   visible: boolean;
   item?: ReviewQueueItem | undefined;
   pdfs?: ReadonlyMap<number, BrowserPdf> | undefined;
   rail: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
   onStep: (direction: -1 | 1) => boolean;
   onAccept: (key: string, context: string) => void;
   onConfirmWarning?: (code: string) => void;
   onEdit: (anchor: string) => void;
+  workbenchLoader?: LazyModuleLoader<ComponentProps<typeof DocumentWorkbench>> | undefined;
 }
 
 function GuidedReviewWorkspaceInner({
@@ -29,6 +33,7 @@ function GuidedReviewWorkspaceInner({
   onAccept,
   onConfirmWarning,
   onEdit,
+  workbenchLoader = loadWorkbench,
 }: GuidedReviewWorkspaceProps) {
   const viewer = usePdfViewer();
   const [width, setWidth] = useState(48);
@@ -90,7 +95,12 @@ function GuidedReviewWorkspaceInner({
       return;
     const target = event.target;
     if (!(target instanceof HTMLElement) || !event.currentTarget.contains(target)) return;
-    if (target.closest("dialog, [role='dialog'], [role='combobox'], [aria-autocomplete], input[list], input[type='search'], select"))
+    if (
+      hasOpenModal() ||
+      target.closest(
+        `${MODAL_DIALOG_SELECTOR}, dialog, [role='dialog'], [role='alertdialog'], [role='combobox'], [aria-autocomplete], input[list], input[type='search'], select`,
+      )
+    )
       return;
     if (!viewerOpen) {
       if (
@@ -205,8 +215,8 @@ function GuidedReviewWorkspaceInner({
               <input type="range" min={30} max={65} value={width} onChange={(event) => setWidth(Number(event.currentTarget.value))} />
             </label>
           </div>
-          <LazyBoundary
-            loader={loadWorkbench}
+          <WorkspaceLazyBoundary
+            loader={workbenchLoader}
             componentProps={{
               itemId: item?.id,
               sources: item?.sources ?? [],

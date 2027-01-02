@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createRng, fixedNumberFields, hashText, isRecord, ReturnInputs, RowDomain } from "./claim-inputs.ts";
 import { resolveCandidate } from "./mutant-worker.ts";
@@ -36,6 +36,9 @@ export interface ClaimOutcome {
 
 export interface ScanResult {
   readonly seeds: [number, ClaimSeed[]][];
+  readonly workerHarvested?: boolean;
+  readonly scannedSections?: readonly string[];
+  readonly earlyStoppedSections?: readonly string[];
 }
 
 export interface SavedInput {
@@ -54,6 +57,15 @@ export interface ClaimWorkerConfig {
   readonly seed: number;
   readonly thresholds: readonly number[];
   readonly budget: ClaimBudget;
+  readonly harvestedReturnsPath?: string;
+  readonly reachableSections?: readonly string[];
+  readonly claimCount?: number;
+}
+
+export interface HarvestConfig {
+  readonly dir: string;
+  readonly replayPath: string;
+  readonly outPath: string;
 }
 
 declare global {
@@ -244,17 +256,46 @@ function distanceOf(gap: number): number {
   return gap === 0 ? Number.POSITIVE_INFINITY : Math.abs(gap);
 }
 
+function harvestCapturedReturns(payload: Record<string, unknown>, run: Engine): unknown[] {
+  const returns: unknown[] = [];
+  const previousWork = globalThis.__eqWork;
+  globalThis.__eqWork = (_units, input) => {
+    if (input !== undefined && returns.length < RETURN_SEED_LIMIT) returns.push(input);
+  };
+  try {
+    for (const [section, rows] of sectionsOf(payload)) {
+      if (rows.length === 0) continue;
+      if (returns.length >= RETURN_SEED_LIMIT) break;
+      let runners: RowRunner[] | undefined;
+      const before = returns.length;
+      for (let i = 0; i < rows.length && returns.length < RETURN_SEED_LIMIT && returns.length - before < RETURN_SEED_LIMIT / 8; i++) {
+        try {
+          runners ??= captureRunners(run, payload, section, rows);
+          for (const runner of runners) runner(rows[i], i);
+        } catch {
+          undefined;
+        }
+        if (i === 3 && returns.length === before) break;
+      }
+    }
+  } finally {
+    globalThis.__eqWork = previousWork;
+  }
+  return returns;
+}
+
 class ClaimRunner {
   readonly probe = new Probe();
   readonly sources = new Map<string, Source>();
   private returnRuns = 0;
   private units = 0;
+  private workerHarvested = false;
 
   constructor(private readonly config: ClaimWorkerConfig) {}
 
   async prepare(): Promise<void> {
     this.probe.install();
-    const { dir, replayPath, budget, seed, thresholds } = this.config;
+    const { dir, replayPath, budget, seed, thresholds, harvestedReturnsPath } = this.config;
     installResolver(dir);
     const capture = loadReplayCapture(replayPath);
     if (capture === null) throw new Error(`cannot read the certified rows in ${replayPath}`);
@@ -278,17 +319,15 @@ class ClaimRunner {
       });
     }
     const inputs = new ReturnInputs(schema, thresholds);
-    const returns: unknown[] = [];
-    globalThis.__eqWork = (_units, input) => {
-      if (input !== undefined && returns.length < RETURN_SEED_LIMIT) returns.push(structuredClone(input));
-    };
-    for (const source of this.sources.values()) {
-      if (returns.length >= RETURN_SEED_LIMIT) break;
-      const before = returns.length;
-      for (let i = 0; i < source.size && returns.length - before < RETURN_SEED_LIMIT / 8; i++) {
-        this.attempt(source, source.item(i), i, false);
-        if (i === 3 && returns.length === before) break;
-      }
+    let returns: unknown[];
+    if (harvestedReturnsPath !== undefined) {
+      const loaded: unknown = JSON.parse(readFileSync(harvestedReturnsPath, "utf8"));
+      if (!Array.isArray(loaded)) throw new Error(`cannot read harvested returns in ${harvestedReturnsPath}`);
+      returns = loaded;
+      this.workerHarvested = false;
+    } else {
+      returns = harvestCapturedReturns(capture.payload, run);
+      this.workerHarvested = true;
     }
     globalThis.__eqWork = (units, input) => {
       this.units += units;
@@ -320,7 +359,14 @@ class ClaimRunner {
   scan(part: number, parts: number): ScanResult {
     const seeds = new Map<number, ClaimSeed[]>();
     const counts = new Map<string, number>();
+    const reachable = this.config.reachableSections === undefined ? null : new Set(this.config.reachableSections);
+    const claimCount = this.config.claimCount ?? 0;
+    const scannedSections: string[] = [];
+    const earlyStoppedSections: string[] = [];
     for (const [section, source] of this.sources) {
+      if (reachable !== null && section !== RETURN_SECTION && !reachable.has(section)) continue;
+      scannedSections.push(section);
+      let saturated = 0;
       for (let index = part; index < source.size; index += parts) {
         const { probe } = this;
         const before = this.returnRuns;
@@ -329,17 +375,24 @@ class ClaimRunner {
         const engine = this.returnRuns > before;
         for (const id of probe.reached) {
           const rank = probe.changed.has(id) ? 2 : probe.evaluated.has(id) ? 1 : 0;
-          const count = counts.get(`${id}|${section}|${rank}`) ?? 0;
+          const countKey = `${id}|${section}|${rank}`;
+          const count = counts.get(countKey) ?? 0;
           if (count >= SEEDS_PER_SECTION) continue;
-          counts.set(`${id}|${section}|${rank}`, count + 1);
+          const next = count + 1;
+          counts.set(countKey, next);
+          if (rank === 2 && next === SEEDS_PER_SECTION) saturated += 1;
           const seed: ClaimSeed = { section, index, rank, engine };
           const list = seeds.get(id);
           if (list === undefined) seeds.set(id, [seed]);
           else list.push(seed);
         }
+        if (claimCount > 0 && saturated >= claimCount) {
+          if (index + parts < source.size) earlyStoppedSections.push(section);
+          break;
+        }
       }
     }
-    return { seeds: [...seeds] };
+    return { seeds: [...seeds], workerHarvested: this.workerHarvested, scannedSections, earlyStoppedSections };
   }
 
   test(id: number, key: string, seeds: readonly ClaimSeed[], scale: number, saved?: SavedInput): ClaimOutcome {
@@ -407,7 +460,24 @@ class ClaimRunner {
   }
 }
 
+async function runHarvest(config: HarvestConfig): Promise<void> {
+  const dir = realpathSync(config.dir);
+  globalThis.__eqAt = () => undefined;
+  globalThis.__eqIs = () => false;
+  installResolver(dir);
+  const capture = loadReplayCapture(config.replayPath);
+  if (capture === null) throw new Error(`cannot read the certified rows in ${config.replayPath}`);
+  const run = await load<Engine>(path.join(dir, "formal/z3/bun_sync_runner.js"), "runReplayInput");
+  const returns = harvestCapturedReturns(capture.payload, run);
+  writeFileSync(config.outPath, JSON.stringify(returns));
+}
+
 async function main(): Promise<void> {
+  if (process.argv[2] === "--harvest") {
+    const config: HarvestConfig = JSON.parse(process.argv[3] ?? "");
+    await runHarvest(config);
+    return;
+  }
   const config: ClaimWorkerConfig = JSON.parse(process.argv[2] ?? "");
   const runner = new ClaimRunner({ ...config, dir: realpathSync(config.dir) });
   await runner.prepare();

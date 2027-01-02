@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
@@ -7,6 +7,8 @@ import * as fc from "fast-check";
 import type typescript from "typescript5";
 import { afterAll, describe, expect, it } from "vitest";
 import {
+  applyBudgetOverrides,
+  type ClaimRunStats,
   type ClaimVerdict,
   checkClaims,
   describeDifference,
@@ -17,7 +19,10 @@ import {
 import { readClaimFinds, writeClaimFinds } from "../../formal/mutation/claim-finds.ts";
 import { createRng, fixedNumberFields, ReturnInputs, RowDomain } from "../../formal/mutation/claim-inputs.ts";
 import { type SwitchSite, switchSource } from "../../formal/mutation/claim-switch.ts";
+import type { ClaimBudget } from "../../formal/mutation/claim-worker.ts";
+import { claimsAddedSince } from "../../formal/mutation/equivalence-diff.ts";
 import { equivalenceKey, generateMutants, type Mutant } from "../../formal/mutation/mutants.ts";
+import { buildStaticReachability } from "../../formal/mutation/reachability.ts";
 import { REPLAY_SECTION_ROOTS } from "../../formal/mutation/replay-sections.ts";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 
@@ -77,8 +82,9 @@ function tempDir(): string {
   return directory;
 }
 
-async function testClaims(keys: readonly string[], rows: Readonly<Record<string, readonly unknown[]>>): Promise<ClaimVerdict[]> {
-  const directory = tempDir();
+const COMPACT_BUDGET: ClaimBudget = { rowVariants: 400, returnVariants: 10, freshReturns: 80 };
+
+function writeReplayFile(directory: string, rows: Readonly<Record<string, readonly unknown[]>>): string {
   const payload: Record<string, unknown> = {};
   const certified: Record<string, unknown[]> = {};
   for (const section of Object.keys(REPLAY_SECTION_ROOTS)) {
@@ -90,11 +96,52 @@ async function testClaims(keys: readonly string[], rows: Readonly<Record<string,
   }
   const replay = path.join(directory, "replay.json");
   writeFileSync(replay, JSON.stringify({ payload, certified }));
+  return replay;
+}
+
+async function testClaims(
+  keys: readonly string[],
+  rows: Readonly<Record<string, readonly unknown[]>>,
+  options?: {
+    readonly budget?: ClaimBudget;
+    readonly workers?: number;
+    readonly reachableSections?: readonly string[];
+    readonly onStats?: (stats: ClaimRunStats) => void;
+  },
+): Promise<ClaimVerdict[]> {
+  const directory = tempDir();
+  const replay = writeReplayFile(directory, rows);
   return checkClaims(mutantsForKeys(process.cwd(), new Set(keys)), {
     root: process.cwd(),
     replayPath: replay,
-    workers: Math.max(1, Math.min(4, availableParallelism())),
+    workers: options?.workers ?? Math.max(1, Math.min(4, availableParallelism())),
+    budget: options?.budget ?? COMPACT_BUDGET,
+    ...(options?.reachableSections !== undefined ? { reachableSections: options.reachableSections } : {}),
+    ...(options?.onStats !== undefined ? { onStats: options.onStats } : {}),
   });
+}
+
+function gitIn(root: string, ...args: string[]): void {
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], {
+    cwd: root,
+    stdio: "pipe",
+  });
+}
+
+function tempEquivalenceRepo(): string {
+  const root = tempDir();
+  mkdirSync(path.join(root, "formal/mutation"), { recursive: true });
+  for (const name of readdirSync(path.join(process.cwd(), "formal/mutation"))) {
+    if (name.startsWith("equivalent-mutants") || name === "mutation-limits.ts") {
+      cpSync(path.join(process.cwd(), "formal/mutation", name), path.join(root, "formal/mutation", name));
+    }
+  }
+  writeFileSync(path.join(root, "unrelated.txt"), "initial\n", "utf8");
+  gitIn(root, "init", "-q");
+  gitIn(root, "add", "-A");
+  gitIn(root, "commit", "-q", "--no-verify", "-m", "base");
+  gitIn(root, "tag", "base");
+  return root;
 }
 
 interface Switch {
@@ -286,9 +333,95 @@ describe.concurrent("harmless claim check", () => {
     const list = path.join(directory, "keys.json");
     writeFileSync(replay, JSON.stringify({ payload: {}, certified: {} }));
     writeFileSync(list, "[]");
-    const run = spawnSync("bun", ["formal/mutation/claim-check.ts", "--keys", list, "--replay", replay, "--json"], { encoding: "utf8" });
+    const run = spawnSync(
+      "bun",
+      [
+        "formal/mutation/claim-check.ts",
+        "--keys",
+        list,
+        "--replay",
+        replay,
+        "--fresh-returns",
+        "10",
+        "--row-variants",
+        "50",
+        "--return-variants",
+        "5",
+        "--json",
+      ],
+      { encoding: "utf8" },
+    );
     expect(run.status).toBe(0);
     expect(run.stderr).toBe("");
     expect(JSON.parse(run.stdout)).toEqual([]);
+    expect(applyBudgetOverrides(COMPACT_BUDGET, { freshReturns: 12 })).toEqual({
+      rowVariants: COMPACT_BUDGET.rowVariants,
+      returnVariants: COMPACT_BUDGET.returnVariants,
+      freshReturns: 12,
+    });
+  });
+
+  it("harvests captured returns once in the coordinator across multiple workers and prunes unreachable or saturated scans", async () => {
+    const rows = { "extraForms.schedule8812WorksheetB": FAMILY_ROWS, "extraForms.opportunityZones": FUND_ROWS };
+    let stats: ClaimRunStats | undefined;
+    const verdicts = await testClaims([RETURN_CLAIM], rows, {
+      workers: 2,
+      budget: { rowVariants: 50, returnVariants: 5, freshReturns: 40 },
+      reachableSections: ["extraForms.schedule8812WorksheetB"],
+      onStats: (observed) => {
+        stats = observed;
+      },
+    });
+    expect(verdicts).toHaveLength(1);
+    expect(verdicts[0]).toMatchObject({ key: RETURN_CLAIM, status: "false", section: "whole return" });
+    expect(stats?.coordinatorHarvests).toBe(1);
+    expect(stats?.workerHarvests).toBe(0);
+    expect(stats?.scannedSections).toContain("extraForms.schedule8812WorksheetB");
+    expect(stats?.scannedSections).toContain("whole return");
+    expect(stats?.scannedSections).not.toContain("extraForms.opportunityZones");
+    expect(stats?.earlyStoppedSections).toContain("whole return");
+  }, 60_000);
+
+  it("keeps certified self-employment rows reachable for core-engine claims via whole-return callbacks", async () => {
+    const allSections = Object.keys(REPLAY_SECTION_ROOTS);
+    const reachable = buildStaticReachability(process.cwd(), allSections).reachableSectionsFor("src/tax/core-engine.ts", allSections);
+    expect(reachable).toContain("extraForms.seBenefitsBusinesses");
+    const rows = {
+      "extraForms.seBenefitsBusinesses": [
+        { kind: "scopedSep", businesses: [{ grossReceiptsCents: 758_000, keoghContributionsCents: 127_000 }, { suppliesCents: 403_300 }] },
+      ],
+    };
+    let stats: ClaimRunStats | undefined;
+    const verdicts = await testClaims([RETURN_CLAIM], rows, {
+      workers: 1,
+      budget: { rowVariants: 50, returnVariants: 5, freshReturns: 10 },
+      reachableSections: reachable,
+      onStats: (observed) => {
+        stats = observed;
+      },
+    });
+    expect(stats?.scannedSections).toContain("extraForms.seBenefitsBusinesses");
+    expect(verdicts).toHaveLength(1);
+    expect(verdicts[0]).toMatchObject({ key: RETURN_CLAIM, status: "false" });
+  }, 60_000);
+
+  it("guards claimsAddedSince without git worktrees when equivalence files are untouched or edited", async () => {
+    const repo = tempEquivalenceRepo();
+    writeFileSync(path.join(repo, "unrelated.txt"), "edited\n", "utf8");
+    gitIn(repo, "add", "unrelated.txt");
+    gitIn(repo, "commit", "-q", "--no-verify", "-m", "unrelated");
+    expect(await claimsAddedSince(repo, "base")).toEqual(new Set());
+    expect(existsSync(path.join(repo, ".git/worktrees"))).toBe(false);
+
+    const addedKey = "src/tax/section-1244.ts|probeFn|const probe = 1;|1->2#1";
+    const eqFile = path.join(repo, "formal/mutation/equivalent-mutants.ts");
+    const marker = "  ...EQUIVALENT_MUTANTS_AST,\n";
+    const before = readFileSync(eqFile, "utf8");
+    expect(before).toContain(marker);
+    writeFileSync(eqFile, before.replace(marker, `  [${JSON.stringify(addedKey)}]: mathEntry("probe reason"),\n${marker}`), "utf8");
+    gitIn(repo, "add", eqFile);
+    gitIn(repo, "commit", "-q", "--no-verify", "-m", "add claim");
+    expect(await claimsAddedSince(repo, "base")).toEqual(new Set([addedKey]));
+    expect(existsSync(path.join(repo, ".git/worktrees"))).toBe(false);
   });
 });

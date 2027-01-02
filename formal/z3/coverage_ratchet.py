@@ -151,9 +151,9 @@ def is_per_state_module(rel: str) -> bool:
 
 
 def state_anchors() -> dict[str, list[str]]:
-    from state_anchor_definitions import STATE_APPORTIONMENT_RATIO_ANCHORS, STATE_BRACKETS_ANCHORS, STATE_CASUALTY_LOSS_ANCHORS, STATE_COMMUNITY_PROPERTY_ANCHORS, STATE_DEPENDENT_CARE_BENEFITS_ANCHORS, STATE_ITEMIZED_DEDUCTIONS_ANCHORS, STATE_MOVE_DATES_ANCHORS, STATE_MUNI_INTEREST_ANCHORS, STATE_OSTC_ANCHORS, STATE_OSTC_ELIGIBILITY_ANCHORS, STATE_OWN_REFUND_ANCHORS, STATE_PART_YEAR_METHODS_ANCHORS, STATE_PTET_ANCHORS, STATE_TREASURY_DIVIDENDS_ANCHORS
+    from state_anchor_definitions import STATE_APPORTIONMENT_RATIO_ANCHORS, STATE_BRACKETS_ANCHORS, STATE_CASUALTY_LOSS_ANCHORS, STATE_COMMUNITY_PROPERTY_ANCHORS, STATE_DEPENDENT_CARE_BENEFITS_ANCHORS, STATE_GRADUATED_SHARED_ANCHORS, STATE_ITEMIZED_DEDUCTIONS_ANCHORS, STATE_MOVE_DATES_ANCHORS, STATE_MUNI_INTEREST_ANCHORS, STATE_OSTC_ANCHORS, STATE_OSTC_ELIGIBILITY_ANCHORS, STATE_OWN_REFUND_ANCHORS, STATE_PART_YEAR_METHODS_ANCHORS, STATE_PTET_ANCHORS, STATE_TREASURY_DIVIDENDS_ANCHORS
 
-    return {**STATE_OSTC_ANCHORS, **STATE_OSTC_ELIGIBILITY_ANCHORS, **STATE_PTET_ANCHORS, **STATE_COMMUNITY_PROPERTY_ANCHORS, **STATE_MUNI_INTEREST_ANCHORS, **STATE_OWN_REFUND_ANCHORS, **STATE_CASUALTY_LOSS_ANCHORS, **STATE_TREASURY_DIVIDENDS_ANCHORS, **STATE_BRACKETS_ANCHORS, **STATE_APPORTIONMENT_RATIO_ANCHORS, **STATE_PART_YEAR_METHODS_ANCHORS, **STATE_MOVE_DATES_ANCHORS, **STATE_DEPENDENT_CARE_BENEFITS_ANCHORS, **STATE_ITEMIZED_DEDUCTIONS_ANCHORS}
+    return {**STATE_OSTC_ANCHORS, **STATE_OSTC_ELIGIBILITY_ANCHORS, **STATE_PTET_ANCHORS, **STATE_COMMUNITY_PROPERTY_ANCHORS, **STATE_MUNI_INTEREST_ANCHORS, **STATE_OWN_REFUND_ANCHORS, **STATE_CASUALTY_LOSS_ANCHORS, **STATE_TREASURY_DIVIDENDS_ANCHORS, **STATE_BRACKETS_ANCHORS, **STATE_APPORTIONMENT_RATIO_ANCHORS, **STATE_PART_YEAR_METHODS_ANCHORS, **STATE_MOVE_DATES_ANCHORS, **STATE_DEPENDENT_CARE_BENEFITS_ANCHORS, **STATE_ITEMIZED_DEDUCTIONS_ANCHORS, **STATE_GRADUATED_SHARED_ANCHORS}
 
 
 def _discover_federal_tax_files(root: Path = ROOT) -> list[str]:
@@ -355,9 +355,9 @@ def self_test_coverage_ratchet(ordered: dict[str, list[str]]) -> None:
     check_coverage_ratchet(ordered, **merge_shared(shared, state_files=[*s_files, "src/tax/states/jurisdictions/ca-synthetic.ts"]))
     dummy_state = "src/tax/states/dummy-shared-engine.ts"
     _expect_ratchet_failure("state-unanchored", dummy_state, ordered, **merge_shared(shared, state_files=[*s_files, dummy_state]))
-    s_backlog = sorted(STATE_UNANCHORED_SHARED_BACKLOG)[0]
-    _expect_ratchet_failure("state-stale", s_backlog, ordered, **merge_shared(shared, state_files=[f for f in s_files if f != s_backlog]))
-    _expect_ratchet_failure("state-redundant", s_backlog, ordered, **merge_shared(shared, state_ordered={**s_ordered, s_backlog: ["anchor"]}))
+    _expect_ratchet_failure("state-stale", "state exemption(s) for missing or per-state file(s): " + dummy_state, ordered, state_backlog=frozenset({dummy_state}), **shared)
+    sample_state_anchor = "src/tax/states/muni-interest.ts"
+    _expect_ratchet_failure("state-redundant", "anchored state file(s) still exempted (remove from coverage_ratchet.py): " + sample_state_anchor, ordered, state_backlog=frozenset({sample_state_anchor}), **shared)
     s_allow = sorted(STATE_NON_COMPUTATIONAL_ALLOWLIST)[0]
     _expect_ratchet_failure("state-overlap", s_allow, ordered, state_backlog=STATE_UNANCHORED_SHARED_BACKLOG | {s_allow}, **shared)
     sample_state = "src/tax/states/muni-interest.ts"

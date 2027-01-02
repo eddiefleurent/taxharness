@@ -9,6 +9,7 @@ export type Provisional2026WarningCode = Extract<
   | "AR_LOW_INCOME_TABLE_2026_ESTIMATE"
   | "AR_TAX_TABLES_2026_ESTIMATE"
   | "CA_CALEITC_YCTC_2026_ESTIMATE"
+  | "DC_CHILDLESS_EITC_2026_ESTIMATE"
   | "DC_STANDARD_DEDUCTION_2026_ESTIMATE"
   | "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"
   | "MD_CDCC_AGI_CAP_2026_ESTIMATE"
@@ -79,6 +80,15 @@ export const PROVISIONAL_2026_PARAMS: Record<Provisional2026WarningCode, Provisi
     sourceCitation: "https://www.ftb.ca.gov/forms/2026/2026-3514.pdf; https://www.ftb.ca.gov/forms/2026/2026-3514-booklet.html",
     publicationTitle: "2026 Form FTB 3514 and Instructions (California Earned Income Tax Credit Booklet)",
     verifiedDate: "2026-12-30",
+  },
+  DC_CHILDLESS_EITC_2026_ESTIMATE: {
+    code: "DC_CHILDLESS_EITC_2026_ESTIMATE",
+    state: "DC",
+    taxYear: 2026,
+    parameter: "DC_CHILDLESS_WORKSHEETS[2026]",
+    status: "carried_over",
+    message:
+      "The 2026 District of Columbia childless EITC calculation uses the carried-over 2025 Form D-40 worksheet ($8,484 earned income threshold, $649 maximum credit, $23,288 phaseout start, $30,941 income limit). Verify the indexed 2026 Form D-40 childless EITC worksheet before filing.",
   },
   DC_STANDARD_DEDUCTION_2026_ESTIMATE: {
     code: "DC_STANDARD_DEDUCTION_2026_ESTIMATE",

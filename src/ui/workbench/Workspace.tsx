@@ -369,7 +369,7 @@ export function Workspace(props: WorkspaceProps) {
             ...{ handleAddFiles, filterQueuedFiles, runIngest },
           }}
           hubSync={hubSync}
-          workpaperControl={<WorkpaperModal activeReturn={hubSync.active} />}
+          workpaperControl={<WorkpaperModal activeReturn={hubSync.active} syncStatus={hubSync.status} onFlush={hubSync.flush} />}
           hubControl={<HubDrawer taxInput={taxInput && !isSample ? taxInput : null} store={hubSync} onOpenReturn={openHubReturn} />}
           draftGuards={{
             savedYears,

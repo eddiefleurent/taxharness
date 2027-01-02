@@ -11,7 +11,7 @@ import { txfScheduleCAdjustments, txfScheduleEWithDepreciation } from "../federa
 import { txfScheduleCBusinesses } from "../federal/txf-schedule-c.js";
 import { txfScheduleEEntries } from "../federal/txf-schedule-e.js";
 import { checkEqual, type ExportReconciliationIssue, reconcile1099RAccountBucket, roundCents } from "./runtime-reconcile-shared.js";
-import { reconcileTxfManifestTotals } from "./runtime-reconcile-txf-totals.js";
+import { reconcileScheduleACoverage, reconcileTxfManifestTotals } from "./runtime-reconcile-txf-totals.js";
 
 type SectionCheck = (txfCode: number, expected: bigint, issueCode: string) => void;
 
@@ -96,23 +96,16 @@ function reconcile1099RSection(
 
   const f = result.federal;
   const wholeDollar = f.roundingMode === "wholeDollar";
-  const hasTaxableModifier =
-    Boolean(f.form8606) ||
-    Boolean(f.spouseForm8606) ||
-    (f.individualBreaks?.qcd?.excludedQcdCents ?? 0) > 0 ||
-    (f.publicSafety402l?.totalExcludedCents ?? 0) > 0 ||
-    (f.form5329?.totalDisasterDeferredIncomeCents ?? 0) > 0;
-  if (!hasTaxableModifier) {
+  const hasForm8606 = Boolean(f.form8606) || Boolean(f.spouseForm8606);
+  if (!hasForm8606) {
     const iraTaxable = (codeTotals.get(624) ?? 0n) + (codeTotals.get(478) ?? 0n);
     const pensionTaxable = codeTotals.get(476) ?? 0n;
-    checkEqual(
-      issues,
-      "txf",
-      "f1099r_taxable_total_mismatch",
-      roundCents(iraTaxable, wholeDollar) + roundCents(pensionTaxable, wholeDollar),
-      BigInt(f.taxableIraAndPensionCents),
-      "N476+N478+N624",
-    );
+    const qcdExcluded = BigInt(f.individualBreaks?.qcd?.excludedQcdCents ?? 0);
+    const publicSafetyExcluded = BigInt(f.publicSafety402l?.totalExcludedCents ?? 0);
+    const disasterDeferred = BigInt(f.form5329?.totalDisasterDeferredIncomeCents ?? 0);
+    const preDisaster = roundCents(iraTaxable, wholeDollar) + roundCents(pensionTaxable, wholeDollar) - qcdExcluded - publicSafetyExcluded;
+    const adjustedTaxable = (preDisaster > 0n ? preDisaster : 0n) - disasterDeferred;
+    checkEqual(issues, "txf", "f1099r_taxable_total_mismatch", adjustedTaxable, BigInt(f.taxableIraAndPensionCents), "N476+N478+N624");
   }
 }
 
@@ -157,7 +150,13 @@ function reconcileOther1099And1098Sections(
   check(636, sumNegAbs(form1098Es.map((f) => f.box1StudentLoanInterestCents)), "f1098e_student_loan_interest_mismatch");
 }
 
-function reconcileScheduleASection(input: TaxReturnInput, check: SectionCheck): void {
+function reconcileScheduleASection(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  codeTotals: ReadonlyMap<number, bigint>,
+  check: SectionCheck,
+  issues: ExportReconciliationIssue[],
+): void {
   const a = input.scheduleA;
   check(273, a ? -BigInt(Math.abs(a.medicalExpensesCents ?? 0)) : 0n, "schedule_a_medical_mismatch");
   check(275, a ? -BigInt(Math.abs(a.stateAndLocalTaxesCents ?? 0)) : 0n, "schedule_a_salt_mismatch");
@@ -166,6 +165,7 @@ function reconcileScheduleASection(input: TaxReturnInput, check: SectionCheck): 
   check(283, a ? -BigInt(Math.abs(a.mortgageInterestCents)) : 0n, "schedule_a_mortgage_mismatch");
   check(280, a ? -BigInt(Math.abs(a.charitableCashCents)) : 0n, "schedule_a_charity_cash_mismatch");
   check(485, a ? -BigInt(Math.abs(a.charitableNonCashCents ?? 0)) : 0n, "schedule_a_charity_noncash_mismatch");
+  reconcileScheduleACoverage(input, result, codeTotals, issues);
 }
 
 function reconcileScheduleCSection(
@@ -338,7 +338,7 @@ export function reconcileTxfSections(
   reconcileW2Section(input, result, includesSpouse, codeTotals, check, issues);
   reconcile1099RSection(input, result, includesSpouse, codeTotals, check, issues);
   reconcileOther1099And1098Sections(input, result, includesSpouse, check);
-  reconcileScheduleASection(input, check);
+  reconcileScheduleASection(input, result, codeTotals, check, issues);
   reconcileScheduleCSection(input, result, includesSpouse, codeTotals, check, issues);
   reconcileScheduleEAndK1Sections(input, result, includesSpouse, codeTotals, check, issues);
   reconcileTxfManifestTotals(input, result, includesSpouse, codeTotals, issues);

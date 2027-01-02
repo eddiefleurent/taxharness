@@ -17,7 +17,11 @@ export type OracleMethod =
       taxableVariable: string;
       taxVariable: string;
       deductions: "prorated" | "full";
+      deductionRatio?: number;
+      timeBasedDeductions?: { variables: readonly string[]; ratio: number };
+      creditRatio?: number;
       refundableCredits?: readonly string[];
+      limitedResidentCredits?: readonly string[];
       residentOnlyCredits?: readonly string[];
       unproratedTaxes?: readonly string[];
     }
@@ -119,11 +123,11 @@ const STATE_METHODS: Partial<Record<FilingStateCode, Partial<Record<ApportionedR
         taxableVariable: "id_taxable_income",
         taxVariable: "id_income_tax_before_non_refundable_credits",
         deductions: "prorated",
-        refundableCredits: ["id_grocery_credit"],
+        limitedResidentCredits: ["id_grocery_credit"],
         unproratedTaxes: ["id_pbf"],
       },
       citation:
-        "Idaho Code §§ 63-3024, 63-3026A and 2025 Form 43: tax schedule applied to Idaho taxable income (line 42); food tax credit prorated (line 63); flat $10 PBF (line 52)",
+        "Idaho Code §§ 63-3024, 63-3026A, 63-3024A(8); 2025 Form 43 lines 42, 52 and 63: tax on Idaho taxable income, flat $10 PBF, food tax credit by qualifying domicile months limited to Idaho income tax",
     },
   },
   KY: both(
@@ -192,6 +196,65 @@ export function methodFor(state: FilingStateCode, residency: ApportionedResidenc
   return STATE_METHODS[state]?.[residency] ?? RATIO_OF_TAX;
 }
 
+export function pairedMoverMethodFor(state: FilingStateCode, residentDays: number): CitedMethod {
+  const daysRatio = (digits: number) => Number((residentDays / 365).toFixed(digits));
+  if (state === "DC") {
+    return {
+      method: {
+        kind: "apportioned_income",
+        entity: "tax_unit",
+        taxableVariable: "dc_taxable_income_joint",
+        taxVariable: "dc_income_tax_before_credits_joint",
+        deductions: "prorated",
+        deductionRatio: daysRatio(4),
+        creditRatio: daysRatio(4),
+      },
+      citation:
+        "2025 DC Form D-40 instructions, Part-Year Instructions and Calculation C: deductions and credits use the domicile-day fraction",
+    };
+  }
+  if (state === "VA") {
+    return {
+      method: {
+        kind: "apportioned_income",
+        entity: "tax_unit",
+        taxableVariable: "va_taxable_income",
+        taxVariable: "va_income_tax_before_non_refundable_credits",
+        deductions: "prorated",
+        timeBasedDeductions: { variables: ["va_total_exemptions"], ratio: daysRatio(3) },
+      },
+      citation:
+        "2025 Virginia Form 760PY lines 12 and 13, Standard Deductions Worksheet and Schedule of Income Part 2: standard deduction by income, exemptions by residency days",
+    };
+  }
+  if (state === "MA") {
+    return {
+      method: {
+        kind: "apportioned_income",
+        entity: "tax_unit",
+        taxableVariable: "ma_part_b_taxable_income",
+        taxVariable: "ma_income_tax_before_credits",
+        deductions: "full",
+        timeBasedDeductions: { variables: ["ma_part_b_taxable_income_exemption"], ratio: daysRatio(4) },
+        creditRatio: daysRatio(4),
+        refundableCredits: ["ma_child_and_family_credit"],
+      },
+      citation:
+        "2025 Massachusetts Form 1-NR/PY lines 3, 15, 22 and 50: MA wages in this profile reach the $2,000 FICA cap, while exemptions and Child and Family Tax Credit use the domicile-day fraction",
+    };
+  }
+  return methodFor(state, "part_year");
+}
+
+export function inheritedRatioCitation(state: FilingStateCode, residency: "full_year" | ApportionedResidency): string {
+  if (state === "WI") {
+    return residency === "full_year"
+      ? "2025 Wisconsin Form 1 line 12: the Wisconsin Tax Table uses income bands; PolicyEngine applies continuous rates"
+      : "2025 Wisconsin Form 1NPR lines 37–39: the Wisconsin Tax Table calculates base tax before applying the income percentage; PolicyEngine applies continuous rates";
+  }
+  return "The full-year resident comparison differs by the same share";
+}
+
 const residentScopeGap = (scopeGapReason: string, citation: string): CitedMethod => ({
   method: { kind: "resident", scopeGapReason },
   citation,
@@ -232,6 +295,24 @@ export function residentCreditMethodFor(state: FilingStateCode): CitedMethod {
         "Default method: credit is the lesser of the other state's tax and resident tax multiplied by the double-taxed income share",
     }
   );
+}
+
+export function pairedCommuterMethods(
+  home: FilingStateCode,
+  work: FilingStateCode,
+  reciprocity?: string,
+): { home: CitedMethod; work: CitedMethod; credit?: "home" | "work" } {
+  if (reciprocity) {
+    const exempt: CitedMethod = { method: { kind: "resident" }, citation: reciprocity };
+    return { home: exempt, work: exempt };
+  }
+  if (home === "CA" && work === "OR") {
+    const citation =
+      "ORS 316.131; 2025 Oregon Publication OR-17 pp. 101–104, code 802, Nonresidents (Formulas I and II); 2025 California Schedule S instructions, General Information C";
+    return { home: { method: { kind: "resident" }, citation }, work: { ...methodFor(work, "nonresident"), citation }, credit: "work" };
+  }
+  const workMethod = methodFor(work, "nonresident");
+  return { home: residentCreditMethodFor(home), work: workMethod, ...(workMethod.method.kind === "scope_gap" ? {} : { credit: "home" }) };
 }
 
 export interface EngineDefect {

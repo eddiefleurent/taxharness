@@ -1,12 +1,15 @@
 import { form1099KBusinessCentsForOwner } from "../../tax/core/info-return-totals.js";
+import { makeLineMath } from "../../tax/core/line-math.js";
 import { sumSafeCents } from "../../tax/core/money.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
+import { classifyTxfScheduleACoverage } from "../federal/txf-schedule-a.js";
 import { buildTxfUnexportedManifest } from "../federal/txf-unexported.js";
 import { checkEqual, type ExportReconciliationIssue, roundCents } from "./runtime-reconcile-shared.js";
 
 const EMITTED_W2_FED_WITHHELD_CODES = [461, 507] as const;
 const EMITTED_NON_W2_FED_WITHHELD_CODES = [615, 616, 529, 532, 625, 558, 606, 611, 612] as const;
+const EMITTED_SCHEDULE_A_CODES = [273, 275, 276, 535, 283, 280, 485] as const;
 
 function sumCodeNeg(codeTotals: ReadonlyMap<number, bigint>, codes: readonly number[]): bigint {
   return codes.reduce((sum, code) => sum - (codeTotals.get(code) ?? 0n), 0n);
@@ -109,4 +112,69 @@ export function reconcileTxfManifestTotals(
     engine1099KBusinessGross,
     "form_1099k_business",
   );
+}
+
+export function reconcileScheduleACoverage(
+  input: TaxReturnInput,
+  result: TaxCalculationResult,
+  codeTotals: ReadonlyMap<number, bigint>,
+  issues: ExportReconciliationIssue[],
+): void {
+  const sa = result.federal.scheduleA;
+  if (!sa) return;
+  const wholeDollar = result.federal.roundingMode === "wholeDollar";
+  const { line } = makeLineMath(result.federal.roundingMode);
+  const coverage = classifyTxfScheduleACoverage(input, result);
+  const accountedByKey = new Map<string, number>();
+  for (const item of coverage.uncoveredItems) {
+    accountedByKey.set(item.key, sumSafeCents([accountedByKey.get(item.key) ?? 0, item.accountedCents]));
+  }
+  const requireClassified = (key: string, engineCents: number): void => {
+    if (engineCents <= 0) return;
+    const accounted = accountedByKey.get(key) ?? 0;
+    if (accounted < engineCents) {
+      issues.push({ scope: "txf", code: "schedule_a_unaccounted_deduction", field: key });
+    }
+  };
+
+  if (sa.saltElection === "sales") requireClassified("general-sales-tax", sa.stateAndLocalGeneralSalesTaxCents);
+  requireClassified("other-taxes", sa.otherTaxesCents);
+  requireClassified("investment-interest", sa.investmentInterestCents);
+  requireClassified("mortgage-insurance-premiums", sa.mortgageInsurancePremiumsCents);
+  requireClassified("gambling-losses", sa.gamblingLossesCents);
+  requireClassified("other-itemized", sa.otherItemizedCents);
+  requireClassified("impairment-related-work-expenses", sa.impairmentRelatedWorkExpensesCents);
+  requireClassified("irc-1341-deduction", sa.irc1341DeductionCents);
+  requireClassified("excess-educator-expenses", sa.excessEducatorExpensesCents);
+  const form4684Total = sumSafeCents([
+    result.federal.qualifiedDisasterLossCents ?? 0,
+    result.federal.form4684?.scheduleALine15CasualtyLossCents ?? 0,
+    result.federal.form4684?.sectionBScheduleALine16LossCents ?? 0,
+  ]);
+  requireClassified("form-4684-casualty-disaster", form4684Total);
+  requireClassified("long-term-care-premiums", sa.medicalAdditions.ltcAllowedCents);
+  requireClassified("medical-home-improvements", sa.medicalAdditions.homeImprovementsAllowedCents);
+  const sc = sa.specializedCharity;
+  requireClassified("charitable-volunteer-miles", sc.volunteerMileageCents);
+  requireClassified("conservation-easement", sa.charitableConservationDeductibleCents);
+  requireClassified(
+    "charitable-gift-annuity",
+    sumSafeCents([sc.giftAnnuityCashCents, sc.giftAnnuityNonCash30Cents, sc.giftAnnuityNonCash50Cents]),
+  );
+  requireClassified("residence-remainder", sumSafeCents([sc.residenceRemainder30Cents, sc.residenceRemainder50Cents]));
+  requireClassified("museum-art-gift", sumSafeCents([sc.museumArt30Cents, sc.museumArt50Cents]));
+  requireClassified("life-insurance-gift", sc.lifeInsurance50Cents);
+  if (sa.secondHomeBoatOrRvQualified) {
+    requireClassified("second-home-boat-rv", line(input.scheduleA?.secondHomeBoatOrRv?.interestCents ?? 0));
+  }
+
+  const exportedScheduleAGross = EMITTED_SCHEDULE_A_CODES.reduce(
+    (sum, code) => sum + roundCents(-(codeTotals.get(code) ?? 0n), wholeDollar),
+    0n,
+  );
+  const coveredTotal = exportedScheduleAGross + BigInt(coverage.totalAccountedCents);
+  const engineTotal = BigInt(sa.itemizedBeforeSection68Cents);
+  if (coveredTotal < engineTotal) {
+    issues.push({ scope: "txf", code: "schedule_a_unaccounted_deduction", field: "schedule_a_total" });
+  }
 }

@@ -1,3 +1,6 @@
+from state_anchor_definitions_graduated import STATE_GRADUATED_SHARED_ANCHORS as STATE_GRADUATED_SHARED_ANCHORS
+
+
 STATE_COMMUNITY_PROPERTY_ANCHORS: dict[str, list[str]] = {
     "src/tax/states/community-property.ts": [
         'export const COMMUNITY_PROPERTY_INCOME_TAX_STATES: ReadonlySet<FilingStateCode> = new Set(["AZ", "CA", "ID", "LA", "NM", "WI"]);',
@@ -293,6 +296,7 @@ STATE_ITEMIZED_DEDUCTIONS_ANCHORS: dict[str, list[str]] = {
         "const mortgageAndPropertyCents = cap(sumSafeCents([mortgageCents, propertyTaxesCents]), opts?.mortgageAndPropertyCapCents);",
         ": Math.max(0, opts?.federal?.investmentInterestCents ?? components.investmentInterestCents);",
         "const otherTaxesCents = opts?.includeOtherTaxes === false ? 0 : Math.max(0, components.otherTaxesCents);",
+        "{ ...input.scheduleA, charitableCashCents: components.enteredCharitableCashCents ?? input.scheduleA.charitableCashCents },",
         'opts?.gamblingMode === "uncapped90"',
         "opts?.includeCasualtyAndTheftLosses === true ? Math.max(0, components.casualtyAndTheftLossCents ?? 0) : 0;",
         "sumSafeCents([medicalCents, mortgageAndPropertyCents, investmentInterestCents, otherTaxesCents, saltCents, charityCents, gamblingCents, otherCents, casualtyCents])",

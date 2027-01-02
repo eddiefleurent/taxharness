@@ -11,7 +11,7 @@ import {
   formW2GDedupKey,
   w2DedupKey,
 } from "../../src/pipeline/dedupe.js";
-import { RECORD_KEYS } from "../../src/pipeline/return-merge.js";
+import { mergeDraftBatch, RECORD_KEYS } from "../../src/pipeline/return-merge.js";
 import {
   Form1099DivSchema,
   Form1099GSchema,
@@ -455,6 +455,141 @@ describe("property: dedupe keys preserve owner, state, and Box 12 order invarian
         expect(superseded.form1099Rs).toHaveLength(1);
         expect(superseded.form1099Rs[0]?.state).toBe("CA");
         expect(superseded.duplicatesDropped).toBe(1);
+      },
+    });
+  });
+
+  it("distinguishes W-2 overtime, RRTA, and Box 1 dependent-care fields while collapsing undefined with zero", () => {
+    const mergeW2s = (taxYear: 2025 | 2026, a: ReturnType<typeof W2Schema.parse>, b: ReturnType<typeof W2Schema.parse>) =>
+      mergeDraftBatch(
+        { taxInput: { taxYear, w2s: [a] }, audit: [], importWarnings: [], totalCostUsd: 0 },
+        { taxInput: { taxYear, w2s: [b] } },
+      );
+    runProperty({
+      name: "w2-overtime-rrta-depcare-dedup-keys",
+      runs: 30,
+      baseSeed: 0x0002_2025,
+      generate: (rng) => ({
+        taxYear: rng.pick([2025, 2026] as const),
+        wagesCents: rng.int(40_000, 180_000) * 100,
+        fedWithheldCents: rng.int(4_000, 30_000) * 100,
+        overtimeCents: rng.int(100, 12_000) * 100,
+        rrtaCompCents: rng.int(1_000, 50_000) * 100,
+        rrtaTaxCents: rng.int(100, 5_000) * 100,
+        rrtaAddMedCents: rng.int(100, 3_000) * 100,
+        depCareBox1Cents: rng.int(100, 5_000) * 100,
+      }),
+      check: (c) => {
+        const base = W2Schema.parse({
+          id: "w-base",
+          owner: "primary",
+          employer: "Railroad & Co",
+          box1WagesCents: c.wagesCents,
+          box2FedWithheldCents: c.fedWithheldCents,
+          state: "AL",
+          box16StateWagesCents: c.wagesCents,
+          box17StateWithheldCents: 200_000,
+        });
+        const zeroVariant = W2Schema.parse({
+          ...base,
+          id: "w-zero",
+          qualifiedOvertimeCents: 0,
+          rrtaCompensationCents: 0,
+          rrtaTier1TaxCents: 0,
+          rrtaAdditionalMedicareWithheldCents: 0,
+          dependentCareBenefitsIncludedInBox1Cents: 0,
+        });
+        expect(w2DedupKey(base)).toBe(w2DedupKey(zeroVariant));
+        expect(RECORD_KEYS.w2s(base)).toBe(RECORD_KEYS.w2s(zeroVariant));
+        expect(dedupeExtractedRecords({ w2s: [base, zeroVariant], form1099Ints: [], form1099Divs: [] }).w2s).toHaveLength(1);
+        expect(mergeW2s(c.taxYear, base, zeroVariant).taxInput.w2s).toHaveLength(1);
+
+        const patches = [
+          { qualifiedOvertimeCents: c.overtimeCents },
+          { rrtaCompensationCents: c.rrtaCompCents },
+          { rrtaTier1TaxCents: c.rrtaTaxCents },
+          { rrtaAdditionalMedicareWithheldCents: c.rrtaAddMedCents },
+          { dependentCareBenefitsIncludedInBox1Cents: c.depCareBox1Cents },
+        ] as const;
+        for (const [idx, patch] of patches.entries()) {
+          const variant = W2Schema.parse({ ...base, id: `w-var-${idx}`, ...patch });
+          expect(w2DedupKey(base)).not.toBe(w2DedupKey(variant));
+          expect(RECORD_KEYS.w2s(base)).toBe(w2DedupKey(base));
+          expect(RECORD_KEYS.w2s(variant)).toBe(w2DedupKey(variant));
+          expect(dedupeExtractedRecords({ w2s: [base, variant], form1099Ints: [], form1099Divs: [] }).w2s).toHaveLength(2);
+          expect(mergeW2s(c.taxYear, base, variant).taxInput.w2s).toHaveLength(2);
+        }
+      },
+    });
+  });
+
+  it("distinguishes 1099-INT bondIssuerState and 1099-DIV state-exemption fields while preserving casing and undefined-vs-zero semantics", () => {
+    runProperty({
+      name: "1099-int-div-state-exemption-dedup-keys",
+      runs: 30,
+      baseSeed: 0x1099_2025,
+      generate: (rng) => ({
+        taxYear: rng.pick([2025, 2026] as const),
+        exemptCents: rng.int(500, 25_000) * 100,
+        ordDivCents: rng.int(1_000, 40_000) * 100,
+        inStateCents: rng.int(100, 10_000) * 100,
+        territoryCents: rng.int(100, 10_000) * 100,
+        muniPct: rng.int(1, 100),
+        treasuryPct: rng.int(1, 100),
+        issuerA: rng.pick(["CA", "NY", "NJ"] as const),
+        issuerB: rng.pick(["TX", "IL", "MN"] as const),
+      }),
+      check: (c) => {
+        const intBase = Form1099IntSchema.parse({
+          id: "i-base",
+          payer: "Muni Bank",
+          box1InterestCents: 0,
+          box8TaxExemptInterestCents: c.exemptCents,
+          bondIssuerState: c.issuerA,
+        });
+        const intOther = Form1099IntSchema.parse({ ...intBase, id: "i-other", bondIssuerState: c.issuerB });
+        const intOmitted = Form1099IntSchema.parse({ ...intBase, id: "i-none", bondIssuerState: undefined });
+        const intLowerPadded = { ...intBase, id: "i-case", bondIssuerState: ` ${c.issuerA.toLowerCase()} ` };
+        expect(form1099IntDedupKey(intBase)).not.toBe(form1099IntDedupKey(intOther));
+        expect(form1099IntDedupKey(intBase)).not.toBe(form1099IntDedupKey(intOmitted));
+        expect(form1099IntDedupKey(intBase)).toBe(form1099IntDedupKey(intLowerPadded));
+        expect(dedupeExtractedRecords({ w2s: [], form1099Ints: [intBase, intLowerPadded], form1099Divs: [] }).form1099Ints).toHaveLength(1);
+        expect(dedupeExtractedRecords({ w2s: [], form1099Ints: [intBase, intOther], form1099Divs: [] }).form1099Ints).toHaveLength(2);
+        const mergedInt = mergeDraftBatch(
+          { taxInput: { taxYear: c.taxYear, form1099Ints: [intBase] }, audit: [], importWarnings: [], totalCostUsd: 0 },
+          { taxInput: { taxYear: c.taxYear, form1099Ints: [intOther] } },
+        );
+        expect(mergedInt.taxInput.form1099Ints).toHaveLength(2);
+
+        const divBase = Form1099DivSchema.parse({
+          id: "d-base",
+          payer: "Vanguard",
+          box1aOrdinaryDividendsCents: c.ordDivCents,
+          exemptInterestDividendsCents: c.exemptCents,
+          usTreasuryDividendCents: c.ordDivCents,
+        });
+        const divPatches = [
+          { inStateExemptInterestDividendsCents: 0 },
+          { inStateExemptInterestDividendsCents: c.inStateCents },
+          { usTerritoryExemptInterestDividendsCents: 0 },
+          { usTerritoryExemptInterestDividendsCents: c.territoryCents },
+          { inStateMuniAssetPercent: 0 },
+          { inStateMuniAssetPercent: c.muniPct },
+          { usTreasuryFundAssetPercent: 0 },
+          { usTreasuryFundAssetPercent: c.treasuryPct },
+        ] as const;
+        for (const [idx, patch] of divPatches.entries()) {
+          const variant = Form1099DivSchema.parse({ ...divBase, id: `d-var-${idx}`, ...patch });
+          expect(form1099DivDedupKey(divBase)).not.toBe(form1099DivDedupKey(variant));
+          expect(RECORD_KEYS.form1099Divs(divBase)).toBe(form1099DivDedupKey(divBase));
+          expect(RECORD_KEYS.form1099Divs(variant)).toBe(form1099DivDedupKey(variant));
+          expect(dedupeExtractedRecords({ w2s: [], form1099Ints: [], form1099Divs: [divBase, variant] }).form1099Divs).toHaveLength(2);
+          const mergedDiv = mergeDraftBatch(
+            { taxInput: { taxYear: c.taxYear, form1099Divs: [divBase] }, audit: [], importWarnings: [], totalCostUsd: 0 },
+            { taxInput: { taxYear: c.taxYear, form1099Divs: [variant] } },
+          );
+          expect(mergedDiv.taxInput.form1099Divs).toHaveLength(2);
+        }
       },
     });
   });

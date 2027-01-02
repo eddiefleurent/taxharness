@@ -4,8 +4,9 @@ import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { analyzeReturnGaps } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { GlassboxWorkspaceShell } from "../components/GlassboxInspectionDrawer.js";
-import { LazyBoundary, type LazyModuleLoader } from "../components/LazyBoundary.js";
+import type { LazyModuleLoader } from "../components/LazyBoundary.js";
 import { type TabItem, Tabs } from "../components/primitives.js";
+import { WorkspaceLazyBoundary } from "../components/WorkspaceLazyBoundary.js";
 import { ExternalSummaryScope } from "../review/external-summary-scope.js";
 import { GuidedReviewWorkspace } from "../review/GuidedReviewWorkspace.js";
 import { InternationalCard } from "../review/InternationalCard.js";
@@ -271,7 +272,7 @@ function ReturnResultsBody(props: ReturnResultsBodyProps) {
             </details>
           )}
           {result && (
-            <LazyBoundary
+            <WorkspaceLazyBoundary
               loader={waterfallLoader}
               componentProps={{
                 federal: result.federal,
