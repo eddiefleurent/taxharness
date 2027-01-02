@@ -44,7 +44,7 @@ export function attributeEngineRow(
   rowIndex: number,
   hints: W2OwnerHints | undefined,
   filingStatus: FilingStatus,
-): { row: Record<string, unknown>; notice?: UncertainOwnerNotice; conflict?: OwnerConflictNotice } {
+): { row: Record<string, unknown>; notice?: UncertainOwnerNotice; conflict?: OwnerConflictNotice; ownerFallback?: boolean } {
   const formLabel = OWNED_ENGINE_FORMS.get(key);
   if (!formLabel) return { row };
   const field = key === "ssa1099s" ? "recipient" : "owner";
@@ -68,10 +68,10 @@ export function attributeEngineRow(
     }
     return { row };
   }
-  const { owner, uncertain } = resolveIndividualOwner({ recipientName, ownerHint }, hints, filingStatus);
+  const { owner, uncertain, fallback } = resolveIndividualOwner({ recipientName, ownerHint }, hints, filingStatus);
   if (key === "w2s") {
     if (uncertain) return { row: { ...row, owner: "primary", ownerUncertain: true } };
-    return { row: { ...row, owner } };
+    return fallback ? { row: { ...row, owner }, ownerFallback: true } : { row: { ...row, owner } };
   }
   if (uncertain) return { row, notice: { formLabel, path: `${key}[${rowIndex}]`, message: uncertainOwnerWarningMessage(formLabel) } };
   return { row: owner === "spouse" ? { ...row, [field]: owner } : row };

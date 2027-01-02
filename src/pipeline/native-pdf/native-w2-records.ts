@@ -5,7 +5,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import type { W2 } from "../../tax/core/schemas.js";
 import { ownerForRecipient } from "../owner.js";
 import type { W2OwnerHints } from "../types.js";
-import { mapNativeRecords } from "./native-record-map.js";
+import { mapNativeRecords, nativeIdentities } from "./native-record-map.js";
 
 type W2Row = NonNullable<NormalizedPage["w2s"]>[number];
 
@@ -51,11 +51,15 @@ export function mapNativeW2s(
   filingStatus: string,
   failures?: string[],
 ): W2[] {
-  return mapNativeRecords(
+  const fallbackIds = new Set<string>();
+  const records = mapNativeRecords(
     page.w2s,
     `${id}-w2`,
     (row, recordId, employer) => {
       const ownership = ownerForRecipient(row.employeeName, hints, row.ownerHint);
+      if (filingStatus !== "mfj" && ownership.uncertain && row.ownerHint !== "primary" && row.ownerHint !== "spouse") {
+        fallbackIds.add(recordId);
+      }
       const [state, ...rest] = row.states ?? [];
       const box12 = (row.box12 ?? []).flatMap(({ code, amountCents }) => (amountCents == null ? [] : [{ code, amountCents }]));
       const box14Items = (row.box14Items ?? []).flatMap(({ code, amountCents }) =>
@@ -125,4 +129,10 @@ export function mapNativeW2s(
     },
     failures,
   );
+  for (const record of records) {
+    if (!fallbackIds.has(record.id)) continue;
+    const identity = nativeIdentities.get(record);
+    if (identity) nativeIdentities.set(record, { ...identity, ownerFallback: true });
+  }
+  return records;
 }
