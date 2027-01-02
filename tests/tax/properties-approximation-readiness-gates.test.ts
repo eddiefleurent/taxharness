@@ -3,6 +3,10 @@ import { EXPORT_BLOCKED_ERROR, type ExportBlockedBody, evaluateExportGate } from
 import { type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { createInitialReturnDocument, reduceReturnDocument } from "../../src/ui/draft/return-state.js";
+import { inputAfterEdit } from "../../src/workspace/return-edits.js";
+import { applyEditSidecarCleanup } from "../../src/workspace/revisions.js";
+import type { WorkspaceSidecar } from "../../src/workspace/sidecar-store.js";
 import { runProperty } from "../helpers/property-harness.js";
 import { cleanReturn } from "../helpers/warning-readiness-fixtures.js";
 
@@ -210,6 +214,158 @@ describe("Form 1116, Form 2210, and SSA-1099 approximation readiness gates", () 
         expect(filingReadiness(withRatio, cleanResult).status).toBe("ready");
       },
     });
+  });
+
+  it("property: editing form2210 Box E basis invalidates FORM_2210_BOX_E_ALLOCATION_ESTIMATE without dropping sibling confirmations or penalty-only edits", () => {
+    const BOX_E = "FORM_2210_BOX_E_ALLOCATION_ESTIMATE";
+    const SSA = "SSA_1099_NEGATIVE_NET_BENEFITS_REVIEW";
+    const EDIT_KINDS = ["tax", "agi", "priorStatus", "ratioAdded", "removed", "penaltyOnly"] as const;
+
+    runProperty({
+      name: "form2210 box e confirmation invalidation oracle",
+      runs: 60,
+      baseSeed: 0x2210_b0ce,
+      generate: (rng) => {
+        const priorYearTax = rng.int(10_000, 100_000);
+        const taxDelta = rng.int(1_000, 400_000);
+        const priorYearAgi = rng.int(80_000, 250_000);
+        const agiDelta = rng.int(10_000, 120_000);
+        return {
+          taxYear: TARGET_YEARS[rng.int(0, 1)] ?? 2025,
+          filingStatus: (rng.int(0, 1) === 0 ? "single" : "mfs") as "single" | "mfs",
+          priorYearTax,
+          nextPriorYearTax: priorYearTax + taxDelta,
+          priorYearAgi,
+          nextPriorYearAgi: priorYearAgi + agiDelta,
+          ratio: rng.int(25, 75) / 100,
+          repayment: rng.int(1_000, 15_000),
+          editKind: EDIT_KINDS[rng.int(0, EDIT_KINDS.length - 1)] ?? "tax",
+          includeSibling: rng.int(0, 1) === 1,
+        };
+      },
+      check: ({
+        taxYear,
+        filingStatus,
+        priorYearTax,
+        nextPriorYearTax,
+        priorYearAgi,
+        nextPriorYearAgi,
+        ratio,
+        repayment,
+        editKind,
+        includeSibling,
+      }) => {
+        const initialReviewed = includeSibling ? [BOX_E, SSA] : [BOX_E];
+        const base = baseReturn(taxYear, {
+          filingStatus,
+          ...(filingStatus === "mfs" ? { spouseItemizes: false } : {}),
+          form2210: { priorYearTaxCents: dollars(priorYearTax), priorYearAgiCents: dollars(priorYearAgi), priorYearFilingStatus: "mfj" },
+          ssa1099s: includeSibling
+            ? [{ recipient: "primary", box5NetBenefitsCents: -dollars(repayment), box6FederalTaxWithheldCents: 0 }]
+            : undefined,
+          reviewedWarnings: initialReviewed,
+        });
+        const initialResult = calculateReturn(base);
+        expect(filingReadiness(base, initialResult).status).toBe("ready");
+        expect(evaluateExportGate(base, initialResult).ok).toBe(true);
+
+        const nextForm2210 =
+          editKind === "tax"
+            ? {
+                priorYearTaxCents: dollars(nextPriorYearTax),
+                priorYearAgiCents: dollars(priorYearAgi),
+                priorYearFilingStatus: "mfj" as const,
+              }
+            : editKind === "agi"
+              ? {
+                  priorYearTaxCents: dollars(priorYearTax),
+                  priorYearAgiCents: dollars(nextPriorYearAgi),
+                  priorYearFilingStatus: "mfj" as const,
+                }
+              : editKind === "priorStatus"
+                ? {
+                    priorYearTaxCents: dollars(priorYearTax),
+                    priorYearAgiCents: dollars(priorYearAgi),
+                    priorYearFilingStatus: "single" as const,
+                  }
+                : editKind === "ratioAdded"
+                  ? {
+                      priorYearTaxCents: dollars(priorYearTax),
+                      priorYearAgiCents: dollars(priorYearAgi),
+                      priorYearFilingStatus: "mfj" as const,
+                      priorYearJointTaxAllocationRatio: ratio,
+                    }
+                  : editKind === "removed"
+                    ? undefined
+                    : {
+                        priorYearTaxCents: dollars(priorYearTax),
+                        priorYearAgiCents: dollars(priorYearAgi),
+                        priorYearFilingStatus: "mfj" as const,
+                        penaltyTiming: {
+                          estimatedPayments: [{ date: `${taxYear}-06-15`, amountCents: dollars(5_000) }],
+                          asOfDate: `${taxYear + 1}-04-15`,
+                        },
+                      };
+
+        const boxEBasisChanged = editKind !== "penaltyOnly";
+        const expectedReviewed = boxEBasisChanged ? (includeSibling ? [SSA] : undefined) : initialReviewed;
+        const proposed: TaxReturnInputDraft = { ...base, form2210: nextForm2210 };
+
+        const edited = inputAfterEdit(base, proposed);
+        expect(edited.reviewedWarnings).toEqual(expectedReviewed);
+        if (expectedReviewed === undefined) expect(Object.hasOwn(edited, "reviewedWarnings")).toBe(false);
+
+        const doc = createInitialReturnDocument({ taxInput: base, result: initialResult });
+        const proposedResult = calculateReturn(proposed);
+        const reduced = reduceReturnDocument(doc, { type: "apply_calculation", taxInput: proposed, result: proposedResult });
+        expect(reduced.kind).toBe("loaded");
+        if (reduced.kind === "loaded") {
+          expect(reduced.taxInput.reviewedWarnings).toEqual(expectedReviewed);
+        }
+
+        const sidecar: WorkspaceSidecar = {
+          schemaVersion: 1,
+          confirmations: { resolvedUnreadPages: [], confirmedW2Owners: {}, reviewedWarnings: initialReviewed },
+        };
+        const cleaned = applyEditSidecarCleanup(sidecar, base, proposed);
+        expect(cleaned.changed).toBe(boxEBasisChanged);
+        expect(cleaned.sidecar.confirmations?.reviewedWarnings).toEqual(expectedReviewed);
+
+        const readiness = filingReadiness(edited, proposedResult);
+        const gate = evaluateExportGate(edited, proposedResult);
+        if (editKind === "tax" || editKind === "agi") {
+          expect(proposedResult.warnings.some((w) => w.code === BOX_E)).toBe(true);
+          expect(readiness.status).toBe("draft");
+          expect(readiness.reasons.some((r) => r.code === BOX_E && r.confirmable)).toBe(true);
+          expect(gate.ok).toBe(false);
+          if (!gate.ok) expect(gate.response.status).toBe(422);
+        } else {
+          expect(readiness.status).toBe("ready");
+          expect(gate.ok).toBe(true);
+        }
+      },
+    });
+  });
+
+  it("re-blocks Box E export when prior-year joint tax changes from $40,000 to $400,000 without an allocation ratio", () => {
+    const BOX_E = "FORM_2210_BOX_E_ALLOCATION_ESTIMATE";
+    const confirmed = baseReturn(2025, {
+      filingStatus: "single",
+      form2210: { priorYearTaxCents: dollars(40_000), priorYearAgiCents: dollars(200_000), priorYearFilingStatus: "mfj" },
+      reviewedWarnings: [BOX_E],
+    });
+    expect(evaluateExportGate(confirmed, calculateReturn(confirmed)).ok).toBe(true);
+
+    const updated: TaxReturnInputDraft = {
+      ...confirmed,
+      form2210: { priorYearTaxCents: dollars(400_000), priorYearAgiCents: dollars(200_000), priorYearFilingStatus: "mfj" },
+    };
+    const edited = inputAfterEdit(confirmed, updated);
+    const result = calculateReturn(edited);
+    expect(Object.hasOwn(edited, "reviewedWarnings")).toBe(false);
+    expect(result.warnings.some((w) => w.code === BOX_E)).toBe(true);
+    expect(filingReadiness(edited, result).status).toBe("draft");
+    expect(evaluateExportGate(edited, result).ok).toBe(false);
   });
 
   it("property: SSA_1099_NEGATIVE_NET_BENEFITS_REVIEW gates TY2025 and TY2026 exports until confirmed", () => {
