@@ -231,7 +231,7 @@ function oracleCoastalInterior(params: {
       residency === "part_year" && residentMonths !== undefined
         ? bigRational(grocery, BigInt(residentMonths), 12n, mode)
         : 0;
-    return { taxable: expTaxable, totalTax: Math.max(0, appTaxBefore + pbf - appGrocery) };
+    return { taxable: expTaxable, totalTax: taxYear >= 2025 ? pbf + Math.max(0, appTaxBefore - appGrocery) : Math.max(0, appTaxBefore + pbf - appGrocery) };
   }
 
   if (state === "NJ") {

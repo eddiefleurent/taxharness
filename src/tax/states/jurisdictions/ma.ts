@@ -1,7 +1,7 @@
 import { d } from "../../core/index.js";
 import type { Rational } from "../../core/money.js";
 import { sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, RoundingMode, TaxYear } from "../../core/schemas.js";
+import type { FilingStatus, RoundingMode, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import { roundStateRatio, ZERO } from "../apportionment-ratio.js";
 import {
   applyMillionths,
@@ -19,6 +19,7 @@ import {
 import { maSeniorCircuitBreakerWarnings } from "../credit-advisory-warnings.js";
 import { daysInTaxYear, resolvePartYearResidentDays } from "../move-dates.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
+import { isWageOnlyIncome } from "../ostc-eligibility.js";
 import { everyStateRefundSubtraction } from "../own-state-refund.js";
 import { ptetAddbackForStateCents } from "../ptet-settlement.js";
 import type { StateModule } from "../types.js";
@@ -40,6 +41,34 @@ import {
   SHORT_TERM_RATE,
   SURTAX_RATE,
 } from "./ma-params.js";
+
+function maSourcedW2s(input: TaxReturnInput, math: Parameters<typeof maFicaDeductionCents>[2]): TaxReturnInput["w2s"] {
+  const isMa = (state: string) => state.trim().toUpperCase() === "MA";
+  return input.w2s.flatMap((w2) => {
+    if (!w2.additionalStates?.length) return isMa(w2.state) ? [w2] : [];
+    if (w2.box1WagesCents === 0) return [];
+    const maWages = Math.min(
+      w2.box1WagesCents,
+      sumSafeCents([
+        isMa(w2.state) ? w2.box16StateWagesCents : 0,
+        ...w2.additionalStates.filter(({ state }) => isMa(state)).map(({ incomeCents }) => incomeCents ?? 0),
+      ]),
+    );
+    if (maWages === 0) return [];
+    if (maWages === w2.box1WagesCents) return [w2];
+    const allocate = (cents: number) => math.applyRationalRate(cents, BigInt(maWages), BigInt(w2.box1WagesCents));
+    return [
+      {
+        ...w2,
+        box1WagesCents: maWages,
+        box3SsWagesCents: allocate(w2.box3SsWagesCents),
+        box5MedicareWagesCents: w2.box5MedicareWagesCents === undefined ? maWages : allocate(w2.box5MedicareWagesCents),
+        socialSecurityTaxWithheldCents: allocate(w2.socialSecurityTaxWithheldCents),
+        box6MedicareWithheldCents: allocate(w2.box6MedicareWithheldCents),
+      },
+    ];
+  });
+}
 
 const LIMITED_INCOME_RATE = 100_000;
 
@@ -262,16 +291,20 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
               ? Math.min(maAgiCents, Math.max(0, math.line(entry.stateSourceIncomeCents)))
               : prorate(maAgiCents);
           const proratedExemptionCents = math.applyRationalRate(exemptionCents, exemptionRatio.num, exemptionRatio.den);
-          const proratedFicaCents = prorate(ficaDeductionCents);
+          const sourcedW2s = maSourcedW2s(input, math);
+          const sourcedFicaCents =
+            isWageOnlyIncome(input, federal) && sumSafeCents(sourcedW2s.map((w2) => w2.box1WagesCents)) === sourcedMaAgiCents
+              ? maFicaDeductionCents({ ...input, w2s: sourcedW2s }, {}, math)
+              : prorate(ficaDeductionCents);
           const proratedShortTermCents = prorate(shortTermGainCents);
           const nrpyRentalDeductionCents = entry.residency === "nonresident" ? 0 : rentalDeductionCents;
           const appliedNrpyRentalDeductionCents = Math.min(
             nrpyRentalDeductionCents,
-            taxableAfter(sourcedMaAgiCents, sumSafeCents([proratedShortTermCents, proratedFicaCents, proratedExemptionCents])),
+            taxableAfter(sourcedMaAgiCents, sumSafeCents([proratedShortTermCents, sourcedFicaCents, proratedExemptionCents])),
           );
           const sourcedTaxableCents = taxableAfter(
             sourcedMaAgiCents,
-            sumSafeCents([proratedExemptionCents, proratedFicaCents, appliedNrpyRentalDeductionCents]),
+            sumSafeCents([proratedExemptionCents, sourcedFicaCents, appliedNrpyRentalDeductionCents]),
           );
           const cftcScale = entry.residency === "nonresident" ? ZERO : exemptionRatio;
           const eitcScale = entry.residency === "nonresident" ? ZERO : exemptionRatio;
