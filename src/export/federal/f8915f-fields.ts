@@ -94,6 +94,18 @@ export const FORM_8915F_FIELDS = {
   line26IraTaxableThisYear: p3("f3_17[0]"),
 } as const;
 
+const FORM_8915F_FIELDS_2026 = {
+  ...FORM_8915F_FIELDS,
+  line5aColA: p2("Table_Lines1-5[0].Row5a[0].f2_24[0]"),
+  line5bColA: p2("Table_Lines1-5[0].Row5b[0].f2_26[0]"),
+  line5cColA: p2("Table_Lines1-5[0].Row5c[0].f2_28[0]"),
+  line5cColB: p2("Table_Lines1-5[0].Row5c[0].f2_29[0]"),
+  line6TotalQualified: p2("f2_30[0]"),
+  line7TaxableExcess: p2("f2_31[0]"),
+} as const;
+
+export const form8915FFieldsForYear = (taxYear: number) => (taxYear >= 2026 ? FORM_8915F_FIELDS_2026 : FORM_8915F_FIELDS);
+
 const ITEM_C_FIELDS = [
   FORM_8915F_FIELDS.itemCFema1,
   FORM_8915F_FIELDS.itemCFema2,
@@ -132,7 +144,7 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
   const math = makeLineMath(federal.roundingMode);
   const yearParams = FEDERAL_YEAR_TABLES[input.taxYear].form5329;
   const ownerForm8606 = owner === "spouse" ? federal.spouseForm8606 : federal.form8606;
-  const F = FORM_8915F_FIELDS;
+  const F = form8915FFieldsForYear(input.taxYear);
 
   const itemABox = ITEM_A_YEAR_BOXES[federal.taxYear];
   if (itemABox) out.check(itemABox);
@@ -239,8 +251,14 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
 
   const line5bColACents = sumSafeCents([nonIraColACents, tradIraColACents, rothIraColACents]);
   const line6Cents = sumSafeCents([nonIraColBCents, tradIraColBCents, rothIraColBCents]);
-  out.amount(F.line5bColA, line5bColACents);
-  out.amount(F.line5bColB, line6Cents);
+  if (input.taxYear >= 2026) {
+    out.amount(FORM_8915F_FIELDS_2026.line5aColA, line5bColACents);
+    out.amount(FORM_8915F_FIELDS_2026.line5cColA, line5bColACents);
+    out.amount(FORM_8915F_FIELDS_2026.line5cColB, line6Cents);
+  } else {
+    out.amount(FORM_8915F_FIELDS.line5bColA, line5bColACents);
+    out.amount(FORM_8915F_FIELDS.line5bColB, line6Cents);
+  }
   out.amount(F.line6TotalQualified, line6Cents);
   out.nonZero(F.line7TaxableExcess, line7Cents);
 

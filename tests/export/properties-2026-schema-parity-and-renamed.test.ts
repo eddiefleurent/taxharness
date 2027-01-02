@@ -142,9 +142,9 @@ describe("2026 readiness promotion, f1040es fetchMode parity, and schema-parity 
     expect(manifest2026.downloads.f1040es.sha256).toBe("");
   });
 
-  it("partitions all 57 staged 2026 federal forms cleanly into 30 zero-drift and 27 dedicated keys", () => {
-    expect(ZERO_DRIFT_2026_FEDERAL_KEYS).toHaveLength(30);
-    expect(DEDICATED_2026_FEDERAL_KEYS).toHaveLength(27);
+  it("partitions all 57 staged 2026 federal forms cleanly into 29 zero-drift and 28 dedicated keys", () => {
+    expect(ZERO_DRIFT_2026_FEDERAL_KEYS).toHaveLength(29);
+    expect(DEDICATED_2026_FEDERAL_KEYS).toHaveLength(28);
     const union = new Set<string>([...ZERO_DRIFT_2026_FEDERAL_KEYS, ...DEDICATED_2026_FEDERAL_KEYS]);
     expect(union.size).toBe(57);
     expect(SUPPORTING_FORMS.f1040s1.mapByYear?.[2026]).toBe(mapSchedule12026Fields);
@@ -158,8 +158,8 @@ describe("2026 readiness promotion, f1040es fetchMode parity, and schema-parity 
     const report = await verify2026FederalSchemaParity({ requireTemplates: true });
     expect(report.ok, JSON.stringify(report.failures)).toBe(true);
     expect(report.failures).toEqual([]);
-    expect(report.checked.length + report.awaitingRelease.length).toBe(30);
-    expect(report.dedicated).toHaveLength(27);
+    expect(report.checked.length + report.awaitingRelease.length).toBe(29);
+    expect(report.dedicated).toHaveLength(28);
   });
 
   it("fails schema-parity gate when a test fixture introduces a field rename or a field type change", async () => {
