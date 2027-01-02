@@ -10,6 +10,10 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const TARGET_SELECTION_SCRIPT = path.join(REPO_ROOT, "formal/mutation/target-selection.ts");
 let cachedRepoSelectingSources: ReadonlySet<string> | null = null;
 
+export function seedRepoSelectingSources(sources: ReadonlySet<string> | null): void {
+  cachedRepoSelectingSources = sources;
+}
+
 function loadRepoSelectingSources(): ReadonlySet<string> | null {
   if (cachedRepoSelectingSources !== null) return cachedRepoSelectingSources;
   const result = spawnSync("bun", [TARGET_SELECTION_SCRIPT, "--root", REPO_ROOT, "--list-selecting-sources-json"], {
