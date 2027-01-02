@@ -11,6 +11,7 @@ import { calculateForm982 } from "../../src/tax/form-982.ts";
 import { calculateAmendment } from "../../src/tax/form-1040x.ts";
 import { calculateForm5329 } from "../../src/tax/form-5329.ts";
 import { evaluateOwnerPartOne } from "../../src/tax/form-5329-part1.ts";
+import { evaluateOwnerPartNine } from "../../src/tax/form-5329-part9.ts";
 import { calculateForm5695PartII } from "../../src/tax/form-5695.ts";
 import { calculateForm6781 } from "../../src/tax/form-6781.ts";
 import { clampCents, line5WorksheetPreferential, prorateCents } from "../../src/tax/form-8615-worksheet.ts";
@@ -164,18 +165,24 @@ export function runLossAmendment(extraForms) {
   });
 
   const form5329 = (extraForms.form5329 ?? []).map((c) => {
+    const yearParams = taxParamsFor(c.year, c.includesSpouseWages ? "mfj" : "single").federal.form5329;
+    const math = makeLineMath(c.mode);
+    const partNineWarnings = [];
+    const directPartNine = evaluateOwnerPartNine("primary", c.primaryRmd, yearParams, math, c.primaryAge, partNineWarnings);
     const out = calculateForm5329({
       primaryForms: (c.primaryForms ?? []).map(norm1099r),
       spouseForms: (c.spouseForms ?? []).map(norm1099r),
       form5329Input: { primaryRmd: c.primaryRmd, spouseRmd: c.spouseRmd },
-      yearParams: taxParamsFor(c.year, c.includesSpouseWages ? "mfj" : "single").federal.form5329,
-      math: makeLineMath(c.mode),
+      yearParams,
+      math,
       includesSpouseWages: c.includesSpouseWages,
       primaryAge: c.primaryAge,
       spouseAge: c.spouseAge,
     });
     const p9 = out.result.primary.partNine;
     return {
+      directPrimaryPartNineTaxCents: directPartNine.line55AdditionalTaxCents,
+      directPrimaryPartNineWarnings: partNineWarnings.map((w) => w.code),
       primaryPartNine: {
         rawShortfallCents: p9.rawShortfallCents,
         reasonableCauseWaiverCents: p9.reasonableCauseWaiverCents,

@@ -1,31 +1,17 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { once } from "node:events";
+import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../src/server/app.js";
+import { spawnLocalServer, stopLocalServer } from "../server/local-server-test-helpers.js";
 
 const API_ROUTES = createApp().routes.filter((route) => route.method !== "ALL" && route.path.startsWith("/api/"));
 
 let root = "";
 let port = 0;
 let child: ChildProcess | undefined;
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const server = createServer();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const found = typeof address === "object" && address !== null ? address.port : 0;
-      server.close(() => resolvePort(found));
-    });
-  });
-}
 
 function send(
   method: string,
@@ -52,27 +38,21 @@ function send(
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), "taxharness-guard-"));
-  port = await freePort();
-  child = spawn("bun", [resolve(process.cwd(), "src/server/local-server.ts")], {
+  const started = await spawnLocalServer({
     cwd: root,
-    env: { ...process.env, TAXHARNESS_PORT: String(port), TAXHARNESS_PACKAGE_ROOT: root, TAXHARNESS_WORKSPACE_DIR: join(root, "hub") },
-    stdio: "ignore",
+    env: { ...process.env, TAXHARNESS_PORT: "0", TAXHARNESS_PACKAGE_ROOT: root, TAXHARNESS_WORKSPACE_DIR: join(root, "hub") },
+    isReady: async (url) => {
+      const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(500) });
+      await response.text();
+      return true;
+    },
   });
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    const up = await send("GET", "/health", { host: `127.0.0.1:${port}` }).catch(() => null);
-    if (up) return;
-    await delay(50);
-  }
-  throw new Error("local server did not start");
+  child = started.child;
+  port = started.port;
 });
 
 afterAll(async () => {
-  if (child && child.exitCode === null) {
-    const exited = once(child, "exit");
-    child.kill();
-    await exited;
-  }
+  if (child) await stopLocalServer(child);
   rmSync(root, { recursive: true, force: true });
 });
 

@@ -63,6 +63,9 @@ export const STATE_WARNING_READINESS_POLICY = {
   CT_PART_YEAR_PROP_TAX_NOT_MODELED: ADVISORY,
   CT_PRIOR_YEAR_AMT_CREDIT_NOT_MODELED: ADVISORY,
   CT_PROP_TAX_PRINCIPAL_RESIDENCE_CHECK: ADVISORY,
+  DC_CHILDLESS_EITC_2026_ESTIMATE: blocking(
+    "Verify the official 2026 District of Columbia Form D-40 childless EITC worksheet amounts before filing.",
+  ),
   DC_NONRESIDENT_NOT_TAXABLE: ADVISORY,
   DC_STANDARD_DEDUCTION_2026_ESTIMATE: blocking(
     "Verify the official 2026 District of Columbia Form D-40 standard deduction amounts before filing.",

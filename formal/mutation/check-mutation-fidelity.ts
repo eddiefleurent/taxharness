@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 import { assertSupportedBun } from "./bun-version.ts";
 import { checkClaims, type ClaimReport, DEFAULT_CLAIM_SEED, reportWithFallbacks, scaleBudget } from "./claim-check.ts";
 import { readClaimFinds, writeClaimFinds } from "./claim-finds.ts";
-import { changedEquivalenceModules, loadEquivalences } from "./equivalence-diff.ts";
+import { changedEquivalenceModules, claimsAddedSince } from "./equivalence-diff.ts";
 import { assertLiveEquivalences, EQUIVALENT_MUTANTS } from "./equivalent-mutants.ts";
 import { AST_CHECK_KILL_CEILINGS, checkGlobalKillRatchets } from "./manifest-allowlist.ts";
-import { mergeBase, runMainsJudge } from "./main-judge.ts";
+import { runMainsJudge } from "./main-judge.ts";
 import { CLAIM_BUDGET } from "./mutation-limits.ts";
 import {
   ALL_SCANNER_CATEGORIES,
@@ -29,6 +29,7 @@ import {
   resolveCertifiedOracles,
   run,
 } from "./oracles.ts";
+import { buildStaticReachability, listPayloadSectionKeys } from "./reachability.ts";
 import { buildShardSummary, type MutationShardSummary, type Outcome, reportMutationRun } from "./report.ts";
 import { parseShardSpec } from "../../scripts/verify/shard-spec.ts";
 import { DEFAULT_HOT_MODULE_SPLIT_RATIO, mutantsForShard } from "./shard.ts";
@@ -148,20 +149,22 @@ function writeSummaryIfRequested(summaryOut: string | undefined, summary: Mutati
   writeFileSync(summaryOut, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
 }
 
-async function claimsAddedSince(baseRef: string | undefined): Promise<ReadonlySet<string>> {
-  if (baseRef === undefined) return new Set();
-  const main = await loadEquivalences(ROOT, mergeBase(ROOT, baseRef));
-  return new Set(Object.keys(EQUIVALENT_MUTANTS).filter((key) => !Object.hasOwn(main, key)));
-}
-
-async function testClaims(claimed: readonly Mutant[], replayPath: string, workers: number): Promise<ClaimReport> {
+async function testClaims(
+  claimed: readonly Mutant[],
+  replayPath: string,
+  workers: number,
+  reachableSections: readonly string[],
+): Promise<ClaimReport> {
   const seed = Number(argValue("--claim-seed") ?? DEFAULT_CLAIM_SEED);
   if (!Number.isSafeInteger(seed)) throw new Error("--claim-seed requires a whole number");
   const budget = scaleBudget(CLAIM_BUDGET, Number(argValue("--claim-scale") ?? 1));
   const started = performance.now();
   const saved = readClaimFinds(argValue("--claim-finds-in"));
-  const added = await claimsAddedSince(argValue("--changed-from"));
-  const report = reportWithFallbacks(await checkClaims(claimed, { root: ROOT, replayPath, workers, budget, seed, saved, added }), seed);
+  const added = await claimsAddedSince(ROOT, argValue("--changed-from"), EQUIVALENT_MUTANTS);
+  const report = reportWithFallbacks(
+    await checkClaims(claimed, { root: ROOT, replayPath, workers, budget, seed, saved, added, reachableSections }),
+    seed,
+  );
   for (const error of report.errors) console.log(error);
   console.log(`${report.summary} (${((performance.now() - started) / 1000).toFixed(1)}s)`);
   const findsOut = argValue("--claim-finds-out");
@@ -283,9 +286,11 @@ async function main(): Promise<number> {
     ]);
     const liveRels = new Set(live.map((m) => m.rel));
     const activeTargets = targets.filter((t) => liveRels.has(t.rel));
+    const allSections = listPayloadSectionKeys(replay.payload);
+    const reachability = buildStaticReachability(firstDir, allSections);
     const rows = Object.values(replay.certified).reduce((acc, list) => acc + list.length, 0);
     const verdicts = await runPersistentMutationEvaluation(
-      { dirs, controlDir, replayPath, gapPath, sidecarPaths, replay, activeTargets },
+      { dirs, controlDir, replayPath, gapPath, sidecarPaths, replay, activeTargets, reachability },
       live,
     );
     const sidecarSummary = CERTIFIED_SIDECAR_RUNNERS.map(
@@ -316,11 +321,19 @@ async function main(): Promise<number> {
         staleEquivalents: stale.length,
       }),
     );
-    const claims = await testClaims(
-      live.filter((m) => equivalentIds.has(m.id)),
-      replayPath,
-      dirs.length,
-    );
+    const claimed = live.filter((m) => equivalentIds.has(m.id));
+    let claims: ClaimReport;
+    if (claimed.length === 0) {
+      const findsOut = argValue("--claim-finds-out");
+      if (findsOut !== undefined) writeClaimFinds(path.resolve(findsOut), []);
+      claims = { errors: [], summary: "claims: 0 harmless claims in shard; skipped", finds: [] };
+    } else {
+      const claimReachable = new Set<string>();
+      for (const rel of new Set(claimed.map((m) => m.rel))) {
+        for (const section of reachability.reachableSectionsFor(rel, allSections)) claimReachable.add(section);
+      }
+      claims = await testClaims(claimed, replayPath, dirs.length, [...claimReachable]);
+    }
     for (const err of globalFloorErrors) console.log(`GLOBAL RATCHET VIOLATION: ${err}`);
     for (const [rel, text] of originals) {
       if (readFileSync(path.join(ROOT, rel), "utf8") !== text) throw new Error(`${rel} changed during the run`);

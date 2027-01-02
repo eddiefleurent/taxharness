@@ -113,7 +113,7 @@ export const STATIC_DIAGNOSTIC_MESSAGES: Readonly<Record<string, string>> = {
   FORM_5329_CODE_24_EMPLOYER_PLAN_ONLY:
     "Form 1099-R qualified long-term care exception (code 24) applies only to employer retirement plans, not IRAs.",
   FORM_1099R_EXCESS_RETURN_MISSING_BOX2A:
-    "Form 1099-R excess contribution return (code 8 or P) is missing Box 2a taxable earnings; defaulted to $0 until entered.",
+    "Form 1099-R excess contribution return (code 8 or P) is missing Box 2a taxable earnings; defaulted to $0. Code P earnings belong on the prior-year return, not a same-year return.",
   FORM_8606_PART_III_ROTH_BASIS_REQUIRED:
     "Form 1099-R nonqualified Roth IRA distribution (code J or T) is missing Box 2a taxable earnings; compute Form 8606 Part III basis ordering and enter the taxable earnings in Box 2a (0 if covered by Roth basis).",
   ELECTIVE_DEFERRAL_AGE_UNCONFIRMED:

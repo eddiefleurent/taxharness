@@ -125,7 +125,8 @@ export function calculateForm4952(input: TaxReturnInput, sources: Form4952Source
   const manualInvestmentExpensesCents = line(schInterest?.investmentExpensesCents ?? 0);
   const investmentExpensesCents = sumSafeCents([manualInvestmentExpensesCents, portfolioRoyaltyExpensesCents]);
   const warnings: EngineWarning[] = [];
-  if (manualInvestmentExpensesCents > 0 && portfolioRoyaltyExpensesCents > 0) {
+  const form4952Active = totalInvestmentInterestCents > 0 || electedQualifiedDividendsAndLtcgCents > 0;
+  if (form4952Active && manualInvestmentExpensesCents > 0 && portfolioRoyaltyExpensesCents > 0) {
     warnings.push({
       code: "FORM_4952_ROYALTY_EXPENSES_COMBINED",
       message:

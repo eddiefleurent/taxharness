@@ -170,7 +170,13 @@ describe("oracle-nightly workflow contract", () => {
     expect(peRuns.some((cmd) => cmd.includes("scripts/oracles/oracle-external.ts --pass-through --live"))).toBe(true);
     expect(peRuns.some((cmd) => cmd.includes("scripts/oracles/oracle-multi-state.ts --live"))).toBe(true);
 
-    const tcbRuns = (jobs["taxcalcbench-eval"]?.steps ?? []).map((step) => step.run ?? "").join("\n");
+    const tcbSteps = jobs["taxcalcbench-eval"]?.steps ?? [];
+    const popplerIndex = tcbSteps.findIndex((step) => step.uses === "./.github/actions/setup-poppler");
+    const evalIndex = tcbSteps.findIndex((step) => step.id === "tcb-eval");
+    expect(popplerIndex, "taxcalcbench-eval setup-poppler step missing").toBeGreaterThanOrEqual(0);
+    expect(evalIndex).toBeGreaterThan(popplerIndex);
+    const tcbRuns = tcbSteps.map((step) => step.run ?? "").join("\n");
+    expect(tcbRuns).not.toContain("apt-get install -y poppler-utils");
     expect(tcbRuns).toContain("scripts/eval/taxcalcbench/run-tcb.ts --tcb");
     expect(tcbRuns).toContain("--no-pdf");
     expect(tcbRuns).toContain("--baseline");

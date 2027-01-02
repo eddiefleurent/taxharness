@@ -156,7 +156,7 @@ export function evaluateForm2441Benefits(
   let primaryEarnedIncomeCents = Math.max(primaryActual, primaryMonths * deemedMonthlyCents);
   let spouseEarnedIncomeCents = Math.max(spouseActual, spouseMonths * deemedMonthlyCents);
   const overlap = primaryMonths + spouseMonths - 12;
-  if (overlap > 0) {
+  if (overlap > 0 && qualifyingPersons > 0) {
     const primaryWithoutOverlap = Math.max(primaryActual, (primaryMonths - overlap) * deemedMonthlyCents);
     const spouseWithoutOverlap = Math.max(spouseActual, (spouseMonths - overlap) * deemedMonthlyCents);
     if (Math.min(primaryEarnedIncomeCents, spouseWithoutOverlap) >= Math.min(primaryWithoutOverlap, spouseEarnedIncomeCents)) {

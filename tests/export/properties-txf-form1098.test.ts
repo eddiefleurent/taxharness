@@ -223,8 +223,15 @@ describe("TXF Form 1098 form-collection expansion properties", () => {
 
         const coverage = describeTxfCoverage(draft, result);
         const expectScheduleA = expectedInterestAndPoints > 0 || expectedPropertyTax > 0;
+        const expectedPrincipal = form1098s.reduce((sum, f) => sum + (f.box2OutstandingPrincipalCents ?? 0), 0);
+        const allowedPmi = result.federal.scheduleA?.mortgageInsurancePremiumsCents ?? 0;
+        const hasUncovered1098 =
+          allowedPmi > 0 ||
+          expectedPrincipal > oracleDebtLimitCents(draft.filingStatus ?? "mfj") ||
+          (result.federal.scheduleA?.mortgageInterestDisallowedCents ?? 0) >
+            (result.federal.scheduleA?.mortgageInterestCreditReductionCents ?? 0);
         expect(coverage.categories.includes("schedule_a")).toBe(expectScheduleA);
-        expect(coverage.coveredFormStepKeys.includes("schedule-a")).toBe(expectScheduleA);
+        expect(coverage.coveredFormStepKeys.includes("schedule-a")).toBe(expectScheduleA && !hasUncovered1098);
       },
     });
   });
@@ -298,8 +305,15 @@ describe("TXF Form 1098 form-collection expansion properties", () => {
 
         const coverage = describeTxfCoverage(draft, result);
         const expectScheduleA = expectedMortgage > 0 || expectedPropertyTax > 0 || explicitCharity > 0;
+        const expectedPrincipal = form1098s.reduce((sum, f) => sum + (f.box2OutstandingPrincipalCents ?? 0), 0);
+        const allowedPmi = result.federal.scheduleA?.mortgageInsurancePremiumsCents ?? 0;
+        const hasUncovered1098 =
+          allowedPmi > 0 ||
+          expectedPrincipal > oracleDebtLimitCents(filingStatus) ||
+          (result.federal.scheduleA?.mortgageInterestDisallowedCents ?? 0) >
+            (result.federal.scheduleA?.mortgageInterestCreditReductionCents ?? 0);
         expect(coverage.categories.includes("schedule_a")).toBe(expectScheduleA);
-        expect(coverage.coveredFormStepKeys.includes("schedule-a")).toBe(expectScheduleA);
+        expect(coverage.coveredFormStepKeys.includes("schedule-a")).toBe(expectScheduleA && !hasUncovered1098);
       },
     });
   });

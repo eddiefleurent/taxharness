@@ -6,7 +6,7 @@ import { mapMs80105Fields } from "../../src/export/states/ms-field-map.js";
 import { AR_AR1000F_FIELDS, mapArAr1000fFields } from "../../src/export/states/ut-ar-field-maps.js";
 import { parseBox7DistributionCodes } from "../../src/tax/core/form-1099r-helpers.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
-import { isBlockingWarningCode } from "../../src/tax/core/warning-readiness-policy.js";
+import { isBlockingWarningCode, warningReadinessPolicy } from "../../src/tax/core/warning-readiness-policy.js";
 import { calculateReturn, roundToWholeDollarsCents } from "../../src/tax/engine.js";
 import { ROUNDING_MODES, runProperty, TAX_YEARS } from "./property-harness.js";
 
@@ -171,6 +171,7 @@ export function runBox7Form8606PropertyTests(): void {
       if (!isRechar && omitBox2a) {
         expect(missingBox2aWarnings).toHaveLength(1);
         expect(isBlockingWarningCode("FORM_1099R_EXCESS_RETURN_MISSING_BOX2A")).toBe(false);
+        expect(warningReadinessPolicy("FORM_1099R_EXCESS_RETURN_MISSING_BOX2A")?.disposition).toBe("confirmable");
         expect(missingBox2aWarnings[0]?.message).toContain("$0");
       } else {
         expect(missingBox2aWarnings).toHaveLength(0);

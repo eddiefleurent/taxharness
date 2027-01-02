@@ -321,6 +321,7 @@ describe("weighted LPT shardTestFiles and Bun fast-lane routing in runCachedTest
     const cacheDir = mkdtempSync(path.join(os.tmpdir(), "taxharness-dual-cache-"));
     workspaces.push(root, cacheDir);
     mkdirSync(path.join(root, "tests", "isolated"), { recursive: true });
+    symlinkSync(path.join(process.cwd(), "tests", "setup-fast-check.ts"), path.join(root, "tests", "setup-fast-check.ts"));
     for (const entry of readdirSync(process.cwd())) {
       if (entry !== "tests" && entry !== ".git") symlinkSync(path.join(process.cwd(), entry), path.join(root, entry));
     }
@@ -347,6 +348,7 @@ describe("weighted LPT shardTestFiles and Bun fast-lane routing in runCachedTest
       TAXHARNESS_TEST_WORKERS: "2",
     };
     delete env.TAXHARNESS_TEST_CACHE_MODE;
+    delete env.TAXHARNESS_FC_SEED;
     const first = await runCachedTests({ cwd: root, cacheDir, env, files: [pureFile, fallbackFile] });
     expect(first.exitCode).toBe(0);
     expect(first.bunFast).toEqual([pureFile]);
