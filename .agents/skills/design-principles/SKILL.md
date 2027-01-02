@@ -12,7 +12,7 @@ When two good things conflict in TaxHarness, the higher-priority principle wins.
 - Block `"ready"` filing status and official AcroForm PDF packet export whenever a rule is provisional, a required supporting form is unmapped, or an extracted record is ambiguous or conflicting—until resolved or explicitly confirmed by the user.
 - **Examples in this repo:**
   - `src/tax/scope-fences.ts` blocks official filing readiness on incomplete Form 8863/8962/EIC details, MFS itemizing ambiguity, and unmapped `SUPPORTING_FORMS` while still returning computed numbers.
-  - `src/tax/states/provisional-params.ts` separates confirmed vs. blocking 2026 state parameters (`9` blocking across `AR`, `CA`, `ID`, `MD`, `OR`).
+  - `src/tax/states/provisional-params.ts` separates confirmed vs. blocking 2026 state parameters (`6` blocking across `DC`, `ID`, `MI`, `OR`).
   - `src/mcp/submit/owner.ts` flags uncertain MFJ owners for review rather than silently guessing primary vs. spouse.
   - `src/export/acroform-years.ts` keeps 2026 official PDF packets gated until final templates pass fill-and-readback verification, while allowing 2026 transfer sheets and calculation worksheets.
 
@@ -22,13 +22,13 @@ When two good things conflict in TaxHarness, the higher-priority principle wins.
 - Extraction schemas in `src/ai/` never invent defaults (`null` for blank, `0` only for a printed zero; enforced by `tests/infra/structural-invariants.test.ts`).
 
 ## 3. Engine & MCP Code Mode First Over Workbench UI Parity
-- **MCP Code Mode (`compact`, default in `src/mcp/tool-discovery.ts:125`)** is the primary interaction model: expose 3 meta-tools (`taxharness_tool_search`, `taxharness_tool_call`, `taxharness_code_execute`, ~2.2 KB) instead of loading all 38 schemas (~30 KB). Run read-only inspection, chaining, and filtering inside `taxharness_code_execute` so large payloads (`filing_plan`, `receipts`) never bloat context; route mutations and writes through `taxharness_tool_call`.
+- **MCP Code Mode (`compact`, default in `src/mcp/tool-discovery.ts`)** is the primary interaction model: expose 3 meta-tools (`taxharness_tool_search`, `taxharness_tool_call`, `taxharness_code_execute`, ~2.2 KB) instead of loading all 38 schemas (~30 KB). Run read-only inspection, chaining, and filtering inside `taxharness_code_execute` so large payloads (`filing_plan`, `receipts`) never bloat context; route mutations and writes through `taxharness_tool_call`.
 - **Tool Description & Clean-Agent Ergonomics:** Optimize MCP tool descriptions, parameter schemas, and structured errors for a clean ("unpoisoned") client agent with zero repo knowledge—never rely on repo-specific tribal knowledge.
 - Build new capabilities in the pure engine (`src/tax/`, `src/workspace/`, `src/pipeline/`) and expose them cleanly over MCP first. Keep `src/ui/` lean and review/offline-focused without raising cold-entry bundle budgets (`scripts/verify/check-bundle-budget.ts`: `< 100 KB` gzip JS, `< 10 KB` CSS) or weakening `tests/infra/structural-invariants.test.ts`.
 
 ## 4. Tiered Formal Rigor Over Unverified Speed (Shift Left on Shared Kernels)
-- Never weaken existing verification: keep `136/136` anchored modules at `0` probe ceilings and `0` surviving mutants (`formal/README.md`, `formal/mutation/coverage-manifest.ts`).
-- **Same-PR Z3 + mutation gating** applies to all anchored federal/pipeline kernels and to shared multi-state kernels (OSTC, PTET, shared apportionment helpers like `src/tax/states/part-year-methods.ts`, and the 16 state anchors in `formal/mutation/coverage-manifest.ts`).
+- Never weaken existing verification: keep `150/150` anchored modules and `27/27` state anchors (`177/177` total) at `0` probe ceilings and `0` surviving mutants (`formal/README.md`, `formal/mutation/coverage-manifest.ts`).
+- **Same-PR Z3 + mutation gating** applies to all anchored federal/pipeline kernels and to shared multi-state kernels (OSTC, PTET, shared apportionment helpers like `src/tax/states/part-year-methods.ts`, and the 27 state anchors in `formal/mutation/coverage-manifest.ts`).
 - **Every state-law fix** requires randomized independent-oracle property tests across filing statuses, income ranges, and residency/rounding modes, same-PR `src/tax/state-citations.ts` and `src/tax/state-receipt.ts` contract updates, and fast deterministic `formal/states/check-state-tax.ts` plus checked-in publication holdouts on PRs. Live PolicyEngine-US and TaxCalcBench sweeps run on the weekly/dispatch lane (`.github/workflows/oracle-nightly.yml`).
 
 ## 5. Local-First Privacy Over Convenience
