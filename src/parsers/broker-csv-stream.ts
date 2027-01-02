@@ -110,7 +110,7 @@ export function parseCapitalCsvStream(
   if (format.consolidated) return runConsolidatedPass();
   if (format.ibkr) return runIbkrPass();
   if (headerIndex < 0) {
-    const acquisitions = createAcquisitionCsvAccumulator(broker, options);
+    const acquisitions = createAcquisitionCsvAccumulator(broker, options, filename);
     streamCsv(input, pass2CsvOptions, acquisitions.onRow);
     const parsed = acquisitions.finalize();
     if (parsed) return parsed;

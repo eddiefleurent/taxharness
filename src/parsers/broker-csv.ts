@@ -103,7 +103,7 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
   }
   const header = rows.findIndex(isCapitalHeaderRow);
   if (header < 0) {
-    const acquisitions = createAcquisitionCsvAccumulator(broker, options);
+    const acquisitions = createAcquisitionCsvAccumulator(broker, options, filename);
     rows.forEach(acquisitions.onRow);
     const parsed = acquisitions.finalize();
     if (parsed) return parsed;

@@ -1,9 +1,12 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { CapitalLotLimitError } from "../../src/pipeline/capital-lot-limit.js";
+import { CAPITAL_LOT_LIMIT_MESSAGE, CapitalLotLimitError } from "../../src/pipeline/capital-lot-limit.js";
 import { ingestDocuments } from "../../src/pipeline/ingest.js";
 import { mergeDraftBatch } from "../../src/pipeline/return-merge.js";
+import { ingestErrorResponse } from "../../src/server/ingest/ingest-form.js";
 import { type CapitalAcquisition, MAX_CAPITAL_LOTS, type TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { calculateReturn } from "../../src/tax/engine.js";
+import { previewWalletBasisForReturn } from "../../src/tax/index.js";
 import { runLocalDeterministicIngest } from "../../src/ui/upload/local-ingest.js";
 import type { ReturnOptions } from "../../src/workspace/return-options.js";
 
@@ -176,5 +179,200 @@ describe("capitalAcquisitions pipeline ingest, local ingest, and draft merge", (
     expect(() =>
       mergeDraftBatch(makeBaseDraft(fullBase), { taxInput: { ...baseInput, capitalAcquisitions: [makeAcq(MAX_CAPITAL_LOTS)] } }),
     ).toThrow(CapitalLotLimitError);
+  });
+
+  it("throws CapitalLotLimitError and maps to too_many_capital_lots when purchase CSV exceeds MAX_CAPITAL_LOTS", async () => {
+    const header = "Date Acquired,Asset,Quantity,Cost Basis,Exchange,Account Number";
+    const lines = Array.from({ length: MAX_CAPITAL_LOTS + 1 }, (_, index) => `2024-01-02,BTC,1,${usd(100 + index)},Coinbase,ACCT-7781`);
+    const csv = `${header}\n${lines.join("\n")}\n`;
+    const bytes = new TextEncoder().encode(csv);
+
+    let pipelineError: unknown;
+    try {
+      await ingestDocuments([{ filename: "purchases.csv", mimeType: "text/csv", content: bytes }], "case-limit", 2025, {
+        filingStatus: "single",
+        state: "none",
+      });
+    } catch (error) {
+      pipelineError = error;
+    }
+    expect(pipelineError).toBeInstanceOf(CapitalLotLimitError);
+    const httpResponse = ingestErrorResponse(pipelineError);
+    expect(httpResponse?.status).toBe(400);
+    expect(await httpResponse?.json()).toEqual({ error: "too_many_capital_lots", message: CAPITAL_LOT_LIMIT_MESSAGE });
+
+    const file = new File([csv], "purchases.csv", { type: "text/csv", lastModified: 1_700_000_000_000 });
+    await expect(runLocalDeterministicIngest([file], LOCAL_OPTIONS)).rejects.toThrow(CapitalLotLimitError);
+  });
+
+  it("excludes crypto acquisitions from stock wash-sale matching on colliding tickers while preserving wallet basis", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("SOL", "COIN", "MSTR", "MARA"),
+        fc.integer({ min: 1000, max: 500_000 }),
+        fc.integer({ min: 1, max: 25 }),
+        async (ticker, lossCents, dayOffset) => {
+          const proceedsCents = 100_000;
+          const basisCents = proceedsCents + lossCents;
+          const saleDate = "2025-06-01";
+          const buyDate = `2025-06-${two(1 + dayOffset)}`;
+          const stockSalesCsv = [
+            "Description,Symbol,Quantity,Date Acquired,Date Sold,Proceeds,Cost Basis,Broker,Account Number",
+            `${ticker} Corp,${ticker},10,2025-01-10,${saleDate},${usd(proceedsCents)},${usd(basisCents)},Fidelity,FID-1001`,
+          ].join("\n");
+          const cryptoBuyCsv = [
+            "Date Acquired,Asset,Quantity,Cost Basis,Exchange,Account Number",
+            `${buyDate},${ticker},10,${usd(proceedsCents)},Coinbase,CB-2002`,
+          ].join("\n");
+          const stockBuyCsv = [
+            "Date Acquired,Symbol,Quantity,Cost Basis,Broker,Account Number",
+            `${buyDate},${ticker},10,${usd(proceedsCents)},Schwab,SCHW-3003`,
+          ].join("\n");
+
+          const cryptoFiles = [
+            new File([stockSalesCsv], "fidelity-1099b.csv", { type: "text/csv" }),
+            new File([cryptoBuyCsv], "coinbase-buys.csv", { type: "text/csv" }),
+          ];
+          const cryptoLocal = await runLocalDeterministicIngest(cryptoFiles, LOCAL_OPTIONS);
+          expect(cryptoLocal.kind).toBe("local");
+          if (cryptoLocal.kind !== "local") return;
+          expect(cryptoLocal.data.taxInput.capitalAcquisitions?.[0]?.source).toBe("crypto");
+          expect(cryptoLocal.data.result.federal.scheduleD.washSaleChains?.appliedDisallowedCents ?? 0).toBe(0);
+          expect(cryptoLocal.data.result.federal.scheduleD.netShortTermGainLossCents).toBe(-lossCents);
+
+          const cryptoPipeline = await ingestDocuments(
+            [
+              { filename: "fidelity-1099b.csv", mimeType: "text/csv", content: new TextEncoder().encode(stockSalesCsv) },
+              { filename: "coinbase-buys.csv", mimeType: "text/csv", content: new TextEncoder().encode(cryptoBuyCsv) },
+            ],
+            "case-collision",
+            2025,
+            { filingStatus: "single", state: "none" },
+          );
+          const pipelineCalc = calculateReturn(cryptoPipeline.taxInput);
+          expect(pipelineCalc.federal.scheduleD.washSaleChains?.appliedDisallowedCents ?? 0).toBe(0);
+          expect(pipelineCalc.federal.scheduleD.netShortTermGainLossCents).toBe(-lossCents);
+
+          const walletPreview = previewWalletBasisForReturn(
+            [
+              {
+                id: "da-1",
+                source: "crypto",
+                broker: "Coinbase",
+                accountId: "CB-2002",
+                description: ticker,
+                symbol: ticker,
+                quantity: 10,
+                term: "short",
+                covered: false,
+                reportedOn1099B: true,
+                dateSold: "2025-12-01",
+                proceedsCents: proceedsCents + 5000,
+                costBasisCents: 0,
+                washSaleDisallowedCents: 0,
+              },
+            ],
+            cryptoLocal.data.taxInput.capitalAcquisitions ?? [],
+            { method: "fifo" },
+          );
+          expect(walletPreview.assignments).toHaveLength(1);
+          expect(walletPreview.assignments[0]?.costBasisCents).toBe(proceedsCents);
+
+          const stockFiles = [
+            new File([stockSalesCsv], "fidelity-1099b.csv", { type: "text/csv" }),
+            new File([stockBuyCsv], "schwab-buys.csv", { type: "text/csv" }),
+          ];
+          const stockLocal = await runLocalDeterministicIngest(stockFiles, LOCAL_OPTIONS);
+          expect(stockLocal.kind).toBe("local");
+          if (stockLocal.kind !== "local") return;
+          expect(stockLocal.data.taxInput.capitalAcquisitions?.[0]?.source).toBe("1099-b");
+          expect(stockLocal.data.result.federal.scheduleD.washSaleChains?.appliedDisallowedCents).toBe(lossCents);
+          expect(stockLocal.data.result.federal.scheduleD.netShortTermGainLossCents).toBe(0);
+        },
+      ),
+      { numRuns: 8 },
+    );
+  });
+
+  it("preserves distinct same-day fills with different timestamps or transaction IDs across batches and draft merges", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("VTI", "AAPL", "BTC"),
+        fc.integer({ min: 100, max: 500_000 }),
+        fc.integer({ min: 0, max: 11 }),
+        fc.integer({ min: 12, max: 23 }),
+        async (asset, cents, morningHour, afternoonHour) => {
+          const csvMorning = [
+            "Timestamp,Symbol,Quantity,Cost Basis,Broker,Account Number",
+            `2025-03-04T${two(morningHour)}:30:00Z,${asset},1,${usd(cents)},Fidelity,ACCT-9001`,
+          ].join("\n");
+          const csvAfternoon = [
+            "Timestamp,Symbol,Quantity,Cost Basis,Broker,Account Number",
+            `2025-03-04T${two(afternoonHour)}:00:00Z,${asset},1,${usd(cents)},Fidelity,ACCT-9001`,
+          ].join("\n");
+          const csvMorningEquivalent = [
+            "Timestamp,Symbol,Quantity,Cost Basis,Broker,Account Number",
+            `2025-03-04 ${two(morningHour)}:30:00 UTC,${asset},1,${usd(cents)},Fidelity,ACCT-9001`,
+          ].join("\n");
+
+          const sameBatch = await ingestDocuments(
+            [
+              { filename: "morning.csv", mimeType: "text/csv", content: new TextEncoder().encode(csvMorning) },
+              { filename: "afternoon.csv", mimeType: "text/csv", content: new TextEncoder().encode(csvAfternoon) },
+            ],
+            "case-same-day",
+            2025,
+            { filingStatus: "single", state: "none" },
+          );
+          expect(sameBatch.taxInput.capitalAcquisitions).toHaveLength(2);
+          expect(sameBatch.duplicatesDropped).toBe(0);
+
+          const batchA = await ingestDocuments(
+            [{ filename: "morning.csv", mimeType: "text/csv", content: new TextEncoder().encode(csvMorning) }],
+            "case-a",
+            2025,
+            { filingStatus: "single", state: "none" },
+          );
+          const batchB = await ingestDocuments(
+            [{ filename: "afternoon.csv", mimeType: "text/csv", content: new TextEncoder().encode(csvAfternoon) }],
+            "case-b",
+            2025,
+            { filingStatus: "single", state: "none" },
+          );
+          const batchAEquiv = await ingestDocuments(
+            [{ filename: "morning-copy.csv", mimeType: "text/csv", content: new TextEncoder().encode(csvMorningEquivalent) }],
+            "case-a-copy",
+            2025,
+            { filingStatus: "single", state: "none" },
+          );
+
+          const emptyBase = makeBaseDraft({ taxYear: 2025, filingStatus: "single", roundingMode: "cents", state: "none" });
+          const mergedA = mergeDraftBatch(emptyBase, { taxInput: batchA.taxInput, fileKeys: ["morning.csv"] });
+          const mergedAB = mergeDraftBatch(mergedA, { taxInput: batchB.taxInput, fileKeys: ["afternoon.csv"] });
+          expect(mergedAB.stats.recordsAdded).toBe(1);
+          expect(mergedAB.stats.duplicatesSkipped).toBe(0);
+          expect(mergedAB.taxInput.capitalAcquisitions).toHaveLength(2);
+
+          const mergedDup = mergeDraftBatch(mergedAB, { taxInput: batchAEquiv.taxInput, fileKeys: ["morning-copy.csv"] });
+          expect(mergedDup.stats.recordsAdded).toBe(0);
+          expect(mergedDup.stats.duplicatesSkipped).toBe(1);
+          expect(mergedDup.taxInput.capitalAcquisitions).toHaveLength(2);
+
+          const txCsvA = `Date Acquired,Symbol,Quantity,Cost Basis,Broker,Account Number,Transaction ID\n2025-03-04,${asset},1,${usd(cents)},Fidelity,ACCT-9001,TX-1\n`;
+          const txCsvB = `Date Acquired,Symbol,Quantity,Cost Basis,Broker,Account Number,Transaction ID\n2025-03-04,${asset},1,${usd(cents)},Fidelity,ACCT-9001,TX-2\n`;
+          const txBatch = await ingestDocuments(
+            [
+              { filename: "tx1.csv", mimeType: "text/csv", content: new TextEncoder().encode(txCsvA) },
+              { filename: "tx2.csv", mimeType: "text/csv", content: new TextEncoder().encode(txCsvB) },
+            ],
+            "case-txid",
+            2025,
+            { filingStatus: "single", state: "none" },
+          );
+          expect(txBatch.taxInput.capitalAcquisitions).toHaveLength(2);
+        },
+      ),
+      { numRuns: 8 },
+    );
   });
 });

@@ -344,6 +344,7 @@ export async function ingestDocuments(
     scheduleK1s: specialFields.scheduleK1s,
   };
   assertCapitalLotLimit(allLots);
+  assertCapitalLotLimit(taxInputWithPrior.capitalAcquisitions ?? []);
   return {
     taxInput: TaxReturnInputSchema.parse(taxInputWithPrior),
     audit,

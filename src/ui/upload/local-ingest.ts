@@ -194,6 +194,7 @@ export async function runLocalDeterministicIngest(
   );
 
   assertCapitalLotLimit(sink.capitalLots);
+  assertCapitalLotLimit(sink.capitalAcquisitions ?? []);
   const incomingCarryforward = sink.carryforwardTaxInput ?? {};
   const { spouseForm8606: _nonJointSpouseBasis, ...nonJointCarryforward } = incomingCarryforward;
   const carryforwardFields = options.filingStatus === "mfj" ? incomingCarryforward : nonJointCarryforward;

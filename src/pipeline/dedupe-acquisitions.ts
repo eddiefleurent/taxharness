@@ -18,11 +18,14 @@ const normalizedText = (value: string | undefined): string => value?.trim().repl
 
 function acquisitionKey(record: CapitalAcquisition): string {
   return JSON.stringify([
+    record.source === "crypto" ? "crypto" : "1099-b",
     normalizedText(record.broker),
     normalizedText(record.symbol || record.cusip || record.description),
     normalizeAccountId(record.accountId),
     record.quantity ?? null,
     canonicalIsoDate(record.dateAcquired) ?? "",
+    normalizedText(record.acquiredAt),
+    normalizedText(record.transactionId),
     record.costBasisCents ?? null,
   ]);
 }

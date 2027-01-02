@@ -24,6 +24,23 @@ const QUANTITY_HEADERS = ["quantityacquired", "quantitypurchased", "unitsacquire
 const COST_HEADERS = ["totalcostusd", "totalcostbasisusd", "purchasecost", "purchasecostusd"];
 const EXCHANGE_HEADERS = ["exchange", "exchangename", "platform"];
 const WALLET_HEADERS = ["wallet", "walletname"];
+const TRANSACTION_ID_HEADERS = [
+  "transactionid",
+  "txid",
+  "orderid",
+  "tradeid",
+  "executionid",
+  "fillid",
+  "referenceid",
+  "txhash",
+  "transactionhash",
+  "hash",
+  "id",
+];
+const CRYPTO_HEADER_SET = new Set(["coin", "token", "cryptocurrency", "wallet", "walletname", "exchange", "exchangename", "platform"]);
+const CRYPTO_TYPE = /^(?:crypto(?:currency)?|digitalassets?)$/;
+const STOCK_TYPE = /^(?:stocks?|equity|equities|etf)$/;
+const CRYPTO_NAME_HINT = /\b(coinbase|kraken|cointracker|koinly|crypto|gemini|btc|eth|1099[\s-]?da)\b/i;
 const PURCHASE_TYPE =
   /^(?:(?:advanced(?:trade)?|market|limit|recurring)?buy|bought|purchased?|acquired|acquisition|reinvest(?:ed|ment)?|dividendreinvestment)$/;
 const ASSET_CLASS_TYPE = /^(?:crypto(?:currency)?|digitalassets?|stocks?|equity|equities|etf|shortterm|longterm|short|long)$/;
@@ -35,6 +52,8 @@ interface AcquisitionColumns {
   basis: number;
   broker: number;
   wallet: number;
+  transactionId: number;
+  cryptoHeaders: boolean;
   width: number;
   headers: string[];
 }
@@ -59,6 +78,8 @@ function acquisitionColumnsFor(row: string[]): AcquisitionColumns | undefined {
   if (asset < 0 || quantity < 0 || acquired < 0 || basis < 0) return undefined;
   const wallet = first(-1, WALLET_HEADERS);
   const broker = first(cols.broker, EXCHANGE_HEADERS);
+  const transactionId = first(-1, TRANSACTION_ID_HEADERS);
+  const cryptoHeaders = cols.crypto || headers.some((header) => CRYPTO_HEADER_SET.has(header));
   return {
     base: { ...cols, description: asset, symbol: first(cols.symbol, ASSET_HEADERS) },
     quantity,
@@ -66,6 +87,8 @@ function acquisitionColumnsFor(row: string[]): AcquisitionColumns | undefined {
     basis,
     broker: broker >= 0 ? broker : wallet,
     wallet: broker >= 0 ? wallet : -1,
+    transactionId,
+    cryptoHeaders,
     width: row.length,
     headers,
   };
@@ -77,12 +100,49 @@ function isoDate(raw: string): string {
   return [String(parsed.year).padStart(4, "0"), String(parsed.month).padStart(2, "0"), String(parsed.day).padStart(2, "0")].join("-");
 }
 
+function formatExecutionTimestamp(
+  isoDay: string,
+  hourRaw: string,
+  minute: string,
+  second: string | undefined,
+  fractionRaw: string | undefined,
+  meridiem: string | undefined,
+  tzRaw: string | undefined,
+): string {
+  let hour = Number(hourRaw);
+  const upperMeridiem = meridiem?.toUpperCase();
+  if (upperMeridiem === "AM" && hour === 12) hour = 0;
+  else if (upperMeridiem === "PM" && hour < 12) hour += 12;
+  const fraction = fractionRaw ? fractionRaw.replace(/0+$/, "").replace(/\.$/, "") : "";
+  const cleanedTz = tzRaw?.trim().replace(/\s+/g, "").toUpperCase() ?? "";
+  const tz = cleanedTz === "UTC" || cleanedTz === "GMT" ? "Z" : cleanedTz;
+  return `${isoDay}T${String(hour).padStart(2, "0")}:${minute}:${second ?? "00"}${fraction}${tz}`;
+}
+
+function normalizeExecutionTimestamp(raw: string, isoDay: string): string | undefined {
+  const trimmed = raw.trim();
+  const isoTs =
+    /^\d{4}[/-]\d{1,2}[/-]\d{1,2}(?:[T\s;,]+)(\d{1,2}):(\d{2})(?::(\d{2}))?(\.\d+)?(?:\s*(Z|[+-]\d{2}:?\d{2}|[A-Z]{2,4}(?:\s*[+-]\d{2}:?\d{2})?))?$/i.exec(
+      trimmed,
+    );
+  if (isoTs) return formatExecutionTimestamp(isoDay, isoTs[1] ?? "0", isoTs[2] ?? "00", isoTs[3], isoTs[4], undefined, isoTs[5]);
+  const usTs =
+    /^\d{1,2}[/-]\d{1,2}[/-](?:\d{2}|\d{4})[\s,;]+(\d{1,2}):(\d{2})(?::(\d{2}))?(\.\d+)?(?:\s*(AM|PM))?(?:\s*(Z|[+-]\d{2}:?\d{2}|[A-Z]{2,4}(?:\s*[+-]\d{2}:?\d{2})?))?$/i.exec(
+      trimmed,
+    );
+  if (usTs) return formatExecutionTimestamp(isoDay, usTs[1] ?? "0", usTs[2] ?? "00", usTs[3], usTs[4], usTs[5], usTs[6]);
+  const compact = /^(?:19|20)\d{2}\d{2}\d{2}[;\sT](\d{2})(\d{2})(\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/i.exec(trimmed);
+  if (compact)
+    return formatExecutionTimestamp(isoDay, compact[1] ?? "0", compact[2] ?? "00", compact[3], compact[4], undefined, compact[5]);
+  return undefined;
+}
+
 const presentText = (raw: string): string | undefined => {
   const text = raw.trim();
   return text === "" || OPTIONAL_PLACEHOLDER.test(text) ? undefined : text;
 };
 
-export function createAcquisitionCsvAccumulator(broker: string, options: CapitalRowsOptions): AcquisitionAccumulator {
+export function createAcquisitionCsvAccumulator(broker: string, options: CapitalRowsOptions, filename = ""): AcquisitionAccumulator {
   let columns: AcquisitionColumns | undefined;
   const capitalAcquisitions: CapitalAcquisition[] = [];
   const warnings: string[] = [];
@@ -94,6 +154,23 @@ export function createAcquisitionCsvAccumulator(broker: string, options: Capital
       return "the transaction type is not a purchase. Enter it separately if it is a sale or a transfer";
     }
     return /^\s*[-(]/.test(rawQuantity) ? "the quantity is negative, so it is not a purchase" : undefined;
+  };
+
+  const resolveSource = (
+    cols: AcquisitionColumns,
+    type: string,
+    cusip: string | undefined,
+    rowBroker: string,
+    wallet: string | undefined,
+  ): "1099-b" | "crypto" => {
+    if (options.source) return options.source;
+    if (isCryptoIncomeType(type) || CRYPTO_TYPE.test(type)) return "crypto";
+    if (STOCK_TYPE.test(type)) return "1099-b";
+    if (cusip) return "1099-b";
+    if (cols.cryptoHeaders || wallet !== undefined || CRYPTO_NAME_HINT.test(`${filename} ${broker} ${rowBroker}`.replace(/_/g, " "))) {
+      return "crypto";
+    }
+    return "1099-b";
   };
 
   const parseRow = (row: string[], cols: AcquisitionColumns, rowIndex: number, rowLabel: string): void => {
@@ -121,18 +198,28 @@ export function createAcquisitionCsvAccumulator(broker: string, options: Capital
     const symbol = cleanSymbol(presentText(cell(cols.base.symbol)) ?? "");
     const cusip = presentText(cell(cols.base.cusip));
     const accountType = presentText(cell(cols.base.accountType));
+    const wallet = presentText(cell(cols.wallet));
     const accountId = parseAccountIdCell(cell(cols.base.accountId >= 0 ? cols.base.accountId : cols.wallet));
+    const rowBroker = presentText(cell(cols.broker)) ?? broker;
+    const rawDate = cell(cols.acquired);
+    const dateAcquired = isoDate(rawDate);
+    const acquiredAt = normalizeExecutionTimestamp(rawDate, dateAcquired);
+    const transactionId = presentText(cell(cols.transactionId));
+    const source = resolveSource(cols, type, cusip, rowBroker, wallet);
     capitalAcquisitions.push(
       CapitalAcquisitionSchema.parse({
         id: `acquisition-${slug}-${rowIndex + 1}`,
-        broker: presentText(cell(cols.broker)) ?? broker,
+        source,
+        broker: rowBroker,
         description,
         ...(symbol ? { symbol } : {}),
         ...(cusip ? { cusip } : {}),
         ...(accountId ? { accountId } : {}),
         ...(accountType ? { accountType } : {}),
         quantity,
-        dateAcquired: isoDate(cell(cols.acquired)),
+        dateAcquired,
+        ...(acquiredAt ? { acquiredAt } : {}),
+        ...(transactionId ? { transactionId } : {}),
         ...(costBasisCents !== null ? { costBasisCents } : {}),
       }),
     );

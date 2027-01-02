@@ -381,7 +381,10 @@ export function analyzeCrossAccountWashSales(
     if (lot.source === "crypto" || lot.isMarkToMarket === true) continue;
     groupFor(washSaleSecurityKey(lot)).lots.push(lot);
   }
-  for (const acquisition of acquisitions) groupFor(washSaleSecurityKey(acquisition)).acquisitions.push(acquisition);
+  for (const acquisition of acquisitions) {
+    if (acquisition.source === "crypto") continue;
+    groupFor(washSaleSecurityKey(acquisition)).acquisitions.push(acquisition);
+  }
   const matches = [...groups.keys()].sort(compareText).flatMap((key) => {
     const g = groups.get(key);
     return g ? matchGroup(key, g.lots, g.acquisitions, work) : [];
