@@ -62,7 +62,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
     flushActiveLotBlock(active, result.capitalLots, result.warnings, label, warnedNoCoverageHeaders);
   };
 
-  const openLotBlock = (row: string[], headerRowIndex: number, hasError: boolean): void => {
+  const openLotBlock = (row: string[], headerRowIndex: number, hasError: boolean, reconcileHeader = true): void => {
     resetPendingIncomeIdentity(incomeAcc);
     activeLotBlock = createActiveLotBlock(
       row,
@@ -74,6 +74,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
       sheetIndex,
       label,
       result.capitalLots.length,
+      reconcileHeader,
     );
   };
 
@@ -160,7 +161,7 @@ export function createExcelWorkbookConsumer(options: ExcelImportOptions = {}) {
         }
       }
       if (reopen && (!titleContext || titleContext === "b" || titleContext === "da")) {
-        openLotBlock(reopen.headers, reopen.headerRowIndex, false);
+        openLotBlock(reopen.headers, reopen.headerRowIndex, false, false);
       }
       return;
     }

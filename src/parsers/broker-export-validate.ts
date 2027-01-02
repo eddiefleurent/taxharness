@@ -1,6 +1,6 @@
 import { sumSafeCents } from "../tax/core/money.js";
 import type { CapitalLot } from "../tax/core/schemas.js";
-import { isCapitalHeaderRow, parseCapitalRows, readCsv } from "./broker-csv.js";
+import { isCapitalOr1099DaHeaderRow, parseCapitalRows, readCsv } from "./broker-csv.js";
 import { type BrokerDialect, columnsFor, detectBrokerDialect } from "./broker-dialects.js";
 import { createRowBudget, enforceRowsBounds, type ParserBounds, type RowBudget, resolveParserBounds } from "./row-limit.js";
 import { parseTxf } from "./txf.js";
@@ -97,7 +97,7 @@ function missingColumns(header: string[]): string[] {
   if (cols.description < 0 && cols.symbol < 0 && cols.assetName < 0) missing.push("description");
   if (cols.sold < 0) missing.push("date sold");
   if (cols.proceeds < 0) missing.push("proceeds");
-  if (cols.basis < 0) missing.push("cost basis");
+  if (cols.basis < 0 && !cols.has1099DaFormHeaders) missing.push("cost basis");
   return missing;
 }
 
@@ -113,7 +113,7 @@ function validateParsedRows(
   bounds: ParserBounds,
 ): BrokerExportValidation {
   const issues: BrokerExportIssue[] = [];
-  const headerIndex = rows.findIndex(isCapitalHeaderRow);
+  const headerIndex = rows.findIndex(isCapitalOr1099DaHeaderRow);
   const header = headerIndex >= 0 ? (rows[headerIndex] ?? []) : (rows.find((row) => row.some((cell) => cell.trim())) ?? []);
   const missing = missingColumns(header);
   for (const column of missing) issues.push({ code: "missing_column", detail: `Missing the ${column} column.` });

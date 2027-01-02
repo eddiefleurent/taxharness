@@ -31,9 +31,9 @@ import {
   coveredStatusFromNoncovered,
   hasDateCell,
   isBrokerDisclaimerRow,
+  isCapitalSummaryLabel,
   isCryptoIncomeType,
   isDigitalAssetBox,
-  isSummaryLabel,
   isTotalOrSummaryRow,
   normalizeDateCell,
   normalizeHeader,
@@ -83,7 +83,7 @@ export function parseCapitalLotRow(
   }
   if (!rawDescription.trim() && !rawSymbol.trim() && !hasDateCell(rawAcquired) && !hasDateCell(rawSold)) {
     const startCol = col0IsFormTag ? 1 : 0;
-    if (row.slice(startCol).some((field) => isSummaryLabel(field))) {
+    if (row.slice(startCol).some((field) => isCapitalSummaryLabel(field))) {
       warnings.push(`${rowLabel}: skipped a total row`);
       return;
     }

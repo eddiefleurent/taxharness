@@ -327,7 +327,9 @@ export function normalizeDateCell(raw: string): string {
 }
 
 const SUMMARY_PREFIX_TOTAL =
-  /^(?:sub[\s-]*)?totals?(?:$|\s*[:\-–—(]|\s+(?:for|of|all|short|long|st|lt|covered|non[\s-]*covered|uncovered|non[\s-]*broker|box|code|category|1099|digital|crypto|realized|gain|proceeds|basis|transactions?|lots?|sales?|dispositions?|disposals?|dividends?|interest)\b)/i;
+  /^(?:grand\s+|sub[\s-]*)?totals?(?:$|\s*[:\-–—(]|\s+(?:for|of|all|short|long|st|lt|covered|non[\s-]*covered|uncovered|non[\s-]*broker|box|code|category|1099|digital|crypto|realized|gain|proceeds|cost(?:\s+basis)?|basis|transactions?|lots?|sales?|dispositions?|disposals?|dividends?|interest)\b)/i;
+const CAPITAL_TOTAL_ROW =
+  /^(?:(?:grand|all\s+accounts?|short[\s-]*term|long[\s-]*term|total\s+short[\s-]*term|total\s+long[\s-]*term)\s+)?(?:(?:covered|non[\s-]*covered|uncovered|box\s+[a-l])\s+)?(?:sub[\s-]*)?totals?\b/i;
 const SUMMARY_SUFFIX_RE = /(?:^|\s+)(?:sub[\s-]*)?(?:totals?|summary)$/i;
 const SUMMARY_QUALIFIER_WORDS = new Set(
   "grand net overall report statement account accounts all section category short long term shortterm longterm st lt covered noncovered uncovered non broker nonbroker 1099 1099b 1099da 1099div 1099int form 8949 b da div int digital asset assets crypto cryptocurrency realized gain gains loss losses and or box code a c d e f g h i j k l total totals sub subtotal summary transactions lots sales dispositions securities holdings dividends interest".split(
@@ -350,6 +352,12 @@ export function isSummaryLabel(raw: string): boolean {
   return tokens.length > 0 && tokens.every((token) => SUMMARY_QUALIFIER_WORDS.has(token) || /^\d{4}$/.test(token));
 }
 
+export function isCapitalSummaryLabel(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 120) return false;
+  return CAPITAL_TOTAL_ROW.test(trimmed) || isSummaryLabel(trimmed);
+}
+
 const SUMMARY_RECORD_TYPE = /^(?:total|totals|subtotal|grandtotal|summary)$/;
 export const OPTIONAL_PLACEHOLDER = /^(?:--?|—|–|n\/?a|none|unknown|not available)$/i;
 const UNASSIGNED_ACCOUNT_CELL = /^(?:redacted|missing|unassigned)$/i;
@@ -369,7 +377,7 @@ export const hasDateCell = (value: string): boolean => value.trim() !== "" && !O
 
 export function isTotalOrSummaryRow(description: string, recordType: string, acquired: string, sold: string): boolean {
   if (SUMMARY_RECORD_TYPE.test(normalizeHeader(recordType)) && !hasDateCell(acquired) && !hasDateCell(sold)) return true;
-  return isSummaryLabel(description) && !hasDateCell(acquired) && !hasDateCell(sold);
+  return isCapitalSummaryLabel(description) && !hasDateCell(acquired) && !hasDateCell(sold);
 }
 
 const CRYPTO_INCOME_TYPE =

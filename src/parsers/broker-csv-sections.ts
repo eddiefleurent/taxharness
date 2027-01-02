@@ -28,7 +28,9 @@ import {
   initSectionBannerState,
   isDateLikeCell,
   type RowFallbackFill,
+  reconcileSectionStateForHeader,
   resolveLotBlockColumns,
+  type SectionBannerState,
 } from "./excel-banners.js";
 import { parseMoneyOrNull } from "./excel-cell.js";
 import { classifyIbkrDataDiscriminator, findIbkrAssetCategoryCol, readIbkrAssetCategory } from "./ibkr-cent-total.js";
@@ -36,46 +38,132 @@ import { classifyIbkrDataDiscriminator, findIbkrAssetCategoryCol, readIbkrAssetC
 const YEAR_CELL_RE = /^(?:19|20)\d{2}$/;
 
 interface CsvSectionPrescan {
-  digitalHeaders: ReadonlySet<number>;
-  ibkrOrderCategoriesByHeader: ReadonlyMap<number, ReadonlySet<string>>;
+  digitalBlocks: ReadonlySet<number>;
+  ibkrOrderCategoriesByBlock: ReadonlyMap<number, ReadonlySet<string>>;
   firstHeaderIndex: number;
 }
 
+function classifyCsvSectionRow(
+  row: string[],
+  activeCols: CapitalColumns | undefined,
+  allowSubCent: boolean,
+  sectionState: SectionBannerState,
+  activeBlockContext: FormContext | undefined,
+  activeIsCrypto: boolean,
+  isHeaderRow: (row: string[]) => boolean,
+) {
+  const filledCells = row.filter((cell) => cell !== "");
+  const filledCount = filledCells.length;
+  const activeProceedsCell = activeCols && activeCols.proceeds >= 0 ? (row[activeCols.proceeds] ?? "") : "";
+  const activeBasisCell = activeCols && activeCols.basis >= 0 ? (row[activeCols.basis] ?? "") : "";
+  const activeSoldCell = activeCols && activeCols.sold >= 0 ? (row[activeCols.sold] ?? "") : "";
+  const hasNumericProceeds = activeProceedsCell !== "" && typeof parseMoneyOrNull(activeProceedsCell, allowSubCent) === "number";
+  const hasNumericBasis = activeBasisCell !== "" && typeof parseMoneyOrNull(activeBasisCell, allowSubCent) === "number";
+  const hasSoldDate = activeSoldCell !== "" && isDateLikeCell(activeSoldCell);
+  const isHeader = !hasNumericProceeds && isHeaderRow(row);
+  const singleTextRow = filledCount === 1 && parseMoneyOrNull(filledCells[0] ?? "") === undefined;
+  const skipBanner =
+    hasNumericProceeds && filledCount > 1 && (!YEAR_CELL_RE.test(activeProceedsCell.trim()) || hasNumericBasis || hasSoldDate);
+  const isDigitalContext =
+    sectionState.context === "da" ||
+    (sectionState.context !== "b" &&
+      ((sectionState.box !== undefined && boxAttributes(sectionState.box).digital) || activeBlockContext === "da" || activeIsCrypto));
+  const banner = !isHeader && !skipBanner ? detectBannerRow(filledCells, isDigitalContext, singleTextRow) : undefined;
+  const hasBannerUpdate = Boolean(
+    banner && (banner.context || banner.box || banner.term || banner.coverage || banner.digital || banner.ambiguous),
+  );
+  return { isHeader, isDigitalContext, banner, hasBannerUpdate };
+}
+
 export function createCsvPrescanner(isHeaderRow: (row: string[]) => boolean) {
+  const sectionState = initSectionBannerState("");
   let firstHeaderIndex = -1;
-  let activeHeader = -1;
+  let nextBlockId = 0;
+  let activeBlockId = -1;
+  let activeHeaderKey = "";
+  let activeCols: CapitalColumns | undefined;
+  let activeBlockContext: FormContext | undefined;
+  let activeIsCrypto = false;
+  let activeIsIbkr = false;
   let boxIndex = -1;
   let discIndex = -1;
   let assetCatIndex = -1;
-  const digitalHeaders = new Set<number>();
-  const ibkrOrderCategoriesByHeader = new Map<number, Set<string>>();
+  const digitalBlocks = new Set<number>();
+  const ibkrOrderCategoriesByBlock = new Map<number, Set<string>>();
 
   const onRow = (row: string[], index: number): void => {
-    if (isHeaderRow(row)) {
+    if (row.every((field) => !field)) return;
+    const { isHeader, isDigitalContext, banner, hasBannerUpdate } = classifyCsvSectionRow(
+      row,
+      activeCols,
+      activeIsCrypto || activeIsIbkr,
+      sectionState,
+      activeBlockContext,
+      activeIsCrypto,
+      isHeaderRow,
+    );
+    if (isHeader) {
+      const key = row.join("\u0000").toLowerCase();
+      if (activeBlockId >= 0 && key === activeHeaderKey) return;
       if (firstHeaderIndex < 0) firstHeaderIndex = index;
-      activeHeader = index;
-      boxIndex = columnsFor(row).box;
+      const cols = columnsFor(row);
+      reconcileSectionStateForHeader(row, cols, sectionState);
+      activeBlockId = nextBlockId++;
+      activeHeaderKey = key;
+      activeCols = cols;
+      activeBlockContext = sectionState.context;
+      activeIsCrypto = sectionState.context === "da" || cols.has1099DaHeaders;
+      activeIsIbkr = detectBrokerDialect(row, "", "") === "ibkr";
+      boxIndex = cols.box;
       const normalizedHeaders = row.map(normalizeHeader);
       discIndex = normalizedHeaders.indexOf("datadiscriminator");
       assetCatIndex = findIbkrAssetCategoryCol(normalizedHeaders);
       return;
     }
-    if (activeHeader < 0) return;
-    if (boxIndex >= 0 && !digitalHeaders.has(activeHeader)) {
+    if (hasBannerUpdate && banner) {
+      const isRedundantSameFormBanner =
+        activeBlockId >= 0 &&
+        banner.context === (isDigitalContext ? "da" : "b") &&
+        !banner.box &&
+        !banner.term &&
+        !banner.coverage &&
+        !banner.digital &&
+        !banner.ambiguous;
+      if (isRedundantSameFormBanner) return;
+      const hadActive = activeBlockId >= 0;
+      applySectionBanner(sectionState, banner, index, isDigitalContext);
+      if (sectionState.context === "other" || banner.context === "div" || banner.context === "int") {
+        activeBlockId = -1;
+        activeHeaderKey = "";
+        activeCols = undefined;
+        activeBlockContext = undefined;
+        activeIsCrypto = false;
+        activeIsIbkr = false;
+        return;
+      }
+      if (hadActive && (!banner.context || banner.context === "b" || banner.context === "da")) {
+        activeBlockId = nextBlockId++;
+        activeBlockContext = sectionState.context;
+        activeIsCrypto = sectionState.context === "da" || Boolean(activeCols?.has1099DaHeaders);
+      }
+      return;
+    }
+    if (activeBlockId < 0) return;
+    if (boxIndex >= 0 && !digitalBlocks.has(activeBlockId)) {
       const box = reportingBox(row[boxIndex] ?? "");
-      if (box !== undefined && isDigitalAssetBox(box)) digitalHeaders.add(activeHeader);
+      if (box !== undefined && isDigitalAssetBox(box)) digitalBlocks.add(activeBlockId);
     }
     if (discIndex >= 0 && classifyIbkrDataDiscriminator(row[discIndex] ?? "") === "order") {
-      let categories = ibkrOrderCategoriesByHeader.get(activeHeader);
+      let categories = ibkrOrderCategoriesByBlock.get(activeBlockId);
       if (!categories) {
         categories = new Set<string>();
-        ibkrOrderCategoriesByHeader.set(activeHeader, categories);
+        ibkrOrderCategoriesByBlock.set(activeBlockId, categories);
       }
       categories.add(readIbkrAssetCategory(row, assetCatIndex));
     }
   };
 
-  const result = (): CsvSectionPrescan => ({ digitalHeaders, ibkrOrderCategoriesByHeader, firstHeaderIndex });
+  const result = (): CsvSectionPrescan => ({ digitalBlocks, ibkrOrderCategoriesByBlock, firstHeaderIndex });
 
   return { onRow, result };
 }
@@ -83,7 +171,6 @@ export function createCsvPrescanner(isHeaderRow: (row: string[]) => boolean) {
 interface ActiveCsvBlock {
   rawHeaders: string[];
   headerKey: string;
-  headerIndex: number;
   rawCols: CapitalColumns;
   effectiveCols: CapitalColumns;
   appendValues: string[];
@@ -108,20 +195,23 @@ export function createCsvSectionProcessor(
   const warnings: string[] = [];
   const warnedMissingCoverage = new Set<ActiveSection>();
   const warnedOtherForms = new Set<string>();
+  let nextBlockId = 0;
   let activeBlock: ActiveCsvBlock | undefined;
   let firstDialect: BrokerDialect | undefined;
 
-  const openBlock = (rawHeaders: string[], headerIndex: number): void => {
+  const openBlock = (rawHeaders: string[], blockId: number, reconcileHeader: boolean): void => {
     const rawCols = columnsFor(rawHeaders);
     if (isSplitGainsSummary(rawCols)) throw new Error(`${kind} contains position totals. Export the individual tax lots.`);
+    if (reconcileHeader) reconcileSectionStateForHeader(rawHeaders, rawCols, sectionState);
     const resolved = resolveLotBlockColumns(rawHeaders, rawCols, sectionState);
-    const explicitSource = options.source ?? (sectionState.context === "da" ? "crypto" : undefined);
+    const explicitSource =
+      options.source ?? (sectionState.context === "da" ? "crypto" : sectionState.context === "b" ? "1099-b" : undefined);
     const defaultSource =
       explicitSource ??
-      (prescan.digitalHeaders.has(headerIndex)
+      (prescan.digitalBlocks.has(blockId)
         ? "crypto"
         : inferDefaultSource(resolved.effectiveCols, resolved.effectiveHeaders, [], broker, filename, undefined));
-    const orderCats = prescan.ibkrOrderCategoriesByHeader.get(headerIndex);
+    const orderCats = prescan.ibkrOrderCategoriesByBlock.get(blockId);
     const section = createActiveSection(
       resolved.effectiveHeaders,
       resolved.effectiveCols,
@@ -136,7 +226,6 @@ export function createCsvSectionProcessor(
     activeBlock = {
       rawHeaders,
       headerKey: rawHeaders.join("\u0000").toLowerCase(),
-      headerIndex,
       rawCols,
       effectiveCols: resolved.effectiveCols,
       appendValues: resolved.appendValues,
@@ -176,36 +265,22 @@ export function createCsvSectionProcessor(
 
   const onRow = (row: string[], i: number): void => {
     if (row.every((field) => !field)) return;
-    const filledCells = row.filter((cell) => cell !== "");
-    const filledCount = filledCells.length;
-    const activeProceedsCell =
-      activeBlock && activeBlock.effectiveCols.proceeds >= 0 ? (row[activeBlock.effectiveCols.proceeds] ?? "") : "";
-    const activeBasisCell = activeBlock && activeBlock.effectiveCols.basis >= 0 ? (row[activeBlock.effectiveCols.basis] ?? "") : "";
-    const activeSoldCell = activeBlock && activeBlock.effectiveCols.sold >= 0 ? (row[activeBlock.effectiveCols.sold] ?? "") : "";
     const allowSubCent =
       activeBlock !== undefined &&
       allowsSubCentLots(activeBlock.section, activeBlock.normalizeNegativeBasis, activeBlock.blockContext === "da");
-    const hasNumericProceeds = activeProceedsCell !== "" && typeof parseMoneyOrNull(activeProceedsCell, allowSubCent) === "number";
-    const hasNumericBasis = activeBasisCell !== "" && typeof parseMoneyOrNull(activeBasisCell, allowSubCent) === "number";
-    const hasSoldDate = activeSoldCell !== "" && isDateLikeCell(activeSoldCell);
-    const isHeader = !hasNumericProceeds && isHeaderRow(row);
-    const singleTextRow = filledCount === 1 && parseMoneyOrNull(filledCells[0] ?? "") === undefined;
-    const skipBanner =
-      hasNumericProceeds && filledCount > 1 && (!YEAR_CELL_RE.test(activeProceedsCell.trim()) || hasNumericBasis || hasSoldDate);
-    const isDigitalContext =
-      sectionState.context === "da" ||
-      (sectionState.context !== "b" &&
-        ((sectionState.box !== undefined && boxAttributes(sectionState.box).digital) ||
-          activeBlock?.blockContext === "da" ||
-          activeBlock?.section.defaultSource === "crypto"));
-    const banner = !isHeader && !skipBanner ? detectBannerRow(filledCells, isDigitalContext, singleTextRow) : undefined;
-    const hasBannerUpdate = Boolean(
-      banner && (banner.context || banner.box || banner.term || banner.coverage || banner.digital || banner.ambiguous),
+    const { isHeader, isDigitalContext, banner, hasBannerUpdate } = classifyCsvSectionRow(
+      row,
+      activeBlock?.effectiveCols,
+      allowSubCent,
+      sectionState,
+      activeBlock?.blockContext,
+      activeBlock?.section.defaultSource === "crypto",
+      isHeaderRow,
     );
 
     if (isHeader) {
       if (activeBlock && row.join("\u0000").toLowerCase() === activeBlock.headerKey) return;
-      openBlock(row, i);
+      openBlock(row, nextBlockId++, true);
       return;
     }
 
@@ -225,7 +300,7 @@ export function createCsvSectionProcessor(
           `${label}: ambiguous section banner cleared active reporting box/coverage; verify holding period and covered status before filing`,
         );
       }
-      const prevHeaders = activeBlock ? { headers: activeBlock.rawHeaders, headerIndex: activeBlock.headerIndex } : undefined;
+      const prevHeaders = activeBlock?.rawHeaders;
       applySectionBanner(sectionState, banner, i, isDigitalContext);
       if (sectionState.context === "other" && sectionState.otherForm) {
         activeBlock = undefined;
@@ -237,10 +312,15 @@ export function createCsvSectionProcessor(
       }
       if (banner.context === "div" || banner.context === "int") {
         activeBlock = undefined;
+        const formLabel = banner.context === "div" ? "1099-DIV" : "1099-INT";
+        if (!warnedOtherForms.has(formLabel)) {
+          warnedOtherForms.add(formLabel);
+          warnings.push(`${label}: unsupported untagged ${formLabel} section ignored; enter manually if applicable`);
+        }
         return;
       }
       if (prevHeaders && (!banner.context || banner.context === "b" || banner.context === "da")) {
-        openBlock(prevHeaders.headers, prevHeaders.headerIndex);
+        openBlock(prevHeaders, nextBlockId++, false);
       }
       return;
     }
@@ -263,7 +343,10 @@ export function createCsvSectionProcessor(
       sectionState.coverageHadLots = true;
       if (activeBlock.appendNotReported || appliedFallbackNotReported) {
         const added = capitalLots[beforeCount];
-        if (added) added.reportedOn1099B = false;
+        if (added) {
+          added.reportedOn1099B = false;
+          added.covered = false;
+        }
       }
     }
   };

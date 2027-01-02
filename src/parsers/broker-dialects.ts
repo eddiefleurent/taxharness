@@ -12,6 +12,7 @@ export {
   detectBrokerDialect,
   hasDateCell,
   isBrokerDisclaimerRow,
+  isCapitalSummaryLabel,
   isCryptoIncomeType,
   isDigitalAssetBox,
   isSummaryLabel,
