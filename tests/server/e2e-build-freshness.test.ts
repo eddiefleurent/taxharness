@@ -1,12 +1,10 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { once } from "node:events";
+import type { ChildProcess } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import { assertServerBuild, buildIdentity, type DistBuild, readDistBuild, readServerSourceStamp } from "../../src/server/build.js";
+import { spawnLocalServer, stopLocalServer } from "./local-server-test-helpers.js";
 
 const dirs: string[] = [];
 const children: ChildProcess[] = [];
@@ -44,53 +42,17 @@ function asHealth(build: DistBuild, source: string) {
   return { ok: true, build: buildIdentity(build.stamp, source), assets: build.assets, source };
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const server = createServer();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolvePort(port));
-    });
-  });
-}
-
-async function stopServer(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, "exit");
-  child.kill("SIGKILL");
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  await exited;
-}
-
 async function startServer(cwd: string): Promise<{ child: ChildProcess; url: string }> {
-  const port = await freePort();
-  const child = spawn("bun", [resolve(process.cwd(), "src/server/local-server.ts")], {
+  const started = await spawnLocalServer({
     cwd,
-    env: { ...process.env, TAXHARNESS_PORT: String(port), TAXHARNESS_PACKAGE_ROOT: cwd },
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  children.push(child);
-  let stderr = "";
-  child.stderr?.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString();
-  });
-  const url = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`server exited before becoming healthy: ${stderr}`);
-    let healthy = false;
-    try {
+    env: { ...process.env, TAXHARNESS_PORT: "0", TAXHARNESS_PACKAGE_ROOT: cwd },
+    isReady: async (url) => {
       const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(500) });
-      healthy = response.ok;
-    } catch {
-      healthy = false;
-    }
-    if (healthy) return { child, url };
-    await delay(50);
-  }
-  throw new Error(`server did not become healthy within 15s: ${stderr}`);
+      return response.ok;
+    },
+  });
+  children.push(started.child);
+  return { child: started.child, url: started.url };
 }
 
 async function readHealth(url: string): Promise<unknown> {
@@ -103,7 +65,7 @@ const STALE_INDEX = '<script type="module" src="/assets/main-aaa.js"></script><l
 const REBUILT_INDEX = '<script type="module" src="/assets/main-ccc.js"></script><link rel="stylesheet" href="/assets/main-ddd.css">';
 
 afterEach(async () => {
-  for (const child of children.splice(0)) await stopServer(child);
+  for (const child of children.splice(0)) await stopLocalServer(child);
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -204,7 +166,7 @@ describe("dist build freshness", () => {
       expect(second).toEqual(first);
       expect(() => assertServerBuild(rebuilt, source, second, url)).toThrow(/serves a stale build/);
     } finally {
-      await stopServer(child);
+      await stopLocalServer(child);
     }
   }, 30_000);
 
@@ -228,7 +190,7 @@ describe("dist build freshness", () => {
       expect(second).toEqual(first);
       expect(() => assertServerBuild(readDistBuild(join(cwd, "dist")), mutated, second, url)).toThrow(/stale server source/);
     } finally {
-      await stopServer(child);
+      await stopLocalServer(child);
     }
   }, 30_000);
 });
