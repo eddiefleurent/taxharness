@@ -375,4 +375,173 @@ describe("capitalAcquisitions pipeline ingest, local ingest, and draft merge", (
       { numRuns: 8 },
     );
   });
+
+  it("classifies stock repurchases with Exchange, Exchange Name, or Platform headers as 1099-b for wash sales", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("AAPL", "MSFT", "NVDA", "VTI"),
+        fc.constantFrom("Exchange", "Exchange Name", "Platform"),
+        fc.constantFrom("NASDAQ", "NYSE", "ARCA", "BATS"),
+        fc.integer({ min: 1000, max: 500_000 }),
+        fc.integer({ min: 1, max: 25 }),
+        async (ticker, exchangeHeader, venue, lossCents, dayOffset) => {
+          const proceedsCents = 100_000;
+          const basisCents = proceedsCents + lossCents;
+          const saleDate = "2025-06-01";
+          const buyDate = `2025-06-${two(1 + dayOffset)}`;
+          const stockSalesCsv = [
+            "Description,Symbol,Quantity,Date Acquired,Date Sold,Proceeds,Cost Basis,Broker,Account Number",
+            `${ticker} Corp,${ticker},10,2025-01-10,${saleDate},${usd(proceedsCents)},${usd(basisCents)},Fidelity,FID-1001`,
+          ].join("\n");
+          const stockBuyCsv = [
+            `Date Acquired,Symbol,Quantity,Cost Basis,${exchangeHeader},Account Number`,
+            `${buyDate},${ticker},10,${usd(proceedsCents)},${venue},ACCT-2002`,
+          ].join("\n");
+
+          const local = await runLocalDeterministicIngest(
+            [
+              new File([stockSalesCsv], "fidelity-1099b.csv", { type: "text/csv" }),
+              new File([stockBuyCsv], "buys.csv", { type: "text/csv" }),
+            ],
+            LOCAL_OPTIONS,
+          );
+          expect(local.kind).toBe("local");
+          if (local.kind !== "local") return;
+          expect(local.data.taxInput.capitalAcquisitions?.[0]?.source).toBe("1099-b");
+          expect(local.data.result.federal.scheduleD.washSaleChains?.appliedDisallowedCents).toBe(lossCents);
+          expect(local.data.result.federal.scheduleD.netShortTermGainLossCents).toBe(0);
+
+          const pipeline = await ingestDocuments(
+            [
+              { filename: "fidelity-1099b.csv", mimeType: "text/csv", content: new TextEncoder().encode(stockSalesCsv) },
+              { filename: "buys.csv", mimeType: "text/csv", content: new TextEncoder().encode(stockBuyCsv) },
+            ],
+            "case-exchange-stock",
+            2025,
+            { filingStatus: "single", state: "none" },
+          );
+          expect(pipeline.taxInput.capitalAcquisitions?.[0]?.source).toBe("1099-b");
+          const calc = calculateReturn(pipeline.taxInput);
+          expect(calc.federal.scheduleD.washSaleChains?.appliedDisallowedCents).toBe(lossCents);
+          expect(calc.federal.scheduleD.netShortTermGainLossCents).toBe(0);
+
+          const cryptoBuyCsv = [
+            `Date Acquired,Symbol,Quantity,Cost Basis,${exchangeHeader},Account Number`,
+            `${buyDate},${ticker},10,${usd(proceedsCents)},Coinbase,CB-2002`,
+          ].join("\n");
+          const cryptoPipeline = await ingestDocuments(
+            [{ filename: "buys.csv", mimeType: "text/csv", content: new TextEncoder().encode(cryptoBuyCsv) }],
+            "case-exchange-crypto",
+            2025,
+            { filingStatus: "single", state: "none" },
+          );
+          expect(cryptoPipeline.taxInput.capitalAcquisitions?.[0]?.source).toBe("crypto");
+
+          const assetStockBrokerCsv = [
+            "Date Acquired,Asset,Quantity,Cost Basis,Broker,Account Number",
+            `${buyDate},${ticker},10,${usd(proceedsCents)},Fidelity,FID-2002`,
+          ].join("\n");
+          const assetStockPipeline = await ingestDocuments(
+            [{ filename: "buys.csv", mimeType: "text/csv", content: new TextEncoder().encode(assetStockBrokerCsv) }],
+            "case-asset-stock-broker",
+            2025,
+            { filingStatus: "single", state: "none" },
+          );
+          expect(assetStockPipeline.taxInput.capitalAcquisitions?.[0]?.source).toBe("1099-b");
+        },
+      ),
+      { numRuns: 8 },
+    );
+  });
+
+  it("dedupes overlapping verified purchases with equivalent UTC/offset timestamps while keeping distinct sub-millisecond fills", async () => {
+    const csvFor = (timestamp: string, asset: string, cents: number) =>
+      ["Timestamp,Symbol,Quantity,Cost Basis,Broker,Account Number", `${timestamp},${asset},1,${usd(cents)},Fidelity,ACCT-9001`].join("\n");
+
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("VTI", "AAPL", "BTC"),
+        fc.integer({ min: 100, max: 500_000 }),
+        fc.constantFrom(
+          ["2025-03-04T09:30:00Z", "2025-03-04T09:30:00+00:00"],
+          ["2025-03-04T09:30:00Z", "2025-03-04T09:30:00-00:00"],
+          ["2025-03-04T09:30:00Z", "2025-03-04T09:30:00+0000"],
+          ["2025-03-04T09:30:00Z", "2025-03-04T04:30:00-05:00"],
+          ["2025-03-04T09:30:00Z", "2025-03-04T11:30:00+02:00"],
+          ["2025-03-04T09:30:00Z", "2025-03-04 04:30:00 EST-05:00"],
+          ["2025-03-04T09:30:00.500Z", "2025-03-04T09:30:00.5+00:00"],
+          ["2025-03-04T23:30:00-05:00", "2025-03-05T04:30:00Z"],
+        ),
+        async (asset, cents, [tsA, tsB]) => {
+          const sameInstant = await ingestDocuments(
+            [
+              { filename: "a.csv", mimeType: "text/csv", content: new TextEncoder().encode(csvFor(tsA, asset, cents)) },
+              { filename: "b.csv", mimeType: "text/csv", content: new TextEncoder().encode(csvFor(tsB, asset, cents)) },
+            ],
+            "case-equiv-ts",
+            2025,
+            { filingStatus: "single", state: "none" },
+          );
+          expect(sameInstant.taxInput.capitalAcquisitions).toHaveLength(1);
+          expect(sameInstant.duplicatesDropped).toBe(1);
+
+          const baseAcq: CapitalAcquisition = {
+            id: "direct-1",
+            source: "1099-b",
+            broker: "Fidelity",
+            symbol: asset,
+            description: asset,
+            accountId: "ACCT-9001",
+            quantity: 1,
+            dateAcquired: "2025-03-04",
+            acquiredAt: tsA,
+            costBasisCents: cents,
+          };
+          const mergedDirect = mergeDraftBatch(
+            makeBaseDraft({ taxYear: 2025, filingStatus: "single", roundingMode: "cents", state: "none", capitalAcquisitions: [baseAcq] }),
+            {
+              taxInput: {
+                taxYear: 2025,
+                filingStatus: "single",
+                roundingMode: "cents",
+                state: "none",
+                capitalAcquisitions: [{ ...baseAcq, id: "direct-2", dateAcquired: tsB.slice(0, 10), acquiredAt: tsB }],
+              },
+              fileKeys: ["direct-b.json"],
+            },
+          );
+          expect(mergedDirect.stats.recordsAdded).toBe(0);
+          expect(mergedDirect.stats.duplicatesSkipped).toBe(1);
+          expect(mergedDirect.taxInput.capitalAcquisitions).toHaveLength(1);
+        },
+      ),
+      { numRuns: 16 },
+    );
+
+    const subMs = await ingestDocuments(
+      [
+        {
+          filename: "sub1.csv",
+          mimeType: "text/csv",
+          content: new TextEncoder().encode(csvFor("2025-03-04T09:30:00.123456Z", "AAPL", 10_000)),
+        },
+        {
+          filename: "sub2.csv",
+          mimeType: "text/csv",
+          content: new TextEncoder().encode(csvFor("2025-03-04T09:30:00.123789Z", "AAPL", 10_000)),
+        },
+        {
+          filename: "diff-offset.csv",
+          mimeType: "text/csv",
+          content: new TextEncoder().encode(csvFor("2025-03-04T09:30:00-05:00", "AAPL", 10_000)),
+        },
+        { filename: "utc.csv", mimeType: "text/csv", content: new TextEncoder().encode(csvFor("2025-03-04T09:30:00Z", "AAPL", 10_000)) },
+      ],
+      "case-distinct-ts",
+      2025,
+      { filingStatus: "single", state: "none" },
+    );
+    expect(subMs.taxInput.capitalAcquisitions).toHaveLength(4);
+    expect(subMs.duplicatesDropped).toBe(0);
+  });
 });

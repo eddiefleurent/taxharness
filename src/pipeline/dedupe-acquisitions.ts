@@ -1,3 +1,4 @@
+import { canonicalExecutionTimestamp } from "../parsers/index.js";
 import { type CapitalAcquisition, CapitalAcquisitionSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
 import { assertCapitalLotLimit } from "./capital-lot-limit.js";
 import type { StructuredSource } from "./dedupe.js";
@@ -16,15 +17,19 @@ export interface AcquisitionImportSink {
 
 const normalizedText = (value: string | undefined): string => value?.trim().replace(/\s+/g, " ").toLowerCase() ?? "";
 
+const CANONICAL_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}t\d{2}:\d{2}:\d{2}(?:\.\d+)?z$/;
+
 function acquisitionKey(record: CapitalAcquisition): string {
+  const acquiredAt = canonicalExecutionTimestamp(record.acquiredAt);
+  const dateKey = CANONICAL_UTC_TIMESTAMP.test(acquiredAt) ? "" : (canonicalIsoDate(record.dateAcquired) ?? "");
   return JSON.stringify([
     record.source === "crypto" ? "crypto" : "1099-b",
     normalizedText(record.broker),
     normalizedText(record.symbol || record.cusip || record.description),
     normalizeAccountId(record.accountId),
     record.quantity ?? null,
-    canonicalIsoDate(record.dateAcquired) ?? "",
-    normalizedText(record.acquiredAt),
+    dateKey,
+    acquiredAt,
     normalizedText(record.transactionId),
     record.costBasisCents ?? null,
   ]);

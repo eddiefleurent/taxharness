@@ -1,5 +1,6 @@
 export { DOCUMENT_TYPES, documentMimeType, type IngestMimeType, PAGE_BREAK_PATTERN } from "../security/document-format.js";
 export { parseFiled1040Amount, parseFiled1040LinesFromText } from "../tax/filed-1040-text.js";
+export { canonicalExecutionTimestamp } from "./acquisition-csv.js";
 export {
   type BrokerDialect,
   type CapitalCsvResult,
