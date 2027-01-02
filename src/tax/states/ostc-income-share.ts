@@ -20,6 +20,9 @@ export interface OstcDraftRow {
   otherStatesIncomeTaxCents?: (entries: readonly { otherState: string; incomeCents: number }[]) => number;
   apportionedTaxBeforeCreditsCents: number;
   taxPaidCents?: number;
+  ostcPtetExclusionCents?: number;
+  ostcPreExclusionRatio?: Rational;
+  ostcPreExclusionSourceIncomeCents?: number;
   nc?: { usTreasuryDeductionCents: number } | null;
   reciprocity?: { readonly exempt: boolean };
 }
@@ -106,17 +109,24 @@ export function formIncomeCents(
   other: OstcDraftRow,
   rule: OstcRule | undefined,
   math: LineMath,
+  eligiblePtetCents = 0,
 ): number | undefined {
   const entersPercentage = other.entry.apportionmentRatio !== undefined;
-  const source = entersPercentage ? other.enteredShareIncomeCents : other.entry.stateSourceIncomeCents;
+  const usePreExclusion = eligiblePtetCents > 0 && other.ostcPreExclusionSourceIncomeCents !== undefined;
+  const source = entersPercentage
+    ? other.enteredShareIncomeCents
+    : usePreExclusion
+      ? other.ostcPreExclusionSourceIncomeCents
+      : other.entry.stateSourceIncomeCents;
   const hasFormMethod =
     claiming.hasFormIncomeBase === true || claiming.otherStateIncomeTaxCents !== undefined || rule?.denominator === "taxable_income";
   if (source === undefined || claiming.entry.residency !== "full_year" || !hasFormMethod || other.reciprocity?.exempt === true)
     return undefined;
   if (rule?.capMethod !== "proportional" || (entersPercentage && rule.ratioRounding === "truncate")) return undefined;
   if (rule.comparesTaxableIncome !== true || other.state.status !== "calculated") return source;
-  const taxable = other.taxableIncomeCents;
-  return taxable <= source ? taxable : Math.min(source, math.applyRationalRate(taxable, other.ratio.num, other.ratio.den));
+  const taxable = usePreExclusion ? sumSafeCents([other.taxableIncomeCents, other.ostcPtetExclusionCents ?? 0]) : other.taxableIncomeCents;
+  const otherRatio = usePreExclusion ? (other.ostcPreExclusionRatio ?? other.ratio) : other.ratio;
+  return taxable <= source ? taxable : Math.min(source, math.applyRationalRate(taxable, otherRatio.num, otherRatio.den));
 }
 
 export function prorateCentsByIncome(cents: number, shareCents: number, totalCents: number, math: LineMath, scale: bigint): number {
@@ -234,7 +244,7 @@ export function buildAggregateOstcCandidate(params: {
     explicit.doubleTaxedIncomeCents !== undefined
       ? explicit.doubleTaxedIncomeCents
       : overlap.num > 0n
-        ? formIncomeCents(res, otherRow, rule, math)
+        ? formIncomeCents(res, otherRow, rule, math, eligiblePtetCents)
         : undefined;
   if (incomeCents === undefined || incomeCents <= 0) return undefined;
   const otherTaxOnOverlap =
