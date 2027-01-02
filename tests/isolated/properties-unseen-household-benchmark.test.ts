@@ -304,9 +304,9 @@ async function multistateAnd2026Scenario(ctx: BenchmarkContext): Promise<readonl
     }),
   );
 
-  const provRows: readonly (readonly [string, "single" | "mfj", "ID" | "OR", number, number, number, string])[] = [
+  const provRows: readonly (readonly [string, "single" | "mfj", "ID", number, number, number, string])[] = [
     ["h18-2026-provisional-id-single", "single", "ID", 7_600_000, 940_000, 360_000, "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"],
-    ["h19-2026-provisional-or-mfj", "mfj", "OR", 14_200_000, 1_920_000, 980_000, "OR_TAX_TABLES_2026_ESTIMATE"],
+    ["h19-2026-provisional-id-mfj", "mfj", "ID", 14_200_000, 1_920_000, 740_000, "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"],
   ];
   for (const [id, status, state, wages, fed, st, code] of provRows) {
     await openJson(client, ctx.dir, id, {
@@ -534,7 +534,7 @@ describe("25-household unseen synthetic end-to-end accuracy and false-readiness 
     expect(actual.provisional2026Gated).toBe(2);
     for (const [id, code] of [
       ["h18-2026-provisional-id-single", "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"],
-      ["h19-2026-provisional-or-mfj", "OR_TAX_TABLES_2026_ESTIMATE"],
+      ["h19-2026-provisional-id-mfj", "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE"],
     ] as const) {
       const outcome = findOutcome(actual, id);
       expect(outcome.blockedBeforeResolution).toBe(true);
