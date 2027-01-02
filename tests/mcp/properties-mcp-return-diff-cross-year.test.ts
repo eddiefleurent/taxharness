@@ -4,7 +4,6 @@ import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { form1040LineLabels } from "../../src/tax/index.js";
 
 type LineDiffRow = {
   scope: string;
@@ -60,6 +59,16 @@ function independentOtherPaymentsCents(fed: FederalResult): number {
 }
 
 const ALL_YEARS = fc.constantFrom(2023, 2024, 2025, 2026);
+
+const EXPECTED_FORM_1040_LINES: Record<
+  2023 | 2024 | 2025 | 2026,
+  { capitalGain: string; agi: string; deduction: string; qbi: string; scheduleOneA: string; totalTax: string; otherPayments: string }
+> = {
+  2023: { capitalGain: "7", agi: "11", deduction: "12", qbi: "13", scheduleOneA: "13b", totalTax: "24", otherPayments: "32" },
+  2024: { capitalGain: "7", agi: "11", deduction: "12", qbi: "13", scheduleOneA: "13b", totalTax: "24", otherPayments: "32" },
+  2025: { capitalGain: "7a", agi: "11a", deduction: "12e", qbi: "13a", scheduleOneA: "13b", totalTax: "24", otherPayments: "32" },
+  2026: { capitalGain: "7a", agi: "11a", deduction: "12e", qbi: "13b", scheduleOneA: "13a", totalTax: "24c", otherPayments: "32c" },
+};
 
 const crossYearScenarioArb = fc.record({
   beforeYear: ALL_YEARS,
@@ -200,8 +209,8 @@ describe("cross-year return-diff line canonicalization", () => {
 
         const beforeFed = calculateReturn(TaxReturnInputSchema.parse(beforeRaw)).federal;
         const afterFed = calculateReturn(TaxReturnInputSchema.parse(afterRaw)).federal;
-        const beforeLabels = form1040LineLabels(s.beforeYear);
-        const afterLabels = form1040LineLabels(s.afterYear);
+        const beforeLabels = EXPECTED_FORM_1040_LINES[s.beforeYear];
+        const afterLabels = EXPECTED_FORM_1040_LINES[s.afterYear];
 
         const changed = diffReturns(beforeRaw, afterRaw, false);
         const all = diffReturns(beforeRaw, afterRaw, true);
