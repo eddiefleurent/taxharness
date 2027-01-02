@@ -312,6 +312,65 @@ if (request.op === "facts") {
     if (paRow.otherStateTaxCreditCents !== paFlatCap) {
       throw new Error(`PA 2025 default multi-state flat ledger mismatch in ${mode}: got ${paRow.otherStateTaxCreditCents}, expected ${paFlatCap}`);
     }
+    const inCaHsa = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "IN",
+      roundingMode: mode,
+      hsa: { coverage: "self", eligibleMonths: 12 },
+      w2s: [
+        { id: "w-in", employer: "IN Co", owner: "primary", state: "IN", box1WagesCents: 7_500_000, box2FedWithheldCents: 0 },
+        {
+          id: "w-ca",
+          employer: "CA Co",
+          owner: "primary",
+          state: "CA",
+          box1WagesCents: 7_100_000,
+          box16StateWagesCents: 7_500_000,
+          box2FedWithheldCents: 0,
+          box12: [{ code: "W", amountCents: 400_000 }],
+        },
+      ],
+      partYearStates: [
+        { state: "IN", residency: "full_year" },
+        { state: "CA", residency: "nonresident", stateSourceIncomeCents: 7_500_000 },
+      ],
+    });
+    const inCaRow = inCaHsa.stateReturns?.find((row) => row.code === "IN");
+    if (inCaRow?.otherStateTaxCreditCents !== 213_000) {
+      throw new Error(`IN/CA HSA default flat OSTC mismatch in ${mode}: got ${inCaRow?.otherStateTaxCreditCents}, expected 213000`);
+    }
+    const inCaFallback = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "IN",
+      roundingMode: mode,
+      hsa: { coverage: "self", eligibleMonths: 12 },
+      w2s: [
+        {
+          id: "w-all",
+          employer: "Multi Co",
+          owner: "primary",
+          state: "IN",
+          box1WagesCents: 14_600_000,
+          box2FedWithheldCents: 0,
+          box12: [{ code: "W", amountCents: 400_000 }],
+        },
+      ],
+      partYearStates: [
+        { state: "IN", residency: "full_year" },
+        { state: "CA", residency: "nonresident", stateSourceIncomeCents: 7_500_000 },
+      ],
+    });
+    const inCaFallbackRow = inCaFallback.stateReturns?.find((row) => row.code === "IN");
+    const expectedFallback = math.applyRationalRate(435_000, 1n, 2n);
+    if (
+      !inCaFallbackRow ||
+      inCaFallbackRow.otherStateTaxCreditCents !== expectedFallback ||
+      !inCaFallbackRow.warnings.some((w) => w.code === "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE" && w.message.includes("doubleTaxedIncomeCents"))
+    ) {
+      throw new Error(`IN/CA unattributable HSA fallback mismatch in ${mode}: got ${inCaFallbackRow?.otherStateTaxCreditCents}`);
+    }
   }
   console.log(request.modes.length);
 } else {

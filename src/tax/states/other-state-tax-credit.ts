@@ -100,6 +100,7 @@ function evaluateOstcPair(
   let otherTaxOnOverlap: number;
   let overlapRatio: number;
   let appliedFlatRate: Rational | undefined;
+  let flatRateOverlapFallback = false;
 
   if (explicit.doubleTaxedIncomeCents !== undefined) {
     const doubleTaxed = explicit.doubleTaxedIncomeCents;
@@ -135,6 +136,7 @@ function evaluateOstcPair(
     const incomeOnFormCents = formIncomeCents(claimingRow, otherRow, rule, math, eligiblePtetCents);
     if (incomeOnFormCents === undefined) {
       claimingTaxOnOverlap = taxOnOverlapCents(claimingRow, ratioOverlap, math);
+      flatRateOverlapFallback = flatRate !== undefined && claimingRow.entry.residency === "full_year";
     } else if (flatRate !== undefined) {
       claimingTaxOnOverlap = math.applyRationalRate(
         Math.min(incomeOnFormCents, claimingRow.taxableIncomeCents),
@@ -178,6 +180,14 @@ function evaluateOstcPair(
     flatClaimed.set(claimingRow.entry.state, sumSafeCents([claimedCents, creditCents]));
   }
   if (creditCents <= 0) return;
+  if (flatRateOverlapFallback && ptetWarningsByState) {
+    const warnings = ptetWarningsByState.get(claimingRow.entry.state) ?? [];
+    warnings.push({
+      code: "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE",
+      message: `Estimated ${claimingRow.entry.state} credit for ${otherRow.entry.state} using proportional overlap because ${otherRow.entry.state} and ${claimingRow.entry.state} tax different income bases. Enter doubleTaxedIncomeCents ("Income taxed by both ${claimingRow.entry.state} and ${otherRow.entry.state}") to apply the statutory flat-rate credit.`,
+    });
+    ptetWarningsByState.set(claimingRow.entry.state, warnings);
+  }
 
   remClaim.set(claimingRow.entry.state, sumSafeCents([claimCap, -creditCents]));
   if (explicitTaxPaid === undefined) {

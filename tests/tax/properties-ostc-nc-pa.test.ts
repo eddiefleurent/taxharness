@@ -5,6 +5,14 @@ import { runProperty } from "../helpers/property-harness.js";
 
 const WHOLE_DOLLAR = "wholeDollar" as const;
 
+function oraclePaFlatTax(incomeCents: number, mode: "cents" | "wholeDollar"): number {
+  if (incomeCents <= 0) return 0;
+  const num = BigInt(incomeCents) * 307n;
+  const den = 10_000n;
+  if (mode === "wholeDollar") return Number(((num + (den * 100n) / 2n) / (den * 100n)) * 100n);
+  return Number((num + den / 2n) / den);
+}
+
 function ncWithSc(opts: {
   wagesCents: number;
   scWagesCents: number;
@@ -160,7 +168,19 @@ describe("PA Schedule G-L distinct-source ledger", () => {
         });
         const paDef = defRes.stateReturns!.find((r) => r.code === "PA")!;
         const paExp = expRes.stateReturns!.find((r) => r.code === "PA")!;
+        const totalFlatCap = oraclePaFlatTax(paDef.taxableIncomeCents, roundingMode);
+        let [remTax, remFlat, expected] = [paDef.apportionedTaxBeforeCreditsCents, totalFlatCap, 0];
+        for (const s of nr) {
+          const otherTax = defRes.stateReturns!.find((r) => r.code === s.state)!.apportionedTaxBeforeCreditsCents;
+          const cap = oraclePaFlatTax(Math.min(s.stateSourceIncomeCents, paDef.taxableIncomeCents), roundingMode);
+          const credit = Math.min(cap, otherTax, remTax, remFlat);
+          remTax -= credit;
+          remFlat -= credit;
+          expected += credit;
+        }
+        expect(paDef.otherStateTaxCreditCents).toBe(expected);
         expect(paDef.otherStateTaxCreditCents).toBe(paExp.otherStateTaxCreditCents);
+        expect(paDef.otherStateTaxCreditCents).toBeLessThanOrEqual(totalFlatCap);
         expect(defRes.invariants).toEqual([]);
       },
     });

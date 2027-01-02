@@ -3,6 +3,7 @@ import type { LineMath } from "../core/line-math.js";
 import { expectDefined, type Rational, sumSafeCents } from "../core/money.js";
 import type { StateResidency, TaxReturnInput, TaxYear } from "../core/schemas.js";
 import { cmpR, divR, maxR, roundStateRatio, truncateStateRatio } from "./apportionment-ratio.js";
+import type { FlatOstcBaseAdjustment } from "./ostc-drafts.js";
 import { EXCISE_ONLY_OSTC_EXCLUDED_SOURCES, type OstcRule } from "./ostc-rules.js";
 import { ptetOwnerCreditReceivedCents, resolveOutOfStatePtetForOstc } from "./ptet-settlement.js";
 import type { FilingStateCode, OtherStateTaxCreditItem, StateFederalContext, StateReturnResult } from "./types.js";
@@ -14,8 +15,10 @@ export interface OstcDraftRow {
   taxableIncomeCents: number;
   stateIncomeCents: number;
   ostcIncomeBaseCents?: number;
+  worldwideIncomeCents?: number;
   hasFormIncomeBase?: boolean;
   enteredShareIncomeCents?: number;
+  ostcFlatBaseByClaimant?: Partial<Record<FilingStateCode, FlatOstcBaseAdjustment>>;
   otherStateIncomeTaxCents?: (incomeCents: number, otherState: string) => number;
   otherStatesIncomeTaxCents?: (entries: readonly { otherState: string; incomeCents: number }[]) => number;
   apportionedTaxBeforeCreditsCents: number;
@@ -104,6 +107,28 @@ export function claimingTaxOnIncomeCents(
   });
 }
 
+function flatFormIncomeCents(claiming: OstcDraftRow, other: OstcDraftRow, source: number, usePreExclusion: boolean): number | undefined {
+  const adjustment = other.ostcFlatBaseByClaimant?.[claiming.entry.state];
+  if (adjustment?.unattributable === true) return undefined;
+  const identifiedCents = adjustment?.w2AddbackCents ?? 0;
+  const otherWorldwide =
+    other.worldwideIncomeCents === undefined
+      ? undefined
+      : usePreExclusion
+        ? sumSafeCents([other.worldwideIncomeCents, other.ostcPtetExclusionCents ?? 0])
+        : other.worldwideIncomeCents;
+  if (
+    otherWorldwide !== undefined &&
+    claiming.worldwideIncomeCents !== undefined &&
+    sumSafeCents([otherWorldwide, -identifiedCents]) > claiming.worldwideIncomeCents
+  ) {
+    return undefined;
+  }
+  if (!adjustment) return source;
+  const excludedCents = Math.min(identifiedCents, Math.max(0, sumSafeCents([source, -adjustment.w2Box1Cents])));
+  return Math.max(0, sumSafeCents([source, -excludedCents]));
+}
+
 export function formIncomeCents(
   claiming: OstcDraftRow,
   other: OstcDraftRow,
@@ -124,6 +149,7 @@ export function formIncomeCents(
     return undefined;
   if ((rule?.capMethod !== "proportional" && rule?.capMethod !== "flat") || (entersPercentage && rule.ratioRounding === "truncate"))
     return undefined;
+  if (rule.capMethod === "flat") return flatFormIncomeCents(claiming, other, source, usePreExclusion);
   if (rule.comparesTaxableIncome !== true || other.state.status !== "calculated") return source;
   const taxable = usePreExclusion ? sumSafeCents([other.taxableIncomeCents, other.ostcPtetExclusionCents ?? 0]) : other.taxableIncomeCents;
   const otherRatio = usePreExclusion ? (other.ostcPreExclusionRatio ?? other.ratio) : other.ratio;

@@ -318,7 +318,7 @@ export function mergeApportionedStateWarnings(
       message: `Verify ${entry.state} W-2 Box 17 withholding and confirm how to recover it.`,
     });
   }
-  if (otherStateTaxCreditCents > 0) {
+  if (otherStateTaxCreditCents > 0 && !warnings.some((item) => item.code === "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE")) {
     const rev = otherStateTaxCredits.some((item) => item.reverseCredit);
     const label = otherStateTaxCredits.map((item) => item.otherState).join(", ");
     warnings.push({
