@@ -188,7 +188,10 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
       const bunStep = (job.steps ?? []).find((step) => step.uses === "./.github/actions/setup-bun");
       if (!bunStep) continue;
       if (jobId === "e2e-browser") expect(bunStep.with?.["with-node"]).toBe("true");
-      else if (jobId === "pr-check") expect(bunStep.with?.["with-node"]).toBe("$" + "{{ matrix.lane == 'checks' && 'true' || 'false' }}");
+      else if (jobId === "pr-check")
+        expect(bunStep.with?.["with-node"]).toBe(
+          "$" + "{{ matrix.lane == 'checks' && needs.pr-plan.outputs.run_e2e != 'false' && 'true' || 'false' }}",
+        );
       else expect(bunStep.with?.["with-node"]).toBeUndefined();
     }
     const saveSteps = setupBun.runs.steps.filter((step) => step.uses?.startsWith(`actions/cache/save${CACHE_PIN}`));
