@@ -154,7 +154,10 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/states/ostc-eligibility.ts": 0,
   "src/tax/states/ostc-income-share.ts": 0,
   "src/tax/states/other-state-tax-credit.ts": 0,
+  "src/tax/states/apportionment-input-conflict.ts": 0,
   "src/tax/states/apportionment-ratio.ts": 0,
+  "src/tax/states/apportionment-summary.ts": 0,
+  "src/tax/states/apportionment.ts": 0,
   "src/tax/states/brackets.ts": 0,
   "src/tax/states/move-dates.ts": 0,
   "src/tax/states/muni-interest.ts": 0,
@@ -163,18 +166,25 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/states/community-property.ts": 0,
   "src/tax/states/dependent-care-benefits.ts": 0,
   "src/tax/states/itemized-deductions.ts": 0,
+  "src/tax/states/estimated-payments.ts": 0,
+  "src/tax/states/state-withholding.ts": 0,
   "src/tax/states/own-state-refund.ts": 0,
+  "src/tax/states/reciprocity.ts": 0,
+  "src/tax/states/northeast-helpers.ts": 0,
+  "src/tax/states/schedule-e-structured.ts": 0,
+  "src/tax/states/mfs-deduction.ts": 0,
+  "src/tax/states/dispositions.ts": 0,
   "src/tax/states/treasury-dividends.ts": 0,
   "src/tax/states/ptet-settlement.ts": 0,
 };
 
 export const MUTATION_COVERAGE_FLOORS = {
-  targetCount: 163,
-  coveredAnchoredCount: 146,
-  killableLiveCount: 21054,
+  targetCount: 177,
+  coveredAnchoredCount: 150,
+  killableLiveCount: 22371,
   maxAllowlistedCount: 0,
   maxAstCheckKills: 0,
-  minZ3CertifiedKills: 21054,
+  minZ3CertifiedKills: 22371,
 } as const;
 
 export const CLAIM_BUDGET = {

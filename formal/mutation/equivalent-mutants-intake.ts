@@ -103,6 +103,14 @@ export const EQUIVALENT_MUTANTS_INTAKE: Readonly<Record<string, EquivalenceEntry
     mathEntry("Nonnegative occurrence numbers are less than neither zero nor undefined. Present counts bypass the fallback."),
   ["src/pipeline/dedupe-lots.ts|reconcileTxfLots|for (const [key, count] of current) lotKeyCounts.set(key, Math.max(lotKeyCounts.get(key) ?? 0, count));|0->1#1"]:
     mathEntry("Every current entry records at least one occurrence. Taking its maximum with zero or one gives the same count."),
+  ["src/pipeline/dedupe.ts|form1099DivFederalKey|f.inStateExemptInterestDividendsCents ?? null,|f.inStateExemptInterestDividendsCents ?? null->f.inStateExemptInterestDividendsCents#1"]:
+    mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
+  ["src/pipeline/dedupe.ts|form1099DivFederalKey|f.usTerritoryExemptInterestDividendsCents ?? null,|f.usTerritoryExemptInterestDividendsCents ?? null->f.usTerritoryExemptInterestDividendsCents#1"]:
+    mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
+  ["src/pipeline/dedupe.ts|form1099DivFederalKey|f.inStateMuniAssetPercent ?? null,|f.inStateMuniAssetPercent ?? null->f.inStateMuniAssetPercent#1"]:
+    mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
+  ["src/pipeline/dedupe.ts|form1099DivFederalKey|f.usTreasuryFundAssetPercent ?? null,|f.usTreasuryFundAssetPercent ?? null->f.usTreasuryFundAssetPercent#1"]:
+    mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
   ["src/pipeline/dedupe.ts|form1099RFederalKey|f.box2aTaxableAmountCents ?? null,|f.box2aTaxableAmountCents ?? null->f.box2aTaxableAmountCents#1"]:
     mathEntry("JSON array serialization emits null for an undefined element as well as for explicit null. The key never observes the element before serialization."),
   ["src/pipeline/dedupe.ts|form1099RFederalKey|f.earlyDistributionExceptionCode ?? null,|f.earlyDistributionExceptionCode ?? null->f.earlyDistributionExceptionCode#1"]:

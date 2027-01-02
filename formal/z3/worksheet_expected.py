@@ -131,6 +131,7 @@ def worksheet_expected(module: str, case: dict) -> dict:
         sa["niitAllocableStateTaxCents"] = If(alloc_line < deductible_income, alloc_line, deductible_income)
         sa["mortgageInterestCreditReductionCents"] = IntVal(0)
         out = concrete_cents(sa)
+        out["directSalt"] = {"magiCents": out["saltMagiCents"], "limitCents": out["saltLimitCents"]}
         out["saltElection"] = "sales" if out["stateAndLocalGeneralSalesTaxCents"] > out["stateAndLocalIncomeTaxCents"] else "income"
         raw_inv = out["investmentInterestCents"]
         raw_state = out["niitAllocableStateTaxCents"]

@@ -13,6 +13,7 @@ const GLOBAL_TRIGGERS: readonly RegExp[] = [
   /^\.bun-version$/,
   /^\.node-version$/,
   /^bunfig\.toml$/,
+  /^tests\/setup-fast-check\.ts$/,
   /^patches\//,
 ];
 const CONFIG_ENTRYPOINTS = ["vitest.config.ts", "vite.config.ts", "vitest-projects.ts"];

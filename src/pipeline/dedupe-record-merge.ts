@@ -1,5 +1,10 @@
 import type { PdfSource } from "./types.js";
 
+export interface CompatibleIdentity {
+  accountLast4?: string;
+  recipientName?: string;
+}
+
 export interface KindMergeResult<T> {
   records: T[];
   sources: Partial<Record<number, PdfSource>> | undefined;
@@ -22,6 +27,95 @@ function recordIdOf(record: unknown): string | undefined {
   return typeof record.id === "string" && record.id.length > 0 ? record.id : undefined;
 }
 
+function pushIndex(map: Map<string, number[]>, key: string, index: number): void {
+  const list = map.get(key);
+  if (list) list.push(index);
+  else map.set(key, [index]);
+}
+
+function popUnclaimed(map: Map<string, number[]>, key: string, claimed: Uint8Array): number | undefined {
+  const list = map.get(key);
+  if (!list) return undefined;
+  while (list.length > 0) {
+    const index = list.pop();
+    if (index !== undefined && !claimed[index]) return index;
+  }
+  return undefined;
+}
+
+function exactIdentityKey(baseKey: string, identity: CompatibleIdentity): string {
+  return JSON.stringify([baseKey, identity.accountLast4 ?? "", identity.recipientName ?? ""]);
+}
+
+function matchCompatibleIncoming<T>(
+  existing: readonly T[],
+  incoming: readonly T[],
+  keyOf: (record: T) => string,
+  identityOf: (record: T) => CompatibleIdentity,
+): Set<number> {
+  const exact = new Map<string, number[]>();
+  const acctOnly = new Map<string, number[]>();
+  const recipOnly = new Map<string, number[]>();
+  const acctWithRecip = new Map<string, number[]>();
+  const recipWithAcct = new Map<string, number[]>();
+  const noAcct = new Map<string, number[]>();
+  const noRecip = new Map<string, number[]>();
+  const byBase = new Map<string, number[]>();
+  existing.forEach((record, index) => {
+    const base = keyOf(record);
+    const id = identityOf(record);
+    pushIndex(byBase, base, index);
+    pushIndex(exact, exactIdentityKey(base, id), index);
+    if (id.accountLast4 === undefined) pushIndex(noAcct, base, index);
+    if (id.recipientName === undefined) pushIndex(noRecip, base, index);
+    if (id.accountLast4 !== undefined && id.recipientName === undefined)
+      pushIndex(acctOnly, JSON.stringify([base, id.accountLast4]), index);
+    if (id.accountLast4 === undefined && id.recipientName !== undefined)
+      pushIndex(recipOnly, JSON.stringify([base, id.recipientName]), index);
+    if (id.accountLast4 !== undefined && id.recipientName !== undefined) {
+      pushIndex(acctWithRecip, JSON.stringify([base, id.accountLast4]), index);
+      pushIndex(recipWithAcct, JSON.stringify([base, id.recipientName]), index);
+    }
+  });
+  const claimed = new Uint8Array(existing.length);
+  const incomingMeta = incoming.map((record) => ({ base: keyOf(record), id: identityOf(record) }));
+  const matched = new Set<number>();
+  const claim = (i: number, index: number | undefined): void => {
+    if (index === undefined) return;
+    claimed[index] = 1;
+    matched.add(i);
+  };
+  incomingMeta.forEach(({ base, id }, i) => {
+    claim(i, popUnclaimed(exact, exactIdentityKey(base, id), claimed));
+  });
+  incomingMeta.forEach(({ base, id }, i) => {
+    if (matched.has(i)) return;
+    if (id.accountLast4 !== undefined && id.recipientName !== undefined) {
+      const idx =
+        popUnclaimed(acctOnly, JSON.stringify([base, id.accountLast4]), claimed) ??
+        popUnclaimed(recipOnly, JSON.stringify([base, id.recipientName]), claimed);
+      claim(i, idx);
+    } else if (id.accountLast4 !== undefined) {
+      claim(i, popUnclaimed(acctWithRecip, JSON.stringify([base, id.accountLast4]), claimed));
+    } else if (id.recipientName !== undefined) {
+      claim(i, popUnclaimed(recipWithAcct, JSON.stringify([base, id.recipientName]), claimed));
+    }
+  });
+  incomingMeta.forEach(({ base, id }, i) => {
+    if (matched.has(i)) return;
+    if (id.accountLast4 === undefined && id.recipientName === undefined) {
+      claim(i, popUnclaimed(byBase, base, claimed));
+    } else if (id.accountLast4 !== undefined && id.recipientName === undefined) {
+      claim(i, popUnclaimed(noAcct, base, claimed));
+    } else if (id.accountLast4 === undefined && id.recipientName !== undefined) {
+      claim(i, popUnclaimed(noRecip, base, claimed));
+    } else {
+      claim(i, popUnclaimed(exact, JSON.stringify([base, "", ""]), claimed));
+    }
+  });
+  return matched;
+}
+
 export function mergeRecordsWithUniqueIds<T>(
   existing: readonly T[],
   incoming: readonly T[],
@@ -30,16 +124,20 @@ export function mergeRecordsWithUniqueIds<T>(
     fallbackPrefix?: string;
     preserveIds?: boolean;
     retainDuplicate?: (record: T) => boolean;
+    identityOf?: (record: T) => CompatibleIdentity;
     existingSources?: Partial<Record<number, PdfSource>>;
     incomingSources?: Partial<Record<number, PdfSource>>;
     remap?: (source: PdfSource) => PdfSource;
   },
 ): KindMergeResult<T> {
-  const available = new Map<string, number>();
-  for (const record of existing) {
-    const key = keyOf(record);
-    available.set(key, (available.get(key) ?? 0) + 1);
+  const available = options?.identityOf ? undefined : new Map<string, number>();
+  if (available) {
+    for (const record of existing) {
+      const key = keyOf(record);
+      available.set(key, (available.get(key) ?? 0) + 1);
+    }
   }
+  const compatibleMatched = options?.identityOf ? matchCompatibleIncoming(existing, incoming, keyOf, options.identityOf) : undefined;
   const taken = new Set(existing.flatMap((record) => recordIdOf(record) ?? []));
   const nextSuffix = new Map<string, number>();
   const records: T[] = [...existing];
@@ -50,15 +148,21 @@ export function mergeRecordsWithUniqueIds<T>(
   const keptIncoming: T[] = [];
   const skippedRecords: T[] = [];
   incoming.forEach((record, index) => {
-    const key = keyOf(record);
-    const remaining = available.get(key) ?? 0;
-    if (remaining > 0) {
-      available.set(key, remaining - 1);
-      if (!options?.retainDuplicate?.(record)) {
-        skipped += 1;
-        skippedRecords.push(record);
-        return;
+    let isMatch = false;
+    if (compatibleMatched) {
+      isMatch = compatibleMatched.has(index);
+    } else if (available) {
+      const key = keyOf(record);
+      const remaining = available.get(key) ?? 0;
+      if (remaining > 0) {
+        available.set(key, remaining - 1);
+        isMatch = true;
       }
+    }
+    if (isMatch && !options?.retainDuplicate?.(record)) {
+      skipped += 1;
+      skippedRecords.push(record);
+      return;
     }
     const recordId = recordIdOf(record);
     const id = uniqueId(recordId ?? `${prefix}-${records.length}`, taken, nextSuffix);
