@@ -175,7 +175,7 @@ def expected(vector: dict) -> dict:
     if result["omitted"]:
         parts = ", ".join(vector["parts"])
         warnings.append(dict(
-            code="STATE_NOT_IN_PART_YEAR_STATES",
+            code="STATE_NOT_IN_PART_YEAR_STATES", target=dict(section="review-section-tech"),
             message=f"state is {state} and a W-2 reports {state}, but partYearStates lists only {parts}. When partYearStates is set it replaces state, so no {state} return is calculated. Add a {state} entry to partYearStates (full_year, part_year, or nonresident) to include it.",
         ))
     if result["ptet"]:
