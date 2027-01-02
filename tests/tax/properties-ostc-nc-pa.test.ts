@@ -122,4 +122,47 @@ describe("PA Schedule G-L distinct-source ledger", () => {
       },
     });
   });
+
+  it("matches explicit doubleTaxedIncomeCents in the default multi-state path across rounding modes", () => {
+    runProperty({
+      name: "PA default-path flat-rate OSTC matches explicit path",
+      runs: 40,
+      baseSeed: 0x5041_4446,
+      generate: (rng) => {
+        const wagesCents = rng.cents(60_000, 200_000);
+        const maSource = rng.int(1_000_000, Math.floor(wagesCents / 2));
+        return {
+          roundingMode: rng.pick(["cents", "wholeDollar"] as const),
+          wagesCents,
+          maSource,
+          nySource: rng.int(1_000_000, wagesCents - maSource),
+        };
+      },
+      check: ({ roundingMode, wagesCents, maSource, nySource }) => {
+        const base: TaxReturnInputDraft = {
+          taxYear: 2025,
+          filingStatus: "single",
+          roundingMode,
+          state: "PA",
+          w2s: [{ id: "w", owner: "primary", employer: "Synthetic", state: "PA", box1WagesCents: wagesCents, box2FedWithheldCents: 0 }],
+        };
+        const nr = [
+          { state: "MA" as const, residency: "nonresident" as const, stateSourceIncomeCents: maSource },
+          { state: "NY" as const, residency: "nonresident" as const, stateSourceIncomeCents: nySource },
+        ];
+        const defRes = calculateReturn({ ...base, partYearStates: [{ state: "PA", residency: "full_year" }, ...nr] });
+        const expRes = calculateReturn({
+          ...base,
+          partYearStates: [
+            { state: "PA", residency: "full_year" },
+            ...nr.map((s) => ({ ...s, doubleTaxedIncomeCents: s.stateSourceIncomeCents })),
+          ],
+        });
+        const paDef = defRes.stateReturns!.find((r) => r.code === "PA")!;
+        const paExp = expRes.stateReturns!.find((r) => r.code === "PA")!;
+        expect(paDef.otherStateTaxCreditCents).toBe(paExp.otherStateTaxCreditCents);
+        expect(defRes.invariants).toEqual([]);
+      },
+    });
+  });
 });

@@ -70,19 +70,19 @@ class Ledger:
         paid = None if explicit.get("paid") is None else line(explicit["paid"], mode) + eligible
         rate = kernel.flat_rate(state, self.year)
         if double is not None:
-            shown = self.explicit_income(claimant, other, double, paid, net, form, rate)
+            resident_tax, other_tax, share = self.explicit_income(claimant, other, double, paid, net, form, rate)
+            flat_applied = rate is not None
         elif overlap > 0:
-            shown = self.ratio_income(claimant, other, overlap, paid, net, form, eligible)
+            resident_tax, other_tax, share, flat_applied = self.ratio_income(claimant, other, overlap, paid, net, form, rate, eligible)
         else:
             return
-        resident_tax, other_tax, share = shown
         if form and other["state"] in form.full_tax_sources and double != 0:
             resident_tax = claimant["tax"]
         left = floor0(remaining[other["state"]] + net) if paid is None else paid
         credit = floor0(least(resident_tax, other_tax, claim[state], left))
         if self.mutant == "ignore_claim_ledger":
             credit = floor0(least(resident_tax, other_tax, left))
-        if rate is not None and double is not None and self.mutant != "ignore_flat_ledger":
+        if flat_applied and self.mutant != "ignore_flat_ledger":
             used = self.flat_used.get(state, 0)
             credit = least(credit, times(claimant["taxable"], rate, mode) - used)
             self.flat_used[state] = used + credit
@@ -112,17 +112,20 @@ class Ledger:
             resident_tax = kernel.claiming_tax(claimant, other["state"], double, form, facts)
         return resident_tax, other_tax, kernel.ratio_float(double, kernel.denominator(claimant, form, facts))
 
-    def ratio_income(self, claimant, other, overlap, paid, net, form, eligible=0):
+    def ratio_income(self, claimant, other, overlap, paid, net, form, rate, eligible=0):
         facts, mode = self.facts, self.facts["mode"]
         income = kernel.income_on_form(claimant, other, form, facts, eligible)
         if income is None:
             resident_tax = kernel.tax_on_overlap(claimant, overlap, mode)
             share = float(overlap)
+        elif rate is not None:
+            resident_tax = times(least(income, claimant["taxable"]), rate, mode)
+            share = kernel.ratio_float(income, kernel.denominator(claimant, form, facts))
         else:
             resident_tax = kernel.claiming_tax(claimant, other["state"], income, form, facts)
             share = kernel.ratio_float(income, kernel.denominator(claimant, form, facts))
         other_tax = paid if paid is not None else floor0(kernel.tax_on_overlap(other, overlap, mode) + net)
-        return resident_tax, other_tax, share
+        return resident_tax, other_tax, share, rate is not None and income is not None
 
 
 def _listed(row: dict, other: str) -> dict | None:

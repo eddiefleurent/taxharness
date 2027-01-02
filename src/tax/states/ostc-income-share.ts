@@ -122,7 +122,8 @@ export function formIncomeCents(
     claiming.hasFormIncomeBase === true || claiming.otherStateIncomeTaxCents !== undefined || rule?.denominator === "taxable_income";
   if (source === undefined || claiming.entry.residency !== "full_year" || !hasFormMethod || other.reciprocity?.exempt === true)
     return undefined;
-  if (rule?.capMethod !== "proportional" || (entersPercentage && rule.ratioRounding === "truncate")) return undefined;
+  if ((rule?.capMethod !== "proportional" && rule?.capMethod !== "flat") || (entersPercentage && rule.ratioRounding === "truncate"))
+    return undefined;
   if (rule.comparesTaxableIncome !== true || other.state.status !== "calculated") return source;
   const taxable = usePreExclusion ? sumSafeCents([other.taxableIncomeCents, other.ostcPtetExclusionCents ?? 0]) : other.taxableIncomeCents;
   const otherRatio = usePreExclusion ? (other.ostcPreExclusionRatio ?? other.ratio) : other.ratio;

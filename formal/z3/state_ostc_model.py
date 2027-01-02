@@ -155,7 +155,7 @@ def income_on_form(row: dict, other: dict, form: Form | None, facts: dict, eligi
     has_worksheet = row.get("formBase", False) or "ownForm" in row or basis == "taxable_income"
     if source is None or row["residency"] != "full_year" or not has_worksheet or other.get("exempt", False):
         return None
-    if form is None or form.method != "proportional" or (entered and form.truncates):
+    if form is None or form.method not in ("proportional", "flat") or (entered and form.truncates):
         return None
     if not form.compares_taxable or other.get("status", "calculated") != "calculated":
         return source

@@ -99,6 +99,7 @@ function evaluateOstcPair(
   let claimingTaxOnOverlap: number;
   let otherTaxOnOverlap: number;
   let overlapRatio: number;
+  let appliedFlatRate: Rational | undefined;
 
   if (explicit.doubleTaxedIncomeCents !== undefined) {
     const doubleTaxed = explicit.doubleTaxedIncomeCents;
@@ -123,6 +124,7 @@ function evaluateOstcPair(
     }
     if (flatRate !== undefined) {
       claimingTaxOnOverlap = math.applyRationalRate(Math.min(doubleTaxed, claimingRow.taxableIncomeCents), flatRate.num, flatRate.den);
+      appliedFlatRate = flatRate;
     }
     if (borderStateWorksheetApplies(rule, claimingRow, otherRow, doubleTaxed, input, federal, residents.length, nonresidents.length)) {
       claimingTaxOnOverlap = claimingRow.apportionedTaxBeforeCreditsCents;
@@ -131,10 +133,26 @@ function evaluateOstcPair(
   } else {
     if (ratioOverlap.num <= 0n) return;
     const incomeOnFormCents = formIncomeCents(claimingRow, otherRow, rule, math, eligiblePtetCents);
-    claimingTaxOnOverlap =
-      incomeOnFormCents === undefined
-        ? taxOnOverlapCents(claimingRow, ratioOverlap, math)
-        : claimingTaxOnIncomeCents(claimingRow, otherRow.entry.state, incomeOnFormCents, rule, input.taxYear, federal, math);
+    if (incomeOnFormCents === undefined) {
+      claimingTaxOnOverlap = taxOnOverlapCents(claimingRow, ratioOverlap, math);
+    } else if (flatRate !== undefined) {
+      claimingTaxOnOverlap = math.applyRationalRate(
+        Math.min(incomeOnFormCents, claimingRow.taxableIncomeCents),
+        flatRate.num,
+        flatRate.den,
+      );
+      appliedFlatRate = flatRate;
+    } else {
+      claimingTaxOnOverlap = claimingTaxOnIncomeCents(
+        claimingRow,
+        otherRow.entry.state,
+        incomeOnFormCents,
+        rule,
+        input.taxYear,
+        federal,
+        math,
+      );
+    }
     otherTaxOnOverlap =
       explicitTaxPaid ?? Math.max(0, sumSafeCents([taxOnOverlapCents(otherRow, ratioOverlap, math), ptetNetAdjustmentCents]));
     if (incomeOnFormCents !== undefined) {
@@ -153,9 +171,9 @@ function evaluateOstcPair(
   const remOtherAvailable = expectDefined(remOther.get(otherRow.entry.state));
   const otherCap = explicitTaxPaid ?? Math.max(0, sumSafeCents([remOtherAvailable, ptetNetAdjustmentCents]));
   let creditCents = Math.max(0, Math.min(claimingTaxOnOverlap, otherTaxOnOverlap, claimCap, otherCap));
-  if (flatRate !== undefined && explicit.doubleTaxedIncomeCents !== undefined) {
+  if (appliedFlatRate !== undefined) {
     const claimedCents = flatClaimed.get(claimingRow.entry.state) ?? 0;
-    const taxableCap = math.applyRationalRate(claimingRow.taxableIncomeCents, flatRate.num, flatRate.den);
+    const taxableCap = math.applyRationalRate(claimingRow.taxableIncomeCents, appliedFlatRate.num, appliedFlatRate.den);
     creditCents = Math.min(creditCents, sumSafeCents([taxableCap, -claimedCents]));
     flatClaimed.set(claimingRow.entry.state, sumSafeCents([claimedCents, creditCents]));
   }
