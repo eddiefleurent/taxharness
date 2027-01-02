@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -149,6 +150,34 @@ function pickActiveReviewId(
     .sort((a, b) => a - b)[0];
 }
 
+function assertDeleteSkipsWorkspaceRecovery(root: string, ref: WorkspaceRef, wsId: string, expectedRevision: number): void {
+  if (!existsSync(ref.dir)) return;
+  const journalPath = join(ref.dir, WORKSPACE_COMMIT_JOURNAL_FILE);
+  const hasWsJournal = existsSync(journalPath);
+  const head = readHead(ref);
+  const maxCommitted = head.ok ? Math.max(head.value.head, ...head.value.redo) : undefined;
+  const orphanRevs = maxCommitted === undefined ? [] : listRevisionNumbers(ref).filter((rev) => rev > maxCommitted);
+  if (!hasWsJournal && orphanRevs.length === 0) return;
+
+  const probeRoot = tempRoot();
+  cpSync(root, probeRoot, { recursive: true });
+  const probeRef = hubWorkspaceRef(probeRoot, wsId);
+  if (hasWsJournal) {
+    const probeJournal = join(probeRef.dir, WORKSPACE_COMMIT_JOURNAL_FILE);
+    unlinkSync(probeJournal);
+    mkdirSync(probeJournal);
+  }
+  for (const rev of orphanRevs) {
+    const probeOrphan = join(probeRef.dir, "revisions", `${String(rev).padStart(6, "0")}.json`);
+    unlinkSync(probeOrphan);
+    mkdirSync(probeOrphan);
+  }
+  deleteHubReturn(probeRoot, wsId, expectedRevision);
+  expect(existsSync(probeRef.dir)).toBe(false);
+  expect(trashDirsOf(probeRoot)).toEqual([]);
+  expect(readHubIndexAt(probeRoot).returns.some((r) => r.workspaceId === wsId)).toBe(false);
+}
+
 function replayDurabilityTrace(trace: readonly DurabilityAction[]): { root: string; ref: WorkspaceRef; wsId: string } {
   const root = tempRoot();
   const household = createHousehold(root, "Home", BASE_NOW);
@@ -257,7 +286,10 @@ function replayDurabilityTrace(trace: readonly DurabilityAction[]): { root: stri
     } else if (action === "hubDelete") {
       if (!s.deleted) {
         const entry = readHubIndexAt(root).returns.find((r) => r.workspaceId === wsId);
-        if (entry) deleteHubReturn(root, wsId, entry.revision);
+        if (entry) {
+          assertDeleteSkipsWorkspaceRecovery(root, ref, wsId, entry.revision);
+          deleteHubReturn(root, wsId, entry.revision);
+        }
       }
     } else if (action === "crashAt:preHead") {
       if (t.hubJournal !== null && s.hubJournal === null) {
@@ -475,6 +507,7 @@ describe("Bounded workspace crash-prune-hub-sidecar state-machine verifier", () 
       "postTrashPreIndex preserves pending wsJournal without running workspace recovery (#1088)",
       [crashAt("postHeadPreSidecar"), crashAt("postTrashPreIndex"), "recoverHub", "recoverWorkspace"],
     ],
+    ["deleteHubReturn after preHead orphan deletes cleanly without running workspace recovery (#1088)", [crashAt("preHead"), "hubDelete"]],
     [
       "deleteHubReturn after pending crash journal deletes cleanly and recoverHub never revives (#1088)",
       [crashAt("postHeadPreSidecar"), "hubDelete", "recoverHub"],
