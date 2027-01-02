@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { computeAffectedTests } from "../../scripts/verify/affected-tests.js";
 import { allLanesPlan, planPrLanes, selectTestShards } from "../../scripts/verify/pr-plan.js";
+import { allChecksSetupPlan } from "../../scripts/verify/pr-plan-setup.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const ROOT = process.cwd();
@@ -141,7 +142,7 @@ describe("PR planner job wiring", () => {
   it("writes every declared job output and fails closed when the base ref does not exist", () => {
     const { status, outputs } = runPlanStep("no-such-branch");
     expect(status).toBe(0);
-    expect(outputs).toEqual(EVERYTHING);
+    expect(outputs).toEqual({ ...EVERYTHING, ...allChecksSetupPlan() });
     expect(Object.keys(outputs)).toEqual(Object.keys(ci.jobs["pr-plan"]?.outputs ?? {}));
   });
 
