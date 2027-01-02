@@ -166,7 +166,8 @@ def expected(case: dict) -> dict:
     shown = gains(choice["useItemized"])
     income = max(0, case["agi"] - choice["deductionCents"] - choice["obbbDeductionsCents"])
     qbi = _business_income(case, facts, k1, shown["netCapitalGainCents"])(income)
-    both_costs = facts["royaltyCosts"] > 0 and line(entry.get("scheduleA", {}).get("investmentInterest", {}).get("investmentExpensesCents", 0), mode) > 0
+    form_4952_active = bool(form_4952 and (form_4952["totalInvestmentInterestCents"] > 0 or form_4952["electedQualifiedDividendsAndLtcgCents"] > 0))
+    both_costs = form_4952_active and facts["royaltyCosts"] > 0 and line(entry.get("scheduleA", {}).get("investmentInterest", {}).get("investmentExpensesCents", 0), mode) > 0
     return {
         **shown, "rate28GainCents": facts["rate28Gain"] or 0, "form4952": form_4952, **{key: choice[key] for key in SELECTED},
         "charitableDeductionCents": choice["stateScheduleA"]["charitableDeductibleCents"] if choice["scheduleA"] else None, **{key: qbi[key] for key in QBI_LINES},

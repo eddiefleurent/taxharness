@@ -29,22 +29,22 @@ function withTempDir(run: (directory: string) => void) {
 }
 
 describe("state-rich vector generator", () => {
-  it("generates 8 profiles x 5 filing statuses x 42 calculated states for TY2024 and TY2025", () => {
+  it("generates 12 profiles x 5 filing statuses x 42 calculated states for TY2024 through TY2026", () => {
     expect(CALCULATED_STATES).toHaveLength(42);
-    expect(STATE_RICH_PROFILES).toHaveLength(8);
+    expect(STATE_RICH_PROFILES).toHaveLength(12);
     expect(STATE_RICH_FILING_STATUSES).toHaveLength(5);
     expect(STATE_RICH_FILING_STATUSES).toContain("qss");
 
     const singleYear = generateStateRichVectors({ year: 2025 });
-    expect(singleYear).toHaveLength(42 * 5 * 8);
+    expect(singleYear).toHaveLength(42 * 5 * 12);
 
-    const bothYears = generateStateRichVectors({ years: STATE_RICH_YEARS });
-    expect(bothYears).toHaveLength(2 * 42 * 5 * 8);
-    expect(new Set(bothYears.map((v) => v.taxsimid)).size).toBe(bothYears.length);
-    expect(new Set(bothYears.map((v) => v.stratum.state)).size).toBe(42);
-    expect(new Set(bothYears.map((v) => v.stratum.filingStatus)).size).toBe(5);
-    expect(new Set(bothYears.map((v) => v.stratum.profile)).size).toBe(8);
-    expect(new Set(bothYears.map((v) => v.stratum.taxYear))).toEqual(new Set([2024, 2025]));
+    const allYears = generateStateRichVectors({ years: STATE_RICH_YEARS });
+    expect(allYears).toHaveLength(3 * 42 * 5 * 12);
+    expect(new Set(allYears.map((v) => v.taxsimid)).size).toBe(allYears.length);
+    expect(new Set(allYears.map((v) => v.stratum.state)).size).toBe(42);
+    expect(new Set(allYears.map((v) => v.stratum.filingStatus)).size).toBe(5);
+    expect(new Set(allYears.map((v) => v.stratum.profile)).size).toBe(12);
+    expect(new Set(allYears.map((v) => v.stratum.taxYear))).toEqual(new Set([2024, 2025, 2026]));
   });
 
   it("parses and validates comma-separated --states filters", () => {
@@ -54,7 +54,7 @@ describe("state-rich vector generator", () => {
     expect(() => parseStateFilter(" , ")).toThrow(/comma-separated/);
   });
 
-  it("calculates finite TaxHarness state tax for all 42 calculated states across all profiles and statuses for TY2024 and TY2025", () => {
+  it("calculates finite TaxHarness state tax for all 42 calculated states across all profiles and statuses for TY2024 through TY2026", () => {
     const vectors = generateStateRichVectors({ years: STATE_RICH_YEARS });
     for (const { draft } of vectors) {
       const result = calculateReturn(draft);
@@ -67,7 +67,7 @@ describe("state-rich vector generator", () => {
 });
 
 describe("PolicyEngine-US rich payload mapping", () => {
-  it("maps all 8 profiles cleanly without TAXSIM filter rejections", () => {
+  it("maps all 12 profiles cleanly without TAXSIM filter rejections", () => {
     const vectors = generateStateRichVectors({ states: ["CA"], year: 2025 });
     const byKey = new Map(vectors.map((v) => [`${v.stratum.filingStatus}:${v.stratum.profile}`, v]));
 
@@ -136,6 +136,47 @@ describe("PolicyEngine-US rich payload mapping", () => {
       employment_income: { 2025: 650_000 },
       long_term_capital_gains: { 2025: 200_000 },
       qualified_dividend_income: { 2025: 40_000 },
+    });
+
+    const youngChild = expectInput("mfj:young_child_credit");
+    expect(youngChild.situation.tax_units.filer).toMatchObject({
+      members: ["primary", "spouse", "dependent1"],
+      tax_unit_childcare_expenses: { 2025: 2_000 },
+    });
+    expect(youngChild.situation.people).toMatchObject({
+      primary: { employment_income: { 2025: 18_000 } },
+      spouse: { employment_income: { 2025: 6_000 } },
+      dependent1: { age: { 2025: 3 } },
+    });
+
+    const pensionSs = expectInput("mfj:retiree_pension_ss");
+    expect(pensionSs.situation.people).toMatchObject({
+      primary: {
+        age: { 2025: 68 },
+        taxable_private_pension_income: { 2025: 35_000 },
+        social_security_retirement: { 2025: 24_000 },
+        real_estate_taxes: { 2025: 5_000 },
+      },
+      spouse: { age: { 2025: 68 }, taxable_ira_distributions: { 2025: 12_000 }, social_security_retirement: { 2025: 14_000 } },
+    });
+    const singlePensionSs = expectInput("single:retiree_pension_ss");
+    expect(singlePensionSs.situation.people.primary).toMatchObject({ taxable_ira_distributions: { 2025: 12_000 } });
+    expect(singlePensionSs.situation.people.spouse).toBeUndefined();
+
+    const millionaire = expectInput("mfj:millionaire_surtax");
+    expect(millionaire.situation.people).toMatchObject({
+      primary: { employment_income: { 2025: 1_250_000 }, long_term_capital_gains: { 2025: 150_000 } },
+      spouse: { employment_income: { 2025: 250_000 } },
+    });
+
+    const business = expectInput("mfj:business_owner_homeowner");
+    expect(business.situation.people).toMatchObject({
+      primary: {
+        self_employment_income: { 2025: 180_000 },
+        deductible_mortgage_interest: { 2025: 18_000 },
+        real_estate_taxes: { 2025: 8_500 },
+      },
+      spouse: { employment_income: { 2025: 35_000 } },
     });
 
     const qssStandard = expectInput("qss:standard_w2");
@@ -229,10 +270,17 @@ describe("oracle-external --state-rich CLI", () => {
       const dryOut = execFileSync("bun", [runner, "--state-rich", "--dry-run", "--states", "CA,NY", "--year", "2025", "--out", directory], {
         encoding: "utf8",
       });
-      expect(JSON.parse(dryOut)).toMatchObject({ mode: "state-rich", year: 2025, states: 2, cases: 80, externalInputs: 80, scopeGaps: 0 });
+      expect(JSON.parse(dryOut)).toMatchObject({
+        mode: "state-rich",
+        year: 2025,
+        states: 2,
+        cases: 120,
+        externalInputs: 120,
+        scopeGaps: 0,
+      });
 
       const inputs: PolicyEngineInput[] = JSON.parse(readFileSync(join(directory, "policyengine-input.json"), "utf8"));
-      expect(inputs).toHaveLength(80);
+      expect(inputs).toHaveLength(120);
 
       const externalPath = join(directory, "external.json");
       writeFileSync(
@@ -276,7 +324,7 @@ describe("oracle-external --state-rich CLI", () => {
       expect(manifest.schemaVersion).toBe("1.0.0");
       expect(manifest.source).toBe("external_state_rich");
       expect(manifest.cells).toHaveLength(10);
-      expect(manifest.cells.some((cell) => cell.id === "CA:qss:full_year" && cell.checks === 8)).toBe(true);
+      expect(manifest.cells.some((cell) => cell.id === "CA:qss:full_year" && cell.checks === 12)).toBe(true);
       expect(manifest.cells.some((cell) => cell.id === "NY:qss:full_year" && cell.status === "failed")).toBe(true);
     }));
 
