@@ -165,6 +165,15 @@ def carryover_vintage_merge_sync_cases() -> list[dict]:
     cases.append(dict(
         kind="mergeVintages",
         existing=(
+            [_v(("passive", "general", "foreign_branch")[i % 3], 2000 + (i // 3), 10) for i in range(30)]
+            + [_v("passive", 2020, 100), _v("passive", 2020, 0)]
+        ),
+        incoming=[_v("general", 2020, 0)],
+        options=dict(policy="keep_existing", taxYear=2025),
+    ))
+    cases.append(dict(
+        kind="mergeVintages",
+        existing=(
             [_v("general", 2014, 10), _v("passive", 2013, 20), _v("foreign_branch", 2014, 30)]
             + [_v(("passive", "general", "foreign_branch")[i % 3], 2016 + (i // 3), 10) for i in range(29)]
         ),

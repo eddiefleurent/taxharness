@@ -75,8 +75,6 @@ export const EQUIVALENT_MUTANTS_GRADUATED_AB: Readonly<Record<string, Equivalenc
   [`${CVM}|basketScalarCents|return scalars.priorForeignBranchTaxCreditCarryforwardCents ?? 0;|scalars.priorForeignBranchTaxCreditCarryforwardCents ?? 0->scalars.priorForeignBranchTaxCreditCarryforwardCents#1`]:
     mathEntry("basketScalarCents is only tested with `> 0`; in JS undefined > 0 is false, matching 0 > 0"),
   [`${VINT_EQ}|||->&&#1`]: mathEntry("a.length === b.length and i < a.length guarantees left and right are both defined objects"),
-  [`${VINT_EQ}|||->&&#2`]: mathEntry("a.length === b.length and i < a.length guarantees left and right are both defined objects"),
-  [`${VINT_EQ}|||->&&#3`]: mathEntry("!right is always false, and basket inequality is only observable when taxYear or amountCents differs in same-length merge output"),
   [`${CVM}|consolidateGroup|if (group.rows.length <= 1) return group;|<=-><#1`]:
     mathEntry("consolidating a 1-row group sums its single row and returns an identically valued group"),
   [`${CVM}|consolidateGroup|if (group.rows.length <= 1) return group;|1->0#1`]:
