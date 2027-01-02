@@ -128,7 +128,7 @@ describe("scenario planner audit fixes: P0 MFS netTax, P1 guards & cliffs, P2 ra
             ...split.spouse,
             federalDependentCredits: {
               ...split.primary.federalDependentCredits,
-              primaryTin: split.primary.federalDependentCredits?.spouseTin ?? split.primary.federalDependentCredits?.primaryTin,
+              primaryTin: split.primary.federalDependentCredits?.spouseTin,
               spouseTin: undefined,
             },
             earnedIncomeCredit: split.primary.earnedIncomeCredit,
@@ -137,15 +137,23 @@ describe("scenario planner audit fixes: P0 MFS netTax, P1 guards & cliffs, P2 ra
           const sClaimsSpouse = oracleNetTotals(altSpouse);
           const spouseAssignNet = sumSafeCents([sClaimsPrimary.netTaxCents, sClaimsSpouse.netTaxCents]);
 
+          const chosenGross =
+            spouseAssignNet < primaryAssignNet
+              ? sumSafeCents([sClaimsPrimary.totalTaxCents, sClaimsSpouse.totalTaxCents])
+              : sumSafeCents([pClaimsPrimary.totalTaxCents, pClaimsSpouse.totalTaxCents]);
+          const expectedGrossDelta = sumSafeCents([chosenGross, -baseOracle.totalTaxCents]);
           const expectedCombinedNet = Math.min(primaryAssignNet, spouseAssignNet);
           const expectedDelta = sumSafeCents([expectedCombinedNet, -baseOracle.netTaxCents]);
 
           expect(plan.base.netTaxCents).toBe(baseOracle.netTaxCents);
           expect(plan.base.refundableCreditsCents).toBe(baseOracle.refundableCreditsCents);
+          expect(mfs.baseTotalTaxCents).toBe(baseOracle.totalTaxCents);
           expect(mfs.baseNetTaxCents).toBe(baseOracle.netTaxCents);
+          expect(mfs.combinedMfsTotalTaxCents).toBe(chosenGross);
+          expect(mfs.combinedMfsTaxDeltaVsBaseCents).toBe(expectedGrossDelta);
+          expect(mfs.combinedMfsDeltaVsBaseCents).toBe(expectedGrossDelta);
           expect(mfs.combinedMfsNetTaxCents).toBe(expectedCombinedNet);
           expect(mfs.combinedMfsNetTaxDeltaVsBaseCents).toBe(expectedDelta);
-          expect(mfs.combinedMfsDeltaVsBaseCents).toBe(expectedDelta);
           expect(expectedDelta).toBeGreaterThan(200_000);
           expect(mfs.combinedMfsNetTaxCents).toBe(sumSafeCents([mfs.primaryMfsNetTaxCents, mfs.spouseMfsNetTaxCents]));
           expect(mfs.combinedMfsRefundableCreditsCents).toBe(

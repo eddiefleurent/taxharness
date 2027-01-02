@@ -32,6 +32,8 @@ export interface MfsHouseholdComparison {
   primaryMfsTotalTaxCents: number;
   spouseMfsTotalTaxCents: number;
   combinedMfsTotalTaxCents: number;
+  baseTotalTaxCents: number;
+  combinedMfsTaxDeltaVsBaseCents: number;
   primaryMfsRefundableCreditsCents: number;
   spouseMfsRefundableCreditsCents: number;
   combinedMfsRefundableCreditsCents: number;
@@ -100,7 +102,7 @@ function assignDependentsToSpouseMfs(primary: TaxReturnInput, spouse: TaxReturnI
     }),
     spouse: TaxReturnInputSchema.parse({
       ...spouse,
-      federalDependentCredits: deps ? { ...deps, primaryTin: deps.spouseTin ?? deps.primaryTin, spouseTin: undefined } : undefined,
+      federalDependentCredits: deps ? { ...deps, primaryTin: deps.spouseTin, spouseTin: undefined } : undefined,
       earnedIncomeCredit: primary.earnedIncomeCredit,
     }),
   };
@@ -110,14 +112,14 @@ function coordinateDeductionElection(primaryInput: TaxReturnInput, spouseInput: 
   const primaryResult = calculateReturn(primaryInput);
   const spouseResult = calculateReturn(spouseInput);
   if (primaryResult.federal.deductionUsed === spouseResult.federal.deductionUsed) {
-    return { primaryInput, primaryResult, spouseResult };
+    return { primaryInput, spouseInput, primaryResult, spouseResult };
   }
   const itemPrimaryInput = TaxReturnInputSchema.parse({ ...primaryInput, electItemized: true, spouseItemizes: true });
   const itemSpouseInput = TaxReturnInputSchema.parse({ ...spouseInput, electItemized: true, spouseItemizes: true });
   const itemPrimaryRes = calculateReturn(itemPrimaryInput);
   const itemSpouseRes = calculateReturn(itemSpouseInput);
   if (baseElectItemized) {
-    return { primaryInput: itemPrimaryInput, primaryResult: itemPrimaryRes, spouseResult: itemSpouseRes };
+    return { primaryInput: itemPrimaryInput, spouseInput: itemSpouseInput, primaryResult: itemPrimaryRes, spouseResult: itemSpouseRes };
   }
   const stdPrimaryInput = TaxReturnInputSchema.parse({
     ...primaryInput,
@@ -140,13 +142,14 @@ function coordinateDeductionElection(primaryInput: TaxReturnInput, spouseInput: 
   const itemCombinedNet = sumSafeCents([totalsOf(itemPrimaryRes).netTaxCents, totalsOf(itemSpouseRes).netTaxCents]);
   const stdCombinedNet = sumSafeCents([totalsOf(stdPrimaryRes).netTaxCents, totalsOf(stdSpouseRes).netTaxCents]);
   if (stdCombinedNet < itemCombinedNet) {
-    return { primaryInput: stdPrimaryInput, primaryResult: stdPrimaryRes, spouseResult: stdSpouseRes };
+    return { primaryInput: stdPrimaryInput, spouseInput: stdSpouseInput, primaryResult: stdPrimaryRes, spouseResult: stdSpouseRes };
   }
-  return { primaryInput: itemPrimaryInput, primaryResult: itemPrimaryRes, spouseResult: itemSpouseRes };
+  return { primaryInput: itemPrimaryInput, spouseInput: itemSpouseInput, primaryResult: itemPrimaryRes, spouseResult: itemSpouseRes };
 }
 
 interface MfsCoordinationResult {
   primaryInput: TaxReturnInput;
+  spouseInput: TaxReturnInput;
   primaryResult: TaxCalculationResult;
   spouseResult: TaxCalculationResult;
   dependentsAssignedTo?: "primary" | "spouse";
@@ -194,14 +197,15 @@ export function coordinateMfsHousehold(
 export function buildMfsHouseholdComparison(
   primaryTotals: ReturnTotalsSummary,
   spouseTotals: ReturnTotalsSummary,
-  baseNetTaxCents: number,
+  baseTotals: Pick<ReturnTotalsSummary, "totalTaxCents" | "netTaxCents">,
   spouseWarnings: string[],
   dependentsAssignedTo?: "primary" | "spouse",
 ): MfsHouseholdComparison {
   const combinedMfsTotalTaxCents = sumSafeCents([primaryTotals.totalTaxCents, spouseTotals.totalTaxCents]);
+  const combinedMfsTaxDeltaVsBaseCents = sumSafeCents([combinedMfsTotalTaxCents, -baseTotals.totalTaxCents]);
   const combinedMfsRefundableCreditsCents = sumSafeCents([primaryTotals.refundableCreditsCents, spouseTotals.refundableCreditsCents]);
   const combinedMfsNetTaxCents = sumSafeCents([primaryTotals.netTaxCents, spouseTotals.netTaxCents]);
-  const combinedMfsNetTaxDeltaVsBaseCents = sumSafeCents([combinedMfsNetTaxCents, -baseNetTaxCents]);
+  const combinedMfsNetTaxDeltaVsBaseCents = sumSafeCents([combinedMfsNetTaxCents, -baseTotals.netTaxCents]);
   return {
     primaryMfsFederalTaxCents: primaryTotals.federalTaxCents,
     spouseMfsFederalTaxCents: spouseTotals.federalTaxCents,
@@ -210,15 +214,17 @@ export function buildMfsHouseholdComparison(
     primaryMfsTotalTaxCents: primaryTotals.totalTaxCents,
     spouseMfsTotalTaxCents: spouseTotals.totalTaxCents,
     combinedMfsTotalTaxCents,
+    baseTotalTaxCents: baseTotals.totalTaxCents,
+    combinedMfsTaxDeltaVsBaseCents,
     primaryMfsRefundableCreditsCents: primaryTotals.refundableCreditsCents,
     spouseMfsRefundableCreditsCents: spouseTotals.refundableCreditsCents,
     combinedMfsRefundableCreditsCents,
     primaryMfsNetTaxCents: primaryTotals.netTaxCents,
     spouseMfsNetTaxCents: spouseTotals.netTaxCents,
     combinedMfsNetTaxCents,
-    baseNetTaxCents,
+    baseNetTaxCents: baseTotals.netTaxCents,
     combinedMfsNetTaxDeltaVsBaseCents,
-    combinedMfsDeltaVsBaseCents: combinedMfsNetTaxDeltaVsBaseCents,
+    combinedMfsDeltaVsBaseCents: combinedMfsTaxDeltaVsBaseCents,
     spouseWarnings,
     ...(dependentsAssignedTo ? { dependentsAssignedTo } : {}),
   };

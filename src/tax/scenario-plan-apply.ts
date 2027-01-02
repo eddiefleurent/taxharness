@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { isRecord } from "./core/guards.js";
 import { sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import { CentsSchema, type FilingStatus, NonNegativeCentsSchema, type TaxReturnInput, TaxReturnInputSchema } from "./core/schemas.js";
 
 import { buildMfsSplitInputs, buildSpouseMfsInput, hasSpouseDataOnReturn } from "./scenario-plan-mfs.js";
+import { mergeCustomPatch } from "./scenario-plan-patch.js";
 
-export { buildSpouseMfsInput };
+export { buildSpouseMfsInput, mergeCustomPatch };
 
 export const MAX_PLAN_SCENARIOS = 20;
 
@@ -55,44 +55,7 @@ export type ScenarioSpec = z.infer<typeof ScenarioSpecSchema>;
 export const ScenarioListSchema = z.array(ScenarioSpecSchema).min(1).max(MAX_PLAN_SCENARIOS);
 
 const MARRIED_COUNTERPART: Partial<Record<FilingStatus, "mfj" | "mfs">> = { mfj: "mfs", mfs: "mfj" };
-const FORBIDDEN_MERGE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const STATES_TAXING_401K_DEFERRALS: ReadonlySet<string> = new Set(["PA"]);
-const EXPLICIT_ALLOCATION_KEYS = ["totalCents", "taxpayerCents", "spouseCents"] as const;
-
-function hasExplicitAllocationKey(value: Record<string, unknown>): boolean {
-  return EXPLICIT_ALLOCATION_KEYS.some((key) => Object.hasOwn(value, key));
-}
-
-function isForm8958AllocationVariantSwitch(
-  path: readonly string[],
-  existing: Record<string, unknown>,
-  patch: Record<string, unknown>,
-): boolean {
-  if (path.length !== 3 || path[0] !== "form8958") return false;
-  if (path[1] !== "stateWithholding" && path[1] !== "stateEstimatedPayments") return false;
-  return (
-    (hasExplicitAllocationKey(patch) && Object.hasOwn(existing, "ownershipItems")) ||
-    (Object.hasOwn(patch, "ownershipItems") && hasExplicitAllocationKey(existing))
-  );
-}
-
-export function mergeCustomPatch(
-  base: Record<string, unknown>,
-  patch: Record<string, unknown>,
-  path: readonly string[] = [],
-): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(patch)) {
-    if (FORBIDDEN_MERGE_KEYS.has(key)) continue;
-    const existing = out[key];
-    const nextPath = [...path, key];
-    out[key] =
-      isRecord(value) && isRecord(existing) && !isForm8958AllocationVariantSwitch(nextPath, existing, value)
-        ? mergeCustomPatch(existing, value, nextPath)
-        : value;
-  }
-  return out;
-}
 
 export function defaultLabelFor(spec: ScenarioSpec): string {
   switch (spec.kind) {
@@ -119,6 +82,7 @@ interface AppliedScenario {
   notes: string[];
   computeMfsHousehold: boolean;
   spouseMfsInput?: TaxReturnInput;
+  synthesizedScheduleA?: boolean;
 }
 
 function inapplicableSpouseScenario(baseInput: TaxReturnInput, actionName: string): AppliedScenario | undefined {
@@ -314,7 +278,11 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
   if (spec.kind === "charitable_gift") {
     if (spec.amountCents === 0) return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
     const existingA = baseInput.scheduleA;
+    const existingNonItemizer = baseInput.obbbDeductions?.nonItemizerCharitableCashCents ?? 0;
     if (!existingA && baseInput.itemizedDeductionsCents > 0) {
+      const params = taxParamsFor(baseInput.taxYear, baseInput.filingStatus, baseInput.qualifyingSurvivingSpouse === true);
+      const charityCap = params.federal.obbbDeductions?.[params.filingStatus]?.charityCap ?? 0;
+      const carryNonItemizer = existingNonItemizer > 0 || (charityCap > 0 && (baseInput.scheduleK1s?.length ?? 0) === 0);
       notes.push(
         "Preserved existing itemizedDeductionsCents subtotal and added the cash gift directly; supply a detailed scheduleA breakdown to apply IRC section 170 charitable AGI limits.",
       );
@@ -322,51 +290,38 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
         input: TaxReturnInputSchema.parse({
           ...baseInput,
           itemizedDeductionsCents: sumSafeCents([baseInput.itemizedDeductionsCents, spec.amountCents]),
+          ...(carryNonItemizer
+            ? {
+                obbbDeductions: {
+                  ...baseInput.obbbDeductions,
+                  nonItemizerCharitableCashCents: sumSafeCents([existingNonItemizer, spec.amountCents]),
+                },
+              }
+            : {}),
         }),
         actionIncomeDeltaCents: -spec.amountCents,
         notes,
         computeMfsHousehold: false,
       };
     }
-    if (
-      !existingA &&
-      baseInput.itemizedDeductionsCents === 0 &&
-      (baseInput.form1098s?.length ?? 0) === 0 &&
-      baseInput.electItemized !== true &&
-      baseInput.spouseItemizes !== true &&
-      baseInput.primaryClaimable !== true
-    ) {
-      const params = taxParamsFor(baseInput.taxYear, baseInput.filingStatus, baseInput.qualifyingSurvivingSpouse === true);
-      const charityCap = params.federal.obbbDeductions?.[params.filingStatus]?.charityCap ?? 0;
-      if (charityCap > 0) {
-        const totalGiftCents = sumSafeCents([baseInput.obbbDeductions?.nonItemizerCharitableCashCents ?? 0, spec.amountCents]);
-        if (totalGiftCents <= params.federal.standardDeductionCents) {
-          return {
-            input: TaxReturnInputSchema.parse({
-              ...baseInput,
-              obbbDeductions: { ...baseInput.obbbDeductions, nonItemizerCharitableCashCents: totalGiftCents },
-            }),
-            actionIncomeDeltaCents: -spec.amountCents,
-            notes,
-            computeMfsHousehold: false,
-          };
-        }
-        return {
-          input: TaxReturnInputSchema.parse({ ...baseInput, scheduleA: { charitableCashCents: totalGiftCents } }),
-          actionIncomeDeltaCents: -spec.amountCents,
-          notes,
-          computeMfsHousehold: false,
-        };
-      }
-    }
+    const baseScheduleACash = existingA && existingA.charitableCashCents > 0 ? existingA.charitableCashCents : existingNonItemizer;
     return {
       input: TaxReturnInputSchema.parse({
         ...baseInput,
-        scheduleA: { ...existingA, charitableCashCents: sumSafeCents([existingA?.charitableCashCents ?? 0, spec.amountCents]) },
+        scheduleA: { ...existingA, charitableCashCents: sumSafeCents([baseScheduleACash, spec.amountCents]) },
+        ...(existingNonItemizer > 0
+          ? {
+              obbbDeductions: {
+                ...baseInput.obbbDeductions,
+                nonItemizerCharitableCashCents: sumSafeCents([existingNonItemizer, spec.amountCents]),
+              },
+            }
+          : {}),
       }),
       actionIncomeDeltaCents: -spec.amountCents,
       notes,
       computeMfsHousehold: false,
+      synthesizedScheduleA: existingA === undefined,
     };
   }
 

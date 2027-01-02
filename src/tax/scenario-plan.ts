@@ -1,5 +1,12 @@
 import { sumSafeCents } from "./core/money.js";
-import { type FilingStatus, type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "./core/schemas.js";
+import {
+  type FilingStatus,
+  type RoundingMode,
+  type TaxReturnInput,
+  type TaxReturnInputDraft,
+  TaxReturnInputSchema,
+  type TaxYear,
+} from "./core/schemas.js";
 import { calculateReturn } from "./engine.js";
 import type { TaxCalculationResult } from "./results.js";
 import {
@@ -11,7 +18,12 @@ import {
   ScenarioListSchema,
   type ScenarioSpec,
 } from "./scenario-plan-apply.js";
-import { evaluateReturnCliffs, type ScenarioCliffEvaluation, type ScenarioCliffId } from "./scenario-plan-cliffs.js";
+import {
+  evaluateMfsHouseholdCliffs,
+  evaluateReturnCliffs,
+  type ScenarioCliffEvaluation,
+  type ScenarioCliffId,
+} from "./scenario-plan-cliffs.js";
 import {
   buildMfsHouseholdComparison,
   coordinateMfsHousehold,
@@ -119,10 +131,12 @@ export function planTaxScenarios(
   const outcomes: ScenarioOutcome[] = parsedScenarios.map((spec, index) => {
     const applied = applyScenarioToInput(parsedBase, spec, index);
     let effectiveInput = applied.input;
+    let spouseInput: TaxReturnInput | undefined;
     let result: TaxCalculationResult;
     let spouseResult: TaxCalculationResult | undefined;
     let dependentsAssignedTo: "primary" | "spouse" | undefined;
     const scenarioNotes = [...applied.notes];
+    const unchangedBase = !applied.computeMfsHousehold && applied.input === parsedBase;
     if (applied.computeMfsHousehold) {
       const coordinated = coordinateMfsHousehold(
         applied.input,
@@ -130,14 +144,15 @@ export function planTaxScenarios(
         parsedBase.electItemized === true,
       );
       effectiveInput = coordinated.primaryInput;
+      spouseInput = coordinated.spouseInput;
       result = coordinated.primaryResult;
       spouseResult = coordinated.spouseResult;
       dependentsAssignedTo = coordinated.dependentsAssignedTo;
       scenarioNotes.push(...coordinated.extraNotes);
     } else {
-      result = calculateReturn(applied.input);
+      result = unchangedBase ? baseResult : calculateReturn(applied.input);
     }
-    const totals = totalsOf(result);
+    const totals = unchangedBase ? baseTotals : totalsOf(result);
     const federalTaxDeltaCents = sumSafeCents([totals.federalTaxCents, -baseTotals.federalTaxCents]);
     const stateTaxDeltaCents = sumSafeCents([totals.stateTaxCents, -baseTotals.stateTaxCents]);
     const totalTaxDeltaCents = sumSafeCents([totals.totalTaxCents, -baseTotals.totalTaxCents]);
@@ -155,16 +170,27 @@ export function planTaxScenarios(
       spec.kind === "filing_status_compare" || (spec.kind === "custom_patch" && agiDeltaCents === 0)
         ? null
         : rateBps(netTaxDeltaCents, marginalDenominator);
-    const cliffs = evaluateReturnCliffs(effectiveInput, result, { includeAllCliffs, baseActiveById });
+    const cliffs = unchangedBase
+      ? baseCliffs.map((cliff) => ({ ...cliff, triggeredByScenario: false, resolvedByScenario: false }))
+      : spouseInput && spouseResult
+        ? evaluateMfsHouseholdCliffs(effectiveInput, result, spouseInput, spouseResult, { includeAllCliffs, baseActiveById })
+        : evaluateReturnCliffs(effectiveInput, result, { includeAllCliffs, baseActiveById });
     const cliffsTriggered = cliffs.filter((c) => c.triggeredByScenario === true).map((c) => c.id);
     const scenarioActiveById = new Map<ScenarioCliffId, boolean>(cliffs.map((c) => [c.id, c.active]));
     const cliffsResolved = baseCliffs.filter((c) => c.active && scenarioActiveById.get(c.id) !== true).map((c) => c.id);
     const spouseWarnings = spouseResult ? [...new Set(spouseResult.warnings.map((w) => w.code))].sort(compareStrings) : [];
-    const scenarioWarningCodes = new Set([...result.warnings.map((w) => w.code), ...spouseWarnings]);
+    const suppressSyntheticScheduleAStateWarning =
+      applied.synthesizedScheduleA === true &&
+      result.federal.deductionUsed === "standard" &&
+      !baseWarningCodes.has("SCHEDULE_A_STATE_WITHHOLDING_NOT_ENTERED");
+    const primaryWarningCodes = suppressSyntheticScheduleAStateWarning
+      ? result.warnings.map((w) => w.code).filter((code) => code !== "SCHEDULE_A_STATE_WITHHOLDING_NOT_ENTERED")
+      : result.warnings.map((w) => w.code);
+    const scenarioWarningCodes = new Set([...primaryWarningCodes, ...spouseWarnings]);
     const warningsAdded = [...scenarioWarningCodes].filter((code) => !baseWarningCodes.has(code)).sort(compareStrings);
     const warningsResolved = [...baseWarningCodes].filter((code) => !scenarioWarningCodes.has(code)).sort(compareStrings);
     const mfsHouseholdComparison = spouseResult
-      ? buildMfsHouseholdComparison(totals, totalsOf(spouseResult), baseTotals.netTaxCents, spouseWarnings, dependentsAssignedTo)
+      ? buildMfsHouseholdComparison(totals, totalsOf(spouseResult), baseTotals, spouseWarnings, dependentsAssignedTo)
       : undefined;
 
     return {

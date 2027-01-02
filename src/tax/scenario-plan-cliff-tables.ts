@@ -73,6 +73,10 @@ const IRMAA_MFS_TOGETHER_TIERS_CENTS: Record<TaxYear, readonly [number, number]>
   2026: [10_900_000, 39_100_000],
 };
 
+export function isIrmaaCliffId(id: ScenarioCliffId): boolean {
+  return id === "irmaa_tier1" || id === "irmaa_tier2" || id === "irmaa_tier3" || id === "irmaa_tier4" || id === "irmaa_tier5";
+}
+
 export function irmaaTiersFor(taxYear: TaxYear, effectiveStatus: FilingStatus, mfsLivedApartAllYear: boolean): IrmaaTierSpec[] {
   if (effectiveStatus === "mfs" && !mfsLivedApartAllYear) {
     const [t1, t5] = IRMAA_MFS_TOGETHER_TIERS_CENTS[taxYear];
