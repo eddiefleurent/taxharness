@@ -1,9 +1,8 @@
 import { form1040LineLabels } from "./core/index.js";
-import { makeLineMath } from "./core/line-math.js";
-import { taxParamsFor } from "./core/params.js";
-import { nonItemizerCharitableDeductionCents, scheduleOneADeductionsCents } from "./obbb-deductions.js";
+import { scheduleOneADeductionsCents } from "./obbb-deductions.js";
 import {
   DISASTER_LOSS_LABEL,
+  nonItemizerCharitableWorksheet,
   type StatusedInput,
   seniorSteps,
   seniorWorksheet,
@@ -46,20 +45,14 @@ export function benefitReceipts(input: StatusedInput, fed: Federal1040Result): C
   }
   const senior = seniorWorksheet(input, fed);
   const { scheduleOneA, nonItemizerCharitable } = form1040LineLabels(fed.taxYear);
-  const charitableCents = nonItemizerCharitableDeductionCents(fed);
-  if (nonItemizerCharitable && charitableCents > 0) {
-    const params = taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse === true);
-    const charityCapCents = params.federal.obbbDeductions?.[params.filingStatus]?.charityCap ?? 0;
-    const { line, applyRationalRate } = makeLineMath(fed.roundingMode);
-    const agiLimitCents = applyRationalRate(Math.max(0, fed.agiCents), 3n, 5n);
-    const enteredCashCents = line(input.obbbDeductions?.nonItemizerCharitableCashCents || (input.scheduleA?.charitableCashCents ?? 0));
-    const cashCharityCents = enteredCashCents > 0 ? enteredCashCents : charitableCents;
+  const charitable = nonItemizerCharitable ? nonItemizerCharitableWorksheet(input, fed) : undefined;
+  if (nonItemizerCharitable && charitable) {
     receipts.push({
       id: `f1040.${nonItemizerCharitable}`,
       form: "Form 1040",
       line: nonItemizerCharitable,
       label: "Charitable contributions deduction for non-itemizers",
-      amountCents: charitableCents,
+      amountCents: charitable.deductionCents,
       citation: `IRC § 170(p); Pub. L. 119-21; Form 1040, line ${nonItemizerCharitable}`,
       statute: "IRC § 170(p)",
       ruleId: "federal.non_itemizer_charitable",
@@ -68,16 +61,16 @@ export function benefitReceipts(input: StatusedInput, fed: Federal1040Result): C
         {
           factId: "input.non_itemizer_charitable_cash",
           label: "Cash charitable contributions",
-          amountCents: cashCharityCents,
+          amountCents: charitable.cashCharityCents,
           statute: "IRC § 170(p)",
         },
         { factId: "f1040.11", label: "Adjusted gross income", amountCents: fed.agiCents, statute: "IRC § 62" },
       ],
       steps: [
-        { label: "Cash charitable contributions", amountCents: cashCharityCents, statute: "IRC § 170(p)" },
-        { label: "Statutory dollar cap for filing status", amountCents: charityCapCents, statute: "IRC § 170(p)" },
-        { label: "60% of adjusted gross income limit", amountCents: agiLimitCents, statute: "IRC § 170(b)(1)(G)" },
-        { label: "Charitable contributions deduction for non-itemizers", amountCents: charitableCents, statute: "IRC § 170(p)" },
+        { label: "Cash charitable contributions", amountCents: charitable.cashCharityCents, statute: "IRC § 170(p)" },
+        { label: "Statutory dollar cap for filing status", amountCents: charitable.charityCapCents, statute: "IRC § 170(p)" },
+        { label: "60% of adjusted gross income limit", amountCents: charitable.agiLimitCents, statute: "IRC § 170(b)(1)(G)" },
+        { label: "Charitable contributions deduction for non-itemizers", amountCents: charitable.deductionCents, statute: "IRC § 170(p)" },
       ],
       notes: ["Limited to the lesser of cash charitable contributions, the statutory dollar cap, and 60% of AGI."],
     });
