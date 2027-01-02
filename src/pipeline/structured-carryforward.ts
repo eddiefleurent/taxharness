@@ -1,4 +1,4 @@
-import type { CarryforwardHydrationExtras, ForeignTaxVintageDraft, PriorYearCarryforward } from "../parsers/index.js";
+import type { CarryforwardHydrationExtras, PriorYearCarryforward } from "../parsers/index.js";
 import {
   carryforwardConflictFields,
   extractScalarsFromLedger,
@@ -6,6 +6,7 @@ import {
   mergeCarryforwardIntoTaxInput,
 } from "../parsers/index.js";
 import { hydrateCarryovers } from "../tax/carryover-hydration.js";
+import { mergeCarryoverLedgers, mergeForeignTaxCreditVintages, reconcileLedgerAgainstScalars } from "../tax/carryover-merge.js";
 import type { CarryoverLedger } from "../tax/core/index.js";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../tax/core/schemas.js";
 
@@ -29,14 +30,6 @@ function withLedgerScalars(cf: PriorYearCarryforward, ledger: CarryoverLedger | 
 
 const conflictWarning = (fields: readonly string[]): string =>
   `A second carryforward file conflicts with the first (${fields.join(", ")}). Amounts from the first file were kept. Verify which prior-year return is correct.`;
-
-const ledgersConflict = (a: CarryoverLedger, b: CarryoverLedger): boolean =>
-  a.sourceYear !== b.sourceYear ||
-  JSON.stringify(a.entries) !== JSON.stringify(b.entries) ||
-  JSON.stringify(a.expectedDocuments) !== JSON.stringify(b.expectedDocuments);
-
-const vintagesSig = (list: readonly ForeignTaxVintageDraft[]): string =>
-  JSON.stringify(list.map((v) => `${v.basket}:${v.taxYear}:${v.amountCents}`).sort());
 
 export function carryforwardWarnings(
   cf: PriorYearCarryforward,
@@ -67,28 +60,35 @@ export function mergeCarryforwardExtras(
   let next = mergeCarryforwardIntoTaxInput(mergeBase, cf, options?.onWarning ? { onWarning: options.onWarning } : {});
   if (targetStatus !== undefined && existing.filingStatus === undefined) delete next.filingStatus;
   if (cf.amtCreditCarryforwardCents > 0 && !existing.priorYearAmtCreditCents) next.priorYearAmtCreditCents = cf.amtCreditCarryforwardCents;
-  const matchingLedger =
-    extras?.carryoverLedger &&
-    existing.carryoverLedger === undefined &&
-    (taxYear === undefined || extras.carryoverLedger.sourceYear + 1 === taxYear)
+  const incomingLedger =
+    extras?.carryoverLedger && (taxYear === undefined || extras.carryoverLedger.sourceYear + 1 === taxYear)
       ? extras.carryoverLedger
       : undefined;
-  if (matchingLedger) {
-    next.carryoverLedger = { ...matchingLedger, reviewed: matchingLedger.reviewed ?? false };
-    const { spouseIraBasisCents, ...scalars } = extractScalarsFromLedger(matchingLedger);
+  let reconciledLedger: CarryoverLedger | undefined;
+  if (incomingLedger) {
+    const { spouseIraBasisCents, ...scalars } = extractScalarsFromLedger(incomingLedger);
     const spouseAllowed = targetStatus === undefined || targetStatus === "mfj";
     const extract = { ...scalars, ...(spouseAllowed && spouseIraBasisCents !== undefined ? { spouseIraBasisCents } : {}) };
     const hydrated = hydrateCarryovers(next, extract, { overwrite: false });
     next = hydrated.nextInput;
     for (const w of hydrated.warnings) options?.onWarning?.(w);
+    const reconciled = reconcileLedgerAgainstScalars(incomingLedger, next);
+    reconciledLedger = reconciled.ledger;
+    const hasReconciledContent = reconciled.ledger.entries.length > 0 || reconciled.ledger.expectedDocuments.length > 0;
+    const ledgerToMerge = existing.carryoverLedger !== undefined || hasReconciledContent ? reconciled.ledger : undefined;
+    const ledgerMerge = mergeCarryoverLedgers(existing.carryoverLedger, ledgerToMerge, { policy: "keep_existing" });
+    if (ledgerMerge.ledger) {
+      next.carryoverLedger = { ...ledgerMerge.ledger, reviewed: ledgerMerge.ledger.reviewed ?? false };
+    }
+    if (ledgerMerge.conflicts > 0 || (reconciled.conflictingKinds.length > 0 && existing.carryoverLedger !== undefined)) {
+      options?.onWarning?.(conflictWarning(["carryoverLedger"]));
+    }
   }
-  const vintages = extras?.foreignTaxCreditVintages?.length ? extras.foreignTaxCreditVintages : extractVintagesFromLedger(matchingLedger);
-  if (
-    vintages.length > 0 &&
-    !existing.foreignTaxCreditVintages?.length &&
-    (taxYear === undefined || vintages.every((v) => v.taxYear < taxYear))
-  ) {
-    next.foreignTaxCreditVintages = vintages;
+  const vintages = extras?.foreignTaxCreditVintages?.length ? extras.foreignTaxCreditVintages : extractVintagesFromLedger(reconciledLedger);
+  if (vintages.length > 0 && (taxYear === undefined || vintages.every((v) => v.taxYear < taxYear))) {
+    const vintageMerge = mergeForeignTaxCreditVintages(existing.foreignTaxCreditVintages, vintages, { policy: "keep_existing" });
+    if (vintageMerge.vintages) next.foreignTaxCreditVintages = vintageMerge.vintages;
+    if (vintageMerge.conflicts > 0) options?.onWarning?.(conflictWarning(["foreignTaxCreditVintages"]));
   }
   return next;
 }
@@ -117,25 +117,12 @@ export function applyCarryforwardImport(
     firstCf ? withLedgerScalars(firstCf, existing.carryoverLedger, taxYear) : undefined,
     taxYear,
   );
-  const extraConflicts: string[] = [];
-  if (ledger && existing.carryoverLedger && ledgersConflict(existing.carryoverLedger, ledger)) extraConflicts.push("carryoverLedger");
-  const incomingVintages = extras.foreignTaxCreditVintages;
-  const validVintages =
-    incomingVintages?.length && (taxYear === undefined || incomingVintages.every((v) => v.taxYear < taxYear))
-      ? incomingVintages
-      : undefined;
-  if (
-    validVintages &&
-    existing.foreignTaxCreditVintages?.length &&
-    vintagesSig(existing.foreignTaxCreditVintages) !== vintagesSig(validVintages)
-  ) {
-    extraConflicts.push("foreignTaxCreditVintages");
-  }
-  if (extraConflicts.length > 0) warnings.push(conflictWarning(extraConflicts));
   sink.carryforwards.push(cf);
   sink.carryforwardTaxInput = mergeCarryforwardExtras(existing, cf, extras, sink.taxYear, {
     filingStatus: sink.filingStatus,
-    onWarning: (w) => warnings.push(w),
+    onWarning: (w) => {
+      if (!warnings.includes(w)) warnings.push(w);
+    },
   });
   for (const message of warnings) warn(message);
 }

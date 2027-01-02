@@ -316,7 +316,7 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
   if (iso.isoExercises !== undefined && iso.isoExercises !== base.taxInput.isoExercises) taxInput.isoExercises = iso.isoExercises;
   if (base.taxInput.primaryAge === undefined && batch.taxInput.primaryAge !== undefined) taxInput.primaryAge = batch.taxInput.primaryAge;
   if (base.taxInput.spouseAge === undefined && batch.taxInput.spouseAge !== undefined) taxInput.spouseAge = batch.taxInput.spouseAge;
-  const carryforwardUpdates = mergeCarryforwardFields(base.taxInput, batch.taxInput);
+  const carryforwardUpdates = mergeCarryforwardFields(base.taxInput, batch.taxInput, (warning) => warnings.push(warning));
   Object.assign(taxInput, carryforwardUpdates);
   const warn1098T = (message: string) => warnings.push({ filename: "Form 1098-T", message });
   const form8863Result = mergeForm8863WithStats(base.taxInput.form8863, batch.taxInput.form8863, warn1098T, warn1098T);

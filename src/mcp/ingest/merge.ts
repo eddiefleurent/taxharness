@@ -246,6 +246,7 @@ export function mergeStructuredIngest(
   const carryforwardUpdate = mergeCarryforwardFields(
     extractCarryforwardDraft(base),
     meta.filingStatus === "mfj" ? incomingCarryforward : nonJointCarryforward,
+    (warning) => warnings.push({ filename: warning.filename, message: warning.message }),
   );
   const recordDefaults = Object.fromEntries(RECORD_KINDS.filter((field) => field !== "form1098s").map((field) => [field, arr(field)]));
   const baseComparable: Record<string, unknown> = { ...base, ...recordDefaults };

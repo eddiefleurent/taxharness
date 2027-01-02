@@ -205,6 +205,7 @@ const EXPOSED_ENTRIES: readonly [string, string][] = [
         interview/plan.ts
         carryover-hydration.ts
         carryover-ledger.ts
+        carryover-merge.ts
         filed-packet-evidence.ts
         engine.ts
         filed-1040-text.ts

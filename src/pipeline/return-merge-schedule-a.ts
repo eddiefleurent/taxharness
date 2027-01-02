@@ -1,3 +1,4 @@
+import { mergeCarryoverLedgers, mergeForeignTaxCreditVintages } from "../tax/carryover-merge.js";
 import { sumSafeCents } from "../tax/core/money.js";
 import {
   Form2210InputSchema,
@@ -7,6 +8,7 @@ import {
   type TaxReturnInputDraft,
   TaxReturnInputSchema,
 } from "../tax/core/schemas.js";
+import type { MergeWarningEntry } from "./iso-merge.js";
 
 export { type MergeWarningEntry, mergeDraftIso, mergeIso, mergeIsoExercises } from "./iso-merge.js";
 export { mergeAcceleratedDeathBenefits, mergeForm982, mergeSpecialFormFields } from "./special-forms-merge.js";
@@ -233,10 +235,6 @@ function assertForm2210FieldsExhaustive(): void {
 
 assertForm2210FieldsExhaustive();
 
-function hasCarryoverLedger(ledger: TaxReturnInputDraft["carryoverLedger"]): boolean {
-  return ledger !== undefined && (ledger.entries.length > 0 || ledger.expectedDocuments.length > 0 || ledger.warnings.length > 0);
-}
-
 function mergeForm8606Basis(
   existing: TaxReturnInputDraft["form8606"],
   incoming: TaxReturnInputDraft["form8606"],
@@ -267,9 +265,18 @@ function mergeForm2210(existing: Form2210Draft | undefined, incoming: Form2210Dr
 export function mergeCarryforwardFields(
   existing: Partial<TaxReturnInputDraft>,
   incoming: Partial<TaxReturnInputDraft>,
+  onWarning?: (warning: MergeWarningEntry) => void,
 ): Partial<TaxReturnInputDraft>;
-export function mergeCarryforwardFields(existing: CarryforwardDraft, incoming: CarryforwardDraft): CarryforwardDraft;
-export function mergeCarryforwardFields(existing: CarryforwardDraft, incoming: CarryforwardDraft): CarryforwardDraft {
+export function mergeCarryforwardFields(
+  existing: CarryforwardDraft,
+  incoming: CarryforwardDraft,
+  onWarning?: (warning: MergeWarningEntry) => void,
+): CarryforwardDraft;
+export function mergeCarryforwardFields(
+  existing: CarryforwardDraft,
+  incoming: CarryforwardDraft,
+  onWarning?: (warning: MergeWarningEntry) => void,
+): CarryforwardDraft {
   const next: CarryforwardDraft = {};
   for (const field of CARRYFORWARD_SCALARS) {
     const value = incoming[field];
@@ -292,12 +299,14 @@ export function mergeCarryforwardFields(existing: CarryforwardDraft, incoming: C
       next.nolCarryforward = { post2017CarryforwardCents, pre2018CarryforwardCents };
     }
   }
-  if (hasCarryoverLedger(incoming.carryoverLedger) && !hasCarryoverLedger(existing.carryoverLedger)) {
-    next.carryoverLedger = incoming.carryoverLedger;
-  }
-  if ((incoming.foreignTaxCreditVintages?.length ?? 0) > 0 && (existing.foreignTaxCreditVintages?.length ?? 0) === 0) {
-    next.foreignTaxCreditVintages = [...(incoming.foreignTaxCreditVintages ?? [])];
-  }
+  const ledgerMerge = mergeCarryoverLedgers(existing.carryoverLedger, incoming.carryoverLedger, { policy: "keep_existing" });
+  if (ledgerMerge.changed && ledgerMerge.ledger) next.carryoverLedger = ledgerMerge.ledger;
+  for (const message of ledgerMerge.warnings) onWarning?.({ filename: "Carryover Ledger", message });
+  const vintageMerge = mergeForeignTaxCreditVintages(existing.foreignTaxCreditVintages, incoming.foreignTaxCreditVintages, {
+    policy: "keep_existing",
+  });
+  if (vintageMerge.changed && vintageMerge.vintages) next.foreignTaxCreditVintages = vintageMerge.vintages;
+  for (const message of vintageMerge.warnings) onWarning?.({ filename: "Foreign Tax Credit", message });
   return next;
 }
 

@@ -12,88 +12,15 @@ import {
 } from "../parsers/carryforward.js";
 import { parseReturnJson } from "../security/json-guard.js";
 import { hydrateCarryovers } from "../tax/carryover-hydration.js";
+import { mergeCarryoverLedgerEntries, mergeCarryoverLedgers, mergeForeignTaxCreditVintages } from "../tax/carryover-merge.js";
 import { type CarryoverLedger, type CarryRow, FTC_BASKET_KINDS } from "../tax/core/index.js";
-import { formatUsd, sumSafeCents } from "../tax/core/money.js";
+import { formatUsd } from "../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../tax/results.js";
 
 const LEDGER_REVIEW_WARNING = "Imported prior-year carryforward balances require review before filing.";
-const CHARITY_AGGREGATE_CONFLICT_WARNING =
-  "Imported charitable contribution carryover total differs from existing detailed ledger rows. Existing dated and categorized rows were kept for review.";
-const PASSIVE_AGGREGATE_CONFLICT_WARNING =
-  "Imported passive activity loss carryover total differs from existing detailed ledger rows. Existing activity-level rows were kept for review.";
 const CLEARED_LEDGER_LOSS_WARNING =
   "An explicit zero loss carryover cleared conflicting positive entries in the supplied carryover ledger. Verify the ledger before filing.";
-
-function isCharityKind(kind: CarryRow["kind"]): boolean {
-  return kind === "charityCash" || kind === "charityNonCash" || kind === "charityConservation";
-}
-
-function reconcileAggregateRow(
-  merged: CarryRow[],
-  row: CarryRow,
-  matches: (entry: CarryRow) => boolean,
-  conflictWarning: string,
-  warnings: string[],
-): boolean {
-  const matched = merged.filter(matches);
-  if (matched.length === 0) return false;
-  const total = sumSafeCents(matched.map((entry) => entry.amountCents));
-  if (total === row.amountCents) return true;
-  warnings.push(conflictWarning);
-  return true;
-}
-
-function mergeLedgerEntries(
-  existing: readonly CarryRow[],
-  incoming: readonly CarryRow[],
-  clearedKinds: ReadonlySet<CarryRow["kind"]> = new Set(),
-): { entries: CarryRow[]; warnings: string[] } {
-  const merged = existing.filter((entry) => !clearedKinds.has(entry.kind));
-  const warnings: string[] = [];
-  const claimed = new Set<number>();
-  const initialLength = merged.length;
-  for (const row of incoming) {
-    let exactIndex = -1;
-    for (let i = 0; i < initialLength; i++) {
-      const entry = merged[i];
-      if (
-        entry &&
-        !claimed.has(i) &&
-        entry.kind === row.kind &&
-        entry.originYear === row.originYear &&
-        entry.source === row.source &&
-        entry.lossCategory === row.lossCategory
-      ) {
-        exactIndex = i;
-        break;
-      }
-    }
-    if (exactIndex >= 0) {
-      merged[exactIndex] = row;
-      claimed.add(exactIndex);
-      continue;
-    }
-    if (
-      row.kind === "charityCash" &&
-      row.originYear === undefined &&
-      row.source === undefined &&
-      reconcileAggregateRow(merged, row, (entry) => isCharityKind(entry.kind), CHARITY_AGGREGATE_CONFLICT_WARNING, warnings)
-    ) {
-      continue;
-    }
-    if (
-      row.kind === "passive" &&
-      row.originYear === undefined &&
-      row.source === undefined &&
-      reconcileAggregateRow(merged, row, (entry) => entry.kind === "passive", PASSIVE_AGGREGATE_CONFLICT_WARNING, warnings)
-    ) {
-      continue;
-    }
-    merged.push(row);
-  }
-  return { entries: merged, warnings };
-}
 
 function buildCarryoverLedgerEntries(carryforward: PriorYearCarryforwardSummary, vintages?: readonly ForeignTaxVintageDraft[]): CarryRow[] {
   const entries: CarryRow[] = [];
@@ -197,32 +124,38 @@ function applyCarryforwardWithWarnings(
   const ledgerEntries = buildCarryoverLedgerEntries(carryforward, vintages);
   let hydratedLedger: CarryoverLedger | undefined;
   if (matchingLedger) {
-    const filteredEntries =
-      clearedKinds.size > 0 ? matchingLedger.entries.filter((entry) => !clearedKinds.has(entry.kind)) : matchingLedger.entries;
-    const clearedFromLedger = filteredEntries.length !== matchingLedger.entries.length;
-    if (clearedFromLedger) mergeWarnings.push(CLEARED_LEDGER_LOSS_WARNING);
-    const baseWarnings = matchingLedger.warnings;
-    const ledgerWarnings = clearedFromLedger ? [...baseWarnings, CLEARED_LEDGER_LOSS_WARNING] : baseWarnings;
-    hydratedLedger = {
-      ...matchingLedger,
-      reviewed: clearedFromLedger ? false : (matchingLedger.reviewed ?? false),
-      entries: filteredEntries,
-      warnings: ledgerWarnings,
-    };
+    const mergedLedger = mergeCarryoverLedgers(existing.carryoverLedger, matchingLedger, { policy: "overwrite_incoming", clearedKinds });
+    if (mergedLedger.clearedFromIncoming) mergeWarnings.push(CLEARED_LEDGER_LOSS_WARNING);
+    if (mergedLedger.ledger) {
+      const baseWarnings = mergedLedger.ledger.warnings;
+      const ledgerWarnings =
+        mergedLedger.clearedFromIncoming && !baseWarnings.includes(CLEARED_LEDGER_LOSS_WARNING)
+          ? [...baseWarnings, CLEARED_LEDGER_LOSS_WARNING].slice(0, 32)
+          : baseWarnings;
+      hydratedLedger = {
+        ...mergedLedger.ledger,
+        reviewed: mergedLedger.clearedFromIncoming ? false : (mergedLedger.ledger.reviewed ?? false),
+        warnings: ledgerWarnings,
+      };
+    }
   } else if (
     !explicitLedger &&
     validSourceYear &&
     (ledgerEntries.length > 0 || (existing.carryoverLedger !== undefined && clearedKinds.size > 0))
   ) {
     if (existing.carryoverLedger) {
-      const mergedResult = mergeLedgerEntries(existing.carryoverLedger.entries, ledgerEntries, clearedKinds);
+      const mergedResult = mergeCarryoverLedgerEntries(existing.carryoverLedger.entries, ledgerEntries, {
+        policy: "overwrite_incoming",
+        clearedKinds,
+        reconcileAggregates: true,
+      });
       mergeWarnings.push(...mergedResult.warnings);
       const baseWarnings = existing.carryoverLedger.warnings.length > 0 ? existing.carryoverLedger.warnings : [LEDGER_REVIEW_WARNING];
       hydratedLedger = {
         ...existing.carryoverLedger,
         reviewed: false,
         entries: mergedResult.entries,
-        warnings: [...baseWarnings, ...mergedResult.warnings.filter((w) => !baseWarnings.includes(w))],
+        warnings: [...baseWarnings, ...mergedResult.warnings.filter((w) => !baseWarnings.includes(w))].slice(0, 32),
       };
     } else {
       hydratedLedger = {
@@ -238,12 +171,20 @@ function applyCarryforwardWithWarnings(
   } else {
     hydratedLedger = existing.carryoverLedger;
   }
+  const mergedVintages = mergeForeignTaxCreditVintages(existing.foreignTaxCreditVintages, vintages, { policy: "overwrite_incoming" });
   const extract = carryoverExtractFromCarryforward(carryforward, {
     existing,
     workspace: { ledgerScalars, ...(explicitLossFields !== undefined ? { explicitLossFields } : {}), vintages },
   });
   const { nextInput } = hydrateCarryovers(existing, extract, { overwrite: true });
-  return { nextInput: { ...nextInput, ...(hydratedLedger ? { carryoverLedger: hydratedLedger } : {}) }, warnings: mergeWarnings };
+  return {
+    nextInput: {
+      ...nextInput,
+      ...(hydratedLedger ? { carryoverLedger: hydratedLedger } : {}),
+      ...(mergedVintages.vintages ? { foreignTaxCreditVintages: mergedVintages.vintages } : {}),
+    },
+    warnings: mergeWarnings,
+  };
 }
 
 export function applyCarryforwardToInput(
