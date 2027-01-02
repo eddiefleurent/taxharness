@@ -21,7 +21,7 @@ function partYear<T extends Fields>(
 export function hiN15Source(taxYear: number): FormSource {
   return state("HI", "hi_n15", hiN15FieldsForYear(taxYear), [
     ["35B", "agiColB"],
-    [taxYear === 2026 ? "45" : "43", "taxableIncome43"],
+    ["43", "taxableIncome43"],
     ["Tax", "balance53"],
   ]);
 }

@@ -6,8 +6,9 @@ import { describe, expect, it } from "vitest";
 import { acroformToFiledPacket } from "../../src/export/acroform-to-filed-packet.js";
 import { fillTemplateDocument, readFormFieldValues } from "../../src/export/pdf/pdf-merge.js";
 import { planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
-import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { secondOpinion } from "../../src/tax/index.js";
 
 const template = "assets/forms/2026/states/hi_n15.pdf";
 
@@ -74,7 +75,8 @@ describe("Hawaii TY2026 N-15 AcroForm", () => {
       fc.asyncProperty(fc.integer({ min: 15_000, max: 40_000 }), fc.integer({ min: 3_000, max: 4_000 }), async (income, withheld) => {
         for (const residency of ["part_year", "nonresident"] as const) {
           const sampleWithheld = residency === "part_year" ? withheld : 0;
-          const { values, reconcile } = mapped(draft(2026, income, sampleWithheld, residency));
+          const input = TaxReturnInputSchema.parse(draft(2026, income, sampleWithheld, residency));
+          const { values, reconcile } = mapped(input);
           const filled = await fillTemplateDocument(bytes, "HI Form N-15", values, false, true);
           expect(filled.diagnostics).toEqual([]);
           const saved = await filled.doc.save();
@@ -97,13 +99,18 @@ describe("Hawaii TY2026 N-15 AcroForm", () => {
           const readback = readFormFieldValues(doc);
           reconcile(readback);
           expect(() => reconcile({ ...readback, text: { ...readback.text, "45": "0" } })).toThrow(/line_mismatch/);
-          expect(await acroformToFiledPacket(saved)).toMatchObject({
+          const imported = await acroformToFiledPacket(saved);
+          if (!imported.ok) throw new Error(imported.error);
+          expect(secondOpinion(input, calculateReturn(input), imported.packet, calculateReturn).rows).toContainEqual(
+            expect.objectContaining({ form: "State", line: "43", state: "HI", status: "match", deltaCents: 0 }),
+          );
+          expect(imported).toMatchObject({
             ok: true,
             packet: {
               taxYear: 2026,
               lines: expect.arrayContaining([
                 { form: "State", line: "35B", state: "HI", amountCents: income * 100 },
-                { form: "State", line: "45", state: "HI", amountCents: (income - 4572) * 100 },
+                { form: "State", line: "43", state: "HI", amountCents: (income - 4572) * 100 },
               ]),
             },
           });
