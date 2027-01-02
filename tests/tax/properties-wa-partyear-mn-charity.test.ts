@@ -72,7 +72,7 @@ describe("WA part-year and multi-state capital gains excise tax (RCW 82.87.040 /
       expect(waRet?.taxableIncomeCents).toBe(d(72_000));
       expect(waRet?.apportionedTaxBeforeCreditsCents).toBe(d(5_040));
       expect(waRet?.totalTaxCents).toBe(d(5_040));
-      expect(waRet?.ostcEligibleTaxCents).toBe(0);
+      expect(waRet?.ostcEligibleTaxCents).toBe(d(5_040));
       expect(waRet?.otherStateTaxCreditCents).toBe(0);
       expect(stateLine(waRet?.lines ?? [], "wa-deduction")).toBe(d(278_000));
       expect(caRet?.otherStateTaxCreditCents).toBe(0);

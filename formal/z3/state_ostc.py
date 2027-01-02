@@ -237,4 +237,6 @@ def replay_state_ostc():
         raise CheckError(3, "OSTC VA Schedule OSC and AR aggregate AR1000TC replay failed")
     if _bun(dict(op="check_flat_default_forms", modes=list(ROUNDING_MODES))) != len(ROUNDING_MODES):
         raise CheckError(3, "OSTC IN/PA default-path flat-rate multi-state replay failed")
+    if _bun(dict(op="check_wa_resident_ostc", modes=list(ROUNDING_MODES))) != len(ROUNDING_MODES):
+        raise CheckError(3, "OSTC WA resident capital gains credit replay failed")
     print(f"  State OSTC replay: {len(vectors)} full-return cases + {len(ROUNDING_MODES)} WA/VA/AR/IN/PA form cases")

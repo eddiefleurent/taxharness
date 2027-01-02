@@ -80,7 +80,10 @@ def finished_row(v, slot, credits, confirmed, post_calls, ptet_warnings=()):
                                      d["reciprocal"], d["reciprocal"] and code != "IN", recip_lines)
     locals_ = concrete_values(dict(
         **_local_fields(state, adjusted_stat, post, local, d, residency == "full_year", fields["freed"], credit_ast),
-        calculated=And(state["status"] == "no_income_tax", Or(IntVal(fields["tax"]) > 0, And(form is not None, IntVal(fields["payments"]) > 0))),
+        calculated=And(
+            state["status"] == "no_income_tax",
+            Or(IntVal(fields["tax"]) > 0, credit_ast > 0, And(form is not None, IntVal(fields["payments"]) > 0)),
+        ),
         delta=IntVal(post["deltaCents"]),
     ))
     warning_vector = dict(entry=entry, state=original, credit=credit, credits=credits, eligible=fields["eligible"],

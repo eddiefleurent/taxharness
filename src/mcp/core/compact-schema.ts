@@ -22,10 +22,18 @@ export const COMPACT_SCHEMA_CONVENTIONS =
   "Integers with no stated minimum/maximum are limited to the JS safe-integer range; objects accept only listed properties unless additionalProperties is given; $ref points into $defs. Pass raw: true for unabridged JSON Schema.";
 
 export const SIGNATURE_SCHEMA_CONVENTIONS =
-  'Integers are integer cents unless noted; only listed properties are accepted; $ref points into $defs. Pass detail: "full" or raw: true for full descriptions, defaults and limits.';
+  'Integers are integer cents unless noted; only listed properties are accepted; $ref points into $defs. Statutory notes, pitfall warnings, and string patterns are preserved; pass detail: "full" or raw: true for full descriptions, defaults and limits.';
 
 const STATUTORY_DESCRIPTION_PATTERN =
   /FLSA|premium half|not gross overtime|statutory|IRC|§|U\.S\.C\.|O\.C\.G\.A\.|RCW|R&TC|M\.G\.L\.|Minn\. Stat|Wis\. Stat\.|Ind\. Code|NOT cents|micro-dollars|basis points|0-100|0-25|0-1 decimal|whole-percentage|>1 allowed|0\.\.1|Form 8949 (?:code [WB]|column \(g\))|Form 8606 Line [126]|(?:increases|decreases|subtracted from) AMTI/i;
+
+const PITFALL_DESCRIPTION_PATTERN =
+  /\bnot both\b|\bnever both\b|double-count|do not include|EXCLUD(?:ING|ED) (?:Box 3|from Box 1)|replaces full-year|Qualifying Surviving Spouse|withheld \(\$0\)|not automatically deducted|excluded from (?:taxable income|the 2% capital gains surtax)|excludes real estate\/property taxes|not counted in both|avoid counting them in both|Auto-summed from/i;
+
+const NORMALIZED_INPUT_PATTERNS: ReadonlyMap<string, { raw: string; input: string }> = new Map([
+  ["obbbDeductions.qualifyingVehicleVin", { raw: "^[A-Z0-9]{17}$", input: "^\\s*[A-Za-z0-9]{17}\\s*$" }],
+  ["capitalLots.adjustmentCode", { raw: "^[A-Z](?:[ ,]*[A-Z])*$", input: "^\\s*[A-Za-z](?:[ ,]*[A-Za-z])*\\s*$" }],
+]);
 
 const SIGNATURE_DROP_KEYS = new Set([
   "default",
@@ -36,7 +44,6 @@ const SIGNATURE_DROP_KEYS = new Set([
   "exclusiveMinimum",
   "exclusiveMaximum",
   "multipleOf",
-  "pattern",
   "format",
   "minItems",
   "maxItems",
@@ -45,21 +52,36 @@ const SIGNATURE_DROP_KEYS = new Set([
 ]);
 const SCHEMA_NAME_MAPS = new Set(["properties", "patternProperties", "$defs"]);
 
-function signatureNode(node: unknown): unknown {
-  if (Array.isArray(node)) return node.map(signatureNode);
+function signatureNode(node: unknown, path = ""): unknown {
+  if (Array.isArray(node)) return node.map((item) => signatureNode(item, path));
   if (!isRecord(node)) return node;
   const out: JsonSchema = {};
   for (const [key, value] of Object.entries(node)) {
     if (key === "description") {
-      if (typeof value === "string" && STATUTORY_DESCRIPTION_PATTERN.test(value)) out[key] = value;
+      if (typeof value === "string" && (STATUTORY_DESCRIPTION_PATTERN.test(value) || PITFALL_DESCRIPTION_PATTERN.test(value))) {
+        out[key] = value;
+      }
+      continue;
+    }
+    if (key === "pattern") {
+      if (typeof value === "string") {
+        const normalized = NORMALIZED_INPUT_PATTERNS.get(path);
+        out[key] = normalized && normalized.raw === value ? normalized.input : value;
+      }
       continue;
     }
     if (SIGNATURE_DROP_KEYS.has(key)) continue;
-    if (SCHEMA_NAME_MAPS.has(key) && isRecord(value)) {
-      out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, signatureNode(child)]));
+    if (key === "properties" && isRecord(value)) {
+      out[key] = Object.fromEntries(
+        Object.entries(value).map(([name, child]) => [name, signatureNode(child, path ? `${path}.${name}` : name)]),
+      );
       continue;
     }
-    out[key] = signatureNode(value);
+    if (SCHEMA_NAME_MAPS.has(key) && isRecord(value)) {
+      out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, signatureNode(child, "")]));
+      continue;
+    }
+    out[key] = signatureNode(value, path);
   }
   return out;
 }
@@ -186,7 +208,9 @@ export function compactFieldSchemas(fieldSchemas: JsonSchema): { fieldSchemas: J
 
 export function signatureFieldSchemas(fieldSchemas: JsonSchema): { fieldSchemas: JsonSchema; $defs: JsonSchema } {
   const compact = compactFieldSchemas(fieldSchemas);
-  const prunedFields = signatureNode(compact.fieldSchemas);
+  const prunedFields = Object.fromEntries(
+    Object.entries(compact.fieldSchemas).map(([name, schema]) => [name, signatureNode(schema, name.replace(/\[\]/g, ""))]),
+  );
   const prunedDefs = signatureNode(compact.$defs);
-  return { fieldSchemas: isRecord(prunedFields) ? prunedFields : {}, $defs: isRecord(prunedDefs) ? prunedDefs : {} };
+  return { fieldSchemas: prunedFields, $defs: isRecord(prunedDefs) ? prunedDefs : {} };
 }

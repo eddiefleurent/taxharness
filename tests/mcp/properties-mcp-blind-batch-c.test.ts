@@ -98,7 +98,7 @@ describe("compact template and tool search defaults", () => {
         const compactBody = payloadOf(compact);
         const fullBody = payloadOf(full);
         expect(bytes(textOf(compact))).toBeLessThan(bytes(textOf(full)));
-        expect(bytes(textOf(full))).toBeGreaterThan(bytes(textOf(compact)) * 1.4);
+        expect(bytes(textOf(full))).toBeGreaterThan(bytes(textOf(compact)) * 1.25);
         const compactFields = compactBody.fieldSchemas as Record<string, unknown>;
         const fullFields = fullBody.fieldSchemas as Record<string, unknown>;
         for (const field of selected) {

@@ -334,7 +334,8 @@ export function calculateApportionedStateReturns(
       {
         ...baseState,
         status:
-          postOstc.state.status === "no_income_tax" && (totalTaxCents > 0 || (presentation.formName !== null && totalPaymentsCents > 0))
+          postOstc.state.status === "no_income_tax" &&
+          (totalTaxCents > 0 || otherStateTaxCreditCents > 0 || (presentation.formName !== null && totalPaymentsCents > 0))
             ? "calculated"
             : postOstc.state.status,
         ...(wiredAddback > 0 && { ptetAddbackCents: wiredAddback }),
