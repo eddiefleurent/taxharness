@@ -4,7 +4,7 @@ import type { McpToolCallResult } from "../../src/mcp/core/protocol.js";
 import { dispatchReasoningTool } from "../../src/mcp/core/reasoning-tools.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
-import { form1040Line32OtherPaymentsCents, form1040LineLabels, scheduleOneADeductionsCents } from "../../src/tax/index.js";
+import { form1040LineLabels } from "../../src/tax/index.js";
 
 type LineDiffRow = {
   scope: string;
@@ -36,6 +36,26 @@ function diffReturns(before: unknown, after: unknown, includeUnchanged = false):
 function form1040Row(lines: readonly LineDiffRow[], line: string, labelPattern?: RegExp): LineDiffRow | undefined {
   return lines.find(
     (row) => row.scope === "federal" && row.form === "Form 1040" && row.line === line && (!labelPattern || labelPattern.test(row.label)),
+  );
+}
+
+type FederalResult = ReturnType<typeof calculateReturn>["federal"];
+
+function independentScheduleOneACents(fed: FederalResult): number {
+  const obbb = fed.obbbDeductions;
+  if (!obbb) return fed.obbbDeductionsCents;
+  return obbb.tipsDeductionCents + obbb.overtimeDeductionCents + obbb.autoLoanInterestDeductionCents + obbb.seniorDeductionCents;
+}
+
+function independentOtherPaymentsCents(fed: FederalResult): number {
+  return (
+    fed.excessSocialSecurityCreditCents +
+    fed.netPremiumTaxCreditCents +
+    (fed.irc1341?.schedule3Line13zCreditCents ?? 0) +
+    fed.earnedIncomeCreditCents +
+    fed.additionalChildTaxCreditCents +
+    fed.educationRefundableCreditCents +
+    (fed.individualBreaks?.adoptionCredit?.refundableCreditCents ?? 0)
   );
 }
 
@@ -226,8 +246,8 @@ describe("cross-year return-diff line canonicalization", () => {
           {
             beforeLine: beforeLabels.scheduleOneA,
             afterLine: afterLabels.scheduleOneA,
-            beforeCents: scheduleOneADeductionsCents(beforeFed),
-            afterCents: scheduleOneADeductionsCents(afterFed),
+            beforeCents: independentScheduleOneACents(beforeFed),
+            afterCents: independentScheduleOneACents(afterFed),
             alwaysEmitted: false,
             labelPattern: /schedule 1-a/i,
           },
@@ -241,8 +261,8 @@ describe("cross-year return-diff line canonicalization", () => {
           {
             beforeLine: beforeLabels.otherPayments,
             afterLine: afterLabels.otherPayments,
-            beforeCents: form1040Line32OtherPaymentsCents(beforeFed),
-            afterCents: form1040Line32OtherPaymentsCents(afterFed),
+            beforeCents: independentOtherPaymentsCents(beforeFed),
+            afterCents: independentOtherPaymentsCents(afterFed),
             alwaysEmitted: false,
           },
         ];
