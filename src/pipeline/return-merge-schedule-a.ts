@@ -8,7 +8,7 @@ import {
   TaxReturnInputSchema,
 } from "../tax/core/schemas.js";
 import type { MergeWarningEntry } from "./iso-merge.js";
-import { type Form2210Draft, mergeFileKeys, parseForm2210, parseForm8606 } from "./return-merge-draft-helpers.js";
+import { FORM_8606_FIELDS, type Form2210Draft, mergeFileKeys, parseForm2210, parseForm8606 } from "./return-merge-draft-helpers.js";
 
 export { type MergeWarningEntry, mergeDraftIso, mergeIso, mergeIsoExercises } from "./iso-merge.js";
 export { mergeAcceleratedDeathBenefits, mergeForm982, mergeSpecialFormFields } from "./special-forms-merge.js";
@@ -247,9 +247,26 @@ function mergeForm8606Basis(
   incoming: TaxReturnInputDraft["form8606"],
 ): TaxReturnInputDraft["form8606"] {
   if (!incoming) return undefined;
-  if (existing === undefined) return incoming;
-  const incomingBasis = incoming.priorBasisCents ?? 0;
-  return incomingBasis > 0 && (existing.priorBasisCents ?? 0) === 0 ? { ...existing, priorBasisCents: incomingBasis } : undefined;
+  if (existing === undefined) {
+    const next: NonNullable<TaxReturnInputDraft["form8606"]> = {};
+    for (const field of FORM_8606_FIELDS) {
+      const incomingValue = incoming[field];
+      if (typeof incomingValue === "number" && Number.isSafeInteger(incomingValue) && incomingValue >= 0) {
+        next[field] = incomingValue;
+      }
+    }
+    return next;
+  }
+  const next: NonNullable<TaxReturnInputDraft["form8606"]> = { ...existing };
+  let changed = false;
+  for (const field of FORM_8606_FIELDS) {
+    const incomingValue = incoming[field];
+    if (typeof incomingValue === "number" && Number.isSafeInteger(incomingValue) && incomingValue > 0 && (existing[field] ?? 0) === 0) {
+      next[field] = incomingValue;
+      changed = true;
+    }
+  }
+  return changed ? next : undefined;
 }
 
 function copyMissingForm2210Field<K extends keyof Form2210Draft>(target: Form2210Draft, source: Form2210Draft, key: K): boolean {
