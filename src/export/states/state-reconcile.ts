@@ -156,7 +156,7 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
 
 function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: number): StateReconciliationDescriptor {
   const is2026OrLater = (taxYear ?? 2025) >= 2026;
-  if (spec.key === "oh_it1040" && taxYear === 2026) {
+  if (spec.key === "oh_it1040" && is2026OrLater) {
     return { ...spec.reconcile, fields: spec.reconcile.fields?.map((check) => ({ ...check, field: ohScheduleField2026(check.field) })) };
   }
   if (spec.key === "mt_form2" && is2026OrLater) return MT_FORM2_2026_RECONCILE_DESCRIPTOR;
