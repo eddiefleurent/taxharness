@@ -60,9 +60,44 @@ export async function prepareAndRunPages({
       if (uploadIndex !== undefined) pdfFilenames.set(uploadIndex, filename);
       for (const [pageIndex, wire] of pages.entries()) {
         deps.signal?.throwIfAborted();
-        const page = promoteRecordPageKind(parseNativeTranscription(JSON.stringify(wire)).page);
         const source = uploadIndex === undefined ? undefined : { uploadIndex, physicalPage: pageIndex + 1 };
         work.push({ filename, documentIndex, pageIndex, page: "", isPdf: true, source });
+        let parsed: ReturnType<typeof parseNativeTranscription>;
+        try {
+          const serialized = JSON.stringify(wire);
+          if (typeof serialized !== "string") throw new Error("Invalid transcription payload");
+          parsed = parseNativeTranscription(serialized);
+        } catch {
+          results.push({
+            audit: {
+              filename,
+              pageIndex,
+              triage: { formType: "tax_data", formTypeConfidence: 1, route: "local", model: "deterministic", costUsd: 0 },
+              skippedAsNoise: false,
+              modelUsed: null,
+              escalated: false,
+              recordsExtracted: 0,
+              totalCostUsd: 0,
+              needsHumanReview: true,
+              outcome: "unresolved",
+              extractionFailure: "schema_validation",
+            },
+            importWarnings: [
+              {
+                filename,
+                message: `Page ${pageIndex + 1}: Page transcription failed schema validation and was not imported. Review this page before filing.`,
+              },
+            ],
+            unsupportedForms: [],
+            records: null,
+            nativePage: undefined,
+            pageIdentity: (await nativePdf.page?.(pageIndex))?.pageIdentity ?? `${filename}#${pageIndex + 1}`,
+            pagesNeedingReview: 1,
+            extractionFailure: "schema_validation",
+          });
+          continue;
+        }
+        const page = promoteRecordPageKind(parsed.page);
         const prior = isNativePriorYear1040Candidate(page, taxYear);
         const wrongYear = page.taxYear != null && page.taxYear !== taxYear && !prior;
         const unread = page.legibility === "illegible";
