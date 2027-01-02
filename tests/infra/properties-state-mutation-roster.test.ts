@@ -13,6 +13,8 @@ import { evaluateZ3TargetManifest } from "../../formal/mutation/z3-manifest-chec
 
 const ROOT = process.cwd();
 const PART_YEAR = "src/tax/states/part-year-methods.ts";
+const APPORTIONMENT = "src/tax/states/apportionment.ts";
+const DEDUPE = "src/pipeline/dedupe.ts";
 const OSTC = ["ostc-drafts", "ostc-eligibility", "ostc-income-share", "other-state-tax-credit"].map((name) => `src/tax/states/${name}.ts`);
 const SHARED = ["apportionment-ratio", "brackets", "move-dates", "muni-interest", "ptet-out-of-state", "ptet-settlement"].map(
   (name) => `src/tax/states/${name}.ts`,
@@ -131,9 +133,9 @@ describe("state targets in diff scoping", () => {
   it("selects every OSTC kernel that a changed OSTC kernel can affect", () => {
     const credit = "src/tax/states/other-state-tax-credit.ts";
     for (const rel of OSTC.filter((file) => file !== "src/tax/states/ostc-drafts.ts")) {
-      expect(new Set(select([rel]))).toEqual(new Set([rel, credit]));
+      expect(new Set(select([rel]))).toEqual(new Set([rel, credit, APPORTIONMENT, DEDUPE]));
     }
-    expect(select(["src/tax/states/ostc-drafts.ts"])).toEqual(["src/tax/states/ostc-drafts.ts"]);
+    expect(new Set(select(["src/tax/states/ostc-drafts.ts"]))).toEqual(new Set(["src/tax/states/ostc-drafts.ts", APPORTIONMENT, DEDUPE]));
   });
 
   it("follows shared kernels into apportionment and credit worksheets", () => {
@@ -147,7 +149,8 @@ describe("state targets in diff scoping", () => {
         expect(selected).toContain("src/tax/states/other-state-tax-credit.ts");
       }
       if (rel.endsWith("/brackets.ts") || rel.includes("/ptet-")) expect(selected).toContain(PART_YEAR);
-      if (rel.endsWith("/move-dates.ts") || rel.endsWith("/muni-interest.ts")) expect(selected).toEqual([rel]);
+      if (rel.endsWith("/move-dates.ts")) expect(new Set(selected)).toEqual(new Set([rel, APPORTIONMENT, DEDUPE]));
+      if (rel.endsWith("/muni-interest.ts")) expect(selected).toEqual([rel]);
     }
   });
 
@@ -161,10 +164,11 @@ describe("state targets in diff scoping", () => {
     }
   });
 
-  it("adds no other target when state files are followed", () => {
+  it("adds only graduated state targets and affected pipeline dedupe when state files are followed", () => {
     for (const changed of ["src/tax/states/brackets.ts", "src/tax/core/money.ts", "src/tax/form-8815.ts"]) {
       const without = selectTargetsForChangedFiles([changed], MUTATION_TARGETS, buildReverseTaxImportGraph(ROOT, []));
       const expected = new Set([...without.targets.map((target) => target.rel), ...select([changed]).filter((rel) => graduated.has(rel))]);
+      if (changed === "src/tax/states/brackets.ts") expected.add(DEDUPE);
       expect(new Set(select([changed]))).toEqual(expected);
     }
   });
