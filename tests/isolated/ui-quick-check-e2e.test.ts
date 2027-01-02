@@ -454,10 +454,12 @@ describe("Quick Check e2e: fresh ingest → Quick Check → Review → Transfer 
         "Child Tax Credit & Dependents",
         "Child & Dependent Care Credit (Form 2441)",
         "HSA & IRA Contributions",
-        "2025+ OBBB Deductions (Tips, Overtime, Auto, Senior)",
+        "Senior 65+ Additional Deduction",
+        "Qualified Auto-Loan Interest Deduction",
       ]),
     );
     expect(opportunities).not.toContain("Student Loan Interest Deduction");
+    expect(opportunities).not.toContain("2025+ OBBB Deductions (Tips, Overtime, Auto, Senior)");
 
     await click(buttonByText(dom, "Review", clueRow(dom, "Dependent Care FSA")));
     expect(activeTab(dom)).toContain("2. Review");
