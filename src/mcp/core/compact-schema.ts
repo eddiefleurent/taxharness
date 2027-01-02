@@ -22,10 +22,18 @@ export const COMPACT_SCHEMA_CONVENTIONS =
   "Integers with no stated minimum/maximum are limited to the JS safe-integer range; objects accept only listed properties unless additionalProperties is given; $ref points into $defs. Pass raw: true for unabridged JSON Schema.";
 
 export const SIGNATURE_SCHEMA_CONVENTIONS =
-  'Integers are integer cents unless noted; only listed properties are accepted; $ref points into $defs. Pass detail: "full" or raw: true for full descriptions, defaults and limits.';
+  'Integers are integer cents unless noted; only listed properties are accepted; $ref points into $defs. Statutory notes, pitfall warnings, and string patterns are preserved; pass detail: "full" or raw: true for full descriptions, defaults and limits.';
 
 const STATUTORY_DESCRIPTION_PATTERN =
   /FLSA|premium half|not gross overtime|statutory|IRC|§|U\.S\.C\.|O\.C\.G\.A\.|RCW|R&TC|M\.G\.L\.|Minn\. Stat|Wis\. Stat\.|Ind\. Code|NOT cents|micro-dollars|basis points|0-100|0-25|0-1 decimal|whole-percentage|>1 allowed|0\.\.1|Form 8949 (?:code [WB]|column \(g\))|Form 8606 Line [126]|(?:increases|decreases|subtracted from) AMTI/i;
+
+const PITFALL_DESCRIPTION_PATTERN =
+  /\bnot both\b|\bnever both\b|double-count|do not include|EXCLUD(?:ING|ED) (?:Box 3|from Box 1)|replaces full-year|Qualifying Surviving Spouse|withheld \(\$0\)|not automatically deducted|excluded from (?:taxable income|the 2% capital gains surtax)|excludes real estate\/property taxes|not counted in both|avoid counting them in both|Auto-summed from/i;
+
+const VERBOSE_ISO_DATE_PATTERN =
+  "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$";
+
+const COMPACT_ISO_DATE_PATTERN = "^\\d{4}-\\d{2}-\\d{2}$";
 
 const SIGNATURE_DROP_KEYS = new Set([
   "default",
@@ -36,7 +44,6 @@ const SIGNATURE_DROP_KEYS = new Set([
   "exclusiveMinimum",
   "exclusiveMaximum",
   "multipleOf",
-  "pattern",
   "format",
   "minItems",
   "maxItems",
@@ -51,7 +58,13 @@ function signatureNode(node: unknown): unknown {
   const out: JsonSchema = {};
   for (const [key, value] of Object.entries(node)) {
     if (key === "description") {
-      if (typeof value === "string" && STATUTORY_DESCRIPTION_PATTERN.test(value)) out[key] = value;
+      if (typeof value === "string" && (STATUTORY_DESCRIPTION_PATTERN.test(value) || PITFALL_DESCRIPTION_PATTERN.test(value))) {
+        out[key] = value;
+      }
+      continue;
+    }
+    if (key === "pattern") {
+      if (typeof value === "string") out[key] = value === VERBOSE_ISO_DATE_PATTERN ? COMPACT_ISO_DATE_PATTERN : value;
       continue;
     }
     if (SIGNATURE_DROP_KEYS.has(key)) continue;

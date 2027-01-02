@@ -155,3 +155,118 @@ describe("statutory input rules in template field schemas", () => {
     );
   });
 });
+
+function collectNodeLeaves(
+  node: unknown,
+  path: string,
+  out: Map<string, { description?: string; pattern?: string }> = new Map(),
+): Map<string, { description?: string; pattern?: string }> {
+  if (Array.isArray(node)) {
+    for (let index = 0; index < node.length; index += 1) collectNodeLeaves(node[index], `${path}[${index}]`, out);
+    return out;
+  }
+  if (typeof node !== "object" || node === null) return out;
+  const rec = record(node);
+  if (typeof rec.description === "string" || typeof rec.pattern === "string") {
+    out.set(path, {
+      ...(typeof rec.description === "string" ? { description: rec.description } : {}),
+      ...(typeof rec.pattern === "string" ? { pattern: rec.pattern } : {}),
+    });
+  }
+  for (const [key, value] of Object.entries(rec)) {
+    if (key === "properties" && typeof value === "object" && value !== null) {
+      for (const [prop, child] of Object.entries(record(value))) {
+        collectNodeLeaves(child, path ? `${path}.${prop}` : prop, out);
+      }
+      continue;
+    }
+    if (key === "items") {
+      collectNodeLeaves(value, `${path}[]`, out);
+      continue;
+    }
+    if (key !== "description" && key !== "pattern") {
+      collectNodeLeaves(value, `${path}.${key}`, out);
+    }
+  }
+  return out;
+}
+
+const PITFALL_ORACLE_PHRASES = [
+  /\bnot both\b/i,
+  /\bnever both\b/i,
+  /double-count/i,
+  /do not include/i,
+  /EXCLUD(?:ING|ED) (?:Box 3|from Box 1)/i,
+  /replaces full-year/i,
+  /Qualifying Surviving Spouse/i,
+  /withheld \(\$0\)/i,
+  /not automatically deducted/i,
+  /excluded from (?:taxable income|the 2% capital gains surtax)/i,
+  /excludes real estate\/property taxes/i,
+  /not counted in both/i,
+  /avoid counting them in both/i,
+  /Auto-summed from/i,
+];
+
+describe("pitfall warnings and compact regex patterns in default compact mode", () => {
+  it("retains every raw pattern constraint and compacts verbose leap-year ISO date regexes", () => {
+    const rawLeaves = new Map<string, { description?: string; pattern?: string }>();
+    const compactLeaves = new Map<string, { description?: string; pattern?: string }>();
+    const fullLeaves = new Map<string, { description?: string; pattern?: string }>();
+    for (let start = 0; start < ALL_FIELDS.length; start += 50) {
+      const batch = ALL_FIELDS.slice(start, start + 50);
+      collectNodeLeaves(payload({ fields: batch, raw: true }).fieldSchemas, "", rawLeaves);
+      collectNodeLeaves(payload({ fields: batch }).fieldSchemas, "", compactLeaves);
+      collectNodeLeaves(payload({ fields: batch, detail: "full" }).fieldSchemas, "", fullLeaves);
+    }
+
+    const patternPaths = [...rawLeaves.entries()].filter(([, leaf]) => typeof leaf.pattern === "string");
+    expect(patternPaths.length).toBeGreaterThanOrEqual(16);
+
+    fc.assert(
+      fc.property(fc.constantFrom(...patternPaths), ([path, rawLeaf]) => {
+        const rawPattern = rawLeaf.pattern as string;
+        const compactPattern = compactLeaves.get(path)?.pattern;
+        const fullPattern = fullLeaves.get(path)?.pattern;
+        expect(fullPattern, `${path} full pattern`).toBe(rawPattern);
+        expect(compactPattern, `${path} compact pattern`).toBeTypeOf("string");
+        if (rawPattern.length > 100 && rawPattern.includes("-02-29")) {
+          expect(compactPattern, `${path} compacted ISO date`).toBe("^\\d{4}-\\d{2}-\\d{2}$");
+        } else {
+          expect(compactPattern, `${path} exact pattern`).toBe(rawPattern);
+        }
+      }),
+      { numRuns: patternPaths.length * 2 },
+    );
+  });
+
+  it("retains every raw pitfall warning description while stripping generic boilerplate in default compact mode", () => {
+    const rawLeaves = new Map<string, { description?: string; pattern?: string }>();
+    const compactLeaves = new Map<string, { description?: string; pattern?: string }>();
+    const fullLeaves = new Map<string, { description?: string; pattern?: string }>();
+    for (let start = 0; start < ALL_FIELDS.length; start += 50) {
+      const batch = ALL_FIELDS.slice(start, start + 50);
+      collectNodeLeaves(payload({ fields: batch, raw: true }).fieldSchemas, "", rawLeaves);
+      collectNodeLeaves(payload({ fields: batch }).fieldSchemas, "", compactLeaves);
+      collectNodeLeaves(payload({ fields: batch, detail: "full" }).fieldSchemas, "", fullLeaves);
+    }
+
+    const pitfallPaths = [...rawLeaves.entries()].filter(
+      ([, leaf]) => typeof leaf.description === "string" && PITFALL_ORACLE_PHRASES.some((re) => re.test(leaf.description as string)),
+    );
+    expect(pitfallPaths.length).toBeGreaterThanOrEqual(24);
+
+    fc.assert(
+      fc.property(fc.constantFrom(...pitfallPaths), ([path, rawLeaf]) => {
+        expect(compactLeaves.get(path)?.description, `${path} compact warning`).toBe(rawLeaf.description);
+        expect(fullLeaves.get(path)?.description, `${path} full warning`).toBe(rawLeaf.description);
+      }),
+      { numRuns: pitfallPaths.length * 2 },
+    );
+
+    for (const boilerplatePath of [".w2s", ".form1099Ints", ".form1099Divs", ".hsa"]) {
+      expect(rawLeaves.get(boilerplatePath)?.description).toBeTypeOf("string");
+      expect(compactLeaves.get(boilerplatePath)?.description).toBeUndefined();
+    }
+  });
+});
