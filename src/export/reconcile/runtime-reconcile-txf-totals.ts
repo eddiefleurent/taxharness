@@ -32,7 +32,7 @@ export function reconcileTxfManifestTotals(
   checkEqual(issues, "txf", "total_fed_withheld_mismatch", reconciledFedWithheld, BigInt(f.totalWithheldCents), "total_fed_withheld");
 
   const emittedEarlyWithdrawalPenalty = roundCents(-(codeTotals.get(265) ?? 0n), wholeDollar);
-  const emitted1098EInterest = -(codeTotals.get(636) ?? 0n);
+  const emitted1098EInterest = roundCents(-(codeTotals.get(636) ?? 0n), wholeDollar);
   const combinedStudentLoanPaid = roundCents(emitted1098EInterest + BigInt(manifest.manualStudentLoanInterest.inputCents), wholeDollar);
   const engineStudentLoanPaid = BigInt(f.individualBreaks?.studentLoanInterest?.interestPaidCents ?? 0);
   checkEqual(issues, "txf", "student_loan_interest_total_mismatch", combinedStudentLoanPaid, engineStudentLoanPaid, "N636+manual_sli");
@@ -76,6 +76,11 @@ export function reconcileTxfManifestTotals(
     "form_1099sa_gross",
   );
 
+  const passThroughOrdinaryGainCents = sumSafeCents(
+    (f.form7203s ?? []).flatMap((r) =>
+      r.loans.filter((loan) => loan.repaymentGainCharacter === "ordinary").map((loan) => loan.line34RepaymentGainCents),
+    ),
+  );
   const nonSection1231Form4797Ordinary = sumSafeCents([
     f.form4684?.sectionBLine31NetShortTermCents ?? 0,
     f.form4684?.sectionBLine38aNetLongTermBusinessCents ?? 0,
@@ -85,7 +90,10 @@ export function reconcileTxfManifestTotals(
     f.form8824?.ordinaryRecaptureCents ?? 0,
   ]);
   const engineSection1231Net =
-    BigInt(f.form4797OrdinaryLossCents) - BigInt(nonSection1231Form4797Ordinary) + BigInt(f.scheduleD.form4797Section1231GainLossCents);
+    BigInt(f.form4797OrdinaryLossCents) -
+    BigInt(nonSection1231Form4797Ordinary) -
+    roundCents(BigInt(passThroughOrdinaryGainCents), wholeDollar) +
+    BigInt(f.scheduleD.form4797Section1231GainLossCents);
   const manifestSection1231Net =
     roundCents(BigInt(manifest.form4797.section1231GainCents), wholeDollar) + BigInt(f.form4684?.sectionBLine39LongTermNetGainCents ?? 0);
   checkEqual(issues, "txf", "unexported_form4797_mismatch", manifestSection1231Net, engineSection1231Net, "form_4797_1231");
