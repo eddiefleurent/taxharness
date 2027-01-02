@@ -1,8 +1,8 @@
 import { useContext, useEffect, useState } from "react";
-import { computeSafeHarbor } from "../../parsers/carryforward.js";
-import { formatUsd, mulRateHalfUp, roundToWholeDollarsCents, sumSafeCents } from "../../tax/core/money.js";
+import { computeQuarterlyEstimatedTax } from "../../export/federal/f1040es-calc.js";
+import { formatUsd } from "../../tax/core/money.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
-import { type FilingReadiness, form1040BalanceLines, individualBreakAmounts } from "../../tax/index.js";
+import { type FilingReadiness, form1040BalanceLines } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
 import { DownloadIcon } from "../components/icons.js";
 import { Button } from "../components/primitives.js";
@@ -11,27 +11,6 @@ import { isAbortError, useRequestGuard } from "../shared/async-guard.js";
 import { ExportScope } from "../shared/export-scope.js";
 
 type VoucherForm = NonNullable<PdfExportOptions["form"]>;
-
-function estimatedTaxSummary(result: TaxCalculationResult) {
-  const f = result.federal;
-  const refundableCents = sumSafeCents([
-    f.additionalChildTaxCreditCents,
-    f.earnedIncomeCreditCents,
-    f.educationRefundableCreditCents,
-    f.netPremiumTaxCreditCents,
-    individualBreakAmounts(f.individualBreaks).adoptionRefundableCreditCents,
-  ]);
-  const netTaxCents = Math.max(0, sumSafeCents([f.totalTaxCents, -refundableCents]));
-  const requiredAnnualCents = Math.min(
-    mulRateHalfUp(netTaxCents, 90, 100),
-    computeSafeHarbor(netTaxCents, f.agiCents, result.filingStatus).requiredAnnualPaymentCents,
-  );
-  const rawTotalEstimatedTaxCents = Math.max(0, sumSafeCents([requiredAnnualCents, -f.totalWithheldCents]));
-  const totalEstimatedTaxCents =
-    f.roundingMode === "wholeDollar" ? roundToWholeDollarsCents(rawTotalEstimatedTaxCents) : rawTotalEstimatedTaxCents;
-  const line14bCents = Math.max(0, sumSafeCents([netTaxCents, -f.totalWithheldCents]));
-  return { thresholdMet: totalEstimatedTaxCents > 0 && line14bCents >= 100_000, totalEstimatedTaxCents, estimatedTaxYear: f.taxYear + 1 };
-}
 
 interface VouchersCardProps {
   input: TaxReturnInputDraft;
@@ -47,7 +26,7 @@ export function VouchersCard({ input, result, readiness, onServerReadiness, serv
   const scope = useContext(ExportScope);
   const guard = useRequestGuard();
   const balanceDueCents = form1040BalanceLines(result.federal).owedCents;
-  const quarterly = estimatedTaxSummary(result);
+  const quarterly = computeQuarterlyEstimatedTax(result);
   const blocked = readiness?.status === "draft";
   const primaryBlocker = blocked ? (readiness.reasons[0]?.message ?? "Resolve blocking items in 2. Review before exporting.") : null;
 

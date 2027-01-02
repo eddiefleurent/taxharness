@@ -1,11 +1,17 @@
 import { sumSafeCents } from "../../tax/core/index.js";
 import type { StateCode, TaxReturnInput, TaxReturnInputDraft } from "../../tax/core/schemas.js";
-import { calculateReturn } from "../../tax/engine.js";
-import { form1040BalanceLines } from "../../tax/index.js";
+import { calculateReturnWithState, form1040BalanceLines } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
-import { deriveTaxBreakPatchHint, type TaxBreakPatchHint, type TaxBreakPatchHintContext } from "./tax-break-shapes.js";
+import { resolveRegisteredStateModule } from "../../tax/states/client.js";
+import type { TaxBreakPatchHint, TaxBreakPatchHintContext } from "./tax-break-shapes.js";
 
 export type ProbePatch = (draft: TaxReturnInputDraft) => void;
+
+export type PatchHintDeriver = (
+  inputField: string,
+  joint?: boolean,
+  hintContext?: TaxBreakPatchHintContext,
+) => TaxBreakPatchHint | undefined;
 
 interface SimulatedBreakSpec {
   id: string;
@@ -40,9 +46,11 @@ function stateNetBalanceCents(result: TaxCalculationResult, code: StateCode): nu
   return sumSafeCents([entry.refundCents, -entry.amountOwedCents]);
 }
 
-function netRefundOrOwedCents(result: TaxCalculationResult): number {
+function netRefundOrOwedCents(result: TaxCalculationResult, stateCodes?: ReadonlySet<StateCode>): number {
   const balance = form1040BalanceLines(result.federal);
-  const stateBalances = calculatedStates(result).map((state) => sumSafeCents([state.refundCents, -state.amountOwedCents]));
+  const stateBalances = calculatedStates(result)
+    .filter((state) => !stateCodes || stateCodes.has(state.code))
+    .map((state) => sumSafeCents([state.refundCents, -state.amountOwedCents]));
   return sumSafeCents([balance.refundCents, -balance.owedCents, ...stateBalances]);
 }
 
@@ -54,14 +62,15 @@ function simulateTaxBreakBenefitCents(
 ): number {
   const draft: TaxReturnInputDraft = structuredClone(input);
   patch(draft);
-  const probed = calculateReturn(draft);
+  const probed = calculateReturnWithState(draft, resolveRegisteredStateModule);
   if (scope !== "federal") {
     const baseState = stateNetBalanceCents(baseline, scope);
     const probedState = stateNetBalanceCents(probed, scope);
     if (baseState === null || probedState === null) return 0;
     return Math.max(0, sumSafeCents([probedState, -baseState]));
   }
-  const delta = sumSafeCents([netRefundOrOwedCents(probed), -netRefundOrOwedCents(baseline)]);
+  const probedStateCodes = new Set(calculatedStates(probed).map((state) => state.code));
+  const delta = sumSafeCents([netRefundOrOwedCents(probed, probedStateCodes), -netRefundOrOwedCents(baseline, probedStateCodes)]);
   return Math.max(0, delta);
 }
 
@@ -69,11 +78,12 @@ export function evaluateTaxBreakCandidate(
   input: TaxReturnInput,
   baseline: TaxCalculationResult,
   spec: SimulatedBreakSpec,
+  derivePatchHint?: PatchHintDeriver,
 ): EligibleTaxBreak | null {
   const benefitCents = simulateTaxBreakBenefitCents(input, baseline, spec.patch, spec.scope);
   if (benefitCents <= 0) return null;
   const isJoint = input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
-  const patchHint = deriveTaxBreakPatchHint(spec.inputField, isJoint, spec.hintContext);
+  const patchHint = derivePatchHint?.(spec.inputField, isJoint, spec.hintContext);
   return {
     id: spec.id,
     title: spec.title,
