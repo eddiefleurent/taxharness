@@ -203,6 +203,7 @@ function dcNonresidentReturn(): StatutoryStateApportionment {
         message: "DC does not tax nonresidents' income; request a refund of any DC withholding on Form D-40B.",
       },
     ],
+    excludeResidentWarningCodes: ["DC_CHILDLESS_EITC_2026_ESTIMATE"],
     lines: [],
   };
 }
