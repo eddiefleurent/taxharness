@@ -346,4 +346,188 @@ describe("consolidated CSV mixed sections and capped 1099-DIV gain boxes", () =>
     expect(eth ? form8949Box(eth) : "").toBe("G");
     expect(streamed?.warnings.some((w) => w.includes("blank proceeds"))).toBe(true);
   });
+
+  it("property: parses TY2025 1099-DIV + 1099-INT + 1099-B + 1099-DA consolidated CSVs across Boxes G-L and Schedule D", () => {
+    runProperty({
+      name: "consolidated-csv-div-int-b-da-boxes-g-to-l",
+      runs: 30,
+      baseSeed: 0x1099_da01,
+      generate: (rng) => ({
+        divCents: rng.int(100, 300_000),
+        intCents: rng.int(100, 300_000),
+        daFirst: rng.bool(0.5),
+        stockShort: rng.bool(0.5),
+        stockCovered: rng.bool(0.5),
+        stockProceeds: rng.int(10_000, 400_000),
+        stockBasis: rng.int(10_000, 400_000),
+        daBox1: rng.pick(["G", "H", "I"] as const),
+        daBox2: rng.pick(["J", "K", "L"] as const),
+        da1Proceeds: rng.int(10_000, 400_000),
+        da1Basis: rng.int(10_000, 400_000),
+        da2Proceeds: rng.int(10_000, 400_000),
+        da2Basis: rng.int(10_000, 400_000),
+      }),
+      check: ({
+        divCents,
+        intCents,
+        daFirst,
+        stockShort,
+        stockCovered,
+        stockProceeds,
+        stockBasis,
+        daBox1,
+        daBox2,
+        da1Proceeds,
+        da1Basis,
+        da2Proceeds,
+        da2Basis,
+      }) => {
+        const stockAcquired = stockShort ? "02/01/2025" : "02/01/2023";
+        const stockTerm = stockShort ? "Short" : "Long";
+        const stockCoveredLabel = stockCovered ? "Yes" : "No";
+        const expectedStockBox = stockShort ? (stockCovered ? "A" : "B") : stockCovered ? "D" : "E";
+        const divLines = ["1099-DIV,PAYER NAME 1,ORDINARY DIV,STATE", `1099-DIV,Fund,${dollars(divCents)},CA`];
+        const intLines = ["1099-INT,PAYER NAME 1,INT INCOME,STATE", `1099-INT,Bank,${dollars(intCents)},CA`];
+        const bLines = [
+          "1099-B,Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Term,Covered",
+          `1099-B,AAPL 10 sh,${stockAcquired},08/15/2025,${dollars(stockProceeds)},${dollars(stockBasis)},${stockTerm},${stockCoveredLabel}`,
+        ];
+        const daLines = [
+          "1099-DA,Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Box,Term,Covered",
+          `1099-DA,0.25 BTC,01/10/2025,06/10/2025,${dollars(da1Proceeds)},${dollars(da1Basis)},${daBox1},Short,${daBox1 === "G" ? "Yes" : "No"}`,
+          `1099-DA,2.0 ETH,01/10/2023,07/10/2025,${dollars(da2Proceeds)},${dollars(da2Basis)},${daBox2},Long,${daBox2 === "J" ? "Yes" : "No"}`,
+        ];
+        const sections = daFirst ? [...divLines, ...intLines, ...daLines, ...bLines] : [...divLines, ...intLines, ...bLines, ...daLines];
+        const csv = sections.join("\n");
+
+        const [streamed, materialized, brokerResult] = parseAllEntryPoints(csv, "Broker", "ty2025-consolidated.csv");
+        expect(streamed).toEqual(materialized);
+        expect(streamed).toEqual(brokerResult);
+
+        for (const parsed of [streamed, materialized, brokerResult]) {
+          expect(parsed?.form1099Divs).toHaveLength(1);
+          expect(parsed?.form1099Divs?.[0]?.box1aOrdinaryDividendsCents).toBe(divCents);
+          expect(parsed?.form1099Ints).toHaveLength(1);
+          expect(parsed?.form1099Ints?.[0]?.box1InterestCents).toBe(intCents);
+          expect(parsed?.capitalLots).toHaveLength(3);
+          expect(parsed?.warnings.some((w) => w.includes("unsupported 1099-DA"))).toBe(false);
+
+          const aapl = parsed?.capitalLots.find((lot) => lot.description === "AAPL 10 sh");
+          const btc = parsed?.capitalLots.find((lot) => lot.description === "0.25 BTC");
+          const eth = parsed?.capitalLots.find((lot) => lot.description === "2.0 ETH");
+
+          expect(aapl).toMatchObject({ source: "1099-b", proceedsCents: stockProceeds, costBasisCents: stockBasis });
+          expect(aapl ? form8949Box(aapl) : "").toBe(expectedStockBox);
+
+          expect(btc).toMatchObject({ source: "crypto", proceedsCents: da1Proceeds, costBasisCents: da1Basis });
+          expect(btc ? form8949Box(btc) : "").toBe(daBox1);
+
+          expect(eth).toMatchObject({ source: "crypto", proceedsCents: da2Proceeds, costBasisCents: da2Basis });
+          expect(eth ? form8949Box(eth) : "").toBe(daBox2);
+        }
+
+        const expectedShortProceeds = (stockShort ? stockProceeds : 0) + da1Proceeds;
+        const expectedShortBasis = (stockShort ? stockBasis : 0) + da1Basis;
+        const expectedLongProceeds = (stockShort ? 0 : stockProceeds) + da2Proceeds;
+        const expectedLongBasis = (stockShort ? 0 : stockBasis) + da2Basis;
+
+        const ret = calculateReturn({ taxYear: 2025, filingStatus: "single", capitalLots: streamed?.capitalLots ?? [] });
+        expect(ret.federal.scheduleD.shortTermProceedsCents).toBe(expectedShortProceeds);
+        expect(ret.federal.scheduleD.shortTermBasisCents).toBe(expectedShortBasis);
+        expect(ret.federal.scheduleD.longTermProceedsCents).toBe(expectedLongProceeds);
+        expect(ret.federal.scheduleD.longTermBasisCents).toBe(expectedLongBasis);
+        expect(ret.federal.scheduleD.combinedCapitalGainLossCents).toBe(
+          stockProceeds - stockBasis + (da1Proceeds - da1Basis) + (da2Proceeds - da2Basis),
+        );
+      },
+    });
+  });
+
+  it("property: parses 1099-B + 1099-DA in either order and standalone 1099-DA tagged CSVs identically across entry points", () => {
+    runProperty({
+      name: "consolidated-csv-b-and-da-or-standalone-da",
+      runs: 30,
+      baseSeed: 0x1099_da02,
+      generate: (rng) => ({
+        includeB: rng.bool(0.5),
+        daFirst: rng.bool(0.5),
+        daBox: rng.pick(["G", "H", "I", "J", "K", "L"] as const),
+        stockProceeds: rng.int(10_000, 300_000),
+        stockBasis: rng.int(10_000, 300_000),
+        cryptoProceeds: rng.int(10_000, 300_000),
+        cryptoBasis: rng.int(10_000, 300_000),
+      }),
+      check: ({ includeB, daFirst, daBox, stockProceeds, stockBasis, cryptoProceeds, cryptoBasis }) => {
+        const isShort = daBox === "G" || daBox === "H" || daBox === "I";
+        const daLines = [
+          "1099-DA,Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Box,Term,Covered",
+          `1099-DA,10 SOL,${isShort ? "02/01/2025" : "02/01/2023"},08/01/2025,${dollars(cryptoProceeds)},${dollars(cryptoBasis)},${daBox},${isShort ? "Short" : "Long"},${daBox === "G" || daBox === "J" ? "Yes" : "No"}`,
+        ];
+        const bLines = [
+          "1099-B,Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Term,Covered",
+          `1099-B,MSFT 5 sh,01/15/2023,08/15/2025,${dollars(stockProceeds)},${dollars(stockBasis)},Long,Yes`,
+        ];
+        const csv = (includeB ? (daFirst ? [...daLines, ...bLines] : [...bLines, ...daLines]) : daLines).join("\n");
+
+        const [streamed, materialized, brokerResult] = parseAllEntryPoints(csv, "Broker", "da-section.csv");
+        expect(streamed).toEqual(materialized);
+        expect(streamed).toEqual(brokerResult);
+        expect(streamed?.capitalLots).toHaveLength(includeB ? 2 : 1);
+
+        const sol = streamed?.capitalLots.find((lot) => lot.description === "10 SOL");
+        expect(sol).toMatchObject({ source: "crypto", proceedsCents: cryptoProceeds, costBasisCents: cryptoBasis });
+        expect(sol ? form8949Box(sol) : "").toBe(daBox);
+
+        if (includeB) {
+          const msft = streamed?.capitalLots.find((lot) => lot.description === "MSFT 5 sh");
+          expect(msft).toMatchObject({ source: "1099-b", proceedsCents: stockProceeds, costBasisCents: stockBasis });
+          expect(msft ? form8949Box(msft) : "").toBe("D");
+        }
+
+        const ret = calculateReturn({ taxYear: 2025, filingStatus: "single", capitalLots: streamed?.capitalLots ?? [] });
+        expect(ret.federal.scheduleD.combinedCapitalGainLossCents).toBe(
+          cryptoProceeds - cryptoBasis + (includeB ? stockProceeds - stockBasis : 0),
+        );
+      },
+    });
+  });
+
+  it("handles blank basis/proceeds, repeated or changed 1099-DA headers, and rejects stray 1099-DA rows", () => {
+    const csv = [
+      "1099-DA,Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Term,Covered",
+      "1099-DA,0.5 BTC,01/10/2025,06/10/2025,45000.00,,Short,No",
+      "1099-DA,Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Term,Covered",
+      "1099-DA,1.0 ETH,01/12/2025,06/12/2025,,1800.00,Short,Yes",
+      "1099-DA,Description,Date Acquired,Date Sold,Proceeds,Cost Basis,Box,Term,Covered",
+      "1099-DA,5 SOL,01/10/2023,07/10/2025,900.00,500.00,J,Long,Yes",
+    ].join("\n");
+
+    const [streamed, materialized, brokerResult] = parseAllEntryPoints(csv, "Broker", "da-edges.csv");
+    expect(streamed).toEqual(materialized);
+    expect(streamed).toEqual(brokerResult);
+    expect(streamed?.capitalLots).toHaveLength(3);
+
+    const btc = streamed?.capitalLots.find((lot) => lot.description === "0.5 BTC");
+    const eth = streamed?.capitalLots.find((lot) => lot.description === "1.0 ETH");
+    const sol = streamed?.capitalLots.find((lot) => lot.description === "5 SOL");
+    expect(btc).toMatchObject({ source: "crypto", proceedsCents: 4_500_000, costBasisCents: 0 });
+    expect(eth).toMatchObject({ source: "crypto", proceedsCents: 0, costBasisCents: 180_000 });
+    expect(sol).toMatchObject({ source: "crypto", proceedsCents: 90_000, costBasisCents: 50_000 });
+    expect(sol ? form8949Box(sol) : "").toBe("J");
+    expect(streamed?.warnings.some((w) => w.includes("missing cost basis"))).toBe(true);
+    expect(streamed?.warnings.some((w) => w.includes("blank proceeds"))).toBe(true);
+
+    const strayCsv = [
+      "1099-DIV,PAYER NAME 1,ORDINARY DIV,STATE",
+      "1099-DIV,Fund,100.00,CA",
+      "1099-DA,0.25 BTC,01/10/2025,06/10/2025,20000.00,15000.00",
+    ].join("\n");
+    expect(() => parseCapitalCsv(strayCsv, "Broker", "stray-da.csv")).toThrow(
+      "unrecognized 1099-DA header or row outside a 1099-DA section",
+    );
+    expect(() => parseCapitalRows(readCsv(strayCsv), "Broker", "stray-da.csv")).toThrow(
+      "unrecognized 1099-DA header or row outside a 1099-DA section",
+    );
+    expect(() => parseBrokerCsv(strayCsv, "Broker")).toThrow("unrecognized 1099-DA header or row outside a 1099-DA section");
+  });
 });

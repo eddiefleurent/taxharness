@@ -98,18 +98,72 @@ describe("multi-state residency edits", () => {
     expect(TaxReturnInputSchema.safeParse(fullYear).success).toBe(true);
   });
 
-  it("reads a single-other-state credit from the entry when no per-state row exists", () => {
+  it("migrates and clears single-other-state legacy credit fields on edit and clear", () => {
     const legacy = withVirginia();
+    const estimatedNcCredit = ostcCents(legacy, "NC");
     const entries = residencyEntries(legacy);
     const nc = entries[0];
     const va = entries[1];
     if (!nc || !va) throw new Error("expected two entries");
-    const withLegacy = { ...legacy, partYearStates: [{ ...nc, doubleTaxedIncomeCents: dollars(1_000) }, va] };
-    expect(otherStateCreditValue(withLegacy, 0, "VA", "doubleTaxedIncomeCents")).toBe(dollars(1_000));
-    const listed = setOtherStateCredit(withLegacy, 0, "VA", "doubleTaxedIncomeCents", dollars(2_000));
+
+    const withSingleLegacy = { ...legacy, partYearStates: [{ ...nc, doubleTaxedIncomeCents: dollars(1_000) }, va] };
+    expect(otherStateCreditValue(withSingleLegacy, 0, "VA", "doubleTaxedIncomeCents")).toBe(dollars(1_000));
+    expect(ostcCents(withSingleLegacy, "NC")).not.toBe(estimatedNcCredit);
+
+    const directCleared = setOtherStateCredit(withSingleLegacy, 0, "VA", "doubleTaxedIncomeCents", undefined);
+    expect(residencyEntries(directCleared)[0]?.doubleTaxedIncomeCents).toBeUndefined();
+    expect(residencyEntries(directCleared)[0]?.actualOtherStateTaxPaidCents).toBeUndefined();
+    expect(residencyEntries(directCleared)[0]?.otherStateCredits).toBeUndefined();
+    expect(otherStateCreditValue(directCleared, 0, "VA", "doubleTaxedIncomeCents")).toBeUndefined();
+    expect(ostcCents(directCleared, "NC")).toBe(estimatedNcCredit);
+
+    const listed = setOtherStateCredit(withSingleLegacy, 0, "VA", "doubleTaxedIncomeCents", dollars(2_000));
+    expect(residencyEntries(listed)[0]?.doubleTaxedIncomeCents).toBeUndefined();
     expect(otherStateCreditValue(listed, 0, "VA", "doubleTaxedIncomeCents")).toBe(dollars(2_000));
     const cleared = setOtherStateCredit(listed, 0, "VA", "doubleTaxedIncomeCents", undefined);
+    expect(residencyEntries(cleared)[0]?.doubleTaxedIncomeCents).toBeUndefined();
+    expect(residencyEntries(cleared)[0]?.actualOtherStateTaxPaidCents).toBeUndefined();
     expect(residencyEntries(cleared)[0]?.otherStateCredits).toBeUndefined();
+    expect(otherStateCreditValue(cleared, 0, "VA", "doubleTaxedIncomeCents")).toBeUndefined();
+    expect(ostcCents(cleared, "NC")).toBe(estimatedNcCredit);
+
+    const withBothLegacy = {
+      ...legacy,
+      partYearStates: [{ ...nc, doubleTaxedIncomeCents: dollars(1_000), actualOtherStateTaxPaidCents: dollars(50) }, va],
+    };
+    const clearedIncomeOnly = setOtherStateCredit(withBothLegacy, 0, "VA", "doubleTaxedIncomeCents", undefined);
+    expect(residencyEntries(clearedIncomeOnly)[0]?.doubleTaxedIncomeCents).toBeUndefined();
+    expect(residencyEntries(clearedIncomeOnly)[0]?.actualOtherStateTaxPaidCents).toBeUndefined();
+    expect(residencyEntries(clearedIncomeOnly)[0]?.otherStateCredits).toEqual([
+      { otherState: "VA", actualOtherStateTaxPaidCents: dollars(50) },
+    ]);
+    expect(otherStateCreditValue(clearedIncomeOnly, 0, "VA", "doubleTaxedIncomeCents")).toBeUndefined();
+    expect(otherStateCreditValue(clearedIncomeOnly, 0, "VA", "actualOtherStateTaxPaidCents")).toBe(dollars(50));
+
+    const clearedBoth = setOtherStateCredit(clearedIncomeOnly, 0, "VA", "actualOtherStateTaxPaidCents", undefined);
+    expect(residencyEntries(clearedBoth)[0]?.otherStateCredits).toBeUndefined();
+    expect(otherStateCreditValue(clearedBoth, 0, "VA", "actualOtherStateTaxPaidCents")).toBeUndefined();
+    expect(ostcCents(clearedBoth, "NC")).toBe(estimatedNcCredit);
+
+    const withPtetAndLegacy = {
+      ...legacy,
+      partYearStates: [
+        {
+          ...nc,
+          doubleTaxedIncomeCents: dollars(1_000),
+          otherStateCredits: [{ otherState: "VA" as const, entityLevelPtetPaidCents: dollars(300) }],
+        },
+        va,
+      ],
+    };
+    const clearedWithPtet = setOtherStateCredit(withPtetAndLegacy, 0, "VA", "doubleTaxedIncomeCents", undefined);
+    expect(residencyEntries(clearedWithPtet)[0]?.doubleTaxedIncomeCents).toBeUndefined();
+    expect(residencyEntries(clearedWithPtet)[0]?.otherStateCredits).toEqual([{ otherState: "VA", entityLevelPtetPaidCents: dollars(300) }]);
+
+    const threeStates = addResidencyEntry(withBothLegacy, "SC", "nonresident");
+    const editedThreeStates = setOtherStateCredit(threeStates, 0, "VA", "doubleTaxedIncomeCents", undefined);
+    expect(residencyEntries(editedThreeStates)[0]?.doubleTaxedIncomeCents).toBe(dollars(1_000));
+    expect(residencyEntries(editedThreeStates)[0]?.actualOtherStateTaxPaidCents).toBe(dollars(50));
   });
 });
 
