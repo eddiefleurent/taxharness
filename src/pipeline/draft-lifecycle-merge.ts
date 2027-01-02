@@ -22,6 +22,7 @@ import { Form1099QSchema } from "../tax/core/schemas-forms.js";
 import { ScheduleK1DetailSchema } from "../tax/core/schemas-k1.js";
 import { demotePriorCorrectedLifecycles, draftRecordParty } from "./corrected-supersession.js";
 import { isTokenizedAccountId } from "./dedupe-lots.js";
+import type { CompatibleIdentity } from "./dedupe-record-merge.js";
 import { pairSameAmountCorrections } from "./draft-same-amount-match.js";
 import type { FlowWork } from "./same-amount-flow-match.js";
 import { type RecordLifecycleMeta, type RecordLifecycles, reconcileKind } from "./statement-lifecycle.js";
@@ -83,7 +84,9 @@ export function normalizePersistedAccountLast4(raw: string | null | undefined): 
     return undefined;
   const digits = trimmed.replace(/\D/g, "");
   if (digits.length >= 4) return digits.slice(-4);
-  return trimmed.length <= 4 ? trimmed : trimmed.slice(-4);
+  const unmasked = trimmed.replace(/[*•\s\p{P}]+/gu, "").replace(/^[xX]+/, "");
+  if (!unmasked) return undefined;
+  return unmasked.length <= 4 ? unmasked : unmasked.slice(-4);
 }
 
 export function attachPersistedLifecycleMeta<T extends object>(
@@ -129,15 +132,8 @@ function normalizedRecipientIdentity(record: unknown): string | undefined {
   return strProp(record, "recipientName")?.replace(/\s+/g, " ").toLowerCase();
 }
 
-export function withIdentityDedupKey<T>(keyOf: (record: T) => string): (record: T) => string {
-  return (record) => {
-    const base = keyOf(record);
-    const accountLast4 = normalizedAccountIdentity(record);
-    const recipientName = normalizedRecipientIdentity(record);
-    const corrected = isCorrectedDraftRecord(record);
-    if (!accountLast4 && !recipientName && !corrected) return base;
-    return JSON.stringify([base, accountLast4 ?? "", recipientName ?? "", corrected]);
-  };
+export function extractRecordIdentity(record: unknown): CompatibleIdentity {
+  return { accountLast4: normalizedAccountIdentity(record), recipientName: normalizedRecipientIdentity(record) };
 }
 
 function accountOfDraftRecord(record: object, kind: LifecycleDraftKind): string | null {

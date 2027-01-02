@@ -383,7 +383,7 @@ describe("Cross-batch account and recipient identity deduplication across all 13
     }
   });
 
-  it("preserves distinct accounts in mergeStructuredIngest and warns on cross-format missing-account overlap", () => {
+  it("preserves distinct accounts in mergeStructuredIngest and deduplicates one-sided missing-account overlap", () => {
     const meta = { taxYear: 2025, filingStatus: "mfj", state: "none" };
     const intA = Form1099IntSchema.parse({ id: "int-1", payer: "Chase Bank", box1InterestCents: 50_000, accountLast4: "1111" });
     const intB = Form1099IntSchema.parse({ id: "int-2", payer: "Chase Bank", box1InterestCents: 50_000, accountLast4: "2222" });
@@ -396,11 +396,13 @@ describe("Cross-batch account and recipient identity deduplication across all 13
       [],
       meta,
     );
-    const second = mergeStructuredIngest(first.merged, makeStructuredSink({ ints: [intB], divs: [divB] }), [], meta);
+    const secondWarnings: Array<{ filename: string; message: string }> = [];
+    const second = mergeStructuredIngest(first.merged, makeStructuredSink({ ints: [intB], divs: [divB] }), secondWarnings, meta);
     const parsedSecond = TaxReturnInputSchema.parse(second.merged);
     expect(parsedSecond.form1099Ints).toHaveLength(2);
     expect(parsedSecond.form1099Divs).toHaveLength(2);
     expect(second.duplicatesDropped).toBe(0);
+    expect(secondWarnings).toHaveLength(0);
 
     const reupload = mergeStructuredIngest(second.merged, makeStructuredSink({ ints: [intB], divs: [divB] }), [], meta);
     const parsedReupload = TaxReturnInputSchema.parse(reupload.merged);
@@ -412,7 +414,8 @@ describe("Cross-batch account and recipient identity deduplication across all 13
     const overlapWarnings: Array<{ filename: string; message: string }> = [];
     const crossFormat = mergeStructuredIngest(first.merged, makeStructuredSink({ ints: [csvNoAcct] }), overlapWarnings, meta);
     const parsedCross = TaxReturnInputSchema.parse(crossFormat.merged);
-    expect(parsedCross.form1099Ints).toHaveLength(2);
-    expect(overlapWarnings.length).toBeGreaterThan(0);
+    expect(parsedCross.form1099Ints).toHaveLength(1);
+    expect(crossFormat.duplicatesDropped).toBe(1);
+    expect(overlapWarnings).toHaveLength(0);
   });
 });
