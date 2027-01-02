@@ -2,8 +2,6 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/core/box14-ny.ts": 0,
   "src/tax/core/capital-lot-withholding.ts": 0,
   "src/tax/core/form-1040-lines.ts": 0,
-  "src/tax/core/form-8962-params.ts": 0,
-  "src/tax/core/health-giving-params.ts": 0,
   "src/tax/core/info-return-totals.ts": 0,
   "src/tax/core/param-indexing.ts": 0,
   "src/tax/core/w2-box12-evidence.ts": 0,
@@ -84,6 +82,8 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/core/safe-harbor-calculators.ts": 0,
   "src/tax/core/section-501c18d.ts": 0,
   "src/tax/core/form-1099r-helpers.ts": 0,
+  "src/tax/core/form-8962-helpers.ts": 0,
+  "src/tax/core/health-giving-calculators.ts": 0,
   "src/tax/core/w2-local-withholding.ts": 0,
   "src/tax/form-1040-balance.ts": 0,
   "src/tax/form-8962-merge.ts": 0,
@@ -200,10 +200,10 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
 export const MUTATION_COVERAGE_FLOORS = {
   targetCount: 196,
   coveredAnchoredCount: 167,
-  killableLiveCount: 24979,
+  killableLiveCount: 24659,
   maxAllowlistedCount: 0,
   maxAstCheckKills: 0,
-  minZ3CertifiedKills: 24979,
+  minZ3CertifiedKills: 24659,
 } as const;
 
 export const CLAIM_BUDGET = {

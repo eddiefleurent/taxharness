@@ -1,8 +1,6 @@
 export const GRADUATED_C_FEDERAL_ENGINE_TARGETS = [
   "src/tax/core/capital-lot-withholding.ts",
   "src/tax/core/form-1040-lines.ts",
-  "src/tax/core/form-8962-params.ts",
-  "src/tax/core/health-giving-params.ts",
   "src/tax/core/info-return-totals.ts",
   "src/tax/core/w2-box12-evidence.ts",
 ] as const;
@@ -34,6 +32,8 @@ export const STATE_BRACKETS_CLOSURE_TARGETS = [
   "src/tax/core/form-8863.ts",
   "src/tax/core/form-8889.ts",
   "src/tax/core/form-8962.ts",
+  "src/tax/core/form-8962-helpers.ts",
+  "src/tax/core/health-giving-calculators.ts",
   "src/tax/core/individual-adjustments.ts",
   "src/tax/core/individual-breaks-params.ts",
   "src/tax/core/printed-tariff.ts",
@@ -100,6 +100,8 @@ export const CORE_ENGINE_CLOSURE_TARGETS = [
   "src/tax/core/form-8863.ts",
   "src/tax/core/form-8889.ts",
   "src/tax/core/form-8962.ts",
+  "src/tax/core/form-8962-helpers.ts",
+  "src/tax/core/health-giving-calculators.ts",
   "src/tax/core/individual-adjustments.ts",
   "src/tax/core/individual-breaks-params.ts",
   "src/tax/core/line-math.ts",

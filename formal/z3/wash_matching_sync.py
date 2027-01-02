@@ -260,7 +260,7 @@ def matched(c):
         )
     ledger = c["ledger"]
     lots = [r for r in c["lots"] if r["source"] != "crypto" and not r.get("isMarkToMarket")]
-    all_rows = lots + c["buys"]
+    all_rows = lots + [r for r in c["buys"] if r.get("source") != "crypto"]
     pool = sorted([r for r in all_rows if "dateAcquired" in r], key=lambda r: (r["dateAcquired"], r["id"]))
     capacity = {id(r): round(r.get("quantity", 1) * 1000000) for r in pool}
     sales = sorted([r for r in lots if "dateSold" in r], key=lambda r: (r["dateSold"], r.get("dateAcquired", ""), r["id"]))

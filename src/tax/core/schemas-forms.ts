@@ -293,6 +293,7 @@ export type QbiAggregationInput = z.infer<typeof QbiAggregationInputSchema>;
 
 export const CapitalAcquisitionSchema = z.object({
   id: nonEmpty,
+  source: z.enum(["1099-b", "crypto"]).optional(),
   broker: nonEmpty,
   description: nonEmpty,
   symbol: optText,
@@ -301,6 +302,8 @@ export const CapitalAcquisitionSchema = z.object({
   accountType: optText,
   quantity: z.number().positive().optional(),
   dateAcquired: nonEmpty,
+  acquiredAt: optText,
+  transactionId: optText,
   costBasisCents: NonNegativeCentsSchema.optional(),
 });
 export type CapitalAcquisition = z.infer<typeof CapitalAcquisitionSchema>;

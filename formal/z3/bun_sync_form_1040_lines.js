@@ -1,4 +1,5 @@
 import {
+  canonicalFederalLineKey,
   form1040CrossCheckAliases,
   form1040LineAliasesFor,
   form1040LineLabels,
@@ -8,7 +9,8 @@ import {
   schedule2LineLabels,
 } from "../../src/tax/core/form-1040-lines.js";
 
-export function evalForm1040LinesRow({ kind, year, line, federal }) {
+export function evalForm1040LinesRow({ kind, year, form, line, federal }) {
+  if (kind === "canonical") return { key: canonicalFederalLineKey(year, form, line) };
   if (kind === "medicare") return schedule2AdditionalMedicareCents(federal);
   return {
     labels: form1040LineLabels(year),
