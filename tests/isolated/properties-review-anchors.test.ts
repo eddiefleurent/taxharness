@@ -174,7 +174,13 @@ describe("Review anchor resolution properties", () => {
       missed.push(String(detail?.anchor ?? ""));
     });
 
-    const scenarios: readonly { code: string; expectedSection: string; expectedContainedId?: string; input: TaxReturnInputDraft }[] = [
+    const scenarios: readonly {
+      code: string;
+      expectedSection: string;
+      expectedContainedId?: string;
+      expectTargetOmitted?: boolean;
+      input: TaxReturnInputDraft;
+    }[] = [
       {
         code: "DEPENDENT_AGE_CONTRADICTS_UNDER_17",
         expectedSection: "review-section-dependents",
@@ -260,7 +266,8 @@ describe("Review anchor resolution properties", () => {
       },
       {
         code: "FORM_2210_ESTIMATED_PAYMENTS_MISMATCH",
-        expectedSection: "review-section-tech",
+        expectedSection: "review-section-advanced-forms-form2210ScheduleAI",
+        expectTargetOmitted: true,
         input: {
           taxYear: 2025,
           filingStatus: "single",
@@ -298,17 +305,21 @@ describe("Review anchor resolution properties", () => {
       const result = calculateReturn(scenario.input);
       const warning = result.warnings.find((entry) => entry.code === scenario.code);
       expect(warning?.code).toBe(scenario.code);
-      const targetSection = warning?.target?.section ?? "";
-      expect(targetSection).toBe(scenario.expectedSection);
-      expect(findAnchorElement(targetSection)).not.toBeNull();
-      if (scenario.expectedContainedId) {
-        expect(findAnchorElement(targetSection)?.querySelector(`#${scenario.expectedContainedId}`)).not.toBeNull();
+      const targetSection = warning?.target?.section;
+      if (scenario.expectTargetOmitted) {
+        expect(targetSection).toBeUndefined();
+      } else {
+        expect(targetSection).toBe(scenario.expectedSection);
+        expect(findAnchorElement(targetSection ?? "")).not.toBeNull();
       }
       const resolved = warningAnchor(scenario.code, scenario.input, warning?.target) ?? "";
-      expect(resolved.length).toBeGreaterThan(0);
+      expect(resolved).toBe(scenario.expectedSection);
       expect(findAnchorElement(resolved)).not.toBeNull();
+      if (scenario.expectedContainedId) {
+        expect(findAnchorElement(resolved)?.querySelector(`#${scenario.expectedContainedId}`)).not.toBeNull();
+      }
       act(() => {
-        expect(jumpToAnchor(targetSection)).toBe(true);
+        if (targetSection) expect(jumpToAnchor(targetSection)).toBe(true);
         expect(jumpToAnchor(resolved)).toBe(true);
       });
     }
