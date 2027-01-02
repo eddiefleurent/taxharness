@@ -1,12 +1,16 @@
 import { GUEST_ARRAY_SOURCE } from "./guest-array-source.js";
 import { GUEST_JSON_SOURCE } from "./guest-json-source.js";
 import { jsonExceedsDepth } from "./json-depth-guard.js";
-import { MAX_NATIVE_DEPTH, sourceExceedsDepth } from "./source-depth-guard.js";
+import { MAX_NATIVE_DEPTH, runSourceDepthScan } from "./source-depth-guard.js";
+import { classifyOperator, scanRegexCandidate } from "./source-depth-tokens.js";
 
 export const GUEST_HARDENING_SOURCE = `((makeStackError) => {
   const maxDepth = ${MAX_NATIVE_DEPTH};
   const jsonExceedsDepth = (${jsonExceedsDepth});
-  const sourceExceedsDepth = (${sourceExceedsDepth});
+  const scanRegexCandidate = (${scanRegexCandidate});
+  const classifyOperator = (${classifyOperator});
+  const runSourceDepthScan = (${runSourceDepthScan});
+  const sourceExceedsDepth = (source, limit) => runSourceDepthScan(source, limit, scanRegexCandidate, classifyOperator);
   const TypeErrorCtor = TypeError;
   const ObjectCtor = Object;
   const SetCtor = Set;
@@ -59,6 +63,7 @@ export const GUEST_HARDENING_SOURCE = `((makeStackError) => {
   };
   const guardConstructor = (ctor) => {
     const wrapped = new Proxy(ctor, {
+      __proto__: null,
       apply(target, receiver, args) {
         guardArgs(args);
         return apply(target, receiver, args);

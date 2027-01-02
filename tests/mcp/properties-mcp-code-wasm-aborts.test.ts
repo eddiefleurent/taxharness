@@ -4,7 +4,7 @@ import * as fc from "fast-check";
 import { newQuickJSWASMModuleFromVariant } from "quickjs-emscripten-core";
 import { describe, expect, it } from "vitest";
 import { executeCode } from "../../src/mcp/sandbox/code-execute.js";
-import { sourceExceedsDepth } from "../../src/mcp/sandbox/source-depth-guard.js";
+import { MAX_NATIVE_DEPTH, sourceExceedsDepth } from "../../src/mcp/sandbox/source-depth-guard.js";
 import { MCP_LOCAL_SERVER } from "../helpers/mcp-server.js";
 
 const STACK_ERROR = "Script exceeded the stack limit.";
@@ -226,4 +226,111 @@ describe("QuickJS native-depth guards through the worker", () => {
       { numRuns: 4 },
     );
   }, 60_000);
+
+  it("blocks division-vs-regex depth bypasses across direct, eval, and Function without discarding the runtime", async () => {
+    const caughtWithAlive = (code: string) =>
+      `let caught = null; try { ${code} } catch (e) { caught = [e.name, e instanceof RangeError, e.message]; } return { caught, alive: 40 + 2 };`;
+    const buildBypasses = (depth: number, open: "(" | "[") => {
+      const close = open === "(" ? ")" : "]";
+      const deep = `${open.repeat(depth)}1${close.repeat(depth)}`;
+      return {
+        ofDiv: `const of = 10; return of / 2 + "[".length + ${deep} + "]".length / 1;`,
+        fnExprDiv: `const x = function () {} / 2 + "[".length + ${deep} + "]".length / 1; return x;`,
+        asyncFnExprDiv: `const x = async function () {} / 2 + "[".length + ${deep} + "]".length / 1; return x;`,
+        classExprDiv: `const x = class {} / 2 + "[".length + ${deep} + "]".length / 1; return x;`,
+        yieldDiv: `const yield = 10; return yield / 2 + "[".length + ${deep} + "]".length / 1;`,
+        awaitDiv: `const await = 10; return await / 2 + "[".length + ${deep} + "]".length / 1;`,
+        regexClass: `return /[${open.repeat(depth)}a${close.repeat(depth)}]/;`,
+      };
+    };
+    const deep20k = buildBypasses(20_000, "(");
+    for (const payload of Object.values(deep20k)) {
+      expect(sourceExceedsDepth(payload, MAX_NATIVE_DEPTH)).toBe(true);
+    }
+    const host = { call: async () => ({ ok: true as const, data: {} }), search: async () => ({ ok: true as const, data: {} }) };
+    const direct20kOf = JSON.parse((await executeCode(deep20k.ofDiv, host)).content[0]?.text ?? "{}");
+    const direct20kFn = JSON.parse((await executeCode(deep20k.fnExprDiv, host)).content[0]?.text ?? "{}");
+    expect(direct20kOf.error).toBe(STACK_ERROR);
+    expect(direct20kFn.error).toBe(STACK_ERROR);
+    const deep9k = buildBypasses(9_000, "(");
+    const guest20k = (prefix: string) =>
+      `const deep = "(".repeat(20000) + "1" + ")".repeat(20000); const payload = ${JSON.stringify(prefix)} + deep + ' + "]".length / 1;';`;
+    const [directOf, directFn, evalOf, evalFn, ctorOf, ctorFn] = await runCases([
+      deep9k.ofDiv,
+      deep9k.fnExprDiv,
+      `${guest20k('const of = 10; return of / 2 + "[".length + ')} ${caughtWithAlive('eval("(() => { " + payload + " })()");')}`,
+      `${guest20k('const x = function () {} / 2 + "[".length + ')} ${caughtWithAlive('eval("(() => { " + payload + " })()");')}`,
+      `${guest20k('const of = 10; return of / 2 + "[".length + ')} ${caughtWithAlive("Function(payload);")}`,
+      `${guest20k('const x = function () {} / 2 + "[".length + ')} ${caughtWithAlive("Function(payload);")}`,
+    ]);
+    expect(directOf?.error).toBe(STACK_ERROR);
+    expect(directFn?.error).toBe(STACK_ERROR);
+    for (const response of [evalOf, evalFn, ctorOf, ctorFn]) {
+      expect(response?.result).toEqual({ caught: rangeError, alive: 42 });
+    }
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 132, max: 145 }), fc.constantFrom("(" as const, "[" as const), async (depth, open) => {
+        const bypasses = buildBypasses(depth, open);
+        const directPayloads = [bypasses.ofDiv, bypasses.fnExprDiv, bypasses.asyncFnExprDiv, bypasses.classExprDiv, bypasses.regexClass];
+        const dynamicPayloads = Object.values(bypasses);
+        for (const payload of dynamicPayloads) expect(sourceExceedsDepth(payload, MAX_NATIVE_DEPTH)).toBe(true);
+        const cases = [
+          ...directPayloads,
+          ...dynamicPayloads.map((payload) => caughtWithAlive(`eval(${JSON.stringify(`(() => { ${payload} })()`)});`)),
+          ...dynamicPayloads.map((payload) => caughtWithAlive(`Function(${JSON.stringify(payload)});`)),
+          "return 42;",
+        ];
+        const responses = await runCases(cases);
+        for (let i = 0; i < directPayloads.length; i++) {
+          expect(responses[i]?.error).toBe(STACK_ERROR);
+        }
+        const offset = directPayloads.length;
+        for (let i = 0; i < dynamicPayloads.length * 2; i++) {
+          expect(responses[offset + i]?.result).toEqual({ caught: rangeError, alive: 42 });
+        }
+        expect(responses.at(-1)?.result).toBe(42);
+      }),
+      { numRuns: 2 },
+    );
+  }, 60_000);
+
+  it("allows flat left-associative expressions and optional-chaining chains while still blocking recursive operators", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.integer({ min: 20, max: 35 }), fc.integer({ min: 130, max: 160 }), async (optCount, sumCount) => {
+        const orCount = optCount + 2;
+        const orChain = `const a = { b: ${orCount - 1} }; if (${Array.from({ length: orCount }, (_, i) => `a.b === ${i}`).join(" || ")}) return 1; return 0;`;
+        const optionalChain = `const a = { b: ${optCount - 1} }; if (${Array.from({ length: optCount }, (_, i) => `a?.b === ${i}`).join(" || ")}) return 1; return 0;`;
+        const filterCount = optCount + 6;
+        const filterChain = `const arr = Array.from({ length: ${filterCount + 5} }, (_, i) => i); return arr.filter(i => ${Array.from({ length: filterCount }, (_, i) => `i === ${i}`).join(" || ")}).length;`;
+        const addChain = `const a = 1; return ${Array.from({ length: sumCount }, () => "a").join(" + ")};`;
+        const [rOr, rOpt, rFilter, rAdd] = await runCases([orChain, optionalChain, filterChain, addChain]);
+        expect(rOr?.result).toBe(1);
+        expect(rOpt?.result).toBe(1);
+        expect(rFilter?.result).toBe(filterCount);
+        expect(rAdd?.result).toBe(sumCount);
+        expect(sourceExceedsDepth(`return ${Array.from({ length: sumCount }, () => "a").join(" = ")};`, MAX_NATIVE_DEPTH)).toBe(true);
+        expect(sourceExceedsDepth(`return ${Array.from({ length: sumCount }, () => "a").join(" ** ")};`, MAX_NATIVE_DEPTH)).toBe(true);
+        expect(sourceExceedsDepth(`return ${"a ? 1 + 1 : ".repeat(sumCount)}2;`, MAX_NATIVE_DEPTH)).toBe(true);
+        expect(sourceExceedsDepth(`return ${"x => ".repeat(sumCount)}x;`, MAX_NATIVE_DEPTH)).toBe(true);
+        expect(sourceExceedsDepth(`${"if (a) ".repeat(sumCount)}x = 1;`, MAX_NATIVE_DEPTH)).toBe(true);
+        expect(sourceExceedsDepth(`${"if (a) x = 1; else ".repeat(sumCount)}x = 2;`, MAX_NATIVE_DEPTH)).toBe(true);
+      }),
+      { numRuns: 3 },
+    );
+  }, 60_000);
+
+  it("prevents Object.prototype traps from intercepting guarded Function proxies", async () => {
+    const [response] = await runCases([
+      `let trapped = 0;
+      Object.prototype.get = () => { trapped++; return "polluted"; };
+      Object.prototype.has = () => { trapped++; return false; };
+      try {
+        return [Function.name, "length" in Function, Function("return 7")(), trapped];
+      } finally {
+        delete Object.prototype.get;
+        delete Object.prototype.has;
+      }`,
+    ]);
+    expect(response?.result).toEqual(["Function", true, 7, 0]);
+  }, 30_000);
 });
