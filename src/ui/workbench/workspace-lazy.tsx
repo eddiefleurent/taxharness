@@ -7,6 +7,7 @@ import type { AmendPanel } from "../amend/AmendPanel.js";
 import type { LazyModuleLoader } from "../components/LazyBoundary.js";
 import { Badge } from "../components/primitives.js";
 import { WorkspaceLazyBoundary } from "../components/WorkspaceLazyBoundary.js";
+import type { ScenarioPlannerPanelProps } from "../plan/ScenarioPlannerPanel.js";
 import type { AuditTable } from "../review/AuditTable.js";
 import type { CalculationReceiptsBody } from "../review/CalculationReceiptsDrawer.js";
 import type { CrossCheckPanelProps } from "../review/CrossCheckPanel.js";
@@ -34,6 +35,8 @@ const loadFilingTracker: LazyModuleLoader<ComponentProps<typeof FilingTracker>> 
   import("../review/FilingTracker.js").then((m) => ({ default: m.FilingTracker }));
 const loadAmendPanel: LazyModuleLoader<ComponentProps<typeof AmendPanel>> = () =>
   import("../amend/AmendPanel.js").then((m) => ({ default: m.AmendPanel }));
+const loadScenarioPlannerPanel: LazyModuleLoader<ScenarioPlannerPanelProps> = () =>
+  import("../plan/ScenarioPlannerPanel.js").then((m) => ({ default: m.ScenarioPlannerPanel }));
 
 export function extractBrowserPdfTextLazy(file: File, signal?: AbortSignal): Promise<string> {
   return extractBrowserPdfText(file, signal);
@@ -233,6 +236,17 @@ export function LazyFormPreview(props: InteractiveFormPreviewProps) {
           Could not load the form preview. Retry
         </button>
       )}
+    />
+  );
+}
+
+export function LazyScenarioPlannerPanel(props: ScenarioPlannerPanelProps) {
+  return (
+    <WorkspaceLazyBoundary
+      loader={loadScenarioPlannerPanel}
+      componentProps={props}
+      pendingFallback={lazyPendingFallback("Loading scenario planner…")}
+      errorFallback={lazyRetryFallback("Could not load the scenario planner.", "Retry scenario planner")}
     />
   );
 }

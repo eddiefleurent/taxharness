@@ -190,7 +190,7 @@ describe("Workspace UX e2e: responsive layout constraints on mobile, tablet, and
     expect(styleOf(tabs).getPropertyValue("scrollbar-width")).toBe("thin");
     expect(styleOf(tabs).flexWrap).toBe("wrap");
     const tabButtons = all<HTMLButtonElement>(dom, '.tabs[aria-label="Return views"] button');
-    expect(tabButtons).toHaveLength(4);
+    expect(tabButtons).toHaveLength(5);
     for (const btn of tabButtons) {
       expect(styleOf(btn).whiteSpace).toBe("normal");
       expect(styleOf(btn).maxWidth).toBe("100%");

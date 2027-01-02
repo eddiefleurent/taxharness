@@ -11,7 +11,7 @@ import type { PdfSourceLink } from "../shared/PdfSourceLink.js";
 import type { ReviewFinding } from "../shared/review-findings.js";
 import type { CaseAuditAction } from "../shared/review-types.js";
 
-export type WorkspaceTab = "documents" | "review" | "results" | "file";
+export type WorkspaceTab = "documents" | "review" | "results" | "file" | "plan";
 
 export interface ReturnDocumentValue {
   taxInput: TaxReturnInputDraft | null;

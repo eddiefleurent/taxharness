@@ -420,7 +420,7 @@ it("destroys the open PDF handle on tab switch, file replacement, and workspaceE
   const noop = () => undefined;
   let controls!: { setTab: (tab: "documents" | "review" | "results") => void; replaceFile: () => void; bumpEpoch: () => void };
   function Harness() {
-    const [tab, setTab] = useState<"documents" | "review" | "results" | "file">("review");
+    const [tab, setTab] = useState<"documents" | "review" | "results" | "file" | "plan">("review");
     const [epoch, setEpoch] = useState(0);
     const [pdfs, setPdfs] = useState<ReadonlyMap<number, BrowserPdf>>(
       () =>

@@ -16,7 +16,7 @@ const VIEWPORTS = [
   ["320", "568"],
 ] as const;
 
-const WORKSPACE_TABS = ["1. Documents", "2. Review", "3. Results & Checks", "4. File"] as const;
+const WORKSPACE_TABS = ["1. Documents", "2. Review", "3. Results & Checks", "4. File", "5. Plan"] as const;
 const DOM_AUDIT_EXPR = `(() => {
   const norm = (value) => (value || "").replace(/\\s+/g, " ").trim().toLowerCase();
   const isHidden = (el) => {
@@ -194,7 +194,7 @@ function assertWorkspaceTabsAriaAndKeyboard(session: BrowserSession): void {
         const panel = panelId ? document.getElementById(panelId) : null;
         return panel?.getAttribute("role") === "tabpanel" && panel.getAttribute("aria-labelledby") === t.id;
       });
-      return { ok: tabs.length === 4 && selected.length === 1 && panels.length === 4 && linked, tabCount: tabs.length, linked };
+      return { ok: tabs.length === 5 && selected.length === 1 && panels.length === 5 && linked, tabCount: tabs.length, linked };
     })()`),
     "workspace tablist check",
   );
@@ -204,8 +204,8 @@ function assertWorkspaceTabsAriaAndKeyboard(session: BrowserSession): void {
   const sequence: Array<[key: string, expectedId: string]> = [
     ["Home", "workspace-tab-documents"],
     ["ArrowRight", "workspace-tab-review"],
-    ["End", "workspace-tab-file"],
-    ["ArrowLeft", "workspace-tab-results"],
+    ["End", "workspace-tab-plan"],
+    ["ArrowLeft", "workspace-tab-file"],
   ];
   for (const [key, expectedId] of sequence) {
     session.eval(
