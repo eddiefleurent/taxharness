@@ -93,7 +93,7 @@ const trashSweepOps = (root: string) => ({
   restoreTarget: (id: string) => hubRestoreTarget(resolveWorkspaceRef(id, root)),
 });
 
-function withExistingHubLock<T>(root: string, fn: (root: string) => T, shouldAcquire = () => true): T {
+function withExistingHubLock<T>(root: string, fn: (root: string) => T, pending = () => true, snapshot = false): T {
   const recoverAndRead = () => {
     sweepStaleHubTrash(root, trashSweepOps(root));
     recoverHubCommitJournal(root, {
@@ -107,13 +107,13 @@ function withExistingHubLock<T>(root: string, fn: (root: string) => T, shouldAcq
     });
     return fn(root);
   };
-  return withSnapshotRecovery(root, HUB_LOCK_FILE, [HUB_INDEX_FILE], shouldAcquire, recoverAndRead, () => fn(root));
+  return withSnapshotRecovery(root, HUB_LOCK_FILE, snapshot ? [HUB_INDEX_FILE] : [], pending, recoverAndRead, () => fn(root));
 }
 
 const withHubLock = <T>(rawRoot: string, fn: (root: string) => T): T => withExistingHubLock(hubRoot(rawRoot, true), fn);
-const withHubReadRecovery = <T>(rawRoot: string, fn: (root: string) => T): T => {
+const withHubReadRecovery = <T>(rawRoot: string, snapshot: boolean, fn: (root: string) => T): T => {
   const root = hubRoot(rawRoot, false);
-  return withExistingHubLock(root, fn, () => hasPendingHubRecovery(root, trashSweepOps(root)));
+  return withExistingHubLock(root, fn, () => hasPendingHubRecovery(root, trashSweepOps(root)), snapshot);
 };
 
 function mutateHub<T>(rawRoot: string, fn: (index: HubIndex, root: string) => { next: HubIndex; value: T }): T {
@@ -147,7 +147,7 @@ function newId(prefix: string, index: HubIndex): string {
 }
 
 export function listHub(rawRoot: string, options: { includeArchived?: boolean } = {}): HubListing {
-  return withHubReadRecovery(rawRoot, (root) => {
+  return withHubReadRecovery(rawRoot, false, (root) => {
     const index = loadIndex(root);
     const visible = (archivedAt: string | undefined) => options.includeArchived === true || archivedAt === undefined;
     const households = index.households
@@ -164,7 +164,7 @@ export function listHub(rawRoot: string, options: { includeArchived?: boolean } 
   });
 }
 
-export const readHubIndexAt = (rawRoot: string): HubIndex => withHubReadRecovery(rawRoot, loadIndex);
+export const readHubIndexAt = (rawRoot: string): HubIndex => withHubReadRecovery(rawRoot, false, loadIndex);
 
 export function createHousehold(rawRoot: string, label: string, now: string): HubHousehold {
   return mutateHub(rawRoot, (index) => {
@@ -379,7 +379,7 @@ type HubReturnInput = ReturnType<typeof readEffectiveRevisionInputUnlocked> & {
 };
 
 export function readHubReturnInput(rawRoot: string, id: string): StoreResult<HubReturnInput> {
-  return withHubReadRecovery(rawRoot, (root) => {
+  return withHubReadRecovery(rawRoot, true, (root) => {
     const entry = loadIndex(root).returns.find((candidate) => candidate.workspaceId === id);
     if (!entry) return { ok: false, error: "Return not found." };
     const ref = resolveWorkspaceRef(id, root);

@@ -26,5 +26,10 @@ export function withSnapshotRecovery<T>(
   recoverAndRead: () => T,
   read: () => T,
 ): T {
-  return withFileLockIf(join(dir, lockFile), pending, recoverAndRead, () => readStableSnapshot(dir, files, pending, read));
+  return withFileLockIf(
+    join(dir, lockFile),
+    pending,
+    recoverAndRead,
+    files.length ? () => readStableSnapshot(dir, files, pending, read) : read,
+  );
 }

@@ -4,10 +4,38 @@ import { join } from "node:path";
 import * as fc from "fast-check";
 import { expect, it, vi } from "vitest";
 import { removeWorkspaceCommitJournal, stageWorkspaceCommitJournal } from "../../src/workspace/commit-journal.js";
+import { createHousehold, listHub, renameHousehold } from "../../src/workspace/hub.js";
+import * as hubIndex from "../../src/workspace/hub-index.js";
 import { WorkspaceBusyError, withFileLock } from "../../src/workspace/lock.js";
 import { appendRevisionUnlocked, initWorkspace } from "../../src/workspace/revisions.js";
 import { readWorkspaceSidecarUnlocked, writeWorkspaceSidecarUnlocked } from "../../src/workspace/sidecar-store.js";
 import { readHead, withWorkspaceReadRecovery } from "../../src/workspace/store.js";
+
+it("lists the complete household index when a rename publishes a new version during the read", () => {
+  fc.assert(
+    fc.property(fc.integer(), (suffix) => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "taxharness-read-snapshot-")));
+      try {
+        const household = createHousehold(root, "Original", "2026-04-01T00:00:00.000Z");
+        const label = `Renamed ${suffix}`;
+        const read = hubIndex.readHubIndex;
+        const spy = vi.spyOn(hubIndex, "readHubIndex").mockImplementationOnce((dir) => {
+          const original = read(dir);
+          renameHousehold(root, household.id, label);
+          return original;
+        });
+        try {
+          expect(listHub(root).households).toMatchObject([{ ...household, returns: [] }]);
+          expect(listHub(root).households).toMatchObject([{ ...household, label, returns: [] }]);
+        } finally {
+          spy.mockRestore();
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }),
+  );
+});
 
 it("rejects a mixed workspace snapshot if a new commit changes the head after recovery clears", () => {
   fc.assert(
