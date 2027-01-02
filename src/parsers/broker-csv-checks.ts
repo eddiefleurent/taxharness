@@ -18,6 +18,7 @@ export {
   cleanSymbol,
   cryptoProceedsWarning,
   invalidBox14StateWarning,
+  marketDiscountWarning,
   missingCoverageWarning,
   missingCryptoReportingWarning,
   negativeBasisMessage,

@@ -120,3 +120,8 @@ export function invalidBox14StateWarning(rowLabel: string, state: string | undef
   }
   return `${rowLabel}: ${prefix} has invalid Box 14 state code "${state}"; specify a 2-letter state code to credit it.`;
 }
+
+export function marketDiscountWarning(rowLabel: string, marketDiscountCents: number): string {
+  const dollars = (marketDiscountCents / 100).toFixed(2);
+  return `${rowLabel}: Box 1f accrued market discount ($${dollars}) applied as Form 8949 code D adjustment; confirm it is also reported as ordinary interest income (Schedule B / Form 1099-INT).`;
+}

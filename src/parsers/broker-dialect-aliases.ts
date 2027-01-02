@@ -281,3 +281,18 @@ export const BOX16_STATE2_WITHHELD_ALIASES = [
   "stateincometaxwh2",
   "statewithheld2",
 ];
+
+export const MARKET_DISCOUNT_ALIASES = [
+  "1faccruedmarketdiscount",
+  "box1faccruedmarketdiscount",
+  "accruedmarketdiscount1f",
+  "accruedmarketdiscountbox1f",
+  "1fmarketdiscount",
+  "box1fmarketdiscount",
+  "marketdiscount1f",
+  "marketdiscountbox1f",
+  "accruedmarketdiscount",
+  "marketdiscount",
+  "accruedmktdiscount",
+  "mktdiscount",
+];
