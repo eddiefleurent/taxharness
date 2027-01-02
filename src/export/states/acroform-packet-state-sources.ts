@@ -9,7 +9,7 @@ import { KY_740_FIELDS, LA_IT540_FIELDS } from "./la-ky-or-field-maps.js";
 import { MD_502_FIELDS } from "./md-502-field-map.js";
 import { ME_1040ME_FIELDS } from "./me-mo-field-maps.js";
 import { MI_1040_FIELDS } from "./mi-year-amounts.js";
-import { MO_MO1040_FIELDS } from "./mo-field-map.js";
+import { MO_MO1040_FIELDS, mo1040FieldForYear, mo1040FieldsForYear } from "./mo-field-map.js";
 import { MS_80105_FIELDS } from "./ms-field-map.js";
 import { MT_FORM2_FIELDS } from "./mt-form2-field-map.js";
 import { NC_D400_FIELDS } from "./nc-field-maps.js";
@@ -317,6 +317,17 @@ export function applyOhIt1040Fields2026(entry: FormSource): FormSource {
   return entry.key === "oh_it1040" ? { ...entry, signature: entry.signature.map(ohScheduleField2026) } : entry;
 }
 
+export function applyMo1040FieldsForYear(entry: FormSource, taxYear: number): FormSource {
+  if (entry.key !== "mo_1040" || taxYear !== 2026) return entry;
+  const rename = (field: string) => mo1040FieldForYear(field, taxYear);
+  return {
+    ...entry,
+    signature: Object.values(mo1040FieldsForYear(taxYear)),
+    lines: entry.lines.map((line) => ({ ...line, field: rename(line.field), addends: line.addends.map(rename) })),
+  };
+}
+
 export function stateFormSourcesForYear(taxYear: number): readonly FormSource[] {
-  return taxYear < 2026 ? STATE_FORM_SOURCES : STATE_FORM_SOURCES.map(applyOhIt1040Fields2026);
+  if (taxYear < 2026) return STATE_FORM_SOURCES;
+  return STATE_FORM_SOURCES.map((entry) => applyMo1040FieldsForYear(applyOhIt1040Fields2026(entry), taxYear));
 }

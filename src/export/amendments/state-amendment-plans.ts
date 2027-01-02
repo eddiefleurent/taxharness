@@ -1,5 +1,5 @@
 import { mapMe1040meFields } from "../states/me-mo-field-maps.js";
-import { mapMoMo1040Fields } from "../states/mo-field-map.js";
+import { mapMoMo1040Fields, mo1040FieldsForYear } from "../states/mo-field-map.js";
 import { mapMs80105Fields } from "../states/ms-field-map.js";
 import { NC_D400_FIELDS } from "../states/nc-field-maps.js";
 import { mapOk511Fields } from "../states/ok-sc-wv-field-maps.js";
@@ -37,6 +37,7 @@ export const PA_40X_2025_TEMPLATE_SHA256 = "bd41d3881cda3d809f81a821250d441e531f
 export const NC_D400_AM_TEMPLATE_SHA256 = "9f696ba314ae3ef66d334ab1b48a0c4c3b3a4d64a0c4dfa26e140899920c525c";
 export const NC_D400_2025_TEMPLATE_SHA256 = "2bf6e0b44e628a05cc401d22f7cf6f8c7b39db529d345f4bcf7d93ccfe170d63";
 const MO_1040_2025_TEMPLATE_SHA256 = "912b43015ea273d93b0c25fe6268d1415496fbadbb048a97783849c5dd2a8c91";
+const MO_1040_2026_TEMPLATE_SHA256 = "7b2c4d809c956c9e0355e8d0fad033a5b647356ac72f55ddba9482d5581ec035";
 const OK_511_2025_TEMPLATE_SHA256 = "c90cf30381cca6262ec94050acde8db1ee58885360f0af4ec21e045d1cc5a572";
 
 const correctedColumns = (rows: Record<string, readonly [string, string, string]>): string[] => Object.values(rows).map((row) => row[2]);
@@ -66,7 +67,8 @@ export function planStateAmendmentEntries(args: StateAmendmentPlanArgs): Officia
   }
   if (code === "MO") {
     const values = mapMoMo1040Fields(input, afterState, after, undefined, amendInput);
-    const manifest = STATE_AMENDMENT_PAGE_MANIFESTS.mo_1040;
+    const baseManifest = STATE_AMENDMENT_PAGE_MANIFESTS.mo_1040;
+    const manifest = input.taxYear === 2026 ? { ...baseManifest, conditionalSchedulePages: [] } : baseManifest;
     return [
       {
         templateKey: "mo_1040",
@@ -74,9 +76,9 @@ export function planStateAmendmentEntries(args: StateAmendmentPlanArgs): Officia
         values,
         pageIndices: mandatoryPagesOf(manifest),
         pageManifest: manifest,
-        expectedTemplateSha256: MO_1040_2025_TEMPLATE_SHA256,
+        expectedTemplateSha256: input.taxYear === 2026 ? MO_1040_2026_TEMPLATE_SHA256 : MO_1040_2025_TEMPLATE_SHA256,
         reconcileFields: [],
-        reconcileCheckboxes: ["amended"],
+        reconcileCheckboxes: [mo1040FieldsForYear(input.taxYear).amendedCheckbox],
       },
     ];
   }

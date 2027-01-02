@@ -17,6 +17,22 @@ function replaceTags(base: FieldTags | undefined, remove: readonly string[], add
 }
 
 export const STATE_IDENTITY_TAGS_2026: Readonly<Record<string, FieldTags>> = {
+  mo_1040: {
+    "Primary First Name": "first",
+    "Primary last name": "last",
+    "Primary SSN- First 3": "ssnA",
+    "Primary SSN-middle": "ssnB",
+    "Primary SSN- Last": "ssnC",
+    "Spouse Last name": "spFirst",
+    "spouse last name": "spLast",
+    "Spouse SSN-First 3": "spSsnA",
+    "Spouse SSN-Middle": "spSsnB",
+    "Spouse SSN-Last": "spSsnC",
+    Address: "streetApt",
+    Ciity: "city",
+    State: "state",
+    "Zip Code": "zip",
+  },
   md_502: replaceTags(STATE_IDENTITY_TAGS.md_502, ["Enter social security number"], { "Enter your social security number": "ssn" }),
   md_505: replaceTags(STATE_IDENTITY_TAGS.md_505, ["Text Box 3", "Enter last name 1"], {
     "Enter Social Security Number": "ssn",
