@@ -1,10 +1,7 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { validateLocalDirPath } from "../../src/mcp/ingest/fs.js";
@@ -12,6 +9,7 @@ import { validateLocalFilePath } from "../../src/mcp/io/local-fs.js";
 import { app } from "../../src/server/app.js";
 import { CliUsageError, parseLocalServerArgs } from "../../src/server/local-server.js";
 import { validateOutputDir } from "../../src/workspace/fs-safe.js";
+import { spawnLocalServer, stopLocalServer } from "../server/local-server-test-helpers.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const USER_SOURCE_DIR = "src";
@@ -59,43 +57,17 @@ function cleanEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const server = createServer();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      server.close(() => resolvePort(port));
-    });
-  });
-}
-
-async function stopChild(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, "exit");
-  child.kill("SIGKILL");
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  await exited;
-}
-
-async function startServer(cwd: string, extraEnv: Readonly<Record<string, string>> = {}): Promise<{ child: ChildProcess; url: string }> {
-  const port = await freePort();
-  const child = spawn("bun", [SERVER_SCRIPT, "--host", "127.0.0.1", "--port", String(port)], {
+async function startServer(
+  cwd: string,
+  extraEnv: Readonly<Record<string, string>> = {},
+  args: readonly string[] = ["--host", "127.0.0.1", "--port", "0"],
+): Promise<{ child: ChildProcess; url: string; port: number }> {
+  const started = await spawnLocalServer({
+    script: SERVER_SCRIPT,
+    args,
     cwd,
     env: { ...cleanEnv(), ...extraEnv },
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  children.push(child);
-  let stderr = "";
-  child.stderr?.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString();
-  });
-  const url = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`server exited before becoming ready: ${stderr}`);
-    try {
+    isReady: async (url) => {
       const response = await fetch(`${url}/mcp`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -103,13 +75,11 @@ async function startServer(cwd: string, extraEnv: Readonly<Record<string, string
         signal: AbortSignal.timeout(500),
       });
       await response.text();
-      if (response.status === 200) return { child, url };
-    } catch {
-      continue;
-    }
-    await delay(50);
-  }
-  throw new Error(`server did not become ready within 15s: ${stderr}`);
+      return response.status === 200;
+    },
+  });
+  children.push(started.child);
+  return { child: started.child, url: started.url, port: started.port };
 }
 
 const SIMPLE_INPUT = {
@@ -120,7 +90,7 @@ const SIMPLE_INPUT = {
 };
 
 afterEach(async () => {
-  for (const child of children.splice(0)) await stopChild(child);
+  for (const child of children.splice(0)) await stopLocalServer(child);
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -174,7 +144,7 @@ describe("local CLI packaging and package-root path resolution", () => {
       expect(missingAsset.status).toBe(404);
       expect(await missingAsset.json()).toEqual({ error: "not_found" });
     } finally {
-      await stopChild(child);
+      await stopLocalServer(child);
     }
   }, 30_000);
 
@@ -221,7 +191,7 @@ describe("local CLI packaging and package-root path resolution", () => {
         expect(new TextDecoder().decode(bytes.subarray(0, 5))).toBe("%PDF-");
       }
     } finally {
-      await stopChild(child);
+      await stopLocalServer(child);
     }
   }, 30_000);
 
@@ -230,7 +200,7 @@ describe("local CLI packaging and package-root path resolution", () => {
       const result = spawnSync("bun", [SERVER_SCRIPT, "--port", bad], { cwd: REPO_ROOT, env: cleanEnv(), encoding: "utf8", timeout: 5000 });
       expect(result.status, bad).not.toBe(0);
       expect(result.stderr).toMatch(/Invalid --port/);
-      expect(result.stderr).toMatch(/numeric port between 1 and 65535|integer between 1 and 65535/);
+      expect(result.stderr).toMatch(/numeric port between 0 and 65535|integer between 0 and 65535/);
       expect(result.stderr).not.toContain("NaN");
       expect(result.stderr).not.toContain("SyntaxError");
     }
@@ -245,6 +215,28 @@ describe("local CLI packaging and package-root path resolution", () => {
     });
     expect(badEnv.status).not.toBe(0);
     expect(badEnv.stderr).toMatch(/Invalid TAXHARNESS_PORT/);
+  }, 30_000);
+
+  it("accepts port 0 via --port and TAXHARNESS_PORT and binds a non-zero loopback port", async () => {
+    expect(parseLocalServerArgs(["--port", "0"], {}).port).toBe(0);
+    expect(parseLocalServerArgs([], { TAXHARNESS_PORT: "0" }).port).toBe(0);
+    const cwd = tempDir("taxharness-port-zero-");
+    const flagServer = await startServer(cwd, { TAXHARNESS_PACKAGE_ROOT: cwd }, ["--host", "127.0.0.1", "--port", "0"]);
+    try {
+      expect(flagServer.port).toBeGreaterThan(0);
+      expect(flagServer.port).toBeLessThanOrEqual(65535);
+      expect(flagServer.url).toBe(`http://127.0.0.1:${flagServer.port}`);
+    } finally {
+      await stopLocalServer(flagServer.child);
+    }
+    const envServer = await startServer(cwd, { TAXHARNESS_PACKAGE_ROOT: cwd, TAXHARNESS_PORT: "0" }, ["--host", "127.0.0.1"]);
+    try {
+      expect(envServer.port).toBeGreaterThan(0);
+      expect(envServer.port).toBeLessThanOrEqual(65535);
+      expect(envServer.url).toBe(`http://127.0.0.1:${envServer.port}`);
+    } finally {
+      await stopLocalServer(envServer.child);
+    }
   }, 30_000);
 
   it("normalizes trailing-slash MCP routes to the canonical endpoint", async () => {

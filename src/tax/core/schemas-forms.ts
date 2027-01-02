@@ -179,6 +179,7 @@ export const ScheduleAInputSchema = z.object({
 export type ScheduleAInput = z.infer<typeof ScheduleAInputSchema>;
 
 const HsaCoverageSchema = z.enum(["self", "family"]);
+const HsaSpouseCoverageSchema = z.enum(["none", "self", "family"]);
 export const Form1099SaSchema = z.object({
   id: nonEmpty.optional(),
   payerName: optText,
@@ -197,7 +198,7 @@ export const Form1099SaSchema = z.object({
 export type Form1099Sa = z.infer<typeof Form1099SaSchema>;
 
 export const HsaInputSchema = z.object({
-  coverage: HsaCoverageSchema,
+  coverage: HsaCoverageSchema.optional(),
   directContributionsCents: zeroCents,
   age55OrOlder: falseBool,
   eligibleMonths: monthCount.default(12),
@@ -205,7 +206,7 @@ export const HsaInputSchema = z.object({
   lastMonthRule: falseBool,
   priorYearExcessHsaCents: NonNegativeCentsSchema.optional(),
   yearEndAccountValueCents: NonNegativeCentsSchema.optional(),
-  spouseCoverage: HsaCoverageSchema.optional(),
+  spouseCoverage: HsaSpouseCoverageSchema.optional(),
   spouseAge55OrOlder: falseBool,
   spouseDirectContributionsCents: zeroCents,
   spouseEligibleMonths: monthCount.default(12),

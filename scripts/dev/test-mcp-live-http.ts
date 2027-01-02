@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import {
   EXPECTED_HTTP_TOOL_COUNT,
   EXPORT_INPUT,
-  freePort,
   HTTP_TOOLS_LIST_MAX_BYTES,
   type LiveCheckContext,
   parseJsonRpc,
@@ -14,35 +13,55 @@ import {
   readRecord,
 } from "./test-mcp-live-shared.js";
 
+const READY_LINE_RE = /^TaxHarness local server running at (http:\/\/[^\s]+)$/;
+
+function parseListeningUrl(stdout: string): string | null {
+  const lastNewline = stdout.lastIndexOf("\n");
+  if (lastNewline < 0) return null;
+  const complete = stdout.slice(0, lastNewline);
+  for (const rawLine of complete.split(/\r?\n/)) {
+    const match = READY_LINE_RE.exec(rawLine.trim());
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
 export async function runHttp(ctx: LiveCheckContext): Promise<void> {
   const { check, noPii } = ctx;
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
   const child = spawn("bun", [resolve(process.cwd(), "src/server/local-server.ts")], {
     cwd: process.cwd(),
-    env: { ...process.env, TAXHARNESS_PORT: String(port) },
+    env: { ...process.env, TAXHARNESS_PORT: "0" },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  let stdoutLog = "";
   let serverLog = "";
-  const onLog = (chunk: Buffer) => {
+  child.stdout.on("data", (chunk: Buffer) => {
+    const text = chunk.toString();
+    stdoutLog += text;
+    serverLog += text;
+  });
+  child.stderr.on("data", (chunk: Buffer) => {
     serverLog += chunk.toString();
-  };
-  child.stdout.on("data", onLog);
-  child.stderr.on("data", onLog);
+  });
   try {
+    let base: string | null = null;
     let ready = false;
     for (let attempt = 0; attempt < 60 && !ready; attempt += 1) {
-      try {
-        const probe = await postJson(base, { jsonrpc: "2.0", id: 0, method: "ping" });
-        ready = probe.status === 200;
-        await probe.text();
-      } catch {
-        ready = false;
+      if (child.exitCode !== null || child.signalCode !== null) break;
+      base ??= parseListeningUrl(stdoutLog);
+      if (base) {
+        try {
+          const probe = await postJson(base, { jsonrpc: "2.0", id: 0, method: "ping" });
+          ready = probe.status === 200;
+          await probe.text();
+        } catch {
+          ready = false;
+        }
       }
       if (!ready) await new Promise((done) => setTimeout(done, 250));
     }
-    check("http server ready", ready, serverLog.slice(0, 200));
-    if (!ready) return;
+    check("http server ready", ready && base !== null, serverLog.slice(0, 200));
+    if (!ready || !base) return;
     const hasSecHeaders = (r: Response) =>
       (r.headers.get("cache-control") ?? "").includes("no-store") &&
       (r.headers.get("content-security-policy") ?? "").includes("default-src 'none'");
