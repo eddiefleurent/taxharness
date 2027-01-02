@@ -52,6 +52,7 @@ export const SHARED_UI = new Set(
     src/pipeline/multi-account-summary.ts
     src/pipeline/partial-reads-index.ts
     src/pipeline/partial-reads.ts
+    src/pipeline/return-merge-draft-helpers.ts
     src/pipeline/return-merge-schedule-a.ts
     src/pipeline/return-merge.ts
     src/pipeline/same-amount-flow-match.ts
@@ -205,6 +206,7 @@ const EXPOSED_ENTRIES: readonly [string, string][] = [
         interview/plan.ts
         carryover-hydration.ts
         carryover-ledger.ts
+        carryover-merge.ts
         filed-packet-evidence.ts
         engine.ts
         filed-1040-text.ts

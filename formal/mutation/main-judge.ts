@@ -22,6 +22,10 @@ function lines(text: string): string[] {
   return text.split("\n").filter((line) => line.length > 0);
 }
 
+export function isDelegatedJudge(): boolean {
+  return process.env[ACTIVE] !== undefined;
+}
+
 export function changeRoot(root: string): string {
   return process.env[ACTIVE] ?? root;
 }
@@ -90,7 +94,7 @@ export function stripOracleDirArgs(args: readonly string[]): string[] {
 }
 
 export async function runMainsJudge(root: string, script: string, baseRef: string, args: readonly string[]): Promise<number | null> {
-  if (process.env[ACTIVE] !== undefined) return null;
+  if (isDelegatedJudge()) return null;
   const base = mergeBase(root, baseRef);
   const changed = changedJudgeFiles(root, base);
   if (changed.length === 0) return null;

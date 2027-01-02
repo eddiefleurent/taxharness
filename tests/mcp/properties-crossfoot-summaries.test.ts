@@ -515,7 +515,13 @@ describe("broker summary precision and evidence", () => {
       },
     ]);
     expect(independent.draft.capitalLots).toHaveLength(2);
-    expect(independent.needs_review).toEqual([]);
+    expect(independent.needs_review).toEqual([
+      expect.objectContaining({
+        pageNumber: 2,
+        code: "box_total_mismatch",
+        message: expect.stringContaining("unresolved Form 8949 category"),
+      }),
+    ]);
   });
 
   it("validates a child count separately from the actual detail amounts for a boxless parent", async () => {

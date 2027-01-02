@@ -8,6 +8,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readCanonicalZip, writeCanonicalZip } from "../../src/export/workpaper/workpaper-zip.js";
 import { createApp } from "../../src/server/app.js";
+import type { HubSyncStatus } from "../../src/ui/hub/hub-sync.js";
 import { WorkpaperModal } from "../../src/ui/hub/WorkpaperModal.js";
 import { createHousehold, createHubReturn } from "../../src/workspace/hub.js";
 import { actUntil } from "../helpers/act-settle.js";
@@ -34,7 +35,7 @@ afterEach(async () => {
 const NOW = "2026-06-01T00:00:00.000Z";
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-async function mount(options: { withReturn: boolean; url?: string }) {
+async function mount(options: { withReturn: boolean; url?: string; syncStatus?: HubSyncStatus; onFlush?: () => Promise<boolean> }) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "taxharness-ui-workpaper-")));
   const root = join(base, "ws");
   let activeReturn: { workspaceId: string; label: string; taxYear: number } | null = null;
@@ -75,7 +76,15 @@ async function mount(options: { withReturn: boolean; url?: string }) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const reactRoot: Root = createRoot(container);
-  await act(async () => reactRoot.render(createElement(WorkpaperModal, { activeReturn })));
+  await act(async () =>
+    reactRoot.render(
+      createElement(WorkpaperModal, {
+        activeReturn,
+        ...(options.syncStatus !== undefined && { syncStatus: options.syncStatus }),
+        ...(options.onFlush !== undefined && { onFlush: options.onFlush }),
+      }),
+    ),
+  );
   cleanups.push(async () => {
     await act(async () => reactRoot.unmount());
     await win.happyDOM.close();
@@ -182,5 +191,71 @@ describe("Audit workpaper modal", () => {
     const drift = await view.verify(writeCanonicalZip(read.entries));
     expect(drift.textContent).toContain("different amounts");
     expect(drift.querySelector('[data-testid="workpaper-recompute"]')?.textContent).toContain("$12.34 of drift across 1 line");
+  });
+
+  it("awaits onFlush before posting to /workpaper", async () => {
+    let resolveFlush: ((ok: boolean) => void) | null = null;
+    const events: string[] = [];
+    const onFlush = vi.fn(() => {
+      events.push("flush:start");
+      return new Promise<boolean>((resolve) => {
+        resolveFlush = (ok) => {
+          events.push("flush:end");
+          resolve(ok);
+        };
+      });
+    });
+    const view = await mount({ withReturn: true, syncStatus: "saving", onFlush });
+    await view.click("Audit workpapers");
+    await view.click("Download workpaper ZIP");
+    expect(onFlush).toHaveBeenCalledTimes(1);
+    expect(view.requests).toEqual([]);
+    expect(view.downloads).toHaveLength(0);
+    await act(async () => resolveFlush?.(true));
+    await actUntil(() => view.downloads.at(-1) ?? null);
+    expect(events).toEqual(["flush:start", "flush:end"]);
+    expect(view.requests.some((req) => req.startsWith("POST /api/hub/workspaces/") && req.endsWith("/workpaper"))).toBe(true);
+  });
+
+  it("aborts export with an inline notice without calling /workpaper when onFlush returns false or throws", async () => {
+    const outcomes: (() => Promise<boolean>)[] = [
+      async () => false,
+      async () => {
+        throw new Error("flush failed");
+      },
+    ];
+    for (const onFlush of outcomes) {
+      const view = await mount({ withReturn: true, syncStatus: "saved", onFlush });
+      await view.click("Audit workpapers");
+      await view.click("Download workpaper ZIP");
+      const notice = await actUntil(() => {
+        const text = document.querySelector('[role="status"]')?.textContent?.trim() ?? "";
+        return text.length > 0 ? text : null;
+      });
+      expect(notice).toContain("not saved to the Returns Hub");
+      expect(view.requests).toEqual([]);
+      expect(view.downloads).toHaveLength(0);
+      for (const cleanup of cleanups.splice(0)) await cleanup();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("blocks export with an inline notice without calling /workpaper for unhealthy syncStatus values", async () => {
+    const blockedStatuses: HubSyncStatus[] = ["blocked", "conflict", "filed", "missing", "retrying"];
+    for (const syncStatus of blockedStatuses) {
+      const onFlush = vi.fn(async () => true);
+      const view = await mount({ withReturn: true, syncStatus, onFlush });
+      await view.click("Audit workpapers");
+      await view.click("Download workpaper ZIP");
+      const notice = document.querySelector('[role="status"]')?.textContent?.trim() ?? "";
+      expect(notice).toContain("before exporting workpapers");
+      expect(onFlush).not.toHaveBeenCalled();
+      expect(view.requests).toEqual([]);
+      expect(view.downloads).toHaveLength(0);
+      for (const cleanup of cleanups.splice(0)) await cleanup();
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 });

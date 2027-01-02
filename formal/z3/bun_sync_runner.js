@@ -15,6 +15,7 @@ import { calculateForm8962, Form8962InputSchema } from "./src/tax/core/form-8962
 import { makeLineMath } from "./src/tax/core/line-math.ts";
 import { excludeSpouseW2sAndMiscs, miscOwner, taxParamsFor } from "./src/tax/core/params.ts";
 import { computePrintedTariffTaxCents, taxTableBandMidpointCents } from "./src/tax/core/printed-tariff.ts";
+import { saltLimitForMagiCents, saltMagiCents } from "./src/tax/core/salt-limit.ts";
 import { TaxReturnInputSchema } from "./src/tax/core/schemas.ts";
 import { calculateSelfEmploymentTax, form1099MiscOtherIncomeCents, form1099MiscSeCents } from "./src/tax/core/self-employment.ts";
 import { calculateSocialSecurityBenefits } from "./src/tax/core/social-security.ts";
@@ -100,18 +101,22 @@ const carry = input.carry.map((c) => {
     total: row.capitalLossCarryforwardCents,
   };
 });
-const scheduleA = input.worksheets.scheduleA.map((c) =>
-  calculateScheduleA(
+const scheduleA = input.worksheets.scheduleA.map((c) => {
+  const math = makeLineMath(c.mode);
+  const params = taxParamsFor(c.year, c.status);
+  const magiCents = saltMagiCents(c.expenses, c.agi, math);
+  const result = calculateScheduleA(
     c.expenses,
     c.agi,
-    taxParamsFor(c.year, c.status),
-    makeLineMath(c.mode),
+    params,
+    math,
     c.incomeBeforeItemizing,
     0,
     c.investmentInterestCents ?? 0,
     c.gamblingWinningsCents ?? 0,
-  ),
-);
+  );
+  return { ...result, directSalt: { magiCents, limitCents: saltLimitForMagiCents(magiCents, params, math) } };
+});
 const form8582 = input.worksheets.form8582.map((c) => {
   const filing = taxInput(c, {
     scheduleEOrdinaryIncomeCents: c.rentalRaw,

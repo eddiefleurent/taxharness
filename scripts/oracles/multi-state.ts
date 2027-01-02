@@ -6,17 +6,21 @@ import { stateRichPolicyEngineDivergence } from "./divergences.js";
 import {
   type CitedMethod,
   type EngineDefect,
+  inheritedRatioCitation,
   methodFor,
   type OracleMethod,
   REPORTED_ENGINE_DEFECTS,
   residentCreditMethodFor,
 } from "./multi-state-methods.js";
+import { pairedVectors, residentDraft } from "./multi-state-pairs.js";
+import type { MultiStateFilingStatus, MultiStateProfile, MultiStateVector } from "./multi-state-vector.js";
+
+export type { MultiStateVector } from "./multi-state-vector.js";
 
 const TAX_YEAR = 2025;
 export const MULTI_STATE_TOLERANCE_DOLLARS = 1;
 
 const FILING_STATUSES = ["single", "mfj"] as const;
-type MultiStateFilingStatus = (typeof FILING_STATUSES)[number];
 
 const PROFILES = [
   { profile: "no_tax_home_commuter", wagesCents: 11_000_000, interestCents: 1_000_000, percent: 55, residency: "nonresident" },
@@ -26,8 +30,6 @@ const PROFILES = [
   { profile: "resident_two_work_states", wagesCents: 11_000_000, interestCents: 1_000_000, percent: 100, residency: "full_year" },
 ] as const;
 
-export type MultiStateProfile = (typeof PROFILES)[number]["profile"] | "reciprocal_commuter";
-
 const WORK_STATE_POOL: readonly FilingStateCode[] = ["NY", "GA", "MA"];
 const WORK_STATE_PERCENTS = [20, 10] as const;
 
@@ -35,21 +37,6 @@ const RECIPROCITY: readonly { work: FilingStateCode; homes: readonly FilingState
   { work: "KY", homes: ["IL", "IN", "MI", "OH", "WI", "WV"], citation: "103 KAR 17:140 exempts these residents' Kentucky wages" },
   { work: "WI", homes: ["IL", "IN", "KY", "MI"], citation: "Wisconsin DOR Publication 121 exempts these residents' Wisconsin wages" },
 ];
-
-export interface MultiStateVector {
-  id: string;
-  state: FilingStateCode;
-  residency: StateResidency["residency"];
-  profile: MultiStateProfile;
-  filingStatus: MultiStateFilingStatus;
-  draft: TaxReturnInputDraft;
-  residentDraft: TaxReturnInputDraft;
-  sourceCents: number;
-  incomeCents: number;
-  method: CitedMethod;
-  otherStates: { state: FilingStateCode; sourceCents: number; method: CitedMethod }[];
-  exempt: boolean;
-}
 
 export interface MultiStateOracleCase {
   id: string;
@@ -87,28 +74,6 @@ export interface MultiStateComparison {
 const share = (cents: number, percent: number) => Math.round((cents * percent) / 100);
 const toCents = (dollars: number) => Math.round(dollars * 100);
 
-function residentDraft(
-  state: FilingStateCode,
-  filingStatus: MultiStateFilingStatus,
-  wagesCents: number,
-  interestCents: number,
-  workState = state,
-): TaxReturnInputDraft {
-  return {
-    taxYear: TAX_YEAR,
-    state,
-    filingStatus,
-    roundingMode: "cents",
-    primaryAge: 40,
-    ...(filingStatus === "mfj" ? { spouseAge: 40 } : {}),
-    federalDependentCredits: { dependents: [] },
-    w2s: [
-      { id: "w2-p", owner: "primary", employer: "Synthetic Corp", box1WagesCents: wagesCents, box2FedWithheldCents: 0, state: workState },
-    ],
-    form1099Ints: [{ id: "int-p", payer: "Synthetic Bank", owner: "primary", box1InterestCents: interestCents }],
-  };
-}
-
 function profileVector(state: FilingStateCode, filingStatus: MultiStateFilingStatus, spec: (typeof PROFILES)[number]): MultiStateVector {
   const { profile, wagesCents, interestCents, percent, residency } = spec;
   const incomeCents = sumSafeCents([wagesCents, interestCents]);
@@ -139,14 +104,24 @@ function profileVector(state: FilingStateCode, filingStatus: MultiStateFilingSta
     ];
     return { ...common, method: residentCreditMethodFor(state), otherStates, draft: { ...base, partYearStates: entries } };
   }
-  const entry: StateResidency = { state, residency, stateSourceIncomeCents: sourceCents };
+  const idahoMonths = state === "ID" && residency === "part_year" ? (profile === "mid_year_mover" ? 6 : 4) : undefined;
+  const entry: StateResidency = {
+    state,
+    residency,
+    stateSourceIncomeCents: sourceCents,
+    ...(idahoMonths === undefined ? {} : { residentMonths: idahoMonths }),
+  };
   const home: StateResidency =
     residency === "nonresident"
       ? { state: "TX", residency: "full_year" }
       : { state: "TX", residency: "part_year", stateSourceIncomeCents: sumSafeCents([incomeCents, -sourceCents]) };
+  const method = methodFor(state, residency);
   return {
     ...common,
-    method: methodFor(state, residency),
+    method:
+      idahoMonths !== undefined && method.method.kind === "apportioned_income"
+        ? { ...method, method: { ...method.method, creditRatio: idahoMonths / 12 } }
+        : method,
     otherStates: [],
     draft: { ...base, ...(residency === "nonresident" ? { state: "TX" } : {}), partYearStates: [home, entry] },
   };
@@ -182,10 +157,12 @@ function reciprocityVectors(states: ReadonlySet<FilingStateCode>): MultiStateVec
   );
 }
 
-export function generateMultiStateVectors(states: readonly FilingStateCode[] = CALCULATED_STATES): MultiStateVector[] {
+export function generateMultiStateVectors(states?: readonly FilingStateCode[]): MultiStateVector[] {
+  const legacyStates = (states ?? CALCULATED_STATES).filter((state) => CALCULATED_STATES.includes(state));
   return [
-    ...states.flatMap((state) => FILING_STATUSES.flatMap((status) => PROFILES.map((spec) => profileVector(state, status, spec)))),
-    ...reciprocityVectors(new Set(states)),
+    ...legacyStates.flatMap((state) => FILING_STATUSES.flatMap((status) => PROFILES.map((spec) => profileVector(state, status, spec)))),
+    ...reciprocityVectors(new Set(legacyStates)),
+    ...pairedVectors(states && new Set(states)),
   ];
 }
 
@@ -233,14 +210,16 @@ function expectedDollars(vector: MultiStateVector, rows: ReadonlyMap<string, Mul
   if (vector.exempt) return 0;
   const row = rows.get(vector.id);
   if (!row) return undefined;
-  if (vector.residency !== "full_year") return row.expected;
+  if (vector.residency !== "full_year" && !vector.reverseCredit) return row.expected;
   let credits = 0;
   for (const other of vector.otherStates) {
     const otherRow = rows.get(otherCaseId(vector, other.state));
     if (!otherRow) return undefined;
-    credits += Math.min(otherRow.expected, (row.expected * other.sourceCents) / vector.incomeCents);
+    credits += vector.reverseCredit
+      ? Math.min(row.expected, (otherRow.expected * vector.sourceCents) / vector.incomeCents)
+      : Math.min(otherRow.expected, (row.expected * other.sourceCents) / vector.incomeCents);
   }
-  return row.resident - credits;
+  return (vector.reverseCredit ? row.expected : row.resident) - credits;
 }
 
 const within = (delta: number) => Math.abs(delta) <= MULTI_STATE_TOLERANCE_DOLLARS;
@@ -301,7 +280,7 @@ export function classifyMultiState(
   });
   if (baselineReason) return { ...amounts, category: "inherited_baseline", reason: baselineReason };
   if (within(delta - (baselineDelta * vector.sourceCents) / vector.incomeCents)) {
-    return { ...amounts, category: "inherited_baseline", reason: "The full-year resident comparison differs by the same share" };
+    return { ...amounts, category: "inherited_baseline", reason: inheritedRatioCitation(state, residency) };
   }
   const defect = defects.find((entry) => entry.state === state && entry.residencies.some((value) => value === residency));
   if (defect) return { ...amounts, category: "reported_engine_defect", reason: `${defect.summary} (${defect.citation})` };

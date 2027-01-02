@@ -132,12 +132,29 @@ describe("amount evidence across statement precision levels", () => {
       [long, account],
     ]) {
       const result = await submit(rows);
-      expect(result.needs_review).toEqual([]);
+      expect(result.needs_review).toEqual([
+        expect.objectContaining({
+          pageNumber: rows.indexOf(account) + 1,
+          code: "box_total_mismatch",
+          message: expect.stringContaining("unresolved Form 8949 category"),
+        }),
+      ]);
       expect(result.draft.capitalLots).toHaveLength(1);
       expect(result.draft.capitalLots[0]).toMatchObject({ accountId: "****1234", term: "long", proceedsCents: 100040 });
     }
     const independent = await submit([{ ...account, term: "short" }, long]);
-    expect(independent.needs_review).toEqual([]);
+    expect(independent.needs_review).toEqual([
+      expect.objectContaining({
+        pageNumber: 1,
+        code: "box_total_mismatch",
+        message: expect.stringContaining("unresolved Form 8949 category"),
+      }),
+      expect.objectContaining({
+        pageNumber: 2,
+        code: "box_total_mismatch",
+        message: expect.stringContaining("unresolved Form 8949 category"),
+      }),
+    ]);
     expect(independent.draft.capitalLots.map((lot: { term: string }) => lot.term)).toEqual(["short", "long"]);
     const ambiguous = await submit([account, long, { ...long, term: "short" }]);
     expect(ambiguous.needs_review.map((entry: { pageNumber: number }) => entry.pageNumber)).toEqual([1, 2, 3]);
@@ -232,7 +249,14 @@ describe("amount evidence across statement precision levels", () => {
     expect(standalone.needs_review).toContainEqual(expect.objectContaining({ pageNumber: 1, code: "missing_cost_basis" }));
     const distinct = await submit([account, { ...box, accountLast4: "5678" }]);
     expect(distinct.draft.capitalLots.map((lot: { accountId: string }) => lot.accountId).sort()).toEqual(["****1234", "****5678"]);
-    expect(distinct.needs_review.map((item: { pageNumber: number }) => item.pageNumber)).toEqual([1]);
+    expect(distinct.needs_review).toEqual([
+      expect.objectContaining({ pageNumber: 1, code: "missing_cost_basis" }),
+      expect.objectContaining({
+        pageNumber: 1,
+        code: "box_total_mismatch",
+        message: expect.stringContaining("unresolved Form 8949 category"),
+      }),
+    ]);
   });
 
   it("reviews a conflicting unique scope but retains independently supported different activity", async () => {

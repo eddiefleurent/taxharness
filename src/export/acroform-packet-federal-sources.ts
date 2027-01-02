@@ -151,7 +151,7 @@ export const FEDERAL_FORM_SOURCES: readonly FormSource[] = [
   ...TAIL_SCHEDULES,
 ];
 
-export const FEDERAL_FORM_SOURCES_2026: readonly FormSource[] = [
+const FEDERAL_FORM_SOURCES_2026: readonly FormSource[] = [
   source("f1040", "Form 1040", FORM_1040_2026_FIELDS, [
     ["1z", "line1zTotalWages"],
     ["2a", "line2aTaxExemptInterest"],
@@ -185,9 +185,10 @@ export const FEDERAL_FORM_SOURCES_2026: readonly FormSource[] = [
     ["1a", "line1aExcessAptc"],
     ["2", "line2Amt"],
     ["4", "line4SelfEmploymentTax"],
-    ["11", "line11AdditionalMedicareSeTax", "line17bAdditionalMedicareWageTax"],
-    ["12", "line6NetInvestmentIncomeTax"],
-    ["13", "line17cUncollectedFicaTax"],
+    ["6", "line6NetInvestmentIncomeTax"],
+    ["11", "line11AdditionalMedicareSeTax"],
+    ["17b", "line17bAdditionalMedicareWageTax"],
+    ["17c", "line17cUncollectedFicaTax"],
     ["21", "line21TotalOtherTaxes"],
   ]),
   source("f1040s3", "Schedule 3", SCHEDULE_3_2026_FIELDS, [
@@ -201,3 +202,16 @@ export const FEDERAL_FORM_SOURCES_2026: readonly FormSource[] = [
   ]),
   ...TAIL_SCHEDULES_2026,
 ];
+
+export const FEDERAL_FORM_SOURCES_BY_YEAR: Readonly<Record<number, readonly FormSource[]>> = {
+  2025: FEDERAL_FORM_SOURCES,
+  2026: FEDERAL_FORM_SOURCES_2026,
+};
+
+export const REGISTERED_FEDERAL_SOURCE_YEARS: readonly number[] = Object.keys(FEDERAL_FORM_SOURCES_BY_YEAR)
+  .map(Number)
+  .sort((a, b) => a - b);
+
+export function federalFormSourcesForYear(taxYear: number): readonly FormSource[] {
+  return FEDERAL_FORM_SOURCES_BY_YEAR[taxYear] ?? FEDERAL_FORM_SOURCES;
+}

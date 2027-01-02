@@ -54,7 +54,7 @@ export function businessLossLimitationWarnings(
       warnings.push({
         code: "BUSINESS_LOSS_LIMITATION_REQUIRED",
         message: `Schedule F reports a net farm loss (${formatUsd(scheduleFNetProfitCents)}) while ${reasons.join(" and ")}. TaxHarness does not apply Form 8582/6198 loss limitations to Schedule F losses; compute the allowed loss before filing.`,
-        target: { section: "review-section-tech" },
+        target: { section: "review-section-json-fields" },
       });
     }
   }
@@ -71,7 +71,6 @@ function scheduleCPhoneLineWarnings(input: TaxReturnInput, includesSpouse: boole
     warnings.push({
       code: "SCHEDULE_C_PHONE_FIRST_LINE_REVIEW",
       message: `Schedule C business "${biz.businessName ?? biz.id ?? `#${index + 1}`}" deducts phone expenses with isSecondDedicatedLine set to false. Under IRC section 262(b), only the base rate of the first residential landline is nondeductible (cell phone, internet, and additional business charges are deductible); confirm the deduction excludes any first-landline base rate.`,
-      target: { section: "review-section-tech" },
     });
   });
   return warnings;

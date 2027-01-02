@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { hasOpenModal } from "../components/modal-isolation.js";
 
 function shouldDeferToNativeUndo(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -31,7 +32,7 @@ export function useHistoryShortcuts({
       const current = stateRef.current;
       if (!current.enabled || event.defaultPrevented || event.altKey) return;
       if (!event.metaKey && !event.ctrlKey) return;
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (hasOpenModal()) return;
       const key = event.key.toLowerCase();
       const isUndo = !event.shiftKey && key === "z";
       const isRedo = (event.shiftKey && key === "z") || (event.ctrlKey && !event.metaKey && !event.shiftKey && key === "y");

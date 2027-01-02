@@ -570,7 +570,7 @@ describe("DC EITC-with-children rates by year (2026-12-10 audit P1-10)", () => {
       expect(pyRow.refundCents).toBe(taxYear === 2025 ? 203_900 : 173_300);
       const childless = dcChildless(taxYear, 1_000_000);
       const childlessFull = calculateReturn(childless);
-      expect(lineAmount(childlessFull.state.lines, "27")).toBe(childlessFull.federal.earnedIncomeCreditCents);
+      expect(lineAmount(childlessFull.state.lines, "27")).toBe(64_900);
     }
   });
 

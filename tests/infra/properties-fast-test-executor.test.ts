@@ -20,6 +20,7 @@ import { eligible } from "../../scripts/verify/test-fast-eligibility.js";
 
 const root = mkdtempSync(join(tmpdir(), "taxharness-fast-executor-"));
 mkdirSync(join(root, "tests"));
+symlinkSync(join(process.cwd(), "tests", "setup-fast-check.ts"), join(root, "tests", "setup-fast-check.ts"));
 for (const entry of readdirSync(process.cwd())) {
   if (entry !== "tests" && entry !== ".git") symlinkSync(join(process.cwd(), entry), join(root, entry));
 }
@@ -62,6 +63,7 @@ function childEnv(): NodeJS.ProcessEnv {
   };
   delete env.TAXHARNESS_TEST_CACHE_MODE;
   delete env.TAXHARNESS_FORMAL_CACHE_MODE;
+  delete env.TAXHARNESS_FC_SEED;
   return env;
 }
 
