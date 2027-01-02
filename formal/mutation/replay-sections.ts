@@ -62,6 +62,8 @@ export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> =
   "extraForms.safeHarborCalculators": ["src/tax/core/safe-harbor-calculators.ts", "src/tax/core/line-math.ts"],
   "extraForms.section501c18d": ["src/tax/core/section-501c18d.ts", "src/tax/core/line-math.ts"],
   "extraForms.form1099rHelpers": ["src/tax/core/form-1099r-helpers.ts"],
+  "extraForms.form8962Helpers": ["src/tax/core/form-8962-helpers.ts"],
+  "extraForms.healthGivingCalculators": ["src/tax/core/health-giving-calculators.ts"],
   "extraForms.w2LocalWithholding": ["src/tax/core/w2-local-withholding.ts"],
   "extraForms.form1040Balance": ["src/tax/form-1040-balance.ts"],
   "extraForms.form8962Merge": ["src/tax/form-8962-merge.ts"],

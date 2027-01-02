@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { calculateEarnedIncomeCredit } from "../../src/tax/core/eic.js";
 import { computeForm2441RatePercent } from "../../src/tax/core/form-2441.js";
 import { calculateForm8962, Form8962InputSchema } from "../../src/tax/core/form-8962.js";
-import { applicableFigureBpsFor } from "../../src/tax/core/form-8962-params.js";
+import { applicableFigureBpsFor } from "../../src/tax/core/form-8962-helpers.js";
 import { makeLineMath } from "../../src/tax/core/line-math.js";
 import { taxParamsFor } from "../../src/tax/core/params.js";
 import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";

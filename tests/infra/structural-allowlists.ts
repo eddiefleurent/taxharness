@@ -255,7 +255,9 @@ const EXPOSED_ENTRIES: readonly [string, string][] = [
         form-8889.ts
         box14-ny.ts
         form-8962.ts
+        form-8962-helpers.ts
         form-1099r-helpers.ts
+        health-giving-calculators.ts
         safe-harbor-calculators.ts
         section-501c18d.ts
         w2-box12-evidence.ts

@@ -75,6 +75,8 @@ export const AST_CHECK_KILL_CEILINGS: Readonly<Record<string, number>> = {
   "src/tax/core/safe-harbor-calculators.ts": 0,
   "src/tax/core/section-501c18d.ts": 0,
   "src/tax/core/form-1099r-helpers.ts": 0,
+  "src/tax/core/form-8962-helpers.ts": 0,
+  "src/tax/core/health-giving-calculators.ts": 0,
   "src/tax/core/w2-local-withholding.ts": 0,
   "src/tax/form-1040-balance.ts": 0,
   "src/tax/form-8962-merge.ts": 0,
