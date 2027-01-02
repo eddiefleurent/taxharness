@@ -15,30 +15,22 @@ const OMITTED_LIST_KEYS = new Set([
   "format",
   "examples",
 ]);
-export const SCHEMA_DESCRIPTION_TOOLS: ReadonlySet<string> = new Set([
-  "taxharness_template",
-  "taxharness_cross_check",
-  "taxharness_filing_packet",
-  "taxharness_workspace_open",
-  "taxharness_workspace_patch",
-]);
 
-function withoutSchemaDefaults(value: unknown, keepOpenHints: boolean, stripDescriptions = false): unknown {
-  if (Array.isArray(value)) return value.map((item) => withoutSchemaDefaults(item, keepOpenHints, stripDescriptions));
+function withoutSchemaDefaults(value: unknown, keepOpenHints: boolean): unknown {
+  if (Array.isArray(value)) return value.map((item) => withoutSchemaDefaults(item, keepOpenHints));
   if (!isPlainRecord(value)) return value;
   const out: Record<string, unknown> = {};
   for (const [key, child] of Object.entries(value)) {
     if (key === "additionalProperties" && child === true && !(keepOpenHints && isPlainRecord(value.properties))) continue;
     if (key === "required" && Array.isArray(child) && child.length === 0) continue;
     if (keepOpenHints && OMITTED_LIST_KEYS.has(key)) continue;
-    if (stripDescriptions && key === "description") continue;
-    out[key] = withoutSchemaDefaults(child, keepOpenHints, stripDescriptions);
+    out[key] = withoutSchemaDefaults(child, keepOpenHints);
   }
   return out;
 }
 
-function compactSchema(schema: Record<string, unknown>, keepOpenHints: boolean, stripDescriptions = false): Record<string, unknown> {
-  const compacted = withoutSchemaDefaults(schema, keepOpenHints, stripDescriptions);
+function compactSchema(schema: Record<string, unknown>, keepOpenHints: boolean): Record<string, unknown> {
+  const compacted = withoutSchemaDefaults(schema, keepOpenHints);
   return isPlainRecord(compacted) ? compacted : schema;
 }
 
@@ -73,7 +65,7 @@ export function compactToolDefinitions(tools: readonly McpToolDefinition[]): Mcp
     const outputSchema = rawOutput ? compactOutputSchema(rawOutput) : undefined;
     return {
       ...tool,
-      inputSchema: compactSchema(tool.inputSchema, true, !SCHEMA_DESCRIPTION_TOOLS.has(tool.name)),
+      inputSchema: compactSchema(tool.inputSchema, true),
       ...(outputSchema && { outputSchema }),
       annotations: compactAnnotations(tool.annotations),
     };

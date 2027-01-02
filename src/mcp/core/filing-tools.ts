@@ -92,7 +92,7 @@ function stateBalanceShapeError(external: z.output<typeof ExternalReturnTotalsSc
 const EXTERNAL_INPUT_SCHEMA = {
   type: "object",
   description:
-    "Federal refundOrOwedCents is +refund/-owed. State accepts signed refundOrOwedCents or refundCents+amountOwedCents (both), converted as refundCents - amountOwedCents.",
+    "Federal refundOrOwedCents (+refund/-owed); state accepts refundOrOwedCents or refundCents+amountOwedCents (refundCents - amountOwedCents)",
   properties: {
     federal: {
       type: "object",

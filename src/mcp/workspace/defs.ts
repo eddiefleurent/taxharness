@@ -214,25 +214,10 @@ export const WORKSPACE_TOOLS: readonly McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       properties: {
-        workspace: {
-          type: "string",
-          description:
-            "Target workspace to create for the new tax year: a new standalone workspace id, or a new hub return label when the source is in the Returns Hub. Pass only one target name.",
-        },
-        targetWorkspace: {
-          type: "string",
-          description:
-            "Alias for workspace: the target workspace to create for the new tax year. Pass only one target name; do not pass both workspace and targetWorkspace.",
-        },
-        rollForwardFrom: {
-          type: "string",
-          description: "Existing source workspace id to roll forward FROM, usually the prior-year return. Pass only one source name.",
-        },
-        sourceWorkspace: {
-          type: "string",
-          description:
-            "Alias for rollForwardFrom: the existing source workspace id to roll forward FROM. Pass only one source name; do not pass both rollForwardFrom and sourceWorkspace.",
-        },
+        workspace: { type: "string", description: "New target workspace id or hub label (pass one target)" },
+        targetWorkspace: { type: "string", description: "Alias for workspace: new target to create" },
+        rollForwardFrom: { type: "string", description: "Existing prior-year source workspace id (pass one source)" },
+        sourceWorkspace: { type: "string", description: "Alias for rollForwardFrom: existing source workspace id" },
         intent: INTENT_SCHEMA_PROPERTY,
       },
       allOf: [

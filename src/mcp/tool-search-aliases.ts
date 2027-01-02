@@ -11,6 +11,7 @@ import {
   SCHEDULE_ALIASES,
 } from "./tool-search-aliases-forms.js";
 import { OBBB_DEDUCTION_ALIASES, OBBB_EXPLAIN_ALIASES } from "./tool-search-aliases-obbb.js";
+import { SCENARIO_PLAN_ALIASES } from "./tool-search-aliases-planning.js";
 
 export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   taxharness_workspace_open: ["create workspace", "new workspace", "set up workspace", "setup workspace"],
@@ -265,42 +266,7 @@ export const TOOL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = 
     ...FAMILY_CREDITS_DEDUCTIONS_CONCEPTS,
   ],
   taxharness_diff_returns: ["compare", "comparison", "what if", "scenario", "versus", "vs", "before after"],
-  taxharness_scenario_plan: [
-    "scenario",
-    "scenarios",
-    "scenario plan",
-    "what if",
-    "what-if",
-    "roth conversion",
-    "roth",
-    "capital gain harvest",
-    "gain harvest",
-    "tax loss harvest",
-    "harvest",
-    "401k",
-    "traditional ira",
-    "hsa contribution",
-    "charitable gift",
-    "mfj vs mfs",
-    "mfs vs mfj",
-    "filing status compare",
-    "marginal rate",
-    "marginal effective rate",
-    "tax cliff",
-    "cliff",
-    "cliffs",
-    "phaseout",
-    "headroom",
-    "niit",
-    "irmaa",
-    "salt phaseout",
-    "ctc phaseout",
-    "qbi threshold",
-    "ltcg bracket",
-    "eitc cliff",
-    "obbb phaseout",
-    "tax planning",
-  ],
+  taxharness_scenario_plan: SCENARIO_PLAN_ALIASES,
 };
 
 export const INTENT_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
