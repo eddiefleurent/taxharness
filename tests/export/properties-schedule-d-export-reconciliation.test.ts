@@ -243,9 +243,9 @@ describe("property: Schedule D export and Form 8824 Rev. Proc. 2005-14 reconcili
     const plan = buildFilingPlan(input, result);
     const capSection = plan.sections.find((s) => s.id === "capital_gains");
     expect(capSection?.present).toBe(true);
-    expect(capSection?.items.find((item) => item.label === "Box C (1 lots) Proceeds")?.amountCents).toBe(d(7_000));
+    expect(capSection?.items.find((item) => item.label === "Box C (1 lot) Proceeds")?.amountCents).toBe(d(7_000));
     expect(capSection?.items.find((item) => item.label === "Box C Net gain/(loss)")?.amountCents).toBe(d(7_000));
-    expect(capSection?.items.find((item) => item.label === "Box F (1 lots) Proceeds")?.amountCents).toBe(d(6_500));
+    expect(capSection?.items.find((item) => item.label === "Box F (1 lot) Proceeds")?.amountCents).toBe(d(6_500));
     expect(capSection?.items.find((item) => item.label === "Box F Net gain/(loss)")?.amountCents).toBe(d(6_500));
 
     const preview = mirrorGroups(result, input).find((g) => g.form === "Form 8949");

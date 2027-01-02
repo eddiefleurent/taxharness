@@ -102,7 +102,9 @@ export function buildFilingTransferSheet(
   const charitableLine = f1040Lines.nonItemizerCharitable;
   for (const { kind, line, cents } of form1040DeductionLines(f)) {
     if (cents === 0) continue;
-    if (kind === "qbi") f1040(line, "Qualified business income deduction (Form 8995)", cents);
+    if (kind === "qbi") {
+      f1040(line, `Qualified business income deduction (${f.qbiAboveThreshold ? "Form 8995-A" : "Form 8995"})`, cents);
+    }
     if (kind === "nonItemizerCharitable") f1040(line, "Charitable contributions deduction for non-itemizers", cents);
     if (kind !== "scheduleOneA") continue;
     f1040(`${line} (Sch 1-A)`, "Additional deductions (Schedule 1-A)", cents);
