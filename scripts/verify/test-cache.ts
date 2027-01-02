@@ -6,21 +6,23 @@ import path from "node:path";
 import { z } from "zod";
 import { resolveTestCacheMode } from "./cache-mode.js";
 import { resolveNodeVersion } from "./runtime-version.js";
+import { resolveRelative, scanSpecifiers } from "./test-cache-imports.js";
 
-export const TEST_CACHE_SCHEMA_VERSION = "test-cache-v1";
+export const TEST_CACHE_SCHEMA_VERSION = "test-cache-v2";
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".mjs", ".jsx", ".json"] as const;
 const CACHE_SCOPE = z
   .object({
     skipNames: z.array(z.string()),
     rootDocFiles: z.array(z.string()),
     globalDirs: z.array(z.string()),
+    globalFiles: z.array(z.string()),
     conditionalTreeDirs: z.array(z.string()),
   })
   .parse(JSON.parse(readFileSync(new URL("../../config/test-cache-scope.json", import.meta.url), "utf8")));
 const SKIP_NAMES = new Set(CACHE_SCOPE.skipNames);
 const ROOT_DOC_FILES = new Set(CACHE_SCOPE.rootDocFiles);
 const GLOBAL_DIRS = CACHE_SCOPE.globalDirs;
+const GLOBAL_FILES = CACHE_SCOPE.globalFiles;
 const referencePattern = (dir: string): RegExp => new RegExp(`["'\`](?:\\.\\.?/|/)*${dir}(?:/|["'\`])`);
 const rootFilePattern = (file: string): RegExp => new RegExp(`["'\`](?:\\.\\.?/|/)*${file.replace(".", "\\.")}["'\`]`);
 const CONDITIONAL_TREES: ReadonlyArray<{ dir: string; pattern: RegExp; file?: true }> = [
@@ -59,51 +61,7 @@ interface TestCacheEntry {
 
 type Hasher = (abs: string) => string;
 
-interface Transpiler {
-  scanImports(code: string): Array<{ path: string }>;
-}
-
-declare const Bun: { version?: string; Transpiler: new (options: { loader: string }) => Transpiler } | undefined;
-function transpilerFor(loader: "ts" | "tsx"): Transpiler | null {
-  const bun = typeof Bun === "undefined" ? undefined : Bun;
-  return bun ? new bun.Transpiler({ loader }) : null;
-}
-
-const STATIC_IMPORT_RE =
-  /(?:^|[\s;])(?:import|export)\s+(?:type\s+)?(?:[^;'"]*?\s+from\s+)?["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
-
-function scanSpecifiers(file: string, source: string): string[] {
-  const transpiler = /\.[cm]?[jt]sx?$/.test(file) ? transpilerFor(file.endsWith("x") ? "tsx" : "ts") : null;
-  const found = new Set<string>();
-  if (transpiler) {
-    try {
-      for (const entry of transpiler.scanImports(source)) found.add(entry.path);
-    } catch {
-      found.add("\0unparsed");
-    }
-  }
-  for (const match of source.matchAll(STATIC_IMPORT_RE)) {
-    const specifier = match[1] ?? match[2];
-    if (specifier) found.add(specifier);
-  }
-  return [...found];
-}
-
-function resolveRelative(fromFile: string, specifier: string): string | null {
-  const clean = specifier.replace(/\?.*$/, "");
-  if (!clean.startsWith(".")) return null;
-  const raw = path.resolve(path.dirname(fromFile), clean);
-  const stripped = raw.replace(/\.(?:js|mjs|cjs|jsx|ts|tsx|mts)$/, "");
-  const candidates = [
-    raw,
-    ...SOURCE_EXTENSIONS.map((ext) => `${stripped}${ext}`),
-    ...SOURCE_EXTENSIONS.map((ext) => path.join(stripped, `index${ext}`)),
-  ];
-  for (const candidate of candidates) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
-  }
-  return null;
-}
+declare const Bun: { version?: string } | undefined;
 
 function walkFiles(dir: string, out: string[], filter: (abs: string) => boolean = () => true): void {
   if (!existsSync(dir)) return;
@@ -196,6 +154,7 @@ export function computeTestKeys(testFiles: readonly string[], options: TestCache
     if (!SKIP_NAMES.has(entry) && !ROOT_DOC_FILES.has(entry) && existsSync(abs) && statSync(abs).isFile()) globalFiles.push(abs);
   }
   for (const dir of GLOBAL_DIRS) walkFiles(path.join(cwd, dir), globalFiles, (abs) => !isTestFile(abs));
+  for (const file of GLOBAL_FILES) globalFiles.push(path.join(cwd, file));
   const runtime = [
     TEST_CACHE_SCHEMA_VERSION,
     `runner:${options.runner ?? "vitest"}`,

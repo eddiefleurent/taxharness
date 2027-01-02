@@ -49,7 +49,13 @@ export function runBunFastLane(
   const env = Object.fromEntries(Object.entries(sourceEnv).filter(([key]) => key !== "GITHUB_ACTIONS"));
   const failOnStderr = options.failOnStderr ?? true;
   const stdoutStream = options.stdoutStream ?? process.stderr;
-  const args = ["test", "--dots", `--timeout=${TEST_TIMEOUT_MS}`, ...files.map((file) => `./${file}`)];
+  const args = [
+    "test",
+    "--dots",
+    `--timeout=${TEST_TIMEOUT_MS}`,
+    "--preload=./tests/setup-fast-check.ts",
+    ...files.map((file) => `./${file}`),
+  ];
   return new Promise((done) => {
     const child = spawn(resolveBunExecutable(sourceEnv), args, { cwd: options.cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";

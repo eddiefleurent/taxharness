@@ -2,6 +2,7 @@
   "skipNames": ["node_modules", ".git", ".venv", "__pycache__", ".ruff_cache", "reports"],
   "rootDocFiles": ["README.md", "AGENTS.md", "LICENSE"],
   "globalDirs": [".github", ".githooks", "assets", "config", "data", "skills"],
+  "globalFiles": ["tests/setup-fast-check.ts"],
   "conditionalTreeDirs": [
     ".agents",
     "src",
