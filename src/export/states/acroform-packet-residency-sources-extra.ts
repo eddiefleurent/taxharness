@@ -1,6 +1,7 @@
 import { type Fields, type FormSource, type LineSpec, partYearWhen, state } from "../acroform-packet-source-kit.js";
 import { RESIDENCY_MARKERS } from "./acroform-packet-state-sources.js";
 import { VT_IN111_FIELDS } from "./de-vt-field-maps.js";
+import { hiN15FieldsForYear } from "./hi-n15-fields.js";
 import { ME_1040ME_FIELDS } from "./me-mo-field-maps.js";
 import { ND_ND1_FIELDS } from "./nd-ri-field-maps.js";
 import { AR_AR1000NR_FIELDS, MS_80205_CHECKBOXES, MS_80205_FIELDS } from "./pynr-ar-ms-field-maps.js";
@@ -15,6 +16,14 @@ function partYear<T extends Fields>(
   signature: readonly string[] = [],
 ): FormSource {
   return state(code, key, fields, lines, { residency: partYearWhen(RESIDENCY_MARKERS[key]), signature });
+}
+
+export function hiN15Source(taxYear: number): FormSource {
+  return state("HI", "hi_n15", hiN15FieldsForYear(taxYear), [
+    ["35B", "agiColB"],
+    [taxYear === 2026 ? "45" : "43", "taxableIncome43"],
+    ["Tax", "balance53"],
+  ]);
 }
 
 export const RESIDENCY_FORM_SOURCES_EXTRA: readonly FormSource[] = [

@@ -12,7 +12,8 @@
     "MT": { "fullYear": "Form 2", "partYear": "Form 2 (Schedule II)", "nonresident": "Form 2 (Schedule II)" },
     "AR": { "fullYear": "AR1000F", "partYear": "AR1000NR", "nonresident": "AR1000NR" },
     "GA": { "fullYear": "Form 500", "partYear": "Form 500 (Schedule 3)", "nonresident": "Form 500 (Schedule 3)" },
-    "OH": { "fullYear": "IT 1040", "partYear": "IT 1040 + Schedule IT NRC", "nonresident": "IT 1040 + Schedule IT NRC" }
+    "OH": { "fullYear": "IT 1040", "partYear": "IT 1040 + Schedule IT NRC", "nonresident": "IT 1040 + Schedule IT NRC" },
+    "HI": { "fullYear": "N-11", "partYear": "N-15", "nonresident": "N-15" }
   },
   "federal": {
     "core": {
@@ -103,7 +104,8 @@
       "ar_ar1000nr": "AR",
       "ga_500": "GA",
       "oh_it1040": "OH",
-      "oh_itnrc": "OH"
+      "oh_itnrc": "OH",
+      "hi_n15": "HI"
     },
     "creditSchedules": {},
     "amendment": {
@@ -142,7 +144,8 @@
         "ar_ar1000nr",
         "ga_500",
         "oh_it1040",
-        "oh_itnrc"
+        "oh_itnrc",
+        "hi_n15"
       ]
     }
   },
@@ -713,6 +716,13 @@
       "category": "state_official",
       "url": "https://forms.tax.ohio.gov/forms/ohio_individual/individual/2026/itnrc-fi.pdf",
       "sha256": "0e1e0ac26495d4faa2c3222575e7e4ff93c390166e23a3d3ca951080ea219beb"
+    },
+    "hi_n15": {
+      "file": "states/hi_n15.pdf",
+      "jurisdiction": "HI",
+      "category": "state_official",
+      "url": "https://files.hawaii.gov/tax/forms/2026/n15_f.pdf",
+      "sha256": "f59f9f51a182746b31e6479448b0fb32f1beb706e886d347b0d90e75c0423e57"
     }
   }
 }

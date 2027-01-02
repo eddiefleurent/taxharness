@@ -11,6 +11,7 @@ import {
   roundCents,
 } from "../reconcile/runtime-reconcile-shared.js";
 import { MD_505_2026_FIELD_OVERRIDES, MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
+import { hiN15Field2026 } from "./hi-n15-fields.js";
 import { MD_502_2026_FIELD_OVERRIDES, MD_502_FIELDS } from "./md-502-field-map.js";
 import { mtForm2FieldsForYear } from "./mt-form2-field-map.js";
 import { ohScheduleField2026 } from "./oh-schedule-lines.js";
@@ -156,6 +157,19 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
 
 function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: number): StateReconciliationDescriptor {
   const is2026OrLater = (taxYear ?? 2025) >= 2026;
+  if (spec.key === "hi_n15" && taxYear === 2026) {
+    const rename = (ref: StateFieldRef): StateFieldRef => (typeof ref === "string" ? hiN15Field2026(ref) : ref);
+    return {
+      ...spec.reconcile,
+      fields: spec.reconcile.fields?.map((check) => ({ ...check, field: hiN15Field2026(check.field) })),
+      arithmetic: spec.reconcile.arithmetic?.map((check) => ({
+        ...check,
+        add: check.add.map(rename),
+        subtract: check.subtract?.map(rename),
+        equals: typeof check.equals === "string" ? hiN15Field2026(check.equals) : check.equals,
+      })),
+    };
+  }
   if (spec.key === "oh_it1040" && is2026OrLater) {
     return { ...spec.reconcile, fields: spec.reconcile.fields?.map((check) => ({ ...check, field: ohScheduleField2026(check.field) })) };
   }

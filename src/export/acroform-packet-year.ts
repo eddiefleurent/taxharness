@@ -6,6 +6,7 @@ import type { BoundedAcroFormIndex } from "./pdf/pdf-acroform-structure.js";
 
 const REVISION_DATE = /\brev(?:ised|ision)?\b[\s.:]*(?:[a-z]+\.?\s+|\d{1,2}[-/])(?:19|20)\d{2}\b/gi;
 const TITLE_YEAR = /(?<!\d)(?:19|20)\d{2}(?!\d)/g;
+const HI_N15_TITLE = /^N-15 Rev\. (202[56]) NonResident and Part-Year Resident Income Tax Return$/i;
 
 const ALL_FEDERAL_SOURCES: readonly FormSource[] = REGISTERED_ACROFORM_YEARS.flatMap(
   (year) => acroFormYearPipeline(year).federalFormSources,
@@ -65,6 +66,8 @@ function probeRegisteredTaxYear(index: BoundedAcroFormIndex): number | undefined
 
 export function resolvePacketTaxYear(title: string, index: BoundedAcroFormIndex, explicitTaxYear?: number): number | undefined {
   if (explicitTaxYear !== undefined) return explicitTaxYear;
+  const hiN15Year = HI_N15_TITLE.exec(title)?.[1];
+  if (hiN15Year) return Number(hiN15Year);
   const declaredYears = [...title.replace(REVISION_DATE, " ").matchAll(TITLE_YEAR)].map((match) => Number(match[0]));
   if (declaredYears.length > 0) return declaredYears.find((year) => TaxYearSchema.safeParse(year).success);
   return probeRegisteredTaxYear(index);

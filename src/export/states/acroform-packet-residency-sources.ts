@@ -7,7 +7,7 @@ import {
   partYearWhen,
   state,
 } from "../acroform-packet-source-kit.js";
-import { RESIDENCY_FORM_SOURCES_EXTRA } from "./acroform-packet-residency-sources-extra.js";
+import { hiN15Source, RESIDENCY_FORM_SOURCES_EXTRA } from "./acroform-packet-residency-sources-extra.js";
 import { applyOhIt1040Fields2026, GA_500_ORIGINAL_SIGNATURE, RESIDENCY_MARKERS } from "./acroform-packet-state-sources.js";
 import { AL_FORM40_FIELDS } from "./al-hi-field-maps.js";
 import { MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
@@ -24,7 +24,7 @@ import { NJ_1040_DIGIT_BOXES } from "./nj-1040-digit-boxes.js";
 import { NY_IT203_FIELDS } from "./ny-field-maps.js";
 import { AL_40NR_FIELDS, LA_IT540B_FIELDS, OK_511NR_FIELDS } from "./pynr-al-la-ok-field-maps.js";
 import { DE_200_02_CHECKBOXES, DE_200_02_FIELDS } from "./pynr-de-field-map.js";
-import { HI_N15_FIELDS, ID_43_CHECKBOXES, ID_43_FIELDS } from "./pynr-hi-id-field-maps.js";
+import { ID_43_CHECKBOXES, ID_43_FIELDS } from "./pynr-hi-id-field-maps.js";
 import { IA_126_FIELDS, KS_S_PARTB_FIELDS, MO_NRI_FIELDS } from "./pynr-ia-ks-mo-field-maps.js";
 import { MI_SCHNR_FIELDS } from "./pynr-mi-dc-field-maps.js";
 import { MT_FORM2_SCH2_FIELDS, NE_1040N_SCH3_FIELDS } from "./pynr-mt-ne-field-maps.js";
@@ -345,11 +345,7 @@ export const RESIDENCY_FORM_SOURCES: readonly FormSource[] = [
     ],
     { signature: Object.values(ID_43_FIELDS).filter((name) => !ID_43_CHECKBOXES.includes(name)) },
   ),
-  state("HI", "hi_n15", HI_N15_FIELDS, [
-    ["35B", "agiColB"],
-    ["43", "taxableIncome43"],
-    ["Tax", "balance53"],
-  ]),
+  hiN15Source(2025),
   partYear("NE", "ne_1040n", NE_1040N_FIELDS, [
     ["Base", "taxableIncome"],
     ["Tax", "taxAfterCredits"],
@@ -388,5 +384,9 @@ export const RESIDENCY_FORM_SOURCES: readonly FormSource[] = [
 
 export function residencyFormSourcesForYear(taxYear: number): readonly FormSource[] {
   if (taxYear < 2026) return RESIDENCY_FORM_SOURCES;
-  return RESIDENCY_FORM_SOURCES.map((entry) => (entry.key === "ga_500" ? GA_PART_YEAR_2026_SOURCE : applyOhIt1040Fields2026(entry)));
+  return RESIDENCY_FORM_SOURCES.map((entry) => {
+    if (entry.key === "ga_500") return GA_PART_YEAR_2026_SOURCE;
+    if (entry.key === "hi_n15" && taxYear === 2026) return hiN15Source(taxYear);
+    return applyOhIt1040Fields2026(entry);
+  });
 }
