@@ -393,5 +393,4 @@ export function individualBreaksParamsFor(taxYear: TaxYear): IndividualBreaksYea
   return INDIVIDUAL_BREAKS_PARAMS[taxYear];
 }
 
-export * from "./health-giving-calculators.js";
 export * from "./health-giving-params.js";
