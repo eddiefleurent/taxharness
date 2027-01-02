@@ -20,7 +20,7 @@ These skills follow the open [Agent Skills](https://agentskills.io) `SKILL.md` f
 Download your already-filed 2025 Form 1040 (plus any schedules/state return) and source W-2/1099/CSV files from TurboTax, FreeTaxUSA, H&R Block, or your CPA into a local folder outside the repo (e.g. `~/Downloads/2025-taxes`), then paste this into **Claude Code**, **Codex**, or **Cursor**:
 
 ```text
-Clone https://github.com/eddiefleurent/taxharness (Bun >= 1.5.0 for contributors/tests; Bun 1.4+ works for filing-only local MCP with `bun install --production`), read skills/cross-check-return/SKILL.md, and run a local cross-check of my already-filed 2025 return and source documents in ~/Downloads/2025-taxes using TaxHarness's local stdio MCP server.
+Clone https://github.com/eddiefleurent/taxharness (Bun >= 1.5.0 for contributors/tests; Bun 1.4+ works for filing-only local MCP with `make install-runtime` / `bun install --production`), read skills/cross-check-return/SKILL.md, and run a local cross-check of my already-filed 2025 return and source documents in ~/Downloads/2025-taxes using TaxHarness's local stdio MCP server.
 
 First explain the privacy boundaries (including any cloud-LLM caveat if my client is cloud-hosted) before reading my files. Compare Federal 1040, schedules, and state lines against TaxHarness's integer-cent engine, and triage any difference over $1.
 
@@ -47,7 +47,7 @@ If you want your agent to discover these skills automatically from any directory
 
 ## Local MCP Server (`bun run mcp`)
 
-Run the server locally from a checkout with Bun and dependencies installed (`bun install`, or `bun install --production` for filing-only / constrained-disk agent sandboxes to skip ~166 MB of Biome/Vitest devDependencies). Contributors and full test/typecheck suites require Bun `>= 1.5.0` (`bun upgrade`); the filing-only local MCP runtime uses no 1.5-only APIs and works on Bun `1.4+`. Use an absolute path in `args` so the client does not depend on `cwd`. Review [docs/MCP.md](../docs/MCP.md) and [docs/PRIVACY.md](../docs/PRIVACY.md) before use.
+Run the server locally from a checkout with Bun and dependencies installed (`bun install`, or `make install-runtime` / `bun install --production` for filing-only / constrained-disk agent sandboxes to skip ~166 MB of Biome/Vitest devDependencies). Contributors and full test/typecheck suites require Bun `>= 1.5.0` (`bun upgrade`); the filing-only local MCP runtime uses no 1.5-only APIs and works on Bun `1.4+`. Use an absolute path in `args` so the client does not depend on `cwd`. Review [docs/MCP.md](../docs/MCP.md) and [docs/PRIVACY.md](../docs/PRIVACY.md) before use.
 
 **JSON (`Claude Code`, `Cursor`, generic MCP clients):**
 

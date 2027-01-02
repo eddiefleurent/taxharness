@@ -14,7 +14,7 @@ Follow these steps to run a privacy-first verification of an already-filed US ta
    git clone https://github.com/eddiefleurent/taxharness.git
    cd taxharness
    bun install              # contributors, tests, and local UI
-   # bun install --production   # filing-only / constrained-disk sandboxes (skips ~166 MB of Biome/Vitest devDependencies)
+   # make install-runtime   # or `bun install --production` (skips ~166 MB of Biome/Vitest devDependencies)
    ```
 2. **Local stdio MCP compact mode:** `bun run mcp` (`src/mcp/server.ts`) exposes **38 tools** across compact discovery mode by default — `tools/list` lists only `taxharness_tool_search`, `taxharness_tool_call`, and `taxharness_code_execute`. Search schemas with `taxharness_tool_search`, run any tool by exact name via `taxharness_tool_call` (or call it directly), or start `bun run mcp:full` (`--tool-mode=full`) to list all 38 up front.
 3. **Explain the privacy boundaries BEFORE reading any real tax files** (point users to `LICENSE`, `docs/PRIVACY.md`, and `docs/MCP.md`):
@@ -36,7 +36,7 @@ Ask the user to place their already-filed return and source documents in a local
 ### Step A — Build the Return from Source Documents (Not from the Filed 1040)
 
 1. Open a local workspace with `taxharness_workspace_open`, passing explicit `taxYear`, `filingStatus`, `state`, and (if explicitly overriding) `roundingMode: "wholeDollar"`.
-   - *Note:* Blank drafts already open in `roundingMode: "wholeDollar"` by default (matching `taxharness://guides/workspace` in `src/mcp/core/resources.ts`). Only a draft explicitly opened with or rolled forward in `roundingMode: "cents"` produces a `CENTS_ESTIMATE` blocker and false $1–$25+ Line 16 mismatches against an IRS Tax Table whole-dollar Form 1040.
+   - *Note:* Blank drafts default to `roundingMode: "wholeDollar"` (matching `taxharness://guides/workspace` in `src/mcp/core/resources.ts`). Drafts opened with `rollForwardFromPacket` (and no explicit `roundingMode`) default to `cents`, so those — and any draft explicitly set to `cents` — must be switched to `wholeDollar` before filing export to avoid a `CENTS_ESTIMATE` blocker and false $1–$25+ Line 16 mismatches against an IRS Tax Table whole-dollar Form 1040.
 2. Ingest structured files (`CSV`, `XLS`/`XLSX`, `TXF`, `JSON`) with `taxharness_ingest_files` (zero network calls) bound to the workspace.
 3. For unstructured PDFs/images:
    - Read `taxharness://guides/extraction-records`.

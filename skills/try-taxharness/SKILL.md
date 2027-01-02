@@ -15,7 +15,7 @@ Follow these steps to help a first-time user install TaxHarness locally, verify 
    git clone https://github.com/eddiefleurent/taxharness.git
    cd taxharness
    bun install              # contributors, tests, and local UI
-   # bun install --production   # filing-only / constrained-disk sandboxes (skips ~166 MB of Biome/Vitest devDependencies)
+   # make install-runtime   # or `bun install --production` (skips ~166 MB of Biome/Vitest devDependencies)
    ```
 3. Confirm that **no hosted account, cloud database, or API key is required** for manual entry, sample returns, structured CSV/TXF/Excel imports, local MCP, or cross-checks. Only if the user also wants filled official 2025 IRS/state AcroForm PDFs, run a scoped fetch such as `make fetch-forms YEAR=2025 STATE=<CODE>` (or `STATE=none` for federal-only) instead of downloading all years and all states by default.
 

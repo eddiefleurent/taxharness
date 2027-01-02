@@ -47,7 +47,7 @@ Use [Bun](https://bun.sh/) `1.5.0` or newer (`bun upgrade`) for contributing and
 git clone https://github.com/eddiefleurent/taxharness.git
 cd taxharness
 bun install              # contributors, tests, and local UI
-# bun install --production   # filing-only / constrained-disk sandboxes (skips ~166 MB of Biome/Vitest devDependencies)
+# make install-runtime   # or `bun install --production` (skips ~166 MB of Biome/Vitest devDependencies)
 ```
 
 <details>

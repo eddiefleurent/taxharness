@@ -2,14 +2,14 @@ import { mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { buildCarryforwardExport } from "../../workspace/carryforward.js";
 import { serializeWorkspaceConfirmations } from "../../workspace/confirmations.js";
-import { errorCode, validateOutputDir } from "../../workspace/fs-safe.js";
+import { validateOutputDir } from "../../workspace/fs-safe.js";
 import type { ReturnOptions } from "../../workspace/return-options.js";
 import { SNAPSHOT_FORMAT, SNAPSHOT_VERSION, serializeSnapshot, snapshotFilename } from "../../workspace/return-snapshot.js";
 import { snapshotArchiveFieldsFromSidecar } from "../../workspace/snapshot-restore.js";
 import { carryForwardProvenance } from "../../workspace/submitted-provenance.js";
 import type { McpToolCallResult } from "../core/protocol.js";
 import { toolResult } from "../core/result.js";
-import { validateLocalFilePath, writeBytesExclusive } from "../io/local-fs.js";
+import { formatWriteError, validateLocalFilePath, writeBytesExclusive } from "../io/local-fs.js";
 import { loadWorkspaceState } from "./binding.js";
 import { evaluateWorkspaceInput } from "./eval.js";
 import { branchSidecarEntries } from "./extraction-review.js";
@@ -21,12 +21,11 @@ function fail(error: string, extra: Record<string, unknown> = {}): McpToolCallRe
 }
 
 export function sanitizeExportWriteError(err: unknown): string {
-  const code = errorCode(err);
-  if (code === "EEXIST") return "Output file already exists; refusing to overwrite.";
-  if (code === "ENOENT") return "Parent directory does not exist for outputPath.";
-  if (code === "ELOOP") return "Symlink rejected while writing export file.";
-  if (code === "EACCES" || code === "EPERM") return "Permission denied writing export file.";
-  return "Failed to write export file.";
+  return formatWriteError(err, {
+    target: "export file",
+    existsHint: "Output file already exists; refusing to overwrite.",
+    fallback: "Failed to write export file.",
+  });
 }
 
 export function resolveExportTarget(
