@@ -143,6 +143,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/continuity_credits.py": "full-suite",
   "formal/z3/core_federal_sync_tasks.py": "full-suite",
   "formal/z3/coverage_ratchet.py": "full-suite",
+  "formal/z3/coverage_ratchet_allowlist.py": "full-suite",
   "formal/z3/coverage_ratchet_direct.py": "full-suite",
   "formal/z3/coverage_ratchet_map.py": "full-suite",
   "formal/z3/coverage_ratchet_tasks.py": "full-suite",

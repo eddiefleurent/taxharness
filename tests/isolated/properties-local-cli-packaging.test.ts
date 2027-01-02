@@ -410,7 +410,7 @@ describe("local CLI packaging and package-root path resolution", () => {
     expect(byId.get(null)).toMatchObject({ id: null, error: { code: -32600 } });
     expect(byId.get(2)).toMatchObject({ id: 2, error: { code: -32022 } });
     expect(byId.get(3)).toMatchObject({ id: 3, result: { ttlMs: 3600000 } });
-    expect(byId.get(3)).toHaveProperty("result.tools.length", 36);
+    expect(byId.get(3)).toHaveProperty("result.tools.length", 37);
     expect(byId.get(4)).toMatchObject({ id: 4, result: { isError: true } });
 
     const directCompact = await runStdio(

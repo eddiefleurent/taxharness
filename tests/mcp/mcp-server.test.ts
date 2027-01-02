@@ -116,7 +116,7 @@ describe("TaxHarness local MCP server", () => {
     const expectedTools = [
       "template validate calculate receipts interview cross_check",
       "transfer_sheet txf filing_plan reconcile_external workpaper_verify",
-      "explain_line diff_returns check_gaps second_opinion",
+      "explain_line diff_returns scenario_plan check_gaps second_opinion",
       "reconcile_equity_comp fill_wallet_basis inspect_wash_sales",
     ]
       .join(" ")
@@ -557,7 +557,7 @@ describe("TaxHarness local MCP server", () => {
     expect(responses[0]?.id).toBe(1);
     expect((responses[0]!.result as Record<string, unknown>).protocolVersion).toBe("2025-03-26");
     expect(responses[1]?.id).toBe(2);
-    expect((responses[1]!.result as { tools: Array<{ name: string }> }).tools).toHaveLength(38);
+    expect((responses[1]!.result as { tools: Array<{ name: string }> }).tools).toHaveLength(39);
     expect(responses[2]?.id).toBe(3);
     const toolCall = responses[2]?.result as McpToolCallResult;
     const starter = TaxReturnInputSchema.parse(JSON.parse(toolCall.content[0]?.text ?? "{}"));
@@ -588,7 +588,7 @@ describe("TaxHarness local MCP server", () => {
         .split("\n")
         .map((line) => JSON.parse(line) as Record<string, unknown>);
       const byId = new Map(responses.map((response) => [response.id, response]));
-      expect(byId.get(1)).toHaveProperty("result.tools.length", 36);
+      expect(byId.get(1)).toHaveProperty("result.tools.length", 37);
       expect(JSON.stringify(byId.get(1))).not.toContain("taxharness_ui_bridge_");
       expect([byId.get(2), byId.get(3)]).toEqual(
         [2, 3].map((id) => expect.objectContaining({ id, result: expect.objectContaining({ isError: true }) })),
