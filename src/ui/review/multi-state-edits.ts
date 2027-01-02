@@ -211,6 +211,17 @@ function creditIsEmpty(credit: OtherStateCreditInput): boolean {
   );
 }
 
+function seedLegacyCredit(credit: OtherStateCreditInput, entry: StateResidency): OtherStateCreditInput {
+  let seeded = credit;
+  if (seeded.doubleTaxedIncomeCents === undefined && entry.doubleTaxedIncomeCents !== undefined) {
+    seeded = { ...seeded, doubleTaxedIncomeCents: entry.doubleTaxedIncomeCents };
+  }
+  if (seeded.actualOtherStateTaxPaidCents === undefined && entry.actualOtherStateTaxPaidCents !== undefined) {
+    seeded = { ...seeded, actualOtherStateTaxPaidCents: entry.actualOtherStateTaxPaidCents };
+  }
+  return seeded;
+}
+
 export function setOtherStateCredit(
   input: TaxReturnInputDraft,
   index: number,
@@ -220,13 +231,18 @@ export function setOtherStateCredit(
 ): TaxReturnInputDraft {
   const entry = residencyEntries(input)[index];
   if (!entry) return input;
+  const migrateLegacy = otherStatesFor(input, index).length === 1;
+  const applyField = (credit: OtherStateCreditInput) =>
+    creditWithField(migrateLegacy ? seedLegacyCredit(credit, entry) : credit, field, cents);
   const existing = entry.otherStateCredits ?? [];
   const found = existing.some((credit) => credit.otherState === otherState);
   const updated = found
-    ? existing.map((credit) => (credit.otherState === otherState ? creditWithField(credit, field, cents) : credit))
-    : [...existing, creditWithField({ otherState }, field, cents)];
+    ? existing.map((credit) => (credit.otherState === otherState ? applyField(credit) : credit))
+    : [...existing, applyField({ otherState })];
   const credits = updated.filter((credit) => !creditIsEmpty(credit));
-  const { otherStateCredits: _previous, ...rest } = entry;
+  const { otherStateCredits: _previous, ...entryWithoutCredits } = entry;
+  const { doubleTaxedIncomeCents: _doubleTaxed, actualOtherStateTaxPaidCents: _taxPaid, ...entryWithoutLegacy } = entryWithoutCredits;
+  const rest = migrateLegacy ? entryWithoutLegacy : entryWithoutCredits;
   return replaceEntry(input, index, credits.length > 0 ? { ...rest, otherStateCredits: credits } : rest);
 }
 

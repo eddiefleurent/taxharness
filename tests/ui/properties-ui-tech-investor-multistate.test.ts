@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { buildCarryforwardFromReturn, mergeCarryforwardIntoTaxInput, parsePriorYearCarryforward } from "../../src/parsers/carryforward.js";
 import { type StateResidency, type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import { SAMPLE_2025_INPUT } from "../../src/ui/draft/sample-return.js";
+import { setForm2210Field, setPriorYearTax } from "../../src/ui/review/advanced-edits.js";
 import { SummaryCards } from "../../src/ui/review/SummaryCards.js";
 import { partitionUploadFiles } from "../../src/ui/upload/carryforward-files.js";
 import { UploadPanel } from "../../src/ui/upload/UploadPanel.js";
@@ -49,6 +51,107 @@ describe("UI carryforward JSON import and tech-investor summary cards", () => {
         const baseInvariantCodes = new Set(calculateReturn(currentReturn).invariants.map((i) => i.code));
         const recalculated = calculateReturn(imported.nextInput);
         expect(recalculated.invariants.filter((i) => !baseInvariantCodes.has(i.code))).toEqual([]);
+      },
+    });
+  });
+
+  it("Property: Form 2210 editor edits always preserve schema validity and imported JSON-only keys", () => {
+    runProperty({
+      name: "Form 2210 editor schema alignment",
+      runs: 40,
+      baseSeed: 0x2210_ed17,
+      generate: (rng) => {
+        const detailKind = rng.int(0, 3);
+        const steps = Array.from({ length: rng.int(3, 8) }, () => ({
+          op: rng.int(0, 2),
+          tax: rng.int(0, 3) === 0 ? undefined : rng.int(0, 5_000_000),
+          agi: rng.int(0, 3) === 0 ? undefined : rng.int(0, 3) === 0 ? 0 : rng.int(-2_000_000, 30_000_000),
+          irs: rng.int(0, 2) === 0 ? true : rng.int(0, 1) === 0 ? false : undefined,
+        }));
+        return { detailKind, steps };
+      },
+      check: ({ detailKind, steps }) => {
+        const baseForm2210: TaxReturnInputDraft["form2210"] =
+          detailKind === 1
+            ? { priorYearTaxCents: 100_000, priorYearFilingStatus: "mfj" }
+            : detailKind === 2
+              ? { priorYearTaxCents: 100_000, priorYearJointTaxAllocationRatio: 0.5 }
+              : detailKind === 3
+                ? { priorYearTaxCents: 100_000, penaltyTiming: { asOfDate: "2026-04-15", estimatedPayments: [] } }
+                : undefined;
+        let draft: TaxReturnInputDraft = baseForm2210 ? { ...SAMPLE_2025_INPUT, form2210: baseForm2210 } : { ...SAMPLE_2025_INPUT };
+        for (const step of steps) {
+          const prevForm = draft.form2210;
+          draft =
+            step.op === 0
+              ? setPriorYearTax(draft, step.tax)
+              : step.op === 1
+                ? setForm2210Field(draft, "priorYearAgiCents", step.agi)
+                : setForm2210Field(draft, "letIrsCalculatePenalty", step.irs);
+          expect(TaxReturnInputSchema.safeParse(draft).success).toBe(true);
+          if (detailKind === 1 && prevForm?.priorYearFilingStatus !== undefined && draft.form2210 !== undefined) {
+            expect(draft.form2210.priorYearFilingStatus).toBe("mfj");
+          }
+          if (detailKind === 2 && prevForm?.priorYearJointTaxAllocationRatio !== undefined && draft.form2210 !== undefined) {
+            expect(draft.form2210.priorYearJointTaxAllocationRatio).toBe(0.5);
+          }
+          if (detailKind === 3) expect(draft.form2210?.penaltyTiming?.asOfDate).toBe("2026-04-15");
+          if (
+            detailKind !== 3 &&
+            step.op === 0 &&
+            step.tax === undefined &&
+            (prevForm?.priorYearAgiCents ?? 0) === 0 &&
+            prevForm?.letIrsCalculatePenalty !== true
+          ) {
+            expect(draft.form2210).toBeUndefined();
+          }
+        }
+      },
+    });
+  });
+
+  it("Property: clearing priorYearTaxCents on a rolled-forward return with zero prior-year AGI and imported metadata drops safe harbor", () => {
+    const underpaid: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Tech Co", box1WagesCents: 22_000_000, box2FedWithheldCents: 2_000_000 }],
+    };
+    const statuses = ["single", "mfj", "mfs", "hoh"] as const;
+    runProperty({
+      name: "Form 2210 clear rolled-forward prior-year tax",
+      runs: 30,
+      baseSeed: 0x2210_c1ea,
+      generate: (rng) => ({
+        priorYearTaxCents: rng.int(0, 2_000_000),
+        includeZeroAgi: rng.bool(),
+        priorYearFilingStatus: statuses[rng.int(0, statuses.length - 1)] ?? "mfj",
+        metaVariant: rng.int(0, 2),
+      }),
+      check: ({ priorYearTaxCents, includeZeroAgi, priorYearFilingStatus, metaVariant }) => {
+        const form2210: TaxReturnInputDraft["form2210"] = {
+          priorYearTaxCents,
+          ...(includeZeroAgi ? { priorYearAgiCents: 0 } : {}),
+          priorYearFilingStatus,
+          ...(metaVariant === 1 ? { priorYearJointTaxAllocationRatio: 0.5 } : {}),
+          ...(metaVariant === 2 ? { priorYearSpouseSeparateTaxCents: 100_000 } : {}),
+        };
+        const rolled: TaxReturnInputDraft = { ...underpaid, form2210 };
+        const before = calculateReturn(rolled);
+        expect(before.federal.form2210?.safeHarborMet).toBe(true);
+
+        const cleared = setPriorYearTax(rolled, undefined);
+        expect(TaxReturnInputSchema.safeParse(cleared).success).toBe(true);
+        expect(cleared).not.toHaveProperty("form2210");
+        expect(cleared.form2210?.priorYearTaxCents).toBeUndefined();
+
+        const after = calculateReturn(cleared);
+        expect(after.federal.form2210).toBeUndefined();
+        const codes = filingReadiness(cleared, after).reasons.map((r) => r.code);
+        expect(codes).toContain("FORM_2210_UNDERPAYMENT_REVIEW");
+        expect(codes).not.toContain("FORM_2210_BOX_E_ALLOCATION_ESTIMATE");
       },
     });
   });

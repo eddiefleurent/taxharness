@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -84,6 +84,19 @@ const bridgeCase = (id: string, method: object) => ({
 });
 
 describe("multi-state oracle vectors", () => {
+  it.each(["MA,NH", "CA,WA"])("accepts paired no-income-tax states in the runner: %s", (states) => {
+    const dir = mkdtempSync(join(tmpdir(), "taxharness-multi-state-filter-"));
+    try {
+      const result = spawnSync("bun", ["scripts/oracles/oracle-multi-state.ts", "--states", states, "--out", dir], { encoding: "utf8" });
+      expect(result.status, result.stderr).toBe(0);
+      const cases: { id: string }[] = JSON.parse(readFileSync(join(dir, "policyengine-input.json"), "utf8"));
+      const [home, work] = states.split(",");
+      expect(cases.some(({ id }) => id === `${work}:single:paired_mover:${home}>${work}`)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("covers every calculated state as a nonresident, a part-year resident and a home state", () => {
     for (const state of CALCULATED_STATES) {
       for (const residency of ["nonresident", "part_year", "full_year"]) {
@@ -113,6 +126,35 @@ describe("multi-state oracle vectors", () => {
     expect(cases.every(({ draft, state }) => draft.state === state && draft.partYearStates === undefined)).toBe(true);
     expect(oracleCasesFor(vector("NJ:single:mid_year_mover"))).toEqual([]);
     expect(oracleCasesFor(vector("KY:single:reciprocal_commuter:IN"))).toEqual([]);
+  });
+
+  it("spans both filings for the paired commuters and movers in each filing status", () => {
+    const paired = vectors.filter(({ profile }) => profile.startsWith("paired_"));
+    expect(paired).toHaveLength(252);
+    for (const filingStatus of ["single", "mfj", "hoh"]) {
+      const group = paired.filter((entry) => entry.filingStatus === filingStatus);
+      expect(group.filter(({ residency }) => residency === "part_year")).toHaveLength(34);
+      expect(group.filter(({ residency }) => residency === "full_year")).toHaveLength(25);
+      expect(group.filter(({ residency }) => residency === "nonresident")).toHaveLength(25);
+    }
+
+    const home = vector("NJ:hoh:paired_commuter:NJ>NY:home");
+    expect(home.draft.federalDependentCredits?.dependents).toEqual([expect.objectContaining({ age: 10 })]);
+    expect(oracleCasesFor(home).map(({ state, source }) => [state, source])).toEqual([
+      ["NJ", 120_000],
+      ["NY", 48_000],
+    ]);
+    const mover = vector("WA:mfj:paired_mover:CA>WA");
+    expect(mover.draft.partYearStates).toMatchObject([
+      { state: "CA", endDate: "2025-06-30", stateSourceIncomeCents: 7_200_000 },
+      { state: "WA", startDate: "2025-07-01", stateSourceIncomeCents: 4_800_000 },
+    ]);
+    const reciprocal = vector("PA:hoh:paired_reciprocal_commuter:NJ>PA:work");
+    expect(oracleCasesFor(reciprocal)).toEqual([]);
+    expect(summarizeTaxHarness("PA", calculateReturn(reciprocal.draft), calculateReturn(reciprocal.residentDraft))).toMatchObject({
+      stateNet: 0,
+      federalUnchanged: true,
+    });
   });
 });
 
@@ -202,6 +244,22 @@ describe("multi-state classification", () => {
       { id: `${home.id}>GA`, resident: 0, expected: 900 },
     );
     expect(classifyMultiState(home, taxharness(2_200), oracle)).toMatchObject({ category: "match", expected: 2_200 });
+  });
+
+  it("places the California–Oregon reverse credit only on the Oregon filing", () => {
+    const work = vector("OR:single:paired_commuter:CA>OR:work");
+    const home = vector("CA:single:paired_commuter:CA>OR:home");
+    const oracle = rows(
+      { id: work.id, resident: 9_000, expected: 3_500 },
+      { id: `${work.id}>CA`, resident: 6_000, expected: 6_000 },
+      { id: home.id, resident: 6_000, expected: 6_000 },
+    );
+    expect(oracleCasesFor(work).map(({ state, ratio }) => [state, ratio])).toEqual([
+      ["OR", 0.4],
+      ["CA", 1],
+    ]);
+    expect(classifyMultiState(work, taxharness(1_100), oracle)).toMatchObject({ category: "match", expected: 1_100 });
+    expect(classifyMultiState(home, taxharness(6_000), oracle)).toMatchObject({ category: "match", expected: 6_000 });
   });
 
   it("names a reported engine defect only while the difference remains", () => {

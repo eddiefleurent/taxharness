@@ -9,7 +9,7 @@ import {
 } from "./core/schemas.js";
 import { type FiledLineEvidence, FiledLineEvidenceSchema, filedLineShape, stateMatchesForm } from "./filed-packet-evidence.js";
 import type { TaxCalculationResult } from "./results.js";
-import { comparablePacketLines, PACKET_FORMS, type PacketLine, packetKey } from "./second-opinion-lines.js";
+import { comparablePacketLines, PACKET_FORMS, type PacketLine, packetKey, SCHEDULE_2_LAYOUTS } from "./second-opinion-lines.js";
 
 export { comparablePacketLines, PACKET_FORMS, type PacketLine, packetKey };
 
@@ -24,6 +24,7 @@ export const AuditInputSchema = TaxReturnInputSchema.strict().safeExtend({
 
 export const FiledPacketSchema = z.strictObject({
   taxYear: TaxYearSchema.optional(),
+  schedule2Layout: z.enum(SCHEDULE_2_LAYOUTS).optional(),
   lines: z.array(FiledLineSchema).min(1).max(500),
   input: AuditInputSchema.optional(),
   inputsConfirmed: z.boolean().default(false),
@@ -109,9 +110,19 @@ export function secondOpinion(
   const year = result.federal.taxYear;
   const aligned = packet.taxYear === year && input.taxYear === year;
   const warnings: string[] = [];
-  const workspace = uniqueRows(comparablePacketLines(input, result));
+  const packetOptions = packet.schedule2Layout ? { schedule2Layout: packet.schedule2Layout } : undefined;
+  const workspace = uniqueRows(comparablePacketLines(input, result, packetOptions));
   const lines = packet.lines.map((row) => canonical(row, packet.taxYear));
   const filed = uniqueRows(lines);
+  if (
+    aligned &&
+    year >= 2026 &&
+    packet.schedule2Layout === undefined &&
+    lines.some((row) => row.form === "Schedule 2" && (row.line === "11" || row.line === "12" || row.line === "13"))
+  )
+    warnings.push(
+      'This 2026 packet has no schedule2Layout version. Confirm whether Schedule 2 lines 11, 12 and 13 use the legacy or 2026 layout; set schedule2Layout to "legacy" for older extracted JSON.',
+    );
   let replay: Map<string, number | null> | undefined;
   if (!aligned) warnings.push("Verify that the filed packet and the workspace have the same tax year. No amounts were compared.");
   else if (result.invariants.length || result.warnings.length || input.unreadPages?.length)
@@ -121,7 +132,7 @@ export function secondOpinion(
   else if (packet.input && replayEligible(packet, year)) {
     const computed = calculate(packet.input);
     if (computed.federal.taxYear === year && !computed.invariants.length && !computed.warnings.length)
-      replay = uniqueRows(comparablePacketLines(packet.input, computed));
+      replay = uniqueRows(comparablePacketLines(packet.input, computed, packetOptions));
     if (computed.warnings.length) warnings.push("The replay has calculation notices. Review assumptions and source records before acting.");
   }
   if (aligned && input.roundingMode === "cents")

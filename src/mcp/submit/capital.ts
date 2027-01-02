@@ -14,6 +14,7 @@ interface SubmittedLotState {
   pathDigest: string | null;
   pageNumber?: number;
   extracted: readonly object[];
+  legacyCryptoReplayLots?: WeakSet<object>;
   counts?: Record<string, number>;
   findings?: readonly SubmittedLotWarning[];
 }
@@ -113,23 +114,63 @@ export function mergeSubmittedLots(
     correctedReplayMatcher && isCorrectedDraftRecord(lot)
       ? JSON.stringify([correctedReplayMatcher.keyOf(stripCorrected(lot)), "corrected"])
       : foldedKeyOf(lot);
+  const legacyEligible = new Set<CapitalLot>();
+  for (const state of states) {
+    if (!state.legacyCryptoReplayLots) continue;
+    for (const row of state.extracted) {
+      if (
+        isSubmittedLot(row) &&
+        state.legacyCryptoReplayLots.has(row) &&
+        row.source === "crypto" &&
+        row.covered === false &&
+        row.reportedOn1099B !== false
+      ) {
+        legacyEligible.add(row);
+      }
+    }
+  }
+  const hasLegacyCrypto = legacyEligible.size > 0;
+  const legacyShadows = hasLegacyCrypto ? [...legacyEligible].map((lot) => ({ ...lot, covered: true })) : [];
+  const legacyLotMatcher = hasLegacyCrypto ? maskedLotMatcher(existing, legacyShadows, submittedLotKey, RECORD_KEYS.capitalLots) : null;
+  const legacyCorrectedMatcher =
+    hasLegacyCrypto && hasCorrected
+      ? maskedLotMatcher(
+          existing.filter(isCorrectedDraftRecord).map(stripCorrected),
+          legacyShadows.filter(isCorrectedDraftRecord).map(stripCorrected),
+          structuredLotKey,
+          RECORD_KEYS.capitalLots,
+        )
+      : null;
+  const legacyKeyOf = (lot: CapitalLot, matcher: ReturnType<typeof maskedLotMatcher>): string =>
+    legacyCorrectedMatcher && isCorrectedDraftRecord(lot)
+      ? JSON.stringify([legacyCorrectedMatcher.keyOf(stripCorrected(lot)), "corrected"])
+      : matcher.keyOf(lot);
+  const existingReplayKeys = existing.map(replayKeyOf);
   const existingVerifiedCount = new Map<string, number>();
-  const existingByProvenance = new Map<string, number>();
+  const existingProvSlots = new Map<string, { slots: number[]; head: number }>();
+  const existingLegacyProvSlots = new Map<string, { slots: number[]; head: number }>();
   const existingProvenancesByKey = new Map<string, Set<string | null>>();
-  for (const row of existing) {
+  const pushSlot = (indexMap: Map<string, { slots: number[]; head: number }>, key: string, slot: number) => {
+    const entry = indexMap.get(key);
+    if (entry) entry.slots.push(slot);
+    else indexMap.set(key, { slots: [slot], head: 0 });
+  };
+  existing.forEach((row, slot) => {
     const exactKey = submittedLotKey(row);
     const foldedKey = foldedKeyOf(row);
-    const replayKey = replayKeyOf(row);
+    const replayKey = existingReplayKeys[slot] ?? foldedKey;
     if (hasVerifiedLotIdentity(row)) existingVerifiedCount.set(exactKey, (existingVerifiedCount.get(exactKey) ?? 0) + 1);
     const prov = lotProvenancePrefix(row.id);
     if (prov !== null) {
-      const provKey = JSON.stringify([prov, replayKey]);
-      existingByProvenance.set(provKey, (existingByProvenance.get(provKey) ?? 0) + 1);
+      pushSlot(existingProvSlots, JSON.stringify([prov, replayKey]), slot);
+      if (legacyLotMatcher && row.source === "crypto" && row.covered === true && row.reportedOn1099B !== false) {
+        pushSlot(existingLegacyProvSlots, JSON.stringify([prov, legacyKeyOf(row, legacyLotMatcher)]), slot);
+      }
     }
     const provs = existingProvenancesByKey.get(foldedKey) ?? new Set<string | null>();
     provs.add(prov);
     existingProvenancesByKey.set(foldedKey, provs);
-  }
+  });
   const ambiguousSeen = new Map<string, { docKey: string | null; masked: boolean }[]>();
   const noteAmbiguous = (lot: CapitalLot, docKey: string | null) => {
     const ambiguity = lotMatcher.ambiguityOf(lot);
@@ -144,8 +185,20 @@ export function mergeSubmittedLots(
     return (ambiguousSeen.get(ambiguity.key) ?? []).filter((prior) => prior.docKey !== docKey && (prior.masked || ambiguity.masked));
   };
   for (const row of existing) noteAmbiguous(row, null);
-  const inExistingDoc = (prov: string | null, lotKey: string) =>
-    prov !== null ? (existingByProvenance.get(JSON.stringify([prov, lotKey])) ?? 0) : 0;
+  const claimedExisting = new Uint8Array(existing.length);
+  const claimSlot = (indexMap: Map<string, { slots: number[]; head: number }>, prov: string | null, lotKey: string): number => {
+    if (prov === null) return -1;
+    const entry = indexMap.get(JSON.stringify([prov, lotKey]));
+    if (!entry) return -1;
+    while (entry.head < entry.slots.length) {
+      const slot = entry.slots[entry.head];
+      entry.head++;
+      if (slot === undefined || claimedExisting[slot]) continue;
+      claimedExisting[slot] = 1;
+      return slot;
+    }
+    return -1;
+  };
   const docCounts = new Map<string, number>();
   const bump = (k: string) => {
     const next = (docCounts.get(k) ?? 0) + 1;
@@ -160,12 +213,28 @@ export function mergeSubmittedLots(
       const foldedKey = foldedKeyOf(row);
       const replayKey = replayKeyOf(row);
       const exactCount = bump(JSON.stringify([docKey, "exact", exactKey]));
-      const replayCount = bump(JSON.stringify([docKey, "replay", replayKey]));
-      const isSameDocReplay = replayCount <= inExistingDoc(incomingProv, replayKey);
-      return { row, exactKey, foldedKey, exactCount, isSameDocReplay };
+      return { row, exactKey, foldedKey, replayKey, exactCount, isSameDocReplay: false };
     });
     return { state, docKey, incomingProv, entries };
   });
+  for (const plan of statePlans) {
+    for (const entry of plan.entries) {
+      if (claimSlot(existingProvSlots, plan.incomingProv, entry.replayKey) >= 0) entry.isSameDocReplay = true;
+    }
+  }
+  const matchedLegacyReplayKeys = new WeakMap<CapitalLot, string>();
+  if (legacyLotMatcher) {
+    for (const plan of statePlans) {
+      for (const entry of plan.entries) {
+        if (entry.isSameDocReplay || !legacyEligible.has(entry.row)) continue;
+        const slot = claimSlot(existingLegacyProvSlots, plan.incomingProv, legacyKeyOf({ ...entry.row, covered: true }, legacyLotMatcher));
+        if (slot < 0) continue;
+        entry.isSameDocReplay = true;
+        const existingReplayKey = existingReplayKeys[slot];
+        if (existingReplayKey !== undefined) matchedLegacyReplayKeys.set(entry.row, existingReplayKey);
+      }
+    }
+  }
   const supersedingCorrectedScopes = collectSupersedingCorrectedLotScopes({
     existingCountByKey: existingVerifiedCount,
     incoming: statePlans.flatMap((plan) => plan.entries),
@@ -231,7 +300,12 @@ export function mergeSubmittedLots(
       docs.add(docKey);
       seenDocsByKey.set(foldedKey, docs);
     }
-    const { conflicts } = carryDroppedLotWithholding(rows, priorRowCount, droppedLots, replayKeyOf);
+    const { conflicts } = carryDroppedLotWithholding(
+      rows,
+      priorRowCount,
+      droppedLots,
+      (lot) => matchedLegacyReplayKeys.get(lot) ?? replayKeyOf(lot),
+    );
     if (conflicts > 0) {
       warnings?.push({
         code: "duplicate_lot",

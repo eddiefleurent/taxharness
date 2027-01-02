@@ -97,7 +97,7 @@ def _form_8606(entry: dict, distributions: int, reported: int, mode: str) -> dic
 
 
 def _owner(forms: list[dict], entry: dict | None, donated: int, age: int | None, mode: str) -> dict:
-    warnings, early, simple, pool, on_form, result = [], 0, 0, 0, 0, None
+    warnings, excess_prior, early, simple, pool, on_form, result = [], [], 0, 0, 0, 0, None
     reported = line(sum(form["box1GrossDistributionCents"] for form in forms if form["isRothConversion"]), mode)
     covered = [form for form in forms if entry and _covered(form)]
     if entry:
@@ -123,6 +123,7 @@ def _owner(forms: list[dict], entry: dict | None, donated: int, age: int | None,
         if form["box1GrossDistributionCents"] and "box2aTaxableAmountCents" not in form:
             if _returned_excess(form):
                 warnings.append(("FORM_1099R_EXCESS_RETURN_MISSING_BOX2A", [form["box1GrossDistributionCents"]]))
+                excess_prior.append("P" in _codes(form))
             elif _codes(form) & {"J", "T"}:
                 warnings.append(("FORM_8606_PART_III_ROTH_BASIS_REQUIRED", [form["box1GrossDistributionCents"]]))
     for form in separate:
@@ -132,7 +133,7 @@ def _owner(forms: list[dict], entry: dict | None, donated: int, age: int | None,
     other_qcd_ira = line(sum(_taxable(form) for form in separate if _is_ira(form) and not form["isRothConversion"] and not _is_roth_ira(form)), mode)
     return {
         "form8606": result, "iraRaw": sum(_taxable(form) for form in separate if _is_ira(form)), "pension": sum(_taxable(form) for form in separate if not _is_ira(form)),
-        "otherIra": other_ira, "otherQcd": min(line(donated, mode) - on_form, other_qcd_ira), "eligible": pool + other_qcd_ira, "early": early, "simple": simple, "warnings": warnings,
+        "otherIra": other_ira, "otherQcd": min(line(donated, mode) - on_form, other_qcd_ira), "eligible": pool + other_qcd_ira, "early": early, "simple": simple, "warnings": warnings, "excessPrior": excess_prior,
     }
 
 
@@ -164,7 +165,7 @@ def _pro_rata(prefix: str, result: dict | None) -> list[tuple]:
     return [(f"{prefix}FORM_8606_PRO_RATA_TAXABLE_CONVERSION", [result[key] for key in ("taxableConversionCents", "yearEndTraditionalIraValueCents", "remainingBasisCarryforwardCents")])]
 
 
-def _retirement(case: dict) -> dict:
+def _retirement(case: dict, include_excess_prior: bool = False) -> dict:
     mode, options = case["mode"], case.get("options") or {}
     joint, spouse_entry = options.get("includesSpouseWages", False), options.get("spouseForm8606")
     active = [form for form in case["forms"] if joint or form.get("owner") != "spouse"]
@@ -188,6 +189,11 @@ def _retirement(case: dict) -> dict:
     warnings += [("SPOUSE_FORM_8606_ON_NON_JOINT_RETURN", [])] if spouse_entry and not joint else []
     warnings += [("SPOUSE_FORM_1099R_ON_NON_JOINT_RETURN", [])] if len(active) < len(case["forms"]) else []
     warnings += [("FORM_1099R_EARLY_DISTRIBUTION_PENALTY", [penalty])] if penalty else []
+    excess_prior = iter(primary["excessPrior"] + spouse["excessPrior"])
+    warning_rows = [
+        {"code": code, "cents": cents, **({"priorYearExcess": next(excess_prior)} if include_excess_prior and code == "FORM_1099R_EXCESS_RETURN_MISSING_BOX2A" else {})}
+        for code, cents in warnings
+    ]
     return {
         **({"form8606": primary["form8606"]} if primary["form8606"] else {}), **({"spouseForm8606": spouse["form8606"]} if spouse["form8606"] else {}), **({"publicSafety402l": safety} if safety else {}),
         "grossDistributions1099RCents": line(sum(form["box1GrossDistributionCents"] for form in active), mode),
@@ -195,7 +201,7 @@ def _retirement(case: dict) -> dict:
         "primaryTaxableIraDistributionCents": ira[0], "spouseTaxableIraDistributionCents": ira[1],
         "primaryQcdEligibleIraCents": primary["eligible"], "spouseQcdEligibleIraCents": spouse["eligible"], "taxableIraAndPensionCents": max(0, taxable),
         "earlyDistributionTaxableCents": ten + quarter, "earlyDistributionPenaltyCents": penalty, "earlyDistribution10PctBaseCents": ten, "earlyDistribution25PctBaseCents": quarter,
-        "fedWithheld1099RCents": sum(form["box4FedWithheldCents"] for form in active), "warnings": [{"code": code, "cents": cents} for code, cents in warnings],
+        "fedWithheld1099RCents": sum(form["box4FedWithheldCents"] for form in active), "warnings": warning_rows,
     }
 
 
@@ -207,7 +213,7 @@ def retirement_distributions_sync_expected(case: dict) -> dict | list[bool]:
         net = max(0, line(case["input"]["traditionalIraDistributionsCents"], mode) - line(case.get("donated", 0), mode))
         return _form_8606(case["input"], net, case["reported"], mode)
     if case["kind"] == "warningReadiness":
-        result = _retirement(case)
+        result = _retirement(case, include_excess_prior=True)
         return {
             "taxableIraAndPensionCents": result["taxableIraAndPensionCents"],
             "earlyDistributionPenaltyCents": result["earlyDistributionPenaltyCents"],

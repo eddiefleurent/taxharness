@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, posix, resolve, win32 } from "node:path";
-import { z } from "zod";
+import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { hasPendingWorkspaceRecovery, readPersistedHubCommitId, recoverWorkspaceOnLock } from "./commit-journal.js";
 import { assertNonSymlinkDir, assertWorkspaceRevisionsDir, checkNonSymlinkDir, checkWorkspaceRevisionsDir } from "./dir-guard.js";
 import {
@@ -12,28 +10,35 @@ import {
   readJson,
   type StoreResult,
   syncDir,
-  validateOutputDir,
   writeAtomicExclusive,
   writeAtomicReplace,
 } from "./fs-safe.js";
 import { type TryLockResult, tryWithFileLock, WorkspaceConflictError, withFileLock } from "./lock.js";
 import { detachRetainedRoots, type RevisionWriter, unlinkPrunedRevisions } from "./prune-detach.js";
 import { DEFAULT_MAX_REVISIONS, planRevisionPrune } from "./retention.js";
+import { saveRunnerDeltaUnlocked } from "./runner-checkoffs.js";
 import { deferPruneIfActive, reconcileWorkspaceSidecarForPrune, type SidecarWriter } from "./sidecar-io.js";
+import type { WorkspaceRef } from "./store-paths.js";
+
+export { CHECKOFF_FILE, RUNNER_PROVIDER_IDS, RunnerDeltaSchema, readRunnerCheckoffs } from "./runner-checkoffs.js";
+export {
+  defaultWorkspaceRoot,
+  realRoot,
+  resolveDefaultWorkspaceRoot,
+  resolveWorkspaceRef,
+  resolveWorkspaceRoot,
+  WORKSPACE_ID_PATTERN,
+  type WorkspaceRef,
+} from "./store-paths.js";
 
 const WORKSPACE_SCHEMA_VERSION = 1;
 export const WORKSPACE_KIND = "taxharness-workspace";
-export const WORKSPACE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const META_FILE = "workspace.json";
 export const HEAD_FILE = "head.json";
 const REVISIONS_DIR = "revisions";
 const REVISION_FILE_PATTERN = /^(\d{6,15})\.json$/;
 const LOCK_FILE = ".lock";
 
-export interface WorkspaceRef {
-  id: string;
-  dir: string;
-}
 export interface WorkspaceHead {
   head: number;
   redo: number[];
@@ -43,80 +48,6 @@ type RevisionEntryBase = { parent: number | null; op: RevisionOp; createdAt: str
 export type RevisionEntryOf<Extras extends object> = RevisionEntryBase & Extras;
 export type RevisionRecordOf<Extras extends object> = RevisionEntryBase & { schemaVersion: number; revision: number } & Extras;
 type RevisionExtrasParser<Extras extends object> = (raw: Record<string, unknown>) => Extras | null;
-
-export function resolveDefaultWorkspaceRoot(
-  env: Readonly<Record<string, string | undefined>> = process.env,
-  platform: NodeJS.Platform = process.platform,
-  homeDir?: string,
-): string {
-  const configured = env.TAXHARNESS_WORKSPACE_DIR?.trim();
-  if (configured) return resolve(configured);
-  const absolute = (value: string | undefined) => {
-    const path = value?.trim();
-    if (!path) return undefined;
-    if (platform === "win32") return win32.isAbsolute(path) && win32.parse(path).root.length > 1 ? path : undefined;
-    return posix.isAbsolute(path) ? path : undefined;
-  };
-  function home(): string {
-    const path = absolute(platform === "win32" ? env.USERPROFILE : env.HOME) ?? absolute(homeDir ?? homedir());
-    if (!path) throw new Error("No absolute home directory available. Set TAXHARNESS_WORKSPACE_DIR.");
-    return path;
-  }
-  if (platform === "darwin") {
-    return posix.join(home(), "Library", "Application Support", "taxharness", "workspaces");
-  }
-  if (platform === "win32") {
-    const appData = absolute(env.LOCALAPPDATA) ?? absolute(env.APPDATA) ?? win32.join(home(), "AppData", "Local");
-    return win32.join(appData, "taxharness", "workspaces");
-  }
-  const base = absolute(env.XDG_DATA_HOME) ?? posix.join(home(), ".local", "share");
-  return posix.join(base, "taxharness", "workspaces");
-}
-
-export function defaultWorkspaceRoot(): string {
-  return resolveDefaultWorkspaceRoot();
-}
-
-export function realRoot(root: string): string {
-  const missing: string[] = [];
-  let current = resolve(root);
-  for (;;) {
-    try {
-      return join(realpathSync(current), ...missing.reverse());
-    } catch (err) {
-      const parent = dirname(current);
-      if (errorCode(err) !== "ENOENT" || parent === current) return resolve(root);
-      missing.push(basename(current));
-      current = parent;
-    }
-  }
-}
-
-export function resolveWorkspaceRoot(root: string): StoreResult<string> {
-  const checkedRoot = validateOutputDir(realRoot(root));
-  if (!checkedRoot.ok) return { ok: false, error: "Invalid workspace root directory." };
-  return { ok: true, value: checkedRoot.dir };
-}
-
-export function resolveWorkspaceRef(raw: unknown, root: string): StoreResult<WorkspaceRef> {
-  if (typeof raw !== "string" || raw.trim().length === 0) {
-    return { ok: false, error: "Invalid workspace: pass a workspace id (letters, digits, - or _) or an absolute directory path." };
-  }
-  const trimmed = raw.trim();
-  if (isAbsolute(trimmed)) {
-    const checked = validateOutputDir(trimmed);
-    if (!checked.ok) return { ok: false, error: checked.error.replace("outputDir", "workspace") };
-    return { ok: true, value: { id: checked.dir.split(/[/\\]/).filter(Boolean).at(-1) ?? "workspace", dir: checked.dir } };
-  }
-  if (!WORKSPACE_ID_PATTERN.test(trimmed)) {
-    return { ok: false, error: "Invalid workspace: ids use 1-64 letters, digits, - or _, or pass an absolute directory path." };
-  }
-  const checkedRoot = resolveWorkspaceRoot(root);
-  if (!checkedRoot.ok) return checkedRoot;
-  const checkedDir = validateOutputDir(join(checkedRoot.value, trimmed));
-  if (!checkedDir.ok) return { ok: false, error: checkedDir.error.replaceAll("outputDir", "workspace") };
-  return { ok: true, value: { id: trimmed, dir: checkedDir.dir } };
-}
 
 function revisionPath(ref: WorkspaceRef, revision: number): string {
   return join(ref.dir, REVISIONS_DIR, `${String(revision).padStart(6, "0")}.json`);
@@ -366,34 +297,10 @@ export function moveHead(ref: WorkspaceRef, expected: WorkspaceHead, next: Works
   withLock(ref, expected, () => writeHead(ref, next));
 }
 
-export const CHECKOFF_FILE = "runner-checkoffs.json";
-const MAX_CHECKOFF_ROWS = 2_000;
-
-const CheckoffHash = z.string().regex(/^[0-9a-z]{1,7}$/);
-const CheckoffEntries = z.record(CheckoffHash, CheckoffHash);
-export const RUNNER_PROVIDER_IDS = ["freetaxusa", "cashapp", "olt", "ffff", "paper"] as const;
-export const RunnerDeltaSchema = z
-  .object({ provider: z.enum(RUNNER_PROVIDER_IDS), set: CheckoffEntries, remove: z.array(CheckoffHash).max(MAX_CHECKOFF_ROWS) })
-  .strict();
-const RunnerCheckoffsSchema = z.partialRecord(z.enum(RUNNER_PROVIDER_IDS), CheckoffEntries);
-
-export function readRunnerCheckoffs(ref: WorkspaceRef): z.infer<typeof RunnerCheckoffsSchema> {
-  assertNonSymlinkDir(ref.dir, "workspace", { allowMissing: true });
-  const read = readJson(join(ref.dir, CHECKOFF_FILE), "runner checkoffs");
-  if (!read.ok) return {};
-  const parsed = RunnerCheckoffsSchema.safeParse(read.value);
-  return parsed.success ? parsed.data : {};
-}
-
-export function saveRunnerDelta(ref: WorkspaceRef, delta: z.infer<typeof RunnerDeltaSchema>): z.infer<typeof RunnerCheckoffsSchema> {
+export function saveRunnerDelta(
+  ref: WorkspaceRef,
+  delta: Parameters<typeof saveRunnerDeltaUnlocked>[1],
+): ReturnType<typeof saveRunnerDeltaUnlocked> {
   assertNonSymlinkDir(ref.dir, "workspace");
-  return withWorkspaceLock(ref, () => {
-    const current = readRunnerCheckoffs(ref);
-    const removed = new Set([...delta.remove, ...Object.keys(delta.set)]);
-    const kept = Object.entries(current[delta.provider] ?? {}).filter(([id]) => !removed.has(id));
-    const rows = [...kept, ...Object.entries(delta.set)].slice(-MAX_CHECKOFF_ROWS);
-    const next = { ...current, [delta.provider]: Object.fromEntries(rows) };
-    writeAtomicReplace(join(ref.dir, CHECKOFF_FILE), `${JSON.stringify(next)}\n`);
-    return next;
-  });
+  return withWorkspaceLock(ref, () => saveRunnerDeltaUnlocked(ref, delta));
 }

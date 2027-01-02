@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, syml
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { type ClaimBudget, type ClaimMessage, type ClaimOutcome, type ClaimRequest, type ClaimSeed, type ClaimWorkerConfig, SEEDS_PER_SECTION } from "./claim-worker.ts";
+import { type ClaimBudget, type ClaimMessage, type ClaimOutcome, type ClaimRequest, type ClaimSeed, type ClaimWorkerConfig, type HarvestConfig, SEEDS_PER_SECTION } from "./claim-worker.ts";
 import { type SwitchSite, switchSource } from "./claim-switch.ts";
 import { discoverTopLevelFunctions } from "./ast-mutants.ts";
 import { equivalenceKey, generateMutants, MUTATION_TARGETS, type Mutant, resolveTargetCategories } from "./mutants.ts";
@@ -35,6 +35,14 @@ export interface ClaimVerdict {
   readonly detail?: string;
 }
 
+export interface ClaimRunStats {
+  readonly coordinatorHarvests: number;
+  readonly workerHarvests: number;
+  readonly harvestedReturns: number;
+  readonly scannedSections: readonly string[];
+  readonly earlyStoppedSections: readonly string[];
+}
+
 export interface ClaimOptions {
   readonly root: string;
   readonly replayPath: string;
@@ -43,6 +51,8 @@ export interface ClaimOptions {
   readonly seed?: number;
   readonly saved?: readonly ClaimFind[];
   readonly added?: ReadonlySet<string>;
+  readonly reachableSections?: readonly string[];
+  readonly onStats?: (stats: ClaimRunStats) => void;
 }
 
 export function scaleBudget(budget: ClaimBudget, scale: number): ClaimBudget {
@@ -257,26 +267,78 @@ function orderSeeds(seeds: readonly ClaimSeed[]): ClaimSeed[] {
   return turned.sort((a, b) => b.seed.rank - a.seed.rank || a.turn - b.turn).map(({ seed }) => seed);
 }
 
+function harvestInCoordinator(config: HarvestConfig): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let stderr = "";
+    const child = spawn(CLAIM_RUNTIME, [WORKER, "--harvest", JSON.stringify(config)], {
+      cwd: config.dir,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      if (stderr.length < 8_192) stderr += chunk.toString("utf8");
+    });
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("claim return harvest timed out"));
+    }, STALL_MS * 2);
+    child.once("error", (error: Error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once("exit", (code: number | null) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        reject(new Error(`claim return harvest exited (code ${String(code)}): ${stderr}`));
+        return;
+      }
+      const parsed: unknown = JSON.parse(readFileSync(config.outPath, "utf8"));
+      if (!Array.isArray(parsed)) {
+        reject(new Error(`invalid harvested returns in ${config.outPath}`));
+        return;
+      }
+      resolve(parsed.length);
+    });
+  });
+}
+
 export async function checkClaims(mutants: readonly Mutant[], options: ClaimOptions): Promise<ClaimVerdict[]> {
   if (mutants.length === 0) return [];
   const sites = mutants.map((mutant, id): SwitchSite => ({ id, key: equivalenceKey(mutant), mutant }));
   const dir = mkdtempSync(path.join(tmpdir(), "taxharness-claims-"));
+  const harvestedReturnsPath = path.join(dir, "harvested-returns.json");
   const config: ClaimWorkerConfig = {
     dir,
     replayPath: path.resolve(options.replayPath),
     seed: options.seed ?? DEFAULT_CLAIM_SEED,
     thresholds: collectThresholds(options.root),
     budget: options.budget ?? CLAIM_BUDGET,
+    harvestedReturnsPath,
+    claimCount: sites.length,
+    ...(options.reachableSections !== undefined ? { reachableSections: [...options.reachableSections] } : {}),
   };
   const workers = Array.from({ length: Math.max(1, options.workers) }, () => new ClaimProcess(config));
   try {
     const facts = buildSwitchedTree(options.root, dir, sites);
+    const harvestedReturns = await harvestInCoordinator({ dir, replayPath: config.replayPath, outPath: harvestedReturnsPath });
     const found = new Map<number, ClaimSeed[]>();
+    let workerHarvests = 0;
+    const scannedSections = new Set<string>();
+    const earlyStoppedSections = new Set<string>();
     const scans = await Promise.all(workers.map((worker, part) => worker.send({ type: "scan", part, parts: workers.length }, STALL_MS * 5)));
     for (const message of scans) {
       if (message?.type !== "scanned") throw new Error("claim scan did not finish");
+      if (message.result.workerHarvested === true) workerHarvests += 1;
+      for (const section of message.result.scannedSections ?? []) scannedSections.add(section);
+      for (const section of message.result.earlyStoppedSections ?? []) earlyStoppedSections.add(section);
       for (const [id, list] of message.result.seeds) found.set(id, [...(found.get(id) ?? []), ...list]);
     }
+    options.onStats?.({
+      coordinatorHarvests: 1,
+      workerHarvests,
+      harvestedReturns,
+      scannedSections: [...scannedSections],
+      earlyStoppedSections: [...earlyStoppedSections],
+    });
     const seeds = new Map([...found].map(([id, list]) => [id, orderSeeds(list)]));
     const verdicts = new Map<number, ClaimVerdict>();
     const queue = [...sites];
@@ -341,22 +403,46 @@ export function mutantsForKeys(root: string, keys: ReadonlySet<string>): Mutant[
   return found;
 }
 
+function parseBudgetArg(flag: string): number | undefined {
+  const raw = argValue(flag);
+  if (raw === undefined) return undefined;
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) throw new Error(`${flag} requires a non-negative whole number`);
+  return parsed;
+}
+
+export function applyBudgetOverrides(budget: ClaimBudget, overrides: Partial<ClaimBudget>): ClaimBudget {
+  return {
+    rowVariants: overrides.rowVariants ?? budget.rowVariants,
+    returnVariants: overrides.returnVariants ?? budget.returnVariants,
+    freshReturns: overrides.freshReturns ?? budget.freshReturns,
+  };
+}
+
 async function main(): Promise<number> {
   const keysFile = argValue("--keys");
   const replayPath = argValue("--replay");
   if (keysFile === undefined || replayPath === undefined) {
-    throw new Error("usage: bun formal/mutation/claim-check.ts --keys <json list of mutant keys> --replay <replay-oracle.json> [--seed n] [--scale n] [--json]");
+    throw new Error(
+      "usage: bun formal/mutation/claim-check.ts --keys <json list of mutant keys> --replay <replay-oracle.json> [--seed n] [--scale n] [--fresh-returns n] [--row-variants n] [--return-variants n] [--json]",
+    );
   }
   const keys: string[] = JSON.parse(readFileSync(keysFile, "utf8"));
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const seed = Number(argValue("--seed") ?? DEFAULT_CLAIM_SEED);
   const mutants = mutantsForKeys(root, new Set(keys));
+  const scaled = scaleBudget(CLAIM_BUDGET, Number(argValue("--scale") ?? 1));
+  const budget = applyBudgetOverrides(scaled, {
+    freshReturns: parseBudgetArg("--fresh-returns"),
+    rowVariants: parseBudgetArg("--row-variants"),
+    returnVariants: parseBudgetArg("--return-variants"),
+  });
   const verdicts = await checkClaims(mutants, {
     root,
     replayPath,
     workers: Math.min(4, availableParallelism(), mutants.length),
     seed,
-    budget: scaleBudget(CLAIM_BUDGET, Number(argValue("--scale") ?? 1)),
+    budget,
   });
   if (process.argv.includes("--json")) {
     console.log(JSON.stringify(verdicts));

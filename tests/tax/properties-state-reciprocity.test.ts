@@ -51,7 +51,21 @@ const REVERSE_CREDIT_PAIRS: readonly Pair[] = [
   ["IN", "OR"],
 ];
 
-const SAVINGS_METHOD_TOP_RATES: Partial<Record<FilingStateCode, number>> = { KY: 0.05, MD: 0.0575 + 0.032 };
+const IN_FLAT_RATES: Readonly<Record<(typeof TAX_YEARS)[number], number>> = {
+  2022: 0.0323,
+  2023: 0.0315,
+  2024: 0.0305,
+  2025: 0.03,
+  2026: 0.0295,
+};
+
+function statutoryCreditTopRate(resident: FilingStateCode, taxYear: (typeof TAX_YEARS)[number]): number | undefined {
+  if (resident === "IN") return IN_FLAT_RATES[taxYear];
+  if (resident === "PA") return 0.0307;
+  if (resident === "KY") return 0.05;
+  if (resident === "MD") return 0.0575 + 0.032;
+  return undefined;
+}
 
 interface Scenario {
   resident: FilingStateCode;
@@ -270,7 +284,7 @@ describe("state wage reciprocity on wage-only and mixed income", () => {
         const { res, nr, summary } = rows(result, s);
         const agi = result.federal.agiCents;
         const residentTax = res.apportionedTaxBeforeCreditsCents;
-        const topRate = SAVINGS_METHOD_TOP_RATES[s.resident];
+        const topRate = statutoryCreditTopRate(s.resident, s.taxYear);
         const shareDenominator = s.resident === "VA" ? Math.max(1, res.taxableIncomeCents) : agi;
         const averageRateCap = (residentTax * s.otherCents) / shareDenominator + residentTax / 1_000;
         const nonWageShareCap = Math.ceil(topRate === undefined ? averageRateCap : topRate * s.otherCents) + 2;
@@ -410,7 +424,7 @@ describe("state wage reciprocity on wage-only and mixed income", () => {
         expect(res.otherStateTaxCreditCents).toBeLessThanOrEqual(nr.apportionedTaxBeforeCreditsCents);
         const nonWageCredit = Math.max(
           nonWageControl.res.otherStateTaxCreditCents,
-          (SAVINGS_METHOD_TOP_RATES[s.resident] ?? 0) * s.otherCents,
+          (statutoryCreditTopRate(s.resident, s.taxYear) ?? 0) * s.otherCents,
         );
         expect(res.otherStateTaxCreditCents).toBeLessThanOrEqual(nonWageCredit + taxSlack);
         expect(nr.otherStateTaxCreditCents).toBe(0);

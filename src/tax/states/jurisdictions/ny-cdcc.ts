@@ -127,6 +127,7 @@ function ny2026ChildCareCreditCents(input: TaxReturnInput, federal: StateFederal
 }
 
 export function nyCdccCents(input: TaxReturnInput, federal: StateFederalContext, nyAgiCents: number, math: LineMath): number {
+  if (input.filingStatus === "mfs" && !input.dependentCareMfsException) return 0;
   return input.taxYear >= 2026
     ? ny2026ChildCareCreditCents(input, federal, nyAgiCents, math)
     : nyIt216CreditCents(input, federal, nyAgiCents, math);
