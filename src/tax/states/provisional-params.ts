@@ -128,9 +128,12 @@ export const PROVISIONAL_2026_PARAMS: Record<Provisional2026WarningCode, Provisi
     state: "MI",
     taxYear: 2026,
     parameter: "MI_SENIOR_INVESTMENT_CAP_SINGLE",
-    status: "carried_over",
+    status: "confirmed",
     message:
-      "The 2026 Michigan pre-1946 senior interest, dividend, and capital gain subtraction cap uses the carried-over 2025 limit ($14,688 single / $29,376 joint). Verify the indexed 2026 Form MI-1040 Schedule 1 cap before filing.",
+      "The 2026 Michigan pre-1946 senior interest, dividend, and capital gain subtraction cap ($15,070 single / $30,140 joint) is confirmed by 2026 Michigan Form MI-1040 Schedule 1 (Form 3423), Line 32.",
+    sourceCitation: "https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/Schedule-1.pdf",
+    publicationTitle: "2026 Michigan Schedule 1 (Form 3423) Additions and Subtractions, Line 32",
+    verifiedDate: "2027-01-02",
   },
   NY_IT214_2026_ESTIMATE: {
     code: "NY_IT214_2026_ESTIMATE",

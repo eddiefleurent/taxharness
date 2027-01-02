@@ -2,7 +2,7 @@ import { sumSafeCents } from "../../tax/core/money.js";
 import type { RoundingMode, TaxReturnInput } from "../../tax/core/schemas.js";
 import { summarizeNecAndMisc, w2SsWagesTipsAndRrtaCents } from "../../tax/core/self-employment.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
-import { k1SeEarnings, makeLineMath, type ReturnTaxParams } from "../../tax/index.js";
+import { k1SeEarnings, k1SeSources, makeLineMath, type ReturnTaxParams } from "../../tax/index.js";
 import type { FormFieldValues } from "../field-format.js";
 import { divergence, positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
 
@@ -115,12 +115,9 @@ export function scheduleSeTriggered(_input: TaxReturnInput, result: TaxCalculati
   return result.federal.seTaxCents > 0;
 }
 
-export function mapScheduleSeFields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+function computeReturnSeContext(input: TaxReturnInput, result: TaxCalculationResult) {
   const { federal } = result;
   const mode = federal.roundingMode;
-  const out = supportingFieldWriter(mode);
-  if (federal.seTaxCents <= 0) return out.done();
-
   const params = returnParams(input);
   const math = makeLineMath(mode);
   const necMisc = summarizeNecAndMisc(input, params, math);
@@ -152,57 +149,84 @@ export function mapScheduleSeFields(input: TaxReturnInput, result: TaxCalculatio
       nonfarmProfitCents: sumSafeCents([baseProfitCents, clergyOwner === owner ? clergyHousingSeCents : 0]),
     };
   };
-  const primaryProfits = ownerAdjustedProfits(
-    "primary",
-    sumSafeCents([
-      necMisc.primarySeProfitCents,
-      -(federal.form4562?.primaryScheduleCDepreciationCents ?? 0),
-      -(homeOffice?.owner === "primary" ? homeOffice.deductionCents : 0),
-      k1Se.primaryK1SeEarningsCents,
-    ]),
-  );
+  const primarySeProfitCents = sumSafeCents([
+    necMisc.primarySeProfitCents,
+    -(federal.form4562?.primaryScheduleCDepreciationCents ?? 0),
+    -(homeOffice?.owner === "primary" ? homeOffice.deductionCents : 0),
+  ]);
+  const spouseSeProfitCents = params.includesSpouseWages
+    ? sumSafeCents([
+        necMisc.spouseSeProfitCents,
+        -(federal.form4562?.spouseScheduleCDepreciationCents ?? 0),
+        -(homeOffice?.owner === "spouse" ? homeOffice.deductionCents : 0),
+      ])
+    : 0;
+  const primaryProfits = ownerAdjustedProfits("primary", sumSafeCents([primarySeProfitCents, k1Se.primaryK1SeEarningsCents]));
   const spouseProfits = params.includesSpouseWages
-    ? ownerAdjustedProfits(
-        "spouse",
-        sumSafeCents([
-          necMisc.spouseSeProfitCents,
-          -(federal.form4562?.spouseScheduleCDepreciationCents ?? 0),
-          -(homeOffice?.owner === "spouse" ? homeOffice.deductionCents : 0),
-          k1Se.spouseK1SeEarningsCents,
-        ]),
-      )
+    ? ownerAdjustedProfits("spouse", sumSafeCents([spouseSeProfitCents, k1Se.spouseK1SeEarningsCents]))
     : { farmProfitCents: 0, nonfarmProfitCents: 0 };
 
   const ssTipsByOwner = (owner: "primary" | "spouse") =>
     federal.form4137?.owners.find((ownerResult) => ownerResult.owner === owner)?.line10SsTaxableTipsCents ?? 0;
   const ssWages8919ByOwner = (owner: "primary" | "spouse") =>
     federal.form8919?.owners.find((ownerResult) => ownerResult.owner === owner)?.line10SsTaxableWagesCents ?? 0;
-  const owners = [
-    computeOwnerSe(
-      input,
-      "primary",
-      primaryProfits.farmProfitCents,
-      primaryProfits.nonfarmProfitCents,
-      params,
-      mode,
-      ssTipsByOwner("primary"),
-      ssWages8919ByOwner("primary"),
-    ),
-    ...(params.includesSpouseWages
-      ? [
-          computeOwnerSe(
-            input,
-            "spouse",
-            spouseProfits.farmProfitCents,
-            spouseProfits.nonfarmProfitCents,
-            params,
-            mode,
-            ssTipsByOwner("spouse"),
-            ssWages8919ByOwner("spouse"),
-          ),
-        ]
-      : []),
-  ].filter((entry) => entry.seTaxCents > 0);
+  const primary = computeOwnerSe(
+    input,
+    "primary",
+    primaryProfits.farmProfitCents,
+    primaryProfits.nonfarmProfitCents,
+    params,
+    mode,
+    ssTipsByOwner("primary"),
+    ssWages8919ByOwner("primary"),
+  );
+  const spouse = params.includesSpouseWages
+    ? computeOwnerSe(
+        input,
+        "spouse",
+        spouseProfits.farmProfitCents,
+        spouseProfits.nonfarmProfitCents,
+        params,
+        mode,
+        ssTipsByOwner("spouse"),
+        ssWages8919ByOwner("spouse"),
+      )
+    : undefined;
+  return {
+    k1Se,
+    primarySeProfitCents,
+    spouseSeProfitCents,
+    primaryFarmProfitCents: farmOwner === "primary" ? farmProfitCents : 0,
+    spouseFarmProfitCents: farmOwner === "spouse" ? farmProfitCents : 0,
+    primary,
+    spouse,
+  };
+}
+
+export function k1DeductibleHalfSeTaxCentsForReturn(input: TaxReturnInput, result: TaxCalculationResult): number {
+  if (result.federal.deductibleHalfSeTaxCents <= 0) return 0;
+  const ctx = computeReturnSeContext(input, result);
+  if (ctx.k1Se.primaryK1SeEarningsCents <= 0 && ctx.k1Se.spouseK1SeEarningsCents <= 0) return 0;
+  return k1SeSources(
+    { primaryDeductibleHalfSeTaxCents: ctx.primary.halfSeTaxCents, spouseDeductibleHalfSeTaxCents: ctx.spouse?.halfSeTaxCents ?? 0 },
+    ctx.k1Se,
+    {
+      primarySeProfitCents: ctx.primarySeProfitCents,
+      spouseSeProfitCents: ctx.spouseSeProfitCents,
+      primaryFarmProfitCents: ctx.primaryFarmProfitCents,
+      spouseFarmProfitCents: ctx.spouseFarmProfitCents,
+    },
+  ).k1DeductibleHalfSeTaxCents;
+}
+
+export function mapScheduleSeFields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+  const { federal } = result;
+  const mode = federal.roundingMode;
+  const out = supportingFieldWriter(mode);
+  if (federal.seTaxCents <= 0) return out.done();
+
+  const ctx = computeReturnSeContext(input, result);
+  const owners = [ctx.primary, ...(ctx.spouse ? [ctx.spouse] : [])].filter((entry) => entry.seTaxCents > 0);
 
   if (owners.length === 0) return out.done();
   const primaryOwner = owners[0];

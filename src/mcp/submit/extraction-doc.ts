@@ -108,7 +108,7 @@ export function processSubmittedDocument(
       } else {
         checkEngineBoxes(key, rawRow, rowIndex, state, ctx.taxYear);
         const form1099QCount = ctx.newSinks.form1099Qs.length;
-        const { row, notice, conflict } = attributeEngineRow(key, rawRow, rowIndex, ctx.ownerHints, ctx.filingStatus);
+        const { row, notice, conflict, ownerFallback } = attributeEngineRow(key, rawRow, rowIndex, ctx.ownerHints, ctx.filingStatus);
         const stored = engineRecord(
           key,
           row,
@@ -121,6 +121,14 @@ export function processSubmittedDocument(
           engineMeta,
           ctx.engineSpecial,
         );
+        if (stored && ownerFallback && key === "w2s") {
+          const record = ctx.newSinks.w2s.at(-1);
+          if (record) {
+            ctx.assemblyMeta.recordOwners.delete(record);
+            const lifecycle = ctx.assemblyMeta.lifecycles.get(record);
+            if (lifecycle) ctx.assemblyMeta.lifecycles.set(record, { ...lifecycle, ownerFallback: true });
+          }
+        }
         if (stored && notice) reportUncertainOwners(state, [notice], ctx.warningsList);
         if (stored && conflict) reportOwnerConflict(state, conflict, ctx.warningsList);
         for (const record of ctx.newSinks.form1099Qs.slice(form1099QCount))
