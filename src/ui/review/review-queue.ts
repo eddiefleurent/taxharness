@@ -1,6 +1,7 @@
+import { EXTRACTION_REVIEW_CODE } from "../../export/export-readiness.js";
 import { RECORD_KINDS, type RecordKind } from "../../pipeline/return-merge.js";
 import type { PageAuditRecord, PdfSource, RecordSources } from "../../pipeline/types.js";
-import type { EngineWarning, WarningTarget } from "../../tax/core/engine-warning.js";
+import type { EngineWarning, EngineWarningCode, WarningTarget } from "../../tax/core/engine-warning.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { type FilingReadiness, warningReadinessPolicy } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
@@ -39,6 +40,7 @@ export interface ConfirmedWarningItem {
   code: string;
   label: string;
   message: string;
+  canUnconfirm?: boolean;
 }
 
 interface ReviewQueueSummary {
@@ -69,6 +71,8 @@ interface BuildReviewQueueParams {
 const RECORD_KIND_SET = new Set<string>(RECORD_KINDS);
 const RECORD_OR_FIELD_ANCHOR = /^review-(?:record|field)-([a-zA-Z0-9]+)-(\d+)(?:-.+)?$/;
 const GROUP_ANCHOR = /^review-group-([a-zA-Z0-9]+)$/;
+const INGEST_WARNING_CODE = "INGEST_WARNING" satisfies EngineWarningCode;
+const SIDECAR_CONFIRMED_CODES = new Set<string>([EXTRACTION_REVIEW_CODE, INGEST_WARNING_CODE]);
 
 function isRecordKind(value: string): value is RecordKind {
   return RECORD_KIND_SET.has(value);
@@ -173,7 +177,7 @@ export function buildReviewQueue({
       confirmedWarnings.push({ code: warning.code, label: policy.confirmedSummary ?? warning.message, message: warning.message });
     }
     for (const code of reviewedSet) {
-      if (confirmedCodes.has(code)) continue;
+      if (!SIDECAR_CONFIRMED_CODES.has(code) || confirmedCodes.has(code)) continue;
       const policy = warningReadinessPolicy(code);
       if (policy?.disposition !== "confirmable") continue;
       confirmedCodes.add(code);
@@ -181,6 +185,7 @@ export function buildReviewQueue({
         code,
         label: policy.confirmedSummary ?? code,
         message: policy.manualStep ?? policy.confirmedSummary ?? code,
+        ...(code === INGEST_WARNING_CODE ? { canUnconfirm: false } : {}),
       });
     }
   }

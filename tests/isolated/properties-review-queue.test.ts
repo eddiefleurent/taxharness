@@ -8,12 +8,14 @@ import { ReviewQueueRail } from "../../src/ui/review/ReviewQueueRail.js";
 import { toggleReviewedWarning } from "../../src/ui/review/review-edits.js";
 import { buildReviewQueue } from "../../src/ui/review/review-queue.js";
 import { runProperty } from "../helpers/property-harness.js";
-import { cleanReturn } from "../helpers/warning-readiness-fixtures.js";
+import { cleanReturn, confirmableFederalWarningCases } from "../helpers/warning-readiness-fixtures.js";
 
 const EXPECTED_SIDECAR_LABELS: Readonly<Record<string, string>> = {
   EXTRACTION_NEEDS_REVIEW: "Extraction findings reviewed",
   INGEST_WARNING: "Ingest warnings reviewed",
 };
+
+const UNISSUED_ENGINE_CONFIRMABLE_CODES = ["FORM_1099SA_QUALIFIED_EXPENSES_UNCONFIRMED", "EQUITY_COMP_BASIS_MISMATCH"] as const;
 
 const NON_CONFIRMABLE_OR_UNKNOWN_CODES = [
   "CAPITAL_LOT_DATE_ORDER",
@@ -42,24 +44,32 @@ afterEach(() => {
 });
 
 describe("review queue sidecar confirmed warnings and message deduplication", () => {
-  it("surfaces confirmed sidecar warnings with policy labels and skips non-confirmable or unknown codes", () => {
+  it("surfaces confirmed sidecar warnings with policy labels and skips unissued engine, non-confirmable, and unknown codes", () => {
     const base = cleanReturn();
     const calculated = calculateReturn(base);
 
     runProperty({
-      name: "sidecar confirmed warnings appear regardless of result presence",
+      name: "sidecar confirmed warnings appear regardless of result presence while unissued engine warnings are excluded",
       runs: 40,
       baseSeed: 20270101,
       generate: (rng) => {
         const sidecarCodes = (["EXTRACTION_NEEDS_REVIEW", "INGEST_WARNING"] as const).filter(() => rng.bool());
+        const unissuedEngineCodes = UNISSUED_ENGINE_CONFIRMABLE_CODES.filter(() => rng.bool());
         const noiseCodes = NON_CONFIRMABLE_OR_UNKNOWN_CODES.filter(() => rng.bool());
-        return { sidecarCodes, noiseCodes, reviewedWarnings: rng.shuffle([...noiseCodes, ...sidecarCodes]), withResult: rng.bool() };
+        return {
+          sidecarCodes,
+          unissuedEngineCodes,
+          noiseCodes,
+          reviewedWarnings: rng.shuffle([...noiseCodes, ...unissuedEngineCodes, ...sidecarCodes]),
+          withResult: rng.bool(),
+        };
       },
-      check: ({ sidecarCodes, noiseCodes, reviewedWarnings, withResult }) => {
+      check: ({ sidecarCodes, unissuedEngineCodes, noiseCodes, reviewedWarnings, withResult }) => {
         const input = reviewedWarnings.length > 0 ? { ...base, reviewedWarnings } : base;
+        const result = withResult ? calculated : null;
         const queue = buildReviewQueue({
           input,
-          result: withResult ? calculated : null,
+          result,
           readiness: { status: "ready", reasons: [], manualSteps: [] },
           openFindings: [],
           audit: [],
@@ -72,15 +82,52 @@ describe("review queue sidecar confirmed warnings and message deduplication", ()
         for (const entry of queue.confirmedWarnings) {
           expect(entry.label).toBe(EXPECTED_SIDECAR_LABELS[entry.code]);
           expect(entry.message.length).toBeGreaterThan(0);
+          expect(entry.canUnconfirm === false).toBe(entry.code === "INGEST_WARNING");
         }
-        for (const badCode of noiseCodes) {
+        for (const badCode of [...noiseCodes, ...unissuedEngineCodes]) {
           expect(queue.confirmedWarnings.some((entry) => entry.code === badCode)).toBe(false);
         }
       },
     });
   });
 
-  it("renders Unconfirm controls in ReviewQueueRail for confirmed EXTRACTION_NEEDS_REVIEW and INGEST_WARNING", async () => {
+  it("shows confirmed engine warning codes only when actually issued in result.warnings", () => {
+    const cases = confirmableFederalWarningCases();
+
+    runProperty({
+      name: "confirmed engine warnings require matching result.warnings entry",
+      runs: 30,
+      baseSeed: 20270103,
+      generate: (rng) => {
+        const picked = cases[rng.int(0, cases.length - 1)];
+        const mode = rng.int(0, 2);
+        return { picked, mode };
+      },
+      check: ({ picked, mode }) => {
+        if (!picked) return;
+        const confirmed = toggleReviewedWarning(picked.draft, picked.code, true);
+        const fullResult = calculateReturn(confirmed);
+        const result =
+          mode === 0
+            ? null
+            : mode === 1
+              ? { ...fullResult, warnings: fullResult.warnings.filter((warning) => warning.code !== picked.code) }
+              : fullResult;
+        const queue = buildReviewQueue({
+          input: confirmed,
+          result,
+          readiness: { status: "ready", reasons: [], manualSteps: [] },
+          openFindings: [],
+          audit: [],
+          importWarnings: [],
+        });
+        const issued = result?.warnings.some((warning) => warning.code === picked.code) ?? false;
+        expect(queue.confirmedWarnings.some((entry) => entry.code === picked.code)).toBe(issued);
+      },
+    });
+  });
+
+  it("renders Unconfirm for EXTRACTION_NEEDS_REVIEW but omits it for MCP-only confirmed INGEST_WARNING", async () => {
     const win = setupDom();
     const { createRoot } = await import("react-dom/client");
     const container = document.createElement("div");
@@ -134,14 +181,13 @@ describe("review queue sidecar confirmed warnings and message deduplication", ()
       const extractionBtn = container.querySelector<HTMLButtonElement>('[data-testid="review-queue-unconfirm-EXTRACTION_NEEDS_REVIEW"]');
       const ingestBtn = container.querySelector<HTMLButtonElement>('[data-testid="review-queue-unconfirm-INGEST_WARNING"]');
       expect(extractionBtn).not.toBeNull();
-      expect(ingestBtn).not.toBeNull();
+      expect(ingestBtn).toBeNull();
 
       await act(async () => {
         extractionBtn?.click();
-        ingestBtn?.click();
       });
 
-      expect(unconfirmed).toEqual(["EXTRACTION_NEEDS_REVIEW", "INGEST_WARNING"]);
+      expect(unconfirmed).toEqual(["EXTRACTION_NEEDS_REVIEW"]);
     } finally {
       await act(async () => {
         root.unmount();
