@@ -18,6 +18,7 @@ import { mo1040FieldForYear } from "./mo-field-map.js";
 import { mtForm2FieldsForYear } from "./mt-form2-field-map.js";
 import { ne1040nFieldForYear } from "./ne-1040n-field-names.js";
 import { ohScheduleField2026 } from "./oh-schedule-lines.js";
+import { orFilingStatusCheckboxChecks } from "./or-field-layout.js";
 import { mtPyNrLines } from "./pynr-mountain-east-lines.js";
 import { MT_FORM2_2026_STATUS_RADIOS, MT_FORM2_SCH2_FIELDS, ne1040nSch3FieldsForYear } from "./pynr-mt-ne-field-maps.js";
 import { ga500Sch3FieldsForYear } from "./pynr-oh-ga-mi-dc-field-maps.js";
@@ -222,6 +223,9 @@ function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: numb
   }
   if (spec.key === "oh_it1040" && is2026OrLater) {
     return { ...spec.reconcile, fields: spec.reconcile.fields?.map((check) => ({ ...check, field: ohScheduleField2026(check.field) })) };
+  }
+  if (is2026OrLater && (spec.key === "or_40" || spec.key === "or_40p" || spec.key === "or_40n")) {
+    return { ...spec.reconcile, radios: [], checkboxes: [...(spec.reconcile.checkboxes ?? []), ...orFilingStatusCheckboxChecks(spec.key)] };
   }
   if (spec.key === "mi_1040" && taxYear === 2026) {
     const rename = (field: string) => mi1040FieldForYear(field, taxYear);

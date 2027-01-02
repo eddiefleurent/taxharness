@@ -19,6 +19,7 @@ export const IA_102_2025_TEMPLATE_SHA256 = "5b7e6a1aecf96d2bc8f4352256b9a4e8d1db
 const IA_102_2026_TEMPLATE_SHA256 = "da8702e92f4870d53166ef6b8eadfe210b9407d36c6a9456a524027a054a077f";
 const IA_1040_2026_TEMPLATE_SHA256 = "25e5d3137d2e9eab4cbcf6f5c3119323b274288fcd46641db244d22d11d19042";
 const IA_102_FORM_PAGE_INDICES = [0, 1] as const;
+const OR_40_2026_TEMPLATE_SHA256 = "155f0c5cc66e4a8c427df7418b6eb5c514ff30419ee2113ce6431b9272243b35";
 
 const RESIDENT_SHA256: Record<string, string> = {
   wi_form1: "a9b0d9b75bcb55ec0e20984c28872a893765fea66e0f1edd9a7c47b60ceae14e",
@@ -354,7 +355,7 @@ export function planWiInIaKsKyOrAmendment({
         v,
         [A.amendedStatement],
         [A.amendedCheckbox],
-        RESIDENT_SHA256.or_40 ?? "",
+        input.taxYear >= 2026 ? OR_40_2026_TEMPLATE_SHA256 : (RESIDENT_SHA256.or_40 ?? ""),
         [0, 1, 2, 3, 4, 5, 6, 7],
       ),
     ];

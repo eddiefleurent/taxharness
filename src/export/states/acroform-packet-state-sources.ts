@@ -1,4 +1,5 @@
 import { type FormSource, fullYearUnless, type ResidencyMarker, state } from "../acroform-packet-source-kit.js";
+import { or40Source } from "./acroform-packet-or-sources.js";
 import { AL_FORM40_FIELDS, HI_N11_FIELDS } from "./al-hi-field-maps.js";
 import { AZ_140_FIELDS, CO_DR0104_FIELDS, IN_IT40_FIELDS } from "./co-az-md-in-field-maps.js";
 import { dePitResFieldsForYear, VT_IN111_FIELDS } from "./de-vt-field-maps.js";
@@ -19,7 +20,6 @@ import { NE_1040N_FIELDS } from "./ne-ky-in-field-maps.js";
 import { NY_IT201_FIELDS } from "./ny-field-maps.js";
 import { ohScheduleField2026 } from "./oh-schedule-lines.js";
 import { OK_511_FIELDS } from "./ok-sc-wv-field-maps.js";
-import { OR_40_FIELDS } from "./or-field-map.js";
 import { DC_D40_PART_YEAR_FIELDS } from "./pynr-mi-dc-field-maps.js";
 import { MT_FORM2_SCH2_FIELDS, NE_1040N_SCH3_FIELDS, ne1040nSch3FieldsForYear } from "./pynr-mt-ne-field-maps.js";
 import { GA_500_SCH3_FIELDS } from "./pynr-oh-ga-mi-dc-field-maps.js";
@@ -227,11 +227,7 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
     ],
     { residency: fullYearUnless(RESIDENCY_MARKERS.ne_1040n) },
   ),
-  state("OR", "or_40", OR_40_FIELDS, [
-    ["7", "federalAgi"],
-    ["19", "taxableIncome"],
-    ["20", "tax20"],
-  ]),
+  or40Source(2025),
   state("AR", "ar_ar1000f", AR_AR1000F_FIELDS, [
     ["5", "taxableIncome28"],
     ["6", "tax29"],
@@ -352,6 +348,7 @@ export function applyMi1040Fields2026(entry: FormSource): FormSource {
 export function stateFormSourcesForYear(taxYear: number): readonly FormSource[] {
   if (taxYear < 2026) return STATE_FORM_SOURCES;
   return STATE_FORM_SOURCES.map((entry) => {
+    if (entry.key === "or_40") return or40Source(taxYear);
     if (entry.key === "de_pit_res") return dePitResSourceForYear(taxYear);
     const renamed = applyStateFields2026(taxYear === 2026 ? applyMi1040Fields2026(entry) : entry, taxYear);
     return applyMo1040FieldsForYear(renamed, taxYear);

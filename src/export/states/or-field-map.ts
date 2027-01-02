@@ -4,6 +4,7 @@ import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { orRegularExemptions, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
+import { orFieldsForYear, orFilingStatusForYear } from "./or-field-layout.js";
 import {
   mapStandard,
   otherStateCreditCentsOf,
@@ -14,7 +15,6 @@ import {
   treasuryObligationCentsOf,
   wholeDollarDigits,
 } from "./state-field-map-kit.js";
-import { orFilingStatusRadios } from "./state-radio-maps.js";
 
 export const OR_40_FIELDS = {
   federalAgi: "or-40-p3-1",
@@ -69,7 +69,7 @@ export const OR_40_FIELDS = {
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
 const w = wholeDollarDigits;
 export function mapOr40Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
-  const F = OR_40_FIELDS;
+  const { fields: F, kicker: kickerField } = orFieldsForYear(OR_40_FIELDS, "kicker32", input.taxYear);
   const { joint, self, spouse, deps, total } = orRegularExemptions(input);
   const fedTaxSubtraction = lineOf(s, "10");
   const ssTaxable = r.federal.socialSecurityTaxableCents ?? 0;
@@ -135,7 +135,7 @@ export function mapOr40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
       [F.totalStandardCredits28, w(totalStandard28)],
       [F.taxMinusStandard29, w(line29)],
       [F.taxAfterCredits31, w(line31)],
-      [F.kicker32, w(kicker)],
+      ...(kickerField ? ([[kickerField, w(kicker)]] as const) : []),
       [F.eitc37, w(eitc)],
       [F.kidsCredit38, w(kidsCredit)],
       [F.otherRefundable39, w(line39Refundable)],
@@ -148,7 +148,9 @@ export function mapOr40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
       [F.exemptionTotalCount, String(total)],
     ],
   );
+  const filingStatus = orFilingStatusForYear("or_40", input);
   mapped.checkboxes = {
+    ...filingStatus.checkboxes,
     [F.age65PrimaryCheckbox]: isPrimaryAtLeastAge(input, 65),
     [F.blindPrimaryCheckbox]: input.primaryBlind === true,
     [F.age65SpouseCheckbox]: joint && isSpouseAtLeastAge(input, 65),
@@ -158,7 +160,7 @@ export function mapOr40Fields(input: TaxReturnInputDraft, s: StateReturnResult, 
     [F.claimableSelfCheckbox]: !self,
     [F.claimableSpouseCheckbox]: joint && !spouse,
   };
-  mapped.radios = orFilingStatusRadios("or-40_p1_33", input);
+  if (filingStatus.radios) mapped.radios = filingStatus.radios;
   if (treasurySubtraction > 0) {
     mapped.warnings.push(
       `OR_ASC_SUBTRACTIONS_BUNDLED: Oregon subtractions from Schedule OR-ASC of $${w(treasurySubtraction)} are entered on Line 13 of this PDF export; verify Schedule OR-ASC before filing.`,

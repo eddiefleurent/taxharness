@@ -195,13 +195,6 @@ export function ne1040nRadios(input: TaxReturnInputDraft, residency?: StateResid
   return radios;
 }
 
-export function orFilingStatusRadios(
-  fieldName: "or-40_p1_33" | "or-40_p2_1" | "or-40_n_p1_35",
-  input: TaxReturnInputDraft,
-): Record<string, RadioFieldValue> {
-  return { [fieldName]: mapStatus(input, { single: "Choice1", mfj: "Choice2", mfs: "Choice3", hoh: "Choice4", qss: "Choice5" }) };
-}
-
 export function me1040meRadios(
   input: TaxReturnInputDraft,
   usingItemized: boolean,
