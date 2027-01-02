@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { isRecord } from "./core/guards.js";
 import { sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import { CentsSchema, type FilingStatus, NonNegativeCentsSchema, type TaxReturnInput, TaxReturnInputSchema } from "./core/schemas.js";
 
 import { buildMfsSplitInputs, buildSpouseMfsInput, hasSpouseDataOnReturn } from "./scenario-plan-mfs.js";
+import { mergeCustomPatch } from "./scenario-plan-patch.js";
 
-export { buildSpouseMfsInput };
+export { buildSpouseMfsInput, mergeCustomPatch };
 
 export const MAX_PLAN_SCENARIOS = 20;
 
@@ -55,18 +55,7 @@ export type ScenarioSpec = z.infer<typeof ScenarioSpecSchema>;
 export const ScenarioListSchema = z.array(ScenarioSpecSchema).min(1).max(MAX_PLAN_SCENARIOS);
 
 const MARRIED_COUNTERPART: Partial<Record<FilingStatus, "mfj" | "mfs">> = { mfj: "mfs", mfs: "mfj" };
-const FORBIDDEN_MERGE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const STATES_TAXING_401K_DEFERRALS: ReadonlySet<string> = new Set(["PA"]);
-
-function deepMergePatch(base: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(patch)) {
-    if (FORBIDDEN_MERGE_KEYS.has(key)) continue;
-    const existing = out[key];
-    out[key] = isRecord(value) && isRecord(existing) ? deepMergePatch(existing, value) : value;
-  }
-  return out;
-}
 
 export function defaultLabelFor(spec: ScenarioSpec): string {
   switch (spec.kind) {
@@ -93,6 +82,7 @@ interface AppliedScenario {
   notes: string[];
   computeMfsHousehold: boolean;
   spouseMfsInput?: TaxReturnInput;
+  synthesizedScheduleA?: boolean;
 }
 
 function inapplicableSpouseScenario(baseInput: TaxReturnInput, actionName: string): AppliedScenario | undefined {
@@ -259,6 +249,12 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
     const params = taxParamsFor(baseInput.taxYear, baseInput.filingStatus, baseInput.qualifyingSurvivingSpouse === true);
     const existingHsa = baseInput.hsa;
     const fallbackCoverage = params.includesSpouseWages ? "family" : "self";
+    const resolvedExistingCoverage = owner === "spouse" ? (existingHsa?.spouseCoverage ?? existingHsa?.coverage) : existingHsa?.coverage;
+    if (spec.coverage === undefined && resolvedExistingCoverage === undefined && fallbackCoverage === "family") {
+      notes.push(
+        'Assumed "family" HDHP coverage because coverage was omitted on a joint return; specify coverage: "self" if only self-only HDHP coverage applies.',
+      );
+    }
     const nextHsa =
       owner === "spouse"
         ? {
@@ -282,7 +278,11 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
   if (spec.kind === "charitable_gift") {
     if (spec.amountCents === 0) return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
     const existingA = baseInput.scheduleA;
+    const existingNonItemizer = baseInput.obbbDeductions?.nonItemizerCharitableCashCents ?? 0;
     if (!existingA && baseInput.itemizedDeductionsCents > 0) {
+      const params = taxParamsFor(baseInput.taxYear, baseInput.filingStatus, baseInput.qualifyingSurvivingSpouse === true);
+      const charityCap = params.federal.obbbDeductions?.[params.filingStatus]?.charityCap ?? 0;
+      const carryNonItemizer = existingNonItemizer > 0 || (charityCap > 0 && (baseInput.scheduleK1s?.length ?? 0) === 0);
       notes.push(
         "Preserved existing itemizedDeductionsCents subtotal and added the cash gift directly; supply a detailed scheduleA breakdown to apply IRC section 170 charitable AGI limits.",
       );
@@ -290,30 +290,53 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
         input: TaxReturnInputSchema.parse({
           ...baseInput,
           itemizedDeductionsCents: sumSafeCents([baseInput.itemizedDeductionsCents, spec.amountCents]),
+          ...(carryNonItemizer
+            ? {
+                obbbDeductions: {
+                  ...baseInput.obbbDeductions,
+                  nonItemizerCharitableCashCents: sumSafeCents([existingNonItemizer, spec.amountCents]),
+                },
+              }
+            : {}),
         }),
         actionIncomeDeltaCents: -spec.amountCents,
         notes,
         computeMfsHousehold: false,
       };
     }
+    const baseScheduleACash = existingA && existingA.charitableCashCents > 0 ? existingA.charitableCashCents : existingNonItemizer;
     return {
       input: TaxReturnInputSchema.parse({
         ...baseInput,
-        scheduleA: { ...existingA, charitableCashCents: sumSafeCents([existingA?.charitableCashCents ?? 0, spec.amountCents]) },
+        scheduleA: { ...existingA, charitableCashCents: sumSafeCents([baseScheduleACash, spec.amountCents]) },
+        ...(existingNonItemizer > 0
+          ? {
+              obbbDeductions: {
+                ...baseInput.obbbDeductions,
+                nonItemizerCharitableCashCents: sumSafeCents([existingNonItemizer, spec.amountCents]),
+              },
+            }
+          : {}),
       }),
       actionIncomeDeltaCents: -spec.amountCents,
       notes,
       computeMfsHousehold: false,
+      synthesizedScheduleA: existingA === undefined,
     };
   }
 
   if (spec.kind === "filing_status_compare") {
     const baseStatus = baseInput.filingStatus;
+    if (!MARRIED_COUNTERPART[baseStatus] || baseInput.qualifyingSurvivingSpouse === true) {
+      const statusLabel = baseInput.qualifyingSurvivingSpouse === true ? "QSS" : baseStatus.toUpperCase();
+      const requested = spec.targetFilingStatus ? ` to ${spec.targetFilingStatus.toUpperCase()}` : "";
+      notes.push(
+        `Filing status comparison${requested} is not applicable on a ${statusLabel} return (MFJ vs MFS comparison applies only to married returns); base return left unchanged with zero tax delta.`,
+      );
+      return { input: baseInput, actionIncomeDeltaCents: null, notes, computeMfsHousehold: false };
+    }
     const target = spec.targetFilingStatus ?? MARRIED_COUNTERPART[baseStatus];
     if (!target || target === baseStatus) {
-      if (!MARRIED_COUNTERPART[baseStatus]) {
-        notes.push("Filing status comparison defaults to MFJ vs MFS for married returns; base return left unchanged.");
-      }
       return { input: baseInput, actionIncomeDeltaCents: null, notes, computeMfsHousehold: false };
     }
     if (baseStatus === "mfj" && target === "mfs") {
@@ -339,7 +362,7 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
   if (Object.keys(spec.patch).length === 0) {
     return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
   }
-  const merged = deepMergePatch(Object.fromEntries(Object.entries(baseInput)), spec.patch);
+  const merged = mergeCustomPatch(Object.fromEntries(Object.entries(baseInput)), spec.patch);
   const parsed = TaxReturnInputSchema.safeParse(merged);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];

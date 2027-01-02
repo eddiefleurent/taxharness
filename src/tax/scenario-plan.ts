@@ -1,36 +1,42 @@
 import { sumSafeCents } from "./core/money.js";
-import { type FilingStatus, type RoundingMode, type TaxReturnInputDraft, TaxReturnInputSchema, type TaxYear } from "./core/schemas.js";
+import {
+  type FilingStatus,
+  type RoundingMode,
+  type TaxReturnInput,
+  type TaxReturnInputDraft,
+  TaxReturnInputSchema,
+  type TaxYear,
+} from "./core/schemas.js";
 import { calculateReturn } from "./engine.js";
-import { form1040BalanceLines } from "./form-1040-balance.js";
 import type { TaxCalculationResult } from "./results.js";
 import {
   applyScenarioToInput,
   buildSpouseMfsInput,
   defaultLabelFor,
   MAX_PLAN_SCENARIOS,
+  mergeCustomPatch,
   ScenarioListSchema,
   type ScenarioSpec,
 } from "./scenario-plan-apply.js";
-import { evaluateReturnCliffs, type ScenarioCliffEvaluation, type ScenarioCliffId } from "./scenario-plan-cliffs.js";
+import {
+  evaluateMfsHouseholdCliffs,
+  evaluateReturnCliffs,
+  type ScenarioCliffEvaluation,
+  type ScenarioCliffId,
+} from "./scenario-plan-cliffs.js";
+import {
+  buildMfsHouseholdComparison,
+  coordinateMfsHousehold,
+  type MfsHouseholdComparison,
+  type ScenarioStateSummary,
+  totalsOf,
+} from "./scenario-plan-mfs-coord.js";
 
 export type { ScenarioCliffEvaluation, ScenarioCliffId };
-export { applyScenarioToInput, MAX_PLAN_SCENARIOS, ScenarioListSchema, type ScenarioSpec };
+export { applyScenarioToInput, MAX_PLAN_SCENARIOS, mergeCustomPatch, ScenarioListSchema, type ScenarioSpec };
 
 interface ScenarioPlanOptions {
   includeAllCliffs?: boolean;
-}
-
-interface ScenarioStateSummary {
-  code: string;
-  totalTaxCents: number;
-  refundOrOwedCents: number;
-}
-
-interface MfsHouseholdComparison {
-  primaryMfsTotalTaxCents: number;
-  spouseMfsTotalTaxCents: number;
-  combinedMfsTotalTaxCents: number;
-  combinedMfsDeltaVsBaseCents: number;
 }
 
 interface ScenarioBaselineSummary {
@@ -41,6 +47,8 @@ interface ScenarioBaselineSummary {
   federalTaxCents: number;
   stateTaxCents: number;
   totalTaxCents: number;
+  refundableCreditsCents: number;
+  netTaxCents: number;
   refundOrOwedCents: number;
   effectiveRateBps: number;
   states: ScenarioStateSummary[];
@@ -63,9 +71,12 @@ interface ScenarioOutcome {
   stateTaxDeltaCents: number;
   totalTaxCents: number;
   totalTaxDeltaCents: number;
+  refundableCreditsCents: number;
+  netTaxCents: number;
+  netTaxDeltaCents: number;
   refundOrOwedCents: number;
   refundOrOwedDeltaCents: number;
-  marginalEffectiveRateBps: number;
+  marginalEffectiveRateBps: number | null;
   effectiveRateBps: number;
   states: ScenarioStateSummary[];
   cliffsTriggered: ScenarioCliffId[];
@@ -89,15 +100,6 @@ function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function summarizeStates(result: TaxCalculationResult): ScenarioStateSummary[] {
-  const rows = result.stateReturns ?? (result.state.status !== "federal_only" ? [result.state] : []);
-  return rows.map((state) => ({
-    code: state.code,
-    totalTaxCents: state.totalTaxCents,
-    refundOrOwedCents: sumSafeCents([state.refundCents, -state.amountOwedCents]),
-  }));
-}
-
 function rateBps(taxDeltaCents: number, incomeDeltaCents: number): number {
   if (taxDeltaCents === 0 || incomeDeltaCents === 0) return 0;
   const negative = taxDeltaCents < 0 !== incomeDeltaCents < 0;
@@ -110,70 +112,6 @@ function rateBps(taxDeltaCents: number, incomeDeltaCents: number): number {
 function effectiveTaxRateBps(totalTaxCents: number, agiCents: number): number {
   if (agiCents <= 0 || totalTaxCents === 0) return 0;
   return rateBps(totalTaxCents, agiCents);
-}
-
-function totalsOf(result: TaxCalculationResult) {
-  const states = summarizeStates(result);
-  const stateRows = result.stateReturns ?? (result.state.status !== "federal_only" ? [result.state] : []);
-  const federalTaxCents = result.federal.totalTaxCents;
-  const stateTaxCents = sumSafeCents(states.map((s) => s.totalTaxCents));
-  const totalTaxCents = sumSafeCents([federalTaxCents, stateTaxCents]);
-  const federalRefundableCreditsCents = sumSafeCents([
-    result.federal.totalPaymentsCents,
-    -result.federal.totalWithheldCents,
-    -result.federal.estimatedPaymentsCents,
-    -result.federal.excessSocialSecurityCreditCents,
-  ]);
-  const stateRefundableCreditsCents = sumSafeCents(stateRows.map((s) => s.refundableCreditsCents ?? 0));
-  const netTaxCents = sumSafeCents([totalTaxCents, -federalRefundableCreditsCents, -stateRefundableCreditsCents]);
-  const balance = form1040BalanceLines(result.federal);
-  const federalRefundOrOwedCents = sumSafeCents([balance.refundCents, -balance.owedCents]);
-  const stateRefundOrOwedCents = sumSafeCents(states.map((s) => s.refundOrOwedCents));
-  const refundOrOwedCents = sumSafeCents([federalRefundOrOwedCents, stateRefundOrOwedCents]);
-  return { states, federalTaxCents, stateTaxCents, totalTaxCents, netTaxCents, refundOrOwedCents };
-}
-
-function coordinateMfsHousehold(
-  primaryInput: ReturnType<typeof TaxReturnInputSchema.parse>,
-  spouseInput: ReturnType<typeof TaxReturnInputSchema.parse>,
-  baseElectItemized: boolean,
-) {
-  const primaryResult = calculateReturn(primaryInput);
-  const spouseResult = calculateReturn(spouseInput);
-  if (primaryResult.federal.deductionUsed === spouseResult.federal.deductionUsed) {
-    return { primaryInput, primaryResult, spouseResult };
-  }
-  const itemPrimaryInput = TaxReturnInputSchema.parse({ ...primaryInput, electItemized: true, spouseItemizes: true });
-  const itemSpouseInput = TaxReturnInputSchema.parse({ ...spouseInput, electItemized: true, spouseItemizes: true });
-  const itemPrimaryRes = calculateReturn(itemPrimaryInput);
-  const itemSpouseRes = calculateReturn(itemSpouseInput);
-  if (baseElectItemized) {
-    return { primaryInput: itemPrimaryInput, primaryResult: itemPrimaryRes, spouseResult: itemSpouseRes };
-  }
-  const stdPrimaryInput = TaxReturnInputSchema.parse({
-    ...primaryInput,
-    electItemized: false,
-    spouseItemizes: false,
-    scheduleA: undefined,
-    itemizedDeductionsCents: 0,
-    form1098s: undefined,
-  });
-  const stdSpouseInput = TaxReturnInputSchema.parse({
-    ...spouseInput,
-    electItemized: false,
-    spouseItemizes: false,
-    scheduleA: undefined,
-    itemizedDeductionsCents: 0,
-    form1098s: undefined,
-  });
-  const stdPrimaryRes = calculateReturn(stdPrimaryInput);
-  const stdSpouseRes = calculateReturn(stdSpouseInput);
-  const itemCombined = sumSafeCents([totalsOf(itemPrimaryRes).totalTaxCents, totalsOf(itemSpouseRes).totalTaxCents]);
-  const stdCombined = sumSafeCents([totalsOf(stdPrimaryRes).totalTaxCents, totalsOf(stdSpouseRes).totalTaxCents]);
-  if (stdCombined < itemCombined) {
-    return { primaryInput: stdPrimaryInput, primaryResult: stdPrimaryRes, spouseResult: stdSpouseRes };
-  }
-  return { primaryInput: itemPrimaryInput, primaryResult: itemPrimaryRes, spouseResult: itemSpouseRes };
 }
 
 export function planTaxScenarios(
@@ -193,8 +131,12 @@ export function planTaxScenarios(
   const outcomes: ScenarioOutcome[] = parsedScenarios.map((spec, index) => {
     const applied = applyScenarioToInput(parsedBase, spec, index);
     let effectiveInput = applied.input;
+    let spouseInput: TaxReturnInput | undefined;
     let result: TaxCalculationResult;
     let spouseResult: TaxCalculationResult | undefined;
+    let dependentsAssignedTo: "primary" | "spouse" | undefined;
+    const scenarioNotes = [...applied.notes];
+    const unchangedBase = !applied.computeMfsHousehold && applied.input === parsedBase;
     if (applied.computeMfsHousehold) {
       const coordinated = coordinateMfsHousehold(
         applied.input,
@@ -202,12 +144,15 @@ export function planTaxScenarios(
         parsedBase.electItemized === true,
       );
       effectiveInput = coordinated.primaryInput;
+      spouseInput = coordinated.spouseInput;
       result = coordinated.primaryResult;
       spouseResult = coordinated.spouseResult;
+      dependentsAssignedTo = coordinated.dependentsAssignedTo;
+      scenarioNotes.push(...coordinated.extraNotes);
     } else {
-      result = calculateReturn(applied.input);
+      result = unchangedBase ? baseResult : calculateReturn(applied.input);
     }
-    const totals = totalsOf(result);
+    const totals = unchangedBase ? baseTotals : totalsOf(result);
     const federalTaxDeltaCents = sumSafeCents([totals.federalTaxCents, -baseTotals.federalTaxCents]);
     const stateTaxDeltaCents = sumSafeCents([totals.stateTaxCents, -baseTotals.stateTaxCents]);
     const totalTaxDeltaCents = sumSafeCents([totals.totalTaxCents, -baseTotals.totalTaxCents]);
@@ -221,25 +166,32 @@ export function planTaxScenarios(
         : agiDeltaCents !== 0
           ? agiDeltaCents
           : taxableIncomeDeltaCents;
-    const marginalEffectiveRateBps = rateBps(netTaxDeltaCents, marginalDenominator);
-    const cliffs = evaluateReturnCliffs(effectiveInput, result, { includeAllCliffs, baseActiveById });
+    const marginalEffectiveRateBps =
+      spec.kind === "filing_status_compare" || (spec.kind === "custom_patch" && agiDeltaCents === 0)
+        ? null
+        : rateBps(netTaxDeltaCents, marginalDenominator);
+    const cliffs = unchangedBase
+      ? baseCliffs.map((cliff) => ({ ...cliff, triggeredByScenario: false, resolvedByScenario: false }))
+      : spouseInput && spouseResult
+        ? evaluateMfsHouseholdCliffs(effectiveInput, result, spouseInput, spouseResult, { includeAllCliffs, baseActiveById })
+        : evaluateReturnCliffs(effectiveInput, result, { includeAllCliffs, baseActiveById });
     const cliffsTriggered = cliffs.filter((c) => c.triggeredByScenario === true).map((c) => c.id);
     const scenarioActiveById = new Map<ScenarioCliffId, boolean>(cliffs.map((c) => [c.id, c.active]));
     const cliffsResolved = baseCliffs.filter((c) => c.active && scenarioActiveById.get(c.id) !== true).map((c) => c.id);
-    const scenarioWarningCodes = new Set(result.warnings.map((w) => w.code));
+    const spouseWarnings = spouseResult ? [...new Set(spouseResult.warnings.map((w) => w.code))].sort(compareStrings) : [];
+    const suppressSyntheticScheduleAStateWarning =
+      applied.synthesizedScheduleA === true &&
+      result.federal.deductionUsed === "standard" &&
+      !baseWarningCodes.has("SCHEDULE_A_STATE_WITHHOLDING_NOT_ENTERED");
+    const primaryWarningCodes = suppressSyntheticScheduleAStateWarning
+      ? result.warnings.map((w) => w.code).filter((code) => code !== "SCHEDULE_A_STATE_WITHHOLDING_NOT_ENTERED")
+      : result.warnings.map((w) => w.code);
+    const scenarioWarningCodes = new Set([...primaryWarningCodes, ...spouseWarnings]);
     const warningsAdded = [...scenarioWarningCodes].filter((code) => !baseWarningCodes.has(code)).sort(compareStrings);
     const warningsResolved = [...baseWarningCodes].filter((code) => !scenarioWarningCodes.has(code)).sort(compareStrings);
-    let mfsHouseholdComparison: MfsHouseholdComparison | undefined;
-    if (spouseResult) {
-      const spouseTotals = totalsOf(spouseResult);
-      const combinedMfsTotalTaxCents = sumSafeCents([totals.totalTaxCents, spouseTotals.totalTaxCents]);
-      mfsHouseholdComparison = {
-        primaryMfsTotalTaxCents: totals.totalTaxCents,
-        spouseMfsTotalTaxCents: spouseTotals.totalTaxCents,
-        combinedMfsTotalTaxCents,
-        combinedMfsDeltaVsBaseCents: sumSafeCents([combinedMfsTotalTaxCents, -baseTotals.totalTaxCents]),
-      };
-    }
+    const mfsHouseholdComparison = spouseResult
+      ? buildMfsHouseholdComparison(totals, totalsOf(spouseResult), baseTotals, spouseWarnings, dependentsAssignedTo)
+      : undefined;
 
     return {
       id: spec.id ?? `scenario-${index + 1}`,
@@ -257,6 +209,9 @@ export function planTaxScenarios(
       stateTaxDeltaCents,
       totalTaxCents: totals.totalTaxCents,
       totalTaxDeltaCents,
+      refundableCreditsCents: totals.refundableCreditsCents,
+      netTaxCents: totals.netTaxCents,
+      netTaxDeltaCents,
       refundOrOwedCents: totals.refundOrOwedCents,
       refundOrOwedDeltaCents,
       marginalEffectiveRateBps,
@@ -267,7 +222,7 @@ export function planTaxScenarios(
       cliffs,
       warningsAdded,
       warningsResolved,
-      ...(applied.notes.length > 0 ? { notes: applied.notes } : {}),
+      ...(scenarioNotes.length > 0 ? { notes: scenarioNotes } : {}),
       ...(mfsHouseholdComparison ? { mfsHouseholdComparison } : {}),
     };
   });
@@ -284,6 +239,8 @@ export function planTaxScenarios(
       federalTaxCents: baseTotals.federalTaxCents,
       stateTaxCents: baseTotals.stateTaxCents,
       totalTaxCents: baseTotals.totalTaxCents,
+      refundableCreditsCents: baseTotals.refundableCreditsCents,
+      netTaxCents: baseTotals.netTaxCents,
       refundOrOwedCents: baseTotals.refundOrOwedCents,
       effectiveRateBps: effectiveTaxRateBps(baseTotals.totalTaxCents, baseResult.federal.agiCents),
       states: baseTotals.states,

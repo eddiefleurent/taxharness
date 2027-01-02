@@ -46,9 +46,13 @@ NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
     "src/tax/results.ts",
     # Scenario planner orchestrators delegating all tax calculations to calculateReturn / calculateReturnWithState
     "src/tax/scenario-plan-apply.ts",
+    "src/tax/scenario-plan-cliff-search.ts",
+    "src/tax/scenario-plan-cliff-tables.ts",
     "src/tax/scenario-plan-cliffs.ts",
+    "src/tax/scenario-plan-mfs-coord.ts",
     "src/tax/scenario-plan-mfs-split.ts",
     "src/tax/scenario-plan-mfs.ts",
+    "src/tax/scenario-plan-patch.ts",
     "src/tax/scenario-plan.ts",
     "src/tax/schedule-a-seed.ts",
     "src/tax/supporting-forms.ts",
