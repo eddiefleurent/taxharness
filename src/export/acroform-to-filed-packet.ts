@@ -279,7 +279,12 @@ function selectStandalone(index: FieldIndex, sources: readonly FormSource[], tit
   return best.extract();
 }
 
-async function extractStandaloneAsync(index: FieldIndex, title: string, federalSources: readonly FormSource[]): Promise<ExtractedLine[]> {
+async function extractStandaloneAsync(
+  index: FieldIndex,
+  title: string,
+  federalSources: readonly FormSource[],
+  taxYear: number,
+): Promise<ExtractedLine[]> {
   const named = TEMPLATES_BY_CODE.get(formCode(title));
   const titleHasState = named !== undefined && [...named].some((key) => !FEDERAL_KEYS.has(key));
   if (!titleHasState) {
@@ -287,7 +292,7 @@ async function extractStandaloneAsync(index: FieldIndex, title: string, federalS
     if (federalLines.length > 0) return federalLines;
     if (named !== undefined && named.size > 0) return [];
   }
-  const extraSources = titleHasState && named ? await loadLazySourcesForKeys(named) : await loadAllLazyStateSources();
+  const extraSources = titleHasState && named ? await loadLazySourcesForKeys(named, taxYear) : await loadAllLazyStateSources(taxYear);
   return selectStandalone(index, [...federalSources, ...extraSources], title);
 }
 
@@ -361,14 +366,14 @@ export async function acroformToFiledPacket(bytes: Uint8Array, options?: AcroFor
   const taxYear = resolvePacketTaxYear(title, found, options?.taxYear);
   if (taxYear === undefined) return { ok: false, error: "no_recognized_fields" };
   const federalSources = acroFormYearPipeline(taxYear).federalFormSources;
-  const lazyStateSources = await loadLazySourcesForKeys(found.prefixes);
+  const lazyStateSources = await loadLazySourcesForKeys(found.prefixes, taxYear);
   if (signal?.aborted) return { ok: false, error: "invalid_or_encrypted_pdf" };
   const packed = [
     ...federalSources.flatMap((source) => extractFormSource(found, source, copyPrefixes(found, source.key, source.copies))),
     ...lazyStateSources.flatMap((source) => extractFormSource(found, source, copyPrefixes(found, source.key, source.copies))),
     ...extractForm8949(found, copyPrefixes(found, "f8949", "sum")),
   ];
-  const lines = packed.length > 0 ? packed : await extractStandaloneAsync(found, title, federalSources);
+  const lines = packed.length > 0 ? packed : await extractStandaloneAsync(found, title, federalSources, taxYear);
   if (signal?.aborted) return { ok: false, error: "invalid_or_encrypted_pdf" };
   if (lines.length === 0) return { ok: false, error: "no_recognized_fields" };
   const parsed = FiledPacketSchema.safeParse({ taxYear, lines });

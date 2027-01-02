@@ -4,7 +4,8 @@ import type { TaxCalculationResult } from "../../tax/engine.js";
 import { gaItemizes, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { parseExportInput } from "../parse-export-input.js";
-import { GA_500_FIELDS, mapGa500Fields, ohBusinessSplitCents } from "./il-pa-oh-ga-mi-field-maps.js";
+import { ga500FieldsForYear, mapGa500Fields } from "./ga-500-field-map.js";
+import { ohBusinessSplitCents } from "./il-pa-oh-ga-mi-field-maps.js";
 import {
   apportionedCentsByRatio,
   apportionmentRatioOf,
@@ -87,6 +88,22 @@ export const GA_500_SCH3_FIELDS = {
   taxableIncome: "S3L13",
   incomeBeforeNol: "S3L14",
 } as const;
+
+const GA_500_SCH3_2026_FIELDS = {
+  ...GA_500_SCH3_FIELDS,
+  federalItemized: "S3L11A",
+  adjustments: "S3L11B",
+  itemized: "S3L11C",
+  dependentCount: "S3L12_7C",
+  dependentExemption: "S3L12",
+  proratedTotal: "S3L13",
+  taxableIncome: "S3L14",
+  incomeBeforeNol: "S3L15",
+} as const;
+
+export function ga500Sch3FieldsForYear(taxYear: number | undefined) {
+  return taxYear === 2026 ? GA_500_SCH3_2026_FIELDS : GA_500_SCH3_FIELDS;
+}
 
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
@@ -198,8 +215,9 @@ export function mapGa500FieldsPyNr(
 ): FormFieldValues {
   const base = mapGa500Fields(input, s, r);
   const text = { ...base.text };
-  const F = GA_500_FIELDS;
-  const G = GA_500_SCH3_FIELDS;
+  const F = ga500FieldsForYear(input.taxYear);
+  const is2026 = input.taxYear === 2026;
+  const G = is2026 ? GA_500_SCH3_2026_FIELDS : GA_500_SCH3_FIELDS;
   const fedAgi = r.federal.agiCents;
   const totalAgi =
     stateLineCents(s, "Sch 3 8A") ??
@@ -209,9 +227,9 @@ export function mapGa500FieldsPyNr(
   const sch3TotalDed = lineOf(s, "Sch 3 10");
   const sch3Prorated = lineOf(s, "Sch 3 12");
   const deps = input.federalDependentCredits?.dependents?.length ?? 0;
-  const depFull = deps * 400_000;
+  const depFull = deps * (is2026 ? 500_000 : 400_000);
   const ratio = apportionmentRatioOf(s, residency);
-  void ratio;
+
   text[F.residencyStatus] = residency?.residency === "nonresident" ? "3" : "2";
   text[F.adjustments] = "";
   text[F.gaAgi] = "";
@@ -254,7 +272,17 @@ export function mapGa500FieldsPyNr(
   put(G.agiC, gaAgi);
   text[G.ratio] = pct2(gaAgi, totalAgi);
   const deductionFull = Math.max(0, sumSafeCents([sch3TotalDed, -depFull]));
-  put(G.deduction, deductionFull);
+  const itemizedGa = gaItemizes(parseExportInput(input), r.federal.deductionUsed === "itemized", r.federal.stateScheduleA);
+  if (is2026 && itemizedGa) {
+    const fields = GA_500_SCH3_2026_FIELDS;
+    const fedItemized = stateLineCents(s, "Sch 3 11a") ?? Math.max(deductionFull, r.federal.deductionCents);
+    const adjustments = stateLineCents(s, "Sch 3 11b") ?? Math.max(0, sumSafeCents([fedItemized, -deductionFull]));
+    put(fields.federalItemized, fedItemized);
+    put(fields.adjustments, adjustments);
+    put(fields.itemized, deductionFull);
+  } else {
+    put(G.deduction, deductionFull);
+  }
   text[G.dependentCount] = String(deps);
   put(G.dependentExemption, depFull);
   put(G.proratedTotal, sumSafeCents([deductionFull, depFull]));
@@ -267,9 +295,9 @@ export function mapGa500FieldsPyNr(
   const ratioProrated = apportionedCentsByRatio(sch3TotalDed, ratio);
   if (Math.abs(ratioProrated - sch3Prorated) > 100) {
     warnings.push(
-      `GA_SCH3_PRORATION_RECONCILED: Schedule 3 Line 13 on this PDF export ($${w(sch3Prorated)}) is the engine prorated deductions and exemptions, which differs from Line 9 times Line 12 because the engine applies the exact income ratio; verify Schedule 3 Lines 9-14 before filing.`,
+      `GA_SCH3_PRORATION_RECONCILED: Schedule 3 Line ${is2026 ? 14 : 13} on this PDF export ($${w(sch3Prorated)}) is the engine prorated deductions and exemptions, which differs from Line 9 times Line ${is2026 ? 13 : 12} because the engine applies the exact income ratio; verify Schedule 3 Lines 9-${is2026 ? 15 : 14} before filing.`,
     );
   }
-  const itemizedGa = gaItemizes(parseExportInput(input), r.federal.deductionUsed === "itemized", r.federal.stateScheduleA);
+
   return { text, checkboxes: { ...base.checkboxes, [G.deductionType]: itemizedGa ? "I" : "S" }, warnings };
 }

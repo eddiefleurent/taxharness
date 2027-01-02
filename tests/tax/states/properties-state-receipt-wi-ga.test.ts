@@ -157,7 +157,7 @@ describe("Property: WI and GA statutory calculation receipt steps", () => {
           const ga529Input = claimedReceipt.inputs.find((item) => item.factId === "state.GA.path2college_529");
           expect(ga529Input).toEqual({
             factId: "state.GA.path2college_529",
-            label: "Path2College 529 plan deduction (Schedule 1 Line 9)",
+            label: `Path2College 529 plan deduction (Schedule 1 Line ${taxYear >= 2026 ? 10 : 9})`,
             amountCents: ga529Cents,
             statute: "O.C.G.A. § 48-7-27(a)(11.1)",
           });

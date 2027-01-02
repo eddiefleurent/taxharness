@@ -6,14 +6,14 @@ export const STATE_FULL_YEAR_KEYS: ReadonlySet<string> = new Set(STATE_FULL_YEAR
 export const RESIDENCY_SOURCE_KEYS: ReadonlySet<string> = new Set(RESIDENCY_PACKET_SOURCE_KEYS);
 
 export const lazyPacketSourceLoaders: {
-  loadStateFullYear: () => Promise<readonly FormSource[]>;
-  loadResidency: () => Promise<readonly FormSource[]>;
+  loadStateFullYear: (taxYear?: number) => Promise<readonly FormSource[]>;
+  loadResidency: (taxYear?: number) => Promise<readonly FormSource[]>;
 } = {
   loadStateFullYear: async () => (await import("./acroform-packet-state-sources.js")).STATE_FORM_SOURCES,
-  loadResidency: async () => (await import("./acroform-packet-residency-sources.js")).RESIDENCY_FORM_SOURCES,
+  loadResidency: async (taxYear = 2025) => (await import("./acroform-packet-residency-sources.js")).residencyFormSourcesForYear(taxYear),
 };
 
-export async function loadLazySourcesForKeys(keys: ReadonlySet<string>): Promise<readonly FormSource[]> {
+export async function loadLazySourcesForKeys(keys: ReadonlySet<string>, taxYear = 2025): Promise<readonly FormSource[]> {
   let needState = false;
   let needResidency = false;
   for (const key of keys) {
@@ -22,16 +22,16 @@ export async function loadLazySourcesForKeys(keys: ReadonlySet<string>): Promise
     if (needState && needResidency) break;
   }
   const [stateSources, residencySources] = await Promise.all([
-    needState ? lazyPacketSourceLoaders.loadStateFullYear() : Promise.resolve<readonly FormSource[]>([]),
-    needResidency ? lazyPacketSourceLoaders.loadResidency() : Promise.resolve<readonly FormSource[]>([]),
+    needState ? lazyPacketSourceLoaders.loadStateFullYear(taxYear) : Promise.resolve<readonly FormSource[]>([]),
+    needResidency ? lazyPacketSourceLoaders.loadResidency(taxYear) : Promise.resolve<readonly FormSource[]>([]),
   ]);
   return [...stateSources, ...residencySources];
 }
 
-export async function loadAllLazyStateSources(): Promise<readonly FormSource[]> {
+export async function loadAllLazyStateSources(taxYear = 2025): Promise<readonly FormSource[]> {
   const [stateSources, residencySources] = await Promise.all([
-    lazyPacketSourceLoaders.loadStateFullYear(),
-    lazyPacketSourceLoaders.loadResidency(),
+    lazyPacketSourceLoaders.loadStateFullYear(taxYear),
+    lazyPacketSourceLoaders.loadResidency(taxYear),
   ]);
   return [...stateSources, ...residencySources];
 }
