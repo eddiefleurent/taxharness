@@ -3,6 +3,7 @@
 from anchor_definitions_calculators import _ordered_calculators
 from anchor_definitions_extra import _ordered_multi_item
 from anchor_definitions_federal import _ordered_federal_groups
+from anchor_definitions_graduated_c import GRADUATED_C_ANCHORS
 from anchor_definitions_investor import _ordered_investor
 from anchor_definitions_reconcilers import _ordered_reconcilers
 from anchor_definitions_loss_amendment import _ordered_loss_amendment
@@ -12,6 +13,7 @@ from anchor_definitions_worksheets import _ordered_worksheets
 def _ordered() -> dict[str, list[str]]:
     return {
         **_ordered_calculators(),
+        **GRADUATED_C_ANCHORS,
         **_ordered_multi_item(),
         **_ordered_federal_groups(),
         **_ordered_investor(),
@@ -373,28 +375,5 @@ def _ordered() -> dict[str, list[str]]:
             "const tier1CapCents = applyRationalRate(sumSafeCents([adjustedBaseCents, -baseCents]), 1n, 2n);",
             "const tier2Cents = applyRationalRate(excessOverAdjustedBaseCents, 85n, 100n);",
             "const taxableCents = Math.min(maxTaxableCents, sumSafeCents([cappedTier1Cents, tier2Cents]));",
-        ],
-        "src/tax/core/tapers.ts": [
-            'case "halfUp":',
-            "return (2n * num + den) / (2n * den);",
-            'case "floor":',
-            "return num / den;",
-            'case "ceil":',
-            "return (num + den - 1n) / den;",
-            'case "wholeDollar":',
-            "return ((num + 50n * den) / (100n * den)) * 100n;",
-            "export function linearPhaseoutCents(params: LinearPhaseoutParams): number {",
-            "const reduction = roundNonNegativeRationalBigInt(excess * rateNum, rateDen, rounding);",
-            "if (reduction >= span) {",
-            "return toSafeCents(BigInt(maxCents) - reduction);",
-            "export function steppedPhaseoutCents(params: SteppedPhaseoutParams): number {",
-            'const steps = stepMode === "ceil" ? (excess + step - 1n) / step : excess / step;',
-            "const reduction = steps * BigInt(dropPerStepCents);",
-            "export function ratioPhaseoutCents(params: RatioPhaseoutParams): number {",
-            'if (basis === "remaining") {',
-            "const remaining = roundNonNegativeRationalBigInt(span * (range - excess), range, rounding);",
-            "if (remaining >= span) {",
-            "return toSafeCents(BigInt(floorCents) + remaining);",
-            "const reduction = roundNonNegativeRationalBigInt(span * excess, range, rounding);",
         ],
     }

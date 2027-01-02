@@ -1,3 +1,19 @@
+export const GRADUATED_C_FEDERAL_ENGINE_TARGETS = [
+  "src/tax/core/capital-lot-withholding.ts",
+  "src/tax/core/form-1040-lines.ts",
+  "src/tax/core/form-8962-params.ts",
+  "src/tax/core/health-giving-params.ts",
+  "src/tax/core/info-return-totals.ts",
+  "src/tax/core/w2-box12-evidence.ts",
+] as const;
+
+export const GRADUATED_C_TARGETS = [
+  ...GRADUATED_C_FEDERAL_ENGINE_TARGETS,
+  "src/tax/core/box14-ny.ts",
+  "src/tax/core/param-indexing.ts",
+  "src/tax/states/tier-zero.ts",
+] as const;
+
 export const LINE_AND_PARAMS_CLOSURE = [
   "src/tax/core/line-math.ts",
   "src/tax/core/money.ts",
@@ -7,6 +23,7 @@ export const LINE_AND_PARAMS_CLOSURE = [
 ] as const;
 
 export const STATE_BRACKETS_CLOSURE_TARGETS = [
+  ...GRADUATED_C_FEDERAL_ENGINE_TARGETS,
   ...LINE_AND_PARAMS_CLOSURE,
   "src/tax/core/capital-adjustments.ts",
   "src/tax/core/eic-params.ts",
@@ -62,6 +79,9 @@ export const STATE_OSTC_TARGETS = [
 ] as const;
 
 export const CORE_ENGINE_CLOSURE_TARGETS = [
+  ...GRADUATED_C_FEDERAL_ENGINE_TARGETS,
+  "src/tax/core/box14-ny.ts",
+  "src/tax/states/tier-zero.ts",
   "src/tax/additional-medicare.ts",
   "src/tax/brackets.ts",
   "src/tax/capital-loss-special.ts",

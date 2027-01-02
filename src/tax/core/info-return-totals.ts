@@ -1,5 +1,5 @@
 import { lotFederalWithheldCents } from "./capital-lot-withholding.js";
-import { sumSafeCents } from "./money.js";
+import { expectDefined, sumSafeCents } from "./money.js";
 import type { Form1099K, Form1099Nec, TaxReturnInput } from "./schemas.js";
 
 type InfoInput = Pick<TaxReturnInput, "form1099Gs" | "form1099Ks" | "formW2Gs" | "form1098Es" | "gamblingWinningsCents" | "capitalLots">;
@@ -108,7 +108,7 @@ export function linkedNecBusinessIndex(
     );
   const byId = matching("id");
   const matches = byId.length > 0 ? byId : matching("businessName");
-  return matches.length === 1 ? (matches[0] ?? -1) : -1;
+  return matches.length === 1 ? expectDefined(matches[0]) : -1;
 }
 
 export function withLinkedNecReceipts<T extends LinkedNecInput>(input: T): T {
@@ -116,7 +116,7 @@ export function withLinkedNecReceipts<T extends LinkedNecInput>(input: T): T {
   if (links.every((index) => index < 0)) return input;
   return {
     ...input,
-    form1099Necs: input.form1099Necs.map((nec, i) => ((links[i] ?? -1) < 0 ? nec : { ...nec, box1NonemployeeCompensationCents: 0 })),
+    form1099Necs: input.form1099Necs.map((nec, i) => (expectDefined(links[i]) < 0 ? nec : { ...nec, box1NonemployeeCompensationCents: 0 })),
     scheduleCBusinesses: input.scheduleCBusinesses?.map((business, index) => ({
       ...business,
       grossReceiptsCents: sumSafeCents([

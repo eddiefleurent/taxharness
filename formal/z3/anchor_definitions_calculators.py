@@ -5,6 +5,29 @@ from __future__ import annotations
 
 def _ordered_calculators() -> dict[str, list[str]]:
     return {
+        "src/tax/core/tapers.ts": [
+            'case "halfUp":',
+            "return (2n * num + den) / (2n * den);",
+            'case "floor":',
+            "return num / den;",
+            'case "ceil":',
+            "return (num + den - 1n) / den;",
+            'case "wholeDollar":',
+            "return ((num + 50n * den) / (100n * den)) * 100n;",
+            "export function linearPhaseoutCents(params: LinearPhaseoutParams): number {",
+            "const reduction = roundNonNegativeRationalBigInt(excess * rateNum, rateDen, rounding);",
+            "if (reduction >= span) {",
+            "return toSafeCents(BigInt(maxCents) - reduction);",
+            "export function steppedPhaseoutCents(params: SteppedPhaseoutParams): number {",
+            'const steps = stepMode === "ceil" ? (excess + step - 1n) / step : excess / step;',
+            "const reduction = steps * BigInt(dropPerStepCents);",
+            "export function ratioPhaseoutCents(params: RatioPhaseoutParams): number {",
+            'if (basis === "remaining") {',
+            "const remaining = roundNonNegativeRationalBigInt(span * (range - excess), range, rounding);",
+            "if (remaining >= span) {",
+            "return toSafeCents(BigInt(floorCents) + remaining);",
+            "const reduction = roundNonNegativeRationalBigInt(span * excess, range, rounding);",
+        ],
         "src/tax/occupation-rules.ts": [
             "export const IRC_402L_ANNUAL_CAP_CENTS = 300_000;",
             'const remaining: Record<"primary" | "spouse", number> = { primary: IRC_402L_ANNUAL_CAP_CENTS, spouse: IRC_402L_ANNUAL_CAP_CENTS };',

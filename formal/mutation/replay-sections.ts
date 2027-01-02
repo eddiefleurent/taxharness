@@ -1,4 +1,13 @@
 export const REPLAY_SECTION_ROOTS: Readonly<Record<string, readonly string[]>> = {
+  "extraForms.box14Ny": ["src/tax/core/box14-ny.ts"],
+  "extraForms.capitalLotWithholding": ["src/tax/core/capital-lot-withholding.ts"],
+  "extraForms.form1040Lines": ["src/tax/core/form-1040-lines.ts"],
+  "extraForms.form8962Params": ["src/tax/core/form-8962-params.ts"],
+  "extraForms.healthGivingParams": ["src/tax/core/health-giving-params.ts"],
+  "extraForms.infoReturnTotals": ["src/tax/core/info-return-totals.ts"],
+  "extraForms.paramIndexing": ["src/tax/core/param-indexing.ts"],
+  "extraForms.w2Box12Evidence": ["src/tax/core/w2-box12-evidence.ts"],
+  "extraForms.tierZero": ["src/tax/states/tier-zero.ts", "src/tax/core/line-math.ts"],
   qdcg: ["src/tax/brackets.ts", "src/tax/core/params.ts"],
   scheduleDWorksheet: ["src/tax/brackets.ts", "src/tax/core/params.ts"],
   qbi: ["src/tax/form-8995a.ts", "src/tax/core/params.ts", "src/tax/core/line-math.ts"],
