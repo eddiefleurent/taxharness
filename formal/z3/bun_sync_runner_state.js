@@ -1,4 +1,7 @@
+import { evalStateApportionmentRow } from "./bun_sync_state_apportionment.js";
+import { evalStateApportionmentInputConflictRow } from "./bun_sync_state_apportionment_input_conflict.js";
 import { evalStateApportionmentRatioRow } from "./bun_sync_state_apportionment_ratio.js";
+import { evalStateApportionmentSummaryRow } from "./bun_sync_state_apportionment_summary.js";
 import { evalStateBracketsRow } from "./bun_sync_state_brackets.js";
 import { evalStateCasualtyLossRow } from "./bun_sync_state_casualty_loss.js";
 import { evalStateCommunityPropertyRow } from "./bun_sync_state_community_property.js";
@@ -26,7 +29,10 @@ export function runStateSync(extraForms) {
     stateMuniInterest: (extraForms.stateMuniInterest ?? []).map(evalStateMuniInterestRow),
     stateMoveDates: (extraForms.stateMoveDates ?? []).map(evalStateMoveDatesRow),
     stateBrackets: (extraForms.stateBrackets ?? []).map(evalStateBracketsRow),
+    stateApportionmentInputConflict: (extraForms.stateApportionmentInputConflict ?? []).map(evalStateApportionmentInputConflictRow),
     stateApportionmentRatio: (extraForms.stateApportionmentRatio ?? []).map(evalStateApportionmentRatioRow),
+    stateApportionmentSummary: (extraForms.stateApportionmentSummary ?? []).map(evalStateApportionmentSummaryRow),
+    stateApportionment: (extraForms.stateApportionment ?? []).map(evalStateApportionmentRow),
     statePartYearMethods: (extraForms.statePartYearMethods ?? []).map(evalStatePartYearMethodsRow),
     stateOstcEligibility: (extraForms.stateOstcEligibility ?? []).map(evalStateOstcEligibilityRow),
     stateOstcDrafts: (extraForms.stateOstcDrafts ?? []).map(evalStateOstcDraftsRow),

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import state_apportionment_input_conflict
+import state_apportionment_summary
+import state_apportionment
 import state_calendar_cases
 import state_payment_cases
 import state_casualty_loss
@@ -28,6 +31,9 @@ STATE_SYNC_EVALUATORS = {
     "stateMuniInterest": state_payment_cases.muni_expected,
     "stateMoveDates": state_calendar_cases.move_expected,
     "stateBrackets": state_payment_cases.bracket_expected,
+    "stateApportionmentInputConflict": state_apportionment_input_conflict.expected,
+    "stateApportionmentSummary": state_apportionment_summary.expected,
+    "stateApportionment": state_apportionment.expected,
     "stateApportionmentRatio": state_calendar_cases.ratio_expected,
     "statePartYearMethods": state_part_year_model.expected,
     "stateOstcEligibility": state_ostc_eligibility.expected,
@@ -48,6 +54,9 @@ STATE_SYNC_SPECS = (
     ("stateMuniInterest", "state muni interest rows"),
     ("stateMoveDates", "state move dates rows"),
     ("stateBrackets", "state brackets rows"),
+    ("stateApportionmentInputConflict", "state apportionment input conflict rows"),
+    ("stateApportionmentSummary", "state apportionment summary rows"),
+    ("stateApportionment", "state apportionment orchestration rows"),
     ("stateApportionmentRatio", "state apportionment ratio rows"),
     ("statePartYearMethods", "state part-year and nonresident apportionment rows across both modes"),
     ("stateOstcEligibility", "other-state tax credit eligibility rows across both modes"),
@@ -70,6 +79,9 @@ def state_sync_cases() -> dict[str, list[dict]]:
         "stateMuniInterest": state_payment_cases.muni_cases(),
         "stateMoveDates": state_calendar_cases.move_cases(),
         "stateBrackets": state_payment_cases.bracket_cases(),
+        "stateApportionmentInputConflict": state_apportionment_input_conflict.cases(),
+        "stateApportionmentSummary": state_apportionment_summary.cases(),
+        "stateApportionment": state_apportionment.cases(),
         "stateApportionmentRatio": state_calendar_cases.ratio_cases(),
         "statePartYearMethods": state_part_year_model.cases(),
         "stateOstcEligibility": state_ostc_eligibility.cases(),

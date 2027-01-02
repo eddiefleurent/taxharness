@@ -152,7 +152,10 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/wash-sale-ledger.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_reconcilers.js"),
     "src/tax/wash-sale-rollover.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_rollover.js"),
     "src/tax/prior-packet-rollover.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_rollover.js"),
+    "src/tax/states/apportionment-input-conflict.ts": ("state_apportionment_input_conflict", "bun_sync_state_apportionment_input_conflict.js"),
     "src/tax/states/apportionment-ratio.ts": ("state_apportionment_ratio", "bun_sync_state_apportionment_ratio.js"),
+    "src/tax/states/apportionment-summary.ts": ("state_apportionment_summary", "bun_sync_state_apportionment_summary.js"),
+    "src/tax/states/apportionment.ts": ("state_apportionment", "bun_sync_state_apportionment.js"),
     "src/tax/states/brackets.ts": ("state_brackets", "bun_sync_state_brackets.js"),
     "src/tax/states/casualty-loss.ts": ("state_casualty_loss", "bun_sync_state_casualty_loss.js"),
     "src/tax/states/community-property.ts": ("state_community_property", "bun_sync_state_community_property.js"),
@@ -384,9 +387,6 @@ STATE_NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
 # Apportionment & reciprocity: apportionment.ts, apportionment-summary.ts, reciprocity.ts, northeast-helpers.ts.
 # Withholding, schedules & dispositions: state-withholding.ts, estimated-payments.ts, schedule-e-structured.ts, mfs-deduction.ts, dispositions.ts.
 STATE_UNANCHORED_SHARED_BACKLOG: frozenset[str] = frozenset({
-    "src/tax/states/apportionment-input-conflict.ts",
-    "src/tax/states/apportionment-summary.ts",
-    "src/tax/states/apportionment.ts",
     "src/tax/states/dispositions.ts",
     "src/tax/states/estimated-payments.ts",
     "src/tax/states/mfs-deduction.ts",
