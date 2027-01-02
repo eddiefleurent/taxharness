@@ -34,6 +34,8 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/core/form-8863.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_federal.js"),
     "src/tax/core/form-8889.ts": ("minimal_drop_and_bun_check", "bun_sync_runner.js"),
     "src/tax/core/form-8962.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_credits_forms.js"),
+    "src/tax/core/form-8962-helpers.ts": ("form_8962_helpers", "bun_sync_form_8962_helpers.js"),
+    "src/tax/core/health-giving-calculators.ts": ("health_giving_calculators", "bun_sync_health_giving_calculators.js"),
     "src/tax/core/individual-adjustments.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_loss_amendment.js"),
     "src/tax/core/individual-breaks-params.ts": ("minimal_drop_and_bun_check", "bun_sync_runner_sources.js"),
     "src/tax/core/line-math.ts": ("minimal_drop_and_bun_check", "bun_sync_runner.js"),

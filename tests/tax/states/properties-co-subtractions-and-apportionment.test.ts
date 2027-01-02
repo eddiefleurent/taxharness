@@ -49,7 +49,26 @@ describe("DR 0104AD line 12: charitable gifts over $500 for filers who take the 
   it("subtracts $2,500 of $3,000 in gifts for 2025, and $2,200 for 2026 on top of the $1,000 federal deduction", () => {
     const gifts = { scheduleA: { charitableCashCents: cents(3_000) } };
     expect(calculateReturn(draft(2025, 60_000, gifts)).state.taxableIncomeCents).toBe(cents(60_000 - 15_750 - 2_500));
-    expect(calculateReturn(draft(2026, 60_000, gifts)).state.taxableIncomeCents).toBe(cents(60_000 - 16_100 - 1_000 - 2_200));
+    const result2026 = calculateReturn(draft(2026, 60_000, gifts));
+    expect(line(result2026.state, "DR 0104AD 12")).toBe(2_200);
+    expect(result2026.state.taxableIncomeCents).toBe(cents(60_000 - 16_100 - 1_000 - 2_200));
+  });
+
+  it("allows DR 0104AD line 12 independently of federal Form 1040 line 12f for MFJ and K-1 cash gifts", () => {
+    const mfjBaseline = calculateReturn(draft(2026, 50_000, { filingStatus: "mfj" }));
+    const mfjResult = calculateReturn(draft(2026, 50_000, { filingStatus: "mfj", scheduleA: { charitableCashCents: cents(2_000) } }));
+    expect(line(mfjResult.state, "DR 0104AD 12")).toBe(1_250);
+    expect(mfjBaseline.state.taxableIncomeCents - mfjResult.state.taxableIncomeCents).toBe(cents(2_000 + 1_250));
+
+    const k1NonCash = calculateReturn(
+      draft(2026, 60_000, {
+        scheduleA: { charitableNonCashCents: cents(3_000) },
+        scheduleK1s: [{ id: "k1-1", entityName: "Partnership", form: "1065", charitableCashCents: cents(1_000) }],
+      }),
+    );
+    expect(k1NonCash.federal.obbbDeductions?.nonItemizerCharitableDeductionCents).toBe(cents(1_000));
+    expect(line(k1NonCash.state, "DR 0104AD 12")).toBe(3_200);
+    expect(k1NonCash.state.taxableIncomeCents).toBe(cents(60_000 - 16_100 - 1_000 - 3_200));
   });
 
   it("combines with the refund in every year and carries both to DR 0104 line 8", () => {
@@ -79,6 +98,40 @@ describe("DR 0104AD line 12: charitable gifts over $500 for filers who take the 
         const mapped = mapCoDr0104Fields(input, result.state, result);
         expect(Number(mapped.text[CO_DR0104_FIELDS.subtractions])).toBe(refunded + subtraction);
         expect(mapped.text[CO_DR0104_FIELDS.otherAdditions]).toBe("0");
+      },
+    });
+  });
+
+  it("computes TY2026 federal IRC 170(p) and DR 0104AD line 12 independently across single, MFJ, and mixed cash/non-cash inputs", () => {
+    runProperty({
+      name: "CO_2026_CHARITABLE_INDEPENDENT_OF_IRC_170P",
+      runs: 80,
+      baseSeed: 0x170_2026,
+      generate: (rng) => {
+        const filingStatus = rng.pick(["single", "mfj"] as const);
+        const cap = filingStatus === "mfj" ? 2_000 : 1_000;
+        const bucket = rng.pick(["belowCap", "aboveCap", "mixed"] as const);
+        const cash =
+          bucket === "belowCap" ? rng.int(0, cap) : bucket === "aboveCap" ? rng.int(cap + 1, cap + 5_000) : rng.int(0, cap + 3_000);
+        const nonCash = bucket === "mixed" ? rng.int(1, 4_000) : 0;
+        return { filingStatus, cap, wages: rng.int(50_000, 180_000), cash, nonCash };
+      },
+      check: ({ filingStatus, cap, wages, cash, nonCash }) => {
+        const baseline = calculateReturn(draft(2026, wages, { filingStatus }));
+        const gifted = calculateReturn(
+          draft(2026, wages, { filingStatus, scheduleA: { charitableCashCents: cents(cash), charitableNonCashCents: cents(nonCash) } }),
+        );
+        expect(gifted.federal.deductionUsed).toBe("standard");
+        const federalReduction = (baseline.federal.taxableIncomeCents - gifted.federal.taxableIncomeCents) / 100;
+        expect(federalReduction).toBe(Math.min(cash, cap));
+        const dr0104ad12 = line(gifted.state, "DR 0104AD 12");
+        const totalCoReduction = (baseline.state.taxableIncomeCents - gifted.state.taxableIncomeCents) / 100;
+        expect(totalCoReduction).toBe(federalReduction + dr0104ad12);
+        const expectedSubtraction = Math.max(0, Math.max(0, cash + nonCash - halfUp(wages * 0.005)) - 500);
+        expect(dr0104ad12).toBe(expectedSubtraction);
+        if (expectedSubtraction === 0) {
+          expect(gifted.state.lines.some((row) => row.line === "DR 0104AD 12")).toBe(false);
+        }
       },
     });
   });

@@ -1,12 +1,14 @@
+import { normalizeExecutionTimestamp } from "../shared/execution-timestamp.js";
 import { type CapitalAcquisition, CapitalAcquisitionSchema } from "../tax/core/schemas.js";
 import { parseDate } from "../tax/index.js";
 import { parseMoneyCents, parseQuantity } from "./amount.js";
-import { buildDescription, type CapitalCsvResult, type CapitalRowsOptions, cleanSymbol } from "./broker-csv-checks.js";
+import { buildDescription, type CapitalCsvResult, type CapitalRowsOptions, cleanSymbol, STOCK_DIALECTS } from "./broker-csv-checks.js";
 import { SOLD_ALIASES } from "./broker-dialect-aliases.js";
 import { columnsFor, PROCEEDS_HEADER_SET } from "./broker-dialect-columns.js";
 import { normalizeHeader } from "./broker-dialect-headers.js";
 import type { CapitalColumns } from "./broker-dialect-types.js";
 import {
+  detectBrokerDialect,
   isBrokerDisclaimerRow,
   isCryptoIncomeType,
   isTotalOrSummaryRow,
@@ -24,6 +26,23 @@ const QUANTITY_HEADERS = ["quantityacquired", "quantitypurchased", "unitsacquire
 const COST_HEADERS = ["totalcostusd", "totalcostbasisusd", "purchasecost", "purchasecostusd"];
 const EXCHANGE_HEADERS = ["exchange", "exchangename", "platform"];
 const WALLET_HEADERS = ["wallet", "walletname"];
+const TRANSACTION_ID_HEADERS = [
+  "transactionid",
+  "txid",
+  "orderid",
+  "tradeid",
+  "executionid",
+  "fillid",
+  "referenceid",
+  "txhash",
+  "transactionhash",
+  "hash",
+  "id",
+];
+const CRYPTO_HEADER_SET = new Set(["coin", "token", "cryptocurrency", "wallet", "walletname", "txhash", "networkfee", "networkfeeusd"]);
+const CRYPTO_TYPE = /^(?:crypto(?:currency)?|digitalassets?)$/;
+const STOCK_TYPE = /^(?:stocks?|equity|equities|etf)$/;
+const CRYPTO_NAME_HINT = /\b(coinbase|kraken|cointracker|koinly|crypto|gemini|btc|eth|1099[\s-]?da)\b/i;
 const PURCHASE_TYPE =
   /^(?:(?:advanced(?:trade)?|market|limit|recurring)?buy|bought|purchased?|acquired|acquisition|reinvest(?:ed|ment)?|dividendreinvestment)$/;
 const ASSET_CLASS_TYPE = /^(?:crypto(?:currency)?|digitalassets?|stocks?|equity|equities|etf|shortterm|longterm|short|long)$/;
@@ -35,6 +54,8 @@ interface AcquisitionColumns {
   basis: number;
   broker: number;
   wallet: number;
+  transactionId: number;
+  unambiguousCryptoHeaders: boolean;
   width: number;
   headers: string[];
 }
@@ -59,6 +80,8 @@ function acquisitionColumnsFor(row: string[]): AcquisitionColumns | undefined {
   if (asset < 0 || quantity < 0 || acquired < 0 || basis < 0) return undefined;
   const wallet = first(-1, WALLET_HEADERS);
   const broker = first(cols.broker, EXCHANGE_HEADERS);
+  const transactionId = first(-1, TRANSACTION_ID_HEADERS);
+  const unambiguousCryptoHeaders = cols.has1099DaHeaders || headers.some((header) => CRYPTO_HEADER_SET.has(header));
   return {
     base: { ...cols, description: asset, symbol: first(cols.symbol, ASSET_HEADERS) },
     quantity,
@@ -66,6 +89,8 @@ function acquisitionColumnsFor(row: string[]): AcquisitionColumns | undefined {
     basis,
     broker: broker >= 0 ? broker : wallet,
     wallet: broker >= 0 ? wallet : -1,
+    transactionId,
+    unambiguousCryptoHeaders,
     width: row.length,
     headers,
   };
@@ -82,7 +107,7 @@ const presentText = (raw: string): string | undefined => {
   return text === "" || OPTIONAL_PLACEHOLDER.test(text) ? undefined : text;
 };
 
-export function createAcquisitionCsvAccumulator(broker: string, options: CapitalRowsOptions): AcquisitionAccumulator {
+export function createAcquisitionCsvAccumulator(broker: string, options: CapitalRowsOptions, filename = ""): AcquisitionAccumulator {
   let columns: AcquisitionColumns | undefined;
   const capitalAcquisitions: CapitalAcquisition[] = [];
   const warnings: string[] = [];
@@ -94,6 +119,30 @@ export function createAcquisitionCsvAccumulator(broker: string, options: Capital
       return "the transaction type is not a purchase. Enter it separately if it is a sale or a transfer";
     }
     return /^\s*[-(]/.test(rawQuantity) ? "the quantity is negative, so it is not a purchase" : undefined;
+  };
+
+  const resolveSource = (
+    cols: AcquisitionColumns,
+    type: string,
+    cusip: string | undefined,
+    rowBroker: string,
+    wallet: string | undefined,
+  ): "1099-b" | "crypto" => {
+    if (options.source) return options.source;
+    if (isCryptoIncomeType(type) || CRYPTO_TYPE.test(type)) return "crypto";
+    if (STOCK_TYPE.test(type)) return "1099-b";
+    if (cusip) return "1099-b";
+    if (
+      cols.unambiguousCryptoHeaders ||
+      wallet !== undefined ||
+      CRYPTO_NAME_HINT.test(`${filename} ${broker} ${rowBroker}`.replace(/_/g, " "))
+    ) {
+      return "crypto";
+    }
+    if (cols.base.crypto && !STOCK_DIALECTS.has(detectBrokerDialect(cols.headers, `${broker} ${rowBroker}`, filename))) {
+      return "crypto";
+    }
+    return "1099-b";
   };
 
   const parseRow = (row: string[], cols: AcquisitionColumns, rowIndex: number, rowLabel: string): void => {
@@ -121,18 +170,28 @@ export function createAcquisitionCsvAccumulator(broker: string, options: Capital
     const symbol = cleanSymbol(presentText(cell(cols.base.symbol)) ?? "");
     const cusip = presentText(cell(cols.base.cusip));
     const accountType = presentText(cell(cols.base.accountType));
+    const wallet = presentText(cell(cols.wallet));
     const accountId = parseAccountIdCell(cell(cols.base.accountId >= 0 ? cols.base.accountId : cols.wallet));
+    const rowBroker = presentText(cell(cols.broker)) ?? broker;
+    const rawDate = cell(cols.acquired);
+    const dateAcquired = isoDate(rawDate);
+    const acquiredAt = normalizeExecutionTimestamp(rawDate, dateAcquired);
+    const transactionId = presentText(cell(cols.transactionId));
+    const source = resolveSource(cols, type, cusip, rowBroker, wallet);
     capitalAcquisitions.push(
       CapitalAcquisitionSchema.parse({
         id: `acquisition-${slug}-${rowIndex + 1}`,
-        broker: presentText(cell(cols.broker)) ?? broker,
+        source,
+        broker: rowBroker,
         description,
         ...(symbol ? { symbol } : {}),
         ...(cusip ? { cusip } : {}),
         ...(accountId ? { accountId } : {}),
         ...(accountType ? { accountType } : {}),
         quantity,
-        dateAcquired: isoDate(cell(cols.acquired)),
+        dateAcquired,
+        ...(acquiredAt ? { acquiredAt } : {}),
+        ...(transactionId ? { transactionId } : {}),
         ...(costBasisCents !== null ? { costBasisCents } : {}),
       }),
     );
