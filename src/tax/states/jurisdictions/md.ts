@@ -41,7 +41,7 @@ import {
 import { MD_LOCAL_INCOME_TAX_WARNING, mdLocalTaxCents } from "./md-local-rates.js";
 import { buildMdForm505Apportionment, mdAdditionLines } from "./md-nonresident-tax.js";
 import { mdPensionExclusionCents } from "./md-pension.js";
-import { mdResidentSurtaxCents, mdSourcedSurtax } from "./md-surtax.js";
+import { mdResidentSurtaxCents, mdRevisedResidentSurtaxCents, mdSourcedSurtax } from "./md-surtax.js";
 
 const MD_SINGLE_BRACKETS = [1_000, 2_000, 3_000, 100_000, 125_000, 150_000, 250_000, 500_000, 1_000_000];
 const MD_JOINT_BRACKETS = [1_000, 2_000, 3_000, 150_000, 175_000, 225_000, 300_000, 600_000, 1_200_000];
@@ -279,12 +279,15 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
       ...resident,
       ostcEligibleTaxCents: math.line(sumSafeCents([taxAfterEicCents, netLocalTaxCents ?? 0])),
       ostcIncomeBaseCents: math.line(agiCents),
-      otherStateIncomeTaxCents: (incomeCents) => {
+      otherStateIncomeTaxCents: (incomeCents, otherState) => {
         const revisedCents = taxableAfter(taxableIncomeCents, incomeCents);
         const revisedLocalTax = mdLocalTaxCents(input, revisedCents, largeSchedule, math);
+        const revisedSurtaxCents = mdRevisedResidentSurtaxCents(input, federal, incomeCents, otherState, math);
         return sumSafeCents([
           math.line(bracketTaxCents),
           -math.line(mdBracketTax(revisedCents)),
+          math.line(surtaxCents),
+          -math.line(revisedSurtaxCents),
           math.line(localTax?.localTaxCents ?? 0),
           -math.line(revisedLocalTax?.localTaxCents ?? 0),
         ]);

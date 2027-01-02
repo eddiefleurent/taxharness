@@ -2,9 +2,11 @@ import { type DragEvent, useId, useState } from "react";
 import { z } from "zod";
 import { JSON_BODY_MAX_BYTES } from "../../security/json-guard.js";
 import { Badge, Button, Dialog } from "../components/primitives.js";
+import { flushPendingCommits } from "../draft/use-debounced-commit.js";
 import { triggerBlobDownload } from "../shared/api.js";
 import { formatCents } from "../shared/format-cents.js";
 import { apiFetch, readErrorCode } from "../shared/local-client.js";
+import type { HubSyncStatus } from "./hub-sync.js";
 import "./hub-drawer.css";
 
 const ReportSchema = z.object({
@@ -51,13 +53,29 @@ const EXPORT_ERRORS: Readonly<Record<string, string>> = {
   redaction_changes_calculation: "Redaction would change a calculated amount, so a redacted bundle was not built.",
   revision_conflict: "This return changed elsewhere. Reopen it from the Returns Hub.",
 };
+const SYNC_EXPORT_ERRORS: Partial<Readonly<Record<HubSyncStatus, string>>> = {
+  blocked: "Fix invalid entries so your edits can save to the Returns Hub before exporting workpapers.",
+  conflict: "Resolve the Returns Hub conflict (reload latest or keep mine) before exporting workpapers.",
+  filed: "Use Save changes in the Returns Hub to save updates to this filed return before exporting workpapers.",
+  missing: "This return is no longer in the Returns Hub. Save it again before exporting workpapers.",
+  retrying: "Your latest edits are not saved to the Returns Hub yet. Wait for the Returns Hub to reconnect before exporting workpapers.",
+};
+const UNSAVED_EXPORT_ERROR = "Your latest edits are not saved to the Returns Hub yet. Check the save status at the top of the page.";
 const STATUS_LABEL = { ok: "Verified", hash_mismatch: "Hash mismatch", missing: "Missing", unexpected: "Not in manifest" } as const;
 
 function loopbackPage(): boolean {
   return typeof window !== "undefined" && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
 }
 
-export function WorkpaperModal({ activeReturn }: { activeReturn: { workspaceId: string; label: string; taxYear: number } | null }) {
+export function WorkpaperModal({
+  activeReturn,
+  syncStatus,
+  onFlush,
+}: {
+  activeReturn: { workspaceId: string; label: string; taxYear: number } | null;
+  syncStatus?: HubSyncStatus;
+  onFlush?: () => Promise<boolean>;
+}) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"full" | "redacted">("redacted");
   const [includePdf, setIncludePdf] = useState(false);
@@ -70,9 +88,27 @@ export function WorkpaperModal({ activeReturn }: { activeReturn: { workspaceId: 
 
   async function exportBundle() {
     if (!activeReturn) return;
+    const syncError = syncStatus ? SYNC_EXPORT_ERRORS[syncStatus] : undefined;
+    if (syncError) {
+      setNotice(syncError);
+      return;
+    }
     setBusy(true);
     setNotice(null);
     try {
+      flushPendingCommits();
+      if (onFlush) {
+        let flushed = false;
+        try {
+          flushed = await onFlush();
+        } catch {
+          flushed = false;
+        }
+        if (!flushed) {
+          setNotice(UNSAVED_EXPORT_ERROR);
+          return;
+        }
+      }
       const response = await apiFetch(`/api/hub/workspaces/${encodeURIComponent(activeReturn.workspaceId)}/workpaper`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

@@ -46,6 +46,23 @@ STATE_OSTC_PROOFS = (
 )
 
 SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
+    "src/tax/states/apportionment.ts": (
+        "formal/z3/state_apportionment.py",
+        "formal/z3/state_apportionment_amounts.py",
+        "formal/z3/state_apportionment_cases.py",
+        "formal/z3/state_apportionment_outputs.py",
+        "formal/z3/state_apportionment_presentation.py",
+        "formal/z3/state_apportionment_ptet.py",
+    ),
+    "src/tax/states/apportionment-summary.ts": (
+        "formal/z3/state_apportionment_summary.py",
+        "formal/z3/state_apportionment_summary_amounts.py",
+        "formal/z3/state_apportionment_summary_cases.py",
+        "formal/z3/state_apportionment_summary_presentation.py",
+    ),
+    "src/tax/states/dispositions.ts": ("formal/z3/state_schedule_helpers.py",),
+    "src/tax/states/mfs-deduction.ts": ("formal/z3/state_schedule_helpers.py",),
+    "src/tax/states/schedule-e-structured.ts": ("formal/z3/state_schedule_helpers.py",),
     "src/ai/native-pdf/native-pdf-crossfoot.ts": (
         "formal/z3/pipeline_crossfoot.py",
         "formal/z3/sale_intervals_sync.py",
@@ -116,6 +133,7 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     "src/tax/form-1116-extended.ts": ("formal/z3/form_1116_baskets.py", "formal/z3/extra_form_cases_baskets.py", "formal/z3/form_1116_resolution_sync.py", "formal/z3/form_1116_resolution_cases.py"),
     "src/tax/form-1116-gross-income.ts": ("formal/z3/form_1116_gross_income_sync.py",),
     "src/tax/form-1116-interest.ts": ("formal/z3/form_1116.py",),
+    "src/tax/form-1116-vintages.ts": ("formal/z3/foreign_tax_vintages_sync.py",),
     "src/tax/form-1116-warnings.ts": ("formal/z3/form_1116_baskets.py", "formal/z3/extra_form_cases_baskets.py"),
     "src/tax/form-2210-schedule-ai.ts": ("formal/z3/form_2210.py", "formal/z3/form_2210_proofs.py", "formal/z3/estimated_tax_penalty_sync.py"),
     "src/tax/form-4562-vehicles-costseg.ts": ("formal/z3/vehicle_cost_segregation_sync.py", "formal/z3/vehicle_cost_segregation_sync_cases.py"),
