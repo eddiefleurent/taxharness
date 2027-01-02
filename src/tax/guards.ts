@@ -256,7 +256,7 @@ function w2CodeWHsaWarnings(input: TaxReturnInput, includesSpouse: boolean): Eng
       {
         code: "W2_CODE_W_HSA_COVERAGE_MISSING",
         message: `W-2 record ${index + 1} reports ${formatUsd(codeWCents)} in Box 12 Code W employer HSA contributions without HSA coverage details. Enter your HDHP coverage type and eligible months so Form 8889 applies the statutory contribution limit.`,
-        target: { section: "review-section-breaks-hsa" },
+        target: { group: "w2s" as const, index },
       },
     ];
   });

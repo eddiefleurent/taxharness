@@ -504,7 +504,7 @@ describe("Live tax warning target routing properties", () => {
       w2s: [{ ...BASE_W2, box12: [{ code: "W", amountCents: 200_000 }] }],
     };
     const warning = calculateReturn(input).warnings.find((entry) => entry.code === "W2_CODE_W_HSA_COVERAGE_MISSING");
-    expect(warning?.target).toEqual({ section: "review-section-breaks-hsa" });
+    expect(warning?.target).toEqual({ group: "w2s", index: 0 });
     expect(warningAnchor("W2_CODE_W_HSA_COVERAGE_MISSING", input, warning?.target)).toBe("review-section-breaks-hsa");
     expect(warningAnchor("W2_CODE_W_HSA_COVERAGE_MISSING", input)).toBe("review-section-breaks-hsa");
   });

@@ -219,6 +219,7 @@ function stateOmittedFromPartYearWarnings(
     {
       code: "STATE_NOT_IN_PART_YEAR_STATES",
       message: `state is ${input.state} and a W-2 reports ${input.state}, but partYearStates lists only ${entries.map((entry) => entry.state).join(", ")}. When partYearStates is set it replaces state, so no ${input.state} return is calculated. Add a ${input.state} entry to partYearStates (full_year, part_year, or nonresident) to include it.`,
+      target: { section: "review-section-tech" },
     },
   ];
 }
