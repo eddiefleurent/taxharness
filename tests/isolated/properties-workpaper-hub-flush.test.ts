@@ -53,7 +53,7 @@ describe("workpaper ZIP export flushes pending Hub edits and guards sync status"
       await act(async () => fullRadio.click());
       await press(() => byTestId("workpaper-export"));
 
-      const blob = await actUntil(() => downloads.at(-1) ?? null, 5000);
+      const blob = await actUntil(() => downloads.at(-1) ?? null);
       expect(storedWages(hub.root, id)).toBe(cents);
 
       const patchIndex = hub.requests.lastIndexOf(`PATCH /api/hub/workspaces/${id}`);
