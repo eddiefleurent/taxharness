@@ -409,15 +409,15 @@ describe("Minnesota Form M1 <$100,000 Tax Table integration", () => {
         taxYear: rng.pick(TAX_YEARS),
         filingStatus: rng.pick(FILING_STATUSES),
         roundingMode: rng.pick(ROUNDING_MODES),
-        bandIndex: rng.int(1, 997),
+        bandIndex: rng.int(1, 897),
         off1: rng.int(0, 9_999),
         off2: rng.int(0, 9_999),
         aboveExcessCents: rng.int(0, 15_000_000),
       }),
       check: ({ taxYear, filingStatus, roundingMode, bandIndex, off1, off2, aboveExcessCents }) => {
         const stdDed = MN_STANDARD_DEDUCTION_CENTS[taxYear][filingStatus];
-        const ceilingCents = taxYear >= 2026 ? 9_000_000 : 10_000_000;
-        const maxBandIndex = taxYear >= 2026 ? 897 : filingStatus === "mfs" && taxYear <= 2023 ? 850 : 997;
+        const ceilingCents = taxYear === 2025 ? 8_680_000 : 9_000_000;
+        const maxBandIndex = Math.min(ceilingCents / 10_000 - 3, filingStatus === "mfs" && taxYear <= 2023 ? 850 : 897);
         const safeBandIndex = Math.min(bandIndex, maxBandIndex);
         const bandStart = safeBandIndex * 10_000;
         const o1 = roundingMode === "wholeDollar" ? Math.floor(off1 / 100) * 100 : off1;

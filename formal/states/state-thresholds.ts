@@ -40,7 +40,7 @@ const sources = {
   MD: "Md. Code, Tax–General § 10-211: https://mgaleg.maryland.gov/mgawebsite/Laws/StatuteText?article=gtg&section=10-211",
   MDGain: "Maryland Technical Bulletin 58: https://www.marylandcomptroller.gov/legal-library/tb-58-dec-29-2025.html",
   ME: "36 M.R.S. § 5213-A (Maine Sales Tax Fairness Credit): https://www.maine.gov/revenue/taxes/income-estate-tax/individual-income-tax",
-  MN: "Minnesota Form M1 Instructions Tax Table (< $100,000): https://www.revenue.state.mn.us/minnesota-income-tax-rates-and-brackets",
+  MN: "Minnesota Form M1 Instructions Tax Table (< $86,800 in 2025; < $90,000 in 2022-2024 and 2026): https://www.revenue.state.mn.us/minnesota-income-tax-rates-and-brackets",
   MO: "Missouri MO-1040 Tax Chart: https://dor.mo.gov/faq/taxation/individual/general.html",
   MO22: "Missouri 2022 MO-1040 Tax Chart: https://dor.mo.gov/forms/MO-1040%20Instructions_2022.pdf#page=26",
   MOLine13: "Missouri MO-1040 Line 13 Federal Income Tax Deduction Chart: https://dor.mo.gov/forms/MO-1040%20Instructions_2024.pdf#page=10",
@@ -480,17 +480,6 @@ function connecticutStep(
   return nextTax - Math.round(nextTax * creditPercent / 100) - previous.totalTaxCents;
 }
 
-export function mnTaxTableConfig(taxYear: TaxYear) {
-  const ceilingCents = taxYear >= 2026 ? 9_000_000 : 10_000_000;
-  const ceilingLabel = taxYear >= 2026 ? "$90,000" : "$100,000";
-  return {
-    ceilingCents,
-    lastBandStartCents: ceilingCents - 10_000,
-    ceilingLabel,
-    statute: `Minnesota Form M1 Instructions Tax Table (< ${ceilingLabel}) (https://www.revenue.state.mn.us/minnesota-income-tax-rates-and-brackets)`,
-  };
-}
-
 export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gain: number): Cliff[] {
   const joint = filingStatus === "mfj";
   const larger = joint || filingStatus === "hoh";
@@ -644,10 +633,10 @@ export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gai
     case "MN": {
       add(
         "MN",
-        [0],
+        [20],
         (previous) => previous.totalTaxCents > 0 ? 300 : Math.max(0, 300 - (previous.refundableCreditsCents ?? 0)),
         "taxable",
-        1,
+        0,
         0,
       );
       break;
@@ -963,11 +952,11 @@ export function cliffAt(
       authority: tableState.authority,
     };
   }
-  const mnTable = mnTaxTableConfig(taxYear);
-  if (current.code === "MN" && current.taxableIncomeCents < mnTable.ceilingCents && next.taxableIncomeCents >= mnTable.ceilingCents) {
+  const mnCeilingCents = taxYear === 2025 ? 8_680_000 : 9_000_000;
+  if (current.code === "MN" && current.taxableIncomeCents < mnCeilingCents && next.taxableIncomeCents >= mnCeilingCents) {
     return {
       basis: "taxable",
-      threshold: mnTable.ceilingCents,
+      threshold: mnCeilingCents,
       expectedIncrease: 365,
       tolerance: 100,
       authority: sources.MN,
@@ -976,7 +965,7 @@ export function cliffAt(
   if (
     current.code === "MN"
     && next.taxableIncomeCents > 0
-    && next.taxableIncomeCents < mnTable.ceilingCents
+    && next.taxableIncomeCents < mnCeilingCents
     && Math.floor(current.taxableIncomeCents / 10_000) < Math.floor(next.taxableIncomeCents / 10_000)
   ) {
     return {

@@ -29,6 +29,7 @@ import {
   MN_SS_ALT_CAP_CENTS,
   MN_SS_ALT_PROVISIONAL_THRESHOLD_CENTS,
   MN_SS_SIMPLIFIED_THRESHOLD_CENTS,
+  MN_TAX_TABLE_CEILING_CENTS,
   minnesotaStandardDeductionReductionCents,
   mnBaseStandardDeductionCents,
   mnM1maLine5Cents,
@@ -54,11 +55,19 @@ const NET_INVESTMENT_INCOME_RATE_MILLIONTHS = 10_000;
 const NET_INVESTMENT_INCOME_THRESHOLD_CENTS = d(1_000_000);
 const RATE_DENOMINATOR = BigInt(MILLIONTHS);
 
-const MN_2026_SCHEDULE_BASES_CENTS: Record<FilingStatus, readonly number[]> = {
-  single: [0, 178_209, 695_825, 1_431_527],
-  mfj: [0, 260_545, 1_245_049, 2_378_982],
-  mfs: [0, 130_273, 622_525, 1_189_491],
-  hoh: [0, 219_404, 1_061_176, 1_887_467],
+const MN_SCHEDULE_BASES_CENTS: Partial<Record<TaxYear, Record<FilingStatus, readonly number[]>>> = {
+  2025: {
+    single: [0, 174_250, 680_306, 1_399_680],
+    mfj: [0, 254_767, 1_217_375, 2_326_031],
+    mfs: [0, 127_384, 608_688, 1_163_016],
+    hoh: [0, 214_535, 1_037_539, 1_845_461],
+  },
+  2026: {
+    single: [0, 178_209, 695_825, 1_431_527],
+    mfj: [0, 260_545, 1_245_049, 2_378_982],
+    mfs: [0, 130_273, 622_525, 1_189_491],
+    hoh: [0, 219_404, 1_061_176, 1_887_467],
+  },
 };
 
 function computeMnScheduleTaxCents(taxableIncomeCents: number, bands: readonly TaxScheduleBand[], wholeDollar: boolean): number {
@@ -195,12 +204,13 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
     const depExemptionCents = mnDependentExemptionCents(input, federal.agiCents, math.applyRationalRate);
     const taxableIncomeCents = taxableAfter(fedModifiedAgiCents, sumSafeCents([standardDeductionCents, depExemptionCents]));
     const brackets = bracketTable(MN_BRACKET_EDGES[input.taxYear][input.filingStatus], MN_RATES);
-    const tableCeilingCents = input.taxYear >= 2026 ? d(90_000) : d(100_000);
+    const tableCeilingCents = MN_TAX_TABLE_CEILING_CENTS[input.taxYear];
+    const publishedScheduleBases = MN_SCHEDULE_BASES_CENTS[input.taxYear]?.[input.filingStatus];
     const incomeTaxCents = math.line(
-      input.taxYear === 2026 && taxableIncomeCents >= tableCeilingCents
+      publishedScheduleBases !== undefined && taxableIncomeCents >= tableCeilingCents
         ? computeMnScheduleTaxCents(
             taxableIncomeCents,
-            taxSchedule(MN_BRACKET_EDGES[2026][input.filingStatus], MN_RATES, MN_2026_SCHEDULE_BASES_CENTS[input.filingStatus]),
+            taxSchedule(MN_BRACKET_EDGES[input.taxYear][input.filingStatus], MN_RATES, publishedScheduleBases),
             math.wholeDollar,
           )
         : computePrintedTariffTaxCents({
@@ -208,6 +218,7 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
             brackets,
             bandWidthCents: d(100),
             tableCeilingCents,
+            zeroBelowCents: d(20),
             aboveCeilingRounding: math.wholeDollar ? "wholeDollar" : "perBracket",
             evaluateBracketTax: computeBracketTaxCents,
           }),
