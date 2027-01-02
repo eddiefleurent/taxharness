@@ -246,8 +246,7 @@ describe("Amendment inheritance strips revision-scoped resolution history", () =
     expect(amendRead1.ok).toBe(true);
     if (!amendRead1.ok) return;
 
-    expect(amendRead1.value.sidecar).toBeDefined();
-    if (!amendRead1.value.sidecar) return;
+    if (!amendRead1.value.sidecar) throw new Error("expected inherited sidecar on amended workspace");
 
     const wrongFormKey = resolveSupersededSchemaValidationEntries(
       amendRead1.value.sidecar,
