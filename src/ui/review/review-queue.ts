@@ -225,8 +225,9 @@ export function buildReviewQueue({
       blockingCodes.add(reason.code);
       const count = readinessCodeCounts.get(reason.code) ?? 0;
       readinessCodeCounts.set(reason.code, count + 1);
-      const anchor = warningAnchor(reason.code, input, firstWarnings.get(reason.code)?.target) ?? "review-section-manual";
-      const sources = resolveQueueSources(records, anchor, input);
+      const target = firstWarnings.get(reason.code)?.target;
+      const anchor = warningAnchor(reason.code, input, target) ?? "review-section-manual";
+      const sources = resolveQueueSources(records, anchor, input, target);
       items.push({
         id: count === 0 ? `readiness-${reason.code}` : `readiness-${reason.code}-${count}`,
         category: "blocking",
@@ -310,8 +311,9 @@ export function buildReviewQueue({
   if (readiness) {
     for (const step of readiness.manualSteps) {
       if (blockingCodes.has(step.code)) continue;
-      const anchor = warningAnchor(step.code, input, firstWarnings.get(step.code)?.target) ?? "review-section-manual";
-      const sources = resolveQueueSources(records, anchor, input);
+      const target = firstWarnings.get(step.code)?.target;
+      const anchor = warningAnchor(step.code, input, target) ?? "review-section-manual";
+      const sources = resolveQueueSources(records, anchor, input, target);
       items.push({
         id: `manual-${step.code}`,
         category: "manual",
