@@ -46,6 +46,7 @@ function itemized(vector) {
             realEstateTaxesCents: v.realEstate,
             personalPropertyTaxesCents: v.personal,
             stateAndLocalTaxesCents: v.salt,
+            charitableCashCents: v.scheduleACash,
           },
         }
       : {}),
@@ -65,6 +66,7 @@ function itemized(vector) {
       casualtyAndTheftLossCents: v.casualty,
     },
     federal: {
+      ...(federal.federalAgi !== undefined ? { agiCents: federal.federalAgi } : {}),
       ...(federal.federalInterest !== undefined ? { investmentInterestCents: federal.federalInterest } : {}),
       ...(federal.federalCharity !== undefined ? { charitableDeductionCents: federal.federalCharity } : {}),
     },
@@ -76,6 +78,7 @@ function itemized(vector) {
     includeOtherTaxes: flags.includeOtherTaxes,
     includeStateAndLocalTaxes: flags.includeSalt,
     includeCharitable: flags.includeCharitable,
+    charitableMode: flags.noFloorCharity ? "noFloor" : "federal",
     includeGamblingLosses: flags.includeGambling,
     includeOtherItemized: flags.includeOther,
     includeCasualtyAndTheftLosses: flags.includeCasualty,

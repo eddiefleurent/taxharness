@@ -180,7 +180,7 @@ function calculateHi(input: TaxReturnInput, federal: StateFederalContext, math: 
   const hiMortgageDetail = components ? pre2018MortgageInterestDetail(input, components, math, true) : undefined;
   const hiItemizedCents = (options: StateItemizedOptions): number =>
     itemizableScheduleA(input, federal)
-      ? stateItemizedDeductionCents(input, hiAgiCents, { federal, math, gamblingMode: "uncapped90", ...options })
+      ? stateItemizedDeductionCents(input, hiAgiCents, { federal, math, gamblingMode: "uncapped90", charitableMode: "noFloor", ...options })
       : 0;
   const rawItemizedCents = sumSafeCents([hiItemizedCents({ mortgageMode: "pre2018" }), incomeOrSalesTaxCents, casualtyLossCents]);
   const exemptFromPeaseCents = sumSafeCents([
