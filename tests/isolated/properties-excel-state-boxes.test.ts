@@ -314,4 +314,75 @@ describe("Excel 1099 state code and state ID box properties", () => {
       { numRuns: 16 },
     );
   });
+
+  it("Property: non-numeric values on monetary, unsupported, and prose rows do not weaken monetary validation", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom("div" as const, "int" as const),
+        stateCodeArb,
+        fc.constantFrom("CA", "TBD", "800-123456", "not-money", "abc"),
+        centsArb,
+        fc.boolean(),
+        async (form, stateCode, nonNumericText, incomeCents, useXls) => {
+          const isDiv = form === "div";
+          const mixedSheets: FixtureSheet[] = [
+            {
+              name: isDiv ? "1099-DIV" : "1099-INT",
+              rows: [
+                ["Payer", "Validation Bank"],
+                ["Account Number", "55667788"],
+                [isDiv ? "1a" : "1", incomeCents / 100],
+                isDiv ? ["1b", "Qualified dividends", nonNumericText] : ["2", "Early withdrawal penalty", nonNumericText],
+                isDiv ? ["2c", "Section 1202 gain", nonNumericText] : ["5", "Investment expenses", nonNumericText],
+                ["Broker Note", nonNumericText],
+                [isDiv ? "14" : "15", "State", stateCode],
+                [isDiv ? "15" : "16", "State identification no.", "800-123456"],
+              ],
+            },
+          ];
+          const cleanSheets: FixtureSheet[] = [
+            {
+              name: isDiv ? "1099-DIV" : "1099-INT",
+              rows: [
+                ["Payer", "Validation Bank"],
+                ["Account Number", "55667788"],
+                [isDiv ? "1a" : "1", incomeCents / 100],
+                [isDiv ? "14" : "15", "State", stateCode],
+                [isDiv ? "15" : "16", "State identification no.", "800-123456"],
+              ],
+            },
+          ];
+          const identities = new WeakMap<object, IncomeIdentity>();
+          const mixedBytes = useXls ? makeXls(mixedSheets) : makeXlsx(mixedSheets);
+          const cleanBytes = useXls ? makeXls(cleanSheets) : makeXlsx(cleanSheets);
+          const mixedResult = await parseExcel1099(mixedBytes, { incomeIdentities: identities });
+          const cleanResult = await parseExcel1099(cleanBytes);
+          expect(mixedResult.warnings).toEqual([]);
+          if (isDiv) {
+            expect(mixedResult.form1099Divs).toHaveLength(1);
+            expect(mixedResult.form1099Divs[0]).toEqual(cleanResult.form1099Divs[0]);
+            expect(identities.has(mixedResult.form1099Divs[0]!)).toBe(true);
+          } else {
+            expect(mixedResult.form1099Ints).toHaveLength(1);
+            expect(mixedResult.form1099Ints[0]).toEqual(cleanResult.form1099Ints[0]);
+            expect(identities.has(mixedResult.form1099Ints[0]!)).toBe(true);
+          }
+
+          const invalidOnlySheets: FixtureSheet[] = [
+            {
+              name: isDiv ? "1099-DIV" : "1099-INT",
+              rows: [
+                ["Payer", "Validation Bank"],
+                [isDiv ? "1a" : "1", nonNumericText],
+                [isDiv ? "15" : "16", "State identification no.", "800-123456"],
+              ],
+            },
+          ];
+          const invalidOnlyBytes = useXls ? makeXls(invalidOnlySheets) : makeXlsx(invalidOnlySheets);
+          await expect(parseExcel1099(invalidOnlyBytes)).rejects.toThrow(/no 1099-DIV or 1099-INT box rows/i);
+        },
+      ),
+      { numRuns: 20 },
+    );
+  });
 });
