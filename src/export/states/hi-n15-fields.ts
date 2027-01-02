@@ -86,5 +86,5 @@ function renameFields<K extends string>(fields: Readonly<Record<K, string>>): Re
 const n15Fields2026 = renameFields(HI_N15_FIELDS);
 
 export function hiN15FieldsForYear(taxYear?: number): Readonly<Record<keyof typeof HI_N15_FIELDS, string>> {
-  return taxYear === 2026 ? n15Fields2026 : HI_N15_FIELDS;
+  return (taxYear ?? 0) >= 2026 ? n15Fields2026 : HI_N15_FIELDS;
 }

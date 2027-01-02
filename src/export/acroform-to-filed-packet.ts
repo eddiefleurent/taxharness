@@ -162,7 +162,12 @@ function lineAmounts(index: FieldIndex, prefix: string, source: LineSource): Arr
   if (source.read === "digits") return [digitAmount(index, names)];
   const [dollars = "", fraction = ""] = names;
   if (source.read === "cents") return [centsAmount(index, dollars, fraction)];
-  return names.map((name) => filedAmount(index, name));
+  const amounts = names.map((name) => filedAmount(index, name));
+  const signName = source.signField ? qualify(prefix, source.signField) : undefined;
+  const sign = signName ? index.text.get(signName)?.trim() : undefined;
+  if (!signName || (sign !== "-" && sign !== "\u2212") || !amounts.some((amount) => typeof amount === "number")) return amounts;
+  index.used.add(signName);
+  return amounts.map((amount) => (typeof amount === "number" && amount > 0 ? -amount : amount));
 }
 
 function applies(index: FieldIndex, source: FormSource, prefix: string): boolean {

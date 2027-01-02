@@ -19,11 +19,12 @@ function partYear<T extends Fields>(
 }
 
 export function hiN15Source(taxYear: number): FormSource {
-  return state("HI", "hi_n15", hiN15FieldsForYear(taxYear), [
+  const base = state("HI", "hi_n15", hiN15FieldsForYear(taxYear), [
     ["35B", "agiColB"],
     ["43", "taxableIncome43"],
-    ["Tax", "balance53"],
+    ["Tax", taxYear >= 2026 ? "tax44" : "balance53"],
   ]);
+  return { ...base, lines: base.lines.map((line) => (line.line === "35B" ? { ...line, signField: "35Becbm" } : line)) };
 }
 
 export const RESIDENCY_FORM_SOURCES_EXTRA: readonly FormSource[] = [

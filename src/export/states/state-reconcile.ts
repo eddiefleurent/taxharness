@@ -157,17 +157,21 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
 
 function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: number): StateReconciliationDescriptor {
   const is2026OrLater = (taxYear ?? 2025) >= 2026;
-  if (spec.key === "hi_n15" && taxYear === 2026) {
+  if (spec.key === "hi_n15" && is2026OrLater) {
     const rename = (ref: StateFieldRef): StateFieldRef => (typeof ref === "string" ? hiN15Field2026(ref) : ref);
     return {
       ...spec.reconcile,
       fields: spec.reconcile.fields?.map((check) => ({ ...check, field: hiN15Field2026(check.field) })),
-      arithmetic: spec.reconcile.arithmetic?.map((check) => ({
-        ...check,
-        add: check.add.map(rename),
-        subtract: check.subtract?.map(rename),
-        equals: typeof check.equals === "string" ? hiN15Field2026(check.equals) : check.equals,
-      })),
+      arithmetic: [
+        ...(spec.reconcile.arithmetic?.map((check) => ({
+          ...check,
+          add: check.add.map(rename),
+          subtract: check.subtract?.map(rename),
+          equals: typeof check.equals === "string" ? hiN15Field2026(check.equals) : check.equals,
+        })) ?? []),
+        { label: "hi_n15_line44", add: ["42b", "43"], equals: "44", toleranceCents: 100 },
+        { label: "hi_n15_taxable", add: ["41"], subtract: ["44"], equals: "45", clampMinZero: true, toleranceCents: 100 },
+      ],
     };
   }
   if (spec.key === "oh_it1040" && is2026OrLater) {

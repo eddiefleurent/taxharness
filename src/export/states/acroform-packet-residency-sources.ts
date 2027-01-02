@@ -386,7 +386,7 @@ export function residencyFormSourcesForYear(taxYear: number): readonly FormSourc
   if (taxYear < 2026) return RESIDENCY_FORM_SOURCES;
   return RESIDENCY_FORM_SOURCES.map((entry) => {
     if (entry.key === "ga_500") return GA_PART_YEAR_2026_SOURCE;
-    if (entry.key === "hi_n15" && taxYear === 2026) return hiN15Source(taxYear);
+    if (entry.key === "hi_n15") return hiN15Source(taxYear);
     return applyOhIt1040Fields2026(entry);
   });
 }

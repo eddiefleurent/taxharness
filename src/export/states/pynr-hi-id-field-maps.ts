@@ -247,7 +247,7 @@ export function mapHiN15Fields(
   residency?: StateResidency,
 ): FormFieldValues {
   const F = hiN15FieldsForYear(input.taxYear);
-  const is2026 = input.taxYear === 2026;
+  const is2026OrLater = (input.taxYear ?? 0) >= 2026;
   const joint = isJoint(input);
   const qss = isQss(input);
   const partYear = residency?.residency === "part_year";
@@ -267,7 +267,7 @@ export function mapHiN15Fields(
   const fullExCents = totalEx * 114_400;
   const proratedEx = Math.min(totalProratedDedEx, mulRateHalfUp(fullExCents, ratioPct, 100));
   const proratedDed = Math.max(0, sumSafeCents([totalProratedDedEx, -proratedEx]));
-  const standardDeduction = is2026 ? HI_STD_2026 : HI_STD_2025;
+  const standardDeduction = is2026OrLater ? HI_STD_2026 : HI_STD_2025;
   const fullStdCents = standardDeduction[input.filingStatus ?? "single"] ?? standardDeduction.single;
   const afterDed41 = Math.max(0, sumSafeCents([hiAgiB, -proratedDed]));
   const ostc = otherStateCreditCentsOf(s);
@@ -335,7 +335,7 @@ export function mapHiN15Fields(
     [F.blindSpouseMark]: joint && input.spouseBlind === true ? "X" : "",
     [F.taxRateScheduleMark]: "X",
   };
-  if (is2026) {
+  if (is2026OrLater) {
     text["43"] = "0";
     text["44"] = w(proratedEx);
   }
@@ -346,6 +346,11 @@ export function mapHiN15Fields(
     if (end) text[F.partYearToDate] = end.replaceAll("-", "");
   }
   const warnings: string[] = ptet.warning ? [ptet.warning] : [];
+  if (is2026OrLater && (input.obbbDeductions?.qualifiedTipsCents ?? 0) > 0) {
+    warnings.push(
+      "HI_N15_TIPS_DEDUCTION_MANUAL: Qualified tips deduction (Form N-15 Line 43, Act 35) is not yet modeled by the engine; verify Lines 43, 44, and 45 with the Form N-15 instructions worksheet before filing.",
+    );
+  }
   if (statePaymentsTotal(s) !== sumSafeCents([totalPayments58, refundableExcess])) {
     warnings.push(
       `HI_N15_CREDITS_BUNDLED: Verify Hawaii refundable credits on Lines ${F.foodExcise45}-${F.totalRefundable50} before filing.`,
