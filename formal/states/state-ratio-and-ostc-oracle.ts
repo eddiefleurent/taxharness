@@ -7,11 +7,14 @@ import {
   type TaxReturnInputDraft,
   type TaxYear,
 } from "../../src/tax/core/schemas.js";
+import { oracleCtBaseline } from "./ct-published-tax.js";
+import { createStateVariantRunner } from "./state-oracle-rows.js";
 import {
   bigBrackets,
   bigLine,
   bigRational,
   bigRoundRatio,
+  bigStepped,
   isOracleJointSpouse,
   ORACLE_FILING_STATUSES,
   oracleFilingInput,
@@ -24,132 +27,6 @@ import { oracleMeWholeDollarTax2026 } from "./state-ty2026-rate-oracle.js";
 export type RatioOracleState = "CT" | "ME";
 
 export const RATIO_ORACLE_STATES: readonly RatioOracleState[] = ["CT", "ME"];
-
-type StepSpec = readonly [startDollars: number, widthDollars: number, stepDollars: number, maxDollars: number];
-
-const CT_TOPS: Record<FilingStatus, readonly number[]> = {
-  single: [1_000_000, 5_000_000, 10_000_000, 20_000_000, 25_000_000, 50_000_000],
-  mfs: [1_000_000, 5_000_000, 10_000_000, 20_000_000, 25_000_000, 50_000_000],
-  hoh: [1_600_000, 8_000_000, 16_000_000, 32_000_000, 40_000_000, 80_000_000],
-  mfj: [2_000_000, 10_000_000, 20_000_000, 40_000_000, 50_000_000, 100_000_000],
-};
-const CT_RATES_EARLY = [30_000, 50_000, 55_000, 60_000, 65_000, 69_000, 69_900];
-const CT_RATES_LATE = [20_000, 45_000, 55_000, 60_000, 65_000, 69_000, 69_900];
-const CT_EXEMPTION: Record<FilingStatus, readonly [number, number]> = {
-  single: [1_500_000, 3_000_000],
-  mfj: [2_400_000, 4_800_000],
-  hoh: [1_900_000, 3_800_000],
-  mfs: [1_200_000, 2_400_000],
-};
-const CT_ADD_EARLY: Record<FilingStatus, StepSpec> = {
-  single: [56_500, 5_000, 20, 200],
-  mfj: [100_500, 5_000, 40, 400],
-  mfs: [50_250, 2_500, 20, 200],
-  hoh: [78_500, 4_000, 32, 320],
-};
-const CT_ADD_LATE: Record<FilingStatus, StepSpec> = {
-  single: [56_500, 5_000, 25, 250],
-  mfj: [100_500, 5_000, 50, 500],
-  mfs: [50_250, 2_500, 25, 250],
-  hoh: [78_500, 4_000, 40, 400],
-};
-const CT_RECAPTURE_BASE: Record<FilingStatus, readonly StepSpec[]> = {
-  single: [[200_000, 5_000, 90, 2_700], [500_000, 5_000, 50, 450]],
-  mfs: [[200_000, 5_000, 90, 2_700], [500_000, 5_000, 50, 450]],
-  mfj: [[400_000, 10_000, 180, 5_400], [1_000_000, 10_000, 100, 900]],
-  hoh: [[320_000, 8_000, 140, 4_200], [800_000, 8_000, 80, 720]],
-};
-const CT_RECAPTURE_RATE_CUT: Record<FilingStatus, StepSpec> = {
-  single: [105_000, 5_000, 25, 250],
-  mfs: [105_000, 5_000, 25, 250],
-  mfj: [210_000, 10_000, 50, 500],
-  hoh: [168_000, 8_000, 40, 400],
-};
-
-function bigCeilDiv(num: number, den: number): number {
-  if (num <= 0) return 0;
-  return Number((BigInt(num) + BigInt(den) - 1n) / BigInt(den));
-}
-
-function bigStepped(amountCents: number, spec: StepSpec): number {
-  const start = spec[0] * 100;
-  const width = spec[1] * 100;
-  const step = spec[2] * 100;
-  const max = spec[3] * 100;
-  if (amountCents <= start) return 0;
-  return Math.min(max, bigCeilDiv(amountCents - start, width) * step);
-}
-
-const CT_CREDIT_FLAT: Record<FilingStatus, readonly number[]> = {
-  single: [
-    18_800, 75, 19_300, 70, 19_800, 65, 20_300, 60, 20_800, 55, 21_300, 50, 21_800, 45, 22_300, 40, 25_000, 35, 25_500, 30, 26_000, 25,
-    26_500, 20, 31_300, 15, 31_800, 14, 32_300, 13, 32_800, 12, 33_300, 11, 60_000, 10, 60_500, 9, 61_000, 8, 61_500, 7, 62_000, 6, 62_500,
-    5, 63_000, 4, 63_500, 3, 64_000, 2, 64_500, 1,
-  ],
-  mfj: [
-    30_000, 75, 30_500, 70, 31_000, 65, 31_500, 60, 32_000, 55, 32_500, 50, 33_000, 45, 33_500, 40, 40_000, 35, 40_500, 30, 41_000, 25,
-    41_500, 20, 50_000, 15, 50_500, 14, 51_000, 13, 51_500, 12, 52_000, 11, 96_000, 10, 96_500, 9, 97_000, 8, 97_500, 7, 98_000, 6, 98_500,
-    5, 99_000, 4, 99_500, 3, 100_000, 2, 100_500, 1,
-  ],
-  mfs: [
-    15_000, 75, 15_500, 70, 16_000, 65, 16_500, 60, 17_000, 55, 17_500, 50, 18_000, 45, 18_500, 40, 20_000, 35, 20_500, 30, 21_000, 25,
-    21_500, 20, 25_000, 15, 25_500, 14, 26_000, 13, 26_500, 12, 27_000, 11, 48_000, 10, 48_500, 9, 49_000, 8, 49_500, 7, 50_000, 6, 50_500,
-    5, 51_000, 4, 51_500, 3, 52_000, 2, 52_500, 1,
-  ],
-  hoh: [
-    24_000, 75, 24_500, 70, 25_000, 65, 25_500, 60, 26_000, 55, 26_500, 50, 27_000, 45, 27_500, 40, 34_000, 35, 34_500, 30, 35_000, 25,
-    35_500, 20, 44_000, 15, 44_500, 14, 45_000, 13, 45_500, 12, 46_000, 11, 74_000, 10, 74_500, 9, 75_000, 8, 75_500, 7, 76_000, 6, 76_500,
-    5, 77_000, 4, 77_500, 3, 78_000, 2, 78_500, 1,
-  ],
-};
-
-function ctPersonalCreditPct(agiCents: number, filingStatus: FilingStatus): number {
-  const flat = CT_CREDIT_FLAT[filingStatus];
-  for (let i = 0; i < flat.length; i += 2) {
-    const upperDollars = flat[i] ?? 0;
-    const pct = flat[i + 1] ?? 0;
-    if (agiCents <= upperDollars * 100) return pct;
-  }
-  return 0;
-}
-
-export function oracleCtBaseline(
-  agiCents: number,
-  taxYear: TaxYear,
-  filingStatus: FilingStatus,
-  mode: RoundingMode,
-): { taxable: number; totalTax: number } {
-  const [maxEx, exStart] = CT_EXEMPTION[filingStatus];
-  const exDrop = agiCents <= exStart ? 0 : bigCeilDiv(agiCents - exStart, 100_000) * 100_000;
-  const ex = Math.max(0, maxEx - exDrop);
-  const taxable = Math.max(0, agiCents - ex);
-  const inTable = taxable < 10_200_000;
-  const tableIncome = inTable && taxable > 0 ? Math.floor(taxable / 5_000) * 5_000 + 2_500 : taxable;
-  const initial = bigBrackets(
-    tableIncome,
-    CT_TOPS[filingStatus],
-    taxYear >= 2024 ? CT_RATES_LATE : CT_RATES_EARLY,
-    inTable ? "wholeDollar" : mode,
-  );
-  const addBack = bigStepped(agiCents, (taxYear >= 2024 ? CT_ADD_LATE : CT_ADD_EARLY)[filingStatus]);
-  const recSpecs = taxYear >= 2024
-    ? [CT_RECAPTURE_RATE_CUT[filingStatus], ...CT_RECAPTURE_BASE[filingStatus]]
-    : CT_RECAPTURE_BASE[filingStatus];
-  const recapture = recSpecs.reduce((sum, spec) => sum + bigStepped(agiCents, spec), 0);
-  const beforeCredit = initial + addBack + recapture;
-  const pct = ctPersonalCreditPct(agiCents, filingStatus);
-  const credit = pct > 0 ? bigRational(beforeCredit, BigInt(pct), 100n, mode) : 0;
-  return { taxable, totalTax: beforeCredit - credit };
-}
-
-function oracleCtForAgi(
-  agiCents: number,
-  taxYear: TaxYear,
-  filingStatus: FilingStatus,
-  mode: RoundingMode,
-): { taxable: number; totalTax: number } {
-  return oracleCtBaseline(agiCents, taxYear, filingStatus, mode);
-}
 
 function requireStateReturn(result: ReturnType<typeof calculateReturn>, code?: string) {
   const rows = result.stateReturns;
@@ -188,19 +65,17 @@ function verifyConnecticutSourceExceedsWorldwide(
             w2s: [{ id: "w", owner: "primary", employer: "Co", state: "CT", box1WagesCents: tier.wages, box2FedWithheldCents: 0, box17StateWithheldCents: 0 }],
             form1099Ints: [{ id: "i", payer: "Tsy", box1InterestCents: 0, box3UsTreasuryInterestCents: tier.treasury }],
           };
+          const runner = createStateVariantRunner(base);
           const fedAgi = bigLine(tier.wages, mode) + bigLine(tier.treasury, mode);
           const ctWorldAgi = fedAgi - bigLine(tier.treasury, mode);
-          const expectedWorld = oracleCtForAgi(ctWorldAgi, taxYear, filingStatus, mode);
+          const expectedWorld = oracleCtBaseline(ctWorldAgi, taxYear, filingStatus, mode);
           const excessSource = ctWorldAgi + 12_000_000;
-          const expectedExcess = oracleCtForAgi(excessSource, taxYear, filingStatus, mode);
+          const expectedExcess = oracleCtBaseline(excessSource, taxYear, filingStatus, mode);
 
           for (const residency of ["part_year", "nonresident"] as const) {
             let cellChecks = 0;
             for (const [ratioVal, rNum, rDen] of [[0, 0n, 1n], [0.3487, 3487n, 10_000n], [1, 1n, 1n]] as const) {
-              const ratioRow = requireStateReturn(calculateReturn({
-                ...base,
-                partYearStates: [{ state: "CT", residency, apportionmentRatio: ratioVal }],
-              }));
+              const ratioRow = runner.first([{ state: "CT", residency, apportionmentRatio: ratioVal }]);
               assert.equal(ratioRow.formName, "Form CT-1040NR/PY");
               assert.equal(ratioRow.taxableIncomeCents, bigRational(expectedWorld.taxable, rNum, rDen, mode), `CT ratio taxable ${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
               assert.equal(ratioRow.totalTaxCents, bigRational(expectedWorld.totalTax, rNum, rDen, mode), `CT ratio tax ${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
@@ -208,10 +83,7 @@ function verifyConnecticutSourceExceedsWorldwide(
               cellChecks++;
             }
 
-            const excessRow = requireStateReturn(calculateReturn({
-              ...base,
-              partYearStates: [{ state: "CT", residency, stateSourceIncomeCents: excessSource }],
-            }));
+            const excessRow = runner.first([{ state: "CT", residency, stateSourceIncomeCents: excessSource }]);
             assert.equal(excessRow.formName, "Form CT-1040NR/PY");
             assert.equal(excessRow.apportionmentRatio, 1, `CT excess ratio ${taxYear}/${oracleStatus}/${residency}/${mode}`);
             assert.equal(excessRow.taxableIncomeCents, expectedExcess.taxable, `CT excess taxable ${taxYear}/${oracleStatus}/${residency}/${mode}`);
@@ -220,10 +92,7 @@ function verifyConnecticutSourceExceedsWorldwide(
             assert.ok(excessRow.warnings.some((w) => w.code === "STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW"));
 
             const partialSource = Math.floor((ctWorldAgi * 4123) / 10_000);
-            const partialRow = requireStateReturn(calculateReturn({
-              ...base,
-              partYearStates: [{ state: "CT", residency, stateSourceIncomeCents: partialSource }],
-            }));
+            const partialRow = runner.first([{ state: "CT", residency, stateSourceIncomeCents: partialSource }]);
             const expectedPartialTax = bigRational(expectedWorld.totalTax, bigRoundRatio(BigInt(partialSource), BigInt(ctWorldAgi), 10_000n), 10_000n, mode);
             assert.equal(partialRow.totalTaxCents, expectedPartialTax, `CT partial tax ${taxYear}/${oracleStatus}/${residency}/${mode}`);
             assert.ok(!partialRow.warnings.some((w) => w.code === "STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW"));
@@ -378,8 +247,8 @@ function verifyMaineNonresidentRefundableSuppression(
         federalDependentCredits: {
           primaryTin: "work_ssn",
           dependents: [
-            { id: "c1", age: 3, tin: "work_ssn", meetsCitizenshipRequirement: true },
-            { id: "c2", age: 4, tin: "work_ssn", meetsCitizenshipRequirement: true },
+            { age: 3, tin: "work_ssn", meetsCitizenshipRequirement: true },
+            { age: 4, tin: "work_ssn", meetsCitizenshipRequirement: true },
           ],
         },
       };
@@ -430,6 +299,7 @@ function verifyMaineNonresidentRefundableSuppression(
             w2s: [{ id: "w", owner: "primary", employer: "Co", state: "ME", box1WagesCents: tier.wages, box2FedWithheldCents: 0, box17StateWithheldCents: 0 }],
             ...(tier.treasury > 0 ? { form1099Ints: [{ id: "i", payer: "Tsy", box1InterestCents: 0, box3UsTreasuryInterestCents: tier.treasury }] } : {}),
           };
+          const statusRunner = createStateVariantRunner(statusBase);
           const fedAgi = bigLine(tier.wages, mode) + bigLine(tier.treasury, mode);
           const meWorldAgi = fedAgi - bigLine(tier.treasury, mode);
           for (const residency of ["part_year", "nonresident"] as const) {
@@ -446,20 +316,14 @@ function verifyMaineNonresidentRefundableSuppression(
               includeStfc: residency === "part_year",
             });
             for (const [ratioVal, rNum, rDen] of [[0, 0n, 1n], [0.65, 65n, 100n], [1, 1n, 1n]] as const) {
-              const row = requireStateReturn(calculateReturn({
-                ...statusBase,
-                partYearStates: [{ state: "ME", residency, apportionmentRatio: ratioVal }],
-              }));
+              const row = statusRunner.first([{ state: "ME", residency, apportionmentRatio: ratioVal }]);
               assert.equal(row.taxableIncomeCents, bigRational(expStatus.taxable, rNum, rDen, mode), `ME taxable ${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
               assert.equal(row.totalTaxCents, bigRational(expStatus.totalTax, rNum, rDen, mode), `ME tax ${taxYear}/${oracleStatus}/${residency}/${mode}/${ratioVal}`);
               checks++;
               cellChecks++;
             }
             const srcVal = Math.floor((meWorldAgi * 4123) / 10_000);
-            const srcRow = requireStateReturn(calculateReturn({
-              ...statusBase,
-              partYearStates: [{ state: "ME", residency, stateSourceIncomeCents: srcVal }],
-            }));
+            const srcRow = statusRunner.first([{ state: "ME", residency, stateSourceIncomeCents: srcVal }]);
             assert.equal(srcRow.taxableIncomeCents, bigRational(expStatus.taxable, BigInt(srcVal), BigInt(meWorldAgi), mode), `ME src taxable ${taxYear}/${oracleStatus}/${residency}/${mode}`);
             assert.equal(srcRow.totalTaxCents, bigRational(expStatus.totalTax, BigInt(srcVal), BigInt(meWorldAgi), mode), `ME src tax ${taxYear}/${oracleStatus}/${residency}/${mode}`);
             checks++;

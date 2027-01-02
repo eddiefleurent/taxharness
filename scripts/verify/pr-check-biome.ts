@@ -1,5 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+let cachedRepoBiomeIncludes: readonly string[] | null = null;
+const biomePatternCache = new Map<string, RegExp>();
 
 const DEFAULT_BIOME_INCLUDES: readonly string[] = [
   "src/**",
@@ -16,20 +21,28 @@ const DEFAULT_BIOME_INCLUDES: readonly string[] = [
 ];
 
 function loadBiomeIncludes(root: string): readonly string[] {
+  const isRepoRoot = resolve(root) === REPO_ROOT;
+  if (isRepoRoot && cachedRepoBiomeIncludes !== null) return cachedRepoBiomeIncludes;
   const configPath = join(root, "biome.json");
-  if (!existsSync(configPath)) return DEFAULT_BIOME_INCLUDES;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(configPath, "utf8"));
-    const files: unknown = typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "files") : undefined;
-    const includes: unknown = typeof files === "object" && files !== null ? Reflect.get(files, "includes") : undefined;
-    const patterns = Array.isArray(includes) ? includes.filter((e): e is string => typeof e === "string" && e.length > 0) : [];
-    return patterns.length > 0 ? patterns : DEFAULT_BIOME_INCLUDES;
-  } catch {
-    return DEFAULT_BIOME_INCLUDES;
+  let resolved: readonly string[] = DEFAULT_BIOME_INCLUDES;
+  if (existsSync(configPath)) {
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(configPath, "utf8"));
+      const files: unknown = typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "files") : undefined;
+      const includes: unknown = typeof files === "object" && files !== null ? Reflect.get(files, "includes") : undefined;
+      const patterns = Array.isArray(includes) ? includes.filter((e): e is string => typeof e === "string" && e.length > 0) : [];
+      if (patterns.length > 0) resolved = patterns;
+    } catch {
+      resolved = DEFAULT_BIOME_INCLUDES;
+    }
   }
+  if (isRepoRoot) cachedRepoBiomeIncludes = resolved;
+  return resolved;
 }
 
-function matchesBiomePattern(file: string, pattern: string): boolean {
+function biomePatternToRegExp(pattern: string): RegExp {
+  const cached = biomePatternCache.get(pattern);
+  if (cached !== undefined) return cached;
   const norm = pattern.replace(/^\.\//, "");
   let regex = "^";
   for (let index = 0; index < norm.length; index += 1) {
@@ -54,7 +67,13 @@ function matchesBiomePattern(file: string, pattern: string): boolean {
       regex += (ch ?? "").replace(/[.+^${}()|[\]\\]/g, "\\$&");
     }
   }
-  return new RegExp(`${regex}$`).test(file);
+  const compiled = new RegExp(`${regex}$`);
+  biomePatternCache.set(pattern, compiled);
+  return compiled;
+}
+
+function matchesBiomePattern(file: string, pattern: string): boolean {
+  return biomePatternToRegExp(pattern).test(file);
 }
 
 export function isBiomeConfiguredPath(file: string, root: string, includes = loadBiomeIncludes(root)): boolean {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { TAX_YEARS, type FilingStatus, type RoundingMode, type TaxReturnInputDraft, type TaxYear } from "../../src/tax/core/schemas.js";
+import { createStateVariantRunner } from "./state-oracle-rows.js";
 import {
   bigBrackets,
   bigDecimalRatio,
@@ -521,18 +522,14 @@ export function verifyGreatLakesSouthwestApportionmentOracleState(
             ? { capitalLots: [{ id: "g", source: "1099-b" as const, broker: "B", description: "G", term: "long" as const, proceedsCents: s.gain, costBasisCents: 0 }] }
             : {}),
         };
-        const resident = calculateReturn(base);
-        const fedAgi = resident.federal.agiCents;
+        const runner = createStateVariantRunner(base);
+        const fedAgi = runner.resident.federal.agiCents;
         const totInt = s.interest + s.treasury;
 
         for (const residency of ["part_year", "nonresident"] as const) {
           let cellChecks = 0;
           for (const ratioVal of [0, 1 / 3, 0.5, 1]) {
-            const res = calculateReturn({
-              ...base,
-              partYearStates: [{ state, residency, apportionmentRatio: ratioVal }],
-            });
-            const row = requireStateReturn(res);
+            const row = runner.first([{ state, residency, apportionmentRatio: ratioVal }]);
             assert.equal(row.formName, expectedFormName(state, residency));
             const oracle = oracleGreatLakesSouthwest({
               state, taxYear, filingStatus, isJointSpouse, mode, residency, federalAgi: fedAgi, treasuryCents: s.treasury,
@@ -563,10 +560,7 @@ export function verifyGreatLakesSouthwestApportionmentOracleState(
 
           const worldDen = state === "AZ" ? fedAgi : Math.max(0, fedAgi - bigLine(s.treasury, mode));
           const srcVal = Math.floor((worldDen * 4123) / 10_000);
-          const srcRow = requireStateReturn(calculateReturn({
-            ...base,
-            partYearStates: [{ state, residency, stateSourceIncomeCents: srcVal }],
-          }));
+          const srcRow = runner.first([{ state, residency, stateSourceIncomeCents: srcVal }]);
           const srcOracle = oracleGreatLakesSouthwest({
             state, taxYear, filingStatus, isJointSpouse, mode, residency, federalAgi: fedAgi, treasuryCents: s.treasury,
             interestCents: totInt, dividendsCents: 0, capGainCents: s.gain, sourceCents: srcVal,

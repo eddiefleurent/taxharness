@@ -26,10 +26,7 @@ export const SECOND_OPINION_TOOL: McpToolDefinition = {
         required: ["taxYear", "lines"],
         properties: {
           taxYear: { type: "integer", description: "Must match workspace year" },
-          schedule2Layout: {
-            enum: ["legacy", "ty2026"],
-            description: "Schedule 2 line layout for 2026 packets (use legacy for older extracted JSON with lines 11/12/13)",
-          },
+          schedule2Layout: { enum: ["legacy", "ty2026"], description: "2026 Schedule 2 layout ('legacy' for older lines 11/12/13)" },
           input: taxInput,
           inputsConfirmed: { type: "boolean" },
           lines: {

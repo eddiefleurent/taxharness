@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import { handleMcpRequestAsync } from "../../src/mcp/core/server.js";
 import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
@@ -12,7 +13,7 @@ import { createDiscoveryDispatcher, DISCOVERY_TOOLS, searchTools, toolCategory }
 import { sandboxCallError } from "../../src/mcp/tool-discovery-sandbox-policy.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
-import { planTaxScenarios, type ScenarioPlanResult } from "../../src/tax/scenario-plan.js";
+import { planTaxScenarios, type ScenarioCliffEvaluation, type ScenarioPlanResult } from "../../src/tax/scenario-plan.js";
 
 const tempDirs: string[] = [];
 
@@ -111,6 +112,22 @@ describe("MCP taxharness_scenario_plan contracts, discovery, and wire budgets", 
     ]) {
       expect(schemaJson).toContain(kind);
     }
+
+    for (const planningQuery of [
+      "roth conversion cliff",
+      "married filing jointly vs separately",
+      "harvest capital gains",
+      "hsa contribution tax savings",
+      "what if tax scenario",
+    ]) {
+      const result = searchTools(registered, { query: planningQuery });
+      expect(result.isError).not.toBe(true);
+      const payload = parseToolPayload<{ matches: Array<{ name: string }> }>(result);
+      expect(payload.matches[0]?.name, planningQuery).toBe("taxharness_scenario_plan");
+    }
+
+    const diffQuery = searchTools(registered, { query: "compare what-if scenarios" });
+    expect(parseToolPayload<{ matches: Array<{ name: string }> }>(diffQuery).matches[0]?.name).toBe("taxharness_diff_returns");
   });
 
   it("matches planTaxScenarios identically across direct MCP dispatch, local workspace dispatch, and code-mode sandbox", async () => {
@@ -120,12 +137,28 @@ describe("MCP taxharness_scenario_plan contracts, discovery, and wire budgets", 
       { id: "hsa-4k", kind: "hsa_contribution" as const, amountCents: 400_000 },
       { id: "k401-10k", kind: "traditional_401k_or_ira" as const, amountCents: 1_000_000, accountType: "401k" as const },
     ];
-    const oracle = planTaxScenarios(input, scenarios);
+    const fullOracle = planTaxScenarios(input, scenarios, { includeAllCliffs: true });
+    const defaultOracle = planTaxScenarios(input, scenarios);
+    const isRelevantCliff = (cliff: ScenarioCliffEvaluation) =>
+      cliff.triggeredByScenario === true ||
+      cliff.resolvedByScenario === true ||
+      (!cliff.active &&
+        (cliff.additionalIncomeToTriggerCents !== null
+          ? cliff.additionalIncomeToTriggerCents > 0 && cliff.additionalIncomeToTriggerCents <= 1_000_000
+          : cliff.distanceCents >= 0 && cliff.distanceCents <= 1_000_000));
+    const expectedCompacted: ScenarioPlanResult = {
+      ...defaultOracle,
+      scenarios: defaultOracle.scenarios.map((scenario) => ({ ...scenario, cliffs: scenario.cliffs.filter(isRelevantCliff) })),
+    };
+
+    const fullDirectRes = dispatchToolCall("taxharness_scenario_plan", { input, scenarios, includeAllCliffs: true });
+    expect(fullDirectRes.isError).not.toBe(true);
+    expect(parseToolPayload<ScenarioPlanResult>(fullDirectRes)).toEqual(fullOracle);
 
     const directRes = dispatchToolCall("taxharness_scenario_plan", { input, scenarios });
     expect(directRes.isError).not.toBe(true);
     const directPayload = parseToolPayload<ScenarioPlanResult>(directRes);
-    expect(directPayload).toEqual(oracle);
+    expect(directPayload).toEqual(expectedCompacted);
     expect(directPayload.scenarios[0]?.cliffsTriggered).toContain("niit_threshold");
 
     const root = makeTempDir();
@@ -136,7 +169,7 @@ describe("MCP taxharness_scenario_plan contracts, discovery, and wire budgets", 
     const wsRes = await dispatchLocalReasoningTool("taxharness_scenario_plan", { workspace, scenarios }, root);
     expect(wsRes.isError).not.toBe(true);
     const wsPayload = parseToolPayload<ScenarioPlanResult>(wsRes);
-    expect(wsPayload).toEqual(oracle);
+    expect(wsPayload).toEqual(expectedCompacted);
 
     const registered = resolveStdioTools(true);
     const toolDef = registered.find((tool) => tool.name === "taxharness_scenario_plan");
@@ -151,7 +184,7 @@ describe("MCP taxharness_scenario_plan contracts, discovery, and wire budgets", 
       const callPayload = parseToolPayload<ScenarioPlanResult>(
         callOutcome.result as { content?: Array<{ text?: string }>; structuredContent?: unknown },
       );
-      expect(callPayload).toEqual(oracle);
+      expect(callPayload).toEqual(expectedCompacted);
     }
   });
 
@@ -182,5 +215,138 @@ describe("MCP taxharness_scenario_plan contracts, discovery, and wire budgets", 
     expect(patchErrorText).toContain("Invalid custom_patch");
     expect(patchErrorText).not.toContain("Private Employer LLC");
     expect(patchErrorText).not.toContain("Secret Brokerage");
+  });
+
+  it("rejects unknown top-level and nested custom_patch keys with validKeys hints instead of silent $0 deltas", () => {
+    const input = baseReturn();
+    const unknownKeyArb = fc.stringMatching(/^typo[A-Z][a-zA-Z0-9]{2,12}Cents$/);
+
+    fc.assert(
+      fc.property(unknownKeyArb, (badKey) => {
+        const topRes = dispatchToolCall("taxharness_scenario_plan", {
+          input,
+          scenarios: [{ kind: "custom_patch", patch: { [badKey]: 500_000 } }],
+        });
+        expect(topRes.isError).toBe(true);
+        const topPayload = parseToolPayload<{
+          error: string;
+          issues: Array<{ path: string; message: string }>;
+          unknownKeys: Array<{ key: string }>;
+          validKeys: Record<string, string[]>;
+          hint: string;
+        }>(topRes);
+        expect(topPayload.error).toContain("Invalid custom_patch");
+        expect(topPayload.unknownKeys.some((entry) => entry.key === badKey)).toBe(true);
+        expect(topPayload.validKeys.patch).toContain("additionalIncomeCents");
+        expect(topPayload.hint).toContain("taxharness_template");
+
+        const nestedRes = dispatchToolCall("taxharness_scenario_plan", {
+          input,
+          scenarios: [{ kind: "custom_patch", patch: { scheduleA: { [badKey]: 500_000 } } }],
+        });
+        expect(nestedRes.isError).toBe(true);
+        const nestedPayload = parseToolPayload<{
+          error: string;
+          issues: Array<{ path: string; message: string }>;
+          unknownKeys: Array<{ path: string; key: string }>;
+          validKeys: Record<string, string[]>;
+          hint: string;
+        }>(nestedRes);
+        expect(nestedPayload.error).toContain("Invalid custom_patch");
+        expect(nestedPayload.unknownKeys).toEqual(expect.arrayContaining([expect.objectContaining({ path: "scheduleA", key: badKey })]));
+        expect(nestedPayload.validKeys.scheduleA).toContain("charitableCashCents");
+        expect(nestedPayload.hint).toContain("scheduleA");
+      }),
+      { numRuns: 20 },
+    );
+
+    const protoPatch = JSON.parse('{"__proto__":{"polluted":1}}') as Record<string, unknown>;
+    const protoRes = dispatchToolCall("taxharness_scenario_plan", { input, scenarios: [{ kind: "custom_patch", patch: protoPatch }] });
+    expect(protoRes.isError).toBe(true);
+
+    const labelLeakRes = dispatchToolCall("taxharness_scenario_plan", {
+      input,
+      scenarios: [
+        {
+          kind: "custom_patch",
+          patch: { w2s: [{ id: "w2-patch", owner: "primary", employer: "Top Secret Patch Corp", box1WageTypo: 100_000 }] },
+        },
+      ],
+    });
+    expect(labelLeakRes.isError).toBe(true);
+    expect(JSON.stringify(labelLeakRes)).not.toContain("Top Secret Patch Corp");
+
+    const validPatchRes = dispatchToolCall("taxharness_scenario_plan", {
+      input,
+      scenarios: [{ kind: "custom_patch", patch: { additionalIncomeCents: 1_000_000 } }],
+    });
+    expect(validPatchRes.isError).not.toBe(true);
+    const validPatchPayload = parseToolPayload<ScenarioPlanResult>(validPatchRes);
+    expect(validPatchPayload.scenarios[0]?.agiDeltaCents).toBe(1_000_000);
+  });
+
+  it("compacts 20-scenario cliff arrays by default (~65-70% reduction) while keeping full base cliffs and includeAllCliffs opt-in", () => {
+    const mfjInput: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfj",
+      state: "CA",
+      roundingMode: "wholeDollar",
+      federalDependentCredits: {
+        dependents: [{ qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn", age: 8 }],
+      },
+      w2s: [
+        {
+          id: "w1",
+          owner: "primary",
+          employer: "Co",
+          state: "CA",
+          box1WagesCents: 22_000_000,
+          box2FedWithheldCents: 4_000_000,
+          box16StateWagesCents: 22_000_000,
+          box17StateWithheldCents: 1_500_000,
+        },
+      ],
+      form1099Divs: [{ id: "d1", payer: "B", box1aOrdinaryDividendsCents: 500_000, box1bQualifiedDividendsCents: 500_000 }],
+    };
+    const scenarios = [
+      ...Array.from({ length: 5 }, (_, i) => ({ id: `roth-${i + 1}`, kind: "roth_conversion" as const, amountCents: (i + 1) * 500_000 })),
+      ...Array.from({ length: 5 }, (_, i) => ({
+        id: `cg-${i + 1}`,
+        kind: "capital_gain_harvest" as const,
+        amountCents: (i + 1) * 500_000,
+      })),
+      ...Array.from({ length: 5 }, (_, i) => ({
+        id: `k401-${i + 1}`,
+        kind: "traditional_401k_or_ira" as const,
+        amountCents: (i + 1) * 300_000,
+      })),
+      ...Array.from({ length: 5 }, (_, i) => ({ id: `char-${i + 1}`, kind: "charitable_gift" as const, amountCents: (i + 1) * 200_000 })),
+    ];
+
+    const compactRes = dispatchToolCall("taxharness_scenario_plan", { input: mfjInput, scenarios });
+    const fullRes = dispatchToolCall("taxharness_scenario_plan", { input: mfjInput, scenarios, includeAllCliffs: true });
+    expect(compactRes.isError).not.toBe(true);
+    expect(fullRes.isError).not.toBe(true);
+
+    const compactPayload = parseToolPayload<ScenarioPlanResult>(compactRes);
+    const fullPayload = parseToolPayload<ScenarioPlanResult>(fullRes);
+    const baseOracle = planTaxScenarios(mfjInput, scenarios);
+    expect(compactPayload.base.cliffs).toEqual(baseOracle.base.cliffs);
+    expect(fullPayload).toEqual(planTaxScenarios(mfjInput, scenarios, { includeAllCliffs: true }));
+
+    const compactBytes = Buffer.byteLength(compactRes.content[0]?.text ?? "");
+    const uncompactedBaseBytes = Buffer.byteLength(JSON.stringify(baseOracle));
+    const reductionPct = ((uncompactedBaseBytes - compactBytes) / uncompactedBaseBytes) * 100;
+    expect(reductionPct).toBeGreaterThanOrEqual(60);
+    for (const scenario of compactPayload.scenarios) {
+      for (const cliff of scenario.cliffs) {
+        const near =
+          !cliff.active &&
+          (cliff.additionalIncomeToTriggerCents !== null
+            ? cliff.additionalIncomeToTriggerCents > 0 && cliff.additionalIncomeToTriggerCents <= 1_000_000
+            : cliff.distanceCents >= 0 && cliff.distanceCents <= 1_000_000);
+        expect(cliff.triggeredByScenario === true || cliff.resolvedByScenario === true || near, cliff.id).toBe(true);
+      }
+    }
   });
 });

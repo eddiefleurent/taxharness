@@ -144,7 +144,7 @@ describe("MCP tools/list compaction", () => {
     }
     const compactBytes = Buffer.byteLength(JSON.stringify({ tools: compactToolDefinitions(DISCOVERY_TOOLS) }));
     expect(compactBytes).toBeLessThanOrEqual(2_050);
-    expect(wireBytes).toBeLessThanOrEqual(27_500);
+    expect(wireBytes).toBeLessThanOrEqual(30_000);
     const crossCheck = listed.find((candidate) => candidate.name === "taxharness_cross_check");
     expect(crossCheck?.description).toBe("Compare filed 1040 text or cent filedLines vs return");
     const hubManage = listed.find((candidate) => candidate.name === "taxharness_hub_manage");
@@ -178,7 +178,7 @@ describe("MCP tools/list compaction", () => {
     expect(schemaText("taxharness_cross_check")).not.toContain("maxLength");
     const oversized = resolveStdioTools(false).find((candidate) => candidate.name === "taxharness_cross_check");
     expect(JSON.stringify(oversized?.inputSchema)).toContain("maxLength");
-    expect(schemaText("taxharness_calculate")).not.toContain('"description":"Replaces state');
+    expect(schemaText("taxharness_calculate")).toContain('"description":"Replaces state');
     const omittedOutputTools = raw
       .filter((tool) => tool.outputSchema !== undefined)
       .filter((tool) => {
@@ -387,5 +387,69 @@ describe("MCP tools/list compaction", () => {
       const names = Array.isArray(found) ? found.map((entry) => String(record(entry).name)) : [];
       expect(names, query).toContain(expectedTool);
     }
+  });
+
+  it("preserves every hand-authored parameter description across all tools without silent stripping", () => {
+    function collectDescriptions(node: unknown, path = ""): Array<[string, string]> {
+      if (Array.isArray(node)) return node.flatMap((item, index) => collectDescriptions(item, `${path}[${index}]`));
+      const obj = record(node);
+      if (Object.keys(obj).length === 0) return [];
+      const found: Array<[string, string]> = [];
+      for (const [key, value] of Object.entries(obj)) {
+        if (key === "description" && typeof value === "string") found.push([path || "root", value]);
+        else found.push(...collectDescriptions(value, path ? `${path}.${key}` : key));
+      }
+      return found;
+    }
+
+    for (const tools of [resolveStdioTools(false), MCP_TOOLS, DISCOVERY_TOOLS]) {
+      const compacted = compactToolDefinitions(tools);
+      tools.forEach((rawTool, index) => {
+        const listedTool = compacted[index];
+        if (!listedTool) throw new Error(`missing ${rawTool.name}`);
+        expect(collectDescriptions(listedTool.inputSchema), rawTool.name).toEqual(collectDescriptions(rawTool.inputSchema));
+      });
+    }
+
+    const scenarioPlan = compactToolDefinitions(resolveStdioTools(false)).find((tool) => tool.name === "taxharness_scenario_plan");
+    const scenariosDesc = String(record(record(record(scenarioPlan?.inputSchema).properties).scenarios).description ?? "");
+    for (const token of [
+      "roth_conversion",
+      "capital_gain_harvest",
+      "traditional_401k_or_ira",
+      "hsa_contribution",
+      "charitable_gift",
+      "filing_status_compare",
+      "custom_patch",
+      "TLH",
+      "TaxReturnInput",
+    ]) {
+      expect(scenariosDesc, token).toContain(token);
+    }
+
+    fc.assert(
+      fc.property(
+        fc.stringMatching(/^taxharness_[a-z_]{3,16}$/),
+        fc.stringMatching(/^[a-z][a-zA-Z0-9]{1,12}$/),
+        fc.string({ minLength: 1, maxLength: 60 }),
+        fc.string({ minLength: 1, maxLength: 60 }),
+        (toolName, field, topDesc, nestedDesc) => {
+          const tool: McpToolDefinition = {
+            name: toolName,
+            description: "Synthetic",
+            inputSchema: {
+              type: "object",
+              properties: {
+                [field]: { type: "object", description: topDesc, properties: { inner: { type: "string", description: nestedDesc } } },
+              },
+            },
+            annotations: { readOnlyHint: true },
+          };
+          const [listed] = compactToolDefinitions([tool]);
+          expect(collectDescriptions(listed?.inputSchema)).toEqual(collectDescriptions(tool.inputSchema));
+        },
+      ),
+      { numRuns: 30 },
+    );
   });
 });

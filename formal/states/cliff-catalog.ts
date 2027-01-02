@@ -13,13 +13,14 @@ import type { FilingStateCode } from "../../src/tax/states/types.js";
 import type { TaxCalculationResult } from "../../src/tax/results.js";
 import { MN_STANDARD_DEDUCTION_CENTS, MN_STANDARD_DEDUCTION_LIMIT, MN_TAX_TABLE_CEILING_CENTS } from "../../src/tax/states/mn-tables.js";
 import {
-  ar2025PublishedTaxCents, ar2026PublishedTaxCents, caPublishedTaxCents, ctPublishedInitialTaxCents, mdPublishedTaxCents, njPublishedTaxCents, orPublishedTaxCents,
+  ar2025PublishedTaxCents, ar2026PublishedTaxCents, caPublishedTaxCents, ctLegacyTableCliffConfig, mdPublishedTaxCents, njPublishedTaxCents, orPublishedTaxCents,
   riPublishedTaxCents, scPublishedTaxCents, statutoryCliffs, vaTaxTableBandTargetsCents,
   type StateCase,
 } from "./state-thresholds.js";
 import { eicLimits, MD_POVERTY_GUIDELINES, poverty, ptcCaps, saversLimits } from "./cliff-income-limits.js";
 import { dcPublishedTaxCents } from "./dc-published-tax.js";
 import { nyPublishedTaxCents } from "./ny-published-tax.js";
+import { CT_2026_TABLE_AUTHORITY, ct2026TableCliffs } from "./ct-published-tax.js";
 import { WI_TABLE_AUTHORITY, wiDeductionRowStartsCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
 import { resolveFormalWorkerCount, runWorkerPool } from "./worker-pool.js";
 export { resolveFormalWorkerCount, runWorkerPool };
@@ -1240,18 +1241,14 @@ function configureRiTaxTable(scenario: Scenario): void {
 
 function configureCtTaxTable(scenario: Scenario): void {
   const { taxYear, filingStatus } = scenario;
-  configureRecurringTaxTable(scenario, {
-    statute: "Conn. Gen. Stat. § 12-700 and Form CT-1040 Tax Tables (https://portal.ct.gov/drs)",
-    rule: "Connecticut tax table band",
-    ceilingRule: "Connecticut tax table ceiling transition",
-    firstTargetCents: d(50),
-    lastTargetCents: d(101_950),
-    strideCents: d(50),
-    maxDropCents: 300,
-    ceilingTargetCents: d(102_000),
-    explicitTargetCents: [1],
-    tax: (taxableCents) => ctPublishedInitialTaxCents(taxYear, filingStatus, taxableCents),
-  });
+  if (taxYear === 2026) {
+    const bands = ct2026TableCliffs(filingStatus).map(({ income, maxDropCents, rule }) => ({
+      ...boundary(scenario, rule, CT_2026_TABLE_AUTHORITY, income, maxDropCents), band: true,
+    }));
+    scenario.boundaries = [...scenario.boundaries, ...bands];
+  } else {
+    configureRecurringTaxTable(scenario, ctLegacyTableCliffConfig(taxYear, filingStatus));
+  }
 }
 
 function configureOrTaxTable(scenario: Scenario, extraExemptions = 0): void {
@@ -1765,9 +1762,8 @@ export async function sweepTaxCliffsSharded(scope: "federal" | "state", options:
     return mergeCliffReports(tasks.map(runCliffShardTask));
   }
   const shardReports = await runWorkerPool<CliffShardTask, CliffReport>(
-    new URL("./cliff-worker.ts", import.meta.url),
-    tasks,
-    workerCount,
+    new URL("./cliff-worker.ts", import.meta.url), tasks, workerCount,
+    scope === "federal" ? tasks.map((_, i) => tasks.length - 1 - i) : undefined,
   );
   return mergeCliffReports(shardReports);
 }
