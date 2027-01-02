@@ -9,7 +9,7 @@ import {
 } from "../acroform-packet-source-kit.js";
 import { or40nSource, or40pSource } from "./acroform-packet-or-sources.js";
 import { RESIDENCY_FORM_SOURCES_EXTRA } from "./acroform-packet-residency-sources-extra.js";
-import { GA_500_ORIGINAL_SIGNATURE, RESIDENCY_MARKERS } from "./acroform-packet-state-sources.js";
+import { applyOhIt1040Fields2026, GA_500_ORIGINAL_SIGNATURE, RESIDENCY_MARKERS } from "./acroform-packet-state-sources.js";
 import { AL_FORM40_FIELDS } from "./al-hi-field-maps.js";
 import { MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
 import { AZ_140NR_FIELDS, AZ_140PY_FIELDS } from "./az-pynr-field-maps.js";
@@ -380,5 +380,5 @@ export function residencyFormSourcesForYear(taxYear: number): readonly FormSourc
     ["or_40p", or40pSource(taxYear)],
     ["or_40n", or40nSource(taxYear)],
   ]);
-  return RESIDENCY_FORM_SOURCES.map((entry) => yearSources.get(entry.key) ?? entry);
+  return RESIDENCY_FORM_SOURCES.map((entry) => yearSources.get(entry.key) ?? applyOhIt1040Fields2026(entry));
 }

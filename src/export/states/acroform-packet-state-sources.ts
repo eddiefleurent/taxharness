@@ -17,6 +17,7 @@ import { NC_D400_FIELDS } from "./nc-field-maps.js";
 import { ND_ND1_FIELDS } from "./nd-ri-field-maps.js";
 import { NE_1040N_FIELDS } from "./ne-ky-in-field-maps.js";
 import { NY_IT201_FIELDS } from "./ny-field-maps.js";
+import { ohScheduleField2026 } from "./oh-schedule-lines.js";
 import { OK_511_FIELDS } from "./ok-sc-wv-field-maps.js";
 import { DC_D40_PART_YEAR_FIELDS } from "./pynr-mi-dc-field-maps.js";
 import { MT_FORM2_SCH2_FIELDS } from "./pynr-mt-ne-field-maps.js";
@@ -308,7 +309,12 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
   ]),
 ];
 
+export function applyOhIt1040Fields2026(entry: FormSource): FormSource {
+  return entry.key === "oh_it1040" ? { ...entry, signature: entry.signature.map(ohScheduleField2026) } : entry;
+}
+
 export function stateFormSourcesForYear(taxYear: number): readonly FormSource[] {
-  if (taxYear < 2026) return STATE_FORM_SOURCES;
-  return STATE_FORM_SOURCES.map((entry) => (entry.key === "or_40" ? or40Source(taxYear) : entry));
+  return taxYear < 2026
+    ? STATE_FORM_SOURCES
+    : STATE_FORM_SOURCES.map((entry) => (entry.key === "or_40" ? or40Source(taxYear) : applyOhIt1040Fields2026(entry)));
 }

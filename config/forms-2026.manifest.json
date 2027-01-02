@@ -12,6 +12,7 @@
     "MT": { "fullYear": "Form 2", "partYear": "Form 2 (Schedule II)", "nonresident": "Form 2 (Schedule II)" },
     "AR": { "fullYear": "AR1000F", "partYear": "AR1000NR", "nonresident": "AR1000NR" },
     "GA": { "fullYear": "Form 500", "partYear": "Form 500 (Schedule 3)", "nonresident": "Form 500 (Schedule 3)" },
+    "OH": { "fullYear": "IT 1040", "partYear": "IT 1040 + Schedule IT NRC", "nonresident": "IT 1040 + Schedule IT NRC" },
     "OR": { "fullYear": "OR-40", "partYear": "OR-40-P", "nonresident": "OR-40-N" }
   },
   "federal": {
@@ -102,6 +103,8 @@
       "ar_ar1000f": "AR",
       "ar_ar1000nr": "AR",
       "ga_500": "GA",
+      "oh_it1040": "OH",
+      "oh_itnrc": "OH",
       "or_40": "OR",
       "or_40p": "OR",
       "or_40n": "OR"
@@ -124,6 +127,7 @@
         "mt_form2",
         "ar_ar1000f",
         "ga_500",
+        "oh_it1040",
         "or_40"
       ],
       "residency": [
@@ -142,6 +146,8 @@
         "mt_form2",
         "ar_ar1000nr",
         "ga_500",
+        "oh_it1040",
+        "oh_itnrc",
         "or_40p",
         "or_40n"
       ]
@@ -700,6 +706,20 @@
       "category": "state_amendment",
       "url": "https://portal.dor.ga.gov/FillableFormsV2/webpdf/examples/2026GA500X.pdf",
       "sha256": "cd49bef86c557adcd1e6fb0893009f911e48d597156f0767af4f918dc2c92f9b"
+    },
+    "oh_it1040": {
+      "file": "states/oh_it1040.pdf",
+      "jurisdiction": "OH",
+      "category": "state_official",
+      "url": "https://forms.tax.ohio.gov/forms/ohio_individual/individual/2026/1040-bundle-fi.pdf",
+      "sha256": "65e0b6e0f633b266989beb618c14470284311e3f4ad6e386bf3c59e3dcdafd0e"
+    },
+    "oh_itnrc": {
+      "file": "states/oh_itnrc.pdf",
+      "jurisdiction": "OH",
+      "category": "state_official",
+      "url": "https://forms.tax.ohio.gov/forms/ohio_individual/individual/2026/itnrc-fi.pdf",
+      "sha256": "0e1e0ac26495d4faa2c3222575e7e4ff93c390166e23a3d3ca951080ea219beb"
     },
     "or_40": {
       "file": "states/or_40.pdf",
