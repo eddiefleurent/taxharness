@@ -4,6 +4,7 @@ import { TaxReturnInputSchema } from "../../src/tax/core/schemas.ts";
 import { calculateSelfEmploymentTax } from "../../src/tax/core/self-employment.ts";
 import { k1PtpIncomeCents, k1QbiWarnings, qbiInputWithK1Trades } from "../../src/tax/k1-qbi.ts";
 import { k1SeEarnings, k1SeSources, profitsWithK1Se } from "../../src/tax/k1-self-employment.ts";
+import { k1TierRows } from "../../src/tax/schedule-k1.ts";
 import { expandScheduleK1s } from "../../src/tax/schedule-k1-routing.ts";
 
 const CATEGORIES = [
@@ -69,13 +70,20 @@ function scheduleK1(c) {
         priorLossesAllowedCents: c.atRisk.priorAllowed ?? 0, priorRecaptureCents: c.atRisk.priorRecapture ?? 0 }],
     }),
   };
-  const out = expandScheduleK1s(TaxReturnInputSchema.parse(draft));
+  const input = TaxReturnInputSchema.parse(draft);
+  const out = expandScheduleK1s(input);
+  const tiers = k1TierRows(input.scheduleK1s, {
+    sCorpBases: [...(input.sCorpBases ?? [])],
+    partnershipBases: [...(input.partnershipBases ?? [])],
+    atRiskActivities: [...(input.atRiskActivities ?? [])],
+  });
   const row = out.rows[0];
   const pick = (field) => CATEGORIES.map((cat) => row.categories.find((x) => x.category === cat)[field]);
   const legacy = out.input.k1s[out.input.k1s.length - 1];
   const div = out.input.form1099Divs[0];
   return {
     gross: pick("grossCents"), afterBasis: pick("afterBasisCents"), afterAtRisk: pick("afterAtRiskCents"), priorUsed: row.priorAtRiskUsedCents,
+    directAfterAtRisk: CATEGORIES.map((cat) => tiers.rows[0].categories.find((x) => x.category === cat).afterAtRiskCents),
     legacy: [legacy.passiveIncomeCents, legacy.passiveLossCents, legacy.nonpassiveIncomeCents, legacy.nonpassiveLossCents, legacy.section179Cents],
     capital: [out.input.k1ShortTermCapitalGainCents, out.input.k1LongTermCapitalGainCents, out.input.form4797Section1231GainCents],
     interest: out.input.form1099Ints.map((f) => f.box1InterestCents),

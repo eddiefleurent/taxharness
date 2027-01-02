@@ -78,13 +78,32 @@ export function writeSkippedMutationSummary(plan: PrCheckPlan, lane: PrCheckLane
   writeFileSync(summaryOut, `${JSON.stringify(summary)}\n`, "utf8");
 }
 
-export function balancedTestShard(files: readonly string[], shard: TestShard, sizeOf: (file: string) => number): string[] {
+export type TestExecutionLane = "vitest-isolated" | "vitest-shared" | "bun-fast";
+
+const EXECUTION_LANES: readonly TestExecutionLane[] = ["vitest-isolated", "vitest-shared", "bun-fast"];
+
+export function balancedTestShard(
+  files: readonly string[],
+  shard: TestShard,
+  sizeOf: (file: string) => number,
+  tieBreakOffset = 0,
+): string[] {
   const loads = Array.from({ length: shard.count }, () => 0);
   const weighted = [...new Set(files)].map((file) => ({ file, size: sizeOf(file) }));
   weighted.sort((a, b) => b.size - a.size || (a.file < b.file ? -1 : 1));
   const mine: string[] = [];
+  const offset = ((tieBreakOffset % shard.count) + shard.count) % shard.count;
   for (const { file, size } of weighted) {
-    const lightest = loads.indexOf(Math.min(...loads));
+    let lightest = offset;
+    let minLoad = loads[offset] ?? 0;
+    for (let step = 1; step < shard.count; step += 1) {
+      const candidate = (offset + step) % shard.count;
+      const load = loads[candidate] ?? 0;
+      if (load < minLoad) {
+        minLoad = load;
+        lightest = candidate;
+      }
+    }
     loads[lightest] = (loads[lightest] ?? 0) + size;
     if (lightest === shard.index - 1) mine.push(file);
   }
@@ -94,28 +113,71 @@ export function balancedTestShard(files: readonly string[], shard: TestShard, si
 const FAST_CHECK_PATTERN = /from\s+["']fast-check["']|\bfc\.assert\s*\(|\brunProperty\s*\(/;
 const PDF_EXPORT_PATTERN = /\b(?:pdf-lib|pdfjs-dist|pdftoppm|pdftotext|HAS_TEMPLATES|fillAcroForm)\b|assets\/forms/;
 
-export function estimateTestWeight(file: string, root: string): number {
-  const measured = measuredTestWeight(file);
-  if (measured !== undefined) return measured;
+function inspectTestFile(file: string, root: string, allowBunFast = true): { lane: TestExecutionLane; weight: number } {
   const fullPath = join(root, file);
   const exists = existsSync(fullPath);
   const bytes = exists ? statSync(fullPath).size : 0;
   const source = exists && file.endsWith(".test.ts") ? readFileSync(fullPath, "utf8") : "";
   const isProperty = FAST_CHECK_PATTERN.test(source);
-  if (isIsolatedTest(file)) return bytes * 4 + 12_000 + (isProperty ? bytes + 6_000 : 0);
-  if (file.endsWith(".test.ts") && source.length > 0 && eligible(file, source, root)) {
-    const base = Math.max(1, Math.round(bytes * (isProperty ? 0.6 : 0.25)));
-    return isProperty ? base + 1_500 : base;
+  if (isIsolatedTest(file)) {
+    const measured = measuredTestWeight(file);
+    return { lane: "vitest-isolated", weight: measured ?? bytes * 4 + 12_000 + (isProperty ? bytes + 6_000 : 0) };
   }
+  if (allowBunFast && file.endsWith(".test.ts") && source.length > 0 && eligible(file, source, root)) {
+    const base = Math.max(1, Math.round(bytes * (isProperty ? 0.6 : 0.25)));
+    return { lane: "bun-fast", weight: isProperty ? base + 1_500 : base };
+  }
+  const measured = measuredTestWeight(file);
+  if (measured !== undefined) return { lane: "vitest-shared", weight: measured };
   if (file.startsWith("tests/export/")) {
     const pdfBoost = PDF_EXPORT_PATTERN.test(source) ? bytes * 2 + 16_000 : 0;
-    return bytes * 3 + 8_000 + pdfBoost + (isProperty ? bytes + 6_000 : 0);
+    return { lane: "vitest-shared", weight: bytes * 3 + 8_000 + pdfBoost + (isProperty ? bytes + 6_000 : 0) };
   }
-  if (file.startsWith("tests/mcp/")) return bytes * 2 + 4_000 + (isProperty ? bytes + 4_000 : 0);
-  return bytes + 2_000 + (isProperty ? bytes + 4_000 : 0);
+  if (file.startsWith("tests/mcp/")) {
+    return { lane: "vitest-shared", weight: bytes * 2 + 4_000 + (isProperty ? bytes + 4_000 : 0) };
+  }
+  return { lane: "vitest-shared", weight: bytes + 2_000 + (isProperty ? bytes + 4_000 : 0) };
 }
 
-export function selectShardTests(files: readonly string[], shard: TestShard | undefined, root: string): string[] {
+export function classifyTestLane(file: string, root: string): TestExecutionLane {
+  if (isIsolatedTest(file)) return "vitest-isolated";
+  const fullPath = join(root, file);
+  if (file.endsWith(".test.ts") && existsSync(fullPath)) {
+    const source = readFileSync(fullPath, "utf8");
+    if (source.length > 0 && eligible(file, source, root)) return "bun-fast";
+  }
+  return "vitest-shared";
+}
+
+export function estimateTestWeight(file: string, root: string): number {
+  return inspectTestFile(file, root).weight;
+}
+
+export function selectShardTests(
+  files: readonly string[],
+  shard: TestShard | undefined,
+  root: string,
+  options: { allowBunFast?: boolean } = {},
+): string[] {
   if (shard === undefined || shard.count === 1) return [...files];
-  return balancedTestShard(files, shard, (file) => estimateTestWeight(file, root));
+  if (!(options.allowBunFast ?? true)) {
+    return balancedTestShard(files, shard, (file) => inspectTestFile(file, root, false).weight);
+  }
+  const byLane: Record<TestExecutionLane, string[]> = { "vitest-isolated": [], "vitest-shared": [], "bun-fast": [] };
+  const weights = new Map<string, number>();
+  for (const file of new Set(files)) {
+    const info = inspectTestFile(file, root, true);
+    byLane[info.lane].push(file);
+    weights.set(file, info.weight);
+  }
+  const weightOf = (file: string) => weights.get(file) ?? 0;
+  const mine: string[] = [];
+  for (let laneIndex = 0; laneIndex < EXECUTION_LANES.length; laneIndex += 1) {
+    const lane = EXECUTION_LANES[laneIndex];
+    if (lane === undefined) continue;
+    const laneFiles = byLane[lane];
+    if (laneFiles.length === 0) continue;
+    mine.push(...balancedTestShard(laneFiles, shard, weightOf, laneIndex));
+  }
+  return mine.sort();
 }
