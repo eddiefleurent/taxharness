@@ -160,16 +160,28 @@ export function buildReviewQueue({
 }: BuildReviewQueueParams): ReviewQueueData {
   const items: ReviewQueueItem[] = [];
   const blockingCodes = new Set<string>();
+  const engineBlockingCodes = new Set<string>();
   const reviewedSet = new Set(input.reviewedWarnings ?? []);
   const confirmedWarnings: ConfirmedWarningItem[] = [];
   const confirmedCodes = new Set<string>();
-  if (result && reviewedSet.size > 0) {
-    for (const warning of result.warnings) {
+  if (reviewedSet.size > 0) {
+    for (const warning of result?.warnings ?? []) {
       if (!reviewedSet.has(warning.code) || confirmedCodes.has(warning.code)) continue;
       const policy = warningReadinessPolicy(warning.code);
       if (policy?.disposition !== "confirmable") continue;
       confirmedCodes.add(warning.code);
       confirmedWarnings.push({ code: warning.code, label: policy.confirmedSummary ?? warning.message, message: warning.message });
+    }
+    for (const code of reviewedSet) {
+      if (confirmedCodes.has(code)) continue;
+      const policy = warningReadinessPolicy(code);
+      if (policy?.disposition !== "confirmable") continue;
+      confirmedCodes.add(code);
+      confirmedWarnings.push({
+        code,
+        label: policy.confirmedSummary ?? code,
+        message: policy.manualStep ?? policy.confirmedSummary ?? code,
+      });
     }
   }
 
@@ -181,6 +193,7 @@ export function buildReviewQueue({
   if (engine) {
     for (const notice of engine.blocking) {
       blockingCodes.add(notice.code);
+      engineBlockingCodes.add(notice.code);
       const anchor = warningAnchor(notice.code, input, notice.target) ?? "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input, notice.target);
       items.push({
@@ -197,13 +210,20 @@ export function buildReviewQueue({
   }
 
   if (readiness) {
+    const seenReadiness = new Set<string>();
+    const readinessCodeCounts = new Map<string, number>();
     for (const reason of readiness.reasons) {
-      if (blockingCodes.has(reason.code)) continue;
+      if (engineBlockingCodes.has(reason.code)) continue;
+      const key = `${reason.code}\u0000${reason.message}`;
+      if (seenReadiness.has(key)) continue;
+      seenReadiness.add(key);
       blockingCodes.add(reason.code);
+      const count = readinessCodeCounts.get(reason.code) ?? 0;
+      readinessCodeCounts.set(reason.code, count + 1);
       const anchor = warningAnchor(reason.code, input, firstWarnings.get(reason.code)?.target) ?? "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input);
       items.push({
-        id: `readiness-${reason.code}`,
+        id: count === 0 ? `readiness-${reason.code}` : `readiness-${reason.code}-${count}`,
         category: "blocking",
         severityLabel: "Blocking",
         code: reason.code,
