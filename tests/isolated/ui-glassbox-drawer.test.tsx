@@ -6,6 +6,7 @@ import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/co
 import { buildCalculationReceipts, buildReturnProvenance, calculateReturnWithState, form1040LineLabels } from "../../src/tax/index.js";
 import { STATE_MODULES } from "../../src/tax/states/index.js";
 import { AmendPanel } from "../../src/ui/amend/AmendPanel.js";
+import { GlassboxInspectionDrawer } from "../../src/ui/components/GlassboxInspectionDrawer.js";
 import { SAMPLE_2025_INPUT } from "../../src/ui/draft/sample-return.js";
 import TaxWaterfallChart from "../../src/ui/review/TaxWaterfallChart.js";
 import { buildTaxWaterfall } from "../../src/ui/review/tax-waterfall.js";
@@ -404,6 +405,59 @@ describe("Unified provenance graph and shared Glassbox inspection drawer", () =>
       await act(async () => priorBtn!.click());
       const priorDrawer = container.querySelector<HTMLElement>('[data-testid="glassbox-inspection-drawer"]');
       expect(priorDrawer?.dataset.inspectedForm).toBe("Form 1040");
+    } finally {
+      await act(async () => root.unmount());
+      await win.happyDOM.close();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps both W-2 withholding and IRC 1341 repayment credit visible in Given on Form 1040 line 33", async () => {
+    const win = new Window({ url: "http://localhost:5173/workspace" });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "KeyboardEvent"] as const) {
+      vi.stubGlobal(key, key === "window" ? win : Reflect.get(win, key));
+    }
+    const { createRoot } = await import("react-dom/client");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const input = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      stateCode: "TX",
+      roundingMode: "wholeDollar",
+      fedEstimatedPaymentsCents: 0,
+      w2s: [{ id: "w2-1", owner: "primary", employer: "Acme Corp", box1WagesCents: 120_000_00, box2FedWithheldCents: 18_000_00 }],
+      irc1341Repayment: { repaidAmountCents: 12_000_00, priorYearTaxReductionCents: 4_000_00 },
+    });
+    const result = calculateReturnWithState(input, (code) => STATE_MODULES[code]);
+    expect(result.federal.totalPaymentsCents).toBe(22_000_00);
+    const traces = mirrorTrace(input, result);
+    const line33 = traces.find((line) => line.form === "Form 1040" && line.line === "33");
+    if (!line33) throw new Error("Missing Form 1040 line 33 trace");
+    try {
+      await act(async () =>
+        root.render(
+          createElement(GlassboxInspectionDrawer, {
+            trace: line33,
+            allTraces: traces,
+            onClose: () => undefined,
+            onSelectTrace: () => undefined,
+            onEdit: () => undefined,
+          }),
+        ),
+      );
+      const given = container.querySelector('[data-section="given"]');
+      expect(given?.textContent).toContain("IRC 1341 claim-of-right credit");
+      expect(given?.textContent).toContain("$4,000");
+      expect(given?.textContent).toContain("W-2 #1");
+      expect(given?.textContent).toContain("$18,000");
+      const rows = [...(given?.querySelectorAll(".glassbox-fact-row") ?? [])];
+      expect(rows.filter((row) => row.textContent?.includes("IRC 1341 claim-of-right credit"))).toHaveLength(1);
+      expect(
+        rows.filter((row) => row.textContent?.includes("W-2 #1") && row.textContent?.includes("box 2 federal income tax withheld")),
+      ).toHaveLength(1);
     } finally {
       await act(async () => root.unmount());
       await win.happyDOM.close();

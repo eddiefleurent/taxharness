@@ -7,7 +7,45 @@ from state_apportionment_amounts import MISSING, transition
 from z3_rounding import z3_apply, z3_round_half_up_nonneg
 
 
-def _credits(v, slots):
+def _flat_default_credits(v, slots, result, ostc_warnings):
+    for slot in slots:
+        entry, row = slot["entry"], slot["draft"]
+        if entry["residency"] != "full_year" or entry["state"] != "IN" or entry.get("otherStateCredits"):
+            continue
+        if slot["state"]["status"] != "calculated" or row["ostcEligibleTaxCents"] <= 0:
+            continue
+        available = IntVal(row["ostcEligibleTaxCents"])
+        direct_hsa = z3_line(IntVal(v.get("hsaDeduction", 0)), v["mode"]) > 0
+        for other in slots:
+            other_entry, other_row = other["entry"], other["draft"]
+            if other_entry["residency"] != "nonresident" or other_entry["state"] != "CA" or other["state"]["status"] != "calculated":
+                continue
+            source = other_entry.get("stateSourceIncomeCents")
+            num, den = other_row["fraction"]
+            if num <= 0:
+                continue
+            if source is not None:
+                flat_claim = z3_apply(zmin(IntVal(source), IntVal(row["taxableIncomeCents"])), IntVal(300), IntVal(10_000), v["mode"])
+                overlap_claim = zmin(IntVal(row["ostcEligibleTaxCents"]), z3_apply(IntVal(row["ostcEligibleTaxCents"]), IntVal(num), IntVal(den), v["mode"]))
+                claiming_tax = If(direct_hsa, overlap_claim, flat_claim)
+                fallback = direct_hsa
+            else:
+                claiming_tax = zmin(IntVal(row["ostcEligibleTaxCents"]), z3_apply(IntVal(row["ostcEligibleTaxCents"]), IntVal(num), IntVal(den), v["mode"]))
+                fallback = True
+            other_tax = IntVal(other_row["ostcEligibleTaxCents"])
+            credit = If(not row["barsOtherStateCredit"], zmax(IntVal(0), zmin(claiming_tax, zmin(other_tax, available))), 0)
+            fields = concrete_values(dict(credit=credit, fallback=fallback))
+            available -= credit
+            if fields["credit"] > 0:
+                result.setdefault("IN", []).append(dict(otherState="CA", creditCents=fields["credit"]))
+                if fields["fallback"] and ostc_warnings is not None:
+                    ostc_warnings.setdefault("IN", []).append(dict(
+                        code="STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE",
+                        message="Estimated IN credit for CA using proportional overlap because CA and IN tax different income bases. Enter doubleTaxedIncomeCents (\"Income taxed by both IN and CA\") to apply the statutory flat-rate credit.",
+                    ))
+
+
+def _credits(v, slots, ostc_warnings=None):
     result = {}
     for slot in slots:
         entry, row = (slot[k] for k in ("entry", "draft"))
@@ -31,6 +69,7 @@ def _credits(v, slots):
                 if fields["entity"] > 0:
                     credit_item["entityLevelPtetPaidCents"] = fields["entity"]
                 result.setdefault(entry["state"], []).append(credit_item)
+    _flat_default_credits(v, slots, result, ostc_warnings)
     for slot in slots:
         if slot["draft"]["barsOtherStateCredit"]:
             result.pop(slot["entry"]["state"], None)
@@ -59,7 +98,7 @@ def _confirmed(v, slots, credits):
     return confirmed
 
 
-def resolve_passes(v, slots, calls, post_calls, build_draft):
+def resolve_passes(v, slots, calls, post_calls, build_draft, ostc_warnings=None):
     from state_apportionment_outputs import module_output
 
     def recalculate(slot, sources, index):
@@ -76,11 +115,13 @@ def resolve_passes(v, slots, calls, post_calls, build_draft):
         slot.update(spec=current, state=state, statutory=stat, draft=new)
 
     def compute_credits():
+        if ostc_warnings is not None:
+            ostc_warnings.clear()
         for slot in slots:
             amount = slot["draft"]["ostcEligibleTaxCents"]
             if concrete_values(dict(active=And("post" in slot["spec"], slot["entry"]["residency"] != "nonresident", IntVal(amount) > 0)))["active"]:
                 post_calls.append([slot["entry"]["state"], amount])
-        return _credits(v, slots)
+        return _credits(v, slots, ostc_warnings)
 
     credits = compute_credits()
     confirmed = _confirmed(v, slots, credits)

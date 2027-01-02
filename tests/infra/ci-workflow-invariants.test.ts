@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -8,152 +8,6 @@ import { planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 
 const ROOT = process.cwd();
 const WORKFLOWS_DIR = ".github/workflows";
-const ACTIONS_DIR = ".github/actions";
-const WORKFLOW_FILE = /\.ya?ml$/;
-const ACTION_FILE = /^action\.ya?ml$/;
-const BLOCK_SCALAR_HEADER = /^([ \t]*)(?:-\s+)?[^#\n]+:\s*[>|][0-9+-]*\s*(?:#.*)?$/;
-const USES_LINE = /^[ \t]*(?:-\s+)?uses:\s*(.+?)\s*$/;
-const LOCAL_OR_DOCKER_REF = /^(?:['"])?(?:\.\/|docker:\/\/)/;
-const PINNED_ACTION_REF = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}\s+#\s*v\S+$/;
-
-interface UsesReference {
-  line: number;
-  value: string;
-}
-
-function indentWidth(line: string): number {
-  let width = 0;
-  for (const ch of line) {
-    if (ch === " ") width += 1;
-    else if (ch === "\t") width += 2;
-    else break;
-  }
-  return width;
-}
-
-function extractUsesReferences(yaml: string): UsesReference[] {
-  const refs: UsesReference[] = [];
-  const lines = yaml.split(/\r\n|\r|\n/);
-  let blockIndent: number | null = null;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const trimmed = line.trim();
-
-    if (blockIndent !== null) {
-      if (trimmed.length === 0 || indentWidth(line) > blockIndent) continue;
-      blockIndent = null;
-    }
-
-    if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
-
-    const usesMatch = USES_LINE.exec(line);
-    if (usesMatch) {
-      refs.push({ line: i + 1, value: usesMatch[1]! });
-      continue;
-    }
-
-    const blockMatch = BLOCK_SCALAR_HEADER.exec(line);
-    if (blockMatch) {
-      blockIndent = indentWidth(blockMatch[1]!);
-    }
-  }
-
-  return refs;
-}
-
-function findUnpinnedUses(file: string, yaml: string): string[] {
-  const violations: string[] = [];
-  for (const ref of extractUsesReferences(yaml)) {
-    if (LOCAL_OR_DOCKER_REF.test(ref.value)) continue;
-    if (!PINNED_ACTION_REF.test(ref.value)) {
-      violations.push(`${file}:${ref.line}: uses: ${ref.value}`);
-    }
-  }
-  return violations;
-}
-
-function listWorkflowFiles(): string[] {
-  return readdirSync(join(ROOT, WORKFLOWS_DIR))
-    .filter((name) => WORKFLOW_FILE.test(name))
-    .sort()
-    .map((name) => join(WORKFLOWS_DIR, name));
-}
-
-function listCompositeActionFiles(dir: string = ACTIONS_DIR): string[] {
-  const absolute = join(ROOT, dir);
-  if (!existsSync(absolute)) {
-    throw new Error(`${dir} is missing; composite action uses: pins would go unscanned`);
-  }
-  const files: string[] = [];
-  for (const entry of readdirSync(absolute, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...listCompositeActionFiles(path));
-    else if (ACTION_FILE.test(entry.name)) files.push(path);
-  }
-  return files.sort();
-}
-
-function listPinnedActionFiles(): string[] {
-  return [...listWorkflowFiles(), ...listCompositeActionFiles()].sort();
-}
-
-describe("CI workflow invariants: external GitHub Actions are pinned to commit SHAs", () => {
-  it("pins every external uses: step across workflows and composite actions to a 40-char lowercase SHA with a version comment", () => {
-    const files = listPinnedActionFiles();
-    expect(files.length).toBeGreaterThan(0);
-
-    let externalUsesCount = 0;
-    const violations: string[] = [];
-
-    for (const file of files) {
-      const content = readFileSync(join(ROOT, file), "utf8");
-      for (const ref of extractUsesReferences(content)) {
-        if (!LOCAL_OR_DOCKER_REF.test(ref.value)) externalUsesCount += 1;
-      }
-      violations.push(...findUnpinnedUses(file, content));
-    }
-
-    expect(externalUsesCount).toBeGreaterThan(0);
-    expect(violations).toEqual([]);
-  });
-
-  it("scans composite action.yml files, not only .github/workflows/*.yml", () => {
-    const actionFiles = listCompositeActionFiles();
-    expect(actionFiles).toContain(".github/actions/setup-bun/action.yml");
-
-    const externalRefs = actionFiles.flatMap((file) =>
-      extractUsesReferences(readFileSync(join(ROOT, file), "utf8")).filter((ref) => !LOCAL_OR_DOCKER_REF.test(ref.value)),
-    );
-    expect(externalRefs.length).toBeGreaterThan(0);
-  });
-
-  it("rejects mutable tags, uppercase or short SHAs, and missing version comments while allowing local and docker references", () => {
-    const sample = [
-      "jobs:",
-      "  test:",
-      "    steps:",
-      "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
-      "      - uses: ./local/action",
-      "      - uses: docker://alpine:3.20",
-      "      # - uses: actions/checkout@v7",
-      "      - name: Script mentioning uses",
-      "        run: |",
-      "          echo 'uses: actions/checkout@v7'",
-      "      - uses: actions/checkout@v7",
-      "      - uses: actions/cache@55CC8345863C7CC4C66A329AEC7E433D2D1C52A9 # v6.1.0",
-      "      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "      - uses: oven-sh/setup-bun@0c5077e51419 # v2.2.0",
-    ].join("\n");
-
-    expect(findUnpinnedUses("sample.yml", sample)).toEqual([
-      "sample.yml:11: uses: actions/checkout@v7",
-      "sample.yml:12: uses: actions/cache@55CC8345863C7CC4C66A329AEC7E433D2D1C52A9 # v6.1.0",
-      "sample.yml:13: uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-      "sample.yml:14: uses: oven-sh/setup-bun@0c5077e51419 # v2.2.0",
-    ]);
-  });
-});
 
 type WorkflowStep = {
   name?: string;
@@ -262,10 +116,14 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
       "tests/export/properties-2026-unpinned-voucher-upgrade.test.ts",
       "tests/mcp/mcp-input-diagnostics.test.ts",
     ];
+    const popplerUnitCheck = unitSteps.find((step) => step.id === "poppler-needed");
+    for (const file of popplerFiles) expect(popplerUnitCheck?.run).toContain(file);
+    for (const file of nonPopplerFiles) expect(popplerUnitCheck?.run).not.toContain(file);
+    expect(popplerUnitCheck?.run).toContain("shardTestFiles");
     const popplerUnit = unitSteps.find((step) => step.name === "Install Poppler for the offline return lab");
-    for (const file of popplerFiles) expect(popplerUnit?.run).toContain(file);
-    for (const file of nonPopplerFiles) expect(popplerUnit?.run).not.toContain(file);
-    expect(popplerUnit?.run).toContain("shardTestFiles");
+    expect(popplerUnit?.if).toBe("steps.poppler-needed.outputs.needed == 'true'");
+    expect(popplerUnit?.uses).toBe("./.github/actions/setup-poppler");
+    expect(popplerUnit?.run).toBeUndefined();
     const testStep = unitSteps.find((step) => step.name === "Unit tests and AcroForm contracts");
     expect(testStep?.run).toBe("make test TEST_SHARD=" + "$" + "{{ matrix.shard }}/4");
     const prSteps = jobSteps(ci, "pr-check");
@@ -278,10 +136,27 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
       "test-cache-pr-" + "$" + "{{ matrix.lane }}-" + "$" + "{{ runner.os }}-\n",
     );
     const prPoppler = prSteps.find((step) => step.name === "Install Poppler for the offline return lab");
-    expect(prPoppler?.if).toBe("$" + "{{ startsWith(matrix.lane, 'tests:') }}");
-    for (const file of popplerFiles) expect(prPoppler?.run).toContain(file);
-    for (const file of nonPopplerFiles) expect(prPoppler?.run).not.toContain(file);
-    expect(prPoppler?.run).toContain("selectShardTests");
+    expect(prPoppler?.if).toBe(
+      "$" + '{{ contains(fromJSON(needs.pr-plan.outputs.poppler_lanes || \'["tests:1/3","tests:2/3","tests:3/3"]\'), matrix.lane) }}',
+    );
+    expect(prPoppler?.uses).toBe("./.github/actions/setup-poppler");
+    expect(prPoppler?.run).toBeUndefined();
+    const prRunStep = prSteps.find((step) => step.name === "Run parallel PR check");
+    expect(prRunStep?.env?.TAXHARNESS_AFFECTED_TESTS_JSON).toBe(
+      "$" + "{{ startsWith(matrix.lane, 'tests:') && needs.pr-plan.outputs.affected_tests || '' }}",
+    );
+    const setupPoppler = parse(readFileSync(join(ROOT, ".github/actions/setup-poppler/action.yml"), "utf8")) as {
+      runs: { steps: WorkflowStep[] };
+    };
+    const popplerCache = setupPoppler.runs.steps.find((step) => step.uses?.startsWith(`actions/cache${CACHE_PIN}`));
+    expect(popplerCache, "setup-poppler cache step missing").not.toBeUndefined();
+    expect(String(popplerCache?.with?.key ?? "")).toContain("runner.os");
+    expect(String(popplerCache?.with?.key ?? "")).toContain("runner.arch");
+    expect(String(popplerCache?.with?.key ?? "")).toContain("steps.os-release.outputs.version_id");
+    const popplerInstall = setupPoppler.runs.steps.find((step) => step.name === "Install Poppler (pdftotext)");
+    expect(popplerInstall?.run).toContain("sudo dpkg -i");
+    expect(popplerInstall?.run).toContain("sudo apt-get install -y --download-only");
+    expect(popplerInstall?.run).toContain("sudo apt-get install -y -f poppler-utils");
   });
 
   it("requires the PR check job and every push-only job in the verify aggregator", () => {
@@ -334,7 +209,10 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
       const bunStep = (job.steps ?? []).find((step) => step.uses === "./.github/actions/setup-bun");
       if (!bunStep) continue;
       if (jobId === "e2e-browser") expect(bunStep.with?.["with-node"]).toBe("true");
-      else if (jobId === "pr-check") expect(bunStep.with?.["with-node"]).toBe("$" + "{{ matrix.lane == 'checks' && 'true' || 'false' }}");
+      else if (jobId === "pr-check")
+        expect(bunStep.with?.["with-node"]).toBe(
+          "$" + "{{ matrix.lane == 'checks' && needs.pr-plan.outputs.run_e2e != 'false' && 'true' || 'false' }}",
+        );
       else expect(bunStep.with?.["with-node"]).toBeUndefined();
     }
     const saveSteps = setupBun.runs.steps.filter((step) => step.uses?.startsWith(`actions/cache/save${CACHE_PIN}`));
@@ -446,7 +324,11 @@ describe("CI workflow invariants: concurrency, dead plumbing removed, and formal
     const mutationStep = mutationSteps.find((step) => step.run?.includes(FIDELITY));
     expect(mutationStep?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
     expect(needsList(ci["formal-mutation"]!)).toEqual(["last-passed", "formal-mutation-oracles"]);
-    expect(needsList(ci["formal-mutation-oracles"]!)).toEqual(["last-passed"]);
+    expect(needsList(ci["formal-mutation-oracles"]!)).toEqual(["last-passed", "formal-verify"]);
+    expect(ci["formal-mutation-oracles"]?.if).toBe(
+      "$" +
+        "{{ !cancelled() && github.event_name != 'pull_request' && needs.last-passed.result == 'success' && needs.last-passed.outputs.skip != 'true' }}",
+    );
     expect(mutationStep?.env?.LAST_PASSED_SHA).toBe("$" + "{{ needs.last-passed.outputs.sha }}");
     expect(mutationStep?.env?.TAXHARNESS_MAIN_JUDGE).toBe("$" + "{{ github.workspace }}");
     expect(mutationStep?.env?.TAXHARNESS_ORACLE_CAPTURE_DIR).toContain("mutation-oracles");

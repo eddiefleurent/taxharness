@@ -99,7 +99,7 @@ const reconcileStateLocal = <T extends { state?: string | undefined; additionalS
   );
 
 const form1099IntFederalKey = (f: Form1099Int): string =>
-  JSON.stringify([normalizeParty(f.payer), ...intMoneyBoxes(f), f.owner ?? "primary"]);
+  JSON.stringify([normalizeParty(f.payer), ...intMoneyBoxes(f), f.owner ?? "primary", normState(f.bondIssuerState)]);
 
 export const form1099IntDedupKey = (f: Form1099Int): string =>
   JSON.stringify([
@@ -110,7 +110,15 @@ export const form1099IntDedupKey = (f: Form1099Int): string =>
   ]);
 
 const form1099DivFederalKey = (f: Form1099Div): string =>
-  JSON.stringify([normalizeParty(f.payer), ...divMoneyBoxes(f), f.owner ?? "primary"]);
+  JSON.stringify([
+    normalizeParty(f.payer),
+    ...divMoneyBoxes(f),
+    f.owner ?? "primary",
+    f.inStateExemptInterestDividendsCents ?? null,
+    f.usTerritoryExemptInterestDividendsCents ?? null,
+    f.inStateMuniAssetPercent ?? null,
+    f.usTreasuryFundAssetPercent ?? null,
+  ]);
 
 export const form1099DivDedupKey = (f: Form1099Div): string =>
   JSON.stringify([

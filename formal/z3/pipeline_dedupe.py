@@ -69,6 +69,69 @@ def dedupe_by_3_model(
     }
 
 
+def form1099int_pair_model(
+    fed_base_eq,
+    bond_issuer_state_eq,
+    state_a_present,
+    state_b_present,
+    state_eq,
+    same_doc,
+    *,
+    include_bond_issuer_state: bool = True,
+):
+    fed_key_eq = And(fed_base_eq, bond_issuer_state_eq) if include_bond_issuer_state else fed_base_eq
+    dedup_key_eq = And(fed_key_eq, state_eq)
+    state_copy_superseded = And(
+        Not(dedup_key_eq),
+        fed_key_eq,
+        same_doc,
+        Or(And(Not(state_a_present), state_b_present), And(state_a_present, Not(state_b_present))),
+    )
+    collapsed = Or(dedup_key_eq, state_copy_superseded)
+    kept = If(collapsed, IntVal(1), IntVal(2))
+    return {
+        "fedKeyEq": fed_key_eq,
+        "dedupKeyEq": dedup_key_eq,
+        "kept": kept,
+        "dropped": IntVal(2) - kept,
+    }
+
+
+def form1099div_pair_model(
+    fed_base_eq,
+    in_state_exempt_eq,
+    us_territory_exempt_eq,
+    in_state_muni_pct_eq,
+    us_treasury_pct_eq,
+    state_a_present,
+    state_b_present,
+    state_eq,
+    same_doc,
+    *,
+    include_state_exemption_attrs: bool = True,
+):
+    fed_key_eq = (
+        And(fed_base_eq, in_state_exempt_eq, us_territory_exempt_eq, in_state_muni_pct_eq, us_treasury_pct_eq)
+        if include_state_exemption_attrs
+        else fed_base_eq
+    )
+    dedup_key_eq = And(fed_key_eq, state_eq)
+    state_copy_superseded = And(
+        Not(dedup_key_eq),
+        fed_key_eq,
+        same_doc,
+        Or(And(Not(state_a_present), state_b_present), And(state_a_present, Not(state_b_present))),
+    )
+    collapsed = Or(dedup_key_eq, state_copy_superseded)
+    kept = If(collapsed, IntVal(1), IntVal(2))
+    return {
+        "fedKeyEq": fed_key_eq,
+        "dedupKeyEq": dedup_key_eq,
+        "kept": kept,
+        "dropped": IntVal(2) - kept,
+    }
+
+
 def pipeline_dedupe_expected(case: dict) -> dict:
     if case["kind"] == "1099r_pair":
         m = form1099r_pair_model(
@@ -76,6 +139,39 @@ def pipeline_dedupe_expected(case: dict) -> dict:
             BoolVal(case["excEq"]),
             BoolVal(case["disasterEq"]),
             BoolVal(case["disabilityEq"]),
+            BoolVal(case["stateAPresent"]),
+            BoolVal(case["stateBPresent"]),
+            BoolVal(case["stateEq"]),
+            BoolVal(case["sameDoc"]),
+        )
+        vals = concrete_values(m)
+        return {
+            "dedupKeyEq": vals["dedupKeyEq"],
+            "kept": vals["kept"],
+            "dropped": vals["dropped"],
+        }
+    if case["kind"] == "1099int_pair":
+        m = form1099int_pair_model(
+            BoolVal(case["fedBaseEq"]),
+            BoolVal(case["bondIssuerStateEq"]),
+            BoolVal(case["stateAPresent"]),
+            BoolVal(case["stateBPresent"]),
+            BoolVal(case["stateEq"]),
+            BoolVal(case["sameDoc"]),
+        )
+        vals = concrete_values(m)
+        return {
+            "dedupKeyEq": vals["dedupKeyEq"],
+            "kept": vals["kept"],
+            "dropped": vals["dropped"],
+        }
+    if case["kind"] == "1099div_pair":
+        m = form1099div_pair_model(
+            BoolVal(case["fedBaseEq"]),
+            BoolVal(case["inStateExemptEq"]),
+            BoolVal(case["usTerritoryExemptEq"]),
+            BoolVal(case["inStateMuniPctEq"]),
+            BoolVal(case["usTreasuryPctEq"]),
             BoolVal(case["stateAPresent"]),
             BoolVal(case["stateBPresent"]),
             BoolVal(case["stateEq"]),
@@ -128,6 +224,52 @@ def prove_pipeline_dedupe(prove, expect_counterexample) -> None:
         ],
     )
 
+    bond_eq = Bool("pdBondEq")
+    int_pair = form1099int_pair_model(fed_base_eq, bond_eq, st_a, st_b, state_eq, same_doc)
+    prove(
+        "pipeline dedupe 1099-INT key preserves distinct bondIssuerState while allowing same-doc state-copy supersession",
+        [
+            Not(
+                And(
+                    int_pair["kept"] + int_pair["dropped"] == 2,
+                    Implies(Not(bond_eq), And(Not(int_pair["dedupKeyEq"]), int_pair["kept"] == 2)),
+                    Implies(
+                        And(fed_base_eq, bond_eq, same_doc, Not(st_a), st_b, Not(state_eq)),
+                        And(int_pair["fedKeyEq"], Not(int_pair["dedupKeyEq"]), int_pair["kept"] == 1),
+                    ),
+                )
+            )
+        ],
+    )
+
+    in_st_eq, terr_eq, muni_pct_eq, treas_pct_eq = (
+        Bool("pdInStEq"),
+        Bool("pdTerrEq"),
+        Bool("pdMuniPctEq"),
+        Bool("pdTreasPctEq"),
+    )
+    div_pair = form1099div_pair_model(
+        fed_base_eq, in_st_eq, terr_eq, muni_pct_eq, treas_pct_eq, st_a, st_b, state_eq, same_doc
+    )
+    prove(
+        "pipeline dedupe 1099-DIV key preserves distinct state-exemption attributes while allowing same-doc state-copy supersession",
+        [
+            Not(
+                And(
+                    div_pair["kept"] + div_pair["dropped"] == 2,
+                    Implies(
+                        Or(Not(in_st_eq), Not(terr_eq), Not(muni_pct_eq), Not(treas_pct_eq)),
+                        And(Not(div_pair["dedupKeyEq"]), div_pair["kept"] == 2),
+                    ),
+                    Implies(
+                        And(fed_base_eq, in_st_eq, terr_eq, muni_pct_eq, treas_pct_eq, same_doc, Not(st_a), st_b, Not(state_eq)),
+                        And(div_pair["fedKeyEq"], Not(div_pair["dedupKeyEq"]), div_pair["kept"] == 1),
+                    ),
+                )
+            )
+        ],
+    )
+
     k0, id0, k1, id1, k2, id2 = Ints("pdK0 pdId0 pdK1 pdId1 pdK2 pdId2")
     info = dedupe_by_3_model(k0, id0, k1, id1, k2, id2)
     prove(
@@ -161,6 +303,24 @@ def prove_pipeline_dedupe(prove, expect_counterexample) -> None:
     expect_counterexample(
         "pipeline dedupe state-in-federal-key mutant breaks same-doc state-copy supersession",
         [fed_base_eq, exc_eq, disaster_eq, disability_eq, same_doc, Not(st_a), st_b, Not(state_eq), mut_state_in_fed["kept"] == 2],
+    )
+
+    mut_1099int = form1099int_pair_model(
+        fed_base_eq, bond_eq, st_a, st_b, state_eq, same_doc,
+        include_bond_issuer_state=False,
+    )
+    expect_counterexample(
+        "pipeline dedupe omitted-1099INT-bondIssuerState mutant silently collapses distinct bond-issuer records",
+        [fed_base_eq, state_eq, Not(bond_eq), mut_1099int["kept"] == 1],
+    )
+
+    mut_1099div = form1099div_pair_model(
+        fed_base_eq, in_st_eq, terr_eq, muni_pct_eq, treas_pct_eq, st_a, st_b, state_eq, same_doc,
+        include_state_exemption_attrs=False,
+    )
+    expect_counterexample(
+        "pipeline dedupe omitted-1099DIV-state-exemption mutant silently collapses distinct state-exemption records",
+        [fed_base_eq, state_eq, Not(in_st_eq), mut_1099div["kept"] == 1],
     )
 
     mut_id = dedupe_by_3_model(k0, id0, k1, id1, k2, id2, include_identity=False)

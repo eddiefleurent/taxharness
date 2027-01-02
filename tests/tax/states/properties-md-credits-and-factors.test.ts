@@ -244,14 +244,16 @@ describe("Maryland child and dependent care credit limits (Form 502CR Part B)", 
   });
 
   it.each([
-    ["single", 62_900],
-    ["mfj", 94_350],
-  ] as const)("refunds the 2026 Worksheet 21B excess for %s through $%i", (filingStatus, cap) => {
+    [2025, "single", 60_900],
+    [2025, "mfj", 91_400],
+    [2026, "single", 62_900],
+    [2026, "mfj", 94_350],
+  ] as const)("refunds the %i Worksheet 21B excess for %s through $%i", (year, filingStatus, cap) => {
     const atAgi = (agi: number) => {
-      const wages = single(2026, 6_000).w2s![0]!;
+      const wages = single(year, 6_000).w2s![0]!;
       const joint = filingStatus === "mfj";
       return stateOf(
-        single(2026, 6_000, {
+        single(year, 6_000, {
           ...withChildren(child(5)),
           filingStatus,
           w2s: joint ? [wages, { ...wages, id: "sp", owner: "spouse" }] : [wages],
@@ -285,7 +287,6 @@ describe("Maryland child and dependent care credit limits (Form 502CR Part B)", 
     [2022, 55_750],
     [2023, 56_300],
     [2024, 59_400],
-    [2025, 60_900],
   ] as const)("keeps the %i credit refundable up to $%i of federal AGI", (year, cap) => {
     expect(care(year, cap).absorbedRefundableCreditsCents ?? 0).toBeGreaterThan(0);
     expect(care(year, cap + 1).absorbedRefundableCreditsCents ?? 0).toBe(0);

@@ -5,7 +5,7 @@ import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
 import { DC_D40_FIELDS, dcSubtractionParts, mapDcD40Fields } from "./id-dc-mt-field-maps.js";
 import { mapMi1040Fields } from "./il-pa-oh-ga-mi-field-maps.js";
-import { MI_1040_FIELDS } from "./mi-year-amounts.js";
+import { mi1040FieldsForYear } from "./mi-year-amounts.js";
 import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 
 const w = wholeDollarDigits;
@@ -86,7 +86,7 @@ export function mapMi1040FieldsPyNr(
 ): FormFieldValues {
   const base = mapMi1040Fields(input, s, r);
   const text = { ...base.text };
-  const F = MI_1040_FIELDS;
+  const F = mi1040FieldsForYear(input.taxYear);
   const miSource = lineOf(s, "NR 14A");
   const nr17 = lineOf(s, "NR 17");
   const totalBase = lineOf(s, "NR 14B");

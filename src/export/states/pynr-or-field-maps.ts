@@ -4,14 +4,16 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { orRegularExemptions, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
+import { orFieldsForYear, orFilingStatusForYear } from "./or-field-layout.js";
 import { OR_40N_FIELDS, OR_40P_FIELDS } from "./pynr-or-fields.js";
 import { apportionedCentsByRatio, apportionmentRatioOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { ptetPaymentExportAmounts } from "./state-ptet-export.js";
-import { orFilingStatusRadios } from "./state-radio-maps.js";
 
 export { OR_40N_FIELDS, OR_40P_FIELDS };
 
-function orExemptionFields(F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS, c: ReturnType<typeof orRegularExemptions>) {
+type OrPyNrFields = Omit<typeof OR_40P_FIELDS, "kicker"> | Omit<typeof OR_40N_FIELDS, "kicker">;
+
+function orExemptionFields(F: OrPyNrFields, c: ReturnType<typeof orRegularExemptions>) {
   return {
     [F.exemptionSelf]: c.self ? "1" : "0",
     [F.exemptionSpouse]: c.spouse ? "1" : "0",
@@ -20,11 +22,7 @@ function orExemptionFields(F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS, c: Re
     [F.exemptionTotal]: String(c.total),
   };
 }
-function orCheckboxes(
-  F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS,
-  input: TaxReturnInputDraft,
-  c: ReturnType<typeof orRegularExemptions>,
-) {
+function orCheckboxes(F: OrPyNrFields, input: TaxReturnInputDraft, c: ReturnType<typeof orRegularExemptions>) {
   return {
     [F.age65PrimaryCheckbox]: isPrimaryAtLeastAge(input, 65),
     [F.blindPrimaryCheckbox]: input.primaryBlind === true,
@@ -74,7 +72,7 @@ function orCommon(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalcul
 
 function orFillIncomeColumns(
   put: (field: string, cents: number) => void,
-  F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS,
+  F: OrPyNrFields,
   s: StateReturnResult,
   agi: number,
   ss: number,
@@ -126,14 +124,15 @@ function orFillIncomeColumns(
 
 function orFillPayments(
   put: (field: string, cents: number) => void,
-  F: typeof OR_40P_FIELDS | typeof OR_40N_FIELDS,
+  F: OrPyNrFields,
   s: StateReturnResult,
   c: ReturnType<typeof orCommon>,
+  kickerField?: string,
 ): void {
   put(F.taxMinusStandard, c.ptet.prePtetTaxCents);
   put(F.carryforwardCredits, 0);
   put(F.taxAfterCredits, c.ptet.prePtetTaxCents);
-  put(F.kicker, c.kicker);
+  if (kickerField) put(kickerField, c.kicker);
   put(F.withholding, sumSafeCents([s.withholdingCents, s.localWithholdingCents ?? 0]));
   put(F.priorYearApplied, 0);
   put(F.estimatedPayments, s.estimatedPaymentsCents);
@@ -157,7 +156,7 @@ export function mapOr40PFields(
   r: TaxCalculationResult,
   residency?: StateResidency,
 ): FormFieldValues {
-  const F = OR_40P_FIELDS;
+  const { fields: F, kicker: kickerField } = orFieldsForYear(OR_40P_FIELDS, "kicker", input.taxYear);
   const c = orCommon(input, s, r);
   const ratio = apportionmentRatioOf(s, residency);
   const agi = r.federal.agiCents;
@@ -195,17 +194,18 @@ export function mapOr40PFields(
   put(F.exemptionCredit, exemptionProrated);
   put(F.standardCredits, 0);
   put(F.totalStandardCredits, exemptionProrated);
-  orFillPayments(put, F, s, c);
+  orFillPayments(put, F, s, c, kickerField);
   const additionsWarn =
     additionsFederal > 0
       ? [
           "OR_40P_ADDITIONS_PRORATED: Oregon column additions on Line 30S of this PDF export are prorated from worldwide additions on Line 30F using the Oregon apportionment ratio because the return input does not provide separate Oregon-sourced additions; verify Schedule OR-ASC-NP and Line 30S before filing.",
         ]
       : [];
+  const filingStatus = orFilingStatusForYear("or_40p", input);
   return {
+    ...filingStatus,
     text,
-    checkboxes: orCheckboxes(F, input, c),
-    radios: orFilingStatusRadios("or-40_p2_1", input),
+    checkboxes: { ...orCheckboxes(F, input, c), ...filingStatus.checkboxes },
     warnings: [
       "OR_40P_INCOME_AGGREGATED: Oregon income detail on Lines 7 through 19 of this PDF export is aggregated on Line 7 in each column so Lines 20, 29, 31, and 34 equal the engine amounts; verify the Federal/Oregon column sourcing detail before filing.",
       "OR_40P_DEDUCTION_BUNDLED: Oregon standard/itemized deductions on Line 38 of this PDF export bundle the engine deduction amount (net of the federal tax subtraction on Line 40) so Line 43 equals the engine worldwide taxable income; verify Schedule OR-A and Line 38 before filing.",
@@ -221,7 +221,7 @@ export function mapOr40NFields(
   r: TaxCalculationResult,
   residency?: StateResidency,
 ): FormFieldValues {
-  const F = OR_40N_FIELDS;
+  const { fields: F, kicker: kickerField } = orFieldsForYear(OR_40N_FIELDS, "kicker", input.taxYear);
   const c = orCommon(input, s, r);
   const ratio = apportionmentRatioOf(s, residency);
   const agi = r.federal.agiCents;
@@ -259,17 +259,18 @@ export function mapOr40NFields(
   put(F.exemptionCredit, lineOf(s, "52"));
   put(F.standardCredits, 0);
   put(F.totalStandardCredits, lineOf(s, "52"));
-  orFillPayments(put, F, s, c);
+  orFillPayments(put, F, s, c, kickerField);
   const additionsWarn =
     additionsFederal > 0
       ? [
           "OR_40N_ADDITIONS_PRORATED: Oregon column additions on Line 30S of this PDF export are prorated from worldwide additions on Line 30F using the Oregon apportionment ratio because the return input does not provide separate Oregon-sourced additions; verify Schedule OR-ASC-NP and Line 30S before filing.",
         ]
       : [];
+  const filingStatus = orFilingStatusForYear("or_40n", input);
   return {
+    ...filingStatus,
     text,
-    checkboxes: orCheckboxes(F, input, c),
-    radios: orFilingStatusRadios("or-40_n_p1_35", input),
+    checkboxes: { ...orCheckboxes(F, input, c), ...filingStatus.checkboxes },
     warnings: [
       "OR_40N_INCOME_AGGREGATED: Oregon income detail on Lines 7 through 19 of this PDF export is aggregated on Line 7 in each column so Lines 20, 29, 31, and 34 equal the engine amounts; verify the Federal/Oregon column sourcing detail before filing.",
       "OR_40N_DEDUCTION_BUNDLED: Oregon standard/itemized deductions on Line 38 of this PDF export bundle the engine deduction amount (net of the federal tax subtraction on Line 40) so Line 42 (after multiplying by the Oregon percentage) plus Line 43 equals Line 44 and Line 36 minus Line 44 reconciles to Line 45; verify Schedule OR-A and Line 38 before filing.",

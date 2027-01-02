@@ -80,16 +80,21 @@ const ID_CARE_MFS_REQUIRES_EXCEPTION: Record<FilingStatus, boolean> = { single: 
 
 const ID_CARE_DEDUCTION_CAP_CENTS = d(12_000);
 
-function reorderChildCreditAfterOtherStateCredit(params: PostOstcAdjustmentParams): PostOstcAdjustmentResult {
+function reorderCreditsAfterOtherStateCredit(params: PostOstcAdjustmentParams): PostOstcAdjustmentResult {
   const { residency, state, statutory, otherStateTaxCreditCents, ostcEligibleTaxCents } = params;
   const partYear = residency === "part_year";
   const source = partYear ? statutory : state;
   const childCreditCents = source?.lines.find((row) => row.line === "4a")?.amountCents ?? 0;
   const roomCents = Math.max(0, sumSafeCents([ostcEligibleTaxCents, -otherStateTaxCreditCents]));
-  const displacedCents = Math.max(0, sumSafeCents([childCreditCents, -roomCents]));
+  const groceryCreditCents =
+    partYear && params.input.taxYear >= 2025 ? (source?.lines.find((row) => row.line === "4b")?.amountCents ?? 0) : 0;
+  const remainingGroceryCents = Math.min(groceryCreditCents, roomCents);
+  const remainingChildCents = Math.min(childCreditCents, sumSafeCents([roomCents, -remainingGroceryCents]));
+  const displacedCents = sumSafeCents([childCreditCents, -remainingChildCents, groceryCreditCents, -remainingGroceryCents]);
   if (!source || displacedCents === 0) return { deltaCents: 0 };
   const lines = source.lines.map((row) => {
-    if (row.line === "4a") return { ...row, amountCents: sumSafeCents([row.amountCents, -displacedCents]) };
+    if (row.line === "4a") return { ...row, amountCents: remainingChildCents };
+    if (groceryCreditCents > 0 && row.line === "4b") return { ...row, amountCents: remainingGroceryCents };
     if (row.line !== "5") return row;
     const netCents = sumSafeCents([row.amountCents, -(source.refundableCreditsCents ?? 0), displacedCents]);
     return { ...row, amountCents: Math.max(0, netCents) };
@@ -99,7 +104,7 @@ function reorderChildCreditAfterOtherStateCredit(params: PostOstcAdjustmentParam
 
 export const ID_STATE_MODULE: StateModule<"ID"> = {
   code: "ID",
-  adjustAfterOtherStateCredit: reorderChildCreditAfterOtherStateCredit,
+  adjustAfterOtherStateCredit: reorderCreditsAfterOtherStateCredit,
   calculate: (input, federal, math) => {
     const careQualifyingPersons = input.dependentCareQualifyingPersons ?? qualifyingChildUnder17Count(input);
     const careEligible = !ID_CARE_MFS_REQUIRES_EXCEPTION[input.filingStatus] || input.dependentCareMfsException;
@@ -269,22 +274,26 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
                 ]
               : [];
           const allWarnings = [...ctcWarnings, ...groceryWarnings, ...groceryEstimateWarnings];
-          const apportionedTaxAfterCtcCents = Math.max(0, sumSafeCents([apportionedTaxBeforeCreditsCents, -apportionedCtcCents]));
           const apportionedPbfCents = apportionedTaxableCents > 0 && !blindPbfWaived ? ID_PERMANENT_BUILDING_FUND_CENTS : 0;
-          const apportionedGroceryCents =
+          const calculatedGroceryCents =
             partYear && groceryMonths !== undefined ? math.applyRationalRate(groceryCreditCents, BigInt(groceryMonths), 12n) : 0;
-          const {
-            totalTaxCents: apportionedTotalTaxCents,
-            refundableCreditsCents: apportionedRefundableCents,
-            absorbedRefundableCreditsCents: apportionedAbsorbedCents,
-          } = splitRefundableCredits(sumSafeCents([apportionedTaxAfterCtcCents, apportionedPbfCents]), apportionedGroceryCents);
+          const limitedGrocery = input.taxYear >= 2025;
+          const apportionedGroceryCents = limitedGrocery
+            ? Math.min(calculatedGroceryCents, apportionedTaxBeforeCreditsCents)
+            : calculatedGroceryCents;
+          const childCreditRoomCents = sumSafeCents([apportionedTaxBeforeCreditsCents, limitedGrocery ? -apportionedGroceryCents : 0]);
+          const appliedCtcCents = Math.min(childCreditRoomCents, apportionedCtcCents);
+          const { totalTaxCents, refundableCreditsCents, absorbedRefundableCreditsCents } = splitRefundableCredits(
+            sumSafeCents([apportionedTaxBeforeCreditsCents, -appliedCtcCents, apportionedPbfCents]),
+            apportionedGroceryCents,
+          );
           return {
             formName: "Form 43",
             taxableIncomeCents: apportionedTaxableCents,
-            totalTaxCents: apportionedTotalTaxCents,
+            totalTaxCents,
+            ...(refundableCreditsCents > 0 ? { refundableCreditsCents } : {}),
+            ...(!limitedGrocery && absorbedRefundableCreditsCents > 0 ? { absorbedRefundableCreditsCents } : {}),
             ostcEligibleTaxCents: apportionedTaxBeforeCreditsCents,
-            ...(apportionedRefundableCents > 0 ? { refundableCreditsCents: apportionedRefundableCents } : {}),
-            ...(apportionedAbsorbedCents > 0 ? { absorbedRefundableCreditsCents: apportionedAbsorbedCents } : {}),
             paymentLines: { withholding: "46", estimated: "47", refund: "55", owed: "52" },
             ...(allWarnings.length > 0 && { warnings: allWarnings }),
             lines: stateLines([
@@ -293,9 +302,9 @@ export const ID_STATE_MODULE: StateModule<"ID"> = {
               ["31A", "Idaho total adjusted income from all sources", adjustedIncomeCents],
               ["2", "Idaho taxable income (apportioned)", apportionedTaxableCents],
               ["3", "Idaho income tax before credits", apportionedTaxBeforeCreditsCents],
-              ["4a", "Idaho child tax credit", Math.min(apportionedTaxBeforeCreditsCents, apportionedCtcCents)],
+              ["4a", "Idaho child tax credit", appliedCtcCents],
               ["4b", "Idaho grocery credit", apportionedGroceryCents],
-              ["5", "Idaho income tax", apportionedTotalTaxCents],
+              ["5", "Idaho income tax", totalTaxCents],
             ]),
           };
         },

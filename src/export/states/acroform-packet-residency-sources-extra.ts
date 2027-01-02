@@ -1,10 +1,12 @@
 import { type Fields, type FormSource, type LineSpec, partYearWhen, state } from "../acroform-packet-source-kit.js";
 import { RESIDENCY_MARKERS } from "./acroform-packet-state-sources.js";
+import { dePitNonFieldForYear } from "./de-acroform-fields.js";
 import { VT_IN111_FIELDS } from "./de-vt-field-maps.js";
 import { hiN15FieldsForYear } from "./hi-n15-fields.js";
 import { ME_1040ME_FIELDS } from "./me-mo-field-maps.js";
 import { ND_ND1_FIELDS } from "./nd-ri-field-maps.js";
 import { AR_AR1000NR_FIELDS, MS_80205_CHECKBOXES, MS_80205_FIELDS } from "./pynr-ar-ms-field-maps.js";
+import { DE_200_02_CHECKBOXES, dePitNonFieldsForYear } from "./pynr-de-field-map.js";
 import { ME_1040ME_NR_FIELDS, ND_1NR_CHECKBOXES, ND_1NR_FIELDS, VT_IN113_FIELDS } from "./pynr-me-vt-nd-field-maps.js";
 import { RI_1040NR_FIELDS, ri1040nrTextFieldNames } from "./pynr-ri-field-map.js";
 
@@ -25,6 +27,21 @@ export function hiN15Source(taxYear: number): FormSource {
     ["Tax", taxYear >= 2026 ? "tax44" : "balance53"],
   ]);
   return { ...base, lines: base.lines.map((line) => (line.line === "35B" ? { ...line, signField: "35Becbm" } : line)) };
+}
+
+export function dePitNonSourceForYear(taxYear: number): FormSource {
+  const fields = dePitNonFieldsForYear(taxYear);
+  const checkboxes = DE_200_02_CHECKBOXES.map((field) => dePitNonFieldForYear(field, taxYear));
+  return state(
+    "DE",
+    "de_200_02",
+    fields,
+    [
+      ["1", "deSourceAgi30a"],
+      ["28", "taxLiability43"],
+    ],
+    { signature: Object.values(fields).filter((field) => !checkboxes.includes(field)) },
+  );
 }
 
 export const RESIDENCY_FORM_SOURCES_EXTRA: readonly FormSource[] = [

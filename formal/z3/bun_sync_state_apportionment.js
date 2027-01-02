@@ -57,7 +57,11 @@ export function evalStateApportionmentRow(v) {
     };
   };
   const result = calculateApportionedStateReturns(
-    input, v.entries, { agiCents: v.agi, wagesCents: v.wages ?? 0 }, math, resolve,
+    input,
+    v.entries,
+    { agiCents: v.agi, wagesCents: v.wages ?? 0, ...(v.hsaDeduction !== undefined && { hsaDeductionCents: v.hsaDeduction }) },
+    math,
+    resolve,
   );
   const project = ({ otherStateTaxCredits, name: _name, ...row }) => ({
     ...row,

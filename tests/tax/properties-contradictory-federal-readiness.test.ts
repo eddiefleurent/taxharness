@@ -7,8 +7,8 @@ import { warningReadinessPolicy } from "../../src/tax/core/warning-readiness-pol
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
 import type { TaxCalculationResult } from "../../src/tax/results.js";
-import { HsaFields } from "../../src/ui/review/BreakAdjustmentSections.js";
 import { clearSpouseHsaAmounts } from "../../src/ui/review/break-edits.js";
+import { HsaFields } from "../../src/ui/review/HsaSection.js";
 import { runProperty } from "../helpers/property-harness.js";
 import { cleanReturn } from "../helpers/warning-readiness-fixtures.js";
 
