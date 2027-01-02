@@ -155,8 +155,8 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     const poverty = mdPovertyLevel(input, federal, additionsCents);
     const povertyCreditCents = math.applyRationalRate(poverty.earnedIncomeCents, 5n, 100n);
     const residentPovertyCents = poverty.residentQualifies ? povertyCreditCents : 0;
-    const afterStateCredits = (bracketCents: number, grossCents: number, eicCents: number, statePovertyCents: number) => {
-      const worksheetTaxCents = input.taxYear === 2026 ? bracketCents : 0;
+    const afterStateCredits = (grossCents: number, eicCents: number, statePovertyCents: number) => {
+      const worksheetTaxCents = input.taxYear >= 2025 ? grossCents : 0;
       const careRefundCents = cdccRefundable ? Math.max(0, sumSafeCents([cdccCents, -worksheetTaxCents])) : 0;
       const careAgainstTaxCents = sumSafeCents([cdccCents, -careRefundCents]);
       return {
@@ -181,7 +181,6 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
     };
     const residentEic = mdEic(taxBeforeCreditsCents, fedEicCents);
     const { stateTaxCents: taxAfterEicCents, careRefundCents } = afterStateCredits(
-      bracketTaxCents,
       taxBeforeCreditsCents,
       residentEic.nonrefAppliedCents,
       residentPovertyCents,
@@ -321,12 +320,7 @@ export const MD_STATE_MODULE: StateModule<"MD"> = {
             const proratedFedEicCents = applyMdFactor(fedEicCents);
             const partYearEic = mdEic(grossBeforeCreditsCents, proratedFedEicCents);
             const partYearPovertyCents = applyMdFactor(residentPovertyCents);
-            const partYearCredits = afterStateCredits(
-              directBracketCents,
-              grossBeforeCreditsCents,
-              partYearEic.nonrefAppliedCents,
-              partYearPovertyCents,
-            );
+            const partYearCredits = afterStateCredits(grossBeforeCreditsCents, partYearEic.nonrefAppliedCents, partYearPovertyCents);
             const partYearLocal = mdLocalTaxCents(input, mdTaxable26ACents, largeSchedule, math);
             const partYearLocalCredits = localCreditsFor(partYearLocal, mdTaxable26ACents, proratedFedEicCents, incomeFactor);
             const partYearNetLocalCents = partYearLocalCredits?.netLocalTaxCents;

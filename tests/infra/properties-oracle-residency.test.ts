@@ -18,7 +18,7 @@ test("each removed state execution record loses exactly its ten formal cells eve
         source: cell.source,
         oracleModule: "scripts/oracles/oracle-external.ts",
         status: "passed" as const,
-        checks: 8,
+        checks: 12,
       }));
     const allFormal = baseline.cells
       .filter((cell) => cell.source === "formal_statutory_bigint")
@@ -41,7 +41,7 @@ test("each removed state execution record loses exactly its ten formal cells eve
         externalPath,
         JSON.stringify({ schemaVersion: "1.0.0", source: "external_state_rich", generatedAt: new Date().toISOString(), cells }),
       );
-    writeExternal(allExternal.map((cell) => (cell.id === "NY:qss:full_year" ? { ...cell, checks: 7 } : cell)));
+    writeExternal(allExternal.map((cell) => (cell.id === "NY:qss:full_year" ? { ...cell, checks: 11 } : cell)));
     expect(buildOracleResidencyCoverageManifest({ root }).coveredCells).toBe(209);
     writeExternal([...allExternal, ...allExternal]);
     expect(buildOracleResidencyCoverageManifest({ root }).coveredCells).toBe(0);
