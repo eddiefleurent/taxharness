@@ -7,7 +7,7 @@ import { z } from "zod";
 import { resolveTestCacheMode } from "./cache-mode.js";
 import { resolveNodeVersion } from "./runtime-version.js";
 
-export const TEST_CACHE_SCHEMA_VERSION = "test-cache-v1";
+export const TEST_CACHE_SCHEMA_VERSION = "test-cache-v2";
 const DEFAULT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".mjs", ".jsx", ".json"] as const;
 const CACHE_SCOPE = z
@@ -190,7 +190,7 @@ export function computeTestKeys(testFiles: readonly string[], options: TestCache
     return targets;
   };
 
-  const globalFiles: string[] = [];
+  const globalFiles: string[] = [path.join(cwd, "tests/setup-fast-check.ts")];
   for (const entry of readdirSync(cwd)) {
     const abs = path.join(cwd, entry);
     if (!SKIP_NAMES.has(entry) && !ROOT_DOC_FILES.has(entry) && existsSync(abs) && statSync(abs).isFile()) globalFiles.push(abs);
