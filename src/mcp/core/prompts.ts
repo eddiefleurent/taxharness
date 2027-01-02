@@ -83,14 +83,18 @@ function withCompactNote(rawLines: readonly string[], compact: boolean | undefin
   return [...filtered.slice(0, stepIndex), note, ...filtered.slice(stepIndex)];
 }
 
+const CLOUD_PRIVACY_NOTE =
+  "Before reading raw taxpayer documents, if you are a cloud-backed assistant, remind the user that while TaxHarness itself is local-first with zero network calls, documents shared with a cloud assistant pass through that assistant's provider.";
+
 const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> = {
   tax_interview: (context) => [
     "Interview this household for a TaxHarness tax calculation.",
     context,
     "Never ask for real SSNs, passwords, PINs, or bank details; use anonymous local labels.",
+    CLOUD_PRIVACY_NOTE,
     "Step 1: call taxharness_template for the tax year, remove example records, then call taxharness_interview with input and caller-held answers (plus optional non-PII intent). Ask the returned next question and repeat.",
     "Step 2: call taxharness_validate on the completed TaxReturnInput.",
-    "Step 3: call taxharness_calculate and keep all arithmetic in TaxHarness. Label results provisional until filed.",
+    "Step 3: call taxharness_calculate and keep all arithmetic in TaxHarness. Report formatted dollar figures from summaryUsd / taxharness_transfer_sheet rather than hand-converting integer cents. Label results provisional until filed.",
     "Step 4: for filing prep, call taxharness_transfer_sheet for the reconciled line-by-line amounts to copy into filing software and taxharness_txf for a TXF exchange file. Both anonymize caller labels and block on unresolved invariants; never treat either as filed.",
   ],
   file_return: (context) => [
@@ -113,13 +117,14 @@ const PROMPT_LINES: Record<string, (context: string, year: string) => string[]> 
     "Take this household's tax document folder from raw files to a reviewed, exportable return.",
     context,
     "Never send SSNs, passwords, PINs or bank details, and never echo names or account numbers. If a blocking reason asks only for names or SSNs, leave it for the human to complete and report it. All tax arithmetic stays in TaxHarness; amounts are integer cents.",
+    CLOUD_PRIVACY_NOTE,
     "This workflow needs local stdio MCP (Returns Hub, file ingest, workspaces and exports are local-only). On HTTP MCP, build the input with taxharness_template and use taxharness_validate and taxharness_calculate instead.",
     'Step 1 (Workspace): call taxharness_hub_list to find an existing return. Otherwise call taxharness_hub_manage with action create_return, householdLabel, taxYear, label and input holding taxYear, filingStatus, state and roundingMode (use roundingMode: "wholeDollar" for filing readiness; for Qualifying Surviving Spouse, set filingStatus: "mfj" with qualifyingSurvivingSpouse: true). Keep entry.workspaceId, entry.revision (hub metadata revision), and entry.workspaceRevision (current workspace revision).',
     "Step 2 (Structured files): call taxharness_ingest_files with workspace, expectedRevision and absolute paths or directories for CSV/XLS/XLSX/TXF/JSON. Pass includeInput false unless you need the draft. Read every warning; each commit returns the next revision.",
     "Step 3 (PDFs and images): read them yourself, check taxharness://guides/extraction-records for exact W-2/1099/capitalLots field names, and call taxharness_submit_extraction with workspace, expectedRevision, includeInput: false and documents. Set legibility honestly and resolve every needs_review item from the source; never guess or zero-fill an amount.",
-    "Step 4 (Calculate): call taxharness_calculate with workspace.",
+    "Step 4 (Calculate): call taxharness_calculate with workspace. Report formatted dollar figures from summaryUsd / taxharness_transfer_sheet rather than hand-converting integer cents.",
     "Step 5 (Review): call taxharness_check_gaps with workspace, then taxharness_workspace_status. Resolve every blockingReasons and invariants entry with taxharness_workspace_patch and expectedRevision, then recalculate. Show the human every warning and missing-document hint; call taxharness_workspace_confirm only for items the human verified. Confirm last, because later input changes clear earlier confirmations.",
-    "Step 6 (Export): only when filingReadiness is ready, call taxharness_filing_plan, then taxharness_filing_packet for paper PDFs or taxharness_transfer_sheet for software entry, and taxharness_workspace_export_workpaper with mode redacted or full. Check the ZIP with taxharness_workpaper_verify.",
+    "Step 6 (Export): only when filingReadiness is ready, call taxharness_filing_plan with compact: false and present eligible $0 e-file options (e.g. Cash App Taxes, FreeTaxUSA, OLT), TXF (taxharness_txf), and paper (taxharness_filing_packet) with costs so the user chooses their filing path before downloading paper PDF templates. Then export the chosen path (taxharness_filing_packet for paper PDFs, taxharness_txf for TXF, or taxharness_transfer_sheet for software entry), and call taxharness_workspace_export_workpaper with mode redacted or full. Check the ZIP with taxharness_workpaper_verify.",
     "Step 7 (Reconcile): ask the human for the totals shown by their filing software or filled forms and pass those, not TaxHarness output, to taxharness_reconcile_external. Require readyToSubmit === true. The human signs and submits.",
   ],
   roll_forward_review: (_context, year) => [
