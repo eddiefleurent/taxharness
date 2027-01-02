@@ -1,4 +1,11 @@
-import { d, includedSsa1099s, isPrimaryAtLeastAge, isSpouseAtLeastAge, taxParamsFor } from "../../core/index.js";
+import {
+  computeForm2441RatePercent,
+  d,
+  includedSsa1099s,
+  isPrimaryAtLeastAge,
+  isSpouseAtLeastAge,
+  taxParamsFor,
+} from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
 import { sumSafeCents } from "../../core/money.js";
 import type { TaxReturnInput, TaxYear } from "../../core/schemas.js";
@@ -48,6 +55,20 @@ const AR_ADDITIONAL_CREDIT_2026_BUFFER_CENTS = d(1_500);
 const STANDARD_DEDUCTION_DOLLARS: Record<TaxYear, number> = { 2022: 2_270, 2023: 2_340, 2024: 2_410, 2025: 2_470, 2026: 2_540 };
 
 const PERSONAL_TAX_CREDIT_CENTS = d(29);
+
+function arCdccBaseCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
+  const cdccBaseCents = federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0;
+  if (input.taxYear < 2026 || cdccBaseCents <= 0) return cdccBaseCents;
+  const preObbbaRate = computeForm2441RatePercent(
+    federal.agiCents,
+    taxParamsFor(2025, input.filingStatus).federal.form2441[input.filingStatus],
+  );
+  if (federal.form2441EligibleExpensesCents !== undefined) {
+    return math.applyRationalRate(Math.max(0, federal.form2441EligibleExpensesCents), BigInt(preObbbaRate), 100n);
+  }
+  const form2441Rate = federal.form2441CreditRatePercent ?? 0;
+  return form2441Rate > 0 ? math.applyRationalRate(cdccBaseCents, BigInt(preObbbaRate), BigInt(form2441Rate)) : cdccBaseCents;
+}
 
 function arLowIncomeCreditCents(
   input: TaxReturnInput,
@@ -187,8 +208,7 @@ const AR_RESIDENT_MODULE: StateModule<"AR"> = {
       agedSpecialCount;
     const personalCreditCents = PERSONAL_TAX_CREDIT_CENTS * personalCreditCount;
     const additionalQualifiedCreditCents = useSplit ? split.additionalCreditCents : mfjAdditionalCreditCents;
-    const cdccBaseCents = federal.childAndDependentCareTentativeCreditCents ?? federal.childAndDependentCareCreditCents ?? 0;
-    const cdccCents = math.applyRationalRate(cdccBaseCents, 20n, 100n);
+    const cdccCents = math.applyRationalRate(arCdccBaseCents(input, federal, math), 20n, 100n);
     const regularCreditsAvailableCents = sumSafeCents([personalCreditCents, additionalQualifiedCreditCents, cdccCents]);
     const regularCreditsCents = Math.min(bracketTaxCents, regularCreditsAvailableCents);
     const taxAfterRegularCreditsCents = sumSafeCents([bracketTaxCents, -regularCreditsCents]);
