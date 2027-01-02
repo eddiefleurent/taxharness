@@ -4,7 +4,6 @@ export { BOUNDARY_DOLLAR_SAMPLE, boundarySampleForWidget, classifyLogicalKeyBoun
 
 export const DEFAULT_FONT_SIZE_PT = 8;
 export const MINIMUM_FONT_SIZE_PT = 5;
-export const MIN_FONT_SIZE_PT = MINIMUM_FONT_SIZE_PT;
 export const OVERLAP_RATIO_THRESHOLD = 0.2;
 export const OVERLAP_FATAL_RATIO = 0.5;
 export const LONG_NAME_SAMPLE = "Alexander Maximilian Richardson-Wellington";
