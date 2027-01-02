@@ -271,6 +271,47 @@ describe("Iowa 2026 AcroForms (IA 1040, IA 126, IA 102)", () => {
     expect(packet.packet.lines.find((l) => l.form === "State" && l.state === "IA" && l.line === "3")?.amountCents).toBe(
       stateReturn.taxableIncomeCents,
     );
+    expect(packet.packet.lines.find((l) => l.form === "State" && l.state === "IA" && l.line === "4")?.amountCents).toBe(
+      stateReturn.lines.find((l) => l.line === "4")?.amountCents,
+    );
+
+    const py = mapIa(
+      draft({
+        partYearStates: [
+          {
+            state: "IA",
+            residency: "part_year",
+            residentDays: 180,
+            startDate: "2026-01-01",
+            endDate: "2026-06-29",
+            apportionmentRatio: 0.5,
+          },
+        ],
+      }),
+    );
+    const pyDoc = await PDFDocument.create();
+    pyDoc.addPage();
+    pyDoc.setTitle("2026 IA 1040 + IA 126");
+    const pyForm = pyDoc.getForm();
+    for (const [name, value] of Object.entries(py.mapped[0]!.values.text)) {
+      pyForm.createTextField(`ia_1040.${name}`).setText(value);
+    }
+    for (const [name, value] of Object.entries(py.mapped[1]!.values.text)) {
+      pyForm.createTextField(`ia_126.${name}`).setText(value);
+    }
+    const pyPacket = await acroformToFiledPacket(await pyDoc.save(), { taxYear: 2026 });
+    expect(pyPacket.ok).toBe(true);
+    if (!pyPacket.ok) return;
+    expect(pyPacket.packet.taxYear).toBe(2026);
+    expect(pyPacket.packet.lines.find((l) => l.form === "State" && l.state === "IA" && l.line === "Base")?.amountCents).toBe(
+      py.stateReturn.lines.find((l) => l.line === "Base")?.amountCents,
+    );
+    expect(pyPacket.packet.lines.find((l) => l.form === "State" && l.state === "IA" && l.line === "Full")?.amountCents).toBe(
+      py.stateReturn.lines.find((l) => l.line === "Full")?.amountCents,
+    );
+    expect(pyPacket.packet.lines.find((l) => l.form === "State" && l.state === "IA" && l.line === "Ratio")?.amountCents).toBe(
+      py.stateReturn.lines.find((l) => l.line === "Ratio")?.amountCents,
+    );
   });
 
   it("plans 2026 IA 102 and amended IA 1040 with 2026 template SHA-256s without breaking 2025", () => {
