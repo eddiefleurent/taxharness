@@ -170,7 +170,7 @@ export const MN_STATE_MODULE: StateModule<"MN"> = {
         taxableIncomeCents,
         brackets,
         bandWidthCents: d(100),
-        tableCeilingCents: d(100_000),
+        tableCeilingCents: input.taxYear >= 2026 ? d(90_000) : d(100_000),
         aboveCeilingRounding: math.wholeDollar ? "wholeDollar" : "perBracket",
         evaluateBracketTax: computeBracketTaxCents,
       }),
