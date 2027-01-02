@@ -11,27 +11,10 @@ const p1 = (path: string) => `topmostSubform[0].Page1[0].${path}`;
 const p2 = (path: string) => `topmostSubform[0].Page2[0].${path}`;
 const p3 = (path: string) => `topmostSubform[0].Page3[0].${path}`;
 
-const ITEM_A_YEAR_BOXES: Readonly<Record<number, string>> = {
-  2021: p1("c1_1[0]"),
-  2022: p1("c1_1[1]"),
-  2023: p1("c1_1[2]"),
-  2024: p1("c1_1[3]"),
-  2025: p1("c1_1[4]"),
-  2026: p1("c1_1[5]"),
-  2027: p1("c1_1[6]"),
-  2028: p1("c1_1[7]"),
-};
-
-const ITEM_B_YEAR_BOXES: Readonly<Record<number, string>> = {
-  2020: p1("c1_2[0]"),
-  2021: p1("c1_2[1]"),
-  2022: p1("c1_2[2]"),
-  2023: p1("c1_2[3]"),
-  2024: p1("c1_2[4]"),
-  2025: p1("c1_2[5]"),
-  2026: p1("c1_2[6]"),
-  2027: p1("c1_2[7]"),
-};
+function yearCheckbox(prefix: "c1_1" | "c1_2", startYear: number, year: number): string | undefined {
+  const index = year - startYear;
+  return index >= 0 && index <= 7 ? p1(`${prefix}[${index}]`) : undefined;
+}
 
 export const FORM_8915F_FIELDS = {
   name: p1("f1_01[0]"),
@@ -146,13 +129,13 @@ function mapOwner8915F(owner: "primary" | "spouse", input: TaxReturnInput, resul
   const ownerForm8606 = owner === "spouse" ? federal.spouseForm8606 : federal.form8606;
   const F = form8915FFieldsForYear(input.taxYear);
 
-  const itemABox = ITEM_A_YEAR_BOXES[federal.taxYear];
+  const itemABox = yearCheckbox("c1_1", 2021, federal.taxYear);
   if (itemABox) out.check(itemABox);
   else {
     out.check(F.itemAOtherBox);
     out.note(F.itemAOtherText, String(federal.taxYear));
   }
-  const itemBBox = ITEM_B_YEAR_BOXES[federal.taxYear];
+  const itemBBox = yearCheckbox("c1_2", input.taxYear >= 2026 ? 2021 : 2020, federal.taxYear);
   if (itemBBox) out.check(itemBBox);
   else {
     out.check(F.itemBOtherBox);

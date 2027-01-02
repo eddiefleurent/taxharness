@@ -166,6 +166,8 @@ describe("TY2026 MN M1X, Form 8915-F (Rev. Dec 2026), and Form 4868 AcroForm con
         const readback = readFormFieldValues(await PDFDocument.load(await doc.save(), { ignoreEncryption: true }));
         const dollars = (field: string) => Number((readback.text[field] ?? "").replaceAll(",", ""));
         expect(readback.checkboxes["topmostSubform[0].Page1[0].c1_1[5]"]).toBe(true);
+        expect(readback.checkboxes["topmostSubform[0].Page1[0].c1_2[5]"]).toBe(true);
+        expect(readback.checkboxes["topmostSubform[0].Page1[0].c1_2[6]"]).toBe(false);
         expect(readback.checkboxes[F.line8Yes]).toBe(true);
         expect(Boolean(readback.checkboxes[F.line11ElectOut])).toBe(electOut);
         expect(dollars(F.line5aColA)).toBe(distDollars);
