@@ -41,6 +41,7 @@ export default mergeConfig(
     test: {
       execArgv: ["--disable-warning=ExperimentalWarning"],
       fsModuleCachePath: ".cache/vitest-modules",
+      setupFiles: ["./tests/setup-fast-check.ts"],
       testTimeout: TEST_TIMEOUT_MS,
       reporters: resolveReporters(configDefaults.reporters, { isTTY: Boolean(process.stdout.isTTY), term: process.env.TERM }),
       sequence: { sequencer: LongestFirstSequencer },
