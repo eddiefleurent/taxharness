@@ -1,14 +1,42 @@
-import { Form2210InputSchema, Form8606InputSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
+import {
+  Form2210InputSchema,
+  type Form8606Input,
+  Form8606InputSchema,
+  NonNegativeCentsSchema,
+  type TaxReturnInputDraft,
+} from "../tax/core/schemas.js";
 
 export type Form2210Draft = Partial<NonNullable<TaxReturnInputDraft["form2210"]>>;
 
-export function parseForm8606(value: unknown): TaxReturnInputDraft["form8606"] {
-  const parsed = Form8606InputSchema.safeParse(value);
-  if (parsed.success) return parsed.data;
-  if (typeof value === "object" && value !== null && "priorBasisCents" in value && typeof value.priorBasisCents === "number") {
-    return { priorBasisCents: value.priorBasisCents };
+export const FORM_8606_FIELDS = [
+  "nondeductibleBasisCents",
+  "priorBasisCents",
+  "yearEndTraditionalIraValueCents",
+  "traditionalIraDistributionsCents",
+  "rothConversionCents",
+] as const satisfies readonly (keyof Form8606Input)[];
+
+function assertForm8606FieldsExhaustive(): void {
+  const schemaKeys = Object.keys(Form8606InputSchema.shape).sort((a, b) => a.localeCompare(b));
+  const fieldKeys = [...FORM_8606_FIELDS].sort((a, b) => a.localeCompare(b));
+  if (schemaKeys.length !== fieldKeys.length || schemaKeys.some((key, index) => key !== fieldKeys[index])) {
+    throw new Error("FORM_8606_FIELDS does not match Form8606InputSchema.shape");
   }
-  return undefined;
+}
+
+assertForm8606FieldsExhaustive();
+
+export function parseForm8606(value: unknown): TaxReturnInputDraft["form8606"] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const out: NonNullable<TaxReturnInputDraft["form8606"]> = {};
+  for (const field of FORM_8606_FIELDS) {
+    if (!(field in value)) continue;
+    const raw: unknown = Reflect.get(value, field);
+    if (raw === undefined) continue;
+    const parsed = NonNegativeCentsSchema.safeParse(raw);
+    if (parsed.success) out[field] = parsed.data;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 export function mergeFileKeys(
