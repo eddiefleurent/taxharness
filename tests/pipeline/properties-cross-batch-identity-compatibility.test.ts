@@ -337,6 +337,49 @@ describe("Cross-batch compatible identity matching and short mask normalization"
     });
   });
 
+  it("reserves exact W-2 matches before assigning donors with missing identity", () => {
+    runProperty({
+      name: "matching precise W-2 evidence first preserves both spouse paychecks",
+      runs: 16,
+      baseSeed: 0xca11_0109,
+      generate: (rng) => rng.int(10_000, 160_000),
+      check: (wages) => {
+        const row = { employer: "Synthetic Employer", box1WagesCents: wages, box2FedWithheldCents: 0 };
+        for (const identities of [
+          [{ accountLast4: "1111" }, { accountLast4: "2222" }],
+          [{ recipientName: "Ada Example" }, { recipientName: "Mina Example" }],
+        ]) {
+          const [exact, other] = identities;
+          const fallback = W2Schema.parse({ ...row, ...exact, id: "fallback-exact", owner: "primary", ownerFallback: true });
+          const remaining = W2Schema.parse({ ...row, ...other, id: "fallback-other", owner: "primary", ownerFallback: true });
+          const spouse = W2Schema.parse({ ...row, ...exact, id: "spouse-exact", owner: "spouse" });
+          const blank = W2Schema.parse({ ...row, id: "spouse-blank", owner: "spouse" });
+          for (const fallbacks of [
+            [fallback, remaining],
+            [remaining, fallback],
+          ]) {
+            for (const resolved of [
+              [blank, spouse],
+              [spouse, blank],
+            ]) {
+              for (const [existing, incoming] of [
+                [fallbacks, resolved],
+                [resolved, fallbacks],
+              ]) {
+                const draft = draftOf({ filingStatus: "mfs", w2s: existing });
+                const { records } = mergeReconciledWithDraft(draft, emptyReconciled({ w2s: incoming }), "primary");
+                expect(records.w2s.map(({ owner, box1WagesCents }) => [owner, box1WagesCents])).toEqual([
+                  ["spouse", wages],
+                  ["spouse", wages],
+                ]);
+              }
+            }
+          }
+        }
+      },
+    });
+  });
+
   it("preserves confirmed primary wages when a matching spouse W-2 is replayed", () => {
     runProperty({
       name: "confirmed primary attribution survives a spouse replay with identical wages",
