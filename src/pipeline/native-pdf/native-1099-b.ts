@@ -64,6 +64,7 @@ export function reconcileNativeBrokerSales(
     kept: kept.map((row, index) => ({
       pageIndex: row.pageIndex,
       covered: row.covered,
+      omittedCryptoCoverage: row.source === "crypto" && row.covered === undefined && !row.form8949Box && row.reportedOn1099B !== false,
       detail: "detail" in row ? row.detail : undefined,
       lot: saleLot(row, `native-sale-${documentIndex}-${row.pageIndex}-${index}`, hints),
       needsBasis: row.basisCents === undefined,
