@@ -51,6 +51,48 @@ function canonicalDate(value: string | undefined): string {
   return saleDateKey(value);
 }
 
+const UNSET_LOT_ELECTIONS: LotElections = {
+  isQsbs: undefined,
+  qsbsIssuer: undefined,
+  qsbsAcquiredDate: undefined,
+  qsbsExclusionPercent: undefined,
+  qsbsPriorEligibleGainCents: undefined,
+  qsbsPriorExcludedCents: undefined,
+  qsbsAggregateBasisCents: undefined,
+  section1045RolloverCostCents: undefined,
+  section1045ReplacementDate: undefined,
+  section1045ReplacementIssuer: undefined,
+  qofDeferredGainCents: undefined,
+  qofEin: undefined,
+  qofInvestmentDate: undefined,
+  isMarkToMarket: undefined,
+};
+
+export function withoutLotElections<T extends LotElections>(lot: T): T {
+  return { ...lot, ...UNSET_LOT_ELECTIONS };
+}
+
+export function isLotElectionSubset(subset: LotElections, superset: LotElections): boolean {
+  for (const field of BOOL_ELECTION_FIELDS) {
+    const subVal = subset[field];
+    if (subVal !== undefined && superset[field] !== subVal) return false;
+  }
+  if (subset.qsbsExclusionPercent !== undefined && superset.qsbsExclusionPercent !== subset.qsbsExclusionPercent) return false;
+  for (const field of CENTS_ELECTION_FIELDS) {
+    const subVal = subset[field];
+    if (subVal !== undefined && superset[field] !== subVal) return false;
+  }
+  for (const field of TEXT_ELECTION_FIELDS) {
+    const subCanon = canonicalText(subset[field]);
+    if (subCanon !== "" && canonicalText(superset[field]) !== subCanon) return false;
+  }
+  for (const field of DATE_ELECTION_FIELDS) {
+    const subCanon = canonicalDate(subset[field]);
+    if (subCanon !== "" && canonicalDate(superset[field]) !== subCanon) return false;
+  }
+  return true;
+}
+
 export function mergeLotElections<T extends LotElections>(target: T, source: LotElections): { lot: T; conflicted: boolean } {
   const patch: LotElections = {};
   let changed = false;

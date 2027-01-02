@@ -387,4 +387,142 @@ describe("property: preserve and merge capital lot election fields across reconc
       },
     });
   });
+
+  it("property: re-uploading a CSV after a matching PDF supplies tax elections never duplicates verified or masked sales and preserves merged elections", () => {
+    const fieldValues: ReadonlyArray<[ElectionField, Partial<CapitalLot>, Partial<CapitalLot>]> = [
+      ["isQsbs", { isQsbs: true }, { isQsbs: false }],
+      ["qsbsIssuer", { qsbsIssuer: "Founders Inc" }, { qsbsIssuer: "Other Corp" }],
+      ["qsbsAcquiredDate", { qsbsAcquiredDate: "2018-03-15" }, { qsbsAcquiredDate: "2019-06-01" }],
+      ["qsbsExclusionPercent", { qsbsExclusionPercent: 100 }, { qsbsExclusionPercent: 50 }],
+      ["qsbsPriorEligibleGainCents", { qsbsPriorEligibleGainCents: 100_000 }, { qsbsPriorEligibleGainCents: 200_000 }],
+      ["qsbsPriorExcludedCents", { qsbsPriorExcludedCents: 100_000 }, { qsbsPriorExcludedCents: 50_000 }],
+      ["qsbsAggregateBasisCents", { qsbsAggregateBasisCents: 250_000 }, { qsbsAggregateBasisCents: 500_000 }],
+      ["section1045RolloverCostCents", { section1045RolloverCostCents: 500_000 }, { section1045RolloverCostCents: 750_000 }],
+      ["section1045ReplacementDate", { section1045ReplacementDate: "2025-08-10" }, { section1045ReplacementDate: "2025-09-10" }],
+      ["section1045ReplacementIssuer", { section1045ReplacementIssuer: "Replacement Co" }, { section1045ReplacementIssuer: "Alt Co" }],
+      ["qofDeferredGainCents", { qofDeferredGainCents: 300_000 }, { qofDeferredGainCents: 400_000 }],
+      ["qofEin", { qofEin: "12-3456789" }, { qofEin: "98-7654321" }],
+      ["qofInvestmentDate", { qofInvestmentDate: "2025-09-01" }, { qofInvestmentDate: "2025-10-01" }],
+      ["isMarkToMarket", { isMarkToMarket: true }, { isMarkToMarket: false }],
+    ];
+
+    runProperty({
+      name: "csv-reupload-after-pdf-election",
+      runs: 28,
+      baseSeed: 0x2025_0930,
+      generate: (rng) => ({
+        idx: rng.int(0, fieldValues.length - 1),
+        proceedsCents: rng.cents(5_000, 50_000),
+        costBasisCents: rng.cents(1_000, 4_000),
+        maskedCsv: rng.bool(),
+        pdfFirst: rng.bool(),
+        mixedBatch: rng.bool(),
+      }),
+      check: ({ idx, proceedsCents, costBasisCents, maskedCsv, pdfFirst, mixedBatch }) => {
+        const [field, pdfElection, conflictingElection] = fieldValues[idx]!;
+        const csvAccount = maskedCsv ? "****1234" : "Z12341234";
+        const pdfAccount = "Z12341234";
+        const csvLot = makeLot("csv-1", { accountId: csvAccount, proceedsCents, costBasisCents });
+        const pdfLot = makeLot("pdf-1", { accountId: pdfAccount, proceedsCents, costBasisCents, ...pdfElection });
+
+        const afterPair = pdfFirst
+          ? mergeDraftBatch(makeBase([pdfLot], ["broker.pdf"], { 0: PDF_SRC }), makeIncoming([csvLot], ["broker.csv"], { 0: CSV_SRC }))
+          : mergeDraftBatch(makeBase([csvLot], ["broker.csv"], { 0: CSV_SRC }), makeIncoming([pdfLot], ["broker.pdf"], { 0: PDF_SRC }));
+        expect(afterPair.taxInput.capitalLots, field).toHaveLength(1);
+        expect(afterPair.taxInput.capitalLots?.[0]?.[field], field).toEqual(pdfElection[field]);
+
+        const extraLot = makeLot("other-1", { accountId: "Z99990001", description: "OTHER CO", proceedsCents: 1_000, costBasisCents: 500 });
+        const reuploadBatch = mixedBatch
+          ? makeIncoming([csvLot, extraLot], ["broker.csv", "other.csv"], {
+              0: { uploadIndex: 0, format: "csv" },
+              1: { uploadIndex: 1, format: "csv" },
+            })
+          : makeIncoming([csvLot], ["broker.csv"], { 0: CSV_SRC });
+        const afterPairBase: DraftMergeBase = {
+          taxInput: afterPair.taxInput,
+          audit: afterPair.audit,
+          fileKeys: afterPair.fileKeys,
+          recordSources: {
+            w2s: afterPair.records.w2s ?? {},
+            form1099Ints: afterPair.records.form1099Ints ?? {},
+            form1099Divs: afterPair.records.form1099Divs ?? {},
+            capitalLots: afterPair.records.capitalLots ?? {},
+          },
+          importWarnings: afterPair.importWarnings,
+          totalCostUsd: afterPair.totalCostUsd,
+        };
+        const afterReupload = mergeDraftBatch(afterPairBase, reuploadBatch);
+
+        const expectedCount = mixedBatch ? 2 : 1;
+        expect(afterReupload.taxInput.capitalLots, field).toHaveLength(expectedCount);
+        expect(afterReupload.stats.duplicatesSkipped, field).toBe(1);
+        expect(afterReupload.taxInput.capitalLots?.[0]?.[field], field).toEqual(pdfElection[field]);
+        expect(afterReupload.taxInput.capitalLots?.[0]?.accountId, field).toBe("Z12341234");
+
+        const conflictReplay = mergeDraftBatch(
+          afterPairBase,
+          makeIncoming(
+            [makeLot("csv-conflict", { accountId: csvAccount, proceedsCents, costBasisCents, ...conflictingElection })],
+            ["broker.csv"],
+            { 0: CSV_SRC },
+          ),
+        );
+        expect(conflictReplay.taxInput.capitalLots, field).toHaveLength(2);
+      },
+    });
+  });
+
+  it("prioritizes exact replay matches before election-subset fallbacks, keeps new elections, and carries withholding on replayed plain CSV", () => {
+    const qsbs = makeLot("qsbs-1", { accountId: "Z12341234", isQsbs: true });
+    const mtm = makeLot("mtm-1", { accountId: "Z12341234", isMarkToMarket: true });
+    const plain = makeLot("plain-1", { accountId: "Z12341234" });
+
+    const exactFirst = mergeDraftBatch(
+      makeBase([qsbs, mtm], ["broker.csv"], { 0: CSV_SRC, 1: CSV_SRC }),
+      makeIncoming([plain, qsbs], ["broker.csv"], { 0: CSV_SRC, 1: CSV_SRC }),
+    );
+    expect(exactFirst.taxInput.capitalLots).toHaveLength(2);
+    expect(exactFirst.stats.duplicatesSkipped).toBe(2);
+
+    const newElection = mergeDraftBatch(
+      makeBase([plain], ["broker.csv"], { 0: CSV_SRC }),
+      makeIncoming([qsbs], ["broker.csv"], { 0: CSV_SRC }),
+    );
+    expect(newElection.taxInput.capitalLots).toHaveLength(2);
+
+    const plainWithholding = makeLot("csv-wh", { accountId: "Z12341234", box4FedWithheldCents: 12_345 });
+    const electedNoWh = makeLot("pdf-wh", { accountId: "Z12341234", isQsbs: true, qsbsIssuer: "Acme Corp" });
+    const afterWh = mergeDraftBatch(
+      makeBase([electedNoWh], ["broker.csv"], { 0: CSV_SRC }),
+      makeIncoming([plainWithholding], ["broker.csv"], { 0: CSV_SRC }),
+    );
+    expect(afterWh.taxInput.capitalLots).toHaveLength(1);
+    expect(afterWh.taxInput.capitalLots?.[0]?.isQsbs).toBe(true);
+    expect(afterWh.taxInput.capitalLots?.[0]?.box4FedWithheldCents).toBe(12_345);
+  });
+
+  it("matches partial election subset replays and different verified accounts remain distinct", () => {
+    const partial = makeLot("csv-partial", { accountId: "Z12341234", isQsbs: true });
+    const enriched = makeLot("pdf-enriched", {
+      accountId: "Z12341234",
+      isQsbs: true,
+      qsbsIssuer: "Founders Inc",
+      qsbsAcquiredDate: "2018-03-15",
+      qsbsExclusionPercent: 100,
+    });
+    const otherAccount = makeLot("csv-other", { accountId: "Z99998888" });
+
+    const partialReplay = mergeDraftBatch(
+      makeBase([enriched], ["broker.csv"], { 0: CSV_SRC }),
+      makeIncoming([partial], ["broker.csv"], { 0: CSV_SRC }),
+    );
+    expect(partialReplay.taxInput.capitalLots).toHaveLength(1);
+    expect(partialReplay.taxInput.capitalLots?.[0]?.qsbsIssuer).toBe("Founders Inc");
+
+    const distinctAccount = mergeDraftBatch(
+      makeBase([enriched], ["broker.csv"], { 0: CSV_SRC }),
+      makeIncoming([otherAccount], ["broker.csv"], { 0: CSV_SRC }),
+    );
+    expect(distinctAccount.taxInput.capitalLots).toHaveLength(2);
+  });
 });
