@@ -9,6 +9,8 @@ MANIFEST_CLI="${ROOT_DIR}/scripts/dev/form-manifest.ts"
 USER_AGENT="TaxHarness/0.1 (+https://github.com/eddiefleurent/taxharness)"
 if [ "${FORCE:-0}" = "1" ]; then FORCE=1; else FORCE=0; fi
 REQUESTED_YEAR="all"
+REQUESTED_STATE="all"
+USAGE="Usage: $0 [--force] [--year YYYY|all] [--state all|none|STATE[,STATE...]]"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -18,7 +20,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     --year)
       if [ "$#" -lt 2 ]; then
-        echo "Usage: $0 [--force] [--year YYYY|all]" >&2
+        echo "${USAGE}" >&2
         exit 2
       fi
       REQUESTED_YEAR="$2"
@@ -28,12 +30,35 @@ while [ "$#" -gt 0 ]; do
       REQUESTED_YEAR="${1#*=}"
       shift
       ;;
+    --state)
+      if [ "$#" -lt 2 ]; then
+        echo "${USAGE}" >&2
+        exit 2
+      fi
+      REQUESTED_STATE="$2"
+      shift 2
+      ;;
+    --state=*)
+      REQUESTED_STATE="${1#*=}"
+      shift
+      ;;
     *)
-      echo "Usage: $0 [--force] [--year YYYY|all]" >&2
+      echo "${USAGE}" >&2
       exit 2
       ;;
   esac
 done
+
+REQUESTED_STATE="$(printf '%s' "${REQUESTED_STATE}" | tr -d '[:space:]')"
+REQUESTED_STATE_LOWER="$(printf '%s' "${REQUESTED_STATE}" | tr '[:upper:]' '[:lower:]')"
+if [ "${REQUESTED_STATE_LOWER}" = "all" ] || [ "${REQUESTED_STATE_LOWER}" = "none" ]; then
+  REQUESTED_STATE="${REQUESTED_STATE_LOWER}"
+elif [[ "${REQUESTED_STATE}" =~ ^[A-Za-z]{2}(,[A-Za-z]{2})*$ ]]; then
+  REQUESTED_STATE="$(printf '%s' "${REQUESTED_STATE}" | tr '[:lower:]' '[:upper:]')"
+else
+  echo "${USAGE}" >&2
+  exit 2
+fi
 
 TARGET_YEARS=()
 if [ "${REQUESTED_YEAR}" = "all" ]; then
@@ -47,7 +72,7 @@ if [ "${REQUESTED_YEAR}" = "all" ]; then
 elif [[ "${REQUESTED_YEAR}" =~ ^[0-9]{4}$ ]]; then
   TARGET_YEARS=("${REQUESTED_YEAR}")
 else
-  echo "Usage: $0 [--force] [--year YYYY|all]" >&2
+  echo "${USAGE}" >&2
   exit 2
 fi
 
@@ -239,12 +264,12 @@ fetch_year_forms() {
     [ -n "${line}" ] && IRS_FORMS+=("${line}")
   done <<< "${entries}"
   STATE_FORMS=()
-  entries="$("${BUN_BIN}" "${MANIFEST_CLI}" --year "${TAX_YEAR}" --list state-official)"
+  entries="$("${BUN_BIN}" "${MANIFEST_CLI}" --year "${TAX_YEAR}" --state "${REQUESTED_STATE}" --list state-official)"
   while IFS= read -r line; do
     [ -n "${line}" ] && STATE_FORMS+=("${line}")
   done <<< "${entries}"
   AMENDMENT_STATE_FORMS=()
-  entries="$("${BUN_BIN}" "${MANIFEST_CLI}" --year "${TAX_YEAR}" --list state-amendment)"
+  entries="$("${BUN_BIN}" "${MANIFEST_CLI}" --year "${TAX_YEAR}" --state "${REQUESTED_STATE}" --list state-amendment)"
   while IFS= read -r line; do
     [ -n "${line}" ] && AMENDMENT_STATE_FORMS+=("${line}")
   done <<< "${entries}"
@@ -290,13 +315,22 @@ fetch_year_forms() {
   fi
 
   if [ "${REPAIR_CACHED_FORMS:-0}" = "1" ]; then
-    if command -v sha256sum >/dev/null 2>&1; then
-      (cd "${OUT_DIR}" && sha256sum --check --strict --quiet "${CHECKSUMS}")
-    elif command -v shasum >/dev/null 2>&1; then
-      (cd "${OUT_DIR}" && shasum -a 256 --check --strict --quiet "${CHECKSUMS}")
+    local -a checker=(sha256sum)
+    if ! command -v sha256sum >/dev/null 2>&1; then
+      command -v shasum >/dev/null 2>&1 || { echo "Error: neither sha256sum nor shasum is available" >&2; exit 1; }
+      checker=(shasum -a 256)
+    fi
+    if [ "${REQUESTED_STATE}" = "all" ]; then
+      (cd "${OUT_DIR}" && "${checker[@]}" --check --strict --quiet "${CHECKSUMS}")
     else
-      echo "Error: neither sha256sum nor shasum is available" >&2
-      exit 1
+      local scoped=" "
+      for entry in ${IRS_FORMS[@]+"${IRS_FORMS[@]}"}; do [ -n "${entry}" ] && scoped="${scoped}${entry#* } "; done
+      for state_key in ${STATE_FORMS[@]+"${STATE_FORMS[@]}"} ${AMENDMENT_STATE_FORMS[@]+"${AMENDMENT_STATE_FORMS[@]}"}; do
+        [ -n "${state_key}" ] && scoped="${scoped}states/${state_key}.pdf "
+      done
+      (cd "${OUT_DIR}" && while read -r sum path || [ -n "${sum:-}" ]; do
+        if [ -e "${path}" ] && [[ "${scoped}" == *" ${path} "* ]]; then printf '%s  %s\n' "${sum}" "${path}"; fi
+      done < "${CHECKSUMS}" | "${checker[@]}" --check --strict --quiet)
     fi
   fi
 

@@ -1,9 +1,8 @@
-import { errorCode } from "../../workspace/fs-safe.js";
 import { LOCAL_COMPLEXITY_LIMITS } from "../../workspace/local-limits.js";
 import type { McpToolCallResult, McpToolDefinition } from "../core/protocol.js";
 import { isRecord, toolResult } from "../core/result.js";
 import { dispatchToolCall } from "../core/tools.js";
-import { validateLocalFilePath, writeBytesExclusive } from "../io/local-fs.js";
+import { formatWriteError, validateLocalFilePath, writeBytesExclusive } from "../io/local-fs.js";
 
 export function withLocalOutputPathSchema(tool: McpToolDefinition): McpToolDefinition {
   if (tool.name !== "taxharness_txf") return tool;
@@ -18,12 +17,11 @@ export function withLocalOutputPathSchema(tool: McpToolDefinition): McpToolDefin
 }
 
 function writeError(err: unknown): string {
-  const code = errorCode(err);
-  if (code === "EEXIST") return "Output file already exists at outputPath; refusing to overwrite.";
-  if (code === "ENOENT") return "Parent directory does not exist for outputPath.";
-  if (code === "ELOOP") return "Symlink rejected while writing TXF outputPath.";
-  if (code === "EACCES" || code === "EPERM") return "Permission denied writing TXF outputPath.";
-  return "Failed to write TXF outputPath.";
+  return formatWriteError(err, {
+    target: "TXF outputPath",
+    existsHint: "Output file already exists at outputPath; refusing to overwrite.",
+    fallback: "Failed to write TXF outputPath.",
+  });
 }
 
 export function dispatchLocalTxfWithOutputPath(rawArgs: Record<string, unknown>): McpToolCallResult {
