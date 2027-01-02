@@ -245,11 +245,13 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
     const ilEdCapLabel = input.taxYear === 2022 ? "$250" : "$500";
     const primaryIlEd = input.ilCredits?.primaryEducatorCents ?? 0;
     const spouseIlEd = joint ? (input.ilCredits?.spouseEducatorCents ?? 0) : 0;
-    const primaryFedEd = input.educatorExpenses?.primaryExpensesCents ?? 0;
-    const spouseFedEd = joint ? (input.educatorExpenses?.spouseExpensesCents ?? 0) : 0;
+    const primaryEducatorEligible = input.educatorExpenses?.primaryEligibleEducator !== false;
+    const spouseEducatorEligible = joint && input.educatorExpenses?.spouseEligibleEducator !== false;
+    const primaryFedEd = primaryEducatorEligible ? (input.educatorExpenses?.primaryExpensesCents ?? 0) : 0;
+    const spouseFedEd = spouseEducatorEligible ? (input.educatorExpenses?.spouseExpensesCents ?? 0) : 0;
     const hasFedEd = primaryFedEd > 0 || spouseFedEd > 0;
-    const primaryNeeded = primaryIlEd <= 0 && (hasFedEd ? primaryFedEd > 0 : result.federal.wagesCents > 0);
-    const spouseNeeded = joint && spouseIlEd <= 0 && (hasFedEd ? spouseFedEd > 0 : result.federal.wagesCents > 0);
+    const primaryNeeded = primaryEducatorEligible && primaryIlEd <= 0 && (hasFedEd ? primaryFedEd > 0 : result.federal.wagesCents > 0);
+    const spouseNeeded = spouseEducatorEligible && spouseIlEd <= 0 && (hasFedEd ? spouseFedEd > 0 : result.federal.wagesCents > 0);
     if (primaryNeeded || spouseNeeded) {
       const onlySpouse = !primaryNeeded && spouseNeeded;
       pushSimulated(

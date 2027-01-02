@@ -13,8 +13,8 @@ function normalizedOwner(value: unknown): string {
   return OWNER_VALUES.has(owner) ? owner : "";
 }
 
-function explicitOwnerOf(record: object, recordOwners?: RecordOwners): string {
-  if (!isNonNullObject(record) || record.ownerUncertain === true) return "";
+function explicitOwnerOf(record: object, recordOwners?: RecordOwners, ownerFallback = false): string {
+  if (!isNonNullObject(record) || record.ownerUncertain === true || ownerFallback) return "";
   const mapped = normalizedOwner(recordOwners?.get(record));
   if (mapped) return mapped;
   const owner = normalizedOwner(record.owner);
@@ -23,12 +23,12 @@ function explicitOwnerOf(record: object, recordOwners?: RecordOwners): string {
   return w2 || "ownerUncertain" in record ? owner : "";
 }
 
-function ownerSignal(record: object, ownerHint: string | null | undefined, explicitOwner: string): string {
+function ownerSignal(record: object, ownerHint: string | null | undefined, explicitOwner: string, ownerFallback = false): string {
   const explicit = normalizedOwner(explicitOwner);
   if (explicit) return explicit;
   const hint = normalizedOwner(ownerHint);
   if (hint) return hint;
-  if (!isNonNullObject(record)) return "";
+  if (ownerFallback || !isNonNullObject(record)) return "";
   return normalizedOwner(record.owner) || normalizedOwner(record.recipient);
 }
 
@@ -66,12 +66,13 @@ export function adoptNativeAttribution(
     const ranked = twins
       .map((record) => {
         const meta = lifecycles.get(record);
-        const explicitOwner = explicitOwnerOf(record, recordOwners);
+        const ownerFallback = meta?.ownerFallback === true;
+        const explicitOwner = explicitOwnerOf(record, recordOwners, ownerFallback);
         const ownerHint = normalizedOwner(meta?.ownerHint);
         const canonicalOwner = explicitOwner || ownerHint;
         const corroboratingHint = explicitOwner && ownerHint === explicitOwner ? ownerHint : "";
         const attribution = [meta?.recipient ?? "", canonicalOwner, explicitOwner, corroboratingHint];
-        return { record, attribution, ownerHint, explicitOwner, owner: ownerSignal(record, meta?.ownerHint, explicitOwner) };
+        return { record, attribution, ownerHint, explicitOwner, owner: ownerSignal(record, meta?.ownerHint, explicitOwner, ownerFallback) };
       })
       .sort((a, b) => JSON.stringify(a.attribution).localeCompare(JSON.stringify(b.attribution)));
     const recipients = new Set(ranked.map(({ attribution }) => attribution[0]).filter((value) => value !== ""));
@@ -83,15 +84,20 @@ export function adoptNativeAttribution(
     for (const { record, attribution, explicitOwner } of ranked) {
       const candidates = maximal.filter((other) => isMoreAttributed(other.attribution, attribution));
       if (candidates.length === 0) continue;
-      const targetOwner = ownerSignal(record, lifecycles.get(record)?.ownerHint, explicitOwner);
+      const own = lifecycles.get(record);
+      const targetOwner = ownerSignal(record, own?.ownerHint, explicitOwner, own?.ownerFallback === true);
       const donor = (targetOwner ? candidates.find((other) => other.owner === targetOwner) : undefined) ?? candidates[0];
       if (!donor) continue;
       const identity = identities.get(donor.record);
-      const own = lifecycles.get(record);
       const rich = lifecycles.get(donor.record);
       if (identity === undefined || !own || !rich) continue;
       identities.set(record, identity);
-      lifecycles.set(record, { ...own, recipient: rich.recipient, ownerHint: rich.ownerHint });
+      lifecycles.set(record, {
+        ...own,
+        recipient: rich.recipient,
+        ownerHint: rich.ownerHint,
+        ...(!hasConflictingAttribution && own.ownerFallback && !rich.ownerFallback ? { ownerFallback: false } : {}),
+      });
       if (!hasConflictingAttribution) {
         propagateOwnerFromDonor(donor.record, record, rich.ownerHint, recordOwners);
       }

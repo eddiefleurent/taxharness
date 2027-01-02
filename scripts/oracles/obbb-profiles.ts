@@ -59,6 +59,28 @@ const investing = (gain: number, dividend: number) => ({
   ],
 });
 
+const education = (creditType: "aotc" | "llc", expenses: number): TaxReturnInputDraft["form8863"] => ({
+  students: [
+    {
+      id: "primary",
+      creditType,
+      qualifiedExpensesCents: dollars(expenses),
+      details: { received1098T: true, ein: "12-3456789", halfTime: creditType === "aotc" },
+    },
+  ],
+});
+
+const marketplace = (benchmark: number, advance: number): TaxReturnInputDraft["form8962"] => ({
+  familySize: 1,
+  annual: { enrollmentPremiumsCents: dollars(11_500), slcspCents: dollars(benchmark), aptcCents: dollars(advance) },
+});
+
+const rentalLoss = (amount: number): Pick<TaxReturnInputDraft, "passiveActivities"> => ({
+  passiveActivities: [
+    { id: "rental", activityKind: "rental", currentIncomeOrLossCents: dollars(-amount), activeRentalParticipation: true },
+  ],
+});
+
 const profiles = {
   tips_cap: { ...single(89_775), obbbDeductions: tips(30_000) },
   tips_magi_steps: { ...single(155_525), obbbDeductions: tips(15_000) },
@@ -102,6 +124,28 @@ const profiles = {
   medicare_wages_and_se: { ...single(195_000), scheduleCNetProfitCents: dollars(26_000) },
   gains_zero_and_fifteen: { ...single(58_025), ...investing(20_000, 5_000) },
   gains_fifteen_and_twenty: { ...single(540_000), ...investing(45_000, 14_000) },
+  amt_salt_addback: { ...single(235_000), filingStatus: "hoh", federalDependentCredits: dependents(10), scheduleA: salt(34_000, 12_000) },
+  amt_iso_exercise: { ...single(140_000), isoBargainElementCents: dollars(120_000) },
+  amt_exemption_phaseout: { ...single(500_000), isoBargainElementCents: dollars(155_000) },
+  amt_qualified_dividends_and_gains: { ...single(195_000), ...investing(65_000, 15_000), isoBargainElementCents: dollars(90_000) },
+  itemized_charitable_floor: { ...single(180_000), scheduleA: { ...salt(10_000, 5_000, 12_000), charitableCashCents: dollars(8_000) } },
+  itemized_top_bracket_cap: { ...single(815_000), scheduleA: { ...salt(22_000, 9_000, 24_000), charitableCashCents: dollars(48_000) } },
+  cdcc_two_children: {
+    ...joint(52_000, 42_000),
+    federalDependentCredits: dependents(5, 9),
+    dependentCareQualifyingPersons: 2,
+    dependentCareExpensesCents: dollars(7_800),
+  },
+  education_aotc: { ...single(59_000), form8863: education("aotc", 4_200) },
+  education_llc_phaseout: { ...single(85_000), form8863: education("llc", 9_000) },
+  savers_credit: { ...single(25_300), saversCredit: { primary: { contributionsCents: dollars(2_100) } } },
+  marketplace_ptc_cliff: { ...single(64_000), form8962: marketplace(12_000, 0) },
+  marketplace_aptc_repayment: { ...single(45_000), form8962: marketplace(10_000, 11_500) },
+  social_security_senior_partial: { ...single(24_000), primaryAge: 68, ssa1099s: [{ box5NetBenefitsCents: dollars(24_000) }] },
+  social_security_senior_phaseout: { ...single(61_000), primaryAge: 68, ssa1099s: [{ box5NetBenefitsCents: dollars(28_000) }] },
+  rental_loss_allowance_full: { ...single(90_000), ...rentalLoss(28_000) },
+  rental_loss_allowance_phaseout: { ...single(125_000), ...rentalLoss(22_000) },
+  rental_loss_suspended_with_niit: { ...single(205_000), ...interest(15_000), ...rentalLoss(22_000) },
 } satisfies Record<string, Partial<TaxReturnInputDraft>>;
 
 export type ObbbProfile = keyof typeof profiles;

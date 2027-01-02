@@ -82,6 +82,56 @@ function msWagesByOwnerCents(
   );
 }
 
+function msInterestByOwnerCents(
+  input: TaxReturnInput,
+  owner: "primary" | "spouse",
+  isPartYear: boolean,
+  math: LineMath,
+  prorate: (cents: number) => number,
+): number {
+  return sumSafeCents(
+    input.form1099Ints
+      .filter((form) => form.owner === owner)
+      .map((form) => {
+        const netCents = Math.max(
+          0,
+          sumSafeCents([math.line(form.box1InterestCents), -math.line(form.box2EarlyWithdrawalPenaltyCents ?? 0)]),
+        );
+        if (netCents <= 0) return 0;
+        const stateCode = (form.state ?? "").trim();
+        if (stateCode !== "") return isMsState(stateCode) ? netCents : 0;
+        return isPartYear ? prorate(netCents) : 0;
+      }),
+  );
+}
+
+function msDividendsByOwnerCents(
+  input: TaxReturnInput,
+  owner: "primary" | "spouse",
+  isPartYear: boolean,
+  math: LineMath,
+  prorate: (cents: number) => number,
+): number {
+  return sumSafeCents(
+    input.form1099Divs
+      .filter((form) => form.owner === owner)
+      .map((form) => {
+        const netCents = Math.max(
+          0,
+          sumSafeCents([
+            math.line(form.box1aOrdinaryDividendsCents),
+            math.line(form.box2aCapitalGainDistCents),
+            -math.line(form.usTreasuryDividendCents ?? 0),
+          ]),
+        );
+        if (netCents <= 0) return 0;
+        const stateCode = (form.state ?? "").trim();
+        if (stateCode !== "") return isMsState(stateCode) ? netCents : 0;
+        return isPartYear ? prorate(netCents) : 0;
+      }),
+  );
+}
+
 export const MS_STATE_MODULE: StateModule<"MS"> = {
   code: "MS",
   calculate: (input, federal, math) => {
@@ -252,27 +302,37 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
     });
     const hasAmbiguousW2 = input.w2s.some((w2) => !hasW2StateLabel(w2) || hasUnquantifiedMsRow(w2));
     const hasPositiveSeProfit = seProfitByOwner("primary") > 0 || seProfitByOwner("spouse") > 0;
-    const msEarnedFor = (prorate: (cents: number) => number): readonly [number, number] => {
+    const msAttributableFor = (isPartYear: boolean, prorate: (cents: number) => number): readonly [number, number] => {
       const byOwner = (owner: "primary" | "spouse"): number =>
-        Math.max(0, sumSafeCents([msWagesByOwnerCents(input, owner, math, prorate), prorate(seProfitByOwner(owner))]));
+        Math.max(
+          0,
+          sumSafeCents([
+            msWagesByOwnerCents(input, owner, math, prorate),
+            prorate(seProfitByOwner(owner)),
+            msInterestByOwnerCents(input, owner, isPartYear, math, prorate),
+            msDividendsByOwnerCents(input, owner, isPartYear, math, prorate),
+          ]),
+        );
       return [byOwner("primary"), byOwner("spouse")];
     };
-    const baseApportionment = proratedDeductionApportionment(
-      {
-        code: "MS",
-        formName: "Mississippi Form 80-205",
-        totalIncomeCents: msAgiCents,
-        deductionCents: sumSafeCents([deductionCents, exemptionCents]),
-        taxBeforeCredits: (taxableCents, prorate) => {
-          const [primaryMsEarnedCents, spouseMsEarnedCents] = msEarnedFor(prorate);
-          return splitTaxOn(taxableCents, primaryMsEarnedCents, spouseMsEarnedCents);
+    const apportionmentFor = (isPartYear: boolean) =>
+      proratedDeductionApportionment(
+        {
+          code: "MS",
+          formName: "Mississippi Form 80-205",
+          totalIncomeCents: msAgiCents,
+          deductionCents: sumSafeCents([deductionCents, exemptionCents]),
+          taxBeforeCredits: (taxableCents, prorate) => {
+            const [primaryMsCents, spouseMsCents] = msAttributableFor(isPartYear, prorate);
+            return splitTaxOn(taxableCents, primaryMsCents, spouseMsCents);
+          },
+          credits: { nonrefundableCents: 0, refundableCents: 0 },
+          ...(usedItemized && { partYearWarnings: [MS_PART_YEAR_ITEMIZED_WARNING] }),
+          lines: { income: "MS AGI", deduction: "Prorated", taxable: "Taxable", tax: "Tax" },
         },
-        credits: { nonrefundableCents: 0, refundableCents: 0 },
-        ...(usedItemized && { partYearWarnings: [MS_PART_YEAR_ITEMIZED_WARNING] }),
-        lines: { income: "MS AGI", deduction: "Prorated", taxable: "Taxable", tax: "Tax" },
-      },
-      math,
-    );
+        math,
+      );
+    const baseApportionment = apportionmentFor(false);
     const hasResidentSpouseWarning = filerCount(input) === 2 && federal.agiCents !== sumSafeCents(earned);
     const hasSoleKnownEarner = (earned[0] === 0 || earned[1] === 0) && msAgiCents === sumSafeCents(earned);
     return {
@@ -280,14 +340,35 @@ export const MS_STATE_MODULE: StateModule<"MS"> = {
       apportionment: {
         ...baseApportionment,
         calculate(entry, ratio) {
-          const statutory = baseApportionment.calculate(entry, ratio);
-          if (filerCount(input) !== 2 || hasResidentSpouseWarning || hasSoleKnownEarner) return statutory;
+          const isPartYear = entry.residency === "part_year";
+          const statutory = apportionmentFor(isPartYear).calculate(entry, ratio);
+          if (filerCount(input) !== 2) return statutory;
           const prorate = (cents: number) => math.applyRationalRate(cents, ratio.num, ratio.den);
           const incomeCents = sourcedIncomeCents(entry, msAgiCents, prorate, math);
-          const msEarned = msEarnedFor(prorate);
-          const needsSpouseAllocationReview = hasAmbiguousW2 || hasPositiveSeProfit || incomeCents !== sumSafeCents(msEarned);
-          if (!needsSpouseAllocationReview) return statutory;
-          return { ...statutory, warnings: [...(statutory.warnings ?? []), MS_SPOUSE_ALLOCATION_WARNING] };
+          const msAttributable = msAttributableFor(isPartYear, prorate);
+          const [primaryMsCents, spouseMsCents] = msAttributable;
+          const exactAttribution = sumSafeCents(msAttributable) === incomeCents;
+          let splitLines: readonly { readonly line: string; readonly label: string; readonly amountCents: number }[] = [];
+          if (primaryMsCents > 0 && spouseMsCents > 0 && exactAttribution) {
+            const secondShare = Math.min(primaryMsCents, spouseMsCents, Math.floor(statutory.taxableIncomeCents / 2));
+            const firstShare = Math.max(0, sumSafeCents([statutory.taxableIncomeCents, -secondShare]));
+            const taxpayerTaxableCents = primaryMsCents >= spouseMsCents ? firstShare : secondShare;
+            const spouseTaxableCents = primaryMsCents >= spouseMsCents ? secondShare : firstShare;
+            splitLines = [
+              { line: "MS AGI A", label: "Mississippi-source AGI (Taxpayer)", amountCents: primaryMsCents },
+              { line: "MS AGI B", label: "Mississippi-source AGI (Spouse)", amountCents: spouseMsCents },
+              { line: "Taxable A", label: "Mississippi taxable income (Taxpayer)", amountCents: taxpayerTaxableCents },
+              { line: "Taxable B", label: "Mississippi taxable income (Spouse)", amountCents: spouseTaxableCents },
+            ];
+          }
+          const needsSpouseAllocationReview =
+            !hasResidentSpouseWarning && !hasSoleKnownEarner && (hasAmbiguousW2 || hasPositiveSeProfit || !exactAttribution);
+          if (splitLines.length === 0 && !needsSpouseAllocationReview) return statutory;
+          return {
+            ...statutory,
+            ...(splitLines.length > 0 ? { lines: [...statutory.lines, ...splitLines] } : {}),
+            ...(needsSpouseAllocationReview ? { warnings: [...(statutory.warnings ?? []), MS_SPOUSE_ALLOCATION_WARNING] } : {}),
+          };
         },
       },
     };
