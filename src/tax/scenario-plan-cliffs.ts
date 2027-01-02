@@ -286,14 +286,22 @@ export function evaluateMfsHouseholdCliffs(
     if (!spouseCliff) return cliff;
     const householdActive = cliff.active || spouseCliff.active;
     const baseActive = options.baseActiveById ? (options.baseActiveById.get(cliff.id) ?? false) : undefined;
+    const spouseCloser =
+      !householdActive &&
+      (spouseCliff.distanceCents < cliff.distanceCents ||
+        (spouseCliff.distanceCents === cliff.distanceCents &&
+          spouseCliff.additionalIncomeToTriggerCents !== null &&
+          (cliff.additionalIncomeToTriggerCents === null ||
+            spouseCliff.additionalIncomeToTriggerCents < cliff.additionalIncomeToTriggerCents)));
+    const useSpouse = (householdActive && !cliff.active) || spouseCloser;
     return {
       ...cliff,
       active: householdActive,
-      ...(householdActive && !cliff.active
+      ...(useSpouse
         ? {
             currentMetricCents: spouseCliff.currentMetricCents,
             distanceCents: spouseCliff.distanceCents,
-            additionalIncomeToTriggerCents: 0,
+            additionalIncomeToTriggerCents: householdActive ? 0 : spouseCliff.additionalIncomeToTriggerCents,
           }
         : {}),
       ...(baseActive !== undefined

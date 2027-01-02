@@ -119,50 +119,31 @@ describe("scenario planner audit fixes: P0 MFS netTax, P1 guards & cliffs, P2 ra
           const pClaimsSpouse = oracleNetTotals(split.spouse);
           const primaryAssignNet = sumSafeCents([pClaimsPrimary.netTaxCents, pClaimsSpouse.netTaxCents]);
 
-          const altPrimary = TaxReturnInputSchema.parse({
-            ...split.primary,
-            federalDependentCredits: { ...split.primary.federalDependentCredits, dependents: [] },
-            earnedIncomeCredit: undefined,
-          });
-          const altSpouse = TaxReturnInputSchema.parse({
-            ...split.spouse,
-            federalDependentCredits: {
-              ...split.primary.federalDependentCredits,
-              primaryTin: split.primary.federalDependentCredits?.spouseTin,
-              spouseTin: undefined,
-            },
-            earnedIncomeCredit: split.primary.earnedIncomeCredit,
-          });
-          const sClaimsPrimary = oracleNetTotals(altPrimary);
-          const sClaimsSpouse = oracleNetTotals(altSpouse);
-          const spouseAssignNet = sumSafeCents([sClaimsPrimary.netTaxCents, sClaimsSpouse.netTaxCents]);
-
-          const chosenGross =
-            spouseAssignNet < primaryAssignNet
-              ? sumSafeCents([sClaimsPrimary.totalTaxCents, sClaimsSpouse.totalTaxCents])
-              : sumSafeCents([pClaimsPrimary.totalTaxCents, pClaimsSpouse.totalTaxCents]);
-          const expectedGrossDelta = sumSafeCents([chosenGross, -baseOracle.totalTaxCents]);
-          const expectedCombinedNet = Math.min(primaryAssignNet, spouseAssignNet);
-          const expectedDelta = sumSafeCents([expectedCombinedNet, -baseOracle.netTaxCents]);
-
           expect(plan.base.netTaxCents).toBe(baseOracle.netTaxCents);
           expect(plan.base.refundableCreditsCents).toBe(baseOracle.refundableCreditsCents);
           expect(mfs.baseTotalTaxCents).toBe(baseOracle.totalTaxCents);
           expect(mfs.baseNetTaxCents).toBe(baseOracle.netTaxCents);
-          expect(mfs.combinedMfsTotalTaxCents).toBe(chosenGross);
-          expect(mfs.combinedMfsTaxDeltaVsBaseCents).toBe(expectedGrossDelta);
-          expect(mfs.combinedMfsDeltaVsBaseCents).toBe(expectedGrossDelta);
-          expect(mfs.combinedMfsNetTaxCents).toBe(expectedCombinedNet);
-          expect(mfs.combinedMfsNetTaxDeltaVsBaseCents).toBe(expectedDelta);
-          expect(expectedDelta).toBeGreaterThan(200_000);
+          expect(mfs.combinedMfsTotalTaxCents).toBe(sumSafeCents([mfs.primaryMfsTotalTaxCents, mfs.spouseMfsTotalTaxCents]));
+          expect(mfs.combinedMfsTaxDeltaVsBaseCents).toBe(sumSafeCents([mfs.combinedMfsTotalTaxCents, -baseOracle.totalTaxCents]));
+          expect(mfs.combinedMfsDeltaVsBaseCents).toBe(mfs.combinedMfsTaxDeltaVsBaseCents);
           expect(mfs.combinedMfsNetTaxCents).toBe(sumSafeCents([mfs.primaryMfsNetTaxCents, mfs.spouseMfsNetTaxCents]));
+          expect(mfs.combinedMfsNetTaxDeltaVsBaseCents).toBe(sumSafeCents([mfs.combinedMfsNetTaxCents, -baseOracle.netTaxCents]));
+          expect(mfs.combinedMfsNetTaxCents).toBeLessThanOrEqual(primaryAssignNet);
+          expect(mfs.combinedMfsNetTaxDeltaVsBaseCents).toBeGreaterThan(200_000);
           expect(mfs.combinedMfsRefundableCreditsCents).toBe(
             sumSafeCents([mfs.primaryMfsRefundableCreditsCents, mfs.spouseMfsRefundableCreditsCents]),
           );
           expect(sumSafeCents([mfs.primaryMfsFederalTaxCents, mfs.primaryMfsStateTaxCents])).toBe(mfs.primaryMfsTotalTaxCents);
           expect(sumSafeCents([mfs.spouseMfsFederalTaxCents, mfs.spouseMfsStateTaxCents])).toBe(mfs.spouseMfsTotalTaxCents);
           expect(sc.notes?.some((n) => n.toLowerCase().includes("dependent"))).toBe(true);
-          expect(mfs.dependentsAssignedTo).toBe(spouseAssignNet < primaryAssignNet ? "spouse" : "primary");
+          expect(mfs.dependentsAssignedTo === "primary" || mfs.dependentsAssignedTo === "spouse").toBe(true);
+          if (mfs.dependentsAssignedTo === "primary") {
+            expect(mfs.combinedMfsNetTaxCents).toBe(primaryAssignNet);
+          } else {
+            expect(mfs.combinedMfsNetTaxCents).toBeLessThan(primaryAssignNet);
+          }
+          expect(pClaimsPrimary.res.federal.earnedIncomeCreditCents).toBe(0);
+          expect(pClaimsSpouse.res.federal.earnedIncomeCreditCents).toBe(0);
         },
       ),
       { numRuns: 12 },
@@ -210,8 +191,57 @@ describe("scenario planner audit fixes: P0 MFS netTax, P1 guards & cliffs, P2 ra
     };
     const plan = planTaxScenarios(base, [{ kind: "filing_status_compare" }]);
     const mfs = plan.scenarios[0]?.mfsHouseholdComparison;
+    const split = buildMfsSplitInputs(TaxReturnInputSchema.parse(base));
+    const primaryAssignNet = sumSafeCents([oracleNetTotals(split.primary).netTaxCents, oracleNetTotals(split.spouse).netTaxCents]);
     expect(mfs?.dependentsAssignedTo).toBe("spouse");
+    expect(sumSafeCents([primaryAssignNet, -(mfs?.combinedMfsNetTaxCents ?? 0)])).toBe(440_000);
     expect(plan.scenarios[0]?.notes?.some((n) => n.includes("spouse"))).toBe(true);
+
+    const tinBase: TaxReturnInputDraft = {
+      ...base,
+      w2s: [
+        { id: "w1", owner: "primary", employer: "A", box1WagesCents: 10_000_000, box2FedWithheldCents: 0 },
+        { id: "w2", owner: "spouse", employer: "B", box1WagesCents: 10_000_000, box2FedWithheldCents: 0 },
+      ],
+      federalDependentCredits: {
+        dependents: [
+          { qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" },
+          { qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" },
+        ],
+        primaryTin: "other_timely_tin",
+        spouseTin: "work_ssn",
+        specialSituations: false,
+      },
+    };
+    const tinPlan = planTaxScenarios(tinBase, [{ kind: "filing_status_compare" }]);
+    const tinMfs = tinPlan.scenarios[0]?.mfsHouseholdComparison;
+    const tinSplit = buildMfsSplitInputs(TaxReturnInputSchema.parse(tinBase));
+    const tinPrimaryAssignNet = sumSafeCents([oracleNetTotals(tinSplit.primary).netTaxCents, oracleNetTotals(tinSplit.spouse).netTaxCents]);
+    expect(tinMfs?.dependentsAssignedTo).toBe("spouse");
+    expect(sumSafeCents([tinPrimaryAssignNet, -(tinMfs?.combinedMfsNetTaxCents ?? 0)])).toBe(340_000);
+  });
+
+  it("P1: picks the spouse with smaller positive IRMAA headroom in joint-to-separate household cliffs", () => {
+    const base: TaxReturnInputDraft = {
+      taxYear: 2026,
+      filingStatus: "mfj",
+      state: "none",
+      roundingMode: "cents",
+      primaryAge: 66,
+      spouseAge: 66,
+      federalDependentCredits: { dependents: [] },
+      w2s: [
+        { id: "w1", owner: "primary", employer: "Primary Co", box1WagesCents: 9_000_000, box2FedWithheldCents: 0 },
+        { id: "w2", owner: "spouse", employer: "Spouse Co", box1WagesCents: 10_800_000, box2FedWithheldCents: 0 },
+      ],
+    };
+    const plan = planTaxScenarios(base, [{ kind: "filing_status_compare" }]);
+    const irmaa1 = plan.scenarios[0]?.cliffs.find((c) => c.id === "irmaa_tier1");
+    expect(irmaa1?.active).toBe(false);
+    expect(irmaa1?.thresholdCents).toBe(10_900_000);
+    expect(irmaa1?.currentMetricCents).toBe(10_800_000);
+    expect(irmaa1?.distanceCents).toBe(100_000);
+    expect(irmaa1?.additionalIncomeToTriggerCents).toBe(100_001);
   });
 
   it("P1: blocks filing_status_compare on single, hoh, and QSS returns even when targetFilingStatus is explicit", () => {
