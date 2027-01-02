@@ -119,6 +119,114 @@ describe("1099-DA CSV payer and box parsing", () => {
     expect(result.assignments[0]!.costBasisCents).toBe(60_000);
     expect(result.shortfalls).toEqual([]);
   });
+
+  it("maps Form 1099-DA Box 9 header aliases to covered status and Form 8949 boxes G/H/J/K", () => {
+    const box9Headers = [
+      "9 Basis reported to IRS",
+      "Basis reported to IRS (9)",
+      "Box 9 Basis reported to IRS",
+      "9 Cost basis reported to IRS",
+    ] as const;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...box9Headers),
+        fc.boolean(),
+        fc.boolean(),
+        fc.integer({ min: 100, max: 500_000 }),
+        fc.integer({ min: 100, max: 500_000 }),
+        (header, isLongTerm, isCovered, proceedsCents, costBasisCents) => {
+          const dateAcquired = isLongTerm ? "2023-03-10" : "2025-02-10";
+          const csv = [
+            `Description,Date Acquired,Date Sold,Proceeds,Cost Basis,${header}`,
+            `Bitcoin,${dateAcquired},2025-11-20,${(proceedsCents / 100).toFixed(2)},${(costBasisCents / 100).toFixed(2)},${isCovered ? "Yes" : "No"}`,
+          ].join("\n");
+          const result = parseCapitalCsv(csv, "Brokerage", "lots.csv");
+          expect(result.capitalLots).toHaveLength(1);
+          const lot = result.capitalLots[0]!;
+          const expectedBox = isLongTerm ? (isCovered ? "J" : "K") : isCovered ? "G" : "H";
+          expect(lot.source).toBe("crypto");
+          expect(lot.term).toBe(isLongTerm ? "long" : "short");
+          expect(lot.covered).toBe(isCovered);
+          expect(lot.proceedsCents).toBe(proceedsCents);
+          expect(lot.costBasisCents).toBe(costBasisCents);
+          expect(form8949Box(lot)).toBe(expectedBox);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  it("maps Form 1099-DA Box 6 header aliases to inverted covered status and Form 8949 boxes G/H/J/K", () => {
+    const box6Headers = ["6 Noncovered security", "6 Noncovered", "Noncovered security (6)", "Box 6 Noncovered security"] as const;
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...box6Headers),
+        fc.boolean(),
+        fc.boolean(),
+        fc.integer({ min: 100, max: 500_000 }),
+        fc.integer({ min: 100, max: 500_000 }),
+        (header, isLongTerm, isNoncovered, proceedsCents, costBasisCents) => {
+          const dateAcquired = isLongTerm ? "2023-04-12" : "2025-03-12";
+          const csv = [
+            `Description,Date Acquired,Date Sold,Proceeds,Cost Basis,${header}`,
+            `Ethereum,${dateAcquired},2025-10-15,${(proceedsCents / 100).toFixed(2)},${(costBasisCents / 100).toFixed(2)},${isNoncovered ? "Yes" : "No"}`,
+          ].join("\n");
+          const result = parseCapitalCsv(csv, "Brokerage", "lots.csv");
+          expect(result.capitalLots).toHaveLength(1);
+          const lot = result.capitalLots[0]!;
+          const expectedCovered = !isNoncovered;
+          const expectedBox = isLongTerm ? (expectedCovered ? "J" : "K") : expectedCovered ? "G" : "H";
+          expect(lot.source).toBe("crypto");
+          expect(lot.term).toBe(isLongTerm ? "long" : "short");
+          expect(lot.covered).toBe(expectedCovered);
+          expect(lot.proceedsCents).toBe(proceedsCents);
+          expect(lot.costBasisCents).toBe(costBasisCents);
+          expect(form8949Box(lot)).toBe(expectedBox);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  it("forces missing basis to noncovered and applies Box 9 precedence with Box 6 fallback", () => {
+    fc.assert(
+      fc.property(
+        fc.boolean(),
+        fc.integer({ min: 100, max: 500_000 }),
+        fc.integer({ min: 100, max: 500_000 }),
+        fc.constantFrom("Yes", "No", ""),
+        fc.constantFrom("Yes", "No"),
+        (isLongTerm, proceedsCents, costBasisCents, box9Cell, box6Cell) => {
+          const dateAcquired = isLongTerm ? "2023-01-15" : "2025-01-15";
+          const proceedsStr = (proceedsCents / 100).toFixed(2);
+          const basisStr = (costBasisCents / 100).toFixed(2);
+          const csv = [
+            "Description,Date Acquired,Date Sold,Proceeds,Cost Basis,9 Basis reported to IRS,6 Noncovered security",
+            `Solana,${dateAcquired},2025-09-20,${proceedsStr},,${box9Cell},${box6Cell}`,
+            `Solana,${dateAcquired},2025-09-20,${proceedsStr},${basisStr},${box9Cell},${box6Cell}`,
+          ].join("\n");
+          const result = parseCapitalCsv(csv, "Brokerage", "lots.csv");
+          expect(result.capitalLots).toHaveLength(2);
+          const missingBasisLot = result.capitalLots[0]!;
+          expect(missingBasisLot.source).toBe("crypto");
+          expect(missingBasisLot.covered).toBe(false);
+          expect(missingBasisLot.proceedsCents).toBe(proceedsCents);
+          expect(missingBasisLot.costBasisCents).toBe(0);
+          expect(form8949Box(missingBasisLot)).toBe(isLongTerm ? "K" : "H");
+
+          const pricedLot = result.capitalLots[1]!;
+          const expectedCovered = box9Cell !== "" ? box9Cell === "Yes" : box6Cell === "No";
+          const expectedBox = isLongTerm ? (expectedCovered ? "J" : "K") : expectedCovered ? "G" : "H";
+          expect(pricedLot.source).toBe("crypto");
+          expect(pricedLot.covered).toBe(expectedCovered);
+          expect(pricedLot.proceedsCents).toBe(proceedsCents);
+          expect(pricedLot.costBasisCents).toBe(costBasisCents);
+          expect(form8949Box(pricedLot)).toBe(expectedBox);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
 });
 
 const mdTemplates = ["f1040x", "states/md_502x"].every((key) => existsSync(`assets/forms/2025/${key}.pdf`));
