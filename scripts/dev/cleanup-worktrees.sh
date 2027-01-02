@@ -128,9 +128,15 @@ matches_closed_pr_tip() {
   [ -n "$tip" ] && contains_line "${branch}	${tip}" "$CLOSED_PR_TIPS"
 }
 
+is_t3_managed() {
+  case "$1" in */.t3/worktrees/*) return 0 ;; esac
+  case "$2" in t3/*) return 0 ;; esac
+  return 1
+}
+
 cleanup_reason() {
   local branch="$1"
-  if [ "$branch" = "main" ] || contains_line "$branch" "$OPEN_PRS"; then
+  if [ "$branch" = "main" ] || is_t3_managed "" "$branch" || contains_line "$branch" "$OPEN_PRS"; then
     return 1
   fi
   if is_merged_into_main "$branch"; then
@@ -178,6 +184,12 @@ process_worktree() {
 
   if [ "$wt_real" = "$CUR_ROOT" ] || [ "$wt_real" = "$PWD_REAL" ]; then
     printf 'skip worktree %s (%s): current working tree\n' "$wt_real" "${wt_branch:-detached}"
+    SKIPPED_ITEMS=$((SKIPPED_ITEMS + 1))
+    return 0
+  fi
+
+  if is_t3_managed "$wt_real" "$wt_branch"; then
+    printf 'skip worktree %s (%s): managed by t3\n' "$wt_real" "${wt_branch:-detached}"
     SKIPPED_ITEMS=$((SKIPPED_ITEMS + 1))
     return 0
   fi
@@ -296,7 +308,7 @@ done < <(git worktree list --porcelain)
 
 while IFS= read -r branch || [ -n "$branch" ]; do
   [ -n "$branch" ] || continue
-  if [ "$branch" = "main" ]; then
+  if [ "$branch" = "main" ] || is_t3_managed "" "$branch"; then
     continue
   fi
   if contains_line "$branch" "$CHECKED_OUT_BRANCHES"; then
