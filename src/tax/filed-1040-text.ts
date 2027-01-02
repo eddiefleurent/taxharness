@@ -18,7 +18,10 @@ const FORM_1040_TITLE = /\bform\s*1040(?:\s*-\s*sr)?\b|\bu\.?s\.?\s+individual i
 const WRAPPED_QBI = /\bqualified business\b|\bqualified\s*$/i;
 const WRAPPED_SCHEDULE_ONE_A = /\badditional deductions?\b|\badditional\s*$|\bschedule\s*1-?a\b/i;
 const LABEL_REFERENCES =
-  /\bschedule\s*1-?a\b(?:\s*,?\s*line\s*38\b)?|\bform\s*8995(?:-a)?\b|(?:\bform\(s\)\s*)?\bw-?2\b(?:\s*,?\s*box\s*1\b)?/gi;
+  /\bschedule\s*1-?a\b(?:\s*,?\s*line\s*38\b)?|\bform\s*8995(?:-a)?\b|(?:\bform\(s\)\s*)?\bw-?2\b(?:\s*,?\s*box\s*1\b)?|\blines\s+\d+[a-z]?(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|through|to)\s+)\d+[a-z]?)+|(?<=[a-z0-9,.)]\s+)line\s+\d+[a-z]?\b/gi;
+const REFERENCE_TAIL = /\b(?:form|schedule|line|box)\s*$/i;
+const PROSE_ANCHOR_PREFIX = /\b(?:line|lines|form|schedule|box)\s+$/i;
+const NUMBERED_LINE_START = /^[\s|*#>_-]*(?:line\s*)?(\d{1,2}[a-z]?)(?=[\s|:.)]|$)(?![.,]\d)(?:\s*[a-z|:.)\d$-])/i;
 
 const LINE_PATTERNS: readonly LinePattern[] = [
   { key: "line1aWagesCents", id: "1a", label: /\btotal amount from form\(s\) w-?2\b|\bw-?2 box 1 wages\b/i },
@@ -42,7 +45,12 @@ const LINE_PATTERNS: readonly LinePattern[] = [
   { key: "line24TotalTaxCents", id: "24", label: /\bthis is your total tax\b|\btotal tax\b/i },
   { key: "line25dWithholdingCents", id: "25d", label: /add lines 25a through 25c|\bfederal (?:income )?tax withheld\b/i },
   { key: "line33TotalPaymentsCents", id: "33", label: /\bthis is your total payments\b|\btotal payments\b/i },
-  { key: "line34RefundCents", id: "34", label: /\bamount you overpaid\b|\boverpaid\b|\boverpayment\b/i },
+  {
+    key: "line34RefundCents",
+    id: "34",
+    label:
+      /\bamount you overpaid\b|\boverpaid\b|\boverpayment\b|\bif\s+line\s+33\s+is\s+more\s+than\s+line\s+24[a-z]?\b|\bsubtract\s+line\s+24[a-z]?\s+from\s+line\s+33\b/i,
+  },
   { key: "line37AmountOwedCents", id: "37", label: /\bamount you owe\b/i },
   { key: "line38PenaltyCents", id: "38", label: /\bestimated tax penalty\b/i },
 ];
@@ -131,6 +139,7 @@ function trailingAmount(text: string): TrailingAmount | undefined {
 
 interface CompiledPattern extends LinePattern {
   anchored: RegExp;
+  matchesId: RegExp;
   startsWithWord: RegExp;
   startsWithId: RegExp;
 }
@@ -139,7 +148,8 @@ function compile(pattern: LinePattern): CompiledPattern {
   const lead = String.raw`^[\s|*#>_-]*`;
   return {
     ...pattern,
-    anchored: new RegExp(String.raw`(?:^|[^\w.])${pattern.id}[\s.|:*$]*$`, "i"),
+    anchored: new RegExp(String.raw`(?<=^|[^\w.])${pattern.id}[\s.|:*$]*$`, "i"),
+    matchesId: new RegExp(`^(?:${pattern.id})$`, "i"),
     startsWithWord: new RegExp(String.raw`${lead}line\s*${pattern.id}\b[^\d]*$`, "i"),
     startsWithId: new RegExp(String.raw`${lead}${pattern.id}\b[^\d]*$`, "i"),
   };
@@ -150,7 +160,10 @@ const COMPILED_PATTERNS: readonly CompiledPattern[] = LINE_PATTERNS.map(compile)
 function amountFromLine(text: string, anchored: RegExp): number | undefined {
   const tail = trailingAmount(text);
   if (!tail) return undefined;
-  if (!anchored.test(text.slice(0, tail.start))) return undefined;
+  const before = text.slice(0, tail.start);
+  const match = anchored.exec(before);
+  if (!match) return undefined;
+  if (PROSE_ANCHOR_PREFIX.test(before.slice(0, match.index))) return undefined;
   return parseFiled1040Amount(tail.token);
 }
 
@@ -160,8 +173,9 @@ function isCued(text: string, tail: TrailingAmount): boolean {
 
 function startsAsLine(text: string, tail: TrailingAmount, prefix: RegExp): boolean {
   const before = text.slice(0, tail.start);
+  if (REFERENCE_TAIL.test(before)) return false;
   if (prefix.test(before)) return true;
-  if (/\b(?:form|schedule|line|box)\s*$/i.test(before) || !isCued(text, tail)) return false;
+  if (!isCued(text, tail)) return false;
   return prefix.test(before.replace(LABEL_REFERENCES, ""));
 }
 
@@ -182,6 +196,13 @@ function labelOnlyAmount(line: string): number | undefined {
   return isCued(line, tail) ? parseFiled1040Amount(token) : undefined;
 }
 
+function startsOtherLine(prevLine: string, nextLine: string, compiled: CompiledPattern): boolean {
+  if (REFERENCE_TAIL.test(prevLine)) return false;
+  const match = NUMBERED_LINE_START.exec(nextLine);
+  const id = match?.[1];
+  return id !== undefined && !compiled.matchesId.test(id);
+}
+
 function findLine(lines: readonly string[], compiled: CompiledPattern): number | undefined {
   for (let index = 0; index < lines.length; index++) {
     const lineText = lines[index];
@@ -190,7 +211,12 @@ function findLine(lines: readonly string[], compiled: CompiledPattern): number |
     if (explicit !== undefined) return explicit;
     if (!compiled.label.test(lineText)) continue;
     for (let width = 1; width <= MAX_WINDOW_LINES && index + width <= lines.length; width++) {
-      if (width > 1 && compiled.stopAt?.test(lines.slice(index + 1, index + width).join(" "))) break;
+      if (width > 1) {
+        const prevLine = lines[index + width - 2] ?? "";
+        const nextLine = lines[index + width - 1] ?? "";
+        if (startsOtherLine(prevLine, nextLine, compiled)) break;
+        if (compiled.stopAt?.test(lines.slice(index + 1, index + width).join(" "))) break;
+      }
       const window = lines
         .slice(index, index + width)
         .join(" ")

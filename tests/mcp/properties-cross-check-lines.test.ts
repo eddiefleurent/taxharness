@@ -29,7 +29,7 @@ function crossCheck(args: Record<string, unknown>): Payload {
   return result.structuredContent as unknown as Payload;
 }
 
-function wageReturn(taxYear: 2024 | 2025 | 2026, boxes: number[], tipsCents = 0): TaxReturnInputDraft {
+function wageReturn(taxYear: 2024 | 2025 | 2026, boxes: number[], tipsCents = 0, withheldCents = 0): TaxReturnInputDraft {
   return {
     taxYear,
     filingStatus: "single",
@@ -40,7 +40,7 @@ function wageReturn(taxYear: 2024 | 2025 | 2026, boxes: number[], tipsCents = 0)
       owner: "primary",
       employer: "Synthetic Co",
       box1WagesCents,
-      box2FedWithheldCents: 0,
+      box2FedWithheldCents: index === 0 ? withheldCents : 0,
     })),
     obbbDeductions: { qualifiedTipsCents: tipsCents },
   };
@@ -156,6 +156,76 @@ describe("cross-check Form 1040 lines and compact rows", () => {
         expect(new Set(keys).size).toBe(keys.length);
       }),
       { numRuns: 20, seed: 3801 },
+    );
+  });
+
+  it("parses standard IRS line 33 and 34 layouts without cross-line bleed across 2024-2026", async () => {
+    const layouts = fc.constantFrom(
+      "omittedOverpaid" as const,
+      "wrappedOverpaidWithBox" as const,
+      "wrappedOverpaidNoBox" as const,
+      "blank33Above34" as const,
+      "blank34EndingFromLine33" as const,
+    );
+    await fc.assert(
+      fc.property(
+        years,
+        fc.integer({ min: dollars(40_000), max: dollars(150_000) }),
+        fc.integer({ min: dollars(500), max: dollars(10_000) }),
+        layouts,
+        (taxYear, wagesCents, refundCents, layout) => {
+          const baseTaxCents = calculateReturn(TaxReturnInputSchema.parse(wageReturn(taxYear, [wagesCents]))).federal.totalTaxCents;
+          const paymentsCents = baseTaxCents + refundCents;
+          const input = wageReturn(taxYear, [wagesCents], 0, paymentsCents);
+          const line33Populated = `33 Add lines 25d, 26, and 32. These are your total payments   ${money(paymentsCents)}`;
+          const line33Blank = "33 Add lines 25d, 26, and 32 . . . 33";
+          const line34Omitted = `34 If line 33 is more than line 24, subtract line 24 from line 33   ${money(refundCents)}`;
+          const line34Blank = "34 If line 33 is more than line 24, subtract line 24 from line 33";
+          const body =
+            layout === "omittedOverpaid"
+              ? [line33Populated, line34Omitted]
+              : layout === "wrappedOverpaidWithBox"
+                ? [
+                    line33Populated,
+                    "34 If line 33 is more than line 24, subtract line 24 from line 33.",
+                    `   This is the amount you overpaid . . . . 34   ${money(refundCents)}`,
+                  ]
+                : layout === "wrappedOverpaidNoBox"
+                  ? [
+                      line33Populated,
+                      "34 If line 33 is more than line 24, subtract line 24 from line 33.",
+                      `   This is the amount you overpaid   ${money(refundCents)}`,
+                    ]
+                  : layout === "blank33Above34"
+                    ? [line33Blank, line34Omitted]
+                    : [line33Populated, line34Blank];
+          const filedText = [`Form 1040 ${taxYear}`, ...body].join("\n");
+          const parsed = parseFiled1040LinesFromText(filedText);
+          const expected33 = layout === "blank33Above34" ? undefined : paymentsCents;
+          const expected34 = layout === "blank34EndingFromLine33" ? undefined : refundCents;
+          expect(parsed.line33TotalPaymentsCents).toBe(expected33);
+          expect(parsed.line34RefundCents).toBe(expected34);
+          const payload = crossCheck({ input, filedText });
+          expect(payload.summary.mismatchCount).toBe(0);
+          expect(payload.summary.matchedCount).toBe((expected33 === undefined ? 0 : 1) + (expected34 === undefined ? 0 : 1));
+          if (expected33 !== undefined) {
+            expect(payload.rows.find((row) => row.line === "33")).toMatchObject({ filedCents: paymentsCents, status: "match" });
+          } else {
+            expect(payload.missingLines).toContain("33");
+          }
+          if (expected34 !== undefined) {
+            expect(payload.rows.find((row) => row.line === "34")).toMatchObject({ filedCents: refundCents, status: "match" });
+          } else {
+            expect(payload.missingLines).toContain("34");
+          }
+          const snippet = `Line 33 Total payments: ${money(paymentsCents)}`;
+          expect(parseFiled1040LinesFromText(snippet)).toEqual({ line33TotalPaymentsCents: paymentsCents });
+          const snippetPayload = crossCheck({ input, filedText: snippet });
+          expect(snippetPayload.rows).toMatchObject([{ line: "33", filedCents: paymentsCents, status: "match" }]);
+          expect(snippetPayload.summary.mismatchCount).toBe(0);
+        },
+      ),
+      { numRuns: 50, seed: 3334 },
     );
   });
 });
