@@ -427,11 +427,41 @@ describe("TY2026 official DOR booklet holdouts (OR, HI, OK, OH, MN)", () => {
           },
           resolveSyncStateModule,
         );
-        const expectedDollars = Math.floor((178_209 + Math.round((taxableDollars - 33_310) * 6.8) + 50) / 100);
+        const exactTenthsOfCent = 178_209 * 10 + (taxableDollars - 33_310) * 68;
+        const expectedDollars = Math.floor((exactTenthsOfCent + 500) / 1_000);
         expect(res.state.taxableIncomeCents).toBe(d(taxableDollars));
         expect(res.state.totalTaxCents).toBe(d(expectedDollars));
       }),
       { numRuns: 30 },
     );
+
+    const boundaryCases = [
+      { taxableDollars: 90_066, wholeDollarCents: d(5_641), centsModeCents: 564_150 },
+      { taxableDollars: 90_169, wholeDollarCents: d(5_649), centsModeCents: 564_850 },
+    ];
+    for (const { taxableDollars, wholeDollarCents, centsModeCents } of boundaryCases) {
+      const wd = calculateReturnWithState(
+        {
+          taxYear: 2026,
+          state: "MN",
+          filingStatus: "single",
+          roundingMode: "wholeDollar",
+          w2s: [w2("w1", "primary", "MN", taxableDollars + 15_300, 0)],
+        },
+        resolveSyncStateModule,
+      );
+      const cents = calculateReturnWithState(
+        {
+          taxYear: 2026,
+          state: "MN",
+          filingStatus: "single",
+          roundingMode: "cents",
+          w2s: [w2("w1", "primary", "MN", taxableDollars + 15_300, 0)],
+        },
+        resolveSyncStateModule,
+      );
+      expect(wd.state.totalTaxCents).toBe(wholeDollarCents);
+      expect(cents.state.totalTaxCents).toBe(centsModeCents);
+    }
   });
 });
