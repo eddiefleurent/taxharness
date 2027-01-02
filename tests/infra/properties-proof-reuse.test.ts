@@ -247,16 +247,16 @@ describe("reusing a finished proof", () => {
     expect(second.output).toContain("proved 10");
   });
 
-  it("is on only for the pull request jobs and main mutation oracles, write-only on main formal-verify, and never in the nightly run", () => {
+  it("is read-write on pull request jobs, main formal-verify, and main mutation oracles, and never in the nightly run", () => {
     const ci = readFileSync(".github/workflows/ci.yml", "utf8");
     const uses = ci.split("\n").filter((line) => line.includes("TAXHARNESS_PROOF_CACHE"));
     expect(uses.map((line) => line.trim())).toEqual([
       'run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"',
       'run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"',
-      "TAXHARNESS_PROOF_CACHE: $" + "{{ github.event_name == 'schedule' && 'write-only' || 'read-write' }}",
+      "TAXHARNESS_PROOF_CACHE: read-write",
       'run: echo "TAXHARNESS_PROOF_CACHE=read-write" >> "$GITHUB_ENV"',
     ]);
-    expect(ci).toMatch(/if: matrix\.lane == 'checks'\n\s+run: echo "TAXHARNESS_PROOF_CACHE/);
+    expect(ci).toMatch(/if: matrix\.lane == 'checks' && needs\.pr-plan\.outputs\.run_z3 != 'false'\n\s+run: echo "TAXHARNESS_PROOF_CACHE/);
     expect(ci).toMatch(/name: Reuse finished Z3 proofs\n\s+run: echo "TAXHARNESS_PROOF_CACHE/);
     expect(ci).toMatch(/if: steps\.check-needed\.outputs\.needed == 'true'\n\s+run: echo "TAXHARNESS_PROOF_CACHE/);
     expect(readFileSync(".github/workflows/formal-nightly.yml", "utf8")).not.toContain("TAXHARNESS_PROOF_CACHE");

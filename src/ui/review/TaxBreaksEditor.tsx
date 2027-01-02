@@ -6,10 +6,11 @@ import {
   INVOLUNTARY_CONVERSION_ANCHOR,
   SCHEDULE_H_ANCHOR,
 } from "../shared/review-anchor-registry.js";
-import { AdjustmentSections, type BreakSectionProps, HsaFields } from "./BreakAdjustmentSections.js";
+import { AdjustmentSections, type BreakSectionProps } from "./BreakAdjustmentSections.js";
 import { CreditSections, hasCreditInput } from "./BreakCreditSections.js";
 import { breaksImpact, validateBreaks } from "./break-edits.js";
 import { announceRows, EditorSection, ImpactTiles, IssueList } from "./EditorKit.js";
+import { HsaFields } from "./HsaSection.js";
 
 function hasAdjustmentInput(input: TaxReturnInputDraft): boolean {
   return [input.iraDeduction, input.studentLoanInterest, input.educatorExpenses, input.seHealthInsurance, input.seRetirement].some(

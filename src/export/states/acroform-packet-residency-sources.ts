@@ -8,7 +8,12 @@ import {
   state,
 } from "../acroform-packet-source-kit.js";
 import { dePitNonSourceForYear, RESIDENCY_FORM_SOURCES_EXTRA } from "./acroform-packet-residency-sources-extra.js";
-import { applyOhIt1040Fields2026, GA_500_ORIGINAL_SIGNATURE, RESIDENCY_MARKERS } from "./acroform-packet-state-sources.js";
+import {
+  applyMi1040Fields2026,
+  applyOhIt1040Fields2026,
+  GA_500_ORIGINAL_SIGNATURE,
+  RESIDENCY_MARKERS,
+} from "./acroform-packet-state-sources.js";
 import { AL_FORM40_FIELDS } from "./al-hi-field-maps.js";
 import { MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
 import { AZ_140NR_FIELDS, AZ_140PY_FIELDS } from "./az-pynr-field-maps.js";
@@ -381,6 +386,6 @@ export function residencyFormSourcesForYear(taxYear: number): readonly FormSourc
   return RESIDENCY_FORM_SOURCES.map((entry) => {
     if (entry.key === "ga_500") return GA_PART_YEAR_2026_SOURCE;
     if (entry.key === "de_200_02") return dePitNonSourceForYear(taxYear);
-    return applyOhIt1040Fields2026(entry);
+    return applyOhIt1040Fields2026(taxYear === 2026 ? applyMi1040Fields2026(entry) : entry);
   });
 }

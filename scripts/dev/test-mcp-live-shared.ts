@@ -1,5 +1,3 @@
-import { createServer } from "node:net";
-
 const SECRET = "123-45-6789";
 export const LABELS = [
   "Acme Secret Payroll",
@@ -130,18 +128,6 @@ export function rpc(method: string, id?: number, params?: Record<string, unknown
 
 export function call(name: string, args: Record<string, unknown>, id: number): string {
   return rpc("tools/call", id, { name, arguments: args });
-}
-
-export function freePort(): Promise<number> {
-  return new Promise((resolvePromise, rejectPromise) => {
-    const server = createServer();
-    server.on("error", rejectPromise);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      server.close(() => resolvePromise(port));
-    });
-  });
 }
 
 export async function postJson(base: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> {

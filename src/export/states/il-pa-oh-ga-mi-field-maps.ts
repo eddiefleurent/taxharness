@@ -3,7 +3,7 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { computeFlatTaxCents, type StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
-import { MI_1040_FIELDS, miExemptionAmounts } from "./mi-year-amounts.js";
+import { mi1040FieldsForYear, mi1040TotalDueFieldForYear, miExemptionAmounts } from "./mi-year-amounts.js";
 import { il1040Checkboxes } from "./state-checkbox-maps.js";
 import {
   mapStandard,
@@ -160,7 +160,7 @@ export function mapIl1040Fields(input: Draft, s: StateRes, r: Calc, residency?: 
 }
 
 export function mapMi1040Fields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
-  const F = MI_1040_FIELDS;
+  const F = mi1040FieldsForYear(input.taxYear);
   const { count, exemptionCents, blindSpecialCount, specialCents, dependentFilerCents, allowanceCents, rateBps } =
     miExemptionAmounts(input);
   const seAddbackCents = line(s, "1a");
@@ -219,5 +219,6 @@ export function mapMi1040Fields(input: TaxReturnInputDraft, s: StateReturnResult
     [F.dependentCheckbox]: dependentFilerCents > 0,
   };
   mapped.text[F.specialExemptionCount] = String(blindSpecialCount);
+  if (input.taxYear === 2026) mapped.text[mi1040TotalDueFieldForYear(input.taxYear)] = w(s.amountOwedCents);
   return mapped;
 }

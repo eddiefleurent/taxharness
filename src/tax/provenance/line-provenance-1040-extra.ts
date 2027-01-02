@@ -1,7 +1,14 @@
+import { form1040LineLabels } from "../core/index.js";
 import { makeLineMath } from "../core/line-math.js";
 import { sumSafeCents } from "../core/money.js";
-import { scheduleOneAdditionalIncomeCents, scheduleThreeCreditsCents } from "../family-filing-readiness.js";
+import {
+  form1040Line32OtherPaymentsCents,
+  scheduleOneAdditionalIncomeCents,
+  scheduleThreeCreditsCents,
+  scheduleThreePaymentsCents,
+} from "../family-filing-readiness.js";
 import { form1040BalanceLines } from "../form-1040-balance.js";
+import { individualBreakAmounts } from "../individual-breaks.js";
 import type { TaxCalculationResult } from "../results.js";
 import { addForm4137Tips1z, addForm8919Wages1z } from "./line-provenance-1040-tips.js";
 import {
@@ -269,6 +276,97 @@ export function line26(ctx: Ctx): LineProvenance {
     fed.estimatedPaymentsCents,
   );
   return finish(ctx, t);
+}
+
+export function buildOtherPaymentsLines(ctx: Ctx): LineProvenance[] {
+  const { fed } = ctx;
+  const out: LineProvenance[] = [];
+  const breaks = individualBreakAmounts(fed.individualBreaks);
+  if (breaks.adoptionRefundableCreditCents !== 0) {
+    const t30 = trace("30", "Refundable adoption credit");
+    const f30 = t30.fact("f1040.30", "Refundable adoption credit", "input.adoptionCredit", breaks.adoptionRefundableCreditCents);
+    t30.step(
+      "val",
+      "1040.30",
+      "Form 1040 line 30; Form 8839 line 13; IRC §23",
+      "Refundable adoption credit",
+      [f30],
+      breaks.adoptionRefundableCreditCents,
+    );
+    out.push(finish(ctx, t30));
+  }
+  const schedule3Payments = scheduleThreePaymentsCents(fed);
+  const s3Line15 = ctx.final.get("Schedule 3::15");
+  if (schedule3Payments !== 0) {
+    const t31 = trace("31", "Schedule 3 payments");
+    const from31 = s3Line15
+      ? [s3Line15]
+      : [
+          ...(fed.netPremiumTaxCreditCents !== 0
+            ? [t31.fact("ptc", "Net premium tax credit", "input.form8962", fed.netPremiumTaxCreditCents)]
+            : []),
+          ...(fed.excessSocialSecurityCreditCents !== 0
+            ? [t31.fact("excess-ss", "Excess Social Security tax withheld", "input.w2s", fed.excessSocialSecurityCreditCents)]
+            : []),
+          ...((fed.irc1341?.schedule3Line13zCreditCents ?? 0) !== 0
+            ? [t31.fact("irc1341", "IRC 1341 claim-of-right credit", "input.irc1341Repayment", fed.irc1341?.schedule3Line13zCreditCents)]
+            : []),
+        ];
+    t31.step("schedule3", "1040.31", "Form 1040 line 31; Schedule 3 line 15", "Schedule 3 payments", from31, schedule3Payments);
+    out.push(finish(ctx, t31));
+  }
+  const otherPaymentsLine = form1040LineLabels(fed.taxYear).otherPayments;
+  const otherPaymentsCents = form1040Line32OtherPaymentsCents(fed);
+  if (otherPaymentsCents !== 0) {
+    const t32 = trace(otherPaymentsLine, "Other payments and refundable credits");
+    const parts: Array<{ id: string; amountCents: number }> = [];
+    const directCredits: readonly [string, string, string, string, string, number][] = [
+      ["27a", "eic", "Form 1040 line 27a; IRC §32", "Earned income credit", "input.earnedIncomeCredit", fed.earnedIncomeCreditCents],
+      [
+        "28",
+        "actc",
+        "Form 1040 line 28; Schedule 8812; IRC §24(d)",
+        "Additional child tax credit",
+        "input.federalDependentCredits",
+        fed.additionalChildTaxCreditCents,
+      ],
+      [
+        "29",
+        "edu",
+        "Form 1040 line 29; Form 8863; IRC §25A",
+        "Refundable American opportunity credit",
+        "input.form8863",
+        fed.educationRefundableCreditCents,
+      ],
+      [
+        "30",
+        "adoption",
+        "Form 1040 line 30; Form 8839 line 13; IRC §23",
+        "Refundable adoption credit",
+        "input.adoptionCredit",
+        breaks.adoptionRefundableCreditCents,
+      ],
+    ];
+    for (const [formLine, key, cite, label, source, cents] of directCredits) {
+      if (cents === 0) continue;
+      const prior = ctx.final.get(formLine);
+      parts.push({
+        id: prior ?? t32.step(key, `1040.${otherPaymentsLine}.${key}`, cite, label, [t32.fact(key, label, source, cents)], cents),
+        amountCents: cents,
+      });
+    }
+    const line31Ref = ctx.final.get("31");
+    if (schedule3Payments !== 0 && line31Ref) parts.push({ id: line31Ref, amountCents: schedule3Payments });
+    t32.total(
+      "other-payments",
+      `1040.${otherPaymentsLine}`,
+      `Form 1040 line ${otherPaymentsLine}`,
+      "Other payments and refundable credits",
+      parts,
+    );
+    out.push(finish(ctx, t32));
+  }
+  return out;
 }
 
 export function line35aIfActive(ctx: Ctx): LineProvenance[] {

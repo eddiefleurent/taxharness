@@ -133,6 +133,8 @@ def _expected(row, mutant=None):
         raise CheckError(3, "OSTC replay outside paid <= modeled nonresident liability domain")
     if state == "PA":
         resident_cap = _round_nonneg(IntVal(min(double, taxable)) * 307, 10000, mode)
+    elif state == "IN":
+        resident_cap = _round_nonneg(IntVal(min(double, taxable)) * 300, 10000, mode)
     elif state in ("KY", "GA", "MO") and mutant != "own_form":
         resident_cap = _own_form_cap(row)
     else:
@@ -203,6 +205,10 @@ def replay_state_ostc():
         dict(resident="CA", nonresident="WA", mode=mode, double=d, explicit=e, fraction=1)
         for mode in ROUNDING_MODES
         for d, e in ((40_000_000, True), (40_000_000, False))
+    ] + [
+        dict(resident=res, nonresident="NY", mode=mode, double=5_500_100, explicit=False, fraction=1, defaultPath=True)
+        for res in ("IN", "PA")
+        for mode in ROUNDING_MODES
     ]
     facts = _bun(dict(op="facts", vectors=vectors))
     if len(facts) != len(vectors):
@@ -229,4 +235,6 @@ def replay_state_ostc():
         raise CheckError(3, "OSTC WA nonresident invariance check failed")
     if _bun(dict(op="check_va_ar_forms", modes=list(ROUNDING_MODES))) != len(ROUNDING_MODES):
         raise CheckError(3, "OSTC VA Schedule OSC and AR aggregate AR1000TC replay failed")
-    print(f"  State OSTC replay: {len(vectors)} full-return cases + {len(ROUNDING_MODES)} WA/VA/AR form cases")
+    if _bun(dict(op="check_flat_default_forms", modes=list(ROUNDING_MODES))) != len(ROUNDING_MODES):
+        raise CheckError(3, "OSTC IN/PA default-path flat-rate multi-state replay failed")
+    print(f"  State OSTC replay: {len(vectors)} full-return cases + {len(ROUNDING_MODES)} WA/VA/AR/IN/PA form cases")

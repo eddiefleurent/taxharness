@@ -24,14 +24,26 @@ def apportioned_tax(simulation, sim, case, resident_tax):
     year, ratio, method = case["year"], case["ratio"], case["method"]
     taxable = total(sim, method["taxableVariable"], year)
     income = total(sim, "adjusted_gross_income", year)
-    deduction_share = 1.0 if method["deductions"] == "full" else ratio
-    state_taxable = max(0.0, case["source"] - (income - taxable) * deduction_share)
-    refundable, resident_only, flat = (
+    deduction_share = method.get(
+        "deductionRatio", 1.0 if method["deductions"] == "full" else ratio
+    )
+    state_deductions = (income - taxable) * deduction_share
+    if "timeBasedDeductions" in method:
+        timed = method["timeBasedDeductions"]
+        deduction = sum(total(sim, name, year) for name in timed["variables"])
+        state_deductions += deduction * (timed["ratio"] - deduction_share)
+    state_taxable = max(0.0, case["source"] - state_deductions)
+    refundable, limited, resident_only, flat = (
         sum(total(sim, name, year) for name in method.get(key, []))
-        for key in ("refundableCredits", "residentOnlyCredits", "unproratedTaxes")
+        for key in (
+            "refundableCredits",
+            "limitedResidentCredits",
+            "residentOnlyCredits",
+            "unproratedTaxes",
+        )
     )
     credits = total(sim, method["taxVariable"], year) - (
-        resident_tax + refundable + resident_only - flat
+        resident_tax + refundable + limited + resident_only - flat
     )
 
     override = deepcopy(case["situation"])
@@ -45,7 +57,9 @@ def apportioned_tax(simulation, sim, case, resident_tax):
             str(year): state_taxable
         }
     tax = total(simulation(situation=override), method["taxVariable"], year)
-    return max(0.0, tax - credits * ratio) - refundable * ratio + flat
+    credit_share = method.get("creditRatio", ratio)
+    after_credits = max(0.0, tax - credits * credit_share)
+    return max(0.0, after_credits - limited * credit_share) - refundable * credit_share + flat
 
 
 def ratio_of_tax(sim, case, resident_tax):

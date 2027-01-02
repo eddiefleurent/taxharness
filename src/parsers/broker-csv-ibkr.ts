@@ -70,7 +70,7 @@ const isIbkrIncomeHeader = (row: readonly string[]): boolean =>
 function isIbkrCapitalOrSummaryHeader(row: string[]): boolean {
   if (!isIbkrHeaderRow(row)) return false;
   const cols = columnsFor(row);
-  return cols.description >= 0 && cols.proceeds >= 0 && cols.basis >= 0;
+  return cols.description >= 0 && cols.proceeds >= 0 && (cols.basis >= 0 || normalizeHeader(row[0] ?? "") === "1099da");
 }
 
 export const isIbkrMultiSectionRow = (row: string[]): boolean =>
@@ -146,7 +146,8 @@ export function createIbkrCsvAccumulator(
 
       const cCols = columnsFor(row);
       let sectionKind: IbkrSectionKind = "unsupported";
-      if (cCols.description >= 0 && cCols.proceeds >= 0 && cCols.basis >= 0) {
+      const isDaSection = secKey === "1099da";
+      if (cCols.description >= 0 && cCols.proceeds >= 0 && (cCols.basis >= 0 || isDaSection)) {
         if (isSplitGainsSummary(cCols)) {
           sawSplitSummary = true;
         } else {
@@ -156,10 +157,13 @@ export function createIbkrCsvAccumulator(
           const detected = detectIbkrTradeColumns(row, normalizedHeaders, cCols);
           codeCol = detected.tradeCodeCol;
           ibkrCodeCol = detected.ibkrCodeCol;
-          const capitalCols = ibkrCodeCol >= 0 ? { ...cCols, codes: -1 } : cCols;
-          const defaultSource = cryptoHeaderIndices?.has(i)
-            ? "crypto"
-            : inferDefaultSource(capitalCols, row, [], broker, filename, options.source);
+          const baseCols = isDaSection ? { ...cCols, has1099DaFormHeaders: true } : cCols;
+          const capitalCols = ibkrCodeCol >= 0 ? { ...baseCols, codes: -1 } : baseCols;
+          const defaultSource = isDaSection
+            ? (options.source ?? "crypto")
+            : cryptoHeaderIndices?.has(i)
+              ? "crypto"
+              : inferDefaultSource(capitalCols, row, [], broker, filename, options.source);
           capitalBlocks.set(i, {
             section: createActiveSection(row, capitalCols, broker, defaultSource, true, undefined, filename),
             tracker: createStreamBoxTracker(),
