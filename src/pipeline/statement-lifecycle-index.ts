@@ -1,4 +1,14 @@
+import { recipientNameBucketKeys } from "./owner.js";
 import { compatibleDateKeys, eventDatePairsFromCanonical, indexedDateKeys } from "./statement-event-index.js";
+import {
+  extraOwnersFor,
+  getOrCreate,
+  type IndexedScope,
+  MetaBucket,
+  OwnerHintBucket,
+  recipientTokenKind,
+  recordSeenStatement,
+} from "./statement-lifecycle-buckets.js";
 import {
   canonicalIsoDate,
   canUnambiguouslySupersede,
@@ -9,11 +19,6 @@ import {
 } from "./statement-scope.js";
 
 const PII_ACCOUNT_TOKEN_RE = /^<[a-z][a-z0-9_]*_[a-f0-9]{8}>$/;
-const RECIPIENT_TOKEN_RE = /^<([a-z][a-z0-9_]*)_[a-f0-9]{8}>$/;
-
-function recipientTokenKind(token: string): string | null {
-  return RECIPIENT_TOKEN_RE.exec(token)?.[1] ?? null;
-}
 
 function accountLast4(value: string): string | null {
   const digits = value.replace(/\D/g, "");
@@ -23,10 +28,6 @@ function accountLast4(value: string): string | null {
 function isMaskedOrLast4(value: string): boolean {
   const digits = value.replace(/\D/g, "");
   return digits.length === 4 || (digits.length >= 4 && /[x*]/i.test(value));
-}
-
-function ownerHintTupleKey(scope: ScopeKey): string {
-  return JSON.stringify([scope.owner === undefined ? null : scope.owner, scope.owner === undefined, scope.ownerHint || null]);
 }
 
 function scopeTupleKey(scope: ScopeKey): string {
@@ -70,166 +71,8 @@ export function buildPartyStatementCounts(
   return result;
 }
 
-interface IndexedScope {
-  readonly scope: ScopeKey;
-  readonly statementKey?: string;
-}
-
-function recordSeenStatement(seen: Map<string, string | null>, key: string, statementKey: string | undefined): boolean {
-  const existing = seen.get(key);
-  if (existing === undefined) {
-    seen.set(key, statementKey ?? null);
-    return true;
-  }
-  if (existing === null || statementKey === existing) return false;
-  seen.set(key, null);
-  return true;
-}
-
 function statementAllowed(candidateKey: string | undefined, excludeStatementKey: string | undefined): boolean {
   return excludeStatementKey === undefined || candidateKey === undefined || candidateKey !== excludeStatementKey;
-}
-
-function someInList(list: readonly IndexedScope[] | undefined, predicate: (candidate: IndexedScope) => boolean): boolean {
-  if (!list) return false;
-  for (const candidate of list) {
-    if (predicate(candidate)) return true;
-  }
-  return false;
-}
-
-function pushDeduped(seen: Map<string, string | null>, list: IndexedScope[], key: string, entry: IndexedScope): void {
-  if (recordSeenStatement(seen, key, entry.statementKey)) list.push(entry);
-}
-
-function pushMapDeduped(
-  seenMap: Map<string, Map<string, string | null>>,
-  buckets: Map<string, IndexedScope[]>,
-  bucketKey: string,
-  dedupKey: string,
-  entry: IndexedScope,
-): void {
-  let seen = seenMap.get(bucketKey);
-  if (!seen) {
-    seen = new Map<string, string | null>();
-    seenMap.set(bucketKey, seen);
-  }
-  if (!recordSeenStatement(seen, dedupKey, entry.statementKey)) return;
-  const list = buckets.get(bucketKey);
-  if (list) list.push(entry);
-  else buckets.set(bucketKey, [entry]);
-}
-
-class OwnerSlot {
-  private readonly anySeen = new Map<string, string | null>();
-  private readonly anyEntries: IndexedScope[] = [];
-  private readonly wildcardSeen = new Map<string, string | null>();
-  private readonly wildcardEntries: IndexedScope[] = [];
-  private readonly byOwnerSeen = new Map<string, Map<string, string | null>>();
-  private readonly byOwner = new Map<string, IndexedScope[]>();
-
-  add(entry: IndexedScope): void {
-    pushDeduped(this.anySeen, this.anyEntries, "", entry);
-    const owner = entry.scope.owner;
-    if (owner === undefined) {
-      pushDeduped(this.wildcardSeen, this.wildcardEntries, "", entry);
-      return;
-    }
-    pushMapDeduped(this.byOwnerSeen, this.byOwner, owner, "", entry);
-  }
-
-  some(queryOwner: string | undefined, predicate: (candidate: IndexedScope) => boolean): boolean {
-    if (queryOwner === undefined) return someInList(this.anyEntries, predicate);
-    return someInList(this.wildcardEntries, predicate) || someInList(this.byOwner.get(queryOwner), predicate);
-  }
-}
-
-class OwnerHintBucket {
-  private readonly anyHint = new OwnerSlot();
-  private readonly wildcardHint = new OwnerSlot();
-  private readonly byHint = new Map<string, OwnerSlot>();
-  private readonly allSeen = new Map<string, string | null>();
-  private readonly allEntries: IndexedScope[] = [];
-  private readonly allWildcardOwnerSeen = new Map<string, string | null>();
-  private readonly allWildcardOwner: IndexedScope[] = [];
-  private readonly allByOwnerSeen = new Map<string, Map<string, string | null>>();
-  private readonly allByOwner = new Map<string, IndexedScope[]>();
-
-  add(entry: IndexedScope): void {
-    this.anyHint.add(entry);
-    const hint = entry.scope.ownerHint;
-    if (!hint) {
-      this.wildcardHint.add(entry);
-    } else {
-      let slot = this.byHint.get(hint);
-      if (!slot) {
-        slot = new OwnerSlot();
-        this.byHint.set(hint, slot);
-      }
-      slot.add(entry);
-    }
-    const ohKey = ownerHintTupleKey(entry.scope);
-    pushDeduped(this.allSeen, this.allEntries, ohKey, entry);
-    const owner = entry.scope.owner;
-    if (owner === undefined) {
-      pushDeduped(this.allWildcardOwnerSeen, this.allWildcardOwner, ohKey, entry);
-    } else {
-      pushMapDeduped(this.allByOwnerSeen, this.allByOwner, owner, ohKey, entry);
-    }
-  }
-
-  some(query: ScopeKey, predicate: (candidate: IndexedScope) => boolean, inspectHint = false): boolean {
-    const hint = query.ownerHint;
-    if (hint) {
-      return this.wildcardHint.some(query.owner, predicate) || (this.byHint.get(hint)?.some(query.owner, predicate) ?? false);
-    }
-    if (!inspectHint) return this.anyHint.some(query.owner, predicate);
-    if (query.owner === undefined) return someInList(this.allEntries, predicate);
-    return someInList(this.allWildcardOwner, predicate) || someInList(this.allByOwner.get(query.owner), predicate);
-  }
-}
-
-function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {
-  const existing = map.get(key);
-  if (existing) return existing;
-  const created = create();
-  map.set(key, created);
-  return created;
-}
-
-class MetaBucket {
-  private readonly all = new OwnerHintBucket();
-  private readonly wildcardRecipient = new OwnerHintBucket();
-  private readonly byExactRecipient = new Map<string, OwnerHintBucket>();
-  private readonly byTokenKind = new Map<string, OwnerHintBucket>();
-
-  add(entry: IndexedScope): void {
-    const { scope } = entry;
-    this.all.add(entry);
-    if (scope.recipient === null) {
-      this.wildcardRecipient.add(entry);
-      return;
-    }
-    getOrCreate(this.byExactRecipient, scope.recipient, () => new OwnerHintBucket()).add(entry);
-    const kind = recipientTokenKind(scope.recipient);
-    if (kind !== null) {
-      getOrCreate(this.byTokenKind, kind, () => new OwnerHintBucket()).add(entry);
-    }
-  }
-
-  some(query: ScopeKey, predicate: (candidate: IndexedScope) => boolean, inspectHint = false): boolean {
-    if (query.recipient === null) return this.all.some(query, predicate, inspectHint);
-    if (this.wildcardRecipient.some(query, predicate, inspectHint)) return true;
-    if (this.byExactRecipient.get(query.recipient)?.some(query, predicate, inspectHint)) return true;
-    const queryKind = recipientTokenKind(query.recipient);
-    if (queryKind !== null) {
-      for (const [kind, bucket] of this.byTokenKind) {
-        if (kind === queryKind) continue;
-        if (bucket.some(query, predicate, inspectHint)) return true;
-      }
-    }
-    return false;
-  }
 }
 
 class PartyBucket {
@@ -237,6 +80,7 @@ class PartyBucket {
   readonly nullAccountMeta = new MetaBucket();
   readonly withAccountMeta = new MetaBucket();
   readonly nullAccountByRecipient = new Map<string, OwnerHintBucket>();
+  readonly nullAccountByNameKey = new Map<string, OwnerHintBucket>();
   readonly byExactAccount = new Map<string, MetaBucket>();
   readonly byLast4 = new Map<string, MetaBucket>();
   readonly maskedByLast4 = new Map<string, MetaBucket>();
@@ -248,6 +92,11 @@ class PartyBucket {
       this.nullAccountMeta.add(entry);
       if (scope.recipient !== null) {
         getOrCreate(this.nullAccountByRecipient, scope.recipient, () => new OwnerHintBucket()).add(entry);
+        if (recipientTokenKind(scope.recipient) === null) {
+          for (const key of recipientNameBucketKeys(scope.recipient)) {
+            getOrCreate(this.nullAccountByNameKey, key, () => new OwnerHintBucket()).add(entry);
+          }
+        }
       }
       return;
     }
@@ -263,22 +112,33 @@ class PartyBucket {
     }
   }
 
-  someNonNullAccount(query: ScopeKey, predicate: (candidate: IndexedScope) => boolean, inspectHint = false): boolean {
+  someNonNullAccount(
+    query: ScopeKey,
+    predicate: (candidate: IndexedScope) => boolean,
+    inspectHint = false,
+    extraOwners?: readonly string[],
+  ): boolean {
     const account = query.account;
     if (account === null) return false;
     const lower = account.toLowerCase();
-    if (this.byExactAccount.get(lower)?.some(query, predicate, inspectHint)) return true;
+    if (this.byExactAccount.get(lower)?.some(query, predicate, inspectHint, extraOwners)) return true;
     if (PII_ACCOUNT_TOKEN_RE.test(lower)) return false;
     const last4 = accountLast4(account);
     if (last4 === null) return false;
     const bucket = isMaskedOrLast4(account) ? this.byLast4.get(last4) : this.maskedByLast4.get(last4);
-    return bucket?.some(query, predicate, inspectHint) ?? false;
+    return bucket?.some(query, predicate, inspectHint, extraOwners) ?? false;
   }
 }
 
 export class ScopeIndex {
   private readonly seen = new Map<string, string | null>();
   private readonly parties = new Map<string, PartyBucket>();
+
+  constructor(private readonly role: "original" | "corrected" = "original") {}
+
+  private pair(candidate: ScopeKey, query: ScopeKey): readonly [ScopeKey, ScopeKey] {
+    return this.role === "corrected" ? [query, candidate] : [candidate, query];
+  }
 
   isEmpty(): boolean {
     return this.parties.size === 0;
@@ -297,12 +157,18 @@ export class ScopeIndex {
     const bucket = this.parties.get(query.party);
     if (!bucket) return false;
     const matches = (candidate: IndexedScope) =>
-      statementAllowed(candidate.statementKey, excludeStatementKey) && scopesStronglyMatch(candidate.scope, query);
+      statementAllowed(candidate.statementKey, excludeStatementKey) && scopesStronglyMatch(...this.pair(candidate.scope, query));
     if (query.account === null) {
       if (query.recipient === null) return false;
-      return bucket.nullAccountByRecipient.get(query.recipient)?.some(query, matches) ?? false;
+      if (bucket.nullAccountByRecipient.get(query.recipient)?.some(query, matches)) return true;
+      if (recipientTokenKind(query.recipient) === null) {
+        for (const key of recipientNameBucketKeys(query.recipient)) {
+          if (bucket.nullAccountByNameKey.get(key)?.some(query, matches)) return true;
+        }
+      }
+      return false;
     }
-    return bucket.someNonNullAccount(query, matches);
+    return bucket.someNonNullAccount(query, matches, false, extraOwnersFor(query, this.role));
   }
 
   hasCompatible(query: ScopeKey, excludeStatementKey?: string): boolean {
@@ -310,9 +176,11 @@ export class ScopeIndex {
     const bucket = this.parties.get(query.party);
     if (!bucket) return false;
     const matches = (candidate: IndexedScope) =>
-      statementAllowed(candidate.statementKey, excludeStatementKey) && scopesCompatible(candidate.scope, query);
+      statementAllowed(candidate.statementKey, excludeStatementKey) && scopesCompatible(...this.pair(candidate.scope, query));
     if (query.account === null) return bucket.anyAccountMeta.some(query, matches);
-    return bucket.nullAccountMeta.some(query, matches) || bucket.someNonNullAccount(query, matches);
+    return (
+      bucket.nullAccountMeta.some(query, matches) || bucket.someNonNullAccount(query, matches, false, extraOwnersFor(query, this.role))
+    );
   }
 
   hasCompatibleWithAccount(query: ScopeKey, excludeStatementKey?: string): boolean {
@@ -320,9 +188,9 @@ export class ScopeIndex {
     const bucket = this.parties.get(query.party);
     if (!bucket) return false;
     const matches = (candidate: IndexedScope) =>
-      statementAllowed(candidate.statementKey, excludeStatementKey) && scopesCompatible(candidate.scope, query);
+      statementAllowed(candidate.statementKey, excludeStatementKey) && scopesCompatible(...this.pair(candidate.scope, query));
     if (query.account === null) return bucket.withAccountMeta.some(query, matches);
-    return bucket.someNonNullAccount(query, matches);
+    return bucket.someNonNullAccount(query, matches, false, extraOwnersFor(query, this.role));
   }
 
   hasUnambiguousSuperseder(original: ScopeKey, counts: PartyStatementCounts | undefined, excludeStatementKey?: string): boolean {

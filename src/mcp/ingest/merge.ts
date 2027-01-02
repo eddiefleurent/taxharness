@@ -5,6 +5,7 @@ import {
 } from "../../pipeline/corrected-supersession.js";
 import { crossFormatDuplicateWarnings } from "../../pipeline/cross-format-warnings.js";
 import { mergeCapitalAcquisitions } from "../../pipeline/dedupe-acquisitions.js";
+import { ownerConflictWarningMessage } from "../../pipeline/dedupe-record-owner.js";
 import { isCorrectedDraftRecord, reconcileCrossBatchKind } from "../../pipeline/draft-lifecycle-merge.js";
 import { maskedLotMatcher } from "../../pipeline/masked-lot-key.js";
 import {
@@ -242,6 +243,12 @@ export function mergeStructuredIngest(
   warnings.push(...mergedAcquisitions.warnings);
   for (const warning of [...reconciledInts.warnings, ...reconciledDivs.warnings, ...reconciledLots.warnings]) {
     warnings.push({ filename: warning.filename, message: warning.message });
+  }
+  for (const conflict of mergedInts.ownerConflicts) {
+    warnings.push({ filename: "Owner Attribution", message: ownerConflictWarningMessage("form1099Ints", conflict) });
+  }
+  for (const conflict of mergedDivs.ownerConflicts) {
+    warnings.push({ filename: "Owner Attribution", message: ownerConflictWarningMessage("form1099Divs", conflict) });
   }
 
   const duplicatesDropped =

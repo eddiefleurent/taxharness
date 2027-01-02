@@ -53,7 +53,11 @@ const viewDivs = (rows: readonly Form1099Div[]) =>
 const viewW2s = (rows: readonly W2[]) =>
   sortedJson(rows.map((w) => [w.employer, w.owner, w.ownerUncertain === true, w.box1WagesCents, normAcct(w.accountLast4), w.corrected === true]));
 
-const mkInt = (id: string, amt: number, o?: { acct?: string; owner?: "primary" | "spouse" | "joint"; corr?: boolean }): Form1099Int =>
+const mkInt = (
+  id: string,
+  amt: number,
+  o?: { acct?: string; owner?: "primary" | "spouse" | "joint"; corr?: boolean; recip?: string; hint?: "primary" | "spouse" | "joint" },
+): Form1099Int =>
   Form1099IntSchema.parse({
     id,
     payer: "Chase Bank",
@@ -61,6 +65,8 @@ const mkInt = (id: string, amt: number, o?: { acct?: string; owner?: "primary" |
     ...(o?.acct ? { accountLast4: o.acct } : {}),
     ...(o?.owner ? { owner: o.owner } : {}),
     ...(o?.corr ? { corrected: true } : {}),
+    ...(o?.recip ? { recipientName: o.recip } : {}),
+    ...(o?.hint ? { ownerHint: o.hint } : {}),
   });
 
 const mkDiv = (id: string, amt: number, o?: { acct?: string; owner?: "primary" | "spouse" | "joint"; corr?: boolean }): Form1099Div =>
@@ -184,13 +190,59 @@ function verifyDraftAndSubmitPermutations(): number {
       }
     }
 
-    for (const order of [[[iEmpty], [i1111], [i1111c]], [[i1111], [iEmpty], [i1111c]]] as const) {
+    const dPrinted = runDraftSeq(fs, [{ form1099Ints: [i1111] }, { form1099Ints: [iEmpty] }, { form1099Ints: [i1111c] }]);
+    const sPrinted = runSubmitInts(fs, [[i1111], [iEmpty], [i1111c]]);
+    assert(dPrinted.form1099Ints.length === 1 && dPrinted.form1099Ints[0]?.box1InterestCents === 15_000, `printed supersession draft failed (${fs})`);
+    assert(sPrinted.form1099Ints.length === 1 && sPrinted.form1099Ints[0]?.box1InterestCents === 15_000, `printed supersession submit failed (${fs})`);
+    const dInferred = runDraftSeq(fs, [{ form1099Ints: [iEmpty] }, { form1099Ints: [i1111] }, { form1099Ints: [i1111c] }]);
+    const sInferred = runSubmitInts(fs, [[iEmpty], [i1111], [i1111c]]);
+    assert(dInferred.form1099Ints.length === 2 && dInferred.form1099Ints.reduce((a, r) => a + r.box1InterestCents, 0) === 25_000, `inferred account must not erase original in draft (${fs})`);
+    assert(sInferred.form1099Ints.length === 2 && sInferred.form1099Ints.reduce((a, r) => a + r.box1InterestCents, 0) === 25_000, `inferred account must not erase original in submit (${fs})`);
+    cases += 4;
+
+    const i1111Alice = mkInt("1a", 10_000, { acct: "1111", recip: "Alice Smith" });
+    const i1111CommaCorr = mkInt("1ac", 15_000, { acct: "1111", recip: "Smith, Alice", corr: true });
+    const i1111BobCorr = mkInt("1bc", 15_000, { acct: "1111", recip: "Bob Smith", corr: true });
+    const dRecip = runDraftSeq(fs, [{ form1099Ints: [i1111] }, { form1099Ints: [i1111Alice] }, { form1099Ints: [i1111CommaCorr] }]);
+    const sRecip = runSubmitInts(fs, [[i1111], [i1111Alice], [i1111CommaCorr]]);
+    assert(dRecip.form1099Ints.length === 1 && dRecip.form1099Ints[0]?.box1InterestCents === 15_000, `equivalent recipient supersession draft failed (${fs})`);
+    assert(sRecip.form1099Ints.length === 1 && sRecip.form1099Ints[0]?.box1InterestCents === 15_000, `equivalent recipient supersession submit failed (${fs})`);
+    const dDiffRecip = runDraftSeq(fs, [{ form1099Ints: [i1111] }, { form1099Ints: [i1111Alice] }, { form1099Ints: [i1111BobCorr] }]);
+    assert(dDiffRecip.form1099Ints.length === 2 && dDiffRecip.form1099Ints.reduce((a, r) => a + r.box1InterestCents, 0) === 25_000, `distinct recipient veto failed (${fs})`);
+    cases += 3;
+
+    const iBobOwnerless = mkInt("bo", 10_000, { acct: "1111", recip: "Bob Smith" });
+    const iBobSpouse = mkInt("bs", 10_000, { acct: "1111", recip: "Bob Smith", owner: "spouse" });
+    for (const order of perms([[iBobOwnerless], [iBobSpouse]])) {
       const d = runDraftSeq(fs, order.map((form1099Ints) => ({ form1099Ints: [...form1099Ints] })));
       const s = runSubmitInts(fs, order);
-      assert(d.form1099Ints.length === 1 && d.form1099Ints[0]?.box1InterestCents === 15_000, `enriched supersession draft failed (${fs})`);
-      assert(s.form1099Ints.length === 1 && s.form1099Ints[0]?.box1InterestCents === 15_000, `enriched supersession submit failed (${fs})`);
+      assert(d.form1099Ints.length === 1 && d.form1099Ints[0]?.owner === "spouse", `ownerless->spouse draft failed (${fs})`);
+      assert(s.form1099Ints.length === 1 && s.form1099Ints[0]?.owner === "spouse", `ownerless->spouse submit failed (${fs})`);
       cases += 2;
     }
+
+    const conflictMerge = mergeReconciledWithDraft(
+      TaxReturnInputSchema.parse({ ...baseDraft(fs), form1099Ints: [iSpouse] }),
+      emptyReconciled({ form1099Ints: [iJoint] }),
+      "primary",
+    );
+    assert(conflictMerge.records.form1099Ints.length === 2 && conflictMerge.ownerConflicts.length === 1, `conflicting owner warning missing (${fs})`);
+    cases += 1;
+
+    const iBobJointCorr = mkInt("bjc", 15_000, { acct: "1111", recip: "Bob Smith", owner: "joint", hint: "joint", corr: true });
+    for (const order of perms([[iBobSpouse], [iBobJointCorr]])) {
+      const d = runDraftSeq(fs, order.map((form1099Ints) => ({ form1099Ints: [...form1099Ints] })));
+      const s = runSubmitInts(fs, order);
+      assert(d.form1099Ints.length === 1 && d.form1099Ints[0]?.box1InterestCents === 15_000 && d.form1099Ints[0]?.owner === "joint", `joint upgrade draft failed (${fs})`);
+      assert(s.form1099Ints.length === 1 && s.form1099Ints[0]?.box1InterestCents === 15_000 && s.form1099Ints[0]?.owner === "joint", `joint upgrade submit failed (${fs})`);
+      cases += 2;
+    }
+    const iBobSpouseHinted = mkInt("bsh", 10_000, { acct: "1111", recip: "Bob Smith", owner: "spouse", hint: "spouse" });
+    const dHintGuard = runDraftSeq(fs, [{ form1099Ints: [iBobSpouseHinted] }, { form1099Ints: [iBobJointCorr] }]);
+    assert(dHintGuard.form1099Ints.length === 2, `explicit spouse hint guard failed (${fs})`);
+    const dNoRecipGuard = runDraftSeq(fs, [{ form1099Ints: [iSpouse] }, { form1099Ints: [mkInt("jc", 15_000, { acct: "3333", owner: "joint", hint: "joint", corr: true })] }]);
+    assert(dNoRecipGuard.form1099Ints.length === 2, `missing recipient joint guard failed (${fs})`);
+    cases += 2;
 
     const w2Triple = [
       { w2s: [mkW2("wp", 8_000_000, { owner: "primary", acct: "1111" })] },

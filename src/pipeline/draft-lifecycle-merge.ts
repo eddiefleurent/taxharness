@@ -24,6 +24,7 @@ import { demotePriorCorrectedLifecycles, draftRecordParty } from "./corrected-su
 import { isTokenizedAccountId } from "./dedupe-lots.js";
 import type { CompatibleIdentity } from "./dedupe-record-merge.js";
 import { pairSameAmountCorrections } from "./draft-same-amount-match.js";
+import { canonicalRecipientName } from "./owner.js";
 import type { FlowWork } from "./same-amount-flow-match.js";
 import { type RecordLifecycleMeta, type RecordLifecycles, reconcileKind } from "./statement-lifecycle.js";
 import { normalizeLifecycleParty } from "./statement-scope.js";
@@ -59,7 +60,15 @@ interface CrossBatchReconcileResult<T> {
   warnings: IngestPipelineResult["importWarnings"];
 }
 
-const DEDUP_IGNORED_FIELDS = new Set(["id", "accountId", "accountLast4", "recipientName", "ownerHint", "corrected"]);
+const DEDUP_IGNORED_FIELDS = new Set([
+  "id",
+  "accountId",
+  "accountLast4",
+  "accountLast4Inferred",
+  "recipientName",
+  "ownerHint",
+  "corrected",
+]);
 
 const MASKED_TOKEN_PREFIX = /^\*+(?=[<[])/;
 const PLACEHOLDER_ACCOUNT_LABELS = new Set(["unknown", "n/a", "na", "none", "redacted", "missing", "unassigned", "-"]);
@@ -129,22 +138,28 @@ function normalizedAccountIdentity(record: unknown): string | undefined {
 
 function normalizedRecipientIdentity(record: unknown): string | undefined {
   if (!isRecord(record)) return undefined;
-  return strProp(record, "recipientName")?.replace(/\s+/g, " ").toLowerCase();
+  const raw = strProp(record, "recipientName");
+  return raw ? canonicalRecipientName(raw) : undefined;
 }
 
 export function extractRecordIdentity(record: unknown): CompatibleIdentity {
   return { accountLast4: normalizedAccountIdentity(record), recipientName: normalizedRecipientIdentity(record) };
 }
 
+function printedAccountLast4(record: object): string | undefined {
+  if (isRecord(record) && record.accountLast4Inferred === true) return undefined;
+  return strProp(record, "accountLast4");
+}
+
 function accountOfDraftRecord(record: object, kind: LifecycleDraftKind): string | null {
   if (kind === "scheduleK1s") {
     const ein = strProp(record, "ein");
-    return (ein ? ein.replace(/\D/g, "").slice(-4) || ein : undefined) ?? strProp(record, "accountLast4") ?? null;
+    return (ein ? ein.replace(/\D/g, "").slice(-4) || ein : undefined) ?? printedAccountLast4(record) ?? null;
   }
   if (kind === "capitalLots")
-    return (strProp(record, "accountLast4") ?? strProp(record, "accountId"))?.replace(MASKED_TOKEN_PREFIX, "") ?? null;
-  if (kind === "form1095As") return strProp(record, "policyNumber") ?? strProp(record, "accountLast4") ?? null;
-  return strProp(record, "accountLast4") ?? null;
+    return (printedAccountLast4(record) ?? strProp(record, "accountId"))?.replace(MASKED_TOKEN_PREFIX, "") ?? null;
+  if (kind === "form1095As") return strProp(record, "policyNumber") ?? printedAccountLast4(record) ?? null;
+  return printedAccountLast4(record) ?? null;
 }
 
 function ownerHintOfDraftRecord(record: object): "primary" | "spouse" | "joint" | null {
@@ -167,7 +182,8 @@ function lifecycleMetaFor(
   source?: PdfSource,
 ): RecordLifecycleMeta {
   const account = accountOfDraftRecord(record, kind);
-  const recipient = strProp(record, "recipientName")?.replace(/\s+/g, " ").toLowerCase() ?? null;
+  const rawRecipient = strProp(record, "recipientName");
+  const recipient = rawRecipient ? canonicalRecipientName(rawRecipient) : null;
   const ownerHint = ownerHintOfDraftRecord(record);
   const broker = kind === "capitalLots" ? normalizeLifecycleParty(strProp(record, "broker") ?? "") : "";
   const statementKey =

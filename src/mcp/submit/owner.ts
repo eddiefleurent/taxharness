@@ -1,3 +1,4 @@
+import { type OwnerConflictMatch, ownerConflictWarningMessage } from "../../pipeline/dedupe-record-owner.js";
 import {
   matchedJointCapableOwner,
   resolveIndividualOwner,
@@ -129,4 +130,28 @@ export function reportOwnerConflict(state: DocState, conflict: OwnerConflictNoti
   const { pageNumber, pathDigest } = state;
   state.findings.push({ code: "owner_conflict", message: conflict.message, path: conflict.path, pathDigest, pageNumber });
   warnings?.push({ code: "owner_conflict", message: conflict.message, path: conflict.path, pathDigest, pageNumber });
+}
+
+export function reportMergedOwnerConflicts(
+  conflicts: ReadonlyArray<OwnerConflictMatch<unknown> & { kind: string }>,
+  docStates: readonly DocState[],
+  targetOf: ReadonlyMap<object, object>,
+  allFindings: Finding[],
+  warningsList: Finding[],
+): void {
+  for (const conflict of conflicts) {
+    const message = ownerConflictWarningMessage(conflict.kind, conflict);
+    const docIndex = docStates.findIndex((state) =>
+      state.extracted.some((item) => item === conflict.record || targetOf.get(item) === conflict.record),
+    );
+    const state = docIndex >= 0 ? docStates[docIndex] : undefined;
+    const finding: Finding = {
+      code: "owner_conflict",
+      message,
+      ...(state ? { pathDigest: state.pathDigest, pageNumber: state.pageNumber } : {}),
+    };
+    if (state) state.findings.push(finding);
+    allFindings.push(finding);
+    warningsList.push(finding);
+  }
 }

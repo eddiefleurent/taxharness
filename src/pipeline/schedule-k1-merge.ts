@@ -74,6 +74,7 @@ export function mergeScheduleK1Records<T extends { id: string }>(
     enriched: merged.enriched,
     keptIncoming: reconciled.keptIncoming,
     skippedRecords: merged.skippedRecords,
+    ownerConflicts: merged.ownerConflicts,
     supersededExisting: reconciled.supersededExisting,
     supersededIncoming: reconciled.supersededIncoming,
     warnings: reconciled.warnings,

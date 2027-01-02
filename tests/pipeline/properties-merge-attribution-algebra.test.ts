@@ -156,16 +156,24 @@ describe("merge, masked-account, supersession, and owner-attribution algebra", (
         }
       }
 
-      for (const order of [
-        [{ form1099Ints: [intEmpty] }, { form1099Ints: [int1111] }, { form1099Ints: [int1111Corr] }],
+      const printedOrder = await submitSequence(
+        filingStatus,
         [{ form1099Ints: [int1111] }, { form1099Ints: [intEmpty] }, { form1099Ints: [int1111Corr] }],
-      ]) {
-        const finalDraft = await submitSequence(filingStatus, order, false);
-        const parsed = TaxReturnInputSchema.parse(finalDraft);
-        expect(parsed.form1099Ints).toHaveLength(1);
-        expect(parsed.form1099Ints[0]?.box1InterestCents).toBe(15_000);
-        expect(parsed.form1099Ints[0]?.corrected).toBe(true);
-      }
+        false,
+      );
+      const parsedPrinted = TaxReturnInputSchema.parse(printedOrder);
+      expect(parsedPrinted.form1099Ints).toHaveLength(1);
+      expect(parsedPrinted.form1099Ints[0]?.box1InterestCents).toBe(15_000);
+      expect(parsedPrinted.form1099Ints[0]?.corrected).toBe(true);
+
+      const inferredOrder = await submitSequence(
+        filingStatus,
+        [{ form1099Ints: [intEmpty] }, { form1099Ints: [int1111] }, { form1099Ints: [int1111Corr] }],
+        false,
+      );
+      const parsedInferred = TaxReturnInputSchema.parse(inferredOrder);
+      expect(parsedInferred.form1099Ints).toHaveLength(2);
+      expect(parsedInferred.form1099Ints.reduce((sum, r) => sum + r.box1InterestCents, 0)).toBe(25_000);
 
       const replayOnce = await submitSequence(filingStatus, [{ form1099Ints: [int1111, int2222] }], false);
       const replayTwice = await submitSequence(
@@ -485,5 +493,96 @@ describe("merge, masked-account, supersession, and owner-attribution algebra", (
       ),
       { numRuns: 30 },
     );
+  });
+
+  it("handles equivalent enriched names, ownerless-to-spouse resubmission, conflicting owner hints, and joint-upgrade corrections", async () => {
+    const equivDraft = await submitSequence(
+      "mfj",
+      [
+        { form1099Ints: [{ payer: "Chase Bank", box1InterestCents: 10_000, accountLast4: "1111" }] },
+        { form1099Ints: [{ payer: "Chase Bank", box1InterestCents: 10_000, accountLast4: "1111", recipientName: "Alice Smith" }] },
+        {
+          form1099Ints: [
+            { payer: "Chase Bank", box1InterestCents: 15_000, accountLast4: "1111", recipientName: "Smith, Alice", corrected: true },
+          ],
+        },
+      ],
+      false,
+    );
+    const parsedEquiv = TaxReturnInputSchema.parse(equivDraft);
+    expect(parsedEquiv.form1099Ints).toHaveLength(1);
+    expect(parsedEquiv.form1099Ints[0]?.box1InterestCents).toBe(15_000);
+
+    const submit = (documents: Record<string, unknown>[], draft?: unknown, hints = false) =>
+      dispatchLocalSubmitExtraction({
+        taxYear: 2025,
+        filingStatus: "mfj",
+        state: "none",
+        ...(hints ? HINTS : {}),
+        ...(draft ? { draft } : {}),
+        documents,
+      });
+    const ownerlessRow = { payer: "Chase Bank", box1InterestCents: 10_000, accountLast4: "1111", recipientName: "Bob Smith" };
+    const first = parseBody(await submit([{ form1099Ints: [ownerlessRow] }]));
+    const second = parseBody(await submit([{ form1099Ints: [ownerlessRow] }], first.draft, true));
+    const attributed = TaxReturnInputSchema.parse(second.draft);
+    expect(attributed.form1099Ints).toHaveLength(1);
+    expect(attributed.form1099Ints[0]?.owner).toBe("spouse");
+
+    const lotRow = {
+      source: "1099-b",
+      broker: "Schwab",
+      description: "AAPL",
+      term: "long",
+      covered: true,
+      dateAcquired: "2024-01-01",
+      dateSold: "2025-06-01",
+      proceedsCents: 150_000,
+      costBasisCents: 100_000,
+      washSaleDisallowedCents: 0,
+      accountId: "ACC-1111",
+      recipientName: "Bob Smith",
+    };
+    const lotDocId = `taxharness-pdf-v1:1:${"e".repeat(64)}`;
+    const lotFirst = parseBody(await submit([{ documentId: lotDocId, pageNumber: 1, capitalLots: [lotRow] }]));
+    const lotSecond = parseBody(await submit([{ documentId: lotDocId, pageNumber: 1, capitalLots: [lotRow] }], lotFirst.draft, true));
+    const attributedLot = TaxReturnInputSchema.parse(lotSecond.draft);
+    expect(attributedLot.capitalLots).toHaveLength(1);
+    expect(attributedLot.capitalLots[0]?.owner).toBe("spouse");
+
+    const spouseFirst = parseBody(
+      await submit([{ form1099Ints: [{ payer: "Chase Bank", box1InterestCents: 10_000, accountLast4: "3333", ownerHint: "spouse" }] }]),
+    );
+    const jointConflict = parseBody(
+      await submit(
+        [{ form1099Ints: [{ payer: "Chase Bank", box1InterestCents: 10_000, accountLast4: "3333", ownerHint: "joint" }] }],
+        spouseFirst.draft,
+      ),
+    );
+    expect((jointConflict.needs_review as Array<{ code: string }>).some((f) => f.code === "owner_conflict")).toBe(true);
+
+    const jointUpgrade = await submitSequence(
+      "mfj",
+      [
+        { form1099Ints: [{ payerOrEmployerName: "Chase Bank", box1Interest: "100.00", accountLast4: "1111", recipientName: "Bob Smith" }] },
+        {
+          form1099Ints: [
+            {
+              payerOrEmployerName: "Chase Bank",
+              box1Interest: "150.00",
+              accountLast4: "1111",
+              recipientName: "Bob Smith",
+              ownerHint: "joint",
+              corrected: true,
+            },
+          ],
+        },
+      ],
+      true,
+    );
+    const parsedUpgrade = TaxReturnInputSchema.parse(jointUpgrade);
+    expect(parsedUpgrade.form1099Ints).toHaveLength(1);
+    expect(parsedUpgrade.form1099Ints[0]?.box1InterestCents).toBe(15_000);
+    expect(parsedUpgrade.form1099Ints[0]?.owner).toBe("joint");
   });
 });
