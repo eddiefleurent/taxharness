@@ -68,6 +68,17 @@ const MD_502X_FILING_STATUS: Record<ResolvedFilingStatus, string> = {
 
 export const MD_502X_FORM_PAGE_INDICES = [0, 1, 2, 3] as const;
 
+export const MD_502X_2026_MARYLAND_TAX_CORRECTED_FIELD = "Text Field 376";
+
+const MD_502X_2026_ROWS: Record<keyof typeof MD_502X_ROWS, ColumnTriple> = {
+  ...MD_502X_ROWS,
+  estimatedPayments: ["Text Field 382", "Text Field 381", "Text Field 380"],
+};
+
+export function md502XRowsForYear(taxYear: number): Record<keyof typeof MD_502X_ROWS, ColumnTriple> {
+  return taxYear >= 2026 ? MD_502X_2026_ROWS : MD_502X_ROWS;
+}
+
 type Md502XColumn = Record<keyof typeof MD_502X_ROWS | "marylandTax", number>;
 
 const wholeCents = roundToWholeDollarsCents;
@@ -150,20 +161,24 @@ export function mapMd502XFields(
   report: AmendmentReport,
 ): FormFieldValues {
   const F = MD_502X_FIELDS;
+  const rows = md502XRowsForYear(input.taxYear);
   const original = md502XColumn(beforeState, before);
   const corrected = md502XColumn(afterState, after);
   const text: Record<string, string> = {};
   const originalByRow = new Map<string, number>(Object.entries(original));
   const correctedByRow = new Map<string, number>(Object.entries(corrected));
-  for (const [rowKey, [fa, fb, fc]] of Object.entries(MD_502X_ROWS)) {
+  for (const [rowKey, [fa, fb, fc]] of Object.entries(rows)) {
     const [a, b, c] = columnText(originalByRow.get(rowKey) ?? 0, correctedByRow.get(rowKey) ?? 0);
     text[fa] = a;
     text[fb] = b;
     text[fc] = c;
   }
-  const [taxA, taxB] = columnText(original.marylandTax, corrected.marylandTax);
+  const [taxA, taxB, taxC] = columnText(original.marylandTax, corrected.marylandTax);
   text[F.marylandTaxOriginal] = taxA;
   text[F.marylandTaxChange] = taxB;
+  if (input.taxYear >= 2026) {
+    text[MD_502X_2026_MARYLAND_TAX_CORRECTED_FIELD] = taxC;
+  }
   const line14 = wholeCents(corrected.totalWithContributions);
   const line21 = wholeCents(corrected.totalPayments);
   const line22 = Math.max(0, sumSafeCents([line14, -line21]));
@@ -192,9 +207,14 @@ export function mapMd502XFields(
     [F.blindYou]: input.primaryBlind === true,
     [F.blindSpouse]: joint && input.spouseBlind === true,
   };
-  const warnings = [
-    `MD_502X_LINE10_CORRECTED_MANUAL: The official 2025 Form 502X template shares one field between Line 10 and Line 10a Column C; enter the corrected Maryland tax of $${wholeDollarDigits(corrected.marylandTax)} on Line 10, Column C by hand before filing.`,
-    "MD_502X_ORIGINAL_FILING_STATUS: Only the Amended filing-status column is marked on this Form 502X export; mark the Original column to match the return as originally filed.",
-  ];
+  const warnings =
+    input.taxYear >= 2026
+      ? [
+          "MD_502X_ORIGINAL_FILING_STATUS: Only the Amended filing-status column is marked on this Form 502X export; mark the Original column to match the return as originally filed.",
+        ]
+      : [
+          `MD_502X_LINE10_CORRECTED_MANUAL: The official 2025 Form 502X template shares one field between Line 10 and Line 10a Column C; enter the corrected Maryland tax of $${wholeDollarDigits(corrected.marylandTax)} on Line 10, Column C by hand before filing.`,
+          "MD_502X_ORIGINAL_FILING_STATUS: Only the Amended filing-status column is marked on this Form 502X export; mark the Original column to match the return as originally filed.",
+        ];
   return { text, checkboxes, warnings };
 }
