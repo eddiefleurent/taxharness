@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
+import type { Plugin, PluginOption } from "vite";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   checkBundleBudget,
@@ -13,6 +14,7 @@ import {
   WORKSPACE_CHUNK_RAW_BUDGET_BYTES,
 } from "../../scripts/verify/check-bundle-budget.js";
 import { CALCULATED_STATES } from "../../src/tax/states/registry.js";
+import viteConfig from "../../vite.config.js";
 
 const ROOT = process.cwd();
 const HEAVY_PARSER_BASENAMES = ["broker-csv.ts", "excel.ts", "txf.ts", "zip.ts", "xlsx.ts", "xls-biff8.ts", "cfb.ts"] as const;
@@ -313,5 +315,81 @@ describe("workspace production bundle boundary", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+function flattenPlugins(options: readonly PluginOption[]): PluginOption[] {
+  const out: PluginOption[] = [];
+  for (const item of options) {
+    if (Array.isArray(item)) out.push(...flattenPlugins(item));
+    else out.push(item);
+  }
+  return out;
+}
+
+function getStripBrowserZodTransform() {
+  const plugins = flattenPlugins(viteConfig.plugins ?? []);
+  const plugin = plugins.find(
+    (entry): entry is Plugin =>
+      typeof entry === "object" && entry !== null && "name" in entry && entry.name === "strip-browser-zod-json-schema",
+  );
+  if (!plugin?.transform) throw new Error("expected strip-browser-zod-json-schema transform hook");
+  return typeof plugin.transform === "function" ? plugin.transform : plugin.transform.handler;
+}
+
+describe("strip-browser-zod-json-schema plugin", () => {
+  it("preserves exact line numbers when stripping multiline .describe() calls", () => {
+    const transform = getStripBrowserZodTransform();
+    const input = [
+      "export const ExampleSchema = z.object({",
+      '  single: z.string().describe("short single-line description"),',
+      "  multiDouble: z.number().describe(",
+      '    "first line of description",',
+      "  ),",
+      "  multiSingle: z.boolean()",
+      "    .describe(",
+      "      'single-quoted multiline description'",
+      "    ),",
+      "  multiConst: z.string().describe(",
+      "    SOME_DESCRIPTION_CONST,",
+      "  ),",
+      "  afterAll: z.string(),",
+      "});",
+      "export const sentinel = afterAll;",
+    ].join("\n");
+    const result = Reflect.apply(transform, {} as ThisParameterType<typeof transform>, [input, "/repo/src/tax/core/schemas-example.ts"]);
+    expect(result).not.toBeNull();
+    if (!result || typeof result === "string") throw new Error("expected transform result object");
+    const output = result.code;
+    if (typeof output !== "string") throw new Error("expected transformed code string");
+
+    expect(output).not.toContain(".describe(");
+    expect(output).not.toContain("short single-line description");
+    expect(output).not.toContain("first line of description");
+    expect(output).not.toContain("single-quoted multiline description");
+    expect(output).not.toContain("SOME_DESCRIPTION_CONST");
+
+    const inputLines = input.split("\n");
+    const outputLines = output.split("\n");
+    expect(outputLines.length).toBe(inputLines.length);
+    for (const marker of ["  afterAll: z.string(),", "});", "export const sentinel = afterAll;"]) {
+      expect(outputLines.indexOf(marker)).toBe(inputLines.indexOf(marker));
+    }
+
+    const crlfInput = input.replaceAll("\n", "\r\n");
+    const crlfResult = Reflect.apply(transform, {} as ThisParameterType<typeof transform>, [
+      crlfInput,
+      "/repo/src/tax/core/warning-readiness-policy.ts",
+    ]);
+    if (!crlfResult || typeof crlfResult === "string" || typeof crlfResult.code !== "string") {
+      throw new Error("expected CRLF transform result code");
+    }
+    const crlfInputLines = crlfInput.split("\r\n");
+    const crlfOutputLines = crlfResult.code.split("\r\n");
+    expect(crlfOutputLines.length).toBe(crlfInputLines.length);
+    expect(crlfOutputLines.indexOf("export const sentinel = afterAll;")).toBe(crlfInputLines.indexOf("export const sentinel = afterAll;"));
+
+    const untouched = Reflect.apply(transform, {} as ThisParameterType<typeof transform>, [input, "/repo/src/tax/engine.ts"]);
+    expect(untouched).toBeNull();
   });
 });

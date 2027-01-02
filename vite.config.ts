@@ -139,7 +139,7 @@ function stripBrowserZodJsonSchemaPlugin(): Plugin {
     transform(code, id) {
       const cleanId = id.split("?", 1)[0]?.replaceAll("\\", "/") ?? "";
       if (!BROWSER_ZOD_DESCRIBE_MODULE_PATTERN.test(cleanId)) return null;
-      const stripped = code.replace(ZOD_LITERAL_DESCRIBE_PATTERN, "");
+      const stripped = code.replace(ZOD_LITERAL_DESCRIBE_PATTERN, (match) => match.replace(/[^\r\n]/g, ""));
       return stripped === code ? null : { code: stripped, map: null };
     },
   };
