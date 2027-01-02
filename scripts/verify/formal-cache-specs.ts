@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { type FormalCacheSpec, withFormalCache } from "./formal-cache.js";
 
@@ -26,6 +27,12 @@ export function isFormalCheckPassing(result: Pick<CacheableCheckResult, "name" |
   return result.exitCode === 0 && result.signal === null && !hasDisallowedRetryOutput(result);
 }
 
+function resolvePythonVersion(pythonPath: string): string {
+  const result = spawnSync(pythonPath, ["-c", "import sys; print(sys.version)"], { encoding: "utf8" });
+  const version = result.status === 0 && typeof result.stdout === "string" ? result.stdout.trim() : "";
+  return version.length > 0 ? version : "unknown";
+}
+
 export function formalZ3CacheMap(formalDir: string, pythonPath: string): Record<string, Omit<FormalCacheSpec, "name" | "cwd">> {
   const formal = (file: string) => path.join(formalDir, file);
   const commonConfig = ["tsconfig.json", "package.json", "bun.lock"];
@@ -33,7 +40,12 @@ export function formalZ3CacheMap(formalDir: string, pythonPath: string): Record<
     pythonPath.includes("/") || pythonPath.includes(path.sep)
       ? path.relative(process.cwd(), path.resolve(pythonPath)).split(path.sep).join("/")
       : pythonPath;
-  const z3Pins = { z3Version: process.env.Z3_SOLVER_VERSION ?? "local", pythonPath: normalizedPython, retryPolicy: "zero" };
+  const z3Pins = {
+    z3Version: process.env.Z3_SOLVER_VERSION ?? "local",
+    pythonPath: normalizedPython,
+    pythonVersion: resolvePythonVersion(pythonPath),
+    retryPolicy: "zero",
+  };
   return {
     "tax-z3": {
       extraInputs: [
