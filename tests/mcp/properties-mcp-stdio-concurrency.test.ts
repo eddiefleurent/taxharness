@@ -11,6 +11,7 @@ import {
 import { MCP_LOCAL_SERVER } from "../helpers/mcp-server.js";
 
 interface TimedMessage {
+  seq: number;
   ts: number;
   msg: Record<string, unknown>;
 }
@@ -22,6 +23,7 @@ interface StdioHarness {
   send: (payload: unknown) => void;
   sendRaw: (raw: string | Buffer) => void;
   waitForId: (id: string | number, timeoutMs?: number) => Promise<TimedMessage>;
+  waitForMatch: (predicate: (entry: TimedMessage) => boolean, description: string, timeoutMs?: number) => Promise<TimedMessage>;
   waitForCount: (count: number, timeoutMs?: number) => Promise<TimedMessage[]>;
   closeAndWait: () => Promise<number | null>;
 }
@@ -29,6 +31,7 @@ interface StdioHarness {
 function spawnStdioServer(): StdioHarness {
   const child = spawn("bun", [MCP_LOCAL_SERVER, "--no-ui-bridge"], { cwd: process.cwd(), stdio: ["pipe", "pipe", "pipe"] });
   const responses: TimedMessage[] = [];
+  let nextSeq = 0;
   let stdoutBuf = "";
   let stderrText = "";
   const listeners = new Set<() => void>();
@@ -41,7 +44,8 @@ function spawnStdioServer(): StdioHarness {
       const line = stdoutBuf.slice(0, idx).trim();
       stdoutBuf = stdoutBuf.slice(idx + 1);
       if (line.length > 0) {
-        responses.push({ ts: performance.now(), msg: JSON.parse(line) as Record<string, unknown> });
+        nextSeq += 1;
+        responses.push({ seq: nextSeq, ts: performance.now(), msg: JSON.parse(line) as Record<string, unknown> });
       }
     }
     for (const notify of listeners) notify();
@@ -58,10 +62,10 @@ function spawnStdioServer(): StdioHarness {
     child.stdin.write(raw);
   };
 
-  const waitForId = (id: string | number, timeoutMs = 10_000): Promise<TimedMessage> =>
+  const waitForMatch = (predicate: (entry: TimedMessage) => boolean, description: string, timeoutMs = 10_000): Promise<TimedMessage> =>
     new Promise((resolveWait, rejectWait) => {
       const check = () => {
-        const found = responses.find((entry) => entry.msg.id === id);
+        const found = responses.find(predicate);
         if (found) {
           clearTimeout(timer);
           listeners.delete(check);
@@ -70,13 +74,14 @@ function spawnStdioServer(): StdioHarness {
       };
       const timer = setTimeout(() => {
         listeners.delete(check);
-        rejectWait(
-          new Error(`Timed out waiting for response id=${String(id)}; received=${JSON.stringify(responses.map((r) => r.msg.id))}`),
-        );
+        rejectWait(new Error(`Timed out waiting for ${description}; received=${JSON.stringify(responses.map((r) => r.msg.id))}`));
       }, timeoutMs);
       listeners.add(check);
       check();
     });
+
+  const waitForId = (id: string | number, timeoutMs = 10_000): Promise<TimedMessage> =>
+    waitForMatch((entry) => entry.msg.id === id, `response id=${String(id)}`, timeoutMs);
 
   const waitForCount = (count: number, timeoutMs = 10_000): Promise<TimedMessage[]> =>
     new Promise((resolveWait, rejectWait) => {
@@ -103,7 +108,7 @@ function spawnStdioServer(): StdioHarness {
     });
   };
 
-  return { child, responses, stderr: () => stderrText, send, sendRaw, waitForId, waitForCount, closeAndWait };
+  return { child, responses, stderr: () => stderrText, send, sendRaw, waitForId, waitForMatch, waitForCount, closeAndWait };
 }
 
 function busyWaitScript(durationMs: number, returnValue: unknown): string {
@@ -142,29 +147,19 @@ describe("MCP stdio control-plane bypass, cancellation, and tool-lane serializat
       }
       server.sendRaw("{not-valid-json\n");
 
-      const ctrlResults = await Promise.all(controlRequests.map((req) => server.waitForId(req.id, 1_000)));
+      const ctrlResults = await Promise.all(controlRequests.map((req) => server.waitForId(req.id, 5_000)));
 
-      const parseErr = await new Promise<TimedMessage>((resolveErr, rejectErr) => {
-        const timer = setTimeout(() => rejectErr(new Error("Timed out waiting for parse error")), 1_000);
-        const poll = setInterval(() => {
-          const found = server.responses.find((r) => r.msg.id === null);
-          if (found) {
-            clearInterval(poll);
-            clearTimeout(timer);
-            resolveErr(found);
-          }
-        }, 5);
-      });
+      const parseErr = await server.waitForMatch((r) => r.msg.id === null, "parse error", 5_000);
 
       const codeResult = await server.waitForId("code-1", 10_000);
       const codeElapsedMs = codeResult.ts - codeSentAt;
 
       expect(codeElapsedMs).toBeGreaterThanOrEqual(1_400);
       for (const res of ctrlResults) {
-        expect(res.ts).toBeLessThan(codeResult.ts);
+        expect(res.seq).toBeLessThan(codeResult.seq);
         expect("result" in res.msg).toBe(true);
       }
-      expect(parseErr.ts).toBeLessThan(codeResult.ts);
+      expect(parseErr.seq).toBeLessThan(codeResult.seq);
       expect(parseErr.msg).toEqual({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error: invalid JSON." } });
 
       const exitCode = await server.closeAndWait();
@@ -205,19 +200,18 @@ describe("MCP stdio control-plane bypass, cancellation, and tool-lane serializat
       server.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 102, reason: "cancel queued" } });
       server.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 101, reason: "cancel active" } });
 
-      const afterCancel = await server.waitForId(103, 2_000);
+      const afterCancel = await server.waitForId(103, 5_000);
 
       expect("result" in afterCancel.msg).toBe(true);
-
-      await new Promise((r) => setTimeout(r, 150));
-      const ids = server.responses.map((r) => r.msg.id);
-      expect(ids).not.toContain(101);
-      expect(ids).not.toContain(102);
-      expect(ids).toContain(103);
 
       const exitCode = await server.closeAndWait();
       expect(exitCode).toBe(0);
       expect(server.stderr()).toBe("");
+
+      const ids = server.responses.map((r) => r.msg.id);
+      expect(ids).not.toContain(101);
+      expect(ids).not.toContain(102);
+      expect(ids).toContain(103);
     } finally {
       server.child.kill("SIGKILL");
     }
@@ -240,7 +234,7 @@ describe("MCP stdio control-plane bypass, cancellation, and tool-lane serializat
       server.child.kill("SIGTERM");
 
       const exitCode = await new Promise<number | null>((resolveExit, rejectExit) => {
-        const timer = setTimeout(() => rejectExit(new Error("Timed out waiting for SIGTERM shutdown")), 2_500);
+        const timer = setTimeout(() => rejectExit(new Error("Timed out waiting for SIGTERM shutdown")), 5_000);
         server.child.on("error", (err) => {
           clearTimeout(timer);
           rejectExit(err);

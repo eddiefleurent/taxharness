@@ -47,6 +47,31 @@ export const OH_SCHEDULE_FIELDS = {
 
 type FieldPair = readonly [string, string];
 const F = OH_SCHEDULE_FIELDS;
+const schedule2026: Readonly<Record<string, string>> = {
+  [F.schedATotalAdditions]: "SchedA_L13",
+  [F.schedABusinessDeduction]: "SchedA_L16",
+  [F.schedARefunds]: "SchedA_L18",
+  [F.schedASocialSecurity]: "SchedA_L19",
+  [F.schedAFederalInterest]: "SchedA_L29",
+  [F.schedAMedical]: "SchedA_L47",
+  [F.schedATotalDeductions]: "SchedA_L50",
+  [F.schedCExemptionCredit]: "SchedC_L8",
+  [F.schedCFirstCreditsTotal]: "SchedC_L9",
+  [F.schedCTaxLessCredits]: "SchedC_L10",
+  [F.schedCJointCredit]: "SchedC_L11",
+  [F.schedCEarnedIncomeCredit]: "SchedC_L12",
+  [F.schedCAdditionalCreditsTotal]: "SchedC_L35",
+  [F.schedCTaxLessAdditional]: "SchedC_L36",
+  [F.schedCNonresidentCredit]: "SchedC_L37",
+  [F.schedCResidentCredit]: "SchedC_L38",
+  [F.schedCTotalNonrefCredits]: "SchedC_L39",
+  [F.schedCTotalRefundable]: "SchedC_L46",
+};
+
+export function ohScheduleField2026(field: string): string {
+  return schedule2026[field] ?? field;
+}
+
 const w = wholeDollarDigits;
 const line = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
 const nonzero = (rows: ReadonlyArray<readonly [string, number]>): FieldPair[] =>
