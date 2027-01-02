@@ -9,6 +9,8 @@ import {
   serializeErrorMessage,
   serializeFromGuest,
 } from "./guest-bridge.js";
+import { GUEST_HARDENING_SOURCE } from "./guest-hardening-source.js";
+import { jsonExceedsDepth, jsonForGuest } from "./json-depth-guard.js";
 import {
   isHostStackOverflowError,
   isWasmMemoryTrap,
@@ -16,8 +18,10 @@ import {
   type RuntimeState,
   runtimeFailure,
   ScriptLimitError,
+  STACK_LIMIT_ERROR,
   safeDispose,
 } from "./sandbox-guards.js";
+import { MAX_NATIVE_DEPTH } from "./source-depth-guard.js";
 
 const MAX_TOOL_NAME_BYTES = 256;
 const MAX_SEARCH_ARG_BYTES = 2048;
@@ -44,6 +48,7 @@ export interface SandboxSession extends RuntimeState {
   logs: string[];
   calls: CallRecord[];
   finished: boolean;
+  abortError?: ScriptLimitError;
   droppedLogs: number;
   abort: (error: ScriptLimitError) => void;
   fatal: Promise<never>;
@@ -77,19 +82,20 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
   json.dispose();
   session.handles.push(parse);
   const bridge = installGuestBridge(ctx);
-  session.handles.push(bridge.serializeJson, bridge.formatLog, bridge.extractError);
+  session.handles.push(bridge.serializeJson, bridge.formatLog, bridge.extractError, bridge.makeStackError);
   session.bridge = bridge;
   const isDiscarded = () => session.discardModule;
   const runHostBridge = <T>(fn: () => T): { ok: true; value: T } | { ok: false } => {
-    if (session.discardModule) return { ok: false };
+    if (session.finished) return { ok: false };
     try {
-      return { ok: true, value: fn() };
+      const value = fn();
+      return session.finished ? { ok: false } : { ok: true, value };
     } catch (err) {
       if (isHostStackOverflowError(err)) {
         session.abort(new ScriptLimitError(runtimeFailure(session, err)));
         return { ok: false };
       }
-      if (err instanceof ScriptLimitError && session.discardModule) {
+      if (err instanceof ScriptLimitError && err.message === STACK_LIMIT_ERROR) {
         session.abort(err);
         return { ok: false };
       }
@@ -97,7 +103,10 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
     }
   };
   const toGuest = (value: unknown): QuickJSHandle => {
-    const text = ctx.newString(JSON.stringify(value ?? null));
+    const serialized = jsonForGuest(value ?? null);
+    if (serialized === undefined) throw new TypeError("Tool result cannot be serialized.");
+    if (jsonExceedsDepth(serialized, MAX_NATIVE_DEPTH)) throw new ScriptLimitError(STACK_LIMIT_ERROR);
+    const text = ctx.newString(serialized);
     let parsed: ReturnType<QuickJSContext["callFunction"]>;
     let hostStackOverflow = false;
     try {
@@ -117,10 +126,12 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
       if (session.finished || !promise.alive) return;
       let value: QuickJSHandle | undefined;
       let error: QuickJSHandle | undefined;
+      let exceedsDepth = false;
       try {
         try {
           value = outcome.ok ? toGuest(outcome.data) : undefined;
         } catch (err) {
+          exceedsDepth = err instanceof ScriptLimitError && err.message === STACK_LIMIT_ERROR;
           if (isHostStackOverflowError(err)) throw err;
           if (isWasmMemoryTrap(err) || memoryFull(session)) {
             session.memoryExhausted = true;
@@ -134,7 +145,9 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
           value = undefined;
         } else {
           error = outcome.ok
-            ? ctx.newError("Tool result is too large for the sandbox.")
+            ? exceedsDepth
+              ? ctx.unwrapResult(ctx.callFunction(bridge.makeStackError, ctx.undefined))
+              : ctx.newError("Tool result is too large for the sandbox.")
             : newGuestError(ctx, parse, outcome.error, outcome.details);
           promise.reject(error);
           safeDispose(error);
@@ -187,6 +200,10 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
       if (!argsBridge.ok) return;
       const argsResult = argsBridge.value;
       if (!argsResult.ok) {
+        if (argsResult.reason === "stack") {
+          session.abort(new ScriptLimitError(STACK_LIMIT_ERROR));
+          return;
+        }
         return rejectAsync(serializeErrorMessage("Tool input", argsResult.reason, maxCallArgsBytes));
       }
       args = argsResult.value;
@@ -226,6 +243,10 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
       if (!queryBridge.ok) return;
       const queryResult = queryBridge.value;
       if (!queryResult.ok) {
+        if (queryResult.reason === "stack") {
+          session.abort(new ScriptLimitError(STACK_LIMIT_ERROR));
+          return;
+        }
         return rejectAsync(serializeErrorMessage("Search query", queryResult.reason, MAX_SEARCH_ARG_BYTES));
       }
       query = queryResult.value;
@@ -238,6 +259,10 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
       if (!categoryBridge.ok) return;
       const categoryResult = categoryBridge.value;
       if (!categoryResult.ok) {
+        if (categoryResult.reason === "stack") {
+          session.abort(new ScriptLimitError(STACK_LIMIT_ERROR));
+          return;
+        }
         return rejectAsync(serializeErrorMessage("Search category", categoryResult.reason, MAX_SEARCH_ARG_BYTES));
       }
       category = categoryResult.value;
@@ -274,4 +299,10 @@ export function installHost(session: SandboxSession, host: CodeHost, limits: Hos
   ctx.setProp(ctx.global, "__taxharness", hostObject);
   for (const handle of [call, search, log, hostObject]) handle.dispose();
   ctx.unwrapResult(ctx.evalCode(PRELUDE, "taxharness-prelude.js")).dispose();
+  const hardening = ctx.unwrapResult(ctx.evalCode(GUEST_HARDENING_SOURCE, "taxharness-hardening.js"));
+  try {
+    ctx.unwrapResult(ctx.callFunction(hardening, ctx.undefined, bridge.makeStackError)).dispose();
+  } finally {
+    hardening.dispose();
+  }
 }
