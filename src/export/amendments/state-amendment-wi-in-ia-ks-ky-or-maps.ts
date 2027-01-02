@@ -16,6 +16,8 @@ import {
 
 export const WI_SCHEDULE_AR_2025_TEMPLATE_SHA256 = "dfbf3d55b7469e4c28b0f6cbb1ad1b5158e33eb1a208373f9bf97b2c2be06bce";
 export const IA_102_2025_TEMPLATE_SHA256 = "5b7e6a1aecf96d2bc8f4352256b9a4e8d1db7ef41caba505f6d5c7d6de3b0963";
+const IA_102_2026_TEMPLATE_SHA256 = "da8702e92f4870d53166ef6b8eadfe210b9407d36c6a9456a524027a054a077f";
+const IA_1040_2026_TEMPLATE_SHA256 = "25e5d3137d2e9eab4cbcf6f5c3119323b274288fcd46641db244d22d11d19042";
 const IA_102_FORM_PAGE_INDICES = [0, 1] as const;
 
 const RESIDENT_SHA256: Record<string, string> = {
@@ -238,7 +240,7 @@ export function planWiInIaKsKyOrAmendment({
         ia102Values,
         [IA_102_FIELDS.taxPeriod, IA_102_FIELDS.reasonCode, IA_102_FIELDS.explanation],
         [],
-        IA_102_2025_TEMPLATE_SHA256,
+        input.taxYear === 2026 ? IA_102_2026_TEMPLATE_SHA256 : IA_102_2025_TEMPLATE_SHA256,
         IA_102_FORM_PAGE_INDICES,
       ),
       makeEntry(
@@ -247,7 +249,7 @@ export function planWiInIaKsKyOrAmendment({
         v,
         [F.estimatedPayments, F.totalPayments, F.overpayment, A.previousRefunds, F.refund, F.amountDueBeforePenalty, F.totalAmountDue],
         [A.amendedCheckbox],
-        RESIDENT_SHA256.ia_1040 ?? "",
+        input.taxYear === 2026 ? IA_1040_2026_TEMPLATE_SHA256 : (RESIDENT_SHA256.ia_1040 ?? ""),
         [0, 1, 2, 3, 4, 5],
       ),
     ];
