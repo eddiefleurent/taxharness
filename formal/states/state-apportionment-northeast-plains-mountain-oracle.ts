@@ -25,7 +25,8 @@ import {
   type FormalCellExecutionRecord,
 } from "./state-oracle-math.js";
 import { requireFirstStateReturn } from "./state-oracle-rows.js";
-import { oracleCtBaseline, oracleMeBaseline } from "./state-ratio-and-ostc-oracle.js";
+import { oracleCtBaseline } from "./ct-published-tax.js";
+import { oracleMeBaseline } from "./state-ratio-and-ostc-oracle.js";
 
 export type NortheastPlainsMountainState =
   | "AR"
@@ -365,12 +366,13 @@ function verifyStateSpecificApportionmentCases(state: NortheastPlainsMountainSta
           w2s: [{ id: "w", owner: "primary", employer: "Co", state: "CT", box1WagesCents: 9_000_049, box2FedWithheldCents: 0, box17StateWithheldCents: 250_000 }],
           capitalLots: [{ id: "l", source: "1099-b", broker: "B", description: "Loss", term: "long", proceedsCents: 100_000, costBasisCents: 500_000 }],
         };
-        const expectedAtSource = oracleCtBaseline(bigLine(9_000_049, mode), taxYear, "single", mode);
+        const sourceCents = 9_000_049;
+        const expectedAtSource = oracleCtBaseline(taxYear === 2026 ? sourceCents : bigLine(sourceCents, mode), taxYear, "single", mode);
         const row = requireFirstStateReturn(calculateReturn({
           ...base,
-          partYearStates: [{ state: "CT", residency: "nonresident", stateSourceIncomeCents: 9_000_049 }],
+          partYearStates: [{ state: "CT", residency: "nonresident", stateSourceIncomeCents: sourceCents }],
         }));
-        assert.equal(row.taxableIncomeCents, expectedAtSource.taxable, `CT source>world taxable ${taxYear}/${mode}`);
+        assert.equal(row.taxableIncomeCents, bigLine(expectedAtSource.taxable, mode), `CT source>world taxable ${taxYear}/${mode}`);
         assert.equal(row.totalTaxCents, expectedAtSource.totalTax, `CT source>world tax ${taxYear}/${mode}`);
         assert.equal(hasWarningCode(row.warnings, "STATE_PART_YEAR_OUT_OF_STATE_LOSS_REVIEW"), true, `CT out-of-state loss warning ${taxYear}/${mode}`);
         checks++;

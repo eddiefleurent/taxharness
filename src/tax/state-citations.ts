@@ -4,6 +4,7 @@ import type { StateCode } from "./core/schemas.js";
 interface StateTaxStatute {
   statute: string;
   ostcStatute?: string;
+  publication?: string;
 }
 
 export const STATE_TAX_STATUTES: Record<FilingStateCode, StateTaxStatute> = {
@@ -61,6 +62,12 @@ export const STATE_TAX_STATUTES: Record<FilingStateCode, StateTaxStatute> = {
 };
 
 export function stateTaxStatutes(code: StateCode, taxYear?: number): StateTaxStatute | undefined {
+  if (code === "CT" && taxYear === 2026) {
+    return {
+      ...STATE_TAX_STATUTES.CT,
+      publication: "2026 Connecticut Income Tax Tables (https://portal.ct.gov/-/media/drs/forms/2026/income/2026-income-tax-tables.pdf)",
+    };
+  }
   if (code === "MT" && taxYear !== undefined && taxYear < 2024) {
     return { ...STATE_TAX_STATUTES.MT, statute: "Mont. Code Ann. § 15-30-2103" };
   }

@@ -6,6 +6,7 @@ import type { FilingStateCode, StateReturnResult } from "../../src/tax/states/ty
 import { dcBandStartCents, dcPublishedTaxCents } from "./dc-published-tax.js";
 export { dcTableCeilingDropCents } from "./dc-published-tax.js";
 import { nyBandStartCents, nyPublishedTaxCents } from "./ny-published-tax.js";
+import { CT_2026_TABLE_AUTHORITY, CT_2026_TABLE_CEILING_CENTS, ct2026TableIncreaseCents } from "./ct-published-tax.js";
 import { WI_TABLE_AUTHORITY, wiDeductionRowStartsCents, wiPublishedTaxCents } from "./wi-printed-tables-oracle.js";
 export interface StateCase {
   state: FilingStateCode;
@@ -314,7 +315,7 @@ export function ctBandStartCents(taxableCents: number): number {
   return taxableCents - (taxableCents % 5_000);
 }
 
-export function ctPublishedInitialTaxCents(taxYear: TaxYear, filingStatus: FilingStatus, taxableCents: number): number {
+function ctPublishedInitialTaxCents(taxYear: TaxYear, filingStatus: FilingStatus, taxableCents: number): number {
   if (taxableCents <= 0) return 0;
   const bounds = CT_PUBLISHED_TOPS[filingStatus];
   const rates = taxYear >= 2024
@@ -322,6 +323,21 @@ export function ctPublishedInitialTaxCents(taxYear: TaxYear, filingStatus: Filin
     : [30_000, 50_000, 55_000, 60_000, 65_000, 69_000, 69_900];
   if (taxableCents >= 10_200_000) return centsTax(progressiveMillionths(taxableCents, bounds, rates));
   return wholeDollarTax(progressiveMillionths(fiftyBandMidpointCents(taxableCents), bounds, rates));
+}
+
+export function ctLegacyTableCliffConfig(taxYear: TaxYear, filingStatus: FilingStatus) {
+  return {
+    statute: "Conn. Gen. Stat. § 12-700 and Form CT-1040 Tax Tables (https://portal.ct.gov/drs)",
+    rule: "Connecticut tax table band",
+    ceilingRule: "Connecticut tax table ceiling transition",
+    firstTargetCents: 5_000,
+    lastTargetCents: 10_195_000,
+    strideCents: 5_000,
+    maxDropCents: 300,
+    ceilingTargetCents: 10_200_000,
+    explicitTargetCents: [1],
+    tax: (taxableCents: number) => ctPublishedInitialTaxCents(taxYear, filingStatus, taxableCents),
+  };
 }
 
 export function riBandStartCents(taxableCents: number): number {
@@ -557,8 +573,10 @@ export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gai
         ...sequence(200_000 * multiplier, 5_000 * multiplier, 30), ...sequence(500_000 * multiplier, 5_000 * multiplier, 9),
       ]);
       if (taxYear >= 2024) for (const edge of sequence(105_000 * multiplier, 5_000 * multiplier, 10)) thresholds.add(edge);
-      for (const threshold of thresholds) add("CT", [threshold],
-        (previous) => connecticutStep(taxYear, filingStatus, threshold, previous), "agi", 1, 2);
+      for (const threshold of thresholds) {
+        if (taxYear === 2026 && threshold * 100 <= CT_2026_TABLE_CEILING_CENTS) continue;
+        add("CT", [threshold], (previous) => connecticutStep(taxYear, filingStatus, threshold, previous), "agi", 1, 2);
+      }
       break;
     }
     case "GA": {
@@ -877,6 +895,15 @@ export function cliffAt(
   cliffs: readonly Cliff[], income: number, current: StateReturnResult, next: StateReturnResult,
   taxYear: TaxYear, filingStatus: FilingStatus,
 ): Cliff | undefined {
+  if (current.code === "CT" && taxYear === 2026) {
+    const nextAgi = next.lines.find(({ line }) => line === "1")?.amountCents ?? 0;
+    if (nextAgi <= CT_2026_TABLE_CEILING_CENTS + 1) {
+      const expectedIncrease = ct2026TableIncreaseCents(nextAgi, filingStatus);
+      return expectedIncrease === 0 ? undefined : {
+        basis: "agi", threshold: nextAgi, expectedIncrease, tolerance: 0, authority: CT_2026_TABLE_AUTHORITY,
+      };
+    }
+  }
   if (current.code === "SC" && scBand(current.taxableIncomeCents) !== scBand(next.taxableIncomeCents)) {
     return {
       basis: "taxable",
@@ -924,7 +951,7 @@ export function cliffAt(
       ? income === cliff.threshold
       : current.taxableIncomeCents < cliff.threshold && next.taxableIncomeCents >= cliff.threshold);
   if (listed) return listed;
-  if (current.code === "CT" && ctBandStartCents(current.taxableIncomeCents) !== ctBandStartCents(next.taxableIncomeCents)) {
+  if (current.code === "CT" && taxYear < 2026 && ctBandStartCents(current.taxableIncomeCents) !== ctBandStartCents(next.taxableIncomeCents)) {
     const rawDelta =
       ctPublishedInitialTaxCents(taxYear, filingStatus, next.taxableIncomeCents)
       - ctPublishedInitialTaxCents(taxYear, filingStatus, current.taxableIncomeCents);

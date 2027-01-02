@@ -1,0 +1,450 @@
+[
+  {
+    "id": "ar-ar1000f-2026-single",
+    "sourceCitation": "Arkansas 2026 Individual Income Tax Forms and Instructions (Rev. 10/15/2026), https://www.dfa.arkansas.gov/wp-content/uploads/2026_AR1000F_and_AR1000NR_Instructions.pdf. Form AR1000F lines 8 and 25: $52,540 wages and net AGI. Lines 27–28: $52,540 − $2,540 standard deduction = $50,000. Lines 29–33: regular table [$50,000, $50,100) = $1,473. Lines 7A–7C and 34: $29 personal credit; line 38: $1,473 − $29 = $1,444. Line 39A: $5,000 withheld; lines 47 and 50: $5,000 − $1,444 = $3,556 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "AR",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 5254000,
+          "box2FedWithheldCents": 0,
+          "state": "AR",
+          "box16StateWagesCents": 5254000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "ar.taxableIncomeCents": 5000000, "ar.totalTaxCents": 144400, "ar.refundCents": 355600 }
+  },
+  {
+    "id": "ar-ar1000f-2026-mfj",
+    "sourceCitation": "Arkansas 2026 Individual Income Tax Forms and Instructions (Rev. 10/15/2026), https://www.dfa.arkansas.gov/wp-content/uploads/2026_AR1000F_and_AR1000NR_Instructions.pdf. Form AR1000F lines 8 and 25: $75,080 wages and net AGI. Lines 27–28: $75,080 − $5,080 joint standard deduction = $70,000. Lines 29–33: regular table [$70,000, $70,100) = $2,213. Lines 7A–7C and 34: 2 × $29 = $58 personal credit; line 38: $2,213 − $58 = $2,155. Line 39A: $5,000 withheld; lines 47 and 50: $5,000 − $2,155 = $2,845 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "AR",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 7508000,
+          "box2FedWithheldCents": 0,
+          "state": "AR",
+          "box16StateWagesCents": 7508000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "ar.taxableIncomeCents": 7000000, "ar.totalTaxCents": 215500, "ar.refundCents": 284500 }
+  },
+  {
+    "id": "ar-ar1000f-2026-hoh",
+    "sourceCitation": "Arkansas 2026 Individual Income Tax Forms and Instructions (Rev. 10/15/2026), https://www.dfa.arkansas.gov/wp-content/uploads/2026_AR1000F_and_AR1000NR_Instructions.pdf. Form AR1000F lines 8 and 25: $52,540 wages and net AGI. Lines 27–28: $52,540 − $2,540 standard deduction = $50,000. Lines 29–33: regular table [$50,000, $50,100) = $1,473. Lines 7A–7C and 34: $58 head-of-household credit plus $29 for one dependent; line 38: $1,473 − $87 = $1,386. Line 39A: $5,000 withheld; lines 47 and 50: $5,000 − $1,386 = $3,614 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "AR",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 10, "qualifyingChildUnder17": true, "eicDetails": { "relationship": "child" } }]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 5254000,
+          "box2FedWithheldCents": 0,
+          "state": "AR",
+          "box16StateWagesCents": 5254000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "ar.taxableIncomeCents": 5000000, "ar.totalTaxCents": 138600, "ar.refundCents": 361400 }
+  },
+  {
+    "id": "ar-ar1000f-2026-additional-credit-ceiling",
+    "sourceCitation": "Arkansas 2026 Individual Income Tax Forms and Instructions (Rev. 10/15/2026), https://www.dfa.arkansas.gov/wp-content/uploads/2026_AR1000F_and_AR1000NR_Instructions.pdf. Form AR1000F lines 8 and 25: $30,940 wages and net AGI. Lines 27–28: $30,940 − $2,540 = $28,400. Lines 29–33: regular table [$28,400, $28,500) = $674. Line 34: $29 personal credit. Line 36 and AR1000TC line 6: worksheet row $28,301–$28,400 yields $5. Line 38: $674 − $29 − $5 = $640. Line 39A: $5,000 withheld; lines 47 and 50: $4,360 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "AR",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 3094000,
+          "box2FedWithheldCents": 0,
+          "state": "AR",
+          "box16StateWagesCents": 3094000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "ar.taxableIncomeCents": 2840000, "ar.totalTaxCents": 64000, "ar.refundCents": 436000 }
+  },
+  {
+    "id": "ca-540-2ez-2026-single",
+    "sourceCitation": "2026 Instructions for Form 540 2EZ Personal Income Tax Booklet, https://www.ftb.ca.gov/forms/2026/2026-540-2ez-booklet.html; 2026 California 2EZ Single Tax Table, https://www.ftb.ca.gov/forms/2026/2026-540-2ez-taxtable-single.pdf. Form 540 2EZ lines 9 and 16: $50,000 wages and total income; the embedded $5,900 standard deduction leaves $44,100 taxable. Line 17: $49,951–$50,050, column 0 dependents = $973 including the personal exemption credit; lines 18–21: no further credits, $973 tax. Line 22: $5,000 withheld; line 36: $4,027 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 5000000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 5000000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "ca.taxableIncomeCents": 4410000, "ca.totalTaxCents": 97300, "ca.refundCents": 402700 }
+  },
+  {
+    "id": "ca-540-2ez-2026-mfj",
+    "sourceCitation": "2026 Instructions for Form 540 2EZ Personal Income Tax Booklet, https://www.ftb.ca.gov/forms/2026/2026-540-2ez-booklet.html; 2026 California 2EZ Married/RDP Filing Jointly or Qualifying Surviving Spouse/RDP Tax Table, https://www.ftb.ca.gov/forms/2026/2026-540-2ez-taxtable-married.pdf. Form 540 2EZ lines 9 and 16: $45,000 + $30,000 = $75,000; the embedded $11,800 joint standard deduction leaves $63,200 taxable. Line 17: $74,951–$75,050, column 0 dependents = $897 including personal exemption credits; lines 18–21: no further credits, $897 tax. Line 22: $5,000 withheld; line 36: $4,103 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 4500000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 4500000,
+          "box17StateWithheldCents": 500000
+        },
+        {
+          "id": "w2",
+          "owner": "spouse",
+          "employer": "Example Services",
+          "box1WagesCents": 3000000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 3000000,
+          "box17StateWithheldCents": 0
+        }
+      ]
+    },
+    "expected": { "ca.taxableIncomeCents": 6320000, "ca.totalTaxCents": 89700, "ca.refundCents": 410300 }
+  },
+  {
+    "id": "ca-540-2ez-2026-hoh",
+    "sourceCitation": "2026 Instructions for Form 540 2EZ Personal Income Tax Booklet, https://www.ftb.ca.gov/forms/2026/2026-540-2ez-booklet.html; 2026 California 2EZ Head of Household Tax Table, https://www.ftb.ca.gov/forms/2026/2026-540-2ez-taxtable-household.pdf. Form 540 2EZ lines 9 and 16: $75,000 wages and total income; the embedded $11,800 head-of-household standard deduction leaves $63,200 taxable. Line 17: $74,951–$75,050, column 1 dependent = $563 with personal and dependent exemption credits included; lines 18–21: no further credits, $563 tax. Line 22: $5,000 withheld; line 36: $4,437 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 10, "qualifyingChildUnder17": true, "eicDetails": { "relationship": "child" } }]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 7500000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 7500000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "ca.taxableIncomeCents": 6320000, "ca.totalTaxCents": 56300, "ca.refundCents": 443700 }
+  },
+  {
+    "id": "ca-540-2ez-2026-renter-agi-ceiling",
+    "sourceCitation": "2026 Instructions for Form 540 2EZ Personal Income Tax Booklet, https://www.ftb.ca.gov/forms/2026/2026-540-2ez-booklet.html; 2026 California 2EZ Single Tax Table, https://www.ftb.ca.gov/forms/2026/2026-540-2ez-taxtable-single.pdf. Form 540 2EZ lines 9 and 16: $55,830 wages and total income; the embedded $5,900 standard deduction leaves $49,930 taxable. Line 17: $55,751–$55,850, column 0 dependents = $1,321. Lines 19–21: six qualifying months and AGI exactly at the $55,830 limit earn the $60 Single credit; $1,321 − $60 = $1,261. Line 22: $5,000 withheld; line 36: $3,739 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "CA",
+      "roundingMode": "wholeDollar",
+      "caRentersCredit": { "fullMonthsRented": 6 },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 5583000,
+          "box2FedWithheldCents": 0,
+          "state": "CA",
+          "box16StateWagesCents": 5583000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "ca.taxableIncomeCents": 4993000, "ca.totalTaxCents": 126100, "ca.refundCents": 373900 }
+  },
+  {
+    "id": "ct-1040-2026-single",
+    "sourceCitation": "Form CT-1040 Connecticut Resident Income Tax Return Instructions (Rev. 12/26), https://portal.ct.gov/-/media/drs/forms/2026/income/2026-ct-1040-instructions_1226.pdf; 2026 Connecticut Income Tax Tables, https://portal.ct.gov/-/media/drs/forms/2026/income/2026-income-tax-tables.pdf; Form CT-1040 TCS: 2026 Tax Calculation Schedule, https://portal.ct.gov/-/media/drs/forms/2026/income/ct-1040-tcs_1226.pdf. CT-1040 lines 1 and 5: $30,000 wages and CT AGI. TCS lines 2–3: $30,000 − $15,000 Table A exemption = $15,000. CT-1040 line 6: Single column for AGI ($29,950, $30,000] = $360, inclusive of personal credit. Line 18: $5,000 withheld; line 25: $4,640 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "CT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 3000000,
+          "box2FedWithheldCents": 0,
+          "state": "CT",
+          "box16StateWagesCents": 3000000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "ct.taxableIncomeCents": 1500000, "ct.totalTaxCents": 36000, "ct.refundCents": 464000 }
+  },
+  {
+    "id": "ct-1040-2026-mfj",
+    "sourceCitation": "Form CT-1040 Connecticut Resident Income Tax Return Instructions (Rev. 12/26), https://portal.ct.gov/-/media/drs/forms/2026/income/2026-ct-1040-instructions_1226.pdf; 2026 Connecticut Income Tax Tables, https://portal.ct.gov/-/media/drs/forms/2026/income/2026-income-tax-tables.pdf; Form CT-1040 TCS: 2026 Tax Calculation Schedule, https://portal.ct.gov/-/media/drs/forms/2026/income/ct-1040-tcs_1226.pdf. CT-1040 lines 1 and 5: $40,001 + $25,000 = $65,001 CT AGI. TCS lines 2–3: $65,001 − $6,000 Table A exemption = $59,001. CT-1040 line 6: MFJ column for AGI ($65,000, $65,050] = $1,941, inclusive of personal credit. Line 18: $5,000 withheld; line 25: $3,059 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "CT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 4000100,
+          "box2FedWithheldCents": 0,
+          "state": "CT",
+          "box16StateWagesCents": 4000100,
+          "box17StateWithheldCents": 500000
+        },
+        {
+          "id": "w2",
+          "owner": "spouse",
+          "employer": "Example Services",
+          "box1WagesCents": 2500000,
+          "box2FedWithheldCents": 0,
+          "state": "CT",
+          "box16StateWagesCents": 2500000,
+          "box17StateWithheldCents": 0
+        }
+      ]
+    },
+    "expected": { "ct.taxableIncomeCents": 5900100, "ct.totalTaxCents": 194100, "ct.refundCents": 305900 }
+  },
+  {
+    "id": "ct-1040-2026-hoh",
+    "sourceCitation": "Form CT-1040 Connecticut Resident Income Tax Return Instructions (Rev. 12/26), https://portal.ct.gov/-/media/drs/forms/2026/income/2026-ct-1040-instructions_1226.pdf; 2026 Connecticut Income Tax Tables, https://portal.ct.gov/-/media/drs/forms/2026/income/2026-income-tax-tables.pdf; Form CT-1040 TCS: 2026 Tax Calculation Schedule, https://portal.ct.gov/-/media/drs/forms/2026/income/ct-1040-tcs_1226.pdf. CT-1040 lines 1 and 5: $40,000 wages and CT AGI. TCS lines 2–3: $40,000 − $17,000 Table A exemption = $23,000. CT-1040 line 6: Head of Household column for AGI ($39,950, $40,000] = $539, inclusive of personal credit. Line 18: $5,000 withheld; line 25: $4,461 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "CT",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 10, "qualifyingChildUnder17": true, "eicDetails": { "relationship": "child" } }]
+      },
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 4000000,
+          "box2FedWithheldCents": 0,
+          "state": "CT",
+          "box16StateWagesCents": 4000000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "ct.taxableIncomeCents": 2300000, "ct.totalTaxCents": 53900, "ct.refundCents": 446100 }
+  },
+  {
+    "id": "ct-1040-2026-tax-table-ceiling",
+    "sourceCitation": "Form CT-1040 Connecticut Resident Income Tax Return Instructions (Rev. 12/26), https://portal.ct.gov/-/media/drs/forms/2026/income/2026-ct-1040-instructions_1226.pdf; 2026 Connecticut Income Tax Tables, https://portal.ct.gov/-/media/drs/forms/2026/income/2026-income-tax-tables.pdf; Form CT-1040 TCS: 2026 Tax Calculation Schedule, https://portal.ct.gov/-/media/drs/forms/2026/income/ct-1040-tcs_1226.pdf. CT-1040 lines 1 and 5: $102,000 wages and CT AGI. TCS lines 2–3: no Table A exemption, $102,000 taxable. CT-1040 line 6: final Single table row ($101,950, $102,000] = $5,119. Line 18: $5,000 withheld; line 26: $5,119 − $5,000 = $119 due.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "CT",
+      "roundingMode": "wholeDollar",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 10200000,
+          "box2FedWithheldCents": 0,
+          "state": "CT",
+          "box16StateWagesCents": 10200000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "ct.taxableIncomeCents": 10200000, "ct.totalTaxCents": 511900, "ct.amountOwedCents": 11900 }
+  },
+  {
+    "id": "in-it40-2026-single",
+    "sourceCitation": "2026 Indiana Full-Year Resident Individual Income Tax Return (Form IT-40), https://forms.in.gov/Download.aspx?id=17294; 2026 IT-40 Full-Year Resident Individual Income Tax Booklet, https://forms.in.gov/Download.aspx?id=17336; 2026 County Tax Schedule for Full-Year Indiana Residents (CT-40), https://forms.in.gov/Download.aspx?id=17279. IT-40 lines 1–5: $60,000 federal AGI with no adjustments. Schedule 3 line 1 and IT-40 lines 6–7: $60,000 − $1,000 = $59,000. Line 8: $59,000 × 2.95% = $1,741; CT-40 section 1 and line 9: Boone $59,000 × 1.7025% rounds to $1,004. Lines 11 and 15: $2,745 tax. Line 12: $5,000 withholding; line 21: $2,255 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "inCounty": "Boone",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "IN",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "in.taxableIncomeCents": 5900000, "in.totalTaxCents": 274500, "in.localTaxCents": 100400, "in.refundCents": 225500 }
+  },
+  {
+    "id": "in-it40-2026-mfj",
+    "sourceCitation": "2026 Indiana Full-Year Resident Individual Income Tax Return (Form IT-40), https://forms.in.gov/Download.aspx?id=17294; 2026 IT-40 Full-Year Resident Individual Income Tax Booklet, https://forms.in.gov/Download.aspx?id=17336; 2026 County Tax Schedule for Full-Year Indiana Residents (CT-40), https://forms.in.gov/Download.aspx?id=17279. IT-40 lines 1–5: $72,000 + $48,000 = $120,000 federal AGI with no adjustments. Schedule 3 line 1 and IT-40 lines 6–7: $120,000 − $2,000 = $118,000. Line 8: $118,000 × 2.95% = $3,481; CT-40 section 1 and line 9: Carroll $118,000 × 2.4733% rounds to $2,918. Lines 11 and 15: $6,399 tax. Line 12: $5,000 withholding; line 23: $1,399 due.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "mfj",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "inCounty": "Carroll",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 7200000,
+          "box2FedWithheldCents": 0,
+          "state": "IN",
+          "box16StateWagesCents": 7200000,
+          "box17StateWithheldCents": 500000
+        },
+        {
+          "id": "w2",
+          "owner": "spouse",
+          "employer": "Example Services",
+          "box1WagesCents": 4800000,
+          "box2FedWithheldCents": 0,
+          "state": "IN",
+          "box16StateWagesCents": 4800000,
+          "box17StateWithheldCents": 0
+        }
+      ]
+    },
+    "expected": { "in.taxableIncomeCents": 11800000, "in.totalTaxCents": 639900, "in.localTaxCents": 291800, "in.amountOwedCents": 139900 }
+  },
+  {
+    "id": "in-it40-2026-hoh",
+    "sourceCitation": "2026 Indiana Full-Year Resident Individual Income Tax Return (Form IT-40), https://forms.in.gov/Download.aspx?id=17294; 2026 IT-40 Full-Year Resident Individual Income Tax Booklet, https://forms.in.gov/Download.aspx?id=17336; 2026 County Tax Schedule for Full-Year Indiana Residents (CT-40), https://forms.in.gov/Download.aspx?id=17279. IT-40 lines 1–5: $60,000 federal AGI with no adjustments. Schedule 3 lines 1–3: $1,000 taxpayer + $1,000 dependent + $1,500 qualifying child exemption. IT-40 lines 6–7: $60,000 − $3,500 = $56,500. Line 8: $56,500 × 2.95% rounds to $1,667; CT-40 section 1 and line 9: Grant $56,500 × 2.75% rounds to $1,554. Lines 11 and 15: $3,221 tax. Line 12: $5,000 withholding; line 21: $1,779 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "hoh",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "federalDependentCredits": {
+        "dependents": [{ "age": 10, "qualifyingChildUnder17": true, "eicDetails": { "relationship": "child" } }]
+      },
+      "inCounty": "Grant",
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 6000000,
+          "box2FedWithheldCents": 0,
+          "state": "IN",
+          "box16StateWagesCents": 6000000,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "in.taxableIncomeCents": 5650000, "in.totalTaxCents": 322100, "in.localTaxCents": 155400, "in.refundCents": 177900 }
+  },
+  {
+    "id": "in-it40-2026-senior-agi-boundary",
+    "sourceCitation": "2026 Indiana Full-Year Resident Individual Income Tax Return (Form IT-40), https://forms.in.gov/Download.aspx?id=17294; 2026 IT-40 Full-Year Resident Individual Income Tax Booklet, https://forms.in.gov/Download.aspx?id=17336; 2026 County Tax Schedule for Full-Year Indiana Residents (CT-40), https://forms.in.gov/Download.aspx?id=17279. IT-40 lines 1–5: $39,999 federal AGI with no adjustments. Schedule 3 lines 1, 4 and 5: $1,000 taxpayer + $1,000 age 65 + $500 because line 1 AGI is under $40,000. IT-40 lines 6–7: $39,999 − $2,500 = $37,499. Line 8: $37,499 × 2.95% rounds to $1,106; CT-40 section 1 and line 9: Howard $37,499 × 2.35% rounds to $881. Lines 11 and 15: $1,987 tax. Line 12: $5,000 withholding; line 21: $3,013 refund.",
+    "taxYear": 2026,
+    "frozenAt": "2027-01-02",
+    "input": {
+      "taxYear": 2026,
+      "filingStatus": "single",
+      "state": "IN",
+      "roundingMode": "wholeDollar",
+      "inCounty": "Howard",
+      "primaryAge": 65,
+      "w2s": [
+        {
+          "id": "w1",
+          "owner": "primary",
+          "employer": "Example Manufacturing",
+          "box1WagesCents": 3999900,
+          "box2FedWithheldCents": 0,
+          "state": "IN",
+          "box16StateWagesCents": 3999900,
+          "box17StateWithheldCents": 500000
+        }
+      ]
+    },
+    "expected": { "in.taxableIncomeCents": 3749900, "in.totalTaxCents": 198700, "in.localTaxCents": 88100, "in.refundCents": 301300 }
+  }
+]

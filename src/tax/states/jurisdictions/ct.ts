@@ -1,9 +1,9 @@
 import type { EngineWarning } from "../../core/engine-warning.js";
 import { d, steppedPhaseoutCents, taxTableBandMidpointCents } from "../../core/index.js";
 import type { LineMath } from "../../core/line-math.js";
-import { sumSafeCents } from "../../core/money.js";
+import { roundRationalToWholeDollarsCents, sumSafeCents } from "../../core/money.js";
 import type { FilingStatus, TaxReturnInput, TaxYear } from "../../core/schemas.js";
-import { buildCalculatedStateResult, computeProgressiveTaxCents, splitRefundableCredits } from "../brackets.js";
+import { buildCalculatedStateResult, computeProgressiveTaxCents, MILLIONTHS, splitRefundableCredits } from "../brackets.js";
 import { stateMuniInterestSummary } from "../muni-interest.js";
 import { decliningExemptionCents, percentCreditCents, steppedCents } from "../northeast-helpers.js";
 import { ratioOfTaxApportionment } from "../part-year-methods.js";
@@ -114,6 +114,53 @@ function recaptureCents(year: TaxYear, status: FilingStatus, agiCents: number): 
 
 const CT_TAX_TABLE_BANDS = { bandWidthCents: d(50), tableCeilingCents: d(102_000) };
 
+function ctPersonalExemptionCents(status: FilingStatus, agiCents: number): number {
+  const [maxExemption, exemptionStart] = CT_EXEMPTION[status];
+  return decliningExemptionCents(agiCents, d(maxExemption), d(exemptionStart), d(1_000));
+}
+
+function ct2026TableTax(status: FilingStatus, agiCents: number, math: LineMath) {
+  const width = CT_TAX_TABLE_BANDS.bandWidthCents;
+  const midpoint = agiCents > 0 ? Math.floor((agiCents - 1) / width) * width + width / 2 : 0;
+  const taxable = Math.max(0, midpoint - ctPersonalExemptionCents(status, midpoint));
+  const addBackCents = stepDollars(midpoint, CT_ADD_LATE[status]);
+  const recapture = recaptureCents(2026, status, midpoint);
+  const million = BigInt(MILLIONTHS);
+  let gross = BigInt(sumSafeCents([addBackCents, recapture])) * million;
+  let lower = 0;
+  for (const [index, rate] of CT_RATES_LATE.entries()) {
+    const top = CT_TOPS[status][index];
+    const upper = top === undefined ? taxable : Math.min(taxable, d(top));
+    gross += BigInt(upper - lower) * BigInt(rate);
+    if (upper === taxable) break;
+    lower = upper;
+  }
+  const creditRate = CT_CREDIT[status].find(([ceiling]) => midpoint <= d(ceiling))?.[1] ?? 0;
+  const credit = gross * BigInt(creditRate);
+  return {
+    addBackCents,
+    recapture,
+    creditCents: math.roundRational(credit, million * 100n),
+    taxAfterPersonalCreditCents: roundRationalToWholeDollarsCents(gross * 100n - credit, million * 100n),
+  };
+}
+
+function ctScheduleTax(input: TaxReturnInput, agiCents: number, taxableCents: number, math: LineMath) {
+  const { filingStatus: status, taxYear } = input;
+  const legacyTable = taxYear < 2026 && taxableCents < CT_TAX_TABLE_BANDS.tableCeilingCents;
+  const initialCents = computeProgressiveTaxCents(
+    legacyTable ? taxTableBandMidpointCents(taxableCents, CT_TAX_TABLE_BANDS) : taxableCents,
+    CT_TOPS[status],
+    taxYear >= 2024 ? CT_RATES_LATE : CT_RATES_EARLY,
+    legacyTable ? "wholeDollar" : input.roundingMode,
+  );
+  const addBackCents = stepDollars(agiCents, (taxYear >= 2024 ? CT_ADD_LATE : CT_ADD_EARLY)[status]);
+  const recapture = recaptureCents(taxYear, status, agiCents);
+  const beforeCreditCents = sumSafeCents([initialCents, addBackCents, recapture]);
+  const creditCents = percentCreditCents(beforeCreditCents, agiCents, CT_CREDIT[status], math);
+  return { addBackCents, recapture, creditCents, taxAfterPersonalCreditCents: beforeCreditCents - creditCents };
+}
+
 const CT_PROP_TAX_MAX_CREDIT = d(300);
 
 type PropTaxPhase = readonly [startDollars: number, stepDollars: number];
@@ -168,22 +215,12 @@ function calculateCtForAgi(
 ) {
   const { treasuryCents, refundSubtractionCents, ssSubtractionCents, pensionSubtractionCents } = subtractions;
   const status = input.filingStatus;
-  const [maxExemption, exemptionStart] = CT_EXEMPTION[status];
-  const exemptionCents = decliningExemptionCents(agiCents, maxExemption * 100, exemptionStart * 100, 100_000);
+  const exemptionCents = ctPersonalExemptionCents(status, agiCents);
   const taxableCents = Math.max(0, agiCents - exemptionCents);
-  const inTable = taxableCents < CT_TAX_TABLE_BANDS.tableCeilingCents;
-  const tableIncomeCents = taxTableBandMidpointCents(taxableCents, CT_TAX_TABLE_BANDS);
-  const initialCents = computeProgressiveTaxCents(
-    tableIncomeCents,
-    CT_TOPS[status],
-    input.taxYear >= 2024 ? CT_RATES_LATE : CT_RATES_EARLY,
-    inTable ? "wholeDollar" : input.roundingMode,
-  );
-  const addBackCents = stepDollars(agiCents, (input.taxYear >= 2024 ? CT_ADD_LATE : CT_ADD_EARLY)[status]);
-  const recapture = recaptureCents(input.taxYear, status, agiCents);
-  const beforeCreditCents = sumSafeCents([initialCents, addBackCents, recapture]);
-  const creditCents = percentCreditCents(beforeCreditCents, agiCents, CT_CREDIT[status], math);
-  const taxAfterPersonalCreditCents = beforeCreditCents - creditCents;
+  const { addBackCents, recapture, creditCents, taxAfterPersonalCreditCents } =
+    input.taxYear === 2026 && agiCents <= CT_TAX_TABLE_BANDS.tableCeilingCents
+      ? ct2026TableTax(status, agiCents, math)
+      : ctScheduleTax(input, agiCents, taxableCents, math);
   const propTaxCreditCents = ctPropertyTaxCreditCents(input, agiCents, taxAfterPersonalCreditCents, math);
   const taxAfterPropCreditCents = sumSafeCents([taxAfterPersonalCreditCents, -propTaxCreditCents]);
   const overlap = ctMuniAmtOverlap(input, federal.form6251?.privateActivityBondInterestCents ?? 0, math);
