@@ -18,9 +18,52 @@ function mdTaxableNetCapitalGainCents(input: TaxReturnInput, federal: StateFeder
   return Math.max(0, sumSafeCents([mdNetCapitalGainCents(federal), -exemptCents]));
 }
 
+function w2WagesForStateCents(input: TaxReturnInput, stateCode: string, math: LineMath): number {
+  const target = stateCode.trim().toUpperCase();
+  const isTarget = (state: string) => state.trim().toUpperCase() === target;
+  return sumSafeCents(
+    input.w2s.flatMap((w2) => [
+      isTarget(w2.state) ? math.line(w2.box16StateWagesCents > 0 ? w2.box16StateWagesCents : w2.box1WagesCents) : 0,
+      ...(w2.additionalStates ?? []).filter((row) => isTarget(row.state)).map((row) => math.line(row.incomeCents ?? 0)),
+    ]),
+  );
+}
+
 export function mdResidentSurtaxCents(input: TaxReturnInput, federal: StateFederalContext, math: LineMath): number {
   if (input.taxYear < 2025 || federal.agiCents <= MD_SURTAX_AGI_THRESHOLD_CENTS) return 0;
   return applyMillionths(mdTaxableNetCapitalGainCents(input, federal, math), MD_SURTAX_RATE_MILLIONTHS, math);
+}
+
+export function mdRevisedResidentSurtaxCents(
+  input: TaxReturnInput,
+  federal: StateFederalContext,
+  incomeCents: number,
+  otherState: string,
+  math: LineMath,
+): number {
+  const removedIncomeCents = Math.max(0, incomeCents);
+  const revisedFederalAgiCents = sumSafeCents([federal.agiCents, -removedIncomeCents]);
+  if (input.taxYear < 2025 || revisedFederalAgiCents <= MD_SURTAX_AGI_THRESHOLD_CENTS) return 0;
+  const taxableGainCents = mdTaxableNetCapitalGainCents(input, federal, math);
+  if (taxableGainCents <= 0) return 0;
+  const target = otherState.trim().toUpperCase();
+  const otherEntry = input.partYearStates?.find((entry) => entry.state.trim().toUpperCase() === target);
+  const mdEntry = input.partYearStates?.find((entry) => entry.state === "MD");
+  const explicitMdGainCents = mdEntry?.mdSourceNetCapitalGainCents ?? input.mdSourceNetCapitalGainCents;
+  const exemptCents = math.line(input.mdExemptCapitalGainsCents ?? 0);
+  const remainingTaxableGainCents =
+    otherEntry?.stateSourceLongTermCapitalGainCents !== undefined
+      ? Math.max(0, sumSafeCents([taxableGainCents, -math.line(otherEntry.stateSourceLongTermCapitalGainCents)]))
+      : explicitMdGainCents !== undefined
+        ? Math.min(taxableGainCents, Math.max(0, sumSafeCents([math.line(explicitMdGainCents), -exemptCents])))
+        : Math.max(
+            0,
+            sumSafeCents([
+              taxableGainCents,
+              -Math.max(0, sumSafeCents([removedIncomeCents, -w2WagesForStateCents(input, otherState, math)])),
+            ]),
+          );
+  return applyMillionths(remainingTaxableGainCents, MD_SURTAX_RATE_MILLIONTHS, math);
 }
 
 export function mdSourcedSurtax(
