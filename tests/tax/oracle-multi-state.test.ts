@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -84,6 +84,19 @@ const bridgeCase = (id: string, method: object) => ({
 });
 
 describe("multi-state oracle vectors", () => {
+  it.each(["MA,NH", "CA,WA"])("accepts paired no-income-tax states in the runner: %s", (states) => {
+    const dir = mkdtempSync(join(tmpdir(), "taxharness-multi-state-filter-"));
+    try {
+      const result = spawnSync("bun", ["scripts/oracles/oracle-multi-state.ts", "--states", states, "--out", dir], { encoding: "utf8" });
+      expect(result.status, result.stderr).toBe(0);
+      const cases: { id: string }[] = JSON.parse(readFileSync(join(dir, "policyengine-input.json"), "utf8"));
+      const [home, work] = states.split(",");
+      expect(cases.some(({ id }) => id === `${work}:single:paired_mover:${home}>${work}`)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("covers every calculated state as a nonresident, a part-year resident and a home state", () => {
     for (const state of CALCULATED_STATES) {
       for (const residency of ["nonresident", "part_year", "full_year"]) {

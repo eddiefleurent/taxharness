@@ -67,6 +67,8 @@ const PAIRS: readonly StatePair[] = [
   { home: "CO", work: "UT" },
 ];
 
+export const PAIRED_STATES = PAIRS.flatMap(({ home, work }) => [home, work]);
+
 const TOTAL_WAGES_CENTS = 12_000_000;
 const HOME_WAGES_CENTS = 7_200_000;
 const WORK_WAGES_CENTS = 4_800_000;
