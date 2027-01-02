@@ -12,6 +12,9 @@ import state_community_property
 import state_dependent_care_benefits
 import itemized_deductions_state
 import state_own_refund
+import state_reciprocity
+import state_northeast_helpers
+import state_schedule_helpers
 import state_treasury_dividends
 import state_ptet_cases
 import state_ostc_cases
@@ -25,6 +28,9 @@ STATE_SYNC_EVALUATORS = {
     "stateDependentCareBenefits": state_dependent_care_benefits.expected,
     "stateItemizedDeductions": itemized_deductions_state.expected,
     "stateOwnRefund": state_own_refund.expected,
+    "stateReciprocity": state_reciprocity.expected,
+    "stateNortheastHelpers": state_northeast_helpers.expected,
+    "stateScheduleHelpers": state_schedule_helpers.expected,
     "stateTreasuryDividends": state_treasury_dividends.expected,
     "statePtetSettlement": state_ptet_cases.settlement_expected,
     "statePtetOutOfState": state_ptet_cases.out_expected,
@@ -48,6 +54,9 @@ STATE_SYNC_SPECS = (
     ("stateDependentCareBenefits", "state dependent care benefits rows"),
     ("stateItemizedDeductions", "state itemized deductions rows"),
     ("stateOwnRefund", "state own refund rows"),
+    ("stateReciprocity", "state reciprocity rows"),
+    ("stateNortheastHelpers", "state northeast helpers rows"),
+    ("stateScheduleHelpers", "state schedule helpers rows"),
     ("stateTreasuryDividends", "state treasury dividends rows"),
     ("statePtetSettlement", "state ptet settlement rows"),
     ("statePtetOutOfState", "state ptet out of state rows"),
@@ -73,6 +82,9 @@ def state_sync_cases() -> dict[str, list[dict]]:
         "stateDependentCareBenefits": state_dependent_care_benefits.cases(),
         "stateItemizedDeductions": itemized_deductions_state.cases(),
         "stateOwnRefund": state_own_refund.cases(),
+        "stateReciprocity": state_reciprocity.cases(),
+        "stateNortheastHelpers": state_northeast_helpers.cases(),
+        "stateScheduleHelpers": state_schedule_helpers.cases(),
         "stateTreasuryDividends": state_treasury_dividends.cases(),
         "statePtetSettlement": state_ptet_cases.settlement_cases(),
         "statePtetOutOfState": state_ptet_cases.out_cases(),

@@ -168,6 +168,11 @@ ANCHORED_FILE_VERIFICATION: dict[str, tuple[str, str]] = {
     "src/tax/states/ostc-income-share.ts": ("state_ostc", "bun_sync_state_ostc.js"),
     "src/tax/states/other-state-tax-credit.ts": ("state_ostc", "bun_sync_state_ostc_kernels.js"),
     "src/tax/states/own-state-refund.ts": ("state_own_refund", "bun_sync_state_own_refund.js"),
+    "src/tax/states/reciprocity.ts": ("state_reciprocity", "bun_sync_state_reciprocity.js"),
+    "src/tax/states/northeast-helpers.ts": ("state_northeast_helpers", "bun_sync_state_northeast_helpers.js"),
+    "src/tax/states/schedule-e-structured.ts": ("state_schedule_helpers", "bun_sync_state_schedule_helpers.js"),
+    "src/tax/states/mfs-deduction.ts": ("state_schedule_helpers", "bun_sync_state_schedule_helpers.js"),
+    "src/tax/states/dispositions.ts": ("state_schedule_helpers", "bun_sync_state_schedule_helpers.js"),
     "src/tax/states/part-year-methods.ts": ("state_part_year_methods", "bun_sync_state_part_year_methods.js"),
     "src/tax/states/ptet-out-of-state.ts": ("state_ptet", "bun_sync_state_ptet.js"),
     "src/tax/states/ptet-settlement.ts": ("state_ptet", "bun_sync_state_ptet.js"),
@@ -384,14 +389,7 @@ STATE_NON_COMPUTATIONAL_ALLOWLIST: frozenset[str] = frozenset({
 
 # Shrink-only debt: remaining shared src/tax/states/ engines lacking Z3 anchors (formal/states/check-state-tax.ts
 # tests only finite sampled vectors and lacks direct oracle references for most of these modules).
-# Apportionment & reciprocity: apportionment.ts, apportionment-summary.ts, reciprocity.ts, northeast-helpers.ts.
-# Withholding, schedules & dispositions: state-withholding.ts, estimated-payments.ts, schedule-e-structured.ts, mfs-deduction.ts, dispositions.ts.
 STATE_UNANCHORED_SHARED_BACKLOG: frozenset[str] = frozenset({
-    "src/tax/states/dispositions.ts",
     "src/tax/states/estimated-payments.ts",
-    "src/tax/states/mfs-deduction.ts",
-    "src/tax/states/northeast-helpers.ts",
-    "src/tax/states/reciprocity.ts",
-    "src/tax/states/schedule-e-structured.ts",
     "src/tax/states/state-withholding.ts",
 })

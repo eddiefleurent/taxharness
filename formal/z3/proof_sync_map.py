@@ -46,6 +46,9 @@ STATE_OSTC_PROOFS = (
 )
 
 SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
+    "src/tax/states/dispositions.ts": ("formal/z3/state_schedule_helpers.py",),
+    "src/tax/states/mfs-deduction.ts": ("formal/z3/state_schedule_helpers.py",),
+    "src/tax/states/schedule-e-structured.ts": ("formal/z3/state_schedule_helpers.py",),
     "src/ai/native-pdf/native-pdf-crossfoot.ts": (
         "formal/z3/pipeline_crossfoot.py",
         "formal/z3/sale_intervals_sync.py",

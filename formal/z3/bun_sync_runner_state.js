@@ -9,11 +9,14 @@ import { evalStateDependentCareBenefitsRow } from "./bun_sync_state_dependent_ca
 import { evalStateItemizedDeductionsRow } from "./bun_sync_state_itemized_deductions.js";
 import { evalStateMoveDatesRow } from "./bun_sync_state_move_dates.js";
 import { evalStateMuniInterestRow } from "./bun_sync_state_muni_interest.js";
+import { evalStateNortheastHelpersRow } from "./bun_sync_state_northeast_helpers.js";
 import { evalStateOstcEligibilityRow } from "./bun_sync_state_ostc_eligibility.js";
 import { evalStateOstcCreditsRow, evalStateOstcDraftsRow, evalStateOstcSharesRow } from "./bun_sync_state_ostc_kernels.js";
 import { evalStateOwnRefundRow } from "./bun_sync_state_own_refund.js";
 import { evalStatePartYearMethodsRow } from "./bun_sync_state_part_year_methods.js";
 import { evalStatePtetOutOfStateRow, evalStatePtetSettlementRow } from "./bun_sync_state_ptet.js";
+import { evalStateReciprocityRow } from "./bun_sync_state_reciprocity.js";
+import { evalStateScheduleHelpersRow } from "./bun_sync_state_schedule_helpers.js";
 import { evalStateTreasuryDividendsRow } from "./bun_sync_state_treasury_dividends.js";
 
 export function runStateSync(extraForms) {
@@ -23,6 +26,9 @@ export function runStateSync(extraForms) {
     stateDependentCareBenefits: (extraForms.stateDependentCareBenefits ?? []).map(evalStateDependentCareBenefitsRow),
     stateItemizedDeductions: (extraForms.stateItemizedDeductions ?? []).map(evalStateItemizedDeductionsRow),
     stateOwnRefund: (extraForms.stateOwnRefund ?? []).map(evalStateOwnRefundRow),
+    stateReciprocity: (extraForms.stateReciprocity ?? []).map(evalStateReciprocityRow),
+    stateNortheastHelpers: (extraForms.stateNortheastHelpers ?? []).map(evalStateNortheastHelpersRow),
+    stateScheduleHelpers: (extraForms.stateScheduleHelpers ?? []).map(evalStateScheduleHelpersRow),
     stateTreasuryDividends: (extraForms.stateTreasuryDividends ?? []).map(evalStateTreasuryDividendsRow),
     statePtetSettlement: (extraForms.statePtetSettlement ?? []).map(evalStatePtetSettlementRow),
     statePtetOutOfState: (extraForms.statePtetOutOfState ?? []).map(evalStatePtetOutOfStateRow),
