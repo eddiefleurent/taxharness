@@ -7,6 +7,7 @@ import {
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import { warningReadinessPolicy } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
+import { plainMessageFor } from "./blocker-prompts.js";
 import type { BlockingReason } from "./input-diagnostics.js";
 import { type SanitizedDiagnostic, sanitizeDiagnostics } from "./sanitize.js";
 
@@ -49,11 +50,15 @@ export function withPendingExtractionReviews<T extends Readiness>(
 ): T & { needs_review?: ExtractionReview[] } {
   if (reviews.length === 0) return report;
   const { reasons, manualSteps } = extractionReviewReadiness(reviews);
+  const enrich = (item: BlockingReason): BlockingReason => {
+    const plainMessage = plainMessageFor(item.code);
+    return { ...item, ...(plainMessage ? { plainMessage } : {}), fieldPath: "reviewedWarnings" };
+  };
   return {
     ...report,
     filingReadiness: "draft",
-    blockingReasons: [...report.blockingReasons, ...reasons.map((item) => ({ ...item, fieldPath: "reviewedWarnings" }))],
-    manualSteps: [...report.manualSteps, ...manualSteps.map((item) => ({ ...item, fieldPath: "reviewedWarnings" }))],
+    blockingReasons: [...report.blockingReasons, ...reasons.map(enrich)],
+    manualSteps: [...report.manualSteps, ...manualSteps.map(enrich)],
     needs_review: [...reviews],
   };
 }
