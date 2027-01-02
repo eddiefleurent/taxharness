@@ -31,7 +31,7 @@ const MI_SENIOR_INVESTMENT_CAP_SINGLE: Record<TaxYear, number> = {
   2023: d(13_712),
   2024: d(14_274),
   2025: d(14_688),
-  2026: d(14_688),
+  2026: d(15_070),
 };
 
 const MI_PENSION_CAP_SINGLE: Record<TaxYear, number> = {
