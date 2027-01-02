@@ -1,4 +1,4 @@
-import { canonicalExecutionTimestamp } from "../parsers/index.js";
+import { canonicalExecutionTimestamp } from "../shared/execution-timestamp.js";
 import { type CapitalAcquisition, CapitalAcquisitionSchema, type TaxReturnInputDraft } from "../tax/core/schemas.js";
 import { assertCapitalLotLimit } from "./capital-lot-limit.js";
 import type { StructuredSource } from "./dedupe.js";
