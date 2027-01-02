@@ -155,11 +155,68 @@ describe("diff-scoped mutation oracle certification", () => {
     expect(JSON.parse(readFileSync(path.join(out, "oracle-scope.json"), "utf8"))).toEqual({ targets: [], sidecars: [] });
   }, 60_000);
 
-  it("scopes certification to the base branch on pull requests only", () => {
-    const ci = parse(readFileSync(".github/workflows/ci.yml", "utf8")) as { jobs: Record<string, { steps: { run?: string }[] }> };
-    const certifyRun = (job: string) => ci.jobs[job]?.steps.find((step) => step.run?.includes("certify-oracles.ts"))?.run;
-    expect(certifyRun("pr-mutation-oracles")).toContain('--changed-from "origin/$' + '{PR_BASE_REF}"');
-    expect(certifyRun("formal-mutation-oracles")).not.toContain("--changed-from");
+  it("scopes certification on pull requests and valid scheduled runs while falling back to full sweep otherwise", () => {
+    type Step = { env?: Record<string, string>; run?: string };
+    const ci = parse(readFileSync(".github/workflows/ci.yml", "utf8")) as { jobs: Record<string, { steps: Step[] }> };
+    const certifyStep = (job: string) => ci.jobs[job]?.steps.find((step) => step.run?.includes("certify-oracles.ts"));
+    expect(certifyStep("pr-mutation-oracles")?.run).toContain('--changed-from "origin/$' + '{PR_BASE_REF}"');
+
+    const mainStep = certifyStep("formal-mutation-oracles");
+    expect(mainStep?.env?.EVENT_NAME).toBe("$" + "{{ github.event_name }}");
+    expect(mainStep?.env?.LAST_PASSED_SHA).toBe("$" + "{{ needs.last-passed.outputs.sha }}");
+    const script = mainStep?.run ?? "";
+
+    const dir = freshDir();
+    const repo = path.join(dir, "repo");
+    const shimDir = path.join(dir, "shim");
+    const runnerTemp = path.join(dir, "tmp");
+    const logPath = path.join(dir, "bun-args.log");
+    mkdirSync(repo, { recursive: true });
+    mkdirSync(shimDir, { recursive: true });
+    mkdirSync(runnerTemp, { recursive: true });
+    const git = (args: readonly string[]) => {
+      const res = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+      expect(res.status, res.stderr).toBe(0);
+      return res.stdout.trim();
+    };
+    git(["init", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test"]);
+    writeFileSync(path.join(repo, "a.txt"), "one\n");
+    git(["add", "a.txt"]);
+    git(["commit", "-m", "base"]);
+    const baseSha = git(["rev-parse", "HEAD"]);
+    writeFileSync(path.join(shimDir, "bun"), ["#!/usr/bin/env bash", `printf '%s\\n' "$@" > "${logPath}"`, ""].join("\n"));
+    chmodSync(path.join(shimDir, "bun"), 0o755);
+
+    const runStep = (env: Record<string, string>) => {
+      rmSync(logPath, { force: true });
+      const res = spawnSync("bash", ["--norc", "--noprofile", "-c", script], {
+        cwd: repo,
+        encoding: "utf8",
+        env: { PATH: `${shimDir}:${process.env.PATH ?? ""}`, RUNNER_TEMP: runnerTemp, ...env },
+      });
+      expect(res.status, res.stderr).toBe(0);
+      return readFileSync(logPath, "utf8").trim().split("\n");
+    };
+
+    const baseArgs = [
+      "formal/mutation/certify-oracles.ts",
+      "--python",
+      "formal/.venv/bin/python",
+      "--out-dir",
+      `${runnerTemp}/mutation-oracles`,
+    ];
+    expect(runStep({ EVENT_NAME: "schedule", LAST_PASSED_SHA: baseSha })).toEqual([...baseArgs, "--changed-from", baseSha]);
+    for (const env of [
+      { EVENT_NAME: "workflow_dispatch", LAST_PASSED_SHA: baseSha },
+      { EVENT_NAME: "merge_group", LAST_PASSED_SHA: baseSha },
+      { EVENT_NAME: "push", LAST_PASSED_SHA: baseSha },
+      { EVENT_NAME: "schedule", LAST_PASSED_SHA: "" },
+      { EVENT_NAME: "schedule", LAST_PASSED_SHA: "nonexistent-ref" },
+    ]) {
+      expect(runStep(env), JSON.stringify(env)).toEqual(baseArgs);
+    }
   });
 
   it("fails fast without rebuilding when a required pre-certified oracle capture is missing or invalid", async () => {

@@ -1,15 +1,14 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { once } from "node:events";
+import type { ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { createConnection, createServer } from "node:net";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
 import { applySecurityHeaders } from "../../src/security/headers.js";
 import { localHostGuard } from "../../src/security/local-origin.js";
 import { CliUsageError, parseLocalServerArgs, sanitizeHealthBuildError } from "../../src/server/local-server.js";
 import { distFilePath } from "../../src/server/paths.js";
+import { spawnLocalServer, stopLocalServer } from "../server/local-server-test-helpers.js";
 
 const WORKBENCH_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
@@ -41,26 +40,6 @@ function writeFileTree(root: string, files: Readonly<Record<string, string>>): v
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, contents);
   }
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const server = createServer();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address !== null ? address.port : 0;
-      server.close(() => resolvePort(port));
-    });
-  });
-}
-
-async function stopServer(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, "exit");
-  child.kill("SIGKILL");
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  await exited;
 }
 
 interface RawHttpResponse {
@@ -125,31 +104,17 @@ async function startLocalServer(
   cwd: string,
   expectedHealthStatus: number,
 ): Promise<{ child: ChildProcess; port: number; getStderr: () => string }> {
-  const port = await freePort();
-  const child = spawn("bun", [resolve(process.cwd(), "src/server/local-server.ts")], {
+  const started = await spawnLocalServer({
     cwd,
-    env: { ...process.env, TAXHARNESS_PORT: String(port), TAXHARNESS_PACKAGE_ROOT: cwd },
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  children.push(child);
-  let stderr = "";
-  child.stderr?.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString();
-  });
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`server exited early: ${stderr}`);
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(500) });
+    env: { ...process.env, TAXHARNESS_PORT: "0", TAXHARNESS_PACKAGE_ROOT: cwd },
+    isReady: async (url) => {
+      const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(500) });
       await response.text();
-      if (response.status === expectedHealthStatus) return { child, port, getStderr: () => stderr };
-    } catch {
-      await delay(50);
-      continue;
-    }
-    await delay(50);
-  }
-  throw new Error(`server did not reach /health status ${expectedHealthStatus} within 15s: ${stderr}`);
+      return response.status === expectedHealthStatus;
+    },
+  });
+  children.push(started.child);
+  return { child: started.child, port: started.port, getStderr: started.getStderr };
 }
 
 function expectBaseHeaders(headers: Readonly<Record<string, string>>): void {
@@ -159,7 +124,7 @@ function expectBaseHeaders(headers: Readonly<Record<string, string>>): void {
 }
 
 afterEach(async () => {
-  for (const child of children.splice(0)) await stopServer(child);
+  for (const child of children.splice(0)) await stopLocalServer(child);
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -336,7 +301,7 @@ describe("local server live HTTP hardening", () => {
       expectBaseHeaders(missingAfterDelete.headers);
       expect(missingAfterDelete.headers["content-security-policy"]).toBe(WORKBENCH_CSP);
     } finally {
-      await stopServer(child);
+      await stopLocalServer(child);
     }
   }, 30_000);
 
@@ -368,7 +333,7 @@ describe("local server live HTTP hardening", () => {
       expectBaseHeaders(home.headers);
       expect(home.headers["content-security-policy"]).toBe(WORKBENCH_CSP);
     } finally {
-      await stopServer(child);
+      await stopLocalServer(child);
     }
   }, 30_000);
 });

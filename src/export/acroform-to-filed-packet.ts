@@ -2,10 +2,9 @@ import { INGEST_MAX_PAGES, INGEST_MAX_PDF_IMAGE_PIXELS, PdfPageCountError, prefl
 import { sumSafeCents } from "../tax/core/money.js";
 import { type FiledPacket, FiledPacketSchema } from "../tax/index.js";
 import { OFFICIAL_IRS_FORM_TEMPLATE_KEYS, OFFICIAL_STATE_FORM_TEMPLATE_KEYS } from "./acroform-manifest.js";
-import { FEDERAL_FORM_SOURCES } from "./acroform-packet-federal-sources.js";
+import { FEDERAL_FORM_SOURCES, federalFormSourcesForYear } from "./acroform-packet-federal-sources.js";
 import type { Copies, FormSource, LineSource, PacketForm } from "./acroform-packet-source-kit.js";
 import { resolvePacketTaxYear } from "./acroform-packet-year.js";
-import { acroFormYearPipeline } from "./acroform-year-registry.js";
 import { FORM_8949_PART1_BOX_FIELDS, FORM_8949_PART2_BOX_FIELDS, FORM_8949_TOTAL_FIELDS } from "./federal/f8949-fields.js";
 import {
   type BoundedAcroFormIndex,
@@ -365,7 +364,7 @@ export async function acroformToFiledPacket(bytes: Uint8Array, options?: AcroFor
 
   const taxYear = resolvePacketTaxYear(title, found, options?.taxYear);
   if (taxYear === undefined) return { ok: false, error: "no_recognized_fields" };
-  const federalSources = acroFormYearPipeline(taxYear).federalFormSources;
+  const federalSources = federalFormSourcesForYear(taxYear);
   const lazyStateSources = await loadLazySourcesForKeys(found.prefixes, taxYear);
   if (signal?.aborted) return { ok: false, error: "invalid_or_encrypted_pdf" };
   const packed = [
@@ -376,7 +375,7 @@ export async function acroformToFiledPacket(bytes: Uint8Array, options?: AcroFor
   const lines = packed.length > 0 ? packed : await extractStandaloneAsync(found, title, federalSources, taxYear);
   if (signal?.aborted) return { ok: false, error: "invalid_or_encrypted_pdf" };
   if (lines.length === 0) return { ok: false, error: "no_recognized_fields" };
-  const parsed = FiledPacketSchema.safeParse({ taxYear, lines });
+  const parsed = FiledPacketSchema.safeParse({ taxYear, lines, ...(taxYear >= 2026 ? { schedule2Layout: "ty2026" } : {}) });
   if (!parsed.success) return { ok: false, error: "no_recognized_fields" };
   const forms = new Set(lines.map((line) => line.state ?? line.form));
   const skippedFieldCount = [...found.text.keys()].filter((name) => !found.used.has(name)).length;

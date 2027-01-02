@@ -12,7 +12,7 @@ import { isCommunityPropertyMfsReturn } from "../../tax/scope-fences.js";
 import { isJointSpouseReturn } from "../../tax/states/joint-spouse.js";
 import { FEDERAL_IDENTITY_TAGS, PER_PERSON_FORMS } from "./federal-tags.js";
 import type { FilerIdentity, FilerPerson } from "./input.js";
-import { STATE_MFS_SHARED_SPOUSE_KEYS, STATE_MFS_SPOUSE_TAGS } from "./state-mfs-tags.js";
+import { STATE_MFS_SHARED_SPOUSE_KEYS, stateMfsSpouseTagsFor } from "./state-mfs-tags.js";
 import { stateIdentityTagsFor } from "./state-tags.js";
 
 interface TagContext {
@@ -204,7 +204,7 @@ export function applyFilerToStateDocument(
   const effectiveJoint = joint ?? filer.spouse !== undefined;
   const mfs = filingStatus === "mfs";
   const sharedSpouse = mfs && STATE_MFS_SHARED_SPOUSE_KEYS.has(templateKey);
-  const mfsTags = mfs ? STATE_MFS_SPOUSE_TAGS[templateKey] : undefined;
+  const mfsTags = mfs ? stateMfsSpouseTagsFor(templateKey, taxYear) : undefined;
   let filledFields = 0;
   let spouseFieldsFilled = 0;
   if (!tags) return { filledFields };
@@ -362,7 +362,7 @@ export async function applyFilerToPrefixedStatePacket(
       const rawName = fullName.startsWith(prefix) ? fullName.slice(prefix.length) : templateKeys.length === 1 ? fullName : undefined;
       if (rawName === undefined) continue;
       const sharedSpouse = mfs && STATE_MFS_SHARED_SPOUSE_KEYS.has(key);
-      const mfsTag = mfs ? STATE_MFS_SPOUSE_TAGS[key]?.[rawName] : undefined;
+      const mfsTag = mfs ? stateMfsSpouseTagsFor(key, input.taxYear)?.[rawName] : undefined;
       const tag = mfsTag ?? stateIdentityTagsFor(key, input.taxYear)?.[rawName];
       if (tag !== undefined && fill(field, tag, filer, filer.primary, joint, false, false, sharedSpouse || mfsTag !== undefined)) {
         filledFields += 1;

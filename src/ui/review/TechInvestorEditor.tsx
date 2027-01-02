@@ -71,16 +71,14 @@ function EstimatedTaxFields({ input, result, onChange }: AdvancedEditorProps) {
           value={form?.priorYearTaxCents}
           onChange={(cents) => onChange(setPriorYearTax(input, cents))}
         />
-        {form && (
-          <MoneyInput
-            id="tech-prior-year-agi"
-            label="Last year's adjusted gross income"
-            signed
-            optional
-            value={form.priorYearAgiCents}
-            onChange={(cents) => onChange(setForm2210Field(input, "priorYearAgiCents", cents))}
-          />
-        )}
+        <MoneyInput
+          id="tech-prior-year-agi"
+          label="Last year's adjusted gross income"
+          signed
+          optional
+          value={form?.priorYearAgiCents}
+          onChange={(cents) => onChange(setForm2210Field(input, "priorYearAgiCents", cents))}
+        />
       </div>
       {outcome && (
         <p className="field-hint" data-testid="tech-safe-harbor">
@@ -88,14 +86,13 @@ function EstimatedTaxFields({ input, result, onChange }: AdvancedEditorProps) {
         </p>
       )}
       <div id={FORM_2210_PENALTY_RESOLUTION_ANCHOR} tabIndex={-1}>
-        {form ? (
-          <CheckboxField
-            label="Let the IRS figure any penalty and bill me"
-            checked={form.letIrsCalculatePenalty === true}
-            testId="tech-irs-penalty"
-            onChange={(checked) => onChange(setForm2210Field(input, "letIrsCalculatePenalty", checked || undefined))}
-          />
-        ) : (
+        <CheckboxField
+          label="Let the IRS figure any penalty and bill me"
+          checked={form?.letIrsCalculatePenalty === true}
+          testId="tech-irs-penalty"
+          onChange={(checked) => onChange(setForm2210Field(input, "letIrsCalculatePenalty", checked || undefined))}
+        />
+        {form?.priorYearTaxCents === undefined && form?.letIrsCalculatePenalty !== true && (
           <p className="field-hint">Enter last year's tax to check the safe harbor or choose IRS penalty billing.</p>
         )}
       </div>

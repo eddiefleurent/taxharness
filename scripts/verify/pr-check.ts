@@ -9,6 +9,7 @@ import {
   HEAVY_GATE_KINDS,
   type PrCheckMode,
   type PrCheckStepResult,
+  parseAffected,
 } from "./pr-check-run.js";
 
 export function filterPlanByMode(plan: PrCheckPlan, mode: PrCheckMode): PrCheckPlan {
@@ -157,6 +158,9 @@ async function main(argv: readonly string[]): Promise<number> {
     return 2;
   }
   const root = process.cwd();
+  const precomputedRaw = process.env.TAXHARNESS_AFFECTED_TESTS_JSON;
+  delete process.env.TAXHARNESS_AFFECTED_TESTS_JSON;
+  const precomputedAffected = precomputedRaw !== undefined && precomputedRaw.length > 0 ? parseAffected(precomputedRaw) : null;
   const changed = changedFilesForBase(options.base, root);
   const diffFailed = changed === null;
   const testShard = options.lane?.name === "tests" ? options.lane.shard : undefined;
@@ -173,7 +177,8 @@ async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
   writeSkippedMutationSummary(plan, options.lane, process.env.TAXHARNESS_MUTATION_SUMMARY_OUT);
-  const steps = await executePlan(plan, root, options.json ? {} : createStderrProgress());
+  const progress = options.json ? {} : createStderrProgress();
+  const steps = await executePlan(plan, root, { ...progress, precomputedAffected });
   const totalMs = Math.round(performance.now() - started);
   const summary: PrCheckSummary = {
     ok: steps.every((step) => step.status !== "failed"),

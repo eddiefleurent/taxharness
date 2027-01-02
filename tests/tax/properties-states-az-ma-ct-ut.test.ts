@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
@@ -308,5 +309,72 @@ describe("Massachusetts self-employment treatment", () => {
       w2s: [wages("w", "primary", 50_000)],
     });
     expect(result.state.totalTaxCents).toBe(dollars(2_180));
+  });
+});
+
+describe("Massachusetts Form 1-NR/PY line 15", () => {
+  it("uses the Massachusetts share of a multi-state W-2 regardless of the order of its state rows", () => {
+    return fc.assert(
+      fc.property(fc.integer({ min: 160, max: 220 }), fc.boolean(), (hundreds, allWagesSourced) => {
+        const maWages = 100 * hundreds;
+        const total = 2 * maWages;
+        const source = allWagesSourced ? total : maWages;
+        const stateWages = { MA: source, NH: maWages };
+        for (const [first, second] of [
+          ["MA", "NH"],
+          ["NH", "MA"],
+        ] as const) {
+          const result = calculateReturn({
+            taxYear: 2025,
+            state: "NH",
+            filingStatus: "single",
+            roundingMode: "cents",
+            w2s: [
+              {
+                ...wages("mixed", "primary", total),
+                state: first,
+                box16StateWagesCents: dollars(stateWages[first]),
+                socialSecurityTaxWithheldCents: (total * 62) / 10,
+                box6MedicareWithheldCents: (total * 145) / 100,
+                additionalStates: [{ state: second, incomeCents: dollars(stateWages[second]), withheldCents: 0 }],
+              },
+              { ...wages("nh", "primary", total), state: "NH" },
+            ],
+            partYearStates: [
+              { state: "NH", residency: "full_year" },
+              { state: "MA", residency: "nonresident", stateSourceIncomeCents: dollars(source) },
+            ],
+          });
+          const ma = result.stateReturns?.find(({ code }) => code === "MA");
+          const exemption = allWagesSourced ? 220_000 : 110_000;
+          const fica = Math.min(200_000, Math.round(source * 6.2) + Math.round(source * 1.45));
+          expect(ma?.taxableIncomeCents).toBe(dollars(source) - exemption - fica);
+        }
+      }),
+    );
+  });
+
+  it("caps FICA paid on Massachusetts wages, not a prorated cap on all wages", () => {
+    return fc.assert(
+      fc.property(fc.integer({ min: 35_000, max: 90_000 }), fc.constantFrom("part_year", "nonresident"), (maWages, residency) => {
+        const result = calculateReturn({
+          taxYear: 2025,
+          state: "MA",
+          filingStatus: "single",
+          roundingMode: "cents",
+          w2s: [
+            { ...wages("nh", "primary", maWages), state: "NH" },
+            { ...wages("ma", "primary", maWages), state: "MA" },
+          ],
+          partYearStates: [
+            { state: "NH", residency: residency === "part_year" ? "part_year" : "full_year", stateSourceIncomeCents: dollars(maWages) },
+            { state: "MA", residency, stateSourceIncomeCents: dollars(maWages) },
+          ],
+        });
+        const massachusetts = result.stateReturns?.find(({ code }) => code === "MA");
+        expect(massachusetts?.taxableIncomeCents).toBe(dollars(maWages - 2_200 - 2_000));
+      }),
+      { examples: [[72_000, "part_year"]] },
+    );
   });
 });
