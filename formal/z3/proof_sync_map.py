@@ -58,7 +58,7 @@ SOURCE_PROOF_MODULES: dict[str, tuple[str, ...]] = {
     ),
     "src/pipeline/crossfoot.ts": ("formal/z3/pipeline_crossfoot.py", "formal/z3/reconciler_cases.py"),
     "src/pipeline/dedupe-info-returns.ts": ("formal/z3/pipeline_dedupe.py", "formal/z3/record_copies_sync.py"),
-    "src/pipeline/dedupe-lots.ts": ("formal/z3/pipeline_dedupe_lots.py", "formal/z3/record_copies_sync.py"),
+    "src/pipeline/dedupe-lots.ts": ("formal/z3/pipeline_dedupe_lots.py", "formal/z3/record_copies_sync.py", "formal/z3/lot_copies_sync.py"),
     "src/pipeline/dedupe.ts": ("formal/z3/pipeline_dedupe.py", "formal/z3/record_copies_sync.py"),
     "src/tax/additional-medicare.ts": ("formal/z3/form_8959.py",),
     "src/tax/brackets.ts": ("formal/z3/qdcg.py", "formal/z3/schedule_d_worksheet.py", "formal/z3/form_1116_rate_groups.py"),

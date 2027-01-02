@@ -47,6 +47,31 @@ def cases():
             lot.update(dateSold="1/2/2025", dateAcquired="2024-01-01", quantity=3, reportedOn1099B=False)
         rows.append(dict(lot=lot, prior=prior, size=size))
         rows.append(dict(lot=lot, prior=prior, size=size, account="67890" if account != "12345" else "1234"))
+    rows.append(
+        dict(
+            lot=dict(
+                LOT,
+                accountId="12345",
+                isQsbs=True,
+                qsbsIssuer=" Acme  Corp ",
+                qsbsAcquiredDate="1/2/2019",
+                qsbsExclusionPercent=100,
+                qsbsPriorEligibleGainCents=1000,
+                qsbsPriorExcludedCents=500,
+                qsbsAggregateBasisCents=2000,
+                section1045RolloverCostCents=3000,
+                section1045ReplacementDate="2025-07-01",
+                section1045ReplacementIssuer="Beta Inc",
+                qofDeferredGainCents=4000,
+                qofEin="12-3456789",
+                qofInvestmentDate="2025-08-15",
+                isMarkToMarket=False,
+            ),
+            prior=1,
+            size=1,
+        )
+    )
+    rows.append(dict(lot=dict(LOT, accountId="12345", isQsbs=False, qsbsIssuer="   ", qsbsAcquiredDate="   ", isMarkToMarket=True), prior=1, size=1))
     return rows
 
 
@@ -73,6 +98,12 @@ def expected(c):
     high = simplify(union(IntVal(a), IntVal(b))).as_long()
     token = "5:" + account if valid else "4:1234" if account else "u"
     details = "3|short|1|0|10:2024-01-01|10:2025-01-02" if "quantity" in c["lot"] else "u|short|1|1|u|u"
-    key = f"6:1099-b|4:test|4:Fund|u|u|{token}|u|{details}|500|300|0|u|u|u|u|primary|0:"
+    if c["lot"].get("isQsbs") is True:
+        elections = "1|9:acme corp|10:2019-01-02|100|1000|500|2000|3000|10:2025-07-01|8:beta inc|4000|10:12-3456789|10:2025-08-15|0"
+    elif c["lot"].get("isQsbs") is False:
+        elections = "0|u|u|u|u|u|u|u|u|u|u|u|u|1"
+    else:
+        elections = "u|u|u|u|u|u|u|u|u|u|u|u|u|u"
+    key = f"6:1099-b|4:test|4:Fund|u|u|{token}|u|{details}|500|300|0|u|u|u|u|primary|0:|{elections}"
     matched = a + b - high if match else 0
     return dict(key=key, dropped=a + b - high if valid else 0, high=high if valid else a, matched=matched, ambiguous=b - matched if a else 0)

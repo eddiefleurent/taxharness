@@ -1,5 +1,6 @@
 import type { CapitalLot } from "../tax/core/schemas.js";
 import { dropMatchedByKey, hasVerifiedAccountId, saleMatchKey } from "./dedupe-lots.js";
+import { mergeLotElections } from "./lot-election-merge.js";
 import { carryDroppedLotWithholding } from "./lot-withholding-merge.js";
 import type { IngestPipelineResult, PdfSource, RecordAccountIds, SourceFormat } from "./types.js";
 
@@ -71,6 +72,7 @@ interface CrossFormatLotReconcileResult {
   structuredLots: CapitalLot[];
   stateCarried: Set<CapitalLot>;
   withholdingConflicts: number;
+  electionConflicts: number;
   warnings: IngestPipelineResult["importWarnings"];
 }
 
@@ -133,6 +135,7 @@ export function reconcileCrossFormatCapitalLots(
 
   const stateCarried = new Set<CapitalLot>();
   let withholdingConflicts = 0;
+  let electionConflicts = 0;
   for (const part of partitions) {
     const carried = carryDroppedLotWithholding(
       nextStructured,
@@ -152,9 +155,15 @@ export function reconcileCrossFormatCapitalLots(
       const carryAccount = shouldUpgradeAccount(nonEmptyTrimmed(current.accountId), droppedAccount);
       const droppedLast4 = nonEmptyTrimmed(droppedLot.accountLast4);
       const carryLast4 = nonEmptyTrimmed(current.accountLast4) === null && droppedLast4 !== null;
+      const electionMerge = mergeLotElections(current, droppedLot);
+      electionConflicts += electionMerge.conflicts;
       const nextLot =
-        carryAccount || carryLast4
-          ? { ...current, ...(carryAccount ? { accountId: droppedAccount } : {}), ...(carryLast4 ? { accountLast4: droppedLast4 } : {}) }
+        carryAccount || carryLast4 || electionMerge.changed
+          ? {
+              ...electionMerge.lot,
+              ...(carryAccount ? { accountId: droppedAccount } : {}),
+              ...(carryLast4 ? { accountLast4: droppedLast4 } : {}),
+            }
           : current;
       nextStructured[structuredIndex] = nextLot;
       const trackedDropped = nonEmptyTrimmed(accountIds?.get(droppedLot)) ?? droppedAccount;
@@ -184,6 +193,7 @@ export function reconcileCrossFormatCapitalLots(
     structuredLots: nextStructured,
     stateCarried,
     withholdingConflicts,
+    electionConflicts,
     warnings,
   };
 }
@@ -216,7 +226,7 @@ export function reconcileCrossFormatPartition<T>(args: {
     }
   });
   if (pdfLots.length === 0 || structLots.length === 0) {
-    return { droppedPdfIndices, updatedStructured, skipped, stateCarried, withholdingConflicts: 0, warnings: [] };
+    return { droppedPdfIndices, updatedStructured, skipped, stateCarried, withholdingConflicts: 0, electionConflicts: 0, warnings: [] };
   }
   const res = reconcileCrossFormatCapitalLots(pdfLots, structLots);
   for (const dropped of res.droppedPdfLots) {
@@ -239,6 +249,7 @@ export function reconcileCrossFormatPartition<T>(args: {
     skipped,
     stateCarried,
     withholdingConflicts: res.withholdingConflicts,
+    electionConflicts: res.electionConflicts,
     warnings: res.warnings,
   };
 }

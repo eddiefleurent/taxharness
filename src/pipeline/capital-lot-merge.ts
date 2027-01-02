@@ -9,6 +9,7 @@ import {
 import { hasVerifiedLotIdentity, isMaskedAccountId, structuredLotKey } from "./dedupe-lots.js";
 import { isCorrectedDraftRecord } from "./draft-lifecycle-merge.js";
 import type { MergeWarningEntry } from "./iso-merge.js";
+import { LOT_ELECTION_CONFLICT_MESSAGE } from "./lot-election-merge.js";
 import { carryDroppedLotWithholding, LOT_WITHHOLDING_CONFLICT_MESSAGE } from "./lot-withholding-merge.js";
 import type { PageAuditRecord, PdfSource } from "./types.js";
 
@@ -241,6 +242,7 @@ function mergeCapitalLots(
     ...existingPdfVsIncoming.stateCarried,
   ]);
   const conflicts = replayConflicts + incomingPdfVsExisting.withholdingConflicts + existingPdfVsIncoming.withholdingConflicts;
+  const electionConflicts = incomingPdfVsExisting.electionConflicts + existingPdfVsIncoming.electionConflicts;
   const crossFormatSkipped = [...incomingPdfVsExisting.skipped, ...existingPdfVsIncoming.skipped];
   const allSkippedRecords = [...skippedRecords, ...crossFormatSkipped];
   const warnings: MergeWarningEntry[] = [];
@@ -269,6 +271,7 @@ function mergeCapitalLots(
     );
   }
   if (conflicts > 0) pushWarn(`${conflicts} ${LOT_WITHHOLDING_CONFLICT_MESSAGE}`);
+  if (electionConflicts > 0) pushWarn(`${electionConflicts} ${LOT_ELECTION_CONFLICT_MESSAGE}`);
   warnings.push(...incomingPdfVsExisting.warnings, ...existingPdfVsIncoming.warnings);
 
   const hasSources = options.existingSources !== undefined || Object.keys(sources).length > 0;

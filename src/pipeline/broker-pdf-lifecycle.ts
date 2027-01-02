@@ -9,6 +9,7 @@ import {
   structuredLotKey,
 } from "./dedupe.js";
 import { dedupeBrokerIncome } from "./duplicates.js";
+import { LOT_ELECTION_CONFLICT_MESSAGE } from "./lot-election-merge.js";
 import { carryDroppedLotWithholding, LOT_WITHHOLDING_CONFLICT_MESSAGE } from "./lot-withholding-merge.js";
 import { type LifecycleReconcileResult, type RecordLifecycles, reconcileStatementLifecycle } from "./statement-lifecycle.js";
 import { normalizeLifecycleParty } from "./statement-scope.js";
@@ -279,6 +280,9 @@ export async function reconcileIngestRecords(input: {
   const lotWithholdingConflicts = verifiedWithholding.conflicts + crossFormat.withholdingConflicts;
   if (lotWithholdingConflicts > 0) {
     crossFormatWarnings.push({ filename: "Import", message: `${lotWithholdingConflicts} ${LOT_WITHHOLDING_CONFLICT_MESSAGE}` });
+  }
+  if (crossFormat.electionConflicts > 0) {
+    crossFormatWarnings.push({ filename: "Import", message: `${crossFormat.electionConflicts} ${LOT_ELECTION_CONFLICT_MESSAGE}` });
   }
   if (crossFormatIncomeDropped > 0) {
     crossFormatWarnings.push({
