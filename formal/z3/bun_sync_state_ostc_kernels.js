@@ -43,8 +43,10 @@ function draftRow(d) {
     stateIncomeCents: d.income,
     apportionedTaxBeforeCreditsCents: d.tax,
     ...optional("ostcIncomeBaseCents", d.base),
+    ...optional("worldwideIncomeCents", d.worldwide),
     ...optional("hasFormIncomeBase", d.formBase),
     ...optional("enteredShareIncomeCents", d.enteredShare),
+    ...optional("ostcFlatBaseByClaimant", d.flatBase),
     ...optional("taxPaidCents", d.taxPaid),
     ...optional("ostcPtetExclusionCents", d.ptetExclusion),
     ...optional("ostcPreExclusionRatio", d.preExclusionRatio && rational(d.preExclusionRatio)),
@@ -62,9 +64,18 @@ function draftRow(d) {
 function returnInput(c) {
   return {
     taxYear: c.year ?? 2025,
-    filingStatus: "single",
+    filingStatus: c.filingStatus ?? "single",
+    ...optional("qualifyingSurvivingSpouse", c.qss),
     roundingMode: c.mode,
-    w2s: (c.w2s ?? []).map(([state, box1WagesCents]) => ({ owner: "primary", state, box1WagesCents, box12: [] })),
+    w2s: (c.w2s ?? []).map(([state, box1WagesCents, owner, box12]) => ({
+      owner: owner ?? "primary",
+      state,
+      box1WagesCents,
+      ...optional(
+        "box12",
+        box12?.map(([code, amountCents]) => ({ code, amountCents })),
+      ),
+    })),
     form1099Ints: c.interest ? [{ owner: "primary", box1InterestCents: c.interest, box8TaxExemptInterestCents: 0 }] : [],
     form1099Divs: [],
     form1099Rs: [],
@@ -102,6 +113,7 @@ const federalContext = (c) => ({
   wagesCents: c.wages ?? 0,
   agiCents: c.agi ?? 0,
   ...optional("socialSecurityTaxableCents", c.socialSecurity),
+  ...optional("hsaDeductionCents", c.hsaDeduction),
 });
 
 function certifiedRule(c) {
@@ -206,19 +218,26 @@ export function evalStateOstcDraftsRow(c) {
       ...optional("stateSourceIncomeCents", d.source),
       ...optional("apportionmentRatio", d.enteredRatio),
     },
-    state: { code: d.state },
+    state: {
+      code: d.state,
+      ...optional(
+        "lines",
+        d.lines?.map(([line, amountCents]) => ({ line, label: line, amountCents })),
+      ),
+    },
     ostcEligibleTaxCents: d.eligible,
     ...optional("worldwideIncomeCents", d.worldwide),
     ...optional("reciprocity", d.exempt === undefined ? undefined : { exempt: d.exempt }),
     ...optional("stateModule", d.delta === undefined ? undefined : { adjustAfterOtherStateCredit: () => ({ deltaCents: d.delta }) }),
   }));
-  return ostcDraftRows(drafts, returnInput(c), makeLineMath(c.mode)).map((row) => ({
+  return ostcDraftRows(drafts, returnInput(c), makeLineMath(c.mode), federalContext(c)).map((row) => ({
     state: row.entry.state,
     apportionedTaxBeforeCreditsCents: row.apportionedTaxBeforeCreditsCents,
     taxPaidCents: row.taxPaidCents,
     ...optional("ostcPtetExclusionCents", row.ostcPtetExclusionCents),
     ...optional("ostcPreExclusionRatio", row.ostcPreExclusionRatio && [Number(row.ostcPreExclusionRatio.num), Number(row.ostcPreExclusionRatio.den)]),
     ...optional("ostcPreExclusionSourceIncomeCents", row.ostcPreExclusionSourceIncomeCents),
+    ...optional("ostcFlatBaseByClaimant", row.ostcFlatBaseByClaimant),
   }));
 }
 

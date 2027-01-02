@@ -125,10 +125,12 @@ def expected(v):
                           initialRatio=d["fraction"] if d else None))
     warnings = _warnings(v, slots)
     admitted = [slot for slot in slots if slot["admission"] == 3]
-    credits, confirmed = resolve_passes(v, admitted, calls, post_calls, draft)
+    ostc_warnings = {}
+    credits, confirmed = resolve_passes(v, admitted, calls, post_calls, draft, ostc_warnings)
     if v.get("ptet"):
         warnings = _warnings(v, slots)
-    returns = [finished_row(v, slot, credits.get(slot["entry"]["state"], []), confirmed.get(slot["entry"]["state"], []), post_calls) for slot in admitted]
+    returns = [finished_row(v, slot, credits.get(slot["entry"]["state"], []), confirmed.get(slot["entry"]["state"], []),
+                            post_calls, ostc_warnings.get(slot["entry"]["state"], ())) for slot in admitted]
     all_warnings = list(warnings)
     nc = concrete_values(dict.fromkeys(NC_FIELDS, IntVal(0)))
     for slot, row in zip(admitted, returns, strict=True):

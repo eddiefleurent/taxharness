@@ -1,7 +1,7 @@
 """Synthetic vectors for direct replay of apportionment summary entry points."""
 
 from common import ROUNDING_MODES
-from state_apportionment_summary_presentation import NC_PAYMENT_LINES, SURTAX, W2_MISMATCH
+from state_apportionment_summary_presentation import NC_PAYMENT_LINES, OSTC_ESTIMATE, SURTAX, W2_MISMATCH
 
 
 def _line(name, cents):
@@ -128,6 +128,14 @@ def _presentation():
         warn(eligible=0, **extras), warn(eligible=1, credit=1, **extras),
         warn(code="TX", eligible=0, status="no_income_tax", withholding=1, **extras),
         warn(code="TX", status="no_income_tax", withholding=0), warn(code="CO", withholding=3, credit=1, reverse=True),
+        warn(code="IN", credit=1, ptet=[warning(OSTC_ESTIMATE, "ptet")]),
+        warn(code="IN", credit=0, ptet=[warning(OSTC_ESTIMATE, "ptet")]),
+        warn(code="IN", credit=1, statutory=[warning(OSTC_ESTIMATE, "statutory")]),
+        dict(kind="warnings", entry=dict(state="IN", residency="full_year"), eligible=8, credit=1, withholding=0,
+             credits=[_credit("CA")], state=dict(status="calculated", warnings=[warning(OSTC_ESTIMATE, "base")])),
+        dict(kind="warnings", entry=dict(state="IN", residency="full_year"), eligible=8, credit=1, withholding=0,
+             credits=[_credit("CA")], state=dict(status="calculated", warnings=[warning(OSTC_ESTIMATE, "base")]),
+             excluded=[OSTC_ESTIMATE]),
         *(dict(kind="nc", row=row, credit=credit, credits=[_credit("SC"), _credit("VA")], tax=130, balance=balance)
           for row, credit, balance in (
               (nc, 0, 0), (nc, 1, -12), (nc, 10, 1),

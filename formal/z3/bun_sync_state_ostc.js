@@ -34,7 +34,7 @@ function engine(vector, active, paid) {
         state: nonresident,
         residency: "nonresident",
         ...(isWa ? { stateSourceLongTermCapitalGainCents: source } : { stateSourceIncomeCents: source }),
-        doubleTaxedIncomeCents: active ? double : 0,
+        ...(active && vector.defaultPath ? {} : { doubleTaxedIncomeCents: active ? double : 0 }),
         ...(!active || explicit ? { actualOtherStateTaxPaidCents: paid } : {}),
       },
     ],
@@ -234,6 +234,142 @@ if (request.op === "facts") {
     );
     if (arRow.otherStateTaxCreditCents !== arExpected) {
       throw new Error(`AR aggregate AR1000TC mismatch in ${mode}: got ${arRow.otherStateTaxCreditCents}, expected ${arExpected}`);
+    }
+  }
+  console.log(request.modes.length);
+} else if (request.op === "check_flat_default_forms") {
+  for (const mode of request.modes) {
+    const math = makeLineMath(mode);
+    for (const [taxYear, rateNum] of [[2025, 300n], [2026, 295n]]) {
+      const dependents = Array.from({ length: 3 }, () => ({
+        qualifyingChildUnder17: true,
+        meetsCitizenshipRequirement: true,
+        tin: "work_ssn",
+      }));
+      const inSingle = calculateReturn({
+        taxYear,
+        filingStatus: "mfj",
+        state: "IN",
+        roundingMode: mode,
+        dependents,
+        w2s: [{ id: "w", employer: "Synthetic", owner: "primary", state: "IN", box1WagesCents: 10_000_000, box2FedWithheldCents: 0 }],
+        partYearStates: [
+          { state: "IN", residency: "full_year" },
+          { state: "NY", residency: "nonresident", stateSourceIncomeCents: 4_000_000 },
+        ],
+      });
+      const inRow = inSingle.stateReturns?.find((row) => row.code === "IN");
+      const nyRow = inSingle.stateReturns?.find((row) => row.code === "NY");
+      if (!inRow || !nyRow) throw new Error(`Missing IN/NY rows for ${taxYear} in ${mode}`);
+      const expectedSingle = Math.min(
+        math.applyRationalRate(Math.min(4_000_000, inRow.taxableIncomeCents), rateNum, 10_000n),
+        nyRow.apportionedTaxBeforeCreditsCents,
+        inRow.apportionedTaxBeforeCreditsCents,
+      );
+      if (inRow.otherStateTaxCreditCents !== expectedSingle) {
+        throw new Error(`IN ${taxYear} default flat OSTC mismatch in ${mode}: got ${inRow.otherStateTaxCreditCents}, expected ${expectedSingle}`);
+      }
+      const inMulti = calculateReturn({
+        taxYear,
+        filingStatus: "mfj",
+        state: "IN",
+        roundingMode: mode,
+        dependents,
+        w2s: [{ id: "w", employer: "Synthetic", owner: "primary", state: "IN", box1WagesCents: 20_000_000, box2FedWithheldCents: 0 }],
+        partYearStates: [
+          { state: "IN", residency: "full_year" },
+          { state: "CA", residency: "nonresident", stateSourceIncomeCents: 12_000_000 },
+          { state: "NY", residency: "nonresident", stateSourceIncomeCents: 12_000_000 },
+        ],
+      });
+      const inMultiRow = inMulti.stateReturns?.find((row) => row.code === "IN");
+      const inMultiCa = inMulti.stateReturns?.find((row) => row.code === "CA");
+      const inMultiNy = inMulti.stateReturns?.find((row) => row.code === "NY");
+      if (!inMultiRow || !inMultiCa || !inMultiNy) throw new Error(`Missing IN/CA/NY multi-state rows for ${taxYear} in ${mode}`);
+      const totalFlatCap = math.applyRationalRate(inMultiRow.taxableIncomeCents, rateNum, 10_000n);
+      const pairCap = math.applyRationalRate(Math.min(12_000_000, inMultiRow.taxableIncomeCents), rateNum, 10_000n);
+      const firstCredit = Math.min(pairCap, inMultiCa.apportionedTaxBeforeCreditsCents, totalFlatCap);
+      const secondCredit = Math.min(pairCap, inMultiNy.apportionedTaxBeforeCreditsCents, totalFlatCap - firstCredit);
+      if (inMultiRow.otherStateTaxCreditCents !== firstCredit + secondCredit || inMultiRow.otherStateTaxCreditCents !== totalFlatCap) {
+        throw new Error(`IN ${taxYear} default multi-state flat ledger mismatch in ${mode}: got ${inMultiRow.otherStateTaxCreditCents}, expected ${totalFlatCap}`);
+      }
+    }
+    const paMulti = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "PA",
+      roundingMode: mode,
+      w2s: [{ id: "w", employer: "Synthetic", owner: "primary", state: "PA", box1WagesCents: 10_000_000, box2FedWithheldCents: 0 }],
+      partYearStates: [
+        { state: "PA", residency: "full_year" },
+        { state: "GA", residency: "nonresident", stateSourceIncomeCents: 6_000_000 },
+        { state: "NY", residency: "nonresident", stateSourceIncomeCents: 6_000_000 },
+      ],
+    });
+    const paRow = paMulti.stateReturns?.find((row) => row.code === "PA");
+    if (!paRow) throw new Error(`Missing PA multi-state row in ${mode}`);
+    const paFlatCap = math.applyRationalRate(paRow.taxableIncomeCents, 307n, 10_000n);
+    if (paRow.otherStateTaxCreditCents !== paFlatCap) {
+      throw new Error(`PA 2025 default multi-state flat ledger mismatch in ${mode}: got ${paRow.otherStateTaxCreditCents}, expected ${paFlatCap}`);
+    }
+    const inCaHsa = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "IN",
+      roundingMode: mode,
+      hsa: { coverage: "self", eligibleMonths: 12 },
+      w2s: [
+        { id: "w-in", employer: "IN Co", owner: "primary", state: "IN", box1WagesCents: 7_500_000, box2FedWithheldCents: 0 },
+        {
+          id: "w-ca",
+          employer: "CA Co",
+          owner: "primary",
+          state: "CA",
+          box1WagesCents: 7_100_000,
+          box16StateWagesCents: 7_500_000,
+          box2FedWithheldCents: 0,
+          box12: [{ code: "W", amountCents: 400_000 }],
+        },
+      ],
+      partYearStates: [
+        { state: "IN", residency: "full_year" },
+        { state: "CA", residency: "nonresident", stateSourceIncomeCents: 7_500_000 },
+      ],
+    });
+    const inCaRow = inCaHsa.stateReturns?.find((row) => row.code === "IN");
+    if (inCaRow?.otherStateTaxCreditCents !== 213_000) {
+      throw new Error(`IN/CA HSA default flat OSTC mismatch in ${mode}: got ${inCaRow?.otherStateTaxCreditCents}, expected 213000`);
+    }
+    const inCaFallback = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "IN",
+      roundingMode: mode,
+      hsa: { coverage: "self", eligibleMonths: 12 },
+      w2s: [
+        {
+          id: "w-all",
+          employer: "Multi Co",
+          owner: "primary",
+          state: "IN",
+          box1WagesCents: 14_600_000,
+          box2FedWithheldCents: 0,
+          box12: [{ code: "W", amountCents: 400_000 }],
+        },
+      ],
+      partYearStates: [
+        { state: "IN", residency: "full_year" },
+        { state: "CA", residency: "nonresident", stateSourceIncomeCents: 7_500_000 },
+      ],
+    });
+    const inCaFallbackRow = inCaFallback.stateReturns?.find((row) => row.code === "IN");
+    const expectedFallback = math.applyRationalRate(435_000, 1n, 2n);
+    if (
+      !inCaFallbackRow ||
+      inCaFallbackRow.otherStateTaxCreditCents !== expectedFallback ||
+      !inCaFallbackRow.warnings.some((w) => w.code === "STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE" && w.message.includes("doubleTaxedIncomeCents"))
+    ) {
+      throw new Error(`IN/CA unattributable HSA fallback mismatch in ${mode}: got ${inCaFallbackRow?.otherStateTaxCreditCents}`);
     }
   }
   console.log(request.modes.length);

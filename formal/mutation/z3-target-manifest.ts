@@ -409,6 +409,7 @@ export const Z3_TARGET_MANIFEST: Readonly<Record<string, Z3TargetManifestEntry>>
   "formal/z3/state_muni_interest.py": "full-suite",
   "formal/z3/state_ostc.py": STATE_OSTC_TARGETS,
   "formal/z3/state_ostc_cases.py": "full-suite",
+  "formal/z3/state_ostc_draft_cases.py": "full-suite",
   "formal/z3/state_ostc_eligibility.py": "full-suite",
   "formal/z3/state_ostc_model.py": "full-suite",
   "formal/z3/state_ostc_pairs.py": "full-suite",

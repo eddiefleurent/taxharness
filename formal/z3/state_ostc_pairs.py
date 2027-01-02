@@ -70,24 +70,28 @@ class Ledger:
         paid = None if explicit.get("paid") is None else line(explicit["paid"], mode) + eligible
         rate = kernel.flat_rate(state, self.year)
         if double is not None:
-            shown = self.explicit_income(claimant, other, double, paid, net, form, rate)
+            resident_tax, other_tax, share = self.explicit_income(claimant, other, double, paid, net, form, rate)
+            flat_applied, flat_fallback = rate is not None, False
         elif overlap > 0:
-            shown = self.ratio_income(claimant, other, overlap, paid, net, form, eligible)
+            resident_tax, other_tax, share, flat_applied, flat_fallback = self.ratio_income(
+                claimant, other, overlap, paid, net, form, rate, eligible
+            )
         else:
             return
-        resident_tax, other_tax, share = shown
         if form and other["state"] in form.full_tax_sources and double != 0:
             resident_tax = claimant["tax"]
         left = floor0(remaining[other["state"]] + net) if paid is None else paid
         credit = floor0(least(resident_tax, other_tax, claim[state], left))
         if self.mutant == "ignore_claim_ledger":
             credit = floor0(least(resident_tax, other_tax, left))
-        if rate is not None and double is not None and self.mutant != "ignore_flat_ledger":
+        if flat_applied and self.mutant != "ignore_flat_ledger":
             used = self.flat_used.get(state, 0)
             credit = least(credit, times(claimant["taxable"], rate, mode) - used)
             self.flat_used[state] = used + credit
         if credit <= 0:
             return
+        if flat_fallback:
+            self.warnings.setdefault("codes", {}).setdefault(state, []).append("STATE_OTHER_STATE_TAX_CREDIT_ESTIMATE")
         claim[state] -= credit
         if paid is None:
             remaining[other["state"]] = kernel.leftover_after(remaining[other["state"]], credit, net)
@@ -112,17 +116,21 @@ class Ledger:
             resident_tax = kernel.claiming_tax(claimant, other["state"], double, form, facts)
         return resident_tax, other_tax, kernel.ratio_float(double, kernel.denominator(claimant, form, facts))
 
-    def ratio_income(self, claimant, other, overlap, paid, net, form, eligible=0):
+    def ratio_income(self, claimant, other, overlap, paid, net, form, rate, eligible=0):
         facts, mode = self.facts, self.facts["mode"]
         income = kernel.income_on_form(claimant, other, form, facts, eligible)
         if income is None:
             resident_tax = kernel.tax_on_overlap(claimant, overlap, mode)
             share = float(overlap)
+        elif rate is not None:
+            resident_tax = times(least(income, claimant["taxable"]), rate, mode)
+            share = kernel.ratio_float(income, kernel.denominator(claimant, form, facts))
         else:
             resident_tax = kernel.claiming_tax(claimant, other["state"], income, form, facts)
             share = kernel.ratio_float(income, kernel.denominator(claimant, form, facts))
         other_tax = paid if paid is not None else floor0(kernel.tax_on_overlap(other, overlap, mode) + net)
-        return resident_tax, other_tax, share
+        flat_fallback = income is None and rate is not None and claimant["residency"] == "full_year"
+        return resident_tax, other_tax, share, rate is not None and income is not None, flat_fallback
 
 
 def _listed(row: dict, other: str) -> dict | None:
@@ -232,6 +240,59 @@ def _part_year_pairs(ledger: Ledger, part_years: list[dict], wage_shares: dict) 
 
 PTET_EXCLUSION_STATES = {"AR", "GA", "LA", "NC", "NM", "OK", "SC", "WI"}
 RATIO_ABOVE_ONE = {"CO", "NC", "NJ", "NY"}
+STATE_W2_BOX12_ADDBACKS = {"CA": {"W"}, "NJ": {"E", "F", "G", "S", "W"}, "PA": {"D", "E", "F", "G", "S"}}
+FLAT_OSTC_CLAIMANTS = ("IN", "PA")
+HSA_DISALLOWING_STATES = {"CA", "NJ"}
+
+
+def _sum_box12(w2s: list[tuple], codes: set[str], includes_spouse: bool, mode: str) -> int:
+    def sum_owner(is_spouse: bool) -> int:
+        total = sum(
+            floor0(amt)
+            for _, _, owner, entries in w2s
+            if (owner == "spouse") == is_spouse
+            for code, amt in entries
+            if code.strip().upper() in codes
+        )
+        return line(total, mode)
+
+    return sum_owner(False) + (sum_owner(True) if includes_spouse else 0)
+
+
+def _flat_base_draft(row: dict, flat_claimants: list[str], facts: dict) -> dict:
+    other_code = row["state"]
+    other_codes = STATE_W2_BOX12_ADDBACKS.get(other_code)
+    if row["residency"] != "nonresident" or row.get("exempt") or not other_codes or not flat_claimants:
+        return {}
+    mode = facts["mode"]
+    includes_spouse = facts.get("filingStatus", "single") == "mfj" and not facts.get("qss", False)
+    parsed = [
+        (item[0], item[1], item[2] if len(item) > 2 else "primary", item[3] if len(item) > 3 else ())
+        for item in facts.get("w2s", ())
+    ]
+    included = [w2 for w2 in parsed if includes_spouse or w2[2] != "spouse"]
+    other_w2s = [w2 for w2 in included if w2[0].strip().upper() == other_code]
+    non_other_w2s = [w2 for w2 in included if w2[0].strip().upper() != other_code]
+    w2_box1 = line(sum(w2[1] for w2 in other_w2s), mode)
+    direct_hsa = line(facts.get("hsaDeduction", 0), mode) if other_code in HSA_DISALLOWING_STATES else 0
+    ca_lines = row.get("lines", ()) if other_code == "CA" else ()
+    ca_additions = (
+        next((amt for code, amt in ca_lines if code == "16"), 0) - next((amt for code, amt in ca_lines if code == "PTET-ADD"), 0)
+        if other_code == "CA"
+        else 0
+    )
+    by_claimant = {}
+    for claimant in flat_claimants:
+        if claimant == other_code:
+            continue
+        diff_codes = other_codes - STATE_W2_BOX12_ADDBACKS.get(claimant, set())
+        w2_addback = _sum_box12(other_w2s, diff_codes, includes_spouse, mode)
+        untagged = _sum_box12(non_other_w2s, diff_codes, includes_spouse, mode)
+        ca_extra = (ca_additions - w2_addback) if other_code == "CA" else 0
+        unattributable = untagged > 0 or direct_hsa > 0 or ca_extra > 0
+        if unattributable or w2_addback > 0:
+            by_claimant[claimant] = {"w2AddbackCents": w2_addback, "w2Box1Cents": w2_box1, "unattributable": unattributable}
+    return {"ostcFlatBaseByClaimant": by_claimant} if by_claimant else {}
 
 
 def _pre_exclusion_draft(row: dict, facts: dict) -> dict:
@@ -264,6 +325,10 @@ def _pre_exclusion_draft(row: dict, facts: dict) -> dict:
 
 def drafts_expected(facts: dict) -> list[dict]:
     """The credit base is tax after refundable credits; a negative local adjustment lowers tax paid."""
+    flat_claimants = [
+        code for code in FLAT_OSTC_CLAIMANTS
+        if any(draft["state"] == code and draft["residency"] == "full_year" for draft in facts["drafts"])
+    ]
     out = []
     for row in facts["drafts"]:
         eligible = row["eligible"]
@@ -273,6 +338,7 @@ def drafts_expected(facts: dict) -> list[dict]:
             "apportionedTaxBeforeCreditsCents": eligible,
             "taxPaidCents": floor0(eligible + least(0, delta)),
             **_pre_exclusion_draft(row, facts),
+            **_flat_base_draft(row, flat_claimants, facts),
         })
     return out
 

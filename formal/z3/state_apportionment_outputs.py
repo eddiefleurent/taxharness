@@ -48,7 +48,7 @@ def _local_fields(state, statutory, post, custom_local, draft, full, freed, cred
     )
 
 
-def finished_row(v, slot, credits, confirmed, post_calls):
+def finished_row(v, slot, credits, confirmed, post_calls, ptet_warnings=()):
     entry, original, statutory, d, spec = (slot[k] for k in ("entry", "state", "statutory", "draft", "spec"))
     code, residency = entry["state"], entry["residency"]
     credit_ast = sum((IntVal(c["creditCents"]) for c in credits), IntVal(0))
@@ -85,7 +85,7 @@ def finished_row(v, slot, credits, confirmed, post_calls):
     ))
     warning_vector = dict(entry=entry, state=original, credit=credit, credits=credits, eligible=fields["eligible"],
                           withholding=d["withholdingCents"], statutory=statutory.get("warnings", []),
-                          excluded=statutory.get("excludeResidentWarningCodes", []))
+                          ptet=list(ptet_warnings), excluded=statutory.get("excludeResidentWarningCodes", []))
     row = {k: value for k, value in state.items() if k not in (
         "refundableCreditsCents", "absorbedRefundableCreditsCents", "localTaxCents", "localWithholdingCents",
     )}

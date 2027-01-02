@@ -147,6 +147,24 @@ def claiming_tax(row: dict, other: str, income: int, form: Form | None, facts: d
     return tax_on_income(row["tax"], income, denominator(row, form, facts), facts["mode"], **limits)
 
 
+def _flat_income_on_form(row: dict, other: dict, source: int, use_pre: bool) -> int | None:
+    adjustment = other.get("flatBase", {}).get(row["state"])
+    if adjustment and adjustment.get("unattributable") is True:
+        return None
+    identified = adjustment.get("w2AddbackCents", 0) if adjustment else 0
+    other_worldwide = other.get("worldwide")
+    if other_worldwide is not None and use_pre:
+        other_worldwide = other_worldwide + other.get("ptetExclusion", 0)
+    claiming_worldwide = row.get("worldwide")
+    if other_worldwide is not None and claiming_worldwide is not None and other_worldwide - identified > claiming_worldwide:
+        return None
+    if not adjustment:
+        return source
+    box1 = adjustment["w2Box1Cents"]
+    excluded = least(identified, floor0(source - box1))
+    return floor0(source - excluded)
+
+
 def income_on_form(row: dict, other: dict, form: Form | None, facts: dict, eligible_ptet: int = 0) -> int | None:
     entered = "enteredRatio" in other
     use_pre = not entered and eligible_ptet > 0 and "preExclusionSource" in other
@@ -155,8 +173,10 @@ def income_on_form(row: dict, other: dict, form: Form | None, facts: dict, eligi
     has_worksheet = row.get("formBase", False) or "ownForm" in row or basis == "taxable_income"
     if source is None or row["residency"] != "full_year" or not has_worksheet or other.get("exempt", False):
         return None
-    if form is None or form.method != "proportional" or (entered and form.truncates):
+    if form is None or form.method not in ("proportional", "flat") or (entered and form.truncates):
         return None
+    if form.method == "flat":
+        return _flat_income_on_form(row, other, source, use_pre)
     if not form.compares_taxable or other.get("status", "calculated") != "calculated":
         return source
     taxable = other["taxable"] + other.get("ptetExclusion", 0) if use_pre else other["taxable"]
