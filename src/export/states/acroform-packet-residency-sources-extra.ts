@@ -84,7 +84,7 @@ export const RESIDENCY_FORM_SOURCES_EXTRA: readonly FormSource[] = [
     MS_80205_FIELDS,
     [
       ["MS AGI", "msAgi13a"],
-      ["Taxable", "taxableTaxpayer19A"],
+      ["Taxable", "taxableTaxpayer19A", "taxableSpouse19B"],
       ["Tax", "totalTaxDue25"],
     ],
     { signature: Object.values(MS_80205_FIELDS).filter((name) => !MS_80205_CHECKBOXES.includes(name)) },
