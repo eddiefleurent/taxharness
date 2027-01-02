@@ -200,7 +200,7 @@ SCHEDULE_ROWS = (
 )
 REVISED_ALIASES = {"7": "7a", "11": "11a", "11b": "11a", "12": "12e"}
 CURRENT_ALIASES = {**REVISED_ALIASES, "24": "24c", "32": "32c"}
-RECIPROCAL = {"7": ["7a"], "11": ["11a", "11b"], "11b": ["11a", "11"], "12": ["12e"]}
+RECIPROCAL = {"7": ["7a"], "11": ["11a", "11b"], "11b": ["11a", "11"], "12": ["12e"], "24": ["24c"], "32": ["32c"]}
 
 
 def form_1040_lines_sync_cases() -> list[dict]:
