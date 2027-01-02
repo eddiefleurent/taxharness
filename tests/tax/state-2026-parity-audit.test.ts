@@ -338,6 +338,14 @@ describe("2026 provisional parameter warnings across ID, OR, AR, MD, and DC", ()
       expect(evaluateExportGate(input, result).ok).toBe(false);
     };
 
+    expectProvisionalBlocked(
+      baseDraft("DC", 2026, "single", d(20_000), {
+        ...readyExtra,
+        primaryAge: 35,
+        earnedIncomeCredit: { qualifyingChildrenCount: 0, meetsAgeAndResidencyRules: true },
+      }),
+      "DC_CHILDLESS_EITC_2026_ESTIMATE",
+    );
     expectProvisionalBlocked(baseDraft("ID", 2026, "single", d(70_000), readyExtra), "ID_ZERO_TAX_THRESHOLD_2026_ESTIMATE");
     expectProvisionalBlocked(baseDraft("OR", 2026, "single", d(70_000), readyExtra), "OR_TAX_TABLES_2026_ESTIMATE");
     const mdDraft = baseDraft("MD", 2026, "single", d(115_000), {
