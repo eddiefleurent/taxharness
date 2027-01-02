@@ -1,17 +1,24 @@
+import {
+  type CompatibleIdentity,
+  enrichOwnerPatch,
+  matchOwnerlessRecords,
+  OwnerConflictIndex,
+  type OwnerConflictMatch,
+  type OwnerlessMatchConfig,
+} from "./dedupe-record-owner.js";
 import type { PdfSource } from "./types.js";
 
-export interface CompatibleIdentity {
-  accountLast4?: string;
-  recipientName?: string;
-}
+export type { CompatibleIdentity };
 
 export interface KindMergeResult<T> {
   records: T[];
   sources: Partial<Record<number, PdfSource>> | undefined;
   added: number;
   skipped: number;
+  enriched: number;
   keptIncoming: T[];
   skippedRecords: T[];
+  ownerConflicts: OwnerConflictMatch<T>[];
 }
 
 export function uniqueId(id: string, taken: Set<string>, nextSuffix?: Map<string, number>): string {
@@ -52,7 +59,8 @@ function matchCompatibleIncoming<T>(
   incoming: readonly T[],
   keyOf: (record: T) => string,
   identityOf: (record: T) => CompatibleIdentity,
-): Set<number> {
+  ownerlessMatch?: OwnerlessMatchConfig<T>,
+): Map<number, number> {
   const exact = new Map<string, number[]>();
   const acctOnly = new Map<string, number[]>();
   const recipOnly = new Map<string, number[]>();
@@ -79,11 +87,11 @@ function matchCompatibleIncoming<T>(
   });
   const claimed = new Uint8Array(existing.length);
   const incomingMeta = incoming.map((record) => ({ base: keyOf(record), id: identityOf(record) }));
-  const matched = new Set<number>();
+  const matched = new Map<number, number>();
   const claim = (i: number, index: number | undefined): void => {
     if (index === undefined) return;
     claimed[index] = 1;
-    matched.add(i);
+    matched.set(i, index);
   };
   incomingMeta.forEach(({ base, id }, i) => {
     claim(i, popUnclaimed(exact, exactIdentityKey(base, id), claimed));
@@ -113,7 +121,39 @@ function matchCompatibleIncoming<T>(
       claim(i, popUnclaimed(exact, JSON.stringify([base, "", ""]), claimed));
     }
   });
+  if (ownerlessMatch) matchOwnerlessRecords(existing, incoming, identityOf, ownerlessMatch, matched, claimed);
   return matched;
+}
+
+function stringIdentityProp(record: unknown, key: "accountLast4" | "recipientName"): string | undefined {
+  if (typeof record !== "object" || record === null || !(key in record)) return undefined;
+  const value: unknown = Reflect.get(record, key);
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function enrichMatchedRecord<T>(
+  existing: T,
+  incoming: T,
+  identityOf: (record: T) => CompatibleIdentity,
+  ownerlessMatch?: OwnerlessMatchConfig<T>,
+): T | undefined {
+  if (typeof existing !== "object" || existing === null || Array.isArray(existing)) return undefined;
+  const existingId = identityOf(existing);
+  const incomingId = identityOf(incoming);
+  const patch: Record<string, string | boolean> = {};
+  if (existingId.accountLast4 === undefined && incomingId.accountLast4 !== undefined) {
+    const raw = stringIdentityProp(incoming, "accountLast4");
+    if (raw) {
+      patch.accountLast4 = raw;
+      patch.accountLast4Inferred = true;
+    }
+  }
+  if (existingId.recipientName === undefined && incomingId.recipientName !== undefined) {
+    const raw = stringIdentityProp(incoming, "recipientName");
+    if (raw) patch.recipientName = raw;
+  }
+  if (ownerlessMatch) Object.assign(patch, enrichOwnerPatch(existing, incoming, ownerlessMatch.ownerField));
+  return Object.keys(patch).length > 0 ? Object.assign({ ...existing }, patch) : undefined;
 }
 
 export function mergeRecordsWithUniqueIds<T>(
@@ -125,6 +165,8 @@ export function mergeRecordsWithUniqueIds<T>(
     preserveIds?: boolean;
     retainDuplicate?: (record: T) => boolean;
     identityOf?: (record: T) => CompatibleIdentity;
+    mergeDuplicate?: (existing: T, incoming: T) => T;
+    ownerlessMatch?: OwnerlessMatchConfig<T>;
     existingSources?: Partial<Record<number, PdfSource>>;
     incomingSources?: Partial<Record<number, PdfSource>>;
     remap?: (source: PdfSource) => PdfSource;
@@ -137,7 +179,16 @@ export function mergeRecordsWithUniqueIds<T>(
       available.set(key, (available.get(key) ?? 0) + 1);
     }
   }
-  const compatibleMatched = options?.identityOf ? matchCompatibleIncoming(existing, incoming, keyOf, options.identityOf) : undefined;
+  const compatibleMatched = options?.identityOf
+    ? matchCompatibleIncoming(existing, incoming, keyOf, options.identityOf, options.ownerlessMatch)
+    : undefined;
+  const conflictIndex =
+    options?.identityOf && options?.ownerlessMatch ? new OwnerConflictIndex(options.identityOf, options.ownerlessMatch) : undefined;
+  if (conflictIndex) {
+    existing.forEach((record, index) => {
+      conflictIndex.set(index, record);
+    });
+  }
   const taken = new Set(existing.flatMap((record) => recordIdOf(record) ?? []));
   const nextSuffix = new Map<string, number>();
   const records: T[] = [...existing];
@@ -145,8 +196,26 @@ export function mergeRecordsWithUniqueIds<T>(
   const remap = options?.remap;
   const prefix = options?.fallbackPrefix ?? "record";
   let skipped = 0;
+  let enriched = 0;
   const keptIncoming: T[] = [];
   const skippedRecords: T[] = [];
+  const ownerConflicts: OwnerConflictMatch<T>[] = [];
+  const identityOf = options?.identityOf;
+  if (compatibleMatched && identityOf) {
+    incoming.forEach((record, index) => {
+      const matchedExistingIndex = compatibleMatched.get(index);
+      if (matchedExistingIndex === undefined || options?.retainDuplicate?.(record)) return;
+      const current = records[matchedExistingIndex];
+      if (current === undefined) return;
+      const enrichedRec = enrichMatchedRecord(current, record, identityOf, options?.ownerlessMatch) ?? current;
+      const updated = options?.mergeDuplicate ? options.mergeDuplicate(enrichedRec, record) : enrichedRec;
+      if (updated !== current) {
+        records[matchedExistingIndex] = updated;
+        conflictIndex?.set(matchedExistingIndex, updated);
+        enriched += 1;
+      }
+    });
+  }
   incoming.forEach((record, index) => {
     let isMatch = false;
     if (compatibleMatched) {
@@ -164,6 +233,9 @@ export function mergeRecordsWithUniqueIds<T>(
       skippedRecords.push(record);
       return;
     }
+    const conflict = conflictIndex?.findConflict(record);
+    if (conflict) ownerConflicts.push(conflict);
+    conflictIndex?.set(records.length, record);
     const recordId = recordIdOf(record);
     const id = uniqueId(recordId ?? `${prefix}-${records.length}`, taken, nextSuffix);
     taken.add(id);
@@ -182,7 +254,9 @@ export function mergeRecordsWithUniqueIds<T>(
     sources: hasSources ? sources : undefined,
     added: records.length - existing.length,
     skipped,
+    enriched,
     keptIncoming,
     skippedRecords,
+    ownerConflicts,
   };
 }

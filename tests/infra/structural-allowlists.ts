@@ -50,9 +50,11 @@ export const SHARED_UI = new Set(
     src/pipeline/lot-withholding-merge.ts
     src/pipeline/multi-account-summary-state.ts
     src/pipeline/multi-account-summary.ts
+    src/pipeline/owner.ts
     src/pipeline/partial-reads-index.ts
     src/pipeline/partial-reads.ts
     src/pipeline/return-merge-draft-helpers.ts
+    src/pipeline/return-merge-keys.ts
     src/pipeline/return-merge-schedule-a.ts
     src/pipeline/return-merge.ts
     src/pipeline/same-amount-flow-match.ts
@@ -61,6 +63,7 @@ export const SHARED_UI = new Set(
     src/pipeline/special-forms-assembly.ts
     src/pipeline/special-forms-merge.ts
     src/pipeline/statement-event-index.ts
+    src/pipeline/statement-lifecycle-buckets.ts
     src/pipeline/statement-lifecycle-index.ts
     src/pipeline/statement-lifecycle.ts
     src/pipeline/statement-scope.ts
@@ -68,6 +71,7 @@ export const SHARED_UI = new Set(
     src/pipeline/structured-digest.ts
     src/pipeline/structured-import.ts
     src/pipeline/triage-image-limits.ts
+    src/pipeline/w2-fallback-merge.ts
     src/redaction/diagnostic-catalog.ts
     src/redaction/normalize.ts
     src/security/document-format.ts

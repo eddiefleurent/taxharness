@@ -1,4 +1,5 @@
 import { isRecord } from "../tax/core/guards.js";
+import { canonicalRecipientName } from "./owner.js";
 import type { RecordLifecycleMeta } from "./statement-lifecycle.js";
 import { EventScopeIndex, ScopeIndex } from "./statement-lifecycle-index.js";
 import { type EventDateKey, normalizeLifecycleParty, type ScopeKey } from "./statement-scope.js";
@@ -61,7 +62,7 @@ interface CapitalLotScopeInput {
 export function capitalLotSupersessionScope(lot: CapitalLotScopeInput): ScopeKey {
   return draftRecordScope(lot, {
     account: (lot.accountLast4 ?? lot.accountId)?.trim().replace(/^\*+(?=[<[])/, "") || null,
-    recipient: lot.recipientName?.trim().replace(/\s+/g, " ").toLowerCase() || null,
+    recipient: lot.recipientName?.trim() ? canonicalRecipientName(lot.recipientName) : null,
     ownerHint: lot.ownerHint ?? null,
   });
 }
@@ -90,7 +91,7 @@ export function collectSupersedingCorrectedLotScopes<T, P extends CapitalLotScop
       : (incomingCountByKey.get(key) ?? 0) + 1;
     incomingCountByKey.set(key, next);
   }
-  const scopes = new ScopeIndex();
+  const scopes = new ScopeIndex("corrected");
   for (let index = 0; index < args.incoming.length; index++) {
     const record = args.incoming[index];
     if (record === undefined || args.isExcluded?.(record, index) || !args.isCorrected(record, index)) continue;
@@ -115,7 +116,7 @@ function buildSupersessionMatcher<T extends object>(
     for (const entry of incomingCorrected) eventIndex.add(scopeOf(entry), eventDatesOf(entry.data));
     return (prior) => eventIndex.hasCompatible(scopeOf(prior), eventDatesOf(prior.data));
   }
-  const index = new ScopeIndex();
+  const index = new ScopeIndex("corrected");
   for (const entry of incomingCorrected) index.add(scopeOf(entry));
   return (prior) => index.hasCompatible(scopeOf(prior));
 }

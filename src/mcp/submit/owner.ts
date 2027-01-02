@@ -1,4 +1,6 @@
+import { type OwnerConflictMatch, ownerConflictWarningMessage } from "../../pipeline/dedupe-record-owner.js";
 import {
+  matchedJointCapableOwner,
   resolveIndividualOwner,
   type UncertainOwnerNotice,
   uncertainOwnerWarningMessage,
@@ -24,6 +26,12 @@ const OWNED_ENGINE_FORMS = new Map<string, string>([
   ["scheduleK1s", "Schedule K-1"],
 ]);
 
+const JOINT_CAPABLE_ENGINE_FORMS = new Map<string, string>([
+  ["form1099Ints", "Form 1099-INT"],
+  ["form1099Divs", "Form 1099-DIV"],
+  ["capitalLots", "Form 1099-B"],
+]);
+
 type OwnerConflictNotice = { path: string; message: string };
 
 export function parseSubmitOwnerHints(
@@ -45,11 +53,33 @@ export function attributeEngineRow(
   hints: W2OwnerHints | undefined,
   filingStatus: FilingStatus,
 ): { row: Record<string, unknown>; notice?: UncertainOwnerNotice; conflict?: OwnerConflictNotice; ownerFallback?: boolean } {
+  const recipientName = typeof row.recipientName === "string" ? row.recipientName : undefined;
+  const ownerHint = typeof row.ownerHint === "string" ? row.ownerHint : undefined;
+  const jointFormLabel = JOINT_CAPABLE_ENGINE_FORMS.get(key);
+  if (jointFormLabel) {
+    const declared = row.owner;
+    if (declared !== undefined) {
+      if (declared === "primary" || declared === "spouse") {
+        const expectedOwner =
+          matchedJointCapableOwner({ recipientName, ownerHint }, hints) ?? (ownerHint === "primary" ? "primary" : undefined);
+        if (expectedOwner && expectedOwner !== declared) {
+          return {
+            row,
+            conflict: {
+              path: `${key}[${rowIndex}]`,
+              message: `${jointFormLabel} owner (${declared}) conflicts with recipient name or owner hints (${expectedOwner}). Confirm owner before filing.`,
+            },
+          };
+        }
+      }
+      return { row };
+    }
+    const owner = matchedJointCapableOwner({ recipientName, ownerHint }, hints);
+    return { row: owner ? { ...row, owner } : row };
+  }
   const formLabel = OWNED_ENGINE_FORMS.get(key);
   if (!formLabel) return { row };
   const field = key === "ssa1099s" ? "recipient" : "owner";
-  const recipientName = typeof row.recipientName === "string" ? row.recipientName : undefined;
-  const ownerHint = typeof row.ownerHint === "string" ? row.ownerHint : undefined;
   const declared = row[field];
   if (declared !== undefined) {
     if (declared === "primary" || declared === "spouse") {
@@ -71,7 +101,7 @@ export function attributeEngineRow(
   const { owner, uncertain, fallback } = resolveIndividualOwner({ recipientName, ownerHint }, hints, filingStatus);
   if (key === "w2s") {
     if (uncertain) return { row: { ...row, owner: "primary", ownerUncertain: true } };
-    return fallback ? { row: { ...row, owner }, ownerFallback: true } : { row: { ...row, owner } };
+    return fallback ? { row: { ...row, owner, ownerFallback: true }, ownerFallback: true } : { row: { ...row, owner } };
   }
   if (uncertain) return { row, notice: { formLabel, path: `${key}[${rowIndex}]`, message: uncertainOwnerWarningMessage(formLabel) } };
   return { row: owner === "spouse" ? { ...row, [field]: owner } : row };
@@ -100,4 +130,28 @@ export function reportOwnerConflict(state: DocState, conflict: OwnerConflictNoti
   const { pageNumber, pathDigest } = state;
   state.findings.push({ code: "owner_conflict", message: conflict.message, path: conflict.path, pathDigest, pageNumber });
   warnings?.push({ code: "owner_conflict", message: conflict.message, path: conflict.path, pathDigest, pageNumber });
+}
+
+export function reportMergedOwnerConflicts(
+  conflicts: ReadonlyArray<OwnerConflictMatch<unknown> & { kind: string }>,
+  docStates: readonly DocState[],
+  targetOf: ReadonlyMap<object, object>,
+  allFindings: Finding[],
+  warningsList: Finding[],
+): void {
+  for (const conflict of conflicts) {
+    const message = ownerConflictWarningMessage(conflict.kind, conflict);
+    const docIndex = docStates.findIndex((state) =>
+      state.extracted.some((item) => item === conflict.record || targetOf.get(item) === conflict.record),
+    );
+    const state = docIndex >= 0 ? docStates[docIndex] : undefined;
+    const finding: Finding = {
+      code: "owner_conflict",
+      message,
+      ...(state ? { pathDigest: state.pathDigest, pageNumber: state.pageNumber } : {}),
+    };
+    if (state) state.findings.push(finding);
+    allFindings.push(finding);
+    warningsList.push(finding);
+  }
 }

@@ -22,6 +22,7 @@ export const W2Schema = z.object({
   id: nonEmpty,
   owner: ownerSchema,
   ownerUncertain: z.boolean().optional(),
+  ownerFallback: z.literal(true).optional(),
   employer: nonEmpty,
   box1WagesCents: NonNegativeCentsSchema.describe("W-2 Box 1 wages, tips, and other compensation in integer cents."),
   box2FedWithheldCents: NonNegativeCentsSchema.describe("W-2 Box 2 federal income tax withheld in integer cents."),

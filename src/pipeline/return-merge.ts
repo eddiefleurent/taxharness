@@ -1,53 +1,21 @@
-import type { z } from "zod";
 import { hasLotStateWithholding } from "../tax/core/capital-lot-withholding.js";
-import {
-  CapitalLotSchema,
-  Form1098ESchema,
-  Form1098Schema,
-  Form1099DivSchema,
-  Form1099GSchema,
-  Form1099IntSchema,
-  Form1099KSchema,
-  Form1099MiscSchema,
-  Form1099NecSchema,
-  Form1099RSchema,
-  Form1099SaSchema,
-  FormSSA1099Schema,
-  FormW2GSchema,
-  type TaxReturnInputDraft,
-  type UnreadPage,
-  W2Schema,
-} from "../tax/core/schemas.js";
-import { Form1099QSchema } from "../tax/core/schemas-forms.js";
+import { Form1098Schema, Form1099MiscSchema, type TaxReturnInputDraft, type UnreadPage } from "../tax/core/schemas.js";
 import { deriveForm8962Coverage, mergeForm8863, mergeForm8863WithStats, mergeForm8962, scheduleAWithholdingSources } from "../tax/index.js";
 import { assertCapitalLotLimit, assertPreReconcileCapitalLotLimit } from "./capital-lot-limit.js";
 import { mergeDraftCapitalLots } from "./capital-lot-merge.js";
-import {
-  form1098EDedupKey,
-  form1098RecordKey,
-  form1099DivDedupKey,
-  form1099GDedupKey,
-  form1099IntDedupKey,
-  form1099KDedupKey,
-  form1099MiscDedupKey,
-  form1099NecDedupKey,
-  form1099QDedupKey,
-  form1099RDedupKey,
-  form1099SaDedupKey,
-  formSsa1099DedupKey,
-  formW2GDedupKey,
-  structuredLotKey,
-  w2DedupKey,
-} from "./dedupe.js";
+import { form1099MiscDedupKey } from "./dedupe.js";
 import { mergeDraftCapitalAcquisitions } from "./dedupe-acquisitions.js";
 import { mergeDraftForm1095AsAndForm8962, reconcilePatchedForm1095As } from "./dedupe-form1095a.js";
 import { type KindMergeResult, mergeRecordsWithUniqueIds, uniqueId } from "./dedupe-record-merge.js";
-import { extractRecordIdentity, reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
+import { ownerConflictWarningMessage } from "./dedupe-record-owner.js";
+import { confirmMergedW2Owner, extractRecordIdentity, reconcileCrossBatchKind, withCorrectedDedupKey } from "./draft-lifecycle-merge.js";
 import { auditKey, dedupeByJson } from "./return-merge-draft-helpers.js";
+import { keyed, OWNERLESS_MATCH_CONFIGS, RECORD_KEYS, RECORD_KINDS, type RecordKind } from "./return-merge-keys.js";
 import { mergeCarryforwardFields, mergeDraftIso, mergeFileKeys, mergeSpecialFormFields } from "./return-merge-schedule-a.js";
 import { mergeBatchScheduleA } from "./schedule-a-merge.js";
 import { mergeScheduleK1Records } from "./schedule-k1-merge.js";
 import type { IngestPipelineResult, PageAuditRecord, PdfSource, RecordSources } from "./types.js";
+import { resolveW2FallbackCopies } from "./w2-fallback-merge.js";
 
 export {
   CARRYFORWARD_FIELD_REGISTRY,
@@ -66,25 +34,17 @@ export {
   SCHEDULE_A_MERGE_STRATEGIES,
   type ScheduleAMergeStrategy,
 } from "./return-merge-schedule-a.js";
-export { deriveForm8962Coverage, mergeForm8863, mergeForm8962, reconcilePatchedForm1095As, uniqueId };
-export const RECORD_KINDS = [
-  "w2s",
-  "form1099Ints",
-  "form1099Divs",
-  "form1099Rs",
-  "form1099Necs",
-  "form1099Miscs",
-  "capitalLots",
-  "form1099Gs",
-  "form1099Ks",
-  "formW2Gs",
-  "form1098Es",
-  "form1098s",
-  "form1099Qs",
-  "form1099SAs",
-  "ssa1099s",
-] as const;
-export type RecordKind = (typeof RECORD_KINDS)[number];
+export {
+  deriveForm8962Coverage,
+  mergeForm8863,
+  mergeForm8962,
+  RECORD_KEYS,
+  RECORD_KINDS,
+  type RecordKind,
+  reconcilePatchedForm1095As,
+  uniqueId,
+};
+
 const NON_SCHEDULE_A_KINDS = new Set<RecordKind>(["capitalLots", "form1098Es", "form1099Qs", "form1099SAs", "ssa1099s"]);
 const SCHEDULE_A_RECORD_KINDS: ReadonlySet<RecordKind> = new Set(RECORD_KINDS.filter((kind) => !NON_SCHEDULE_A_KINDS.has(kind)));
 type DraftRecord<K extends RecordKind> = NonNullable<TaxReturnInputDraft[K]>[number];
@@ -134,34 +94,6 @@ export interface DraftMergeOutcome {
   stats: DraftMergeStats;
 }
 
-function keyed<S extends z.ZodType>(schema: S, key: (record: z.output<S>) => string): (record: unknown) => string {
-  return (record) => {
-    const parsed = schema.safeParse(record);
-    if (!parsed.success) return JSON.stringify(["unparsed", record]);
-    try {
-      return key(parsed.data);
-    } catch {
-      return JSON.stringify(["unkeyed", record]);
-    }
-  };
-}
-export const RECORD_KEYS: Record<RecordKind, (record: unknown) => string> = {
-  w2s: withCorrectedDedupKey(keyed(W2Schema, (record) => w2DedupKey(record.ownerUncertain ? { ...record, owner: "primary" } : record))),
-  form1099Ints: withCorrectedDedupKey(keyed(Form1099IntSchema, form1099IntDedupKey)),
-  form1099Divs: withCorrectedDedupKey(keyed(Form1099DivSchema, form1099DivDedupKey)),
-  form1099Rs: withCorrectedDedupKey(keyed(Form1099RSchema, form1099RDedupKey)),
-  form1099Necs: withCorrectedDedupKey(keyed(Form1099NecSchema, form1099NecDedupKey)),
-  form1099Miscs: withCorrectedDedupKey(keyed(Form1099MiscSchema, form1099MiscDedupKey)),
-  capitalLots: withCorrectedDedupKey(keyed(CapitalLotSchema, structuredLotKey)),
-  form1099Gs: withCorrectedDedupKey(keyed(Form1099GSchema, form1099GDedupKey)),
-  form1099Ks: withCorrectedDedupKey(keyed(Form1099KSchema, form1099KDedupKey)),
-  formW2Gs: withCorrectedDedupKey(keyed(FormW2GSchema, formW2GDedupKey)),
-  form1098Es: withCorrectedDedupKey(keyed(Form1098ESchema, form1098EDedupKey)),
-  form1099Qs: withCorrectedDedupKey(keyed(Form1099QSchema, form1099QDedupKey)),
-  form1099SAs: withCorrectedDedupKey(keyed(Form1099SaSchema, form1099SaDedupKey)),
-  ssa1099s: withCorrectedDedupKey(keyed(FormSSA1099Schema, formSsa1099DedupKey)),
-  form1098s: keyed(Form1098Schema, form1098RecordKey),
-};
 export function mergeRecordKind<T>(
   kind: RecordKind,
   existing: readonly T[],
@@ -175,10 +107,13 @@ export function mergeRecordKind<T>(
   },
 ): KindMergeResult<T> {
   const { keyOf, ...rest } = options ?? {};
+  const ownerlessMatch = OWNERLESS_MATCH_CONFIGS[kind];
   return mergeRecordsWithUniqueIds(existing, incoming, keyOf ?? RECORD_KEYS[kind], {
     fallbackPrefix: kind,
     preserveIds: kind === "ssa1099s",
     ...(kind === "capitalLots" || kind === "form1098s" ? {} : { identityOf: extractRecordIdentity }),
+    ...(kind === "w2s" ? { mergeDuplicate: confirmMergedW2Owner } : {}),
+    ...(ownerlessMatch ? { ownerlessMatch } : {}),
     ...rest,
   });
 }
@@ -225,9 +160,12 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     if (SCHEDULE_A_RECORD_KINDS.has(kind)) scheduleADuplicatesSkipped += merged.skipped;
     if (SCHEDULE_A_RECORD_KINDS.has(kind) && reconciled.supersededExisting.length > 0) hasSupersededScheduleARecord = true;
     warnings.push(...reconciled.warnings);
+    for (const conflict of merged.ownerConflicts) {
+      warnings.push({ filename: "Owner Attribution", message: ownerConflictWarningMessage(kind, conflict) });
+    }
     if (reconciled.sources) records[kind] = reconciled.sources;
-    const rows =
-      reconciled.added > 0 || reconciled.supersededExisting.length > 0 ? reconciled.records : existing ? [...existing] : undefined;
+    const keepReconciled = reconciled.added > 0 || reconciled.supersededExisting.length > 0 || merged.enriched > 0;
+    const rows = keepReconciled ? reconciled.records : existing ? [...existing] : undefined;
     if (rows !== undefined) Object.assign(taxInput, { [kind]: rows });
     if (kind === "form1098s") {
       supersededBaseForm1098s = reconciled.supersededExisting.filter(isForm1098Draft);
@@ -236,7 +174,12 @@ export function mergeDraftBatch(base: DraftMergeBase, batch: DraftMergeBatch, op
     }
     return [...merged.skippedRecords, ...reconciled.supersededIncoming];
   };
-  skippedSources.w2s = applyKind("w2s", base.taxInput.w2s, batch.taxInput.w2s);
+  const w2Copies = resolveW2FallbackCopies(base.taxInput.w2s ?? [], batch.taxInput.w2s ?? []);
+  skippedSources.w2s = applyKind(
+    "w2s",
+    base.taxInput.w2s !== undefined ? w2Copies.existing : undefined,
+    batch.taxInput.w2s !== undefined ? w2Copies.incoming : undefined,
+  );
   skippedSources.form1099Ints = applyKind("form1099Ints", base.taxInput.form1099Ints, batch.taxInput.form1099Ints);
   skippedSources.form1099Divs = applyKind("form1099Divs", base.taxInput.form1099Divs, batch.taxInput.form1099Divs);
   skippedSources.form1099Rs = applyKind("form1099Rs", base.taxInput.form1099Rs, batch.taxInput.form1099Rs);

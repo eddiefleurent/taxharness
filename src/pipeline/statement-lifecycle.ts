@@ -78,9 +78,9 @@ export function reconcileKind<T extends object>(
   eventDatesOf?: (record: T) => EventDateKey,
 ): { kept: T[]; superseded: number } {
   if (!lifecycles || records.length === 0) return { kept: [...records], superseded: 0 };
-  const originalIndex = new ScopeIndex();
+  const originalIndex = new ScopeIndex("original");
   const originalEventIndex = new EventScopeIndex();
-  const correctedIndex = new ScopeIndex();
+  const correctedIndex = new ScopeIndex("corrected");
   const unmatchedCorrectedScopes: Array<{ scope: ScopeKey; statementKey?: string }> = [];
   const normalStatementsByParty = new Map<string, Map<string, string | null>>();
   const normalCandidates: EventScopedCandidate<T>[] = [];
@@ -141,7 +141,7 @@ export function reconcileKind<T extends object>(
 
   const eventResolution = eventDatesOf ? resolveEventScopedSupersession(normalCandidates, correctedCandidates) : undefined;
   const partyCounts = eventResolution ? undefined : buildPartyStatementCounts(normalStatementsByParty);
-  const unidentifiedIndex = new ScopeIndex();
+  const unidentifiedIndex = new ScopeIndex("corrected");
   if (!eventResolution) {
     for (const entry of unmatchedCorrectedScopes) {
       if (!originalIndex.hasStrongMatch(entry.scope, entry.statementKey)) unidentifiedIndex.add(entry.scope, entry.statementKey);

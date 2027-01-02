@@ -26,6 +26,7 @@ export const vehicleVinSchema = z
 export const ownerSchema = z.enum(["primary", "spouse"]);
 export const STATEMENT_LIFECYCLE_FIELDS = {
   accountLast4: optText,
+  accountLast4Inferred: z.boolean().optional(),
   recipientName: optText,
   ownerHint: z.enum(["primary", "spouse", "joint", "unknown"]).optional(),
   corrected: z.boolean().optional(),

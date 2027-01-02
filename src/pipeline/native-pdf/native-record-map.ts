@@ -114,3 +114,26 @@ export function recipientOwner(
   if (!ownership.uncertain) return ownership.owner;
   return row.ownerHint === "spouse" || row.ownerHint === "primary" ? row.ownerHint : undefined;
 }
+
+export function matchedJointCapableOwner(
+  row: { recipientName?: string; ownerHint?: string },
+  hints: W2OwnerHints | undefined,
+): "primary" | "spouse" | "joint" | undefined {
+  if (row.ownerHint === "joint") return "joint";
+  const ownership = ownerForRecipient(row.recipientName, hints, row.ownerHint);
+  if (!ownership.uncertain) return ownership.owner;
+  return row.ownerHint === "spouse" ? "spouse" : undefined;
+}
+
+export function resolveRecordOwnerMeta(record: object): string | undefined {
+  const identity = nativeIdentities.get(record);
+  const rawHint = identity?.ownerHint?.trim().toLowerCase();
+  const hintOwner = rawHint === "primary" || rawHint === "spouse" || rawHint === "joint" ? rawHint : undefined;
+  if (!hintOwner) return undefined;
+  const uncertainOrFallback = ("ownerUncertain" in record && record.ownerUncertain === true) || identity?.ownerFallback === true;
+  if (uncertainOrFallback) return hintOwner;
+  const resolved = ["owner" in record ? record.owner : undefined, "recipient" in record ? record.recipient : undefined].find(
+    (value): value is string => value === "primary" || value === "spouse" || value === "joint",
+  );
+  return resolved ?? hintOwner;
+}

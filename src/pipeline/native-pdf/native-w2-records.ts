@@ -124,7 +124,8 @@ export function mapNativeW2s(
         ...(other && !rest.length ? { localWithholdingRows } : {}),
         ...(other ? { [rest.length ? "unallocatedLocalWithheldCents" : "box19LocalWithheldCents"]: other } : {}),
         box7SocialSecurityTipsCents: row.box7SocialSecurityTipsCents ?? 0,
-        ownerUncertain: filingStatus === "mfj" && ownership.uncertain,
+        ownerUncertain: fallbackIds.has(recordId) ? undefined : filingStatus === "mfj" && ownership.uncertain,
+        ...(fallbackIds.has(recordId) ? { ownerFallback: true as const } : {}),
       };
     },
     failures,
