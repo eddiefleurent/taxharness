@@ -4,6 +4,7 @@ import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
+import { mo1040Names2026 } from "./mo-1040-field-names-2026.js";
 import {
   otherStateCreditCentsOf,
   ptetCreditAppliedCentsOf,
@@ -105,6 +106,21 @@ export const MO_MO1040_FIELDS = {
   amendedReasonText: "amendedTXT",
 } as const;
 
+export function mo1040FieldsForYear(taxYear?: number) {
+  const names2026 = mo1040Names2026 satisfies Record<
+    Exclude<keyof typeof MO_MO1040_FIELDS, "reserved20" | "reserved22" | "reserved23" | "amendedReasonText">,
+    string
+  >;
+  return taxYear === 2026 ? names2026 : MO_MO1040_FIELDS;
+}
+
+const olderMo1040Names: Readonly<Partial<Record<string, string>>> = MO_MO1040_FIELDS;
+const mo1040Renames2026 = new Map(Object.entries(mo1040Names2026).map(([key, field]) => [olderMo1040Names[key], field]));
+
+export function mo1040FieldForYear(field: string, taxYear?: number): string {
+  return taxYear === 2026 ? (mo1040Renames2026.get(field) ?? field) : field;
+}
+
 const w = wholeDollarDigits;
 const lineOf = (s: StateReturnResult, n: string): number => stateLineCents(s, n) ?? 0;
 const isJoint = (input: TaxReturnInputDraft): boolean => input.filingStatus === "mfj" && input.qualifyingSurvivingSpouse !== true;
@@ -134,7 +150,7 @@ export function mapMoMo1040Fields(
   _residency?: unknown,
   amendment?: StateAmendmentFieldInput,
 ): FormFieldValues {
-  const F = MO_MO1040_FIELDS;
+  const F = mo1040FieldsForYear(input.taxYear);
   const joint = isJoint(input);
   const fedAgi = r.federal.agiCents;
   const treasury = lineOf(s, "2");
@@ -230,10 +246,14 @@ export function mapMoMo1040Fields(
     [F.healthCareMinistry, 0],
     [F.activeDutyMilitary, 0],
     [F.inactiveDutyMilitary, 0],
-    [F.reserved20, 0],
+    ...("reserved20" in F ? ([[F.reserved20, 0]] as const) : []),
     [F.farmland, 0],
-    [F.reserved22, 0],
-    [F.reserved23, 0],
+    ...("reserved22" in F
+      ? ([
+          [F.reserved22, 0],
+          [F.reserved23, 0],
+        ] as const)
+      : []),
     [F.fosterParent, 0],
     [F.totalDeductions, totalDeductions],
     [F.subtotal, subtotal],
@@ -280,7 +300,10 @@ export function mapMoMo1040Fields(
   text[F.fedTaxPct] = moFederalTaxPercent(moAgiBeforeExemptions);
   text[F.moPctY] = "100";
   text[F.moPctS] = "100";
-  if (isAmended && amendment.explanation) text[F.amendedReasonText] = amendment.explanation.slice(0, 120);
+  if (isAmended && amendment.explanation) {
+    if ("amendedReasonText" in F) text[F.amendedReasonText] = amendment.explanation.slice(0, 120);
+    else warnings.push("The 2026 MO-1040 has no fillable amendment explanation field; include the explanation separately.");
+  }
   return {
     text,
     checkboxes: {

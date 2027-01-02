@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { MO_MO1040_FIELDS } from "../../../src/export/states/mo-field-map.js";
+import { MO_MO1040_FIELDS, mo1040FieldsForYear } from "../../../src/export/states/mo-field-map.js";
 import { mapMoMo1040FieldsPyNr } from "../../../src/export/states/pynr-ia-ks-mo-field-maps.js";
 import { planStatePdfExports } from "../../../src/export/states/state-acroform-registry.js";
 import { reconcileStateReadback } from "../../../src/export/states/state-reconcile.js";
@@ -378,9 +378,9 @@ describe("Missouri part-year Working Family Tax Credit post-apportionment (RSMo 
   });
 
   it("pairs part-year MO-WFTC with an other-state tax credit on lines 33/34/35/36/44 and passes strict readback", () => {
-    const F = MO_MO1040_FIELDS;
     const whole = (cents: number) => Math.round(cents / 100);
     for (const taxYear of [2025, 2026] as const) {
+      const F = mo1040FieldsForYear(taxYear);
       for (const roundingMode of ["cents", "wholeDollar"] as const) {
         const pyInput = buildMoWftcOstcDraft({ taxYear, roundingMode, apportionmentRatio: 0.6667 });
         const pyResult = calculateReturn(pyInput);

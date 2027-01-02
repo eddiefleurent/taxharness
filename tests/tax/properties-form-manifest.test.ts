@@ -217,6 +217,8 @@ describe("single declarative PDF form manifest invariants", () => {
       "de_200_02",
       "oh_it1040",
       "oh_itnrc",
+      "mo_1040",
+      "mo_nri",
       "mi_1040",
       "mi_schnr",
       "ia_1040",
@@ -238,6 +240,7 @@ describe("single declarative PDF form manifest invariants", () => {
       "GA",
       "DE",
       "OH",
+      "MO",
       "MI",
       "IA",
     ]);

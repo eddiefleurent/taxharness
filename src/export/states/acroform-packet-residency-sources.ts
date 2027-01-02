@@ -10,6 +10,7 @@ import {
 import { dePitNonSourceForYear, RESIDENCY_FORM_SOURCES_EXTRA } from "./acroform-packet-residency-sources-extra.js";
 import {
   applyMi1040Fields2026,
+  applyMo1040FieldsForYear,
   applyOhIt1040Fields2026,
   GA_500_ORIGINAL_SIGNATURE,
   RESIDENCY_MARKERS,
@@ -386,6 +387,7 @@ export function residencyFormSourcesForYear(taxYear: number): readonly FormSourc
   return RESIDENCY_FORM_SOURCES.map((entry) => {
     if (entry.key === "ga_500") return GA_PART_YEAR_2026_SOURCE;
     if (entry.key === "de_200_02") return dePitNonSourceForYear(taxYear);
-    return applyOhIt1040Fields2026(taxYear === 2026 ? applyMi1040Fields2026(entry) : entry);
+    const renamed = applyOhIt1040Fields2026(taxYear === 2026 ? applyMi1040Fields2026(entry) : entry);
+    return applyMo1040FieldsForYear(renamed, taxYear);
   });
 }
