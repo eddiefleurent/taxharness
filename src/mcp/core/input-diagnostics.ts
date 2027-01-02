@@ -6,11 +6,13 @@ import type { EngineWarning } from "../../tax/core/engine-warning.js";
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import { warningReadinessPolicy } from "../../tax/index.js";
+import { plainMessageFor } from "./blocker-prompts.js";
 import { type SanitizedDiagnostic, sanitizeDiagnostics } from "./sanitize.js";
 
 export interface BlockingReason {
   code: string;
   message: string;
+  plainMessage?: string;
   fieldPath?: string;
   confirmable?: boolean;
   confirmLabel?: string;
@@ -96,7 +98,8 @@ export function attachBlockerFieldPaths(
 ): BlockingReason[] {
   return items.map((item) => {
     const fieldPath = BLOCKER_FIELD_PATHS.get(item.code) ?? warningPaths?.get(item.code) ?? fieldPathFor(item.code);
-    return { ...item, ...(fieldPath ? { fieldPath } : {}) };
+    const plainMessage = plainMessageFor(item.code);
+    return { ...item, ...(plainMessage ? { plainMessage } : {}), ...(fieldPath ? { fieldPath } : {}) };
   });
 }
 
