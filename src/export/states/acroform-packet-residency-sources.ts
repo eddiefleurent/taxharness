@@ -8,7 +8,7 @@ import {
   state,
 } from "../acroform-packet-source-kit.js";
 import { or40nSource, or40pSource } from "./acroform-packet-or-sources.js";
-import { dePitNonSourceForYear, RESIDENCY_FORM_SOURCES_EXTRA } from "./acroform-packet-residency-sources-extra.js";
+import { dePitNonSourceForYear, hiN15Source, RESIDENCY_FORM_SOURCES_EXTRA } from "./acroform-packet-residency-sources-extra.js";
 import {
   applyMi1040Fields2026,
   applyMo1040FieldsForYear,
@@ -30,7 +30,7 @@ import { IN_IT40PNR_FIELDS, KY_740NP_FIELDS, NE_1040N_FIELDS } from "./ne-ky-in-
 import { NJ_1040_DIGIT_BOXES } from "./nj-1040-digit-boxes.js";
 import { NY_IT203_FIELDS } from "./ny-field-maps.js";
 import { AL_40NR_FIELDS, LA_IT540B_FIELDS, OK_511NR_FIELDS } from "./pynr-al-la-ok-field-maps.js";
-import { HI_N15_FIELDS, ID_43_CHECKBOXES, ID_43_FIELDS } from "./pynr-hi-id-field-maps.js";
+import { ID_43_CHECKBOXES, ID_43_FIELDS } from "./pynr-hi-id-field-maps.js";
 import { IA_126_FIELDS, KS_S_PARTB_FIELDS, MO_NRI_FIELDS } from "./pynr-ia-ks-mo-field-maps.js";
 import { MI_SCHNR_FIELDS } from "./pynr-mi-dc-field-maps.js";
 import { MT_FORM2_SCH2_FIELDS, NE_1040N_SCH3_FIELDS } from "./pynr-mt-ne-field-maps.js";
@@ -337,11 +337,7 @@ export const RESIDENCY_FORM_SOURCES: readonly FormSource[] = [
     ],
     { signature: Object.values(ID_43_FIELDS).filter((name) => !ID_43_CHECKBOXES.includes(name)) },
   ),
-  state("HI", "hi_n15", HI_N15_FIELDS, [
-    ["35B", "agiColB"],
-    ["43", "taxableIncome43"],
-    ["Tax", "balance53"],
-  ]),
+  hiN15Source(2025),
   partYear("NE", "ne_1040n", NE_1040N_FIELDS, [
     ["Base", "taxableIncome"],
     ["Tax", "taxAfterCredits"],
@@ -375,6 +371,7 @@ export function residencyFormSourcesForYear(taxYear: number): readonly FormSourc
     if (entry.key === "ga_500") return GA_PART_YEAR_2026_SOURCE;
     if (entry.key === "or_40p") return or40pSource(taxYear);
     if (entry.key === "or_40n") return or40nSource(taxYear);
+    if (entry.key === "hi_n15") return hiN15Source(taxYear);
     if (entry.key === "de_200_02") return dePitNonSourceForYear(taxYear);
     const renamed = applyStateFields2026(taxYear === 2026 ? applyMi1040Fields2026(entry) : entry, taxYear);
     return applyMo1040FieldsForYear(renamed, taxYear);

@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { HI_N15_FIELDS, mapHiN15Fields } from "../../../src/export/states/pynr-hi-id-field-maps.js";
+import { hiN15FieldsForYear } from "../../../src/export/states/hi-n15-fields.js";
+import { mapHiN15Fields } from "../../../src/export/states/pynr-hi-id-field-maps.js";
 import { planStatePdfExports, reconcileStateReadback } from "../../../src/export/states/state-acroform-registry.js";
 import { d } from "../../../src/tax/core/index.js";
 import type { FilingStatus, TaxReturnInputDraft, TaxYear } from "../../../src/tax/core/schemas.js";
@@ -156,8 +157,9 @@ describe("Hawaii Form N-15 part-year CDCC without income-ratio proration", () =>
       const spec = plan?.specs[0];
       if (!plan || !spec) throw new Error("Missing HI Form N-15 export plan");
       const mapped = mapHiN15Fields(draft, row, withRes, plan.residency);
-      expect(Number.parseInt(mapped.text[HI_N15_FIELDS.refund64a] ?? "NaN", 10)).toBe(Math.round(row.refundCents / 100));
-      expect(Number.parseInt(mapped.text[HI_N15_FIELDS.balance53] ?? "NaN", 10)).toBe(
+      const fields = hiN15FieldsForYear(taxYear);
+      expect(Number.parseInt(mapped.text[fields.refund64a] ?? "NaN", 10)).toBe(Math.round(row.refundCents / 100));
+      expect(Number.parseInt(mapped.text[fields.balance53] ?? "NaN", 10)).toBe(
         Math.round((row.totalTaxCents - (row.refundableCreditsCents ?? 0)) / 100),
       );
       reconcileStateReadback(spec, mapped, draft, row, withRes, plan.residency);

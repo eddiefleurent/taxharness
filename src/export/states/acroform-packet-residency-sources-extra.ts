@@ -2,6 +2,7 @@ import { type Fields, type FormSource, type LineSpec, partYearWhen, state } from
 import { RESIDENCY_MARKERS } from "./acroform-packet-state-sources.js";
 import { dePitNonFieldForYear } from "./de-acroform-fields.js";
 import { VT_IN111_FIELDS } from "./de-vt-field-maps.js";
+import { hiN15FieldsForYear } from "./hi-n15-fields.js";
 import { ME_1040ME_FIELDS } from "./me-mo-field-maps.js";
 import { ND_ND1_FIELDS } from "./nd-ri-field-maps.js";
 import { AR_AR1000NR_FIELDS, MS_80205_CHECKBOXES, MS_80205_FIELDS } from "./pynr-ar-ms-field-maps.js";
@@ -17,6 +18,15 @@ function partYear<T extends Fields>(
   signature: readonly string[] = [],
 ): FormSource {
   return state(code, key, fields, lines, { residency: partYearWhen(RESIDENCY_MARKERS[key]), signature });
+}
+
+export function hiN15Source(taxYear: number): FormSource {
+  const base = state("HI", "hi_n15", hiN15FieldsForYear(taxYear), [
+    ["35B", "agiColB"],
+    ["43", "taxableIncome43"],
+    ["Tax", taxYear >= 2026 ? "tax44" : "balance53"],
+  ]);
+  return { ...base, lines: base.lines.map((line) => (line.line === "35B" ? { ...line, signField: "35Becbm" } : line)) };
 }
 
 export function dePitNonSourceForYear(taxYear: number): FormSource {

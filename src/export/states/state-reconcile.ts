@@ -12,6 +12,7 @@ import {
 } from "../reconcile/runtime-reconcile-shared.js";
 import { MD_505_2026_FIELD_OVERRIDES, MD_505_FIELDS } from "./az-md-pynr-field-maps.js";
 import { dePitNonFieldForYear, dePitResFieldForYear } from "./de-acroform-fields.js";
+import { hiN15Field2026 } from "./hi-n15-fields.js";
 import { MD_502_2026_FIELD_OVERRIDES, MD_502_FIELDS } from "./md-502-field-map.js";
 import { mi1040FieldForYear, mi1040TotalDueFieldForYear } from "./mi-year-amounts.js";
 import { mo1040FieldForYear } from "./mo-field-map.js";
@@ -31,6 +32,7 @@ import {
 import { muniAddbackCentsOf, stateLineCents } from "./state-field-map-kit.js";
 import type { StateAmountRounding, StateFieldRef, StateReconciliationDescriptor, StateTemplateSpec } from "./state-pdf-plan.js";
 import { prePtetTaxCents } from "./state-ptet-export.js";
+import { renameDelawareReconcileFields } from "./state-reconcile-rename.js";
 
 function readRefCents(issues: ExportReconciliationIssue[], text: Record<string, string>, ref: StateFieldRef, label: string): bigint {
   if (typeof ref === "string") return readFieldCents(issues, "state", text, ref);
@@ -159,29 +161,25 @@ const MT_FORM2_2026_RECONCILE_DESCRIPTOR: StateReconciliationDescriptor = {
   ],
 };
 
-function renameDelawareReconcileFields(
-  descriptor: StateReconciliationDescriptor,
-  rename: (field: string) => string,
-): StateReconciliationDescriptor {
-  const renameCheck = <T extends { field: string }>(check: T): T => ({ ...check, field: rename(check.field) });
-  const renameRef = (ref: StateFieldRef): StateFieldRef => (typeof ref === "string" ? rename(ref) : ref);
-  return {
-    ...descriptor,
-    fields: descriptor.fields?.map(renameCheck),
-    radios: descriptor.radios?.map(renameCheck),
-    checkboxes: descriptor.checkboxes?.map(renameCheck),
-    arithmetic: descriptor.arithmetic?.map(({ add, subtract, equals, ...check }) => ({
-      ...check,
-      add: add.map(renameRef),
-      subtract: subtract?.map(renameRef),
-      equals:
-        equals === undefined ? undefined : typeof equals !== "string" && "length" in equals ? equals.map(renameRef) : renameRef(equals),
-    })),
-  };
-}
-
 function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: number): StateReconciliationDescriptor {
   const is2026OrLater = (taxYear ?? 2025) >= 2026;
+  if (spec.key === "hi_n15" && is2026OrLater) {
+    const rename = (ref: StateFieldRef): StateFieldRef => (typeof ref === "string" ? hiN15Field2026(ref) : ref);
+    return {
+      ...spec.reconcile,
+      fields: spec.reconcile.fields?.map((check) => ({ ...check, field: hiN15Field2026(check.field) })),
+      arithmetic: [
+        ...(spec.reconcile.arithmetic?.map((check) => ({
+          ...check,
+          add: check.add.map(rename),
+          subtract: check.subtract?.map(rename),
+          equals: typeof check.equals === "string" ? hiN15Field2026(check.equals) : check.equals,
+        })) ?? []),
+        { label: "hi_n15_line44", add: ["42b", "43"], equals: "44", toleranceCents: 100 },
+        { label: "hi_n15_taxable", add: ["41"], subtract: ["44"], equals: "45", clampMinZero: true, toleranceCents: 100 },
+      ],
+    };
+  }
   if (is2026OrLater && (spec.key === "de_pit_res" || spec.key === "de_200_02")) {
     const rename = spec.key === "de_pit_res" ? dePitResFieldForYear : dePitNonFieldForYear;
     return renameDelawareReconcileFields(spec.reconcile, (field) => rename(field, taxYear));
