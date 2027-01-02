@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { compactToolDefinitions } from "../../src/mcp/core/tool-list.js";
 import { dispatchToolCall, MCP_TOOLS } from "../../src/mcp/core/tools.js";
 import { DISCOVERY_TOOLS } from "../../src/mcp/tool-discovery.js";
+import { TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 
 type Json = Record<string, unknown>;
 
@@ -209,7 +210,7 @@ const PITFALL_ORACLE_PHRASES = [
 ];
 
 describe("pitfall warnings and compact regex patterns in default compact mode", () => {
-  it("retains every raw pattern constraint and compacts verbose leap-year ISO date regexes", () => {
+  it("retains every raw pattern constraint including leap-year calendar validation for ISO date fields", () => {
     const rawLeaves = new Map<string, { description?: string; pattern?: string }>();
     const compactLeaves = new Map<string, { description?: string; pattern?: string }>();
     const fullLeaves = new Map<string, { description?: string; pattern?: string }>();
@@ -223,6 +224,8 @@ describe("pitfall warnings and compact regex patterns in default compact mode", 
     const patternPaths = [...rawLeaves.entries()].filter(([, leaf]) => typeof leaf.pattern === "string");
     expect(patternPaths.length).toBeGreaterThanOrEqual(16);
 
+    const normalizedPaths = new Set([".obbbDeductions.qualifyingVehicleVin", ".capitalLots[].adjustmentCode"]);
+
     fc.assert(
       fc.property(fc.constantFrom(...patternPaths), ([path, rawLeaf]) => {
         const rawPattern = rawLeaf.pattern as string;
@@ -230,13 +233,184 @@ describe("pitfall warnings and compact regex patterns in default compact mode", 
         const fullPattern = fullLeaves.get(path)?.pattern;
         expect(fullPattern, `${path} full pattern`).toBe(rawPattern);
         expect(compactPattern, `${path} compact pattern`).toBeTypeOf("string");
-        if (rawPattern.length > 100 && rawPattern.includes("-02-29")) {
-          expect(compactPattern, `${path} compacted ISO date`).toBe("^\\d{4}-\\d{2}-\\d{2}$");
-        } else {
+        if (!normalizedPaths.has(path)) {
           expect(compactPattern, `${path} exact pattern`).toBe(rawPattern);
         }
       }),
       { numRuns: patternPaths.length * 2 },
+    );
+
+    const datePatternPaths = patternPaths.filter(([, leaf]) => leaf.pattern?.includes("-02-29"));
+    expect(datePatternPaths.length).toBeGreaterThanOrEqual(8);
+    const dateSamples = [
+      "2024-02-29",
+      "2000-02-29",
+      "2025-01-15",
+      "2025-02-29",
+      "1900-02-29",
+      "2025-02-30",
+      "2025-04-31",
+      "2025-13-01",
+      "2025-00-10",
+    ];
+    const baseInput = {
+      taxYear: 2025,
+      filingStatus: "single" as const,
+      state: "none" as const,
+      roundingMode: "wholeDollar" as const,
+      federalDependentCredits: { dependents: [] },
+    };
+    const datePatternOf = (fields: string[], extract: (schemas: Json) => unknown): RegExp => {
+      const node = record(extract(record(payload({ fields }).fieldSchemas)));
+      expect(typeof node.pattern).toBe("string");
+      return new RegExp(node.pattern as string);
+    };
+    const distributionDateRe = datePatternOf(["form1099Rs[].distributionDate"], (s) => s["form1099Rs.distributionDate"]);
+    const asOfDateRe = datePatternOf(["form2210.penaltyTiming.asOfDate"], (s) => s["form2210.penaltyTiming.asOfDate"]);
+    fc.assert(
+      fc.property(fc.constantFrom(...dateSamples), (date) => {
+        const parsed = TaxReturnInputSchema.safeParse({
+          ...baseInput,
+          form1099Rs: [
+            { id: "r-1", payer: "Plan", box1GrossDistributionCents: 1000, box2aTaxableAmountCents: 1000, distributionDate: date },
+          ],
+        });
+        expect(distributionDateRe.test(date), `distributionDate ${date}`).toBe(parsed.success);
+        expect(asOfDateRe.test(date), `asOfDate ${date}`).toBe(parsed.success);
+      }),
+      { numRuns: dateSamples.length * 2 },
+    );
+    expect(distributionDateRe.test("2024-02-29")).toBe(true);
+    expect(distributionDateRe.test("2025-02-29")).toBe(false);
+    expect(asOfDateRe.test("2024-02-29")).toBe(true);
+    expect(asOfDateRe.test("2025-02-29")).toBe(false);
+  });
+
+  it("matches TaxReturnInputSchema acceptance on lowercase and padded normalized fields while keeping strict fields strict", () => {
+    const baseInput = {
+      taxYear: 2025,
+      filingStatus: "single" as const,
+      state: "none" as const,
+      roundingMode: "wholeDollar" as const,
+      federalDependentCredits: { dependents: [] },
+    };
+    const patternAt = (fields: string[], key: string): RegExp => {
+      const node = record(record(payload({ fields }).fieldSchemas)[key]);
+      expect(typeof node.pattern).toBe("string");
+      return new RegExp(node.pattern as string);
+    };
+
+    const vinReNested = patternAt(["obbbDeductions.qualifyingVehicleVin"], "obbbDeductions.qualifyingVehicleVin");
+    const vinReTop = new RegExp(
+      String(
+        record(record(record(record(payload({ fields: ["obbbDeductions"] }).fieldSchemas).obbbDeductions).properties).qualifyingVehicleVin)
+          .pattern,
+      ),
+    );
+    const vinSamples = [
+      "1FTFW1E50MFA00001",
+      "1ftfw1e50mfa00001",
+      "  1ftfw1e50mfa00001  ",
+      "1FTFW1E50MFA0000",
+      "1FTFW1E50MFA000012",
+      "1FTFW1E50MFA0000!",
+      "",
+      "   ",
+    ];
+    fc.assert(
+      fc.property(fc.constantFrom(...vinSamples), (vin) => {
+        const parsed = TaxReturnInputSchema.safeParse({ ...baseInput, obbbDeductions: { qualifyingVehicleVin: vin } });
+        expect(vinReNested.test(vin), `nested VIN ${JSON.stringify(vin)}`).toBe(parsed.success);
+        expect(vinReTop.test(vin), `top-level VIN ${JSON.stringify(vin)}`).toBe(parsed.success);
+      }),
+      { numRuns: vinSamples.length * 2 },
+    );
+
+    const codeReNested = patternAt(["capitalLots[0].adjustmentCode"], "capitalLots.adjustmentCode");
+    const codeReTop = new RegExp(
+      String(
+        record(
+          record(record(record(record(payload({ fields: ["capitalLots"] }).fieldSchemas).capitalLots).items).properties).adjustmentCode,
+        ).pattern,
+      ),
+    );
+    const codeSamples = ["B", "BW", "w,b", "  w, b  ", "w , b, d", "b,b", "123", "", " , ", "B,", ",B", "B-W"];
+    fc.assert(
+      fc.property(fc.constantFrom(...codeSamples), (code) => {
+        const parsed = TaxReturnInputSchema.safeParse({
+          ...baseInput,
+          capitalLots: [
+            {
+              id: "lot-1",
+              source: "1099-b",
+              broker: "Broker",
+              description: "Lot",
+              term: "short",
+              proceedsCents: 1000,
+              costBasisCents: 1000,
+              adjustmentCode: code,
+            },
+          ],
+        });
+        expect(codeReNested.test(code), `nested adjustmentCode ${JSON.stringify(code)}`).toBe(parsed.success);
+        expect(codeReTop.test(code), `top-level adjustmentCode ${JSON.stringify(code)}`).toBe(parsed.success);
+      }),
+      { numRuns: codeSamples.length * 2 },
+    );
+
+    const countryRe = patternAt(["foreignAssets.assets[].countryCode"], "foreignAssets.assets.countryCode");
+    for (const countryCode of ["US", "CA", "us", " US ", "USA", "1A"]) {
+      const parsed = TaxReturnInputSchema.safeParse({
+        ...baseInput,
+        foreignAssets: { assets: [{ id: "fa-1", countryCode, maxValueCents: 1000 }] },
+      });
+      expect(countryRe.test(countryCode), `countryCode ${JSON.stringify(countryCode)}`).toBe(parsed.success);
+    }
+
+    const vinGen = fc
+      .string({ unit: fc.constantFrom(..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"), minLength: 17, maxLength: 17 })
+      .chain((core) =>
+        fc.tuple(fc.constantFrom("", " ", "  \t"), fc.constant(core), fc.constantFrom("", " ", "\t ")).map(([l, c, r]) => `${l}${c}${r}`),
+      );
+    fc.assert(
+      fc.property(vinGen, (vin) => {
+        const parsed = TaxReturnInputSchema.safeParse({ ...baseInput, obbbDeductions: { qualifyingVehicleVin: vin } });
+        expect(vinReTop.test(vin)).toBe(parsed.success);
+      }),
+      { numRuns: 40 },
+    );
+
+    const codeGen = fc
+      .array(fc.constantFrom(..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"), { minLength: 1, maxLength: 4 })
+      .chain((letters) =>
+        fc
+          .tuple(
+            fc.constantFrom("", " ", "  "),
+            fc.array(fc.constantFrom("", ",", " ", ", ", " , "), { minLength: letters.length - 1, maxLength: letters.length - 1 }),
+            fc.constantFrom("", " ", "  "),
+          )
+          .map(([l, seps, r]) => `${l}${letters.map((ch, i) => (i === 0 ? ch : `${seps[i - 1]}${ch}`)).join("")}${r}`),
+      );
+    fc.assert(
+      fc.property(codeGen, (code) => {
+        const parsed = TaxReturnInputSchema.safeParse({
+          ...baseInput,
+          capitalLots: [
+            {
+              id: "lot-1",
+              source: "1099-b",
+              broker: "Broker",
+              description: "Lot",
+              term: "short",
+              proceedsCents: 1000,
+              costBasisCents: 1000,
+              adjustmentCode: code,
+            },
+          ],
+        });
+        expect(codeReTop.test(code)).toBe(parsed.success);
+      }),
+      { numRuns: 40 },
     );
   });
 

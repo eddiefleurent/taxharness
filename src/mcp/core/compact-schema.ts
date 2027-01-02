@@ -30,10 +30,10 @@ const STATUTORY_DESCRIPTION_PATTERN =
 const PITFALL_DESCRIPTION_PATTERN =
   /\bnot both\b|\bnever both\b|double-count|do not include|EXCLUD(?:ING|ED) (?:Box 3|from Box 1)|replaces full-year|Qualifying Surviving Spouse|withheld \(\$0\)|not automatically deducted|excluded from (?:taxable income|the 2% capital gains surtax)|excludes real estate\/property taxes|not counted in both|avoid counting them in both|Auto-summed from/i;
 
-const VERBOSE_ISO_DATE_PATTERN =
-  "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$";
-
-const COMPACT_ISO_DATE_PATTERN = "^\\d{4}-\\d{2}-\\d{2}$";
+const NORMALIZED_INPUT_PATTERNS: ReadonlyMap<string, { raw: string; input: string }> = new Map([
+  ["obbbDeductions.qualifyingVehicleVin", { raw: "^[A-Z0-9]{17}$", input: "^\\s*[A-Za-z0-9]{17}\\s*$" }],
+  ["capitalLots.adjustmentCode", { raw: "^[A-Z](?:[ ,]*[A-Z])*$", input: "^\\s*[A-Za-z](?:[ ,]*[A-Za-z])*\\s*$" }],
+]);
 
 const SIGNATURE_DROP_KEYS = new Set([
   "default",
@@ -52,8 +52,8 @@ const SIGNATURE_DROP_KEYS = new Set([
 ]);
 const SCHEMA_NAME_MAPS = new Set(["properties", "patternProperties", "$defs"]);
 
-function signatureNode(node: unknown): unknown {
-  if (Array.isArray(node)) return node.map(signatureNode);
+function signatureNode(node: unknown, path = ""): unknown {
+  if (Array.isArray(node)) return node.map((item) => signatureNode(item, path));
   if (!isRecord(node)) return node;
   const out: JsonSchema = {};
   for (const [key, value] of Object.entries(node)) {
@@ -64,15 +64,24 @@ function signatureNode(node: unknown): unknown {
       continue;
     }
     if (key === "pattern") {
-      if (typeof value === "string") out[key] = value === VERBOSE_ISO_DATE_PATTERN ? COMPACT_ISO_DATE_PATTERN : value;
+      if (typeof value === "string") {
+        const normalized = NORMALIZED_INPUT_PATTERNS.get(path);
+        out[key] = normalized && normalized.raw === value ? normalized.input : value;
+      }
       continue;
     }
     if (SIGNATURE_DROP_KEYS.has(key)) continue;
-    if (SCHEMA_NAME_MAPS.has(key) && isRecord(value)) {
-      out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, signatureNode(child)]));
+    if (key === "properties" && isRecord(value)) {
+      out[key] = Object.fromEntries(
+        Object.entries(value).map(([name, child]) => [name, signatureNode(child, path ? `${path}.${name}` : name)]),
+      );
       continue;
     }
-    out[key] = signatureNode(value);
+    if (SCHEMA_NAME_MAPS.has(key) && isRecord(value)) {
+      out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, signatureNode(child, "")]));
+      continue;
+    }
+    out[key] = signatureNode(value, path);
   }
   return out;
 }
@@ -199,7 +208,9 @@ export function compactFieldSchemas(fieldSchemas: JsonSchema): { fieldSchemas: J
 
 export function signatureFieldSchemas(fieldSchemas: JsonSchema): { fieldSchemas: JsonSchema; $defs: JsonSchema } {
   const compact = compactFieldSchemas(fieldSchemas);
-  const prunedFields = signatureNode(compact.fieldSchemas);
+  const prunedFields = Object.fromEntries(
+    Object.entries(compact.fieldSchemas).map(([name, schema]) => [name, signatureNode(schema, name.replace(/\[\]/g, ""))]),
+  );
   const prunedDefs = signatureNode(compact.$defs);
-  return { fieldSchemas: isRecord(prunedFields) ? prunedFields : {}, $defs: isRecord(prunedDefs) ? prunedDefs : {} };
+  return { fieldSchemas: prunedFields, $defs: isRecord(prunedDefs) ? prunedDefs : {} };
 }
