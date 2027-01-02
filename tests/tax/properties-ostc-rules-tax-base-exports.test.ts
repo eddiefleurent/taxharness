@@ -10,7 +10,7 @@ import { mapMnM1Fields, mapWiForm1Fields } from "../../src/export/states/wi-mn-f
 import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { buildCalculationReceipts } from "../../src/tax/receipts.js";
-import { CALCULATED_STATES } from "../../src/tax/states/index.js";
+import { CALCULATED_STATES, NO_INCOME_TAX_STATES } from "../../src/tax/states/index.js";
 import { OSTC_RULES, ostcRuleFor } from "../../src/tax/states/ostc-rules.js";
 import { isReverseCreditPair } from "../../src/tax/states/other-state-credit-warnings.js";
 import type { FilingStateCode } from "../../src/tax/states/types.js";
@@ -57,13 +57,18 @@ function twoStateDraft(
 }
 
 describe("OSTC_RULES registry and statutory denominator basis", () => {
-  it("declares an OSTC rule for every calculated state", () => {
+  it("declares an OSTC rule for every calculated state and Washington capital gains excise tax", () => {
     for (const code of CALCULATED_STATES) {
       const rule = ostcRuleFor(code);
       expect(rule !== undefined, `missing OSTC rule for ${code}`).toBe(true);
       expect(OSTC_RULES[code]).toEqual(rule);
     }
-    expect(Object.keys(OSTC_RULES).sort()).toEqual([...CALCULATED_STATES].sort());
+    expect(ostcRuleFor("WA")).toEqual({ denominator: "state_agi", capMethod: "washington" });
+    for (const code of NO_INCOME_TAX_STATES) {
+      if (code === "WA") continue;
+      expect(ostcRuleFor(code), `unexpected OSTC rule for ${code}`).toBeUndefined();
+    }
+    expect(Object.keys(OSTC_RULES).sort()).toEqual([...CALCULATED_STATES, "WA"].sort());
   });
 
   it("uses state adjusted income rather than raw federal AGI when US Treasury interest is excluded", () => {

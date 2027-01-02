@@ -124,3 +124,38 @@ export function schedule2AdditionalMedicareCents(f: {
   const wageCents = f.additionalMedicareWageAndRrtaTaxCents ?? sumSafeCents([f.additionalMedicareTaxCents, -seCents]);
   return { seCents, wageCents };
 }
+
+export function canonicalFederalLineKey(taxYear: number, form: string, line: string): string {
+  const normalized = line.trim().toLowerCase();
+  if (form === "Form 1040") {
+    const labels = form1040LineLabels(taxYear);
+    if (normalized === labels.capitalGain) return "canonical:1040:capitalGain";
+    if (normalized === labels.agi) return "canonical:1040:agi";
+    if (normalized === labels.deduction) return "canonical:1040:deduction";
+    if (normalized === labels.qbi) return "canonical:1040:qbi";
+    if (normalized === labels.scheduleOneA) return "canonical:1040:scheduleOneA";
+    if (normalized === labels.totalTax) return "canonical:1040:totalTax";
+    if (normalized === labels.otherPayments) return "canonical:1040:otherPayments";
+    return line;
+  }
+  if (form === "Form 8962") {
+    if (normalized === form8962ExcessAptcRepaymentLine(taxYear)) return "canonical:8962:excessAptcRepayment";
+    return line;
+  }
+  if (form === "Schedule 2") {
+    const aptcLine = taxYear <= 2023 ? "2" : "1a";
+    const amtLine = form1040LineLabels(taxYear).schedule2Amt;
+    if (normalized === aptcLine) return "canonical:schedule2:excessAptcRepayment";
+    if (normalized === amtLine) return "canonical:schedule2:amt";
+    const labels = schedule2LineLabels(taxYear);
+    if (normalized === labels.niit) return "canonical:schedule2:niit";
+    if (normalized === labels.hsaDistTax) return "canonical:schedule2:hsaDistTax";
+    if (normalized === labels.hsaEligTax) return "canonical:schedule2:hsaEligTax";
+    if (normalized === labels.form4137) return "canonical:schedule2:form4137";
+    if (normalized === labels.form8919) return "canonical:schedule2:form8919";
+    if (normalized === labels.scheduleH) return "canonical:schedule2:scheduleH";
+    if (normalized === labels.uncollectedFica) return "canonical:schedule2:uncollectedFica";
+    return line;
+  }
+  return line;
+}

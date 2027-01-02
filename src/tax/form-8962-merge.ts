@@ -10,12 +10,8 @@ function isZeroMonth(month: Form8962Month | undefined): boolean {
   return !month || (month.enrollmentPremiumsCents === 0 && month.slcspCents === 0 && month.aptcCents === 0);
 }
 
-function sameMonth(a: Form8962Month | undefined, b: Form8962Month | undefined): boolean {
-  return (
-    (a?.enrollmentPremiumsCents ?? 0) === (b?.enrollmentPremiumsCents ?? 0) &&
-    (a?.slcspCents ?? 0) === (b?.slcspCents ?? 0) &&
-    (a?.aptcCents ?? 0) === (b?.aptcCents ?? 0)
-  );
+function sameMonth(a: Form8962Month, b: Form8962Month): boolean {
+  return a.enrollmentPremiumsCents === b.enrollmentPremiumsCents && a.slcspCents === b.slcspCents && a.aptcCents === b.aptcCents;
 }
 
 export function mergeForm8962(
