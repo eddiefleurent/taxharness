@@ -82,13 +82,10 @@ function mapSingleAccount(
   const { acct, coverage, months, age55OrOlder, claimable, marriedFamily, combinedFamilyLimitCents } = spec;
 
   const hasPartOne =
-    coverage !== undefined &&
-    (acct.annualLimitCents > 0 ||
-      acct.employerBox12WCents > 0 ||
-      acct.directContributionsCents > 0 ||
-      acct.deductionCents > 0 ||
-      acct.excessContributionCents > 0 ||
-      acct.priorYearExcessAbsorbedCents > 0);
+    acct.directContributionsCents > 0 ||
+    acct.employerBox12WCents > 0 ||
+    (coverage !== undefined &&
+      (acct.annualLimitCents > 0 || acct.deductionCents > 0 || acct.excessContributionCents > 0 || acct.priorYearExcessAbsorbedCents > 0));
 
   let divergenceCode: string | undefined;
   if (hasPartOne) {
@@ -203,11 +200,13 @@ export function mapForm8889Fields(input: TaxReturnInput, result: TaxCalculationR
     (hsa.spouse?.employerBox12WCents ?? 0) > 0 ||
     (hsa.spouse?.directContributionsCents ?? 0) > 0 ||
     ((hsa.spouse?.priorYearExcessCents ?? 0) > 0 && primaryCoverage === "family");
-  const spouseCoverage = params.includesSpouseWages
-    ? (input.hsa?.spouseCoverage ?? (hasSpouseHsa ? primaryCoverage : undefined))
+  const rawSpouseCoverage = input.hsa?.spouseCoverage;
+  const resolvedSpouseCoverage = params.includesSpouseWages
+    ? (rawSpouseCoverage ?? (hasSpouseHsa ? primaryCoverage : undefined))
     : params.allowsSpouseHsaCoverage
-      ? input.hsa?.spouseCoverage
+      ? rawSpouseCoverage
       : undefined;
+  const spouseCoverage = resolvedSpouseCoverage === "none" ? undefined : resolvedSpouseCoverage;
   const primaryMonths =
     input.hsa && primaryCoverage ? effectiveHsaMonths(input.hsa.eligibleMonths, input.hsa.lastMonthRule, input.hsa.medicareStartMonth) : 0;
   const spouseMonths =

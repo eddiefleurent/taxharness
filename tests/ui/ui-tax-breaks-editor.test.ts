@@ -200,7 +200,10 @@ describe("tax breaks and credits edits", () => {
 
     const spouseOnly = valid(setHsaField(setHsaSpouseCoverage(jointBase, "family"), "spouseDirectContributionsCents", dollars(3_000)));
     expect(spouseOnly.hsa).toEqual({ spouseCoverage: "family", spouseDirectContributionsCents: dollars(3_000) });
-    expect(setHsaSpouseCoverage(spouseOnly, "none")).not.toHaveProperty("hsa");
+    const clearedSpouseWithContrib = valid(setHsaSpouseCoverage(spouseOnly, "none"));
+    expect(clearedSpouseWithContrib.hsa).toEqual({ spouseCoverage: "none", spouseDirectContributionsCents: dollars(3_000) });
+    expect(setHsaField(clearedSpouseWithContrib, "spouseDirectContributionsCents", undefined)).not.toHaveProperty("hsa");
+    expect(setHsaSpouseCoverage(setHsaSpouseCoverage(jointBase, "family"), "none")).not.toHaveProperty("hsa");
     expect(setHsaSpouseCoverage({ ...BASE, filingStatus: "mfs" }, "self")).toEqual({ ...BASE, filingStatus: "mfs" });
     expect(setHsaSpouseCoverage({ ...BASE, filingStatus: "hoh" }, "family")).toEqual({ ...BASE, filingStatus: "hoh" });
 
@@ -209,6 +212,71 @@ describe("tax breaks and credits edits", () => {
 
     const staleSpouseOnly: TaxReturnInputDraft = valid({ ...BASE, hsa: { spouseDirectContributionsCents: dollars(400) } });
     expect(clearSpouseHsaAmounts(staleSpouseOnly)).not.toHaveProperty("hsa");
+  });
+
+  it("Property: clearing spouse HSA coverage preserves contributions and agreed split while blocking family inheritance", () => {
+    runProperty({
+      name: "clearing spouse hsa coverage keeps contributions and split while zeroing spouse eligibility",
+      runs: 25,
+      baseSeed: 0x8889_2026,
+      generate: (rng) => ({
+        spouseDirect: rng.int(100, dollars(2_000)),
+        spousePriorExcess: rng.int(100, dollars(2_000)),
+        spouseValue: rng.int(100, dollars(4_000)),
+        agreedShare: rng.int(dollars(1_000), dollars(6_000)),
+        spouseMonths: rng.pick([0, 6, 12] as const),
+      }),
+      check: ({ spouseDirect, spousePriorExcess, spouseValue, agreedShare, spouseMonths }) => {
+        const draft: TaxReturnInputDraft = {
+          ...BASE,
+          filingStatus: "mfj",
+          hsa: {
+            coverage: "family",
+            eligibleMonths: 12,
+            primaryFamilyLimitCents: agreedShare,
+            spouseCoverage: "family",
+            spouseEligibleMonths: spouseMonths,
+            spouseDirectContributionsCents: spouseDirect,
+            spousePriorYearExcessHsaCents: spousePriorExcess,
+            spouseYearEndAccountValueCents: spouseValue,
+          },
+        };
+        const cleared = valid(setHsaSpouseCoverage(draft, "none"));
+        expect(cleared.hsa?.spouseCoverage).toBe("none");
+        expect(cleared.hsa?.spouseDirectContributionsCents).toBe(spouseDirect);
+        expect(cleared.hsa?.primaryFamilyLimitCents).toBe(agreedShare);
+        expect(cleared.hsa?.spousePriorYearExcessHsaCents).toBe(spousePriorExcess);
+
+        const clearedHsa = calculateReturn(cleared).federal.hsa;
+        expect(clearedHsa?.primary.annualLimitCents).toBe(dollars(8_550));
+        expect(clearedHsa?.spouse?.effectiveEligibleMonths).toBe(0);
+        expect(clearedHsa?.spouse?.annualLimitCents).toBe(0);
+        expect(clearedHsa?.spouse?.deductionCents).toBe(0);
+        expect(clearedHsa?.spouse?.excessContributionCents).toBe(spouseDirect + spousePriorExcess);
+
+        const html = renderToStaticMarkup(createElement(TaxBreaksEditor, { input: cleared, onChange: () => undefined }));
+        expect(html).toContain('id="breaks-hsa-spouse-contributions"');
+
+        const restored = valid(setHsaSpouseCoverage(cleared, "family"));
+        expect(restored.hsa?.primaryFamilyLimitCents).toBe(agreedShare);
+        const restoredHsa = calculateReturn(restored).federal.hsa;
+        expect(restoredHsa?.primary.annualLimitCents).toBe(agreedShare);
+      },
+    });
+  });
+
+  it("exposes uncovered primary direct contributions and conflicting primary age55 flag in Review", () => {
+    const uncoveredDirect: TaxReturnInputDraft = valid({ ...BASE, hsa: { directContributionsCents: dollars(2_000) } });
+    const directHtml = renderToStaticMarkup(createElement(TaxBreaksEditor, { input: uncoveredDirect, onChange: () => undefined }));
+    expect(directHtml).toContain('id="breaks-hsa-primary-contributions"');
+    expect(setHsaField(uncoveredDirect, "directContributionsCents", undefined)).not.toHaveProperty("hsa");
+
+    const staleAge: TaxReturnInputDraft = valid({ ...BASE, primaryAge: 54, hsa: { age55OrOlder: true } });
+    const ageHtml = renderToStaticMarkup(createElement(TaxBreaksEditor, { input: staleAge, onChange: () => undefined }));
+    expect(ageHtml).toContain('data-testid="breaks-hsa-primary-age55"');
+    const clearedAge = setHsaField(staleAge, "age55OrOlder", undefined);
+    expect(clearedAge).not.toHaveProperty("hsa");
+    expect(calculateReturn(clearedAge).warnings.map((w) => w.code)).not.toContain("AGE_FLAG_CONTRADICTS_RETURN_AGE");
   });
 
   it("Property: clearing primary HSA coverage preserves spouse and carryover fields and leaves zero primary limit", () => {

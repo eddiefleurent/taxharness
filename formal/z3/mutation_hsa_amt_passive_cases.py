@@ -86,6 +86,11 @@ def _hsa_specs(joint: bool) -> list[dict]:
             {"noHsa": True, "primaryAge65OrOlder": False, "spouseAge65OrOlder": True, "distributions": [_dist(100_000)], "spouseDistributions": [_dist(80_000)]},
             {"spouseCoverage": "family", "spouseDirect": 500_000, "spouseMonths": 12, "primaryCatchup": True, "priorExcess": 30_000},
             {"spouseCoverage": "self", "spouseDirect": 300_000, "spouseCatchup": True, "months": 12, "lastMonth": True},
+            {"direct": 0, "spouseDirect": 0},
+            {"spouseDirect": 1},
+            {"spouseDirect": 50_000},
+            {"coverage": "family", "spouseCoverage": "none", "direct": 600_000, "spouseDirect": 50_000, "spousePriorExcess": 30_000},
+            {"coverage": "family", "spouseCoverage": "none", "direct": 600_000, "spousePriorExcess": 50_000},
         ]
     return specs
 

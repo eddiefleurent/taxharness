@@ -192,11 +192,13 @@ export function calculateHsaDeduction(input: TaxReturnInput, params: ReturnTaxPa
   };
   const hasSpousePart3 = spousePart3.lastMonthRuleFailureCents > 0 || spousePart3.qhfdFailureCents > 0;
   const hasSpouseHsa = spouseEmployer > 0 || spouseDirect > 0 || (spousePriorExcess > 0 && hsa?.coverage === "family");
-  const spouseCoverage = joint
-    ? (hsa?.spouseCoverage ?? (hasSpouseHsa ? hsa?.coverage : undefined))
+  const rawSpouseCoverage = hsa?.spouseCoverage;
+  const resolvedSpouseCoverage = joint
+    ? (rawSpouseCoverage ?? (hasSpouseHsa ? hsa?.coverage : undefined))
     : params.allowsSpouseHsaCoverage
-      ? hsa?.spouseCoverage
+      ? rawSpouseCoverage
       : undefined;
+  const spouseCoverage = resolvedSpouseCoverage === "none" ? undefined : resolvedSpouseCoverage;
   const primaryClaimable = input.primaryClaimable === true;
   const spouseClaimable = joint && input.spouseClaimable === true;
   const sharesFamilyLimit =
@@ -251,7 +253,8 @@ export function calculateHsaDeduction(input: TaxReturnInput, params: ReturnTaxPa
     math,
   );
   const spouse =
-    joint && (spouseCoverage || spouseDistributions.length > 0 || spouseEmployer > 0 || spousePriorExcess > 0 || hasSpousePart3)
+    joint &&
+    (spouseCoverage || spouseDistributions.length > 0 || spouseEmployer > 0 || spouseDirect > 0 || spousePriorExcess > 0 || hasSpousePart3)
       ? calculateAccount(
           spouseLimit,
           spouseMonths,

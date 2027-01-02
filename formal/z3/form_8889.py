@@ -265,6 +265,8 @@ def hsa_case_model(case: dict, mode: str) -> dict:
         or (coverage == "family" and simplify(spouse_prior_excess).as_long() > 0)
     ):
         spouse_coverage = coverage
+    if spouse_coverage == "none":
+        spouse_coverage = None
 
     def eff_months_for(prefix: str):
         def key(label):
@@ -344,7 +346,7 @@ def hsa_case_model(case: dict, mode: str) -> dict:
     )
     accounts = {"primary": primary}
     if joint and (
-        spouse_coverage or case.get("spouseDistributions") or simplify(spouse_prior_excess).as_long() > 0
+        spouse_coverage or case.get("spouseDistributions") or simplify(spouse_employer + spouse_direct + spouse_prior_excess).as_long() > 0
         or case.get("spouseLastMonthFailure") or case.get("spouseQhfdFailure")
     ):
         accounts["spouse"] = account(

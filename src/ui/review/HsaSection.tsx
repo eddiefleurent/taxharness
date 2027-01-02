@@ -46,18 +46,26 @@ function HsaAgeField({ input, onChange, hsa, who }: BreakSectionProps & { hsa: H
   );
 }
 
+function HsaDirectContributionField({ input, onChange, hsa, who }: BreakSectionProps & { hsa: HsaDraft; who: Owner }) {
+  const spouse = who === "spouse";
+  const prefix = `breaks-hsa-${who}`;
+  return (
+    <MoneyInput
+      id={`${prefix}-contributions`}
+      label={spouse ? "Spouse's HSA contributions outside payroll" : "HSA contributions you made outside payroll"}
+      optional
+      value={spouse ? hsa.spouseDirectContributionsCents : hsa.directContributionsCents}
+      onChange={(cents) => onChange(setHsaField(input, spouse ? "spouseDirectContributionsCents" : "directContributionsCents", cents))}
+    />
+  );
+}
+
 function HsaPerson({ input, onChange, hsa, who }: BreakSectionProps & { hsa: HsaDraft; who: Owner }) {
   const spouse = who === "spouse";
   const prefix = `breaks-hsa-${who}`;
   return (
     <div className="editor-grid">
-      <MoneyInput
-        id={`${prefix}-contributions`}
-        label={spouse ? "Spouse's HSA contributions outside payroll" : "HSA contributions you made outside payroll"}
-        optional
-        value={spouse ? hsa.spouseDirectContributionsCents : hsa.directContributionsCents}
-        onChange={(cents) => onChange(setHsaField(input, spouse ? "spouseDirectContributionsCents" : "directContributionsCents", cents))}
-      />
+      <HsaDirectContributionField input={input} onChange={onChange} hsa={hsa} who={who} />
       <CountInput
         id={`${prefix}-months`}
         label={spouse ? "Spouse's months with HDHP coverage" : "Months with HDHP coverage"}
@@ -75,6 +83,12 @@ export function HsaFields({ input, result, onChange }: BreakSectionProps) {
   const slips = input.form1099SAs ?? [];
   const grossCents = sumSafeCents(slips.map((slip) => slip.box1GrossDistributionCents));
   const hsaResult = result?.federal.hsa;
+  const hasPrimaryCoverage = hsa?.coverage === "self" || hsa?.coverage === "family";
+  const hasSpouseCoverage = isJoint(input) && (hsa?.spouseCoverage === "self" || hsa?.spouseCoverage === "family");
+  const showUncoveredPrimaryDirect = Boolean(hsa && !hasPrimaryCoverage && (hsa.directContributionsCents ?? 0) > 0);
+  const showUncoveredPrimaryAgeConflict = Boolean(hsa && !hasPrimaryCoverage && hsaAgeState(input, hsa, "primary").conflict);
+  const showUncoveredSpouseDirect = Boolean(hsa && !hasSpouseCoverage && isJoint(input) && (hsa.spouseDirectContributionsCents ?? 0) > 0);
+  const showUncoveredSpouseAgeConflict = Boolean(hsa && !hasSpouseCoverage && isJoint(input) && hsaAgeState(input, hsa, "spouse").conflict);
   return (
     <fieldset id={HSA_FORM_8889_ANCHOR} className="editor-group" tabIndex={-1} data-testid="breaks-hsa">
       <legend>Health savings account (Form 8889)</legend>
@@ -96,12 +110,21 @@ export function HsaFields({ input, result, onChange }: BreakSectionProps) {
           />
         )}
       </div>
-      {hsa?.coverage && <HsaPerson input={input} onChange={onChange} hsa={hsa} who="primary" />}
-      {hsa?.spouseCoverage && isJoint(input) && <HsaPerson input={input} onChange={onChange} hsa={hsa} who="spouse" />}
-      {hsa && !hsa.spouseCoverage && isJoint(input) && hsaAgeState(input, hsa, "spouse").conflict && (
-        <HsaAgeField input={input} onChange={onChange} hsa={hsa} who="spouse" />
+      {hsa && hasPrimaryCoverage && <HsaPerson input={input} onChange={onChange} hsa={hsa} who="primary" />}
+      {hsa && (showUncoveredPrimaryDirect || showUncoveredPrimaryAgeConflict) && (
+        <div className="editor-grid">
+          {showUncoveredPrimaryDirect && <HsaDirectContributionField input={input} onChange={onChange} hsa={hsa} who="primary" />}
+          {showUncoveredPrimaryAgeConflict && <HsaAgeField input={input} onChange={onChange} hsa={hsa} who="primary" />}
+        </div>
       )}
-      {hsa?.coverage && (
+      {hsa && hasSpouseCoverage && <HsaPerson input={input} onChange={onChange} hsa={hsa} who="spouse" />}
+      {hsa && (showUncoveredSpouseDirect || showUncoveredSpouseAgeConflict) && (
+        <div className="editor-grid">
+          {showUncoveredSpouseDirect && <HsaDirectContributionField input={input} onChange={onChange} hsa={hsa} who="spouse" />}
+          {showUncoveredSpouseAgeConflict && <HsaAgeField input={input} onChange={onChange} hsa={hsa} who="spouse" />}
+        </div>
+      )}
+      {hsa && hasPrimaryCoverage && (
         <CheckboxField
           label="I use the last-month rule (eligible on December 1)"
           checked={hsa.lastMonthRule === true}
