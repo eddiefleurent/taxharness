@@ -134,3 +134,7 @@ def revision_cases(add, lot):
         [lot("end", "B", 5, None, 0.000003)], ledger=False)
     add([early, lot("late", "B", -400, 3, 11, 220, term="long")],
         [lot("first", "A", -6, None, 1), lot("end", "B", 5, None, 10)], ledger=False)
+    add([lot("a")], [lot("c", "C", 2, None, source="crypto")])
+    add([lot("a")], [lot("c", "C", 2, None, source="crypto"), lot("d", "D", 3, None)])
+    add([lot("a")], [lot("u", "B", None, None, source="crypto"), lot("c", "C", 2, None)])
+    add([lot("a", source="crypto")], [lot("c", "C", 2, None)])

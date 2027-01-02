@@ -120,6 +120,7 @@ export function runReconcilers(extraForms) {
     }
     if (c.kind === "eligibility") {
       const src = c.isCrypto ? "crypto" : "1099-b";
+      const repSrc = c.repIsCrypto ? "crypto" : src;
       const lossMtm = Boolean(c.lossIsMarkToMarket ?? c.isMarkToMarket);
       const repMtm = Boolean(c.repIsMarkToMarket ?? c.isMarkToMarket);
       const lossLot = {
@@ -128,8 +129,17 @@ export function runReconcilers(extraForms) {
         proceedsCents: 40_000, costBasisCents: 100_000, washSaleDisallowedCents: 0,
         ...(lossMtm ? { isMarkToMarket: true } : {}),
       };
+      if (c.repIsAcquisition) {
+        const repAcq = {
+          id: "acq-1", ...(c.repIsCrypto ? { source: "crypto" } : {}), broker: c.sameAccount ? "Schwab" : "Fidelity",
+          accountId: c.sameAccount ? "A-1" : "B-2", description: "ACME", symbol: "ACME", quantity: 1, dateAcquired: isoDay(c.repAcqDay),
+        };
+        const chain = applyWashSaleChains([lossLot], [repAcq]);
+        const ledger = analyzeCrossAccountWashSales([lossLot], [repAcq]);
+        return { eligible: chain.links.length > 0, ledgerEligible: ledger.matches.length > 0 };
+      }
       const repLot = {
-        id: "rep-1", source: src, broker: c.sameAccount ? "Schwab" : "Fidelity", accountId: c.sameAccount ? "A-1" : "B-2",
+        id: "rep-1", source: repSrc, broker: c.sameAccount ? "Schwab" : "Fidelity", accountId: c.sameAccount ? "A-1" : "B-2",
         description: "ACME", symbol: "ACME", quantity: 1, term: "short", covered: true,
         dateAcquired: isoDay(c.repAcqDay), ...(c.repSoldDay !== undefined ? { dateSold: isoDay(c.repSoldDay) } : {}),
         proceedsCents: 90_000, costBasisCents: 50_000, washSaleDisallowedCents: 0,
