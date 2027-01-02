@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
-import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
-import { calculateReturn } from "../../src/tax/engine.js";
+import { formatUsd } from "../../src/tax/core/index.js";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import { buildReturnProvenance, calculateReturn } from "../../src/tax/engine.js";
 import { runProperty } from "../helpers/property-harness.js";
 
 const wages = (dollars: number) => [
@@ -70,9 +71,14 @@ it("does not refund 2025 Maryland care credit already covered by tax before EITC
         dependentCareQualifyingPersons: 1,
         dependentCareExpensesCents: hundreds * 10_000,
       });
+      const wagesDollars = 18_000;
+      const mdTaxableDollars = Math.max(0, wagesDollars - hundreds * 100 - 3_350 - 6_400);
+      const mdMidpointDollars = mdTaxableDollars - (mdTaxableDollars % 50) + 25;
+      const expectedBracketTaxCents = Math.floor((90 * 400 + (mdMidpointDollars - 3_000) * 19 + 200) / 400) * 100;
       const bracketTax = state.lines.find((line) => line.line === "21")?.amountCents ?? 0;
-      const eitcRefund = Math.max(0, 194_760 - bracketTax);
-      expect(bracketTax).toBeGreaterThan(7_200);
+      const eitcRefund = Math.max(0, 194_760 - expectedBracketTaxCents);
+      expect(expectedBracketTaxCents).toBeGreaterThan(7_200);
+      expect(bracketTax).toBe(expectedBracketTaxCents);
       expect(state.refundableCreditsCents).toBe(eitcRefund + 35_000);
     },
   });
@@ -92,12 +98,41 @@ it("allows Massachusetts 2026 charitable gifts without the federal floor", () =>
         w2s: wages(income),
         scheduleA: { mortgageInterestCents: 2_000_000, charitableCashCents: gift * 100 },
       };
-      const { state } = calculateReturn(draft);
+      const parsed = TaxReturnInputSchema.parse(draft);
+      const result = calculateReturn(parsed);
+      const { state } = result;
       const baseline = calculateReturn({ ...draft, scheduleA: { ...draft.scheduleA, charitableCashCents: 0 } }).state;
       expect(state.maCharitableDeductionAllowedCents ?? 0).toBe(gift * 100);
       expect(baseline.totalTaxCents - state.totalTaxCents).toBe(gift * 5);
+      const maLines = buildReturnProvenance(parsed, result).states.MA ?? [];
+      const charityLine = maLines.find((line) => line.line === "charitable-deduction");
+      if (gift > 0) {
+        expect(charityLine?.amountCents).toBe(gift * 100);
+        expect(maLines.find((line) => line.line === "2")?.steps[0]?.statement).toContain(
+          `− ${formatUsd(gift * 100)} Massachusetts charitable deduction`,
+        );
+      } else {
+        expect(charityLine).toBeUndefined();
+      }
     },
   });
+});
+
+it("explains a 2026 Massachusetts Schedule A gift below the federal 0.5% floor", () => {
+  const input = TaxReturnInputSchema.parse({
+    taxYear: 2026,
+    filingStatus: "single",
+    state: "MA",
+    w2s: wages(100_000),
+    scheduleA: { mortgageInterestCents: 2_000_000, charitableCashCents: 20_000 },
+  });
+  const result = calculateReturn(input);
+  expect(result.federal.scheduleA?.charitableCashDeductibleCents).toBe(0);
+  expect(result.state.maCharitableDeductionAllowedCents).toBe(20_000);
+  const maLines = buildReturnProvenance(input, result).states.MA ?? [];
+  expect(maLines.find((line) => line.line === "charitable-deduction")?.amountCents).toBe(20_000);
+  expect(maLines.find((line) => line.line === "1")?.steps[0]?.statement).toContain("$200.00 Massachusetts charitable deduction");
+  expect(maLines.find((line) => line.line === "2")?.steps[0]?.statement).toContain("− $200.00 Massachusetts charitable deduction");
 });
 
 it("does not deduct excluded IRA QCDs again as 2026 Massachusetts Schedule A cash gifts", () => {

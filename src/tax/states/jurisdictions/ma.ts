@@ -1,7 +1,8 @@
 import { d, taxParamsFor } from "../../core/index.js";
+import type { LineMath } from "../../core/line-math.js";
 import type { Rational } from "../../core/money.js";
 import { sumSafeCents } from "../../core/money.js";
-import type { FilingStatus, RoundingMode, TaxYear } from "../../core/schemas.js";
+import type { FilingStatus, RoundingMode, TaxReturnInput, TaxYear } from "../../core/schemas.js";
 import { roundStateRatio, ZERO } from "../apportionment-ratio.js";
 import {
   applyMillionths,
@@ -84,6 +85,22 @@ function applyMaLimitedIncomeCredit(
   return { limitedIncomeCreditCents: 0, totalTaxCents: taxBeforeCreditCents };
 }
 
+export function maFloorlessCharitableDeductionCents(
+  input: TaxReturnInput,
+  agiCents: number,
+  enteredCharitableCashCents: number | undefined,
+  math: LineMath,
+): number {
+  if (!input.scheduleA) return 0;
+  return cappedCharitableDeductionCents(
+    { ...input.scheduleA, charitableCashCents: enteredCharitableCashCents ?? input.scheduleA.charitableCashCents },
+    agiCents,
+    0,
+    taxParamsFor(input.taxYear, input.filingStatus, isQss(input)),
+    math,
+  ).charitableDeductibleCents;
+}
+
 export const MA_STATE_MODULE: StateModule<"MA"> = {
   code: "MA",
   calculate: (input, federal, math) => {
@@ -119,16 +136,7 @@ export const MA_STATE_MODULE: StateModule<"MA"> = {
     const scheduleAComponents = resolveStateScheduleAComponents(input, federal.agiCents, math, federal);
     const scheduleACharityCents =
       input.taxYear >= 2026 && input.scheduleA
-        ? cappedCharitableDeductionCents(
-            {
-              ...input.scheduleA,
-              charitableCashCents: federal.scheduleA?.enteredCharitableCashCents ?? input.scheduleA.charitableCashCents,
-            },
-            federal.agiCents,
-            0,
-            taxParamsFor(input.taxYear, input.filingStatus, isQss(input)),
-            math,
-          ).charitableDeductibleCents
+        ? maFloorlessCharitableDeductionCents(input, federal.agiCents, federal.scheduleA?.enteredCharitableCashCents, math)
         : Math.max(0, federal.charitableDeductionCents ?? scheduleAComponents?.charitableDeductibleCents ?? 0);
     const nonItemizerCharityCents = input.obbbDeductions?.nonItemizerCharitableCashCents ?? 0;
     const charitableDeductionCents = input.taxYear >= 2023 ? (input.scheduleA ? scheduleACharityCents : nonItemizerCharityCents) : 0;
