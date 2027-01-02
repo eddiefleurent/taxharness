@@ -265,12 +265,24 @@ e2e: $(if $(TAXHARNESS_URL),,$(if $(filter 1,$(E2E_PREBUILT)),stage-forms,build)
 		set -e; \
 		tmp=$${TMPDIR:-/tmp}; \
 		log=$$tmp/taxharness-e2e-server-$$$$.log; \
-		port=$$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'); \
 		hub=$$(mktemp -d "$$tmp/taxharness-e2e-hub.XXXXXX"); \
 		server=; \
 		trap 'if [ -n "$$server" ]; then kill $$server 2>/dev/null || true; fi; rm -rf -- "$$hub" "$$log"' EXIT; \
-		TAXHARNESS_WORKSPACE_DIR=$$hub TAXHARNESS_PORT=$$port $(BUN) src/server/local-server.ts >$$log 2>&1 & server=$$!; \
-		i=0; until curl -fsS "http://127.0.0.1:$$port/health" >/dev/null 2>&1; do \
+		TAXHARNESS_WORKSPACE_DIR=$$hub TAXHARNESS_PORT=0 $(BUN) src/server/local-server.ts >$$log 2>&1 & server=$$!; \
+		url=; \
+		i=0; \
+		while true; do \
+			if ! kill -0 "$$server" 2>/dev/null; then \
+				printf 'e2e server exited before becoming healthy; log: %s\n' "$$log" >&2; \
+				cat "$$log" >&2 || true; \
+				exit 1; \
+			fi; \
+			if [ -z "$$url" ]; then \
+				url=$$(awk '/^TaxHarness local server running at http:\/\/[^[:space:]]+$$/ { print $$NF; exit }' "$$log" || true); \
+			fi; \
+			if [ -n "$$url" ] && curl -fsS "$$url/health" >/dev/null 2>&1; then \
+				break; \
+			fi; \
 			i=$$((i+1)); \
 			if [ $$i -ge 100 ]; then \
 				printf 'e2e server failed to start; log: %s\n' "$$log" >&2; \
@@ -279,7 +291,7 @@ e2e: $(if $(TAXHARNESS_URL),,$(if $(filter 1,$(E2E_PREBUILT)),stage-forms,build)
 			fi; \
 			sleep 0.1; \
 		done; \
-		TAXHARNESS_URL="http://127.0.0.1:$$port" bash scripts/e2e/e2e-agent-browser.sh; \
+		TAXHARNESS_URL="$$url" bash scripts/e2e/e2e-agent-browser.sh; \
 	fi
 
 # TAXSIM-35 differential. Default is --dry-run (offline). For a comparison pass the TAXSIM output and the
