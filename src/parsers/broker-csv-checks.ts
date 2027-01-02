@@ -55,6 +55,7 @@ export interface ActiveSection {
   filename: string;
   defaultSource: CapitalLot["source"];
   isIbkrTradeLedger: boolean;
+  isTagged1099Da?: boolean;
   ibkrTradeCodeCol: number;
   ibkrCodeCol: number;
   ibkrDiscriminatorCol: number;
@@ -130,6 +131,7 @@ export function createActiveSection(
     filename,
     defaultSource,
     isIbkrTradeLedger,
+    isTagged1099Da: normalizedHeaders[0] === "1099da",
     ibkrTradeCodeCol: handledIbkrTradeCodes ? -1 : tradeCodeCol,
     ibkrCodeCol,
     ibkrDiscriminatorCol: handledIbkrTradeCodes ? -1 : discriminatorCol,
