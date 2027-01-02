@@ -116,10 +116,14 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
       "tests/export/properties-2026-unpinned-voucher-upgrade.test.ts",
       "tests/mcp/mcp-input-diagnostics.test.ts",
     ];
+    const popplerUnitCheck = unitSteps.find((step) => step.id === "poppler-needed");
+    for (const file of popplerFiles) expect(popplerUnitCheck?.run).toContain(file);
+    for (const file of nonPopplerFiles) expect(popplerUnitCheck?.run).not.toContain(file);
+    expect(popplerUnitCheck?.run).toContain("shardTestFiles");
     const popplerUnit = unitSteps.find((step) => step.name === "Install Poppler for the offline return lab");
-    for (const file of popplerFiles) expect(popplerUnit?.run).toContain(file);
-    for (const file of nonPopplerFiles) expect(popplerUnit?.run).not.toContain(file);
-    expect(popplerUnit?.run).toContain("shardTestFiles");
+    expect(popplerUnit?.if).toBe("steps.poppler-needed.outputs.needed == 'true'");
+    expect(popplerUnit?.uses).toBe("./.github/actions/setup-poppler");
+    expect(popplerUnit?.run).toBeUndefined();
     const testStep = unitSteps.find((step) => step.name === "Unit tests and AcroForm contracts");
     expect(testStep?.run).toBe("make test TEST_SHARD=" + "$" + "{{ matrix.shard }}/4");
     const prSteps = jobSteps(ci, "pr-check");
@@ -132,10 +136,27 @@ describe("CI workflow structure: build split, single Bun-cache saver, and Vitest
       "test-cache-pr-" + "$" + "{{ matrix.lane }}-" + "$" + "{{ runner.os }}-\n",
     );
     const prPoppler = prSteps.find((step) => step.name === "Install Poppler for the offline return lab");
-    expect(prPoppler?.if).toBe("$" + "{{ startsWith(matrix.lane, 'tests:') }}");
-    for (const file of popplerFiles) expect(prPoppler?.run).toContain(file);
-    for (const file of nonPopplerFiles) expect(prPoppler?.run).not.toContain(file);
-    expect(prPoppler?.run).toContain("selectShardTests");
+    expect(prPoppler?.if).toBe(
+      "$" + '{{ contains(fromJSON(needs.pr-plan.outputs.poppler_lanes || \'["tests:1/3","tests:2/3","tests:3/3"]\'), matrix.lane) }}',
+    );
+    expect(prPoppler?.uses).toBe("./.github/actions/setup-poppler");
+    expect(prPoppler?.run).toBeUndefined();
+    const prRunStep = prSteps.find((step) => step.name === "Run parallel PR check");
+    expect(prRunStep?.env?.TAXHARNESS_AFFECTED_TESTS_JSON).toBe(
+      "$" + "{{ startsWith(matrix.lane, 'tests:') && needs.pr-plan.outputs.affected_tests || '' }}",
+    );
+    const setupPoppler = parse(readFileSync(join(ROOT, ".github/actions/setup-poppler/action.yml"), "utf8")) as {
+      runs: { steps: WorkflowStep[] };
+    };
+    const popplerCache = setupPoppler.runs.steps.find((step) => step.uses?.startsWith(`actions/cache${CACHE_PIN}`));
+    expect(popplerCache, "setup-poppler cache step missing").not.toBeUndefined();
+    expect(String(popplerCache?.with?.key ?? "")).toContain("runner.os");
+    expect(String(popplerCache?.with?.key ?? "")).toContain("runner.arch");
+    expect(String(popplerCache?.with?.key ?? "")).toContain("steps.os-release.outputs.version_id");
+    const popplerInstall = setupPoppler.runs.steps.find((step) => step.name === "Install Poppler (pdftotext)");
+    expect(popplerInstall?.run).toContain("sudo dpkg -i");
+    expect(popplerInstall?.run).toContain("sudo apt-get install -y --download-only");
+    expect(popplerInstall?.run).toContain("sudo apt-get install -y -f poppler-utils");
   });
 
   it("requires the PR check job and every push-only job in the verify aggregator", () => {

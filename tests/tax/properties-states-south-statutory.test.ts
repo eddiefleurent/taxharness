@@ -109,8 +109,7 @@ describe("South statutory fixes (AL, AR, MO, SC, LA, MS)", () => {
             },
           }),
         );
-        const expectedArCharity = taxYear >= 2026 ? Math.max(0, charityCents - Math.round(wagesCents * 0.005)) : charityCents;
-        expect(lineCents(itemizedRes, "3")).toBe(expectedArCharity);
+        expect(lineCents(itemizedRes, "3")).toBe(charityCents);
         expect(itemizedRes.state.totalTaxCents).toBeLessThan(singleRes.state.totalTaxCents);
 
         const seRes = calculateReturn(

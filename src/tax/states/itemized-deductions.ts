@@ -30,6 +30,7 @@ export interface StateItemizedOptions {
   includeInvestmentInterest?: boolean;
   saltCapCents?: number;
   includeCharitable?: boolean;
+  charitableMode?: "federal" | "noFloor";
   includeGamblingLosses?: boolean;
   gamblingMode?: "federal" | "uncapped90";
   includeOtherItemized?: boolean;
@@ -340,7 +341,17 @@ export function stateItemizedDeductionCents(input: TaxReturnInput, agiCents: num
     opts?.saltCapCents,
   );
   const charityCents =
-    opts?.includeCharitable === false ? 0 : Math.max(0, opts?.federal?.charitableDeductionCents ?? components.charitableDeductibleCents);
+    opts?.includeCharitable === false
+      ? 0
+      : opts?.charitableMode === "noFloor" && input.scheduleA
+        ? cappedCharitableDeductionCents(
+            { ...input.scheduleA, charitableCashCents: components.enteredCharitableCashCents ?? input.scheduleA.charitableCashCents },
+            opts?.federal?.agiCents ?? agiCents,
+            0,
+            taxParamsFor(input.taxYear, input.filingStatus, input.qualifyingSurvivingSpouse),
+            resolvedMath,
+          ).charitableDeductibleCents
+        : Math.max(0, opts?.federal?.charitableDeductionCents ?? components.charitableDeductibleCents);
   const gamblingCents =
     opts?.includeGamblingLosses === false
       ? 0
