@@ -408,10 +408,83 @@ if (request.op === "facts") {
         !waRow ||
         waRow.ostcEligibleTaxCents !== expectedCredit ||
         waRow.otherStateTaxCreditCents !== expectedCredit ||
-        waRow.totalTaxCents !== 0
+        waRow.totalTaxCents !== 0 ||
+        !waRow.lines.some((l) => l.line === "wa-base") ||
+        !waRow.lines.some((l) => l.line === "wa-total") ||
+        (gainCents === 150_000_000 && !waRow.lines.some((l) => l.line === "wa-surtax"))
       ) {
         throw new Error(`WA ${taxYear} resident OSTC mismatch in ${mode}: ${JSON.stringify(waRow)}`);
       }
+    }
+    const math = makeLineMath(mode);
+    const dor1 = calculateReturn({
+      taxYear: 2022,
+      filingStatus: "single",
+      state: "WA",
+      roundingMode: mode,
+      waCapitalGainsConfirmed: true,
+      w2s: [{ id: "w-or", employer: "OR Co", owner: "primary", state: "OR", box1WagesCents: 9_000_000, box2FedWithheldCents: 0 }],
+      capitalLots: [
+        { id: "or-lt", source: "1099-b", broker: "Broker", description: "OR gain", term: "long", proceedsCents: 1_000_000, costBasisCents: 0 },
+        { id: "wa-lt", source: "1099-b", broker: "Broker", description: "WA gain", term: "long", proceedsCents: 29_000_000, costBasisCents: 0 },
+      ],
+      partYearStates: [
+        { state: "WA", residency: "full_year", otherStateCredits: [{ otherState: "OR", doubleTaxedIncomeCents: 1_000_000, actualOtherStateTaxPaidCents: 812_715 }] },
+        { state: "OR", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+      ],
+    });
+    const dor1Wa = dor1.stateReturns?.find((row) => row.code === "WA");
+    const expectedDor1 = math.applyRationalRate(math.line(812_715), 1_000_000n, 10_000_000n);
+    if (!dor1Wa || dor1Wa.otherStateTaxCreditCents !== expectedDor1 || dor1Wa.totalTaxCents !== 350_000 - expectedDor1) {
+      throw new Error(`WA DOR Example 1 mismatch in ${mode}: ${JSON.stringify(dor1Wa)}`);
+    }
+    const mixedGain = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "WA",
+      roundingMode: mode,
+      waCapitalGainsConfirmed: true,
+      capitalLots: [
+        { id: "or-lt", source: "1099-b", broker: "Broker", description: "OR gain", term: "long", proceedsCents: 10_000_000, costBasisCents: 0 },
+        { id: "wa-lt", source: "1099-b", broker: "Broker", description: "WA gain", term: "long", proceedsCents: 40_000_000, costBasisCents: 0 },
+      ],
+      partYearStates: [
+        { state: "WA", residency: "full_year", otherStateCredits: [{ otherState: "OR", doubleTaxedIncomeCents: 10_000_000, actualOtherStateTaxPaidCents: 800_000 }] },
+        { state: "OR", residency: "nonresident", stateSourceIncomeCents: 10_000_000 },
+      ],
+    });
+    const mixedWa = mixedGain.stateReturns?.find((row) => row.code === "WA");
+    if (mixedWa?.otherStateTaxCreditCents !== 800_000 || mixedWa.totalTaxCents !== 754_000) {
+      throw new Error(`WA mixed-gain cap mismatch in ${mode}: ${JSON.stringify(mixedWa)}`);
+    }
+    const pyLoss = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "WA",
+      roundingMode: mode,
+      waCapitalGainsConfirmed: true,
+      w2s: [
+        { id: "w-ca", employer: "CA Co", owner: "primary", state: "CA", box1WagesCents: 10_000_000, box2FedWithheldCents: 0 },
+        { id: "w-wa", employer: "WA Co", owner: "primary", state: "WA", box1WagesCents: 10_000_000, box2FedWithheldCents: 0 },
+      ],
+      capitalLots: [
+        { id: "ca-loss", source: "1099-b", broker: "Broker", description: "CA loss", term: "long", proceedsCents: 0, costBasisCents: 20_000_000 },
+        { id: "wa-gain", source: "1099-b", broker: "Broker", description: "WA gain", term: "long", proceedsCents: 35_000_000, costBasisCents: 0 },
+      ],
+      partYearStates: [
+        { state: "CA", residency: "part_year", stateSourceIncomeCents: 10_000_000 },
+        {
+          state: "WA",
+          residency: "part_year",
+          stateSourceLongTermCapitalGainCents: 35_000_000,
+          otherStateCredits: [{ otherState: "OR", doubleTaxedIncomeCents: 35_000_000, actualOtherStateTaxPaidCents: 400_000 }],
+        },
+        { state: "OR", residency: "nonresident", stateSourceIncomeCents: 35_000_000 },
+      ],
+    });
+    const pyLossWa = pyLoss.stateReturns?.find((row) => row.code === "WA");
+    if (pyLossWa?.status !== "calculated" || pyLossWa.otherStateTaxCreditCents !== 400_000 || pyLossWa.totalTaxCents !== 104_000) {
+      throw new Error(`WA part-year loss credit mismatch in ${mode}: ${JSON.stringify(pyLossWa)}`);
     }
   }
   console.log(request.modes.length);

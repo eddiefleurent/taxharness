@@ -176,6 +176,14 @@ function waCapitalGainsLines(wa: WaCapitalGainsResult, line: (cents: number) => 
 
 export const WA_STATE_MODULE: StateModule<"WA"> = {
   code: "WA",
+  formatFullYearOtherStateCreditLines({ state, creditCents, creditStatesLabel, apportionedTaxBeforeCreditsCents }) {
+    const netCents = Math.max(0, sumSafeCents([apportionedTaxBeforeCreditsCents, -creditCents]));
+    return [
+      ...state.lines,
+      { line: "Credit", label: `Other-state tax credit (${creditStatesLabel})`, amountCents: creditCents },
+      { line: "Net Tax", label: "Net WA capital gains excise tax after credits", amountCents: netCents },
+    ];
+  },
   calculate(input, federal, math) {
     const line = math.line;
     const scoped = input.state === "WA" ? input : { ...input, state: "WA" as const };

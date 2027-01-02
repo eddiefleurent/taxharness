@@ -72,6 +72,13 @@ describe("WA capital gains credit for taxes paid to another taxing jurisdiction 
       expect(waRet?.otherStateTaxCredits).toHaveLength(1);
       expect(waRet?.otherStateTaxCredits[0]?.otherState).toBe("OR");
       expect(waRet?.otherStateTaxCredits[0]?.creditCents).toBe(expectedCents);
+      expect(waRet?.lines.some((l) => l.line === "wa-base")).toBe(true);
+      expect(waRet?.lines.some((l) => l.line === "wa-total")).toBe(true);
+      if (gainDollars > 1_000_000 + WA_STD_DEDUCTION_DOLLARS[taxYear]) {
+        expect(waRet?.lines.some((l) => l.line === "wa-surtax")).toBe(true);
+      }
+      expect(waRet?.lines.some((l) => l.line === "Credit")).toBe(true);
+      expect(waRet?.lines.some((l) => l.line === "Net Tax")).toBe(true);
 
       if (waRet) {
         const receipt = stateReceipt(waRet, draft);
@@ -82,7 +89,129 @@ describe("WA capital gains credit for taxes paid to another taxing jurisdiction 
     }
   });
 
-  it("applies proportional cap on mixed WA/OR gains, enforces nonrefundability, and supports part-year WA residents", () => {
+  it("caps mixed-gain credit at WA total liability, prorates other-state liability over gross income (DOR Example 1), and credits part-year gains offset by out-of-state losses", () => {
+    const mixedPartialOtherTax = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "WA",
+      roundingMode: "cents",
+      waCapitalGainsConfirmed: true,
+      capitalLots: [ltLot("or-lot", d(100_000)), ltLot("wa-lot", d(400_000))],
+      partYearStates: [
+        {
+          state: "WA",
+          residency: "full_year",
+          otherStateCredits: [{ otherState: "OR", doubleTaxedIncomeCents: d(100_000), actualOtherStateTaxPaidCents: d(8_000) }],
+        },
+        { state: "OR", residency: "nonresident", stateSourceIncomeCents: d(100_000) },
+      ],
+    });
+    expect(mixedPartialOtherTax.invariants).toEqual([]);
+    const waMixedPartial = mixedPartialOtherTax.stateReturns?.find((r) => r.code === "WA");
+    expect(waMixedPartial?.apportionedTaxBeforeCreditsCents).toBe(d(15_540));
+    expect(waMixedPartial?.otherStateTaxCreditCents).toBe(d(8_000));
+    expect(waMixedPartial?.totalTaxCents).toBe(d(7_540));
+
+    const dorExample1 = calculateReturn({
+      taxYear: 2022,
+      filingStatus: "single",
+      state: "WA",
+      roundingMode: "cents",
+      waCapitalGainsConfirmed: true,
+      w2s: [w2("w-or", "OR", d(90_000))],
+      capitalLots: [ltLot("or-gain", d(10_000)), ltLot("wa-gain", d(290_000))],
+      partYearStates: [
+        {
+          state: "WA",
+          residency: "full_year",
+          otherStateCredits: [{ otherState: "OR", doubleTaxedIncomeCents: d(10_000), actualOtherStateTaxPaidCents: 812_715 }],
+        },
+        { state: "OR", residency: "nonresident", stateSourceIncomeCents: d(100_000) },
+      ],
+    });
+    expect(dorExample1.invariants).toEqual([]);
+    const waDor1 = dorExample1.stateReturns?.find((r) => r.code === "WA");
+    expect(waDor1?.apportionedTaxBeforeCreditsCents).toBe(d(3_500));
+    expect(waDor1?.otherStateTaxCreditCents).toBe(81_272);
+    expect(waDor1?.totalTaxCents).toBe(d(3_500) - 81_272);
+
+    const otherStateWagesAndGains = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "WA",
+      roundingMode: "cents",
+      waCapitalGainsConfirmed: true,
+      w2s: [w2("w-or", "OR", d(500_000))],
+      capitalLots: [ltLot("or-gain", d(500_000))],
+      partYearStates: [
+        {
+          state: "WA",
+          residency: "full_year",
+          otherStateCredits: [{ otherState: "OR", doubleTaxedIncomeCents: d(500_000), actualOtherStateTaxPaidCents: d(20_000) }],
+        },
+        { state: "OR", residency: "nonresident", stateSourceIncomeCents: d(1_000_000) },
+      ],
+    });
+    expect(otherStateWagesAndGains.invariants).toEqual([]);
+    const waWagesGains = otherStateWagesAndGains.stateReturns?.find((r) => r.code === "WA");
+    expect(waWagesGains?.apportionedTaxBeforeCreditsCents).toBe(d(15_540));
+    expect(waWagesGains?.otherStateTaxCreditCents).toBe(d(10_000));
+    expect(waWagesGains?.totalTaxCents).toBe(d(5_540));
+
+    const partYearLossWithOrCredit = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "WA",
+      roundingMode: "cents",
+      waCapitalGainsConfirmed: true,
+      w2s: [w2("w-ca", "CA", d(100_000)), w2("w-wa", "WA", d(100_000))],
+      capitalLots: [ltLot("ca-loss", -d(200_000)), ltLot("wa-gain", d(350_000))],
+      partYearStates: [
+        { state: "CA", residency: "part_year", stateSourceIncomeCents: d(100_000) },
+        {
+          state: "WA",
+          residency: "part_year",
+          stateSourceLongTermCapitalGainCents: d(350_000),
+          otherStateCredits: [{ otherState: "OR", doubleTaxedIncomeCents: d(350_000), actualOtherStateTaxPaidCents: d(4_000) }],
+        },
+        { state: "OR", residency: "nonresident", stateSourceIncomeCents: d(350_000) },
+      ],
+    });
+    expect(partYearLossWithOrCredit.invariants).toEqual([]);
+    const waLossPy = partYearLossWithOrCredit.stateReturns?.find((r) => r.code === "WA");
+    expect(waLossPy?.status).toBe("calculated");
+    expect(waLossPy?.apportionedTaxBeforeCreditsCents).toBe(d(5_040));
+    expect(waLossPy?.otherStateTaxCreditCents).toBe(d(4_000));
+    expect(waLossPy?.totalTaxCents).toBe(d(1_040));
+
+    const partYearLossZeroNetTax = calculateReturn({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "WA",
+      roundingMode: "cents",
+      waCapitalGainsConfirmed: true,
+      w2s: [w2("w-ca", "CA", d(100_000)), w2("w-wa", "WA", d(100_000))],
+      capitalLots: [ltLot("ca-loss", -d(200_000)), ltLot("wa-gain", d(350_000))],
+      partYearStates: [
+        { state: "CA", residency: "part_year", stateSourceIncomeCents: d(100_000) },
+        {
+          state: "WA",
+          residency: "part_year",
+          stateSourceLongTermCapitalGainCents: d(350_000),
+          otherStateCredits: [{ otherState: "OR", doubleTaxedIncomeCents: d(350_000), actualOtherStateTaxPaidCents: d(6_000) }],
+        },
+        { state: "OR", residency: "nonresident", stateSourceIncomeCents: d(350_000) },
+      ],
+    });
+    expect(partYearLossZeroNetTax.invariants).toEqual([]);
+    const waLossZero = partYearLossZeroNetTax.stateReturns?.find((r) => r.code === "WA");
+    expect(waLossZero?.status).toBe("calculated");
+    expect(waLossZero?.apportionedTaxBeforeCreditsCents).toBe(d(5_040));
+    expect(waLossZero?.otherStateTaxCreditCents).toBe(d(5_040));
+    expect(waLossZero?.totalTaxCents).toBe(0);
+  });
+
+  it("caps mixed WA/OR gains at total WA liability, enforces nonrefundability, and supports part-year WA residents", () => {
     const mixedDraft: TaxReturnInputDraft = {
       taxYear: 2025,
       filingStatus: "single",
@@ -98,11 +227,13 @@ describe("WA capital gains credit for taxes paid to another taxing jurisdiction 
     const mixedRes = calculateReturn(mixedDraft);
     expect(mixedRes.invariants).toEqual([]);
     const waMixed = mixedRes.stateReturns?.find((r) => r.code === "WA");
+    const orMixed = mixedRes.stateReturns?.find((r) => r.code === "OR");
     const waTaxBeforeCredit = d(15_540);
-    const expectedProportionalCredit = halfUp(waTaxBeforeCredit, 200_000n, 500_000n);
+    expect(orMixed?.apportionedTaxBeforeCreditsCents).toBeGreaterThan(waTaxBeforeCredit);
     expect(waMixed?.apportionedTaxBeforeCreditsCents).toBe(waTaxBeforeCredit);
-    expect(waMixed?.otherStateTaxCreditCents).toBe(expectedProportionalCredit);
-    expect(waMixed?.totalTaxCents).toBe(waTaxBeforeCredit - expectedProportionalCredit);
+    expect(waMixed?.otherStateTaxCreditCents).toBe(waTaxBeforeCredit);
+    expect(waMixed?.totalTaxCents).toBe(0);
+    expect(waMixed?.refundCents).toBe(0);
 
     const lowOtherTaxRes = calculateReturn({
       taxYear: 2025,
@@ -190,26 +321,29 @@ describe("WA capital gains credit for taxes paid to another taxing jurisdiction 
     expect(waNr?.totalTaxCents).toBe(d(15_540));
   });
 
-  it("property: WA resident credit matches RCW 82.87.100(2)(a) proportional cap, is nonrefundable, and never exceeds tax paid", () => {
+  it("property: WA resident credit matches RCW 82.87.100(2) and WA DOR proration, preserves WA form lines, and works across part-year out-of-state losses", () => {
     runProperty({
       name: "wa-capgains-ostc-independent-oracle",
-      runs: 60,
+      runs: 80,
       baseSeed: 0x2026_8287,
       generate: (rng) => ({
-        taxYear: rng.pick<TaxYear>([2025, 2026]),
+        taxYear: rng.pick<TaxYear>([2022, 2025, 2026]),
         filingStatus: rng.pick<FilingStatus>(["single", "mfj"]),
-        orGainDollars: rng.pick([100_000, 300_000, 500_000, 900_000, 1_500_000]),
+        orGainDollars: rng.pick([10_000, 100_000, 300_000, 500_000, 1_500_000]),
         waGainDollars: rng.pick([0, 150_000, 400_000]),
+        orWagesDollars: rng.pick([0, 90_000, 500_000]),
         partYear: rng.bool(),
-        explicitPaidDollars: rng.pick([undefined, 2_000, 25_000, 200_000]),
+        caLossDollars: rng.pick([0, 200_000, 600_000]),
+        explicitPaidDollars: rng.pick([undefined, 2_000, 8_000, 20_000, 200_000]),
       }),
-      check: ({ taxYear, filingStatus, orGainDollars, waGainDollars, partYear, explicitPaidDollars }) => {
+      check: ({ taxYear, filingStatus, orGainDollars, waGainDollars, orWagesDollars, partYear, caLossDollars, explicitPaidDollars }) => {
         const orGainCents = d(orGainDollars);
         const waGainCents = d(waGainDollars);
-        const totalGainCents = orGainCents + waGainCents;
-        const expectedWaTaxCents = waStatutoryTaxCents(taxYear, totalGainCents);
-        const expectedWaCapCents =
-          totalGainCents > 0 ? Math.min(expectedWaTaxCents, halfUp(expectedWaTaxCents, BigInt(orGainCents), BigInt(totalGainCents))) : 0;
+        const orWagesCents = d(orWagesDollars);
+        const totalWaGainCents = orGainCents + waGainCents;
+        const otherGrossCents = orGainCents + orWagesCents;
+        const expectedWaTaxCents = waStatutoryTaxCents(taxYear, totalWaGainCents);
+        const includeCaLoss = partYear && caLossDollars > 0;
 
         const draft: TaxReturnInputDraft = {
           taxYear,
@@ -217,14 +351,19 @@ describe("WA capital gains credit for taxes paid to another taxing jurisdiction 
           state: "WA",
           roundingMode: "cents",
           waCapitalGainsConfirmed: true,
-          capitalLots: [ltLot("or-gain", orGainCents), ...(waGainCents > 0 ? [ltLot("wa-gain", waGainCents)] : [])],
-          partYearStates: partYear
+          w2s: [...(orWagesCents > 0 ? [w2("w-or", "OR", orWagesCents)] : []), ...(includeCaLoss ? [w2("w-ca", "CA", d(100_000))] : [])],
+          capitalLots: [
+            ltLot("or-gain", orGainCents),
+            ...(waGainCents > 0 ? [ltLot("wa-gain", waGainCents)] : []),
+            ...(includeCaLoss ? [ltLot("ca-loss", -d(caLossDollars))] : []),
+          ],
+          partYearStates: includeCaLoss
             ? [
-                { state: "OR", residency: "part_year", stateSourceIncomeCents: orGainCents },
+                { state: "CA", residency: "part_year", stateSourceIncomeCents: d(100_000) },
                 {
                   state: "WA",
                   residency: "part_year",
-                  stateSourceLongTermCapitalGainCents: totalGainCents,
+                  stateSourceLongTermCapitalGainCents: totalWaGainCents,
                   otherStateCredits: [
                     {
                       otherState: "OR",
@@ -233,17 +372,34 @@ describe("WA capital gains credit for taxes paid to another taxing jurisdiction 
                     },
                   ],
                 },
+                { state: "OR", residency: "nonresident", stateSourceIncomeCents: otherGrossCents },
               ]
-            : [
-                { state: "WA", residency: "full_year" },
-                {
-                  state: "OR",
-                  residency: "nonresident",
-                  stateSourceIncomeCents: orGainCents,
-                  doubleTaxedIncomeCents: orGainCents,
-                  ...(explicitPaidDollars !== undefined ? { actualOtherStateTaxPaidCents: d(explicitPaidDollars) } : {}),
-                },
-              ],
+            : partYear
+              ? [
+                  { state: "OR", residency: "part_year", stateSourceIncomeCents: otherGrossCents },
+                  {
+                    state: "WA",
+                    residency: "part_year",
+                    stateSourceLongTermCapitalGainCents: totalWaGainCents,
+                    otherStateCredits: [
+                      {
+                        otherState: "OR",
+                        doubleTaxedIncomeCents: orGainCents,
+                        ...(explicitPaidDollars !== undefined ? { actualOtherStateTaxPaidCents: d(explicitPaidDollars) } : {}),
+                      },
+                    ],
+                  },
+                ]
+              : [
+                  { state: "WA", residency: "full_year" },
+                  {
+                    state: "OR",
+                    residency: "nonresident",
+                    stateSourceIncomeCents: otherGrossCents,
+                    doubleTaxedIncomeCents: orGainCents,
+                    ...(explicitPaidDollars !== undefined ? { actualOtherStateTaxPaidCents: d(explicitPaidDollars) } : {}),
+                  },
+                ],
         };
 
         const res = calculateReturn(draft);
@@ -255,12 +411,31 @@ describe("WA capital gains credit for taxes paid to another taxing jurisdiction 
         expect(waRet?.apportionedTaxBeforeCreditsCents).toBe(expectedWaTaxCents);
         expect(waRet?.ostcEligibleTaxCents).toBe(expectedWaTaxCents);
 
-        const otherTaxCapCents =
+        const otherTotalTaxCents =
           explicitPaidDollars !== undefined ? d(explicitPaidDollars) : (orRet?.apportionedTaxBeforeCreditsCents ?? 0);
-        const expectedCreditCents = Math.max(0, Math.min(expectedWaCapCents, otherTaxCapCents, expectedWaTaxCents));
+        const attributableOtherTaxCents =
+          otherGrossCents > 0
+            ? Math.min(
+                otherTotalTaxCents,
+                halfUp(otherTotalTaxCents, BigInt(Math.min(orGainCents, otherGrossCents)), BigInt(otherGrossCents)),
+              )
+            : 0;
+        const otherLedgerCapCents = explicitPaidDollars !== undefined ? otherTotalTaxCents : (orRet?.totalTaxCents ?? 0);
+        const expectedCreditCents =
+          expectedWaTaxCents > 0 && orGainCents > 0 ? Math.min(expectedWaTaxCents, attributableOtherTaxCents, otherLedgerCapCents) : 0;
         expect(waRet?.otherStateTaxCreditCents).toBe(expectedCreditCents);
         expect(waRet?.totalTaxCents).toBe(expectedWaTaxCents - expectedCreditCents);
         expect(waRet?.refundCents).toBe(0);
+
+        if (expectedCreditCents > 0) {
+          expect(waRet?.lines.some((l) => l.line === "wa-base")).toBe(true);
+          expect(waRet?.lines.some((l) => l.line === "wa-total")).toBe(true);
+          expect(waRet?.lines.some((l) => l.line === "Credit")).toBe(true);
+          expect(waRet?.lines.some((l) => l.line === "Net Tax")).toBe(true);
+          if (taxYear >= 2025 && totalWaGainCents - d(WA_STD_DEDUCTION_DOLLARS[taxYear]) > d(1_000_000)) {
+            expect(waRet?.lines.some((l) => l.line === "wa-surtax")).toBe(true);
+          }
+        }
       },
     });
   });

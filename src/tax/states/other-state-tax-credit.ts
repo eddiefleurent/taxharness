@@ -79,7 +79,8 @@ function evaluateOstcPair(
   };
   const rule = OSTC_RULES[claimingRow.entry.state];
   if (EXCISE_ONLY_OSTC_EXCLUDED_SOURCES.has(otherRow.entry.state) || rule?.excludedSources?.has(otherRow.entry.state)) return;
-  if (claimingRow.state.status !== "calculated" || claimingRow.ratio.num <= 0n || claimingRow.apportionedTaxBeforeCreditsCents <= 0) {
+  const claimingSupported = claimingRow.state.status === "calculated" || claimingRow.state.status === "no_income_tax";
+  if (!claimingSupported || claimingRow.ratio.num <= 0n || claimingRow.apportionedTaxBeforeCreditsCents <= 0) {
     return;
   }
   const { eligiblePtetCents, ptetNetAdjustmentCents } = resolveOstcPtetAdjustment(
@@ -108,11 +109,11 @@ function evaluateOstcPair(
     claimingTaxOnOverlap = claimingTaxOnIncomeCents(claimingRow, otherRow.entry.state, doubleTaxed, rule, input.taxYear, federal, math);
     overlapRatio = claimingTotalIncome > 0 ? Math.min(1, doubleTaxed / claimingTotalIncome) : 0;
     const wiScale = capMethod === "wisconsin" ? expectDefined(rule?.ratioScale) : undefined;
+    const proratesExplicitOtherTax = capMethod === "wisconsin" || capMethod === "washington";
     if (explicitTaxPaid !== undefined) {
-      otherTaxOnOverlap =
-        wiScale !== undefined
-          ? prorateCentsByIncome(explicitTaxPaid, doubleTaxed, stateAdjustedIncomeCents(otherRow, federal, math), math, wiScale)
-          : explicitTaxPaid;
+      otherTaxOnOverlap = proratesExplicitOtherTax
+        ? prorateCentsByIncome(explicitTaxPaid, doubleTaxed, stateAdjustedIncomeCents(otherRow, federal, math), math, wiScale)
+        : explicitTaxPaid;
     } else {
       const otherTotalIncome = stateAdjustedIncomeCents(otherRow, federal, math);
       otherTaxOnOverlap = Math.max(
