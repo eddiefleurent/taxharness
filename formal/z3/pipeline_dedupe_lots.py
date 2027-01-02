@@ -117,3 +117,15 @@ def prove_pipeline_dedupe_lots(prove, expect_counterexample) -> None:
         "pipeline dedupe-lots non-consuming mutant cancels more lots than structured supply",
         [Not(reuse_mut["dropped"] <= _min2(ver_ext, ver_st))],
     )
+
+    ee0, se0 = Ints("ddEe0 ddSe0")
+    elec_match = And(ev0, sv0, ek0 == sk0, eo0 == so0, ee0 == se0)
+    prove(
+        "pipeline dedupe-lots election-bearing extracted lot never cancels against plain structured lot",
+        [Not(Implies(And(ee0 != 0, se0 == 0), Not(elec_match)))],
+    )
+    omit_elec_match = And(ev0, sv0, ek0 == sk0, eo0 == so0)
+    expect_counterexample(
+        "pipeline dedupe-lots omitted-election mutant drops election-bearing lot against plain lot",
+        [ee0 != 0, se0 == 0, omit_elec_match],
+    )
