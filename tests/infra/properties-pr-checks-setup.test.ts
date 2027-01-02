@@ -1,12 +1,14 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { isJudgeFile } from "../../formal/mutation/main-judge.ts";
 import { planPrCheck } from "../../scripts/verify/pr-check-plan.js";
 import {
   allChecksSetupPlan,
   CHECKS_Z3_STEP_KINDS,
   type ChecksSetupPlan,
   formatChecksSetupOutputs,
+  isDelegatedJudgeFile,
   planChecksSetup,
 } from "../../scripts/verify/pr-plan-setup.js";
 import { runProperty } from "../helpers/property-harness.js";
@@ -40,6 +42,36 @@ describe("PR checks setup planner", () => {
       run_z3: true,
     });
     expect(planChecksSetup({ base: "origin/main", changed: null, root: ROOT })).toEqual(allChecksSetupPlan());
+  });
+
+  it("requests the Python and Z3 virtualenv for planner-only edits delegated to main's judge", () => {
+    expect(planChecksSetup({ base: "origin/main", changed: ["scripts/verify/pr-plan.ts"], root: ROOT })).toEqual({
+      run_e2e: false,
+      run_z3: true,
+    });
+    expect(planChecksSetup({ base: "origin/main", changed: ["./scripts/verify/pr-check-lanes.ts"], root: ROOT })).toEqual({
+      run_e2e: false,
+      run_z3: true,
+    });
+    expect(planChecksSetup({ base: "origin/main", changed: ["formal/mutation/check-mutation-fidelity.ts"], root: ROOT })).toEqual({
+      run_e2e: false,
+      run_z3: true,
+    });
+  });
+
+  it("uses the same judge-file predicate as main-judge", () => {
+    const mutationFiles = readdirSync("formal/mutation", { encoding: "utf8" })
+      .filter((file) => file.endsWith(".ts"))
+      .map((file) => `formal/mutation/${file}`);
+    const candidates = [
+      ...mutationFiles,
+      "scripts/verify/pr-plan.ts",
+      "scripts/verify/pr-check-lanes.ts",
+      "scripts/verify/pr-check.ts",
+      "scripts/verify/pr-plan-setup.ts",
+      "src/tax/engine.ts",
+    ];
+    for (const file of candidates) expect(isDelegatedJudgeFile(file), file).toBe(isJudgeFile(file));
   });
 
   it("matches planPrCheck active e2e and checks-lane Z3 steps across arbitrary changed file subsets", () => {

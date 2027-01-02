@@ -1,5 +1,5 @@
 import { changedFilesForBase } from "./pr-check.js";
-import { type PrCheckStepKind, planPrCheck } from "./pr-check-plan.js";
+import { normalizeChangedFiles, type PrCheckStepKind, planPrCheck } from "./pr-check-plan.js";
 
 export const CHECKS_Z3_STEP_KINDS: readonly PrCheckStepKind[] = [
   "formal-z3",
@@ -9,6 +9,16 @@ export const CHECKS_Z3_STEP_KINDS: readonly PrCheckStepKind[] = [
 ];
 
 const CHECKS_Z3_STEP_KIND_SET: ReadonlySet<PrCheckStepKind> = new Set(CHECKS_Z3_STEP_KINDS);
+const JUDGE_DIR = "formal/mutation/";
+const PLANNER_JUDGE_FILES = ["scripts/verify/pr-plan.ts", "scripts/verify/pr-check-lanes.ts"] as const;
+const PLANNER_JUDGE_SET: ReadonlySet<string> = new Set(PLANNER_JUDGE_FILES);
+const JUDGE_DATA_FILES =
+  /^formal\/mutation\/(?:equivalent-mutants[^/]*|mutation-limits|mutation-targets|replay-sections|state-mutation-roster|year-coincidence-guards|z3-target-groups|z3-target-manifest)\.ts$/;
+
+export function isDelegatedJudgeFile(rel: string): boolean {
+  if (PLANNER_JUDGE_SET.has(rel)) return true;
+  return rel.startsWith(JUDGE_DIR) && rel.endsWith(".ts") && !JUDGE_DATA_FILES.test(rel);
+}
 
 export interface ChecksSetupPlan {
   run_e2e: boolean;
@@ -30,7 +40,8 @@ export function planChecksSetup(input: ChecksSetupPlanInput): ChecksSetupPlan {
   const root = input.root ?? process.cwd();
   const plan = planPrCheck({ base: input.base, changed: input.changed, root });
   const run_e2e = plan.steps.some((step) => !step.skipped && step.kind === "e2e");
-  const run_z3 = plan.steps.some((step) => !step.skipped && CHECKS_Z3_STEP_KIND_SET.has(step.kind));
+  const delegatedJudge = normalizeChangedFiles(input.changed).some(isDelegatedJudgeFile);
+  const run_z3 = delegatedJudge || plan.steps.some((step) => !step.skipped && CHECKS_Z3_STEP_KIND_SET.has(step.kind));
   return { run_e2e, run_z3 };
 }
 
