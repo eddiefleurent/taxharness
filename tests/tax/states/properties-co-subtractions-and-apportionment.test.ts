@@ -46,10 +46,19 @@ describe("DR 0104AD line 1: a state refund in federal income is subtracted", () 
 });
 
 describe("DR 0104AD line 12: charitable gifts over $500 for filers who take the standard deduction", () => {
-  it("subtracts $2,500 of $3,000 in gifts for 2025, and $2,200 for 2026 on top of the $1,000 federal deduction", () => {
+  it("subtracts $2,500 of $3,000 in gifts for 2025, and $1,200 for 2026 on top of the $1,000 federal deduction", () => {
     const gifts = { scheduleA: { charitableCashCents: cents(3_000) } };
     expect(calculateReturn(draft(2025, 60_000, gifts)).state.taxableIncomeCents).toBe(cents(60_000 - 15_750 - 2_500));
-    expect(calculateReturn(draft(2026, 60_000, gifts)).state.taxableIncomeCents).toBe(cents(60_000 - 16_100 - 1_000 - 2_200));
+    const result2026 = calculateReturn(draft(2026, 60_000, gifts));
+    expect(line(result2026.state, "DR 0104AD 12")).toBe(1_200);
+    expect(result2026.state.taxableIncomeCents).toBe(cents(60_000 - 16_100 - 1_000 - 1_200));
+  });
+
+  it("omits DR 0104AD line 12 when the 2026 federal IRC 170(p) deduction already covers gifts above $500", () => {
+    const baseline = calculateReturn(draft(2026, 50_000, { filingStatus: "mfj" }));
+    const result = calculateReturn(draft(2026, 50_000, { filingStatus: "mfj", scheduleA: { charitableCashCents: cents(2_000) } }));
+    expect(result.state.lines.some((row) => row.line === "DR 0104AD 12")).toBe(false);
+    expect(baseline.state.taxableIncomeCents - result.state.taxableIncomeCents).toBe(cents(2_000));
   });
 
   it("combines with the refund in every year and carries both to DR 0104 line 8", () => {
@@ -71,14 +80,52 @@ describe("DR 0104AD line 12: charitable gifts over $500 for filers who take the 
         });
         const floor = taxYear === 2026 ? halfUp((wages + refunded) * 0.005) : 0;
         const gifts = Math.max(0, cash + property - floor);
-        const subtraction = gifts > 500 ? gifts - 500 : 0;
+        const federalCash = taxYear === 2026 ? Math.min(cash, 1_000) : 0;
+        const subtraction = Math.max(0, gifts - 500 - federalCash);
         const result = calculateReturn(input);
         expect(line(result.state, taxYear === 2022 ? "DR 0104AD 11" : "DR 0104AD 12")).toBe(subtraction);
-        const federalCash = taxYear === 2026 ? Math.min(cash, 1_000) : 0;
         expect(result.state.taxableIncomeCents).toBe(cents(wages - STANDARD[taxYear] - federalCash - subtraction));
         const mapped = mapCoDr0104Fields(input, result.state, result);
         expect(Number(mapped.text[CO_DR0104_FIELDS.subtractions])).toBe(refunded + subtraction);
         expect(mapped.text[CO_DR0104_FIELDS.otherAdditions]).toBe("0");
+      },
+    });
+  });
+
+  it("never double-deducts TY2026 federal IRC 170(p) gifts across single, MFJ, and mixed cash/non-cash inputs", () => {
+    runProperty({
+      name: "CO_2026_CHARITABLE_IRC_170P_OFFSET",
+      runs: 80,
+      baseSeed: 0x170_2026,
+      generate: (rng) => {
+        const filingStatus = rng.pick(["single", "mfj"] as const);
+        const cap = filingStatus === "mfj" ? 2_000 : 1_000;
+        const bucket = rng.pick(["belowCap", "aboveCap", "mixed"] as const);
+        const cash =
+          bucket === "belowCap" ? rng.int(0, cap) : bucket === "aboveCap" ? rng.int(cap + 1, cap + 5_000) : rng.int(0, cap + 3_000);
+        const nonCash = bucket === "mixed" ? rng.int(1, 4_000) : 0;
+        return { filingStatus, cap, wages: rng.int(50_000, 180_000), cash, nonCash };
+      },
+      check: ({ filingStatus, cap, wages, cash, nonCash }) => {
+        const baseline = calculateReturn(draft(2026, wages, { filingStatus }));
+        const gifted = calculateReturn(
+          draft(2026, wages, { filingStatus, scheduleA: { charitableCashCents: cents(cash), charitableNonCashCents: cents(nonCash) } }),
+        );
+        expect(gifted.federal.deductionUsed).toBe("standard");
+        const federalReduction = (baseline.federal.taxableIncomeCents - gifted.federal.taxableIncomeCents) / 100;
+        expect(federalReduction).toBe(Math.min(cash, cap));
+        const dr0104ad12 = line(gifted.state, "DR 0104AD 12");
+        const totalCoReduction = (baseline.state.taxableIncomeCents - gifted.state.taxableIncomeCents) / 100;
+        expect(totalCoReduction).toBe(federalReduction + dr0104ad12);
+        expect(totalCoReduction).toBeLessThanOrEqual(cash + nonCash);
+        const postFloorNet = Math.max(0, cash + nonCash - halfUp(wages * 0.005)) - 500;
+        if (postFloorNet <= federalReduction) {
+          expect(dr0104ad12).toBe(0);
+          expect(gifted.state.lines.some((row) => row.line === "DR 0104AD 12")).toBe(false);
+        } else {
+          expect(dr0104ad12).toBe(postFloorNet - federalReduction);
+          expect(totalCoReduction).toBe(postFloorNet);
+        }
       },
     });
   });

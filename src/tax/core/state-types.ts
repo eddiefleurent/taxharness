@@ -145,6 +145,7 @@ export interface StateFederalContext {
   overtimeDeductionCents?: number;
   seniorDeductionCents?: number;
   autoLoanInterestDeductionCents?: number;
+  nonItemizerCharitableDeductionCents?: number;
   obbbTotalDeductionCents?: number;
   totalIncomeCents?: number;
   earlyDistributionPenaltyCents?: number;
