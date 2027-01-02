@@ -71,7 +71,7 @@ describe("measured test weights", () => {
     expect(median).toBeLessThan(1);
   });
 
-  it("prints the timed files of a run above the 0.1s floor, slowest first", () => {
+  it("prints the slow files of a run, slowest first", () => {
     const at = (name: string, ms: number) => ({ name: `/repo/${name}`, status: "passed", startTime: 1_000, endTime: 1_000 + ms });
     const report = {
       testResults: [at("tests/a.test.ts", 1_500), at("tests/b.test.ts", 400), at("tests/c.test.ts", 12_340), at("tests/d.test.ts", 50)],
