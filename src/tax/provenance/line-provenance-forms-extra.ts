@@ -254,19 +254,21 @@ export function buildSupplementalFederalLines(ctx: Ctx): LineProvenance[] {
       "input.form8863",
       "Form 1040 line 29; Form 8863; IRC §25A",
     );
-  add1040(
-    "31",
-    "Schedule 3 payments",
-    scheduleThreePaymentsCents(fed),
-    fed.netPremiumTaxCreditCents !== 0 ? "input.form8962" : "input.w2s",
-    "Form 1040 line 31; Schedule 3 line 15",
-  );
+  const schedule3PaymentSource =
+    fed.netPremiumTaxCreditCents !== 0
+      ? "input.form8962"
+      : fed.excessSocialSecurityCreditCents !== 0
+        ? "input.w2s"
+        : (fed.irc1341?.schedule3Line13zCreditCents ?? 0) !== 0
+          ? "input.irc1341Repayment"
+          : "input.w2s";
+  add1040("31", "Schedule 3 payments", scheduleThreePaymentsCents(fed), schedule3PaymentSource, "Form 1040 line 31; Schedule 3 line 15");
   const otherPaymentsLine = form1040LineLabels(fed.taxYear).otherPayments;
   add1040(
     otherPaymentsLine,
     "Other payments and refundable credits",
     form1040Line32OtherPaymentsCents(fed),
-    fed.netPremiumTaxCreditCents !== 0 ? "input.form8962" : "input.w2s",
+    schedule3PaymentSource,
     `Form 1040 line ${otherPaymentsLine}`,
   );
   const penalty = form1040Line38PenaltyCents(fed);
