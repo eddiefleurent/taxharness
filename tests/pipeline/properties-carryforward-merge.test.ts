@@ -291,11 +291,19 @@ function generateForm8606Candidate(rng: SeededRng): Form8606Partial | undefined 
 
 function expectedForm8606Merge(existing: Form8606Partial | undefined, incoming: Form8606Partial | undefined): Form8606Partial | undefined {
   if (!incoming) return existing;
-  const next: Form8606Partial = existing ? { ...existing } : {};
+  if (existing === undefined) {
+    const next: Form8606Partial = {};
+    for (const field of FORM_8606_TEST_FIELDS) {
+      const incomingVal = incoming[field];
+      if (typeof incomingVal === "number" && Number.isSafeInteger(incomingVal) && incomingVal >= 0) next[field] = incomingVal;
+    }
+    return next;
+  }
+  const next: Form8606Partial = { ...existing };
   let changed = false;
   for (const field of FORM_8606_TEST_FIELDS) {
     const incomingVal = incoming[field] ?? 0;
-    const existingVal = existing?.[field] ?? 0;
+    const existingVal = existing[field] ?? 0;
     if (existingVal === 0 && incomingVal > 0) {
       next[field] = incomingVal;
       changed = true;

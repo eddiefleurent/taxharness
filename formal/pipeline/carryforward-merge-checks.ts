@@ -117,6 +117,17 @@ export function verifyForm2210AndForm8606Carryforward(): void {
         extracted8606[key]?.priorBasisCents === undefined,
       `extractCarryforwardDraft failed to preserve valid fields on partially malformed ${key}`,
     );
+
+    const zeroIncoming = { priorBasisCents: 0 };
+    const zeroMerged = mergeCarryforwardFields({}, { [key]: zeroIncoming });
+    assert(
+      zeroMerged[key] !== undefined && zeroMerged[key] !== zeroIncoming && zeroMerged[key]?.priorBasisCents === 0,
+      `mergeCarryforwardFields dropped explicit zero ${key} when destination was absent`,
+    );
+    assert(
+      Object.keys(mergeCarryforwardFields(zeroMerged, { [key]: zeroIncoming })).length === 0,
+      `mergeCarryforwardFields was not idempotent on explicit zero ${key}`,
+    );
   }
 }
 

@@ -247,11 +247,21 @@ function mergeForm8606Basis(
   incoming: TaxReturnInputDraft["form8606"],
 ): TaxReturnInputDraft["form8606"] {
   if (!incoming) return undefined;
-  const next: NonNullable<TaxReturnInputDraft["form8606"]> = existing === undefined ? {} : { ...existing };
+  if (existing === undefined) {
+    const next: NonNullable<TaxReturnInputDraft["form8606"]> = {};
+    for (const field of FORM_8606_FIELDS) {
+      const incomingValue = incoming[field];
+      if (typeof incomingValue === "number" && Number.isSafeInteger(incomingValue) && incomingValue >= 0) {
+        next[field] = incomingValue;
+      }
+    }
+    return next;
+  }
+  const next: NonNullable<TaxReturnInputDraft["form8606"]> = { ...existing };
   let changed = false;
   for (const field of FORM_8606_FIELDS) {
     const incomingValue = incoming[field];
-    if (typeof incomingValue === "number" && Number.isSafeInteger(incomingValue) && incomingValue > 0 && (existing?.[field] ?? 0) === 0) {
+    if (typeof incomingValue === "number" && Number.isSafeInteger(incomingValue) && incomingValue > 0 && (existing[field] ?? 0) === 0) {
       next[field] = incomingValue;
       changed = true;
     }
