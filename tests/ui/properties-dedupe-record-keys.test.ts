@@ -476,6 +476,7 @@ describe("property: dedupe keys preserve owner, state, and Box 12 order invarian
         overtimeCents: rng.int(100, 12_000) * 100,
         rrtaCompCents: rng.int(1_000, 50_000) * 100,
         rrtaTaxCents: rng.int(100, 5_000) * 100,
+        rrtaAddMedCents: rng.int(100, 3_000) * 100,
         depCareBox1Cents: rng.int(100, 5_000) * 100,
       }),
       check: (c) => {
@@ -495,6 +496,7 @@ describe("property: dedupe keys preserve owner, state, and Box 12 order invarian
           qualifiedOvertimeCents: 0,
           rrtaCompensationCents: 0,
           rrtaTier1TaxCents: 0,
+          rrtaAdditionalMedicareWithheldCents: 0,
           dependentCareBenefitsIncludedInBox1Cents: 0,
         });
         expect(w2DedupKey(base)).toBe(w2DedupKey(zeroVariant));
@@ -506,6 +508,7 @@ describe("property: dedupe keys preserve owner, state, and Box 12 order invarian
           { qualifiedOvertimeCents: c.overtimeCents },
           { rrtaCompensationCents: c.rrtaCompCents },
           { rrtaTier1TaxCents: c.rrtaTaxCents },
+          { rrtaAdditionalMedicareWithheldCents: c.rrtaAddMedCents },
           { dependentCareBenefitsIncludedInBox1Cents: c.depCareBox1Cents },
         ] as const;
         for (const [idx, patch] of patches.entries()) {

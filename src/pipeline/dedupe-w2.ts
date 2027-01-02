@@ -42,6 +42,7 @@ const w2FederalKey = (w: W2): string =>
     w.qualifiedOvertimeCents ?? 0,
     w.rrtaCompensationCents ?? 0,
     w.rrtaTier1TaxCents ?? 0,
+    w.rrtaAdditionalMedicareWithheldCents ?? 0,
     w.dependentCareBenefitsIncludedInBox1Cents ?? 0,
   ]);
 
