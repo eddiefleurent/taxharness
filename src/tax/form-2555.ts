@@ -152,7 +152,7 @@ export function foreignEarnedIncomeTax(
 ): { ordinaryTaxCents: number; preferentialTaxCents: number; incomeTaxCents: number } {
   const taxable = t.taxableIncomeCents;
   if (taxable <= 0) return { ordinaryTaxCents: 0, preferentialTaxCents: 0, incomeTaxCents: 0 };
-  const stack = t.stackingCents;
+  const stack = Math.max(0, t.stackingCents);
   const gainExcessCents = Math.max(0, sumSafeCents([t.netCapitalGainCents, -taxable]));
   const line4 = calculateScheduleDTaxWorksheet(
     sumSafeCents([taxable, stack]),
