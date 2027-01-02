@@ -151,7 +151,7 @@ const SHARE_ROWS = {
   claiming: (c, math) =>
     claimingTaxOnIncomeCents(draftRow(c.row), c.otherState, c.double, certifiedRule(c), c.year ?? 2025, federalContext(c), math),
   formIncome: (c, math) => formIncomeCents(draftRow(c.row), draftRow(c.other), certifiedRule(c), math, c.eligiblePtet) ?? null,
-  prorate: (c, math) => prorateCentsByIncome(c.cents, c.double, c.total, math, BigInt(c.scale)),
+  prorate: (c, math) => prorateCentsByIncome(c.cents, c.double, c.total, math, c.scale === undefined ? undefined : BigInt(c.scale)),
   liability: (c) => hasOtherStateTaxLiability(draftRow(c.other), c.paid, c.entity),
   ptet: (c, math) => {
     const warnings = new Map();
