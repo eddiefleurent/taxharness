@@ -13,6 +13,7 @@ import {
   STACK_LIMIT_ERROR,
   safeDispose,
 } from "./sandbox-guards.js";
+import { MAX_NATIVE_DEPTH, sourceExceedsDepth } from "./source-depth-guard.js";
 
 export type { CodeHost, HostOutcome };
 
@@ -41,7 +42,9 @@ export function resolveCodeLimits(env: Readonly<Record<string, string | undefine
 async function runScript(session: SandboxSession, code: string, limits: CodeLimits, deadline: number): Promise<unknown> {
   const { ctx } = session;
   const isDiscarded = () => session.discardModule;
-  const evaluated = ctx.evalCode(`(async () => {\n${code}\n})()`, "taxharness-code.js");
+  const source = `(async () => {\n${code}\n})()`;
+  if (sourceExceedsDepth(source, MAX_NATIVE_DEPTH)) throw new ScriptLimitError(STACK_LIMIT_ERROR);
+  const evaluated = ctx.evalCode(source, "taxharness-code.js");
   if (session.discardModule) throw new ScriptLimitError(STACK_LIMIT_ERROR);
   if (evaluated.error) {
     const guestError = readGuestError(ctx, session.bridge, evaluated.error, deadline, memoryFull(session), isDiscarded);
@@ -72,6 +75,7 @@ async function runScript(session: SandboxSession, code: string, limits: CodeLimi
     if (session.discardModule) throw new ScriptLimitError(STACK_LIMIT_ERROR);
     safeDispose(result.value);
     if (!serialized.ok) {
+      if (serialized.reason === "stack") throw new ScriptLimitError(STACK_LIMIT_ERROR);
       if (serialized.reason === "limit") {
         throw new ScriptLimitError(`Result is larger than ${limits.maxResultBytes} bytes; return a smaller, filtered value.`);
       }
@@ -131,6 +135,7 @@ export async function executeCode(
     abort(error) {
       if (session.finished) return;
       session.finished = true;
+      session.abortError = error;
       rejectFatal(error);
     },
     fatal,
@@ -146,8 +151,10 @@ export async function executeCode(
     session.deadline = Date.now() + limits.timeoutMs;
     runtime.setInterruptHandler(() => session.finished || Date.now() > session.deadline || isCancelled());
     const result = await runScript(session, code, limits, session.deadline);
+    if (session.abortError) throw session.abortError;
     outcome = { ok: true, result };
-  } catch (error) {
+  } catch (caught) {
+    const error = session.abortError ?? caught;
     const message = error instanceof ScriptLimitError ? error.message : runtimeFailure(session, error);
     const details = error instanceof ScriptLimitError ? error.details : undefined;
     outcome = details !== undefined ? { ok: false, error: message, details } : { ok: false, error: message };

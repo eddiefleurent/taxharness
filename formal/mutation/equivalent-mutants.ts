@@ -266,8 +266,6 @@ export const EQUIVALENT_MUTANT_ENTRIES: Readonly<Record<string, EquivalenceEntry
     mathEntry("when cap.max == 0, maxCents is 0 (span 0) so steppedPhaseoutCents returns 0 either way"),
   [`${OBBB}|applyStepPhaseout|if (!cap.ok || claimedCents <= 0 || cap.max <= 0) return 0;|0->1#2`]:
     yearCoincidence("every shipped OBBB cap.max is either 0 or >= $10,000, never 1 cent"),
-  [`${OBBB}|calculateObbbDeductions|if (deductionUsed === "standard" && cfg.charityCap > 0) {|>->>=#1`]:
-    mathEntry("when cfg.charityCap == 0, Math.min(..., 0, ...) returns 0 either way"),
   [`${OBBB}|calculateObbbDeductions|if (deductionUsed === "standard" && cfg.charityCap > 0) {|0->1#1`]:
     yearCoincidence("every shipped OBBB charityCap is either 0 or >= $1,000, never 1 cent"),
   [`${SCHA}|limitItemizedDeductions|const topBracketIncomeCents = Math.max(0, sumSafeCents([incomeBeforeItemizingCents, -topBracketStartCents]));|0->1#1`]:

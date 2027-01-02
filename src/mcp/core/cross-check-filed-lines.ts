@@ -1,5 +1,4 @@
 import { containsUnmaskedTin } from "../../redaction/tax-ids.js";
-import { form1040LineLabels } from "../../tax/core/index.js";
 import { type Filed1040Lines, form1040CrossCheckLineSpecs } from "../../tax/index.js";
 import { normalizeFiledLineKey } from "./cross-check-transfer-lines.js";
 import { isRecord } from "./result.js";
@@ -22,7 +21,6 @@ export function lineLookupForYear(
   taxYear: number,
   supplementalLines: readonly { line: string; key: string; label?: string; checkboxExpected?: boolean }[],
 ) {
-  const labels = form1040LineLabels(taxYear);
   const specs = [...form1040CrossCheckLineSpecs(taxYear), { ...qualified, aliases: [] }];
   const keyByAlias = new Map<string, keyof McpLines>();
   const supplementalKeyByAlias = new Map<string, string>();
@@ -60,8 +58,6 @@ export function lineLookupForYear(
   for (const alias of ["line13bObbbDeductionsCents", "line13ObbbDeductionsCents", "line13aScheduleOneADeductionCents"]) {
     registerCore(alias, "line13ScheduleOneADeductionCents");
   }
-  registerCore(labels.totalTax, "line24TotalTaxCents");
-  if (numericLineAlias(labels.totalTax)) registerCore(`line${labels.totalTax}`, "line24TotalTaxCents");
   for (const entry of supplementalLines) {
     registerSupplemental(entry.key, entry.key);
     registerSupplemental(entry.line, entry.key);

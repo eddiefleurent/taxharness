@@ -16,11 +16,16 @@ export const GUEST_BRIDGE_SOURCE = `(() => {
   const MapCtor = Map;
   const PromiseProto = Promise.prototype;
   const ErrorProto = Error.prototype;
+  const RangeErrorCtor = RangeError;
   const RegExpProto = RegExp.prototype;
   const call = Function.prototype.call;
   const setHas = call.bind(Set.prototype.has);
   const setAdd = call.bind(Set.prototype.add);
   const setDelete = call.bind(Set.prototype.delete);
+  const depthErrors = new WeakSet();
+  const weakSetAdd = call.bind(WeakSet.prototype.add);
+  const weakSetHas = call.bind(WeakSet.prototype.has);
+  const isDepthError = (error) => weakSetHas(depthErrors, error);
   const charCodeAt = call.bind(String.prototype.charCodeAt);
   const slice = call.bind(String.prototype.slice);
   const dateGetTime = call.bind(Date.prototype.getTime);
@@ -288,6 +293,7 @@ export const GUEST_BRIDGE_SOURCE = `(() => {
       if (err === CYCLE) return "2";
       if (err === DEPTH) return "3";
       if (err === PROMISE) return "5";
+      if (isDepthError(err)) return "6";
       return "4";
     }
   };
@@ -317,5 +323,10 @@ ${GUEST_BRIDGE_LOG_SOURCE}
     return '["Error",""]';
   };
 
-  return { serializeJson, formatLog, extractError };
+  const makeStackError = () => {
+    const error = new RangeErrorCtor("Maximum call stack size exceeded");
+    weakSetAdd(depthErrors, error);
+    return error;
+  };
+  return { serializeJson, formatLog, extractError, makeStackError };
 })();`;

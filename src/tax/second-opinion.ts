@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { form1040LineLabels } from "./core/index.js";
 import {
   FilingStatusSchema,
   RoundingModeSchema,
@@ -57,12 +58,14 @@ function uniqueRows(rows: PacketLine[]) {
 
 function canonical<T extends PacketLine>(row: T, year: number | undefined): T {
   if (row.form !== "Form 1040" || !year || year < 2025) return row;
-  const line = new Map([
-    ["7", "7a"],
-    ["11", "11a"],
-    ["12", "12e"],
+  const labels = form1040LineLabels(year);
+  const line = new Map<string, string>([
+    ["7", labels.capitalGain],
+    ["11", labels.agi],
+    ["12", labels.deduction],
+    ["24", labels.totalTax],
   ]).get(row.line);
-  return line ? { ...row, line } : row;
+  return line && line !== row.line ? { ...row, line } : row;
 }
 
 function safeDelta(a: number, b: number): number | null {
@@ -70,7 +73,7 @@ function safeDelta(a: number, b: number): number | null {
   return Number.isSafeInteger(Number(difference)) ? Number(difference) : null;
 }
 
-function worksheetFor(row: PacketLine, values: Map<string, number | null>, replay: number) {
+function worksheetFor(row: PacketLine, values: Map<string, number | null>, replay: number, totalTaxLine: string) {
   const readAmount = (line: string) => values.get(packetKey({ ...row, line }));
   const noPenalty = readAmount("38") === 0;
   const verify = (a: string, b: string, sign: 1 | -1, floor = false) => {
@@ -82,8 +85,8 @@ function worksheetFor(row: PacketLine, values: Map<string, number | null>, repla
   };
   if (row.form === "Form 1040") {
     if (row.line === "11" || row.line === "11a") return verify("9", "10", -1);
-    if (row.line === "34") return verify("33", "24", -1, true);
-    if (noPenalty && row.line === "37") return verify("24", "33", -1, true);
+    if (row.line === "34") return verify("33", totalTaxLine, -1, true);
+    if (noPenalty && row.line === "37") return verify(totalTaxLine, "33", -1, true);
   }
   if (row.form === "Schedule D" && row.line === "16") return verify("7", "15", 1);
   if (row.form === "Form 8949" && row.line.endsWith(".h")) {
@@ -108,6 +111,7 @@ export function secondOpinion(
   calculate: (input: TaxReturnInput) => TaxCalculationResult,
 ) {
   const year = result.federal.taxYear;
+  const totalTaxLine = form1040LineLabels(year).totalTax;
   const aligned = packet.taxYear === year && input.taxYear === year;
   const warnings: string[] = [];
   const packetOptions = packet.schedule2Layout ? { schedule2Layout: packet.schedule2Layout } : undefined;
@@ -172,7 +176,7 @@ export function secondOpinion(
       return { ...comparison, replayCents: null, deltaCents: null, status: "unresolved", worksheet: null };
     }
     if (replayCents !== null && replayCents !== row.amountCents) {
-      const worksheet = worksheetFor(row, filed, replayCents);
+      const worksheet = worksheetFor(row, filed, replayCents, totalTaxLine);
       return { ...comparison, status: "computation_disagreement", worksheet };
     }
     if (deltaCents === 0) return { ...comparison, status: "match", worksheet: null };
@@ -189,14 +193,16 @@ export function secondOpinion(
   const owed = get1040("37");
   const overpayment = get1040("34");
   if (aligned && (penaltyReview || (penalty != null && penalty > 0 && overpayment !== undefined))) {
-    const tax = get1040("24");
+    const tax = get1040(totalTaxLine);
     const payments = get1040("33");
     const valid = tax != null && tax >= 0 && payments != null && payments >= 0 && penalty != null && penalty >= 0;
     const balance = valid ? BigInt(tax) - BigInt(payments) : null;
     const floor = (value: bigint) => (value < 0n ? 0n : value);
     const complete = balance !== null && penalty != null && owed !== null && overpayment !== null;
     if (!complete)
-      warnings.push("Check Form 1040 lines 24, 33 and 38 before interpreting the amount owed. Enter a zero penalty only if verified.");
+      warnings.push(
+        `Check Form 1040 lines ${totalTaxLine}, 33 and 38 before interpreting the amount owed. Enter a zero penalty only if verified.`,
+      );
     else if (
       (owed !== undefined && BigInt(owed) !== floor(balance + BigInt(penalty))) ||
       (overpayment !== undefined && BigInt(overpayment) !== floor(-balance))

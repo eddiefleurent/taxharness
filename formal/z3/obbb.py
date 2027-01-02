@@ -97,6 +97,7 @@ def obbb_model(
             "overtimeDeductionCents": zero,
             "seniorDeductionCents": zero,
             "autoLoanInterestDeductionCents": zero,
+            "nonItemizerCharitableCashCents": zero,
             "nonItemizerCharitableDeductionCents": zero,
             "totalDeductionCents": zero,
         }
@@ -124,8 +125,10 @@ def obbb_model(
     if enforce_charity_gate:
         agi_limit = _round_nonneg(_max0(agi) * 3, 5, mode)
         limited = _min2(charity_l, agi_limit) if enforce_agi_limit else charity_l
+        charity_cash = If(And(is_standard, BoolVal(c_cap > 0)), charity_l, 0)
         charity_ded = If(And(is_standard, BoolVal(c_cap > 0)), _min2(limited, c_cap), 0)
     else:
+        charity_cash = charity_l
         charity_ded = _min2(charity_l, 200_000 if status == "mfj" else 100_000)
     total = tips_ded + ot_ded + senior_ded + auto_ded + charity_ded
     zero = IntVal(0)
@@ -141,6 +144,7 @@ def obbb_model(
         "overtimeDeductionCents": ot_ded,
         "seniorDeductionCents": senior_ded,
         "autoLoanInterestDeductionCents": auto_ded,
+        "nonItemizerCharitableCashCents": charity_cash,
         "nonItemizerCharitableDeductionCents": charity_ded,
         "totalDeductionCents": total,
     }
