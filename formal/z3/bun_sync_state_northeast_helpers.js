@@ -11,6 +11,7 @@ import {
 
 export function evalStateNortheastHelpersRow(vector) {
   const math = makeLineMath(vector.mode);
+  const { tax, agi, ceilings } = vector.credit;
   const input = {
     filingStatus: vector.filing,
     qualifyingSurvivingSpouse: vector.surviving,
@@ -34,7 +35,7 @@ export function evalStateNortheastHelpersRow(vector) {
     agi: stateAgiCents(federal, math),
     stepped: steppedCents(...vector.stepped),
     declining: decliningExemptionCents(...vector.declining),
-    credit: percentCreditCents(...vector.credit, math),
+    credit: percentCreditCents(tax, agi, ceilings.map(({ upToDollars, rate }) => [upToDollars, rate]), math),
     phase,
   };
 }

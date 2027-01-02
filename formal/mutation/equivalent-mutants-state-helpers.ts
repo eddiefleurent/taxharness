@@ -27,10 +27,6 @@ export const EQUIVALENT_MUTANTS_STATE_HELPERS: Readonly<Record<string, Equivalen
     mathEntry("at zero source income the exclusion is zero and the function still returns none"),
   [`${R}|resolveWageReciprocity|if (exclusionCents <= 0) return none;|<=-><#1`]:
     mathEntry("the exclusion is the minimum of strictly positive source cents and work wages, hence never equals zero here"),
-  [`${N}|ceilDiv|if (numerator <= 0) return 0;|<=-><#1`]:
-    mathEntry("the only caller rejects an amount at or below the start before passing their difference to ceilDiv"),
-  [`${N}|ceilDiv|if (numerator <= 0) return 0;|0->1#2`]:
-    mathEntry("the only caller passes a strictly positive numerator, so the return value on the guarded branch is not observable"),
   [`${N}|percentCreditCents|if (taxCents <= 0) return 0;|<=-><#1`]:
     mathEntry("zero tax yields zero under either the no-band exit or any applicable integer rate"),
   [`${N}|percentCreditCents|if (percent <= 0) return 0;|<=-><#1`]:

@@ -116,29 +116,29 @@ def cases():
     )
     scenarios = (
         dict(agi=-51, treasury=[75, 74], stepped=[500, 100, 199, 53, 52], declining=[1001, 100, 500, 500],
-             credit=[0, 0, [[10, 70]]], phase=[-49, 50, 20, 10]),
+             credit=dict(tax=0, agi=0, ceilings=[dict(upToDollars=10, rate=70)]), phase=[-49, 50, 20, 10]),
         dict(agi=600, treasury=[25, 25], stepped=[100, 100, 25, 33, 400], declining=[100, 500, 100, 75],
-             credit=[147, 1000, [[10, 31], [20, 71]]], phase=[201, 100, 100, 99]),
+             credit=dict(tax=147, agi=1000, ceilings=[dict(upToDollars=10, rate=31), dict(upToDollars=20, rate=71)]), phase=[201, 100, 100, 99]),
         dict(agi=150, treasury=[150, 55], stepped=[101, 100, 25, 33, 400], declining=[101, 500, 100, 75],
-             credit=[149, 1001, [[10, 31], [20, 71]]], phase=[201, 101, 100, 99]),
+             credit=dict(tax=149, agi=1001, ceilings=[dict(upToDollars=10, rate=31), dict(upToDollars=20, rate=71)]), phase=[201, 101, 100, 99]),
         dict(agi=123, treasury=[50, 49], stepped=[125, 100, 25, 33, 400], declining=[175, 500, 100, 75],
-             credit=[149, 2001, [[10, 31], [20, 71]]], phase=[113, 200, 100, 99]),
+             credit=dict(tax=149, agi=2001, ceilings=[dict(upToDollars=10, rate=31), dict(upToDollars=20, rate=71)]), phase=[113, 200, 100, 99]),
         dict(agi=100, treasury=[0, 0], stepped=[126, 100, 25, 33, 400], declining=[176, 500, 100, 75],
-             credit=[150, 2000, [[20, 100]]], phase=[51, 599, 100, 99]),
+             credit=dict(tax=150, agi=2000, ceilings=[dict(upToDollars=20, rate=100)]), phase=[51, 599, 100, 99]),
         dict(agi=100, treasury=[0, 0], stepped=[126, 100, 0, 33, 400], declining=[170, 20, 100, 75],
-             credit=[35, 0, [[10, 200]]], phase=[50, 496, 100, 99]),
+             credit=dict(tax=35, agi=0, ceilings=[dict(upToDollars=10, rate=200)]), phase=[50, 496, 100, 99]),
         dict(agi=800, treasury=[100, 200], stepped=[126, 100, -1, 33, 400], declining=[99, 100, 100, 75],
-             credit=[150, 0, [[10, 0], [20, 50]]], phase=[0, 500, 100, 99]),
+             credit=dict(tax=150, agi=0, ceilings=[dict(upToDollars=10, rate=0), dict(upToDollars=20, rate=50)]), phase=[0, 500, 100, 99]),
         dict(agi=151, treasury=[75, 76], stepped=[99, 100, 25, 33, 400], declining=[0, 0, 100, 75],
-             credit=[149, 0, []], phase=[151, 0, 100, 99]),
+             credit=dict(tax=149, agi=0, ceilings=[]), phase=[151, 0, 100, 99]),
         dict(agi=120, treasury=[0, 0], stepped=[2, 1, 1, 2, 10], declining=[0, 0, 100, 75],
-             credit=[1, 0, [[10, 100]]], phase=[1, 150, 100, 100]),
+             credit=dict(tax=1, agi=0, ceilings=[dict(upToDollars=10, rate=100)]), phase=[1, 150, 100, 100]),
         dict(agi=120, treasury=[0, 0], stepped=[2, 1, 2, 2, 10], declining=[0, 0, 100, 75],
-             credit=[250, 0, [[10, 1]]], phase=[0, 150, 100, 0]),
+             credit=dict(tax=250, agi=0, ceilings=[dict(upToDollars=10, rate=1)]), phase=[0, 150, 100, 0]),
         dict(agi=120, treasury=[0, 0], stepped=[2, 1, 2, 2, 10], declining=[0, 0, 100, 75],
-             credit=[250, 0, [[10, 1]]], phase=[75, 150, 100, 0]),
+             credit=dict(tax=250, agi=0, ceilings=[dict(upToDollars=10, rate=1)]), phase=[75, 150, 100, 0]),
         dict(agi=120, treasury=[0, 0], stepped=[1, 1, 2, 2, -1], declining=[0, 0, 100, 75],
-             credit=[0, 0, [[10, 100]]], phase=[75, 150, 100, 0]),
+             credit=dict(tax=0, agi=0, ceilings=[dict(upToDollars=10, rate=100)]), phase=[75, 150, 100, 0]),
     )
     return [dict(mode=mode, **portion, **scenario) for mode, portion, scenario in product(ROUNDING_MODES, portions, scenarios)]
 
@@ -150,14 +150,15 @@ def expected(vector):
     attributed -= sum(IntVal(federal.get(field, 0)) for field in NEGATIVE_SPOUSE_FIELDS) + IntVal(vector["subtract"])
     applies, portions = _spouse(vector["filing"] == "mfj", vector.get("surviving", False), IntVal(vector["total"]), attributed)
     treasury, agi = _agi(IntVal(vector["agi"]), *map(IntVal, vector["treasury"]), mode)
-    tax, income, bands = vector["credit"]
+    credit = vector["credit"]
+    bands = [(band["upToDollars"], band["rate"]) for band in credit["ceilings"]]
     amount, phase_agi, start, width = map(IntVal, vector["phase"])
     phase_error = And(amount > 0, phase_agi > start, width <= 0)
     result = concrete_values(dict(
         joint=applies, treasury=treasury, agi=agi,
         stepped=_stepped(*map(IntVal, vector["stepped"])),
         declining=_declining(*map(IntVal, vector["declining"])),
-        credit=_credit(IntVal(tax), IntVal(income), bands, mode),
+        credit=_credit(IntVal(credit["tax"]), IntVal(credit["agi"]), bands, mode),
         phaseError=phase_error, phase=If(phase_error, 0, _phase(amount, phase_agi, start, width, mode)),
     ))
     result["portions"] = concrete_values(portions) if result.pop("joint") else None
