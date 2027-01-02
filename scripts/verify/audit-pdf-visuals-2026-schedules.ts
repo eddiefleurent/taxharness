@@ -13,12 +13,14 @@ export const mappedScheduleFields2026: ReadonlyMap<string, ReadonlySet<string>> 
 
 export function discoverSchedules2026(root: string) {
   if (!existsSync(manifestPathForYear(2026, root))) return [];
-  if (!existsSync(join(root, "assets", "forms", "2026")) && process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES !== "1") return [];
+  const requireAll = process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES === "1";
+  if (!requireAll && !existsSync(join(root, "assets", "forms", "2026"))) return [];
   const manifest = loadFormManifest(2026, root);
   return Object.keys(schedules).flatMap((key) => {
     const file = manifest.downloads[key]?.file;
     if (!file) return [];
     const path = join(root, "assets", "forms", "2026", file);
+    if (!requireAll && !existsSync(path)) return [];
     return [{ key: `2026/${key}`, path, scope: "state" as const }];
   });
 }

@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as fc from "fast-check";
 import { PDFDocument } from "pdf-lib";
 import { expect, it } from "vitest";
-import { loadFormManifest } from "../../scripts/dev/form-manifest.js";
+import { loadFormManifest, manifestPathForYear } from "../../scripts/dev/form-manifest.js";
+import { discoverSchedules2026 } from "../../scripts/verify/audit-pdf-visuals-2026-schedules.js";
 import { caSchXFieldsForYear, planCaSchXEntry } from "../../src/export/amendments/state-amendment-ca-il-maps.js";
 import { verifyReconciliation } from "../../src/export/amendments/state-amendment-verify.js";
 import { applyFieldValuesToDocument, readFormFieldValues } from "../../src/export/pdf/pdf-merge.js";
@@ -186,4 +189,26 @@ it.skipIf(!existsSync(pdfPath("ca_schx")))("fills TY2026 CA Schedule X and rejec
     }),
     { numRuns: 8 },
   );
+});
+
+it("discovers only present 2026 schedule PDFs outside strict mode and requires all three in strict mode", () => {
+  const root = mkdtempSync(join(tmpdir(), "taxharness-2026-schedules-"));
+  const previousStrict = process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES;
+  try {
+    mkdirSync(join(root, "config"), { recursive: true });
+    copyFileSync(manifestPathForYear(2026), manifestPathForYear(2026, root));
+    const statesDir = join(root, "assets", "forms", "2026", "states");
+    mkdirSync(statesDir, { recursive: true });
+    delete process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES;
+    expect(discoverSchedules2026(root)).toEqual([]);
+    writeFileSync(join(statesDir, "ca_540_s.pdf"), "");
+    writeFileSync(join(statesDir, "ca_schx.pdf"), "");
+    expect(discoverSchedules2026(root).map((entry) => entry.key)).toEqual(["2026/ca_540_s", "2026/ca_schx"]);
+    process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES = "1";
+    expect(discoverSchedules2026(root).map((entry) => entry.key)).toEqual(["2026/ca_540_s", "2026/ny_it112r", "2026/ca_schx"]);
+  } finally {
+    if (previousStrict === undefined) delete process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES;
+    else process.env.TAXHARNESS_REQUIRE_ACROFORM_TEMPLATES = previousStrict;
+    rmSync(root, { recursive: true, force: true });
+  }
 });
