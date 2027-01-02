@@ -39,7 +39,6 @@ export const ORACLE_FILING_STATUSES = ["single", "mfj", "mfs", "hoh", "qss"] as 
 export type OracleFilingStatus = (typeof ORACLE_FILING_STATUSES)[number];
 export const ORACLE_RESIDENCY_MODES = ["full_year", "part_year", "nonresident"] as const;
 export type OracleResidencyMode = (typeof ORACLE_RESIDENCY_MODES)[number];
-export const ORACLE_ROUNDING_MODES = ["cents", "wholeDollar"] as const;
 export type OracleSourceKind = "external_state_rich" | "formal_statutory_bigint";
 export type OracleCellExecutionStatus = "passed" | "failed" | "missing";
 
