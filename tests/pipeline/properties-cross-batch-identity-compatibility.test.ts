@@ -325,7 +325,7 @@ describe("Cross-batch compatible identity matching and short mask normalization"
         for (const [existing, incoming] of [
           [fallback, [spouse]],
           [[spouse], fallback],
-        ] as const) {
+        ]) {
           const draft = draftOf({ filingStatus: "mfs", w2s: existing });
           const { records } = mergeReconciledWithDraft(draft, emptyReconciled({ w2s: incoming }), "primary");
           expect(records.w2s.map(({ owner, box1WagesCents }) => [owner, box1WagesCents]).sort()).toEqual([
@@ -360,6 +360,27 @@ describe("Cross-batch compatible identity matching and short mask normalization"
             ["spouse", wages],
           ]);
           expect(confirmed.w2s.find((record) => record.owner === "primary")?.ownerFallback).toBeUndefined();
+        }
+      },
+    });
+  });
+
+  it("replays a 1099-INT after acquiring an alphanumeric account identifier", () => {
+    runProperty({
+      name: "enriched account evidence stays compatible on replay",
+      runs: 16,
+      baseSeed: 0xca11_0108,
+      generate: (rng) => ({ amount: rng.int(100, 30_000), suffix: `AX${rng.int(100, 999)}` }),
+      check: ({ amount, suffix }) => {
+        const row = { payer: "Synthetic Bank", box1InterestCents: amount };
+        for (const accountLast4 of ["AX123", suffix]) {
+          const unidentified = Form1099IntSchema.parse({ ...row, id: "unidentified" });
+          const identified = Form1099IntSchema.parse({ ...row, id: "identified", accountLast4 });
+          const meta = { taxYear: 2025, filingStatus: "mfj", state: "none" } as const;
+          const merge = (draft: TaxReturnInput) =>
+            TaxReturnInputSchema.parse(mergeStructuredIngest(draft, makeIntSink([identified]), [], meta).merged);
+          const enriched = merge(draftOf({ form1099Ints: [unidentified] }));
+          expect(merge(enriched).form1099Ints.map((record) => record.box1InterestCents)).toEqual([amount]);
         }
       },
     });

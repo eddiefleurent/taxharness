@@ -165,8 +165,16 @@ export function mergeRecordsWithUniqueIds<T>(
       if (matchedIndex !== undefined && options?.identityOf) {
         const matched = records[matchedIndex];
         if (matched && typeof matched === "object" && !Array.isArray(matched) && !options.identityOf(matched).accountLast4) {
-          const { accountLast4 } = options.identityOf(record);
-          if (accountLast4) records[matchedIndex] = { ...matched, accountLast4 };
+          if (
+            typeof record === "object" &&
+            record !== null &&
+            "accountLast4" in record &&
+            typeof record.accountLast4 === "string" &&
+            record.accountLast4.trim() &&
+            options.identityOf(record).accountLast4
+          ) {
+            records[matchedIndex] = { ...matched, accountLast4: record.accountLast4 };
+          }
         }
         const retained = records[matchedIndex];
         if (retained !== undefined && options.mergeDuplicate) records[matchedIndex] = options.mergeDuplicate(retained, record);

@@ -136,6 +136,22 @@ export function extractRecordIdentity(record: unknown): CompatibleIdentity {
   return { accountLast4: normalizedAccountIdentity(record), recipientName: normalizedRecipientIdentity(record) };
 }
 
+export function confirmMergedW2Owner<T>(existing: T, incoming: T): T {
+  if (
+    !isRecord(existing) ||
+    !isRecord(incoming) ||
+    existing.owner !== "primary" ||
+    existing.ownerFallback !== true ||
+    incoming.owner !== "primary" ||
+    incoming.ownerFallback === true ||
+    incoming.ownerUncertain === true
+  )
+    return existing;
+  const confirmed = { ...existing };
+  delete confirmed.ownerFallback;
+  return confirmed;
+}
+
 function accountOfDraftRecord(record: object, kind: LifecycleDraftKind): string | null {
   if (kind === "scheduleK1s") {
     const ein = strProp(record, "ein");
