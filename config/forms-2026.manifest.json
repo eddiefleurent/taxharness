@@ -14,6 +14,7 @@
     "GA": { "fullYear": "Form 500", "partYear": "Form 500 (Schedule 3)", "nonresident": "Form 500 (Schedule 3)" },
     "DE": { "fullYear": "PIT-RES", "partYear": "PIT-NON", "nonresident": "PIT-NON" },
     "OH": { "fullYear": "IT 1040", "partYear": "IT 1040 + Schedule IT NRC", "nonresident": "IT 1040 + Schedule IT NRC" },
+    "OK": { "fullYear": "Form 511", "partYear": "Form 511-NR", "nonresident": "Form 511-NR" },
     "HI": { "fullYear": "N-11", "partYear": "N-15", "nonresident": "N-15" },
     "OR": { "fullYear": "OR-40", "partYear": "OR-40-P", "nonresident": "OR-40-N" },
     "MO": { "fullYear": "MO-1040", "partYear": "MO-1040 + MO-NRI", "nonresident": "MO-1040 + MO-NRI" },
@@ -113,6 +114,8 @@
       "de_200_02": "DE",
       "oh_it1040": "OH",
       "oh_itnrc": "OH",
+      "ok_511": "OK",
+      "ok_511nr": "OK",
       "hi_n15": "HI",
       "or_40": "OR",
       "or_40p": "OR",
@@ -147,6 +150,7 @@
         "ga_500",
         "de_pit_res",
         "oh_it1040",
+        "ok_511",
         "or_40",
         "mo_1040",
         "mi_1040",
@@ -171,6 +175,7 @@
         "de_200_02",
         "oh_it1040",
         "oh_itnrc",
+        "ok_511nr",
         "hi_n15",
         "or_40p",
         "or_40n",
@@ -766,6 +771,20 @@
       "category": "state_official",
       "url": "https://forms.tax.ohio.gov/forms/ohio_individual/individual/2026/itnrc-fi.pdf",
       "sha256": "0e1e0ac26495d4faa2c3222575e7e4ff93c390166e23a3d3ca951080ea219beb"
+    },
+    "ok_511": {
+      "file": "states/ok_511.pdf",
+      "jurisdiction": "OK",
+      "category": "state_official",
+      "url": "https://oklahoma.gov/content/dam/ok/en/tax/documents/forms/individuals/current/511.pdf",
+      "sha256": "97ac4b9fbcc6834081105c9318f11c49325752b6948f977f2c07a8810a4be1ab"
+    },
+    "ok_511nr": {
+      "file": "states/ok_511nr.pdf",
+      "jurisdiction": "OK",
+      "category": "state_official",
+      "url": "https://oklahoma.gov/content/dam/ok/en/tax/documents/forms/individuals/current/511-NR.pdf",
+      "sha256": "f2a6b445a4899340bfd50c136c23d89ea811c67abd9becd970d1262a41bc8326"
     },
     "hi_n15": {
       "file": "states/hi_n15.pdf",

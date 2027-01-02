@@ -23,6 +23,12 @@ export const STATE_AMENDMENT_PAGE_MANIFESTS = {
   ok_511: { corePages: [41, 42, 43], mandatoryAmendmentPages: [48], conditionalSchedulePages: [44, 45, 46, 47, 49, 50] },
 } as const satisfies Record<string, AmendmentPageManifest>;
 
+export function ok511AmendmentPagesForYear(taxYear: number): AmendmentPageManifest {
+  return taxYear >= 2026
+    ? { corePages: [0, 1, 2], mandatoryAmendmentPages: [7], conditionalSchedulePages: [3, 4, 5, 6] }
+    : STATE_AMENDMENT_PAGE_MANIFESTS.ok_511;
+}
+
 export function mandatoryPagesOf(manifest: AmendmentPageManifest): readonly number[] {
   return [...new Set([...manifest.corePages, ...manifest.mandatoryAmendmentPages])].sort((a, b) => a - b);
 }

@@ -19,7 +19,7 @@ import { ne1040nFieldForYear } from "./ne-1040n-field-names.js";
 import { NE_1040N_FIELDS } from "./ne-ky-in-field-maps.js";
 import { NY_IT201_FIELDS } from "./ny-field-maps.js";
 import { ohScheduleField2026 } from "./oh-schedule-lines.js";
-import { OK_511_FIELDS } from "./ok-sc-wv-field-maps.js";
+import { ok511FieldsForYear } from "./ok-sc-wv-field-maps.js";
 import { DC_D40_PART_YEAR_FIELDS } from "./pynr-mi-dc-field-maps.js";
 import { MT_FORM2_SCH2_FIELDS, NE_1040N_SCH3_FIELDS, ne1040nSch3FieldsForYear } from "./pynr-mt-ne-field-maps.js";
 import { GA_500_SCH3_FIELDS } from "./pynr-oh-ga-mi-dc-field-maps.js";
@@ -51,6 +51,14 @@ export const RESIDENCY_MARKERS = {
   vt_in111: { companion: "vt_in113" },
   nd_nd1: { companion: "nd_1nr" },
 } as const satisfies Record<string, ResidencyMarker>;
+
+function ok511Source(taxYear: number): FormSource {
+  return state("OK", "ok_511", ok511FieldsForYear(taxYear), [
+    ["1", "federalAgi"],
+    ["5", "taxableIncome"],
+    ["14g", "taxTable"],
+  ]);
+}
 
 function dePitResSourceForYear(taxYear: number): FormSource {
   return state("DE", "de_pit_res", dePitResFieldsForYear(taxYear), [
@@ -307,11 +315,7 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
     ],
     { residency: fullYearUnless(RESIDENCY_MARKERS.mo_1040) },
   ),
-  state("OK", "ok_511", OK_511_FIELDS, [
-    ["1", "federalAgi"],
-    ["5", "taxableIncome"],
-    ["14g", "taxTable"],
-  ]),
+  ok511Source(2025),
 ];
 
 export function applyStateFields2026(entry: FormSource, taxYear: number): FormSource {
@@ -348,6 +352,7 @@ export function applyMi1040Fields2026(entry: FormSource): FormSource {
 export function stateFormSourcesForYear(taxYear: number): readonly FormSource[] {
   if (taxYear < 2026) return STATE_FORM_SOURCES;
   return STATE_FORM_SOURCES.map((entry) => {
+    if (entry.key === "ok_511") return ok511Source(taxYear);
     if (entry.key === "or_40") return or40Source(taxYear);
     if (entry.key === "de_pit_res") return dePitResSourceForYear(taxYear);
     const renamed = applyStateFields2026(taxYear === 2026 ? applyMi1040Fields2026(entry) : entry, taxYear);

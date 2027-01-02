@@ -32,6 +32,7 @@ import {
 import { muniAddbackCentsOf, stateLineCents } from "./state-field-map-kit.js";
 import type { StateAmountRounding, StateFieldRef, StateReconciliationDescriptor, StateTemplateSpec } from "./state-pdf-plan.js";
 import { prePtetTaxCents } from "./state-ptet-export.js";
+import { ok511ReconcileDescriptor2026 } from "./state-reconcile-ok-2026.js";
 import { renameDelawareReconcileFields } from "./state-reconcile-rename.js";
 
 function readRefCents(issues: ExportReconciliationIssue[], text: Record<string, string>, ref: StateFieldRef, label: string): bigint {
@@ -222,6 +223,7 @@ function resolveStateReconcileDescriptor(spec: StateTemplateSpec, taxYear?: numb
   if (spec.key === "oh_it1040" && is2026OrLater) {
     return { ...spec.reconcile, fields: spec.reconcile.fields?.map((check) => ({ ...check, field: ohScheduleField2026(check.field) })) };
   }
+  if (spec.key === "ok_511" && is2026OrLater) return ok511ReconcileDescriptor2026(spec.reconcile);
   if (is2026OrLater && (spec.key === "or_40" || spec.key === "or_40p" || spec.key === "or_40n")) {
     return { ...spec.reconcile, radios: [], checkboxes: [...(spec.reconcile.checkboxes ?? []), ...orFilingStatusCheckboxChecks(spec.key)] };
   }

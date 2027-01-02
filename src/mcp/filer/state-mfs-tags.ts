@@ -101,10 +101,18 @@ export const STATE_MFS_SPOUSE_TAGS: Readonly<Record<string, FieldTags>> = {
   wi_form1npr: WI_MFS_SPOUSE("legallname", "legalfname"),
 };
 
+const STATE_MFS_SPOUSE_TAGS_2026: Readonly<Record<string, FieldTags>> = {
+  ok_511: { "Status 3a Married Filing Separate Name": "spName", "Status 3b Married Filing Separate Social Security Number": "spSsn" },
+};
+
 const miMfsTags2026 = Object.fromEntries(
   Object.entries(STATE_MFS_SPOUSE_TAGS.mi_1040 ?? {}).map(([field, tag]) => [mi1040FieldForYear(field, 2026), tag]),
 );
 
 export function stateMfsSpouseTagsFor(templateKey: string, taxYear?: number): FieldTags | undefined {
-  return templateKey === "mi_1040" && taxYear === 2026 ? miMfsTags2026 : STATE_MFS_SPOUSE_TAGS[templateKey];
+  if (templateKey === "mi_1040" && taxYear === 2026) return miMfsTags2026;
+  if (taxYear !== undefined && taxYear >= 2026 && STATE_MFS_SPOUSE_TAGS_2026[templateKey]) {
+    return STATE_MFS_SPOUSE_TAGS_2026[templateKey];
+  }
+  return STATE_MFS_SPOUSE_TAGS[templateKey];
 }
