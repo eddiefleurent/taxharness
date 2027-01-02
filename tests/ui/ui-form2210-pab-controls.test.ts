@@ -1,8 +1,12 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { evaluateExportGate } from "../../src/export/export-gate.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
 import { filingReadiness } from "../../src/tax/filing-readiness.js";
+import { setForm2210Field } from "../../src/ui/review/advanced-edits.js";
+import { TechInvestorEditor } from "../../src/ui/review/TechInvestorEditor.js";
 import {
   BLOCKER_FIELD_ANCHORS,
   FORM_2210_PENALTY_RESOLUTION_ANCHOR,
@@ -60,6 +64,22 @@ describe("Form 2210 and Private Activity Bond export blockers", () => {
       },
     };
     expect(exportOk(dated)).toBe(true);
+  });
+
+  it("clears FORM_2210_UNDERPAYMENT_REVIEW from an empty draft via IRS penalty billing and renders both controls", () => {
+    const emptyHtml = renderToStaticMarkup(createElement(TechInvestorEditor, { input: UNDERPAID_BASE, onChange: () => undefined }));
+    expect(emptyHtml).toContain('id="tech-prior-year-agi"');
+    expect(emptyHtml).toContain('data-testid="tech-irs-penalty"');
+
+    const irsBillingOnly = setForm2210Field(UNDERPAID_BASE, "letIrsCalculatePenalty", true);
+    expect(TaxReturnInputSchema.safeParse(irsBillingOnly).success).toBe(true);
+    expect(readinessCodes(irsBillingOnly)).not.toContain("FORM_2210_UNDERPAYMENT_REVIEW");
+    expect(exportOk(irsBillingOnly)).toBe(true);
+
+    const cleared = setForm2210Field(irsBillingOnly, "letIrsCalculatePenalty", undefined);
+    expect(cleared).not.toHaveProperty("form2210");
+    expect(TaxReturnInputSchema.safeParse(cleared).success).toBe(true);
+    expect(readinessCodes(cleared)).toContain("FORM_2210_UNDERPAYMENT_REVIEW");
   });
 
   it("applies the PAB exclusion to Form 6251 line 2g and unlocks export on confirm", () => {
