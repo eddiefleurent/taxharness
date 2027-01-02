@@ -79,11 +79,14 @@ export const SHARED_UI = new Set(
     src/security/pdf-decrypt-legacy.ts
     src/security/pdf-preflight-content-budget.ts
     src/security/pdf-preflight-content-scan.ts
+    src/security/pdf-preflight-content-strings.ts
     src/security/pdf-preflight-dict.ts
     src/security/pdf-preflight-indirect.ts
+    src/security/pdf-preflight-inflate.ts
     src/security/pdf-preflight-lexer.ts
     src/security/pdf-preflight-objstm.ts
     src/security/pdf-preflight-streams.ts
+    src/security/pdf-preflight-tokens.ts
     src/security/pdf-preflight-type3.ts
     src/security/pdf-preflight-xref-decode.ts
     src/security/pdf-preflight-xref-scan.ts
