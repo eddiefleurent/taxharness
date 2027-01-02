@@ -6,7 +6,7 @@ import { federalObligationCents } from "./brackets.js";
 import { stateName } from "./registry.js";
 import type { FilingStateCode, StateFederalContext } from "./types.js";
 
-const STATE_TREASURY_FUND_MIN_ASSET_PERCENT: Partial<Record<FilingStateCode, number>> = { CA: 50, CT: 50, NY: 50 };
+const STATE_TREASURY_FUND_MIN_ASSET_PERCENT: Partial<Record<FilingStateCode, number>> = { CA: 50, CT: 50, NJ: 80, NY: 50 };
 
 interface TreasuryDividendInput {
   readonly form1099Divs: ReadonlyArray<Pick<Form1099Div, "usTreasuryDividendCents" | "usTreasuryFundAssetPercent">>;
@@ -17,7 +17,7 @@ interface StateTreasuryDividendSummary {
   readonly warnings: EngineWarning[];
 }
 
-function stateTreasuryDividendSummary(
+export function stateTreasuryDividendSummary(
   input: TreasuryDividendInput,
   state: FilingStateCode,
   fallbackDividendCents?: number,
