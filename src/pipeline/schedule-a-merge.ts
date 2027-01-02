@@ -150,9 +150,14 @@ export function mergeBatchScheduleA(args: {
   const excludedIncoming = [...new Set([...(args.duplicateForm1098s ?? []), ...(args.supersededIncomingForm1098s ?? [])])];
   const baseScheduleA = excludeForm1098Contributions(args.base.scheduleA, args.supersededBaseForm1098s);
   const rawIncoming = excludeForm1098Contributions(args.incoming.scheduleA, excludedIncoming);
+  const filingStatus = args.incoming.filingStatus ?? args.base.filingStatus ?? "mfj";
+  const scheduleCOwner = args.incoming.scheduleCOwner ?? args.base.scheduleCOwner ?? "primary";
+  const incomingWithheldCents = scheduleAWithholdingCents(args.incoming, filingStatus, scheduleCOwner);
   const incoming =
-    rawIncoming === undefined && (args.supersededBaseForm1098s?.length ?? 0) > 0 && (args.keptIncomingForm1098s?.length ?? 0) > 0
-      ? mergeForm1098ScheduleA(undefined, args.keptIncomingForm1098s ?? [], 0)
+    !hasForm1098ScheduleAFields(rawIncoming) &&
+    (args.supersededBaseForm1098s?.length ?? 0) > 0 &&
+    (args.keptIncomingForm1098s?.length ?? 0) > 0
+      ? mergeForm1098ScheduleA(rawIncoming, args.keptIncomingForm1098s ?? [], incomingWithheldCents)
       : rawIncoming;
   const hasSupersededBase = (args.supersededBaseForm1098s?.length ?? 0) > 0 || Boolean(args.hasSupersededScheduleARecord);
   const skipDuplicateOnly =
@@ -162,8 +167,6 @@ export function mergeBatchScheduleA(args: {
     args.recordsAdded === 0 &&
     !hasNonSaltScheduleA(incoming);
   if (!args.allowMerge || skipDuplicateOnly) return undefined;
-  const filingStatus = args.incoming.filingStatus ?? args.base.filingStatus ?? "mfj";
-  const scheduleCOwner = args.incoming.scheduleCOwner ?? args.base.scheduleCOwner ?? "primary";
   const baseWithheldCents = scheduleAWithholdingCents(args.base, filingStatus, scheduleCOwner);
   const supersededBaseSet = new Set<Form1098Record>(args.supersededBaseForm1098s ?? []);
   const survivingBaseForm1098s = (args.base.form1098s ?? []).filter((record) => !supersededBaseSet.has(record));
@@ -175,7 +178,7 @@ export function mergeBatchScheduleA(args: {
     base: seededBaseScheduleA,
     incoming,
     baseWithheldCents,
-    incomingWithheldCents: scheduleAWithholdingCents(args.incoming, filingStatus, scheduleCOwner),
+    incomingWithheldCents,
     mergedWithheldCents: scheduleAWithholdingCents(args.merged, filingStatus, scheduleCOwner),
     skippedWithheldCents: stateWithholdingCentsForScheduleA(args.skippedSources, filingStatus, scheduleCOwner),
     lumpSumItemizedCents: args.merged.itemizedDeductionsCents,
