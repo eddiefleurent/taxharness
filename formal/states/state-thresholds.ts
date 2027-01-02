@@ -480,6 +480,17 @@ function connecticutStep(
   return nextTax - Math.round(nextTax * creditPercent / 100) - previous.totalTaxCents;
 }
 
+export function mnTaxTableConfig(taxYear: TaxYear) {
+  const ceilingCents = taxYear >= 2026 ? 9_000_000 : 10_000_000;
+  const ceilingLabel = taxYear >= 2026 ? "$90,000" : "$100,000";
+  return {
+    ceilingCents,
+    lastBandStartCents: ceilingCents - 10_000,
+    ceilingLabel,
+    statute: `Minnesota Form M1 Instructions Tax Table (< ${ceilingLabel}) (https://www.revenue.state.mn.us/minnesota-income-tax-rates-and-brackets)`,
+  };
+}
+
 export function statutoryCliffs({ state, taxYear, filingStatus }: StateCase, gain: number): Cliff[] {
   const joint = filingStatus === "mfj";
   const larger = joint || filingStatus === "hoh";
@@ -952,10 +963,11 @@ export function cliffAt(
       authority: tableState.authority,
     };
   }
-  if (current.code === "MN" && current.taxableIncomeCents < 10_000_000 && next.taxableIncomeCents >= 10_000_000) {
+  const mnTable = mnTaxTableConfig(taxYear);
+  if (current.code === "MN" && current.taxableIncomeCents < mnTable.ceilingCents && next.taxableIncomeCents >= mnTable.ceilingCents) {
     return {
       basis: "taxable",
-      threshold: 10_000_000,
+      threshold: mnTable.ceilingCents,
       expectedIncrease: 365,
       tolerance: 100,
       authority: sources.MN,
@@ -964,7 +976,7 @@ export function cliffAt(
   if (
     current.code === "MN"
     && next.taxableIncomeCents > 0
-    && next.taxableIncomeCents < 10_000_000
+    && next.taxableIncomeCents < mnTable.ceilingCents
     && Math.floor(current.taxableIncomeCents / 10_000) < Math.floor(next.taxableIncomeCents / 10_000)
   ) {
     return {
