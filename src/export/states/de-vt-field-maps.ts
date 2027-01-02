@@ -4,6 +4,7 @@ import type { StateResidency, TaxReturnInputDraft } from "../../tax/core/schemas
 import type { TaxCalculationResult } from "../../tax/engine.js";
 import type { StateReturnResult } from "../../tax/states/client.js";
 import type { FormFieldValues } from "../field-format.js";
+import { deFieldsForYear, dePitResFieldForYear } from "./de-acroform-fields.js";
 import { otherStateCreditCentsOf, stateLineCents, wholeDollarDigits } from "./state-field-map-kit.js";
 import { dePitResRadios, vtIn111Radios } from "./state-radio-maps.js";
 
@@ -64,6 +65,12 @@ export const DE_PIT_RES_FIELDS = {
   age60SelfCheckbox: "ln27bChkBoxSelfOver65",
   age60SpouseCheckbox: "ln27bChkBoxSpouseOver65",
 } as const;
+
+const pitRes2026 = deFieldsForYear(DE_PIT_RES_FIELDS, (field) => dePitResFieldForYear(field, 2026));
+
+export function dePitResFieldsForYear(taxYear?: number) {
+  return (taxYear ?? 2025) >= 2026 ? pitRes2026 : DE_PIT_RES_FIELDS;
+}
 
 export const VT_IN111_FIELDS = {
   federalAgi: "Line1",
@@ -128,7 +135,7 @@ function pairs(pairsList: ReadonlyArray<readonly [string, number]>): Record<stri
 }
 
 export function mapDePitResFields(input: TaxReturnInputDraft, s: StateReturnResult, r: TaxCalculationResult): FormFieldValues {
-  const F = DE_PIT_RES_FIELDS;
+  const F = dePitResFieldsForYear(input.taxYear);
   const joint = isJoint(input);
   const fedAgi = r.federal.agiCents;
   const deAgi = lineOf(s, "1");

@@ -66,6 +66,32 @@ Synthetic W-2s carry box 3, because TaxHarness reads a blank box 3 as no Social
 Security wages while PolicyEngine derives them from employment income. The sweep
 exits nonzero for any scope gap or unexplained difference.
 
+## OBBB and federal depth sweep
+
+The standalone TY2025–2026 sweep covers qualified tips, FLSA overtime
+premiums, qualified auto loan interest, the enhanced senior deduction, SALT,
+QBI, CTC/ODC, EITC, NIIT, Additional Medicare Tax, and preferential-rate
+stacking of long-term gains and qualified dividends.
+
+```sh
+uv venv --python 3.12 reports/oracle-venv
+uv pip install --python reports/oracle-venv/bin/python policyengine-us==2.178.0
+bun scripts/oracles/oracle-obbb.ts --live
+bun scripts/oracles/oracle-obbb.ts --external reports/oracle-obbb/policyengine-output.json
+```
+
+Without `--live` or `--external`, it only writes synthetic inputs and the
+profile manifest. The live run uses the shared bridge for federal income tax
+(including NIIT, net of refundable credits) and EITC. A separate measurement
+queries Additional Medicare Tax because that liability is excluded from the
+shared bridge's federal income tax field. Offline replay takes the live run's
+combined output JSON. Use `--out` to select a different report directory and
+`--python` or `POLICYENGINE_PYTHON` to select an interpreter.
+
+`comparison.json` shows cent-level exact matches and compares each field at a
+$1 tolerance. Deltas are PolicyEngine minus TaxHarness. A difference larger
+than $1 fails unless it matches a cited divergence in `divergences-obbb.ts`.
+
 ## Part-year and nonresident sweep
 
 PolicyEngine-US models full-year residents only. `oracle-multi-state.ts` gets an
@@ -81,11 +107,17 @@ bun scripts/oracles/oracle-multi-state.ts --external reports/oracle-multi-state/
 chooses the interpreter. Without `--live` or `--external` it only writes the
 PolicyEngine input.
 
-Profiles, for tax year 2025, single and joint: a commuter living in a state with
+Baseline profiles, for tax year 2025, single and joint: a commuter living in a state with
 no income tax, a high-earning commuter, a mid-year mover, a high-earning mover,
 a resident who works in two other states, and commuters covered by Kentucky and
 Wisconsin wage reciprocity. Income shares are whole percentages, so ratio
-rounding rules do not add noise.
+rounding rules do not add noise. Paired profiles additionally compare both
+filings for Single, MFJ and HOH households across 17 state pairs: PA/NJ,
+VA/MD, VA/DC, MD/DC, every pair drawn from IL/WI/MI/KY, and NJ/NY, CT/NY,
+CA/OR, CA/WA, MA/NH, GA/NC and CO/UT. Commuters earn 40% of their wages in
+the work state; movers earn the same wages after changing residence on July
+1, with no overlap. Reciprocal agreements are exercised in both directions;
+the DC wage exemption is exercised in the DC work-state direction.
 
 `multi-state-methods.ts` holds the method and citation for every state that does
 not simply multiply resident tax by the income ratio. The methods are read from
@@ -101,7 +133,8 @@ state forms, instructions and statutes, never from `src/tax`. Each result is one
 
 The sweep also exits nonzero if adding state residency changes federal tax.
 Income is wages and interest only, so capital gains, retirement income, itemized
-deductions, dependents and local taxes are not covered.
+deductions and local taxes are not covered. Paired HOH returns include one
+qualifying child.
 
 The mappers describe scope gaps for unsupported inputs such as itemization,
 ordinary Form 4797 losses, and business and passive-loss details. They use the

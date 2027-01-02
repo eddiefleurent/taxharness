@@ -196,7 +196,14 @@ const RETIREMENT_KINDS = {
     return {
       taxableIraAndPensionCents: result.taxableIraAndPensionCents,
       earlyDistributionPenaltyCents: result.earlyDistributionPenaltyCents,
-      warnings: result.warnings.map((w) => ({ code: w.code, cents: usdCents(w.message), blocking: isBlockingWarningCode(w.code) })),
+      warnings: result.warnings.map((w) => ({
+        code: w.code,
+        cents: usdCents(w.message),
+        blocking: isBlockingWarningCode(w.code),
+        ...(w.code === "FORM_1099R_EXCESS_RETURN_MISSING_BOX2A"
+          ? { priorYearExcess: w.message.includes("prior-year excess contribution return code") }
+          : {}),
+      })),
     };
   },
 };

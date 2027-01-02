@@ -362,8 +362,6 @@ export const WEST_STATE_CASES: readonly StateCase[] = [
   },
 ];
 
-export const ALL_STATE_CASES: readonly StateCase[] = [...EAST_STATE_CASES, ...CENTRAL_STATE_CASES, ...WEST_STATE_CASES];
-
 export function stateInput(code: string, filingStatus: "single" | "mfj", partYear: boolean): Record<string, unknown> {
   return {
     taxYear: 2025,

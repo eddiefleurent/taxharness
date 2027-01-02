@@ -1,6 +1,7 @@
+import { EXTRACTION_REVIEW_CODE } from "../../export/export-readiness.js";
 import { RECORD_KINDS, type RecordKind } from "../../pipeline/return-merge.js";
 import type { PageAuditRecord, PdfSource, RecordSources } from "../../pipeline/types.js";
-import type { EngineWarning, WarningTarget } from "../../tax/core/engine-warning.js";
+import type { EngineWarning, EngineWarningCode, WarningTarget } from "../../tax/core/engine-warning.js";
 import type { TaxReturnInputDraft } from "../../tax/core/schemas.js";
 import { type FilingReadiness, warningReadinessPolicy } from "../../tax/index.js";
 import type { TaxCalculationResult } from "../../tax/results.js";
@@ -39,6 +40,7 @@ export interface ConfirmedWarningItem {
   code: string;
   label: string;
   message: string;
+  canUnconfirm?: boolean;
 }
 
 interface ReviewQueueSummary {
@@ -69,6 +71,8 @@ interface BuildReviewQueueParams {
 const RECORD_KIND_SET = new Set<string>(RECORD_KINDS);
 const RECORD_OR_FIELD_ANCHOR = /^review-(?:record|field)-([a-zA-Z0-9]+)-(\d+)(?:-.+)?$/;
 const GROUP_ANCHOR = /^review-group-([a-zA-Z0-9]+)$/;
+const INGEST_WARNING_CODE = "INGEST_WARNING" satisfies EngineWarningCode;
+const SIDECAR_CONFIRMED_CODES = new Set<string>([EXTRACTION_REVIEW_CODE, INGEST_WARNING_CODE]);
 
 function isRecordKind(value: string): value is RecordKind {
   return RECORD_KIND_SET.has(value);
@@ -160,16 +164,29 @@ export function buildReviewQueue({
 }: BuildReviewQueueParams): ReviewQueueData {
   const items: ReviewQueueItem[] = [];
   const blockingCodes = new Set<string>();
+  const engineBlockingCodes = new Set<string>();
   const reviewedSet = new Set(input.reviewedWarnings ?? []);
   const confirmedWarnings: ConfirmedWarningItem[] = [];
   const confirmedCodes = new Set<string>();
-  if (result && reviewedSet.size > 0) {
-    for (const warning of result.warnings) {
+  if (reviewedSet.size > 0) {
+    for (const warning of result?.warnings ?? []) {
       if (!reviewedSet.has(warning.code) || confirmedCodes.has(warning.code)) continue;
       const policy = warningReadinessPolicy(warning.code);
       if (policy?.disposition !== "confirmable") continue;
       confirmedCodes.add(warning.code);
       confirmedWarnings.push({ code: warning.code, label: policy.confirmedSummary ?? warning.message, message: warning.message });
+    }
+    for (const code of reviewedSet) {
+      if (!SIDECAR_CONFIRMED_CODES.has(code) || confirmedCodes.has(code)) continue;
+      const policy = warningReadinessPolicy(code);
+      if (policy?.disposition !== "confirmable") continue;
+      confirmedCodes.add(code);
+      confirmedWarnings.push({
+        code,
+        label: policy.confirmedSummary ?? code,
+        message: policy.manualStep ?? policy.confirmedSummary ?? code,
+        ...(code === INGEST_WARNING_CODE ? { canUnconfirm: false } : {}),
+      });
     }
   }
 
@@ -181,6 +198,7 @@ export function buildReviewQueue({
   if (engine) {
     for (const notice of engine.blocking) {
       blockingCodes.add(notice.code);
+      engineBlockingCodes.add(notice.code);
       const anchor = warningAnchor(notice.code, input, notice.target) ?? "review-section-manual";
       const sources = resolveQueueSources(records, anchor, input, notice.target);
       items.push({
@@ -197,13 +215,21 @@ export function buildReviewQueue({
   }
 
   if (readiness) {
+    const seenReadiness = new Set<string>();
+    const readinessCodeCounts = new Map<string, number>();
     for (const reason of readiness.reasons) {
-      if (blockingCodes.has(reason.code)) continue;
+      if (engineBlockingCodes.has(reason.code)) continue;
+      const key = `${reason.code}\u0000${reason.message}`;
+      if (seenReadiness.has(key)) continue;
+      seenReadiness.add(key);
       blockingCodes.add(reason.code);
-      const anchor = warningAnchor(reason.code, input, firstWarnings.get(reason.code)?.target) ?? "review-section-manual";
-      const sources = resolveQueueSources(records, anchor, input);
+      const count = readinessCodeCounts.get(reason.code) ?? 0;
+      readinessCodeCounts.set(reason.code, count + 1);
+      const target = firstWarnings.get(reason.code)?.target;
+      const anchor = warningAnchor(reason.code, input, target) ?? "review-section-manual";
+      const sources = resolveQueueSources(records, anchor, input, target);
       items.push({
-        id: `readiness-${reason.code}`,
+        id: count === 0 ? `readiness-${reason.code}` : `readiness-${reason.code}-${count}`,
         category: "blocking",
         severityLabel: "Blocking",
         code: reason.code,
@@ -285,8 +311,9 @@ export function buildReviewQueue({
   if (readiness) {
     for (const step of readiness.manualSteps) {
       if (blockingCodes.has(step.code)) continue;
-      const anchor = warningAnchor(step.code, input, firstWarnings.get(step.code)?.target) ?? "review-section-manual";
-      const sources = resolveQueueSources(records, anchor, input);
+      const target = firstWarnings.get(step.code)?.target;
+      const anchor = warningAnchor(step.code, input, target) ?? "review-section-manual";
+      const sources = resolveQueueSources(records, anchor, input, target);
       items.push({
         id: `manual-${step.code}`,
         category: "manual",

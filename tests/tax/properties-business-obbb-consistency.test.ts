@@ -132,7 +132,7 @@ describe("Group 4: statutory employee, passive/at-risk business losses, trader S
     };
     const schFLossRes = calculateReturn(schFLoss);
     expect(schFLossRes.warnings.find((w) => w.code === "BUSINESS_LOSS_LIMITATION_REQUIRED")?.target).toEqual({
-      section: "review-section-tech",
+      section: "review-section-json-fields",
     });
     expect(filingReadiness(schFLoss, schFLossRes).status).toBe("draft");
 

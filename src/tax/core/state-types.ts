@@ -55,6 +55,7 @@ export interface StateFederalScheduleAContext {
   secondHomeBoatOrRvQualifiedInterestCents: number;
   secondHomeBoatOrRvAverageBalanceCents: number;
   investmentInterestCents: number;
+  enteredCharitableCashCents?: number;
   charitableCashCents: number;
   charitableNonCashCents: number;
   charitableVolunteerMileageCents: number;

@@ -1,15 +1,15 @@
 import { type FormSource, fullYearUnless, type ResidencyMarker, state } from "../acroform-packet-source-kit.js";
 import { AL_FORM40_FIELDS, HI_N11_FIELDS } from "./al-hi-field-maps.js";
 import { AZ_140_FIELDS, CO_DR0104_FIELDS, IN_IT40_FIELDS } from "./co-az-md-in-field-maps.js";
-import { DE_PIT_RES_FIELDS, VT_IN111_FIELDS } from "./de-vt-field-maps.js";
+import { dePitResFieldsForYear, VT_IN111_FIELDS } from "./de-vt-field-maps.js";
 import { DC_D40_FIELDS, ID_40_FIELDS } from "./id-dc-mt-field-maps.js";
 import { GA_500_FIELDS, IL_1040_FIELDS, OH_IT1040_FIELDS, PA_40_FIELDS } from "./il-pa-oh-ga-mi-field-maps.js";
 import { KS_K40_FIELDS } from "./ks-k40-fields.js";
 import { KY_740_FIELDS, LA_IT540_FIELDS } from "./la-ky-or-field-maps.js";
 import { MD_502_FIELDS } from "./md-502-field-map.js";
 import { ME_1040ME_FIELDS } from "./me-mo-field-maps.js";
-import { MI_1040_FIELDS } from "./mi-year-amounts.js";
-import { MO_MO1040_FIELDS } from "./mo-field-map.js";
+import { MI_1040_FIELDS, mi1040FieldForYear } from "./mi-year-amounts.js";
+import { MO_MO1040_FIELDS, mo1040FieldForYear, mo1040FieldsForYear } from "./mo-field-map.js";
 import { MS_80105_FIELDS } from "./ms-field-map.js";
 import { MT_FORM2_FIELDS } from "./mt-form2-field-map.js";
 import { NC_D400_FIELDS } from "./nc-field-maps.js";
@@ -51,6 +51,13 @@ export const RESIDENCY_MARKERS = {
   vt_in111: { companion: "vt_in113" },
   nd_nd1: { companion: "nd_1nr" },
 } as const satisfies Record<string, ResidencyMarker>;
+
+function dePitResSourceForYear(taxYear: number): FormSource {
+  return state("DE", "de_pit_res", dePitResFieldsForYear(taxYear), [
+    ["1", "delawareAgi"],
+    ["21", "taxableIncome"],
+  ]);
+}
 
 export const STATE_FORM_SOURCES: readonly FormSource[] = [
   state("NC", "nc_d400", NC_D400_FIELDS, [
@@ -247,10 +254,7 @@ export const STATE_FORM_SOURCES: readonly FormSource[] = [
     { residency: fullYearUnless(RESIDENCY_MARKERS.dc_d40) },
   ),
   state("MT", "mt_form2", MT_FORM2_FIELDS, [["TI", "taxableIncome"]], { residency: fullYearUnless(RESIDENCY_MARKERS.mt_form2) }),
-  state("DE", "de_pit_res", DE_PIT_RES_FIELDS, [
-    ["1", "delawareAgi"],
-    ["21", "taxableIncome"],
-  ]),
+  dePitResSourceForYear(2025),
   state("VT", "vt_in111", VT_IN111_FIELDS, [["7", "taxableIncome"]], { residency: fullYearUnless(RESIDENCY_MARKERS.vt_in111) }),
   state("MS", "ms_80105", MS_80105_FIELDS, [
     ["5", "taxableTaxpayer", "taxableSpouse"],
@@ -325,6 +329,31 @@ export function applyStateFields2026(entry: FormSource, taxYear: number): FormSo
   return entry;
 }
 
+export function applyMo1040FieldsForYear(entry: FormSource, taxYear: number): FormSource {
+  if (entry.key !== "mo_1040" || taxYear !== 2026) return entry;
+  const rename = (field: string) => mo1040FieldForYear(field, taxYear);
+  return {
+    ...entry,
+    signature: Object.values(mo1040FieldsForYear(taxYear)),
+    lines: entry.lines.map((line) => ({ ...line, field: rename(line.field), addends: line.addends.map(rename) })),
+  };
+}
+
+export function applyMi1040Fields2026(entry: FormSource): FormSource {
+  if (entry.key !== "mi_1040") return entry;
+  const rename = (field: string) => mi1040FieldForYear(field, 2026);
+  return {
+    ...entry,
+    signature: entry.signature.map(rename),
+    lines: entry.lines.map((line) => ({ ...line, field: rename(line.field), addends: line.addends.map(rename) })),
+  };
+}
+
 export function stateFormSourcesForYear(taxYear: number): readonly FormSource[] {
-  return taxYear < 2026 ? STATE_FORM_SOURCES : STATE_FORM_SOURCES.map((entry) => applyStateFields2026(entry, taxYear));
+  if (taxYear < 2026) return STATE_FORM_SOURCES;
+  return STATE_FORM_SOURCES.map((entry) => {
+    if (entry.key === "de_pit_res") return dePitResSourceForYear(taxYear);
+    const renamed = applyStateFields2026(taxYear === 2026 ? applyMi1040Fields2026(entry) : entry, taxYear);
+    return applyMo1040FieldsForYear(renamed, taxYear);
+  });
 }

@@ -12,7 +12,11 @@
     "MT": { "fullYear": "Form 2", "partYear": "Form 2 (Schedule II)", "nonresident": "Form 2 (Schedule II)" },
     "AR": { "fullYear": "AR1000F", "partYear": "AR1000NR", "nonresident": "AR1000NR" },
     "GA": { "fullYear": "Form 500", "partYear": "Form 500 (Schedule 3)", "nonresident": "Form 500 (Schedule 3)" },
+    "DE": { "fullYear": "PIT-RES", "partYear": "PIT-NON", "nonresident": "PIT-NON" },
     "OH": { "fullYear": "IT 1040", "partYear": "IT 1040 + Schedule IT NRC", "nonresident": "IT 1040 + Schedule IT NRC" },
+    "MO": { "fullYear": "MO-1040", "partYear": "MO-1040 + MO-NRI", "nonresident": "MO-1040 + MO-NRI" },
+    "MI": { "fullYear": "MI-1040", "partYear": "MI-1040 + Schedule NR", "nonresident": "MI-1040 + Schedule NR" },
+    "IA": { "fullYear": "IA 1040", "partYear": "IA 1040 + IA 126", "nonresident": "IA 1040 + IA 126" },
     "NE": { "fullYear": "1040N", "partYear": "1040N + Schedule III", "nonresident": "1040N + Schedule III" }
   },
   "federal": {
@@ -103,8 +107,16 @@
       "ar_ar1000f": "AR",
       "ar_ar1000nr": "AR",
       "ga_500": "GA",
+      "de_pit_res": "DE",
+      "de_200_02": "DE",
       "oh_it1040": "OH",
       "oh_itnrc": "OH",
+      "mo_1040": "MO",
+      "mo_nri": "MO",
+      "mi_1040": "MI",
+      "mi_schnr": "MI",
+      "ia_1040": "IA",
+      "ia_126": "IA",
       "ne_1040n": "NE",
       "ne_1040n_sch3": "NE"
     },
@@ -112,7 +124,8 @@
     "amendment": {
       "az_140x": "AZ",
       "wi_schedule_ar": "WI",
-      "ga_500x": "GA"
+      "ga_500x": "GA",
+      "ia_102": "IA"
     },
     "packetSources": {
       "fullYear": [
@@ -126,7 +139,10 @@
         "mt_form2",
         "ar_ar1000f",
         "ga_500",
+        "de_pit_res",
         "oh_it1040",
+        "mo_1040",
+        "mi_1040",
         "ne_1040n"
       ],
       "residency": [
@@ -145,8 +161,15 @@
         "mt_form2",
         "ar_ar1000nr",
         "ga_500",
+        "de_200_02",
         "oh_it1040",
         "oh_itnrc",
+        "mo_1040",
+        "mo_nri",
+        "mi_1040",
+        "mi_schnr",
+        "ia_1040",
+        "ia_126",
         "ne_1040n",
         "ne_1040n_sch3"
       ]
@@ -706,6 +729,20 @@
       "url": "https://portal.dor.ga.gov/FillableFormsV2/webpdf/examples/2026GA500X.pdf",
       "sha256": "cd49bef86c557adcd1e6fb0893009f911e48d597156f0767af4f918dc2c92f9b"
     },
+    "de_pit_res": {
+      "file": "states/de_pit_res.pdf",
+      "jurisdiction": "DE",
+      "category": "state_official",
+      "url": "https://revenuefiles.delaware.gov/2026/PITForms_Instructions/PIT-RES_2026-01_PaperInteractiveIPM.pdf",
+      "sha256": "0e45a8eb57215a80e543665576175468352065e8bd2f3d6897694ce888e63ead"
+    },
+    "de_200_02": {
+      "file": "states/de_200_02.pdf",
+      "jurisdiction": "DE",
+      "category": "state_official",
+      "url": "https://revenuefiles.delaware.gov/2026/PITForms_Instructions/PIT-NON_2026-01_PaperInteractiveIPM.pdf",
+      "sha256": "08e29aa378565e019bbbd4e12a76efbd1afa83f2bceef725a32501a5238c2caa"
+    },
     "oh_it1040": {
       "file": "states/oh_it1040.pdf",
       "jurisdiction": "OH",
@@ -719,6 +756,55 @@
       "category": "state_official",
       "url": "https://forms.tax.ohio.gov/forms/ohio_individual/individual/2026/itnrc-fi.pdf",
       "sha256": "0e1e0ac26495d4faa2c3222575e7e4ff93c390166e23a3d3ca951080ea219beb"
+    },
+    "mo_1040": {
+      "file": "states/mo_1040.pdf",
+      "jurisdiction": "MO",
+      "category": "state_official",
+      "url": "https://dor.mo.gov/forms/MO-1040%20Print%20Only_2026.pdf",
+      "sha256": "7b2c4d809c956c9e0355e8d0fad033a5b647356ac72f55ddba9482d5581ec035"
+    },
+    "mo_nri": {
+      "file": "states/mo_nri.pdf",
+      "jurisdiction": "MO",
+      "category": "state_official",
+      "url": "https://dor.mo.gov/forms/MO-NRI_2026.pdf",
+      "sha256": "d9e3911315be4cef7c64ea6643cdff4079ad4fea07307965a129c298975ac5c5"
+    },
+    "mi_1040": {
+      "file": "states/mi_1040.pdf",
+      "jurisdiction": "MI",
+      "category": "state_official",
+      "url": "https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/MI-1040.pdf",
+      "sha256": "8c4da4856bb0c64028d681f7a2394f9dcbda450af1c883fc806355aaa9dab5a1"
+    },
+    "mi_schnr": {
+      "file": "states/mi_schnr.pdf",
+      "jurisdiction": "MI",
+      "category": "state_official",
+      "url": "https://www.michigan.gov/taxes/-/media/Project/Websites/taxes/Forms/IIT/TY2026/Schedule-NR.pdf",
+      "sha256": "337149e40940e30f955e34fc050ca40c2e38f45d20e47c02285be65c9291e573"
+    },
+    "ia_1040": {
+      "file": "states/ia_1040.pdf",
+      "jurisdiction": "IA",
+      "category": "state_official",
+      "url": "https://revenue.iowa.gov/media/4642/download?inline=",
+      "sha256": "25e5d3137d2e9eab4cbcf6f5c3119323b274288fcd46641db244d22d11d19042"
+    },
+    "ia_126": {
+      "file": "states/ia_126.pdf",
+      "jurisdiction": "IA",
+      "category": "state_official",
+      "url": "https://revenue.iowa.gov/media/4645/download?inline=",
+      "sha256": "4a74b3ff0e6ff3b95cc5e182ddfcb14a4037422dcc8ed704b082784d91a1e72b"
+    },
+    "ia_102": {
+      "file": "states/ia_102.pdf",
+      "jurisdiction": "IA",
+      "category": "state_amendment",
+      "url": "https://revenue.iowa.gov/media/2785/download?inline=",
+      "sha256": "da8702e92f4870d53166ef6b8eadfe210b9407d36c6a9456a524027a054a077f"
     },
     "ne_1040n": {
       "file": "states/ne_1040n.pdf",
