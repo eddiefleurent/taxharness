@@ -233,6 +233,7 @@ def schedule_k1_expected(case: dict) -> dict:
         "gross": [v[f"g{i}"] for i in range(CATEGORIES)],
         "afterBasis": [v[f"b{i}"] for i in range(CATEGORIES)],
         "afterAtRisk": [v[f"a{i}"] for i in range(CATEGORIES)],
+        "directAfterAtRisk": [v[f"a{i}"] for i in range(CATEGORIES)],
         "priorUsed": v["priorUsed"],
         "legacy": [max(0, v["passive"]), max(0, -v["passive"]), max(0, v["nonpassive"]), max(0, -v["nonpassive"]), v["s179"]],
         "capital": [v["short"], v["long"], case.get("f4797", 0) + v["s1231"]],

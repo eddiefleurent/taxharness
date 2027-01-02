@@ -91,6 +91,7 @@ export type DocState = {
   pathDigest: string | null;
   contentHashes?: Partial<Record<SubmittedFormKind, string>>;
   extracted: object[];
+  legacyCryptoReplayLots?: WeakSet<object>;
   counts: Record<string, number>;
   findings: Finding[];
   nativeRowIndexes?: Map<string, number[]>;
