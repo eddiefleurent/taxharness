@@ -117,6 +117,15 @@ export function parseCapitalRows(rows: string[][], broker: string, filename = ""
     rows.forEach(acquisitions.onRow);
     const parsed = acquisitions.finalize();
     if (parsed) return parsed;
+    const processor = createCsvSectionProcessor(broker, filename, options, isCapitalOr1099DaHeaderRow, parseCapitalLotRow, prescan);
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (row) processor.onRow(row, i);
+    }
+    const income = processor.finalize();
+    if ((income.form1099Ints?.length ?? 0) > 0 || (income.form1099Divs?.length ?? 0) > 0 || processor.hasRecognizedIncome()) {
+      return income;
+    }
     throw new Error(`${kind} missing required columns (description, proceeds, cost basis)`);
   }
 

@@ -19,6 +19,10 @@ const BOX3_COLS =
   "nondividenddist nondividenddistributions nondivdist returnofcapital box3nondividenddistributions 3nondividenddistributions box3".split(
     " ",
   );
+const INT_BOX3_COLS =
+  "intusbonds ustreasuryinterest ussavingsbondsandtreasuryinterest ussavingsbondstreasuryinterest interestonussavingsbondsandtreasuryobligations interestonussavingsbondsandtreasobligations interestonussavingsbondstreasuryobligations interestonussavingsbondstreasobligations ussavingsbondsandtreasuryobligations ussavingsbondsandtreasobligations ussavingsbondstreasuryobligations savingsbondsandtreasuryinterest savingsbondsandtreasuryobligations ustreasuryobligations treasuryinterest treasuryobligations box3ussavingsbondsandtreasuryinterest 3ussavingsbondsandtreasuryinterest box3ussavingsbondstreasuryinterest 3ussavingsbondstreasuryinterest box3interestonussavingsbondsandtreasuryobligations 3interestonussavingsbondsandtreasuryobligations box3interestonussavingsbondsandtreasobligations 3interestonussavingsbondsandtreasobligations box3interestonussavingsbondstreasuryobligations 3interestonussavingsbondstreasuryobligations box3ussavingsbondsandtreasuryobligations 3ussavingsbondsandtreasuryobligations box3ustreasuryinterest 3ustreasuryinterest box3ustreasuryobligations 3ustreasuryobligations box3treasuryinterest 3treasuryinterest box3intusbonds 3intusbonds box3".split(
+    " ",
+  );
 const STATE_WH_COLS = "statetaxwh statetaxwithheld stateincometaxwithheld statewithholding statetaxwh1 statetaxwithheld1".split(" ");
 const DIV_STATE_WH_COLS = [...STATE_WH_COLS, "box16statetaxwithheld", "16statetaxwithheld"];
 const INT_STATE_WH_COLS = [...STATE_WH_COLS, "box17statetaxwithheld", "17statetaxwithheld"];
@@ -149,7 +153,7 @@ export function resolveConsolidatedIntColumns(headers: readonly string[], tagged
     ...resolveIdentityColumns(headerIndex, mappedIndices),
     box1: mapCol("intincome", "interestincome", "taxableinterest", "1interestincome", "box1interestincome"),
     box2: mapCol("earlywithdrawalpenalty", "earlywdpenalty"),
-    box3: mapCol("intusbonds", "ustreasuryinterest"),
+    box3: resolveMappedIndex(headerIndex, mappedIndices, INT_BOX3_COLS),
     box4: mapCol("fedtaxwh", "federalincometaxwithheld"),
     box6: mapCol("fortaxpd", "foreigntaxpaid", "box6foreigntaxpaid", "6foreigntaxpaid", "box6"),
     box8: mapCol("taxexpmtint", "taxexemptinterest"),

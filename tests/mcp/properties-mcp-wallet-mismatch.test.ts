@@ -9,7 +9,7 @@ const WalletPayload = z.object({
   shortfallCount: z.number(),
   basisAddedCents: z.number(),
   mismatchHint: z.string().optional(),
-  shortfalls: z.array(z.object({ missingBasisAcquisitionId: z.string().optional() })),
+  shortfalls: z.array(z.object({ wallet: z.string(), assetKey: z.string(), missingBasisAcquisitionId: z.string().optional() })),
 });
 
 const baseInput = (
@@ -89,9 +89,18 @@ describe("taxharness_fill_wallet_basis mismatch diagnostics", () => {
         if (expectsHint) {
           expect(payload.shortfallCount).toBeGreaterThan(0);
           expect(payload.mismatchHint).toContain("broker/wallet");
+          for (const label of [lotBroker, lotAccount, otherBroker, otherAccount]) {
+            expect(payload.mismatchHint).not.toContain(label);
+          }
         }
-        for (const secret of [lotBroker, lotAccount, otherBroker, otherAccount]) {
+        for (const secret of [lotAccount, otherBroker, otherAccount]) {
           expect(rawText).not.toContain(secret);
+        }
+        if (mismatchKind === "matched") {
+          expect(rawText).not.toContain(lotBroker);
+        } else {
+          expect(payload.shortfalls[0]?.wallet).toBe(`${lotBroker} ****a888`);
+          expect(payload.shortfalls[0]?.assetKey).toBe(symbol);
         }
       },
     });

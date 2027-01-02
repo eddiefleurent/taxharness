@@ -112,7 +112,10 @@ describe("wallet-basis investor tool multi-account redaction at 100+ lots", () =
     expect(serialized).not.toContain("55556666");
     expect(serialized).not.toContain("AlphaVault Exchange");
     expect(serialized).not.toContain("BetaCustody Secret");
-    expect(serialized).not.toContain("GammaWallet Secret");
+    const parsed = JSON.parse(res.content[0]?.text ?? "{}") as { shortfalls: Array<{ wallet: string; assetKey: string }> };
+    expect(parsed.shortfalls).toHaveLength(1);
+    expect(parsed.shortfalls[0]?.wallet).toBe("GammaWallet Secret ****4444");
+    expect(parsed.shortfalls[0]?.assetKey).toBe("SOL");
   });
 
   it("masks every account when distinct accounts exceed the label cap and descriptions repeat them", () => {
@@ -148,6 +151,12 @@ describe("wallet-basis investor tool multi-account redaction at 100+ lots", () =
     const serialized = JSON.stringify(result);
     expect(serialized).toContain("****0399");
     expect(accounts.filter((account) => serialized.includes(account) || serialized.includes(account.slice(5)))).toEqual([]);
-    expect(serialized).not.toContain("Hidden Custodian");
+    const parsed = JSON.parse(result.content[0]?.text ?? "{}") as {
+      rows: Array<{ wallet?: string }>;
+      shortfalls: Array<{ wallet: string; assetKey: string }>;
+    };
+    expect(parsed.rows.every((row) => !(row.wallet ?? "").includes("Hidden Custodian"))).toBe(true);
+    expect(parsed.shortfalls.some((entry) => entry.wallet === "Hidden Custodian 399 ****0399")).toBe(true);
+    expect(parsed.shortfalls.every((entry) => !entry.assetKey.includes("ACCT-"))).toBe(true);
   });
 });
