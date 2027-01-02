@@ -57,13 +57,11 @@ export function enteredStateEstimatedPaymentEntries(
         cents: legacyCents,
       });
     }
-  } else if ((explicit ?? 0) > 0) {
-    entries.push({
-      key: "estimated",
-      label: "State estimated payments entered",
-      source: "input.stateEstimatedPaymentsCents",
-      cents: explicit ?? 0,
-    });
+  } else {
+    const cents = explicit ?? 0;
+    if (cents > 0) {
+      entries.push({ key: "estimated", label: "State estimated payments entered", source: "input.stateEstimatedPaymentsCents", cents });
+    }
   }
   if (COMBINED_ESTIMATED_PAYMENT_STATES.has(code)) {
     const priorCents = input.statePriorYearAppliedCents?.[code] ?? 0;
@@ -189,13 +187,14 @@ function unusedStatePaymentAdjustmentWarnings(
     ["stateUseTaxCents", input.stateUseTaxCents, SUPPORTED_USE_TAX_MAP_STATES],
   ];
   for (const [field, map, supported] of specs) {
-    for (const [code, cents] of Object.entries(map ?? {})) {
-      if ((cents ?? 0) <= 0) continue;
+    for (const [code, enteredCents] of Object.entries(map ?? {})) {
+      const cents = enteredCents ?? 0;
+      if (cents <= 0) continue;
       const isActive = active.has(code);
       if (isActive && supported.has(code)) continue;
       warnings.push({
         code: "STATE_PAYMENT_ADJUSTMENT_NOT_APPLIED",
-        message: unappliedPaymentAdjustmentMessage(field, code, cents ?? 0, isActive),
+        message: unappliedPaymentAdjustmentMessage(field, code, cents, isActive),
         target: { section: "review-section-json-fields" },
       });
     }
@@ -214,7 +213,7 @@ function stateOmittedFromPartYearWarnings(
     input.filingStatus ?? "mfj",
     input.qualifyingSurvivingSpouse === true,
   ).includesSpouseWages;
-  const hasEvidence = input.w2s.some((w2) => (includesSpouse || w2.owner !== "spouse") && w2.state === input.state);
+  const hasEvidence = input.w2s.some((w2) => (includesSpouse || w2.owner !== "spouse") && w2.state.trim().toUpperCase() === input.state);
   if (!hasEvidence) return [];
   return [
     {
