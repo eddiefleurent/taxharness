@@ -351,6 +351,15 @@ def prove_form_1116_baskets(prove, expect_counterexample) -> None:
         "form-1116-baskets allowing direct credit despite prior FTC carryforward",
         [dom_c, d_paid > 0, d_cap > 0, bad_direct["allowedCents"] > 0],
     )
+    sll_loss, pos_g, pos_b = Ints("bsll_loss bpos_g bpos_b")
+    sll_alloc, sll_c = _alloc_prop_exact_z3(_min2(sll_loss, pos_g + pos_b), [pos_g, pos_b], "cents", [(q0, r0), (q1, r1)])
+    prove(
+        "form-1116-baskets Line 16 SLL cross-basket loss conserves net foreign taxable income",
+        [sll_loss >= 0, pos_g >= 0, pos_b >= 0, sll_c, Not(And(
+            sll_alloc[0] + sll_alloc[1] == _min2(sll_loss, pos_g + pos_b),
+            (pos_g - sll_alloc[0]) + (pos_b - sll_alloc[1]) == _max0(pos_g + pos_b - sll_loss),
+        ))],
+    )
 
 
 def prove_form_1116_part_one(prove, expect_counterexample) -> None:

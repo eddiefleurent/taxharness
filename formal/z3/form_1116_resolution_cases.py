@@ -247,12 +247,101 @@ def _part_one_specs() -> list[dict]:
     return [{"businessDeductions": 0, "netOnly": [], "input": {}, **spec} for spec in specs]
 
 
+def _line16_cases() -> list[dict]:
+    def b(adj, exp=0, ded=0, l4a=0, l4b=0, wti=10_000_000, reg=2_000_000, paid=500_000, prior=100_000):
+        return {"adjusted": adj, "expenses": exp, "deduction": ded, "line4a": l4a, "line4b": l4b, "wti": wti, "regTax": reg, "paid": paid, "prior": prior}
+
+    rows = []
+    for mode in ROUNDING_MODES:
+        rows += [
+            {"kind": "line16", "mode": mode, "year": 2025, "status": "single", "baskets": {"passive": b(100_000, 400_051), "general": b(600_051), "foreignBranch": b(400_049), "section951a": b(200_000, 0, 0, 0, 0, 10_000_000, 2_000_000, 300_000, 0)}, "accounts": None},
+            {"kind": "line16", "mode": mode, "year": 2025, "status": "single", "baskets": {"passive": b(100_000, 900_000, 10_000, 5_000, 3_000), "general": b(300_000)}, "accounts": {"usSourceTaxableIncomeCents": 1_000_000, "priorOflByBasket": {"general": 200_000, "passive": -50}, "oflRecapturePercent": 49}},
+            {"kind": "line16", "mode": mode, "year": 2025, "status": "single", "baskets": {"general": b(200_000)}, "accounts": {"priorOflByBasket": {"general": 200_000}, "oflRecapturePercent": 49}},
+            {"kind": "line16", "mode": mode, "year": 2025, "status": "single", "baskets": {"passive": b(200_000), "general": b(800_000), "foreignBranch": b(500_000), "section951a": b(300_000)}, "accounts": {
+                "usSourceTaxableIncomeCents": 400_000,
+                "priorSllMatrix": {"passive": {"general": 80_000}, "general": {"general": 999_999, "passive": 300_000, "foreignBranch": 200_051, "section951a": -10}, "foreignBranch": {"passive": 100_000}},
+                "priorOflByBasket": {"general": 400_000, "foreignBranch": 150_000, "section951a": 50_000}, "oflRecapturePercent": 50,
+                "priorOdlByBasket": {"passive": 200_000, "general": 300_000}, "odlRecapturePercent": 120,
+            }},
+            {"kind": "line16", "mode": mode, "year": 2025, "status": "single", "baskets": {"passive": b(500_000), "general": b(400_000)}, "accounts": {"usSourceTaxableIncomeCents": -300_000, "priorOflByBasket": {"general": 50_000}, "oflRecapturePercent": 100, "odlRecapturePercent": 49}},
+            {"kind": "line16", "mode": mode, "year": 2025, "status": "single", "baskets": {"passive": b(100, 500), "general": b(100, 0, 0, 0, 0, 1, 100, 100, 0)}, "accounts": {"usSourceTaxableIncomeCents": -100, "priorOdlByBasket": {"general": 100}, "odlRecapturePercent": 100}},
+            {"kind": "line16", "mode": mode, "year": 2025, "status": "single", "baskets": {"passive": b(100, 500), "general": b(200_000)}, "accounts": {"priorOflByBasket": {"general": 150_000}, "priorOdlByBasket": {"general": 100}, "odlRecapturePercent": 100}},
+            {"kind": "line16", "mode": mode, "year": 2025, "status": "single", "baskets": {"passive": b(200_000, 0, 0, 0, 0, 0, 100_000), "general": b(1, 0, 0, 0, 0, 1, 100, 100, 0), "foreignBranch": b(0, 0, 0, 0, 0, 100_000, 50_000)}, "accounts": {"usSourceTaxableIncomeCents": 100_000, "priorOdlByBasket": {"general": 100_000}}},
+        ]
+    return rows
+
+
+def _section911_cases() -> list[dict]:
+    base = {"genGross": 12_000_051, "genExp": 500_049, "genTax": 2_000_000, "branchGross": 9_000_049, "branchExp": 300_051, "branchTax": 1_800_000,
+            "genEarned": 10_000_000, "branchEarned": 8_000_000, "housingExcl": 1_500_000, "feie": 13_000_000, "disallowedDed": 600_000, "housingDed": 900_000, "taxOnEarned": 3_000_000}
+    rows = []
+    for mode in ROUNDING_MODES:
+        rows += [
+            {"kind": "section911Branch", "mode": mode, "year": 2025, "status": "single", "inputs": {**base, "genSe": 2_000_000, "branchSe": 8_000_000}},
+            {"kind": "section911Branch", "mode": mode, "year": 2025, "status": "single", "inputs": {**base, "genSe": None, "branchSe": None, "housingExcl": 12_000_000, "disallowedDed": 900_000, "taxOnEarned": None}},
+            {"kind": "section911Branch", "mode": mode, "year": 2025, "status": "single", "inputs": {**base, "genEarned": 0, "branchEarned": 0, "genTax": 100, "branchTax": 100, "taxOnEarned": 100_000, "genSe": 0, "branchSe": 0}},
+            {"kind": "section911Branch", "mode": mode, "year": 2025, "status": "single", "inputs": {**base, "genEarned": 1, "branchEarned": 0, "feie": 1, "housingExcl": 0, "genTax": 100, "branchTax": 0, "taxOnEarned": 100, "genSe": 0, "branchSe": 0}},
+            {"kind": "section911Branch", "mode": mode, "year": 2025, "status": "single", "inputs": {**base, "genGross": -50, "genExp": -10, "genTax": 10_000, "branchTax": 10_000, "taxOnEarned": 5_000_000, "genSe": -10, "branchSe": 500_000}},
+        ]
+    return rows
+
+
+def _amt_carryover_cases() -> list[dict]:
+    vintages = [["passive", 2014, 10_000], ["passive", 2020, 40_000], ["general", 2022, 30_000], ["foreign_branch", 2023, 20_000]]
+    rows = []
+    for mode in ROUNDING_MODES:
+        rows += [
+            {"kind": "amtCarryover", "mode": mode, "year": 2025, "status": "single", "inputs": {
+                "passive": {"foreignTaxPaidCents": 50_051, "amtAllowedCreditCents": 30_000},
+                "general": {"foreignTaxPaidCents": 40_000, "amtAllowedCreditCents": 60_000},
+                "foreignBranch": {"foreignTaxPaidCents": 25_000, "amtAllowedCreditCents": 25_000},
+                "section951a": {"foreignTaxPaidCents": 15_000, "amtAllowedCreditCents": 10_000},
+                "amtVintages": vintages,
+            }},
+            {"kind": "amtCarryover", "mode": mode, "year": 2025, "status": "single", "inputs": {
+                "passive": {"foreignTaxPaidCents": 1, "amtAllowedCreditCents": 0},
+                "section951a": {"foreignTaxPaidCents": 1, "amtAllowedCreditCents": 0},
+            }},
+            {"kind": "amtCarryover", "mode": mode, "year": 2025, "status": "single", "inputs": {
+                "passive": {"foreignTaxPaidCents": 10_000, "amtAllowedCreditCents": 50_000, "priorAmtCarryforwardCents": 5_000},
+                "section951a": {"foreignTaxPaidCents": 0, "amtAllowedCreditCents": 0},
+            }},
+            {"kind": "amtCarryover", "mode": mode, "year": 2025, "status": "single", "inputs": {
+                "general": {"foreignTaxPaidCents": 10_000, "amtAllowedCreditCents": 10_000},
+                "section951a": {"foreignTaxPaidCents": 100, "amtAllowedCreditCents": -50},
+            }},
+            {"kind": "amtCarryover", "mode": mode, "year": 2025, "status": "single", "inputs": {"general": {"foreignTaxPaidCents": 10_000, "amtAllowedCreditCents": 10_000}}},
+        ]
+    return rows
+
+
 def form_1116_resolution_sync_cases() -> list[dict]:
     specs = [*_routing_specs(), *_amount_specs(), *_cap_specs(), *_vintage_specs(), *_carryback_specs(), *_gain_specs()]
     assets = {"foreignPassiveAssetsCents": 10, "foreignGeneralAssetsCents": 20, "worldwideTotalAssetsCents": 100}
     specs.extend({"input": {**assets, **fields}, "ctx": {"foreignTaxPaidCents": 80_000,
                   "itemizedInterest": {"mortgageInterestCents": 200_000, "investmentInterestCents": 0}}}
                  for fields in ({"foreignPassiveIncomeCents": 2_000_000}, _MIXED, {**_MIXED, "foreignBranchIncomeCents": 1_500_051}))
+    f2555 = {"foreignEarnedIncomeExclusionCents": 13_000_000, "foreignHousingExclusionCents": 500_000, "foreignHousingDeductionCents": 1_200_000, "disallowedDeductionsCents": 200_000}
+    fei_se = [{"owner": "primary", "qualifyingTest": "bona_fide_residence", "qualifyingDays": 365, "foreignEarnedWagesCents": 0, "foreignSelfEmploymentIncomeCents": 18_000_000, "foreignTaxOnEarnedIncomeCents": 3_000_000}]
+    fei_one = [{"owner": "primary", "qualifyingTest": "bona_fide_residence", "qualifyingDays": 365, "foreignEarnedWagesCents": 0, "foreignSelfEmploymentIncomeCents": 1, "foreignTaxOnEarnedIncomeCents": 100}]
+    fei_mix = [
+        {"owner": "primary", "qualifyingTest": "bona_fide_residence", "qualifyingDays": 365, "foreignEarnedWagesCents": 8_000_000, "foreignSelfEmploymentIncomeCents": 10_000_000, "foreignTaxOnEarnedIncomeCents": 2_000_000},
+        {"owner": "spouse", "qualifyingTest": "bona_fide_residence", "qualifyingDays": 365, "foreignEarnedWagesCents": 0, "foreignSelfEmploymentIncomeCents": 4_000_000, "foreignTaxOnEarnedIncomeCents": 500_000},
+    ]
+    fei_wages_only = [{"owner": "primary", "qualifyingTest": "bona_fide_residence", "qualifyingDays": 365, "foreignEarnedWagesCents": 16_000_000, "foreignSelfEmploymentIncomeCents": 0, "foreignTaxOnEarnedIncomeCents": 1_000_000}]
+    specs += [
+        {"input": {"foreignPassiveIncomeCents": 100_000, "foreignPassiveExpensesCents": 400_000, "foreignGeneralIncomeCents": 900_000, "foreignGeneralTaxPaidCents": 200_000}, "ctx": {"foreignTaxPaidCents": 50_000}, "line16Accounts": {"usSourceTaxableIncomeCents": 500_000}},
+        {"input": {"foreignPassiveIncomeCents": 100_000, "foreignPassiveExpensesCents": 400_000, "foreignGeneralIncomeCents": 900_000, "foreignGeneralTaxPaidCents": 200_000, "foreignBranchIncomeCents": 600_000, "foreignBranchTaxPaidCents": 150_000}, "ctx": {"foreignTaxPaidCents": 50_000}, "line16Accounts": {"priorOflByBasket": {"general": 100_000}}},
+        {"input": {"foreignBranchIncomeCents": 18_000_000, "foreignBranchTaxPaidCents": 3_000_000, "form2555": f2555, "foreignEarnedIncome": fei_se}},
+        {"input": {"foreignBranchIncomeCents": 18_000_000, "foreignBranchTaxPaidCents": 3_000_000, "foreignGeneralTaxPaidCents": 50_000, "form2555": f2555, "foreignEarnedIncome": fei_se}},
+        {"input": {"foreignBranchIncomeCents": 1, "foreignBranchTaxPaidCents": 100, "form2555": {"foreignEarnedIncomeExclusionCents": 1, "foreignHousingExclusionCents": 0, "foreignHousingDeductionCents": 0, "disallowedDeductionsCents": 0}, "foreignEarnedIncome": fei_one}},
+        {"input": {"foreignBranchIncomeCents": 5_000_000, "foreignBranchTaxPaidCents": 100_000, "foreignEarnedIncome": fei_se}},
+        {"input": {"foreignBranchIncomeCents": 5_000_000, "foreignBranchTaxPaidCents": 100_000, "form2555": f2555}},
+        {"input": {"foreignGeneralIncomeCents": 10_000_000, "foreignGeneralTaxPaidCents": 1_000_000, "foreignBranchIncomeCents": 10_000_000, "foreignBranchTaxPaidCents": 1_500_000, "form2555": f2555, "foreignEarnedIncome": fei_mix}},
+        {"input": {"foreignGeneralIncomeCents": 16_000_000, "foreignGeneralTaxPaidCents": 1_000_000, "foreignBranchIncomeCents": 3_000_000, "foreignBranchTaxPaidCents": 500_000, "form2555": f2555, "foreignEarnedIncome": fei_wages_only}},
+        {"input": {"foreignBranchIncomeCents": 0, "foreignBranchTaxPaidCents": 100_000, "form2555": f2555, "foreignEarnedIncome": fei_se}},
+        {"input": {"foreignBranchIncomeCents": 5_000_000, "foreignBranchTaxPaidCents": 100_000, "form2555": f2555, "foreignEarnedIncome": []}},
+    ]
     cases = [
         {"kind": "resolve", "mode": mode, "year": 2025, "status": "single", **spec, "ctx": {**_CTX, **spec.get("ctx", {})}}
         for mode in ROUNDING_MODES for spec in specs
@@ -261,5 +350,10 @@ def form_1116_resolution_sync_cases() -> list[dict]:
         {"kind": "resolve", "mode": "cents", "year": 2025, "status": "mfj", "withoutParams": bare, **spec, "ctx": {**_CTX, **spec.get("ctx", {})}}
         for spec in _routing_specs()[:28] for bare in (False, True)
     ]
+    joint += [
+        {"kind": "resolve", "mode": "cents", "year": 2025, "status": "mfj", "withoutParams": bare, "input": {"foreignBranchIncomeCents": 10_000_000, "foreignBranchTaxPaidCents": 1_500_000, "form2555": f2555, "foreignEarnedIncome": fei_mix}, "ctx": _CTX}
+        for bare in (False, True)
+    ]
     joint.append({"kind": "untaxed", "mode": "cents", "year": 2025, "status": "single", "incomes": [70_000, 60_000, 50_000], "gross": 900_000})
-    return cases + joint + [{"kind": "partOne", "mode": "cents", "year": 2025, "status": "single", **spec} for spec in _part_one_specs()]
+    joint.append({"kind": "untaxed", "mode": "cents", "year": 2025, "status": "single", "incomes": [70_000, 60_000, 50_000], "gross": 900_000, "amtCarryover": {"general": {"foreignTaxPaidCents": 40_000, "amtAllowedCreditCents": 15_000}}})
+    return cases + joint + [{"kind": "partOne", "mode": "cents", "year": 2025, "status": "single", **spec} for spec in _part_one_specs()] + _line16_cases() + _section911_cases() + _amt_carryover_cases()

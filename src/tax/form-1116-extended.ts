@@ -18,8 +18,151 @@ import {
   line18TaxableIncomeCents,
 } from "./foreign-tax-credit.js";
 import { buildBasketInterestInputs, type Form1116InterestInputs } from "./form-1116-interest.js";
-import type { basketVintages } from "./form-1116-vintages.js";
+import type {
+  basketVintages,
+  Form1116BasketKey,
+  Section911BranchAllocationInputs,
+  Section911BranchAllocationResult,
+} from "./form-1116-vintages.js";
 import { buildForm1116BasketResolution, passiveBasketWarnings } from "./form-1116-warnings.js";
+
+type BasketMap = Partial<Record<Form1116BasketKey, Form1116PassiveResult>>;
+
+export function allocateSection911AcrossGeneralAndBranch(
+  inputs: Section911BranchAllocationInputs,
+  math: LineMath,
+): Section911BranchAllocationResult {
+  const nonNeg = (cents: number) => math.line(Math.max(0, cents));
+  const split = (total: number, w0: number, w1: number) => allocateProportionallyExact(total, [w0, w1], math.roundRational);
+  const cat = (gross: number, expenses: number, excl: number, disallowedDed: number, housingDed: number): Form1116CategoryIncome => ({
+    foreignIncomeCents: Math.max(0, sumSafeCents([gross, Math.max(0, sumSafeCents([disallowedDed, -expenses])), -excl])),
+    relatedExpensesCents: sumSafeCents([Math.max(0, sumSafeCents([expenses, -disallowedDed])), housingDed]),
+    grossForeignIncomeCents: gross,
+  });
+  const genGross = nonNeg(inputs.generalGrossCents);
+  const genExp = nonNeg(inputs.generalExpensesCents);
+  const genTax = nonNeg(inputs.generalTaxPaidCents);
+  const branchGross = nonNeg(inputs.branchGrossCents);
+  const branchExp = nonNeg(inputs.branchExpensesCents);
+  const branchTax = nonNeg(inputs.branchTaxPaidCents);
+  const genEarned = nonNeg(inputs.generalEarnedIncomeCents);
+  const branchEarned = nonNeg(inputs.branchEarnedIncomeCents);
+  const housingExcl = nonNeg(inputs.housingExclusionCents);
+  const genHousingExcl = Math.min(housingExcl, genEarned);
+  const branchHousingExcl = Math.min(sumSafeCents([housingExcl, -genHousingExcl]), branchEarned);
+  const genFeieRoom = sumSafeCents([genEarned, -genHousingExcl]);
+  const branchFeieRoom = sumSafeCents([branchEarned, -branchHousingExcl]);
+  const [genFeie, branchFeie] = split(
+    Math.min(nonNeg(inputs.feieExclusionCents), sumSafeCents([genFeieRoom, branchFeieRoom])),
+    genFeieRoom,
+    branchFeieRoom,
+  );
+  const generalExclusionCents = sumSafeCents([genHousingExcl, genFeie]);
+  const branchExclusionCents = sumSafeCents([branchHousingExcl, branchFeie]);
+  const totalExcl = sumSafeCents([generalExclusionCents, branchExclusionCents]);
+  const [generalDisallowedDeductionsCents, branchDisallowedDeductionsCents] = split(
+    Math.min(nonNeg(inputs.disallowedDeductionsCents), totalExcl),
+    generalExclusionCents,
+    branchExclusionCents,
+  );
+  const genUnexcl = sumSafeCents([genEarned, -generalExclusionCents]);
+  const branchUnexcl = sumSafeCents([branchEarned, -branchExclusionCents]);
+  const genSeWeight = Math.min(
+    genUnexcl,
+    inputs.generalSelfEmploymentCents !== undefined ? nonNeg(inputs.generalSelfEmploymentCents) : genUnexcl,
+  );
+  const branchSeWeight = Math.min(
+    branchUnexcl,
+    inputs.branchSelfEmploymentCents !== undefined ? nonNeg(inputs.branchSelfEmploymentCents) : branchUnexcl,
+  );
+  const [generalHousingDeductionCents, branchHousingDeductionCents] = split(
+    Math.min(nonNeg(inputs.housingDeductionCents), sumSafeCents([genSeWeight, branchSeWeight])),
+    genSeWeight,
+    branchSeWeight,
+  );
+  const totalEarned = sumSafeCents([genEarned, branchEarned]);
+  const taxOnEarned = nonNeg(inputs.foreignTaxOnEarnedIncomeCents ?? 0);
+  const [rawGenTaxCut, rawBranchTaxCut] =
+    totalEarned > 0
+      ? split(
+          Math.min(taxOnEarned, math.roundRational(BigInt(taxOnEarned) * BigInt(totalExcl), BigInt(totalEarned))),
+          generalExclusionCents,
+          branchExclusionCents,
+        )
+      : [0, 0];
+  const generalDisallowedForeignTaxCents = Math.min(genTax, rawGenTaxCut);
+  const branchDisallowedForeignTaxCents = Math.min(branchTax, rawBranchTaxCut);
+  return {
+    generalIncome: cat(genGross, genExp, generalExclusionCents, generalDisallowedDeductionsCents, generalHousingDeductionCents),
+    branchIncome: cat(branchGross, branchExp, branchExclusionCents, branchDisallowedDeductionsCents, branchHousingDeductionCents),
+    generalExclusionCents,
+    branchExclusionCents,
+    generalHousingDeductionCents,
+    branchHousingDeductionCents,
+    generalDisallowedDeductionsCents,
+    branchDisallowedDeductionsCents,
+    generalDisallowedForeignTaxCents,
+    branchDisallowedForeignTaxCents,
+    generalCreditableTaxCents: sumSafeCents([genTax, -generalDisallowedForeignTaxCents]),
+    branchCreditableTaxCents: sumSafeCents([branchTax, -branchDisallowedForeignTaxCents]),
+  };
+}
+
+function resolveSection911BranchSplit(
+  input: TaxReturnInput,
+  ctx: ForeignTaxCreditContext,
+  math: LineMath,
+  params: ReturnTaxParams | undefined,
+  rawBranchTaxPaidCents: number,
+) {
+  const defaultGeneral = generalCategoryIncome(input, ctx);
+  const defaultBranch = categoryIncome(input.foreignBranchIncomeCents, input.foreignBranchExpensesCents);
+  const f2555 = input.form2555;
+  const people = input.foreignEarnedIncome;
+  if (!f2555 || !people?.length || !input.foreignBranchIncomeCents) {
+    return { generalIncome: defaultGeneral, branchIncome: defaultBranch, branchTaxPaidCents: rawBranchTaxPaidCents };
+  }
+  const included = people.filter((p) => (params?.includesSpouseWages ?? true) || p.owner === "primary");
+  const feiWages = sumSafeCents(included.map((p) => math.line(p.foreignEarnedWagesCents)));
+  const feiSe = sumSafeCents(included.map((p) => math.line(p.foreignSelfEmploymentIncomeCents)));
+  const rawBranchGross = math.line(input.foreignBranchIncomeCents);
+  const rawGenGross = input.foreignGeneralIncomeCents !== undefined ? math.line(input.foreignGeneralIncomeCents) : 0;
+  const genSeRoom = Math.max(0, sumSafeCents([rawGenGross, -feiWages]));
+  const [genSeEarned, branchSeEarned] = allocateProportionallyExact(
+    Math.min(feiSe, sumSafeCents([genSeRoom, rawBranchGross])),
+    [genSeRoom, rawBranchGross],
+    math.roundRational,
+  );
+  if (branchSeEarned <= 0) {
+    return { generalIncome: defaultGeneral, branchIncome: defaultBranch, branchTaxPaidCents: rawBranchTaxPaidCents };
+  }
+  const alloc = allocateSection911AcrossGeneralAndBranch(
+    {
+      generalGrossCents: rawGenGross,
+      generalExpensesCents: input.foreignGeneralExpensesCents ?? 0,
+      generalTaxPaidCents: input.foreignGeneralTaxPaidCents,
+      branchGrossCents: rawBranchGross,
+      branchExpensesCents: input.foreignBranchExpensesCents ?? 0,
+      branchTaxPaidCents: rawBranchTaxPaidCents,
+      feieExclusionCents: f2555.foreignEarnedIncomeExclusionCents,
+      housingExclusionCents: f2555.foreignHousingExclusionCents,
+      housingDeductionCents: f2555.foreignHousingDeductionCents,
+      disallowedDeductionsCents: f2555.disallowedDeductionsCents,
+      generalEarnedIncomeCents: sumSafeCents([feiWages, genSeEarned]),
+      branchEarnedIncomeCents: branchSeEarned,
+      generalSelfEmploymentCents: genSeEarned,
+      branchSelfEmploymentCents: branchSeEarned,
+      foreignTaxOnEarnedIncomeCents: sumSafeCents(included.map((p) => math.line(p.foreignTaxOnEarnedIncomeCents))),
+    },
+    math,
+  );
+  const branchOnlyTax = input.foreignGeneralIncomeCents === undefined && input.foreignGeneralTaxPaidCents === 0;
+  return {
+    generalIncome: input.foreignGeneralIncomeCents !== undefined ? alloc.generalIncome : defaultGeneral,
+    branchIncome: alloc.branchIncome,
+    branchTaxPaidCents: branchOnlyTax ? alloc.branchCreditableTaxCents : rawBranchTaxPaidCents,
+  };
+}
 
 function computeCategoryBasket(
   income: Form1116CategoryIncome,
@@ -58,13 +201,7 @@ function combineAllBaskets(
   section951a: Form1116PassiveResult | undefined,
   regularTaxCents: number,
   math: LineMath,
-): {
-  passive?: Form1116PassiveResult;
-  general?: Form1116PassiveResult;
-  foreignBranch?: Form1116PassiveResult;
-  section951a?: Form1116PassiveResult;
-  baskets: Form1116BasketSummary;
-} {
+): BasketMap & { baskets: Form1116BasketSummary } {
   const regularTaxCapCents = Math.max(0, regularTaxCents);
   const weights = [
     passive?.allowedCreditCents ?? 0,
@@ -119,12 +256,19 @@ export function resolveExtendedForm1116Baskets(
   generalLedger: ReturnType<typeof basketVintages>,
   branchLedger: ReturnType<typeof basketVintages>,
   allocateCarryback: (input: TaxReturnInput, general: Form1116PassiveResult, math: LineMath) => Form1116PassiveResult,
+  applyLine16?: (baskets: BasketMap) => BasketMap,
 ) {
-  const generalIncome = generalCategoryIncome(input, ctx);
+  const { generalIncome, branchIncome, branchTaxPaidCents } = resolveSection911BranchSplit(
+    input,
+    ctx,
+    math,
+    params,
+    math.line(input.foreignBranchTaxPaidCents),
+  );
   const totalGrossForeignIncomeCents = sumSafeCents([
     Math.max(0, rawForeignPassive ?? 0),
     Math.max(0, generalIncome.foreignIncomeCents, generalIncome.grossForeignIncomeCents ?? 0),
-    Math.max(0, input.foreignBranchIncomeCents ?? 0),
+    Math.max(0, branchIncome.foreignIncomeCents, branchIncome.grossForeignIncomeCents ?? 0),
     Math.max(0, input.foreignSection951aIncomeCents ?? 0),
   ]);
   const hasPassiveHistory = !!(passiveLedger?.priorCents || passiveLedger?.expiredCents);
@@ -150,14 +294,13 @@ export function resolveExtendedForm1116Baskets(
         buildBasketInterestInputs("general", input, ctx.itemizedInterest, totalGrossForeignIncomeCents),
       )
     : undefined;
-  const branchTaxPaidCents = math.line(input.foreignBranchTaxPaidCents);
   const branchPriorCents = branchLedger?.priorCents ?? math.line(input.priorForeignBranchTaxCreditCarryforwardCents);
   const hasBranch =
     input.foreignBranchIncomeCents !== undefined || branchTaxPaidCents > 0 || branchPriorCents > 0 || !!branchLedger?.expiredCents;
   const branchQdcg = buildBasketQdcgInputs("foreignBranch", input, ctx, params);
   const foreignBranch = hasBranch
     ? computeCategoryBasket(
-        categoryIncome(input.foreignBranchIncomeCents, input.foreignBranchExpensesCents),
+        branchIncome,
         branchTaxPaidCents,
         branchPriorCents,
         !!branchLedger,
@@ -185,7 +328,17 @@ export function resolveExtendedForm1116Baskets(
       )
     : undefined;
 
-  const combined = combineAllBaskets(passive, general, foreignBranch, section951a, ctx.incomeTaxCents, math);
+  const adjusted = applyLine16
+    ? applyLine16({ passive, general, foreignBranch, section951a })
+    : { passive, general, foreignBranch, section951a };
+  const combined = combineAllBaskets(
+    adjusted.passive,
+    adjusted.general,
+    adjusted.foreignBranch,
+    adjusted.section951a,
+    ctx.incomeTaxCents,
+    math,
+  );
   if (combined.general && combined.baskets.regularTaxCapAppliedCents === 0) {
     combined.general = allocateCarryback(input, combined.general, math);
   }
