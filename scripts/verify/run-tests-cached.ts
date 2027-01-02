@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { allTestFiles, partitionTestFiles } from "../../vitest-projects.js";
-import { balancedTestShard, estimateTestWeight } from "./pr-check-lanes.js";
+import { selectShardTests } from "./pr-check-lanes.js";
 import { resolveVitestWorkers, runBunFastLane } from "./run-tests-fast.js";
 import { parseShardSpec, type TestShard } from "./shard-spec.js";
 import { evaluateVitestStderr, formatUnexpectedStderrAnnotation, isFailOnStderrEnabled } from "./stderr-policy.js";
@@ -27,7 +27,7 @@ export function passedFiles(report: { testResults?: VitestFileResult[] }, cwd = 
     .map((result) => path.relative(cwd, result.name).split(path.sep).join("/"));
 }
 
-export function testTimeLines(report: { testResults?: VitestFileResult[] }, cwd = process.cwd(), minimumSeconds = 1): string[] {
+export function testTimeLines(report: { testResults?: VitestFileResult[] }, cwd = process.cwd(), minimumSeconds = 0.1): string[] {
   return (report.testResults ?? [])
     .map(({ name, startTime, endTime }) => ({ name, seconds: ((endTime ?? 0) - (startTime ?? 0)) / 1000 }))
     .filter(({ seconds }) => seconds >= minimumSeconds)
@@ -83,7 +83,7 @@ export type TestGroup = "shared" | "isolated";
 
 export function shardTestFiles(files: readonly string[], shard?: TestShard, cwd = process.cwd()): string[] {
   if (!shard || shard.count === 1) return [...files].sort();
-  return balancedTestShard(files, shard, (file) => estimateTestWeight(file, cwd));
+  return selectShardTests(files, shard, cwd);
 }
 
 interface TestPartition {
