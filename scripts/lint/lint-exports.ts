@@ -46,12 +46,6 @@ function walkDir(root: string, dir: string, ext: RegExp, out: string[]): void {
   }
 }
 
-export function listSrcFiles(root: string): string[] {
-  const files: string[] = [];
-  walkDir(root, join(root, "src"), SRC_EXT, files);
-  return files.sort();
-}
-
 export function listReferenceFiles(root: string): string[] {
   const files: string[] = [];
   for (const dir of REF_DIRS) walkDir(root, join(root, dir), REF_EXT, files);
