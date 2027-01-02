@@ -7,6 +7,7 @@ import { loadFormManifest } from "../../scripts/dev/form-manifest.js";
 import { acroformToFiledPacket } from "../../src/export/acroform-to-filed-packet.js";
 import { planStateAmendmentEntries } from "../../src/export/amendments/state-amendment-plans.js";
 import { verifyReconciliation } from "../../src/export/amendments/state-amendment-verify.js";
+import { buildStateAmendmentChecklist } from "../../src/export/amendments/state-amendment-worksheet-pdf.js";
 import { appendDocumentPages, fillSingleTemplate } from "../../src/export/pdf/pdf-merge.js";
 import { ExportReconciliationError } from "../../src/export/reconcile/runtime-reconcile-shared.js";
 import { planStatePdfExports, reconcileStateReadback } from "../../src/export/states/state-acroform-registry.js";
@@ -18,6 +19,12 @@ import { skipsWithoutOfficialForms } from "../helpers/official-forms.js";
 
 const pathFor = (key: string) => `assets/forms/2026/states/${key}.pdf`;
 const missing = ["ne_1040n", "ne_1040n_sch3"].map(pathFor).filter((path) => !existsSync(path));
+
+function expectedNe2026SingleTax(wages: number): number {
+  const taxable = wages - 8850;
+  const bracketCents = 151458 + Math.round(((taxable - 39900) * 455) / 100);
+  return Math.round(bracketCents / 100) - 176;
+}
 
 function draft(wages: number, withholding: number, residency?: StateResidency): TaxReturnInputDraft {
   return {
@@ -74,7 +81,7 @@ describe.skipIf(skipsWithoutOfficialForms(missing))("Nebraska TY2026 1040N and S
         if (!main) throw new Error("Missing 1040N");
         expect(other).toEqual([]);
         const tax = Number(main.read("35"));
-        expect(tax).toBeGreaterThan(0);
+        expect(tax).toBe(expectedNe2026SingleTax(wages));
         expect(main.read("5")).toBe(String(wages));
         expect(main.read("18")).toBe("176");
         expect(main.read("36")).toBe(String(withholding));
@@ -114,7 +121,9 @@ describe.skipIf(skipsWithoutOfficialForms(missing))("Nebraska TY2026 1040N and S
           expect(schedule.read("4_3a")).toBe("50000");
           expect(schedule.read("7_3")).toBe("176");
           const tax = main.read("35");
-          expect(schedule.read("9_3")).toBe(tax);
+          const expectedTax = Math.round(expectedNe2026SingleTax(source * 2) * 0.5);
+          expect(tax).toBe(String(expectedTax));
+          expect(schedule.read("9_3")).toBe(String(expectedTax));
           expect(() =>
             schedule.reconcile({ ...schedule.readback, text: { ...schedule.readback.text, "4_ratio_schIII": String(source + 10) } }),
           ).toThrow(ExportReconciliationError);
@@ -140,7 +149,7 @@ describe.skipIf(skipsWithoutOfficialForms(missing))("Nebraska TY2026 1040N and S
               taxYear: 2026,
               lines: expect.arrayContaining([
                 { form: "State", state: "NE", line: "Ratio", amountCents: source * 100 },
-                { form: "State", state: "NE", line: "Tax", amountCents: Number(tax) * 100 },
+                { form: "State", state: "NE", line: "Tax", amountCents: expectedTax * 100 },
               ]),
             },
           });
@@ -202,5 +211,36 @@ describe.skipIf(skipsWithoutOfficialForms(missing))("Nebraska TY2026 1040N and S
     expect(form.getTextField("53").getText()).toBe("1250");
     expect(form.getTextField("54").getText()).toBe("1250");
     expect(form.getTextField("55").getText()).toBe("0");
+  });
+});
+
+describe("Nebraska amendment checklist", () => {
+  it("cites year-aware Nebraska payment lines in the amendment checklist", () => {
+    const cases = [
+      { taxYear: 2026 as const, expected: "Lines 53-56", unexpected: "Lines 52-55" },
+      { taxYear: 2025 as const, expected: "Lines 52-55", unexpected: "Lines 53-56" },
+    ];
+    for (const item of cases) {
+      const original = TaxReturnInputSchema.parse({ ...draft(65000, 0), taxYear: item.taxYear });
+      const input = TaxReturnInputSchema.parse({ ...draft(85000, 0), taxYear: item.taxYear });
+      const report = calculateAmendment(
+        input,
+        {
+          original,
+          previouslyAdjusted: false,
+          paidCents: 0,
+          overpaymentCents: 0,
+          statePayments: { NE: { paidCents: 125000, overpaymentCents: 0 } },
+          reason: "income",
+          confirmed: true,
+        },
+        calculateReturn,
+      );
+      const stateReport = report.states.find(({ code }) => code === "NE");
+      if (!stateReport) throw new Error("Missing Nebraska amendment report");
+      const checklist = buildStateAmendmentChecklist("NE", stateReport, input, true, item.taxYear).join("\n");
+      expect(checklist).toContain(item.expected);
+      expect(checklist).not.toContain(item.unexpected);
+    }
   });
 });
