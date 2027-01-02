@@ -24,7 +24,7 @@ import {
   wiPropertyTaxProbePatch,
   wiRentersProbePatch,
 } from "./tax-break-probes.js";
-import { type EligibleTaxBreak, evaluateTaxBreakCandidate, type ProbePatch } from "./tax-break-simulator.js";
+import { type EligibleTaxBreak, evaluateTaxBreakCandidate, type PatchHintDeriver, type ProbePatch } from "./tax-break-simulator.js";
 
 export type { EligibleTaxBreak } from "./tax-break-simulator.js";
 
@@ -34,6 +34,7 @@ interface StateDiscoveryInput {
   agiCents: number;
   joint: boolean;
   nonJointStatus: FilingStatus;
+  derivePatchHint?: PatchHintDeriver;
 }
 
 const d = (dollars: number): number => dollars * 100;
@@ -73,7 +74,14 @@ function calculatedState(result: TaxCalculationResult, code: StateCode) {
   return list.find((entry) => entry.code === code && entry.status === "calculated");
 }
 
-export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJointStatus }: StateDiscoveryInput): EligibleTaxBreak[] {
+export function discoverStateTaxBreaks({
+  input,
+  result,
+  agiCents,
+  joint,
+  nonJointStatus,
+  derivePatchHint,
+}: StateDiscoveryInput): EligibleTaxBreak[] {
   const breaks: EligibleTaxBreak[] = [];
   const residencies = activeStateResidencies(input);
   const resident = (code: StateCode) => {
@@ -82,7 +90,7 @@ export function discoverStateTaxBreaks({ input, result, agiCents, joint, nonJoin
   };
   const realEstatePaid = (input.scheduleA?.realEstateTaxesCents ?? 0) > 0;
   const pushSimulated = (id: string, title: string, scope: StateCode, question: string, inputField: string, patch: ProbePatch) => {
-    const evaluated = evaluateTaxBreakCandidate(input, result, { id, title, scope, question, inputField, patch });
+    const evaluated = evaluateTaxBreakCandidate(input, result, { id, title, scope, question, inputField, patch }, derivePatchHint);
     if (evaluated) breaks.push(evaluated);
   };
 

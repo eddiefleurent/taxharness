@@ -7,6 +7,7 @@ import type { TaxCalculationResult } from "../../tax/results.js";
 import type { ReturnOptions } from "../../workspace/return-options.js";
 import { Badge, Button, Card } from "../components/primitives.js";
 import { priorSummaryToDiffContext } from "../upload/prior-return-ui.js";
+import { deduplicateOpportunities, groupEligibleTaxBreaks, taxBreakReviewAnchor, useTaxBreakDiscovery } from "./quick-check-tax-breaks.js";
 
 export interface QuickCheckPanelProps {
   input: TaxReturnInputDraft;
@@ -48,6 +49,12 @@ export function QuickCheckPanel({
   const [queuedNotice, setQueuedNotice] = useState<string | null>(null);
 
   const analysis = useMemo(() => analyzeReturnGaps(input, result, priorSummaryToDiffContext(priorSummary)), [input, result, priorSummary]);
+  const taxBreakDiscovery = useTaxBreakDiscovery(input, result);
+  const visibleOpportunities = useMemo(
+    () => deduplicateOpportunities(analysis.opportunities, taxBreakDiscovery, input, result),
+    [analysis.opportunities, taxBreakDiscovery, input, result],
+  );
+  const taxBreakGroups = useMemo(() => groupEligibleTaxBreaks(taxBreakDiscovery.breaks), [taxBreakDiscovery.breaks]);
 
   const filingStatus = input.filingStatus ?? "mfj";
   const currentState = input.state ?? "none";
@@ -298,10 +305,10 @@ export function QuickCheckPanel({
           </p>
         </div>
 
-        {analysis.opportunities.length > 0 && (
+        {visibleOpportunities.length > 0 && (
           <ul className="opportunity-list">
-            {analysis.opportunities.map((opp) => (
-              <li key={opp.id} className="opportunity-item">
+            {visibleOpportunities.map((opp) => (
+              <li key={opp.id} className="opportunity-item" data-testid={`opportunity-item-${opp.id}`}>
                 <div className="opportunity-body">
                   <div className="opportunity-title">
                     <strong>{opp.title}</strong>
@@ -317,6 +324,48 @@ export function QuickCheckPanel({
               </li>
             ))}
           </ul>
+        )}
+
+        {taxBreakGroups.length > 0 && (
+          <div className="tax-breaks-section" data-testid="quick-check-tax-breaks">
+            {taxBreakGroups.map((group) => (
+              <div key={group.id} className="tax-breaks-group" data-testid={`quick-check-breaks-${group.id}`}>
+                <p className="tax-breaks-group-label">{group.label}</p>
+                <ul className="opportunity-list tax-break-list">
+                  {group.breaks.map((brk) => {
+                    const anchor = taxBreakReviewAnchor(brk, input.taxYear);
+                    const scopeLabel = group.id === "obbb" ? "OBBB" : brk.scope === "federal" ? "Federal" : brk.scope;
+                    return (
+                      <li
+                        key={brk.id}
+                        className="opportunity-item tax-break-item"
+                        data-testid={`tax-break-item-${brk.id}`}
+                        data-break-id={brk.id}
+                        data-break-scope={brk.scope}
+                        data-benefit-cents={brk.maxPotentialBenefitCents ?? ""}
+                      >
+                        <div className="opportunity-body">
+                          <div className="opportunity-title">
+                            <strong>{brk.title}</strong>
+                            <Badge tone="accent">{scopeLabel}</Badge>
+                            <Badge tone={brk.maxPotentialBenefitCents !== null ? "success" : "neutral"}>
+                              {brk.maxPotentialBenefitCents !== null
+                                ? `Up to ${formatUsd(brk.maxPotentialBenefitCents)}`
+                                : "Verify eligibility"}
+                            </Badge>
+                          </div>
+                          <p>{brk.question}</p>
+                        </div>
+                        <Button size="sm" variant="outline" onClick={() => onJumpToReview(anchor)}>
+                          Open
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
         )}
       </Card>
 

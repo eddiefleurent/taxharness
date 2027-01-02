@@ -29,6 +29,12 @@ export const SHARED_UI = new Set(
     src/export/transfer-sheet.ts
     src/export/txf/txf-export-extra.ts
     src/export/txf/txf-records.ts
+    src/mcp/core/tax-break-discovery-core.ts
+    src/mcp/core/tax-break-discovery-modeled.ts
+    src/mcp/core/tax-break-discovery-obbb.ts
+    src/mcp/core/tax-break-discovery-states.ts
+    src/mcp/core/tax-break-probes.ts
+    src/mcp/core/tax-break-simulator.ts
     src/pipeline/broker-import-preview.ts
     src/pipeline/broker-lot-reconcile.ts
     src/pipeline/capital-lot-limit.ts
@@ -124,6 +130,7 @@ const EXPOSED_ENTRIES: readonly [string, string][] = [
         transfer-sheet.ts
         acroform-years.ts
         acroform-to-filed-packet.ts
+        federal/f1040es-calc.ts
         filing-plan/filing-plan.ts
         state-filing-portals.ts
       `,
@@ -134,6 +141,7 @@ const EXPOSED_ENTRIES: readonly [string, string][] = [
         server.ts
         http.ts
         sanitize.ts
+        tax-break-discovery-core.ts
       `,
   ],
   ["src/mcp", "server.ts"],
