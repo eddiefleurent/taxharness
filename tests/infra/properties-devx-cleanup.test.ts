@@ -356,6 +356,27 @@ describe("cleanup-worktrees.sh", () => {
     expect(fx.localBranches()).not.toContain("feat/gone-cherry");
   });
 
+  it("never removes T3-managed worktrees or t3/* branches even when clean at origin/main", () => {
+    const fx = setupRepoFixture();
+    const t3BranchWt = join(fx.root, "wt-t3-branch");
+    const t3PathWt = join(fx.root, ".t3", "worktrees", "taxharness", "wt-t3-path");
+    git(fx.mainRepo, "worktree", "add", "-b", "t3/fresh-research", t3BranchWt, "origin/main");
+    git(fx.mainRepo, "worktree", "add", "-b", "feat/in-t3-dir", t3PathWt, "origin/main");
+    git(fx.mainRepo, "branch", "t3/orphan-at-main", "origin/main");
+    const res = spawnSync("bash", [CLEANUP_SCRIPT, "--skip-cwd"], {
+      cwd: fx.worktrees.cwd,
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${fx.fakeBin}:${process.env.PATH ?? ""}` },
+    });
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain(`skip worktree ${realpathSync(t3BranchWt)} (t3/fresh-research): managed by t3`);
+    expect(res.stdout).toContain(`skip worktree ${realpathSync(t3PathWt)} (feat/in-t3-dir): managed by t3`);
+    expect(existsSync(t3BranchWt)).toBe(true);
+    expect(existsSync(t3PathWt)).toBe(true);
+    expect(existsSync(fx.worktrees.merged)).toBe(false);
+    expect(fx.localBranches()).toEqual(expect.arrayContaining(["t3/fresh-research", "feat/in-t3-dir", "t3/orphan-at-main"]));
+  });
+
   it("sets fetch.prune true when bootstrapping a linked worktree", () => {
     const root = makeTempDir("taxharness-bootstrap-");
     const mainRepo = join(root, "main");
