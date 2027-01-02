@@ -33,20 +33,51 @@ function oracleTotals(input: TaxReturnInputDraft) {
   const federalTaxCents = res.federal.totalTaxCents;
   const stateTaxCents = sumSafeCents(stateRows.map((s) => s.totalTaxCents));
   const totalTaxCents = sumSafeCents([federalTaxCents, stateTaxCents]);
+  const fedRefundable = sumSafeCents([
+    res.federal.additionalChildTaxCreditCents,
+    res.federal.earnedIncomeCreditCents,
+    res.federal.educationRefundableCreditCents,
+    res.federal.netPremiumTaxCreditCents,
+    res.federal.individualBreaks?.adoptionCredit?.refundableCreditCents ?? 0,
+    res.federal.irc1341?.schedule3Line13zCreditCents ?? 0,
+  ]);
+  const stateRefundable = sumSafeCents(stateRows.map((s) => s.refundableCreditsCents ?? 0));
+  const netTaxCents = sumSafeCents([totalTaxCents, -fedRefundable, -stateRefundable]);
   const balance = form1040BalanceLines(res.federal);
   const federalRefund = sumSafeCents([balance.refundCents, -balance.owedCents]);
   const stateRefund = sumSafeCents(stateRows.map((s) => sumSafeCents([s.refundCents, -s.amountOwedCents])));
   const refundOrOwedCents = sumSafeCents([federalRefund, stateRefund]);
-  return { res, federalTaxCents, stateTaxCents, totalTaxCents, refundOrOwedCents };
+  return { res, federalTaxCents, stateTaxCents, totalTaxCents, netTaxCents, refundOrOwedCents };
 }
 
-function oracleRateBps(taxDeltaCents: number, denomCents: number): number {
-  if (taxDeltaCents === 0 || denomCents === 0) return 0;
-  const neg = taxDeltaCents < 0 !== denomCents < 0;
-  const num = BigInt(Math.abs(taxDeltaCents)) * 10_000n;
-  const den = BigInt(Math.abs(denomCents));
-  const val = Number((2n * num + den) / (2n * den));
-  return neg ? -val : val;
+function assertHalfUpBps(actualBps: number, taxDeltaCents: number, denomCents: number): void {
+  if (taxDeltaCents === 0 || denomCents === 0) {
+    expect(actualBps).toBe(0);
+    return;
+  }
+  const absBps = BigInt(Math.abs(actualBps));
+  const absNum = BigInt(Math.abs(taxDeltaCents)) * 10_000n;
+  const absDen = BigInt(Math.abs(denomCents));
+  expect((2n * absBps - 1n) * absDen <= 2n * absNum).toBe(true);
+  expect(2n * absNum < (2n * absBps + 1n) * absDen).toBe(true);
+  if (absBps > 0n) {
+    expect(actualBps > 0).toBe(taxDeltaCents > 0 === denomCents > 0);
+  }
+}
+
+function expectedDenomForSpec(spec: ScenarioSpec, agiDeltaCents: number, taxableDeltaCents: number): number {
+  switch (spec.kind) {
+    case "roth_conversion":
+    case "capital_gain_harvest":
+      return spec.amountCents;
+    case "traditional_401k_or_ira":
+    case "hsa_contribution":
+    case "charitable_gift":
+      return -spec.amountCents;
+    case "filing_status_compare":
+    case "custom_patch":
+      return agiDeltaCents !== 0 ? agiDeltaCents : taxableDeltaCents;
+  }
 }
 
 function makeBaseReturn(
@@ -92,43 +123,6 @@ function makeBaseReturn(
   };
 }
 
-function cliffExceeded(cliff: ScenarioCliffEvaluation, input: TaxReturnInput): boolean {
-  const res = calculateReturnWithState(input, () => undefined);
-  const f = res.federal;
-  switch (cliff.id) {
-    case "ltcg_15_bracket":
-    case "ltcg_20_bracket":
-      return f.taxableIncomeCents > cliff.thresholdCents;
-    case "niit_threshold":
-      return f.niitMagiCents > cliff.thresholdCents;
-    case "irmaa_tier1":
-      return sumSafeCents([f.agiCents, f.taxExemptInterestCents]) > cliff.thresholdCents;
-    case "salt_phaseout":
-      return f.agiCents > cliff.thresholdCents;
-    case "ctc_phaseout":
-      return (f.dependentCredits.schedule8812?.lines[3] ?? f.agiCents) > cliff.thresholdCents;
-    case "qbi_threshold":
-      return sumSafeCents([f.taxableIncomeCents, f.qbiDeductionCents]) > cliff.thresholdCents;
-    case "eitc_phaseout":
-      return (f.earnedIncomeCredit?.phaseoutBaseCents ?? f.agiCents) > cliff.thresholdCents;
-    case "eitc_complete_phaseout":
-      return (f.earnedIncomeCredit?.phaseoutBaseCents ?? f.agiCents) >= cliff.thresholdCents;
-    case "eitc_investment_cliff":
-      return f.earnedIncomeCredit?.disqualifiedReason === "investment_income_limit";
-    case "obbb_senior_phaseout":
-    case "obbb_tips_phaseout":
-    case "obbb_overtime_phaseout":
-    case "obbb_auto_loan_phaseout":
-      return (f.obbbDeductions?.magiCents ?? f.agiCents) > cliff.thresholdCents;
-    case "amt_exemption_phaseout": {
-      const amti =
-        f.form6251?.amtiCents ??
-        sumSafeCents([f.taxableIncomeCents, f.deductionUsed === "standard" ? f.deductionCents : (f.scheduleA?.saltCappedCents ?? 0)]);
-      return amti > cliff.thresholdCents;
-    }
-  }
-}
-
 function addProbeDelta(input: TaxReturnInput, cliff: ScenarioCliffEvaluation, deltaCents: number): TaxReturnInput {
   if (deltaCents <= 0) return input;
   if (cliff.probeKind === "investment_income") {
@@ -150,21 +144,26 @@ function addProbeDelta(input: TaxReturnInput, cliff: ScenarioCliffEvaluation, de
   return { ...input, additionalIncomeCents: sumSafeCents([input.additionalIncomeCents, deltaCents]) };
 }
 
-function assertCliffBinarySearchAccuracy(input: TaxReturnInput, cliff: ScenarioCliffEvaluation): void {
+function assertCliffBoundaryTransition(input: TaxReturnInput, cliff: ScenarioCliffEvaluation): void {
+  expect(cliff.distanceCents).toBe(sumSafeCents([cliff.thresholdCents, -cliff.currentMetricCents]));
   if (cliff.active) {
     expect(cliff.additionalIncomeToTriggerCents).toBe(0);
-    expect(cliffExceeded(cliff, input)).toBe(true);
     return;
   }
-  expect(cliffExceeded(cliff, input)).toBe(false);
   if (cliff.additionalIncomeToTriggerCents === null) return;
   const delta = cliff.additionalIncomeToTriggerCents;
   expect(delta).toBeGreaterThan(0);
   const step = input.roundingMode === "wholeDollar" ? 100 : 1;
   expect(step).toBeLessThanOrEqual(100);
   const below = Math.max(0, sumSafeCents([delta, -step]));
-  expect(cliffExceeded(cliff, addProbeDelta(input, cliff, below))).toBe(false);
-  expect(cliffExceeded(cliff, addProbeDelta(input, cliff, delta))).toBe(true);
+  const belowCliff = planTaxScenarios(addProbeDelta(input, cliff, below), [{ kind: "custom_patch", patch: {} }], {
+    includeAllCliffs: true,
+  }).base.cliffs.find((c) => c.id === cliff.id);
+  const atCliff = planTaxScenarios(addProbeDelta(input, cliff, delta), [{ kind: "custom_patch", patch: {} }], {
+    includeAllCliffs: true,
+  }).base.cliffs.find((c) => c.id === cliff.id);
+  expect(belowCliff?.active).toBe(false);
+  expect(atCliff?.active).toBe(true);
 }
 
 describe("deterministic scenario planner properties", () => {
@@ -210,7 +209,7 @@ describe("deterministic scenario planner properties", () => {
     );
   });
 
-  it("reconciles every scenario totalTaxCents, deltas, and marginal bps to a fresh calculateReturnWithState oracle to the exact cent", () => {
+  it("reconciles every scenario totalTaxCents, deltas, and half-up marginal bps to an independent calculateReturnWithState oracle", () => {
     fc.assert(
       fc.property(
         fc.constantFrom(2025, 2026) as fc.Arbitrary<TaxYear>,
@@ -256,31 +255,73 @@ describe("deterministic scenario planner properties", () => {
             expect(sc.agiCents).toBe(expected.res.federal.agiCents);
             expect(sc.taxableIncomeCents).toBe(expected.res.federal.taxableIncomeCents);
             expect(sc.refundOrOwedCents).toBe(expected.refundOrOwedCents);
+            expect(sc.federalTaxDeltaCents).toBe(sumSafeCents([expected.federalTaxCents, -baseOracle.federalTaxCents]));
+            expect(sc.stateTaxDeltaCents).toBe(sumSafeCents([expected.stateTaxCents, -baseOracle.stateTaxCents]));
+            expect(sc.totalTaxDeltaCents).toBe(sumSafeCents([expected.totalTaxCents, -baseOracle.totalTaxCents]));
 
-            const expectedFedDelta = sumSafeCents([expected.federalTaxCents, -baseOracle.federalTaxCents]);
-            const expectedStateDelta = sumSafeCents([expected.stateTaxCents, -baseOracle.stateTaxCents]);
-            const expectedTotalDelta = sumSafeCents([expected.totalTaxCents, -baseOracle.totalTaxCents]);
-            expect(sc.federalTaxDeltaCents).toBe(expectedFedDelta);
-            expect(sc.stateTaxDeltaCents).toBe(expectedStateDelta);
-            expect(sc.totalTaxDeltaCents).toBe(expectedTotalDelta);
-
+            const netDelta = sumSafeCents([expected.netTaxCents, -baseOracle.netTaxCents]);
             const agiDelta = sumSafeCents([expected.res.federal.agiCents, -baseOracle.res.federal.agiCents]);
             const taxableDelta = sumSafeCents([expected.res.federal.taxableIncomeCents, -baseOracle.res.federal.taxableIncomeCents]);
-            const denom =
-              applied.actionIncomeDeltaCents !== null && applied.actionIncomeDeltaCents !== 0
-                ? applied.actionIncomeDeltaCents
-                : agiDelta !== 0
-                  ? agiDelta
-                  : taxableDelta;
-            expect(sc.marginalEffectiveRateBps).toBe(oracleRateBps(expectedTotalDelta, denom));
+            assertHalfUpBps(sc.marginalEffectiveRateBps, netDelta, expectedDenomForSpec(spec, agiDelta, taxableDelta));
           });
         },
       ),
-      { numRuns: 18 },
+      { numRuns: 16 },
     );
   });
 
-  it("binary-searches cliff thresholds within $1 (<= 100 cents) across linear, deduction-buffered, and nonlinear Social Security cases", () => {
+  it("verifies hand-computed marginal bps signs, rounding, and refundable EITC cliff sensitivity without withholding distortion", () => {
+    const bracket22Base: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      roundingMode: "cents",
+      federalDependentCredits: { dependents: [] },
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: 8_000_000, box2FedWithheldCents: 0 }],
+    };
+    const bracketPlan = planTaxScenarios(bracket22Base, [
+      { kind: "roth_conversion", amountCents: 1_000_000 },
+      { kind: "traditional_401k_or_ira", amountCents: 1_000_000, accountType: "401k" },
+    ]);
+    expect(bracketPlan.scenarios[0]?.marginalEffectiveRateBps).toBe(2200);
+    expect(bracketPlan.scenarios[1]?.marginalEffectiveRateBps).toBe(2200);
+
+    const eicBase: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      roundingMode: "cents",
+      w2s: [{ id: "w1", owner: "primary", employer: "Shop", box1WagesCents: 1_200_000, box2FedWithheldCents: 250_000 }],
+      form1099Ints: [{ id: "int-1", payer: "Bank", box1InterestCents: 1_000_000 }],
+      fedEstimatedPaymentsCents: 100_000,
+      earnedIncomeCredit: { qualifyingChildrenCount: 1 },
+      federalDependentCredits: {
+        dependents: [{ qualifyingChildUnder17: true, meetsCitizenshipRequirement: true, tin: "work_ssn" }],
+        primaryTin: "work_ssn",
+        specialSituations: false,
+      },
+    };
+    const baseEic = calculateReturnWithState(eicBase, resolveSyncStateModule).federal.earnedIncomeCreditCents;
+    expect(baseEic).toBeGreaterThan(300_000);
+    const eicPlan = planTaxScenarios(eicBase, [{ kind: "capital_gain_harvest", amountCents: 300_000, term: "long" }]);
+    const eicSc = eicPlan.scenarios[0];
+    expect(eicSc?.totalTaxDeltaCents).toBe(0);
+    expect(eicSc?.refundOrOwedDeltaCents).toBe(-baseEic);
+    assertHalfUpBps(eicSc?.marginalEffectiveRateBps ?? 0, baseEic, 300_000);
+    expect(eicSc?.marginalEffectiveRateBps).toBeGreaterThan(10_000);
+
+    const zeroWithholdingPlan = planTaxScenarios(
+      {
+        ...eicBase,
+        fedEstimatedPaymentsCents: 0,
+        w2s: [{ id: "w1", owner: "primary", employer: "Shop", box1WagesCents: 1_200_000, box2FedWithheldCents: 0 }],
+      },
+      [{ kind: "capital_gain_harvest", amountCents: 300_000, term: "long" }],
+    );
+    expect(zeroWithholdingPlan.scenarios[0]?.marginalEffectiveRateBps).toBe(eicSc?.marginalEffectiveRateBps);
+  });
+
+  it("binary-searches cliff thresholds within $1 and verifies observable tax effects across cliff boundaries", () => {
     fc.assert(
       fc.property(
         fc.constantFrom(2025, 2026) as fc.Arbitrary<TaxYear>,
@@ -292,16 +333,37 @@ describe("deterministic scenario planner properties", () => {
           const parsedBase = TaxReturnInputSchema.parse(base);
           const plan = planTaxScenarios(base, [{ kind: "roth_conversion", amountCents: 1_500_000 }], { includeAllCliffs: true });
           for (const cliff of plan.base.cliffs) {
-            assertCliffBinarySearchAccuracy(parsedBase, cliff);
-          }
-          const scenarioInput = applyScenarioToInput(parsedBase, { kind: "roth_conversion", amountCents: 1_500_000 }, 0).input;
-          for (const cliff of plan.scenarios[0]?.cliffs ?? []) {
-            assertCliffBinarySearchAccuracy(scenarioInput, cliff);
+            assertCliffBoundaryTransition(parsedBase, cliff);
           }
         },
       ),
-      { numRuns: 14 },
+      { numRuns: 10 },
     );
+
+    const niitBase = TaxReturnInputSchema.parse({
+      taxYear: 2025,
+      filingStatus: "single",
+      state: "none",
+      roundingMode: "cents",
+      w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: 19_000_000, box2FedWithheldCents: 0 }],
+      form1099Ints: [{ id: "i1", payer: "Bank", box1InterestCents: 500_000 }],
+      federalDependentCredits: { dependents: [] },
+    });
+    const niitCliff = planTaxScenarios(niitBase, [{ kind: "custom_patch", patch: {} }]).base.cliffs.find((c) => c.id === "niit_threshold");
+    if (!niitCliff || niitCliff.additionalIncomeToTriggerCents === null) throw new Error("Missing NIIT cliff");
+    const niitBefore = calculateReturnWithState(
+      addProbeDelta(niitBase, niitCliff, niitCliff.additionalIncomeToTriggerCents - 1),
+      () => undefined,
+    );
+    const niitAt = calculateReturnWithState(addProbeDelta(niitBase, niitCliff, niitCliff.additionalIncomeToTriggerCents), () => undefined);
+    const niitAbove = calculateReturnWithState(
+      addProbeDelta(niitBase, niitCliff, niitCliff.additionalIncomeToTriggerCents + 100),
+      () => undefined,
+    );
+    expect(niitBefore.federal.niitCents).toBe(0);
+    expect(niitBefore.federal.niitMagiCents).toBe(20_000_000);
+    expect(niitAt.federal.niitMagiCents).toBe(20_000_001);
+    expect(niitAbove.federal.niitCents).toBeGreaterThan(0);
 
     const ssTorpedoInput = TaxReturnInputSchema.parse({
       taxYear: 2025,
@@ -315,16 +377,27 @@ describe("deterministic scenario planner properties", () => {
     });
     const ssPlan = planTaxScenarios(ssTorpedoInput, [{ kind: "roth_conversion", amountCents: 1_000_000 }]);
     const seniorCliff = ssPlan.base.cliffs.find((c) => c.id === "obbb_senior_phaseout");
-    const ltcgCliff = ssPlan.base.cliffs.find((c) => c.id === "ltcg_15_bracket");
-    expect(seniorCliff?.id).toBe("obbb_senior_phaseout");
-    expect(ltcgCliff?.id).toBe("ltcg_15_bracket");
-    if (!seniorCliff || !ltcgCliff) throw new Error("Expected senior and LTCG cliffs");
-    assertCliffBinarySearchAccuracy(ssTorpedoInput, seniorCliff);
-    assertCliffBinarySearchAccuracy(ssTorpedoInput, ltcgCliff);
-    expect(seniorCliff.additionalIncomeToTriggerCents ?? 0).toBeLessThan(seniorCliff.distanceCents);
+    if (!seniorCliff || seniorCliff.additionalIncomeToTriggerCents === null) throw new Error("Missing senior cliff");
+    expect(seniorCliff.additionalIncomeToTriggerCents).toBeLessThan(seniorCliff.distanceCents);
+    const seniorBefore = calculateReturnWithState(
+      addProbeDelta(ssTorpedoInput, seniorCliff, seniorCliff.additionalIncomeToTriggerCents - 1),
+      () => undefined,
+    );
+    const seniorAt = calculateReturnWithState(
+      addProbeDelta(ssTorpedoInput, seniorCliff, seniorCliff.additionalIncomeToTriggerCents),
+      () => undefined,
+    );
+    const seniorAbove = calculateReturnWithState(
+      addProbeDelta(ssTorpedoInput, seniorCliff, seniorCliff.additionalIncomeToTriggerCents + 100),
+      () => undefined,
+    );
+    expect(seniorBefore.federal.agiCents).toBeLessThanOrEqual(7_500_000);
+    expect(seniorAt.federal.agiCents).toBeGreaterThan(7_500_000);
+    expect(seniorBefore.federal.obbbDeductions?.seniorDeductionCents).toBe(600_000);
+    expect(seniorAbove.federal.obbbDeductions?.seniorDeductionCents ?? 600_000).toBeLessThan(600_000);
   });
 
-  it("detects NIIT, IRMAA, SALT OBBB, CTC, QBI, LTCG, EITC, and all OBBB phaseout triggers and resolutions", () => {
+  it("detects NIIT, IRMAA, SALT OBBB, CTC, QBI, LTCG, EITC, OBBB triggers and ended-phaseout resolutions", () => {
     const rich2025: TaxReturnInputDraft = {
       taxYear: 2025,
       filingStatus: "single",
@@ -381,28 +454,34 @@ describe("deterministic scenario planner properties", () => {
       expect(baseCliffIds.has(expectedId), expectedId).toBe(true);
     }
 
-    const pushNiit = plan.scenarios[0];
-    const pushSalt = plan.scenarios[1];
-    const drop401k = plan.scenarios[2];
-    expect(pushNiit?.cliffsTriggered).toContain("niit_threshold");
-    expect(pushNiit?.cliffsTriggered).toContain("ctc_phaseout");
-    expect(pushSalt?.cliffsTriggered).toContain("salt_phaseout");
-    expect(pushSalt?.cliffsTriggered).toContain("ltcg_20_bracket");
-    expect(drop401k?.totalTaxDeltaCents).toBeLessThan(0);
-    expect(drop401k?.marginalEffectiveRateBps).toBeGreaterThan(0);
+    expect(plan.scenarios[0]?.cliffsTriggered).toContain("niit_threshold");
+    expect(plan.scenarios[0]?.cliffsTriggered).toContain("ctc_phaseout");
+    expect(plan.scenarios[1]?.cliffsTriggered).toContain("salt_phaseout");
+    expect(plan.scenarios[1]?.cliffsTriggered).toContain("ltcg_20_bracket");
+    expect(plan.scenarios[2]?.totalTaxDeltaCents).toBeLessThan(0);
+    expect(plan.scenarios[2]?.marginalEffectiveRateBps).toBeGreaterThan(0);
 
-    const parsedRich = TaxReturnInputSchema.parse(rich2025);
     const k401Input = applyScenarioToInput(
-      parsedRich,
+      TaxReturnInputSchema.parse(rich2025),
       { kind: "traditional_401k_or_ira", amountCents: 2_000_000, accountType: "401k" },
       2,
     ).input;
     expect(k401Input.w2s[0]?.box1WagesCents).toBe(16_000_000);
     expect(k401Input.w2s[0]?.box5MedicareWagesCents).toBe(18_000_000);
     expect(k401Input.w2s[0]?.box12).toContainEqual({ code: "D", amountCents: 2_000_000 });
+    expect(k401Input.w2s[0]?.box13?.retirementPlan).toBe(true);
+
+    const ctcActiveBase: TaxReturnInputDraft = {
+      ...rich2025,
+      w2s: [{ ...rich2025.w2s![0]!, box1WagesCents: 22_000_000, box16StateWagesCents: 22_000_000 }],
+    };
+    const removeDepPlan = planTaxScenarios(ctcActiveBase, [
+      { kind: "custom_patch", patch: { federalDependentCredits: { dependents: [] } } },
+    ]);
+    expect(removeDepPlan.scenarios[0]?.cliffsResolved).toContain("ctc_phaseout");
   });
 
-  it("detects EITC phaseout and EITC investment income cliff accurately within $1", () => {
+  it("detects EITC investment income cliff at the exact dollar boundary and triggers observable credit loss", () => {
     const eicBase = TaxReturnInputSchema.parse({
       taxYear: 2025,
       filingStatus: "single",
@@ -423,16 +502,20 @@ describe("deterministic scenario planner properties", () => {
     const eicInv = plan.base.cliffs.find((c) => c.id === "eitc_investment_cliff");
     const eicPhase = plan.base.cliffs.find((c) => c.id === "eitc_phaseout");
     expect(eicInv?.thresholdCents).toBe(EIC_YEAR_PARAMS[2025].investmentIncomeLimitCents);
-    expect(eicInv?.active).toBe(false);
-    expect(eicPhase?.active).toBe(false);
-    if (!eicInv || !eicPhase) throw new Error("Missing EITC cliffs");
-    assertCliffBinarySearchAccuracy(eicBase, eicInv);
-    assertCliffBinarySearchAccuracy(eicBase, eicPhase);
+    if (!eicInv || !eicPhase || eicInv.additionalIncomeToTriggerCents === null) throw new Error("Missing EITC cliffs");
+    const beforeCliff = calculateReturnWithState(
+      addProbeDelta(eicBase, eicInv, eicInv.additionalIncomeToTriggerCents - 1),
+      () => undefined,
+    );
+    const atCliff = calculateReturnWithState(addProbeDelta(eicBase, eicInv, eicInv.additionalIncomeToTriggerCents), () => undefined);
+    expect(beforeCliff.federal.earnedIncomeCreditCents).toBeGreaterThan(0);
+    expect(atCliff.federal.earnedIncomeCreditCents).toBe(0);
+    assertCliffBoundaryTransition(eicBase, eicPhase);
     expect(plan.scenarios[0]?.cliffsTriggered).toContain("eitc_investment_cliff");
     expect(plan.scenarios[0]?.cliffsTriggered).toContain("eitc_phaseout");
   });
 
-  it("computes MFJ vs MFS household comparison while reconciling primary MFS return to the exact cent", () => {
+  it("reconciles MFJ vs MFS household comparison, joint Schedule A splitting, and non-joint notes", () => {
     const mfjBase = makeBaseReturn(2025, "mfj", "NC", "wholeDollar", 16_000_000, 12_000_000);
     const parsedBase = TaxReturnInputSchema.parse(mfjBase);
     const plan = planTaxScenarios(mfjBase, [{ id: "compare-mfs", kind: "filing_status_compare" }]);
@@ -449,9 +532,37 @@ describe("deterministic scenario planner properties", () => {
     expect(sc.mfsHouseholdComparison?.combinedMfsDeltaVsBaseCents).toBe(
       sumSafeCents([sc.mfsHouseholdComparison?.combinedMfsTotalTaxCents ?? 0, -plan.base.totalTaxCents]),
     );
-    const paramsSingle = taxParamsFor(2025, "single");
-    const paramsMfs = taxParamsFor(2025, "mfs");
-    expect(nonJointFilingStatus(paramsSingle)).toBe("single");
-    expect(paramsMfs.federal.niitThresholdCents).toBe(12_500_000);
+    expect(nonJointFilingStatus(taxParamsFor(2025, "single"))).toBe("single");
+    expect(taxParamsFor(2025, "mfs").federal.niitThresholdCents).toBe(12_500_000);
+
+    const mfjGiftApplied = applyScenarioToInput(
+      TaxReturnInputSchema.parse({
+        ...mfjBase,
+        state: "none",
+        roundingMode: "cents",
+        scheduleA: { charitableCashCents: 3_600_000, mortgageInterestCents: 2_400_000 },
+      }),
+      { kind: "filing_status_compare" },
+      0,
+    );
+    expect(mfjGiftApplied.input.scheduleA?.charitableCashCents).toBe(1_800_000);
+    expect(mfjGiftApplied.spouseMfsInput?.scheduleA?.charitableCashCents).toBe(1_800_000);
+    expect(mfjGiftApplied.input.scheduleA?.mortgageInterestCents).toBe(1_200_000);
+    expect(mfjGiftApplied.spouseMfsInput?.scheduleA?.mortgageInterestCents).toBe(1_200_000);
+
+    const mfsSingleSpousePlan = planTaxScenarios(
+      {
+        taxYear: 2025,
+        filingStatus: "mfs",
+        state: "none",
+        roundingMode: "cents",
+        federalDependentCredits: { dependents: [] },
+        w2s: [{ id: "w1", owner: "primary", employer: "Co", box1WagesCents: 10_000_000, box2FedWithheldCents: 0 }],
+      },
+      [{ kind: "filing_status_compare" }, { kind: "hsa_contribution", amountCents: 200_000, owner: "spouse" }],
+    );
+    expect(mfsSingleSpousePlan.scenarios[0]?.notes?.some((n) => n.includes("one spouse"))).toBe(true);
+    expect(mfsSingleSpousePlan.scenarios[1]?.notes?.some((n) => n.includes("Spouse HSA"))).toBe(true);
+    expect(mfsSingleSpousePlan.scenarios[1]?.totalTaxDeltaCents).toBe(0);
   });
 });

@@ -4,6 +4,10 @@ import { sumSafeCents } from "./core/money.js";
 import { taxParamsFor } from "./core/params.js";
 import { CentsSchema, type FilingStatus, NonNegativeCentsSchema, type TaxReturnInput, TaxReturnInputSchema } from "./core/schemas.js";
 
+import { buildMfsSplitInputs, buildSpouseMfsInput, hasSpouseDataOnReturn } from "./scenario-plan-mfs.js";
+
+export { buildSpouseMfsInput };
+
 export const MAX_PLAN_SCENARIOS = 20;
 
 const OwnerSchema = z.enum(["primary", "spouse"]);
@@ -52,6 +56,7 @@ export const ScenarioListSchema = z.array(ScenarioSpecSchema).min(1).max(MAX_PLA
 
 const MARRIED_COUNTERPART: Partial<Record<FilingStatus, "mfj" | "mfs">> = { mfj: "mfs", mfs: "mfj" };
 const FORBIDDEN_MERGE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+const STATES_TAXING_401K_DEFERRALS: ReadonlySet<string> = new Set(["PA"]);
 
 function deepMergePatch(base: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...base };
@@ -61,48 +66,6 @@ function deepMergePatch(base: Record<string, unknown>, patch: Record<string, unk
     out[key] = isRecord(value) && isRecord(existing) ? deepMergePatch(existing, value) : value;
   }
   return out;
-}
-
-function flipOwner(owner: "primary" | "spouse"): "primary" | "spouse" {
-  return owner === "primary" ? "spouse" : "primary";
-}
-
-function flipOptionalOwner(owner: "primary" | "spouse" | undefined): "primary" | "spouse" | undefined {
-  return owner === undefined ? undefined : flipOwner(owner);
-}
-
-function flipLotOwner(owner: "primary" | "spouse" | "joint" | undefined): "primary" | "spouse" | "joint" | undefined {
-  if (owner === "primary") return "spouse";
-  if (owner === "spouse") return "primary";
-  return owner;
-}
-
-export function buildSpouseMfsInput(base: TaxReturnInput): TaxReturnInput {
-  return TaxReturnInputSchema.parse({
-    ...base,
-    filingStatus: "mfs",
-    qualifyingSurvivingSpouse: false,
-    primaryAge: base.spouseAge,
-    spouseAge: base.primaryAge,
-    primaryBlind: base.spouseBlind,
-    spouseBlind: base.primaryBlind,
-    primaryClaimable: base.spouseClaimable,
-    spouseClaimable: base.primaryClaimable,
-    w2s: base.w2s.map((w) => ({ ...w, owner: flipOwner(w.owner) })),
-    form1099Ints: base.form1099Ints.map((f) => ({ ...f, owner: flipLotOwner(f.owner) })),
-    form1099Divs: base.form1099Divs.map((f) => ({ ...f, owner: flipLotOwner(f.owner) })),
-    form1099Rs: base.form1099Rs.map((f) => ({ ...f, owner: flipOwner(f.owner ?? "primary") })),
-    form1099Necs: base.form1099Necs.map((f) => ({ ...f, owner: flipOwner(f.owner) })),
-    form1099Miscs: base.form1099Miscs.map((f) => ({ ...f, owner: flipOptionalOwner(f.owner) })),
-    form1099Gs: base.form1099Gs.map((f) => ({ ...f, owner: flipOwner(f.owner) })),
-    form1099Ks: base.form1099Ks.map((f) => ({ ...f, owner: flipOwner(f.owner) })),
-    formW2Gs: base.formW2Gs.map((f) => ({ ...f, owner: flipOwner(f.owner) })),
-    form1098Es: base.form1098Es.map((f) => ({ ...f, owner: flipOwner(f.owner) })),
-    capitalLots: base.capitalLots.map((lot) => ({ ...lot, owner: flipLotOwner(lot.owner) })),
-    scheduleCNetProfitCents: base.spouseScheduleCNetProfitCents,
-    spouseScheduleCNetProfitCents: base.scheduleCNetProfitCents,
-    scheduleCOwner: flipOwner(base.scheduleCOwner),
-  });
 }
 
 export function defaultLabelFor(spec: ScenarioSpec): string {
@@ -129,6 +92,7 @@ interface AppliedScenario {
   actionIncomeDeltaCents: number | null;
   notes: string[];
   computeMfsHousehold: boolean;
+  spouseMfsInput?: TaxReturnInput;
 }
 
 export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSpec, index: number): AppliedScenario {
@@ -137,10 +101,24 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
     if (spec.amountCents === 0) return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
     const owner = spec.owner ?? "primary";
     const existing8606 = owner === "spouse" ? baseInput.spouseForm8606 : baseInput.form8606;
-    const updated8606 =
-      existing8606 && existing8606.rothConversionCents > 0
-        ? { ...existing8606, rothConversionCents: sumSafeCents([existing8606.rothConversionCents, spec.amountCents]) }
-        : existing8606;
+    if (
+      existing8606 &&
+      existing8606.yearEndTraditionalIraValueCents > 0 &&
+      spec.amountCents > existing8606.yearEndTraditionalIraValueCents
+    ) {
+      notes.push(
+        "Requested Roth conversion exceeded the entered year-end traditional IRA balance; projected year-end traditional IRA value was floored at $0.",
+      );
+    }
+    const updated8606 = existing8606
+      ? {
+          ...existing8606,
+          yearEndTraditionalIraValueCents: Math.max(0, sumSafeCents([existing8606.yearEndTraditionalIraValueCents, -spec.amountCents])),
+          ...(existing8606.rothConversionCents > 0
+            ? { rothConversionCents: sumSafeCents([existing8606.rothConversionCents, spec.amountCents]) }
+            : {}),
+        }
+      : undefined;
     const next = TaxReturnInputSchema.parse({
       ...baseInput,
       form1099Rs: [
@@ -205,7 +183,13 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
         const deferral = Math.min(remaining, w.box1WagesCents);
         remaining = sumSafeCents([remaining, -deferral]);
         const nextBox1 = sumSafeCents([w.box1WagesCents, -deferral]);
-        const nextBox16 = w.box16StateWagesCents > 0 ? Math.max(0, sumSafeCents([w.box16StateWagesCents, -deferral])) : 0;
+        const w2State = (w.state.trim() || (baseInput.state !== "none" ? baseInput.state : "")).toUpperCase();
+        const nextBox16 =
+          w.box16StateWagesCents > 0
+            ? STATES_TAXING_401K_DEFERRALS.has(w2State)
+              ? w.box16StateWagesCents
+              : Math.max(0, sumSafeCents([w.box16StateWagesCents, -deferral]))
+            : 0;
         const nextBox5 = w.box5MedicareWagesCents ?? ((w.rrtaCompensationCents ?? 0) > 0 ? undefined : w.box1WagesCents);
         return {
           ...w,
@@ -213,6 +197,7 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
           box16StateWagesCents: nextBox16,
           ...(nextBox5 !== undefined ? { box5MedicareWagesCents: nextBox5 } : {}),
           box12: [...(w.box12 ?? []), { code: "D", amountCents: deferral }],
+          box13: { ...w.box13, retirementPlan: true },
         };
       });
       if (remaining > 0) {
@@ -244,6 +229,12 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
     if (spec.amountCents === 0) return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
     const owner = spec.owner ?? "primary";
     const params = taxParamsFor(baseInput.taxYear, baseInput.filingStatus, baseInput.qualifyingSurvivingSpouse === true);
+    if (owner === "spouse" && !params.includesSpouseWages) {
+      notes.push(
+        `Spouse HSA contribution is not applicable on a ${baseInput.filingStatus.toUpperCase()} return; base return left unchanged.`,
+      );
+      return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
+    }
     const existingHsa = baseInput.hsa;
     const defaultCoverage = spec.coverage ?? (params.includesSpouseWages ? "family" : "self");
     const nextHsa =
@@ -269,6 +260,20 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
   if (spec.kind === "charitable_gift") {
     if (spec.amountCents === 0) return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
     const existingA = baseInput.scheduleA;
+    if (!existingA && baseInput.itemizedDeductionsCents > 0) {
+      notes.push(
+        "Preserved existing itemizedDeductionsCents subtotal and added the cash gift directly; supply a detailed scheduleA breakdown to apply IRC section 170 charitable AGI limits.",
+      );
+      return {
+        input: TaxReturnInputSchema.parse({
+          ...baseInput,
+          itemizedDeductionsCents: sumSafeCents([baseInput.itemizedDeductionsCents, spec.amountCents]),
+        }),
+        actionIncomeDeltaCents: -spec.amountCents,
+        notes,
+        computeMfsHousehold: false,
+      };
+    }
     return {
       input: TaxReturnInputSchema.parse({
         ...baseInput,
@@ -289,12 +294,24 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
       }
       return { input: baseInput, actionIncomeDeltaCents: null, notes, computeMfsHousehold: false };
     }
+    if (baseStatus === "mfj" && target === "mfs") {
+      const split = buildMfsSplitInputs(baseInput);
+      notes.push(...split.notes);
+      return { input: split.primary, actionIncomeDeltaCents: null, notes, computeMfsHousehold: true, spouseMfsInput: split.spouse };
+    }
+    if (baseStatus === "mfs" && target === "mfj") {
+      notes.push(
+        hasSpouseDataOnReturn(baseInput)
+          ? "MFJ comparison uses only the items present on the base MFS return; confirm both spouses' income and deductions are included."
+          : "MFJ comparison reflects only one spouse's entered data because the base MFS return contains no spouse income records; supply both spouses' income and deductions for a complete joint estimate.",
+      );
+    }
     const next = TaxReturnInputSchema.parse({
       ...baseInput,
       filingStatus: target,
       ...(target === "mfs" ? { qualifyingSurvivingSpouse: false } : {}),
     });
-    return { input: next, actionIncomeDeltaCents: null, notes, computeMfsHousehold: baseStatus === "mfj" && target === "mfs" };
+    return { input: next, actionIncomeDeltaCents: null, notes, computeMfsHousehold: false };
   }
 
   if (Object.keys(spec.patch).length === 0) {
