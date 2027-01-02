@@ -178,6 +178,33 @@ describe("PR checks setup planner", () => {
       expect(cleanedEnv).toEqual({ PATH: "/usr/bin", TAXHARNESS_FAIL_ON_STDERR: "1" });
       expect("TAXHARNESS_AFFECTED_TESTS_JSON" in cleanedEnv).toBe(false);
       expect(sourceEnv.TAXHARNESS_AFFECTED_TESTS_JSON).toBe('{"fullSuite":false,"affected":["tests/a.test.ts"]}');
+
+      process.env.TAXHARNESS_AFFECTED_TESTS_JSON = JSON.stringify({ fullSuite: false, affected: ["tests/case-1.test.ts"] });
+      const probe = await executePlan(
+        {
+          base: "origin/main",
+          changed: [],
+          diffFailed: false,
+          steps: [
+            {
+              name: "lint-probe",
+              kind: "lint",
+              commands: [
+                {
+                  command: process.execPath,
+                  args: ["-e", 'process.stdout.write(String("TAXHARNESS_AFFECTED_TESTS_JSON" in process.env))'],
+                },
+              ],
+              after: [],
+              skipped: false,
+              skipReason: null,
+            },
+          ],
+        },
+        root,
+      );
+      expect(probe[0]?.status).toBe("passed");
+      expect(probe[0]?.output).toBe("false");
     } finally {
       if (previous === undefined) delete process.env.TAXHARNESS_AFFECTED_TESTS_JSON;
       else process.env.TAXHARNESS_AFFECTED_TESTS_JSON = previous;

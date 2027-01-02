@@ -44,6 +44,11 @@ function isMissingExecutable(error: Error): boolean {
   return "code" in error && error.code === "ENOENT";
 }
 
+function stripAffectedTestsEnv(baseEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { TAXHARNESS_AFFECTED_TESTS_JSON: _affectedTestsJson, ...env } = baseEnv;
+  return env;
+}
+
 function runCommand(
   command: string,
   args: readonly string[],
@@ -57,7 +62,7 @@ function runCommand(
     let stderr = "";
     let missing = false;
     let settled = false;
-    const child = spawn(command, [...args], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, [...args], { cwd: root, env: stripAffectedTestsEnv(env), stdio: ["ignore", "pipe", "pipe"] });
     const finish = (code: number) => {
       if (settled) return;
       settled = true;
@@ -97,7 +102,7 @@ function withToolPath(command: PrCheckCommand): PrCheckCommand {
 }
 
 export function failOnStderrEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const { TAXHARNESS_AFFECTED_TESTS_JSON: _affectedTestsJson, ...env } = baseEnv;
+  const env = stripAffectedTestsEnv(baseEnv);
   if (env.TAXHARNESS_FAIL_ON_STDERR === undefined) env.TAXHARNESS_FAIL_ON_STDERR = "1";
   return env;
 }

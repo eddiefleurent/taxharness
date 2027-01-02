@@ -47,6 +47,27 @@ afterAll(() => {
   for (const root of workspaces) rmSync(root, { recursive: true, force: true });
 });
 
+async function withoutEnv<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const previous = process.env[key];
+  delete process.env[key];
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) delete process.env[key];
+    else process.env[key] = previous;
+  }
+}
+
+function seedSuites(entries: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), "taxharness-lanes-"));
+  workspaces.push(root);
+  for (const [file, text] of Object.entries(entries)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  return root;
+}
+
 function workflowLanes(): PrCheckLane[] {
   const j = z.object({ "fail-fast": z.literal(false), matrix: z.object({ lane: z.unknown() }) });
   const w = z.object({
@@ -464,34 +485,31 @@ describe("shards partition their work", () => {
 
   it("runs every affected test across the test lanes, for scoped and full-suite selections", async () => {
     const files = Array.from({ length: 9 }, (_, index) => `tests/case-${index}.test.ts`);
-    for (const fullSuite of [false, true]) {
-      const root = mkdtempSync(join(tmpdir(), "taxharness-lanes-"));
-      workspaces.push(root);
-      const write = (file: string, text: string) => {
-        mkdirSync(dirname(join(root, file)), { recursive: true });
-        writeFileSync(join(root, file), text);
-      };
-      for (const [index, file] of files.entries()) write(file, "x".repeat(index * 7));
-      write("scripts/verify/run-tests-fast.ts", "console.log(JSON.stringify(process.argv.slice(2)));\n");
-      const affected = JSON.stringify({ fullSuite, affected: fullSuite ? [] : files });
-      write("scripts/verify/affected-tests.ts", `console.log(${JSON.stringify(affected)});\n`);
-      const ran: string[] = [];
-      for (const lane of workflowLanes().filter((candidate) => candidate.name === "tests")) {
-        const results = await executePlan(filterPlanByLane(planFor(["src/tax/engine.ts"]), lane), root);
-        const tests = results.find((result) => result.name === "tests");
-        expect(tests?.status).toBe("passed");
-        ran.push(...z.array(z.string()).parse(JSON.parse(tests?.output ?? "")));
+    await withoutEnv("TAXHARNESS_AFFECTED_TESTS_JSON", async () => {
+      for (const fullSuite of [false, true]) {
+        const affected = JSON.stringify({ fullSuite, affected: fullSuite ? [] : files });
+        const root = seedSuites({
+          ...Object.fromEntries(files.map((file, index) => [file, "x".repeat(index * 7)])),
+          "scripts/verify/run-tests-fast.ts": "console.log(JSON.stringify(process.argv.slice(2)));\n",
+          "scripts/verify/affected-tests.ts": `console.log(${JSON.stringify(affected)});\n`,
+        });
+        const ran: string[] = [];
+        for (const lane of workflowLanes().filter((candidate) => candidate.name === "tests")) {
+          const results = await executePlan(filterPlanByLane(planFor(["src/tax/engine.ts"]), lane), root);
+          const tests = results.find((result) => result.name === "tests");
+          expect(tests?.status).toBe("passed");
+          ran.push(...z.array(z.string()).parse(JSON.parse(tests?.output ?? "")));
+        }
+        expect(ran.sort()).toEqual(files);
       }
-      expect(ran.sort()).toEqual(files);
-    }
+    });
   });
 });
 
 describe("pr-check uses the runner's cores", () => {
   it("gives sharded formal gates several workers and honours an explicit setting", async () => {
     const print = [{ command: process.execPath, args: ["-e", "process.stdout.write(String(process.env.TAXHARNESS_FORMAL_WORKERS))"] }];
-    const previous = process.env.TAXHARNESS_FORMAL_WORKERS;
-    try {
+    await withoutEnv("TAXHARNESS_FORMAL_WORKERS", async () => {
       for (const kind of ["export-gates", "formal-states-txf"] as const) {
         delete process.env.TAXHARNESS_FORMAL_WORKERS;
         const automatic = Number((await executePlan(onlyStep(kind, print), process.cwd()))[0]?.output);
@@ -500,10 +518,7 @@ describe("pr-check uses the runner's cores", () => {
         process.env.TAXHARNESS_FORMAL_WORKERS = "7";
         expect((await executePlan(onlyStep(kind, print), process.cwd()))[0]?.output).toBe("7");
       }
-    } finally {
-      if (previous === undefined) delete process.env.TAXHARNESS_FORMAL_WORKERS;
-      else process.env.TAXHARNESS_FORMAL_WORKERS = previous;
-    }
+    });
   });
 
   it("overlaps export-gates and formal-states-txf with split worker budgets without overlapping other heavy gates", async () => {
@@ -530,9 +545,7 @@ describe("pr-check uses the runner's cores", () => {
       diffFailed: false,
       steps: [makeStep("formal-z3", 40), makeStep("export-gates", 120), makeStep("formal-states-txf", 120)],
     };
-    const previous = process.env.TAXHARNESS_FORMAL_WORKERS;
-    try {
-      delete process.env.TAXHARNESS_FORMAL_WORKERS;
+    await withoutEnv("TAXHARNESS_FORMAL_WORKERS", async () => {
       const results = await executePlan(plan, root);
       for (const result of results) expect(result.status, result.name).toBe("passed");
       const events = readFileSync(logFile, "utf8").trim().split("\n");
@@ -546,21 +559,9 @@ describe("pr-check uses the runner's cores", () => {
       expect(Number(results.find((r) => r.name === "export-gates")?.output)).toBe(expectedSplit);
       expect(Number(results.find((r) => r.name === "formal-states-txf")?.output)).toBe(expectedSplit);
       expect(expectedSplit * 2).toBeLessThanOrEqual(Math.max(2, Math.min(4, availableParallelism())));
-    } finally {
-      if (previous === undefined) delete process.env.TAXHARNESS_FORMAL_WORKERS;
-      else process.env.TAXHARNESS_FORMAL_WORKERS = previous;
-    }
+    });
   });
 
-  const seedSuites = (entries: Record<string, string>): string => {
-    const root = mkdtempSync(join(tmpdir(), "taxharness-weights-"));
-    workspaces.push(root);
-    for (const [file, text] of Object.entries(entries)) {
-      mkdirSync(dirname(join(root, file)), { recursive: true });
-      writeFileSync(join(root, file), text);
-    }
-    return root;
-  };
   it("weights isolated, export, and mcp tests heavier than standard tests during shard selection", () => {
     const files = ["tests/isolated/heavy.test.ts", "tests/export/pdf.test.ts", "tests/mcp/session.test.ts", "tests/tax/unit.test.ts"];
     const root = seedSuites(Object.fromEntries(files.map((file) => [file, "x".repeat(4_000)])));
