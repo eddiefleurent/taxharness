@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mapForm8889Fields } from "../../src/export/federal/f8889-fields.js";
 import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
 import { calculateReturn } from "../../src/tax/engine.js";
+import { buildReturnProvenance } from "../../src/tax/provenance/line-provenance.js";
 import { ROUNDING_MODES, runProperty } from "../helpers/property-harness.js";
 
 const HSA_LIMITS = {
@@ -99,10 +100,10 @@ describe("Form 8889 optional primary coverage properties", () => {
         const parsed = TaxReturnInputSchema.parse(input);
         const result = calculateReturn(parsed);
         const hsa = result.federal.hsa;
-        expect(hsa).toBeDefined();
-        expect(hsa?.primary.effectiveEligibleMonths).toBe(0);
-        expect(hsa?.primary.annualLimitCents).toBe(0);
-        expect(hsa?.primary.deductionCents).toBe(0);
+        if (!hsa) throw new Error("expected federal.hsa result");
+        expect(hsa.primary.effectiveEligibleMonths).toBe(0);
+        expect(hsa.primary.annualLimitCents).toBe(0);
+        expect(hsa.primary.deductionCents).toBe(0);
 
         const expectedPriorExcess = roundLine(priorExcessCents, roundingMode);
         const expectedValue = roundLine(yearEndValueCents, roundingMode);
@@ -110,10 +111,10 @@ describe("Form 8889 optional primary coverage properties", () => {
         const expectedPart3Income = roundLine(lastMonthFailureCents, roundingMode) + roundLine(qhfdFailureCents, roundingMode);
         const expectedPart3Tax = percent10(expectedPart3Income, roundingMode);
 
-        expect(hsa?.primary.excessContributionCents).toBe(expectedPriorExcess);
-        expect(hsa?.primary.excessContributionExciseCents).toBe(expectedExcise);
-        expect(hsa?.primary.part3TotalIncomeCents).toBe(expectedPart3Income);
-        expect(hsa?.primary.part3AdditionalTaxCents).toBe(expectedPart3Tax);
+        expect(hsa.primary.excessContributionCents).toBe(expectedPriorExcess);
+        expect(hsa.primary.excessContributionExciseCents).toBe(expectedExcise);
+        expect(hsa.primary.part3TotalIncomeCents).toBe(expectedPart3Income);
+        expect(hsa.primary.part3AdditionalTaxCents).toBe(expectedPart3Tax);
 
         if (joint && spouseCoverage) {
           const limits = HSA_LIMITS[taxYear];
@@ -121,10 +122,17 @@ describe("Form 8889 optional primary coverage properties", () => {
           const expectedSpouseCatchUp = spouseAge55 ? prorate(limits.catchUp, spouseMonths, roundingMode) : 0;
           const expectedSpouseLimit = expectedSpouseBase + expectedSpouseCatchUp;
           const expectedSpouseDirect = roundLine(spouseDirectCents, roundingMode);
-          expect(hsa?.spouse?.effectiveEligibleMonths).toBe(spouseMonths);
-          expect(hsa?.spouse?.annualLimitCents).toBe(expectedSpouseLimit);
-          expect(hsa?.spouse?.deductionCents).toBe(Math.min(expectedSpouseDirect, expectedSpouseLimit));
+          expect(hsa.spouse?.effectiveEligibleMonths).toBe(spouseMonths);
+          expect(hsa.spouse?.annualLimitCents).toBe(expectedSpouseLimit);
+          expect(hsa.spouse?.deductionCents).toBe(Math.min(expectedSpouseDirect, expectedSpouseLimit));
         }
+
+        const provenance = buildReturnProvenance(parsed, result);
+        const form8889Lines = provenance.federal.filter((line) => line.form === "Form 8889");
+        const lineValue = (lineNumber: string) => form8889Lines.find((line) => line.line === lineNumber)?.amountCents ?? 0;
+        expect(lineValue("13")).toBe(hsa.deductionCents);
+        expect(lineValue("20")).toBe(hsa.part3TotalIncomeCents);
+        expect(lineValue("21")).toBe(hsa.part3AdditionalTaxCents);
 
         const exported = mapForm8889Fields(parsed, result);
         expect(exported.warnings.some((warning) => warning.includes("FORM_8889_LIMIT_MISMATCH"))).toBe(false);

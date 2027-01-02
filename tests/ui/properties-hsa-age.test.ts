@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { HsaFields } from "../../src/ui/review/BreakAdjustmentSections.js";
+import { HsaFields } from "../../src/ui/review/HsaSection.js";
 
 it.each([
   [60, 54, true, false],
