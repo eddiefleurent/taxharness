@@ -162,11 +162,13 @@ def _ordered_calculators() -> dict[str, list[str]]:
             "const foreignEarnedIncomeExclusionCents = Math.max(0, ...feieValues);",
             "const foreignHousingExclusionCents = Math.max(0, ...housingExclusionValues);",
             "const housingDeductionCents = sumSafeCents([explicitHousingDeductionCents, extraCombinedHousingCents]);",
+            "const disallowedDeductionsCents = Math.max(0, ...disallowedValues);",
             "const componentNetExclusionCents = Math.max(0, sumSafeCents([componentExclusionCents, -disallowedDeductionsCents]));",
             ": Math.max(componentExclusionCents, dependentCreditsExclusionCents);",
             "const netExclusionCents = Math.max(0, sumSafeCents([grossSection911ExclusionCents, -disallowedDeductionsCents]));",
             "dependentMatchesKnownTotal ? componentNetWithHousingCents : dependentCreditsExclusionCents,",
             "const niitNetAddBackCents = netExclusionCents;",
+            "hasPositiveConflict(disallowedValues) ||",
             "const totalTerritoryAddBackCents = itemizedCents > 0 && !hasConflict ? itemizedCents : Math.max(itemizedCents, ...possessionTotals);",
         ],
         "src/tax/credits.ts": [

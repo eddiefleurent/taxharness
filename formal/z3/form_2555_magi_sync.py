@@ -35,7 +35,7 @@ def disagree(values):
     return Or(BoolVal(False), *[And(a > 0, b > 0, a != b) for a, b in combinations(values, 2)])
 
 
-def section_911(earned, housing, deduction, either, disallowed, dependent, *, add_reports=False):
+def section_911(earned, housing, deduction, either, disallowed, dependent, *, add_reports=False, check_disallowed_conflict=True):
     """The reports describe one exclusion, so the greatest one counts once. `either` may mean housing exclusion, deduction or both."""
     wage, home, written_off = (sum(values, IntVal(0)) if add_reports else largest(values) for values in (earned, housing, deduction))
     home_deduction, cut = larger(written_off, largest(either) - home), largest(disallowed)
@@ -49,12 +49,13 @@ def section_911(earned, housing, deduction, either, disallowed, dependent, *, ad
     unclear_housing = Or(BoolVal(False), *[
         And(value > 0, home + written_off > 0, value != home, value != written_off, value != home + written_off) for value in either
     ])
+    disallowed_conflict = disagree(disallowed) if check_disallowed_conflict else BoolVal(False)
     return {
         "foreignEarnedIncomeExclusionCents": wage, "foreignHousingExclusionCents": home, "grossSection911ExclusionCents": gross,
         "disallowedDeductionsCents": cut, "netExclusionCents": net, "housingDeductionCents": home_deduction,
         "totalSection911AddBackCents": add_back, "niitNetAddBackCents": net, "hasSection911Benefit": Or(add_back > 0, gross > 0),
         "hasConflict": Or(
-            disagree(earned), disagree(housing), disagree(deduction), disagree(either), unclear_housing,
+            disagree(earned), disagree(housing), disagree(deduction), disallowed_conflict, disagree(either), unclear_housing,
             And(dependent > 0, excluded + home_deduction > 0, Not(known)),
         ),
     }
@@ -73,9 +74,9 @@ def territory(puerto_rico, possession, together, reported):
 
 def prove_section_911():
     wage, home, written_off, cut, dependent = Ints("fm_wage fm_home fm_written_off fm_cut fm_dependent")
-    second_wage, either = Ints("fm_second_wage fm_either")
+    second_wage, either, second_cut = Ints("fm_second_wage fm_either fm_second_cut")
     zero = IntVal(0)
-    law = [value >= 0 for value in (wage, home, written_off, cut, dependent, second_wage, either)]
+    law = [value >= 0 for value in (wage, home, written_off, cut, dependent, second_wage, either, second_cut)]
     once = section_911([wage], [home], [written_off], [zero], [cut], zero)
     whole, net = once["totalSection911AddBackCents"], _max0(wage + home - cut)
     prove("one Form 2555 adds back its net exclusion and housing deduction", [*law, Not(And(
@@ -87,16 +88,22 @@ def prove_section_911():
         prove(f"the same exclusion repeated on every form counts once, {name} total", [
             *law, Not(And(Not(again["hasConflict"]), *[again[key] == once[key] for key in once if key != "hasConflict"])),
         ])
-    mixed = section_911([wage, second_wage], [home], [written_off], [either], [cut], dependent)
+    mixed = section_911([wage, second_wage], [home], [written_off], [either], [cut, second_cut], dependent)
     prove("no reported exclusion is lost from the add-back without a match or a conflict", [*law, Not(And(
         mixed["totalSection911AddBackCents"] >= mixed["netExclusionCents"] + mixed["housingDeductionCents"],
         mixed["netExclusionCents"] <= mixed["grossSection911ExclusionCents"],
         mixed["foreignHousingExclusionCents"] + mixed["housingDeductionCents"] >= either,
-        mixed["totalSection911AddBackCents"] + cut >= dependent,
+        mixed["totalSection911AddBackCents"] + larger(cut, second_cut) >= dependent,
         Implies(And(wage > 0, second_wage > 0, wage != second_wage), mixed["hasConflict"]),
+        Implies(And(cut > 0, second_cut > 0, cut != second_cut), mixed["hasConflict"]),
     ))])
     added = section_911([wage, wage], [home], [written_off], [zero], [cut], zero, add_reports=True)
     expect_counterexample("adding the reports counts one exclusion twice", [*law, added["totalSection911AddBackCents"] > whole])
+    blind_cut = section_911([wage], [home], [written_off], [zero], [cut, second_cut], zero, check_disallowed_conflict=False)
+    expect_counterexample("conflicting disallowed deductions silently lower MAGI without flagging a conflict", [
+        *law, cut > 0, second_cut > cut, wage + home >= second_cut,
+        Not(blind_cut["hasConflict"]), blind_cut["totalSection911AddBackCents"] < whole,
+    ])
 
 
 def prove_territory():
@@ -138,9 +145,38 @@ def prove_territory():
     expect_counterexample("territory income is added back from both reports", [*islands, itemized + reported > row["totalTerritoryAddBackCents"]])
 
 
+def prove_section_911_and_territory_stacking():
+    """Form 2555 (§911) and territory (§931/§933) MAGI add-backs stack additively while NIIT isolates net §911."""
+    wage, home, written_off, cut, puerto_rico, possession = Ints("fms_wage fms_home fms_written_off fms_cut fms_pr fms_pos")
+    law = [value >= 0 for value in (wage, home, written_off, cut, puerto_rico, possession)]
+    zero = IntVal(0)
+    for mode in ROUNDING_MODES:
+        s911 = section_911(
+            [_line_signed(wage, mode)], [_line_signed(home, mode)], [_line_signed(written_off, mode)],
+            [zero], [_line_signed(cut, mode)], zero,
+        )
+        pr = _line_signed(puerto_rico, mode)
+        f4563 = _line_signed(possession, mode)
+        terr = territory(pr, f4563, _line_signed(puerto_rico + possession, mode), [zero])
+        combined = s911["totalSection911AddBackCents"] + terr["totalTerritoryAddBackCents"]
+        prove(f"Form 2555 and territory MAGI add-backs stack without cross-interference ({mode})", [*law, Not(And(
+            combined == s911["netExclusionCents"] + s911["housingDeductionCents"] + pr + f4563,
+            s911["niitNetAddBackCents"] == s911["netExclusionCents"],
+            combined - s911["niitNetAddBackCents"] == s911["housingDeductionCents"] + terr["totalTerritoryAddBackCents"],
+            terr["totalTerritoryAddBackCents"] == pr + f4563,
+            Not(s911["hasConflict"]), Not(terr["hasConflict"]),
+        ))])
+    niit_only = section_911([wage], [home], [written_off], [zero], [cut], zero)["niitNetAddBackCents"]
+    expect_counterexample("adding housing deduction or territory exclusions into NIIT MAGI overstates IRC 1411(d)", [
+        *law, Or(written_off > 0, puerto_rico > 0, possession > 0),
+        niit_only + written_off + puerto_rico + possession > niit_only,
+    ])
+
+
 def proof():
     prove_section_911()
     prove_territory()
+    prove_section_911_and_territory_stacking()
 
 
 def expected(case):

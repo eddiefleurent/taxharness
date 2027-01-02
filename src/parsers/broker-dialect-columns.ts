@@ -7,6 +7,7 @@ import {
   BOX16_STATE_WITHHELD_ALIASES,
   BOX16_STATE2_WITHHELD_ALIASES,
   FEE_ALIASES,
+  MARKET_DISCOUNT_ALIASES,
   PROCEEDS_ALIASES,
   SOLD_ALIASES,
 } from "./broker-dialect-aliases.js";
@@ -143,6 +144,7 @@ export function columnsFor(row: string[]): CapitalColumns {
     basis: col(...BASIS_ALIASES),
     fee: col(...FEE_ALIASES),
     wash: washDollar >= 0 ? washDollar : washGeneric,
+    marketDiscount: col(...MARKET_DISCOUNT_ALIASES),
     term: col(
       "term",
       "holdingperiod",

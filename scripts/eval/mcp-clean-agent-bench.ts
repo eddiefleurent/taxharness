@@ -5,74 +5,26 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { hasOfficialAcroFormTemplates } from "../../src/export/index.js";
 import { findLocalFormsDir } from "../../src/workspace/local-templates.js";
+import {
+  BENCH_W2,
+  BENCH_WORKSPACE_INPUT,
+  CHAIN_SCRIPT,
+  CONSOLIDATED_CSV,
+  FROZEN_INTENTS,
+  MAX_TOOLS_LIST_BYTES,
+  META_TOOLS,
+  MIN_SAVINGS_PCT,
+  MIN_TOP1_RECALL_PCT,
+  RAW_BENCH_CALLS,
+  verifyBenchOracles,
+} from "./mcp-clean-agent-bench-cases.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SERVER_PATH = join(REPO_ROOT, "src/mcp/server.ts");
-const MAX_TOOLS_LIST_BYTES = 2_200;
-const MIN_SAVINGS_PCT = 60;
-const META_TOOLS = ["taxharness_tool_search", "taxharness_tool_call", "taxharness_code_execute"] as const;
-
-const EMPLOYER = "Quillfeather Robotics Holdings";
-const PAYER = "Marrowgate Private Brokerage";
-const ACCOUNT = "ZQ-99817263";
-const SYNTHETIC_TIN = "987-65-4321";
-
-const ORACLE_WAGES = 150_000_00;
-const ORACLE_WITHHELD = 30_000_00;
-const ORACLE_INTEREST = 1_200_00;
-const ORACLE_ORD_DIV = 3_000_00;
-const ORACLE_QUAL_DIV = 2_000_00;
-const ORACLE_ST_GAIN = 1_000_00;
-const ORACLE_LT_GAIN = 5_000_00;
-const STD_DED_2025_SINGLE = 15_750_00;
-const FLOOR_24_2025_SINGLE = 103_350_00;
-const BASE_TAX_24_2025_SINGLE = 17_651_00;
-
-function computeIndependentOracle() {
-  const agiCents = ORACLE_WAGES + ORACLE_INTEREST + ORACLE_ORD_DIV + ORACLE_ST_GAIN + ORACLE_LT_GAIN;
-  const taxableIncomeCents = agiCents - STD_DED_2025_SINGLE;
-  const preferentialCents = ORACLE_QUAL_DIV + ORACLE_LT_GAIN;
-  const ordinaryCents = taxableIncomeCents - preferentialCents;
-  const totalTaxCents = BASE_TAX_24_2025_SINGLE + ((ordinaryCents - FLOOR_24_2025_SINGLE) * 24) / 100 + (preferentialCents * 15) / 100;
-  return {
-    agiCents,
-    taxableIncomeCents,
-    totalTaxCents,
-    totalPaymentsCents: ORACLE_WITHHELD,
-    refundOrOwedCents: ORACLE_WITHHELD - totalTaxCents,
-  };
-}
-
-const FROZEN_INTENTS = [
-  { id: "ingest_w2_1099", query: "ingest W-2 and 1099 files", expected: "taxharness_ingest_files" },
-  { id: "submit_w2", query: "submit extracted W-2 data", expected: "taxharness_submit_extraction" },
-  { id: "check_gaps", query: "check missing tax breaks and gaps", expected: "taxharness_check_gaps" },
-  { id: "explain_line", query: "explain a line on form 1040", expected: "taxharness_explain_line" },
-  { id: "what_if", query: "compare what-if scenarios", expected: "taxharness_diff_returns" },
-  { id: "filing_packet", query: "export filing packet pdf", expected: "taxharness_filing_packet" },
-  { id: "calculate", query: "calculate federal and state refund", expected: "taxharness_calculate" },
-  { id: "validate", query: "validate return input", expected: "taxharness_validate" },
-  { id: "workspace_open", query: "open workspace", expected: "taxharness_workspace_open" },
-  { id: "filing_plan", query: "filing plan instructions", expected: "taxharness_filing_plan" },
-  { id: "crypto_basis", query: "crypto 1099-DA wallet cost basis", expected: "taxharness_fill_wallet_basis" },
-  { id: "wash_sales", query: "wash sale 8949 capital loss", expected: "taxharness_inspect_wash_sales" },
-  { id: "amend_1040x", query: "amend 1040-X return", expected: "taxharness_amend_return" },
-  { id: "txf_export", query: "export TXF for TurboTax", expected: "taxharness_txf" },
-  { id: "equity_comp", query: "reconcile RSU equity comp W-2 1099-B", expected: "taxharness_reconcile_equity_comp" },
-] as const;
-
-const CONSOLIDATED_CSV = [
-  "1099-INT,Account Number,Payer Name,Interest Income,Recipient TIN",
-  `1099-INT,${ACCOUNT},${PAYER},1200.00,${SYNTHETIC_TIN}`,
-  "1099-DIV,Account Number,Payer Name,Total Ordinary Dividends,Qualified Dividends",
-  `1099-DIV,${ACCOUNT},${PAYER},3000.00,2000.00`,
-  "1099-B,Account,Security Description,Symbol,Date Acquired,Date Sold,Proceeds,Cost Basis,Term,Covered",
-  `1099-B,${ACCOUNT},Alpha Fund,AAAA,2025-01-06,2025-06-02,4000.00,3000.00,Short Term,Yes`,
-  `1099-B,${ACCOUNT},Beta Fund,BBBB,2022-03-01,2025-07-01,12000.00,7000.00,Long Term,Yes`,
-].join("\n");
 
 const rpcSchema = z.object({ jsonrpc: z.literal("2.0"), id: z.number().int(), result: z.record(z.string(), z.unknown()) });
 const toolResultSchema = z.object({ isError: z.boolean().optional(), content: z.array(z.object({ text: z.string() })).min(1) });
@@ -80,48 +32,45 @@ const toolsListSchema = z.object({ tools: z.array(z.object({ name: z.string() })
 const searchSchema = z.object({ total: z.number().int(), matches: z.array(z.object({ name: z.string() })) });
 const revisionSchema = z.object({ revision: z.number().int() });
 const packetSchema = z.object({ files: z.array(z.object({ kind: z.string(), path: z.string(), bytes: z.number().int() })) });
-const summarySchema = z.object({
-  agiCents: z.number().int(),
-  taxableIncomeCents: z.number().int(),
-  totalTaxCents: z.number().int(),
-  totalPaymentsCents: z.number().int(),
-  refundOrOwedCents: z.number().int(),
-  validationOk: z.boolean(),
-  validationIssues: z.number().int(),
-  invariants: z.array(z.string()),
-  warnings: z.array(z.string()),
-  filingReadiness: z.string().nullable(),
-  blockingReasons: z.array(z.string()),
-  optionCount: z.number().int(),
-});
 const codeExecuteSchema = z.object({
-  result: summarySchema,
+  result: z.object({
+    agiCents: z.number().int(),
+    taxableIncomeCents: z.number().int(),
+    totalTaxCents: z.number().int(),
+    totalPaymentsCents: z.number().int(),
+    refundOrOwedCents: z.number().int(),
+    validationOk: z.boolean(),
+    validationIssues: z.number().int(),
+    invariants: z.array(z.string()),
+    warnings: z.array(z.string()),
+    filingReadiness: z.string().nullable(),
+    blockingReasons: z.array(z.string()),
+    optionCount: z.number().int(),
+    scenarios: z.array(
+      z.object({
+        id: z.string(),
+        agiDeltaCents: z.number().int(),
+        federalTaxDeltaCents: z.number().int(),
+        marginalEffectiveRateBps: z.number().int().nullable(),
+        cliffsTriggered: z.array(z.string()),
+      }),
+    ),
+    walletBasis: z.object({
+      basisAddedCents: z.number().int(),
+      assignmentCount: z.number().int(),
+      shortfallCount: z.number().int(),
+      shortfallMicroUnits: z.number().int(),
+      shortfallProceedsCents: z.number().int(),
+      shortfallWallet: z.string().nullable(),
+      shortfallAssetKey: z.string().nullable(),
+    }),
+  }),
   logs: z.array(z.string()),
   calls: z.array(z.object({ name: z.string(), ok: z.boolean() })),
 });
 
 const byteLength = (value: unknown) => Buffer.byteLength(JSON.stringify(value), "utf8");
 const round1 = (value: number) => Math.round(value * 10) / 10;
-
-const CHAIN_SCRIPT = [
-  'const calc = await taxharness.call("taxharness_calculate", { workspace: "eval-2025" });',
-  'const val = await taxharness.call("taxharness_validate", { workspace: "eval-2025" });',
-  'const plan = await taxharness.call("taxharness_filing_plan", { workspace: "eval-2025" });',
-  "return {",
-  "  agiCents: calc.federal.agiCents,",
-  "  taxableIncomeCents: calc.federal.taxableIncomeCents,",
-  "  totalTaxCents: calc.federal.totalTaxCents,",
-  "  totalPaymentsCents: calc.federal.totalPaymentsCents,",
-  "  refundOrOwedCents: calc.federal.refundOrOwedCents,",
-  "  validationOk: val.ok,",
-  "  validationIssues: (val.issues ?? []).length,",
-  "  invariants: (calc.invariants ?? []).map((item) => item.code),",
-  "  warnings: (calc.warnings ?? []).map((item) => item.code),",
-  "  filingReadiness: plan.readinessStatus ?? calc.filingReadiness ?? null,",
-  "  blockingReasons: (plan.blockingReasons ?? []).map((item) => item.code),",
-  "  optionCount: Array.isArray(plan.options) ? plan.options.length : 0,",
-  "};",
-].join("\n");
 
 async function runBench(workDir: string) {
   const csvPath = join(workDir, "consolidated-1099.csv");
@@ -174,10 +123,7 @@ async function runBench(workDir: string) {
       bytes: listRes.bytes,
       maxBytes: MAX_TOOLS_LIST_BYTES,
       latencyMs: listRes.latencyMs,
-      ok:
-        toolNames.length === META_TOOLS.length &&
-        META_TOOLS.every((name, idx) => toolNames[idx] === name) &&
-        listRes.bytes <= MAX_TOOLS_LIST_BYTES,
+      ok: isDeepStrictEqual(toolNames, [...META_TOOLS]) && listRes.bytes <= MAX_TOOLS_LIST_BYTES,
     };
 
     const intentResults = [];
@@ -218,16 +164,7 @@ async function runBench(workDir: string) {
     };
 
     const callTool = (name: string, args: Record<string, unknown>) => callMeta("taxharness_tool_call", { name, arguments: args });
-    const opened = await callTool("taxharness_workspace_open", {
-      workspace: "eval-2025",
-      input: {
-        taxYear: 2025,
-        filingStatus: "single",
-        state: "TX",
-        roundingMode: "wholeDollar",
-        federalDependentCredits: { dependents: [] },
-      },
-    });
+    const opened = await callTool("taxharness_workspace_open", { workspace: "eval-2025", input: BENCH_WORKSPACE_INPUT });
     record("workspace_open", opened);
 
     const ingested = await callTool("taxharness_ingest_files", {
@@ -238,19 +175,10 @@ async function runBench(workDir: string) {
     });
     record("ingest_files", ingested);
 
-    const w2 = {
-      payerOrEmployerName: EMPLOYER,
-      box1Wages: "150,000.00",
-      box2FedWithheld: "30,000.00",
-      box3SsWages: "150,000.00",
-      box4SsWithheld: "9,300.00",
-      box5MedicareWages: "150,000.00",
-      box6MedicareWithheld: "2,175.00",
-    };
     const submitted = await callTool("taxharness_submit_extraction", {
       workspace: "eval-2025",
       expectedRevision: revisionSchema.parse(ingested.payload).revision,
-      documents: [{ sourcePath: w2Path, w2s: [w2] }],
+      documents: [{ sourcePath: w2Path, w2s: [BENCH_W2] }],
     });
     record("submit_extraction", submitted);
 
@@ -269,69 +197,53 @@ async function runBench(workDir: string) {
       packetSummary = { skipped: false, fileCount: packetSchema.parse(packet.payload).files.length };
     }
 
-    const rawCalc = await callTool("taxharness_calculate", { workspace: "eval-2025" });
-    const rawVal = await callTool("taxharness_validate", { workspace: "eval-2025" });
-    const rawPlan = await callTool("taxharness_filing_plan", { workspace: "eval-2025" });
-    const rawDumpBytes = rawCalc.bytes + rawVal.bytes + rawPlan.bytes;
-    const codeModeSummaryBytes = chained.bytes;
-    const byteSavingsPct = round1(((rawDumpBytes - codeModeSummaryBytes) / rawDumpBytes) * 100);
-
-    const expected = computeIndependentOracle();
+    let rawDumpBytes = 0;
+    for (const [name, args] of RAW_BENCH_CALLS) rawDumpBytes += (await callTool(name, args)).bytes;
+    const byteSavingsPct = round1(((rawDumpBytes - chained.bytes) / rawDumpBytes) * 100);
+    const { exactOracleMatch, oracle } = verifyBenchOracles(chainedParsed.result, chainedParsed.calls, JSON.stringify(chained.payload));
     const s = chainedParsed.result;
-    const exactOracleMatch =
-      s.agiCents === expected.agiCents &&
-      s.taxableIncomeCents === expected.taxableIncomeCents &&
-      s.totalTaxCents === expected.totalTaxCents &&
-      s.totalPaymentsCents === expected.totalPaymentsCents &&
-      s.refundOrOwedCents === expected.refundOrOwedCents &&
-      s.validationOk &&
-      s.validationIssues === 0 &&
-      s.invariants.length === 0 &&
-      s.blockingReasons.length === 0 &&
-      s.filingReadiness === "ready";
-
-    const report = {
-      toolsListBudget,
-      discovery,
-      workflow: {
-        callCount: steps.length,
-        errors,
-        totalResponseBytes: steps.reduce((acc, item) => acc + item.bytes, 0),
-        totalLatencyMs: round1(steps.reduce((acc, item) => acc + item.latencyMs, 0)),
-        rawDumpBytes,
-        codeModeSummaryBytes,
-        byteSavingsPct,
-        exactOracleMatch,
-        oracle: expected,
-        summary: s,
-        chainedToolCalls: chainedParsed.calls.map((entry) => entry.name),
-        packet: packetSummary,
-        steps,
-      },
-      gates: {
-        toolsListOk: toolsListBudget.ok,
-        top3RecallOk: top3Hits === FROZEN_INTENTS.length,
-        zeroErrors: errors === 0,
-        exactOracleMatch,
-        byteSavingsOk: byteSavingsPct >= MIN_SAVINGS_PCT,
-      },
+    const totalResponseBytes = steps.reduce((acc, item) => acc + item.bytes, 0);
+    const totalLatencyMs = round1(steps.reduce((acc, item) => acc + item.latencyMs, 0));
+    const gates = {
+      toolsListOk: toolsListBudget.ok,
+      top1RecallOk: discovery.top1Recall >= MIN_TOP1_RECALL_PCT,
+      top3RecallOk: top3Hits === FROZEN_INTENTS.length,
+      zeroErrors: errors === 0,
+      exactOracleMatch,
+      byteSavingsOk: byteSavingsPct >= MIN_SAVINGS_PCT,
     };
-    const passed = Object.values(report.gates).every(Boolean);
+    const passed = Object.values(gates).every(Boolean);
+    const workflow = {
+      callCount: steps.length,
+      errors,
+      totalResponseBytes,
+      totalLatencyMs,
+      rawDumpBytes,
+      codeModeSummaryBytes: chained.bytes,
+      byteSavingsPct,
+      exactOracleMatch,
+      oracle,
+      summary: s,
+      chainedToolCalls: chainedParsed.calls.map((entry) => entry.name),
+      packet: packetSummary,
+      steps,
+    };
     if (process.argv.includes("--json")) {
-      process.stdout.write(`${JSON.stringify({ passed, ...report }, null, 2)}\n`);
+      process.stdout.write(`${JSON.stringify({ passed, toolsListBudget, discovery, workflow, gates }, null, 2)}\n`);
     } else {
-      const summary = [
+      const misses = intentResults
+        .filter((r) => !r.top1)
+        .map((r) => `  miss top1 [${r.id}] "${r.query}" -> rank ${r.rank ?? "none"} (top: ${r.topMatch})`);
+      const linesOut = [
         `tools/list: ${toolsListBudget.bytes} B (budget <= ${MAX_TOOLS_LIST_BYTES} B), ${toolsListBudget.toolCount} meta-tools`,
         `discovery: top1 ${top1Hits}/${FROZEN_INTENTS.length} (${discovery.top1Recall}%), top3 ${top3Hits}/${FROZEN_INTENTS.length} (${discovery.top3Recall}%)`,
-        ...intentResults
-          .filter((r) => !r.top1)
-          .map((r) => `  miss top1 [${r.id}] "${r.query}" -> rank ${r.rank ?? "none"} (top: ${r.topMatch})`),
-        `workflow: ${steps.length} calls, ${errors} errors, ${report.workflow.totalResponseBytes} B total, ${report.workflow.totalLatencyMs} ms`,
-        `sandbox chaining: ${codeModeSummaryBytes} B vs ${rawDumpBytes} B raw (${byteSavingsPct}% saved, budget >= ${MIN_SAVINGS_PCT}%)`,
-        `oracle: tax=${s.totalTaxCents}c refund=${s.refundOrOwedCents}c exact=${exactOracleMatch} packet=${packetSummary.skipped ? "skipped" : `${packetSummary.fileCount} files`}`,
+        ...misses,
+        `workflow: ${steps.length} calls, ${errors} errors, ${totalResponseBytes} B total, ${totalLatencyMs} ms`,
+        `sandbox chaining: ${chained.bytes} B vs ${rawDumpBytes} B raw (${byteSavingsPct}% saved, budget >= ${MIN_SAVINGS_PCT}%)`,
+        `oracle: tax=${s.totalTaxCents}c refund=${s.refundOrOwedCents}c walletBasis=${s.walletBasis.basisAddedCents}c exact=${exactOracleMatch} packet=${packetSummary.skipped ? "skipped" : `${packetSummary.fileCount} files`}`,
         `result: ${passed ? "PASS" : "FAIL"}`,
       ];
-      process.stdout.write(`${summary.join("\n")}\n`);
+      process.stdout.write(`${linesOut.join("\n")}\n`);
     }
     if (!passed) process.exitCode = 1;
   } finally {
