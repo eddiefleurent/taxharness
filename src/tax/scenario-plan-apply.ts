@@ -57,13 +57,39 @@ export const ScenarioListSchema = z.array(ScenarioSpecSchema).min(1).max(MAX_PLA
 const MARRIED_COUNTERPART: Partial<Record<FilingStatus, "mfj" | "mfs">> = { mfj: "mfs", mfs: "mfj" };
 const FORBIDDEN_MERGE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 const STATES_TAXING_401K_DEFERRALS: ReadonlySet<string> = new Set(["PA"]);
+const EXPLICIT_ALLOCATION_KEYS = ["totalCents", "taxpayerCents", "spouseCents"] as const;
 
-function deepMergePatch(base: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
+function hasExplicitAllocationKey(value: Record<string, unknown>): boolean {
+  return EXPLICIT_ALLOCATION_KEYS.some((key) => Object.hasOwn(value, key));
+}
+
+function isForm8958AllocationVariantSwitch(
+  path: readonly string[],
+  existing: Record<string, unknown>,
+  patch: Record<string, unknown>,
+): boolean {
+  if (path.length !== 3 || path[0] !== "form8958") return false;
+  if (path[1] !== "stateWithholding" && path[1] !== "stateEstimatedPayments") return false;
+  return (
+    (hasExplicitAllocationKey(patch) && Object.hasOwn(existing, "ownershipItems")) ||
+    (Object.hasOwn(patch, "ownershipItems") && hasExplicitAllocationKey(existing))
+  );
+}
+
+export function mergeCustomPatch(
+  base: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  path: readonly string[] = [],
+): Record<string, unknown> {
   const out: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(patch)) {
     if (FORBIDDEN_MERGE_KEYS.has(key)) continue;
     const existing = out[key];
-    out[key] = isRecord(value) && isRecord(existing) ? deepMergePatch(existing, value) : value;
+    const nextPath = [...path, key];
+    out[key] =
+      isRecord(value) && isRecord(existing) && !isForm8958AllocationVariantSwitch(nextPath, existing, value)
+        ? mergeCustomPatch(existing, value, nextPath)
+        : value;
   }
   return out;
 }
@@ -381,7 +407,7 @@ export function applyScenarioToInput(baseInput: TaxReturnInput, spec: ScenarioSp
   if (Object.keys(spec.patch).length === 0) {
     return { input: baseInput, actionIncomeDeltaCents: 0, notes, computeMfsHousehold: false };
   }
-  const merged = deepMergePatch(Object.fromEntries(Object.entries(baseInput)), spec.patch);
+  const merged = mergeCustomPatch(Object.fromEntries(Object.entries(baseInput)), spec.patch);
   const parsed = TaxReturnInputSchema.safeParse(merged);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];

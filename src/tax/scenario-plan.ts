@@ -7,6 +7,7 @@ import {
   buildSpouseMfsInput,
   defaultLabelFor,
   MAX_PLAN_SCENARIOS,
+  mergeCustomPatch,
   ScenarioListSchema,
   type ScenarioSpec,
 } from "./scenario-plan-apply.js";
@@ -20,7 +21,7 @@ import {
 } from "./scenario-plan-mfs-coord.js";
 
 export type { ScenarioCliffEvaluation, ScenarioCliffId };
-export { applyScenarioToInput, MAX_PLAN_SCENARIOS, ScenarioListSchema, type ScenarioSpec };
+export { applyScenarioToInput, MAX_PLAN_SCENARIOS, mergeCustomPatch, ScenarioListSchema, type ScenarioSpec };
 
 interface ScenarioPlanOptions {
   includeAllCliffs?: boolean;

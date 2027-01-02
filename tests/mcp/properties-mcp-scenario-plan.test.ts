@@ -12,8 +12,13 @@ import { createStdioToolDispatcher } from "../../src/mcp/stdio-dispatch.js";
 import { createDiscoveryDispatcher, DISCOVERY_TOOLS, searchTools, toolCategory } from "../../src/mcp/tool-discovery.js";
 import { sandboxCallError } from "../../src/mcp/tool-discovery-sandbox-policy.js";
 import { dispatchWorkspaceTool } from "../../src/mcp/workspace/tools.js";
-import type { TaxReturnInputDraft } from "../../src/tax/core/schemas.js";
-import { planTaxScenarios, type ScenarioCliffEvaluation, type ScenarioPlanResult } from "../../src/tax/scenario-plan.js";
+import { type TaxReturnInputDraft, TaxReturnInputSchema } from "../../src/tax/core/schemas.js";
+import {
+  applyScenarioToInput,
+  planTaxScenarios,
+  type ScenarioCliffEvaluation,
+  type ScenarioPlanResult,
+} from "../../src/tax/scenario-plan.js";
 
 const tempDirs: string[] = [];
 
@@ -283,6 +288,97 @@ describe("MCP taxharness_scenario_plan contracts, discovery, and wire budgets", 
     expect(validPatchRes.isError).not.toBe(true);
     const validPatchPayload = parseToolPayload<ScenarioPlanResult>(validPatchRes);
     expect(validPatchPayload.scenarios[0]?.agiDeltaCents).toBe(1_000_000);
+  });
+
+  it("replaces form8958 state allocation union variants instead of deep-merging stale ownershipItems", () => {
+    const mfsBaseWithOwnership: TaxReturnInputDraft = {
+      taxYear: 2025,
+      filingStatus: "mfs",
+      state: "CA",
+      roundingMode: "wholeDollar",
+      federalDependentCredits: { dependents: [] },
+      w2s: [
+        {
+          id: "w2-ca",
+          owner: "primary",
+          employer: "CA Employer",
+          state: "CA",
+          box1WagesCents: 15_000_000,
+          box2FedWithheldCents: 2_500_000,
+          box16StateWagesCents: 15_000_000,
+          box17StateWithheldCents: 900_000,
+        },
+      ],
+      form8958: {
+        stateWithholding: { CA: { ownershipItems: [{ ownership: "community", amountCents: 900_000 }] } },
+        stateEstimatedPayments: { CA: { ownershipItems: [{ ownership: "community", amountCents: 200_000 }] } },
+      },
+    };
+
+    const explicitPatch = {
+      form8958: {
+        stateWithholding: { CA: { totalCents: 900_000, taxpayerCents: 600_000, spouseCents: 300_000 } },
+        stateEstimatedPayments: { CA: { totalCents: 200_000, taxpayerCents: 150_000, spouseCents: 50_000 } },
+      },
+    };
+    const replaceWithExplicit = dispatchToolCall("taxharness_scenario_plan", {
+      input: mfsBaseWithOwnership,
+      scenarios: [{ kind: "custom_patch", patch: explicitPatch }],
+    });
+    expect(replaceWithExplicit.isError).not.toBe(true);
+    const appliedExplicit = applyScenarioToInput(
+      TaxReturnInputSchema.parse(mfsBaseWithOwnership),
+      { kind: "custom_patch", patch: explicitPatch },
+      0,
+    );
+    expect(appliedExplicit.input.form8958?.stateWithholding?.CA).toEqual({
+      totalCents: 900_000,
+      taxpayerCents: 600_000,
+      spouseCents: 300_000,
+    });
+    expect(appliedExplicit.input.form8958?.stateEstimatedPayments?.CA).toEqual({
+      totalCents: 200_000,
+      taxpayerCents: 150_000,
+      spouseCents: 50_000,
+    });
+
+    const mfsBaseWithExplicit: TaxReturnInputDraft = {
+      ...mfsBaseWithOwnership,
+      form8958: { stateWithholding: { CA: { totalCents: 900_000, taxpayerCents: 600_000, spouseCents: 300_000 } } },
+    };
+    const ownershipPatch = {
+      form8958: { stateWithholding: { CA: { ownershipItems: [{ ownership: "community", amountCents: 900_000 }] } } },
+    };
+    const replaceWithOwnership = dispatchToolCall("taxharness_scenario_plan", {
+      input: mfsBaseWithExplicit,
+      scenarios: [{ kind: "custom_patch", patch: ownershipPatch }],
+    });
+    expect(replaceWithOwnership.isError).not.toBe(true);
+    const appliedOwnership = applyScenarioToInput(
+      TaxReturnInputSchema.parse(mfsBaseWithExplicit),
+      { kind: "custom_patch", patch: ownershipPatch },
+      0,
+    );
+    expect(appliedOwnership.input.form8958?.stateWithholding?.CA).toEqual({
+      ownershipItems: [{ ownership: "community", amountCents: 900_000 }],
+    });
+
+    const typoPatch = dispatchToolCall("taxharness_scenario_plan", {
+      input: mfsBaseWithOwnership,
+      scenarios: [
+        {
+          kind: "custom_patch",
+          patch: {
+            form8958: {
+              stateWithholding: { CA: { totalCents: 900_000, taxpayerCents: 600_000, spouseCents: 300_000, typoExtraCents: 1 } },
+            },
+          },
+        },
+      ],
+    });
+    expect(typoPatch.isError).toBe(true);
+    const typoPayload = parseToolPayload<{ unknownKeys: Array<{ key: string }> }>(typoPatch);
+    expect(typoPayload.unknownKeys.some((entry) => entry.key === "typoExtraCents")).toBe(true);
   });
 
   it("compacts 20-scenario cliff arrays by default (~65-70% reduction) while keeping full base cliffs and includeAllCliffs opt-in", () => {

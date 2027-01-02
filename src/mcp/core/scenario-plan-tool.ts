@@ -1,6 +1,7 @@
 import type { TaxReturnInput } from "../../tax/core/schemas.js";
 import {
   MAX_PLAN_SCENARIOS,
+  mergeCustomPatch,
   planTaxScenarios,
   type ScenarioCliffEvaluation,
   ScenarioListSchema,
@@ -15,7 +16,6 @@ import { type ComplexityLimits, createDiagnosticSanitizer, sanitizeIssues } from
 import { COMPACT_TAX_INPUT_PROPERTY, READ_ONLY_ANNOTATIONS } from "./tool-schemas.js";
 
 const NEAR_CLIFF_HEADROOM_CENTS = 1_000_000;
-const FORBIDDEN_MERGE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 const SCENARIO_KINDS_HELP =
   "roth_conversion {amountCents,owner?}, capital_gain_harvest {amountCents (+gain/-TLH),term?,owner?}, traditional_401k_or_ira {amountCents,accountType?,owner?}, hsa_contribution {amountCents,owner?,coverage?}, charitable_gift {amountCents}, filing_status_compare {targetFilingStatus?}, custom_patch {patch: partial TaxReturnInput}";
@@ -57,16 +57,6 @@ function parseScenarios(raw: unknown): { ok: true; scenarios: ScenarioSpec[] } |
   return { ok: true, scenarios: parsed.data };
 }
 
-function deepMergePatch(base: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(patch)) {
-    if (FORBIDDEN_MERGE_KEYS.has(key)) continue;
-    const existing = out[key];
-    out[key] = isRecord(value) && isRecord(existing) ? deepMergePatch(existing, value) : value;
-  }
-  return out;
-}
-
 function rootTaxInputKeys(): string[] {
   const schema = taxInputJsonSchema();
   return isRecord(schema.properties) ? Object.keys(schema.properties) : [];
@@ -83,7 +73,7 @@ function validateCustomPatch(
   const combinedLabels = [...new Set([...baseLabels, ...labelsFrom(patch)])].sort((a, b) => b.length - a.length);
   const sanitize = createDiagnosticSanitizer(combinedLabels);
   const patchUnknown = findUnknownKeys(patch);
-  const merged = deepMergePatch(Object.fromEntries(Object.entries(baseInput)), patch);
+  const merged = mergeCustomPatch(Object.fromEntries(Object.entries(baseInput)), patch);
   const mergedUnknown = patchUnknown.length > 0 ? patchUnknown : findUnknownKeys(merged);
   const parsed = mergedUnknown.length > 0 ? null : parseTaxInput(merged, limits);
   if (mergedUnknown.length === 0 && parsed?.ok) return null;
