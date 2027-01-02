@@ -30,9 +30,15 @@ function* scopeComponents(edges: ReadonlyMap<SummaryRow, Set<SummaryRow>>) {
   }
 }
 
+const hasUsableOwnership = (row: SummaryRow) => Boolean(row.recipientName?.trim() || (row.ownerHint && row.ownerHint !== "unknown"));
+
 function mergeSummaryFacets(a: SummaryRow, b: SummaryRow, measured: SummaryRow, pageIndex: number): SummaryRow {
+  const { ownerHint: _, recipientName: __, ...base } = measured;
+  const ownerSource = hasUsableOwnership(a) ? a : b;
+  const ownerHint = ownerSource.ownerHint ?? a.ownerHint;
+  const recipientName = ownerSource.recipientName;
   return {
-    ...measured,
+    ...base,
     pageIndex,
     account: a.account || b.account,
     form8949Box: a.form8949Box ?? b.form8949Box,
@@ -41,8 +47,8 @@ function mergeSummaryFacets(a: SummaryRow, b: SummaryRow, measured: SummaryRow, 
     covered: a.covered ?? b.covered,
     reportedOn1099B: a.reportedOn1099B ?? b.reportedOn1099B,
     ...(a.corrected || b.corrected ? { corrected: true } : {}),
-    ...(a.ownerHint || b.ownerHint ? { ownerHint: a.ownerHint ?? b.ownerHint } : {}),
-    ...(a.recipientName || b.recipientName ? { recipientName: a.recipientName ?? b.recipientName } : {}),
+    ...(ownerHint ? { ownerHint } : {}),
+    ...(recipientName ? { recipientName } : {}),
   };
 }
 
@@ -145,15 +151,8 @@ export function reconcileComplementarySummaries(
     if (aggregate && children?.length === component.length - 1) {
       if (needsAllocation.has(aggregate)) for (const row of component) allocationPages.add(row.pageIndex);
       for (const child of children) {
-        const classification = child.account ? aggregate : child;
-        mergedScopes.set(child, {
-          ...preferPrecise(child, copies),
-          account: child.account || aggregate.account,
-          form8949Box: classification.form8949Box,
-          source: classification.source ?? child.source,
-          term: classification.term === "unknown" ? child.term : classification.term,
-          covered: classification.covered ?? child.covered,
-        });
+        const preciseChild = preferPrecise(child, copies);
+        mergedScopes.set(child, mergeSummaryFacets(preciseChild, aggregate, preciseChild, child.pageIndex));
       }
       kept.delete(aggregate);
       corroborated.add(aggregate.pageIndex);

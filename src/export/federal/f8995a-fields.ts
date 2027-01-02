@@ -9,6 +9,7 @@ import {
   makeLineMath,
   type ReturnTaxParams,
 } from "../../tax/index.js";
+import { k1DeductibleHalfSeTaxCentsForReturn } from "./f1040sse-fields.js";
 import { scheduleCTradeName } from "./f8995-fields.js";
 import { type Form8995AColumnData, fillForm8995ACopyColumns } from "./f8995a-columns.js";
 import { divergence, positive, returnParams, type SupportingFormFields, supportingFieldWriter } from "./supporting-kit.js";
@@ -147,9 +148,12 @@ function buildColumns(
   }
 
   const breaks = individualBreakAmounts(federal.individualBreaks);
+  const farmProfitCents = federal.scheduleF?.line34NetFarmProfitCents ?? 0;
+  const businessHalfSeTaxCents = sumSafeCents([federal.deductibleHalfSeTaxCents, -k1DeductibleHalfSeTaxCentsForReturn(input, result)]);
   const currentBusinessQbi = sumSafeCents([
     federal.scheduleCNetProfitCents,
-    -federal.deductibleHalfSeTaxCents,
+    farmProfitCents,
+    -businessHalfSeTaxCents,
     -breaks.seRetirementDeductionCents,
     -breaks.seHealthInsuranceDeductionCents,
   ]);
@@ -174,13 +178,37 @@ function buildColumns(
   ];
 }
 
-export function mapForm8995AFields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+export interface Form8995AFieldLayout {
+  readonly line16TotalQbiComponent: string;
+  readonly line20TaxableIncomeBeforeQbi: string;
+  readonly line21Threshold: string;
+  readonly line22ExcessOverThreshold: string;
+  readonly line23PhaseInRange: string;
+  readonly line24PhaseInPercentage: string;
+  readonly line27TotalQbiComponent: string;
+  readonly line28ReitDividends: string;
+  readonly line29PriorReitLoss: string;
+  readonly line30TotalReit: string;
+  readonly line31ReitComponent: string;
+  readonly line32CombinedBeforeLimit: string;
+  readonly line33TaxableIncomeBeforeQbi: string;
+  readonly line34NetCapitalGain: string;
+  readonly line35TaxableIncomeAfterCapGain: string;
+  readonly line36IncomeLimit: string;
+  readonly line37QbiBeforeDpad: string;
+  readonly line38Dpad: string;
+  readonly line39TotalQbiDeduction: string;
+  readonly line40ReitLossCarryforwardOut: string;
+  readonly minimumDeduction?: string;
+  readonly totalDeduction?: string;
+}
+
+export function mapForm8995AWithFields(input: TaxReturnInput, result: TaxCalculationResult, F: Form8995AFieldLayout): SupportingFormFields {
   const { federal } = result;
   const mode = federal.roundingMode;
   const out = supportingFieldWriter(mode);
   if (!form8995aTriggered(input, result)) return out.done();
 
-  const F = FORM_8995A_FIELDS;
   const params = returnParams(input);
   const { line, applyRationalRate } = makeLineMath(mode);
   const taxableIncomeBeforeQbi = positive(sumSafeCents([federal.agiCents, -federal.deductionCents, -federal.obbbDeductionsCents]));
@@ -255,7 +283,8 @@ export function mapForm8995AFields(input: TaxReturnInput, result: TaxCalculation
     federal.scheduleD.netLongTermGainLossCents > 0 && federal.scheduleD.combinedCapitalGainLossCents > 0
       ? Math.min(federal.scheduleD.netLongTermGainLossCents, federal.scheduleD.combinedCapitalGainLossCents)
       : 0;
-  const line34NetCapGain = sumSafeCents([prefCapGain, federal.qualifiedDividendsCents]);
+  const electedPreferential = federal.deductionUsed === "itemized" ? (federal.form4952?.electedQualifiedDividendsAndLtcgCents ?? 0) : 0;
+  const line34NetCapGain = sumSafeCents([prefCapGain, federal.qualifiedDividendsCents, -electedPreferential]);
   const line35NetTaxable = positive(sumSafeCents([taxableIncomeBeforeQbi, -line34NetCapGain]));
   const line36IncomeLimit = applyRationalRate(line35NetTaxable, 1n, 5n);
   const line37QbiBeforeDpad = Math.min(line32Combined, line36IncomeLimit);
@@ -274,11 +303,6 @@ export function mapForm8995AFields(input: TaxReturnInput, result: TaxCalculation
     );
     return out.done();
   }
-  if (qbiMinimumBinds)
-    out.step({
-      code: "FORM_8995A_QBI_MINIMUM_2026",
-      message: `Form 8995-A: the 2026 IRC section 199A(i) $400 minimum qualified business income deduction exceeds line 37, but the pinned 2025 Form 8995-A lacks the draft 2026 line 40/41 minimum box; line 39 carries the section 199A(i) minimum to Form 1040, line ${qbiLine}.`,
-    });
 
   out.nonZero(F.line28ReitDividends, section199aDividends);
   out.nonZero(F.line30TotalReit, section199aDividends);
@@ -289,6 +313,28 @@ export function mapForm8995AFields(input: TaxReturnInput, result: TaxCalculation
   out.amount(F.line35TaxableIncomeAfterCapGain, line35NetTaxable);
   out.amount(F.line36IncomeLimit, line36IncomeLimit);
   out.amount(F.line37QbiBeforeDpad, line37QbiBeforeDpad);
-  out.amount(F.line39TotalQbiDeduction, federal.qbiDeductionCents);
+  if (F.minimumDeduction && F.totalDeduction) {
+    const activeNetQbiCents =
+      federal.qbiTrades && federal.qbiTrades.length > 0
+        ? sumSafeCents(federal.qbiTrades.map((trade) => (trade.materialParticipation ? trade.netQbiCents : 0)))
+        : input.qbiMaterialParticipation
+          ? sumSafeCents(columns.map((col) => col.netQbiCents))
+          : 0;
+    const minimumDeductionCents = minimumQbi && activeNetQbiCents >= minimumQbi.activeQbiThresholdCents ? minimumQbi.deductionCents : 0;
+    out.amount(F.line39TotalQbiDeduction, line37QbiBeforeDpad);
+    out.nonZero(F.minimumDeduction, minimumDeductionCents);
+    out.amount(F.totalDeduction, federal.qbiDeductionCents);
+  } else {
+    if (qbiMinimumBinds)
+      out.step({
+        code: "FORM_8995A_QBI_MINIMUM_2026",
+        message: `Form 8995-A: the 2026 IRC section 199A(i) $400 minimum qualified business income deduction exceeds line 37, but the pinned 2025 Form 8995-A lacks the draft 2026 line 40/41 minimum box; line 39 carries the section 199A(i) minimum to Form 1040, line ${qbiLine}.`,
+      });
+    out.amount(F.line39TotalQbiDeduction, federal.qbiDeductionCents);
+  }
   return out.done();
+}
+
+export function mapForm8995AFields(input: TaxReturnInput, result: TaxCalculationResult): SupportingFormFields {
+  return mapForm8995AWithFields(input, result, FORM_8995A_FIELDS);
 }

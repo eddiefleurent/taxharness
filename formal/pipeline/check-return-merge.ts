@@ -9,24 +9,36 @@ import {
   RECORD_KINDS,
   SCHEDULE_A_MERGE_STRATEGIES,
 } from "../../src/pipeline/return-merge.js";
-import { mergeScheduleAWithSeeding } from "../../src/pipeline/schedule-a-merge.js";
+import { FORM_8606_FIELDS } from "../../src/pipeline/return-merge-draft-helpers.js";
 import {
   Form2210InputSchema,
+  Form8606InputSchema,
   type ScheduleAInput,
   ScheduleAInputSchema,
   type TaxReturnInputDraft,
   TaxReturnInputSchema,
 } from "../../src/tax/core/schemas.js";
-import { applyPriorReturnSummaryToInput, type PriorYearReturnSummary } from "../../src/tax/prior-return-summary.js";
 import { mergeIngestBatch } from "../../src/ui/draft/return-merge.js";
 import { assertSupplementalConservation } from "../conservation/conservation-harness.js";
 import { assertConservationRegistryExhaustive } from "../conservation/conservation-registry.js";
-import { verifyDisjointCarryforwardBatchMerge } from "./carryforward-merge-checks.js";
+import {
+  verifyDisjointCarryforwardBatchMerge,
+  verifyForm2210AndForm8606Carryforward,
+  verifySaltSeedingConservation,
+} from "./carryforward-merge-checks.js";
 import { verifySubmitRecordMerge } from "./submit-record-merge.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
 const RETURN_MERGE_ANCHORS = ['from "./return-merge-schedule-a.js";'] as const;
+
+const RETURN_MERGE_DRAFT_HELPERS_ANCHORS = [
+  "export const FORM_8606_FIELDS = [",
+  "function assertForm8606FieldsExhaustive(): void {",
+  "assertForm8606FieldsExhaustive();",
+  "export function parseForm8606(",
+  "for (const field of FORM_8606_FIELDS) {",
+] as const;
 
 const RETURN_MERGE_SCHEDULE_A_ANCHORS = [
   "export const SCHEDULE_A_MERGE_STRATEGIES: Record<keyof ScheduleAInput, ScheduleAMergeStrategy> = {",
@@ -46,6 +58,8 @@ const RETURN_MERGE_SCHEDULE_A_ANCHORS = [
   'carryoverLedger: "carryover_ledger",',
   'foreignTaxCreditVintages: "ftc_vintages",',
   "assertForm2210FieldsExhaustive();",
+  "function mergeForm8606Basis(",
+  "for (const field of FORM_8606_FIELDS) {",
   "function mergeForm2210(",
   "export function mergeCarryforwardFields(",
   "const form2210 = mergeForm2210(existing.form2210, incoming.form2210);",
@@ -144,6 +158,15 @@ function verifyExhaustiveness(schemaSource: string, healthGivingSchemaSource: st
     "Form2210InputSchema in src/tax/core/schemas-form-2210.ts",
   ).sort((a, b) => a.localeCompare(b));
   assert(JSON.stringify(form2210RuntimeKeys) === JSON.stringify(form2210SourceKeys), `exhaustiveness: Form2210InputSchema keys mismatch`);
+  const form8606RuntimeKeys = Object.keys(Form8606InputSchema.shape).sort((a, b) => a.localeCompare(b));
+  const form8606SourceKeys = extractObjectKeys(
+    schemaSource,
+    "export const Form8606InputSchema = z.object({",
+    "Form8606InputSchema in src/tax/core/schemas-forms.ts",
+  ).sort((a, b) => a.localeCompare(b));
+  const form8606FieldKeys = [...FORM_8606_FIELDS].sort((a, b) => a.localeCompare(b));
+  assert(JSON.stringify(form8606RuntimeKeys) === JSON.stringify(form8606SourceKeys), `exhaustiveness: Form8606InputSchema source keys mismatch`);
+  assert(JSON.stringify(form8606RuntimeKeys) === JSON.stringify(form8606FieldKeys), `exhaustiveness: FORM_8606_FIELDS mismatch`);
   assertConservationRegistryExhaustive();
 }
 
@@ -316,8 +339,20 @@ function fullCarryforward(seed: number): Partial<TaxReturnInputDraft> {
     priorQbiSstbLossCarryforwardCents: 4000 + seed,
     priorYearAmtCreditCents: 5000 + seed,
     form2210: { priorYearTaxCents: 6000 + seed },
-    form8606: { priorBasisCents: 7000 + seed },
-    spouseForm8606: { priorBasisCents: 8000 + seed },
+    form8606: {
+      nondeductibleBasisCents: 7100 + seed,
+      priorBasisCents: 7000 + seed,
+      yearEndTraditionalIraValueCents: 7200 + seed,
+      traditionalIraDistributionsCents: 7300 + seed,
+      rothConversionCents: 7400 + seed,
+    },
+    spouseForm8606: {
+      nondeductibleBasisCents: 8100 + seed,
+      priorBasisCents: 8000 + seed,
+      yearEndTraditionalIraValueCents: 8200 + seed,
+      traditionalIraDistributionsCents: 8300 + seed,
+      rothConversionCents: 8400 + seed,
+    },
     nolCarryforward: { post2017CarryforwardCents: 9000 + seed, pre2018CarryforwardCents: 10000 + seed },
     carryoverLedger: {
       version: 1,
@@ -381,53 +416,7 @@ function verifyCarryforwardAndIdempotency(): void {
     "mergeIngestBatch did not surface advisory warnings for conflicting carryoverLedger and foreignTaxCreditVintages",
   );
   verifyDisjointCarryforwardBatchMerge();
-
-  const summary: PriorYearReturnSummary = {
-    source: "carryforward_json", filingStatus: "mfj", agiCents: 18_500_000, totalTaxCents: 999_999,
-    shortTermLossCarryforwardCents: 0, longTermLossCarryforwardCents: 0, qbiLossCarryforwardCents: 0,
-    charitableCarryoverCents: 0, detectedPayers: [], hadBrokerage: false, hadBankInterest: false, hadSideGig: false, hadRetirement: false,
-  };
-  const partialExisting: TaxReturnInputDraft = { taxYear: 2025, form2210: { priorYearTaxCents: 120_000 } };
-  const incomingForm2210: Partial<TaxReturnInputDraft> = {
-    form2210: { priorYearTaxCents: 999_999, priorYearAgiCents: 18_500_000, priorYearFilingStatus: "mfj" },
-  };
-  const mergedPartial = { ...partialExisting, ...mergeCarryforwardFields(partialExisting, incomingForm2210) };
-  const appliedPartial = applyPriorReturnSummaryToInput(partialExisting, summary);
-  assert(JSON.stringify(mergedPartial.form2210) === JSON.stringify(appliedPartial.form2210), "partial form2210 parity mismatch");
-  assert(
-    mergedPartial.form2210?.priorYearTaxCents === 120_000 &&
-      mergedPartial.form2210?.priorYearAgiCents === 18_500_000 &&
-      mergedPartial.form2210?.priorYearFilingStatus === "mfj",
-    "mergeCarryforwardFields failed to preserve priorYearTaxCents while filling missing form2210 subfields",
-  );
-  const withQuarterly = mergeCarryforwardFields(partialExisting, {
-    form2210: { priorYearTaxCents: 999_999, priorYearAgiCents: 0, quarterlyEstimatedPaymentsCents: [25_000, 25_000, 25_000, 25_000] },
-  });
-  assert(
-    withQuarterly.form2210?.priorYearTaxCents === 120_000 &&
-      withQuarterly.form2210?.priorYearAgiCents === 0 &&
-      JSON.stringify(withQuarterly.form2210?.quarterlyEstimatedPaymentsCents) === JSON.stringify([25_000, 25_000, 25_000, 25_000]),
-    "mergeCarryforwardFields failed to preserve priorYearTaxCents and adopt 0 AGI + quarterlyEstimatedPaymentsCents",
-  );
-  const zeroTaxPreserved = mergeCarryforwardFields(
-    { taxYear: 2025, form2210: { priorYearTaxCents: 0 } },
-    { form2210: { priorYearTaxCents: 500_000, priorYearAgiCents: 18_500_000 } },
-  );
-  assert(
-    zeroTaxPreserved.form2210?.priorYearTaxCents === 0 && zeroTaxPreserved.form2210?.priorYearAgiCents === 18_500_000,
-    "mergeCarryforwardFields clobbered explicit 0 priorYearTaxCents",
-  );
-  const extractedPartial = extractCarryforwardDraft({ form2210: { priorYearTaxCents: 120_000 } });
-  assert(
-    extractedPartial.form2210?.priorYearTaxCents === 120_000 && extractedPartial.form2210?.priorYearAgiCents === undefined,
-    "extractCarryforwardDraft materialized default priorYearAgiCents on partial form2210",
-  );
-  const extractedNoTax = extractCarryforwardDraft({ form2210: { quarterlyEstimatedPaymentsCents: [25_000, 25_000, 25_000, 25_000] } });
-  assert(
-    extractedNoTax.form2210?.priorYearTaxCents === undefined &&
-      JSON.stringify(extractedNoTax.form2210?.quarterlyEstimatedPaymentsCents) === JSON.stringify([25_000, 25_000, 25_000, 25_000]),
-    "extractCarryforwardDraft fabricated priorYearTaxCents or dropped quarterlyEstimatedPaymentsCents",
-  );
+  verifyForm2210AndForm8606Carryforward();
 }
 
 function assertThrows(fn: () => void, message: string): void {
@@ -442,6 +431,7 @@ function assertThrows(fn: () => void, message: string): void {
 
 function runSelfTests(
   returnMergeScheduleASource: string,
+  returnMergeDraftHelpersSource: string,
   schemaSource: string,
   healthGivingSchemaSource: string,
   form2210SchemaSource: string,
@@ -499,6 +489,27 @@ function runSelfTests(
       ),
     "self-test: exhaustiveness check failed to reject synthetic unmapped Form2210 field",
   );
+  assertThrows(
+    () =>
+      verifyExhaustiveness(
+        schemaSource.replace(
+          "rothConversionCents: zeroCents.describe(",
+          "syntheticForm8606FieldCents: zeroCents,\n  rothConversionCents: zeroCents.describe(",
+        ),
+        healthGivingSchemaSource,
+        form2210SchemaSource,
+      ),
+    "self-test: exhaustiveness check failed to reject synthetic unmapped Form8606 field",
+  );
+  assertThrows(
+    () =>
+      checkOrderedAnchors(
+        "src/pipeline/return-merge-draft-helpers.ts",
+        returnMergeDraftHelpersSource.replace("assertForm8606FieldsExhaustive();", ""),
+        RETURN_MERGE_DRAFT_HELPERS_ANCHORS,
+      ),
+    "self-test: anchor drift check failed to reject deleted Form8606 exhaustiveness anchor",
+  );
   const full1098 = {
     isoBargainElementCents: 0,
     scheduleA: {
@@ -531,64 +542,29 @@ function runSelfTests(
   );
 }
 
-function verifySaltSeedingConservation(): void {
-  const seed = (
-    base: TaxReturnInputDraft["scheduleA"],
-    incoming: TaxReturnInputDraft["scheduleA"],
-    baseWithheldCents: number,
-    incomingWithheldCents: number,
-    mergedWithheldCents: number,
-    skippedWithheldCents = 0,
-  ) =>
-    mergeScheduleAWithSeeding({ base, incoming, baseWithheldCents, incomingWithheldCents, mergedWithheldCents, skippedWithheldCents });
-  const autoBase = { ...minimalZeroScheduleA(), stateAndLocalTaxesCents: 500_000, mortgageInterestCents: 1_500_000 };
-  assert(
-    seed(autoBase, { stateAndLocalTaxesCents: 400_000 }, 500_000, 200_000, 200_000)?.stateAndLocalTaxesCents === 400_000,
-    "salt seeding: superseded base withholding leaked into explicit incoming SALT",
-  );
-  assert(
-    seed({ ...autoBase, stateAndLocalTaxesCents: 800_000 }, { stateAndLocalTaxesCents: 400_000 }, 800_000, 200_000, 500_000)
-      ?.stateAndLocalTaxesCents === 700_000,
-    "salt seeding: partial supersession did not preserve surviving base withholding",
-  );
-  assert(
-    seed(autoBase, { stateAndLocalTaxesCents: 700_000 }, 500_000, 500_000, 500_000, 500_000)?.stateAndLocalTaxesCents === 700_000,
-    "salt seeding: duplicate-skip withholding was double-counted or dropped",
-  );
-  const explicitBase = { ...minimalZeroScheduleA(), stateAndLocalTaxesCents: 400_000, mortgageInterestCents: 1_500_000 };
-  assert(
-    seed(explicitBase, undefined, 0, 200_000, 200_000) === explicitBase,
-    "salt seeding: new withholding mutated explicit base SALT for undefined incoming",
-  );
-  assert(
-    seed(explicitBase, { stateAndLocalTaxesCents: 200_000 }, 0, 200_000, 200_000)?.stateAndLocalTaxesCents === 400_000,
-    "salt seeding: auto-seeded incoming mutated explicit base SALT",
-  );
-  assert(
-    seed(explicitBase, undefined, 500_000, 200_000, 200_000) === explicitBase,
-    "salt seeding: downward correction mutated explicit base SALT or lost reference equality",
-  );
-  assert(
-    seed(autoBase, { mortgageInterestCents: 300_000 }, 500_000, 220_000, 220_000)?.stateAndLocalTaxesCents === 220_000,
-    "salt seeding: omitted incoming SALT wiped out replacement withholding",
-  );
-}
-
 function main(): void {
   const returnMergeSource = readFileSync(path.join(ROOT, "src/pipeline/return-merge.ts"), "utf8");
   const returnMergeScheduleASource = readFileSync(path.join(ROOT, "src/pipeline/return-merge-schedule-a.ts"), "utf8");
+  const returnMergeDraftHelpersSource = readFileSync(path.join(ROOT, "src/pipeline/return-merge-draft-helpers.ts"), "utf8");
   const schemaSource = readFileSync(path.join(ROOT, "src/tax/core/schemas-forms.ts"), "utf8");
   const healthGivingSchemaSource = readFileSync(path.join(ROOT, "src/tax/core/schemas-health-giving.ts"), "utf8");
   const form2210SchemaSource = readFileSync(path.join(ROOT, "src/tax/core/schemas-form-2210.ts"), "utf8");
   checkOrderedAnchors("src/pipeline/return-merge.ts", returnMergeSource, RETURN_MERGE_ANCHORS);
+  checkOrderedAnchors("src/pipeline/return-merge-draft-helpers.ts", returnMergeDraftHelpersSource, RETURN_MERGE_DRAFT_HELPERS_ANCHORS);
   checkOrderedAnchors("src/pipeline/return-merge-schedule-a.ts", returnMergeScheduleASource, RETURN_MERGE_SCHEDULE_A_ANCHORS);
   verifyExhaustiveness(schemaSource, healthGivingSchemaSource, form2210SchemaSource);
   verifyScheduleAInvariants();
-  verifySaltSeedingConservation();
+  verifySaltSeedingConservation(minimalZeroScheduleA);
   verifyCarryforwardAndIdempotency();
   const submitKinds = verifySubmitRecordMerge();
-  runSelfTests(returnMergeScheduleASource, schemaSource, healthGivingSchemaSource, form2210SchemaSource);
-  console.log(`return-merge formal check: ok (${submitKinds} submitted record kinds, 31 Schedule A fields, 12 Form 2210 fields, 11 carryforward fields, 23 conservation form families, 24 ordered anchors)`);
+  runSelfTests(
+    returnMergeScheduleASource,
+    returnMergeDraftHelpersSource,
+    schemaSource,
+    healthGivingSchemaSource,
+    form2210SchemaSource,
+  );
+  console.log(`return-merge formal check: ok (${submitKinds} submitted record kinds, 31 Schedule A fields, 12 Form 2210 fields, 5 Form 8606 fields, 11 carryforward fields, 23 conservation form families, 31 ordered anchors)`);
   console.log("RESULT ok");
 }
 
